@@ -1,0 +1,179 @@
+/**
+ * NarrativeOS Design Tokens
+ *
+ * Reference colors are the raw visual palette. Application and component CSS
+ * must prefer the semantic system tokens below so themes can evolve without
+ * changing consumers.
+ */
+:root {
+  color-scheme: dark;
+
+  /* Reference color palette */
+  --nos-ref-color-neutral-0: #ffffff;
+  --nos-ref-color-neutral-50: #f2f0ea;
+  --nos-ref-color-neutral-100: #e2e1dc;
+  --nos-ref-color-neutral-300: #a5adbd;
+  --nos-ref-color-neutral-400: #8b93a6;
+  --nos-ref-color-neutral-500: #6f788b;
+  --nos-ref-color-neutral-600: #4a5362;
+  --nos-ref-color-neutral-700: #303b4c;
+  --nos-ref-color-neutral-800: #222a37;
+  --nos-ref-color-neutral-825: #202938;
+  --nos-ref-color-neutral-850: #1b2330;
+  --nos-ref-color-neutral-875: #151b26;
+  --nos-ref-color-neutral-900: #10151e;
+  --nos-ref-color-neutral-925: #0b0e14;
+  --nos-ref-color-neutral-950: #080b10;
+  --nos-ref-color-lime-300: #e4ff91;
+  --nos-ref-color-lime-400: #d7ff64;
+  --nos-ref-color-lime-500: #c5ed4e;
+  --nos-ref-color-green-400: #61d28d;
+  --nos-ref-color-amber-400: #f2b760;
+  --nos-ref-color-red-400: #f06a73;
+  --nos-ref-color-blue-400: #66a7ff;
+
+  /* Semantic color roles */
+  --nos-sys-color-background-canvas: var(--nos-ref-color-neutral-950);
+  --nos-sys-color-background-shell: var(--nos-ref-color-neutral-925);
+  --nos-sys-color-surface-base: var(--nos-ref-color-neutral-900);
+  --nos-sys-color-surface-raised: var(--nos-ref-color-neutral-875);
+  --nos-sys-color-surface-overlay: var(--nos-ref-color-neutral-850);
+  --nos-sys-color-surface-hover: var(--nos-ref-color-neutral-825);
+  --nos-sys-color-surface-selected: rgb(215 255 100 / 10%);
+  --nos-sys-color-surface-scrim: rgb(3 5 8 / 72%);
+  --nos-sys-color-decoration-canvas-glow: rgb(71 90 125 / 20%);
+  --nos-sys-color-text-primary: var(--nos-ref-color-neutral-50);
+  --nos-sys-color-text-secondary: var(--nos-ref-color-neutral-300);
+  --nos-sys-color-text-muted: var(--nos-ref-color-neutral-500);
+  --nos-sys-color-text-disabled: var(--nos-ref-color-neutral-600);
+  --nos-sys-color-text-inverse: var(--nos-ref-color-neutral-925);
+  --nos-sys-color-text-accent: var(--nos-ref-color-lime-400);
+  --nos-sys-color-icon-primary: var(--nos-ref-color-neutral-300);
+  --nos-sys-color-icon-muted: var(--nos-ref-color-neutral-500);
+  --nos-sys-color-border-subtle: var(--nos-ref-color-neutral-800);
+  --nos-sys-color-border-default: var(--nos-ref-color-neutral-700);
+  --nos-sys-color-border-strong: var(--nos-ref-color-neutral-600);
+  --nos-sys-color-border-focus: var(--nos-ref-color-lime-400);
+  --nos-sys-color-action-primary: var(--nos-ref-color-lime-400);
+  --nos-sys-color-action-primary-hover: var(--nos-ref-color-lime-300);
+  --nos-sys-color-action-primary-pressed: var(--nos-ref-color-lime-500);
+  --nos-sys-color-action-primary-text: var(--nos-ref-color-neutral-925);
+  --nos-sys-color-action-secondary: var(--nos-ref-color-neutral-850);
+  --nos-sys-color-action-secondary-hover: var(--nos-ref-color-neutral-825);
+  --nos-sys-color-action-secondary-text: var(--nos-ref-color-neutral-100);
+  --nos-sys-color-status-success: var(--nos-ref-color-green-400);
+  --nos-sys-color-status-success-soft: rgb(97 210 141 / 10%);
+  --nos-sys-color-status-success-border: rgb(97 210 141 / 34%);
+  --nos-sys-color-status-warning: var(--nos-ref-color-amber-400);
+  --nos-sys-color-status-warning-soft: rgb(242 183 96 / 10%);
+  --nos-sys-color-status-warning-border: rgb(242 183 96 / 34%);
+  --nos-sys-color-status-danger: var(--nos-ref-color-red-400);
+  --nos-sys-color-status-danger-soft: rgb(240 106 115 / 10%);
+  --nos-sys-color-status-danger-border: rgb(240 106 115 / 34%);
+  --nos-sys-color-status-info: var(--nos-ref-color-blue-400);
+  --nos-sys-color-status-info-soft: rgb(102 167 255 / 10%);
+  --nos-sys-color-status-info-border: rgb(102 167 255 / 34%);
+
+  /* Typography */
+  --nos-font-family-sans:
+    Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Microsoft YaHei', sans-serif;
+  --nos-font-family-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  --nos-font-size-10: 0.625rem;
+  --nos-font-size-11: 0.6875rem;
+  --nos-font-size-12: 0.75rem;
+  --nos-font-size-13: 0.8125rem;
+  --nos-font-size-14: 0.875rem;
+  --nos-font-size-16: 1rem;
+  --nos-font-size-18: 1.125rem;
+  --nos-font-size-20: 1.25rem;
+  --nos-font-size-24: 1.5rem;
+  --nos-font-size-32: 2rem;
+  --nos-font-size-40: 2.5rem;
+  --nos-font-size-48: 3rem;
+  --nos-font-size-56: 3.5rem;
+  --nos-font-size-64: 4rem;
+  --nos-font-size-72: 4.5rem;
+  --nos-font-weight-regular: 400;
+  --nos-font-weight-medium: 500;
+  --nos-font-weight-semibold: 600;
+  --nos-font-weight-bold: 700;
+  --nos-font-weight-extrabold: 800;
+  --nos-line-height-tight: 1.15;
+  --nos-line-height-heading: 1.25;
+  --nos-line-height-body: 1.5;
+  --nos-line-height-relaxed: 1.7;
+  --nos-letter-spacing-tight: -0.02em;
+  --nos-letter-spacing-display: -0.055em;
+  --nos-letter-spacing-normal: 0;
+  --nos-letter-spacing-wide: 0.08em;
+  --nos-letter-spacing-caps: 0.14em;
+
+  /* Spatial scale */
+  --nos-space-0: 0;
+  --nos-space-1: 0.25rem;
+  --nos-space-2: 0.5rem;
+  --nos-space-3: 0.75rem;
+  --nos-space-4: 1rem;
+  --nos-space-5: 1.25rem;
+  --nos-space-6: 1.5rem;
+  --nos-space-8: 2rem;
+  --nos-space-10: 2.5rem;
+  --nos-space-12: 3rem;
+  --nos-space-16: 4rem;
+
+  /* Shape */
+  --nos-radius-xs: 0.25rem;
+  --nos-radius-sm: 0.375rem;
+  --nos-radius-md: 0.5rem;
+  --nos-radius-lg: 0.75rem;
+  --nos-radius-xl: 1rem;
+  --nos-radius-2xl: 1.25rem;
+  --nos-radius-full: 9999px;
+
+  /* Elevation */
+  --nos-shadow-sm: 0 4px 12px rgb(0 0 0 / 18%);
+  --nos-shadow-md: 0 12px 32px rgb(0 0 0 / 24%);
+  --nos-shadow-lg: 0 20px 60px rgb(0 0 0 / 32%);
+  --nos-shadow-overlay: 0 24px 80px rgb(0 0 0 / 48%);
+  --nos-shadow-accent: 0 0 18px rgb(215 255 100 / 12%);
+  --nos-shadow-status-neutral: 0 0 0 8px rgb(121 129 149 / 12%);
+  --nos-shadow-status-success: 0 0 0 8px rgb(97 210 141 / 12%);
+  --nos-shadow-status-warning: 0 0 0 8px rgb(242 183 96 / 12%);
+  --nos-shadow-focus:
+    0 0 0 2px var(--nos-sys-color-background-shell), 0 0 0 4px var(--nos-sys-color-border-focus);
+
+  /* Motion */
+  --nos-duration-instant: 80ms;
+  --nos-duration-fast: 140ms;
+  --nos-duration-normal: 220ms;
+  --nos-duration-slow: 360ms;
+  --nos-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --nos-ease-enter: cubic-bezier(0, 0, 0, 1);
+  --nos-ease-exit: cubic-bezier(0.3, 0, 1, 1);
+
+  /* Common control sizes */
+  --nos-control-height-sm: 1.75rem;
+  --nos-control-height-md: 2.25rem;
+  --nos-control-height-lg: 2.75rem;
+  --nos-icon-size-sm: 0.875rem;
+  --nos-icon-size-md: 1rem;
+  --nos-icon-size-lg: 1.25rem;
+
+  /* Layer order */
+  --nos-z-base: 0;
+  --nos-z-sticky: 100;
+  --nos-z-dropdown: 200;
+  --nos-z-overlay: 300;
+  --nos-z-modal: 400;
+  --nos-z-toast: 500;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --nos-duration-instant: 0ms;
+    --nos-duration-fast: 0ms;
+    --nos-duration-normal: 0ms;
+    --nos-duration-slow: 0ms;
+  }
+}

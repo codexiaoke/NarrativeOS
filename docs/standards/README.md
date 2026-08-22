@@ -7,6 +7,7 @@
 | `engineering-principles.md` | 通用工程原则、模块和代码组织 |
 | `typescript.md` | TypeScript 类型、函数、命名和异步规范 |
 | `frontend.md` | React Renderer、状态和 UI 规范 |
+| `ui-design-tokens.md` | UI Token 分层、命名、配色和使用边界 |
 | `electron-security.md` | Electron 进程与桌面安全 |
 | `ipc-contracts.md` | Command、Query、Event 和 IPC 契约 |
 | `domain-design.md` | 领域模型、依赖方向和事务边界 |

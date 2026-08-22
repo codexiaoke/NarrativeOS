@@ -1,6 +1,8 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import '@narrativeos/ui/tokens.css';
+
 import { App } from './app';
 import './styles.css';
 

@@ -20,7 +20,7 @@
 |---|---|
 | 任意实现或修改 | `AGENTS.md`、当前 Task Spec、`definition-of-done.md` |
 | TypeScript 代码 | `engineering-principles.md`、`typescript.md` |
-| React Renderer | `typescript.md`、`frontend.md`、`electron-security.md`、`ipc-contracts.md` |
+| React Renderer | `typescript.md`、`frontend.md`、`ui-design-tokens.md`、`electron-security.md`、`ipc-contracts.md` |
 | Electron Main/Preload | `electron-security.md`、`ipc-contracts.md`、`errors-and-observability.md` |
 | Production Kernel | `domain-design.md`、`ipc-contracts.md`、`testing.md` |
 | SQLite 或数据迁移 | `database.md`、`testing.md` |
