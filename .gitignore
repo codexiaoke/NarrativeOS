@@ -14,6 +14,7 @@ node_modules/
 dist/
 out/
 build/
+.vite/
 coverage/
 .cache/
 .turbo/

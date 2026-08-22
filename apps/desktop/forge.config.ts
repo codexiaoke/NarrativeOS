@@ -1,0 +1,55 @@
+import { FuseV1Options, FuseVersion } from '@electron/fuses';
+import { MakerZIP } from '@electron-forge/maker-zip';
+import { FusesPlugin } from '@electron-forge/plugin-fuses';
+import { VitePlugin } from '@electron-forge/plugin-vite';
+import type { ForgeConfig } from '@electron-forge/shared-types';
+
+const config: ForgeConfig = {
+  makers: [new MakerZIP({}, ['darwin', 'linux', 'win32'])],
+  packagerConfig: {
+    appBundleId: 'com.narrativeos.desktop',
+    appCategoryType: 'public.app-category.productivity',
+    asar: true,
+    executableName: 'NarrativeOS',
+    name: 'NarrativeOS',
+  },
+  plugins: [
+    new VitePlugin({
+      build: [
+        {
+          config: 'vite.main.config.mts',
+          entry: 'src/main/main.ts',
+          target: 'main',
+        },
+        {
+          config: 'vite.preload.config.mts',
+          entry: 'src/preload/preload.ts',
+          target: 'preload',
+        },
+        {
+          config: 'vite.kernel.config.mts',
+          entry: '../kernel/src/kernel.ts',
+          target: 'main',
+        },
+      ],
+      concurrent: 2,
+      renderer: [
+        {
+          config: 'vite.renderer.config.mts',
+          name: 'main_window',
+        },
+      ],
+    }),
+    new FusesPlugin({
+      version: FuseVersion.V1,
+      [FuseV1Options.RunAsNode]: false,
+      [FuseV1Options.EnableCookieEncryption]: true,
+      [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
+      [FuseV1Options.EnableNodeCliInspectArguments]: false,
+      [FuseV1Options.EnableEmbeddedAsarIntegrityValidation]: true,
+      [FuseV1Options.OnlyLoadAppFromAsar]: true,
+    }),
+  ],
+};
+
+export default config;

@@ -62,6 +62,7 @@ NarrativeOS 同时包含桌面壳、生产内核、跨进程契约和可复用�
 - 应用不得成为其他应用或基础包的依赖；
 - `contracts` 不依赖运行时应用和 UI；
 - 包必须声明公开入口，禁止跨包相对路径；
+- Electron Forge 打包要求项目使用 pnpm hoisted node linker；边界不依赖物理目录隔离；
 - 根级 `check` 必须覆盖格式、Lint、类型和测试。
 
 ## Validation

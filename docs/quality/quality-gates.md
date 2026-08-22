@@ -2,7 +2,7 @@
 
 状态：Accepted
 
-本文件定义后续工程化时必须落地的质量门禁。当前尚未选择具体工具，工具选择将在架构阶段通过 ADR 确认。
+本文件定义工程质量门禁。基础工程当前使用 Prettier、ESLint、TypeScript、Vitest、Electron Forge package 和无窗口 Electron smoke；数据库、E2E、安全扫描与发布门禁随对应能力落地。
 
 ## 本地提交门禁
 

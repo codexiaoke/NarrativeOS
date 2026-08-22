@@ -1,0 +1,14 @@
+{
+  "name": "@narrativeos/kernel",
+  "version": "0.1.0",
+  "private": true,
+  "description": "NarrativeOS production kernel process",
+  "dependencies": {
+    "@narrativeos/command-bus": "workspace:*",
+    "@narrativeos/contracts": "workspace:*",
+    "@narrativeos/diagnostics": "workspace:*"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  }
+}
