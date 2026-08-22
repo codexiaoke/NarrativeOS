@@ -13,6 +13,7 @@ NarrativeOS 是一款本地优先、AI 原生的叙事内容生产与增长操�
 - 工程规范：[`docs/standards/README.md`](docs/standards/README.md)
 - 架构决策：[`docs/adr/README.md`](docs/adr/README.md)
 - 系统架构：[`docs/architecture/system-overview.md`](docs/architecture/system-overview.md)
+- UI 风格原型：[`prototypes/narrative-workbench/index.html`](prototypes/narrative-workbench/index.html)
 
 ## 代码结构
 
