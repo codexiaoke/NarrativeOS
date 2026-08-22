@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 
 import { PROTOCOL_VERSION } from '@narrativeos/contracts';
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from './app';
 
 afterEach(() => {
+  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -28,8 +29,8 @@ describe('App', () => {
 
     render(<App />);
 
-    expect(await screen.findByText('Production Kernel 运行正常')).toBeTruthy();
-    expect(screen.getByText('SYSTEM READY')).toBeTruthy();
+    expect(await screen.findByText(/内核启动于/u)).toBeTruthy();
+    expect(screen.getAllByText('SYSTEM READY')).toHaveLength(2);
   });
 
   it('shows a recoverable error without exposing internals', async () => {
@@ -44,7 +45,45 @@ describe('App', () => {
 
     render(<App />);
 
-    expect(await screen.findByText('无法连接 Production Kernel')).toBeTruthy();
+    expect(await screen.findByText('Production Kernel 暂不可用，请重新启动应用。')).toBeTruthy();
+    expect(screen.getAllByText('ACTION REQUIRED')).toHaveLength(2);
     expect(screen.queryByText(/private stack/u)).toBeNull();
+  });
+
+  it('shows the checking state while the kernel request is pending', () => {
+    Object.defineProperty(window, 'narrativeOS', {
+      configurable: true,
+      value: {
+        system: {
+          getHealth: vi.fn().mockReturnValue(new Promise(() => undefined)),
+        },
+      },
+    });
+
+    render(<App />);
+
+    expect(screen.getAllByText('CHECKING')).toHaveLength(2);
+    expect(screen.getByText('正在建立受控进程通道并验证协议版本。')).toBeTruthy();
+  });
+
+  it('renders the global workspace landmarks and active navigation', () => {
+    Object.defineProperty(window, 'narrativeOS', {
+      configurable: true,
+      value: {
+        system: {
+          getHealth: vi.fn().mockReturnValue(new Promise(() => undefined)),
+        },
+      },
+    });
+
+    render(<App />);
+
+    expect(screen.getByRole('navigation', { name: '主要导航' })).toBeTruthy();
+    expect(screen.getByRole('main')).toBeTruthy();
+    expect(screen.getByRole('complementary', { name: '项目检查器' })).toBeTruthy();
+    expect(screen.getByLabelText('生成队列')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '项目总览' }).getAttribute('aria-current')).toBe(
+      'page',
+    );
   });
 });

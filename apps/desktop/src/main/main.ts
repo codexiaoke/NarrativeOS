@@ -56,6 +56,12 @@ function createWindow(): void {
     minWidth: 960,
     show: false,
     title: 'NarrativeOS',
+    ...(process.platform === 'darwin'
+      ? {
+          titleBarStyle: 'hiddenInset' as const,
+          trafficLightPosition: { x: 14, y: 16 },
+        }
+      : {}),
     webPreferences: {
       allowRunningInsecureContent: false,
       contextIsolation: true,
