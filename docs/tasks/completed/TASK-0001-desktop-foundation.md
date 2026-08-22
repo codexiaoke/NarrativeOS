@@ -1,6 +1,6 @@
 # TASK-0001 搭建桌面端代码架构基础
 
-状态：In Progress
+状态：Done
 
 ## 1. Goal
 
@@ -43,11 +43,11 @@
 
 ## 7. Acceptance criteria
 
-- [ ] Given 应用启动，When Renderer 请求系统健康状态，Then 请求经 Preload、Main 和 Kernel 返回 `ready`；
-- [ ] Given 非法协议消息，When 任一信任边界收到消息，Then 拒绝消息且不向 UI 泄露内部堆栈；
-- [ ] Given Kernel 未响应，When 超过超时时间，Then Client 返回稳定错误并清理挂起请求；
-- [ ] Electron 启用上下文隔离、沙箱并禁用 Renderer Node 集成；
-- [ ] 所有质量门禁与打包、冒烟测试通过。
+- [x] Given 应用启动，When Renderer 请求系统健康状态，Then 请求经 Preload、Main 和 Kernel 返回 `ready`；
+- [x] Given 非法协议消息，When 任一信任边界收到消息，Then 拒绝消息且不向 UI 泄露内部堆栈；
+- [x] Given Kernel 未响应，When 超过超时时间，Then Client 返回稳定错误并清理挂起请求；
+- [x] Electron 启用上下文隔离、沙箱并禁用 Renderer Node 集成；
+- [x] 所有质量门禁与打包、冒烟测试通过。
 
 ## 8. Allowed changes
 
@@ -79,9 +79,9 @@ None。
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：待完成；
-- Commit：待完成。
+- 修改摘要：建立 pnpm Monorepo、统一工具链、安全 Electron 桌面壳、独立 Utility Kernel、版本化 Zod 契约、Kernel Client、Query Bus、诊断日志、最小 UI 和测试；
+- 验收映射：`system.getHealth` 覆盖完整 Renderer → Preload → Main → Kernel 路径；契约测试覆盖非法版本和字段；Client 测试覆盖超时、退出和非法响应；窗口配置与 ESLint 固化安全边界；
+- 执行的验证及结果：`pnpm check` 通过（4 个测试文件、12 个测试）；`pnpm package` 通过（macOS arm64）；`pnpm smoke` 通过；打包后 `.app` 无窗口 smoke 通过；`pnpm install --frozen-lockfile --offline`、`pnpm peers check` 和 `pnpm audit --prod` 通过；
+- 未执行验证和原因：未执行 Windows/Linux 打包、代码签名、安装升级与可视化人工验收，它们超出基础架构任务和当前主机能力；
+- 已知限制：Forge Vite 插件仍为实验状态且 Vite 8 构建会输出 Forge 内部 `inlineDynamicImports` 弃用警告；当前只配置 ZIP Maker；Kernel 自动重启和业务恢复语义留待后续任务；
+- Commit：架构文档 `47dabc7`；基础实现 `644db14`。
