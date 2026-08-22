@@ -1,0 +1,41 @@
+# Operating systems and editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# Dependencies and package manager caches
+node_modules/
+.pnpm-store/
+
+# Build, test and tooling output
+dist/
+out/
+build/
+coverage/
+.cache/
+.turbo/
+playwright-report/
+test-results/
+*.tsbuildinfo
+
+# Runtime and diagnostics
+*.log
+logs/
+*.pid
+*.sqlite-shm
+*.sqlite-wal
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local NarrativeOS workspaces and generated artifacts
+/.narrativeos/
+/workspaces/
+/models/
