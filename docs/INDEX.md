@@ -9,6 +9,7 @@
 | 产品目标、完整能力范围 | `NarrativeOS_完整RPD.md` |
 | AI 在仓库中的操作规则 | `AGENTS.md` |
 | 已批准技术决策 | `docs/adr/` |
+| 系统架构与依赖边界 | `docs/architecture/` |
 | 工程与代码规范 | `docs/standards/` |
 | AI 开发流程与门禁 | `docs/ai/` |
 | 单次开发任务范围 | `docs/tasks/` 中对应 Task Spec |
@@ -46,3 +47,12 @@ ADR 的状态是技术决策是否生效的唯一依据。普通规范如无单�
 - 公共契约变化同步更新规范、契约测试和版本；
 - 规范与代码冲突时，不默认代码正确，应按 `AGENTS.md` 的优先级处理；
 - 文档链接、示例和命令必须随实现保持可用。
+
+## 当前架构入口
+
+- `docs/architecture/system-overview.md`：系统和运行时职责；
+- `docs/architecture/process-model.md`：启动、请求和故障流程；
+- `docs/architecture/dependency-rules.md`：包依赖、导入和新建包门槛；
+- `docs/adr/0001-pnpm-modular-monorepo.md`：Monorepo 决策；
+- `docs/adr/0002-electron-forge-vite-and-utility-kernel.md`：构建与进程模型；
+- `docs/adr/0003-versioned-runtime-validated-ipc.md`：跨进程契约。
