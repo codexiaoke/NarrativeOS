@@ -1,6 +1,6 @@
 # TASK-0026 实现创作分类基础纵向切片
 
-状态：In Progress
+状态：Done
 
 ## 1. Goal
 
@@ -62,17 +62,17 @@
 
 ## 7. Acceptance criteria
 
-- [ ] 旧七种 `ProjectContentType` 一对一映射到 `nos.delivery.form.*`，`dynamic-comic` 不产生 Visual Medium、Era、Genre 或 Setting；
-- [ ] 内置 Vocabulary Release 能以严格契约读取，Term ID、维度和 Release 锁定可验证，核心 taxonomy 无环；
-- [ ] Target Canon 和每个 Source Canon 可分别保存和读取当前 Narrative 分类，互不覆盖；
-- [ ] “原作古代/奇幻”和“目标当代/现实/都市商战”可在同一改编项目中同时存在；
-- [ ] Primary Genre 至多一个，Secondary 去重且不与 Primary 重复，Term 维度错配和未知 Term 被拒绝；
-- [ ] 相同幂等键重放相同意图不重复写入，不同意图冲突；过期 `expectedCurrentVersionId` 被拒绝；
-- [ ] 分类更新生成不可变新版本、ChangeSet、最小范围 ImpactAssessment、Audit 和 Outbox；
-- [ ] 旧 `0005` 项目升级到新 migration 时保留 contentType/Narrative 数据并创建项目外一致性备份；
-- [ ] UI 清楚标明目标故事与原作来源，支持正式确认、显示版本和影响，不展示或推断未配置 Visual 分类；
-- [ ] 公共请求/响应严格运行时校验，Renderer/Main/Preload/Kernel 均使用具名操作；
-- [ ] AI 流程在核心概念未完成正交维度、所有权、版本、source/target/current、迁移兼容和下游影响检查时阻止直接落 Schema/公共 contract。
+- [x] 旧七种 `ProjectContentType` 一对一映射到 `nos.delivery.form.*`，`dynamic-comic` 不产生 Visual Medium、Era、Genre 或 Setting；
+- [x] 内置 Vocabulary Release 能以严格契约读取，Term ID、维度和 Release 锁定可验证，核心 taxonomy 无环；
+- [x] Target Canon 和每个 Source Canon 可分别保存和读取当前 Narrative 分类，互不覆盖；
+- [x] “原作古代/奇幻”和“目标当代/现实/都市商战”可在同一改编项目中同时存在；
+- [x] Primary Genre 至多一个，Secondary 去重且不与 Primary 重复，Term 维度错配和未知 Term 被拒绝；
+- [x] 相同幂等键重放相同意图不重复写入，不同意图冲突；过期 `expectedCurrentVersionId` 被拒绝；
+- [x] 分类更新生成不可变新版本、ChangeSet、最小范围 ImpactAssessment、Audit 和 Outbox；
+- [x] 旧 `0005` 项目升级到新 migration 时保留 contentType/Narrative 数据并创建项目外一致性备份；
+- [x] UI 清楚标明目标故事与原作来源，支持正式确认、显示版本和影响，不展示或推断未配置 Visual 分类；
+- [x] 公共请求/响应严格运行时校验，Renderer/Main/Preload/Kernel 均使用具名操作；
+- [x] AI 流程在核心概念未完成正交维度、所有权、版本、source/target/current、迁移兼容和下游影响检查时阻止直接落 Schema/公共 contract。
 
 ## 8. Allowed changes
 
@@ -106,9 +106,9 @@
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：待完成；
-- Commit：待完成。
+- 修改摘要：新增 `nos.core.creative:v1`、严格公共契约、`0006_project_creative_classification`、按 CanonScope 隔离的 Narrative 分类版本/绑定、ChangeSet/ImpactAssessment/Audit/Outbox、Delivery 兼容快照、具名 IPC/Preload 能力与“创作分类档案”UI；同步固化上游设计就绪门禁和模块说明；
+- 验收映射：契约/领域单测证明词汇、维度和旧值映射；真实 SQLite 集成测试证明 Source/Target 共存、版本、幂等、并发、影响、审计、外键完整性与 `0005 -> 0006` 备份迁移；Renderer/Main/Preload 测试和打包态 smoke 证明端到端具名链路；
+- 执行的验证及结果：`pnpm exec prettier --check apps packages docs` 通过；`pnpm typecheck` 通过；`pnpm lint` 通过；`pnpm test` 通过（18 files / 80 tests）；`pnpm package` 通过；`pnpm smoke` 通过，打包应用成功写入分类并由 Snapshot 读回；`git diff --check` 通过；
+- 未执行验证和原因：全仓 `pnpm format:check` 会包含用户明确要求不修改的未跟踪 `NarrativeOS_功能需求明细.md`，该文件当前不符合 Prettier；已对全部受影响的 `apps/`、`packages/`、`docs/` 执行等价格式检查并通过；
+- 已知限制：正式 DeliveryClassificationVersion、VisualClassificationVersion、AI/预设 Proposal、Prompt/Release 锁版、真实下游 stale 投影按本 Task 的 Out of scope 留给后续切片；打包仍输出既有 Vite `inlineDynamicImports` deprecated warning，不影响结果；
+- Commit：`f64a90a`、`b81b730`、`caf917c`、`66d6be5`、`24f8c80`。
