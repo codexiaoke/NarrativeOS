@@ -6,6 +6,7 @@ import {
   protocolErrorSchema,
   protocolVersionSchema,
   requestIdSchema,
+  type ProtocolError,
 } from './protocol';
 
 export const PROJECT_CREATE_OPERATION = 'project.create' as const;
@@ -172,6 +173,45 @@ export function createProjectOpenRequest(requestId: string, projectId: string): 
   return projectOpenRequestSchema.parse({
     operation: PROJECT_OPEN_OPERATION,
     payload: { projectId },
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createProjectCreateErrorResponse(
+  requestId: string,
+  error: ProtocolError,
+): ProjectCreateResponse {
+  return projectCreateResponseSchema.parse({
+    error,
+    ok: false,
+    operation: PROJECT_CREATE_OPERATION,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createProjectListErrorResponse(
+  requestId: string,
+  error: ProtocolError,
+): ProjectListResponse {
+  return projectListResponseSchema.parse({
+    error,
+    ok: false,
+    operation: PROJECT_LIST_OPERATION,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createProjectOpenErrorResponse(
+  requestId: string,
+  error: ProtocolError,
+): ProjectOpenResponse {
+  return projectOpenResponseSchema.parse({
+    error,
+    ok: false,
+    operation: PROJECT_OPEN_OPERATION,
     protocolVersion: PROTOCOL_VERSION,
     requestId,
   });

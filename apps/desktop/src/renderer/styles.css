@@ -448,6 +448,12 @@ dd {
   background: var(--nos-sys-color-action-primary-hover);
 }
 
+.primary-button:disabled,
+.secondary-button:disabled {
+  opacity: 0.58;
+  cursor: wait;
+}
+
 .primary-button:active,
 .secondary-button:active {
   transform: translateY(1px);
@@ -479,6 +485,146 @@ dd {
   padding: var(--nos-space-4);
   scrollbar-color: var(--nos-sys-color-border-default) transparent;
   scrollbar-width: thin;
+}
+
+.project-state-panel {
+  display: grid;
+  min-height: 260px;
+  place-items: center;
+  align-content: center;
+  gap: var(--nos-space-3);
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  color: var(--nos-sys-color-text-secondary);
+  background: var(--nos-sys-color-surface-base);
+  border-radius: var(--nos-radius-xl);
+  text-align: center;
+}
+
+.project-state-panel h2 {
+  color: var(--nos-sys-color-text-primary);
+  font-size: var(--nos-font-size-18);
+}
+
+.project-state-panel p {
+  color: var(--nos-sys-color-text-muted);
+  font-size: var(--nos-font-size-11);
+}
+
+.project-state-panel--error > svg {
+  color: var(--nos-sys-color-status-warning);
+}
+
+.project-state-panel__spinner {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--nos-sys-color-border-default);
+  border-top-color: var(--nos-sys-color-text-accent);
+  border-radius: var(--nos-radius-full);
+  animation: project-spinner 800ms linear infinite;
+}
+
+.project-hero {
+  display: flex;
+  min-height: 144px;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--nos-space-4);
+  padding: var(--nos-space-6);
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  background:
+    radial-gradient(circle at 88% 18%, var(--nos-sys-color-surface-selected), transparent 30%),
+    linear-gradient(130deg, var(--nos-sys-color-surface-raised), var(--nos-sys-color-surface-base));
+  border-radius: var(--nos-radius-xl);
+  box-shadow: var(--nos-shadow-md);
+}
+
+.project-hero h2 {
+  margin-top: var(--nos-space-2);
+  font-size: var(--nos-font-size-24);
+  letter-spacing: var(--nos-letter-spacing-tight);
+}
+
+.project-hero p {
+  margin-top: var(--nos-space-2);
+  color: var(--nos-sys-color-text-muted);
+  font-size: var(--nos-font-size-11);
+}
+
+.project-hero__status {
+  flex: 0 0 auto;
+  padding: var(--nos-space-1) var(--nos-space-3);
+  color: var(--nos-sys-color-text-accent);
+  background: var(--nos-sys-color-surface-selected);
+  border-radius: var(--nos-radius-full);
+  font-size: var(--nos-font-size-10);
+}
+
+.recent-projects {
+  margin-top: var(--nos-space-5);
+}
+
+.project-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: var(--nos-space-3);
+}
+
+.project-card {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  min-width: 0;
+  align-items: center;
+  gap: var(--nos-space-3);
+  padding: var(--nos-space-3);
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  color: var(--nos-sys-color-text-secondary);
+  background: var(--nos-sys-color-surface-base);
+  border-radius: var(--nos-radius-lg);
+  text-align: left;
+  cursor: pointer;
+}
+
+.project-card:hover,
+.project-card.is-current {
+  border-color: var(--nos-sys-color-border-default);
+  background: var(--nos-sys-color-surface-raised);
+}
+
+.project-card.is-current {
+  box-shadow: inset 2px 0 var(--nos-sys-color-text-accent);
+}
+
+.project-card__icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  color: var(--nos-sys-color-text-accent);
+  background: var(--nos-sys-color-surface-selected);
+  border-radius: var(--nos-radius-md);
+}
+
+.project-card__copy {
+  display: grid;
+  min-width: 0;
+  gap: var(--nos-space-1);
+}
+
+.project-card__copy strong,
+.project-card__copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-card__copy strong {
+  color: var(--nos-sys-color-text-primary);
+  font-size: var(--nos-font-size-11);
+}
+
+.project-card__copy small {
+  color: var(--nos-sys-color-text-muted);
+  font-size: var(--nos-font-size-10);
 }
 
 .welcome-panel {
@@ -886,6 +1032,80 @@ dd {
   color: var(--nos-sys-color-text-accent);
 }
 
+.dialog-backdrop {
+  position: fixed;
+  z-index: 20;
+  display: grid;
+  inset: 0;
+  place-items: center;
+  padding: var(--nos-space-5);
+  background: rgb(3 5 8 / 72%);
+  backdrop-filter: blur(6px);
+}
+
+.create-project-dialog {
+  width: min(420px, 100%);
+  padding: var(--nos-space-6);
+  border: 1px solid var(--nos-sys-color-border-default);
+  background: var(--nos-sys-color-surface-overlay);
+  border-radius: var(--nos-radius-xl);
+  box-shadow: var(--nos-shadow-lg);
+}
+
+.create-project-dialog h2 {
+  margin-top: var(--nos-space-2);
+  font-size: var(--nos-font-size-20);
+}
+
+.create-project-dialog > p:not(.section-kicker) {
+  margin-top: var(--nos-space-2);
+  color: var(--nos-sys-color-text-muted);
+  font-size: var(--nos-font-size-11);
+  line-height: var(--nos-line-height-body);
+}
+
+.create-project-dialog form {
+  display: grid;
+  gap: var(--nos-space-2);
+  margin-top: var(--nos-space-5);
+}
+
+.create-project-dialog label {
+  color: var(--nos-sys-color-text-secondary);
+  font-size: var(--nos-font-size-10);
+  font-weight: var(--nos-font-weight-semibold);
+}
+
+.create-project-dialog input {
+  width: 100%;
+  height: 36px;
+  padding: 0 var(--nos-space-3);
+  border: 1px solid var(--nos-sys-color-border-default);
+  outline: none;
+  color: var(--nos-sys-color-text-primary);
+  background: var(--nos-sys-color-background-canvas);
+  border-radius: var(--nos-radius-md);
+  font-size: var(--nos-font-size-12);
+}
+
+.create-project-dialog input:focus {
+  border-color: var(--nos-sys-color-border-focus);
+  box-shadow: var(--nos-shadow-focus);
+}
+
+.create-project-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--nos-space-2);
+  margin-top: var(--nos-space-3);
+}
+
+@keyframes project-spinner {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @media (max-width: 1180px) {
   .workspace-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -998,5 +1218,9 @@ dd {
   *::before,
   *::after {
     scroll-behavior: auto !important;
+  }
+
+  .project-state-panel__spinner {
+    animation: none;
   }
 }

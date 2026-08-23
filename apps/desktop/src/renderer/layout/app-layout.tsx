@@ -10,12 +10,20 @@ import {
   Settings,
   Sparkles,
 } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+
+import type { ProjectWorkspaceState } from '../features/projects/project-state';
+import { ProjectWorkspace } from '../features/projects/project-workspace';
 
 export interface AppLayoutStatus {
   readonly label: string;
 }
 
 export interface AppLayoutProps {
+  readonly onCreateProject: (name: string) => void;
+  readonly onOpenProject: (projectId: string) => void;
+  readonly onRetryProjects: () => void;
+  readonly projectState: ProjectWorkspaceState;
   readonly systemStatus: AppLayoutStatus;
 }
 
@@ -39,28 +47,32 @@ const navigationSections = [
   },
 ] as const;
 
-const workspaceModules = [
-  {
-    description: '管理故事大纲、分集节拍与剧本版本。',
-    icon: '≡',
-    label: '故事与剧本',
-    meta: '尚未建立',
-  },
-  {
-    description: '组织镜头、提示词、画面与连续性。',
-    icon: '▦',
-    label: '分镜工作台',
-    meta: '0 个镜头',
-  },
-  {
-    description: '跟踪生成任务、资源消耗与结果审核。',
-    icon: '✦',
-    label: '生成中心',
-    meta: '队列空闲',
-  },
-] as const;
+export function AppLayout({
+  onCreateProject,
+  onOpenProject,
+  onRetryProjects,
+  projectState,
+  systemStatus,
+}: AppLayoutProps) {
+  const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [projectName, setProjectName] = useState('');
+  const currentProject = projectState.currentProject;
+  const visibleProjectName = currentProject?.name ?? getProjectPlaceholder(projectState);
+  const creating = projectState.phase === 'creating';
 
-export function AppLayout({ systemStatus }: AppLayoutProps) {
+  function submitProject(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    const normalizedName = projectName.trim();
+
+    if (normalizedName.length === 0) {
+      return;
+    }
+
+    onCreateProject(normalizedName);
+    setProjectName('');
+    setCreateDialogOpen(false);
+  }
+
   return (
     <div className="app-layout">
       <header className="app-bar">
@@ -89,10 +101,10 @@ export function AppLayout({ systemStatus }: AppLayoutProps) {
         <aside className="sidebar" aria-label="项目导航">
           <button className="project-switcher" type="button" aria-label="切换项目">
             <span className="project-switcher__cover" aria-hidden="true">
-              新
+              {Array.from(visibleProjectName)[0] ?? '项'}
             </span>
             <span className="project-switcher__copy">
-              <strong>未命名</strong>
+              <strong>{visibleProjectName}</strong>
               <span>本地</span>
             </span>
             <span className="project-switcher__chevron" aria-hidden="true">
@@ -138,19 +150,24 @@ export function AppLayout({ systemStatus }: AppLayoutProps) {
             <div className="workspace-title">
               <p className="eyebrow">PROJECT WORKSPACE</p>
               <div className="workspace-title__row">
-                <h1>项目总览</h1>
-                <span className="workspace-state">未保存草稿</span>
+                <h1>{currentProject?.name ?? '项目总览'}</h1>
+                <span className="workspace-state">{getProjectStatus(projectState)}</span>
               </div>
-              <p>统一管理故事、角色、分镜、素材与生成任务。</p>
+              <p>本地项目与创作工作区。</p>
             </div>
 
             <div className="workspace-actions">
               <button className="secondary-button" type="button">
                 导入剧本
               </button>
-              <button className="primary-button" type="button">
+              <button
+                className="primary-button"
+                disabled={creating}
+                onClick={() => setCreateDialogOpen(true)}
+                type="button"
+              >
                 <span aria-hidden="true">+</span>
-                新建项目
+                {creating ? '创建中' : '新建项目'}
               </button>
               <button
                 className="icon-button icon-button--bordered"
@@ -164,61 +181,12 @@ export function AppLayout({ systemStatus }: AppLayoutProps) {
 
           <div className="workspace-grid">
             <main id="workspace-content" className="workspace-content" tabIndex={-1}>
-              <section className="welcome-panel" aria-labelledby="welcome-title">
-                <div className="welcome-panel__copy">
-                  <span className="section-kicker">NARRATIVE WORKSPACE</span>
-                  <h2 id="welcome-title">从一个清晰的想法开始。</h2>
-                  <p>
-                    建立项目后，NarrativeOS 会把剧本开发、视觉设计与 AI
-                    生成流程组织在同一个本地工作空间中。
-                  </p>
-                  <div className="welcome-panel__actions">
-                    <button className="primary-button" type="button">
-                      创建第一个项目
-                    </button>
-                    <button className="text-button" type="button">
-                      了解工作流 <span aria-hidden="true">→</span>
-                    </button>
-                  </div>
-                </div>
-                <div className="welcome-visual" aria-hidden="true">
-                  <span className="welcome-visual__grid" />
-                  <span className="welcome-visual__node welcome-visual__node--story">故事</span>
-                  <span className="welcome-visual__node welcome-visual__node--shot">分镜</span>
-                  <span className="welcome-visual__node welcome-visual__node--asset">素材</span>
-                  <span className="welcome-visual__node welcome-visual__node--output">成片</span>
-                  <span className="welcome-visual__line welcome-visual__line--one" />
-                  <span className="welcome-visual__line welcome-visual__line--two" />
-                  <span className="welcome-visual__line welcome-visual__line--three" />
-                </div>
-              </section>
-
-              <section className="workspace-modules" aria-labelledby="modules-title">
-                <div className="section-heading">
-                  <div>
-                    <p className="section-kicker">CORE WORKFLOW</p>
-                    <h2 id="modules-title">核心工作区</h2>
-                  </div>
-                  <span>将随项目内容自动更新</span>
-                </div>
-                <div className="module-grid">
-                  {workspaceModules.map((module) => (
-                    <article className="module-card" key={module.label}>
-                      <div className="module-card__topline">
-                        <span className="module-card__icon" aria-hidden="true">
-                          {module.icon}
-                        </span>
-                        <span className="module-card__meta">{module.meta}</span>
-                      </div>
-                      <h3>{module.label}</h3>
-                      <p>{module.description}</p>
-                      <button type="button" aria-label={`打开${module.label}`}>
-                        打开工作区 <span aria-hidden="true">↗</span>
-                      </button>
-                    </article>
-                  ))}
-                </div>
-              </section>
+              <ProjectWorkspace
+                onOpenProject={onOpenProject}
+                onRequestCreate={() => setCreateDialogOpen(true)}
+                onRetry={onRetryProjects}
+                state={projectState}
+              />
             </main>
 
             <aside className="inspector" aria-label="项目检查器">
@@ -303,6 +271,77 @@ export function AppLayout({ systemStatus }: AppLayoutProps) {
           </footer>
         </section>
       </div>
+
+      {createDialogOpen ? (
+        <div className="dialog-backdrop">
+          <section
+            aria-labelledby="create-project-title"
+            aria-modal="true"
+            className="create-project-dialog"
+            role="dialog"
+          >
+            <p className="section-kicker">NEW PROJECT</p>
+            <h2 id="create-project-title">创建项目</h2>
+            <p>先给本地项目起一个名字，之后可以随时完善内容。</p>
+            <form onSubmit={submitProject}>
+              <label htmlFor="project-name">项目名称</label>
+              <input
+                autoFocus
+                id="project-name"
+                maxLength={80}
+                onChange={(event) => setProjectName(event.target.value)}
+                placeholder="例如：星海计划"
+                required
+                value={projectName}
+              />
+              <div className="create-project-dialog__actions">
+                <button
+                  className="secondary-button"
+                  onClick={() => setCreateDialogOpen(false)}
+                  type="button"
+                >
+                  取消
+                </button>
+                <button className="primary-button" type="submit">
+                  创建
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      ) : null}
     </div>
   );
+}
+
+function getProjectPlaceholder(state: ProjectWorkspaceState): string {
+  if (state.phase === 'loading') {
+    return '加载中';
+  }
+
+  if (state.phase === 'error') {
+    return '项目异常';
+  }
+
+  return '无项目';
+}
+
+function getProjectStatus(state: ProjectWorkspaceState): string {
+  if (state.phase === 'creating') {
+    return '创建中';
+  }
+
+  if (state.phase === 'error') {
+    return '需重试';
+  }
+
+  if (state.phase === 'loading') {
+    return '同步中';
+  }
+
+  if (state.phase === 'ready') {
+    return '已就绪';
+  }
+
+  return '未创建';
 }
