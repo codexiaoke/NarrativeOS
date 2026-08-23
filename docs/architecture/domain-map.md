@@ -54,7 +54,7 @@ Workspace & Project
 
 ### Production
 
-- 拥有：VisualClassificationVersion、分镜、ShotSequence、Shot、生产规划、PromptSet/Instance/CompiledPrompt、项目 `Asset/AssetVersion/AssetCandidate/Adoption`、`CharacterLook/CharacterLookVersion/LookBinding`、视觉/音频意图；
+- 拥有：VisualClassificationVersion、分镜、ShotSequence、Shot、生产规划、PromptSet/Instance/CompiledPrompt、项目 `Asset/AssetVersion/AssetCandidate/Adoption`、`CharacterLook/CharacterLookVersion/LookBinding`、视觉/音频意图；Storyboard 子模块额外拥有项目 `DirectingProfileVersion`、戏剧分析、场面调度、Coverage、镜头/剪辑/声音规划、规则评估和有意偏离；
 - 输入：锁定的剧本版本、Story Context Snapshot、Library Release、Policy Decision；
 - 输出：不可变执行输入和被采用的生产资产关系；
 - Production 接收 Execution 输出后先登记为 Candidate，不能自动改写 Story Bible 或 Library Release。
@@ -63,7 +63,7 @@ Production 的 ShotSequence/Shot 引用锁定的 `ScriptSceneVersion`；它们�
 
 Production 的 LookBinding 同样引用锁定的 `scriptSceneVersionRef` 和 Narrative 的 `CharacterAppearanceState` 快照。故事外观事实变化时，Narrative 只发出影响信息；Production 将相关 Look/Shot 标为过期并重新采用，不能用视觉候选反写 Story Bible。
 
-Production 在上下文内部划分 Visual Development、Storyboard、Media Production、Audio Production 和 Post Production 模块。它们分别拥有 Look/Style、ShotPlan/Storyboard、Take/Asset Adoption、Voice/Audio 和 EditTimeline/Clip 事实；共享 Production 上下文不授权跨模块 SQL、共享 Repository 或万能 Asset/Scene。各阶段通过 `VisualBibleRelease`、`StoryboardRelease`、`ProductionAssetRelease`、`AudioRelease` 和 `MasterTimelineRelease` 交接。
+Production 在上下文内部划分 Visual Development、Storyboard、Media Production、Audio Production 和 Post Production 模块。它们分别拥有 Look/Style、导演分析与 ShotPlan/Storyboard、Take/Asset Adoption、Voice/Audio 和 EditTimeline/Clip 事实；共享 Production 上下文不授权跨模块 SQL、共享 Repository 或万能 Asset/Scene。各阶段通过 `VisualBibleRelease`、`StoryboardRelease`、`ProductionAssetRelease`、`AudioRelease` 和 `MasterTimelineRelease` 交接。Storyboard 的导演规则只读取 Library 锁定 Release；发现故事问题时提交 Proposal，不能改写 Narrative。
 
 ### Execution
 
@@ -73,16 +73,16 @@ Production 在上下文内部划分 Visual Development、Storyboard、Media Prod
 
 ### Library
 
-- 拥有：LibraryItem、PromptTemplate、Skill、AgentPreset 的目录、版本、发布、标签、授权和兼容信息；
+- 拥有：LibraryItem、PromptTemplate、Skill、AgentPreset、CinematicVocabulary、DirectingRulePack、DirectorEvalSuite 的目录、版本、发布、标签、授权和兼容信息；
 - 引用：其他上下文发布的 Asset、Workflow、Model 等不可变版本；Library 只拥有其跨项目目录和发布元数据，不接管原业务事实；
 - 区分：项目 AssetCandidate、AssetVersion 和 Adoption 属于 Production；显式发布后，Library 只拥有 LibraryItem/Release 元数据和锁版引用；
 - 不拥有：当前镜头绑定、项目 Story Fact、正在运行的任务和用户 Keychain 密钥。
 
 ### Distribution & Intelligence
 
-- 拥有：Deliverable、Export、Publication、Channel、Campaign、Feedback、业务指标和分析定义；
+- 拥有：Deliverable、Export、Publication、Channel、Campaign、Feedback、业务指标和分析定义；还拥有经授权的 CreativeDecisionEpisode、ProjectDirectingRetrospective、ExperienceDatasetRelease、LearningRun、EvaluationRun 与知识/偏好/排序 Proposal；
 - 输入：锁定的已采用版本、授权决策和执行结果；
-- 输出：反馈和洞察，不能绕过拥有者直接修改故事或生产事实。
+- 输出：反馈、洞察和学习提案，不能绕过拥有者直接修改故事、生产事实、Library Release 或项目知识 Binding。后台学习技术成功不等于知识发布。
 
 ## 3. 平台技术记录与业务记录
 

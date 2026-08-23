@@ -62,6 +62,8 @@ VersionDependency、ChangeSet 和 ImpactAssessment 的正式记录用于审计�
 
 创作分类不是自由 JSON metadata：Workspace、Narrative 和 Production 分别拥有 Delivery、Narrative 和 Visual Classification Version，并锁定稳定 namespaced Term 与 Vocabulary Release。显示标签、别名和本地化不替代 Term ID；分类变化不自动创建 StoryAssertion、角色、事件或 Look。详细规则见 `creative-classification-system.md` 和 ADR-0014。
 
+电影术语、导演规则、项目导演实现和经验学习同样不能混成 Prompt metadata：Library 发布不可变 CinematicVocabulary/DirectingRulePack/DirectorEvalSuite Release；Production Storyboard 保存项目 DirectingProfile、分析/计划、评估与有意偏离；Distribution & Intelligence 保存受授权的 Episode、Dataset、LearningRun 和 Proposal。学习输出不得成为事实写入旁路，详细规则见 `directing-knowledge-and-learning.md` 和 ADR-0016。
+
 ## 4. Narrative Graph 与本体
 
 Story Bible 的正式真源是显式领域对象和 `StoryAssertion`，而不是图数据库。Assertion 必须保留：
@@ -87,6 +89,8 @@ Story Bible 的正式真源是显式领域对象和 `StoryAssertion`，而不是
 - 检索结果和模型输出默认不可信，只有经 Proposal/Command 才能进入正式事实。
 
 角色认知与观众披露属于 Narrative 正式事实，不是 Prompt 中临时推断的文本。Context Compiler 使用包含正典、baseline、分支、世界时间、话语位置、POV 和观众范围的 `NarrativeCursor` 查询这些事实；写作模型只能收到当前允许的信息与披露窗口。
+
+导演规则评估与学习运行同样锁定输入 Snapshot/Release。`CreativeDecisionEpisode` 必须记录完整候选曝光集、顺序、策略、混杂因素和理由；采用率/保留率只是弱偏好信号。`bge-small-zh-v1.5` 向量仅用于本地文本检索，位于 `indexes/`，删除后从权威文本和版本重建。
 
 ## 6. 文件接纳与一致性
 

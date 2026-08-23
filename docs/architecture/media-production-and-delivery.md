@@ -2,7 +2,7 @@
 
 状态：Accepted
 
-本文定义剧本发布后如何形成视觉圣经、分镜、镜头素材、配音、剪辑时间线和最终交付物。它细化 ADR-0004、ADR-0005、ADR-0007、ADR-0009 与 ADR-0012，并遵守 `modular-content-production-system.md` 的 Release 和影响模型。
+本文定义剧本发布后如何形成视觉圣经、分镜、镜头素材、配音、剪辑时间线和最终交付物。它细化 ADR-0004、ADR-0005、ADR-0007、ADR-0009 与 ADR-0012，并遵守 `modular-content-production-system.md` 的 Release 和影响模型。导演知识、规则评估与经验学习详见 `directing-knowledge-and-learning.md` 和 ADR-0016。
 
 ## 1. 身份模型
 
@@ -71,6 +71,8 @@ LookBinding 必须引用 `scriptSceneVersionRef` 或更精确 ShotPlanVersionRef
 
 ## 3. 分镜与镜头设计
 
+分镜不是从 Scene 文本直接生成图片。Production Storyboard 先引用锁定 ScriptRelease、Story Context、VisualBible、DeliveryBrief 与导演知识 Release，依次建立 `SceneDramaticAnalysisVersion`、`StagingPlanVersion`、`CoveragePlanVersion`，再形成 ShotSequence/ShotPlan、剪辑与声音意图。这样镜头能够追溯人物目标、Beat、观众披露、场面调度、高潮义务和可剪辑性。
+
 ### 3.1 ShotPlan
 
 ShotPlanVersion 至少表达：
@@ -85,11 +87,15 @@ ShotPlanVersion 至少表达：
 - 生成允许变化和禁止变化；
 - 权利/Policy Snapshot 和上游版本。
 
+ShotPlan 还必须引用服务的 DramaticAnalysis、Staging 与 Coverage 版本，声明注意目标、替代覆盖和选择该镜头的导演理由。通用电影惯例以分级规则诊断或建议；软规则允许记录 `IntentionalDeviationVersion`，权利、安全和技术硬约束不得绕过。
+
 Camera taxonomy、构图词汇和 Adapter 参数分离。领域层保存稳定语义，具体 ComfyUI 节点、Provider 参数和模型 Prompt 由 CompiledPrompt/ExecutableWorkflow 处理。
 
 ### 3.2 分镜状态
 
 StoryboardFrame 是 ShotPlan 的视觉规划 Artifact 绑定，不等于 ShotAsset。StoryboardRelease 可以包含低保真草图、AI 概念帧或人工图；下游不得假定其满足最终分辨率、角色一致性或商业授权。
+
+Blocking Previs、Camera Previs、Animatic 和 Techvis 分别验证走位空间、摄影机方案、镜头节奏和技术实现。它们以及能一次输出分镜到片段的 ComfyUI 工作流都只产生 Candidate/Artifact；正式 ShotPlan、规则评估、业务 QA、采用和 StoryboardRelease 仍由 NarrativeOS 拥有。
 
 ### 3.3 可拍性反馈
 

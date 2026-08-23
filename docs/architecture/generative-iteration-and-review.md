@@ -189,6 +189,8 @@ Candidate V1
 
 自动评分只用于排序和过滤明显失败，不替代用户创作判断。
 
+导演方案的规则 Finding、经验检索和候选排序也服从该边界。系统可以记录完整候选曝光集、用户理由和最终保留，形成 `CreativeDecisionEpisode`；后台只能生成规则/偏好/排序 Proposal，不能从一次采用或点击自动改写 Prompt、RulePack、DirectingProfile 或模型。详细治理见 `directing-knowledge-and-learning.md` 和 ADR-0016。
+
 ## 8. 采用与局部采用
 
 ### 8.1 整体采用
