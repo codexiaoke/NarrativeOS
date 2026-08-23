@@ -2,10 +2,11 @@ packages:
   - apps/*
   - packages/*
 
-nodeLinker: hoisted
+allowBuilds:
+  better-sqlite3: true
+  electron: true
 
-onlyBuiltDependencies:
-  - electron
+nodeLinker: hoisted
 
 overrides:
   # Forge 7.11 resolves this tool from Git; use Electron's fixed registry release instead.

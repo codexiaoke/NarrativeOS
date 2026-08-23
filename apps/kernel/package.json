@@ -6,9 +6,14 @@
   "dependencies": {
     "@narrativeos/command-bus": "workspace:*",
     "@narrativeos/contracts": "workspace:*",
-    "@narrativeos/diagnostics": "workspace:*"
+    "@narrativeos/diagnostics": "workspace:*",
+    "better-sqlite3": "13.0.3",
+    "kysely": "0.29.5"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0"
   }
 }
