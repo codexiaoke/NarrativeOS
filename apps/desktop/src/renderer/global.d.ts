@@ -26,10 +26,17 @@ import type {
   NarrativeSetCharacterEpistemicStateRequest,
   NarrativePublishPlotPlanRequest,
   NarrativeAnalyzeStructuredScriptRequest,
+  NarrativeAssessScriptReleaseImpactRequest,
+  NarrativeGetScriptReleasesRequest,
   NarrativeGetStructuredScriptRequest,
+  NarrativePublishScriptReleaseRequest,
+  NarrativeRevokeScriptReleaseRequest,
   NarrativeSaveStructuredScriptRequest,
   NarrativeClassificationVersion,
   ProjectCreateRequest,
+  ProjectGetDeliveryBriefsRequest,
+  ProjectPublishDeliveryBriefRequest,
+  ProjectRevokeDeliveryBriefRequest,
   ProjectDetails,
   ProjectSummary,
   SystemHealthResult,
@@ -41,6 +48,11 @@ import type {
   StructuredScriptAnalysis,
   StructuredScriptCollection,
   StructuredScriptVersion,
+  DeliveryBriefRelease,
+  DeliveryBriefReleaseCollection,
+  ScriptRelease,
+  ScriptReleaseCollection,
+  ScriptReleaseImpactAssessment,
 } from '@narrativeos/contracts';
 
 declare global {
@@ -101,12 +113,24 @@ declare global {
         analyzeStructuredScript(
           input: NarrativeAnalyzeStructuredScriptRequest['payload'],
         ): Promise<StructuredScriptAnalysis>;
+        assessScriptReleaseImpact(
+          input: NarrativeAssessScriptReleaseImpactRequest['payload'],
+        ): Promise<ScriptReleaseImpactAssessment>;
+        getScriptReleases(
+          input: NarrativeGetScriptReleasesRequest['payload'],
+        ): Promise<ScriptReleaseCollection>;
         getStructuredScript(
           input: NarrativeGetStructuredScriptRequest['payload'],
         ): Promise<StructuredScriptCollection>;
         saveStructuredScript(
           input: NarrativeSaveStructuredScriptRequest['payload'],
         ): Promise<StructuredScriptVersion>;
+        publishScriptRelease(
+          input: NarrativePublishScriptReleaseRequest['payload'],
+        ): Promise<ScriptRelease>;
+        revokeScriptRelease(
+          input: NarrativeRevokeScriptReleaseRequest['payload'],
+        ): Promise<ScriptRelease>;
         registerSourceDocument(
           input: NarrativeRegisterSourceDocumentRequest['payload'],
         ): Promise<NarrativeOverview>;
@@ -128,8 +152,17 @@ declare global {
       };
       readonly projects: {
         create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;
+        getDeliveryBriefs(
+          input: ProjectGetDeliveryBriefsRequest['payload'],
+        ): Promise<DeliveryBriefReleaseCollection>;
         list(): Promise<readonly ProjectSummary[]>;
         open(projectId: string): Promise<ProjectDetails>;
+        publishDeliveryBrief(
+          input: ProjectPublishDeliveryBriefRequest['payload'],
+        ): Promise<DeliveryBriefRelease>;
+        revokeDeliveryBrief(
+          input: ProjectRevokeDeliveryBriefRequest['payload'],
+        ): Promise<DeliveryBriefRelease>;
       };
       readonly system: {
         getHealth(): Promise<SystemHealthResult>;

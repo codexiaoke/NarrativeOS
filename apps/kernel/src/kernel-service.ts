@@ -25,12 +25,19 @@ import {
   NARRATIVE_RECORD_STORY_EVENT_OPERATION,
   NARRATIVE_PUBLISH_PLOT_PLAN_OPERATION,
   NARRATIVE_SAVE_STRUCTURED_SCRIPT_OPERATION,
+  NARRATIVE_PUBLISH_SCRIPT_RELEASE_OPERATION,
+  NARRATIVE_GET_SCRIPT_RELEASES_OPERATION,
+  NARRATIVE_REVOKE_SCRIPT_RELEASE_OPERATION,
+  NARRATIVE_ASSESS_SCRIPT_RELEASE_IMPACT_OPERATION,
   NARRATIVE_SET_CLASSIFICATION_OPERATION,
   NARRATIVE_SET_AUDIENCE_DISCLOSURE_STATE_OPERATION,
   NARRATIVE_SET_CHARACTER_EPISTEMIC_STATE_OPERATION,
   PROJECT_CREATE_OPERATION,
   PROJECT_LIST_OPERATION,
   PROJECT_OPEN_OPERATION,
+  PROJECT_PUBLISH_DELIVERY_BRIEF_OPERATION,
+  PROJECT_GET_DELIVERY_BRIEFS_OPERATION,
+  PROJECT_REVOKE_DELIVERY_BRIEF_OPERATION,
   SYSTEM_GET_HEALTH_OPERATION,
   createKernelErrorResponse,
   artifactListRequestSchema,
@@ -56,12 +63,19 @@ import {
   narrativeRecordStoryEventRequestSchema,
   narrativePublishPlotPlanRequestSchema,
   narrativeSaveStructuredScriptRequestSchema,
+  narrativePublishScriptReleaseRequestSchema,
+  narrativeGetScriptReleasesRequestSchema,
+  narrativeRevokeScriptReleaseRequestSchema,
+  narrativeAssessScriptReleaseImpactRequestSchema,
   narrativeSetClassificationRequestSchema,
   narrativeSetAudienceDisclosureStateRequestSchema,
   narrativeSetCharacterEpistemicStateRequestSchema,
   projectCreateRequestSchema,
   projectListRequestSchema,
   projectOpenRequestSchema,
+  projectPublishDeliveryBriefRequestSchema,
+  projectGetDeliveryBriefsRequestSchema,
+  projectRevokeDeliveryBriefRequestSchema,
   systemHealthResultSchema,
   type ProtocolError,
 } from '@narrativeos/contracts';
@@ -74,13 +88,18 @@ import {
 } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
 
-import { createWorkspaceProjectService, WorkspaceProjectError } from './modules/workspace-project';
+import {
+  createDeliveryBriefService,
+  createWorkspaceProjectService,
+  WorkspaceProjectError,
+} from './modules/workspace-project';
 import { ArtifactError, createArtifactService } from './modules/artifact';
 import {
   NarrativeError,
   createNarrativeCognitionService,
   createNarrativePlotService,
   createStructuredScriptService,
+  createScriptReleaseService,
   createNarrativeService,
   createTemporalNarrativeGraphService,
 } from './modules/narrative';
@@ -128,6 +147,18 @@ export async function createKernelService(options: {
     logger: options.logger,
     projectScopes: workspaceProjects,
   });
+  const deliveryBriefs = createDeliveryBriefService({
+    logger: options.logger,
+    projectScopes: workspaceProjects,
+  });
+  const scriptReleases = createScriptReleaseService({
+    deliveryBriefs,
+    logger: options.logger,
+    narrative,
+    plots: narrativePlot,
+    projectScopes: workspaceProjects,
+    structuredScripts: structuredScript,
+  });
 
   commandBus.register(PROJECT_CREATE_OPERATION, async (payload) => {
     const input = projectCreateRequestSchema.shape.payload.parse(payload);
@@ -140,6 +171,19 @@ export async function createKernelService(options: {
   queryBus.register(PROJECT_OPEN_OPERATION, async (payload) => {
     const input = projectOpenRequestSchema.shape.payload.parse(payload);
     return workspaceProjects.openProject(input.projectId);
+  });
+  commandBus.register(PROJECT_PUBLISH_DELIVERY_BRIEF_OPERATION, async (payload) => {
+    return deliveryBriefs.publish(
+      projectPublishDeliveryBriefRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(PROJECT_GET_DELIVERY_BRIEFS_OPERATION, async (payload) => {
+    return deliveryBriefs.get(projectGetDeliveryBriefsRequestSchema.shape.payload.parse(payload));
+  });
+  commandBus.register(PROJECT_REVOKE_DELIVERY_BRIEF_OPERATION, async (payload) => {
+    return deliveryBriefs.revoke(
+      projectRevokeDeliveryBriefRequestSchema.shape.payload.parse(payload),
+    );
   });
   commandBus.register(ARTIFACT_IMPORT_OPERATION, async (payload) => {
     const input = internalArtifactImportRequestSchema.shape.payload.parse(payload);
@@ -245,6 +289,24 @@ export async function createKernelService(options: {
   queryBus.register(NARRATIVE_ANALYZE_STRUCTURED_SCRIPT_OPERATION, async (payload) => {
     return structuredScript.analyze(
       narrativeAnalyzeStructuredScriptRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(NARRATIVE_PUBLISH_SCRIPT_RELEASE_OPERATION, async (payload) => {
+    return scriptReleases.publish(
+      narrativePublishScriptReleaseRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(NARRATIVE_GET_SCRIPT_RELEASES_OPERATION, async (payload) => {
+    return scriptReleases.get(narrativeGetScriptReleasesRequestSchema.shape.payload.parse(payload));
+  });
+  commandBus.register(NARRATIVE_REVOKE_SCRIPT_RELEASE_OPERATION, async (payload) => {
+    return scriptReleases.revoke(
+      narrativeRevokeScriptReleaseRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(NARRATIVE_ASSESS_SCRIPT_RELEASE_IMPACT_OPERATION, async (payload) => {
+    return scriptReleases.assessImpact(
+      narrativeAssessScriptReleaseImpactRequestSchema.shape.payload.parse(payload),
     );
   });
   commandBus.register(NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION, async (payload) => {
@@ -362,6 +424,8 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === ARTIFACT_RESTORE_OPERATION ||
     operation === ARTIFACT_TRASH_OPERATION ||
     operation === PROJECT_CREATE_OPERATION ||
+    operation === PROJECT_PUBLISH_DELIVERY_BRIEF_OPERATION ||
+    operation === PROJECT_REVOKE_DELIVERY_BRIEF_OPERATION ||
     operation === NARRATIVE_INITIALIZE_OPERATION ||
     operation === NARRATIVE_CREATE_STORY_ENTITY_OPERATION ||
     operation === NARRATIVE_RECORD_STORY_EVENT_OPERATION ||
@@ -372,6 +436,9 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === NARRATIVE_SET_AUDIENCE_DISCLOSURE_STATE_OPERATION ||
     operation === NARRATIVE_PUBLISH_PLOT_PLAN_OPERATION ||
     operation === NARRATIVE_SAVE_STRUCTURED_SCRIPT_OPERATION ||
+    operation === NARRATIVE_PUBLISH_SCRIPT_RELEASE_OPERATION ||
+    operation === NARRATIVE_REVOKE_SCRIPT_RELEASE_OPERATION ||
+    operation === NARRATIVE_ASSESS_SCRIPT_RELEASE_IMPACT_OPERATION ||
     operation === NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION ||
     operation === NARRATIVE_REGISTER_TARGET_REALIZATION_OPERATION ||
     operation === NARRATIVE_SET_CLASSIFICATION_OPERATION

@@ -53,9 +53,17 @@ import {
   createNarrativePlotErrorResponse,
   createNarrativePublishPlotPlanRequest,
   createNarrativeAnalyzeStructuredScriptRequest,
+  createNarrativeAssessScriptReleaseImpactRequest,
+  createNarrativeGetScriptReleasesRequest,
   createNarrativeGetStructuredScriptRequest,
+  createNarrativePublishScriptReleaseRequest,
+  createNarrativeRevokeScriptReleaseRequest,
   createNarrativeSaveStructuredScriptRequest,
   createNarrativeStructuredScriptErrorResponse,
+  createProjectGetDeliveryBriefsRequest,
+  createProjectPublishDeliveryBriefRequest,
+  createProjectRevokeDeliveryBriefRequest,
+  createReleaseErrorResponse,
   createNarrativeRegisterSourceDocumentRequest,
   createNarrativeRegisterTargetRealizationRequest,
   createNarrativeRecordStoryEventRequest,
@@ -90,8 +98,16 @@ import {
   NARRATIVE_PUBLISH_PLOT_PLAN_OPERATION,
   NARRATIVE_ANALYZE_STRUCTURED_SCRIPT_CHANNEL,
   NARRATIVE_ANALYZE_STRUCTURED_SCRIPT_OPERATION,
+  NARRATIVE_ASSESS_SCRIPT_RELEASE_IMPACT_CHANNEL,
+  NARRATIVE_ASSESS_SCRIPT_RELEASE_IMPACT_OPERATION,
+  NARRATIVE_GET_SCRIPT_RELEASES_CHANNEL,
+  NARRATIVE_GET_SCRIPT_RELEASES_OPERATION,
   NARRATIVE_GET_STRUCTURED_SCRIPT_CHANNEL,
   NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
+  NARRATIVE_PUBLISH_SCRIPT_RELEASE_CHANNEL,
+  NARRATIVE_PUBLISH_SCRIPT_RELEASE_OPERATION,
+  NARRATIVE_REVOKE_SCRIPT_RELEASE_CHANNEL,
+  NARRATIVE_REVOKE_SCRIPT_RELEASE_OPERATION,
   NARRATIVE_SAVE_STRUCTURED_SCRIPT_CHANNEL,
   NARRATIVE_SAVE_STRUCTURED_SCRIPT_OPERATION,
   NARRATIVE_REGISTER_SOURCE_DOCUMENT_CHANNEL,
@@ -108,10 +124,16 @@ import {
   NARRATIVE_SET_CHARACTER_EPISTEMIC_STATE_OPERATION,
   PROJECT_CREATE_CHANNEL,
   PROJECT_CREATE_OPERATION,
+  PROJECT_GET_DELIVERY_BRIEFS_CHANNEL,
+  PROJECT_GET_DELIVERY_BRIEFS_OPERATION,
   PROJECT_LIST_CHANNEL,
   PROJECT_LIST_OPERATION,
   PROJECT_OPEN_CHANNEL,
   PROJECT_OPEN_OPERATION,
+  PROJECT_PUBLISH_DELIVERY_BRIEF_CHANNEL,
+  PROJECT_PUBLISH_DELIVERY_BRIEF_OPERATION,
+  PROJECT_REVOKE_DELIVERY_BRIEF_CHANNEL,
+  PROJECT_REVOKE_DELIVERY_BRIEF_OPERATION,
   SYSTEM_GET_HEALTH_CHANNEL,
   createProjectCreateErrorResponse,
   createProjectCreateRequest,
@@ -125,10 +147,16 @@ import {
   creativeClassificationGetSnapshotResponseSchema,
   projectCreateRequestSchema,
   projectCreateResponseSchema,
+  projectGetDeliveryBriefsRequestSchema,
+  projectGetDeliveryBriefsResponseSchema,
   projectListRequestSchema,
   projectListResponseSchema,
   projectOpenRequestSchema,
   projectOpenResponseSchema,
+  projectPublishDeliveryBriefRequestSchema,
+  projectPublishDeliveryBriefResponseSchema,
+  projectRevokeDeliveryBriefRequestSchema,
+  projectRevokeDeliveryBriefResponseSchema,
   narrativeAssertStoryFactRequestSchema,
   narrativeAssertStoryFactResponseSchema,
   narrativeCreatePropositionRequestSchema,
@@ -157,8 +185,16 @@ import {
   narrativePublishPlotPlanResponseSchema,
   narrativeAnalyzeStructuredScriptRequestSchema,
   narrativeAnalyzeStructuredScriptResponseSchema,
+  narrativeAssessScriptReleaseImpactRequestSchema,
+  narrativeAssessScriptReleaseImpactResponseSchema,
+  narrativeGetScriptReleasesRequestSchema,
+  narrativeGetScriptReleasesResponseSchema,
   narrativeGetStructuredScriptRequestSchema,
   narrativeGetStructuredScriptResponseSchema,
+  narrativePublishScriptReleaseRequestSchema,
+  narrativePublishScriptReleaseResponseSchema,
+  narrativeRevokeScriptReleaseRequestSchema,
+  narrativeRevokeScriptReleaseResponseSchema,
   narrativeSaveStructuredScriptRequestSchema,
   narrativeSaveStructuredScriptResponseSchema,
   narrativeRegisterSourceDocumentRequestSchema,
@@ -191,6 +227,7 @@ import {
   type NarrativeCognitionResponse,
   type NarrativePlotResponse,
   type NarrativeStructuredScriptResponse,
+  type ReleaseResponse,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
@@ -443,6 +480,97 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     operation: NARRATIVE_ANALYZE_STRUCTURED_SCRIPT_OPERATION,
     payloadSchema: narrativeAnalyzeStructuredScriptRequestSchema.shape.payload,
     responseSchema: narrativeAnalyzeStructuredScriptResponseSchema,
+  });
+  registerReleaseHandler({
+    channel: PROJECT_PUBLISH_DELIVERY_BRIEF_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProjectPublishDeliveryBriefRequest(
+        requestId,
+        projectPublishDeliveryBriefRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PROJECT_PUBLISH_DELIVERY_BRIEF_OPERATION,
+    payloadSchema: projectPublishDeliveryBriefRequestSchema.shape.payload,
+    responseSchema: projectPublishDeliveryBriefResponseSchema,
+  });
+  registerReleaseHandler({
+    channel: PROJECT_GET_DELIVERY_BRIEFS_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProjectGetDeliveryBriefsRequest(
+        requestId,
+        projectGetDeliveryBriefsRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PROJECT_GET_DELIVERY_BRIEFS_OPERATION,
+    payloadSchema: projectGetDeliveryBriefsRequestSchema.shape.payload,
+    responseSchema: projectGetDeliveryBriefsResponseSchema,
+  });
+  registerReleaseHandler({
+    channel: PROJECT_REVOKE_DELIVERY_BRIEF_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProjectRevokeDeliveryBriefRequest(
+        requestId,
+        projectRevokeDeliveryBriefRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PROJECT_REVOKE_DELIVERY_BRIEF_OPERATION,
+    payloadSchema: projectRevokeDeliveryBriefRequestSchema.shape.payload,
+    responseSchema: projectRevokeDeliveryBriefResponseSchema,
+  });
+  registerReleaseHandler({
+    channel: NARRATIVE_PUBLISH_SCRIPT_RELEASE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativePublishScriptReleaseRequest(
+        requestId,
+        narrativePublishScriptReleaseRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_PUBLISH_SCRIPT_RELEASE_OPERATION,
+    payloadSchema: narrativePublishScriptReleaseRequestSchema.shape.payload,
+    responseSchema: narrativePublishScriptReleaseResponseSchema,
+  });
+  registerReleaseHandler({
+    channel: NARRATIVE_GET_SCRIPT_RELEASES_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeGetScriptReleasesRequest(
+        requestId,
+        narrativeGetScriptReleasesRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_GET_SCRIPT_RELEASES_OPERATION,
+    payloadSchema: narrativeGetScriptReleasesRequestSchema.shape.payload,
+    responseSchema: narrativeGetScriptReleasesResponseSchema,
+  });
+  registerReleaseHandler({
+    channel: NARRATIVE_REVOKE_SCRIPT_RELEASE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeRevokeScriptReleaseRequest(
+        requestId,
+        narrativeRevokeScriptReleaseRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_REVOKE_SCRIPT_RELEASE_OPERATION,
+    payloadSchema: narrativeRevokeScriptReleaseRequestSchema.shape.payload,
+    responseSchema: narrativeRevokeScriptReleaseResponseSchema,
+  });
+  registerReleaseHandler({
+    channel: NARRATIVE_ASSESS_SCRIPT_RELEASE_IMPACT_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeAssessScriptReleaseImpactRequest(
+        requestId,
+        narrativeAssessScriptReleaseImpactRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_ASSESS_SCRIPT_RELEASE_IMPACT_OPERATION,
+    payloadSchema: narrativeAssessScriptReleaseImpactRequestSchema.shape.payload,
+    responseSchema: narrativeAssessScriptReleaseImpactResponseSchema,
   });
 
   ipcMain.handle(
@@ -817,7 +945,11 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     ipcMain.removeHandler(NARRATIVE_GET_PLOT_PLAN_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_PUBLISH_PLOT_PLAN_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_ANALYZE_STRUCTURED_SCRIPT_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_ASSESS_SCRIPT_RELEASE_IMPACT_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_GET_SCRIPT_RELEASES_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_GET_STRUCTURED_SCRIPT_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_PUBLISH_SCRIPT_RELEASE_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_REVOKE_SCRIPT_RELEASE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_SAVE_STRUCTURED_SCRIPT_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_REGISTER_SOURCE_DOCUMENT_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL);
@@ -826,10 +958,50 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     ipcMain.removeHandler(NARRATIVE_SET_AUDIENCE_DISCLOSURE_STATE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_SET_CHARACTER_EPISTEMIC_STATE_CHANNEL);
     ipcMain.removeHandler(PROJECT_CREATE_CHANNEL);
+    ipcMain.removeHandler(PROJECT_GET_DELIVERY_BRIEFS_CHANNEL);
     ipcMain.removeHandler(PROJECT_LIST_CHANNEL);
     ipcMain.removeHandler(PROJECT_OPEN_CHANNEL);
+    ipcMain.removeHandler(PROJECT_PUBLISH_DELIVERY_BRIEF_CHANNEL);
+    ipcMain.removeHandler(PROJECT_REVOKE_DELIVERY_BRIEF_CHANNEL);
     ipcMain.removeHandler(SYSTEM_GET_HEALTH_CHANNEL);
   };
+}
+
+function registerReleaseHandler(options: {
+  readonly channel: string;
+  readonly createRequest: (
+    requestId: string,
+    payload: unknown,
+  ) => Parameters<KernelClient['request']>[0];
+  readonly kernelClient: KernelClient;
+  readonly logger: Logger;
+  readonly operation:
+    | typeof PROJECT_PUBLISH_DELIVERY_BRIEF_OPERATION
+    | typeof PROJECT_GET_DELIVERY_BRIEFS_OPERATION
+    | typeof PROJECT_REVOKE_DELIVERY_BRIEF_OPERATION
+    | typeof NARRATIVE_PUBLISH_SCRIPT_RELEASE_OPERATION
+    | typeof NARRATIVE_GET_SCRIPT_RELEASES_OPERATION
+    | typeof NARRATIVE_REVOKE_SCRIPT_RELEASE_OPERATION
+    | typeof NARRATIVE_ASSESS_SCRIPT_RELEASE_IMPACT_OPERATION;
+  readonly payloadSchema: { safeParse(payload: unknown): { readonly success: boolean } };
+  readonly responseSchema: { parse(response: unknown): ReleaseResponse };
+}): void {
+  ipcMain.handle(options.channel, async (_event, payload: unknown): Promise<ReleaseResponse> => {
+    const requestId = randomUUID();
+    if (!options.payloadSchema.safeParse(payload).success) {
+      return createReleaseErrorResponse(options.operation, requestId, validationError(requestId));
+    }
+    try {
+      const response = await options.kernelClient.request(
+        options.createRequest(requestId, payload),
+      );
+      return options.responseSchema.parse(response);
+    } catch (error) {
+      const protocolError = mapProtocolError(error, requestId);
+      logKernelFailure(options.logger, options.operation, protocolError, requestId);
+      return createReleaseErrorResponse(options.operation, requestId, protocolError);
+    }
+  });
 }
 
 function registerNarrativeStructuredScriptHandler(options: {

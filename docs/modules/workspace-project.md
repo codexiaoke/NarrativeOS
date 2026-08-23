@@ -10,8 +10,9 @@
 - 维护项目注册表和 `creating → active / failed` 生命周期；
 - 创建、校验并打开自包含 `.nosproj` 项目包；
 - 持久化创建来源和不可变 `DeliveryClassificationVersion`，并向项目页返回当前交付分类；
+- 把当前权威 DeliveryClassificationVersion、预算与类型化技术规格发布为不可变 `DeliveryBriefRelease`，保留 sequence、manifest hash、supersede/revoke 历史和幂等审计；
 - 处理项目创建幂等、同键冲突、失败隐藏和同请求恢复；
-- 向桌面端提供 `project.create`、`project.list`、`project.open` 三个固定协议操作。
+- 向桌面端提供项目创建/读取以及具名 Delivery Brief publish/get/revoke 固定协议操作。
 
 本切片不包含多 Workspace、项目归档/删除、实际导入、设置编辑、通用备份恢复、Artifact 业务接纳、权限成员或 Agent 能力。小说、剧本、模板、备份和复制入口只展示后续能力，不会建立虚假业务数据。
 
@@ -19,7 +20,7 @@
 
 ```text
 Renderer project feature
-  -> fixed Preload projects.create/list/open
+  -> fixed Preload projects.create/list/open + Delivery Brief publish/get/revoke
   -> fixed Main IPC handlers + runtime validation
   -> KernelClient
   -> Kernel CommandBus / QueryBus
@@ -82,6 +83,8 @@ Workspace 迁移 `0002_workspace_project_creation_intents` 新增旧研究期创
 
 Project 首版迁移 `0001_project_metadata` 创建 `project_metadata`。旧研究期迁移 `0002`/`0003` 曾建立通用设置快照；`0007_project_delivery_classification` 新增 `project_origins`、不可变 Delivery Version、项目当前 Binding、Audit 与 Outbox，并删除旧运行时设置表。复合外键同时锁定项目所有权以及 Vocabulary Release/Content Form Term。旧 Content Form 不迁入正式版本，统一重置为 `unspecified`；平台、语言、画幅、结构/时长、质量、隐私和权利等正交设置保留。
 
+项目迁移 `0013_project_delivery_script_release` 的 Workspace & Project 部分新增类型化 Delivery Brief Release、当前 Binding、Policy 引用、Command receipt、Audit 和 Outbox 表。发布请求不能提交分类快照；Application Service 始终读取项目当前 DeliveryClassificationVersion，并校验分辨率与权威画幅精确一致。预算以 ISO 币种和最小货币单位保存，帧率以整数分子/分母保存；新版本只推进旧 current 为 `superseded`，显式 revoke 不删除 manifest。
+
 项目迁移 `0004_project_artifact_store` 建立 Artifact 平台的内容引用、导入恢复、逻辑回收、Audit 和 Outbox 表；具体职责与二进制接纳流程见 `artifact-platform.md`。Artifact 仍是平台技术记录，不承载 Production Asset 的候选、采用或使用关系。
 
 Workspace 和 Project 数据库在已有数据上应用新迁移前均使用 SQLite 在线备份。备份位于项目包外的 `workspace/backups/migrations/`，包含源迁移版本、一致性数据库快照、SHA-256、项目 Manifest 副本及 Artifact 哈希清单；现有备份在继续迁移前必须通过完整性校验。两类数据库各自维护 `schema_migrations` 和 SQL SHA-256 校验和；已应用迁移校验和不匹配时拒绝启动。连接启用 WAL、外键、Busy Timeout 和 `synchronous=NORMAL`。
@@ -95,6 +98,8 @@ Workspace 和 Project 数据库在已有数据上应用新迁移前均使用 SQL
 3. 生产基线：主画幅、单篇/系列结构与目标时长、质量档位、隐私策略和权利声明。
 
 `project.create` 直接提交严格 `DeliveryClassificationSelection`：Content Form 必须是 `nos.delivery.form.*` 稳定 Term ID，其余字段表达平台、语言、画幅、结构/时长、质量、隐私和权利。创建成功形成锁定 `nos.core.creative:v1` 的 `DeliveryClassificationVersion` v1，包含稳定版本 ID、来源、确认状态、理由和创建元数据。
+
+Protocol v10 新增 `project.publishDeliveryBriefRelease`、`project.getDeliveryBriefReleases` 和 `project.revokeDeliveryBriefRelease`。Delivery Brief 是下游锁定的正式项目输入，不替代仍可编辑的项目分类；发布中心只提交预算、技术规格、变更摘要和 expected current release。Narrative 通过公开 DeliveryBriefService 解析明确 Release，不读取 Workspace & Project 私有表。
 
 该破坏性契约将 Kernel 协议提升到 v4，不接受旧 Payload 或旧值别名。`project.list` 继续返回轻量摘要；`project.create` 和 `project.open` 返回同一 `ProjectDetails`，直接包含正式 Delivery Version。`project.sqlite` 是当前版本与 Binding 的事实真源，Workspace 创建意图只用于跨文件创建的幂等恢复。Delivery Content Form 不推断 Story Era、World Mode、Genre、Setting 或 Visual Medium。
 

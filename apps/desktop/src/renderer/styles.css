@@ -1902,10 +1902,33 @@ dd {
   grid-template-columns: 1fr;
 }
 
+.release-panel {
+  margin-top: 18px;
+}
+
+.release-panel__card > p {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--nos-sys-color-text-muted);
+  font-size: var(--nos-font-size-10);
+}
+
+.release-panel__state {
+  position: relative;
+}
+
+.release-panel__state > svg {
+  position: absolute;
+  top: var(--nos-space-2);
+  right: var(--nos-space-2);
+  color: var(--nos-sys-color-status-danger);
+}
+
 @media (max-width: 880px) {
   .story-bible__editors,
   .cognition-panel__editors,
   .plot-plan-panel__editors,
+  .release-panel__editors,
   .structured-script__editors,
   .story-bible__state {
     grid-template-columns: 1fr;

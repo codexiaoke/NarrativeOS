@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import type { WorkspaceProjectLogger } from './application/ports';
 import { WorkspaceProjectService } from './application/project-service';
+import { DeliveryBriefService } from './application/delivery-brief-service';
 import { FilesystemProjectPackageStore } from './infrastructure/filesystem-project-package-store';
 import {
   assertSafeRegularFile,
@@ -45,3 +46,12 @@ export async function createWorkspaceProjectService(options: {
   await service.prepareActiveProjects();
   return service;
 }
+
+export function createDeliveryBriefService(options: {
+  readonly logger: WorkspaceProjectLogger;
+  readonly projectScopes: WorkspaceProjectService;
+}): DeliveryBriefService {
+  return new DeliveryBriefService(options);
+}
+
+export { DeliveryBriefService } from './application/delivery-brief-service';

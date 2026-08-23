@@ -34,7 +34,7 @@ describe('creative classification contracts', () => {
     expect(request).toMatchObject({
       operation: 'narrative.setClassification',
       payload: { reason: '建立目标故事分类。', selection },
-      protocolVersion: 9,
+      protocolVersion: 10,
     });
     expect(
       narrativeSetClassificationRequestSchema.safeParse({

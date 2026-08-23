@@ -8,6 +8,7 @@ import { TEMPORAL_NARRATIVE_GRAPH_MIGRATION_SQL } from './temporal-graph-migrati
 import { EPISTEMIC_DISCLOSURE_MIGRATION_SQL } from './epistemic-disclosure-migration';
 import { PLOT_CONTRACT_MIGRATION_SQL } from './plot-contract-migration';
 import { STRUCTURED_SCRIPT_MIGRATION_SQL } from './structured-script-migration';
+import { DELIVERY_SCRIPT_RELEASE_MIGRATION_SQL } from './delivery-script-release-migration';
 
 interface SqlMigration {
   readonly id: string;
@@ -1141,6 +1142,10 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0012_project_structured_script',
     sql: STRUCTURED_SCRIPT_MIGRATION_SQL,
   },
+  {
+    id: '0013_project_delivery_script_release',
+    sql: DELIVERY_SCRIPT_RELEASE_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -1159,6 +1164,7 @@ export const PROJECT_TEMPORAL_NARRATIVE_GRAPH_MIGRATION_ID =
 export const PROJECT_EPISTEMIC_DISCLOSURE_MIGRATION_ID = '0010_project_epistemic_disclosure';
 export const PROJECT_PLOT_CONTRACTS_MIGRATION_ID = '0011_project_plot_contracts';
 export const PROJECT_STRUCTURED_SCRIPT_MIGRATION_ID = '0012_project_structured_script';
+export const PROJECT_DELIVERY_SCRIPT_RELEASE_MIGRATION_ID = '0013_project_delivery_script_release';
 
 export function migrateWorkspaceDatabase(database: Database.Database): void {
   applyMigrations(database, WORKSPACE_MIGRATIONS);

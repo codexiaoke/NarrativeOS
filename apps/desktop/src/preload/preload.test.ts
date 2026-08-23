@@ -8,6 +8,7 @@ import {
   NARRATIVE_CREATE_STORY_ENTITY_CHANNEL,
   NARRATIVE_GET_ONTOLOGY_CHANNEL,
   NARRATIVE_GET_OVERVIEW_CHANNEL,
+  NARRATIVE_GET_SCRIPT_RELEASES_CHANNEL,
   NARRATIVE_GET_STRUCTURED_SCRIPT_CHANNEL,
   NARRATIVE_GET_WORLD_STATE_CHANNEL,
   NARRATIVE_INITIALIZE_CHANNEL,
@@ -15,6 +16,7 @@ import {
   NARRATIVE_SET_CLASSIFICATION_CHANNEL,
   PROTOCOL_VERSION,
   PROJECT_CREATE_CHANNEL,
+  PROJECT_GET_DELIVERY_BRIEFS_CHANNEL,
   PROJECT_LIST_CHANNEL,
   PROJECT_OPEN_CHANNEL,
   type ArtifactRecord,
@@ -303,6 +305,46 @@ beforeEach(async () => {
 });
 
 describe('NarrativeOS preload project bridge', () => {
+  it('exposes fixed Delivery Brief and Script Release queries', async () => {
+    electron.invoke.mockImplementation(async (channel: string) => {
+      if (channel === PROJECT_GET_DELIVERY_BRIEFS_CHANNEL) {
+        return successResponse('project.getDeliveryBriefReleases', {
+          currentReleaseId: null,
+          items: [],
+          projectId: project.projectId,
+          state: 'empty',
+        });
+      }
+      if (channel === NARRATIVE_GET_SCRIPT_RELEASES_CHANNEL) {
+        return successResponse('narrative.getScriptReleases', {
+          currentReleaseId: null,
+          impactAssessments: [],
+          items: [],
+          projectId: project.projectId,
+          state: 'empty',
+        });
+      }
+      throw new Error('Unexpected channel');
+    });
+
+    await expect(
+      bridge.projects.getDeliveryBriefs({
+        deliveryBriefReleaseId: null,
+        projectId: project.projectId,
+      }),
+    ).resolves.toMatchObject({ items: [], state: 'empty' });
+    await expect(
+      bridge.narrative.getScriptReleases({
+        projectId: project.projectId,
+        scriptReleaseId: null,
+      }),
+    ).resolves.toMatchObject({ impactAssessments: [], items: [], state: 'empty' });
+    expect(electron.invoke.mock.calls.map(([channel]) => channel)).toEqual([
+      PROJECT_GET_DELIVERY_BRIEFS_CHANNEL,
+      NARRATIVE_GET_SCRIPT_RELEASES_CHANNEL,
+    ]);
+  });
+
   it('exposes only fixed project capabilities and validates their responses', async () => {
     electron.invoke.mockImplementation(async (channel: string) => {
       if (channel === PROJECT_CREATE_CHANNEL) {

@@ -22,9 +22,12 @@ import {
   createNarrativeSetCharacterEpistemicStateRequest,
   createNarrativeAnalyzePlotPlanRequest,
   createNarrativeAnalyzeStructuredScriptRequest,
+  createNarrativeAssessScriptReleaseImpactRequest,
+  createNarrativePublishScriptReleaseRequest,
   createNarrativePublishPlotPlanRequest,
   createNarrativeSaveStructuredScriptRequest,
   createProjectCreateRequest,
+  createProjectPublishDeliveryBriefRequest,
   createProjectListRequest,
   createProjectOpenRequest,
   createSystemHealthRequest,
@@ -48,10 +51,13 @@ import {
   narrativeSetCharacterEpistemicStateResponseSchema,
   narrativeAnalyzePlotPlanResponseSchema,
   narrativeAnalyzeStructuredScriptResponseSchema,
+  narrativeAssessScriptReleaseImpactResponseSchema,
+  narrativePublishScriptReleaseResponseSchema,
   narrativePublishPlotPlanResponseSchema,
   narrativeSaveStructuredScriptResponseSchema,
   narrativeRegisterTargetRealizationResponseSchema,
   narrativeSetClassificationResponseSchema,
+  projectPublishDeliveryBriefResponseSchema,
   CORE_CREATIVE_VOCABULARY_RELEASE_ID,
   type PlotPlanDraft,
   type StructuredScriptDraft,
@@ -183,7 +189,7 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
           primaryPlatform: 'undecided',
           privacy: 'local-only',
           quality: 'standard',
-          rights: 'unknown',
+          rights: 'original',
           structure: { kind: 'single', targetDurationSeconds: 60 },
         },
         creationSource: 'blank',
@@ -648,6 +654,99 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     throw new Error('Creative classification smoke snapshot failed.');
   }
 
+  const deliveryBriefV1Response = projectPublishDeliveryBriefResponseSchema.parse(
+    await runtime.client.request(
+      createProjectPublishDeliveryBriefRequest(randomUUID(), {
+        budget: {
+          cloudExecutionRequiresApproval: true,
+          currency: 'CNY',
+          maximumCostMinorUnits: 50_000,
+        },
+        changeSummary: 'Packaged smoke locks the first Delivery Brief.',
+        compatibilityDeclaration: 'First Delivery Brief has no predecessor.',
+        deliverySpecification: {
+          audioCodec: 'aac',
+          audioSampleRateHz: 48_000,
+          channelLayout: 'stereo',
+          colorSpace: 'rec709',
+          container: 'mp4',
+          frameRate: { denominator: 1_001, numerator: 24_000 },
+          heightPixels: 1_080,
+          videoCodec: 'h264',
+          widthPixels: 1_920,
+        },
+        expectedCurrentDeliveryBriefReleaseId: null,
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+      }),
+    ),
+  );
+  if (!deliveryBriefV1Response.ok) {
+    throw new Error(deliveryBriefV1Response.error.code);
+  }
+
+  const scriptReleaseResponse = narrativePublishScriptReleaseResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativePublishScriptReleaseRequest(randomUUID(), {
+        changeSummary: 'Packaged smoke locks the typed Structured Script.',
+        compatibilityDeclaration: 'Story, Plot and delivery constraints are current.',
+        deliveryBriefReleaseId: deliveryBriefV1Response.result.deliveryBriefReleaseId,
+        expectedCurrentScriptReleaseId: null,
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        reason: 'Packaged smoke hands the Script Release to visual development.',
+        structuredScriptVersionId: structuredScriptResponse.result.structuredScriptVersionId,
+      }),
+    ),
+  );
+  if (!scriptReleaseResponse.ok || scriptReleaseResponse.result.dependencies.length !== 6) {
+    throw new Error('Script Release smoke publish failed.');
+  }
+
+  const deliveryBriefV2Response = projectPublishDeliveryBriefResponseSchema.parse(
+    await runtime.client.request(
+      createProjectPublishDeliveryBriefRequest(randomUUID(), {
+        budget: {
+          cloudExecutionRequiresApproval: true,
+          currency: 'CNY',
+          maximumCostMinorUnits: 100_000,
+        },
+        changeSummary: 'Packaged smoke revises technical delivery constraints.',
+        compatibilityDeclaration: 'Narrative selectors are unchanged.',
+        deliverySpecification: {
+          ...deliveryBriefV1Response.result.deliverySpecification,
+          heightPixels: 2_160,
+          widthPixels: 3_840,
+        },
+        expectedCurrentDeliveryBriefReleaseId:
+          deliveryBriefV1Response.result.deliveryBriefReleaseId,
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+      }),
+    ),
+  );
+  if (!deliveryBriefV2Response.ok) {
+    throw new Error(deliveryBriefV2Response.error.code);
+  }
+
+  const releaseImpactResponse = narrativeAssessScriptReleaseImpactResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativeAssessScriptReleaseImpactRequest(randomUUID(), {
+        candidateDeliveryBriefReleaseId: deliveryBriefV2Response.result.deliveryBriefReleaseId,
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        scriptReleaseId: scriptReleaseResponse.result.scriptReleaseId,
+      }),
+    ),
+  );
+  if (
+    !releaseImpactResponse.ok ||
+    releaseImpactResponse.result.overallResult !== 'compatible' ||
+    releaseImpactResponse.result.freshness !== 'current'
+  ) {
+    throw new Error('Script Release impact smoke assessment failed.');
+  }
+
   logger.info('smoke.ready', {
     artifactCount: artifactListResponse.result.items.length,
     classificationScopeCount: classificationSnapshotResponse.result.narrative.scopes.length,
@@ -661,6 +760,12 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     ontologyTypeCount: ontologyResponse.result.release.types.length,
     plotDiagnosticCount: plotAnalysisResponse.result.diagnostics.length,
     plotPlanVersion: plotPlanResponse.result.version,
+    deliveryBriefManifestHash: deliveryBriefV2Response.result.manifestHash.slice(0, 12),
+    deliveryBriefReleaseSequence: deliveryBriefV2Response.result.releaseSequence,
+    scriptReleaseDependencyCount: scriptReleaseResponse.result.dependencies.length,
+    scriptReleaseImpactFreshness: releaseImpactResponse.result.freshness,
+    scriptReleaseManifestHash: scriptReleaseResponse.result.manifestHash.slice(0, 12),
+    scriptReleaseSequence: scriptReleaseResponse.result.releaseSequence,
     structuredScriptDiagnosticCount: structuredScriptAnalysisResponse.result.diagnostics.length,
     structuredScriptDialogueLineCount: structuredScriptResponse.result.dialogueLines.length,
     structuredScriptVersion: structuredScriptResponse.result.version,

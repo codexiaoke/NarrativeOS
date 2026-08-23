@@ -21,7 +21,11 @@ import {
   NARRATIVE_ANALYZE_PLOT_PLAN_CHANNEL,
   NARRATIVE_PUBLISH_PLOT_PLAN_CHANNEL,
   NARRATIVE_ANALYZE_STRUCTURED_SCRIPT_CHANNEL,
+  NARRATIVE_ASSESS_SCRIPT_RELEASE_IMPACT_CHANNEL,
+  NARRATIVE_GET_SCRIPT_RELEASES_CHANNEL,
   NARRATIVE_GET_STRUCTURED_SCRIPT_CHANNEL,
+  NARRATIVE_PUBLISH_SCRIPT_RELEASE_CHANNEL,
+  NARRATIVE_REVOKE_SCRIPT_RELEASE_CHANNEL,
   NARRATIVE_SAVE_STRUCTURED_SCRIPT_CHANNEL,
   NARRATIVE_REGISTER_SOURCE_DOCUMENT_CHANNEL,
   NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL,
@@ -68,8 +72,16 @@ import {
   narrativePublishPlotPlanResponseSchema,
   narrativeAnalyzeStructuredScriptRequestSchema,
   narrativeAnalyzeStructuredScriptResponseSchema,
+  narrativeAssessScriptReleaseImpactRequestSchema,
+  narrativeAssessScriptReleaseImpactResponseSchema,
+  narrativeGetScriptReleasesRequestSchema,
+  narrativeGetScriptReleasesResponseSchema,
   narrativeGetStructuredScriptRequestSchema,
   narrativeGetStructuredScriptResponseSchema,
+  narrativePublishScriptReleaseRequestSchema,
+  narrativePublishScriptReleaseResponseSchema,
+  narrativeRevokeScriptReleaseRequestSchema,
+  narrativeRevokeScriptReleaseResponseSchema,
   narrativeSaveStructuredScriptRequestSchema,
   narrativeSaveStructuredScriptResponseSchema,
   narrativeRegisterSourceDocumentRequestSchema,
@@ -85,15 +97,24 @@ import {
   narrativeSetCharacterEpistemicStateRequestSchema,
   narrativeSetCharacterEpistemicStateResponseSchema,
   PROJECT_CREATE_CHANNEL,
+  PROJECT_GET_DELIVERY_BRIEFS_CHANNEL,
   PROJECT_LIST_CHANNEL,
   PROJECT_OPEN_CHANNEL,
+  PROJECT_PUBLISH_DELIVERY_BRIEF_CHANNEL,
+  PROJECT_REVOKE_DELIVERY_BRIEF_CHANNEL,
   SYSTEM_GET_HEALTH_CHANNEL,
   projectCreateRequestSchema,
   projectCreateResponseSchema,
+  projectGetDeliveryBriefsRequestSchema,
+  projectGetDeliveryBriefsResponseSchema,
   projectListRequestSchema,
   projectListResponseSchema,
   projectOpenRequestSchema,
   projectOpenResponseSchema,
+  projectPublishDeliveryBriefRequestSchema,
+  projectPublishDeliveryBriefResponseSchema,
+  projectRevokeDeliveryBriefRequestSchema,
+  projectRevokeDeliveryBriefResponseSchema,
   systemHealthResponseSchema,
   type ArtifactListState,
   type ArtifactRecord,
@@ -119,10 +140,17 @@ import {
   type NarrativeSetCharacterEpistemicStateRequest,
   type NarrativePublishPlotPlanRequest,
   type NarrativeAnalyzeStructuredScriptRequest,
+  type NarrativeAssessScriptReleaseImpactRequest,
+  type NarrativeGetScriptReleasesRequest,
   type NarrativeGetStructuredScriptRequest,
+  type NarrativePublishScriptReleaseRequest,
+  type NarrativeRevokeScriptReleaseRequest,
   type NarrativeSaveStructuredScriptRequest,
   type NarrativeClassificationVersion,
   type ProjectCreateRequest,
+  type ProjectGetDeliveryBriefsRequest,
+  type ProjectPublishDeliveryBriefRequest,
+  type ProjectRevokeDeliveryBriefRequest,
   type ProjectDetails,
   type ProjectSummary,
   type SystemHealthResult,
@@ -137,6 +165,11 @@ import {
   type StructuredScriptAnalysis,
   type StructuredScriptCollection,
   type StructuredScriptVersion,
+  type DeliveryBriefRelease,
+  type DeliveryBriefReleaseCollection,
+  type ScriptRelease,
+  type ScriptReleaseCollection,
+  type ScriptReleaseImpactAssessment,
 } from '@narrativeos/contracts';
 
 export interface NarrativeOSBridge {
@@ -179,12 +212,24 @@ export interface NarrativeOSBridge {
     analyzeStructuredScript(
       input: NarrativeAnalyzeStructuredScriptRequest['payload'],
     ): Promise<StructuredScriptAnalysis>;
+    assessScriptReleaseImpact(
+      input: NarrativeAssessScriptReleaseImpactRequest['payload'],
+    ): Promise<ScriptReleaseImpactAssessment>;
+    getScriptReleases(
+      input: NarrativeGetScriptReleasesRequest['payload'],
+    ): Promise<ScriptReleaseCollection>;
     getStructuredScript(
       input: NarrativeGetStructuredScriptRequest['payload'],
     ): Promise<StructuredScriptCollection>;
     saveStructuredScript(
       input: NarrativeSaveStructuredScriptRequest['payload'],
     ): Promise<StructuredScriptVersion>;
+    publishScriptRelease(
+      input: NarrativePublishScriptReleaseRequest['payload'],
+    ): Promise<ScriptRelease>;
+    revokeScriptRelease(
+      input: NarrativeRevokeScriptReleaseRequest['payload'],
+    ): Promise<ScriptRelease>;
     registerSourceDocument(
       input: NarrativeRegisterSourceDocumentRequest['payload'],
     ): Promise<NarrativeOverview>;
@@ -206,8 +251,17 @@ export interface NarrativeOSBridge {
   };
   readonly projects: {
     create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;
+    getDeliveryBriefs(
+      input: ProjectGetDeliveryBriefsRequest['payload'],
+    ): Promise<DeliveryBriefReleaseCollection>;
     list(): Promise<readonly ProjectSummary[]>;
     open(projectId: string): Promise<ProjectDetails>;
+    publishDeliveryBrief(
+      input: ProjectPublishDeliveryBriefRequest['payload'],
+    ): Promise<DeliveryBriefRelease>;
+    revokeDeliveryBrief(
+      input: ProjectRevokeDeliveryBriefRequest['payload'],
+    ): Promise<DeliveryBriefRelease>;
   };
   readonly system: {
     getHealth(): Promise<SystemHealthResult>;
@@ -458,6 +512,18 @@ const bridge: NarrativeOSBridge = Object.freeze({
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },
+    assessScriptReleaseImpact: async (
+      input: NarrativeAssessScriptReleaseImpactRequest['payload'],
+    ): Promise<ScriptReleaseImpactAssessment> => {
+      const payload = narrativeAssessScriptReleaseImpactRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_ASSESS_SCRIPT_RELEASE_IMPACT_CHANNEL,
+        payload,
+      );
+      const response = narrativeAssessScriptReleaseImpactResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
     getStructuredScript: async (
       input: NarrativeGetStructuredScriptRequest['payload'],
     ): Promise<StructuredScriptCollection> => {
@@ -470,6 +536,18 @@ const bridge: NarrativeOSBridge = Object.freeze({
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },
+    getScriptReleases: async (
+      input: NarrativeGetScriptReleasesRequest['payload'],
+    ): Promise<ScriptReleaseCollection> => {
+      const payload = narrativeGetScriptReleasesRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_GET_SCRIPT_RELEASES_CHANNEL,
+        payload,
+      );
+      const response = narrativeGetScriptReleasesResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
     saveStructuredScript: async (
       input: NarrativeSaveStructuredScriptRequest['payload'],
     ): Promise<StructuredScriptVersion> => {
@@ -479,6 +557,30 @@ const bridge: NarrativeOSBridge = Object.freeze({
         payload,
       );
       const response = narrativeSaveStructuredScriptResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    publishScriptRelease: async (
+      input: NarrativePublishScriptReleaseRequest['payload'],
+    ): Promise<ScriptRelease> => {
+      const payload = narrativePublishScriptReleaseRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_PUBLISH_SCRIPT_RELEASE_CHANNEL,
+        payload,
+      );
+      const response = narrativePublishScriptReleaseResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    revokeScriptRelease: async (
+      input: NarrativeRevokeScriptReleaseRequest['payload'],
+    ): Promise<ScriptRelease> => {
+      const payload = narrativeRevokeScriptReleaseRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_REVOKE_SCRIPT_RELEASE_CHANNEL,
+        payload,
+      );
+      const response = narrativeRevokeScriptReleaseResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },
@@ -567,6 +669,18 @@ const bridge: NarrativeOSBridge = Object.freeze({
 
       return response.result;
     },
+    getDeliveryBriefs: async (
+      input: ProjectGetDeliveryBriefsRequest['payload'],
+    ): Promise<DeliveryBriefReleaseCollection> => {
+      const payload = projectGetDeliveryBriefsRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        PROJECT_GET_DELIVERY_BRIEFS_CHANNEL,
+        payload,
+      );
+      const response = projectGetDeliveryBriefsResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
     list: async (): Promise<readonly ProjectSummary[]> => {
       const payload = projectListRequestSchema.shape.payload.parse({ limit: 50 });
       const rawResponse: unknown = await ipcRenderer.invoke(PROJECT_LIST_CHANNEL, payload);
@@ -587,6 +701,30 @@ const bridge: NarrativeOSBridge = Object.freeze({
         throw new Error(`${response.error.code}: ${response.error.message}`);
       }
 
+      return response.result;
+    },
+    publishDeliveryBrief: async (
+      input: ProjectPublishDeliveryBriefRequest['payload'],
+    ): Promise<DeliveryBriefRelease> => {
+      const payload = projectPublishDeliveryBriefRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        PROJECT_PUBLISH_DELIVERY_BRIEF_CHANNEL,
+        payload,
+      );
+      const response = projectPublishDeliveryBriefResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    revokeDeliveryBrief: async (
+      input: ProjectRevokeDeliveryBriefRequest['payload'],
+    ): Promise<DeliveryBriefRelease> => {
+      const payload = projectRevokeDeliveryBriefRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        PROJECT_REVOKE_DELIVERY_BRIEF_CHANNEL,
+        payload,
+      );
+      const response = projectRevokeDeliveryBriefResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },
   }),

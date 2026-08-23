@@ -10,6 +10,7 @@ import type {
 
 import { CognitionPanel } from './cognition-panel';
 import { PlotPlanPanel } from './plot-plan-panel';
+import { ReleasePanel } from './release-panel';
 import { StructuredScriptPanel } from './structured-script-panel';
 
 interface StoryBiblePanelProps {
@@ -385,6 +386,7 @@ export function StoryBiblePanel({ overview, projectId }: StoryBiblePanelProps) {
       />
       <PlotPlanPanel baseline={baseline} entities={entities} projectId={projectId} />
       <StructuredScriptPanel baseline={baseline} entities={entities} projectId={projectId} />
+      <ReleasePanel projectId={projectId} />
     </section>
   );
 }

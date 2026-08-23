@@ -16,6 +16,7 @@ import {
   PROJECT_EPISTEMIC_DISCLOSURE_MIGRATION_ID,
   PROJECT_PLOT_CONTRACTS_MIGRATION_ID,
   PROJECT_STRUCTURED_SCRIPT_MIGRATION_ID,
+  PROJECT_DELIVERY_SCRIPT_RELEASE_MIGRATION_ID,
   PROJECT_SETTINGS_MIGRATION_ID,
   PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID,
   WORKSPACE_CREATION_INTENTS_MIGRATION_ID,
@@ -126,7 +127,12 @@ export async function backupProjectDatabaseBeforeMigrations(
                       ? PROJECT_PLOT_CONTRACTS_MIGRATION_ID
                       : !hasAppliedMigration(database, PROJECT_STRUCTURED_SCRIPT_MIGRATION_ID)
                         ? PROJECT_STRUCTURED_SCRIPT_MIGRATION_ID
-                        : undefined;
+                        : !hasAppliedMigration(
+                              database,
+                              PROJECT_DELIVERY_SCRIPT_RELEASE_MIGRATION_ID,
+                            )
+                          ? PROJECT_DELIVERY_SCRIPT_RELEASE_MIGRATION_ID
+                          : undefined;
 
   if (beforeMigrationId === undefined) {
     return;

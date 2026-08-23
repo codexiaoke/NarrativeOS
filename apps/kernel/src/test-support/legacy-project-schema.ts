@@ -1,6 +1,42 @@
 import type Database from 'better-sqlite3';
 
+export function dropDeliveryScriptReleaseSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'project_delivery_brief_releases'",
+    )
+    .get();
+  if (present === undefined) return;
+  database.exec(`
+    DROP TABLE narrative_script_release_outbox;
+    DROP TABLE narrative_script_release_audit_log;
+    DROP TABLE narrative_script_release_commands;
+    DROP TABLE narrative_script_release_impact_evidence;
+    DROP TABLE narrative_script_release_impact_items;
+    DROP TABLE narrative_script_release_impact_assessments;
+    DROP TABLE narrative_script_release_change_item_kinds;
+    DROP TABLE narrative_script_release_change_item_fields;
+    DROP TABLE narrative_script_release_change_items;
+    DROP TABLE narrative_script_release_change_sets;
+    DROP TABLE narrative_script_release_dependency_members;
+    DROP TABLE narrative_script_release_dependency_fields;
+    DROP TABLE narrative_script_release_dependencies;
+    DROP TABLE narrative_script_release_policy_refs;
+    DROP TABLE narrative_script_release_members;
+    DROP TABLE narrative_script_release_bindings;
+    DROP TABLE narrative_script_releases;
+    DROP TABLE project_delivery_brief_outbox;
+    DROP TABLE project_delivery_brief_audit_log;
+    DROP TABLE project_delivery_brief_commands;
+    DROP TABLE project_delivery_brief_policy_refs;
+    DROP TABLE project_delivery_brief_bindings;
+    DROP TABLE project_delivery_brief_releases;
+    DELETE FROM schema_migrations WHERE migration_id = '0013_project_delivery_script_release';
+  `);
+}
+
 export function dropStructuredScriptSchema(database: Database.Database): void {
+  dropDeliveryScriptReleaseSchema(database);
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_structured_scripts'",

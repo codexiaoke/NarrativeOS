@@ -6,13 +6,21 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import {
   createNarrativeAnalyzeStructuredScriptRequest,
+  createNarrativeAssessScriptReleaseImpactRequest,
   createNarrativeCreatePropositionRequest,
   createNarrativeCreateStoryEntityRequest,
   createNarrativeGetStructuredScriptRequest,
+  createNarrativeGetScriptReleasesRequest,
   createNarrativeInitializeRequest,
   createNarrativePublishPlotPlanRequest,
+  createNarrativePublishScriptReleaseRequest,
+  createNarrativeRevokeScriptReleaseRequest,
   createNarrativeSaveStructuredScriptRequest,
   createNarrativeSetAudienceDisclosureStateRequest,
+  createNarrativeSetClassificationRequest,
+  createProjectGetDeliveryBriefsRequest,
+  createProjectPublishDeliveryBriefRequest,
+  createProjectRevokeDeliveryBriefRequest,
   createProjectCreateRequest,
   type DeliveryClassificationSelection,
   type PlotPlanDraft,
@@ -21,7 +29,10 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createKernelService, type KernelService } from '../../kernel-service';
-import { dropStructuredScriptSchema } from '../../test-support/legacy-project-schema';
+import {
+  dropDeliveryScriptReleaseSchema,
+  dropStructuredScriptSchema,
+} from '../../test-support/legacy-project-schema';
 
 const cleanupPaths: string[] = [];
 const logger = { error: () => undefined, info: () => undefined, warn: () => undefined };
@@ -307,6 +318,420 @@ describe('Structured Script persistence', () => {
     );
     expect(invalidSpeaker).toMatchObject({ error: { code: 'VALIDATION_ERROR' }, ok: false });
 
+    const classification = await service.handle(
+      createNarrativeSetClassificationRequest(randomUUID(), {
+        canonScopeId,
+        expectedCurrentVersionId: null,
+        idempotencyKey: randomUUID(),
+        projectId,
+        reason: '发布剧本前确认目标分类。',
+        selection: {
+          primaryGenreTermId: 'nos.narrative.genre.suspense',
+          secondaryGenreTermIds: [],
+          settingTermIds: ['nos.narrative.setting.urban'],
+          storyEraTermId: 'nos.narrative.era.contemporary',
+          toneTermIds: ['nos.narrative.tone.restrained'],
+          worldModeTermId: 'nos.narrative.world.real_world',
+        },
+        vocabularyReleaseId: 'nos.core.creative:v1',
+      }),
+    );
+    expect(classification).toMatchObject({ ok: true, result: { version: 1 } });
+
+    const deliveryBriefIdempotencyKey = randomUUID();
+    const deliveryBriefV1Payload = {
+      budget: {
+        cloudExecutionRequiresApproval: true,
+        currency: 'CNY',
+        maximumCostMinorUnits: 100_000,
+      },
+      changeSummary: '建立首个交付锁版。',
+      compatibilityDeclaration: '首版无兼容前身。',
+      deliverySpecification: {
+        audioCodec: 'aac',
+        audioSampleRateHz: 48_000,
+        channelLayout: 'stereo',
+        colorSpace: 'rec709',
+        container: 'mp4',
+        frameRate: { denominator: 1_001, numerator: 24_000 },
+        heightPixels: 1_080,
+        videoCodec: 'h264',
+        widthPixels: 1_920,
+      },
+      expectedCurrentDeliveryBriefReleaseId: null,
+      idempotencyKey: deliveryBriefIdempotencyKey,
+      projectId,
+    } as const;
+    const [deliveryBriefV1, deliveryBriefReplay] = await Promise.all([
+      service.handle(
+        createProjectPublishDeliveryBriefRequest(randomUUID(), deliveryBriefV1Payload),
+      ),
+      service.handle(
+        createProjectPublishDeliveryBriefRequest(randomUUID(), deliveryBriefV1Payload),
+      ),
+    ]);
+    if (
+      deliveryBriefV1?.ok !== true ||
+      deliveryBriefV1.operation !== 'project.publishDeliveryBriefRelease'
+    ) {
+      throw new Error(`Delivery Brief failed: ${JSON.stringify(deliveryBriefV1)}`);
+    }
+    expect(deliveryBriefV1.result).toMatchObject({
+      lifecycle: 'released',
+      manifestHash: expect.stringMatching(/^[a-f0-9]{64}$/u),
+      releaseSequence: 1,
+    });
+    expect(deliveryBriefReplay).toMatchObject({
+      ok: true,
+      result: { deliveryBriefReleaseId: deliveryBriefV1.result.deliveryBriefReleaseId },
+    });
+    expect(
+      await service.handle(
+        createProjectPublishDeliveryBriefRequest(randomUUID(), {
+          ...deliveryBriefV1Payload,
+          budget: { ...deliveryBriefV1Payload.budget, maximumCostMinorUnits: 99_999 },
+        }),
+      ),
+    ).toMatchObject({ error: { code: 'CONFLICT' }, ok: false });
+
+    const scriptReleaseIdempotencyKey = randomUUID();
+    const scriptReleasePayload = {
+      changeSummary: '发布完整结构化剧本。',
+      compatibilityDeclaration: '首版无兼容前身。',
+      deliveryBriefReleaseId: deliveryBriefV1.result.deliveryBriefReleaseId,
+      expectedCurrentScriptReleaseId: null,
+      idempotencyKey: scriptReleaseIdempotencyKey,
+      projectId,
+      reason: '交接视觉开发。',
+      structuredScriptVersionId: savedV2.result.structuredScriptVersionId,
+    } as const;
+    const [scriptRelease, scriptReleaseReplay] = await Promise.all([
+      service.handle(
+        createNarrativePublishScriptReleaseRequest(randomUUID(), scriptReleasePayload),
+      ),
+      service.handle(
+        createNarrativePublishScriptReleaseRequest(randomUUID(), scriptReleasePayload),
+      ),
+    ]);
+    if (
+      scriptRelease?.ok !== true ||
+      scriptRelease.operation !== 'narrative.publishScriptRelease'
+    ) {
+      throw new Error(`Script Release failed: ${JSON.stringify(scriptRelease)}`);
+    }
+    expect(scriptRelease.result).toMatchObject({
+      deliveryBriefReleaseId: deliveryBriefV1.result.deliveryBriefReleaseId,
+      dependencies: expect.arrayContaining([
+        expect.objectContaining({
+          upstreamVersionRef: {
+            id: savedV2.result.structuredScriptVersionId,
+            kind: 'structured_script',
+            version: 2,
+          },
+        }),
+      ]),
+      lifecycle: 'released',
+      releaseSequence: 1,
+      structuredScriptVersionId: savedV2.result.structuredScriptVersionId,
+    });
+    expect(scriptReleaseReplay).toMatchObject({
+      ok: true,
+      result: { scriptReleaseId: scriptRelease.result.scriptReleaseId },
+    });
+    expect(
+      await service.handle(
+        createNarrativePublishScriptReleaseRequest(randomUUID(), {
+          ...scriptReleasePayload,
+          reason: '复用键但改变意图。',
+        }),
+      ),
+    ).toMatchObject({ error: { code: 'CONFLICT' }, ok: false });
+
+    const scriptV3: StructuredScriptDraft = {
+      ...scriptV2,
+      dialogueLines: [
+        {
+          ...requiredFirst(scriptV2.dialogueLines),
+          targetDurationMilliseconds: 1_800,
+          text: '这封信的时间，绝对不对。',
+        },
+      ],
+    };
+    const savedV3 = await service.handle(
+      createNarrativeSaveStructuredScriptRequest(randomUUID(), {
+        branchId: context.mainBranchId,
+        canonScopeId,
+        expectedCurrentStructuredScriptVersionId: savedV2.result.structuredScriptVersionId,
+        idempotencyKey: randomUUID(),
+        narrativeRealizationId: savedV2.result.narrativeRealizationId,
+        plotPlanVersionId: publishedPlot.result.plotPlanVersionId,
+        projectId,
+        realityFrameId: context.mainRealityFrameId,
+        reason: '调整对白文本与时长。',
+        script: scriptV3,
+        storyBaselineId: lockedStoryBaselineId,
+      }),
+    );
+    if (savedV3?.ok !== true || savedV3.operation !== 'narrative.saveStructuredScriptVersion') {
+      throw new Error(`Script v3 failed: ${JSON.stringify(savedV3)}`);
+    }
+    expect(
+      await service.handle(
+        createNarrativePublishScriptReleaseRequest(randomUUID(), {
+          changeSummary: '过期并发测试。',
+          compatibilityDeclaration: '预期当前指针错误。',
+          deliveryBriefReleaseId: deliveryBriefV1.result.deliveryBriefReleaseId,
+          expectedCurrentScriptReleaseId: null,
+          idempotencyKey: randomUUID(),
+          projectId,
+          reason: '验证乐观并发。',
+          structuredScriptVersionId: savedV3.result.structuredScriptVersionId,
+        }),
+      ),
+    ).toMatchObject({ error: { code: 'CONFLICT' }, ok: false });
+    const scriptReleaseV2 = await service.handle(
+      createNarrativePublishScriptReleaseRequest(randomUUID(), {
+        changeSummary: '发布对白节奏修订。',
+        compatibilityDeclaration: '故事与场景结构不变。',
+        deliveryBriefReleaseId: deliveryBriefV1.result.deliveryBriefReleaseId,
+        expectedCurrentScriptReleaseId: scriptRelease.result.scriptReleaseId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        reason: '锁定对白修订。',
+        structuredScriptVersionId: savedV3.result.structuredScriptVersionId,
+      }),
+    );
+    if (
+      scriptReleaseV2?.ok !== true ||
+      scriptReleaseV2.operation !== 'narrative.publishScriptRelease'
+    ) {
+      throw new Error(`Script Release v2 failed: ${JSON.stringify(scriptReleaseV2)}`);
+    }
+    expect(scriptReleaseV2.result).toMatchObject({
+      releaseSequence: 2,
+      scriptReleaseChangeSet: {
+        fromScriptReleaseId: scriptRelease.result.scriptReleaseId,
+        changeItems: [
+          {
+            changeType: 'modified',
+            dependencyKinds: ['audio', 'semantic', 'timing'],
+            fieldPaths: ['dialogue.targetDurationMilliseconds', 'dialogue.text'],
+            memberId: scriptIds.dialogue,
+            memberKind: 'dialogue',
+          },
+        ],
+      },
+      structuredScriptVersionId: savedV3.result.structuredScriptVersionId,
+    });
+    expect(
+      await service.handle(
+        createNarrativeAssessScriptReleaseImpactRequest(randomUUID(), {
+          candidateDeliveryBriefReleaseId: deliveryBriefV1.result.deliveryBriefReleaseId,
+          idempotencyKey: randomUUID(),
+          projectId,
+          scriptReleaseId: scriptReleaseV2.result.scriptReleaseId,
+        }),
+      ),
+    ).toMatchObject({
+      ok: true,
+      result: { freshness: 'current', overallResult: 'unaffected' },
+    });
+
+    const deliveryBriefV2 = await service.handle(
+      createProjectPublishDeliveryBriefRequest(randomUUID(), {
+        budget: {
+          cloudExecutionRequiresApproval: true,
+          currency: 'CNY',
+          maximumCostMinorUnits: 120_000,
+        },
+        changeSummary: '提高技术交付分辨率预算。',
+        compatibilityDeclaration: '不改变剧本选择器命中的交付语义。',
+        deliverySpecification: {
+          ...deliveryBriefV1.result.deliverySpecification,
+          heightPixels: 2_160,
+          widthPixels: 3_840,
+        },
+        expectedCurrentDeliveryBriefReleaseId: deliveryBriefV1.result.deliveryBriefReleaseId,
+        idempotencyKey: randomUUID(),
+        projectId,
+      }),
+    );
+    if (
+      deliveryBriefV2?.ok !== true ||
+      deliveryBriefV2.operation !== 'project.publishDeliveryBriefRelease'
+    ) {
+      throw new Error(`Delivery Brief v2 failed: ${JSON.stringify(deliveryBriefV2)}`);
+    }
+    const compatibleImpact = await service.handle(
+      createNarrativeAssessScriptReleaseImpactRequest(randomUUID(), {
+        candidateDeliveryBriefReleaseId: deliveryBriefV2.result.deliveryBriefReleaseId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        scriptReleaseId: scriptReleaseV2.result.scriptReleaseId,
+      }),
+    );
+    expect(compatibleImpact).toMatchObject({
+      ok: true,
+      result: { freshness: 'current', overallResult: 'compatible' },
+    });
+
+    expect(
+      await service.handle(
+        createNarrativePublishScriptReleaseRequest(randomUUID(), {
+          changeSummary: '非当前交付简报测试。',
+          compatibilityDeclaration: '不允许锁定已 superseded 的上游。',
+          deliveryBriefReleaseId: deliveryBriefV1.result.deliveryBriefReleaseId,
+          expectedCurrentScriptReleaseId: scriptReleaseV2.result.scriptReleaseId,
+          idempotencyKey: randomUUID(),
+          projectId,
+          reason: '验证当前上游门禁。',
+          structuredScriptVersionId: savedV3.result.structuredScriptVersionId,
+        }),
+      ),
+    ).toMatchObject({ error: { code: 'CONFLICT' }, ok: false });
+
+    const scriptV4: StructuredScriptDraft = {
+      ...scriptV3,
+      dialogueLines: [{ ...requiredFirst(scriptV3.dialogueLines), communicatedPropositionIds: [] }],
+    };
+    const savedV4 = await service.handle(
+      createNarrativeSaveStructuredScriptRequest(randomUUID(), {
+        branchId: context.mainBranchId,
+        canonScopeId,
+        expectedCurrentStructuredScriptVersionId: savedV3.result.structuredScriptVersionId,
+        idempotencyKey: randomUUID(),
+        narrativeRealizationId: savedV3.result.narrativeRealizationId,
+        plotPlanVersionId: publishedPlot.result.plotPlanVersionId,
+        projectId,
+        realityFrameId: context.mainRealityFrameId,
+        reason: '构造未实现披露的发布门禁测试。',
+        script: scriptV4,
+        storyBaselineId: lockedStoryBaselineId,
+      }),
+    );
+    if (savedV4?.ok !== true || savedV4.operation !== 'narrative.saveStructuredScriptVersion') {
+      throw new Error(`Script v4 failed: ${JSON.stringify(savedV4)}`);
+    }
+    expect(
+      await service.handle(
+        createNarrativePublishScriptReleaseRequest(randomUUID(), {
+          changeSummary: '诊断阻断测试。',
+          compatibilityDeclaration: '存在未实现披露时不得发布。',
+          deliveryBriefReleaseId: deliveryBriefV2.result.deliveryBriefReleaseId,
+          expectedCurrentScriptReleaseId: scriptReleaseV2.result.scriptReleaseId,
+          idempotencyKey: randomUUID(),
+          projectId,
+          reason: '验证剧本诊断门禁。',
+          structuredScriptVersionId: savedV4.result.structuredScriptVersionId,
+        }),
+      ),
+    ).toMatchObject({ error: { code: 'CONFLICT' }, ok: false });
+
+    const revokedBrief = await service.handle(
+      createProjectRevokeDeliveryBriefRequest(randomUUID(), {
+        deliveryBriefReleaseId: deliveryBriefV2.result.deliveryBriefReleaseId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        reason: '测试安全撤销。',
+      }),
+    );
+    expect(revokedBrief).toMatchObject({ ok: true, result: { lifecycle: 'revoked' } });
+    const blockedImpact = await service.handle(
+      createNarrativeAssessScriptReleaseImpactRequest(randomUUID(), {
+        candidateDeliveryBriefReleaseId: deliveryBriefV2.result.deliveryBriefReleaseId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        scriptReleaseId: scriptReleaseV2.result.scriptReleaseId,
+      }),
+    );
+    expect(blockedImpact).toMatchObject({
+      ok: true,
+      result: { freshness: 'blocked', overallResult: 'blocked' },
+    });
+    expect(
+      await service.handle(
+        createProjectGetDeliveryBriefsRequest(randomUUID(), {
+          deliveryBriefReleaseId: null,
+          projectId,
+        }),
+      ),
+    ).toMatchObject({
+      ok: true,
+      result: {
+        currentReleaseId: null,
+        items: [{ lifecycle: 'revoked' }, { lifecycle: 'superseded' }],
+      },
+    });
+    expect(
+      await service.handle(
+        createNarrativeGetScriptReleasesRequest(randomUUID(), {
+          projectId,
+          scriptReleaseId: null,
+        }),
+      ),
+    ).toMatchObject({
+      ok: true,
+      result: {
+        currentReleaseId: scriptReleaseV2.result.scriptReleaseId,
+        items: [{ lifecycle: 'released' }, { lifecycle: 'superseded' }],
+        impactAssessments: expect.arrayContaining([
+          expect.objectContaining({ freshness: 'blocked' }),
+          expect.objectContaining({ freshness: 'current', overallResult: 'compatible' }),
+          expect.objectContaining({ freshness: 'current', overallResult: 'unaffected' }),
+        ]),
+      },
+    });
+    const revokedScript = await service.handle(
+      createNarrativeRevokeScriptReleaseRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        projectId,
+        reason: '测试保留历史的撤销。',
+        scriptReleaseId: scriptReleaseV2.result.scriptReleaseId,
+      }),
+    );
+    expect(revokedScript).toMatchObject({ ok: true, result: { lifecycle: 'revoked' } });
+
+    const releaseDatabase = new Database(projectDatabasePath(workspaceRoot, projectId), {
+      readonly: true,
+    });
+    try {
+      expect(releaseDatabase.pragma('foreign_key_check')).toEqual([]);
+      expect(
+        releaseDatabase
+          .prepare(
+            `SELECT
+              (SELECT count(*) FROM project_delivery_brief_releases) AS deliveryReleases,
+              (SELECT count(*) FROM project_delivery_brief_commands) AS deliveryCommands,
+              (SELECT count(*) FROM project_delivery_brief_audit_log) AS deliveryAudits,
+              (SELECT count(*) FROM project_delivery_brief_outbox) AS deliveryOutbox,
+              (SELECT count(*) FROM narrative_script_releases) AS scriptReleases,
+              (SELECT count(*) FROM narrative_script_release_members) AS scriptMembers,
+              (SELECT count(*) FROM narrative_script_release_dependencies) AS dependencies,
+              (SELECT count(*) FROM narrative_script_release_change_items) AS changeItems,
+              (SELECT count(*) FROM narrative_script_release_impact_assessments) AS assessments,
+              (SELECT count(*) FROM narrative_script_release_commands) AS scriptCommands,
+              (SELECT count(*) FROM narrative_script_release_audit_log) AS scriptAudits,
+              (SELECT count(*) FROM narrative_script_release_outbox) AS scriptOutbox`,
+          )
+          .get(),
+      ).toEqual({
+        assessments: 3,
+        changeItems: 6,
+        deliveryAudits: 3,
+        deliveryCommands: 3,
+        deliveryOutbox: 3,
+        deliveryReleases: 2,
+        dependencies: 12,
+        scriptAudits: 6,
+        scriptCommands: 6,
+        scriptMembers: 8,
+        scriptOutbox: 6,
+        scriptReleases: 2,
+      });
+    } finally {
+      releaseDatabase.close();
+    }
+
     const registeredRealizationId = randomUUID();
     const registrationDatabase = new Database(projectDatabasePath(workspaceRoot, projectId));
     try {
@@ -378,7 +803,9 @@ describe('Structured Script persistence', () => {
       ),
     ).toMatchObject({
       ok: true,
-      result: { items: [{ dialogueLines: [{ text: '信件的时间不对。' }], version: 2 }] },
+      result: {
+        items: [{ dialogueLines: [{ text: '这封信的时间，绝对不对。' }], version: 4 }],
+      },
     });
     await service.close();
   });
@@ -443,6 +870,80 @@ describe('Structured Script persistence', () => {
         '0009_project_temporal_narrative_graph',
         '0010_project_epistemic_disclosure',
         '0011_project_plot_contracts',
+      ],
+    });
+  });
+
+  it('migrates a Structured Script project with an external backup and no implicit releases', async () => {
+    const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-release-migrate-'));
+    cleanupPaths.push(workspaceRoot);
+    let service = await createKernelService({ logger, workspaceRoot });
+    const projectId = await createProject(service, '十二版发布迁移');
+    await service.handle(
+      createNarrativeInitializeRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        logline: '升级时不伪造交付简报或剧本发布。',
+        mode: 'original',
+        projectId,
+        title: '发布迁移',
+      }),
+    );
+    await service.close();
+    const database = new Database(projectDatabasePath(workspaceRoot, projectId));
+    try {
+      dropDeliveryScriptReleaseSchema(database);
+    } finally {
+      database.close();
+    }
+
+    service = await createKernelService({ logger, workspaceRoot });
+    expect(
+      await service.handle(
+        createProjectGetDeliveryBriefsRequest(randomUUID(), {
+          deliveryBriefReleaseId: null,
+          projectId,
+        }),
+      ),
+    ).toMatchObject({ ok: true, result: { items: [], state: 'empty' } });
+    expect(
+      await service.handle(
+        createNarrativeGetScriptReleasesRequest(randomUUID(), {
+          projectId,
+          scriptReleaseId: null,
+        }),
+      ),
+    ).toMatchObject({ ok: true, result: { items: [], state: 'empty' } });
+    await service.close();
+
+    const manifest = JSON.parse(
+      await readFile(
+        path.join(
+          workspaceRoot,
+          'backups',
+          'migrations',
+          'projects',
+          projectId,
+          'before-0013_project_delivery_script_release',
+          'backup-manifest.json',
+        ),
+        'utf8',
+      ),
+    ) as { readonly beforeMigrationId: string; readonly sourceDatabaseMigrations: string[] };
+    expect(manifest).toMatchObject({
+      beforeMigrationId: '0013_project_delivery_script_release',
+      sourceDatabaseMigrations: [
+        '0001_project_metadata',
+        '0002_project_setting_snapshots',
+        '0003_project_setting_snapshot_ownership',
+        '0004_project_artifact_store',
+        '0005_project_format_neutral_narrative',
+        '0006_project_creative_classification',
+        '0007_project_delivery_classification',
+        '0008_project_narrative_ontology_release',
+        '0009_project_temporal_narrative_graph',
+        '0010_project_epistemic_disclosure',
+        '0011_project_plot_contracts',
+        '0012_project_structured_script',
       ],
     });
   });

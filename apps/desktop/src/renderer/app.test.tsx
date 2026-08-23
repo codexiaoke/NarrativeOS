@@ -612,6 +612,7 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: /Story Bible/u })).toBeTruthy();
     expect(await screen.findByRole('heading', { name: '剧情计划 · 戏剧义务' })).toBeTruthy();
     expect(await screen.findByRole('heading', { name: '结构化剧本工作台' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: '发布中心 · 交付与剧本锁定' })).toBeTruthy();
     expect(bridge.narrative.getPlotPlan).toHaveBeenCalledWith({
       plotPlanVersionId: null,
       projectId: project.projectId,
@@ -770,6 +771,12 @@ function installBridge(options: {
   const pending = new Promise<never>(() => undefined);
   const projects = {
     create: vi.fn<(input: ProjectCreateRequest['payload']) => Promise<ProjectDetails>>(),
+    getDeliveryBriefs: vi.fn().mockResolvedValue({
+      currentReleaseId: null,
+      items: [],
+      projectId: project.projectId,
+      state: 'empty',
+    }),
     list: vi.fn<() => Promise<readonly ProjectSummary[]>>().mockResolvedValue(options.projects),
     open: vi
       .fn<(projectId: string) => Promise<ProjectDetails>>()
@@ -782,6 +789,8 @@ function installBridge(options: {
 
         return { ...projectDetails, ...found };
       }),
+    publishDeliveryBrief: vi.fn(),
+    revokeDeliveryBrief: vi.fn(),
   };
   const artifacts = {
     import: vi.fn().mockResolvedValue(artifact),
@@ -802,6 +811,7 @@ function installBridge(options: {
   const narrative = {
     analyzePlotPlan: vi.fn(),
     analyzeStructuredScript: vi.fn(),
+    assessScriptReleaseImpact: vi.fn(),
     assertStoryFact: vi.fn(),
     createProposition: vi.fn(),
     createStoryEntity: vi.fn(),
@@ -838,9 +848,18 @@ function installBridge(options: {
       projectId: project.projectId,
       state: 'empty',
     }),
+    getScriptReleases: vi.fn().mockResolvedValue({
+      currentReleaseId: null,
+      impactAssessments: [],
+      items: [],
+      projectId: project.projectId,
+      state: 'empty',
+    }),
     getWorldState: vi.fn().mockResolvedValue(emptyWorldState),
     initialize: vi.fn(),
     publishPlotPlan: vi.fn(),
+    publishScriptRelease: vi.fn(),
+    revokeScriptRelease: vi.fn(),
     saveStructuredScript: vi.fn(),
     registerSourceDocument: vi.fn(),
     registerTargetRealization: vi.fn(),

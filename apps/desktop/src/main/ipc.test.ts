@@ -9,6 +9,7 @@ import {
   NARRATIVE_SET_CLASSIFICATION_CHANNEL,
   PROTOCOL_VERSION,
   PROJECT_CREATE_CHANNEL,
+  PROJECT_PUBLISH_DELIVERY_BRIEF_CHANNEL,
   PROJECT_LIST_CHANNEL,
   type ArtifactRecord,
   type DeliveryClassificationSelection,
@@ -75,6 +76,25 @@ beforeEach(() => {
 });
 
 describe('desktop project IPC', () => {
+  it('rejects forged Delivery Brief classification before forwarding to the Kernel', async () => {
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+
+    const response = await getHandler(PROJECT_PUBLISH_DELIVERY_BRIEF_CHANNEL)(undefined, {
+      deliveryClassification: deliveryClassification,
+      projectId: project.projectId,
+    });
+
+    expect(response).toMatchObject({
+      error: { code: 'VALIDATION_ERROR' },
+      ok: false,
+      operation: 'project.publishDeliveryBriefRelease',
+    });
+    expect(request).not.toHaveBeenCalled();
+    dispose();
+    expect(electron.handlers.size).toBe(0);
+  });
+
   it('rejects untyped Plot Plan payloads before forwarding to the Kernel', async () => {
     const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
     const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);

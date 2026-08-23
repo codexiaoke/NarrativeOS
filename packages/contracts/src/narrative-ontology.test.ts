@@ -16,7 +16,7 @@ describe('Narrative Ontology contracts', () => {
     expect(request).toEqual({
       operation: 'narrative.getOntology',
       payload: { projectId: '9b3cb9a1-bac2-4508-950a-e17868aa5543' },
-      protocolVersion: 9,
+      protocolVersion: 10,
       requestId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
     });
   });

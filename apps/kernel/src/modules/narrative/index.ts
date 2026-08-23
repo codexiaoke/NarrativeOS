@@ -3,11 +3,13 @@ import { randomUUID } from 'node:crypto';
 import type { Logger } from '@narrativeos/diagnostics';
 
 import type { ArtifactService } from '../artifact';
+import type { DeliveryBriefService } from '../workspace-project';
 import type { ProjectScopeResolver } from './application/ports';
 import { NarrativeCognitionService } from './application/narrative-cognition-service';
 import { NarrativePlotService } from './application/narrative-plot-service';
 import { NarrativeService } from './application/narrative-service';
 import { StructuredScriptService } from './application/structured-script-service';
+import { ScriptReleaseService } from './application/script-release-service';
 import { TemporalNarrativeGraphService } from './application/temporal-graph-service';
 import { SqliteNarrativeRepositoryFactory } from './infrastructure/sqlite-narrative-repository';
 
@@ -56,6 +58,17 @@ export function createStructuredScriptService(options: {
   return new StructuredScriptService(options);
 }
 
+export function createScriptReleaseService(options: {
+  readonly deliveryBriefs: DeliveryBriefService;
+  readonly logger: Logger;
+  readonly narrative: NarrativeService;
+  readonly plots: NarrativePlotService;
+  readonly projectScopes: ProjectScopeResolver;
+  readonly structuredScripts: StructuredScriptService;
+}): ScriptReleaseService {
+  return new ScriptReleaseService(options);
+}
+
 export type {
   NarrativeClassificationSnapshotData,
   NarrativeService,
@@ -64,3 +77,4 @@ export type { TemporalNarrativeGraphService } from './application/temporal-graph
 export type { NarrativeCognitionService } from './application/narrative-cognition-service';
 export type { NarrativePlotService } from './application/narrative-plot-service';
 export type { StructuredScriptService } from './application/structured-script-service';
+export type { ScriptReleaseService } from './application/script-release-service';
