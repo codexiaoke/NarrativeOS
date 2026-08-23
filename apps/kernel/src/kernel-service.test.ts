@@ -8,6 +8,7 @@ import {
   createProjectListRequest,
   createProjectOpenRequest,
   createSystemHealthRequest,
+  type ProjectBaseline,
 } from '@narrativeos/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -18,6 +19,20 @@ const logger = {
   error: () => undefined,
   info: () => undefined,
   warn: () => undefined,
+};
+const baseline: ProjectBaseline = {
+  aspectRatio: '9:16',
+  contentType: 'dynamic-comic',
+  language: 'zh-CN',
+  primaryPlatform: 'douyin',
+  privacy: 'local-only',
+  quality: 'standard',
+  rights: 'original',
+  structure: {
+    kind: 'series',
+    targetEpisodeCount: 24,
+    targetEpisodeDurationSeconds: 90,
+  },
 };
 
 afterEach(async () => {
@@ -34,6 +49,8 @@ describe('KernelService', () => {
 
     const createResponse = await service.handle(
       createProjectCreateRequest(randomUUID(), {
+        baseline,
+        creationSource: 'blank',
         idempotencyKey: randomUUID(),
         name: '长夜项目',
       }),
@@ -58,7 +75,7 @@ describe('KernelService', () => {
     expect(openResponse).toMatchObject({
       ok: true,
       operation: 'project.open',
-      result: { projectId },
+      result: { baseline, creationSource: 'blank', projectId, settingsVersion: 1 },
     });
     await service.close();
   });

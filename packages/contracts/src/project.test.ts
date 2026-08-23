@@ -7,18 +7,41 @@ import {
   createProjectOpenRequest,
   kernelRequestSchema,
   projectCreateRequestSchema,
+  projectDetailsSchema,
   projectSummarySchema,
+  type ProjectBaseline,
 } from './index';
 
 const requestId = '870dc547-1cd8-42ae-87d2-08a6ed3c4257';
 const idempotencyKey = 'b8f5fdcb-df04-44fc-b550-c80a8b5f13ef';
 const projectId = '9b3cb9a1-bac2-4508-950a-e17868aa5543';
+const baseline: ProjectBaseline = {
+  aspectRatio: '9:16',
+  contentType: 'dynamic-comic',
+  language: 'zh-CN',
+  primaryPlatform: 'douyin',
+  privacy: 'local-only',
+  quality: 'standard',
+  rights: 'original',
+  structure: {
+    kind: 'series',
+    targetEpisodeCount: 24,
+    targetEpisodeDurationSeconds: 90,
+  },
+};
 
 describe('project contracts', () => {
   it('creates fixed operation envelopes without accepting paths', () => {
-    expect(createProjectCreateRequest(requestId, { idempotencyKey, name: '  Pilot  ' })).toEqual({
+    expect(
+      createProjectCreateRequest(requestId, {
+        baseline,
+        creationSource: 'blank',
+        idempotencyKey,
+        name: '  Pilot  ',
+      }),
+    ).toEqual({
       operation: 'project.create',
-      payload: { idempotencyKey, name: 'Pilot' },
+      payload: { baseline, creationSource: 'blank', idempotencyKey, name: 'Pilot' },
       protocolVersion: PROTOCOL_VERSION,
       requestId,
     });
@@ -41,6 +64,8 @@ describe('project contracts', () => {
       projectCreateRequestSchema.safeParse({
         operation: 'project.create',
         payload: {
+          baseline,
+          creationSource: 'blank',
           idempotencyKey,
           name: 'Pilot',
           path: '/private/project',
@@ -52,7 +77,23 @@ describe('project contracts', () => {
     expect(
       projectCreateRequestSchema.safeParse({
         operation: 'project.create',
-        payload: { idempotencyKey, name: '   ' },
+        payload: { baseline, creationSource: 'blank', idempotencyKey, name: '   ' },
+        protocolVersion: PROTOCOL_VERSION,
+        requestId,
+      }).success,
+    ).toBe(false);
+    expect(
+      projectCreateRequestSchema.safeParse({
+        operation: 'project.create',
+        payload: {
+          baseline: {
+            ...baseline,
+            structure: { kind: 'series', targetEpisodeCount: 0, targetEpisodeDurationSeconds: 90 },
+          },
+          creationSource: 'blank',
+          idempotencyKey,
+          name: 'Pilot',
+        },
         protocolVersion: PROTOCOL_VERSION,
         requestId,
       }).success,
@@ -76,6 +117,34 @@ describe('project contracts', () => {
         formatVersion: 1,
         name: 'Pilot',
         projectId,
+        status: 'active',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('returns project details with a validated baseline and no internal snapshot IDs', () => {
+    expect(
+      projectDetailsSchema.safeParse({
+        baseline,
+        createdAt: '2026-08-23T10:00:00.000Z',
+        creationSource: 'blank',
+        formatVersion: 1,
+        name: 'Pilot',
+        projectId,
+        settingsVersion: 1,
+        status: 'active',
+      }).success,
+    ).toBe(true);
+    expect(
+      projectDetailsSchema.safeParse({
+        baseline,
+        createdAt: '2026-08-23T10:00:00.000Z',
+        creationSource: 'blank',
+        currentSnapshotId: 'internal',
+        formatVersion: 1,
+        name: 'Pilot',
+        projectId,
+        settingsVersion: 1,
         status: 'active',
       }).success,
     ).toBe(false);

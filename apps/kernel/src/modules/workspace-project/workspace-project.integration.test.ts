@@ -18,13 +18,33 @@ import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createWorkspaceProjectService } from '.';
-import type { ProjectRecord, WorkspaceProjectError } from './domain/project';
+import {
+  LEGACY_PROJECT_BASELINE,
+  projectCreationIntentFingerprint,
+  type ProjectBaseline,
+  type ProjectRecord,
+  type WorkspaceProjectError,
+} from './domain/project';
 import { FilesystemProjectPackageStore } from './infrastructure/filesystem-project-package-store';
 
 const cleanupPaths: string[] = [];
 const logger = {
   error: () => undefined,
   info: () => undefined,
+};
+const baseline: ProjectBaseline = {
+  aspectRatio: '9:16',
+  contentType: 'dynamic-comic',
+  language: 'zh-CN',
+  primaryPlatform: 'douyin',
+  privacy: 'local-only',
+  quality: 'standard',
+  rights: 'original',
+  structure: {
+    kind: 'series',
+    targetEpisodeCount: 24,
+    targetEpisodeDurationSeconds: 90,
+  },
 };
 
 afterEach(async () => {
@@ -40,11 +60,12 @@ describe('Workspace/Project persistence', () => {
     const service = await createWorkspaceProjectService({ logger, workspaceRoot });
     await expect(stat(path.join(workspaceRoot, 'projects', '.staging'))).resolves.toBeDefined();
 
-    const created = await service.createProject({ idempotencyKey, name: '  星海计划  ' });
-    const duplicate = await service.createProject({ idempotencyKey, name: '星海计划' });
+    const created = await service.createProject(projectInput('  星海计划  ', idempotencyKey));
+    const duplicate = await service.createProject(projectInput('星海计划', idempotencyKey));
 
     expect(duplicate).toEqual(created);
     expect(created.name).toBe('星海计划');
+    expect(created).toMatchObject({ baseline, creationSource: 'blank', settingsVersion: 1 });
     const packagePath = path.join(workspaceRoot, 'projects', `${created.projectId}.nosproj`);
     await expect(stat(path.join(packagePath, 'project.sqlite'))).resolves.toBeDefined();
     await expect(
@@ -61,9 +82,29 @@ describe('Workspace/Project persistence', () => {
 
     await service.close();
     const restarted = await createWorkspaceProjectService({ logger, workspaceRoot });
-    await expect(restarted.listProjects(50)).resolves.toEqual([created]);
+    await expect(restarted.listProjects(50)).resolves.toEqual([projectSummary(created)]);
     await expect(restarted.openProject(created.projectId)).resolves.toEqual(created);
     await restarted.close();
+
+    const projectDatabase = new Database(path.join(packagePath, 'project.sqlite'), {
+      readonly: true,
+    });
+    try {
+      const snapshot = projectDatabase
+        .prepare(
+          `SELECT content_type AS contentType, structure_kind AS structureKind,
+            target_episode_count AS targetEpisodeCount
+          FROM project_setting_snapshots WHERE project_id = ?`,
+        )
+        .get(created.projectId);
+      expect(snapshot).toEqual({
+        contentType: 'dynamic-comic',
+        structureKind: 'series',
+        targetEpisodeCount: 24,
+      });
+    } finally {
+      projectDatabase.close();
+    }
 
     const database = new Database(path.join(workspaceRoot, 'workspace.sqlite'), { readonly: true });
     try {
@@ -87,11 +128,14 @@ describe('Workspace/Project persistence', () => {
     const workspaceRoot = await createTemporaryWorkspace();
     const idempotencyKey = randomUUID();
     const service = await createWorkspaceProjectService({ logger, workspaceRoot });
-    await service.createProject({ idempotencyKey, name: '项目甲' });
+    await service.createProject(projectInput('项目甲', idempotencyKey));
 
-    await expect(service.createProject({ idempotencyKey, name: '项目乙' })).rejects.toMatchObject({
-      code: 'CONFLICT',
-    } satisfies Partial<WorkspaceProjectError>);
+    await expect(
+      service.createProject({
+        ...projectInput('项目甲', idempotencyKey),
+        baseline: { ...baseline, aspectRatio: '16:9' },
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' } satisfies Partial<WorkspaceProjectError>);
     await service.close();
   });
 
@@ -103,11 +147,11 @@ describe('Workspace/Project persistence', () => {
     await writeFile(projectsPath, 'blocks the projects directory', 'utf8');
     const idempotencyKey = randomUUID();
 
-    await expect(service.createProject({ idempotencyKey, name: '恢复测试' })).rejects.toMatchObject(
-      {
-        code: 'DEPENDENCY_ERROR',
-      } satisfies Partial<WorkspaceProjectError>,
-    );
+    await expect(
+      service.createProject(projectInput('恢复测试', idempotencyKey)),
+    ).rejects.toMatchObject({
+      code: 'DEPENDENCY_ERROR',
+    } satisfies Partial<WorkspaceProjectError>);
     await expect(service.listProjects(50)).resolves.toEqual([]);
 
     const failedDatabase = new Database(path.join(workspaceRoot, 'workspace.sqlite'), {
@@ -123,18 +167,15 @@ describe('Workspace/Project persistence', () => {
     }
 
     await unlink(projectsPath);
-    const recovered = await service.createProject({ idempotencyKey, name: '恢复测试' });
-    await expect(service.listProjects(50)).resolves.toEqual([recovered]);
+    const recovered = await service.createProject(projectInput('恢复测试', idempotencyKey));
+    await expect(service.listProjects(50)).resolves.toEqual([projectSummary(recovered)]);
     await service.close();
   });
 
   it('reconciles a creating registry record when the completed package already exists', async () => {
     const workspaceRoot = await createTemporaryWorkspace();
     const service = await createWorkspaceProjectService({ logger, workspaceRoot });
-    const created = await service.createProject({
-      idempotencyKey: randomUUID(),
-      name: '启动恢复',
-    });
+    const created = await service.createProject(projectInput('启动恢复'));
     await service.close();
 
     const database = new Database(path.join(workspaceRoot, 'workspace.sqlite'));
@@ -147,8 +188,69 @@ describe('Workspace/Project persistence', () => {
     }
 
     const restarted = await createWorkspaceProjectService({ logger, workspaceRoot });
-    await expect(restarted.listProjects(50)).resolves.toEqual([created]);
+    await expect(restarted.listProjects(50)).resolves.toEqual([projectSummary(created)]);
     await restarted.close();
+  });
+
+  it('migrates legacy workspace and project databases with a pre-migration backup', async () => {
+    const workspaceRoot = await createTemporaryWorkspace();
+    const service = await createWorkspaceProjectService({ logger, workspaceRoot });
+    const created = await service.createProject(
+      projectInput('旧版项目', randomUUID(), LEGACY_PROJECT_BASELINE),
+    );
+    await service.close();
+
+    const packagePath = path.join(workspaceRoot, 'projects', `${created.projectId}.nosproj`);
+    const projectDatabasePath = path.join(packagePath, 'project.sqlite');
+    const projectDatabase = new Database(projectDatabasePath);
+    try {
+      projectDatabase.exec(`
+        DROP TABLE project_settings;
+        DROP TABLE project_setting_snapshots;
+        DELETE FROM schema_migrations WHERE migration_id = '0002_project_setting_snapshots';
+      `);
+    } finally {
+      projectDatabase.close();
+    }
+
+    const workspaceDatabase = new Database(path.join(workspaceRoot, 'workspace.sqlite'));
+    try {
+      workspaceDatabase.exec(`
+        DROP TABLE project_creation_intents;
+        DELETE FROM schema_migrations
+        WHERE migration_id = '0002_workspace_project_creation_intents';
+      `);
+    } finally {
+      workspaceDatabase.close();
+    }
+
+    const restarted = await createWorkspaceProjectService({ logger, workspaceRoot });
+    await expect(restarted.openProject(created.projectId)).resolves.toMatchObject({
+      baseline: LEGACY_PROJECT_BASELINE,
+      creationSource: 'blank',
+      settingsVersion: 1,
+    });
+    await restarted.close();
+
+    const backupPath = path.join(
+      packagePath,
+      'backups',
+      'migrations',
+      'project-before-0002.sqlite',
+    );
+    await expect(stat(backupPath)).resolves.toBeDefined();
+    const backupDatabase = new Database(backupPath, { readonly: true });
+    try {
+      const snapshotTable = backupDatabase
+        .prepare(
+          `SELECT name FROM sqlite_master
+          WHERE type = 'table' AND name = 'project_setting_snapshots'`,
+        )
+        .get();
+      expect(snapshotTable).toBeUndefined();
+    } finally {
+      backupDatabase.close();
+    }
   });
 
   it('rejects a project registry path that escapes the trusted workspace root', async () => {
@@ -156,11 +258,17 @@ describe('Workspace/Project persistence', () => {
     const projectId = randomUUID();
     const store = new FilesystemProjectPackageStore(workspaceRoot);
     const forged: ProjectRecord = {
+      baseline,
       createdAt: new Date().toISOString(),
+      creationSource: 'blank',
       failureCode: null,
       formatVersion: 1,
       idempotencyKey: randomUUID(),
-      intentName: '伪造项目',
+      intentFingerprint: projectCreationIntentFingerprint({
+        baseline,
+        creationSource: 'blank',
+        name: '伪造项目',
+      }),
       name: '伪造项目',
       projectId,
       relativePath: '../../outside.nosproj',
@@ -229,10 +337,7 @@ describe('Workspace/Project persistence', () => {
     const workspaceRoot = await createTemporaryWorkspace();
     const outsideRoot = await createTemporaryWorkspace();
     const service = await createWorkspaceProjectService({ logger, workspaceRoot });
-    const project = await service.createProject({
-      idempotencyKey: randomUUID(),
-      name: '链接防护',
-    });
+    const project = await service.createProject(projectInput('链接防护'));
     await service.close();
     const projectDatabase = path.join(
       workspaceRoot,
@@ -251,6 +356,34 @@ describe('Workspace/Project persistence', () => {
     await restarted.close();
   });
 });
+
+function projectInput(
+  name: string,
+  idempotencyKey = randomUUID(),
+  projectBaseline: ProjectBaseline = baseline,
+) {
+  return {
+    baseline: projectBaseline,
+    creationSource: 'blank' as const,
+    idempotencyKey,
+    name,
+  };
+}
+
+function projectSummary(project: {
+  readonly createdAt: string;
+  readonly formatVersion: 1;
+  readonly name: string;
+  readonly projectId: string;
+}) {
+  return {
+    createdAt: project.createdAt,
+    formatVersion: project.formatVersion,
+    name: project.name,
+    projectId: project.projectId,
+    status: 'active',
+  };
+}
 
 async function createTemporaryWorkspace(): Promise<string> {
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-workspace-'));

@@ -1,4 +1,9 @@
-import type { ProjectRecord } from '../domain/project';
+import type {
+  ProjectBaseline,
+  ProjectCreationSource,
+  ProjectPackageSnapshot,
+  ProjectRecord,
+} from '../domain/project';
 
 export interface Clock {
   now(): string;
@@ -10,13 +15,16 @@ export interface IdGenerator {
 
 export interface ProjectPackageStore {
   ensurePackage(project: ProjectRecord): Promise<void>;
-  validatePackage(project: ProjectRecord): Promise<void>;
+  preparePackage(project: ProjectRecord): Promise<void>;
+  readPackage(project: ProjectRecord): Promise<ProjectPackageSnapshot>;
 }
 
 export interface ReserveProjectInput {
+  readonly baseline: ProjectBaseline;
   readonly createdAt: string;
+  readonly creationSource: ProjectCreationSource;
   readonly idempotencyKey: string;
-  readonly intentName: string;
+  readonly intentFingerprint: string;
   readonly name: string;
   readonly projectId: string;
   readonly relativePath: string;
@@ -26,6 +34,7 @@ export interface WorkspaceRepository {
   close(): Promise<void>;
   findActiveById(projectId: string): Promise<ProjectRecord | undefined>;
   listActive(limit: number): Promise<readonly ProjectRecord[]>;
+  listActiveForMaintenance(): Promise<readonly ProjectRecord[]>;
   listCreating(): Promise<readonly ProjectRecord[]>;
   markActive(projectId: string, occurredAt: string): Promise<ProjectRecord>;
   markCreating(projectId: string, occurredAt: string): Promise<ProjectRecord>;

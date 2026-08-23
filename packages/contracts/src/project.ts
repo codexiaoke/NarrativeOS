@@ -20,6 +20,59 @@ export const PROJECT_OPEN_CHANNEL = 'narrativeos:project:open' as const;
 export const projectIdSchema = z.uuid();
 export const projectNameSchema = z.string().trim().min(1).max(80);
 export const projectFormatVersionSchema = z.literal(1);
+export const projectCreationSourceSchema = z.literal('blank');
+export const projectContentTypeSchema = z.enum([
+  'advertisement',
+  'dynamic-comic',
+  'film-previsualization',
+  'interactive-story',
+  'short-drama',
+  'story-video',
+  'unspecified',
+]);
+export const projectPlatformSchema = z.enum([
+  'bilibili',
+  'douyin',
+  'kuaishou',
+  'other',
+  'tiktok',
+  'undecided',
+  'wechat-channels',
+  'xiaohongshu',
+  'youtube',
+]);
+export const projectLanguageSchema = z.enum(['en', 'ja', 'ko', 'other', 'zh-CN', 'zh-TW']);
+export const projectAspectRatioSchema = z.enum(['1:1', '4:3', '9:16', '16:9', 'other']);
+export const projectQualitySchema = z.enum(['draft', 'premium', 'standard']);
+export const projectPrivacySchema = z.enum(['cloud-allowed', 'hybrid', 'local-only']);
+export const projectRightsSchema = z.enum(['authorized', 'original', 'pending', 'unknown']);
+export const projectStructureSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('single'),
+      targetDurationSeconds: z.number().int().min(15).max(14_400),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('series'),
+      targetEpisodeCount: z.number().int().min(1).max(1_000),
+      targetEpisodeDurationSeconds: z.number().int().min(15).max(3_600),
+    })
+    .strict(),
+]);
+export const projectBaselineSchema = z
+  .object({
+    aspectRatio: projectAspectRatioSchema,
+    contentType: projectContentTypeSchema,
+    language: projectLanguageSchema,
+    primaryPlatform: projectPlatformSchema,
+    privacy: projectPrivacySchema,
+    quality: projectQualitySchema,
+    rights: projectRightsSchema,
+    structure: projectStructureSchema,
+  })
+  .strict();
 
 export const projectSummarySchema = z
   .object({
@@ -28,6 +81,14 @@ export const projectSummarySchema = z
     name: projectNameSchema,
     projectId: projectIdSchema,
     status: z.literal('active'),
+  })
+  .strict();
+
+export const projectDetailsSchema = projectSummarySchema
+  .extend({
+    baseline: projectBaselineSchema,
+    creationSource: projectCreationSourceSchema,
+    settingsVersion: z.number().int().min(1),
   })
   .strict();
 
@@ -41,6 +102,8 @@ export const projectCreateRequestSchema = z
     operation: z.literal(PROJECT_CREATE_OPERATION),
     payload: z
       .object({
+        baseline: projectBaselineSchema,
+        creationSource: projectCreationSourceSchema,
         idempotencyKey: idempotencyKeySchema,
         name: projectNameSchema,
       })
@@ -56,7 +119,7 @@ export const projectCreateResponseSchema = z.discriminatedUnion('ok', [
       ...responseBaseShape,
       ok: z.literal(true),
       operation: z.literal(PROJECT_CREATE_OPERATION),
-      result: projectSummarySchema,
+      result: projectDetailsSchema,
     })
     .strict(),
   z
@@ -126,7 +189,7 @@ export const projectOpenResponseSchema = z.discriminatedUnion('ok', [
       ...responseBaseShape,
       ok: z.literal(true),
       operation: z.literal(PROJECT_OPEN_OPERATION),
-      result: projectSummarySchema,
+      result: projectDetailsSchema,
     })
     .strict(),
   z
@@ -141,11 +204,22 @@ export const projectOpenResponseSchema = z.discriminatedUnion('ok', [
 
 export type ProjectCreateRequest = z.infer<typeof projectCreateRequestSchema>;
 export type ProjectCreateResponse = z.infer<typeof projectCreateResponseSchema>;
+export type ProjectAspectRatio = z.infer<typeof projectAspectRatioSchema>;
+export type ProjectBaseline = z.infer<typeof projectBaselineSchema>;
+export type ProjectContentType = z.infer<typeof projectContentTypeSchema>;
+export type ProjectCreationSource = z.infer<typeof projectCreationSourceSchema>;
+export type ProjectDetails = z.infer<typeof projectDetailsSchema>;
+export type ProjectLanguage = z.infer<typeof projectLanguageSchema>;
 export type ProjectListRequest = z.infer<typeof projectListRequestSchema>;
 export type ProjectListResponse = z.infer<typeof projectListResponseSchema>;
 export type ProjectListResult = z.infer<typeof projectListResultSchema>;
 export type ProjectOpenRequest = z.infer<typeof projectOpenRequestSchema>;
 export type ProjectOpenResponse = z.infer<typeof projectOpenResponseSchema>;
+export type ProjectPlatform = z.infer<typeof projectPlatformSchema>;
+export type ProjectPrivacy = z.infer<typeof projectPrivacySchema>;
+export type ProjectQuality = z.infer<typeof projectQualitySchema>;
+export type ProjectRights = z.infer<typeof projectRightsSchema>;
+export type ProjectStructure = z.infer<typeof projectStructureSchema>;
 export type ProjectSummary = z.infer<typeof projectSummarySchema>;
 
 export function createProjectCreateRequest(

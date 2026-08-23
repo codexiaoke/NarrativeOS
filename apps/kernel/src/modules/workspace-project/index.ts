@@ -11,7 +11,7 @@ import {
 } from './infrastructure/safe-workspace-filesystem';
 import { SqliteWorkspaceRepository } from './infrastructure/sqlite-workspace-repository';
 
-export { WorkspaceProjectError, type ProjectSummary } from './domain/project';
+export { WorkspaceProjectError, type ProjectDetails, type ProjectSummary } from './domain/project';
 
 export async function createWorkspaceProjectService(options: {
   readonly logger: WorkspaceProjectLogger;
@@ -42,5 +42,6 @@ export async function createWorkspaceProjectService(options: {
     repository,
   });
   await service.reconcileCreatingProjects();
+  await service.prepareActiveProjects();
   return service;
 }

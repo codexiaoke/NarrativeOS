@@ -1,8 +1,13 @@
 import {
-  normalizeProjectName,
+  normalizeProjectCreationIntent,
+  projectCreationIntentFingerprint,
   projectRelativePath,
+  toProjectDetails,
   toProjectSummary,
   WorkspaceProjectError,
+  type ProjectBaseline,
+  type ProjectCreationSource,
+  type ProjectDetails,
   type ProjectRecord,
   type ProjectSummary,
 } from '../domain/project';
@@ -15,6 +20,8 @@ import type {
 } from './ports';
 
 export interface CreateProjectInput {
+  readonly baseline: ProjectBaseline;
+  readonly creationSource: ProjectCreationSource;
   readonly idempotencyKey: string;
   readonly name: string;
 }
@@ -22,7 +29,7 @@ export interface CreateProjectInput {
 export class WorkspaceProjectService {
   readonly #clock: Clock;
   readonly #idGenerator: IdGenerator;
-  readonly #inFlight = new Map<string, Promise<ProjectSummary>>();
+  readonly #inFlight = new Map<string, Promise<ProjectDetails>>();
   readonly #logger: WorkspaceProjectLogger;
   readonly #packageStore: ProjectPackageStore;
   readonly #repository: WorkspaceRepository;
@@ -41,7 +48,7 @@ export class WorkspaceProjectService {
     this.#repository = options.repository;
   }
 
-  public createProject(input: CreateProjectInput): Promise<ProjectSummary> {
+  public createProject(input: CreateProjectInput): Promise<ProjectDetails> {
     const running = this.#inFlight.get(input.idempotencyKey);
 
     if (running !== undefined) {
@@ -63,7 +70,7 @@ export class WorkspaceProjectService {
     return projects.map(toProjectSummary);
   }
 
-  public async openProject(projectId: string): Promise<ProjectSummary> {
+  public async openProject(projectId: string): Promise<ProjectDetails> {
     const project = await this.#repository.findActiveById(projectId);
 
     if (project === undefined) {
@@ -71,7 +78,8 @@ export class WorkspaceProjectService {
     }
 
     try {
-      await this.#packageStore.validatePackage(project);
+      const snapshot = await this.#packageStore.readPackage(project);
+      return toProjectDetails(project, snapshot);
     } catch (error) {
       throw new WorkspaceProjectError(
         'DEPENDENCY_ERROR',
@@ -80,8 +88,6 @@ export class WorkspaceProjectService {
         { cause: error },
       );
     }
-
-    return toProjectSummary(project);
   }
 
   public async reconcileCreatingProjects(): Promise<void> {
@@ -100,24 +106,41 @@ export class WorkspaceProjectService {
     }
   }
 
+  public async prepareActiveProjects(): Promise<void> {
+    const projects = await this.#repository.listActiveForMaintenance();
+
+    for (const project of projects) {
+      try {
+        await this.#packageStore.preparePackage(project);
+      } catch {
+        this.#logger.error('workspace-project.prepare-failed', {
+          projectId: project.projectId,
+        });
+      }
+    }
+  }
+
   public close(): Promise<void> {
     return this.#repository.close();
   }
 
-  async #createProject(input: CreateProjectInput): Promise<ProjectSummary> {
-    const name = normalizeProjectName(input.name);
+  async #createProject(input: CreateProjectInput): Promise<ProjectDetails> {
+    const intent = normalizeProjectCreationIntent(input);
+    const intentFingerprint = projectCreationIntentFingerprint(intent);
     const now = this.#clock.now();
     const projectId = this.#idGenerator.generate();
     let project = await this.#repository.reserveProject({
+      baseline: intent.baseline,
       createdAt: now,
+      creationSource: intent.creationSource,
       idempotencyKey: input.idempotencyKey,
-      intentName: name,
-      name,
+      intentFingerprint,
+      name: intent.name,
       projectId,
       relativePath: projectRelativePath(projectId),
     });
 
-    if (project.intentName !== name) {
+    if (project.intentFingerprint !== intentFingerprint) {
       throw new WorkspaceProjectError(
         'CONFLICT',
         'Idempotency key was already used for a different project request.',
@@ -125,7 +148,8 @@ export class WorkspaceProjectService {
     }
 
     if (project.state === 'active') {
-      return toProjectSummary(project);
+      const snapshot = await this.#packageStore.readPackage(project);
+      return toProjectDetails(project, snapshot);
     }
 
     if (project.state === 'failed') {
@@ -145,10 +169,11 @@ export class WorkspaceProjectService {
     }
   }
 
-  async #completePackageCreation(project: ProjectRecord): Promise<ProjectSummary> {
+  async #completePackageCreation(project: ProjectRecord): Promise<ProjectDetails> {
     await this.#packageStore.ensurePackage(project);
     const active = await this.#repository.markActive(project.projectId, this.#clock.now());
-    return toProjectSummary(active);
+    const snapshot = await this.#packageStore.readPackage(active);
+    return toProjectDetails(active, snapshot);
   }
 
   async #recordFailure(project: ProjectRecord, error: unknown): Promise<void> {

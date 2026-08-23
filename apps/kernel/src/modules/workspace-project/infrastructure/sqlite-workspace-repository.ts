@@ -5,6 +5,7 @@ import { Kysely, SqliteDialect, type Transaction } from 'kysely';
 
 import {
   PROJECT_FORMAT_VERSION,
+  normalizeProjectCreationIntent,
   WorkspaceProjectError,
   type ProjectLifecycleState,
   type ProjectRecord,
@@ -33,6 +34,23 @@ interface ProjectTable {
   readonly workspace_id: string;
 }
 
+interface ProjectCreationIntentTable {
+  readonly aspect_ratio: string;
+  readonly content_type: string;
+  readonly creation_source: string;
+  readonly intent_fingerprint: string;
+  readonly language: string;
+  readonly primary_platform: string;
+  readonly privacy: string;
+  readonly project_id: string;
+  readonly quality: string;
+  readonly rights: string;
+  readonly structure_kind: string;
+  readonly target_duration_seconds: number | null;
+  readonly target_episode_count: number | null;
+  readonly target_episode_duration_seconds: number | null;
+}
+
 interface AuditLogTable {
   readonly audit_id: string;
   readonly event_type: string;
@@ -56,8 +74,61 @@ interface WorkspaceDatabase {
   readonly audit_log: AuditLogTable;
   readonly outbox: OutboxTable;
   readonly projects: ProjectTable;
+  readonly project_creation_intents: ProjectCreationIntentTable;
   readonly workspaces: WorkspaceTable;
 }
+
+interface ProjectRecordRow {
+  readonly aspectRatio: string;
+  readonly contentType: string;
+  readonly createdAt: string;
+  readonly creationSource: string;
+  readonly failureCode: string | null;
+  readonly formatVersion: number;
+  readonly idempotencyKey: string;
+  readonly intentFingerprint: string;
+  readonly language: string;
+  readonly name: string;
+  readonly primaryPlatform: string;
+  readonly privacy: string;
+  readonly projectId: string;
+  readonly quality: string;
+  readonly relativePath: string;
+  readonly rights: string;
+  readonly state: ProjectLifecycleState;
+  readonly structureKind: string;
+  readonly targetDurationSeconds: number | null;
+  readonly targetEpisodeCount: number | null;
+  readonly targetEpisodeDurationSeconds: number | null;
+  readonly updatedAt: string;
+  readonly workspaceId: string;
+}
+
+const PROJECT_RECORD_SELECTION = [
+  'projects.created_at as createdAt',
+  'projects.failure_code as failureCode',
+  'projects.format_version as formatVersion',
+  'projects.idempotency_key as idempotencyKey',
+  'projects.name as name',
+  'projects.project_id as projectId',
+  'projects.relative_path as relativePath',
+  'projects.state as state',
+  'projects.updated_at as updatedAt',
+  'projects.workspace_id as workspaceId',
+  'project_creation_intents.aspect_ratio as aspectRatio',
+  'project_creation_intents.content_type as contentType',
+  'project_creation_intents.creation_source as creationSource',
+  'project_creation_intents.intent_fingerprint as intentFingerprint',
+  'project_creation_intents.language as language',
+  'project_creation_intents.primary_platform as primaryPlatform',
+  'project_creation_intents.privacy as privacy',
+  'project_creation_intents.quality as quality',
+  'project_creation_intents.rights as rights',
+  'project_creation_intents.structure_kind as structureKind',
+  'project_creation_intents.target_duration_seconds as targetDurationSeconds',
+  'project_creation_intents.target_episode_count as targetEpisodeCount',
+  'project_creation_intents.target_episode_duration_seconds as targetEpisodeDurationSeconds',
+] as const;
 
 export class SqliteWorkspaceRepository implements WorkspaceRepository {
   readonly #database: Kysely<WorkspaceDatabase>;
@@ -95,7 +166,12 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
   public async findActiveById(projectId: string): Promise<ProjectRecord | undefined> {
     const row = await this.#database
       .selectFrom('projects')
-      .selectAll()
+      .innerJoin(
+        'project_creation_intents',
+        'project_creation_intents.project_id',
+        'projects.project_id',
+      )
+      .select(PROJECT_RECORD_SELECTION)
       .where('workspace_id', '=', this.#workspaceId)
       .where('project_id', '=', projectId)
       .where('state', '=', 'active')
@@ -106,7 +182,12 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
   public async listActive(limit: number): Promise<readonly ProjectRecord[]> {
     const rows = await this.#database
       .selectFrom('projects')
-      .selectAll()
+      .innerJoin(
+        'project_creation_intents',
+        'project_creation_intents.project_id',
+        'projects.project_id',
+      )
+      .select(PROJECT_RECORD_SELECTION)
       .where('workspace_id', '=', this.#workspaceId)
       .where('state', '=', 'active')
       .orderBy('created_at', 'desc')
@@ -116,10 +197,31 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
     return rows.map(mapProject);
   }
 
+  public async listActiveForMaintenance(): Promise<readonly ProjectRecord[]> {
+    const rows = await this.#database
+      .selectFrom('projects')
+      .innerJoin(
+        'project_creation_intents',
+        'project_creation_intents.project_id',
+        'projects.project_id',
+      )
+      .select(PROJECT_RECORD_SELECTION)
+      .where('workspace_id', '=', this.#workspaceId)
+      .where('state', '=', 'active')
+      .orderBy('created_at', 'asc')
+      .execute();
+    return rows.map(mapProject);
+  }
+
   public async listCreating(): Promise<readonly ProjectRecord[]> {
     const rows = await this.#database
       .selectFrom('projects')
-      .selectAll()
+      .innerJoin(
+        'project_creation_intents',
+        'project_creation_intents.project_id',
+        'projects.project_id',
+      )
+      .select(PROJECT_RECORD_SELECTION)
       .where('workspace_id', '=', this.#workspaceId)
       .where('state', '=', 'creating')
       .orderBy('created_at', 'asc')
@@ -168,7 +270,12 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
     return this.#database.transaction().execute(async (transaction) => {
       const existing = await transaction
         .selectFrom('projects')
-        .selectAll()
+        .innerJoin(
+          'project_creation_intents',
+          'project_creation_intents.project_id',
+          'projects.project_id',
+        )
+        .select(PROJECT_RECORD_SELECTION)
         .where('idempotency_key', '=', input.idempotencyKey)
         .executeTakeFirst();
 
@@ -184,7 +291,7 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
             failure_code: null,
             format_version: PROJECT_FORMAT_VERSION,
             idempotency_key: input.idempotencyKey,
-            intent_name: input.intentName,
+            intent_name: input.name,
             name: input.name,
             project_id: input.projectId,
             relative_path: input.relativePath,
@@ -193,10 +300,33 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
             workspace_id: this.#workspaceId,
           })
           .executeTakeFirstOrThrow();
+        const structure = mapStructureColumns(input.baseline.structure);
+        await transaction
+          .insertInto('project_creation_intents')
+          .values({
+            aspect_ratio: input.baseline.aspectRatio,
+            content_type: input.baseline.contentType,
+            creation_source: input.creationSource,
+            intent_fingerprint: input.intentFingerprint,
+            language: input.baseline.language,
+            primary_platform: input.baseline.primaryPlatform,
+            privacy: input.baseline.privacy,
+            project_id: input.projectId,
+            quality: input.baseline.quality,
+            rights: input.baseline.rights,
+            structure_kind: input.baseline.structure.kind,
+            ...structure,
+          })
+          .executeTakeFirstOrThrow();
       } catch (error) {
         const concurrent = await transaction
           .selectFrom('projects')
-          .selectAll()
+          .innerJoin(
+            'project_creation_intents',
+            'project_creation_intents.project_id',
+            'projects.project_id',
+          )
+          .select(PROJECT_RECORD_SELECTION)
           .where('idempotency_key', '=', input.idempotencyKey)
           .executeTakeFirst();
 
@@ -212,13 +342,23 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
         input.projectId,
         'ProjectCreationStarted',
         input.createdAt,
-        { name: input.name },
+        {
+          contentType: input.baseline.contentType,
+          creationSource: input.creationSource,
+          name: input.name,
+          primaryPlatform: input.baseline.primaryPlatform,
+        },
         true,
       );
 
       const created = await transaction
         .selectFrom('projects')
-        .selectAll()
+        .innerJoin(
+          'project_creation_intents',
+          'project_creation_intents.project_id',
+          'projects.project_id',
+        )
+        .select(PROJECT_RECORD_SELECTION)
         .where('project_id', '=', input.projectId)
         .executeTakeFirstOrThrow();
       return mapProject(created);
@@ -242,7 +382,12 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
         .executeTakeFirst();
       const row = await transaction
         .selectFrom('projects')
-        .selectAll()
+        .innerJoin(
+          'project_creation_intents',
+          'project_creation_intents.project_id',
+          'projects.project_id',
+        )
+        .select(PROJECT_RECORD_SELECTION)
         .where('workspace_id', '=', this.#workspaceId)
         .where('project_id', '=', projectId)
         .executeTakeFirst();
@@ -338,22 +483,67 @@ async function ensureDefaultWorkspace(
   return options.workspaceId;
 }
 
-function mapProject(row: ProjectTable): ProjectRecord {
-  if (row.format_version !== PROJECT_FORMAT_VERSION) {
+function mapProject(row: ProjectRecordRow): ProjectRecord {
+  if (row.formatVersion !== PROJECT_FORMAT_VERSION) {
     throw new Error('Unsupported project format version in workspace registry.');
   }
 
-  return {
-    createdAt: row.created_at,
-    failureCode: row.failure_code,
-    formatVersion: PROJECT_FORMAT_VERSION,
-    idempotencyKey: row.idempotency_key,
-    intentName: row.intent_name,
+  const structure =
+    row.structureKind === 'single'
+      ? { kind: 'single' as const, targetDurationSeconds: row.targetDurationSeconds ?? 0 }
+      : {
+          kind: 'series' as const,
+          targetEpisodeCount: row.targetEpisodeCount ?? 0,
+          targetEpisodeDurationSeconds: row.targetEpisodeDurationSeconds ?? 0,
+        };
+  const intent = normalizeProjectCreationIntent({
+    baseline: {
+      aspectRatio: row.aspectRatio as ProjectRecord['baseline']['aspectRatio'],
+      contentType: row.contentType as ProjectRecord['baseline']['contentType'],
+      language: row.language as ProjectRecord['baseline']['language'],
+      primaryPlatform: row.primaryPlatform as ProjectRecord['baseline']['primaryPlatform'],
+      privacy: row.privacy as ProjectRecord['baseline']['privacy'],
+      quality: row.quality as ProjectRecord['baseline']['quality'],
+      rights: row.rights as ProjectRecord['baseline']['rights'],
+      structure,
+    },
+    creationSource: row.creationSource as ProjectRecord['creationSource'],
     name: row.name,
-    projectId: row.project_id,
-    relativePath: row.relative_path,
+  });
+
+  return {
+    baseline: intent.baseline,
+    createdAt: row.createdAt,
+    creationSource: intent.creationSource,
+    failureCode: row.failureCode,
+    formatVersion: PROJECT_FORMAT_VERSION,
+    idempotencyKey: row.idempotencyKey,
+    intentFingerprint: row.intentFingerprint,
+    name: intent.name,
+    projectId: row.projectId,
+    relativePath: row.relativePath,
     state: row.state,
-    updatedAt: row.updated_at,
-    workspaceId: row.workspace_id,
+    updatedAt: row.updatedAt,
+    workspaceId: row.workspaceId,
+  };
+}
+
+function mapStructureColumns(structure: ProjectRecord['baseline']['structure']): {
+  readonly target_duration_seconds: number | null;
+  readonly target_episode_count: number | null;
+  readonly target_episode_duration_seconds: number | null;
+} {
+  if (structure.kind === 'single') {
+    return {
+      target_duration_seconds: structure.targetDurationSeconds,
+      target_episode_count: null,
+      target_episode_duration_seconds: null,
+    };
+  }
+
+  return {
+    target_duration_seconds: null,
+    target_episode_count: structure.targetEpisodeCount,
+    target_episode_duration_seconds: structure.targetEpisodeDurationSeconds,
   };
 }
