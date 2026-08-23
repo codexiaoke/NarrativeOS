@@ -140,6 +140,7 @@ export function dropShotContractsSchema(database: Database.Database): void {
 }
 
 export function dropStoryboardPanelsSchema(database: Database.Database): void {
+  dropStoryboardReleaseSchema(database);
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'production_storyboard_draft_sessions'",
@@ -164,6 +165,40 @@ export function dropStoryboardPanelsSchema(database: Database.Database): void {
     DROP TABLE production_storyboard_draft_checkpoints;
     DROP TABLE production_storyboard_draft_sessions;
     DELETE FROM schema_migrations WHERE migration_id = '0019_project_storyboard_panels_timing';
+  `);
+}
+
+export function dropStoryboardReleaseSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'production_storyboard_continuity_reports'",
+    )
+    .get();
+  if (present === undefined) return;
+  database.exec(`
+    DROP TABLE production_storyboard_release_outbox;
+    DROP TABLE production_storyboard_release_audit_log;
+    DROP TABLE production_storyboard_release_commands;
+    DROP TABLE production_storyboard_release_impact_items;
+    DROP TABLE production_storyboard_release_impact_assessments;
+    DROP TABLE production_storyboard_release_change_fields;
+    DROP TABLE production_storyboard_release_change_sets;
+    DROP TABLE production_storyboard_release_refs;
+    DROP TABLE production_storyboard_release_bindings;
+    DROP TABLE production_storyboard_releases;
+    DROP TABLE production_storyboard_animatic_cues;
+    DROP TABLE production_storyboard_animatic_clips;
+    DROP TABLE production_storyboard_animatic_timeline_versions;
+    DROP TABLE production_storyboard_animatic_timelines;
+    DROP TABLE production_storyboard_intentional_deviation_versions;
+    DROP TABLE production_storyboard_intentional_deviations;
+    DROP TABLE production_storyboard_continuity_report_items;
+    DROP TABLE production_storyboard_continuity_obligation_versions;
+    DROP TABLE production_storyboard_continuity_edges;
+    DROP TABLE production_storyboard_continuity_states;
+    DROP TABLE production_storyboard_continuity_report_versions;
+    DROP TABLE production_storyboard_continuity_reports;
+    DELETE FROM schema_migrations WHERE migration_id = '0020_project_storyboard_continuity_release';
   `);
 }
 

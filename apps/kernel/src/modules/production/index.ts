@@ -11,6 +11,7 @@ import type { DirectingKnowledgeLibraryService } from '../library';
 import { DirectingPlansService } from './directing/application/directing-plans-service';
 import { ShotContractsService } from './storyboard/application/shot-contracts-service';
 import { StoryboardPanelsService } from './storyboard/application/storyboard-panels-service';
+import { StoryboardReleaseService } from './storyboard/application/storyboard-release-service';
 import type { ProjectScopeResolver } from './visual-development/application/ports';
 import { VisualClassificationService } from './visual-development/application/visual-classification-service';
 import { VisualBibleService } from './visual-development/application/visual-bible-service';
@@ -87,6 +88,26 @@ export function createStoryboardPanelsService(options: {
 }
 
 export type { StoryboardPanelsService } from './storyboard/application/storyboard-panels-service';
+
+export function createStoryboardReleaseService(options: {
+  readonly artifacts: ArtifactService;
+  readonly logger: Logger;
+  readonly panels: StoryboardPanelsService;
+  readonly projectScopes: ProjectScopeResolver;
+  readonly shots: ShotContractsService;
+}): StoryboardReleaseService {
+  return new StoryboardReleaseService({
+    artifacts: options.artifacts,
+    clock: { now: () => new Date().toISOString() },
+    idGenerator: { generate: randomUUID },
+    logger: options.logger,
+    panels: options.panels,
+    projectScopes: options.projectScopes,
+    shots: options.shots,
+  });
+}
+
+export type { StoryboardReleaseService } from './storyboard/application/storyboard-release-service';
 
 export function createVisualClassificationService(options: {
   readonly deliveryBriefs: DeliveryBriefService;

@@ -59,6 +59,12 @@ import {
   PRODUCTION_SAVE_STORYBOARD_DRAFT_OPERATION,
   PRODUCTION_SUBMIT_STORYBOARD_DRAFT_OPERATION,
   PRODUCTION_GET_STORYBOARD_WORKSPACE_OPERATION,
+  PRODUCTION_EVALUATE_STORYBOARD_CONTINUITY_OPERATION,
+  PRODUCTION_RECORD_CONTINUITY_DEVIATION_OPERATION,
+  PRODUCTION_CREATE_ANIMATIC_TIMELINE_OPERATION,
+  PRODUCTION_PUBLISH_STORYBOARD_RELEASE_OPERATION,
+  PRODUCTION_REVOKE_STORYBOARD_RELEASE_OPERATION,
+  PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_OPERATION,
   LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_OPERATION,
   PROJECT_BIND_DIRECTING_KNOWLEDGE_OPERATION,
   PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_OPERATION,
@@ -123,6 +129,12 @@ import {
   productionSaveStoryboardDraftRequestSchema,
   productionSubmitStoryboardDraftRequestSchema,
   productionGetStoryboardWorkspaceRequestSchema,
+  productionEvaluateStoryboardContinuityRequestSchema,
+  productionRecordContinuityDeviationRequestSchema,
+  productionCreateAnimaticTimelineRequestSchema,
+  productionPublishStoryboardReleaseRequestSchema,
+  productionRevokeStoryboardReleaseRequestSchema,
+  productionGetStoryboardReleaseWorkspaceRequestSchema,
   libraryGetDirectingKnowledgeCatalogRequestSchema,
   projectBindDirectingKnowledgeRequestSchema,
   projectRollbackDirectingKnowledgeRequestSchema,
@@ -169,6 +181,7 @@ import {
   createDirectingPlansService,
   createShotContractsService,
   createStoryboardPanelsService,
+  createStoryboardReleaseService,
   createVisualBibleService,
   createVisualClassificationService,
 } from './modules/production';
@@ -279,6 +292,13 @@ export async function createKernelService(options: {
   const storyboardPanels = createStoryboardPanelsService({
     artifacts,
     logger: options.logger,
+    projectScopes: workspaceProjects,
+    shots: shotContracts,
+  });
+  const storyboardRelease = createStoryboardReleaseService({
+    artifacts,
+    logger: options.logger,
+    panels: storyboardPanels,
     projectScopes: workspaceProjects,
     shots: shotContracts,
   });
@@ -541,6 +561,36 @@ export async function createKernelService(options: {
       productionGetStoryboardWorkspaceRequestSchema.shape.payload.parse(payload),
     );
   });
+  commandBus.register(PRODUCTION_EVALUATE_STORYBOARD_CONTINUITY_OPERATION, async (payload) => {
+    return storyboardRelease.evaluate(
+      productionEvaluateStoryboardContinuityRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(PRODUCTION_RECORD_CONTINUITY_DEVIATION_OPERATION, async (payload) => {
+    return storyboardRelease.recordDeviation(
+      productionRecordContinuityDeviationRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(PRODUCTION_CREATE_ANIMATIC_TIMELINE_OPERATION, async (payload) => {
+    return storyboardRelease.createAnimatic(
+      productionCreateAnimaticTimelineRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(PRODUCTION_PUBLISH_STORYBOARD_RELEASE_OPERATION, async (payload) => {
+    return storyboardRelease.publish(
+      productionPublishStoryboardReleaseRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(PRODUCTION_REVOKE_STORYBOARD_RELEASE_OPERATION, async (payload) => {
+    return storyboardRelease.revoke(
+      productionRevokeStoryboardReleaseRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_OPERATION, async (payload) => {
+    return storyboardRelease.getWorkspace(
+      productionGetStoryboardReleaseWorkspaceRequestSchema.shape.payload.parse(payload),
+    );
+  });
   queryBus.register(LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_OPERATION, (payload) => {
     libraryGetDirectingKnowledgeCatalogRequestSchema.shape.payload.parse(payload);
     return directingKnowledgeLibrary.getCatalog();
@@ -715,6 +765,11 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === PRODUCTION_CREATE_STORYBOARD_DRAFT_OPERATION ||
     operation === PRODUCTION_SAVE_STORYBOARD_DRAFT_OPERATION ||
     operation === PRODUCTION_SUBMIT_STORYBOARD_DRAFT_OPERATION ||
+    operation === PRODUCTION_EVALUATE_STORYBOARD_CONTINUITY_OPERATION ||
+    operation === PRODUCTION_RECORD_CONTINUITY_DEVIATION_OPERATION ||
+    operation === PRODUCTION_CREATE_ANIMATIC_TIMELINE_OPERATION ||
+    operation === PRODUCTION_PUBLISH_STORYBOARD_RELEASE_OPERATION ||
+    operation === PRODUCTION_REVOKE_STORYBOARD_RELEASE_OPERATION ||
     operation === PROJECT_BIND_DIRECTING_KNOWLEDGE_OPERATION ||
     operation === PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_OPERATION
   );

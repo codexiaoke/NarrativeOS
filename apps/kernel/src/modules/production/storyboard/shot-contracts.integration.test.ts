@@ -10,6 +10,7 @@ import type {
   ShotPlanDraft,
   VisualBibleWorkspace,
 } from '@narrativeos/contracts';
+import { continuityEvaluationReportSchema } from '@narrativeos/contracts';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -18,9 +19,12 @@ import { createWorkspaceProjectService } from '../../workspace-project';
 import {
   dropShotContractsSchema,
   dropStoryboardPanelsSchema,
+  dropStoryboardReleaseSchema,
 } from '../../../test-support/legacy-project-schema';
 import { ShotContractsService } from './application/shot-contracts-service';
 import { StoryboardPanelsService } from './application/storyboard-panels-service';
+import { StoryboardReleaseService } from './application/storyboard-release-service';
+import { buildIntentionalDeviation } from './domain/storyboard-release';
 
 const cleanupPaths: string[] = [];
 const logger = {
@@ -570,6 +574,315 @@ describe('Production Storyboard Panel and Timing', () => {
   });
 });
 
+describe('Production Storyboard Continuity, Animatic and Release', () => {
+  it('persists deviation-aware pre-generation evaluation, Animatic and Release lifecycle', async () => {
+    const fixture = await createFixture();
+    const shots = createService(fixture);
+    const planA = await shots.createPlan({
+      draft: {
+        ...createDraft(fixture, fixture.ids.shotA),
+        continuityIntents: [
+          {
+            dimension: 'screen_direction',
+            entryState: '人物由画面左侧进入。',
+            exitState: '人物保持在画面左侧。',
+            note: '保持屏幕方向。',
+            transition: 'maintain',
+          },
+        ],
+      },
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '建立 A 镜头连续性合同。',
+    });
+    const planB = await shots.createPlan({
+      draft: {
+        ...createDraft(fixture, fixture.ids.shotB),
+        continuityIntents: [
+          {
+            dimension: 'screen_direction',
+            entryState: '人物位于画面右侧。',
+            exitState: '人物保持在画面右侧。',
+            note: '有意反转屏幕方向。',
+            transition: 'maintain',
+          },
+        ],
+      },
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '建立 B 镜头连续性合同。',
+    });
+    const sequence = await shots.createSequence({
+      draft: {
+        expectedCurrentVersionId: null,
+        items: [planA, planB].map((plan) => ({
+          existingSequenceItemId: null,
+          shotPlanVersionId: plan.shotPlanVersionId,
+          targetDurationFrames: 72,
+          transitionIn: 'cut' as const,
+          transitionOut: 'cut' as const,
+        })),
+        scriptSceneRef: { scriptSceneId: fixture.ids.scene, version: 1 },
+        shotSequenceId: fixture.ids.sequence,
+      },
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '建立连续性测试镜头序列。',
+    });
+    const panels = createStoryboardService(fixture, shots);
+    const draft = await panels.createDraft({
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '建立连续性测试分镜。',
+      scriptSceneId: fixture.ids.scene,
+    });
+    const submitted = await panels.submitDraft({
+      draftSessionId: draft.draftSessionId,
+      expectedRevision: 0,
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '提交连续性测试分镜。',
+    });
+    const releaseService = createReleaseService(fixture, shots, panels);
+    const evaluateIntent = {
+      expectedCurrentReportVersionId: null,
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '评估相邻镜头屏幕方向。',
+      scriptSceneId: fixture.ids.scene,
+    };
+    const reportV1 = await releaseService.evaluate(evaluateIntent);
+    await expect(releaseService.evaluate(evaluateIntent)).resolves.toEqual(reportV1);
+    expect(reportV1).toMatchObject({ overallResult: 'warning', version: 1 });
+    expect(reportV1.continuityEdges[0]).toMatchObject({ cutFrame: 72 });
+    const obligation = required(reportV1.continuityObligations[0]);
+    const edge = required(reportV1.continuityEdges[0]);
+    const hardReport = continuityEvaluationReportSchema.parse({
+      ...reportV1,
+      continuityObligations: reportV1.continuityObligations.map((item) => ({
+        ...item,
+        allowIntentionalDeviation: false,
+        constraint: 'must_change' as const,
+      })),
+      items: reportV1.items.map((item) => ({
+        ...item,
+        deviationVersionId: null,
+        message: '屏幕方向未满足必须变化的硬连续性义务。',
+        outcome: 'fail' as const,
+      })),
+      overallResult: 'fail',
+    });
+    expect(() =>
+      buildIntentionalDeviation({
+        createdAt: new Date().toISOString(),
+        current: null,
+        id: randomUUID,
+        payload: {
+          continuityObligationVersionId: obligation.continuityObligationVersionId,
+          continuityReportVersionId: hardReport.continuityReportVersionId,
+          creativeIntent: '尝试绕过硬门禁。',
+          evidencePanelVersionIds: [edge.fromPanelVersionId, edge.toPanelVersionId],
+          expectedCurrentDeviationVersionId: null,
+          idempotencyKey: randomUUID(),
+          projectId: fixture.projectId,
+          reason: '硬门禁不可偏离。',
+        },
+        report: hardReport,
+      }),
+    ).toThrow(/cannot be intentionally deviated/u);
+    const deviation = await releaseService.recordDeviation({
+      continuityObligationVersionId: obligation.continuityObligationVersionId,
+      continuityReportVersionId: reportV1.continuityReportVersionId,
+      creativeIntent: '用跳轴强化角色认知反转。',
+      evidencePanelVersionIds: [edge.fromPanelVersionId, edge.toPanelVersionId],
+      expectedCurrentDeviationVersionId: null,
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '记录有意的屏幕方向偏离。',
+    });
+    const reportV2 = await releaseService.evaluate({
+      expectedCurrentReportVersionId: reportV1.continuityReportVersionId,
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '应用有意偏离后重新评估。',
+      scriptSceneId: fixture.ids.scene,
+    });
+    expect(reportV2).toMatchObject({
+      overallResult: 'pass',
+      parentVersionId: reportV1.continuityReportVersionId,
+      version: 2,
+    });
+    expect(reportV2.items[0]).toMatchObject({
+      deviationVersionId: deviation.intentionalDeviationVersionId,
+      outcome: 'intentional_deviation',
+    });
+    const firstOccurrence = required(submitted.timingPlanVersion.items[0]);
+    await expect(
+      releaseService.createAnimatic({
+        draft: {
+          expectedCurrentVersionId: null,
+          previewArtifact: { artifactId: randomUUID(), expectedSha256: 'e'.repeat(64) },
+          scratchCues: [],
+          timingPlanVersionId: submitted.timingPlanVersion.timingPlanVersionId,
+        },
+        idempotencyKey: randomUUID(),
+        projectId: fixture.projectId,
+        reason: '验证错误 Artifact 摘要被拒绝。',
+        scriptSceneId: fixture.ids.scene,
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(
+      releaseService.createAnimatic({
+        draft: {
+          expectedCurrentVersionId: null,
+          previewArtifact: null,
+          scratchCues: [
+            {
+              cueId: randomUUID(),
+              kind: 'dialogue',
+              label: '越界 scratch dialogue',
+              recordEndFrameExclusive: submitted.timingPlanVersion.totalDurationFrames + 1,
+              recordStartFrame: firstOccurrence.recordStartFrame,
+              scriptDialogueLineId: fixture.ids.dialogue,
+              sequenceItemId: firstOccurrence.sequenceItemId,
+              soundIntentOrdinal: null,
+            },
+          ],
+          timingPlanVersionId: submitted.timingPlanVersion.timingPlanVersionId,
+        },
+        idempotencyKey: randomUUID(),
+        projectId: fixture.projectId,
+        reason: '验证越界 Cue 被拒绝。',
+        scriptSceneId: fixture.ids.scene,
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    const beforeAnimatic = new Database(fixture.databasePath, { readonly: true });
+    try {
+      expect(count(beforeAnimatic, 'production_storyboard_animatic_timeline_versions')).toBe(0);
+      expect(count(beforeAnimatic, 'production_storyboard_release_commands')).toBe(3);
+    } finally {
+      beforeAnimatic.close();
+    }
+    const animatic = await releaseService.createAnimatic({
+      draft: {
+        expectedCurrentVersionId: null,
+        previewArtifact: null,
+        scratchCues: [
+          {
+            cueId: randomUUID(),
+            kind: 'dialogue',
+            label: 'Scratch dialogue',
+            recordEndFrameExclusive: firstOccurrence.recordStartFrame + 24,
+            recordStartFrame: firstOccurrence.recordStartFrame,
+            scriptDialogueLineId: fixture.ids.dialogue,
+            sequenceItemId: firstOccurrence.sequenceItemId,
+            soundIntentOrdinal: null,
+          },
+        ],
+        timingPlanVersionId: submitted.timingPlanVersion.timingPlanVersionId,
+      },
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '建立整数帧 Animatic。',
+      scriptSceneId: fixture.ids.scene,
+    });
+    expect(animatic).toMatchObject({ totalDurationFrames: 144, version: 1 });
+    expect(animatic.panelClips.map((clip) => clip.recordStartFrame)).toEqual([0, 72]);
+    const released = await releaseService.publish({
+      animaticTimelineVersionId: animatic.animaticTimelineVersionId,
+      changeSummary: '发布首版手工分镜。',
+      compatibilityDeclaration: '锁定当前剧本、视觉、导演、镜头与分镜版本。',
+      continuityReportVersionId: reportV2.continuityReportVersionId,
+      expectedCurrentReleaseId: null,
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+    });
+    expect(released).toMatchObject({ lifecycle: 'released', releaseSequence: 1 });
+    expect(released.shotSequenceVersionId).toBe(sequence.shotSequenceVersionId);
+    const workspace = await releaseService.getWorkspace({
+      projectId: fixture.projectId,
+      scriptSceneId: fixture.ids.scene,
+      storyboardReleaseId: null,
+    });
+    expect(workspace).toMatchObject({
+      currentReleaseId: released.storyboardReleaseId,
+      issues: [],
+      state: 'released',
+    });
+    const revoked = await releaseService.revoke({
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '验证显式撤销保留历史。',
+      storyboardReleaseId: released.storyboardReleaseId,
+    });
+    expect(revoked.lifecycle).toBe('revoked');
+
+    const database = new Database(fixture.databasePath, { readonly: true });
+    try {
+      expect(count(database, 'production_storyboard_continuity_report_versions')).toBe(2);
+      expect(count(database, 'production_storyboard_intentional_deviation_versions')).toBe(1);
+      expect(count(database, 'production_storyboard_animatic_timeline_versions')).toBe(1);
+      expect(count(database, 'production_storyboard_releases')).toBe(1);
+      expect(count(database, 'production_storyboard_release_change_sets')).toBe(4);
+      expect(count(database, 'production_storyboard_release_change_fields')).toBe(9);
+      expect(count(database, 'production_storyboard_release_impact_assessments')).toBe(4);
+      expect(count(database, 'production_storyboard_release_impact_items')).toBe(8);
+      expect(count(database, 'production_storyboard_release_commands')).toBe(6);
+      expect(count(database, 'production_storyboard_release_audit_log')).toBe(6);
+      expect(count(database, 'production_storyboard_release_outbox')).toBe(6);
+      expect(database.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      database.close();
+    }
+    await fixture.library.close();
+    await fixture.projects.close();
+  });
+
+  it('backs up and migrates a v19 project before appending Continuity/Release storage', async () => {
+    const fixture = await createFixture();
+    await fixture.library.close();
+    await fixture.projects.close();
+    const database = new Database(fixture.databasePath);
+    try {
+      database.pragma('foreign_keys = OFF');
+      dropStoryboardReleaseSchema(database);
+    } finally {
+      database.close();
+    }
+    const restarted = await createWorkspaceProjectService({
+      logger,
+      workspaceRoot: fixture.workspaceRoot,
+    });
+    await expect(restarted.openProject(fixture.projectId)).resolves.toMatchObject({
+      projectId: fixture.projectId,
+    });
+    await restarted.close();
+    const backupRoot = path.join(
+      fixture.workspaceRoot,
+      'backups',
+      'migrations',
+      'projects',
+      fixture.projectId,
+      'before-0020_project_storyboard_continuity_release',
+    );
+    const manifest = JSON.parse(
+      await readFile(path.join(backupRoot, 'backup-manifest.json'), 'utf8'),
+    ) as {
+      readonly beforeMigrationId: string;
+      readonly sourceDatabaseMigrations: readonly string[];
+    };
+    expect(manifest.beforeMigrationId).toBe('0020_project_storyboard_continuity_release');
+    expect(manifest.sourceDatabaseMigrations.at(-1)).toBe('0019_project_storyboard_panels_timing');
+    const migrated = new Database(fixture.databasePath, { readonly: true });
+    try {
+      expect(tableExists(migrated, 'production_storyboard_releases')).toBe(true);
+      expect(migrated.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      migrated.close();
+    }
+  });
+});
+
 async function createFixture() {
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-shot-contracts-'));
   cleanupPaths.push(workspaceRoot);
@@ -791,6 +1104,35 @@ function createStoryboardService(
     clock: { now: () => new Date().toISOString() },
     idGenerator: { generate: randomUUID },
     logger,
+    projectScopes: fixture.projects,
+    shots,
+  });
+}
+
+function createReleaseService(
+  fixture: Awaited<ReturnType<typeof createFixture>>,
+  shots: ShotContractsService,
+  panels: StoryboardPanelsService,
+): StoryboardReleaseService {
+  return new StoryboardReleaseService({
+    artifacts: {
+      resolveActiveArtifactRef: (_projectId, artifactId) =>
+        Promise.resolve({
+          artifactId,
+          byteSize: 1,
+          displayName: 'animatic.mp4',
+          importedAt: '2026-08-24T00:00:00.000Z',
+          mediaType: 'video/mp4',
+          sha256: 'd'.repeat(64),
+          state: 'active',
+          storeId: `project:${fixture.projectId}`,
+          trashedAt: null,
+        }),
+    },
+    clock: { now: () => new Date().toISOString() },
+    idGenerator: { generate: randomUUID },
+    logger,
+    panels,
     projectScopes: fixture.projects,
     shots,
   });

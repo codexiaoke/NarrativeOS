@@ -111,7 +111,20 @@ function reportFixture(
   const entryStateId = id();
   const edgeId = id();
   const obligationVersionId = id();
+  const continuityReportId = id();
+  const continuityReportVersionId = id();
+  const changeSetId = id();
   return {
+    changeSet: {
+      changeSetId,
+      changedFieldIds: ['continuity-projection', 'evaluation-result'],
+      createdAt: now,
+      fromVersionId: null,
+      reason: '评估正式分镜。',
+      targetId: continuityReportId,
+      targetKind: 'continuity_report',
+      toVersionId: continuityReportVersionId,
+    },
     contentHash: 'a'.repeat(64),
     continuityEdges: [
       {
@@ -143,8 +156,8 @@ function reportFixture(
         version: 1,
       },
     ],
-    continuityReportId: id(),
-    continuityReportVersionId: id(),
+    continuityReportId,
+    continuityReportVersionId,
     continuityStates: [
       {
         boundary: 'exit',
@@ -175,6 +188,20 @@ function reportFixture(
     createdBy: 'system',
     evaluationRunId,
     intentionalDeviationVersionIds: [],
+    impactAssessment: {
+      changeSetId,
+      createdAt: now,
+      impactAssessmentId: id(),
+      items: [
+        {
+          area: 'release',
+          reason: '连续性结果决定分镜是否可发布。',
+          requiresReview: true,
+          severity: 'review',
+        },
+      ],
+      ruleVersion: 'nos.storyboard.release-impact:v1',
+    },
     items: [
       {
         continuityEdgeId: edgeId,
@@ -203,13 +230,40 @@ function reportFixture(
 function animaticFixture() {
   const sequenceItemId = id();
   const shotPlanVersionId = id();
+  const animaticTimelineId = id();
+  const animaticTimelineVersionId = id();
+  const changeSetId = id();
   return {
-    animaticTimelineId: id(),
-    animaticTimelineVersionId: id(),
+    animaticTimelineId,
+    animaticTimelineVersionId,
+    changeSet: {
+      changeSetId,
+      changedFieldIds: ['panel-clips', 'scratch-cues'],
+      createdAt: now,
+      fromVersionId: null,
+      reason: '建立分镜节奏预演。',
+      targetId: animaticTimelineId,
+      targetKind: 'animatic',
+      toVersionId: animaticTimelineVersionId,
+    },
     contentHash: 'b'.repeat(64),
     createdAt: now,
     createdBy: 'user',
     frameRate: { denominator: 1_001, numerator: 24_000 },
+    impactAssessment: {
+      changeSetId,
+      createdAt: now,
+      impactAssessmentId: id(),
+      items: [
+        {
+          area: 'timeline',
+          reason: 'Animatic 时间变化需要时间线复核。',
+          requiresReview: true,
+          severity: 'review',
+        },
+      ],
+      ruleVersion: 'nos.storyboard.release-impact:v1',
+    },
     panelClips: [
       {
         panelVersionId: id(),

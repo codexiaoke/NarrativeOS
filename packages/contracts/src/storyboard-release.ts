@@ -65,16 +65,50 @@ export const continuityEvaluationOutcomeSchema = z.enum([
 ]);
 export const continuityOverallResultSchema = z.enum(['fail', 'pass', 'unknown', 'warning']);
 
+export const storyboardReleaseChangeSetSchema = z
+  .object({
+    changeSetId: stableId,
+    changedFieldIds: z.array(z.string().trim().min(1).max(120)).max(100),
+    createdAt: z.iso.datetime(),
+    fromVersionId: stableId.nullable(),
+    reason: boundedText(500),
+    targetId: stableId,
+    targetKind: z.enum(['animatic', 'continuity_report', 'deviation']),
+    toVersionId: stableId,
+  })
+  .strict();
+export const storyboardReleaseImpactAssessmentSchema = z
+  .object({
+    changeSetId: stableId,
+    createdAt: z.iso.datetime(),
+    impactAssessmentId: stableId,
+    items: z
+      .array(
+        z
+          .object({
+            area: z.enum(['audio', 'candidates', 'prompts', 'release', 'timeline', 'workflows']),
+            reason: boundedText(500),
+            requiresReview: z.boolean(),
+            severity: z.enum(['advisory', 'review']),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(20),
+    ruleVersion: z.literal('nos.storyboard.release-impact:v1'),
+  })
+  .strict();
+
 export const continuityStateSnapshotSchema = z
   .object({
     boundary: continuityBoundarySchema,
-    confidence: z.literal('declared'),
+    confidence: z.enum(['declared', 'unknown']),
     continuityStateSnapshotId: stableId,
     dimension: shotContinuityDimensionSchema,
     evaluationRunId: stableId,
     sequenceItemId: stableId,
     shotPlanVersionId: stableId,
-    sourceKind: z.literal('shot_plan_intent'),
+    sourceKind: z.enum(['shot_plan_intent', 'shot_plan_missing_intent']),
     sourceVersionId: stableId,
     value: boundedText(500).nullable(),
   })
@@ -148,6 +182,7 @@ export const continuityEvaluationItemSchema = z
 
 export const continuityEvaluationReportSchema = z
   .object({
+    changeSet: storyboardReleaseChangeSetSchema,
     contentHash: hash,
     continuityEdges: z.array(continuityEdgeSchema).max(2_000),
     continuityObligations: z.array(continuityObligationVersionSchema).max(20_000),
@@ -158,6 +193,7 @@ export const continuityEvaluationReportSchema = z
     createdBy: z.literal('system'),
     evaluationRunId: stableId,
     intentionalDeviationVersionIds: uniqueIds(20_000),
+    impactAssessment: storyboardReleaseImpactAssessmentSchema,
     items: z.array(continuityEvaluationItemSchema).max(20_000),
     overallResult: continuityOverallResultSchema,
     parentVersionId: stableId.nullable(),
@@ -178,6 +214,14 @@ export const continuityEvaluationReportSchema = z
     ];
     if (runIds.some((id) => id !== report.evaluationRunId)) {
       context.addIssue({ code: 'custom', message: 'Continuity projection mixes Evaluation Runs.' });
+    }
+    if (
+      report.changeSet.targetKind !== 'continuity_report' ||
+      report.changeSet.targetId !== report.continuityReportId ||
+      report.changeSet.toVersionId !== report.continuityReportVersionId ||
+      report.impactAssessment.changeSetId !== report.changeSet.changeSetId
+    ) {
+      context.addIssue({ code: 'custom', message: 'Continuity change metadata is inconsistent.' });
     }
     const obligationIds = new Set(
       report.continuityObligations.map((item) => item.continuityObligationVersionId),
@@ -202,6 +246,7 @@ export const continuityEvaluationReportSchema = z
 
 export const intentionalContinuityDeviationVersionSchema = z
   .object({
+    changeSet: storyboardReleaseChangeSetSchema,
     continuityEdgeId: stableId,
     continuityObligationVersionId: stableId,
     continuityReportVersionId: stableId,
@@ -212,12 +257,23 @@ export const intentionalContinuityDeviationVersionSchema = z
     evidencePanelVersionIds: uniqueIds(20).min(1),
     intentionalDeviationId: stableId,
     intentionalDeviationVersionId: stableId,
+    impactAssessment: storyboardReleaseImpactAssessmentSchema,
     parentVersionId: stableId.nullable(),
     projectId: projectIdSchema,
     reason: boundedText(500),
     version: z.number().int().min(1),
   })
-  .strict();
+  .strict()
+  .superRefine((deviation, context) => {
+    if (
+      deviation.changeSet.targetKind !== 'deviation' ||
+      deviation.changeSet.targetId !== deviation.intentionalDeviationId ||
+      deviation.changeSet.toVersionId !== deviation.intentionalDeviationVersionId ||
+      deviation.impactAssessment.changeSetId !== deviation.changeSet.changeSetId
+    ) {
+      context.addIssue({ code: 'custom', message: 'Deviation change metadata is inconsistent.' });
+    }
+  });
 
 export const animaticPreviewArtifactDraftSchema = z
   .object({ artifactId: artifactIdSchema, expectedSha256: artifactSha256Schema })
@@ -302,10 +358,12 @@ export const animaticTimelineVersionSchema = z
   .object({
     animaticTimelineId: stableId,
     animaticTimelineVersionId: stableId,
+    changeSet: storyboardReleaseChangeSetSchema,
     contentHash: hash,
     createdAt: z.iso.datetime(),
     createdBy: z.literal('user'),
     frameRate: rationalFrameRateSchema,
+    impactAssessment: storyboardReleaseImpactAssessmentSchema,
     panelClips: z.array(animaticPanelClipSchema).min(1).max(20_000),
     parentVersionId: stableId.nullable(),
     previewArtifact: animaticPreviewArtifactBindingSchema.nullable(),
@@ -335,6 +393,14 @@ export const animaticTimelineVersionSchema = z
       timeline.scratchCues.some((cue) => cue.recordEndFrameExclusive > timeline.totalDurationFrames)
     ) {
       context.addIssue({ code: 'custom', message: 'Scratch Cue exceeds Animatic duration.' });
+    }
+    if (
+      timeline.changeSet.targetKind !== 'animatic' ||
+      timeline.changeSet.targetId !== timeline.animaticTimelineId ||
+      timeline.changeSet.toVersionId !== timeline.animaticTimelineVersionId ||
+      timeline.impactAssessment.changeSetId !== timeline.changeSet.changeSetId
+    ) {
+      context.addIssue({ code: 'custom', message: 'Animatic change metadata is inconsistent.' });
     }
   });
 
@@ -472,6 +538,7 @@ export const productionCreateAnimaticTimelineRequestSchema = requestSchema(
     idempotencyKey: idempotencyKeySchema,
     projectId: projectIdSchema,
     reason: boundedText(500),
+    scriptSceneId: stableId,
   },
 );
 export const productionPublishStoryboardReleaseRequestSchema = requestSchema(
