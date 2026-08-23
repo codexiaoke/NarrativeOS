@@ -50,9 +50,9 @@ Durable Operations
 | Market & Portfolio | 市场研究、题材池、作品组合、立项决策和研究来源 |
 | Rights & Governance | 权利、授权、敏感级别、合规限制、审批策略和审计 |
 | Narrative | Story Bible、角色、世界观、事件、时间线、分支、改编、剧本、Story Assertion 和本体扩展 |
-| Production | 分镜、镜头、生产场景引用、Prompt 实例、生产规划、候选与采用 |
-| Execution | DurableOperation、RenderJob、Attempt、外部执行引用、质检流转 |
-| Library | 素材/模板/工作流/模型/Skill/AgentPreset 的目录、版本和发布 |
+| Production | 分镜、镜头、生产场景引用、Prompt 实例、生产规划、候选质检与采用 |
+| Execution | Provider/模型能力、可执行工作流、DurableOperation、RenderJob、Attempt 和技术校验 |
+| Library | Prompt/Skill/AgentPreset 等可复用内容，以及其他上下文发布物的跨项目目录、授权和锁版引用 |
 | Distribution & Intelligence | 导出、交付、发布、反馈、成本和效果分析 |
 
 详细所有权和协作关系见 `domain-map.md`。模块不能读写其他上下文的表或 Repository；需要强一致时使用经评审的小事务边界，其余通过公开 Application API、版本化事件、Outbox 和 Saga 协作。

@@ -61,13 +61,14 @@ Workspace & Project
 
 ### Execution
 
-- 拥有：DurableOperation、RenderJob、Attempt、Lease、外部执行引用、暂存输出、质检流转和执行成本；
-- 不拥有：Prompt 模板语义、镜头业务规则、素材目录和最终发布状态；
+- 拥有：Provider Capability、ModelProfile、ExecutableWorkflow、DurableOperation、RenderJob、Attempt、Lease、外部执行引用、暂存输出、技术校验和执行成本；
+- 不拥有：Prompt 模板语义、镜头业务规则、候选采用关系、跨项目目录和最终发布状态；
 - 输出：已校验 Candidate Artifact、执行事件和成本/质量观测。
 
 ### Library
 
-- 拥有：Asset、Template、Workflow、ModelProfile、PromptTemplate、Skill、AgentPreset 的目录、版本、发布、标签、授权和兼容信息；
+- 拥有：LibraryItem、PromptTemplate、Skill、AgentPreset 的目录、版本、发布、标签、授权和兼容信息；
+- 引用：其他上下文发布的 Asset、Workflow、Model 等不可变版本；Library 只拥有其跨项目目录和发布元数据，不接管原业务事实；
 - 区分：项目 Candidate/Adopted Artifact 属于项目；显式发布后才成为 Library Release；
 - 不拥有：当前镜头绑定、项目 Story Fact、正在运行的任务和用户 Keychain 密钥。
 
@@ -103,7 +104,7 @@ Workspace & Project
 2. Library + Artifact：导入素材、版本、哈希、预览和可恢复删除；
 3. Narrative：核心 Story Bible、本体版本、时态事实和剧本版本；
 4. Production：分镜/镜头、Prompt 模板实例与确定性编译；
-5. Execution：单一图片 RenderJob、恢复、候选和采用；
+5. Execution：单一图片 RenderJob、恢复和候选输出；Production 完成质检与采用闭环；
 6. Agent：上下文编译、只读分析、Proposal、审批后 Command；
 7. Rights、Market、Distribution：随真实验收场景扩展，而非预建空模块。
 

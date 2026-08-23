@@ -51,7 +51,7 @@ Node 生态成熟，但要求常驻 Redis，增加安装、升级、备份和用
 - `OperationDependency`：任务依赖与阻塞原因；
 - `OperationAttempt`：一次领取和执行尝试、租约、心跳、错误、费用与计时；
 - `ExternalExecutionRef`：Provider、Executor、外部任务 ID 和协议版本；
-- `OperationArtifact`：暂存输出、哈希、媒体信息、校验和采用状态；
+- `OperationArtifact`：暂存输出、哈希、媒体信息、技术校验状态和 Candidate 引用；
 - `RetryPolicy`：最大尝试、退避、可重试错误与费用约束。
 
 标准状态机为：
