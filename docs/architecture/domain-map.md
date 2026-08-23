@@ -48,18 +48,20 @@ Workspace & Project
 
 ### Narrative
 
-- 拥有：Story Bible、角色、世界观、地点、事件、关系、时间线、分支、改编、剧本、`ScriptScene/ScriptSceneVersion`、Story Assertion、本体版本和来源证据；
+- 拥有：格式中立的叙事设计、来源/目标正典、Story Bible、角色、世界观、地点、事件、关系、世界时间/话语顺序、分支、改编决策、角色认知、观众披露、剧情结构契约、小说/剧本等 Narrative Realization、`ScriptScene/ScriptSceneVersion`、Story Assertion、本体版本、来源证据和剧情要求的 `CharacterAppearanceState`；
 - 输出：指定故事时间、分支和审核状态下的不可变 Story Context Snapshot；
-- 不拥有：分镜生成参数、RenderJob、模板目录或发布渠道指标。
+- 不拥有：实际妆发服装方案、角色参考图、分镜生成参数、RenderJob、模板目录或发布渠道指标。
 
 ### Production
 
-- 拥有：分镜、ShotSequence、Shot、生产规划、PromptSet/Instance/CompiledPrompt、项目 `Asset/AssetVersion/AssetCandidate/Adoption`、视觉/音频意图；
+- 拥有：分镜、ShotSequence、Shot、生产规划、PromptSet/Instance/CompiledPrompt、项目 `Asset/AssetVersion/AssetCandidate/Adoption`、`CharacterLook/CharacterLookVersion/LookBinding`、视觉/音频意图；
 - 输入：锁定的剧本版本、Story Context Snapshot、Library Release、Policy Decision；
 - 输出：不可变执行输入和被采用的生产资产关系；
 - Production 接收 Execution 输出后先登记为 Candidate，不能自动改写 Story Bible 或 Library Release。
 
 Production 的 ShotSequence/Shot 引用锁定的 `ScriptSceneVersion`；它们是生产拆解，不创建第二个 Scene 身份。契约禁止模糊的 `sceneRef`，统一使用 Narrative 的 `scriptSceneVersionRef`。
+
+Production 的 LookBinding 同样引用锁定的 `scriptSceneVersionRef` 和 Narrative 的 `CharacterAppearanceState` 快照。故事外观事实变化时，Narrative 只发出影响信息；Production 将相关 Look/Shot 标为过期并重新采用，不能用视觉候选反写 Story Bible。
 
 ### Execution
 

@@ -67,6 +67,10 @@ Story Bible 的正式真源是显式领域对象和 `StoryAssertion`，而不是
 
 图投影从这些事实构建，为路径、邻域、冲突和影响分析服务。核心本体、类型扩展、项目扩展和工作区扩展均版本化；修改本体不会静默改写既有事实。SQLite 是首期事实和图查询承载，`GraphQueryPort` 隔离未来 Neo4j/RDF 等实现。
 
+叙事顺序必须区分 `worldTime`（虚构世界真实时间）、`discoursePosition`（观众接收顺序）、`recordedAt`（系统记录时间）和 `branchId/realityFrame`（分支、梦境、幻觉或不可靠叙述范围）。World State、Temporal Event、Causal、Epistemic 和 Dramatic Obligation Graph 都是同一正式事实的逻辑视图或派生投影，不建立第二个图真源。
+
+原创和改编共用格式中立叙事核心。导入作品形成独立 Source Canon；版本化 Adaptation Plan 形成一个或多个 Target Canon。一次正式生成锁定 `NarrativeBaseline`，不在运行中隐式追随最新设计、正典、本体或父稿。具体模型见 `narrative-design-and-memory.md` 和 ADR-0010。
+
 ## 5. Prompt、Context 与 Agent 数据
 
 - Prompt Template、Fragment、Skill、AgentPreset 使用数据库 Registry 和不可变版本；
@@ -75,6 +79,8 @@ Story Bible 的正式真源是显式领域对象和 `StoryAssertion`，而不是
 - `ContextSnapshot` 锁定证据、过滤、故事时间、权限、Token/费用预算和截断原因；
 - `AgentRun` 记录意图、版本、Tool 调用、审批和结果采用；Checkpoint 只帮助运行时恢复；
 - 检索结果和模型输出默认不可信，只有经 Proposal/Command 才能进入正式事实。
+
+角色认知与观众披露属于 Narrative 正式事实，不是 Prompt 中临时推断的文本。Context Compiler 使用包含正典、baseline、分支、世界时间、话语位置、POV 和观众范围的 `NarrativeCursor` 查询这些事实；写作模型只能收到当前允许的信息与披露窗口。
 
 ## 6. 文件接纳与一致性
 
@@ -108,6 +114,8 @@ FileGrant / external output
 - Vector Retrieval 仅做候选召回，结果必须回到有权限和来源的正式记录；
 - 缩略图、代理媒体、波形和缓存均有来源哈希、生成版本和清理策略；
 - 索引落后不能阻止正式事实写入，但 UI 必须能标识 `stale/rebuilding`。
+
+默认本地向量方案由 ADR-0011 约束：`bge-small-zh-v1.5` 的版本化 EmbeddingProfile、`VectorIndexPort` 后的 `sqlite-vec` Adapter，以及项目 `indexes/` 下独立可重建的向量数据库。精确状态、FTS、图/因果查询和向量召回经融合与时态/权限过滤后才能进入 ContextSnapshot；T0 硬事实和 T1 当前义务不能只依靠相似度召回。
 
 ## 9. 备份、迁移与兼容
 

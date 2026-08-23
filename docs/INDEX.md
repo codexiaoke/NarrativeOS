@@ -24,8 +24,8 @@
 | Electron Main/Preload | `electron-security.md`、`ipc-contracts.md`、`errors-and-observability.md` |
 | Production Kernel 或领域模块 | `system-overview.md`、`domain-map.md`、`dependency-rules.md`、`domain-design.md`、`ipc-contracts.md`、`testing.md` |
 | SQLite、Artifact 或数据迁移 | `data-and-truth-model.md`、`database.md`、`testing.md` |
-| Prompt、Context 或 Agent | ADR-0007、ADR-0008、`process-model.md`、`electron-security.md`、`ipc-contracts.md` |
-| Story Graph 或本体 | ADR-0006、`domain-map.md`、`data-and-truth-model.md`、`domain-design.md` |
+| Prompt、Context 或 Agent | ADR-0007、ADR-0008、ADR-0011、`narrative-design-and-memory.md`、`process-model.md`、`electron-security.md`、`ipc-contracts.md` |
+| Story Graph、本体、原创或改编叙事 | ADR-0006、ADR-0010、ADR-0011、`narrative-design-and-memory.md`、`domain-map.md`、`data-and-truth-model.md`、`domain-design.md` |
 | 长任务、ComfyUI 或 Provider | ADR-0009、`process-model.md`、`database.md`、`errors-and-observability.md` |
 | 跨进程契约 | `ipc-contracts.md`、`errors-and-observability.md` |
 | Workspace/Project 功能 | `docs/modules/workspace-project.md`、ADR-0004、ADR-0005、`data-and-truth-model.md` |
@@ -57,6 +57,7 @@ ADR 的状态是技术决策是否生效的唯一依据。普通规范如无单�
 - `docs/architecture/system-overview.md`：系统和运行时职责；
 - `docs/architecture/domain-map.md`：领域上下文、事实所有权和协作关系；
 - `docs/architecture/data-and-truth-model.md`：存储拓扑、真源、版本、图谱和派生索引；
+- `docs/architecture/narrative-design-and-memory.md`：格式中立叙事、正典范围、角色认知、剧情契约、本地记忆与妆造边界；
 - `docs/architecture/process-model.md`：启动、请求、Agent、文件、任务和故障流程；
 - `docs/architecture/dependency-rules.md`：模块/包依赖、导入和提取门槛；
 - `docs/adr/0001-pnpm-modular-monorepo.md`：Monorepo 决策；
@@ -67,7 +68,9 @@ ADR 的状态是技术决策是否生效的唯一依据。普通规范如无单�
 - `docs/adr/0006-temporal-narrative-graph-and-versioned-ontology.md`：时态知识图谱和本体；
 - `docs/adr/0007-database-prompt-library-and-context-compiler.md`：Prompt Library 和 Context Compiler；
 - `docs/adr/0008-isolated-agent-host-langgraph-and-tool-gateway.md`：Agent Host、LangGraph 和 Tool Gateway；
-- `docs/adr/0009-durable-operations-and-external-execution.md`：耐久任务与外部执行。
+- `docs/adr/0009-durable-operations-and-external-execution.md`：耐久任务与外部执行；
+- `docs/adr/0010-format-neutral-narrative-core.md`：格式中立叙事核心、来源/目标正典和实现层；
+- `docs/adr/0011-epistemic-memory-and-local-hybrid-retrieval.md`：角色认知记忆和本地混合检索。
 
 ## 当前实现模块
 

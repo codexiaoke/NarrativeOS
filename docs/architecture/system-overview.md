@@ -49,8 +49,8 @@ Durable Operations
 | Workspace & Project | 工作区、项目生命周期、项目设置、成员/设备范围 |
 | Market & Portfolio | 市场研究、题材池、作品组合、立项决策和研究来源 |
 | Rights & Governance | 权利、授权、敏感级别、合规限制、审批策略和审计 |
-| Narrative | Story Bible、角色、世界观、事件、时间线、分支、改编、剧本、ScriptScene、Story Assertion 和本体扩展 |
-| Production | 分镜、镜头组、Prompt 实例、生产规划、项目 Asset/Candidate 的质检与采用 |
+| Narrative | 格式中立叙事设计、来源/目标正典、Story Bible、角色认知、观众披露、事件/因果/时间线、分支、改编、剧情契约、小说/剧本实现、ScriptScene、Story Assertion、本体扩展和语义外观状态 |
+| Production | 分镜、镜头组、实际角色妆造与场景绑定、Prompt 实例、生产规划、项目 Asset/Candidate 的质检与采用 |
 | Execution | Provider/模型能力、可执行工作流、RenderJob、外部执行和技术校验 |
 | Library | Prompt/Skill/AgentPreset 等可复用内容，以及其他上下文发布物的跨项目目录、授权和锁版引用 |
 | Distribution & Intelligence | 导出、交付、发布、反馈、成本和效果分析 |
@@ -69,6 +69,8 @@ Durable Operations
 - Provider Registry、Credential Broker 和 Executor Port；
 - Diagnostics、Tracing、Metrics 和错误分类；
 - FTS、Graph Projection、Vector Retrieval 等可重建索引。
+
+本地向量索引由受监督的 Indexer Worker 构建；Worker 只消费锁定版本并更新可重建索引状态，不能写 Narrative 正典。角色妆造的语义约束属于 Narrative，具体 Look 版本和镜头绑定属于 Production。详细边界见 `narrative-design-and-memory.md`。
 
 领域模块依赖自身拥有的 Port 或稳定平台接口，不能依赖基础设施实现。平台能力也不能通过通用 CRUD、通用 SQL 或通用文件 API 绕过领域模型。
 
@@ -128,3 +130,5 @@ Durable Operations
 - `../adr/0007-database-prompt-library-and-context-compiler.md`
 - `../adr/0008-isolated-agent-host-langgraph-and-tool-gateway.md`
 - `../adr/0009-durable-operations-and-external-execution.md`
+- `../adr/0010-format-neutral-narrative-core.md`
+- `../adr/0011-epistemic-memory-and-local-hybrid-retrieval.md`
