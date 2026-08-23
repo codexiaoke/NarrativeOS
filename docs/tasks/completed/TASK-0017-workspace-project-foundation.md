@@ -1,6 +1,6 @@
 # TASK-0017 实现 Workspace/Project 首个纵向切片
 
-状态：In Progress
+状态：Done
 
 ## 1. Goal
 
@@ -51,14 +51,14 @@
 
 ## 7. Acceptance criteria
 
-- [ ] Given 首次启动，When Kernel 初始化，Then 创建默认 Workspace、`workspace.sqlite` 和 `projects/`，重复启动不产生重复 Workspace；
-- [ ] Given 合法项目名称和幂等键，When 用户创建空白项目，Then Kernel 创建完整 `.nosproj` 结构、项目数据库和 Active 注册记录；
-- [ ] Given 同一幂等键和相同意图重试，When 创建请求重复到达，Then 返回同一 Project；参数冲突返回稳定 Conflict；
-- [ ] Given 输入非法、目录不可写或初始化中断，When 创建失败，Then 不在项目列表暴露半成品，并保留可诊断/恢复状态；
-- [ ] Given 应用刷新或重启，When 查询项目列表并打开项目，Then 返回持久化项目摘要且 Renderer 不接收绝对路径；
-- [ ] Given 伪造 ProjectId、协议消息或路径输入，When 到达边界，Then 被运行时校验或可信根检查拒绝；
-- [ ] UI 具有 loading、empty、creating、ready 和 error/retry 状态，项目名称与当前项目状态取代静态占位；
-- [ ] 定向测试、全仓质量门禁、Forge 打包、Kernel smoke 和真实 Electron 主链路通过。
+- [x] Given 首次启动，When Kernel 初始化，Then 创建默认 Workspace、`workspace.sqlite` 和 `projects/`，重复启动不产生重复 Workspace；
+- [x] Given 合法项目名称和幂等键，When 用户创建空白项目，Then Kernel 创建完整 `.nosproj` 结构、项目数据库和 Active 注册记录；
+- [x] Given 同一幂等键和相同意图重试，When 创建请求重复到达，Then 返回同一 Project；参数冲突返回稳定 Conflict；
+- [x] Given 输入非法、目录不可写或初始化中断，When 创建失败，Then 不在项目列表暴露半成品，并保留可诊断/恢复状态；
+- [x] Given 应用刷新或重启，When 查询项目列表并打开项目，Then 返回持久化项目摘要且 Renderer 不接收绝对路径；
+- [x] Given 伪造 ProjectId、协议消息或路径输入，When 到达边界，Then 被运行时校验或可信根检查拒绝；
+- [x] UI 具有 loading、empty、creating、ready 和 error/retry 状态，项目名称与当前项目状态取代静态占位；
+- [x] 定向测试、全仓质量门禁、Forge 打包、Kernel smoke 和真实 Electron 主链路通过。
 
 ## 8. Allowed changes
 
@@ -90,9 +90,10 @@
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：待完成；
-- Commit：待完成。
+- 修改摘要：新增 `project.create/list/open` 运行时契约、Command/Query Bus、Kernel Workspace/Project 模块、双层 SQLite 显式迁移、`.nosproj` 原子创建与恢复、受控路径和符号链接防护；Main/Preload 仅暴露固定白名单能力，Renderer 提供项目创建、列表、打开及完整状态 UI；Forge 打包原生 SQLite 绑定并提供真实 `.app` smoke；
+- 验收映射：契约与 Kernel 测试证明运行时校验、稳定错误和唯一写入口；Workspace/Project 集成测试证明默认 Workspace、幂等创建、失败隐藏/恢复、重启持久化、受控相对路径和符号链接拒绝；Preload/Main/Renderer 测试证明绝对路径不出 Kernel、固定 IPC 与 UI 状态；真实 Electron 验证项目 `架构验收` 创建、退出重开和打开；
+- 执行的验证及结果：Tracked 文件 Prettier 检查通过；`pnpm lint`、`pnpm typecheck` 通过；`pnpm test` 通过（10 个测试文件、43 个测试）；`pnpm smoke` 通过，Forge 打包后的 arm64 macOS `.app` 启动 Kernel protocol v2、创建并列出 1 个隔离项目后正常退出；原生绑定位于 `app.asar.unpacked`；真实桌面应用创建并重启加载项目通过；重复启动进程数保持 `1 -> 1`；Terra 只读终审未发现 Blocking/High；
+- 未通过验证和原因：完整 `pnpm check` 的 `prettier --check .` 会扫描用户未跟踪且不在任务授权范围的 `NarrativeOS_功能需求明细.md`；未修改该原文。其余等价门禁已在全部 tracked 文件范围分别通过；
+- 未执行验证和原因：None；
+- 已知限制：首切片仅支持一个自动引导的本地 Workspace 和空白项目；多 Workspace、完整项目向导、导入导出、备份及业务内容模块继续按独立 Task 实现；
+- Commit：`dcfef89`、`49dacfe`、`619c009`、`d4e3fb9`、`6f4aca4`、`b7b835f`、`fdab88a`、`85a141e`、`0e6f2dc`、`d05a7fe`、`1dc5e1a`、`a34ac53`。
