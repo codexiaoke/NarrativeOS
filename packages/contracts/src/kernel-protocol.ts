@@ -53,6 +53,14 @@ import {
   narrativeGetOntologyResponseSchema,
 } from './narrative-ontology';
 import {
+  narrativeAnalyzePlotPlanRequestSchema,
+  narrativeAnalyzePlotPlanResponseSchema,
+  narrativeGetPlotPlanRequestSchema,
+  narrativeGetPlotPlanResponseSchema,
+  narrativePublishPlotPlanRequestSchema,
+  narrativePublishPlotPlanResponseSchema,
+} from './narrative-plot';
+import {
   projectCreateRequestSchema,
   projectCreateResponseSchema,
   projectListRequestSchema,
@@ -84,6 +92,9 @@ export const kernelRequestSchema = z.union([
   narrativeSetAudienceDisclosureStateRequestSchema,
   narrativeGetCharacterKnowledgeRequestSchema,
   narrativeGetAudienceDisclosureRequestSchema,
+  narrativePublishPlotPlanRequestSchema,
+  narrativeGetPlotPlanRequestSchema,
+  narrativeAnalyzePlotPlanRequestSchema,
   narrativeRegisterSourceDocumentRequestSchema,
   narrativeRegisterTargetRealizationRequestSchema,
   creativeClassificationGetSnapshotRequestSchema,
@@ -111,6 +122,9 @@ export const kernelResponseSchema = z.union([
   narrativeSetAudienceDisclosureStateResponseSchema,
   narrativeGetCharacterKnowledgeResponseSchema,
   narrativeGetAudienceDisclosureResponseSchema,
+  narrativePublishPlotPlanResponseSchema,
+  narrativeGetPlotPlanResponseSchema,
+  narrativeAnalyzePlotPlanResponseSchema,
   narrativeRegisterSourceDocumentResponseSchema,
   narrativeRegisterTargetRealizationResponseSchema,
   creativeClassificationGetSnapshotResponseSchema,

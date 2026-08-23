@@ -12,12 +12,15 @@ import {
   createNarrativeGetCharacterKnowledgeRequest,
   createNarrativeGetOntologyRequest,
   createNarrativeGetOverviewRequest,
+  createNarrativeGetPlotPlanRequest,
   createNarrativeGetWorldStateRequest,
   createNarrativeInitializeRequest,
   createNarrativeRegisterTargetRealizationRequest,
   createNarrativeSetClassificationRequest,
   createNarrativeSetAudienceDisclosureStateRequest,
   createNarrativeSetCharacterEpistemicStateRequest,
+  createNarrativeAnalyzePlotPlanRequest,
+  createNarrativePublishPlotPlanRequest,
   createProjectCreateRequest,
   createProjectListRequest,
   createProjectOpenRequest,
@@ -29,6 +32,7 @@ import {
   creativeClassificationGetSnapshotResponseSchema,
   narrativeGetOntologyResponseSchema,
   narrativeGetOverviewResponseSchema,
+  narrativeGetPlotPlanResponseSchema,
   narrativeAssertStoryFactResponseSchema,
   narrativeCreatePropositionResponseSchema,
   narrativeCreateStoryEntityResponseSchema,
@@ -38,9 +42,12 @@ import {
   narrativeInitializeResponseSchema,
   narrativeSetAudienceDisclosureStateResponseSchema,
   narrativeSetCharacterEpistemicStateResponseSchema,
+  narrativeAnalyzePlotPlanResponseSchema,
+  narrativePublishPlotPlanResponseSchema,
   narrativeRegisterTargetRealizationResponseSchema,
   narrativeSetClassificationResponseSchema,
   CORE_CREATIVE_VOCABULARY_RELEASE_ID,
+  type PlotPlanDraft,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import { createConsoleLogger } from '@narrativeos/diagnostics';
@@ -457,6 +464,50 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     throw new Error('Independent cognition smoke query failed.');
   }
 
+  const plotPlanResponse = narrativePublishPlotPlanResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativePublishPlotPlanRequest(randomUUID(), {
+        branchId: graphContext.mainBranchId,
+        canonScopeId: narrativeInitializeResponse.result.targetCanon.canonScopeId,
+        expectedCurrentPlotPlanVersionId: null,
+        idempotencyKey: randomUUID(),
+        plan: createSmokePlotPlan(
+          characterResponse.result.changedEntity.storyEntityId,
+          locationResponse.result.changedEntity.storyEntityId,
+          propositionId,
+        ),
+        projectId: projectResponse.result.projectId,
+        realityFrameId: graphContext.mainRealityFrameId,
+        reason: 'Packaged smoke test publishes a typed Plot Plan.',
+        storyBaselineId: disclosureResponse.result.baseline.storyBaselineId,
+      }),
+    ),
+  );
+  if (!plotPlanResponse.ok) throw new Error('Plot Plan smoke publish failed.');
+  const plotPlanQueryResponse = narrativeGetPlotPlanResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativeGetPlotPlanRequest(randomUUID(), projectResponse.result.projectId),
+    ),
+  );
+  const plotAnalysisResponse = narrativeAnalyzePlotPlanResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativeAnalyzePlotPlanRequest(randomUUID(), {
+        discourseOrdinal: 75,
+        plotPlanVersionId: plotPlanResponse.result.plotPlanVersionId,
+        projectId: projectResponse.result.projectId,
+      }),
+    ),
+  );
+  if (
+    !plotPlanQueryResponse.ok ||
+    !plotAnalysisResponse.ok ||
+    plotPlanQueryResponse.result.currentVersion?.plotPlanVersionId !==
+      plotPlanResponse.result.plotPlanVersionId ||
+    plotAnalysisResponse.result.obligations[0]?.dueStatus !== 'due'
+  ) {
+    throw new Error('Plot Plan smoke query or analysis failed.');
+  }
+
   const realizationResponse = narrativeRegisterTargetRealizationResponseSchema.parse(
     await runtime.client.request(
       createNarrativeRegisterTargetRealizationRequest(randomUUID(), {
@@ -538,10 +589,164 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     ontologyFieldCount: ontologyResponse.result.release.fields.length,
     ontologyRelationCount: ontologyResponse.result.release.relations.length,
     ontologyTypeCount: ontologyResponse.result.release.types.length,
+    plotDiagnosticCount: plotAnalysisResponse.result.diagnostics.length,
+    plotPlanVersion: plotPlanResponse.result.version,
     projectCount: listResponse.result.items.length,
     protocolVersion: response.result.protocolVersion,
     status: response.result.status,
   });
+}
+
+function createSmokePlotPlan(
+  characterId: string,
+  locationId: string,
+  propositionId: string,
+): PlotPlanDraft {
+  const ids = {
+    arc: randomUUID(),
+    beat: randomUUID(),
+    climax: randomUUID(),
+    obligation: randomUUID(),
+    scene: randomUUID(),
+    thread: randomUUID(),
+  };
+  return {
+    arcContracts: [
+      {
+        arcContractId: ids.arc,
+        cost: 'Lose the safety of the false belief.',
+        criticalChoice: 'Act on verified truth.',
+        desire: 'Keep the old explanation.',
+        endState: 'Accepts evidence and responsibility.',
+        forbiddenStoryEventIds: [],
+        need: 'Choose truth over comfort.',
+        obstacle: 'The false belief protects the character.',
+        obligationIds: [ids.obligation],
+        requiredStoryEventIds: [],
+        startState: 'Relies on a false belief.',
+        subject: { characterId, kind: 'character' },
+        themeRelation: 'Truth requires a costly choice.',
+        turningPoints: ['The location evidence contradicts the old belief.'],
+      },
+    ],
+    beatContracts: [
+      {
+        action: 'The character verifies the location evidence.',
+        beatContractId: ids.beat,
+        goal: 'Test the old belief.',
+        informationChange: 'The belief becomes knowledge.',
+        nextBeatContractId: null,
+        order: 0,
+        previousBeatContractId: null,
+        reaction: 'The character commits to acting on the evidence.',
+        referencedStoryEventIds: [],
+        sceneContractId: ids.scene,
+        stateDeltaRequirements: [],
+      },
+    ],
+    climaxContract: {
+      activeChoice: 'The character acts publicly on the verified truth.',
+      aftermath: 'The false explanation can no longer be restored.',
+      allowedUnresolvedObligationIds: [],
+      climaxContractId: ids.climax,
+      cost: 'The character loses personal safety.',
+      failureRisk: 'The opposing force retains control.',
+      finalCharacterState: 'The character accepts responsibility.',
+      irreversibleStateDeltaRequirements: [
+        {
+          fromState: 'advanced',
+          kind: 'obligation_transition_required',
+          obligationId: ids.obligation,
+          toState: 'fulfilled',
+        },
+      ],
+      mustResolveObligationIds: [ids.obligation],
+      opposingForce: 'The force protecting the false explanation.',
+      predecessorStoryEventIds: [],
+      primaryPlotThreadId: ids.thread,
+      protagonistCharacterId: characterId,
+      requiredSetupObligationIds: [ids.obligation],
+      themeQuestion: 'Is truth worth the cost?',
+    },
+    dramaticObligations: [
+      {
+        actualPayoffSceneContractId: null,
+        authorReason: null,
+        dramaticObligationId: ids.obligation,
+        expectedPayoff: 'The location evidence determines the climax choice.',
+        importance: 5,
+        kind: 'foreshadow',
+        lifecycleState: 'opened',
+        payoffDiscourseRange: { endOrdinal: 100, startOrdinal: 50 },
+        plotThreadId: ids.thread,
+        setupSceneContractId: ids.scene,
+        title: 'Location evidence',
+      },
+    ],
+    plotThreads: [
+      {
+        arcContractIds: [ids.arc],
+        conflict: 'Truth conflicts with personal safety.',
+        endSceneContractId: ids.scene,
+        endingRequirement: 'The truth is acted on at a real cost.',
+        goal: 'Resolve the false explanation.',
+        kind: 'primary',
+        participantCharacterIds: [characterId],
+        phase: 'setup',
+        plotThreadId: ids.thread,
+        startSceneContractId: ids.scene,
+        title: 'Smoke primary thread',
+      },
+    ],
+    sceneContracts: [
+      {
+        advancesObligationIds: [ids.obligation],
+        closesObligationIds: [],
+        disclosureContract: {
+          allowedReveals: [
+            {
+              mode: 'discovery',
+              propositionId,
+              targetAfterState: 'hinted',
+              targetBeforeState: 'hidden',
+            },
+          ],
+          mustNotRevealPropositionIds: [],
+        },
+        discourseRange: { endOrdinal: 20, startOrdinal: 0 },
+        exitState: 'The character has verified evidence.',
+        forbiddenStoryEventIds: [],
+        goal: 'Verify the location evidence.',
+        hook: 'The evidence points to a larger deception.',
+        locationStoryEntityId: locationId,
+        nextPreconditions: ['The evidence has been verified.'],
+        obstacle: 'The character begins from a false belief.',
+        plotThreadIds: [ids.thread],
+        povCharacterId: characterId,
+        preconditions: ['The character is at the location.'],
+        presentCharacterIds: [characterId],
+        productionNotes: 'Packaged smoke typed contract.',
+        realizationConstraints: ['Keep one point of view.'],
+        requiredActions: ['Verify the evidence.'],
+        requiredChoices: ['Choose whether to accept the evidence.'],
+        requiredStoryEventIds: [],
+        sceneContractId: ids.scene,
+        stateDeltaRequirements: [
+          {
+            fromStance: 'misinformed',
+            holderCharacterId: characterId,
+            kind: 'epistemic_transition_required',
+            propositionId,
+            toStance: 'knows',
+          },
+        ],
+        title: 'Verify the evidence',
+        turn: 'The false belief can no longer explain the evidence.',
+        worldRange: { endOrdinal: 20, startOrdinal: 0 },
+      },
+    ],
+    themeStatement: 'Truth requires a costly choice.',
+  };
 }
 
 function resolveWorkspaceRoot(): string {

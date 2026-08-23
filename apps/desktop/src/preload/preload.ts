@@ -15,8 +15,11 @@ import {
   NARRATIVE_GET_CHARACTER_KNOWLEDGE_CHANNEL,
   NARRATIVE_GET_ONTOLOGY_CHANNEL,
   NARRATIVE_GET_OVERVIEW_CHANNEL,
+  NARRATIVE_GET_PLOT_PLAN_CHANNEL,
   NARRATIVE_GET_WORLD_STATE_CHANNEL,
   NARRATIVE_INITIALIZE_CHANNEL,
+  NARRATIVE_ANALYZE_PLOT_PLAN_CHANNEL,
+  NARRATIVE_PUBLISH_PLOT_PLAN_CHANNEL,
   NARRATIVE_REGISTER_SOURCE_DOCUMENT_CHANNEL,
   NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL,
   NARRATIVE_RECORD_STORY_EVENT_CHANNEL,
@@ -50,10 +53,16 @@ import {
   narrativeGetOntologyResponseSchema,
   narrativeGetOverviewRequestSchema,
   narrativeGetOverviewResponseSchema,
+  narrativeGetPlotPlanRequestSchema,
+  narrativeGetPlotPlanResponseSchema,
   narrativeGetWorldStateRequestSchema,
   narrativeGetWorldStateResponseSchema,
   narrativeInitializeRequestSchema,
   narrativeInitializeResponseSchema,
+  narrativeAnalyzePlotPlanRequestSchema,
+  narrativeAnalyzePlotPlanResponseSchema,
+  narrativePublishPlotPlanRequestSchema,
+  narrativePublishPlotPlanResponseSchema,
   narrativeRegisterSourceDocumentRequestSchema,
   narrativeRegisterSourceDocumentResponseSchema,
   narrativeRegisterTargetRealizationRequestSchema,
@@ -82,6 +91,7 @@ import {
   type CreativeClassificationSnapshot,
   type FileGrant,
   type NarrativeInitializeRequest,
+  type NarrativeAnalyzePlotPlanRequest,
   type NarrativeCreatePropositionRequest,
   type NarrativeAssertStoryFactRequest,
   type NarrativeCreateStoryEntityRequest,
@@ -89,6 +99,7 @@ import {
   type NarrativeGetAudienceDisclosureRequest,
   type NarrativeGetCharacterKnowledgeRequest,
   type NarrativeGetWorldStateRequest,
+  type NarrativeGetPlotPlanRequest,
   type NarrativeOntologySnapshot,
   type NarrativeOverview,
   type NarrativeRegisterSourceDocumentRequest,
@@ -97,6 +108,7 @@ import {
   type NarrativeSetClassificationRequest,
   type NarrativeSetAudienceDisclosureStateRequest,
   type NarrativeSetCharacterEpistemicStateRequest,
+  type NarrativePublishPlotPlanRequest,
   type NarrativeClassificationVersion,
   type ProjectCreateRequest,
   type ProjectDetails,
@@ -107,6 +119,9 @@ import {
   type CharacterKnowledgeSnapshot,
   type CognitionMutationResult,
   type WorldStateSnapshot,
+  type PlotPlanAnalysis,
+  type PlotPlanSnapshot,
+  type PlotPlanVersion,
 } from '@narrativeos/contracts';
 
 export interface NarrativeOSBridge {
@@ -141,8 +156,11 @@ export interface NarrativeOSBridge {
       input: NarrativeGetCharacterKnowledgeRequest['payload'],
     ): Promise<CharacterKnowledgeSnapshot>;
     getOverview(projectId: string): Promise<NarrativeOverview | null>;
+    getPlotPlan(input: NarrativeGetPlotPlanRequest['payload']): Promise<PlotPlanSnapshot>;
     getWorldState(input: NarrativeGetWorldStateRequest['payload']): Promise<WorldStateSnapshot>;
     initialize(input: NarrativeInitializeRequest['payload']): Promise<NarrativeOverview>;
+    analyzePlotPlan(input: NarrativeAnalyzePlotPlanRequest['payload']): Promise<PlotPlanAnalysis>;
+    publishPlotPlan(input: NarrativePublishPlotPlanRequest['payload']): Promise<PlotPlanVersion>;
     registerSourceDocument(
       input: NarrativeRegisterSourceDocumentRequest['payload'],
     ): Promise<NarrativeOverview>;
@@ -347,6 +365,18 @@ const bridge: NarrativeOSBridge = Object.freeze({
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },
+    getPlotPlan: async (
+      input: NarrativeGetPlotPlanRequest['payload'],
+    ): Promise<PlotPlanSnapshot> => {
+      const payload = narrativeGetPlotPlanRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_GET_PLOT_PLAN_CHANNEL,
+        payload,
+      );
+      const response = narrativeGetPlotPlanResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
     getWorldState: async (
       input: NarrativeGetWorldStateRequest['payload'],
     ): Promise<WorldStateSnapshot> => {
@@ -365,6 +395,30 @@ const bridge: NarrativeOSBridge = Object.freeze({
       const payload = narrativeInitializeRequestSchema.shape.payload.parse(input);
       const rawResponse: unknown = await ipcRenderer.invoke(NARRATIVE_INITIALIZE_CHANNEL, payload);
       const response = narrativeInitializeResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    analyzePlotPlan: async (
+      input: NarrativeAnalyzePlotPlanRequest['payload'],
+    ): Promise<PlotPlanAnalysis> => {
+      const payload = narrativeAnalyzePlotPlanRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_ANALYZE_PLOT_PLAN_CHANNEL,
+        payload,
+      );
+      const response = narrativeAnalyzePlotPlanResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    publishPlotPlan: async (
+      input: NarrativePublishPlotPlanRequest['payload'],
+    ): Promise<PlotPlanVersion> => {
+      const payload = narrativePublishPlotPlanRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_PUBLISH_PLOT_PLAN_CHANNEL,
+        payload,
+      );
+      const response = narrativePublishPlotPlanResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },

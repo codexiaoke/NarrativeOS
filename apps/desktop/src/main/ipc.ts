@@ -47,7 +47,11 @@ import {
   createNarrativeGetOntologyErrorResponse,
   createNarrativeGetOntologyRequest,
   createNarrativeGetOverviewRequest,
+  createNarrativeGetPlotPlanRequest,
   createNarrativeInitializeRequest,
+  createNarrativeAnalyzePlotPlanRequest,
+  createNarrativePlotErrorResponse,
+  createNarrativePublishPlotPlanRequest,
   createNarrativeRegisterSourceDocumentRequest,
   createNarrativeRegisterTargetRealizationRequest,
   createNarrativeRecordStoryEventRequest,
@@ -70,10 +74,16 @@ import {
   NARRATIVE_GET_ONTOLOGY_OPERATION,
   NARRATIVE_GET_OVERVIEW_CHANNEL,
   NARRATIVE_GET_OVERVIEW_OPERATION,
+  NARRATIVE_GET_PLOT_PLAN_CHANNEL,
+  NARRATIVE_GET_PLOT_PLAN_OPERATION,
   NARRATIVE_GET_WORLD_STATE_CHANNEL,
   NARRATIVE_GET_WORLD_STATE_OPERATION,
   NARRATIVE_INITIALIZE_CHANNEL,
   NARRATIVE_INITIALIZE_OPERATION,
+  NARRATIVE_ANALYZE_PLOT_PLAN_CHANNEL,
+  NARRATIVE_ANALYZE_PLOT_PLAN_OPERATION,
+  NARRATIVE_PUBLISH_PLOT_PLAN_CHANNEL,
+  NARRATIVE_PUBLISH_PLOT_PLAN_OPERATION,
   NARRATIVE_REGISTER_SOURCE_DOCUMENT_CHANNEL,
   NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION,
   NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL,
@@ -125,10 +135,16 @@ import {
   narrativeGetOntologyResponseSchema,
   narrativeGetOverviewRequestSchema,
   narrativeGetOverviewResponseSchema,
+  narrativeGetPlotPlanRequestSchema,
+  narrativeGetPlotPlanResponseSchema,
   narrativeGetWorldStateRequestSchema,
   narrativeGetWorldStateResponseSchema,
   narrativeInitializeRequestSchema,
   narrativeInitializeResponseSchema,
+  narrativeAnalyzePlotPlanRequestSchema,
+  narrativeAnalyzePlotPlanResponseSchema,
+  narrativePublishPlotPlanRequestSchema,
+  narrativePublishPlotPlanResponseSchema,
   narrativeRegisterSourceDocumentRequestSchema,
   narrativeRegisterSourceDocumentResponseSchema,
   narrativeRegisterTargetRealizationRequestSchema,
@@ -157,6 +173,7 @@ import {
   type NarrativeGetOntologyResponse,
   type NarrativeGraphResponse,
   type NarrativeCognitionResponse,
+  type NarrativePlotResponse,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
@@ -332,6 +349,44 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     operation: NARRATIVE_GET_AUDIENCE_DISCLOSURE_OPERATION,
     payloadSchema: narrativeGetAudienceDisclosureRequestSchema.shape.payload,
     responseSchema: narrativeGetAudienceDisclosureResponseSchema,
+  });
+  registerNarrativePlotHandler({
+    channel: NARRATIVE_PUBLISH_PLOT_PLAN_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativePublishPlotPlanRequest(
+        requestId,
+        narrativePublishPlotPlanRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_PUBLISH_PLOT_PLAN_OPERATION,
+    payloadSchema: narrativePublishPlotPlanRequestSchema.shape.payload,
+    responseSchema: narrativePublishPlotPlanResponseSchema,
+  });
+  registerNarrativePlotHandler({
+    channel: NARRATIVE_GET_PLOT_PLAN_CHANNEL,
+    createRequest: (requestId, payload) => {
+      const input = narrativeGetPlotPlanRequestSchema.shape.payload.parse(payload);
+      return createNarrativeGetPlotPlanRequest(requestId, input.projectId, input.plotPlanVersionId);
+    },
+    kernelClient,
+    logger,
+    operation: NARRATIVE_GET_PLOT_PLAN_OPERATION,
+    payloadSchema: narrativeGetPlotPlanRequestSchema.shape.payload,
+    responseSchema: narrativeGetPlotPlanResponseSchema,
+  });
+  registerNarrativePlotHandler({
+    channel: NARRATIVE_ANALYZE_PLOT_PLAN_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeAnalyzePlotPlanRequest(
+        requestId,
+        narrativeAnalyzePlotPlanRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_ANALYZE_PLOT_PLAN_OPERATION,
+    payloadSchema: narrativeAnalyzePlotPlanRequestSchema.shape.payload,
+    responseSchema: narrativeAnalyzePlotPlanResponseSchema,
   });
 
   ipcMain.handle(
@@ -702,6 +757,9 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     ipcMain.removeHandler(NARRATIVE_GET_OVERVIEW_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_GET_WORLD_STATE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_INITIALIZE_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_ANALYZE_PLOT_PLAN_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_GET_PLOT_PLAN_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_PUBLISH_PLOT_PLAN_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_REGISTER_SOURCE_DOCUMENT_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_RECORD_STORY_EVENT_CHANNEL);
@@ -713,6 +771,46 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     ipcMain.removeHandler(PROJECT_OPEN_CHANNEL);
     ipcMain.removeHandler(SYSTEM_GET_HEALTH_CHANNEL);
   };
+}
+
+function registerNarrativePlotHandler(options: {
+  readonly channel: string;
+  readonly createRequest: (
+    requestId: string,
+    payload: unknown,
+  ) => Parameters<KernelClient['request']>[0];
+  readonly kernelClient: KernelClient;
+  readonly logger: Logger;
+  readonly operation:
+    | typeof NARRATIVE_ANALYZE_PLOT_PLAN_OPERATION
+    | typeof NARRATIVE_GET_PLOT_PLAN_OPERATION
+    | typeof NARRATIVE_PUBLISH_PLOT_PLAN_OPERATION;
+  readonly payloadSchema: { safeParse(payload: unknown): { readonly success: boolean } };
+  readonly responseSchema: { parse(response: unknown): NarrativePlotResponse };
+}): void {
+  ipcMain.handle(
+    options.channel,
+    async (_event, payload: unknown): Promise<NarrativePlotResponse> => {
+      const requestId = randomUUID();
+      if (!options.payloadSchema.safeParse(payload).success) {
+        return createNarrativePlotErrorResponse(
+          options.operation,
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await options.kernelClient.request(
+          options.createRequest(requestId, payload),
+        );
+        return options.responseSchema.parse(response);
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(options.logger, options.operation, protocolError, requestId);
+        return createNarrativePlotErrorResponse(options.operation, requestId, protocolError);
+      }
+    },
+  );
 }
 
 function registerNarrativeCognitionHandler(options: {

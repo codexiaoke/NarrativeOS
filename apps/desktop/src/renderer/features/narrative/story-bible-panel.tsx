@@ -9,6 +9,7 @@ import type {
 } from '@narrativeos/contracts';
 
 import { CognitionPanel } from './cognition-panel';
+import { PlotPlanPanel } from './plot-plan-panel';
 
 interface StoryBiblePanelProps {
   readonly overview: NarrativeOverview;
@@ -381,6 +382,7 @@ export function StoryBiblePanel({ overview, projectId }: StoryBiblePanelProps) {
         onBaselineChange={setBaseline}
         projectId={projectId}
       />
+      <PlotPlanPanel baseline={baseline} entities={entities} projectId={projectId} />
     </section>
   );
 }

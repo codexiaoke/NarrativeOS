@@ -610,6 +610,11 @@ describe('App', () => {
     await screen.findByRole('heading', { level: 2, name: project.name });
     fireEvent.click(screen.getByRole('button', { name: '故事与剧本' }));
     expect(await screen.findByRole('heading', { name: /Story Bible/u })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: '剧情计划 · 戏剧义务' })).toBeTruthy();
+    expect(bridge.narrative.getPlotPlan).toHaveBeenCalledWith({
+      plotPlanVersionId: null,
+      projectId: project.projectId,
+    });
 
     fireEvent.change(screen.getByLabelText('名称'), { target: { value: '林舟' } });
     fireEvent.change(screen.getByLabelText('描述'), { target: { value: '失忆的航海家。' } });
@@ -789,6 +794,7 @@ function installBridge(options: {
     }),
   };
   const narrative = {
+    analyzePlotPlan: vi.fn(),
     assertStoryFact: vi.fn(),
     createProposition: vi.fn(),
     createStoryEntity: vi.fn(),
@@ -815,8 +821,14 @@ function installBridge(options: {
       .fn<(projectId: string) => Promise<NarrativeOntologySnapshot>>()
       .mockResolvedValue({ projectId: project.projectId, state: 'not_initialized' }),
     getOverview: vi.fn().mockResolvedValue(null),
+    getPlotPlan: vi.fn().mockResolvedValue({
+      currentVersion: null,
+      projectId: project.projectId,
+      state: 'not_initialized',
+    }),
     getWorldState: vi.fn().mockResolvedValue(emptyWorldState),
     initialize: vi.fn(),
+    publishPlotPlan: vi.fn(),
     registerSourceDocument: vi.fn(),
     registerTargetRealization: vi.fn(),
     recordStoryEvent: vi.fn(),

@@ -14,6 +14,7 @@ import {
   PROJECT_NARRATIVE_ONTOLOGY_MIGRATION_ID,
   PROJECT_TEMPORAL_NARRATIVE_GRAPH_MIGRATION_ID,
   PROJECT_EPISTEMIC_DISCLOSURE_MIGRATION_ID,
+  PROJECT_PLOT_CONTRACTS_MIGRATION_ID,
   PROJECT_SETTINGS_MIGRATION_ID,
   PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID,
   WORKSPACE_CREATION_INTENTS_MIGRATION_ID,
@@ -120,7 +121,9 @@ export async function backupProjectDatabaseBeforeMigrations(
                   ? PROJECT_TEMPORAL_NARRATIVE_GRAPH_MIGRATION_ID
                   : !hasAppliedMigration(database, PROJECT_EPISTEMIC_DISCLOSURE_MIGRATION_ID)
                     ? PROJECT_EPISTEMIC_DISCLOSURE_MIGRATION_ID
-                    : undefined;
+                    : !hasAppliedMigration(database, PROJECT_PLOT_CONTRACTS_MIGRATION_ID)
+                      ? PROJECT_PLOT_CONTRACTS_MIGRATION_ID
+                      : undefined;
 
   if (beforeMigrationId === undefined) {
     return;

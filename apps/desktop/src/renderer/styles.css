@@ -1878,9 +1878,22 @@ dd {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+.plot-plan-panel {
+  margin-top: 18px;
+}
+
+.plot-plan-panel__editors {
+  grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr);
+}
+
+.plot-plan-panel__state {
+  grid-template-columns: 1fr;
+}
+
 @media (max-width: 880px) {
   .story-bible__editors,
   .cognition-panel__editors,
+  .plot-plan-panel__editors,
   .story-bible__state {
     grid-template-columns: 1fr;
   }

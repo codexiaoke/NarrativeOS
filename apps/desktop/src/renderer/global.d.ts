@@ -7,6 +7,7 @@ import type {
   CreativeClassificationSnapshot,
   FileGrant,
   NarrativeInitializeRequest,
+  NarrativeAnalyzePlotPlanRequest,
   NarrativeCreatePropositionRequest,
   NarrativeAssertStoryFactRequest,
   NarrativeCreateStoryEntityRequest,
@@ -14,6 +15,7 @@ import type {
   NarrativeGetAudienceDisclosureRequest,
   NarrativeGetCharacterKnowledgeRequest,
   NarrativeGetWorldStateRequest,
+  NarrativeGetPlotPlanRequest,
   NarrativeOntologySnapshot,
   NarrativeOverview,
   NarrativeRegisterSourceDocumentRequest,
@@ -22,6 +24,7 @@ import type {
   NarrativeSetClassificationRequest,
   NarrativeSetAudienceDisclosureStateRequest,
   NarrativeSetCharacterEpistemicStateRequest,
+  NarrativePublishPlotPlanRequest,
   NarrativeClassificationVersion,
   ProjectCreateRequest,
   ProjectDetails,
@@ -29,6 +32,9 @@ import type {
   SystemHealthResult,
   StoryFactMutationResult,
   WorldStateSnapshot,
+  PlotPlanAnalysis,
+  PlotPlanSnapshot,
+  PlotPlanVersion,
 } from '@narrativeos/contracts';
 
 declare global {
@@ -77,8 +83,15 @@ declare global {
           input: NarrativeGetCharacterKnowledgeRequest['payload'],
         ): Promise<CharacterKnowledgeSnapshot>;
         getOverview(projectId: string): Promise<NarrativeOverview | null>;
+        getPlotPlan(input: NarrativeGetPlotPlanRequest['payload']): Promise<PlotPlanSnapshot>;
         getWorldState(input: NarrativeGetWorldStateRequest['payload']): Promise<WorldStateSnapshot>;
         initialize(input: NarrativeInitializeRequest['payload']): Promise<NarrativeOverview>;
+        analyzePlotPlan(
+          input: NarrativeAnalyzePlotPlanRequest['payload'],
+        ): Promise<PlotPlanAnalysis>;
+        publishPlotPlan(
+          input: NarrativePublishPlotPlanRequest['payload'],
+        ): Promise<PlotPlanVersion>;
         registerSourceDocument(
           input: NarrativeRegisterSourceDocumentRequest['payload'],
         ): Promise<NarrativeOverview>;

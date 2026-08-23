@@ -21,6 +21,7 @@ import {
   PROJECT_NARRATIVE_ONTOLOGY_MIGRATION_ID,
   PROJECT_TEMPORAL_NARRATIVE_GRAPH_MIGRATION_ID,
   PROJECT_EPISTEMIC_DISCLOSURE_MIGRATION_ID,
+  PROJECT_PLOT_CONTRACTS_MIGRATION_ID,
   PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID,
   hasAppliedMigration,
   migrateProjectDatabase,
@@ -423,6 +424,10 @@ async function validatePackageAtPath(
 
     if (!hasAppliedMigration(database, PROJECT_EPISTEMIC_DISCLOSURE_MIGRATION_ID)) {
       throw new Error('Project database requires an Epistemic Disclosure migration.');
+    }
+
+    if (!hasAppliedMigration(database, PROJECT_PLOT_CONTRACTS_MIGRATION_ID)) {
+      throw new Error('Project database requires a Plot Contracts migration.');
     }
 
     return readProjectSnapshot(database, project.projectId);

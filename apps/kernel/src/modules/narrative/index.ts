@@ -5,6 +5,7 @@ import type { Logger } from '@narrativeos/diagnostics';
 import type { ArtifactService } from '../artifact';
 import type { ProjectScopeResolver } from './application/ports';
 import { NarrativeCognitionService } from './application/narrative-cognition-service';
+import { NarrativePlotService } from './application/narrative-plot-service';
 import { NarrativeService } from './application/narrative-service';
 import { TemporalNarrativeGraphService } from './application/temporal-graph-service';
 import { SqliteNarrativeRepositoryFactory } from './infrastructure/sqlite-narrative-repository';
@@ -40,9 +41,17 @@ export function createNarrativeCognitionService(options: {
   return new NarrativeCognitionService(options);
 }
 
+export function createNarrativePlotService(options: {
+  readonly logger: Logger;
+  readonly projectScopes: ProjectScopeResolver;
+}): NarrativePlotService {
+  return new NarrativePlotService(options);
+}
+
 export type {
   NarrativeClassificationSnapshotData,
   NarrativeService,
 } from './application/narrative-service';
 export type { TemporalNarrativeGraphService } from './application/temporal-graph-service';
 export type { NarrativeCognitionService } from './application/narrative-cognition-service';
+export type { NarrativePlotService } from './application/narrative-plot-service';

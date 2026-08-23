@@ -29,7 +29,7 @@ describe('Narrative cognition contracts', () => {
 
     expect(request).toMatchObject({
       operation: 'narrative.createProposition',
-      protocolVersion: 7,
+      protocolVersion: 8,
     });
     expect(request.payload).not.toHaveProperty('assertionKind');
   });
@@ -54,7 +54,7 @@ describe('Narrative cognition contracts', () => {
           stance: 'knows',
           supersedesEpistemicStateId: null,
         },
-        protocolVersion: 7,
+        protocolVersion: 8,
         requestId: id,
       }).success,
     ).toBe(false);
@@ -72,7 +72,7 @@ describe('Narrative cognition contracts', () => {
           storyBaselineId: id,
           worldOrdinal: 3,
         },
-        protocolVersion: 7,
+        protocolVersion: 8,
         requestId: id,
       }).success,
     ).toBe(false);

@@ -1,6 +1,31 @@
 import type Database from 'better-sqlite3';
 
+export function dropPlotContractSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_plot_plans'",
+    )
+    .get();
+  if (present === undefined) return;
+  database.exec(`
+    DROP TABLE narrative_plot_outbox;
+    DROP TABLE narrative_plot_audit_log;
+    DROP TABLE narrative_plot_commands;
+    DROP TABLE narrative_plot_change_sets;
+    DROP TABLE narrative_climax_contracts;
+    DROP TABLE narrative_beat_contracts;
+    DROP TABLE narrative_scene_contracts;
+    DROP TABLE narrative_arc_contracts;
+    DROP TABLE narrative_dramatic_obligations;
+    DROP TABLE narrative_plot_threads;
+    DROP TABLE narrative_plot_plan_versions;
+    DROP TABLE narrative_plot_plans;
+    DELETE FROM schema_migrations WHERE migration_id = '0011_project_plot_contracts';
+  `);
+}
+
 export function dropEpistemicDisclosureSchema(database: Database.Database): void {
+  dropPlotContractSchema(database);
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_propositions'",

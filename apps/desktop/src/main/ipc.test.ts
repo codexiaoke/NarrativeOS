@@ -4,6 +4,7 @@ import {
   NARRATIVE_GET_ONTOLOGY_CHANNEL,
   NARRATIVE_GET_OVERVIEW_CHANNEL,
   NARRATIVE_CREATE_STORY_ENTITY_CHANNEL,
+  NARRATIVE_PUBLISH_PLOT_PLAN_CHANNEL,
   NARRATIVE_SET_CLASSIFICATION_CHANNEL,
   PROTOCOL_VERSION,
   PROJECT_CREATE_CHANNEL,
@@ -73,6 +74,25 @@ beforeEach(() => {
 });
 
 describe('desktop project IPC', () => {
+  it('rejects untyped Plot Plan payloads before forwarding to the Kernel', async () => {
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+
+    const response = await getHandler(NARRATIVE_PUBLISH_PLOT_PLAN_CHANNEL)(undefined, {
+      projectId: project.projectId,
+      sql: 'DROP TABLE narrative_plot_plans',
+    });
+
+    expect(response).toMatchObject({
+      error: { code: 'VALIDATION_ERROR' },
+      ok: false,
+      operation: 'narrative.publishPlotPlanVersion',
+    });
+    expect(request).not.toHaveBeenCalled();
+    dispose();
+    expect(electron.handlers.size).toBe(0);
+  });
+
   it('rejects unknown renderer fields before forwarding to the Kernel', async () => {
     const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
     const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);

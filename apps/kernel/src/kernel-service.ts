@@ -6,6 +6,7 @@ import {
   ARTIFACT_RESTORE_OPERATION,
   ARTIFACT_TRASH_OPERATION,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_OPERATION,
+  NARRATIVE_ANALYZE_PLOT_PLAN_OPERATION,
   NARRATIVE_CREATE_PROPOSITION_OPERATION,
   NARRATIVE_ASSERT_STORY_FACT_OPERATION,
   NARRATIVE_CREATE_STORY_ENTITY_OPERATION,
@@ -13,12 +14,14 @@ import {
   NARRATIVE_GET_AUDIENCE_DISCLOSURE_OPERATION,
   NARRATIVE_GET_CHARACTER_KNOWLEDGE_OPERATION,
   NARRATIVE_GET_ONTOLOGY_OPERATION,
+  NARRATIVE_GET_PLOT_PLAN_OPERATION,
   NARRATIVE_GET_OVERVIEW_OPERATION,
   NARRATIVE_GET_WORLD_STATE_OPERATION,
   NARRATIVE_INITIALIZE_OPERATION,
   NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION,
   NARRATIVE_REGISTER_TARGET_REALIZATION_OPERATION,
   NARRATIVE_RECORD_STORY_EVENT_OPERATION,
+  NARRATIVE_PUBLISH_PLOT_PLAN_OPERATION,
   NARRATIVE_SET_CLASSIFICATION_OPERATION,
   NARRATIVE_SET_AUDIENCE_DISCLOSURE_STATE_OPERATION,
   NARRATIVE_SET_CHARACTER_EPISTEMIC_STATE_OPERATION,
@@ -31,6 +34,7 @@ import {
   artifactRestoreRequestSchema,
   artifactTrashRequestSchema,
   creativeClassificationGetSnapshotRequestSchema,
+  narrativeAnalyzePlotPlanRequestSchema,
   narrativeCreatePropositionRequestSchema,
   narrativeAssertStoryFactRequestSchema,
   narrativeCreateStoryEntityRequestSchema,
@@ -38,12 +42,14 @@ import {
   narrativeGetAudienceDisclosureRequestSchema,
   narrativeGetCharacterKnowledgeRequestSchema,
   narrativeGetOntologyRequestSchema,
+  narrativeGetPlotPlanRequestSchema,
   narrativeGetOverviewRequestSchema,
   narrativeGetWorldStateRequestSchema,
   narrativeInitializeRequestSchema,
   narrativeRegisterSourceDocumentRequestSchema,
   narrativeRegisterTargetRealizationRequestSchema,
   narrativeRecordStoryEventRequestSchema,
+  narrativePublishPlotPlanRequestSchema,
   narrativeSetClassificationRequestSchema,
   narrativeSetAudienceDisclosureStateRequestSchema,
   narrativeSetCharacterEpistemicStateRequestSchema,
@@ -67,6 +73,7 @@ import { ArtifactError, createArtifactService } from './modules/artifact';
 import {
   NarrativeError,
   createNarrativeCognitionService,
+  createNarrativePlotService,
   createNarrativeService,
   createTemporalNarrativeGraphService,
 } from './modules/narrative';
@@ -103,6 +110,10 @@ export async function createKernelService(options: {
     projectScopes: workspaceProjects,
   });
   const narrativeCognition = createNarrativeCognitionService({
+    logger: options.logger,
+    projectScopes: workspaceProjects,
+  });
+  const narrativePlot = createNarrativePlotService({
     logger: options.logger,
     projectScopes: workspaceProjects,
   });
@@ -195,6 +206,19 @@ export async function createKernelService(options: {
   queryBus.register(NARRATIVE_GET_AUDIENCE_DISCLOSURE_OPERATION, async (payload) => {
     return narrativeCognition.getAudienceDisclosure(
       narrativeGetAudienceDisclosureRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(NARRATIVE_PUBLISH_PLOT_PLAN_OPERATION, async (payload) => {
+    return narrativePlot.publish(
+      narrativePublishPlotPlanRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(NARRATIVE_GET_PLOT_PLAN_OPERATION, async (payload) => {
+    return narrativePlot.get(narrativeGetPlotPlanRequestSchema.shape.payload.parse(payload));
+  });
+  queryBus.register(NARRATIVE_ANALYZE_PLOT_PLAN_OPERATION, async (payload) => {
+    return narrativePlot.analyze(
+      narrativeAnalyzePlotPlanRequestSchema.shape.payload.parse(payload),
     );
   });
   commandBus.register(NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION, async (payload) => {
@@ -320,6 +344,7 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === NARRATIVE_CREATE_PROPOSITION_OPERATION ||
     operation === NARRATIVE_SET_CHARACTER_EPISTEMIC_STATE_OPERATION ||
     operation === NARRATIVE_SET_AUDIENCE_DISCLOSURE_STATE_OPERATION ||
+    operation === NARRATIVE_PUBLISH_PLOT_PLAN_OPERATION ||
     operation === NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION ||
     operation === NARRATIVE_REGISTER_TARGET_REALIZATION_OPERATION ||
     operation === NARRATIVE_SET_CLASSIFICATION_OPERATION

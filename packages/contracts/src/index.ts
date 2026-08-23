@@ -65,6 +65,7 @@ export * from './narrative';
 export * from './narrative-cognition';
 export * from './narrative-graph';
 export * from './narrative-ontology';
+export * from './narrative-plot';
 export {
   PROJECT_CREATE_CHANNEL,
   PROJECT_CREATE_OPERATION,
