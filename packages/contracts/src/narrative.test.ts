@@ -5,6 +5,7 @@ import {
   narrativeArtifactRefSchema,
   narrativeInitializeRequestSchema,
 } from './narrative';
+import { PROTOCOL_VERSION } from './protocol';
 
 describe('Narrative contracts', () => {
   it('creates a strict versioned initialization command', () => {
@@ -19,7 +20,7 @@ describe('Narrative contracts', () => {
     expect(request).toMatchObject({
       operation: 'narrative.initialize',
       payload: { logline: '一个失忆者寻找真相。', title: '雾中人' },
-      protocolVersion: 12,
+      protocolVersion: PROTOCOL_VERSION,
     });
     expect(
       narrativeInitializeRequestSchema.safeParse({

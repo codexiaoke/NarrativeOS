@@ -5,6 +5,7 @@ import {
   narrativeAssertStoryFactRequestSchema,
   narrativeTimeRangeSchema,
 } from './narrative-graph';
+import { PROTOCOL_VERSION } from './protocol';
 
 describe('Temporal Narrative Graph contracts', () => {
   it('creates a strict entity mutation locked to the expected Story Baseline', () => {
@@ -23,7 +24,7 @@ describe('Temporal Narrative Graph contracts', () => {
 
     expect(request).toMatchObject({
       operation: 'narrative.createStoryEntity',
-      protocolVersion: 12,
+      protocolVersion: PROTOCOL_VERSION,
     });
     expect(
       narrativeAssertStoryFactRequestSchema.safeParse({

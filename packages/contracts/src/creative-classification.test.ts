@@ -6,6 +6,7 @@ import {
   narrativeSetClassificationRequestSchema,
 } from './creative-classification';
 import { CORE_CREATIVE_VOCABULARY_RELEASE_ID } from './classification-vocabulary';
+import { PROTOCOL_VERSION } from './protocol';
 
 const selection = {
   primaryGenreTermId: 'nos.narrative.genre.suspense',
@@ -34,7 +35,7 @@ describe('creative classification contracts', () => {
     expect(request).toMatchObject({
       operation: 'narrative.setClassification',
       payload: { reason: '建立目标故事分类。', selection },
-      protocolVersion: 12,
+      protocolVersion: PROTOCOL_VERSION,
     });
     expect(
       narrativeSetClassificationRequestSchema.safeParse({

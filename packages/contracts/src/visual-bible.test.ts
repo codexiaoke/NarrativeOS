@@ -7,6 +7,7 @@ import {
   visualBibleDraftSchema,
   visualBibleReleaseSchema,
 } from './visual-bible';
+import { PROTOCOL_VERSION } from './protocol';
 
 const ids = {
   binding: '3bd95b99-a923-49f6-bb25-6449c9a11cc1',
@@ -84,7 +85,7 @@ const draft: VisualBibleDraft = {
 };
 
 describe('Visual Bible contracts', () => {
-  it('builds a strict Protocol v12 save command', () => {
+  it('builds a strict current-Protocol save command', () => {
     const request = createProductionSaveVisualBibleRequest('82c645e0-392b-490e-8ca0-d684c328a969', {
       draft,
       idempotencyKey: 'df9f7a33-450e-4e13-b1d2-50b92db8b0e1',
@@ -96,7 +97,7 @@ describe('Visual Bible contracts', () => {
     expect(request).toMatchObject({
       operation: 'production.saveVisualBibleVersion',
       payload: { reason: '锁定首版视觉圣经草稿。' },
-      protocolVersion: 12,
+      protocolVersion: PROTOCOL_VERSION,
     });
     expect(
       productionSaveVisualBibleRequestSchema.safeParse({

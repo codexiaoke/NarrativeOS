@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { VISUAL_CREATIVE_VOCABULARY_RELEASE_ID } from './classification-vocabulary';
+import { PROTOCOL_VERSION } from './protocol';
 import {
   createProductionSetVisualClassificationRequest,
   productionSetVisualClassificationRequestSchema,
@@ -18,7 +19,7 @@ const selection = {
 };
 
 describe('Visual Classification contracts', () => {
-  it('creates a strict Protocol v12 command', () => {
+  it('creates a strict current-Protocol command', () => {
     const request = createProductionSetVisualClassificationRequest(
       'f6218864-b666-42bc-89b0-44a1c847a79e',
       {
@@ -36,7 +37,7 @@ describe('Visual Classification contracts', () => {
     expect(request).toMatchObject({
       operation: 'production.setVisualClassification',
       payload: { reason: '确认二维风格方向。', selection },
-      protocolVersion: 12,
+      protocolVersion: PROTOCOL_VERSION,
     });
     expect(
       productionSetVisualClassificationRequestSchema.safeParse({

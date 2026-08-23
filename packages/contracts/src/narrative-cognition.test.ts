@@ -5,6 +5,7 @@ import {
   narrativeGetAudienceDisclosureRequestSchema,
   narrativeSetCharacterEpistemicStateRequestSchema,
 } from './narrative-cognition';
+import { PROTOCOL_VERSION } from './protocol';
 
 const id = '870dc547-1cd8-42ae-87d2-08a6ed3c4257';
 const otherId = '1942f65e-f169-4171-b277-651838e0b53a';
@@ -29,7 +30,7 @@ describe('Narrative cognition contracts', () => {
 
     expect(request).toMatchObject({
       operation: 'narrative.createProposition',
-      protocolVersion: 12,
+      protocolVersion: PROTOCOL_VERSION,
     });
     expect(request.payload).not.toHaveProperty('assertionKind');
   });
@@ -54,7 +55,7 @@ describe('Narrative cognition contracts', () => {
           stance: 'knows',
           supersedesEpistemicStateId: null,
         },
-        protocolVersion: 12,
+        protocolVersion: PROTOCOL_VERSION,
         requestId: id,
       }).success,
     ).toBe(false);
@@ -72,7 +73,7 @@ describe('Narrative cognition contracts', () => {
           storyBaselineId: id,
           worldOrdinal: 3,
         },
-        protocolVersion: 12,
+        protocolVersion: PROTOCOL_VERSION,
         requestId: id,
       }).success,
     ).toBe(false);
