@@ -1,6 +1,6 @@
 # TASK-0020 实现 Artifact 平台首个纵向切片
 
-状态：In Progress
+状态：Done
 
 ## 1. Goal
 
@@ -51,13 +51,13 @@
 
 ## 7. Acceptance criteria
 
-- [ ] Given 用户在活动项目选择受支持普通文件，When 完成导入，Then 文件按 SHA-256 原子接纳、DB 返回无路径 Artifact DTO，刷新和重启后仍可列出；
-- [ ] Given 同一文件或同一幂等键重复导入，When 请求重试，Then 同内容只保存一份对象，同键返回同一导入结果且不重复 Audit/Outbox；
-- [ ] Given 过期/伪造 Grant、符号链接、目录、导入中被替换的文件、过大或媒体签名不符，When 到达可信边界，Then 返回稳定安全错误且不创建正式引用；
-- [ ] Given Staging 写入后进程中断，When 项目再次准备或同请求重试，Then 完整 Staging 可对账接纳，不完整文件被标记失败并安全清理；
-- [ ] Given Active Artifact，When 用户移除，Then 列表将其显示在已移除区域且对象文件仍存在；When 用户恢复，Then Artifact 回到活动列表；
-- [ ] Artifact 列表有界且稳定排序，UI 覆盖 loading、empty、importing、ready、error 和 trashed 状态；
-- [ ] 契约、领域/基础设施、真实 SQLite/文件系统、Main/Preload 和 Renderer 测试通过；全仓 lint、typecheck、test 与打包 smoke 通过。
+- [x] Given 用户在活动项目选择受支持普通文件，When 完成导入，Then 文件按 SHA-256 原子接纳、DB 返回无路径 Artifact DTO，刷新和重启后仍可列出；
+- [x] Given 同一文件或同一幂等键重复导入，When 请求重试，Then 同内容只保存一份对象，同键返回同一导入结果且不重复 Audit/Outbox；
+- [x] Given 过期/伪造 Grant、符号链接、目录、导入中被替换的文件、过大或媒体签名不符，When 到达可信边界，Then 返回稳定安全错误且不创建正式引用；
+- [x] Given Staging 写入后进程中断，When 项目再次准备或同请求重试，Then 完整 Staging 可对账接纳，不完整文件被标记失败并安全清理；
+- [x] Given Active Artifact，When 用户移除，Then 列表将其显示在已移除区域且对象文件仍存在；When 用户恢复，Then Artifact 回到活动列表；
+- [x] Artifact 列表有界且稳定排序，UI 覆盖 loading、empty、importing、ready、error 和 trashed 状态；
+- [x] 契约、领域/基础设施、真实 SQLite/文件系统、Main/Preload 和 Renderer 测试通过；全仓 lint、typecheck、test 与打包 smoke 通过。
 
 ## 8. Allowed changes
 
@@ -89,9 +89,10 @@ None。首切片接受一组显式白名单媒体类型并提供元数据预览�
 
 ## 13. Completion evidence
 
-- 修改摘要：
-- 验收映射：
-- 执行的验证及结果：
-- 未执行验证和原因：
-- 已知限制：
-- Commit：
+- 修改摘要：新增公开/内部 Artifact 契约、短期页面绑定 FileGrant、Project DB `0004_project_artifact_store`、内容寻址对象存储、导入对账、逻辑移除/恢复以及桌面素材工作区；同步迁移备份清单、模块文档和打包冒烟。
+- 验收映射：真实 SQLite/文件系统集成测试覆盖流式导入、超过 1 MiB 分块、完整 UTF-8 校验、哈希去重、幂等、非法输入、Staging 对账、迁移备份和 tombstone；Main/Preload/Renderer 测试覆盖路径隔离、页面绑定 Grant、固定能力与 UI 状态。
+- 执行的验证及结果：目标文件 Prettier 通过；`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 通过（12 个测试文件、60 项测试）；`pnpm smoke` 通过（arm64 macOS 打包、Kernel 启动、项目创建、Artifact 导入与重新列出，`artifactCount: 1`）。
+- 人工验收：真实 Electron 文件选择器完成 TXT 导入，核对媒体类型、大小和 SHA-256，验证移入“已移除”与恢复；再次重启应用后软删除记录及技术元数据仍可列出。
+- 未执行验证和原因：无；`pnpm smoke` 已包含生产打包流程。
+- 已知限制：遵循本 Task 的 Out of scope，暂不提供缩略图/播放、批量导入、业务 Asset/Adoption、后台进度、物理 GC 或跨项目 Store。
+- Commit：`8cd9d94`（Task Spec）、`4205d0c`（实现）。
