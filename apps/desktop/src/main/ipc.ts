@@ -166,6 +166,18 @@ import {
   PRODUCTION_CREATE_STAGING_PLAN_OPERATION,
   PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL,
   PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION,
+  PRODUCTION_CREATE_SHOT_PLAN_CHANNEL,
+  PRODUCTION_CREATE_SHOT_PLAN_OPERATION,
+  PRODUCTION_CREATE_SHOT_SEQUENCE_CHANNEL,
+  PRODUCTION_CREATE_SHOT_SEQUENCE_OPERATION,
+  PRODUCTION_REORDER_SHOT_SEQUENCE_CHANNEL,
+  PRODUCTION_REORDER_SHOT_SEQUENCE_OPERATION,
+  PRODUCTION_SPLIT_SHOT_CHANNEL,
+  PRODUCTION_SPLIT_SHOT_OPERATION,
+  PRODUCTION_MERGE_SHOTS_CHANNEL,
+  PRODUCTION_MERGE_SHOTS_OPERATION,
+  PRODUCTION_GET_SHOT_WORKSPACE_CHANNEL,
+  PRODUCTION_GET_SHOT_WORKSPACE_OPERATION,
   SYSTEM_GET_HEALTH_CHANNEL,
   createProjectCreateErrorResponse,
   createProjectCreateRequest,
@@ -189,6 +201,13 @@ import {
   createProductionCreateSceneDramaticAnalysisRequest,
   createProductionCreateStagingPlanRequest,
   createProductionGetDirectingWorkspaceRequest,
+  createProductionCreateShotPlanRequest,
+  createProductionCreateShotSequenceRequest,
+  createProductionReorderShotSequenceRequest,
+  createProductionSplitShotRequest,
+  createProductionMergeShotsRequest,
+  createProductionGetShotWorkspaceRequest,
+  createShotContractsErrorResponse,
   createDirectingKnowledgeErrorResponse,
   createLibraryEvaluateDirectingRulesRequest,
   createLibraryGetDirectingKnowledgeCatalogRequest,
@@ -231,6 +250,18 @@ import {
   productionCreateStagingPlanResponseSchema,
   productionGetDirectingWorkspaceRequestSchema,
   productionGetDirectingWorkspaceResponseSchema,
+  productionCreateShotPlanRequestSchema,
+  productionCreateShotPlanResponseSchema,
+  productionCreateShotSequenceRequestSchema,
+  productionCreateShotSequenceResponseSchema,
+  productionReorderShotSequenceRequestSchema,
+  productionReorderShotSequenceResponseSchema,
+  productionSplitShotRequestSchema,
+  productionSplitShotResponseSchema,
+  productionMergeShotsRequestSchema,
+  productionMergeShotsResponseSchema,
+  productionGetShotWorkspaceRequestSchema,
+  productionGetShotWorkspaceResponseSchema,
   libraryEvaluateDirectingRulesRequestSchema,
   libraryEvaluateDirectingRulesResponseSchema,
   libraryGetDirectingKnowledgeCatalogRequestSchema,
@@ -318,6 +349,8 @@ import {
   type DirectingKnowledgeResponse,
   type DirectingPlansOperation,
   type DirectingPlansResponse,
+  type ShotContractsOperation,
+  type ShotContractsResponse,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
@@ -853,6 +886,84 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     payloadSchema: productionGetDirectingWorkspaceRequestSchema.shape.payload,
     responseSchema: productionGetDirectingWorkspaceResponseSchema,
   });
+  registerShotContractsHandler({
+    channel: PRODUCTION_CREATE_SHOT_PLAN_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionCreateShotPlanRequest(
+        requestId,
+        productionCreateShotPlanRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_CREATE_SHOT_PLAN_OPERATION,
+    payloadSchema: productionCreateShotPlanRequestSchema.shape.payload,
+    responseSchema: productionCreateShotPlanResponseSchema,
+  });
+  registerShotContractsHandler({
+    channel: PRODUCTION_CREATE_SHOT_SEQUENCE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionCreateShotSequenceRequest(
+        requestId,
+        productionCreateShotSequenceRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_CREATE_SHOT_SEQUENCE_OPERATION,
+    payloadSchema: productionCreateShotSequenceRequestSchema.shape.payload,
+    responseSchema: productionCreateShotSequenceResponseSchema,
+  });
+  registerShotContractsHandler({
+    channel: PRODUCTION_REORDER_SHOT_SEQUENCE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionReorderShotSequenceRequest(
+        requestId,
+        productionReorderShotSequenceRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_REORDER_SHOT_SEQUENCE_OPERATION,
+    payloadSchema: productionReorderShotSequenceRequestSchema.shape.payload,
+    responseSchema: productionReorderShotSequenceResponseSchema,
+  });
+  registerShotContractsHandler({
+    channel: PRODUCTION_SPLIT_SHOT_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionSplitShotRequest(
+        requestId,
+        productionSplitShotRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_SPLIT_SHOT_OPERATION,
+    payloadSchema: productionSplitShotRequestSchema.shape.payload,
+    responseSchema: productionSplitShotResponseSchema,
+  });
+  registerShotContractsHandler({
+    channel: PRODUCTION_MERGE_SHOTS_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionMergeShotsRequest(
+        requestId,
+        productionMergeShotsRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_MERGE_SHOTS_OPERATION,
+    payloadSchema: productionMergeShotsRequestSchema.shape.payload,
+    responseSchema: productionMergeShotsResponseSchema,
+  });
+  registerShotContractsHandler({
+    channel: PRODUCTION_GET_SHOT_WORKSPACE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionGetShotWorkspaceRequest(
+        requestId,
+        productionGetShotWorkspaceRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_GET_SHOT_WORKSPACE_OPERATION,
+    payloadSchema: productionGetShotWorkspaceRequestSchema.shape.payload,
+    responseSchema: productionGetShotWorkspaceResponseSchema,
+  });
   registerVisualClassificationHandler({
     channel: PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL,
     createRequest: (requestId, payload) =>
@@ -1273,6 +1384,12 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     ipcMain.removeHandler(PRODUCTION_CREATE_STAGING_PLAN_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_CREATE_COVERAGE_PLAN_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_CREATE_SHOT_PLAN_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_CREATE_SHOT_SEQUENCE_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_REORDER_SHOT_SEQUENCE_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_SPLIT_SHOT_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_MERGE_SHOTS_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_GET_SHOT_WORKSPACE_CHANNEL);
     ipcMain.removeHandler(SYSTEM_GET_HEALTH_CHANNEL);
   };
 }
@@ -1309,6 +1426,42 @@ function registerDirectingPlansHandler(options: {
         const protocolError = mapProtocolError(error, requestId);
         logKernelFailure(options.logger, options.operation, protocolError, requestId);
         return createDirectingPlansErrorResponse(options.operation, requestId, protocolError);
+      }
+    },
+  );
+}
+
+function registerShotContractsHandler(options: {
+  readonly channel: string;
+  readonly createRequest: (
+    requestId: string,
+    payload: unknown,
+  ) => Parameters<KernelClient['request']>[0];
+  readonly kernelClient: KernelClient;
+  readonly logger: Logger;
+  readonly operation: ShotContractsOperation;
+  readonly payloadSchema: { safeParse(payload: unknown): { readonly success: boolean } };
+  readonly responseSchema: { parse(response: unknown): ShotContractsResponse };
+}): void {
+  ipcMain.handle(
+    options.channel,
+    async (_event, payload: unknown): Promise<ShotContractsResponse> => {
+      const requestId = randomUUID();
+      if (!options.payloadSchema.safeParse(payload).success) {
+        return createShotContractsErrorResponse(
+          options.operation,
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        return options.responseSchema.parse(
+          await options.kernelClient.request(options.createRequest(requestId, payload)),
+        );
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(options.logger, options.operation, protocolError, requestId);
+        return createShotContractsErrorResponse(options.operation, requestId, protocolError);
       }
     },
   );

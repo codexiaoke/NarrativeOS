@@ -7,8 +7,15 @@ const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-smoke-')
 
 try {
   const desktopRoot = path.resolve(import.meta.dirname, '..');
-  const packageManager = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
-  let exitCode = await run(packageManager, ['exec', 'electron-forge', 'package'], desktopRoot);
+  const forgeCli = path.join(
+    desktopRoot,
+    'node_modules',
+    '@electron-forge',
+    'cli',
+    'dist',
+    'electron-forge.js',
+  );
+  let exitCode = await run(process.execPath, [forgeCli, 'package'], desktopRoot);
 
   if (exitCode === 0) {
     exitCode = await run(resolvePackagedExecutable(desktopRoot), [], desktopRoot, {

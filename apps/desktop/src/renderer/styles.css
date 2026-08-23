@@ -2240,6 +2240,99 @@ dd {
   border-radius: var(--nos-radius-lg);
 }
 
+.shot-workspace-panel {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--surface-elevated) 88%, transparent);
+}
+
+.shot-toolbar {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.7fr) minmax(260px, 1.3fr) auto auto;
+  gap: 12px;
+  align-items: end;
+}
+
+.shot-purpose-control {
+  min-width: 0;
+}
+
+.shot-sequence-summary,
+.shot-structure-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.shot-sequence-summary span {
+  padding: 5px 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.shot-sequence-tree {
+  display: grid;
+  gap: 8px;
+}
+
+.shot-sequence-tree article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.shot-sequence-tree article[data-selected='true'] {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.shot-select {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 8px;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+}
+
+.shot-select span,
+.shot-select small {
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shot-order-actions {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.shot-order-actions button {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  color: var(--text-muted);
+  background: transparent;
+}
+
 .directing-freshness,
 .directing-dependencies span,
 .directing-anchor-summary span,
@@ -2353,6 +2446,11 @@ dd {
   .directing-preview,
   .directing-layer-grid,
   .directing-concepts {
+    grid-template-columns: 1fr;
+  }
+
+  .shot-toolbar,
+  .shot-select {
     grid-template-columns: 1fr;
   }
 

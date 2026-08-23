@@ -42,6 +42,10 @@ import {
   createProductionCreateSceneDramaticAnalysisRequest,
   createProductionCreateStagingPlanRequest,
   createProductionGetDirectingWorkspaceRequest,
+  createProductionCreateShotPlanRequest,
+  createProductionCreateShotSequenceRequest,
+  createProductionReorderShotSequenceRequest,
+  createProductionGetShotWorkspaceRequest,
   createProjectPublishDeliveryBriefRequest,
   createProjectListRequest,
   createProjectOpenRequest,
@@ -88,6 +92,10 @@ import {
   productionCreateSceneDramaticAnalysisResponseSchema,
   productionCreateStagingPlanResponseSchema,
   productionGetDirectingWorkspaceResponseSchema,
+  productionCreateShotPlanResponseSchema,
+  productionCreateShotSequenceResponseSchema,
+  productionReorderShotSequenceResponseSchema,
+  productionGetShotWorkspaceResponseSchema,
   CORE_CREATIVE_VOCABULARY_RELEASE_ID,
   CORE_CINEMATIC_VOCABULARY_RELEASE_ID,
   FOUNDATION_DIRECTING_RULE_PACK_V1_RELEASE_ID,
@@ -1291,6 +1299,234 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     throw new Error('Directing plan chain smoke query failed.');
   }
 
+  const coverageUnit = coverageResponse.result.coverageUnits[0];
+  const shotCharacter = characterResponse.result.changedEntity;
+  if (shotCharacter === null) {
+    throw new Error('Shot smoke requires the released Character identity.');
+  }
+  const characterLook = visualBibleResponse.result.looks.find(
+    (look) => look.storyEntityId === shotCharacter.storyEntityId,
+  );
+  const characterLookBinding = visualBibleResponse.result.lookBindings.find(
+    (binding) =>
+      binding.storyEntityId === shotCharacter.storyEntityId &&
+      binding.sceneRef.scriptSceneId === releasedScene.scriptSceneId,
+  );
+  if (
+    coverageUnit === undefined ||
+    characterLook === undefined ||
+    characterLookBinding === undefined
+  ) {
+    throw new Error('Shot smoke requires Coverage and released Character Look bindings.');
+  }
+  const shotUpstream = {
+    ...directingUpstream,
+    coveragePlanVersionId: coverageResponse.result.coveragePlanVersionId,
+    directingProfileVersionId: directingProfileResponse.result.directingProfileVersionId,
+    sceneDramaticAnalysisVersionId: dramaticAnalysisResponse.result.sceneDramaticAnalysisVersionId,
+    stagingPlanVersionId: stagingResponse.result.stagingPlanVersionId,
+  };
+  const createShotDraft = (shotId: string, purpose: string) => ({
+    alternativeCoverageBoundary:
+      'The scale may widen, but story, performance, geography and visual identity cannot change.',
+    anchors: {
+      coverageUnitIds: [coverageUnit.coverageUnitId],
+      scriptActionBlockIds: [releasedAction.scriptActionBlockId],
+      scriptBeatIds: [releasedBeat.scriptBeatId],
+      scriptDialogueLineIds: [releasedDialogue.dialogueLineId],
+    },
+    attentionTargets: [
+      {
+        targetId: shotCharacter.storyEntityId,
+        targetKind: 'story_entity' as const,
+      },
+    ],
+    baseSequenceVersionId: null,
+    camera: {
+      angleConceptId: null,
+      axisStrategy: 'preserve' as const,
+      cameraHeight: 'eye_level' as const,
+      compositionConceptIds: [],
+      depthOfFieldIntent: 'Keep the character and evidence readable.',
+      focusTarget: {
+        targetId: shotCharacter.storyEntityId,
+        targetKind: 'story_entity' as const,
+      },
+      lensIntent: 'Preserve natural perspective and spatial relationships.',
+      movementConceptIds: [],
+      scaleConceptId: directingConcept.conceptId,
+      screenDirection: 'left_to_right' as const,
+    },
+    capabilityRequirement: {
+      cancellation: 'required' as const,
+      controlCapabilities: ['character_reference' as const, 'layout' as const],
+      heightPixels: deliveryBriefV1Response.result.deliverySpecification.heightPixels,
+      maximumReferenceCount: 4,
+      privacy: 'local_only' as const,
+      targetMedia: 'video' as const,
+      widthPixels: deliveryBriefV1Response.result.deliverySpecification.widthPixels,
+    },
+    continuityIntents: [
+      {
+        dimension: 'action' as const,
+        entryState: 'The character begins inspecting the evidence.',
+        exitState: 'The character accepts the verified result.',
+        note: 'The complete performance action must remain editable.',
+        transition: 'must_change' as const,
+      },
+    ],
+    directorRationale: 'Protect the verification and reaction as a producible contract.',
+    emotionalTarget: 'Move from guarded doubt to costly certainty.',
+    editorial: {
+      cutInMotivation: 'Cut as the evidence is touched.',
+      cutOutMotivation: 'Cut after the verification reaction completes.',
+      rhythmRole: 'emphasis' as const,
+      transitionIn: 'cut' as const,
+      transitionOut: 'cut' as const,
+    },
+    expectedCurrentVersionId: null,
+    eyelines: [
+      {
+        fromStoryEntityId: shotCharacter.storyEntityId,
+        targetSpatialAnchorId: evidenceAnchorId,
+        targetStoryEntityId: null,
+      },
+    ],
+    fallbackPolicy: {
+      allowedDegradations: ['candidate_count' as const, 'resolution' as const],
+      neverChangeDimensions: ['story' as const, 'blocking' as const, 'look' as const],
+      note: 'Never degrade story, blocking or released identity.',
+    },
+    lockSet: {
+      lockedDimensions: ['story' as const, 'blocking' as const, 'look' as const],
+      lockedReferenceIds: [
+        characterLook.visualLookVersionId,
+        characterLookBinding.lookBindingVersionId,
+      ],
+    },
+    mustCommunicatePropositionIds: [propositionId],
+    performanceActions: ['inspect', 'hesitate', 'accept'],
+    purpose,
+    reviewState: 'approved' as const,
+    scriptSceneRef: { scriptSceneId: releasedScene.scriptSceneId, version: releasedScene.version },
+    shotId,
+    sound: {
+      ambienceIntent: 'Preserve room tone and evidence handling sounds.',
+      audiblePerspective: 'subjective' as const,
+      dialogueLineIds: [releasedDialogue.dialogueLineId],
+      postLapFrames: 0,
+      preLapFrames: 0,
+      silenceRequired: false,
+      soundIntents: ['Lower ambience briefly before the spoken verification.'],
+    },
+    spatialAnchorIds: [entryAnchorId, evidenceAnchorId],
+    subjectBindings: [
+      {
+        lookBindingVersionId: characterLookBinding.lookBindingVersionId,
+        role: 'primary' as const,
+        storyEntityId: shotCharacter.storyEntityId,
+        visualLookVersionId: characterLook.visualLookVersionId,
+      },
+    ],
+    timing: {
+      frameRate: deliveryBriefV1Response.result.deliverySpecification.frameRate,
+      handleInFrames: 12,
+      handleOutFrames: 12,
+      maximumDurationFrames: 96,
+      minimumDurationFrames: 48,
+      targetDurationFrames: 72,
+    },
+    upstream: shotUpstream,
+    variationPolicy: {
+      allowedDimensions: ['camera' as const, 'composition' as const, 'lighting' as const],
+      candidateCount: 4,
+      explorationDirections: ['Explore camera expression while preserving all locked dimensions.'],
+      forbiddenDimensions: ['story' as const, 'blocking' as const, 'look' as const],
+    },
+  });
+  const shotAResponse = productionCreateShotPlanResponseSchema.parse(
+    await runtime.client.request(
+      createProductionCreateShotPlanRequest(randomUUID(), {
+        draft: createShotDraft(randomUUID(), 'Protect the evidence inspection.'),
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        reason: 'Packaged smoke creates Shot A.',
+      }),
+    ),
+  );
+  const shotBResponse = productionCreateShotPlanResponseSchema.parse(
+    await runtime.client.request(
+      createProductionCreateShotPlanRequest(randomUUID(), {
+        draft: createShotDraft(randomUUID(), 'Protect the acceptance reaction.'),
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        reason: 'Packaged smoke creates Shot B.',
+      }),
+    ),
+  );
+  if (!shotAResponse.ok || !shotBResponse.ok) {
+    throw new Error('ShotPlan packaged smoke failed.');
+  }
+  const shotSequenceId = randomUUID();
+  const shotSequenceResponse = productionCreateShotSequenceResponseSchema.parse(
+    await runtime.client.request(
+      createProductionCreateShotSequenceRequest(randomUUID(), {
+        draft: {
+          expectedCurrentVersionId: null,
+          items: [shotAResponse.result, shotBResponse.result].map((plan) => ({
+            existingSequenceItemId: null,
+            shotPlanVersionId: plan.shotPlanVersionId,
+            targetDurationFrames: plan.timing.targetDurationFrames,
+            transitionIn: 'cut',
+            transitionOut: 'cut',
+          })),
+          scriptSceneRef: {
+            scriptSceneId: releasedScene.scriptSceneId,
+            version: releasedScene.version,
+          },
+          shotSequenceId,
+        },
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        reason: 'Packaged smoke creates ShotSequence v1.',
+      }),
+    ),
+  );
+  if (!shotSequenceResponse.ok) throw new Error('ShotSequence packaged smoke failed.');
+  const reorderedShotSequenceResponse = productionReorderShotSequenceResponseSchema.parse(
+    await runtime.client.request(
+      createProductionReorderShotSequenceRequest(randomUUID(), {
+        expectedCurrentVersionId: shotSequenceResponse.result.shotSequenceVersionId,
+        idempotencyKey: randomUUID(),
+        orderedSequenceItemIds: [...shotSequenceResponse.result.items]
+          .reverse()
+          .map((item) => item.sequenceItemId),
+        projectId: projectResponse.result.projectId,
+        reason: 'Packaged smoke reorders ShotSequence.',
+        shotSequenceId,
+      }),
+    ),
+  );
+  const shotWorkspaceResponse = productionGetShotWorkspaceResponseSchema.parse(
+    await runtime.client.request(
+      createProductionGetShotWorkspaceRequest(randomUUID(), {
+        projectId: projectResponse.result.projectId,
+        scriptSceneId: releasedScene.scriptSceneId,
+      }),
+    ),
+  );
+  if (
+    !reorderedShotSequenceResponse.ok ||
+    !shotWorkspaceResponse.ok ||
+    reorderedShotSequenceResponse.result.version !== 2 ||
+    reorderedShotSequenceResponse.result.items[0]?.shotPlanVersionId !==
+      shotBResponse.result.shotPlanVersionId ||
+    shotWorkspaceResponse.result.planVersions.length !== 2 ||
+    shotWorkspaceResponse.result.sequenceVersions.length !== 2
+  ) {
+    throw new Error('Shot Sequence reorder/history packaged smoke failed.');
+  }
+
   const deliveryBriefV2Response = projectPublishDeliveryBriefResponseSchema.parse(
     await runtime.client.request(
       createProjectPublishDeliveryBriefRequest(randomUUID(), {
@@ -1362,6 +1598,8 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     dramaticAnalysisVersion: dramaticAnalysisResponse.result.version,
     stagingPlanVersion: stagingResponse.result.version,
     coveragePlanVersion: coverageResponse.result.version,
+    shotPlanCount: shotWorkspaceResponse.result.planVersions.length,
+    shotSequenceVersion: reorderedShotSequenceResponse.result.version,
     scriptReleaseDependencyCount: scriptReleaseResponse.result.dependencies.length,
     scriptReleaseImpactFreshness: releaseImpactResponse.result.freshness,
     scriptReleaseManifestHash: scriptReleaseResponse.result.manifestHash.slice(0, 12),

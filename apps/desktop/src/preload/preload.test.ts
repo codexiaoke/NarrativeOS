@@ -26,6 +26,7 @@ import {
   PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL,
   PRODUCTION_GET_VISUAL_BIBLE_CHANNEL,
   PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL,
+  PRODUCTION_GET_SHOT_WORKSPACE_CHANNEL,
   type ArtifactRecord,
   type CreativeClassificationSnapshot,
   type DeliveryClassificationSelection,
@@ -569,6 +570,53 @@ describe('NarrativeOS preload project bridge', () => {
     expect(typeof bridge.production.createSceneDramaticAnalysis).toBe('function');
     expect(typeof bridge.production.createStagingPlan).toBe('function');
     expect(typeof bridge.production.createCoveragePlan).toBe('function');
+    expect('invoke' in bridge.production).toBe(false);
+  });
+
+  it('exposes only named Shot contract capabilities', async () => {
+    electron.invoke.mockImplementation(async (channel: string) => {
+      if (channel === PRODUCTION_GET_SHOT_WORKSPACE_CHANNEL) {
+        return successResponse('production.getShotWorkspace', {
+          currentSequence: null,
+          freshness: {
+            assessedAt: '2026-08-23T10:00:00.000Z',
+            issues: [
+              {
+                code: 'CONTRACT_INCOMPLETE',
+                fieldPath: 'upstream',
+                message: '请选择一个已发布场景。',
+                severity: 'error',
+              },
+            ],
+            readiness: 'blocked',
+            ruleVersion: 'nos.shot-contract.validation:v1',
+          },
+          planVersions: [],
+          projectId: project.projectId,
+          sceneRef: null,
+          sequenceVersions: [],
+          state: 'empty',
+          upstream: null,
+        });
+      }
+      throw new Error('Unexpected channel');
+    });
+
+    await expect(
+      bridge.production.getShotWorkspace({
+        projectId: project.projectId,
+        scriptSceneId: null,
+      }),
+    ).resolves.toMatchObject({ state: 'empty', upstream: null });
+    expect(electron.invoke).toHaveBeenCalledWith(PRODUCTION_GET_SHOT_WORKSPACE_CHANNEL, {
+      projectId: project.projectId,
+      scriptSceneId: null,
+    });
+    expect(typeof bridge.production.createShotPlan).toBe('function');
+    expect(typeof bridge.production.createShotSequence).toBe('function');
+    expect(typeof bridge.production.reorderShotSequence).toBe('function');
+    expect(typeof bridge.production.splitShot).toBe('function');
+    expect(typeof bridge.production.mergeShots).toBe('function');
     expect('invoke' in bridge.production).toBe(false);
   });
 

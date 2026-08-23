@@ -118,6 +118,12 @@ import {
   PRODUCTION_CREATE_SCENE_DRAMATIC_ANALYSIS_CHANNEL,
   PRODUCTION_CREATE_STAGING_PLAN_CHANNEL,
   PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL,
+  PRODUCTION_CREATE_SHOT_PLAN_CHANNEL,
+  PRODUCTION_CREATE_SHOT_SEQUENCE_CHANNEL,
+  PRODUCTION_REORDER_SHOT_SEQUENCE_CHANNEL,
+  PRODUCTION_SPLIT_SHOT_CHANNEL,
+  PRODUCTION_MERGE_SHOTS_CHANNEL,
+  PRODUCTION_GET_SHOT_WORKSPACE_CHANNEL,
   SYSTEM_GET_HEALTH_CHANNEL,
   projectCreateRequestSchema,
   projectCreateResponseSchema,
@@ -153,6 +159,18 @@ import {
   productionCreateStagingPlanResponseSchema,
   productionGetDirectingWorkspaceRequestSchema,
   productionGetDirectingWorkspaceResponseSchema,
+  productionCreateShotPlanRequestSchema,
+  productionCreateShotPlanResponseSchema,
+  productionCreateShotSequenceRequestSchema,
+  productionCreateShotSequenceResponseSchema,
+  productionReorderShotSequenceRequestSchema,
+  productionReorderShotSequenceResponseSchema,
+  productionSplitShotRequestSchema,
+  productionSplitShotResponseSchema,
+  productionMergeShotsRequestSchema,
+  productionMergeShotsResponseSchema,
+  productionGetShotWorkspaceRequestSchema,
+  productionGetShotWorkspaceResponseSchema,
   libraryEvaluateDirectingRulesRequestSchema,
   libraryEvaluateDirectingRulesResponseSchema,
   libraryGetDirectingKnowledgeCatalogRequestSchema,
@@ -239,6 +257,16 @@ import {
   type ProductionGetDirectingWorkspaceRequest,
   type SceneDramaticAnalysisVersion,
   type StagingPlanVersion,
+  type ProductionCreateShotPlanRequest,
+  type ProductionCreateShotSequenceRequest,
+  type ProductionReorderShotSequenceRequest,
+  type ProductionSplitShotRequest,
+  type ProductionMergeShotsRequest,
+  type ProductionGetShotWorkspaceRequest,
+  type ShotPlanVersion,
+  type ShotSequenceVersion,
+  type ShotStructureMutationResult,
+  type ShotWorkspace,
   type DirectingKnowledgeBindingCollection,
   type DirectingKnowledgeBindingVersion,
   type DirectingKnowledgeCatalog,
@@ -368,6 +396,16 @@ export interface NarrativeOSBridge {
     createStagingPlan(
       input: ProductionCreateStagingPlanRequest['payload'],
     ): Promise<StagingPlanVersion>;
+    createShotPlan(input: ProductionCreateShotPlanRequest['payload']): Promise<ShotPlanVersion>;
+    createShotSequence(
+      input: ProductionCreateShotSequenceRequest['payload'],
+    ): Promise<ShotSequenceVersion>;
+    reorderShotSequence(
+      input: ProductionReorderShotSequenceRequest['payload'],
+    ): Promise<ShotSequenceVersion>;
+    splitShot(input: ProductionSplitShotRequest['payload']): Promise<ShotStructureMutationResult>;
+    mergeShots(input: ProductionMergeShotsRequest['payload']): Promise<ShotStructureMutationResult>;
+    getShotWorkspace(input: ProductionGetShotWorkspaceRequest['payload']): Promise<ShotWorkspace>;
     getDirectingWorkspace(
       input: ProductionGetDirectingWorkspaceRequest['payload'],
     ): Promise<DirectingWorkspace>;
@@ -961,6 +999,66 @@ const bridge: NarrativeOSBridge = Object.freeze({
         payload,
       );
       const response = productionCreateStagingPlanResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    createShotPlan: async (
+      input: ProductionCreateShotPlanRequest['payload'],
+    ): Promise<ShotPlanVersion> => {
+      const payload = productionCreateShotPlanRequestSchema.shape.payload.parse(input);
+      const response = productionCreateShotPlanResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_CREATE_SHOT_PLAN_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    createShotSequence: async (
+      input: ProductionCreateShotSequenceRequest['payload'],
+    ): Promise<ShotSequenceVersion> => {
+      const payload = productionCreateShotSequenceRequestSchema.shape.payload.parse(input);
+      const response = productionCreateShotSequenceResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_CREATE_SHOT_SEQUENCE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    reorderShotSequence: async (
+      input: ProductionReorderShotSequenceRequest['payload'],
+    ): Promise<ShotSequenceVersion> => {
+      const payload = productionReorderShotSequenceRequestSchema.shape.payload.parse(input);
+      const response = productionReorderShotSequenceResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_REORDER_SHOT_SEQUENCE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    splitShot: async (
+      input: ProductionSplitShotRequest['payload'],
+    ): Promise<ShotStructureMutationResult> => {
+      const payload = productionSplitShotRequestSchema.shape.payload.parse(input);
+      const response = productionSplitShotResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_SPLIT_SHOT_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    mergeShots: async (
+      input: ProductionMergeShotsRequest['payload'],
+    ): Promise<ShotStructureMutationResult> => {
+      const payload = productionMergeShotsRequestSchema.shape.payload.parse(input);
+      const response = productionMergeShotsResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_MERGE_SHOTS_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getShotWorkspace: async (
+      input: ProductionGetShotWorkspaceRequest['payload'],
+    ): Promise<ShotWorkspace> => {
+      const payload = productionGetShotWorkspaceRequestSchema.shape.payload.parse(input);
+      const response = productionGetShotWorkspaceResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_GET_SHOT_WORKSPACE_CHANNEL, payload),
+      );
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },

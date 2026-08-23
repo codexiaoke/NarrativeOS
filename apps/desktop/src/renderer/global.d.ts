@@ -74,6 +74,16 @@ import type {
   ProductionGetDirectingWorkspaceRequest,
   SceneDramaticAnalysisVersion,
   StagingPlanVersion,
+  ProductionCreateShotPlanRequest,
+  ProductionCreateShotSequenceRequest,
+  ProductionReorderShotSequenceRequest,
+  ProductionSplitShotRequest,
+  ProductionMergeShotsRequest,
+  ProductionGetShotWorkspaceRequest,
+  ShotPlanVersion,
+  ShotSequenceVersion,
+  ShotStructureMutationResult,
+  ShotWorkspace,
   DirectingKnowledgeBindingCollection,
   DirectingKnowledgeBindingVersion,
   DirectingKnowledgeCatalog,
@@ -221,6 +231,22 @@ declare global {
         createStagingPlan(
           input: ProductionCreateStagingPlanRequest['payload'],
         ): Promise<StagingPlanVersion>;
+        createShotPlan(input: ProductionCreateShotPlanRequest['payload']): Promise<ShotPlanVersion>;
+        createShotSequence(
+          input: ProductionCreateShotSequenceRequest['payload'],
+        ): Promise<ShotSequenceVersion>;
+        reorderShotSequence(
+          input: ProductionReorderShotSequenceRequest['payload'],
+        ): Promise<ShotSequenceVersion>;
+        splitShot(
+          input: ProductionSplitShotRequest['payload'],
+        ): Promise<ShotStructureMutationResult>;
+        mergeShots(
+          input: ProductionMergeShotsRequest['payload'],
+        ): Promise<ShotStructureMutationResult>;
+        getShotWorkspace(
+          input: ProductionGetShotWorkspaceRequest['payload'],
+        ): Promise<ShotWorkspace>;
         getDirectingWorkspace(
           input: ProductionGetDirectingWorkspaceRequest['payload'],
         ): Promise<DirectingWorkspace>;
