@@ -146,3 +146,4 @@ export {
 } from './system-health';
 export * from './release';
 export * from './visual-classification';
+export * from './visual-bible';

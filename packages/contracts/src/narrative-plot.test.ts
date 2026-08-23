@@ -25,7 +25,7 @@ const ids = {
 };
 
 describe('Narrative plot contracts', () => {
-  it('builds a strict Protocol v11 PlotPlan publication request', () => {
+  it('builds a strict Protocol v12 PlotPlan publication request', () => {
     const request = createNarrativePublishPlotPlanRequest('10000000-0000-4000-8000-000000000015', {
       branchId: ids.branch,
       canonScopeId: ids.canon,
@@ -39,7 +39,7 @@ describe('Narrative plot contracts', () => {
     });
     expect(request).toMatchObject({
       operation: 'narrative.publishPlotPlanVersion',
-      protocolVersion: 11,
+      protocolVersion: 12,
       payload: {
         plan: {
           climaxContract: { primaryPlotThreadId: ids.thread },
@@ -72,7 +72,7 @@ describe('Narrative plot contracts', () => {
           storyBaselineId: ids.storyBaseline,
           unsafeJsonPatch: [],
         },
-        protocolVersion: 11,
+        protocolVersion: 12,
         requestId: '10000000-0000-4000-8000-000000000015',
       }).success,
     ).toBe(false);

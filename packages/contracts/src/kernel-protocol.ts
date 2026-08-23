@@ -100,6 +100,16 @@ import {
   productionSetVisualClassificationRequestSchema,
   productionSetVisualClassificationResponseSchema,
 } from './visual-classification';
+import {
+  productionGetVisualBibleRequestSchema,
+  productionGetVisualBibleResponseSchema,
+  productionPublishVisualBibleRequestSchema,
+  productionPublishVisualBibleResponseSchema,
+  productionRevokeVisualBibleRequestSchema,
+  productionRevokeVisualBibleResponseSchema,
+  productionSaveVisualBibleRequestSchema,
+  productionSaveVisualBibleResponseSchema,
+} from './visual-bible';
 
 export const kernelRequestSchema = z.union([
   systemHealthRequestSchema,
@@ -141,6 +151,10 @@ export const kernelRequestSchema = z.union([
   narrativeSetClassificationRequestSchema,
   productionSetVisualClassificationRequestSchema,
   productionGetVisualClassificationRequestSchema,
+  productionSaveVisualBibleRequestSchema,
+  productionPublishVisualBibleRequestSchema,
+  productionGetVisualBibleRequestSchema,
+  productionRevokeVisualBibleRequestSchema,
 ]);
 
 export const kernelResponseSchema = z.union([
@@ -183,6 +197,10 @@ export const kernelResponseSchema = z.union([
   narrativeSetClassificationResponseSchema,
   productionSetVisualClassificationResponseSchema,
   productionGetVisualClassificationResponseSchema,
+  productionSaveVisualBibleResponseSchema,
+  productionPublishVisualBibleResponseSchema,
+  productionGetVisualBibleResponseSchema,
+  productionRevokeVisualBibleResponseSchema,
 ]);
 
 export type KernelRequest = z.infer<typeof kernelRequestSchema>;
