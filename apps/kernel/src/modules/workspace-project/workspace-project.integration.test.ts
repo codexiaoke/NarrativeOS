@@ -27,6 +27,7 @@ describe('Workspace/Project persistence', () => {
     const workspaceRoot = await createTemporaryWorkspace();
     const idempotencyKey = randomUUID();
     const service = await createWorkspaceProjectService({ logger, workspaceRoot });
+    await expect(stat(path.join(workspaceRoot, 'projects', '.staging'))).resolves.toBeDefined();
 
     const created = await service.createProject({ idempotencyKey, name: '  星海计划  ' });
     const duplicate = await service.createProject({ idempotencyKey, name: '星海计划' });
@@ -87,6 +88,7 @@ describe('Workspace/Project persistence', () => {
     const workspaceRoot = await createTemporaryWorkspace();
     const service = await createWorkspaceProjectService({ logger, workspaceRoot });
     const projectsPath = path.join(workspaceRoot, 'projects');
+    await rm(projectsPath, { recursive: true });
     await writeFile(projectsPath, 'blocks the projects directory', 'utf8');
     const idempotencyKey = randomUUID();
 
@@ -97,10 +99,45 @@ describe('Workspace/Project persistence', () => {
     );
     await expect(service.listProjects(50)).resolves.toEqual([]);
 
+    const failedDatabase = new Database(path.join(workspaceRoot, 'workspace.sqlite'), {
+      readonly: true,
+    });
+    try {
+      const failedOutboxEvents = failedDatabase
+        .prepare("SELECT count(*) AS count FROM outbox WHERE event_type = 'ProjectCreationFailed'")
+        .get() as { readonly count: number };
+      expect(failedOutboxEvents.count).toBe(1);
+    } finally {
+      failedDatabase.close();
+    }
+
     await unlink(projectsPath);
     const recovered = await service.createProject({ idempotencyKey, name: '恢复测试' });
     await expect(service.listProjects(50)).resolves.toEqual([recovered]);
     await service.close();
+  });
+
+  it('reconciles a creating registry record when the completed package already exists', async () => {
+    const workspaceRoot = await createTemporaryWorkspace();
+    const service = await createWorkspaceProjectService({ logger, workspaceRoot });
+    const created = await service.createProject({
+      idempotencyKey: randomUUID(),
+      name: '启动恢复',
+    });
+    await service.close();
+
+    const database = new Database(path.join(workspaceRoot, 'workspace.sqlite'));
+    try {
+      database
+        .prepare("UPDATE projects SET state = 'creating' WHERE project_id = ?")
+        .run(created.projectId);
+    } finally {
+      database.close();
+    }
+
+    const restarted = await createWorkspaceProjectService({ logger, workspaceRoot });
+    await expect(restarted.listProjects(50)).resolves.toEqual([created]);
+    await restarted.close();
   });
 
   it('rejects a project registry path that escapes the trusted workspace root', async () => {

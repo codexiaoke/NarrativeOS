@@ -110,6 +110,7 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
       .where('workspace_id', '=', this.#workspaceId)
       .where('state', '=', 'active')
       .orderBy('created_at', 'desc')
+      .orderBy('project_id', 'asc')
       .limit(limit)
       .execute();
     return rows.map(mapProject);
@@ -158,7 +159,7 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
         'ProjectCreationFailed',
         occurredAt,
         { failureCode },
-        false,
+        true,
       );
     });
   }

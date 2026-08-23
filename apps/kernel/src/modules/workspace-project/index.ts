@@ -16,6 +16,7 @@ export async function createWorkspaceProjectService(options: {
   const requestedWorkspaceRoot = path.resolve(options.workspaceRoot);
   await mkdir(requestedWorkspaceRoot, { recursive: true });
   const workspaceRoot = await realpath(requestedWorkspaceRoot);
+  await mkdir(path.join(workspaceRoot, 'projects', '.staging'), { recursive: true });
   const now = new Date().toISOString();
   const repository = await SqliteWorkspaceRepository.open(
     path.join(workspaceRoot, 'workspace.sqlite'),
