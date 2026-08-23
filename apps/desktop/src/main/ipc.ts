@@ -36,8 +36,12 @@ import {
   createCreativeClassificationGetSnapshotRequest,
   createNarrativeErrorResponse,
   createNarrativeAssertStoryFactRequest,
+  createNarrativeCognitionErrorResponse,
+  createNarrativeCreatePropositionRequest,
   createNarrativeCreateStoryEntityRequest,
   createNarrativeEndStoryAssertionRequest,
+  createNarrativeGetAudienceDisclosureRequest,
+  createNarrativeGetCharacterKnowledgeRequest,
   createNarrativeGetWorldStateRequest,
   createNarrativeGraphErrorResponse,
   createNarrativeGetOntologyErrorResponse,
@@ -48,12 +52,20 @@ import {
   createNarrativeRegisterTargetRealizationRequest,
   createNarrativeRecordStoryEventRequest,
   createNarrativeSetClassificationRequest,
+  createNarrativeSetAudienceDisclosureStateRequest,
+  createNarrativeSetCharacterEpistemicStateRequest,
   NARRATIVE_ASSERT_STORY_FACT_CHANNEL,
   NARRATIVE_ASSERT_STORY_FACT_OPERATION,
+  NARRATIVE_CREATE_PROPOSITION_CHANNEL,
+  NARRATIVE_CREATE_PROPOSITION_OPERATION,
   NARRATIVE_CREATE_STORY_ENTITY_CHANNEL,
   NARRATIVE_CREATE_STORY_ENTITY_OPERATION,
   NARRATIVE_END_STORY_ASSERTION_CHANNEL,
   NARRATIVE_END_STORY_ASSERTION_OPERATION,
+  NARRATIVE_GET_AUDIENCE_DISCLOSURE_CHANNEL,
+  NARRATIVE_GET_AUDIENCE_DISCLOSURE_OPERATION,
+  NARRATIVE_GET_CHARACTER_KNOWLEDGE_CHANNEL,
+  NARRATIVE_GET_CHARACTER_KNOWLEDGE_OPERATION,
   NARRATIVE_GET_ONTOLOGY_CHANNEL,
   NARRATIVE_GET_ONTOLOGY_OPERATION,
   NARRATIVE_GET_OVERVIEW_CHANNEL,
@@ -70,6 +82,10 @@ import {
   NARRATIVE_RECORD_STORY_EVENT_OPERATION,
   NARRATIVE_SET_CLASSIFICATION_CHANNEL,
   NARRATIVE_SET_CLASSIFICATION_OPERATION,
+  NARRATIVE_SET_AUDIENCE_DISCLOSURE_STATE_CHANNEL,
+  NARRATIVE_SET_AUDIENCE_DISCLOSURE_STATE_OPERATION,
+  NARRATIVE_SET_CHARACTER_EPISTEMIC_STATE_CHANNEL,
+  NARRATIVE_SET_CHARACTER_EPISTEMIC_STATE_OPERATION,
   PROJECT_CREATE_CHANNEL,
   PROJECT_CREATE_OPERATION,
   PROJECT_LIST_CHANNEL,
@@ -95,10 +111,16 @@ import {
   projectOpenResponseSchema,
   narrativeAssertStoryFactRequestSchema,
   narrativeAssertStoryFactResponseSchema,
+  narrativeCreatePropositionRequestSchema,
+  narrativeCreatePropositionResponseSchema,
   narrativeCreateStoryEntityRequestSchema,
   narrativeCreateStoryEntityResponseSchema,
   narrativeEndStoryAssertionRequestSchema,
   narrativeEndStoryAssertionResponseSchema,
+  narrativeGetAudienceDisclosureRequestSchema,
+  narrativeGetAudienceDisclosureResponseSchema,
+  narrativeGetCharacterKnowledgeRequestSchema,
+  narrativeGetCharacterKnowledgeResponseSchema,
   narrativeGetOntologyRequestSchema,
   narrativeGetOntologyResponseSchema,
   narrativeGetOverviewRequestSchema,
@@ -115,6 +137,10 @@ import {
   narrativeRecordStoryEventResponseSchema,
   narrativeSetClassificationRequestSchema,
   narrativeSetClassificationResponseSchema,
+  narrativeSetAudienceDisclosureStateRequestSchema,
+  narrativeSetAudienceDisclosureStateResponseSchema,
+  narrativeSetCharacterEpistemicStateRequestSchema,
+  narrativeSetCharacterEpistemicStateResponseSchema,
   systemHealthResponseSchema,
   type ProjectCreateResponse,
   type ArtifactImportResponse,
@@ -130,6 +156,7 @@ import {
   type NarrativeResponse,
   type NarrativeGetOntologyResponse,
   type NarrativeGraphResponse,
+  type NarrativeCognitionResponse,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
@@ -240,6 +267,71 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     operation: NARRATIVE_GET_WORLD_STATE_OPERATION,
     payloadSchema: narrativeGetWorldStateRequestSchema.shape.payload,
     responseSchema: narrativeGetWorldStateResponseSchema,
+  });
+  registerNarrativeCognitionHandler({
+    channel: NARRATIVE_CREATE_PROPOSITION_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeCreatePropositionRequest(
+        requestId,
+        narrativeCreatePropositionRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_CREATE_PROPOSITION_OPERATION,
+    payloadSchema: narrativeCreatePropositionRequestSchema.shape.payload,
+    responseSchema: narrativeCreatePropositionResponseSchema,
+  });
+  registerNarrativeCognitionHandler({
+    channel: NARRATIVE_SET_CHARACTER_EPISTEMIC_STATE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeSetCharacterEpistemicStateRequest(
+        requestId,
+        narrativeSetCharacterEpistemicStateRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_SET_CHARACTER_EPISTEMIC_STATE_OPERATION,
+    payloadSchema: narrativeSetCharacterEpistemicStateRequestSchema.shape.payload,
+    responseSchema: narrativeSetCharacterEpistemicStateResponseSchema,
+  });
+  registerNarrativeCognitionHandler({
+    channel: NARRATIVE_SET_AUDIENCE_DISCLOSURE_STATE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeSetAudienceDisclosureStateRequest(
+        requestId,
+        narrativeSetAudienceDisclosureStateRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_SET_AUDIENCE_DISCLOSURE_STATE_OPERATION,
+    payloadSchema: narrativeSetAudienceDisclosureStateRequestSchema.shape.payload,
+    responseSchema: narrativeSetAudienceDisclosureStateResponseSchema,
+  });
+  registerNarrativeCognitionHandler({
+    channel: NARRATIVE_GET_CHARACTER_KNOWLEDGE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeGetCharacterKnowledgeRequest(
+        requestId,
+        narrativeGetCharacterKnowledgeRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_GET_CHARACTER_KNOWLEDGE_OPERATION,
+    payloadSchema: narrativeGetCharacterKnowledgeRequestSchema.shape.payload,
+    responseSchema: narrativeGetCharacterKnowledgeResponseSchema,
+  });
+  registerNarrativeCognitionHandler({
+    channel: NARRATIVE_GET_AUDIENCE_DISCLOSURE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeGetAudienceDisclosureRequest(
+        requestId,
+        narrativeGetAudienceDisclosureRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_GET_AUDIENCE_DISCLOSURE_OPERATION,
+    payloadSchema: narrativeGetAudienceDisclosureRequestSchema.shape.payload,
+    responseSchema: narrativeGetAudienceDisclosureResponseSchema,
   });
 
   ipcMain.handle(
@@ -602,7 +694,10 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     ipcMain.removeHandler(CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_ASSERT_STORY_FACT_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_CREATE_STORY_ENTITY_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_CREATE_PROPOSITION_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_END_STORY_ASSERTION_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_GET_AUDIENCE_DISCLOSURE_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_GET_CHARACTER_KNOWLEDGE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_GET_ONTOLOGY_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_GET_OVERVIEW_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_GET_WORLD_STATE_CHANNEL);
@@ -611,11 +706,55 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     ipcMain.removeHandler(NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_RECORD_STORY_EVENT_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_SET_CLASSIFICATION_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_SET_AUDIENCE_DISCLOSURE_STATE_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_SET_CHARACTER_EPISTEMIC_STATE_CHANNEL);
     ipcMain.removeHandler(PROJECT_CREATE_CHANNEL);
     ipcMain.removeHandler(PROJECT_LIST_CHANNEL);
     ipcMain.removeHandler(PROJECT_OPEN_CHANNEL);
     ipcMain.removeHandler(SYSTEM_GET_HEALTH_CHANNEL);
   };
+}
+
+function registerNarrativeCognitionHandler(options: {
+  readonly channel: string;
+  readonly createRequest: (
+    requestId: string,
+    payload: unknown,
+  ) => Parameters<KernelClient['request']>[0];
+  readonly kernelClient: KernelClient;
+  readonly logger: Logger;
+  readonly operation:
+    | typeof NARRATIVE_CREATE_PROPOSITION_OPERATION
+    | typeof NARRATIVE_GET_AUDIENCE_DISCLOSURE_OPERATION
+    | typeof NARRATIVE_GET_CHARACTER_KNOWLEDGE_OPERATION
+    | typeof NARRATIVE_SET_AUDIENCE_DISCLOSURE_STATE_OPERATION
+    | typeof NARRATIVE_SET_CHARACTER_EPISTEMIC_STATE_OPERATION;
+  readonly payloadSchema: { safeParse(payload: unknown): { readonly success: boolean } };
+  readonly responseSchema: { parse(response: unknown): NarrativeCognitionResponse };
+}): void {
+  ipcMain.handle(
+    options.channel,
+    async (_event, payload: unknown): Promise<NarrativeCognitionResponse> => {
+      const requestId = randomUUID();
+      if (!options.payloadSchema.safeParse(payload).success) {
+        return createNarrativeCognitionErrorResponse(
+          options.operation,
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await options.kernelClient.request(
+          options.createRequest(requestId, payload),
+        );
+        return options.responseSchema.parse(response);
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(options.logger, options.operation, protocolError, requestId);
+        return createNarrativeCognitionErrorResponse(options.operation, requestId, protocolError);
+      }
+    },
+  );
 }
 
 function registerNarrativeGraphHandler(options: {

@@ -6,13 +6,18 @@ import {
   createArtifactListRequest,
   createCreativeClassificationGetSnapshotRequest,
   createNarrativeAssertStoryFactRequest,
+  createNarrativeCreatePropositionRequest,
   createNarrativeCreateStoryEntityRequest,
+  createNarrativeGetAudienceDisclosureRequest,
+  createNarrativeGetCharacterKnowledgeRequest,
   createNarrativeGetOntologyRequest,
   createNarrativeGetOverviewRequest,
   createNarrativeGetWorldStateRequest,
   createNarrativeInitializeRequest,
   createNarrativeRegisterTargetRealizationRequest,
   createNarrativeSetClassificationRequest,
+  createNarrativeSetAudienceDisclosureStateRequest,
+  createNarrativeSetCharacterEpistemicStateRequest,
   createProjectCreateRequest,
   createProjectListRequest,
   createProjectOpenRequest,
@@ -25,9 +30,14 @@ import {
   narrativeGetOntologyResponseSchema,
   narrativeGetOverviewResponseSchema,
   narrativeAssertStoryFactResponseSchema,
+  narrativeCreatePropositionResponseSchema,
   narrativeCreateStoryEntityResponseSchema,
+  narrativeGetAudienceDisclosureResponseSchema,
+  narrativeGetCharacterKnowledgeResponseSchema,
   narrativeGetWorldStateResponseSchema,
   narrativeInitializeResponseSchema,
+  narrativeSetAudienceDisclosureStateResponseSchema,
+  narrativeSetCharacterEpistemicStateResponseSchema,
   narrativeRegisterTargetRealizationResponseSchema,
   narrativeSetClassificationResponseSchema,
   CORE_CREATIVE_VOCABULARY_RELEASE_ID,
@@ -336,6 +346,117 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     throw new Error('Temporal world-state smoke query failed.');
   }
 
+  const propositionResponse = narrativeCreatePropositionResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativeCreatePropositionRequest(randomUUID(), {
+        canonicalExpression: 'Smoke Character is at Smoke Location',
+        canonScopeId: narrativeInitializeResponse.result.targetCanon.canonScopeId,
+        claim: {
+          object: {
+            kind: 'entity',
+            storyEntityId: locationResponse.result.changedEntity.storyEntityId,
+          },
+          predicateDefinitionId: 'nos.rel.located_at',
+          predicateKind: 'relation',
+          subject: {
+            kind: 'entity',
+            storyEntityId: characterResponse.result.changedEntity.storyEntityId,
+          },
+        },
+        evidence: [{ kind: 'author_decision', note: 'Packaged cognition smoke evidence.' }],
+        expectedStoryBaselineId: assertionResponse.result.baseline.storyBaselineId,
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        reason: 'Packaged smoke test creates a Proposition without changing World Truth.',
+      }),
+    ),
+  );
+  if (!propositionResponse.ok || propositionResponse.result.changedProposition === null) {
+    throw new Error('Proposition smoke command failed.');
+  }
+  const propositionId = propositionResponse.result.changedProposition.propositionId;
+  const epistemicResponse = narrativeSetCharacterEpistemicStateResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativeSetCharacterEpistemicStateRequest(randomUUID(), {
+        branchId: graphContext.mainBranchId,
+        canonScopeId: narrativeInitializeResponse.result.targetCanon.canonScopeId,
+        cause: { kind: 'author_decision', note: 'Packaged smoke cognition design.' },
+        confidence: 0.7,
+        evidence: [{ kind: 'author_decision', note: 'Packaged epistemic smoke evidence.' }],
+        expectedStoryBaselineId: propositionResponse.result.baseline.storyBaselineId,
+        holderCharacterId: characterResponse.result.changedEntity.storyEntityId,
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        propositionId,
+        realityFrameId: graphContext.mainRealityFrameId,
+        reason: 'Packaged smoke test confirms a character stance.',
+        stance: 'misinformed',
+        supersedesEpistemicStateId: null,
+        worldRange: { endOrdinal: null, startOrdinal: 0 },
+      }),
+    ),
+  );
+  if (!epistemicResponse.ok) throw new Error('Character epistemic smoke command failed.');
+  const disclosureResponse = narrativeSetAudienceDisclosureStateResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativeSetAudienceDisclosureStateRequest(randomUUID(), {
+        audienceScope: 'general',
+        branchId: graphContext.mainBranchId,
+        canonScopeId: narrativeInitializeResponse.result.targetCanon.canonScopeId,
+        disclosureState: 'hidden',
+        discourseRange: { endOrdinal: null, startOrdinal: 0 },
+        evidence: [{ kind: 'author_decision', note: 'Packaged disclosure smoke evidence.' }],
+        expectedStoryBaselineId: epistemicResponse.result.baseline.storyBaselineId,
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        propositionId,
+        realityFrameId: graphContext.mainRealityFrameId,
+        reason: 'Packaged smoke test confirms audience disclosure independently.',
+        source: { kind: 'author_decision', note: 'Packaged smoke disclosure design.' },
+        supersedesDisclosureStateId: null,
+      }),
+    ),
+  );
+  if (!disclosureResponse.ok) throw new Error('Audience disclosure smoke command failed.');
+  const knowledgeResponse = narrativeGetCharacterKnowledgeResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativeGetCharacterKnowledgeRequest(randomUUID(), {
+        branchId: graphContext.mainBranchId,
+        canonScopeId: narrativeInitializeResponse.result.targetCanon.canonScopeId,
+        characterIds: [characterResponse.result.changedEntity.storyEntityId],
+        projectId: projectResponse.result.projectId,
+        propositionIds: [propositionId],
+        realityFrameId: graphContext.mainRealityFrameId,
+        reviewScope: 'accepted',
+        storyBaselineId: disclosureResponse.result.baseline.storyBaselineId,
+        worldOrdinal: 0,
+      }),
+    ),
+  );
+  const disclosureQueryResponse = narrativeGetAudienceDisclosureResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativeGetAudienceDisclosureRequest(randomUUID(), {
+        audienceScope: 'general',
+        branchId: graphContext.mainBranchId,
+        canonScopeId: narrativeInitializeResponse.result.targetCanon.canonScopeId,
+        discourseOrdinal: 0,
+        projectId: projectResponse.result.projectId,
+        propositionIds: [propositionId],
+        realityFrameId: graphContext.mainRealityFrameId,
+        reviewScope: 'accepted',
+        storyBaselineId: disclosureResponse.result.baseline.storyBaselineId,
+      }),
+    ),
+  );
+  if (
+    !knowledgeResponse.ok ||
+    !disclosureQueryResponse.ok ||
+    knowledgeResponse.result.states[0]?.stance !== 'misinformed' ||
+    disclosureQueryResponse.result.states[0]?.disclosureState !== 'hidden'
+  ) {
+    throw new Error('Independent cognition smoke query failed.');
+  }
+
   const realizationResponse = narrativeRegisterTargetRealizationResponseSchema.parse(
     await runtime.client.request(
       createNarrativeRegisterTargetRealizationRequest(randomUUID(), {
@@ -412,6 +533,8 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     narrativeRealizationCount: narrativeOverviewResponse.result.realizations.length,
     storyAssertionCount: worldStateResponse.result.assertions.length,
     storyEntityCount: worldStateResponse.result.entities.length,
+    characterKnowledgeCount: knowledgeResponse.result.states.length,
+    audienceDisclosureCount: disclosureQueryResponse.result.states.length,
     ontologyFieldCount: ontologyResponse.result.release.fields.length,
     ontologyRelationCount: ontologyResponse.result.release.relations.length,
     ontologyTypeCount: ontologyResponse.result.release.types.length,

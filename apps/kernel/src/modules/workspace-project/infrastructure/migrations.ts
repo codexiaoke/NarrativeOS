@@ -5,6 +5,7 @@ import type Database from 'better-sqlite3';
 import { createCoreCreativeVocabularySeedSql } from '../../../platform/creative-classification/core-vocabulary';
 import { createCoreNarrativeOntologySeedSql } from '../../../platform/narrative-ontology/core-ontology';
 import { TEMPORAL_NARRATIVE_GRAPH_MIGRATION_SQL } from './temporal-graph-migration';
+import { EPISTEMIC_DISCLOSURE_MIGRATION_SQL } from './epistemic-disclosure-migration';
 
 interface SqlMigration {
   readonly id: string;
@@ -1126,6 +1127,10 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0009_project_temporal_narrative_graph',
     sql: TEMPORAL_NARRATIVE_GRAPH_MIGRATION_SQL,
   },
+  {
+    id: '0010_project_epistemic_disclosure',
+    sql: EPISTEMIC_DISCLOSURE_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -1141,6 +1146,7 @@ export const PROJECT_DELIVERY_CLASSIFICATION_MIGRATION_ID = '0007_project_delive
 export const PROJECT_NARRATIVE_ONTOLOGY_MIGRATION_ID = '0008_project_narrative_ontology_release';
 export const PROJECT_TEMPORAL_NARRATIVE_GRAPH_MIGRATION_ID =
   '0009_project_temporal_narrative_graph';
+export const PROJECT_EPISTEMIC_DISCLOSURE_MIGRATION_ID = '0010_project_epistemic_disclosure';
 
 export function migrateWorkspaceDatabase(database: Database.Database): void {
   applyMigrations(database, WORKSPACE_MIGRATIONS);

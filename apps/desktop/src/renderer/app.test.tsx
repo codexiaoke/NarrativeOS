@@ -790,8 +790,27 @@ function installBridge(options: {
   };
   const narrative = {
     assertStoryFact: vi.fn(),
+    createProposition: vi.fn(),
     createStoryEntity: vi.fn(),
     endStoryAssertion: vi.fn(),
+    getAudienceDisclosure: vi.fn().mockResolvedValue({
+      baseline: emptyWorldState.baseline,
+      conflicts: [],
+      cursor: {
+        audienceScope: 'general',
+        branchId: emptyWorldState.baseline.mainBranchId,
+        canonScopeId: emptyWorldState.baseline.canonScopeId,
+        discourseOrdinal: 0,
+        projectId: project.projectId,
+        propositionIds: [],
+        realityFrameId: emptyWorldState.baseline.mainRealityFrameId,
+        reviewScope: 'accepted',
+        storyBaselineId: emptyWorldState.baseline.storyBaselineId,
+      },
+      propositions: [],
+      states: [],
+    }),
+    getCharacterKnowledge: vi.fn(),
     getOntology: vi
       .fn<(projectId: string) => Promise<NarrativeOntologySnapshot>>()
       .mockResolvedValue({ projectId: project.projectId, state: 'not_initialized' }),
@@ -801,6 +820,8 @@ function installBridge(options: {
     registerSourceDocument: vi.fn(),
     registerTargetRealization: vi.fn(),
     recordStoryEvent: vi.fn(),
+    setAudienceDisclosureState: vi.fn(),
+    setCharacterEpistemicState: vi.fn(),
     setClassification: vi.fn(),
   };
   const creativeClassification = {

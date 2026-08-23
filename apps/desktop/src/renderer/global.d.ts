@@ -1,12 +1,18 @@
 import type {
   ArtifactListState,
   ArtifactRecord,
+  AudienceDisclosureSnapshot,
+  CharacterKnowledgeSnapshot,
+  CognitionMutationResult,
   CreativeClassificationSnapshot,
   FileGrant,
   NarrativeInitializeRequest,
+  NarrativeCreatePropositionRequest,
   NarrativeAssertStoryFactRequest,
   NarrativeCreateStoryEntityRequest,
   NarrativeEndStoryAssertionRequest,
+  NarrativeGetAudienceDisclosureRequest,
+  NarrativeGetCharacterKnowledgeRequest,
   NarrativeGetWorldStateRequest,
   NarrativeOntologySnapshot,
   NarrativeOverview,
@@ -14,6 +20,8 @@ import type {
   NarrativeRegisterTargetRealizationRequest,
   NarrativeRecordStoryEventRequest,
   NarrativeSetClassificationRequest,
+  NarrativeSetAudienceDisclosureStateRequest,
+  NarrativeSetCharacterEpistemicStateRequest,
   NarrativeClassificationVersion,
   ProjectCreateRequest,
   ProjectDetails,
@@ -55,10 +63,19 @@ declare global {
         createStoryEntity(
           input: NarrativeCreateStoryEntityRequest['payload'],
         ): Promise<StoryFactMutationResult>;
+        createProposition(
+          input: NarrativeCreatePropositionRequest['payload'],
+        ): Promise<CognitionMutationResult>;
         endStoryAssertion(
           input: NarrativeEndStoryAssertionRequest['payload'],
         ): Promise<StoryFactMutationResult>;
         getOntology(projectId: string): Promise<NarrativeOntologySnapshot>;
+        getAudienceDisclosure(
+          input: NarrativeGetAudienceDisclosureRequest['payload'],
+        ): Promise<AudienceDisclosureSnapshot>;
+        getCharacterKnowledge(
+          input: NarrativeGetCharacterKnowledgeRequest['payload'],
+        ): Promise<CharacterKnowledgeSnapshot>;
         getOverview(projectId: string): Promise<NarrativeOverview | null>;
         getWorldState(input: NarrativeGetWorldStateRequest['payload']): Promise<WorldStateSnapshot>;
         initialize(input: NarrativeInitializeRequest['payload']): Promise<NarrativeOverview>;
@@ -74,6 +91,12 @@ declare global {
         setClassification(
           input: NarrativeSetClassificationRequest['payload'],
         ): Promise<NarrativeClassificationVersion>;
+        setAudienceDisclosureState(
+          input: NarrativeSetAudienceDisclosureStateRequest['payload'],
+        ): Promise<CognitionMutationResult>;
+        setCharacterEpistemicState(
+          input: NarrativeSetCharacterEpistemicStateRequest['payload'],
+        ): Promise<CognitionMutationResult>;
       };
       readonly projects: {
         create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;

@@ -109,7 +109,7 @@ export const storyEvidenceSchema = z.discriminatedUnion('kind', [
     })
     .strict(),
 ]);
-const storyEvidenceInputSchema = z.discriminatedUnion('kind', [
+export const storyEvidenceInputSchema = z.discriminatedUnion('kind', [
   z
     .object({ kind: z.literal('author_decision'), note: z.string().trim().min(1).max(500) })
     .strict(),
@@ -426,6 +426,7 @@ export type NarrativeEndStoryAssertionRequest = z.infer<
 >;
 export type NarrativeGetWorldStateRequest = z.infer<typeof narrativeGetWorldStateRequestSchema>;
 export type StoryEntityVersion = z.infer<typeof storyEntityVersionSchema>;
+export type StoryEvidenceInput = z.infer<typeof storyEvidenceInputSchema>;
 export type StoryEventVersion = z.infer<typeof storyEventVersionSchema>;
 export type StoryAssertion = z.infer<typeof storyAssertionSchema>;
 export type StoryGraphBaseline = z.infer<typeof storyGraphBaselineSchema>;

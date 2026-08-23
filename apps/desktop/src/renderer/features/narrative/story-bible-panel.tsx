@@ -8,6 +8,8 @@ import type {
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
 
+import { CognitionPanel } from './cognition-panel';
+
 interface StoryBiblePanelProps {
   readonly overview: NarrativeOverview;
   readonly projectId: string;
@@ -373,6 +375,12 @@ export function StoryBiblePanel({ overview, projectId }: StoryBiblePanelProps) {
           </article>
         ))}
       </div>
+      <CognitionPanel
+        baseline={baseline}
+        entities={entities}
+        onBaselineChange={setBaseline}
+        projectId={projectId}
+      />
     </section>
   );
 }

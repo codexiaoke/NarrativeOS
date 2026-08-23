@@ -1,6 +1,34 @@
 import type Database from 'better-sqlite3';
 
+export function dropEpistemicDisclosureSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_propositions'",
+    )
+    .get();
+  if (present === undefined) return;
+  database.exec(`
+    DROP TABLE narrative_cognition_outbox;
+    DROP TABLE narrative_cognition_audit_log;
+    DROP TABLE narrative_cognition_commands;
+    DROP TABLE story_baseline_disclosure_terminations;
+    DROP TABLE story_baseline_disclosure_states;
+    DROP TABLE story_baseline_epistemic_terminations;
+    DROP TABLE story_baseline_epistemic_states;
+    DROP TABLE story_baseline_proposition_versions;
+    DROP TABLE narrative_cognition_evidence;
+    DROP TABLE narrative_disclosure_state_terminations;
+    DROP TABLE narrative_audience_disclosure_states;
+    DROP TABLE narrative_epistemic_state_terminations;
+    DROP TABLE narrative_character_epistemic_states;
+    DROP TABLE narrative_proposition_versions;
+    DROP TABLE narrative_propositions;
+    DELETE FROM schema_migrations WHERE migration_id = '0010_project_epistemic_disclosure';
+  `);
+}
+
 export function dropTemporalNarrativeGraphSchema(database: Database.Database): void {
+  dropEpistemicDisclosureSchema(database);
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'story_graph_baselines'",

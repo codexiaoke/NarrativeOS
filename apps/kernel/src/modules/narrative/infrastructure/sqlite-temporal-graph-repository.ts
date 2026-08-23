@@ -140,7 +140,7 @@ export class SqliteTemporalGraphRepository {
     database.pragma('busy_timeout = 5000');
     const migration = database
       .prepare('SELECT 1 AS present FROM schema_migrations WHERE migration_id = ?')
-      .get('0009_project_temporal_narrative_graph');
+      .get('0010_project_epistemic_disclosure');
     if (migration === undefined) {
       database.close();
       throw new NarrativeError('DEPENDENCY_ERROR', 'Temporal Narrative Graph is unavailable.');
@@ -646,6 +646,11 @@ export class SqliteTemporalGraphRepository {
       'story_baseline_event_versions',
       'story_baseline_assertions',
       'story_baseline_assertion_terminations',
+      'story_baseline_proposition_versions',
+      'story_baseline_epistemic_states',
+      'story_baseline_epistemic_terminations',
+      'story_baseline_disclosure_states',
+      'story_baseline_disclosure_terminations',
     ]) {
       const columns = this.#membershipColumns(table);
       this.#database
@@ -671,7 +676,15 @@ export class SqliteTemporalGraphRepository {
       return ['story_event_id', 'story_event_version_id'];
     }
     if (table === 'story_baseline_assertions') return ['assertion_id'];
-    return ['assertion_termination_id'];
+    if (table === 'story_baseline_assertion_terminations') {
+      return ['assertion_termination_id'];
+    }
+    if (table === 'story_baseline_proposition_versions') {
+      return ['proposition_id', 'proposition_version_id'];
+    }
+    if (table === 'story_baseline_epistemic_states') return ['epistemic_state_id'];
+    if (table === 'story_baseline_disclosure_states') return ['disclosure_state_id'];
+    return ['termination_id'];
   }
 
   #recordMutation(

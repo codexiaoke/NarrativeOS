@@ -8,8 +8,11 @@ import {
   ARTIFACT_TRASH_CHANNEL,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL,
   NARRATIVE_ASSERT_STORY_FACT_CHANNEL,
+  NARRATIVE_CREATE_PROPOSITION_CHANNEL,
   NARRATIVE_CREATE_STORY_ENTITY_CHANNEL,
   NARRATIVE_END_STORY_ASSERTION_CHANNEL,
+  NARRATIVE_GET_AUDIENCE_DISCLOSURE_CHANNEL,
+  NARRATIVE_GET_CHARACTER_KNOWLEDGE_CHANNEL,
   NARRATIVE_GET_ONTOLOGY_CHANNEL,
   NARRATIVE_GET_OVERVIEW_CHANNEL,
   NARRATIVE_GET_WORLD_STATE_CHANNEL,
@@ -18,6 +21,8 @@ import {
   NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL,
   NARRATIVE_RECORD_STORY_EVENT_CHANNEL,
   NARRATIVE_SET_CLASSIFICATION_CHANNEL,
+  NARRATIVE_SET_AUDIENCE_DISCLOSURE_STATE_CHANNEL,
+  NARRATIVE_SET_CHARACTER_EPISTEMIC_STATE_CHANNEL,
   artifactImportIpcPayloadSchema,
   artifactImportResponseSchema,
   artifactListRequestSchema,
@@ -31,10 +36,16 @@ import {
   creativeClassificationGetSnapshotResponseSchema,
   narrativeAssertStoryFactRequestSchema,
   narrativeAssertStoryFactResponseSchema,
+  narrativeCreatePropositionRequestSchema,
+  narrativeCreatePropositionResponseSchema,
   narrativeCreateStoryEntityRequestSchema,
   narrativeCreateStoryEntityResponseSchema,
   narrativeEndStoryAssertionRequestSchema,
   narrativeEndStoryAssertionResponseSchema,
+  narrativeGetAudienceDisclosureRequestSchema,
+  narrativeGetAudienceDisclosureResponseSchema,
+  narrativeGetCharacterKnowledgeRequestSchema,
+  narrativeGetCharacterKnowledgeResponseSchema,
   narrativeGetOntologyRequestSchema,
   narrativeGetOntologyResponseSchema,
   narrativeGetOverviewRequestSchema,
@@ -51,6 +62,10 @@ import {
   narrativeRecordStoryEventResponseSchema,
   narrativeSetClassificationRequestSchema,
   narrativeSetClassificationResponseSchema,
+  narrativeSetAudienceDisclosureStateRequestSchema,
+  narrativeSetAudienceDisclosureStateResponseSchema,
+  narrativeSetCharacterEpistemicStateRequestSchema,
+  narrativeSetCharacterEpistemicStateResponseSchema,
   PROJECT_CREATE_CHANNEL,
   PROJECT_LIST_CHANNEL,
   PROJECT_OPEN_CHANNEL,
@@ -67,9 +82,12 @@ import {
   type CreativeClassificationSnapshot,
   type FileGrant,
   type NarrativeInitializeRequest,
+  type NarrativeCreatePropositionRequest,
   type NarrativeAssertStoryFactRequest,
   type NarrativeCreateStoryEntityRequest,
   type NarrativeEndStoryAssertionRequest,
+  type NarrativeGetAudienceDisclosureRequest,
+  type NarrativeGetCharacterKnowledgeRequest,
   type NarrativeGetWorldStateRequest,
   type NarrativeOntologySnapshot,
   type NarrativeOverview,
@@ -77,12 +95,17 @@ import {
   type NarrativeRegisterTargetRealizationRequest,
   type NarrativeRecordStoryEventRequest,
   type NarrativeSetClassificationRequest,
+  type NarrativeSetAudienceDisclosureStateRequest,
+  type NarrativeSetCharacterEpistemicStateRequest,
   type NarrativeClassificationVersion,
   type ProjectCreateRequest,
   type ProjectDetails,
   type ProjectSummary,
   type SystemHealthResult,
   type StoryFactMutationResult,
+  type AudienceDisclosureSnapshot,
+  type CharacterKnowledgeSnapshot,
+  type CognitionMutationResult,
   type WorldStateSnapshot,
 } from '@narrativeos/contracts';
 
@@ -104,10 +127,19 @@ export interface NarrativeOSBridge {
     createStoryEntity(
       input: NarrativeCreateStoryEntityRequest['payload'],
     ): Promise<StoryFactMutationResult>;
+    createProposition(
+      input: NarrativeCreatePropositionRequest['payload'],
+    ): Promise<CognitionMutationResult>;
     endStoryAssertion(
       input: NarrativeEndStoryAssertionRequest['payload'],
     ): Promise<StoryFactMutationResult>;
     getOntology(projectId: string): Promise<NarrativeOntologySnapshot>;
+    getAudienceDisclosure(
+      input: NarrativeGetAudienceDisclosureRequest['payload'],
+    ): Promise<AudienceDisclosureSnapshot>;
+    getCharacterKnowledge(
+      input: NarrativeGetCharacterKnowledgeRequest['payload'],
+    ): Promise<CharacterKnowledgeSnapshot>;
     getOverview(projectId: string): Promise<NarrativeOverview | null>;
     getWorldState(input: NarrativeGetWorldStateRequest['payload']): Promise<WorldStateSnapshot>;
     initialize(input: NarrativeInitializeRequest['payload']): Promise<NarrativeOverview>;
@@ -123,6 +155,12 @@ export interface NarrativeOSBridge {
     setClassification(
       input: NarrativeSetClassificationRequest['payload'],
     ): Promise<NarrativeClassificationVersion>;
+    setAudienceDisclosureState(
+      input: NarrativeSetAudienceDisclosureStateRequest['payload'],
+    ): Promise<CognitionMutationResult>;
+    setCharacterEpistemicState(
+      input: NarrativeSetCharacterEpistemicStateRequest['payload'],
+    ): Promise<CognitionMutationResult>;
   };
   readonly projects: {
     create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;
@@ -241,6 +279,18 @@ const bridge: NarrativeOSBridge = Object.freeze({
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },
+    createProposition: async (
+      input: NarrativeCreatePropositionRequest['payload'],
+    ): Promise<CognitionMutationResult> => {
+      const payload = narrativeCreatePropositionRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_CREATE_PROPOSITION_CHANNEL,
+        payload,
+      );
+      const response = narrativeCreatePropositionResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
     endStoryAssertion: async (
       input: NarrativeEndStoryAssertionRequest['payload'],
     ): Promise<StoryFactMutationResult> => {
@@ -260,6 +310,30 @@ const bridge: NarrativeOSBridge = Object.freeze({
         payload,
       );
       const response = narrativeGetOntologyResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getAudienceDisclosure: async (
+      input: NarrativeGetAudienceDisclosureRequest['payload'],
+    ): Promise<AudienceDisclosureSnapshot> => {
+      const payload = narrativeGetAudienceDisclosureRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_GET_AUDIENCE_DISCLOSURE_CHANNEL,
+        payload,
+      );
+      const response = narrativeGetAudienceDisclosureResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getCharacterKnowledge: async (
+      input: NarrativeGetCharacterKnowledgeRequest['payload'],
+    ): Promise<CharacterKnowledgeSnapshot> => {
+      const payload = narrativeGetCharacterKnowledgeRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_GET_CHARACTER_KNOWLEDGE_CHANNEL,
+        payload,
+      );
+      const response = narrativeGetCharacterKnowledgeResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },
@@ -339,6 +413,30 @@ const bridge: NarrativeOSBridge = Object.freeze({
         payload,
       );
       const response = narrativeSetClassificationResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    setAudienceDisclosureState: async (
+      input: NarrativeSetAudienceDisclosureStateRequest['payload'],
+    ): Promise<CognitionMutationResult> => {
+      const payload = narrativeSetAudienceDisclosureStateRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_SET_AUDIENCE_DISCLOSURE_STATE_CHANNEL,
+        payload,
+      );
+      const response = narrativeSetAudienceDisclosureStateResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    setCharacterEpistemicState: async (
+      input: NarrativeSetCharacterEpistemicStateRequest['payload'],
+    ): Promise<CognitionMutationResult> => {
+      const payload = narrativeSetCharacterEpistemicStateRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_SET_CHARACTER_EPISTEMIC_STATE_CHANNEL,
+        payload,
+      );
+      const response = narrativeSetCharacterEpistemicStateResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },

@@ -1862,8 +1862,25 @@ dd {
   font-size: var(--nos-font-size-12);
 }
 
+.cognition-panel {
+  margin-top: 18px;
+}
+
+.cognition-panel__editors {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.cognition-panel__query {
+  grid-template-columns: minmax(160px, 1fr) minmax(160px, 1fr) auto;
+}
+
+.cognition-panel__state {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 @media (max-width: 880px) {
   .story-bible__editors,
+  .cognition-panel__editors,
   .story-bible__state {
     grid-template-columns: 1fr;
   }

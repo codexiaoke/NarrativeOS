@@ -6,9 +6,12 @@ import {
   ARTIFACT_RESTORE_OPERATION,
   ARTIFACT_TRASH_OPERATION,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_OPERATION,
+  NARRATIVE_CREATE_PROPOSITION_OPERATION,
   NARRATIVE_ASSERT_STORY_FACT_OPERATION,
   NARRATIVE_CREATE_STORY_ENTITY_OPERATION,
   NARRATIVE_END_STORY_ASSERTION_OPERATION,
+  NARRATIVE_GET_AUDIENCE_DISCLOSURE_OPERATION,
+  NARRATIVE_GET_CHARACTER_KNOWLEDGE_OPERATION,
   NARRATIVE_GET_ONTOLOGY_OPERATION,
   NARRATIVE_GET_OVERVIEW_OPERATION,
   NARRATIVE_GET_WORLD_STATE_OPERATION,
@@ -17,6 +20,8 @@ import {
   NARRATIVE_REGISTER_TARGET_REALIZATION_OPERATION,
   NARRATIVE_RECORD_STORY_EVENT_OPERATION,
   NARRATIVE_SET_CLASSIFICATION_OPERATION,
+  NARRATIVE_SET_AUDIENCE_DISCLOSURE_STATE_OPERATION,
+  NARRATIVE_SET_CHARACTER_EPISTEMIC_STATE_OPERATION,
   PROJECT_CREATE_OPERATION,
   PROJECT_LIST_OPERATION,
   PROJECT_OPEN_OPERATION,
@@ -26,9 +31,12 @@ import {
   artifactRestoreRequestSchema,
   artifactTrashRequestSchema,
   creativeClassificationGetSnapshotRequestSchema,
+  narrativeCreatePropositionRequestSchema,
   narrativeAssertStoryFactRequestSchema,
   narrativeCreateStoryEntityRequestSchema,
   narrativeEndStoryAssertionRequestSchema,
+  narrativeGetAudienceDisclosureRequestSchema,
+  narrativeGetCharacterKnowledgeRequestSchema,
   narrativeGetOntologyRequestSchema,
   narrativeGetOverviewRequestSchema,
   narrativeGetWorldStateRequestSchema,
@@ -37,6 +45,8 @@ import {
   narrativeRegisterTargetRealizationRequestSchema,
   narrativeRecordStoryEventRequestSchema,
   narrativeSetClassificationRequestSchema,
+  narrativeSetAudienceDisclosureStateRequestSchema,
+  narrativeSetCharacterEpistemicStateRequestSchema,
   projectCreateRequestSchema,
   projectListRequestSchema,
   projectOpenRequestSchema,
@@ -56,6 +66,7 @@ import { createWorkspaceProjectService, WorkspaceProjectError } from './modules/
 import { ArtifactError, createArtifactService } from './modules/artifact';
 import {
   NarrativeError,
+  createNarrativeCognitionService,
   createNarrativeService,
   createTemporalNarrativeGraphService,
 } from './modules/narrative';
@@ -88,6 +99,10 @@ export async function createKernelService(options: {
     projectScopes: workspaceProjects,
   });
   const narrativeGraph = createTemporalNarrativeGraphService({
+    logger: options.logger,
+    projectScopes: workspaceProjects,
+  });
+  const narrativeCognition = createNarrativeCognitionService({
     logger: options.logger,
     projectScopes: workspaceProjects,
   });
@@ -155,6 +170,31 @@ export async function createKernelService(options: {
   queryBus.register(NARRATIVE_GET_WORLD_STATE_OPERATION, async (payload) => {
     return narrativeGraph.getWorldState(
       narrativeGetWorldStateRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(NARRATIVE_CREATE_PROPOSITION_OPERATION, async (payload) => {
+    return narrativeCognition.createProposition(
+      narrativeCreatePropositionRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(NARRATIVE_SET_CHARACTER_EPISTEMIC_STATE_OPERATION, async (payload) => {
+    return narrativeCognition.setCharacterEpistemicState(
+      narrativeSetCharacterEpistemicStateRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(NARRATIVE_SET_AUDIENCE_DISCLOSURE_STATE_OPERATION, async (payload) => {
+    return narrativeCognition.setAudienceDisclosureState(
+      narrativeSetAudienceDisclosureStateRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(NARRATIVE_GET_CHARACTER_KNOWLEDGE_OPERATION, async (payload) => {
+    return narrativeCognition.getCharacterKnowledge(
+      narrativeGetCharacterKnowledgeRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(NARRATIVE_GET_AUDIENCE_DISCLOSURE_OPERATION, async (payload) => {
+    return narrativeCognition.getAudienceDisclosure(
+      narrativeGetAudienceDisclosureRequestSchema.shape.payload.parse(payload),
     );
   });
   commandBus.register(NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION, async (payload) => {
@@ -277,6 +317,9 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === NARRATIVE_RECORD_STORY_EVENT_OPERATION ||
     operation === NARRATIVE_ASSERT_STORY_FACT_OPERATION ||
     operation === NARRATIVE_END_STORY_ASSERTION_OPERATION ||
+    operation === NARRATIVE_CREATE_PROPOSITION_OPERATION ||
+    operation === NARRATIVE_SET_CHARACTER_EPISTEMIC_STATE_OPERATION ||
+    operation === NARRATIVE_SET_AUDIENCE_DISCLOSURE_STATE_OPERATION ||
     operation === NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION ||
     operation === NARRATIVE_REGISTER_TARGET_REALIZATION_OPERATION ||
     operation === NARRATIVE_SET_CLASSIFICATION_OPERATION
