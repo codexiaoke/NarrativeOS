@@ -36,14 +36,14 @@ const deliveryPayload = {
 };
 
 describe('Delivery Brief and Script Release contracts', () => {
-  it('builds a strict Protocol v10 Delivery Brief request with rational frame rate and budget', () => {
+  it('builds a strict Protocol v11 Delivery Brief request with rational frame rate and budget', () => {
     expect(createProjectPublishDeliveryBriefRequest(id(1), deliveryPayload)).toMatchObject({
       operation: 'project.publishDeliveryBriefRelease',
       payload: {
         budget: { currency: 'CNY', maximumCostMinorUnits: 20_000 },
         deliverySpecification: { frameRate: { denominator: 1_001, numerator: 24_000 } },
       },
-      protocolVersion: 10,
+      protocolVersion: 11,
     });
   });
 
@@ -82,7 +82,7 @@ describe('Delivery Brief and Script Release contracts', () => {
     });
     expect(request).toMatchObject({
       operation: 'narrative.publishScriptRelease',
-      protocolVersion: 10,
+      protocolVersion: 11,
     });
     expect(
       narrativePublishScriptReleaseRequestSchema.safeParse({

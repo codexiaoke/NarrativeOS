@@ -7,6 +7,7 @@ import {
   NARRATIVE_PUBLISH_PLOT_PLAN_CHANNEL,
   NARRATIVE_SAVE_STRUCTURED_SCRIPT_CHANNEL,
   NARRATIVE_SET_CLASSIFICATION_CHANNEL,
+  PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL,
   PROTOCOL_VERSION,
   PROJECT_CREATE_CHANNEL,
   PROJECT_PUBLISH_DELIVERY_BRIEF_CHANNEL,
@@ -319,6 +320,33 @@ describe('desktop project IPC', () => {
       },
       visualMediumTermId: 'nos.visual.medium.two_d_animation',
       vocabularyReleaseId: 'nos.core.creative:v1',
+    });
+
+    expect(response).toMatchObject({ error: { code: 'VALIDATION_ERROR' }, ok: false });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('rejects Visual Bible fields before forwarding a Visual Classification command', async () => {
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    registerDesktopIpc({ request } as unknown as KernelClient, logger);
+
+    const response = await getHandler(PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL)(undefined, {
+      deliveryBriefReleaseId: '02f01f84-0e56-47cf-adbf-e579b81fe935',
+      expectedCurrentVersionId: null,
+      idempotencyKey: 'cce7841d-1b77-4e25-9590-0663d7691040',
+      projectId: project.projectId,
+      reason: '确认视觉分类。',
+      scriptReleaseId: '80b2c62f-3625-4500-9300-7a05c7b29ee9',
+      selection: {
+        motionStyleTermIds: [],
+        paletteMoodTermIds: [],
+        realismLevelTermId: 'nos.visual.realism.unspecified',
+        renderTechniqueTermIds: [],
+        styleFamilyTermIds: [],
+        visualMediumTermId: 'nos.visual.medium.unspecified',
+      },
+      styleBible: { exactColor: '#123456' },
+      vocabularyReleaseId: 'nos.core.visual:v1',
     });
 
     expect(response).toMatchObject({ error: { code: 'VALIDATION_ERROR' }, ok: false });

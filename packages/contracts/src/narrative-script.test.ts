@@ -12,7 +12,7 @@ const id = (suffix: number): string =>
   `20000000-0000-4000-8000-${suffix.toString().padStart(12, '0')}`;
 
 describe('Narrative structured script contracts', () => {
-  it('builds a strict Protocol v10 structured script request', () => {
+  it('builds a strict Protocol v11 structured script request', () => {
     expect(
       createNarrativeSaveStructuredScriptRequest(id(1), {
         branchId: id(2),
@@ -29,7 +29,7 @@ describe('Narrative structured script contracts', () => {
       }),
     ).toMatchObject({
       operation: 'narrative.saveStructuredScriptVersion',
-      protocolVersion: 10,
+      protocolVersion: 11,
       payload: { script: { scenes: [{ sceneContractId: id(10) }] } },
     });
   });
@@ -62,7 +62,7 @@ describe('Narrative structured script contracts', () => {
           sql: 'SELECT *',
           storyBaselineId: id(8),
         },
-        protocolVersion: 10,
+        protocolVersion: 11,
         requestId: id(1),
       }).success,
     ).toBe(false);
@@ -77,7 +77,7 @@ describe('Narrative structured script contracts', () => {
           projectId: id(2),
           structuredScriptVersionId: id(3),
         },
-        protocolVersion: 10,
+        protocolVersion: 11,
         requestId: id(4),
       }).success,
     ).toBe(false);

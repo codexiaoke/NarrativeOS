@@ -161,7 +161,7 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `narrative.getScriptReleases` Query：读取当前/历史 Script Release 及已保存的影响评估；
 - `narrative.revokeScriptRelease` Command：推进当前 Release 为 revoked，保留不可变 manifest；
 - `narrative.assessScriptReleaseImpact` Command：比较锁定与候选 Delivery Brief，保存类型化结果、证据和 freshness；
-- `creativeClassification.getSnapshot` Query：组合正式 Delivery Version、Narrative 分类、Vocabulary 和 Visual 未配置状态。
+- `creativeClassification.getSnapshot` Query：组合正式 Delivery Version、Narrative 分类，以及 Production 返回的 Visual 未配置或当前正式版本状态。
 
 同一幂等键重放相同意图返回当前稳定 Overview，不重复正式记录或事件；复用该键提交不同意图返回 `CONFLICT`。
 

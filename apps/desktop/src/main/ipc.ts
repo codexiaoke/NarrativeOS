@@ -134,6 +134,10 @@ import {
   PROJECT_PUBLISH_DELIVERY_BRIEF_OPERATION,
   PROJECT_REVOKE_DELIVERY_BRIEF_CHANNEL,
   PROJECT_REVOKE_DELIVERY_BRIEF_OPERATION,
+  PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL,
+  PRODUCTION_GET_VISUAL_CLASSIFICATION_OPERATION,
+  PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL,
+  PRODUCTION_SET_VISUAL_CLASSIFICATION_OPERATION,
   SYSTEM_GET_HEALTH_CHANNEL,
   createProjectCreateErrorResponse,
   createProjectCreateRequest,
@@ -143,6 +147,9 @@ import {
   createProjectOpenRequest,
   createSystemHealthErrorResponse,
   createSystemHealthRequest,
+  createProductionGetVisualClassificationRequest,
+  createProductionSetVisualClassificationRequest,
+  createVisualClassificationErrorResponse,
   creativeClassificationGetSnapshotRequestSchema,
   creativeClassificationGetSnapshotResponseSchema,
   projectCreateRequestSchema,
@@ -157,6 +164,10 @@ import {
   projectPublishDeliveryBriefResponseSchema,
   projectRevokeDeliveryBriefRequestSchema,
   projectRevokeDeliveryBriefResponseSchema,
+  productionGetVisualClassificationRequestSchema,
+  productionGetVisualClassificationResponseSchema,
+  productionSetVisualClassificationRequestSchema,
+  productionSetVisualClassificationResponseSchema,
   narrativeAssertStoryFactRequestSchema,
   narrativeAssertStoryFactResponseSchema,
   narrativeCreatePropositionRequestSchema,
@@ -228,6 +239,7 @@ import {
   type NarrativePlotResponse,
   type NarrativeStructuredScriptResponse,
   type ReleaseResponse,
+  type VisualClassificationResponse,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
@@ -571,6 +583,32 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     operation: NARRATIVE_ASSESS_SCRIPT_RELEASE_IMPACT_OPERATION,
     payloadSchema: narrativeAssessScriptReleaseImpactRequestSchema.shape.payload,
     responseSchema: narrativeAssessScriptReleaseImpactResponseSchema,
+  });
+  registerVisualClassificationHandler({
+    channel: PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionSetVisualClassificationRequest(
+        requestId,
+        productionSetVisualClassificationRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_SET_VISUAL_CLASSIFICATION_OPERATION,
+    payloadSchema: productionSetVisualClassificationRequestSchema.shape.payload,
+    responseSchema: productionSetVisualClassificationResponseSchema,
+  });
+  registerVisualClassificationHandler({
+    channel: PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionGetVisualClassificationRequest(
+        requestId,
+        productionGetVisualClassificationRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_GET_VISUAL_CLASSIFICATION_OPERATION,
+    payloadSchema: productionGetVisualClassificationRequestSchema.shape.payload,
+    responseSchema: productionGetVisualClassificationResponseSchema,
   });
 
   ipcMain.handle(
@@ -963,8 +1001,49 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     ipcMain.removeHandler(PROJECT_OPEN_CHANNEL);
     ipcMain.removeHandler(PROJECT_PUBLISH_DELIVERY_BRIEF_CHANNEL);
     ipcMain.removeHandler(PROJECT_REVOKE_DELIVERY_BRIEF_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL);
     ipcMain.removeHandler(SYSTEM_GET_HEALTH_CHANNEL);
   };
+}
+
+function registerVisualClassificationHandler(options: {
+  readonly channel: string;
+  readonly createRequest: (
+    requestId: string,
+    payload: unknown,
+  ) => Parameters<KernelClient['request']>[0];
+  readonly kernelClient: KernelClient;
+  readonly logger: Logger;
+  readonly operation:
+    | typeof PRODUCTION_GET_VISUAL_CLASSIFICATION_OPERATION
+    | typeof PRODUCTION_SET_VISUAL_CLASSIFICATION_OPERATION;
+  readonly payloadSchema: { safeParse(payload: unknown): { readonly success: boolean } };
+  readonly responseSchema: { parse(response: unknown): VisualClassificationResponse };
+}): void {
+  ipcMain.handle(
+    options.channel,
+    async (_event, payload: unknown): Promise<VisualClassificationResponse> => {
+      const requestId = randomUUID();
+      if (!options.payloadSchema.safeParse(payload).success) {
+        return createVisualClassificationErrorResponse(
+          options.operation,
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await options.kernelClient.request(
+          options.createRequest(requestId, payload),
+        );
+        return options.responseSchema.parse(response);
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(options.logger, options.operation, protocolError, requestId);
+        return createVisualClassificationErrorResponse(options.operation, requestId, protocolError);
+      }
+    },
+  );
 }
 
 function registerReleaseHandler(options: {

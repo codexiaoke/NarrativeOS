@@ -145,3 +145,4 @@ export {
   type SystemHealthResult,
 } from './system-health';
 export * from './release';
+export * from './visual-classification';

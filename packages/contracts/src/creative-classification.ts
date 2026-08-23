@@ -1,6 +1,11 @@
 import { z } from 'zod';
 
-import { CORE_CREATIVE_VOCABULARY_RELEASE_ID } from './classification-vocabulary';
+import {
+  CORE_CREATIVE_VOCABULARY_RELEASE_ID,
+  classificationDimensionIdSchema,
+  classificationTermIdSchema,
+  creativeVocabularyReleaseSchema,
+} from './classification-vocabulary';
 import { canonKindSchema, canonScopeSchema } from './narrative';
 import { deliveryClassificationVersionSchema, projectIdSchema } from './project';
 import {
@@ -11,6 +16,10 @@ import {
   requestIdSchema,
   type ProtocolError,
 } from './protocol';
+import {
+  visualClassificationVersionSchema,
+  visualVocabularyReleaseSchema,
+} from './visual-classification';
 
 export const CREATIVE_CLASSIFICATION_GET_SNAPSHOT_OPERATION =
   'creativeClassification.getSnapshot' as const;
@@ -20,67 +29,6 @@ export const CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL =
   'narrativeos:creative-classification:get-snapshot' as const;
 export const NARRATIVE_SET_CLASSIFICATION_CHANNEL =
   'narrativeos:narrative:set-classification' as const;
-
-export const classificationDimensionIdSchema = z.enum([
-  'delivery.content_form',
-  'narrative.genre',
-  'narrative.setting',
-  'narrative.story_era',
-  'narrative.tone',
-  'narrative.world_mode',
-  'visual.medium',
-]);
-export const classificationOwnerContextSchema = z.enum([
-  'narrative',
-  'production',
-  'workspace-project',
-]);
-export const classificationTermStatusSchema = z.enum([
-  'deprecated',
-  'draft',
-  'published',
-  'review',
-  'revoked',
-]);
-export const classificationTermIdSchema = z
-  .string()
-  .min(5)
-  .max(160)
-  .regex(
-    /^(?:nos\.(?:delivery|narrative|visual)\.[a-z0-9_]+\.[a-z0-9_]+|project:[0-9a-f-]+:[a-z0-9_.-]+)$/u,
-  );
-export const vocabularyReleaseIdSchema = z.string().min(5).max(120);
-
-export const classificationTermDefinitionSchema = z
-  .object({
-    aliases: z.array(z.string().trim().min(1).max(80)).max(20),
-    broaderTermIds: z.array(classificationTermIdSchema).max(20),
-    canonicalKey: z
-      .string()
-      .regex(/^[a-z0-9_]+$/u)
-      .max(80),
-    description: z.string().trim().min(1).max(500),
-    dimensionId: classificationDimensionIdSchema,
-    label: z.string().trim().min(1).max(80),
-    ownerContext: classificationOwnerContextSchema,
-    replacementTermIds: z.array(classificationTermIdSchema).max(20),
-    status: classificationTermStatusSchema,
-    termId: classificationTermIdSchema,
-  })
-  .strict();
-
-export const creativeVocabularyReleaseSchema = z
-  .object({
-    contentHash: z.string().regex(/^[a-f0-9]{64}$/u),
-    packageId: z.literal('nos.core.creative'),
-    publishedAt: z.iso.datetime(),
-    schemaVersion: z.literal(1),
-    status: z.literal('published'),
-    terms: z.array(classificationTermDefinitionSchema).min(1).max(200),
-    version: z.literal(1),
-    vocabularyReleaseId: z.literal(CORE_CREATIVE_VOCABULARY_RELEASE_ID),
-  })
-  .strict();
 
 function uniqueTermIds(maximum: number) {
   return z
@@ -206,7 +154,16 @@ export const creativeClassificationSnapshotSchema = z
     projectId: projectIdSchema,
     schemaVersion: z.literal(1),
     snapshotHash: z.string().regex(/^[a-f0-9]{64}$/u),
-    visual: z.object({ state: z.literal('not_configured') }).strict(),
+    visual: z.discriminatedUnion('state', [
+      z.object({ state: z.literal('not_configured') }).strict(),
+      z
+        .object({
+          currentClassification: visualClassificationVersionSchema,
+          state: z.literal('ready'),
+          vocabularyRelease: visualVocabularyReleaseSchema,
+        })
+        .strict(),
+    ]),
     vocabularyRelease: creativeVocabularyReleaseSchema,
   })
   .strict();
@@ -271,9 +228,6 @@ export const narrativeSetClassificationResponseSchema = responseSchema(
   narrativeClassificationVersionSchema,
 );
 
-export type ClassificationDimensionId = z.infer<typeof classificationDimensionIdSchema>;
-export type ClassificationTermDefinition = z.infer<typeof classificationTermDefinitionSchema>;
-export type ClassificationTermId = z.infer<typeof classificationTermIdSchema>;
 export type CreativeClassificationGetSnapshotRequest = z.infer<
   typeof creativeClassificationGetSnapshotRequestSchema
 >;
@@ -281,7 +235,6 @@ export type CreativeClassificationResponse =
   | z.infer<typeof creativeClassificationGetSnapshotResponseSchema>
   | z.infer<typeof narrativeSetClassificationResponseSchema>;
 export type CreativeClassificationSnapshot = z.infer<typeof creativeClassificationSnapshotSchema>;
-export type CreativeVocabularyRelease = z.infer<typeof creativeVocabularyReleaseSchema>;
 export type NarrativeClassificationSelection = z.infer<
   typeof narrativeClassificationSelectionSchema
 >;

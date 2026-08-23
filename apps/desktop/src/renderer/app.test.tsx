@@ -17,6 +17,9 @@ import {
   type StoryEntityVersion,
   type StoryFactMutationResult,
   type StoryGraphBaseline,
+  type VisualClassificationCollection,
+  type VisualClassificationVersion,
+  type VisualVocabularyRelease,
   type WorldStateSnapshot,
 } from '@narrativeos/contracts';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -185,6 +188,115 @@ const classificationTerms: readonly ClassificationTermDefinition[] = [
   classificationTerm('nos.narrative.tone.restrained', 'narrative.tone', '克制'),
   classificationTerm('nos.narrative.tone.dark', 'narrative.tone', '暗黑'),
 ];
+const visualClassificationTerms: readonly ClassificationTermDefinition[] = [
+  classificationTerm('nos.visual.medium.unspecified', 'visual.medium', '未确定', 'production'),
+  classificationTerm('nos.visual.medium.two_d_animation', 'visual.medium', '2D 动画', 'production'),
+  classificationTerm(
+    'nos.visual.realism.unspecified',
+    'visual.realism_level',
+    '未确定',
+    'production',
+  ),
+  classificationTerm('nos.visual.realism.stylized', 'visual.realism_level', '风格化', 'production'),
+  classificationTerm(
+    'nos.visual.style.anime_inspired',
+    'visual.style_family',
+    '动漫风格启发',
+    'production',
+  ),
+  classificationTerm(
+    'nos.visual.render.cel_shaded',
+    'visual.render_technique',
+    '赛璐璐着色',
+    'production',
+  ),
+  classificationTerm(
+    'nos.visual.motion.limited_animation',
+    'visual.motion_style',
+    '有限动画',
+    'production',
+  ),
+  classificationTerm('nos.visual.palette.muted', 'visual.palette_mood', '低饱和', 'production'),
+];
+const visualVocabularyRelease: VisualVocabularyRelease = {
+  contentHash: 'd'.repeat(64),
+  packageId: 'nos.core.visual',
+  publishedAt: '2026-08-24T00:00:00.000Z',
+  schemaVersion: 1,
+  status: 'published',
+  terms: [...visualClassificationTerms],
+  version: 1,
+  vocabularyReleaseId: 'nos.core.visual:v1',
+};
+const visualClassificationVersion: VisualClassificationVersion = {
+  changeSet: {
+    changeItems: [
+      {
+        dimensionId: 'visual.medium',
+        newTermIds: ['nos.visual.medium.two_d_animation'],
+        oldTermIds: [],
+      },
+    ],
+    changeSetId: '2d08dadc-0842-4e46-a5d6-173f28366167',
+    createdAt: '2026-08-24T10:00:00.000Z',
+    newVisualClassificationVersionId: 'fe24feaf-2e04-4d0f-b86b-34ae2aa66811',
+    oldVisualClassificationVersionId: null,
+    reason: '确认首版视觉分类。',
+    visualClassificationId: '280b3b10-3b17-416b-a418-6a25cd6ccf09',
+  },
+  createdAt: '2026-08-24T10:00:00.000Z',
+  createdBy: 'user',
+  deliveryBriefReleaseId: '02f01f84-0e56-47cf-adbf-e579b81fe935',
+  deliveryBriefReleaseSequence: 1,
+  dependencies: [
+    {
+      createdAt: '2026-08-24T10:00:00.000Z',
+      dependencyKind: 'delivery_brief',
+      releaseId: '02f01f84-0e56-47cf-adbf-e579b81fe935',
+      releaseSequence: 1,
+      versionDependencyId: 'a6af225b-7371-4e0b-90bf-1f0f34acf498',
+    },
+    {
+      createdAt: '2026-08-24T10:00:00.000Z',
+      dependencyKind: 'script_release',
+      releaseId: '80b2c62f-3625-4500-9300-7a05c7b29ee9',
+      releaseSequence: 1,
+      versionDependencyId: 'b2eedf06-df65-4f2e-b5da-067676e901c0',
+    },
+  ],
+  impactAssessment: {
+    changeSetId: '2d08dadc-0842-4e46-a5d6-173f28366167',
+    createdAt: '2026-08-24T10:00:00.000Z',
+    impactAssessmentId: 'fd8b34a6-d2e8-41e8-a5e2-e7048651c3f9',
+    items: [
+      {
+        area: 'visual-bible',
+        reason: '需要复核视觉圣经。',
+        requiresReview: true,
+        severity: 'review',
+      },
+    ],
+    ruleVersion: 'nos.visual-classification.impact:v1',
+  },
+  projectId: project.projectId,
+  provenance: 'user-confirmed',
+  reason: '确认首版视觉分类。',
+  reviewStatus: 'accepted',
+  scriptReleaseId: '80b2c62f-3625-4500-9300-7a05c7b29ee9',
+  scriptReleaseSequence: 1,
+  selection: {
+    motionStyleTermIds: ['nos.visual.motion.limited_animation'],
+    paletteMoodTermIds: ['nos.visual.palette.muted'],
+    realismLevelTermId: 'nos.visual.realism.stylized',
+    renderTechniqueTermIds: ['nos.visual.render.cel_shaded'],
+    styleFamilyTermIds: ['nos.visual.style.anime_inspired'],
+    visualMediumTermId: 'nos.visual.medium.two_d_animation',
+  },
+  version: 1,
+  visualClassificationId: '280b3b10-3b17-416b-a418-6a25cd6ccf09',
+  visualClassificationVersionId: 'fe24feaf-2e04-4d0f-b86b-34ae2aa66811',
+  vocabularyReleaseId: 'nos.core.visual:v1',
+};
 const creativeClassificationSnapshot: CreativeClassificationSnapshot = {
   composedAt: '2026-08-23T10:00:00.000Z',
   delivery: projectDetails.deliveryClassification,
@@ -697,6 +809,95 @@ describe('App', () => {
     });
   });
 
+  it('confirms Visual Classification only after explicit Delivery and Script releases', async () => {
+    const bridge = installBridge({ projects: [project] });
+    const deliveryBriefReleaseId = '02f01f84-0e56-47cf-adbf-e579b81fe935';
+    const scriptReleaseId = '80b2c62f-3625-4500-9300-7a05c7b29ee9';
+    bridge.narrative.initialize.mockResolvedValue(narrativeOverview);
+    bridge.projects.getDeliveryBriefs.mockResolvedValue({
+      currentReleaseId: deliveryBriefReleaseId,
+      items: [],
+      projectId: project.projectId,
+      state: 'ready',
+    });
+    bridge.narrative.getScriptReleases.mockResolvedValue({
+      currentReleaseId: scriptReleaseId,
+      impactAssessments: [],
+      items: [],
+      projectId: project.projectId,
+      state: 'ready',
+    });
+    render(<App />);
+    await screen.findByRole('heading', { level: 2, name: project.name });
+    fireEvent.click(screen.getByRole('button', { name: '故事与剧本' }));
+    fireEvent.change(await screen.findByLabelText('故事标题'), { target: { value: '逆风之海' } });
+    fireEvent.change(screen.getByLabelText('一句话设计'), {
+      target: { value: narrativeOverview.currentStoryDesign.logline },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '建立故事基线' }));
+
+    const visualButton = await screen.findByRole('button', { name: '确认首版视觉分类' });
+    await waitFor(() => expect(visualButton.hasAttribute('disabled')).toBe(false));
+    fireEvent.change(screen.getByLabelText('视觉媒介'), {
+      target: { value: 'nos.visual.medium.two_d_animation' },
+    });
+    fireEvent.change(screen.getByLabelText('写实程度'), {
+      target: { value: 'nos.visual.realism.stylized' },
+    });
+    selectMultiple(screen.getByLabelText('风格家族'), ['nos.visual.style.anime_inspired']);
+    selectMultiple(screen.getByLabelText('渲染技法'), ['nos.visual.render.cel_shaded']);
+    selectMultiple(screen.getByLabelText('运动风格'), ['nos.visual.motion.limited_animation']);
+    selectMultiple(screen.getByLabelText('色调情绪'), ['nos.visual.palette.muted']);
+    fireEvent.click(visualButton);
+
+    await waitFor(() => expect(bridge.production.setVisualClassification).toHaveBeenCalledOnce());
+    expect(bridge.production.setVisualClassification).toHaveBeenCalledWith({
+      deliveryBriefReleaseId,
+      expectedCurrentVersionId: null,
+      idempotencyKey: expect.any(String),
+      projectId: project.projectId,
+      reason: '确认视觉分类方向。',
+      scriptReleaseId,
+      selection: {
+        motionStyleTermIds: ['nos.visual.motion.limited_animation'],
+        paletteMoodTermIds: ['nos.visual.palette.muted'],
+        realismLevelTermId: 'nos.visual.realism.stylized',
+        renderTechniqueTermIds: ['nos.visual.render.cel_shaded'],
+        styleFamilyTermIds: ['nos.visual.style.anime_inspired'],
+        visualMediumTermId: 'nos.visual.medium.two_d_animation',
+      },
+      vocabularyReleaseId: 'nos.core.visual:v1',
+    });
+  });
+
+  it('shows the current Visual Classification and its version history', async () => {
+    const bridge = installBridge({ projects: [project] });
+    bridge.narrative.getOverview.mockResolvedValue(narrativeOverview);
+    bridge.creativeClassification.getSnapshot.mockResolvedValue({
+      ...creativeClassificationSnapshot,
+      visual: {
+        currentClassification: visualClassificationVersion,
+        state: 'ready',
+        vocabularyRelease: visualVocabularyRelease,
+      },
+    });
+    bridge.production.getVisualClassification.mockResolvedValue({
+      currentVersionId: visualClassificationVersion.visualClassificationVersionId,
+      items: [visualClassificationVersion],
+      projectId: project.projectId,
+      state: 'ready',
+      vocabularyRelease: visualVocabularyRelease,
+    });
+    render(<App />);
+    await screen.findByRole('heading', { level: 2, name: project.name });
+    fireEvent.click(screen.getByRole('button', { name: '故事与剧本' }));
+
+    expect(await screen.findByText('视觉分类历史（1）')).toBeTruthy();
+    expect(screen.getByText('当前正式 v1', { exact: false })).toBeTruthy();
+    fireEvent.click(screen.getByText('视觉分类历史（1）'));
+    expect(await screen.findByText('确认首版视觉分类。')).toBeTruthy();
+  });
+
   it('shows creating while project storage initialization is pending', async () => {
     const bridge = installBridge({ projects: [] });
     bridge.projects.create.mockReturnValue(new Promise(() => undefined));
@@ -871,6 +1072,23 @@ function installBridge(options: {
   const creativeClassification = {
     getSnapshot: vi.fn().mockResolvedValue(creativeClassificationSnapshot),
   };
+  const production = {
+    getVisualClassification: vi
+      .fn<
+        (input: {
+          readonly projectId: string;
+          readonly visualClassificationVersionId: string | null;
+        }) => Promise<VisualClassificationCollection>
+      >()
+      .mockResolvedValue({
+        currentVersionId: null,
+        items: [],
+        projectId: project.projectId,
+        state: 'empty',
+        vocabularyRelease: visualVocabularyRelease,
+      }),
+    setVisualClassification: vi.fn().mockResolvedValue({}),
+  };
 
   projects.create.mockResolvedValue(projectDetails);
 
@@ -884,6 +1102,7 @@ function installBridge(options: {
       artifacts,
       creativeClassification,
       narrative,
+      production,
       projects,
       system: {
         getHealth: vi.fn().mockImplementation(() => {
@@ -906,7 +1125,7 @@ function installBridge(options: {
     },
   });
 
-  return { artifacts, creativeClassification, narrative, projects };
+  return { artifacts, creativeClassification, narrative, production, projects };
 }
 
 function classificationTerm(

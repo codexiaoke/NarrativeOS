@@ -24,6 +24,7 @@ import {
   PROJECT_PLOT_CONTRACTS_MIGRATION_ID,
   PROJECT_STRUCTURED_SCRIPT_MIGRATION_ID,
   PROJECT_DELIVERY_SCRIPT_RELEASE_MIGRATION_ID,
+  PROJECT_VISUAL_CLASSIFICATION_MIGRATION_ID,
   PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID,
   hasAppliedMigration,
   migrateProjectDatabase,
@@ -438,6 +439,10 @@ async function validatePackageAtPath(
 
     if (!hasAppliedMigration(database, PROJECT_DELIVERY_SCRIPT_RELEASE_MIGRATION_ID)) {
       throw new Error('Project database requires Delivery and Script Release migrations.');
+    }
+
+    if (!hasAppliedMigration(database, PROJECT_VISUAL_CLASSIFICATION_MIGRATION_ID)) {
+      throw new Error('Project database requires a Visual Classification migration.');
     }
 
     return readProjectSnapshot(database, project.projectId);

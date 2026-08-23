@@ -102,6 +102,8 @@ import {
   PROJECT_OPEN_CHANNEL,
   PROJECT_PUBLISH_DELIVERY_BRIEF_CHANNEL,
   PROJECT_REVOKE_DELIVERY_BRIEF_CHANNEL,
+  PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL,
+  PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL,
   SYSTEM_GET_HEALTH_CHANNEL,
   projectCreateRequestSchema,
   projectCreateResponseSchema,
@@ -115,6 +117,10 @@ import {
   projectPublishDeliveryBriefResponseSchema,
   projectRevokeDeliveryBriefRequestSchema,
   projectRevokeDeliveryBriefResponseSchema,
+  productionGetVisualClassificationRequestSchema,
+  productionGetVisualClassificationResponseSchema,
+  productionSetVisualClassificationRequestSchema,
+  productionSetVisualClassificationResponseSchema,
   systemHealthResponseSchema,
   type ArtifactListState,
   type ArtifactRecord,
@@ -170,6 +176,10 @@ import {
   type ScriptRelease,
   type ScriptReleaseCollection,
   type ScriptReleaseImpactAssessment,
+  type ProductionGetVisualClassificationRequest,
+  type ProductionSetVisualClassificationRequest,
+  type VisualClassificationCollection,
+  type VisualClassificationVersion,
 } from '@narrativeos/contracts';
 
 export interface NarrativeOSBridge {
@@ -262,6 +272,14 @@ export interface NarrativeOSBridge {
     revokeDeliveryBrief(
       input: ProjectRevokeDeliveryBriefRequest['payload'],
     ): Promise<DeliveryBriefRelease>;
+  };
+  readonly production: {
+    getVisualClassification(
+      input: ProductionGetVisualClassificationRequest['payload'],
+    ): Promise<VisualClassificationCollection>;
+    setVisualClassification(
+      input: ProductionSetVisualClassificationRequest['payload'],
+    ): Promise<VisualClassificationVersion>;
   };
   readonly system: {
     getHealth(): Promise<SystemHealthResult>;
@@ -724,6 +742,32 @@ const bridge: NarrativeOSBridge = Object.freeze({
         payload,
       );
       const response = projectRevokeDeliveryBriefResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+  }),
+  production: Object.freeze({
+    getVisualClassification: async (
+      input: ProductionGetVisualClassificationRequest['payload'],
+    ): Promise<VisualClassificationCollection> => {
+      const payload = productionGetVisualClassificationRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL,
+        payload,
+      );
+      const response = productionGetVisualClassificationResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    setVisualClassification: async (
+      input: ProductionSetVisualClassificationRequest['payload'],
+    ): Promise<VisualClassificationVersion> => {
+      const payload = productionSetVisualClassificationRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL,
+        payload,
+      );
+      const response = productionSetVisualClassificationResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },

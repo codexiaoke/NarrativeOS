@@ -38,6 +38,8 @@ import {
   PROJECT_PUBLISH_DELIVERY_BRIEF_OPERATION,
   PROJECT_GET_DELIVERY_BRIEFS_OPERATION,
   PROJECT_REVOKE_DELIVERY_BRIEF_OPERATION,
+  PRODUCTION_GET_VISUAL_CLASSIFICATION_OPERATION,
+  PRODUCTION_SET_VISUAL_CLASSIFICATION_OPERATION,
   SYSTEM_GET_HEALTH_OPERATION,
   createKernelErrorResponse,
   artifactListRequestSchema,
@@ -76,6 +78,8 @@ import {
   projectPublishDeliveryBriefRequestSchema,
   projectGetDeliveryBriefsRequestSchema,
   projectRevokeDeliveryBriefRequestSchema,
+  productionGetVisualClassificationRequestSchema,
+  productionSetVisualClassificationRequestSchema,
   systemHealthResultSchema,
   type ProtocolError,
 } from '@narrativeos/contracts';
@@ -103,6 +107,7 @@ import {
   createNarrativeService,
   createTemporalNarrativeGraphService,
 } from './modules/narrative';
+import { ProductionVisualError, createVisualClassificationService } from './modules/production';
 import { composeCreativeClassificationSnapshot } from './read-models/creative-classification';
 
 export interface KernelService {
@@ -158,6 +163,12 @@ export async function createKernelService(options: {
     plots: narrativePlot,
     projectScopes: workspaceProjects,
     structuredScripts: structuredScript,
+  });
+  const visualClassification = createVisualClassificationService({
+    deliveryBriefs,
+    logger: options.logger,
+    projectScopes: workspaceProjects,
+    scriptReleases,
   });
 
   commandBus.register(PROJECT_CREATE_OPERATION, async (payload) => {
@@ -321,16 +332,31 @@ export async function createKernelService(options: {
     const input = narrativeSetClassificationRequestSchema.shape.payload.parse(payload);
     return narrative.setClassification(input);
   });
+  commandBus.register(PRODUCTION_SET_VISUAL_CLASSIFICATION_OPERATION, async (payload) => {
+    return visualClassification.set(
+      productionSetVisualClassificationRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(PRODUCTION_GET_VISUAL_CLASSIFICATION_OPERATION, async (payload) => {
+    return visualClassification.get(
+      productionGetVisualClassificationRequestSchema.shape.payload.parse(payload),
+    );
+  });
   queryBus.register(CREATIVE_CLASSIFICATION_GET_SNAPSHOT_OPERATION, async (payload) => {
     const input = creativeClassificationGetSnapshotRequestSchema.shape.payload.parse(payload);
-    const [project, narrativeClassification] = await Promise.all([
+    const [project, narrativeClassification, visual] = await Promise.all([
       workspaceProjects.openProject(input.projectId),
       narrative.getClassificationSnapshotData(input.projectId),
+      visualClassification.get({
+        projectId: input.projectId,
+        visualClassificationVersionId: null,
+      }),
     ]);
     return composeCreativeClassificationSnapshot({
       composedAt: new Date().toISOString(),
       narrative: narrativeClassification,
       project,
+      visual,
     });
   });
   queryBus.register(SYSTEM_GET_HEALTH_OPERATION, () =>
@@ -400,7 +426,8 @@ function mapProtocolError(error: unknown, traceId: string): ProtocolError {
   if (
     error instanceof WorkspaceProjectError ||
     error instanceof ArtifactError ||
-    error instanceof NarrativeError
+    error instanceof NarrativeError ||
+    error instanceof ProductionVisualError
   ) {
     return {
       code: error.code,
@@ -441,6 +468,7 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === NARRATIVE_ASSESS_SCRIPT_RELEASE_IMPACT_OPERATION ||
     operation === NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION ||
     operation === NARRATIVE_REGISTER_TARGET_REALIZATION_OPERATION ||
-    operation === NARRATIVE_SET_CLASSIFICATION_OPERATION
+    operation === NARRATIVE_SET_CLASSIFICATION_OPERATION ||
+    operation === PRODUCTION_SET_VISUAL_CLASSIFICATION_OPERATION
   );
 }

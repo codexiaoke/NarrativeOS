@@ -94,6 +94,12 @@ import {
 } from './project';
 import { type ProtocolError, protocolErrorSchema } from './protocol';
 import { systemHealthRequestSchema, systemHealthResponseSchema } from './system-health';
+import {
+  productionGetVisualClassificationRequestSchema,
+  productionGetVisualClassificationResponseSchema,
+  productionSetVisualClassificationRequestSchema,
+  productionSetVisualClassificationResponseSchema,
+} from './visual-classification';
 
 export const kernelRequestSchema = z.union([
   systemHealthRequestSchema,
@@ -133,6 +139,8 @@ export const kernelRequestSchema = z.union([
   narrativeRegisterTargetRealizationRequestSchema,
   creativeClassificationGetSnapshotRequestSchema,
   narrativeSetClassificationRequestSchema,
+  productionSetVisualClassificationRequestSchema,
+  productionGetVisualClassificationRequestSchema,
 ]);
 
 export const kernelResponseSchema = z.union([
@@ -173,6 +181,8 @@ export const kernelResponseSchema = z.union([
   narrativeRegisterTargetRealizationResponseSchema,
   creativeClassificationGetSnapshotResponseSchema,
   narrativeSetClassificationResponseSchema,
+  productionSetVisualClassificationResponseSchema,
+  productionGetVisualClassificationResponseSchema,
 ]);
 
 export type KernelRequest = z.infer<typeof kernelRequestSchema>;

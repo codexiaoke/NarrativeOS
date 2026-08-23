@@ -53,6 +53,10 @@ import type {
   ScriptRelease,
   ScriptReleaseCollection,
   ScriptReleaseImpactAssessment,
+  ProductionGetVisualClassificationRequest,
+  ProductionSetVisualClassificationRequest,
+  VisualClassificationCollection,
+  VisualClassificationVersion,
 } from '@narrativeos/contracts';
 
 declare global {
@@ -163,6 +167,14 @@ declare global {
         revokeDeliveryBrief(
           input: ProjectRevokeDeliveryBriefRequest['payload'],
         ): Promise<DeliveryBriefRelease>;
+      };
+      readonly production: {
+        getVisualClassification(
+          input: ProductionGetVisualClassificationRequest['payload'],
+        ): Promise<VisualClassificationCollection>;
+        setVisualClassification(
+          input: ProductionSetVisualClassificationRequest['payload'],
+        ): Promise<VisualClassificationVersion>;
       };
       readonly system: {
         getHealth(): Promise<SystemHealthResult>;

@@ -95,3 +95,4 @@ ADR 的状态是技术决策是否生效的唯一依据。普通规范如无单�
 - `docs/modules/artifact-platform.md`：FileGrant、内容寻址 Artifact 接纳、技术元数据、回收与恢复边界。
 - `docs/modules/narrative-foundation.md`：格式中立 Narrative、Source/Target Canon、Story Baseline、项目锁定 Ontology Release 与不可变来源/实现版本。
 - `docs/modules/creative-classification-foundation.md`：内置词汇、正式 Delivery Version、Source/Target Narrative 分类版本与影响追踪。
+- `docs/modules/production-visual-development.md`：Visual Classification 六维词汇、正式版本、Release 依赖、影响追踪与视觉开发工作台。

@@ -9,6 +9,7 @@ import { EPISTEMIC_DISCLOSURE_MIGRATION_SQL } from './epistemic-disclosure-migra
 import { PLOT_CONTRACT_MIGRATION_SQL } from './plot-contract-migration';
 import { STRUCTURED_SCRIPT_MIGRATION_SQL } from './structured-script-migration';
 import { DELIVERY_SCRIPT_RELEASE_MIGRATION_SQL } from './delivery-script-release-migration';
+import { VISUAL_CLASSIFICATION_MIGRATION_SQL } from './visual-classification-migration';
 
 interface SqlMigration {
   readonly id: string;
@@ -1146,6 +1147,10 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0013_project_delivery_script_release',
     sql: DELIVERY_SCRIPT_RELEASE_MIGRATION_SQL,
   },
+  {
+    id: '0014_project_visual_classification',
+    sql: VISUAL_CLASSIFICATION_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -1165,6 +1170,7 @@ export const PROJECT_EPISTEMIC_DISCLOSURE_MIGRATION_ID = '0010_project_epistemic
 export const PROJECT_PLOT_CONTRACTS_MIGRATION_ID = '0011_project_plot_contracts';
 export const PROJECT_STRUCTURED_SCRIPT_MIGRATION_ID = '0012_project_structured_script';
 export const PROJECT_DELIVERY_SCRIPT_RELEASE_MIGRATION_ID = '0013_project_delivery_script_release';
+export const PROJECT_VISUAL_CLASSIFICATION_MIGRATION_ID = '0014_project_visual_classification';
 
 export function migrateWorkspaceDatabase(database: Database.Database): void {
   applyMigrations(database, WORKSPACE_MIGRATIONS);

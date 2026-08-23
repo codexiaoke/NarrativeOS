@@ -15,6 +15,7 @@ import {
 } from '@narrativeos/contracts';
 
 import { StoryBiblePanel } from './story-bible-panel';
+import { VisualClassificationEditor } from './visual-classification-editor';
 
 interface NarrativeWorkspaceProps {
   readonly projectId: string;
@@ -389,7 +390,7 @@ function ClassificationPanel({
       <div className="section-heading classification-panel__heading">
         <div>
           <h3 id="classification-title">创作分类档案</h3>
-          <p>交付、故事和视觉分别归属；这里仅确认 Source / Target 故事分类。</p>
+          <p>交付、Source / Target 故事与视觉实现分别归属，并由各自命令确认。</p>
         </div>
         <span>{snapshot.vocabularyRelease.vocabularyReleaseId}</span>
       </div>
@@ -402,8 +403,16 @@ function ClassificationPanel({
         </article>
         <article>
           <small>Production · 视觉实现</small>
-          <strong>尚未配置</strong>
-          <span>动态漫画等交付值不会暗推 2D 或动漫风格</span>
+          <strong>
+            {snapshot.visual.state === 'ready'
+              ? `正式 Visual v${snapshot.visual.currentClassification.version}`
+              : '尚未配置'}
+          </strong>
+          <span>
+            {snapshot.visual.state === 'ready'
+              ? termLabelFromVisual(snapshot)
+              : '动态漫画等交付值不会暗推 2D 或动漫风格'}
+          </span>
         </article>
       </div>
 
@@ -420,7 +429,26 @@ function ClassificationPanel({
           terms={terms}
         />
       )}
+
+      <VisualClassificationEditor
+        key={
+          snapshot.visual.state === 'ready'
+            ? snapshot.visual.currentClassification.visualClassificationVersionId
+            : 'visual-new'
+        }
+        onSaved={onSaved}
+        projectId={projectId}
+        snapshot={snapshot}
+      />
     </section>
+  );
+}
+
+function termLabelFromVisual(snapshot: CreativeClassificationSnapshot): string {
+  if (snapshot.visual.state !== 'ready') return '尚未配置';
+  const termId = snapshot.visual.currentClassification.selection.visualMediumTermId;
+  return (
+    snapshot.visual.vocabularyRelease.terms.find((term) => term.termId === termId)?.label ?? termId
   );
 }
 

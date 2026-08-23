@@ -27,6 +27,8 @@ import {
   createNarrativePublishPlotPlanRequest,
   createNarrativeSaveStructuredScriptRequest,
   createProjectCreateRequest,
+  createProductionGetVisualClassificationRequest,
+  createProductionSetVisualClassificationRequest,
   createProjectPublishDeliveryBriefRequest,
   createProjectListRequest,
   createProjectOpenRequest,
@@ -58,7 +60,10 @@ import {
   narrativeRegisterTargetRealizationResponseSchema,
   narrativeSetClassificationResponseSchema,
   projectPublishDeliveryBriefResponseSchema,
+  productionGetVisualClassificationResponseSchema,
+  productionSetVisualClassificationResponseSchema,
   CORE_CREATIVE_VOCABULARY_RELEASE_ID,
+  VISUAL_CREATIVE_VOCABULARY_RELEASE_ID,
   type PlotPlanDraft,
   type StructuredScriptDraft,
 } from '@narrativeos/contracts';
@@ -703,6 +708,59 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     throw new Error('Script Release smoke publish failed.');
   }
 
+  const visualClassificationResponse = productionSetVisualClassificationResponseSchema.parse(
+    await runtime.client.request(
+      createProductionSetVisualClassificationRequest(randomUUID(), {
+        deliveryBriefReleaseId: deliveryBriefV1Response.result.deliveryBriefReleaseId,
+        expectedCurrentVersionId: null,
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        reason: 'Packaged smoke explicitly confirms the visual development direction.',
+        scriptReleaseId: scriptReleaseResponse.result.scriptReleaseId,
+        selection: {
+          motionStyleTermIds: ['nos.visual.motion.limited_animation'],
+          paletteMoodTermIds: ['nos.visual.palette.muted'],
+          realismLevelTermId: 'nos.visual.realism.stylized',
+          renderTechniqueTermIds: ['nos.visual.render.cel_shaded'],
+          styleFamilyTermIds: ['nos.visual.style.graphic_novel'],
+          visualMediumTermId: 'nos.visual.medium.two_d_animation',
+        },
+        vocabularyReleaseId: VISUAL_CREATIVE_VOCABULARY_RELEASE_ID,
+      }),
+    ),
+  );
+  if (!visualClassificationResponse.ok || visualClassificationResponse.result.version !== 1) {
+    throw new Error('Visual Classification smoke command failed.');
+  }
+  const visualClassificationQueryResponse = productionGetVisualClassificationResponseSchema.parse(
+    await runtime.client.request(
+      createProductionGetVisualClassificationRequest(randomUUID(), {
+        projectId: projectResponse.result.projectId,
+        visualClassificationVersionId: null,
+      }),
+    ),
+  );
+  const visualSnapshotResponse = creativeClassificationGetSnapshotResponseSchema.parse(
+    await runtime.client.request(
+      createCreativeClassificationGetSnapshotRequest(
+        randomUUID(),
+        projectResponse.result.projectId,
+      ),
+    ),
+  );
+  if (
+    !visualClassificationQueryResponse.ok ||
+    !visualSnapshotResponse.ok ||
+    visualClassificationResponse.result.dependencies.length !== 2 ||
+    visualClassificationQueryResponse.result.currentVersionId !==
+      visualClassificationResponse.result.visualClassificationVersionId ||
+    visualSnapshotResponse.result.visual.state !== 'ready' ||
+    visualSnapshotResponse.result.visual.currentClassification.visualClassificationVersionId !==
+      visualClassificationResponse.result.visualClassificationVersionId
+  ) {
+    throw new Error('Visual Classification smoke query or snapshot failed.');
+  }
+
   const deliveryBriefV2Response = projectPublishDeliveryBriefResponseSchema.parse(
     await runtime.client.request(
       createProjectPublishDeliveryBriefRequest(randomUUID(), {
@@ -766,6 +824,8 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     scriptReleaseImpactFreshness: releaseImpactResponse.result.freshness,
     scriptReleaseManifestHash: scriptReleaseResponse.result.manifestHash.slice(0, 12),
     scriptReleaseSequence: scriptReleaseResponse.result.releaseSequence,
+    visualClassificationDependencyCount: visualClassificationResponse.result.dependencies.length,
+    visualClassificationVersion: visualClassificationResponse.result.version,
     structuredScriptDiagnosticCount: structuredScriptAnalysisResponse.result.diagnostics.length,
     structuredScriptDialogueLineCount: structuredScriptResponse.result.dialogueLines.length,
     structuredScriptVersion: structuredScriptResponse.result.version,

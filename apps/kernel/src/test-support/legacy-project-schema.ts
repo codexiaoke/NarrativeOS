@@ -1,6 +1,37 @@
 import type Database from 'better-sqlite3';
 
+export function dropVisualClassificationSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'production_visual_vocabulary_releases'",
+    )
+    .get();
+  if (present === undefined) return;
+  database.exec(`
+    DROP TABLE production_visual_classification_outbox;
+    DROP TABLE production_visual_classification_audit_log;
+    DROP TABLE production_visual_classification_commands;
+    DROP TABLE production_visual_classification_impact_items;
+    DROP TABLE production_visual_classification_impact_assessments;
+    DROP TABLE production_visual_classification_change_items;
+    DROP TABLE production_visual_classification_change_sets;
+    DROP TABLE production_visual_classification_dependencies;
+    DROP TABLE production_visual_classification_bindings;
+    DROP TABLE production_visual_classification_palette_moods;
+    DROP TABLE production_visual_classification_motion_styles;
+    DROP TABLE production_visual_classification_render_techniques;
+    DROP TABLE production_visual_classification_style_families;
+    DROP TABLE production_visual_classification_versions;
+    DROP TABLE production_visual_classifications;
+    DROP TABLE production_visual_term_versions;
+    DROP TABLE production_visual_term_identities;
+    DROP TABLE production_visual_vocabulary_releases;
+    DELETE FROM schema_migrations WHERE migration_id = '0014_project_visual_classification';
+  `);
+}
+
 export function dropDeliveryScriptReleaseSchema(database: Database.Database): void {
+  dropVisualClassificationSchema(database);
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'project_delivery_brief_releases'",

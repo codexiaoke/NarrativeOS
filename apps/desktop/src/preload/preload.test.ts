@@ -19,6 +19,8 @@ import {
   PROJECT_GET_DELIVERY_BRIEFS_CHANNEL,
   PROJECT_LIST_CHANNEL,
   PROJECT_OPEN_CHANNEL,
+  PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL,
+  PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL,
   type ArtifactRecord,
   type CreativeClassificationSnapshot,
   type DeliveryClassificationSelection,
@@ -29,6 +31,7 @@ import {
   type ProjectSummary,
   type StoryFactMutationResult,
   type WorldStateSnapshot,
+  type VisualClassificationVersion,
 } from '@narrativeos/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -233,6 +236,102 @@ const classificationVersion: NarrativeClassificationVersion = {
   version: 1,
   vocabularyReleaseId: 'nos.core.creative:v1',
 };
+const visualTerm = {
+  aliases: [],
+  broaderTermIds: [],
+  canonicalKey: 'unspecified',
+  description: '未确定视觉媒介。',
+  dimensionId: 'visual.medium',
+  label: '未确定',
+  ownerContext: 'production',
+  replacementTermIds: [],
+  status: 'published',
+  termId: 'nos.visual.medium.unspecified',
+} as const;
+const visualVocabularyRelease = {
+  contentHash: 'd'.repeat(64),
+  packageId: 'nos.core.visual',
+  publishedAt: '2026-08-24T00:00:00.000Z',
+  schemaVersion: 1,
+  status: 'published',
+  terms: [visualTerm],
+  version: 1,
+  vocabularyReleaseId: 'nos.core.visual:v1',
+} as const;
+const visualClassificationVersion: VisualClassificationVersion = {
+  changeSet: {
+    changeItems: [
+      {
+        dimensionId: 'visual.medium',
+        newTermIds: ['nos.visual.medium.unspecified'],
+        oldTermIds: [],
+      },
+      {
+        dimensionId: 'visual.realism_level',
+        newTermIds: ['nos.visual.realism.unspecified'],
+        oldTermIds: [],
+      },
+    ],
+    changeSetId: '2d08dadc-0842-4e46-a5d6-173f28366167',
+    createdAt: '2026-08-24T10:00:00.000Z',
+    newVisualClassificationVersionId: 'fe24feaf-2e04-4d0f-b86b-34ae2aa66811',
+    oldVisualClassificationVersionId: null,
+    reason: '确认视觉分类。',
+    visualClassificationId: '280b3b10-3b17-416b-a418-6a25cd6ccf09',
+  },
+  createdAt: '2026-08-24T10:00:00.000Z',
+  createdBy: 'user',
+  deliveryBriefReleaseId: '02f01f84-0e56-47cf-adbf-e579b81fe935',
+  deliveryBriefReleaseSequence: 1,
+  dependencies: [
+    {
+      createdAt: '2026-08-24T10:00:00.000Z',
+      dependencyKind: 'delivery_brief',
+      releaseId: '02f01f84-0e56-47cf-adbf-e579b81fe935',
+      releaseSequence: 1,
+      versionDependencyId: 'a6af225b-7371-4e0b-90bf-1f0f34acf498',
+    },
+    {
+      createdAt: '2026-08-24T10:00:00.000Z',
+      dependencyKind: 'script_release',
+      releaseId: '80b2c62f-3625-4500-9300-7a05c7b29ee9',
+      releaseSequence: 1,
+      versionDependencyId: 'b2eedf06-df65-4f2e-b5da-067676e901c0',
+    },
+  ],
+  impactAssessment: {
+    changeSetId: '2d08dadc-0842-4e46-a5d6-173f28366167',
+    createdAt: '2026-08-24T10:00:00.000Z',
+    impactAssessmentId: 'fd8b34a6-d2e8-41e8-a5e2-e7048651c3f9',
+    items: [
+      {
+        area: 'visual-bible',
+        reason: '需要复核视觉圣经。',
+        requiresReview: true,
+        severity: 'review',
+      },
+    ],
+    ruleVersion: 'nos.visual-classification.impact:v1',
+  },
+  projectId: project.projectId,
+  provenance: 'user-confirmed',
+  reason: '确认视觉分类。',
+  reviewStatus: 'accepted',
+  scriptReleaseId: '80b2c62f-3625-4500-9300-7a05c7b29ee9',
+  scriptReleaseSequence: 1,
+  selection: {
+    motionStyleTermIds: [],
+    paletteMoodTermIds: [],
+    realismLevelTermId: 'nos.visual.realism.unspecified',
+    renderTechniqueTermIds: [],
+    styleFamilyTermIds: [],
+    visualMediumTermId: 'nos.visual.medium.unspecified',
+  },
+  version: 1,
+  visualClassificationId: '280b3b10-3b17-416b-a418-6a25cd6ccf09',
+  visualClassificationVersionId: 'fe24feaf-2e04-4d0f-b86b-34ae2aa66811',
+  vocabularyReleaseId: 'nos.core.visual:v1',
+};
 
 const graphMutation: StoryFactMutationResult = {
   baseline: {
@@ -305,6 +404,48 @@ beforeEach(async () => {
 });
 
 describe('NarrativeOS preload project bridge', () => {
+  it('exposes fixed Production Visual Classification capabilities', async () => {
+    electron.invoke.mockImplementation(async (channel: string) => {
+      if (channel === PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL) {
+        return successResponse('production.getVisualClassification', {
+          currentVersionId: visualClassificationVersion.visualClassificationVersionId,
+          items: [visualClassificationVersion],
+          projectId: project.projectId,
+          state: 'ready',
+          vocabularyRelease: visualVocabularyRelease,
+        });
+      }
+      if (channel === PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL) {
+        return successResponse('production.setVisualClassification', visualClassificationVersion);
+      }
+      throw new Error('Unexpected channel');
+    });
+
+    await expect(
+      bridge.production.getVisualClassification({
+        projectId: project.projectId,
+        visualClassificationVersionId: null,
+      }),
+    ).resolves.toMatchObject({ state: 'ready' });
+    await expect(
+      bridge.production.setVisualClassification({
+        deliveryBriefReleaseId: visualClassificationVersion.deliveryBriefReleaseId,
+        expectedCurrentVersionId: null,
+        idempotencyKey,
+        projectId: project.projectId,
+        reason: '确认视觉分类。',
+        scriptReleaseId: visualClassificationVersion.scriptReleaseId,
+        selection: visualClassificationVersion.selection,
+        vocabularyReleaseId: 'nos.core.visual:v1',
+      }),
+    ).resolves.toEqual(visualClassificationVersion);
+    expect(electron.invoke.mock.calls.map(([channel]) => channel)).toEqual([
+      PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL,
+      PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL,
+    ]);
+    expect('invoke' in bridge.production).toBe(false);
+  });
+
   it('exposes fixed Delivery Brief and Script Release queries', async () => {
     electron.invoke.mockImplementation(async (channel: string) => {
       if (channel === PROJECT_GET_DELIVERY_BRIEFS_CHANNEL) {

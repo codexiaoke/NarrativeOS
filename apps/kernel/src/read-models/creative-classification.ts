@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import {
   creativeClassificationSnapshotSchema,
   type CreativeClassificationSnapshot,
+  type VisualClassificationCollection,
 } from '@narrativeos/contracts';
 
 import type { NarrativeClassificationSnapshotData } from '../modules/narrative';
@@ -12,7 +13,17 @@ export function composeCreativeClassificationSnapshot(input: {
   readonly composedAt: string;
   readonly narrative: NarrativeClassificationSnapshotData;
   readonly project: ProjectDetails;
+  readonly visual: VisualClassificationCollection;
 }): CreativeClassificationSnapshot {
+  const currentVisual =
+    input.visual.currentVersionId === null
+      ? null
+      : input.visual.items.find(
+          (item) => item.visualClassificationVersionId === input.visual.currentVersionId,
+        );
+  if (currentVisual === undefined) {
+    throw new Error('Visual Classification current version is missing from the collection.');
+  }
   const snapshotContent = {
     delivery: input.project.deliveryClassification,
     narrative:
@@ -21,7 +32,14 @@ export function composeCreativeClassificationSnapshot(input: {
         : ({ scopes: input.narrative.scopes, state: 'ready' } as const),
     projectId: input.project.projectId,
     schemaVersion: 1 as const,
-    visual: { state: 'not_configured' as const },
+    visual:
+      currentVisual === null
+        ? ({ state: 'not_configured' } as const)
+        : ({
+            currentClassification: currentVisual,
+            state: 'ready' as const,
+            vocabularyRelease: input.visual.vocabularyRelease,
+          } as const),
     vocabularyRelease: input.narrative.vocabularyRelease,
   };
   const snapshotHash = createHash('sha256')

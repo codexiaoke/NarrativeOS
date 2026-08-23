@@ -22,6 +22,10 @@ import {
   createProjectPublishDeliveryBriefRequest,
   createProjectRevokeDeliveryBriefRequest,
   createProjectCreateRequest,
+  createCreativeClassificationGetSnapshotRequest,
+  createProductionGetVisualClassificationRequest,
+  createProductionSetVisualClassificationRequest,
+  VISUAL_CREATIVE_VOCABULARY_RELEASE_ID,
   type DeliveryClassificationSelection,
   type PlotPlanDraft,
   type StructuredScriptDraft,
@@ -446,6 +450,73 @@ describe('Structured Script persistence', () => {
         }),
       ),
     ).toMatchObject({ error: { code: 'CONFLICT' }, ok: false });
+
+    const visualClassification = await service.handle(
+      createProductionSetVisualClassificationRequest(randomUUID(), {
+        deliveryBriefReleaseId: deliveryBriefV1.result.deliveryBriefReleaseId,
+        expectedCurrentVersionId: null,
+        idempotencyKey: randomUUID(),
+        projectId,
+        reason: '确认剧本交接后的视觉方向。',
+        scriptReleaseId: scriptRelease.result.scriptReleaseId,
+        selection: {
+          motionStyleTermIds: ['nos.visual.motion.limited_animation'],
+          paletteMoodTermIds: ['nos.visual.palette.muted'],
+          realismLevelTermId: 'nos.visual.realism.stylized',
+          renderTechniqueTermIds: ['nos.visual.render.cel_shaded'],
+          styleFamilyTermIds: ['nos.visual.style.anime_inspired'],
+          visualMediumTermId: 'nos.visual.medium.two_d_animation',
+        },
+        vocabularyReleaseId: VISUAL_CREATIVE_VOCABULARY_RELEASE_ID,
+      }),
+    );
+    if (
+      visualClassification?.ok !== true ||
+      visualClassification.operation !== 'production.setVisualClassification'
+    ) {
+      throw new Error(`Visual Classification failed: ${JSON.stringify(visualClassification)}`);
+    }
+    expect(visualClassification.result).toMatchObject({
+      deliveryBriefReleaseId: deliveryBriefV1.result.deliveryBriefReleaseId,
+      dependencies: [{ dependencyKind: 'delivery_brief' }, { dependencyKind: 'script_release' }],
+      scriptReleaseId: scriptRelease.result.scriptReleaseId,
+      version: 1,
+    });
+    expect(
+      await service.handle(
+        createProductionGetVisualClassificationRequest(randomUUID(), {
+          projectId,
+          visualClassificationVersionId: null,
+        }),
+      ),
+    ).toMatchObject({
+      ok: true,
+      result: {
+        currentVersionId: visualClassification.result.visualClassificationVersionId,
+        items: [
+          {
+            visualClassificationVersionId:
+              visualClassification.result.visualClassificationVersionId,
+          },
+        ],
+        state: 'ready',
+      },
+    });
+    expect(
+      await service.handle(createCreativeClassificationGetSnapshotRequest(randomUUID(), projectId)),
+    ).toMatchObject({
+      ok: true,
+      result: {
+        visual: {
+          currentClassification: {
+            visualClassificationVersionId:
+              visualClassification.result.visualClassificationVersionId,
+          },
+          state: 'ready',
+          vocabularyRelease: { vocabularyReleaseId: VISUAL_CREATIVE_VOCABULARY_RELEASE_ID },
+        },
+      },
+    });
 
     const scriptV3: StructuredScriptDraft = {
       ...scriptV2,

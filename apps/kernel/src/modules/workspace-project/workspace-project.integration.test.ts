@@ -29,6 +29,7 @@ import { FilesystemProjectPackageStore } from './infrastructure/filesystem-proje
 import {
   dropCreativeClassificationSchema,
   dropNarrativeOntologySchema,
+  dropVisualClassificationSchema,
   restoreLegacyProjectSettingsSchema,
 } from '../../test-support/legacy-project-schema';
 
@@ -593,6 +594,114 @@ describe('Workspace/Project persistence', () => {
         )
         .get(created.projectId);
       expect(legacy).toEqual({ contentType: 'dynamic-comic' });
+    } finally {
+      backupDatabase.close();
+    }
+  });
+
+  it('migrates a version 13 project to Visual Classification with an external backup', async () => {
+    const workspaceRoot = await createTemporaryWorkspace();
+    const service = await createWorkspaceProjectService({ logger, workspaceRoot });
+    const created = await service.createProject(projectInput('视觉分类迁移'));
+    await service.close();
+
+    const projectDatabasePath = path.join(
+      workspaceRoot,
+      'projects',
+      `${created.projectId}.nosproj`,
+      'project.sqlite',
+    );
+    const database = new Database(projectDatabasePath);
+    try {
+      dropVisualClassificationSchema(database);
+    } finally {
+      database.close();
+    }
+
+    const restarted = await createWorkspaceProjectService({ logger, workspaceRoot });
+    await expect(restarted.openProject(created.projectId)).resolves.toMatchObject({
+      creationSource: 'blank',
+      deliveryClassification: created.deliveryClassification,
+      projectId: created.projectId,
+    });
+    await restarted.close();
+
+    const migratedDatabase = new Database(projectDatabasePath, { readonly: true });
+    try {
+      expect(
+        migratedDatabase
+          .prepare(
+            `SELECT vocabulary_release_id AS vocabularyReleaseId
+            FROM production_visual_vocabulary_releases`,
+          )
+          .all(),
+      ).toEqual([{ vocabularyReleaseId: 'nos.core.visual:v1' }]);
+      expect(
+        migratedDatabase
+          .prepare('SELECT count(*) AS count FROM production_visual_classification_versions')
+          .get(),
+      ).toEqual({ count: 0 });
+      expect(
+        migratedDatabase
+          .prepare(
+            `SELECT delivery_classification_version_id AS deliveryClassificationVersionId
+            FROM delivery_classification_versions WHERE project_id = ?`,
+          )
+          .get(created.projectId),
+      ).toEqual({
+        deliveryClassificationVersionId:
+          created.deliveryClassification.deliveryClassificationVersionId,
+      });
+      expect(migratedDatabase.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      migratedDatabase.close();
+    }
+
+    const backupRoot = path.join(
+      workspaceRoot,
+      'backups',
+      'migrations',
+      'projects',
+      created.projectId,
+      'before-0014_project_visual_classification',
+    );
+    const backupManifest = JSON.parse(
+      await readFile(path.join(backupRoot, 'backup-manifest.json'), 'utf8'),
+    ) as {
+      readonly beforeMigrationId: string;
+      readonly sourceDatabaseMigrations: readonly string[];
+    };
+    expect(backupManifest).toMatchObject({
+      beforeMigrationId: '0014_project_visual_classification',
+      sourceDatabaseMigrations: [
+        '0001_project_metadata',
+        '0002_project_setting_snapshots',
+        '0003_project_setting_snapshot_ownership',
+        '0004_project_artifact_store',
+        '0005_project_format_neutral_narrative',
+        '0006_project_creative_classification',
+        '0007_project_delivery_classification',
+        '0008_project_narrative_ontology_release',
+        '0009_project_temporal_narrative_graph',
+        '0010_project_epistemic_disclosure',
+        '0011_project_plot_contracts',
+        '0012_project_structured_script',
+        '0013_project_delivery_script_release',
+      ],
+    });
+
+    const backupDatabase = new Database(path.join(backupRoot, 'project.sqlite'), {
+      readonly: true,
+    });
+    try {
+      expect(
+        backupDatabase
+          .prepare(
+            `SELECT name FROM sqlite_master
+            WHERE type = 'table' AND name = 'production_visual_vocabulary_releases'`,
+          )
+          .get(),
+      ).toBeUndefined();
     } finally {
       backupDatabase.close();
     }
