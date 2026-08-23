@@ -55,12 +55,6 @@ export function AppLayout({ systemStatus }: AppLayoutProps) {
   return (
     <div className="app-layout">
       <header className="app-bar">
-        <nav className="breadcrumbs" aria-label="当前位置">
-          <span>工作空间</span>
-          <span aria-hidden="true">/</span>
-          <strong>项目总览</strong>
-        </nav>
-
         <button className="command-search" type="button" aria-label="打开全局搜索">
           <span className="command-search__icon" aria-hidden="true">
             ⌕

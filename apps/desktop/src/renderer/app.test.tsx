@@ -88,6 +88,7 @@ describe('App', () => {
     expect(screen.getByRole('main')).toBeTruthy();
     expect(screen.getByRole('complementary', { name: '项目检查器' })).toBeTruthy();
     expect(screen.getByLabelText('生成队列')).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: '当前位置' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'NarrativeOS 项目总览' })).toBeNull();
     expect(document.querySelector('.wordmark')).toBeNull();
     expect(screen.getByRole('button', { name: '项目总览' }).getAttribute('aria-current')).toBe(
