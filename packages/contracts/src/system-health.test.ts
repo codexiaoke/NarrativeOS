@@ -18,10 +18,10 @@ describe('system health contract', () => {
     const parsed = systemHealthResponseSchema.safeParse({
       ok: true,
       operation: 'system.getHealth',
-      protocolVersion: 2,
+      protocolVersion: PROTOCOL_VERSION + 1,
       requestId,
       result: {
-        protocolVersion: 2,
+        protocolVersion: PROTOCOL_VERSION + 1,
         service: 'production-kernel',
         startedAt: '2026-08-23T10:00:00.000Z',
         status: 'ready',

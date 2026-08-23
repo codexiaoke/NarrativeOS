@@ -20,7 +20,7 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
       const response = await kernelClient.request(createSystemHealthRequest(requestId));
       return systemHealthResponseSchema.parse(response);
     } catch (error) {
-      const protocolError = mapProtocolError(error);
+      const protocolError = mapProtocolError(error, requestId);
       logger.error('desktop.kernel-request-failed', {
         code: protocolError.code,
         requestId,
@@ -32,11 +32,13 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
   return () => ipcMain.removeHandler(SYSTEM_GET_HEALTH_CHANNEL);
 }
 
-function mapProtocolError(error: unknown): ProtocolError {
+function mapProtocolError(error: unknown, traceId: string): ProtocolError {
   if (error instanceof KernelClientError && error.code === 'KERNEL_TIMEOUT') {
     return {
       code: 'KERNEL_TIMEOUT',
       message: 'Production Kernel did not respond in time.',
+      retryable: true,
+      traceId,
     };
   }
 
@@ -44,11 +46,15 @@ function mapProtocolError(error: unknown): ProtocolError {
     return {
       code: 'KERNEL_UNAVAILABLE',
       message: 'Production Kernel is unavailable.',
+      retryable: true,
+      traceId,
     };
   }
 
   return {
     code: 'INTERNAL_ERROR',
     message: 'The system health request failed.',
+    retryable: false,
+    traceId,
   };
 }

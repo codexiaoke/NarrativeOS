@@ -1,0 +1,178 @@
+import { z } from 'zod';
+
+import {
+  PROTOCOL_VERSION,
+  idempotencyKeySchema,
+  protocolErrorSchema,
+  protocolVersionSchema,
+  requestIdSchema,
+} from './protocol';
+
+export const PROJECT_CREATE_OPERATION = 'project.create' as const;
+export const PROJECT_LIST_OPERATION = 'project.list' as const;
+export const PROJECT_OPEN_OPERATION = 'project.open' as const;
+
+export const PROJECT_CREATE_CHANNEL = 'narrativeos:project:create' as const;
+export const PROJECT_LIST_CHANNEL = 'narrativeos:project:list' as const;
+export const PROJECT_OPEN_CHANNEL = 'narrativeos:project:open' as const;
+
+export const projectIdSchema = z.uuid();
+export const projectNameSchema = z.string().trim().min(1).max(80);
+export const projectFormatVersionSchema = z.literal(1);
+
+export const projectSummarySchema = z
+  .object({
+    createdAt: z.iso.datetime(),
+    formatVersion: projectFormatVersionSchema,
+    name: projectNameSchema,
+    projectId: projectIdSchema,
+    status: z.literal('active'),
+  })
+  .strict();
+
+const responseBaseShape = {
+  protocolVersion: protocolVersionSchema,
+  requestId: requestIdSchema,
+};
+
+export const projectCreateRequestSchema = z
+  .object({
+    operation: z.literal(PROJECT_CREATE_OPERATION),
+    payload: z
+      .object({
+        idempotencyKey: idempotencyKeySchema,
+        name: projectNameSchema,
+      })
+      .strict(),
+    protocolVersion: protocolVersionSchema,
+    requestId: requestIdSchema,
+  })
+  .strict();
+
+export const projectCreateResponseSchema = z.discriminatedUnion('ok', [
+  z
+    .object({
+      ...responseBaseShape,
+      ok: z.literal(true),
+      operation: z.literal(PROJECT_CREATE_OPERATION),
+      result: projectSummarySchema,
+    })
+    .strict(),
+  z
+    .object({
+      ...responseBaseShape,
+      error: protocolErrorSchema,
+      ok: z.literal(false),
+      operation: z.literal(PROJECT_CREATE_OPERATION),
+    })
+    .strict(),
+]);
+
+export const projectListRequestSchema = z
+  .object({
+    operation: z.literal(PROJECT_LIST_OPERATION),
+    payload: z
+      .object({
+        limit: z.number().int().min(1).max(100),
+      })
+      .strict(),
+    protocolVersion: protocolVersionSchema,
+    requestId: requestIdSchema,
+  })
+  .strict();
+
+export const projectListResultSchema = z
+  .object({
+    items: z.array(projectSummarySchema).max(100),
+  })
+  .strict();
+
+export const projectListResponseSchema = z.discriminatedUnion('ok', [
+  z
+    .object({
+      ...responseBaseShape,
+      ok: z.literal(true),
+      operation: z.literal(PROJECT_LIST_OPERATION),
+      result: projectListResultSchema,
+    })
+    .strict(),
+  z
+    .object({
+      ...responseBaseShape,
+      error: protocolErrorSchema,
+      ok: z.literal(false),
+      operation: z.literal(PROJECT_LIST_OPERATION),
+    })
+    .strict(),
+]);
+
+export const projectOpenRequestSchema = z
+  .object({
+    operation: z.literal(PROJECT_OPEN_OPERATION),
+    payload: z
+      .object({
+        projectId: projectIdSchema,
+      })
+      .strict(),
+    protocolVersion: protocolVersionSchema,
+    requestId: requestIdSchema,
+  })
+  .strict();
+
+export const projectOpenResponseSchema = z.discriminatedUnion('ok', [
+  z
+    .object({
+      ...responseBaseShape,
+      ok: z.literal(true),
+      operation: z.literal(PROJECT_OPEN_OPERATION),
+      result: projectSummarySchema,
+    })
+    .strict(),
+  z
+    .object({
+      ...responseBaseShape,
+      error: protocolErrorSchema,
+      ok: z.literal(false),
+      operation: z.literal(PROJECT_OPEN_OPERATION),
+    })
+    .strict(),
+]);
+
+export type ProjectCreateRequest = z.infer<typeof projectCreateRequestSchema>;
+export type ProjectCreateResponse = z.infer<typeof projectCreateResponseSchema>;
+export type ProjectListRequest = z.infer<typeof projectListRequestSchema>;
+export type ProjectListResponse = z.infer<typeof projectListResponseSchema>;
+export type ProjectListResult = z.infer<typeof projectListResultSchema>;
+export type ProjectOpenRequest = z.infer<typeof projectOpenRequestSchema>;
+export type ProjectOpenResponse = z.infer<typeof projectOpenResponseSchema>;
+export type ProjectSummary = z.infer<typeof projectSummarySchema>;
+
+export function createProjectCreateRequest(
+  requestId: string,
+  payload: ProjectCreateRequest['payload'],
+): ProjectCreateRequest {
+  return projectCreateRequestSchema.parse({
+    operation: PROJECT_CREATE_OPERATION,
+    payload,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createProjectListRequest(requestId: string, limit = 50): ProjectListRequest {
+  return projectListRequestSchema.parse({
+    operation: PROJECT_LIST_OPERATION,
+    payload: { limit },
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createProjectOpenRequest(requestId: string, projectId: string): ProjectOpenRequest {
+  return projectOpenRequestSchema.parse({
+    operation: PROJECT_OPEN_OPERATION,
+    payload: { projectId },
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}

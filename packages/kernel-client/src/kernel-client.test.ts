@@ -1,5 +1,6 @@
 import {
   PROTOCOL_VERSION,
+  createProjectListRequest,
   createSystemHealthRequest,
   type SystemHealthResponse,
 } from '@narrativeos/contracts';
@@ -67,6 +68,56 @@ describe('KernelClient', () => {
 
     await expect(pending).resolves.toEqual(response);
     expect(transport.sent).toEqual([createSystemHealthRequest(requestId)]);
+    client.close();
+  });
+
+  it('correlates a second typed operation through the same transport', async () => {
+    const transport = new FakeKernelTransport();
+    const client = new KernelClient(transport);
+    const request = createProjectListRequest(requestId, 20);
+    const pending = client.request(request);
+    const response = {
+      ok: true,
+      operation: 'project.list' as const,
+      protocolVersion: PROTOCOL_VERSION,
+      requestId,
+      result: { items: [] },
+    };
+
+    transport.emitMessage(response);
+
+    await expect(pending).resolves.toEqual(response);
+    expect(transport.sent).toEqual([request]);
+    client.close();
+  });
+
+  it('does not resolve a request with a different operation', async () => {
+    const transport = new FakeKernelTransport();
+    const client = new KernelClient(transport);
+    const pending = client.request(createSystemHealthRequest(requestId));
+
+    transport.emitMessage({
+      ok: true,
+      operation: 'project.list',
+      protocolVersion: PROTOCOL_VERSION,
+      requestId,
+      result: { items: [] },
+    });
+    const response: SystemHealthResponse = {
+      ok: true,
+      operation: 'system.getHealth',
+      protocolVersion: PROTOCOL_VERSION,
+      requestId,
+      result: {
+        protocolVersion: PROTOCOL_VERSION,
+        service: 'production-kernel',
+        startedAt: '2026-08-23T10:00:00.000Z',
+        status: 'ready',
+      },
+    };
+    transport.emitMessage(response);
+
+    await expect(pending).resolves.toEqual(response);
     client.close();
   });
 

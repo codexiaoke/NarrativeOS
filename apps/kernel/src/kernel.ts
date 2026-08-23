@@ -70,6 +70,8 @@ async function handleMessage(port: UtilityParentPort, message: unknown): Promise
       createSystemHealthErrorResponse(requestId, {
         code: 'INTERNAL_ERROR',
         message: 'Production Kernel could not complete the request.',
+        retryable: false,
+        traceId: requestId,
       }),
     );
   }

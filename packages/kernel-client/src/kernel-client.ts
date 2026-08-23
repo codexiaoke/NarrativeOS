@@ -1,8 +1,8 @@
 import {
-  systemHealthRequestSchema,
-  systemHealthResponseSchema,
-  type SystemHealthRequest,
-  type SystemHealthResponse,
+  kernelRequestSchema,
+  kernelResponseSchema,
+  type KernelRequest,
+  type KernelResponse,
 } from '@narrativeos/contracts';
 
 export interface KernelTransport {
@@ -24,8 +24,9 @@ export class KernelClientError extends Error {
 }
 
 interface PendingRequest {
+  readonly operation: KernelRequest['operation'];
   readonly reject: (error: KernelClientError) => void;
-  readonly resolve: (response: SystemHealthResponse) => void;
+  readonly resolve: (response: KernelResponse) => void;
   readonly timeout: ReturnType<typeof setTimeout>;
 }
 
@@ -49,8 +50,8 @@ export class KernelClient {
     });
   }
 
-  public request(request: SystemHealthRequest): Promise<SystemHealthResponse> {
-    const validatedRequest = systemHealthRequestSchema.parse(request);
+  public request(request: KernelRequest): Promise<KernelResponse> {
+    const validatedRequest = kernelRequestSchema.parse(request);
 
     if (this.#closed) {
       return Promise.reject(
@@ -64,13 +65,18 @@ export class KernelClient {
       );
     }
 
-    return new Promise<SystemHealthResponse>((resolve, reject) => {
+    return new Promise<KernelResponse>((resolve, reject) => {
       const timeout = setTimeout(() => {
         this.#pendingRequests.delete(validatedRequest.requestId);
         reject(new KernelClientError('KERNEL_TIMEOUT', 'Production Kernel did not respond.'));
       }, this.timeoutMilliseconds);
 
-      this.#pendingRequests.set(validatedRequest.requestId, { reject, resolve, timeout });
+      this.#pendingRequests.set(validatedRequest.requestId, {
+        operation: validatedRequest.operation,
+        reject,
+        resolve,
+        timeout,
+      });
 
       try {
         this.transport.postMessage(validatedRequest);
@@ -89,7 +95,7 @@ export class KernelClient {
   }
 
   #handleMessage(message: unknown): void {
-    const parsed = systemHealthResponseSchema.safeParse(message);
+    const parsed = kernelResponseSchema.safeParse(message);
 
     if (!parsed.success) {
       return;
@@ -97,7 +103,7 @@ export class KernelClient {
 
     const pendingRequest = this.#pendingRequests.get(parsed.data.requestId);
 
-    if (pendingRequest === undefined) {
+    if (pendingRequest === undefined || pendingRequest.operation !== parsed.data.operation) {
       return;
     }
 

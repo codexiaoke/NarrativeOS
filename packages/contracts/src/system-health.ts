@@ -1,11 +1,15 @@
 import { z } from 'zod';
 
-export const PROTOCOL_VERSION = 1 as const;
+import {
+  PROTOCOL_VERSION,
+  type ProtocolError,
+  protocolErrorSchema,
+  protocolVersionSchema,
+  requestIdSchema,
+} from './protocol';
+
 export const SYSTEM_GET_HEALTH_OPERATION = 'system.getHealth' as const;
 export const SYSTEM_GET_HEALTH_CHANNEL = 'narrativeos:system:get-health' as const;
-
-const protocolVersionSchema = z.literal(PROTOCOL_VERSION);
-const requestIdSchema = z.uuid();
 
 export const systemHealthRequestSchema = z
   .object({
@@ -22,13 +26,6 @@ export const systemHealthResultSchema = z
     service: z.literal('production-kernel'),
     startedAt: z.iso.datetime(),
     status: z.literal('ready'),
-  })
-  .strict();
-
-export const protocolErrorSchema = z
-  .object({
-    code: z.enum(['INTERNAL_ERROR', 'KERNEL_TIMEOUT', 'KERNEL_UNAVAILABLE', 'PROTOCOL_MISMATCH']),
-    message: z.string().min(1).max(200),
   })
   .strict();
 
@@ -53,7 +50,6 @@ export const systemHealthResponseSchema = z.discriminatedUnion('ok', [
     .strict(),
 ]);
 
-export type ProtocolError = z.infer<typeof protocolErrorSchema>;
 export type SystemHealthRequest = z.infer<typeof systemHealthRequestSchema>;
 export type SystemHealthResponse = z.infer<typeof systemHealthResponseSchema>;
 export type SystemHealthResult = z.infer<typeof systemHealthResultSchema>;
