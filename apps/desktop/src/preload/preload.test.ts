@@ -25,6 +25,7 @@ import {
   PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL,
   PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL,
   PRODUCTION_GET_VISUAL_BIBLE_CHANNEL,
+  PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL,
   type ArtifactRecord,
   type CreativeClassificationSnapshot,
   type DeliveryClassificationSelection,
@@ -528,6 +529,46 @@ describe('NarrativeOS preload project bridge', () => {
     expect(typeof bridge.production.saveVisualBible).toBe('function');
     expect(typeof bridge.production.publishVisualBible).toBe('function');
     expect(typeof bridge.production.revokeVisualBible).toBe('function');
+    expect('invoke' in bridge.production).toBe(false);
+  });
+
+  it('exposes only named directing-plan capabilities', async () => {
+    electron.invoke.mockImplementation(async (channel: string) => {
+      if (channel === PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL) {
+        return successResponse('production.getDirectingWorkspace', {
+          coveragePlanVersions: [],
+          currentProfile: null,
+          dramaticAnalysisVersions: [],
+          freshness: {
+            assessedAt: '2026-08-23T10:00:00.000Z',
+            freshness: 'blocked',
+            reasons: ['导演计划上游未就绪。'],
+          },
+          profileVersions: [],
+          projectId: project.projectId,
+          scenes: [],
+          stagingPlanVersions: [],
+          state: 'blocked',
+          upstream: null,
+        });
+      }
+      throw new Error('Unexpected channel');
+    });
+
+    await expect(
+      bridge.production.getDirectingWorkspace({
+        projectId: project.projectId,
+        scriptSceneId: null,
+      }),
+    ).resolves.toMatchObject({ state: 'blocked', upstream: null });
+    expect(electron.invoke).toHaveBeenCalledWith(PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL, {
+      projectId: project.projectId,
+      scriptSceneId: null,
+    });
+    expect(typeof bridge.production.createDirectingProfile).toBe('function');
+    expect(typeof bridge.production.createSceneDramaticAnalysis).toBe('function');
+    expect(typeof bridge.production.createStagingPlan).toBe('function');
+    expect(typeof bridge.production.createCoveragePlan).toBe('function');
     expect('invoke' in bridge.production).toBe(false);
   });
 

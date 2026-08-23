@@ -64,6 +64,16 @@ import type {
   VisualBibleRelease,
   VisualBibleVersion,
   VisualBibleWorkspace,
+  CoveragePlanVersion,
+  DirectingProfileVersion,
+  DirectingWorkspace,
+  ProductionCreateCoveragePlanRequest,
+  ProductionCreateDirectingProfileRequest,
+  ProductionCreateSceneDramaticAnalysisRequest,
+  ProductionCreateStagingPlanRequest,
+  ProductionGetDirectingWorkspaceRequest,
+  SceneDramaticAnalysisVersion,
+  StagingPlanVersion,
   DirectingKnowledgeBindingCollection,
   DirectingKnowledgeBindingVersion,
   DirectingKnowledgeCatalog,
@@ -199,6 +209,21 @@ declare global {
         ): Promise<DeliveryBriefRelease>;
       };
       readonly production: {
+        createCoveragePlan(
+          input: ProductionCreateCoveragePlanRequest['payload'],
+        ): Promise<CoveragePlanVersion>;
+        createDirectingProfile(
+          input: ProductionCreateDirectingProfileRequest['payload'],
+        ): Promise<DirectingProfileVersion>;
+        createSceneDramaticAnalysis(
+          input: ProductionCreateSceneDramaticAnalysisRequest['payload'],
+        ): Promise<SceneDramaticAnalysisVersion>;
+        createStagingPlan(
+          input: ProductionCreateStagingPlanRequest['payload'],
+        ): Promise<StagingPlanVersion>;
+        getDirectingWorkspace(
+          input: ProductionGetDirectingWorkspaceRequest['payload'],
+        ): Promise<DirectingWorkspace>;
         getVisualBible(
           input: ProductionGetVisualBibleRequest['payload'],
         ): Promise<VisualBibleWorkspace>;

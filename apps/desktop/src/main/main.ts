@@ -37,6 +37,11 @@ import {
   createProductionGetVisualBibleRequest,
   createProductionPublishVisualBibleRequest,
   createProductionSaveVisualBibleRequest,
+  createProductionCreateCoveragePlanRequest,
+  createProductionCreateDirectingProfileRequest,
+  createProductionCreateSceneDramaticAnalysisRequest,
+  createProductionCreateStagingPlanRequest,
+  createProductionGetDirectingWorkspaceRequest,
   createProjectPublishDeliveryBriefRequest,
   createProjectListRequest,
   createProjectOpenRequest,
@@ -78,6 +83,11 @@ import {
   productionGetVisualBibleResponseSchema,
   productionPublishVisualBibleResponseSchema,
   productionSaveVisualBibleResponseSchema,
+  productionCreateCoveragePlanResponseSchema,
+  productionCreateDirectingProfileResponseSchema,
+  productionCreateSceneDramaticAnalysisResponseSchema,
+  productionCreateStagingPlanResponseSchema,
+  productionGetDirectingWorkspaceResponseSchema,
   CORE_CREATIVE_VOCABULARY_RELEASE_ID,
   CORE_CINEMATIC_VOCABULARY_RELEASE_ID,
   FOUNDATION_DIRECTING_RULE_PACK_V1_RELEASE_ID,
@@ -1072,6 +1082,215 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     throw new Error('Visual Bible smoke release or query failed.');
   }
 
+  const releasedBeat = structuredScriptResponse.result.scriptBeats.find(
+    (item) => item.scriptSceneId === releasedScene.scriptSceneId,
+  );
+  const releasedAction = structuredScriptResponse.result.actionBlocks.find(
+    (item) => item.scriptBeatId === releasedBeat?.scriptBeatId,
+  );
+  const releasedDialogue = structuredScriptResponse.result.dialogueLines.find(
+    (item) => item.scriptBeatId === releasedBeat?.scriptBeatId,
+  );
+  const directingConcept = directingCatalogResponse.result.vocabularyRelease.concepts[0];
+  if (
+    releasedBeat === undefined ||
+    releasedAction === undefined ||
+    releasedDialogue === undefined ||
+    directingConcept === undefined
+  ) {
+    throw new Error('Directing plan smoke requires released typed anchors.');
+  }
+  const directingUpstream = {
+    cinematicVocabularyReleaseId: CORE_CINEMATIC_VOCABULARY_RELEASE_ID,
+    deliveryBriefReleaseId: deliveryBriefV1Response.result.deliveryBriefReleaseId,
+    directingKnowledgeBindingVersionId: directingRollbackResponse.result.bindingVersionId,
+    directingRulePackReleaseId: directingRollbackResponse.result.directingRulePackReleaseId,
+    scriptReleaseId: scriptReleaseResponse.result.scriptReleaseId,
+    visualBibleReleaseId: visualBibleReleaseResponse.result.visualBibleReleaseId,
+  };
+  const directingProfileResponse = productionCreateDirectingProfileResponseSchema.parse(
+    await runtime.client.request(
+      createProductionCreateDirectingProfileRequest(randomUUID(), {
+        draft: {
+          allowedTechniqueConceptIds: [directingConcept.conceptId],
+          audienceRelationship: 'intimate',
+          continuityStrategy: 'classical',
+          directingProfileId: randomUUID(),
+          expectedCurrentVersionId: null,
+          forbiddenTechniqueConceptIds: [],
+          narrativePov: 'single_character',
+          performancePrinciples: ['Protect the performance turn in the released Beat.'],
+          pointOfViewCharacterIds: [characterResponse.result.changedEntity.storyEntityId],
+          rhythmStrategy: 'Hold before the evidence is confirmed, then accelerate.',
+          soundPrinciples: ['Preserve room tone as spatial evidence.'],
+          visualPrinciples: ['Keep the character and evidence readable in the same geography.'],
+        },
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        reason: 'Packaged smoke creates a locked Directing Profile.',
+        upstream: directingUpstream,
+      }),
+    ),
+  );
+  if (!directingProfileResponse.ok || directingProfileResponse.result.dependencies.length !== 6) {
+    throw new Error('Directing Profile smoke command failed.');
+  }
+  const dramaticAnalysisResponse = productionCreateSceneDramaticAnalysisResponseSchema.parse(
+    await runtime.client.request(
+      createProductionCreateSceneDramaticAnalysisRequest(randomUUID(), {
+        draft: {
+          audienceInformation: [
+            {
+              intent: 'understand',
+              note: 'The audience confirms the evidence with the character.',
+              propositionId,
+            },
+          ],
+          beatAnalyses: [
+            {
+              audienceIntent: 'anticipate',
+              conflict: 'The evidence threatens the character’s old belief.',
+              objective: 'Verify whether the evidence is genuine.',
+              performanceActions: ['inspect', 'hesitate', 'accept'],
+              scriptBeatId: releasedBeat.scriptBeatId,
+              strategy: 'Test the evidence before admitting its meaning.',
+              subtext: 'The character fears what verification will require.',
+              turningPoint: 'Verification makes the old belief impossible to maintain.',
+            },
+          ],
+          conflict: 'Truth conflicts with the safety of the old belief.',
+          directingProfileVersionId: directingProfileResponse.result.directingProfileVersionId,
+          exitState: 'The character commits to acting on verified knowledge.',
+          expectedCurrentVersionId: null,
+          mustPreserve: ['The verification must precede the commitment.'],
+          objective: 'Verify the location evidence.',
+          pointOfViewCharacterIds: [characterResponse.result.changedEntity.storyEntityId],
+          prohibitedEarlyDisclosurePropositionIds: [],
+          requiredDialogueLineIds: [releasedDialogue.dialogueLineId],
+          sceneDramaticAnalysisId: randomUUID(),
+          sceneRef: {
+            scriptSceneId: releasedScene.scriptSceneId,
+            version: releasedScene.version,
+          },
+          valueShift: { from: 'protected doubt', to: 'costly certainty' },
+        },
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        reason: 'Packaged smoke analyzes the released Scene.',
+      }),
+    ),
+  );
+  if (!dramaticAnalysisResponse.ok) {
+    throw new Error('Scene Dramatic Analysis smoke command failed.');
+  }
+  const entryAnchorId = randomUUID();
+  const evidenceAnchorId = randomUUID();
+  const stagingResponse = productionCreateStagingPlanResponseSchema.parse(
+    await runtime.client.request(
+      createProductionCreateStagingPlanRequest(randomUUID(), {
+        draft: {
+          expectedCurrentVersionId: null,
+          movements: [
+            {
+              description: 'The character crosses from the entry to inspect the evidence.',
+              fromAnchorId: entryAnchorId,
+              interactionEntityId: null,
+              movementId: randomUUID(),
+              order: 0,
+              scriptActionBlockId: releasedAction.scriptActionBlockId,
+              scriptBeatId: releasedBeat.scriptBeatId,
+              storyEntityId: characterResponse.result.changedEntity.storyEntityId,
+              toAnchorId: evidenceAnchorId,
+            },
+          ],
+          participants: [
+            {
+              entryAnchorId,
+              exitAnchorId: evidenceAnchorId,
+              finalFacing: 'camera_left',
+              initialEyelineTargetEntityId: null,
+              initialFacing: 'scene_front',
+              storyEntityId: characterResponse.result.changedEntity.storyEntityId,
+            },
+          ],
+          sceneDramaticAnalysisVersionId:
+            dramaticAnalysisResponse.result.sceneDramaticAnalysisVersionId,
+          spatialAnchors: [
+            {
+              anchorKind: 'entry',
+              label: 'Evidence room entry',
+              spatialAnchorId: entryAnchorId,
+              storyEntityId: null,
+            },
+            {
+              anchorKind: 'prop_position',
+              label: 'Evidence table',
+              spatialAnchorId: evidenceAnchorId,
+              storyEntityId: null,
+            },
+          ],
+          spatialAxis: 'The entry-to-evidence line defines the stable screen axis.',
+          stagingPlanId: randomUUID(),
+        },
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        reason: 'Packaged smoke stages the analyzed Scene.',
+        visualBibleReleaseId: visualBibleReleaseResponse.result.visualBibleReleaseId,
+      }),
+    ),
+  );
+  if (!stagingResponse.ok) {
+    throw new Error('Staging Plan smoke command failed.');
+  }
+  const coverageResponse = productionCreateCoveragePlanResponseSchema.parse(
+    await runtime.client.request(
+      createProductionCreateCoveragePlanRequest(randomUUID(), {
+        draft: {
+          coveragePlanId: randomUUID(),
+          coverageUnits: [
+            {
+              alternativeStrategy: 'Use matched singles while preserving every anchor.',
+              continuityProtections: ['action', 'axis', 'eyeline', 'screen_direction'],
+              coverageType: 'master',
+              coverageUnitId: randomUUID(),
+              coveredActionBlockIds: [releasedAction.scriptActionBlockId],
+              coveredDialogueLineIds: [releasedDialogue.dialogueLineId],
+              coveredScriptBeatIds: [releasedBeat.scriptBeatId],
+              performanceActions: ['inspection turn', 'acceptance reaction'],
+              purpose: 'Protect the full dramatic and editorial obligation.',
+              required: true,
+            },
+          ],
+          editorialRiskNotes: ['Losing the reaction breaks the value shift.'],
+          expectedCurrentVersionId: null,
+          sceneDramaticAnalysisVersionId:
+            dramaticAnalysisResponse.result.sceneDramaticAnalysisVersionId,
+          stagingPlanVersionId: stagingResponse.result.stagingPlanVersionId,
+        },
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        reason: 'Packaged smoke protects all required Scene anchors.',
+      }),
+    ),
+  );
+  const directingWorkspaceResponse = productionGetDirectingWorkspaceResponseSchema.parse(
+    await runtime.client.request(
+      createProductionGetDirectingWorkspaceRequest(randomUUID(), {
+        projectId: projectResponse.result.projectId,
+        scriptSceneId: releasedScene.scriptSceneId,
+      }),
+    ),
+  );
+  if (
+    !coverageResponse.ok ||
+    !directingWorkspaceResponse.ok ||
+    directingWorkspaceResponse.result.state !== 'ready' ||
+    directingWorkspaceResponse.result.scenes[0]?.coveragePlan?.coveragePlanVersionId !==
+      coverageResponse.result.coveragePlanVersionId
+  ) {
+    throw new Error('Directing plan chain smoke query failed.');
+  }
+
   const deliveryBriefV2Response = projectPublishDeliveryBriefResponseSchema.parse(
     await runtime.client.request(
       createProjectPublishDeliveryBriefRequest(randomUUID(), {
@@ -1139,6 +1358,10 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     directingRulePackReleaseCount: directingCatalogResponse.result.rulePackReleases.length,
     directingVocabularyConceptCount:
       directingCatalogResponse.result.vocabularyRelease.concepts.length,
+    directingProfileVersion: directingProfileResponse.result.version,
+    dramaticAnalysisVersion: dramaticAnalysisResponse.result.version,
+    stagingPlanVersion: stagingResponse.result.version,
+    coveragePlanVersion: coverageResponse.result.version,
     scriptReleaseDependencyCount: scriptReleaseResponse.result.dependencies.length,
     scriptReleaseImpactFreshness: releaseImpactResponse.result.freshness,
     scriptReleaseManifestHash: scriptReleaseResponse.result.manifestHash.slice(0, 12),

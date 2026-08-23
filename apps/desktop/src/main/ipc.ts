@@ -156,6 +156,16 @@ import {
   PRODUCTION_REVOKE_VISUAL_BIBLE_OPERATION,
   PRODUCTION_SAVE_VISUAL_BIBLE_CHANNEL,
   PRODUCTION_SAVE_VISUAL_BIBLE_OPERATION,
+  PRODUCTION_CREATE_COVERAGE_PLAN_CHANNEL,
+  PRODUCTION_CREATE_COVERAGE_PLAN_OPERATION,
+  PRODUCTION_CREATE_DIRECTING_PROFILE_CHANNEL,
+  PRODUCTION_CREATE_DIRECTING_PROFILE_OPERATION,
+  PRODUCTION_CREATE_SCENE_DRAMATIC_ANALYSIS_CHANNEL,
+  PRODUCTION_CREATE_SCENE_DRAMATIC_ANALYSIS_OPERATION,
+  PRODUCTION_CREATE_STAGING_PLAN_CHANNEL,
+  PRODUCTION_CREATE_STAGING_PLAN_OPERATION,
+  PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL,
+  PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION,
   SYSTEM_GET_HEALTH_CHANNEL,
   createProjectCreateErrorResponse,
   createProjectCreateRequest,
@@ -173,6 +183,12 @@ import {
   createProductionRevokeVisualBibleRequest,
   createProductionSaveVisualBibleRequest,
   createVisualBibleErrorResponse,
+  createDirectingPlansErrorResponse,
+  createProductionCreateCoveragePlanRequest,
+  createProductionCreateDirectingProfileRequest,
+  createProductionCreateSceneDramaticAnalysisRequest,
+  createProductionCreateStagingPlanRequest,
+  createProductionGetDirectingWorkspaceRequest,
   createDirectingKnowledgeErrorResponse,
   createLibraryEvaluateDirectingRulesRequest,
   createLibraryGetDirectingKnowledgeCatalogRequest,
@@ -205,6 +221,16 @@ import {
   productionRevokeVisualBibleResponseSchema,
   productionSaveVisualBibleRequestSchema,
   productionSaveVisualBibleResponseSchema,
+  productionCreateCoveragePlanRequestSchema,
+  productionCreateCoveragePlanResponseSchema,
+  productionCreateDirectingProfileRequestSchema,
+  productionCreateDirectingProfileResponseSchema,
+  productionCreateSceneDramaticAnalysisRequestSchema,
+  productionCreateSceneDramaticAnalysisResponseSchema,
+  productionCreateStagingPlanRequestSchema,
+  productionCreateStagingPlanResponseSchema,
+  productionGetDirectingWorkspaceRequestSchema,
+  productionGetDirectingWorkspaceResponseSchema,
   libraryEvaluateDirectingRulesRequestSchema,
   libraryEvaluateDirectingRulesResponseSchema,
   libraryGetDirectingKnowledgeCatalogRequestSchema,
@@ -290,6 +316,8 @@ import {
   type VisualBibleResponse,
   type DirectingKnowledgeOperation,
   type DirectingKnowledgeResponse,
+  type DirectingPlansOperation,
+  type DirectingPlansResponse,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
@@ -760,6 +788,71 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     payloadSchema: productionRevokeVisualBibleRequestSchema.shape.payload,
     responseSchema: productionRevokeVisualBibleResponseSchema,
   });
+  registerDirectingPlansHandler({
+    channel: PRODUCTION_CREATE_DIRECTING_PROFILE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionCreateDirectingProfileRequest(
+        requestId,
+        productionCreateDirectingProfileRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_CREATE_DIRECTING_PROFILE_OPERATION,
+    payloadSchema: productionCreateDirectingProfileRequestSchema.shape.payload,
+    responseSchema: productionCreateDirectingProfileResponseSchema,
+  });
+  registerDirectingPlansHandler({
+    channel: PRODUCTION_CREATE_SCENE_DRAMATIC_ANALYSIS_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionCreateSceneDramaticAnalysisRequest(
+        requestId,
+        productionCreateSceneDramaticAnalysisRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_CREATE_SCENE_DRAMATIC_ANALYSIS_OPERATION,
+    payloadSchema: productionCreateSceneDramaticAnalysisRequestSchema.shape.payload,
+    responseSchema: productionCreateSceneDramaticAnalysisResponseSchema,
+  });
+  registerDirectingPlansHandler({
+    channel: PRODUCTION_CREATE_STAGING_PLAN_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionCreateStagingPlanRequest(
+        requestId,
+        productionCreateStagingPlanRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_CREATE_STAGING_PLAN_OPERATION,
+    payloadSchema: productionCreateStagingPlanRequestSchema.shape.payload,
+    responseSchema: productionCreateStagingPlanResponseSchema,
+  });
+  registerDirectingPlansHandler({
+    channel: PRODUCTION_CREATE_COVERAGE_PLAN_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionCreateCoveragePlanRequest(
+        requestId,
+        productionCreateCoveragePlanRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_CREATE_COVERAGE_PLAN_OPERATION,
+    payloadSchema: productionCreateCoveragePlanRequestSchema.shape.payload,
+    responseSchema: productionCreateCoveragePlanResponseSchema,
+  });
+  registerDirectingPlansHandler({
+    channel: PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionGetDirectingWorkspaceRequest(
+        requestId,
+        productionGetDirectingWorkspaceRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION,
+    payloadSchema: productionGetDirectingWorkspaceRequestSchema.shape.payload,
+    responseSchema: productionGetDirectingWorkspaceResponseSchema,
+  });
   registerVisualClassificationHandler({
     channel: PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL,
     createRequest: (requestId, payload) =>
@@ -1175,8 +1268,50 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     ipcMain.removeHandler(PRODUCTION_PUBLISH_VISUAL_BIBLE_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_REVOKE_VISUAL_BIBLE_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_SAVE_VISUAL_BIBLE_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_CREATE_DIRECTING_PROFILE_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_CREATE_SCENE_DRAMATIC_ANALYSIS_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_CREATE_STAGING_PLAN_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_CREATE_COVERAGE_PLAN_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL);
     ipcMain.removeHandler(SYSTEM_GET_HEALTH_CHANNEL);
   };
+}
+
+function registerDirectingPlansHandler(options: {
+  readonly channel: string;
+  readonly createRequest: (
+    requestId: string,
+    payload: unknown,
+  ) => Parameters<KernelClient['request']>[0];
+  readonly kernelClient: KernelClient;
+  readonly logger: Logger;
+  readonly operation: DirectingPlansOperation;
+  readonly payloadSchema: { safeParse(payload: unknown): { readonly success: boolean } };
+  readonly responseSchema: { parse(response: unknown): DirectingPlansResponse };
+}): void {
+  ipcMain.handle(
+    options.channel,
+    async (_event, payload: unknown): Promise<DirectingPlansResponse> => {
+      const requestId = randomUUID();
+      if (!options.payloadSchema.safeParse(payload).success) {
+        return createDirectingPlansErrorResponse(
+          options.operation,
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await options.kernelClient.request(
+          options.createRequest(requestId, payload),
+        );
+        return options.responseSchema.parse(response);
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(options.logger, options.operation, protocolError, requestId);
+        return createDirectingPlansErrorResponse(options.operation, requestId, protocolError);
+      }
+    },
+  );
 }
 
 function registerDirectingKnowledgeHandler(options: {

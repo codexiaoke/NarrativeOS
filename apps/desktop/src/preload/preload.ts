@@ -113,6 +113,11 @@ import {
   PRODUCTION_PUBLISH_VISUAL_BIBLE_CHANNEL,
   PRODUCTION_REVOKE_VISUAL_BIBLE_CHANNEL,
   PRODUCTION_SAVE_VISUAL_BIBLE_CHANNEL,
+  PRODUCTION_CREATE_COVERAGE_PLAN_CHANNEL,
+  PRODUCTION_CREATE_DIRECTING_PROFILE_CHANNEL,
+  PRODUCTION_CREATE_SCENE_DRAMATIC_ANALYSIS_CHANNEL,
+  PRODUCTION_CREATE_STAGING_PLAN_CHANNEL,
+  PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL,
   SYSTEM_GET_HEALTH_CHANNEL,
   projectCreateRequestSchema,
   projectCreateResponseSchema,
@@ -138,6 +143,16 @@ import {
   productionRevokeVisualBibleResponseSchema,
   productionSaveVisualBibleRequestSchema,
   productionSaveVisualBibleResponseSchema,
+  productionCreateCoveragePlanRequestSchema,
+  productionCreateCoveragePlanResponseSchema,
+  productionCreateDirectingProfileRequestSchema,
+  productionCreateDirectingProfileResponseSchema,
+  productionCreateSceneDramaticAnalysisRequestSchema,
+  productionCreateSceneDramaticAnalysisResponseSchema,
+  productionCreateStagingPlanRequestSchema,
+  productionCreateStagingPlanResponseSchema,
+  productionGetDirectingWorkspaceRequestSchema,
+  productionGetDirectingWorkspaceResponseSchema,
   libraryEvaluateDirectingRulesRequestSchema,
   libraryEvaluateDirectingRulesResponseSchema,
   libraryGetDirectingKnowledgeCatalogRequestSchema,
@@ -214,6 +229,16 @@ import {
   type VisualBibleRelease,
   type VisualBibleVersion,
   type VisualBibleWorkspace,
+  type CoveragePlanVersion,
+  type DirectingProfileVersion,
+  type DirectingWorkspace,
+  type ProductionCreateCoveragePlanRequest,
+  type ProductionCreateDirectingProfileRequest,
+  type ProductionCreateSceneDramaticAnalysisRequest,
+  type ProductionCreateStagingPlanRequest,
+  type ProductionGetDirectingWorkspaceRequest,
+  type SceneDramaticAnalysisVersion,
+  type StagingPlanVersion,
   type DirectingKnowledgeBindingCollection,
   type DirectingKnowledgeBindingVersion,
   type DirectingKnowledgeCatalog,
@@ -331,6 +356,21 @@ export interface NarrativeOSBridge {
     ): Promise<DeliveryBriefRelease>;
   };
   readonly production: {
+    createCoveragePlan(
+      input: ProductionCreateCoveragePlanRequest['payload'],
+    ): Promise<CoveragePlanVersion>;
+    createDirectingProfile(
+      input: ProductionCreateDirectingProfileRequest['payload'],
+    ): Promise<DirectingProfileVersion>;
+    createSceneDramaticAnalysis(
+      input: ProductionCreateSceneDramaticAnalysisRequest['payload'],
+    ): Promise<SceneDramaticAnalysisVersion>;
+    createStagingPlan(
+      input: ProductionCreateStagingPlanRequest['payload'],
+    ): Promise<StagingPlanVersion>;
+    getDirectingWorkspace(
+      input: ProductionGetDirectingWorkspaceRequest['payload'],
+    ): Promise<DirectingWorkspace>;
     getVisualBible(
       input: ProductionGetVisualBibleRequest['payload'],
     ): Promise<VisualBibleWorkspace>;
@@ -876,6 +916,66 @@ const bridge: NarrativeOSBridge = Object.freeze({
     },
   }),
   production: Object.freeze({
+    createCoveragePlan: async (
+      input: ProductionCreateCoveragePlanRequest['payload'],
+    ): Promise<CoveragePlanVersion> => {
+      const payload = productionCreateCoveragePlanRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        PRODUCTION_CREATE_COVERAGE_PLAN_CHANNEL,
+        payload,
+      );
+      const response = productionCreateCoveragePlanResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    createDirectingProfile: async (
+      input: ProductionCreateDirectingProfileRequest['payload'],
+    ): Promise<DirectingProfileVersion> => {
+      const payload = productionCreateDirectingProfileRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        PRODUCTION_CREATE_DIRECTING_PROFILE_CHANNEL,
+        payload,
+      );
+      const response = productionCreateDirectingProfileResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    createSceneDramaticAnalysis: async (
+      input: ProductionCreateSceneDramaticAnalysisRequest['payload'],
+    ): Promise<SceneDramaticAnalysisVersion> => {
+      const payload = productionCreateSceneDramaticAnalysisRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        PRODUCTION_CREATE_SCENE_DRAMATIC_ANALYSIS_CHANNEL,
+        payload,
+      );
+      const response = productionCreateSceneDramaticAnalysisResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    createStagingPlan: async (
+      input: ProductionCreateStagingPlanRequest['payload'],
+    ): Promise<StagingPlanVersion> => {
+      const payload = productionCreateStagingPlanRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        PRODUCTION_CREATE_STAGING_PLAN_CHANNEL,
+        payload,
+      );
+      const response = productionCreateStagingPlanResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getDirectingWorkspace: async (
+      input: ProductionGetDirectingWorkspaceRequest['payload'],
+    ): Promise<DirectingWorkspace> => {
+      const payload = productionGetDirectingWorkspaceRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL,
+        payload,
+      );
+      const response = productionGetDirectingWorkspaceResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
     getVisualBible: async (
       input: ProductionGetVisualBibleRequest['payload'],
     ): Promise<VisualBibleWorkspace> => {
