@@ -3,6 +3,7 @@ import {
   ARTIFACT_SELECT_FILE_CHANNEL,
   NARRATIVE_GET_ONTOLOGY_CHANNEL,
   NARRATIVE_GET_OVERVIEW_CHANNEL,
+  NARRATIVE_CREATE_STORY_ENTITY_CHANNEL,
   NARRATIVE_SET_CLASSIFICATION_CHANNEL,
   PROTOCOL_VERSION,
   PROJECT_CREATE_CHANNEL,
@@ -177,6 +178,65 @@ describe('desktop project IPC', () => {
       protocolVersion: PROTOCOL_VERSION,
       requestId: expect.any(String),
     });
+  });
+
+  it('validates and forwards the named Story Entity command', async () => {
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    request.mockImplementation(async (kernelRequest) => ({
+      error: {
+        code: 'CONFLICT',
+        message: 'Story Baseline changed or Canon is not writable.',
+        retryable: false,
+        traceId: kernelRequest.requestId,
+      },
+      ok: false,
+      operation: 'narrative.createStoryEntity',
+      protocolVersion: PROTOCOL_VERSION,
+      requestId: kernelRequest.requestId,
+    }));
+    registerDesktopIpc({ request } as unknown as KernelClient, logger);
+    const payload = {
+      aliases: [],
+      canonScopeId: '9f0973b2-2c37-4d37-b5fc-b76fdc358a9f',
+      description: '失忆的航海家。',
+      displayName: '林舟',
+      entityTypeId: 'nos.core.character',
+      expectedStoryBaselineId: '5e513641-4cca-4e5b-baba-865908046714',
+      idempotencyKey: 'b8f5fdcb-df04-44fc-b550-c80a8b5f13ef',
+      projectId: project.projectId,
+      reason: '创建主角。',
+    } as const;
+
+    const response = await getHandler(NARRATIVE_CREATE_STORY_ENTITY_CHANNEL)(undefined, payload);
+
+    expect(response).toMatchObject({ error: { code: 'CONFLICT' }, ok: false });
+    expect(request).toHaveBeenCalledWith({
+      operation: 'narrative.createStoryEntity',
+      payload,
+      protocolVersion: PROTOCOL_VERSION,
+      requestId: expect.any(String),
+    });
+  });
+
+  it('rejects unknown Story Graph fields before forwarding to the Kernel', async () => {
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    registerDesktopIpc({ request } as unknown as KernelClient, logger);
+
+    const response = await getHandler(NARRATIVE_CREATE_STORY_ENTITY_CHANNEL)(undefined, {
+      aliases: [],
+      canonScopeId: '9f0973b2-2c37-4d37-b5fc-b76fdc358a9f',
+      databasePath: '/private/workspace.sqlite',
+      description: '',
+      displayName: '林舟',
+      entityTypeId: 'nos.core.character',
+      expectedStoryBaselineId: '5e513641-4cca-4e5b-baba-865908046714',
+      idempotencyKey: 'b8f5fdcb-df04-44fc-b550-c80a8b5f13ef',
+      projectId: project.projectId,
+      reason: '创建主角。',
+    });
+
+    expect(response).toMatchObject({ error: { code: 'VALIDATION_ERROR' }, ok: false });
+    expect(request).not.toHaveBeenCalled();
   });
 
   it('rejects mixed classification fields before forwarding to the Kernel', async () => {

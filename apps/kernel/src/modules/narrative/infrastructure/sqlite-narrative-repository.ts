@@ -50,6 +50,7 @@ interface OverviewRow {
   readonly designCreatedAt: string;
   readonly logline: string;
   readonly mainBranchId: string;
+  readonly mainRealityFrameId: string;
   readonly mode: string;
   readonly narrativeProjectId: string;
   readonly ontologyVersionKey: string;
@@ -248,7 +249,7 @@ class SqliteNarrativeRepository implements NarrativeRepository {
     database.pragma('synchronous = NORMAL');
     const migration = database
       .prepare('SELECT 1 AS present FROM schema_migrations WHERE migration_id = ?')
-      .get('0008_project_narrative_ontology_release');
+      .get('0009_project_temporal_narrative_graph');
     if (migration === undefined) {
       database.close();
       throw new NarrativeError('DEPENDENCY_ERROR', 'Narrative storage is not initialized.');
@@ -517,8 +518,9 @@ class SqliteNarrativeRepository implements NarrativeRepository {
         .prepare(
           `INSERT INTO story_baselines (
             story_baseline_id, narrative_project_id, canon_scope_id,
-            story_design_version_id, version, main_branch_id, ontology_version_key, created_at
-          ) VALUES (?, ?, ?, ?, 1, ?, ?, ?)`,
+            story_design_version_id, version, main_branch_id, main_reality_frame_id,
+            ontology_version_key, created_at
+          ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)`,
         )
         .run(
           input.storyBaselineId,
@@ -526,9 +528,11 @@ class SqliteNarrativeRepository implements NarrativeRepository {
           input.targetCanonScopeId,
           input.storyDesignVersionId,
           input.mainBranchId,
+          input.mainRealityFrameId,
           CORE_NARRATIVE_ONTOLOGY_RELEASE_ID,
           input.createdAt,
         );
+      this.#insertInitialGraphContext(input);
       this.#insertOntologyBinding(input);
       this.#insertReceipt(
         input.idempotencyKey,
@@ -1209,6 +1213,7 @@ class SqliteNarrativeRepository implements NarrativeRepository {
         canonScopeId: row.baselineCanonScopeId,
         createdAt: row.baselineCreatedAt,
         mainBranchId: row.mainBranchId,
+        mainRealityFrameId: row.mainRealityFrameId,
         ontologyVersionKey: row.ontologyVersionKey,
         storyBaselineId: row.storyBaselineId,
         storyDesignVersionId: row.storyDesignVersionId,
@@ -1255,7 +1260,8 @@ class SqliteNarrativeRepository implements NarrativeRepository {
           d.story_design_version_id AS storyDesignVersionId, d.title, d.logline,
           d.created_at AS designCreatedAt,
           b.story_baseline_id AS storyBaselineId, b.canon_scope_id AS baselineCanonScopeId,
-          b.version AS baselineVersion, b.created_at AS baselineCreatedAt
+          b.version AS baselineVersion, b.created_at AS baselineCreatedAt,
+          b.main_reality_frame_id AS mainRealityFrameId
         FROM narrative_projects n
         JOIN canon_scopes c ON c.canon_scope_id = n.target_canon_scope_id
         JOIN story_design_versions d
@@ -1339,6 +1345,46 @@ class SqliteNarrativeRepository implements NarrativeRepository {
         input.ontologyBindingVersionId,
         input.createdAt,
         payloadJson,
+      );
+  }
+
+  #insertInitialGraphContext(input: InitializeNarrativeWrite): void {
+    this.#database
+      .prepare(
+        `INSERT INTO narrative_story_branches (
+          branch_id, narrative_project_id, canon_scope_id,
+          parent_branch_id, label, created_at
+        ) VALUES (?, ?, ?, NULL, '主分支', ?)`,
+      )
+      .run(input.mainBranchId, input.narrativeProjectId, input.targetCanonScopeId, input.createdAt);
+    this.#database
+      .prepare(
+        `INSERT INTO narrative_reality_frames (
+          reality_frame_id, narrative_project_id, canon_scope_id,
+          parent_reality_frame_id, kind, label, created_at
+        ) VALUES (?, ?, ?, NULL, 'main', '主现实', ?)`,
+      )
+      .run(
+        input.mainRealityFrameId,
+        input.narrativeProjectId,
+        input.targetCanonScopeId,
+        input.createdAt,
+      );
+    this.#database
+      .prepare(
+        `INSERT INTO story_graph_baselines (
+          story_baseline_id, narrative_project_id, canon_scope_id,
+          parent_story_baseline_id, fact_change_set_id, main_branch_id,
+          main_reality_frame_id, ontology_release_id
+        ) VALUES (?, ?, ?, NULL, NULL, ?, ?, ?)`,
+      )
+      .run(
+        input.storyBaselineId,
+        input.narrativeProjectId,
+        input.targetCanonScopeId,
+        input.mainBranchId,
+        input.mainRealityFrameId,
+        CORE_NARRATIVE_ONTOLOGY_RELEASE_ID,
       );
   }
 

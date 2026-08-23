@@ -1767,6 +1767,117 @@ dd {
   justify-content: flex-end;
 }
 
+.story-bible {
+  display: grid;
+  gap: var(--nos-space-3);
+  padding: var(--nos-space-4);
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  background: var(--nos-sys-color-surface-base);
+  border-radius: var(--nos-radius-lg);
+}
+
+.story-bible__heading p,
+.story-bible__heading h3,
+.story-bible__form h4,
+.story-bible__state p {
+  margin: 0;
+}
+
+.story-bible__heading p,
+.story-bible__query > span {
+  color: var(--nos-sys-color-text-muted);
+  font-size: var(--nos-font-size-10);
+}
+
+.story-bible__editors {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--nos-space-3);
+}
+
+.story-bible__form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: var(--nos-space-3);
+  padding: var(--nos-space-3);
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  background: var(--nos-sys-color-background-canvas);
+  border-radius: var(--nos-radius-md);
+}
+
+.story-bible__form > .section-heading,
+.story-bible__wide,
+.story-bible__form > button {
+  grid-column: 1 / -1;
+}
+
+.story-bible__form > button {
+  justify-self: end;
+}
+
+.story-bible__query {
+  display: flex;
+  align-items: end;
+  gap: var(--nos-space-3);
+  padding-top: var(--nos-space-3);
+  border-top: 1px solid var(--nos-sys-color-border-subtle);
+}
+
+.story-bible__query > span {
+  margin-left: auto;
+  padding-bottom: 8px;
+}
+
+.story-bible__state {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--nos-space-2);
+}
+
+.story-bible__state article {
+  display: grid;
+  gap: 3px;
+  padding: var(--nos-space-3);
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  background: var(--nos-sys-color-background-canvas);
+  border-radius: var(--nos-radius-md);
+}
+
+.story-bible__state small,
+.story-bible__state span {
+  overflow-wrap: anywhere;
+  color: var(--nos-sys-color-text-muted);
+  font-size: var(--nos-font-size-10);
+}
+
+.story-bible__fact {
+  border-color: var(--nos-sys-color-border-focus) !important;
+  background: var(--nos-sys-color-surface-selected) !important;
+}
+
+.story-bible__error {
+  margin: 0;
+  color: var(--nos-sys-color-status-danger);
+  font-size: var(--nos-font-size-12);
+}
+
+@media (max-width: 880px) {
+  .story-bible__editors,
+  .story-bible__state {
+    grid-template-columns: 1fr;
+  }
+
+  .story-bible__query {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .story-bible__query > span {
+    margin-left: 0;
+  }
+}
+
 .narrative-empty {
   padding: var(--nos-space-4);
 }

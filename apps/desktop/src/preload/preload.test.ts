@@ -5,8 +5,10 @@ import {
   ARTIFACT_SELECT_FILE_CHANNEL,
   ARTIFACT_TRASH_CHANNEL,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL,
+  NARRATIVE_CREATE_STORY_ENTITY_CHANNEL,
   NARRATIVE_GET_ONTOLOGY_CHANNEL,
   NARRATIVE_GET_OVERVIEW_CHANNEL,
+  NARRATIVE_GET_WORLD_STATE_CHANNEL,
   NARRATIVE_INITIALIZE_CHANNEL,
   NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL,
   NARRATIVE_SET_CLASSIFICATION_CHANNEL,
@@ -22,6 +24,8 @@ import {
   type NarrativeOverview,
   type ProjectDetails,
   type ProjectSummary,
+  type StoryFactMutationResult,
+  type WorldStateSnapshot,
 } from '@narrativeos/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -92,6 +96,7 @@ const narrativeOverview: NarrativeOverview = {
     canonScopeId: '9f0973b2-2c37-4d37-b5fc-b76fdc358a9f',
     createdAt: '2026-08-23T10:00:00.000Z',
     mainBranchId: '2bfd24c9-7ef8-4865-9a25-41959c614077',
+    mainRealityFrameId: '087312ae-50cb-4a91-b9a4-cfa6f60e15a4',
     ontologyVersionKey: 'core:narrative:v1',
     storyBaselineId: '5e513641-4cca-4e5b-baba-865908046714',
     storyDesignVersionId: '8dcc55f0-b6e3-47cf-9a44-c8417b92d59d',
@@ -226,6 +231,60 @@ const classificationVersion: NarrativeClassificationVersion = {
   vocabularyReleaseId: 'nos.core.creative:v1',
 };
 
+const graphMutation: StoryFactMutationResult = {
+  baseline: {
+    canonScopeId: narrativeOverview.targetCanon.canonScopeId,
+    createdAt: '2026-08-23T10:11:00.000Z',
+    factChangeSetId: '2af99398-bb70-4efe-9243-0966e45e3c1e',
+    mainBranchId: narrativeOverview.currentStoryBaseline.mainBranchId,
+    mainRealityFrameId: narrativeOverview.currentStoryBaseline.mainRealityFrameId,
+    ontologyReleaseId: 'core:narrative:v1',
+    parentStoryBaselineId: narrativeOverview.currentStoryBaseline.storyBaselineId,
+    storyBaselineId: 'ed315ae7-0ca1-4e8b-9c3e-8295d77a701c',
+    storyDesignVersionId: narrativeOverview.currentStoryDesign.storyDesignVersionId,
+    version: 2,
+  },
+  changeSet: {
+    actor: 'user',
+    createdAt: '2026-08-23T10:11:00.000Z',
+    factChangeSetId: '2af99398-bb70-4efe-9243-0966e45e3c1e',
+    fromStoryBaselineId: narrativeOverview.currentStoryBaseline.storyBaselineId,
+    reason: '创建主角。',
+    toStoryBaselineId: 'ed315ae7-0ca1-4e8b-9c3e-8295d77a701c',
+  },
+  changedAssertion: null,
+  changedEntity: {
+    aliases: [],
+    canonScopeId: narrativeOverview.targetCanon.canonScopeId,
+    createdAt: '2026-08-23T10:11:00.000Z',
+    createdBy: 'user',
+    description: '失忆的航海家。',
+    displayName: '林舟',
+    entityTypeId: 'nos.core.character',
+    storyEntityId: '735a49c2-fd8a-4648-b73d-5ce119086d95',
+    storyEntityVersionId: '631357c8-3a45-435a-8752-f49897d44021',
+    version: 1,
+  },
+  changedEvent: null,
+};
+const worldState: WorldStateSnapshot = {
+  assertions: [],
+  baseline: graphMutation.baseline,
+  conflicts: [],
+  cursor: {
+    branchId: graphMutation.baseline.mainBranchId,
+    canonScopeId: graphMutation.baseline.canonScopeId,
+    projectId: project.projectId,
+    realityFrameId: graphMutation.baseline.mainRealityFrameId,
+    reviewScope: 'accepted',
+    storyBaselineId: graphMutation.baseline.storyBaselineId,
+    worldOrdinal: 0,
+  },
+  entities: graphMutation.changedEntity === null ? [] : [graphMutation.changedEntity],
+  events: [],
+  inverseRelations: [],
+};
+
 let bridge: NarrativeOSBridge;
 
 beforeEach(async () => {
@@ -325,6 +384,10 @@ describe('NarrativeOS preload project bridge', () => {
         return successResponse('narrative.getOntology', narrativeOntology);
       if (channel === NARRATIVE_GET_OVERVIEW_CHANNEL)
         return successResponse('narrative.getOverview', narrativeOverview);
+      if (channel === NARRATIVE_CREATE_STORY_ENTITY_CHANNEL)
+        return successResponse('narrative.createStoryEntity', graphMutation);
+      if (channel === NARRATIVE_GET_WORLD_STATE_CHANNEL)
+        return successResponse('narrative.getWorldStateAt', worldState);
       if (channel === NARRATIVE_INITIALIZE_CHANNEL)
         return successResponse('narrative.initialize', narrativeOverview);
       if (channel === NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL)
@@ -345,6 +408,31 @@ describe('NarrativeOS preload project bridge', () => {
     await expect(bridge.narrative.getOverview(project.projectId)).resolves.toEqual(
       narrativeOverview,
     );
+    await expect(
+      bridge.narrative.createStoryEntity({
+        aliases: [],
+        canonScopeId: narrativeOverview.targetCanon.canonScopeId,
+        description: '失忆的航海家。',
+        displayName: '林舟',
+        entityTypeId: 'nos.core.character',
+        expectedStoryBaselineId: narrativeOverview.currentStoryBaseline.storyBaselineId,
+        idempotencyKey,
+        projectId: project.projectId,
+        reason: '创建主角。',
+      }),
+    ).resolves.toEqual(graphMutation);
+    await expect(
+      bridge.narrative.getWorldState({
+        branchId: graphMutation.baseline.mainBranchId,
+        canonScopeId: graphMutation.baseline.canonScopeId,
+        entityIds: [],
+        projectId: project.projectId,
+        realityFrameId: graphMutation.baseline.mainRealityFrameId,
+        reviewScope: 'accepted',
+        storyBaselineId: graphMutation.baseline.storyBaselineId,
+        worldOrdinal: 0,
+      }),
+    ).resolves.toEqual(worldState);
     await expect(
       bridge.narrative.initialize({
         idempotencyKey,

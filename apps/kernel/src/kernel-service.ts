@@ -6,11 +6,16 @@ import {
   ARTIFACT_RESTORE_OPERATION,
   ARTIFACT_TRASH_OPERATION,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_OPERATION,
+  NARRATIVE_ASSERT_STORY_FACT_OPERATION,
+  NARRATIVE_CREATE_STORY_ENTITY_OPERATION,
+  NARRATIVE_END_STORY_ASSERTION_OPERATION,
   NARRATIVE_GET_ONTOLOGY_OPERATION,
   NARRATIVE_GET_OVERVIEW_OPERATION,
+  NARRATIVE_GET_WORLD_STATE_OPERATION,
   NARRATIVE_INITIALIZE_OPERATION,
   NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION,
   NARRATIVE_REGISTER_TARGET_REALIZATION_OPERATION,
+  NARRATIVE_RECORD_STORY_EVENT_OPERATION,
   NARRATIVE_SET_CLASSIFICATION_OPERATION,
   PROJECT_CREATE_OPERATION,
   PROJECT_LIST_OPERATION,
@@ -21,11 +26,16 @@ import {
   artifactRestoreRequestSchema,
   artifactTrashRequestSchema,
   creativeClassificationGetSnapshotRequestSchema,
+  narrativeAssertStoryFactRequestSchema,
+  narrativeCreateStoryEntityRequestSchema,
+  narrativeEndStoryAssertionRequestSchema,
   narrativeGetOntologyRequestSchema,
   narrativeGetOverviewRequestSchema,
+  narrativeGetWorldStateRequestSchema,
   narrativeInitializeRequestSchema,
   narrativeRegisterSourceDocumentRequestSchema,
   narrativeRegisterTargetRealizationRequestSchema,
+  narrativeRecordStoryEventRequestSchema,
   narrativeSetClassificationRequestSchema,
   projectCreateRequestSchema,
   projectListRequestSchema,
@@ -44,7 +54,11 @@ import type { Logger } from '@narrativeos/diagnostics';
 
 import { createWorkspaceProjectService, WorkspaceProjectError } from './modules/workspace-project';
 import { ArtifactError, createArtifactService } from './modules/artifact';
-import { NarrativeError, createNarrativeService } from './modules/narrative';
+import {
+  NarrativeError,
+  createNarrativeService,
+  createTemporalNarrativeGraphService,
+} from './modules/narrative';
 import { composeCreativeClassificationSnapshot } from './read-models/creative-classification';
 
 export interface KernelService {
@@ -70,6 +84,10 @@ export async function createKernelService(options: {
   });
   const narrative = createNarrativeService({
     artifacts,
+    logger: options.logger,
+    projectScopes: workspaceProjects,
+  });
+  const narrativeGraph = createTemporalNarrativeGraphService({
     logger: options.logger,
     projectScopes: workspaceProjects,
   });
@@ -113,6 +131,31 @@ export async function createKernelService(options: {
   queryBus.register(NARRATIVE_GET_ONTOLOGY_OPERATION, async (payload) => {
     const input = narrativeGetOntologyRequestSchema.shape.payload.parse(payload);
     return narrative.getOntology(input.projectId);
+  });
+  commandBus.register(NARRATIVE_CREATE_STORY_ENTITY_OPERATION, async (payload) => {
+    return narrativeGraph.createStoryEntity(
+      narrativeCreateStoryEntityRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(NARRATIVE_RECORD_STORY_EVENT_OPERATION, async (payload) => {
+    return narrativeGraph.recordStoryEvent(
+      narrativeRecordStoryEventRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(NARRATIVE_ASSERT_STORY_FACT_OPERATION, async (payload) => {
+    return narrativeGraph.assertStoryFact(
+      narrativeAssertStoryFactRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(NARRATIVE_END_STORY_ASSERTION_OPERATION, async (payload) => {
+    return narrativeGraph.endStoryAssertion(
+      narrativeEndStoryAssertionRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(NARRATIVE_GET_WORLD_STATE_OPERATION, async (payload) => {
+    return narrativeGraph.getWorldState(
+      narrativeGetWorldStateRequestSchema.shape.payload.parse(payload),
+    );
   });
   commandBus.register(NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION, async (payload) => {
     const input = narrativeRegisterSourceDocumentRequestSchema.shape.payload.parse(payload);
@@ -230,6 +273,10 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === ARTIFACT_TRASH_OPERATION ||
     operation === PROJECT_CREATE_OPERATION ||
     operation === NARRATIVE_INITIALIZE_OPERATION ||
+    operation === NARRATIVE_CREATE_STORY_ENTITY_OPERATION ||
+    operation === NARRATIVE_RECORD_STORY_EVENT_OPERATION ||
+    operation === NARRATIVE_ASSERT_STORY_FACT_OPERATION ||
+    operation === NARRATIVE_END_STORY_ASSERTION_OPERATION ||
     operation === NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION ||
     operation === NARRATIVE_REGISTER_TARGET_REALIZATION_OPERATION ||
     operation === NARRATIVE_SET_CLASSIFICATION_OPERATION

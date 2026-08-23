@@ -14,6 +14,8 @@ import {
   type NarrativeOverview,
 } from '@narrativeos/contracts';
 
+import { StoryBiblePanel } from './story-bible-panel';
+
 interface NarrativeWorkspaceProps {
   readonly projectId: string;
 }
@@ -255,6 +257,8 @@ export function NarrativeWorkspace({ projectId }: NarrativeWorkspaceProps) {
           snapshot={classification}
         />
       )}
+
+      <StoryBiblePanel overview={overview} projectId={projectId} />
 
       <form className="narrative-form" onSubmit={(event) => void register(event)}>
         <div className="section-heading narrative-form__heading">

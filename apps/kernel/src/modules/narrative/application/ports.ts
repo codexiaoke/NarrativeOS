@@ -77,6 +77,7 @@ interface WriteMetadata {
 
 export interface InitializeNarrativeWrite extends InitializeNarrativeIntent, WriteMetadata {
   readonly mainBranchId: string;
+  readonly mainRealityFrameId: string;
   readonly narrativeProjectId: string;
   readonly ontologyAuditId: string;
   readonly ontologyBindingVersionId: string;

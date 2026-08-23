@@ -1,6 +1,39 @@
 import type Database from 'better-sqlite3';
 
+export function dropTemporalNarrativeGraphSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'story_graph_baselines'",
+    )
+    .get();
+  if (present === undefined) return;
+  database.exec(`
+    DROP TABLE narrative_graph_outbox;
+    DROP TABLE narrative_graph_audit_log;
+    DROP TABLE narrative_graph_commands;
+    DROP TABLE story_baseline_assertion_terminations;
+    DROP TABLE story_baseline_assertions;
+    DROP TABLE story_baseline_event_versions;
+    DROP TABLE story_baseline_entity_versions;
+    DROP TABLE story_evidence;
+    DROP TABLE story_assertion_terminations;
+    DROP TABLE story_assertions;
+    DROP TABLE story_event_participants;
+    DROP TABLE story_event_versions;
+    DROP TABLE story_events;
+    DROP TABLE story_entity_versions;
+    DROP TABLE story_entities;
+    DROP TABLE story_graph_baselines;
+    DROP TABLE narrative_fact_change_sets;
+    DROP TABLE narrative_reality_frames;
+    DROP TABLE narrative_story_branches;
+    ALTER TABLE story_baselines DROP COLUMN main_reality_frame_id;
+    DELETE FROM schema_migrations WHERE migration_id = '0009_project_temporal_narrative_graph';
+  `);
+}
+
 export function dropNarrativeOntologySchema(database: Database.Database): void {
+  dropTemporalNarrativeGraphSchema(database);
   database.exec(`
     DROP TABLE narrative_ontology_outbox;
     DROP TABLE narrative_ontology_audit_log;

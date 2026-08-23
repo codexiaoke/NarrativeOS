@@ -2,7 +2,7 @@
 
 状态：Accepted
 
-本页记录 ADR-0006、ADR-0010 与 ADR-0011 的 Narrative 基础纵向切片。当前实现建立故事身份、正典范围、不可变版本血缘和项目锁定的内置 Ontology Release；不进行正文解析、事实提取、知识图谱投影或向量检索。
+本页记录 ADR-0006、ADR-0010 与 ADR-0011 的 Narrative 基础纵向切片。当前实现建立故事身份、正典范围、不可变版本血缘、项目锁定的内置 Ontology Release，以及 Target Canon 下可写、双时间、可追溯的 Story Graph；不进行正文解析、AI 事实提取、向量检索或自动采用。
 
 ## 1. 当前职责
 
@@ -15,20 +15,26 @@
 - 分类正式变更保存 ChangeSet、ImpactAssessment、Audit 和 Outbox，不自动写入 Story Bible；
 - 发布不可变 `core:narrative:v1` Type/Field/Relation Definition，以稳定 namespaced ID、domain/range、逆关系、基数、时间性、冲突策略和内容哈希约束后续事实写入；
 - `StoryBaseline`、`NarrativeProject` 和当前 `ProjectOntologyBinding` 必须解析到同一 Release，读取时校验引用图和内容完整性；
+- 创建稳定 `StoryEntity/Version`、`StoryEvent/Version` 和带 Evidence 的 `StoryAssertion`；关系和字段分别校验 Ontology domain/range 与 owner/value kind；
+- 每次正式图谱变更生成 `FactChangeSet` 和新 `StoryBaseline`，通过 expected baseline 乐观并发、幂等回执、Audit 与 Outbox 保留完整血缘；
+- 世界状态查询显式锁定 Canon、Baseline、Branch、RealityFrame、world ordinal 和 review scope；世界时间采用半开区间，discourse range 独立表达闪回等披露顺序；
+- `located_at` 等互斥关系拒绝重叠，允许冲突的关系返回受控 conflict set；逆关系仅作为带 `sourceAssertionId` 的查询视图返回，不双写事实；
 - 为每个写命令保存幂等意图，并在同一 SQLite 短事务写正式状态、Audit 与 Outbox。
 
-改编项目当前不能登记目标实现，因为 `AdaptationPlanVersion` 尚未进入实现范围。来源文档不会自动成为 Target Canon，也不会自动生成角色、事实、章节或情节。
+改编项目当前不能登记目标实现，因为 `AdaptationPlanVersion` 尚未进入实现范围。来源文档不会自动成为 Target Canon，也不会自动生成角色、事实、章节或情节。锁定的 SourceDocumentVersion 可以作为 Target `adaptation_decision` 的证据，但 `source_explicit` 不得借此写入 Target Canon；Source Canon 的手工图谱编辑将在来源解析/采用切片中开放。
 
 ## 2. 上下文边界
 
 ```text
 Renderer 故事与剧本页面
   -> Preload narrative.initialize/getOverview/getOntology/registerSourceDocument/registerTargetRealization
+             createStoryEntity/recordStoryEvent/assertStoryFact/endStoryAssertion/getWorldState
   -> Main 具名 IPC
   -> Production Kernel Command/Query Bus
   -> NarrativeService
      -> Artifact 公开 Application API（只解析活动、无路径 ArtifactRef）
      -> Narrative Repository -> Project DB
+  -> TemporalNarrativeGraphService -> Project DB（规范事实与基线成员关系）
 ```
 
 - Narrative 不读取 Artifact 表、对象 Store 或相对路径；
@@ -62,6 +68,16 @@ Project DB 迁移 `0005_project_format_neutral_narrative` 新增：
 
 Ontology Definition 是允许写入哪些叙事事实的 Schema，不是 Creative Classification Term，也不是项目 Story Bible 事实。Migration seed、运行时查询和完整性测试共用同一 TypeScript 定义源，禁止在已发布 Release 上原地修改标签或语义。
 
+迁移 `0009_project_temporal_narrative_graph` 新增：
+
+- `narrative_story_branches`、`narrative_reality_frames` 与 `story_graph_baselines`：显式图坐标、父基线和锁定的 Ontology Release；
+- `story_entities/story_entity_versions` 与 `story_events/story_event_versions/story_event_participants`：稳定身份和不可变领域版本；
+- `story_assertions/story_assertion_terminations/story_evidence`：关系/标量事实、双时间终止和受控证据；
+- 四张 `story_baseline_*` 成员表与 `narrative_fact_change_sets`：从规范事实重建任意历史基线；
+- `narrative_graph_commands/audit_log/outbox`：幂等回执和同事务可追溯事件。
+
+数据库不保存逆关系副本、图布局或“当前地点”等覆盖字段。查询投影始终从规范 Entity/Event/Assertion 与基线成员关系重建。
+
 ## 4. 公开操作
 
 - `narrative.initialize` Command：建立原创或改编故事基线；
@@ -70,6 +86,11 @@ Ontology Definition 是允许写入哪些叙事事实的 Schema，不是 Creativ
 - `narrative.registerSourceDocument` Command：仅允许改编项目登记来源文档；
 - `narrative.registerTargetRealization` Command：仅允许原创项目登记目标 screenplay/prose 实现。
 - `narrative.setClassification` Command：按 CanonScope 确认不可变 Narrative 分类版本，使用幂等与乐观并发；
+- `narrative.createStoryEntity` Command：按受控 Type 创建稳定实体与第一个不可变版本；
+- `narrative.recordStoryEvent` Command：记录参与者、地点、Branch/RealityFrame 和 world/discourse range；
+- `narrative.assertStoryFact` Command：确认关系或类型化标量 Assertion，并绑定 Evidence；
+- `narrative.endStoryAssertion` Command：在新基线中结束时态 Assertion，历史基线不变；
+- `narrative.getWorldStateAt` Query：读取明确基线和世界序位的实体、事件、Assertion、冲突集与逆关系视图；
 - `creativeClassification.getSnapshot` Query：组合正式 Delivery Version、Narrative 分类、Vocabulary 和 Visual 未配置状态。
 
 同一幂等键重放相同意图返回当前稳定 Overview，不重复正式记录或事件；复用该键提交不同意图返回 `CONFLICT`。
@@ -78,18 +99,19 @@ Ontology Definition 是允许写入哪些叙事事实的 Schema，不是 Creativ
 
 - 旧项目打开时在 Workspace 的项目外备份目录创建 `before-0005_project_format_neutral_narrative` 一致性备份；
 - `0007` 项目升级 Ontology Schema 前创建 `before-0008_project_narrative_ontology_release` 外部一致性备份；
+- `0008` 项目升级 Story Graph Schema 前创建 `before-0009_project_temporal_narrative_graph` 外部一致性备份；既有 StoryBaseline 只补齐主现实帧和空图成员关系，不伪造事实；
 - 备份清单包含数据库、项目 Manifest 和已有 Artifact 对象清单；
 - 新旧项目都会获得空 Narrative 表，但不会隐式初始化 Narrative；
 - Kernel 重启后通过 Project DB 恢复 Overview，React 状态、检索索引和 Artifact 队列都不是真源。
 
 ## 6. 后续演进边界
 
-后续任务将分别加入 StoryEntity、StoryAssertion/FactChangeSet、时态图、角色认知、来源解析与 ClassificationProposal、AdaptationPlanVersion、StoryDesign 分类锁版、混合检索以及正文/Scene/Beat 编辑。任何模型抽取或检索结果都必须先保持 Proposal 身份，经明确命令接受后才能进入正式分类或 Target StoryBaseline。
+后续任务将分别加入角色认知与观众披露、剧情契约、来源解析与 Source Graph 采用、ClassificationProposal、AdaptationPlanVersion、混合检索以及正文/Scene/Beat 编辑。任何模型抽取或检索结果都必须先保持 Proposal 身份，经明确命令接受后才能进入正式分类或 StoryBaseline。
 
 ## 7. 验证入口
 
-- Contract 测试覆盖严格命令、Ontology Snapshot 和无路径 ArtifactRef；
-- 真实 SQLite 集成测试覆盖原创/改编初始化、幂等、Source/Target 隔离、活动 Artifact 守卫、Ontology Binding/完整性、`0007` 升级备份、不可变版本、审计/Outbox 和重启恢复；
-- Main 与 Preload 测试覆盖具名能力和运行时校验；
-- Renderer 测试覆盖未初始化、初始化、Ontology Release 计数、活动文档选择、目标实现登记和正典边界提示；
-- Packaging smoke 创建原创 Narrative、查询 Ontology、登记 screenplay 实现并重新查询 Overview。
+- Contract 测试覆盖严格命令、半开时间范围、Ontology Snapshot 和无路径 DTO；
+- 真实 SQLite 集成测试覆盖实体/事件/关系/标量、Evidence、幂等、乐观并发、历史基线、终止、冲突、逆视图、Branch/RealityFrame 隔离、Source Evidence、`0008 -> 0009` 备份和重启恢复；
+- Main 与 Preload 测试覆盖所有具名图谱能力、未知字段拒绝和运行时校验；
+- Renderer 测试覆盖受控 Entity/Relation 创建与按世界序位查询，不暴露自由三元组、SQL 或路径；
+- Packaging smoke 在打包应用中完成 Entity → Assertion → WorldState Query，并继续验证 Ontology、分类、Artifact 与目标实现。

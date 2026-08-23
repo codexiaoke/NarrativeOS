@@ -25,6 +25,18 @@ import {
   narrativeRegisterTargetRealizationResponseSchema,
 } from './narrative';
 import {
+  narrativeAssertStoryFactRequestSchema,
+  narrativeAssertStoryFactResponseSchema,
+  narrativeCreateStoryEntityRequestSchema,
+  narrativeCreateStoryEntityResponseSchema,
+  narrativeEndStoryAssertionRequestSchema,
+  narrativeEndStoryAssertionResponseSchema,
+  narrativeGetWorldStateRequestSchema,
+  narrativeGetWorldStateResponseSchema,
+  narrativeRecordStoryEventRequestSchema,
+  narrativeRecordStoryEventResponseSchema,
+} from './narrative-graph';
+import {
   narrativeGetOntologyRequestSchema,
   narrativeGetOntologyResponseSchema,
 } from './narrative-ontology';
@@ -50,6 +62,11 @@ export const kernelRequestSchema = z.union([
   narrativeInitializeRequestSchema,
   narrativeGetOverviewRequestSchema,
   narrativeGetOntologyRequestSchema,
+  narrativeCreateStoryEntityRequestSchema,
+  narrativeRecordStoryEventRequestSchema,
+  narrativeAssertStoryFactRequestSchema,
+  narrativeEndStoryAssertionRequestSchema,
+  narrativeGetWorldStateRequestSchema,
   narrativeRegisterSourceDocumentRequestSchema,
   narrativeRegisterTargetRealizationRequestSchema,
   creativeClassificationGetSnapshotRequestSchema,
@@ -67,6 +84,11 @@ export const kernelResponseSchema = z.union([
   narrativeInitializeResponseSchema,
   narrativeGetOverviewResponseSchema,
   narrativeGetOntologyResponseSchema,
+  narrativeCreateStoryEntityResponseSchema,
+  narrativeRecordStoryEventResponseSchema,
+  narrativeAssertStoryFactResponseSchema,
+  narrativeEndStoryAssertionResponseSchema,
+  narrativeGetWorldStateResponseSchema,
   narrativeRegisterSourceDocumentResponseSchema,
   narrativeRegisterTargetRealizationResponseSchema,
   creativeClassificationGetSnapshotResponseSchema,

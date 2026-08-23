@@ -1,6 +1,6 @@
 # TASK-0031 时态 Narrative Knowledge Graph
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -45,6 +45,7 @@ TASK-0030 已发布并项目锁定 `core:narrative:v1`，但当前 StoryBaseline
 - PlotThread、DramaticObligation、Arc/Scene/Beat/Climax Contract（TASK-0033）；
 - ScriptScene、DialogueLine、正文解析、AI 抽取、批量 Proposal 评审或实体消歧/合并；
 - 高阶信念、复杂互动分支求解、自定义 Ontology、StoryRule Engine、Neo4j/RDF、向量检索和图可视化；
+- Source Canon 的手工 Story Graph 编辑与来源文本解析/采用；本切片允许 SourceDocumentVersion 为 Target `adaptation_decision` 提供证据，并拒绝把 `source_explicit` 写入 Target；
 - 从 Creative Classification、Delivery、文档文本或模型置信度自动生成或采用正式事实。
 
 ## 6. Architecture constraints
@@ -59,15 +60,15 @@ TASK-0030 已发布并项目锁定 `core:narrative:v1`，但当前 StoryBaseline
 
 ## 7. Acceptance criteria
 
-- [ ] 初始化 Narrative 后存在 main Branch 与 main RealityFrame；未初始化项目不生成 Story Graph 业务行；
-- [ ] 创建 Entity/Event/Assertion 均生成稳定身份、不可变版本、FactChangeSet、新 StoryBaseline、Audit/Outbox，幂等重放不重复，expected baseline 不匹配返回冲突；
-- [ ] Relation domain/range、Field owner/value kind、对象/标量互斥、Canon/Branch/RealityFrame、半开时间范围和 SourceDocument Evidence 归属均在运行时与数据库边界校验；
-- [ ] `located_at/member_of/possesses` 等冲突策略在重叠时间产生受控 conflict set 或明确拒绝，不能按“最新行”静默获胜；结束 Assertion 后旧 Baseline 仍可查询、当前 Baseline 在结束序位后不再返回；
-- [ ] `getWorldStateAt` 锁定明确 Baseline，不接受不存在或跨项目引用；返回确定排序、Evidence、ReviewStatus、版本和冲突，不暴露路径、正文或数据库实现；
-- [ ] Source 与 Target、main 与替代 Branch、main 与 dream RealityFrame 的同名实体/事实互不污染；闪回通过 discourse range 表达，不改写 world time；
-- [ ] Renderer 可创建实体和关系事实并按世界序位读取状态，所有写入走 Preload/Main/Kernel 具名能力；
-- [ ] 删除可重建邻接投影后（若首切片持久化投影）查询可从规范事实恢复；本切片不把分类或 AI 输出写成 Story Bible；
-- [ ] `0008` 研究库升级前生成 `before-0009_project_temporal_narrative_graph` 外部备份，既有空 Baseline 保持空事实；打包态 smoke 完成 Entity→Assertion→WorldState Query。
+- [x] 初始化 Narrative 后存在 main Branch 与 main RealityFrame；未初始化项目不生成 Story Graph 业务行；
+- [x] 创建 Entity/Event/Assertion 均生成稳定身份、不可变版本、FactChangeSet、新 StoryBaseline、Audit/Outbox，幂等重放不重复，expected baseline 不匹配返回冲突；
+- [x] Relation domain/range、Field owner/value kind、对象/标量互斥、Canon/Branch/RealityFrame、半开时间范围和 SourceDocument Evidence 归属均在运行时与数据库边界校验；
+- [x] `located_at/member_of/possesses` 等冲突策略在重叠时间产生受控 conflict set 或明确拒绝，不能按“最新行”静默获胜；结束 Assertion 后旧 Baseline 仍可查询、当前 Baseline 在结束序位后不再返回；
+- [x] `getWorldStateAt` 锁定明确 Baseline，不接受不存在或跨项目引用；返回确定排序、Evidence、ReviewStatus、版本和冲突，不暴露路径、正文或数据库实现；
+- [x] Source Evidence 不会把 `source_explicit` 写入 Target；main/替代 Branch 与 main/dream RealityFrame 互不污染；闪回通过 discourse range 表达，不改写 world time；
+- [x] Renderer 可创建实体和关系事实并按世界序位读取状态，所有写入走 Preload/Main/Kernel 具名能力；
+- [x] 查询从规范事实和基线成员关系重建，未持久化邻接投影；分类或 AI 输出不会进入 Story Bible；
+- [x] `0008` 研究库升级前生成 `before-0009_project_temporal_narrative_graph` 外部备份，既有空 Baseline 保持空事实；打包态 smoke 完成 Entity→Assertion→WorldState Query。
 
 ## 8. Allowed changes
 
@@ -99,9 +100,9 @@ None。批量 AI FactChangeSet、实体合并、自定义分支编辑器和图�
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：待完成；
-- Commit：待完成。
+- 修改摘要：发布 Protocol v6 时态图谱契约与 `0009` migration；实现 Entity/Event/Assertion/Termination、Evidence、FactChangeSet、不可变基线成员关系、具名 Kernel/Main/Preload 能力、Story Bible UI 和打包态 smoke；
+- 验收映射：真实 SQLite 测试覆盖初始化空图、Entity/Event/Relation/Scalar、Ontology 校验、幂等/并发、重叠冲突、历史基线、终止、逆关系视图、分支/现实帧隔离、Source Evidence 和迁移恢复；桌面测试覆盖固定能力与完整 UI 交互；
+- 执行的验证及结果：Git 跟踪文件 Prettier 通过；ESLint 通过；全仓 typecheck 通过；21 个测试文件共 98 项通过；Electron 打包态 smoke 通过并报告 2 Entity、1 Assertion、13 Type、16 Field、14 Relation；
+- 未执行验证和原因：根级 `pnpm format:check` 会扫描用户保留且不纳入任务的未跟踪 `NarrativeOS_功能需求明细.md`，因此使用 `git ls-files ... prettier --check --ignore-unknown` 对全部版本控制文件执行等价检查；
+- 已知限制：Source Canon 手工图谱编辑、来源解析/Proposal 采用、Branch/RealityFrame 创建 UI 和图可视化留给后续切片；本切片只开放 Target Story Bible 编辑，并允许锁定 SourceDocument 作为改编决定证据；
+- Commit：将在本 Task 完成提交后回填。

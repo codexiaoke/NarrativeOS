@@ -8,11 +8,16 @@ import {
   CORE_CREATIVE_VOCABULARY_RELEASE_ID,
   createArtifactTrashRequest,
   createCreativeClassificationGetSnapshotRequest,
+  createNarrativeAssertStoryFactRequest,
+  createNarrativeCreateStoryEntityRequest,
+  createNarrativeEndStoryAssertionRequest,
   createNarrativeGetOntologyRequest,
   createNarrativeGetOverviewRequest,
+  createNarrativeGetWorldStateRequest,
   createNarrativeInitializeRequest,
   createNarrativeRegisterSourceDocumentRequest,
   createNarrativeRegisterTargetRealizationRequest,
+  createNarrativeRecordStoryEventRequest,
   createNarrativeSetClassificationRequest,
   createProjectCreateRequest,
   type DeliveryClassificationSelection,
@@ -24,6 +29,7 @@ import { createKernelService, type KernelService } from '../../kernel-service';
 import {
   dropCreativeClassificationSchema,
   dropNarrativeOntologySchema,
+  dropTemporalNarrativeGraphSchema,
   restoreLegacyProjectSettingsSchema,
 } from '../../test-support/legacy-project-schema';
 
@@ -47,6 +53,436 @@ afterEach(async () => {
 });
 
 describe('format-neutral Narrative persistence', () => {
+  it('does not create Story Graph business rows before Narrative initialization', async () => {
+    const { projectId, service, workspaceRoot } = await createProjectService('空图谱项目');
+    const database = new Database(projectDatabasePath(workspaceRoot, projectId), {
+      readonly: true,
+    });
+    try {
+      expect(
+        database
+          .prepare(
+            `SELECT
+              (SELECT count(*) FROM narrative_story_branches) AS branches,
+              (SELECT count(*) FROM narrative_reality_frames) AS frames,
+              (SELECT count(*) FROM story_graph_baselines) AS baselines,
+              (SELECT count(*) FROM story_entities) AS entities,
+              (SELECT count(*) FROM story_events) AS events,
+              (SELECT count(*) FROM story_assertions) AS assertions`,
+          )
+          .get(),
+      ).toEqual({ assertions: 0, baselines: 0, branches: 0, entities: 0, events: 0, frames: 0 });
+    } finally {
+      database.close();
+      await service.close();
+    }
+  });
+
+  it('versions temporal facts and queries world state from an explicit historical Baseline', async () => {
+    const { projectId, service, workspaceRoot } = await createProjectService('时态故事图');
+    const initialized = await service.handle(
+      createNarrativeInitializeRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        logline: '领航员在风暴前抵达灯塔。',
+        mode: 'original',
+        projectId,
+        title: '灯塔航线',
+      }),
+    );
+    if (initialized?.ok !== true || initialized.operation !== 'narrative.initialize') {
+      throw new Error('Narrative initialization did not succeed.');
+    }
+    const context = initialized.result.currentStoryBaseline;
+    const createEntity = async (
+      displayName: string,
+      entityTypeId: 'nos.core.character' | 'nos.core.location',
+      expectedStoryBaselineId: string,
+      idempotencyKey = randomUUID(),
+    ) =>
+      service.handle(
+        createNarrativeCreateStoryEntityRequest(randomUUID(), {
+          aliases: [],
+          canonScopeId: initialized.result.targetCanon.canonScopeId,
+          description: `${displayName}的 Story Bible 身份。`,
+          displayName,
+          entityTypeId,
+          expectedStoryBaselineId,
+          idempotencyKey,
+          projectId,
+          reason: `创建${displayName}。`,
+        }),
+      );
+    const entityKey = randomUUID();
+    const character = await createEntity(
+      '林澜',
+      'nos.core.character',
+      context.storyBaselineId,
+      entityKey,
+    );
+    if (character?.ok !== true || character.operation !== 'narrative.createStoryEntity') {
+      throw new Error(`Character creation did not succeed: ${JSON.stringify(character)}`);
+    }
+    const characterEntity = character.result.changedEntity;
+    if (characterEntity === null) throw new Error('Character result is missing.');
+    const replay = await createEntity(
+      '林澜',
+      'nos.core.character',
+      context.storyBaselineId,
+      entityKey,
+    );
+    expect(replay).toMatchObject({ ok: true, result: character.result });
+    const location = await createEntity(
+      '北岸灯塔',
+      'nos.core.location',
+      character.result.baseline.storyBaselineId,
+    );
+    if (location?.ok !== true || location.operation !== 'narrative.createStoryEntity') {
+      throw new Error('Location creation did not succeed.');
+    }
+    const locationEntity = location.result.changedEntity;
+    if (locationEntity === null) throw new Error('Location result is missing.');
+    const assertion = await service.handle(
+      createNarrativeAssertStoryFactRequest(randomUUID(), {
+        assertion: {
+          object: {
+            kind: 'entity',
+            storyEntityId: locationEntity.storyEntityId,
+          },
+          predicateDefinitionId: 'nos.rel.located_at',
+          predicateKind: 'relation',
+        },
+        assertionKind: 'author_decision',
+        branchId: context.mainBranchId,
+        canonScopeId: initialized.result.targetCanon.canonScopeId,
+        confidence: 1,
+        discourseRange: { endOrdinal: 30, startOrdinal: 20 },
+        evidence: [{ kind: 'author_decision', note: '作者确认角色在此时抵达灯塔。' }],
+        expectedStoryBaselineId: location.result.baseline.storyBaselineId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        realityFrameId: context.mainRealityFrameId,
+        reason: '确认角色位置。',
+        subject: {
+          kind: 'entity',
+          storyEntityId: characterEntity.storyEntityId,
+        },
+        supersedesAssertionId: null,
+        worldRange: { endOrdinal: null, startOrdinal: 10 },
+      }),
+    );
+    if (assertion?.ok !== true || assertion.operation !== 'narrative.assertStoryFact') {
+      throw new Error('Story assertion did not succeed.');
+    }
+    const changedAssertion = assertion.result.changedAssertion;
+    if (changedAssertion === null) throw new Error('Story assertion result is missing.');
+    const alternateBranchId = randomUUID();
+    const dreamRealityFrameId = randomUUID();
+    const graphDatabase = new Database(projectDatabasePath(workspaceRoot, projectId));
+    try {
+      graphDatabase
+        .prepare(
+          `INSERT INTO narrative_story_branches (
+            branch_id, narrative_project_id, canon_scope_id, parent_branch_id, label, created_at
+          ) SELECT ?, narrative_project_id, target_canon_scope_id, ?, '替代分支', ?
+          FROM narrative_projects WHERE project_id = ?`,
+        )
+        .run(alternateBranchId, context.mainBranchId, new Date().toISOString(), projectId);
+      graphDatabase
+        .prepare(
+          `INSERT INTO narrative_reality_frames (
+            reality_frame_id, narrative_project_id, canon_scope_id,
+            parent_reality_frame_id, kind, label, created_at
+          ) SELECT ?, narrative_project_id, target_canon_scope_id, ?, 'dream', '梦境', ?
+          FROM narrative_projects WHERE project_id = ?`,
+        )
+        .run(dreamRealityFrameId, context.mainRealityFrameId, new Date().toISOString(), projectId);
+    } finally {
+      graphDatabase.close();
+    }
+    const alternateAssertion = await service.handle(
+      createNarrativeAssertStoryFactRequest(randomUUID(), {
+        assertion: {
+          object: { kind: 'entity', storyEntityId: locationEntity.storyEntityId },
+          predicateDefinitionId: 'nos.rel.located_at',
+          predicateKind: 'relation',
+        },
+        assertionKind: 'author_decision',
+        branchId: alternateBranchId,
+        canonScopeId: initialized.result.targetCanon.canonScopeId,
+        confidence: 1,
+        discourseRange: null,
+        evidence: [{ kind: 'author_decision', note: '只在替代分支梦境中成立。' }],
+        expectedStoryBaselineId: assertion.result.baseline.storyBaselineId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        realityFrameId: dreamRealityFrameId,
+        reason: '确认替代分支梦境事实。',
+        subject: { kind: 'entity', storyEntityId: characterEntity.storyEntityId },
+        supersedesAssertionId: null,
+        worldRange: { endOrdinal: null, startOrdinal: 10 },
+      }),
+    );
+    if (
+      alternateAssertion?.ok !== true ||
+      alternateAssertion.operation !== 'narrative.assertStoryFact' ||
+      alternateAssertion.result.changedAssertion === null
+    ) {
+      throw new Error('Alternate branch assertion did not succeed.');
+    }
+    const event = await service.handle(
+      createNarrativeRecordStoryEventRequest(randomUUID(), {
+        branchId: context.mainBranchId,
+        canonScopeId: initialized.result.targetCanon.canonScopeId,
+        discourseRange: { endOrdinal: 30, startOrdinal: 20 },
+        eventType: 'movement',
+        evidence: [{ kind: 'author_decision', note: '作者确认移动事件。' }],
+        expectedStoryBaselineId: alternateAssertion.result.baseline.storyBaselineId,
+        idempotencyKey: randomUUID(),
+        locationEntityId: locationEntity.storyEntityId,
+        participants: [{ role: 'actor', storyEntityId: characterEntity.storyEntityId }],
+        projectId,
+        realityFrameId: context.mainRealityFrameId,
+        reason: '记录抵达事件。',
+        title: '林澜抵达北岸灯塔',
+        worldRange: { endOrdinal: 11, startOrdinal: 10 },
+      }),
+    );
+    if (event?.ok !== true || event.operation !== 'narrative.recordStoryEvent') {
+      throw new Error('Story Event did not succeed.');
+    }
+    const overlappingLocation = await service.handle(
+      createNarrativeAssertStoryFactRequest(randomUUID(), {
+        assertion: {
+          object: { kind: 'entity', storyEntityId: locationEntity.storyEntityId },
+          predicateDefinitionId: 'nos.rel.located_at',
+          predicateKind: 'relation',
+        },
+        assertionKind: 'author_decision',
+        branchId: context.mainBranchId,
+        canonScopeId: initialized.result.targetCanon.canonScopeId,
+        confidence: 1,
+        discourseRange: null,
+        evidence: [{ kind: 'author_decision', note: '重叠位置不应静默覆盖。' }],
+        expectedStoryBaselineId: event.result.baseline.storyBaselineId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        realityFrameId: context.mainRealityFrameId,
+        reason: '尝试写入重叠位置。',
+        subject: { kind: 'entity', storyEntityId: characterEntity.storyEntityId },
+        supersedesAssertionId: null,
+        worldRange: { endOrdinal: 30, startOrdinal: 15 },
+      }),
+    );
+    expect(overlappingLocation).toMatchObject({ error: { code: 'CONFLICT' }, ok: false });
+    const currentState = await service.handle(
+      createNarrativeGetWorldStateRequest(randomUUID(), {
+        branchId: context.mainBranchId,
+        canonScopeId: initialized.result.targetCanon.canonScopeId,
+        entityIds: [characterEntity.storyEntityId],
+        projectId,
+        realityFrameId: context.mainRealityFrameId,
+        reviewScope: 'accepted',
+        storyBaselineId: event.result.baseline.storyBaselineId,
+        worldOrdinal: 10,
+      }),
+    );
+    if (currentState?.ok !== true) {
+      throw new Error(`World state query failed: ${JSON.stringify(currentState)}`);
+    }
+    expect(currentState).toMatchObject({
+      ok: true,
+      result: {
+        assertions: [{ predicateDefinitionId: 'nos.rel.located_at' }],
+        entities: [{ displayName: '林澜' }],
+        events: [{ eventType: 'movement', title: '林澜抵达北岸灯塔' }],
+        inverseRelations: [
+          {
+            inversePredicateDefinitionId: 'nos.rel.contains',
+            object: { kind: 'entity', storyEntityId: characterEntity.storyEntityId },
+            sourceAssertionId: changedAssertion.assertionId,
+            sourcePredicateDefinitionId: 'nos.rel.located_at',
+            subject: { kind: 'entity', storyEntityId: locationEntity.storyEntityId },
+          },
+        ],
+      },
+    });
+    const alternateState = await service.handle(
+      createNarrativeGetWorldStateRequest(randomUUID(), {
+        branchId: alternateBranchId,
+        canonScopeId: initialized.result.targetCanon.canonScopeId,
+        entityIds: [],
+        projectId,
+        realityFrameId: dreamRealityFrameId,
+        reviewScope: 'accepted',
+        storyBaselineId: event.result.baseline.storyBaselineId,
+        worldOrdinal: 10,
+      }),
+    );
+    expect(alternateState).toMatchObject({
+      ok: true,
+      result: {
+        assertions: [{ assertionId: alternateAssertion.result.changedAssertion.assertionId }],
+        events: [],
+      },
+    });
+    const ended = await service.handle(
+      createNarrativeEndStoryAssertionRequest(randomUUID(), {
+        assertionId: changedAssertion.assertionId,
+        canonScopeId: initialized.result.targetCanon.canonScopeId,
+        endWorldOrdinal: 20,
+        expectedStoryBaselineId: event.result.baseline.storyBaselineId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        reason: '角色离开灯塔。',
+      }),
+    );
+    if (ended?.ok !== true || ended.operation !== 'narrative.endStoryAssertion') {
+      throw new Error('Assertion termination did not succeed.');
+    }
+    const invalidRangeType = await service.handle(
+      createNarrativeAssertStoryFactRequest(randomUUID(), {
+        assertion: {
+          object: { kind: 'entity', storyEntityId: characterEntity.storyEntityId },
+          predicateDefinitionId: 'nos.rel.located_at',
+          predicateKind: 'relation',
+        },
+        assertionKind: 'author_decision',
+        branchId: context.mainBranchId,
+        canonScopeId: initialized.result.targetCanon.canonScopeId,
+        confidence: 1,
+        discourseRange: null,
+        evidence: [{ kind: 'author_decision', note: '错误的 Relation range。' }],
+        expectedStoryBaselineId: ended.result.baseline.storyBaselineId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        realityFrameId: context.mainRealityFrameId,
+        reason: '验证 Relation range。',
+        subject: { kind: 'entity', storyEntityId: characterEntity.storyEntityId },
+        supersedesAssertionId: null,
+        worldRange: { endOrdinal: null, startOrdinal: 20 },
+      }),
+    );
+    expect(invalidRangeType).toMatchObject({
+      error: { code: 'VALIDATION_ERROR', message: expect.stringMatching(/range/u) },
+      ok: false,
+    });
+    const invalidScalarKind = await service.handle(
+      createNarrativeAssertStoryFactRequest(randomUUID(), {
+        assertion: {
+          predicateDefinitionId: 'nos.field.character.name',
+          predicateKind: 'field',
+          scalarValue: { kind: 'boolean', value: true },
+        },
+        assertionKind: 'author_decision',
+        branchId: context.mainBranchId,
+        canonScopeId: initialized.result.targetCanon.canonScopeId,
+        confidence: 1,
+        discourseRange: null,
+        evidence: [{ kind: 'author_decision', note: '错误的 Field value kind。' }],
+        expectedStoryBaselineId: ended.result.baseline.storyBaselineId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        realityFrameId: context.mainRealityFrameId,
+        reason: '验证 Field value kind。',
+        subject: { kind: 'entity', storyEntityId: characterEntity.storyEntityId },
+        supersedesAssertionId: null,
+        worldRange: { endOrdinal: null, startOrdinal: 0 },
+      }),
+    );
+    expect(invalidScalarKind).toMatchObject({
+      error: { code: 'VALIDATION_ERROR', message: expect.stringMatching(/scalar/u) },
+      ok: false,
+    });
+    const scalarFact = await service.handle(
+      createNarrativeAssertStoryFactRequest(randomUUID(), {
+        assertion: {
+          predicateDefinitionId: 'nos.field.character.name',
+          predicateKind: 'field',
+          scalarValue: { kind: 'string', value: '林澜' },
+        },
+        assertionKind: 'author_decision',
+        branchId: context.mainBranchId,
+        canonScopeId: initialized.result.targetCanon.canonScopeId,
+        confidence: 1,
+        discourseRange: null,
+        evidence: [{ kind: 'author_decision', note: '作者确认角色姓名。' }],
+        expectedStoryBaselineId: ended.result.baseline.storyBaselineId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        realityFrameId: context.mainRealityFrameId,
+        reason: '确认角色姓名字段。',
+        subject: { kind: 'entity', storyEntityId: characterEntity.storyEntityId },
+        supersedesAssertionId: null,
+        worldRange: { endOrdinal: null, startOrdinal: 0 },
+      }),
+    );
+    expect(scalarFact).toMatchObject({
+      ok: true,
+      result: {
+        changedAssertion: {
+          predicateDefinitionId: 'nos.field.character.name',
+          scalarValue: { kind: 'string', value: '林澜' },
+        },
+      },
+    });
+    await expect(
+      service.handle(
+        createNarrativeGetWorldStateRequest(randomUUID(), {
+          branchId: context.mainBranchId,
+          canonScopeId: initialized.result.targetCanon.canonScopeId,
+          entityIds: [],
+          projectId,
+          realityFrameId: context.mainRealityFrameId,
+          reviewScope: 'accepted',
+          storyBaselineId: ended.result.baseline.storyBaselineId,
+          worldOrdinal: 20,
+        }),
+      ),
+    ).resolves.toMatchObject({ ok: true, result: { assertions: [] } });
+    await expect(
+      service.handle(
+        createNarrativeGetWorldStateRequest(randomUUID(), {
+          branchId: context.mainBranchId,
+          canonScopeId: initialized.result.targetCanon.canonScopeId,
+          entityIds: [],
+          projectId,
+          realityFrameId: context.mainRealityFrameId,
+          reviewScope: 'accepted',
+          storyBaselineId: assertion.result.baseline.storyBaselineId,
+          worldOrdinal: 20,
+        }),
+      ),
+    ).resolves.toMatchObject({
+      ok: true,
+      result: { assertions: [{ assertionId: changedAssertion.assertionId }] },
+    });
+    const stale = await createEntity(
+      '过期写入',
+      'nos.core.location',
+      assertion.result.baseline.storyBaselineId,
+    );
+    expect(stale).toMatchObject({ error: { code: 'CONFLICT' }, ok: false });
+
+    const database = new Database(projectDatabasePath(workspaceRoot, projectId), {
+      readonly: true,
+    });
+    try {
+      expect(
+        database
+          .prepare(
+            `SELECT
+              (SELECT count(*) FROM narrative_fact_change_sets) AS changeSets,
+              (SELECT count(*) FROM narrative_graph_audit_log) AS audits,
+              (SELECT count(*) FROM narrative_graph_outbox) AS outboxEvents`,
+          )
+          .get(),
+      ).toEqual({ audits: 7, changeSets: 7, outboxEvents: 7 });
+    } finally {
+      database.close();
+    }
+    await service.close();
+  });
+
   it('initializes an original Narrative and registers an immutable target realization', async () => {
     const { projectId, service, workspaceRoot } = await createProjectService('原创故事');
     await expect(
@@ -278,6 +714,135 @@ describe('format-neutral Narrative persistence', () => {
     expect(registered.result.currentStoryBaseline.canonScopeId).toBe(
       initialized.result.targetCanon.canonScopeId,
     );
+
+    const targetCharacter = await service.handle(
+      createNarrativeCreateStoryEntityRequest(randomUUID(), {
+        aliases: [],
+        canonScopeId: initialized.result.targetCanon.canonScopeId,
+        description: '目标改编中的角色。',
+        displayName: '改编角色',
+        entityTypeId: 'nos.core.character',
+        expectedStoryBaselineId: registered.result.currentStoryBaseline.storyBaselineId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        reason: '创建目标改编角色。',
+      }),
+    );
+    if (
+      targetCharacter?.ok !== true ||
+      targetCharacter.operation !== 'narrative.createStoryEntity' ||
+      targetCharacter.result.changedEntity === null
+    ) {
+      throw new Error('Target character creation did not succeed.');
+    }
+    const targetLocation = await service.handle(
+      createNarrativeCreateStoryEntityRequest(randomUUID(), {
+        aliases: [],
+        canonScopeId: initialized.result.targetCanon.canonScopeId,
+        description: '目标改编中的地点。',
+        displayName: '改编地点',
+        entityTypeId: 'nos.core.location',
+        expectedStoryBaselineId: targetCharacter.result.baseline.storyBaselineId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        reason: '创建目标改编地点。',
+      }),
+    );
+    if (
+      targetLocation?.ok !== true ||
+      targetLocation.operation !== 'narrative.createStoryEntity' ||
+      targetLocation.result.changedEntity === null
+    ) {
+      throw new Error('Target location creation did not succeed.');
+    }
+    const sourceDocumentVersionId = registered.result.sources[0]?.sourceDocumentVersionId;
+    if (sourceDocumentVersionId === undefined) throw new Error('Source Document is missing.');
+    const adaptationFact = await service.handle(
+      createNarrativeAssertStoryFactRequest(randomUUID(), {
+        assertion: {
+          object: {
+            kind: 'entity',
+            storyEntityId: targetLocation.result.changedEntity.storyEntityId,
+          },
+          predicateDefinitionId: 'nos.rel.located_at',
+          predicateKind: 'relation',
+        },
+        assertionKind: 'adaptation_decision',
+        branchId: initialized.result.currentStoryBaseline.mainBranchId,
+        canonScopeId: initialized.result.targetCanon.canonScopeId,
+        confidence: 1,
+        discourseRange: null,
+        evidence: [
+          {
+            kind: 'source_document',
+            locatorLabel: '第一章：来信抵达',
+            sourceDocumentVersionId,
+          },
+        ],
+        expectedStoryBaselineId: targetLocation.result.baseline.storyBaselineId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        realityFrameId: initialized.result.currentStoryBaseline.mainRealityFrameId,
+        reason: '确认目标改编事实并引用原作证据。',
+        subject: {
+          kind: 'entity',
+          storyEntityId: targetCharacter.result.changedEntity.storyEntityId,
+        },
+        supersedesAssertionId: null,
+        worldRange: { endOrdinal: null, startOrdinal: 0 },
+      }),
+    );
+    expect(adaptationFact).toMatchObject({
+      ok: true,
+      result: {
+        changedAssertion: {
+          assertionKind: 'adaptation_decision',
+          evidence: [{ kind: 'source_document', sourceDocumentVersionId }],
+        },
+      },
+    });
+    if (adaptationFact?.ok !== true || adaptationFact.operation !== 'narrative.assertStoryFact') {
+      throw new Error('Adaptation fact did not succeed.');
+    }
+    const sourceFactRejected = await service.handle(
+      createNarrativeAssertStoryFactRequest(randomUUID(), {
+        assertion: {
+          object: {
+            kind: 'entity',
+            storyEntityId: targetLocation.result.changedEntity.storyEntityId,
+          },
+          predicateDefinitionId: 'nos.rel.located_at',
+          predicateKind: 'relation',
+        },
+        assertionKind: 'source_explicit',
+        branchId: initialized.result.currentStoryBaseline.mainBranchId,
+        canonScopeId: initialized.result.targetCanon.canonScopeId,
+        confidence: 1,
+        discourseRange: null,
+        evidence: [
+          {
+            kind: 'source_document',
+            locatorLabel: '第一章：来信抵达',
+            sourceDocumentVersionId,
+          },
+        ],
+        expectedStoryBaselineId: adaptationFact.result.baseline.storyBaselineId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        realityFrameId: initialized.result.currentStoryBaseline.mainRealityFrameId,
+        reason: '不得把原作显式事实写入目标正典。',
+        subject: {
+          kind: 'entity',
+          storyEntityId: targetCharacter.result.changedEntity.storyEntityId,
+        },
+        supersedesAssertionId: null,
+        worldRange: { endOrdinal: null, startOrdinal: 1 },
+      }),
+    );
+    expect(sourceFactRejected).toMatchObject({
+      error: { code: 'VALIDATION_ERROR', message: expect.stringMatching(/Canon/u) },
+      ok: false,
+    });
 
     const targetRejected = await service.handle(
       createNarrativeRegisterTargetRealizationRequest(randomUUID(), {
@@ -668,6 +1233,93 @@ describe('format-neutral Narrative persistence', () => {
         ],
       }),
     );
+  });
+
+  it('migrates a version 8 Narrative to an empty temporal graph with a backup', async () => {
+    const { projectId, service, workspaceRoot } = await createProjectService('八版时态图项目');
+    const initialized = await service.handle(
+      createNarrativeInitializeRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        logline: '旧故事基线只获得图上下文，不伪造任何事实。',
+        mode: 'original',
+        projectId,
+        title: '时态图迁移',
+      }),
+    );
+    if (initialized?.ok !== true || initialized.operation !== 'narrative.initialize') {
+      throw new Error('Narrative initialization did not succeed.');
+    }
+    const initialBaselineId = initialized.result.currentStoryBaseline.storyBaselineId;
+    await service.close();
+
+    const database = new Database(projectDatabasePath(workspaceRoot, projectId));
+    try {
+      dropTemporalNarrativeGraphSchema(database);
+    } finally {
+      database.close();
+    }
+
+    const restarted = await createKernelService({ logger, workspaceRoot });
+    const overview = await restarted.handle(
+      createNarrativeGetOverviewRequest(randomUUID(), projectId),
+    );
+    if (overview?.ok !== true || overview.operation !== 'narrative.getOverview') {
+      throw new Error('Migrated Narrative overview was not available.');
+    }
+    if (overview.result === null) throw new Error('Migrated Narrative was not initialized.');
+    expect(overview.result.currentStoryBaseline).toMatchObject({
+      mainRealityFrameId: expect.any(String),
+      storyBaselineId: initialBaselineId,
+      version: 1,
+    });
+    const graph = await restarted.handle(
+      createNarrativeGetWorldStateRequest(randomUUID(), {
+        branchId: overview.result.currentStoryBaseline.mainBranchId,
+        canonScopeId: overview.result.targetCanon.canonScopeId,
+        entityIds: [],
+        projectId,
+        realityFrameId: overview.result.currentStoryBaseline.mainRealityFrameId,
+        reviewScope: 'accepted',
+        storyBaselineId: initialBaselineId,
+        worldOrdinal: 0,
+      }),
+    );
+    expect(graph).toMatchObject({
+      ok: true,
+      result: { assertions: [], entities: [], events: [] },
+    });
+    await restarted.close();
+
+    const backupManifest = JSON.parse(
+      await readFile(
+        path.join(
+          workspaceRoot,
+          'backups',
+          'migrations',
+          'projects',
+          projectId,
+          'before-0009_project_temporal_narrative_graph',
+          'backup-manifest.json',
+        ),
+        'utf8',
+      ),
+    ) as {
+      readonly beforeMigrationId: string;
+      readonly sourceDatabaseMigrations: readonly string[];
+    };
+    expect(backupManifest).toMatchObject({
+      beforeMigrationId: '0009_project_temporal_narrative_graph',
+      sourceDatabaseMigrations: [
+        '0001_project_metadata',
+        '0002_project_setting_snapshots',
+        '0003_project_setting_snapshot_ownership',
+        '0004_project_artifact_store',
+        '0005_project_format_neutral_narrative',
+        '0006_project_creative_classification',
+        '0007_project_delivery_classification',
+        '0008_project_narrative_ontology_release',
+      ],
+    });
   });
 
   it('rejects a tampered immutable Ontology release', async () => {

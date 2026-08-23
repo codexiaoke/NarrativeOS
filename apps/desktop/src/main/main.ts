@@ -5,8 +5,11 @@ import path from 'node:path';
 import {
   createArtifactListRequest,
   createCreativeClassificationGetSnapshotRequest,
+  createNarrativeAssertStoryFactRequest,
+  createNarrativeCreateStoryEntityRequest,
   createNarrativeGetOntologyRequest,
   createNarrativeGetOverviewRequest,
+  createNarrativeGetWorldStateRequest,
   createNarrativeInitializeRequest,
   createNarrativeRegisterTargetRealizationRequest,
   createNarrativeSetClassificationRequest,
@@ -21,6 +24,9 @@ import {
   creativeClassificationGetSnapshotResponseSchema,
   narrativeGetOntologyResponseSchema,
   narrativeGetOverviewResponseSchema,
+  narrativeAssertStoryFactResponseSchema,
+  narrativeCreateStoryEntityResponseSchema,
+  narrativeGetWorldStateResponseSchema,
   narrativeInitializeResponseSchema,
   narrativeRegisterTargetRealizationResponseSchema,
   narrativeSetClassificationResponseSchema,
@@ -241,6 +247,95 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     throw new Error('Narrative Ontology smoke query failed.');
   }
 
+  const graphContext = narrativeInitializeResponse.result.currentStoryBaseline;
+  const characterResponse = narrativeCreateStoryEntityResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativeCreateStoryEntityRequest(randomUUID(), {
+        aliases: [],
+        canonScopeId: narrativeInitializeResponse.result.targetCanon.canonScopeId,
+        description: 'Packaged smoke test character.',
+        displayName: 'Smoke Character',
+        entityTypeId: 'nos.core.character',
+        expectedStoryBaselineId: graphContext.storyBaselineId,
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        reason: 'Packaged smoke test creates a Story Entity.',
+      }),
+    ),
+  );
+  if (!characterResponse.ok || characterResponse.result.changedEntity === null) {
+    throw new Error('Story Entity smoke command failed.');
+  }
+  const locationResponse = narrativeCreateStoryEntityResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativeCreateStoryEntityRequest(randomUUID(), {
+        aliases: [],
+        canonScopeId: narrativeInitializeResponse.result.targetCanon.canonScopeId,
+        description: 'Packaged smoke test location.',
+        displayName: 'Smoke Location',
+        entityTypeId: 'nos.core.location',
+        expectedStoryBaselineId: characterResponse.result.baseline.storyBaselineId,
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        reason: 'Packaged smoke test creates a Location.',
+      }),
+    ),
+  );
+  if (!locationResponse.ok || locationResponse.result.changedEntity === null) {
+    throw new Error('Story Location smoke command failed.');
+  }
+  const assertionResponse = narrativeAssertStoryFactResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativeAssertStoryFactRequest(randomUUID(), {
+        assertion: {
+          object: {
+            kind: 'entity',
+            storyEntityId: locationResponse.result.changedEntity.storyEntityId,
+          },
+          predicateDefinitionId: 'nos.rel.located_at',
+          predicateKind: 'relation',
+        },
+        assertionKind: 'author_decision',
+        branchId: graphContext.mainBranchId,
+        canonScopeId: narrativeInitializeResponse.result.targetCanon.canonScopeId,
+        confidence: 1,
+        discourseRange: null,
+        evidence: [{ kind: 'author_decision', note: 'Packaged smoke test evidence.' }],
+        expectedStoryBaselineId: locationResponse.result.baseline.storyBaselineId,
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        realityFrameId: graphContext.mainRealityFrameId,
+        reason: 'Packaged smoke test confirms a temporal Story fact.',
+        subject: {
+          kind: 'entity',
+          storyEntityId: characterResponse.result.changedEntity.storyEntityId,
+        },
+        supersedesAssertionId: null,
+        worldRange: { endOrdinal: null, startOrdinal: 0 },
+      }),
+    ),
+  );
+  if (!assertionResponse.ok) {
+    throw new Error('Story Assertion smoke command failed.');
+  }
+  const worldStateResponse = narrativeGetWorldStateResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativeGetWorldStateRequest(randomUUID(), {
+        branchId: graphContext.mainBranchId,
+        canonScopeId: narrativeInitializeResponse.result.targetCanon.canonScopeId,
+        entityIds: [],
+        projectId: projectResponse.result.projectId,
+        realityFrameId: graphContext.mainRealityFrameId,
+        reviewScope: 'accepted',
+        storyBaselineId: assertionResponse.result.baseline.storyBaselineId,
+        worldOrdinal: 0,
+      }),
+    ),
+  );
+  if (!worldStateResponse.ok || worldStateResponse.result.assertions.length !== 1) {
+    throw new Error('Temporal world-state smoke query failed.');
+  }
+
   const realizationResponse = narrativeRegisterTargetRealizationResponseSchema.parse(
     await runtime.client.request(
       createNarrativeRegisterTargetRealizationRequest(randomUUID(), {
@@ -315,6 +410,8 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     artifactCount: artifactListResponse.result.items.length,
     classificationScopeCount: classificationSnapshotResponse.result.narrative.scopes.length,
     narrativeRealizationCount: narrativeOverviewResponse.result.realizations.length,
+    storyAssertionCount: worldStateResponse.result.assertions.length,
+    storyEntityCount: worldStateResponse.result.entities.length,
     ontologyFieldCount: ontologyResponse.result.release.fields.length,
     ontologyRelationCount: ontologyResponse.result.release.relations.length,
     ontologyTypeCount: ontologyResponse.result.release.types.length,

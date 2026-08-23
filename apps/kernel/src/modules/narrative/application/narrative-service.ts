@@ -92,6 +92,7 @@ export class NarrativeService {
           idempotencyKey: input.idempotencyKey,
           intentFingerprint: fingerprint,
           mainBranchId: this.#idGenerator.generate(),
+          mainRealityFrameId: this.#idGenerator.generate(),
           narrativeProjectId: this.#idGenerator.generate(),
           ontologyAuditId: this.#idGenerator.generate(),
           ontologyBindingVersionId: this.#idGenerator.generate(),

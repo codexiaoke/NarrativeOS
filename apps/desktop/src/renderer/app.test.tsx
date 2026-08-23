@@ -13,8 +13,13 @@ import {
   type ProjectCreateRequest,
   type ProjectDetails,
   type ProjectSummary,
+  type StoryAssertion,
+  type StoryEntityVersion,
+  type StoryFactMutationResult,
+  type StoryGraphBaseline,
+  type WorldStateSnapshot,
 } from '@narrativeos/contracts';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from './app';
@@ -77,6 +82,7 @@ const narrativeOverview: NarrativeOverview = {
     canonScopeId: '9f0973b2-2c37-4d37-b5fc-b76fdc358a9f',
     createdAt: '2026-08-23T10:00:00.000Z',
     mainBranchId: '2bfd24c9-7ef8-4865-9a25-41959c614077',
+    mainRealityFrameId: '087312ae-50cb-4a91-b9a4-cfa6f60e15a4',
     ontologyVersionKey: 'core:narrative:v1',
     storyBaselineId: '5e513641-4cca-4e5b-baba-865908046714',
     storyDesignVersionId: '8dcc55f0-b6e3-47cf-9a44-c8417b92d59d',
@@ -102,6 +108,34 @@ const narrativeOverview: NarrativeOverview = {
     kind: 'target',
     label: '目标正典',
   },
+};
+const emptyWorldState: WorldStateSnapshot = {
+  assertions: [],
+  baseline: {
+    canonScopeId: narrativeOverview.currentStoryBaseline.canonScopeId,
+    createdAt: narrativeOverview.currentStoryBaseline.createdAt,
+    factChangeSetId: null,
+    mainBranchId: narrativeOverview.currentStoryBaseline.mainBranchId,
+    mainRealityFrameId: narrativeOverview.currentStoryBaseline.mainRealityFrameId,
+    ontologyReleaseId: 'core:narrative:v1',
+    parentStoryBaselineId: null,
+    storyBaselineId: narrativeOverview.currentStoryBaseline.storyBaselineId,
+    storyDesignVersionId: narrativeOverview.currentStoryBaseline.storyDesignVersionId,
+    version: 1,
+  },
+  conflicts: [],
+  cursor: {
+    branchId: narrativeOverview.currentStoryBaseline.mainBranchId,
+    canonScopeId: narrativeOverview.currentStoryBaseline.canonScopeId,
+    projectId: project.projectId,
+    realityFrameId: narrativeOverview.currentStoryBaseline.mainRealityFrameId,
+    reviewScope: 'accepted',
+    storyBaselineId: narrativeOverview.currentStoryBaseline.storyBaselineId,
+    worldOrdinal: 0,
+  },
+  entities: [],
+  events: [],
+  inverseRelations: [],
 };
 const narrativeOntology: NarrativeOntologySnapshot = {
   binding: {
@@ -452,6 +486,158 @@ describe('App', () => {
     });
   });
 
+  it('creates Story Bible entities and a controlled temporal relation through named capabilities', async () => {
+    const bridge = installBridge({ projects: [project] });
+    bridge.narrative.getOverview.mockResolvedValue(narrativeOverview);
+    bridge.narrative.getOntology.mockResolvedValue(narrativeOntology);
+    let baseline: StoryGraphBaseline = emptyWorldState.baseline;
+    let entities: StoryEntityVersion[] = [];
+    let assertions: StoryAssertion[] = [];
+    let version = 1;
+    const entityIds = [
+      '735a49c2-fd8a-4648-b73d-5ce119086d95',
+      '3cb58852-4e01-4bdb-b3b7-b786e1118a0c',
+    ];
+    const baselineIds = [
+      'ed315ae7-0ca1-4e8b-9c3e-8295d77a701c',
+      '6102b40e-d9d1-485f-a35e-80609bf6c57b',
+      '34fd425a-1e60-4aa8-889b-4c77b7e967e4',
+    ];
+    const changeSetIds = [
+      '2af99398-bb70-4efe-9243-0966e45e3c1e',
+      'ebd538c0-5386-4fbd-84a6-30930cb05d9f',
+      'e012fed6-fbc5-49e1-adc0-801f7ab526bd',
+    ];
+    const requiredId = (values: readonly string[], index: number): string => {
+      const value = values[index];
+      if (value === undefined) throw new Error('Test fixture ID is missing.');
+      return value;
+    };
+    const worldSnapshot = (worldOrdinal: number): WorldStateSnapshot => ({
+      assertions,
+      baseline,
+      conflicts: [],
+      cursor: {
+        branchId: baseline.mainBranchId,
+        canonScopeId: baseline.canonScopeId,
+        projectId: project.projectId,
+        realityFrameId: baseline.mainRealityFrameId,
+        reviewScope: 'accepted',
+        storyBaselineId: baseline.storyBaselineId,
+        worldOrdinal,
+      },
+      entities,
+      events: [],
+      inverseRelations: [],
+    });
+    bridge.narrative.getWorldState.mockImplementation(async (input) =>
+      worldSnapshot(input.worldOrdinal),
+    );
+    bridge.narrative.createStoryEntity.mockImplementation(async (input) => {
+      const index = entities.length;
+      const previous = baseline;
+      version += 1;
+      baseline = {
+        ...previous,
+        factChangeSetId: requiredId(changeSetIds, index),
+        parentStoryBaselineId: previous.storyBaselineId,
+        storyBaselineId: requiredId(baselineIds, index),
+        version,
+      };
+      const entity: StoryEntityVersion = {
+        aliases: input.aliases,
+        canonScopeId: input.canonScopeId,
+        createdAt: '2026-08-23T10:11:00.000Z',
+        createdBy: 'user',
+        description: input.description,
+        displayName: input.displayName,
+        entityTypeId: input.entityTypeId,
+        storyEntityId: requiredId(entityIds, index),
+        storyEntityVersionId:
+          index === 0
+            ? '631357c8-3a45-435a-8752-f49897d44021'
+            : 'ce472eee-9134-42d8-8da1-3051a946e778',
+        version: 1,
+      };
+      entities = [...entities, entity];
+      return mutationResult(previous, baseline, entity, null);
+    });
+    bridge.narrative.assertStoryFact.mockImplementation(async (input) => {
+      const previous = baseline;
+      version += 1;
+      baseline = {
+        ...previous,
+        factChangeSetId: requiredId(changeSetIds, 2),
+        parentStoryBaselineId: previous.storyBaselineId,
+        storyBaselineId: requiredId(baselineIds, 2),
+        version,
+      };
+      const assertion: StoryAssertion = {
+        assertionId: 'bd0c82bf-460d-417c-bc75-4fa064426ad7',
+        assertionKind: 'author_decision',
+        branchId: input.branchId,
+        canonScopeId: input.canonScopeId,
+        confidence: input.confidence,
+        createdAt: '2026-08-23T10:13:00.000Z',
+        createdBy: 'user',
+        discourseRange: input.discourseRange,
+        endedAtWorldOrdinal: null,
+        evidence: [
+          {
+            evidenceId: 'b3882740-9d9a-430f-8b5f-1aa5ed737448',
+            kind: 'author_decision',
+            note: '用户在 Story Bible 中确认。',
+          },
+        ],
+        object:
+          input.assertion.predicateKind === 'relation'
+            ? input.assertion.object
+            : { kind: 'entity', storyEntityId: requiredId(entityIds, 1) },
+        ontologyReleaseId: 'core:narrative:v1',
+        predicateDefinitionId: input.assertion.predicateDefinitionId,
+        predicateKind: 'relation',
+        realityFrameId: input.realityFrameId,
+        reviewStatus: 'accepted',
+        subject: input.subject,
+        supersedesAssertionId: null,
+        worldRange: input.worldRange,
+      };
+      assertions = [assertion];
+      return mutationResult(previous, baseline, null, assertion);
+    });
+
+    render(<App />);
+    await screen.findByRole('heading', { level: 2, name: project.name });
+    fireEvent.click(screen.getByRole('button', { name: '故事与剧本' }));
+    expect(await screen.findByRole('heading', { name: /Story Bible/u })).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '林舟' } });
+    fireEvent.change(screen.getByLabelText('描述'), { target: { value: '失忆的航海家。' } });
+    fireEvent.click(screen.getByRole('button', { name: '确认并创建' }));
+    expect((await screen.findAllByText('林舟')).length).toBeGreaterThan(0);
+
+    fireEvent.change(screen.getByLabelText('实体类型'), {
+      target: { value: 'nos.core.location' },
+    });
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '北岸灯塔' } });
+    fireEvent.change(screen.getByLabelText('描述'), { target: { value: '风暴中的灯塔。' } });
+    fireEvent.click(screen.getByRole('button', { name: '确认并创建' }));
+    expect((await screen.findAllByText('北岸灯塔')).length).toBeGreaterThan(0);
+
+    const confirmFact = screen.getByRole('button', { name: '确认正式事实' });
+    await waitFor(() => expect(confirmFact.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(confirmFact);
+    await waitFor(() => expect(bridge.narrative.assertStoryFact).toHaveBeenCalledOnce());
+    expect(bridge.narrative.createStoryEntity).toHaveBeenCalledTimes(2);
+    expect(bridge.narrative.assertStoryFact).toHaveBeenCalledWith(
+      expect.objectContaining({
+        assertion: expect.objectContaining({ predicateDefinitionId: 'nos.rel.located_at' }),
+        expectedStoryBaselineId: baselineIds[1],
+        worldRange: { endOrdinal: null, startOrdinal: 0 },
+      }),
+    );
+  });
+
   it('confirms an orthogonal Target Narrative classification without inferring Visual Medium', async () => {
     const bridge = installBridge({ projects: [project] });
     bridge.narrative.initialize.mockResolvedValue(narrativeOverview);
@@ -603,13 +789,18 @@ function installBridge(options: {
     }),
   };
   const narrative = {
+    assertStoryFact: vi.fn(),
+    createStoryEntity: vi.fn(),
+    endStoryAssertion: vi.fn(),
     getOntology: vi
       .fn<(projectId: string) => Promise<NarrativeOntologySnapshot>>()
       .mockResolvedValue({ projectId: project.projectId, state: 'not_initialized' }),
     getOverview: vi.fn().mockResolvedValue(null),
+    getWorldState: vi.fn().mockResolvedValue(emptyWorldState),
     initialize: vi.fn(),
     registerSourceDocument: vi.fn(),
     registerTargetRealization: vi.fn(),
+    recordStoryEvent: vi.fn(),
     setClassification: vi.fn(),
   };
   const creativeClassification = {
@@ -670,6 +861,29 @@ function classificationTerm(
     replacementTermIds: [],
     status: 'published',
     termId,
+  };
+}
+
+function mutationResult(
+  previous: StoryGraphBaseline,
+  next: StoryGraphBaseline,
+  entity: StoryEntityVersion | null,
+  assertion: StoryAssertion | null,
+): StoryFactMutationResult {
+  if (next.factChangeSetId === null) throw new Error('Test mutation requires a FactChangeSet.');
+  return {
+    baseline: next,
+    changeSet: {
+      actor: 'user',
+      createdAt: '2026-08-23T10:11:00.000Z',
+      factChangeSetId: next.factChangeSetId,
+      fromStoryBaselineId: previous.storyBaselineId,
+      reason: 'Story Bible test mutation.',
+      toStoryBaselineId: next.storyBaselineId,
+    },
+    changedAssertion: assertion,
+    changedEntity: entity,
+    changedEvent: null,
   };
 }
 

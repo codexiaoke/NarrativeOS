@@ -19,7 +19,7 @@ describe('Narrative contracts', () => {
     expect(request).toMatchObject({
       operation: 'narrative.initialize',
       payload: { logline: '一个失忆者寻找真相。', title: '雾中人' },
-      protocolVersion: 5,
+      protocolVersion: 6,
     });
     expect(
       narrativeInitializeRequestSchema.safeParse({

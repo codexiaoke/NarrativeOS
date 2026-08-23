@@ -4,16 +4,23 @@ import type {
   CreativeClassificationSnapshot,
   FileGrant,
   NarrativeInitializeRequest,
+  NarrativeAssertStoryFactRequest,
+  NarrativeCreateStoryEntityRequest,
+  NarrativeEndStoryAssertionRequest,
+  NarrativeGetWorldStateRequest,
   NarrativeOntologySnapshot,
   NarrativeOverview,
   NarrativeRegisterSourceDocumentRequest,
   NarrativeRegisterTargetRealizationRequest,
+  NarrativeRecordStoryEventRequest,
   NarrativeSetClassificationRequest,
   NarrativeClassificationVersion,
   ProjectCreateRequest,
   ProjectDetails,
   ProjectSummary,
   SystemHealthResult,
+  StoryFactMutationResult,
+  WorldStateSnapshot,
 } from '@narrativeos/contracts';
 
 declare global {
@@ -42,8 +49,18 @@ declare global {
         getSnapshot(projectId: string): Promise<CreativeClassificationSnapshot>;
       };
       readonly narrative: {
+        assertStoryFact(
+          input: NarrativeAssertStoryFactRequest['payload'],
+        ): Promise<StoryFactMutationResult>;
+        createStoryEntity(
+          input: NarrativeCreateStoryEntityRequest['payload'],
+        ): Promise<StoryFactMutationResult>;
+        endStoryAssertion(
+          input: NarrativeEndStoryAssertionRequest['payload'],
+        ): Promise<StoryFactMutationResult>;
         getOntology(projectId: string): Promise<NarrativeOntologySnapshot>;
         getOverview(projectId: string): Promise<NarrativeOverview | null>;
+        getWorldState(input: NarrativeGetWorldStateRequest['payload']): Promise<WorldStateSnapshot>;
         initialize(input: NarrativeInitializeRequest['payload']): Promise<NarrativeOverview>;
         registerSourceDocument(
           input: NarrativeRegisterSourceDocumentRequest['payload'],
@@ -51,6 +68,9 @@ declare global {
         registerTargetRealization(
           input: NarrativeRegisterTargetRealizationRequest['payload'],
         ): Promise<NarrativeOverview>;
+        recordStoryEvent(
+          input: NarrativeRecordStoryEventRequest['payload'],
+        ): Promise<StoryFactMutationResult>;
         setClassification(
           input: NarrativeSetClassificationRequest['payload'],
         ): Promise<NarrativeClassificationVersion>;

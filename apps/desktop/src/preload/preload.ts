@@ -7,11 +7,16 @@ import {
   ARTIFACT_SELECT_FILE_CHANNEL,
   ARTIFACT_TRASH_CHANNEL,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL,
+  NARRATIVE_ASSERT_STORY_FACT_CHANNEL,
+  NARRATIVE_CREATE_STORY_ENTITY_CHANNEL,
+  NARRATIVE_END_STORY_ASSERTION_CHANNEL,
   NARRATIVE_GET_ONTOLOGY_CHANNEL,
   NARRATIVE_GET_OVERVIEW_CHANNEL,
+  NARRATIVE_GET_WORLD_STATE_CHANNEL,
   NARRATIVE_INITIALIZE_CHANNEL,
   NARRATIVE_REGISTER_SOURCE_DOCUMENT_CHANNEL,
   NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL,
+  NARRATIVE_RECORD_STORY_EVENT_CHANNEL,
   NARRATIVE_SET_CLASSIFICATION_CHANNEL,
   artifactImportIpcPayloadSchema,
   artifactImportResponseSchema,
@@ -24,16 +29,26 @@ import {
   artifactTrashResponseSchema,
   creativeClassificationGetSnapshotRequestSchema,
   creativeClassificationGetSnapshotResponseSchema,
+  narrativeAssertStoryFactRequestSchema,
+  narrativeAssertStoryFactResponseSchema,
+  narrativeCreateStoryEntityRequestSchema,
+  narrativeCreateStoryEntityResponseSchema,
+  narrativeEndStoryAssertionRequestSchema,
+  narrativeEndStoryAssertionResponseSchema,
   narrativeGetOntologyRequestSchema,
   narrativeGetOntologyResponseSchema,
   narrativeGetOverviewRequestSchema,
   narrativeGetOverviewResponseSchema,
+  narrativeGetWorldStateRequestSchema,
+  narrativeGetWorldStateResponseSchema,
   narrativeInitializeRequestSchema,
   narrativeInitializeResponseSchema,
   narrativeRegisterSourceDocumentRequestSchema,
   narrativeRegisterSourceDocumentResponseSchema,
   narrativeRegisterTargetRealizationRequestSchema,
   narrativeRegisterTargetRealizationResponseSchema,
+  narrativeRecordStoryEventRequestSchema,
+  narrativeRecordStoryEventResponseSchema,
   narrativeSetClassificationRequestSchema,
   narrativeSetClassificationResponseSchema,
   PROJECT_CREATE_CHANNEL,
@@ -52,16 +67,23 @@ import {
   type CreativeClassificationSnapshot,
   type FileGrant,
   type NarrativeInitializeRequest,
+  type NarrativeAssertStoryFactRequest,
+  type NarrativeCreateStoryEntityRequest,
+  type NarrativeEndStoryAssertionRequest,
+  type NarrativeGetWorldStateRequest,
   type NarrativeOntologySnapshot,
   type NarrativeOverview,
   type NarrativeRegisterSourceDocumentRequest,
   type NarrativeRegisterTargetRealizationRequest,
+  type NarrativeRecordStoryEventRequest,
   type NarrativeSetClassificationRequest,
   type NarrativeClassificationVersion,
   type ProjectCreateRequest,
   type ProjectDetails,
   type ProjectSummary,
   type SystemHealthResult,
+  type StoryFactMutationResult,
+  type WorldStateSnapshot,
 } from '@narrativeos/contracts';
 
 export interface NarrativeOSBridge {
@@ -76,8 +98,18 @@ export interface NarrativeOSBridge {
     getSnapshot(projectId: string): Promise<CreativeClassificationSnapshot>;
   };
   readonly narrative: {
+    assertStoryFact(
+      input: NarrativeAssertStoryFactRequest['payload'],
+    ): Promise<StoryFactMutationResult>;
+    createStoryEntity(
+      input: NarrativeCreateStoryEntityRequest['payload'],
+    ): Promise<StoryFactMutationResult>;
+    endStoryAssertion(
+      input: NarrativeEndStoryAssertionRequest['payload'],
+    ): Promise<StoryFactMutationResult>;
     getOntology(projectId: string): Promise<NarrativeOntologySnapshot>;
     getOverview(projectId: string): Promise<NarrativeOverview | null>;
+    getWorldState(input: NarrativeGetWorldStateRequest['payload']): Promise<WorldStateSnapshot>;
     initialize(input: NarrativeInitializeRequest['payload']): Promise<NarrativeOverview>;
     registerSourceDocument(
       input: NarrativeRegisterSourceDocumentRequest['payload'],
@@ -85,6 +117,9 @@ export interface NarrativeOSBridge {
     registerTargetRealization(
       input: NarrativeRegisterTargetRealizationRequest['payload'],
     ): Promise<NarrativeOverview>;
+    recordStoryEvent(
+      input: NarrativeRecordStoryEventRequest['payload'],
+    ): Promise<StoryFactMutationResult>;
     setClassification(
       input: NarrativeSetClassificationRequest['payload'],
     ): Promise<NarrativeClassificationVersion>;
@@ -182,6 +217,42 @@ const bridge: NarrativeOSBridge = Object.freeze({
     },
   }),
   narrative: Object.freeze({
+    assertStoryFact: async (
+      input: NarrativeAssertStoryFactRequest['payload'],
+    ): Promise<StoryFactMutationResult> => {
+      const payload = narrativeAssertStoryFactRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_ASSERT_STORY_FACT_CHANNEL,
+        payload,
+      );
+      const response = narrativeAssertStoryFactResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    createStoryEntity: async (
+      input: NarrativeCreateStoryEntityRequest['payload'],
+    ): Promise<StoryFactMutationResult> => {
+      const payload = narrativeCreateStoryEntityRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_CREATE_STORY_ENTITY_CHANNEL,
+        payload,
+      );
+      const response = narrativeCreateStoryEntityResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    endStoryAssertion: async (
+      input: NarrativeEndStoryAssertionRequest['payload'],
+    ): Promise<StoryFactMutationResult> => {
+      const payload = narrativeEndStoryAssertionRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_END_STORY_ASSERTION_CHANNEL,
+        payload,
+      );
+      const response = narrativeEndStoryAssertionResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
     getOntology: async (projectId: string): Promise<NarrativeOntologySnapshot> => {
       const payload = narrativeGetOntologyRequestSchema.shape.payload.parse({ projectId });
       const rawResponse: unknown = await ipcRenderer.invoke(
@@ -199,6 +270,18 @@ const bridge: NarrativeOSBridge = Object.freeze({
         payload,
       );
       const response = narrativeGetOverviewResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getWorldState: async (
+      input: NarrativeGetWorldStateRequest['payload'],
+    ): Promise<WorldStateSnapshot> => {
+      const payload = narrativeGetWorldStateRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_GET_WORLD_STATE_CHANNEL,
+        payload,
+      );
+      const response = narrativeGetWorldStateResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },
@@ -232,6 +315,18 @@ const bridge: NarrativeOSBridge = Object.freeze({
         payload,
       );
       const response = narrativeRegisterTargetRealizationResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    recordStoryEvent: async (
+      input: NarrativeRecordStoryEventRequest['payload'],
+    ): Promise<StoryFactMutationResult> => {
+      const payload = narrativeRecordStoryEventRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_RECORD_STORY_EVENT_CHANNEL,
+        payload,
+      );
+      const response = narrativeRecordStoryEventResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },

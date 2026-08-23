@@ -72,6 +72,7 @@ export const storyBaselineSchema = z
     canonScopeId: z.uuid(),
     createdAt: z.iso.datetime(),
     mainBranchId: z.uuid(),
+    mainRealityFrameId: z.uuid(),
     ontologyVersionKey: z.literal('core:narrative:v1'),
     storyBaselineId: z.uuid(),
     storyDesignVersionId: z.uuid(),
