@@ -1,6 +1,6 @@
 # TASK-0034 结构化剧本 Scene/Beat/DialogueLine 工作台
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -69,15 +69,15 @@ TASK-0033 已发布格式中立 PlotPlanVersion，但当前实现仍只能把外
 
 ## 7. Acceptance criteria
 
-- [ ] 首次保存生成稳定 screenplay NarrativeRealization、StructuredScriptVersion、稳定子对象、内容哈希、ScriptChangeSet、Audit/Outbox；不新增或修改 StoryBaseline 成员；
-- [ ] 后续保存保留 realization/子对象 identity 和完整历史，stale expected version 失败；相同幂等意图重放不重复，复用键不同意图冲突；
-- [ ] Scene/Beat/Action/Dialogue 的类型、引用、唯一性、连续顺序、父子关系和文本上限由严格公共 Schema、领域校验和数据库共同约束；
-- [ ] ScriptVersion 锁定明确 PlotPlanVersion 及其 StoryBaseline/Canon/Branch/RealityFrame；历史查询和诊断不随 current PlotPlan 漂移；
-- [ ] 重复 Contract 映射、不在场/跨 Baseline 说话者、错误 Event/Proposition、forbidden Event 和 must-not/unauthorized reveal 在交易写入前明确失败；
-- [ ] `analyzeStructuredScript` 对部分草稿确定性返回未实现 Scene/Beat/allowed reveal 和空 Beat 等稳定 code/owner ref，不自动改写草稿；
-- [ ] Renderer 只通过具名 Preload/Main 能力编写并保存最小 Scene + Beat + Action + Dialogue，读取/诊断当前版本，不暴露 SQL、路径、通用 IPC 或自由 JSON；
-- [ ] `0011` 项目升级前生成 `before-0012_project_structured_script` 外部备份，PlotPlan/StoryBaseline/认知/披露保持不变，Structured Script 集合为空；
-- [ ] 打包态 smoke 在 PlotPlan get/analyze 后完成 StructuredScript save/get/analyze，日志输出稳定 script version 和诊断摘要。
+- [x] 首次保存生成稳定 screenplay NarrativeRealization、StructuredScriptVersion、稳定子对象、内容哈希、ScriptChangeSet、Audit/Outbox；不新增或修改 StoryBaseline 成员；
+- [x] 后续保存保留 realization/子对象 identity 和完整历史，stale expected version 失败；相同幂等意图重放不重复，复用键不同意图冲突；
+- [x] Scene/Beat/Action/Dialogue 的类型、引用、唯一性、连续顺序、父子关系和文本上限由严格公共 Schema、领域校验和数据库共同约束；
+- [x] ScriptVersion 锁定明确 PlotPlanVersion 及其 StoryBaseline/Canon/Branch/RealityFrame；历史查询和诊断不随 current PlotPlan 漂移；
+- [x] 重复 Contract 映射、不在场/跨 Baseline 说话者、错误 Event/Proposition、forbidden Event 和 must-not/unauthorized reveal 在交易写入前明确失败；
+- [x] `analyzeStructuredScript` 对部分草稿确定性返回未实现 Scene/Beat/allowed reveal 和空 Beat 等稳定 code/owner ref，不自动改写草稿；
+- [x] Renderer 只通过具名 Preload/Main 能力编写并保存最小 Scene + Beat + Action + Dialogue，读取/诊断当前版本，不暴露 SQL、路径、通用 IPC 或自由 JSON；
+- [x] `0011` 项目升级前生成 `before-0012_project_structured_script` 外部备份，PlotPlan/StoryBaseline/认知/披露保持不变，Structured Script 集合为空；
+- [x] 打包态 smoke 在 PlotPlan get/analyze 后完成 StructuredScript save/get/analyze，日志输出稳定 script version 和诊断摘要。
 
 ## 8. Allowed changes
 
@@ -109,9 +109,9 @@ None。P0 使用完整类型化快照保存不可变草稿版本；局部 patch/
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：待完成；
-- Commit：待完成。
+- 修改摘要：新增 Protocol v9 的 Structured Script 严格契约、领域校验/诊断、`0012` 规范化持久化与 `0011 -> 0012` 项目外备份、Command/Query Bus 服务、具名 Main/Preload、最小剧本工作台和打包冒烟链路；首次保存既可创建新 screenplay realization，也可为已登记 realization 附加结构化子类。
+- 验收映射：Contract 与领域测试覆盖严格 DTO、内容哈希和稳定诊断；真实 SQLite 集成覆盖首版/修订/历史、幂等、乐观并发、Story Truth 不变、错误说话者、已有 realization 附加、重启和迁移备份；IPC/Preload/Renderer 测试覆盖无路径具名边界和工作台装载；打包冒烟覆盖 PlotPlan → StructuredScript save/get/analyze。
+- 执行的验证及结果：`git diff --check` 通过；受影响文件 Prettier 通过；`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 通过（29 files / 119 tests）；`pnpm package` 通过；`pnpm smoke` 通过，生产包日志为 Protocol 9、PlotPlan v1、StructuredScript v1、1 条 DialogueLine、0 条 Structured Script diagnostic。
+- 未执行验证和原因：未运行会扫描用户未跟踪需求文档的全仓 `pnpm format:check`；该文件不属于本任务且按指令不得修改，已对本任务全部变更文件执行 Prettier 并通过。未进行真实用户交互式人工验收；Renderer DOM 测试、边界测试与生产包 smoke 已覆盖本切片可自动验证路径。
+- 已知限制：StructuredScriptVersion 仍是 `draft`；ScriptRelease、发布门禁、DeliveryBrief 和下游依赖影响进入 TASK-0035。当前最小 UI 面向单 Scene/Beat 快速编写，不包含富文本、FDX/Fountain、协作编辑或 AI 自动采用。
+- Commit：`f609e69 feat(narrative): add structured script workbench`。
