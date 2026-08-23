@@ -1,5 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  stat,
+  symlink,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -160,10 +171,93 @@ describe('Workspace/Project persistence', () => {
 
     await expect(store.ensurePackage(forged)).rejects.toThrow('invalid relative path');
   });
+
+  it('rejects a projects directory symbolic link before writing outside the workspace', async () => {
+    const workspaceRoot = await createTemporaryWorkspace();
+    const outsideRoot = await createTemporaryWorkspace();
+    await createDirectoryLink(outsideRoot, path.join(workspaceRoot, 'projects'));
+
+    await expect(createWorkspaceProjectService({ logger, workspaceRoot })).rejects.toThrow(
+      'symbolic links',
+    );
+    await expect(stat(path.join(outsideRoot, '.staging'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    await expect(stat(path.join(workspaceRoot, 'workspace.sqlite'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+  });
+
+  it('rejects a workspace root symbolic link before writing outside the requested root', async () => {
+    const requestedParent = await createTemporaryWorkspace();
+    const outsideRoot = await createTemporaryWorkspace();
+    const requestedRoot = path.join(requestedParent, 'workspace');
+    await createDirectoryLink(outsideRoot, requestedRoot);
+
+    await expect(
+      createWorkspaceProjectService({ logger, workspaceRoot: requestedRoot }),
+    ).rejects.toThrow('Workspace root must not be a symbolic link');
+    await expect(readdir(outsideRoot)).resolves.toEqual([]);
+  });
+
+  it('rejects a staging directory symbolic link before creating a package', async () => {
+    const workspaceRoot = await createTemporaryWorkspace();
+    const outsideRoot = await createTemporaryWorkspace();
+    await mkdir(path.join(workspaceRoot, 'projects'));
+    await createDirectoryLink(outsideRoot, path.join(workspaceRoot, 'projects', '.staging'));
+
+    await expect(createWorkspaceProjectService({ logger, workspaceRoot })).rejects.toThrow(
+      'symbolic links',
+    );
+    await expect(readdir(outsideRoot)).resolves.toEqual([]);
+  });
+
+  it('rejects a symbolic link used for the workspace database', async () => {
+    const workspaceRoot = await createTemporaryWorkspace();
+    const outsideRoot = await createTemporaryWorkspace();
+    const outsideWorkspaceDatabase = path.join(outsideRoot, 'outside-workspace.sqlite');
+    await writeFile(outsideWorkspaceDatabase, 'must remain untouched', 'utf8');
+    await symlink(outsideWorkspaceDatabase, path.join(workspaceRoot, 'workspace.sqlite'), 'file');
+
+    await expect(createWorkspaceProjectService({ logger, workspaceRoot })).rejects.toThrow(
+      'symbolic links',
+    );
+    await expect(readFile(outsideWorkspaceDatabase, 'utf8')).resolves.toBe('must remain untouched');
+  });
+
+  it('rejects a symbolic link used for a project database', async () => {
+    const workspaceRoot = await createTemporaryWorkspace();
+    const outsideRoot = await createTemporaryWorkspace();
+    const service = await createWorkspaceProjectService({ logger, workspaceRoot });
+    const project = await service.createProject({
+      idempotencyKey: randomUUID(),
+      name: '链接防护',
+    });
+    await service.close();
+    const projectDatabase = path.join(
+      workspaceRoot,
+      'projects',
+      `${project.projectId}.nosproj`,
+      'project.sqlite',
+    );
+    const outsideProjectDatabase = path.join(outsideRoot, 'outside-project.sqlite');
+    await rename(projectDatabase, outsideProjectDatabase);
+    await symlink(outsideProjectDatabase, projectDatabase, 'file');
+
+    const restarted = await createWorkspaceProjectService({ logger, workspaceRoot });
+    await expect(restarted.openProject(project.projectId)).rejects.toMatchObject({
+      code: 'DEPENDENCY_ERROR',
+    } satisfies Partial<WorkspaceProjectError>);
+    await restarted.close();
+  });
 });
 
 async function createTemporaryWorkspace(): Promise<string> {
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-workspace-'));
   cleanupPaths.push(workspaceRoot);
   return workspaceRoot;
+}
+
+function createDirectoryLink(targetPath: string, linkPath: string): Promise<void> {
+  return symlink(targetPath, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
 }

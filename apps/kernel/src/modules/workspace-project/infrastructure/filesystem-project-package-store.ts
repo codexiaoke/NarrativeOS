@@ -1,5 +1,5 @@
 import { constants as fileConstants } from 'node:fs';
-import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { access, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import Database from 'better-sqlite3';
@@ -7,6 +7,13 @@ import Database from 'better-sqlite3';
 import { PROJECT_FORMAT_VERSION, type ProjectRecord } from '../domain/project';
 import type { ProjectPackageStore } from '../application/ports';
 import { migrateProjectDatabase } from './migrations';
+import {
+  assertSafeDirectory,
+  assertSafeRegularFile,
+  ensureSafeDirectory,
+  pathEntryExists,
+  resolveWithinRoot,
+} from './safe-workspace-filesystem';
 
 interface ProjectManifest {
   readonly createdAt: string;
@@ -24,28 +31,47 @@ export class FilesystemProjectPackageStore implements ProjectPackageStore {
 
   public async ensurePackage(project: ProjectRecord): Promise<void> {
     const finalPath = this.#resolveProjectPath(project);
+    await ensureSafeDirectory(this.#workspaceRoot, 'projects/.staging');
 
-    if (await pathExists(finalPath)) {
+    if (await pathEntryExists(finalPath)) {
       await this.validatePackage(project);
       return;
     }
 
     const stagingPath = this.#resolveStagingPath(project.projectId);
-    await mkdir(stagingPath, { recursive: true });
-    await Promise.all([
-      mkdir(path.join(stagingPath, 'artifacts', 'objects', 'sha256'), { recursive: true }),
-      mkdir(path.join(stagingPath, 'artifacts', 'staging'), { recursive: true }),
-      mkdir(path.join(stagingPath, 'indexes'), { recursive: true }),
-    ]);
+    await ensureSafeDirectory(
+      this.#workspaceRoot,
+      `projects/.staging/${project.projectId}.nosproj`,
+    );
+    await ensureSafeDirectory(
+      this.#workspaceRoot,
+      `projects/.staging/${project.projectId}.nosproj/artifacts/objects/sha256`,
+    );
+    await ensureSafeDirectory(
+      this.#workspaceRoot,
+      `projects/.staging/${project.projectId}.nosproj/artifacts/staging`,
+    );
+    await ensureSafeDirectory(
+      this.#workspaceRoot,
+      `projects/.staging/${project.projectId}.nosproj/indexes`,
+    );
+    await assertSafeRegularFile(this.#workspaceRoot, path.join(stagingPath, 'manifest.json'), {
+      allowMissing: true,
+    });
     await writeManifest(stagingPath, project);
-    initializeProjectDatabase(path.join(stagingPath, 'project.sqlite'), project);
-    await validatePackageAtPath(stagingPath, project);
-    await mkdir(path.dirname(finalPath), { recursive: true });
+    const projectDatabasePath = path.join(stagingPath, 'project.sqlite');
+    await assertSafeRegularFile(this.#workspaceRoot, projectDatabasePath, {
+      allowMissing: true,
+    });
+    initializeProjectDatabase(projectDatabasePath, project);
+    await assertSafeRegularFile(this.#workspaceRoot, projectDatabasePath);
+    await validatePackageAtPath(stagingPath, project, this.#workspaceRoot);
+    await ensureSafeDirectory(this.#workspaceRoot, 'projects');
 
     try {
       await rename(stagingPath, finalPath);
     } catch (error) {
-      if (await pathExists(finalPath)) {
+      if (await pathEntryExists(finalPath)) {
         await this.validatePackage(project);
         return;
       }
@@ -57,7 +83,9 @@ export class FilesystemProjectPackageStore implements ProjectPackageStore {
   }
 
   public async validatePackage(project: ProjectRecord): Promise<void> {
-    await validatePackageAtPath(this.#resolveProjectPath(project), project);
+    const packagePath = this.#resolveProjectPath(project);
+    await assertSafeDirectory(this.#workspaceRoot, packagePath);
+    await validatePackageAtPath(packagePath, project, this.#workspaceRoot);
   }
 
   #resolveProjectPath(project: ProjectRecord): string {
@@ -144,8 +172,25 @@ async function writeManifest(directory: string, project: ProjectRecord): Promise
   }
 }
 
-async function validatePackageAtPath(directory: string, project: ProjectRecord): Promise<void> {
-  const manifestText = await readFile(path.join(directory, 'manifest.json'), 'utf8');
+async function validatePackageAtPath(
+  directory: string,
+  project: ProjectRecord,
+  workspaceRoot: string,
+): Promise<void> {
+  await assertSafeDirectory(workspaceRoot, directory);
+  const manifestPath = path.join(directory, 'manifest.json');
+  const databasePath = path.join(directory, 'project.sqlite');
+  const objectPath = path.join(directory, 'artifacts', 'objects', 'sha256');
+  const artifactStagingPath = path.join(directory, 'artifacts', 'staging');
+  const indexesPath = path.join(directory, 'indexes');
+  await Promise.all([
+    assertSafeRegularFile(workspaceRoot, manifestPath),
+    assertSafeRegularFile(workspaceRoot, databasePath),
+    assertSafeDirectory(workspaceRoot, objectPath),
+    assertSafeDirectory(workspaceRoot, artifactStagingPath),
+    assertSafeDirectory(workspaceRoot, indexesPath),
+  ]);
+  const manifestText = await readFile(manifestPath, 'utf8');
   const manifest = parseManifest(manifestText);
 
   if (
@@ -157,13 +202,13 @@ async function validatePackageAtPath(directory: string, project: ProjectRecord):
   }
 
   await Promise.all([
-    access(path.join(directory, 'project.sqlite'), fileConstants.R_OK | fileConstants.W_OK),
-    access(path.join(directory, 'artifacts', 'objects', 'sha256'), fileConstants.R_OK),
-    access(path.join(directory, 'artifacts', 'staging'), fileConstants.R_OK),
-    access(path.join(directory, 'indexes'), fileConstants.R_OK),
+    access(databasePath, fileConstants.R_OK | fileConstants.W_OK),
+    access(objectPath, fileConstants.R_OK),
+    access(artifactStagingPath, fileConstants.R_OK),
+    access(indexesPath, fileConstants.R_OK),
   ]);
 
-  const database = new Database(path.join(directory, 'project.sqlite'), { readonly: true });
+  const database = new Database(databasePath, { readonly: true });
 
   try {
     database.pragma('query_only = ON');
@@ -228,25 +273,6 @@ function configureDatabase(database: Database.Database): void {
   database.pragma('foreign_keys = ON');
   database.pragma('busy_timeout = 5000');
   database.pragma('synchronous = NORMAL');
-}
-
-function resolveWithinRoot(root: string, relativePath: string): string {
-  const resolved = path.resolve(root, relativePath);
-
-  if (!resolved.startsWith(`${root}${path.sep}`)) {
-    throw new Error('Project path escapes the workspace root.');
-  }
-
-  return resolved;
-}
-
-async function pathExists(targetPath: string): Promise<boolean> {
-  try {
-    await access(targetPath);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function isAlreadyExistsError(error: unknown): error is NodeJS.ErrnoException {
