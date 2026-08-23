@@ -88,6 +88,8 @@ Create domain intent + operation envelope + immutable input (scope DB transactio
 
 媒体生产链使用同一流程：Execution 成功只生成技术校验后的 OperationOutput；Production 分别登记 Take/Voice/Audio Candidate，Distribution 登记 Export/Deliverable Candidate，各自完成业务 QA 并采用后才创建正式版本。导出锁定 MasterTimelineRelease、QcProfile 和 Policy Snapshot，FFmpeg/Provider 不读取实时草稿。
 
+ComfyUI/Provider 镜头执行在提交前额外锁定 `CapabilityRequirementVersion`、WorkflowSelectionPlan、ShotWorkflowBinding、CompiledPrompt 与 ExecutableWorkflowSnapshot。Adapter 才能把逻辑槽解析为节点 ID，并用 `/prompt`、WebSocket/History 或 Provider API 对账。导入图、节点备注和模型 metadata 都是不可信数据；缺失自定义节点只生成 DependencyProposal，禁止自动安装或执行。多镜头独立 Batch 使用 Child Operation；耦合输出通过 ResultBundle 和 OutputAllocationManifest 交给各业务模块分别登记 Candidate。
+
 ## 6. 订阅、流式输出与背压
 
 - Event/Subscription 带协议版本、序列号、traceId 和取消句柄；

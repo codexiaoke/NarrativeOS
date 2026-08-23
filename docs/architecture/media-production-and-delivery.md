@@ -2,7 +2,7 @@
 
 状态：Accepted
 
-本文定义剧本发布后如何形成视觉圣经、分镜、镜头素材、配音、剪辑时间线和最终交付物。它细化 ADR-0004、ADR-0005、ADR-0007、ADR-0009 与 ADR-0012，并遵守 `modular-content-production-system.md` 的 Release 和影响模型。导演知识、规则评估与经验学习详见 `directing-knowledge-and-learning.md` 和 ADR-0016。
+本文定义剧本发布后如何形成视觉圣经、分镜、镜头素材、配音、剪辑时间线和最终交付物。它细化 ADR-0004、ADR-0005、ADR-0007、ADR-0009 与 ADR-0012，并遵守 `modular-content-production-system.md` 的 Release 和影响模型。导演知识、规则评估与经验学习详见 `directing-knowledge-and-learning.md`；镜头合同、连续性、工作台和工作流编排详见 `storyboard-shot-continuity-and-workflows.md`。
 
 ## 1. 身份模型
 
@@ -20,8 +20,11 @@ Narrative ScriptSceneVersion
 |---|---|---|
 | `ScriptScene/Version` | 剧情场景与不可变文本/结构 | Narrative |
 | `ShotSequence/Version` | 某剧本场景的一次生产拆镜 | Production Storyboard |
+| `ShotSequenceItem` | 某 ShotPlan 在 Sequence 中的一次有序使用 | Production Storyboard |
 | `Shot/ShotPlanVersion` | 稳定镜头身份与一次机位/时长/动作设计 | Production Storyboard |
+| `StoryboardPanel/Version` | 镜头内一个关键视觉时刻及其规划 Artifact 绑定 | Production Storyboard |
 | `TakeCandidate` | 对某 ShotPlan 的一次生成/拍摄候选 | Production Media |
+| `SequenceTakeCandidate` | 一个不可安全拆成独立 Shot 的多镜头/完整片段候选 | Production Media |
 | `ShotAssetVersion` | 被采用且通过业务 QA 的镜头素材版本 | Production Media |
 | `TimelineClip/Version` | 在时间线某区间对素材的使用、裁切和效果 | Production Post |
 
@@ -93,7 +96,7 @@ Camera taxonomy、构图词汇和 Adapter 参数分离。领域层保存稳定�
 
 ### 3.2 分镜状态
 
-StoryboardFrame 是 ShotPlan 的视觉规划 Artifact 绑定，不等于 ShotAsset。StoryboardRelease 可以包含低保真草图、AI 概念帧或人工图；下游不得假定其满足最终分辨率、角色一致性或商业授权。
+StoryboardPanel 是 ShotPlan 内一个关键时刻的稳定身份；PanelVersion 保存时刻、构图/动作状态和视觉规划 Artifact 绑定，不等于 Shot 或 ShotAsset。一个连续 Shot 可以包含多个 Panel。StoryboardRelease 可以包含低保真草图、AI 概念帧或人工图；下游不得假定其满足最终分辨率、角色一致性或商业授权。
 
 Blocking Previs、Camera Previs、Animatic 和 Techvis 分别验证走位空间、摄影机方案、镜头节奏和技术实现。它们以及能一次输出分镜到片段的 ComfyUI 工作流都只产生 Candidate/Artifact；正式 ShotPlan、规则评估、业务 QA、采用和 StoryboardRelease 仍由 NarrativeOS 拥有。
 
@@ -123,6 +126,8 @@ Execution 的 `succeeded` 只说明执行和技术输出校验成功。只有 Pr
 系统通过 Capability/Workflow Port 支持文本到图像、参考图生成、图像编辑、文本/图像到视频、首尾帧视频、视频延展、局部重绘、口型/动作驱动和人工素材导入。核心领域不依赖任何具体模型或节点图。
 
 每个 Capability 声明：输入/输出媒体、最大尺寸/时长、参考数量、Seed/确定性能力、控制维度、资源需求、许可、隐私、成本和取消能力。Workflow/Model 变化不改写已锁定 Operation。
+
+Production 先从 ShotPlan 编译 `CapabilityRequirementVersion`，再由 Execution 对 WorkflowProfile 做 Policy、能力、环境和预算硬过滤及可解释排序。领域参数映射到 Profile 的逻辑槽；只有 Adapter 解析 ComfyUI 节点 ID。批量独立镜头使用 Child Operation；耦合多镜头使用 ResultBundle/OutputAllocationManifest，无法安全拆分时登记 SequenceTakeCandidate。详细规则见 `storyboard-shot-continuity-and-workflows.md` 和 ADR-0017。
 
 ### 4.3 QA
 

@@ -54,7 +54,7 @@ Workspace & Project
 
 ### Production
 
-- 拥有：VisualClassificationVersion、分镜、ShotSequence、Shot、生产规划、PromptSet/Instance/CompiledPrompt、项目 `Asset/AssetVersion/AssetCandidate/Adoption`、`CharacterLook/CharacterLookVersion/LookBinding`、视觉/音频意图；Storyboard 子模块额外拥有项目 `DirectingProfileVersion`、戏剧分析、场面调度、Coverage、镜头/剪辑/声音规划、规则评估和有意偏离；
+- 拥有：VisualClassificationVersion、分镜、ShotSequence/Item、Shot/ShotPlan、StoryboardPanel、生产规划、PromptSet/Instance/CompiledPrompt、项目 `Asset/AssetVersion/AssetCandidate/Adoption`、`CharacterLook/CharacterLookVersion/LookBinding`、视觉/音频意图；Storyboard 子模块额外拥有项目 `DirectingProfileVersion`、戏剧分析、场面调度、Coverage、连续性 State/Obligation/Report、ShotWorkflowBinding、镜头/剪辑/声音规划、规则评估和有意偏离；
 - 输入：锁定的剧本版本、Story Context Snapshot、Library Release、Policy Decision；
 - 输出：不可变执行输入和被采用的生产资产关系；
 - Production 接收 Execution 输出后先登记为 Candidate，不能自动改写 Story Bible 或 Library Release。
@@ -67,9 +67,11 @@ Production 在上下文内部划分 Visual Development、Storyboard、Media Prod
 
 ### Execution
 
-- 拥有：Provider Capability、ModelProfile、ExecutableWorkflow、RenderJob、外部执行引用、执行成本和执行语义；
+- 拥有：ProviderCapabilitySnapshot、ModelProfileVersion、WorkflowProfileVersion、ExecutableWorkflowVersion、RenderJob、外部执行引用、执行成本和执行语义；Workflow Profile 封装作者图/API 图、逻辑槽、节点/模型依赖、权限、资源和复现声明；
 - 不拥有：Prompt 模板语义、镜头业务规则、候选采用关系、跨项目目录和最终发布状态；
 - 输出：已校验 `OperationOutput/ArtifactRef`、执行事件和成本/质量观测；Production 通过独立 Command 将输出登记为 AssetCandidate。
+
+Execution 不因导入 Workflow 自动安装节点/模型。自定义节点是代码依赖，必须经来源、版本/哈希、安全权限、人工批准和隔离运行门禁；外部 `prompt_id/job_id` 只用于 Attempt 对账。
 
 ### Library
 

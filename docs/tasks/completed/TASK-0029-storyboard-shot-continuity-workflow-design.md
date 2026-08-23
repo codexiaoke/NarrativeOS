@@ -1,6 +1,6 @@
 # TASK-0029 分镜工作台、镜头连续性与工作流编排架构设计
 
-状态：In Progress
+状态：Done
 
 ## 1. Goal
 
@@ -59,16 +59,16 @@
 
 ## 7. Acceptance criteria
 
-- [ ] 架构明确 Scene、Shot、ShotPlan、SequenceItem、Storyboard/Previs、Take、ShotAsset 和 TimelineClip 的身份关系；
-- [ ] 镜头生产合同覆盖叙事、调度、摄影、连续性、时间、声音、视觉、生成、权利和锁定字段；
-- [ ] 连续性系统定义来源、维度、入/出状态、跨镜头 Obligations、Unknown、Finding、偏离和影响传播；
-- [ ] ComfyUI/Provider 路由定义 Capability、Profile、Binding、参数编译、输出槽、硬筛选、排序、回退和 Provenance；
-- [ ] 支持单镜头、选择集、场景批量和跨镜头一致性生成，同时保持独立 Candidate/Adoption；
-- [ ] 工作台定义可恢复草稿、镜头重排、锁定/重生、候选对比、批注、规则/连续性面板和 Release 门禁；
-- [ ] Timeline/OTIO 等交换格式只作为导入导出/派生交换，不成为项目真源；
-- [ ] ADR 明确拒绝 Workflow JSON 领域化、万能 Shot Asset 和覆盖式再生成；
-- [ ] 文档包含权威研究来源，并区分标准能力、制作实践与 NarrativeOS 决策；
-- [ ] 相邻架构和索引不存在所有权、状态或 Release 冲突。
+- [x] 架构明确 Scene、Shot、ShotPlan、SequenceItem、Storyboard/Previs、Take、ShotAsset 和 TimelineClip 的身份关系；
+- [x] 镜头生产合同覆盖叙事、调度、摄影、连续性、时间、声音、视觉、生成、权利和锁定字段；
+- [x] 连续性系统定义来源、维度、入/出状态、跨镜头 Obligations、Unknown、Finding、偏离和影响传播；
+- [x] ComfyUI/Provider 路由定义 Capability、Profile、Binding、参数编译、输出槽、硬筛选、排序、回退和 Provenance；
+- [x] 支持单镜头、选择集、场景批量和跨镜头一致性生成，同时保持独立 Candidate/Adoption；
+- [x] 工作台定义可恢复草稿、镜头重排、锁定/重生、候选对比、批注、规则/连续性面板和 Release 门禁；
+- [x] Timeline/OTIO 等交换格式只作为导入导出/派生交换，不成为项目真源；
+- [x] ADR 明确拒绝 Workflow JSON 领域化、万能 Shot Asset 和覆盖式再生成；
+- [x] 文档包含权威研究来源，并区分标准能力、制作实践与 NarrativeOS 决策；
+- [x] 相邻架构和索引不存在所有权、状态或 Release 冲突。
 
 ## 8. Allowed changes
 
@@ -100,9 +100,9 @@ None。具体首期 Workflow 数量、节点映射、UI 视觉稿和 Schema 字�
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：待完成；
-- Commit：待完成。
+- 修改摘要：新增 Accepted 分镜/镜头连续性/工作流架构与 ADR-0017，并同步索引、导演知识、领域地图、数据真源、模块生产、生成评审、媒体生产和过程模型；
+- 验收映射：架构第 3–18 节分别覆盖身份、镜头合同、状态、连续性、Panel/预演、Workflow Profile/路由、批量/一体化、评审、工作台、NLE 交接、故障、安全、命令、Release 与路线；
+- 执行的验证及结果：`git diff --check` 通过；新 ADR 相对架构路径存在；索引、相邻架构关键词和所有权引用检查通过；最终暂存文件清单人工检查未纳入 TASK-0027 或其他运行时代码；
+- 未执行验证和原因：未运行代码测试、类型检查和构建，因为本任务只修改 Markdown 架构文档；外部权威来源在调研中打开或由搜索结果验证；
+- 已知限制：首期 Workflow 数量、逻辑槽 Schema、连续性规则集、数据库表和 UI 视觉稿留给后续实现 Task；OTIO/AAF/XML 往返可能有损；不承诺生成位级复现；
+- Commit：Task Spec 为 `52c9387`；完成设计见本任务完成提交。

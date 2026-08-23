@@ -191,6 +191,8 @@ Candidate V1
 
 导演方案的规则 Finding、经验检索和候选排序也服从该边界。系统可以记录完整候选曝光集、用户理由和最终保留，形成 `CreativeDecisionEpisode`；后台只能生成规则/偏好/排序 Proposal，不能从一次采用或点击自动改写 Prompt、RulePack、DirectingProfile 或模型。详细治理见 `directing-knowledge-and-learning.md` 和 ADR-0016。
 
+分镜生成支持 single panel/shot、shot selection、continuity group、scene 和 sequence segment。独立批量由 Batch + Child Run/Operation 表达；一个工作流耦合输出多个镜头时形成 `GenerationResultBundleCandidate` 和 `OutputAllocationManifest`。无法证明输出可安全拆分时，不允许把整段结果伪造成多个独立 Candidate 或局部采用。详细合同见 `storyboard-shot-continuity-and-workflows.md` 和 ADR-0017。
+
 ## 8. 采用与局部采用
 
 ### 8.1 整体采用

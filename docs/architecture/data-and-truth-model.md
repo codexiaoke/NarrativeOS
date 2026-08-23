@@ -92,6 +92,8 @@ Story Bible 的正式真源是显式领域对象和 `StoryAssertion`，而不是
 
 导演规则评估与学习运行同样锁定输入 Snapshot/Release。`CreativeDecisionEpisode` 必须记录完整候选曝光集、顺序、策略、混杂因素和理由；采用率/保留率只是弱偏好信号。`bge-small-zh-v1.5` 向量仅用于本地文本检索，位于 `indexes/`，删除后从权威文本和版本重建。
 
+镜头连续性账本是从 Narrative State、Visual Look、Staging、ShotPlan、候选观察和 Timeline adjacency 构建的可重建投影；数据库中的 State/Obligation/Report 锁定来源和证据，但不复制原上下文的可写事实。ComfyUI 作者图、API 图、CompiledPrompt 与 ExecutableWorkflowSnapshot 作为不可变 Artifact；WorkflowProfile、逻辑槽、依赖/权限清单和项目 Binding 是结构化版本。外部 `prompt_id`、队列、History 与缓存只保存为 Attempt 对账镜像。
+
 ## 6. 文件接纳与一致性
 
 文件进入正式 Artifact Store 的顺序：

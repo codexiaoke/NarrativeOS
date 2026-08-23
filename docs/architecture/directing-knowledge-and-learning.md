@@ -197,6 +197,8 @@ SceneDramaticAnalysisVersion
 
 ShotPlan 除既有机位、动作、时长和 Cue 外，必须引用 DramaticAnalysis/Staging/Coverage 版本，并说明镜头选择服务的 Beat、注意目标、进入/退出状态和替代覆盖。`EditorialIntentVersion` 表达切点动机、信息节奏、匹配/故意不匹配与可接受替代；`SoundIntentVersion` 表达声画关系、主客观听觉、静默、Pre-lap/Post-lap 和 Cue 目的。
 
+Shot、ShotSequenceItem、StoryboardPanel、连续性 State/Obligation、镜头卡字段、Draft 工作台、多工作流 Binding 和 Animatic/NLE 交接的详细生产合同见 `storyboard-shot-continuity-and-workflows.md` 与 ADR-0017。导演知识解释“为什么这样拍”，镜头合同表达“这次必须怎样生产”，外部工作流只负责执行。
+
 实际 Voice/Music/SFX/AudioAsset 归 Audio；实际 EditTimeline/Clip 归 Post。Storyboard 只发布稳定规划与依赖。
 
 ### 6.6 预演类型

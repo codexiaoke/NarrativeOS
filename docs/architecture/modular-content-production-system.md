@@ -47,7 +47,7 @@ NarrativeOS 是一个系统解决方案，不是一个包含所有数据和逻�
 | 来源与权利 | Rights & Governance + Narrative | Rights 拥有授权/策略；Narrative 拥有 SourceWork/Source Canon | 来源 Artifact、授权证据 | `SourcePackageSnapshot`、`PolicyDecisionSnapshot` |
 | 故事与剧本 | Narrative | NarrativeClassificationVersion、Story Bible、认知/披露、剧情契约、剧本/小说实现 | DeliveryBrief、Source、Policy | `ScriptRelease` |
 | 视觉开发 | Production | VisualClassificationVersion、StyleBible、Character/Location/Prop Look、LookBinding | ScriptRelease、Library Release | `VisualBibleRelease` |
-| 导演设计、分镜与镜头 | Production | DirectingProfile、戏剧分析、Staging、Coverage、ShotSequence/ShotPlan、剪辑/声音意图、规则评估、Storyboard/Previs | ScriptRelease、VisualBibleRelease、导演知识 Release | `StoryboardRelease` |
+| 导演设计、分镜与镜头 | Production | DirectingProfile、戏剧分析、Staging、Coverage、ShotSequence/Item、ShotPlan、StoryboardPanel、Continuity、WorkflowBinding、剪辑/声音意图、规则评估、Previs/Animatic | ScriptRelease、VisualBibleRelease、导演知识与 Workflow Release | `StoryboardRelease` |
 | 素材生产 | Production + Execution | Production 拥有生成意图、Candidate/Adoption；Execution 拥有 RenderJob/技术执行 | Storyboard、VisualBible、Policy | `ProductionAssetRelease` |
 | 配音与音频 | Production + Execution | VoiceProfile、VoiceTake、Music/SFX、AudioCue、采用关系 | Script、Storyboard、Policy | `AudioRelease` |
 | 剪辑与后期 | Production | EditTimeline、ClipBinding、字幕、混音、调色/特效意图 | Storyboard、Assets、Audio | `MasterTimelineRelease` |
@@ -111,7 +111,7 @@ Stable Identity
 | `SourcePackageSnapshot` | SourceDocumentVersion、Source Canon、来源证据与权利引用 |
 | `ScriptRelease` | NarrativeBaseline、NarrativeClassificationVersion、Script/RealizationVersion、Scene/Beat/DialogueLine Version、认知/披露与连续性报告 |
 | `VisualBibleRelease` | VisualClassificationVersion、StyleBibleVersion、Character/Location/Prop LookVersion、适用的叙事状态和连续性组 |
-| `StoryboardRelease` | DirectingProfile、DramaticAnalysis、Staging/Coverage、ShotSequence/ShotPlan、Editorial/Sound Intent、TimingPlan、Storyboard/Previs、规则报告与上游绑定 |
+| `StoryboardRelease` | DirectingProfile、DramaticAnalysis、Staging/Coverage、ShotSequence/Item/ShotPlan、StoryboardPanel、Continuity、Editorial/Sound Intent、Timing/Animatic/Previs、规则报告、Workflow Binding 与上游绑定 |
 | `ProductionAssetRelease` | 已采用 Shot AssetVersion、Take、技术规格、QA 和血缘 |
 | `AudioRelease` | 已采用 VoiceTake、Music/SFX Version、Cue、混音前规格和发音词典版本 |
 | `MasterTimelineRelease` | TimelineVersion、轨道/Clip/字幕/混音/调色绑定和时间基准 |
