@@ -8,6 +8,8 @@
 | Preload | 受控边界 | 暴露最小白名单 API、校验参数 |
 | Electron Main | 可信桌面外壳 | 窗口、系统集成、协议、进程监督 |
 | Production Kernel | 可信业务核心 | 领域规则、事务、持久化、任务 |
+| Agent Host | 隔离的半可信执行面 | 模型调用、LangGraph/Simple Runtime、受控 Tool 请求 |
+| Worker/Provider Adapter | 受限执行面 | GPU/CPU 重任务、外部执行、进度和候选输出 |
 | DSH | 半可信控制面 | 通过领域工具查询、提案和提交 |
 | 插件/ComfyUI 节点 | 默认不可信 | 按声明权限和隔离策略执行 |
 
@@ -33,6 +35,7 @@
 
 - 每个请求携带协议版本、请求 ID、调用来源和必要的工作区上下文。
 - Main 不信任 Renderer 传入的角色、权限、工作区根路径或所有权信息。
+- Main/Kernel 为 Agent、DSH、插件和 Worker 注入短期 Capability；调用方自报作用域不可信。
 - 所有文件路径在可信进程中规范化，并验证位于允许根目录。
 - 高风险命令在 Kernel 侧再次校验权限和审批状态，不能依赖 UI 禁用按钮。
 - IPC 日志只记录结构化摘要，不记录密钥、大段原文或二进制内容。
@@ -43,19 +46,35 @@
 - 防止目录穿越、符号链接逃逸和不受控 MIME 嗅探。
 - HTML、SVG、字幕和外部富文本视为不可信内容，展示前进行隔离或净化。
 - CSP 默认拒绝内联脚本、动态代码和未知网络来源。
+- 本地富文本、模型输出和插件 UI 也按外部不可信内容处理，不能因“本机文件”降低策略。
 
 ## 6. Sidecar
 
-- Kernel、DSH、ComfyUI 等 Sidecar 由 Main 监督生命周期。
+- Kernel、Agent Host、Worker、DSH、ComfyUI 等 Sidecar 由 Main 监督生命周期。
 - 优先使用 stdio、进程 IPC 或带鉴权的环回地址。
 - 禁止默认监听 `0.0.0.0`。
 - 启动参数不得包含明文密钥；敏感信息通过受控 Secret Provider 使用。
 - 应用退出、更新和异常恢复必须清理子进程并防止孤儿进程。
+- Main 只监督和受控路由，不在 Sidecar 回调中实现领域状态机。
+- 进程重启必须有次数、退避和熔断上限；连续崩溃进入降级/恢复状态。
 
-## 7. 发布前检查
+## 7. Agent、Tool 与凭据
+
+- Agent Host 不得直接打开项目 SQLite、Artifact Store、任意路径或 Keychain。
+- 所有业务 Tool 进入 Kernel Tool Gateway，并按 Query、Proposal、Command、Job 分类。
+- Tool 契约声明 Schema、版本、权限、数据分类、风险、幂等、审批、超时和大小限制。
+- Capability 至少约束用户、Workspace、Project、Run、Tool、对象范围、到期时间和审批。
+- 高风险操作包括删除、覆盖、发布、付费、外部写入、数据出境、权限和密钥变化，默认要求显式审批。
+- 密钥只存在于 OS Keychain；数据库保存 CredentialRef，由 Main Credential Broker 按已批准调用即时解析。
+- 密钥不得进入 Renderer、模型上下文、Tool 参数、Checkpoint、项目、Artifact、启动参数或日志。
+- MCP 和插件是外部 Adapter，不能提供通用 SQL、Shell、文件或网络代理来绕过 Tool Gateway。
+
+## 8. 发布前检查
 
 - Electron 安全配置集成测试通过；
 - Renderer 中不存在 Node 内置模块导入；
 - 所有外部导航、协议和权限请求均有测试；
+- Agent Host/Worker 无法直连项目数据库、任意文件和 Keychain 的边界测试通过；
+- Tool 权限拒绝、Prompt injection、目录穿越和 Sidecar 环回鉴权测试通过；
 - 安装包中不存在测试密钥、开发服务器地址和调试开关；
 - 生产构建禁用 DevTools 的非授权开放方式。
