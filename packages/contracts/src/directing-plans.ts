@@ -196,7 +196,7 @@ export const directingProfileVersionSchema = z
     contentHash: hashSchema,
     createdAt: z.iso.datetime(),
     createdBy: z.literal('user'),
-    dependencies: z.array(directingPlanDependencySchema).length(5),
+    dependencies: z.array(directingPlanDependencySchema).length(6),
     directingProfileId: stableIdSchema,
     directingProfileVersionId: stableIdSchema,
     impactAssessment: directingPlanImpactAssessmentSchema,
@@ -353,6 +353,7 @@ export const stagingPlanVersionSchema = z
     parentVersionId: stableIdSchema.nullable(),
     projectId: projectIdSchema,
     reason: boundedText(500),
+    scriptSceneId: stableIdSchema,
     sceneDramaticAnalysisVersionId: stableIdSchema,
     stagingPlanId: stableIdSchema,
     stagingPlanVersionId: stableIdSchema,
@@ -429,6 +430,7 @@ export const coveragePlanVersionSchema = z
     parentVersionId: stableIdSchema.nullable(),
     projectId: projectIdSchema,
     reason: boundedText(500),
+    scriptSceneId: stableIdSchema,
     sceneDramaticAnalysisVersionId: stableIdSchema,
     stagingPlanVersionId: stableIdSchema,
     version: z.number().int().min(1),
@@ -576,6 +578,8 @@ export type StagingPlanDraft = z.infer<typeof stagingPlanDraftSchema>;
 export type StagingPlanVersion = z.infer<typeof stagingPlanVersionSchema>;
 export type CoveragePlanDraft = z.infer<typeof coveragePlanDraftSchema>;
 export type CoveragePlanVersion = z.infer<typeof coveragePlanVersionSchema>;
+export type DirectingSceneOption = z.infer<typeof directingSceneOptionSchema>;
+export type DirectingUpstreamSnapshot = z.infer<typeof directingUpstreamSnapshotSchema>;
 export type DirectingWorkspace = z.infer<typeof directingWorkspaceSchema>;
 export type ProductionCreateDirectingProfileRequest = z.infer<
   typeof productionCreateDirectingProfileRequestSchema

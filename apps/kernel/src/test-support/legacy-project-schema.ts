@@ -67,6 +67,7 @@ export function dropVisualBibleSchema(database: Database.Database): void {
 }
 
 export function dropDirectingKnowledgeBindingSchema(database: Database.Database): void {
+  dropDirectingPlansSchema(database);
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'project_directing_knowledge_bindings'",
@@ -81,6 +82,29 @@ export function dropDirectingKnowledgeBindingSchema(database: Database.Database)
     DROP TABLE project_directing_knowledge_binding_versions;
     DROP TABLE project_directing_knowledge_bindings;
     DELETE FROM schema_migrations WHERE migration_id = '0016_project_directing_knowledge';
+  `);
+}
+
+export function dropDirectingPlansSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'production_directing_plan_identities'",
+    )
+    .get();
+  if (present === undefined) return;
+  database.exec(`
+    DROP TABLE production_directing_plan_outbox;
+    DROP TABLE production_directing_plan_audit_log;
+    DROP TABLE production_directing_plan_commands;
+    DROP TABLE production_directing_plan_impact_items;
+    DROP TABLE production_directing_plan_impact_assessments;
+    DROP TABLE production_directing_plan_change_fields;
+    DROP TABLE production_directing_plan_change_sets;
+    DROP TABLE production_directing_plan_anchor_refs;
+    DROP TABLE production_directing_plan_dependencies;
+    DROP TABLE production_directing_plan_versions;
+    DROP TABLE production_directing_plan_identities;
+    DELETE FROM schema_migrations WHERE migration_id = '0017_project_directing_plans';
   `);
 }
 

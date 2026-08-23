@@ -44,6 +44,11 @@ import {
   PRODUCTION_PUBLISH_VISUAL_BIBLE_OPERATION,
   PRODUCTION_REVOKE_VISUAL_BIBLE_OPERATION,
   PRODUCTION_SAVE_VISUAL_BIBLE_OPERATION,
+  PRODUCTION_CREATE_COVERAGE_PLAN_OPERATION,
+  PRODUCTION_CREATE_DIRECTING_PROFILE_OPERATION,
+  PRODUCTION_CREATE_SCENE_DRAMATIC_ANALYSIS_OPERATION,
+  PRODUCTION_CREATE_STAGING_PLAN_OPERATION,
+  PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION,
   LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_OPERATION,
   PROJECT_BIND_DIRECTING_KNOWLEDGE_OPERATION,
   PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_OPERATION,
@@ -93,6 +98,11 @@ import {
   productionPublishVisualBibleRequestSchema,
   productionRevokeVisualBibleRequestSchema,
   productionSaveVisualBibleRequestSchema,
+  productionCreateCoveragePlanRequestSchema,
+  productionCreateDirectingProfileRequestSchema,
+  productionCreateSceneDramaticAnalysisRequestSchema,
+  productionCreateStagingPlanRequestSchema,
+  productionGetDirectingWorkspaceRequestSchema,
   libraryGetDirectingKnowledgeCatalogRequestSchema,
   projectBindDirectingKnowledgeRequestSchema,
   projectRollbackDirectingKnowledgeRequestSchema,
@@ -132,7 +142,9 @@ import {
   createTemporalNarrativeGraphService,
 } from './modules/narrative';
 import {
+  ProductionDirectingError,
   ProductionVisualError,
+  createDirectingPlansService,
   createVisualBibleService,
   createVisualClassificationService,
 } from './modules/production';
@@ -219,6 +231,17 @@ export async function createKernelService(options: {
     scriptReleases,
     structuredScripts: structuredScript,
     visualClassifications: visualClassification,
+    worldState: narrativeGraph,
+  });
+  const directingPlans = createDirectingPlansService({
+    deliveryBriefs,
+    directingBindings: directingKnowledgeBindings,
+    directingKnowledge: directingKnowledgeLibrary,
+    logger: options.logger,
+    projectScopes: workspaceProjects,
+    scriptReleases,
+    structuredScripts: structuredScript,
+    visualBibles: visualBible,
     worldState: narrativeGraph,
   });
 
@@ -409,6 +432,31 @@ export async function createKernelService(options: {
       productionRevokeVisualBibleRequestSchema.shape.payload.parse(payload),
     );
   });
+  commandBus.register(PRODUCTION_CREATE_DIRECTING_PROFILE_OPERATION, async (payload) => {
+    return directingPlans.createProfile(
+      productionCreateDirectingProfileRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(PRODUCTION_CREATE_SCENE_DRAMATIC_ANALYSIS_OPERATION, async (payload) => {
+    return directingPlans.createAnalysis(
+      productionCreateSceneDramaticAnalysisRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(PRODUCTION_CREATE_STAGING_PLAN_OPERATION, async (payload) => {
+    return directingPlans.createStaging(
+      productionCreateStagingPlanRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(PRODUCTION_CREATE_COVERAGE_PLAN_OPERATION, async (payload) => {
+    return directingPlans.createCoverage(
+      productionCreateCoveragePlanRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION, async (payload) => {
+    return directingPlans.getWorkspace(
+      productionGetDirectingWorkspaceRequestSchema.shape.payload.parse(payload),
+    );
+  });
   queryBus.register(LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_OPERATION, (payload) => {
     libraryGetDirectingKnowledgeCatalogRequestSchema.shape.payload.parse(payload);
     return directingKnowledgeLibrary.getCatalog();
@@ -521,6 +569,7 @@ function mapProtocolError(error: unknown, traceId: string): ProtocolError {
     error instanceof WorkspaceProjectError ||
     error instanceof ArtifactError ||
     error instanceof NarrativeError ||
+    error instanceof ProductionDirectingError ||
     error instanceof ProductionVisualError ||
     error instanceof DirectingKnowledgeError
   ) {
@@ -568,6 +617,10 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === PRODUCTION_SAVE_VISUAL_BIBLE_OPERATION ||
     operation === PRODUCTION_PUBLISH_VISUAL_BIBLE_OPERATION ||
     operation === PRODUCTION_REVOKE_VISUAL_BIBLE_OPERATION ||
+    operation === PRODUCTION_CREATE_DIRECTING_PROFILE_OPERATION ||
+    operation === PRODUCTION_CREATE_SCENE_DRAMATIC_ANALYSIS_OPERATION ||
+    operation === PRODUCTION_CREATE_STAGING_PLAN_OPERATION ||
+    operation === PRODUCTION_CREATE_COVERAGE_PLAN_OPERATION ||
     operation === PROJECT_BIND_DIRECTING_KNOWLEDGE_OPERATION ||
     operation === PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_OPERATION
   );

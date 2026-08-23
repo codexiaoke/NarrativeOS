@@ -6,11 +6,43 @@ import type { ScriptReleaseService } from '../narrative';
 import type { StructuredScriptService, TemporalNarrativeGraphService } from '../narrative';
 import type { ArtifactService } from '../artifact';
 import type { DeliveryBriefService } from '../workspace-project';
+import type { DirectingKnowledgeBindingService } from '../workspace-project';
+import type { DirectingKnowledgeLibraryService } from '../library';
+import { DirectingPlansService } from './directing/application/directing-plans-service';
 import type { ProjectScopeResolver } from './visual-development/application/ports';
 import { VisualClassificationService } from './visual-development/application/visual-classification-service';
 import { VisualBibleService } from './visual-development/application/visual-bible-service';
 
 export { ProductionVisualError } from './visual-development/domain/visual-classification';
+export { ProductionDirectingError } from './directing/domain/directing-plans';
+
+export function createDirectingPlansService(options: {
+  readonly deliveryBriefs: DeliveryBriefService;
+  readonly directingBindings: DirectingKnowledgeBindingService;
+  readonly directingKnowledge: DirectingKnowledgeLibraryService;
+  readonly logger: Logger;
+  readonly projectScopes: ProjectScopeResolver;
+  readonly scriptReleases: ScriptReleaseService;
+  readonly structuredScripts: StructuredScriptService;
+  readonly visualBibles: VisualBibleService;
+  readonly worldState: TemporalNarrativeGraphService;
+}): DirectingPlansService {
+  return new DirectingPlansService({
+    clock: { now: () => new Date().toISOString() },
+    deliveryBriefs: options.deliveryBriefs,
+    directingBindings: options.directingBindings,
+    directingKnowledge: options.directingKnowledge,
+    idGenerator: { generate: randomUUID },
+    logger: options.logger,
+    projectScopes: options.projectScopes,
+    scriptReleases: options.scriptReleases,
+    structuredScripts: options.structuredScripts,
+    visualBibles: options.visualBibles,
+    worldState: options.worldState,
+  });
+}
+
+export type { DirectingPlansService } from './directing/application/directing-plans-service';
 
 export function createVisualClassificationService(options: {
   readonly deliveryBriefs: DeliveryBriefService;

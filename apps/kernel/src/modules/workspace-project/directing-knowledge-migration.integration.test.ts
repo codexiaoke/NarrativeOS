@@ -115,13 +115,28 @@ describe('Directing Knowledge migrations', () => {
     try {
       database.pragma('foreign_keys = OFF');
       database.exec(`
+        DROP TABLE production_directing_plan_outbox;
+        DROP TABLE production_directing_plan_audit_log;
+        DROP TABLE production_directing_plan_commands;
+        DROP TABLE production_directing_plan_impact_items;
+        DROP TABLE production_directing_plan_impact_assessments;
+        DROP TABLE production_directing_plan_change_fields;
+        DROP TABLE production_directing_plan_change_sets;
+        DROP TABLE production_directing_plan_anchor_refs;
+        DROP TABLE production_directing_plan_dependencies;
+        DROP TABLE production_directing_plan_versions;
+        DROP TABLE production_directing_plan_identities;
         DROP TABLE project_directing_knowledge_outbox;
         DROP TABLE project_directing_knowledge_audit_log;
         DROP TABLE project_directing_knowledge_commands;
         DROP TABLE project_directing_knowledge_current_bindings;
         DROP TABLE project_directing_knowledge_binding_versions;
         DROP TABLE project_directing_knowledge_bindings;
-        DELETE FROM schema_migrations WHERE migration_id = '0016_project_directing_knowledge';
+        DELETE FROM schema_migrations
+          WHERE migration_id IN (
+            '0016_project_directing_knowledge',
+            '0017_project_directing_plans'
+          );
       `);
     } finally {
       database.close();
@@ -159,6 +174,81 @@ describe('Directing Knowledge migrations', () => {
     const backup = new Database(path.join(backupRoot, 'project.sqlite'), { readonly: true });
     try {
       expect(tableExists(backup, 'project_directing_knowledge_bindings')).toBe(false);
+    } finally {
+      backup.close();
+    }
+  });
+
+  it('migrates a project v16 Directing Plan store with an external integrity backup', async () => {
+    const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-plan-migration-'));
+    cleanupPaths.push(workspaceRoot);
+    const service = await createWorkspaceProjectService({ logger, workspaceRoot });
+    const project = await service.createProject({
+      creationSource: 'blank',
+      deliveryClassification,
+      idempotencyKey: randomUUID(),
+      name: '导演计划迁移',
+    });
+    await service.close();
+    const databasePath = path.join(
+      workspaceRoot,
+      'projects',
+      `${project.projectId}.nosproj`,
+      'project.sqlite',
+    );
+    const database = new Database(databasePath);
+    try {
+      database.pragma('foreign_keys = OFF');
+      database.exec(`
+        DROP TABLE production_directing_plan_outbox;
+        DROP TABLE production_directing_plan_audit_log;
+        DROP TABLE production_directing_plan_commands;
+        DROP TABLE production_directing_plan_impact_items;
+        DROP TABLE production_directing_plan_impact_assessments;
+        DROP TABLE production_directing_plan_change_fields;
+        DROP TABLE production_directing_plan_change_sets;
+        DROP TABLE production_directing_plan_anchor_refs;
+        DROP TABLE production_directing_plan_dependencies;
+        DROP TABLE production_directing_plan_versions;
+        DROP TABLE production_directing_plan_identities;
+        DELETE FROM schema_migrations WHERE migration_id = '0017_project_directing_plans';
+      `);
+    } finally {
+      database.close();
+    }
+
+    const restarted = await createWorkspaceProjectService({ logger, workspaceRoot });
+    await expect(restarted.openProject(project.projectId)).resolves.toMatchObject({
+      projectId: project.projectId,
+    });
+    await restarted.close();
+    const migrated = new Database(databasePath, { readonly: true });
+    try {
+      expect(count(migrated, 'production_directing_plan_versions')).toBe(0);
+      expect(migrated.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      migrated.close();
+    }
+
+    const backupRoot = path.join(
+      workspaceRoot,
+      'backups',
+      'migrations',
+      'projects',
+      project.projectId,
+      'before-0017_project_directing_plans',
+    );
+    const manifest = JSON.parse(
+      await readFile(path.join(backupRoot, 'backup-manifest.json'), 'utf8'),
+    ) as {
+      readonly beforeMigrationId: string;
+      readonly sourceDatabaseMigrations: readonly string[];
+    };
+    expect(manifest.beforeMigrationId).toBe('0017_project_directing_plans');
+    expect(manifest.sourceDatabaseMigrations.at(-1)).toBe('0016_project_directing_knowledge');
+    const backup = new Database(path.join(backupRoot, 'project.sqlite'), { readonly: true });
+    try {
+      expect(tableExists(backup, 'production_directing_plan_identities')).toBe(false);
     } finally {
       backup.close();
     }
