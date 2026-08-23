@@ -63,7 +63,6 @@ export function ProjectWorkspace({
     return (
       <section className="welcome-panel" aria-labelledby="welcome-title">
         <div className="welcome-panel__copy">
-          <span className="section-kicker">LOCAL WORKSPACE</span>
           <h2 id="welcome-title">从一个清晰的想法开始。</h2>
           <p>创建本地项目，后续的剧本、分镜、素材与生成结果都会在同一项目中组织。</p>
           <div className="welcome-panel__actions">
@@ -98,7 +97,6 @@ export function ProjectWorkspace({
     <>
       <section className="project-hero" aria-labelledby="current-project-title">
         <div>
-          <span className="section-kicker">CURRENT PROJECT</span>
           <h2 id="current-project-title">{currentProject.name}</h2>
           <p>项目数据已安全保存在本地工作区。</p>
         </div>
@@ -114,7 +112,6 @@ export function ProjectWorkspace({
       <section className="recent-projects" aria-labelledby="recent-projects-title">
         <div className="section-heading">
           <div>
-            <p className="section-kicker">RECENT PROJECTS</p>
             <h2 id="recent-projects-title">最近项目</h2>
           </div>
           <span>{state.items.length} 个项目</span>
@@ -148,7 +145,6 @@ export function ProjectWorkspace({
       <section className="workspace-modules" aria-labelledby="modules-title">
         <div className="section-heading">
           <div>
-            <p className="section-kicker">CORE WORKFLOW</p>
             <h2 id="modules-title">核心工作区</h2>
           </div>
           <span>将随项目内容自动更新</span>

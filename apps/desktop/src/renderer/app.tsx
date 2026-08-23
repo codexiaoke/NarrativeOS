@@ -156,17 +156,17 @@ type KernelPresentation = AppLayoutStatus;
 function getKernelPresentation(state: KernelState): KernelPresentation {
   if (state.kind === 'ready') {
     return {
-      label: 'SYSTEM READY',
+      label: '系统就绪',
     };
   }
 
   if (state.kind === 'error') {
     return {
-      label: 'ACTION REQUIRED',
+      label: '需要处理',
     };
   }
 
   return {
-    label: 'CHECKING',
+    label: '检查中',
   };
 }

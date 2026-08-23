@@ -28,7 +28,16 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { level: 2, name: project.name })).toBeTruthy();
     expect(bridge.projects.list).toHaveBeenCalledOnce();
     expect(bridge.projects.open).toHaveBeenCalledWith(project.projectId);
-    expect(screen.getByRole('status').textContent).toBe('SYSTEM READY');
+    expect(screen.getByRole('status').textContent).toBe('系统就绪');
+    for (const obsoleteLabel of [
+      'PROJECT WORKSPACE',
+      'CURRENT PROJECT',
+      'RECENT PROJECTS',
+      'CORE WORKFLOW',
+      'INSPECTOR',
+    ]) {
+      expect(screen.queryByText(obsoleteLabel)).toBeNull();
+    }
     expect(screen.queryByText(/\.nosproj|workspace\.sqlite|\/Users\//u)).toBeNull();
   });
 
@@ -37,8 +46,11 @@ describe('App', () => {
     bridge.projects.create.mockResolvedValue(project);
     render(<App />);
 
+    expect(await screen.findByRole('heading', { name: '从一个清晰的想法开始。' })).toBeTruthy();
+    expect(screen.queryByText('LOCAL WORKSPACE')).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: '创建项目' }));
     const dialog = screen.getByRole('dialog', { name: '创建项目' });
+    expect(within(dialog).queryByText('NEW PROJECT')).toBeNull();
     fireEvent.change(within(dialog).getByLabelText('项目名称'), {
       target: { value: '  星海计划  ' },
     });
@@ -83,8 +95,8 @@ describe('App', () => {
     installBridge({ healthError: true, projects: [] });
     render(<App />);
 
-    expect(await screen.findByText('ACTION REQUIRED')).toBeTruthy();
-    expect(screen.getAllByText('ACTION REQUIRED')).toHaveLength(1);
+    expect(await screen.findByText('需要处理')).toBeTruthy();
+    expect(screen.getAllByText('需要处理')).toHaveLength(1);
     expect(screen.queryByText(/private stack and path/u)).toBeNull();
   });
 

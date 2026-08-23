@@ -378,7 +378,6 @@ dd {
 .workspace-title__row {
   min-width: 0;
   gap: var(--nos-space-2);
-  margin-top: 2px;
 }
 
 .workspace-title h1 {
@@ -396,14 +395,6 @@ dd {
   font-size: var(--nos-font-size-11);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.eyebrow,
-.section-kicker {
-  color: var(--nos-sys-color-text-muted);
-  font-size: var(--nos-font-size-10);
-  font-weight: var(--nos-font-weight-bold);
-  letter-spacing: var(--nos-letter-spacing-caps);
 }
 
 .workspace-state {
@@ -539,7 +530,6 @@ dd {
 }
 
 .project-hero h2 {
-  margin-top: var(--nos-space-2);
   font-size: var(--nos-font-size-24);
   letter-spacing: var(--nos-letter-spacing-tight);
 }
@@ -664,7 +654,6 @@ dd {
 
 .welcome-panel h2 {
   max-width: 500px;
-  margin-top: var(--nos-space-3);
   font-size: clamp(var(--nos-font-size-24), 3vw, var(--nos-font-size-32));
   line-height: var(--nos-line-height-heading);
   letter-spacing: var(--nos-letter-spacing-tight);
@@ -791,7 +780,6 @@ dd {
 }
 
 .section-heading h2 {
-  margin-top: var(--nos-space-1);
   font-size: var(--nos-font-size-16);
 }
 
@@ -889,7 +877,6 @@ dd {
 }
 
 .inspector__header h2 {
-  margin-top: var(--nos-space-1);
   font-size: var(--nos-font-size-14);
 }
 
@@ -1053,11 +1040,10 @@ dd {
 }
 
 .create-project-dialog h2 {
-  margin-top: var(--nos-space-2);
   font-size: var(--nos-font-size-20);
 }
 
-.create-project-dialog > p:not(.section-kicker) {
+.create-project-dialog > p {
   margin-top: var(--nos-space-2);
   color: var(--nos-sys-color-text-muted);
   font-size: var(--nos-font-size-11);

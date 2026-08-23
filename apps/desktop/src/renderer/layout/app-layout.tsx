@@ -148,7 +148,6 @@ export function AppLayout({
         <section className="workspace-shell" aria-label="项目工作区">
           <header className="workspace-toolbar">
             <div className="workspace-title">
-              <p className="eyebrow">PROJECT WORKSPACE</p>
               <div className="workspace-title__row">
                 <h1>{currentProject?.name ?? '项目总览'}</h1>
                 <span className="workspace-state">{getProjectStatus(projectState)}</span>
@@ -192,7 +191,6 @@ export function AppLayout({
             <aside className="inspector" aria-label="项目检查器">
               <header className="inspector__header">
                 <div>
-                  <p className="section-kicker">INSPECTOR</p>
                   <h2>项目概览</h2>
                 </div>
                 <button className="icon-button" type="button" aria-label="收起项目检查器">
@@ -280,7 +278,6 @@ export function AppLayout({
             className="create-project-dialog"
             role="dialog"
           >
-            <p className="section-kicker">NEW PROJECT</p>
             <h2 id="create-project-title">创建项目</h2>
             <p>先给本地项目起一个名字，之后可以随时完善内容。</p>
             <form onSubmit={submitProject}>
