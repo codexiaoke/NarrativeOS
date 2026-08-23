@@ -395,6 +395,7 @@ export const storyboardWorkspaceSchema = z
     currentDraft: storyboardDraftSessionSchema.nullable(),
     currentTimingPlan: storyboardTimingPlanVersionSchema.nullable(),
     draftSessions: z.array(storyboardDraftSessionSchema).max(2_000),
+    issues: z.array(boundedText(500)).max(200),
     panelVersions: z.array(storyboardPanelVersionSchema).max(50_000),
     projectId: projectIdSchema,
     scriptSceneRef: directingScriptSceneRefSchema.nullable(),

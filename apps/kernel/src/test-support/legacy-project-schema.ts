@@ -110,6 +110,7 @@ export function dropDirectingPlansSchema(database: Database.Database): void {
 }
 
 export function dropShotContractsSchema(database: Database.Database): void {
+  dropStoryboardPanelsSchema(database);
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'production_shots'",
@@ -135,6 +136,34 @@ export function dropShotContractsSchema(database: Database.Database): void {
     DROP TABLE production_shot_plan_versions;
     DROP TABLE production_shots;
     DELETE FROM schema_migrations WHERE migration_id = '0018_project_shot_contracts';
+  `);
+}
+
+export function dropStoryboardPanelsSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'production_storyboard_draft_sessions'",
+    )
+    .get();
+  if (present === undefined) return;
+  database.exec(`
+    DROP TABLE production_storyboard_outbox;
+    DROP TABLE production_storyboard_audit_log;
+    DROP TABLE production_storyboard_commands;
+    DROP TABLE production_storyboard_impact_items;
+    DROP TABLE production_storyboard_impact_assessments;
+    DROP TABLE production_storyboard_change_fields;
+    DROP TABLE production_storyboard_change_sets;
+    DROP TABLE production_storyboard_timing_panel_refs;
+    DROP TABLE production_storyboard_timing_items;
+    DROP TABLE production_storyboard_timing_plan_versions;
+    DROP TABLE production_storyboard_timing_plans;
+    DROP TABLE production_storyboard_panel_anchor_refs;
+    DROP TABLE production_storyboard_panel_versions;
+    DROP TABLE production_storyboard_panels;
+    DROP TABLE production_storyboard_draft_checkpoints;
+    DROP TABLE production_storyboard_draft_sessions;
+    DELETE FROM schema_migrations WHERE migration_id = '0019_project_storyboard_panels_timing';
   `);
 }
 

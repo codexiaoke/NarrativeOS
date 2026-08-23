@@ -10,6 +10,7 @@ import type { DirectingKnowledgeBindingService } from '../workspace-project';
 import type { DirectingKnowledgeLibraryService } from '../library';
 import { DirectingPlansService } from './directing/application/directing-plans-service';
 import { ShotContractsService } from './storyboard/application/shot-contracts-service';
+import { StoryboardPanelsService } from './storyboard/application/storyboard-panels-service';
 import type { ProjectScopeResolver } from './visual-development/application/ports';
 import { VisualClassificationService } from './visual-development/application/visual-classification-service';
 import { VisualBibleService } from './visual-development/application/visual-bible-service';
@@ -17,6 +18,7 @@ import { VisualBibleService } from './visual-development/application/visual-bibl
 export { ProductionVisualError } from './visual-development/domain/visual-classification';
 export { ProductionDirectingError } from './directing/domain/directing-plans';
 export { ProductionShotError } from './storyboard/domain/shot-contracts';
+export { ProductionStoryboardError } from './storyboard/domain/storyboard-panels';
 
 export function createDirectingPlansService(options: {
   readonly deliveryBriefs: DeliveryBriefService;
@@ -67,6 +69,24 @@ export function createShotContractsService(options: {
 }
 
 export type { ShotContractsService } from './storyboard/application/shot-contracts-service';
+
+export function createStoryboardPanelsService(options: {
+  readonly artifacts: ArtifactService;
+  readonly logger: Logger;
+  readonly projectScopes: ProjectScopeResolver;
+  readonly shots: ShotContractsService;
+}): StoryboardPanelsService {
+  return new StoryboardPanelsService({
+    artifacts: options.artifacts,
+    clock: { now: () => new Date().toISOString() },
+    idGenerator: { generate: randomUUID },
+    logger: options.logger,
+    projectScopes: options.projectScopes,
+    shots: options.shots,
+  });
+}
+
+export type { StoryboardPanelsService } from './storyboard/application/storyboard-panels-service';
 
 export function createVisualClassificationService(options: {
   readonly deliveryBriefs: DeliveryBriefService;

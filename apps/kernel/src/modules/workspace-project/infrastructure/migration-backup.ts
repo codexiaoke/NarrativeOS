@@ -22,6 +22,7 @@ import {
   PROJECT_DIRECTING_KNOWLEDGE_MIGRATION_ID,
   PROJECT_DIRECTING_PLANS_MIGRATION_ID,
   PROJECT_SHOT_CONTRACTS_MIGRATION_ID,
+  PROJECT_STORYBOARD_PANELS_MIGRATION_ID,
   PROJECT_SETTINGS_MIGRATION_ID,
   PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID,
   WORKSPACE_CREATION_INTENTS_MIGRATION_ID,
@@ -162,7 +163,12 @@ export async function backupProjectDatabaseBeforeMigrations(
                                         PROJECT_SHOT_CONTRACTS_MIGRATION_ID,
                                       )
                                     ? PROJECT_SHOT_CONTRACTS_MIGRATION_ID
-                                    : undefined;
+                                    : !hasAppliedMigration(
+                                          database,
+                                          PROJECT_STORYBOARD_PANELS_MIGRATION_ID,
+                                        )
+                                      ? PROJECT_STORYBOARD_PANELS_MIGRATION_ID
+                                      : undefined;
 
   if (beforeMigrationId === undefined) {
     return;

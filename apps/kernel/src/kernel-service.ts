@@ -55,6 +55,10 @@ import {
   PRODUCTION_SPLIT_SHOT_OPERATION,
   PRODUCTION_MERGE_SHOTS_OPERATION,
   PRODUCTION_GET_SHOT_WORKSPACE_OPERATION,
+  PRODUCTION_CREATE_STORYBOARD_DRAFT_OPERATION,
+  PRODUCTION_SAVE_STORYBOARD_DRAFT_OPERATION,
+  PRODUCTION_SUBMIT_STORYBOARD_DRAFT_OPERATION,
+  PRODUCTION_GET_STORYBOARD_WORKSPACE_OPERATION,
   LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_OPERATION,
   PROJECT_BIND_DIRECTING_KNOWLEDGE_OPERATION,
   PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_OPERATION,
@@ -115,6 +119,10 @@ import {
   productionSplitShotRequestSchema,
   productionMergeShotsRequestSchema,
   productionGetShotWorkspaceRequestSchema,
+  productionCreateStoryboardDraftRequestSchema,
+  productionSaveStoryboardDraftRequestSchema,
+  productionSubmitStoryboardDraftRequestSchema,
+  productionGetStoryboardWorkspaceRequestSchema,
   libraryGetDirectingKnowledgeCatalogRequestSchema,
   projectBindDirectingKnowledgeRequestSchema,
   projectRollbackDirectingKnowledgeRequestSchema,
@@ -156,9 +164,11 @@ import {
 import {
   ProductionDirectingError,
   ProductionShotError,
+  ProductionStoryboardError,
   ProductionVisualError,
   createDirectingPlansService,
   createShotContractsService,
+  createStoryboardPanelsService,
   createVisualBibleService,
   createVisualClassificationService,
 } from './modules/production';
@@ -265,6 +275,12 @@ export async function createKernelService(options: {
     logger: options.logger,
     projectScopes: workspaceProjects,
     visualBibles: visualBible,
+  });
+  const storyboardPanels = createStoryboardPanelsService({
+    artifacts,
+    logger: options.logger,
+    projectScopes: workspaceProjects,
+    shots: shotContracts,
   });
 
   commandBus.register(PROJECT_CREATE_OPERATION, async (payload) => {
@@ -505,6 +521,26 @@ export async function createKernelService(options: {
       productionGetShotWorkspaceRequestSchema.shape.payload.parse(payload),
     );
   });
+  commandBus.register(PRODUCTION_CREATE_STORYBOARD_DRAFT_OPERATION, async (payload) => {
+    return storyboardPanels.createDraft(
+      productionCreateStoryboardDraftRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(PRODUCTION_SAVE_STORYBOARD_DRAFT_OPERATION, async (payload) => {
+    return storyboardPanels.saveDraft(
+      productionSaveStoryboardDraftRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(PRODUCTION_SUBMIT_STORYBOARD_DRAFT_OPERATION, async (payload) => {
+    return storyboardPanels.submitDraft(
+      productionSubmitStoryboardDraftRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(PRODUCTION_GET_STORYBOARD_WORKSPACE_OPERATION, async (payload) => {
+    return storyboardPanels.getWorkspace(
+      productionGetStoryboardWorkspaceRequestSchema.shape.payload.parse(payload),
+    );
+  });
   queryBus.register(LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_OPERATION, (payload) => {
     libraryGetDirectingKnowledgeCatalogRequestSchema.shape.payload.parse(payload);
     return directingKnowledgeLibrary.getCatalog();
@@ -619,6 +655,7 @@ function mapProtocolError(error: unknown, traceId: string): ProtocolError {
     error instanceof NarrativeError ||
     error instanceof ProductionDirectingError ||
     error instanceof ProductionShotError ||
+    error instanceof ProductionStoryboardError ||
     error instanceof ProductionVisualError ||
     error instanceof DirectingKnowledgeError
   ) {
@@ -675,6 +712,9 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === PRODUCTION_REORDER_SHOT_SEQUENCE_OPERATION ||
     operation === PRODUCTION_SPLIT_SHOT_OPERATION ||
     operation === PRODUCTION_MERGE_SHOTS_OPERATION ||
+    operation === PRODUCTION_CREATE_STORYBOARD_DRAFT_OPERATION ||
+    operation === PRODUCTION_SAVE_STORYBOARD_DRAFT_OPERATION ||
+    operation === PRODUCTION_SUBMIT_STORYBOARD_DRAFT_OPERATION ||
     operation === PROJECT_BIND_DIRECTING_KNOWLEDGE_OPERATION ||
     operation === PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_OPERATION
   );

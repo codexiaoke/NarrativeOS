@@ -15,8 +15,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createDirectingKnowledgeLibraryService } from '../../library';
 import { createWorkspaceProjectService } from '../../workspace-project';
-import { dropShotContractsSchema } from '../../../test-support/legacy-project-schema';
+import {
+  dropShotContractsSchema,
+  dropStoryboardPanelsSchema,
+} from '../../../test-support/legacy-project-schema';
 import { ShotContractsService } from './application/shot-contracts-service';
+import { StoryboardPanelsService } from './application/storyboard-panels-service';
 
 const cleanupPaths: string[] = [];
 const logger = {
@@ -289,6 +293,283 @@ describe('Production Shot contracts', () => {
   });
 });
 
+describe('Production Storyboard Panel and Timing', () => {
+  it('persists recoverable Draft revisions and atomically submits immutable Panel/Timing versions', async () => {
+    const fixture = await createFixture();
+    const shots = createService(fixture);
+    const { planA, planB, sequence } = await createShotSequenceFixture(fixture, shots);
+    const service = createStoryboardService(fixture, shots);
+    const createIntent = {
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '建立手工分镜草稿。',
+      scriptSceneId: fixture.ids.scene,
+    };
+    const created = await service.createDraft(createIntent);
+    await expect(service.createDraft(createIntent)).resolves.toEqual(created);
+    expect(created).toMatchObject({ draftRevision: 0, state: 'open' });
+    expect(created.currentCheckpoint.content.timingItems).toHaveLength(2);
+
+    const startPanel = required(
+      created.currentCheckpoint.content.panels.find(
+        (panel) => panel.shotPlanVersionId === planA.shotPlanVersionId,
+      ),
+    );
+    const endPanel = {
+      ...startPanel,
+      actionState: '人物确认线索后抬头，动作完成。',
+      caption: '动作结束与反应。',
+      kind: 'end' as const,
+      panelId: randomUUID(),
+      relativeFrame: 71,
+    };
+    const content = {
+      panels: [...created.currentCheckpoint.content.panels, endPanel],
+      timingItems: created.currentCheckpoint.content.timingItems.map((item) =>
+        item.shotPlanVersionId === planA.shotPlanVersionId
+          ? { ...item, panelIds: [...item.panelIds, endPanel.panelId] }
+          : item,
+      ),
+    };
+    const saved = await service.saveDraft({
+      content,
+      draftSessionId: created.draftSessionId,
+      expectedRevision: 0,
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+    });
+    expect(saved).toMatchObject({ draftRevision: 1, state: 'open' });
+    await expect(
+      service.saveDraft({
+        content: {
+          ...content,
+          panels: content.panels.map((panel) => ({ ...panel, caption: '冲突' })),
+        },
+        draftSessionId: created.draftSessionId,
+        expectedRevision: 0,
+        idempotencyKey: randomUUID(),
+        projectId: fixture.projectId,
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+
+    const submitted = await service.submitDraft({
+      draftSessionId: created.draftSessionId,
+      expectedRevision: 1,
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '提交首版手工分镜与节奏。',
+    });
+    expect(submitted.draft.state).toBe('submitted');
+    expect(submitted.panelVersions).toHaveLength(3);
+    expect(submitted.timingPlanVersion).toMatchObject({
+      shotSequenceVersionId: sequence.shotSequenceVersionId,
+      totalDurationFrames: planA.timing.targetDurationFrames + planB.timing.targetDurationFrames,
+      version: 1,
+    });
+    expect(submitted.timingPlanVersion.items.map((item) => item.recordStartFrame)).toEqual([0, 72]);
+
+    const workspace = await service.getWorkspace({
+      projectId: fixture.projectId,
+      scriptSceneId: fixture.ids.scene,
+    });
+    expect(workspace).toMatchObject({
+      currentDraft: null,
+      currentTimingPlan: {
+        timingPlanVersionId: submitted.timingPlanVersion.timingPlanVersionId,
+      },
+      issues: [],
+      state: 'ready',
+    });
+    expect(workspace.checkpoints.map((checkpoint) => checkpoint.draftRevision).sort()).toEqual([
+      0, 1,
+    ]);
+
+    const revisionDraft = await service.createDraft({
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '从当前正式分镜继续调整节奏。',
+      scriptSceneId: fixture.ids.scene,
+    });
+    expect(
+      revisionDraft.currentCheckpoint.content.panels.map((panel) => panel.panelId).sort(),
+    ).toEqual(submitted.panelVersions.map((panel) => panel.panelId).sort());
+    expect(
+      revisionDraft.currentCheckpoint.content.panels.every(
+        (panel) => panel.expectedCurrentVersionId !== null,
+      ),
+    ).toBe(true);
+    const retimed = await service.saveDraft({
+      content: {
+        ...revisionDraft.currentCheckpoint.content,
+        timingItems: revisionDraft.currentCheckpoint.content.timingItems.map((item, index) =>
+          index === 0 ? { ...item, durationFrames: 73 } : item,
+        ),
+      },
+      draftSessionId: revisionDraft.draftSessionId,
+      expectedRevision: 0,
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+    });
+    const revision = await service.submitDraft({
+      draftSessionId: retimed.draftSessionId,
+      expectedRevision: 1,
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '提交第二版分镜节奏。',
+    });
+    expect(revision.timingPlanVersion).toMatchObject({
+      parentVersionId: submitted.timingPlanVersion.timingPlanVersionId,
+      version: 2,
+    });
+    expect(revision.panelVersions.map((panel) => panel.panelVersionId).sort()).toEqual(
+      submitted.panelVersions.map((panel) => panel.panelVersionId).sort(),
+    );
+
+    const database = new Database(fixture.databasePath, { readonly: true });
+    try {
+      expect(count(database, 'production_storyboard_draft_checkpoints')).toBe(4);
+      expect(count(database, 'production_storyboard_panel_versions')).toBe(3);
+      expect(count(database, 'production_storyboard_timing_plan_versions')).toBe(2);
+      expect(count(database, 'production_storyboard_commands')).toBe(6);
+      expect(count(database, 'production_storyboard_audit_log')).toBe(6);
+      expect(count(database, 'production_storyboard_outbox')).toBe(6);
+      expect(database.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      database.close();
+    }
+    await fixture.library.close();
+    await fixture.projects.close();
+  });
+
+  it('rejects forged Panel anchors, duration overflow and Artifact digest mismatch', async () => {
+    const fixture = await createFixture();
+    const shots = createService(fixture);
+    await createShotSequenceFixture(fixture, shots);
+    const service = createStoryboardService(fixture, shots, {
+      artifactId: randomUUID(),
+      mediaType: 'image/png',
+      sha256: 'a'.repeat(64),
+    });
+    const draft = await service.createDraft({
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '建立校验草稿。',
+      scriptSceneId: fixture.ids.scene,
+    });
+    const panel = required(draft.currentCheckpoint.content.panels[0]);
+    await expect(
+      service.saveDraft({
+        content: {
+          ...draft.currentCheckpoint.content,
+          panels: [
+            {
+              ...panel,
+              anchors: { ...panel.anchors, scriptBeatIds: [randomUUID()] },
+            },
+            ...draft.currentCheckpoint.content.panels.slice(1),
+          ],
+        },
+        draftSessionId: draft.draftSessionId,
+        expectedRevision: 0,
+        idempotencyKey: randomUUID(),
+        projectId: fixture.projectId,
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(
+      service.saveDraft({
+        content: {
+          ...draft.currentCheckpoint.content,
+          timingItems: draft.currentCheckpoint.content.timingItems.map((item, index) =>
+            index === 0 ? { ...item, durationFrames: 97 } : item,
+          ),
+        },
+        draftSessionId: draft.draftSessionId,
+        expectedRevision: 0,
+        idempotencyKey: randomUUID(),
+        projectId: fixture.projectId,
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(
+      service.saveDraft({
+        content: {
+          ...draft.currentCheckpoint.content,
+          panels: [
+            {
+              ...panel,
+              artifact: {
+                artifactId: randomUUID(),
+                expectedSha256: 'b'.repeat(64),
+                source: 'imported',
+              },
+            },
+            ...draft.currentCheckpoint.content.panels.slice(1),
+          ],
+        },
+        draftSessionId: draft.draftSessionId,
+        expectedRevision: 0,
+        idempotencyKey: randomUUID(),
+        projectId: fixture.projectId,
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+
+    const database = new Database(fixture.databasePath, { readonly: true });
+    try {
+      expect(count(database, 'production_storyboard_draft_checkpoints')).toBe(1);
+      expect(count(database, 'production_storyboard_panel_versions')).toBe(0);
+    } finally {
+      database.close();
+    }
+    await fixture.library.close();
+    await fixture.projects.close();
+  });
+
+  it('backs up and migrates a v18 project before appending Panel/Timing storage', async () => {
+    const fixture = await createFixture();
+    await fixture.library.close();
+    await fixture.projects.close();
+    const database = new Database(fixture.databasePath);
+    try {
+      database.pragma('foreign_keys = OFF');
+      dropStoryboardPanelsSchema(database);
+    } finally {
+      database.close();
+    }
+
+    const restarted = await createWorkspaceProjectService({
+      logger,
+      workspaceRoot: fixture.workspaceRoot,
+    });
+    await expect(restarted.openProject(fixture.projectId)).resolves.toMatchObject({
+      projectId: fixture.projectId,
+    });
+    await restarted.close();
+
+    const backupRoot = path.join(
+      fixture.workspaceRoot,
+      'backups',
+      'migrations',
+      'projects',
+      fixture.projectId,
+      'before-0019_project_storyboard_panels_timing',
+    );
+    const manifest = JSON.parse(
+      await readFile(path.join(backupRoot, 'backup-manifest.json'), 'utf8'),
+    ) as {
+      readonly beforeMigrationId: string;
+      readonly sourceDatabaseMigrations: readonly string[];
+    };
+    expect(manifest.beforeMigrationId).toBe('0019_project_storyboard_panels_timing');
+    expect(manifest.sourceDatabaseMigrations.at(-1)).toBe('0018_project_shot_contracts');
+    const migrated = new Database(fixture.databasePath, { readonly: true });
+    try {
+      expect(tableExists(migrated, 'production_storyboard_panels')).toBe(true);
+      expect(migrated.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      migrated.close();
+    }
+  });
+});
+
 async function createFixture() {
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-shot-contracts-'));
   cleanupPaths.push(workspaceRoot);
@@ -445,6 +726,73 @@ function createService(fixture: Awaited<ReturnType<typeof createFixture>>): Shot
     logger,
     projectScopes: fixture.projects,
     visualBibles: { get: () => Promise.resolve(fixture.visualWorkspace) },
+  });
+}
+
+async function createShotSequenceFixture(
+  fixture: Awaited<ReturnType<typeof createFixture>>,
+  service: ShotContractsService,
+) {
+  const planA = await service.createPlan({
+    draft: createDraft(fixture, fixture.ids.shotA),
+    idempotencyKey: randomUUID(),
+    projectId: fixture.projectId,
+    reason: '建立主镜头合同。',
+  });
+  const planB = await service.createPlan({
+    draft: createDraft(fixture, fixture.ids.shotB),
+    idempotencyKey: randomUUID(),
+    projectId: fixture.projectId,
+    reason: '建立反应镜头合同。',
+  });
+  const sequence = await service.createSequence({
+    draft: {
+      expectedCurrentVersionId: null,
+      items: [planA, planB].map((plan) => ({
+        existingSequenceItemId: null,
+        shotPlanVersionId: plan.shotPlanVersionId,
+        targetDurationFrames: plan.timing.targetDurationFrames,
+        transitionIn: 'cut' as const,
+        transitionOut: 'cut' as const,
+      })),
+      scriptSceneRef: { scriptSceneId: fixture.ids.scene, version: 1 },
+      shotSequenceId: fixture.ids.sequence,
+    },
+    idempotencyKey: randomUUID(),
+    projectId: fixture.projectId,
+    reason: '建立场景镜头序列。',
+  });
+  return { planA, planB, sequence };
+}
+
+function createStoryboardService(
+  fixture: Awaited<ReturnType<typeof createFixture>>,
+  shots: ShotContractsService,
+  artifact = {
+    artifactId: randomUUID(),
+    mediaType: 'image/png' as const,
+    sha256: 'a'.repeat(64),
+  },
+): StoryboardPanelsService {
+  return new StoryboardPanelsService({
+    artifacts: {
+      resolveActiveArtifactRef: (_projectId, artifactId) =>
+        Promise.resolve({
+          ...artifact,
+          artifactId,
+          byteSize: 1,
+          displayName: 'panel.png',
+          importedAt: '2026-08-24T00:00:00.000Z',
+          state: 'active' as const,
+          storeId: `project:${fixture.projectId}`,
+          trashedAt: null,
+        }),
+    },
+    clock: { now: () => new Date().toISOString() },
+    idGenerator: { generate: randomUUID },
+    logger,
+    projectScopes: fixture.projects,
+    shots,
   });
 }
 

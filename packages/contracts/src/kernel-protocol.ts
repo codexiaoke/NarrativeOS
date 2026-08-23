@@ -131,6 +131,16 @@ import {
   productionSplitShotRequestSchema,
   productionSplitShotResponseSchema,
 } from './shot-contracts';
+import {
+  productionCreateStoryboardDraftRequestSchema,
+  productionCreateStoryboardDraftResponseSchema,
+  productionGetStoryboardWorkspaceRequestSchema,
+  productionGetStoryboardWorkspaceResponseSchema,
+  productionSaveStoryboardDraftRequestSchema,
+  productionSaveStoryboardDraftResponseSchema,
+  productionSubmitStoryboardDraftRequestSchema,
+  productionSubmitStoryboardDraftResponseSchema,
+} from './storyboard-panels';
 import { systemHealthRequestSchema, systemHealthResponseSchema } from './system-health';
 import {
   productionGetVisualClassificationRequestSchema,
@@ -209,6 +219,10 @@ export const kernelRequestSchema = z.union([
   productionSplitShotRequestSchema,
   productionMergeShotsRequestSchema,
   productionGetShotWorkspaceRequestSchema,
+  productionCreateStoryboardDraftRequestSchema,
+  productionSaveStoryboardDraftRequestSchema,
+  productionSubmitStoryboardDraftRequestSchema,
+  productionGetStoryboardWorkspaceRequestSchema,
 ]);
 
 export const kernelResponseSchema = z.union([
@@ -271,6 +285,10 @@ export const kernelResponseSchema = z.union([
   productionSplitShotResponseSchema,
   productionMergeShotsResponseSchema,
   productionGetShotWorkspaceResponseSchema,
+  productionCreateStoryboardDraftResponseSchema,
+  productionSaveStoryboardDraftResponseSchema,
+  productionSubmitStoryboardDraftResponseSchema,
+  productionGetStoryboardWorkspaceResponseSchema,
 ]);
 
 export type KernelRequest = z.infer<typeof kernelRequestSchema>;
