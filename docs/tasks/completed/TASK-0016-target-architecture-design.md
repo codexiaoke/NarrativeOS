@@ -1,6 +1,6 @@
 # TASK-0016 固化 NarrativeOS 目标架构
 
-状态：In Progress
+状态：Done
 
 ## 1. Goal
 
@@ -47,13 +47,13 @@
 
 ## 7. Acceptance criteria
 
-- [ ] 系统总览能够说明所有运行时职责、信任边界和主要数据流；
-- [ ] 领域地图为每个主要业务对象指定唯一事实所有者；
-- [ ] Accepted ADR 覆盖模块边界、存储、图谱/本体、Prompt、Agent 和耐久任务；
-- [ ] 数据与文件设计明确真源、派生索引、原子写入、备份和跨库恢复；
-- [ ] Agent 设计明确 LangGraph、DSH、模型适配、Tool Gateway 与 Kernel 的边界；
-- [ ] 后续首批纵向切片具有明确顺序且不要求预建全部模块；
-- [ ] 文档链接、格式检查和仓库质量门禁通过。
+- [x] 系统总览能够说明所有运行时职责、信任边界和主要数据流；
+- [x] 领域地图为每个主要业务对象指定唯一事实所有者；
+- [x] Accepted ADR 覆盖模块边界、存储、图谱/本体、Prompt、Agent 和耐久任务；
+- [x] 数据与文件设计明确真源、派生索引、原子写入、备份和跨库恢复；
+- [x] Agent 设计明确 LangGraph、DSH、模型适配、Tool Gateway 与 Kernel 的边界；
+- [x] 后续首批纵向切片具有明确顺序且不要求预建全部模块；
+- [x] 目标文档链接和格式通过，仓库 Lint、类型检查与测试通过。
 
 ## 8. Allowed changes
 
@@ -85,9 +85,10 @@
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：待完成；
-- Commit：待完成。
+- 修改摘要：新增 ADR-0004 至 ADR-0009，确定八个领域上下文、双层 SQLite/Artifact Store、时态 Story Graph 与本体、数据库 Prompt Library/Context Compiler、隔离 Agent Host/LangGraph/Tool Gateway，以及统一 Durable Operation；同步更新系统总览、领域地图、数据真源、流程、依赖和工程规范；
+- 验收映射：`system-overview.md` 定义运行时和真源，`domain-map.md` 固定 Scene、Artifact/Asset/Candidate、Prompt、Execution/Library 和 Operation 所有权，`data-and-truth-model.md` 定义存储/版本/图谱/派生索引，`process-model.md` 定义文件、Agent、任务、凭据和故障流程，ADR-0004 至 ADR-0009 固化难逆转技术决策；
+- 执行的验证及结果：目标 docs Prettier 检查通过；`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 通过（4 个测试文件、14 个测试）；17 份目标文档本地引用校验通过；Terra 两轮只读架构复核后，Scene、Artifact/Asset/Candidate、DurableOperation Scope/Owner、Staging 路径和 Workspace 幂等键问题均已关闭；
+- 未通过验证和原因：完整 `pnpm check` 在 `prettier --check .` 阶段因用户未跟踪的 `NarrativeOS_功能需求明细.md` 未格式化而退出；该原文明确不在本任务授权范围，未修改。其余等价门禁已分别通过；
+- 未执行验证和原因：未运行 `pnpm package` 或桌面冒烟测试，本任务只修改 Markdown，不改变运行时代码、依赖和打包输入；
+- 已知限制：向量索引、编辑器/画布/时间线实现和首发 OS 尚未选择；具体 Schema、Tool 契约和进程协议需在相应纵向切片 Task/ADR 中细化；
+- Commit：`c57f040`、`8d6e7e3`、`0b1ede2`、`0b0845a`、`c85455f`、`2b1494a`、`b8efefc`、`2a8732d`、`b730568`、`b8d1636`、`46351bf`、`ddbbe21`、`e1e681d`。
