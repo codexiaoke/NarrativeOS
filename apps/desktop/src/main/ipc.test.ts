@@ -4,6 +4,7 @@ import {
   PROJECT_LIST_CHANNEL,
   type KernelRequest,
   type KernelResponse,
+  type ProjectBaseline,
   type ProjectSummary,
 } from '@narrativeos/contracts';
 import type { Logger } from '@narrativeos/diagnostics';
@@ -32,6 +33,20 @@ const project: ProjectSummary = {
   projectId: '9b3cb9a1-bac2-4508-950a-e17868aa5543',
   status: 'active',
 };
+const baseline: ProjectBaseline = {
+  aspectRatio: '9:16',
+  contentType: 'dynamic-comic',
+  language: 'zh-CN',
+  primaryPlatform: 'douyin',
+  privacy: 'local-only',
+  quality: 'standard',
+  rights: 'original',
+  structure: {
+    kind: 'series',
+    targetEpisodeCount: 24,
+    targetEpisodeDurationSeconds: 90,
+  },
+};
 const logger: Logger = {
   error: vi.fn(),
   info: vi.fn(),
@@ -50,6 +65,8 @@ describe('desktop project IPC', () => {
     const handler = getHandler(PROJECT_CREATE_CHANNEL);
 
     const response = await handler(undefined, {
+      baseline,
+      creationSource: 'blank',
       idempotencyKey: 'b8f5fdcb-df04-44fc-b550-c80a8b5f13ef',
       name: '星海计划',
       path: '/private/forged',

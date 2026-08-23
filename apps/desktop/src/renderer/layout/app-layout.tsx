@@ -10,8 +10,22 @@ import {
   Settings,
   Sparkles,
 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 
+import {
+  CreateProjectDialog,
+  type ProjectCreationDraft,
+} from '../features/projects/create-project-dialog';
+import {
+  aspectRatioLabels,
+  contentTypeLabels,
+  formatProjectStructure,
+  languageLabels,
+  platformLabels,
+  privacyLabels,
+  qualityLabels,
+  rightsLabels,
+} from '../features/projects/project-presentation';
 import type { ProjectWorkspaceState } from '../features/projects/project-state';
 import { ProjectWorkspace } from '../features/projects/project-workspace';
 
@@ -20,7 +34,7 @@ export interface AppLayoutStatus {
 }
 
 export interface AppLayoutProps {
-  readonly onCreateProject: (name: string) => void;
+  readonly onCreateProject: (draft: ProjectCreationDraft) => void;
   readonly onOpenProject: (projectId: string) => void;
   readonly onRetryProjects: () => void;
   readonly projectState: ProjectWorkspaceState;
@@ -55,21 +69,12 @@ export function AppLayout({
   systemStatus,
 }: AppLayoutProps) {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
-  const [projectName, setProjectName] = useState('');
   const currentProject = projectState.currentProject;
   const visibleProjectName = currentProject?.name ?? getProjectPlaceholder(projectState);
   const creating = projectState.phase === 'creating';
 
-  function submitProject(event: FormEvent<HTMLFormElement>): void {
-    event.preventDefault();
-    const normalizedName = projectName.trim();
-
-    if (normalizedName.length === 0) {
-      return;
-    }
-
-    onCreateProject(normalizedName);
-    setProjectName('');
+  function createProject(draft: ProjectCreationDraft): void {
+    onCreateProject(draft);
     setCreateDialogOpen(false);
   }
 
@@ -220,16 +225,54 @@ export function AppLayout({
                 <h3 id="project-settings-title">项目设置</h3>
                 <dl className="project-properties">
                   <div>
-                    <dt>内容类型</dt>
-                    <dd>未设置</dd>
+                    <dt>内容形态</dt>
+                    <dd>
+                      {currentProject
+                        ? contentTypeLabels[currentProject.baseline.contentType]
+                        : '—'}
+                    </dd>
                   </div>
                   <div>
-                    <dt>默认画幅</dt>
-                    <dd>16:9</dd>
+                    <dt>主平台</dt>
+                    <dd>
+                      {currentProject
+                        ? platformLabels[currentProject.baseline.primaryPlatform]
+                        : '—'}
+                    </dd>
                   </div>
                   <div>
-                    <dt>存储位置</dt>
-                    <dd>本地</dd>
+                    <dt>主要语言</dt>
+                    <dd>
+                      {currentProject ? languageLabels[currentProject.baseline.language] : '—'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>主画幅</dt>
+                    <dd>
+                      {currentProject
+                        ? aspectRatioLabels[currentProject.baseline.aspectRatio]
+                        : '—'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>作品结构</dt>
+                    <dd>
+                      {currentProject
+                        ? formatProjectStructure(currentProject.baseline.structure)
+                        : '—'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>质量档位</dt>
+                    <dd>{currentProject ? qualityLabels[currentProject.baseline.quality] : '—'}</dd>
+                  </div>
+                  <div>
+                    <dt>隐私策略</dt>
+                    <dd>{currentProject ? privacyLabels[currentProject.baseline.privacy] : '—'}</dd>
+                  </div>
+                  <div>
+                    <dt>权利声明</dt>
+                    <dd>{currentProject ? rightsLabels[currentProject.baseline.rights] : '—'}</dd>
                   </div>
                 </dl>
               </section>
@@ -271,41 +314,11 @@ export function AppLayout({
       </div>
 
       {createDialogOpen ? (
-        <div className="dialog-backdrop">
-          <section
-            aria-labelledby="create-project-title"
-            aria-modal="true"
-            className="create-project-dialog"
-            role="dialog"
-          >
-            <h2 id="create-project-title">创建项目</h2>
-            <p>先给本地项目起一个名字，之后可以随时完善内容。</p>
-            <form onSubmit={submitProject}>
-              <label htmlFor="project-name">项目名称</label>
-              <input
-                autoFocus
-                id="project-name"
-                maxLength={80}
-                onChange={(event) => setProjectName(event.target.value)}
-                placeholder="例如：星海计划"
-                required
-                value={projectName}
-              />
-              <div className="create-project-dialog__actions">
-                <button
-                  className="secondary-button"
-                  onClick={() => setCreateDialogOpen(false)}
-                  type="button"
-                >
-                  取消
-                </button>
-                <button className="primary-button" type="submit">
-                  创建
-                </button>
-              </div>
-            </form>
-          </section>
-        </div>
+        <CreateProjectDialog
+          creating={creating}
+          onCancel={() => setCreateDialogOpen(false)}
+          onCreate={createProject}
+        />
       ) : null}
     </div>
   );

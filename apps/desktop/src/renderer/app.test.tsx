@@ -1,17 +1,43 @@
 // @vitest-environment jsdom
 
-import { PROTOCOL_VERSION, type ProjectSummary } from '@narrativeos/contracts';
+import {
+  PROTOCOL_VERSION,
+  type ProjectBaseline,
+  type ProjectCreateRequest,
+  type ProjectDetails,
+  type ProjectSummary,
+} from '@narrativeos/contracts';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from './app';
 
+const baseline: ProjectBaseline = {
+  aspectRatio: '9:16',
+  contentType: 'dynamic-comic',
+  language: 'zh-CN',
+  primaryPlatform: 'douyin',
+  privacy: 'local-only',
+  quality: 'standard',
+  rights: 'original',
+  structure: {
+    kind: 'series',
+    targetEpisodeCount: 24,
+    targetEpisodeDurationSeconds: 90,
+  },
+};
 const project: ProjectSummary = {
   createdAt: '2026-08-23T10:00:00.000Z',
   formatVersion: 1,
   name: '星海计划',
   projectId: '9b3cb9a1-bac2-4508-950a-e17868aa5543',
   status: 'active',
+};
+const projectDetails: ProjectDetails = {
+  ...project,
+  baseline,
+  creationSource: 'blank',
+  settingsVersion: 1,
 };
 
 afterEach(() => {
@@ -29,6 +55,10 @@ describe('App', () => {
     expect(bridge.projects.list).toHaveBeenCalledOnce();
     expect(bridge.projects.open).toHaveBeenCalledWith(project.projectId);
     expect(screen.getByRole('status').textContent).toBe('系统就绪');
+    expect(screen.getAllByText('动态漫').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('抖音').length).toBeGreaterThan(0);
+    expect(screen.getByText('简体中文')).toBeTruthy();
+    expect(screen.getAllByText('24 集 · 每集 1 分 30 秒').length).toBeGreaterThan(0);
     for (const obsoleteLabel of [
       'PROJECT WORKSPACE',
       'CURRENT PROJECT',
@@ -43,23 +73,74 @@ describe('App', () => {
 
   it('creates the first project from the empty state', async () => {
     const bridge = installBridge({ projects: [] });
-    bridge.projects.create.mockResolvedValue(project);
+    bridge.projects.create.mockResolvedValue(projectDetails);
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: '从一个清晰的想法开始。' })).toBeTruthy();
     expect(screen.queryByText('LOCAL WORKSPACE')).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: '创建项目' }));
-    const dialog = screen.getByRole('dialog', { name: '创建项目' });
+    const dialog = screen.getByRole('dialog', { name: '创建方式' });
     expect(within(dialog).queryByText('NEW PROJECT')).toBeNull();
+    expect(
+      within(dialog)
+        .getByRole('button', { name: /导入小说/u })
+        .hasAttribute('disabled'),
+    ).toBe(true);
+    fireEvent.click(within(dialog).getByRole('button', { name: '下一步' }));
+
+    expect(within(dialog).getByRole('heading', { name: '项目目标' })).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText('项目名称'), {
       target: { value: '  星海计划  ' },
     });
-    fireEvent.click(within(dialog).getByRole('button', { name: '创建' }));
+    fireEvent.change(within(dialog).getByLabelText('内容形态'), {
+      target: { value: 'short-drama' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('主平台'), {
+      target: { value: 'xiaohongshu' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('主要语言'), {
+      target: { value: 'zh-TW' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '上一步' }));
+    expect(within(dialog).getByRole('heading', { name: '创建方式' })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: '下一步' }));
+    expect(within(dialog).getByLabelText('项目名称')).toHaveProperty('value', '  星海计划  ');
+    fireEvent.click(within(dialog).getByRole('button', { name: '下一步' }));
+
+    expect(within(dialog).getByRole('heading', { name: '生产基线' })).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText('主画幅'), {
+      target: { value: '16:9' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '单篇' }));
+    fireEvent.change(within(dialog).getByLabelText('目标时长（秒）'), {
+      target: { value: '240' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('质量档位'), {
+      target: { value: 'premium' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('隐私策略'), {
+      target: { value: 'hybrid' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('权利声明'), {
+      target: { value: 'authorized' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '创建项目' }));
 
     expect(await screen.findByRole('heading', { level: 2, name: project.name })).toBeTruthy();
     expect(bridge.projects.create).toHaveBeenCalledWith({
       idempotencyKey: expect.any(String),
       name: '星海计划',
+      baseline: {
+        aspectRatio: '16:9',
+        contentType: 'short-drama',
+        language: 'zh-TW',
+        primaryPlatform: 'xiaohongshu',
+        privacy: 'hybrid',
+        quality: 'premium',
+        rights: 'authorized',
+        structure: { kind: 'single', targetDurationSeconds: 240 },
+      },
+      creationSource: 'blank',
     });
   });
 
@@ -69,8 +150,13 @@ describe('App', () => {
     render(<App />);
 
     fireEvent.click(await screen.findByRole('button', { name: '创建项目' }));
-    fireEvent.change(screen.getByLabelText('项目名称'), { target: { value: '漫游者' } });
-    fireEvent.click(screen.getByRole('button', { name: '创建' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: '下一步' }));
+    fireEvent.change(within(dialog).getByLabelText('项目名称'), {
+      target: { value: '漫游者' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '下一步' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '创建项目' }));
 
     expect(await screen.findByRole('heading', { name: '创建项目' })).toBeTruthy();
     expect(
@@ -131,16 +217,10 @@ function installBridge(options: {
 }) {
   const pending = new Promise<never>(() => undefined);
   const projects = {
-    create:
-      vi.fn<
-        (input: {
-          readonly idempotencyKey: string;
-          readonly name: string;
-        }) => Promise<ProjectSummary>
-      >(),
+    create: vi.fn<(input: ProjectCreateRequest['payload']) => Promise<ProjectDetails>>(),
     list: vi.fn<() => Promise<readonly ProjectSummary[]>>().mockResolvedValue(options.projects),
     open: vi
-      .fn<(projectId: string) => Promise<ProjectSummary>>()
+      .fn<(projectId: string) => Promise<ProjectDetails>>()
       .mockImplementation(async (projectId) => {
         const found = options.projects.find((item) => item.projectId === projectId);
 
@@ -148,9 +228,11 @@ function installBridge(options: {
           throw new Error('Project not found');
         }
 
-        return found;
+        return { ...projectDetails, ...found };
       }),
   };
+
+  projects.create.mockResolvedValue(projectDetails);
 
   if (options.pending === true) {
     projects.list.mockReturnValue(pending);

@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import type { ProjectCreateRequest, ProjectDetails } from '@narrativeos/contracts';
+
+import type { ProjectCreationDraft } from './features/projects/create-project-dialog';
 import type { ProjectWorkspaceState } from './features/projects/project-state';
 import { AppLayout, type AppLayoutStatus } from './layout/app-layout';
 
@@ -12,9 +15,7 @@ export function App() {
     items: [],
     phase: 'loading',
   });
-  const failedCreateRef = useRef<
-    { readonly idempotencyKey: string; readonly name: string } | undefined
-  >(undefined);
+  const failedCreateRef = useRef<ProjectCreateRequest['payload'] | undefined>(undefined);
   const mountedRef = useRef(true);
 
   const loadProjects = useCallback(async (): Promise<void> => {
@@ -52,39 +53,36 @@ export function App() {
     }
   }, []);
 
-  const runCreate = useCallback(
-    async (input: { readonly idempotencyKey: string; readonly name: string }): Promise<void> => {
-      setProjectState((state) => ({ ...state, phase: 'creating' }));
+  const runCreate = useCallback(async (input: ProjectCreateRequest['payload']): Promise<void> => {
+    setProjectState((state) => ({ ...state, phase: 'creating' }));
 
-      try {
-        const currentProject = await window.narrativeOS.projects.create(input);
+    try {
+      const currentProject = await window.narrativeOS.projects.create(input);
 
-        if (!mountedRef.current) {
-          return;
-        }
-
-        failedCreateRef.current = undefined;
-        setProjectState((state) => ({
-          currentProject,
-          items: [
-            currentProject,
-            ...state.items.filter((project) => project.projectId !== currentProject.projectId),
-          ],
-          phase: 'ready',
-        }));
-      } catch {
-        if (mountedRef.current) {
-          failedCreateRef.current = input;
-          setProjectState((state) => ({ ...state, phase: 'error' }));
-        }
+      if (!mountedRef.current) {
+        return;
       }
-    },
-    [],
-  );
+
+      failedCreateRef.current = undefined;
+      setProjectState((state) => ({
+        currentProject,
+        items: [
+          toProjectSummary(currentProject),
+          ...state.items.filter((project) => project.projectId !== currentProject.projectId),
+        ],
+        phase: 'ready',
+      }));
+    } catch {
+      if (mountedRef.current) {
+        failedCreateRef.current = input;
+        setProjectState((state) => ({ ...state, phase: 'error' }));
+      }
+    }
+  }, []);
 
   const createProject = useCallback(
-    (name: string): void => {
-      void runCreate({ idempotencyKey: crypto.randomUUID(), name });
+    (draft: ProjectCreationDraft): void => {
+      void runCreate({ ...draft, idempotencyKey: crypto.randomUUID() });
     },
     [runCreate],
   );
@@ -149,6 +147,16 @@ export function App() {
       systemStatus={presentation}
     />
   );
+}
+
+function toProjectSummary(project: ProjectDetails) {
+  return {
+    createdAt: project.createdAt,
+    formatVersion: project.formatVersion,
+    name: project.name,
+    projectId: project.projectId,
+    status: project.status,
+  };
 }
 
 type KernelPresentation = AppLayoutStatus;

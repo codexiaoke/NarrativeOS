@@ -12,18 +12,17 @@ import {
   projectOpenRequestSchema,
   projectOpenResponseSchema,
   systemHealthResponseSchema,
+  type ProjectCreateRequest,
+  type ProjectDetails,
   type ProjectSummary,
   type SystemHealthResult,
 } from '@narrativeos/contracts';
 
 export interface NarrativeOSBridge {
   readonly projects: {
-    create(input: {
-      readonly idempotencyKey: string;
-      readonly name: string;
-    }): Promise<ProjectSummary>;
+    create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;
     list(): Promise<readonly ProjectSummary[]>;
-    open(projectId: string): Promise<ProjectSummary>;
+    open(projectId: string): Promise<ProjectDetails>;
   };
   readonly system: {
     getHealth(): Promise<SystemHealthResult>;
@@ -32,10 +31,7 @@ export interface NarrativeOSBridge {
 
 const bridge: NarrativeOSBridge = Object.freeze({
   projects: Object.freeze({
-    create: async (input: {
-      readonly idempotencyKey: string;
-      readonly name: string;
-    }): Promise<ProjectSummary> => {
+    create: async (input: ProjectCreateRequest['payload']): Promise<ProjectDetails> => {
       const payload = projectCreateRequestSchema.shape.payload.parse(input);
       const rawResponse: unknown = await ipcRenderer.invoke(PROJECT_CREATE_CHANNEL, payload);
       const response = projectCreateResponseSchema.parse(rawResponse);
@@ -57,7 +53,7 @@ const bridge: NarrativeOSBridge = Object.freeze({
 
       return response.result.items;
     },
-    open: async (projectId: string): Promise<ProjectSummary> => {
+    open: async (projectId: string): Promise<ProjectDetails> => {
       const payload = projectOpenRequestSchema.shape.payload.parse({ projectId });
       const rawResponse: unknown = await ipcRenderer.invoke(PROJECT_OPEN_CHANNEL, payload);
       const response = projectOpenResponseSchema.parse(rawResponse);

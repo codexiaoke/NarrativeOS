@@ -1,15 +1,17 @@
-import type { ProjectSummary, SystemHealthResult } from '@narrativeos/contracts';
+import type {
+  ProjectCreateRequest,
+  ProjectDetails,
+  ProjectSummary,
+  SystemHealthResult,
+} from '@narrativeos/contracts';
 
 declare global {
   interface Window {
     readonly narrativeOS: {
       readonly projects: {
-        create(input: {
-          readonly idempotencyKey: string;
-          readonly name: string;
-        }): Promise<ProjectSummary>;
+        create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;
         list(): Promise<readonly ProjectSummary[]>;
-        open(projectId: string): Promise<ProjectSummary>;
+        open(projectId: string): Promise<ProjectDetails>;
       };
       readonly system: {
         getHealth(): Promise<SystemHealthResult>;

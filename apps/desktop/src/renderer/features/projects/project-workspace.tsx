@@ -1,6 +1,12 @@
 import { FolderOpen, Plus, RotateCcw } from 'lucide-react';
 
 import type { ProjectWorkspaceState } from './project-state';
+import {
+  aspectRatioLabels,
+  contentTypeLabels,
+  formatProjectStructure,
+  platformLabels,
+} from './project-presentation';
 
 export interface ProjectWorkspaceProps {
   readonly onOpenProject: (projectId: string) => void;
@@ -98,7 +104,12 @@ export function ProjectWorkspace({
       <section className="project-hero" aria-labelledby="current-project-title">
         <div>
           <h2 id="current-project-title">{currentProject.name}</h2>
-          <p>项目数据已安全保存在本地工作区。</p>
+          <div className="project-hero__baseline" aria-label="项目基线">
+            <span>{contentTypeLabels[currentProject.baseline.contentType]}</span>
+            <span>{platformLabels[currentProject.baseline.primaryPlatform]}</span>
+            <span>{aspectRatioLabels[currentProject.baseline.aspectRatio]}</span>
+            <span>{formatProjectStructure(currentProject.baseline.structure)}</span>
+          </div>
         </div>
         {state.phase === 'creating' ? (
           <span className="project-hero__status" role="status">

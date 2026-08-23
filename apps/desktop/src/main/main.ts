@@ -130,6 +130,17 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
   const projectResponse = projectCreateResponseSchema.parse(
     await runtime.client.request(
       createProjectCreateRequest(randomUUID(), {
+        baseline: {
+          aspectRatio: '16:9',
+          contentType: 'unspecified',
+          language: 'zh-CN',
+          primaryPlatform: 'undecided',
+          privacy: 'local-only',
+          quality: 'standard',
+          rights: 'unknown',
+          structure: { kind: 'single', targetDurationSeconds: 60 },
+        },
+        creationSource: 'blank',
         idempotencyKey: randomUUID(),
         name: 'Smoke Test Project',
       }),
