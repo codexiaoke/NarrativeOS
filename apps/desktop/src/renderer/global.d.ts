@@ -2,6 +2,10 @@ import type {
   ArtifactListState,
   ArtifactRecord,
   FileGrant,
+  NarrativeInitializeRequest,
+  NarrativeOverview,
+  NarrativeRegisterSourceDocumentRequest,
+  NarrativeRegisterTargetRealizationRequest,
   ProjectCreateRequest,
   ProjectDetails,
   ProjectSummary,
@@ -29,6 +33,16 @@ declare global {
           artifactId: string,
           idempotencyKey: string,
         ): Promise<ArtifactRecord>;
+      };
+      readonly narrative: {
+        getOverview(projectId: string): Promise<NarrativeOverview | null>;
+        initialize(input: NarrativeInitializeRequest['payload']): Promise<NarrativeOverview>;
+        registerSourceDocument(
+          input: NarrativeRegisterSourceDocumentRequest['payload'],
+        ): Promise<NarrativeOverview>;
+        registerTargetRealization(
+          input: NarrativeRegisterTargetRealizationRequest['payload'],
+        ): Promise<NarrativeOverview>;
       };
       readonly projects: {
         create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;

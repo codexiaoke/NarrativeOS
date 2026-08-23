@@ -7,7 +7,12 @@ import type { ProjectScopeResolver } from './application/ports';
 import { FilesystemArtifactObjectStore } from './infrastructure/artifact-object-store';
 import { SqliteArtifactRepositoryFactory } from './infrastructure/sqlite-artifact-repository';
 
-export { ArtifactError } from './domain/artifact';
+export {
+  ArtifactError,
+  type ArtifactMediaType,
+  type PublicArtifactRecord,
+} from './domain/artifact';
+export type { ArtifactService } from './application/artifact-service';
 
 export async function createArtifactService(options: {
   readonly logger: Logger;

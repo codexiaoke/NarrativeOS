@@ -1,0 +1,364 @@
+import { randomUUID } from 'node:crypto';
+import { lstat, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import Database from 'better-sqlite3';
+import {
+  createArtifactTrashRequest,
+  createNarrativeGetOverviewRequest,
+  createNarrativeInitializeRequest,
+  createNarrativeRegisterSourceDocumentRequest,
+  createNarrativeRegisterTargetRealizationRequest,
+  createProjectCreateRequest,
+  type ProjectBaseline,
+} from '@narrativeos/contracts';
+import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { createKernelService, type KernelService } from '../../kernel-service';
+
+const cleanupPaths: string[] = [];
+const logger = { error: () => undefined, info: () => undefined, warn: () => undefined };
+const baseline: ProjectBaseline = {
+  aspectRatio: '16:9',
+  contentType: 'story-video',
+  language: 'zh-CN',
+  primaryPlatform: 'undecided',
+  privacy: 'local-only',
+  quality: 'standard',
+  rights: 'original',
+  structure: { kind: 'single', targetDurationSeconds: 120 },
+};
+
+afterEach(async () => {
+  for (const cleanupPath of cleanupPaths.splice(0)) {
+    await rm(cleanupPath, { force: true, recursive: true });
+  }
+});
+
+describe('format-neutral Narrative persistence', () => {
+  it('initializes an original Narrative and registers an immutable target realization', async () => {
+    const { projectId, service, workspaceRoot } = await createProjectService('原创故事');
+    const idempotencyKey = randomUUID();
+    const initializePayload = {
+      idempotencyKey,
+      logline: '失忆的航海家必须在风暴前找回真实身份。',
+      mode: 'original' as const,
+      projectId,
+      title: '逆风之海',
+    };
+    const initialized = await service.handle(
+      createNarrativeInitializeRequest(randomUUID(), initializePayload),
+    );
+    const replayed = await service.handle(
+      createNarrativeInitializeRequest(randomUUID(), initializePayload),
+    );
+    expect(initialized).toMatchObject({
+      ok: true,
+      operation: 'narrative.initialize',
+      result: {
+        currentStoryBaseline: { ontologyVersionKey: 'core:narrative:v1', version: 1 },
+        currentStoryDesign: { title: '逆风之海', version: 1 },
+        mode: 'original',
+        sourceCanons: [],
+        sources: [],
+        targetCanon: { kind: 'target' },
+      },
+    });
+    if (initialized?.ok !== true || initialized.operation !== 'narrative.initialize') {
+      throw new Error('Narrative initialization did not succeed.');
+    }
+    expect(replayed).toMatchObject({ ok: true, result: initialized.result });
+
+    const sourcePath = path.join(workspaceRoot, 'draft.md');
+    await writeFile(sourcePath, '# 第一幕\n风暴逼近。\n', 'utf8');
+    const artifactId = await importDocument(service, projectId, sourcePath);
+    const registrationKey = randomUUID();
+    const registrationPayload = {
+      artifactId,
+      idempotencyKey: registrationKey,
+      projectId,
+      realizationType: 'screenplay' as const,
+      title: '逆风之海 第一稿',
+    };
+    const registered = await service.handle(
+      createNarrativeRegisterTargetRealizationRequest(randomUUID(), registrationPayload),
+    );
+    expect(registered).toMatchObject({
+      ok: true,
+      operation: 'narrative.registerTargetRealization',
+      result: {
+        realizations: [
+          {
+            artifact: { artifactId, displayName: 'draft.md', mediaType: 'text/markdown' },
+            canonScopeId: initialized.result.targetCanon.canonScopeId,
+            parentVersionId: null,
+            realizationType: 'screenplay',
+            storyBaselineId: initialized.result.currentStoryBaseline.storyBaselineId,
+            version: 1,
+          },
+        ],
+      },
+    });
+    expect(JSON.stringify(registered)).not.toContain(sourcePath);
+    expect(JSON.stringify(registered)).not.toContain('风暴逼近');
+
+    await service.handle(
+      createArtifactTrashRequest(randomUUID(), {
+        artifactId,
+        idempotencyKey: randomUUID(),
+        projectId,
+      }),
+    );
+    const replayAfterTrash = await service.handle(
+      createNarrativeRegisterTargetRealizationRequest(randomUUID(), registrationPayload),
+    );
+    expect(replayAfterTrash).toMatchObject({
+      ok: true,
+      result: registered?.ok ? registered.result : {},
+    });
+    const rejected = await service.handle(
+      createNarrativeRegisterTargetRealizationRequest(randomUUID(), {
+        ...registrationPayload,
+        idempotencyKey: randomUUID(),
+      }),
+    );
+    expect(rejected).toMatchObject({ error: { code: 'CONFLICT' }, ok: false });
+    await service.close();
+
+    const restarted = await createKernelService({ logger, workspaceRoot });
+    const persisted = await restarted.handle(
+      createNarrativeGetOverviewRequest(randomUUID(), projectId),
+    );
+    expect(persisted).toMatchObject({
+      ok: true,
+      result: { realizations: [{ artifact: { artifactId } }], sources: [] },
+    });
+    const database = new Database(projectDatabasePath(workspaceRoot, projectId), {
+      readonly: true,
+    });
+    try {
+      expect(
+        database
+          .prepare(
+            `SELECT
+              (SELECT count(*) FROM narrative_commands) AS commands,
+              (SELECT count(*) FROM narrative_audit_log) AS audits,
+              (SELECT count(*) FROM narrative_outbox) AS outboxEvents`,
+          )
+          .get(),
+      ).toEqual({ audits: 2, commands: 2, outboxEvents: 2 });
+    } finally {
+      database.close();
+    }
+    await restarted.close();
+  });
+
+  it('isolates adaptation sources from the Target Canon and rejects target realization', async () => {
+    const { projectId, service, workspaceRoot } = await createProjectService('改编故事');
+    const initialized = await service.handle(
+      createNarrativeInitializeRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        logline: '把长篇小说改编为短剧。',
+        mode: 'adaptation',
+        projectId,
+        title: '雾城来信',
+      }),
+    );
+    const sourcePath = path.join(workspaceRoot, 'novel.txt');
+    await writeFile(sourcePath, '第一章：来信抵达。', 'utf8');
+    const artifactId = await importDocument(service, projectId, sourcePath);
+    const registered = await service.handle(
+      createNarrativeRegisterSourceDocumentRequest(randomUUID(), {
+        artifactId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        sourceDocumentType: 'novel',
+        title: '雾城来信 原著',
+      }),
+    );
+    expect(registered).toMatchObject({
+      ok: true,
+      result: {
+        mode: 'adaptation',
+        realizations: [],
+        sourceCanons: [{ kind: 'source' }],
+        sources: [{ artifact: { artifactId }, sourceDocumentType: 'novel' }],
+      },
+    });
+    if (initialized?.ok !== true || initialized.operation !== 'narrative.initialize') {
+      throw new Error('Narrative initialization did not succeed.');
+    }
+    if (registered?.ok !== true || registered.operation !== 'narrative.registerSourceDocument') {
+      throw new Error('Source registration did not succeed.');
+    }
+    expect(registered.result.sourceCanons[0]?.canonScopeId).not.toBe(
+      initialized.result.targetCanon.canonScopeId,
+    );
+    expect(registered.result.currentStoryBaseline.canonScopeId).toBe(
+      initialized.result.targetCanon.canonScopeId,
+    );
+
+    const targetRejected = await service.handle(
+      createNarrativeRegisterTargetRealizationRequest(randomUUID(), {
+        artifactId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        realizationType: 'screenplay',
+        title: '改编稿',
+      }),
+    );
+    expect(targetRejected).toMatchObject({ error: { code: 'CONFLICT' }, ok: false });
+
+    const foreignProjectId = await createProjectInService(service, '其他项目');
+    const foreignPath = path.join(workspaceRoot, 'foreign.txt');
+    await writeFile(foreignPath, 'foreign project document', 'utf8');
+    const foreignArtifactId = await importDocument(service, foreignProjectId, foreignPath);
+    const crossProjectRejected = await service.handle(
+      createNarrativeRegisterSourceDocumentRequest(randomUUID(), {
+        artifactId: foreignArtifactId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        sourceDocumentType: 'reference',
+        title: '跨项目来源',
+      }),
+    );
+    expect(crossProjectRejected).toMatchObject({ error: { code: 'NOT_FOUND' }, ok: false });
+
+    const conflict = await service.handle(
+      createNarrativeInitializeRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        logline: '不同意图。',
+        mode: 'original',
+        projectId,
+        title: '另一故事',
+      }),
+    );
+    expect(conflict).toMatchObject({ error: { code: 'CONFLICT' }, ok: false });
+    await service.close();
+  });
+
+  it('migrates a version 4 project with an external backup and Artifact inventory', async () => {
+    const { projectId, service, workspaceRoot } = await createProjectService('四版项目');
+    const sourcePath = path.join(workspaceRoot, 'existing.txt');
+    await writeFile(sourcePath, 'existing narrative document', 'utf8');
+    await importDocument(service, projectId, sourcePath);
+    await service.close();
+
+    const database = new Database(projectDatabasePath(workspaceRoot, projectId));
+    try {
+      database.exec(`
+        DROP TABLE narrative_outbox;
+        DROP TABLE narrative_audit_log;
+        DROP TABLE narrative_commands;
+        DROP TABLE narrative_realization_versions;
+        DROP TABLE narrative_realizations;
+        DROP TABLE source_document_versions;
+        DROP TABLE source_works;
+        DROP TABLE story_baselines;
+        DROP TABLE story_design_versions;
+        DROP TABLE canon_scopes;
+        DROP TABLE narrative_projects;
+        DELETE FROM schema_migrations
+        WHERE migration_id = '0005_project_format_neutral_narrative';
+      `);
+    } finally {
+      database.close();
+    }
+
+    const restarted = await createKernelService({ logger, workspaceRoot });
+    await expect(
+      restarted.handle(createNarrativeGetOverviewRequest(randomUUID(), projectId)),
+    ).resolves.toMatchObject({ ok: true, result: null });
+    await restarted.close();
+
+    const backupManifest = JSON.parse(
+      await readFile(
+        path.join(
+          workspaceRoot,
+          'backups',
+          'migrations',
+          'projects',
+          projectId,
+          'before-0005_project_format_neutral_narrative',
+          'backup-manifest.json',
+        ),
+        'utf8',
+      ),
+    ) as {
+      readonly artifacts: readonly unknown[];
+      readonly beforeMigrationId: string;
+      readonly sourceDatabaseMigrations: readonly string[];
+    };
+    expect(backupManifest).toMatchObject({
+      artifacts: [expect.objectContaining({ size: 27 })],
+      beforeMigrationId: '0005_project_format_neutral_narrative',
+      sourceDatabaseMigrations: [
+        '0001_project_metadata',
+        '0002_project_setting_snapshots',
+        '0003_project_setting_snapshot_ownership',
+        '0004_project_artifact_store',
+      ],
+    });
+  });
+});
+
+async function createProjectService(name: string): Promise<{
+  readonly projectId: string;
+  readonly service: KernelService;
+  readonly workspaceRoot: string;
+}> {
+  const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-narrative-'));
+  cleanupPaths.push(workspaceRoot);
+  const service = await createKernelService({ logger, workspaceRoot });
+  const projectId = await createProjectInService(service, name);
+  return { projectId, service, workspaceRoot };
+}
+
+async function createProjectInService(service: KernelService, name: string): Promise<string> {
+  const response = await service.handle(
+    createProjectCreateRequest(randomUUID(), {
+      baseline,
+      creationSource: 'blank',
+      idempotencyKey: randomUUID(),
+      name,
+    }),
+  );
+  if (response?.ok !== true || response.operation !== 'project.create') {
+    throw new Error('Project creation did not succeed.');
+  }
+  return response.result.projectId;
+}
+
+async function importDocument(
+  service: KernelService,
+  projectId: string,
+  sourcePath: string,
+): Promise<string> {
+  const sourceStat = await lstat(sourcePath);
+  const grantId = randomUUID();
+  const response = await service.handle(
+    createInternalArtifactImportRequest(randomUUID(), {
+      fileGrantId: grantId,
+      grant: {
+        byteSize: sourceStat.size,
+        displayName: path.basename(sourcePath),
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        grantId,
+        modifiedAtMilliseconds: Math.trunc(sourceStat.mtimeMs),
+        sourcePath,
+      },
+      idempotencyKey: randomUUID(),
+      projectId,
+    }),
+  );
+  if (response?.ok !== true || response.operation !== 'artifact.import') {
+    throw new Error('Artifact import did not succeed.');
+  }
+  return response.result.artifactId;
+}
+
+function projectDatabasePath(workspaceRoot: string, projectId: string): string {
+  return path.join(workspaceRoot, 'projects', `${projectId}.nosproj`, 'project.sqlite');
+}

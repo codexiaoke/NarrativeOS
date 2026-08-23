@@ -59,6 +59,7 @@ export {
   type KernelRequest,
   type KernelResponse,
 } from './kernel-protocol';
+export * from './narrative';
 export {
   PROJECT_CREATE_CHANNEL,
   PROJECT_CREATE_OPERATION,

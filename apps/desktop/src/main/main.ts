@@ -4,6 +4,9 @@ import path from 'node:path';
 
 import {
   createArtifactListRequest,
+  createNarrativeGetOverviewRequest,
+  createNarrativeInitializeRequest,
+  createNarrativeRegisterTargetRealizationRequest,
   createProjectCreateRequest,
   createProjectListRequest,
   createProjectOpenRequest,
@@ -12,6 +15,9 @@ import {
   projectListResponseSchema,
   projectOpenResponseSchema,
   systemHealthResponseSchema,
+  narrativeGetOverviewResponseSchema,
+  narrativeInitializeResponseSchema,
+  narrativeRegisterTargetRealizationResponseSchema,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import { createConsoleLogger } from '@narrativeos/diagnostics';
@@ -204,8 +210,48 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     throw new Error('Artifact smoke list failed.');
   }
 
+  const narrativeInitializeResponse = narrativeInitializeResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativeInitializeRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        logline: 'A packaged smoke test validates the Narrative vertical slice.',
+        mode: 'original',
+        projectId: projectResponse.result.projectId,
+        title: 'Smoke Narrative',
+      }),
+    ),
+  );
+  if (!narrativeInitializeResponse.ok) {
+    throw new Error(narrativeInitializeResponse.error.code);
+  }
+
+  const realizationResponse = narrativeRegisterTargetRealizationResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativeRegisterTargetRealizationRequest(randomUUID(), {
+        artifactId: artifactResponse.result.artifactId,
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        realizationType: 'screenplay',
+        title: 'Smoke Screenplay v1',
+      }),
+    ),
+  );
+  if (!realizationResponse.ok) {
+    throw new Error(realizationResponse.error.code);
+  }
+
+  const narrativeOverviewResponse = narrativeGetOverviewResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativeGetOverviewRequest(randomUUID(), projectResponse.result.projectId),
+    ),
+  );
+  if (!narrativeOverviewResponse.ok || narrativeOverviewResponse.result === null) {
+    throw new Error('Narrative smoke overview failed.');
+  }
+
   logger.info('smoke.ready', {
     artifactCount: artifactListResponse.result.items.length,
+    narrativeRealizationCount: narrativeOverviewResponse.result.realizations.length,
     projectCount: listResponse.result.items.length,
     protocolVersion: response.result.protocolVersion,
     status: response.result.status,

@@ -1,6 +1,7 @@
 import {
   ARTIFACT_IMPORT_CHANNEL,
   ARTIFACT_SELECT_FILE_CHANNEL,
+  NARRATIVE_GET_OVERVIEW_CHANNEL,
   PROTOCOL_VERSION,
   PROJECT_CREATE_CHANNEL,
   PROJECT_LIST_CHANNEL,
@@ -119,6 +120,30 @@ describe('desktop project IPC', () => {
     expect(request).toHaveBeenCalledWith({
       operation: 'project.list',
       payload: { limit: 20 },
+      protocolVersion: PROTOCOL_VERSION,
+      requestId: expect.any(String),
+    });
+  });
+
+  it('forwards only the named Narrative overview query', async () => {
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    request.mockImplementation(async (kernelRequest) => ({
+      ok: true,
+      operation: 'narrative.getOverview',
+      protocolVersion: PROTOCOL_VERSION,
+      requestId: kernelRequest.requestId,
+      result: null,
+    }));
+    registerDesktopIpc({ request } as unknown as KernelClient, logger);
+
+    const response = await getHandler(NARRATIVE_GET_OVERVIEW_CHANNEL)(undefined, {
+      projectId: project.projectId,
+    });
+
+    expect(response).toMatchObject({ ok: true, operation: 'narrative.getOverview', result: null });
+    expect(request).toHaveBeenCalledWith({
+      operation: 'narrative.getOverview',
+      payload: { projectId: project.projectId },
       protocolVersion: PROTOCOL_VERSION,
       requestId: expect.any(String),
     });

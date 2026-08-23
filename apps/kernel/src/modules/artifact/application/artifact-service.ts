@@ -80,6 +80,25 @@ export class ArtifactService {
     }
   }
 
+  public async resolveActiveArtifactRef(
+    projectId: string,
+    artifactId: string,
+  ): Promise<PublicArtifactRecord> {
+    const { repository } = await this.#openProject(projectId);
+    try {
+      const artifact = await repository.findArtifact(artifactId);
+      if (artifact === undefined) {
+        throw new ArtifactError('NOT_FOUND', 'Artifact was not found.');
+      }
+      if (artifact.state !== 'active') {
+        throw new ArtifactError('CONFLICT', 'Artifact is not active.');
+      }
+      return toPublicArtifactRecord(artifact);
+    } finally {
+      await repository.close();
+    }
+  }
+
   public trashArtifact(input: MutateArtifactInput): Promise<PublicArtifactRecord> {
     return this.#mutateArtifact(input, 'trash');
   }

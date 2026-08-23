@@ -30,6 +30,19 @@ import {
   createArtifactSelectFileResponse,
   createArtifactTrashErrorResponse,
   createArtifactTrashRequest,
+  createNarrativeErrorResponse,
+  createNarrativeGetOverviewRequest,
+  createNarrativeInitializeRequest,
+  createNarrativeRegisterSourceDocumentRequest,
+  createNarrativeRegisterTargetRealizationRequest,
+  NARRATIVE_GET_OVERVIEW_CHANNEL,
+  NARRATIVE_GET_OVERVIEW_OPERATION,
+  NARRATIVE_INITIALIZE_CHANNEL,
+  NARRATIVE_INITIALIZE_OPERATION,
+  NARRATIVE_REGISTER_SOURCE_DOCUMENT_CHANNEL,
+  NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION,
+  NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL,
+  NARRATIVE_REGISTER_TARGET_REALIZATION_OPERATION,
   PROJECT_CREATE_CHANNEL,
   PROJECT_CREATE_OPERATION,
   PROJECT_LIST_CHANNEL,
@@ -51,6 +64,14 @@ import {
   projectListResponseSchema,
   projectOpenRequestSchema,
   projectOpenResponseSchema,
+  narrativeGetOverviewRequestSchema,
+  narrativeGetOverviewResponseSchema,
+  narrativeInitializeRequestSchema,
+  narrativeInitializeResponseSchema,
+  narrativeRegisterSourceDocumentRequestSchema,
+  narrativeRegisterSourceDocumentResponseSchema,
+  narrativeRegisterTargetRealizationRequestSchema,
+  narrativeRegisterTargetRealizationResponseSchema,
   systemHealthResponseSchema,
   type ProjectCreateResponse,
   type ArtifactImportResponse,
@@ -62,6 +83,7 @@ import {
   type ProjectOpenResponse,
   type ProtocolError,
   type SystemHealthResponse,
+  type NarrativeResponse,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
@@ -312,6 +334,59 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     requestSchema: artifactTrashRequestSchema,
     responseSchema: artifactTrashResponseSchema,
   });
+
+  registerNarrativeHandler({
+    channel: NARRATIVE_INITIALIZE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeInitializeRequest(
+        requestId,
+        narrativeInitializeRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_INITIALIZE_OPERATION,
+    requestSchema: narrativeInitializeRequestSchema,
+    responseSchema: narrativeInitializeResponseSchema,
+  });
+  registerNarrativeHandler({
+    channel: NARRATIVE_GET_OVERVIEW_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeGetOverviewRequest(
+        requestId,
+        narrativeGetOverviewRequestSchema.shape.payload.parse(payload).projectId,
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_GET_OVERVIEW_OPERATION,
+    requestSchema: narrativeGetOverviewRequestSchema,
+    responseSchema: narrativeGetOverviewResponseSchema,
+  });
+  registerNarrativeHandler({
+    channel: NARRATIVE_REGISTER_SOURCE_DOCUMENT_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeRegisterSourceDocumentRequest(
+        requestId,
+        narrativeRegisterSourceDocumentRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION,
+    requestSchema: narrativeRegisterSourceDocumentRequestSchema,
+    responseSchema: narrativeRegisterSourceDocumentResponseSchema,
+  });
+  registerNarrativeHandler({
+    channel: NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeRegisterTargetRealizationRequest(
+        requestId,
+        narrativeRegisterTargetRealizationRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_REGISTER_TARGET_REALIZATION_OPERATION,
+    requestSchema: narrativeRegisterTargetRealizationRequestSchema,
+    responseSchema: narrativeRegisterTargetRealizationResponseSchema,
+  });
   registerArtifactMutationHandler({
     channel: ARTIFACT_RESTORE_CHANNEL,
     createError: createArtifactRestoreErrorResponse,
@@ -330,11 +405,58 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     ipcMain.removeHandler(ARTIFACT_RESTORE_CHANNEL);
     ipcMain.removeHandler(ARTIFACT_SELECT_FILE_CHANNEL);
     ipcMain.removeHandler(ARTIFACT_TRASH_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_GET_OVERVIEW_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_INITIALIZE_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_REGISTER_SOURCE_DOCUMENT_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL);
     ipcMain.removeHandler(PROJECT_CREATE_CHANNEL);
     ipcMain.removeHandler(PROJECT_LIST_CHANNEL);
     ipcMain.removeHandler(PROJECT_OPEN_CHANNEL);
     ipcMain.removeHandler(SYSTEM_GET_HEALTH_CHANNEL);
   };
+}
+
+function registerNarrativeHandler(options: {
+  readonly channel: string;
+  readonly createRequest: (
+    requestId: string,
+    payload: unknown,
+  ) => Parameters<KernelClient['request']>[0];
+  readonly kernelClient: KernelClient;
+  readonly logger: Logger;
+  readonly operation:
+    | typeof NARRATIVE_GET_OVERVIEW_OPERATION
+    | typeof NARRATIVE_INITIALIZE_OPERATION
+    | typeof NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION
+    | typeof NARRATIVE_REGISTER_TARGET_REALIZATION_OPERATION;
+  readonly requestSchema:
+    | typeof narrativeGetOverviewRequestSchema
+    | typeof narrativeInitializeRequestSchema
+    | typeof narrativeRegisterSourceDocumentRequestSchema
+    | typeof narrativeRegisterTargetRealizationRequestSchema;
+  readonly responseSchema:
+    | typeof narrativeGetOverviewResponseSchema
+    | typeof narrativeInitializeResponseSchema
+    | typeof narrativeRegisterSourceDocumentResponseSchema
+    | typeof narrativeRegisterTargetRealizationResponseSchema;
+}): void {
+  ipcMain.handle(options.channel, async (_event, payload: unknown): Promise<NarrativeResponse> => {
+    const requestId = randomUUID();
+    const parsedPayload = options.requestSchema.shape.payload.safeParse(payload);
+    if (!parsedPayload.success) {
+      return createNarrativeErrorResponse(options.operation, requestId, validationError(requestId));
+    }
+    try {
+      const response = await options.kernelClient.request(
+        options.createRequest(requestId, parsedPayload.data),
+      );
+      return options.responseSchema.parse(response) as NarrativeResponse;
+    } catch (error) {
+      const protocolError = mapProtocolError(error, requestId);
+      logKernelFailure(options.logger, options.operation, protocolError, requestId);
+      return createNarrativeErrorResponse(options.operation, requestId, protocolError);
+    }
+  });
 }
 
 interface PrivateFileGrant {

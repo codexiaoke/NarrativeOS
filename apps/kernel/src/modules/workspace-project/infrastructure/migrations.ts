@@ -296,12 +296,159 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
         ON artifact_outbox(published_at, occurred_at);
     `,
   },
+  {
+    id: '0005_project_format_neutral_narrative',
+    sql: `
+      CREATE TABLE narrative_projects (
+        narrative_project_id TEXT PRIMARY KEY NOT NULL,
+        project_id TEXT NOT NULL UNIQUE REFERENCES project_metadata(project_id),
+        mode TEXT NOT NULL CHECK (mode IN ('original', 'adaptation')),
+        target_canon_scope_id TEXT NOT NULL UNIQUE,
+        current_story_design_version_id TEXT NOT NULL UNIQUE,
+        current_story_baseline_id TEXT NOT NULL UNIQUE,
+        main_branch_id TEXT NOT NULL UNIQUE,
+        ontology_version_key TEXT NOT NULL CHECK (ontology_version_key = 'core:narrative:v1'),
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (target_canon_scope_id) REFERENCES canon_scopes(canon_scope_id)
+          DEFERRABLE INITIALLY DEFERRED,
+        FOREIGN KEY (current_story_design_version_id)
+          REFERENCES story_design_versions(story_design_version_id)
+          DEFERRABLE INITIALLY DEFERRED,
+        FOREIGN KEY (current_story_baseline_id) REFERENCES story_baselines(story_baseline_id)
+          DEFERRABLE INITIALLY DEFERRED
+      );
+
+      CREATE TABLE canon_scopes (
+        canon_scope_id TEXT PRIMARY KEY NOT NULL,
+        narrative_project_id TEXT NOT NULL REFERENCES narrative_projects(narrative_project_id),
+        kind TEXT NOT NULL CHECK (kind IN ('source', 'target')),
+        label TEXT NOT NULL CHECK (length(label) BETWEEN 1 AND 120),
+        created_at TEXT NOT NULL
+      );
+
+      CREATE UNIQUE INDEX canon_scopes_target_idx
+        ON canon_scopes(narrative_project_id) WHERE kind = 'target';
+
+      CREATE TABLE story_design_versions (
+        story_design_version_id TEXT PRIMARY KEY NOT NULL,
+        narrative_project_id TEXT NOT NULL REFERENCES narrative_projects(narrative_project_id),
+        version INTEGER NOT NULL CHECK (version >= 1),
+        title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 120),
+        logline TEXT NOT NULL CHECK (length(logline) BETWEEN 1 AND 500),
+        created_by TEXT NOT NULL CHECK (created_by = 'user'),
+        created_at TEXT NOT NULL,
+        UNIQUE (narrative_project_id, version)
+      );
+
+      CREATE TABLE story_baselines (
+        story_baseline_id TEXT PRIMARY KEY NOT NULL,
+        narrative_project_id TEXT NOT NULL REFERENCES narrative_projects(narrative_project_id),
+        canon_scope_id TEXT NOT NULL REFERENCES canon_scopes(canon_scope_id),
+        story_design_version_id TEXT NOT NULL REFERENCES story_design_versions(story_design_version_id),
+        version INTEGER NOT NULL CHECK (version >= 1),
+        main_branch_id TEXT NOT NULL,
+        ontology_version_key TEXT NOT NULL CHECK (ontology_version_key = 'core:narrative:v1'),
+        created_at TEXT NOT NULL,
+        UNIQUE (narrative_project_id, version)
+      );
+
+      CREATE TABLE source_works (
+        source_work_id TEXT PRIMARY KEY NOT NULL,
+        narrative_project_id TEXT NOT NULL REFERENCES narrative_projects(narrative_project_id),
+        canon_scope_id TEXT NOT NULL UNIQUE REFERENCES canon_scopes(canon_scope_id),
+        title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 120),
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE source_document_versions (
+        source_document_version_id TEXT PRIMARY KEY NOT NULL,
+        source_work_id TEXT NOT NULL REFERENCES source_works(source_work_id),
+        canon_scope_id TEXT NOT NULL REFERENCES canon_scopes(canon_scope_id),
+        version INTEGER NOT NULL CHECK (version >= 1),
+        parent_version_id TEXT REFERENCES source_document_versions(source_document_version_id),
+        source_document_type TEXT NOT NULL CHECK (source_document_type IN ('novel', 'screenplay', 'reference')),
+        title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 120),
+        artifact_id TEXT NOT NULL,
+        artifact_store_id TEXT NOT NULL,
+        artifact_sha256 TEXT NOT NULL CHECK (length(artifact_sha256) = 64),
+        artifact_byte_size INTEGER NOT NULL CHECK (artifact_byte_size BETWEEN 1 AND 67108864),
+        artifact_media_type TEXT NOT NULL CHECK (artifact_media_type IN ('application/pdf', 'text/markdown', 'text/plain')),
+        artifact_display_name TEXT NOT NULL CHECK (length(artifact_display_name) BETWEEN 1 AND 255),
+        created_by TEXT NOT NULL CHECK (created_by = 'user'),
+        created_at TEXT NOT NULL,
+        UNIQUE (source_work_id, version)
+      );
+
+      CREATE TABLE narrative_realizations (
+        narrative_realization_id TEXT PRIMARY KEY NOT NULL,
+        narrative_project_id TEXT NOT NULL REFERENCES narrative_projects(narrative_project_id),
+        canon_scope_id TEXT NOT NULL REFERENCES canon_scopes(canon_scope_id),
+        realization_type TEXT NOT NULL CHECK (realization_type IN ('screenplay', 'prose')),
+        title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 120),
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE narrative_realization_versions (
+        narrative_realization_version_id TEXT PRIMARY KEY NOT NULL,
+        narrative_realization_id TEXT NOT NULL REFERENCES narrative_realizations(narrative_realization_id),
+        canon_scope_id TEXT NOT NULL REFERENCES canon_scopes(canon_scope_id),
+        story_baseline_id TEXT NOT NULL REFERENCES story_baselines(story_baseline_id),
+        version INTEGER NOT NULL CHECK (version >= 1),
+        parent_version_id TEXT REFERENCES narrative_realization_versions(narrative_realization_version_id),
+        artifact_id TEXT NOT NULL,
+        artifact_store_id TEXT NOT NULL,
+        artifact_sha256 TEXT NOT NULL CHECK (length(artifact_sha256) = 64),
+        artifact_byte_size INTEGER NOT NULL CHECK (artifact_byte_size BETWEEN 1 AND 67108864),
+        artifact_media_type TEXT NOT NULL CHECK (artifact_media_type IN ('application/pdf', 'text/markdown', 'text/plain')),
+        artifact_display_name TEXT NOT NULL CHECK (length(artifact_display_name) BETWEEN 1 AND 255),
+        created_by TEXT NOT NULL CHECK (created_by = 'user'),
+        created_at TEXT NOT NULL,
+        UNIQUE (narrative_realization_id, version)
+      );
+
+      CREATE TABLE narrative_commands (
+        idempotency_key TEXT PRIMARY KEY NOT NULL,
+        narrative_project_id TEXT NOT NULL REFERENCES narrative_projects(narrative_project_id),
+        operation TEXT NOT NULL CHECK (operation IN ('initialize', 'registerSourceDocument', 'registerTargetRealization')),
+        intent_fingerprint TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE narrative_audit_log (
+        audit_id TEXT PRIMARY KEY NOT NULL,
+        project_id TEXT NOT NULL REFERENCES project_metadata(project_id),
+        narrative_project_id TEXT NOT NULL REFERENCES narrative_projects(narrative_project_id),
+        event_type TEXT NOT NULL CHECK (event_type IN ('NarrativeInitialized', 'SourceDocumentRegistered', 'TargetRealizationRegistered')),
+        occurred_at TEXT NOT NULL,
+        payload_json TEXT NOT NULL
+      );
+
+      CREATE TABLE narrative_outbox (
+        event_id TEXT PRIMARY KEY NOT NULL,
+        project_id TEXT NOT NULL REFERENCES project_metadata(project_id),
+        narrative_project_id TEXT NOT NULL REFERENCES narrative_projects(narrative_project_id),
+        event_type TEXT NOT NULL CHECK (event_type IN ('NarrativeInitialized', 'SourceDocumentRegistered', 'TargetRealizationRegistered')),
+        occurred_at TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        published_at TEXT
+      );
+
+      CREATE INDEX narrative_outbox_unpublished_idx
+        ON narrative_outbox(published_at, occurred_at);
+      CREATE INDEX source_document_versions_created_idx
+        ON source_document_versions(created_at DESC, source_document_version_id);
+      CREATE INDEX narrative_realization_versions_created_idx
+        ON narrative_realization_versions(created_at DESC, narrative_realization_version_id);
+    `,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
 export const PROJECT_SETTINGS_MIGRATION_ID = '0002_project_setting_snapshots';
 export const PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID = '0003_project_setting_snapshot_ownership';
 export const PROJECT_ARTIFACT_STORE_MIGRATION_ID = '0004_project_artifact_store';
+export const PROJECT_FORMAT_NEUTRAL_NARRATIVE_MIGRATION_ID =
+  '0005_project_format_neutral_narrative';
 
 export function migrateWorkspaceDatabase(database: Database.Database): void {
   applyMigrations(database, WORKSPACE_MIGRATIONS);

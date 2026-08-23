@@ -205,6 +205,17 @@ describe('Workspace/Project persistence', () => {
     const projectDatabase = new Database(projectDatabasePath);
     try {
       projectDatabase.exec(`
+        DROP TABLE narrative_outbox;
+        DROP TABLE narrative_audit_log;
+        DROP TABLE narrative_commands;
+        DROP TABLE narrative_realization_versions;
+        DROP TABLE narrative_realizations;
+        DROP TABLE source_document_versions;
+        DROP TABLE source_works;
+        DROP TABLE story_baselines;
+        DROP TABLE story_design_versions;
+        DROP TABLE canon_scopes;
+        DROP TABLE narrative_projects;
         DROP TABLE artifact_outbox;
         DROP TABLE artifact_audit_log;
         DROP TABLE artifact_mutations;
@@ -215,7 +226,8 @@ describe('Workspace/Project persistence', () => {
         DELETE FROM schema_migrations WHERE migration_id IN (
           '0002_project_setting_snapshots',
           '0003_project_setting_snapshot_ownership',
-          '0004_project_artifact_store'
+          '0004_project_artifact_store',
+          '0005_project_format_neutral_narrative'
         );
       `);
     } finally {
@@ -378,6 +390,17 @@ describe('Workspace/Project persistence', () => {
     const database = new Database(projectDatabasePath);
     try {
       database.exec(`
+        DROP TABLE narrative_outbox;
+        DROP TABLE narrative_audit_log;
+        DROP TABLE narrative_commands;
+        DROP TABLE narrative_realization_versions;
+        DROP TABLE narrative_realizations;
+        DROP TABLE source_document_versions;
+        DROP TABLE source_works;
+        DROP TABLE story_baselines;
+        DROP TABLE story_design_versions;
+        DROP TABLE canon_scopes;
+        DROP TABLE narrative_projects;
         DROP TABLE artifact_outbox;
         DROP TABLE artifact_audit_log;
         DROP TABLE artifact_mutations;
@@ -393,7 +416,8 @@ describe('Workspace/Project persistence', () => {
         DELETE FROM schema_migrations
         WHERE migration_id IN (
           '0003_project_setting_snapshot_ownership',
-          '0004_project_artifact_store'
+          '0004_project_artifact_store',
+          '0005_project_format_neutral_narrative'
         );
       `);
       database

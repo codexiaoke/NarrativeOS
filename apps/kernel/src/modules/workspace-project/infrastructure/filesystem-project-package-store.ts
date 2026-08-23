@@ -14,6 +14,7 @@ import {
 import type { ProjectPackageStore } from '../application/ports';
 import {
   PROJECT_ARTIFACT_STORE_MIGRATION_ID,
+  PROJECT_FORMAT_NEUTRAL_NARRATIVE_MIGRATION_ID,
   PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID,
   hasAppliedMigration,
   migrateProjectDatabase,
@@ -342,6 +343,10 @@ async function validatePackageAtPath(
 
     if (!hasAppliedMigration(database, PROJECT_ARTIFACT_STORE_MIGRATION_ID)) {
       throw new Error('Project database requires an Artifact Store migration.');
+    }
+
+    if (!hasAppliedMigration(database, PROJECT_FORMAT_NEUTRAL_NARRATIVE_MIGRATION_ID)) {
+      throw new Error('Project database requires a Narrative migration.');
     }
 
     return readProjectSnapshot(database, project.projectId);

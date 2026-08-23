@@ -9,6 +9,16 @@ import {
   artifactTrashResponseSchema,
 } from './artifact';
 import {
+  narrativeGetOverviewRequestSchema,
+  narrativeGetOverviewResponseSchema,
+  narrativeInitializeRequestSchema,
+  narrativeInitializeResponseSchema,
+  narrativeRegisterSourceDocumentRequestSchema,
+  narrativeRegisterSourceDocumentResponseSchema,
+  narrativeRegisterTargetRealizationRequestSchema,
+  narrativeRegisterTargetRealizationResponseSchema,
+} from './narrative';
+import {
   projectCreateRequestSchema,
   projectCreateResponseSchema,
   projectListRequestSchema,
@@ -27,6 +37,10 @@ export const kernelRequestSchema = z.union([
   artifactListRequestSchema,
   artifactTrashRequestSchema,
   artifactRestoreRequestSchema,
+  narrativeInitializeRequestSchema,
+  narrativeGetOverviewRequestSchema,
+  narrativeRegisterSourceDocumentRequestSchema,
+  narrativeRegisterTargetRealizationRequestSchema,
 ]);
 
 export const kernelResponseSchema = z.union([
@@ -37,6 +51,10 @@ export const kernelResponseSchema = z.union([
   artifactListResponseSchema,
   artifactTrashResponseSchema,
   artifactRestoreResponseSchema,
+  narrativeInitializeResponseSchema,
+  narrativeGetOverviewResponseSchema,
+  narrativeRegisterSourceDocumentResponseSchema,
+  narrativeRegisterTargetRealizationResponseSchema,
 ]);
 
 export type KernelRequest = z.infer<typeof kernelRequestSchema>;

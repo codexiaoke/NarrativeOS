@@ -5,6 +5,10 @@ import {
   ARTIFACT_LIST_OPERATION,
   ARTIFACT_RESTORE_OPERATION,
   ARTIFACT_TRASH_OPERATION,
+  NARRATIVE_GET_OVERVIEW_OPERATION,
+  NARRATIVE_INITIALIZE_OPERATION,
+  NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION,
+  NARRATIVE_REGISTER_TARGET_REALIZATION_OPERATION,
   PROJECT_CREATE_OPERATION,
   PROJECT_LIST_OPERATION,
   PROJECT_OPEN_OPERATION,
@@ -13,6 +17,10 @@ import {
   artifactListRequestSchema,
   artifactRestoreRequestSchema,
   artifactTrashRequestSchema,
+  narrativeGetOverviewRequestSchema,
+  narrativeInitializeRequestSchema,
+  narrativeRegisterSourceDocumentRequestSchema,
+  narrativeRegisterTargetRealizationRequestSchema,
   projectCreateRequestSchema,
   projectListRequestSchema,
   projectOpenRequestSchema,
@@ -30,6 +38,7 @@ import type { Logger } from '@narrativeos/diagnostics';
 
 import { createWorkspaceProjectService, WorkspaceProjectError } from './modules/workspace-project';
 import { ArtifactError, createArtifactService } from './modules/artifact';
+import { NarrativeError, createNarrativeService } from './modules/narrative';
 
 export interface KernelService {
   close(): Promise<void>;
@@ -49,6 +58,11 @@ export async function createKernelService(options: {
     workspaceRoot: options.workspaceRoot,
   });
   const artifacts = await createArtifactService({
+    logger: options.logger,
+    projectScopes: workspaceProjects,
+  });
+  const narrative = createNarrativeService({
+    artifacts,
     logger: options.logger,
     projectScopes: workspaceProjects,
   });
@@ -80,6 +94,22 @@ export async function createKernelService(options: {
   commandBus.register(ARTIFACT_RESTORE_OPERATION, async (payload) => {
     const input = artifactRestoreRequestSchema.shape.payload.parse(payload);
     return artifacts.restoreArtifact(input);
+  });
+  commandBus.register(NARRATIVE_INITIALIZE_OPERATION, async (payload) => {
+    const input = narrativeInitializeRequestSchema.shape.payload.parse(payload);
+    return narrative.initialize(input);
+  });
+  queryBus.register(NARRATIVE_GET_OVERVIEW_OPERATION, async (payload) => {
+    const input = narrativeGetOverviewRequestSchema.shape.payload.parse(payload);
+    return narrative.getOverview(input.projectId);
+  });
+  commandBus.register(NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION, async (payload) => {
+    const input = narrativeRegisterSourceDocumentRequestSchema.shape.payload.parse(payload);
+    return narrative.registerSourceDocument(input);
+  });
+  commandBus.register(NARRATIVE_REGISTER_TARGET_REALIZATION_OPERATION, async (payload) => {
+    const input = narrativeRegisterTargetRealizationRequestSchema.shape.payload.parse(payload);
+    return narrative.registerTargetRealization(input);
   });
   queryBus.register(SYSTEM_GET_HEALTH_OPERATION, () =>
     systemHealthResultSchema.parse({
@@ -145,7 +175,11 @@ async function handleRequest(
 }
 
 function mapProtocolError(error: unknown, traceId: string): ProtocolError {
-  if (error instanceof WorkspaceProjectError || error instanceof ArtifactError) {
+  if (
+    error instanceof WorkspaceProjectError ||
+    error instanceof ArtifactError ||
+    error instanceof NarrativeError
+  ) {
     return {
       code: error.code,
       message: error.message,
@@ -167,6 +201,9 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === ARTIFACT_IMPORT_OPERATION ||
     operation === ARTIFACT_RESTORE_OPERATION ||
     operation === ARTIFACT_TRASH_OPERATION ||
-    operation === PROJECT_CREATE_OPERATION
+    operation === PROJECT_CREATE_OPERATION ||
+    operation === NARRATIVE_INITIALIZE_OPERATION ||
+    operation === NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION ||
+    operation === NARRATIVE_REGISTER_TARGET_REALIZATION_OPERATION
   );
 }

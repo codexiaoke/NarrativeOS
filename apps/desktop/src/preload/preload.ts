@@ -6,6 +6,10 @@ import {
   ARTIFACT_RESTORE_CHANNEL,
   ARTIFACT_SELECT_FILE_CHANNEL,
   ARTIFACT_TRASH_CHANNEL,
+  NARRATIVE_GET_OVERVIEW_CHANNEL,
+  NARRATIVE_INITIALIZE_CHANNEL,
+  NARRATIVE_REGISTER_SOURCE_DOCUMENT_CHANNEL,
+  NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL,
   artifactImportIpcPayloadSchema,
   artifactImportResponseSchema,
   artifactListRequestSchema,
@@ -15,6 +19,14 @@ import {
   artifactSelectFileResponseSchema,
   artifactTrashRequestSchema,
   artifactTrashResponseSchema,
+  narrativeGetOverviewRequestSchema,
+  narrativeGetOverviewResponseSchema,
+  narrativeInitializeRequestSchema,
+  narrativeInitializeResponseSchema,
+  narrativeRegisterSourceDocumentRequestSchema,
+  narrativeRegisterSourceDocumentResponseSchema,
+  narrativeRegisterTargetRealizationRequestSchema,
+  narrativeRegisterTargetRealizationResponseSchema,
   PROJECT_CREATE_CHANNEL,
   PROJECT_LIST_CHANNEL,
   PROJECT_OPEN_CHANNEL,
@@ -29,6 +41,10 @@ import {
   type ArtifactListState,
   type ArtifactRecord,
   type FileGrant,
+  type NarrativeInitializeRequest,
+  type NarrativeOverview,
+  type NarrativeRegisterSourceDocumentRequest,
+  type NarrativeRegisterTargetRealizationRequest,
   type ProjectCreateRequest,
   type ProjectDetails,
   type ProjectSummary,
@@ -42,6 +58,16 @@ export interface NarrativeOSBridge {
     restore(projectId: string, artifactId: string, idempotencyKey: string): Promise<ArtifactRecord>;
     selectFile(): Promise<FileGrant | undefined>;
     trash(projectId: string, artifactId: string, idempotencyKey: string): Promise<ArtifactRecord>;
+  };
+  readonly narrative: {
+    getOverview(projectId: string): Promise<NarrativeOverview | null>;
+    initialize(input: NarrativeInitializeRequest['payload']): Promise<NarrativeOverview>;
+    registerSourceDocument(
+      input: NarrativeRegisterSourceDocumentRequest['payload'],
+    ): Promise<NarrativeOverview>;
+    registerTargetRealization(
+      input: NarrativeRegisterTargetRealizationRequest['payload'],
+    ): Promise<NarrativeOverview>;
   };
   readonly projects: {
     create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;
@@ -117,6 +143,51 @@ const bridge: NarrativeOSBridge = Object.freeze({
       });
       const rawResponse: unknown = await ipcRenderer.invoke(ARTIFACT_TRASH_CHANNEL, payload);
       const response = artifactTrashResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+  }),
+  narrative: Object.freeze({
+    getOverview: async (projectId: string): Promise<NarrativeOverview | null> => {
+      const payload = narrativeGetOverviewRequestSchema.shape.payload.parse({ projectId });
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_GET_OVERVIEW_CHANNEL,
+        payload,
+      );
+      const response = narrativeGetOverviewResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    initialize: async (
+      input: NarrativeInitializeRequest['payload'],
+    ): Promise<NarrativeOverview> => {
+      const payload = narrativeInitializeRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(NARRATIVE_INITIALIZE_CHANNEL, payload);
+      const response = narrativeInitializeResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    registerSourceDocument: async (
+      input: NarrativeRegisterSourceDocumentRequest['payload'],
+    ): Promise<NarrativeOverview> => {
+      const payload = narrativeRegisterSourceDocumentRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_REGISTER_SOURCE_DOCUMENT_CHANNEL,
+        payload,
+      );
+      const response = narrativeRegisterSourceDocumentResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    registerTargetRealization: async (
+      input: NarrativeRegisterTargetRealizationRequest['payload'],
+    ): Promise<NarrativeOverview> => {
+      const payload = narrativeRegisterTargetRealizationRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL,
+        payload,
+      );
+      const response = narrativeRegisterTargetRealizationResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },

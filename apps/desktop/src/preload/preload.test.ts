@@ -4,11 +4,15 @@ import {
   ARTIFACT_RESTORE_CHANNEL,
   ARTIFACT_SELECT_FILE_CHANNEL,
   ARTIFACT_TRASH_CHANNEL,
+  NARRATIVE_GET_OVERVIEW_CHANNEL,
+  NARRATIVE_INITIALIZE_CHANNEL,
+  NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL,
   PROTOCOL_VERSION,
   PROJECT_CREATE_CHANNEL,
   PROJECT_LIST_CHANNEL,
   PROJECT_OPEN_CHANNEL,
   type ArtifactRecord,
+  type NarrativeOverview,
   type ProjectBaseline,
   type ProjectDetails,
   type ProjectSummary,
@@ -66,6 +70,37 @@ const artifact: ArtifactRecord = {
   state: 'active',
   storeId: `project:${project.projectId}`,
   trashedAt: null,
+};
+const narrativeOverview: NarrativeOverview = {
+  currentStoryBaseline: {
+    canonScopeId: '9f0973b2-2c37-4d37-b5fc-b76fdc358a9f',
+    createdAt: '2026-08-23T10:00:00.000Z',
+    mainBranchId: '2bfd24c9-7ef8-4865-9a25-41959c614077',
+    ontologyVersionKey: 'core:narrative:v1',
+    storyBaselineId: '5e513641-4cca-4e5b-baba-865908046714',
+    storyDesignVersionId: '8dcc55f0-b6e3-47cf-9a44-c8417b92d59d',
+    version: 1,
+  },
+  currentStoryDesign: {
+    createdAt: '2026-08-23T10:00:00.000Z',
+    createdBy: 'user',
+    logline: '失忆的航海家寻找真相。',
+    storyDesignVersionId: '8dcc55f0-b6e3-47cf-9a44-c8417b92d59d',
+    title: '逆风之海',
+    version: 1,
+  },
+  initializedAt: '2026-08-23T10:00:00.000Z',
+  mode: 'original',
+  narrativeProjectId: 'f14806ad-f17d-4384-ae18-312a6b537aa3',
+  projectId: project.projectId,
+  realizations: [],
+  sourceCanons: [],
+  sources: [],
+  targetCanon: {
+    canonScopeId: '9f0973b2-2c37-4d37-b5fc-b76fdc358a9f',
+    kind: 'target',
+    label: '目标正典',
+  },
 };
 
 let bridge: NarrativeOSBridge;
@@ -159,6 +194,42 @@ describe('NarrativeOS preload project bridge', () => {
       bridge.artifacts.restore(project.projectId, artifact.artifactId, idempotencyKey),
     ).resolves.toEqual(artifact);
     expect('invoke' in bridge.artifacts).toBe(false);
+  });
+
+  it('exposes fixed Narrative capabilities with strict pathless DTOs', async () => {
+    electron.invoke.mockImplementation(async (channel: string) => {
+      if (channel === NARRATIVE_GET_OVERVIEW_CHANNEL)
+        return successResponse('narrative.getOverview', narrativeOverview);
+      if (channel === NARRATIVE_INITIALIZE_CHANNEL)
+        return successResponse('narrative.initialize', narrativeOverview);
+      if (channel === NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL)
+        return successResponse('narrative.registerTargetRealization', narrativeOverview);
+      throw new Error('Unexpected channel');
+    });
+
+    await expect(bridge.narrative.getOverview(project.projectId)).resolves.toEqual(
+      narrativeOverview,
+    );
+    await expect(
+      bridge.narrative.initialize({
+        idempotencyKey,
+        logline: narrativeOverview.currentStoryDesign.logline,
+        mode: 'original',
+        projectId: project.projectId,
+        title: narrativeOverview.currentStoryDesign.title,
+      }),
+    ).resolves.toEqual(narrativeOverview);
+    await expect(
+      bridge.narrative.registerTargetRealization({
+        artifactId: artifact.artifactId,
+        idempotencyKey,
+        projectId: project.projectId,
+        realizationType: 'screenplay',
+        title: '剧本第一稿',
+      }),
+    ).resolves.toEqual(narrativeOverview);
+    expect(JSON.stringify(bridge)).not.toContain('sourcePath');
+    expect('invoke' in bridge.narrative).toBe(false);
   });
 
   it('rejects invalid renderer input before it reaches IPC', async () => {

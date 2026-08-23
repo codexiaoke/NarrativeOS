@@ -8,6 +8,7 @@ import type Database from 'better-sqlite3';
 import type { ProjectRecord } from '../domain/project';
 import {
   PROJECT_ARTIFACT_STORE_MIGRATION_ID,
+  PROJECT_FORMAT_NEUTRAL_NARRATIVE_MIGRATION_ID,
   PROJECT_SETTINGS_MIGRATION_ID,
   PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID,
   WORKSPACE_CREATION_INTENTS_MIGRATION_ID,
@@ -96,7 +97,9 @@ export async function backupProjectDatabaseBeforeMigrations(
       ? PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID
       : !hasAppliedMigration(database, PROJECT_ARTIFACT_STORE_MIGRATION_ID)
         ? PROJECT_ARTIFACT_STORE_MIGRATION_ID
-        : undefined;
+        : !hasAppliedMigration(database, PROJECT_FORMAT_NEUTRAL_NARRATIVE_MIGRATION_ID)
+          ? PROJECT_FORMAT_NEUTRAL_NARRATIVE_MIGRATION_ID
+          : undefined;
 
   if (beforeMigrationId === undefined) {
     return;

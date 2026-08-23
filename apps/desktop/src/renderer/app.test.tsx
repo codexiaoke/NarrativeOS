@@ -3,6 +3,7 @@
 import {
   PROTOCOL_VERSION,
   type ArtifactRecord,
+  type NarrativeOverview,
   type ProjectBaseline,
   type ProjectCreateRequest,
   type ProjectDetails,
@@ -55,6 +56,37 @@ const artifact: ArtifactRecord = {
   state: 'active',
   storeId: `project:${project.projectId}`,
   trashedAt: null,
+};
+const narrativeOverview: NarrativeOverview = {
+  currentStoryBaseline: {
+    canonScopeId: '9f0973b2-2c37-4d37-b5fc-b76fdc358a9f',
+    createdAt: '2026-08-23T10:00:00.000Z',
+    mainBranchId: '2bfd24c9-7ef8-4865-9a25-41959c614077',
+    ontologyVersionKey: 'core:narrative:v1',
+    storyBaselineId: '5e513641-4cca-4e5b-baba-865908046714',
+    storyDesignVersionId: '8dcc55f0-b6e3-47cf-9a44-c8417b92d59d',
+    version: 1,
+  },
+  currentStoryDesign: {
+    createdAt: '2026-08-23T10:00:00.000Z',
+    createdBy: 'user',
+    logline: '失忆的航海家寻找真相。',
+    storyDesignVersionId: '8dcc55f0-b6e3-47cf-9a44-c8417b92d59d',
+    title: '逆风之海',
+    version: 1,
+  },
+  initializedAt: '2026-08-23T10:00:00.000Z',
+  mode: 'original',
+  narrativeProjectId: 'f14806ad-f17d-4384-ae18-312a6b537aa3',
+  projectId: project.projectId,
+  realizations: [],
+  sourceCanons: [],
+  sources: [],
+  targetCanon: {
+    canonScopeId: '9f0973b2-2c37-4d37-b5fc-b76fdc358a9f',
+    kind: 'target',
+    label: '目标正典',
+  },
 };
 
 afterEach(() => {
@@ -216,6 +248,68 @@ describe('App', () => {
     expect(await screen.findByRole('region', { name: '项目素材' })).toBeTruthy();
   });
 
+  it('initializes a Narrative and registers an original target realization', async () => {
+    const bridge = installBridge({ projects: [project] });
+    bridge.artifacts.list.mockResolvedValue([artifact]);
+    bridge.narrative.initialize.mockResolvedValue(narrativeOverview);
+    bridge.narrative.registerTargetRealization.mockImplementation(async (input) => ({
+      ...narrativeOverview,
+      realizations: [
+        {
+          artifact: {
+            artifactId: artifact.artifactId,
+            byteSize: artifact.byteSize,
+            displayName: artifact.displayName,
+            mediaType: artifact.mediaType,
+            sha256: artifact.sha256,
+            storeId: artifact.storeId,
+          },
+          canonScopeId: narrativeOverview.targetCanon.canonScopeId,
+          createdAt: '2026-08-23T10:05:00.000Z',
+          createdBy: 'user',
+          narrativeRealizationId: '97690a92-dcc8-44e9-9af8-690a1c12744a',
+          narrativeRealizationVersionId: '7c7d704d-35c6-474b-b9b2-f2d09fccde8c',
+          parentVersionId: null,
+          realizationType: input.realizationType,
+          storyBaselineId: narrativeOverview.currentStoryBaseline.storyBaselineId,
+          title: input.title,
+          version: 1,
+        },
+      ],
+    }));
+    render(<App />);
+    await screen.findByRole('heading', { level: 2, name: project.name });
+    fireEvent.click(screen.getByRole('button', { name: '故事与剧本' }));
+
+    expect(await screen.findByRole('heading', { name: '故事与剧本' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('故事标题'), { target: { value: '逆风之海' } });
+    fireEvent.change(screen.getByLabelText('一句话设计'), {
+      target: { value: narrativeOverview.currentStoryDesign.logline },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '建立故事基线' }));
+
+    expect(await screen.findByRole('heading', { name: '逆风之海' })).toBeTruthy();
+    expect(screen.getByText('实现版本归属目标正典')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('版本标题'), { target: { value: '剧本第一稿' } });
+    fireEvent.click(screen.getByRole('button', { name: '登记不可变版本' }));
+
+    expect(await screen.findByText('剧本第一稿')).toBeTruthy();
+    expect(bridge.narrative.initialize).toHaveBeenCalledWith({
+      idempotencyKey: expect.any(String),
+      logline: narrativeOverview.currentStoryDesign.logline,
+      mode: 'original',
+      projectId: project.projectId,
+      title: '逆风之海',
+    });
+    expect(bridge.narrative.registerTargetRealization).toHaveBeenCalledWith({
+      artifactId: artifact.artifactId,
+      idempotencyKey: expect.any(String),
+      projectId: project.projectId,
+      realizationType: 'screenplay',
+      title: '剧本第一稿',
+    });
+  });
+
   it('shows creating while project storage initialization is pending', async () => {
     const bridge = installBridge({ projects: [] });
     bridge.projects.create.mockReturnValue(new Promise(() => undefined));
@@ -319,6 +413,12 @@ function installBridge(options: {
       trashedAt: '2026-08-23T10:03:00.000Z',
     }),
   };
+  const narrative = {
+    getOverview: vi.fn().mockResolvedValue(null),
+    initialize: vi.fn(),
+    registerSourceDocument: vi.fn(),
+    registerTargetRealization: vi.fn(),
+  };
 
   projects.create.mockResolvedValue(projectDetails);
 
@@ -330,6 +430,7 @@ function installBridge(options: {
     configurable: true,
     value: {
       artifacts,
+      narrative,
       projects,
       system: {
         getHealth: vi.fn().mockImplementation(() => {
@@ -352,5 +453,5 @@ function installBridge(options: {
     },
   });
 
-  return { artifacts, projects };
+  return { artifacts, narrative, projects };
 }

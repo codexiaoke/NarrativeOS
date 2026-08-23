@@ -26,6 +26,7 @@ import {
   rightsLabels,
 } from '../features/projects/project-presentation';
 import { ArtifactWorkspace } from '../features/artifacts/artifact-workspace';
+import { NarrativeWorkspace } from '../features/narrative/narrative-workspace';
 import type { ProjectWorkspaceState } from '../features/projects/project-state';
 import { ProjectWorkspace } from '../features/projects/project-workspace';
 import { ProjectSwitcher } from './project-switcher';
@@ -70,7 +71,7 @@ export function AppLayout({
   systemStatus,
 }: AppLayoutProps) {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
-  const [activeView, setActiveView] = useState<'artifacts' | 'overview'>('overview');
+  const [activeView, setActiveView] = useState<'artifacts' | 'narrative' | 'overview'>('overview');
   const currentProject = projectState.currentProject;
   const visibleProjectName = currentProject?.name ?? getProjectPlaceholder(projectState);
   const creating = projectState.phase === 'creating';
@@ -123,7 +124,8 @@ export function AppLayout({
                   const Icon = item.icon;
                   const isActive =
                     (item.id === 'overview' && visibleView === 'overview') ||
-                    (item.id === 'assets' && visibleView === 'artifacts');
+                    (item.id === 'assets' && visibleView === 'artifacts') ||
+                    (item.id === 'story' && visibleView === 'narrative');
 
                   return (
                     <button
@@ -131,10 +133,14 @@ export function AppLayout({
                       aria-current={isActive ? 'page' : undefined}
                       aria-label={item.accessibleLabel}
                       key={item.id}
-                      disabled={item.id === 'assets' && currentProject === undefined}
+                      disabled={
+                        (item.id === 'assets' || item.id === 'story') &&
+                        currentProject === undefined
+                      }
                       onClick={() => {
                         if (item.id === 'overview') setActiveView('overview');
                         if (item.id === 'assets') setActiveView('artifacts');
+                        if (item.id === 'story') setActiveView('narrative');
                       }}
                       type="button"
                     >
@@ -166,7 +172,12 @@ export function AppLayout({
             </div>
 
             <div className="workspace-actions">
-              <button className="secondary-button" type="button">
+              <button
+                className="secondary-button"
+                disabled={currentProject === undefined}
+                onClick={() => setActiveView('narrative')}
+                type="button"
+              >
                 导入剧本
               </button>
               <button
@@ -192,6 +203,11 @@ export function AppLayout({
             <main id="workspace-content" className="workspace-content" tabIndex={-1}>
               {visibleView === 'artifacts' && currentProject !== undefined ? (
                 <ArtifactWorkspace
+                  key={currentProject.projectId}
+                  projectId={currentProject.projectId}
+                />
+              ) : visibleView === 'narrative' && currentProject !== undefined ? (
+                <NarrativeWorkspace
                   key={currentProject.projectId}
                   projectId={currentProject.projectId}
                 />
