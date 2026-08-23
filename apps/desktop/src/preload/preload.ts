@@ -20,6 +20,9 @@ import {
   NARRATIVE_INITIALIZE_CHANNEL,
   NARRATIVE_ANALYZE_PLOT_PLAN_CHANNEL,
   NARRATIVE_PUBLISH_PLOT_PLAN_CHANNEL,
+  NARRATIVE_ANALYZE_STRUCTURED_SCRIPT_CHANNEL,
+  NARRATIVE_GET_STRUCTURED_SCRIPT_CHANNEL,
+  NARRATIVE_SAVE_STRUCTURED_SCRIPT_CHANNEL,
   NARRATIVE_REGISTER_SOURCE_DOCUMENT_CHANNEL,
   NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL,
   NARRATIVE_RECORD_STORY_EVENT_CHANNEL,
@@ -63,6 +66,12 @@ import {
   narrativeAnalyzePlotPlanResponseSchema,
   narrativePublishPlotPlanRequestSchema,
   narrativePublishPlotPlanResponseSchema,
+  narrativeAnalyzeStructuredScriptRequestSchema,
+  narrativeAnalyzeStructuredScriptResponseSchema,
+  narrativeGetStructuredScriptRequestSchema,
+  narrativeGetStructuredScriptResponseSchema,
+  narrativeSaveStructuredScriptRequestSchema,
+  narrativeSaveStructuredScriptResponseSchema,
   narrativeRegisterSourceDocumentRequestSchema,
   narrativeRegisterSourceDocumentResponseSchema,
   narrativeRegisterTargetRealizationRequestSchema,
@@ -109,6 +118,9 @@ import {
   type NarrativeSetAudienceDisclosureStateRequest,
   type NarrativeSetCharacterEpistemicStateRequest,
   type NarrativePublishPlotPlanRequest,
+  type NarrativeAnalyzeStructuredScriptRequest,
+  type NarrativeGetStructuredScriptRequest,
+  type NarrativeSaveStructuredScriptRequest,
   type NarrativeClassificationVersion,
   type ProjectCreateRequest,
   type ProjectDetails,
@@ -122,6 +134,9 @@ import {
   type PlotPlanAnalysis,
   type PlotPlanSnapshot,
   type PlotPlanVersion,
+  type StructuredScriptAnalysis,
+  type StructuredScriptCollection,
+  type StructuredScriptVersion,
 } from '@narrativeos/contracts';
 
 export interface NarrativeOSBridge {
@@ -161,6 +176,15 @@ export interface NarrativeOSBridge {
     initialize(input: NarrativeInitializeRequest['payload']): Promise<NarrativeOverview>;
     analyzePlotPlan(input: NarrativeAnalyzePlotPlanRequest['payload']): Promise<PlotPlanAnalysis>;
     publishPlotPlan(input: NarrativePublishPlotPlanRequest['payload']): Promise<PlotPlanVersion>;
+    analyzeStructuredScript(
+      input: NarrativeAnalyzeStructuredScriptRequest['payload'],
+    ): Promise<StructuredScriptAnalysis>;
+    getStructuredScript(
+      input: NarrativeGetStructuredScriptRequest['payload'],
+    ): Promise<StructuredScriptCollection>;
+    saveStructuredScript(
+      input: NarrativeSaveStructuredScriptRequest['payload'],
+    ): Promise<StructuredScriptVersion>;
     registerSourceDocument(
       input: NarrativeRegisterSourceDocumentRequest['payload'],
     ): Promise<NarrativeOverview>;
@@ -419,6 +443,42 @@ const bridge: NarrativeOSBridge = Object.freeze({
         payload,
       );
       const response = narrativePublishPlotPlanResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    analyzeStructuredScript: async (
+      input: NarrativeAnalyzeStructuredScriptRequest['payload'],
+    ): Promise<StructuredScriptAnalysis> => {
+      const payload = narrativeAnalyzeStructuredScriptRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_ANALYZE_STRUCTURED_SCRIPT_CHANNEL,
+        payload,
+      );
+      const response = narrativeAnalyzeStructuredScriptResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getStructuredScript: async (
+      input: NarrativeGetStructuredScriptRequest['payload'],
+    ): Promise<StructuredScriptCollection> => {
+      const payload = narrativeGetStructuredScriptRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_GET_STRUCTURED_SCRIPT_CHANNEL,
+        payload,
+      );
+      const response = narrativeGetStructuredScriptResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    saveStructuredScript: async (
+      input: NarrativeSaveStructuredScriptRequest['payload'],
+    ): Promise<StructuredScriptVersion> => {
+      const payload = narrativeSaveStructuredScriptRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_SAVE_STRUCTURED_SCRIPT_CHANNEL,
+        payload,
+      );
+      const response = narrativeSaveStructuredScriptResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },

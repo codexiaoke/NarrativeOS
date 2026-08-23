@@ -13,6 +13,7 @@ import {
   createNarrativeGetOntologyRequest,
   createNarrativeGetOverviewRequest,
   createNarrativeGetPlotPlanRequest,
+  createNarrativeGetStructuredScriptRequest,
   createNarrativeGetWorldStateRequest,
   createNarrativeInitializeRequest,
   createNarrativeRegisterTargetRealizationRequest,
@@ -20,7 +21,9 @@ import {
   createNarrativeSetAudienceDisclosureStateRequest,
   createNarrativeSetCharacterEpistemicStateRequest,
   createNarrativeAnalyzePlotPlanRequest,
+  createNarrativeAnalyzeStructuredScriptRequest,
   createNarrativePublishPlotPlanRequest,
+  createNarrativeSaveStructuredScriptRequest,
   createProjectCreateRequest,
   createProjectListRequest,
   createProjectOpenRequest,
@@ -33,6 +36,7 @@ import {
   narrativeGetOntologyResponseSchema,
   narrativeGetOverviewResponseSchema,
   narrativeGetPlotPlanResponseSchema,
+  narrativeGetStructuredScriptResponseSchema,
   narrativeAssertStoryFactResponseSchema,
   narrativeCreatePropositionResponseSchema,
   narrativeCreateStoryEntityResponseSchema,
@@ -43,11 +47,14 @@ import {
   narrativeSetAudienceDisclosureStateResponseSchema,
   narrativeSetCharacterEpistemicStateResponseSchema,
   narrativeAnalyzePlotPlanResponseSchema,
+  narrativeAnalyzeStructuredScriptResponseSchema,
   narrativePublishPlotPlanResponseSchema,
+  narrativeSaveStructuredScriptResponseSchema,
   narrativeRegisterTargetRealizationResponseSchema,
   narrativeSetClassificationResponseSchema,
   CORE_CREATIVE_VOCABULARY_RELEASE_ID,
   type PlotPlanDraft,
+  type StructuredScriptDraft,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import { createConsoleLogger } from '@narrativeos/diagnostics';
@@ -523,6 +530,69 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     throw new Error(realizationResponse.error.code);
   }
 
+  const screenplayRealization = realizationResponse.result.realizations.find(
+    (realization) => realization.artifact.artifactId === artifactResponse.result.artifactId,
+  );
+  if (screenplayRealization === undefined) {
+    throw new Error('Structured Script smoke realization was not registered.');
+  }
+  const sceneContract = plotPlanResponse.result.sceneContracts[0];
+  const beatContract = plotPlanResponse.result.beatContracts[0];
+  if (sceneContract === undefined || beatContract === undefined) {
+    throw new Error('Structured Script smoke requires a Plot Plan scene and beat.');
+  }
+  const structuredScriptResponse = narrativeSaveStructuredScriptResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativeSaveStructuredScriptRequest(randomUUID(), {
+        branchId: graphContext.mainBranchId,
+        canonScopeId: narrativeInitializeResponse.result.targetCanon.canonScopeId,
+        expectedCurrentStructuredScriptVersionId: null,
+        idempotencyKey: randomUUID(),
+        narrativeRealizationId: screenplayRealization.narrativeRealizationId,
+        plotPlanVersionId: plotPlanResponse.result.plotPlanVersionId,
+        projectId: projectResponse.result.projectId,
+        realityFrameId: graphContext.mainRealityFrameId,
+        reason: 'Packaged smoke test saves a typed Structured Script.',
+        script: createSmokeStructuredScript(
+          sceneContract.sceneContractId,
+          beatContract.beatContractId,
+          characterResponse.result.changedEntity.storyEntityId,
+          propositionId,
+        ),
+        storyBaselineId: disclosureResponse.result.baseline.storyBaselineId,
+      }),
+    ),
+  );
+  if (!structuredScriptResponse.ok) {
+    throw new Error(structuredScriptResponse.error.code);
+  }
+  const structuredScriptQueryResponse = narrativeGetStructuredScriptResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativeGetStructuredScriptRequest(randomUUID(), {
+        narrativeRealizationId: screenplayRealization.narrativeRealizationId,
+        projectId: projectResponse.result.projectId,
+        structuredScriptVersionId: null,
+      }),
+    ),
+  );
+  const structuredScriptAnalysisResponse = narrativeAnalyzeStructuredScriptResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativeAnalyzeStructuredScriptRequest(randomUUID(), {
+        projectId: projectResponse.result.projectId,
+        structuredScriptVersionId: structuredScriptResponse.result.structuredScriptVersionId,
+      }),
+    ),
+  );
+  if (
+    !structuredScriptQueryResponse.ok ||
+    !structuredScriptAnalysisResponse.ok ||
+    structuredScriptQueryResponse.result.items[0]?.structuredScriptVersionId !==
+      structuredScriptResponse.result.structuredScriptVersionId ||
+    structuredScriptAnalysisResponse.result.diagnostics.length !== 0
+  ) {
+    throw new Error('Structured Script smoke query or analysis failed.');
+  }
+
   const narrativeOverviewResponse = narrativeGetOverviewResponseSchema.parse(
     await runtime.client.request(
       createNarrativeGetOverviewRequest(randomUUID(), projectResponse.result.projectId),
@@ -591,10 +661,73 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     ontologyTypeCount: ontologyResponse.result.release.types.length,
     plotDiagnosticCount: plotAnalysisResponse.result.diagnostics.length,
     plotPlanVersion: plotPlanResponse.result.version,
+    structuredScriptDiagnosticCount: structuredScriptAnalysisResponse.result.diagnostics.length,
+    structuredScriptDialogueLineCount: structuredScriptResponse.result.dialogueLines.length,
+    structuredScriptVersion: structuredScriptResponse.result.version,
     projectCount: listResponse.result.items.length,
     protocolVersion: response.result.protocolVersion,
     status: response.result.status,
   });
+}
+
+function createSmokeStructuredScript(
+  sceneContractId: string,
+  beatContractId: string,
+  characterId: string,
+  propositionId: string,
+): StructuredScriptDraft {
+  const scriptSceneId = randomUUID();
+  const scriptBeatId = randomUUID();
+  return {
+    actionBlocks: [
+      {
+        order: 0,
+        referencedStoryEventIds: [],
+        scriptActionBlockId: randomUUID(),
+        scriptBeatId,
+        text: 'The character studies the location evidence and verifies its origin.',
+      },
+    ],
+    dialogueLines: [
+      {
+        communicatedPropositionIds: [propositionId],
+        deliveryIntent: 'State the verified discovery clearly.',
+        dialogueLineId: randomUUID(),
+        emotionalIntent: 'Accept the cost of knowing the truth.',
+        isVoiceOver: false,
+        language: 'en-US',
+        order: 1,
+        referencedStoryEventIds: [],
+        scriptBeatId,
+        speakerCharacterId: characterId,
+        targetDurationMilliseconds: 2_500,
+        text: 'The evidence is real. I have to act on it.',
+      },
+    ],
+    language: 'en-US',
+    scenes: [
+      {
+        entryText: 'The character enters with the false belief still intact.',
+        exitText: 'The evidence is verified and the old explanation is broken.',
+        heading: 'INT. EVIDENCE ROOM - NIGHT',
+        order: 0,
+        productionNotes: 'Keep one point of view.',
+        sceneContractId,
+        scriptSceneId,
+        summary: 'The character verifies evidence that contradicts the old belief.',
+      },
+    ],
+    scriptBeats: [
+      {
+        beatContractId,
+        order: 0,
+        realizationSummary: 'Verification turns doubt into actionable knowledge.',
+        scriptBeatId,
+        scriptSceneId,
+      },
+    ],
+    title: 'Smoke Structured Screenplay',
+  };
 }
 
 function createSmokePlotPlan(

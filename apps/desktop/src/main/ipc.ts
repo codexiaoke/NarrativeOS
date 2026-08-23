@@ -52,6 +52,10 @@ import {
   createNarrativeAnalyzePlotPlanRequest,
   createNarrativePlotErrorResponse,
   createNarrativePublishPlotPlanRequest,
+  createNarrativeAnalyzeStructuredScriptRequest,
+  createNarrativeGetStructuredScriptRequest,
+  createNarrativeSaveStructuredScriptRequest,
+  createNarrativeStructuredScriptErrorResponse,
   createNarrativeRegisterSourceDocumentRequest,
   createNarrativeRegisterTargetRealizationRequest,
   createNarrativeRecordStoryEventRequest,
@@ -84,6 +88,12 @@ import {
   NARRATIVE_ANALYZE_PLOT_PLAN_OPERATION,
   NARRATIVE_PUBLISH_PLOT_PLAN_CHANNEL,
   NARRATIVE_PUBLISH_PLOT_PLAN_OPERATION,
+  NARRATIVE_ANALYZE_STRUCTURED_SCRIPT_CHANNEL,
+  NARRATIVE_ANALYZE_STRUCTURED_SCRIPT_OPERATION,
+  NARRATIVE_GET_STRUCTURED_SCRIPT_CHANNEL,
+  NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
+  NARRATIVE_SAVE_STRUCTURED_SCRIPT_CHANNEL,
+  NARRATIVE_SAVE_STRUCTURED_SCRIPT_OPERATION,
   NARRATIVE_REGISTER_SOURCE_DOCUMENT_CHANNEL,
   NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION,
   NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL,
@@ -145,6 +155,12 @@ import {
   narrativeAnalyzePlotPlanResponseSchema,
   narrativePublishPlotPlanRequestSchema,
   narrativePublishPlotPlanResponseSchema,
+  narrativeAnalyzeStructuredScriptRequestSchema,
+  narrativeAnalyzeStructuredScriptResponseSchema,
+  narrativeGetStructuredScriptRequestSchema,
+  narrativeGetStructuredScriptResponseSchema,
+  narrativeSaveStructuredScriptRequestSchema,
+  narrativeSaveStructuredScriptResponseSchema,
   narrativeRegisterSourceDocumentRequestSchema,
   narrativeRegisterSourceDocumentResponseSchema,
   narrativeRegisterTargetRealizationRequestSchema,
@@ -174,6 +190,7 @@ import {
   type NarrativeGraphResponse,
   type NarrativeCognitionResponse,
   type NarrativePlotResponse,
+  type NarrativeStructuredScriptResponse,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
@@ -387,6 +404,45 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     operation: NARRATIVE_ANALYZE_PLOT_PLAN_OPERATION,
     payloadSchema: narrativeAnalyzePlotPlanRequestSchema.shape.payload,
     responseSchema: narrativeAnalyzePlotPlanResponseSchema,
+  });
+  registerNarrativeStructuredScriptHandler({
+    channel: NARRATIVE_SAVE_STRUCTURED_SCRIPT_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeSaveStructuredScriptRequest(
+        requestId,
+        narrativeSaveStructuredScriptRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_SAVE_STRUCTURED_SCRIPT_OPERATION,
+    payloadSchema: narrativeSaveStructuredScriptRequestSchema.shape.payload,
+    responseSchema: narrativeSaveStructuredScriptResponseSchema,
+  });
+  registerNarrativeStructuredScriptHandler({
+    channel: NARRATIVE_GET_STRUCTURED_SCRIPT_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeGetStructuredScriptRequest(
+        requestId,
+        narrativeGetStructuredScriptRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
+    payloadSchema: narrativeGetStructuredScriptRequestSchema.shape.payload,
+    responseSchema: narrativeGetStructuredScriptResponseSchema,
+  });
+  registerNarrativeStructuredScriptHandler({
+    channel: NARRATIVE_ANALYZE_STRUCTURED_SCRIPT_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeAnalyzeStructuredScriptRequest(
+        requestId,
+        narrativeAnalyzeStructuredScriptRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_ANALYZE_STRUCTURED_SCRIPT_OPERATION,
+    payloadSchema: narrativeAnalyzeStructuredScriptRequestSchema.shape.payload,
+    responseSchema: narrativeAnalyzeStructuredScriptResponseSchema,
   });
 
   ipcMain.handle(
@@ -760,6 +816,9 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     ipcMain.removeHandler(NARRATIVE_ANALYZE_PLOT_PLAN_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_GET_PLOT_PLAN_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_PUBLISH_PLOT_PLAN_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_ANALYZE_STRUCTURED_SCRIPT_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_GET_STRUCTURED_SCRIPT_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_SAVE_STRUCTURED_SCRIPT_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_REGISTER_SOURCE_DOCUMENT_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_RECORD_STORY_EVENT_CHANNEL);
@@ -771,6 +830,50 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     ipcMain.removeHandler(PROJECT_OPEN_CHANNEL);
     ipcMain.removeHandler(SYSTEM_GET_HEALTH_CHANNEL);
   };
+}
+
+function registerNarrativeStructuredScriptHandler(options: {
+  readonly channel: string;
+  readonly createRequest: (
+    requestId: string,
+    payload: unknown,
+  ) => Parameters<KernelClient['request']>[0];
+  readonly kernelClient: KernelClient;
+  readonly logger: Logger;
+  readonly operation:
+    | typeof NARRATIVE_ANALYZE_STRUCTURED_SCRIPT_OPERATION
+    | typeof NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION
+    | typeof NARRATIVE_SAVE_STRUCTURED_SCRIPT_OPERATION;
+  readonly payloadSchema: { safeParse(payload: unknown): { readonly success: boolean } };
+  readonly responseSchema: { parse(response: unknown): NarrativeStructuredScriptResponse };
+}): void {
+  ipcMain.handle(
+    options.channel,
+    async (_event, payload: unknown): Promise<NarrativeStructuredScriptResponse> => {
+      const requestId = randomUUID();
+      if (!options.payloadSchema.safeParse(payload).success) {
+        return createNarrativeStructuredScriptErrorResponse(
+          options.operation,
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await options.kernelClient.request(
+          options.createRequest(requestId, payload),
+        );
+        return options.responseSchema.parse(response);
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(options.logger, options.operation, protocolError, requestId);
+        return createNarrativeStructuredScriptErrorResponse(
+          options.operation,
+          requestId,
+          protocolError,
+        );
+      }
+    },
+  );
 }
 
 function registerNarrativePlotHandler(options: {

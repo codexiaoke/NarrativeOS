@@ -1,6 +1,29 @@
 import type Database from 'better-sqlite3';
 
+export function dropStructuredScriptSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_structured_scripts'",
+    )
+    .get();
+  if (present === undefined) return;
+  database.exec(`
+    DROP TABLE narrative_script_outbox;
+    DROP TABLE narrative_script_audit_log;
+    DROP TABLE narrative_script_commands;
+    DROP TABLE narrative_script_change_sets;
+    DROP TABLE narrative_dialogue_lines;
+    DROP TABLE narrative_script_action_blocks;
+    DROP TABLE narrative_script_beats;
+    DROP TABLE narrative_script_scenes;
+    DROP TABLE narrative_structured_script_versions;
+    DROP TABLE narrative_structured_scripts;
+    DELETE FROM schema_migrations WHERE migration_id = '0012_project_structured_script';
+  `);
+}
+
 export function dropPlotContractSchema(database: Database.Database): void {
+  dropStructuredScriptSchema(database);
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_plot_plans'",

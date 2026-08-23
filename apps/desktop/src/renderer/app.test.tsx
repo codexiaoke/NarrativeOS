@@ -611,9 +611,15 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: '故事与剧本' }));
     expect(await screen.findByRole('heading', { name: /Story Bible/u })).toBeTruthy();
     expect(await screen.findByRole('heading', { name: '剧情计划 · 戏剧义务' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: '结构化剧本工作台' })).toBeTruthy();
     expect(bridge.narrative.getPlotPlan).toHaveBeenCalledWith({
       plotPlanVersionId: null,
       projectId: project.projectId,
+    });
+    expect(bridge.narrative.getStructuredScript).toHaveBeenCalledWith({
+      narrativeRealizationId: null,
+      projectId: project.projectId,
+      structuredScriptVersionId: null,
     });
 
     fireEvent.change(screen.getByLabelText('名称'), { target: { value: '林舟' } });
@@ -795,6 +801,7 @@ function installBridge(options: {
   };
   const narrative = {
     analyzePlotPlan: vi.fn(),
+    analyzeStructuredScript: vi.fn(),
     assertStoryFact: vi.fn(),
     createProposition: vi.fn(),
     createStoryEntity: vi.fn(),
@@ -826,9 +833,15 @@ function installBridge(options: {
       projectId: project.projectId,
       state: 'not_initialized',
     }),
+    getStructuredScript: vi.fn().mockResolvedValue({
+      items: [],
+      projectId: project.projectId,
+      state: 'empty',
+    }),
     getWorldState: vi.fn().mockResolvedValue(emptyWorldState),
     initialize: vi.fn(),
     publishPlotPlan: vi.fn(),
+    saveStructuredScript: vi.fn(),
     registerSourceDocument: vi.fn(),
     registerTargetRealization: vi.fn(),
     recordStoryEvent: vi.fn(),

@@ -25,6 +25,9 @@ import type {
   NarrativeSetAudienceDisclosureStateRequest,
   NarrativeSetCharacterEpistemicStateRequest,
   NarrativePublishPlotPlanRequest,
+  NarrativeAnalyzeStructuredScriptRequest,
+  NarrativeGetStructuredScriptRequest,
+  NarrativeSaveStructuredScriptRequest,
   NarrativeClassificationVersion,
   ProjectCreateRequest,
   ProjectDetails,
@@ -35,6 +38,9 @@ import type {
   PlotPlanAnalysis,
   PlotPlanSnapshot,
   PlotPlanVersion,
+  StructuredScriptAnalysis,
+  StructuredScriptCollection,
+  StructuredScriptVersion,
 } from '@narrativeos/contracts';
 
 declare global {
@@ -92,6 +98,15 @@ declare global {
         publishPlotPlan(
           input: NarrativePublishPlotPlanRequest['payload'],
         ): Promise<PlotPlanVersion>;
+        analyzeStructuredScript(
+          input: NarrativeAnalyzeStructuredScriptRequest['payload'],
+        ): Promise<StructuredScriptAnalysis>;
+        getStructuredScript(
+          input: NarrativeGetStructuredScriptRequest['payload'],
+        ): Promise<StructuredScriptCollection>;
+        saveStructuredScript(
+          input: NarrativeSaveStructuredScriptRequest['payload'],
+        ): Promise<StructuredScriptVersion>;
         registerSourceDocument(
           input: NarrativeRegisterSourceDocumentRequest['payload'],
         ): Promise<NarrativeOverview>;

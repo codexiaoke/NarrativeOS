@@ -1890,10 +1890,23 @@ dd {
   grid-template-columns: 1fr;
 }
 
+.structured-script {
+  margin-top: 18px;
+}
+
+.structured-script__editors {
+  grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr);
+}
+
+.structured-script__state {
+  grid-template-columns: 1fr;
+}
+
 @media (max-width: 880px) {
   .story-bible__editors,
   .cognition-panel__editors,
   .plot-plan-panel__editors,
+  .structured-script__editors,
   .story-bible__state {
     grid-template-columns: 1fr;
   }

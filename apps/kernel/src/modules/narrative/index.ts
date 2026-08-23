@@ -7,6 +7,7 @@ import type { ProjectScopeResolver } from './application/ports';
 import { NarrativeCognitionService } from './application/narrative-cognition-service';
 import { NarrativePlotService } from './application/narrative-plot-service';
 import { NarrativeService } from './application/narrative-service';
+import { StructuredScriptService } from './application/structured-script-service';
 import { TemporalNarrativeGraphService } from './application/temporal-graph-service';
 import { SqliteNarrativeRepositoryFactory } from './infrastructure/sqlite-narrative-repository';
 
@@ -48,6 +49,13 @@ export function createNarrativePlotService(options: {
   return new NarrativePlotService(options);
 }
 
+export function createStructuredScriptService(options: {
+  readonly logger: Logger;
+  readonly projectScopes: ProjectScopeResolver;
+}): StructuredScriptService {
+  return new StructuredScriptService(options);
+}
+
 export type {
   NarrativeClassificationSnapshotData,
   NarrativeService,
@@ -55,3 +63,4 @@ export type {
 export type { TemporalNarrativeGraphService } from './application/temporal-graph-service';
 export type { NarrativeCognitionService } from './application/narrative-cognition-service';
 export type { NarrativePlotService } from './application/narrative-plot-service';
+export type { StructuredScriptService } from './application/structured-script-service';

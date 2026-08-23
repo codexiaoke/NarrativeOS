@@ -2,7 +2,7 @@
 
 状态：Accepted
 
-本页记录 ADR-0006、ADR-0010 与 ADR-0011 的 Narrative 基础纵向切片。当前实现建立故事身份、正典范围、不可变版本血缘、项目锁定的内置 Ontology Release，以及 Target Canon 下可写、双时间、可追溯的 Story Graph、角色一阶认知、观众披露和独立发布的 PlotPlanVersion；不进行正文解析、AI 事实提取、向量检索或自动采用。
+本页记录 ADR-0006、ADR-0010 与 ADR-0011 的 Narrative 基础纵向切片。当前实现建立故事身份、正典范围、不可变版本血缘、项目锁定的内置 Ontology Release，以及 Target Canon 下可写、双时间、可追溯的 Story Graph、角色一阶认知、观众披露、独立发布的 PlotPlanVersion 和锁定剧情契约的 StructuredScriptVersion；不进行正文解析、AI 事实提取、向量检索或自动采用。
 
 ## 1. 当前职责
 
@@ -24,6 +24,8 @@
 - 认知与披露状态分别锁定 Canon、Branch、RealityFrame、Evidence、受控 cause/source 和 supersession；查询缺失状态时返回未记录，不从世界事实、角色状态或观众状态互相推导；
 - 发布项目唯一 PlotPlan 的不可变版本，以稳定 PlotThread、DramaticObligation、Arc/Scene/Beat/Disclosure/Climax Contract 表达作者计划；发布锁定 StoryBaseline 和叙事坐标，但不推进或改写事实、认知和披露；
 - PlotPlan 运行时强制唯一主线、内部引用、Beat 连续顺序、义务生命周期、required/forbidden 互斥、高潮选择/代价和认知/披露前置；按话语序位确定性诊断义务 pending/due/overdue/resolved；
+- 保存 screenplay NarrativeRealization 的不可变 StructuredScriptVersion，以稳定 ScriptScene、ScriptBeat、ActionBlock 和 DialogueLine 实现明确 Scene/Beat Contract；版本锁定 PlotPlanVersion 及其 StoryBaseline/Canon/Branch/RealityFrame；
+- Structured Script 校验父子关系、连续顺序、说话者、Event/Proposition 坐标和披露授权；部分草稿只产生稳定诊断，不把文本、对白或 Contract requirement 写入 Story Truth、认知或披露；
 - 为每个写命令保存幂等意图，并在同一 SQLite 短事务写正式状态、Audit 与 Outbox。
 
 改编项目当前不能登记目标实现，因为 `AdaptationPlanVersion` 尚未进入实现范围。来源文档不会自动成为 Target Canon，也不会自动生成角色、事实、章节或情节。锁定的 SourceDocumentVersion 可以作为 Target `adaptation_decision` 的证据，但 `source_explicit` 不得借此写入 Target Canon；Source Canon 的手工图谱编辑将在来源解析/采用切片中开放。
@@ -37,6 +39,7 @@ Renderer 故事与剧本页面
              createProposition/setCharacterEpistemicState/setAudienceDisclosureState
              getCharacterKnowledgeAt/getAudienceDisclosureAt
              publishPlotPlanVersion/getPlotPlan/analyzePlotPlanAt
+             saveStructuredScriptVersion/getStructuredScript/analyzeStructuredScript
   -> Main 具名 IPC
   -> Production Kernel Command/Query Bus
   -> NarrativeService
@@ -45,6 +48,7 @@ Renderer 故事与剧本页面
   -> TemporalNarrativeGraphService -> Project DB（规范事实与基线成员关系）
   -> NarrativeCognitionService -> Project DB（命题、角色认知与观众披露）
   -> NarrativePlotService -> Project DB（作者剧情计划 Release 与确定性诊断）
+  -> StructuredScriptService -> Project DB（类型化剧本草稿版本与实现诊断）
 ```
 
 - Narrative 不读取 Artifact 表、对象 Store 或相对路径；
@@ -105,6 +109,15 @@ Story Graph 与 Cognition 的任一正式写入都会复制对方的完整 basel
 
 Contract 内有界复合值以经严格公共 Schema 和领域校验的 JSON 存储；不存在通用 JSON Patch、自由 DSL 或公共 CRUD。PlotPlanVersion 是独立作者计划 Release，不是 StoryBaseline，发布时不会执行任何 StateDelta requirement。
 
+迁移 `0012_project_structured_script` 新增：
+
+- `narrative_structured_scripts/narrative_structured_script_versions`：复用 screenplay NarrativeRealization 稳定身份，保存唯一当前指针、不可变草稿版本、Plot/Story 坐标锁定和内容哈希；已有外部 Artifact realization 可在首次保存时附加该类型化子类；
+- `narrative_script_scenes/beats/action_blocks/dialogue_lines`：按版本保存严格、有界的结构快照，稳定对象 ID 与版本号不依赖文本偏移；
+- `narrative_script_change_sets` 与 `narrative_script_commands/audit_log/outbox`：保存版本血缘、幂等意图和同事务事件，日志载荷只含 ID、版本和计数，不含剧本文本；
+- 复合外键约束父子和版本归属；跨表 element order、Contract 映射、Story 引用与披露权限由同事务领域校验补充，公共边界不接受自由 JSON、路径或 SQL。
+
+StructuredScriptVersion 保持 `draft`，可以不完整；`analyzeStructuredScript` 确定性报告未实现 Scene/Beat/allowed reveal 和空 Beat。它不是 ScriptRelease，也不会执行 Plot 中的 StateDelta requirement；发布门禁和下游 stale 传播由 TASK-0035 建立。
+
 ## 4. 公开操作
 
 - `narrative.initialize` Command：建立原创或改编故事基线；
@@ -126,6 +139,9 @@ Contract 内有界复合值以经严格公共 Schema 和领域校验的 JSON 存
 - `narrative.publishPlotPlanVersion` Command：发布完整类型化 PlotPlan 快照，首版建立稳定身份，后续版使用 expected current version 并保留历史；
 - `narrative.getPlotPlan` Query：读取当前或明确历史 PlotPlanVersion；
 - `narrative.analyzePlotPlanAt` Query：按话语序位返回义务到期状态和稳定、非阻断剧情诊断；
+- `narrative.saveStructuredScriptVersion` Command：首次创建或为已登记 screenplay realization 附加类型化剧本，修订时使用 expected current version 并保留完整历史；
+- `narrative.getStructuredScript` Query：按项目、realization 或明确版本读取当前/历史类型化剧本集合；
+- `narrative.analyzeStructuredScript` Query：针对版本锁定的 PlotPlan 返回稳定、非阻断实现诊断；
 - `creativeClassification.getSnapshot` Query：组合正式 Delivery Version、Narrative 分类、Vocabulary 和 Visual 未配置状态。
 
 同一幂等键重放相同意图返回当前稳定 Overview，不重复正式记录或事件；复用该键提交不同意图返回 `CONFLICT`。
@@ -137,18 +153,19 @@ Contract 内有界复合值以经严格公共 Schema 和领域校验的 JSON 存
 - `0008` 项目升级 Story Graph Schema 前创建 `before-0009_project_temporal_narrative_graph` 外部一致性备份；既有 StoryBaseline 只补齐主现实帧和空图成员关系，不伪造事实；
 - `0009` 项目升级 Cognition Schema 前创建 `before-0010_project_epistemic_disclosure` 外部一致性备份；既有图事实和当前 Baseline 保持不变，新增命题、认知与披露集合为空；
 - `0010` 项目升级 Plot Contract Schema 前创建 `before-0011_project_plot_contracts` 外部一致性备份；StoryBaseline、Proposition、认知和披露保持不变，新增 PlotPlan 集合为空；
+- `0011` 项目升级 Structured Script Schema 前创建 `before-0012_project_structured_script` 外部一致性备份；PlotPlan、StoryBaseline、认知和披露保持不变，新增 Structured Script 集合为空；
 - 备份清单包含数据库、项目 Manifest 和已有 Artifact 对象清单；
 - 新旧项目都会获得空 Narrative 表，但不会隐式初始化 Narrative；
 - Kernel 重启后通过 Project DB 恢复 Overview，React 状态、检索索引和 Artifact 队列都不是真源。
 
 ## 6. 后续演进边界
 
-后续任务将分别加入结构化剧本与 ScriptRelease、来源解析与 Source Graph 采用、ClassificationProposal、AdaptationPlanVersion、混合检索。Script Scene/Beat 只能实现或引用已发布 Contract，不反向成为 PlotPlan 真源；任何模型抽取或检索结果都必须先保持 Proposal 身份，经明确命令接受后才能进入正式分类或 StoryBaseline。
+后续任务将分别加入 ScriptRelease、来源解析与 Source Graph 采用、ClassificationProposal、AdaptationPlanVersion、混合检索。Script Scene/Beat 只能实现或引用已发布 Contract，不反向成为 PlotPlan 真源；任何模型抽取或检索结果都必须先保持 Proposal 身份，经明确命令接受后才能进入正式分类或 StoryBaseline。
 
 ## 7. 验证入口
 
-- Contract/领域测试覆盖严格命令、半开时间范围、Ontology Snapshot、认知/披露词汇、Plot 引用互斥、义务状态机、内容哈希、到期诊断和无路径 DTO；
-- 真实 SQLite 集成测试覆盖实体/事件/关系/标量、Proposition、认知/披露、PlotPlan 首发/修订/历史、Evidence、幂等、乐观并发、冲突、Branch/RealityFrame 隔离、`0008 -> 0009`、`0009 -> 0010`、`0010 -> 0011` 备份和重启恢复；
-- Main 与 Preload 通过具名、运行时校验能力暴露 Story Graph、Cognition 与 Plot，不暴露通用 IPC；
-- Renderer 故事工作台明确区分 World Truth、角色立场、观众披露和作者剧情计划，并分别输入 world/discourse ordinal；
-- Packaging smoke 在打包应用中完成 Entity → Assertion → Proposition → Epistemic/Disclosure → PlotPlan publish/get/analyze，并继续验证 Ontology、分类、Artifact 与目标实现。
+- Contract/领域测试覆盖严格命令、半开时间范围、Ontology Snapshot、认知/披露词汇、Plot 引用互斥、义务状态机、Script 结构/内容哈希、披露授权、确定性诊断和无路径 DTO；
+- 真实 SQLite 集成测试覆盖实体/事件/关系/标量、Proposition、认知/披露、PlotPlan 与 StructuredScript 首发/修订/历史、已有 realization 附加、Evidence、幂等、乐观并发、冲突、Branch/RealityFrame 隔离、`0008 -> 0009`、`0009 -> 0010`、`0010 -> 0011`、`0011 -> 0012` 备份和重启恢复；
+- Main 与 Preload 通过具名、运行时校验能力暴露 Story Graph、Cognition、Plot 与 Structured Script，不暴露通用 IPC；
+- Renderer 故事工作台明确区分 World Truth、角色立场、观众披露、作者剧情计划与剧本文本，剧本工作台显示锁定 Contract 且没有“同步为事实”或“执行 Delta”入口；
+- Packaging smoke 在打包应用中完成 Entity → Assertion → Proposition → Epistemic/Disclosure → PlotPlan publish/get/analyze → StructuredScript save/get/analyze，并继续验证 Ontology、分类、Artifact 与目标实现。

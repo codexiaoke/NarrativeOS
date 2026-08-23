@@ -61,6 +61,14 @@ import {
   narrativePublishPlotPlanResponseSchema,
 } from './narrative-plot';
 import {
+  narrativeAnalyzeStructuredScriptRequestSchema,
+  narrativeAnalyzeStructuredScriptResponseSchema,
+  narrativeGetStructuredScriptRequestSchema,
+  narrativeGetStructuredScriptResponseSchema,
+  narrativeSaveStructuredScriptRequestSchema,
+  narrativeSaveStructuredScriptResponseSchema,
+} from './narrative-script';
+import {
   projectCreateRequestSchema,
   projectCreateResponseSchema,
   projectListRequestSchema,
@@ -95,6 +103,9 @@ export const kernelRequestSchema = z.union([
   narrativePublishPlotPlanRequestSchema,
   narrativeGetPlotPlanRequestSchema,
   narrativeAnalyzePlotPlanRequestSchema,
+  narrativeSaveStructuredScriptRequestSchema,
+  narrativeGetStructuredScriptRequestSchema,
+  narrativeAnalyzeStructuredScriptRequestSchema,
   narrativeRegisterSourceDocumentRequestSchema,
   narrativeRegisterTargetRealizationRequestSchema,
   creativeClassificationGetSnapshotRequestSchema,
@@ -125,6 +136,9 @@ export const kernelResponseSchema = z.union([
   narrativePublishPlotPlanResponseSchema,
   narrativeGetPlotPlanResponseSchema,
   narrativeAnalyzePlotPlanResponseSchema,
+  narrativeSaveStructuredScriptResponseSchema,
+  narrativeGetStructuredScriptResponseSchema,
+  narrativeAnalyzeStructuredScriptResponseSchema,
   narrativeRegisterSourceDocumentResponseSchema,
   narrativeRegisterTargetRealizationResponseSchema,
   creativeClassificationGetSnapshotResponseSchema,

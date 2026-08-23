@@ -23,7 +23,7 @@ describe('Temporal Narrative Graph contracts', () => {
 
     expect(request).toMatchObject({
       operation: 'narrative.createStoryEntity',
-      protocolVersion: 8,
+      protocolVersion: 9,
     });
     expect(
       narrativeAssertStoryFactRequestSchema.safeParse({

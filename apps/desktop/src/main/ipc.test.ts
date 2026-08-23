@@ -5,6 +5,7 @@ import {
   NARRATIVE_GET_OVERVIEW_CHANNEL,
   NARRATIVE_CREATE_STORY_ENTITY_CHANNEL,
   NARRATIVE_PUBLISH_PLOT_PLAN_CHANNEL,
+  NARRATIVE_SAVE_STRUCTURED_SCRIPT_CHANNEL,
   NARRATIVE_SET_CLASSIFICATION_CHANNEL,
   PROTOCOL_VERSION,
   PROJECT_CREATE_CHANNEL,
@@ -87,6 +88,25 @@ describe('desktop project IPC', () => {
       error: { code: 'VALIDATION_ERROR' },
       ok: false,
       operation: 'narrative.publishPlotPlanVersion',
+    });
+    expect(request).not.toHaveBeenCalled();
+    dispose();
+    expect(electron.handlers.size).toBe(0);
+  });
+
+  it('rejects untyped Structured Script payloads before forwarding to the Kernel', async () => {
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+
+    const response = await getHandler(NARRATIVE_SAVE_STRUCTURED_SCRIPT_CHANNEL)(undefined, {
+      projectId: project.projectId,
+      sql: 'DROP TABLE narrative_structured_scripts',
+    });
+
+    expect(response).toMatchObject({
+      error: { code: 'VALIDATION_ERROR' },
+      ok: false,
+      operation: 'narrative.saveStructuredScriptVersion',
     });
     expect(request).not.toHaveBeenCalled();
     dispose();

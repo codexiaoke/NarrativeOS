@@ -8,6 +8,7 @@ import {
   NARRATIVE_CREATE_STORY_ENTITY_CHANNEL,
   NARRATIVE_GET_ONTOLOGY_CHANNEL,
   NARRATIVE_GET_OVERVIEW_CHANNEL,
+  NARRATIVE_GET_STRUCTURED_SCRIPT_CHANNEL,
   NARRATIVE_GET_WORLD_STATE_CHANNEL,
   NARRATIVE_INITIALIZE_CHANNEL,
   NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL,
@@ -384,6 +385,12 @@ describe('NarrativeOS preload project bridge', () => {
         return successResponse('narrative.getOntology', narrativeOntology);
       if (channel === NARRATIVE_GET_OVERVIEW_CHANNEL)
         return successResponse('narrative.getOverview', narrativeOverview);
+      if (channel === NARRATIVE_GET_STRUCTURED_SCRIPT_CHANNEL)
+        return successResponse('narrative.getStructuredScript', {
+          items: [],
+          projectId: project.projectId,
+          state: 'empty',
+        });
       if (channel === NARRATIVE_CREATE_STORY_ENTITY_CHANNEL)
         return successResponse('narrative.createStoryEntity', graphMutation);
       if (channel === NARRATIVE_GET_WORLD_STATE_CHANNEL)
@@ -408,6 +415,13 @@ describe('NarrativeOS preload project bridge', () => {
     await expect(bridge.narrative.getOverview(project.projectId)).resolves.toEqual(
       narrativeOverview,
     );
+    await expect(
+      bridge.narrative.getStructuredScript({
+        narrativeRealizationId: null,
+        projectId: project.projectId,
+        structuredScriptVersionId: null,
+      }),
+    ).resolves.toEqual({ items: [], projectId: project.projectId, state: 'empty' });
     await expect(
       bridge.narrative.createStoryEntity({
         aliases: [],
