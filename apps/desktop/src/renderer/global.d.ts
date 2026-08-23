@@ -57,6 +57,13 @@ import type {
   ProductionSetVisualClassificationRequest,
   VisualClassificationCollection,
   VisualClassificationVersion,
+  ProductionGetVisualBibleRequest,
+  ProductionPublishVisualBibleRequest,
+  ProductionRevokeVisualBibleRequest,
+  ProductionSaveVisualBibleRequest,
+  VisualBibleRelease,
+  VisualBibleVersion,
+  VisualBibleWorkspace,
 } from '@narrativeos/contracts';
 
 declare global {
@@ -169,12 +176,24 @@ declare global {
         ): Promise<DeliveryBriefRelease>;
       };
       readonly production: {
+        getVisualBible(
+          input: ProductionGetVisualBibleRequest['payload'],
+        ): Promise<VisualBibleWorkspace>;
         getVisualClassification(
           input: ProductionGetVisualClassificationRequest['payload'],
         ): Promise<VisualClassificationCollection>;
         setVisualClassification(
           input: ProductionSetVisualClassificationRequest['payload'],
         ): Promise<VisualClassificationVersion>;
+        publishVisualBible(
+          input: ProductionPublishVisualBibleRequest['payload'],
+        ): Promise<VisualBibleRelease>;
+        revokeVisualBible(
+          input: ProductionRevokeVisualBibleRequest['payload'],
+        ): Promise<VisualBibleRelease>;
+        saveVisualBible(
+          input: ProductionSaveVisualBibleRequest['payload'],
+        ): Promise<VisualBibleVersion>;
       };
       readonly system: {
         getHealth(): Promise<SystemHealthResult>;

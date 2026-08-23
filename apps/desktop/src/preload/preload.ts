@@ -104,6 +104,10 @@ import {
   PROJECT_REVOKE_DELIVERY_BRIEF_CHANNEL,
   PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL,
   PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL,
+  PRODUCTION_GET_VISUAL_BIBLE_CHANNEL,
+  PRODUCTION_PUBLISH_VISUAL_BIBLE_CHANNEL,
+  PRODUCTION_REVOKE_VISUAL_BIBLE_CHANNEL,
+  PRODUCTION_SAVE_VISUAL_BIBLE_CHANNEL,
   SYSTEM_GET_HEALTH_CHANNEL,
   projectCreateRequestSchema,
   projectCreateResponseSchema,
@@ -121,6 +125,14 @@ import {
   productionGetVisualClassificationResponseSchema,
   productionSetVisualClassificationRequestSchema,
   productionSetVisualClassificationResponseSchema,
+  productionGetVisualBibleRequestSchema,
+  productionGetVisualBibleResponseSchema,
+  productionPublishVisualBibleRequestSchema,
+  productionPublishVisualBibleResponseSchema,
+  productionRevokeVisualBibleRequestSchema,
+  productionRevokeVisualBibleResponseSchema,
+  productionSaveVisualBibleRequestSchema,
+  productionSaveVisualBibleResponseSchema,
   systemHealthResponseSchema,
   type ArtifactListState,
   type ArtifactRecord,
@@ -180,6 +192,13 @@ import {
   type ProductionSetVisualClassificationRequest,
   type VisualClassificationCollection,
   type VisualClassificationVersion,
+  type ProductionGetVisualBibleRequest,
+  type ProductionPublishVisualBibleRequest,
+  type ProductionRevokeVisualBibleRequest,
+  type ProductionSaveVisualBibleRequest,
+  type VisualBibleRelease,
+  type VisualBibleVersion,
+  type VisualBibleWorkspace,
 } from '@narrativeos/contracts';
 
 export interface NarrativeOSBridge {
@@ -274,12 +293,24 @@ export interface NarrativeOSBridge {
     ): Promise<DeliveryBriefRelease>;
   };
   readonly production: {
+    getVisualBible(
+      input: ProductionGetVisualBibleRequest['payload'],
+    ): Promise<VisualBibleWorkspace>;
     getVisualClassification(
       input: ProductionGetVisualClassificationRequest['payload'],
     ): Promise<VisualClassificationCollection>;
     setVisualClassification(
       input: ProductionSetVisualClassificationRequest['payload'],
     ): Promise<VisualClassificationVersion>;
+    publishVisualBible(
+      input: ProductionPublishVisualBibleRequest['payload'],
+    ): Promise<VisualBibleRelease>;
+    revokeVisualBible(
+      input: ProductionRevokeVisualBibleRequest['payload'],
+    ): Promise<VisualBibleRelease>;
+    saveVisualBible(
+      input: ProductionSaveVisualBibleRequest['payload'],
+    ): Promise<VisualBibleVersion>;
   };
   readonly system: {
     getHealth(): Promise<SystemHealthResult>;
@@ -747,6 +778,18 @@ const bridge: NarrativeOSBridge = Object.freeze({
     },
   }),
   production: Object.freeze({
+    getVisualBible: async (
+      input: ProductionGetVisualBibleRequest['payload'],
+    ): Promise<VisualBibleWorkspace> => {
+      const payload = productionGetVisualBibleRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        PRODUCTION_GET_VISUAL_BIBLE_CHANNEL,
+        payload,
+      );
+      const response = productionGetVisualBibleResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
     getVisualClassification: async (
       input: ProductionGetVisualClassificationRequest['payload'],
     ): Promise<VisualClassificationCollection> => {
@@ -768,6 +811,42 @@ const bridge: NarrativeOSBridge = Object.freeze({
         payload,
       );
       const response = productionSetVisualClassificationResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    publishVisualBible: async (
+      input: ProductionPublishVisualBibleRequest['payload'],
+    ): Promise<VisualBibleRelease> => {
+      const payload = productionPublishVisualBibleRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        PRODUCTION_PUBLISH_VISUAL_BIBLE_CHANNEL,
+        payload,
+      );
+      const response = productionPublishVisualBibleResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    revokeVisualBible: async (
+      input: ProductionRevokeVisualBibleRequest['payload'],
+    ): Promise<VisualBibleRelease> => {
+      const payload = productionRevokeVisualBibleRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        PRODUCTION_REVOKE_VISUAL_BIBLE_CHANNEL,
+        payload,
+      );
+      const response = productionRevokeVisualBibleResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    saveVisualBible: async (
+      input: ProductionSaveVisualBibleRequest['payload'],
+    ): Promise<VisualBibleVersion> => {
+      const payload = productionSaveVisualBibleRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        PRODUCTION_SAVE_VISUAL_BIBLE_CHANNEL,
+        payload,
+      );
+      const response = productionSaveVisualBibleResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },

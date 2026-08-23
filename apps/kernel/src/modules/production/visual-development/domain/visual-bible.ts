@@ -299,6 +299,12 @@ function versionLooks(
   return drafts.map((draft) => {
     const previous = previousById.get(draft.visualLookId) ?? null;
     assertExpected(previous?.visualLookVersionId ?? null, draft.expectedCurrentVersionId, 'Look');
+    if (
+      previous !== null &&
+      (previous.storyEntityId !== draft.storyEntityId || previous.kind !== draft.kind)
+    ) {
+      conflict('Look stable identity cannot change subject or kind.');
+    }
     const { expectedCurrentVersionId: _expected, referenceArtifacts, ...base } = draft;
     void _expected;
     const resolvedReferences = referenceArtifacts.map((reference) => {
@@ -335,6 +341,12 @@ function versionGroups(
       draft.expectedCurrentVersionId,
       'Continuity Group',
     );
+    if (
+      previous !== null &&
+      (previous.storyEntityId !== draft.storyEntityId || previous.subjectKind !== draft.subjectKind)
+    ) {
+      conflict('Continuity Group stable identity cannot change subject or kind.');
+    }
     const { expectedCurrentVersionId: _expected, ...base } = draft;
     void _expected;
     const look = looks.get(draft.baselineVisualLookId);
@@ -369,6 +381,12 @@ function versionBindings(
       draft.expectedCurrentVersionId,
       'Look Binding',
     );
+    if (
+      previous !== null &&
+      (previous.storyEntityId !== draft.storyEntityId || previous.subjectKind !== draft.subjectKind)
+    ) {
+      conflict('Look Binding stable identity cannot change subject or kind.');
+    }
     const { expectedCurrentVersionId: _expected, ...base } = draft;
     void _expected;
     const look = looks.get(draft.visualLookId);

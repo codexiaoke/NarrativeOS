@@ -101,6 +101,16 @@ export class SqliteVisualBibleRepository {
     return row === undefined ? null : this.getRelease(row.id);
   }
 
+  public getLatestRelease(): VisualBibleRelease | null {
+    const row = this.#database
+      .prepare(
+        `SELECT visual_bible_release_id AS id FROM production_visual_bible_releases
+        WHERE project_id = ? ORDER BY release_sequence DESC LIMIT 1`,
+      )
+      .get(this.#projectId) as { readonly id: string } | undefined;
+    return row === undefined ? null : this.getRelease(row.id);
+  }
+
   public listVersions(versionId: string | null): readonly VisualBibleVersion[] {
     if (versionId !== null) return [this.getVersion(versionId)];
     const rows = this.#database

@@ -21,6 +21,7 @@ import {
   PROJECT_OPEN_CHANNEL,
   PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL,
   PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL,
+  PRODUCTION_GET_VISUAL_BIBLE_CHANNEL,
   type ArtifactRecord,
   type CreativeClassificationSnapshot,
   type DeliveryClassificationSelection,
@@ -443,6 +444,43 @@ describe('NarrativeOS preload project bridge', () => {
       PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL,
       PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL,
     ]);
+    expect('invoke' in bridge.production).toBe(false);
+  });
+
+  it('exposes only named Visual Bible capabilities and validates the workspace response', async () => {
+    electron.invoke.mockImplementation(async (channel: string) => {
+      if (channel === PRODUCTION_GET_VISUAL_BIBLE_CHANNEL) {
+        return successResponse('production.getVisualBible', {
+          currentReleaseId: null,
+          currentVersionId: null,
+          projectId: project.projectId,
+          referenceArtifacts: [],
+          releases: [],
+          scenes: [],
+          state: 'blocked',
+          subjects: [],
+          upstream: null,
+          versions: [],
+        });
+      }
+      throw new Error('Unexpected channel');
+    });
+
+    await expect(
+      bridge.production.getVisualBible({
+        projectId: project.projectId,
+        visualBibleReleaseId: null,
+        visualBibleVersionId: null,
+      }),
+    ).resolves.toMatchObject({ state: 'blocked', upstream: null });
+    expect(electron.invoke).toHaveBeenCalledWith(PRODUCTION_GET_VISUAL_BIBLE_CHANNEL, {
+      projectId: project.projectId,
+      visualBibleReleaseId: null,
+      visualBibleVersionId: null,
+    });
+    expect(typeof bridge.production.saveVisualBible).toBe('function');
+    expect(typeof bridge.production.publishVisualBible).toBe('function');
+    expect(typeof bridge.production.revokeVisualBible).toBe('function');
     expect('invoke' in bridge.production).toBe(false);
   });
 

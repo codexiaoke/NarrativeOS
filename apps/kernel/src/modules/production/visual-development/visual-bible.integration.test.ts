@@ -205,15 +205,22 @@ describe('Visual Bible persistence', () => {
       currentVersionId: version3.visualBibleVersionId,
       versions: [{ visualBibleVersionId: version1.visualBibleVersionId }],
     });
+    const republished = await restarted.publish({
+      ...release1Input,
+      expectedCurrentReleaseId: null,
+      idempotencyKey: randomUUID(),
+      visualBibleVersionId: version3.visualBibleVersionId,
+    });
+    expect(republished.releaseSequence).toBe(3);
 
     const database = new Database(fixture.databasePath, { readonly: true });
     try {
       expect(count(database, 'production_visual_bible_versions')).toBe(3);
       expect(count(database, 'production_visual_style_bible_versions')).toBe(2);
-      expect(count(database, 'production_visual_bible_releases')).toBe(2);
-      expect(count(database, 'production_visual_bible_commands')).toBe(6);
-      expect(count(database, 'production_visual_bible_audit_log')).toBe(6);
-      expect(count(database, 'production_visual_bible_outbox')).toBe(6);
+      expect(count(database, 'production_visual_bible_releases')).toBe(3);
+      expect(count(database, 'production_visual_bible_commands')).toBe(7);
+      expect(count(database, 'production_visual_bible_audit_log')).toBe(7);
+      expect(count(database, 'production_visual_bible_outbox')).toBe(7);
       expect(database.pragma('foreign_key_check')).toEqual([]);
     } finally {
       database.close();

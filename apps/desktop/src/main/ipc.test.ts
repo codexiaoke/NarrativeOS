@@ -8,6 +8,7 @@ import {
   NARRATIVE_SAVE_STRUCTURED_SCRIPT_CHANNEL,
   NARRATIVE_SET_CLASSIFICATION_CHANNEL,
   PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL,
+  PRODUCTION_SAVE_VISUAL_BIBLE_CHANNEL,
   PROTOCOL_VERSION,
   PROJECT_CREATE_CHANNEL,
   PROJECT_PUBLISH_DELIVERY_BRIEF_CHANNEL,
@@ -16,6 +17,7 @@ import {
   type DeliveryClassificationSelection,
   type ProjectSummary,
 } from '@narrativeos/contracts';
+import { randomUUID } from 'node:crypto';
 import type {
   InternalKernelRequest,
   InternalKernelResponse,
@@ -77,6 +79,28 @@ beforeEach(() => {
 });
 
 describe('desktop project IPC', () => {
+  it('rejects untyped Visual Bible payloads before forwarding to the Kernel', async () => {
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+
+    const response = await getHandler(PRODUCTION_SAVE_VISUAL_BIBLE_CHANNEL)(undefined, {
+      draft: { providerPrompt: 'forbidden' },
+      idempotencyKey: randomUUID(),
+      projectId: project.projectId,
+      reason: '伪造请求。',
+      scriptReleaseId: randomUUID(),
+      visualClassificationVersionId: randomUUID(),
+    });
+
+    expect(response).toMatchObject({
+      error: { code: 'VALIDATION_ERROR' },
+      ok: false,
+      operation: 'production.saveVisualBibleVersion',
+    });
+    expect(request).not.toHaveBeenCalled();
+    dispose();
+    expect(electron.handlers.size).toBe(0);
+  });
   it('rejects forged Delivery Brief classification before forwarding to the Kernel', async () => {
     const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
     const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);

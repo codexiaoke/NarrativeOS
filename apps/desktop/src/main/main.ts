@@ -29,6 +29,9 @@ import {
   createProjectCreateRequest,
   createProductionGetVisualClassificationRequest,
   createProductionSetVisualClassificationRequest,
+  createProductionGetVisualBibleRequest,
+  createProductionPublishVisualBibleRequest,
+  createProductionSaveVisualBibleRequest,
   createProjectPublishDeliveryBriefRequest,
   createProjectListRequest,
   createProjectOpenRequest,
@@ -62,6 +65,9 @@ import {
   projectPublishDeliveryBriefResponseSchema,
   productionGetVisualClassificationResponseSchema,
   productionSetVisualClassificationResponseSchema,
+  productionGetVisualBibleResponseSchema,
+  productionPublishVisualBibleResponseSchema,
+  productionSaveVisualBibleResponseSchema,
   CORE_CREATIVE_VOCABULARY_RELEASE_ID,
   VISUAL_CREATIVE_VOCABULARY_RELEASE_ID,
   type PlotPlanDraft,
@@ -256,6 +262,35 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
 
   if (!artifactListResponse.ok || artifactListResponse.operation !== 'artifact.list') {
     throw new Error('Artifact smoke list failed.');
+  }
+
+  const imageSourcePath = path.join(readSmokeWorkspaceRoot(), 'smoke-reference.png');
+  await writeFile(
+    imageSourcePath,
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  );
+  const imageSourceStat = await stat(imageSourcePath);
+  const imageGrantId = randomUUID();
+  const imageArtifactResponse = await runtime.client.request(
+    createInternalArtifactImportRequest(randomUUID(), {
+      fileGrantId: imageGrantId,
+      grant: {
+        byteSize: imageSourceStat.size,
+        displayName: 'smoke-reference.png',
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        grantId: imageGrantId,
+        modifiedAtMilliseconds: Math.trunc(imageSourceStat.mtimeMs),
+        sourcePath: imageSourcePath,
+      },
+      idempotencyKey: randomUUID(),
+      projectId: projectResponse.result.projectId,
+    }),
+  );
+  if (!imageArtifactResponse.ok || imageArtifactResponse.operation !== 'artifact.import') {
+    throw new Error('Visual reference Artifact smoke import failed.');
   }
 
   const narrativeInitializeResponse = narrativeInitializeResponseSchema.parse(
@@ -761,6 +796,162 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     throw new Error('Visual Classification smoke query or snapshot failed.');
   }
 
+  const releasedScene = structuredScriptResponse.result.scenes[0];
+  if (releasedScene === undefined) {
+    throw new Error('Visual Bible smoke requires a released Script Scene.');
+  }
+  const visualBibleId = randomUUID();
+  const styleBibleId = randomUUID();
+  const characterLookId = randomUUID();
+  const locationLookId = randomUUID();
+  const continuityGroupId = randomUUID();
+  const lookBindingId = randomUUID();
+  const visualBibleResponse = productionSaveVisualBibleResponseSchema.parse(
+    await runtime.client.request(
+      createProductionSaveVisualBibleRequest(randomUUID(), {
+        draft: {
+          continuityGroups: [
+            {
+              allowDocumentedOverride: false,
+              baselineVisualLookId: characterLookId,
+              changeReason: 'Packaged smoke keeps the Character Look continuous in the Scene.',
+              continuityGroupId,
+              dimensions: ['hair', 'wardrobe'],
+              expectedCurrentVersionId: null,
+              label: 'Smoke Character continuity',
+              sceneRefs: [
+                { scriptSceneId: releasedScene.scriptSceneId, version: releasedScene.version },
+              ],
+              storyEntityId: characterResponse.result.changedEntity.storyEntityId,
+              subjectKind: 'character',
+              worldRange: { endOrdinal: 20, startOrdinal: 0 },
+            },
+          ],
+          expectedCurrentVersionId: null,
+          lookBindings: [
+            {
+              continuityGroupId,
+              expectedCurrentVersionId: null,
+              lookBindingId,
+              overrideReason: null,
+              sceneRef: {
+                scriptSceneId: releasedScene.scriptSceneId,
+                version: releasedScene.version,
+              },
+              storyEntityId: characterResponse.result.changedEntity.storyEntityId,
+              subjectKind: 'character',
+              visualLookId: characterLookId,
+              worldRange: { endOrdinal: 20, startOrdinal: 0 },
+            },
+          ],
+          looks: [
+            {
+              accessories: ['weathered brass compass'],
+              colorPalette: [{ hex: '#243447', name: 'Deep Sea', usage: 'coat' }],
+              designIntent: 'A restrained seafarer with a clearly repeatable identity.',
+              expectedCurrentVersionId: null,
+              hair: 'Short windblown hair.',
+              kind: 'character',
+              label: 'Smoke Character base Look',
+              makeup: 'Subtle fatigue and salt exposure.',
+              materialNotes: ['weathered wool and leather'],
+              negativeConstraints: ['no contemporary brand marks'],
+              referenceArtifacts: [
+                {
+                  artifactId: imageArtifactResponse.result.artifactId,
+                  rightsBasis: 'original',
+                  role: 'identity',
+                },
+              ],
+              silhouette: 'Long narrow coat with a readable shoulder line.',
+              storyEntityId: characterResponse.result.changedEntity.storyEntityId,
+              visualLookId: characterLookId,
+              wardrobe: ['deep blue long coat'],
+            },
+            {
+              architecture: 'Stone tower and weathered metal stair.',
+              colorPalette: [{ hex: '#6A7780', name: 'Fog Grey', usage: 'walls and air' }],
+              designIntent: 'An isolated, damp location with visible age.',
+              expectedCurrentVersionId: null,
+              kind: 'location',
+              label: 'Smoke Location base Look',
+              lighting: 'Low-key rotating beacon light.',
+              materialNotes: ['wet stone', 'rusted iron'],
+              negativeConstraints: ['no contemporary displays'],
+              referenceArtifacts: [],
+              setDressing: ['old chart', 'oil lamp'],
+              silhouette: 'Tall cylindrical interior.',
+              spatialLayout: 'Spiral stair around a clear central void.',
+              storyEntityId: locationResponse.result.changedEntity.storyEntityId,
+              visualLookId: locationLookId,
+              weather: 'Dense fog and light rain.',
+            },
+          ],
+          styleBible: {
+            compositionPrinciples: ['Keep tension between subject and negative space.'],
+            expectedCurrentVersionId: null,
+            lightingPrinciples: ['Use low-key directional light.'],
+            lineAndShapePrinciples: ['Use vertical lines to reinforce pressure.'],
+            materialPrinciples: ['Preserve wet surface response.'],
+            negativeConstraints: ['Avoid unmotivated high-saturation colors.'],
+            palette: [{ hex: '#243447', name: 'Deep Sea', usage: 'global primary' }],
+            visualStyleBibleId: styleBibleId,
+          },
+          visualBibleId,
+        },
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        reason: 'Packaged smoke saves a typed Visual Bible.',
+        scriptReleaseId: scriptReleaseResponse.result.scriptReleaseId,
+        visualClassificationVersionId:
+          visualClassificationResponse.result.visualClassificationVersionId,
+      }),
+    ),
+  );
+  if (
+    !visualBibleResponse.ok ||
+    visualBibleResponse.result.looks.length !== 2 ||
+    visualBibleResponse.result.lookBindings[0]?.sceneRef.scriptSceneId !==
+      releasedScene.scriptSceneId ||
+    visualBibleResponse.result.looks[0]?.referenceArtifacts[0]?.sha256 !==
+      imageArtifactResponse.result.sha256
+  ) {
+    throw new Error('Visual Bible smoke save failed.');
+  }
+  const visualBibleReleaseResponse = productionPublishVisualBibleResponseSchema.parse(
+    await runtime.client.request(
+      createProductionPublishVisualBibleRequest(randomUUID(), {
+        changeSummary: 'Packaged smoke approves the Visual Bible for production.',
+        compatibilityDeclaration: 'The locked Script and Visual Classification are current.',
+        expectedCurrentReleaseId: null,
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        visualBibleVersionId: visualBibleResponse.result.visualBibleVersionId,
+      }),
+    ),
+  );
+  const visualBibleQueryResponse = productionGetVisualBibleResponseSchema.parse(
+    await runtime.client.request(
+      createProductionGetVisualBibleRequest(randomUUID(), {
+        projectId: projectResponse.result.projectId,
+        visualBibleReleaseId: null,
+        visualBibleVersionId: null,
+      }),
+    ),
+  );
+  if (
+    !visualBibleReleaseResponse.ok ||
+    !visualBibleQueryResponse.ok ||
+    visualBibleQueryResponse.result.currentReleaseId !==
+      visualBibleReleaseResponse.result.visualBibleReleaseId ||
+    visualBibleQueryResponse.result.versions[0]?.contentHash !==
+      visualBibleResponse.result.contentHash ||
+    visualBibleReleaseResponse.result.scriptReleaseId !==
+      scriptReleaseResponse.result.scriptReleaseId
+  ) {
+    throw new Error('Visual Bible smoke release or query failed.');
+  }
+
   const deliveryBriefV2Response = projectPublishDeliveryBriefResponseSchema.parse(
     await runtime.client.request(
       createProjectPublishDeliveryBriefRequest(randomUUID(), {
@@ -826,6 +1017,10 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     scriptReleaseSequence: scriptReleaseResponse.result.releaseSequence,
     visualClassificationDependencyCount: visualClassificationResponse.result.dependencies.length,
     visualClassificationVersion: visualClassificationResponse.result.version,
+    visualBibleLookCount: visualBibleResponse.result.looks.length,
+    visualBibleManifestHash: visualBibleReleaseResponse.result.manifestHash.slice(0, 12),
+    visualBibleReleaseSequence: visualBibleReleaseResponse.result.releaseSequence,
+    visualBibleVersion: visualBibleResponse.result.version,
     structuredScriptDiagnosticCount: structuredScriptAnalysisResponse.result.diagnostics.length,
     structuredScriptDialogueLineCount: structuredScriptResponse.result.dialogueLines.length,
     structuredScriptVersion: structuredScriptResponse.result.version,

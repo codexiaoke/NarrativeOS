@@ -138,6 +138,14 @@ import {
   PRODUCTION_GET_VISUAL_CLASSIFICATION_OPERATION,
   PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL,
   PRODUCTION_SET_VISUAL_CLASSIFICATION_OPERATION,
+  PRODUCTION_GET_VISUAL_BIBLE_CHANNEL,
+  PRODUCTION_GET_VISUAL_BIBLE_OPERATION,
+  PRODUCTION_PUBLISH_VISUAL_BIBLE_CHANNEL,
+  PRODUCTION_PUBLISH_VISUAL_BIBLE_OPERATION,
+  PRODUCTION_REVOKE_VISUAL_BIBLE_CHANNEL,
+  PRODUCTION_REVOKE_VISUAL_BIBLE_OPERATION,
+  PRODUCTION_SAVE_VISUAL_BIBLE_CHANNEL,
+  PRODUCTION_SAVE_VISUAL_BIBLE_OPERATION,
   SYSTEM_GET_HEALTH_CHANNEL,
   createProjectCreateErrorResponse,
   createProjectCreateRequest,
@@ -150,6 +158,11 @@ import {
   createProductionGetVisualClassificationRequest,
   createProductionSetVisualClassificationRequest,
   createVisualClassificationErrorResponse,
+  createProductionGetVisualBibleRequest,
+  createProductionPublishVisualBibleRequest,
+  createProductionRevokeVisualBibleRequest,
+  createProductionSaveVisualBibleRequest,
+  createVisualBibleErrorResponse,
   creativeClassificationGetSnapshotRequestSchema,
   creativeClassificationGetSnapshotResponseSchema,
   projectCreateRequestSchema,
@@ -168,6 +181,14 @@ import {
   productionGetVisualClassificationResponseSchema,
   productionSetVisualClassificationRequestSchema,
   productionSetVisualClassificationResponseSchema,
+  productionGetVisualBibleRequestSchema,
+  productionGetVisualBibleResponseSchema,
+  productionPublishVisualBibleRequestSchema,
+  productionPublishVisualBibleResponseSchema,
+  productionRevokeVisualBibleRequestSchema,
+  productionRevokeVisualBibleResponseSchema,
+  productionSaveVisualBibleRequestSchema,
+  productionSaveVisualBibleResponseSchema,
   narrativeAssertStoryFactRequestSchema,
   narrativeAssertStoryFactResponseSchema,
   narrativeCreatePropositionRequestSchema,
@@ -240,6 +261,7 @@ import {
   type NarrativeStructuredScriptResponse,
   type ReleaseResponse,
   type VisualClassificationResponse,
+  type VisualBibleResponse,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
@@ -596,6 +618,58 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     operation: PRODUCTION_SET_VISUAL_CLASSIFICATION_OPERATION,
     payloadSchema: productionSetVisualClassificationRequestSchema.shape.payload,
     responseSchema: productionSetVisualClassificationResponseSchema,
+  });
+  registerVisualBibleHandler({
+    channel: PRODUCTION_SAVE_VISUAL_BIBLE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionSaveVisualBibleRequest(
+        requestId,
+        productionSaveVisualBibleRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_SAVE_VISUAL_BIBLE_OPERATION,
+    payloadSchema: productionSaveVisualBibleRequestSchema.shape.payload,
+    responseSchema: productionSaveVisualBibleResponseSchema,
+  });
+  registerVisualBibleHandler({
+    channel: PRODUCTION_PUBLISH_VISUAL_BIBLE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionPublishVisualBibleRequest(
+        requestId,
+        productionPublishVisualBibleRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_PUBLISH_VISUAL_BIBLE_OPERATION,
+    payloadSchema: productionPublishVisualBibleRequestSchema.shape.payload,
+    responseSchema: productionPublishVisualBibleResponseSchema,
+  });
+  registerVisualBibleHandler({
+    channel: PRODUCTION_GET_VISUAL_BIBLE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionGetVisualBibleRequest(
+        requestId,
+        productionGetVisualBibleRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_GET_VISUAL_BIBLE_OPERATION,
+    payloadSchema: productionGetVisualBibleRequestSchema.shape.payload,
+    responseSchema: productionGetVisualBibleResponseSchema,
+  });
+  registerVisualBibleHandler({
+    channel: PRODUCTION_REVOKE_VISUAL_BIBLE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionRevokeVisualBibleRequest(
+        requestId,
+        productionRevokeVisualBibleRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_REVOKE_VISUAL_BIBLE_OPERATION,
+    payloadSchema: productionRevokeVisualBibleRequestSchema.shape.payload,
+    responseSchema: productionRevokeVisualBibleResponseSchema,
   });
   registerVisualClassificationHandler({
     channel: PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL,
@@ -1003,8 +1077,53 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     ipcMain.removeHandler(PROJECT_REVOKE_DELIVERY_BRIEF_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_GET_VISUAL_BIBLE_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_PUBLISH_VISUAL_BIBLE_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_REVOKE_VISUAL_BIBLE_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_SAVE_VISUAL_BIBLE_CHANNEL);
     ipcMain.removeHandler(SYSTEM_GET_HEALTH_CHANNEL);
   };
+}
+
+function registerVisualBibleHandler(options: {
+  readonly channel: string;
+  readonly createRequest: (
+    requestId: string,
+    payload: unknown,
+  ) => Parameters<KernelClient['request']>[0];
+  readonly kernelClient: KernelClient;
+  readonly logger: Logger;
+  readonly operation:
+    | typeof PRODUCTION_GET_VISUAL_BIBLE_OPERATION
+    | typeof PRODUCTION_PUBLISH_VISUAL_BIBLE_OPERATION
+    | typeof PRODUCTION_REVOKE_VISUAL_BIBLE_OPERATION
+    | typeof PRODUCTION_SAVE_VISUAL_BIBLE_OPERATION;
+  readonly payloadSchema: { safeParse(payload: unknown): { readonly success: boolean } };
+  readonly responseSchema: { parse(response: unknown): VisualBibleResponse };
+}): void {
+  ipcMain.handle(
+    options.channel,
+    async (_event, payload: unknown): Promise<VisualBibleResponse> => {
+      const requestId = randomUUID();
+      if (!options.payloadSchema.safeParse(payload).success) {
+        return createVisualBibleErrorResponse(
+          options.operation,
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await options.kernelClient.request(
+          options.createRequest(requestId, payload),
+        );
+        return options.responseSchema.parse(response);
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(options.logger, options.operation, protocolError, requestId);
+        return createVisualBibleErrorResponse(options.operation, requestId, protocolError);
+      }
+    },
+  );
 }
 
 function registerVisualClassificationHandler(options: {

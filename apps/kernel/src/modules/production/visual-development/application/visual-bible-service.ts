@@ -242,7 +242,7 @@ export class VisualBibleService {
         changeSummary: input.changeSummary,
         compatibilityDeclaration: input.compatibilityDeclaration,
         createdAt: this.options.clock.now(),
-        current: currentRelease,
+        current: repository.getLatestRelease(),
         releaseId: this.options.idGenerator.generate(),
         version,
       });
