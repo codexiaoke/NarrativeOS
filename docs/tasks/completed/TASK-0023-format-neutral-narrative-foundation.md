@@ -1,6 +1,6 @@
 # TASK-0023 实现格式中立 Narrative 基础闭环
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -54,15 +54,15 @@
 
 ## 7. Acceptance criteria
 
-- [ ] Given 尚未初始化 Narrative 的项目，When 用户选择原创或改编并提交标题/一句话设计，Then 创建唯一 NarrativeProject、Target Canon、设计版本 1、Story Baseline 版本 1、主分支和核心本体锁定；
-- [ ] Given 同一初始化幂等键重试，When 意图相同，Then 返回同一 Overview 且不重复 Audit/Outbox；When 意图不同或项目已用不同模式初始化，Then 返回稳定冲突错误；
-- [ ] Given 改编项目存在活动 TXT/Markdown/PDF Artifact，When 用户登记来源，Then 创建 SourceWork、独立 Source Canon 与不可变 SourceDocumentVersion，公开 DTO 不含路径或正文，Target Canon 保持不变；
-- [ ] Given 原创项目存在活动文档 Artifact，When 用户登记目标实现，Then 创建 `screenplay`/`prose` NarrativeRealizationVersion 并锁定当前 Target Story Baseline；改编项目在没有 AdaptationPlan 时必须拒绝该命令；
-- [ ] Given Artifact 已移除、不存在、媒体类型不支持或来自其他项目，When 登记来源/实现，Then 返回稳定安全错误且不创建 Narrative 正式记录；
-- [ ] Given 同一来源/实现命令幂等键重试，When 意图相同，Then返回同一版本且不重复事件；冲突意图必须拒绝；
-- [ ] Given Narrative 已持久化，When 刷新、切换项目或重启 Kernel，Then Overview 稳定列出模式、正典范围、基线、来源和实现版本；列表有上限和稳定排序；
-- [ ] UI 覆盖 loading、uninitialized、initializing、empty、registering、ready、error、无可用 Artifact 和正典边界提示；
-- [ ] 契约、领域、真实 SQLite、迁移、Main/Preload、Renderer 测试通过；全仓格式、lint、typecheck、test 与打包 smoke 通过。
+- [x] Given 尚未初始化 Narrative 的项目，When 用户选择原创或改编并提交标题/一句话设计，Then 创建唯一 NarrativeProject、Target Canon、设计版本 1、Story Baseline 版本 1、主分支和核心本体锁定；
+- [x] Given 同一初始化幂等键重试，When 意图相同，Then 返回同一 Overview 且不重复 Audit/Outbox；When 意图不同或项目已用不同模式初始化，Then 返回稳定冲突错误；
+- [x] Given 改编项目存在活动 TXT/Markdown/PDF Artifact，When 用户登记来源，Then 创建 SourceWork、独立 Source Canon 与不可变 SourceDocumentVersion，公开 DTO 不含路径或正文，Target Canon 保持不变；
+- [x] Given 原创项目存在活动文档 Artifact，When 用户登记目标实现，Then 创建 `screenplay`/`prose` NarrativeRealizationVersion 并锁定当前 Target Story Baseline；改编项目在没有 AdaptationPlan 时必须拒绝该命令；
+- [x] Given Artifact 已移除、不存在、媒体类型不支持或来自其他项目，When 登记来源/实现，Then 返回稳定安全错误且不创建 Narrative 正式记录；
+- [x] Given 同一来源/实现命令幂等键重试，When 意图相同，Then返回同一版本且不重复事件；冲突意图必须拒绝；
+- [x] Given Narrative 已持久化，When 刷新、切换项目或重启 Kernel，Then Overview 稳定列出模式、正典范围、基线、来源和实现版本；列表有上限和稳定排序；
+- [x] UI 覆盖 loading、uninitialized、initializing、empty、registering、ready、error、无可用 Artifact 和正典边界提示；
+- [x] 契约、领域、真实 SQLite、迁移、Main/Preload、Renderer 测试通过；全仓格式、lint、typecheck、test 与打包 smoke 通过。
 
 ## 8. Allowed changes
 
@@ -94,9 +94,9 @@ None。首切片仅支持当前 Artifact 平台已接纳的 TXT、Markdown 和 P
 
 ## 13. Completion evidence
 
-- 修改摘要：
-- 验收映射：
-- 执行的验证及结果：
-- 未执行验证和原因：
-- 已知限制：
-- Commit：
+- 修改摘要：新增严格 Narrative 公开契约、Kernel Narrative 模块、Artifact 无路径引用解析 API、Project DB `0005_project_format_neutral_narrative`、迁移备份、Main/Preload 具名能力、故事与剧本工作台、打包冒烟和模块文档。
+- 验收映射：原创/改编初始化、幂等重放与冲突、Source/Target Canon 隔离、活动/跨项目 Artifact 守卫、不可变来源/实现版本、Story Baseline 锁定、Audit/Outbox、重启恢复和 UI 状态均由 Contract、真实 SQLite、Main/Preload、Renderer 与真实 Electron 验收覆盖。
+- 执行的验证及结果：变更文件 Prettier 通过；`pnpm lint`、`pnpm typecheck`、`pnpm test`（14 files / 68 tests）、`pnpm package`、`pnpm smoke`、`git diff --check` 全部通过；真实 Electron 原创流程登记目标剧本并在重启后恢复，改编流程登记来源后显示独立 Source Canon 且 Target Story Baseline 保持隔离。
+- 未执行验证和原因：全仓 `pnpm format:check` 会检查用户未跟踪且不在本任务授权范围内的 `NarrativeOS_功能需求明细.md`，该文件已有格式差异；已对全部提交文件执行 Prettier check 并通过。
+- 已知限制：本切片不解析正文、不生成 StoryAssertion/知识图谱/向量索引，不包含 AdaptationPlan，因此改编项目尚不能登记 Target Realization；版本编辑和后续版本创建由后续 Narrative Task 扩展。
+- Commit：`0aead56 docs(task): define format-neutral narrative foundation`；`a91632b feat(narrative): add format-neutral foundation`。
