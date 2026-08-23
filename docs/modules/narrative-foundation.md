@@ -49,7 +49,7 @@ Project DB 迁移 `0005_project_format_neutral_narrative` 新增：
 
 版本快照仅保存 `artifactId/storeId/sha256/byteSize/mediaType/displayName`，不保存路径或正文。列表按创建时间倒序和稳定 ID 排序，上限 100。
 
-迁移 `0006_project_creative_classification` 在不修改 `0005` 的前提下新增内置 Vocabulary、Source/Target Narrative 分类版本/绑定、幂等回执、ChangeSet、ImpactAssessment、Audit 和 Outbox。详细表和兼容规则见 `creative-classification-foundation.md`。
+迁移 `0006_project_creative_classification` 在不修改 `0005` 的前提下新增内置 Vocabulary、Source/Target Narrative 分类版本/绑定、幂等回执、ChangeSet、ImpactAssessment、Audit 和 Outbox。正式 Delivery 由 Workspace & Project 的 `0007` 迁移拥有；详细组合规则见 `creative-classification-foundation.md`。
 
 ## 4. 公开操作
 
@@ -58,7 +58,7 @@ Project DB 迁移 `0005_project_format_neutral_narrative` 新增：
 - `narrative.registerSourceDocument` Command：仅允许改编项目登记来源文档；
 - `narrative.registerTargetRealization` Command：仅允许原创项目登记目标 screenplay/prose 实现。
 - `narrative.setClassification` Command：按 CanonScope 确认不可变 Narrative 分类版本，使用幂等与乐观并发；
-- `creativeClassification.getSnapshot` Query：组合 Delivery 兼容视图、Narrative 分类、Vocabulary 和 Visual 未配置状态。
+- `creativeClassification.getSnapshot` Query：组合正式 Delivery Version、Narrative 分类、Vocabulary 和 Visual 未配置状态。
 
 同一幂等键重放相同意图返回当前稳定 Overview，不重复正式记录或事件；复用该键提交不同意图返回 `CONFLICT`。
 

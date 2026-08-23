@@ -9,7 +9,7 @@
 - 在稳定应用数据根下引导一个默认本地 Workspace；
 - 维护项目注册表和 `creating → active / failed` 生命周期；
 - 创建、校验并打开自包含 `.nosproj` 项目包；
-- 持久化创建来源和版本化项目基线，并向项目页返回当前设置详情；
+- 持久化创建来源和不可变 `DeliveryClassificationVersion`，并向项目页返回当前交付分类；
 - 处理项目创建幂等、同键冲突、失败隐藏和同请求恢复；
 - 向桌面端提供 `project.create`、`project.list`、`project.open` 三个固定协议操作。
 
@@ -28,7 +28,7 @@ Renderer project feature
   -> SQLite + trusted workspace root
 ```
 
-- Renderer 的列表只接收轻量 `ProjectSummary`；创建和打开接收带当前基线的 `ProjectDetails`。两者都不包含绝对路径、数据库句柄、快照内部 ID 或任意 IPC 能力；
+- Renderer 的列表只接收轻量 `ProjectSummary`；创建和打开接收带正式 Delivery 版本的 `ProjectDetails`。两者都不包含绝对路径、数据库句柄或任意 IPC 能力；
 - Main 从 Electron `userData` 解析稳定根 `NarrativeOS/workspace`，不执行项目领域规则；
 - Kernel 是 `workspace.sqlite`、`project.sqlite` 和项目目录的唯一写入者；
 - Domain 不依赖 Electron、Zod、Kysely、SQLite 或 React。
@@ -59,12 +59,12 @@ NarrativeOS/workspace/
 
 空白项目创建采用短事务与文件阶段组合，不伪装成跨介质 ACID 事务：
 
-1. 规范化名称、创建来源和完整项目基线，以完整意图指纹和幂等键预留 `creating` 注册记录；Audit、Outbox 和不可变创建意图在同一 Workspace 事务写入；
-2. 在 `projects/.staging/<project-id>.nosproj` 初始化 Manifest、Project 数据库、首个设置快照和固定目录；
-3. 校验 Manifest、数据库元数据、当前设置快照和目录结构；
+1. 规范化名称、创建来源和完整 Delivery Selection，以完整意图指纹和幂等键预留 `creating` 注册记录；Audit、Outbox 和不可变创建意图在同一 Workspace 事务写入；
+2. 在 `projects/.staging/<project-id>.nosproj` 初始化 Manifest、Project 数据库、正式 Delivery v1、当前 Binding 和固定目录；
+3. 校验 Manifest、数据库元数据、当前 Delivery 版本和目录结构；
 4. 在同一文件系统内原子重命名为正式项目包；
 5. 短事务把注册记录转换为 `active`，此后项目才会进入列表；
-6. 失败记录转换为 `failed` 并从正式列表隐藏；同一幂等键和相同完整规范化意图可重新进入 `creating` 并恢复，名称或任一基线字段不同均返回 `CONFLICT`；
+6. 失败记录转换为 `failed` 并从正式列表隐藏；同一幂等键和相同完整规范化意图可重新进入 `creating` 并恢复，名称或任一 Delivery 字段不同均返回 `CONFLICT`；
 7. Kernel 启动时对 `creating` 记录执行对账；若正式包已完成，则校验后补齐 `active`。
 
 失败信息和日志不包含绝对路径、SQL 或原始 Payload。当前 `failed` 记录需要相同创建请求重试；独立恢复中心属于后续任务。
@@ -78,15 +78,15 @@ Workspace 首版迁移 `0001_workspace_project_registry` 创建：
 - `audit_log`：创建生命周期审计；
 - `outbox`：创建生命周期事件。
 
-Workspace 迁移 `0002_workspace_project_creation_intents` 新增 `project_creation_intents`，只保存创建 Saga 恢复所需的不可变意图，不作为当前设置真源。
+Workspace 迁移 `0002_workspace_project_creation_intents` 新增旧研究期创建意图；`0003_workspace_delivery_classification_intents` 将其重建为稳定 Content Form Term ID 与 Delivery Version ID。旧 Content Form 不做映射，统一重置为 `nos.delivery.form.unspecified`。该表只服务创建 Saga 恢复，不是当前 Delivery 真源。
 
-Project 首版迁移 `0001_project_metadata` 创建 `project_metadata`；迁移 `0002_project_setting_snapshots` 新增不可变 `project_setting_snapshots` 和当前快照指针 `project_settings`；迁移 `0003_project_setting_snapshot_ownership` 通过复合外键保证当前快照属于同一项目，读取时也重复校验所有权。现有项目迁移时获得明确兼容基线。
+Project 首版迁移 `0001_project_metadata` 创建 `project_metadata`。旧研究期迁移 `0002`/`0003` 曾建立通用设置快照；`0007_project_delivery_classification` 新增 `project_origins`、不可变 Delivery Version、项目当前 Binding、Audit 与 Outbox，并删除旧运行时设置表。复合外键同时锁定项目所有权以及 Vocabulary Release/Content Form Term。旧 Content Form 不迁入正式版本，统一重置为 `unspecified`；平台、语言、画幅、结构/时长、质量、隐私和权利等正交设置保留。
 
 项目迁移 `0004_project_artifact_store` 建立 Artifact 平台的内容引用、导入恢复、逻辑回收、Audit 和 Outbox 表；具体职责与二进制接纳流程见 `artifact-platform.md`。Artifact 仍是平台技术记录，不承载 Production Asset 的候选、采用或使用关系。
 
 Workspace 和 Project 数据库在已有数据上应用新迁移前均使用 SQLite 在线备份。备份位于项目包外的 `workspace/backups/migrations/`，包含源迁移版本、一致性数据库快照、SHA-256、项目 Manifest 副本及 Artifact 哈希清单；现有备份在继续迁移前必须通过完整性校验。两类数据库各自维护 `schema_migrations` 和 SQL SHA-256 校验和；已应用迁移校验和不匹配时拒绝启动。连接启用 WAL、外键、Busy Timeout 和 `synchronous=NORMAL`。
 
-## 6. 项目基线与协议
+## 6. Delivery 分类与协议
 
 当前三步中文创建向导依次收集：
 
@@ -94,13 +94,13 @@ Workspace 和 Project 数据库在已有数据上应用新迁移前均使用 SQL
 2. 项目目标：名称、内容形态、主平台和主要语言；
 3. 生产基线：主画幅、单篇/系列结构与目标时长、质量档位、隐私策略和权利声明。
 
-`project.create` 的破坏性 Payload 变化将 Kernel 协议提升到 v3。`project.list` 继续返回轻量摘要；`project.create` 和 `project.open` 返回同一 `ProjectDetails`，其中 `settingsVersion` 是公开版本号，但不暴露内部 SnapshotId。当前项目设置事实位于 `project.sqlite`，Workspace 创建意图仅用于跨文件创建的幂等恢复。
+`project.create` 直接提交严格 `DeliveryClassificationSelection`：Content Form 必须是 `nos.delivery.form.*` 稳定 Term ID，其余字段表达平台、语言、画幅、结构/时长、质量、隐私和权利。创建成功形成锁定 `nos.core.creative:v1` 的 `DeliveryClassificationVersion` v1，包含稳定版本 ID、来源、确认状态、理由和创建元数据。
 
-ADR-0014 实现后，`contentType` 继续保留上述七个交付形态值，并通过 Creative Classification 只读 Query 一对一映射到 `nos.delivery.form.*`。该映射不创建正式 DeliveryClassificationVersion，也不推断 Story Era、World Mode、Genre、Setting 或 Visual Medium；正式 Delivery Version 属于后续 Workspace & Project 设置切片。
+该破坏性契约将 Kernel 协议提升到 v4，不接受旧 Payload 或旧值别名。`project.list` 继续返回轻量摘要；`project.create` 和 `project.open` 返回同一 `ProjectDetails`，直接包含正式 Delivery Version。`project.sqlite` 是当前版本与 Binding 的事实真源，Workspace 创建意图只用于跨文件创建的幂等恢复。Delivery Content Form 不推断 Story Era、World Mode、Genre、Setting 或 Visual Medium。
 
 ## 7. 验证入口
 
-- 真实临时 SQLite 与文件系统集成测试覆盖完整基线创建、重启、幂等冲突、失败隐藏/恢复、v1/v2 旧库迁移、项目外完整性备份、跨项目快照篡改和越界路径；
+- 真实临时 SQLite 与文件系统集成测试覆盖正式 Delivery v1 创建、重启、幂等冲突、失败隐藏/恢复、旧研究库重置迁移、项目外完整性备份、跨项目 Binding 篡改和越界路径；
 - Kernel Service 测试覆盖健康、创建、列表、打开、稳定错误和伪造协议；
 - Main、Preload 和 Renderer 测试覆盖固定能力、双边校验、UI 状态和错误脱敏；
 - 日常桌面验收使用 `pnpm dev` 启动真实 Electron 开发窗口；完整打包烟测只在发布准备或打包链路变化时执行；
