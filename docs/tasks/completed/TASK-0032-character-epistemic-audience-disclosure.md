@@ -1,6 +1,6 @@
 # TASK-0032 角色认知与观众披露
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -59,15 +59,15 @@ TASK-0031 已能保存世界真相、事件和带证据 Assertion，但当前没
 
 ## 7. Acceptance criteria
 
-- [ ] 创建 Proposition 后生成稳定身份、不可变 Version、FactChangeSet、新 StoryBaseline、Audit/Outbox；结构化 claim 通过 Ontology 与 Baseline 引用校验但不新增 StoryAssertion；
-- [ ] 角色 stance 与观众 disclosure 分别按 world/discourse 半开范围查询，Evidence、cause/source、confidence、ReviewStatus、supersession 和版本信息完整且确定排序；
-- [ ] `knows` 不从世界真相自动产生；`misinformed/denies/forgotten` 可与 World Truth 不同而保持正式状态；角色状态不改变 Audience 状态，Audience reveal 也不改变角色；
-- [ ] 合法 supersession 在新 Baseline 的转移点终止旧状态，旧 Baseline 仍返回旧状态；非法重叠、错误 holder Type、跨 Canon/Baseline/Event/Proposition 引用和 stale expected baseline 明确失败且事务不留残行；
-- [ ] main/替代 Branch 与 main/dream RealityFrame 状态互不污染；world ordinal 变化不代替 discourse ordinal，闪回披露不会改写角色世界时间；
-- [ ] 幂等重放不重复，复用键不同意图冲突；每个成功写入只产生一个 ChangeSet/Audit/Outbox，Kernel 重启后查询一致；
-- [ ] Renderer 通过具名 Preload/Main 能力完成 Proposition → Character State → Audience State → 双时间查询，不暴露 SQL、路径、通用 IPC 或自由 JSON；
-- [ ] `0009` 项目升级前生成 `before-0010_project_epistemic_disclosure` 外部备份，既有图事实和当前 Baseline 保持不变，新增认知集合为空；
-- [ ] 打包态 smoke 在现有 Entity/Assertion 之后完成 Proposition → Epistemic/Disclosure → Query，并证明角色与观众结果相互独立。
+- [x] 创建 Proposition 后生成稳定身份、不可变 Version、FactChangeSet、新 StoryBaseline、Audit/Outbox；结构化 claim 通过 Ontology 与 Baseline 引用校验但不新增 StoryAssertion；
+- [x] 角色 stance 与观众 disclosure 分别按 world/discourse 半开范围查询，Evidence、cause/source、confidence、ReviewStatus、supersession 和版本信息完整且确定排序；
+- [x] `knows` 不从世界真相自动产生；`misinformed/denies/forgotten` 可与 World Truth 不同而保持正式状态；角色状态不改变 Audience 状态，Audience reveal 也不改变角色；
+- [x] 合法 supersession 在新 Baseline 的转移点终止旧状态，旧 Baseline 仍返回旧状态；非法重叠、错误 holder Type、跨 Canon/Baseline/Event/Proposition 引用和 stale expected baseline 明确失败且事务不留残行；
+- [x] main/替代 Branch 与 main/dream RealityFrame 状态互不污染；world ordinal 变化不代替 discourse ordinal，闪回披露不会改写角色世界时间；
+- [x] 幂等重放不重复，复用键不同意图冲突；每个成功写入只产生一个 ChangeSet/Audit/Outbox，Kernel 重启后查询一致；
+- [x] Renderer 通过具名 Preload/Main 能力完成 Proposition → Character State → Audience State → 双时间查询，不暴露 SQL、路径、通用 IPC 或自由 JSON；
+- [x] `0009` 项目升级前生成 `before-0010_project_epistemic_disclosure` 外部备份，既有图事实和当前 Baseline 保持不变，新增认知集合为空；
+- [x] 打包态 smoke 在现有 Entity/Assertion 之后完成 Proposition → Epistemic/Disclosure → Query，并证明角色与观众结果相互独立。
 
 ## 8. Allowed changes
 
@@ -99,9 +99,9 @@ None。Audience 分群、Scene/Beat 披露来源、自动回检、高阶信念�
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：待完成；
-- Commit：待完成。
+- 修改摘要：发布 Protocol v7 Cognition 契约与 `0010` migration；实现 Proposition/Version、角色一阶认知、general audience 披露、两类终止与 Evidence、跨 Graph/Cognition 完整基线成员复制、具名 Kernel/Main/Preload 能力、双时间 UI 和打包态 smoke；
+- 验收映射：真实 SQLite 测试覆盖 Proposition 非事实语义、认知/披露隔离、半开时间、合法 supersession、历史基线、非法重叠、错误 holder/Event、stale baseline、幂等冲突、Branch/RealityFrame 隔离、Audit/Outbox、重启和 `0009 -> 0010` 外部备份；
+- 执行的验证及结果：Prettier 与 `git diff --check` 通过；ESLint 通过；全仓 typecheck 通过；23 个测试文件共 102 项通过；Electron 打包态 smoke 通过并报告 1 CharacterKnowledge、1 AudienceDisclosure、2 Entity、1 Assertion、13 Type、16 Field、14 Relation；
+- 未执行验证和原因：根级 `pnpm format:check` 会扫描用户保留且不纳入任务的未跟踪 `NarrativeOS_功能需求明细.md`，因此对全部任务修改文件执行 Prettier，并以 `git diff --check`、ESLint、全仓 typecheck 和提交钩子验证；
+- 已知限制：P0 AudienceScope 固定 `general`；状态转移 UI 当前只提供首次确认，复杂状态链可视化、Scene/Beat/Dialogue/Shot 披露来源、高阶信念、自动抽取/回检与 Source Canon 手工编辑留给后续切片；
+- Commit：`2cdf8e6 feat(narrative): model cognition and audience disclosure`。
