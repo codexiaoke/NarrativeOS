@@ -46,6 +46,8 @@ Kernel bootstrap → infrastructure → domain/application owned ports
 - 同步读取或小用例调用公开 Application/Query API；异步事实通过 Outbox Event；长流程通过 DurableOperation/Saga。
 - AI 输出、检索命中和外部生成默认是 Proposal/Candidate，只有拥有上下文的 Command 才能采用为正式事实。
 - Library 拥有目录、发布、授权和兼容元数据；项目上下文仍拥有自身业务对象和采用关系。
+- Durable Operation 平台只拥有 OperationEnvelope/Attempt/Lease 等技术记录；发起上下文拥有任务意图和结果语义。
+- Artifact 平台只拥有二进制完整性/位置；语义 Asset、Candidate、Adoption 和 Deliverable 由对应上下文拥有。
 
 ## 5. Command 与事务
 

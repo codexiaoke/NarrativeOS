@@ -2,7 +2,7 @@
 
 ## 1. 数据布局
 
-- `workspace.sqlite` 保存项目索引、工作区配置、共享目录和非敏感 `CredentialRef`。
+- `workspace.sqlite` 保存项目索引、工作区配置、共享目录、非敏感 `CredentialRef` 和 Workspace Scope Operation/Audit/Outbox。
 - 每个 `.nosproj` 项目使用独立 `project.sqlite`，保存项目正式结构化事实、任务、Audit、Outbox 和 Artifact 引用。
 - 图片、视频、音频、模型和大文档进入 Artifact Store。
 - 数据库只保存结构化数据、关系、内容哈希、元数据和受控相对路径。
@@ -65,6 +65,8 @@
 - Worker 通过 Lease、到期时间和 fencing token 领取任务，过期 Worker 的更新必须被拒绝。
 - 外部调用保存幂等键、Attempt 和 ExternalExecutionRef；状态未知先对账，不盲目重试。
 - 高频进度先聚合/节流，数据库保存关键里程碑和最终摘要。
+- Operation 声明 Workspace 或 Project Scope 并进入对应数据库；跨 Scope 使用父子 Operation/Saga，不建立跨库 Lease。
+- OperationOutput 只包含技术校验后的 ArtifactRef；业务 Candidate/Adoption 由拥有上下文通过独立 Command 创建。
 
 ## 8. 备份与恢复
 

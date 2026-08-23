@@ -51,6 +51,8 @@ Production Kernel 采用模块化单体，目标业务上下文为：
 
 系统设置、备份、Artifact、搜索、耐久任务、Agent、插件和 Sidecar 属于平台能力或扩展机制，不拥有上述业务事实。
 
+平台 Durable Operation Runtime 只拥有 `OperationEnvelope`、Attempt、Lease、Dependency 等技术运行记录；任务所表达的业务意图和结果仍由发起上下文拥有。Execution 上下文拥有 RenderJob、Provider/模型/工作流执行和外部执行语义，不接管导入、备份、迁移等其他上下文的业务事实。
+
 模块初始保留在 Kernel 内，只有同时具备稳定公共入口、真实调用者以及独立测试、权限或发布价值时才抽为 workspace 包。产品章节仍可作为 UI 路由和交付追踪单元，但不决定代码边界。
 
 跨上下文只允许三种协作方式：

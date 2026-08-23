@@ -49,9 +49,9 @@ Durable Operations
 | Workspace & Project | 工作区、项目生命周期、项目设置、成员/设备范围 |
 | Market & Portfolio | 市场研究、题材池、作品组合、立项决策和研究来源 |
 | Rights & Governance | 权利、授权、敏感级别、合规限制、审批策略和审计 |
-| Narrative | Story Bible、角色、世界观、事件、时间线、分支、改编、剧本、Story Assertion 和本体扩展 |
-| Production | 分镜、镜头、生产场景引用、Prompt 实例、生产规划、候选质检与采用 |
-| Execution | Provider/模型能力、可执行工作流、DurableOperation、RenderJob、Attempt 和技术校验 |
+| Narrative | Story Bible、角色、世界观、事件、时间线、分支、改编、剧本、ScriptScene、Story Assertion 和本体扩展 |
+| Production | 分镜、镜头组、Prompt 实例、生产规划、项目 Asset/Candidate 的质检与采用 |
+| Execution | Provider/模型能力、可执行工作流、RenderJob、外部执行和技术校验 |
 | Library | Prompt/Skill/AgentPreset 等可复用内容，以及其他上下文发布物的跨项目目录、授权和锁版引用 |
 | Distribution & Intelligence | 导出、交付、发布、反馈、成本和效果分析 |
 
@@ -64,6 +64,7 @@ Durable Operations
 - Identity、Authorization、Approval 和 Audit；
 - SQLite Unit of Work、Migration、Outbox 和 Saga；
 - Artifact Store、FileGrant、内容哈希和媒体校验；
+- Durable Operation Runtime、OperationEnvelope、Attempt、Lease 和 Reconciler；
 - Agent Runtime Port、Context Compiler 和 Tool Gateway；
 - Provider Registry、Credential Broker 和 Executor Port；
 - Diagnostics、Tracing、Metrics 和错误分类；
@@ -75,8 +76,8 @@ Durable Operations
 
 | 数据 | 正式真源 | 非真源 |
 |---|---|---|
-| 项目业务事实、版本、审批、任务意图 | 项目 `project.sqlite` | React Store、Agent State、外部队列 |
-| 工作区索引、偏好、非敏感凭据引用 | `workspace.sqlite` | 项目缓存、Renderer localStorage |
+| 项目业务事实、版本、审批、项目范围 Operation | 项目 `project.sqlite` | React Store、Agent State、外部队列 |
+| 工作区索引、偏好、非敏感凭据引用、工作区范围 Operation | `workspace.sqlite` | 项目缓存、Renderer localStorage |
 | 大文件和不可变快照 | Artifact Store + 数据库 `ArtifactRef` | 临时目录、ComfyUI 输出目录 |
 | 密钥 | 操作系统 Keychain | SQLite、配置文件、Prompt、日志 |
 | Agent 图执行状态 | 受控 Checkpoint，可从正式记录对账 | 领域事实、生产任务真源 |

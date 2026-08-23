@@ -42,16 +42,18 @@ Node 生态成熟，但要求常驻 Redis，增加安装、升级、备份和用
 
 ## Decision
 
-在 Production Kernel 内建设一个通用、数据库驱动的 `DurableOperation` 运行时。`RenderJob`、导入、分析、转码、索引、导出和发布是具备各自输入与结果契约的任务类型，而不是各自维护队列。
+在 Production Kernel 平台层建设一个通用、数据库驱动的 `DurableOperation` 运行时。平台拥有任务调度的技术记录和状态机；每种任务的业务意图、规则和采用结果仍由发起上下文拥有。Execution 上下文拥有 `RenderJob`、Provider/模型/工作流执行和外部媒体执行；导入、备份、迁移、索引、导出和发布只复用同一运行时，不因此成为 Execution 业务事实。
+
+每个 Operation 声明 `workspace` 或 `project` Scope。工作区级记录进入 `workspace.sqlite`，项目级记录进入对应 `project.sqlite`；跨 Scope 工作流拆为带关联 ID 的父子 Operation/Saga，不建立跨库 Lease 或事务。
 
 核心记录至少包括：
 
-- `Operation`：任务意图、类型、所有者、项目、优先级、策略和当前状态；
+- `OperationEnvelope`：类型、Scope、业务意图引用、所有者、优先级、策略和技术状态；
 - `OperationInputSnapshot`：锁定的领域版本、Prompt、资产、模型、工作流、权限与成本估算；
 - `OperationDependency`：任务依赖与阻塞原因；
 - `OperationAttempt`：一次领取和执行尝试、租约、心跳、错误、费用与计时；
-- `ExternalExecutionRef`：Provider、Executor、外部任务 ID 和协议版本；
-- `OperationArtifact`：暂存输出、哈希、媒体信息、技术校验状态和 Candidate 引用；
+- `ExternalExecutionRef`：需要外部执行时的 Provider、Executor、外部任务 ID 和协议版本；
+- `OperationOutput`：暂存输出、ArtifactRef、哈希、媒体信息和技术校验状态；
 - `RetryPolicy`：最大尝试、退避、可重试错误与费用约束。
 
 标准状态机为：
@@ -65,9 +67,9 @@ running/submitted -> succeeded | failed | orphaned
 active states -> cancelling -> cancelled
 ```
 
-不是所有任务都经过每个状态；状态转换由显式 Command 和守卫控制。`succeeded` 表示执行与输出校验成功，不表示候选已被用户采用、批准或写入 Story Bible。候选采用和正式事实写入是独立领域命令。
+不是所有任务都经过每个状态；状态转换由显式 Command 和守卫控制。`succeeded` 表示执行与输出技术校验成功，不表示输出已经成为业务 Candidate、被用户采用、批准或写入 Story Bible。发起上下文通过独立 Command 接收 `OperationOutput`，再创建 Proposal/Candidate 或正式结果；质检、采用和事实写入仍由该上下文负责。
 
-创建任务时，在同一短数据库事务中保存意图、不可变输入快照、幂等键、所需审批和 Outbox 事件。Worker 使用带到期时间的 Lease 领取任务后提交外部执行；网络、文件和 Provider 调用始终在数据库事务之外。获得外部 ID 后立即写入 `ExternalExecutionRef`。如果进程在提交与记录之间崩溃，Adapter 通过幂等键或外部查询进行对账，不盲目重提。
+创建任务时，在 Scope 对应数据库的同一短事务中保存领域意图、OperationEnvelope、不可变输入快照、幂等键、所需审批引用和 Outbox 事件。Worker 使用带到期时间的 Lease 领取任务后提交外部执行；网络、文件和 Provider 调用始终在数据库事务之外。获得外部 ID 后立即写入 `ExternalExecutionRef`。如果进程在提交与记录之间崩溃，Adapter 通过幂等键或外部查询进行对账，不盲目重提。
 
 Electron Main 只监督 Sidecar 和 Worker 进程、系统休眠/唤醒及退出协调。Kernel 拥有任务状态、并发策略、权限和业务结果。ComfyUI、FFmpeg、本地模型和云服务通过类型化 `ExecutorPort` 连接；Executor 自身的队列、进度和日志只是外部观测，不是项目真源。
 
@@ -84,7 +86,7 @@ Electron Main 只监督 Sidecar 和 Worker 进程、系统休眠/唤醒及退出
 
 ### Positive
 
-- 所有长任务获得统一的审批、重试、恢复、进度和审计语义；
+- 所有长任务复用统一的领取、重试、恢复、进度和审计机制，同时保留各上下文的审批与业务语义；
 - Electron 或 Agent 崩溃不会丢失正式任务意图；
 - 排队任务锁定确切输入，不受后续 Prompt、素材和模型升级影响；
 - 可以先使用本机 Worker，未来通过 ExecutorPort 演进到远端执行；
@@ -113,7 +115,7 @@ Electron Main 只监督 Sidecar 和 Worker 进程、系统休眠/唤醒及退出
 - 幂等键包含规范化意图、项目、任务类型和用户确认边界，不能只使用随机 ID；
 - 状态转换使用乐观并发版本或条件更新，Attempt 使用 fencing token 拒绝过期 Worker；
 - 外部调用、哈希大文件和媒体探测不得占用 SQLite 写事务；
-- Worker 不直接写正式领域表，只通过 Kernel 报告事件和候选 Artifact；
+- Worker 不直接写正式领域表，只通过 Kernel 报告技术事件和已校验 OperationOutput；
 - 大日志写入 Artifact Store，数据库只保存摘要、级别、时间、追踪 ID 和受控引用；
 - 输出接纳遵循 staging、fsync、哈希/媒体校验、原子 rename、数据库关联流程；
 - RetryPolicy 区分配置错误、权限错误、内容拒绝、配额、临时网络、Provider 故障和结果未知；
@@ -128,7 +130,7 @@ Electron Main 只监督 Sidecar 和 Worker 进程、系统休眠/唤醒及退出
 - 过期 Worker 的心跳和完成事件被 fencing token 拒绝；
 - Executor 无取消能力、网络断开和外部状态未知均进入定义明确的状态；
 - 排队后修改模板、素材或模型不会改变 OperationInputSnapshot；
-- 非法、超限和哈希不匹配的输出不会进入正式 Artifact Store；
+- 非法、超限和哈希不匹配的输出不会进入正式 Artifact Store，也不会创建业务 Candidate；
 - UI 慢消费者或关闭不影响 Worker 与 Kernel 的任务推进；
 - 压力测试覆盖 SQLite 写争用、数千历史任务、批量进度和磁盘空间不足。
 

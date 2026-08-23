@@ -50,7 +50,7 @@ Library 上下文拥有 `PromptTemplate`、`PromptTemplateVersion`、`PromptFrag
 
 ```text
 PromptTemplateVersion + PromptFragmentVersion
-+ Shot/Scene/Asset/Story ContextSnapshot
++ Shot/ScriptSceneVersion/Asset/Story ContextSnapshot
 + typed VariableBindings
 + PromptPolicyVersion
 + Provider capability + Model adapter version
@@ -95,7 +95,8 @@ Context Compiler 由 Kernel 控制。它按系统策略、AgentPreset、Skill、
 ## Implementation constraints
 
 - 变量定义必须有名称、类型、来源、必填、默认、校验和敏感级别；
-- 支持的引用类型至少包括 entityRef、storyFactRef、assetVersionRef、sceneRef 和 shotRef，不允许任意路径；
+- `ScriptSceneVersion` 由 Narrative 拥有；Production 的 Shot/ShotSequence 只引用锁定的 `scriptSceneVersionRef`，不建立第二个 Scene 身份；
+- 支持的引用类型至少包括 entityRef、storyFactRef、assetVersionRef、scriptSceneVersionRef 和 shotRef，不允许任意路径；
 - CompiledPrompt 锁定模板、片段、策略、本体、Story 基线、素材、模型、工作流、适配器和所有最终变量；
 - RenderJob 只引用不可变 CompiledPrompt，不在执行时重新解析当前模板；
 - 模板升级生成差异和兼容报告，项目显式迁移，不自动覆盖锁定版本；

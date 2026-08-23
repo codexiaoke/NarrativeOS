@@ -60,18 +60,19 @@ Renderer
 ## 5. DurableOperation 流程
 
 ```text
-Create intent + immutable input + approval + outbox (DB transaction)
+Create domain intent + operation envelope + immutable input (scope DB transaction)
   -> queued
   -> Worker lease with expiry/fencing token
   -> submit outside transaction with idempotency key
   -> persist ExternalExecutionRef
   -> reconcile progress / heartbeat
   -> stage and validate outputs
-  -> succeeded candidate artifacts
+  -> succeeded validated operation outputs
+  -> owning context creates proposal/candidate/result
   -> separate QA / adopt / publish commands
 ```
 
-外部调用状态未知时先对账，不盲目重试。取消是耐久意图；只有 Executor 确认或策略完成收敛后才进入终态。ComfyUI/Provider 队列丢失不能改写项目历史，Kernel 根据 Attempt、外部 ID 和输入快照决定重连、重试、失败或 `orphaned`。
+外部调用状态未知时先对账，不盲目重试。取消是耐久意图；只有 Executor 确认或策略完成收敛后才进入终态。ComfyUI/Provider 队列丢失不能改写项目历史，Kernel 根据 Attempt、外部 ID 和输入快照决定重连、重试、失败或 `orphaned`。Workspace Scope 使用 `workspace.sqlite`，Project Scope 使用对应 `project.sqlite`；跨 Scope 拆为父子 Operation/Saga。
 
 ## 6. 订阅、流式输出与背压
 

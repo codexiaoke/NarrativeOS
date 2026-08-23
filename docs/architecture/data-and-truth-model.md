@@ -8,13 +8,14 @@
 
 ```text
 NarrativeOS Workspace
-├── workspace.sqlite                 工作区索引、偏好、项目引用、CredentialRef
+├── workspace.sqlite                 工作区索引、偏好、CredentialRef、Workspace Operation
 ├── projects/
 │   └── <project>.nosproj/
 │       ├── project.sqlite           项目正式结构化事实
-│       ├── artifacts/               内容寻址大文件和不可变快照
+│       ├── artifacts/
+│       │   ├── objects/sha256/      内容寻址大文件和不可变快照
+│       │   └── staging/             未接纳临时文件，不作为事实
 │       ├── indexes/                 可删除重建的 FTS/Graph/Vector 数据
-│       ├── staging/                 未接纳临时文件，不作为事实
 │       └── manifest.json            最小格式/兼容信息，不复制项目业务事实
 └── models/                          工作区共享模型缓存，可清理/重建
 ```
@@ -32,6 +33,14 @@ NarrativeOS Workspace
 | 运行时状态 | React Store、LangGraph Checkpoint、Worker 心跳 | 有界保留，可恢复/对账，不作为业务真源 |
 | 凭据 | API Key、OAuth Token | OS Keychain；DB 仅保存 CredentialRef 与非敏感元数据 |
 | 临时数据 | 上传分片、下载中间文件、未校验输出 | Staging + TTL + 启动清理/恢复 |
+
+Artifact、Asset 和 Candidate 必须区分：
+
+- 平台 `ArtifactRecord/ArtifactRef` 只描述二进制完整性和存储，不包含业务采用语义；
+- Narrative、Production、Distribution 等上下文分别拥有引用 ArtifactRef 的语义对象；
+- Execution 的成功结果是技术校验后的 OperationOutput，不自动创建 AssetCandidate；
+- Production 独立登记 AssetCandidate、执行 QA，并通过 Adoption 形成新的或被采用的 AssetVersion；
+- LibraryItem/Release 只拥有跨项目目录、授权和锁版引用，不接管原语义对象。
 
 ## 3. 身份、版本与血缘
 

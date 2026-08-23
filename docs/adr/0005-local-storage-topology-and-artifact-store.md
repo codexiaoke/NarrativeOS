@@ -63,13 +63,15 @@ Project.nosproj/
   indexes/
 ```
 
-`workspace.sqlite` 保存项目注册、工作区设置、共享库目录、Provider 非敏感元数据、CredentialRef、模型与插件注册。`project.sqlite` 保存项目内全部结构化业务事实、任务、审计、Outbox、Artifact 引用和索引元数据。
+`workspace.sqlite` 保存项目注册、工作区设置、共享库目录、Provider 非敏感元数据、CredentialRef、模型与插件注册，以及工作区范围 Operation/Audit/Outbox。`project.sqlite` 保存项目内全部结构化业务事实、项目范围 Operation、审计、Outbox、Artifact 引用和索引元数据。
 
 项目默认拥有独立 Artifact Store，保证移动和备份。`ArtifactRef` 从第一版包含 `storeId` 与内容哈希，以便未来增加工作区共享 Library Store；首个切片不实现跨 Store 去重。模型、LoRA 和节点包进入独立全局 Model Store，项目只锁定其 ID、版本、哈希和许可证快照。
 
 SQLite 驱动选择 `better-sqlite3`，仅在 Kernel 中使用；类型化查询选择 Kysely，但 Repository 和领域对象不暴露 Kysely、SQL 或数据库行。迁移采用显式、不可变、带校验和的迁移声明，由 Kernel 按数据库类型和全仓唯一顺序执行；不在生产环境使用 schema push 或从当前模型自动改写历史迁移。
 
 项目和工作区数据库分别只有 Kernel 的受控写入口。单个 Command 只建立一个数据库事务；跨数据库、数据库与文件、以及数据库与外部服务之间使用显式 `DurableOperation`/Saga、临时状态和补偿，不宣称跨介质 ACID。
+
+Operation 必须声明 `workspace` 或 `project` Scope，并写入对应数据库。跨 Scope 流程使用有关联 ID 的父子 Operation/Saga，不能让一个 Lease 同时声称拥有两个数据库事务。
 
 ## Consequences
 

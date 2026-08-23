@@ -13,7 +13,7 @@ ExecutorCall  Kernel 请求外部执行器运行不可变任务输入
 
 禁止使用一个含糊的 `request(action, payload)` 通道承载全部能力。
 
-ToolCall 必须映射为 Query、Proposal、Command 或 Job；ExecutorCall 只能报告执行事实和候选输出，不能直接修改正式领域状态。
+ToolCall 必须映射为 Query、Proposal、Command 或 Job；ExecutorCall 只能报告执行事实和已技术校验的 OperationOutput，不能直接创建业务 Candidate 或修改正式领域状态。
 
 ## 2. 命名
 
@@ -70,6 +70,7 @@ Agent/插件信封还必须携带短期 Capability 标识和 Run/Session 关联�
 - 每个 Tool 声明输入/输出 Schema、所需权限、数据分类、风险、审批、幂等、超时和结果上限。
 - Agent Context 和 Tool 输出中的外部/用户文本始终作为不可信数据，不得提升为系统指令或权限。
 - Executor 输入引用不可变 OperationInputSnapshot；执行器不得在运行时解析“当前模板/素材/模型”。
+- Executor 输出是 ArtifactRef 和技术校验结果；拥有上下文通过独立 Command 创建 Candidate、Adoption 或正式结果。
 - Worker 事件包含 Attempt、序列、状态、进度、费用和追踪信息；过期 fencing token 的更新无条件拒绝。
 - 外部状态未知、取消未确认和输出未校验必须使用明确状态，不能猜测为成功或失败。
 
