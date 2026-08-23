@@ -549,9 +549,69 @@ export class ShotContractsService {
     const coverageIds =
       upstream.scene.coveragePlan?.coverageUnits.map((item) => item.coverageUnitId) ?? [];
     assertSubset(draft.anchors.coverageUnitIds, coverageIds, 'Unknown Coverage Unit anchor.');
+    const protectedCoverageUnits =
+      upstream.scene.coveragePlan?.coverageUnits.filter((unit) =>
+        draft.anchors.coverageUnitIds.includes(unit.coverageUnitId),
+      ) ?? [];
+    assertSubset(
+      protectedCoverageUnits.flatMap((unit) => unit.coveredScriptBeatIds),
+      draft.anchors.scriptBeatIds,
+      'Shot Plan does not protect every Beat required by its Coverage Units.',
+    );
+    assertSubset(
+      protectedCoverageUnits.flatMap((unit) => unit.coveredActionBlockIds),
+      draft.anchors.scriptActionBlockIds,
+      'Shot Plan does not protect every Action required by its Coverage Units.',
+    );
+    assertSubset(
+      protectedCoverageUnits.flatMap((unit) => unit.coveredDialogueLineIds),
+      draft.anchors.scriptDialogueLineIds,
+      'Shot Plan does not protect every Dialogue required by its Coverage Units.',
+    );
     const spatialIds =
       upstream.scene.stagingPlan?.spatialAnchors.map((item) => item.spatialAnchorId) ?? [];
     assertSubset(draft.spatialAnchorIds, spatialIds, 'Unknown Staging spatial anchor.');
+    const stagingEntityIds =
+      upstream.scene.stagingPlan?.participants.map((item) => item.storyEntityId) ?? [];
+    assertSubset(
+      draft.subjectBindings.map((item) => item.storyEntityId),
+      stagingEntityIds,
+      'Shot subject is not a participant in the current Staging Plan.',
+    );
+    for (const target of [draft.camera.focusTarget, ...draft.attentionTargets]) {
+      const allowed =
+        target.targetKind === 'story_entity'
+          ? stagingEntityIds
+          : target.targetKind === 'spatial_anchor'
+            ? spatialIds
+            : upstream.scene.scene.propositionIds;
+      assertSubset(
+        [target.targetId],
+        allowed,
+        'Shot attention target is outside the current Scene.',
+      );
+    }
+    for (const eyeline of draft.eyelines) {
+      assertSubset(
+        [eyeline.fromStoryEntityId],
+        stagingEntityIds,
+        'Eyeline source is not a staged participant.',
+      );
+      if (eyeline.targetStoryEntityId !== null) {
+        assertSubset(
+          [eyeline.targetStoryEntityId],
+          stagingEntityIds,
+          'Eyeline target is not a staged participant.',
+        );
+      }
+      if (eyeline.targetSpatialAnchorId !== null) {
+        assertSubset(
+          [eyeline.targetSpatialAnchorId],
+          spatialIds,
+          'Eyeline target is not a staged spatial anchor.',
+        );
+      }
+    }
     const catalog = this.options.directingKnowledge.getCatalog();
     const concepts = new Set(catalog.vocabularyRelease.concepts.map((item) => item.conceptId));
     const usedConcepts = [
@@ -619,13 +679,23 @@ export class ShotContractsService {
       );
     }
     const locked = new Set(draft.lockSet.lockedDimensions);
+    const forbidden = new Set(draft.variationPolicy.forbiddenDimensions);
+    const neverChange = new Set(draft.fallbackPolicy.neverChangeDimensions);
+    const referencedLookIds = new Set(
+      draft.subjectBindings.flatMap((subject) => [
+        subject.visualLookVersionId,
+        ...(subject.lookBindingVersionId === null ? [] : [subject.lookBindingVersionId]),
+      ]),
+    );
     if (
       !locked.has('story') ||
-      draft.variationPolicy.allowedDimensions.some((item) => locked.has(item))
+      draft.variationPolicy.allowedDimensions.some((item) => locked.has(item)) ||
+      [...locked].some((item) => !forbidden.has(item) || !neverChange.has(item)) ||
+      draft.lockSet.lockedReferenceIds.some((item) => !referencedLookIds.has(item))
     ) {
       throw new ProductionShotError(
         'VALIDATION_ERROR',
-        'Story must be locked and variation cannot unlock protected dimensions.',
+        'Shot locks must be closed across Variation, Fallback and released Look references.',
       );
     }
     if (draft.continuityIntents.some((item) => item.transition === 'unknown')) {

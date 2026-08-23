@@ -197,6 +197,20 @@ describe('Production Shot contracts', () => {
       service.createPlan({
         draft: {
           ...createDraft(fixture, fixture.ids.shotA),
+          anchors: {
+            ...createDraft(fixture, fixture.ids.shotA).anchors,
+            scriptActionBlockIds: [],
+          },
+        },
+        idempotencyKey: randomUUID(),
+        projectId: fixture.projectId,
+        reason: '验证 Coverage Unit 的 Action 义务不可省略。',
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(
+      service.createPlan({
+        draft: {
+          ...createDraft(fixture, fixture.ids.shotA),
           continuityIntents: [
             {
               dimension: 'action',
@@ -334,6 +348,9 @@ async function createFixture() {
           coverageUnits: [
             {
               coverageUnitId: ids.coverageUnit,
+              coveredActionBlockIds: [ids.action],
+              coveredDialogueLineIds: [ids.dialogue],
+              coveredScriptBeatIds: [ids.beat],
               required: true,
             },
           ],
@@ -349,6 +366,7 @@ async function createFixture() {
           version: 1,
         },
         stagingPlan: {
+          participants: [{ storyEntityId: ids.character }],
           spatialAnchors: [{ spatialAnchorId: ids.spatial }],
           stagingPlanVersionId: ids.stagingVersion,
         },
