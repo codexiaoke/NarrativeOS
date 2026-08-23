@@ -82,10 +82,15 @@ describe('App', () => {
     const navigation = screen.getByRole('navigation', { name: '主要导航' });
 
     expect(navigation).toBeTruthy();
+    expect(navigation.querySelectorAll('.nav-item svg')).toHaveLength(7);
     for (const label of ['项目', '剧本', '分镜', '设定', '素材', '生成', '版本']) {
       expect(within(navigation).getByText(label)).toBeTruthy();
     }
-    expect(screen.getByRole('button', { name: '切换项目' }).textContent).toContain('未命名本地');
+    const projectSwitcher = screen.getByRole('button', { name: '切换项目' });
+
+    expect(projectSwitcher.textContent).toContain('未命名本地');
+    expect(projectSwitcher.querySelector('svg')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '设置' }).querySelector('svg')).toBeTruthy();
     expect(screen.getByRole('main')).toBeTruthy();
     expect(screen.getByRole('complementary', { name: '项目检查器' })).toBeTruthy();
     expect(screen.getByLabelText('生成队列')).toBeTruthy();

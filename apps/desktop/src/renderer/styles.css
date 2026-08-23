@@ -327,7 +327,6 @@ dd {
   width: 20px;
   place-items: center;
   color: var(--nos-sys-color-icon-muted);
-  font-size: var(--nos-font-size-16);
 }
 
 .nav-item.is-active .nav-item__icon {

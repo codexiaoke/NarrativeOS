@@ -1,4 +1,15 @@
-import { Bell } from 'lucide-react';
+import {
+  Bell,
+  ChevronDown,
+  Diamond,
+  GitBranch,
+  House,
+  Orbit,
+  PanelsTopLeft,
+  ScrollText,
+  Settings,
+  Sparkles,
+} from 'lucide-react';
 
 export interface AppLayoutStatus {
   readonly label: string;
@@ -11,18 +22,18 @@ export interface AppLayoutProps {
 const navigationSections = [
   {
     items: [
-      { accessibleLabel: '项目总览', icon: '⌂', id: 'overview', label: '项目' },
-      { accessibleLabel: '故事与剧本', icon: '≡', id: 'story', label: '剧本' },
-      { accessibleLabel: '分镜工作台', icon: '▦', id: 'storyboard', label: '分镜' },
-      { accessibleLabel: '角色与世界观', icon: '◎', id: 'world', label: '设定' },
+      { accessibleLabel: '项目总览', icon: House, id: 'overview', label: '项目' },
+      { accessibleLabel: '故事与剧本', icon: ScrollText, id: 'story', label: '剧本' },
+      { accessibleLabel: '分镜工作台', icon: PanelsTopLeft, id: 'storyboard', label: '分镜' },
+      { accessibleLabel: '角色与世界观', icon: Orbit, id: 'world', label: '设定' },
     ],
     label: '创作',
   },
   {
     items: [
-      { accessibleLabel: '素材库', icon: '◇', id: 'assets', label: '素材' },
-      { accessibleLabel: '生成中心', icon: '✦', id: 'generation', label: '生成' },
-      { accessibleLabel: '版本与实验', icon: '⑂', id: 'versions', label: '版本' },
+      { accessibleLabel: '素材库', icon: Diamond, id: 'assets', label: '素材' },
+      { accessibleLabel: '生成中心', icon: Sparkles, id: 'generation', label: '生成' },
+      { accessibleLabel: '版本与实验', icon: GitBranch, id: 'versions', label: '版本' },
     ],
     label: '制作',
   },
@@ -85,7 +96,7 @@ export function AppLayout({ systemStatus }: AppLayoutProps) {
               <span>本地</span>
             </span>
             <span className="project-switcher__chevron" aria-hidden="true">
-              ⌄
+              <ChevronDown size={14} />
             </span>
           </button>
 
@@ -94,6 +105,7 @@ export function AppLayout({ systemStatus }: AppLayoutProps) {
               <section className="nav-section" key={section.label} aria-label={section.label}>
                 <p className="nav-section__label">{section.label}</p>
                 {section.items.map((item) => {
+                  const Icon = item.icon;
                   const isActive = item.id === 'overview';
 
                   return (
@@ -105,7 +117,7 @@ export function AppLayout({ systemStatus }: AppLayoutProps) {
                       type="button"
                     >
                       <span className="nav-item__icon" aria-hidden="true">
-                        {item.icon}
+                        <Icon size={16} />
                       </span>
                       <span>{item.label}</span>
                     </button>
@@ -116,7 +128,7 @@ export function AppLayout({ systemStatus }: AppLayoutProps) {
           </nav>
 
           <button className="sidebar-settings" type="button">
-            <span aria-hidden="true">⚙</span>
+            <Settings aria-hidden="true" size={16} />
             <span>设置</span>
           </button>
         </aside>
