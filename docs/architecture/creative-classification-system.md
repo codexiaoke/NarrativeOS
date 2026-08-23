@@ -2,7 +2,7 @@
 
 状态：Accepted
 
-本文定义 NarrativeOS 如何表达“古代、现代、都市、悬疑、动漫、竖屏短剧”等创作类型，并把分类安全地用于剧本、剧情、人物、Prompt、视觉和交付。它细化 ADR-0004、ADR-0006、ADR-0007、ADR-0010、ADR-0012 与 ADR-0014。
+本文定义 NarrativeOS 如何表达“古代、现代、都市、悬疑、动漫、竖屏短剧”等创作类型，并把分类安全地用于剧本、剧情、人物、Prompt、视觉和交付。它细化 ADR-0004、ADR-0006、ADR-0007、ADR-0010、ADR-0012 与 ADR-0015。
 
 ## 1. 问题与原则
 
@@ -45,7 +45,7 @@
 - 受众、内容等级、质量档位；
 - 交付/发布规格和隐私策略引用。
 
-现有 `ProjectBaseline.contentType` 保持 Content Form 语义，是 Delivery 分类的首期输入，不承载时代、题材或视觉媒介。
+Content Form 直接使用稳定 Term ID，并与其他交付设置形成正式、不可变的 DeliveryClassificationVersion。不存在 `ProjectContentType` 或兼容枚举入口。
 
 ### 2.2 NarrativeClassificationVersion
 
@@ -373,21 +373,11 @@ UI 必须：
 - 冲突只在单选维度或明确 Vocabulary Rule 下阻止，其余显示解释和建议；
 - 普通模式显示中文标签，专业模式可查看 term ID、版本和映射。
 
-## 12. 旧项目兼容
+## 12. 研究阶段 Schema 收口
 
-现有 `ProjectContentType` 值保持原语义并一对一映射到 Delivery Content Form：
+项目尚未上线，不保留 `ProjectContentType`、`ProjectBaseline.contentType`、旧 Payload 或只读兼容映射。项目创建直接形成正式 DeliveryClassificationVersion，CreativeClassificationSnapshot 直接引用该版本。
 
-| 旧值 | 新 Term |
-|---|---|
-| `advertisement` | `nos.delivery.form.advertisement` |
-| `dynamic-comic` | `nos.delivery.form.dynamic_comic` |
-| `film-previsualization` | `nos.delivery.form.film_previsualization` |
-| `interactive-story` | `nos.delivery.form.interactive_story` |
-| `short-drama` | `nos.delivery.form.short_drama` |
-| `story-video` | `nos.delivery.form.story_video` |
-| `unspecified` | `nos.delivery.form.unspecified` |
-
-迁移不得从 `dynamic-comic` 推断 `two_d_animation`、动漫风格、时代或题材。实现时新增分类版本和 Vocabulary Binding；既有 migration 文件不可改写。旧项目可以先只有 Delivery 分类，Narrative/Visual 显示未配置并由用户补充。
+已提交 migration 仍不可改写。新 migration 删除运行时旧字段；已有研究项目的 Content Form 统一重置为 `nos.delivery.form.unspecified`，由用户重新确认，不根据 `dynamic-comic` 等旧值映射或推断 Visual Medium、动漫风格、时代、题材。仍属于 Delivery 且语义未改变的平台、语言、画幅、结构、时长、质量和策略设置可以进入首个正式 Delivery Version。
 
 ## 13. 验证
 
@@ -398,7 +388,7 @@ UI 必须：
 - 同一 Target Canon 同时输出真人短剧和动态漫画；
 - 古代分类但 Story Rule 明确允许穿越手机；
 - Source 为古代小说、Target 为现代都市商战；
-- 未配置 Era/Genre/Visual 的旧 dynamic-comic 项目；
+- 未配置 Era/Genre/Visual 的项目保持独立 `not_configured`；
 - 词汇重命名、deprecated、拆分、项目自定义和 Vocabulary 升级；
 - AI 分类建议被拒绝、修改、采用和追溯；
 - Era、Genre、Tone、Visual Medium 的不同最小影响范围。
@@ -411,7 +401,7 @@ UI 必须：
 
 - 三类 Version、组合 Snapshot 和基础 Vocabulary Registry；
 - Content Form、Era、World Mode、Primary/Secondary Genre、Setting、Tone、Visual Medium；
-- Source/Target 隔离、Delivery Variant、旧 contentType 兼容；
+- Source/Target 隔离、Delivery Variant 和正式 Delivery Version；
 - Prompt/Release 锁版和 ClassificationChangeSet/ImpactAssessment；
 - 项目创作档案最小 UI。
 

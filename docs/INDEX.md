@@ -26,7 +26,7 @@
 | SQLite、Artifact 或数据迁移 | `data-and-truth-model.md`、`database.md`、`testing.md` |
 | Prompt、Context、反复生成或 Agent | ADR-0007、ADR-0008、ADR-0011、ADR-0013、`narrative-design-and-memory.md`、`generative-iteration-and-review.md`、`process-model.md`、`electron-security.md`、`ipc-contracts.md` |
 | Story Graph、本体、原创或改编叙事 | ADR-0006、ADR-0010、ADR-0011、`narrative-design-and-memory.md`、`narrative-ontology-and-contracts.md`、`domain-map.md`、`data-and-truth-model.md`、`domain-design.md` |
-| 项目题材、时代、场域或视觉分类 | ADR-0014、`creative-classification-system.md`、`narrative-ontology-and-contracts.md`、`modular-content-production-system.md`、`media-production-and-delivery.md` |
+| 项目题材、时代、场域或视觉分类 | ADR-0015、`creative-classification-system.md`、`narrative-ontology-and-contracts.md`、`modular-content-production-system.md`、`media-production-and-delivery.md` |
 | 视觉、分镜、素材、音频、剪辑或交付 | ADR-0012、ADR-0013、`modular-content-production-system.md`、`media-production-and-delivery.md`、`data-and-truth-model.md`、`process-model.md` |
 | 长任务、ComfyUI 或 Provider | ADR-0009、ADR-0012、`process-model.md`、`media-production-and-delivery.md`、`database.md`、`errors-and-observability.md` |
 | 跨进程契约 | `ipc-contracts.md`、`errors-and-observability.md` |
@@ -80,7 +80,8 @@ ADR 的状态是技术决策是否生效的唯一依据。普通规范如无单�
 - `docs/adr/0011-epistemic-memory-and-local-hybrid-retrieval.md`：角色认知记忆和本地混合检索；
 - `docs/adr/0012-modular-production-pipeline-and-immutable-releases.md`：模块化生产管线和不可变阶段 Release；
 - `docs/adr/0013-versioned-generative-iteration-and-explicit-adoption.md`：版本化生成迭代、候选与显式采用；
-- `docs/adr/0014-multidimensional-versioned-creative-classification.md`：多维版本化创作分类与词汇发布。
+- `docs/adr/0014-multidimensional-versioned-creative-classification.md`：已被 ADR-0015 替代的兼容期多维分类决策。
+- `docs/adr/0015-delivery-classification-as-project-source-of-truth.md`：正式 Delivery Classification 唯一真源与研究阶段破坏性收口。
 
 ## 当前实现模块
 

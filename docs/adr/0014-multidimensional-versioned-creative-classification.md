@@ -1,11 +1,11 @@
 # ADR-0014 多维版本化创作分类
 
-- 状态：Accepted
+- 状态：Superseded
 - 日期：2026-08-23
 - 决策者：NarrativeOS maintainers
 - 关联任务：TASK-0025
 - 替代：None
-- 被替代：None
+- 被替代：ADR-0015
 
 ## Context
 
