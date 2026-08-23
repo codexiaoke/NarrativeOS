@@ -1,6 +1,6 @@
 # TASK-0033 PlotThread、DramaticObligation 与剧情契约
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -60,15 +60,15 @@ TASK-0030～0032 已提供受控 Ontology、时态 World Truth、Proposition、�
 
 ## 7. Acceptance criteria
 
-- [ ] 首次发布生成稳定 PlotPlan/Version、稳定子对象、内容哈希、PlotChangeSet、Audit/Outbox；不改变 StoryBaseline 事实/认知/披露成员；
-- [ ] 后续发布保留 identity 和完整历史，expected current version stale 时失败；相同幂等意图重放不重复，复用键不同意图冲突；
-- [ ] PlotThread、Obligation、Arc/Scene/Beat/Disclosure/Climax Contract 的引用、类型、唯一性、顺序、范围和互斥由运行时与数据库共同约束；
-- [ ] Obligation 生命周期合法推进，fulfilled/abandoned 附加要求强制执行；按 discourse ordinal 确定返回 pending/due/overdue/resolved，历史 PlotPlanVersion 诊断不漂移；
-- [ ] Scene/Climax 的 Character、Location、Event、Proposition、认知和披露引用锁定同一 StoryBaseline/Canon/Branch/RealityFrame；角色越权、提前披露、required/forbidden 冲突明确失败；
-- [ ] main/替代 Branch 与 main/dream RealityFrame 的 PlotPlan 引用不静默混用；PlotPlan 发布不从 Classification、World Truth 或文本自动创建结构；
-- [ ] Renderer 通过具名 Preload/Main 能力完成最小 Thread + Obligation + Scene/Beat + Climax 草稿并发布、读取、诊断，不暴露 SQL、路径、通用 IPC 或自由 JSON；
-- [ ] `0010` 项目升级前生成 `before-0011_project_plot_contracts` 外部备份，StoryBaseline、Proposition、认知和披露保持不变，PlotPlan 集合为空；
-- [ ] 打包态 smoke 在 Cognition 查询后发布并读取一个完整最小 PlotPlanVersion，输出稳定诊断摘要。
+- [x] 首次发布生成稳定 PlotPlan/Version、稳定子对象、内容哈希、PlotChangeSet、Audit/Outbox；不改变 StoryBaseline 事实/认知/披露成员；
+- [x] 后续发布保留 identity 和完整历史，expected current version stale 时失败；相同幂等意图重放不重复，复用键不同意图冲突；
+- [x] PlotThread、Obligation、Arc/Scene/Beat/Disclosure/Climax Contract 的引用、类型、唯一性、顺序、范围和互斥由运行时与数据库共同约束；
+- [x] Obligation 生命周期合法推进，fulfilled/abandoned 附加要求强制执行；按 discourse ordinal 确定返回 pending/due/overdue/resolved，历史 PlotPlanVersion 诊断不漂移；
+- [x] Scene/Climax 的 Character、Location、Event、Proposition、认知和披露引用锁定同一 StoryBaseline/Canon/Branch/RealityFrame；角色越权、提前披露、required/forbidden 冲突明确失败；
+- [x] main/替代 Branch 与 main/dream RealityFrame 的 PlotPlan 引用不静默混用；PlotPlan 发布不从 Classification、World Truth 或文本自动创建结构；
+- [x] Renderer 通过具名 Preload/Main 能力完成最小 Thread + Obligation + Scene/Beat + Climax 草稿并发布、读取、诊断，不暴露 SQL、路径、通用 IPC 或自由 JSON；
+- [x] `0010` 项目升级前生成 `before-0011_project_plot_contracts` 外部备份，StoryBaseline、Proposition、认知和披露保持不变，PlotPlan 集合为空；
+- [x] 打包态 smoke 在 Cognition 查询后发布并读取一个完整最小 PlotPlanVersion，输出稳定诊断摘要。
 
 ## 8. Allowed changes
 
@@ -100,9 +100,9 @@ None。P0 使用完整类型化 PlotPlanVersion 发布边界；局部草稿、�
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：待完成；
-- Commit：待完成。
+- 修改摘要：新增 Protocol v8 类型化 Plot Contract、PlotPlan 领域校验/诊断、Kernel Command/Query、`0011` 持久化与备份、具名 Main/Preload、最小 Plot Planner 和打包 smoke；
+- 验收映射：契约/领域/真实 SQLite 测试覆盖严格 DTO、内部引用、义务状态机、认知/披露前置、首发/修订/历史/幂等/并发/重启与备份；Renderer 挂载和 IPC 边界已回归；
+- 执行的验证及结果：变更文件 Prettier 通过；`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 26 个文件/111 项通过；`git diff --check` 通过；`pnpm package && pnpm smoke` 通过，日志包含 Protocol 8、`plotPlanVersion: 1`、`plotDiagnosticCount: 0`；
+- 未执行验证和原因：根目录 `pnpm check` 的 Prettier 全树扫描仅因用户保留的未跟踪 `NarrativeOS_功能需求明细.md` 既有格式失败；未修改该文件，已对全部本任务文件执行等价 Prettier 校验，其余 check 子项全部通过；
+- 已知限制：本任务只发布格式中立作者计划契约，不生成剧本正文、不执行 StateDelta，不自动采用 AI Proposal；由 TASK-0034/0035 实现结构化剧本与 Release；
+- Commit：`9b3451b feat(narrative): publish versioned plot contracts`。
