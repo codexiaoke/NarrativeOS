@@ -1252,7 +1252,7 @@ dd {
 .create-control input:focus,
 .create-control select:focus {
   border-color: var(--nos-sys-color-border-focus);
-  box-shadow: var(--nos-shadow-focus);
+  box-shadow: none;
 }
 
 .segmented-control {
