@@ -1,3 +1,5 @@
+import { Bell } from 'lucide-react';
+
 export interface AppLayoutStatus {
   readonly label: string;
 }
@@ -64,7 +66,7 @@ export function AppLayout({ systemStatus }: AppLayoutProps) {
             {systemStatus.label}
           </span>
           <button className="icon-button" type="button" aria-label="通知">
-            ◌
+            <Bell aria-hidden="true" size={16} />
           </button>
           <button className="avatar-button" type="button" aria-label="打开用户菜单">
             K
