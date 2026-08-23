@@ -29,6 +29,7 @@ import { FilesystemProjectPackageStore } from './infrastructure/filesystem-proje
 import {
   dropCreativeClassificationSchema,
   dropNarrativeOntologySchema,
+  dropVisualBibleSchema,
   dropVisualClassificationSchema,
   restoreLegacyProjectSettingsSchema,
 } from '../../test-support/legacy-project-schema';
@@ -699,6 +700,88 @@ describe('Workspace/Project persistence', () => {
           .prepare(
             `SELECT name FROM sqlite_master
             WHERE type = 'table' AND name = 'production_visual_vocabulary_releases'`,
+          )
+          .get(),
+      ).toBeUndefined();
+    } finally {
+      backupDatabase.close();
+    }
+  });
+
+  it('migrates a version 14 project to Visual Bible with an external backup', async () => {
+    const workspaceRoot = await createTemporaryWorkspace();
+    const service = await createWorkspaceProjectService({ logger, workspaceRoot });
+    const created = await service.createProject(projectInput('视觉圣经迁移'));
+    await service.close();
+
+    const projectDatabasePath = path.join(
+      workspaceRoot,
+      'projects',
+      `${created.projectId}.nosproj`,
+      'project.sqlite',
+    );
+    const database = new Database(projectDatabasePath);
+    try {
+      dropVisualBibleSchema(database);
+    } finally {
+      database.close();
+    }
+
+    const restarted = await createWorkspaceProjectService({ logger, workspaceRoot });
+    await expect(restarted.openProject(created.projectId)).resolves.toMatchObject({
+      projectId: created.projectId,
+    });
+    await restarted.close();
+
+    const migratedDatabase = new Database(projectDatabasePath, { readonly: true });
+    try {
+      expect(
+        migratedDatabase
+          .prepare('SELECT count(*) AS count FROM production_visual_bible_versions')
+          .get(),
+      ).toEqual({ count: 0 });
+      expect(
+        migratedDatabase
+          .prepare('SELECT count(*) AS count FROM production_visual_bible_releases')
+          .get(),
+      ).toEqual({ count: 0 });
+      expect(
+        migratedDatabase
+          .prepare('SELECT count(*) AS count FROM production_visual_vocabulary_releases')
+          .get(),
+      ).toEqual({ count: 1 });
+      expect(migratedDatabase.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      migratedDatabase.close();
+    }
+
+    const backupRoot = path.join(
+      workspaceRoot,
+      'backups',
+      'migrations',
+      'projects',
+      created.projectId,
+      'before-0015_project_visual_bible',
+    );
+    const backupManifest = JSON.parse(
+      await readFile(path.join(backupRoot, 'backup-manifest.json'), 'utf8'),
+    ) as {
+      readonly beforeMigrationId: string;
+      readonly sourceDatabaseMigrations: readonly string[];
+    };
+    expect(backupManifest.beforeMigrationId).toBe('0015_project_visual_bible');
+    expect(backupManifest.sourceDatabaseMigrations.at(-1)).toBe(
+      '0014_project_visual_classification',
+    );
+    const backupDatabase = new Database(path.join(backupRoot, 'project.sqlite'), {
+      readonly: true,
+    });
+    try {
+      expect(
+        backupDatabase
+          .prepare(
+            `SELECT name FROM sqlite_master
+            WHERE type = 'table' AND name = 'production_visual_bibles'`,
           )
           .get(),
       ).toBeUndefined();

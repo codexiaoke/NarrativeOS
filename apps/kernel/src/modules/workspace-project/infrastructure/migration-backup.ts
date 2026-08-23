@@ -18,6 +18,7 @@ import {
   PROJECT_STRUCTURED_SCRIPT_MIGRATION_ID,
   PROJECT_DELIVERY_SCRIPT_RELEASE_MIGRATION_ID,
   PROJECT_VISUAL_CLASSIFICATION_MIGRATION_ID,
+  PROJECT_VISUAL_BIBLE_MIGRATION_ID,
   PROJECT_SETTINGS_MIGRATION_ID,
   PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID,
   WORKSPACE_CREATION_INTENTS_MIGRATION_ID,
@@ -138,7 +139,9 @@ export async function backupProjectDatabaseBeforeMigrations(
                                 PROJECT_VISUAL_CLASSIFICATION_MIGRATION_ID,
                               )
                             ? PROJECT_VISUAL_CLASSIFICATION_MIGRATION_ID
-                            : undefined;
+                            : !hasAppliedMigration(database, PROJECT_VISUAL_BIBLE_MIGRATION_ID)
+                              ? PROJECT_VISUAL_BIBLE_MIGRATION_ID
+                              : undefined;
 
   if (beforeMigrationId === undefined) {
     return;

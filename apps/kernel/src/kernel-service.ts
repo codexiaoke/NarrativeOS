@@ -40,6 +40,10 @@ import {
   PROJECT_REVOKE_DELIVERY_BRIEF_OPERATION,
   PRODUCTION_GET_VISUAL_CLASSIFICATION_OPERATION,
   PRODUCTION_SET_VISUAL_CLASSIFICATION_OPERATION,
+  PRODUCTION_GET_VISUAL_BIBLE_OPERATION,
+  PRODUCTION_PUBLISH_VISUAL_BIBLE_OPERATION,
+  PRODUCTION_REVOKE_VISUAL_BIBLE_OPERATION,
+  PRODUCTION_SAVE_VISUAL_BIBLE_OPERATION,
   SYSTEM_GET_HEALTH_OPERATION,
   createKernelErrorResponse,
   artifactListRequestSchema,
@@ -80,6 +84,10 @@ import {
   projectRevokeDeliveryBriefRequestSchema,
   productionGetVisualClassificationRequestSchema,
   productionSetVisualClassificationRequestSchema,
+  productionGetVisualBibleRequestSchema,
+  productionPublishVisualBibleRequestSchema,
+  productionRevokeVisualBibleRequestSchema,
+  productionSaveVisualBibleRequestSchema,
   systemHealthResultSchema,
   type ProtocolError,
 } from '@narrativeos/contracts';
@@ -107,7 +115,11 @@ import {
   createNarrativeService,
   createTemporalNarrativeGraphService,
 } from './modules/narrative';
-import { ProductionVisualError, createVisualClassificationService } from './modules/production';
+import {
+  ProductionVisualError,
+  createVisualBibleService,
+  createVisualClassificationService,
+} from './modules/production';
 import { composeCreativeClassificationSnapshot } from './read-models/creative-classification';
 
 export interface KernelService {
@@ -169,6 +181,15 @@ export async function createKernelService(options: {
     logger: options.logger,
     projectScopes: workspaceProjects,
     scriptReleases,
+  });
+  const visualBible = createVisualBibleService({
+    artifacts,
+    logger: options.logger,
+    projectScopes: workspaceProjects,
+    scriptReleases,
+    structuredScripts: structuredScript,
+    visualClassifications: visualClassification,
+    worldState: narrativeGraph,
   });
 
   commandBus.register(PROJECT_CREATE_OPERATION, async (payload) => {
@@ -342,6 +363,22 @@ export async function createKernelService(options: {
       productionGetVisualClassificationRequestSchema.shape.payload.parse(payload),
     );
   });
+  commandBus.register(PRODUCTION_SAVE_VISUAL_BIBLE_OPERATION, async (payload) => {
+    return visualBible.save(productionSaveVisualBibleRequestSchema.shape.payload.parse(payload));
+  });
+  commandBus.register(PRODUCTION_PUBLISH_VISUAL_BIBLE_OPERATION, async (payload) => {
+    return visualBible.publish(
+      productionPublishVisualBibleRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(PRODUCTION_GET_VISUAL_BIBLE_OPERATION, async (payload) => {
+    return visualBible.get(productionGetVisualBibleRequestSchema.shape.payload.parse(payload));
+  });
+  commandBus.register(PRODUCTION_REVOKE_VISUAL_BIBLE_OPERATION, async (payload) => {
+    return visualBible.revoke(
+      productionRevokeVisualBibleRequestSchema.shape.payload.parse(payload),
+    );
+  });
   queryBus.register(CREATIVE_CLASSIFICATION_GET_SNAPSHOT_OPERATION, async (payload) => {
     const input = creativeClassificationGetSnapshotRequestSchema.shape.payload.parse(payload);
     const [project, narrativeClassification, visual] = await Promise.all([
@@ -469,6 +506,9 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION ||
     operation === NARRATIVE_REGISTER_TARGET_REALIZATION_OPERATION ||
     operation === NARRATIVE_SET_CLASSIFICATION_OPERATION ||
-    operation === PRODUCTION_SET_VISUAL_CLASSIFICATION_OPERATION
+    operation === PRODUCTION_SET_VISUAL_CLASSIFICATION_OPERATION ||
+    operation === PRODUCTION_SAVE_VISUAL_BIBLE_OPERATION ||
+    operation === PRODUCTION_PUBLISH_VISUAL_BIBLE_OPERATION ||
+    operation === PRODUCTION_REVOKE_VISUAL_BIBLE_OPERATION
   );
 }

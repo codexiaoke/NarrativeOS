@@ -321,7 +321,7 @@ export const visualBibleChangeItemSchema = z
   .strict();
 export const visualBibleChangeSetSchema = z
   .object({
-    changeItems: z.array(visualBibleChangeItemSchema).min(1).max(3_001),
+    changeItems: z.array(visualBibleChangeItemSchema).max(3_001),
     createdAt: z.iso.datetime(),
     fromVisualBibleVersionId: stableId.nullable(),
     reason: boundedText(500),

@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 
 export function dropVisualClassificationSchema(database: Database.Database): void {
+  dropVisualBibleSchema(database);
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'production_visual_vocabulary_releases'",
@@ -27,6 +28,40 @@ export function dropVisualClassificationSchema(database: Database.Database): voi
     DROP TABLE production_visual_term_identities;
     DROP TABLE production_visual_vocabulary_releases;
     DELETE FROM schema_migrations WHERE migration_id = '0014_project_visual_classification';
+  `);
+}
+
+export function dropVisualBibleSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'production_visual_bibles'",
+    )
+    .get();
+  if (present === undefined) return;
+  database.exec(`
+    DROP TABLE production_visual_bible_outbox;
+    DROP TABLE production_visual_bible_audit_log;
+    DROP TABLE production_visual_bible_commands;
+    DROP TABLE production_visual_bible_release_dependencies;
+    DROP TABLE production_visual_bible_release_bindings;
+    DROP TABLE production_visual_bible_releases;
+    DROP TABLE production_visual_bible_impact_items;
+    DROP TABLE production_visual_bible_impact_assessments;
+    DROP TABLE production_visual_bible_change_items;
+    DROP TABLE production_visual_bible_change_sets;
+    DROP TABLE production_visual_bible_bindings;
+    DROP TABLE production_visual_bible_members;
+    DROP TABLE production_visual_bible_versions;
+    DROP TABLE production_visual_look_binding_versions;
+    DROP TABLE production_visual_look_bindings;
+    DROP TABLE production_visual_continuity_group_versions;
+    DROP TABLE production_visual_continuity_groups;
+    DROP TABLE production_visual_look_versions;
+    DROP TABLE production_visual_looks;
+    DROP TABLE production_visual_style_bible_versions;
+    DROP TABLE production_visual_style_bibles;
+    DROP TABLE production_visual_bibles;
+    DELETE FROM schema_migrations WHERE migration_id = '0015_project_visual_bible';
   `);
 }
 
