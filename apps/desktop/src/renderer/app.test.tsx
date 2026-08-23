@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { PROTOCOL_VERSION } from '@narrativeos/contracts';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from './app';
@@ -78,7 +78,13 @@ describe('App', () => {
 
     render(<App />);
 
-    expect(screen.getByRole('navigation', { name: '主要导航' })).toBeTruthy();
+    const navigation = screen.getByRole('navigation', { name: '主要导航' });
+
+    expect(navigation).toBeTruthy();
+    for (const label of ['项目', '剧本', '分镜', '设定', '素材', '生成', '版本']) {
+      expect(within(navigation).getByText(label)).toBeTruthy();
+    }
+    expect(screen.getByRole('button', { name: '切换项目' }).textContent).toContain('未命名本地');
     expect(screen.getByRole('main')).toBeTruthy();
     expect(screen.getByRole('complementary', { name: '项目检查器' })).toBeTruthy();
     expect(screen.getByLabelText('生成队列')).toBeTruthy();

@@ -13,18 +13,18 @@ export interface AppLayoutProps {
 const navigationSections = [
   {
     items: [
-      { icon: '⌂', id: 'overview', label: '项目总览' },
-      { icon: '≡', id: 'story', label: '故事与剧本' },
-      { icon: '▦', id: 'storyboard', label: '分镜工作台' },
-      { icon: '◎', id: 'world', label: '角色与世界观' },
+      { accessibleLabel: '项目总览', icon: '⌂', id: 'overview', label: '项目' },
+      { accessibleLabel: '故事与剧本', icon: '≡', id: 'story', label: '剧本' },
+      { accessibleLabel: '分镜工作台', icon: '▦', id: 'storyboard', label: '分镜' },
+      { accessibleLabel: '角色与世界观', icon: '◎', id: 'world', label: '设定' },
     ],
     label: '创作',
   },
   {
     items: [
-      { icon: '◇', id: 'assets', label: '素材库' },
-      { icon: '✦', id: 'generation', label: '生成中心' },
-      { icon: '⑂', id: 'versions', label: '版本与实验' },
+      { accessibleLabel: '素材库', icon: '◇', id: 'assets', label: '素材' },
+      { accessibleLabel: '生成中心', icon: '✦', id: 'generation', label: '生成' },
+      { accessibleLabel: '版本与实验', icon: '⑂', id: 'versions', label: '版本' },
     ],
     label: '制作',
   },
@@ -87,8 +87,8 @@ export function AppLayout({ systemStatus }: AppLayoutProps) {
               新
             </span>
             <span className="project-switcher__copy">
-              <strong>未命名项目</strong>
-              <span>本地工作空间</span>
+              <strong>未命名</strong>
+              <span>本地</span>
             </span>
             <span className="project-switcher__chevron" aria-hidden="true">
               ⌄
@@ -106,6 +106,7 @@ export function AppLayout({ systemStatus }: AppLayoutProps) {
                     <button
                       className={`nav-item${isActive ? ' is-active' : ''}`}
                       aria-current={isActive ? 'page' : undefined}
+                      aria-label={item.accessibleLabel}
                       key={item.id}
                       type="button"
                     >
