@@ -48,14 +48,14 @@ Workspace & Project
 
 ### Narrative
 
-- 拥有：Story Bible、角色、世界观、地点、事件、关系、时间线、分支、Story Assertion、本体版本和来源证据；
+- 拥有：Story Bible、角色、世界观、地点、事件、关系、时间线、分支、改编、剧本、Story Assertion、本体版本和来源证据；
 - 输出：指定故事时间、分支和审核状态下的不可变 Story Context Snapshot；
 - 不拥有：分镜生成参数、RenderJob、模板目录或发布渠道指标。
 
 ### Production
 
-- 拥有：剧本版本、场景、镜头、生产规划、PromptSet/Instance/CompiledPrompt、视觉/音频意图、候选与采用关系；
-- 输入：Story Context Snapshot、Library Release、Policy Decision；
+- 拥有：分镜、镜头、生产场景引用、生产规划、PromptSet/Instance/CompiledPrompt、视觉/音频意图、候选与采用关系；
+- 输入：锁定的剧本版本、Story Context Snapshot、Library Release、Policy Decision；
 - 输出：不可变执行输入和被采用的生产资产关系；
 - 生成结果先是 Candidate，不能自动改写 Story Bible 或 Library Release。
 
@@ -101,8 +101,8 @@ Workspace & Project
 
 1. Workspace/Project：创建、打开、存储布局和健康诊断；
 2. Library + Artifact：导入素材、版本、哈希、预览和可恢复删除；
-3. Narrative：核心 Story Bible、本体版本和时态事实；
-4. Production：场景/镜头、Prompt 模板实例与确定性编译；
+3. Narrative：核心 Story Bible、本体版本、时态事实和剧本版本；
+4. Production：分镜/镜头、Prompt 模板实例与确定性编译；
 5. Execution：单一图片 RenderJob、恢复、候选和采用；
 6. Agent：上下文编译、只读分析、Proposal、审批后 Command；
 7. Rights、Market、Distribution：随真实验收场景扩展，而非预建空模块。
