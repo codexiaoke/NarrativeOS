@@ -19,23 +19,26 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createWorkspaceProjectService } from '.';
 import {
-  LEGACY_PROJECT_BASELINE,
+  LEGACY_DELIVERY_CLASSIFICATION,
   projectCreationIntentFingerprint,
-  type ProjectBaseline,
+  type DeliveryClassificationSelection,
   type ProjectRecord,
   type WorkspaceProjectError,
 } from './domain/project';
 import { FilesystemProjectPackageStore } from './infrastructure/filesystem-project-package-store';
-import { dropCreativeClassificationSchema } from '../../test-support/legacy-project-schema';
+import {
+  dropCreativeClassificationSchema,
+  restoreLegacyProjectSettingsSchema,
+} from '../../test-support/legacy-project-schema';
 
 const cleanupPaths: string[] = [];
 const logger = {
   error: () => undefined,
   info: () => undefined,
 };
-const baseline: ProjectBaseline = {
+const deliveryClassification: DeliveryClassificationSelection = {
   aspectRatio: '9:16',
-  contentType: 'dynamic-comic',
+  contentFormTermId: 'nos.delivery.form.dynamic_comic',
   language: 'zh-CN',
   primaryPlatform: 'douyin',
   privacy: 'local-only',
@@ -66,7 +69,10 @@ describe('Workspace/Project persistence', () => {
 
     expect(duplicate).toEqual(created);
     expect(created.name).toBe('星海计划');
-    expect(created).toMatchObject({ baseline, creationSource: 'blank', settingsVersion: 1 });
+    expect(created).toMatchObject({
+      creationSource: 'blank',
+      deliveryClassification: { ...deliveryClassification, version: 1 },
+    });
     const packagePath = path.join(workspaceRoot, 'projects', `${created.projectId}.nosproj`);
     await expect(stat(path.join(packagePath, 'project.sqlite'))).resolves.toBeDefined();
     await expect(
@@ -93,13 +99,13 @@ describe('Workspace/Project persistence', () => {
     try {
       const snapshot = projectDatabase
         .prepare(
-          `SELECT content_type AS contentType, structure_kind AS structureKind,
+          `SELECT content_form_term_id AS contentFormTermId, structure_kind AS structureKind,
             target_episode_count AS targetEpisodeCount
-          FROM project_setting_snapshots WHERE project_id = ?`,
+          FROM delivery_classification_versions WHERE project_id = ?`,
         )
         .get(created.projectId);
       expect(snapshot).toEqual({
-        contentType: 'dynamic-comic',
+        contentFormTermId: 'nos.delivery.form.dynamic_comic',
         structureKind: 'series',
         targetEpisodeCount: 24,
       });
@@ -134,7 +140,7 @@ describe('Workspace/Project persistence', () => {
     await expect(
       service.createProject({
         ...projectInput('项目甲', idempotencyKey),
-        baseline: { ...baseline, aspectRatio: '16:9' },
+        deliveryClassification: { ...deliveryClassification, aspectRatio: '16:9' },
       }),
     ).rejects.toMatchObject({ code: 'CONFLICT' } satisfies Partial<WorkspaceProjectError>);
     await service.close();
@@ -197,7 +203,7 @@ describe('Workspace/Project persistence', () => {
     const workspaceRoot = await createTemporaryWorkspace();
     const service = await createWorkspaceProjectService({ logger, workspaceRoot });
     const created = await service.createProject(
-      projectInput('旧版项目', randomUUID(), LEGACY_PROJECT_BASELINE),
+      projectInput('旧版项目', randomUUID(), LEGACY_DELIVERY_CLASSIFICATION),
     );
     await service.close();
 
@@ -205,6 +211,7 @@ describe('Workspace/Project persistence', () => {
     const projectDatabasePath = path.join(packagePath, 'project.sqlite');
     const projectDatabase = new Database(projectDatabasePath);
     try {
+      restoreLegacyProjectSettingsSchema(projectDatabase, created.projectId, 'dynamic-comic');
       dropCreativeClassificationSchema(projectDatabase);
       projectDatabase.exec(`
         DROP TABLE narrative_outbox;
@@ -230,7 +237,8 @@ describe('Workspace/Project persistence', () => {
           '0003_project_setting_snapshot_ownership',
           '0004_project_artifact_store',
           '0005_project_format_neutral_narrative',
-          '0006_project_creative_classification'
+          '0006_project_creative_classification',
+          '0007_project_delivery_classification'
         );
       `);
     } finally {
@@ -241,8 +249,10 @@ describe('Workspace/Project persistence', () => {
     try {
       workspaceDatabase.exec(`
         DROP TABLE project_creation_intents;
-        DELETE FROM schema_migrations
-        WHERE migration_id = '0002_workspace_project_creation_intents';
+        DELETE FROM schema_migrations WHERE migration_id IN (
+          '0002_workspace_project_creation_intents',
+          '0003_workspace_delivery_classification_intents'
+        );
       `);
     } finally {
       workspaceDatabase.close();
@@ -250,9 +260,12 @@ describe('Workspace/Project persistence', () => {
 
     const restarted = await createWorkspaceProjectService({ logger, workspaceRoot });
     await expect(restarted.openProject(created.projectId)).resolves.toMatchObject({
-      baseline: LEGACY_PROJECT_BASELINE,
       creationSource: 'blank',
-      settingsVersion: 1,
+      deliveryClassification: {
+        ...LEGACY_DELIVERY_CLASSIFICATION,
+        contentFormTermId: 'nos.delivery.form.unspecified',
+        version: 1,
+      },
     });
     await restarted.close();
 
@@ -319,7 +332,7 @@ describe('Workspace/Project persistence', () => {
     }
   });
 
-  it('prevents a current settings pointer from crossing project ownership', async () => {
+  it('prevents a current Delivery binding from crossing project ownership', async () => {
     const workspaceRoot = await createTemporaryWorkspace();
     const service = await createWorkspaceProjectService({ logger, workspaceRoot });
     const created = await service.createProject(projectInput('所有权约束'));
@@ -333,7 +346,7 @@ describe('Workspace/Project persistence', () => {
     );
     const database = new Database(projectDatabasePath);
     const foreignProjectId = randomUUID();
-    const foreignSnapshotId = `${foreignProjectId}:settings:1`;
+    const foreignVersionId = randomUUID();
     try {
       database.pragma('foreign_keys = ON');
       database
@@ -344,29 +357,39 @@ describe('Workspace/Project persistence', () => {
         )
         .run(foreignProjectId, new Date().toISOString());
       database
+        .prepare(`INSERT INTO project_origins (project_id, creation_source) VALUES (?, 'blank')`)
+        .run(foreignProjectId);
+      database
         .prepare(
-          `INSERT INTO project_setting_snapshots (
-            setting_snapshot_id, project_id, version, creation_source, content_type,
-            primary_platform, language, aspect_ratio, structure_kind,
+          `INSERT INTO delivery_classification_versions (
+            delivery_classification_version_id, project_id, version,
+            vocabulary_release_id, content_form_term_id, primary_platform,
+            language, aspect_ratio, structure_kind,
             target_duration_seconds, target_episode_count, target_episode_duration_seconds,
-            quality, privacy, rights, created_at
-          ) VALUES (?, ?, 1, 'blank', 'short-drama', 'xiaohongshu', 'zh-CN', '16:9',
-            'single', 180, NULL, NULL, 'premium', 'hybrid', 'authorized', ?)`,
+            quality, privacy, rights, provenance, review_status, reason, created_by, created_at
+          ) VALUES (?, ?, 1, 'nos.core.creative:v1', 'nos.delivery.form.short_drama',
+            'xiaohongshu', 'zh-CN', '16:9', 'single', 180, NULL, NULL,
+            'premium', 'hybrid', 'authorized', 'user-confirmed', 'accepted',
+            'Foreign project classification.', 'user', ?)`,
         )
-        .run(foreignSnapshotId, foreignProjectId, new Date().toISOString());
+        .run(foreignVersionId, foreignProjectId, new Date().toISOString());
 
       expect(() =>
         database
           .prepare(
-            `UPDATE project_settings SET current_setting_snapshot_id = ? WHERE project_id = ?`,
+            `UPDATE delivery_classification_bindings
+            SET current_delivery_classification_version_id = ? WHERE project_id = ?`,
           )
-          .run(foreignSnapshotId, created.projectId),
+          .run(foreignVersionId, created.projectId),
       ).toThrow();
 
       database.pragma('foreign_keys = OFF');
       database
-        .prepare(`UPDATE project_settings SET current_setting_snapshot_id = ? WHERE project_id = ?`)
-        .run(foreignSnapshotId, created.projectId);
+        .prepare(
+          `UPDATE delivery_classification_bindings
+          SET current_delivery_classification_version_id = ? WHERE project_id = ?`,
+        )
+        .run(foreignVersionId, created.projectId);
     } finally {
       database.close();
     }
@@ -392,6 +415,7 @@ describe('Workspace/Project persistence', () => {
     );
     const database = new Database(projectDatabasePath);
     try {
+      restoreLegacyProjectSettingsSchema(database, created.projectId, 'dynamic-comic');
       dropCreativeClassificationSchema(database);
       database.exec(`
         DROP TABLE narrative_outbox;
@@ -422,7 +446,8 @@ describe('Workspace/Project persistence', () => {
           '0003_project_setting_snapshot_ownership',
           '0004_project_artifact_store',
           '0005_project_format_neutral_narrative',
-          '0006_project_creative_classification'
+          '0006_project_creative_classification',
+          '0007_project_delivery_classification'
         );
       `);
       database
@@ -436,7 +461,15 @@ describe('Workspace/Project persistence', () => {
     }
 
     const restarted = await createWorkspaceProjectService({ logger, workspaceRoot });
-    await expect(restarted.openProject(created.projectId)).resolves.toEqual(created);
+    await expect(restarted.openProject(created.projectId)).resolves.toMatchObject({
+      deliveryClassification: {
+        ...deliveryClassification,
+        contentFormTermId: 'nos.delivery.form.unspecified',
+        deliveryClassificationVersionId: created.projectId,
+        reason: 'Research schema reset; legacy content form was not migrated.',
+        version: 1,
+      },
+    });
     await restarted.close();
 
     const backupRoot = path.join(
@@ -459,20 +492,123 @@ describe('Workspace/Project persistence', () => {
     });
   });
 
+  it('resets legacy content form when migrating version 6 with an external backup', async () => {
+    const workspaceRoot = await createTemporaryWorkspace();
+    const service = await createWorkspaceProjectService({ logger, workspaceRoot });
+    const created = await service.createProject(projectInput('六版分类迁移'));
+    await service.close();
+
+    const projectDatabasePath = path.join(
+      workspaceRoot,
+      'projects',
+      `${created.projectId}.nosproj`,
+      'project.sqlite',
+    );
+    const database = new Database(projectDatabasePath);
+    try {
+      restoreLegacyProjectSettingsSchema(database, created.projectId, 'dynamic-comic');
+    } finally {
+      database.close();
+    }
+
+    const restarted = await createWorkspaceProjectService({ logger, workspaceRoot });
+    await expect(restarted.openProject(created.projectId)).resolves.toMatchObject({
+      creationSource: 'blank',
+      deliveryClassification: {
+        ...deliveryClassification,
+        contentFormTermId: 'nos.delivery.form.unspecified',
+        deliveryClassificationVersionId: created.projectId,
+        reason: 'Research schema reset; legacy content form was not migrated.',
+        version: 1,
+      },
+    });
+    await restarted.close();
+
+    const migratedDatabase = new Database(projectDatabasePath, { readonly: true });
+    try {
+      const removedLegacyTables = migratedDatabase
+        .prepare(
+          `SELECT name FROM sqlite_master
+          WHERE type = 'table' AND name IN ('project_settings', 'project_setting_snapshots')`,
+        )
+        .all();
+      const audit = migratedDatabase
+        .prepare(
+          `SELECT event_type AS eventType FROM delivery_classification_audit_log
+          WHERE project_id = ?`,
+        )
+        .get(created.projectId);
+      const outbox = migratedDatabase
+        .prepare(
+          `SELECT event_type AS eventType, published_at AS publishedAt
+          FROM delivery_classification_outbox WHERE project_id = ?`,
+        )
+        .get(created.projectId);
+
+      expect(removedLegacyTables).toEqual([]);
+      expect(audit).toEqual({ eventType: 'DeliveryClassificationReset' });
+      expect(outbox).toEqual({ eventType: 'DeliveryClassificationReset', publishedAt: null });
+    } finally {
+      migratedDatabase.close();
+    }
+
+    const backupRoot = path.join(
+      workspaceRoot,
+      'backups',
+      'migrations',
+      'projects',
+      created.projectId,
+      'before-0007_project_delivery_classification',
+    );
+    const backupManifest = JSON.parse(
+      await readFile(path.join(backupRoot, 'backup-manifest.json'), 'utf8'),
+    ) as {
+      readonly beforeMigrationId: string;
+      readonly sourceDatabaseMigrations: readonly string[];
+    };
+    expect(backupManifest).toMatchObject({
+      beforeMigrationId: '0007_project_delivery_classification',
+      sourceDatabaseMigrations: [
+        '0001_project_metadata',
+        '0002_project_setting_snapshots',
+        '0003_project_setting_snapshot_ownership',
+        '0004_project_artifact_store',
+        '0005_project_format_neutral_narrative',
+        '0006_project_creative_classification',
+      ],
+    });
+
+    const backupDatabase = new Database(path.join(backupRoot, 'project.sqlite'), {
+      readonly: true,
+    });
+    try {
+      const legacy = backupDatabase
+        .prepare(
+          `SELECT content_type AS contentType FROM project_setting_snapshots
+          WHERE project_id = ?`,
+        )
+        .get(created.projectId);
+      expect(legacy).toEqual({ contentType: 'dynamic-comic' });
+    } finally {
+      backupDatabase.close();
+    }
+  });
+
   it('rejects a project registry path that escapes the trusted workspace root', async () => {
     const workspaceRoot = await createTemporaryWorkspace();
     const projectId = randomUUID();
     const store = new FilesystemProjectPackageStore(workspaceRoot);
     const forged: ProjectRecord = {
-      baseline,
       createdAt: new Date().toISOString(),
       creationSource: 'blank',
+      deliveryClassification,
+      deliveryClassificationVersionId: randomUUID(),
       failureCode: null,
       formatVersion: 1,
       idempotencyKey: randomUUID(),
       intentFingerprint: projectCreationIntentFingerprint({
-        baseline,
         creationSource: 'blank',
+        deliveryClassification,
         name: '伪造项目',
       }),
       name: '伪造项目',
@@ -566,11 +702,11 @@ describe('Workspace/Project persistence', () => {
 function projectInput(
   name: string,
   idempotencyKey = randomUUID(),
-  projectBaseline: ProjectBaseline = baseline,
+  classification: DeliveryClassificationSelection = deliveryClassification,
 ) {
   return {
-    baseline: projectBaseline,
     creationSource: 'blank' as const,
+    deliveryClassification: classification,
     idempotencyKey,
     name,
   };

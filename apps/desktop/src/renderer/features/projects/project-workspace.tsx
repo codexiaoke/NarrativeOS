@@ -3,7 +3,7 @@ import { FolderOpen, Plus, RotateCcw } from 'lucide-react';
 import type { ProjectWorkspaceState } from './project-state';
 import {
   aspectRatioLabels,
-  contentTypeLabels,
+  contentFormLabels,
   formatProjectStructure,
   platformLabels,
 } from './project-presentation';
@@ -105,10 +105,12 @@ export function ProjectWorkspace({
         <div>
           <h2 id="current-project-title">{currentProject.name}</h2>
           <div className="project-hero__baseline" aria-label="项目基线">
-            <span>{contentTypeLabels[currentProject.baseline.contentType]}</span>
-            <span>{platformLabels[currentProject.baseline.primaryPlatform]}</span>
-            <span>{aspectRatioLabels[currentProject.baseline.aspectRatio]}</span>
-            <span>{formatProjectStructure(currentProject.baseline.structure)}</span>
+            <span>
+              {contentFormLabels[currentProject.deliveryClassification.contentFormTermId]}
+            </span>
+            <span>{platformLabels[currentProject.deliveryClassification.primaryPlatform]}</span>
+            <span>{aspectRatioLabels[currentProject.deliveryClassification.aspectRatio]}</span>
+            <span>{formatProjectStructure(currentProject.deliveryClassification.structure)}</span>
           </div>
         </div>
         {state.phase === 'creating' ? (

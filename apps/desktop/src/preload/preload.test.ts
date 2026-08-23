@@ -15,9 +15,9 @@ import {
   PROJECT_OPEN_CHANNEL,
   type ArtifactRecord,
   type CreativeClassificationSnapshot,
+  type DeliveryClassificationSelection,
   type NarrativeClassificationVersion,
   type NarrativeOverview,
-  type ProjectBaseline,
   type ProjectDetails,
   type ProjectSummary,
 } from '@narrativeos/contracts';
@@ -37,9 +37,9 @@ vi.mock('electron', () => ({
 
 const requestId = '870dc547-1cd8-42ae-87d2-08a6ed3c4257';
 const idempotencyKey = 'b8f5fdcb-df04-44fc-b550-c80a8b5f13ef';
-const baseline: ProjectBaseline = {
+const deliveryClassification: DeliveryClassificationSelection = {
   aspectRatio: '9:16',
-  contentType: 'dynamic-comic',
+  contentFormTermId: 'nos.delivery.form.dynamic_comic',
   language: 'zh-CN',
   primaryPlatform: 'douyin',
   privacy: 'local-only',
@@ -60,9 +60,19 @@ const project: ProjectSummary = {
 };
 const projectDetails: ProjectDetails = {
   ...project,
-  baseline,
   creationSource: 'blank',
-  settingsVersion: 1,
+  deliveryClassification: {
+    ...deliveryClassification,
+    createdAt: project.createdAt,
+    createdBy: 'user',
+    deliveryClassificationVersionId: '919eb22c-63d6-4dca-a86f-fb1543f80fc8',
+    projectId: project.projectId,
+    provenance: 'user-confirmed',
+    reason: 'Initial project delivery classification.',
+    reviewStatus: 'accepted',
+    version: 1,
+    vocabularyReleaseId: 'nos.core.creative:v1',
+  },
 };
 const artifact: ArtifactRecord = {
   artifactId: '184893c1-81b6-4c46-8357-f4a1b70cfdca',
@@ -108,13 +118,7 @@ const narrativeOverview: NarrativeOverview = {
 };
 const creativeClassificationSnapshot: CreativeClassificationSnapshot = {
   composedAt: '2026-08-23T10:00:00.000Z',
-  delivery: {
-    contentFormTermId: 'nos.delivery.form.dynamic_comic',
-    contentType: 'dynamic-comic',
-    inferredDimensionIds: [],
-    source: 'project-content-type-compatibility',
-    vocabularyReleaseId: 'nos.core.creative:v1',
-  },
+  delivery: projectDetails.deliveryClassification,
   narrative: { scopes: [], state: 'not_initialized' },
   projectId: project.projectId,
   schemaVersion: 1,
@@ -230,8 +234,8 @@ describe('NarrativeOS preload project bridge', () => {
 
     await expect(
       bridge.projects.create({
-        baseline,
         creationSource: 'blank',
+        deliveryClassification,
         idempotencyKey,
         name: project.name,
       }),
@@ -347,8 +351,8 @@ describe('NarrativeOS preload project bridge', () => {
   it('rejects invalid renderer input before it reaches IPC', async () => {
     await expect(
       bridge.projects.create({
-        baseline,
         creationSource: 'blank',
+        deliveryClassification,
         idempotencyKey,
         name: '   ',
       }),

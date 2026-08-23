@@ -9,10 +9,12 @@ import type { ProjectRecord } from '../domain/project';
 import {
   PROJECT_ARTIFACT_STORE_MIGRATION_ID,
   PROJECT_CREATIVE_CLASSIFICATION_MIGRATION_ID,
+  PROJECT_DELIVERY_CLASSIFICATION_MIGRATION_ID,
   PROJECT_FORMAT_NEUTRAL_NARRATIVE_MIGRATION_ID,
   PROJECT_SETTINGS_MIGRATION_ID,
   PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID,
   WORKSPACE_CREATION_INTENTS_MIGRATION_ID,
+  WORKSPACE_DELIVERY_CLASSIFICATION_MIGRATION_ID,
   hasAppliedMigration,
 } from './migrations';
 import {
@@ -53,20 +55,25 @@ export async function backupWorkspaceDatabaseBeforeMigrations(
   databasePath: string,
   workspaceRoot: string,
 ): Promise<void> {
-  if (
-    !hasAppliedMigration(database, '0001_workspace_project_registry') ||
-    hasAppliedMigration(database, WORKSPACE_CREATION_INTENTS_MIGRATION_ID)
-  ) {
+  if (!hasAppliedMigration(database, '0001_workspace_project_registry')) {
     return;
   }
 
+  const beforeMigrationId = !hasAppliedMigration(database, WORKSPACE_CREATION_INTENTS_MIGRATION_ID)
+    ? WORKSPACE_CREATION_INTENTS_MIGRATION_ID
+    : !hasAppliedMigration(database, WORKSPACE_DELIVERY_CLASSIFICATION_MIGRATION_ID)
+      ? WORKSPACE_DELIVERY_CLASSIFICATION_MIGRATION_ID
+      : undefined;
+
+  if (beforeMigrationId === undefined) return;
+
   await createMigrationBackup({
     artifactRoot: null,
-    beforeMigrationId: WORKSPACE_CREATION_INTENTS_MIGRATION_ID,
+    beforeMigrationId,
     database,
     databaseFileName: 'workspace.sqlite',
     databasePath,
-    finalRelativePath: `backups/migrations/workspace/before-${WORKSPACE_CREATION_INTENTS_MIGRATION_ID}`,
+    finalRelativePath: `backups/migrations/workspace/before-${beforeMigrationId}`,
     kind: 'workspace',
     projectId: null,
     projectManifestPath: null,
@@ -102,7 +109,9 @@ export async function backupProjectDatabaseBeforeMigrations(
           ? PROJECT_FORMAT_NEUTRAL_NARRATIVE_MIGRATION_ID
           : !hasAppliedMigration(database, PROJECT_CREATIVE_CLASSIFICATION_MIGRATION_ID)
             ? PROJECT_CREATIVE_CLASSIFICATION_MIGRATION_ID
-            : undefined;
+            : !hasAppliedMigration(database, PROJECT_DELIVERY_CLASSIFICATION_MIGRATION_ID)
+              ? PROJECT_DELIVERY_CLASSIFICATION_MIGRATION_ID
+              : undefined;
 
   if (beforeMigrationId === undefined) {
     return;

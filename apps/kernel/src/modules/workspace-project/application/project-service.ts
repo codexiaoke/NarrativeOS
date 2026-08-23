@@ -5,7 +5,7 @@ import {
   toProjectDetails,
   toProjectSummary,
   WorkspaceProjectError,
-  type ProjectBaseline,
+  type DeliveryClassificationSelection,
   type ProjectCreationSource,
   type ProjectDetails,
   type ProjectRecord,
@@ -21,8 +21,8 @@ import type {
 } from './ports';
 
 export interface CreateProjectInput {
-  readonly baseline: ProjectBaseline;
   readonly creationSource: ProjectCreationSource;
+  readonly deliveryClassification: DeliveryClassificationSelection;
   readonly idempotencyKey: string;
   readonly name: string;
 }
@@ -155,9 +155,10 @@ export class WorkspaceProjectService {
     const now = this.#clock.now();
     const projectId = this.#idGenerator.generate();
     let project = await this.#repository.reserveProject({
-      baseline: intent.baseline,
       createdAt: now,
       creationSource: intent.creationSource,
+      deliveryClassification: intent.deliveryClassification,
+      deliveryClassificationVersionId: this.#idGenerator.generate(),
       idempotencyKey: input.idempotencyKey,
       intentFingerprint,
       name: intent.name,

@@ -1,6 +1,6 @@
 import type {
+  DeliveryContentFormTermId,
   ProjectAspectRatio,
-  ProjectContentType,
   ProjectLanguage,
   ProjectPlatform,
   ProjectPrivacy,
@@ -9,14 +9,17 @@ import type {
   ProjectStructure,
 } from '@narrativeos/contracts';
 
-export const contentTypeLabels: Readonly<Record<ProjectContentType, string>> = {
-  advertisement: '广告',
-  'dynamic-comic': '动态漫',
-  'film-previsualization': '影视预演',
-  'interactive-story': '互动叙事',
-  'short-drama': '短剧',
-  'story-video': '故事视频',
-  unspecified: '待确定',
+export const contentFormLabels: Readonly<Record<DeliveryContentFormTermId, string>> = {
+  'nos.delivery.form.advertisement': '广告',
+  'nos.delivery.form.animation': '动画作品',
+  'nos.delivery.form.dynamic_comic': '动态漫',
+  'nos.delivery.form.film': '电影',
+  'nos.delivery.form.film_previsualization': '影视预演',
+  'nos.delivery.form.interactive_story': '互动叙事',
+  'nos.delivery.form.series': '连续剧／系列',
+  'nos.delivery.form.short_drama': '短剧',
+  'nos.delivery.form.story_video': '故事视频',
+  'nos.delivery.form.unspecified': '待确定',
 };
 
 export const platformLabels: Readonly<Record<ProjectPlatform, string>> = {

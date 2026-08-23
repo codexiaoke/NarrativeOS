@@ -379,7 +379,7 @@ function ClassificationPanel({
         <article>
           <small>项目 · 交付形态</small>
           <strong>{deliveryLabel}</strong>
-          <span>兼容自 contentType，不推断时代、题材或视觉媒介</span>
+          <span>正式 Delivery v{snapshot.delivery.version}，不推断时代、题材或视觉媒介</span>
         </article>
         <article>
           <small>Production · 视觉实现</small>

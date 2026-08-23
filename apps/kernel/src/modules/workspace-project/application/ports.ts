@@ -1,5 +1,5 @@
 import type {
-  ProjectBaseline,
+  DeliveryClassificationSelection,
   ProjectCreationSource,
   ProjectPackageSnapshot,
   ProjectRecord,
@@ -26,9 +26,10 @@ export interface ProjectScope {
 }
 
 export interface ReserveProjectInput {
-  readonly baseline: ProjectBaseline;
   readonly createdAt: string;
   readonly creationSource: ProjectCreationSource;
+  readonly deliveryClassification: DeliveryClassificationSelection;
+  readonly deliveryClassificationVersionId: string;
   readonly idempotencyKey: string;
   readonly intentFingerprint: string;
   readonly name: string;

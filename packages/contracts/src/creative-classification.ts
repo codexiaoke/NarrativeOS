@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
+import { CORE_CREATIVE_VOCABULARY_RELEASE_ID } from './classification-vocabulary';
 import { canonKindSchema, canonScopeSchema } from './narrative';
-import { projectContentTypeSchema, projectIdSchema } from './project';
+import { deliveryClassificationVersionSchema, projectIdSchema } from './project';
 import {
   PROTOCOL_VERSION,
   idempotencyKeySchema,
@@ -19,8 +20,6 @@ export const CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL =
   'narrativeos:creative-classification:get-snapshot' as const;
 export const NARRATIVE_SET_CLASSIFICATION_CHANNEL =
   'narrativeos:narrative:set-classification' as const;
-
-export const CORE_CREATIVE_VOCABULARY_RELEASE_ID = 'nos.core.creative:v1' as const;
 
 export const classificationDimensionIdSchema = z.enum([
   'delivery.content_form',
@@ -79,16 +78,6 @@ export const creativeVocabularyReleaseSchema = z
     status: z.literal('published'),
     terms: z.array(classificationTermDefinitionSchema).min(1).max(200),
     version: z.literal(1),
-    vocabularyReleaseId: z.literal(CORE_CREATIVE_VOCABULARY_RELEASE_ID),
-  })
-  .strict();
-
-export const deliveryClassificationCompatibilitySchema = z
-  .object({
-    contentFormTermId: classificationTermIdSchema,
-    contentType: projectContentTypeSchema,
-    inferredDimensionIds: z.array(classificationDimensionIdSchema).length(0),
-    source: z.literal('project-content-type-compatibility'),
     vocabularyReleaseId: z.literal(CORE_CREATIVE_VOCABULARY_RELEASE_ID),
   })
   .strict();
@@ -202,7 +191,7 @@ export const narrativeClassificationScopeSnapshotSchema = z
 export const creativeClassificationSnapshotSchema = z
   .object({
     composedAt: z.iso.datetime(),
-    delivery: deliveryClassificationCompatibilitySchema,
+    delivery: deliveryClassificationVersionSchema,
     narrative: z.discriminatedUnion('state', [
       z
         .object({ scopes: z.array(z.never()).length(0), state: z.literal('not_initialized') })

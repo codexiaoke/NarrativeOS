@@ -6,9 +6,9 @@ import {
   type ClassificationDimensionId,
   type ClassificationTermDefinition,
   type CreativeClassificationSnapshot,
+  type DeliveryClassificationSelection,
   type NarrativeClassificationVersion,
   type NarrativeOverview,
-  type ProjectBaseline,
   type ProjectCreateRequest,
   type ProjectDetails,
   type ProjectSummary,
@@ -18,9 +18,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from './app';
 
-const baseline: ProjectBaseline = {
+const deliveryClassification: DeliveryClassificationSelection = {
   aspectRatio: '9:16',
-  contentType: 'dynamic-comic',
+  contentFormTermId: 'nos.delivery.form.dynamic_comic',
   language: 'zh-CN',
   primaryPlatform: 'douyin',
   privacy: 'local-only',
@@ -41,9 +41,19 @@ const project: ProjectSummary = {
 };
 const projectDetails: ProjectDetails = {
   ...project,
-  baseline,
   creationSource: 'blank',
-  settingsVersion: 1,
+  deliveryClassification: {
+    ...deliveryClassification,
+    createdAt: project.createdAt,
+    createdBy: 'user',
+    deliveryClassificationVersionId: '919eaeef-2361-4b8f-88b4-9d6b1e8e09df',
+    projectId: project.projectId,
+    provenance: 'user-confirmed',
+    reason: 'Initial project delivery classification.',
+    reviewStatus: 'accepted',
+    version: 1,
+    vocabularyReleaseId: 'nos.core.creative:v1',
+  },
 };
 const secondProject: ProjectSummary = {
   ...project,
@@ -116,13 +126,7 @@ const classificationTerms: readonly ClassificationTermDefinition[] = [
 ];
 const creativeClassificationSnapshot: CreativeClassificationSnapshot = {
   composedAt: '2026-08-23T10:00:00.000Z',
-  delivery: {
-    contentFormTermId: 'nos.delivery.form.dynamic_comic',
-    contentType: 'dynamic-comic',
-    inferredDimensionIds: [],
-    source: 'project-content-type-compatibility',
-    vocabularyReleaseId: 'nos.core.creative:v1',
-  },
+  delivery: projectDetails.deliveryClassification,
   narrative: {
     scopes: [
       {
@@ -250,7 +254,7 @@ describe('App', () => {
       target: { value: '  星海计划  ' },
     });
     fireEvent.change(within(dialog).getByLabelText('内容形态'), {
-      target: { value: 'short-drama' },
+      target: { value: 'nos.delivery.form.short_drama' },
     });
     fireEvent.change(within(dialog).getByLabelText('主平台'), {
       target: { value: 'xiaohongshu' },
@@ -287,9 +291,9 @@ describe('App', () => {
     expect(bridge.projects.create).toHaveBeenCalledWith({
       idempotencyKey: expect.any(String),
       name: '星海计划',
-      baseline: {
+      deliveryClassification: {
         aspectRatio: '16:9',
-        contentType: 'short-drama',
+        contentFormTermId: 'nos.delivery.form.short_drama',
         language: 'zh-TW',
         primaryPlatform: 'xiaohongshu',
         privacy: 'hybrid',
@@ -432,7 +436,7 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: '建立故事基线' }));
 
     expect(await screen.findByRole('heading', { name: '创作分类档案' })).toBeTruthy();
-    expect(screen.getByText('兼容自 contentType，不推断时代、题材或视觉媒介')).toBeTruthy();
+    expect(screen.getByText('正式 Delivery v1，不推断时代、题材或视觉媒介')).toBeTruthy();
     expect(screen.getByText('动态漫画等交付值不会暗推 2D 或动漫风格')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('故事时代'), {
       target: { value: 'nos.narrative.era.ancient' },

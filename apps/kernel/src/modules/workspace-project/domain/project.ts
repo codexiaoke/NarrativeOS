@@ -1,20 +1,16 @@
 export const PROJECT_FORMAT_VERSION = 1 as const;
+export const CORE_DELIVERY_VOCABULARY_RELEASE_ID = 'nos.core.creative:v1' as const;
 
 export type ProjectLifecycleState = 'active' | 'creating' | 'failed';
 export type ProjectCreationSource = 'blank';
-export type ProjectContentType =
-  | 'advertisement'
-  | 'dynamic-comic'
-  | 'film-previsualization'
-  | 'interactive-story'
-  | 'short-drama'
-  | 'story-video'
-  | 'unspecified';
 export type DeliveryContentFormTermId =
   | 'nos.delivery.form.advertisement'
+  | 'nos.delivery.form.animation'
   | 'nos.delivery.form.dynamic_comic'
+  | 'nos.delivery.form.film'
   | 'nos.delivery.form.film_previsualization'
   | 'nos.delivery.form.interactive_story'
+  | 'nos.delivery.form.series'
   | 'nos.delivery.form.short_drama'
   | 'nos.delivery.form.story_video'
   | 'nos.delivery.form.unspecified';
@@ -41,9 +37,9 @@ export type ProjectStructure =
       readonly targetEpisodeDurationSeconds: number;
     };
 
-export interface ProjectBaseline {
+export interface DeliveryClassificationSelection {
   readonly aspectRatio: ProjectAspectRatio;
-  readonly contentType: ProjectContentType;
+  readonly contentFormTermId: DeliveryContentFormTermId;
   readonly language: ProjectLanguage;
   readonly primaryPlatform: ProjectPlatform;
   readonly privacy: ProjectPrivacy;
@@ -52,16 +48,28 @@ export interface ProjectBaseline {
   readonly structure: ProjectStructure;
 }
 
+export interface DeliveryClassificationVersion extends DeliveryClassificationSelection {
+  readonly createdAt: string;
+  readonly createdBy: 'user';
+  readonly deliveryClassificationVersionId: string;
+  readonly projectId: string;
+  readonly provenance: 'user-confirmed';
+  readonly reason: string;
+  readonly reviewStatus: 'accepted';
+  readonly version: number;
+  readonly vocabularyReleaseId: typeof CORE_DELIVERY_VOCABULARY_RELEASE_ID;
+}
+
 export interface ProjectPackageSnapshot {
-  readonly baseline: ProjectBaseline;
   readonly creationSource: ProjectCreationSource;
-  readonly settingsVersion: number;
+  readonly deliveryClassification: DeliveryClassificationVersion;
 }
 
 export interface ProjectRecord {
-  readonly baseline: ProjectBaseline;
   readonly createdAt: string;
   readonly creationSource: ProjectCreationSource;
+  readonly deliveryClassification: DeliveryClassificationSelection;
+  readonly deliveryClassificationVersionId: string;
   readonly failureCode: string | null;
   readonly formatVersion: typeof PROJECT_FORMAT_VERSION;
   readonly idempotencyKey: string;
@@ -85,31 +93,23 @@ export interface ProjectSummary {
 export interface ProjectDetails extends ProjectSummary, ProjectPackageSnapshot {}
 
 export interface ProjectCreationIntent {
-  readonly baseline: ProjectBaseline;
   readonly creationSource: ProjectCreationSource;
+  readonly deliveryClassification: DeliveryClassificationSelection;
   readonly name: string;
 }
 
-const PROJECT_CONTENT_TYPES: readonly ProjectContentType[] = [
-  'advertisement',
-  'dynamic-comic',
-  'film-previsualization',
-  'interactive-story',
-  'short-drama',
-  'story-video',
-  'unspecified',
+const DELIVERY_CONTENT_FORM_TERM_IDS: readonly DeliveryContentFormTermId[] = [
+  'nos.delivery.form.advertisement',
+  'nos.delivery.form.animation',
+  'nos.delivery.form.dynamic_comic',
+  'nos.delivery.form.film',
+  'nos.delivery.form.film_previsualization',
+  'nos.delivery.form.interactive_story',
+  'nos.delivery.form.series',
+  'nos.delivery.form.short_drama',
+  'nos.delivery.form.story_video',
+  'nos.delivery.form.unspecified',
 ];
-const PROJECT_CONTENT_FORM_TERM_IDS: Readonly<
-  Record<ProjectContentType, DeliveryContentFormTermId>
-> = {
-  advertisement: 'nos.delivery.form.advertisement',
-  'dynamic-comic': 'nos.delivery.form.dynamic_comic',
-  'film-previsualization': 'nos.delivery.form.film_previsualization',
-  'interactive-story': 'nos.delivery.form.interactive_story',
-  'short-drama': 'nos.delivery.form.short_drama',
-  'story-video': 'nos.delivery.form.story_video',
-  unspecified: 'nos.delivery.form.unspecified',
-};
 const PROJECT_PLATFORMS: readonly ProjectPlatform[] = [
   'bilibili',
   'douyin',
@@ -138,9 +138,9 @@ const PROJECT_RIGHTS_VALUES: readonly ProjectRights[] = [
   'unknown',
 ];
 
-export const LEGACY_PROJECT_BASELINE: ProjectBaseline = {
+export const LEGACY_DELIVERY_CLASSIFICATION: DeliveryClassificationSelection = {
   aspectRatio: '16:9',
-  contentType: 'unspecified',
+  contentFormTermId: 'nos.delivery.form.unspecified',
   language: 'zh-CN',
   primaryPlatform: 'undecided',
   privacy: 'local-only',
@@ -159,12 +159,6 @@ export function normalizeProjectName(value: string): string {
   return normalized;
 }
 
-export function projectContentTypeToTermId(
-  contentType: ProjectContentType,
-): DeliveryContentFormTermId {
-  return PROJECT_CONTENT_FORM_TERM_IDS[contentType];
-}
-
 export function normalizeProjectCreationIntent(
   input: ProjectCreationIntent,
 ): ProjectCreationIntent {
@@ -173,35 +167,36 @@ export function normalizeProjectCreationIntent(
   }
 
   return {
-    baseline: normalizeProjectBaseline(input.baseline),
     creationSource: input.creationSource,
+    deliveryClassification: normalizeDeliveryClassification(input.deliveryClassification),
     name: normalizeProjectName(input.name),
   };
 }
 
 export function projectCreationIntentFingerprint(intent: ProjectCreationIntent): string {
   const structure =
-    intent.baseline.structure.kind === 'single'
+    intent.deliveryClassification.structure.kind === 'single'
       ? {
-          kind: intent.baseline.structure.kind,
-          targetDurationSeconds: intent.baseline.structure.targetDurationSeconds,
+          kind: intent.deliveryClassification.structure.kind,
+          targetDurationSeconds: intent.deliveryClassification.structure.targetDurationSeconds,
         }
       : {
-          kind: intent.baseline.structure.kind,
-          targetEpisodeCount: intent.baseline.structure.targetEpisodeCount,
-          targetEpisodeDurationSeconds: intent.baseline.structure.targetEpisodeDurationSeconds,
+          kind: intent.deliveryClassification.structure.kind,
+          targetEpisodeCount: intent.deliveryClassification.structure.targetEpisodeCount,
+          targetEpisodeDurationSeconds:
+            intent.deliveryClassification.structure.targetEpisodeDurationSeconds,
         };
 
   return JSON.stringify({
-    aspectRatio: intent.baseline.aspectRatio,
-    contentType: intent.baseline.contentType,
+    aspectRatio: intent.deliveryClassification.aspectRatio,
+    contentFormTermId: intent.deliveryClassification.contentFormTermId,
     creationSource: intent.creationSource,
-    language: intent.baseline.language,
+    language: intent.deliveryClassification.language,
     name: intent.name,
-    primaryPlatform: intent.baseline.primaryPlatform,
-    privacy: intent.baseline.privacy,
-    quality: intent.baseline.quality,
-    rights: intent.baseline.rights,
+    primaryPlatform: intent.deliveryClassification.primaryPlatform,
+    privacy: intent.deliveryClassification.privacy,
+    quality: intent.deliveryClassification.quality,
+    rights: intent.deliveryClassification.rights,
     structure,
   });
 }
@@ -234,50 +229,60 @@ export function toProjectDetails(
   };
 }
 
-function normalizeProjectBaseline(baseline: ProjectBaseline): ProjectBaseline {
-  assertIncluded(PROJECT_ASPECT_RATIOS, baseline.aspectRatio, 'Project aspect ratio is invalid.');
-  assertIncluded(PROJECT_CONTENT_TYPES, baseline.contentType, 'Project content type is invalid.');
-  assertIncluded(PROJECT_LANGUAGES, baseline.language, 'Project language is invalid.');
-  assertIncluded(PROJECT_PLATFORMS, baseline.primaryPlatform, 'Project platform is invalid.');
-  assertIncluded(PROJECT_PRIVACY_VALUES, baseline.privacy, 'Project privacy is invalid.');
-  assertIncluded(PROJECT_QUALITIES, baseline.quality, 'Project quality is invalid.');
-  assertIncluded(PROJECT_RIGHTS_VALUES, baseline.rights, 'Project rights are invalid.');
+function normalizeDeliveryClassification(
+  classification: DeliveryClassificationSelection,
+): DeliveryClassificationSelection {
+  assertIncluded(
+    PROJECT_ASPECT_RATIOS,
+    classification.aspectRatio,
+    'Project aspect ratio is invalid.',
+  );
+  assertIncluded(
+    DELIVERY_CONTENT_FORM_TERM_IDS,
+    classification.contentFormTermId,
+    'Delivery Content Form is invalid.',
+  );
+  assertIncluded(PROJECT_LANGUAGES, classification.language, 'Project language is invalid.');
+  assertIncluded(PROJECT_PLATFORMS, classification.primaryPlatform, 'Project platform is invalid.');
+  assertIncluded(PROJECT_PRIVACY_VALUES, classification.privacy, 'Project privacy is invalid.');
+  assertIncluded(PROJECT_QUALITIES, classification.quality, 'Project quality is invalid.');
+  assertIncluded(PROJECT_RIGHTS_VALUES, classification.rights, 'Project rights are invalid.');
 
-  if (baseline.structure.kind === 'single') {
+  if (classification.structure.kind === 'single') {
     assertIntegerRange(
-      baseline.structure.targetDurationSeconds,
+      classification.structure.targetDurationSeconds,
       15,
       14_400,
       'Project duration is invalid.',
     );
     return {
-      ...baseline,
+      ...classification,
       structure: {
         kind: 'single',
-        targetDurationSeconds: baseline.structure.targetDurationSeconds,
+        targetDurationSeconds: classification.structure.targetDurationSeconds,
       },
     };
   }
 
-  if (baseline.structure.kind === 'series') {
+  if (classification.structure.kind === 'series') {
     assertIntegerRange(
-      baseline.structure.targetEpisodeCount,
+      classification.structure.targetEpisodeCount,
       1,
       1_000,
       'Project episode count is invalid.',
     );
     assertIntegerRange(
-      baseline.structure.targetEpisodeDurationSeconds,
+      classification.structure.targetEpisodeDurationSeconds,
       15,
       3_600,
       'Project episode duration is invalid.',
     );
     return {
-      ...baseline,
+      ...classification,
       structure: {
         kind: 'series',
-        targetEpisodeCount: baseline.structure.targetEpisodeCount,
-        targetEpisodeDurationSeconds: baseline.structure.targetEpisodeDurationSeconds,
+        targetEpisodeCount: classification.structure.targetEpisodeCount,
+        targetEpisodeDurationSeconds: classification.structure.targetEpisodeDurationSeconds,
       },
     };
   }

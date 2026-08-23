@@ -5,6 +5,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 
 import {
+  CORE_DELIVERY_VOCABULARY_RELEASE_ID,
   PROJECT_FORMAT_VERSION,
   normalizeProjectCreationIntent,
   projectCreationIntentFingerprint,
@@ -15,6 +16,7 @@ import type { ProjectPackageStore } from '../application/ports';
 import {
   PROJECT_ARTIFACT_STORE_MIGRATION_ID,
   PROJECT_CREATIVE_CLASSIFICATION_MIGRATION_ID,
+  PROJECT_DELIVERY_CLASSIFICATION_MIGRATION_ID,
   PROJECT_FORMAT_NEUTRAL_NARRATIVE_MIGRATION_ID,
   PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID,
   hasAppliedMigration,
@@ -78,7 +80,7 @@ export class FilesystemProjectPackageStore implements ProjectPackageStore {
       allowMissing: true,
     });
     await initializeProjectDatabase(projectDatabasePath, project, {
-      requireCreationBaselineMatch: true,
+      requireCreationDeliveryMatch: true,
       workspaceRoot: this.#workspaceRoot,
     });
     await assertSafeRegularFile(this.#workspaceRoot, projectDatabasePath);
@@ -105,7 +107,7 @@ export class FilesystemProjectPackageStore implements ProjectPackageStore {
     const databasePath = path.join(packagePath, 'project.sqlite');
     await assertSafeRegularFile(this.#workspaceRoot, databasePath);
     await initializeProjectDatabase(databasePath, project, {
-      requireCreationBaselineMatch: false,
+      requireCreationDeliveryMatch: false,
       workspaceRoot: this.#workspaceRoot,
     });
     await validatePackageAtPath(packagePath, project, this.#workspaceRoot);
@@ -142,7 +144,7 @@ async function initializeProjectDatabase(
   databasePath: string,
   project: ProjectRecord,
   options: {
-    readonly requireCreationBaselineMatch: boolean;
+    readonly requireCreationDeliveryMatch: boolean;
     readonly workspaceRoot: string;
   },
 ): Promise<void> {
@@ -195,14 +197,14 @@ async function initializeProjectDatabase(
       throw new Error('Project database metadata does not match the project registry.');
     }
 
-    ensureInitialProjectSettings(database, project);
+    ensureInitialDeliveryClassification(database, project);
     const snapshot = readProjectSnapshot(database, project.projectId);
 
     if (
-      options.requireCreationBaselineMatch &&
+      options.requireCreationDeliveryMatch &&
       projectCreationIntentFingerprint({
-        baseline: snapshot.baseline,
         creationSource: snapshot.creationSource,
+        deliveryClassification: snapshot.deliveryClassification,
         name: project.name,
       }) !== project.intentFingerprint
     ) {
@@ -213,42 +215,92 @@ async function initializeProjectDatabase(
   }
 }
 
-function ensureInitialProjectSettings(database: Database.Database, project: ProjectRecord): void {
-  const structure = mapStructureColumns(project.baseline.structure);
-  const settingSnapshotId = `${project.projectId}:settings:1`;
-  database
-    .prepare(
-      `INSERT INTO project_setting_snapshots (
-        setting_snapshot_id, project_id, version, creation_source, content_type,
-        primary_platform, language, aspect_ratio, structure_kind, target_duration_seconds,
-        target_episode_count, target_episode_duration_seconds, quality, privacy, rights, created_at
-      ) VALUES (
-        @settingSnapshotId, @projectId, 1, @creationSource, @contentType,
-        @primaryPlatform, @language, @aspectRatio, @structureKind, @targetDurationSeconds,
-        @targetEpisodeCount, @targetEpisodeDurationSeconds, @quality, @privacy, @rights, @createdAt
+function ensureInitialDeliveryClassification(
+  database: Database.Database,
+  project: ProjectRecord,
+): void {
+  const classification = project.deliveryClassification;
+  const structure = mapStructureColumns(classification.structure);
+  database.transaction(() => {
+    database
+      .prepare(
+        `INSERT INTO project_origins (project_id, creation_source)
+        VALUES (?, ?) ON CONFLICT(project_id) DO NOTHING`,
+      )
+      .run(project.projectId, project.creationSource);
+    database
+      .prepare(
+        `INSERT INTO delivery_classification_versions (
+          delivery_classification_version_id, project_id, version, vocabulary_release_id,
+          content_form_term_id, primary_platform, language, aspect_ratio, structure_kind,
+          target_duration_seconds, target_episode_count, target_episode_duration_seconds,
+          quality, privacy, rights, provenance, review_status, reason, created_by, created_at
+        ) VALUES (
+          @deliveryClassificationVersionId, @projectId, 1, @vocabularyReleaseId,
+          @contentFormTermId, @primaryPlatform, @language, @aspectRatio, @structureKind,
+          @targetDurationSeconds, @targetEpisodeCount, @targetEpisodeDurationSeconds,
+          @quality, @privacy, @rights, 'user-confirmed', 'accepted', @reason, 'user', @createdAt
       ) ON CONFLICT(project_id, version) DO NOTHING`,
-    )
-    .run({
-      aspectRatio: project.baseline.aspectRatio,
-      contentType: project.baseline.contentType,
-      createdAt: project.createdAt,
-      creationSource: project.creationSource,
-      language: project.baseline.language,
-      primaryPlatform: project.baseline.primaryPlatform,
-      privacy: project.baseline.privacy,
-      projectId: project.projectId,
-      quality: project.baseline.quality,
-      rights: project.baseline.rights,
-      settingSnapshotId,
-      structureKind: project.baseline.structure.kind,
-      ...structure,
+      )
+      .run({
+        aspectRatio: classification.aspectRatio,
+        contentFormTermId: classification.contentFormTermId,
+        createdAt: project.createdAt,
+        deliveryClassificationVersionId: project.deliveryClassificationVersionId,
+        language: classification.language,
+        primaryPlatform: classification.primaryPlatform,
+        privacy: classification.privacy,
+        projectId: project.projectId,
+        quality: classification.quality,
+        reason: 'Initial project delivery classification.',
+        rights: classification.rights,
+        structureKind: classification.structure.kind,
+        vocabularyReleaseId: CORE_DELIVERY_VOCABULARY_RELEASE_ID,
+        ...structure,
+      });
+    database
+      .prepare(
+        `INSERT INTO delivery_classification_bindings (
+          project_id, current_delivery_classification_version_id
+        ) VALUES (?, ?) ON CONFLICT(project_id) DO NOTHING`,
+      )
+      .run(project.projectId, project.deliveryClassificationVersionId);
+    const payloadJson = JSON.stringify({
+      contentFormTermId: classification.contentFormTermId,
+      deliveryClassificationVersionId: project.deliveryClassificationVersionId,
+      vocabularyReleaseId: CORE_DELIVERY_VOCABULARY_RELEASE_ID,
     });
-  database
-    .prepare(
-      `INSERT INTO project_settings (project_id, current_setting_snapshot_id)
-      VALUES (?, ?) ON CONFLICT(project_id) DO NOTHING`,
-    )
-    .run(project.projectId, settingSnapshotId);
+    database
+      .prepare(
+        `INSERT INTO delivery_classification_audit_log (
+          audit_id, project_id, delivery_classification_version_id,
+          event_type, occurred_at, payload_json
+        ) VALUES (?, ?, ?, 'DeliveryClassificationCreated', ?, ?)
+        ON CONFLICT(audit_id) DO NOTHING`,
+      )
+      .run(
+        `${project.deliveryClassificationVersionId}:audit`,
+        project.projectId,
+        project.deliveryClassificationVersionId,
+        project.createdAt,
+        payloadJson,
+      );
+    database
+      .prepare(
+        `INSERT INTO delivery_classification_outbox (
+          event_id, project_id, delivery_classification_version_id,
+          event_type, occurred_at, payload_json, published_at
+        ) VALUES (?, ?, ?, 'DeliveryClassificationCreated', ?, ?, NULL)
+        ON CONFLICT(event_id) DO NOTHING`,
+      )
+      .run(
+        `${project.deliveryClassificationVersionId}:event`,
+        project.projectId,
+        project.deliveryClassificationVersionId,
+        project.createdAt,
+        payloadJson,
+      );
+  })();
 }
 
 async function writeManifest(directory: string, project: ProjectRecord): Promise<void> {
@@ -354,26 +406,34 @@ async function validatePackageAtPath(
       throw new Error('Project database requires a Creative Classification migration.');
     }
 
+    if (!hasAppliedMigration(database, PROJECT_DELIVERY_CLASSIFICATION_MIGRATION_ID)) {
+      throw new Error('Project database requires a Delivery Classification migration.');
+    }
+
     return readProjectSnapshot(database, project.projectId);
   } finally {
     database.close();
   }
 }
 
-interface ProjectSettingRow {
+interface DeliveryClassificationRow {
   readonly aspectRatio: string;
-  readonly contentType: string;
+  readonly contentFormTermId: string;
+  readonly createdAt: string;
   readonly creationSource: string;
+  readonly deliveryClassificationVersionId: string;
   readonly language: string;
   readonly primaryPlatform: string;
   readonly privacy: string;
   readonly quality: string;
   readonly rights: string;
-  readonly settingsVersion: number;
+  readonly reason: string;
   readonly structureKind: string;
   readonly targetDurationSeconds: number | null;
   readonly targetEpisodeCount: number | null;
   readonly targetEpisodeDurationSeconds: number | null;
+  readonly version: number;
+  readonly vocabularyReleaseId: string;
 }
 
 function readProjectSnapshot(
@@ -383,29 +443,28 @@ function readProjectSnapshot(
   const row = database
     .prepare(
       `SELECT
-        snapshot.version AS settingsVersion,
-        snapshot.creation_source AS creationSource,
-        snapshot.content_type AS contentType,
-        snapshot.primary_platform AS primaryPlatform,
-        snapshot.language,
-        snapshot.aspect_ratio AS aspectRatio,
-        snapshot.structure_kind AS structureKind,
-        snapshot.target_duration_seconds AS targetDurationSeconds,
-        snapshot.target_episode_count AS targetEpisodeCount,
-        snapshot.target_episode_duration_seconds AS targetEpisodeDurationSeconds,
-        snapshot.quality,
-        snapshot.privacy,
-        snapshot.rights
-      FROM project_settings AS current
-      JOIN project_setting_snapshots AS snapshot
-        ON snapshot.setting_snapshot_id = current.current_setting_snapshot_id
-        AND snapshot.project_id = current.project_id
+        version.delivery_classification_version_id AS deliveryClassificationVersionId,
+        version.version, version.vocabulary_release_id AS vocabularyReleaseId,
+        version.content_form_term_id AS contentFormTermId,
+        version.primary_platform AS primaryPlatform, version.language,
+        version.aspect_ratio AS aspectRatio, version.structure_kind AS structureKind,
+        version.target_duration_seconds AS targetDurationSeconds,
+        version.target_episode_count AS targetEpisodeCount,
+        version.target_episode_duration_seconds AS targetEpisodeDurationSeconds,
+        version.quality, version.privacy, version.rights, version.reason,
+        version.created_at AS createdAt, origin.creation_source AS creationSource
+      FROM delivery_classification_bindings AS current
+      JOIN delivery_classification_versions AS version
+        ON version.delivery_classification_version_id =
+          current.current_delivery_classification_version_id
+        AND version.project_id = current.project_id
+      JOIN project_origins AS origin ON origin.project_id = current.project_id
       WHERE current.project_id = ?`,
     )
-    .get(projectId) as ProjectSettingRow | undefined;
+    .get(projectId) as DeliveryClassificationRow | undefined;
 
   if (row === undefined) {
-    throw new Error('Project settings are missing.');
+    throw new Error('Project Delivery Classification is missing.');
   }
 
   const structure =
@@ -417,32 +476,48 @@ function readProjectSnapshot(
           targetEpisodeDurationSeconds: row.targetEpisodeDurationSeconds ?? 0,
         };
   const intent = normalizeProjectCreationIntent({
-    baseline: {
-      aspectRatio: row.aspectRatio as ProjectPackageSnapshot['baseline']['aspectRatio'],
-      contentType: row.contentType as ProjectPackageSnapshot['baseline']['contentType'],
-      language: row.language as ProjectPackageSnapshot['baseline']['language'],
-      primaryPlatform: row.primaryPlatform as ProjectPackageSnapshot['baseline']['primaryPlatform'],
-      privacy: row.privacy as ProjectPackageSnapshot['baseline']['privacy'],
-      quality: row.quality as ProjectPackageSnapshot['baseline']['quality'],
-      rights: row.rights as ProjectPackageSnapshot['baseline']['rights'],
+    deliveryClassification: {
+      aspectRatio:
+        row.aspectRatio as ProjectPackageSnapshot['deliveryClassification']['aspectRatio'],
+      contentFormTermId:
+        row.contentFormTermId as ProjectPackageSnapshot['deliveryClassification']['contentFormTermId'],
+      language: row.language as ProjectPackageSnapshot['deliveryClassification']['language'],
+      primaryPlatform:
+        row.primaryPlatform as ProjectPackageSnapshot['deliveryClassification']['primaryPlatform'],
+      privacy: row.privacy as ProjectPackageSnapshot['deliveryClassification']['privacy'],
+      quality: row.quality as ProjectPackageSnapshot['deliveryClassification']['quality'],
+      rights: row.rights as ProjectPackageSnapshot['deliveryClassification']['rights'],
       structure,
     },
     creationSource: row.creationSource as ProjectPackageSnapshot['creationSource'],
     name: 'validated-project',
   });
 
-  if (!Number.isInteger(row.settingsVersion) || row.settingsVersion < 1) {
-    throw new Error('Project settings version is invalid.');
+  if (!Number.isInteger(row.version) || row.version < 1) {
+    throw new Error('Delivery Classification version is invalid.');
+  }
+  if (row.vocabularyReleaseId !== CORE_DELIVERY_VOCABULARY_RELEASE_ID) {
+    throw new Error('Delivery Classification Vocabulary Release is invalid.');
   }
 
   return {
-    baseline: intent.baseline,
     creationSource: intent.creationSource,
-    settingsVersion: row.settingsVersion,
+    deliveryClassification: {
+      ...intent.deliveryClassification,
+      createdAt: row.createdAt,
+      createdBy: 'user',
+      deliveryClassificationVersionId: row.deliveryClassificationVersionId,
+      projectId,
+      provenance: 'user-confirmed',
+      reason: row.reason,
+      reviewStatus: 'accepted',
+      version: row.version,
+      vocabularyReleaseId: CORE_DELIVERY_VOCABULARY_RELEASE_ID,
+    },
   };
 }
 
-function mapStructureColumns(structure: ProjectRecord['baseline']['structure']): {
+function mapStructureColumns(structure: ProjectRecord['deliveryClassification']['structure']): {
   readonly targetDurationSeconds: number | null;
   readonly targetEpisodeCount: number | null;
   readonly targetEpisodeDurationSeconds: number | null;

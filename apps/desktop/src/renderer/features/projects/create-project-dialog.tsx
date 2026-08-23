@@ -8,11 +8,11 @@ import {
 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
-import type { ProjectBaseline, ProjectCreateRequest } from '@narrativeos/contracts';
+import type { DeliveryClassificationSelection, ProjectCreateRequest } from '@narrativeos/contracts';
 
 import {
   aspectRatioLabels,
-  contentTypeLabels,
+  contentFormLabels,
   languageLabels,
   platformLabels,
   privacyLabels,
@@ -43,9 +43,9 @@ const sourceOptions = [
   { description: '复用已有配置', icon: Copy, label: '复制项目', ready: false },
 ] as const;
 
-const defaultBaseline: ProjectBaseline = {
+const defaultDeliveryClassification: DeliveryClassificationSelection = {
   aspectRatio: '9:16',
-  contentType: 'dynamic-comic',
+  contentFormTermId: 'nos.delivery.form.dynamic_comic',
   language: 'zh-CN',
   primaryPlatform: 'douyin',
   privacy: 'local-only',
@@ -61,7 +61,8 @@ const defaultBaseline: ProjectBaseline = {
 export function CreateProjectDialog({ creating, onCancel, onCreate }: CreateProjectDialogProps) {
   const [step, setStep] = useState(0);
   const [name, setName] = useState('');
-  const [baseline, setBaseline] = useState<ProjectBaseline>(defaultBaseline);
+  const [deliveryClassification, setDeliveryClassification] =
+    useState<DeliveryClassificationSelection>(defaultDeliveryClassification);
 
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -71,7 +72,7 @@ export function CreateProjectDialog({ creating, onCancel, onCreate }: CreateProj
       return;
     }
 
-    onCreate({ baseline, creationSource: 'blank', name: name.trim() });
+    onCreate({ creationSource: 'blank', deliveryClassification, name: name.trim() });
   }
 
   return (
@@ -104,14 +105,17 @@ export function CreateProjectDialog({ creating, onCancel, onCreate }: CreateProj
             {step === 0 ? <SourceStep /> : null}
             {step === 1 ? (
               <TargetStep
-                baseline={baseline}
+                deliveryClassification={deliveryClassification}
                 name={name}
-                onBaselineChange={setBaseline}
+                onDeliveryClassificationChange={setDeliveryClassification}
                 onNameChange={setName}
               />
             ) : null}
             {step === 2 ? (
-              <BaselineStep baseline={baseline} onBaselineChange={setBaseline} />
+              <DeliveryStep
+                deliveryClassification={deliveryClassification}
+                onDeliveryClassificationChange={setDeliveryClassification}
+              />
             ) : null}
           </div>
 
@@ -164,14 +168,16 @@ function SourceStep() {
 }
 
 function TargetStep({
-  baseline,
+  deliveryClassification,
   name,
-  onBaselineChange,
+  onDeliveryClassificationChange,
   onNameChange,
 }: {
-  readonly baseline: ProjectBaseline;
+  readonly deliveryClassification: DeliveryClassificationSelection;
   readonly name: string;
-  readonly onBaselineChange: (baseline: ProjectBaseline) => void;
+  readonly onDeliveryClassificationChange: (
+    classification: DeliveryClassificationSelection,
+  ) => void;
   readonly onNameChange: (name: string) => void;
 }) {
   return (
@@ -192,39 +198,47 @@ function TargetStep({
           />
         </label>
         <SelectControl
-          id="project-content-type"
+          id="project-content-form"
           label="内容形态"
-          onChange={(contentType) => onBaselineChange({ ...baseline, contentType })}
-          options={contentTypeLabels}
-          value={baseline.contentType}
+          onChange={(contentFormTermId) =>
+            onDeliveryClassificationChange({ ...deliveryClassification, contentFormTermId })
+          }
+          options={contentFormLabels}
+          value={deliveryClassification.contentFormTermId}
         />
         <SelectControl
           id="project-platform"
           label="主平台"
-          onChange={(primaryPlatform) => onBaselineChange({ ...baseline, primaryPlatform })}
+          onChange={(primaryPlatform) =>
+            onDeliveryClassificationChange({ ...deliveryClassification, primaryPlatform })
+          }
           options={platformLabels}
-          value={baseline.primaryPlatform}
+          value={deliveryClassification.primaryPlatform}
         />
         <SelectControl
           id="project-language"
           label="主要语言"
-          onChange={(language) => onBaselineChange({ ...baseline, language })}
+          onChange={(language) =>
+            onDeliveryClassificationChange({ ...deliveryClassification, language })
+          }
           options={languageLabels}
-          value={baseline.language}
+          value={deliveryClassification.language}
         />
       </div>
     </fieldset>
   );
 }
 
-function BaselineStep({
-  baseline,
-  onBaselineChange,
+function DeliveryStep({
+  deliveryClassification,
+  onDeliveryClassificationChange,
 }: {
-  readonly baseline: ProjectBaseline;
-  readonly onBaselineChange: (baseline: ProjectBaseline) => void;
+  readonly deliveryClassification: DeliveryClassificationSelection;
+  readonly onDeliveryClassificationChange: (
+    classification: DeliveryClassificationSelection,
+  ) => void;
 }) {
-  const structure = baseline.structure;
+  const structure = deliveryClassification.structure;
 
   return (
     <fieldset className="create-fieldset">
@@ -234,9 +248,11 @@ function BaselineStep({
         <SelectControl
           id="project-aspect-ratio"
           label="主画幅"
-          onChange={(aspectRatio) => onBaselineChange({ ...baseline, aspectRatio })}
+          onChange={(aspectRatio) =>
+            onDeliveryClassificationChange({ ...deliveryClassification, aspectRatio })
+          }
           options={aspectRatioLabels}
-          value={baseline.aspectRatio}
+          value={deliveryClassification.aspectRatio}
         />
         <div className="create-control">
           <span>作品结构</span>
@@ -244,8 +260,8 @@ function BaselineStep({
             <button
               aria-pressed={structure.kind === 'single'}
               onClick={() =>
-                onBaselineChange({
-                  ...baseline,
+                onDeliveryClassificationChange({
+                  ...deliveryClassification,
                   structure: { kind: 'single', targetDurationSeconds: 180 },
                 })
               }
@@ -256,8 +272,8 @@ function BaselineStep({
             <button
               aria-pressed={structure.kind === 'series'}
               onClick={() =>
-                onBaselineChange({
-                  ...baseline,
+                onDeliveryClassificationChange({
+                  ...deliveryClassification,
                   structure: {
                     kind: 'series',
                     targetEpisodeCount: 24,
@@ -279,8 +295,8 @@ function BaselineStep({
             max={14_400}
             min={15}
             onChange={(targetDurationSeconds) =>
-              onBaselineChange({
-                ...baseline,
+              onDeliveryClassificationChange({
+                ...deliveryClassification,
                 structure: { kind: 'single', targetDurationSeconds },
               })
             }
@@ -294,8 +310,8 @@ function BaselineStep({
               max={1_000}
               min={1}
               onChange={(targetEpisodeCount) =>
-                onBaselineChange({
-                  ...baseline,
+                onDeliveryClassificationChange({
+                  ...deliveryClassification,
                   structure: { ...structure, targetEpisodeCount },
                 })
               }
@@ -307,8 +323,8 @@ function BaselineStep({
               max={3_600}
               min={15}
               onChange={(targetEpisodeDurationSeconds) =>
-                onBaselineChange({
-                  ...baseline,
+                onDeliveryClassificationChange({
+                  ...deliveryClassification,
                   structure: { ...structure, targetEpisodeDurationSeconds },
                 })
               }
@@ -320,23 +336,29 @@ function BaselineStep({
         <SelectControl
           id="project-quality"
           label="质量档位"
-          onChange={(quality) => onBaselineChange({ ...baseline, quality })}
+          onChange={(quality) =>
+            onDeliveryClassificationChange({ ...deliveryClassification, quality })
+          }
           options={qualityLabels}
-          value={baseline.quality}
+          value={deliveryClassification.quality}
         />
         <SelectControl
           id="project-privacy"
           label="隐私策略"
-          onChange={(privacy) => onBaselineChange({ ...baseline, privacy })}
+          onChange={(privacy) =>
+            onDeliveryClassificationChange({ ...deliveryClassification, privacy })
+          }
           options={privacyLabels}
-          value={baseline.privacy}
+          value={deliveryClassification.privacy}
         />
         <SelectControl
           id="project-rights"
           label="权利声明"
-          onChange={(rights) => onBaselineChange({ ...baseline, rights })}
+          onChange={(rights) =>
+            onDeliveryClassificationChange({ ...deliveryClassification, rights })
+          }
           options={rightsLabels}
-          value={baseline.rights}
+          value={deliveryClassification.rights}
         />
       </div>
     </fieldset>

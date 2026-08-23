@@ -11,12 +11,7 @@ import {
 } from './infrastructure/safe-workspace-filesystem';
 import { SqliteWorkspaceRepository } from './infrastructure/sqlite-workspace-repository';
 
-export {
-  WorkspaceProjectError,
-  projectContentTypeToTermId,
-  type ProjectDetails,
-  type ProjectSummary,
-} from './domain/project';
+export { WorkspaceProjectError, type ProjectDetails, type ProjectSummary } from './domain/project';
 
 export async function createWorkspaceProjectService(options: {
   readonly logger: WorkspaceProjectLogger;

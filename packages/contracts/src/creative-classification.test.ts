@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  CORE_CREATIVE_VOCABULARY_RELEASE_ID,
   createNarrativeSetClassificationRequest,
   narrativeClassificationSelectionSchema,
   narrativeSetClassificationRequestSchema,
 } from './creative-classification';
+import { CORE_CREATIVE_VOCABULARY_RELEASE_ID } from './classification-vocabulary';
 
 const selection = {
   primaryGenreTermId: 'nos.narrative.genre.suspense',
@@ -34,7 +34,7 @@ describe('creative classification contracts', () => {
     expect(request).toMatchObject({
       operation: 'narrative.setClassification',
       payload: { reason: '建立目标故事分类。', selection },
-      protocolVersion: 3,
+      protocolVersion: 4,
     });
     expect(
       narrativeSetClassificationRequestSchema.safeParse({

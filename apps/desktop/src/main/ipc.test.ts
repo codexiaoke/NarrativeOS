@@ -7,7 +7,7 @@ import {
   PROJECT_CREATE_CHANNEL,
   PROJECT_LIST_CHANNEL,
   type ArtifactRecord,
-  type ProjectBaseline,
+  type DeliveryClassificationSelection,
   type ProjectSummary,
 } from '@narrativeos/contracts';
 import type {
@@ -44,9 +44,9 @@ const project: ProjectSummary = {
   projectId: '9b3cb9a1-bac2-4508-950a-e17868aa5543',
   status: 'active',
 };
-const baseline: ProjectBaseline = {
+const deliveryClassification: DeliveryClassificationSelection = {
   aspectRatio: '9:16',
-  contentType: 'dynamic-comic',
+  contentFormTermId: 'nos.delivery.form.dynamic_comic',
   language: 'zh-CN',
   primaryPlatform: 'douyin',
   privacy: 'local-only',
@@ -77,8 +77,8 @@ describe('desktop project IPC', () => {
     const handler = getHandler(PROJECT_CREATE_CHANNEL);
 
     const response = await handler(undefined, {
-      baseline,
       creationSource: 'blank',
+      deliveryClassification,
       idempotencyKey: 'b8f5fdcb-df04-44fc-b550-c80a8b5f13ef',
       name: '星海计划',
       path: '/private/forged',

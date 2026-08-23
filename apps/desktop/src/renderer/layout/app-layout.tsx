@@ -17,7 +17,7 @@ import {
 } from '../features/projects/create-project-dialog';
 import {
   aspectRatioLabels,
-  contentTypeLabels,
+  contentFormLabels,
   formatProjectStructure,
   languageLabels,
   platformLabels,
@@ -256,7 +256,7 @@ export function AppLayout({
                     <dt>内容形态</dt>
                     <dd>
                       {currentProject
-                        ? contentTypeLabels[currentProject.baseline.contentType]
+                        ? contentFormLabels[currentProject.deliveryClassification.contentFormTermId]
                         : '—'}
                     </dd>
                   </div>
@@ -264,21 +264,23 @@ export function AppLayout({
                     <dt>主平台</dt>
                     <dd>
                       {currentProject
-                        ? platformLabels[currentProject.baseline.primaryPlatform]
+                        ? platformLabels[currentProject.deliveryClassification.primaryPlatform]
                         : '—'}
                     </dd>
                   </div>
                   <div>
                     <dt>主要语言</dt>
                     <dd>
-                      {currentProject ? languageLabels[currentProject.baseline.language] : '—'}
+                      {currentProject
+                        ? languageLabels[currentProject.deliveryClassification.language]
+                        : '—'}
                     </dd>
                   </div>
                   <div>
                     <dt>主画幅</dt>
                     <dd>
                       {currentProject
-                        ? aspectRatioLabels[currentProject.baseline.aspectRatio]
+                        ? aspectRatioLabels[currentProject.deliveryClassification.aspectRatio]
                         : '—'}
                     </dd>
                   </div>
@@ -286,21 +288,33 @@ export function AppLayout({
                     <dt>作品结构</dt>
                     <dd>
                       {currentProject
-                        ? formatProjectStructure(currentProject.baseline.structure)
+                        ? formatProjectStructure(currentProject.deliveryClassification.structure)
                         : '—'}
                     </dd>
                   </div>
                   <div>
                     <dt>质量档位</dt>
-                    <dd>{currentProject ? qualityLabels[currentProject.baseline.quality] : '—'}</dd>
+                    <dd>
+                      {currentProject
+                        ? qualityLabels[currentProject.deliveryClassification.quality]
+                        : '—'}
+                    </dd>
                   </div>
                   <div>
                     <dt>隐私策略</dt>
-                    <dd>{currentProject ? privacyLabels[currentProject.baseline.privacy] : '—'}</dd>
+                    <dd>
+                      {currentProject
+                        ? privacyLabels[currentProject.deliveryClassification.privacy]
+                        : '—'}
+                    </dd>
                   </div>
                   <div>
                     <dt>权利声明</dt>
-                    <dd>{currentProject ? rightsLabels[currentProject.baseline.rights] : '—'}</dd>
+                    <dd>
+                      {currentProject
+                        ? rightsLabels[currentProject.deliveryClassification.rights]
+                        : '—'}
+                    </dd>
                   </div>
                 </dl>
               </section>

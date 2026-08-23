@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
 import {
+  CORE_CREATIVE_VOCABULARY_RELEASE_ID,
+  deliveryContentFormTermIdSchema,
+} from './classification-vocabulary';
+import {
   PROTOCOL_VERSION,
   idempotencyKeySchema,
   protocolErrorSchema,
@@ -21,15 +25,6 @@ export const projectIdSchema = z.uuid();
 export const projectNameSchema = z.string().trim().min(1).max(80);
 export const projectFormatVersionSchema = z.literal(1);
 export const projectCreationSourceSchema = z.literal('blank');
-export const projectContentTypeSchema = z.enum([
-  'advertisement',
-  'dynamic-comic',
-  'film-previsualization',
-  'interactive-story',
-  'short-drama',
-  'story-video',
-  'unspecified',
-]);
 export const projectPlatformSchema = z.enum([
   'bilibili',
   'douyin',
@@ -61,16 +56,30 @@ export const projectStructureSchema = z.discriminatedUnion('kind', [
     })
     .strict(),
 ]);
-export const projectBaselineSchema = z
+export const deliveryClassificationSelectionSchema = z
   .object({
     aspectRatio: projectAspectRatioSchema,
-    contentType: projectContentTypeSchema,
+    contentFormTermId: deliveryContentFormTermIdSchema,
     language: projectLanguageSchema,
     primaryPlatform: projectPlatformSchema,
     privacy: projectPrivacySchema,
     quality: projectQualitySchema,
     rights: projectRightsSchema,
     structure: projectStructureSchema,
+  })
+  .strict();
+
+export const deliveryClassificationVersionSchema = deliveryClassificationSelectionSchema
+  .extend({
+    createdAt: z.iso.datetime(),
+    createdBy: z.literal('user'),
+    deliveryClassificationVersionId: z.uuid(),
+    projectId: projectIdSchema,
+    provenance: z.literal('user-confirmed'),
+    reason: z.string().trim().min(1).max(500),
+    reviewStatus: z.literal('accepted'),
+    version: z.number().int().min(1),
+    vocabularyReleaseId: z.literal(CORE_CREATIVE_VOCABULARY_RELEASE_ID),
   })
   .strict();
 
@@ -86,9 +95,8 @@ export const projectSummarySchema = z
 
 export const projectDetailsSchema = projectSummarySchema
   .extend({
-    baseline: projectBaselineSchema,
     creationSource: projectCreationSourceSchema,
-    settingsVersion: z.number().int().min(1),
+    deliveryClassification: deliveryClassificationVersionSchema,
   })
   .strict();
 
@@ -102,8 +110,8 @@ export const projectCreateRequestSchema = z
     operation: z.literal(PROJECT_CREATE_OPERATION),
     payload: z
       .object({
-        baseline: projectBaselineSchema,
         creationSource: projectCreationSourceSchema,
+        deliveryClassification: deliveryClassificationSelectionSchema,
         idempotencyKey: idempotencyKeySchema,
         name: projectNameSchema,
       })
@@ -204,9 +212,9 @@ export const projectOpenResponseSchema = z.discriminatedUnion('ok', [
 
 export type ProjectCreateRequest = z.infer<typeof projectCreateRequestSchema>;
 export type ProjectCreateResponse = z.infer<typeof projectCreateResponseSchema>;
+export type DeliveryClassificationSelection = z.infer<typeof deliveryClassificationSelectionSchema>;
+export type DeliveryClassificationVersion = z.infer<typeof deliveryClassificationVersionSchema>;
 export type ProjectAspectRatio = z.infer<typeof projectAspectRatioSchema>;
-export type ProjectBaseline = z.infer<typeof projectBaselineSchema>;
-export type ProjectContentType = z.infer<typeof projectContentTypeSchema>;
 export type ProjectCreationSource = z.infer<typeof projectCreationSourceSchema>;
 export type ProjectDetails = z.infer<typeof projectDetailsSchema>;
 export type ProjectLanguage = z.infer<typeof projectLanguageSchema>;

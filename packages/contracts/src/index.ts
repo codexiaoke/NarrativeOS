@@ -52,6 +52,7 @@ export {
   type ArtifactTrashResponse,
   type FileGrant,
 } from './artifact';
+export * from './classification-vocabulary';
 export * from './creative-classification';
 export {
   createKernelErrorResponse,
@@ -74,11 +75,11 @@ export {
   createProjectListRequest,
   createProjectOpenErrorResponse,
   createProjectOpenRequest,
+  deliveryClassificationSelectionSchema,
+  deliveryClassificationVersionSchema,
   projectCreateRequestSchema,
   projectCreateResponseSchema,
   projectAspectRatioSchema,
-  projectBaselineSchema,
-  projectContentTypeSchema,
   projectCreationSourceSchema,
   projectDetailsSchema,
   projectFormatVersionSchema,
@@ -96,9 +97,9 @@ export {
   projectRightsSchema,
   projectStructureSchema,
   projectSummarySchema,
+  type DeliveryClassificationSelection,
+  type DeliveryClassificationVersion,
   type ProjectAspectRatio,
-  type ProjectBaseline,
-  type ProjectContentType,
   type ProjectCreateRequest,
   type ProjectCreateResponse,
   type ProjectCreationSource,

@@ -1,5 +1,75 @@
 import type Database from 'better-sqlite3';
 
+export function restoreLegacyProjectSettingsSchema(
+  database: Database.Database,
+  projectId: string,
+  legacyContentType = 'dynamic-comic',
+): void {
+  database.exec(`
+    CREATE TABLE project_setting_snapshots (
+      setting_snapshot_id TEXT PRIMARY KEY NOT NULL,
+      project_id TEXT NOT NULL REFERENCES project_metadata(project_id),
+      version INTEGER NOT NULL CHECK (version >= 1),
+      creation_source TEXT NOT NULL CHECK (creation_source = 'blank'),
+      content_type TEXT NOT NULL,
+      primary_platform TEXT NOT NULL,
+      language TEXT NOT NULL,
+      aspect_ratio TEXT NOT NULL,
+      structure_kind TEXT NOT NULL,
+      target_duration_seconds INTEGER,
+      target_episode_count INTEGER,
+      target_episode_duration_seconds INTEGER,
+      quality TEXT NOT NULL,
+      privacy TEXT NOT NULL,
+      rights TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE (project_id, version)
+    );
+
+    CREATE UNIQUE INDEX project_setting_snapshots_project_snapshot_idx
+      ON project_setting_snapshots(project_id, setting_snapshot_id);
+
+    CREATE TABLE project_settings (
+      project_id TEXT PRIMARY KEY NOT NULL REFERENCES project_metadata(project_id),
+      current_setting_snapshot_id TEXT NOT NULL UNIQUE,
+      FOREIGN KEY (project_id, current_setting_snapshot_id)
+        REFERENCES project_setting_snapshots(project_id, setting_snapshot_id)
+    );
+  `);
+  database
+    .prepare(
+      `INSERT INTO project_setting_snapshots (
+        setting_snapshot_id, project_id, version, creation_source, content_type,
+        primary_platform, language, aspect_ratio, structure_kind, target_duration_seconds,
+        target_episode_count, target_episode_duration_seconds, quality, privacy, rights, created_at
+      )
+      SELECT
+        ?, version.project_id, version.version, origin.creation_source, ?,
+        version.primary_platform, version.language, version.aspect_ratio,
+        version.structure_kind, version.target_duration_seconds,
+        version.target_episode_count, version.target_episode_duration_seconds,
+        version.quality, version.privacy, version.rights, version.created_at
+      FROM delivery_classification_bindings binding
+      JOIN delivery_classification_versions version
+        ON version.delivery_classification_version_id =
+          binding.current_delivery_classification_version_id
+      JOIN project_origins origin ON origin.project_id = binding.project_id
+      WHERE binding.project_id = ?`,
+    )
+    .run(`${projectId}:settings:1`, legacyContentType, projectId);
+  database
+    .prepare(`INSERT INTO project_settings (project_id, current_setting_snapshot_id) VALUES (?, ?)`)
+    .run(projectId, `${projectId}:settings:1`);
+  database.exec(`
+    DROP TABLE delivery_classification_outbox;
+    DROP TABLE delivery_classification_audit_log;
+    DROP TABLE delivery_classification_bindings;
+    DROP TABLE delivery_classification_versions;
+    DROP TABLE project_origins;
+    DELETE FROM schema_migrations WHERE migration_id = '0007_project_delivery_classification';
+  `);
+}
+
 export function dropCreativeClassificationSchema(database: Database.Database): void {
   database.exec(`
     DROP TABLE narrative_classification_outbox;

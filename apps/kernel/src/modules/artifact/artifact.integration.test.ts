@@ -9,20 +9,23 @@ import {
   createArtifactRestoreRequest,
   createArtifactTrashRequest,
   createProjectCreateRequest,
-  type ProjectBaseline,
+  type DeliveryClassificationSelection,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createKernelService, type KernelService } from '../../kernel-service';
-import { dropCreativeClassificationSchema } from '../../test-support/legacy-project-schema';
+import {
+  dropCreativeClassificationSchema,
+  restoreLegacyProjectSettingsSchema,
+} from '../../test-support/legacy-project-schema';
 import { artifactImportIntentFingerprint } from './domain/artifact';
 
 const cleanupPaths: string[] = [];
 const logger = { error: () => undefined, info: () => undefined, warn: () => undefined };
-const baseline: ProjectBaseline = {
+const deliveryClassification: DeliveryClassificationSelection = {
   aspectRatio: '16:9',
-  contentType: 'story-video',
+  contentFormTermId: 'nos.delivery.form.story_video',
   language: 'zh-CN',
   primaryPlatform: 'undecided',
   privacy: 'local-only',
@@ -379,6 +382,7 @@ describe('Artifact platform persistence', () => {
 
     const database = new Database(path.join(projectRoot, 'project.sqlite'));
     try {
+      restoreLegacyProjectSettingsSchema(database, projectId, 'story-video');
       dropCreativeClassificationSchema(database);
       database.exec(`
         DROP TABLE narrative_outbox;
@@ -400,7 +404,8 @@ describe('Artifact platform persistence', () => {
         DELETE FROM schema_migrations WHERE migration_id IN (
           '0004_project_artifact_store',
           '0005_project_format_neutral_narrative',
-          '0006_project_creative_classification'
+          '0006_project_creative_classification',
+          '0007_project_delivery_classification'
         );
       `);
     } finally {
@@ -462,8 +467,8 @@ async function createProjectService(): Promise<{
   const service = await createKernelService({ logger, workspaceRoot });
   const created = await service.handle(
     createProjectCreateRequest(randomUUID(), {
-      baseline,
       creationSource: 'blank',
+      deliveryClassification,
       idempotencyKey: randomUUID(),
       name: '素材测试',
     }),

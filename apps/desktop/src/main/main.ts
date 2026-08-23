@@ -144,9 +144,9 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
   const projectResponse = projectCreateResponseSchema.parse(
     await runtime.client.request(
       createProjectCreateRequest(randomUUID(), {
-        baseline: {
+        deliveryClassification: {
           aspectRatio: '16:9',
-          contentType: 'unspecified',
+          contentFormTermId: 'nos.delivery.form.unspecified',
           language: 'zh-CN',
           primaryPlatform: 'undecided',
           privacy: 'local-only',

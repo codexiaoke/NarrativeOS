@@ -38,8 +38,9 @@ interface ProjectTable {
 
 interface ProjectCreationIntentTable {
   readonly aspect_ratio: string;
-  readonly content_type: string;
+  readonly content_form_term_id: string;
   readonly creation_source: string;
+  readonly delivery_classification_version_id: string;
   readonly intent_fingerprint: string;
   readonly language: string;
   readonly primary_platform: string;
@@ -82,9 +83,10 @@ interface WorkspaceDatabase {
 
 interface ProjectRecordRow {
   readonly aspectRatio: string;
-  readonly contentType: string;
+  readonly contentFormTermId: string;
   readonly createdAt: string;
   readonly creationSource: string;
+  readonly deliveryClassificationVersionId: string;
   readonly failureCode: string | null;
   readonly formatVersion: number;
   readonly idempotencyKey: string;
@@ -118,8 +120,9 @@ const PROJECT_RECORD_SELECTION = [
   'projects.updated_at as updatedAt',
   'projects.workspace_id as workspaceId',
   'project_creation_intents.aspect_ratio as aspectRatio',
-  'project_creation_intents.content_type as contentType',
+  'project_creation_intents.content_form_term_id as contentFormTermId',
   'project_creation_intents.creation_source as creationSource',
+  'project_creation_intents.delivery_classification_version_id as deliveryClassificationVersionId',
   'project_creation_intents.intent_fingerprint as intentFingerprint',
   'project_creation_intents.language as language',
   'project_creation_intents.primary_platform as primaryPlatform',
@@ -307,21 +310,22 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
             workspace_id: this.#workspaceId,
           })
           .executeTakeFirstOrThrow();
-        const structure = mapStructureColumns(input.baseline.structure);
+        const structure = mapStructureColumns(input.deliveryClassification.structure);
         await transaction
           .insertInto('project_creation_intents')
           .values({
-            aspect_ratio: input.baseline.aspectRatio,
-            content_type: input.baseline.contentType,
+            aspect_ratio: input.deliveryClassification.aspectRatio,
+            content_form_term_id: input.deliveryClassification.contentFormTermId,
             creation_source: input.creationSource,
+            delivery_classification_version_id: input.deliveryClassificationVersionId,
             intent_fingerprint: input.intentFingerprint,
-            language: input.baseline.language,
-            primary_platform: input.baseline.primaryPlatform,
-            privacy: input.baseline.privacy,
+            language: input.deliveryClassification.language,
+            primary_platform: input.deliveryClassification.primaryPlatform,
+            privacy: input.deliveryClassification.privacy,
             project_id: input.projectId,
-            quality: input.baseline.quality,
-            rights: input.baseline.rights,
-            structure_kind: input.baseline.structure.kind,
+            quality: input.deliveryClassification.quality,
+            rights: input.deliveryClassification.rights,
+            structure_kind: input.deliveryClassification.structure.kind,
             ...structure,
           })
           .executeTakeFirstOrThrow();
@@ -350,10 +354,10 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
         'ProjectCreationStarted',
         input.createdAt,
         {
-          contentType: input.baseline.contentType,
+          contentFormTermId: input.deliveryClassification.contentFormTermId,
           creationSource: input.creationSource,
           name: input.name,
-          primaryPlatform: input.baseline.primaryPlatform,
+          primaryPlatform: input.deliveryClassification.primaryPlatform,
         },
         true,
       );
@@ -504,14 +508,16 @@ function mapProject(row: ProjectRecordRow): ProjectRecord {
           targetEpisodeDurationSeconds: row.targetEpisodeDurationSeconds ?? 0,
         };
   const intent = normalizeProjectCreationIntent({
-    baseline: {
-      aspectRatio: row.aspectRatio as ProjectRecord['baseline']['aspectRatio'],
-      contentType: row.contentType as ProjectRecord['baseline']['contentType'],
-      language: row.language as ProjectRecord['baseline']['language'],
-      primaryPlatform: row.primaryPlatform as ProjectRecord['baseline']['primaryPlatform'],
-      privacy: row.privacy as ProjectRecord['baseline']['privacy'],
-      quality: row.quality as ProjectRecord['baseline']['quality'],
-      rights: row.rights as ProjectRecord['baseline']['rights'],
+    deliveryClassification: {
+      aspectRatio: row.aspectRatio as ProjectRecord['deliveryClassification']['aspectRatio'],
+      contentFormTermId:
+        row.contentFormTermId as ProjectRecord['deliveryClassification']['contentFormTermId'],
+      language: row.language as ProjectRecord['deliveryClassification']['language'],
+      primaryPlatform:
+        row.primaryPlatform as ProjectRecord['deliveryClassification']['primaryPlatform'],
+      privacy: row.privacy as ProjectRecord['deliveryClassification']['privacy'],
+      quality: row.quality as ProjectRecord['deliveryClassification']['quality'],
+      rights: row.rights as ProjectRecord['deliveryClassification']['rights'],
       structure,
     },
     creationSource: row.creationSource as ProjectRecord['creationSource'],
@@ -519,9 +525,10 @@ function mapProject(row: ProjectRecordRow): ProjectRecord {
   });
 
   return {
-    baseline: intent.baseline,
     createdAt: row.createdAt,
     creationSource: intent.creationSource,
+    deliveryClassification: intent.deliveryClassification,
+    deliveryClassificationVersionId: row.deliveryClassificationVersionId,
     failureCode: row.failureCode,
     formatVersion: PROJECT_FORMAT_VERSION,
     idempotencyKey: row.idempotencyKey,
@@ -535,7 +542,7 @@ function mapProject(row: ProjectRecordRow): ProjectRecord {
   };
 }
 
-function mapStructureColumns(structure: ProjectRecord['baseline']['structure']): {
+function mapStructureColumns(structure: ProjectRecord['deliveryClassification']['structure']): {
   readonly target_duration_seconds: number | null;
   readonly target_episode_count: number | null;
   readonly target_episode_duration_seconds: number | null;

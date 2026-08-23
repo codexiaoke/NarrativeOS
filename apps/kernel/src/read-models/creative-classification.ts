@@ -1,13 +1,12 @@
 import { createHash } from 'node:crypto';
 
 import {
-  CORE_CREATIVE_VOCABULARY_RELEASE_ID,
   creativeClassificationSnapshotSchema,
   type CreativeClassificationSnapshot,
 } from '@narrativeos/contracts';
 
 import type { NarrativeClassificationSnapshotData } from '../modules/narrative';
-import { projectContentTypeToTermId, type ProjectDetails } from '../modules/workspace-project';
+import type { ProjectDetails } from '../modules/workspace-project';
 
 export function composeCreativeClassificationSnapshot(input: {
   readonly composedAt: string;
@@ -15,13 +14,7 @@ export function composeCreativeClassificationSnapshot(input: {
   readonly project: ProjectDetails;
 }): CreativeClassificationSnapshot {
   const snapshotContent = {
-    delivery: {
-      contentFormTermId: projectContentTypeToTermId(input.project.baseline.contentType),
-      contentType: input.project.baseline.contentType,
-      inferredDimensionIds: [],
-      source: 'project-content-type-compatibility' as const,
-      vocabularyReleaseId: CORE_CREATIVE_VOCABULARY_RELEASE_ID,
-    },
+    delivery: input.project.deliveryClassification,
     narrative:
       input.narrative.scopes.length === 0
         ? ({ scopes: [], state: 'not_initialized' } as const)

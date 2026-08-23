@@ -29,6 +29,7 @@
 | 项目题材、时代、场域或视觉分类 | ADR-0015、`creative-classification-system.md`、`narrative-ontology-and-contracts.md`、`modular-content-production-system.md`、`media-production-and-delivery.md` |
 | 视觉、分镜、素材、音频、剪辑或交付 | ADR-0012、ADR-0013、`modular-content-production-system.md`、`media-production-and-delivery.md`、`data-and-truth-model.md`、`process-model.md` |
 | 导演知识、场面调度、镜头规则、预演、导演评估或经验学习 | ADR-0013、ADR-0016、`directing-knowledge-and-learning.md`、`media-production-and-delivery.md`、`generative-iteration-and-review.md`、`data-and-truth-model.md` |
+| 分镜工作台、镜头卡、连续性、Animatic、批量生成或多工作流路由 | ADR-0013、ADR-0016、ADR-0017、`storyboard-shot-continuity-and-workflows.md`、`media-production-and-delivery.md`、`process-model.md` |
 | 长任务、ComfyUI 或 Provider | ADR-0009、ADR-0012、`process-model.md`、`media-production-and-delivery.md`、`database.md`、`errors-and-observability.md` |
 | 跨进程契约 | `ipc-contracts.md`、`errors-and-observability.md` |
 | Workspace/Project 功能 | `docs/modules/workspace-project.md`、ADR-0004、ADR-0005、`data-and-truth-model.md` |
@@ -67,6 +68,7 @@ ADR 的状态是技术决策是否生效的唯一依据。普通规范如无单�
 - `docs/architecture/generative-iteration-and-review.md`：分层 Prompt、反复生成、候选树、评审和局部采用；
 - `docs/architecture/media-production-and-delivery.md`：视觉、分镜、素材、配音、剪辑、质检、归档和交付；
 - `docs/architecture/directing-knowledge-and-learning.md`：电影术语、导演规则、场面调度、预演、评估实验室和受治理经验学习；
+- `docs/architecture/storyboard-shot-continuity-and-workflows.md`：分镜工作台、镜头生产合同、连续性账本、多工作流编排和 NLE 交接；
 - `docs/architecture/process-model.md`：启动、请求、Agent、文件、任务和故障流程；
 - `docs/architecture/dependency-rules.md`：模块/包依赖、导入和提取门槛；
 - `docs/adr/0001-pnpm-modular-monorepo.md`：Monorepo 决策；
@@ -85,6 +87,7 @@ ADR 的状态是技术决策是否生效的唯一依据。普通规范如无单�
 - `docs/adr/0014-multidimensional-versioned-creative-classification.md`：已被 ADR-0015 替代的兼容期多维分类决策。
 - `docs/adr/0015-delivery-classification-as-project-source-of-truth.md`：正式 Delivery Classification 唯一真源与研究阶段破坏性收口。
 - `docs/adr/0016-versioned-directing-knowledge-and-governed-learning.md`：版本化导演知识、分级规则、评估实验室和禁止在线自修改的学习治理。
+- `docs/adr/0017-domain-shot-contracts-continuity-and-capability-routed-workflows.md`：领域镜头合同、连续性账本、能力驱动工作流路由与安全导入。
 
 ## 当前实现模块
 

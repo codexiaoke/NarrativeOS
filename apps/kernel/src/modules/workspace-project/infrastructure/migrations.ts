@@ -109,6 +109,64 @@ const WORKSPACE_MIGRATIONS: readonly SqlMigration[] = [
       FROM projects;
     `,
   },
+  {
+    id: '0003_workspace_delivery_classification_intents',
+    sql: `
+      CREATE TABLE project_creation_intents_v2 (
+        project_id TEXT PRIMARY KEY NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+        intent_fingerprint TEXT NOT NULL,
+        creation_source TEXT NOT NULL CHECK (creation_source = 'blank'),
+        delivery_classification_version_id TEXT NOT NULL UNIQUE,
+        content_form_term_id TEXT NOT NULL CHECK (content_form_term_id IN (
+          'nos.delivery.form.advertisement', 'nos.delivery.form.animation',
+          'nos.delivery.form.dynamic_comic', 'nos.delivery.form.film',
+          'nos.delivery.form.film_previsualization', 'nos.delivery.form.interactive_story',
+          'nos.delivery.form.series', 'nos.delivery.form.short_drama',
+          'nos.delivery.form.story_video', 'nos.delivery.form.unspecified'
+        )),
+        primary_platform TEXT NOT NULL CHECK (primary_platform IN (
+          'bilibili', 'douyin', 'kuaishou', 'other', 'tiktok', 'undecided',
+          'wechat-channels', 'xiaohongshu', 'youtube'
+        )),
+        language TEXT NOT NULL CHECK (language IN ('en', 'ja', 'ko', 'other', 'zh-CN', 'zh-TW')),
+        aspect_ratio TEXT NOT NULL CHECK (aspect_ratio IN ('1:1', '4:3', '9:16', '16:9', 'other')),
+        structure_kind TEXT NOT NULL CHECK (structure_kind IN ('single', 'series')),
+        target_duration_seconds INTEGER,
+        target_episode_count INTEGER,
+        target_episode_duration_seconds INTEGER,
+        quality TEXT NOT NULL CHECK (quality IN ('draft', 'premium', 'standard')),
+        privacy TEXT NOT NULL CHECK (privacy IN ('cloud-allowed', 'hybrid', 'local-only')),
+        rights TEXT NOT NULL CHECK (rights IN ('authorized', 'original', 'pending', 'unknown')),
+        CHECK (
+          (structure_kind = 'single'
+            AND target_duration_seconds BETWEEN 15 AND 14400
+            AND target_episode_count IS NULL
+            AND target_episode_duration_seconds IS NULL)
+          OR
+          (structure_kind = 'series'
+            AND target_duration_seconds IS NULL
+            AND target_episode_count BETWEEN 1 AND 1000
+            AND target_episode_duration_seconds BETWEEN 15 AND 3600)
+        )
+      );
+
+      INSERT INTO project_creation_intents_v2 (
+        project_id, intent_fingerprint, creation_source,
+        delivery_classification_version_id, content_form_term_id, primary_platform,
+        language, aspect_ratio, structure_kind, target_duration_seconds,
+        target_episode_count, target_episode_duration_seconds, quality, privacy, rights
+      )
+      SELECT
+        project_id, 'delivery-reset:' || project_id, creation_source, project_id,
+        'nos.delivery.form.unspecified', primary_platform, language, aspect_ratio,
+        structure_kind, target_duration_seconds, target_episode_count,
+        target_episode_duration_seconds, quality, privacy, rights
+      FROM project_creation_intents;
+
+      DROP TABLE project_creation_intents;
+      ALTER TABLE project_creation_intents_v2 RENAME TO project_creation_intents;
+    `,
+  },
 ];
 
 const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
@@ -716,15 +774,165 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
       ${createCoreCreativeVocabularySeedSql()}
     `,
   },
+  {
+    id: '0007_project_delivery_classification',
+    sql: `
+      CREATE TABLE project_origins (
+        project_id TEXT PRIMARY KEY NOT NULL REFERENCES project_metadata(project_id),
+        creation_source TEXT NOT NULL CHECK (creation_source = 'blank')
+      );
+
+      CREATE TABLE delivery_classification_versions (
+        delivery_classification_version_id TEXT PRIMARY KEY NOT NULL,
+        project_id TEXT NOT NULL REFERENCES project_metadata(project_id),
+        version INTEGER NOT NULL CHECK (version >= 1),
+        vocabulary_release_id TEXT NOT NULL
+          REFERENCES creative_vocabulary_releases(vocabulary_release_id),
+        content_form_term_id TEXT NOT NULL,
+        primary_platform TEXT NOT NULL CHECK (primary_platform IN (
+          'bilibili', 'douyin', 'kuaishou', 'other', 'tiktok', 'undecided',
+          'wechat-channels', 'xiaohongshu', 'youtube'
+        )),
+        language TEXT NOT NULL CHECK (language IN ('en', 'ja', 'ko', 'other', 'zh-CN', 'zh-TW')),
+        aspect_ratio TEXT NOT NULL CHECK (aspect_ratio IN ('1:1', '4:3', '9:16', '16:9', 'other')),
+        structure_kind TEXT NOT NULL CHECK (structure_kind IN ('single', 'series')),
+        target_duration_seconds INTEGER,
+        target_episode_count INTEGER,
+        target_episode_duration_seconds INTEGER,
+        quality TEXT NOT NULL CHECK (quality IN ('draft', 'premium', 'standard')),
+        privacy TEXT NOT NULL CHECK (privacy IN ('cloud-allowed', 'hybrid', 'local-only')),
+        rights TEXT NOT NULL CHECK (rights IN ('authorized', 'original', 'pending', 'unknown')),
+        provenance TEXT NOT NULL CHECK (provenance = 'user-confirmed'),
+        review_status TEXT NOT NULL CHECK (review_status = 'accepted'),
+        reason TEXT NOT NULL CHECK (length(reason) BETWEEN 1 AND 500),
+        created_by TEXT NOT NULL CHECK (created_by = 'user'),
+        created_at TEXT NOT NULL,
+        UNIQUE (project_id, version),
+        UNIQUE (project_id, delivery_classification_version_id),
+        UNIQUE (delivery_classification_version_id, vocabulary_release_id),
+        FOREIGN KEY (vocabulary_release_id, content_form_term_id)
+          REFERENCES creative_classification_term_versions(vocabulary_release_id, term_id),
+        CHECK (
+          (structure_kind = 'single'
+            AND target_duration_seconds BETWEEN 15 AND 14400
+            AND target_episode_count IS NULL
+            AND target_episode_duration_seconds IS NULL)
+          OR
+          (structure_kind = 'series'
+            AND target_duration_seconds IS NULL
+            AND target_episode_count BETWEEN 1 AND 1000
+            AND target_episode_duration_seconds BETWEEN 15 AND 3600)
+        )
+      );
+
+      CREATE TABLE delivery_classification_bindings (
+        project_id TEXT PRIMARY KEY NOT NULL REFERENCES project_metadata(project_id),
+        current_delivery_classification_version_id TEXT NOT NULL UNIQUE,
+        FOREIGN KEY (project_id, current_delivery_classification_version_id)
+          REFERENCES delivery_classification_versions(
+            project_id, delivery_classification_version_id
+          )
+      );
+
+      CREATE TABLE delivery_classification_audit_log (
+        audit_id TEXT PRIMARY KEY NOT NULL,
+        project_id TEXT NOT NULL REFERENCES project_metadata(project_id),
+        delivery_classification_version_id TEXT NOT NULL
+          REFERENCES delivery_classification_versions(delivery_classification_version_id),
+        event_type TEXT NOT NULL CHECK (event_type IN (
+          'DeliveryClassificationCreated', 'DeliveryClassificationReset'
+        )),
+        occurred_at TEXT NOT NULL,
+        payload_json TEXT NOT NULL
+      );
+
+      CREATE TABLE delivery_classification_outbox (
+        event_id TEXT PRIMARY KEY NOT NULL,
+        project_id TEXT NOT NULL REFERENCES project_metadata(project_id),
+        delivery_classification_version_id TEXT NOT NULL
+          REFERENCES delivery_classification_versions(delivery_classification_version_id),
+        event_type TEXT NOT NULL CHECK (event_type IN (
+          'DeliveryClassificationCreated', 'DeliveryClassificationReset'
+        )),
+        occurred_at TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        published_at TEXT
+      );
+
+      CREATE INDEX delivery_classification_outbox_unpublished_idx
+        ON delivery_classification_outbox(published_at, occurred_at);
+
+      INSERT INTO project_origins (project_id, creation_source)
+      SELECT project_id, creation_source FROM project_setting_snapshots WHERE version = 1;
+
+      INSERT INTO delivery_classification_versions (
+        delivery_classification_version_id, project_id, version, vocabulary_release_id,
+        content_form_term_id, primary_platform, language, aspect_ratio, structure_kind,
+        target_duration_seconds, target_episode_count, target_episode_duration_seconds,
+        quality, privacy, rights, provenance, review_status, reason, created_by, created_at
+      )
+      SELECT
+        s.project_id, s.project_id, 1, 'nos.core.creative:v1',
+        'nos.delivery.form.unspecified', s.primary_platform, s.language, s.aspect_ratio,
+        s.structure_kind, s.target_duration_seconds, s.target_episode_count,
+        s.target_episode_duration_seconds, s.quality, s.privacy, s.rights,
+        'user-confirmed', 'accepted',
+        'Research schema reset; legacy content form was not migrated.', 'user', s.created_at
+      FROM project_settings b
+      JOIN project_setting_snapshots s
+        ON s.project_id = b.project_id
+        AND s.setting_snapshot_id = b.current_setting_snapshot_id;
+
+      INSERT INTO delivery_classification_bindings (
+        project_id, current_delivery_classification_version_id
+      )
+      SELECT project_id, delivery_classification_version_id
+      FROM delivery_classification_versions;
+
+      INSERT INTO delivery_classification_audit_log (
+        audit_id, project_id, delivery_classification_version_id,
+        event_type, occurred_at, payload_json
+      )
+      SELECT
+        project_id || ':delivery-reset:audit', project_id,
+        delivery_classification_version_id, 'DeliveryClassificationReset', created_at,
+        json_object(
+          'contentFormTermId', content_form_term_id,
+          'deliveryClassificationVersionId', delivery_classification_version_id,
+          'vocabularyReleaseId', vocabulary_release_id
+        )
+      FROM delivery_classification_versions;
+
+      INSERT INTO delivery_classification_outbox (
+        event_id, project_id, delivery_classification_version_id,
+        event_type, occurred_at, payload_json, published_at
+      )
+      SELECT
+        project_id || ':delivery-reset:event', project_id,
+        delivery_classification_version_id, 'DeliveryClassificationReset', created_at,
+        json_object(
+          'contentFormTermId', content_form_term_id,
+          'deliveryClassificationVersionId', delivery_classification_version_id,
+          'vocabularyReleaseId', vocabulary_release_id
+        ), NULL
+      FROM delivery_classification_versions;
+
+      DROP TABLE project_settings;
+      DROP TABLE project_setting_snapshots;
+    `,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
+export const WORKSPACE_DELIVERY_CLASSIFICATION_MIGRATION_ID =
+  '0003_workspace_delivery_classification_intents';
 export const PROJECT_SETTINGS_MIGRATION_ID = '0002_project_setting_snapshots';
 export const PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID = '0003_project_setting_snapshot_ownership';
 export const PROJECT_ARTIFACT_STORE_MIGRATION_ID = '0004_project_artifact_store';
 export const PROJECT_FORMAT_NEUTRAL_NARRATIVE_MIGRATION_ID =
   '0005_project_format_neutral_narrative';
 export const PROJECT_CREATIVE_CLASSIFICATION_MIGRATION_ID = '0006_project_creative_classification';
+export const PROJECT_DELIVERY_CLASSIFICATION_MIGRATION_ID = '0007_project_delivery_classification';
 
 export function migrateWorkspaceDatabase(database: Database.Database): void {
   applyMigrations(database, WORKSPACE_MIGRATIONS);

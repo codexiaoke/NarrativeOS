@@ -8,7 +8,7 @@ import {
   createProjectListRequest,
   createProjectOpenRequest,
   createSystemHealthRequest,
-  type ProjectBaseline,
+  type DeliveryClassificationSelection,
 } from '@narrativeos/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -20,9 +20,9 @@ const logger = {
   info: () => undefined,
   warn: () => undefined,
 };
-const baseline: ProjectBaseline = {
+const deliveryClassification: DeliveryClassificationSelection = {
   aspectRatio: '9:16',
-  contentType: 'dynamic-comic',
+  contentFormTermId: 'nos.delivery.form.dynamic_comic',
   language: 'zh-CN',
   primaryPlatform: 'douyin',
   privacy: 'local-only',
@@ -49,8 +49,8 @@ describe('KernelService', () => {
 
     const createResponse = await service.handle(
       createProjectCreateRequest(randomUUID(), {
-        baseline,
         creationSource: 'blank',
+        deliveryClassification,
         idempotencyKey: randomUUID(),
         name: '长夜项目',
       }),
@@ -75,7 +75,11 @@ describe('KernelService', () => {
     expect(openResponse).toMatchObject({
       ok: true,
       operation: 'project.open',
-      result: { baseline, creationSource: 'blank', projectId, settingsVersion: 1 },
+      result: {
+        creationSource: 'blank',
+        deliveryClassification: { ...deliveryClassification, version: 1 },
+        projectId,
+      },
     });
     await service.close();
   });

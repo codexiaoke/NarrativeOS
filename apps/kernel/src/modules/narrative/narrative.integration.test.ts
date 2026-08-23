@@ -14,19 +14,22 @@ import {
   createNarrativeRegisterTargetRealizationRequest,
   createNarrativeSetClassificationRequest,
   createProjectCreateRequest,
-  type ProjectBaseline,
+  type DeliveryClassificationSelection,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createKernelService, type KernelService } from '../../kernel-service';
-import { dropCreativeClassificationSchema } from '../../test-support/legacy-project-schema';
+import {
+  dropCreativeClassificationSchema,
+  restoreLegacyProjectSettingsSchema,
+} from '../../test-support/legacy-project-schema';
 
 const cleanupPaths: string[] = [];
 const logger = { error: () => undefined, info: () => undefined, warn: () => undefined };
-const baseline: ProjectBaseline = {
+const deliveryClassification: DeliveryClassificationSelection = {
   aspectRatio: '16:9',
-  contentType: 'story-video',
+  contentFormTermId: 'nos.delivery.form.story_video',
   language: 'zh-CN',
   primaryPlatform: 'undecided',
   privacy: 'local-only',
@@ -252,6 +255,7 @@ describe('format-neutral Narrative persistence', () => {
 
     const database = new Database(projectDatabasePath(workspaceRoot, projectId));
     try {
+      restoreLegacyProjectSettingsSchema(database, projectId, 'story-video');
       dropCreativeClassificationSchema(database);
       database.exec(`
         DROP TABLE narrative_outbox;
@@ -267,7 +271,8 @@ describe('format-neutral Narrative persistence', () => {
         DROP TABLE narrative_projects;
         DELETE FROM schema_migrations WHERE migration_id IN (
           '0005_project_format_neutral_narrative',
-          '0006_project_creative_classification'
+          '0006_project_creative_classification',
+          '0007_project_delivery_classification'
         );
       `);
     } finally {
@@ -354,8 +359,7 @@ describe('format-neutral Narrative persistence', () => {
       result: {
         delivery: {
           contentFormTermId: 'nos.delivery.form.story_video',
-          contentType: 'story-video',
-          inferredDimensionIds: [],
+          version: 1,
         },
         narrative: {
           scopes: [
@@ -523,7 +527,7 @@ describe('format-neutral Narrative persistence', () => {
     await service.close();
   });
 
-  it('migrates a version 5 project without reinterpreting existing Narrative or contentType', async () => {
+  it('migrates a version 5 project without reinterpreting its legacy Content Form', async () => {
     const { projectId, service, workspaceRoot } = await createProjectService('五版分类项目');
     await service.handle(
       createNarrativeInitializeRequest(randomUUID(), {
@@ -538,6 +542,7 @@ describe('format-neutral Narrative persistence', () => {
 
     const database = new Database(projectDatabasePath(workspaceRoot, projectId));
     try {
+      restoreLegacyProjectSettingsSchema(database, projectId, 'story-video');
       dropCreativeClassificationSchema(database);
       database
         .prepare(
@@ -563,8 +568,8 @@ describe('format-neutral Narrative persistence', () => {
       ok: true,
       result: {
         delivery: {
-          contentFormTermId: 'nos.delivery.form.story_video',
-          inferredDimensionIds: [],
+          contentFormTermId: 'nos.delivery.form.unspecified',
+          version: 1,
         },
         narrative: {
           scopes: [{ canonScope: { kind: 'target' }, currentClassification: null }],
@@ -641,8 +646,8 @@ async function createProjectService(name: string): Promise<{
 async function createProjectInService(service: KernelService, name: string): Promise<string> {
   const response = await service.handle(
     createProjectCreateRequest(randomUUID(), {
-      baseline,
       creationSource: 'blank',
+      deliveryClassification,
       idempotencyKey: randomUUID(),
       name,
     }),
