@@ -141,6 +141,20 @@ import {
   productionSubmitStoryboardDraftRequestSchema,
   productionSubmitStoryboardDraftResponseSchema,
 } from './storyboard-panels';
+import {
+  productionCreateAnimaticTimelineRequestSchema,
+  productionCreateAnimaticTimelineResponseSchema,
+  productionEvaluateStoryboardContinuityRequestSchema,
+  productionEvaluateStoryboardContinuityResponseSchema,
+  productionGetStoryboardReleaseWorkspaceRequestSchema,
+  productionGetStoryboardReleaseWorkspaceResponseSchema,
+  productionPublishStoryboardReleaseRequestSchema,
+  productionPublishStoryboardReleaseResponseSchema,
+  productionRecordContinuityDeviationRequestSchema,
+  productionRecordContinuityDeviationResponseSchema,
+  productionRevokeStoryboardReleaseRequestSchema,
+  productionRevokeStoryboardReleaseResponseSchema,
+} from './storyboard-release';
 import { systemHealthRequestSchema, systemHealthResponseSchema } from './system-health';
 import {
   productionGetVisualClassificationRequestSchema,
@@ -223,6 +237,12 @@ export const kernelRequestSchema = z.union([
   productionSaveStoryboardDraftRequestSchema,
   productionSubmitStoryboardDraftRequestSchema,
   productionGetStoryboardWorkspaceRequestSchema,
+  productionEvaluateStoryboardContinuityRequestSchema,
+  productionRecordContinuityDeviationRequestSchema,
+  productionCreateAnimaticTimelineRequestSchema,
+  productionPublishStoryboardReleaseRequestSchema,
+  productionRevokeStoryboardReleaseRequestSchema,
+  productionGetStoryboardReleaseWorkspaceRequestSchema,
 ]);
 
 export const kernelResponseSchema = z.union([
@@ -289,6 +309,12 @@ export const kernelResponseSchema = z.union([
   productionSaveStoryboardDraftResponseSchema,
   productionSubmitStoryboardDraftResponseSchema,
   productionGetStoryboardWorkspaceResponseSchema,
+  productionEvaluateStoryboardContinuityResponseSchema,
+  productionRecordContinuityDeviationResponseSchema,
+  productionCreateAnimaticTimelineResponseSchema,
+  productionPublishStoryboardReleaseResponseSchema,
+  productionRevokeStoryboardReleaseResponseSchema,
+  productionGetStoryboardReleaseWorkspaceResponseSchema,
 ]);
 
 export type KernelRequest = z.infer<typeof kernelRequestSchema>;

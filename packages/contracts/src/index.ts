@@ -149,5 +149,6 @@ export {
 export * from './release';
 export * from './shot-contracts';
 export * from './storyboard-panels';
+export * from './storyboard-release';
 export * from './visual-classification';
 export * from './visual-bible';

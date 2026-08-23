@@ -23,7 +23,7 @@ describe('shot contract schemas', () => {
     });
 
     expect(request.operation).toBe('production.createShotPlanVersion');
-    expect(request.protocolVersion).toBe(16);
+    expect(request.protocolVersion).toBe(17);
     expect(request.payload.draft.timing.targetDurationFrames).toBe(72);
   });
 
@@ -38,7 +38,7 @@ describe('shot contract schemas', () => {
           projectId: nextId(),
           reason: '伪造节点绑定。',
         },
-        protocolVersion: 16,
+        protocolVersion: 17,
         requestId: nextId(),
       }),
     ).toThrow();
