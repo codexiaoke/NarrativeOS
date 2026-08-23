@@ -29,8 +29,8 @@ describe('App', () => {
 
     render(<App />);
 
-    expect(await screen.findByText(/内核启动于/u)).toBeTruthy();
-    expect(screen.getAllByText('SYSTEM READY')).toHaveLength(2);
+    expect(await screen.findByText('SYSTEM READY')).toBeTruthy();
+    expect(screen.getAllByText('SYSTEM READY')).toHaveLength(1);
   });
 
   it('shows a recoverable error without exposing internals', async () => {
@@ -45,8 +45,8 @@ describe('App', () => {
 
     render(<App />);
 
-    expect(await screen.findByText('Production Kernel 暂不可用，请重新启动应用。')).toBeTruthy();
-    expect(screen.getAllByText('ACTION REQUIRED')).toHaveLength(2);
+    expect(await screen.findByText('ACTION REQUIRED')).toBeTruthy();
+    expect(screen.getAllByText('ACTION REQUIRED')).toHaveLength(1);
     expect(screen.queryByText(/private stack/u)).toBeNull();
   });
 
@@ -62,8 +62,7 @@ describe('App', () => {
 
     render(<App />);
 
-    expect(screen.getAllByText('CHECKING')).toHaveLength(2);
-    expect(screen.getByText('正在建立受控进程通道并验证协议版本。')).toBeTruthy();
+    expect(screen.getAllByText('CHECKING')).toHaveLength(1);
   });
 
   it('renders the global workspace landmarks and active navigation', () => {
@@ -92,6 +91,7 @@ describe('App', () => {
     expect(screen.queryByRole('link', { name: 'NarrativeOS 项目总览' })).toBeNull();
     expect(document.querySelector('.wordmark')).toBeNull();
     expect(document.querySelector('.nav-item__indicator')).toBeNull();
+    expect(document.querySelector('.kernel-status')).toBeNull();
     expect(screen.getByRole('button', { name: '项目总览' }).getAttribute('aria-current')).toBe(
       'page',
     );

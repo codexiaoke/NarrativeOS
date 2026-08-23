@@ -1,7 +1,6 @@
 import { StatusBadge, type StatusTone } from '@narrativeos/ui';
 
 export interface AppLayoutStatus {
-  readonly detail: string;
   readonly label: string;
   readonly tone: StatusTone;
 }
@@ -63,7 +62,7 @@ export function AppLayout({ systemStatus }: AppLayoutProps) {
           <kbd>⌘ K</kbd>
         </button>
 
-        <div className="app-bar__actions">
+        <div className="app-bar__actions" aria-live="polite">
           <StatusBadge tone={systemStatus.tone}>{systemStatus.label}</StatusBadge>
           <button className="icon-button" type="button" aria-label="通知">
             ◌
@@ -115,19 +114,10 @@ export function AppLayout({ systemStatus }: AppLayoutProps) {
             ))}
           </nav>
 
-          <div className="sidebar__footer" aria-live="polite">
-            <div className={`kernel-status kernel-status--${systemStatus.tone}`}>
-              <span className="kernel-status__signal" aria-hidden="true" />
-              <span>
-                <strong>{systemStatus.label}</strong>
-                <small>{systemStatus.detail}</small>
-              </span>
-            </div>
-            <button className="sidebar-settings" type="button">
-              <span aria-hidden="true">⚙</span>
-              <span>设置</span>
-            </button>
-          </div>
+          <button className="sidebar-settings" type="button">
+            <span aria-hidden="true">⚙</span>
+            <span>设置</span>
+          </button>
         </aside>
 
         <section className="workspace-shell" aria-label="项目工作区">
