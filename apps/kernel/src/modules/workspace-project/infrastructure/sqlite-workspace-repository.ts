@@ -172,9 +172,9 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
         'projects.project_id',
       )
       .select(PROJECT_RECORD_SELECTION)
-      .where('workspace_id', '=', this.#workspaceId)
-      .where('project_id', '=', projectId)
-      .where('state', '=', 'active')
+      .where('projects.workspace_id', '=', this.#workspaceId)
+      .where('projects.project_id', '=', projectId)
+      .where('projects.state', '=', 'active')
       .executeTakeFirst();
     return row === undefined ? undefined : mapProject(row);
   }
@@ -188,10 +188,10 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
         'projects.project_id',
       )
       .select(PROJECT_RECORD_SELECTION)
-      .where('workspace_id', '=', this.#workspaceId)
-      .where('state', '=', 'active')
-      .orderBy('created_at', 'desc')
-      .orderBy('project_id', 'asc')
+      .where('projects.workspace_id', '=', this.#workspaceId)
+      .where('projects.state', '=', 'active')
+      .orderBy('projects.created_at', 'desc')
+      .orderBy('projects.project_id', 'asc')
       .limit(limit)
       .execute();
     return rows.map(mapProject);
@@ -206,9 +206,9 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
         'projects.project_id',
       )
       .select(PROJECT_RECORD_SELECTION)
-      .where('workspace_id', '=', this.#workspaceId)
-      .where('state', '=', 'active')
-      .orderBy('created_at', 'asc')
+      .where('projects.workspace_id', '=', this.#workspaceId)
+      .where('projects.state', '=', 'active')
+      .orderBy('projects.created_at', 'asc')
       .execute();
     return rows.map(mapProject);
   }
@@ -222,9 +222,9 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
         'projects.project_id',
       )
       .select(PROJECT_RECORD_SELECTION)
-      .where('workspace_id', '=', this.#workspaceId)
-      .where('state', '=', 'creating')
-      .orderBy('created_at', 'asc')
+      .where('projects.workspace_id', '=', this.#workspaceId)
+      .where('projects.state', '=', 'creating')
+      .orderBy('projects.created_at', 'asc')
       .execute();
     return rows.map(mapProject);
   }
@@ -276,7 +276,7 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
           'projects.project_id',
         )
         .select(PROJECT_RECORD_SELECTION)
-        .where('idempotency_key', '=', input.idempotencyKey)
+        .where('projects.idempotency_key', '=', input.idempotencyKey)
         .executeTakeFirst();
 
       if (existing !== undefined) {
@@ -327,7 +327,7 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
             'projects.project_id',
           )
           .select(PROJECT_RECORD_SELECTION)
-          .where('idempotency_key', '=', input.idempotencyKey)
+          .where('projects.idempotency_key', '=', input.idempotencyKey)
           .executeTakeFirst();
 
         if (concurrent !== undefined) {
@@ -359,7 +359,7 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
           'projects.project_id',
         )
         .select(PROJECT_RECORD_SELECTION)
-        .where('project_id', '=', input.projectId)
+        .where('projects.project_id', '=', input.projectId)
         .executeTakeFirstOrThrow();
       return mapProject(created);
     });
@@ -388,8 +388,8 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
           'projects.project_id',
         )
         .select(PROJECT_RECORD_SELECTION)
-        .where('workspace_id', '=', this.#workspaceId)
-        .where('project_id', '=', projectId)
+        .where('projects.workspace_id', '=', this.#workspaceId)
+        .where('projects.project_id', '=', projectId)
         .executeTakeFirst();
 
       if (row === undefined) {
