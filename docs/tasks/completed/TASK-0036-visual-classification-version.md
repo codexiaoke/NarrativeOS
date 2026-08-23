@@ -1,6 +1,6 @@
 # TASK-0036 VisualClassificationVersion
 
-状态：Active
+状态：Completed
 
 ## 1. Goal
 
@@ -70,16 +70,16 @@
 
 ## 7. Acceptance criteria
 
-- [ ] 六个视觉维度具有稳定 Term ID、正确 owner/dimension/status 和不可变 `nos.core.visual:v1` hash；历史 `nos.core.creative:v1` 的内容和 `0006` checksum 不变；
-- [ ] 用户可基于当前 DeliveryBriefRelease/ScriptRelease 创建正式 VisualClassificationVersion；版本锁定两个明确 Release 及实际 dependency，重启后完整读回；
-- [ ] 错维度、未知/未发布 Term、重复项、混入自由字段、非当前/已撤销/跨项目 Release、Script 与 Delivery 不匹配均失败且无部分写入；
-- [ ] 同键同意图、同键不同意图、stale expected current、无实际变化和并发提交行为确定；新版本保留旧版本并只推进 current；
-- [ ] ChangeSet 只包含实际变化维度；单改 Palette Mood 不把 Medium/Motion 标为变化；Impact 仅标记规则命中的下游领域且不产生 Look、Story、Prompt 或 Asset 记录；
-- [ ] `dynamic_comic`/`animation` Delivery 值在未确认 Visual 分类前仍为 `not_configured`，且任何路径都不暗推 2D/anime/cel-shaded；
-- [ ] CreativeClassificationSnapshot 在未设置时保持显式 `not_configured`，设置后组合 `ready` current Visual Version、其 Vocabulary Release和稳定 snapshot hash；
-- [ ] Renderer 通过具名 Main/Preload 能力选择六维 Term、确认理由、查看当前/历史版本、上游锁定、ChangeSet 和 Impact；不暴露 SQL、路径、通用 IPC 或自由 JSON；
-- [ ] `0013 -> 0014` 升级前生成 `before-0014_project_visual_classification` 外部备份，原有 Narrative/Script/Release 数据保持，Visual 集合为空；
-- [ ] 打包态 smoke 在 ScriptRelease 后确认 VisualClassificationVersion，并经 get Query 与 CreativeClassificationSnapshot 读回相同 current Version、六维 selection 和两项上游 dependency。
+- [x] 六个视觉维度具有稳定 Term ID、正确 owner/dimension/status 和不可变 `nos.core.visual:v1` hash；历史 `nos.core.creative:v1` 的内容和 `0006` checksum 不变；
+- [x] 用户可基于当前 DeliveryBriefRelease/ScriptRelease 创建正式 VisualClassificationVersion；版本锁定两个明确 Release 及实际 dependency，重启后完整读回；
+- [x] 错维度、未知/未发布 Term、重复项、混入自由字段、非当前/已撤销/跨项目 Release、Script 与 Delivery 不匹配均失败且无部分写入；
+- [x] 同键同意图、同键不同意图、stale expected current、无实际变化和并发提交行为确定；新版本保留旧版本并只推进 current；
+- [x] ChangeSet 只包含实际变化维度；单改 Palette Mood 不把 Medium/Motion 标为变化；Impact 仅标记规则命中的下游领域且不产生 Look、Story、Prompt 或 Asset 记录；
+- [x] `dynamic_comic`/`animation` Delivery 值在未确认 Visual 分类前仍为 `not_configured`，且任何路径都不暗推 2D/anime/cel-shaded；
+- [x] CreativeClassificationSnapshot 在未设置时保持显式 `not_configured`，设置后组合 `ready` current Visual Version、其 Vocabulary Release和稳定 snapshot hash；
+- [x] Renderer 通过具名 Main/Preload 能力选择六维 Term、确认理由、查看当前/历史版本、上游锁定、ChangeSet 和 Impact；不暴露 SQL、路径、通用 IPC 或自由 JSON；
+- [x] `0013 -> 0014` 升级前生成 `before-0014_project_visual_classification` 外部备份，原有 Narrative/Script/Release 数据保持，Visual 集合为空；
+- [x] 打包态 smoke 在 ScriptRelease 后确认 VisualClassificationVersion，并经 get Query 与 CreativeClassificationSnapshot 读回相同 current Version、六维 selection 和两项上游 dependency。
 
 ## 8. Allowed changes
 
@@ -108,3 +108,15 @@
 ## 12. Open questions
 
 None。P0 明确采用“每项目当前 DeliveryBrief + 当前 ScriptRelease 对应一个 VisualClassification identity”的单变体路径；多 Delivery Variant 和多套并行视觉方向在后续真实需求出现时以新稳定身份扩展，不阻塞本切片。
+
+## 13. Result
+
+完成日期：2026-08-24。
+
+- 实现提交：`bab74ad feat(visual): add visual classification versions`；
+- 新增独立 `nos.core.visual:v1` 六维词汇、Protocol v11 严格契约、Production Visual Development 服务、真实 SQLite Repository 和 Project migration `0014_project_visual_classification`；
+- Visual Version 显式锁定当前 DeliveryBriefRelease/ScriptRelease，单事务写入 identity/version、六维 selection、current binding、两项 dependency、ChangeSet、ImpactAssessment、幂等回执、Audit 与 Outbox；
+- CreativeClassificationSnapshot 可组合 `not_configured`/`ready` Visual 状态；具名 Main/Preload 和 Renderer 工作台支持显式选择、理由、上游锁定及当前/历史/影响查看；
+- 迁移测试验证 `0013 -> 0014` 外部备份、旧数据保留、空 Visual 集合、词汇 seed 与外键；领域/集成测试覆盖规范化幂等、并发、历史查询、词汇防篡改、门禁与无跨上下文写入；
+- 验证通过：受影响文件 Prettier、`git diff --check`、全仓 ESLint、全仓 TypeScript、36 个测试文件共 145 项、Electron Forge package、打包态 smoke；smoke 实际输出 Protocol v11、VisualClassification v1、两项 dependency，并从 Query/Snapshot 读回同一版本；
+- 唯一非阻断提示为 Forge/Vite 既有的 `inlineDynamicImports` deprecation warning；未降低规则或跳过检查。
