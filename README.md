@@ -40,6 +40,8 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
+Renderer 开发服务固定监听 `localhost:43123`；如端口被占用，启动会直接失败，不会自动切换到其他端口。
+
 常用质量命令：
 
 ```bash
