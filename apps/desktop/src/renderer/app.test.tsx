@@ -39,6 +39,11 @@ const projectDetails: ProjectDetails = {
   creationSource: 'blank',
   settingsVersion: 1,
 };
+const secondProject: ProjectSummary = {
+  ...project,
+  name: '远航计划',
+  projectId: '025c3fa2-6c1e-47f0-9840-4ed9af088743',
+};
 
 afterEach(() => {
   cleanup();
@@ -142,6 +147,37 @@ describe('App', () => {
       },
       creationSource: 'blank',
     });
+  });
+
+  it('opens another local project from the project switcher', async () => {
+    const bridge = installBridge({ projects: [project, secondProject] });
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { level: 2, name: project.name })).toBeTruthy();
+    const switcher = screen.getByRole('button', { name: '切换项目' });
+    fireEvent.click(switcher);
+
+    expect(switcher.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('button', { name: `${project.name}，当前项目` })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: `切换到${secondProject.name}` }));
+
+    expect(await screen.findByRole('heading', { level: 2, name: secondProject.name })).toBeTruthy();
+    expect(bridge.projects.open).toHaveBeenLastCalledWith(secondProject.projectId);
+    expect(switcher.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('项目列表')).toBeNull();
+  });
+
+  it('closes the project switcher with Escape', async () => {
+    installBridge({ projects: [project] });
+    render(<App />);
+
+    await screen.findByRole('heading', { level: 2, name: project.name });
+    const switcher = screen.getByRole('button', { name: '切换项目' });
+    fireEvent.click(switcher);
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    expect(switcher.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(switcher);
   });
 
   it('shows creating while project storage initialization is pending', async () => {

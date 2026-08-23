@@ -1,6 +1,5 @@
 import {
   Bell,
-  ChevronDown,
   Diamond,
   GitBranch,
   House,
@@ -28,6 +27,7 @@ import {
 } from '../features/projects/project-presentation';
 import type { ProjectWorkspaceState } from '../features/projects/project-state';
 import { ProjectWorkspace } from '../features/projects/project-workspace';
+import { ProjectSwitcher } from './project-switcher';
 
 export interface AppLayoutStatus {
   readonly label: string;
@@ -104,18 +104,13 @@ export function AppLayout({
 
       <div className="desktop-shell">
         <aside className="sidebar" aria-label="项目导航">
-          <button className="project-switcher" type="button" aria-label="切换项目">
-            <span className="project-switcher__cover" aria-hidden="true">
-              {Array.from(visibleProjectName)[0] ?? '项'}
-            </span>
-            <span className="project-switcher__copy">
-              <strong>{visibleProjectName}</strong>
-              <span>本地</span>
-            </span>
-            <span className="project-switcher__chevron" aria-hidden="true">
-              <ChevronDown size={14} />
-            </span>
-          </button>
+          <ProjectSwitcher
+            currentProjectId={currentProject?.projectId}
+            items={projectState.items}
+            onOpenProject={onOpenProject}
+            onRequestCreate={() => setCreateDialogOpen(true)}
+            visibleProjectName={visibleProjectName}
+          />
 
           <nav className="primary-nav" aria-label="主要导航">
             {navigationSections.map((section) => (
