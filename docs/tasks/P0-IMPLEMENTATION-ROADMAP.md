@@ -41,7 +41,7 @@
 8. TASK-0037：Visual Bible、Look 与连续性绑定（已完成）；
 9. TASK-0038：导演术语、Rule DSL 与 RulePack Release（已完成）；
 10. TASK-0039：DirectingProfile、戏剧分析、Staging 与 Coverage（已完成）；
-11. TASK-0040：ShotPlan、ShotSequence 与镜头生产合同；
+11. TASK-0040：ShotPlan、ShotSequence 与镜头生产合同（已完成）；
 12. TASK-0041：手工分镜工作台与 Panel/Timing；
 13. TASK-0042：连续性账本、Animatic 与 StoryboardRelease。
 

@@ -98,3 +98,4 @@ ADR 的状态是技术决策是否生效的唯一依据。普通规范如无单�
 - `docs/modules/production-visual-development.md`：Visual Classification 六维词汇、正式版本、Release 依赖、影响追踪与视觉开发工作台。
 - `docs/modules/directing-knowledge.md`：电影术语 Vocabulary、受限 Rule DSL、RulePack Release、项目 Binding、显式回滚与确定性规则预览。
 - `docs/modules/production-directing-plans.md`：DirectingProfile、逐场戏剧分析、Staging、Coverage、锚点门禁、版本历史与新鲜度投影。
+- `docs/modules/production-shot-contracts.md`：Shot/ShotPlan、ShotSequence/occurrence、整数帧合同、覆盖门禁、拆分/合并 lineage 与镜头工作台。

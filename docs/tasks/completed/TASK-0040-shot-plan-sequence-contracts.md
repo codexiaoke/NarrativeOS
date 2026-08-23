@@ -1,6 +1,6 @@
 # TASK-0040 ShotPlan、ShotSequence 与镜头生产合同
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -66,14 +66,14 @@ TASK-0039 已提供锁定六项上游 Release/Binding 的 DirectingProfile、逐
 
 ## 7. Acceptance criteria
 
-- [ ] Given fresh Profile/Analysis/Staging/Coverage 和匹配 Visual/Delivery/Knowledge，When 创建 ShotPlan v1，Then 保存完整不可变合同、确切依赖、typed Anchor/Concept/Look、整数帧、策略、ChangeSet/Impact、Audit/Outbox 和 current；
-- [ ] Given forged/跨场 Beat、Action、Dialogue、Entity、Look、Concept、Coverage Unit，或不合法 min/target/max frame、Variation/Lock/Fallback，When 保存 ShotPlan，Then 在可信边界稳定拒绝且无部分写入；
-- [ ] Given 多个 contract-ready current ShotPlan，When 创建 Sequence，Then领域生成 occurrence/ordinal，完整覆盖 required Coverage，并返回稳定派生镜号、总帧数和 ValidationReport；
-- [ ] Given 插入或重排 Item，When 保存新 SequenceVersion，Then Shot/ShotPlan ID 不变，旧 SequenceVersion 仍可按旧 Manifest 读取，同一 Shot 的重复使用具有不同 occurrence ID；
-- [ ] Given 拆分或合并相邻镜头，When 执行独立 Command，Then 新 Shot identity、Plan lineage 和 SequenceVersion 原子创建，旧 Shot/Plan 不删除、不复用 ID；
-- [ ] Given 相同/冲突幂等意图、过期 expected current、非 current Plan、跨项目引用、上游变化或无实际变化，When 写入/查询，Then分别重放、稳定拒绝或显示准确 freshness/影响，不静默迁移；
-- [ ] Given Renderer 编辑 Scene 镜头树和合同，When 经具名 Preload/IPC 保存/重排/拆并，Then可查看依赖、Anchor、合同报告、历史和总帧，不提交自由 JSON/Workflow；
-- [ ] Given packaged Electron smoke，When 通过公开协议从 Coverage 创建至少两个 ShotPlan、Sequence v1 和 reorder v2，Then顺序变化但 Shot identity/历史/覆盖保持正确，数据库不由测试直接写入。
+- [x] Given fresh Profile/Analysis/Staging/Coverage 和匹配 Visual/Delivery/Knowledge，When 创建 ShotPlan v1，Then 保存完整不可变合同、确切依赖、typed Anchor/Concept/Look、整数帧、策略、ChangeSet/Impact、Audit/Outbox 和 current；
+- [x] Given forged/跨场 Beat、Action、Dialogue、Entity、Look、Concept、Coverage Unit，或不合法 min/target/max frame、Variation/Lock/Fallback，When 保存 ShotPlan，Then 在可信边界稳定拒绝且无部分写入；
+- [x] Given 多个 contract-ready current ShotPlan，When 创建 Sequence，Then领域生成 occurrence/ordinal，完整覆盖 required Coverage，并返回稳定派生镜号、总帧数和 ValidationReport；
+- [x] Given 插入或重排 Item，When 保存新 SequenceVersion，Then Shot/ShotPlan ID 不变，旧 SequenceVersion 仍可按旧 Manifest 读取，同一 Shot 的重复使用具有不同 occurrence ID；
+- [x] Given 拆分或合并相邻镜头，When 执行独立 Command，Then 新 Shot identity、Plan lineage 和 SequenceVersion 原子创建，旧 Shot/Plan 不删除、不复用 ID；
+- [x] Given 相同/冲突幂等意图、过期 expected current、非 current Plan、跨项目引用、上游变化或无实际变化，When 写入/查询，Then分别重放、稳定拒绝或显示准确 freshness/影响，不静默迁移；
+- [x] Given Renderer 编辑 Scene 镜头树和合同，When 经具名 Preload/IPC 保存/重排/拆并，Then可查看依赖、Anchor、合同报告、历史和总帧，不提交自由 JSON/Workflow；
+- [x] Given packaged Electron smoke，When 通过公开协议从 Coverage 创建至少两个 ShotPlan、Sequence v1 和 reorder v2，Then顺序变化但 Shot identity/历史/覆盖保持正确，数据库不由测试直接写入。
 
 ## 8. Allowed changes
 
@@ -105,9 +105,9 @@ None。首期镜头合同字段依据 ADR-0017 固定；Panel/Timing、连续性
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：待完成；
-- Commit：待完成。
+- 修改摘要：新增严格 Shot/Sequence/occurrence/结构编辑契约并升级 Protocol v15；Production Storyboard 通过 `0018_project_shot_contracts` 保存 identity/version/current、确切依赖、typed refs、lineage、ChangeSet/Impact、幂等回执、Audit/Outbox；Kernel 只消费公开导演/视觉/交付/知识读服务；Main/Preload 提供六个具名能力；Renderer 提供镜头合同、顺序、整数帧、重排、拆分/合并和历史工作台；
+- 验收映射：契约测试覆盖自由 Workflow 字段、帧范围、Variation 和 occurrence 身份；真实 SQLite 集成测试覆盖创建/幂等冲突、Coverage anchor closure、unknown/stale 阻断、Sequence/reorder、Split/Merge 原子 lineage、旧版本历史、0018 迁移备份、9 条 Audit/Outbox 与 foreign-key integrity；Main/Preload/UI 测试覆盖具名能力和 typed Sequence 表单；
+- 执行的验证及结果：`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 通过（50 files / 190 tests）；`pnpm package` 通过；`pnpm smoke` 通过（Protocol 15，2 个 ShotPlan，ShotSequence v2，历史完整）；`git diff --check` 通过；
+- 未执行验证和原因：无；
+- 已知限制：Panel/Timing、草图 Artifact、DraftCheckpoint、连续性账本、Animatic 与 StoryboardRelease 由 TASK-0041～TASK-0042 实现；本任务的 CapabilityRequirement 不解析或选择 Workflow；
+- Commit：`590daef`、`bcf1179`、`f9d5232`、`51994b0`、`91e2bd7`。
