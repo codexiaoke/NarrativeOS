@@ -1,8 +1,5 @@
-import { StatusBadge, type StatusTone } from '@narrativeos/ui';
-
 export interface AppLayoutStatus {
   readonly label: string;
-  readonly tone: StatusTone;
 }
 
 export interface AppLayoutProps {
@@ -62,8 +59,10 @@ export function AppLayout({ systemStatus }: AppLayoutProps) {
           <kbd>⌘ K</kbd>
         </button>
 
-        <div className="app-bar__actions" aria-live="polite">
-          <StatusBadge tone={systemStatus.tone}>{systemStatus.label}</StatusBadge>
+        <div className="app-bar__actions">
+          <span className="visually-hidden" role="status">
+            {systemStatus.label}
+          </span>
           <button className="icon-button" type="button" aria-label="通知">
             ◌
           </button>

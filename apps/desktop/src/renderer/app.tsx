@@ -40,19 +40,16 @@ function getKernelPresentation(state: KernelState): KernelPresentation {
   if (state.kind === 'ready') {
     return {
       label: 'SYSTEM READY',
-      tone: 'positive',
     };
   }
 
   if (state.kind === 'error') {
     return {
       label: 'ACTION REQUIRED',
-      tone: 'warning',
     };
   }
 
   return {
     label: 'CHECKING',
-    tone: 'neutral',
   };
 }

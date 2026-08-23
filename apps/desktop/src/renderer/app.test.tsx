@@ -31,6 +31,8 @@ describe('App', () => {
 
     expect(await screen.findByText('SYSTEM READY')).toBeTruthy();
     expect(screen.getAllByText('SYSTEM READY')).toHaveLength(1);
+    expect(screen.getByRole('status').textContent).toBe('SYSTEM READY');
+    expect(document.querySelector('.status-badge')).toBeNull();
   });
 
   it('shows a recoverable error without exposing internals', async () => {
