@@ -9,10 +9,11 @@
 - 在稳定应用数据根下引导一个默认本地 Workspace；
 - 维护项目注册表和 `creating → active / failed` 生命周期；
 - 创建、校验并打开自包含 `.nosproj` 项目包；
+- 持久化创建来源和版本化项目基线，并向项目页返回当前设置详情；
 - 处理项目创建幂等、同键冲突、失败隐藏和同请求恢复；
 - 向桌面端提供 `project.create`、`project.list`、`project.open` 三个固定协议操作。
 
-本切片不包含多 Workspace、项目归档/删除、导入导出、备份、Artifact 业务接纳、权限成员或 Agent 能力。
+本切片不包含多 Workspace、项目归档/删除、实际导入、设置编辑、通用备份恢复、Artifact 业务接纳、权限成员或 Agent 能力。小说、剧本、模板、备份和复制入口只展示后续能力，不会建立虚假业务数据。
 
 ## 2. 运行边界
 
@@ -27,7 +28,7 @@ Renderer project feature
   -> SQLite + trusted workspace root
 ```
 
-- Renderer 只接收 `ProjectSummary`，其中没有绝对路径、数据库句柄或任意 IPC 能力；
+- Renderer 的列表只接收轻量 `ProjectSummary`；创建和打开接收带当前基线的 `ProjectDetails`。两者都不包含绝对路径、数据库句柄、快照内部 ID 或任意 IPC 能力；
 - Main 从 Electron `userData` 解析稳定根 `NarrativeOS/workspace`，不执行项目领域规则；
 - Kernel 是 `workspace.sqlite`、`project.sqlite` 和项目目录的唯一写入者；
 - Domain 不依赖 Electron、Zod、Kysely、SQLite 或 React。
@@ -36,6 +37,9 @@ Renderer project feature
 
 ```text
 NarrativeOS/workspace/
+├── backups/migrations/
+│   ├── workspace/
+│   └── projects/<project-id>/
 ├── workspace.sqlite
 └── projects/
     ├── .staging/
@@ -55,12 +59,12 @@ NarrativeOS/workspace/
 
 空白项目创建采用短事务与文件阶段组合，不伪装成跨介质 ACID 事务：
 
-1. 规范化名称并以幂等键预留 `creating` 注册记录；Audit 与 Outbox 在同一 Workspace 事务写入；
-2. 在 `projects/.staging/<project-id>.nosproj` 初始化 Manifest、Project 数据库和固定目录；
-3. 校验 Manifest、数据库元数据和目录结构；
+1. 规范化名称、创建来源和完整项目基线，以完整意图指纹和幂等键预留 `creating` 注册记录；Audit、Outbox 和不可变创建意图在同一 Workspace 事务写入；
+2. 在 `projects/.staging/<project-id>.nosproj` 初始化 Manifest、Project 数据库、首个设置快照和固定目录；
+3. 校验 Manifest、数据库元数据、当前设置快照和目录结构；
 4. 在同一文件系统内原子重命名为正式项目包；
 5. 短事务把注册记录转换为 `active`，此后项目才会进入列表；
-6. 失败记录转换为 `failed` 并从正式列表隐藏；同一幂等键和相同规范化意图可重新进入 `creating` 并恢复，意图不同返回 `CONFLICT`；
+6. 失败记录转换为 `failed` 并从正式列表隐藏；同一幂等键和相同完整规范化意图可重新进入 `creating` 并恢复，名称或任一基线字段不同均返回 `CONFLICT`；
 7. Kernel 启动时对 `creating` 记录执行对账；若正式包已完成，则校验后补齐 `active`。
 
 失败信息和日志不包含绝对路径、SQL 或原始 Payload。当前 `failed` 记录需要相同创建请求重试；独立恢复中心属于后续任务。
@@ -74,12 +78,26 @@ Workspace 首版迁移 `0001_workspace_project_registry` 创建：
 - `audit_log`：创建生命周期审计；
 - `outbox`：创建生命周期事件。
 
-Project 首版迁移 `0001_project_metadata` 创建 `project_metadata`。两类数据库各自维护 `schema_migrations` 和 SQL SHA-256 校验和；已应用迁移校验和不匹配时拒绝启动。连接启用 WAL、外键、Busy Timeout 和 `synchronous=NORMAL`。
+Workspace 迁移 `0002_workspace_project_creation_intents` 新增 `project_creation_intents`，只保存创建 Saga 恢复所需的不可变意图，不作为当前设置真源。
 
-## 6. 验证入口
+Project 首版迁移 `0001_project_metadata` 创建 `project_metadata`；迁移 `0002_project_setting_snapshots` 新增不可变 `project_setting_snapshots` 和当前快照指针 `project_settings`；迁移 `0003_project_setting_snapshot_ownership` 通过复合外键保证当前快照属于同一项目，读取时也重复校验所有权。现有项目迁移时获得明确兼容基线。
 
-- 真实临时 SQLite 与文件系统集成测试覆盖创建、重启、幂等冲突、失败隐藏/恢复和越界路径；
+Workspace 和 Project 数据库在已有数据上应用新迁移前均使用 SQLite 在线备份。备份位于项目包外的 `workspace/backups/migrations/`，包含源迁移版本、一致性数据库快照、SHA-256、项目 Manifest 副本及 Artifact 哈希清单；现有备份在继续迁移前必须通过完整性校验。两类数据库各自维护 `schema_migrations` 和 SQL SHA-256 校验和；已应用迁移校验和不匹配时拒绝启动。连接启用 WAL、外键、Busy Timeout 和 `synchronous=NORMAL`。
+
+## 6. 项目基线与协议
+
+当前三步中文创建向导依次收集：
+
+1. 创建方式：当前只允许空白项目；
+2. 项目目标：名称、内容形态、主平台和主要语言；
+3. 生产基线：主画幅、单篇/系列结构与目标时长、质量档位、隐私策略和权利声明。
+
+`project.create` 的破坏性 Payload 变化将 Kernel 协议提升到 v3。`project.list` 继续返回轻量摘要；`project.create` 和 `project.open` 返回同一 `ProjectDetails`，其中 `settingsVersion` 是公开版本号，但不暴露内部 SnapshotId。当前项目设置事实位于 `project.sqlite`，Workspace 创建意图仅用于跨文件创建的幂等恢复。
+
+## 7. 验证入口
+
+- 真实临时 SQLite 与文件系统集成测试覆盖完整基线创建、重启、幂等冲突、失败隐藏/恢复、v1/v2 旧库迁移、项目外完整性备份、跨项目快照篡改和越界路径；
 - Kernel Service 测试覆盖健康、创建、列表、打开、稳定错误和伪造协议；
 - Main、Preload 和 Renderer 测试覆盖固定能力、双边校验、UI 状态和错误脱敏；
-- `pnpm smoke` 在隔离临时 Workspace 中打包并启动真实应用，执行健康、创建、列表和打开后清理测试数据；
+- 日常桌面验收使用 `pnpm dev` 启动真实 Electron 开发窗口；完整打包烟测只在发布准备或打包链路变化时执行；
 - Forge 构建把当前目标平台的 `better-sqlite3` 原生绑定放入 `app.asar.unpacked`。
