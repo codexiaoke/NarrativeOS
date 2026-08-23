@@ -74,7 +74,7 @@ dd {
 .app-bar {
   -webkit-app-region: drag;
   display: grid;
-  grid-template-columns: 150px minmax(120px, 1fr) minmax(240px, 320px) auto;
+  grid-template-columns: 64px minmax(120px, 1fr) minmax(240px, 320px) auto;
   align-items: center;
   gap: var(--nos-space-3);
   min-width: 0;
@@ -99,24 +99,9 @@ dd {
 
 .wordmark {
   min-width: 0;
-  gap: var(--nos-space-2);
   font-size: var(--nos-font-size-13);
   font-weight: var(--nos-font-weight-bold);
   letter-spacing: var(--nos-letter-spacing-tight);
-}
-
-.wordmark__mark {
-  display: grid;
-  width: 24px;
-  height: 24px;
-  flex: 0 0 auto;
-  place-items: center;
-  color: var(--nos-sys-color-action-primary-text);
-  background: var(--nos-sys-color-action-primary);
-  border-radius: var(--nos-radius-md);
-  box-shadow: var(--nos-shadow-accent);
-  font-size: var(--nos-font-size-12);
-  font-weight: var(--nos-font-weight-extrabold);
 }
 
 .wordmark__name {
@@ -1025,7 +1010,7 @@ dd {
 
 @media (max-width: 1040px) {
   .app-bar {
-    grid-template-columns: 140px minmax(0, 1fr) minmax(220px, 280px) auto;
+    grid-template-columns: 64px minmax(0, 1fr) minmax(220px, 280px) auto;
   }
 
   .status-badge {
@@ -1055,8 +1040,7 @@ dd {
     grid-template-columns: minmax(0, 1fr) minmax(220px, 300px) auto;
   }
 
-  .breadcrumbs,
-  .wordmark__name {
+  .breadcrumbs {
     display: none;
   }
 

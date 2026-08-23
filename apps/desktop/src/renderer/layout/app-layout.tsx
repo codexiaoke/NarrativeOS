@@ -56,10 +56,7 @@ export function AppLayout({ systemStatus }: AppLayoutProps) {
     <div className="app-layout">
       <header className="app-bar">
         <a className="wordmark" href="#workspace-content" aria-label="NarrativeOS 项目总览">
-          <span className="wordmark__mark" aria-hidden="true">
-            N
-          </span>
-          <span className="wordmark__name">NarrativeOS</span>
+          <span className="wordmark__name">叙事</span>
         </a>
 
         <nav className="breadcrumbs" aria-label="当前位置">
