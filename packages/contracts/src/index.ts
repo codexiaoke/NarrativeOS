@@ -54,6 +54,7 @@ export {
 } from './artifact';
 export * from './classification-vocabulary';
 export * from './creative-classification';
+export * from './directing-knowledge';
 export {
   createKernelErrorResponse,
   kernelRequestSchema,

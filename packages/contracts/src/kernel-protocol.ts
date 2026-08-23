@@ -15,6 +15,18 @@ import {
   narrativeSetClassificationResponseSchema,
 } from './creative-classification';
 import {
+  libraryEvaluateDirectingRulesRequestSchema,
+  libraryEvaluateDirectingRulesResponseSchema,
+  libraryGetDirectingKnowledgeCatalogRequestSchema,
+  libraryGetDirectingKnowledgeCatalogResponseSchema,
+  projectBindDirectingKnowledgeRequestSchema,
+  projectBindDirectingKnowledgeResponseSchema,
+  projectGetDirectingKnowledgeBindingRequestSchema,
+  projectGetDirectingKnowledgeBindingResponseSchema,
+  projectRollbackDirectingKnowledgeRequestSchema,
+  projectRollbackDirectingKnowledgeResponseSchema,
+} from './directing-knowledge';
+import {
   narrativeGetOverviewRequestSchema,
   narrativeGetOverviewResponseSchema,
   narrativeInitializeRequestSchema,
@@ -155,6 +167,11 @@ export const kernelRequestSchema = z.union([
   productionPublishVisualBibleRequestSchema,
   productionGetVisualBibleRequestSchema,
   productionRevokeVisualBibleRequestSchema,
+  libraryGetDirectingKnowledgeCatalogRequestSchema,
+  projectBindDirectingKnowledgeRequestSchema,
+  projectRollbackDirectingKnowledgeRequestSchema,
+  projectGetDirectingKnowledgeBindingRequestSchema,
+  libraryEvaluateDirectingRulesRequestSchema,
 ]);
 
 export const kernelResponseSchema = z.union([
@@ -201,6 +218,11 @@ export const kernelResponseSchema = z.union([
   productionPublishVisualBibleResponseSchema,
   productionGetVisualBibleResponseSchema,
   productionRevokeVisualBibleResponseSchema,
+  libraryGetDirectingKnowledgeCatalogResponseSchema,
+  projectBindDirectingKnowledgeResponseSchema,
+  projectRollbackDirectingKnowledgeResponseSchema,
+  projectGetDirectingKnowledgeBindingResponseSchema,
+  libraryEvaluateDirectingRulesResponseSchema,
 ]);
 
 export type KernelRequest = z.infer<typeof kernelRequestSchema>;
