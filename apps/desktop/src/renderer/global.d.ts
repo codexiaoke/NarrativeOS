@@ -84,6 +84,13 @@ import type {
   ShotSequenceVersion,
   ShotStructureMutationResult,
   ShotWorkspace,
+  ProductionCreateStoryboardDraftRequest,
+  ProductionSaveStoryboardDraftRequest,
+  ProductionSubmitStoryboardDraftRequest,
+  ProductionGetStoryboardWorkspaceRequest,
+  StoryboardDraftSession,
+  StoryboardSubmitResult,
+  StoryboardWorkspace,
   DirectingKnowledgeBindingCollection,
   DirectingKnowledgeBindingVersion,
   DirectingKnowledgeCatalog,
@@ -247,6 +254,18 @@ declare global {
         getShotWorkspace(
           input: ProductionGetShotWorkspaceRequest['payload'],
         ): Promise<ShotWorkspace>;
+        createStoryboardDraft(
+          input: ProductionCreateStoryboardDraftRequest['payload'],
+        ): Promise<StoryboardDraftSession>;
+        saveStoryboardDraft(
+          input: ProductionSaveStoryboardDraftRequest['payload'],
+        ): Promise<StoryboardDraftSession>;
+        submitStoryboardDraft(
+          input: ProductionSubmitStoryboardDraftRequest['payload'],
+        ): Promise<StoryboardSubmitResult>;
+        getStoryboardWorkspace(
+          input: ProductionGetStoryboardWorkspaceRequest['payload'],
+        ): Promise<StoryboardWorkspace>;
         getDirectingWorkspace(
           input: ProductionGetDirectingWorkspaceRequest['payload'],
         ): Promise<DirectingWorkspace>;

@@ -27,6 +27,7 @@ import {
   PRODUCTION_GET_VISUAL_BIBLE_CHANNEL,
   PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL,
   PRODUCTION_GET_SHOT_WORKSPACE_CHANNEL,
+  PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL,
   type ArtifactRecord,
   type CreativeClassificationSnapshot,
   type DeliveryClassificationSelection,
@@ -617,6 +618,41 @@ describe('NarrativeOS preload project bridge', () => {
     expect(typeof bridge.production.reorderShotSequence).toBe('function');
     expect(typeof bridge.production.splitShot).toBe('function');
     expect(typeof bridge.production.mergeShots).toBe('function');
+    expect('invoke' in bridge.production).toBe(false);
+  });
+
+  it('exposes only named Storyboard draft and submission capabilities', async () => {
+    electron.invoke.mockImplementation(async (channel: string) => {
+      if (channel === PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL) {
+        return successResponse('production.getStoryboardWorkspace', {
+          checkpoints: [],
+          currentDraft: null,
+          currentTimingPlan: null,
+          draftSessions: [],
+          issues: ['请先建立 current ready ShotSequence。'],
+          panelVersions: [],
+          projectId: project.projectId,
+          scriptSceneRef: null,
+          state: 'blocked',
+          timingPlanVersions: [],
+        });
+      }
+      throw new Error('Unexpected channel');
+    });
+
+    await expect(
+      bridge.production.getStoryboardWorkspace({
+        projectId: project.projectId,
+        scriptSceneId: null,
+      }),
+    ).resolves.toMatchObject({ state: 'blocked', currentDraft: null });
+    expect(electron.invoke).toHaveBeenCalledWith(PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL, {
+      projectId: project.projectId,
+      scriptSceneId: null,
+    });
+    expect(typeof bridge.production.createStoryboardDraft).toBe('function');
+    expect(typeof bridge.production.saveStoryboardDraft).toBe('function');
+    expect(typeof bridge.production.submitStoryboardDraft).toBe('function');
     expect('invoke' in bridge.production).toBe(false);
   });
 

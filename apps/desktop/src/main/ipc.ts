@@ -178,6 +178,14 @@ import {
   PRODUCTION_MERGE_SHOTS_OPERATION,
   PRODUCTION_GET_SHOT_WORKSPACE_CHANNEL,
   PRODUCTION_GET_SHOT_WORKSPACE_OPERATION,
+  PRODUCTION_CREATE_STORYBOARD_DRAFT_CHANNEL,
+  PRODUCTION_CREATE_STORYBOARD_DRAFT_OPERATION,
+  PRODUCTION_SAVE_STORYBOARD_DRAFT_CHANNEL,
+  PRODUCTION_SAVE_STORYBOARD_DRAFT_OPERATION,
+  PRODUCTION_SUBMIT_STORYBOARD_DRAFT_CHANNEL,
+  PRODUCTION_SUBMIT_STORYBOARD_DRAFT_OPERATION,
+  PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL,
+  PRODUCTION_GET_STORYBOARD_WORKSPACE_OPERATION,
   SYSTEM_GET_HEALTH_CHANNEL,
   createProjectCreateErrorResponse,
   createProjectCreateRequest,
@@ -208,6 +216,11 @@ import {
   createProductionMergeShotsRequest,
   createProductionGetShotWorkspaceRequest,
   createShotContractsErrorResponse,
+  createProductionCreateStoryboardDraftRequest,
+  createProductionSaveStoryboardDraftRequest,
+  createProductionSubmitStoryboardDraftRequest,
+  createProductionGetStoryboardWorkspaceRequest,
+  createStoryboardPanelsErrorResponse,
   createDirectingKnowledgeErrorResponse,
   createLibraryEvaluateDirectingRulesRequest,
   createLibraryGetDirectingKnowledgeCatalogRequest,
@@ -262,6 +275,14 @@ import {
   productionMergeShotsResponseSchema,
   productionGetShotWorkspaceRequestSchema,
   productionGetShotWorkspaceResponseSchema,
+  productionCreateStoryboardDraftRequestSchema,
+  productionCreateStoryboardDraftResponseSchema,
+  productionSaveStoryboardDraftRequestSchema,
+  productionSaveStoryboardDraftResponseSchema,
+  productionSubmitStoryboardDraftRequestSchema,
+  productionSubmitStoryboardDraftResponseSchema,
+  productionGetStoryboardWorkspaceRequestSchema,
+  productionGetStoryboardWorkspaceResponseSchema,
   libraryEvaluateDirectingRulesRequestSchema,
   libraryEvaluateDirectingRulesResponseSchema,
   libraryGetDirectingKnowledgeCatalogRequestSchema,
@@ -351,6 +372,8 @@ import {
   type DirectingPlansResponse,
   type ShotContractsOperation,
   type ShotContractsResponse,
+  type StoryboardPanelsOperation,
+  type StoryboardPanelsResponse,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
@@ -964,6 +987,58 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     payloadSchema: productionGetShotWorkspaceRequestSchema.shape.payload,
     responseSchema: productionGetShotWorkspaceResponseSchema,
   });
+  registerStoryboardPanelsHandler({
+    channel: PRODUCTION_CREATE_STORYBOARD_DRAFT_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionCreateStoryboardDraftRequest(
+        requestId,
+        productionCreateStoryboardDraftRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_CREATE_STORYBOARD_DRAFT_OPERATION,
+    payloadSchema: productionCreateStoryboardDraftRequestSchema.shape.payload,
+    responseSchema: productionCreateStoryboardDraftResponseSchema,
+  });
+  registerStoryboardPanelsHandler({
+    channel: PRODUCTION_SAVE_STORYBOARD_DRAFT_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionSaveStoryboardDraftRequest(
+        requestId,
+        productionSaveStoryboardDraftRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_SAVE_STORYBOARD_DRAFT_OPERATION,
+    payloadSchema: productionSaveStoryboardDraftRequestSchema.shape.payload,
+    responseSchema: productionSaveStoryboardDraftResponseSchema,
+  });
+  registerStoryboardPanelsHandler({
+    channel: PRODUCTION_SUBMIT_STORYBOARD_DRAFT_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionSubmitStoryboardDraftRequest(
+        requestId,
+        productionSubmitStoryboardDraftRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_SUBMIT_STORYBOARD_DRAFT_OPERATION,
+    payloadSchema: productionSubmitStoryboardDraftRequestSchema.shape.payload,
+    responseSchema: productionSubmitStoryboardDraftResponseSchema,
+  });
+  registerStoryboardPanelsHandler({
+    channel: PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionGetStoryboardWorkspaceRequest(
+        requestId,
+        productionGetStoryboardWorkspaceRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_GET_STORYBOARD_WORKSPACE_OPERATION,
+    payloadSchema: productionGetStoryboardWorkspaceRequestSchema.shape.payload,
+    responseSchema: productionGetStoryboardWorkspaceResponseSchema,
+  });
   registerVisualClassificationHandler({
     channel: PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL,
     createRequest: (requestId, payload) =>
@@ -1390,6 +1465,10 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     ipcMain.removeHandler(PRODUCTION_SPLIT_SHOT_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_MERGE_SHOTS_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_GET_SHOT_WORKSPACE_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_CREATE_STORYBOARD_DRAFT_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_SAVE_STORYBOARD_DRAFT_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_SUBMIT_STORYBOARD_DRAFT_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL);
     ipcMain.removeHandler(SYSTEM_GET_HEALTH_CHANNEL);
   };
 }
@@ -1462,6 +1541,42 @@ function registerShotContractsHandler(options: {
         const protocolError = mapProtocolError(error, requestId);
         logKernelFailure(options.logger, options.operation, protocolError, requestId);
         return createShotContractsErrorResponse(options.operation, requestId, protocolError);
+      }
+    },
+  );
+}
+
+function registerStoryboardPanelsHandler(options: {
+  readonly channel: string;
+  readonly createRequest: (
+    requestId: string,
+    payload: unknown,
+  ) => Parameters<KernelClient['request']>[0];
+  readonly kernelClient: KernelClient;
+  readonly logger: Logger;
+  readonly operation: StoryboardPanelsOperation;
+  readonly payloadSchema: { safeParse(payload: unknown): { readonly success: boolean } };
+  readonly responseSchema: { parse(response: unknown): StoryboardPanelsResponse };
+}): void {
+  ipcMain.handle(
+    options.channel,
+    async (_event, payload: unknown): Promise<StoryboardPanelsResponse> => {
+      const requestId = randomUUID();
+      if (!options.payloadSchema.safeParse(payload).success) {
+        return createStoryboardPanelsErrorResponse(
+          options.operation,
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        return options.responseSchema.parse(
+          await options.kernelClient.request(options.createRequest(requestId, payload)),
+        );
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(options.logger, options.operation, protocolError, requestId);
+        return createStoryboardPanelsErrorResponse(options.operation, requestId, protocolError);
       }
     },
   );

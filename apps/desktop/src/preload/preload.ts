@@ -124,6 +124,10 @@ import {
   PRODUCTION_SPLIT_SHOT_CHANNEL,
   PRODUCTION_MERGE_SHOTS_CHANNEL,
   PRODUCTION_GET_SHOT_WORKSPACE_CHANNEL,
+  PRODUCTION_CREATE_STORYBOARD_DRAFT_CHANNEL,
+  PRODUCTION_SAVE_STORYBOARD_DRAFT_CHANNEL,
+  PRODUCTION_SUBMIT_STORYBOARD_DRAFT_CHANNEL,
+  PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL,
   SYSTEM_GET_HEALTH_CHANNEL,
   projectCreateRequestSchema,
   projectCreateResponseSchema,
@@ -171,6 +175,14 @@ import {
   productionMergeShotsResponseSchema,
   productionGetShotWorkspaceRequestSchema,
   productionGetShotWorkspaceResponseSchema,
+  productionCreateStoryboardDraftRequestSchema,
+  productionCreateStoryboardDraftResponseSchema,
+  productionSaveStoryboardDraftRequestSchema,
+  productionSaveStoryboardDraftResponseSchema,
+  productionSubmitStoryboardDraftRequestSchema,
+  productionSubmitStoryboardDraftResponseSchema,
+  productionGetStoryboardWorkspaceRequestSchema,
+  productionGetStoryboardWorkspaceResponseSchema,
   libraryEvaluateDirectingRulesRequestSchema,
   libraryEvaluateDirectingRulesResponseSchema,
   libraryGetDirectingKnowledgeCatalogRequestSchema,
@@ -267,6 +279,13 @@ import {
   type ShotSequenceVersion,
   type ShotStructureMutationResult,
   type ShotWorkspace,
+  type ProductionCreateStoryboardDraftRequest,
+  type ProductionSaveStoryboardDraftRequest,
+  type ProductionSubmitStoryboardDraftRequest,
+  type ProductionGetStoryboardWorkspaceRequest,
+  type StoryboardDraftSession,
+  type StoryboardSubmitResult,
+  type StoryboardWorkspace,
   type DirectingKnowledgeBindingCollection,
   type DirectingKnowledgeBindingVersion,
   type DirectingKnowledgeCatalog,
@@ -406,6 +425,18 @@ export interface NarrativeOSBridge {
     splitShot(input: ProductionSplitShotRequest['payload']): Promise<ShotStructureMutationResult>;
     mergeShots(input: ProductionMergeShotsRequest['payload']): Promise<ShotStructureMutationResult>;
     getShotWorkspace(input: ProductionGetShotWorkspaceRequest['payload']): Promise<ShotWorkspace>;
+    createStoryboardDraft(
+      input: ProductionCreateStoryboardDraftRequest['payload'],
+    ): Promise<StoryboardDraftSession>;
+    saveStoryboardDraft(
+      input: ProductionSaveStoryboardDraftRequest['payload'],
+    ): Promise<StoryboardDraftSession>;
+    submitStoryboardDraft(
+      input: ProductionSubmitStoryboardDraftRequest['payload'],
+    ): Promise<StoryboardSubmitResult>;
+    getStoryboardWorkspace(
+      input: ProductionGetStoryboardWorkspaceRequest['payload'],
+    ): Promise<StoryboardWorkspace>;
     getDirectingWorkspace(
       input: ProductionGetDirectingWorkspaceRequest['payload'],
     ): Promise<DirectingWorkspace>;
@@ -1058,6 +1089,46 @@ const bridge: NarrativeOSBridge = Object.freeze({
       const payload = productionGetShotWorkspaceRequestSchema.shape.payload.parse(input);
       const response = productionGetShotWorkspaceResponseSchema.parse(
         await ipcRenderer.invoke(PRODUCTION_GET_SHOT_WORKSPACE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    createStoryboardDraft: async (
+      input: ProductionCreateStoryboardDraftRequest['payload'],
+    ): Promise<StoryboardDraftSession> => {
+      const payload = productionCreateStoryboardDraftRequestSchema.shape.payload.parse(input);
+      const response = productionCreateStoryboardDraftResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_CREATE_STORYBOARD_DRAFT_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    saveStoryboardDraft: async (
+      input: ProductionSaveStoryboardDraftRequest['payload'],
+    ): Promise<StoryboardDraftSession> => {
+      const payload = productionSaveStoryboardDraftRequestSchema.shape.payload.parse(input);
+      const response = productionSaveStoryboardDraftResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_SAVE_STORYBOARD_DRAFT_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    submitStoryboardDraft: async (
+      input: ProductionSubmitStoryboardDraftRequest['payload'],
+    ): Promise<StoryboardSubmitResult> => {
+      const payload = productionSubmitStoryboardDraftRequestSchema.shape.payload.parse(input);
+      const response = productionSubmitStoryboardDraftResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_SUBMIT_STORYBOARD_DRAFT_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getStoryboardWorkspace: async (
+      input: ProductionGetStoryboardWorkspaceRequest['payload'],
+    ): Promise<StoryboardWorkspace> => {
+      const payload = productionGetStoryboardWorkspaceRequestSchema.shape.payload.parse(input);
+      const response = productionGetStoryboardWorkspaceResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL, payload),
       );
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;

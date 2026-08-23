@@ -46,6 +46,10 @@ import {
   createProductionCreateShotSequenceRequest,
   createProductionReorderShotSequenceRequest,
   createProductionGetShotWorkspaceRequest,
+  createProductionCreateStoryboardDraftRequest,
+  createProductionSaveStoryboardDraftRequest,
+  createProductionSubmitStoryboardDraftRequest,
+  createProductionGetStoryboardWorkspaceRequest,
   createProjectPublishDeliveryBriefRequest,
   createProjectListRequest,
   createProjectOpenRequest,
@@ -96,6 +100,10 @@ import {
   productionCreateShotSequenceResponseSchema,
   productionReorderShotSequenceResponseSchema,
   productionGetShotWorkspaceResponseSchema,
+  productionCreateStoryboardDraftResponseSchema,
+  productionSaveStoryboardDraftResponseSchema,
+  productionSubmitStoryboardDraftResponseSchema,
+  productionGetStoryboardWorkspaceResponseSchema,
   CORE_CREATIVE_VOCABULARY_RELEASE_ID,
   CORE_CINEMATIC_VOCABULARY_RELEASE_ID,
   FOUNDATION_DIRECTING_RULE_PACK_V1_RELEASE_ID,
@@ -103,6 +111,7 @@ import {
   VISUAL_CREATIVE_VOCABULARY_RELEASE_ID,
   type PlotPlanDraft,
   type StructuredScriptDraft,
+  type StoryboardDraftContent,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import { createConsoleLogger } from '@narrativeos/diagnostics';
@@ -1527,6 +1536,92 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     throw new Error('Shot Sequence reorder/history packaged smoke failed.');
   }
 
+  const storyboardDraftResponse = productionCreateStoryboardDraftResponseSchema.parse(
+    await runtime.client.request(
+      createProductionCreateStoryboardDraftRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        reason: 'Packaged smoke creates a recoverable manual Storyboard draft.',
+        scriptSceneId: releasedScene.scriptSceneId,
+      }),
+    ),
+  );
+  if (!storyboardDraftResponse.ok) {
+    throw new Error('Storyboard Draft packaged smoke failed.');
+  }
+  const storyboardContent = expandSmokeStoryboard(
+    storyboardDraftResponse.result.currentCheckpoint.content,
+    imageArtifactResponse.result.artifactId,
+    imageArtifactResponse.result.sha256,
+  );
+  const savedStoryboardResponse = productionSaveStoryboardDraftResponseSchema.parse(
+    await runtime.client.request(
+      createProductionSaveStoryboardDraftRequest(randomUUID(), {
+        content: storyboardContent,
+        draftSessionId: storyboardDraftResponse.result.draftSessionId,
+        expectedRevision: storyboardDraftResponse.result.draftRevision,
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+      }),
+    ),
+  );
+  if (!savedStoryboardResponse.ok || savedStoryboardResponse.result.draftRevision !== 1) {
+    throw new Error('Storyboard checkpoint packaged smoke failed.');
+  }
+
+  runtime.stop();
+  runtime = startKernel(logger, resolveWorkspaceRoot());
+  kernelRuntime = runtime;
+  const recoveredStoryboardResponse = productionGetStoryboardWorkspaceResponseSchema.parse(
+    await runtime.client.request(
+      createProductionGetStoryboardWorkspaceRequest(randomUUID(), {
+        projectId: projectResponse.result.projectId,
+        scriptSceneId: releasedScene.scriptSceneId,
+      }),
+    ),
+  );
+  if (
+    !recoveredStoryboardResponse.ok ||
+    recoveredStoryboardResponse.result.currentDraft?.draftSessionId !==
+      storyboardDraftResponse.result.draftSessionId ||
+    recoveredStoryboardResponse.result.currentDraft.draftRevision !== 1 ||
+    recoveredStoryboardResponse.result.checkpoints.length !== 2
+  ) {
+    throw new Error('Storyboard restart recovery packaged smoke failed.');
+  }
+  const submittedStoryboardResponse = productionSubmitStoryboardDraftResponseSchema.parse(
+    await runtime.client.request(
+      createProductionSubmitStoryboardDraftRequest(randomUUID(), {
+        draftSessionId: recoveredStoryboardResponse.result.currentDraft.draftSessionId,
+        expectedRevision: recoveredStoryboardResponse.result.currentDraft.draftRevision,
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        reason: 'Packaged smoke explicitly submits recovered Storyboard Panel and Timing data.',
+      }),
+    ),
+  );
+  const formalStoryboardResponse = productionGetStoryboardWorkspaceResponseSchema.parse(
+    await runtime.client.request(
+      createProductionGetStoryboardWorkspaceRequest(randomUUID(), {
+        projectId: projectResponse.result.projectId,
+        scriptSceneId: releasedScene.scriptSceneId,
+      }),
+    ),
+  );
+  if (
+    !submittedStoryboardResponse.ok ||
+    !formalStoryboardResponse.ok ||
+    submittedStoryboardResponse.result.panelVersions.length !== 6 ||
+    submittedStoryboardResponse.result.timingPlanVersion.version !== 1 ||
+    formalStoryboardResponse.result.currentDraft !== null ||
+    formalStoryboardResponse.result.currentTimingPlan?.timingPlanVersionId !==
+      submittedStoryboardResponse.result.timingPlanVersion.timingPlanVersionId ||
+    formalStoryboardResponse.result.panelVersions.length !== 6 ||
+    formalStoryboardResponse.result.checkpoints.length !== 2
+  ) {
+    throw new Error('Storyboard explicit submit/history packaged smoke failed.');
+  }
+
   const deliveryBriefV2Response = projectPublishDeliveryBriefResponseSchema.parse(
     await runtime.client.request(
       createProjectPublishDeliveryBriefRequest(randomUUID(), {
@@ -1600,6 +1695,9 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     coveragePlanVersion: coverageResponse.result.version,
     shotPlanCount: shotWorkspaceResponse.result.planVersions.length,
     shotSequenceVersion: reorderedShotSequenceResponse.result.version,
+    storyboardCheckpointCount: formalStoryboardResponse.result.checkpoints.length,
+    storyboardPanelVersionCount: formalStoryboardResponse.result.panelVersions.length,
+    storyboardTimingVersion: submittedStoryboardResponse.result.timingPlanVersion.version,
     scriptReleaseDependencyCount: scriptReleaseResponse.result.dependencies.length,
     scriptReleaseImpactFreshness: releaseImpactResponse.result.freshness,
     scriptReleaseManifestHash: scriptReleaseResponse.result.manifestHash.slice(0, 12),
@@ -1617,6 +1715,55 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     protocolVersion: response.result.protocolVersion,
     status: response.result.status,
   });
+}
+
+function expandSmokeStoryboard(
+  content: StoryboardDraftContent,
+  artifactId: string,
+  expectedSha256: string,
+): StoryboardDraftContent {
+  const panels: StoryboardDraftContent['panels'][number][] = [];
+  const timingItems = content.timingItems.map((timing, occurrenceIndex) => {
+    const source = content.panels.find((panel) => panel.panelId === timing.panelIds[0]);
+    if (source === undefined) {
+      throw new Error('Storyboard smoke Draft is missing its placeholder Panel.');
+    }
+    const start = {
+      ...source,
+      actionState: 'The occurrence begins in its locked performance and camera state.',
+      artifact: null,
+      caption: `Occurrence ${occurrenceIndex + 1} start`,
+      kind: 'start' as const,
+      relativeFrame: 0,
+    };
+    const key = {
+      ...source,
+      actionState: 'The protected evidence action reaches its key readable moment.',
+      artifact: {
+        artifactId,
+        expectedSha256,
+        source: 'imported' as const,
+      },
+      caption: `Occurrence ${occurrenceIndex + 1} key action`,
+      expectedCurrentVersionId: null,
+      kind: 'key_action' as const,
+      panelId: randomUUID(),
+      relativeFrame: Math.floor(timing.durationFrames / 2),
+    };
+    const end = {
+      ...source,
+      actionState: 'The occurrence exits after its required information and reaction are readable.',
+      artifact: null,
+      caption: `Occurrence ${occurrenceIndex + 1} end`,
+      expectedCurrentVersionId: null,
+      kind: 'end' as const,
+      panelId: randomUUID(),
+      relativeFrame: timing.durationFrames - 1,
+    };
+    panels.push(start, key, end);
+    return { ...timing, panelIds: [start.panelId, key.panelId, end.panelId] };
+  });
+  return { panels, timingItems };
 }
 
 function createSmokeStructuredScript(

@@ -20,6 +20,7 @@ import { VisualBibleEditor } from './visual-bible-editor';
 import { DirectingKnowledgePanel } from './directing-knowledge-panel';
 import { DirectingWorkspacePanel } from './directing-workspace-panel';
 import { ShotWorkspacePanel } from './shot-workspace-panel';
+import { StoryboardWorkspacePanel } from './storyboard-workspace-panel';
 
 interface NarrativeWorkspaceProps {
   readonly projectId: string;
@@ -270,6 +271,8 @@ export function NarrativeWorkspace({ projectId }: NarrativeWorkspaceProps) {
       <DirectingWorkspacePanel projectId={projectId} />
 
       <ShotWorkspacePanel projectId={projectId} />
+
+      <StoryboardWorkspacePanel projectId={projectId} />
 
       <StoryBiblePanel overview={overview} projectId={projectId} />
 
