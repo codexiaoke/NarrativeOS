@@ -6,6 +6,7 @@ import {
   ARTIFACT_RESTORE_OPERATION,
   ARTIFACT_TRASH_OPERATION,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_OPERATION,
+  NARRATIVE_GET_ONTOLOGY_OPERATION,
   NARRATIVE_GET_OVERVIEW_OPERATION,
   NARRATIVE_INITIALIZE_OPERATION,
   NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION,
@@ -20,6 +21,7 @@ import {
   artifactRestoreRequestSchema,
   artifactTrashRequestSchema,
   creativeClassificationGetSnapshotRequestSchema,
+  narrativeGetOntologyRequestSchema,
   narrativeGetOverviewRequestSchema,
   narrativeInitializeRequestSchema,
   narrativeRegisterSourceDocumentRequestSchema,
@@ -107,6 +109,10 @@ export async function createKernelService(options: {
   queryBus.register(NARRATIVE_GET_OVERVIEW_OPERATION, async (payload) => {
     const input = narrativeGetOverviewRequestSchema.shape.payload.parse(payload);
     return narrative.getOverview(input.projectId);
+  });
+  queryBus.register(NARRATIVE_GET_ONTOLOGY_OPERATION, async (payload) => {
+    const input = narrativeGetOntologyRequestSchema.shape.payload.parse(payload);
+    return narrative.getOntology(input.projectId);
   });
   commandBus.register(NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION, async (payload) => {
     const input = narrativeRegisterSourceDocumentRequestSchema.shape.payload.parse(payload);

@@ -3,6 +3,7 @@ import type {
   NarrativeClassificationScopeSnapshot,
   NarrativeClassificationVersion,
   NarrativeOverview,
+  NarrativeOntologySnapshot,
   NarrativeSetClassificationRequest,
 } from '@narrativeos/contracts';
 
@@ -92,6 +93,9 @@ export class NarrativeService {
           intentFingerprint: fingerprint,
           mainBranchId: this.#idGenerator.generate(),
           narrativeProjectId: this.#idGenerator.generate(),
+          ontologyAuditId: this.#idGenerator.generate(),
+          ontologyBindingVersionId: this.#idGenerator.generate(),
+          ontologyEventId: this.#idGenerator.generate(),
           storyBaselineId: this.#idGenerator.generate(),
           storyDesignVersionId: this.#idGenerator.generate(),
           targetCanonScopeId: this.#idGenerator.generate(),
@@ -105,6 +109,16 @@ export class NarrativeService {
     const repository = await this.#repositories.open(scope);
     try {
       return await repository.getOverview();
+    } finally {
+      await repository.close();
+    }
+  }
+
+  public async getOntology(projectId: string): Promise<NarrativeOntologySnapshot> {
+    const scope = await this.#projectScopes.resolveProjectScope(projectId);
+    const repository = await this.#repositories.open(scope);
+    try {
+      return await repository.getOntologySnapshot();
     } finally {
       await repository.close();
     }

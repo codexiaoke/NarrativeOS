@@ -4,6 +4,7 @@ import type {
   CreativeClassificationSnapshot,
   FileGrant,
   NarrativeInitializeRequest,
+  NarrativeOntologySnapshot,
   NarrativeOverview,
   NarrativeRegisterSourceDocumentRequest,
   NarrativeRegisterTargetRealizationRequest,
@@ -41,6 +42,7 @@ declare global {
         getSnapshot(projectId: string): Promise<CreativeClassificationSnapshot>;
       };
       readonly narrative: {
+        getOntology(projectId: string): Promise<NarrativeOntologySnapshot>;
         getOverview(projectId: string): Promise<NarrativeOverview | null>;
         initialize(input: NarrativeInitializeRequest['payload']): Promise<NarrativeOverview>;
         registerSourceDocument(

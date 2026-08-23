@@ -93,5 +93,5 @@ ADR 的状态是技术决策是否生效的唯一依据。普通规范如无单�
 
 - `docs/modules/workspace-project.md`：默认 Workspace、项目创建/打开、`.nosproj` 与恢复边界。
 - `docs/modules/artifact-platform.md`：FileGrant、内容寻址 Artifact 接纳、技术元数据、回收与恢复边界。
-- `docs/modules/narrative-foundation.md`：格式中立 Narrative、Source/Target Canon、Story Baseline 与不可变来源/实现版本。
+- `docs/modules/narrative-foundation.md`：格式中立 Narrative、Source/Target Canon、Story Baseline、项目锁定 Ontology Release 与不可变来源/实现版本。
 - `docs/modules/creative-classification-foundation.md`：内置词汇、正式 Delivery Version、Source/Target Narrative 分类版本与影响追踪。

@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createKernelService, type KernelService } from '../../kernel-service';
 import {
   dropCreativeClassificationSchema,
+  dropNarrativeOntologySchema,
   restoreLegacyProjectSettingsSchema,
 } from '../../test-support/legacy-project-schema';
 import { artifactImportIntentFingerprint } from './domain/artifact';
@@ -382,6 +383,7 @@ describe('Artifact platform persistence', () => {
 
     const database = new Database(path.join(projectRoot, 'project.sqlite'));
     try {
+      dropNarrativeOntologySchema(database);
       restoreLegacyProjectSettingsSchema(database, projectId, 'story-video');
       dropCreativeClassificationSchema(database);
       database.exec(`

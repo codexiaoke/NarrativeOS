@@ -4,6 +4,7 @@ import type {
   NarrativeClassificationScopeSnapshot,
   NarrativeClassificationVersion,
   NarrativeOverview,
+  NarrativeOntologySnapshot,
 } from '@narrativeos/contracts';
 
 import type {
@@ -52,6 +53,7 @@ export interface NarrativeRepository {
     narrativeClassificationVersionId: string,
   ): Promise<NarrativeClassificationVersion | undefined>;
   getOverview(): Promise<NarrativeOverview | null>;
+  getOntologySnapshot(): Promise<NarrativeOntologySnapshot>;
   getVocabularyRelease(): Promise<CreativeVocabularyRelease>;
   initialize(input: InitializeNarrativeWrite): Promise<NarrativeOverview>;
   registerSourceDocument(input: RegisterSourceDocumentWrite): Promise<NarrativeOverview>;
@@ -76,6 +78,9 @@ interface WriteMetadata {
 export interface InitializeNarrativeWrite extends InitializeNarrativeIntent, WriteMetadata {
   readonly mainBranchId: string;
   readonly narrativeProjectId: string;
+  readonly ontologyAuditId: string;
+  readonly ontologyBindingVersionId: string;
+  readonly ontologyEventId: string;
   readonly storyBaselineId: string;
   readonly storyDesignVersionId: string;
   readonly targetCanonScopeId: string;

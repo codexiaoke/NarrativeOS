@@ -1,5 +1,3 @@
-export const CORE_NARRATIVE_ONTOLOGY_VERSION = 'core:narrative:v1' as const;
-
 export type NarrativeMode = 'adaptation' | 'original';
 export type SourceDocumentType = 'novel' | 'reference' | 'screenplay';
 export type NarrativeRealizationType = 'prose' | 'screenplay';

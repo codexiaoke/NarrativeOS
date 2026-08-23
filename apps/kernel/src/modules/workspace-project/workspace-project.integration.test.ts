@@ -28,6 +28,7 @@ import {
 import { FilesystemProjectPackageStore } from './infrastructure/filesystem-project-package-store';
 import {
   dropCreativeClassificationSchema,
+  dropNarrativeOntologySchema,
   restoreLegacyProjectSettingsSchema,
 } from '../../test-support/legacy-project-schema';
 
@@ -211,6 +212,7 @@ describe('Workspace/Project persistence', () => {
     const projectDatabasePath = path.join(packagePath, 'project.sqlite');
     const projectDatabase = new Database(projectDatabasePath);
     try {
+      dropNarrativeOntologySchema(projectDatabase);
       restoreLegacyProjectSettingsSchema(projectDatabase, created.projectId, 'dynamic-comic');
       dropCreativeClassificationSchema(projectDatabase);
       projectDatabase.exec(`
@@ -415,6 +417,7 @@ describe('Workspace/Project persistence', () => {
     );
     const database = new Database(projectDatabasePath);
     try {
+      dropNarrativeOntologySchema(database);
       restoreLegacyProjectSettingsSchema(database, created.projectId, 'dynamic-comic');
       dropCreativeClassificationSchema(database);
       database.exec(`
@@ -506,6 +509,7 @@ describe('Workspace/Project persistence', () => {
     );
     const database = new Database(projectDatabasePath);
     try {
+      dropNarrativeOntologySchema(database);
       restoreLegacyProjectSettingsSchema(database, created.projectId, 'dynamic-comic');
     } finally {
       database.close();

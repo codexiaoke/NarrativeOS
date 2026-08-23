@@ -5,6 +5,7 @@ import path from 'node:path';
 import {
   createArtifactListRequest,
   createCreativeClassificationGetSnapshotRequest,
+  createNarrativeGetOntologyRequest,
   createNarrativeGetOverviewRequest,
   createNarrativeInitializeRequest,
   createNarrativeRegisterTargetRealizationRequest,
@@ -18,6 +19,7 @@ import {
   projectOpenResponseSchema,
   systemHealthResponseSchema,
   creativeClassificationGetSnapshotResponseSchema,
+  narrativeGetOntologyResponseSchema,
   narrativeGetOverviewResponseSchema,
   narrativeInitializeResponseSchema,
   narrativeRegisterTargetRealizationResponseSchema,
@@ -230,6 +232,15 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     throw new Error(narrativeInitializeResponse.error.code);
   }
 
+  const ontologyResponse = narrativeGetOntologyResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativeGetOntologyRequest(randomUUID(), projectResponse.result.projectId),
+    ),
+  );
+  if (!ontologyResponse.ok || ontologyResponse.result.state !== 'ready') {
+    throw new Error('Narrative Ontology smoke query failed.');
+  }
+
   const realizationResponse = narrativeRegisterTargetRealizationResponseSchema.parse(
     await runtime.client.request(
       createNarrativeRegisterTargetRealizationRequest(randomUUID(), {
@@ -304,6 +315,9 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     artifactCount: artifactListResponse.result.items.length,
     classificationScopeCount: classificationSnapshotResponse.result.narrative.scopes.length,
     narrativeRealizationCount: narrativeOverviewResponse.result.realizations.length,
+    ontologyFieldCount: ontologyResponse.result.release.fields.length,
+    ontologyRelationCount: ontologyResponse.result.release.relations.length,
+    ontologyTypeCount: ontologyResponse.result.release.types.length,
     projectCount: listResponse.result.items.length,
     protocolVersion: response.result.protocolVersion,
     status: response.result.status,

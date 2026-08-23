@@ -5,6 +5,7 @@ import {
   ARTIFACT_SELECT_FILE_CHANNEL,
   ARTIFACT_TRASH_CHANNEL,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL,
+  NARRATIVE_GET_ONTOLOGY_CHANNEL,
   NARRATIVE_GET_OVERVIEW_CHANNEL,
   NARRATIVE_INITIALIZE_CHANNEL,
   NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL,
@@ -17,6 +18,7 @@ import {
   type CreativeClassificationSnapshot,
   type DeliveryClassificationSelection,
   type NarrativeClassificationVersion,
+  type NarrativeOntologySnapshot,
   type NarrativeOverview,
   type ProjectDetails,
   type ProjectSummary,
@@ -115,6 +117,32 @@ const narrativeOverview: NarrativeOverview = {
     kind: 'target',
     label: '目标正典',
   },
+};
+const narrativeOntology: NarrativeOntologySnapshot = {
+  binding: {
+    boundAt: '2026-08-23T10:00:00.000Z',
+    boundBy: 'system',
+    narrativeProjectId: narrativeOverview.narrativeProjectId,
+    ontologyBindingVersionId: 'f42d6d71-b887-4e70-863d-52ded0cc023a',
+    ontologyReleaseId: 'core:narrative:v1',
+    projectId: project.projectId,
+    reason: 'Initial Narrative ontology binding.',
+    version: 1,
+  },
+  projectId: project.projectId,
+  release: {
+    contentHash: 'c'.repeat(64),
+    fields: [],
+    ontologyReleaseId: 'core:narrative:v1',
+    packageId: 'core:narrative',
+    publishedAt: '2026-08-23T00:00:00.000Z',
+    relations: [],
+    schemaVersion: 1,
+    status: 'published',
+    types: [],
+    version: 1,
+  },
+  state: 'ready',
 };
 const creativeClassificationSnapshot: CreativeClassificationSnapshot = {
   composedAt: '2026-08-23T10:00:00.000Z',
@@ -293,6 +321,8 @@ describe('NarrativeOS preload project bridge', () => {
 
   it('exposes fixed Narrative capabilities with strict pathless DTOs', async () => {
     electron.invoke.mockImplementation(async (channel: string) => {
+      if (channel === NARRATIVE_GET_ONTOLOGY_CHANNEL)
+        return successResponse('narrative.getOntology', narrativeOntology);
       if (channel === NARRATIVE_GET_OVERVIEW_CHANNEL)
         return successResponse('narrative.getOverview', narrativeOverview);
       if (channel === NARRATIVE_INITIALIZE_CHANNEL)
@@ -309,6 +339,9 @@ describe('NarrativeOS preload project bridge', () => {
       throw new Error('Unexpected channel');
     });
 
+    await expect(bridge.narrative.getOntology(project.projectId)).resolves.toEqual(
+      narrativeOntology,
+    );
     await expect(bridge.narrative.getOverview(project.projectId)).resolves.toEqual(
       narrativeOverview,
     );

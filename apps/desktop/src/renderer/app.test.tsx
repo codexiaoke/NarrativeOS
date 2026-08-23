@@ -8,6 +8,7 @@ import {
   type CreativeClassificationSnapshot,
   type DeliveryClassificationSelection,
   type NarrativeClassificationVersion,
+  type NarrativeOntologySnapshot,
   type NarrativeOverview,
   type ProjectCreateRequest,
   type ProjectDetails,
@@ -101,6 +102,32 @@ const narrativeOverview: NarrativeOverview = {
     kind: 'target',
     label: '目标正典',
   },
+};
+const narrativeOntology: NarrativeOntologySnapshot = {
+  binding: {
+    boundAt: '2026-08-23T10:00:00.000Z',
+    boundBy: 'system',
+    narrativeProjectId: narrativeOverview.narrativeProjectId,
+    ontologyBindingVersionId: 'f42d6d71-b887-4e70-863d-52ded0cc023a',
+    ontologyReleaseId: 'core:narrative:v1',
+    projectId: project.projectId,
+    reason: 'Initial Narrative ontology binding.',
+    version: 1,
+  },
+  projectId: project.projectId,
+  release: {
+    contentHash: 'c'.repeat(64),
+    fields: [],
+    ontologyReleaseId: 'core:narrative:v1',
+    packageId: 'core:narrative',
+    publishedAt: '2026-08-23T00:00:00.000Z',
+    relations: [],
+    schemaVersion: 1,
+    status: 'published',
+    types: [],
+    version: 1,
+  },
+  state: 'ready',
 };
 const classificationTerms: readonly ClassificationTermDefinition[] = [
   classificationTerm(
@@ -363,6 +390,7 @@ describe('App', () => {
   it('initializes a Narrative and registers an original target realization', async () => {
     const bridge = installBridge({ projects: [project] });
     bridge.artifacts.list.mockResolvedValue([artifact]);
+    bridge.narrative.getOntology.mockResolvedValue(narrativeOntology);
     bridge.narrative.initialize.mockResolvedValue(narrativeOverview);
     bridge.narrative.registerTargetRealization.mockImplementation(async (input) => ({
       ...narrativeOverview,
@@ -402,6 +430,8 @@ describe('App', () => {
 
     expect(await screen.findByRole('heading', { name: '逆风之海' })).toBeTruthy();
     expect(screen.getByText('实现版本归属目标正典')).toBeTruthy();
+    expect(screen.getByText('core:narrative:v1')).toBeTruthy();
+    expect(screen.getByText('0 类型 · 0 关系')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('版本标题'), { target: { value: '剧本第一稿' } });
     fireEvent.click(screen.getByRole('button', { name: '登记不可变版本' }));
 
@@ -573,6 +603,9 @@ function installBridge(options: {
     }),
   };
   const narrative = {
+    getOntology: vi
+      .fn<(projectId: string) => Promise<NarrativeOntologySnapshot>>()
+      .mockResolvedValue({ projectId: project.projectId, state: 'not_initialized' }),
     getOverview: vi.fn().mockResolvedValue(null),
     initialize: vi.fn(),
     registerSourceDocument: vi.fn(),

@@ -1,6 +1,7 @@
 import {
   ARTIFACT_IMPORT_CHANNEL,
   ARTIFACT_SELECT_FILE_CHANNEL,
+  NARRATIVE_GET_ONTOLOGY_CHANNEL,
   NARRATIVE_GET_OVERVIEW_CHANNEL,
   NARRATIVE_SET_CLASSIFICATION_CHANNEL,
   PROTOCOL_VERSION,
@@ -144,6 +145,34 @@ describe('desktop project IPC', () => {
     expect(response).toMatchObject({ ok: true, operation: 'narrative.getOverview', result: null });
     expect(request).toHaveBeenCalledWith({
       operation: 'narrative.getOverview',
+      payload: { projectId: project.projectId },
+      protocolVersion: PROTOCOL_VERSION,
+      requestId: expect.any(String),
+    });
+  });
+
+  it('forwards only the named Narrative Ontology query', async () => {
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    request.mockImplementation(async (kernelRequest) => ({
+      ok: true,
+      operation: 'narrative.getOntology',
+      protocolVersion: PROTOCOL_VERSION,
+      requestId: kernelRequest.requestId,
+      result: { projectId: project.projectId, state: 'not_initialized' },
+    }));
+    registerDesktopIpc({ request } as unknown as KernelClient, logger);
+
+    const response = await getHandler(NARRATIVE_GET_ONTOLOGY_CHANNEL)(undefined, {
+      projectId: project.projectId,
+    });
+
+    expect(response).toMatchObject({
+      ok: true,
+      operation: 'narrative.getOntology',
+      result: { state: 'not_initialized' },
+    });
+    expect(request).toHaveBeenCalledWith({
+      operation: 'narrative.getOntology',
       payload: { projectId: project.projectId },
       protocolVersion: PROTOCOL_VERSION,
       requestId: expect.any(String),

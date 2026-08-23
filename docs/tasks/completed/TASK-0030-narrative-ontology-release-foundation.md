@@ -1,6 +1,6 @@
 # TASK-0030 Narrative Ontology Release 基础
 
-状态：In Progress
+状态：Done
 
 ## 1. Goal
 
@@ -57,14 +57,14 @@
 
 ## 7. Acceptance criteria
 
-- [ ] 新项目初始化后存在唯一 `ProjectOntologyBinding`，当前 StoryBaseline 锁定同一 `core:narrative:v1` Release；
-- [ ] 已有 NarrativeProject 通过新 migration 获得显式 Binding，迁移前产生外部完整性备份；未初始化项目不伪造 NarrativeProject 或 Binding；
-- [ ] Release 内容哈希覆盖规范化 Type/Relation/Field Definition，篡改定义、缺少引用或出现重复稳定 ID 时拒绝读取；
-- [ ] 所有 Relation 的 domain/range/inverse 引用合法，定义图不存在无效基类型或重复字段；
-- [ ] `narrative.getOntology` 对未初始化 Narrative 返回稳定未就绪结果，对已初始化项目返回严格、有界、确定排序的 Release DTO；
-- [ ] Renderer 能显示 Release ID、类型数和关系数，不展示数据库表、路径或内部绑定行；
-- [ ] 本切片不会创建 StoryEntity/Assertion/Event，也不会从 Narrative Classification、来源文档或 Delivery 值推断 Story Bible 事实；
-- [ ] Audit/Outbox 与新 Binding 在同一事务提交，初始化幂等重放不产生重复记录。
+- [x] 新项目初始化后存在唯一 `ProjectOntologyBinding`，当前 StoryBaseline 锁定同一 `core:narrative:v1` Release；
+- [x] 已有 NarrativeProject 通过新 migration 获得显式 Binding，迁移前产生外部完整性备份；未初始化项目不伪造 NarrativeProject 或 Binding；
+- [x] Release 内容哈希覆盖规范化 Type/Relation/Field Definition，篡改定义、缺少引用或出现重复稳定 ID 时拒绝读取；
+- [x] 所有 Relation 的 domain/range/inverse 引用合法，定义图不存在无效基类型或重复字段；
+- [x] `narrative.getOntology` 对未初始化 Narrative 返回稳定未就绪结果，对已初始化项目返回严格、有界、确定排序的 Release DTO；
+- [x] Renderer 能显示 Release ID、类型数和关系数，不展示数据库表、路径或内部绑定行；
+- [x] 本切片不会创建 StoryEntity/Assertion/Event，也不会从 Narrative Classification、来源文档或 Delivery 值推断 Story Bible 事实；
+- [x] Audit/Outbox 与新 Binding 在同一事务提交，初始化幂等重放不产生重复记录。
 
 ## 8. Allowed changes
 
@@ -96,9 +96,9 @@ None。项目自定义 Ontology、题材包和升级 Diff 均明确属于后续 
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：待完成；
-- Commit：待完成。
+- 修改摘要：发布含 13 个 Type、16 个 Field 和 14 个 Relation 的 `core:narrative:v1`；新增项目 Binding、内容哈希/引用完整性校验、`0008` migration/外部备份/Audit/Outbox、Kernel/Main/Preload Query、故事工作台计数和全边界测试；协议升级为 v5；
+- 验收映射：契约与 core release 单测证明稳定 ID、严格 DTO、引用和逆关系；Narrative SQLite 集成测试证明未初始化状态、初始化幂等绑定、重启恢复、`0007` 迁移备份和篡改拒绝；Main/Preload/Renderer 和打包态 smoke 证明完整查询链；
+- 执行的验证及结果：`pnpm typecheck`、`pnpm test`（20 files / 90 tests）、`pnpm lint`、仅 Git 跟踪文件的 Prettier check、`git diff --check` 和 `pnpm smoke` 全部通过；smoke 成功打包 arm64 Electron 应用，并验证 protocol v5、13 Type、16 Field、14 Relation；
+- 未执行验证和原因：全工作区 `pnpm format:check` 会检查用户保留的未跟踪 `NarrativeOS_功能需求明细.md`，该文件已有格式差异且本任务禁止改动；已对全部 Git 跟踪文件执行等价 Prettier check 并通过；
+- 已知限制：本切片只发布内置 P0 定义和只读 Binding；StoryEntity/Assertion/Event、Ontology 升级、自定义扩展和图查询按 TASK-0031 及后续任务实现；
+- Commit：Task Spec/路线图为 `223d6ec`；实现见本任务完成提交。

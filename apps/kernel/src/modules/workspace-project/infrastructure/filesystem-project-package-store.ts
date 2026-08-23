@@ -18,6 +18,7 @@ import {
   PROJECT_CREATIVE_CLASSIFICATION_MIGRATION_ID,
   PROJECT_DELIVERY_CLASSIFICATION_MIGRATION_ID,
   PROJECT_FORMAT_NEUTRAL_NARRATIVE_MIGRATION_ID,
+  PROJECT_NARRATIVE_ONTOLOGY_MIGRATION_ID,
   PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID,
   hasAppliedMigration,
   migrateProjectDatabase,
@@ -408,6 +409,10 @@ async function validatePackageAtPath(
 
     if (!hasAppliedMigration(database, PROJECT_DELIVERY_CLASSIFICATION_MIGRATION_ID)) {
       throw new Error('Project database requires a Delivery Classification migration.');
+    }
+
+    if (!hasAppliedMigration(database, PROJECT_NARRATIVE_ONTOLOGY_MIGRATION_ID)) {
+      throw new Error('Project database requires a Narrative Ontology migration.');
     }
 
     return readProjectSnapshot(database, project.projectId);

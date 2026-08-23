@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
 
 import { createCoreCreativeVocabularySeedSql } from '../../../platform/creative-classification/core-vocabulary';
+import { createCoreNarrativeOntologySeedSql } from '../../../platform/narrative-ontology/core-ontology';
 
 interface SqlMigration {
   readonly id: string;
@@ -921,6 +922,205 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
       DROP TABLE project_setting_snapshots;
     `,
   },
+  {
+    id: '0008_project_narrative_ontology_release',
+    sql: `
+      CREATE TABLE narrative_ontology_releases (
+        ontology_release_id TEXT PRIMARY KEY NOT NULL,
+        package_id TEXT NOT NULL,
+        version INTEGER NOT NULL CHECK (version >= 1),
+        schema_version INTEGER NOT NULL CHECK (schema_version >= 1),
+        status TEXT NOT NULL CHECK (status = 'published'),
+        content_hash TEXT NOT NULL CHECK (length(content_hash) = 64),
+        published_at TEXT NOT NULL,
+        UNIQUE (package_id, version)
+      );
+
+      CREATE TABLE narrative_ontology_type_definitions (
+        ontology_release_id TEXT NOT NULL
+          REFERENCES narrative_ontology_releases(ontology_release_id),
+        type_id TEXT NOT NULL,
+        base_type_id TEXT,
+        canonical_key TEXT NOT NULL,
+        label TEXT NOT NULL,
+        description TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status = 'published'),
+        PRIMARY KEY (ontology_release_id, type_id),
+        UNIQUE (ontology_release_id, canonical_key),
+        FOREIGN KEY (ontology_release_id, base_type_id)
+          REFERENCES narrative_ontology_type_definitions(ontology_release_id, type_id)
+      );
+
+      CREATE TABLE narrative_ontology_field_definitions (
+        ontology_release_id TEXT NOT NULL,
+        field_id TEXT NOT NULL,
+        owner_type_id TEXT NOT NULL,
+        canonical_key TEXT NOT NULL,
+        label TEXT NOT NULL,
+        description TEXT NOT NULL,
+        value_kind TEXT NOT NULL CHECK (value_kind IN (
+          'boolean', 'decimal', 'entity_ref', 'integer', 'string'
+        )),
+        cardinality TEXT NOT NULL CHECK (cardinality IN ('one', 'many')),
+        required INTEGER NOT NULL CHECK (required IN (0, 1)),
+        status TEXT NOT NULL CHECK (status = 'published'),
+        PRIMARY KEY (ontology_release_id, field_id),
+        UNIQUE (ontology_release_id, owner_type_id, canonical_key),
+        FOREIGN KEY (ontology_release_id, owner_type_id)
+          REFERENCES narrative_ontology_type_definitions(ontology_release_id, type_id)
+      );
+
+      CREATE TABLE narrative_ontology_relation_definitions (
+        ontology_release_id TEXT NOT NULL
+          REFERENCES narrative_ontology_releases(ontology_release_id),
+        relation_id TEXT NOT NULL,
+        canonical_key TEXT NOT NULL,
+        label TEXT NOT NULL,
+        description TEXT NOT NULL,
+        direction TEXT NOT NULL CHECK (direction IN ('directed', 'symmetric')),
+        cardinality TEXT NOT NULL CHECK (cardinality IN (
+          'one_to_one', 'one_to_many', 'many_to_one', 'many_to_many'
+        )),
+        temporal INTEGER NOT NULL CHECK (temporal IN (0, 1)),
+        inverse_relation_id TEXT,
+        conflict_strategy TEXT NOT NULL CHECK (conflict_strategy IN (
+          'allow_conflict_set', 'reject_overlap', 'replace_current'
+        )),
+        status TEXT NOT NULL CHECK (status = 'published'),
+        PRIMARY KEY (ontology_release_id, relation_id),
+        UNIQUE (ontology_release_id, canonical_key),
+        FOREIGN KEY (ontology_release_id, inverse_relation_id)
+          REFERENCES narrative_ontology_relation_definitions(ontology_release_id, relation_id)
+      );
+
+      CREATE TABLE narrative_ontology_relation_domains (
+        ontology_release_id TEXT NOT NULL,
+        relation_id TEXT NOT NULL,
+        type_id TEXT NOT NULL,
+        ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+        PRIMARY KEY (ontology_release_id, relation_id, type_id),
+        UNIQUE (ontology_release_id, relation_id, ordinal),
+        FOREIGN KEY (ontology_release_id, relation_id)
+          REFERENCES narrative_ontology_relation_definitions(ontology_release_id, relation_id),
+        FOREIGN KEY (ontology_release_id, type_id)
+          REFERENCES narrative_ontology_type_definitions(ontology_release_id, type_id)
+      );
+
+      CREATE TABLE narrative_ontology_relation_ranges (
+        ontology_release_id TEXT NOT NULL,
+        relation_id TEXT NOT NULL,
+        type_id TEXT NOT NULL,
+        ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+        PRIMARY KEY (ontology_release_id, relation_id, type_id),
+        UNIQUE (ontology_release_id, relation_id, ordinal),
+        FOREIGN KEY (ontology_release_id, relation_id)
+          REFERENCES narrative_ontology_relation_definitions(ontology_release_id, relation_id),
+        FOREIGN KEY (ontology_release_id, type_id)
+          REFERENCES narrative_ontology_type_definitions(ontology_release_id, type_id)
+      );
+
+      CREATE TABLE narrative_ontology_binding_versions (
+        ontology_binding_version_id TEXT PRIMARY KEY NOT NULL,
+        narrative_project_id TEXT NOT NULL REFERENCES narrative_projects(narrative_project_id),
+        project_id TEXT NOT NULL REFERENCES project_metadata(project_id),
+        version INTEGER NOT NULL CHECK (version >= 1),
+        ontology_release_id TEXT NOT NULL
+          REFERENCES narrative_ontology_releases(ontology_release_id),
+        reason TEXT NOT NULL CHECK (length(reason) BETWEEN 1 AND 500),
+        bound_by TEXT NOT NULL CHECK (bound_by = 'system'),
+        bound_at TEXT NOT NULL,
+        UNIQUE (narrative_project_id, version),
+        UNIQUE (narrative_project_id, ontology_binding_version_id),
+        FOREIGN KEY (project_id, narrative_project_id)
+          REFERENCES narrative_projects(project_id, narrative_project_id)
+      );
+
+      CREATE TABLE narrative_ontology_bindings (
+        narrative_project_id TEXT PRIMARY KEY NOT NULL REFERENCES narrative_projects(narrative_project_id),
+        current_ontology_binding_version_id TEXT NOT NULL UNIQUE,
+        FOREIGN KEY (narrative_project_id, current_ontology_binding_version_id)
+          REFERENCES narrative_ontology_binding_versions(
+            narrative_project_id, ontology_binding_version_id
+          )
+      );
+
+      CREATE TABLE narrative_ontology_audit_log (
+        audit_id TEXT PRIMARY KEY NOT NULL,
+        project_id TEXT NOT NULL REFERENCES project_metadata(project_id),
+        narrative_project_id TEXT NOT NULL REFERENCES narrative_projects(narrative_project_id),
+        ontology_binding_version_id TEXT NOT NULL
+          REFERENCES narrative_ontology_binding_versions(ontology_binding_version_id),
+        event_type TEXT NOT NULL CHECK (event_type = 'OntologyReleaseBound'),
+        occurred_at TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        FOREIGN KEY (project_id, narrative_project_id)
+          REFERENCES narrative_projects(project_id, narrative_project_id)
+      );
+
+      CREATE TABLE narrative_ontology_outbox (
+        event_id TEXT PRIMARY KEY NOT NULL,
+        project_id TEXT NOT NULL REFERENCES project_metadata(project_id),
+        narrative_project_id TEXT NOT NULL REFERENCES narrative_projects(narrative_project_id),
+        ontology_binding_version_id TEXT NOT NULL
+          REFERENCES narrative_ontology_binding_versions(ontology_binding_version_id),
+        event_type TEXT NOT NULL CHECK (event_type = 'OntologyReleaseBound'),
+        occurred_at TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        published_at TEXT,
+        FOREIGN KEY (project_id, narrative_project_id)
+          REFERENCES narrative_projects(project_id, narrative_project_id)
+      );
+
+      CREATE INDEX narrative_ontology_outbox_unpublished_idx
+        ON narrative_ontology_outbox(published_at, occurred_at);
+
+      ${createCoreNarrativeOntologySeedSql()}
+
+      INSERT INTO narrative_ontology_binding_versions (
+        ontology_binding_version_id, narrative_project_id, project_id, version,
+        ontology_release_id, reason, bound_by, bound_at
+      )
+      SELECT
+        narrative_project_id, narrative_project_id, project_id, 1,
+        ontology_version_key,
+        'Existing Story Baseline ontology binding.', 'system', created_at
+      FROM narrative_projects;
+
+      INSERT INTO narrative_ontology_bindings (
+        narrative_project_id, current_ontology_binding_version_id
+      )
+      SELECT narrative_project_id, ontology_binding_version_id
+      FROM narrative_ontology_binding_versions;
+
+      INSERT INTO narrative_ontology_audit_log (
+        audit_id, project_id, narrative_project_id, ontology_binding_version_id,
+        event_type, occurred_at, payload_json
+      )
+      SELECT
+        narrative_project_id || ':ontology-binding:audit', project_id,
+        narrative_project_id, ontology_binding_version_id, 'OntologyReleaseBound', bound_at,
+        json_object(
+          'ontologyBindingVersionId', ontology_binding_version_id,
+          'ontologyReleaseId', ontology_release_id,
+          'version', version
+        )
+      FROM narrative_ontology_binding_versions;
+
+      INSERT INTO narrative_ontology_outbox (
+        event_id, project_id, narrative_project_id, ontology_binding_version_id,
+        event_type, occurred_at, payload_json, published_at
+      )
+      SELECT
+        narrative_project_id || ':ontology-binding:event', project_id,
+        narrative_project_id, ontology_binding_version_id, 'OntologyReleaseBound', bound_at,
+        json_object(
+          'ontologyBindingVersionId', ontology_binding_version_id,
+          'ontologyReleaseId', ontology_release_id,
+          'version', version
+        ), NULL
+      FROM narrative_ontology_binding_versions;
+    `,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -933,6 +1133,7 @@ export const PROJECT_FORMAT_NEUTRAL_NARRATIVE_MIGRATION_ID =
   '0005_project_format_neutral_narrative';
 export const PROJECT_CREATIVE_CLASSIFICATION_MIGRATION_ID = '0006_project_creative_classification';
 export const PROJECT_DELIVERY_CLASSIFICATION_MIGRATION_ID = '0007_project_delivery_classification';
+export const PROJECT_NARRATIVE_ONTOLOGY_MIGRATION_ID = '0008_project_narrative_ontology_release';
 
 export function migrateWorkspaceDatabase(database: Database.Database): void {
   applyMigrations(database, WORKSPACE_MIGRATIONS);

@@ -35,11 +35,15 @@ import {
   createCreativeClassificationErrorResponse,
   createCreativeClassificationGetSnapshotRequest,
   createNarrativeErrorResponse,
+  createNarrativeGetOntologyErrorResponse,
+  createNarrativeGetOntologyRequest,
   createNarrativeGetOverviewRequest,
   createNarrativeInitializeRequest,
   createNarrativeRegisterSourceDocumentRequest,
   createNarrativeRegisterTargetRealizationRequest,
   createNarrativeSetClassificationRequest,
+  NARRATIVE_GET_ONTOLOGY_CHANNEL,
+  NARRATIVE_GET_ONTOLOGY_OPERATION,
   NARRATIVE_GET_OVERVIEW_CHANNEL,
   NARRATIVE_GET_OVERVIEW_OPERATION,
   NARRATIVE_INITIALIZE_CHANNEL,
@@ -73,6 +77,8 @@ import {
   projectListResponseSchema,
   projectOpenRequestSchema,
   projectOpenResponseSchema,
+  narrativeGetOntologyRequestSchema,
+  narrativeGetOntologyResponseSchema,
   narrativeGetOverviewRequestSchema,
   narrativeGetOverviewResponseSchema,
   narrativeInitializeRequestSchema,
@@ -96,6 +102,7 @@ import {
   type ProtocolError,
   type SystemHealthResponse,
   type NarrativeResponse,
+  type NarrativeGetOntologyResponse,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
@@ -373,6 +380,26 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     requestSchema: narrativeGetOverviewRequestSchema,
     responseSchema: narrativeGetOverviewResponseSchema,
   });
+  ipcMain.handle(
+    NARRATIVE_GET_ONTOLOGY_CHANNEL,
+    async (_event, payload: unknown): Promise<NarrativeGetOntologyResponse> => {
+      const requestId = randomUUID();
+      const parsedPayload = narrativeGetOntologyRequestSchema.shape.payload.safeParse(payload);
+      if (!parsedPayload.success) {
+        return createNarrativeGetOntologyErrorResponse(requestId, validationError(requestId));
+      }
+      try {
+        const response = await kernelClient.request(
+          createNarrativeGetOntologyRequest(requestId, parsedPayload.data.projectId),
+        );
+        return narrativeGetOntologyResponseSchema.parse(response);
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(logger, NARRATIVE_GET_ONTOLOGY_OPERATION, protocolError, requestId);
+        return createNarrativeGetOntologyErrorResponse(requestId, protocolError);
+      }
+    },
+  );
   registerNarrativeHandler({
     channel: NARRATIVE_REGISTER_SOURCE_DOCUMENT_CHANNEL,
     createRequest: (requestId, payload) =>
@@ -481,6 +508,7 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     ipcMain.removeHandler(ARTIFACT_SELECT_FILE_CHANNEL);
     ipcMain.removeHandler(ARTIFACT_TRASH_CHANNEL);
     ipcMain.removeHandler(CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_GET_ONTOLOGY_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_GET_OVERVIEW_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_INITIALIZE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_REGISTER_SOURCE_DOCUMENT_CHANNEL);

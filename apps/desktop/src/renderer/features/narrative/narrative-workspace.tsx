@@ -10,6 +10,7 @@ import {
   type NarrativeClassificationSelection,
   type NarrativeClassificationScopeSnapshot,
   type NarrativeMode,
+  type NarrativeOntologySnapshot,
   type NarrativeOverview,
 } from '@narrativeos/contracts';
 
@@ -22,6 +23,7 @@ type Phase = 'error' | 'initializing' | 'loading' | 'ready' | 'registering';
 export function NarrativeWorkspace({ projectId }: NarrativeWorkspaceProps) {
   const [phase, setPhase] = useState<Phase>('loading');
   const [overview, setOverview] = useState<NarrativeOverview | null>(null);
+  const [ontology, setOntology] = useState<NarrativeOntologySnapshot | null>(null);
   const [classification, setClassification] = useState<CreativeClassificationSnapshot | null>(null);
   const [artifacts, setArtifacts] = useState<readonly ArtifactRecord[]>([]);
   const [mode, setMode] = useState<NarrativeMode>('original');
@@ -35,13 +37,15 @@ export function NarrativeWorkspace({ projectId }: NarrativeWorkspaceProps) {
   const load = useCallback(async (): Promise<void> => {
     setPhase('loading');
     try {
-      const [nextOverview, nextArtifacts, nextClassification] = await Promise.all([
+      const [nextOverview, nextOntology, nextArtifacts, nextClassification] = await Promise.all([
         window.narrativeOS.narrative.getOverview(projectId),
+        window.narrativeOS.narrative.getOntology(projectId),
         window.narrativeOS.artifacts.list(projectId, 'active'),
         window.narrativeOS.creativeClassification.getSnapshot(projectId),
       ]);
       const documents = nextArtifacts.filter(isDocumentArtifact);
       setOverview(nextOverview);
+      setOntology(nextOntology);
       setClassification(nextClassification);
       setArtifacts(documents);
       setSelectedArtifactId((current) =>
@@ -74,9 +78,12 @@ export function NarrativeWorkspace({ projectId }: NarrativeWorkspaceProps) {
         projectId,
         title,
       });
-      const nextClassification =
-        await window.narrativeOS.creativeClassification.getSnapshot(projectId);
+      const [nextOntology, nextClassification] = await Promise.all([
+        window.narrativeOS.narrative.getOntology(projectId),
+        window.narrativeOS.creativeClassification.getSnapshot(projectId),
+      ]);
       setOverview(nextOverview);
+      setOntology(nextOntology);
       setClassification(nextClassification);
       setPhase('ready');
     } catch {
@@ -227,9 +234,17 @@ export function NarrativeWorkspace({ projectId }: NarrativeWorkspaceProps) {
           <BookOpen aria-hidden="true" size={18} />
           <div>
             <small>本体锁定</small>
-            <strong>{overview.currentStoryBaseline.ontologyVersionKey}</strong>
+            <strong>
+              {ontology?.state === 'ready'
+                ? ontology.release.ontologyReleaseId
+                : overview.currentStoryBaseline.ontologyVersionKey}
+            </strong>
           </div>
-          <span>{overview.sourceCanons.length} 个 Source Canon</span>
+          <span>
+            {ontology?.state === 'ready'
+              ? `${ontology.release.types.length} 类型 · ${ontology.release.relations.length} 关系`
+              : '等待本体绑定'}
+          </span>
         </article>
       </div>
 

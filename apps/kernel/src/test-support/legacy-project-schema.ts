@@ -1,5 +1,22 @@
 import type Database from 'better-sqlite3';
 
+export function dropNarrativeOntologySchema(database: Database.Database): void {
+  database.exec(`
+    DROP TABLE narrative_ontology_outbox;
+    DROP TABLE narrative_ontology_audit_log;
+    DROP TABLE narrative_ontology_bindings;
+    DROP TABLE narrative_ontology_binding_versions;
+    DROP TABLE narrative_ontology_relation_ranges;
+    DROP TABLE narrative_ontology_relation_domains;
+    DROP TABLE narrative_ontology_relation_definitions;
+    DROP TABLE narrative_ontology_field_definitions;
+    DROP TABLE narrative_ontology_type_definitions;
+    DROP TABLE narrative_ontology_releases;
+    DELETE FROM schema_migrations
+      WHERE migration_id = '0008_project_narrative_ontology_release';
+  `);
+}
+
 export function restoreLegacyProjectSettingsSchema(
   database: Database.Database,
   projectId: string,

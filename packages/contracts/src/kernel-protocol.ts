@@ -25,6 +25,10 @@ import {
   narrativeRegisterTargetRealizationResponseSchema,
 } from './narrative';
 import {
+  narrativeGetOntologyRequestSchema,
+  narrativeGetOntologyResponseSchema,
+} from './narrative-ontology';
+import {
   projectCreateRequestSchema,
   projectCreateResponseSchema,
   projectListRequestSchema,
@@ -45,6 +49,7 @@ export const kernelRequestSchema = z.union([
   artifactRestoreRequestSchema,
   narrativeInitializeRequestSchema,
   narrativeGetOverviewRequestSchema,
+  narrativeGetOntologyRequestSchema,
   narrativeRegisterSourceDocumentRequestSchema,
   narrativeRegisterTargetRealizationRequestSchema,
   creativeClassificationGetSnapshotRequestSchema,
@@ -61,6 +66,7 @@ export const kernelResponseSchema = z.union([
   artifactRestoreResponseSchema,
   narrativeInitializeResponseSchema,
   narrativeGetOverviewResponseSchema,
+  narrativeGetOntologyResponseSchema,
   narrativeRegisterSourceDocumentResponseSchema,
   narrativeRegisterTargetRealizationResponseSchema,
   creativeClassificationGetSnapshotResponseSchema,

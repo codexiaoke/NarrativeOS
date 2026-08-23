@@ -7,6 +7,7 @@ import {
   ARTIFACT_SELECT_FILE_CHANNEL,
   ARTIFACT_TRASH_CHANNEL,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL,
+  NARRATIVE_GET_ONTOLOGY_CHANNEL,
   NARRATIVE_GET_OVERVIEW_CHANNEL,
   NARRATIVE_INITIALIZE_CHANNEL,
   NARRATIVE_REGISTER_SOURCE_DOCUMENT_CHANNEL,
@@ -23,6 +24,8 @@ import {
   artifactTrashResponseSchema,
   creativeClassificationGetSnapshotRequestSchema,
   creativeClassificationGetSnapshotResponseSchema,
+  narrativeGetOntologyRequestSchema,
+  narrativeGetOntologyResponseSchema,
   narrativeGetOverviewRequestSchema,
   narrativeGetOverviewResponseSchema,
   narrativeInitializeRequestSchema,
@@ -49,6 +52,7 @@ import {
   type CreativeClassificationSnapshot,
   type FileGrant,
   type NarrativeInitializeRequest,
+  type NarrativeOntologySnapshot,
   type NarrativeOverview,
   type NarrativeRegisterSourceDocumentRequest,
   type NarrativeRegisterTargetRealizationRequest,
@@ -72,6 +76,7 @@ export interface NarrativeOSBridge {
     getSnapshot(projectId: string): Promise<CreativeClassificationSnapshot>;
   };
   readonly narrative: {
+    getOntology(projectId: string): Promise<NarrativeOntologySnapshot>;
     getOverview(projectId: string): Promise<NarrativeOverview | null>;
     initialize(input: NarrativeInitializeRequest['payload']): Promise<NarrativeOverview>;
     registerSourceDocument(
@@ -177,6 +182,16 @@ const bridge: NarrativeOSBridge = Object.freeze({
     },
   }),
   narrative: Object.freeze({
+    getOntology: async (projectId: string): Promise<NarrativeOntologySnapshot> => {
+      const payload = narrativeGetOntologyRequestSchema.shape.payload.parse({ projectId });
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_GET_ONTOLOGY_CHANNEL,
+        payload,
+      );
+      const response = narrativeGetOntologyResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
     getOverview: async (projectId: string): Promise<NarrativeOverview | null> => {
       const payload = narrativeGetOverviewRequestSchema.shape.payload.parse({ projectId });
       const rawResponse: unknown = await ipcRenderer.invoke(

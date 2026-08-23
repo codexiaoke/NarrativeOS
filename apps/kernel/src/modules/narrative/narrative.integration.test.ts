@@ -8,6 +8,7 @@ import {
   CORE_CREATIVE_VOCABULARY_RELEASE_ID,
   createArtifactTrashRequest,
   createCreativeClassificationGetSnapshotRequest,
+  createNarrativeGetOntologyRequest,
   createNarrativeGetOverviewRequest,
   createNarrativeInitializeRequest,
   createNarrativeRegisterSourceDocumentRequest,
@@ -22,6 +23,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createKernelService, type KernelService } from '../../kernel-service';
 import {
   dropCreativeClassificationSchema,
+  dropNarrativeOntologySchema,
   restoreLegacyProjectSettingsSchema,
 } from '../../test-support/legacy-project-schema';
 
@@ -47,6 +49,28 @@ afterEach(async () => {
 describe('format-neutral Narrative persistence', () => {
   it('initializes an original Narrative and registers an immutable target realization', async () => {
     const { projectId, service, workspaceRoot } = await createProjectService('原创故事');
+    await expect(
+      service.handle(createNarrativeGetOntologyRequest(randomUUID(), projectId)),
+    ).resolves.toMatchObject({
+      ok: true,
+      result: { projectId, state: 'not_initialized' },
+    });
+    const uninitializedDatabase = new Database(projectDatabasePath(workspaceRoot, projectId), {
+      readonly: true,
+    });
+    try {
+      expect(
+        uninitializedDatabase
+          .prepare(
+            `SELECT
+              (SELECT count(*) FROM narrative_ontology_releases) AS releases,
+              (SELECT count(*) FROM narrative_ontology_bindings) AS bindings`,
+          )
+          .get(),
+      ).toEqual({ bindings: 0, releases: 1 });
+    } finally {
+      uninitializedDatabase.close();
+    }
     const idempotencyKey = randomUUID();
     const initializePayload = {
       idempotencyKey,
@@ -77,6 +101,38 @@ describe('format-neutral Narrative persistence', () => {
       throw new Error('Narrative initialization did not succeed.');
     }
     expect(replayed).toMatchObject({ ok: true, result: initialized.result });
+    const ontology = await service.handle(
+      createNarrativeGetOntologyRequest(randomUUID(), projectId),
+    );
+    expect(ontology).toMatchObject({
+      ok: true,
+      operation: 'narrative.getOntology',
+      result: {
+        binding: {
+          narrativeProjectId: initialized.result.narrativeProjectId,
+          ontologyReleaseId: 'core:narrative:v1',
+          projectId,
+          version: 1,
+        },
+        projectId,
+        release: {
+          ontologyReleaseId: 'core:narrative:v1',
+          packageId: 'core:narrative',
+          status: 'published',
+        },
+        state: 'ready',
+      },
+    });
+    if (ontology?.ok !== true || ontology.operation !== 'narrative.getOntology') {
+      throw new Error('Narrative Ontology query did not succeed.');
+    }
+    if (ontology.result.state !== 'ready') {
+      throw new Error('Narrative Ontology was not bound.');
+    }
+    expect(ontology.result.release.types.length).toBeGreaterThanOrEqual(10);
+    expect(ontology.result.release.fields.length).toBeGreaterThanOrEqual(10);
+    expect(ontology.result.release.relations.length).toBeGreaterThanOrEqual(10);
+    expect(JSON.stringify(ontology)).not.toContain(workspaceRoot);
 
     const sourcePath = path.join(workspaceRoot, 'draft.md');
     await writeFile(sourcePath, '# 第一幕\n风暴逼近。\n', 'utf8');
@@ -142,6 +198,12 @@ describe('format-neutral Narrative persistence', () => {
       ok: true,
       result: { realizations: [{ artifact: { artifactId } }], sources: [] },
     });
+    await expect(
+      restarted.handle(createNarrativeGetOntologyRequest(randomUUID(), projectId)),
+    ).resolves.toMatchObject({
+      ok: true,
+      result: { binding: { version: 1 }, state: 'ready' },
+    });
     const database = new Database(projectDatabasePath(workspaceRoot, projectId), {
       readonly: true,
     });
@@ -152,10 +214,20 @@ describe('format-neutral Narrative persistence', () => {
             `SELECT
               (SELECT count(*) FROM narrative_commands) AS commands,
               (SELECT count(*) FROM narrative_audit_log) AS audits,
-              (SELECT count(*) FROM narrative_outbox) AS outboxEvents`,
+              (SELECT count(*) FROM narrative_outbox) AS outboxEvents,
+              (SELECT count(*) FROM narrative_ontology_binding_versions) AS ontologyBindings,
+              (SELECT count(*) FROM narrative_ontology_audit_log) AS ontologyAudits,
+              (SELECT count(*) FROM narrative_ontology_outbox) AS ontologyOutboxEvents`,
           )
           .get(),
-      ).toEqual({ audits: 2, commands: 2, outboxEvents: 2 });
+      ).toEqual({
+        audits: 2,
+        commands: 2,
+        ontologyAudits: 1,
+        ontologyBindings: 1,
+        ontologyOutboxEvents: 1,
+        outboxEvents: 2,
+      });
     } finally {
       database.close();
     }
@@ -255,6 +327,7 @@ describe('format-neutral Narrative persistence', () => {
 
     const database = new Database(projectDatabasePath(workspaceRoot, projectId));
     try {
+      dropNarrativeOntologySchema(database);
       restoreLegacyProjectSettingsSchema(database, projectId, 'story-video');
       dropCreativeClassificationSchema(database);
       database.exec(`
@@ -527,6 +600,111 @@ describe('format-neutral Narrative persistence', () => {
     await service.close();
   });
 
+  it('migrates a version 7 Narrative to a project-bound Ontology release with a backup', async () => {
+    const { projectId, service, workspaceRoot } = await createProjectService('七版本体项目');
+    await service.handle(
+      createNarrativeInitializeRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        logline: '旧故事基线获得显式的版本化本体绑定。',
+        mode: 'original',
+        projectId,
+        title: '本体迁移',
+      }),
+    );
+    await service.close();
+
+    const database = new Database(projectDatabasePath(workspaceRoot, projectId));
+    try {
+      dropNarrativeOntologySchema(database);
+    } finally {
+      database.close();
+    }
+
+    const restarted = await createKernelService({ logger, workspaceRoot });
+    await expect(
+      restarted.handle(createNarrativeGetOntologyRequest(randomUUID(), projectId)),
+    ).resolves.toMatchObject({
+      ok: true,
+      result: {
+        binding: {
+          ontologyReleaseId: 'core:narrative:v1',
+          reason: 'Existing Story Baseline ontology binding.',
+          version: 1,
+        },
+        release: { ontologyReleaseId: 'core:narrative:v1' },
+        state: 'ready',
+      },
+    });
+    await restarted.close();
+
+    const backupManifest = JSON.parse(
+      await readFile(
+        path.join(
+          workspaceRoot,
+          'backups',
+          'migrations',
+          'projects',
+          projectId,
+          'before-0008_project_narrative_ontology_release',
+          'backup-manifest.json',
+        ),
+        'utf8',
+      ),
+    ) as {
+      readonly beforeMigrationId: string;
+      readonly sourceDatabaseMigrations: readonly string[];
+    };
+    expect(backupManifest).toEqual(
+      expect.objectContaining({
+        beforeMigrationId: '0008_project_narrative_ontology_release',
+        sourceDatabaseMigrations: [
+          '0001_project_metadata',
+          '0002_project_setting_snapshots',
+          '0003_project_setting_snapshot_ownership',
+          '0004_project_artifact_store',
+          '0005_project_format_neutral_narrative',
+          '0006_project_creative_classification',
+          '0007_project_delivery_classification',
+        ],
+      }),
+    );
+  });
+
+  it('rejects a tampered immutable Ontology release', async () => {
+    const { projectId, service, workspaceRoot } = await createProjectService('本体完整性项目');
+    await service.handle(
+      createNarrativeInitializeRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        logline: '本体内容变更必须发布新版本，不能静默覆写。',
+        mode: 'original',
+        projectId,
+        title: '完整性检查',
+      }),
+    );
+    await service.close();
+
+    const database = new Database(projectDatabasePath(workspaceRoot, projectId));
+    try {
+      database
+        .prepare(
+          `UPDATE narrative_ontology_type_definitions SET label = ?
+          WHERE ontology_release_id = 'core:narrative:v1' AND type_id = 'nos.core.character'`,
+        )
+        .run('被静默修改的角色');
+    } finally {
+      database.close();
+    }
+
+    const restarted = await createKernelService({ logger, workspaceRoot });
+    await expect(
+      restarted.handle(createNarrativeGetOntologyRequest(randomUUID(), projectId)),
+    ).resolves.toMatchObject({
+      error: { code: 'DEPENDENCY_ERROR', message: expect.stringMatching(/integrity/u) },
+      ok: false,
+    });
+    await restarted.close();
+  });
+
   it('migrates a version 5 project without reinterpreting its legacy Content Form', async () => {
     const { projectId, service, workspaceRoot } = await createProjectService('五版分类项目');
     await service.handle(
@@ -542,6 +720,7 @@ describe('format-neutral Narrative persistence', () => {
 
     const database = new Database(projectDatabasePath(workspaceRoot, projectId));
     try {
+      dropNarrativeOntologySchema(database);
       restoreLegacyProjectSettingsSchema(database, projectId, 'story-video');
       dropCreativeClassificationSchema(database);
       database

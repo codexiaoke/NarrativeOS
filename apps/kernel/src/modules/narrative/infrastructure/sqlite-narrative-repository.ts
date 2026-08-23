@@ -2,13 +2,18 @@ import path from 'node:path';
 
 import {
   CORE_CREATIVE_VOCABULARY_RELEASE_ID,
+  CORE_NARRATIVE_ONTOLOGY_RELEASE_ID,
   creativeVocabularyReleaseSchema,
+  narrativeOntologyReleaseSchema,
+  narrativeOntologySnapshotSchema,
   narrativeClassificationVersionSchema,
   narrativeOverviewSchema,
   type CreativeVocabularyRelease,
   type NarrativeClassificationScopeSnapshot,
   type NarrativeClassificationVersion,
   type NarrativeOverview,
+  type NarrativeOntologyRelease,
+  type NarrativeOntologySnapshot,
 } from '@narrativeos/contracts';
 import Database from 'better-sqlite3';
 
@@ -22,7 +27,6 @@ import type {
   SetNarrativeClassificationWrite,
 } from '../application/ports';
 import {
-  CORE_NARRATIVE_ONTOLOGY_VERSION,
   NarrativeError,
   type NarrativeCommandReceipt,
   type NarrativeMode,
@@ -32,6 +36,11 @@ import {
   assertValidTaxonomy,
   creativeVocabularyTermsContentHash,
 } from '../../../platform/creative-classification/core-vocabulary';
+import {
+  assertValidOntologyDefinitions,
+  createCoreNarrativeOntologyRelease,
+  narrativeOntologyContentHash,
+} from '../../../platform/narrative-ontology/core-ontology';
 
 interface OverviewRow {
   readonly baselineCanonScopeId: string;
@@ -96,6 +105,63 @@ interface VocabularyReleaseRow {
   readonly status: string;
   readonly version: number;
   readonly vocabularyReleaseId: string;
+}
+
+interface OntologyReleaseRow {
+  readonly contentHash: string;
+  readonly ontologyReleaseId: string;
+  readonly packageId: string;
+  readonly publishedAt: string;
+  readonly schemaVersion: number;
+  readonly status: string;
+  readonly version: number;
+}
+
+interface OntologyTypeRow {
+  readonly baseTypeId: string | null;
+  readonly canonicalKey: string;
+  readonly description: string;
+  readonly label: string;
+  readonly status: string;
+  readonly typeId: string;
+}
+
+interface OntologyFieldRow {
+  readonly canonicalKey: string;
+  readonly cardinality: string;
+  readonly description: string;
+  readonly fieldId: string;
+  readonly label: string;
+  readonly ownerTypeId: string;
+  readonly required: number;
+  readonly status: string;
+  readonly valueKind: string;
+}
+
+interface OntologyRelationRow {
+  readonly canonicalKey: string;
+  readonly cardinality: string;
+  readonly conflictStrategy: string;
+  readonly description: string;
+  readonly direction: string;
+  readonly inverseRelationId: string | null;
+  readonly label: string;
+  readonly relationId: string;
+  readonly status: string;
+  readonly temporal: number;
+}
+
+interface OntologyBindingRow {
+  readonly boundAt: string;
+  readonly boundBy: string;
+  readonly narrativeOntologyVersionKey: string;
+  readonly narrativeProjectId: string;
+  readonly ontologyBindingVersionId: string;
+  readonly ontologyReleaseId: string;
+  readonly projectId: string;
+  readonly reason: string;
+  readonly storyBaselineOntologyVersionKey: string;
+  readonly version: number;
 }
 
 interface VocabularyTermRow {
@@ -182,7 +248,7 @@ class SqliteNarrativeRepository implements NarrativeRepository {
     database.pragma('synchronous = NORMAL');
     const migration = database
       .prepare('SELECT 1 AS present FROM schema_migrations WHERE migration_id = ?')
-      .get('0006_project_creative_classification');
+      .get('0008_project_narrative_ontology_release');
     if (migration === undefined) {
       database.close();
       throw new NarrativeError('DEPENDENCY_ERROR', 'Narrative storage is not initialized.');
@@ -228,6 +294,60 @@ class SqliteNarrativeRepository implements NarrativeRepository {
 
   public async getOverview(): Promise<NarrativeOverview | null> {
     return this.#readOverview();
+  }
+
+  public async getOntologySnapshot(): Promise<NarrativeOntologySnapshot> {
+    if (this.#readOverviewRow() === undefined) {
+      return narrativeOntologySnapshotSchema.parse({
+        projectId: this.#projectId,
+        state: 'not_initialized',
+      });
+    }
+    const binding = this.#database
+      .prepare(
+        `SELECT
+          v.ontology_binding_version_id AS ontologyBindingVersionId,
+          v.narrative_project_id AS narrativeProjectId, v.project_id AS projectId,
+          v.version, v.ontology_release_id AS ontologyReleaseId, v.reason,
+          v.bound_by AS boundBy, v.bound_at AS boundAt,
+          n.ontology_version_key AS narrativeOntologyVersionKey,
+          baseline.ontology_version_key AS storyBaselineOntologyVersionKey
+        FROM narrative_ontology_bindings current
+        JOIN narrative_ontology_binding_versions v
+          ON v.ontology_binding_version_id = current.current_ontology_binding_version_id
+          AND v.narrative_project_id = current.narrative_project_id
+        JOIN narrative_projects n ON n.narrative_project_id = current.narrative_project_id
+        JOIN story_baselines baseline ON baseline.story_baseline_id = n.current_story_baseline_id
+        WHERE n.project_id = ?`,
+      )
+      .get(this.#projectId) as OntologyBindingRow | undefined;
+    if (binding === undefined) {
+      throw new NarrativeError('DEPENDENCY_ERROR', 'Narrative Ontology binding is missing.');
+    }
+    if (
+      binding.ontologyReleaseId !== binding.narrativeOntologyVersionKey ||
+      binding.ontologyReleaseId !== binding.storyBaselineOntologyVersionKey
+    ) {
+      throw new NarrativeError(
+        'DEPENDENCY_ERROR',
+        'Narrative Ontology binding does not match the current Story Baseline.',
+      );
+    }
+    return narrativeOntologySnapshotSchema.parse({
+      binding: {
+        boundAt: binding.boundAt,
+        boundBy: binding.boundBy,
+        narrativeProjectId: binding.narrativeProjectId,
+        ontologyBindingVersionId: binding.ontologyBindingVersionId,
+        ontologyReleaseId: binding.ontologyReleaseId,
+        projectId: binding.projectId,
+        reason: binding.reason,
+        version: binding.version,
+      },
+      projectId: this.#projectId,
+      release: this.#readOntologyRelease(binding.ontologyReleaseId),
+      state: 'ready',
+    });
   }
 
   public async getVocabularyRelease(): Promise<CreativeVocabularyRelease> {
@@ -369,7 +489,7 @@ class SqliteNarrativeRepository implements NarrativeRepository {
           input.storyDesignVersionId,
           input.storyBaselineId,
           input.mainBranchId,
-          CORE_NARRATIVE_ONTOLOGY_VERSION,
+          CORE_NARRATIVE_ONTOLOGY_RELEASE_ID,
           input.createdAt,
         );
       this.#database
@@ -406,9 +526,10 @@ class SqliteNarrativeRepository implements NarrativeRepository {
           input.targetCanonScopeId,
           input.storyDesignVersionId,
           input.mainBranchId,
-          CORE_NARRATIVE_ONTOLOGY_VERSION,
+          CORE_NARRATIVE_ONTOLOGY_RELEASE_ID,
           input.createdAt,
         );
+      this.#insertOntologyBinding(input);
       this.#insertReceipt(
         input.idempotencyKey,
         input.narrativeProjectId,
@@ -905,6 +1026,104 @@ class SqliteNarrativeRepository implements NarrativeRepository {
     );
   }
 
+  #readOntologyRelease(ontologyReleaseId: string): NarrativeOntologyRelease {
+    if (ontologyReleaseId !== CORE_NARRATIVE_ONTOLOGY_RELEASE_ID) {
+      throw new NarrativeError('DEPENDENCY_ERROR', 'Narrative Ontology release is unsupported.');
+    }
+    const release = this.#database
+      .prepare(
+        `SELECT ontology_release_id AS ontologyReleaseId, package_id AS packageId,
+          version, schema_version AS schemaVersion, status, content_hash AS contentHash,
+          published_at AS publishedAt
+        FROM narrative_ontology_releases WHERE ontology_release_id = ?`,
+      )
+      .get(ontologyReleaseId) as OntologyReleaseRow | undefined;
+    if (release === undefined) {
+      throw new NarrativeError('DEPENDENCY_ERROR', 'Narrative Ontology release is missing.');
+    }
+    const types = this.#database
+      .prepare(
+        `SELECT type_id AS typeId, base_type_id AS baseTypeId,
+          canonical_key AS canonicalKey, label, description, status
+        FROM narrative_ontology_type_definitions
+        WHERE ontology_release_id = ? ORDER BY type_id`,
+      )
+      .all(ontologyReleaseId) as readonly OntologyTypeRow[];
+    const fields = this.#database
+      .prepare(
+        `SELECT field_id AS fieldId, owner_type_id AS ownerTypeId,
+          canonical_key AS canonicalKey, label, description, value_kind AS valueKind,
+          cardinality, required, status
+        FROM narrative_ontology_field_definitions
+        WHERE ontology_release_id = ? ORDER BY field_id`,
+      )
+      .all(ontologyReleaseId) as readonly OntologyFieldRow[];
+    const relations = this.#database
+      .prepare(
+        `SELECT relation_id AS relationId, canonical_key AS canonicalKey,
+          label, description, direction, cardinality, temporal,
+          inverse_relation_id AS inverseRelationId,
+          conflict_strategy AS conflictStrategy, status
+        FROM narrative_ontology_relation_definitions
+        WHERE ontology_release_id = ? ORDER BY relation_id`,
+      )
+      .all(ontologyReleaseId) as readonly OntologyRelationRow[];
+    const domains = this.#database
+      .prepare(
+        `SELECT relation_id AS relationId, type_id AS typeId
+        FROM narrative_ontology_relation_domains
+        WHERE ontology_release_id = ? ORDER BY relation_id, ordinal`,
+      )
+      .all(ontologyReleaseId) as readonly {
+      readonly relationId: string;
+      readonly typeId: string;
+    }[];
+    const ranges = this.#database
+      .prepare(
+        `SELECT relation_id AS relationId, type_id AS typeId
+        FROM narrative_ontology_relation_ranges
+        WHERE ontology_release_id = ? ORDER BY relation_id, ordinal`,
+      )
+      .all(ontologyReleaseId) as readonly {
+      readonly relationId: string;
+      readonly typeId: string;
+    }[];
+    const ontology = narrativeOntologyReleaseSchema.parse({
+      ...release,
+      fields: fields.map((field) => ({ ...field, required: field.required === 1 })),
+      relations: relations.map((relation) => ({
+        ...relation,
+        domainTypeIds: domains
+          .filter((domain) => domain.relationId === relation.relationId)
+          .map((domain) => domain.typeId),
+        rangeTypeIds: ranges
+          .filter((range) => range.relationId === relation.relationId)
+          .map((range) => range.typeId),
+        temporal: relation.temporal === 1,
+      })),
+      types,
+    });
+    try {
+      assertValidOntologyDefinitions(ontology);
+    } catch (error) {
+      throw new NarrativeError(
+        'DEPENDENCY_ERROR',
+        'Narrative Ontology definitions are invalid.',
+        false,
+        { cause: error },
+      );
+    }
+    const actualHash = narrativeOntologyContentHash(ontology);
+    const expectedHash = createCoreNarrativeOntologyRelease().contentHash;
+    if (actualHash !== release.contentHash || actualHash !== expectedHash) {
+      throw new NarrativeError(
+        'DEPENDENCY_ERROR',
+        'Narrative Ontology release integrity check failed.',
+      );
+    }
+    return ontology;
+  }
+
   #assertProject(projectId: string): void {
     if (projectId !== this.#projectId)
       throw new NarrativeError('NOT_FOUND', 'Project was not found.');
@@ -1061,6 +1280,66 @@ class SqliteNarrativeRepository implements NarrativeRepository {
         VALUES (?, ?, ?, ?, ?)`,
       )
       .run(idempotencyKey, narrativeProjectId, operation, intentFingerprint, createdAt);
+  }
+
+  #insertOntologyBinding(input: InitializeNarrativeWrite): void {
+    this.#database
+      .prepare(
+        `INSERT INTO narrative_ontology_binding_versions (
+          ontology_binding_version_id, narrative_project_id, project_id, version,
+          ontology_release_id, reason, bound_by, bound_at
+        ) VALUES (?, ?, ?, 1, ?, ?, 'system', ?)`,
+      )
+      .run(
+        input.ontologyBindingVersionId,
+        input.narrativeProjectId,
+        input.projectId,
+        CORE_NARRATIVE_ONTOLOGY_RELEASE_ID,
+        'Initial Narrative ontology binding.',
+        input.createdAt,
+      );
+    this.#database
+      .prepare(
+        `INSERT INTO narrative_ontology_bindings (
+          narrative_project_id, current_ontology_binding_version_id
+        ) VALUES (?, ?)`,
+      )
+      .run(input.narrativeProjectId, input.ontologyBindingVersionId);
+    const payloadJson = JSON.stringify({
+      ontologyBindingVersionId: input.ontologyBindingVersionId,
+      ontologyReleaseId: CORE_NARRATIVE_ONTOLOGY_RELEASE_ID,
+      version: 1,
+    });
+    this.#database
+      .prepare(
+        `INSERT INTO narrative_ontology_audit_log (
+          audit_id, project_id, narrative_project_id, ontology_binding_version_id,
+          event_type, occurred_at, payload_json
+        ) VALUES (?, ?, ?, ?, 'OntologyReleaseBound', ?, ?)`,
+      )
+      .run(
+        input.ontologyAuditId,
+        input.projectId,
+        input.narrativeProjectId,
+        input.ontologyBindingVersionId,
+        input.createdAt,
+        payloadJson,
+      );
+    this.#database
+      .prepare(
+        `INSERT INTO narrative_ontology_outbox (
+          event_id, project_id, narrative_project_id, ontology_binding_version_id,
+          event_type, occurred_at, payload_json, published_at
+        ) VALUES (?, ?, ?, ?, 'OntologyReleaseBound', ?, ?, NULL)`,
+      )
+      .run(
+        input.ontologyEventId,
+        input.projectId,
+        input.narrativeProjectId,
+        input.ontologyBindingVersionId,
+        input.createdAt,
+        payloadJson,
+      );
   }
 
   #insertEvent(
