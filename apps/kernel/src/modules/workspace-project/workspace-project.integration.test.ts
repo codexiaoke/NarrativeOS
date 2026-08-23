@@ -1,0 +1,132 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import Database from 'better-sqlite3';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { createWorkspaceProjectService } from '.';
+import type { ProjectRecord, WorkspaceProjectError } from './domain/project';
+import { FilesystemProjectPackageStore } from './infrastructure/filesystem-project-package-store';
+
+const cleanupPaths: string[] = [];
+const logger = {
+  error: () => undefined,
+  info: () => undefined,
+};
+
+afterEach(async () => {
+  for (const cleanupPath of cleanupPaths.splice(0)) {
+    await rm(cleanupPath, { force: true, recursive: true });
+  }
+});
+
+describe('Workspace/Project persistence', () => {
+  it('creates a complete package and preserves it across service restarts', async () => {
+    const workspaceRoot = await createTemporaryWorkspace();
+    const idempotencyKey = randomUUID();
+    const service = await createWorkspaceProjectService({ logger, workspaceRoot });
+
+    const created = await service.createProject({ idempotencyKey, name: '  星海计划  ' });
+    const duplicate = await service.createProject({ idempotencyKey, name: '星海计划' });
+
+    expect(duplicate).toEqual(created);
+    expect(created.name).toBe('星海计划');
+    const packagePath = path.join(workspaceRoot, 'projects', `${created.projectId}.nosproj`);
+    await expect(stat(path.join(packagePath, 'project.sqlite'))).resolves.toBeDefined();
+    await expect(
+      stat(path.join(packagePath, 'artifacts', 'objects', 'sha256')),
+    ).resolves.toBeDefined();
+    await expect(stat(path.join(packagePath, 'artifacts', 'staging'))).resolves.toBeDefined();
+    await expect(stat(path.join(packagePath, 'indexes'))).resolves.toBeDefined();
+    const manifest = JSON.parse(
+      await readFile(path.join(packagePath, 'manifest.json'), 'utf8'),
+    ) as {
+      readonly projectId: string;
+    };
+    expect(manifest.projectId).toBe(created.projectId);
+
+    await service.close();
+    const restarted = await createWorkspaceProjectService({ logger, workspaceRoot });
+    await expect(restarted.listProjects(50)).resolves.toEqual([created]);
+    await expect(restarted.openProject(created.projectId)).resolves.toEqual(created);
+    await restarted.close();
+
+    const database = new Database(path.join(workspaceRoot, 'workspace.sqlite'), { readonly: true });
+    try {
+      const workspaceCount = database.prepare('SELECT count(*) AS count FROM workspaces').get() as {
+        readonly count: number;
+      };
+      const project = database
+        .prepare('SELECT state, relative_path AS relativePath FROM projects WHERE project_id = ?')
+        .get(created.projectId) as { readonly relativePath: string; readonly state: string };
+      expect(workspaceCount.count).toBe(1);
+      expect(project).toEqual({
+        relativePath: `projects/${created.projectId}.nosproj`,
+        state: 'active',
+      });
+    } finally {
+      database.close();
+    }
+  });
+
+  it('rejects a reused idempotency key when the normalized intent differs', async () => {
+    const workspaceRoot = await createTemporaryWorkspace();
+    const idempotencyKey = randomUUID();
+    const service = await createWorkspaceProjectService({ logger, workspaceRoot });
+    await service.createProject({ idempotencyKey, name: '项目甲' });
+
+    await expect(service.createProject({ idempotencyKey, name: '项目乙' })).rejects.toMatchObject({
+      code: 'CONFLICT',
+    } satisfies Partial<WorkspaceProjectError>);
+    await service.close();
+  });
+
+  it('hides a failed package and recovers it with the same request', async () => {
+    const workspaceRoot = await createTemporaryWorkspace();
+    const service = await createWorkspaceProjectService({ logger, workspaceRoot });
+    const projectsPath = path.join(workspaceRoot, 'projects');
+    await writeFile(projectsPath, 'blocks the projects directory', 'utf8');
+    const idempotencyKey = randomUUID();
+
+    await expect(service.createProject({ idempotencyKey, name: '恢复测试' })).rejects.toMatchObject(
+      {
+        code: 'DEPENDENCY_ERROR',
+      } satisfies Partial<WorkspaceProjectError>,
+    );
+    await expect(service.listProjects(50)).resolves.toEqual([]);
+
+    await unlink(projectsPath);
+    const recovered = await service.createProject({ idempotencyKey, name: '恢复测试' });
+    await expect(service.listProjects(50)).resolves.toEqual([recovered]);
+    await service.close();
+  });
+
+  it('rejects a project registry path that escapes the trusted workspace root', async () => {
+    const workspaceRoot = await createTemporaryWorkspace();
+    const projectId = randomUUID();
+    const store = new FilesystemProjectPackageStore(workspaceRoot);
+    const forged: ProjectRecord = {
+      createdAt: new Date().toISOString(),
+      failureCode: null,
+      formatVersion: 1,
+      idempotencyKey: randomUUID(),
+      intentName: '伪造项目',
+      name: '伪造项目',
+      projectId,
+      relativePath: '../../outside.nosproj',
+      state: 'creating',
+      updatedAt: new Date().toISOString(),
+      workspaceId: randomUUID(),
+    };
+
+    await expect(store.ensurePackage(forged)).rejects.toThrow('invalid relative path');
+  });
+});
+
+async function createTemporaryWorkspace(): Promise<string> {
+  const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-workspace-'));
+  cleanupPaths.push(workspaceRoot);
+  return workspaceRoot;
+}
