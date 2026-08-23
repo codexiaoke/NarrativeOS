@@ -50,6 +50,16 @@
 - Renderer 只通过具名 Preload 能力调用 Kernel Command/Query；
 - 已提交 migration 不修改，新 Schema 使用严格递增 migration 与项目外备份。
 
+### 上游设计就绪检查
+
+- [x] 用户概念已拆成 Delivery Content Form、Narrative Story Era / World Mode / Genre / Setting / Tone、Visual Medium 等正交维度，没有建立混合枚举；
+- [x] 事实所有者分别为 Workspace & Project、Narrative、Production Visual Development；本切片只写 Narrative 所有的版本；
+- [x] 核心 Term 使用 namespaced 稳定 `termId`，正式版本锁定不可变 Vocabulary Release；
+- [x] Source Canon、Target Canon 和未来 Visual Current 需要隔离；当前以 CanonScope 分别绑定；
+- [x] `contentType` 保持七个旧值，通过只读兼容映射接入，旧项目由新 migration + 项目外备份升级；
+- [x] Prompt、AI、记忆、媒体生产与下游资产影响由 ChangeSet / ImpactAssessment 显式记录，不自动写事实；
+- [x] 重大多上下文决策已由 ADR-0014 接受，本实现先由 TASK-0026 限定垂直切片。
+
 ## 7. Acceptance criteria
 
 - [ ] 旧七种 `ProjectContentType` 一对一映射到 `nos.delivery.form.*`，`dynamic-comic` 不产生 Visual Medium、Era、Genre 或 Setting；
