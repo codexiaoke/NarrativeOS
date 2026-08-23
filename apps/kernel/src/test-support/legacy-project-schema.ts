@@ -86,6 +86,7 @@ export function dropDirectingKnowledgeBindingSchema(database: Database.Database)
 }
 
 export function dropDirectingPlansSchema(database: Database.Database): void {
+  dropShotContractsSchema(database);
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'production_directing_plan_identities'",
@@ -105,6 +106,35 @@ export function dropDirectingPlansSchema(database: Database.Database): void {
     DROP TABLE production_directing_plan_versions;
     DROP TABLE production_directing_plan_identities;
     DELETE FROM schema_migrations WHERE migration_id = '0017_project_directing_plans';
+  `);
+}
+
+export function dropShotContractsSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'production_shots'",
+    )
+    .get();
+  if (present === undefined) return;
+  database.exec(`
+    DROP TABLE production_shot_outbox;
+    DROP TABLE production_shot_audit_log;
+    DROP TABLE production_shot_commands;
+    DROP TABLE production_shot_impact_items;
+    DROP TABLE production_shot_impact_assessments;
+    DROP TABLE production_shot_change_fields;
+    DROP TABLE production_shot_change_sets;
+    DROP TABLE production_shot_sequence_items;
+    DROP TABLE production_shot_sequence_versions;
+    DROP TABLE production_shot_sequences;
+    DROP TABLE production_shot_lineage;
+    DROP TABLE production_shot_plan_concept_refs;
+    DROP TABLE production_shot_plan_subject_refs;
+    DROP TABLE production_shot_plan_anchor_refs;
+    DROP TABLE production_shot_plan_dependencies;
+    DROP TABLE production_shot_plan_versions;
+    DROP TABLE production_shots;
+    DELETE FROM schema_migrations WHERE migration_id = '0018_project_shot_contracts';
   `);
 }
 

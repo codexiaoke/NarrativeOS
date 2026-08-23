@@ -16,6 +16,7 @@ import {
   WORKSPACE_DIRECTING_KNOWLEDGE_MIGRATION_SQL,
 } from './directing-knowledge-migration';
 import { DIRECTING_PLANS_MIGRATION_SQL } from './directing-plans-migration';
+import { SHOT_CONTRACTS_MIGRATION_SQL } from './shot-contracts-migration';
 
 interface SqlMigration {
   readonly id: string;
@@ -1173,6 +1174,10 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0017_project_directing_plans',
     sql: DIRECTING_PLANS_MIGRATION_SQL,
   },
+  {
+    id: '0018_project_shot_contracts',
+    sql: SHOT_CONTRACTS_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -1198,6 +1203,7 @@ export const PROJECT_VISUAL_CLASSIFICATION_MIGRATION_ID = '0014_project_visual_c
 export const PROJECT_VISUAL_BIBLE_MIGRATION_ID = '0015_project_visual_bible';
 export const PROJECT_DIRECTING_KNOWLEDGE_MIGRATION_ID = '0016_project_directing_knowledge';
 export const PROJECT_DIRECTING_PLANS_MIGRATION_ID = '0017_project_directing_plans';
+export const PROJECT_SHOT_CONTRACTS_MIGRATION_ID = '0018_project_shot_contracts';
 
 export function migrateWorkspaceDatabase(database: Database.Database): void {
   applyMigrations(database, WORKSPACE_MIGRATIONS);

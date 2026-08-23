@@ -9,12 +9,14 @@ import type { DeliveryBriefService } from '../workspace-project';
 import type { DirectingKnowledgeBindingService } from '../workspace-project';
 import type { DirectingKnowledgeLibraryService } from '../library';
 import { DirectingPlansService } from './directing/application/directing-plans-service';
+import { ShotContractsService } from './storyboard/application/shot-contracts-service';
 import type { ProjectScopeResolver } from './visual-development/application/ports';
 import { VisualClassificationService } from './visual-development/application/visual-classification-service';
 import { VisualBibleService } from './visual-development/application/visual-bible-service';
 
 export { ProductionVisualError } from './visual-development/domain/visual-classification';
 export { ProductionDirectingError } from './directing/domain/directing-plans';
+export { ProductionShotError } from './storyboard/domain/shot-contracts';
 
 export function createDirectingPlansService(options: {
   readonly deliveryBriefs: DeliveryBriefService;
@@ -43,6 +45,28 @@ export function createDirectingPlansService(options: {
 }
 
 export type { DirectingPlansService } from './directing/application/directing-plans-service';
+
+export function createShotContractsService(options: {
+  readonly deliveryBriefs: DeliveryBriefService;
+  readonly directingKnowledge: DirectingKnowledgeLibraryService;
+  readonly directingPlans: DirectingPlansService;
+  readonly logger: Logger;
+  readonly projectScopes: ProjectScopeResolver;
+  readonly visualBibles: VisualBibleService;
+}): ShotContractsService {
+  return new ShotContractsService({
+    clock: { now: () => new Date().toISOString() },
+    deliveryBriefs: options.deliveryBriefs,
+    directingKnowledge: options.directingKnowledge,
+    directingPlans: options.directingPlans,
+    idGenerator: { generate: randomUUID },
+    logger: options.logger,
+    projectScopes: options.projectScopes,
+    visualBibles: options.visualBibles,
+  });
+}
+
+export type { ShotContractsService } from './storyboard/application/shot-contracts-service';
 
 export function createVisualClassificationService(options: {
   readonly deliveryBriefs: DeliveryBriefService;

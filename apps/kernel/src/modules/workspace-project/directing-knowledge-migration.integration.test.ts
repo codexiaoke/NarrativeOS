@@ -8,6 +8,7 @@ import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createWorkspaceProjectService } from './index';
+import { dropShotContractsSchema } from '../../test-support/legacy-project-schema';
 
 const cleanupPaths: string[] = [];
 const logger = {
@@ -114,6 +115,7 @@ describe('Directing Knowledge migrations', () => {
     const database = new Database(databasePath);
     try {
       database.pragma('foreign_keys = OFF');
+      dropShotContractsSchema(database);
       database.exec(`
         DROP TABLE production_directing_plan_outbox;
         DROP TABLE production_directing_plan_audit_log;
@@ -199,6 +201,7 @@ describe('Directing Knowledge migrations', () => {
     const database = new Database(databasePath);
     try {
       database.pragma('foreign_keys = OFF');
+      dropShotContractsSchema(database);
       database.exec(`
         DROP TABLE production_directing_plan_outbox;
         DROP TABLE production_directing_plan_audit_log;

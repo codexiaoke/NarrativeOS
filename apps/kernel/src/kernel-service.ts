@@ -49,6 +49,12 @@ import {
   PRODUCTION_CREATE_SCENE_DRAMATIC_ANALYSIS_OPERATION,
   PRODUCTION_CREATE_STAGING_PLAN_OPERATION,
   PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION,
+  PRODUCTION_CREATE_SHOT_PLAN_OPERATION,
+  PRODUCTION_CREATE_SHOT_SEQUENCE_OPERATION,
+  PRODUCTION_REORDER_SHOT_SEQUENCE_OPERATION,
+  PRODUCTION_SPLIT_SHOT_OPERATION,
+  PRODUCTION_MERGE_SHOTS_OPERATION,
+  PRODUCTION_GET_SHOT_WORKSPACE_OPERATION,
   LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_OPERATION,
   PROJECT_BIND_DIRECTING_KNOWLEDGE_OPERATION,
   PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_OPERATION,
@@ -103,6 +109,12 @@ import {
   productionCreateSceneDramaticAnalysisRequestSchema,
   productionCreateStagingPlanRequestSchema,
   productionGetDirectingWorkspaceRequestSchema,
+  productionCreateShotPlanRequestSchema,
+  productionCreateShotSequenceRequestSchema,
+  productionReorderShotSequenceRequestSchema,
+  productionSplitShotRequestSchema,
+  productionMergeShotsRequestSchema,
+  productionGetShotWorkspaceRequestSchema,
   libraryGetDirectingKnowledgeCatalogRequestSchema,
   projectBindDirectingKnowledgeRequestSchema,
   projectRollbackDirectingKnowledgeRequestSchema,
@@ -143,8 +155,10 @@ import {
 } from './modules/narrative';
 import {
   ProductionDirectingError,
+  ProductionShotError,
   ProductionVisualError,
   createDirectingPlansService,
+  createShotContractsService,
   createVisualBibleService,
   createVisualClassificationService,
 } from './modules/production';
@@ -243,6 +257,14 @@ export async function createKernelService(options: {
     structuredScripts: structuredScript,
     visualBibles: visualBible,
     worldState: narrativeGraph,
+  });
+  const shotContracts = createShotContractsService({
+    deliveryBriefs,
+    directingKnowledge: directingKnowledgeLibrary,
+    directingPlans,
+    logger: options.logger,
+    projectScopes: workspaceProjects,
+    visualBibles: visualBible,
   });
 
   commandBus.register(PROJECT_CREATE_OPERATION, async (payload) => {
@@ -457,6 +479,32 @@ export async function createKernelService(options: {
       productionGetDirectingWorkspaceRequestSchema.shape.payload.parse(payload),
     );
   });
+  commandBus.register(PRODUCTION_CREATE_SHOT_PLAN_OPERATION, async (payload) => {
+    return shotContracts.createPlan(
+      productionCreateShotPlanRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(PRODUCTION_CREATE_SHOT_SEQUENCE_OPERATION, async (payload) => {
+    return shotContracts.createSequence(
+      productionCreateShotSequenceRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(PRODUCTION_REORDER_SHOT_SEQUENCE_OPERATION, async (payload) => {
+    return shotContracts.reorder(
+      productionReorderShotSequenceRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(PRODUCTION_SPLIT_SHOT_OPERATION, async (payload) => {
+    return shotContracts.split(productionSplitShotRequestSchema.shape.payload.parse(payload));
+  });
+  commandBus.register(PRODUCTION_MERGE_SHOTS_OPERATION, async (payload) => {
+    return shotContracts.merge(productionMergeShotsRequestSchema.shape.payload.parse(payload));
+  });
+  queryBus.register(PRODUCTION_GET_SHOT_WORKSPACE_OPERATION, async (payload) => {
+    return shotContracts.getWorkspace(
+      productionGetShotWorkspaceRequestSchema.shape.payload.parse(payload),
+    );
+  });
   queryBus.register(LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_OPERATION, (payload) => {
     libraryGetDirectingKnowledgeCatalogRequestSchema.shape.payload.parse(payload);
     return directingKnowledgeLibrary.getCatalog();
@@ -570,6 +618,7 @@ function mapProtocolError(error: unknown, traceId: string): ProtocolError {
     error instanceof ArtifactError ||
     error instanceof NarrativeError ||
     error instanceof ProductionDirectingError ||
+    error instanceof ProductionShotError ||
     error instanceof ProductionVisualError ||
     error instanceof DirectingKnowledgeError
   ) {
@@ -621,6 +670,11 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === PRODUCTION_CREATE_SCENE_DRAMATIC_ANALYSIS_OPERATION ||
     operation === PRODUCTION_CREATE_STAGING_PLAN_OPERATION ||
     operation === PRODUCTION_CREATE_COVERAGE_PLAN_OPERATION ||
+    operation === PRODUCTION_CREATE_SHOT_PLAN_OPERATION ||
+    operation === PRODUCTION_CREATE_SHOT_SEQUENCE_OPERATION ||
+    operation === PRODUCTION_REORDER_SHOT_SEQUENCE_OPERATION ||
+    operation === PRODUCTION_SPLIT_SHOT_OPERATION ||
+    operation === PRODUCTION_MERGE_SHOTS_OPERATION ||
     operation === PROJECT_BIND_DIRECTING_KNOWLEDGE_OPERATION ||
     operation === PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_OPERATION
   );

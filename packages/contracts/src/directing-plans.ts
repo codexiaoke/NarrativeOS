@@ -579,6 +579,7 @@ export type StagingPlanVersion = z.infer<typeof stagingPlanVersionSchema>;
 export type CoveragePlanDraft = z.infer<typeof coveragePlanDraftSchema>;
 export type CoveragePlanVersion = z.infer<typeof coveragePlanVersionSchema>;
 export type DirectingSceneOption = z.infer<typeof directingSceneOptionSchema>;
+export type DirectingSceneWorkspace = z.infer<typeof directingSceneWorkspaceSchema>;
 export type DirectingUpstreamSnapshot = z.infer<typeof directingUpstreamSnapshotSchema>;
 export type DirectingWorkspace = z.infer<typeof directingWorkspaceSchema>;
 export type ProductionCreateDirectingProfileRequest = z.infer<
