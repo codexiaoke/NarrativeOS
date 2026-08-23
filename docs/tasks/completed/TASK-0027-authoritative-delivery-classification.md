@@ -1,6 +1,6 @@
 # TASK-0027 以正式 Delivery Classification 收口项目交付模型
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -60,15 +60,15 @@ TASK-0026 为遵守当时的 ADR-0014，保留了七值 `ProjectContentType` 并
 
 ## 7. Acceptance criteria
 
-- [ ] 全仓运行时代码、公共 DTO、新 Schema 和 UI 不再存在 `contentType` / `ProjectContentType`；历史 migration、Superseded ADR 和已完成 Task 记录除外；
-- [ ] 新建项目以 `nos.delivery.form.*` Term 创建唯一 DeliveryClassificationVersion v1，并由 ProjectDetails 和 Snapshot 原样返回；
-- [ ] Content Form 错维度、未知 Term、旧 `dynamic-comic` 字符串和额外 `contentType` 字段均被严格拒绝；
-- [ ] 项目创建幂等重放返回同一 Delivery Version，不同 Delivery 意图发生冲突；
-- [ ] 新 migration 在空库和旧研究库上成功，旧 Content Form 统一变为 `unspecified`，其他设置保留并产生外部备份；
-- [ ] CreativeClassificationSnapshot 不包含 `source`、`inferredDimensionIds` 或旧值，只包含正式 Delivery Version；
-- [ ] UI 仍可创建广告、动态漫画、影视预演、互动故事、短剧、故事视频和未确定项目，但提交的是稳定 Term ID；
-- [ ] `dynamic_comic` 只表达 Delivery Content Form，Narrative/Visual 不被推断或写入；
-- [ ] 协议版本、Main/Preload/Kernel、Renderer 测试和打包态 smoke 全部使用破坏性新契约。
+- [x] 全仓运行时代码、公共 DTO、新 Schema 和 UI 不再存在 `contentType` / `ProjectContentType`；历史 migration、Superseded ADR 和已完成 Task 记录除外；
+- [x] 新建项目以 `nos.delivery.form.*` Term 创建唯一 DeliveryClassificationVersion v1，并由 ProjectDetails 和 Snapshot 原样返回；
+- [x] Content Form 错维度、未知 Term、旧 `dynamic-comic` 字符串和额外 `contentType` 字段均被严格拒绝；
+- [x] 项目创建幂等重放返回同一 Delivery Version，不同 Delivery 意图发生冲突；
+- [x] 新 migration 在空库和旧研究库上成功，旧 Content Form 统一变为 `unspecified`，其他设置保留并产生外部备份；
+- [x] CreativeClassificationSnapshot 不包含 `source`、`inferredDimensionIds` 或旧值，只包含正式 Delivery Version；
+- [x] UI 仍可创建广告、动态漫画、影视预演、互动故事、短剧、故事视频和未确定项目，但提交的是稳定 Term ID；
+- [x] `dynamic_comic` 只表达 Delivery Content Form，Narrative/Visual 不被推断或写入；
+- [x] 协议版本、Main/Preload/Kernel、Renderer 测试和打包态 smoke 全部使用破坏性新契约。
 
 ## 8. Allowed changes
 
@@ -100,9 +100,9 @@ None。Delivery 更新、Variant 和 Governance 字段拆分均已明确留给�
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：待完成；
-- Commit：待完成。
+- 修改摘要：删除运行时和公共协议中的旧 Project Baseline Content Form 模型；新增严格 Delivery Selection/Version 契约、协议 v4、Workspace `0003` 与 Project `0007` migration、当前 Binding/Audit/Outbox、正式 Snapshot 组合和稳定 Term ID 项目向导；旧研究数据升级时只保留正交设置并把 Content Form 重置为 `unspecified`。
+- 验收映射：Contract/Domain 测试覆盖旧值、错 Term 和额外字段拒绝；真实 SQLite 集成测试覆盖新建 v1、幂等、所有权约束、v1/v2/v6 升级、外部备份、旧 Content Form 重置与 Audit/Outbox；Renderer/Main/Preload 和打包态 smoke 覆盖协议 v4 与正式 Delivery Snapshot。
+- 执行的验证及结果：`pnpm typecheck`、`pnpm lint`、`pnpm test`（18 files / 83 tests）、`pnpm exec prettier --check apps packages docs`、`git diff --check`、`pnpm smoke` 全部通过；smoke 内 Electron Forge production package 成功，并以 `protocolVersion: 4` 完成项目、Artifact、Narrative 和 Classification 流程。首次独立 `pnpm package` 在下载原生依赖时网络超时，随后 smoke 内重试打包成功。
+- 未执行验证和原因：无。
+- 已知限制：Delivery 更新 Command、ChangeSet/ImpactAssessment、多 Variant、VisualClassificationVersion 和 Governance 字段拆分仍按 Out of scope 留给后续 Task。
+- Commit：`a116143`、`42648da`、`3c877ab`、`ba278bc`，以及本 Task 归档提交。
