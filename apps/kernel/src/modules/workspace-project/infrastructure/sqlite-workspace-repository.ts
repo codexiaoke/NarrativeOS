@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
 
 import Database from 'better-sqlite3';
 import { Kysely, SqliteDialect, type Transaction } from 'kysely';
@@ -11,6 +12,7 @@ import {
   type ProjectRecord,
 } from '../domain/project';
 import type { ReserveProjectInput, WorkspaceRepository } from '../application/ports';
+import { backupWorkspaceDatabaseBeforeMigrations } from './migration-backup';
 import { migrateWorkspaceDatabase } from './migrations';
 
 interface WorkspaceTable {
@@ -147,6 +149,11 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
 
     try {
       configureDatabase(sqlite);
+      await backupWorkspaceDatabaseBeforeMigrations(
+        sqlite,
+        databasePath,
+        path.dirname(databasePath),
+      );
       migrateWorkspaceDatabase(sqlite);
       const database = new Kysely<WorkspaceDatabase>({
         dialect: new SqliteDialect({ database: sqlite }),

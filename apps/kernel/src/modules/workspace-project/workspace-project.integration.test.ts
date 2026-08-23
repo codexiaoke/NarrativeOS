@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   mkdir,
   mkdtemp,
@@ -207,7 +207,10 @@ describe('Workspace/Project persistence', () => {
       projectDatabase.exec(`
         DROP TABLE project_settings;
         DROP TABLE project_setting_snapshots;
-        DELETE FROM schema_migrations WHERE migration_id = '0002_project_setting_snapshots';
+        DELETE FROM schema_migrations WHERE migration_id IN (
+          '0002_project_setting_snapshots',
+          '0003_project_setting_snapshot_ownership'
+        );
       `);
     } finally {
       projectDatabase.close();
@@ -232,14 +235,56 @@ describe('Workspace/Project persistence', () => {
     });
     await restarted.close();
 
-    const backupPath = path.join(
-      packagePath,
+    const projectBackupRoot = path.join(
+      workspaceRoot,
       'backups',
       'migrations',
-      'project-before-0002.sqlite',
+      'projects',
+      created.projectId,
+      'before-0002_project_setting_snapshots',
     );
-    await expect(stat(backupPath)).resolves.toBeDefined();
-    const backupDatabase = new Database(backupPath, { readonly: true });
+    const projectBackupPath = path.join(projectBackupRoot, 'project.sqlite');
+    await expect(stat(projectBackupPath)).resolves.toBeDefined();
+    await expect(stat(path.join(packagePath, 'backups'))).rejects.toMatchObject({ code: 'ENOENT' });
+    const projectBackupManifest = JSON.parse(
+      await readFile(path.join(projectBackupRoot, 'backup-manifest.json'), 'utf8'),
+    ) as {
+      readonly artifacts: readonly unknown[];
+      readonly beforeMigrationId: string;
+      readonly database: { readonly sha256: string };
+      readonly projectId: string;
+      readonly projectManifest: { readonly sha256: string };
+      readonly sourceDatabaseMigrations: readonly string[];
+    };
+    expect(projectBackupManifest).toMatchObject({
+      artifacts: [],
+      beforeMigrationId: '0002_project_setting_snapshots',
+      projectId: created.projectId,
+      sourceDatabaseMigrations: ['0001_project_metadata'],
+    });
+    expect(projectBackupManifest.database.sha256).toBe(await sha256File(projectBackupPath));
+    expect(projectBackupManifest.projectManifest.sha256).toBe(
+      await sha256File(path.join(projectBackupRoot, 'manifest.json')),
+    );
+
+    const workspaceBackupRoot = path.join(
+      workspaceRoot,
+      'backups',
+      'migrations',
+      'workspace',
+      'before-0002_workspace_project_creation_intents',
+    );
+    const workspaceBackupManifest = JSON.parse(
+      await readFile(path.join(workspaceBackupRoot, 'backup-manifest.json'), 'utf8'),
+    ) as {
+      readonly database: { readonly sha256: string };
+      readonly projectManifest: null;
+    };
+    const workspaceBackupPath = path.join(workspaceBackupRoot, 'workspace.sqlite');
+    expect(workspaceBackupManifest.projectManifest).toBeNull();
+    expect(workspaceBackupManifest.database.sha256).toBe(await sha256File(workspaceBackupPath));
+
+    const backupDatabase = new Database(projectBackupPath, { readonly: true });
     try {
       const snapshotTable = backupDatabase
         .prepare(
@@ -251,6 +296,124 @@ describe('Workspace/Project persistence', () => {
     } finally {
       backupDatabase.close();
     }
+  });
+
+  it('prevents a current settings pointer from crossing project ownership', async () => {
+    const workspaceRoot = await createTemporaryWorkspace();
+    const service = await createWorkspaceProjectService({ logger, workspaceRoot });
+    const created = await service.createProject(projectInput('所有权约束'));
+    await service.close();
+
+    const projectDatabasePath = path.join(
+      workspaceRoot,
+      'projects',
+      `${created.projectId}.nosproj`,
+      'project.sqlite',
+    );
+    const database = new Database(projectDatabasePath);
+    const foreignProjectId = randomUUID();
+    const foreignSnapshotId = `${foreignProjectId}:settings:1`;
+    try {
+      database.pragma('foreign_keys = ON');
+      database
+        .prepare(
+          `INSERT INTO project_metadata
+            (project_id, name, status, format_version, created_at)
+          VALUES (?, '外部项目', 'active', 1, ?)`,
+        )
+        .run(foreignProjectId, new Date().toISOString());
+      database
+        .prepare(
+          `INSERT INTO project_setting_snapshots (
+            setting_snapshot_id, project_id, version, creation_source, content_type,
+            primary_platform, language, aspect_ratio, structure_kind,
+            target_duration_seconds, target_episode_count, target_episode_duration_seconds,
+            quality, privacy, rights, created_at
+          ) VALUES (?, ?, 1, 'blank', 'short-drama', 'xiaohongshu', 'zh-CN', '16:9',
+            'single', 180, NULL, NULL, 'premium', 'hybrid', 'authorized', ?)`,
+        )
+        .run(foreignSnapshotId, foreignProjectId, new Date().toISOString());
+
+      expect(() =>
+        database
+          .prepare(
+            `UPDATE project_settings SET current_setting_snapshot_id = ? WHERE project_id = ?`,
+          )
+          .run(foreignSnapshotId, created.projectId),
+      ).toThrow();
+
+      database.pragma('foreign_keys = OFF');
+      database
+        .prepare(`UPDATE project_settings SET current_setting_snapshot_id = ? WHERE project_id = ?`)
+        .run(foreignSnapshotId, created.projectId);
+    } finally {
+      database.close();
+    }
+
+    const restarted = await createWorkspaceProjectService({ logger, workspaceRoot });
+    await expect(restarted.openProject(created.projectId)).rejects.toMatchObject({
+      code: 'DEPENDENCY_ERROR',
+    } satisfies Partial<WorkspaceProjectError>);
+    await restarted.close();
+  });
+
+  it('migrates a version 2 project database with an external integrity backup', async () => {
+    const workspaceRoot = await createTemporaryWorkspace();
+    const service = await createWorkspaceProjectService({ logger, workspaceRoot });
+    const created = await service.createProject(projectInput('二版迁移'));
+    await service.close();
+
+    const projectDatabasePath = path.join(
+      workspaceRoot,
+      'projects',
+      `${created.projectId}.nosproj`,
+      'project.sqlite',
+    );
+    const database = new Database(projectDatabasePath);
+    try {
+      database.exec(`
+        DROP TABLE project_settings;
+        DROP INDEX project_setting_snapshots_project_snapshot_idx;
+        CREATE TABLE project_settings (
+          project_id TEXT PRIMARY KEY NOT NULL REFERENCES project_metadata(project_id),
+          current_setting_snapshot_id TEXT NOT NULL UNIQUE
+            REFERENCES project_setting_snapshots(setting_snapshot_id)
+        );
+        DELETE FROM schema_migrations
+        WHERE migration_id = '0003_project_setting_snapshot_ownership';
+      `);
+      database
+        .prepare(
+          `INSERT INTO project_settings (project_id, current_setting_snapshot_id)
+          VALUES (?, ?)`,
+        )
+        .run(created.projectId, `${created.projectId}:settings:1`);
+    } finally {
+      database.close();
+    }
+
+    const restarted = await createWorkspaceProjectService({ logger, workspaceRoot });
+    await expect(restarted.openProject(created.projectId)).resolves.toEqual(created);
+    await restarted.close();
+
+    const backupRoot = path.join(
+      workspaceRoot,
+      'backups',
+      'migrations',
+      'projects',
+      created.projectId,
+      'before-0003_project_setting_snapshot_ownership',
+    );
+    const backupManifest = JSON.parse(
+      await readFile(path.join(backupRoot, 'backup-manifest.json'), 'utf8'),
+    ) as {
+      readonly beforeMigrationId: string;
+      readonly sourceDatabaseMigrations: readonly string[];
+    };
+    expect(backupManifest).toMatchObject({
+      beforeMigrationId: '0003_project_setting_snapshot_ownership',
+      sourceDatabaseMigrations: ['0001_project_metadata', '0002_project_setting_snapshots'],
+    });
   });
 
   it('rejects a project registry path that escapes the trusted workspace root', async () => {
@@ -393,4 +556,10 @@ async function createTemporaryWorkspace(): Promise<string> {
 
 function createDirectoryLink(targetPath: string, linkPath: string): Promise<void> {
   return symlink(targetPath, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+}
+
+async function sha256File(filePath: string): Promise<string> {
+  return createHash('sha256')
+    .update(await readFile(filePath))
+    .digest('hex');
 }

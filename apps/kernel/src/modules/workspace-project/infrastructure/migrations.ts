@@ -183,9 +183,31 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
       SELECT project_id, project_id || ':settings:1' FROM project_metadata;
     `,
   },
+  {
+    id: '0003_project_setting_snapshot_ownership',
+    sql: `
+      CREATE UNIQUE INDEX project_setting_snapshots_project_snapshot_idx
+        ON project_setting_snapshots(project_id, setting_snapshot_id);
+
+      CREATE TABLE project_settings_v2 (
+        project_id TEXT PRIMARY KEY NOT NULL REFERENCES project_metadata(project_id),
+        current_setting_snapshot_id TEXT NOT NULL UNIQUE,
+        FOREIGN KEY (project_id, current_setting_snapshot_id)
+          REFERENCES project_setting_snapshots(project_id, setting_snapshot_id)
+      );
+
+      INSERT INTO project_settings_v2 (project_id, current_setting_snapshot_id)
+      SELECT project_id, current_setting_snapshot_id FROM project_settings;
+
+      DROP TABLE project_settings;
+      ALTER TABLE project_settings_v2 RENAME TO project_settings;
+    `,
+  },
 ];
 
+export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
 export const PROJECT_SETTINGS_MIGRATION_ID = '0002_project_setting_snapshots';
+export const PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID = '0003_project_setting_snapshot_ownership';
 
 export function migrateWorkspaceDatabase(database: Database.Database): void {
   applyMigrations(database, WORKSPACE_MIGRATIONS);

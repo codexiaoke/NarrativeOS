@@ -13,10 +13,11 @@ import {
 } from '../domain/project';
 import type { ProjectPackageStore } from '../application/ports';
 import {
-  PROJECT_SETTINGS_MIGRATION_ID,
+  PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID,
   hasAppliedMigration,
   migrateProjectDatabase,
 } from './migrations';
+import { backupProjectDatabaseBeforeMigrations } from './migration-backup';
 import {
   assertSafeDirectory,
   assertSafeRegularFile,
@@ -65,10 +66,6 @@ export class FilesystemProjectPackageStore implements ProjectPackageStore {
       this.#workspaceRoot,
       `projects/.staging/${project.projectId}.nosproj/indexes`,
     );
-    await ensureSafeDirectory(
-      this.#workspaceRoot,
-      `projects/.staging/${project.projectId}.nosproj/backups/migrations`,
-    );
     await assertSafeRegularFile(this.#workspaceRoot, path.join(stagingPath, 'manifest.json'), {
       allowMissing: true,
     });
@@ -102,7 +99,6 @@ export class FilesystemProjectPackageStore implements ProjectPackageStore {
   public async preparePackage(project: ProjectRecord): Promise<void> {
     const packagePath = this.#resolveProjectPath(project);
     await assertSafeDirectory(this.#workspaceRoot, packagePath);
-    await ensureSafeDirectory(this.#workspaceRoot, `${project.relativePath}/backups/migrations`);
     const databasePath = path.join(packagePath, 'project.sqlite');
     await assertSafeRegularFile(this.#workspaceRoot, databasePath);
     await initializeProjectDatabase(databasePath, project, {
@@ -145,7 +141,7 @@ async function initializeProjectDatabase(
 
   try {
     configureDatabase(database);
-    await backupBeforeProjectSettingsMigration(
+    await backupProjectDatabaseBeforeMigrations(
       database,
       databasePath,
       project,
@@ -206,40 +202,6 @@ async function initializeProjectDatabase(
   } finally {
     database.close();
   }
-}
-
-async function backupBeforeProjectSettingsMigration(
-  database: Database.Database,
-  databasePath: string,
-  project: ProjectRecord,
-  workspaceRoot: string,
-): Promise<void> {
-  if (
-    !hasAppliedMigration(database, '0001_project_metadata') ||
-    hasAppliedMigration(database, PROJECT_SETTINGS_MIGRATION_ID)
-  ) {
-    return;
-  }
-
-  const metadata = database
-    .prepare('SELECT 1 AS present FROM project_metadata WHERE project_id = ?')
-    .get(project.projectId);
-
-  if (metadata === undefined) {
-    return;
-  }
-
-  const packagePath = path.dirname(databasePath);
-  const backupDirectory = path.join(packagePath, 'backups', 'migrations');
-  await ensureSafeDirectory(workspaceRoot, path.relative(workspaceRoot, backupDirectory));
-  const backupPath = path.join(backupDirectory, 'project-before-0002.sqlite');
-
-  if (await assertSafeRegularFile(workspaceRoot, backupPath, { allowMissing: true })) {
-    return;
-  }
-
-  await database.backup(backupPath);
-  await assertSafeRegularFile(workspaceRoot, backupPath);
 }
 
 function ensureInitialProjectSettings(database: Database.Database, project: ProjectRecord): void {
@@ -312,14 +274,12 @@ async function validatePackageAtPath(
   const objectPath = path.join(directory, 'artifacts', 'objects', 'sha256');
   const artifactStagingPath = path.join(directory, 'artifacts', 'staging');
   const indexesPath = path.join(directory, 'indexes');
-  const migrationBackupsPath = path.join(directory, 'backups', 'migrations');
   await Promise.all([
     assertSafeRegularFile(workspaceRoot, manifestPath),
     assertSafeRegularFile(workspaceRoot, databasePath),
     assertSafeDirectory(workspaceRoot, objectPath),
     assertSafeDirectory(workspaceRoot, artifactStagingPath),
     assertSafeDirectory(workspaceRoot, indexesPath),
-    assertSafeDirectory(workspaceRoot, migrationBackupsPath),
   ]);
   const manifestText = await readFile(manifestPath, 'utf8');
   const manifest = parseManifest(manifestText);
@@ -369,7 +329,7 @@ async function validatePackageAtPath(
       throw new Error('Project database metadata does not match the project registry.');
     }
 
-    if (!hasAppliedMigration(database, PROJECT_SETTINGS_MIGRATION_ID)) {
+    if (!hasAppliedMigration(database, PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID)) {
       throw new Error('Project database requires a settings migration.');
     }
 
@@ -418,6 +378,7 @@ function readProjectSnapshot(
       FROM project_settings AS current
       JOIN project_setting_snapshots AS snapshot
         ON snapshot.setting_snapshot_id = current.current_setting_snapshot_id
+        AND snapshot.project_id = current.project_id
       WHERE current.project_id = ?`,
     )
     .get(projectId) as ProjectSettingRow | undefined;
