@@ -22,11 +22,12 @@
 | TypeScript 代码 | `engineering-principles.md`、`typescript.md` |
 | React Renderer | `typescript.md`、`frontend.md`、`ui-design-tokens.md`、`electron-security.md`、`ipc-contracts.md` |
 | Electron Main/Preload | `electron-security.md`、`ipc-contracts.md`、`errors-and-observability.md` |
-| Production Kernel 或领域模块 | `system-overview.md`、`domain-map.md`、`dependency-rules.md`、`domain-design.md`、`ipc-contracts.md`、`testing.md` |
+| Production Kernel 或领域模块 | `system-overview.md`、`domain-map.md`、`modular-content-production-system.md`、`dependency-rules.md`、`domain-design.md`、`ipc-contracts.md`、`testing.md` |
 | SQLite、Artifact 或数据迁移 | `data-and-truth-model.md`、`database.md`、`testing.md` |
-| Prompt、Context 或 Agent | ADR-0007、ADR-0008、ADR-0011、`narrative-design-and-memory.md`、`process-model.md`、`electron-security.md`、`ipc-contracts.md` |
-| Story Graph、本体、原创或改编叙事 | ADR-0006、ADR-0010、ADR-0011、`narrative-design-and-memory.md`、`domain-map.md`、`data-and-truth-model.md`、`domain-design.md` |
-| 长任务、ComfyUI 或 Provider | ADR-0009、`process-model.md`、`database.md`、`errors-and-observability.md` |
+| Prompt、Context、反复生成或 Agent | ADR-0007、ADR-0008、ADR-0011、ADR-0013、`narrative-design-and-memory.md`、`generative-iteration-and-review.md`、`process-model.md`、`electron-security.md`、`ipc-contracts.md` |
+| Story Graph、本体、原创或改编叙事 | ADR-0006、ADR-0010、ADR-0011、`narrative-design-and-memory.md`、`narrative-ontology-and-contracts.md`、`domain-map.md`、`data-and-truth-model.md`、`domain-design.md` |
+| 视觉、分镜、素材、音频、剪辑或交付 | ADR-0012、ADR-0013、`modular-content-production-system.md`、`media-production-and-delivery.md`、`data-and-truth-model.md`、`process-model.md` |
+| 长任务、ComfyUI 或 Provider | ADR-0009、ADR-0012、`process-model.md`、`media-production-and-delivery.md`、`database.md`、`errors-and-observability.md` |
 | 跨进程契约 | `ipc-contracts.md`、`errors-and-observability.md` |
 | Workspace/Project 功能 | `docs/modules/workspace-project.md`、ADR-0004、ADR-0005、`data-and-truth-model.md` |
 | Git、提交或发布准备 | `git-workflow.md`、`definition-of-done.md` |
@@ -58,6 +59,10 @@ ADR 的状态是技术决策是否生效的唯一依据。普通规范如无单�
 - `docs/architecture/domain-map.md`：领域上下文、事实所有权和协作关系；
 - `docs/architecture/data-and-truth-model.md`：存储拓扑、真源、版本、图谱和派生索引；
 - `docs/architecture/narrative-design-and-memory.md`：格式中立叙事、正典范围、角色认知、剧情契约、本地记忆与妆造边界；
+- `docs/architecture/narrative-ontology-and-contracts.md`：首期实体、关系、时态事实、认知、戏剧义务和剧情契约；
+- `docs/architecture/modular-content-production-system.md`：端到端生产模块、不可变 Release、状态和影响分析；
+- `docs/architecture/generative-iteration-and-review.md`：分层 Prompt、反复生成、候选树、评审和局部采用；
+- `docs/architecture/media-production-and-delivery.md`：视觉、分镜、素材、配音、剪辑、质检、归档和交付；
 - `docs/architecture/process-model.md`：启动、请求、Agent、文件、任务和故障流程；
 - `docs/architecture/dependency-rules.md`：模块/包依赖、导入和提取门槛；
 - `docs/adr/0001-pnpm-modular-monorepo.md`：Monorepo 决策；
@@ -70,7 +75,9 @@ ADR 的状态是技术决策是否生效的唯一依据。普通规范如无单�
 - `docs/adr/0008-isolated-agent-host-langgraph-and-tool-gateway.md`：Agent Host、LangGraph 和 Tool Gateway；
 - `docs/adr/0009-durable-operations-and-external-execution.md`：耐久任务与外部执行；
 - `docs/adr/0010-format-neutral-narrative-core.md`：格式中立叙事核心、来源/目标正典和实现层；
-- `docs/adr/0011-epistemic-memory-and-local-hybrid-retrieval.md`：角色认知记忆和本地混合检索。
+- `docs/adr/0011-epistemic-memory-and-local-hybrid-retrieval.md`：角色认知记忆和本地混合检索；
+- `docs/adr/0012-modular-production-pipeline-and-immutable-releases.md`：模块化生产管线和不可变阶段 Release；
+- `docs/adr/0013-versioned-generative-iteration-and-explicit-adoption.md`：版本化生成迭代、候选与显式采用。
 
 ## 当前实现模块
 

@@ -63,6 +63,8 @@ Production 的 ShotSequence/Shot 引用锁定的 `ScriptSceneVersion`；它们�
 
 Production 的 LookBinding 同样引用锁定的 `scriptSceneVersionRef` 和 Narrative 的 `CharacterAppearanceState` 快照。故事外观事实变化时，Narrative 只发出影响信息；Production 将相关 Look/Shot 标为过期并重新采用，不能用视觉候选反写 Story Bible。
 
+Production 在上下文内部划分 Visual Development、Storyboard、Media Production、Audio Production 和 Post Production 模块。它们分别拥有 Look/Style、ShotPlan/Storyboard、Take/Asset Adoption、Voice/Audio 和 EditTimeline/Clip 事实；共享 Production 上下文不授权跨模块 SQL、共享 Repository 或万能 Asset/Scene。各阶段通过 `VisualBibleRelease`、`StoryboardRelease`、`ProductionAssetRelease`、`AudioRelease` 和 `MasterTimelineRelease` 交接。
+
 ### Execution
 
 - 拥有：Provider Capability、ModelProfile、ExecutableWorkflow、RenderJob、外部执行引用、执行成本和执行语义；
@@ -110,6 +112,8 @@ Production 的 LookBinding 同样引用锁定的 `scriptSceneVersionRef` 和 Nar
 - 草稿、候选、审核、发布、废弃和撤销使用显式状态机，不用多个布尔值拼装；
 - 跨上下文保存对方 ID、版本和必要快照，不复制对方 Aggregate；
 - 删除前查询影响关系，默认软删除/归档；已被任务、版本或发布引用的内容不可静默物理删除。
+
+Release 是由拥有模块发布的不可变类型化版本清单，不是内容 Version 或 Artifact。上游变化产生 ChangeSet；下游根据实际 VersionDependency 和自身兼容规则创建 ImpactAssessment。`stale/blocked/unknown` 是相对指定上游版本的派生依赖状态，不修改旧 Version 或 Release 的历史内容。详细规则见 `../architecture/modular-content-production-system.md`。
 
 ## 6. 首批纵向切片顺序
 

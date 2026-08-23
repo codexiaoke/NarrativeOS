@@ -56,6 +56,10 @@ Artifact、Asset 和 Candidate 必须区分：
 
 内容哈希用于去重、完整性和缓存，不替代业务身份。相同字节可能有不同授权或业务语义；不同编码也可能表达同一创作资产。
 
+跨阶段 `Release` 是不可变类型化 manifest，锁定 item Version、上游 Release、Policy Snapshot、Schema 和 manifest hash；它不复制内容、不转移对象所有权，也不以自由 JSON 取代领域 Payload。工作对象评审状态、Candidate 状态、Release 状态和依赖新鲜度使用不同状态机。
+
+VersionDependency、ChangeSet 和 ImpactAssessment 的正式记录用于审计采用和兼容决策；邻接/反向影响图是可重建投影。不得因为上游 Release Sequence 改变就全量标记下游，必须根据实际引用和范围选择器评估。
+
 ## 4. Narrative Graph 与本体
 
 Story Bible 的正式真源是显式领域对象和 `StoryAssertion`，而不是图数据库。Assertion 必须保留：
@@ -113,9 +117,12 @@ FileGrant / external output
 - Graph Projection 面向关系遍历和冲突分析，不直接被业务 Command 修改；
 - Vector Retrieval 仅做候选召回，结果必须回到有权限和来源的正式记录；
 - 缩略图、代理媒体、波形和缓存均有来源哈希、生成版本和清理策略；
-- 索引落后不能阻止正式事实写入，但 UI 必须能标识 `stale/rebuilding`。
+- 索引落后不能阻止正式事实写入，但 UI 必须能标识 `stale/rebuilding`；
+- 组合 Read Model 和 Impact Projection 可跨模块聚合只读摘要，但正式写入仍进入事实拥有模块。
 
 默认本地向量方案由 ADR-0011 约束：`bge-small-zh-v1.5` 的版本化 EmbeddingProfile、`VectorIndexPort` 后的 `sqlite-vec` Adapter，以及项目 `indexes/` 下独立可重建的向量数据库。精确状态、FTS、图/因果查询和向量召回经融合与时态/权限过滤后才能进入 ContextSnapshot；T0 硬事实和 T1 当前义务不能只依靠相似度召回。
+
+媒体时间线锁定有理帧率、整数帧/音频 sample、色彩和声道布局；浮点秒不能作为唯一持久化时间真源。Timeline、交换文件、预览和 Deliverable 大内容进入 Artifact Store，数据库保存结构、稳定引用、时间范围、哈希和血缘。
 
 ## 9. 备份、迁移与兼容
 

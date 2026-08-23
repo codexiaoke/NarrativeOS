@@ -57,6 +57,18 @@ Renderer
 7. 中断、用户输入或进程退出后从正式 Run 与 Checkpoint 对账恢复；
 8. Agent 结束只完成 Run，不隐式采用候选，也不自动取消已提交 Operation。
 
+### 4.1 生成、修订与采用
+
+1. 拥有模块创建 `GenerationIntent`，锁定目标范围、保留/允许/禁止变化和 BoundaryContract；
+2. Kernel Workflow 锁定 Baseline/Release、Policy、Prompt、Context、模型、预算和允许的 Agent；
+3. 创意输入形成不可变 `GenerationRun`，技术失败只新增 Attempt；调整 Prompt、上下文、模型或创意方向必须新增 Run；
+4. 已校验输出登记为 CandidateVariant，保存 ChangeSet、验证、成本和血缘；
+5. 用户以 RevisionDirective 从任一候选继续派生，或合成一个重新校验的 CompositeCandidate；
+6. 拥有模块通过独立 Adopt Command 创建正式 Version、Adoption、Audit/Outbox 和 ChangeSet；
+7. 下游根据 VersionDependency 创建 ImpactAssessment；仅生成候选不修改正式版本或下游新鲜度。
+
+详细规则见 `generative-iteration-and-review.md` 和 ADR-0013。
+
 ## 5. DurableOperation 流程
 
 ```text
@@ -73,6 +85,8 @@ Create domain intent + operation envelope + immutable input (scope DB transactio
 ```
 
 外部调用状态未知时先对账，不盲目重试。取消是耐久意图；只有 Executor 确认或策略完成收敛后才进入终态。ComfyUI/Provider 队列丢失不能改写项目历史，Kernel 根据 Attempt、外部 ID 和输入快照决定重连、重试、失败或 `orphaned`。Workspace Scope 使用 `workspace.sqlite`，Project Scope 使用对应 `project.sqlite`；跨 Scope 拆为父子 Operation/Saga。
+
+媒体生产链使用同一流程：Execution 成功只生成技术校验后的 OperationOutput；Production 分别登记 Take/Voice/Audio Candidate，Distribution 登记 Export/Deliverable Candidate，各自完成业务 QA 并采用后才创建正式版本。导出锁定 MasterTimelineRelease、QcProfile 和 Policy Snapshot，FFmpeg/Provider 不读取实时草稿。
 
 ## 6. 订阅、流式输出与背压
 

@@ -1,6 +1,6 @@
 # TASK-0024 设计模块化内容生产系统
 
-状态：In Progress
+状态：Done
 
 ## 1. Goal
 
@@ -20,6 +20,7 @@
 ## 4. In scope
 
 - 产品工作区到既有 Bounded Context 的映射和内部模块所有权；
+- Story Bible 首期实体、关系、时态事实、角色认知、戏剧义务和剧情契约；
 - DeliveryBrief、Script、VisualBible、Storyboard、ProductionAsset、Audio、MasterTimeline 与 Deliverable Release 契约；
 - 工作对象、候选、Release 和依赖新鲜度的状态机；
 - 版本依赖、ChangeSet、ImpactAssessment、stale 与局部重做规则；
@@ -47,14 +48,15 @@
 
 ## 7. Acceptance criteria
 
-- [ ] 每个产品工作区具有唯一事实拥有者、输入 Release、输出 Release 和禁止事项；
-- [ ] Release 是不可变类型化清单，与内容 Version、工作状态和派生 stale 状态明确分离；
-- [ ] 上游变更可通过版本依赖和 ImpactAssessment 精确定位下游影响，不全量级联重做；
-- [ ] 技术重试与创意重新生成、候选与正式版本、整体与局部采用具有稳定语义；
-- [ ] 剧本、视觉、Scene/Shot/Take/Clip、对白/配音、字幕/时间线身份不会重复或混淆；
-- [ ] 权限、权利、隐私、资源预算、审批、归档和故障恢复贯穿生产链；
-- [ ] 架构提供 P0/P1/P2 交付顺序和可度量验证指标；
-- [ ] 现有架构入口、领域地图、数据真源和进程模型同步且无冲突。
+- [x] 每个产品工作区具有唯一事实拥有者、输入 Release、输出 Release 和禁止事项；
+- [x] Story Bible P0 对象、关系、Assertion、事件、认知、披露、义务和剧情契约具有稳定语义；
+- [x] Release 是不可变类型化清单，与内容 Version、工作状态和派生 stale 状态明确分离；
+- [x] 上游变更可通过版本依赖和 ImpactAssessment 精确定位下游影响，不全量级联重做；
+- [x] 技术重试与创意重新生成、候选与正式版本、整体与局部采用具有稳定语义；
+- [x] 剧本、视觉、Scene/Shot/Take/Clip、对白/配音、字幕/时间线身份不会重复或混淆；
+- [x] 权限、权利、隐私、资源预算、审批、归档和故障恢复贯穿生产链；
+- [x] 架构提供 P0/P1/P2 交付顺序和可度量验证指标；
+- [x] 现有架构入口、领域地图、数据真源和进程模型同步且无冲突。
 
 ## 8. Allowed changes
 
@@ -88,9 +90,9 @@
 
 ## 13. Completion evidence
 
-- 修改摘要：进行中；
-- 验收映射：进行中；
-- 执行的验证及结果：进行中；
-- 未执行验证和原因：进行中；
-- 已知限制：进行中；
-- Commit：Task Spec 提交后回填。
+- 修改摘要：新增首期 Narrative 本体/剧情契约、模块化内容生产、生成迭代/评审、媒体生产/交付四份架构文档和 ADR-0012/0013；同步文档索引、系统总览、领域地图、数据真源和进程模型；
+- 验收映射：本体文档覆盖 Story Bible P0；模块化生产文档覆盖所有权、Release、状态和影响；生成文档覆盖 Prompt、Run/Attempt/Candidate/Revision/Adoption；媒体文档覆盖视觉、Shot/Take/Clip、Voice/Subtitle/Timeline、QC、执行、协作和归档；
+- 执行的验证及结果：12 份目标文档 Prettier 检查通过；12 份目标文档中的 107 个 Markdown 文档引用唯一解析通过；`pnpm lint` 通过；`git diff --check` 通过；人工核对 ADR-0004/0005/0006/0007/0008/0009/0010/0011 的所有权、真源、进程和版本约束无冲突；
+- 未执行验证和原因：未运行类型检查、单元测试、构建或桌面冒烟，因为本任务只修改 Markdown，不改变 TypeScript、Schema、契约、依赖或构建输入；未运行模型/媒体质量基准，因为阈值与 Runtime Spike 属于后续实现任务；
+- 已知限制：具体 UI 组件、媒体 Runtime/Provider、质量阈值、多设备协作协议和行业交换格式仍需相应纵向切片在既定 Port/Release 边界内决定；
+- Commit：`2f24be2`（Task Spec）；架构完成 Commit 以 Git 历史为准。

@@ -50,12 +50,14 @@ Durable Operations
 | Market & Portfolio | 市场研究、题材池、作品组合、立项决策和研究来源 |
 | Rights & Governance | 权利、授权、敏感级别、合规限制、审批策略和审计 |
 | Narrative | 格式中立叙事设计、来源/目标正典、Story Bible、角色认知、观众披露、事件/因果/时间线、分支、改编、剧情契约、小说/剧本实现、ScriptScene、Story Assertion、本体扩展和语义外观状态 |
-| Production | 分镜、镜头组、实际角色妆造与场景绑定、Prompt 实例、生产规划、项目 Asset/Candidate 的质检与采用 |
+| Production | Visual Development、Storyboard、Media、Audio、Post 子模块；分镜/镜头、实际妆造与场景绑定、Prompt 实例、项目 Asset/Candidate、配音和时间线的质检与采用 |
 | Execution | Provider/模型能力、可执行工作流、RenderJob、外部执行和技术校验 |
 | Library | Prompt/Skill/AgentPreset 等可复用内容，以及其他上下文发布物的跨项目目录、授权和锁版引用 |
 | Distribution & Intelligence | 导出、交付、发布、反馈、成本和效果分析 |
 
 详细所有权和协作关系见 `domain-map.md`。模块不能读写其他上下文的表或 Repository；需要强一致时使用经评审的小事务边界，其余通过公开 Application API、版本化事件、Outbox 和 Saga 协作。
+
+产品工作区不等于 Bounded Context。Production 首期在同一上下文内按 Visual Development、Storyboard、Media Production、Audio Production 和 Post Production 隔离 Application API、Repository、表、Command/Query 和事件；只有独立权限、资源、部署或团队价值被证明后才提取。端到端交付使用类型化不可变 Release，详见 `modular-content-production-system.md`。
 
 ## 4. 平台能力
 
@@ -68,7 +70,8 @@ Durable Operations
 - Agent Runtime Port、Context Compiler 和 Tool Gateway；
 - Provider Registry、Credential Broker 和 Executor Port；
 - Diagnostics、Tracing、Metrics 和错误分类；
-- FTS、Graph Projection、Vector Retrieval 等可重建索引。
+- FTS、Graph Projection、Vector Retrieval 等可重建索引；
+- Version Dependency、Impact Projection 和跨模块组合 Read Model。
 
 本地向量索引由受监督的 Indexer Worker 构建；Worker 只消费锁定版本并更新可重建索引状态，不能写 Narrative 正典。角色妆造的语义约束属于 Narrative，具体 Look 版本和镜头绑定属于 Production。详细边界见 `narrative-design-and-memory.md`。
 
@@ -132,3 +135,5 @@ Durable Operations
 - `../adr/0009-durable-operations-and-external-execution.md`
 - `../adr/0010-format-neutral-narrative-core.md`
 - `../adr/0011-epistemic-memory-and-local-hybrid-retrieval.md`
+- `../adr/0012-modular-production-pipeline-and-immutable-releases.md`
+- `../adr/0013-versioned-generative-iteration-and-explicit-adoption.md`
