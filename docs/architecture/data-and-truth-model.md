@@ -1,0 +1,110 @@
+# 数据、事实真源与派生模型
+
+状态：Accepted
+
+本页规定结构化事实、文件、运行时状态和派生索引如何分工。目标是保证项目可归档、可迁移、可恢复和可审计，同时允许搜索、知识图谱、向量检索和 Agent 快速演进。
+
+## 1. 存储拓扑
+
+```text
+NarrativeOS Workspace
+├── workspace.sqlite                 工作区索引、偏好、项目引用、CredentialRef
+├── projects/
+│   └── <project>.nosproj/
+│       ├── project.sqlite           项目正式结构化事实
+│       ├── artifacts/               内容寻址大文件和不可变快照
+│       ├── indexes/                 可删除重建的 FTS/Graph/Vector 数据
+│       ├── staging/                 未接纳临时文件，不作为事实
+│       └── manifest.json            最小格式/兼容信息，不复制项目业务事实
+└── models/                          工作区共享模型缓存，可清理/重建
+```
+
+实际相对路径和目录名可在实现 ADR 中细化，但职责不能混淆。项目移动时，数据库和 Artifact Store 必须保持自包含；共享 Artifact 通过 `store_id + artifact_id` 抽象，不能写死绝对路径。
+
+## 2. 数据分类
+
+| 分类 | 示例 | 持久化与恢复策略 |
+|---|---|---|
+| 正式领域事实 | Story Assertion、Shot Version、Approval、Operation | SQLite 约束、事务、迁移、审计 |
+| 不可变内容 | 图片、视频、CompiledPrompt、ContextSnapshot、大日志 | Artifact Store 内容哈希 + DB 引用 |
+| 外部镜像 | Provider Job 状态、远端 ID、费用 | DB 保存最后观测与对账信息，不冒充外部权威 |
+| 派生投影 | FTS、Graph Projection、Embedding、缩略图 | 带 source version，可删除并重建 |
+| 运行时状态 | React Store、LangGraph Checkpoint、Worker 心跳 | 有界保留，可恢复/对账，不作为业务真源 |
+| 凭据 | API Key、OAuth Token | OS Keychain；DB 仅保存 CredentialRef 与非敏感元数据 |
+| 临时数据 | 上传分片、下载中间文件、未校验输出 | Staging + TTL + 启动清理/恢复 |
+
+## 3. 身份、版本与血缘
+
+不建立包含 `id/name/status/metadata` 的全局 `BaseEntity`。每个上下文根据不变量定义 Aggregate；只有真正跨域稳定的值对象（如 ArtifactRef、Money、TraceId）才能共享。
+
+版本化对象至少区分：
+
+- 稳定身份：用户认知中的同一资产、角色、场景或模板；
+- 不可变版本：一次可复现内容与结构；
+- Release/Snapshot：跨项目、跨上下文或长任务使用的锁定集合；
+- Provenance：来源、生成方式、父版本、Agent/用户、模型、Prompt、时间和审批；
+- Adoption：候选何时、为何被哪个业务对象采用。
+
+内容哈希用于去重、完整性和缓存，不替代业务身份。相同字节可能有不同授权或业务语义；不同编码也可能表达同一创作资产。
+
+## 4. Narrative Graph 与本体
+
+Story Bible 的正式真源是显式领域对象和 `StoryAssertion`，而不是图数据库。Assertion 必须保留：
+
+- 主体、谓词、客体/值和本体定义版本；
+- 故事有效时间、分支/时间线；
+- 系统记录时间和被替代/撤销关系；
+- 来源证据、创建者、审核状态、置信度和权限范围。
+
+图投影从这些事实构建，为路径、邻域、冲突和影响分析服务。核心本体、类型扩展、项目扩展和工作区扩展均版本化；修改本体不会静默改写既有事实。SQLite 是首期事实和图查询承载，`GraphQueryPort` 隔离未来 Neo4j/RDF 等实现。
+
+## 5. Prompt、Context 与 Agent 数据
+
+- Prompt Template、Fragment、Skill、AgentPreset 使用数据库 Registry 和不可变版本；
+- Markdown/JSON 是内置种子、导入导出和 Git 评审载体，不是动态运行时真源；
+- `CompiledPrompt` 锁定模板、变量、故事快照、素材、策略、模型和 Adapter 版本；
+- `ContextSnapshot` 锁定证据、过滤、故事时间、权限、Token/费用预算和截断原因；
+- `AgentRun` 记录意图、版本、Tool 调用、审批和结果采用；Checkpoint 只帮助运行时恢复；
+- 检索结果和模型输出默认不可信，只有经 Proposal/Command 才能进入正式事实。
+
+## 6. 文件接纳与一致性
+
+文件进入正式 Artifact Store 的顺序：
+
+```text
+FileGrant / external output
+  -> staging write
+  -> fsync
+  -> size/hash/media/security validation
+  -> atomic rename into content-addressed location
+  -> short DB transaction links ArtifactRef and provenance
+```
+
+失败时保留可识别的 Staging 记录或安全清理，不产生指向缺失文件的正式引用。删除使用引用检查、回收站/保留期和对账；不能用数据库级联直接删除仍被版本、任务或发布引用的文件。
+
+## 7. 事务、Outbox 与 Saga
+
+- 单个 Aggregate 或经评审的小边界使用一个短 SQLite 事务；
+- 领域事实、Audit 和 Outbox 在同一数据库事务提交；
+- 网络、模型、Sidecar、大文件复制和媒体探测不占用写事务；
+- 跨 workspace/project 数据库、文件系统或外部 Provider 使用 DurableOperation/Saga；
+- 补偿表达新的业务事实，不通过回滚历史掩盖已经发生的外部副作用；
+- 所有消费者具备幂等键、重复投递和乱序策略。
+
+## 8. 查询与派生索引
+
+- 常规列表和精确查询使用 Kysely/SQLite 索引、分页和稳定排序；
+- 全文检索使用 SQLite FTS，保存 source ID/version 并可重建；
+- Graph Projection 面向关系遍历和冲突分析，不直接被业务 Command 修改；
+- Vector Retrieval 仅做候选召回，结果必须回到有权限和来源的正式记录；
+- 缩略图、代理媒体、波形和缓存均有来源哈希、生成版本和清理策略；
+- 索引落后不能阻止正式事实写入，但 UI 必须能标识 `stale/rebuilding`。
+
+## 9. 备份、迁移与兼容
+
+- `workspace.sqlite` 与每个 `project.sqlite` 使用独立、全仓唯一且不可变的迁移序列；
+- Kysely 提供类型化查询，显式 SQL migration 是 Schema 权威，不依赖自动同步；
+- 项目备份锁定数据库一致性点并生成 Artifact 清单和哈希；
+- 恢复默认创建副本，覆盖和降级必须显式确认；
+- 新版本无法安全降级时，旧版本只读打开或明确拒绝写入；
+- 迁移、Artifact 修复、索引重建和外部对账都有耐久进度与可恢复错误。

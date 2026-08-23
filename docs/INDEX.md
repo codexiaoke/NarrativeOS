@@ -22,8 +22,11 @@
 | TypeScript 代码 | `engineering-principles.md`、`typescript.md` |
 | React Renderer | `typescript.md`、`frontend.md`、`ui-design-tokens.md`、`electron-security.md`、`ipc-contracts.md` |
 | Electron Main/Preload | `electron-security.md`、`ipc-contracts.md`、`errors-and-observability.md` |
-| Production Kernel | `domain-design.md`、`ipc-contracts.md`、`testing.md` |
-| SQLite 或数据迁移 | `database.md`、`testing.md` |
+| Production Kernel 或领域模块 | `system-overview.md`、`domain-map.md`、`dependency-rules.md`、`domain-design.md`、`ipc-contracts.md`、`testing.md` |
+| SQLite、Artifact 或数据迁移 | `data-and-truth-model.md`、`database.md`、`testing.md` |
+| Prompt、Context 或 Agent | ADR-0007、ADR-0008、`process-model.md`、`electron-security.md`、`ipc-contracts.md` |
+| Story Graph 或本体 | ADR-0006、`domain-map.md`、`data-and-truth-model.md`、`domain-design.md` |
+| 长任务、ComfyUI 或 Provider | ADR-0009、`process-model.md`、`database.md`、`errors-and-observability.md` |
 | 跨进程契约 | `ipc-contracts.md`、`errors-and-observability.md` |
 | Git、提交或发布准备 | `git-workflow.md`、`definition-of-done.md` |
 | 架构调整 | 相关架构文档、全部相关 ADR、ADR 模板 |
@@ -51,8 +54,16 @@ ADR 的状态是技术决策是否生效的唯一依据。普通规范如无单�
 ## 当前架构入口
 
 - `docs/architecture/system-overview.md`：系统和运行时职责；
-- `docs/architecture/process-model.md`：启动、请求和故障流程；
-- `docs/architecture/dependency-rules.md`：包依赖、导入和新建包门槛；
+- `docs/architecture/domain-map.md`：领域上下文、事实所有权和协作关系；
+- `docs/architecture/data-and-truth-model.md`：存储拓扑、真源、版本、图谱和派生索引；
+- `docs/architecture/process-model.md`：启动、请求、Agent、文件、任务和故障流程；
+- `docs/architecture/dependency-rules.md`：模块/包依赖、导入和提取门槛；
 - `docs/adr/0001-pnpm-modular-monorepo.md`：Monorepo 决策；
 - `docs/adr/0002-electron-forge-vite-and-utility-kernel.md`：构建与进程模型；
-- `docs/adr/0003-versioned-runtime-validated-ipc.md`：跨进程契约。
+- `docs/adr/0003-versioned-runtime-validated-ipc.md`：跨进程契约；
+- `docs/adr/0004-kernel-modular-monolith-and-bounded-contexts.md`：模块化单体和领域边界；
+- `docs/adr/0005-local-storage-topology-and-artifact-store.md`：本地数据库和 Artifact Store；
+- `docs/adr/0006-temporal-narrative-graph-and-versioned-ontology.md`：时态知识图谱和本体；
+- `docs/adr/0007-database-prompt-library-and-context-compiler.md`：Prompt Library 和 Context Compiler；
+- `docs/adr/0008-isolated-agent-host-langgraph-and-tool-gateway.md`：Agent Host、LangGraph 和 Tool Gateway；
+- `docs/adr/0009-durable-operations-and-external-execution.md`：耐久任务与外部执行。

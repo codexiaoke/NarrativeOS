@@ -2,46 +2,128 @@
 
 状态：Accepted
 
-NarrativeOS 采用“安全桌面壳 + 独立生产内核”的模块化单体。首个纵向切片只证明边界可运行，不提前实现业务模块。
+NarrativeOS 采用“安全桌面壳 + 独立 Production Kernel + 隔离 AI/执行进程”的本地优先模块化单体。项目事实由 Kernel 管理；Renderer、Agent、DSH、插件和 Sidecar 都是受控客户端或执行器，不能建立第二套业务逻辑。
+
+## 1. 目标运行时
 
 ```text
-React Renderer
-      │ window.narrativeOS（命名能力）
-      ▼
-Electron Preload
-      │ ipcRenderer.invoke（白名单通道）
-      ▼
-Electron Main
-      │ KernelClient（版本化消息）
-      ▼
-Production Kernel Utility Process
-      │ QueryBus
-      ▼
-Application / Domain handlers（后续按真实能力增加）
+┌──────────────────────── Electron Desktop ────────────────────────┐
+│ React Renderer                                                   │
+│   │ window.narrativeOS：具名、最小、运行时校验的能力             │
+│   ▼                                                              │
+│ Preload ──► Electron Main                                        │
+│              │ 窗口/系统集成/安全策略/进程监督/Credential Broker │
+└──────────────┼────────────────────────────────────────────────────┘
+               │ 版本化内部协议 + Capability
+       ┌───────┴────────┬──────────────────┐
+       ▼                ▼                  ▼
+Production Kernel   Agent Host       Workers / Sidecars
+Command/Query Bus   LangGraph 可选    ComfyUI / FFmpeg / DSH
+领域模块与事务       Context 消费      本地模型 / Provider Adapter
+Tool Gateway         Tool 请求         外部任务执行
+Durable Operations
+       │
+       ├── workspace.sqlite
+       ├── <project>.nosproj/project.sqlite
+       └── Artifact Store / Outbox / Derived Indexes
 ```
 
-## 运行时职责
+进程只是故障和权限边界，不等于领域边界。8 个领域上下文先作为 Kernel 内部模块落地；只有在独立权限、部署、资源或复用价值被证明后才提取为包或服务。
 
-| 运行时 | 可以做 | 不可以做 |
+## 2. 运行时职责
+
+| 运行时 | 核心职责 | 禁止事项 |
 |---|---|---|
-| Renderer | React 展示、交互状态、调用 Preload 能力 | Node、Electron、文件系统、SQLite、进程管理 |
-| Preload | 暴露最小能力、校验 IPC 结果 | 暴露 `ipcRenderer`、通用 channel、领域逻辑 |
-| Main | 窗口、安全策略、IPC 编排、Kernel 生命周期 | 持久化和生产领域规则 |
-| Kernel | 命令/查询调度、未来的业务编排和持久化入口 | React、DOM、Electron UI API |
+| Renderer | React 展示、交互状态、草稿、调用 Preload 能力 | Node、Electron、SQLite、任意文件、密钥、通用 IPC |
+| Preload | 暴露具名白名单、校验 IPC 参数/结果、管理订阅 | 领域规则、通用 `invoke`、路径/Token 泄漏 |
+| Main | 窗口和协议、安全策略、系统集成、进程监督、凭据代理、受控路由 | 持久化和领域决策、长任务业务状态机 |
+| Production Kernel | Command/Query、领域规则、事务、持久化、权限、审计、Tool Gateway、耐久任务 | Electron/React、直接依赖具体 AI 或执行 Provider |
+| Agent Host | 模型调用、LangGraph/Simple Runtime、上下文消费、Tool 请求 | 直接访问项目 DB/文件/Keychain、正式业务写入 |
+| Worker/Sidecar | GPU/CPU 重任务、第三方运行时、外部执行和进度报告 | 成为项目任务真源、绕过 Kernel 采用结果 |
+| DSH/插件 | 受限控制面或扩展入口 | 自有领域逻辑、永久权限、直连数据库 |
 
-## 初始部署单元
+## 3. Kernel 领域上下文
 
-- `@narrativeos/desktop`：Electron Main、Preload 和 Renderer；
-- `@narrativeos/kernel`：由 Main 启动的 Utility Process 入口；
-- `@narrativeos/contracts`：跨进程 schema、类型和协议常量；
-- `@narrativeos/kernel-client`：不依赖 Electron 的请求关联和超时客户端；
-- `@narrativeos/command-bus`：Kernel 内查询分发；
-- `@narrativeos/diagnostics`：安全结构化日志接口；
-- `@narrativeos/ui`：无业务含义的可复用 UI 原语。
+| 上下文 | 拥有的核心事实 |
+|---|---|
+| Workspace & Project | 工作区、项目生命周期、项目设置、成员/设备范围 |
+| Market & Portfolio | 市场研究、题材池、作品组合、立项决策和研究来源 |
+| Rights & Governance | 权利、授权、敏感级别、合规限制、审批策略和审计 |
+| Narrative | Story Bible、角色、世界观、事件、时间线、分支、Story Assertion 和本体扩展 |
+| Production | 剧本、场景、镜头、Prompt 实例、生产规划、候选与采用 |
+| Execution | DurableOperation、RenderJob、Attempt、外部执行引用、质检流转 |
+| Library | 素材/模板/工作流/模型/Skill/AgentPreset 的目录、版本和发布 |
+| Distribution & Intelligence | 导出、交付、发布、反馈、成本和效果分析 |
 
-## 演进原则
+详细所有权和协作关系见 `domain-map.md`。模块不能读写其他上下文的表或 Repository；需要强一致时使用经评审的小事务边界，其余通过公开 Application API、版本化事件、Outbox 和 Saga 协作。
 
-1. 从可验收纵向切片长出模块，不建立空的未来目录；
-2. 写路径统一经 Kernel command bus，读路径经 query bus；
-3. 业务包只依赖 Contracts 和更内层抽象，不反向依赖桌面技术；
-4. SQLite、资产仓库和适配器在对应业务切片开始前分别补 ADR/模块规范。
+## 4. 平台能力
+
+下列能力服务多个领域，但不是新的“万能领域”：
+
+- Identity、Authorization、Approval 和 Audit；
+- SQLite Unit of Work、Migration、Outbox 和 Saga；
+- Artifact Store、FileGrant、内容哈希和媒体校验；
+- Agent Runtime Port、Context Compiler 和 Tool Gateway；
+- Provider Registry、Credential Broker 和 Executor Port；
+- Diagnostics、Tracing、Metrics 和错误分类；
+- FTS、Graph Projection、Vector Retrieval 等可重建索引。
+
+领域模块依赖自身拥有的 Port 或稳定平台接口，不能依赖基础设施实现。平台能力也不能通过通用 CRUD、通用 SQL 或通用文件 API 绕过领域模型。
+
+## 5. 事实真源
+
+| 数据 | 正式真源 | 非真源 |
+|---|---|---|
+| 项目业务事实、版本、审批、任务意图 | 项目 `project.sqlite` | React Store、Agent State、外部队列 |
+| 工作区索引、偏好、非敏感凭据引用 | `workspace.sqlite` | 项目缓存、Renderer localStorage |
+| 大文件和不可变快照 | Artifact Store + 数据库 `ArtifactRef` | 临时目录、ComfyUI 输出目录 |
+| 密钥 | 操作系统 Keychain | SQLite、配置文件、Prompt、日志 |
+| Agent 图执行状态 | 受控 Checkpoint，可从正式记录对账 | 领域事实、生产任务真源 |
+| 搜索、知识图谱和向量结果 | 可重建 Projection/Index | 原始 Story Bible 和来源证据 |
+| 外部执行 | Kernel 中的任务意图和镜像状态 | Provider/ComfyUI 队列单独存在的状态 |
+
+任何“批准、采用、发布、删除、付费、数据出境”都必须成为显式 Command；模型输出、检索命中和外部生成结果默认只是 Proposal、Candidate 或 Artifact。
+
+## 6. 当前部署单元与目标演进
+
+当前已落地：
+
+- `apps/desktop`：Electron Main、Preload 和 Renderer；
+- `apps/kernel`：由 Main 启动的 Production Kernel Utility Process；
+- `packages/contracts`：跨进程 Schema、类型和协议常量；
+- `packages/kernel-client`：不依赖 Electron 的请求关联客户端；
+- `packages/command-bus`：Kernel 内消息分发基础；
+- `packages/diagnostics`：安全结构化日志接口；
+- `packages/ui`：无业务含义的 UI 原语。
+
+按纵向切片逐步增加，而不是立即创建空目录：
+
+- `apps/kernel/src/modules/<context>`：8 个领域上下文的默认落点；
+- `apps/kernel/src/platform/*`：持久化、Artifact、Outbox、权限等适配；
+- `apps/agent-host`：第一个需要复杂 Agent 图执行的切片再建立；
+- Worker/Sidecar Adapter：对应生产能力首次进入验收范围时建立；
+- 稳定且具有独立价值的模块才提取为 `packages/*`。
+
+## 7. 架构演进原则
+
+1. 先做可验收纵向切片，再抽象共享能力；
+2. 正式写路径统一经过 Kernel Command Bus，读路径经过 Query Bus；
+3. Agent、DSH 和插件统一使用 Tool Gateway，不直接调用 Repository；
+4. 大文件进入 Artifact Store，SQLite 保存结构、关系、哈希和受控引用；
+5. 外部副作用由 DurableOperation 驱动，数据库事务内只保存意图和状态；
+6. Graph、FTS、Vector、缓存和 Checkpoint 均可重建或对账，不取代领域事实；
+7. 第三方 SDK 只存在于 Adapter/隔离进程，核心 Port 使用项目自有类型；
+8. 重大或难以逆转的变化先更新 ADR，不能让实现反向定义架构。
+
+## 8. 已接受决策
+
+- `../adr/0001-pnpm-modular-monorepo.md`
+- `../adr/0002-electron-forge-vite-and-utility-kernel.md`
+- `../adr/0003-versioned-runtime-validated-ipc.md`
+- `../adr/0004-kernel-modular-monolith-and-bounded-contexts.md`
+- `../adr/0005-local-storage-topology-and-artifact-store.md`
+- `../adr/0006-temporal-narrative-graph-and-versioned-ontology.md`
+- `../adr/0007-database-prompt-library-and-context-compiler.md`
+- `../adr/0008-isolated-agent-host-langgraph-and-tool-gateway.md`
+- `../adr/0009-durable-operations-and-external-execution.md`

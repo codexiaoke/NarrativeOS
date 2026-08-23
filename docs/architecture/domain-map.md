@@ -1,0 +1,110 @@
+# 领域地图与上下文所有权
+
+状态：Accepted
+
+本页定义业务事实属于哪个上下文，以及上下文如何协作。它不是 UI 菜单映射：一个页面可以组合多个 Query，但一次正式写操作必须有唯一拥有者。
+
+## 1. 上下文地图
+
+```text
+Workspace & Project
+       │ scope / lifecycle
+       ├────────► Market & Portfolio ── proposal ──► Narrative
+       │                    │                         │
+       │                    └── rights request ──────┤
+       ├────────► Rights & Governance ◄──────────────┤
+       │                    │ policy/approval         │
+       │                    ▼                         ▼
+       ├────────► Library ────────────────► Production
+       │             │ released resources             │ candidates
+       │             └───────────────► Execution ◄────┘
+       │                                      │ adopted outputs
+       └────────► Distribution & Intelligence ◄───────┘
+                              │ feedback/metrics
+                              └──► 各上下文的只读洞察或显式命令
+```
+
+箭头表示公开契约、事件或提案，不表示跨表访问。
+
+## 2. 上下文职责
+
+### Workspace & Project
+
+- 拥有：Workspace、Project、项目生命周期、当前版本兼容性、项目级设置和存储位置；
+- 不拥有：故事内容、素材版本、执行状态和发布结果；
+- 对外：项目范围、生命周期事件、打开/关闭和迁移能力。
+
+### Market & Portfolio
+
+- 拥有：市场研究、来源、题材、机会、作品组合、立项候选和决策理由；
+- 输出：经审核的 Project Proposal、研究证据引用和市场假设；
+- 不直接创建 Story Bible 正式事实，也不把网页文本当已验证事实。
+
+### Rights & Governance
+
+- 拥有：权利对象、授权条款、地域/渠道/时间限制、敏感数据分类、审批和审计；
+- 输出：可执行 Policy Decision、Approval、Usage Constraint；
+- 其他上下文只保存被锁定的策略版本或决策引用，不能复制规则并自行解释。
+
+### Narrative
+
+- 拥有：Story Bible、角色、世界观、地点、事件、关系、时间线、分支、Story Assertion、本体版本和来源证据；
+- 输出：指定故事时间、分支和审核状态下的不可变 Story Context Snapshot；
+- 不拥有：分镜生成参数、RenderJob、模板目录或发布渠道指标。
+
+### Production
+
+- 拥有：剧本版本、场景、镜头、生产规划、PromptSet/Instance/CompiledPrompt、视觉/音频意图、候选与采用关系；
+- 输入：Story Context Snapshot、Library Release、Policy Decision；
+- 输出：不可变执行输入和被采用的生产资产关系；
+- 生成结果先是 Candidate，不能自动改写 Story Bible 或 Library Release。
+
+### Execution
+
+- 拥有：DurableOperation、RenderJob、Attempt、Lease、外部执行引用、暂存输出、质检流转和执行成本；
+- 不拥有：Prompt 模板语义、镜头业务规则、素材目录和最终发布状态；
+- 输出：已校验 Candidate Artifact、执行事件和成本/质量观测。
+
+### Library
+
+- 拥有：Asset、Template、Workflow、ModelProfile、PromptTemplate、Skill、AgentPreset 的目录、版本、发布、标签、授权和兼容信息；
+- 区分：项目 Candidate/Adopted Artifact 属于项目；显式发布后才成为 Library Release；
+- 不拥有：当前镜头绑定、项目 Story Fact、正在运行的任务和用户 Keychain 密钥。
+
+### Distribution & Intelligence
+
+- 拥有：Deliverable、Export、Publication、Channel、Campaign、Feedback、业务指标和分析定义；
+- 输入：锁定的已采用版本、授权决策和执行结果；
+- 输出：反馈和洞察，不能绕过拥有者直接修改故事或生产事实。
+
+## 3. 跨上下文协作规则
+
+按优先顺序选择协作方式：
+
+1. 同一次 Kernel 请求中的公开 Application API：只读或明确的小事务边界；
+2. 版本化领域事件 + Outbox：事实已发生后的异步投影和通知；
+3. DurableOperation/Saga：涉及文件、外部 Provider、多个数据库或长时间审批；
+4. Proposal：AI 或下游上下文建议上游拥有者修改事实；
+5. Snapshot/Release 引用：长任务锁定输入，禁止运行时读取“当前值”。
+
+禁止：跨上下文 SQL、共享可变 Entity、直接调用对方内部 Handler、用事件隐藏同步命令、用通用 CRUD 替代业务意图。
+
+## 4. 标识、版本与发布
+
+- 稳定身份与可变版本分离，例如 `asset_id` 与 `asset_version_id`；
+- 正式引用面向不可变版本、Release 或 Snapshot；“最新版本”只允许作为查询便利；
+- 草稿、候选、审核、发布、废弃和撤销使用显式状态机，不用多个布尔值拼装；
+- 跨上下文保存对方 ID、版本和必要快照，不复制对方 Aggregate；
+- 删除前查询影响关系，默认软删除/归档；已被任务、版本或发布引用的内容不可静默物理删除。
+
+## 5. 首批纵向切片顺序
+
+1. Workspace/Project：创建、打开、存储布局和健康诊断；
+2. Library + Artifact：导入素材、版本、哈希、预览和可恢复删除；
+3. Narrative：核心 Story Bible、本体版本和时态事实；
+4. Production：场景/镜头、Prompt 模板实例与确定性编译；
+5. Execution：单一图片 RenderJob、恢复、候选和采用；
+6. Agent：上下文编译、只读分析、Proposal、审批后 Command；
+7. Rights、Market、Distribution：随真实验收场景扩展，而非预建空模块。
+
+顺序用于控制风险，不改变最终领域边界。每个切片都必须同时包含契约、领域规则、持久化、错误、测试、文档和最小 UI。
