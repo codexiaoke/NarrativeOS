@@ -64,6 +64,8 @@ VersionDependency、ChangeSet 和 ImpactAssessment 的正式记录用于审计�
 
 电影术语、导演规则、项目导演实现和经验学习同样不能混成 Prompt metadata：Library 发布不可变 CinematicVocabulary/DirectingRulePack/DirectorEvalSuite Release；Production Storyboard 保存项目 DirectingProfile、分析/计划、评估与有意偏离；Distribution & Intelligence 保存受授权的 Episode、Dataset、LearningRun 和 Proposal。学习输出不得成为事实写入旁路，详细规则见 `directing-knowledge-and-learning.md` 和 ADR-0016。
 
+TASK-0038 已实现首个知识纵向切片：Workspace Library 表保存不可变 CinematicVocabulary/RulePack Release，项目表只保存显式 `DirectingKnowledgeBindingVersion`、current 与审计记录。确定性规则预览读取白名单结构化事实且不持久化为 Story/Production 事实；正式 DirectingProfile、RuleEvaluationReport 与 IntentionalDeviation 仍由 Production Storyboard 拥有。
+
 ## 4. Narrative Graph 与本体
 
 Story Bible 的正式真源是显式领域对象和 `StoryAssertion`，而不是图数据库。Assertion 必须保留：

@@ -39,7 +39,7 @@
 
 7. TASK-0036：VisualClassificationVersion（已完成）；
 8. TASK-0037：Visual Bible、Look 与连续性绑定（已完成）；
-9. TASK-0038：导演术语、Rule DSL 与 RulePack Release；
+9. TASK-0038：导演术语、Rule DSL 与 RulePack Release（已完成）；
 10. TASK-0039：DirectingProfile、戏剧分析、Staging 与 Coverage；
 11. TASK-0040：ShotPlan、ShotSequence 与镜头生产合同；
 12. TASK-0041：手工分镜工作台与 Panel/Timing；

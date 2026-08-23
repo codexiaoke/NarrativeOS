@@ -13,6 +13,7 @@
 - 把当前权威 DeliveryClassificationVersion、预算与类型化技术规格发布为不可变 `DeliveryBriefRelease`，保留 sequence、manifest hash、supersede/revoke 历史和幂等审计；
 - 处理项目创建幂等、同键冲突、失败隐藏和同请求恢复；
 - 向桌面端提供项目创建/读取以及具名 Delivery Brief publish/get/revoke 固定协议操作。
+- 以不可变 `DirectingKnowledgeBindingVersion` 显式锁定、升级和回滚项目使用的电影术语与 RulePack Release。
 
 本切片不包含多 Workspace、项目归档/删除、实际导入、设置编辑、通用备份恢复、Artifact 业务接纳、权限成员或 Agent 能力。小说、剧本、模板、备份和复制入口只展示后续能力，不会建立虚假业务数据。
 
@@ -85,6 +86,8 @@ Project 首版迁移 `0001_project_metadata` 创建 `project_metadata`。旧研�
 
 项目迁移 `0013_project_delivery_script_release` 的 Workspace & Project 部分新增类型化 Delivery Brief Release、当前 Binding、Policy 引用、Command receipt、Audit 和 Outbox 表。发布请求不能提交分类快照；Application Service 始终读取项目当前 DeliveryClassificationVersion，并校验分辨率与权威画幅精确一致。预算以 ISO 币种和最小货币单位保存，帧率以整数分子/分母保存；新版本只推进旧 current 为 `superseded`，显式 revoke 不删除 manifest。
 
+Workspace migration `0004_workspace_directing_knowledge_library` 保存 Library 所有的电影术语和导演规则 Release；Project migration `0016_project_directing_knowledge` 只保存项目 Binding Version、current、命令回执、Audit 与 Outbox。知识定义与项目选择即使物理同置也通过 Repository 和公开服务隔离；业务回滚追加新版本，不修改历史。
+
 项目迁移 `0004_project_artifact_store` 建立 Artifact 平台的内容引用、导入恢复、逻辑回收、Audit 和 Outbox 表；具体职责与二进制接纳流程见 `artifact-platform.md`。Artifact 仍是平台技术记录，不承载 Production Asset 的候选、采用或使用关系。
 
 Workspace 和 Project 数据库在已有数据上应用新迁移前均使用 SQLite 在线备份。备份位于项目包外的 `workspace/backups/migrations/`，包含源迁移版本、一致性数据库快照、SHA-256、项目 Manifest 副本及 Artifact 哈希清单；现有备份在继续迁移前必须通过完整性校验。两类数据库各自维护 `schema_migrations` 和 SQL SHA-256 校验和；已应用迁移校验和不匹配时拒绝启动。连接启用 WAL、外键、Busy Timeout 和 `synchronous=NORMAL`。
@@ -99,9 +102,9 @@ Workspace 和 Project 数据库在已有数据上应用新迁移前均使用 SQL
 
 `project.create` 直接提交严格 `DeliveryClassificationSelection`：Content Form 必须是 `nos.delivery.form.*` 稳定 Term ID，其余字段表达平台、语言、画幅、结构/时长、质量、隐私和权利。创建成功形成锁定 `nos.core.creative:v1` 的 `DeliveryClassificationVersion` v1，包含稳定版本 ID、来源、确认状态、理由和创建元数据。
 
-Protocol v10 新增 `project.publishDeliveryBriefRelease`、`project.getDeliveryBriefReleases` 和 `project.revokeDeliveryBriefRelease`。Delivery Brief 是下游锁定的正式项目输入，不替代仍可编辑的项目分类；发布中心只提交预算、技术规格、变更摘要和 expected current release。Narrative 与 Production Visual Development 通过公开 DeliveryBriefService 解析明确 Release，不读取 Workspace & Project 私有表。当前 Protocol v12 又加入 Visual Classification 与 Visual Bible 能力，但不改变这些 v10 Release 契约的所有权。
+Protocol v10 新增 `project.publishDeliveryBriefRelease`、`project.getDeliveryBriefReleases` 和 `project.revokeDeliveryBriefRelease`。Delivery Brief 是下游锁定的正式项目输入，不替代仍可编辑的项目分类；发布中心只提交预算、技术规格、变更摘要和 expected current release。Narrative 与 Production Visual Development 通过公开 DeliveryBriefService 解析明确 Release，不读取 Workspace & Project 私有表。Protocol v12 加入 Visual Classification 与 Visual Bible，v13 加入导演知识 Catalog、Binding 与确定性评估能力，但不改变这些 Release 契约的所有权。
 
-该破坏性契约将 Kernel 协议提升到 v4，不接受旧 Payload 或旧值别名。`project.list` 继续返回轻量摘要；`project.create` 和 `project.open` 返回同一 `ProjectDetails`，直接包含正式 Delivery Version。`project.sqlite` 是当前版本与 Binding 的事实真源，Workspace 创建意图只用于跨文件创建的幂等恢复。Delivery Content Form 不推断 Story Era、World Mode、Genre、Setting 或 Visual Medium。
+该破坏性契约将 Kernel 协议提升到 v4，不接受旧 Payload 或旧值别名。`project.list` 继续返回轻量摘要；`project.create` 和 `project.open` 返回同一 `ProjectDetails`，直接包含正式 Delivery Version。`project.sqlite` 是当前版本与项目 Binding 的事实真源，Workspace 创建意图只用于跨文件创建的幂等恢复。Delivery Content Form 不推断 Story Era、World Mode、Genre、Setting、Visual Medium 或导演规则。
 
 ## 7. 验证入口
 

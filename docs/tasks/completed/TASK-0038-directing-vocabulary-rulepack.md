@@ -1,6 +1,6 @@
 # TASK-0038 导演术语、Rule DSL 与 RulePack Release
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -66,13 +66,13 @@
 
 ## 7. Acceptance criteria
 
-- [ ] Given 新项目，When 查询 Catalog，Then 返回通过固定内容哈希校验的 Vocabulary Release、两个 RulePack Release、注册字段与 Release 血缘；
-- [ ] Given 非法 Concept 关系、未知字段、类型不匹配、任意脚本形态或循环规则依赖，When 构造 Release，Then 在发布/加载边界被拒绝；
-- [ ] Given true/false/unknown 输入和显式冲突规则，When 使用同一 Evaluator 评估，Then稳定返回 `matched/not_applicable/insufficient_evidence/conflict/error` 的逐条解释且顺序一致；
-- [ ] Given 项目选择确切 Vocabulary/RulePack Release，When Bind，Then 创建不可变 Binding Version、审计与 Outbox，并支持相同幂等请求重放和乐观并发拒绝；
-- [ ] Given 已有至少两个 Binding Version，When Rollback，Then 创建引用旧 Release 的新 Version，不修改历史 Binding 或 Release；
-- [ ] Given 伪造 Release ID、重复回滚、过期 expectedVersion 或越界 DSL 输入，When 经 Renderer/IPC/Kernel 请求，Then 在可信边界以稳定错误拒绝；
-- [ ] Given 打包态 Electron smoke，When 通过公开请求创建项目、查询知识、绑定 v2、执行规则预览并回滚到 v1，Then全部结果可校验且数据库没有被测试直接写入。
+- [x] Given 新项目，When 查询 Catalog，Then 返回通过固定内容哈希校验的 Vocabulary Release、两个 RulePack Release、注册字段与 Release 血缘；
+- [x] Given 非法 Concept 关系、未知字段、类型不匹配、任意脚本形态或循环规则依赖，When 构造 Release，Then 在发布/加载边界被拒绝；
+- [x] Given true/false/unknown 输入和显式冲突规则，When 使用同一 Evaluator 评估，Then稳定返回 `matched/not_applicable/insufficient_evidence/conflict/error` 的逐条解释且顺序一致；
+- [x] Given 项目选择确切 Vocabulary/RulePack Release，When Bind，Then 创建不可变 Binding Version、审计与 Outbox，并支持相同幂等请求重放和乐观并发拒绝；
+- [x] Given 已有至少两个 Binding Version，When Rollback，Then 创建引用旧 Release 的新 Version，不修改历史 Binding 或 Release；
+- [x] Given 伪造 Release ID、重复回滚、过期 expectedVersion 或越界 DSL 输入，When 经 Renderer/IPC/Kernel 请求，Then 在可信边界以稳定错误拒绝；
+- [x] Given 打包态 Electron smoke，When 通过公开请求创建项目、查询知识、绑定 v2、执行规则预览并回滚到 v1，Then全部结果可校验且数据库没有被测试直接写入。
 
 ## 8. Allowed changes
 
@@ -104,9 +104,9 @@ None。用户自定义知识发布、正式 EvaluationReport 和有意偏离分�
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：待完成；
-- Commit：待完成。
+- 修改摘要：新增固定哈希电影术语 Vocabulary、两版 RulePack、受限三值 Rule DSL/Evaluator、Workspace Library、项目不可变 Binding/回滚、迁移与备份、Protocol v13、Kernel/Main/Preload/Renderer 具名能力、规则预览工作台和打包态 smoke；
+- 验收映射：契约/领域测试覆盖非法术语关系、字段类型、循环依赖、任意脚本拒绝、三值与冲突；SQLite 集成测试覆盖 Release、幂等、并发、伪造 ID、审计、Outbox、升级和回滚；桌面测试覆盖严格 IPC、具名 Preload 和显式 UI；packaged smoke 覆盖 Catalog、v1 → v2、评估、v3 rollback → v1；
+- 执行的验证及结果：`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 通过（44 files / 172 tests）；`pnpm package` 通过；`pnpm smoke` 通过（Protocol 13、16 Concepts、2 RulePacks、Binding v3、确定性输入 hash）；`git diff --check` 通过；
+- 未执行验证和原因：无；
+- 已知限制：当前规则运行是无副作用预览；正式 DirectingProfile、Storyboard 计划、RuleEvaluationReport、IntentionalDeviation、用户知识发布与受治理学习分别由 TASK-0039～TASK-0042 和后续任务实现；
+- Commit：`e552fbe`、`aab20c7`、`082f481`、`dfe1cd9`、`40851e2`。
