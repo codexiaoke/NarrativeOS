@@ -64,7 +64,7 @@ dd {
 
 .app-layout {
   display: grid;
-  grid-template-rows: 46px minmax(0, 1fr);
+  grid-template-rows: 40px minmax(0, 1fr);
   width: 100vw;
   height: 100vh;
   overflow: hidden;
@@ -74,11 +74,11 @@ dd {
 .app-bar {
   -webkit-app-region: drag;
   display: grid;
-  grid-template-columns: 184px minmax(150px, 1fr) minmax(270px, 360px) auto;
+  grid-template-columns: 150px minmax(120px, 1fr) minmax(240px, 320px) auto;
   align-items: center;
-  gap: var(--nos-space-4);
+  gap: var(--nos-space-3);
   min-width: 0;
-  padding: 0 var(--nos-space-3) 0 82px;
+  padding: 0 var(--nos-space-3) 0 76px;
   border-bottom: 1px solid var(--nos-sys-color-border-subtle);
   background: var(--nos-sys-color-background-shell);
   user-select: none;
@@ -107,8 +107,8 @@ dd {
 
 .wordmark__mark {
   display: grid;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   flex: 0 0 auto;
   place-items: center;
   color: var(--nos-sys-color-action-primary-text);
@@ -142,7 +142,7 @@ dd {
 
 .command-search {
   display: flex;
-  height: var(--nos-control-height-sm);
+  height: 26px;
   min-width: 0;
   align-items: center;
   gap: var(--nos-space-2);
@@ -219,8 +219,8 @@ dd {
 }
 
 .icon-button--bordered {
-  width: var(--nos-control-height-md);
-  height: var(--nos-control-height-md);
+  width: 32px;
+  height: 32px;
   border: 1px solid var(--nos-sys-color-border-subtle);
 }
 
@@ -234,7 +234,7 @@ dd {
 
 .desktop-shell {
   display: grid;
-  grid-template-columns: 216px minmax(0, 1fr);
+  grid-template-columns: 176px minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -245,18 +245,18 @@ dd {
   grid-template-rows: auto minmax(0, 1fr) auto;
   min-width: 0;
   min-height: 0;
-  padding: var(--nos-space-3) var(--nos-space-2) var(--nos-space-2);
+  padding: var(--nos-space-2);
   border-right: 1px solid var(--nos-sys-color-border-subtle);
   background: var(--nos-sys-color-background-shell);
 }
 
 .project-switcher {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) auto;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--nos-space-2);
   min-width: 0;
-  padding: var(--nos-space-2);
+  padding: var(--nos-space-1) var(--nos-space-2);
   color: var(--nos-sys-color-text-primary);
   background: transparent;
   border-radius: var(--nos-radius-md);
@@ -270,8 +270,8 @@ dd {
 
 .project-switcher__cover {
   display: grid;
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   place-items: center;
   color: var(--nos-sys-color-text-accent);
   background: var(--nos-sys-color-surface-selected);
@@ -307,12 +307,12 @@ dd {
 .primary-nav {
   min-height: 0;
   overflow: auto;
-  padding-top: var(--nos-space-4);
+  padding-top: var(--nos-space-3);
   scrollbar-width: thin;
 }
 
 .nav-section + .nav-section {
-  margin-top: var(--nos-space-5);
+  margin-top: var(--nos-space-4);
 }
 
 .nav-section__label {
@@ -328,14 +328,14 @@ dd {
   position: relative;
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr);
-  min-height: 34px;
+  min-height: 32px;
   width: 100%;
   align-items: center;
   gap: var(--nos-space-2);
-  padding: 0 var(--nos-space-3);
+  padding: 0 var(--nos-space-2);
   color: var(--nos-sys-color-text-muted);
   border-radius: var(--nos-radius-md);
-  font-size: var(--nos-font-size-12);
+  font-size: var(--nos-font-size-11);
   text-align: left;
   background: transparent;
   cursor: pointer;
@@ -368,7 +368,7 @@ dd {
 
 .nav-item__indicator {
   position: absolute;
-  top: 9px;
+  top: 8px;
   right: 0;
   width: 2px;
   height: 16px;
@@ -387,7 +387,7 @@ dd {
   grid-template-columns: 8px minmax(0, 1fr);
   align-items: start;
   gap: var(--nos-space-2);
-  padding: var(--nos-space-2) var(--nos-space-3);
+  padding: var(--nos-space-2);
 }
 
 .kernel-status__signal {
@@ -433,10 +433,10 @@ dd {
 .sidebar-settings {
   display: flex;
   width: 100%;
-  min-height: 32px;
+  min-height: 28px;
   align-items: center;
   gap: var(--nos-space-3);
-  padding: 0 var(--nos-space-3);
+  padding: 0 var(--nos-space-2);
   color: var(--nos-sys-color-text-muted);
   border-radius: var(--nos-radius-md);
   font-size: var(--nos-font-size-11);
@@ -450,7 +450,7 @@ dd {
 
 .workspace-shell {
   display: grid;
-  grid-template-rows: 82px minmax(0, 1fr) 64px;
+  grid-template-rows: 66px minmax(0, 1fr) 52px;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -462,8 +462,8 @@ dd {
   min-width: 0;
   align-items: center;
   justify-content: space-between;
-  gap: var(--nos-space-5);
-  padding: var(--nos-space-3) var(--nos-space-5);
+  gap: var(--nos-space-4);
+  padding: var(--nos-space-2) var(--nos-space-4);
   border-bottom: 1px solid var(--nos-sys-color-border-subtle);
   background: var(--nos-sys-color-background-shell);
 }
@@ -480,14 +480,14 @@ dd {
 
 .workspace-title h1 {
   overflow: hidden;
-  font-size: var(--nos-font-size-20);
+  font-size: var(--nos-font-size-18);
   letter-spacing: var(--nos-letter-spacing-tight);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .workspace-title > p:last-child {
-  margin-top: var(--nos-space-1);
+  margin-top: 2px;
   overflow: hidden;
   color: var(--nos-sys-color-text-muted);
   font-size: var(--nos-font-size-11);
@@ -520,7 +520,7 @@ dd {
 .primary-button,
 .secondary-button {
   display: inline-flex;
-  min-height: var(--nos-control-height-md);
+  min-height: 32px;
   align-items: center;
   justify-content: center;
   gap: var(--nos-space-2);
@@ -563,7 +563,7 @@ dd {
 
 .workspace-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
+  grid-template-columns: minmax(0, 1fr) 248px;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -573,7 +573,7 @@ dd {
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  padding: var(--nos-space-5);
+  padding: var(--nos-space-4);
   scrollbar-color: var(--nos-sys-color-border-default) transparent;
   scrollbar-width: thin;
 }
@@ -832,10 +832,10 @@ dd {
 
 .inspector__header {
   display: flex;
-  min-height: 70px;
+  min-height: 58px;
   align-items: center;
   justify-content: space-between;
-  padding: var(--nos-space-4);
+  padding: var(--nos-space-3);
   border-bottom: 1px solid var(--nos-sys-color-border-subtle);
 }
 
@@ -845,7 +845,7 @@ dd {
 }
 
 .inspector-section {
-  padding: var(--nos-space-4);
+  padding: var(--nos-space-3);
   border-bottom: 1px solid var(--nos-sys-color-border-subtle);
 }
 
@@ -922,21 +922,21 @@ dd {
   min-width: 0;
   align-items: center;
   justify-content: space-between;
-  gap: var(--nos-space-5);
-  padding: 0 var(--nos-space-5);
+  gap: var(--nos-space-4);
+  padding: 0 var(--nos-space-4);
   border-top: 1px solid var(--nos-sys-color-border-subtle);
   background: var(--nos-sys-color-background-shell);
 }
 
 .task-dock__title {
   min-width: 0;
-  gap: var(--nos-space-3);
+  gap: var(--nos-space-2);
 }
 
 .task-dock__icon {
   display: grid;
-  width: 30px;
-  height: 30px;
+  width: 26px;
+  height: 26px;
   flex: 0 0 auto;
   place-items: center;
   color: var(--nos-sys-color-text-accent);
@@ -964,7 +964,7 @@ dd {
 
 .task-dock__summary {
   flex: 0 0 auto;
-  gap: var(--nos-space-5);
+  gap: var(--nos-space-4);
   color: var(--nos-sys-color-text-muted);
   font-size: var(--nos-font-size-10);
 }
@@ -1025,7 +1025,7 @@ dd {
 
 @media (max-width: 1040px) {
   .app-bar {
-    grid-template-columns: 160px minmax(0, 1fr) minmax(240px, 300px) auto;
+    grid-template-columns: 140px minmax(0, 1fr) minmax(220px, 280px) auto;
   }
 
   .status-badge {
@@ -1033,7 +1033,7 @@ dd {
   }
 
   .desktop-shell {
-    grid-template-columns: 200px minmax(0, 1fr);
+    grid-template-columns: 168px minmax(0, 1fr);
   }
 
   .workspace-toolbar {
@@ -1115,7 +1115,7 @@ dd {
 
 @media (max-height: 700px) {
   .workspace-shell {
-    grid-template-rows: 74px minmax(0, 1fr) 58px;
+    grid-template-rows: 60px minmax(0, 1fr) 46px;
   }
 
   .welcome-panel {
