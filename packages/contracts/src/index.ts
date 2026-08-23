@@ -147,5 +147,6 @@ export {
   type SystemHealthResult,
 } from './system-health';
 export * from './release';
+export * from './shot-contracts';
 export * from './visual-classification';
 export * from './visual-bible';

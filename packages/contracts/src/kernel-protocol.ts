@@ -117,6 +117,20 @@ import {
   projectOpenResponseSchema,
 } from './project';
 import { type ProtocolError, protocolErrorSchema } from './protocol';
+import {
+  productionCreateShotPlanRequestSchema,
+  productionCreateShotPlanResponseSchema,
+  productionCreateShotSequenceRequestSchema,
+  productionCreateShotSequenceResponseSchema,
+  productionGetShotWorkspaceRequestSchema,
+  productionGetShotWorkspaceResponseSchema,
+  productionMergeShotsRequestSchema,
+  productionMergeShotsResponseSchema,
+  productionReorderShotSequenceRequestSchema,
+  productionReorderShotSequenceResponseSchema,
+  productionSplitShotRequestSchema,
+  productionSplitShotResponseSchema,
+} from './shot-contracts';
 import { systemHealthRequestSchema, systemHealthResponseSchema } from './system-health';
 import {
   productionGetVisualClassificationRequestSchema,
@@ -189,6 +203,12 @@ export const kernelRequestSchema = z.union([
   productionCreateStagingPlanRequestSchema,
   productionCreateCoveragePlanRequestSchema,
   productionGetDirectingWorkspaceRequestSchema,
+  productionCreateShotPlanRequestSchema,
+  productionCreateShotSequenceRequestSchema,
+  productionReorderShotSequenceRequestSchema,
+  productionSplitShotRequestSchema,
+  productionMergeShotsRequestSchema,
+  productionGetShotWorkspaceRequestSchema,
 ]);
 
 export const kernelResponseSchema = z.union([
@@ -245,6 +265,12 @@ export const kernelResponseSchema = z.union([
   productionCreateStagingPlanResponseSchema,
   productionCreateCoveragePlanResponseSchema,
   productionGetDirectingWorkspaceResponseSchema,
+  productionCreateShotPlanResponseSchema,
+  productionCreateShotSequenceResponseSchema,
+  productionReorderShotSequenceResponseSchema,
+  productionSplitShotResponseSchema,
+  productionMergeShotsResponseSchema,
+  productionGetShotWorkspaceResponseSchema,
 ]);
 
 export type KernelRequest = z.infer<typeof kernelRequestSchema>;
