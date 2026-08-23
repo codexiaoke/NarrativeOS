@@ -1,6 +1,6 @@
 # TASK-0041 手工分镜工作台与 Panel/Timing
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -67,14 +67,14 @@ TASK-0040 已提供稳定 Shot、不可变 ShotPlanVersion、ShotSequenceVersion
 
 ## 7. Acceptance criteria
 
-- [ ] Given current ready ShotSequence，When 创建 Draft，Then 锁定 base Sequence/ShotPlan/frame rate、生成 revision 0 checkpoint，并可幂等重放；
-- [ ] Given Draft revision，When 保存多个 Shot 的 start/key/end Panel 与 occurrence Timing，Then revision 原子递增、checkpoint 可查询恢复，且不创建正式 Panel/Timing Version；
-- [ ] Given 过期 revision、非 current Sequence/ShotPlan、跨 Shot Panel、伪造 Anchor/Concept、越界/重复 Panel frame、Timing 缺项/重叠/缺口/越界，When 保存或提交，Then稳定拒绝且无部分写入；
-- [ ] Given active image Artifact，When 绑定到 Panel，Then保存受控 ArtifactRef/hash/mediaType/source role；非图像、trashed、跨项目或篡改摘要被拒绝且不泄露路径；
-- [ ] Given 完整 Draft，When 显式提交，Then原子创建或复用稳定 Panel identity 的不可变 PanelVersion、创建 TimingPlanVersion、关闭 exact revision，并记录 ChangeSet/Impact、Audit/Outbox；
-- [ ] Given Panel 内容更新或重新计时，When 从 current 正式版本创建新 Draft 并提交，Then parent/current 正确推进，旧 Panel/Timing/Checkpoint 仍可读且未被改写；
-- [ ] Given Renderer 手工编辑，When 经具名 Preload/IPC 自动保存并提交，Then可查看 Scene/Shot/Panel 缩略结构、record/relative frame、Artifact 绑定、草稿 revision、正式历史和校验问题；
-- [ ] Given packaged Electron smoke，When 通过公开协议创建 Draft、保存含 Artifact Panel 与 Timing、重启恢复并提交，Then正式 Panel/Timing 可查询、旧 checkpoint 存在且数据库未被测试直接写入。
+- [x] Given current ready ShotSequence，When 创建 Draft，Then 锁定 base Sequence/ShotPlan/frame rate、生成 revision 0 checkpoint，并可幂等重放；
+- [x] Given Draft revision，When 保存多个 Shot 的 start/key/end Panel 与 occurrence Timing，Then revision 原子递增、checkpoint 可查询恢复，且不创建正式 Panel/Timing Version；
+- [x] Given 过期 revision、非 current Sequence/ShotPlan、跨 Shot Panel、伪造 Anchor/Concept、越界/重复 Panel frame、Timing 缺项/重叠/缺口/越界，When 保存或提交，Then稳定拒绝且无部分写入；
+- [x] Given active image Artifact，When 绑定到 Panel，Then保存受控 ArtifactRef/hash/mediaType/source role；非图像、trashed、跨项目或篡改摘要被拒绝且不泄露路径；
+- [x] Given 完整 Draft，When 显式提交，Then原子创建或复用稳定 Panel identity 的不可变 PanelVersion、创建 TimingPlanVersion、关闭 exact revision，并记录 ChangeSet/Impact、Audit/Outbox；
+- [x] Given Panel 内容更新或重新计时，When 从 current 正式版本创建新 Draft 并提交，Then parent/current 正确推进，旧 Panel/Timing/Checkpoint 仍可读且未被改写；
+- [x] Given Renderer 手工编辑，When 经具名 Preload/IPC 自动保存并提交，Then可查看 Scene/Shot/Panel 缩略结构、record/relative frame、Artifact 绑定、草稿 revision、正式历史和校验问题；
+- [x] Given packaged Electron smoke，When 通过公开协议创建 Draft、保存含 Artifact Panel 与 Timing、重启恢复并提交，Then正式 Panel/Timing 可查询、旧 checkpoint 存在且数据库未被测试直接写入。
 
 ## 8. Allowed changes
 
@@ -106,9 +106,9 @@ None。首期一个 Scene 对应一个 current TimingPlan；Panel 可为空白�
 
 ## 13. Completion evidence
 
-- 修改摘要：
-- 验收映射：
-- 执行的验证及结果：
-- 未执行验证和原因：
-- 已知限制：
-- Commit：
+- 修改摘要：新增 Protocol v16 的 Draft/Checkpoint、Panel/PanelVersion、TimingPlan/Version 和四个具名 Command/Query；Production Storyboard 通过 `0019_project_storyboard_panels_timing` 保存稳定 identity、不可变 version/current、ArtifactRef、ChangeSet/Impact、幂等回执、Audit/Outbox；Renderer 提供按场景恢复、Panel/Timing 编辑、规划图导入、700ms 自动 checkpoint、显式提交和历史/问题视图；
+- 验收映射：严格契约与领域测试覆盖身份隔离、内容哈希、整数帧和 record 时间域；真实 SQLite 集成测试覆盖创建/重放、revision 冲突、Anchor/Concept/Artifact/跨 Shot/越界拒绝、正式提交、v2 parent/current、历史、0019 迁移备份、Audit/Outbox 和 foreign key；Main/Preload/UI 测试覆盖具名能力、非法自由字段、图片绑定自动保存和显式提交；
+- 执行的验证及结果：`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 通过（52 files / 199 tests）；`pnpm --filter @narrativeos/desktop smoke` 通过（Electron arm64 package、Protocol 16、真实 PNG、Kernel 重启恢复 2 个 checkpoint、6 个 PanelVersion、Timing v1）；`git diff --check` 通过；
+- 未执行验证和原因：无；
+- 已知限制：Continuity Ledger/Report、IntentionalDeviation、Animatic Artifact 与 StoryboardRelease 由 TASK-0042 实现；Workflow/Operation/Candidate/Adoption 仍由 TASK-0043～TASK-0046 实现；
+- Commit：`be505f8`、`3d73f5d`、`eb4859d`、`f7bf70d`。
