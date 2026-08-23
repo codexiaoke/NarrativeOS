@@ -22,42 +22,66 @@ const logger = createConsoleLogger('desktop-main');
 let disposeIpc: (() => void) | undefined;
 let kernelRuntime: KernelRuntime | undefined;
 
-app.setPath('userData', path.join(app.getPath('appData'), 'NarrativeOS'));
+app.setPath('userData', resolveUserDataRoot());
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
 
-void app
-  .whenReady()
-  .then(async () => {
-    installSecurityPolicies(logger);
-    kernelRuntime = startKernel(logger, resolveWorkspaceRoot());
-    disposeIpc = registerDesktopIpc(kernelRuntime.client, logger);
+if (!hasSingleInstanceLock) {
+  app.quit();
+} else {
+  void app
+    .whenReady()
+    .then(async () => {
+      installSecurityPolicies(logger);
+      kernelRuntime = startKernel(logger, resolveWorkspaceRoot());
+      disposeIpc = registerDesktopIpc(kernelRuntime.client, logger);
 
-    if (process.env.NARRATIVEOS_SMOKE_TEST === '1') {
-      await runSmokeTest(kernelRuntime);
+      if (process.env.NARRATIVEOS_SMOKE_TEST === '1') {
+        await runSmokeTest(kernelRuntime);
+        shutdown();
+        app.quit();
+        return;
+      }
+
+      createWindow();
+      app.on('activate', () => {
+        if (BrowserWindow.getAllWindows().length === 0) {
+          createWindow();
+        }
+      });
+    })
+    .catch(() => {
+      logger.error('desktop.startup-failed');
       shutdown();
-      app.quit();
+      app.exit(1);
+    });
+
+  app.on('second-instance', () => {
+    const window = BrowserWindow.getAllWindows()[0];
+
+    if (window === undefined) {
+      if (app.isReady() && process.env.NARRATIVEOS_SMOKE_TEST !== '1') {
+        createWindow();
+      }
+
       return;
     }
 
-    createWindow();
-    app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
-        createWindow();
-      }
-    });
-  })
-  .catch(() => {
-    logger.error('desktop.startup-failed');
-    shutdown();
-    app.exit(1);
+    if (window.isMinimized()) {
+      window.restore();
+    }
+
+    window.show();
+    window.focus();
   });
 
-app.on('before-quit', shutdown);
+  app.on('before-quit', shutdown);
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
-});
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') {
+      app.quit();
+    }
+  });
+}
 
 function createWindow(): void {
   const window = new BrowserWindow({
@@ -143,16 +167,28 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
 
 function resolveWorkspaceRoot(): string {
   if (process.env.NARRATIVEOS_SMOKE_TEST === '1') {
-    const smokeWorkspaceRoot = process.env.NARRATIVEOS_SMOKE_WORKSPACE_ROOT;
-
-    if (smokeWorkspaceRoot === undefined || !path.isAbsolute(smokeWorkspaceRoot)) {
-      throw new Error('Smoke test workspace root must be absolute.');
-    }
-
-    return smokeWorkspaceRoot;
+    return readSmokeWorkspaceRoot();
   }
 
   return path.join(app.getPath('userData'), 'workspace');
+}
+
+function resolveUserDataRoot(): string {
+  if (process.env.NARRATIVEOS_SMOKE_TEST === '1') {
+    return path.join(readSmokeWorkspaceRoot(), '.electron');
+  }
+
+  return path.join(app.getPath('appData'), 'NarrativeOS');
+}
+
+function readSmokeWorkspaceRoot(): string {
+  const smokeWorkspaceRoot = process.env.NARRATIVEOS_SMOKE_WORKSPACE_ROOT;
+
+  if (smokeWorkspaceRoot === undefined || !path.isAbsolute(smokeWorkspaceRoot)) {
+    throw new Error('Smoke test workspace root must be absolute.');
+  }
+
+  return smokeWorkspaceRoot;
 }
 
 function shutdown(): void {
