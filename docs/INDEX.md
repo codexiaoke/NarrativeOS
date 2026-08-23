@@ -28,6 +28,7 @@
 | Story Graph 或本体 | ADR-0006、`domain-map.md`、`data-and-truth-model.md`、`domain-design.md` |
 | 长任务、ComfyUI 或 Provider | ADR-0009、`process-model.md`、`database.md`、`errors-and-observability.md` |
 | 跨进程契约 | `ipc-contracts.md`、`errors-and-observability.md` |
+| Workspace/Project 功能 | `docs/modules/workspace-project.md`、ADR-0004、ADR-0005、`data-and-truth-model.md` |
 | Git、提交或发布准备 | `git-workflow.md`、`definition-of-done.md` |
 | 架构调整 | 相关架构文档、全部相关 ADR、ADR 模板 |
 | 代码评审 | Task Spec、相关规范、`review-checklist.md` |
@@ -67,3 +68,7 @@ ADR 的状态是技术决策是否生效的唯一依据。普通规范如无单�
 - `docs/adr/0007-database-prompt-library-and-context-compiler.md`：Prompt Library 和 Context Compiler；
 - `docs/adr/0008-isolated-agent-host-langgraph-and-tool-gateway.md`：Agent Host、LangGraph 和 Tool Gateway；
 - `docs/adr/0009-durable-operations-and-external-execution.md`：耐久任务与外部执行。
+
+## 当前实现模块
+
+- `docs/modules/workspace-project.md`：默认 Workspace、项目创建/打开、`.nosproj` 与恢复边界。

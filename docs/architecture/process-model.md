@@ -9,7 +9,7 @@
 3. Main 启动 Production Kernel Utility Process，进行协议/Schema/健康握手；
 4. Kernel 打开 `workspace.sqlite`，检查迁移、恢复标记、Outbox 和待对账任务；
 5. 按配置延迟启动 Agent Host、DSH 和必要 Sidecar，不阻塞基础项目管理；
-6. 普通模式创建 BrowserWindow；冒烟模式直接执行健康查询；
+6. 普通模式创建 BrowserWindow；冒烟模式在隔离 Workspace 中执行健康、项目创建、列表和打开；
 7. Renderer 通过 Preload 获取脱敏后的系统、项目和 Sidecar 状态。
 
 Kernel 不可用时不创建可写业务会话。Agent Host、DSH 或 ComfyUI 不可用时，手工 UI 和不依赖它们的 Kernel 能力继续工作。

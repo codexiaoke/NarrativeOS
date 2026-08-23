@@ -10,7 +10,7 @@
 NarrativeOS Workspace
 ├── workspace.sqlite                 工作区索引、偏好、CredentialRef、Workspace Operation
 ├── projects/
-│   └── <project>.nosproj/
+│   └── <project-id>.nosproj/
 │       ├── project.sqlite           项目正式结构化事实
 │       ├── artifacts/
 │       │   ├── objects/sha256/      内容寻址大文件和不可变快照
