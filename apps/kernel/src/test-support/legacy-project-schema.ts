@@ -32,6 +32,7 @@ export function dropVisualClassificationSchema(database: Database.Database): voi
 }
 
 export function dropVisualBibleSchema(database: Database.Database): void {
+  dropDirectingKnowledgeBindingSchema(database);
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'production_visual_bibles'",
@@ -62,6 +63,24 @@ export function dropVisualBibleSchema(database: Database.Database): void {
     DROP TABLE production_visual_style_bibles;
     DROP TABLE production_visual_bibles;
     DELETE FROM schema_migrations WHERE migration_id = '0015_project_visual_bible';
+  `);
+}
+
+export function dropDirectingKnowledgeBindingSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'project_directing_knowledge_bindings'",
+    )
+    .get();
+  if (present === undefined) return;
+  database.exec(`
+    DROP TABLE project_directing_knowledge_outbox;
+    DROP TABLE project_directing_knowledge_audit_log;
+    DROP TABLE project_directing_knowledge_commands;
+    DROP TABLE project_directing_knowledge_current_bindings;
+    DROP TABLE project_directing_knowledge_binding_versions;
+    DROP TABLE project_directing_knowledge_bindings;
+    DELETE FROM schema_migrations WHERE migration_id = '0016_project_directing_knowledge';
   `);
 }
 

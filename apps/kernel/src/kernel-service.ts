@@ -44,6 +44,11 @@ import {
   PRODUCTION_PUBLISH_VISUAL_BIBLE_OPERATION,
   PRODUCTION_REVOKE_VISUAL_BIBLE_OPERATION,
   PRODUCTION_SAVE_VISUAL_BIBLE_OPERATION,
+  LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_OPERATION,
+  PROJECT_BIND_DIRECTING_KNOWLEDGE_OPERATION,
+  PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_OPERATION,
+  PROJECT_GET_DIRECTING_KNOWLEDGE_BINDING_OPERATION,
+  LIBRARY_EVALUATE_DIRECTING_RULES_OPERATION,
   SYSTEM_GET_HEALTH_OPERATION,
   createKernelErrorResponse,
   artifactListRequestSchema,
@@ -88,6 +93,11 @@ import {
   productionPublishVisualBibleRequestSchema,
   productionRevokeVisualBibleRequestSchema,
   productionSaveVisualBibleRequestSchema,
+  libraryGetDirectingKnowledgeCatalogRequestSchema,
+  projectBindDirectingKnowledgeRequestSchema,
+  projectRollbackDirectingKnowledgeRequestSchema,
+  projectGetDirectingKnowledgeBindingRequestSchema,
+  libraryEvaluateDirectingRulesRequestSchema,
   systemHealthResultSchema,
   type ProtocolError,
 } from '@narrativeos/contracts';
@@ -103,8 +113,14 @@ import type { Logger } from '@narrativeos/diagnostics';
 import {
   createDeliveryBriefService,
   createWorkspaceProjectService,
+  createDirectingKnowledgeBindingService,
   WorkspaceProjectError,
 } from './modules/workspace-project';
+import {
+  DirectingKnowledgeError,
+  createDirectingKnowledgeLibraryService,
+  createDirectingRuleEvaluationService,
+} from './modules/library';
 import { ArtifactError, createArtifactService } from './modules/artifact';
 import {
   NarrativeError,
@@ -142,6 +158,20 @@ export async function createKernelService(options: {
   const artifacts = await createArtifactService({
     logger: options.logger,
     projectScopes: workspaceProjects,
+  });
+  const directingKnowledgeLibrary = createDirectingKnowledgeLibraryService({
+    logger: options.logger,
+    workspaceRoot: options.workspaceRoot,
+  });
+  const directingKnowledgeBindings = createDirectingKnowledgeBindingService({
+    library: directingKnowledgeLibrary,
+    logger: options.logger,
+    projectScopes: workspaceProjects,
+  });
+  const directingRuleEvaluation = createDirectingRuleEvaluationService({
+    bindings: directingKnowledgeBindings,
+    library: directingKnowledgeLibrary,
+    logger: options.logger,
   });
   const narrative = createNarrativeService({
     artifacts,
@@ -379,6 +409,30 @@ export async function createKernelService(options: {
       productionRevokeVisualBibleRequestSchema.shape.payload.parse(payload),
     );
   });
+  queryBus.register(LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_OPERATION, (payload) => {
+    libraryGetDirectingKnowledgeCatalogRequestSchema.shape.payload.parse(payload);
+    return directingKnowledgeLibrary.getCatalog();
+  });
+  commandBus.register(PROJECT_BIND_DIRECTING_KNOWLEDGE_OPERATION, async (payload) => {
+    return directingKnowledgeBindings.bind(
+      projectBindDirectingKnowledgeRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_OPERATION, async (payload) => {
+    return directingKnowledgeBindings.rollback(
+      projectRollbackDirectingKnowledgeRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(PROJECT_GET_DIRECTING_KNOWLEDGE_BINDING_OPERATION, async (payload) => {
+    return directingKnowledgeBindings.get(
+      projectGetDirectingKnowledgeBindingRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(LIBRARY_EVALUATE_DIRECTING_RULES_OPERATION, async (payload) => {
+    return directingRuleEvaluation.evaluate(
+      libraryEvaluateDirectingRulesRequestSchema.shape.payload.parse(payload),
+    );
+  });
   queryBus.register(CREATIVE_CLASSIFICATION_GET_SNAPSHOT_OPERATION, async (payload) => {
     const input = creativeClassificationGetSnapshotRequestSchema.shape.payload.parse(payload);
     const [project, narrativeClassification, visual] = await Promise.all([
@@ -406,7 +460,10 @@ export async function createKernelService(options: {
   );
 
   return {
-    close: () => workspaceProjects.close(),
+    close: async () => {
+      await directingKnowledgeLibrary.close();
+      await workspaceProjects.close();
+    },
     handle: async (message) => {
       const parsedRequest = internalKernelRequestSchema.safeParse(message);
 
@@ -464,7 +521,8 @@ function mapProtocolError(error: unknown, traceId: string): ProtocolError {
     error instanceof WorkspaceProjectError ||
     error instanceof ArtifactError ||
     error instanceof NarrativeError ||
-    error instanceof ProductionVisualError
+    error instanceof ProductionVisualError ||
+    error instanceof DirectingKnowledgeError
   ) {
     return {
       code: error.code,
@@ -509,6 +567,8 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === PRODUCTION_SET_VISUAL_CLASSIFICATION_OPERATION ||
     operation === PRODUCTION_SAVE_VISUAL_BIBLE_OPERATION ||
     operation === PRODUCTION_PUBLISH_VISUAL_BIBLE_OPERATION ||
-    operation === PRODUCTION_REVOKE_VISUAL_BIBLE_OPERATION
+    operation === PRODUCTION_REVOKE_VISUAL_BIBLE_OPERATION ||
+    operation === PROJECT_BIND_DIRECTING_KNOWLEDGE_OPERATION ||
+    operation === PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_OPERATION
   );
 }

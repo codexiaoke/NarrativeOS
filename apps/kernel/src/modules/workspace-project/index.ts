@@ -4,6 +4,8 @@ import path from 'node:path';
 import type { WorkspaceProjectLogger } from './application/ports';
 import { WorkspaceProjectService } from './application/project-service';
 import { DeliveryBriefService } from './application/delivery-brief-service';
+import { DirectingKnowledgeBindingService } from './application/directing-knowledge-binding-service';
+import type { DirectingKnowledgeLibraryService } from '../library';
 import { FilesystemProjectPackageStore } from './infrastructure/filesystem-project-package-store';
 import {
   assertSafeRegularFile,
@@ -54,4 +56,19 @@ export function createDeliveryBriefService(options: {
   return new DeliveryBriefService(options);
 }
 
+export function createDirectingKnowledgeBindingService(options: {
+  readonly library: DirectingKnowledgeLibraryService;
+  readonly logger: WorkspaceProjectLogger;
+  readonly projectScopes: WorkspaceProjectService;
+}): DirectingKnowledgeBindingService {
+  return new DirectingKnowledgeBindingService({
+    clock: { now: () => new Date().toISOString() },
+    idGenerator: { generate: randomUUID },
+    library: options.library,
+    logger: options.logger,
+    projectScopes: options.projectScopes,
+  });
+}
+
 export { DeliveryBriefService } from './application/delivery-brief-service';
+export type { DirectingKnowledgeBindingService } from './application/directing-knowledge-binding-service';

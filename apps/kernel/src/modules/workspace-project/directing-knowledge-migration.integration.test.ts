@@ -1,0 +1,186 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import type { DeliveryClassificationSelection } from '@narrativeos/contracts';
+import Database from 'better-sqlite3';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { createWorkspaceProjectService } from './index';
+
+const cleanupPaths: string[] = [];
+const logger = {
+  error: () => undefined,
+  info: () => undefined,
+  warn: () => undefined,
+};
+const deliveryClassification: DeliveryClassificationSelection = {
+  aspectRatio: '16:9',
+  contentFormTermId: 'nos.delivery.form.film_previsualization',
+  language: 'zh-CN',
+  primaryPlatform: 'undecided',
+  privacy: 'local-only',
+  quality: 'standard',
+  rights: 'original',
+  structure: { kind: 'single', targetDurationSeconds: 60 },
+};
+
+afterEach(async () => {
+  for (const cleanupPath of cleanupPaths.splice(0)) {
+    await rm(cleanupPath, { force: true, recursive: true });
+  }
+});
+
+describe('Directing Knowledge migrations', () => {
+  it('migrates a workspace v3 Library with an external integrity backup', async () => {
+    const workspaceRoot = await createWorkspace();
+    const databasePath = path.join(workspaceRoot, 'workspace.sqlite');
+    const database = new Database(databasePath);
+    try {
+      database.pragma('foreign_keys = OFF');
+      database.exec(`
+        DROP TABLE library_directing_rule_pack_members;
+        DROP TABLE library_directing_rule_versions;
+        DROP TABLE library_directing_rule_pack_releases;
+        DROP TABLE library_directing_field_registry;
+        DROP TABLE library_cinematic_concept_versions;
+        DROP TABLE library_cinematic_concepts;
+        DROP TABLE library_cinematic_vocabulary_releases;
+        DELETE FROM schema_migrations
+          WHERE migration_id = '0004_workspace_directing_knowledge_library';
+      `);
+    } finally {
+      database.close();
+    }
+
+    const restarted = await createWorkspaceProjectService({ logger, workspaceRoot });
+    await restarted.close();
+    const migrated = new Database(databasePath, { readonly: true });
+    try {
+      expect(count(migrated, 'library_cinematic_vocabulary_releases')).toBe(1);
+      expect(count(migrated, 'library_cinematic_concepts')).toBe(16);
+      expect(count(migrated, 'library_directing_rule_pack_releases')).toBe(2);
+      expect(count(migrated, 'library_directing_rule_pack_members')).toBe(13);
+      expect(migrated.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      migrated.close();
+    }
+
+    const backupRoot = path.join(
+      workspaceRoot,
+      'backups',
+      'migrations',
+      'workspace',
+      'before-0004_workspace_directing_knowledge_library',
+    );
+    const manifest = JSON.parse(
+      await readFile(path.join(backupRoot, 'backup-manifest.json'), 'utf8'),
+    ) as {
+      readonly beforeMigrationId: string;
+      readonly sourceDatabaseMigrations: readonly string[];
+    };
+    expect(manifest).toMatchObject({
+      beforeMigrationId: '0004_workspace_directing_knowledge_library',
+    });
+    expect(manifest.sourceDatabaseMigrations.at(-1)).toBe(
+      '0003_workspace_delivery_classification_intents',
+    );
+    const backup = new Database(path.join(backupRoot, 'workspace.sqlite'), { readonly: true });
+    try {
+      expect(tableExists(backup, 'library_cinematic_vocabulary_releases')).toBe(false);
+    } finally {
+      backup.close();
+    }
+  });
+
+  it('migrates a project v15 Binding store with an external integrity backup', async () => {
+    const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-binding-migration-'));
+    cleanupPaths.push(workspaceRoot);
+    const service = await createWorkspaceProjectService({ logger, workspaceRoot });
+    const project = await service.createProject({
+      creationSource: 'blank',
+      deliveryClassification,
+      idempotencyKey: randomUUID(),
+      name: '导演绑定迁移',
+    });
+    await service.close();
+    const databasePath = path.join(
+      workspaceRoot,
+      'projects',
+      `${project.projectId}.nosproj`,
+      'project.sqlite',
+    );
+    const database = new Database(databasePath);
+    try {
+      database.pragma('foreign_keys = OFF');
+      database.exec(`
+        DROP TABLE project_directing_knowledge_outbox;
+        DROP TABLE project_directing_knowledge_audit_log;
+        DROP TABLE project_directing_knowledge_commands;
+        DROP TABLE project_directing_knowledge_current_bindings;
+        DROP TABLE project_directing_knowledge_binding_versions;
+        DROP TABLE project_directing_knowledge_bindings;
+        DELETE FROM schema_migrations WHERE migration_id = '0016_project_directing_knowledge';
+      `);
+    } finally {
+      database.close();
+    }
+
+    const restarted = await createWorkspaceProjectService({ logger, workspaceRoot });
+    await expect(restarted.openProject(project.projectId)).resolves.toMatchObject({
+      projectId: project.projectId,
+    });
+    await restarted.close();
+    const migrated = new Database(databasePath, { readonly: true });
+    try {
+      expect(count(migrated, 'project_directing_knowledge_binding_versions')).toBe(0);
+      expect(migrated.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      migrated.close();
+    }
+
+    const backupRoot = path.join(
+      workspaceRoot,
+      'backups',
+      'migrations',
+      'projects',
+      project.projectId,
+      'before-0016_project_directing_knowledge',
+    );
+    const manifest = JSON.parse(
+      await readFile(path.join(backupRoot, 'backup-manifest.json'), 'utf8'),
+    ) as {
+      readonly beforeMigrationId: string;
+      readonly sourceDatabaseMigrations: readonly string[];
+    };
+    expect(manifest.beforeMigrationId).toBe('0016_project_directing_knowledge');
+    expect(manifest.sourceDatabaseMigrations.at(-1)).toBe('0015_project_visual_bible');
+    const backup = new Database(path.join(backupRoot, 'project.sqlite'), { readonly: true });
+    try {
+      expect(tableExists(backup, 'project_directing_knowledge_bindings')).toBe(false);
+    } finally {
+      backup.close();
+    }
+  });
+});
+
+async function createWorkspace(): Promise<string> {
+  const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-library-migration-'));
+  cleanupPaths.push(workspaceRoot);
+  const service = await createWorkspaceProjectService({ logger, workspaceRoot });
+  await service.close();
+  return workspaceRoot;
+}
+
+function count(database: Database.Database, table: string): number {
+  return (database.prepare(`SELECT count(*) AS count FROM ${table}`).get() as { count: number })
+    .count;
+}
+
+function tableExists(database: Database.Database, table: string): boolean {
+  return (
+    database.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(table) !==
+    undefined
+  );
+}

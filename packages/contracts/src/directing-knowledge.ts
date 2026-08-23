@@ -138,7 +138,8 @@ export const directingFieldDefinitionSchema = z
 
 export type DirectingScalar = boolean | number | string;
 export type DirectingCondition =
-  | { readonly expressions: readonly DirectingCondition[]; readonly kind: 'all' | 'any' }
+  | { readonly expressions: readonly DirectingCondition[]; readonly kind: 'all' }
+  | { readonly expressions: readonly DirectingCondition[]; readonly kind: 'any' }
   | { readonly expression: DirectingCondition; readonly kind: 'not' }
   | { readonly fieldId: z.infer<typeof directingFieldIdSchema>; readonly kind: 'known' }
   | {
@@ -440,6 +441,7 @@ export const libraryEvaluateDirectingRulesResponseSchema = responseSchema(
 
 export type CinematicConcept = z.infer<typeof cinematicConceptSchema>;
 export type CinematicVocabularyRelease = z.infer<typeof cinematicVocabularyReleaseSchema>;
+export type DirectingEvidenceLevel = z.infer<typeof directingEvidenceLevelSchema>;
 export type DirectingFieldDefinition = z.infer<typeof directingFieldDefinitionSchema>;
 export type DirectingFact = z.infer<typeof directingFactSchema>;
 export type DirectingRuleVersion = z.infer<typeof directingRuleVersionSchema>;

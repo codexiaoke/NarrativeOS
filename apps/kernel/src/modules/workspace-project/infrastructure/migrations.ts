@@ -11,6 +11,10 @@ import { STRUCTURED_SCRIPT_MIGRATION_SQL } from './structured-script-migration';
 import { DELIVERY_SCRIPT_RELEASE_MIGRATION_SQL } from './delivery-script-release-migration';
 import { VISUAL_CLASSIFICATION_MIGRATION_SQL } from './visual-classification-migration';
 import { VISUAL_BIBLE_MIGRATION_SQL } from './visual-bible-migration';
+import {
+  PROJECT_DIRECTING_KNOWLEDGE_MIGRATION_SQL,
+  WORKSPACE_DIRECTING_KNOWLEDGE_MIGRATION_SQL,
+} from './directing-knowledge-migration';
 
 interface SqlMigration {
   readonly id: string;
@@ -174,6 +178,10 @@ const WORKSPACE_MIGRATIONS: readonly SqlMigration[] = [
       DROP TABLE project_creation_intents;
       ALTER TABLE project_creation_intents_v2 RENAME TO project_creation_intents;
     `,
+  },
+  {
+    id: '0004_workspace_directing_knowledge_library',
+    sql: WORKSPACE_DIRECTING_KNOWLEDGE_MIGRATION_SQL,
   },
 ];
 
@@ -1156,11 +1164,17 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0015_project_visual_bible',
     sql: VISUAL_BIBLE_MIGRATION_SQL,
   },
+  {
+    id: '0016_project_directing_knowledge',
+    sql: PROJECT_DIRECTING_KNOWLEDGE_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
 export const WORKSPACE_DELIVERY_CLASSIFICATION_MIGRATION_ID =
   '0003_workspace_delivery_classification_intents';
+export const WORKSPACE_DIRECTING_KNOWLEDGE_MIGRATION_ID =
+  '0004_workspace_directing_knowledge_library';
 export const PROJECT_SETTINGS_MIGRATION_ID = '0002_project_setting_snapshots';
 export const PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID = '0003_project_setting_snapshot_ownership';
 export const PROJECT_ARTIFACT_STORE_MIGRATION_ID = '0004_project_artifact_store';
@@ -1177,6 +1191,7 @@ export const PROJECT_STRUCTURED_SCRIPT_MIGRATION_ID = '0012_project_structured_s
 export const PROJECT_DELIVERY_SCRIPT_RELEASE_MIGRATION_ID = '0013_project_delivery_script_release';
 export const PROJECT_VISUAL_CLASSIFICATION_MIGRATION_ID = '0014_project_visual_classification';
 export const PROJECT_VISUAL_BIBLE_MIGRATION_ID = '0015_project_visual_bible';
+export const PROJECT_DIRECTING_KNOWLEDGE_MIGRATION_ID = '0016_project_directing_knowledge';
 
 export function migrateWorkspaceDatabase(database: Database.Database): void {
   applyMigrations(database, WORKSPACE_MIGRATIONS);

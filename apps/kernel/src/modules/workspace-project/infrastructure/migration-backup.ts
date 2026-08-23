@@ -19,10 +19,12 @@ import {
   PROJECT_DELIVERY_SCRIPT_RELEASE_MIGRATION_ID,
   PROJECT_VISUAL_CLASSIFICATION_MIGRATION_ID,
   PROJECT_VISUAL_BIBLE_MIGRATION_ID,
+  PROJECT_DIRECTING_KNOWLEDGE_MIGRATION_ID,
   PROJECT_SETTINGS_MIGRATION_ID,
   PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID,
   WORKSPACE_CREATION_INTENTS_MIGRATION_ID,
   WORKSPACE_DELIVERY_CLASSIFICATION_MIGRATION_ID,
+  WORKSPACE_DIRECTING_KNOWLEDGE_MIGRATION_ID,
   hasAppliedMigration,
 } from './migrations';
 import {
@@ -71,7 +73,9 @@ export async function backupWorkspaceDatabaseBeforeMigrations(
     ? WORKSPACE_CREATION_INTENTS_MIGRATION_ID
     : !hasAppliedMigration(database, WORKSPACE_DELIVERY_CLASSIFICATION_MIGRATION_ID)
       ? WORKSPACE_DELIVERY_CLASSIFICATION_MIGRATION_ID
-      : undefined;
+      : !hasAppliedMigration(database, WORKSPACE_DIRECTING_KNOWLEDGE_MIGRATION_ID)
+        ? WORKSPACE_DIRECTING_KNOWLEDGE_MIGRATION_ID
+        : undefined;
 
   if (beforeMigrationId === undefined) return;
 
@@ -141,7 +145,12 @@ export async function backupProjectDatabaseBeforeMigrations(
                             ? PROJECT_VISUAL_CLASSIFICATION_MIGRATION_ID
                             : !hasAppliedMigration(database, PROJECT_VISUAL_BIBLE_MIGRATION_ID)
                               ? PROJECT_VISUAL_BIBLE_MIGRATION_ID
-                              : undefined;
+                              : !hasAppliedMigration(
+                                    database,
+                                    PROJECT_DIRECTING_KNOWLEDGE_MIGRATION_ID,
+                                  )
+                                ? PROJECT_DIRECTING_KNOWLEDGE_MIGRATION_ID
+                                : undefined;
 
   if (beforeMigrationId === undefined) {
     return;
