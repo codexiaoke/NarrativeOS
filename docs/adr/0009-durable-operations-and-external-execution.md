@@ -112,7 +112,7 @@ Electron Main 只监督 Sidecar 和 Worker 进程、系统休眠/唤醒及退出
 ## Implementation constraints
 
 - Operation 输入必须引用不可变版本或完整快照，禁止执行时解析“当前版本”；
-- 幂等键包含规范化意图、项目、任务类型和用户确认边界，不能只使用随机 ID；
+- 幂等键包含 Scope、对应的 `workspaceId` 或 `projectId`、任务类型、规范化意图和用户确认边界，不能只使用随机 ID；
 - 状态转换使用乐观并发版本或条件更新，Attempt 使用 fencing token 拒绝过期 Worker；
 - 外部调用、哈希大文件和媒体探测不得占用 SQLite 写事务；
 - Worker 不直接写正式领域表，只通过 Kernel 报告技术事件和已校验 OperationOutput；
