@@ -1,6 +1,6 @@
 # TASK-0039 DirectingProfile、戏剧分析、Staging 与 Coverage
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -65,13 +65,13 @@
 
 ## 7. Acceptance criteria
 
-- [ ] Given 已发布且互相匹配的 Script/VisualBible/Delivery 与当前知识 Binding，When 创建 Profile v1，Then 保存全部确切依赖、不可变版本、ChangeSet/ImpactAssessment、Audit/Outbox 和 current；
-- [ ] Given ScriptRelease 中一个确切 Scene，When 依次创建 Analysis、Staging 与 Coverage，Then 每层只接受上一层 current Version，并校验全部 Scene/Beat/Action/Dialogue/Entity/Look/Concept Anchor；
-- [ ] Given 必须保留的 Beat/Dialogue 或关键表演动作，When Coverage 缺少对应可见/可听 Anchor，Then 在可信边界稳定拒绝且无部分写入；
-- [ ] Given 相同幂等意图、不同意图、过期 expected current、非 current 父版本、跨场/跨项目引用或无实际变化，When 提交任一 Command，Then分别重放或以稳定错误拒绝；
-- [ ] Given 上游发布新版本，When 查询 Directing Workspace，Then 历史版本仍可读，current 的 `fresh/stale/blocked/unknown`、原因和最小受影响层准确，不自动重算或覆盖；
-- [ ] Given Renderer 编辑一个 Scene，When 通过具名 Preload/IPC 保存四层版本，Then 用户能查看依赖、当前版本、锚点覆盖、新鲜度和历史，不提交自由 JSON；
-- [ ] Given packaged Electron smoke，When 通过公开协议完成项目→Narrative→Script/Visual/Knowledge→Profile→Analysis→Staging→Coverage，Then Query 返回同一版本链且数据库没有被测试直接写入。
+- [x] Given 已发布且互相匹配的 Script/VisualBible/Delivery 与当前知识 Binding，When 创建 Profile v1，Then 保存全部确切依赖、不可变版本、ChangeSet/ImpactAssessment、Audit/Outbox 和 current；
+- [x] Given ScriptRelease 中一个确切 Scene，When 依次创建 Analysis、Staging 与 Coverage，Then 每层只接受上一层 current Version，并校验全部 Scene/Beat/Action/Dialogue/Entity/Look/Concept Anchor；
+- [x] Given 必须保留的 Beat/Dialogue 或关键表演动作，When Coverage 缺少对应可见/可听 Anchor，Then 在可信边界稳定拒绝且无部分写入；
+- [x] Given 相同幂等意图、不同意图、过期 expected current、非 current 父版本、跨场/跨项目引用或无实际变化，When 提交任一 Command，Then分别重放或以稳定错误拒绝；
+- [x] Given 上游发布新版本，When 查询 Directing Workspace，Then 历史版本仍可读，current 的 `fresh/stale/blocked/unknown`、原因和最小受影响层准确，不自动重算或覆盖；
+- [x] Given Renderer 编辑一个 Scene，When 通过具名 Preload/IPC 保存四层版本，Then 用户能查看依赖、当前版本、锚点覆盖、新鲜度和历史，不提交自由 JSON；
+- [x] Given packaged Electron smoke，When 通过公开协议完成项目→Narrative→Script/Visual/Knowledge→Profile→Analysis→Staging→Coverage，Then Query 返回同一版本链且数据库没有被测试直接写入。
 
 ## 8. Allowed changes
 
@@ -103,9 +103,9 @@ None。首期 Profile/Analysis/Staging/Coverage 字段依据 Accepted 架构形�
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：待完成；
-- Commit：待完成。
+- 修改摘要：新增四类严格公共契约与 Protocol v14；Production Storyboard 通过 `0017_project_directing_plans` 保存 identity/version/current、依赖、锚点、ChangeSet/ImpactAssessment、命令回执、Audit/Outbox；Kernel 只经公开上游服务解析确切 Release；Main/Preload 提供五个具名能力；Renderer 提供逐场 Profile、Analysis、Staging、Coverage 表单、依赖、新鲜度和历史视图；packaged smoke 串联完整上游与四层版本链；
+- 验收映射：契约测试覆盖严格 DTO；真实 SQLite 集成测试覆盖四层创建、完整覆盖门禁、并发幂等冲突、无变化/过期写入、重启历史、上游变化后的 stale 与 0017 外部迁移备份；Main/Preload/UI 测试覆盖自由字段拒绝、具名能力、上游 blocked 和显式 Profile 提交；打包态 smoke 通过公开协议创建并查询 Profile/Analysis/Staging/Coverage v1；
+- 执行的验证及结果：`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 通过（47 files / 181 tests）；`pnpm package` 通过；`pnpm smoke` 通过（Protocol 14，四层均为 v1，Directing Workspace 为 ready）；`git diff --check` 通过；
+- 未执行验证和原因：无；
+- 已知限制：当前覆盖计划只建立“必须看见/听见什么”，不生成 Shot；ShotPlan、Panel/Timing、Continuity Ledger、Animatic 与 StoryboardRelease 分别由 TASK-0040～TASK-0042 实现；
+- Commit：`903c426`、`7ca4ae7`、`5c4e9c3`、`7c86a70`。
