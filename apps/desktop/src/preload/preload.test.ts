@@ -1,8 +1,14 @@
 import {
+  ARTIFACT_IMPORT_CHANNEL,
+  ARTIFACT_LIST_CHANNEL,
+  ARTIFACT_RESTORE_CHANNEL,
+  ARTIFACT_SELECT_FILE_CHANNEL,
+  ARTIFACT_TRASH_CHANNEL,
   PROTOCOL_VERSION,
   PROJECT_CREATE_CHANNEL,
   PROJECT_LIST_CHANNEL,
   PROJECT_OPEN_CHANNEL,
+  type ArtifactRecord,
   type ProjectBaseline,
   type ProjectDetails,
   type ProjectSummary,
@@ -49,6 +55,17 @@ const projectDetails: ProjectDetails = {
   baseline,
   creationSource: 'blank',
   settingsVersion: 1,
+};
+const artifact: ArtifactRecord = {
+  artifactId: '184893c1-81b6-4c46-8357-f4a1b70cfdca',
+  byteSize: 9,
+  displayName: 'reference.txt',
+  importedAt: '2026-08-23T10:00:00.000Z',
+  mediaType: 'text/plain',
+  sha256: 'a'.repeat(64),
+  state: 'active',
+  storeId: `project:${project.projectId}`,
+  trashedAt: null,
 };
 
 let bridge: NarrativeOSBridge;
@@ -101,6 +118,47 @@ describe('NarrativeOS preload project bridge', () => {
       PROJECT_OPEN_CHANNEL,
     ]);
     expect('invoke' in bridge).toBe(false);
+  });
+
+  it('exposes fixed Artifact capabilities without paths', async () => {
+    electron.invoke.mockImplementation(async (channel: string) => {
+      if (channel === ARTIFACT_SELECT_FILE_CHANNEL) {
+        return successResponse('artifact.selectFile', {
+          grant: {
+            byteSize: 9,
+            displayName: artifact.displayName,
+            expiresAt: '2026-08-23T10:05:00.000Z',
+            grantId: '24dc5675-ab98-44a6-a3ed-f87823fe29e0',
+          },
+        });
+      }
+      if (channel === ARTIFACT_LIST_CHANNEL)
+        return successResponse('artifact.list', { items: [artifact] });
+      if (channel === ARTIFACT_IMPORT_CHANNEL) return successResponse('artifact.import', artifact);
+      if (channel === ARTIFACT_TRASH_CHANNEL)
+        return successResponse('artifact.trash', {
+          ...artifact,
+          state: 'trashed',
+          trashedAt: '2026-08-23T10:03:00.000Z',
+        });
+      if (channel === ARTIFACT_RESTORE_CHANNEL)
+        return successResponse('artifact.restore', artifact);
+      throw new Error('Unexpected channel');
+    });
+
+    const grant = await bridge.artifacts.selectFile();
+    expect(grant).not.toHaveProperty('sourcePath');
+    await expect(bridge.artifacts.list(project.projectId)).resolves.toEqual([artifact]);
+    await expect(
+      bridge.artifacts.import(project.projectId, grant?.grantId ?? '', idempotencyKey),
+    ).resolves.toEqual(artifact);
+    await expect(
+      bridge.artifacts.trash(project.projectId, artifact.artifactId, idempotencyKey),
+    ).resolves.toMatchObject({ state: 'trashed' });
+    await expect(
+      bridge.artifacts.restore(project.projectId, artifact.artifactId, idempotencyKey),
+    ).resolves.toEqual(artifact);
+    expect('invoke' in bridge.artifacts).toBe(false);
   });
 
   it('rejects invalid renderer input before it reaches IPC', async () => {

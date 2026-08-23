@@ -25,6 +25,7 @@ import {
   qualityLabels,
   rightsLabels,
 } from '../features/projects/project-presentation';
+import { ArtifactWorkspace } from '../features/artifacts/artifact-workspace';
 import type { ProjectWorkspaceState } from '../features/projects/project-state';
 import { ProjectWorkspace } from '../features/projects/project-workspace';
 import { ProjectSwitcher } from './project-switcher';
@@ -69,9 +70,11 @@ export function AppLayout({
   systemStatus,
 }: AppLayoutProps) {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [activeView, setActiveView] = useState<'artifacts' | 'overview'>('overview');
   const currentProject = projectState.currentProject;
   const visibleProjectName = currentProject?.name ?? getProjectPlaceholder(projectState);
   const creating = projectState.phase === 'creating';
+  const visibleView = currentProject === undefined ? 'overview' : activeView;
 
   function createProject(draft: ProjectCreationDraft): void {
     onCreateProject(draft);
@@ -118,7 +121,9 @@ export function AppLayout({
                 <p className="nav-section__label">{section.label}</p>
                 {section.items.map((item) => {
                   const Icon = item.icon;
-                  const isActive = item.id === 'overview';
+                  const isActive =
+                    (item.id === 'overview' && visibleView === 'overview') ||
+                    (item.id === 'assets' && visibleView === 'artifacts');
 
                   return (
                     <button
@@ -126,6 +131,11 @@ export function AppLayout({
                       aria-current={isActive ? 'page' : undefined}
                       aria-label={item.accessibleLabel}
                       key={item.id}
+                      disabled={item.id === 'assets' && currentProject === undefined}
+                      onClick={() => {
+                        if (item.id === 'overview') setActiveView('overview');
+                        if (item.id === 'assets') setActiveView('artifacts');
+                      }}
                       type="button"
                     >
                       <span className="nav-item__icon" aria-hidden="true">
@@ -180,12 +190,19 @@ export function AppLayout({
 
           <div className="workspace-grid">
             <main id="workspace-content" className="workspace-content" tabIndex={-1}>
-              <ProjectWorkspace
-                onOpenProject={onOpenProject}
-                onRequestCreate={() => setCreateDialogOpen(true)}
-                onRetry={onRetryProjects}
-                state={projectState}
-              />
+              {visibleView === 'artifacts' && currentProject !== undefined ? (
+                <ArtifactWorkspace
+                  key={currentProject.projectId}
+                  projectId={currentProject.projectId}
+                />
+              ) : (
+                <ProjectWorkspace
+                  onOpenProject={onOpenProject}
+                  onRequestCreate={() => setCreateDialogOpen(true)}
+                  onRetry={onRetryProjects}
+                  state={projectState}
+                />
+              )}
             </main>
 
             <aside className="inspector" aria-label="项目检查器">

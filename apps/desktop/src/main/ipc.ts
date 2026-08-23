@@ -1,7 +1,35 @@
-import { ipcMain } from 'electron';
+import { dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
 import { randomUUID } from 'node:crypto';
+import { lstat } from 'node:fs/promises';
+import path from 'node:path';
 
 import {
+  ARTIFACT_IMPORT_CHANNEL,
+  ARTIFACT_IMPORT_OPERATION,
+  ARTIFACT_LIST_CHANNEL,
+  ARTIFACT_LIST_OPERATION,
+  ARTIFACT_RESTORE_CHANNEL,
+  ARTIFACT_RESTORE_OPERATION,
+  ARTIFACT_SELECT_FILE_CHANNEL,
+  ARTIFACT_TRASH_CHANNEL,
+  ARTIFACT_TRASH_OPERATION,
+  artifactImportIpcPayloadSchema,
+  artifactImportResponseSchema,
+  artifactListRequestSchema,
+  artifactListResponseSchema,
+  artifactRestoreRequestSchema,
+  artifactRestoreResponseSchema,
+  artifactTrashRequestSchema,
+  artifactTrashResponseSchema,
+  createArtifactImportErrorResponse,
+  createArtifactListErrorResponse,
+  createArtifactListRequest,
+  createArtifactRestoreErrorResponse,
+  createArtifactRestoreRequest,
+  createArtifactSelectFileErrorResponse,
+  createArtifactSelectFileResponse,
+  createArtifactTrashErrorResponse,
+  createArtifactTrashRequest,
   PROJECT_CREATE_CHANNEL,
   PROJECT_CREATE_OPERATION,
   PROJECT_LIST_CHANNEL,
@@ -25,15 +53,23 @@ import {
   projectOpenResponseSchema,
   systemHealthResponseSchema,
   type ProjectCreateResponse,
+  type ArtifactImportResponse,
+  type ArtifactListResponse,
+  type ArtifactRestoreResponse,
+  type ArtifactSelectFileResponse,
+  type ArtifactTrashResponse,
   type ProjectListResponse,
   type ProjectOpenResponse,
   type ProtocolError,
   type SystemHealthResponse,
 } from '@narrativeos/contracts';
+import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
 import { KernelClientError, type KernelClient } from '@narrativeos/kernel-client';
 
 export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): () => void {
+  const fileGrants = new Map<string, PrivateFileGrant>();
+
   ipcMain.handle(SYSTEM_GET_HEALTH_CHANNEL, async (): Promise<SystemHealthResponse> => {
     const requestId = randomUUID();
 
@@ -119,12 +155,242 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     },
   );
 
+  ipcMain.handle(
+    ARTIFACT_SELECT_FILE_CHANNEL,
+    async (event: IpcMainInvokeEvent): Promise<ArtifactSelectFileResponse> => {
+      const requestId = randomUUID();
+
+      try {
+        pruneExpiredFileGrants(fileGrants);
+        const selection = await dialog.showOpenDialog({
+          filters: [
+            {
+              extensions: [
+                'gif',
+                'jpeg',
+                'jpg',
+                'markdown',
+                'md',
+                'mov',
+                'mp3',
+                'mp4',
+                'pdf',
+                'png',
+                'txt',
+                'wav',
+                'webp',
+              ],
+              name: '支持的素材',
+            },
+          ],
+          properties: ['openFile'],
+          title: '选择要导入的素材',
+        });
+
+        if (selection.canceled || selection.filePaths[0] === undefined) {
+          return createArtifactSelectFileResponse(requestId, null);
+        }
+
+        const sourcePath = selection.filePaths[0];
+        const sourceStat = await lstat(sourcePath);
+
+        if (
+          sourceStat.isSymbolicLink() ||
+          !sourceStat.isFile() ||
+          sourceStat.size < 1 ||
+          sourceStat.size > 67_108_864
+        ) {
+          return createArtifactSelectFileErrorResponse(requestId, {
+            code: 'VALIDATION_ERROR',
+            message: 'Selected file is not supported.',
+            retryable: false,
+            traceId: requestId,
+          });
+        }
+
+        const grantId = randomUUID();
+        const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
+        const grant: PrivateFileGrant = {
+          byteSize: sourceStat.size,
+          displayName: path.basename(sourcePath),
+          expiresAt,
+          grantId,
+          modifiedAtMilliseconds: Math.trunc(sourceStat.mtimeMs),
+          sourcePath,
+          webContentsId: event.sender.id,
+        };
+        fileGrants.set(grantId, grant);
+        return createArtifactSelectFileResponse(requestId, {
+          byteSize: grant.byteSize,
+          displayName: grant.displayName,
+          expiresAt: grant.expiresAt,
+          grantId: grant.grantId,
+        });
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(logger, ARTIFACT_SELECT_FILE_CHANNEL, protocolError, requestId);
+        return createArtifactSelectFileErrorResponse(requestId, protocolError);
+      }
+    },
+  );
+
+  ipcMain.handle(
+    ARTIFACT_IMPORT_CHANNEL,
+    async (event: IpcMainInvokeEvent, payload: unknown): Promise<ArtifactImportResponse> => {
+      const requestId = randomUUID();
+      const parsedPayload = artifactImportIpcPayloadSchema.safeParse(payload);
+
+      if (!parsedPayload.success) {
+        return createArtifactImportErrorResponse(requestId, validationError(requestId));
+      }
+
+      pruneExpiredFileGrants(fileGrants);
+      const grant = fileGrants.get(parsedPayload.data.fileGrantId);
+      if (grant === undefined || grant.webContentsId !== event.sender.id) {
+        return createArtifactImportErrorResponse(requestId, validationError(requestId));
+      }
+
+      try {
+        const response = await kernelClient.request(
+          createInternalArtifactImportRequest(requestId, {
+            ...parsedPayload.data,
+            grant: {
+              byteSize: grant.byteSize,
+              displayName: grant.displayName,
+              expiresAt: grant.expiresAt,
+              grantId: grant.grantId,
+              modifiedAtMilliseconds: grant.modifiedAtMilliseconds,
+              sourcePath: grant.sourcePath,
+            },
+          }),
+          { timeoutMilliseconds: 30_000 },
+        );
+        const validated = artifactImportResponseSchema.parse(response);
+        if (validated.ok) fileGrants.delete(grant.grantId);
+        return validated;
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(logger, ARTIFACT_IMPORT_OPERATION, protocolError, requestId);
+        return createArtifactImportErrorResponse(requestId, protocolError);
+      }
+    },
+  );
+
+  ipcMain.handle(
+    ARTIFACT_LIST_CHANNEL,
+    async (_event, payload: unknown): Promise<ArtifactListResponse> => {
+      const requestId = randomUUID();
+      const parsedPayload = artifactListRequestSchema.shape.payload.safeParse(payload);
+      if (!parsedPayload.success) {
+        return createArtifactListErrorResponse(requestId, validationError(requestId));
+      }
+      try {
+        const response = await kernelClient.request(
+          createArtifactListRequest(
+            requestId,
+            parsedPayload.data.projectId,
+            parsedPayload.data.state,
+            parsedPayload.data.limit,
+          ),
+        );
+        return artifactListResponseSchema.parse(response);
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(logger, ARTIFACT_LIST_OPERATION, protocolError, requestId);
+        return createArtifactListErrorResponse(requestId, protocolError);
+      }
+    },
+  );
+
+  registerArtifactMutationHandler({
+    channel: ARTIFACT_TRASH_CHANNEL,
+    createError: createArtifactTrashErrorResponse,
+    createRequest: createArtifactTrashRequest,
+    kernelClient,
+    logger,
+    operation: ARTIFACT_TRASH_OPERATION,
+    requestSchema: artifactTrashRequestSchema,
+    responseSchema: artifactTrashResponseSchema,
+  });
+  registerArtifactMutationHandler({
+    channel: ARTIFACT_RESTORE_CHANNEL,
+    createError: createArtifactRestoreErrorResponse,
+    createRequest: createArtifactRestoreRequest,
+    kernelClient,
+    logger,
+    operation: ARTIFACT_RESTORE_OPERATION,
+    requestSchema: artifactRestoreRequestSchema,
+    responseSchema: artifactRestoreResponseSchema,
+  });
+
   return () => {
+    fileGrants.clear();
+    ipcMain.removeHandler(ARTIFACT_IMPORT_CHANNEL);
+    ipcMain.removeHandler(ARTIFACT_LIST_CHANNEL);
+    ipcMain.removeHandler(ARTIFACT_RESTORE_CHANNEL);
+    ipcMain.removeHandler(ARTIFACT_SELECT_FILE_CHANNEL);
+    ipcMain.removeHandler(ARTIFACT_TRASH_CHANNEL);
     ipcMain.removeHandler(PROJECT_CREATE_CHANNEL);
     ipcMain.removeHandler(PROJECT_LIST_CHANNEL);
     ipcMain.removeHandler(PROJECT_OPEN_CHANNEL);
     ipcMain.removeHandler(SYSTEM_GET_HEALTH_CHANNEL);
   };
+}
+
+interface PrivateFileGrant {
+  readonly byteSize: number;
+  readonly displayName: string;
+  readonly expiresAt: string;
+  readonly grantId: string;
+  readonly modifiedAtMilliseconds: number;
+  readonly sourcePath: string;
+  readonly webContentsId: number;
+}
+
+function pruneExpiredFileGrants(grants: Map<string, PrivateFileGrant>): void {
+  const now = Date.now();
+  for (const [grantId, grant] of grants) {
+    if (Date.parse(grant.expiresAt) <= now) grants.delete(grantId);
+  }
+}
+
+function registerArtifactMutationHandler(options: {
+  readonly channel: string;
+  readonly createError: (
+    requestId: string,
+    error: ProtocolError,
+  ) => ArtifactRestoreResponse | ArtifactTrashResponse;
+  readonly createRequest: (
+    requestId: string,
+    payload: {
+      readonly artifactId: string;
+      readonly idempotencyKey: string;
+      readonly projectId: string;
+    },
+  ) => Parameters<KernelClient['request']>[0];
+  readonly kernelClient: KernelClient;
+  readonly logger: Logger;
+  readonly operation: typeof ARTIFACT_RESTORE_OPERATION | typeof ARTIFACT_TRASH_OPERATION;
+  readonly requestSchema: typeof artifactRestoreRequestSchema | typeof artifactTrashRequestSchema;
+  readonly responseSchema:
+    typeof artifactRestoreResponseSchema | typeof artifactTrashResponseSchema;
+}): void {
+  ipcMain.handle(options.channel, async (_event, payload: unknown) => {
+    const requestId = randomUUID();
+    const parsedPayload = options.requestSchema.shape.payload.safeParse(payload);
+    if (!parsedPayload.success) return options.createError(requestId, validationError(requestId));
+
+    try {
+      const response = await options.kernelClient.request(
+        options.createRequest(requestId, parsedPayload.data),
+      );
+      return options.responseSchema.parse(response);
+    } catch (error) {
+      const protocolError = mapProtocolError(error, requestId);
+      logKernelFailure(options.logger, options.operation, protocolError, requestId);
+      return options.createError(requestId, protocolError);
+    }
+  });
 }
 
 function mapProtocolError(error: unknown, traceId: string): ProtocolError {

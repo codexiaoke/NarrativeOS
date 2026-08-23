@@ -203,11 +203,105 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
       ALTER TABLE project_settings_v2 RENAME TO project_settings;
     `,
   },
+  {
+    id: '0004_project_artifact_store',
+    sql: `
+      CREATE TABLE artifacts (
+        artifact_id TEXT PRIMARY KEY NOT NULL,
+        project_id TEXT NOT NULL REFERENCES project_metadata(project_id),
+        store_id TEXT NOT NULL,
+        sha256 TEXT NOT NULL CHECK (length(sha256) = 64),
+        byte_size INTEGER NOT NULL CHECK (byte_size BETWEEN 1 AND 67108864),
+        media_type TEXT NOT NULL CHECK (media_type IN (
+          'application/pdf', 'audio/mpeg', 'audio/wav', 'image/gif', 'image/jpeg',
+          'image/png', 'image/webp', 'text/markdown', 'text/plain', 'video/mp4',
+          'video/quicktime'
+        )),
+        display_name TEXT NOT NULL CHECK (length(display_name) BETWEEN 1 AND 255),
+        relative_path TEXT NOT NULL UNIQUE,
+        state TEXT NOT NULL CHECK (state IN ('active', 'trashed')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        trashed_at TEXT,
+        UNIQUE (store_id, sha256),
+        CHECK (relative_path NOT LIKE '/%'),
+        CHECK (instr(relative_path, '..') = 0),
+        CHECK (
+          (state = 'active' AND trashed_at IS NULL)
+          OR (state = 'trashed' AND trashed_at IS NOT NULL)
+        )
+      );
+
+      CREATE INDEX artifacts_project_state_created_idx
+        ON artifacts(project_id, state, created_at DESC, artifact_id);
+
+      CREATE TABLE artifact_import_operations (
+        operation_id TEXT PRIMARY KEY NOT NULL,
+        project_id TEXT NOT NULL REFERENCES project_metadata(project_id),
+        idempotency_key TEXT NOT NULL UNIQUE,
+        intent_fingerprint TEXT NOT NULL,
+        grant_id TEXT NOT NULL,
+        display_name TEXT NOT NULL CHECK (length(display_name) BETWEEN 1 AND 255),
+        expected_byte_size INTEGER NOT NULL CHECK (expected_byte_size BETWEEN 1 AND 67108864),
+        expected_modified_at_ms INTEGER NOT NULL CHECK (expected_modified_at_ms >= 0),
+        staging_file_name TEXT NOT NULL UNIQUE,
+        state TEXT NOT NULL CHECK (state IN ('pending', 'processing', 'succeeded', 'failed')),
+        artifact_id TEXT REFERENCES artifacts(artifact_id),
+        failure_code TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        CHECK (instr(staging_file_name, '/') = 0),
+        CHECK (instr(staging_file_name, '\\') = 0),
+        CHECK (
+          (state = 'succeeded' AND artifact_id IS NOT NULL AND failure_code IS NULL)
+          OR (state = 'failed' AND artifact_id IS NULL AND failure_code IS NOT NULL)
+          OR (state IN ('pending', 'processing') AND artifact_id IS NULL AND failure_code IS NULL)
+        )
+      );
+
+      CREATE INDEX artifact_import_operations_project_state_idx
+        ON artifact_import_operations(project_id, state, updated_at);
+
+      CREATE TABLE artifact_mutations (
+        idempotency_key TEXT PRIMARY KEY NOT NULL,
+        artifact_id TEXT NOT NULL REFERENCES artifacts(artifact_id),
+        operation TEXT NOT NULL CHECK (operation IN ('restore', 'trash')),
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE artifact_audit_log (
+        audit_id TEXT PRIMARY KEY NOT NULL,
+        project_id TEXT NOT NULL REFERENCES project_metadata(project_id),
+        artifact_id TEXT NOT NULL REFERENCES artifacts(artifact_id),
+        event_type TEXT NOT NULL CHECK (event_type IN (
+          'ArtifactImported', 'ArtifactRestored', 'ArtifactTrashed'
+        )),
+        occurred_at TEXT NOT NULL,
+        payload_json TEXT NOT NULL
+      );
+
+      CREATE TABLE artifact_outbox (
+        event_id TEXT PRIMARY KEY NOT NULL,
+        project_id TEXT NOT NULL REFERENCES project_metadata(project_id),
+        artifact_id TEXT NOT NULL REFERENCES artifacts(artifact_id),
+        event_type TEXT NOT NULL CHECK (event_type IN (
+          'ArtifactImported', 'ArtifactRestored', 'ArtifactTrashed'
+        )),
+        occurred_at TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        published_at TEXT
+      );
+
+      CREATE INDEX artifact_outbox_unpublished_idx
+        ON artifact_outbox(published_at, occurred_at);
+    `,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
 export const PROJECT_SETTINGS_MIGRATION_ID = '0002_project_setting_snapshots';
 export const PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID = '0003_project_setting_snapshot_ownership';
+export const PROJECT_ARTIFACT_STORE_MIGRATION_ID = '0004_project_artifact_store';
 
 export function migrateWorkspaceDatabase(database: Database.Database): void {
   applyMigrations(database, WORKSPACE_MIGRATIONS);

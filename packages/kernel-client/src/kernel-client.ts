@@ -1,9 +1,9 @@
 import {
-  kernelRequestSchema,
-  kernelResponseSchema,
-  type KernelRequest,
-  type KernelResponse,
-} from '@narrativeos/contracts';
+  internalKernelRequestSchema,
+  internalKernelResponseSchema,
+  type InternalKernelRequest,
+  type InternalKernelResponse,
+} from '@narrativeos/contracts/internal';
 
 export interface KernelTransport {
   onExit(listener: () => void): () => void;
@@ -24,9 +24,9 @@ export class KernelClientError extends Error {
 }
 
 interface PendingRequest {
-  readonly operation: KernelRequest['operation'];
+  readonly operation: InternalKernelRequest['operation'];
   readonly reject: (error: KernelClientError) => void;
-  readonly resolve: (response: KernelResponse) => void;
+  readonly resolve: (response: InternalKernelResponse) => void;
   readonly timeout: ReturnType<typeof setTimeout>;
 }
 
@@ -50,8 +50,11 @@ export class KernelClient {
     });
   }
 
-  public request(request: KernelRequest): Promise<KernelResponse> {
-    const validatedRequest = kernelRequestSchema.parse(request);
+  public request(
+    request: InternalKernelRequest,
+    options: { readonly timeoutMilliseconds?: number } = {},
+  ): Promise<InternalKernelResponse> {
+    const validatedRequest = internalKernelRequestSchema.parse(request);
 
     if (this.#closed) {
       return Promise.reject(
@@ -65,11 +68,11 @@ export class KernelClient {
       );
     }
 
-    return new Promise<KernelResponse>((resolve, reject) => {
+    return new Promise<InternalKernelResponse>((resolve, reject) => {
       const timeout = setTimeout(() => {
         this.#pendingRequests.delete(validatedRequest.requestId);
         reject(new KernelClientError('KERNEL_TIMEOUT', 'Production Kernel did not respond.'));
-      }, this.timeoutMilliseconds);
+      }, options.timeoutMilliseconds ?? this.timeoutMilliseconds);
 
       this.#pendingRequests.set(validatedRequest.requestId, {
         operation: validatedRequest.operation,
@@ -95,7 +98,7 @@ export class KernelClient {
   }
 
   #handleMessage(message: unknown): void {
-    const parsed = kernelResponseSchema.safeParse(message);
+    const parsed = internalKernelResponseSchema.safeParse(message);
 
     if (!parsed.success) {
       return;

@@ -82,6 +82,8 @@ Workspace 迁移 `0002_workspace_project_creation_intents` 新增 `project_creat
 
 Project 首版迁移 `0001_project_metadata` 创建 `project_metadata`；迁移 `0002_project_setting_snapshots` 新增不可变 `project_setting_snapshots` 和当前快照指针 `project_settings`；迁移 `0003_project_setting_snapshot_ownership` 通过复合外键保证当前快照属于同一项目，读取时也重复校验所有权。现有项目迁移时获得明确兼容基线。
 
+项目迁移 `0004_project_artifact_store` 建立 Artifact 平台的内容引用、导入恢复、逻辑回收、Audit 和 Outbox 表；具体职责与二进制接纳流程见 `artifact-platform.md`。Artifact 仍是平台技术记录，不承载 Production Asset 的候选、采用或使用关系。
+
 Workspace 和 Project 数据库在已有数据上应用新迁移前均使用 SQLite 在线备份。备份位于项目包外的 `workspace/backups/migrations/`，包含源迁移版本、一致性数据库快照、SHA-256、项目 Manifest 副本及 Artifact 哈希清单；现有备份在继续迁移前必须通过完整性校验。两类数据库各自维护 `schema_migrations` 和 SQL SHA-256 校验和；已应用迁移校验和不匹配时拒绝启动。连接启用 WAL、外键、Busy Timeout 和 `synchronous=NORMAL`。
 
 ## 6. 项目基线与协议

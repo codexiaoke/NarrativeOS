@@ -1,7 +1,9 @@
 import { app, BrowserWindow } from 'electron';
+import { stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
+  createArtifactListRequest,
   createProjectCreateRequest,
   createProjectListRequest,
   createProjectOpenRequest,
@@ -11,6 +13,7 @@ import {
   projectOpenResponseSchema,
   systemHealthResponseSchema,
 } from '@narrativeos/contracts';
+import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import { createConsoleLogger } from '@narrativeos/diagnostics';
 import { randomUUID } from 'node:crypto';
 
@@ -169,7 +172,40 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     throw new Error(openResponse.error.code);
   }
 
+  const artifactSourcePath = path.join(readSmokeWorkspaceRoot(), 'smoke-artifact.txt');
+  await writeFile(artifactSourcePath, 'NarrativeOS Artifact smoke test.\n', 'utf8');
+  const artifactSourceStat = await stat(artifactSourcePath);
+  const fileGrantId = randomUUID();
+  const artifactResponse = await runtime.client.request(
+    createInternalArtifactImportRequest(randomUUID(), {
+      fileGrantId,
+      grant: {
+        byteSize: artifactSourceStat.size,
+        displayName: 'smoke-artifact.txt',
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        grantId: fileGrantId,
+        modifiedAtMilliseconds: Math.trunc(artifactSourceStat.mtimeMs),
+        sourcePath: artifactSourcePath,
+      },
+      idempotencyKey: randomUUID(),
+      projectId: projectResponse.result.projectId,
+    }),
+  );
+
+  if (!artifactResponse.ok || artifactResponse.operation !== 'artifact.import') {
+    throw new Error('Artifact smoke import failed.');
+  }
+
+  const artifactListResponse = await runtime.client.request(
+    createArtifactListRequest(randomUUID(), projectResponse.result.projectId),
+  );
+
+  if (!artifactListResponse.ok || artifactListResponse.operation !== 'artifact.list') {
+    throw new Error('Artifact smoke list failed.');
+  }
+
   logger.info('smoke.ready', {
+    artifactCount: artifactListResponse.result.items.length,
     projectCount: listResponse.result.items.length,
     protocolVersion: response.result.protocolVersion,
     status: response.result.status,

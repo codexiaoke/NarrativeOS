@@ -2,6 +2,7 @@
 
 import {
   PROTOCOL_VERSION,
+  type ArtifactRecord,
   type ProjectBaseline,
   type ProjectCreateRequest,
   type ProjectDetails,
@@ -43,6 +44,17 @@ const secondProject: ProjectSummary = {
   ...project,
   name: '远航计划',
   projectId: '025c3fa2-6c1e-47f0-9840-4ed9af088743',
+};
+const artifact: ArtifactRecord = {
+  artifactId: '184893c1-81b6-4c46-8357-f4a1b70cfdca',
+  byteSize: 9,
+  displayName: '参考.txt',
+  importedAt: '2026-08-23T10:00:00.000Z',
+  mediaType: 'text/plain',
+  sha256: 'a'.repeat(64),
+  state: 'active',
+  storeId: `project:${project.projectId}`,
+  trashedAt: null,
 };
 
 afterEach(() => {
@@ -180,6 +192,30 @@ describe('App', () => {
     expect(document.activeElement).toBe(switcher);
   });
 
+  it('imports, inspects, removes and restores a project Artifact', async () => {
+    const bridge = installBridge({ projects: [project] });
+    render(<App />);
+    await screen.findByRole('heading', { level: 2, name: project.name });
+    fireEvent.click(screen.getByRole('button', { name: '素材库' }));
+
+    expect(await screen.findByRole('heading', { level: 2, name: '素材' })).toBeTruthy();
+    expect(screen.getByText('还没有素材。选择本地文件即可开始。')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '导入素材' }));
+
+    expect((await screen.findAllByText(artifact.displayName)).length).toBeGreaterThan(0);
+    expect(screen.getByText(artifact.sha256)).toBeTruthy();
+    expect(bridge.artifacts.import).toHaveBeenCalledWith(
+      project.projectId,
+      '24dc5675-ab98-44a6-a3ed-f87823fe29e0',
+      expect.any(String),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: `移除${artifact.displayName}` }));
+    expect(await screen.findByRole('region', { name: '已移除' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: `恢复${artifact.displayName}` }));
+    expect(await screen.findByRole('region', { name: '项目素材' })).toBeTruthy();
+  });
+
   it('shows creating while project storage initialization is pending', async () => {
     const bridge = installBridge({ projects: [] });
     bridge.projects.create.mockReturnValue(new Promise(() => undefined));
@@ -267,6 +303,22 @@ function installBridge(options: {
         return { ...projectDetails, ...found };
       }),
   };
+  const artifacts = {
+    import: vi.fn().mockResolvedValue(artifact),
+    list: vi.fn().mockResolvedValue([]),
+    restore: vi.fn().mockResolvedValue(artifact),
+    selectFile: vi.fn().mockResolvedValue({
+      byteSize: artifact.byteSize,
+      displayName: artifact.displayName,
+      expiresAt: '2026-08-23T10:05:00.000Z',
+      grantId: '24dc5675-ab98-44a6-a3ed-f87823fe29e0',
+    }),
+    trash: vi.fn().mockResolvedValue({
+      ...artifact,
+      state: 'trashed',
+      trashedAt: '2026-08-23T10:03:00.000Z',
+    }),
+  };
 
   projects.create.mockResolvedValue(projectDetails);
 
@@ -277,6 +329,7 @@ function installBridge(options: {
   Object.defineProperty(window, 'narrativeOS', {
     configurable: true,
     value: {
+      artifacts,
       projects,
       system: {
         getHealth: vi.fn().mockImplementation(() => {
@@ -299,5 +352,5 @@ function installBridge(options: {
     },
   });
 
-  return { projects };
+  return { artifacts, projects };
 }

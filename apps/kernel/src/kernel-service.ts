@@ -1,28 +1,39 @@
 import { CommandBus, QueryBus } from '@narrativeos/command-bus';
 import {
   PROTOCOL_VERSION,
+  ARTIFACT_IMPORT_OPERATION,
+  ARTIFACT_LIST_OPERATION,
+  ARTIFACT_RESTORE_OPERATION,
+  ARTIFACT_TRASH_OPERATION,
   PROJECT_CREATE_OPERATION,
   PROJECT_LIST_OPERATION,
   PROJECT_OPEN_OPERATION,
   SYSTEM_GET_HEALTH_OPERATION,
   createKernelErrorResponse,
-  kernelRequestSchema,
-  kernelResponseSchema,
+  artifactListRequestSchema,
+  artifactRestoreRequestSchema,
+  artifactTrashRequestSchema,
   projectCreateRequestSchema,
   projectListRequestSchema,
   projectOpenRequestSchema,
   systemHealthResultSchema,
-  type KernelRequest,
-  type KernelResponse,
   type ProtocolError,
 } from '@narrativeos/contracts';
+import {
+  internalArtifactImportRequestSchema,
+  internalKernelRequestSchema,
+  internalKernelResponseSchema,
+  type InternalKernelRequest,
+  type InternalKernelResponse,
+} from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
 
 import { createWorkspaceProjectService, WorkspaceProjectError } from './modules/workspace-project';
+import { ArtifactError, createArtifactService } from './modules/artifact';
 
 export interface KernelService {
   close(): Promise<void>;
-  handle(message: unknown): Promise<KernelResponse | undefined>;
+  handle(message: unknown): Promise<InternalKernelResponse | undefined>;
 }
 
 export async function createKernelService(options: {
@@ -37,6 +48,10 @@ export async function createKernelService(options: {
     logger: options.logger,
     workspaceRoot: options.workspaceRoot,
   });
+  const artifacts = await createArtifactService({
+    logger: options.logger,
+    projectScopes: workspaceProjects,
+  });
 
   commandBus.register(PROJECT_CREATE_OPERATION, async (payload) => {
     const input = projectCreateRequestSchema.shape.payload.parse(payload);
@@ -50,6 +65,22 @@ export async function createKernelService(options: {
     const input = projectOpenRequestSchema.shape.payload.parse(payload);
     return workspaceProjects.openProject(input.projectId);
   });
+  commandBus.register(ARTIFACT_IMPORT_OPERATION, async (payload) => {
+    const input = internalArtifactImportRequestSchema.shape.payload.parse(payload);
+    return artifacts.importArtifact(input);
+  });
+  queryBus.register(ARTIFACT_LIST_OPERATION, async (payload) => {
+    const input = artifactListRequestSchema.shape.payload.parse(payload);
+    return { items: await artifacts.listArtifacts(input.projectId, input.state, input.limit) };
+  });
+  commandBus.register(ARTIFACT_TRASH_OPERATION, async (payload) => {
+    const input = artifactTrashRequestSchema.shape.payload.parse(payload);
+    return artifacts.trashArtifact(input);
+  });
+  commandBus.register(ARTIFACT_RESTORE_OPERATION, async (payload) => {
+    const input = artifactRestoreRequestSchema.shape.payload.parse(payload);
+    return artifacts.restoreArtifact(input);
+  });
   queryBus.register(SYSTEM_GET_HEALTH_OPERATION, () =>
     systemHealthResultSchema.parse({
       protocolVersion: PROTOCOL_VERSION,
@@ -62,7 +93,7 @@ export async function createKernelService(options: {
   return {
     close: () => workspaceProjects.close(),
     handle: async (message) => {
-      const parsedRequest = kernelRequestSchema.safeParse(message);
+      const parsedRequest = internalKernelRequestSchema.safeParse(message);
 
       if (!parsedRequest.success) {
         options.logger.warn('kernel.request-rejected');
@@ -77,16 +108,15 @@ export async function createKernelService(options: {
 async function handleRequest(
   commandBus: CommandBus,
   queryBus: QueryBus,
-  request: KernelRequest,
+  request: InternalKernelRequest,
   logger: Logger,
-): Promise<KernelResponse> {
+): Promise<InternalKernelResponse> {
   try {
-    const result =
-      request.operation === PROJECT_CREATE_OPERATION
-        ? await commandBus.execute(request.operation, request.payload)
-        : await queryBus.execute(request.operation, request.payload);
+    const result = isCommandOperation(request.operation)
+      ? await commandBus.execute(request.operation, request.payload)
+      : await queryBus.execute(request.operation, request.payload);
 
-    return kernelResponseSchema.parse({
+    return internalKernelResponseSchema.parse({
       ok: true,
       operation: request.operation,
       protocolVersion: PROTOCOL_VERSION,
@@ -100,12 +130,22 @@ async function handleRequest(
       operation: request.operation,
       requestId: request.requestId,
     });
-    return createKernelErrorResponse(request, protocolError);
+    if (request.operation !== ARTIFACT_IMPORT_OPERATION) {
+      return createKernelErrorResponse(request, protocolError);
+    }
+
+    return internalKernelResponseSchema.parse({
+      error: protocolError,
+      ok: false,
+      operation: request.operation,
+      protocolVersion: PROTOCOL_VERSION,
+      requestId: request.requestId,
+    });
   }
 }
 
 function mapProtocolError(error: unknown, traceId: string): ProtocolError {
-  if (error instanceof WorkspaceProjectError) {
+  if (error instanceof WorkspaceProjectError || error instanceof ArtifactError) {
     return {
       code: error.code,
       message: error.message,
@@ -120,4 +160,13 @@ function mapProtocolError(error: unknown, traceId: string): ProtocolError {
     retryable: false,
     traceId,
   };
+}
+
+function isCommandOperation(operation: InternalKernelRequest['operation']): boolean {
+  return (
+    operation === ARTIFACT_IMPORT_OPERATION ||
+    operation === ARTIFACT_RESTORE_OPERATION ||
+    operation === ARTIFACT_TRASH_OPERATION ||
+    operation === PROJECT_CREATE_OPERATION
+  );
 }

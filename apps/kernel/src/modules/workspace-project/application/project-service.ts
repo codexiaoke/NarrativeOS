@@ -17,6 +17,7 @@ import type {
   ProjectPackageStore,
   WorkspaceProjectLogger,
   WorkspaceRepository,
+  ProjectScope,
 } from './ports';
 
 export interface CreateProjectInput {
@@ -88,6 +89,30 @@ export class WorkspaceProjectService {
         { cause: error },
       );
     }
+  }
+
+  public async resolveProjectScope(projectId: string): Promise<ProjectScope> {
+    const project = await this.#repository.findActiveById(projectId);
+
+    if (project === undefined) {
+      throw new WorkspaceProjectError('NOT_FOUND', 'Project was not found.');
+    }
+
+    await this.#packageStore.readPackage(project);
+    return {
+      projectId: project.projectId,
+      projectRoot: await this.#packageStore.resolvePackageRoot(project),
+    };
+  }
+
+  public async listProjectScopesForMaintenance(): Promise<readonly ProjectScope[]> {
+    const projects = await this.#repository.listActiveForMaintenance();
+    return Promise.all(
+      projects.map(async (project) => ({
+        projectId: project.projectId,
+        projectRoot: await this.#packageStore.resolvePackageRoot(project),
+      })),
+    );
   }
 
   public async reconcileCreatingProjects(): Promise<void> {

@@ -205,11 +205,17 @@ describe('Workspace/Project persistence', () => {
     const projectDatabase = new Database(projectDatabasePath);
     try {
       projectDatabase.exec(`
+        DROP TABLE artifact_outbox;
+        DROP TABLE artifact_audit_log;
+        DROP TABLE artifact_mutations;
+        DROP TABLE artifact_import_operations;
+        DROP TABLE artifacts;
         DROP TABLE project_settings;
         DROP TABLE project_setting_snapshots;
         DELETE FROM schema_migrations WHERE migration_id IN (
           '0002_project_setting_snapshots',
-          '0003_project_setting_snapshot_ownership'
+          '0003_project_setting_snapshot_ownership',
+          '0004_project_artifact_store'
         );
       `);
     } finally {
@@ -372,6 +378,11 @@ describe('Workspace/Project persistence', () => {
     const database = new Database(projectDatabasePath);
     try {
       database.exec(`
+        DROP TABLE artifact_outbox;
+        DROP TABLE artifact_audit_log;
+        DROP TABLE artifact_mutations;
+        DROP TABLE artifact_import_operations;
+        DROP TABLE artifacts;
         DROP TABLE project_settings;
         DROP INDEX project_setting_snapshots_project_snapshot_idx;
         CREATE TABLE project_settings (
@@ -380,7 +391,10 @@ describe('Workspace/Project persistence', () => {
             REFERENCES project_setting_snapshots(setting_snapshot_id)
         );
         DELETE FROM schema_migrations
-        WHERE migration_id = '0003_project_setting_snapshot_ownership';
+        WHERE migration_id IN (
+          '0003_project_setting_snapshot_ownership',
+          '0004_project_artifact_store'
+        );
       `);
       database
         .prepare(

@@ -17,6 +17,12 @@ export interface ProjectPackageStore {
   ensurePackage(project: ProjectRecord): Promise<void>;
   preparePackage(project: ProjectRecord): Promise<void>;
   readPackage(project: ProjectRecord): Promise<ProjectPackageSnapshot>;
+  resolvePackageRoot(project: ProjectRecord): Promise<string>;
+}
+
+export interface ProjectScope {
+  readonly projectId: string;
+  readonly projectRoot: string;
 }
 
 export interface ReserveProjectInput {

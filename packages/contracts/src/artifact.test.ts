@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  PROTOCOL_VERSION,
+  artifactImportIpcPayloadSchema,
+  artifactRecordSchema,
+  createArtifactListRequest,
+} from './index';
+import { createInternalArtifactImportRequest } from './internal';
+
+const projectId = '9b3cb9a1-bac2-4508-950a-e17868aa5543';
+const requestId = '870dc547-1cd8-42ae-87d2-08a6ed3c4257';
+const idempotencyKey = 'b8f5fdcb-df04-44fc-b550-c80a8b5f13ef';
+const grantId = '184893c1-81b6-4c46-8357-f4a1b70cfdca';
+
+describe('Artifact contracts', () => {
+  it('keeps public Renderer payloads and Artifact DTOs free of paths', () => {
+    expect(
+      artifactImportIpcPayloadSchema.parse({ fileGrantId: grantId, idempotencyKey, projectId }),
+    ).toEqual({ fileGrantId: grantId, idempotencyKey, projectId });
+    expect(
+      artifactImportIpcPayloadSchema.safeParse({
+        fileGrantId: grantId,
+        idempotencyKey,
+        projectId,
+        sourcePath: '/private/story.md',
+      }).success,
+    ).toBe(false);
+    expect(
+      artifactRecordSchema.safeParse({
+        artifactId: grantId,
+        byteSize: 12,
+        displayName: '故事.md',
+        importedAt: '2026-08-23T10:00:00.000Z',
+        mediaType: 'text/markdown',
+        relativePath: 'artifacts/objects/private',
+        sha256: 'a'.repeat(64),
+        state: 'active',
+        storeId: `project:${projectId}`,
+        trashedAt: null,
+      }).success,
+    ).toBe(false);
+  });
+
+  it('creates bounded list requests and rejects invalid states', () => {
+    expect(createArtifactListRequest(requestId, projectId)).toEqual({
+      operation: 'artifact.list',
+      payload: { limit: 100, projectId, state: 'all' },
+      protocolVersion: PROTOCOL_VERSION,
+      requestId,
+    });
+    expect(() => createArtifactListRequest(requestId, projectId, 'all', 101)).toThrow();
+  });
+
+  it('isolates the trusted absolute path in the internal Kernel request', () => {
+    const request = createInternalArtifactImportRequest(requestId, {
+      fileGrantId: grantId,
+      grant: {
+        byteSize: 12,
+        displayName: '故事.md',
+        expiresAt: '2026-08-23T10:05:00.000Z',
+        grantId,
+        modifiedAtMilliseconds: 1,
+        sourcePath: '/private/story.md',
+      },
+      idempotencyKey,
+      projectId,
+    });
+    expect(request.operation).toBe('artifact.import');
+    expect(request.payload.grant.sourcePath).toBe('/private/story.md');
+  });
+});

@@ -1,12 +1,17 @@
 import {
+  ARTIFACT_IMPORT_CHANNEL,
+  ARTIFACT_SELECT_FILE_CHANNEL,
   PROTOCOL_VERSION,
   PROJECT_CREATE_CHANNEL,
   PROJECT_LIST_CHANNEL,
-  type KernelRequest,
-  type KernelResponse,
+  type ArtifactRecord,
   type ProjectBaseline,
   type ProjectSummary,
 } from '@narrativeos/contracts';
+import type {
+  InternalKernelRequest,
+  InternalKernelResponse,
+} from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
 import type { KernelClient } from '@narrativeos/kernel-client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,10 +21,14 @@ import { registerDesktopIpc } from './ipc';
 type IpcHandler = (event: unknown, payload: unknown) => Promise<unknown>;
 
 const electron = vi.hoisted(() => ({
+  dialogResult: { canceled: true, filePaths: [] as string[] },
   handlers: new Map<string, IpcHandler>(),
 }));
 
 vi.mock('electron', () => ({
+  dialog: {
+    showOpenDialog: vi.fn(async () => electron.dialogResult),
+  },
   ipcMain: {
     handle: (channel: string, handler: IpcHandler) => electron.handlers.set(channel, handler),
     removeHandler: (channel: string) => electron.handlers.delete(channel),
@@ -55,12 +64,13 @@ const logger: Logger = {
 
 beforeEach(() => {
   electron.handlers.clear();
+  electron.dialogResult = { canceled: true, filePaths: [] };
   vi.clearAllMocks();
 });
 
 describe('desktop project IPC', () => {
   it('rejects unknown renderer fields before forwarding to the Kernel', async () => {
-    const request = vi.fn<(request: KernelRequest) => Promise<KernelResponse>>();
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
     const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
     const handler = getHandler(PROJECT_CREATE_CHANNEL);
 
@@ -83,7 +93,7 @@ describe('desktop project IPC', () => {
   });
 
   it('builds a versioned request and validates the Kernel response', async () => {
-    const request = vi.fn<(request: KernelRequest) => Promise<KernelResponse>>();
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
     request.mockImplementation(async (kernelRequest) => {
       if (kernelRequest.operation !== 'project.list') {
         throw new Error('Unexpected operation');
@@ -112,6 +122,75 @@ describe('desktop project IPC', () => {
       protocolVersion: PROTOCOL_VERSION,
       requestId: expect.any(String),
     });
+  });
+
+  it('keeps selected paths in Main and resolves only a page-bound FileGrant for the Kernel', async () => {
+    const { mkdtemp, rm, writeFile } = await import('node:fs/promises');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-ipc-grant-'));
+    const sourcePath = path.join(temporaryRoot, 'reference.txt');
+    await writeFile(sourcePath, 'reference', 'utf8');
+    electron.dialogResult = { canceled: false, filePaths: [sourcePath] };
+    const artifact: ArtifactRecord = {
+      artifactId: '184893c1-81b6-4c46-8357-f4a1b70cfdca',
+      byteSize: 9,
+      displayName: 'reference.txt',
+      importedAt: '2026-08-23T10:00:00.000Z',
+      mediaType: 'text/plain',
+      sha256: 'a'.repeat(64),
+      state: 'active',
+      storeId: `project:${project.projectId}`,
+      trashedAt: null,
+    };
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    request.mockImplementation(async (kernelRequest) => ({
+      ok: true,
+      operation: 'artifact.import',
+      protocolVersion: PROTOCOL_VERSION,
+      requestId: kernelRequest.requestId,
+      result: artifact,
+    }));
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+
+    try {
+      const selected = (await getHandler(ARTIFACT_SELECT_FILE_CHANNEL)(
+        { sender: { id: 41 } },
+        undefined,
+      )) as { readonly result: { readonly grant: { readonly grantId: string } } };
+      expect(JSON.stringify(selected)).not.toContain(sourcePath);
+      const imported = await getHandler(ARTIFACT_IMPORT_CHANNEL)(
+        { sender: { id: 41 } },
+        {
+          fileGrantId: selected.result.grant.grantId,
+          idempotencyKey: 'b8f5fdcb-df04-44fc-b550-c80a8b5f13ef',
+          projectId: project.projectId,
+        },
+      );
+      expect(imported).toMatchObject({ ok: true, result: artifact });
+      expect(request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          operation: 'artifact.import',
+          payload: expect.objectContaining({
+            grant: expect.objectContaining({ sourcePath }),
+          }),
+        }),
+        { timeoutMilliseconds: 30_000 },
+      );
+
+      const forged = await getHandler(ARTIFACT_IMPORT_CHANNEL)(
+        { sender: { id: 99 } },
+        {
+          fileGrantId: selected.result.grant.grantId,
+          idempotencyKey: 'c4c9813c-1cd3-40d3-a4d9-acb8634d445a',
+          projectId: project.projectId,
+        },
+      );
+      expect(forged).toMatchObject({ error: { code: 'VALIDATION_ERROR' }, ok: false });
+    } finally {
+      dispose();
+      await rm(temporaryRoot, { force: true, recursive: true });
+    }
   });
 });
 

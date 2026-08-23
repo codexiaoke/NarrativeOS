@@ -72,3 +72,4 @@ ADR 的状态是技术决策是否生效的唯一依据。普通规范如无单�
 ## 当前实现模块
 
 - `docs/modules/workspace-project.md`：默认 Workspace、项目创建/打开、`.nosproj` 与恢复边界。
+- `docs/modules/artifact-platform.md`：FileGrant、内容寻址 Artifact 接纳、技术元数据、回收与恢复边界。

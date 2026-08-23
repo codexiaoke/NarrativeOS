@@ -1,6 +1,14 @@
 import { z } from 'zod';
 
 import {
+  artifactListRequestSchema,
+  artifactListResponseSchema,
+  artifactRestoreRequestSchema,
+  artifactRestoreResponseSchema,
+  artifactTrashRequestSchema,
+  artifactTrashResponseSchema,
+} from './artifact';
+import {
   projectCreateRequestSchema,
   projectCreateResponseSchema,
   projectListRequestSchema,
@@ -16,6 +24,9 @@ export const kernelRequestSchema = z.union([
   projectCreateRequestSchema,
   projectListRequestSchema,
   projectOpenRequestSchema,
+  artifactListRequestSchema,
+  artifactTrashRequestSchema,
+  artifactRestoreRequestSchema,
 ]);
 
 export const kernelResponseSchema = z.union([
@@ -23,6 +34,9 @@ export const kernelResponseSchema = z.union([
   projectCreateResponseSchema,
   projectListResponseSchema,
   projectOpenResponseSchema,
+  artifactListResponseSchema,
+  artifactTrashResponseSchema,
+  artifactRestoreResponseSchema,
 ]);
 
 export type KernelRequest = z.infer<typeof kernelRequestSchema>;

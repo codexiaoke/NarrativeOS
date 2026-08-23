@@ -13,6 +13,7 @@ import {
 } from '../domain/project';
 import type { ProjectPackageStore } from '../application/ports';
 import {
+  PROJECT_ARTIFACT_STORE_MIGRATION_ID,
   PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID,
   hasAppliedMigration,
   migrateProjectDatabase,
@@ -112,6 +113,12 @@ export class FilesystemProjectPackageStore implements ProjectPackageStore {
     const packagePath = this.#resolveProjectPath(project);
     await assertSafeDirectory(this.#workspaceRoot, packagePath);
     return validatePackageAtPath(packagePath, project, this.#workspaceRoot);
+  }
+
+  public async resolvePackageRoot(project: ProjectRecord): Promise<string> {
+    const packagePath = this.#resolveProjectPath(project);
+    await assertSafeDirectory(this.#workspaceRoot, packagePath);
+    return packagePath;
   }
 
   #resolveProjectPath(project: ProjectRecord): string {
@@ -331,6 +338,10 @@ async function validatePackageAtPath(
 
     if (!hasAppliedMigration(database, PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID)) {
       throw new Error('Project database requires a settings migration.');
+    }
+
+    if (!hasAppliedMigration(database, PROJECT_ARTIFACT_STORE_MIGRATION_ID)) {
+      throw new Error('Project database requires an Artifact Store migration.');
     }
 
     return readProjectSnapshot(database, project.projectId);
