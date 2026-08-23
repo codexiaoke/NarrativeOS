@@ -1,7 +1,16 @@
 import { app, BrowserWindow } from 'electron';
 import path from 'node:path';
 
-import { createSystemHealthRequest, systemHealthResponseSchema } from '@narrativeos/contracts';
+import {
+  createProjectCreateRequest,
+  createProjectListRequest,
+  createProjectOpenRequest,
+  createSystemHealthRequest,
+  projectCreateResponseSchema,
+  projectListResponseSchema,
+  projectOpenResponseSchema,
+  systemHealthResponseSchema,
+} from '@narrativeos/contracts';
 import { createConsoleLogger } from '@narrativeos/diagnostics';
 import { randomUUID } from 'node:crypto';
 
@@ -17,7 +26,7 @@ void app
   .whenReady()
   .then(async () => {
     installSecurityPolicies(logger);
-    kernelRuntime = startKernel(logger, path.join(app.getPath('userData'), 'workspace'));
+    kernelRuntime = startKernel(logger, resolveWorkspaceRoot());
     disposeIpc = registerDesktopIpc(kernelRuntime.client, logger);
 
     if (process.env.NARRATIVEOS_SMOKE_TEST === '1') {
@@ -92,10 +101,56 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     throw new Error(response.error.code);
   }
 
+  const projectResponse = projectCreateResponseSchema.parse(
+    await runtime.client.request(
+      createProjectCreateRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        name: 'Smoke Test Project',
+      }),
+    ),
+  );
+
+  if (!projectResponse.ok) {
+    throw new Error(projectResponse.error.code);
+  }
+
+  const listResponse = projectListResponseSchema.parse(
+    await runtime.client.request(createProjectListRequest(randomUUID())),
+  );
+
+  if (!listResponse.ok) {
+    throw new Error(listResponse.error.code);
+  }
+
+  const openResponse = projectOpenResponseSchema.parse(
+    await runtime.client.request(
+      createProjectOpenRequest(randomUUID(), projectResponse.result.projectId),
+    ),
+  );
+
+  if (!openResponse.ok) {
+    throw new Error(openResponse.error.code);
+  }
+
   logger.info('smoke.ready', {
+    projectCount: listResponse.result.items.length,
     protocolVersion: response.result.protocolVersion,
     status: response.result.status,
   });
+}
+
+function resolveWorkspaceRoot(): string {
+  if (process.env.NARRATIVEOS_SMOKE_TEST === '1') {
+    const smokeWorkspaceRoot = process.env.NARRATIVEOS_SMOKE_WORKSPACE_ROOT;
+
+    if (smokeWorkspaceRoot === undefined || !path.isAbsolute(smokeWorkspaceRoot)) {
+      throw new Error('Smoke test workspace root must be absolute.');
+    }
+
+    return smokeWorkspaceRoot;
+  }
+
+  return path.join(app.getPath('userData'), 'workspace');
 }
 
 function shutdown(): void {
