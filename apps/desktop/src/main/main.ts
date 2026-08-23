@@ -22,6 +22,8 @@ const logger = createConsoleLogger('desktop-main');
 let disposeIpc: (() => void) | undefined;
 let kernelRuntime: KernelRuntime | undefined;
 
+app.setPath('userData', path.join(app.getPath('appData'), 'NarrativeOS'));
+
 void app
   .whenReady()
   .then(async () => {

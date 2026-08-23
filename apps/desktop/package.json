@@ -1,5 +1,6 @@
 {
   "name": "@narrativeos/desktop",
+  "productName": "NarrativeOS",
   "version": "0.1.0",
   "private": true,
   "description": "NarrativeOS secure Electron desktop shell",
