@@ -20,7 +20,7 @@
 |---|---|
 | `NarrativeProject` | 原创/改编模式、Target Canon 和当前工作范围 |
 | `CanonScope` | Source/Target、分支家族和正典隔离 |
-| `StoryDesignVersion` | 主题、类型、受众、基调和核心创作承诺 |
+| `StoryDesignVersion` | 主题、NarrativeClassificationVersion、受众、基调和核心创作承诺 |
 | `StoryBaseline` | 锁定事实、Ontology、Branch 与审核边界 |
 | `StoryEntity/Version` | 角色、地点、组织、道具、概念等稳定身份与版本 |
 | `StoryEvent/Version` | 发生在世界时间中的行动、变化、决定或揭示 |
@@ -36,6 +36,8 @@
 | `ClimaxContract/Version` | 主冲突解决、主角选择、代价、铺垫和余波 |
 
 ScriptScene/DialogueLine 是 Narrative Realization 的结构对象；它们引用 SceneContract/Beat/Proposition/Event，但不成为第二套 StoryEvent。
+
+Story Era、World Mode、Genre、Setting 和 Tone 属于 NarrativeClassificationVersion，不作为无证据 StoryAssertion 写入 Story Bible。分类可以驱动模板和诊断；具体时代规则、地点、角色、关系和事件仍需要正式事实。分类词汇和组合规则见 `creative-classification-system.md`。
 
 ## 3. P0 核心实体类型
 

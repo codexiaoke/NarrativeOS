@@ -1,6 +1,6 @@
 # TASK-0025 设计多维创作分类体系
 
-状态：In Progress
+状态：Done
 
 ## 1. Goal
 
@@ -46,13 +46,13 @@
 
 ## 7. Acceptance criteria
 
-- [ ] “古代、都市、悬疑、动漫、竖屏短剧”可在不同维度同时表达；
-- [ ] 项目默认、来源作品、目标正典和不同 NarrativeRealization 可表达差异且不互相污染；
-- [ ] 分类词汇可扩展、重命名、弃用和迁移而不改写稳定 ID；
-- [ ] 分类只提供模板、Prompt、检查和推荐输入，不伪造剧情/人物事实；
-- [ ] 分类变化能够精确影响剧情计划、Prompt、VisualBible 和下游 Release；
-- [ ] 旧项目 `contentType` 有明确兼容语义，不被错误重解释；
-- [ ] 相关 INDEX、Narrative、本体、模块化生产和媒体架构保持一致。
+- [x] “古代、都市、悬疑、动漫、竖屏短剧”可在不同维度同时表达；
+- [x] 项目默认、来源作品、目标正典和不同 NarrativeRealization 可表达差异且不互相污染；
+- [x] 分类词汇可扩展、重命名、弃用和迁移而不改写稳定 ID；
+- [x] 分类只提供模板、Prompt、检查和推荐输入，不伪造剧情/人物事实；
+- [x] 分类变化能够精确影响剧情计划、Prompt、VisualBible 和下游 Release；
+- [x] 旧项目 `contentType` 有明确兼容语义，不被错误重解释；
+- [x] 相关 INDEX、Narrative、本体、模块化生产和媒体架构保持一致。
 
 ## 8. Allowed changes
 
@@ -86,9 +86,9 @@
 
 ## 13. Completion evidence
 
-- 修改摘要：进行中；
-- 验收映射：进行中；
-- 执行的验证及结果：进行中；
-- 未执行验证和原因：进行中；
-- 已知限制：进行中；
-- Commit：Task Spec 提交后回填。
+- 修改摘要：新增多维创作分类架构和 ADR-0014，定义 Delivery/Narrative/Visual 分类、Vocabulary、Preset、Source/Target/Realization 关系、创作驱动、影响和旧 contentType 兼容；同步 INDEX、系统/领域/数据、Narrative、本体、生成、模块化生产和媒体架构；
+- 验收映射：架构文档第 2–7 节覆盖维度、所有权、组合、词汇和 Preset；第 8–10 节覆盖剧情/人物/Prompt/视觉驱动和影响边界；第 11–12 节覆盖 UI 和旧项目兼容；第 13–14 节覆盖验证与交付顺序；
+- 执行的验证及结果：12 份目标文档 Prettier 检查通过；其中 114 个 Markdown 文档引用唯一解析通过；`pnpm lint` 通过；`git diff --check` 通过；人工核对“架空古代权谋爱情悬疑 2D 竖屏短剧”、同一 Target 真人/动态漫画、古代穿越例外、古改今和旧 dynamic-comic 组合与影响边界；
+- 未执行验证和原因：未运行类型检查、单元测试、构建或桌面冒烟，因为本任务只修改 Markdown，不改变 TypeScript、Schema、契约、依赖或构建输入；未运行自动分类质量评测，因为标注集和 Runtime 属于后续实现任务；
+- 已知限制：P0 只给出核心词汇骨架，完整题材/视觉/文化词库、第三方映射、自动分类阈值和具体 UI 交互需要后续纵向切片校准；
+- Commit：`b3afbc6`（Task Spec）；架构完成 Commit 以 Git 历史为准。

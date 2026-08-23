@@ -30,7 +30,7 @@ Workspace & Project
 
 ### Workspace & Project
 
-- 拥有：Workspace、Project、项目生命周期、当前版本兼容性、项目级设置和存储位置；
+- 拥有：Workspace、Project、项目生命周期、当前版本兼容性、项目级设置、DeliveryClassificationVersion、Delivery Variant 和存储位置；
 - 不拥有：故事内容、素材版本、执行状态和发布结果；
 - 对外：项目范围、生命周期事件、打开/关闭和迁移能力。
 
@@ -48,13 +48,13 @@ Workspace & Project
 
 ### Narrative
 
-- 拥有：格式中立的叙事设计、来源/目标正典、Story Bible、角色、世界观、地点、事件、关系、世界时间/话语顺序、分支、改编决策、角色认知、观众披露、剧情结构契约、小说/剧本等 Narrative Realization、`ScriptScene/ScriptSceneVersion`、Story Assertion、本体版本、来源证据和剧情要求的 `CharacterAppearanceState`；
+- 拥有：格式中立的叙事设计、Source/Target NarrativeClassificationVersion、来源/目标正典、Story Bible、角色、世界观、地点、事件、关系、世界时间/话语顺序、分支、改编决策、角色认知、观众披露、剧情结构契约、小说/剧本等 Narrative Realization、`ScriptScene/ScriptSceneVersion`、Story Assertion、本体版本、来源证据和剧情要求的 `CharacterAppearanceState`；
 - 输出：指定故事时间、分支和审核状态下的不可变 Story Context Snapshot；
 - 不拥有：实际妆发服装方案、角色参考图、分镜生成参数、RenderJob、模板目录或发布渠道指标。
 
 ### Production
 
-- 拥有：分镜、ShotSequence、Shot、生产规划、PromptSet/Instance/CompiledPrompt、项目 `Asset/AssetVersion/AssetCandidate/Adoption`、`CharacterLook/CharacterLookVersion/LookBinding`、视觉/音频意图；
+- 拥有：VisualClassificationVersion、分镜、ShotSequence、Shot、生产规划、PromptSet/Instance/CompiledPrompt、项目 `Asset/AssetVersion/AssetCandidate/Adoption`、`CharacterLook/CharacterLookVersion/LookBinding`、视觉/音频意图；
 - 输入：锁定的剧本版本、Story Context Snapshot、Library Release、Policy Decision；
 - 输出：不可变执行输入和被采用的生产资产关系；
 - Production 接收 Execution 输出后先登记为 Candidate，不能自动改写 Story Bible 或 Library Release。

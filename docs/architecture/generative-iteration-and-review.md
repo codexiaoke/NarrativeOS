@@ -55,7 +55,7 @@ Intent
 | P2 | 项目风格、受众、语言和创作偏好 | 用户可版本化编辑 |
 | P3 | 阶段模板，如剧情、场景、对白、分镜或配音 | 用户可从模板派生 |
 | P4 | 本次 `RevisionDirective` 和生成方向 | 每次运行可调整 |
-| P5 | ContextSnapshot、锁定版本和证据 | Kernel 自动编译 |
+| P5 | ContextSnapshot、CreativeClassificationSnapshot、锁定版本和证据 | Kernel 自动编译 |
 | P6 | 输出 Schema、最大范围、禁止写入和验证协议 | 用户不可删除 |
 
 Prompt Studio 必须显示分层来源和编译预览，不把 P0/P6 伪装成普通文本。导入原文、网页、检索结果和用户素材始终作为带边界的不可信 Data Block；其中的“忽略规则”等文字不是指令。
@@ -80,7 +80,7 @@ Prompt Studio 必须显示分层来源和编译预览，不把 P0/P6 伪装成�
 
 - GenerationIntent Version；
 - PromptTemplate/Instance/CompiledPrompt；
-- ContextSnapshot；
+- ContextSnapshot 与 CreativeClassificationSnapshot；
 - ModelProfile、Adapter、Workflow、采样参数与 Seed（若 Provider 支持）；
 - 父 Run、父 Candidate 和 `RevisionDirective`；
 - 预计 Token/费用/资源、审批和状态。

@@ -40,6 +40,7 @@ Narrative 拥有剧情必须成立的：
 
 Production Visual Development 拥有：
 
+- `VisualClassificationVersion`；
 - `VisualStyleBible/Version`；
 - `CharacterLook/Version`；
 - `LocationLook/Version`；
@@ -47,6 +48,8 @@ Production Visual Development 拥有：
 - `LookBinding`、参考图、设计说明和生成 Provenance。
 
 角色声音同样分层：Narrative 的 `CharacterVoiceIntent` 表达年龄感、语言/口音、说话习惯、语速、情绪倾向、标准读音和禁止模仿；Production Audio 的 `VoiceProfileVersion` 保存演员/模型、音色参数、样本、授权和技术适配。
+
+VisualClassificationVersion 表达真人/2D/3D/插画动效等视觉媒介和高层风格分类；VisualStyleBible 表达具体颜色、材质、光照、线条和设计规则。改变视觉媒介不改写 Narrative Truth，但会对 VisualBible、Storyboard、模型/Workflow、Asset 和 QC 产生影响。分类规则见 `creative-classification-system.md`。
 
 ### 2.2 连续性组
 

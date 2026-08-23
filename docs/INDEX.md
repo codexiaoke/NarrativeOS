@@ -26,6 +26,7 @@
 | SQLite、Artifact 或数据迁移 | `data-and-truth-model.md`、`database.md`、`testing.md` |
 | Prompt、Context、反复生成或 Agent | ADR-0007、ADR-0008、ADR-0011、ADR-0013、`narrative-design-and-memory.md`、`generative-iteration-and-review.md`、`process-model.md`、`electron-security.md`、`ipc-contracts.md` |
 | Story Graph、本体、原创或改编叙事 | ADR-0006、ADR-0010、ADR-0011、`narrative-design-and-memory.md`、`narrative-ontology-and-contracts.md`、`domain-map.md`、`data-and-truth-model.md`、`domain-design.md` |
+| 项目题材、时代、场域或视觉分类 | ADR-0014、`creative-classification-system.md`、`narrative-ontology-and-contracts.md`、`modular-content-production-system.md`、`media-production-and-delivery.md` |
 | 视觉、分镜、素材、音频、剪辑或交付 | ADR-0012、ADR-0013、`modular-content-production-system.md`、`media-production-and-delivery.md`、`data-and-truth-model.md`、`process-model.md` |
 | 长任务、ComfyUI 或 Provider | ADR-0009、ADR-0012、`process-model.md`、`media-production-and-delivery.md`、`database.md`、`errors-and-observability.md` |
 | 跨进程契约 | `ipc-contracts.md`、`errors-and-observability.md` |
@@ -60,6 +61,7 @@ ADR 的状态是技术决策是否生效的唯一依据。普通规范如无单�
 - `docs/architecture/data-and-truth-model.md`：存储拓扑、真源、版本、图谱和派生索引；
 - `docs/architecture/narrative-design-and-memory.md`：格式中立叙事、正典范围、角色认知、剧情契约、本地记忆与妆造边界；
 - `docs/architecture/narrative-ontology-and-contracts.md`：首期实体、关系、时态事实、认知、戏剧义务和剧情契约；
+- `docs/architecture/creative-classification-system.md`：交付、故事和视觉的多维版本化分类、词汇与影响规则；
 - `docs/architecture/modular-content-production-system.md`：端到端生产模块、不可变 Release、状态和影响分析；
 - `docs/architecture/generative-iteration-and-review.md`：分层 Prompt、反复生成、候选树、评审和局部采用；
 - `docs/architecture/media-production-and-delivery.md`：视觉、分镜、素材、配音、剪辑、质检、归档和交付；
@@ -77,7 +79,8 @@ ADR 的状态是技术决策是否生效的唯一依据。普通规范如无单�
 - `docs/adr/0010-format-neutral-narrative-core.md`：格式中立叙事核心、来源/目标正典和实现层；
 - `docs/adr/0011-epistemic-memory-and-local-hybrid-retrieval.md`：角色认知记忆和本地混合检索；
 - `docs/adr/0012-modular-production-pipeline-and-immutable-releases.md`：模块化生产管线和不可变阶段 Release；
-- `docs/adr/0013-versioned-generative-iteration-and-explicit-adoption.md`：版本化生成迭代、候选与显式采用。
+- `docs/adr/0013-versioned-generative-iteration-and-explicit-adoption.md`：版本化生成迭代、候选与显式采用；
+- `docs/adr/0014-multidimensional-versioned-creative-classification.md`：多维版本化创作分类与词汇发布。
 
 ## 当前实现模块
 

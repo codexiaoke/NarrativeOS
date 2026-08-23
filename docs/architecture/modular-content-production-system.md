@@ -43,10 +43,10 @@ NarrativeOS 是一个系统解决方案，不是一个包含所有数据和逻�
 
 | 产品工作区/内部模块 | 所属上下文 | 拥有的事实 | 主要输入 | 主要输出 |
 |---|---|---|---|---|
-| 立项与交付目标 | Workspace & Project | `DeliveryBrief`、平台/时长/比例/语言/质量/隐私目标 | Project Proposal | `DeliveryBriefRelease` |
+| 立项与交付目标 | Workspace & Project | `DeliveryBrief`、DeliveryClassificationVersion、Delivery Variant、平台/时长/比例/语言/质量/隐私目标 | Project Proposal | `DeliveryBriefRelease` |
 | 来源与权利 | Rights & Governance + Narrative | Rights 拥有授权/策略；Narrative 拥有 SourceWork/Source Canon | 来源 Artifact、授权证据 | `SourcePackageSnapshot`、`PolicyDecisionSnapshot` |
-| 故事与剧本 | Narrative | Story Bible、认知/披露、剧情契约、剧本/小说实现 | DeliveryBrief、Source、Policy | `ScriptRelease` |
-| 视觉开发 | Production | StyleBible、Character/Location/Prop Look、LookBinding | ScriptRelease、Library Release | `VisualBibleRelease` |
+| 故事与剧本 | Narrative | NarrativeClassificationVersion、Story Bible、认知/披露、剧情契约、剧本/小说实现 | DeliveryBrief、Source、Policy | `ScriptRelease` |
+| 视觉开发 | Production | VisualClassificationVersion、StyleBible、Character/Location/Prop Look、LookBinding | ScriptRelease、Library Release | `VisualBibleRelease` |
 | 分镜与镜头 | Production | ShotSequence、ShotPlan、StoryboardFrame、TimingPlan | ScriptRelease、VisualBibleRelease | `StoryboardRelease` |
 | 素材生产 | Production + Execution | Production 拥有生成意图、Candidate/Adoption；Execution 拥有 RenderJob/技术执行 | Storyboard、VisualBible、Policy | `ProductionAssetRelease` |
 | 配音与音频 | Production + Execution | VoiceProfile、VoiceTake、Music/SFX、AudioCue、采用关系 | Script、Storyboard、Policy | `AudioRelease` |
@@ -107,10 +107,10 @@ Stable Identity
 
 | Release | 必备内容 |
 |---|---|
-| `DeliveryBriefRelease` | 内容类型、平台、结构/时长、比例、语言、质量、隐私、预算和交付规格 |
+| `DeliveryBriefRelease` | DeliveryClassificationVersion、内容形态、平台、结构/时长、比例、语言、质量、隐私、预算和交付规格 |
 | `SourcePackageSnapshot` | SourceDocumentVersion、Source Canon、来源证据与权利引用 |
-| `ScriptRelease` | NarrativeBaseline、Script/RealizationVersion、Scene/Beat/DialogueLine Version、认知/披露与连续性报告 |
-| `VisualBibleRelease` | StyleBibleVersion、Character/Location/Prop LookVersion、适用的叙事状态和连续性组 |
+| `ScriptRelease` | NarrativeBaseline、NarrativeClassificationVersion、Script/RealizationVersion、Scene/Beat/DialogueLine Version、认知/披露与连续性报告 |
+| `VisualBibleRelease` | VisualClassificationVersion、StyleBibleVersion、Character/Location/Prop LookVersion、适用的叙事状态和连续性组 |
 | `StoryboardRelease` | ShotSequence/ShotPlan Version、TimingPlan、StoryboardFrame 与上游绑定 |
 | `ProductionAssetRelease` | 已采用 Shot AssetVersion、Take、技术规格、QA 和血缘 |
 | `AudioRelease` | 已采用 VoiceTake、Music/SFX Version、Cue、混音前规格和发音词典版本 |

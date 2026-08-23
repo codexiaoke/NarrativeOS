@@ -60,6 +60,8 @@ Artifact、Asset 和 Candidate 必须区分：
 
 VersionDependency、ChangeSet 和 ImpactAssessment 的正式记录用于审计采用和兼容决策；邻接/反向影响图是可重建投影。不得因为上游 Release Sequence 改变就全量标记下游，必须根据实际引用和范围选择器评估。
 
+创作分类不是自由 JSON metadata：Workspace、Narrative 和 Production 分别拥有 Delivery、Narrative 和 Visual Classification Version，并锁定稳定 namespaced Term 与 Vocabulary Release。显示标签、别名和本地化不替代 Term ID；分类变化不自动创建 StoryAssertion、角色、事件或 Look。详细规则见 `creative-classification-system.md` 和 ADR-0014。
+
 ## 4. Narrative Graph 与本体
 
 Story Bible 的正式真源是显式领域对象和 `StoryAssertion`，而不是图数据库。Assertion 必须保留：

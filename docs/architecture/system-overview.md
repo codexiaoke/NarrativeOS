@@ -46,11 +46,11 @@ Durable Operations
 
 | 上下文 | 拥有的核心事实 |
 |---|---|
-| Workspace & Project | 工作区、项目生命周期、项目设置、成员/设备范围 |
+| Workspace & Project | 工作区、项目生命周期、项目设置、Delivery Classification/Variant、成员/设备范围 |
 | Market & Portfolio | 市场研究、题材池、作品组合、立项决策和研究来源 |
 | Rights & Governance | 权利、授权、敏感级别、合规限制、审批策略和审计 |
-| Narrative | 格式中立叙事设计、来源/目标正典、Story Bible、角色认知、观众披露、事件/因果/时间线、分支、改编、剧情契约、小说/剧本实现、ScriptScene、Story Assertion、本体扩展和语义外观状态 |
-| Production | Visual Development、Storyboard、Media、Audio、Post 子模块；分镜/镜头、实际妆造与场景绑定、Prompt 实例、项目 Asset/Candidate、配音和时间线的质检与采用 |
+| Narrative | 格式中立叙事设计、Source/Target Narrative Classification、来源/目标正典、Story Bible、角色认知、观众披露、事件/因果/时间线、分支、改编、剧情契约、小说/剧本实现、ScriptScene、Story Assertion、本体扩展和语义外观状态 |
+| Production | Visual Classification 与 Visual Development、Storyboard、Media、Audio、Post 子模块；分镜/镜头、实际妆造与场景绑定、Prompt 实例、项目 Asset/Candidate、配音和时间线的质检与采用 |
 | Execution | Provider/模型能力、可执行工作流、RenderJob、外部执行和技术校验 |
 | Library | Prompt/Skill/AgentPreset 等可复用内容，以及其他上下文发布物的跨项目目录、授权和锁版引用 |
 | Distribution & Intelligence | 导出、交付、发布、反馈、成本和效果分析 |
@@ -137,3 +137,4 @@ Durable Operations
 - `../adr/0011-epistemic-memory-and-local-hybrid-retrieval.md`
 - `../adr/0012-modular-production-pipeline-and-immutable-releases.md`
 - `../adr/0013-versioned-generative-iteration-and-explicit-adoption.md`
+- `../adr/0014-multidimensional-versioned-creative-classification.md`

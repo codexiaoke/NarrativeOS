@@ -46,7 +46,7 @@ Source Work / Source Document Version
 |---|---|
 | `NarrativeProject` | 叙事项目身份、创作模式和范围 |
 | `SourceWork` / `SourceDocumentVersion` | 可选来源作品、不可变导入版本、来源与权利信息 |
-| `StoryDesignVersion` | 主题、类型、受众、基调、叙事承诺和宏观结构 |
+| `StoryDesignVersion` | 主题、NarrativeClassificationVersion、受众、基调、叙事承诺和宏观结构 |
 | `StoryBaseline` | 在指定正典范围内锁定的角色、世界、事件、关系和规则集合 |
 | `PlotPlanVersion` | 事件如何组织为幕、集、章、场和节拍 |
 | `AdaptationPlanVersion` | 来源正典到目标正典的显式转换决策 |
@@ -67,6 +67,8 @@ Source Work / Source Document Version
 - 来源对象、目标对象、理由、决策者和审核状态。
 
 所有目标事实必须保留来源映射和 Provenance。系统不得把来源事实、模型推断和人工改编混成同一置信等级。
+
+故事时代、世界模式、题材、场域和基调由按 CanonScope 隔离的 NarrativeClassificationVersion 表达；交付形态和视觉媒介分别属于 Workspace & Project 和 Production。它们通过只读 Snapshot 组合，不能塞进一个 ProjectType。详细规则见 `creative-classification-system.md`。
 
 ## 3. 多视图时态叙事图
 
