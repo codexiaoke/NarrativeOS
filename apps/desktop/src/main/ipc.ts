@@ -15,6 +15,10 @@ import {
   ARTIFACT_TRASH_OPERATION,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_OPERATION,
+  LIBRARY_EVALUATE_DIRECTING_RULES_CHANNEL,
+  LIBRARY_EVALUATE_DIRECTING_RULES_OPERATION,
+  LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_CHANNEL,
+  LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_OPERATION,
   artifactImportIpcPayloadSchema,
   artifactImportResponseSchema,
   artifactListRequestSchema,
@@ -134,6 +138,12 @@ import {
   PROJECT_PUBLISH_DELIVERY_BRIEF_OPERATION,
   PROJECT_REVOKE_DELIVERY_BRIEF_CHANNEL,
   PROJECT_REVOKE_DELIVERY_BRIEF_OPERATION,
+  PROJECT_BIND_DIRECTING_KNOWLEDGE_CHANNEL,
+  PROJECT_BIND_DIRECTING_KNOWLEDGE_OPERATION,
+  PROJECT_GET_DIRECTING_KNOWLEDGE_BINDING_CHANNEL,
+  PROJECT_GET_DIRECTING_KNOWLEDGE_BINDING_OPERATION,
+  PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_CHANNEL,
+  PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_OPERATION,
   PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL,
   PRODUCTION_GET_VISUAL_CLASSIFICATION_OPERATION,
   PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL,
@@ -163,6 +173,12 @@ import {
   createProductionRevokeVisualBibleRequest,
   createProductionSaveVisualBibleRequest,
   createVisualBibleErrorResponse,
+  createDirectingKnowledgeErrorResponse,
+  createLibraryEvaluateDirectingRulesRequest,
+  createLibraryGetDirectingKnowledgeCatalogRequest,
+  createProjectBindDirectingKnowledgeRequest,
+  createProjectGetDirectingKnowledgeBindingRequest,
+  createProjectRollbackDirectingKnowledgeRequest,
   creativeClassificationGetSnapshotRequestSchema,
   creativeClassificationGetSnapshotResponseSchema,
   projectCreateRequestSchema,
@@ -189,6 +205,16 @@ import {
   productionRevokeVisualBibleResponseSchema,
   productionSaveVisualBibleRequestSchema,
   productionSaveVisualBibleResponseSchema,
+  libraryEvaluateDirectingRulesRequestSchema,
+  libraryEvaluateDirectingRulesResponseSchema,
+  libraryGetDirectingKnowledgeCatalogRequestSchema,
+  libraryGetDirectingKnowledgeCatalogResponseSchema,
+  projectBindDirectingKnowledgeRequestSchema,
+  projectBindDirectingKnowledgeResponseSchema,
+  projectGetDirectingKnowledgeBindingRequestSchema,
+  projectGetDirectingKnowledgeBindingResponseSchema,
+  projectRollbackDirectingKnowledgeRequestSchema,
+  projectRollbackDirectingKnowledgeResponseSchema,
   narrativeAssertStoryFactRequestSchema,
   narrativeAssertStoryFactResponseSchema,
   narrativeCreatePropositionRequestSchema,
@@ -262,6 +288,8 @@ import {
   type ReleaseResponse,
   type VisualClassificationResponse,
   type VisualBibleResponse,
+  type DirectingKnowledgeOperation,
+  type DirectingKnowledgeResponse,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
@@ -618,6 +646,67 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     operation: PRODUCTION_SET_VISUAL_CLASSIFICATION_OPERATION,
     payloadSchema: productionSetVisualClassificationRequestSchema.shape.payload,
     responseSchema: productionSetVisualClassificationResponseSchema,
+  });
+  registerDirectingKnowledgeHandler({
+    channel: LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_CHANNEL,
+    createRequest: (requestId) => createLibraryGetDirectingKnowledgeCatalogRequest(requestId),
+    kernelClient,
+    logger,
+    operation: LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_OPERATION,
+    payloadSchema: libraryGetDirectingKnowledgeCatalogRequestSchema.shape.payload,
+    responseSchema: libraryGetDirectingKnowledgeCatalogResponseSchema,
+  });
+  registerDirectingKnowledgeHandler({
+    channel: PROJECT_BIND_DIRECTING_KNOWLEDGE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProjectBindDirectingKnowledgeRequest(
+        requestId,
+        projectBindDirectingKnowledgeRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PROJECT_BIND_DIRECTING_KNOWLEDGE_OPERATION,
+    payloadSchema: projectBindDirectingKnowledgeRequestSchema.shape.payload,
+    responseSchema: projectBindDirectingKnowledgeResponseSchema,
+  });
+  registerDirectingKnowledgeHandler({
+    channel: PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProjectRollbackDirectingKnowledgeRequest(
+        requestId,
+        projectRollbackDirectingKnowledgeRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_OPERATION,
+    payloadSchema: projectRollbackDirectingKnowledgeRequestSchema.shape.payload,
+    responseSchema: projectRollbackDirectingKnowledgeResponseSchema,
+  });
+  registerDirectingKnowledgeHandler({
+    channel: PROJECT_GET_DIRECTING_KNOWLEDGE_BINDING_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProjectGetDirectingKnowledgeBindingRequest(
+        requestId,
+        projectGetDirectingKnowledgeBindingRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PROJECT_GET_DIRECTING_KNOWLEDGE_BINDING_OPERATION,
+    payloadSchema: projectGetDirectingKnowledgeBindingRequestSchema.shape.payload,
+    responseSchema: projectGetDirectingKnowledgeBindingResponseSchema,
+  });
+  registerDirectingKnowledgeHandler({
+    channel: LIBRARY_EVALUATE_DIRECTING_RULES_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createLibraryEvaluateDirectingRulesRequest(
+        requestId,
+        libraryEvaluateDirectingRulesRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: LIBRARY_EVALUATE_DIRECTING_RULES_OPERATION,
+    payloadSchema: libraryEvaluateDirectingRulesRequestSchema.shape.payload,
+    responseSchema: libraryEvaluateDirectingRulesResponseSchema,
   });
   registerVisualBibleHandler({
     channel: PRODUCTION_SAVE_VISUAL_BIBLE_CHANNEL,
@@ -1075,6 +1164,11 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     ipcMain.removeHandler(PROJECT_OPEN_CHANNEL);
     ipcMain.removeHandler(PROJECT_PUBLISH_DELIVERY_BRIEF_CHANNEL);
     ipcMain.removeHandler(PROJECT_REVOKE_DELIVERY_BRIEF_CHANNEL);
+    ipcMain.removeHandler(LIBRARY_EVALUATE_DIRECTING_RULES_CHANNEL);
+    ipcMain.removeHandler(LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_CHANNEL);
+    ipcMain.removeHandler(PROJECT_BIND_DIRECTING_KNOWLEDGE_CHANNEL);
+    ipcMain.removeHandler(PROJECT_GET_DIRECTING_KNOWLEDGE_BINDING_CHANNEL);
+    ipcMain.removeHandler(PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_GET_VISUAL_BIBLE_CHANNEL);
@@ -1083,6 +1177,43 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     ipcMain.removeHandler(PRODUCTION_SAVE_VISUAL_BIBLE_CHANNEL);
     ipcMain.removeHandler(SYSTEM_GET_HEALTH_CHANNEL);
   };
+}
+
+function registerDirectingKnowledgeHandler(options: {
+  readonly channel: string;
+  readonly createRequest: (
+    requestId: string,
+    payload: unknown,
+  ) => Parameters<KernelClient['request']>[0];
+  readonly kernelClient: KernelClient;
+  readonly logger: Logger;
+  readonly operation: DirectingKnowledgeOperation;
+  readonly payloadSchema: { safeParse(payload: unknown): { readonly success: boolean } };
+  readonly responseSchema: { parse(response: unknown): DirectingKnowledgeResponse };
+}): void {
+  ipcMain.handle(
+    options.channel,
+    async (_event, payload: unknown): Promise<DirectingKnowledgeResponse> => {
+      const requestId = randomUUID();
+      if (!options.payloadSchema.safeParse(payload).success) {
+        return createDirectingKnowledgeErrorResponse(
+          options.operation,
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await options.kernelClient.request(
+          options.createRequest(requestId, payload),
+        );
+        return options.responseSchema.parse(response);
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(options.logger, options.operation, protocolError, requestId);
+        return createDirectingKnowledgeErrorResponse(options.operation, requestId, protocolError);
+      }
+    },
+  );
 }
 
 function registerVisualBibleHandler(options: {

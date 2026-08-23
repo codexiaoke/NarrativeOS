@@ -5,6 +5,8 @@ import path from 'node:path';
 import {
   createArtifactListRequest,
   createCreativeClassificationGetSnapshotRequest,
+  createLibraryEvaluateDirectingRulesRequest,
+  createLibraryGetDirectingKnowledgeCatalogRequest,
   createNarrativeAssertStoryFactRequest,
   createNarrativeCreatePropositionRequest,
   createNarrativeCreateStoryEntityRequest,
@@ -27,6 +29,9 @@ import {
   createNarrativePublishPlotPlanRequest,
   createNarrativeSaveStructuredScriptRequest,
   createProjectCreateRequest,
+  createProjectBindDirectingKnowledgeRequest,
+  createProjectGetDirectingKnowledgeBindingRequest,
+  createProjectRollbackDirectingKnowledgeRequest,
   createProductionGetVisualClassificationRequest,
   createProductionSetVisualClassificationRequest,
   createProductionGetVisualBibleRequest,
@@ -41,6 +46,8 @@ import {
   projectOpenResponseSchema,
   systemHealthResponseSchema,
   creativeClassificationGetSnapshotResponseSchema,
+  libraryEvaluateDirectingRulesResponseSchema,
+  libraryGetDirectingKnowledgeCatalogResponseSchema,
   narrativeGetOntologyResponseSchema,
   narrativeGetOverviewResponseSchema,
   narrativeGetPlotPlanResponseSchema,
@@ -63,12 +70,18 @@ import {
   narrativeRegisterTargetRealizationResponseSchema,
   narrativeSetClassificationResponseSchema,
   projectPublishDeliveryBriefResponseSchema,
+  projectBindDirectingKnowledgeResponseSchema,
+  projectGetDirectingKnowledgeBindingResponseSchema,
+  projectRollbackDirectingKnowledgeResponseSchema,
   productionGetVisualClassificationResponseSchema,
   productionSetVisualClassificationResponseSchema,
   productionGetVisualBibleResponseSchema,
   productionPublishVisualBibleResponseSchema,
   productionSaveVisualBibleResponseSchema,
   CORE_CREATIVE_VOCABULARY_RELEASE_ID,
+  CORE_CINEMATIC_VOCABULARY_RELEASE_ID,
+  FOUNDATION_DIRECTING_RULE_PACK_V1_RELEASE_ID,
+  FOUNDATION_DIRECTING_RULE_PACK_V2_RELEASE_ID,
   VISUAL_CREATIVE_VOCABULARY_RELEASE_ID,
   type PlotPlanDraft,
   type StructuredScriptDraft,
@@ -230,6 +243,113 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
 
   if (!openResponse.ok) {
     throw new Error(openResponse.error.code);
+  }
+
+  const directingCatalogResponse = libraryGetDirectingKnowledgeCatalogResponseSchema.parse(
+    await runtime.client.request(createLibraryGetDirectingKnowledgeCatalogRequest(randomUUID())),
+  );
+  if (
+    !directingCatalogResponse.ok ||
+    directingCatalogResponse.result.vocabularyRelease.concepts.length !== 16 ||
+    directingCatalogResponse.result.rulePackReleases.length !== 2
+  ) {
+    throw new Error('Directing knowledge catalog smoke query failed.');
+  }
+  const directingBindingV1Response = projectBindDirectingKnowledgeResponseSchema.parse(
+    await runtime.client.request(
+      createProjectBindDirectingKnowledgeRequest(randomUUID(), {
+        cinematicVocabularyReleaseId: CORE_CINEMATIC_VOCABULARY_RELEASE_ID,
+        directingRulePackReleaseId: FOUNDATION_DIRECTING_RULE_PACK_V1_RELEASE_ID,
+        expectedCurrentBindingVersionId: null,
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        reason: 'Packaged smoke locks directing knowledge v1.',
+      }),
+    ),
+  );
+  if (!directingBindingV1Response.ok || directingBindingV1Response.result.version !== 1) {
+    throw new Error('Directing knowledge initial binding smoke failed.');
+  }
+  const directingBindingV2Response = projectBindDirectingKnowledgeResponseSchema.parse(
+    await runtime.client.request(
+      createProjectBindDirectingKnowledgeRequest(randomUUID(), {
+        cinematicVocabularyReleaseId: CORE_CINEMATIC_VOCABULARY_RELEASE_ID,
+        directingRulePackReleaseId: FOUNDATION_DIRECTING_RULE_PACK_V2_RELEASE_ID,
+        expectedCurrentBindingVersionId: directingBindingV1Response.result.bindingVersionId,
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        reason: 'Packaged smoke upgrades directing knowledge to v2.',
+      }),
+    ),
+  );
+  if (!directingBindingV2Response.ok || directingBindingV2Response.result.version !== 2) {
+    throw new Error('Directing knowledge rebind smoke failed.');
+  }
+  const directingEvaluationResponse = libraryEvaluateDirectingRulesResponseSchema.parse(
+    await runtime.client.request(
+      createLibraryEvaluateDirectingRulesRequest(randomUUID(), {
+        bindingVersionId: directingBindingV2Response.result.bindingVersionId,
+        facts: [
+          { fieldId: 'scene.character_count', state: 'known', value: 2 },
+          { fieldId: 'scene.has_dialogue', state: 'known', value: true },
+          {
+            fieldId: 'scene.spatial_axis_defined',
+            reason: 'Packaged smoke preserves missing staging evidence.',
+            state: 'unknown',
+          },
+          { fieldId: 'coverage.beat_coverage_complete', state: 'known', value: true },
+          { fieldId: 'coverage.has_master', state: 'known', value: false },
+          { fieldId: 'shot.duration_frames', state: 'known', value: 48 },
+          { fieldId: 'shot.has_attention_target', state: 'known', value: false },
+          { fieldId: 'shot.rights_status', state: 'known', value: 'cleared' },
+          {
+            fieldId: 'shot.technical_capability_satisfied',
+            state: 'known',
+            value: true,
+          },
+        ],
+        projectId: projectResponse.result.projectId,
+      }),
+    ),
+  );
+  if (
+    !directingEvaluationResponse.ok ||
+    !directingEvaluationResponse.result.items.some(
+      (item) => item.status === 'insufficient_evidence',
+    )
+  ) {
+    throw new Error('Directing rule evaluation smoke failed.');
+  }
+  const directingRollbackResponse = projectRollbackDirectingKnowledgeResponseSchema.parse(
+    await runtime.client.request(
+      createProjectRollbackDirectingKnowledgeRequest(randomUUID(), {
+        expectedCurrentBindingVersionId: directingBindingV2Response.result.bindingVersionId,
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        reason: 'Packaged smoke explicitly rolls back to v1.',
+        targetBindingVersionId: directingBindingV1Response.result.bindingVersionId,
+      }),
+    ),
+  );
+  const directingBindingHistoryResponse = projectGetDirectingKnowledgeBindingResponseSchema.parse(
+    await runtime.client.request(
+      createProjectGetDirectingKnowledgeBindingRequest(randomUUID(), {
+        bindingVersionId: null,
+        projectId: projectResponse.result.projectId,
+      }),
+    ),
+  );
+  if (
+    !directingRollbackResponse.ok ||
+    !directingBindingHistoryResponse.ok ||
+    directingRollbackResponse.result.version !== 3 ||
+    directingRollbackResponse.result.directingRulePackReleaseId !==
+      FOUNDATION_DIRECTING_RULE_PACK_V1_RELEASE_ID ||
+    directingBindingHistoryResponse.result.currentBindingVersionId !==
+      directingRollbackResponse.result.bindingVersionId ||
+    directingBindingHistoryResponse.result.items.length !== 3
+  ) {
+    throw new Error('Directing knowledge rollback or history smoke failed.');
   }
 
   const artifactSourcePath = path.join(readSmokeWorkspaceRoot(), 'smoke-artifact.txt');
@@ -1011,6 +1131,14 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     plotPlanVersion: plotPlanResponse.result.version,
     deliveryBriefManifestHash: deliveryBriefV2Response.result.manifestHash.slice(0, 12),
     deliveryBriefReleaseSequence: deliveryBriefV2Response.result.releaseSequence,
+    directingBindingVersion: directingRollbackResponse.result.version,
+    directingEvaluationFindingCount: directingEvaluationResponse.result.items.filter(
+      (item) => item.status === 'matched' || item.status === 'conflict',
+    ).length,
+    directingEvaluationInputHash: directingEvaluationResponse.result.inputHash.slice(0, 12),
+    directingRulePackReleaseCount: directingCatalogResponse.result.rulePackReleases.length,
+    directingVocabularyConceptCount:
+      directingCatalogResponse.result.vocabularyRelease.concepts.length,
     scriptReleaseDependencyCount: scriptReleaseResponse.result.dependencies.length,
     scriptReleaseImpactFreshness: releaseImpactResponse.result.freshness,
     scriptReleaseManifestHash: scriptReleaseResponse.result.manifestHash.slice(0, 12),

@@ -469,6 +469,12 @@ export type ProjectGetDirectingKnowledgeBindingRequest = z.infer<
 export type LibraryEvaluateDirectingRulesRequest = z.infer<
   typeof libraryEvaluateDirectingRulesRequestSchema
 >;
+export type DirectingKnowledgeResponse =
+  | z.infer<typeof libraryEvaluateDirectingRulesResponseSchema>
+  | z.infer<typeof libraryGetDirectingKnowledgeCatalogResponseSchema>
+  | z.infer<typeof projectBindDirectingKnowledgeResponseSchema>
+  | z.infer<typeof projectGetDirectingKnowledgeBindingResponseSchema>
+  | z.infer<typeof projectRollbackDirectingKnowledgeResponseSchema>;
 
 export function createLibraryGetDirectingKnowledgeCatalogRequest(requestId: string) {
   return libraryGetDirectingKnowledgeCatalogRequestSchema.parse({

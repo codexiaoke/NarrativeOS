@@ -17,6 +17,7 @@ import {
 import { StoryBiblePanel } from './story-bible-panel';
 import { VisualClassificationEditor } from './visual-classification-editor';
 import { VisualBibleEditor } from './visual-bible-editor';
+import { DirectingKnowledgePanel } from './directing-knowledge-panel';
 
 interface NarrativeWorkspaceProps {
   readonly projectId: string;
@@ -261,6 +262,8 @@ export function NarrativeWorkspace({ projectId }: NarrativeWorkspaceProps) {
       )}
 
       <VisualBibleEditor projectId={projectId} />
+
+      <DirectingKnowledgePanel projectId={projectId} />
 
       <StoryBiblePanel overview={overview} projectId={projectId} />
 

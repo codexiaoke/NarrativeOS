@@ -64,6 +64,14 @@ import type {
   VisualBibleRelease,
   VisualBibleVersion,
   VisualBibleWorkspace,
+  DirectingKnowledgeBindingCollection,
+  DirectingKnowledgeBindingVersion,
+  DirectingKnowledgeCatalog,
+  DirectingRuleEvaluationResult,
+  LibraryEvaluateDirectingRulesRequest,
+  ProjectBindDirectingKnowledgeRequest,
+  ProjectGetDirectingKnowledgeBindingRequest,
+  ProjectRollbackDirectingKnowledgeRequest,
 } from '@narrativeos/contracts';
 
 declare global {
@@ -90,6 +98,21 @@ declare global {
       };
       readonly creativeClassification: {
         getSnapshot(projectId: string): Promise<CreativeClassificationSnapshot>;
+      };
+      readonly directingKnowledge: {
+        bind(
+          input: ProjectBindDirectingKnowledgeRequest['payload'],
+        ): Promise<DirectingKnowledgeBindingVersion>;
+        evaluate(
+          input: LibraryEvaluateDirectingRulesRequest['payload'],
+        ): Promise<DirectingRuleEvaluationResult>;
+        getBinding(
+          input: ProjectGetDirectingKnowledgeBindingRequest['payload'],
+        ): Promise<DirectingKnowledgeBindingCollection>;
+        getCatalog(): Promise<DirectingKnowledgeCatalog>;
+        rollback(
+          input: ProjectRollbackDirectingKnowledgeRequest['payload'],
+        ): Promise<DirectingKnowledgeBindingVersion>;
       };
       readonly narrative: {
         assertStoryFact(

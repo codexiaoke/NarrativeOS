@@ -5,6 +5,8 @@ import {
   ARTIFACT_SELECT_FILE_CHANNEL,
   ARTIFACT_TRASH_CHANNEL,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL,
+  CORE_CINEMATIC_VOCABULARY_RELEASE_ID,
+  FOUNDATION_DIRECTING_RULE_PACK_V1_RELEASE_ID,
   NARRATIVE_CREATE_STORY_ENTITY_CHANNEL,
   NARRATIVE_GET_ONTOLOGY_CHANNEL,
   NARRATIVE_GET_OVERVIEW_CHANNEL,
@@ -16,6 +18,7 @@ import {
   NARRATIVE_SET_CLASSIFICATION_CHANNEL,
   PROTOCOL_VERSION,
   PROJECT_CREATE_CHANNEL,
+  PROJECT_BIND_DIRECTING_KNOWLEDGE_CHANNEL,
   PROJECT_GET_DELIVERY_BRIEFS_CHANNEL,
   PROJECT_LIST_CHANNEL,
   PROJECT_OPEN_CHANNEL,
@@ -25,6 +28,7 @@ import {
   type ArtifactRecord,
   type CreativeClassificationSnapshot,
   type DeliveryClassificationSelection,
+  type DirectingKnowledgeBindingVersion,
   type NarrativeClassificationVersion,
   type NarrativeOntologySnapshot,
   type NarrativeOverview,
@@ -70,6 +74,20 @@ const project: ProjectSummary = {
   name: '星海计划',
   projectId: '9b3cb9a1-bac2-4508-950a-e17868aa5543',
   status: 'active',
+};
+const directingKnowledgeBinding: DirectingKnowledgeBindingVersion = {
+  bindingId: '8ca9b51b-e1ec-4b75-b493-88d918c12d34',
+  bindingVersionId: '1a0bd96f-734e-49d0-a935-3f4f1f377b86',
+  changeKind: 'initial',
+  cinematicVocabularyReleaseId: CORE_CINEMATIC_VOCABULARY_RELEASE_ID,
+  createdAt: '2026-08-23T10:00:00.000Z',
+  createdBy: 'user',
+  directingRulePackReleaseId: FOUNDATION_DIRECTING_RULE_PACK_V1_RELEASE_ID,
+  parentBindingVersionId: null,
+  projectId: project.projectId,
+  reason: '锁定基础导演知识。',
+  rolledBackToBindingVersionId: null,
+  version: 1,
 };
 const projectDetails: ProjectDetails = {
   ...project,
@@ -405,6 +423,35 @@ beforeEach(async () => {
 });
 
 describe('NarrativeOS preload project bridge', () => {
+  it('exposes a named, strictly validated directing-knowledge binding capability', async () => {
+    electron.invoke.mockImplementation(async (channel: string) => {
+      if (channel === PROJECT_BIND_DIRECTING_KNOWLEDGE_CHANNEL) {
+        return successResponse('project.bindDirectingKnowledgeRelease', directingKnowledgeBinding);
+      }
+      throw new Error('Unexpected channel');
+    });
+
+    await expect(
+      bridge.directingKnowledge.bind({
+        cinematicVocabularyReleaseId: CORE_CINEMATIC_VOCABULARY_RELEASE_ID,
+        directingRulePackReleaseId: FOUNDATION_DIRECTING_RULE_PACK_V1_RELEASE_ID,
+        expectedCurrentBindingVersionId: null,
+        idempotencyKey,
+        projectId: project.projectId,
+        reason: '锁定基础导演知识。',
+      }),
+    ).resolves.toEqual(directingKnowledgeBinding);
+    expect(electron.invoke).toHaveBeenCalledWith(PROJECT_BIND_DIRECTING_KNOWLEDGE_CHANNEL, {
+      cinematicVocabularyReleaseId: CORE_CINEMATIC_VOCABULARY_RELEASE_ID,
+      directingRulePackReleaseId: FOUNDATION_DIRECTING_RULE_PACK_V1_RELEASE_ID,
+      expectedCurrentBindingVersionId: null,
+      idempotencyKey,
+      projectId: project.projectId,
+      reason: '锁定基础导演知识。',
+    });
+    expect('invoke' in bridge.directingKnowledge).toBe(false);
+  });
+
   it('exposes fixed Production Visual Classification capabilities', async () => {
     electron.invoke.mockImplementation(async (channel: string) => {
       if (channel === PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL) {

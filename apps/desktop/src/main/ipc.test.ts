@@ -11,6 +11,7 @@ import {
   PRODUCTION_SAVE_VISUAL_BIBLE_CHANNEL,
   PROTOCOL_VERSION,
   PROJECT_CREATE_CHANNEL,
+  PROJECT_BIND_DIRECTING_KNOWLEDGE_CHANNEL,
   PROJECT_PUBLISH_DELIVERY_BRIEF_CHANNEL,
   PROJECT_LIST_CHANNEL,
   type ArtifactRecord,
@@ -79,6 +80,29 @@ beforeEach(() => {
 });
 
 describe('desktop project IPC', () => {
+  it('rejects arbitrary directing-rule payloads before forwarding to the Kernel', async () => {
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+
+    const response = await getHandler(PROJECT_BIND_DIRECTING_KNOWLEDGE_CHANNEL)(undefined, {
+      cinematicVocabularyReleaseId: 'nos.cinematic.core:v1',
+      directingRulePackReleaseId: 'nos.directing.foundation:v2',
+      expectedCurrentBindingVersionId: null,
+      idempotencyKey: randomUUID(),
+      projectId: project.projectId,
+      reason: '伪造自定义执行逻辑。',
+      script: 'process.exit(1)',
+    });
+
+    expect(response).toMatchObject({
+      error: { code: 'VALIDATION_ERROR' },
+      ok: false,
+      operation: 'project.bindDirectingKnowledgeRelease',
+    });
+    expect(request).not.toHaveBeenCalled();
+    dispose();
+  });
+
   it('rejects untyped Visual Bible payloads before forwarding to the Kernel', async () => {
     const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
     const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);

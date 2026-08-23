@@ -7,6 +7,8 @@ import {
   ARTIFACT_SELECT_FILE_CHANNEL,
   ARTIFACT_TRASH_CHANNEL,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL,
+  LIBRARY_EVALUATE_DIRECTING_RULES_CHANNEL,
+  LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_CHANNEL,
   NARRATIVE_ASSERT_STORY_FACT_CHANNEL,
   NARRATIVE_CREATE_PROPOSITION_CHANNEL,
   NARRATIVE_CREATE_STORY_ENTITY_CHANNEL,
@@ -102,6 +104,9 @@ import {
   PROJECT_OPEN_CHANNEL,
   PROJECT_PUBLISH_DELIVERY_BRIEF_CHANNEL,
   PROJECT_REVOKE_DELIVERY_BRIEF_CHANNEL,
+  PROJECT_BIND_DIRECTING_KNOWLEDGE_CHANNEL,
+  PROJECT_GET_DIRECTING_KNOWLEDGE_BINDING_CHANNEL,
+  PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_CHANNEL,
   PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL,
   PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL,
   PRODUCTION_GET_VISUAL_BIBLE_CHANNEL,
@@ -133,6 +138,16 @@ import {
   productionRevokeVisualBibleResponseSchema,
   productionSaveVisualBibleRequestSchema,
   productionSaveVisualBibleResponseSchema,
+  libraryEvaluateDirectingRulesRequestSchema,
+  libraryEvaluateDirectingRulesResponseSchema,
+  libraryGetDirectingKnowledgeCatalogRequestSchema,
+  libraryGetDirectingKnowledgeCatalogResponseSchema,
+  projectBindDirectingKnowledgeRequestSchema,
+  projectBindDirectingKnowledgeResponseSchema,
+  projectGetDirectingKnowledgeBindingRequestSchema,
+  projectGetDirectingKnowledgeBindingResponseSchema,
+  projectRollbackDirectingKnowledgeRequestSchema,
+  projectRollbackDirectingKnowledgeResponseSchema,
   systemHealthResponseSchema,
   type ArtifactListState,
   type ArtifactRecord,
@@ -199,6 +214,14 @@ import {
   type VisualBibleRelease,
   type VisualBibleVersion,
   type VisualBibleWorkspace,
+  type DirectingKnowledgeBindingCollection,
+  type DirectingKnowledgeBindingVersion,
+  type DirectingKnowledgeCatalog,
+  type DirectingRuleEvaluationResult,
+  type LibraryEvaluateDirectingRulesRequest,
+  type ProjectBindDirectingKnowledgeRequest,
+  type ProjectGetDirectingKnowledgeBindingRequest,
+  type ProjectRollbackDirectingKnowledgeRequest,
 } from '@narrativeos/contracts';
 
 export interface NarrativeOSBridge {
@@ -211,6 +234,21 @@ export interface NarrativeOSBridge {
   };
   readonly creativeClassification: {
     getSnapshot(projectId: string): Promise<CreativeClassificationSnapshot>;
+  };
+  readonly directingKnowledge: {
+    bind(
+      input: ProjectBindDirectingKnowledgeRequest['payload'],
+    ): Promise<DirectingKnowledgeBindingVersion>;
+    evaluate(
+      input: LibraryEvaluateDirectingRulesRequest['payload'],
+    ): Promise<DirectingRuleEvaluationResult>;
+    getBinding(
+      input: ProjectGetDirectingKnowledgeBindingRequest['payload'],
+    ): Promise<DirectingKnowledgeBindingCollection>;
+    getCatalog(): Promise<DirectingKnowledgeCatalog>;
+    rollback(
+      input: ProjectRollbackDirectingKnowledgeRequest['payload'],
+    ): Promise<DirectingKnowledgeBindingVersion>;
   };
   readonly narrative: {
     assertStoryFact(
@@ -395,6 +433,66 @@ const bridge: NarrativeOSBridge = Object.freeze({
         payload,
       );
       const response = creativeClassificationGetSnapshotResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+  }),
+  directingKnowledge: Object.freeze({
+    bind: async (
+      input: ProjectBindDirectingKnowledgeRequest['payload'],
+    ): Promise<DirectingKnowledgeBindingVersion> => {
+      const payload = projectBindDirectingKnowledgeRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        PROJECT_BIND_DIRECTING_KNOWLEDGE_CHANNEL,
+        payload,
+      );
+      const response = projectBindDirectingKnowledgeResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    evaluate: async (
+      input: LibraryEvaluateDirectingRulesRequest['payload'],
+    ): Promise<DirectingRuleEvaluationResult> => {
+      const payload = libraryEvaluateDirectingRulesRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        LIBRARY_EVALUATE_DIRECTING_RULES_CHANNEL,
+        payload,
+      );
+      const response = libraryEvaluateDirectingRulesResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getBinding: async (
+      input: ProjectGetDirectingKnowledgeBindingRequest['payload'],
+    ): Promise<DirectingKnowledgeBindingCollection> => {
+      const payload = projectGetDirectingKnowledgeBindingRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        PROJECT_GET_DIRECTING_KNOWLEDGE_BINDING_CHANNEL,
+        payload,
+      );
+      const response = projectGetDirectingKnowledgeBindingResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getCatalog: async (): Promise<DirectingKnowledgeCatalog> => {
+      const payload = libraryGetDirectingKnowledgeCatalogRequestSchema.shape.payload.parse({});
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_CHANNEL,
+        payload,
+      );
+      const response = libraryGetDirectingKnowledgeCatalogResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    rollback: async (
+      input: ProjectRollbackDirectingKnowledgeRequest['payload'],
+    ): Promise<DirectingKnowledgeBindingVersion> => {
+      const payload = projectRollbackDirectingKnowledgeRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_CHANNEL,
+        payload,
+      );
+      const response = projectRollbackDirectingKnowledgeResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },
