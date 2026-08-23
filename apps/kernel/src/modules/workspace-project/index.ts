@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { WorkspaceProjectLogger } from './application/ports';
@@ -13,8 +13,9 @@ export async function createWorkspaceProjectService(options: {
   readonly logger: WorkspaceProjectLogger;
   readonly workspaceRoot: string;
 }): Promise<WorkspaceProjectService> {
-  const workspaceRoot = path.resolve(options.workspaceRoot);
-  await mkdir(workspaceRoot, { recursive: true });
+  const requestedWorkspaceRoot = path.resolve(options.workspaceRoot);
+  await mkdir(requestedWorkspaceRoot, { recursive: true });
+  const workspaceRoot = await realpath(requestedWorkspaceRoot);
   const now = new Date().toISOString();
   const repository = await SqliteWorkspaceRepository.open(
     path.join(workspaceRoot, 'workspace.sqlite'),

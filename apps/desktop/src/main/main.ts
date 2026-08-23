@@ -17,7 +17,7 @@ void app
   .whenReady()
   .then(async () => {
     installSecurityPolicies(logger);
-    kernelRuntime = startKernel(logger);
+    kernelRuntime = startKernel(logger, path.join(app.getPath('userData'), 'workspace'));
     disposeIpc = registerDesktopIpc(kernelRuntime.client, logger);
 
     if (process.env.NARRATIVEOS_SMOKE_TEST === '1') {

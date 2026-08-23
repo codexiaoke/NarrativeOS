@@ -9,8 +9,16 @@ export interface KernelRuntime {
   stop(): void;
 }
 
-export function startKernel(logger: Logger): KernelRuntime {
+export function startKernel(logger: Logger, workspaceRoot: string): KernelRuntime {
+  if (!path.isAbsolute(workspaceRoot)) {
+    throw new Error('Kernel workspace root must be absolute.');
+  }
+
   const child = utilityProcess.fork(path.join(__dirname, 'kernel.js'), [], {
+    env: {
+      ...process.env,
+      NARRATIVEOS_WORKSPACE_ROOT: workspaceRoot,
+    },
     serviceName: 'NarrativeOS Production Kernel',
     stdio: 'inherit',
   });
