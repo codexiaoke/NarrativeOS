@@ -108,9 +108,6 @@ export function AppLayout({ systemStatus }: AppLayoutProps) {
                         {item.icon}
                       </span>
                       <span>{item.label}</span>
-                      {isActive ? (
-                        <span className="nav-item__indicator" aria-hidden="true" />
-                      ) : null}
                     </button>
                   );
                 })}

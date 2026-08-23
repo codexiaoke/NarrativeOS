@@ -322,17 +322,6 @@ dd {
   color: var(--nos-sys-color-text-accent);
 }
 
-.nav-item__indicator {
-  position: absolute;
-  top: 8px;
-  right: 0;
-  width: 2px;
-  height: 16px;
-  background: var(--nos-sys-color-action-primary);
-  border-radius: var(--nos-radius-full);
-  box-shadow: var(--nos-shadow-accent);
-}
-
 .sidebar__footer {
   padding-top: var(--nos-space-2);
   border-top: 1px solid var(--nos-sys-color-border-subtle);
@@ -1029,7 +1018,7 @@ dd {
   .project-switcher__copy,
   .project-switcher__chevron,
   .nav-section__label,
-  .nav-item > span:not(.nav-item__icon, .nav-item__indicator),
+  .nav-item > span:not(.nav-item__icon),
   .kernel-status > span:last-child,
   .sidebar-settings span:last-child {
     display: none;

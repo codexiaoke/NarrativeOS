@@ -91,6 +91,7 @@ describe('App', () => {
     expect(screen.queryByRole('navigation', { name: '当前位置' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'NarrativeOS 项目总览' })).toBeNull();
     expect(document.querySelector('.wordmark')).toBeNull();
+    expect(document.querySelector('.nav-item__indicator')).toBeNull();
     expect(screen.getByRole('button', { name: '项目总览' }).getAttribute('aria-current')).toBe(
       'page',
     );
