@@ -1784,10 +1784,87 @@ dd {
   margin-left: auto;
 }
 
+.classification-panel {
+  display: grid;
+  gap: var(--nos-space-3);
+  padding: var(--nos-space-4);
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  background: var(--nos-sys-color-surface-base);
+  border-radius: var(--nos-radius-lg);
+}
+
+.classification-panel__heading p {
+  margin: var(--nos-space-1) 0 0;
+  color: var(--nos-sys-color-text-muted);
+  font-size: var(--nos-font-size-12);
+}
+
+.classification-context-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--nos-space-3);
+}
+
+.classification-context-grid article {
+  display: grid;
+  gap: 3px;
+  padding: var(--nos-space-3);
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  background: var(--nos-sys-color-background-canvas);
+  border-radius: var(--nos-radius-md);
+}
+
+.classification-context-grid small,
+.classification-context-grid span {
+  color: var(--nos-sys-color-text-muted);
+  font-size: var(--nos-font-size-10);
+}
+
+.classification-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--nos-space-3);
+  padding-top: var(--nos-space-3);
+  border-top: 1px solid var(--nos-sys-color-border-subtle);
+}
+
+.classification-control--wide {
+  grid-column: 1 / -1;
+}
+
+.classification-multi-select select {
+  min-height: 104px;
+}
+
+.classification-status {
+  display: flex;
+  align-items: center;
+  gap: var(--nos-space-2);
+  padding: var(--nos-space-3);
+  color: var(--nos-sys-color-text-secondary);
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  background: var(--nos-sys-color-surface-selected);
+  border-radius: var(--nos-radius-md);
+  font-size: var(--nos-font-size-11);
+}
+
+.classification-status svg {
+  flex: 0 0 auto;
+  color: var(--nos-sys-color-text-accent);
+}
+
+.classification-error {
+  margin: 0;
+  color: var(--nos-sys-color-status-danger);
+  font-size: var(--nos-font-size-11);
+}
+
 @media (max-width: 840px) {
   .narrative-summary-grid,
   .narrative-form,
-  .narrative-mode {
+  .narrative-mode,
+  .classification-context-grid,
+  .classification-form {
     grid-template-columns: 1fr;
   }
 
@@ -1795,6 +1872,10 @@ dd {
   .narrative-mode,
   .narrative-control--wide,
   .narrative-form__actions {
+    grid-column: 1;
+  }
+
+  .classification-control--wide {
     grid-column: 1;
   }
 }

@@ -3,6 +3,10 @@
 import {
   PROTOCOL_VERSION,
   type ArtifactRecord,
+  type ClassificationDimensionId,
+  type ClassificationTermDefinition,
+  type CreativeClassificationSnapshot,
+  type NarrativeClassificationVersion,
   type NarrativeOverview,
   type ProjectBaseline,
   type ProjectCreateRequest,
@@ -87,6 +91,110 @@ const narrativeOverview: NarrativeOverview = {
     kind: 'target',
     label: '目标正典',
   },
+};
+const classificationTerms: readonly ClassificationTermDefinition[] = [
+  classificationTerm(
+    'nos.delivery.form.dynamic_comic',
+    'delivery.content_form',
+    '动态漫画',
+    'workspace-project',
+  ),
+  classificationTerm('nos.narrative.era.unspecified', 'narrative.story_era', '未确定'),
+  classificationTerm('nos.narrative.era.ancient', 'narrative.story_era', '古代'),
+  classificationTerm('nos.narrative.era.contemporary', 'narrative.story_era', '当代'),
+  classificationTerm('nos.narrative.world.unspecified', 'narrative.world_mode', '未确定'),
+  classificationTerm('nos.narrative.world.fantasy_world', 'narrative.world_mode', '奇幻世界'),
+  classificationTerm('nos.narrative.world.real_world', 'narrative.world_mode', '现实世界'),
+  classificationTerm('nos.narrative.genre.suspense', 'narrative.genre', '悬疑'),
+  classificationTerm('nos.narrative.genre.political_intrigue', 'narrative.genre', '权谋'),
+  classificationTerm('nos.narrative.genre.romance', 'narrative.genre', '爱情'),
+  classificationTerm('nos.narrative.setting.urban', 'narrative.setting', '都市'),
+  classificationTerm('nos.narrative.setting.palace', 'narrative.setting', '宫廷'),
+  classificationTerm('nos.narrative.setting.jianghu', 'narrative.setting', '江湖'),
+  classificationTerm('nos.narrative.tone.restrained', 'narrative.tone', '克制'),
+  classificationTerm('nos.narrative.tone.dark', 'narrative.tone', '暗黑'),
+];
+const creativeClassificationSnapshot: CreativeClassificationSnapshot = {
+  composedAt: '2026-08-23T10:00:00.000Z',
+  delivery: {
+    contentFormTermId: 'nos.delivery.form.dynamic_comic',
+    contentType: 'dynamic-comic',
+    inferredDimensionIds: [],
+    source: 'project-content-type-compatibility',
+    vocabularyReleaseId: 'nos.core.creative:v1',
+  },
+  narrative: {
+    scopes: [
+      {
+        canonScope: narrativeOverview.targetCanon,
+        currentClassification: null,
+      },
+    ],
+    state: 'ready',
+  },
+  projectId: project.projectId,
+  schemaVersion: 1,
+  snapshotHash: 'b'.repeat(64),
+  visual: { state: 'not_configured' },
+  vocabularyRelease: {
+    contentHash: 'a'.repeat(64),
+    packageId: 'nos.core.creative',
+    publishedAt: '2026-08-23T00:00:00.000Z',
+    schemaVersion: 1,
+    status: 'published',
+    terms: [...classificationTerms],
+    version: 1,
+    vocabularyReleaseId: 'nos.core.creative:v1',
+  },
+};
+const narrativeClassificationVersion: NarrativeClassificationVersion = {
+  canonKind: 'target',
+  canonScopeId: narrativeOverview.targetCanon.canonScopeId,
+  changeSet: {
+    canonScopeId: narrativeOverview.targetCanon.canonScopeId,
+    changeItems: [
+      {
+        dimensionId: 'narrative.story_era',
+        newTermIds: ['nos.narrative.era.ancient'],
+        oldTermIds: [],
+      },
+    ],
+    changeSetId: '30f4b2af-39f5-48fb-94a8-49cb50db0567',
+    createdAt: '2026-08-23T10:10:00.000Z',
+    newClassificationVersionId: '8f5d80e5-a2f5-47bd-930d-8dfa3d1a9766',
+    oldClassificationVersionId: null,
+    reason: '确认创作分类。',
+  },
+  createdAt: '2026-08-23T10:10:00.000Z',
+  createdBy: 'user',
+  impactAssessment: {
+    changeSetId: '30f4b2af-39f5-48fb-94a8-49cb50db0567',
+    createdAt: '2026-08-23T10:10:00.000Z',
+    impactAssessmentId: '15f7b7d9-6fdf-4c49-96cc-8b79ea3ed8b0',
+    items: [
+      {
+        area: 'story-baseline',
+        reason: '时代变化需要复核。',
+        requiresReview: true,
+        severity: 'review',
+      },
+    ],
+  },
+  narrativeClassificationVersionId: '8f5d80e5-a2f5-47bd-930d-8dfa3d1a9766',
+  narrativeProjectId: narrativeOverview.narrativeProjectId,
+  provenance: 'user-confirmed',
+  reason: '确认创作分类。',
+  reviewStatus: 'accepted',
+  selection: {
+    primaryGenreTermId: 'nos.narrative.genre.political_intrigue',
+    secondaryGenreTermIds: ['nos.narrative.genre.romance'],
+    settingTermIds: ['nos.narrative.setting.palace'],
+    storyEraTermId: 'nos.narrative.era.ancient',
+    toneTermIds: ['nos.narrative.tone.restrained'],
+    worldModeTermId: 'nos.narrative.world.fantasy_world',
+  },
+  version: 1,
+  vocabularyReleaseId: 'nos.core.creative:v1',
 };
 
 afterEach(() => {
@@ -310,6 +418,53 @@ describe('App', () => {
     });
   });
 
+  it('confirms an orthogonal Target Narrative classification without inferring Visual Medium', async () => {
+    const bridge = installBridge({ projects: [project] });
+    bridge.narrative.initialize.mockResolvedValue(narrativeOverview);
+    bridge.narrative.setClassification.mockResolvedValue(narrativeClassificationVersion);
+    render(<App />);
+    await screen.findByRole('heading', { level: 2, name: project.name });
+    fireEvent.click(screen.getByRole('button', { name: '故事与剧本' }));
+    fireEvent.change(await screen.findByLabelText('故事标题'), { target: { value: '逆风之海' } });
+    fireEvent.change(screen.getByLabelText('一句话设计'), {
+      target: { value: narrativeOverview.currentStoryDesign.logline },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '建立故事基线' }));
+
+    expect(await screen.findByRole('heading', { name: '创作分类档案' })).toBeTruthy();
+    expect(screen.getByText('兼容自 contentType，不推断时代、题材或视觉媒介')).toBeTruthy();
+    expect(screen.getByText('动态漫画等交付值不会暗推 2D 或动漫风格')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('故事时代'), {
+      target: { value: 'nos.narrative.era.ancient' },
+    });
+    fireEvent.change(screen.getByLabelText('世界类型'), {
+      target: { value: 'nos.narrative.world.fantasy_world' },
+    });
+    fireEvent.change(screen.getByLabelText('主题材'), {
+      target: { value: 'nos.narrative.genre.political_intrigue' },
+    });
+    selectMultiple(screen.getByLabelText('叙事场域（可多选）'), ['nos.narrative.setting.palace']);
+    fireEvent.click(screen.getByRole('button', { name: '确认分类版本' }));
+
+    await vi.waitFor(() => expect(bridge.narrative.setClassification).toHaveBeenCalledOnce());
+    expect(bridge.narrative.setClassification).toHaveBeenCalledWith({
+      canonScopeId: narrativeOverview.targetCanon.canonScopeId,
+      expectedCurrentVersionId: null,
+      idempotencyKey: expect.any(String),
+      projectId: project.projectId,
+      reason: '确认创作分类。',
+      selection: {
+        primaryGenreTermId: 'nos.narrative.genre.political_intrigue',
+        secondaryGenreTermIds: [],
+        settingTermIds: ['nos.narrative.setting.palace'],
+        storyEraTermId: 'nos.narrative.era.ancient',
+        toneTermIds: [],
+        worldModeTermId: 'nos.narrative.world.fantasy_world',
+      },
+      vocabularyReleaseId: 'nos.core.creative:v1',
+    });
+  });
+
   it('shows creating while project storage initialization is pending', async () => {
     const bridge = installBridge({ projects: [] });
     bridge.projects.create.mockReturnValue(new Promise(() => undefined));
@@ -418,6 +573,10 @@ function installBridge(options: {
     initialize: vi.fn(),
     registerSourceDocument: vi.fn(),
     registerTargetRealization: vi.fn(),
+    setClassification: vi.fn(),
+  };
+  const creativeClassification = {
+    getSnapshot: vi.fn().mockResolvedValue(creativeClassificationSnapshot),
   };
 
   projects.create.mockResolvedValue(projectDetails);
@@ -430,6 +589,7 @@ function installBridge(options: {
     configurable: true,
     value: {
       artifacts,
+      creativeClassification,
       narrative,
       projects,
       system: {
@@ -453,5 +613,31 @@ function installBridge(options: {
     },
   });
 
-  return { artifacts, narrative, projects };
+  return { artifacts, creativeClassification, narrative, projects };
+}
+
+function classificationTerm(
+  termId: string,
+  dimensionId: ClassificationDimensionId,
+  label: string,
+  ownerContext: ClassificationTermDefinition['ownerContext'] = 'narrative',
+): ClassificationTermDefinition {
+  return {
+    aliases: [],
+    broaderTermIds: [],
+    canonicalKey: termId.split('.').at(-1) ?? termId,
+    description: `${label}分类。`,
+    dimensionId,
+    label,
+    ownerContext,
+    replacementTermIds: [],
+    status: 'published',
+    termId,
+  };
+}
+
+function selectMultiple(control: HTMLElement, values: readonly string[]): void {
+  const select = control as HTMLSelectElement;
+  for (const option of select.options) option.selected = values.includes(option.value);
+  fireEvent.change(select);
 }

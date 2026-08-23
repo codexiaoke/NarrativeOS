@@ -1,7 +1,17 @@
-import { BookOpen, FileText, GitBranch, RotateCcw, ShieldCheck } from 'lucide-react';
+import { BookOpen, FileText, GitBranch, RotateCcw, ShieldCheck, Tags } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 
-import type { ArtifactRecord, NarrativeMode, NarrativeOverview } from '@narrativeos/contracts';
+import {
+  CORE_CREATIVE_VOCABULARY_RELEASE_ID,
+  type ArtifactRecord,
+  type ClassificationDimensionId,
+  type ClassificationTermDefinition,
+  type CreativeClassificationSnapshot,
+  type NarrativeClassificationSelection,
+  type NarrativeClassificationScopeSnapshot,
+  type NarrativeMode,
+  type NarrativeOverview,
+} from '@narrativeos/contracts';
 
 interface NarrativeWorkspaceProps {
   readonly projectId: string;
@@ -12,6 +22,7 @@ type Phase = 'error' | 'initializing' | 'loading' | 'ready' | 'registering';
 export function NarrativeWorkspace({ projectId }: NarrativeWorkspaceProps) {
   const [phase, setPhase] = useState<Phase>('loading');
   const [overview, setOverview] = useState<NarrativeOverview | null>(null);
+  const [classification, setClassification] = useState<CreativeClassificationSnapshot | null>(null);
   const [artifacts, setArtifacts] = useState<readonly ArtifactRecord[]>([]);
   const [mode, setMode] = useState<NarrativeMode>('original');
   const [title, setTitle] = useState('');
@@ -24,12 +35,14 @@ export function NarrativeWorkspace({ projectId }: NarrativeWorkspaceProps) {
   const load = useCallback(async (): Promise<void> => {
     setPhase('loading');
     try {
-      const [nextOverview, nextArtifacts] = await Promise.all([
+      const [nextOverview, nextArtifacts, nextClassification] = await Promise.all([
         window.narrativeOS.narrative.getOverview(projectId),
         window.narrativeOS.artifacts.list(projectId, 'active'),
+        window.narrativeOS.creativeClassification.getSnapshot(projectId),
       ]);
       const documents = nextArtifacts.filter(isDocumentArtifact);
       setOverview(nextOverview);
+      setClassification(nextClassification);
       setArtifacts(documents);
       setSelectedArtifactId((current) =>
         documents.some((artifact) => artifact.artifactId === current)
@@ -42,6 +55,10 @@ export function NarrativeWorkspace({ projectId }: NarrativeWorkspaceProps) {
     }
   }, [projectId]);
 
+  const refreshClassification = useCallback(async (): Promise<void> => {
+    setClassification(await window.narrativeOS.creativeClassification.getSnapshot(projectId));
+  }, [projectId]);
+
   useEffect(() => {
     void Promise.resolve().then(load);
   }, [load]);
@@ -50,15 +67,17 @@ export function NarrativeWorkspace({ projectId }: NarrativeWorkspaceProps) {
     event.preventDefault();
     setPhase('initializing');
     try {
-      setOverview(
-        await window.narrativeOS.narrative.initialize({
-          idempotencyKey: crypto.randomUUID(),
-          logline,
-          mode,
-          projectId,
-          title,
-        }),
-      );
+      const nextOverview = await window.narrativeOS.narrative.initialize({
+        idempotencyKey: crypto.randomUUID(),
+        logline,
+        mode,
+        projectId,
+        title,
+      });
+      const nextClassification =
+        await window.narrativeOS.creativeClassification.getSnapshot(projectId);
+      setOverview(nextOverview);
+      setClassification(nextClassification);
       setPhase('ready');
     } catch {
       setPhase('error');
@@ -87,6 +106,7 @@ export function NarrativeWorkspace({ projectId }: NarrativeWorkspaceProps) {
               title: registrationTitle,
             });
       setOverview(nextOverview);
+      setClassification(await window.narrativeOS.creativeClassification.getSnapshot(projectId));
       setRegistrationTitle('');
       setPhase('ready');
     } catch {
@@ -213,6 +233,14 @@ export function NarrativeWorkspace({ projectId }: NarrativeWorkspaceProps) {
         </article>
       </div>
 
+      {classification === null ? null : (
+        <ClassificationPanel
+          onSaved={refreshClassification}
+          projectId={projectId}
+          snapshot={classification}
+        />
+      )}
+
       <form className="narrative-form" onSubmit={(event) => void register(event)}>
         <div className="section-heading narrative-form__heading">
           <h3>{isAdaptation ? '登记来源文档' : '登记目标实现'}</h3>
@@ -314,6 +342,294 @@ export function NarrativeWorkspace({ projectId }: NarrativeWorkspaceProps) {
       </section>
     </section>
   );
+}
+
+function ClassificationPanel({
+  onSaved,
+  projectId,
+  snapshot,
+}: {
+  readonly onSaved: () => Promise<void>;
+  readonly projectId: string;
+  readonly snapshot: CreativeClassificationSnapshot;
+}) {
+  const scopes = snapshot.narrative.state === 'ready' ? snapshot.narrative.scopes : [];
+  const [selectedScopeId, setSelectedScopeId] = useState(
+    scopes.find((scope) => scope.canonScope.kind === 'target')?.canonScope.canonScopeId ?? '',
+  );
+  const selectedScope =
+    scopes.find((scope) => scope.canonScope.canonScopeId === selectedScopeId) ?? scopes[0];
+
+  const terms = snapshot.vocabularyRelease.terms;
+  const termLabel = (termId: string): string =>
+    terms.find((term) => term.termId === termId)?.label ?? termId;
+  const deliveryLabel = termLabel(snapshot.delivery.contentFormTermId);
+
+  return (
+    <section className="classification-panel" aria-labelledby="classification-title">
+      <div className="section-heading classification-panel__heading">
+        <div>
+          <h3 id="classification-title">创作分类档案</h3>
+          <p>交付、故事和视觉分别归属；这里仅确认 Source / Target 故事分类。</p>
+        </div>
+        <span>{snapshot.vocabularyRelease.vocabularyReleaseId}</span>
+      </div>
+
+      <div className="classification-context-grid">
+        <article>
+          <small>项目 · 交付形态</small>
+          <strong>{deliveryLabel}</strong>
+          <span>兼容自 contentType，不推断时代、题材或视觉媒介</span>
+        </article>
+        <article>
+          <small>Production · 视觉实现</small>
+          <strong>尚未配置</strong>
+          <span>动态漫画等交付值不会暗推 2D 或动漫风格</span>
+        </article>
+      </div>
+
+      {selectedScope === undefined ? (
+        <p className="narrative-empty">请先建立故事正典，再配置故事分类。</p>
+      ) : (
+        <ClassificationEditor
+          key={`${selectedScope.canonScope.canonScopeId}:${selectedScope.currentClassification?.narrativeClassificationVersionId ?? 'new'}`}
+          onSaved={onSaved}
+          onScopeChange={setSelectedScopeId}
+          projectId={projectId}
+          scopes={scopes}
+          selectedScope={selectedScope}
+          terms={terms}
+        />
+      )}
+    </section>
+  );
+}
+
+function ClassificationEditor({
+  onSaved,
+  onScopeChange,
+  projectId,
+  scopes,
+  selectedScope,
+  terms,
+}: {
+  readonly onSaved: () => Promise<void>;
+  readonly onScopeChange: (canonScopeId: string) => void;
+  readonly projectId: string;
+  readonly scopes: readonly NarrativeClassificationScopeSnapshot[];
+  readonly selectedScope: NarrativeClassificationScopeSnapshot;
+  readonly terms: readonly ClassificationTermDefinition[];
+}) {
+  const [selection, setSelection] = useState<NarrativeClassificationSelection>(
+    selectedScope.currentClassification?.selection ?? emptyNarrativeClassification(),
+  );
+  const [reason, setReason] = useState('确认创作分类。');
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+  const termOptions = (
+    dimensionId: ClassificationDimensionId,
+  ): readonly ClassificationTermDefinition[] =>
+    terms.filter((term) => term.dimensionId === dimensionId && term.status === 'published');
+
+  async function submit(event: FormEvent): Promise<void> {
+    event.preventDefault();
+    setSaving(true);
+    setSaveError(false);
+    try {
+      await window.narrativeOS.narrative.setClassification({
+        canonScopeId: selectedScope.canonScope.canonScopeId,
+        expectedCurrentVersionId:
+          selectedScope.currentClassification?.narrativeClassificationVersionId ?? null,
+        idempotencyKey: crypto.randomUUID(),
+        projectId,
+        reason,
+        selection,
+        vocabularyReleaseId: CORE_CREATIVE_VOCABULARY_RELEASE_ID,
+      });
+      await onSaved();
+    } catch {
+      setSaveError(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="classification-form" onSubmit={(event) => void submit(event)}>
+      <label className="create-control classification-control--wide">
+        <span>分类归属</span>
+        <select
+          value={selectedScope.canonScope.canonScopeId}
+          onChange={(event) => onScopeChange(event.target.value)}
+        >
+          {scopes.map((scope) => (
+            <option key={scope.canonScope.canonScopeId} value={scope.canonScope.canonScopeId}>
+              {scope.canonScope.kind === 'target' ? '目标故事' : '原作来源'} ·{' '}
+              {scope.canonScope.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <TermSelect
+        label="故事时代"
+        options={termOptions('narrative.story_era')}
+        value={selection.storyEraTermId}
+        onChange={(storyEraTermId) => setSelection({ ...selection, storyEraTermId })}
+      />
+      <TermSelect
+        label="世界类型"
+        options={termOptions('narrative.world_mode')}
+        value={selection.worldModeTermId}
+        onChange={(worldModeTermId) => setSelection({ ...selection, worldModeTermId })}
+      />
+      <label className="create-control">
+        <span>主题材</span>
+        <select
+          value={selection.primaryGenreTermId ?? ''}
+          onChange={(event) =>
+            setSelection({
+              ...selection,
+              primaryGenreTermId: event.target.value === '' ? null : event.target.value,
+              secondaryGenreTermIds: selection.secondaryGenreTermIds.filter(
+                (termId) => termId !== event.target.value,
+              ),
+            })
+          }
+        >
+          <option value="">未指定</option>
+          {termOptions('narrative.genre').map((term) => (
+            <option key={term.termId} value={term.termId}>
+              {term.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <MultiTermSelect
+        label="辅助题材"
+        options={termOptions('narrative.genre').filter(
+          (term) => term.termId !== selection.primaryGenreTermId,
+        )}
+        value={selection.secondaryGenreTermIds}
+        onChange={(secondaryGenreTermIds) => setSelection({ ...selection, secondaryGenreTermIds })}
+      />
+      <MultiTermSelect
+        label="叙事场域"
+        options={termOptions('narrative.setting')}
+        value={selection.settingTermIds}
+        onChange={(settingTermIds) => setSelection({ ...selection, settingTermIds })}
+      />
+      <MultiTermSelect
+        label="叙事基调"
+        options={termOptions('narrative.tone')}
+        value={selection.toneTermIds}
+        onChange={(toneTermIds) => setSelection({ ...selection, toneTermIds })}
+      />
+      <label className="create-control classification-control--wide">
+        <span>确认理由</span>
+        <input
+          maxLength={500}
+          onChange={(event) => setReason(event.target.value)}
+          required
+          value={reason}
+        />
+      </label>
+      <div className="classification-status classification-control--wide" role="status">
+        <Tags aria-hidden="true" size={16} />
+        {selectedScope.currentClassification === null ? (
+          <span>尚未配置；确认后创建正式 v1，不会写入 Story Bible 事实。</span>
+        ) : (
+          <span>
+            当前 v{selectedScope.currentClassification.version} · 最近影响{' '}
+            {selectedScope.currentClassification.impactAssessment.items.length} 项，其中{' '}
+            {
+              selectedScope.currentClassification.impactAssessment.items.filter(
+                (item) => item.requiresReview,
+              ).length
+            }{' '}
+            项需要复核
+          </span>
+        )}
+      </div>
+      {saveError ? (
+        <p className="classification-error classification-control--wide" role="alert">
+          分类未保存，可能是版本已变化或选择不合法，请刷新后重试。
+        </p>
+      ) : null}
+      <div className="narrative-form__actions classification-control--wide">
+        <button className="primary-button" disabled={saving} type="submit">
+          {saving ? '确认中' : '确认分类版本'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function TermSelect({
+  label,
+  onChange,
+  options,
+  value,
+}: {
+  readonly label: string;
+  readonly onChange: (value: string) => void;
+  readonly options: readonly ClassificationTermDefinition[];
+  readonly value: string;
+}) {
+  return (
+    <label className="create-control">
+      <span>{label}</span>
+      <select value={value} onChange={(event) => onChange(event.target.value)}>
+        {options.map((term) => (
+          <option key={term.termId} value={term.termId}>
+            {term.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function MultiTermSelect({
+  label,
+  onChange,
+  options,
+  value,
+}: {
+  readonly label: string;
+  readonly onChange: (value: string[]) => void;
+  readonly options: readonly ClassificationTermDefinition[];
+  readonly value: readonly string[];
+}) {
+  return (
+    <label className="create-control classification-multi-select">
+      <span>{label}（可多选）</span>
+      <select
+        multiple
+        onChange={(event) =>
+          onChange(Array.from(event.currentTarget.selectedOptions, (option) => option.value))
+        }
+        size={4}
+        value={[...value]}
+      >
+        {options.map((term) => (
+          <option key={term.termId} value={term.termId}>
+            {term.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function emptyNarrativeClassification(): NarrativeClassificationSelection {
+  return {
+    primaryGenreTermId: null,
+    secondaryGenreTermIds: [],
+    settingTermIds: [],
+    storyEraTermId: 'nos.narrative.era.unspecified',
+    toneTermIds: [],
+    worldModeTermId: 'nos.narrative.world.unspecified',
+  };
 }
 
 function NarrativeState({ text }: { readonly text: string }) {
