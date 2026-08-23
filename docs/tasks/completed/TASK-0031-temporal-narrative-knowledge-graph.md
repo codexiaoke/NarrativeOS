@@ -105,4 +105,4 @@ None。批量 AI FactChangeSet、实体合并、自定义分支编辑器和图�
 - 执行的验证及结果：Git 跟踪文件 Prettier 通过；ESLint 通过；全仓 typecheck 通过；21 个测试文件共 98 项通过；Electron 打包态 smoke 通过并报告 2 Entity、1 Assertion、13 Type、16 Field、14 Relation；
 - 未执行验证和原因：根级 `pnpm format:check` 会扫描用户保留且不纳入任务的未跟踪 `NarrativeOS_功能需求明细.md`，因此使用 `git ls-files ... prettier --check --ignore-unknown` 对全部版本控制文件执行等价检查；
 - 已知限制：Source Canon 手工图谱编辑、来源解析/Proposal 采用、Branch/RealityFrame 创建 UI 和图可视化留给后续切片；本切片只开放 Target Story Bible 编辑，并允许锁定 SourceDocument 作为改编决定证据；
-- Commit：将在本 Task 完成提交后回填。
+- Commit：`0057593 feat(narrative): implement temporal story graph`。
