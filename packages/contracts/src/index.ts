@@ -55,6 +55,7 @@ export {
 export * from './classification-vocabulary';
 export * from './creative-classification';
 export * from './directing-knowledge';
+export * from './directing-plans';
 export {
   createKernelErrorResponse,
   kernelRequestSchema,

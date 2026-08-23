@@ -27,6 +27,18 @@ import {
   projectRollbackDirectingKnowledgeResponseSchema,
 } from './directing-knowledge';
 import {
+  productionCreateCoveragePlanRequestSchema,
+  productionCreateCoveragePlanResponseSchema,
+  productionCreateDirectingProfileRequestSchema,
+  productionCreateDirectingProfileResponseSchema,
+  productionCreateSceneDramaticAnalysisRequestSchema,
+  productionCreateSceneDramaticAnalysisResponseSchema,
+  productionCreateStagingPlanRequestSchema,
+  productionCreateStagingPlanResponseSchema,
+  productionGetDirectingWorkspaceRequestSchema,
+  productionGetDirectingWorkspaceResponseSchema,
+} from './directing-plans';
+import {
   narrativeGetOverviewRequestSchema,
   narrativeGetOverviewResponseSchema,
   narrativeInitializeRequestSchema,
@@ -172,6 +184,11 @@ export const kernelRequestSchema = z.union([
   projectRollbackDirectingKnowledgeRequestSchema,
   projectGetDirectingKnowledgeBindingRequestSchema,
   libraryEvaluateDirectingRulesRequestSchema,
+  productionCreateDirectingProfileRequestSchema,
+  productionCreateSceneDramaticAnalysisRequestSchema,
+  productionCreateStagingPlanRequestSchema,
+  productionCreateCoveragePlanRequestSchema,
+  productionGetDirectingWorkspaceRequestSchema,
 ]);
 
 export const kernelResponseSchema = z.union([
@@ -223,6 +240,11 @@ export const kernelResponseSchema = z.union([
   projectRollbackDirectingKnowledgeResponseSchema,
   projectGetDirectingKnowledgeBindingResponseSchema,
   libraryEvaluateDirectingRulesResponseSchema,
+  productionCreateDirectingProfileResponseSchema,
+  productionCreateSceneDramaticAnalysisResponseSchema,
+  productionCreateStagingPlanResponseSchema,
+  productionCreateCoveragePlanResponseSchema,
+  productionGetDirectingWorkspaceResponseSchema,
 ]);
 
 export type KernelRequest = z.infer<typeof kernelRequestSchema>;
