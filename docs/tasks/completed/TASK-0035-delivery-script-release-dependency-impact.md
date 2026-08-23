@@ -1,6 +1,6 @@
 # TASK-0035 DeliveryBriefRelease、ScriptRelease 与依赖影响
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -73,17 +73,17 @@ TASK-0034 已能保存锁定 PlotPlan/StoryBaseline 的 StructuredScriptVersion�
 
 ## 7. Acceptance criteria
 
-- [ ] 发布 DeliveryBriefRelease 时锁定权威 DeliveryClassificationVersion、预算和有理时间基准/技术规格，生成稳定 manifest hash、sequence、Audit/Outbox；伪造分类字段无法进入请求；
-- [ ] 发布 ScriptRelease 时锁定 DeliveryBrief、Target 分类、Ontology、StoryBaseline、PlotPlan、StructuredScript 与所有结构成员明确版本引用，且 manifest 可从重启后的 Project DB 完整恢复；
-- [ ] 缺少当前 Target 分类/DeliveryBrief、脚本有任一稳定诊断、锁定坐标不一致、选择非当前上游或已 revoked Release 时发布失败且无残行；
-- [ ] 同一幂等意图重放不重复发布，复用键不同意图冲突；stale expected current release 失败；后续发布保留历史并只 supersede 前一 current；
-- [ ] revoke 不删除或修改 manifest；被 revoke 的 DeliveryBrief 不能用于新 ScriptRelease，被 revoke 的 ScriptRelease 仍可历史查询但不能作为后续当前输入；
-- [ ] ScriptRelease 的 VersionDependency 只登记实际使用的明确上游版本、受控 dependency kind/selector/policy/createdFrom，列表有界、稳定排序且可从 Release 重建；
-- [ ] 修改单句 DialogueLine 后的新 ScriptRelease ChangeSet 只标识该 DialogueLine/文本字段及 audio/timing/semantic 依赖，不把无关 Scene/项目全量标记；
-- [ ] 对相同语义 DeliveryBrief 的候选评估为 unaffected/compatible；结构、语言或时长约束变化按规则产生 review/regeneration 与 stale；revoked/必要前置缺失产生 blocked，历史 Assessment 不被规则重跑覆盖；
-- [ ] Renderer 通过具名 Main/Preload 能力发布/读取 Delivery Brief 和 Script Release、查看门禁/依赖/ChangeSet/Impact/freshness、执行显式 revoke，不暴露路径、SQL、通用 IPC 或自由 JSON；
-- [ ] `0012` 项目升级前生成 `before-0013_project_delivery_script_release` 外部备份，StructuredScript/Plot/Story/分类数据保持不变，两类 Release 集合为空；
-- [ ] 打包态 smoke 在 StructuredScript save/get/analyze 后发布 DeliveryBriefRelease 与 ScriptRelease，读回依赖并完成一次确定性 impact assessment，日志输出 release sequence、manifest hash 摘要和 freshness。
+- [x] 发布 DeliveryBriefRelease 时锁定权威 DeliveryClassificationVersion、预算和有理时间基准/技术规格，生成稳定 manifest hash、sequence、Audit/Outbox；伪造分类字段无法进入请求；
+- [x] 发布 ScriptRelease 时锁定 DeliveryBrief、Target 分类、Ontology、StoryBaseline、PlotPlan、StructuredScript 与所有结构成员明确版本引用，且 manifest 可从重启后的 Project DB 完整恢复；
+- [x] 缺少当前 Target 分类/DeliveryBrief、脚本有任一稳定诊断、锁定坐标不一致、选择非当前上游或已 revoked Release 时发布失败且无残行；
+- [x] 同一幂等意图重放不重复发布，复用键不同意图冲突；stale expected current release 失败；后续发布保留历史并只 supersede 前一 current；
+- [x] revoke 不删除或修改 manifest；被 revoke 的 DeliveryBrief 不能用于新 ScriptRelease，被 revoke 的 ScriptRelease 仍可历史查询但不能作为后续当前输入；
+- [x] ScriptRelease 的 VersionDependency 只登记实际使用的明确上游版本、受控 dependency kind/selector/policy/createdFrom，列表有界、稳定排序且可从 Release 重建；
+- [x] 修改单句 DialogueLine 后的新 ScriptRelease ChangeSet 只标识该 DialogueLine/文本字段及 audio/timing/semantic 依赖，不把无关 Scene/项目全量标记；
+- [x] 对相同语义 DeliveryBrief 的候选评估为 unaffected/compatible；结构、语言或时长约束变化按规则产生 review/regeneration 与 stale；revoked/必要前置缺失产生 blocked，历史 Assessment 不被规则重跑覆盖；
+- [x] Renderer 通过具名 Main/Preload 能力发布/读取 Delivery Brief 和 Script Release、查看门禁/依赖/ChangeSet/Impact/freshness、执行显式 revoke，不暴露路径、SQL、通用 IPC 或自由 JSON；
+- [x] `0012` 项目升级前生成 `before-0013_project_delivery_script_release` 外部备份，StructuredScript/Plot/Story/分类数据保持不变，两类 Release 集合为空；
+- [x] 打包态 smoke 在 StructuredScript save/get/analyze 后发布 DeliveryBriefRelease 与 ScriptRelease，读回依赖并完成一次确定性 impact assessment，日志输出 release sequence、manifest hash 摘要和 freshness。
 
 ## 8. Allowed changes
 
@@ -115,9 +115,9 @@ None。P0 采用“用户显式发布即批准”的最小 Release 路径；多�
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：待完成；
-- Commit：待完成。
+- 修改摘要：新增 Protocol v10 的 DeliveryBriefRelease/ScriptRelease 严格契约、生命周期一致性和错误响应；新增 `0013` 规范化迁移与 `0012 -> 0013` 项目外备份；Workspace & Project 发布权威分类/预算/技术规格，Narrative 通过公开服务发布剧本、六项实际依赖、成员版本、Dialogue 粒度 ChangeSet 和可追溯 ImpactAssessment；补齐 Kernel Command/Query、具名 Main/Preload、发布中心 UI、模块文档和打包态 smoke。
+- 验收映射：真实 SQLite 集成覆盖两类首发/替换/历史/revoke、相同意图并发重放、不同意图冲突、stale expected current、非当前上游和剧本诊断门禁、单句对白 ChangeSet、unaffected/compatible/blocked 评估、重启、外键完整性、Command/Audit/Outbox 无残行以及 `0012 -> 0013` 备份；契约、IPC、Preload 和 Renderer 测试覆盖伪造分类、严格具名边界与最小 UI。
+- 执行的验证及结果：`git diff --check` 通过；受影响范围 Prettier 通过；`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 通过（32 files / 132 tests）；`pnpm package` 通过；一次完整 `pnpm smoke` 通过，生产包日志输出 Protocol 10、DeliveryBriefRelease v2、ScriptRelease v1、6 项依赖、manifest hash 摘要和 `current` freshness。
+- 未执行验证和原因：未单独进行人工 Electron 点击走查；Renderer 交互测试、双边 IPC 运行时校验和打包态业务 smoke 已覆盖同一纵向路径。完整 smoke 成功后两次最终重跑均在 Forge 原生依赖准备阶段因外部地址 `20.205.243.166:443` 超时，业务 bundle 已构建且未进入应用断言，未继续无界重试。
+- 已知限制：P0 Policy refs 为空且发布即表示用户批准；兼容规则固定为 `nos.release.compatibility:v1`，本切片只评估 Delivery Brief 对 Script Release 的影响；发布中心使用受控默认技术规格，复杂多变体交付、真实审批和 Production 下游评估由后续 Task 拥有。
+- Commit：`7c19722 feat(release): add delivery and script release flow`；`374bc95 test(release): cover compatibility policy`。

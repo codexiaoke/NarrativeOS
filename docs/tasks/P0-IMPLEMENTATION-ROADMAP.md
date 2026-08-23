@@ -33,7 +33,7 @@
 3. TASK-0032：角色认知与观众披露（已完成）；
 4. TASK-0033：PlotThread、DramaticObligation 与剧情契约（已完成）；
 5. TASK-0034：结构化剧本 Scene/Beat/DialogueLine 工作台（已完成）；
-6. TASK-0035：DeliveryBriefRelease、ScriptRelease 与依赖影响。
+6. TASK-0035：DeliveryBriefRelease、ScriptRelease 与依赖影响（已完成）。
 
 ### M2：视觉、导演与手工分镜
 
