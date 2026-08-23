@@ -4,14 +4,18 @@ import {
   ARTIFACT_RESTORE_CHANNEL,
   ARTIFACT_SELECT_FILE_CHANNEL,
   ARTIFACT_TRASH_CHANNEL,
+  CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL,
   NARRATIVE_GET_OVERVIEW_CHANNEL,
   NARRATIVE_INITIALIZE_CHANNEL,
   NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL,
+  NARRATIVE_SET_CLASSIFICATION_CHANNEL,
   PROTOCOL_VERSION,
   PROJECT_CREATE_CHANNEL,
   PROJECT_LIST_CHANNEL,
   PROJECT_OPEN_CHANNEL,
   type ArtifactRecord,
+  type CreativeClassificationSnapshot,
+  type NarrativeClassificationVersion,
   type NarrativeOverview,
   type ProjectBaseline,
   type ProjectDetails,
@@ -101,6 +105,93 @@ const narrativeOverview: NarrativeOverview = {
     kind: 'target',
     label: '目标正典',
   },
+};
+const creativeClassificationSnapshot: CreativeClassificationSnapshot = {
+  composedAt: '2026-08-23T10:00:00.000Z',
+  delivery: {
+    contentFormTermId: 'nos.delivery.form.dynamic_comic',
+    contentType: 'dynamic-comic',
+    inferredDimensionIds: [],
+    source: 'project-content-type-compatibility',
+    vocabularyReleaseId: 'nos.core.creative:v1',
+  },
+  narrative: { scopes: [], state: 'not_initialized' },
+  projectId: project.projectId,
+  schemaVersion: 1,
+  snapshotHash: 'b'.repeat(64),
+  visual: { state: 'not_configured' },
+  vocabularyRelease: {
+    contentHash: 'a'.repeat(64),
+    packageId: 'nos.core.creative',
+    publishedAt: '2026-08-23T00:00:00.000Z',
+    schemaVersion: 1,
+    status: 'published',
+    terms: [
+      {
+        aliases: ['动态漫'],
+        broaderTermIds: [],
+        canonicalKey: 'dynamic_comic',
+        description: '动态漫画交付形态。',
+        dimensionId: 'delivery.content_form',
+        label: '动态漫画',
+        ownerContext: 'workspace-project',
+        replacementTermIds: [],
+        status: 'published',
+        termId: 'nos.delivery.form.dynamic_comic',
+      },
+    ],
+    version: 1,
+    vocabularyReleaseId: 'nos.core.creative:v1',
+  },
+};
+const classificationVersion: NarrativeClassificationVersion = {
+  canonKind: 'target',
+  canonScopeId: narrativeOverview.targetCanon.canonScopeId,
+  changeSet: {
+    canonScopeId: narrativeOverview.targetCanon.canonScopeId,
+    changeItems: [
+      {
+        dimensionId: 'narrative.story_era',
+        newTermIds: ['nos.narrative.era.unspecified'],
+        oldTermIds: [],
+      },
+    ],
+    changeSetId: '30f4b2af-39f5-48fb-94a8-49cb50db0567',
+    createdAt: '2026-08-23T10:10:00.000Z',
+    newClassificationVersionId: '8f5d80e5-a2f5-47bd-930d-8dfa3d1a9766',
+    oldClassificationVersionId: null,
+    reason: '确认分类。',
+  },
+  createdAt: '2026-08-23T10:10:00.000Z',
+  createdBy: 'user',
+  impactAssessment: {
+    changeSetId: '30f4b2af-39f5-48fb-94a8-49cb50db0567',
+    createdAt: '2026-08-23T10:10:00.000Z',
+    impactAssessmentId: '15f7b7d9-6fdf-4c49-96cc-8b79ea3ed8b0',
+    items: [
+      {
+        area: 'story-design',
+        reason: '需要复核。',
+        requiresReview: true,
+        severity: 'review',
+      },
+    ],
+  },
+  narrativeClassificationVersionId: '8f5d80e5-a2f5-47bd-930d-8dfa3d1a9766',
+  narrativeProjectId: narrativeOverview.narrativeProjectId,
+  provenance: 'user-confirmed',
+  reason: '确认分类。',
+  reviewStatus: 'accepted',
+  selection: {
+    primaryGenreTermId: null,
+    secondaryGenreTermIds: [],
+    settingTermIds: [],
+    storyEraTermId: 'nos.narrative.era.unspecified',
+    toneTermIds: [],
+    worldModeTermId: 'nos.narrative.world.unspecified',
+  },
+  version: 1,
+  vocabularyReleaseId: 'nos.core.creative:v1',
 };
 
 let bridge: NarrativeOSBridge;
@@ -204,6 +295,13 @@ describe('NarrativeOS preload project bridge', () => {
         return successResponse('narrative.initialize', narrativeOverview);
       if (channel === NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL)
         return successResponse('narrative.registerTargetRealization', narrativeOverview);
+      if (channel === CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL)
+        return successResponse(
+          'creativeClassification.getSnapshot',
+          creativeClassificationSnapshot,
+        );
+      if (channel === NARRATIVE_SET_CLASSIFICATION_CHANNEL)
+        return successResponse('narrative.setClassification', classificationVersion);
       throw new Error('Unexpected channel');
     });
 
@@ -219,6 +317,20 @@ describe('NarrativeOS preload project bridge', () => {
         title: narrativeOverview.currentStoryDesign.title,
       }),
     ).resolves.toEqual(narrativeOverview);
+    await expect(bridge.creativeClassification.getSnapshot(project.projectId)).resolves.toEqual(
+      creativeClassificationSnapshot,
+    );
+    await expect(
+      bridge.narrative.setClassification({
+        canonScopeId: narrativeOverview.targetCanon.canonScopeId,
+        expectedCurrentVersionId: null,
+        idempotencyKey,
+        projectId: project.projectId,
+        reason: '确认分类。',
+        selection: classificationVersion.selection,
+        vocabularyReleaseId: 'nos.core.creative:v1',
+      }),
+    ).resolves.toEqual(classificationVersion);
     await expect(
       bridge.narrative.registerTargetRealization({
         artifactId: artifact.artifactId,

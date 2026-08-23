@@ -5,11 +5,14 @@ import path from 'node:path';
 
 import Database from 'better-sqlite3';
 import {
+  CORE_CREATIVE_VOCABULARY_RELEASE_ID,
   createArtifactTrashRequest,
+  createCreativeClassificationGetSnapshotRequest,
   createNarrativeGetOverviewRequest,
   createNarrativeInitializeRequest,
   createNarrativeRegisterSourceDocumentRequest,
   createNarrativeRegisterTargetRealizationRequest,
+  createNarrativeSetClassificationRequest,
   createProjectCreateRequest,
   type ProjectBaseline,
 } from '@narrativeos/contracts';
@@ -17,6 +20,7 @@ import { createInternalArtifactImportRequest } from '@narrativeos/contracts/inte
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createKernelService, type KernelService } from '../../kernel-service';
+import { dropCreativeClassificationSchema } from '../../test-support/legacy-project-schema';
 
 const cleanupPaths: string[] = [];
 const logger = { error: () => undefined, info: () => undefined, warn: () => undefined };
@@ -248,6 +252,7 @@ describe('format-neutral Narrative persistence', () => {
 
     const database = new Database(projectDatabasePath(workspaceRoot, projectId));
     try {
+      dropCreativeClassificationSchema(database);
       database.exec(`
         DROP TABLE narrative_outbox;
         DROP TABLE narrative_audit_log;
@@ -260,8 +265,10 @@ describe('format-neutral Narrative persistence', () => {
         DROP TABLE story_design_versions;
         DROP TABLE canon_scopes;
         DROP TABLE narrative_projects;
-        DELETE FROM schema_migrations
-        WHERE migration_id = '0005_project_format_neutral_narrative';
+        DELETE FROM schema_migrations WHERE migration_id IN (
+          '0005_project_format_neutral_narrative',
+          '0006_project_creative_classification'
+        );
       `);
     } finally {
       database.close();
@@ -302,7 +309,322 @@ describe('format-neutral Narrative persistence', () => {
       ],
     });
   });
+
+  it('keeps Source and Target classifications independent with versioned impacts', async () => {
+    const { projectId, service, workspaceRoot } = await createProjectService('分类隔离');
+    const initialized = await service.handle(
+      createNarrativeInitializeRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        logline: '把古代原作改编为现代都市商战。',
+        mode: 'adaptation',
+        projectId,
+        title: '城阙之间',
+      }),
+    );
+    const sourcePath = path.join(workspaceRoot, 'source.txt');
+    await writeFile(sourcePath, '古代架空世界中的宫廷权谋。', 'utf8');
+    const artifactId = await importDocument(service, projectId, sourcePath);
+    const sourceRegistered = await service.handle(
+      createNarrativeRegisterSourceDocumentRequest(randomUUID(), {
+        artifactId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        sourceDocumentType: 'novel',
+        title: '城阙之间 原作',
+      }),
+    );
+    if (initialized?.ok !== true || initialized.operation !== 'narrative.initialize') {
+      throw new Error('Narrative initialization did not succeed.');
+    }
+    if (
+      sourceRegistered?.ok !== true ||
+      sourceRegistered.operation !== 'narrative.registerSourceDocument'
+    ) {
+      throw new Error('Source registration did not succeed.');
+    }
+    const sourceCanonScopeId = sourceRegistered.result.sourceCanons[0]?.canonScopeId;
+    if (sourceCanonScopeId === undefined) throw new Error('Source Canon was not created.');
+
+    const initialSnapshot = await service.handle(
+      createCreativeClassificationGetSnapshotRequest(randomUUID(), projectId),
+    );
+    expect(initialSnapshot).toMatchObject({
+      ok: true,
+      operation: 'creativeClassification.getSnapshot',
+      result: {
+        delivery: {
+          contentFormTermId: 'nos.delivery.form.story_video',
+          contentType: 'story-video',
+          inferredDimensionIds: [],
+        },
+        narrative: {
+          scopes: [
+            { canonScope: { kind: 'target' }, currentClassification: null },
+            { canonScope: { kind: 'source' }, currentClassification: null },
+          ],
+          state: 'ready',
+        },
+        visual: { state: 'not_configured' },
+      },
+    });
+
+    const sourceKey = randomUUID();
+    const sourcePayload = {
+      canonScopeId: sourceCanonScopeId,
+      expectedCurrentVersionId: null,
+      idempotencyKey: sourceKey,
+      projectId,
+      reason: '记录原作分类，不覆盖目标改编。',
+      selection: ancientFantasySelection(),
+      vocabularyReleaseId: CORE_CREATIVE_VOCABULARY_RELEASE_ID,
+    };
+    const sourceClassification = await service.handle(
+      createNarrativeSetClassificationRequest(randomUUID(), sourcePayload),
+    );
+    const sourceReplay = await service.handle(
+      createNarrativeSetClassificationRequest(randomUUID(), sourcePayload),
+    );
+    expect(sourceClassification).toMatchObject({
+      ok: true,
+      result: {
+        canonKind: 'source',
+        selection: {
+          storyEraTermId: 'nos.narrative.era.ancient',
+          worldModeTermId: 'nos.narrative.world.fantasy_world',
+        },
+        version: 1,
+      },
+    });
+    expect(sourceReplay).toEqual(
+      sourceClassification?.ok === true
+        ? { ...sourceClassification, requestId: sourceReplay?.requestId }
+        : sourceClassification,
+    );
+    if (
+      sourceClassification?.ok !== true ||
+      sourceClassification.operation !== 'narrative.setClassification'
+    ) {
+      throw new Error('Source classification did not succeed.');
+    }
+    const updatedSourceClassification = await service.handle(
+      createNarrativeSetClassificationRequest(randomUUID(), {
+        ...sourcePayload,
+        expectedCurrentVersionId: sourceClassification.result.narrativeClassificationVersionId,
+        idempotencyKey: randomUUID(),
+        reason: '把原作基调调整为暗黑。',
+        selection: { ...sourcePayload.selection, toneTermIds: ['nos.narrative.tone.dark'] },
+      }),
+    );
+    expect(updatedSourceClassification).toMatchObject({
+      ok: true,
+      result: {
+        changeSet: {
+          changeItems: [{ dimensionId: 'narrative.tone' }],
+          oldClassificationVersionId: sourceClassification.result.narrativeClassificationVersionId,
+        },
+        impactAssessment: {
+          items: [
+            expect.objectContaining({ area: 'music-and-tone', severity: 'advisory' }),
+            expect.objectContaining({ area: 'prompts', severity: 'advisory' }),
+          ],
+        },
+        version: 2,
+      },
+    });
+
+    const targetClassification = await service.handle(
+      createNarrativeSetClassificationRequest(randomUUID(), {
+        canonScopeId: initialized.result.targetCanon.canonScopeId,
+        expectedCurrentVersionId: null,
+        idempotencyKey: randomUUID(),
+        projectId,
+        reason: '目标改编迁移到当代都市商战。',
+        selection: contemporaryBusinessSelection(),
+        vocabularyReleaseId: CORE_CREATIVE_VOCABULARY_RELEASE_ID,
+      }),
+    );
+    expect(targetClassification).toMatchObject({
+      ok: true,
+      result: {
+        canonKind: 'target',
+        selection: {
+          settingTermIds: ['nos.narrative.setting.urban', 'nos.narrative.setting.workplace'],
+          storyEraTermId: 'nos.narrative.era.contemporary',
+          worldModeTermId: 'nos.narrative.world.real_world',
+        },
+      },
+    });
+
+    const wrongDimension = await service.handle(
+      createNarrativeSetClassificationRequest(randomUUID(), {
+        ...sourcePayload,
+        idempotencyKey: randomUUID(),
+        selection: {
+          ...sourcePayload.selection,
+          storyEraTermId: 'nos.visual.medium.two_d_animation',
+        },
+      }),
+    );
+    expect(wrongDimension).toMatchObject({ error: { code: 'VALIDATION_ERROR' }, ok: false });
+    const stale = await service.handle(
+      createNarrativeSetClassificationRequest(randomUUID(), {
+        ...sourcePayload,
+        idempotencyKey: randomUUID(),
+        reason: '尝试以过期版本更新。',
+        selection: { ...sourcePayload.selection, toneTermIds: ['nos.narrative.tone.dark'] },
+      }),
+    );
+    expect(stale).toMatchObject({ error: { code: 'CONFLICT' }, ok: false });
+
+    const finalSnapshot = await service.handle(
+      createCreativeClassificationGetSnapshotRequest(randomUUID(), projectId),
+    );
+    expect(finalSnapshot).toMatchObject({
+      ok: true,
+      result: {
+        narrative: {
+          scopes: [
+            {
+              canonScope: { kind: 'target' },
+              currentClassification: {
+                selection: { storyEraTermId: 'nos.narrative.era.contemporary' },
+              },
+            },
+            {
+              canonScope: { kind: 'source' },
+              currentClassification: {
+                selection: { storyEraTermId: 'nos.narrative.era.ancient' },
+              },
+            },
+          ],
+        },
+      },
+    });
+    const database = new Database(projectDatabasePath(workspaceRoot, projectId), {
+      readonly: true,
+    });
+    try {
+      expect(
+        database
+          .prepare(
+            `SELECT
+              (SELECT count(*) FROM narrative_classification_versions) AS versions,
+              (SELECT count(*) FROM narrative_classification_change_sets) AS changeSets,
+              (SELECT count(*) FROM narrative_classification_impact_assessments) AS impacts,
+              (SELECT count(*) FROM narrative_classification_audit_log) AS audits,
+              (SELECT count(*) FROM narrative_classification_outbox) AS outboxEvents`,
+          )
+          .get(),
+      ).toEqual({ audits: 3, changeSets: 3, impacts: 3, outboxEvents: 3, versions: 3 });
+      expect(database.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      database.close();
+    }
+    await service.close();
+  });
+
+  it('migrates a version 5 project without reinterpreting existing Narrative or contentType', async () => {
+    const { projectId, service, workspaceRoot } = await createProjectService('五版分类项目');
+    await service.handle(
+      createNarrativeInitializeRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        logline: '旧项目保持原有故事与交付语义。',
+        mode: 'original',
+        projectId,
+        title: '旧项目',
+      }),
+    );
+    await service.close();
+
+    const database = new Database(projectDatabasePath(workspaceRoot, projectId));
+    try {
+      dropCreativeClassificationSchema(database);
+      database
+        .prepare(
+          "DELETE FROM schema_migrations WHERE migration_id = '0006_project_creative_classification'",
+        )
+        .run();
+    } finally {
+      database.close();
+    }
+
+    const restarted = await createKernelService({ logger, workspaceRoot });
+    const overview = await restarted.handle(
+      createNarrativeGetOverviewRequest(randomUUID(), projectId),
+    );
+    const classification = await restarted.handle(
+      createCreativeClassificationGetSnapshotRequest(randomUUID(), projectId),
+    );
+    expect(overview).toMatchObject({
+      ok: true,
+      result: { currentStoryDesign: { title: '旧项目' }, mode: 'original' },
+    });
+    expect(classification).toMatchObject({
+      ok: true,
+      result: {
+        delivery: {
+          contentFormTermId: 'nos.delivery.form.story_video',
+          inferredDimensionIds: [],
+        },
+        narrative: {
+          scopes: [{ canonScope: { kind: 'target' }, currentClassification: null }],
+        },
+        visual: { state: 'not_configured' },
+      },
+    });
+    await restarted.close();
+
+    const backupManifest = JSON.parse(
+      await readFile(
+        path.join(
+          workspaceRoot,
+          'backups',
+          'migrations',
+          'projects',
+          projectId,
+          'before-0006_project_creative_classification',
+          'backup-manifest.json',
+        ),
+        'utf8',
+      ),
+    ) as {
+      readonly beforeMigrationId: string;
+      readonly sourceDatabaseMigrations: readonly string[];
+    };
+    expect(backupManifest).toMatchObject({
+      beforeMigrationId: '0006_project_creative_classification',
+      sourceDatabaseMigrations: [
+        '0001_project_metadata',
+        '0002_project_setting_snapshots',
+        '0003_project_setting_snapshot_ownership',
+        '0004_project_artifact_store',
+        '0005_project_format_neutral_narrative',
+      ],
+    });
+  });
 });
+
+function ancientFantasySelection() {
+  return {
+    primaryGenreTermId: 'nos.narrative.genre.political_intrigue',
+    secondaryGenreTermIds: ['nos.narrative.genre.romance', 'nos.narrative.genre.suspense'],
+    settingTermIds: ['nos.narrative.setting.jianghu', 'nos.narrative.setting.palace'],
+    storyEraTermId: 'nos.narrative.era.ancient',
+    toneTermIds: ['nos.narrative.tone.restrained'],
+    worldModeTermId: 'nos.narrative.world.fantasy_world',
+  };
+}
+
+function contemporaryBusinessSelection() {
+  return {
+    primaryGenreTermId: 'nos.narrative.genre.political_intrigue',
+    secondaryGenreTermIds: ['nos.narrative.genre.crime'],
+    settingTermIds: ['nos.narrative.setting.urban', 'nos.narrative.setting.workplace'],
+    storyEraTermId: 'nos.narrative.era.contemporary',
+    toneTermIds: ['nos.narrative.tone.fast_paced', 'nos.narrative.tone.realistic'],
+    worldModeTermId: 'nos.narrative.world.real_world',
+  };
+}
 
 async function createProjectService(name: string): Promise<{
   readonly projectId: string;

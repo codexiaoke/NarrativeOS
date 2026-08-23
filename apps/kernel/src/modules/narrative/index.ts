@@ -24,4 +24,7 @@ export function createNarrativeService(options: {
   });
 }
 
-export type { NarrativeService } from './application/narrative-service';
+export type {
+  NarrativeClassificationSnapshotData,
+  NarrativeService,
+} from './application/narrative-service';

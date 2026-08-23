@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 
 import type Database from 'better-sqlite3';
 
+import { createCoreCreativeVocabularySeedSql } from '../../../platform/creative-classification/core-vocabulary';
+
 interface SqlMigration {
   readonly id: string;
   readonly sql: string;
@@ -441,6 +443,279 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
         ON narrative_realization_versions(created_at DESC, narrative_realization_version_id);
     `,
   },
+  {
+    id: '0006_project_creative_classification',
+    sql: `
+      CREATE TABLE creative_vocabulary_releases (
+        vocabulary_release_id TEXT PRIMARY KEY NOT NULL,
+        package_id TEXT NOT NULL,
+        version INTEGER NOT NULL CHECK (version >= 1),
+        schema_version INTEGER NOT NULL CHECK (schema_version = 1),
+        status TEXT NOT NULL CHECK (status = 'published'),
+        content_hash TEXT NOT NULL CHECK (length(content_hash) = 64),
+        published_at TEXT NOT NULL,
+        UNIQUE (package_id, version)
+      );
+
+      CREATE TABLE creative_classification_term_identities (
+        term_id TEXT PRIMARY KEY NOT NULL,
+        dimension_id TEXT NOT NULL CHECK (dimension_id IN (
+          'delivery.content_form', 'narrative.genre', 'narrative.setting',
+          'narrative.story_era', 'narrative.tone', 'narrative.world_mode', 'visual.medium'
+        )),
+        canonical_key TEXT NOT NULL,
+        owner_context TEXT NOT NULL CHECK (owner_context IN (
+          'narrative', 'production', 'workspace-project'
+        )),
+        created_in_release_id TEXT NOT NULL
+          REFERENCES creative_vocabulary_releases(vocabulary_release_id),
+        UNIQUE (dimension_id, canonical_key)
+      );
+
+      CREATE TABLE creative_classification_term_versions (
+        vocabulary_release_id TEXT NOT NULL
+          REFERENCES creative_vocabulary_releases(vocabulary_release_id),
+        term_id TEXT NOT NULL REFERENCES creative_classification_term_identities(term_id),
+        label_zh_cn TEXT NOT NULL CHECK (length(label_zh_cn) BETWEEN 1 AND 80),
+        description_zh_cn TEXT NOT NULL CHECK (length(description_zh_cn) BETWEEN 1 AND 500),
+        aliases_json TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (
+          'draft', 'review', 'published', 'deprecated', 'revoked'
+        )),
+        PRIMARY KEY (vocabulary_release_id, term_id)
+      );
+
+      CREATE TABLE creative_classification_term_broader (
+        vocabulary_release_id TEXT NOT NULL,
+        term_id TEXT NOT NULL,
+        broader_term_id TEXT NOT NULL,
+        PRIMARY KEY (vocabulary_release_id, term_id, broader_term_id),
+        FOREIGN KEY (vocabulary_release_id, term_id)
+          REFERENCES creative_classification_term_versions(vocabulary_release_id, term_id),
+        FOREIGN KEY (vocabulary_release_id, broader_term_id)
+          REFERENCES creative_classification_term_versions(vocabulary_release_id, term_id),
+        CHECK (term_id <> broader_term_id)
+      );
+
+      CREATE TABLE creative_classification_term_replacements (
+        vocabulary_release_id TEXT NOT NULL,
+        term_id TEXT NOT NULL,
+        replacement_term_id TEXT NOT NULL,
+        PRIMARY KEY (vocabulary_release_id, term_id, replacement_term_id),
+        FOREIGN KEY (vocabulary_release_id, term_id)
+          REFERENCES creative_classification_term_versions(vocabulary_release_id, term_id),
+        FOREIGN KEY (vocabulary_release_id, replacement_term_id)
+          REFERENCES creative_classification_term_versions(vocabulary_release_id, term_id),
+        CHECK (term_id <> replacement_term_id)
+      );
+
+      CREATE UNIQUE INDEX canon_scopes_narrative_scope_idx
+        ON canon_scopes(narrative_project_id, canon_scope_id);
+      CREATE UNIQUE INDEX narrative_projects_project_owner_idx
+        ON narrative_projects(project_id, narrative_project_id);
+
+      CREATE TABLE narrative_classification_versions (
+        narrative_classification_version_id TEXT PRIMARY KEY NOT NULL,
+        narrative_project_id TEXT NOT NULL REFERENCES narrative_projects(narrative_project_id),
+        canon_scope_id TEXT NOT NULL REFERENCES canon_scopes(canon_scope_id),
+        version INTEGER NOT NULL CHECK (version >= 1),
+        vocabulary_release_id TEXT NOT NULL
+          REFERENCES creative_vocabulary_releases(vocabulary_release_id),
+        story_era_term_id TEXT NOT NULL,
+        world_mode_term_id TEXT NOT NULL,
+        primary_genre_term_id TEXT,
+        provenance TEXT NOT NULL CHECK (provenance = 'user-confirmed'),
+        review_status TEXT NOT NULL CHECK (review_status = 'accepted'),
+        reason TEXT NOT NULL CHECK (length(reason) BETWEEN 1 AND 500),
+        created_by TEXT NOT NULL CHECK (created_by = 'user'),
+        created_at TEXT NOT NULL,
+        UNIQUE (canon_scope_id, version),
+        FOREIGN KEY (narrative_project_id, canon_scope_id)
+          REFERENCES canon_scopes(narrative_project_id, canon_scope_id),
+        FOREIGN KEY (vocabulary_release_id, story_era_term_id)
+          REFERENCES creative_classification_term_versions(vocabulary_release_id, term_id),
+        FOREIGN KEY (vocabulary_release_id, world_mode_term_id)
+          REFERENCES creative_classification_term_versions(vocabulary_release_id, term_id),
+        FOREIGN KEY (vocabulary_release_id, primary_genre_term_id)
+          REFERENCES creative_classification_term_versions(vocabulary_release_id, term_id)
+      );
+
+      CREATE UNIQUE INDEX narrative_classification_versions_ownership_idx
+        ON narrative_classification_versions(
+          narrative_project_id, canon_scope_id, narrative_classification_version_id
+        );
+      CREATE UNIQUE INDEX narrative_classification_versions_release_idx
+        ON narrative_classification_versions(
+          narrative_classification_version_id, vocabulary_release_id
+        );
+      CREATE UNIQUE INDEX narrative_classification_versions_project_idx
+        ON narrative_classification_versions(
+          narrative_project_id, narrative_classification_version_id
+        );
+
+      CREATE TABLE narrative_classification_secondary_genres (
+        narrative_classification_version_id TEXT NOT NULL
+          REFERENCES narrative_classification_versions(narrative_classification_version_id),
+        vocabulary_release_id TEXT NOT NULL,
+        term_id TEXT NOT NULL,
+        ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+        PRIMARY KEY (narrative_classification_version_id, term_id),
+        UNIQUE (narrative_classification_version_id, ordinal),
+        FOREIGN KEY (narrative_classification_version_id, vocabulary_release_id)
+          REFERENCES narrative_classification_versions(
+            narrative_classification_version_id, vocabulary_release_id
+          ),
+        FOREIGN KEY (vocabulary_release_id, term_id)
+          REFERENCES creative_classification_term_versions(vocabulary_release_id, term_id)
+      );
+
+      CREATE TABLE narrative_classification_settings (
+        narrative_classification_version_id TEXT NOT NULL
+          REFERENCES narrative_classification_versions(narrative_classification_version_id),
+        vocabulary_release_id TEXT NOT NULL,
+        term_id TEXT NOT NULL,
+        ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+        PRIMARY KEY (narrative_classification_version_id, term_id),
+        UNIQUE (narrative_classification_version_id, ordinal),
+        FOREIGN KEY (narrative_classification_version_id, vocabulary_release_id)
+          REFERENCES narrative_classification_versions(
+            narrative_classification_version_id, vocabulary_release_id
+          ),
+        FOREIGN KEY (vocabulary_release_id, term_id)
+          REFERENCES creative_classification_term_versions(vocabulary_release_id, term_id)
+      );
+
+      CREATE TABLE narrative_classification_tones (
+        narrative_classification_version_id TEXT NOT NULL
+          REFERENCES narrative_classification_versions(narrative_classification_version_id),
+        vocabulary_release_id TEXT NOT NULL,
+        term_id TEXT NOT NULL,
+        ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+        PRIMARY KEY (narrative_classification_version_id, term_id),
+        UNIQUE (narrative_classification_version_id, ordinal),
+        FOREIGN KEY (narrative_classification_version_id, vocabulary_release_id)
+          REFERENCES narrative_classification_versions(
+            narrative_classification_version_id, vocabulary_release_id
+          ),
+        FOREIGN KEY (vocabulary_release_id, term_id)
+          REFERENCES creative_classification_term_versions(vocabulary_release_id, term_id)
+      );
+
+      CREATE TABLE narrative_classification_bindings (
+        canon_scope_id TEXT PRIMARY KEY NOT NULL,
+        narrative_project_id TEXT NOT NULL,
+        current_classification_version_id TEXT NOT NULL UNIQUE,
+        FOREIGN KEY (narrative_project_id, canon_scope_id)
+          REFERENCES canon_scopes(narrative_project_id, canon_scope_id),
+        FOREIGN KEY (
+          narrative_project_id, canon_scope_id, current_classification_version_id
+        ) REFERENCES narrative_classification_versions(
+          narrative_project_id, canon_scope_id, narrative_classification_version_id
+        )
+      );
+
+      CREATE TABLE narrative_classification_change_sets (
+        change_set_id TEXT PRIMARY KEY NOT NULL,
+        narrative_project_id TEXT NOT NULL REFERENCES narrative_projects(narrative_project_id),
+        canon_scope_id TEXT NOT NULL REFERENCES canon_scopes(canon_scope_id),
+        old_classification_version_id TEXT
+          REFERENCES narrative_classification_versions(narrative_classification_version_id),
+        new_classification_version_id TEXT NOT NULL UNIQUE
+          REFERENCES narrative_classification_versions(narrative_classification_version_id),
+        reason TEXT NOT NULL CHECK (length(reason) BETWEEN 1 AND 500),
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (narrative_project_id, canon_scope_id)
+          REFERENCES canon_scopes(narrative_project_id, canon_scope_id),
+        FOREIGN KEY (
+          narrative_project_id, canon_scope_id, old_classification_version_id
+        ) REFERENCES narrative_classification_versions(
+          narrative_project_id, canon_scope_id, narrative_classification_version_id
+        ),
+        FOREIGN KEY (
+          narrative_project_id, canon_scope_id, new_classification_version_id
+        ) REFERENCES narrative_classification_versions(
+          narrative_project_id, canon_scope_id, narrative_classification_version_id
+        )
+      );
+
+      CREATE TABLE narrative_classification_change_items (
+        change_set_id TEXT NOT NULL
+          REFERENCES narrative_classification_change_sets(change_set_id),
+        dimension_id TEXT NOT NULL CHECK (dimension_id IN (
+          'narrative.genre', 'narrative.setting', 'narrative.story_era',
+          'narrative.tone', 'narrative.world_mode'
+        )),
+        old_term_ids_json TEXT NOT NULL,
+        new_term_ids_json TEXT NOT NULL,
+        PRIMARY KEY (change_set_id, dimension_id)
+      );
+
+      CREATE TABLE narrative_classification_impact_assessments (
+        impact_assessment_id TEXT PRIMARY KEY NOT NULL,
+        change_set_id TEXT NOT NULL UNIQUE
+          REFERENCES narrative_classification_change_sets(change_set_id),
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE narrative_classification_impact_items (
+        impact_assessment_id TEXT NOT NULL
+          REFERENCES narrative_classification_impact_assessments(impact_assessment_id),
+        area TEXT NOT NULL CHECK (area IN (
+          'characters', 'dramatic-obligations', 'locations', 'music-and-tone',
+          'plot-and-climax', 'prompts', 'retrieval', 'scenes', 'story-baseline',
+          'story-design', 'visual-development'
+        )),
+        severity TEXT NOT NULL CHECK (severity IN ('advisory', 'review')),
+        requires_review INTEGER NOT NULL CHECK (requires_review IN (0, 1)),
+        reason TEXT NOT NULL CHECK (length(reason) BETWEEN 1 AND 240),
+        PRIMARY KEY (impact_assessment_id, area)
+      );
+
+      CREATE TABLE narrative_classification_commands (
+        idempotency_key TEXT PRIMARY KEY NOT NULL,
+        narrative_project_id TEXT NOT NULL REFERENCES narrative_projects(narrative_project_id),
+        operation TEXT NOT NULL CHECK (operation = 'setClassification'),
+        intent_fingerprint TEXT NOT NULL,
+        result_classification_version_id TEXT NOT NULL UNIQUE
+          REFERENCES narrative_classification_versions(narrative_classification_version_id),
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (narrative_project_id, result_classification_version_id)
+          REFERENCES narrative_classification_versions(
+            narrative_project_id, narrative_classification_version_id
+          )
+      );
+
+      CREATE TABLE narrative_classification_audit_log (
+        audit_id TEXT PRIMARY KEY NOT NULL,
+        project_id TEXT NOT NULL REFERENCES project_metadata(project_id),
+        narrative_project_id TEXT NOT NULL REFERENCES narrative_projects(narrative_project_id),
+        event_type TEXT NOT NULL CHECK (event_type = 'NarrativeClassificationSet'),
+        occurred_at TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        FOREIGN KEY (project_id, narrative_project_id)
+          REFERENCES narrative_projects(project_id, narrative_project_id)
+      );
+
+      CREATE TABLE narrative_classification_outbox (
+        event_id TEXT PRIMARY KEY NOT NULL,
+        project_id TEXT NOT NULL REFERENCES project_metadata(project_id),
+        narrative_project_id TEXT NOT NULL REFERENCES narrative_projects(narrative_project_id),
+        event_type TEXT NOT NULL CHECK (event_type = 'NarrativeClassificationSet'),
+        occurred_at TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        published_at TEXT,
+        FOREIGN KEY (project_id, narrative_project_id)
+          REFERENCES narrative_projects(project_id, narrative_project_id)
+      );
+
+      CREATE INDEX narrative_classification_outbox_unpublished_idx
+        ON narrative_classification_outbox(published_at, occurred_at);
+      CREATE INDEX narrative_classification_versions_scope_created_idx
+        ON narrative_classification_versions(canon_scope_id, created_at DESC);
+
+      ${createCoreCreativeVocabularySeedSql()}
+    `,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -449,6 +724,7 @@ export const PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID = '0003_project_setting_sna
 export const PROJECT_ARTIFACT_STORE_MIGRATION_ID = '0004_project_artifact_store';
 export const PROJECT_FORMAT_NEUTRAL_NARRATIVE_MIGRATION_ID =
   '0005_project_format_neutral_narrative';
+export const PROJECT_CREATIVE_CLASSIFICATION_MIGRATION_ID = '0006_project_creative_classification';
 
 export function migrateWorkspaceDatabase(database: Database.Database): void {
   applyMigrations(database, WORKSPACE_MIGRATIONS);

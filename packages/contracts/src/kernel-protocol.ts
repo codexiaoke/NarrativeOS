@@ -9,6 +9,12 @@ import {
   artifactTrashResponseSchema,
 } from './artifact';
 import {
+  creativeClassificationGetSnapshotRequestSchema,
+  creativeClassificationGetSnapshotResponseSchema,
+  narrativeSetClassificationRequestSchema,
+  narrativeSetClassificationResponseSchema,
+} from './creative-classification';
+import {
   narrativeGetOverviewRequestSchema,
   narrativeGetOverviewResponseSchema,
   narrativeInitializeRequestSchema,
@@ -41,6 +47,8 @@ export const kernelRequestSchema = z.union([
   narrativeGetOverviewRequestSchema,
   narrativeRegisterSourceDocumentRequestSchema,
   narrativeRegisterTargetRealizationRequestSchema,
+  creativeClassificationGetSnapshotRequestSchema,
+  narrativeSetClassificationRequestSchema,
 ]);
 
 export const kernelResponseSchema = z.union([
@@ -55,6 +63,8 @@ export const kernelResponseSchema = z.union([
   narrativeGetOverviewResponseSchema,
   narrativeRegisterSourceDocumentResponseSchema,
   narrativeRegisterTargetRealizationResponseSchema,
+  creativeClassificationGetSnapshotResponseSchema,
+  narrativeSetClassificationResponseSchema,
 ]);
 
 export type KernelRequest = z.infer<typeof kernelRequestSchema>;

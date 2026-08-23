@@ -1,6 +1,15 @@
 import path from 'node:path';
 
-import { narrativeOverviewSchema, type NarrativeOverview } from '@narrativeos/contracts';
+import {
+  CORE_CREATIVE_VOCABULARY_RELEASE_ID,
+  creativeVocabularyReleaseSchema,
+  narrativeClassificationVersionSchema,
+  narrativeOverviewSchema,
+  type CreativeVocabularyRelease,
+  type NarrativeClassificationScopeSnapshot,
+  type NarrativeClassificationVersion,
+  type NarrativeOverview,
+} from '@narrativeos/contracts';
 import Database from 'better-sqlite3';
 
 import type {
@@ -10,6 +19,7 @@ import type {
   ProjectScope,
   RegisterSourceDocumentWrite,
   RegisterTargetRealizationWrite,
+  SetNarrativeClassificationWrite,
 } from '../application/ports';
 import {
   CORE_NARRATIVE_ONTOLOGY_VERSION,
@@ -18,6 +28,10 @@ import {
   type NarrativeMode,
   type NarrativeOperation,
 } from '../domain/narrative';
+import {
+  assertValidTaxonomy,
+  creativeVocabularyTermsContentHash,
+} from '../../../platform/creative-classification/core-vocabulary';
 
 interface OverviewRow {
   readonly baselineCanonScopeId: string;
@@ -74,6 +88,77 @@ interface RealizationRow {
   readonly version: number;
 }
 
+interface VocabularyReleaseRow {
+  readonly contentHash: string;
+  readonly packageId: string;
+  readonly publishedAt: string;
+  readonly schemaVersion: number;
+  readonly status: string;
+  readonly version: number;
+  readonly vocabularyReleaseId: string;
+}
+
+interface VocabularyTermRow {
+  readonly aliasesJson: string;
+  readonly canonicalKey: string;
+  readonly description: string;
+  readonly dimensionId: string;
+  readonly label: string;
+  readonly ownerContext: string;
+  readonly status: string;
+  readonly termId: string;
+}
+
+interface ClassificationScopeRow {
+  readonly canonKind: 'source' | 'target';
+  readonly canonScopeId: string;
+  readonly currentClassificationVersionId: string | null;
+  readonly label: string;
+}
+
+interface ClassificationVersionRow {
+  readonly canonKind: 'source' | 'target';
+  readonly canonScopeId: string;
+  readonly changeCreatedAt: string;
+  readonly changeReason: string;
+  readonly changeSetId: string;
+  readonly createdAt: string;
+  readonly impactAssessmentId: string;
+  readonly impactCreatedAt: string;
+  readonly narrativeClassificationVersionId: string;
+  readonly narrativeProjectId: string;
+  readonly oldClassificationVersionId: string | null;
+  readonly primaryGenreTermId: string | null;
+  readonly provenance: string;
+  readonly reason: string;
+  readonly reviewStatus: string;
+  readonly storyEraTermId: string;
+  readonly version: number;
+  readonly vocabularyReleaseId: string;
+  readonly worldModeTermId: string;
+}
+
+interface ClassificationTermSelectionRow {
+  readonly narrativeClassificationVersionId: string;
+  readonly ordinal: number;
+  readonly termId: string;
+}
+
+interface ClassificationChangeRow {
+  readonly changeSetId: string;
+  readonly dimensionId: string;
+  readonly newTermIdsJson: string;
+  readonly oldTermIdsJson: string;
+}
+
+interface ClassificationImpactRow {
+  readonly area: string;
+  readonly impactAssessmentId: string;
+  readonly reason: string;
+  readonly requiresReview: number;
+  readonly severity: string;
+}
+
 export class SqliteNarrativeRepositoryFactory implements NarrativeRepositoryFactory {
   public async open(scope: ProjectScope): Promise<NarrativeRepository> {
     return SqliteNarrativeRepository.open(scope);
@@ -97,7 +182,7 @@ class SqliteNarrativeRepository implements NarrativeRepository {
     database.pragma('synchronous = NORMAL');
     const migration = database
       .prepare('SELECT 1 AS present FROM schema_migrations WHERE migration_id = ?')
-      .get('0005_project_format_neutral_narrative');
+      .get('0006_project_creative_classification');
     if (migration === undefined) {
       database.close();
       throw new NarrativeError('DEPENDENCY_ERROR', 'Narrative storage is not initialized.');
@@ -108,6 +193,23 @@ class SqliteNarrativeRepository implements NarrativeRepository {
   public close(): Promise<void> {
     this.#database.close();
     return Promise.resolve();
+  }
+
+  public async findClassificationCommand(idempotencyKey: string) {
+    return this.#database
+      .prepare(
+        `SELECT c.intent_fingerprint AS intentFingerprint,
+          c.result_classification_version_id AS resultClassificationVersionId
+        FROM narrative_classification_commands c
+        JOIN narrative_projects n ON n.narrative_project_id = c.narrative_project_id
+        WHERE c.idempotency_key = ? AND n.project_id = ?`,
+      )
+      .get(idempotencyKey, this.#projectId) as
+      | {
+          readonly intentFingerprint: string;
+          readonly resultClassificationVersionId: string;
+        }
+      | undefined;
   }
 
   public async findCommand(idempotencyKey: string): Promise<NarrativeCommandReceipt | undefined> {
@@ -126,6 +228,123 @@ class SqliteNarrativeRepository implements NarrativeRepository {
 
   public async getOverview(): Promise<NarrativeOverview | null> {
     return this.#readOverview();
+  }
+
+  public async getVocabularyRelease(): Promise<CreativeVocabularyRelease> {
+    const release = this.#database
+      .prepare(
+        `SELECT vocabulary_release_id AS vocabularyReleaseId, package_id AS packageId,
+          version, schema_version AS schemaVersion, status, content_hash AS contentHash,
+          published_at AS publishedAt
+        FROM creative_vocabulary_releases WHERE vocabulary_release_id = ?`,
+      )
+      .get(CORE_CREATIVE_VOCABULARY_RELEASE_ID) as VocabularyReleaseRow | undefined;
+    if (release === undefined) {
+      throw new NarrativeError('DEPENDENCY_ERROR', 'Creative Vocabulary Release is missing.');
+    }
+    const termRows = this.#database
+      .prepare(
+        `SELECT i.term_id AS termId, i.dimension_id AS dimensionId,
+          i.canonical_key AS canonicalKey, i.owner_context AS ownerContext,
+          v.label_zh_cn AS label, v.description_zh_cn AS description,
+          v.aliases_json AS aliasesJson, v.status
+        FROM creative_classification_term_versions v
+        JOIN creative_classification_term_identities i ON i.term_id = v.term_id
+        WHERE v.vocabulary_release_id = ? ORDER BY i.term_id ASC`,
+      )
+      .all(release.vocabularyReleaseId) as readonly VocabularyTermRow[];
+    const broaderRows = this.#database
+      .prepare(
+        `SELECT term_id AS termId, broader_term_id AS relatedTermId
+        FROM creative_classification_term_broader WHERE vocabulary_release_id = ?
+        ORDER BY term_id, broader_term_id`,
+      )
+      .all(release.vocabularyReleaseId) as readonly {
+      readonly relatedTermId: string;
+      readonly termId: string;
+    }[];
+    const replacementRows = this.#database
+      .prepare(
+        `SELECT term_id AS termId, replacement_term_id AS relatedTermId
+        FROM creative_classification_term_replacements WHERE vocabulary_release_id = ?
+        ORDER BY term_id, replacement_term_id`,
+      )
+      .all(release.vocabularyReleaseId) as readonly {
+      readonly relatedTermId: string;
+      readonly termId: string;
+    }[];
+    const related = (
+      rows: readonly { readonly relatedTermId: string; readonly termId: string }[],
+      termId: string,
+    ): readonly string[] =>
+      rows.filter((row) => row.termId === termId).map((row) => row.relatedTermId);
+    const result = creativeVocabularyReleaseSchema.parse({
+      ...release,
+      terms: termRows.map((term) => ({
+        aliases: JSON.parse(term.aliasesJson) as unknown,
+        broaderTermIds: related(broaderRows, term.termId),
+        canonicalKey: term.canonicalKey,
+        description: term.description,
+        dimensionId: term.dimensionId,
+        label: term.label,
+        ownerContext: term.ownerContext,
+        replacementTermIds: related(replacementRows, term.termId),
+        status: term.status,
+        termId: term.termId,
+      })),
+    });
+    assertValidTaxonomy(result.terms);
+    if (creativeVocabularyTermsContentHash(result.terms) !== result.contentHash) {
+      throw new NarrativeError('DEPENDENCY_ERROR', 'Creative Vocabulary integrity check failed.');
+    }
+    return result;
+  }
+
+  public async getClassificationScopes(): Promise<readonly NarrativeClassificationScopeSnapshot[]> {
+    const scopeRows = this.#database
+      .prepare(
+        `SELECT c.canon_scope_id AS canonScopeId, c.kind AS canonKind, c.label,
+          b.current_classification_version_id AS currentClassificationVersionId
+        FROM canon_scopes c
+        JOIN narrative_projects n ON n.narrative_project_id = c.narrative_project_id
+        LEFT JOIN narrative_classification_bindings b ON b.canon_scope_id = c.canon_scope_id
+        WHERE n.project_id = ?
+        ORDER BY CASE c.kind WHEN 'target' THEN 0 ELSE 1 END, c.created_at, c.canon_scope_id`,
+      )
+      .all(this.#projectId) as readonly ClassificationScopeRow[];
+    const currentIds = scopeRows.flatMap((scope) =>
+      scope.currentClassificationVersionId === null ? [] : [scope.currentClassificationVersionId],
+    );
+    const versions = this.#readClassificationVersions(currentIds);
+    const versionById = new Map(
+      versions.map((version) => [version.narrativeClassificationVersionId, version]),
+    );
+    return scopeRows.map((scope) => {
+      const currentClassification =
+        scope.currentClassificationVersionId === null
+          ? null
+          : versionById.get(scope.currentClassificationVersionId);
+      if (currentClassification === undefined) {
+        throw new NarrativeError(
+          'DEPENDENCY_ERROR',
+          'Narrative classification binding has no version.',
+        );
+      }
+      return {
+        canonScope: {
+          canonScopeId: scope.canonScopeId,
+          kind: scope.canonKind,
+          label: scope.label,
+        },
+        currentClassification,
+      };
+    });
+  }
+
+  public async getClassificationVersion(
+    narrativeClassificationVersionId: string,
+  ): Promise<NarrativeClassificationVersion | undefined> {
+    return this.#readClassificationVersions([narrativeClassificationVersionId])[0];
   }
 
   public async initialize(input: InitializeNarrativeWrite): Promise<NarrativeOverview> {
@@ -344,6 +563,346 @@ class SqliteNarrativeRepository implements NarrativeRepository {
       });
     })();
     return this.#requireOverview();
+  }
+
+  public async setClassification(
+    input: SetNarrativeClassificationWrite,
+  ): Promise<NarrativeClassificationVersion> {
+    this.#assertProject(input.projectId);
+    this.#database.transaction(() => {
+      const scope = this.#database
+        .prepare(
+          `SELECT c.narrative_project_id AS narrativeProjectId, c.kind AS canonKind
+          FROM canon_scopes c
+          JOIN narrative_projects n ON n.narrative_project_id = c.narrative_project_id
+          WHERE c.canon_scope_id = ? AND n.project_id = ?`,
+        )
+        .get(input.canonScopeId, this.#projectId) as
+        | { readonly canonKind: 'source' | 'target'; readonly narrativeProjectId: string }
+        | undefined;
+      if (scope === undefined) throw new NarrativeError('NOT_FOUND', 'Canon Scope was not found.');
+      const binding = this.#database
+        .prepare(
+          `SELECT current_classification_version_id AS currentClassificationVersionId
+          FROM narrative_classification_bindings WHERE canon_scope_id = ?`,
+        )
+        .get(input.canonScopeId) as { readonly currentClassificationVersionId: string } | undefined;
+      const currentClassificationVersionId = binding?.currentClassificationVersionId ?? null;
+      if (currentClassificationVersionId !== input.expectedCurrentVersionId) {
+        throw new NarrativeError('CONFLICT', 'Narrative classification version has changed.');
+      }
+      const nextVersion = (
+        this.#database
+          .prepare(
+            `SELECT COALESCE(MAX(version), 0) + 1 AS nextVersion
+            FROM narrative_classification_versions WHERE canon_scope_id = ?`,
+          )
+          .get(input.canonScopeId) as { readonly nextVersion: number }
+      ).nextVersion;
+
+      this.#database
+        .prepare(
+          `INSERT INTO narrative_classification_versions (
+            narrative_classification_version_id, narrative_project_id, canon_scope_id,
+            version, vocabulary_release_id, story_era_term_id, world_mode_term_id,
+            primary_genre_term_id, provenance, review_status, reason, created_by, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'user-confirmed', 'accepted', ?, 'user', ?)`,
+        )
+        .run(
+          input.narrativeClassificationVersionId,
+          scope.narrativeProjectId,
+          input.canonScopeId,
+          nextVersion,
+          input.vocabularyReleaseId,
+          input.selection.storyEraTermId,
+          input.selection.worldModeTermId,
+          input.selection.primaryGenreTermId,
+          input.reason,
+          input.createdAt,
+        );
+      this.#insertTermSelections(
+        'narrative_classification_secondary_genres',
+        input.narrativeClassificationVersionId,
+        input.vocabularyReleaseId,
+        input.selection.secondaryGenreTermIds,
+      );
+      this.#insertTermSelections(
+        'narrative_classification_settings',
+        input.narrativeClassificationVersionId,
+        input.vocabularyReleaseId,
+        input.selection.settingTermIds,
+      );
+      this.#insertTermSelections(
+        'narrative_classification_tones',
+        input.narrativeClassificationVersionId,
+        input.vocabularyReleaseId,
+        input.selection.toneTermIds,
+      );
+      this.#database
+        .prepare(
+          `INSERT INTO narrative_classification_change_sets (
+            change_set_id, narrative_project_id, canon_scope_id,
+            old_classification_version_id, new_classification_version_id, reason, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.changeSetId,
+          scope.narrativeProjectId,
+          input.canonScopeId,
+          currentClassificationVersionId,
+          input.narrativeClassificationVersionId,
+          input.reason,
+          input.createdAt,
+        );
+      const insertChange = this.#database.prepare(
+        `INSERT INTO narrative_classification_change_items (
+          change_set_id, dimension_id, old_term_ids_json, new_term_ids_json
+        ) VALUES (?, ?, ?, ?)`,
+      );
+      for (const change of input.changes) {
+        insertChange.run(
+          input.changeSetId,
+          change.dimensionId,
+          JSON.stringify(change.oldTermIds),
+          JSON.stringify(change.newTermIds),
+        );
+      }
+      this.#database
+        .prepare(
+          `INSERT INTO narrative_classification_impact_assessments (
+            impact_assessment_id, change_set_id, created_at
+          ) VALUES (?, ?, ?)`,
+        )
+        .run(input.impactAssessmentId, input.changeSetId, input.createdAt);
+      const insertImpact = this.#database.prepare(
+        `INSERT INTO narrative_classification_impact_items (
+          impact_assessment_id, area, severity, requires_review, reason
+        ) VALUES (?, ?, ?, ?, ?)`,
+      );
+      for (const impact of input.impacts) {
+        insertImpact.run(
+          input.impactAssessmentId,
+          impact.area,
+          impact.severity,
+          impact.requiresReview ? 1 : 0,
+          impact.reason,
+        );
+      }
+      this.#database
+        .prepare(
+          `INSERT INTO narrative_classification_bindings (
+            canon_scope_id, narrative_project_id, current_classification_version_id
+          ) VALUES (?, ?, ?)
+          ON CONFLICT(canon_scope_id) DO UPDATE SET
+            current_classification_version_id = excluded.current_classification_version_id`,
+        )
+        .run(input.canonScopeId, scope.narrativeProjectId, input.narrativeClassificationVersionId);
+      this.#database
+        .prepare(
+          `INSERT INTO narrative_classification_commands (
+            idempotency_key, narrative_project_id, operation, intent_fingerprint,
+            result_classification_version_id, created_at
+          ) VALUES (?, ?, 'setClassification', ?, ?, ?)`,
+        )
+        .run(
+          input.idempotencyKey,
+          scope.narrativeProjectId,
+          input.intentFingerprint,
+          input.narrativeClassificationVersionId,
+          input.createdAt,
+        );
+      const payloadJson = JSON.stringify({
+        canonKind: scope.canonKind,
+        canonScopeId: input.canonScopeId,
+        changeSetId: input.changeSetId,
+        impactAssessmentId: input.impactAssessmentId,
+        narrativeClassificationVersionId: input.narrativeClassificationVersionId,
+        previousClassificationVersionId: currentClassificationVersionId,
+        vocabularyReleaseId: input.vocabularyReleaseId,
+      });
+      this.#database
+        .prepare(
+          `INSERT INTO narrative_classification_audit_log (
+            audit_id, project_id, narrative_project_id, event_type, occurred_at, payload_json
+          ) VALUES (?, ?, ?, 'NarrativeClassificationSet', ?, ?)`,
+        )
+        .run(
+          input.auditId,
+          this.#projectId,
+          scope.narrativeProjectId,
+          input.createdAt,
+          payloadJson,
+        );
+      this.#database
+        .prepare(
+          `INSERT INTO narrative_classification_outbox (
+            event_id, project_id, narrative_project_id, event_type, occurred_at,
+            payload_json, published_at
+          ) VALUES (?, ?, ?, 'NarrativeClassificationSet', ?, ?, NULL)`,
+        )
+        .run(
+          input.eventId,
+          this.#projectId,
+          scope.narrativeProjectId,
+          input.createdAt,
+          payloadJson,
+        );
+    })();
+    const result = await this.getClassificationVersion(input.narrativeClassificationVersionId);
+    if (result === undefined) {
+      throw new NarrativeError('DEPENDENCY_ERROR', 'Narrative classification result is missing.');
+    }
+    return result;
+  }
+
+  #insertTermSelections(
+    table:
+      | 'narrative_classification_secondary_genres'
+      | 'narrative_classification_settings'
+      | 'narrative_classification_tones',
+    narrativeClassificationVersionId: string,
+    vocabularyReleaseId: string,
+    termIds: readonly string[],
+  ): void {
+    const insert = this.#database.prepare(
+      `INSERT INTO ${table} (
+        narrative_classification_version_id, vocabulary_release_id, term_id, ordinal
+      ) VALUES (?, ?, ?, ?)`,
+    );
+    termIds.forEach((termId, ordinal) =>
+      insert.run(narrativeClassificationVersionId, vocabularyReleaseId, termId, ordinal),
+    );
+  }
+
+  #readClassificationVersions(
+    narrativeClassificationVersionIds: readonly string[],
+  ): readonly NarrativeClassificationVersion[] {
+    if (narrativeClassificationVersionIds.length === 0) return [];
+    const placeholders = narrativeClassificationVersionIds.map(() => '?').join(', ');
+    const rows = this.#database
+      .prepare(
+        `SELECT v.narrative_classification_version_id AS narrativeClassificationVersionId,
+          v.narrative_project_id AS narrativeProjectId, v.canon_scope_id AS canonScopeId,
+          c.kind AS canonKind, v.version, v.vocabulary_release_id AS vocabularyReleaseId,
+          v.story_era_term_id AS storyEraTermId, v.world_mode_term_id AS worldModeTermId,
+          v.primary_genre_term_id AS primaryGenreTermId, v.reason, v.created_at AS createdAt,
+          v.provenance, v.review_status AS reviewStatus,
+          s.change_set_id AS changeSetId,
+          s.old_classification_version_id AS oldClassificationVersionId,
+          s.reason AS changeReason, s.created_at AS changeCreatedAt,
+          a.impact_assessment_id AS impactAssessmentId, a.created_at AS impactCreatedAt
+        FROM narrative_classification_versions v
+        JOIN narrative_projects n ON n.narrative_project_id = v.narrative_project_id
+        JOIN canon_scopes c ON c.canon_scope_id = v.canon_scope_id
+        JOIN narrative_classification_change_sets s
+          ON s.new_classification_version_id = v.narrative_classification_version_id
+        JOIN narrative_classification_impact_assessments a ON a.change_set_id = s.change_set_id
+        WHERE v.narrative_classification_version_id IN (${placeholders}) AND n.project_id = ?`,
+      )
+      .all(
+        ...narrativeClassificationVersionIds,
+        this.#projectId,
+      ) as readonly ClassificationVersionRow[];
+    if (rows.length === 0) return [];
+    const versionIds = rows.map((row) => row.narrativeClassificationVersionId);
+    const versionPlaceholders = versionIds.map(() => '?').join(', ');
+    const changeSetIds = rows.map((row) => row.changeSetId);
+    const impactAssessmentIds = rows.map((row) => row.impactAssessmentId);
+    const readSelections = (
+      table:
+        | 'narrative_classification_secondary_genres'
+        | 'narrative_classification_settings'
+        | 'narrative_classification_tones',
+    ): readonly ClassificationTermSelectionRow[] =>
+      this.#database
+        .prepare(
+          `SELECT narrative_classification_version_id AS narrativeClassificationVersionId,
+            term_id AS termId, ordinal FROM ${table}
+          WHERE narrative_classification_version_id IN (${versionPlaceholders})
+          ORDER BY narrative_classification_version_id, ordinal`,
+        )
+        .all(...versionIds) as readonly ClassificationTermSelectionRow[];
+    const secondaryGenres = readSelections('narrative_classification_secondary_genres');
+    const settings = readSelections('narrative_classification_settings');
+    const tones = readSelections('narrative_classification_tones');
+    const changePlaceholders = changeSetIds.map(() => '?').join(', ');
+    const changes = this.#database
+      .prepare(
+        `SELECT change_set_id AS changeSetId, dimension_id AS dimensionId,
+          old_term_ids_json AS oldTermIdsJson, new_term_ids_json AS newTermIdsJson
+        FROM narrative_classification_change_items
+        WHERE change_set_id IN (${changePlaceholders}) ORDER BY change_set_id, dimension_id`,
+      )
+      .all(...changeSetIds) as readonly ClassificationChangeRow[];
+    const impactPlaceholders = impactAssessmentIds.map(() => '?').join(', ');
+    const impacts = this.#database
+      .prepare(
+        `SELECT impact_assessment_id AS impactAssessmentId, area, severity,
+          requires_review AS requiresReview, reason
+        FROM narrative_classification_impact_items
+        WHERE impact_assessment_id IN (${impactPlaceholders})
+        ORDER BY impact_assessment_id, area`,
+      )
+      .all(...impactAssessmentIds) as readonly ClassificationImpactRow[];
+    const termIds = (
+      termRows: readonly ClassificationTermSelectionRow[],
+      versionId: string,
+    ): readonly string[] =>
+      termRows
+        .filter((term) => term.narrativeClassificationVersionId === versionId)
+        .map((term) => term.termId);
+
+    return rows.map((row) =>
+      narrativeClassificationVersionSchema.parse({
+        canonKind: row.canonKind,
+        canonScopeId: row.canonScopeId,
+        changeSet: {
+          canonScopeId: row.canonScopeId,
+          changeItems: changes
+            .filter((change) => change.changeSetId === row.changeSetId)
+            .map((change) => ({
+              dimensionId: change.dimensionId,
+              newTermIds: JSON.parse(change.newTermIdsJson) as unknown,
+              oldTermIds: JSON.parse(change.oldTermIdsJson) as unknown,
+            })),
+          changeSetId: row.changeSetId,
+          createdAt: row.changeCreatedAt,
+          newClassificationVersionId: row.narrativeClassificationVersionId,
+          oldClassificationVersionId: row.oldClassificationVersionId,
+          reason: row.changeReason,
+        },
+        createdAt: row.createdAt,
+        createdBy: 'user',
+        impactAssessment: {
+          changeSetId: row.changeSetId,
+          createdAt: row.impactCreatedAt,
+          impactAssessmentId: row.impactAssessmentId,
+          items: impacts
+            .filter((impact) => impact.impactAssessmentId === row.impactAssessmentId)
+            .map((impact) => ({
+              area: impact.area,
+              reason: impact.reason,
+              requiresReview: impact.requiresReview === 1,
+              severity: impact.severity,
+            })),
+        },
+        narrativeClassificationVersionId: row.narrativeClassificationVersionId,
+        narrativeProjectId: row.narrativeProjectId,
+        provenance: row.provenance,
+        reason: row.reason,
+        reviewStatus: row.reviewStatus,
+        selection: {
+          primaryGenreTermId: row.primaryGenreTermId,
+          secondaryGenreTermIds: termIds(secondaryGenres, row.narrativeClassificationVersionId),
+          settingTermIds: termIds(settings, row.narrativeClassificationVersionId),
+          storyEraTermId: row.storyEraTermId,
+          toneTermIds: termIds(tones, row.narrativeClassificationVersionId),
+          worldModeTermId: row.worldModeTermId,
+        },
+        version: row.version,
+        vocabularyReleaseId: row.vocabularyReleaseId,
+      }),
+    );
   }
 
   #assertProject(projectId: string): void {

@@ -1,4 +1,10 @@
-import type { NarrativeOverview } from '@narrativeos/contracts';
+import type {
+  CreativeVocabularyRelease,
+  NarrativeClassificationSelection,
+  NarrativeClassificationScopeSnapshot,
+  NarrativeClassificationVersion,
+  NarrativeOverview,
+} from '@narrativeos/contracts';
 
 import type {
   InitializeNarrativeIntent,
@@ -7,6 +13,10 @@ import type {
   RegisterSourceDocumentIntent,
   RegisterTargetRealizationIntent,
 } from '../domain/narrative';
+import type {
+  ClassificationChangeValue,
+  ClassificationImpactValue,
+} from '../domain/classification';
 
 export interface ProjectScope {
   readonly projectId: string;
@@ -33,11 +43,22 @@ export interface ArtifactReferenceResolver {
 
 export interface NarrativeRepository {
   close(): Promise<void>;
+  findClassificationCommand(
+    idempotencyKey: string,
+  ): Promise<NarrativeClassificationCommandReceipt | undefined>;
   findCommand(idempotencyKey: string): Promise<NarrativeCommandReceipt | undefined>;
+  getClassificationScopes(): Promise<readonly NarrativeClassificationScopeSnapshot[]>;
+  getClassificationVersion(
+    narrativeClassificationVersionId: string,
+  ): Promise<NarrativeClassificationVersion | undefined>;
   getOverview(): Promise<NarrativeOverview | null>;
+  getVocabularyRelease(): Promise<CreativeVocabularyRelease>;
   initialize(input: InitializeNarrativeWrite): Promise<NarrativeOverview>;
   registerSourceDocument(input: RegisterSourceDocumentWrite): Promise<NarrativeOverview>;
   registerTargetRealization(input: RegisterTargetRealizationWrite): Promise<NarrativeOverview>;
+  setClassification(
+    input: SetNarrativeClassificationWrite,
+  ): Promise<NarrativeClassificationVersion>;
 }
 
 export interface NarrativeRepositoryFactory {
@@ -72,6 +93,25 @@ export interface RegisterTargetRealizationWrite
   readonly artifact: NarrativeArtifactRef;
   readonly narrativeRealizationId: string;
   readonly narrativeRealizationVersionId: string;
+}
+
+export interface NarrativeClassificationCommandReceipt {
+  readonly intentFingerprint: string;
+  readonly resultClassificationVersionId: string;
+}
+
+export interface SetNarrativeClassificationWrite extends WriteMetadata {
+  readonly canonScopeId: string;
+  readonly changeSetId: string;
+  readonly changes: readonly ClassificationChangeValue[];
+  readonly expectedCurrentVersionId: string | null;
+  readonly impactAssessmentId: string;
+  readonly impacts: readonly ClassificationImpactValue[];
+  readonly narrativeClassificationVersionId: string;
+  readonly projectId: string;
+  readonly reason: string;
+  readonly selection: NarrativeClassificationSelection;
+  readonly vocabularyReleaseId: string;
 }
 
 export interface Clock {

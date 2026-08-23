@@ -1,11 +1,14 @@
 import type {
   ArtifactListState,
   ArtifactRecord,
+  CreativeClassificationSnapshot,
   FileGrant,
   NarrativeInitializeRequest,
   NarrativeOverview,
   NarrativeRegisterSourceDocumentRequest,
   NarrativeRegisterTargetRealizationRequest,
+  NarrativeSetClassificationRequest,
+  NarrativeClassificationVersion,
   ProjectCreateRequest,
   ProjectDetails,
   ProjectSummary,
@@ -34,6 +37,9 @@ declare global {
           idempotencyKey: string,
         ): Promise<ArtifactRecord>;
       };
+      readonly creativeClassification: {
+        getSnapshot(projectId: string): Promise<CreativeClassificationSnapshot>;
+      };
       readonly narrative: {
         getOverview(projectId: string): Promise<NarrativeOverview | null>;
         initialize(input: NarrativeInitializeRequest['payload']): Promise<NarrativeOverview>;
@@ -43,6 +49,9 @@ declare global {
         registerTargetRealization(
           input: NarrativeRegisterTargetRealizationRequest['payload'],
         ): Promise<NarrativeOverview>;
+        setClassification(
+          input: NarrativeSetClassificationRequest['payload'],
+        ): Promise<NarrativeClassificationVersion>;
       };
       readonly projects: {
         create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;

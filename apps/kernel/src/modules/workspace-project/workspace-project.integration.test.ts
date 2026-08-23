@@ -26,6 +26,7 @@ import {
   type WorkspaceProjectError,
 } from './domain/project';
 import { FilesystemProjectPackageStore } from './infrastructure/filesystem-project-package-store';
+import { dropCreativeClassificationSchema } from '../../test-support/legacy-project-schema';
 
 const cleanupPaths: string[] = [];
 const logger = {
@@ -204,6 +205,7 @@ describe('Workspace/Project persistence', () => {
     const projectDatabasePath = path.join(packagePath, 'project.sqlite');
     const projectDatabase = new Database(projectDatabasePath);
     try {
+      dropCreativeClassificationSchema(projectDatabase);
       projectDatabase.exec(`
         DROP TABLE narrative_outbox;
         DROP TABLE narrative_audit_log;
@@ -227,7 +229,8 @@ describe('Workspace/Project persistence', () => {
           '0002_project_setting_snapshots',
           '0003_project_setting_snapshot_ownership',
           '0004_project_artifact_store',
-          '0005_project_format_neutral_narrative'
+          '0005_project_format_neutral_narrative',
+          '0006_project_creative_classification'
         );
       `);
     } finally {
@@ -389,6 +392,7 @@ describe('Workspace/Project persistence', () => {
     );
     const database = new Database(projectDatabasePath);
     try {
+      dropCreativeClassificationSchema(database);
       database.exec(`
         DROP TABLE narrative_outbox;
         DROP TABLE narrative_audit_log;
@@ -417,7 +421,8 @@ describe('Workspace/Project persistence', () => {
         WHERE migration_id IN (
           '0003_project_setting_snapshot_ownership',
           '0004_project_artifact_store',
-          '0005_project_format_neutral_narrative'
+          '0005_project_format_neutral_narrative',
+          '0006_project_creative_classification'
         );
       `);
       database

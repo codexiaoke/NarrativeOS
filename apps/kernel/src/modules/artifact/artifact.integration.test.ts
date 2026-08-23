@@ -15,6 +15,7 @@ import { createInternalArtifactImportRequest } from '@narrativeos/contracts/inte
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createKernelService, type KernelService } from '../../kernel-service';
+import { dropCreativeClassificationSchema } from '../../test-support/legacy-project-schema';
 import { artifactImportIntentFingerprint } from './domain/artifact';
 
 const cleanupPaths: string[] = [];
@@ -378,6 +379,7 @@ describe('Artifact platform persistence', () => {
 
     const database = new Database(path.join(projectRoot, 'project.sqlite'));
     try {
+      dropCreativeClassificationSchema(database);
       database.exec(`
         DROP TABLE narrative_outbox;
         DROP TABLE narrative_audit_log;
@@ -397,7 +399,8 @@ describe('Artifact platform persistence', () => {
         DROP TABLE artifacts;
         DELETE FROM schema_migrations WHERE migration_id IN (
           '0004_project_artifact_store',
-          '0005_project_format_neutral_narrative'
+          '0005_project_format_neutral_narrative',
+          '0006_project_creative_classification'
         );
       `);
     } finally {

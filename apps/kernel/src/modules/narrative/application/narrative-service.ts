@@ -1,4 +1,10 @@
-import type { NarrativeOverview } from '@narrativeos/contracts';
+import type {
+  CreativeVocabularyRelease,
+  NarrativeClassificationScopeSnapshot,
+  NarrativeClassificationVersion,
+  NarrativeOverview,
+  NarrativeSetClassificationRequest,
+} from '@narrativeos/contracts';
 
 import {
   NarrativeError,
@@ -11,6 +17,12 @@ import {
   type RegisterSourceDocumentIntent,
   type RegisterTargetRealizationIntent,
 } from '../domain/narrative';
+import {
+  assessClassificationChanges,
+  createClassificationChanges,
+  normalizeClassificationReason,
+  normalizeNarrativeClassificationSelection,
+} from '../domain/classification';
 import type {
   ArtifactReferenceResolver,
   Clock,
@@ -25,9 +37,15 @@ interface WithIdempotencyKey {
   readonly idempotencyKey: string;
 }
 
+export interface NarrativeClassificationSnapshotData {
+  readonly scopes: readonly NarrativeClassificationScopeSnapshot[];
+  readonly vocabularyRelease: CreativeVocabularyRelease;
+}
+
 export class NarrativeService {
   readonly #artifacts: ArtifactReferenceResolver;
   readonly #clock: Clock;
+  readonly #classificationInFlight = new Map<string, Promise<NarrativeClassificationVersion>>();
   readonly #idGenerator: IdGenerator;
   readonly #inFlight = new Map<string, Promise<NarrativeOverview>>();
   readonly #logger: NarrativeLogger;
@@ -90,6 +108,36 @@ export class NarrativeService {
     } finally {
       await repository.close();
     }
+  }
+
+  public async getClassificationSnapshotData(
+    projectId: string,
+  ): Promise<NarrativeClassificationSnapshotData> {
+    const scope = await this.#projectScopes.resolveProjectScope(projectId);
+    const repository = await this.#repositories.open(scope);
+    try {
+      const [scopes, vocabularyRelease] = await Promise.all([
+        repository.getClassificationScopes(),
+        repository.getVocabularyRelease(),
+      ]);
+      return { scopes, vocabularyRelease };
+    } finally {
+      await repository.close();
+    }
+  }
+
+  public setClassification(
+    input: NarrativeSetClassificationRequest['payload'],
+  ): Promise<NarrativeClassificationVersion> {
+    const key = `${input.projectId}:${input.idempotencyKey}`;
+    const running = this.#classificationInFlight.get(key);
+    if (running !== undefined) return running;
+
+    const task = this.#executeSetClassification(input).finally(() =>
+      this.#classificationInFlight.delete(key),
+    );
+    this.#classificationInFlight.set(key, task);
+    return task;
   }
 
   public registerSourceDocument(
@@ -228,6 +276,109 @@ export class NarrativeService {
       throw new NarrativeError('DEPENDENCY_ERROR', 'Narrative storage request failed.', false, {
         cause: error,
       });
+    } finally {
+      await repository.close();
+    }
+  }
+
+  async #executeSetClassification(
+    input: NarrativeSetClassificationRequest['payload'],
+  ): Promise<NarrativeClassificationVersion> {
+    const scope = await this.#projectScopes.resolveProjectScope(input.projectId);
+    const repository = await this.#repositories.open(scope);
+    try {
+      const vocabularyRelease = await repository.getVocabularyRelease();
+      if (input.vocabularyReleaseId !== vocabularyRelease.vocabularyReleaseId) {
+        throw new NarrativeError('VALIDATION_ERROR', 'Vocabulary Release is not available.');
+      }
+      const selection = normalizeNarrativeClassificationSelection(
+        input.selection,
+        vocabularyRelease.terms,
+      );
+      const reason = normalizeClassificationReason(input.reason);
+      const intent = {
+        canonScopeId: input.canonScopeId,
+        expectedCurrentVersionId: input.expectedCurrentVersionId,
+        projectId: input.projectId,
+        reason,
+        selection,
+        vocabularyReleaseId: input.vocabularyReleaseId,
+      };
+      const fingerprint = narrativeIntentFingerprint(intent);
+      const receipt = await repository.findClassificationCommand(input.idempotencyKey);
+      if (receipt !== undefined) {
+        if (receipt.intentFingerprint !== fingerprint) {
+          throw new NarrativeError(
+            'CONFLICT',
+            'Idempotency key was already used for another Narrative classification request.',
+          );
+        }
+        const replay = await repository.getClassificationVersion(
+          receipt.resultClassificationVersionId,
+        );
+        if (replay === undefined) {
+          throw new NarrativeError(
+            'DEPENDENCY_ERROR',
+            'Narrative classification receipt has no result.',
+          );
+        }
+        return replay;
+      }
+
+      const scopes = await repository.getClassificationScopes();
+      const targetScope = scopes.find(
+        (item) => item.canonScope.canonScopeId === input.canonScopeId,
+      );
+      if (targetScope === undefined) {
+        throw new NarrativeError('NOT_FOUND', 'Canon Scope was not found.');
+      }
+      const current = targetScope.currentClassification;
+      if ((current?.narrativeClassificationVersionId ?? null) !== input.expectedCurrentVersionId) {
+        throw new NarrativeError('CONFLICT', 'Narrative classification version has changed.');
+      }
+      const changes = createClassificationChanges(current?.selection ?? null, selection);
+      if (changes.length === 0) {
+        throw new NarrativeError('CONFLICT', 'Narrative classification has no changes.');
+      }
+      const impacts = assessClassificationChanges(changes);
+      const createdAt = this.#clock.now();
+      const result = await repository.setClassification({
+        auditId: this.#idGenerator.generate(),
+        canonScopeId: input.canonScopeId,
+        changeSetId: this.#idGenerator.generate(),
+        changes,
+        createdAt,
+        eventId: this.#idGenerator.generate(),
+        expectedCurrentVersionId: input.expectedCurrentVersionId,
+        idempotencyKey: input.idempotencyKey,
+        impactAssessmentId: this.#idGenerator.generate(),
+        impacts,
+        intentFingerprint: fingerprint,
+        narrativeClassificationVersionId: this.#idGenerator.generate(),
+        projectId: input.projectId,
+        reason,
+        selection,
+        vocabularyReleaseId: input.vocabularyReleaseId,
+      });
+      this.#logger.info('narrative.setClassification', {
+        canonScopeId: input.canonScopeId,
+        projectId: input.projectId,
+      });
+      return result;
+    } catch (error) {
+      if (error instanceof NarrativeError) throw error;
+      if (isConstraintError(error)) {
+        throw new NarrativeError(
+          'CONFLICT',
+          'Narrative classification conflicts with existing state.',
+        );
+      }
+      throw new NarrativeError(
+        'DEPENDENCY_ERROR',
+        'Narrative classification storage request failed.',
+        false,
+        { cause: error },
+      );
     } finally {
       await repository.close();
     }

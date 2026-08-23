@@ -2,6 +2,7 @@ import {
   ARTIFACT_IMPORT_CHANNEL,
   ARTIFACT_SELECT_FILE_CHANNEL,
   NARRATIVE_GET_OVERVIEW_CHANNEL,
+  NARRATIVE_SET_CLASSIFICATION_CHANNEL,
   PROTOCOL_VERSION,
   PROJECT_CREATE_CHANNEL,
   PROJECT_LIST_CHANNEL,
@@ -147,6 +148,32 @@ describe('desktop project IPC', () => {
       protocolVersion: PROTOCOL_VERSION,
       requestId: expect.any(String),
     });
+  });
+
+  it('rejects mixed classification fields before forwarding to the Kernel', async () => {
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    registerDesktopIpc({ request } as unknown as KernelClient, logger);
+
+    const response = await getHandler(NARRATIVE_SET_CLASSIFICATION_CHANNEL)(undefined, {
+      canonScopeId: '9f0973b2-2c37-4d37-b5fc-b76fdc358a9f',
+      expectedCurrentVersionId: null,
+      idempotencyKey: 'b8f5fdcb-df04-44fc-b550-c80a8b5f13ef',
+      projectId: project.projectId,
+      reason: '确认故事分类。',
+      selection: {
+        primaryGenreTermId: null,
+        secondaryGenreTermIds: [],
+        settingTermIds: [],
+        storyEraTermId: 'nos.narrative.era.unspecified',
+        toneTermIds: [],
+        worldModeTermId: 'nos.narrative.world.unspecified',
+      },
+      visualMediumTermId: 'nos.visual.medium.two_d_animation',
+      vocabularyReleaseId: 'nos.core.creative:v1',
+    });
+
+    expect(response).toMatchObject({ error: { code: 'VALIDATION_ERROR' }, ok: false });
+    expect(request).not.toHaveBeenCalled();
   });
 
   it('keeps selected paths in Main and resolves only a page-bound FileGrant for the Kernel', async () => {

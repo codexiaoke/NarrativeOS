@@ -52,6 +52,7 @@ export {
   type ArtifactTrashResponse,
   type FileGrant,
 } from './artifact';
+export * from './creative-classification';
 export {
   createKernelErrorResponse,
   kernelRequestSchema,

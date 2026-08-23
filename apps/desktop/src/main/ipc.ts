@@ -13,6 +13,8 @@ import {
   ARTIFACT_SELECT_FILE_CHANNEL,
   ARTIFACT_TRASH_CHANNEL,
   ARTIFACT_TRASH_OPERATION,
+  CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL,
+  CREATIVE_CLASSIFICATION_GET_SNAPSHOT_OPERATION,
   artifactImportIpcPayloadSchema,
   artifactImportResponseSchema,
   artifactListRequestSchema,
@@ -30,11 +32,14 @@ import {
   createArtifactSelectFileResponse,
   createArtifactTrashErrorResponse,
   createArtifactTrashRequest,
+  createCreativeClassificationErrorResponse,
+  createCreativeClassificationGetSnapshotRequest,
   createNarrativeErrorResponse,
   createNarrativeGetOverviewRequest,
   createNarrativeInitializeRequest,
   createNarrativeRegisterSourceDocumentRequest,
   createNarrativeRegisterTargetRealizationRequest,
+  createNarrativeSetClassificationRequest,
   NARRATIVE_GET_OVERVIEW_CHANNEL,
   NARRATIVE_GET_OVERVIEW_OPERATION,
   NARRATIVE_INITIALIZE_CHANNEL,
@@ -43,6 +48,8 @@ import {
   NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION,
   NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL,
   NARRATIVE_REGISTER_TARGET_REALIZATION_OPERATION,
+  NARRATIVE_SET_CLASSIFICATION_CHANNEL,
+  NARRATIVE_SET_CLASSIFICATION_OPERATION,
   PROJECT_CREATE_CHANNEL,
   PROJECT_CREATE_OPERATION,
   PROJECT_LIST_CHANNEL,
@@ -58,6 +65,8 @@ import {
   createProjectOpenRequest,
   createSystemHealthErrorResponse,
   createSystemHealthRequest,
+  creativeClassificationGetSnapshotRequestSchema,
+  creativeClassificationGetSnapshotResponseSchema,
   projectCreateRequestSchema,
   projectCreateResponseSchema,
   projectListRequestSchema,
@@ -72,6 +81,8 @@ import {
   narrativeRegisterSourceDocumentResponseSchema,
   narrativeRegisterTargetRealizationRequestSchema,
   narrativeRegisterTargetRealizationResponseSchema,
+  narrativeSetClassificationRequestSchema,
+  narrativeSetClassificationResponseSchema,
   systemHealthResponseSchema,
   type ProjectCreateResponse,
   type ArtifactImportResponse,
@@ -79,6 +90,7 @@ import {
   type ArtifactRestoreResponse,
   type ArtifactSelectFileResponse,
   type ArtifactTrashResponse,
+  type CreativeClassificationResponse,
   type ProjectListResponse,
   type ProjectOpenResponse,
   type ProtocolError,
@@ -387,6 +399,69 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     requestSchema: narrativeRegisterTargetRealizationRequestSchema,
     responseSchema: narrativeRegisterTargetRealizationResponseSchema,
   });
+  ipcMain.handle(
+    CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL,
+    async (_event, payload: unknown): Promise<CreativeClassificationResponse> => {
+      const requestId = randomUUID();
+      const parsedPayload =
+        creativeClassificationGetSnapshotRequestSchema.shape.payload.safeParse(payload);
+      if (!parsedPayload.success) {
+        return createCreativeClassificationErrorResponse(
+          CREATIVE_CLASSIFICATION_GET_SNAPSHOT_OPERATION,
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await kernelClient.request(
+          createCreativeClassificationGetSnapshotRequest(requestId, parsedPayload.data.projectId),
+        );
+        return creativeClassificationGetSnapshotResponseSchema.parse(response);
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(
+          logger,
+          CREATIVE_CLASSIFICATION_GET_SNAPSHOT_OPERATION,
+          protocolError,
+          requestId,
+        );
+        return createCreativeClassificationErrorResponse(
+          CREATIVE_CLASSIFICATION_GET_SNAPSHOT_OPERATION,
+          requestId,
+          protocolError,
+        );
+      }
+    },
+  );
+  ipcMain.handle(
+    NARRATIVE_SET_CLASSIFICATION_CHANNEL,
+    async (_event, payload: unknown): Promise<CreativeClassificationResponse> => {
+      const requestId = randomUUID();
+      const parsedPayload =
+        narrativeSetClassificationRequestSchema.shape.payload.safeParse(payload);
+      if (!parsedPayload.success) {
+        return createCreativeClassificationErrorResponse(
+          NARRATIVE_SET_CLASSIFICATION_OPERATION,
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await kernelClient.request(
+          createNarrativeSetClassificationRequest(requestId, parsedPayload.data),
+        );
+        return narrativeSetClassificationResponseSchema.parse(response);
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(logger, NARRATIVE_SET_CLASSIFICATION_OPERATION, protocolError, requestId);
+        return createCreativeClassificationErrorResponse(
+          NARRATIVE_SET_CLASSIFICATION_OPERATION,
+          requestId,
+          protocolError,
+        );
+      }
+    },
+  );
   registerArtifactMutationHandler({
     channel: ARTIFACT_RESTORE_CHANNEL,
     createError: createArtifactRestoreErrorResponse,
@@ -405,10 +480,12 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     ipcMain.removeHandler(ARTIFACT_RESTORE_CHANNEL);
     ipcMain.removeHandler(ARTIFACT_SELECT_FILE_CHANNEL);
     ipcMain.removeHandler(ARTIFACT_TRASH_CHANNEL);
+    ipcMain.removeHandler(CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_GET_OVERVIEW_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_INITIALIZE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_REGISTER_SOURCE_DOCUMENT_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_SET_CLASSIFICATION_CHANNEL);
     ipcMain.removeHandler(PROJECT_CREATE_CHANNEL);
     ipcMain.removeHandler(PROJECT_LIST_CHANNEL);
     ipcMain.removeHandler(PROJECT_OPEN_CHANNEL);

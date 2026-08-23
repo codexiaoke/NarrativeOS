@@ -6,10 +6,12 @@ import {
   ARTIFACT_RESTORE_CHANNEL,
   ARTIFACT_SELECT_FILE_CHANNEL,
   ARTIFACT_TRASH_CHANNEL,
+  CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL,
   NARRATIVE_GET_OVERVIEW_CHANNEL,
   NARRATIVE_INITIALIZE_CHANNEL,
   NARRATIVE_REGISTER_SOURCE_DOCUMENT_CHANNEL,
   NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL,
+  NARRATIVE_SET_CLASSIFICATION_CHANNEL,
   artifactImportIpcPayloadSchema,
   artifactImportResponseSchema,
   artifactListRequestSchema,
@@ -19,6 +21,8 @@ import {
   artifactSelectFileResponseSchema,
   artifactTrashRequestSchema,
   artifactTrashResponseSchema,
+  creativeClassificationGetSnapshotRequestSchema,
+  creativeClassificationGetSnapshotResponseSchema,
   narrativeGetOverviewRequestSchema,
   narrativeGetOverviewResponseSchema,
   narrativeInitializeRequestSchema,
@@ -27,6 +31,8 @@ import {
   narrativeRegisterSourceDocumentResponseSchema,
   narrativeRegisterTargetRealizationRequestSchema,
   narrativeRegisterTargetRealizationResponseSchema,
+  narrativeSetClassificationRequestSchema,
+  narrativeSetClassificationResponseSchema,
   PROJECT_CREATE_CHANNEL,
   PROJECT_LIST_CHANNEL,
   PROJECT_OPEN_CHANNEL,
@@ -40,11 +46,14 @@ import {
   systemHealthResponseSchema,
   type ArtifactListState,
   type ArtifactRecord,
+  type CreativeClassificationSnapshot,
   type FileGrant,
   type NarrativeInitializeRequest,
   type NarrativeOverview,
   type NarrativeRegisterSourceDocumentRequest,
   type NarrativeRegisterTargetRealizationRequest,
+  type NarrativeSetClassificationRequest,
+  type NarrativeClassificationVersion,
   type ProjectCreateRequest,
   type ProjectDetails,
   type ProjectSummary,
@@ -59,6 +68,9 @@ export interface NarrativeOSBridge {
     selectFile(): Promise<FileGrant | undefined>;
     trash(projectId: string, artifactId: string, idempotencyKey: string): Promise<ArtifactRecord>;
   };
+  readonly creativeClassification: {
+    getSnapshot(projectId: string): Promise<CreativeClassificationSnapshot>;
+  };
   readonly narrative: {
     getOverview(projectId: string): Promise<NarrativeOverview | null>;
     initialize(input: NarrativeInitializeRequest['payload']): Promise<NarrativeOverview>;
@@ -68,6 +80,9 @@ export interface NarrativeOSBridge {
     registerTargetRealization(
       input: NarrativeRegisterTargetRealizationRequest['payload'],
     ): Promise<NarrativeOverview>;
+    setClassification(
+      input: NarrativeSetClassificationRequest['payload'],
+    ): Promise<NarrativeClassificationVersion>;
   };
   readonly projects: {
     create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;
@@ -147,6 +162,20 @@ const bridge: NarrativeOSBridge = Object.freeze({
       return response.result;
     },
   }),
+  creativeClassification: Object.freeze({
+    getSnapshot: async (projectId: string): Promise<CreativeClassificationSnapshot> => {
+      const payload = creativeClassificationGetSnapshotRequestSchema.shape.payload.parse({
+        projectId,
+      });
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL,
+        payload,
+      );
+      const response = creativeClassificationGetSnapshotResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+  }),
   narrative: Object.freeze({
     getOverview: async (projectId: string): Promise<NarrativeOverview | null> => {
       const payload = narrativeGetOverviewRequestSchema.shape.payload.parse({ projectId });
@@ -188,6 +217,18 @@ const bridge: NarrativeOSBridge = Object.freeze({
         payload,
       );
       const response = narrativeRegisterTargetRealizationResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    setClassification: async (
+      input: NarrativeSetClassificationRequest['payload'],
+    ): Promise<NarrativeClassificationVersion> => {
+      const payload = narrativeSetClassificationRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_SET_CLASSIFICATION_CHANNEL,
+        payload,
+      );
+      const response = narrativeSetClassificationResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },

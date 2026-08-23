@@ -4,9 +4,11 @@ import path from 'node:path';
 
 import {
   createArtifactListRequest,
+  createCreativeClassificationGetSnapshotRequest,
   createNarrativeGetOverviewRequest,
   createNarrativeInitializeRequest,
   createNarrativeRegisterTargetRealizationRequest,
+  createNarrativeSetClassificationRequest,
   createProjectCreateRequest,
   createProjectListRequest,
   createProjectOpenRequest,
@@ -15,9 +17,12 @@ import {
   projectListResponseSchema,
   projectOpenResponseSchema,
   systemHealthResponseSchema,
+  creativeClassificationGetSnapshotResponseSchema,
   narrativeGetOverviewResponseSchema,
   narrativeInitializeResponseSchema,
   narrativeRegisterTargetRealizationResponseSchema,
+  narrativeSetClassificationResponseSchema,
+  CORE_CREATIVE_VOCABULARY_RELEASE_ID,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import { createConsoleLogger } from '@narrativeos/diagnostics';
@@ -249,8 +254,55 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     throw new Error('Narrative smoke overview failed.');
   }
 
+  const classificationResponse = narrativeSetClassificationResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativeSetClassificationRequest(randomUUID(), {
+        canonScopeId: narrativeInitializeResponse.result.targetCanon.canonScopeId,
+        expectedCurrentVersionId: null,
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        reason: 'Packaged smoke test confirms the target narrative classification path.',
+        selection: {
+          primaryGenreTermId: 'nos.narrative.genre.political_intrigue',
+          secondaryGenreTermIds: [],
+          settingTermIds: ['nos.narrative.setting.urban'],
+          storyEraTermId: 'nos.narrative.era.contemporary',
+          toneTermIds: ['nos.narrative.tone.fast_paced'],
+          worldModeTermId: 'nos.narrative.world.real_world',
+        },
+        vocabularyReleaseId: CORE_CREATIVE_VOCABULARY_RELEASE_ID,
+      }),
+    ),
+  );
+  if (!classificationResponse.ok) {
+    throw new Error(classificationResponse.error.code);
+  }
+
+  const classificationSnapshotResponse = creativeClassificationGetSnapshotResponseSchema.parse(
+    await runtime.client.request(
+      createCreativeClassificationGetSnapshotRequest(
+        randomUUID(),
+        projectResponse.result.projectId,
+      ),
+    ),
+  );
+  if (!classificationSnapshotResponse.ok) {
+    throw new Error(classificationSnapshotResponse.error.code);
+  }
+
+  const targetClassification = classificationSnapshotResponse.result.narrative.scopes.find(
+    (scope) => scope.canonScope.kind === 'target',
+  )?.currentClassification;
+  if (
+    targetClassification?.narrativeClassificationVersionId !==
+    classificationResponse.result.narrativeClassificationVersionId
+  ) {
+    throw new Error('Creative classification smoke snapshot failed.');
+  }
+
   logger.info('smoke.ready', {
     artifactCount: artifactListResponse.result.items.length,
+    classificationScopeCount: classificationSnapshotResponse.result.narrative.scopes.length,
     narrativeRealizationCount: narrativeOverviewResponse.result.realizations.length,
     projectCount: listResponse.result.items.length,
     protocolVersion: response.result.protocolVersion,

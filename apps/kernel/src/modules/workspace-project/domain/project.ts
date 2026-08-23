@@ -10,6 +10,14 @@ export type ProjectContentType =
   | 'short-drama'
   | 'story-video'
   | 'unspecified';
+export type DeliveryContentFormTermId =
+  | 'nos.delivery.form.advertisement'
+  | 'nos.delivery.form.dynamic_comic'
+  | 'nos.delivery.form.film_previsualization'
+  | 'nos.delivery.form.interactive_story'
+  | 'nos.delivery.form.short_drama'
+  | 'nos.delivery.form.story_video'
+  | 'nos.delivery.form.unspecified';
 export type ProjectPlatform =
   | 'bilibili'
   | 'douyin'
@@ -91,6 +99,17 @@ const PROJECT_CONTENT_TYPES: readonly ProjectContentType[] = [
   'story-video',
   'unspecified',
 ];
+const PROJECT_CONTENT_FORM_TERM_IDS: Readonly<
+  Record<ProjectContentType, DeliveryContentFormTermId>
+> = {
+  advertisement: 'nos.delivery.form.advertisement',
+  'dynamic-comic': 'nos.delivery.form.dynamic_comic',
+  'film-previsualization': 'nos.delivery.form.film_previsualization',
+  'interactive-story': 'nos.delivery.form.interactive_story',
+  'short-drama': 'nos.delivery.form.short_drama',
+  'story-video': 'nos.delivery.form.story_video',
+  unspecified: 'nos.delivery.form.unspecified',
+};
 const PROJECT_PLATFORMS: readonly ProjectPlatform[] = [
   'bilibili',
   'douyin',
@@ -138,6 +157,12 @@ export function normalizeProjectName(value: string): string {
   }
 
   return normalized;
+}
+
+export function projectContentTypeToTermId(
+  contentType: ProjectContentType,
+): DeliveryContentFormTermId {
+  return PROJECT_CONTENT_FORM_TERM_IDS[contentType];
 }
 
 export function normalizeProjectCreationIntent(

@@ -50,7 +50,17 @@ export function normalizeNarrativeLogline(value: string): string {
 }
 
 export function narrativeIntentFingerprint(intent: object): string {
-  return JSON.stringify(intent, Object.keys(intent).sort());
+  return JSON.stringify(sortJson(intent));
+}
+
+function sortJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortJson);
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, entry]) => [key, sortJson(entry)]),
+  );
 }
 
 export function assertDocumentArtifact(artifact: {

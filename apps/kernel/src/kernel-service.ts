@@ -5,10 +5,12 @@ import {
   ARTIFACT_LIST_OPERATION,
   ARTIFACT_RESTORE_OPERATION,
   ARTIFACT_TRASH_OPERATION,
+  CREATIVE_CLASSIFICATION_GET_SNAPSHOT_OPERATION,
   NARRATIVE_GET_OVERVIEW_OPERATION,
   NARRATIVE_INITIALIZE_OPERATION,
   NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION,
   NARRATIVE_REGISTER_TARGET_REALIZATION_OPERATION,
+  NARRATIVE_SET_CLASSIFICATION_OPERATION,
   PROJECT_CREATE_OPERATION,
   PROJECT_LIST_OPERATION,
   PROJECT_OPEN_OPERATION,
@@ -17,10 +19,12 @@ import {
   artifactListRequestSchema,
   artifactRestoreRequestSchema,
   artifactTrashRequestSchema,
+  creativeClassificationGetSnapshotRequestSchema,
   narrativeGetOverviewRequestSchema,
   narrativeInitializeRequestSchema,
   narrativeRegisterSourceDocumentRequestSchema,
   narrativeRegisterTargetRealizationRequestSchema,
+  narrativeSetClassificationRequestSchema,
   projectCreateRequestSchema,
   projectListRequestSchema,
   projectOpenRequestSchema,
@@ -39,6 +43,7 @@ import type { Logger } from '@narrativeos/diagnostics';
 import { createWorkspaceProjectService, WorkspaceProjectError } from './modules/workspace-project';
 import { ArtifactError, createArtifactService } from './modules/artifact';
 import { NarrativeError, createNarrativeService } from './modules/narrative';
+import { composeCreativeClassificationSnapshot } from './read-models/creative-classification';
 
 export interface KernelService {
   close(): Promise<void>;
@@ -110,6 +115,22 @@ export async function createKernelService(options: {
   commandBus.register(NARRATIVE_REGISTER_TARGET_REALIZATION_OPERATION, async (payload) => {
     const input = narrativeRegisterTargetRealizationRequestSchema.shape.payload.parse(payload);
     return narrative.registerTargetRealization(input);
+  });
+  commandBus.register(NARRATIVE_SET_CLASSIFICATION_OPERATION, async (payload) => {
+    const input = narrativeSetClassificationRequestSchema.shape.payload.parse(payload);
+    return narrative.setClassification(input);
+  });
+  queryBus.register(CREATIVE_CLASSIFICATION_GET_SNAPSHOT_OPERATION, async (payload) => {
+    const input = creativeClassificationGetSnapshotRequestSchema.shape.payload.parse(payload);
+    const [project, narrativeClassification] = await Promise.all([
+      workspaceProjects.openProject(input.projectId),
+      narrative.getClassificationSnapshotData(input.projectId),
+    ]);
+    return composeCreativeClassificationSnapshot({
+      composedAt: new Date().toISOString(),
+      narrative: narrativeClassification,
+      project,
+    });
   });
   queryBus.register(SYSTEM_GET_HEALTH_OPERATION, () =>
     systemHealthResultSchema.parse({
@@ -204,6 +225,7 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === PROJECT_CREATE_OPERATION ||
     operation === NARRATIVE_INITIALIZE_OPERATION ||
     operation === NARRATIVE_REGISTER_SOURCE_DOCUMENT_OPERATION ||
-    operation === NARRATIVE_REGISTER_TARGET_REALIZATION_OPERATION
+    operation === NARRATIVE_REGISTER_TARGET_REALIZATION_OPERATION ||
+    operation === NARRATIVE_SET_CLASSIFICATION_OPERATION
   );
 }
