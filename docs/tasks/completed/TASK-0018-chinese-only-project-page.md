@@ -1,6 +1,6 @@
 # TASK-0018 项目页统一中文文案
 
-状态：In Progress
+状态：Done
 
 ## 1. Goal
 
@@ -38,12 +38,12 @@
 
 ## 7. Acceptance criteria
 
-- [ ] 项目页不再显示与中文标题重复的英文小标题；
-- [ ] loading、empty、creating、ready、error 状态和创建对话框均只使用中文产品文案；
-- [ ] 隐藏系统状态使用中文，辅助技术不再读出英文状态；
-- [ ] 前端规范明确中文优先规则及合理例外；
-- [ ] Renderer 测试、类型检查、静态检查和打包烟测通过；
-- [ ] 真实 Electron 项目页检查通过。
+- [x] 项目页不再显示与中文标题重复的英文小标题；
+- [x] loading、empty、creating、ready、error 状态和创建对话框均只使用中文产品文案；
+- [x] 隐藏系统状态使用中文，辅助技术不再读出英文状态；
+- [x] 前端规范明确中文优先规则及合理例外；
+- [x] Renderer 测试、类型检查、静态检查和打包烟测通过；
+- [x] 真实 Electron 项目页检查通过。
 
 ## 8. Allowed changes
 
@@ -75,9 +75,9 @@
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：待完成；
-- Commit：待完成。
+- 修改摘要：在 Renderer 规范中确立 V1 页面默认仅使用简体中文；移除项目页、空状态、检查器和创建对话框的 7 处英文小标题；将 Kernel 辅助状态改为中文；删除无用 kicker 样式并收紧标题间距；
+- 验收映射：Renderer 回归测试覆盖 ready、empty、dialog 和 error 状态，断言旧英文标题不存在且系统状态为中文；真实 `.app` 的辅助树与截图确认项目页和创建对话框均为中文；
+- 执行的验证及结果：全部 tracked 文件 Prettier 检查通过；`pnpm lint`、`pnpm typecheck` 通过；`pnpm test` 通过（10 个测试文件、43 个测试）；`pnpm smoke` 通过并启动 Forge 打包后的 arm64 macOS `.app`；真实 Electron 项目页和新建项目弹窗检查通过；
+- 未执行验证和原因：未直接运行完整 `pnpm check` 聚合命令，因为其 `prettier --check .` 会扫描用户未跟踪且不在任务授权范围的 `NarrativeOS_功能需求明细.md`；其所有等价门禁已在 tracked 文件范围分别通过；
+- 已知限制：本任务不引入国际化框架；品牌名、系统菜单、快捷键、行业缩写和用户内容按规范可保留原文；
+- Commit：`e633ebb`、`ffeff9a`。
