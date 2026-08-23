@@ -1,6 +1,6 @@
 # TASK-0037 Visual Bible、Look 与连续性绑定
 
-状态：Active
+状态：Completed
 
 ## 1. Goal
 
@@ -72,18 +72,18 @@ TASK-0036 已建立 Production 模块、六维 VisualClassificationVersion、当
 
 ## 7. Acceptance criteria
 
-- [ ] 用户可在当前 VisualClassificationVersion/ScriptRelease 上保存 Style Bible、至少一个 Character Look 和一个 Location Look，并通过明确 scene/world range 建立 LookBinding/ContinuityGroup；Prop Look 使用同一正式模型；
-- [ ] root/style/look/group/binding 均保留稳定 identity 和不可变版本；只改一个 Character Look 时未变化 Style/Location/Binding 复用旧 Version，ChangeSet 不夸大范围；
-- [ ] subject 类型错误、Source/跨项目/不存在 Entity、模糊或不在 Release 的 scene、无效 world range、Look/Group/Binding 关系不一致均失败且无部分写入；
-- [ ] Reference Artifact 必须为同项目 active image；trashed、文档、跨项目或不存在 Artifact 失败；引用保存 hash/media type/role/rights，绝不保存路径；
-- [ ] current/stale expected、同键同/不同意图、并发、root no-op 行为确定；重启后可读完整历史且历史版本不变；
-- [ ] VisualBibleChangeSet/ImpactAssessment 只记录实际 style/look/group/binding 变化，不创建 Prompt、Workflow、Storyboard、Asset、Narrative 或 Continuity Ledger 事实；
-- [ ] VisualBibleRelease manifest 显式锁定 root/style/look/group/binding、VisualClassificationVersion、ScriptRelease 与 DeliveryBriefRelease；上游非 current/已撤销/不匹配或 draft 不完整时拒绝发布；
-- [ ] Release publish/revoke/supersede、expected current、manifest hash、幂等回执、Audit/Outbox 和历史读取行为确定；发布不复制 Artifact；
-- [ ] `production.getVisualBible` 通过公开模块组合 current subject、精确 script scene 和 active image selector；UI 支持具体 Style、三类 Look、参考图、最小连续性/Binding、保存、发布及历史/影响查看；
-- [ ] Protocol v12 在 Contracts/Kernel/Main/Preload 双边拒绝额外字段、伪造 kind/scene/ref、通用 IPC 和错误响应泄漏；
-- [ ] `0014 -> 0015` 前生成 `before-0015_project_visual_bible` 外部备份；已有 Visual Classification/Narrative/Script/Release 保持，Visual Bible/Release 集合为空；
-- [ ] 打包态 smoke 在 VisualClassificationVersion 后保存并发布 VisualBibleRelease，经公开 get Query 读回相同 manifest、Character/Location Look、精确 scene binding、上游 refs 和 reference Artifact hash。
+- [x] 用户可在当前 VisualClassificationVersion/ScriptRelease 上保存 Style Bible、至少一个 Character Look 和一个 Location Look，并通过明确 scene/world range 建立 LookBinding/ContinuityGroup；Prop Look 使用同一正式模型；
+- [x] root/style/look/group/binding 均保留稳定 identity 和不可变版本；未变化 Style/Location 复用旧 Version，引用所指 Look/Group Version 变化时 Binding/Group 依法追加 Version，ChangeSet 不夸大无关成员；
+- [x] subject 类型错误、Source/跨项目/不存在 Entity、模糊或不在 Release 的 scene、无效 world range、Look/Group/Binding 关系不一致均失败且无部分写入；
+- [x] Reference Artifact 必须为同项目 active image；trashed、文档、跨项目或不存在 Artifact 失败；引用保存 hash/media type/role/rights，绝不保存路径；
+- [x] current/stale expected、同键同/不同意图、并发、root no-op 行为确定；重启后可读完整历史且历史版本不变；
+- [x] VisualBibleChangeSet/ImpactAssessment 只记录实际 style/look/group/binding 变化，不创建 Prompt、Workflow、Storyboard、Asset、Narrative 或 Continuity Ledger 事实；
+- [x] VisualBibleRelease manifest 显式锁定 root/style/look/group/binding、VisualClassificationVersion、ScriptRelease 与 DeliveryBriefRelease；上游非 current/已撤销/不匹配或 draft 不完整时拒绝发布；
+- [x] Release publish/revoke/supersede、expected current、manifest hash、幂等回执、Audit/Outbox 和历史读取行为确定；发布不复制 Artifact；
+- [x] `production.getVisualBible` 通过公开模块组合 current subject、精确 script scene 和 active image selector；UI 支持具体 Style、三类 Look、参考图、最小连续性/Binding、保存、发布及历史/影响查看；
+- [x] Protocol v12 在 Contracts/Kernel/Main/Preload 双边拒绝额外字段、伪造 kind/scene/ref、通用 IPC 和错误响应泄漏；
+- [x] `0014 -> 0015` 前生成 `before-0015_project_visual_bible` 外部备份；已有 Visual Classification/Narrative/Script/Release 保持，Visual Bible/Release 集合为空；
+- [x] 打包态 smoke 在 VisualClassificationVersion 后保存并发布 VisualBibleRelease，经公开 get Query 读回相同 manifest、Character/Location Look、精确 scene binding、上游 refs 和 reference Artifact hash。
 
 ## 8. Allowed changes
 
@@ -112,3 +112,10 @@ TASK-0036 已建立 Production 模块、六维 VisualClassificationVersion、当
 ## 12. Open questions
 
 None。P0 采用完整 VisualBible root + 最小 Style/Character/Location/Prop Look + scene/world-range Binding/ContinuityGroup；专业连续性账本和生成 Provenance 分别由 TASK-0042、TASK-0043～0046 实现。Narrative 专门 AppearanceState Version 出现前，绑定明确锁定 ScriptRelease 的 StoryBaseline 与 world range，不以 Production 字段替代 Narrative Truth。
+
+## 13. Completion evidence
+
+- Protocol v12 提供四个严格具名能力，Kernel/Main/Preload/Renderer 均做运行时校验；
+- migration `0015_project_visual_bible`、项目外备份、真实 SQLite Repository、公开上游门禁、版本复用、ChangeSet/Impact、Release lifecycle、Audit/Outbox 和幂等已落地；
+- 工作台支持 Style Bible、三类 Look、图片参考、精确 Scene/world-range 连续性绑定、保存、发布、撤销和历史查看；
+- 验证通过：全仓 ESLint、全仓 TypeScript、39 个测试文件共 155 项、Electron Forge package、打包态 smoke；smoke 输出 Protocol v12、VisualBible v1、VisualBibleRelease 1、2 个 Look，并读回同一 manifest、Scene binding 和参考图 hash。

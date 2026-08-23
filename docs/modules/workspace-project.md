@@ -99,7 +99,7 @@ Workspace 和 Project 数据库在已有数据上应用新迁移前均使用 SQL
 
 `project.create` 直接提交严格 `DeliveryClassificationSelection`：Content Form 必须是 `nos.delivery.form.*` 稳定 Term ID，其余字段表达平台、语言、画幅、结构/时长、质量、隐私和权利。创建成功形成锁定 `nos.core.creative:v1` 的 `DeliveryClassificationVersion` v1，包含稳定版本 ID、来源、确认状态、理由和创建元数据。
 
-Protocol v10 新增 `project.publishDeliveryBriefRelease`、`project.getDeliveryBriefReleases` 和 `project.revokeDeliveryBriefRelease`。Delivery Brief 是下游锁定的正式项目输入，不替代仍可编辑的项目分类；发布中心只提交预算、技术规格、变更摘要和 expected current release。Narrative 与 Production Visual Development 通过公开 DeliveryBriefService 解析明确 Release，不读取 Workspace & Project 私有表。当前 Protocol v11 又加入 Visual Classification 能力，但不改变这些 v10 Release 契约的所有权。
+Protocol v10 新增 `project.publishDeliveryBriefRelease`、`project.getDeliveryBriefReleases` 和 `project.revokeDeliveryBriefRelease`。Delivery Brief 是下游锁定的正式项目输入，不替代仍可编辑的项目分类；发布中心只提交预算、技术规格、变更摘要和 expected current release。Narrative 与 Production Visual Development 通过公开 DeliveryBriefService 解析明确 Release，不读取 Workspace & Project 私有表。当前 Protocol v12 又加入 Visual Classification 与 Visual Bible 能力，但不改变这些 v10 Release 契约的所有权。
 
 该破坏性契约将 Kernel 协议提升到 v4，不接受旧 Payload 或旧值别名。`project.list` 继续返回轻量摘要；`project.create` 和 `project.open` 返回同一 `ProjectDetails`，直接包含正式 Delivery Version。`project.sqlite` 是当前版本与 Binding 的事实真源，Workspace 创建意图只用于跨文件创建的幂等恢复。Delivery Content Form 不推断 Story Era、World Mode、Genre、Setting 或 Visual Medium。
 
