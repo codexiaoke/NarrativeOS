@@ -11,6 +11,8 @@
 - 改编项目把活动 TXT、Markdown 或 PDF 登记为 SourceWork、独立 Source Canon 和 SourceDocumentVersion；
 - 原创项目把活动文档登记为 Target Canon 下的 screenplay/prose NarrativeRealizationVersion，并锁定当前 StoryBaseline；
 - 通过有界 Overview 查询恢复模式、正典范围、设计、基线、来源和实现版本；
+- 按 Source/Target Canon 独立维护当前 NarrativeClassificationVersion，并锁定 `nos.core.creative:v1`；
+- 分类正式变更保存 ChangeSet、ImpactAssessment、Audit 和 Outbox，不自动写入 Story Bible；
 - 为每个写命令保存幂等意图，并在同一 SQLite 短事务写正式状态、Audit 与 Outbox。
 
 改编项目当前不能登记目标实现，因为 `AdaptationPlanVersion` 尚未进入实现范围。来源文档不会自动成为 Target Canon，也不会自动生成角色、事实、章节或情节。
@@ -47,12 +49,16 @@ Project DB 迁移 `0005_project_format_neutral_narrative` 新增：
 
 版本快照仅保存 `artifactId/storeId/sha256/byteSize/mediaType/displayName`，不保存路径或正文。列表按创建时间倒序和稳定 ID 排序，上限 100。
 
+迁移 `0006_project_creative_classification` 在不修改 `0005` 的前提下新增内置 Vocabulary、Source/Target Narrative 分类版本/绑定、幂等回执、ChangeSet、ImpactAssessment、Audit 和 Outbox。详细表和兼容规则见 `creative-classification-foundation.md`。
+
 ## 4. 公开操作
 
 - `narrative.initialize` Command：建立原创或改编故事基线；
 - `narrative.getOverview` Query：未初始化时返回 `null`，初始化后返回完整的有界版本概览；
 - `narrative.registerSourceDocument` Command：仅允许改编项目登记来源文档；
 - `narrative.registerTargetRealization` Command：仅允许原创项目登记目标 screenplay/prose 实现。
+- `narrative.setClassification` Command：按 CanonScope 确认不可变 Narrative 分类版本，使用幂等与乐观并发；
+- `creativeClassification.getSnapshot` Query：组合 Delivery 兼容视图、Narrative 分类、Vocabulary 和 Visual 未配置状态。
 
 同一幂等键重放相同意图返回当前稳定 Overview，不重复正式记录或事件；复用该键提交不同意图返回 `CONFLICT`。
 
@@ -65,7 +71,7 @@ Project DB 迁移 `0005_project_format_neutral_narrative` 新增：
 
 ## 6. 后续演进边界
 
-后续任务将分别加入来源解析与 Proposal、StoryAssertion/FactChangeSet、时态与角色认知图、AdaptationPlanVersion、混合检索以及正文/Scene/Beat 编辑。任何模型抽取或检索结果都必须先保持 Proposal 身份，经明确命令接受后才能进入 Target StoryBaseline。
+后续任务将分别加入来源解析与 ClassificationProposal、StoryAssertion/FactChangeSet、时态与角色认知图、AdaptationPlanVersion、StoryDesign 分类锁版、混合检索以及正文/Scene/Beat 编辑。任何模型抽取或检索结果都必须先保持 Proposal 身份，经明确命令接受后才能进入正式分类或 Target StoryBaseline。
 
 ## 7. 验证入口
 

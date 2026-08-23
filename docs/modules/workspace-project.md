@@ -96,6 +96,8 @@ Workspace 和 Project 数据库在已有数据上应用新迁移前均使用 SQL
 
 `project.create` 的破坏性 Payload 变化将 Kernel 协议提升到 v3。`project.list` 继续返回轻量摘要；`project.create` 和 `project.open` 返回同一 `ProjectDetails`，其中 `settingsVersion` 是公开版本号，但不暴露内部 SnapshotId。当前项目设置事实位于 `project.sqlite`，Workspace 创建意图仅用于跨文件创建的幂等恢复。
 
+ADR-0014 实现后，`contentType` 继续保留上述七个交付形态值，并通过 Creative Classification 只读 Query 一对一映射到 `nos.delivery.form.*`。该映射不创建正式 DeliveryClassificationVersion，也不推断 Story Era、World Mode、Genre、Setting 或 Visual Medium；正式 Delivery Version 属于后续 Workspace & Project 设置切片。
+
 ## 7. 验证入口
 
 - 真实临时 SQLite 与文件系统集成测试覆盖完整基线创建、重启、幂等冲突、失败隐藏/恢复、v1/v2 旧库迁移、项目外完整性备份、跨项目快照篡改和越界路径；
