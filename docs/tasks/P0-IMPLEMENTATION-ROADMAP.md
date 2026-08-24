@@ -47,7 +47,7 @@
 
 ### M3：受控生成闭环
 
-14. TASK-0043：Workflow Catalog、Capability 与安全注册；
+14. TASK-0043：Workflow Catalog、Capability 与安全注册（已完成）；
 15. TASK-0044：Durable Operation 与 ComfyUI Adapter；
 16. TASK-0045：单镜头图片/视频 Candidate；
 17. TASK-0046：Candidate 比较、QA、采用与重新生成。

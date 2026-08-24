@@ -1,6 +1,6 @@
 # TASK-0043 Workflow Catalog、Capability 与安全注册
 
-状态：In Progress
+状态：Done
 
 ## 1. Goal
 
@@ -31,7 +31,7 @@ M2 已把 ShotPlan、CapabilityRequirement、Storyboard Panel/Timing、连续性
 
 ## 4. In scope
 
-- 扩展 Artifact Store 支持经过 UTF-8 校验的 `application/json` Artifact，并提供仅 Kernel 内部使用、按大小与哈希复验的受控文本读取能力；
+- 扩展 Artifact Store 接纳经过 UTF-8 校验的 `.json` 文本 Artifact，并提供仅 Kernel 内部使用、按大小与哈希复验的受控 JSON 读取能力；
 - 定义 `WorkflowImportCandidate`、`WorkflowValidationReport`、`WorkflowDependencyReview`、`ProviderCapabilitySnapshot` 和不可变 `WorkflowProfileVersion` 公共契约；
 - 导入候选时解析并限制作者/API JSON 的大小、深度、节点数和基础形状，枚举节点类并验证逻辑槽路径，不执行图、不读取任意路径；
 - 通过可信 `WorkflowRuntimeInspector` Port 校验 Runtime/节点/模型/版本/dry-run 证据；默认离线实现只返回阻断 Finding；
@@ -59,14 +59,14 @@ M2 已把 ShotPlan、CapabilityRequirement、Storyboard Panel/Timing、连续性
 
 ## 7. Acceptance criteria
 
-- [ ] 给定两个 active JSON Artifact，导入得到不可变 Candidate 和静态 Validation Finding；超大、过深、非法 JSON、非对象图、危险槽映射或未声明节点被稳定拒绝；
-- [ ] 导入和静态验证不会执行图、安装依赖、访问外部网络或把 JSON/绝对路径返回 Renderer；
-- [ ] 未锁定版本/哈希、未审批依赖、未声明高风险权限、Runtime 不兼容或 dry-run 未通过时，发布返回稳定依赖错误；
-- [ ] 可信 RuntimeInspector 通过且依赖全部批准后，可发布不可变 ProfileVersion；重复幂等键重放，同键不同意图冲突；
-- [ ] 撤销 Profile 后历史版本仍可查询，但新的 Capability Match 排除它并返回 `PROFILE_REVOKED`；
-- [ ] Capability Match 对 privacy、target media、控制项、尺寸、参考数和取消能力逐项硬过滤，并返回所有候选的 reason codes；无可用项返回 `WORKFLOW_CAPABILITY_UNAVAILABLE`；
-- [ ] 写操作在同一短事务持久化业务记录、Audit 和 Outbox；Profile、Artifact、项目归属由外键/运行时校验保护；
-- [ ] Contracts、Kernel 集成、SQLite migration、类型检查、lint、受影响构建与全仓测试通过。
+- [x] 给定两个 active JSON Artifact，导入得到不可变 Candidate 和静态 Validation Finding；超大、过深、非法 JSON、非对象图、危险槽映射或未声明节点被稳定拒绝；
+- [x] 导入和静态验证不会执行图、安装依赖、访问外部网络或把 JSON/绝对路径返回 Renderer；
+- [x] 未锁定版本/哈希、未审批依赖、未声明高风险权限、Runtime 不兼容或 dry-run 未通过时，发布返回稳定依赖错误；
+- [x] 可信 RuntimeInspector 通过且依赖全部批准后，可发布不可变 ProfileVersion；重复幂等键重放，同键不同意图冲突；
+- [x] 撤销 Profile 后历史版本仍可查询，但新的 Capability Match 排除它并返回 `PROFILE_REVOKED`；
+- [x] Capability Match 对 privacy、target media、控制项、尺寸、参考数和取消能力逐项硬过滤，并返回所有候选的 reason codes；无可用项返回 `WORKFLOW_CAPABILITY_UNAVAILABLE`；
+- [x] 写操作在同一短事务持久化业务记录、Audit 和 Outbox；Profile、Artifact、项目归属由外键/运行时校验保护；
+- [x] Contracts、Kernel 集成、SQLite migration、类型检查、lint、受影响构建与全仓测试通过。
 
 ## 8. Allowed changes
 
@@ -89,7 +89,7 @@ M2 已把 ShotPlan、CapabilityRequirement、Storyboard Panel/Timing、连续性
 
 ## 11. Data, security and migration
 
-- 数据变更：新增 Artifact JSON media type 的 expand migration 和项目 Execution Workflow Catalog migration；历史表/版本不覆盖；
+- 数据变更：`.json` 沿用既有 `text/plain` 存储枚举并在拥有模块做 JSON Schema/对象根校验；新增项目 Execution Workflow Catalog migration，历史表/版本不覆盖；
 - 权限/隐私影响：JSON/备注均视为不可信数据；不回传原图，不记录密钥/路径/原始私密内容；远端/网络/任意文件/自定义 Endpoint 权限默认阻断且必须显式声明；
 - 回退方案：旧代码可忽略新增表；已发布 Profile 可显式 revoke；Artifact 不因 Profile 撤销删除；数据库由既有迁移前备份机制保护。
 
@@ -99,9 +99,9 @@ None。P0 首期 Profile 与其 Artifact 采用项目 Scope；跨项目 Library 
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：真实 ComfyUI RuntimeInspector 与 Durable Operation 属于 TASK-0044；当前 UI 重设计另行讨论；
-- Commit：待完成。
+- 修改摘要：Protocol v19 新增 7 个 Execution Workflow Command/Query 和严格 DTO；新增 Artifact JSON 受控读取、Workflow Candidate/Validation/Dependency Review/Profile/Capability Match 领域与服务、默认安全阻断 RuntimeInspector、项目 migration `0022_project_workflow_catalog`、幂等回执/Audit/Outbox、模块文档与迁移降级测试支持；Catalog Query 具有 limit、稳定排序和截断保护；
+- 验收映射：契约/领域测试覆盖原始图与路径字段拒绝、深度/节点/槽/依赖门禁和全部 hard-filter reason；真实文件系统/SQLite 测试覆盖 JSON Artifact、幂等冲突、可信/不可用 Runtime、审批前发布失败、发布/撤销/历史查询、Kernel 具名边界、v21 迁移备份、Audit/Outbox/foreign key；
+- 执行的验证及结果：本次变更范围 Prettier 通过；`pnpm lint` 通过；全工作区 `pnpm typecheck` 通过；`pnpm test` 通过（57 files / 224 tests）；`pnpm package` 通过；`pnpm smoke` 通过（Electron arm64 package、Protocol 19、Kernel 重启与既有 M1/M2 packaged flow）；`git diff --check` 通过；
+- 未执行验证和原因：根命令 `pnpm check` 的 Prettier 阶段会扫描用户保留的未跟踪 `NarrativeOS_功能需求明细.md` 并因其既有格式失败；已对 `apps/desktop`、`apps/kernel`、`packages/contracts` 和本次文档执行等价格式检查，其余 check 子项全部通过；
+- 已知限制：默认 RuntimeInspector 有意返回 `unavailable`，真实 ComfyUI RuntimeInspector、Durable Operation、ShotWorkflowBinding、Candidate/Adoption 与跨项目 Library Release 分别属于 TASK-0044～TASK-0046/后续任务；当前 Renderer UI 未扩展；
+- Commit：`e057361`、`47c899d`。
