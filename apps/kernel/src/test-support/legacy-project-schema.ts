@@ -120,6 +120,7 @@ export function dropWorldStorylineStageAgentSchema(database: Database.Database):
 }
 
 export function dropPlotSceneStageAgentSchema(database: Database.Database): void {
+  dropStoryFinalizationSchema(database);
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_plot_stage_agent_runs'",
@@ -144,6 +145,32 @@ export function dropPlotSceneStageAgentSchema(database: Database.Database): void
     ALTER TABLE narrative_plot_plan_versions DROP COLUMN structure_content_hash;
     DELETE FROM schema_migrations
       WHERE migration_id = '0028_project_plot_scene_stage_agents';
+  `);
+}
+
+export function dropStoryFinalizationSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_story_finalizations'",
+    )
+    .get();
+  if (present === undefined) {
+    database
+      .prepare(
+        "DELETE FROM schema_migrations WHERE migration_id = '0029_project_story_finalization'",
+      )
+      .run();
+    return;
+  }
+  database.exec(`
+    DROP TABLE narrative_story_finalization_outbox;
+    DROP TABLE narrative_story_finalization_audit_log;
+    DROP TABLE narrative_story_finalization_commands;
+    DROP TABLE narrative_script_handoff_versions;
+    DROP TABLE narrative_story_validation_report_versions;
+    DROP TABLE narrative_story_finalizations;
+    DELETE FROM schema_migrations
+      WHERE migration_id = '0029_project_story_finalization';
   `);
 }
 

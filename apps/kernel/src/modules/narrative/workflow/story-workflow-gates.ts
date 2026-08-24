@@ -82,7 +82,9 @@ export function outputFor(
               ? stageId === 'plot_structure'
                 ? [facts.plotStructureFingerprint ?? facts.plotPlanVersionId]
                 : [facts.plotSceneFingerprint ?? facts.plotPlanVersionId]
-              : [facts.storyBaselineId, facts.plotPlanVersionId, facts.sceneCount, facts.beatCount];
+              : stageId === 'validation'
+                ? [facts.validationReportVersionId, facts.validationReportContentHash]
+                : [facts.scriptHandoffVersionId, facts.scriptHandoffContentHash];
   const refs: StoryWorkflowOutputSnapshot['refs'] = [];
   if (stageId === 'creative_brief') {
     if (facts.targetCanonScopeId !== null)
@@ -94,14 +96,20 @@ export function outputFor(
   } else if (stageId === 'plot_structure' || stageId === 'scene_planning') {
     if (facts.plotPlanVersionId !== null)
       refs.push({ kind: 'plot_plan_version', refId: facts.plotPlanVersionId });
+  } else if (stageId === 'validation' && facts.validationReportVersionId !== null) {
+    refs.push({ kind: 'validation_report_version', refId: facts.validationReportVersionId });
+    if (facts.storyBaselineId !== null)
+      refs.push({ kind: 'story_baseline', refId: facts.storyBaselineId });
+    if (facts.plotPlanVersionId !== null)
+      refs.push({ kind: 'plot_plan_version', refId: facts.plotPlanVersionId });
+  } else if (stageId === 'script_handoff' && facts.scriptHandoffVersionId !== null) {
+    refs.push({ kind: 'script_handoff_version', refId: facts.scriptHandoffVersionId });
+    if (facts.storyBaselineId !== null)
+      refs.push({ kind: 'story_baseline', refId: facts.storyBaselineId });
+    if (facts.plotPlanVersionId !== null)
+      refs.push({ kind: 'plot_plan_version', refId: facts.plotPlanVersionId });
   } else if (facts.storyBaselineId !== null) {
     refs.push({ kind: 'story_baseline', refId: facts.storyBaselineId });
-    if (
-      (stageId === 'validation' || stageId === 'script_handoff') &&
-      facts.plotPlanVersionId !== null
-    ) {
-      refs.push({ kind: 'plot_plan_version', refId: facts.plotPlanVersionId });
-    }
   }
   return {
     fingerprint: createHash('sha256')
@@ -241,11 +249,11 @@ function requirementsFor(
   } else if (stageId === 'validation') {
     requirements.push(
       requirement(
-        'validation.baseline',
+        'validation.report',
         'hard',
-        '锁定当前故事基线',
-        '当前故事基线必须存在。',
-        facts.storyBaselineId !== null,
+        '通过故事验证',
+        '需要一份锁定当前 Story Baseline 与 Plot Plan 且无硬 Finding 的验证报告。',
+        facts.validationReportPassingAndCurrent,
       ),
     );
     requirements.push(
@@ -260,11 +268,11 @@ function requirementsFor(
   } else {
     requirements.push(
       requirement(
-        'script_handoff.plot',
+        'script_handoff.snapshot',
         'hard',
-        '保留剧情与场景输入',
-        '剧本交接需要正式 Plot Plan。',
-        facts.plotPlanVersionId !== null,
+        '创建剧本交接快照',
+        '需要锁定当前 Target Canon、Ontology、Story Baseline、Plot Plan 与通过的验证报告。',
+        facts.scriptHandoffIsCurrent,
       ),
     );
   }

@@ -51,6 +51,12 @@ export interface StoryWorkflowFacts {
   readonly targetCanonScopeId: string | null;
   readonly themeDirection: string | null;
   readonly title: string | null;
+  readonly validationReportVersionId: string | null;
+  readonly validationReportContentHash: string | null;
+  readonly validationReportPassingAndCurrent: boolean;
+  readonly scriptHandoffVersionId: string | null;
+  readonly scriptHandoffContentHash: string | null;
+  readonly scriptHandoffIsCurrent: boolean;
 }
 
 export interface StoryWorkflowStoredState {
@@ -271,6 +277,12 @@ export class SqliteStoryWorkflowRepository {
         targetCanonScopeId: null,
         themeDirection: null,
         title: null,
+        validationReportVersionId: null,
+        validationReportContentHash: null,
+        validationReportPassingAndCurrent: false,
+        scriptHandoffVersionId: null,
+        scriptHandoffContentHash: null,
+        scriptHandoffIsCurrent: false,
       };
     }
 
@@ -323,6 +335,51 @@ export class SqliteStoryWorkflowRepository {
           readonly sceneCount: number;
         }
       | undefined;
+    const finalization = this.database
+      .prepare(
+        `SELECT report.validation_report_version_id AS validationReportVersionId,
+          report.content_hash AS validationReportContentHash,
+          CASE WHEN report.status = 'passing'
+            AND report.story_baseline_id = ?
+            AND report.plot_plan_version_id = ?
+            AND report.target_canon_scope_id = ?
+            AND report.ontology_release_id = ? THEN 1 ELSE 0 END
+            AS validationReportPassingAndCurrent,
+          handoff.script_handoff_version_id AS scriptHandoffVersionId,
+          handoff.content_hash AS scriptHandoffContentHash,
+          CASE WHEN handoff.story_baseline_id = ?
+            AND handoff.plot_plan_version_id = ?
+            AND handoff.target_canon_scope_id = ?
+            AND handoff.ontology_release_id = ?
+            AND handoff.validation_report_version_id = report.validation_report_version_id
+            AND report.status = 'passing' THEN 1 ELSE 0 END AS scriptHandoffIsCurrent
+        FROM narrative_story_finalizations finalization
+        LEFT JOIN narrative_story_validation_report_versions report
+          ON report.validation_report_version_id = finalization.current_validation_report_version_id
+        LEFT JOIN narrative_script_handoff_versions handoff
+          ON handoff.script_handoff_version_id = finalization.current_script_handoff_version_id
+        WHERE finalization.project_id = ?`,
+      )
+      .get(
+        narrative.storyBaselineId,
+        plot?.plotPlanVersionId ?? '',
+        narrative.targetCanonScopeId,
+        narrative.ontologyReleaseId,
+        narrative.storyBaselineId,
+        plot?.plotPlanVersionId ?? '',
+        narrative.targetCanonScopeId,
+        narrative.ontologyReleaseId,
+        this.projectId,
+      ) as
+      | {
+          readonly scriptHandoffContentHash: string | null;
+          readonly scriptHandoffIsCurrent: number;
+          readonly scriptHandoffVersionId: string | null;
+          readonly validationReportContentHash: string | null;
+          readonly validationReportPassingAndCurrent: number;
+          readonly validationReportVersionId: string | null;
+        }
+      | undefined;
 
     return {
       assertionIds: assertionIds.map(({ id }) => id),
@@ -347,6 +404,12 @@ export class SqliteStoryWorkflowRepository {
       targetCanonScopeId: narrative.targetCanonScopeId,
       themeDirection: narrative.themeDirection,
       title: narrative.title,
+      validationReportVersionId: finalization?.validationReportVersionId ?? null,
+      validationReportContentHash: finalization?.validationReportContentHash ?? null,
+      validationReportPassingAndCurrent: finalization?.validationReportPassingAndCurrent === 1,
+      scriptHandoffVersionId: finalization?.scriptHandoffVersionId ?? null,
+      scriptHandoffContentHash: finalization?.scriptHandoffContentHash ?? null,
+      scriptHandoffIsCurrent: finalization?.scriptHandoffIsCurrent === 1,
     };
   }
 

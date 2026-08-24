@@ -58,6 +58,9 @@ import {
   NARRATIVE_CANCEL_STORY_PLOT_STAGE_AGENT_RUN_OPERATION,
   NARRATIVE_ADOPT_STORY_PLOT_STAGE_AGENT_CANDIDATE_OPERATION,
   NARRATIVE_REJECT_STORY_PLOT_STAGE_AGENT_CANDIDATE_OPERATION,
+  NARRATIVE_RUN_STORY_VALIDATION_OPERATION,
+  NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_OPERATION,
+  NARRATIVE_CREATE_SCRIPT_HANDOFF_OPERATION,
   PROJECT_CREATE_OPERATION,
   PROJECT_LIST_OPERATION,
   PROJECT_OPEN_OPERATION,
@@ -154,6 +157,9 @@ import {
   narrativeCancelStoryPlotStageAgentRunRequestSchema,
   narrativeAdoptStoryPlotStageAgentCandidateRequestSchema,
   narrativeRejectStoryPlotStageAgentCandidateRequestSchema,
+  narrativeRunStoryValidationRequestSchema,
+  narrativeGetStoryFinalizationWorkspaceRequestSchema,
+  narrativeCreateScriptHandoffRequestSchema,
   projectCreateRequestSchema,
   projectListRequestSchema,
   projectOpenRequestSchema,
@@ -229,6 +235,7 @@ import {
   createStoryStageAgentService,
   createStoryPlotStageAgentService,
   createStoryWorkflowService,
+  createStoryFinalizationService,
 } from './modules/narrative';
 import type { AgentRuntimePort } from './platform/agent-runtime/agent-runtime-port';
 import {
@@ -336,6 +343,14 @@ export async function createKernelService(options: {
     runtime: options.agentRuntime ?? unavailableAgentRuntime,
     worldState: narrativeGraph,
     workflows: storyWorkflows,
+  });
+  const storyFinalization = createStoryFinalizationService({
+    logger: options.logger,
+    narrative,
+    plots: narrativePlot,
+    projectScopes: workspaceProjects,
+    workflows: storyWorkflows,
+    worldState: narrativeGraph,
   });
   const structuredScript = createStructuredScriptService({
     logger: options.logger,
@@ -658,6 +673,20 @@ export async function createKernelService(options: {
       );
     },
   );
+  commandBus.register(NARRATIVE_RUN_STORY_VALIDATION_OPERATION, async (payload) => {
+    return storyFinalization.runValidation(
+      narrativeRunStoryValidationRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_OPERATION, async (payload) => {
+    const input = narrativeGetStoryFinalizationWorkspaceRequestSchema.shape.payload.parse(payload);
+    return storyFinalization.getWorkspace(input.projectId);
+  });
+  commandBus.register(NARRATIVE_CREATE_SCRIPT_HANDOFF_OPERATION, async (payload) => {
+    return storyFinalization.createHandoff(
+      narrativeCreateScriptHandoffRequestSchema.shape.payload.parse(payload),
+    );
+  });
   commandBus.register(PRODUCTION_SET_VISUAL_CLASSIFICATION_OPERATION, async (payload) => {
     return visualClassification.set(
       productionSetVisualClassificationRequestSchema.shape.payload.parse(payload),
@@ -988,6 +1017,8 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === NARRATIVE_CANCEL_STORY_PLOT_STAGE_AGENT_RUN_OPERATION ||
     operation === NARRATIVE_ADOPT_STORY_PLOT_STAGE_AGENT_CANDIDATE_OPERATION ||
     operation === NARRATIVE_REJECT_STORY_PLOT_STAGE_AGENT_CANDIDATE_OPERATION ||
+    operation === NARRATIVE_RUN_STORY_VALIDATION_OPERATION ||
+    operation === NARRATIVE_CREATE_SCRIPT_HANDOFF_OPERATION ||
     operation === NARRATIVE_PUBLISH_PLOT_PLAN_OPERATION ||
     operation === NARRATIVE_SAVE_STRUCTURED_SCRIPT_OPERATION ||
     operation === NARRATIVE_PUBLISH_SCRIPT_RELEASE_OPERATION ||

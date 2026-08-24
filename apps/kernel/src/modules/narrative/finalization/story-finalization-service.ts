@@ -1,0 +1,175 @@
+import { randomUUID } from 'node:crypto';
+
+import type {
+  NarrativeCreateScriptHandoffRequest,
+  NarrativeRunStoryValidationRequest,
+  ScriptHandoffVersion,
+  StoryFinalizationWorkspace,
+  StoryValidationFinding,
+  StoryValidationReportVersion,
+} from '@narrativeos/contracts';
+import type { Logger } from '@narrativeos/diagnostics';
+
+import type { NarrativePlotService } from '../application/narrative-plot-service';
+import type { NarrativeService } from '../application/narrative-service';
+import type { ProjectScopeResolver } from '../application/ports';
+import type { TemporalNarrativeGraphService } from '../application/temporal-graph-service';
+import { NarrativeError } from '../domain/narrative';
+import type { StoryWorkflowService } from '../workflow/story-workflow-service';
+import {
+  SqliteStoryFinalizationRepository,
+  type FinalizationMutationIds,
+} from './sqlite-story-finalization-repository';
+
+export class StoryFinalizationService {
+  public constructor(
+    private readonly options: {
+      readonly logger: Logger;
+      readonly narrative: NarrativeService;
+      readonly plots: NarrativePlotService;
+      readonly projectScopes: ProjectScopeResolver;
+      readonly workflows: StoryWorkflowService;
+      readonly worldState: TemporalNarrativeGraphService;
+    },
+  ) {}
+
+  public getWorkspace(projectId: string): Promise<StoryFinalizationWorkspace> {
+    return this.#withRepository(projectId, (repository) => repository.getWorkspace());
+  }
+
+  public async runValidation(
+    input: NarrativeRunStoryValidationRequest['payload'],
+  ): Promise<StoryValidationReportVersion> {
+    await this.options.workflows.assertAgentStage(input.projectId, 'validation');
+    const overview = await this.options.narrative.getOverview(input.projectId);
+    const plot = await this.options.plots.get({
+      plotPlanVersionId: null,
+      projectId: input.projectId,
+    });
+    if (overview === null || plot.currentVersion === null) {
+      throw new NarrativeError(
+        'VALIDATION_ERROR',
+        'Story and Plot Plan must exist before validation.',
+      );
+    }
+    if (
+      overview.currentStoryBaseline.storyBaselineId !== input.expectedStoryBaselineId ||
+      plot.currentVersion.plotPlanVersionId !== input.expectedPlotPlanVersionId
+    ) {
+      throw new NarrativeError('CONFLICT', 'Story inputs changed. Refresh and retry.');
+    }
+
+    const [world, analysis] = await Promise.all([
+      this.options.worldState.getWorldState({
+        branchId: plot.currentVersion.branchId,
+        canonScopeId: plot.currentVersion.canonScopeId,
+        entityIds: [],
+        projectId: input.projectId,
+        realityFrameId: plot.currentVersion.realityFrameId,
+        reviewScope: 'accepted',
+        storyBaselineId: input.expectedStoryBaselineId,
+        worldOrdinal: 2_147_483_647,
+      }),
+      this.options.plots.analyze({
+        discourseOrdinal: 2_147_483_647,
+        plotPlanVersionId: input.expectedPlotPlanVersionId,
+        projectId: input.projectId,
+      }),
+    ]);
+
+    const findings: StoryValidationFinding[] = [
+      ...world.conflicts.map((conflict) => ({
+        code: 'STORY_GRAPH_CONFLICT' as const,
+        message: `故事图存在未消解冲突：${conflict.predicateDefinitionId}。`,
+        ownerId: conflict.assertionIds[0] ?? null,
+        ownerKind: 'story_graph' as const,
+        severity: 'hard' as const,
+      })),
+      ...analysis.diagnostics.map((diagnostic) => ({
+        code: 'PLOT_DIAGNOSTIC' as const,
+        message: diagnostic.message,
+        ownerId: diagnostic.ownerId,
+        ownerKind:
+          diagnostic.ownerKind === 'scene_contract'
+            ? ('scene_contract' as const)
+            : ('plot_plan' as const),
+        severity: 'soft' as const,
+      })),
+    ];
+    if (plot.currentVersion.sceneContracts.length === 0) {
+      findings.push({
+        code: 'PLOT_MISSING_SCENES',
+        message: 'Plot Plan 缺少场景契约。',
+        ownerId: plot.currentVersion.plotPlanVersionId,
+        ownerKind: 'plot_plan',
+        severity: 'hard',
+      });
+    }
+    if (plot.currentVersion.beatContracts.length === 0) {
+      findings.push({
+        code: 'PLOT_MISSING_BEATS',
+        message: 'Plot Plan 缺少节拍契约。',
+        ownerId: plot.currentVersion.plotPlanVersionId,
+        ownerKind: 'plot_plan',
+        severity: 'hard',
+      });
+    }
+    if (plot.currentVersion.storyBaseline.storyBaselineId !== input.expectedStoryBaselineId) {
+      findings.push({
+        code: 'PLOT_BASELINE_MISMATCH',
+        message: 'Plot Plan 未锁定当前 Story Baseline。',
+        ownerId: plot.currentVersion.plotPlanVersionId,
+        ownerKind: 'plot_plan',
+        severity: 'hard',
+      });
+    }
+
+    const result = await this.#withRepository(input.projectId, (repository) =>
+      repository.publishReport(input, findings, mutationIds()),
+    );
+    this.options.logger.info('narrative.story-validation-published', {
+      findingCount: result.findings.length,
+      projectId: input.projectId,
+      status: result.status,
+      validationReportVersionId: result.validationReportVersionId,
+    });
+    return result;
+  }
+
+  public async createHandoff(
+    input: NarrativeCreateScriptHandoffRequest['payload'],
+  ): Promise<ScriptHandoffVersion> {
+    await this.options.workflows.assertAgentStage(input.projectId, 'script_handoff');
+    const result = await this.#withRepository(input.projectId, (repository) =>
+      repository.createHandoff(input, mutationIds()),
+    );
+    this.options.logger.info('narrative.script-handoff-created', {
+      projectId: input.projectId,
+      scriptHandoffVersionId: result.scriptHandoffVersionId,
+    });
+    return result;
+  }
+
+  async #withRepository<T>(
+    projectId: string,
+    action: (repository: SqliteStoryFinalizationRepository) => T | Promise<T>,
+  ): Promise<T> {
+    const scope = await this.options.projectScopes.resolveProjectScope(projectId);
+    const repository = await SqliteStoryFinalizationRepository.open(scope);
+    try {
+      return await action(repository);
+    } finally {
+      await repository.close();
+    }
+  }
+}
+
+function mutationIds(): FinalizationMutationIds {
+  return {
+    auditId: randomUUID(),
+    eventId: randomUUID(),
+    occurredAt: new Date().toISOString(),
+    stableId: randomUUID(),
+    versionId: randomUUID(),
+  };
+}

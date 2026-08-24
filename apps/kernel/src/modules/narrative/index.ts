@@ -17,6 +17,7 @@ import { StoryAgentService } from './agent/story-agent-service';
 import { StoryStageAgentService } from './stage-agent/story-stage-agent-service';
 import { StoryPlotStageAgentService } from './plot-stage-agent/story-plot-stage-agent-service';
 import { StoryWorkflowService } from './workflow/story-workflow-service';
+import { StoryFinalizationService } from './finalization/story-finalization-service';
 
 export { NarrativeError } from './domain/narrative';
 
@@ -138,6 +139,17 @@ export function createStoryWorkflowService(options: {
   return new StoryWorkflowService(options);
 }
 
+export function createStoryFinalizationService(options: {
+  readonly logger: Logger;
+  readonly narrative: NarrativeService;
+  readonly plots: NarrativePlotService;
+  readonly projectScopes: ProjectScopeResolver;
+  readonly workflows: StoryWorkflowService;
+  readonly worldState: TemporalNarrativeGraphService;
+}): StoryFinalizationService {
+  return new StoryFinalizationService(options);
+}
+
 export type {
   NarrativeClassificationSnapshotData,
   NarrativeService,
@@ -151,3 +163,4 @@ export type { StoryAgentService } from './agent/story-agent-service';
 export type { StoryStageAgentService } from './stage-agent/story-stage-agent-service';
 export type { StoryPlotStageAgentService } from './plot-stage-agent/story-plot-stage-agent-service';
 export type { StoryWorkflowService } from './workflow/story-workflow-service';
+export type { StoryFinalizationService } from './finalization/story-finalization-service';

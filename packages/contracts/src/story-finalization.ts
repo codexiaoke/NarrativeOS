@@ -173,6 +173,7 @@ export const narrativeCreateScriptHandoffResponseSchema = responseSchema(
 );
 
 export type StoryValidationReportVersion = z.infer<typeof storyValidationReportVersionSchema>;
+export type StoryValidationFinding = z.infer<typeof storyValidationFindingSchema>;
 export type ScriptHandoffVersion = z.infer<typeof scriptHandoffVersionSchema>;
 export type StoryFinalizationWorkspace = z.infer<typeof storyFinalizationWorkspaceSchema>;
 export type NarrativeRunStoryValidationRequest = z.infer<

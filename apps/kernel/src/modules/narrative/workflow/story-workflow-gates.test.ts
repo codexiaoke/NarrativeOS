@@ -28,6 +28,12 @@ function facts() {
     targetCanonScopeId: 'canon-target',
     themeDirection: '选择与代价',
     title: '选择',
+    validationReportVersionId: 'validation-v1',
+    validationReportContentHash: 'validation-hash-v1',
+    validationReportPassingAndCurrent: true,
+    scriptHandoffVersionId: 'handoff-v1',
+    scriptHandoffContentHash: 'handoff-hash-v1',
+    scriptHandoffIsCurrent: true,
   };
 }
 
@@ -87,5 +93,44 @@ describe('story workflow gates', () => {
     expect(workflow.stages[1]?.readiness).toBe('stale');
     expect(workflow.stages.slice(2).every(({ readiness }) => readiness === 'stale')).toBe(true);
     expect(workflow.progress).toEqual({ completed: 1, stale: 7, total: 8 });
+  });
+
+  it('blocks validation and handoff until their immutable artifacts match current inputs', () => {
+    const state = completeState();
+    const withoutFinalization: StoryWorkflowStoredState = {
+      ...state,
+      completions: new Map(
+        [...state.completions].filter(
+          ([stageId]) => !['validation', 'script_handoff'].includes(stageId),
+        ),
+      ),
+      facts: {
+        ...state.facts,
+        validationReportPassingAndCurrent: false,
+        scriptHandoffIsCurrent: false,
+      },
+      run: state.run === null ? null : { ...state.run, activeStageId: 'validation' },
+    };
+    const validation = composeStoryWorkflow(projectId, withoutFinalization);
+    expect(validation.stages[6]?.readiness).toBe('blocked');
+    expect(
+      validation.stages[6]?.requirements.find(({ requirementId }) =>
+        requirementId.endsWith('validation.report'),
+      )?.satisfied,
+    ).toBe(false);
+  });
+
+  it('marks validation and handoff stale when a new report supersedes the locked report', () => {
+    const state = completeState();
+    const workflow = composeStoryWorkflow(projectId, {
+      ...state,
+      facts: {
+        ...state.facts,
+        validationReportContentHash: 'validation-hash-v2',
+        validationReportVersionId: 'validation-v2',
+      },
+    });
+    expect(workflow.stages[6]?.readiness).toBe('stale');
+    expect(workflow.stages[7]?.readiness).toBe('stale');
   });
 });

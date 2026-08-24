@@ -13,6 +13,9 @@ import {
   createNarrativeInitializeRequest,
   createNarrativeRecordStoryEventRequest,
   createNarrativeStartStoryPlotStageAgentRunRequest,
+  createNarrativeRunStoryValidationRequest,
+  createNarrativeGetStoryFinalizationWorkspaceRequest,
+  createNarrativeCreateScriptHandoffRequest,
   createProjectCreateRequest,
   type DeliveryClassificationSelection,
   type PlotPlanDraft,
@@ -142,6 +145,122 @@ describe('plot and scene planning stage agents', () => {
     expect(afterScene.stages.find(({ stageId }) => stageId === 'scene_planning')?.readiness).toBe(
       'ready',
     );
+    const sceneCompleted = await service.handle(
+      createNarrativeCompleteStoryWorkflowStageRequest(randomUUID(), {
+        expectedWorkflowVersion: afterScene.version,
+        idempotencyKey: randomUUID(),
+        projectId,
+        reason: '确认场景规划。',
+        stageId: 'scene_planning',
+      }),
+    );
+    if (
+      sceneCompleted?.ok !== true ||
+      sceneCompleted.operation !== 'narrative.completeStoryDevelopmentStage'
+    )
+      throw new Error('Scene completion failed.');
+    const validationActivated = await service.handle(
+      createNarrativeActivateStoryWorkflowStageRequest(randomUUID(), {
+        expectedWorkflowVersion: sceneCompleted.result.version,
+        idempotencyKey: randomUUID(),
+        projectId,
+        stageId: 'validation',
+      }),
+    );
+    if (validationActivated?.ok !== true) throw new Error('Validation activation failed.');
+    if (
+      adoptedScene?.ok !== true ||
+      adoptedScene.operation !== 'narrative.adoptStoryPlotStageAgentCandidate'
+    )
+      throw new Error('Scene adoption result missing.');
+    const validationKey = randomUUID();
+    const report = await service.handle(
+      createNarrativeRunStoryValidationRequest(randomUUID(), {
+        expectedCurrentValidationReportVersionId: null,
+        expectedPlotPlanVersionId: adoptedScene.result.plotPlan.plotPlanVersionId,
+        expectedStoryBaselineId: adoptedScene.result.plotPlan.storyBaseline.storyBaselineId,
+        idempotencyKey: validationKey,
+        projectId,
+        reason: '执行故事锁定验证。',
+      }),
+    );
+    if (report?.ok !== true || report.operation !== 'narrative.runStoryValidation')
+      throw new Error(`Validation failed: ${JSON.stringify(report)}`);
+    expect(report).toMatchObject({ ok: true, result: { status: 'passing', version: 1 } });
+    const reportReplay = await service.handle(
+      createNarrativeRunStoryValidationRequest(randomUUID(), {
+        expectedCurrentValidationReportVersionId: null,
+        expectedPlotPlanVersionId: adoptedScene.result.plotPlan.plotPlanVersionId,
+        expectedStoryBaselineId: adoptedScene.result.plotPlan.storyBaseline.storyBaselineId,
+        idempotencyKey: validationKey,
+        projectId,
+        reason: '执行故事锁定验证。',
+      }),
+    );
+    expect(reportReplay).toMatchObject({
+      ok: true,
+      result: { validationReportVersionId: report.result.validationReportVersionId },
+    });
+    const validationWorkflow = await getWorkflow(service, projectId);
+    expect(
+      validationWorkflow.stages.find(({ stageId }) => stageId === 'validation')?.readiness,
+    ).toBe('ready');
+    const validationCompleted = await service.handle(
+      createNarrativeCompleteStoryWorkflowStageRequest(randomUUID(), {
+        expectedWorkflowVersion: validationWorkflow.version,
+        idempotencyKey: randomUUID(),
+        projectId,
+        reason: '确认验证报告中的软诊断。',
+        stageId: 'validation',
+      }),
+    );
+    if (
+      validationCompleted?.ok !== true ||
+      validationCompleted.operation !== 'narrative.completeStoryDevelopmentStage'
+    )
+      throw new Error('Validation completion failed.');
+    const handoffActivated = await service.handle(
+      createNarrativeActivateStoryWorkflowStageRequest(randomUUID(), {
+        expectedWorkflowVersion: validationCompleted.result.version,
+        idempotencyKey: randomUUID(),
+        projectId,
+        stageId: 'script_handoff',
+      }),
+    );
+    if (handoffActivated?.ok !== true) throw new Error('Handoff activation failed.');
+    const handoff = await service.handle(
+      createNarrativeCreateScriptHandoffRequest(randomUUID(), {
+        expectedCurrentScriptHandoffVersionId: null,
+        expectedPlotPlanVersionId: adoptedScene.result.plotPlan.plotPlanVersionId,
+        expectedStoryBaselineId: adoptedScene.result.plotPlan.storyBaseline.storyBaselineId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        reason: '冻结输入并交给剧本工作台。',
+        validationReportVersionId: report.result.validationReportVersionId,
+      }),
+    );
+    expect(handoff).toMatchObject({ ok: true, result: { status: 'ready', version: 1 } });
+    const finalization = await service.handle(
+      createNarrativeGetStoryFinalizationWorkspaceRequest(randomUUID(), projectId),
+    );
+    expect(finalization).toMatchObject({
+      ok: true,
+      result: { handoffIsCurrent: true, reportIsCurrent: true },
+    });
+    const handoffWorkflow = await getWorkflow(service, projectId);
+    const workflowCompleted = await service.handle(
+      createNarrativeCompleteStoryWorkflowStageRequest(randomUUID(), {
+        expectedWorkflowVersion: handoffWorkflow.version,
+        idempotencyKey: randomUUID(),
+        projectId,
+        reason: '确认剧本交接。',
+        stageId: 'script_handoff',
+      }),
+    );
+    expect(workflowCompleted).toMatchObject({
+      ok: true,
+      result: { progress: { completed: 8, stale: 0, total: 8 }, status: 'complete' },
+    });
     await service.close();
   });
 });
