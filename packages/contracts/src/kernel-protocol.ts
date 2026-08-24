@@ -194,6 +194,14 @@ import {
   narrativeStartStoryPlotStageAgentRunResponseSchema,
 } from './story-plot-stage-agent';
 import {
+  narrativeCreateScriptHandoffRequestSchema,
+  narrativeCreateScriptHandoffResponseSchema,
+  narrativeGetStoryFinalizationWorkspaceRequestSchema,
+  narrativeGetStoryFinalizationWorkspaceResponseSchema,
+  narrativeRunStoryValidationRequestSchema,
+  narrativeRunStoryValidationResponseSchema,
+} from './story-finalization';
+import {
   narrativeActivateStoryWorkflowStageRequestSchema,
   narrativeActivateStoryWorkflowStageResponseSchema,
   narrativeCompleteStoryWorkflowStageRequestSchema,
@@ -290,6 +298,9 @@ export const kernelRequestSchema = z.union([
   narrativeCancelStoryPlotStageAgentRunRequestSchema,
   narrativeAdoptStoryPlotStageAgentCandidateRequestSchema,
   narrativeRejectStoryPlotStageAgentCandidateRequestSchema,
+  narrativeRunStoryValidationRequestSchema,
+  narrativeGetStoryFinalizationWorkspaceRequestSchema,
+  narrativeCreateScriptHandoffRequestSchema,
   creativeClassificationGetSnapshotRequestSchema,
   narrativeSetClassificationRequestSchema,
   productionSetVisualClassificationRequestSchema,
@@ -388,6 +399,9 @@ export const kernelResponseSchema = z.union([
   narrativeCancelStoryPlotStageAgentRunResponseSchema,
   narrativeAdoptStoryPlotStageAgentCandidateResponseSchema,
   narrativeRejectStoryPlotStageAgentCandidateResponseSchema,
+  narrativeRunStoryValidationResponseSchema,
+  narrativeGetStoryFinalizationWorkspaceResponseSchema,
+  narrativeCreateScriptHandoffResponseSchema,
   creativeClassificationGetSnapshotResponseSchema,
   narrativeSetClassificationResponseSchema,
   productionSetVisualClassificationResponseSchema,

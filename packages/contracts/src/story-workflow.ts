@@ -56,6 +56,8 @@ export const storyWorkflowOutputRefSchema = z
       'story_design_version',
       'structured_script_version',
       'target_canon',
+      'validation_report_version',
+      'script_handoff_version',
     ]),
     refId: z.string().trim().min(1).max(160),
   })
