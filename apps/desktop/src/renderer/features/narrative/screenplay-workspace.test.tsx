@@ -223,7 +223,7 @@ describe('ScreenplayWorkspace', () => {
 
     expect(await screen.findByRole('heading', { name: '还没有结构化剧本' })).toBeTruthy();
     expect(screen.getByText('尚无场景')).toBeTruthy();
-    expect(screen.getByText('创作 Agent 尚未接入')).toBeTruthy();
+    expect(screen.getByText('等待明确的 Script Handoff')).toBeTruthy();
     expect(screen.queryByText(structuredScriptVersionId)).toBeNull();
   });
 
@@ -246,6 +246,27 @@ function installBridge(nextCollection: StructuredScriptCollection) {
     .fn()
     .mockResolvedValue(nextCollection.state === 'empty' ? null : { projectId });
   const analyzeStructuredScript = vi.fn().mockResolvedValue(analysis);
+  const getStoryFinalizationWorkspace = vi.fn().mockResolvedValue({
+    currentHandoff: {
+      contentHash: 'b'.repeat(64),
+      createdAt,
+      ontologyReleaseId: 'core:narrative:v1',
+      plotPlanVersionId,
+      projectId,
+      reason: '交接。',
+      scriptHandoffId: id(26),
+      scriptHandoffVersionId: id(27),
+      status: 'ready',
+      storyBaselineId: script.storyBaseline.storyBaselineId,
+      targetCanonScopeId: script.canonScopeId,
+      validationReportVersionId: id(28),
+      version: 1,
+    },
+    currentReport: null,
+    handoffIsCurrent: true,
+    projectId,
+    reportIsCurrent: true,
+  });
   const getWorldState = vi.fn().mockResolvedValue({
     assertions: [],
     baseline: script.storyBaseline,
@@ -284,12 +305,19 @@ function installBridge(nextCollection: StructuredScriptCollection) {
         analyzeStructuredScript,
         getOverview,
         getStructuredScript,
+        getStoryFinalizationWorkspace,
         getWorldState,
       },
     },
   });
 
-  return { analyzeStructuredScript, getOverview, getStructuredScript, getWorldState };
+  return {
+    analyzeStructuredScript,
+    getOverview,
+    getStoryFinalizationWorkspace,
+    getStructuredScript,
+    getWorldState,
+  };
 }
 
 function id(value: number): string {

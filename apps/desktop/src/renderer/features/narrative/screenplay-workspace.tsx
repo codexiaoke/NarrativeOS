@@ -10,6 +10,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import type {
+  StoryFinalizationWorkspace,
   StructuredScriptAnalysis,
   StructuredScriptCollection,
   StructuredScriptVersion,
@@ -47,12 +48,14 @@ export function ScreenplayWorkspace({ projectId }: ScreenplayWorkspaceProps) {
   const [assistantTab, setAssistantTab] = useState<AssistantTab>('ai');
   const [analysis, setAnalysis] = useState<StructuredScriptAnalysis | null>(null);
   const [analysisPhase, setAnalysisPhase] = useState<'error' | 'idle' | 'working'>('idle');
+  const [finalization, setFinalization] = useState<StoryFinalizationWorkspace | null>(null);
 
   const load = useCallback(async (): Promise<void> => {
     setPhase('loading');
     setAnalysis(null);
     setAnalysisPhase('idle');
     setSpeakerNames(new Map());
+    setFinalization(null);
 
     try {
       const overview = await window.narrativeOS.narrative.getOverview(projectId);
@@ -62,6 +65,10 @@ export function ScreenplayWorkspace({ projectId }: ScreenplayWorkspaceProps) {
         setPhase('ready');
         return;
       }
+
+      const nextFinalization =
+        await window.narrativeOS.narrative.getStoryFinalizationWorkspace(projectId);
+      setFinalization(nextFinalization);
 
       const nextCollection = await window.narrativeOS.narrative.getStructuredScript({
         narrativeRealizationId: null,
@@ -167,7 +174,9 @@ export function ScreenplayWorkspace({ projectId }: ScreenplayWorkspaceProps) {
             {phase === 'error'
               ? '可以重新加载'
               : script === null
-                ? '等待剧情计划'
+                ? finalization?.handoffIsCurrent
+                  ? `交接 v${finalization.currentHandoff?.version ?? '—'} 已锁定 · 等待生成剧本`
+                  : '等待故事工作台完成剧本交接'
                 : `草稿 v${script.version} · 已保存`}
           </small>
         </div>
@@ -312,7 +321,7 @@ export function ScreenplayWorkspace({ projectId }: ScreenplayWorkspaceProps) {
             ))}
           </div>
           <div className="screenplay-assistant__content">
-            {assistantTab === 'ai' ? <AiAssistantState /> : null}
+            {assistantTab === 'ai' ? <AiAssistantState finalization={finalization} /> : null}
             {assistantTab === 'diagnostics' ? (
               <DiagnosticsState
                 analysis={analysis}
@@ -341,14 +350,31 @@ export function ScreenplayWorkspace({ projectId }: ScreenplayWorkspaceProps) {
   );
 }
 
-function AiAssistantState() {
+function AiAssistantState({
+  finalization,
+}: {
+  readonly finalization: StoryFinalizationWorkspace | null;
+}) {
+  if (finalization?.handoffIsCurrent !== true || finalization.currentHandoff === null) {
+    return (
+      <div className="screenplay-assistant-state">
+        <span className="screenplay-assistant-state__icon">
+          <Bot aria-hidden="true" size={20} />
+        </span>
+        <strong>等待明确的 Script Handoff</strong>
+        <p>请先在故事工作台完成验证锁定和剧本交接；剧本 Agent 不会自行读取未锁定的“当前故事”。</p>
+      </div>
+    );
+  }
   return (
     <div className="screenplay-assistant-state">
       <span className="screenplay-assistant-state__icon">
         <Bot aria-hidden="true" size={20} />
       </span>
-      <strong>创作 Agent 尚未接入</strong>
-      <p>未来可基于 Story Bible、剧情计划和当前场景提供续写、对白改写与冲突增强建议。</p>
+      <strong>Script Handoff v{finalization.currentHandoff.version} 已锁定</strong>
+      <p>
+        剧本 Agent 将只读取该交接绑定的 StoryBaseline、PlotPlan 和验证报告；当前尚未接入生成执行。
+      </p>
       <div className="screenplay-ai-actions" aria-label="规划中的 AI 能力">
         {['续写当前场景', '优化选中对白', '检查人物认知', '压缩场景时长'].map((label) => (
           <button disabled key={label} type="button">
