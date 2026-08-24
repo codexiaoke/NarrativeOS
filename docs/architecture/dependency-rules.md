@@ -14,7 +14,7 @@ Infrastructure adapters -> Domain/Application owned ports
 Domain -> shared value types only
 ```
 
-外层可以依赖内层公开契约；内层不能依赖外层框架。领域代码不得依赖 Electron、React、SQLite、Kysely、LangGraph、AI SDK、ComfyUI、DSH、MCP 或具体 Provider。
+外层可以依赖内层公开契约；内层不能依赖外层框架。领域代码不得依赖 Electron、React、SQLite、Kysely、Pi Agent Core、AI SDK、ComfyUI、DSH、MCP 或具体 Provider。
 
 ## 2. 当前包依赖
 

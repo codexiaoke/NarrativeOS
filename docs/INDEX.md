@@ -80,7 +80,7 @@ ADR 的状态是技术决策是否生效的唯一依据。普通规范如无单�
 - `docs/adr/0005-local-storage-topology-and-artifact-store.md`：本地数据库和 Artifact Store；
 - `docs/adr/0006-temporal-narrative-graph-and-versioned-ontology.md`：时态知识图谱和本体；
 - `docs/adr/0007-database-prompt-library-and-context-compiler.md`：Prompt Library 和 Context Compiler；
-- `docs/adr/0008-isolated-agent-host-langgraph-and-tool-gateway.md`：Agent Host、LangGraph 和 Tool Gateway；
+- `docs/adr/0008-isolated-agent-host-pi-agent-core-and-tool-gateway.md`：隔离 Agent Host、Pi Agent Core Adapter 和 Kernel Tool Gateway；
 - `docs/adr/0009-durable-operations-and-external-execution.md`：耐久任务与外部执行；
 - `docs/adr/0010-format-neutral-narrative-core.md`：格式中立叙事核心、来源/目标正典和实现层；
 - `docs/adr/0011-epistemic-memory-and-local-hybrid-retrieval.md`：角色认知记忆和本地混合检索；

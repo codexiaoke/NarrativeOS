@@ -30,7 +30,7 @@ NarrativeOS Workspace
 | 不可变内容 | 图片、视频、CompiledPrompt、ContextSnapshot、大日志 | Artifact Store 内容哈希 + DB 引用 |
 | 外部镜像 | Provider Job 状态、远端 ID、费用 | DB 保存最后观测与对账信息，不冒充外部权威 |
 | 派生投影 | FTS、Graph Projection、Embedding、缩略图 | 带 source version，可删除并重建 |
-| 运行时状态 | React Store、LangGraph Checkpoint、Worker 心跳 | 有界保留，可恢复/对账，不作为业务真源 |
+| 运行时状态 | React Store、Pi Agent 消息/流式状态、Worker 心跳 | 有界保留，可重建/对账，不作为业务真源 |
 | 凭据 | API Key、OAuth Token | OS Keychain；DB 仅保存 CredentialRef 与非敏感元数据 |
 | 临时数据 | 上传分片、下载中间文件、未校验输出 | Staging + TTL + 启动清理/恢复 |
 

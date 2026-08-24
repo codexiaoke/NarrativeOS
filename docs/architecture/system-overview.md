@@ -18,7 +18,7 @@ NarrativeOS 采用“安全桌面壳 + 独立 Production Kernel + 隔离 AI/执�
        ┌───────┴────────┬──────────────────┐
        ▼                ▼                  ▼
 Production Kernel   Agent Host       Workers / Sidecars
-Command/Query Bus   LangGraph 可选    ComfyUI / FFmpeg / DSH
+Command/Query Bus   Pi Agent Core    ComfyUI / FFmpeg / DSH
 领域模块与事务       Context 消费      本地模型 / Provider Adapter
 Tool Gateway         Tool 请求         外部任务执行
 Durable Operations
@@ -38,7 +38,7 @@ Durable Operations
 | Preload | 暴露具名白名单、校验 IPC 参数/结果、管理订阅 | 领域规则、通用 `invoke`、路径/Token 泄漏 |
 | Main | 窗口和协议、安全策略、系统集成、进程监督、凭据代理、受控路由 | 持久化和领域决策、长任务业务状态机 |
 | Production Kernel | Command/Query、领域规则、事务、持久化、权限、审计、Tool Gateway、耐久任务 | Electron/React、直接依赖具体 AI 或执行 Provider |
-| Agent Host | 模型调用、LangGraph/Simple Runtime、上下文消费、Tool 请求 | 直接访问项目 DB/文件/Keychain、正式业务写入 |
+| Agent Host | Pi Agent Core/Simple Runtime、模型调用、锁定上下文消费、Tool 请求 | 直接访问项目 DB/文件/Keychain、通用编码工具、正式业务写入 |
 | Worker/Sidecar | GPU/CPU 重任务、第三方运行时、外部执行和进度报告 | 成为项目任务真源、绕过 Kernel 采用结果 |
 | DSH/插件 | 受限控制面或扩展入口 | 自有领域逻辑、永久权限、直连数据库 |
 
@@ -131,7 +131,7 @@ Durable Operations
 - `../adr/0005-local-storage-topology-and-artifact-store.md`
 - `../adr/0006-temporal-narrative-graph-and-versioned-ontology.md`
 - `../adr/0007-database-prompt-library-and-context-compiler.md`
-- `../adr/0008-isolated-agent-host-langgraph-and-tool-gateway.md`
+- `../adr/0008-isolated-agent-host-pi-agent-core-and-tool-gateway.md`
 - `../adr/0009-durable-operations-and-external-execution.md`
 - `../adr/0010-format-neutral-narrative-core.md`
 - `../adr/0011-epistemic-memory-and-local-hybrid-retrieval.md`

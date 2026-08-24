@@ -46,7 +46,7 @@ Agent/插件信封还必须携带短期 Capability 标识和 Run/Session 关联�
 - 时间传 ISO 8601，二进制传 Artifact 引用或受控流标识。
 - 大结果使用分页、游标或 Artifact，不通过单次 IPC 传输全部数据。
 - 可选字段的缺省和空值语义必须在契约中说明。
-- 第三方 SDK、ORM、LangGraph State、数据库 Row 和绝对路径必须在 Adapter 内转换，不进入公共契约。
+- 第三方 SDK、ORM、Pi Agent 消息/状态、数据库 Row 和绝对路径必须在 Adapter 内转换，不进入公共契约。
 
 ## 5. Command 语义
 

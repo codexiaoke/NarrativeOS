@@ -51,10 +51,10 @@ Renderer
 1. 用户或系统创建 `AgentRun`，锁定 AgentPreset、Skill、模型、预算和目标；
 2. Kernel Context Compiler 按权限、故事时间、页面选择和 Token 预算生成 `ContextSnapshot`；
 3. Main 确认 Agent Host 健康并传递短期 Capability，不传数据库连接和任意路径；
-4. LangGraphRuntime 或 SimpleModelRuntime 执行，并把每次 Tool 请求发送给 Kernel Tool Gateway；
+4. PiAgentRuntimeAdapter 或 SimpleModelRuntime 执行，并把每次 Tool 请求发送给 Kernel Tool Gateway；Pi 只运行当前 Kernel Workflow 节点允许的模型/工具循环；
 5. QueryTool 返回受限证据；ProposalTool 保存候选；CommandTool/JobTool 经过权限、审批、幂等和领域规则；
-6. Kernel 保存 ToolInvocation、审批和正式结果；Agent Host 保存受控 Checkpoint；
-7. 中断、用户输入或进程退出后从正式 Run 与 Checkpoint 对账恢复；
+6. Kernel 保存 Turn、ToolInvocation、审批和正式结果；Agent Host 的 Pi 消息与流式状态仅作有界运行时缓存；
+7. 中断、用户输入或进程退出后，从正式 Run、未完成 Workflow 节点和锁定 Snapshot 重建运行时；无法恢复时显式中断或失败；
 8. Agent 结束只完成 Run，不隐式采用候选，也不自动取消已提交 Operation。
 
 ### 4.1 生成、修订与采用

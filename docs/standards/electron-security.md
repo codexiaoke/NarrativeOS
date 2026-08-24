@@ -8,7 +8,7 @@
 | Preload | 受控边界 | 暴露最小白名单 API、校验参数 |
 | Electron Main | 可信桌面外壳 | 窗口、系统集成、协议、进程监督 |
 | Production Kernel | 可信业务核心 | 领域规则、事务、持久化、任务 |
-| Agent Host | 隔离的半可信执行面 | 模型调用、LangGraph/Simple Runtime、受控 Tool 请求 |
+| Agent Host | 隔离的半可信执行面 | Pi Agent Core/Simple Runtime、模型调用、受控 Tool 请求 |
 | Worker/Provider Adapter | 受限执行面 | GPU/CPU 重任务、外部执行、进度和候选输出 |
 | DSH | 半可信控制面 | 通过领域工具查询、提案和提交 |
 | 插件/ComfyUI 节点 | 默认不可信 | 按声明权限和隔离策略执行 |
@@ -61,6 +61,7 @@
 ## 7. Agent、Tool 与凭据
 
 - Agent Host 不得直接打开项目 SQLite、Artifact Store、任意路径或 Keychain。
+- Agent Host 不得注册任何 Pi 包或宿主提供的 read/write/edit/bash 或其他通用文件、Shell、网络代理工具；运行时工具默认为空，只能由 Kernel Workflow 节点和短期 Capability 显式授予。
 - 所有业务 Tool 进入 Kernel Tool Gateway，并按 Query、Proposal、Command、Job 分类。
 - Tool 契约声明 Schema、版本、权限、数据分类、风险、幂等、审批、超时和大小限制。
 - Capability 至少约束用户、Workspace、Project、Run、Tool、对象范围、到期时间和审批。
