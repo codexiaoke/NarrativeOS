@@ -13,7 +13,7 @@ const id = (): string => `42000000-0000-4000-8000-${(++sequence).toString().padS
 const now = '2026-08-24T00:00:00.000Z';
 
 describe('Storyboard Continuity, Animatic and Release contracts', () => {
-  it('creates a strict Protocol v17 continuity evaluation request', () => {
+  it('creates a strict Protocol v18 continuity evaluation request', () => {
     const request = createProductionEvaluateStoryboardContinuityRequest(id(), {
       expectedCurrentReportVersionId: null,
       idempotencyKey: id(),
@@ -21,7 +21,7 @@ describe('Storyboard Continuity, Animatic and Release contracts', () => {
       reason: '评估正式分镜的预生成连续性。',
       scriptSceneId: id(),
     });
-    expect(request.protocolVersion).toBe(17);
+    expect(request.protocolVersion).toBe(18);
     expect(() =>
       productionRecordContinuityDeviationRequestSchema.parse({
         operation: 'production.recordContinuityDeviation',

@@ -169,6 +169,7 @@ export function dropStoryboardPanelsSchema(database: Database.Database): void {
 }
 
 export function dropStoryboardReleaseSchema(database: Database.Database): void {
+  dropContinuousDialogueSchema(database);
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'production_storyboard_continuity_reports'",
