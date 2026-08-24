@@ -21,6 +21,7 @@ import { STORYBOARD_PANELS_MIGRATION_SQL } from './storyboard-panels-migration';
 import { STORYBOARD_RELEASE_MIGRATION_SQL } from './storyboard-release-migration';
 import { CONTINUOUS_DIALOGUE_MIGRATION_SQL } from './continuous-dialogue-migration';
 import { WORKFLOW_CATALOG_MIGRATION_SQL } from './workflow-catalog-migration';
+import { STORYBOARD_ANIMATIC_OCCURRENCE_TRANSITIONS_MIGRATION_SQL } from './storyboard-animatic-occurrence-transitions-migration';
 
 interface SqlMigration {
   readonly id: string;
@@ -1198,6 +1199,10 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0022_project_workflow_catalog',
     sql: WORKFLOW_CATALOG_MIGRATION_SQL,
   },
+  {
+    id: '0023_project_storyboard_animatic_occurrence_transitions',
+    sql: STORYBOARD_ANIMATIC_OCCURRENCE_TRANSITIONS_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -1228,6 +1233,8 @@ export const PROJECT_STORYBOARD_PANELS_MIGRATION_ID = '0019_project_storyboard_p
 export const PROJECT_STORYBOARD_RELEASE_MIGRATION_ID = '0020_project_storyboard_continuity_release';
 export const PROJECT_CONTINUOUS_DIALOGUE_MIGRATION_ID = '0021_project_continuous_dialogue';
 export const PROJECT_WORKFLOW_CATALOG_MIGRATION_ID = '0022_project_workflow_catalog';
+export const PROJECT_STORYBOARD_ANIMATIC_OCCURRENCE_TRANSITIONS_MIGRATION_ID =
+  '0023_project_storyboard_animatic_occurrence_transitions';
 
 export function migrateWorkspaceDatabase(database: Database.Database): void {
   applyMigrations(database, WORKSPACE_MIGRATIONS);
@@ -1276,7 +1283,10 @@ function applyMigrations(database: Database.Database, migrations: readonly SqlMi
     const existing = findMigration.get(migration.id) as { readonly checksum: string } | undefined;
 
     if (existing !== undefined) {
-      if (existing.checksum !== checksum) {
+      if (
+        existing.checksum !== checksum &&
+        !isAcceptedStoryboardReleaseMigrationLineage(database, migration.id, existing.checksum)
+      ) {
         throw new Error(`Migration checksum mismatch for ${migration.id}.`);
       }
 
@@ -1288,6 +1298,47 @@ function applyMigrations(database: Database.Database, migrations: readonly SqlMi
       recordMigration.run(migration.id, checksum, new Date().toISOString());
     })();
   }
+}
+
+function isAcceptedStoryboardReleaseMigrationLineage(
+  database: Database.Database,
+  migrationId: string,
+  checksum: string,
+): boolean {
+  if (migrationId !== PROJECT_STORYBOARD_RELEASE_MIGRATION_ID) {
+    return false;
+  }
+
+  const requiredTables = [
+    'production_storyboard_continuity_reports',
+    'production_storyboard_animatic_clips',
+    'production_storyboard_animatic_cues',
+    'production_storyboard_releases',
+  ];
+  if (!requiredTables.every((tableName) => hasTable(database, tableName))) {
+    return false;
+  }
+
+  const hasOccurrenceTransitions = hasTable(
+    database,
+    'production_storyboard_animatic_occurrence_transitions',
+  );
+  // Both exact checksums reached local research projects before v20 was frozen. Keep the
+  // recorded checksum untouched and accept only the schema shape paired with that lineage.
+  return (
+    (checksum === '734175afdcec6a2dd856a7589d5a0853334c1e2ba60aa4e2ce36902ff89cec6d' &&
+      !hasOccurrenceTransitions) ||
+    (checksum === 'e3fe38675ac9e3f3546f8da4e16d7c6c0b58f9aff454f8391c6711698dc66a43' &&
+      hasOccurrenceTransitions)
+  );
+}
+
+function hasTable(database: Database.Database, tableName: string): boolean {
+  return (
+    database
+      .prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?")
+      .get(tableName) !== undefined
+  );
 }
 
 function checksumSql(sql: string): string {

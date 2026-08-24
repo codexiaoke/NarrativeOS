@@ -188,7 +188,6 @@ export function dropStoryboardReleaseSchema(database: Database.Database): void {
     DROP TABLE production_storyboard_release_bindings;
     DROP TABLE production_storyboard_releases;
     DROP TABLE production_storyboard_animatic_cues;
-    DROP TABLE production_storyboard_animatic_occurrence_transitions;
     DROP TABLE production_storyboard_animatic_clips;
     DROP TABLE production_storyboard_animatic_timeline_versions;
     DROP TABLE production_storyboard_animatic_timelines;
@@ -243,6 +242,7 @@ export function dropDeliveryScriptReleaseSchema(database: Database.Database): vo
 
 export function dropContinuousDialogueSchema(database: Database.Database): void {
   dropWorkflowCatalogSchema(database);
+  dropStoryboardAnimaticOccurrenceTransitionsSchema(database);
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_dialogue_line_performance'",
@@ -280,6 +280,22 @@ export function dropWorkflowCatalogSchema(database: Database.Database): void {
     DROP TABLE execution_workflow_validation_reports;
     DROP TABLE execution_workflow_import_candidates;
     DELETE FROM schema_migrations WHERE migration_id = '0022_project_workflow_catalog';
+  `);
+}
+
+export function dropStoryboardAnimaticOccurrenceTransitionsSchema(
+  database: Database.Database,
+): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'production_storyboard_animatic_occurrence_transitions'",
+    )
+    .get();
+  if (present === undefined) return;
+  database.exec(`
+    DROP TABLE production_storyboard_animatic_occurrence_transitions;
+    DELETE FROM schema_migrations
+    WHERE migration_id = '0023_project_storyboard_animatic_occurrence_transitions';
   `);
 }
 

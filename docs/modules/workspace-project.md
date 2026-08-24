@@ -90,6 +90,8 @@ Workspace migration `0004_workspace_directing_knowledge_library` 保存 Library 
 
 项目迁移 `0004_project_artifact_store` 建立 Artifact 平台的内容引用、导入恢复、逻辑回收、Audit 和 Outbox 表；具体职责与二进制接纳流程见 `artifact-platform.md`。Artifact 仍是平台技术记录，不承载 Production Asset 的候选、采用或使用关系。
 
+项目迁移 `0023_project_storyboard_animatic_occurrence_transitions` 以递增方式补充 Animatic occurrence transition 表。研究阶段曾有两个 `0020_project_storyboard_continuity_release` 精确校验和进入本地项目：提交前格式版本不含该表，后续误扩展版本包含该表。Kernel 只在校验和与对应表结构同时精确匹配时接受这两个已知 lineage，保留数据库原记录，并统一通过 `0023` 收口；其他 `0020` 校验和不匹配仍拒绝启动。
+
 Workspace 和 Project 数据库在已有数据上应用新迁移前均使用 SQLite 在线备份。备份位于项目包外的 `workspace/backups/migrations/`，包含源迁移版本、一致性数据库快照、SHA-256、项目 Manifest 副本及 Artifact 哈希清单；现有备份在继续迁移前必须通过完整性校验。两类数据库各自维护 `schema_migrations` 和 SQL SHA-256 校验和；已应用迁移校验和不匹配时拒绝启动。连接启用 WAL、外键、Busy Timeout 和 `synchronous=NORMAL`。
 
 ## 6. Delivery 分类与协议

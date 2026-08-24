@@ -28,6 +28,7 @@ import {
 import { FilesystemProjectPackageStore } from './infrastructure/filesystem-project-package-store';
 import {
   dropCreativeClassificationSchema,
+  dropContinuousDialogueSchema,
   dropNarrativeOntologySchema,
   dropVisualBibleSchema,
   dropVisualClassificationSchema,
@@ -787,6 +788,151 @@ describe('Workspace/Project persistence', () => {
       ).toBeUndefined();
     } finally {
       backupDatabase.close();
+    }
+  });
+
+  it('preserves the released v20 checksum while migrating later project storage', async () => {
+    const workspaceRoot = await createTemporaryWorkspace();
+    const service = await createWorkspaceProjectService({ logger, workspaceRoot });
+    const project = await service.createProject(projectInput('历史分镜项目'));
+    await service.close();
+    const projectDatabasePath = path.join(
+      workspaceRoot,
+      'projects',
+      `${project.projectId}.nosproj`,
+      'project.sqlite',
+    );
+    const historicalDatabase = new Database(projectDatabasePath);
+    try {
+      historicalDatabase.pragma('foreign_keys = OFF');
+      dropContinuousDialogueSchema(historicalDatabase);
+      historicalDatabase
+        .prepare('UPDATE schema_migrations SET checksum = ? WHERE migration_id = ?')
+        .run(
+          '734175afdcec6a2dd856a7589d5a0853334c1e2ba60aa4e2ce36902ff89cec6d',
+          '0020_project_storyboard_continuity_release',
+        );
+      expect(
+        historicalDatabase
+          .prepare('SELECT checksum FROM schema_migrations WHERE migration_id = ?')
+          .get('0020_project_storyboard_continuity_release'),
+      ).toEqual({
+        checksum: '734175afdcec6a2dd856a7589d5a0853334c1e2ba60aa4e2ce36902ff89cec6d',
+      });
+    } finally {
+      historicalDatabase.close();
+    }
+
+    const restarted = await createWorkspaceProjectService({ logger, workspaceRoot });
+    await expect(restarted.openProject(project.projectId)).resolves.toMatchObject({
+      projectId: project.projectId,
+    });
+    await restarted.close();
+
+    const migratedDatabase = new Database(projectDatabasePath, { readonly: true });
+    try {
+      expect(
+        migratedDatabase
+          .prepare(
+            `SELECT migration_id AS migrationId FROM schema_migrations
+            WHERE migration_id IN (?, ?, ?) ORDER BY migration_id`,
+          )
+          .all(
+            '0021_project_continuous_dialogue',
+            '0022_project_workflow_catalog',
+            '0023_project_storyboard_animatic_occurrence_transitions',
+          ),
+      ).toEqual([
+        { migrationId: '0021_project_continuous_dialogue' },
+        { migrationId: '0022_project_workflow_catalog' },
+        { migrationId: '0023_project_storyboard_animatic_occurrence_transitions' },
+      ]);
+      expect(
+        migratedDatabase
+          .prepare(
+            `SELECT name FROM sqlite_master
+            WHERE type = 'table'
+              AND name = 'production_storyboard_animatic_occurrence_transitions'`,
+          )
+          .get(),
+      ).toEqual({ name: 'production_storyboard_animatic_occurrence_transitions' });
+      expect(migratedDatabase.pragma('integrity_check')).toEqual([{ integrity_check: 'ok' }]);
+      expect(migratedDatabase.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      migratedDatabase.close();
+    }
+
+    const backupManifest = JSON.parse(
+      await readFile(
+        path.join(
+          workspaceRoot,
+          'backups',
+          'migrations',
+          'projects',
+          project.projectId,
+          'before-0021_project_continuous_dialogue',
+          'backup-manifest.json',
+        ),
+        'utf8',
+      ),
+    ) as {
+      readonly beforeMigrationId: string;
+      readonly sourceDatabaseMigrations: readonly string[];
+    };
+    expect(backupManifest).toMatchObject({
+      beforeMigrationId: '0021_project_continuous_dialogue',
+      sourceDatabaseMigrations: expect.arrayContaining([
+        '0020_project_storyboard_continuity_release',
+      ]),
+    });
+  });
+
+  it('adopts the known extended v20 lineage without recreating its transition table', async () => {
+    const workspaceRoot = await createTemporaryWorkspace();
+    const service = await createWorkspaceProjectService({ logger, workspaceRoot });
+    const project = await service.createProject(projectInput('扩展分镜迁移项目'));
+    await service.close();
+    const projectDatabasePath = path.join(
+      workspaceRoot,
+      'projects',
+      `${project.projectId}.nosproj`,
+      'project.sqlite',
+    );
+    const extendedDatabase = new Database(projectDatabasePath);
+    try {
+      extendedDatabase
+        .prepare('DELETE FROM schema_migrations WHERE migration_id = ?')
+        .run('0023_project_storyboard_animatic_occurrence_transitions');
+      extendedDatabase
+        .prepare('UPDATE schema_migrations SET checksum = ? WHERE migration_id = ?')
+        .run(
+          'e3fe38675ac9e3f3546f8da4e16d7c6c0b58f9aff454f8391c6711698dc66a43',
+          '0020_project_storyboard_continuity_release',
+        );
+    } finally {
+      extendedDatabase.close();
+    }
+
+    const restarted = await createWorkspaceProjectService({ logger, workspaceRoot });
+    await expect(restarted.openProject(project.projectId)).resolves.toMatchObject({
+      projectId: project.projectId,
+    });
+    await restarted.close();
+
+    const migratedDatabase = new Database(projectDatabasePath, { readonly: true });
+    try {
+      expect(
+        migratedDatabase
+          .prepare(
+            `SELECT count(*) AS count FROM schema_migrations
+            WHERE migration_id = '0023_project_storyboard_animatic_occurrence_transitions'`,
+          )
+          .get(),
+      ).toEqual({ count: 1 });
+      expect(migratedDatabase.pragma('integrity_check')).toEqual([{ integrity_check: 'ok' }]);
+      expect(migratedDatabase.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      migratedDatabase.close();
     }
   });
 
