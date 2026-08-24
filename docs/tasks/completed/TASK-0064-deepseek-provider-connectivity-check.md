@@ -1,6 +1,6 @@
 # TASK-0064 DeepSeek Provider Connectivity Check
 
-状态：In Progress
+状态：Done
 
 ## 1. Goal
 
@@ -51,12 +51,12 @@
 
 ## 7. Acceptance criteria
 
-- [ ] 已配置且有效的 Key 返回 `ready`，并提供测试时间；
-- [ ] 未配置、无效鉴权、超时或网络错误返回稳定脱敏错误；
-- [ ] 请求只访问 `https://api.deepseek.com/models`，不发送项目或 Prompt 内容；
-- [ ] Renderer、Preload、IPC 和契约边界均运行时校验；
-- [ ] UI 测试证明结果可见且页面无法读取密钥；
-- [ ] 使用当前系统加密存储中的真实 Key 完成连接测试。
+- [x] 已配置且有效的 Key 返回 `ready`，并提供测试时间；
+- [x] 未配置、无效鉴权、超时或网络错误返回稳定脱敏错误；
+- [x] 请求只访问 `https://api.deepseek.com/models`，不发送项目或 Prompt 内容；
+- [x] Renderer、Preload、IPC 和契约边界均运行时校验；
+- [x] UI 测试证明结果可见且页面无法读取密钥；
+- [x] 使用当前系统加密存储中的真实 Key 完成连接测试。
 
 ## 8. Allowed changes
 
@@ -90,9 +90,9 @@ None。
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：待完成；
-- Commit：待完成。
+- 修改摘要：新增固定 `aiProvider.testDeepSeekConnection` IPC/Preload 能力，Main 通过 Credential Broker 临时解析 DeepSeek Key，只向官方 `/models` 发起带 10 秒超时的只读鉴权请求；设置页提供“测试连接”并只显示脱敏结果；
+- 验收映射：Service 测试覆盖成功、401/403、429/503、凭据不可用和超时；契约、Main IPC、Preload、Renderer 测试覆盖严格 Schema、具名能力、无项目载荷和无密钥/Provider Body 回显；
+- 执行的验证及结果：定向测试 5 files / 31 tests 通过；tracked Prettier、`pnpm lint`、Contracts/Desktop typecheck 通过；`pnpm test` 通过（72 files / 291 tests）；`pnpm package` 通过；通过 Electron 设置页使用当前系统加密存储中的 Key，真实调用后显示“DeepSeek 连接正常”；
+- 未执行验证和原因：本 Task 未单独执行 packaged smoke，因其不读取用户凭据且无法验证真实云 Key；最终故事工作流目标完成时统一执行 packaged smoke；
+- 已知限制：只验证官方 API 鉴权和基础网络，不检查账户余额、具体模型权限或付费生成质量；现有 `local-only` 项目仍按隐私策略禁止发送项目上下文；
+- Commit：`e03353a feat(desktop): add DeepSeek connectivity check`；文档完成提交见本任务历史。
