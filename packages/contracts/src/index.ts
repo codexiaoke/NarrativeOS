@@ -53,6 +53,7 @@ export {
   type FileGrant,
 } from './artifact';
 export * from './classification-vocabulary';
+export * from './ai-provider';
 export * from './creative-classification';
 export * from './directing-knowledge';
 export * from './directing-plans';

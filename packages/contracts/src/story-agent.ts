@@ -1,5 +1,10 @@
 import { z } from 'zod';
 
+import {
+  DEEPSEEK_API_BASE_URL,
+  DEEPSEEK_CREDENTIAL_REF,
+  DEEPSEEK_PROVIDER_ID,
+} from './ai-provider';
 import { narrativeLoglineSchema, narrativeOverviewSchema, narrativeTitleSchema } from './narrative';
 import { projectIdSchema } from './project';
 import {
@@ -45,6 +50,7 @@ export const loopbackOpenAiProviderSchema = z
   .object({
     baseUrl: z.url().max(500),
     modelId: z.string().trim().min(1).max(120),
+    providerId: z.literal('loopback_openai'),
   })
   .strict()
   .superRefine((provider, context) => {
@@ -57,6 +63,21 @@ export const loopbackOpenAiProviderSchema = z
       });
     }
   });
+
+export const deepSeekStoryAgentProviderSchema = z
+  .object({
+    baseUrl: z.literal(DEEPSEEK_API_BASE_URL),
+    credentialRef: z.literal(DEEPSEEK_CREDENTIAL_REF),
+    dataOutboundApproved: z.literal(true),
+    modelId: z.string().trim().min(1).max(120),
+    providerId: z.literal(DEEPSEEK_PROVIDER_ID),
+  })
+  .strict();
+
+export const storyAgentProviderSchema = z.discriminatedUnion('providerId', [
+  loopbackOpenAiProviderSchema,
+  deepSeekStoryAgentProviderSchema,
+]);
 
 export const storyCoreCandidateContentSchema = z
   .object({
@@ -77,6 +98,7 @@ export const storyAgentRunSchema = z
     createdAt: z.iso.datetime(),
     errorCode: z.string().min(1).max(80).nullable(),
     modelId: z.string().min(1).max(120),
+    providerId: z.enum(['deepseek', 'loopback_openai']),
     promptTemplateVersionId: z.string().min(1).max(120),
     runId: z.uuid(),
     status: storyAgentRunStatusSchema,
@@ -140,7 +162,7 @@ export const narrativeStartStoryAgentRunRequestSchema = requestSchema(
     idempotencyKey: idempotencyKeySchema,
     instruction: z.string().trim().min(1).max(4_000),
     projectId: projectIdSchema,
-    provider: loopbackOpenAiProviderSchema,
+    provider: storyAgentProviderSchema,
   },
 );
 export const narrativeGetStoryAgentWorkspaceRequestSchema = requestSchema(
@@ -182,6 +204,8 @@ export const narrativeRejectStoryAgentCandidateResponseSchema = responseSchema(
 );
 
 export type LoopbackOpenAiProvider = z.infer<typeof loopbackOpenAiProviderSchema>;
+export type DeepSeekStoryAgentProvider = z.infer<typeof deepSeekStoryAgentProviderSchema>;
+export type StoryAgentProvider = z.infer<typeof storyAgentProviderSchema>;
 export type StoryAgentCandidate = z.infer<typeof storyAgentCandidateSchema>;
 export type StoryAgentRun = z.infer<typeof storyAgentRunSchema>;
 export type StoryAgentWorkspace = z.infer<typeof storyAgentWorkspaceSchema>;
