@@ -54,7 +54,7 @@
 
 ### M4：音频、粗剪与交付
 
-18. TASK-0047：连续对白语义、ScriptPerformanceBeat 与 DialogueFlow；
+18. TASK-0047：连续对白语义、ScriptPerformanceBeat 与 DialogueFlow（已完成）；
 19. TASK-0053：Storyboard DialogueFlow Coverage 与 Scratch Timing 编译；
 20. TASK-0054：DialoguePerformancePlan、VoiceProfile 与发音计划；
 21. TASK-0055：VoiceTake Candidate、QA、显式采用与 AudioRelease；

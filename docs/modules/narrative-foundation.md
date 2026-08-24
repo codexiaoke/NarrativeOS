@@ -2,9 +2,9 @@
 
 状态：Accepted
 
-本页记录 ADR-0006、ADR-0010 与 ADR-0011 的 Narrative 基础纵向切片。当前实现建立故事身份、正典范围、不可变版本血缘、项目锁定的内置 Ontology Release，以及 Target Canon 下可写、双时间、可追溯的 Story Graph、角色一阶认知、观众披露、独立发布的 PlotPlanVersion 和锁定剧情契约的 StructuredScriptVersion；不进行正文解析、AI 事实提取、向量检索或自动采用。
+本页记录 ADR-0006、ADR-0010、ADR-0011 与 ADR-0018 的 Narrative 基础纵向切片。当前实现建立故事身份、正典范围、不可变版本血缘、项目锁定的内置 Ontology Release，以及 Target Canon 下可写、双时间、可追溯的 Story Graph、角色一阶认知、观众披露、独立发布的 PlotPlanVersion、锁定剧情契约的 StructuredScriptVersion 和可从明确 ScriptRelease 重建的 DialogueFlowSnapshot；不进行正文解析、AI 事实提取、向量检索或自动采用。
 
-当前运行时的 Structured Script 只实现 ActionBlock 与基础 DialogueLine：说话者、文本、语言、情绪/表达意图、`isVoiceOver` 和目标毫秒时长。ADR-0018 已接受 DialogueInteraction、continuation、ScriptPerformanceBeat 和可扩展声音呈现意图，但这些字段、校验、迁移、工作台与 DialogueFlow Query 尚未实现；不得从本页把未来设计误读为当前可运行能力。
+当前 Protocol v18 的 Structured Script 已实现 ActionBlock、连续发声单元 DialogueLine、DialogueInteraction 与 ScriptPerformanceBeat。DialogueLine 保存 continuation 和受控 presentation intent，旧 `isVoiceOver` 只作为严格兼容投影；Action、Dialogue 与 PerformanceBeat 共享 Beat 内 element order。普通轮流接话仍只由顺序表达，只有 overlap、same-start、interruption 和 chorus 等非默认关系才创建 Interaction。DialogueFlowSnapshot 是从明确 ScriptRelease 锁定版本确定性重建的只读投影，没有独立写入口或 current。
 
 ## 1. 当前职责
 
@@ -26,9 +26,9 @@
 - 认知与披露状态分别锁定 Canon、Branch、RealityFrame、Evidence、受控 cause/source 和 supersession；查询缺失状态时返回未记录，不从世界事实、角色状态或观众状态互相推导；
 - 发布项目唯一 PlotPlan 的不可变版本，以稳定 PlotThread、DramaticObligation、Arc/Scene/Beat/Disclosure/Climax Contract 表达作者计划；发布锁定 StoryBaseline 和叙事坐标，但不推进或改写事实、认知和披露；
 - PlotPlan 运行时强制唯一主线、内部引用、Beat 连续顺序、义务生命周期、required/forbidden 互斥、高潮选择/代价和认知/披露前置；按话语序位确定性诊断义务 pending/due/overdue/resolved；
-- 保存 screenplay NarrativeRealization 的不可变 StructuredScriptVersion，以稳定 ScriptScene、ScriptBeat、ActionBlock 和 DialogueLine 实现明确 Scene/Beat Contract；版本锁定 PlotPlanVersion 及其 StoryBaseline/Canon/Branch/RealityFrame；
+- 保存 screenplay NarrativeRealization 的不可变 StructuredScriptVersion，以稳定 ScriptScene、ScriptBeat、ActionBlock、DialogueLine、DialogueInteraction 和 ScriptPerformanceBeat 实现明确 Scene/Beat Contract；版本锁定 PlotPlanVersion 及其 StoryBaseline/Canon/Branch/RealityFrame；
 - Structured Script 校验父子关系、连续顺序、说话者、Event/Proposition 坐标和披露授权；部分草稿只产生稳定诊断，不把文本、对白或 Contract requirement 写入 Story Truth、认知或披露；
-- 把诊断为零且锁定当前 Plot/Story/分类/Ontology 的 StructuredScriptVersion 发布为不可变 `ScriptRelease`，保存所有结构成员版本、六类明确上游依赖、粒度 ChangeSet 和 Delivery Brief replacement ImpactAssessment；
+- 把诊断为零且锁定当前 Plot/Story/分类/Ontology 的 StructuredScriptVersion 发布为不可变 `ScriptRelease` v2，保存所有基础结构成员版本、PerformanceBeat/Interaction 版本、DialogueFlow hash/rule version、六类明确上游依赖、粒度 ChangeSet 和 Delivery Brief replacement ImpactAssessment；
 - 为每个写命令保存幂等意图，并在同一 SQLite 短事务写正式状态、Audit 与 Outbox。
 
 改编项目当前不能登记目标实现，因为 `AdaptationPlanVersion` 尚未进入实现范围。来源文档不会自动成为 Target Canon，也不会自动生成角色、事实、章节或情节。锁定的 SourceDocumentVersion 可以作为 Target `adaptation_decision` 的证据，但 `source_explicit` 不得借此写入 Target Canon；Source Canon 的手工图谱编辑将在来源解析/采用切片中开放。
@@ -43,6 +43,7 @@ Renderer 故事与剧本页面
              getCharacterKnowledgeAt/getAudienceDisclosureAt
              publishPlotPlanVersion/getPlotPlan/analyzePlotPlanAt
              saveStructuredScriptVersion/getStructuredScript/analyzeStructuredScript
+             getDialogueFlowSnapshot(scriptReleaseId, scriptSceneId?)
              publishScriptRelease/getScriptReleases/revokeScriptRelease/assessScriptReleaseImpact
   -> Main 具名 IPC
   -> Production Kernel Command/Query Bus
@@ -52,7 +53,8 @@ Renderer 故事与剧本页面
   -> TemporalNarrativeGraphService -> Project DB（规范事实与基线成员关系）
   -> NarrativeCognitionService -> Project DB（命题、角色认知与观众披露）
   -> NarrativePlotService -> Project DB（作者剧情计划 Release 与确定性诊断）
-  -> StructuredScriptService -> Project DB（类型化剧本草稿版本与实现诊断）
+  -> StructuredScriptService/ScriptReleaseService
+     -> Project DB（连续对白草稿、发布锁与只读 DialogueFlow）
   -> ScriptReleaseService
      -> Workspace & Project 公开 DeliveryBriefService（不跨上下文 SQL）
      -> Project DB（剧本发布、依赖、ChangeSet 与影响评估）
@@ -123,17 +125,19 @@ Contract 内有界复合值以经严格公共 Schema 和领域校验的 JSON 存
 - `narrative_script_change_sets` 与 `narrative_script_commands/audit_log/outbox`：保存版本血缘、幂等意图和同事务事件，日志载荷只含 ID、版本和计数，不含剧本文本；
 - 复合外键约束父子和版本归属；跨表 element order、Contract 映射、Story 引用与披露权限由同事务领域校验补充，公共边界不接受自由 JSON、路径或 SQL。
 
-StructuredScriptVersion 保持 `draft`，可以不完整；`analyzeStructuredScript` 确定性报告未实现 Scene/Beat/allowed reveal 和空 Beat。它不是 ScriptRelease，也不会执行 Plot 中的 StateDelta requirement；发布门禁和下游 stale 传播由 TASK-0035 建立。
+StructuredScriptVersion 保持 `draft`，可以不完整；`analyzeStructuredScript` 确定性报告未实现 Scene/Beat/allowed reveal、空 Beat，以及缺少明确关系的疑似打断、无法解释的 continuation、缺 Action 的反应/长静默。软诊断不创建关系或改写台词。StructuredScriptVersion 不是 ScriptRelease，也不会执行 Plot 中的 StateDelta requirement。
 
-迁移 `0013_project_delivery_script_release` 的 Narrative 部分新增：
+迁移 `0013_project_delivery_script_release` 与追加迁移 `0021_project_continuous_dialogue` 的 Narrative 部分新增：
 
 - `narrative_script_releases/bindings/members`：保存不可变发布 envelope、当前指针以及 Scene/Beat/Action/DialogueLine 稳定成员版本；
+- `narrative_dialogue_line_performance`、`narrative_dialogue_interactions`、`narrative_script_performance_beats/*`：追加保存 presentation/continuation、非默认对白关系和表演节拍；
+- `narrative_script_release_dialogue_flow_locks/flow_members`：为 ScriptRelease v2 保存 Flow rule/hash 及 PerformanceBeat/Interaction 明确版本；旧 v1 Release 不补锁、不重算 manifest；
 - `narrative_script_release_dependencies` 及字段/成员 selector 表：保存 Delivery Brief、Target Classification、Ontology、StoryBaseline、PlotPlan 和 StructuredScript 的实际明确版本依赖；
 - `narrative_script_release_change_sets/items/fields/kinds`：保存相对前一 Script Release 的类型化差异，单句对白只命中其稳定 ID、字段和 semantic/audio/timing 类别；
 - `narrative_script_release_impact_assessments/items/evidence`：保存候选 Delivery Brief 的确定性兼容结论和 `current/stale/blocked/unknown` freshness 历史；
 - Command receipt、Audit 与 Outbox：发布、撤销和影响评估的幂等回执与同事务事件，不记录剧本文本。
 
-Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项目权利为 `original/authorized`、Target Classification 已确认，并且 Ontology、StoryBaseline、PlotPlan、StructuredScript 都是同一目标坐标的当前版本且剧本诊断为零。新发布只 supersede 旧 current；revoke 保留 manifest 和历史读取。影响评估不改写旧 Release，也不因候选 ID 不同就自动 stale。
+Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项目权利为 `original/authorized`、Target Classification 已确认，并且 Ontology、StoryBaseline、PlotPlan、StructuredScript 都是同一目标坐标的当前版本且剧本诊断为零。新发布生成 schema v2 Flow 锁，只 supersede 旧 current；revoke 保留 manifest 和历史读取。`getDialogueFlowSnapshot` 只接受明确 ScriptRelease ID，并在返回前核对重建 hash 与成员 refs。影响评估不改写旧 Release，也不因候选 ID 不同就自动 stale。
 
 ## 4. 公开操作
 
@@ -159,6 +163,7 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `narrative.saveStructuredScriptVersion` Command：首次创建或为已登记 screenplay realization 附加类型化剧本，修订时使用 expected current version 并保留完整历史；
 - `narrative.getStructuredScript` Query：按项目、realization 或明确版本读取当前/历史类型化剧本集合；
 - `narrative.analyzeStructuredScript` Query：针对版本锁定的 PlotPlan 返回稳定、非阻断实现诊断；
+- `narrative.getDialogueFlowSnapshot` Query：按明确 ScriptRelease ID 和可选 ScriptScene ID 返回只读、有 hash/rule version 的确定性 Flow；
 - `narrative.publishScriptRelease` Command：通过完整门禁后发布显式依赖和 ChangeSet，并以 expected current release 执行乐观并发；
 - `narrative.getScriptReleases` Query：读取当前/历史 Script Release 及已保存的影响评估；
 - `narrative.revokeScriptRelease` Command：推进当前 Release 为 revoked，保留不可变 manifest；
@@ -176,18 +181,19 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `0010` 项目升级 Plot Contract Schema 前创建 `before-0011_project_plot_contracts` 外部一致性备份；StoryBaseline、Proposition、认知和披露保持不变，新增 PlotPlan 集合为空；
 - `0011` 项目升级 Structured Script Schema 前创建 `before-0012_project_structured_script` 外部一致性备份；PlotPlan、StoryBaseline、认知和披露保持不变，新增 Structured Script 集合为空；
 - `0012` 项目升级 Delivery/Script Release Schema 前创建 `before-0013_project_delivery_script_release` 外部一致性备份；既有 Story、Plot、StructuredScript 与分类保持不变，两类 Release 集合为空；
+- `0020` 项目升级连续对白 Schema 前创建 `before-0021_project_continuous_dialogue` 外部一致性备份；旧 `isVoiceOver=true/false` 只确定性映射为 `voice_over/unspecified`，Interaction/PerformanceBeat 为空，不从标点或 cue 推断关系；
 - 备份清单包含数据库、项目 Manifest 和已有 Artifact 对象清单；
 - 新旧项目都会获得空 Narrative 表，但不会隐式初始化 Narrative；
 - Kernel 重启后通过 Project DB 恢复 Overview，React 状态、检索索引和 Artifact 队列都不是真源。
 
 ## 6. 后续演进边界
 
-后续任务将分别加入连续对白/PerformanceBeat 与 DialogueFlowSnapshot、来源解析与 Source Graph 采用、ClassificationProposal、AdaptationPlanVersion、混合检索。连续对白按 `continuous-dialogue-and-performance.md` 和 ADR-0018 扩展现有 StructuredScriptVersion，不建立第二 Script Aggregate；旧版本维持基础 DialogueLine 的默认顺序语义。Script Scene/Beat 只能实现或引用已发布 Contract，不反向成为 PlotPlan 真源；Production 下游必须锁定明确 ScriptRelease ID，不能读取“当前剧本”。任何模型抽取或检索结果都必须先保持 Proposal 身份，经明确命令接受后才能进入正式分类或 StoryBaseline。
+后续任务将分别加入 Storyboard 对 DialogueFlow 的 Coverage/Scratch Timing 编译、DialoguePerformancePlan/VoiceProfile、VoiceTake 执行与采用，以及来源解析与 Source Graph 采用、ClassificationProposal、AdaptationPlanVersion、混合检索。连续对白已按 `continuous-dialogue-and-performance.md` 和 ADR-0018 扩展现有 StructuredScriptVersion，没有建立第二 Script Aggregate；旧版本维持基础 DialogueLine 的默认顺序语义。Script Scene/Beat 只能实现或引用已发布 Contract，不反向成为 PlotPlan 真源；Production 下游必须锁定明确 ScriptRelease ID，不能读取“当前剧本”。任何模型抽取或检索结果都必须先保持 Proposal 身份，经明确命令接受后才能进入正式分类或 StoryBaseline。
 
 ## 7. 验证入口
 
 - Contract/领域测试覆盖严格命令、半开时间范围、Ontology Snapshot、认知/披露词汇、Plot 引用互斥、义务状态机、Script 结构/内容哈希、披露授权、确定性诊断和无路径 DTO；
-- 真实 SQLite 集成测试覆盖实体/事件/关系/标量、Proposition、认知/披露、PlotPlan 与 StructuredScript 首发/修订/历史、已有 realization 附加、Evidence、幂等、乐观并发、冲突、Branch/RealityFrame 隔离、`0008 -> 0009`、`0009 -> 0010`、`0010 -> 0011`、`0011 -> 0012` 备份和重启恢复；
+- 真实 SQLite 集成测试覆盖实体/事件/关系/标量、Proposition、认知/披露、PlotPlan、连续对白 StructuredScript、ScriptRelease v2/DialogueFlow 首发/修订/历史、已有 realization 附加、Evidence、幂等、乐观并发、冲突、Branch/RealityFrame 隔离、`0008 -> 0009`、`0009 -> 0010`、`0010 -> 0011`、`0011 -> 0012`、`0020 -> 0021` 备份和重启恢复；
 - Main 与 Preload 通过具名、运行时校验能力暴露 Story Graph、Cognition、Plot 与 Structured Script，不暴露通用 IPC；
 - Renderer 故事工作台明确区分 World Truth、角色立场、观众披露、作者剧情计划与剧本文本，剧本工作台显示锁定 Contract 且没有“同步为事实”或“执行 Delta”入口；
-- Packaging smoke 在打包应用中完成 Entity → Assertion → Proposition → Epistemic/Disclosure → PlotPlan → StructuredScript → DeliveryBriefRelease → ScriptRelease → dependency/impact assessment，并继续验证 Ontology、分类、Artifact 与目标实现。
+- Packaging smoke 在打包应用中完成 Entity → Assertion → Proposition → Epistemic/Disclosure → PlotPlan → 连续对白 StructuredScript → DeliveryBriefRelease → ScriptRelease v2 → DialogueFlow → Kernel 重启恢复 → dependency/impact assessment，并继续验证 Ontology、分类、Artifact 与目标实现。

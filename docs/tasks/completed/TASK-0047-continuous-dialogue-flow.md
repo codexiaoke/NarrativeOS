@@ -1,6 +1,6 @@
 # TASK-0047 连续对白语义与 DialogueFlow
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -63,16 +63,16 @@
 
 ## 7. Acceptance criteria
 
-- [ ] Given 普通轮流接话，When 保存并发布，Then 不需要 Interaction，DialogueFlow 按 Beat/element order 稳定重建；
-- [ ] Given B overlap/interruption A 且 C continuation A，When 保存，Then引用、顺序、speaker/language 与无环校验通过；反向、跨 Scene、跨版本、重复或成环关系在事务写入前失败；
-- [ ] Given same-start/chorus、partial overlap 和 Action 打断，When 保存，Then只保存非默认关系，并能从明确 ScriptRelease 查询相同 Flow；
-- [ ] Given pause/silence/breath/hesitation/nonverbal/reaction，When 保存，Then与 Action/Dialogue 共享连续 element order，Duration/Character/Action 引用合法，历史版本保持不变；
-- [ ] Given `isVoiceOver` 兼容值，When 升级旧项目，Then true/false 分别只投影为 voice_over/unspecified；新 on_screen/off_screen 不伪造旧历史且不产生矛盾字段；
-- [ ] Given v2 ScriptRelease，When 发布，Then manifest 锁定 PerformanceBeat/Interaction refs、DialogueFlow hash/rule version，并产生粒度 ChangeSet/Audit/Outbox；v1 Release 重启后保持原 manifest；
-- [ ] Given标点疑似打断、过长 continuation 或无动作反应，When analyze，Then返回稳定非阻断诊断和 evidence owner；诊断不创建关系或改写文本；
-- [ ] Given Renderer，When编辑多行对白、插入 PerformanceBeat、设置打断/重叠/同起/继续并保存/发布，Then只通过具名能力完成并可查看 Flow/错误/历史；
-- [ ] Given `0020 -> 0021` 升级，When 应用迁移，Then创建项目外备份、保留全部 Script/Release/Storyboard 历史、foreign key 与内容哈希，失败无半迁移；
-- [ ] Given packaged Electron smoke，When创建连续对白 Script v2、发布 ScriptRelease v2、查询 DialogueFlow、重启再查询，Then exact order/interaction/continuation/beat/manifest 可恢复且测试不直接写数据库。
+- [x] Given 普通轮流接话，When 保存并发布，Then 不需要 Interaction，DialogueFlow 按 Beat/element order 稳定重建；
+- [x] Given B overlap/interruption A 且 C continuation A，When 保存，Then引用、顺序、speaker/language 与无环校验通过；反向、跨 Scene、跨版本、重复或成环关系在事务写入前失败；
+- [x] Given same-start/chorus、partial overlap 和 Action 打断，When 保存，Then只保存非默认关系，并能从明确 ScriptRelease 查询相同 Flow；
+- [x] Given pause/silence/breath/hesitation/nonverbal/reaction，When 保存，Then与 Action/Dialogue 共享连续 element order，Duration/Character/Action 引用合法，历史版本保持不变；
+- [x] Given `isVoiceOver` 兼容值，When 升级旧项目，Then true/false 分别只投影为 voice_over/unspecified；新 on_screen/off_screen 不伪造旧历史且不产生矛盾字段；
+- [x] Given v2 ScriptRelease，When 发布，Then manifest 锁定 PerformanceBeat/Interaction refs、DialogueFlow hash/rule version，并产生粒度 ChangeSet/Audit/Outbox；v1 Release 重启后保持原 manifest；
+- [x] Given标点疑似打断、过长 continuation 或无动作反应，When analyze，Then返回稳定非阻断诊断和 evidence owner；诊断不创建关系或改写文本；
+- [x] Given Renderer，When编辑多行对白、插入 PerformanceBeat、设置打断/重叠/同起/继续并保存/发布，Then只通过具名能力完成并可查看 Flow/错误/历史；
+- [x] Given `0020 -> 0021` 升级，When 应用迁移，Then创建项目外备份、保留全部 Script/Release/Storyboard 历史、foreign key 与内容哈希，失败无半迁移；
+- [x] Given packaged Electron smoke，When创建连续对白 Script v2、发布 ScriptRelease v2、查询 DialogueFlow、重启再查询，Then exact order/interaction/continuation/beat/manifest 可恢复且测试不直接写数据库。
 
 ## 8. Allowed changes
 
@@ -104,9 +104,10 @@ None。DialogueFlow v1 只实现线性 ScriptRelease 的确定性投影；Storyb
 
 ## 13. Completion evidence
 
-- 修改摘要：
-- 验收映射：
-- 执行的验证及结果：
-- 未执行验证和原因：
-- 已知限制：
-- Commit：
+- 修改摘要：Protocol v18 新增连续对白契约、硬校验/软诊断、只读 DialogueFlow；追加 0021 规范化持久化与旧值回填；ScriptRelease v2 锁定 Flow；Kernel/Main/Preload/UI 与 packaged smoke 贯通。
+- 验收映射：领域单元测试覆盖默认顺序、interaction/continuation/共享 order 与诊断；真实 SQLite 集成覆盖保存/历史/发布/Flow/回填/备份/重启；桌面桥接和 packaged smoke 覆盖具名边界与重启恢复。
+- 执行的验证及结果：Git 跟踪文件 Prettier 通过；`pnpm lint` 通过；全工作区 typecheck 通过；Vitest 54 files / 214 tests 通过；`pnpm package` 通过；`pnpm smoke` 通过。
+- 未执行验证和原因：根命令 `pnpm check` 的 Prettier 阶段会扫描用户保留的未跟踪 `NarrativeOS_功能需求明细.md` 并因其既有格式失败；已改用全部 Git 跟踪的受支持文件执行等价格式检查，其余 check 子项全部通过。
+- 已知限制：本任务不编译 Storyboard Coverage/Scratch Timing，不实现 DialoguePerformancePlan、VoiceProfile、VoiceTake、TTS/ComfyUI 或采用流程；这些保持 TASK-0053～0055 范围。
+- Commit：`c315eaa`、`2b35078`、`11b36f9`、`fb9a117`、`de06a5b`、`bc3274d`。
+- 归档：TASK-0047 完成后停止；后续 TASK-0053 未自动启动。
