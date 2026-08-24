@@ -13,6 +13,9 @@ const config: ForgeConfig = {
     asar: true,
     executableName: 'NarrativeOS',
     name: 'NarrativeOS',
+    ...(process.env.NARRATIVEOS_ELECTRON_ZIP_DIR === undefined
+      ? {}
+      : { electronZipDir: process.env.NARRATIVEOS_ELECTRON_ZIP_DIR }),
   },
   plugins: [
     new AutoUnpackNativesPlugin({}),
