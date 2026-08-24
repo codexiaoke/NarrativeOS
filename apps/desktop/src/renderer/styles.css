@@ -4450,6 +4450,37 @@ dd {
   background: var(--nos-sys-color-background-canvas);
 }
 
+.route-placeholder {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: var(--nos-space-3);
+  min-height: 100%;
+  padding: var(--nos-space-8);
+  color: var(--nos-sys-color-text-muted);
+  background: var(--nos-sys-color-background-canvas);
+  text-align: center;
+}
+
+.route-placeholder > span {
+  color: var(--nos-sys-color-text-accent);
+  font-size: var(--nos-font-size-10);
+}
+
+.route-placeholder h1 {
+  color: var(--nos-sys-color-text-primary);
+  font-size: var(--nos-font-size-24);
+}
+
+.route-placeholder p {
+  max-width: 520px;
+  color: var(--nos-sys-color-text-secondary);
+}
+
+.route-placeholder small {
+  font-size: var(--nos-font-size-10);
+}
+
 .settings-workspace__header {
   display: grid;
   gap: var(--nos-space-2);

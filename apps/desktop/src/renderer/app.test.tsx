@@ -23,6 +23,7 @@ import {
   type WorldStateSnapshot,
 } from '@narrativeos/contracts';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from './app';
@@ -382,10 +383,10 @@ afterEach(() => {
 });
 
 describe('App', () => {
-  it('loads and opens the persisted project returned by the capability bridge', async () => {
+  it('loads the project identified by the current route', async () => {
     const bridge = installBridge({ projects: [project] });
 
-    render(<App />);
+    renderApp(`/projects/${project.projectId}`);
 
     expect(await screen.findByRole('heading', { level: 2, name: project.name })).toBeTruthy();
     expect(bridge.projects.list).toHaveBeenCalledOnce();
@@ -410,7 +411,7 @@ describe('App', () => {
   it('creates the first project from the empty state', async () => {
     const bridge = installBridge({ projects: [] });
     bridge.projects.create.mockResolvedValue(projectDetails);
-    render(<App />);
+    renderApp('/projects');
 
     expect(await screen.findByRole('heading', { name: '从一个清晰的想法开始。' })).toBeTruthy();
     expect(screen.queryByText('LOCAL WORKSPACE')).toBeNull();
@@ -482,7 +483,7 @@ describe('App', () => {
 
   it('opens another local project from the project switcher', async () => {
     const bridge = installBridge({ projects: [project, secondProject] });
-    render(<App />);
+    renderApp(`/projects/${project.projectId}`);
 
     expect(await screen.findByRole('heading', { level: 2, name: project.name })).toBeTruthy();
     const switcher = screen.getByRole('button', { name: '切换项目' });
@@ -498,9 +499,111 @@ describe('App', () => {
     expect(screen.queryByText('项目列表')).toBeNull();
   });
 
+  it('restores a project workspace directly from its route after a refresh-equivalent remount', async () => {
+    const bridge = installBridge({ projects: [project] });
+    const path = `/projects/${project.projectId}/story`;
+    const first = renderApp(path);
+
+    expect(
+      await screen.findByRole('heading', { name: '先写下这个故事最重要的一句话' }),
+    ).toBeTruthy();
+    expect(screen.getByTestId('router-path').textContent).toBe(path);
+    first.unmount();
+
+    renderApp(path);
+    expect(
+      await screen.findByRole('heading', { name: '先写下这个故事最重要的一句话' }),
+    ).toBeTruthy();
+    expect(bridge.projects.open).toHaveBeenLastCalledWith(project.projectId);
+  });
+
+  it('keeps navigation history and restores the previous workspace', async () => {
+    installBridge({ projects: [project] });
+    renderApp(`/projects/${project.projectId}`);
+    await screen.findByRole('heading', { level: 2, name: project.name });
+
+    fireEvent.click(screen.getByRole('button', { name: '故事工作台' }));
+    expect(screen.getByTestId('router-path').textContent).toBe(
+      `/projects/${project.projectId}/story`,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    expect(await screen.findByRole('heading', { name: 'AI Provider' })).toBeTruthy();
+    expect(screen.getByTestId('router-path').textContent).toBe('/settings');
+
+    fireEvent.click(screen.getByRole('button', { name: '测试后退' }));
+    expect(
+      await screen.findByRole('heading', { name: '先写下这个故事最重要的一句话' }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '测试前进' }));
+    expect(await screen.findByRole('heading', { name: 'AI Provider' })).toBeTruthy();
+  });
+
+  it('preserves the active workspace when switching projects', async () => {
+    const bridge = installBridge({ projects: [project, secondProject] });
+    renderApp(`/projects/${project.projectId}/story`);
+    await screen.findByRole('heading', { name: '先写下这个故事最重要的一句话' });
+
+    fireEvent.click(screen.getByRole('button', { name: '切换项目' }));
+    fireEvent.click(screen.getByRole('button', { name: `切换到${secondProject.name}` }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('router-path').textContent).toBe(
+        `/projects/${secondProject.projectId}/story`,
+      ),
+    );
+    expect(bridge.projects.open).toHaveBeenLastCalledWith(secondProject.projectId);
+  });
+
+  it('opens global settings directly without selecting a project', async () => {
+    const bridge = installBridge({ projects: [project] });
+    renderApp('/settings');
+
+    expect(await screen.findByRole('heading', { name: 'AI Provider' })).toBeTruthy();
+    expect(screen.getByTestId('router-path').textContent).toBe('/settings');
+    expect(bridge.projects.open).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['分镜工作台', 'storyboard', '分镜工作台'],
+    ['生成中心', 'generation', '生成中心'],
+    ['版本与实验', 'versions', '版本与实验'],
+  ] as const)('routes %s to its persistent project workspace', async (label, segment, heading) => {
+    installBridge({ projects: [project] });
+    renderApp(`/projects/${project.projectId}`);
+    await screen.findByRole('heading', { level: 2, name: project.name });
+
+    fireEvent.click(screen.getByRole('button', { name: label }));
+
+    expect(await screen.findByRole('heading', { name: heading })).toBeTruthy();
+    expect(screen.getByTestId('router-path').textContent).toBe(
+      `/projects/${project.projectId}/${segment}`,
+    );
+  });
+
+  it('redirects unknown routes to the global projects page without opening another project', async () => {
+    const bridge = installBridge({ projects: [project] });
+    renderApp('/unknown/workspace');
+
+    await waitFor(() => expect(screen.getByTestId('router-path').textContent).toBe('/projects'));
+    expect(bridge.projects.open).not.toHaveBeenCalled();
+  });
+
+  it('keeps a missing routed project selected and reports that it cannot be opened', async () => {
+    const missingProjectId = '8e27b0e2-7c74-4af4-b334-3a3278087a72';
+    const bridge = installBridge({ projects: [project] });
+    renderApp(`/projects/${missingProjectId}/story`);
+
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(bridge.projects.open).toHaveBeenCalledWith(missingProjectId);
+    expect(bridge.projects.open).not.toHaveBeenCalledWith(project.projectId);
+    expect(screen.getByTestId('router-path').textContent).toBe(
+      `/projects/${missingProjectId}/story`,
+    );
+  });
+
   it('closes the project switcher with Escape', async () => {
     installBridge({ projects: [project] });
-    render(<App />);
+    renderApp(`/projects/${project.projectId}`);
 
     await screen.findByRole('heading', { level: 2, name: project.name });
     const switcher = screen.getByRole('button', { name: '切换项目' });
@@ -513,7 +616,7 @@ describe('App', () => {
 
   it('imports, inspects, removes and restores a project Artifact', async () => {
     const bridge = installBridge({ projects: [project] });
-    render(<App />);
+    renderApp(`/projects/${project.projectId}`);
     await screen.findByRole('heading', { level: 2, name: project.name });
     fireEvent.click(screen.getByRole('button', { name: '素材库' }));
 
@@ -893,7 +996,7 @@ describe('App', () => {
   it('shows creating while project storage initialization is pending', async () => {
     const bridge = installBridge({ projects: [] });
     bridge.projects.create.mockReturnValue(new Promise(() => undefined));
-    render(<App />);
+    renderApp('/projects');
 
     fireEvent.click(await screen.findByRole('button', { name: '创建项目' }));
     const dialog = screen.getByRole('dialog');
@@ -913,7 +1016,7 @@ describe('App', () => {
   it('retries a failed project list without exposing internal errors', async () => {
     const bridge = installBridge({ projects: [] });
     bridge.projects.list.mockRejectedValueOnce(new Error('/private/workspace.sqlite'));
-    render(<App />);
+    renderApp('/projects');
 
     expect((await screen.findByRole('alert')).textContent).toContain('项目不可用');
     expect(screen.queryByText(/private\/workspace/u)).toBeNull();
@@ -925,7 +1028,7 @@ describe('App', () => {
 
   it('shows the system error only through its private status label', async () => {
     installBridge({ healthError: true, projects: [] });
-    render(<App />);
+    renderApp('/projects');
 
     expect(await screen.findByText('需要处理')).toBeTruthy();
     expect(screen.getAllByText('需要处理')).toHaveLength(1);
@@ -934,7 +1037,7 @@ describe('App', () => {
 
   it('renders compact global landmarks and icon navigation', () => {
     installBridge({ pending: true, projects: [] });
-    render(<App />);
+    renderApp('/projects');
 
     const navigation = screen.getByRole('navigation', { name: '主要导航' });
     expect(navigation.querySelectorAll('.nav-item svg')).toHaveLength(7);
@@ -958,7 +1061,7 @@ describe('App', () => {
 
   it('opens the screenplay as an immersive project workspace', async () => {
     installBridge({ projects: [project] });
-    render(<App />);
+    renderApp(`/projects/${project.projectId}`);
 
     await screen.findByRole('heading', { level: 2, name: project.name });
     fireEvent.click(screen.getByRole('button', { name: '剧本工作台' }));
@@ -971,7 +1074,7 @@ describe('App', () => {
 
   it('opens the story as an immersive project workspace with internal stages', async () => {
     installBridge({ projects: [project] });
-    render(<App />);
+    renderApp(`/projects/${project.projectId}`);
 
     await screen.findByRole('heading', { level: 2, name: project.name });
     fireEvent.click(screen.getByRole('button', { name: '故事工作台' }));
@@ -986,6 +1089,31 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: '新建项目' })).toBeNull();
   });
 });
+
+function renderApp(initialPath: string) {
+  return render(
+    <MemoryRouter initialEntries={[initialPath]}>
+      <App />
+      <RouterTestControls />
+    </MemoryRouter>,
+  );
+}
+
+function RouterTestControls() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return (
+    <div className="visually-hidden">
+      <span data-testid="router-path">{location.pathname}</span>
+      <button onClick={() => void navigate(-1)} type="button">
+        测试后退
+      </button>
+      <button onClick={() => void navigate(1)} type="button">
+        测试前进
+      </button>
+    </div>
+  );
+}
 
 function installBridge(options: {
   readonly healthError?: boolean;
@@ -1095,6 +1223,23 @@ function installBridge(options: {
   const creativeClassification = {
     getSnapshot: vi.fn().mockResolvedValue(creativeClassificationSnapshot),
   };
+  const aiProviders = {
+    deleteDeepSeekCredential: vi.fn(),
+    getCatalog: vi.fn().mockResolvedValue({
+      providers: [
+        {
+          baseUrl: 'https://api.deepseek.com',
+          configured: false,
+          credentialRef: 'nos.credential.ai-provider.deepseek.default',
+          displayName: 'DeepSeek',
+          providerId: 'deepseek',
+          recommendedModels: ['deepseek-v4-flash', 'deepseek-v4-pro'],
+          secureStorageAvailable: true,
+        },
+      ],
+    }),
+    saveDeepSeekCredential: vi.fn(),
+  };
   const production = {
     getVisualClassification: vi
       .fn<
@@ -1122,6 +1267,7 @@ function installBridge(options: {
   Object.defineProperty(window, 'narrativeOS', {
     configurable: true,
     value: {
+      aiProviders,
       artifacts,
       creativeClassification,
       narrative,

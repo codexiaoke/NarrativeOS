@@ -12,6 +12,11 @@ import {
 import { useState } from 'react';
 
 import {
+  projectWorkspacePath,
+  type ProjectWorkspaceView,
+  type WorkspaceRoute,
+} from '../app-routes';
+import {
   CreateProjectDialog,
   type ProjectCreationDraft,
 } from '../features/projects/create-project-dialog';
@@ -39,27 +44,34 @@ export interface AppLayoutStatus {
 
 export interface AppLayoutProps {
   readonly onCreateProject: (draft: ProjectCreationDraft) => void;
+  readonly onNavigate: (path: string) => void;
   readonly onOpenProject: (projectId: string) => void;
   readonly onRetryProjects: () => void;
   readonly projectState: ProjectWorkspaceState;
+  readonly route: Exclude<WorkspaceRoute, { readonly kind: 'redirect' }>;
   readonly systemStatus: AppLayoutStatus;
 }
 
 const navigationSections = [
   {
     items: [
-      { accessibleLabel: '项目总览', icon: House, id: 'overview', label: '项目' },
-      { accessibleLabel: '故事工作台', icon: BookOpen, id: 'story', label: '故事' },
-      { accessibleLabel: '剧本工作台', icon: ScrollText, id: 'script', label: '剧本' },
-      { accessibleLabel: '分镜工作台', icon: PanelsTopLeft, id: 'storyboard', label: '分镜' },
+      { accessibleLabel: '项目总览', icon: House, label: '项目', view: 'overview' },
+      { accessibleLabel: '故事工作台', icon: BookOpen, label: '故事', view: 'story' },
+      { accessibleLabel: '剧本工作台', icon: ScrollText, label: '剧本', view: 'script' },
+      {
+        accessibleLabel: '分镜工作台',
+        icon: PanelsTopLeft,
+        label: '分镜',
+        view: 'storyboard',
+      },
     ],
     label: '创作',
   },
   {
     items: [
-      { accessibleLabel: '素材库', icon: Diamond, id: 'assets', label: '素材' },
-      { accessibleLabel: '生成中心', icon: Sparkles, id: 'generation', label: '生成' },
-      { accessibleLabel: '版本与实验', icon: GitBranch, id: 'versions', label: '版本' },
+      { accessibleLabel: '素材库', icon: Diamond, label: '素材', view: 'artifacts' },
+      { accessibleLabel: '生成中心', icon: Sparkles, label: '生成', view: 'generation' },
+      { accessibleLabel: '版本与实验', icon: GitBranch, label: '版本', view: 'versions' },
     ],
     label: '制作',
   },
@@ -67,26 +79,38 @@ const navigationSections = [
 
 export function AppLayout({
   onCreateProject,
+  onNavigate,
   onOpenProject,
   onRetryProjects,
   projectState,
+  route,
   systemStatus,
 }: AppLayoutProps) {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
-  const [activeView, setActiveView] = useState<
-    'artifacts' | 'narrative' | 'overview' | 'script' | 'settings'
-  >('overview');
   const currentProject = projectState.currentProject;
   const visibleProjectName = currentProject?.name ?? getProjectPlaceholder(projectState);
   const creating = projectState.phase === 'creating';
   const visibleView =
-    currentProject === undefined && activeView !== 'settings' ? 'overview' : activeView;
+    route.kind === 'settings' ? 'settings' : route.kind === 'project' ? route.view : 'overview';
   const isImmersiveView =
-    visibleView === 'narrative' || visibleView === 'script' || visibleView === 'settings';
+    visibleView === 'story' ||
+    visibleView === 'script' ||
+    visibleView === 'storyboard' ||
+    visibleView === 'generation' ||
+    visibleView === 'versions' ||
+    visibleView === 'settings';
 
   function createProject(draft: ProjectCreationDraft): void {
     onCreateProject(draft);
     setCreateDialogOpen(false);
+  }
+
+  function navigateToProjectView(view: ProjectWorkspaceView): void {
+    if (currentProject === undefined) {
+      if (view === 'overview') onNavigate('/projects');
+      return;
+    }
+    onNavigate(projectWorkspacePath(currentProject.projectId, view));
   }
 
   return (
@@ -130,27 +154,17 @@ export function AppLayout({
                 {section.items.map((item) => {
                   const Icon = item.icon;
                   const isActive =
-                    (item.id === 'overview' && visibleView === 'overview') ||
-                    (item.id === 'assets' && visibleView === 'artifacts') ||
-                    (item.id === 'story' && visibleView === 'narrative') ||
-                    (item.id === 'script' && visibleView === 'script');
+                    (item.view === 'overview' && visibleView === 'overview') ||
+                    item.view === visibleView;
 
                   return (
                     <button
                       className={`nav-item${isActive ? ' is-active' : ''}`}
                       aria-current={isActive ? 'page' : undefined}
                       aria-label={item.accessibleLabel}
-                      key={item.id}
-                      disabled={
-                        (item.id === 'assets' || item.id === 'script' || item.id === 'story') &&
-                        currentProject === undefined
-                      }
-                      onClick={() => {
-                        if (item.id === 'overview') setActiveView('overview');
-                        if (item.id === 'assets') setActiveView('artifacts');
-                        if (item.id === 'story') setActiveView('narrative');
-                        if (item.id === 'script') setActiveView('script');
-                      }}
+                      key={item.view}
+                      disabled={item.view !== 'overview' && currentProject === undefined}
+                      onClick={() => navigateToProjectView(item.view)}
                       type="button"
                     >
                       <span className="nav-item__icon" aria-hidden="true">
@@ -167,7 +181,7 @@ export function AppLayout({
           <button
             aria-current={visibleView === 'settings' ? 'page' : undefined}
             className={`sidebar-settings${visibleView === 'settings' ? ' is-active' : ''}`}
-            onClick={() => setActiveView('settings')}
+            onClick={() => onNavigate('/settings')}
             type="button"
           >
             <Settings aria-hidden="true" size={16} />
@@ -185,7 +199,11 @@ export function AppLayout({
                 <button
                   className="secondary-button"
                   disabled={currentProject === undefined}
-                  onClick={() => setActiveView('narrative')}
+                  onClick={() =>
+                    currentProject === undefined
+                      ? undefined
+                      : onNavigate(projectWorkspacePath(currentProject.projectId, 'story'))
+                  }
                   type="button"
                 >
                   导入剧本
@@ -223,7 +241,7 @@ export function AppLayout({
                   key={currentProject.projectId}
                   projectId={currentProject.projectId}
                 />
-              ) : visibleView === 'narrative' && currentProject !== undefined ? (
+              ) : visibleView === 'story' && currentProject !== undefined ? (
                 <StoryWorkspace
                   key={currentProject.projectId}
                   projectId={currentProject.projectId}
@@ -233,6 +251,10 @@ export function AppLayout({
                   key={currentProject.projectId}
                   projectId={currentProject.projectId}
                 />
+              ) : route.kind === 'project' &&
+                currentProject !== undefined &&
+                isComingSoonView(route.view) ? (
+                <ComingSoonWorkspace view={route.view} />
               ) : (
                 <ProjectWorkspace
                   onOpenProject={onOpenProject}
@@ -392,6 +414,39 @@ export function AppLayout({
       ) : null}
     </div>
   );
+}
+
+function ComingSoonWorkspace({ view }: { readonly view: ProjectWorkspaceView }) {
+  const presentation = {
+    generation: {
+      description: '模型执行、任务队列与候选结果将在这里统一管理。',
+      title: '生成中心',
+    },
+    storyboard: {
+      description: '导演覆盖、镜头、画格与 Animatic 将在这里完成。',
+      title: '分镜工作台',
+    },
+    versions: {
+      description: '项目版本、实验分支和采用记录将在这里集中比较。',
+      title: '版本与实验',
+    },
+  }[view as 'generation' | 'storyboard' | 'versions'];
+  if (presentation === undefined) return null;
+
+  return (
+    <section className="route-placeholder" aria-labelledby="route-placeholder-title">
+      <span>工作台路由已就绪</span>
+      <h1 id="route-placeholder-title">{presentation.title}</h1>
+      <p>{presentation.description}</p>
+      <small>业务页面将在后续模块中接入；当前地址可刷新、前进和后退。</small>
+    </section>
+  );
+}
+
+function isComingSoonView(
+  view: ProjectWorkspaceView,
+): view is 'generation' | 'storyboard' | 'versions' {
+  return view === 'generation' || view === 'storyboard' || view === 'versions';
 }
 
 function getProjectPlaceholder(state: ProjectWorkspaceState): string {

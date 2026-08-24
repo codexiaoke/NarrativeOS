@@ -1,25 +1,35 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 
 import type { ProjectCreateRequest, ProjectDetails } from '@narrativeos/contracts';
 
 import type { ProjectCreationDraft } from './features/projects/create-project-dialog';
 import type { ProjectWorkspaceState } from './features/projects/project-state';
+import { projectWorkspacePath, resolveWorkspaceRoute } from './app-routes';
 import { AppLayout, type AppLayoutStatus } from './layout/app-layout';
 
 type KernelState =
   { readonly kind: 'checking' } | { readonly kind: 'error' } | { readonly kind: 'ready' };
 
 export function App() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const route = resolveWorkspaceRoute(location.pathname);
+  const visibleRoute = route.kind === 'redirect' ? { kind: 'projects' as const } : route;
+  const routeProjectId = route.kind === 'project' ? route.projectId : undefined;
   const [kernelState, setKernelState] = useState<KernelState>({ kind: 'checking' });
   const [projectState, setProjectState] = useState<ProjectWorkspaceState>({
     items: [],
     phase: 'loading',
   });
+  const [projectsLoaded, setProjectsLoaded] = useState(false);
   const failedCreateRef = useRef<ProjectCreateRequest['payload'] | undefined>(undefined);
   const mountedRef = useRef(true);
+  const openRequestSequence = useRef(0);
 
   const loadProjects = useCallback(async (): Promise<void> => {
     failedCreateRef.current = undefined;
+    setProjectsLoaded(false);
     setProjectState((state) => ({ ...state, phase: 'loading' }));
 
     try {
@@ -31,21 +41,11 @@ export function App() {
 
       if (items.length === 0) {
         setProjectState({ items: [], phase: 'empty' });
+        setProjectsLoaded(true);
         return;
       }
-
-      const firstProject = items[0];
-
-      if (firstProject === undefined) {
-        setProjectState({ items: [], phase: 'empty' });
-        return;
-      }
-
-      const currentProject = await window.narrativeOS.projects.open(firstProject.projectId);
-
-      if (mountedRef.current) {
-        setProjectState({ currentProject, items, phase: 'ready' });
-      }
+      setProjectState({ items, phase: 'ready' });
+      setProjectsLoaded(true);
     } catch {
       if (mountedRef.current) {
         setProjectState((state) => ({ ...state, phase: 'error' }));
@@ -53,32 +53,37 @@ export function App() {
     }
   }, []);
 
-  const runCreate = useCallback(async (input: ProjectCreateRequest['payload']): Promise<void> => {
-    setProjectState((state) => ({ ...state, phase: 'creating' }));
+  const runCreate = useCallback(
+    async (input: ProjectCreateRequest['payload']): Promise<void> => {
+      setProjectState((state) => ({ ...state, phase: 'creating' }));
 
-    try {
-      const currentProject = await window.narrativeOS.projects.create(input);
+      try {
+        const currentProject = await window.narrativeOS.projects.create(input);
 
-      if (!mountedRef.current) {
-        return;
+        if (!mountedRef.current) {
+          return;
+        }
+
+        failedCreateRef.current = undefined;
+        setProjectsLoaded(true);
+        setProjectState((state) => ({
+          currentProject,
+          items: [
+            toProjectSummary(currentProject),
+            ...state.items.filter((project) => project.projectId !== currentProject.projectId),
+          ],
+          phase: 'ready',
+        }));
+        void navigate(projectWorkspacePath(currentProject.projectId), { replace: false });
+      } catch {
+        if (mountedRef.current) {
+          failedCreateRef.current = input;
+          setProjectState((state) => ({ ...state, phase: 'error' }));
+        }
       }
-
-      failedCreateRef.current = undefined;
-      setProjectState((state) => ({
-        currentProject,
-        items: [
-          toProjectSummary(currentProject),
-          ...state.items.filter((project) => project.projectId !== currentProject.projectId),
-        ],
-        phase: 'ready',
-      }));
-    } catch {
-      if (mountedRef.current) {
-        failedCreateRef.current = input;
-        setProjectState((state) => ({ ...state, phase: 'error' }));
-      }
-    }
-  }, []);
+    },
+    [navigate],
+  );
 
   const createProject = useCallback(
     (draft: ProjectCreationDraft): void => {
@@ -87,21 +92,14 @@ export function App() {
     [runCreate],
   );
 
-  const openProject = useCallback(async (projectId: string): Promise<void> => {
-    setProjectState((state) => ({ ...state, phase: 'loading' }));
-
-    try {
-      const currentProject = await window.narrativeOS.projects.open(projectId);
-
-      if (mountedRef.current) {
-        setProjectState((state) => ({ ...state, currentProject, phase: 'ready' }));
-      }
-    } catch {
-      if (mountedRef.current) {
-        setProjectState((state) => ({ ...state, phase: 'error' }));
-      }
-    }
-  }, []);
+  const selectProject = useCallback(
+    (projectId: string): void => {
+      void navigate(
+        projectWorkspacePath(projectId, route.kind === 'project' ? route.view : 'overview'),
+      );
+    },
+    [navigate, route],
+  );
 
   const retryProjects = useCallback((): void => {
     const failedCreate = failedCreateRef.current;
@@ -136,14 +134,68 @@ export function App() {
     };
   }, [loadProjects]);
 
+  useEffect(() => {
+    if (route.kind !== 'redirect') return;
+    void navigate('/projects', { replace: true });
+  }, [navigate, route.kind]);
+
+  useEffect(() => {
+    if (!projectsLoaded) return;
+    const requestSequence = ++openRequestSequence.current;
+    if (routeProjectId === undefined) {
+      void Promise.resolve().then(() => {
+        if (!mountedRef.current || requestSequence !== openRequestSequence.current) return;
+        setProjectState((state) => {
+          if (state.currentProject === undefined) return state;
+          return {
+            items: state.items,
+            phase: state.items.length === 0 ? 'empty' : 'ready',
+          };
+        });
+      });
+      return;
+    }
+    if (projectState.currentProject?.projectId === routeProjectId) return;
+
+    void Promise.resolve()
+      .then(() => {
+        if (!mountedRef.current || requestSequence !== openRequestSequence.current)
+          return undefined;
+        setProjectState((state) => ({ items: state.items, phase: 'loading' }));
+        return window.narrativeOS.projects.open(routeProjectId);
+      })
+      .then((currentProject) => {
+        if (
+          currentProject !== undefined &&
+          mountedRef.current &&
+          requestSequence === openRequestSequence.current
+        ) {
+          setProjectState((state) => ({
+            currentProject,
+            items: state.items,
+            phase: 'ready',
+          }));
+        }
+      })
+      .catch(() => {
+        if (mountedRef.current && requestSequence === openRequestSequence.current) {
+          setProjectState((state) => ({ items: state.items, phase: 'error' }));
+        }
+      });
+  }, [projectState.currentProject?.projectId, projectsLoaded, routeProjectId]);
+
   const presentation = getKernelPresentation(kernelState);
 
   return (
     <AppLayout
       onCreateProject={createProject}
-      onOpenProject={(projectId) => void openProject(projectId)}
+      onNavigate={(path) => {
+        void navigate(path);
+      }}
+      onOpenProject={selectProject}
       onRetryProjects={retryProjects}
       projectState={projectState}
+      route={visibleRoute}
       systemStatus={presentation}
     />
   );
