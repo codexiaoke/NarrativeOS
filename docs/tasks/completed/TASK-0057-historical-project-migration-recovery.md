@@ -1,6 +1,6 @@
 # TASK-0057 历史项目迁移恢复
 
-状态：In Progress
+状态：Done
 
 ## 1. Goal
 
@@ -15,7 +15,7 @@
 
 ## 3. Context
 
-两个现有项目在 Kernel 启动时记录 `workspace-project.prepare-failed`。对项目副本执行真实 `FilesystemProjectPackageStore.preparePackage` 后确认：数据库已执行的 `0020_project_storyboard_continuity_release` 校验和为原始提交内容，而后续提交把 Animatic occurrence transition 表直接追加进同一迁移，导致迁移校验和不一致。Kernel 按数据保护规则拒绝继续执行 `0021`、`0022`，Narrative Repository 因缺少 `0021` 返回依赖错误。
+两个现有项目在 Kernel 启动时记录 `workspace-project.prepare-failed`。对项目副本执行真实 `FilesystemProjectPackageStore.preparePackage` 后确认：数据库已执行的是提交前格式化产生的 `0020_project_storyboard_continuity_release` 精确 lineage；提交后又曾把 Animatic occurrence transition 表直接追加进同一迁移，形成第二条已知 lineage。当前迁移内容与两者均不匹配，Kernel 按数据保护规则拒绝继续执行 `0021`、`0022`，Narrative Repository 因缺少 `0021` 返回依赖错误。
 
 ### 3.1 上游设计就绪检查
 
@@ -52,12 +52,12 @@
 
 ## 7. Acceptance criteria
 
-- [ ] 带原始 `0020` 校验和、尚未执行 `0021+` 的项目能够启动并迁移到当前 Schema；
-- [ ] Animatic occurrence transition 表由新的递增迁移创建，新项目仍一次性获得完整 Schema；
-- [ ] 历史 migration 记录不被改写，迁移前备份仍可校验；
-- [ ] 迁移后 `foreign_key_check`、`integrity_check` 通过，原有项目事实和 Artifact 保留；
-- [ ] 现有项目不再记录 `workspace-project.prepare-failed`，剧本 Query 不再返回 `DEPENDENCY_ERROR`；
-- [ ] 定向迁移/Kernel 测试、类型检查、lint 和受影响构建通过。
+- [x] 带原始 `0020` 校验和、尚未执行 `0021+` 的项目能够启动并迁移到当前 Schema；
+- [x] Animatic occurrence transition 表由新的递增迁移创建，新项目仍一次性获得完整 Schema；
+- [x] 历史 migration 记录不被改写，迁移前备份仍可校验；
+- [x] 迁移后 `foreign_key_check`、`integrity_check` 通过，原有项目事实和 Artifact 保留；
+- [x] 现有项目不再记录 `workspace-project.prepare-failed`，剧本 Query 不再返回 `DEPENDENCY_ERROR`；
+- [x] 定向迁移/Kernel 测试、类型检查、lint 和受影响构建通过。
 
 ## 8. Allowed changes
 
@@ -92,4 +92,9 @@ None。
 
 ## 13. Completion evidence
 
-待完成后回填。
+- 修改摘要：恢复 `0020` 的已提交原始 SQL；新增 `0023_project_storyboard_animatic_occurrence_transitions`；仅对两个精确 checksum 与各自预期表结构同时匹配的研究期 lineage 放行，数据库历史 checksum 不改写；更新项目外备份选择链和旧 Schema 测试工具；
+- 回归覆盖：历史无 transition 的 `0020` 可执行 `0021–0023`，误扩展且已有 transition 的 `0020` 可幂等登记 `0023`，未知 checksum/结构仍走原拒绝路径；
+- 自动验证：Workspace/Project、Structured Script、Workflow Catalog、Storyboard、Kernel 5 files / 36 tests 通过；`pnpm lint`、全工作区 `pnpm typecheck` 通过；使用本地 Electron 43.4.1 缓存执行 desktop package 通过；`git diff --check` 通过；
+- 真实项目验证：两个现有项目保留原 `0020` checksum 并新增 `0021–0023`，`PRAGMA integrity_check` 为 `ok`、`foreign_key_check` 为空；重启日志无 `workspace-project.prepare-failed`；在 Electron 中分别切换两个项目并打开剧本工作台，均返回正常“尚未建立”空状态，不再出现 `DEPENDENCY_ERROR`；
+- 运行状态：开发态 `pnpm dev` 保持运行；
+- Commit：`c5306e3`、`8f80719`。
