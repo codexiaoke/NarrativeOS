@@ -461,6 +461,70 @@ describe('StoryWorkspace', () => {
     await waitFor(() => expect(bridge.adoptStoryStageAgentCandidate).toHaveBeenCalledOnce());
     expect(bridge.completeStoryWorkflowStage).not.toHaveBeenCalled();
   });
+
+  it('runs and adopts a plot-structure candidate without completing the workflow stage', async () => {
+    vi.stubGlobal('crypto', { randomUUID: () => id(95) });
+    const bridge = installBridge(overview);
+    const candidateWorkspace = {
+      activeRun: {
+        agentPresetVersionId: 'nos.agent.plot-architect:v1',
+        attemptCount: 1,
+        basePlotPlanVersionId: null,
+        baseStoryBaselineId: overview.currentStoryBaseline.storyBaselineId,
+        completedAt: createdAt,
+        contextSnapshotId: id(34),
+        createdAt,
+        errorCode: null,
+        modelId: 'qwen2.5:14b',
+        promptTemplateVersionId: 'nos.prompt.plot-architect:v1',
+        providerId: 'loopback_openai' as const,
+        runId: id(35),
+        stageId: 'plot_structure' as const,
+        status: 'reviewable' as const,
+      },
+      latestCandidate: {
+        candidateId: id(36),
+        content: {
+          plan: {
+            arcContracts: [{}],
+            beatContracts: [{}, {}],
+            climaxContract: {},
+            dramaticObligations: [{}],
+            plotThreads: [{}],
+            sceneContracts: [{}],
+          },
+          rationale: '把承诺、人物弧与高潮组织成一份可追溯结构。',
+          stageId: 'plot_structure' as const,
+          summary: '灯塔故事剧情结构候选',
+        },
+        createdAt,
+        runId: id(35),
+        stageId: 'plot_structure' as const,
+        status: 'pending' as const,
+      },
+      stageId: 'plot_structure' as const,
+    };
+    bridge.startStoryPlotStageAgentRun.mockResolvedValue(candidateWorkspace);
+    bridge.adoptStoryPlotStageAgentCandidate.mockResolvedValue({
+      plotPlan: {},
+      workspace: {
+        ...candidateWorkspace,
+        latestCandidate: { ...candidateWorkspace.latestCandidate, status: 'adopted' as const },
+      },
+    });
+    render(<StoryWorkspace projectId={projectId} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /剧情结构/u }));
+    expect(await screen.findByText('Plot Architect')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '生成剧情结构候选' }));
+    expect(await screen.findByText('灯塔故事剧情结构候选')).toBeTruthy();
+    expect(bridge.startStoryPlotStageAgentRun).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId, stageId: 'plot_structure' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: /采用并发布计划/u }));
+    await waitFor(() => expect(bridge.adoptStoryPlotStageAgentCandidate).toHaveBeenCalledOnce());
+    expect(bridge.completeStoryWorkflowStage).not.toHaveBeenCalled();
+  });
 });
 
 function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfigured = false) {
@@ -494,6 +558,17 @@ function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfig
   const adoptStoryStageAgentCandidate = vi.fn();
   const cancelStoryStageAgentRun = vi.fn();
   const rejectStoryStageAgentCandidate = vi.fn();
+  const getStoryPlotStageAgentWorkspace = vi
+    .fn()
+    .mockImplementation(async (_projectId, stageId) => ({
+      activeRun: null,
+      latestCandidate: null,
+      stageId,
+    }));
+  const startStoryPlotStageAgentRun = vi.fn();
+  const adoptStoryPlotStageAgentCandidate = vi.fn();
+  const cancelStoryPlotStageAgentRun = vi.fn();
+  const rejectStoryPlotStageAgentCandidate = vi.fn();
   const getAiProviderCatalog = vi.fn().mockResolvedValue({
     providers: [
       {
@@ -530,6 +605,11 @@ function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfig
         adoptStoryStageAgentCandidate,
         cancelStoryStageAgentRun,
         rejectStoryStageAgentCandidate,
+        getStoryPlotStageAgentWorkspace,
+        startStoryPlotStageAgentRun,
+        adoptStoryPlotStageAgentCandidate,
+        cancelStoryPlotStageAgentRun,
+        rejectStoryPlotStageAgentCandidate,
       },
     },
   });
@@ -551,6 +631,11 @@ function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfig
     adoptStoryStageAgentCandidate,
     cancelStoryStageAgentRun,
     rejectStoryStageAgentCandidate,
+    getStoryPlotStageAgentWorkspace,
+    startStoryPlotStageAgentRun,
+    adoptStoryPlotStageAgentCandidate,
+    cancelStoryPlotStageAgentRun,
+    rejectStoryPlotStageAgentCandidate,
     rejectStoryAgentCandidate,
     startStoryAgentRun,
   };

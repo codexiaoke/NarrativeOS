@@ -51,6 +51,13 @@ import type {
   ExecutableStoryStageAgentStageId,
   StoryStageAgentAdoptionResult,
   StoryStageAgentWorkspace,
+  NarrativeStartStoryPlotStageAgentRunRequest,
+  NarrativeCancelStoryPlotStageAgentRunRequest,
+  NarrativeAdoptStoryPlotStageAgentCandidateRequest,
+  NarrativeRejectStoryPlotStageAgentCandidateRequest,
+  ExecutableStoryPlotStageId,
+  StoryPlotStageAgentAdoptionResult,
+  StoryPlotStageAgentWorkspace,
   ProjectCreateRequest,
   ProjectGetDeliveryBriefsRequest,
   ProjectPublishDeliveryBriefRequest,
@@ -288,6 +295,22 @@ declare global {
         rejectStoryStageAgentCandidate(
           input: NarrativeRejectStoryStageAgentCandidateRequest['payload'],
         ): Promise<StoryStageAgentWorkspace>;
+        startStoryPlotStageAgentRun(
+          input: NarrativeStartStoryPlotStageAgentRunRequest['payload'],
+        ): Promise<StoryPlotStageAgentWorkspace>;
+        getStoryPlotStageAgentWorkspace(
+          projectId: string,
+          stageId: ExecutableStoryPlotStageId,
+        ): Promise<StoryPlotStageAgentWorkspace>;
+        cancelStoryPlotStageAgentRun(
+          input: NarrativeCancelStoryPlotStageAgentRunRequest['payload'],
+        ): Promise<StoryPlotStageAgentWorkspace>;
+        adoptStoryPlotStageAgentCandidate(
+          input: NarrativeAdoptStoryPlotStageAgentCandidateRequest['payload'],
+        ): Promise<StoryPlotStageAgentAdoptionResult>;
+        rejectStoryPlotStageAgentCandidate(
+          input: NarrativeRejectStoryPlotStageAgentCandidateRequest['payload'],
+        ): Promise<StoryPlotStageAgentWorkspace>;
       };
       readonly projects: {
         create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;

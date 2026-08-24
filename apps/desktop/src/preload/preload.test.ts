@@ -21,6 +21,7 @@ import {
   NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL,
   NARRATIVE_SET_CLASSIFICATION_CHANNEL,
   NARRATIVE_GET_STORY_STAGE_AGENT_WORKSPACE_CHANNEL,
+  NARRATIVE_GET_STORY_PLOT_STAGE_AGENT_WORKSPACE_CHANNEL,
   PROTOCOL_VERSION,
   PROJECT_CREATE_CHANNEL,
   PROJECT_BIND_DIRECTING_KNOWLEDGE_CHANNEL,
@@ -933,6 +934,12 @@ describe('NarrativeOS preload project bridge', () => {
           latestCandidate: null,
           stageId: 'world_building',
         });
+      if (channel === NARRATIVE_GET_STORY_PLOT_STAGE_AGENT_WORKSPACE_CHANNEL)
+        return successResponse('narrative.getStoryPlotStageAgentWorkspace', {
+          activeRun: null,
+          latestCandidate: null,
+          stageId: 'plot_structure',
+        });
       throw new Error('Unexpected channel');
     });
 
@@ -1009,6 +1016,9 @@ describe('NarrativeOS preload project bridge', () => {
     await expect(
       bridge.narrative.getStoryStageAgentWorkspace(project.projectId, 'world_building'),
     ).resolves.toEqual({ activeRun: null, latestCandidate: null, stageId: 'world_building' });
+    await expect(
+      bridge.narrative.getStoryPlotStageAgentWorkspace(project.projectId, 'plot_structure'),
+    ).resolves.toEqual({ activeRun: null, latestCandidate: null, stageId: 'plot_structure' });
     expect(JSON.stringify(bridge)).not.toContain('sourcePath');
     expect('invoke' in bridge.narrative).toBe(false);
   });

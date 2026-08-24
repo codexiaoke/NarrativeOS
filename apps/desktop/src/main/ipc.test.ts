@@ -9,6 +9,7 @@ import {
   NARRATIVE_SET_CLASSIFICATION_CHANNEL,
   NARRATIVE_START_STORY_AGENT_RUN_CHANNEL,
   NARRATIVE_START_STORY_STAGE_AGENT_RUN_CHANNEL,
+  NARRATIVE_START_STORY_PLOT_STAGE_AGENT_RUN_CHANNEL,
   PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL,
   PRODUCTION_SAVE_VISUAL_BIBLE_CHANNEL,
   PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL,
@@ -313,6 +314,34 @@ describe('desktop project IPC', () => {
       error: { code: 'VALIDATION_ERROR' },
       ok: false,
       operation: 'narrative.startStoryStageAgentRun',
+    });
+    expect(request).not.toHaveBeenCalled();
+    dispose();
+  });
+
+  it('rejects non-plot stages before forwarding plot-agent requests to the Kernel', async () => {
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+
+    const response = await getHandler(NARRATIVE_START_STORY_PLOT_STAGE_AGENT_RUN_CHANNEL)(
+      undefined,
+      {
+        idempotencyKey: randomUUID(),
+        instruction: '设计剧情结构。',
+        projectId: project.projectId,
+        provider: {
+          baseUrl: 'http://127.0.0.1:11434/v1',
+          modelId: 'local-story-model',
+          providerId: 'loopback_openai',
+        },
+        stageId: 'storyline',
+      },
+    );
+
+    expect(response).toMatchObject({
+      error: { code: 'VALIDATION_ERROR' },
+      ok: false,
+      operation: 'narrative.startStoryPlotStageAgentRun',
     });
     expect(request).not.toHaveBeenCalled();
     dispose();
