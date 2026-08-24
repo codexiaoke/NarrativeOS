@@ -121,16 +121,18 @@ const emptyStoryWorkflow: StoryDevelopmentWorkflow = {
   definitionReleaseId: 'nos.workflow.story-development:v1',
   progress: { completed: 0, stale: 0, total: 8 },
   projectId: project.projectId,
-  stages: [
-    ['creative_brief', '创作设定', '确认创作模式、目标正典与本体基线。'],
-    ['story_core', '故事核心', '明确标题、核心命题与一句话故事。'],
-    ['world_building', '人物与世界', '建立角色、地点和世界规则。'],
-    ['storyline', '故事线', '组织正式故事事件。'],
-    ['plot_structure', '剧情结构', '锁定主副线和人物弧。'],
-    ['scene_planning', '场景规划', '建立场景与节拍契约。'],
-    ['validation', '验证锁定', '检查事实、因果和覆盖。'],
-    ['script_handoff', '剧本交接', '冻结输入并交给剧本。'],
-  ].map(([stageId, label, description]) => ({
+  stages: (
+    [
+      ['creative_brief', '创作设定', '确认创作模式、目标正典与本体基线。'],
+      ['story_core', '故事核心', '明确标题、核心命题与一句话故事。'],
+      ['world_building', '人物与世界', '建立角色、地点和世界规则。'],
+      ['storyline', '故事线', '组织正式故事事件。'],
+      ['plot_structure', '剧情结构', '锁定主副线和人物弧。'],
+      ['scene_planning', '场景规划', '建立场景与节拍契约。'],
+      ['validation', '验证锁定', '检查事实、因果和覆盖。'],
+      ['script_handoff', '剧本交接', '冻结输入并交给剧本。'],
+    ] as const
+  ).map(([stageId, label, description]) => ({
     completion: null,
     description,
     isActive: stageId === 'creative_brief',
