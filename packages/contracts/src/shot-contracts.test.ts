@@ -23,7 +23,7 @@ describe('shot contract schemas', () => {
     });
 
     expect(request.operation).toBe('production.createShotPlanVersion');
-    expect(request.protocolVersion).toBe(19);
+    expect(request.protocolVersion).toBe(20);
     expect(request.payload.draft.timing.targetDurationFrames).toBe(72);
   });
 
