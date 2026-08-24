@@ -100,3 +100,4 @@ ADR 的状态是技术决策是否生效的唯一依据。普通规范如无单�
 - `docs/modules/production-directing-plans.md`：DirectingProfile、逐场戏剧分析、Staging、Coverage、锚点门禁、版本历史与新鲜度投影。
 - `docs/modules/production-shot-contracts.md`：Shot/ShotPlan、ShotSequence/occurrence、整数帧合同、覆盖门禁、拆分/合并 lineage 与镜头工作台。
 - `docs/modules/production-storyboard-panels.md`：可恢复 Draft/Checkpoint、稳定 Panel/不可变 Version、occurrence Timing、规划 Artifact 绑定与显式提交工作台。
+- `docs/modules/production-storyboard-release.md`：预生成连续性 State/Edge/Obligation/Report、IntentionalDeviation、整数帧 Animatic 转场/Clip/Cue、StoryboardRelease 与发布工作台。

@@ -1,6 +1,6 @@
 # TASK-0042 连续性账本、Animatic 与 StoryboardRelease
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -68,15 +68,15 @@ TASK-0041 已提供锁定 exact ShotSequenceVersion 的 current StoryboardTiming
 
 ## 7. Acceptance criteria
 
-- [ ] Given current formal Panel/Timing and ready ShotPlans，When evaluate continuity，Then锁定 exact inputs，按每个 occurrence 生成 entry/exit State，按 adjacency 生成 Edge/Obligation/Report，且幂等重放不重复写入；
-- [ ] Given maintain/must-change/unconstrained/Unknown 与相同/不同状态，When evaluate，Then分别得到 pass/warning/fail/unknown，Unknown 不当作 Pass，record cut frame 与证据 PanelVersion 正确；
-- [ ] Given 可解释的连续性冲突，When record IntentionalDeviation and re-evaluate，Then新 Report 显示 intentional_deviation 并锁定 exact deviation；缺失输入、跨项目/过期 report/edge/obligation 或硬门禁偏离被稳定拒绝；
-- [ ] Given current Timing，When create AnimaticTimelineVersion，Then occurrence/Panel clip source/record 范围连续、总帧/帧率一致，typed scratch Dialogue/Sound Cue 合法，可选 preview Artifact 受控绑定；
-- [ ] Given 内容或 Timing 改变，When create next Animatic，Then parent/current 正确推进、旧版本仍可读；非 current Timing、越界 Cue、错误 Artifact 类型/状态/摘要被拒绝且无部分写入；
-- [ ] Given current passing/deviated Report and Animatic，When publish StoryboardRelease，Then manifest 锁定上游、Sequence/Item/ShotPlan/Panel/Timing、State/Obligation/Report/Deviation、Animatic/Artifact 与 hash，Audit/Outbox 完整；
-- [ ] Given stale/blocked/unknown/failed inputs、开放 Draft、过期 expected current 或 revoked upstream，When publish，Then稳定阻断；Given released version，When revoke，Then生成可追溯生命周期变化且不删除历史；
-- [ ] Given Renderer 工作台，When 经具名 Preload/IPC 评估、解释偏离、建立 Animatic、发布/撤销，Then可查看 A-exit/condition/B-entry、证据、结果、帧时间线、readiness、manifest 与历史；
-- [ ] Given packaged Electron smoke，When 经公开协议从 TASK-0041 正式 Timing 评估连续性、建立 Animatic、发布、重启并查询 Release，Then exact manifest/history 可恢复且数据库未被测试直接写入。
+- [x] Given current formal Panel/Timing and ready ShotPlans，When evaluate continuity，Then锁定 exact inputs，按每个 occurrence 生成 entry/exit State，按 adjacency 生成 Edge/Obligation/Report，且幂等重放不重复写入；
+- [x] Given maintain/must-change/unconstrained/Unknown 与相同/不同状态，When evaluate，Then分别得到 pass/warning/fail/unknown，Unknown 不当作 Pass，record cut frame 与证据 PanelVersion 正确；
+- [x] Given 可解释的连续性冲突，When record IntentionalDeviation and re-evaluate，Then新 Report 显示 intentional_deviation 并锁定 exact deviation；缺失输入、跨项目/过期 report/edge/obligation 或硬门禁偏离被稳定拒绝；
+- [x] Given current Timing，When create AnimaticTimelineVersion，Then occurrence/Panel clip source/record 范围连续、总帧/帧率一致，typed scratch Dialogue/Sound Cue 合法，可选 preview Artifact 受控绑定；
+- [x] Given 内容或 Timing 改变，When create next Animatic，Then parent/current 正确推进、旧版本仍可读；非 current Timing、越界 Cue、错误 Artifact 类型/状态/摘要被拒绝且无部分写入；
+- [x] Given current passing/deviated Report and Animatic，When publish StoryboardRelease，Then manifest 锁定上游、Sequence/Item/ShotPlan/Panel/Timing、State/Obligation/Report/Deviation、Animatic/Artifact 与 hash，Audit/Outbox 完整；
+- [x] Given stale/blocked/unknown/failed inputs、开放 Draft、过期 expected current 或 revoked upstream，When publish，Then稳定阻断；Given released version，When revoke，Then生成可追溯生命周期变化且不删除历史；
+- [x] Given Renderer 工作台，When 经具名 Preload/IPC 评估、解释偏离、建立 Animatic、发布/撤销，Then可查看 A-exit/condition/B-entry、证据、结果、帧时间线、readiness、manifest 与历史；
+- [x] Given packaged Electron smoke，When 经公开协议从 TASK-0041 正式 Timing 评估连续性、建立 Animatic、发布、重启并查询 Release，Then exact manifest/history 可恢复且数据库未被测试直接写入。
 
 ## 8. Allowed changes
 
@@ -108,9 +108,9 @@ None。P0 连续性只评估正式上游与手工分镜的 pre-generation 合同
 
 ## 13. Completion evidence
 
-- 修改摘要：
-- 验收映射：
-- 执行的验证及结果：
-- 未执行验证和原因：
-- 已知限制：
-- Commit：
+- 修改摘要：新增 Protocol v17 的 Continuity State/Edge/Obligation/Report、IntentionalDeviationVersion、AnimaticTimelineVersion/occurrence transition/Panel clip/typed cue 与 StoryboardRelease 六个具名 Command/Query；Production Storyboard 通过 `0020_project_storyboard_continuity_release` 规范化保存 identity/version/current、ChangeSet/Impact、幂等回执、Audit/Outbox；Renderer 提供按场景评估、软冲突解释重评、Animatic、发布/撤销、证据/帧/manifest/历史视图；
+- 验收映射：严格契约与领域规则覆盖 Unknown 非 Pass、equal/compatible/change/unconstrained 结果、硬门禁不可偏离、exact evidence、整数帧 source/record、occurrence transition、typed cue 和 release manifest；真实 SQLite 测试覆盖幂等/current/parent、Animatic v1/v2 历史、错误 Artifact/越界 Cue 原子失败、发布/revoke、0020 迁移备份、ChangeSet/Impact、Audit/Outbox 与 foreign key；Main/Preload/UI 测试覆盖六个具名能力、非法自由字段和完整工作台操作；
+- 执行的验证及结果：`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 通过（54 files / 208 tests）；`pnpm smoke` 通过（Electron arm64 package、Protocol 17、4 State、1 Edge/Obligation、2 occurrence transition、6 Panel clip、Animatic v1、StoryboardRelease #1、Kernel 重启后 exact manifest/history 恢复）；`git diff --check` 通过；
+- 未执行验证和原因：无；
+- 已知限制：当前只评估 pre-generation 正式上游；Candidate/VLM Finding、post-generation QA、Workflow/Operation 与媒体采用不在本任务；Animatic preview 可导入但不自动渲染；
+- Commit：`9986f77`、`b90a9f9`、`9f6863f`、`30d6da9`、`1f2c945`、`9eff1b8`、`8010970`、`a24c95f`。
