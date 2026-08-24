@@ -565,7 +565,7 @@ describe('App', () => {
     }));
     render(<App />);
     await screen.findByRole('heading', { level: 2, name: project.name });
-    fireEvent.click(screen.getByRole('button', { name: '故事与剧本' }));
+    fireEvent.click(screen.getByRole('button', { name: '故事工作台' }));
 
     expect(await screen.findByRole('heading', { name: '故事与剧本' })).toBeTruthy();
     fireEvent.change(screen.getByLabelText('故事标题'), { target: { value: '逆风之海' } });
@@ -720,7 +720,7 @@ describe('App', () => {
 
     render(<App />);
     await screen.findByRole('heading', { level: 2, name: project.name });
-    fireEvent.click(screen.getByRole('button', { name: '故事与剧本' }));
+    fireEvent.click(screen.getByRole('button', { name: '故事工作台' }));
     expect(await screen.findByRole('heading', { name: /Story Bible/u })).toBeTruthy();
     expect(await screen.findByRole('heading', { name: '剧情计划 · 戏剧义务' })).toBeTruthy();
     expect(await screen.findByRole('heading', { name: '结构化剧本工作台' })).toBeTruthy();
@@ -768,7 +768,7 @@ describe('App', () => {
     bridge.narrative.setClassification.mockResolvedValue(narrativeClassificationVersion);
     render(<App />);
     await screen.findByRole('heading', { level: 2, name: project.name });
-    fireEvent.click(screen.getByRole('button', { name: '故事与剧本' }));
+    fireEvent.click(screen.getByRole('button', { name: '故事工作台' }));
     fireEvent.change(await screen.findByLabelText('故事标题'), { target: { value: '逆风之海' } });
     fireEvent.change(screen.getByLabelText('一句话设计'), {
       target: { value: narrativeOverview.currentStoryDesign.logline },
@@ -829,7 +829,7 @@ describe('App', () => {
     });
     render(<App />);
     await screen.findByRole('heading', { level: 2, name: project.name });
-    fireEvent.click(screen.getByRole('button', { name: '故事与剧本' }));
+    fireEvent.click(screen.getByRole('button', { name: '故事工作台' }));
     fireEvent.change(await screen.findByLabelText('故事标题'), { target: { value: '逆风之海' } });
     fireEvent.change(screen.getByLabelText('一句话设计'), {
       target: { value: narrativeOverview.currentStoryDesign.logline },
@@ -890,7 +890,7 @@ describe('App', () => {
     });
     render(<App />);
     await screen.findByRole('heading', { level: 2, name: project.name });
-    fireEvent.click(screen.getByRole('button', { name: '故事与剧本' }));
+    fireEvent.click(screen.getByRole('button', { name: '故事工作台' }));
 
     expect(await screen.findByText('视觉分类历史（1）')).toBeTruthy();
     expect(screen.getByText('当前正式 v1', { exact: false })).toBeTruthy();
@@ -945,8 +945,8 @@ describe('App', () => {
     render(<App />);
 
     const navigation = screen.getByRole('navigation', { name: '主要导航' });
-    expect(navigation.querySelectorAll('.nav-item svg')).toHaveLength(7);
-    for (const label of ['项目', '剧本', '分镜', '设定', '素材', '生成', '版本']) {
+    expect(navigation.querySelectorAll('.nav-item svg')).toHaveLength(8);
+    for (const label of ['项目', '故事', '剧本', '分镜', '设定', '素材', '生成', '版本']) {
       expect(within(navigation).getByText(label)).toBeTruthy();
     }
     expect(screen.getByRole('button', { name: '切换项目' }).textContent).toContain('加载中本地');
@@ -961,6 +961,19 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: '项目总览' }).getAttribute('aria-current')).toBe(
       'page',
     );
+  });
+
+  it('opens the screenplay as an immersive project workspace', async () => {
+    installBridge({ projects: [project] });
+    render(<App />);
+
+    await screen.findByRole('heading', { level: 2, name: project.name });
+    fireEvent.click(screen.getByRole('button', { name: '剧本工作台' }));
+
+    expect(await screen.findByRole('heading', { name: '还没有结构化剧本' })).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: '项目检查器' })).toBeNull();
+    expect(screen.queryByLabelText('生成队列')).toBeNull();
+    expect(screen.queryByRole('button', { name: '新建项目' })).toBeNull();
   });
 });
 

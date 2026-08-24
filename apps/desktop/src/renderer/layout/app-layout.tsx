@@ -1,5 +1,6 @@
 import {
   Bell,
+  BookOpen,
   Diamond,
   GitBranch,
   House,
@@ -27,6 +28,7 @@ import {
 } from '../features/projects/project-presentation';
 import { ArtifactWorkspace } from '../features/artifacts/artifact-workspace';
 import { NarrativeWorkspace } from '../features/narrative/narrative-workspace';
+import { ScreenplayWorkspace } from '../features/narrative/screenplay-workspace';
 import type { ProjectWorkspaceState } from '../features/projects/project-state';
 import { ProjectWorkspace } from '../features/projects/project-workspace';
 import { ProjectSwitcher } from './project-switcher';
@@ -47,7 +49,8 @@ const navigationSections = [
   {
     items: [
       { accessibleLabel: '项目总览', icon: House, id: 'overview', label: '项目' },
-      { accessibleLabel: '故事与剧本', icon: ScrollText, id: 'story', label: '剧本' },
+      { accessibleLabel: '故事工作台', icon: BookOpen, id: 'story', label: '故事' },
+      { accessibleLabel: '剧本工作台', icon: ScrollText, id: 'script', label: '剧本' },
       { accessibleLabel: '分镜工作台', icon: PanelsTopLeft, id: 'storyboard', label: '分镜' },
       { accessibleLabel: '角色与世界观', icon: Orbit, id: 'world', label: '设定' },
     ],
@@ -71,7 +74,9 @@ export function AppLayout({
   systemStatus,
 }: AppLayoutProps) {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
-  const [activeView, setActiveView] = useState<'artifacts' | 'narrative' | 'overview'>('overview');
+  const [activeView, setActiveView] = useState<'artifacts' | 'narrative' | 'overview' | 'script'>(
+    'overview',
+  );
   const currentProject = projectState.currentProject;
   const visibleProjectName = currentProject?.name ?? getProjectPlaceholder(projectState);
   const creating = projectState.phase === 'creating';
@@ -125,7 +130,8 @@ export function AppLayout({
                   const isActive =
                     (item.id === 'overview' && visibleView === 'overview') ||
                     (item.id === 'assets' && visibleView === 'artifacts') ||
-                    (item.id === 'story' && visibleView === 'narrative');
+                    (item.id === 'story' && visibleView === 'narrative') ||
+                    (item.id === 'script' && visibleView === 'script');
 
                   return (
                     <button
@@ -134,13 +140,14 @@ export function AppLayout({
                       aria-label={item.accessibleLabel}
                       key={item.id}
                       disabled={
-                        (item.id === 'assets' || item.id === 'story') &&
+                        (item.id === 'assets' || item.id === 'script' || item.id === 'story') &&
                         currentProject === undefined
                       }
                       onClick={() => {
                         if (item.id === 'overview') setActiveView('overview');
                         if (item.id === 'assets') setActiveView('artifacts');
                         if (item.id === 'story') setActiveView('narrative');
+                        if (item.id === 'script') setActiveView('script');
                       }}
                       type="button"
                     >
@@ -161,38 +168,49 @@ export function AppLayout({
           </button>
         </aside>
 
-        <section className="workspace-shell" aria-label="项目工作区">
-          <header className="workspace-toolbar">
-            <div className="workspace-actions">
-              <button
-                className="secondary-button"
-                disabled={currentProject === undefined}
-                onClick={() => setActiveView('narrative')}
-                type="button"
-              >
-                导入剧本
-              </button>
-              <button
-                className="primary-button"
-                disabled={creating}
-                onClick={() => setCreateDialogOpen(true)}
-                type="button"
-              >
-                <span aria-hidden="true">+</span>
-                {creating ? '创建中' : '新建项目'}
-              </button>
-              <button
-                className="icon-button icon-button--bordered"
-                type="button"
-                aria-label="更多操作"
-              >
-                •••
-              </button>
-            </div>
-          </header>
+        <section
+          className={`workspace-shell${visibleView === 'script' ? ' workspace-shell--immersive' : ''}`}
+          aria-label="项目工作区"
+        >
+          {visibleView === 'script' ? null : (
+            <header className="workspace-toolbar">
+              <div className="workspace-actions">
+                <button
+                  className="secondary-button"
+                  disabled={currentProject === undefined}
+                  onClick={() => setActiveView('narrative')}
+                  type="button"
+                >
+                  导入剧本
+                </button>
+                <button
+                  className="primary-button"
+                  disabled={creating}
+                  onClick={() => setCreateDialogOpen(true)}
+                  type="button"
+                >
+                  <span aria-hidden="true">+</span>
+                  {creating ? '创建中' : '新建项目'}
+                </button>
+                <button
+                  className="icon-button icon-button--bordered"
+                  type="button"
+                  aria-label="更多操作"
+                >
+                  •••
+                </button>
+              </div>
+            </header>
+          )}
 
-          <div className="workspace-grid">
-            <main id="workspace-content" className="workspace-content" tabIndex={-1}>
+          <div
+            className={`workspace-grid${visibleView === 'script' ? ' workspace-grid--immersive' : ''}`}
+          >
+            <main
+              id="workspace-content"
+              className={`workspace-content${visibleView === 'script' ? ' workspace-content--immersive' : ''}`}
+              tabIndex={-1}
+            >
               {visibleView === 'artifacts' && currentProject !== undefined ? (
                 <ArtifactWorkspace
                   key={currentProject.projectId}
@@ -200,6 +218,11 @@ export function AppLayout({
                 />
               ) : visibleView === 'narrative' && currentProject !== undefined ? (
                 <NarrativeWorkspace
+                  key={currentProject.projectId}
+                  projectId={currentProject.projectId}
+                />
+              ) : visibleView === 'script' && currentProject !== undefined ? (
+                <ScreenplayWorkspace
                   key={currentProject.projectId}
                   projectId={currentProject.projectId}
                 />
@@ -213,137 +236,143 @@ export function AppLayout({
               )}
             </main>
 
-            <aside className="inspector" aria-label="项目检查器">
-              <header className="inspector__header">
-                <div>
-                  <h2>项目概览</h2>
-                </div>
-                <button className="icon-button" type="button" aria-label="收起项目检查器">
-                  〉
-                </button>
-              </header>
+            {visibleView === 'script' ? null : (
+              <aside className="inspector" aria-label="项目检查器">
+                <header className="inspector__header">
+                  <div>
+                    <h2>项目概览</h2>
+                  </div>
+                  <button className="icon-button" type="button" aria-label="收起项目检查器">
+                    〉
+                  </button>
+                </header>
 
-              <section className="inspector-section" aria-labelledby="project-stats-title">
-                <h3 id="project-stats-title">内容统计</h3>
-                <dl className="project-stats">
-                  <div>
-                    <dt>分集</dt>
-                    <dd>0</dd>
-                  </div>
-                  <div>
-                    <dt>镜头</dt>
-                    <dd>0</dd>
-                  </div>
-                  <div>
-                    <dt>素材</dt>
-                    <dd>0</dd>
-                  </div>
-                </dl>
-              </section>
+                <section className="inspector-section" aria-labelledby="project-stats-title">
+                  <h3 id="project-stats-title">内容统计</h3>
+                  <dl className="project-stats">
+                    <div>
+                      <dt>分集</dt>
+                      <dd>0</dd>
+                    </div>
+                    <div>
+                      <dt>镜头</dt>
+                      <dd>0</dd>
+                    </div>
+                    <div>
+                      <dt>素材</dt>
+                      <dd>0</dd>
+                    </div>
+                  </dl>
+                </section>
 
-              <section className="inspector-section" aria-labelledby="project-settings-title">
-                <h3 id="project-settings-title">项目设置</h3>
-                <dl className="project-properties">
-                  <div>
-                    <dt>内容形态</dt>
-                    <dd>
-                      {currentProject
-                        ? contentFormLabels[currentProject.deliveryClassification.contentFormTermId]
-                        : '—'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>主平台</dt>
-                    <dd>
-                      {currentProject
-                        ? platformLabels[currentProject.deliveryClassification.primaryPlatform]
-                        : '—'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>主要语言</dt>
-                    <dd>
-                      {currentProject
-                        ? languageLabels[currentProject.deliveryClassification.language]
-                        : '—'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>主画幅</dt>
-                    <dd>
-                      {currentProject
-                        ? aspectRatioLabels[currentProject.deliveryClassification.aspectRatio]
-                        : '—'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>作品结构</dt>
-                    <dd>
-                      {currentProject
-                        ? formatProjectStructure(currentProject.deliveryClassification.structure)
-                        : '—'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>质量档位</dt>
-                    <dd>
-                      {currentProject
-                        ? qualityLabels[currentProject.deliveryClassification.quality]
-                        : '—'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>隐私策略</dt>
-                    <dd>
-                      {currentProject
-                        ? privacyLabels[currentProject.deliveryClassification.privacy]
-                        : '—'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>权利声明</dt>
-                    <dd>
-                      {currentProject
-                        ? rightsLabels[currentProject.deliveryClassification.rights]
-                        : '—'}
-                    </dd>
-                  </div>
-                </dl>
-              </section>
+                <section className="inspector-section" aria-labelledby="project-settings-title">
+                  <h3 id="project-settings-title">项目设置</h3>
+                  <dl className="project-properties">
+                    <div>
+                      <dt>内容形态</dt>
+                      <dd>
+                        {currentProject
+                          ? contentFormLabels[
+                              currentProject.deliveryClassification.contentFormTermId
+                            ]
+                          : '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>主平台</dt>
+                      <dd>
+                        {currentProject
+                          ? platformLabels[currentProject.deliveryClassification.primaryPlatform]
+                          : '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>主要语言</dt>
+                      <dd>
+                        {currentProject
+                          ? languageLabels[currentProject.deliveryClassification.language]
+                          : '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>主画幅</dt>
+                      <dd>
+                        {currentProject
+                          ? aspectRatioLabels[currentProject.deliveryClassification.aspectRatio]
+                          : '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>作品结构</dt>
+                      <dd>
+                        {currentProject
+                          ? formatProjectStructure(currentProject.deliveryClassification.structure)
+                          : '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>质量档位</dt>
+                      <dd>
+                        {currentProject
+                          ? qualityLabels[currentProject.deliveryClassification.quality]
+                          : '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>隐私策略</dt>
+                      <dd>
+                        {currentProject
+                          ? privacyLabels[currentProject.deliveryClassification.privacy]
+                          : '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>权利声明</dt>
+                      <dd>
+                        {currentProject
+                          ? rightsLabels[currentProject.deliveryClassification.rights]
+                          : '—'}
+                      </dd>
+                    </div>
+                  </dl>
+                </section>
 
-              <section
-                className="inspector-section inspector-section--activity"
-                aria-labelledby="activity-title"
-              >
-                <h3 id="activity-title">最近活动</h3>
-                <div className="activity-empty">
-                  <span aria-hidden="true">◌</span>
-                  <p>项目活动将显示在这里。</p>
-                </div>
-              </section>
-            </aside>
+                <section
+                  className="inspector-section inspector-section--activity"
+                  aria-labelledby="activity-title"
+                >
+                  <h3 id="activity-title">最近活动</h3>
+                  <div className="activity-empty">
+                    <span aria-hidden="true">◌</span>
+                    <p>项目活动将显示在这里。</p>
+                  </div>
+                </section>
+              </aside>
+            )}
           </div>
 
-          <footer className="task-dock" aria-label="生成队列">
-            <div className="task-dock__title">
-              <span className="task-dock__icon" aria-hidden="true">
-                ✦
-              </span>
-              <span>
-                <strong>生成队列</strong>
-                <small>当前没有运行中的任务</small>
-              </span>
-            </div>
-            <div className="task-dock__summary">
-              <span>
-                <strong>0</strong> 运行中
-              </span>
-              <span>
-                <strong>0</strong> 等待中
-              </span>
-              <button type="button">打开任务中心</button>
-            </div>
-          </footer>
+          {visibleView === 'script' ? null : (
+            <footer className="task-dock" aria-label="生成队列">
+              <div className="task-dock__title">
+                <span className="task-dock__icon" aria-hidden="true">
+                  ✦
+                </span>
+                <span>
+                  <strong>生成队列</strong>
+                  <small>当前没有运行中的任务</small>
+                </span>
+              </div>
+              <div className="task-dock__summary">
+                <span>
+                  <strong>0</strong> 运行中
+                </span>
+                <span>
+                  <strong>0</strong> 等待中
+                </span>
+                <button type="button">打开任务中心</button>
+              </div>
+            </footer>
+          )}
         </section>
       </div>
 
