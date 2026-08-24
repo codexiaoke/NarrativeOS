@@ -34,6 +34,7 @@ const overview: NarrativeOverview = {
     createdAt,
     createdBy: 'user',
     logline: '失忆的航海家必须在风暴抵达前找到被隐藏的真相。',
+    themeDirection: null,
     storyDesignVersionId: id(9),
     title: '逆风之海',
     version: 2,
@@ -167,7 +168,8 @@ describe('StoryWorkspace', () => {
     expect(await screen.findByRole('heading', { name: '逆风之海' })).toBeTruthy();
     expect(screen.getByText(overview.currentStoryDesign.logline)).toBeTruthy();
     expect(screen.getByRole('navigation', { name: '故事创作阶段' })).toBeTruthy();
-    expect(screen.getByText('故事 Agent 尚未接入')).toBeTruthy();
+    expect(screen.getByText('Story Architect')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /生成故事核心候选/u })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /人物与世界/u }));
     expect(screen.getAllByText('林舟').length).toBeGreaterThan(0);
@@ -231,6 +233,57 @@ describe('StoryWorkspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '重新加载' }));
     expect(await screen.findByRole('heading', { name: '逆风之海' })).toBeTruthy();
   });
+
+  it('starts Story Architect and requires explicit candidate adoption', async () => {
+    const bridge = installBridge(overview);
+    const candidateWorkspace = {
+      activeRun: {
+        agentPresetVersionId: 'nos.agent.story-architect:v1',
+        attemptCount: 1,
+        baseStoryBaselineId: overview.currentStoryBaseline.storyBaselineId,
+        completedAt: createdAt,
+        contextSnapshotId: id(20),
+        createdAt,
+        errorCode: null,
+        modelId: 'qwen2.5:14b',
+        promptTemplateVersionId: 'nos.prompt.story-architect:v1',
+        runId: id(21),
+        status: 'reviewable' as const,
+      },
+      latestCandidate: {
+        candidateId: id(22),
+        content: {
+          logline: '航海家必须在真相与归航之间选择。',
+          rationale: '把核心冲突集中到不可逆选择。',
+          themeDirection: '真相的代价',
+          title: '逆风归航',
+        },
+        createdAt,
+        runId: id(21),
+        status: 'pending' as const,
+      },
+    };
+    bridge.startStoryAgentRun.mockResolvedValue(candidateWorkspace);
+    bridge.adoptStoryAgentCandidate.mockResolvedValue({
+      narrative: overview,
+      workspace: {
+        ...candidateWorkspace,
+        latestCandidate: { ...candidateWorkspace.latestCandidate, status: 'adopted' as const },
+      },
+    });
+    render(<StoryWorkspace projectId={projectId} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /生成故事核心候选/u }));
+    expect(await screen.findByText('逆风归航')).toBeTruthy();
+    expect(bridge.startStoryAgentRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId,
+        provider: { baseUrl: 'http://127.0.0.1:11434/v1', modelId: 'qwen2.5:14b' },
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: /采用为新版本/u }));
+    await waitFor(() => expect(bridge.adoptStoryAgentCandidate).toHaveBeenCalledTimes(1));
+  });
 });
 
 function installBridge(initialOverview: NarrativeOverview | null) {
@@ -238,15 +291,43 @@ function installBridge(initialOverview: NarrativeOverview | null) {
   const getWorldState = vi.fn().mockResolvedValue(worldState);
   const getPlotPlan = vi.fn().mockResolvedValue(emptyPlotPlan);
   const initialize = vi.fn().mockResolvedValue(overview);
+  const getStoryAgentWorkspace = vi.fn().mockResolvedValue({
+    activeRun: null,
+    latestCandidate: null,
+  });
+  const startStoryAgentRun = vi.fn();
+  const adoptStoryAgentCandidate = vi.fn();
+  const cancelStoryAgentRun = vi.fn();
+  const rejectStoryAgentCandidate = vi.fn();
 
   Object.defineProperty(window, 'narrativeOS', {
     configurable: true,
     value: {
-      narrative: { getOverview, getPlotPlan, getWorldState, initialize },
+      narrative: {
+        getOverview,
+        getPlotPlan,
+        getStoryAgentWorkspace,
+        getWorldState,
+        initialize,
+        startStoryAgentRun,
+        adoptStoryAgentCandidate,
+        cancelStoryAgentRun,
+        rejectStoryAgentCandidate,
+      },
     },
   });
 
-  return { getOverview, getPlotPlan, getWorldState, initialize };
+  return {
+    adoptStoryAgentCandidate,
+    cancelStoryAgentRun,
+    getOverview,
+    getPlotPlan,
+    getStoryAgentWorkspace,
+    getWorldState,
+    initialize,
+    rejectStoryAgentCandidate,
+    startStoryAgentRun,
+  };
 }
 
 function id(value: number): string {

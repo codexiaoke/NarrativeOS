@@ -1,7 +1,5 @@
 import {
-  Bot,
   Boxes,
-  BrainCircuit,
   CircleAlert,
   Clock3,
   FileClock,
@@ -25,6 +23,8 @@ import type {
   StoryEventVersion,
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
+
+import { StoryAgentPanel } from './story-agent-panel';
 
 interface StoryWorkspaceProps {
   readonly projectId: string;
@@ -349,8 +349,10 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
           <div className="story-assistant__content">
             <StoryAssistantContent
               activeTab={assistantTab}
+              onAdopted={load}
               overview={overview}
               plotPlan={plotPlan}
+              projectId={projectId}
               worldState={worldState}
             />
           </div>
@@ -847,38 +849,27 @@ function StoryBoard({ plotPlan }: { readonly plotPlan: PlotPlanSnapshot | null }
 
 function StoryAssistantContent({
   activeTab,
+  onAdopted,
   overview,
   plotPlan,
+  projectId,
   worldState,
 }: {
   readonly activeTab: AssistantTab;
+  readonly onAdopted: () => Promise<void>;
   readonly overview: NarrativeOverview | null;
   readonly plotPlan: PlotPlanSnapshot | null;
+  readonly projectId: string;
   readonly worldState: WorldStateSnapshot | null;
 }) {
   if (activeTab === 'ai')
-    return (
+    return overview === null ? (
       <div className="story-assistant-state">
-        <span className="story-assistant-state__icon">
-          <Bot aria-hidden="true" size={18} />
-        </span>
-        <strong>故事 Agent 尚未接入</strong>
-        <p>未来可以基于当前正典提出人物、事件和剧情候选；只有你确认后，候选才会进入正式版本。</p>
-        <div className="story-ai-actions">
-          <button disabled type="button">
-            <Sparkles size={14} />
-            拓展故事核心
-          </button>
-          <button disabled type="button">
-            <BrainCircuit size={14} />
-            检查人物动机
-          </button>
-          <button disabled type="button">
-            <Network size={14} />
-            建议缺失关系
-          </button>
-        </div>
+        <strong>先建立故事基线</strong>
+        <p>Story Architect 需要锁定的 Target Canon、Ontology 和 Story Graph 上下文。</p>
       </div>
+    ) : (
+      <StoryAgentPanel onAdopted={onAdopted} overview={overview} projectId={projectId} />
     );
   if (activeTab === 'checks') {
     const conflicts = worldState?.conflicts.length ?? 0;

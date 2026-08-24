@@ -36,6 +36,11 @@ const config: ForgeConfig = {
           entry: '../kernel/src/kernel.ts',
           target: 'main',
         },
+        {
+          config: 'vite.agent-host.config.mts',
+          entry: '../agent-host/src/agent-host.ts',
+          target: 'main',
+        },
       ],
       concurrent: 2,
       renderer: [

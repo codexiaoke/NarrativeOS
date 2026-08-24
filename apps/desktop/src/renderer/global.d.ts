@@ -34,6 +34,11 @@ import type {
   NarrativeRevokeScriptReleaseRequest,
   NarrativeSaveStructuredScriptRequest,
   NarrativeClassificationVersion,
+  NarrativeStartStoryAgentRunRequest,
+  NarrativeCancelStoryAgentRunRequest,
+  NarrativeAdoptStoryAgentCandidateRequest,
+  NarrativeRejectStoryAgentCandidateRequest,
+  StoryAgentWorkspace,
   ProjectCreateRequest,
   ProjectGetDeliveryBriefsRequest,
   ProjectPublishDeliveryBriefRequest,
@@ -226,6 +231,22 @@ declare global {
         setCharacterEpistemicState(
           input: NarrativeSetCharacterEpistemicStateRequest['payload'],
         ): Promise<CognitionMutationResult>;
+        startStoryAgentRun(
+          input: NarrativeStartStoryAgentRunRequest['payload'],
+        ): Promise<StoryAgentWorkspace>;
+        getStoryAgentWorkspace(projectId: string): Promise<StoryAgentWorkspace>;
+        cancelStoryAgentRun(
+          input: NarrativeCancelStoryAgentRunRequest['payload'],
+        ): Promise<StoryAgentWorkspace>;
+        adoptStoryAgentCandidate(
+          input: NarrativeAdoptStoryAgentCandidateRequest['payload'],
+        ): Promise<{
+          readonly narrative: NarrativeOverview;
+          readonly workspace: StoryAgentWorkspace;
+        }>;
+        rejectStoryAgentCandidate(
+          input: NarrativeRejectStoryAgentCandidateRequest['payload'],
+        ): Promise<StoryAgentWorkspace>;
       };
       readonly projects: {
         create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;

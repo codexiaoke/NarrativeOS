@@ -128,12 +128,14 @@ import { createConsoleLogger } from '@narrativeos/diagnostics';
 import { randomUUID } from 'node:crypto';
 
 import { registerDesktopIpc } from './ipc';
+import { startAgentHost, type AgentHostRuntime } from './agent-host-runtime';
 import { startKernel, type KernelRuntime } from './kernel-runtime';
 import { installSecurityPolicies } from './security';
 
 const logger = createConsoleLogger('desktop-main');
 let disposeIpc: (() => void) | undefined;
 let kernelRuntime: KernelRuntime | undefined;
+let agentHostRuntime: AgentHostRuntime | undefined;
 
 app.setPath('userData', resolveUserDataRoot());
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
@@ -145,7 +147,8 @@ if (!hasSingleInstanceLock) {
     .whenReady()
     .then(async () => {
       installSecurityPolicies(logger);
-      kernelRuntime = startKernel(logger, resolveWorkspaceRoot());
+      agentHostRuntime = startAgentHost(logger);
+      kernelRuntime = startKernel(logger, resolveWorkspaceRoot(), agentHostRuntime);
       disposeIpc = registerDesktopIpc(kernelRuntime.client, logger);
 
       if (process.env.NARRATIVEOS_SMOKE_TEST === '1') {
@@ -1600,7 +1603,7 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
   }
 
   runtime.stop();
-  runtime = startKernel(logger, resolveWorkspaceRoot());
+  runtime = startKernel(logger, resolveWorkspaceRoot(), requireAgentHostRuntime());
   kernelRuntime = runtime;
   const recoveredDialogueFlowResponse = narrativeGetDialogueFlowResponseSchema.parse(
     await runtime.client.request(
@@ -1754,7 +1757,7 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
   }
 
   runtime.stop();
-  runtime = startKernel(logger, resolveWorkspaceRoot());
+  runtime = startKernel(logger, resolveWorkspaceRoot(), requireAgentHostRuntime());
   kernelRuntime = runtime;
   const recoveredReleaseResponse = productionGetStoryboardReleaseWorkspaceResponseSchema.parse(
     await runtime.client.request(
@@ -2233,4 +2236,11 @@ function shutdown(): void {
   disposeIpc = undefined;
   kernelRuntime?.stop();
   kernelRuntime = undefined;
+  agentHostRuntime?.stop();
+  agentHostRuntime = undefined;
+}
+
+function requireAgentHostRuntime(): AgentHostRuntime {
+  if (agentHostRuntime === undefined) throw new Error('Agent Host Runtime is unavailable.');
+  return agentHostRuntime;
 }

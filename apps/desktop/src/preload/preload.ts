@@ -36,6 +36,11 @@ import {
   NARRATIVE_SET_CLASSIFICATION_CHANNEL,
   NARRATIVE_SET_AUDIENCE_DISCLOSURE_STATE_CHANNEL,
   NARRATIVE_SET_CHARACTER_EPISTEMIC_STATE_CHANNEL,
+  NARRATIVE_START_STORY_AGENT_RUN_CHANNEL,
+  NARRATIVE_GET_STORY_AGENT_WORKSPACE_CHANNEL,
+  NARRATIVE_CANCEL_STORY_AGENT_RUN_CHANNEL,
+  NARRATIVE_ADOPT_STORY_AGENT_CANDIDATE_CHANNEL,
+  NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_CHANNEL,
   artifactImportIpcPayloadSchema,
   artifactImportResponseSchema,
   artifactListRequestSchema,
@@ -101,6 +106,16 @@ import {
   narrativeSetAudienceDisclosureStateResponseSchema,
   narrativeSetCharacterEpistemicStateRequestSchema,
   narrativeSetCharacterEpistemicStateResponseSchema,
+  narrativeStartStoryAgentRunRequestSchema,
+  narrativeStartStoryAgentRunResponseSchema,
+  narrativeGetStoryAgentWorkspaceRequestSchema,
+  narrativeGetStoryAgentWorkspaceResponseSchema,
+  narrativeCancelStoryAgentRunRequestSchema,
+  narrativeCancelStoryAgentRunResponseSchema,
+  narrativeAdoptStoryAgentCandidateRequestSchema,
+  narrativeAdoptStoryAgentCandidateResponseSchema,
+  narrativeRejectStoryAgentCandidateRequestSchema,
+  narrativeRejectStoryAgentCandidateResponseSchema,
   PROJECT_CREATE_CHANNEL,
   PROJECT_GET_DELIVERY_BRIEFS_CHANNEL,
   PROJECT_LIST_CHANNEL,
@@ -328,6 +343,11 @@ import {
   type ProjectBindDirectingKnowledgeRequest,
   type ProjectGetDirectingKnowledgeBindingRequest,
   type ProjectRollbackDirectingKnowledgeRequest,
+  type NarrativeStartStoryAgentRunRequest,
+  type NarrativeCancelStoryAgentRunRequest,
+  type NarrativeAdoptStoryAgentCandidateRequest,
+  type NarrativeRejectStoryAgentCandidateRequest,
+  type StoryAgentWorkspace,
 } from '@narrativeos/contracts';
 
 export interface NarrativeOSBridge {
@@ -424,6 +444,19 @@ export interface NarrativeOSBridge {
     setCharacterEpistemicState(
       input: NarrativeSetCharacterEpistemicStateRequest['payload'],
     ): Promise<CognitionMutationResult>;
+    startStoryAgentRun(
+      input: NarrativeStartStoryAgentRunRequest['payload'],
+    ): Promise<StoryAgentWorkspace>;
+    getStoryAgentWorkspace(projectId: string): Promise<StoryAgentWorkspace>;
+    cancelStoryAgentRun(
+      input: NarrativeCancelStoryAgentRunRequest['payload'],
+    ): Promise<StoryAgentWorkspace>;
+    adoptStoryAgentCandidate(
+      input: NarrativeAdoptStoryAgentCandidateRequest['payload'],
+    ): Promise<{ readonly narrative: NarrativeOverview; readonly workspace: StoryAgentWorkspace }>;
+    rejectStoryAgentCandidate(
+      input: NarrativeRejectStoryAgentCandidateRequest['payload'],
+    ): Promise<StoryAgentWorkspace>;
   };
   readonly projects: {
     create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;
@@ -976,6 +1009,59 @@ const bridge: NarrativeOSBridge = Object.freeze({
         payload,
       );
       const response = narrativeSetCharacterEpistemicStateResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    startStoryAgentRun: async (
+      input: NarrativeStartStoryAgentRunRequest['payload'],
+    ): Promise<StoryAgentWorkspace> => {
+      const payload = narrativeStartStoryAgentRunRequestSchema.shape.payload.parse(input);
+      const response = narrativeStartStoryAgentRunResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_START_STORY_AGENT_RUN_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getStoryAgentWorkspace: async (projectId: string): Promise<StoryAgentWorkspace> => {
+      const payload = narrativeGetStoryAgentWorkspaceRequestSchema.shape.payload.parse({
+        projectId,
+      });
+      const response = narrativeGetStoryAgentWorkspaceResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_GET_STORY_AGENT_WORKSPACE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    cancelStoryAgentRun: async (
+      input: NarrativeCancelStoryAgentRunRequest['payload'],
+    ): Promise<StoryAgentWorkspace> => {
+      const payload = narrativeCancelStoryAgentRunRequestSchema.shape.payload.parse(input);
+      const response = narrativeCancelStoryAgentRunResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_CANCEL_STORY_AGENT_RUN_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    adoptStoryAgentCandidate: async (
+      input: NarrativeAdoptStoryAgentCandidateRequest['payload'],
+    ): Promise<{
+      readonly narrative: NarrativeOverview;
+      readonly workspace: StoryAgentWorkspace;
+    }> => {
+      const payload = narrativeAdoptStoryAgentCandidateRequestSchema.shape.payload.parse(input);
+      const response = narrativeAdoptStoryAgentCandidateResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_ADOPT_STORY_AGENT_CANDIDATE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    rejectStoryAgentCandidate: async (
+      input: NarrativeRejectStoryAgentCandidateRequest['payload'],
+    ): Promise<StoryAgentWorkspace> => {
+      const payload = narrativeRejectStoryAgentCandidateRequestSchema.shape.payload.parse(input);
+      const response = narrativeRejectStoryAgentCandidateResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_CHANNEL, payload),
+      );
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },

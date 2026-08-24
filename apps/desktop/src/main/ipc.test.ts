@@ -7,6 +7,7 @@ import {
   NARRATIVE_PUBLISH_PLOT_PLAN_CHANNEL,
   NARRATIVE_SAVE_STRUCTURED_SCRIPT_CHANNEL,
   NARRATIVE_SET_CLASSIFICATION_CHANNEL,
+  NARRATIVE_START_STORY_AGENT_RUN_CHANNEL,
   PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL,
   PRODUCTION_SAVE_VISUAL_BIBLE_CHANNEL,
   PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL,
@@ -269,6 +270,26 @@ describe('desktop project IPC', () => {
     expect(request).not.toHaveBeenCalled();
     dispose();
     expect(electron.handlers.size).toBe(0);
+  });
+
+  it('rejects remote Story Agent providers before forwarding to the Kernel', async () => {
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+
+    const response = await getHandler(NARRATIVE_START_STORY_AGENT_RUN_CHANNEL)(undefined, {
+      idempotencyKey: randomUUID(),
+      instruction: '改进故事核心。',
+      projectId: project.projectId,
+      provider: { baseUrl: 'https://api.example.com/v1', modelId: 'remote' },
+    });
+
+    expect(response).toMatchObject({
+      error: { code: 'VALIDATION_ERROR' },
+      ok: false,
+      operation: 'narrative.startStoryAgentRun',
+    });
+    expect(request).not.toHaveBeenCalled();
+    dispose();
   });
 
   it('builds a versioned request and validates the Kernel response', async () => {
