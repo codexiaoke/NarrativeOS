@@ -48,6 +48,11 @@ import {
   NARRATIVE_GET_STORY_WORKFLOW_CHANNEL,
   NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_CHANNEL,
   NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_CHANNEL,
+  NARRATIVE_START_STORY_STAGE_AGENT_RUN_CHANNEL,
+  NARRATIVE_GET_STORY_STAGE_AGENT_WORKSPACE_CHANNEL,
+  NARRATIVE_CANCEL_STORY_STAGE_AGENT_RUN_CHANNEL,
+  NARRATIVE_ADOPT_STORY_STAGE_AGENT_CANDIDATE_CHANNEL,
+  NARRATIVE_REJECT_STORY_STAGE_AGENT_CANDIDATE_CHANNEL,
   artifactImportIpcPayloadSchema,
   artifactImportResponseSchema,
   artifactListRequestSchema,
@@ -137,6 +142,16 @@ import {
   narrativeActivateStoryWorkflowStageResponseSchema,
   narrativeCompleteStoryWorkflowStageRequestSchema,
   narrativeCompleteStoryWorkflowStageResponseSchema,
+  narrativeStartStoryStageAgentRunRequestSchema,
+  narrativeStartStoryStageAgentRunResponseSchema,
+  narrativeGetStoryStageAgentWorkspaceRequestSchema,
+  narrativeGetStoryStageAgentWorkspaceResponseSchema,
+  narrativeCancelStoryStageAgentRunRequestSchema,
+  narrativeCancelStoryStageAgentRunResponseSchema,
+  narrativeAdoptStoryStageAgentCandidateRequestSchema,
+  narrativeAdoptStoryStageAgentCandidateResponseSchema,
+  narrativeRejectStoryStageAgentCandidateRequestSchema,
+  narrativeRejectStoryStageAgentCandidateResponseSchema,
   PROJECT_CREATE_CHANNEL,
   PROJECT_GET_DELIVERY_BRIEFS_CHANNEL,
   PROJECT_LIST_CHANNEL,
@@ -373,6 +388,13 @@ import {
   type NarrativeActivateStoryWorkflowStageRequest,
   type NarrativeCompleteStoryWorkflowStageRequest,
   type StoryDevelopmentWorkflow,
+  type NarrativeStartStoryStageAgentRunRequest,
+  type NarrativeCancelStoryStageAgentRunRequest,
+  type NarrativeAdoptStoryStageAgentCandidateRequest,
+  type NarrativeRejectStoryStageAgentCandidateRequest,
+  type ExecutableStoryStageAgentStageId,
+  type StoryStageAgentAdoptionResult,
+  type StoryStageAgentWorkspace,
   type DeepSeekConnectionTestResult,
 } from '@narrativeos/contracts';
 
@@ -496,6 +518,22 @@ export interface NarrativeOSBridge {
     completeStoryWorkflowStage(
       input: NarrativeCompleteStoryWorkflowStageRequest['payload'],
     ): Promise<StoryDevelopmentWorkflow>;
+    startStoryStageAgentRun(
+      input: NarrativeStartStoryStageAgentRunRequest['payload'],
+    ): Promise<StoryStageAgentWorkspace>;
+    getStoryStageAgentWorkspace(
+      projectId: string,
+      stageId: ExecutableStoryStageAgentStageId,
+    ): Promise<StoryStageAgentWorkspace>;
+    cancelStoryStageAgentRun(
+      input: NarrativeCancelStoryStageAgentRunRequest['payload'],
+    ): Promise<StoryStageAgentWorkspace>;
+    adoptStoryStageAgentCandidate(
+      input: NarrativeAdoptStoryStageAgentCandidateRequest['payload'],
+    ): Promise<StoryStageAgentAdoptionResult>;
+    rejectStoryStageAgentCandidate(
+      input: NarrativeRejectStoryStageAgentCandidateRequest['payload'],
+    ): Promise<StoryStageAgentWorkspace>;
   };
   readonly projects: {
     create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;
@@ -1170,6 +1208,62 @@ const bridge: NarrativeOSBridge = Object.freeze({
       const payload = narrativeCompleteStoryWorkflowStageRequestSchema.shape.payload.parse(input);
       const response = narrativeCompleteStoryWorkflowStageResponseSchema.parse(
         await ipcRenderer.invoke(NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    startStoryStageAgentRun: async (
+      input: NarrativeStartStoryStageAgentRunRequest['payload'],
+    ): Promise<StoryStageAgentWorkspace> => {
+      const payload = narrativeStartStoryStageAgentRunRequestSchema.shape.payload.parse(input);
+      const response = narrativeStartStoryStageAgentRunResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_START_STORY_STAGE_AGENT_RUN_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getStoryStageAgentWorkspace: async (
+      projectId: string,
+      stageId: ExecutableStoryStageAgentStageId,
+    ): Promise<StoryStageAgentWorkspace> => {
+      const payload = narrativeGetStoryStageAgentWorkspaceRequestSchema.shape.payload.parse({
+        projectId,
+        stageId,
+      });
+      const response = narrativeGetStoryStageAgentWorkspaceResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_GET_STORY_STAGE_AGENT_WORKSPACE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    cancelStoryStageAgentRun: async (
+      input: NarrativeCancelStoryStageAgentRunRequest['payload'],
+    ): Promise<StoryStageAgentWorkspace> => {
+      const payload = narrativeCancelStoryStageAgentRunRequestSchema.shape.payload.parse(input);
+      const response = narrativeCancelStoryStageAgentRunResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_CANCEL_STORY_STAGE_AGENT_RUN_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    adoptStoryStageAgentCandidate: async (
+      input: NarrativeAdoptStoryStageAgentCandidateRequest['payload'],
+    ): Promise<StoryStageAgentAdoptionResult> => {
+      const payload =
+        narrativeAdoptStoryStageAgentCandidateRequestSchema.shape.payload.parse(input);
+      const response = narrativeAdoptStoryStageAgentCandidateResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_ADOPT_STORY_STAGE_AGENT_CANDIDATE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    rejectStoryStageAgentCandidate: async (
+      input: NarrativeRejectStoryStageAgentCandidateRequest['payload'],
+    ): Promise<StoryStageAgentWorkspace> => {
+      const payload =
+        narrativeRejectStoryStageAgentCandidateRequestSchema.shape.payload.parse(input);
+      const response = narrativeRejectStoryStageAgentCandidateResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_REJECT_STORY_STAGE_AGENT_CANDIDATE_CHANNEL, payload),
       );
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;

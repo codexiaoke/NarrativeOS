@@ -8,6 +8,7 @@ import {
   NARRATIVE_SAVE_STRUCTURED_SCRIPT_CHANNEL,
   NARRATIVE_SET_CLASSIFICATION_CHANNEL,
   NARRATIVE_START_STORY_AGENT_RUN_CHANNEL,
+  NARRATIVE_START_STORY_STAGE_AGENT_RUN_CHANNEL,
   PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL,
   PRODUCTION_SAVE_VISUAL_BIBLE_CHANNEL,
   PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL,
@@ -287,6 +288,31 @@ describe('desktop project IPC', () => {
       error: { code: 'VALIDATION_ERROR' },
       ok: false,
       operation: 'narrative.startStoryAgentRun',
+    });
+    expect(request).not.toHaveBeenCalled();
+    dispose();
+  });
+
+  it('rejects mixed stage-agent payloads before forwarding to the Kernel', async () => {
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+
+    const response = await getHandler(NARRATIVE_START_STORY_STAGE_AGENT_RUN_CHANNEL)(undefined, {
+      idempotencyKey: randomUUID(),
+      instruction: '创建人物与世界。',
+      projectId: project.projectId,
+      provider: {
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        modelId: 'local-story-model',
+        providerId: 'loopback_openai',
+      },
+      stageId: 'story_core',
+    });
+
+    expect(response).toMatchObject({
+      error: { code: 'VALIDATION_ERROR' },
+      ok: false,
+      operation: 'narrative.startStoryStageAgentRun',
     });
     expect(request).not.toHaveBeenCalled();
     dispose();

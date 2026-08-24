@@ -30,6 +30,7 @@ import type {
 } from '@narrativeos/contracts';
 
 import { StoryAgentPanel } from './story-agent-panel';
+import { StoryStageAgentPanel } from './story-stage-agent-panel';
 
 interface StoryWorkspaceProps {
   readonly projectId: string;
@@ -134,7 +135,7 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
             realityFrameId: baseline.mainRealityFrameId,
             reviewScope: 'accepted',
             storyBaselineId: baseline.storyBaselineId,
-            worldOrdinal: 0,
+            worldOrdinal: 2_147_483_647,
           }),
           window.narrativeOS.narrative.getPlotPlan({ plotPlanVersionId: null, projectId }),
         ]);
@@ -1134,6 +1135,16 @@ function StoryAssistantContent({
       );
     }
     if (stage?.stageId !== 'story_core') {
+      if (stage?.stageId === 'world_building' || stage?.stageId === 'storyline') {
+        return (
+          <StoryStageAgentPanel
+            key={stage.stageId}
+            onAdopted={onAdopted}
+            projectId={projectId}
+            stageId={stage.stageId}
+          />
+        );
+      }
       return (
         <div className="story-assistant-state story-stage-agent-state">
           <span className="story-assistant-state__icon">

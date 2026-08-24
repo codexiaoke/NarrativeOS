@@ -249,7 +249,7 @@ describe('StoryWorkspace', () => {
       realityFrameId: overview.currentStoryBaseline.mainRealityFrameId,
       reviewScope: 'accepted',
       storyBaselineId: overview.currentStoryBaseline.storyBaselineId,
-      worldOrdinal: 0,
+      worldOrdinal: 2_147_483_647,
     });
   });
 
@@ -395,6 +395,72 @@ describe('StoryWorkspace', () => {
       },
     });
   });
+
+  it('runs and adopts a world-building candidate inside the active workflow step', async () => {
+    vi.stubGlobal('crypto', { randomUUID: () => id(96) });
+    const bridge = installBridge(overview);
+    const candidateWorkspace = {
+      activeRun: {
+        agentPresetVersionId: 'nos.agent.world-architect:v1',
+        attemptCount: 1,
+        baseStoryBaselineId: overview.currentStoryBaseline.storyBaselineId,
+        completedAt: createdAt,
+        contextSnapshotId: id(30),
+        createdAt,
+        errorCode: null,
+        modelId: 'qwen2.5:14b',
+        promptTemplateVersionId: 'nos.prompt.world-architect:v1',
+        providerId: 'loopback_openai' as const,
+        runId: id(31),
+        stageId: 'world_building' as const,
+        status: 'reviewable' as const,
+      },
+      latestCandidate: {
+        candidateId: id(32),
+        content: {
+          assertions: [],
+          entities: [
+            {
+              aliases: [],
+              description: '故事主角。',
+              displayName: '林舟',
+              entityTypeId: 'nos.core.character' as const,
+              proposedEntityKey: 'lin_zhou',
+            },
+          ],
+          rationale: '建立主要角色。',
+          stageId: 'world_building' as const,
+          summary: '主要角色候选',
+        },
+        createdAt,
+        runId: id(31),
+        stageId: 'world_building' as const,
+        status: 'pending' as const,
+      },
+      stageId: 'world_building' as const,
+    };
+    bridge.startStoryStageAgentRun.mockResolvedValue(candidateWorkspace);
+    bridge.adoptStoryStageAgentCandidate.mockResolvedValue({
+      changedRecordIds: [characterId],
+      finalStoryBaselineId: id(33),
+      workspace: {
+        ...candidateWorkspace,
+        latestCandidate: { ...candidateWorkspace.latestCandidate, status: 'adopted' as const },
+      },
+    });
+    render(<StoryWorkspace projectId={projectId} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /人物与世界/u }));
+    expect(await screen.findByText('World Architect')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '生成人物与世界候选' }));
+    expect(await screen.findByText('主要角色候选')).toBeTruthy();
+    expect(bridge.startStoryStageAgentRun).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId, stageId: 'world_building' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: /采用正式数据/u }));
+    await waitFor(() => expect(bridge.adoptStoryStageAgentCandidate).toHaveBeenCalledOnce());
+    expect(bridge.completeStoryWorkflowStage).not.toHaveBeenCalled();
+  });
 });
 
 function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfigured = false) {
@@ -419,6 +485,15 @@ function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfig
     version: initialWorkflow.version + 1,
   }));
   const completeStoryWorkflowStage = vi.fn().mockResolvedValue(initialWorkflow);
+  const getStoryStageAgentWorkspace = vi.fn().mockImplementation(async (_projectId, stageId) => ({
+    activeRun: null,
+    latestCandidate: null,
+    stageId,
+  }));
+  const startStoryStageAgentRun = vi.fn();
+  const adoptStoryStageAgentCandidate = vi.fn();
+  const cancelStoryStageAgentRun = vi.fn();
+  const rejectStoryStageAgentCandidate = vi.fn();
   const getAiProviderCatalog = vi.fn().mockResolvedValue({
     providers: [
       {
@@ -450,6 +525,11 @@ function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfig
         getStoryWorkflow,
         activateStoryWorkflowStage,
         completeStoryWorkflowStage,
+        getStoryStageAgentWorkspace,
+        startStoryStageAgentRun,
+        adoptStoryStageAgentCandidate,
+        cancelStoryStageAgentRun,
+        rejectStoryStageAgentCandidate,
       },
     },
   });
@@ -466,6 +546,11 @@ function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfig
     initialize,
     activateStoryWorkflowStage,
     completeStoryWorkflowStage,
+    getStoryStageAgentWorkspace,
+    startStoryStageAgentRun,
+    adoptStoryStageAgentCandidate,
+    cancelStoryStageAgentRun,
+    rejectStoryStageAgentCandidate,
     rejectStoryAgentCandidate,
     startStoryAgentRun,
   };

@@ -4958,6 +4958,35 @@ dd {
   line-height: 1.6;
 }
 
+.story-stage-agent-candidate-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.story-stage-agent-candidate-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface-raised);
+}
+
+.story-stage-agent-candidate-list strong {
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.story-stage-agent-candidate-list small {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
 .story-agent-panel__actions {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 0.7fr);

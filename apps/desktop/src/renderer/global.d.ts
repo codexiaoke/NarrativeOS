@@ -44,6 +44,13 @@ import type {
   NarrativeCompleteStoryWorkflowStageRequest,
   StoryDevelopmentWorkflow,
   StoryAgentWorkspace,
+  NarrativeStartStoryStageAgentRunRequest,
+  NarrativeCancelStoryStageAgentRunRequest,
+  NarrativeAdoptStoryStageAgentCandidateRequest,
+  NarrativeRejectStoryStageAgentCandidateRequest,
+  ExecutableStoryStageAgentStageId,
+  StoryStageAgentAdoptionResult,
+  StoryStageAgentWorkspace,
   ProjectCreateRequest,
   ProjectGetDeliveryBriefsRequest,
   ProjectPublishDeliveryBriefRequest,
@@ -265,6 +272,22 @@ declare global {
         completeStoryWorkflowStage(
           input: NarrativeCompleteStoryWorkflowStageRequest['payload'],
         ): Promise<StoryDevelopmentWorkflow>;
+        startStoryStageAgentRun(
+          input: NarrativeStartStoryStageAgentRunRequest['payload'],
+        ): Promise<StoryStageAgentWorkspace>;
+        getStoryStageAgentWorkspace(
+          projectId: string,
+          stageId: ExecutableStoryStageAgentStageId,
+        ): Promise<StoryStageAgentWorkspace>;
+        cancelStoryStageAgentRun(
+          input: NarrativeCancelStoryStageAgentRunRequest['payload'],
+        ): Promise<StoryStageAgentWorkspace>;
+        adoptStoryStageAgentCandidate(
+          input: NarrativeAdoptStoryStageAgentCandidateRequest['payload'],
+        ): Promise<StoryStageAgentAdoptionResult>;
+        rejectStoryStageAgentCandidate(
+          input: NarrativeRejectStoryStageAgentCandidateRequest['payload'],
+        ): Promise<StoryStageAgentWorkspace>;
       };
       readonly projects: {
         create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;
