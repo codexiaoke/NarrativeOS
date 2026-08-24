@@ -4,6 +4,7 @@ import { PROTOCOL_VERSION } from '@narrativeos/contracts';
 import { createConsoleLogger } from '@narrativeos/diagnostics';
 
 import { createKernelService, type KernelService } from './kernel-service';
+import { ParentAgentRuntimeClient } from './platform/agent-runtime/parent-agent-runtime-client';
 
 interface ParentPortMessageEvent {
   readonly data: unknown;
@@ -28,10 +29,11 @@ if (parentPort === undefined) {
 
 async function start(port: UtilityParentPort): Promise<void> {
   let service: KernelService;
+  const agentRuntime = new ParentAgentRuntimeClient(port);
 
   try {
     const workspaceRoot = readWorkspaceRoot();
-    service = await createKernelService({ logger, workspaceRoot });
+    service = await createKernelService({ agentRuntime, logger, workspaceRoot });
   } catch {
     logger.error('kernel.startup-failed');
     process.exitCode = 1;
@@ -39,10 +41,14 @@ async function start(port: UtilityParentPort): Promise<void> {
   }
 
   port.on('message', (event) => {
+    if (agentRuntime.handleMessage(event.data)) return;
     void handleMessage(service, port, event.data);
   });
   process.once('SIGTERM', () => {
-    void service.close().finally(() => process.exit(0));
+    void service.close().finally(() => {
+      agentRuntime.close();
+      process.exit(0);
+    });
   });
   logger.info('kernel.ready', { protocolVersion: PROTOCOL_VERSION });
 }

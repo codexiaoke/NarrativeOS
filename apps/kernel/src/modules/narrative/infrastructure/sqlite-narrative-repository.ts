@@ -48,6 +48,7 @@ interface OverviewRow {
   readonly baselineVersion: number;
   readonly createdAt: string;
   readonly designCreatedAt: string;
+  readonly designVersion: number;
   readonly logline: string;
   readonly mainBranchId: string;
   readonly mainRealityFrameId: string;
@@ -60,6 +61,7 @@ interface OverviewRow {
   readonly targetCanonLabel: string;
   readonly targetCanonScopeId: string;
   readonly title: string;
+  readonly themeDirection: string | null;
 }
 
 interface SourceRow {
@@ -1223,9 +1225,10 @@ class SqliteNarrativeRepository implements NarrativeRepository {
         createdAt: row.designCreatedAt,
         createdBy: 'user',
         logline: row.logline,
+        themeDirection: row.themeDirection,
         storyDesignVersionId: row.storyDesignVersionId,
         title: row.title,
-        version: 1,
+        version: row.designVersion,
       },
       initializedAt: row.createdAt,
       mode: row.mode,
@@ -1258,6 +1261,8 @@ class SqliteNarrativeRepository implements NarrativeRepository {
           n.ontology_version_key AS ontologyVersionKey,
           n.target_canon_scope_id AS targetCanonScopeId, c.label AS targetCanonLabel,
           d.story_design_version_id AS storyDesignVersionId, d.title, d.logline,
+          d.theme_direction AS themeDirection,
+          d.version AS designVersion,
           d.created_at AS designCreatedAt,
           b.story_baseline_id AS storyBaselineId, b.canon_scope_id AS baselineCanonScopeId,
           b.version AS baselineVersion, b.created_at AS baselineCreatedAt,

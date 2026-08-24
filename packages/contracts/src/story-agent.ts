@@ -8,6 +8,7 @@ import {
   protocolErrorSchema,
   protocolVersionSchema,
   requestIdSchema,
+  type ProtocolError,
 } from './protocol';
 
 export const NARRATIVE_START_STORY_AGENT_RUN_OPERATION =
@@ -186,6 +187,27 @@ export type StoryAgentCandidate = z.infer<typeof storyAgentCandidateSchema>;
 export type StoryAgentRun = z.infer<typeof storyAgentRunSchema>;
 export type StoryAgentWorkspace = z.infer<typeof storyAgentWorkspaceSchema>;
 export type StoryCoreCandidateContent = z.infer<typeof storyCoreCandidateContentSchema>;
+export type NarrativeStartStoryAgentRunRequest = z.infer<
+  typeof narrativeStartStoryAgentRunRequestSchema
+>;
+export type NarrativeGetStoryAgentWorkspaceRequest = z.infer<
+  typeof narrativeGetStoryAgentWorkspaceRequestSchema
+>;
+export type NarrativeCancelStoryAgentRunRequest = z.infer<
+  typeof narrativeCancelStoryAgentRunRequestSchema
+>;
+export type NarrativeAdoptStoryAgentCandidateRequest = z.infer<
+  typeof narrativeAdoptStoryAgentCandidateRequestSchema
+>;
+export type NarrativeRejectStoryAgentCandidateRequest = z.infer<
+  typeof narrativeRejectStoryAgentCandidateRequestSchema
+>;
+export type StoryAgentResponse =
+  | z.infer<typeof narrativeStartStoryAgentRunResponseSchema>
+  | z.infer<typeof narrativeGetStoryAgentWorkspaceResponseSchema>
+  | z.infer<typeof narrativeCancelStoryAgentRunResponseSchema>
+  | z.infer<typeof narrativeAdoptStoryAgentCandidateResponseSchema>
+  | z.infer<typeof narrativeRejectStoryAgentCandidateResponseSchema>;
 
 export function createNarrativeStartStoryAgentRunRequest(
   requestId: string,
@@ -203,6 +225,70 @@ export function createNarrativeGetStoryAgentWorkspaceRequest(requestId: string, 
   return narrativeGetStoryAgentWorkspaceRequestSchema.parse({
     operation: NARRATIVE_GET_STORY_AGENT_WORKSPACE_OPERATION,
     payload: { projectId },
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createNarrativeCancelStoryAgentRunRequest(
+  requestId: string,
+  payload: NarrativeCancelStoryAgentRunRequest['payload'],
+) {
+  return narrativeCancelStoryAgentRunRequestSchema.parse({
+    operation: NARRATIVE_CANCEL_STORY_AGENT_RUN_OPERATION,
+    payload,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createNarrativeAdoptStoryAgentCandidateRequest(
+  requestId: string,
+  payload: NarrativeAdoptStoryAgentCandidateRequest['payload'],
+) {
+  return narrativeAdoptStoryAgentCandidateRequestSchema.parse({
+    operation: NARRATIVE_ADOPT_STORY_AGENT_CANDIDATE_OPERATION,
+    payload,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createNarrativeRejectStoryAgentCandidateRequest(
+  requestId: string,
+  payload: NarrativeRejectStoryAgentCandidateRequest['payload'],
+) {
+  return narrativeRejectStoryAgentCandidateRequestSchema.parse({
+    operation: NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_OPERATION,
+    payload,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createStoryAgentErrorResponse(
+  operation:
+    | typeof NARRATIVE_START_STORY_AGENT_RUN_OPERATION
+    | typeof NARRATIVE_GET_STORY_AGENT_WORKSPACE_OPERATION
+    | typeof NARRATIVE_CANCEL_STORY_AGENT_RUN_OPERATION
+    | typeof NARRATIVE_ADOPT_STORY_AGENT_CANDIDATE_OPERATION
+    | typeof NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_OPERATION,
+  requestId: string,
+  error: ProtocolError,
+): StoryAgentResponse {
+  const schemas = {
+    [NARRATIVE_START_STORY_AGENT_RUN_OPERATION]: narrativeStartStoryAgentRunResponseSchema,
+    [NARRATIVE_GET_STORY_AGENT_WORKSPACE_OPERATION]: narrativeGetStoryAgentWorkspaceResponseSchema,
+    [NARRATIVE_CANCEL_STORY_AGENT_RUN_OPERATION]: narrativeCancelStoryAgentRunResponseSchema,
+    [NARRATIVE_ADOPT_STORY_AGENT_CANDIDATE_OPERATION]:
+      narrativeAdoptStoryAgentCandidateResponseSchema,
+    [NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_OPERATION]:
+      narrativeRejectStoryAgentCandidateResponseSchema,
+  } as const;
+  return schemas[operation].parse({
+    error,
+    ok: false,
+    operation,
     protocolVersion: PROTOCOL_VERSION,
     requestId,
   });

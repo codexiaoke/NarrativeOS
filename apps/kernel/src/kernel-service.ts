@@ -40,6 +40,11 @@ import {
   NARRATIVE_SET_CLASSIFICATION_OPERATION,
   NARRATIVE_SET_AUDIENCE_DISCLOSURE_STATE_OPERATION,
   NARRATIVE_SET_CHARACTER_EPISTEMIC_STATE_OPERATION,
+  NARRATIVE_START_STORY_AGENT_RUN_OPERATION,
+  NARRATIVE_GET_STORY_AGENT_WORKSPACE_OPERATION,
+  NARRATIVE_CANCEL_STORY_AGENT_RUN_OPERATION,
+  NARRATIVE_ADOPT_STORY_AGENT_CANDIDATE_OPERATION,
+  NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_OPERATION,
   PROJECT_CREATE_OPERATION,
   PROJECT_LIST_OPERATION,
   PROJECT_OPEN_OPERATION,
@@ -118,6 +123,11 @@ import {
   narrativeSetClassificationRequestSchema,
   narrativeSetAudienceDisclosureStateRequestSchema,
   narrativeSetCharacterEpistemicStateRequestSchema,
+  narrativeStartStoryAgentRunRequestSchema,
+  narrativeGetStoryAgentWorkspaceRequestSchema,
+  narrativeCancelStoryAgentRunRequestSchema,
+  narrativeAdoptStoryAgentCandidateRequestSchema,
+  narrativeRejectStoryAgentCandidateRequestSchema,
   projectCreateRequestSchema,
   projectListRequestSchema,
   projectOpenRequestSchema,
@@ -189,7 +199,9 @@ import {
   createScriptReleaseService,
   createNarrativeService,
   createTemporalNarrativeGraphService,
+  createStoryAgentService,
 } from './modules/narrative';
+import type { AgentRuntimePort } from './platform/agent-runtime/agent-runtime-port';
 import {
   ProductionDirectingError,
   ProductionShotError,
@@ -210,6 +222,7 @@ export interface KernelService {
 }
 
 export async function createKernelService(options: {
+  readonly agentRuntime?: AgentRuntimePort;
   readonly logger: Logger;
   readonly startedAt?: string;
   readonly workspaceRoot: string;
@@ -260,6 +273,14 @@ export async function createKernelService(options: {
   const narrativePlot = createNarrativePlotService({
     logger: options.logger,
     projectScopes: workspaceProjects,
+  });
+  const storyAgents = createStoryAgentService({
+    logger: options.logger,
+    narrative,
+    plots: narrativePlot,
+    projectScopes: workspaceProjects,
+    runtime: options.agentRuntime ?? unavailableAgentRuntime,
+    worldState: narrativeGraph,
   });
   const structuredScript = createStructuredScriptService({
     logger: options.logger,
@@ -491,6 +512,30 @@ export async function createKernelService(options: {
     const input = narrativeSetClassificationRequestSchema.shape.payload.parse(payload);
     return narrative.setClassification(input);
   });
+  commandBus.register(NARRATIVE_START_STORY_AGENT_RUN_OPERATION, async (payload) => {
+    return storyAgents.start(
+      narrativeStartStoryAgentRunRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(NARRATIVE_GET_STORY_AGENT_WORKSPACE_OPERATION, async (payload) => {
+    const input = narrativeGetStoryAgentWorkspaceRequestSchema.shape.payload.parse(payload);
+    return storyAgents.getWorkspace(input.projectId);
+  });
+  commandBus.register(NARRATIVE_CANCEL_STORY_AGENT_RUN_OPERATION, async (payload) => {
+    return storyAgents.cancel(
+      narrativeCancelStoryAgentRunRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(NARRATIVE_ADOPT_STORY_AGENT_CANDIDATE_OPERATION, async (payload) => {
+    return storyAgents.adopt(
+      narrativeAdoptStoryAgentCandidateRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_OPERATION, async (payload) => {
+    return storyAgents.reject(
+      narrativeRejectStoryAgentCandidateRequestSchema.shape.payload.parse(payload),
+    );
+  });
   commandBus.register(PRODUCTION_SET_VISUAL_CLASSIFICATION_OPERATION, async (payload) => {
     return visualClassification.set(
       productionSetVisualClassificationRequestSchema.shape.payload.parse(payload),
@@ -705,6 +750,7 @@ export async function createKernelService(options: {
 
   return {
     close: async () => {
+      await storyAgents.close();
       await directingKnowledgeLibrary.close();
       await workspaceProjects.close();
     },
@@ -804,6 +850,10 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === NARRATIVE_CREATE_PROPOSITION_OPERATION ||
     operation === NARRATIVE_SET_CHARACTER_EPISTEMIC_STATE_OPERATION ||
     operation === NARRATIVE_SET_AUDIENCE_DISCLOSURE_STATE_OPERATION ||
+    operation === NARRATIVE_START_STORY_AGENT_RUN_OPERATION ||
+    operation === NARRATIVE_CANCEL_STORY_AGENT_RUN_OPERATION ||
+    operation === NARRATIVE_ADOPT_STORY_AGENT_CANDIDATE_OPERATION ||
+    operation === NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_OPERATION ||
     operation === NARRATIVE_PUBLISH_PLOT_PLAN_OPERATION ||
     operation === NARRATIVE_SAVE_STRUCTURED_SCRIPT_OPERATION ||
     operation === NARRATIVE_PUBLISH_SCRIPT_RELEASE_OPERATION ||
@@ -842,3 +892,13 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === EXECUTION_REVOKE_WORKFLOW_PROFILE_OPERATION
   );
 }
+
+const unavailableAgentRuntime: AgentRuntimePort = {
+  cancel: async () => false,
+  execute: async (request) => ({
+    error: { code: 'AGENT_RUNTIME_UNAVAILABLE', message: 'Agent Runtime is unavailable.' },
+    ok: false,
+    operation: request.operation,
+    requestId: request.requestId,
+  }),
+};

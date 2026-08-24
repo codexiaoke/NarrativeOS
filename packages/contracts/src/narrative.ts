@@ -61,6 +61,7 @@ export const storyDesignVersionSchema = z
     createdAt: z.iso.datetime(),
     createdBy: z.literal('user'),
     logline: narrativeLoglineSchema,
+    themeDirection: z.string().trim().min(1).max(500).nullable(),
     storyDesignVersionId: z.uuid(),
     title: narrativeTitleSchema,
     version: z.number().int().min(1),

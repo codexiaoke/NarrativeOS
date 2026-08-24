@@ -12,6 +12,8 @@ import { StructuredScriptService } from './application/structured-script-service
 import { ScriptReleaseService } from './application/script-release-service';
 import { TemporalNarrativeGraphService } from './application/temporal-graph-service';
 import { SqliteNarrativeRepositoryFactory } from './infrastructure/sqlite-narrative-repository';
+import type { AgentRuntimePort } from '../../platform/agent-runtime/agent-runtime-port';
+import { StoryAgentService } from './agent/story-agent-service';
 
 export { NarrativeError } from './domain/narrative';
 
@@ -69,6 +71,17 @@ export function createScriptReleaseService(options: {
   return new ScriptReleaseService(options);
 }
 
+export function createStoryAgentService(options: {
+  readonly logger: Logger;
+  readonly narrative: NarrativeService;
+  readonly plots: NarrativePlotService;
+  readonly projectScopes: ProjectScopeResolver;
+  readonly runtime: AgentRuntimePort;
+  readonly worldState: TemporalNarrativeGraphService;
+}): StoryAgentService {
+  return new StoryAgentService(options);
+}
+
 export type {
   NarrativeClassificationSnapshotData,
   NarrativeService,
@@ -78,3 +91,4 @@ export type { NarrativeCognitionService } from './application/narrative-cognitio
 export type { NarrativePlotService } from './application/narrative-plot-service';
 export type { StructuredScriptService } from './application/structured-script-service';
 export type { ScriptReleaseService } from './application/script-release-service';
+export type { StoryAgentService } from './agent/story-agent-service';

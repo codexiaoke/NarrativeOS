@@ -1,0 +1,277 @@
+import { createHash, randomUUID } from 'node:crypto';
+
+import {
+  AGENT_RUNTIME_EXECUTE_OPERATION,
+  agentRuntimeExecuteRequestSchema,
+} from '@narrativeos/contracts/internal';
+import {
+  type NarrativeAdoptStoryAgentCandidateRequest,
+  type NarrativeCancelStoryAgentRunRequest,
+  type NarrativeRejectStoryAgentCandidateRequest,
+  type NarrativeStartStoryAgentRunRequest,
+  type NarrativeOverview,
+  type StoryAgentWorkspace,
+} from '@narrativeos/contracts';
+import type { Logger } from '@narrativeos/diagnostics';
+
+import type { AgentRuntimePort } from '../../../platform/agent-runtime/agent-runtime-port';
+import type { NarrativePlotService } from '../application/narrative-plot-service';
+import type { NarrativeService } from '../application/narrative-service';
+import type { ProjectScopeResolver } from '../application/ports';
+import type { TemporalNarrativeGraphService } from '../application/temporal-graph-service';
+import { NarrativeError } from '../domain/narrative';
+import {
+  PI_AGENT_RUNTIME_ADAPTER_VERSION,
+  STORY_ARCHITECT_AGENT_PRESET_VERSION_ID,
+  STORY_ARCHITECT_CONTEXT_POLICY_VERSION_ID,
+  STORY_ARCHITECT_PROMPT_TEMPLATE_VERSION_ID,
+  STORY_ARCHITECT_SKILL_VERSION_ID,
+  STORY_ARCHITECT_TOOL_POLICY_VERSION_ID,
+  STORY_CORE_OUTPUT_CONTRACT_VERSION_ID,
+} from './story-architect-preset';
+import { compileStoryArchitectContext } from './story-context-compiler';
+import { STORY_CORE_OUTPUT_TOOL, validateStoryCoreCandidate } from './story-output-contract';
+import { SqliteStoryAgentRepository } from './sqlite-story-agent-repository';
+
+export class StoryAgentService {
+  readonly #reconciledProjects = new Set<string>();
+  readonly #tasks = new Map<string, Promise<void>>();
+
+  public constructor(
+    private readonly options: {
+      readonly logger: Logger;
+      readonly narrative: NarrativeService;
+      readonly plots: NarrativePlotService;
+      readonly projectScopes: ProjectScopeResolver;
+      readonly runtime: AgentRuntimePort;
+      readonly worldState: TemporalNarrativeGraphService;
+    },
+  ) {}
+
+  public async start(
+    input: NarrativeStartStoryAgentRunRequest['payload'],
+  ): Promise<StoryAgentWorkspace> {
+    await this.#reconcile(input.projectId);
+    const overview = await this.#requireOverview(input.projectId);
+    const intentHash = createHash('sha256')
+      .update(
+        JSON.stringify({
+          baseStoryBaselineId: overview.currentStoryBaseline.storyBaselineId,
+          instruction: input.instruction,
+          provider: input.provider,
+        }),
+      )
+      .digest('hex');
+    const replay = await this.#withRepository(input.projectId, (repository) =>
+      repository.replayStart(input.idempotencyKey, intentHash),
+    );
+    if (replay !== undefined) return replay;
+    const [ontology, plot, worldState] = await Promise.all([
+      this.options.narrative.getOntology(input.projectId),
+      this.options.plots.get({ plotPlanVersionId: null, projectId: input.projectId }),
+      this.options.worldState.getWorldState({
+        branchId: overview.currentStoryBaseline.mainBranchId,
+        canonScopeId: overview.targetCanon.canonScopeId,
+        entityIds: [],
+        projectId: input.projectId,
+        realityFrameId: overview.currentStoryBaseline.mainRealityFrameId,
+        reviewScope: 'accepted',
+        storyBaselineId: overview.currentStoryBaseline.storyBaselineId,
+        worldOrdinal: 2_147_483_647,
+      }),
+    ]);
+    const compilation = compileStoryArchitectContext({
+      instruction: input.instruction,
+      ontology,
+      overview,
+      plot,
+      worldState,
+    });
+    const ids = {
+      compiledPromptId: randomUUID(),
+      contextSnapshotId: randomUUID(),
+      runId: randomUUID(),
+    };
+    const createdAt = new Date().toISOString();
+    const workspace = await this.#withRepository(input.projectId, (repository) => {
+      repository.prepareRun({
+        agentPresetVersionId: STORY_ARCHITECT_AGENT_PRESET_VERSION_ID,
+        baseStoryBaselineId: overview.currentStoryBaseline.storyBaselineId,
+        branchId: overview.currentStoryBaseline.mainBranchId,
+        canonScopeId: overview.targetCanon.canonScopeId,
+        compiledPromptId: ids.compiledPromptId,
+        contextContent: compilation.contextContent,
+        contextHash: compilation.contextHash,
+        contextPolicyVersionId: STORY_ARCHITECT_CONTEXT_POLICY_VERSION_ID,
+        contextSnapshotId: ids.contextSnapshotId,
+        createdAt,
+        idempotencyKey: input.idempotencyKey,
+        intentHash,
+        layersJson: JSON.stringify(compilation.layers),
+        modelId: input.provider.modelId,
+        ontologyReleaseId: overview.currentStoryBaseline.ontologyVersionKey,
+        outputContractVersionId: STORY_CORE_OUTPUT_CONTRACT_VERSION_ID,
+        promptHash: compilation.promptHash,
+        promptTemplateVersionId: STORY_ARCHITECT_PROMPT_TEMPLATE_VERSION_ID,
+        providerBaseUrl: input.provider.baseUrl,
+        realityFrameId: overview.currentStoryBaseline.mainRealityFrameId,
+        runId: ids.runId,
+        skillVersionId: STORY_ARCHITECT_SKILL_VERSION_ID,
+        systemPrompt: compilation.systemPrompt,
+        toolPolicyVersionId: STORY_ARCHITECT_TOOL_POLICY_VERSION_ID,
+        userPrompt: compilation.userPrompt,
+      });
+      return repository.getWorkspace();
+    });
+    const task = this.#execute(input.projectId, ids.runId).finally(() => {
+      this.#tasks.delete(ids.runId);
+    });
+    this.#tasks.set(ids.runId, task);
+    this.options.logger.info('narrative.story-agent-run-prepared', {
+      projectId: input.projectId,
+      runId: ids.runId,
+    });
+    return workspace;
+  }
+
+  public async getWorkspace(projectId: string): Promise<StoryAgentWorkspace> {
+    await this.#reconcile(projectId);
+    return this.#withRepository(projectId, (repository) => repository.getWorkspace());
+  }
+
+  public async cancel(
+    input: NarrativeCancelStoryAgentRunRequest['payload'],
+  ): Promise<StoryAgentWorkspace> {
+    await this.#reconcile(input.projectId);
+    const cancelled = await this.#withRepository(input.projectId, (repository) =>
+      repository.cancelRun(input.runId, new Date().toISOString()),
+    );
+    if (!cancelled) throw new NarrativeError('CONFLICT', 'Story Agent run is not active.');
+    await this.options.runtime.cancel(input.runId);
+    return this.getWorkspace(input.projectId);
+  }
+
+  public async reject(
+    input: NarrativeRejectStoryAgentCandidateRequest['payload'],
+  ): Promise<StoryAgentWorkspace> {
+    await this.#reconcile(input.projectId);
+    await this.#withRepository(input.projectId, (repository) => {
+      repository.rejectCandidate({
+        auditId: randomUUID(),
+        candidateId: input.candidateId,
+        eventId: randomUUID(),
+        idempotencyKey: input.idempotencyKey,
+        occurredAt: new Date().toISOString(),
+      });
+    });
+    return this.getWorkspace(input.projectId);
+  }
+
+  public async adopt(
+    input: NarrativeAdoptStoryAgentCandidateRequest['payload'],
+  ): Promise<{ readonly narrative: NarrativeOverview; readonly workspace: StoryAgentWorkspace }> {
+    await this.#reconcile(input.projectId);
+    await this.#withRepository(input.projectId, (repository) => {
+      repository.adoptCandidate({
+        candidateId: input.candidateId,
+        idempotencyKey: input.idempotencyKey,
+        ids: {
+          adoptionId: randomUUID(),
+          auditId: randomUUID(),
+          eventId: randomUUID(),
+          occurredAt: new Date().toISOString(),
+          storyBaselineId: randomUUID(),
+          storyDesignVersionId: randomUUID(),
+        },
+      });
+    });
+    return {
+      narrative: await this.#requireOverview(input.projectId),
+      workspace: await this.getWorkspace(input.projectId),
+    };
+  }
+
+  public async close(): Promise<void> {
+    for (const runId of this.#tasks.keys()) await this.options.runtime.cancel(runId);
+    await Promise.allSettled(this.#tasks.values());
+  }
+
+  async #execute(projectId: string, runId: string): Promise<void> {
+    const attemptId = randomUUID();
+    try {
+      const execution = await this.#withRepository(projectId, (repository) =>
+        repository.startAttempt(
+          attemptId,
+          runId,
+          PI_AGENT_RUNTIME_ADAPTER_VERSION,
+          new Date().toISOString(),
+        ),
+      );
+      const request = agentRuntimeExecuteRequestSchema.parse({
+        operation: AGENT_RUNTIME_EXECUTE_OPERATION,
+        payload: {
+          model: { baseUrl: execution.providerBaseUrl, id: execution.modelId },
+          outputTool: STORY_CORE_OUTPUT_TOOL,
+          runId,
+          systemPrompt: execution.systemPrompt,
+          userPrompt: execution.userPrompt,
+        },
+        requestId: randomUUID(),
+      });
+      const response = await this.options.runtime.execute(request);
+      if (!response.ok) throw new StoryAgentExecutionError(response.error.code);
+      if (response.result.stopReason === 'aborted') return;
+      const content = validateStoryCoreCandidate(response.result.output);
+      await this.#withRepository(projectId, (repository) => {
+        repository.completeRun({
+          attemptId,
+          auditId: randomUUID(),
+          candidateId: randomUUID(),
+          completedAt: new Date().toISOString(),
+          content,
+          eventId: randomUUID(),
+          runId,
+        });
+      });
+    } catch (error) {
+      const errorCode = error instanceof StoryAgentExecutionError ? error.code : 'AGENT_RUN_FAILED';
+      await this.#withRepository(projectId, (repository) => {
+        repository.failRun(runId, attemptId, errorCode, new Date().toISOString());
+      }).catch(() => undefined);
+      this.options.logger.error('narrative.story-agent-run-failed', { errorCode, projectId, runId });
+    }
+  }
+
+  async #reconcile(projectId: string): Promise<void> {
+    if (this.#reconciledProjects.has(projectId)) return;
+    await this.#withRepository(projectId, (repository) => {
+      repository.interruptActiveRuns(new Date().toISOString());
+    });
+    this.#reconciledProjects.add(projectId);
+  }
+
+  async #requireOverview(projectId: string): Promise<NarrativeOverview> {
+    const overview = await this.options.narrative.getOverview(projectId);
+    if (overview === null) throw new NarrativeError('DEPENDENCY_ERROR', 'Narrative is not initialized.');
+    return overview;
+  }
+
+  async #withRepository<T>(
+    projectId: string,
+    action: (repository: SqliteStoryAgentRepository) => T | Promise<T>,
+  ): Promise<T> {
+    const scope = await this.options.projectScopes.resolveProjectScope(projectId);
+    const repository = await SqliteStoryAgentRepository.open(scope);
+    try {
+      return await action(repository);
+    } finally {
+      await repository.close();
+    }
+  }
+}
+
+class StoryAgentExecutionError extends Error {
+  public constructor(public readonly code: string) {
+    super('Story Agent execution failed.');
+  }
+}

@@ -31,6 +31,33 @@ export function dropVisualClassificationSchema(database: Database.Database): voi
   `);
 }
 
+export function dropStoryAgentSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'agent_runs'",
+    )
+    .get();
+  if (present === undefined) {
+    database
+      .prepare("DELETE FROM schema_migrations WHERE migration_id = '0024_project_story_architect_agent'")
+      .run();
+    return;
+  }
+  database.exec(`
+    DROP TABLE narrative_story_agent_outbox;
+    DROP TABLE narrative_story_agent_audit_log;
+    DROP TABLE narrative_story_agent_review_commands;
+    DROP TABLE narrative_story_core_adoptions;
+    DROP TABLE narrative_story_core_candidates;
+    DROP TABLE agent_attempts;
+    DROP TABLE agent_runs;
+    DROP TABLE agent_compiled_prompts;
+    DROP TABLE agent_context_snapshots;
+    ALTER TABLE story_design_versions DROP COLUMN theme_direction;
+    DELETE FROM schema_migrations WHERE migration_id = '0024_project_story_architect_agent';
+  `);
+}
+
 export function dropVisualBibleSchema(database: Database.Database): void {
   dropDirectingKnowledgeBindingSchema(database);
   const present = database
@@ -264,6 +291,7 @@ export function dropContinuousDialogueSchema(database: Database.Database): void 
 }
 
 export function dropWorkflowCatalogSchema(database: Database.Database): void {
+  dropStoryAgentSchema(database);
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'execution_workflow_import_candidates'",
@@ -286,6 +314,7 @@ export function dropWorkflowCatalogSchema(database: Database.Database): void {
 export function dropStoryboardAnimaticOccurrenceTransitionsSchema(
   database: Database.Database,
 ): void {
+  dropStoryAgentSchema(database);
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'production_storyboard_animatic_occurrence_transitions'",
@@ -431,6 +460,7 @@ export function restoreLegacyProjectSettingsSchema(
   projectId: string,
   legacyContentType = 'dynamic-comic',
 ): void {
+  dropStoryAgentSchema(database);
   database.exec(`
     CREATE TABLE project_setting_snapshots (
       setting_snapshot_id TEXT PRIMARY KEY NOT NULL,
@@ -497,6 +527,7 @@ export function restoreLegacyProjectSettingsSchema(
 }
 
 export function dropCreativeClassificationSchema(database: Database.Database): void {
+  dropStoryAgentSchema(database);
   database.exec(`
     DROP TABLE narrative_classification_outbox;
     DROP TABLE narrative_classification_audit_log;
