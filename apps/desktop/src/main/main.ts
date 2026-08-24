@@ -914,7 +914,8 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     scriptReleaseResponse.result.dialogueFlowLock?.contentHash !==
       dialogueFlowResponse.result.contentHash ||
     dialogueFlowResponse.result.scenes[0]?.dialogueInteractions.length !== 1 ||
-    dialogueFlowResponse.result.scenes[0]?.performanceBeats.length !== 1
+    dialogueFlowResponse.result.scenes[0]?.performanceBeats.length !== 1 ||
+    dialogueFlowResponse.result.scenes[0]?.continuationChains[0]?.length !== 2
   ) {
     throw new Error('Dialogue Flow packaged smoke failed.');
   }
@@ -1613,7 +1614,7 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
   if (
     !recoveredDialogueFlowResponse.ok ||
     recoveredDialogueFlowResponse.result.contentHash !== dialogueFlowResponse.result.contentHash ||
-    recoveredDialogueFlowResponse.result.scenes[0]?.orderedElements.length !== 4
+    recoveredDialogueFlowResponse.result.scenes[0]?.orderedElements.length !== 5
   ) {
     throw new Error('Dialogue Flow restart recovery packaged smoke failed.');
   }
@@ -1938,6 +1939,7 @@ function createSmokeStructuredScript(
   const scriptBeatId = randomUUID();
   const firstDialogueLineId = randomUUID();
   const secondDialogueLineId = randomUUID();
+  const continuationDialogueLineId = randomUUID();
   return {
     actionBlocks: [
       {
@@ -1963,12 +1965,12 @@ function createSmokeStructuredScript(
         speakerCharacterId: characterId,
         speechPresentationIntent: 'unspecified',
         targetDurationMilliseconds: 2_500,
-        text: 'The evidence is real. I have to act on it.',
+        text: 'The evidence is real—I have to—',
       },
       {
         communicatedPropositionIds: [],
         continuationOfDialogueLineId: null,
-        deliveryIntent: 'Join the conclusion at the same start.',
+        deliveryIntent: 'Cut into the unfinished conclusion.',
         dialogueLineId: secondDialogueLineId,
         emotionalIntent: 'Quiet confirmation.',
         isVoiceOver: false,
@@ -1981,16 +1983,32 @@ function createSmokeStructuredScript(
         targetDurationMilliseconds: 900,
         text: 'Then we move now.',
       },
+      {
+        communicatedPropositionIds: [],
+        continuationOfDialogueLineId: firstDialogueLineId,
+        deliveryIntent: 'Resume the interrupted thought without rewriting it.',
+        dialogueLineId: continuationDialogueLineId,
+        emotionalIntent: 'Costly resolve.',
+        isVoiceOver: false,
+        language: 'en-US',
+        order: 3,
+        referencedStoryEventIds: [],
+        scriptBeatId,
+        speakerCharacterId: characterId,
+        speechPresentationIntent: 'on_screen',
+        targetDurationMilliseconds: 1_100,
+        text: '—act on it.',
+      },
     ],
     dialogueInteractions: [
       {
         anchorDialogueLineId: firstDialogueLineId,
         dialogueInteractionId: randomUUID(),
         entrantDialogueLineId: secondDialogueLineId,
-        interactionIntent: 'chorus',
+        interactionIntent: 'interruption',
         overlapIntent: { kind: 'qualitative', value: 'brief' },
-        reason: 'The speakers reach the same decision together.',
-        timingRelation: 'same_start',
+        reason: 'The second line explicitly interrupts the unfinished first line.',
+        timingRelation: 'overlap',
       },
     ],
     language: 'en-US',
@@ -2002,7 +2020,7 @@ function createSmokeStructuredScript(
         durationIntent: { kind: 'qualitative', value: 'short' },
         kind: 'breath',
         note: 'A short breath lands the shared decision.',
-        order: 3,
+        order: 4,
         scriptBeatId,
         scriptPerformanceBeatId: randomUUID(),
       },
