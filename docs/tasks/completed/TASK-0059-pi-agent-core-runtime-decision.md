@@ -1,6 +1,6 @@
 # TASK-0059 Pi Agent Core 运行时决策修订
 
-状态：In Progress
+状态：Done
 
 ## 1. Goal
 
@@ -56,12 +56,12 @@ ADR-0008 当前选择隔离 Agent Host，并把 LangGraph 作为复杂 Agent 的
 
 ## 7. Acceptance criteria
 
-- [ ] ADR-0008 的标题、选项、Decision、Consequences、Risks、Implementation constraints、Validation 和 Revisit conditions 均以 Pi Agent Core 为默认运行时；
-- [ ] ADR 保留 2026-08-24 的修订记录，并明确 LangGraph 未实现即被替换；
-- [ ] 当前权威文档不再把 LangGraph 描述为 NarrativeOS 已选或默认运行时；
-- [ ] Pi Agent Core 不成为第二个 Workflow、记忆、权限、知识图谱、工具契约或业务事实真源；
-- [ ] 未来实现门禁覆盖进程隔离、内置编码工具禁用、工具权限拒绝、顺序写入、流式/取消、重启重建和 Provider 可替换性；
-- [ ] Markdown 格式、链接和 `git diff --check` 通过，变更不包含无关文件。
+- [x] ADR-0008 的标题、选项、Decision、Consequences、Risks、Implementation constraints、Validation 和 Revisit conditions 均以 Pi Agent Core 为默认运行时；
+- [x] ADR 保留 2026-08-24 的修订记录，并明确 LangGraph 未实现即被替换；
+- [x] 当前权威文档不再把 LangGraph 描述为 NarrativeOS 已选或默认运行时；
+- [x] Pi Agent Core 不成为第二个 Workflow、记忆、权限、知识图谱、工具契约或业务事实真源；
+- [x] 未来实现门禁覆盖进程隔离、内置编码工具禁用、工具权限拒绝、顺序写入、流式/取消、重启重建和 Provider 可替换性；
+- [x] Markdown 格式、链接和 `git diff --check` 通过，变更不包含无关文件。
 
 ## 8. Allowed changes
 
@@ -94,9 +94,9 @@ Pi Agent Core 的精确依赖版本、Provider 组合、内部进程协议和首
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：待完成；
-- Commit：待完成。
+- 修改摘要：ADR-0008 已从 LangGraph 默认运行时修订为隔离 Agent Host 内的 `PiAgentRuntimeAdapter`，并重命名文件；同步更新文档索引、系统总览、进程模型、数据真源、依赖方向、Electron 安全和 IPC 契约规范；
+- 验收映射：ADR 明确 Pi 只拥有模型/工具循环、事件流、steer/followUp/abort 和 Adapter 内运行时状态；Kernel 继续拥有 Workflow、Ontology/Graph、Context、正式 Run/Turn/Tool、权限、预算、Candidate/Adoption 和持久化；工具默认空集，禁止通用 read/write/edit/bash，写入/副作用工具强制串行；
+- 执行的验证及结果：受影响 Markdown Prettier 检查通过；全仓 `pnpm lint` 通过；旧 ADR 路径不存在且新路径/索引链接存在；当前权威 architecture/standards/index 中 LangGraph 默认值残留检索为空；Pi Agent Core/Adapter 引用检索符合预期；`git diff --check` 通过；
+- 未执行验证和原因：未运行类型检查、单元测试、构建和 Electron 冒烟；本任务只修改 Markdown 架构决策，不改应用代码、依赖、Contract、Schema 或打包配置；
+- 已知限制：尚未创建 `apps/agent-host`、安装 `@earendil-works/pi-agent-core`、确定精确依赖版本或实现运行时/工具契约；这些必须在新的实现 Task 中通过 POC、安全与恢复测试完成；
+- Commit：`90dca39`、`640d8ed`。
