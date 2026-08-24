@@ -1,6 +1,6 @@
 # TASK-0066 World and Storyline Proposal Agents
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -51,14 +51,14 @@ TASK-0065 已建立 Kernel Workflow 和 Story Core Agent 阶段绑定，但人�
 
 ## 7. Acceptance criteria
 
-- [ ] Agent 仅能在当前 `world_building`/`storyline` 阶段运行；
-- [ ] Prompt 包含锁定本体、Target Canon、Baseline、现有实体/事件和稳定工具策略；
-- [ ] World Candidate 可批量创建实体并在新旧实体之间建立正式事实；
-- [ ] Storyline Candidate 可批量写入事件并解析新旧实体引用；
-- [ ] Candidate 生成/采用/拒绝/取消均持久化，采用失败可安全重试；
-- [ ] 采用后 Workflow 不自动完成，输出指纹变化会按 TASK-0065 规则 stale；
-- [ ] 本地与 DeepSeek Provider 均通过同一 Execution Port；
-- [ ] 契约、迁移、Kernel、桌面桥、UI 与测试通过。
+- [x] Agent 仅能在当前 `world_building`/`storyline` 阶段运行；
+- [x] Prompt 包含锁定本体、Target Canon、Baseline、现有实体/事件和稳定工具策略；
+- [x] World Candidate 可批量创建实体并在新旧实体之间建立正式事实；
+- [x] Storyline Candidate 可批量写入事件并解析正式实体引用；
+- [x] Candidate 生成/采用/拒绝/取消均持久化，采用失败可安全重试；
+- [x] 采用后 Workflow 不自动完成，输出指纹变化会按 TASK-0065 规则 stale；
+- [x] 本地与 DeepSeek Provider 均通过同一 Execution Port；
+- [x] 契约、迁移、Kernel、桌面桥、UI 与测试通过。
 
 ## 8. Allowed changes
 
@@ -93,7 +93,7 @@ None。
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行验证：待完成；
-- Commit：待完成。
+- 修改摘要：新增 world/storyline 专用 Proposal Contract、Ontology/Graph Context Compiler、持久化 Run/Candidate/Attempt、可恢复 Adoption Saga、Graph Command 采用链、桌面 IPC/Preload 和节点专用评审 UI；
+- 验收映射：阶段门禁由 Workflow 校验；Agent 只提交结构化候选；正式采用逐步调用 `createStoryEntity/assertStoryFact/recordStoryEvent`；采用与阶段完成分离；
+- 执行验证：Contracts typecheck；Kernel 31 文件 113 tests；桌面桥和故事工作台 3 文件 40 tests；全仓 lint；
+- Commit：`942e0c4 feat(kernel): add world and storyline stage agents`、`dc6cdd4 feat(desktop): add world and storyline agent review`。
