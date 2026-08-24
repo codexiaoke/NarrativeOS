@@ -45,6 +45,9 @@ import {
   NARRATIVE_CANCEL_STORY_AGENT_RUN_OPERATION,
   NARRATIVE_ADOPT_STORY_AGENT_CANDIDATE_OPERATION,
   NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_OPERATION,
+  NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
+  NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION,
+  NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION,
   PROJECT_CREATE_OPERATION,
   PROJECT_LIST_OPERATION,
   PROJECT_OPEN_OPERATION,
@@ -128,6 +131,9 @@ import {
   narrativeCancelStoryAgentRunRequestSchema,
   narrativeAdoptStoryAgentCandidateRequestSchema,
   narrativeRejectStoryAgentCandidateRequestSchema,
+  narrativeGetStoryWorkflowRequestSchema,
+  narrativeActivateStoryWorkflowStageRequestSchema,
+  narrativeCompleteStoryWorkflowStageRequestSchema,
   projectCreateRequestSchema,
   projectListRequestSchema,
   projectOpenRequestSchema,
@@ -200,6 +206,7 @@ import {
   createNarrativeService,
   createTemporalNarrativeGraphService,
   createStoryAgentService,
+  createStoryWorkflowService,
 } from './modules/narrative';
 import type { AgentRuntimePort } from './platform/agent-runtime/agent-runtime-port';
 import {
@@ -274,6 +281,10 @@ export async function createKernelService(options: {
     logger: options.logger,
     projectScopes: workspaceProjects,
   });
+  const storyWorkflows = createStoryWorkflowService({
+    logger: options.logger,
+    projectScopes: workspaceProjects,
+  });
   const storyAgents = createStoryAgentService({
     logger: options.logger,
     narrative,
@@ -282,6 +293,7 @@ export async function createKernelService(options: {
     projectScopes: workspaceProjects,
     runtime: options.agentRuntime ?? unavailableAgentRuntime,
     worldState: narrativeGraph,
+    workflows: storyWorkflows,
   });
   const structuredScript = createStructuredScriptService({
     logger: options.logger,
@@ -533,6 +545,20 @@ export async function createKernelService(options: {
   commandBus.register(NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_OPERATION, async (payload) => {
     return storyAgents.reject(
       narrativeRejectStoryAgentCandidateRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(NARRATIVE_GET_STORY_WORKFLOW_OPERATION, async (payload) => {
+    const input = narrativeGetStoryWorkflowRequestSchema.shape.payload.parse(payload);
+    return storyWorkflows.get(input.projectId);
+  });
+  commandBus.register(NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION, async (payload) => {
+    return storyWorkflows.activate(
+      narrativeActivateStoryWorkflowStageRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION, async (payload) => {
+    return storyWorkflows.complete(
+      narrativeCompleteStoryWorkflowStageRequestSchema.shape.payload.parse(payload),
     );
   });
   commandBus.register(PRODUCTION_SET_VISUAL_CLASSIFICATION_OPERATION, async (payload) => {
@@ -853,6 +879,8 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === NARRATIVE_CANCEL_STORY_AGENT_RUN_OPERATION ||
     operation === NARRATIVE_ADOPT_STORY_AGENT_CANDIDATE_OPERATION ||
     operation === NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_OPERATION ||
+    operation === NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION ||
+    operation === NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION ||
     operation === NARRATIVE_PUBLISH_PLOT_PLAN_OPERATION ||
     operation === NARRATIVE_SAVE_STRUCTURED_SCRIPT_OPERATION ||
     operation === NARRATIVE_PUBLISH_SCRIPT_RELEASE_OPERATION ||

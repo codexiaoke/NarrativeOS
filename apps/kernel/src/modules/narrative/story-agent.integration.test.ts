@@ -8,6 +8,8 @@ import {
   DEEPSEEK_API_BASE_URL,
   DEEPSEEK_CREDENTIAL_REF,
   createNarrativeAdoptStoryAgentCandidateRequest,
+  createNarrativeActivateStoryWorkflowStageRequest,
+  createNarrativeCompleteStoryWorkflowStageRequest,
   createNarrativeGetStoryAgentWorkspaceRequest,
   createNarrativeInitializeRequest,
   createNarrativeStartStoryAgentRunRequest,
@@ -59,6 +61,7 @@ describe('Story Architect Agent lifecycle', () => {
       throw new Error('Narrative initialization failed.');
     }
     const originalBaselineId = initialized.result.currentStoryBaseline.storyBaselineId;
+    await enterStoryCore(service, projectId);
     const startIdempotencyKey = randomUUID();
     const startPayload = {
       idempotencyKey: startIdempotencyKey,
@@ -207,6 +210,7 @@ describe('Story Architect Agent lifecycle', () => {
       }),
     );
     expect(initialized?.ok).toBe(true);
+    await enterStoryCore(service, projectId);
     const started = await service.handle(
       createNarrativeStartStoryAgentRunRequest(randomUUID(), {
         idempotencyKey: randomUUID(),
@@ -271,6 +275,7 @@ describe('Story Architect Agent lifecycle', () => {
         title: '最后的灯塔',
       }),
     );
+    await enterStoryCore(service, projectId);
     const response = await service.handle(
       createNarrativeStartStoryAgentRunRequest(randomUUID(), {
         idempotencyKey: randomUUID(),
@@ -352,4 +357,30 @@ async function createProjectService(
     throw new Error('Project creation failed.');
   }
   return { projectId: created.result.projectId, service, workspaceRoot };
+}
+
+async function enterStoryCore(service: KernelService, projectId: string): Promise<void> {
+  const completed = await service.handle(
+    createNarrativeCompleteStoryWorkflowStageRequest(randomUUID(), {
+      expectedWorkflowVersion: 0,
+      idempotencyKey: randomUUID(),
+      projectId,
+      reason: 'Story Agent 测试确认创作设定。',
+      stageId: 'creative_brief',
+    }),
+  );
+  if (completed?.ok !== true || completed.operation !== 'narrative.completeStoryDevelopmentStage') {
+    throw new Error(`Creative Brief setup failed: ${JSON.stringify(completed)}`);
+  }
+  const activated = await service.handle(
+    createNarrativeActivateStoryWorkflowStageRequest(randomUUID(), {
+      expectedWorkflowVersion: completed.result.version,
+      idempotencyKey: randomUUID(),
+      projectId,
+      stageId: 'story_core',
+    }),
+  );
+  if (activated?.ok !== true || activated.operation !== 'narrative.activateStoryDevelopmentStage') {
+    throw new Error(`Story Core setup failed: ${JSON.stringify(activated)}`);
+  }
 }

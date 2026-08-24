@@ -19,6 +19,7 @@ import type { NarrativePlotService } from '../application/narrative-plot-service
 import type { NarrativeService } from '../application/narrative-service';
 import type { ProjectScopeResolver } from '../application/ports';
 import type { TemporalNarrativeGraphService } from '../application/temporal-graph-service';
+import type { StoryWorkflowService } from '../workflow/story-workflow-service';
 import { NarrativeError } from '../domain/narrative';
 import {
   PI_AGENT_RUNTIME_ADAPTER_VERSION,
@@ -52,12 +53,14 @@ export class StoryAgentService {
       readonly projectScopes: ProjectScopeResolver;
       readonly runtime: AgentRuntimePort;
       readonly worldState: TemporalNarrativeGraphService;
+      readonly workflows: StoryWorkflowService;
     },
   ) {}
 
   public async start(
     input: NarrativeStartStoryAgentRunRequest['payload'],
   ): Promise<StoryAgentWorkspace> {
+    await this.options.workflows.assertAgentStage(input.projectId, 'story_core');
     await this.#reconcile(input.projectId);
     const overview = await this.#requireOverview(input.projectId);
     if (input.provider.providerId === 'deepseek') {

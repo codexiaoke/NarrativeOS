@@ -32,6 +32,7 @@ export function dropVisualClassificationSchema(database: Database.Database): voi
 }
 
 export function dropStoryAgentSchema(database: Database.Database): void {
+  dropStoryDevelopmentWorkflowSchema(database);
   const present = database
     .prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'agent_runs'")
     .get();
@@ -58,6 +59,31 @@ export function dropStoryAgentSchema(database: Database.Database): void {
     WHERE migration_id IN (
       '0024_project_story_architect_agent', '0025_project_deepseek_cloud_provider'
     );
+  `);
+}
+
+export function dropStoryDevelopmentWorkflowSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_story_workflow_runs'",
+    )
+    .get();
+  if (present === undefined) {
+    database
+      .prepare(
+        "DELETE FROM schema_migrations WHERE migration_id = '0026_project_story_development_workflow'",
+      )
+      .run();
+    return;
+  }
+  database.exec(`
+    DROP TABLE narrative_story_workflow_outbox;
+    DROP TABLE narrative_story_workflow_audit_log;
+    DROP TABLE narrative_story_workflow_commands;
+    DROP TABLE narrative_story_workflow_stage_completions;
+    DROP TABLE narrative_story_workflow_runs;
+    DELETE FROM schema_migrations
+      WHERE migration_id = '0026_project_story_development_workflow';
   `);
 }
 

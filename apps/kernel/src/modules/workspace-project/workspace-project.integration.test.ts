@@ -845,7 +845,7 @@ describe('Workspace/Project persistence', () => {
         migratedDatabase
           .prepare(
             `SELECT migration_id AS migrationId FROM schema_migrations
-            WHERE migration_id IN (?, ?, ?, ?, ?) ORDER BY migration_id`,
+            WHERE migration_id IN (?, ?, ?, ?, ?, ?) ORDER BY migration_id`,
           )
           .all(
             '0021_project_continuous_dialogue',
@@ -853,6 +853,7 @@ describe('Workspace/Project persistence', () => {
             '0023_project_storyboard_animatic_occurrence_transitions',
             '0024_project_story_architect_agent',
             '0025_project_deepseek_cloud_provider',
+            '0026_project_story_development_workflow',
           ),
       ).toEqual([
         { migrationId: '0021_project_continuous_dialogue' },
@@ -860,6 +861,7 @@ describe('Workspace/Project persistence', () => {
         { migrationId: '0023_project_storyboard_animatic_occurrence_transitions' },
         { migrationId: '0024_project_story_architect_agent' },
         { migrationId: '0025_project_deepseek_cloud_provider' },
+        { migrationId: '0026_project_story_development_workflow' },
       ]);
       expect(
         migratedDatabase
