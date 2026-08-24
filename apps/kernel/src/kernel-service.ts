@@ -6,6 +6,13 @@ import {
   ARTIFACT_RESTORE_OPERATION,
   ARTIFACT_TRASH_OPERATION,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_OPERATION,
+  EXECUTION_GET_WORKFLOW_CATALOG_OPERATION,
+  EXECUTION_IMPORT_WORKFLOW_CANDIDATE_OPERATION,
+  EXECUTION_MATCH_WORKFLOW_PROFILES_OPERATION,
+  EXECUTION_PUBLISH_WORKFLOW_PROFILE_OPERATION,
+  EXECUTION_REVIEW_WORKFLOW_DEPENDENCY_OPERATION,
+  EXECUTION_REVOKE_WORKFLOW_PROFILE_OPERATION,
+  EXECUTION_VALIDATE_WORKFLOW_CANDIDATE_OPERATION,
   NARRATIVE_ANALYZE_PLOT_PLAN_OPERATION,
   NARRATIVE_ANALYZE_STRUCTURED_SCRIPT_OPERATION,
   NARRATIVE_CREATE_PROPOSITION_OPERATION,
@@ -77,6 +84,13 @@ import {
   artifactRestoreRequestSchema,
   artifactTrashRequestSchema,
   creativeClassificationGetSnapshotRequestSchema,
+  executionGetWorkflowCatalogRequestSchema,
+  executionImportWorkflowCandidateRequestSchema,
+  executionMatchWorkflowProfilesRequestSchema,
+  executionPublishWorkflowProfileRequestSchema,
+  executionReviewWorkflowDependencyRequestSchema,
+  executionRevokeWorkflowProfileRequestSchema,
+  executionValidateWorkflowCandidateRequestSchema,
   narrativeAnalyzePlotPlanRequestSchema,
   narrativeAnalyzeStructuredScriptRequestSchema,
   narrativeCreatePropositionRequestSchema,
@@ -166,6 +180,7 @@ import {
   createDirectingRuleEvaluationService,
 } from './modules/library';
 import { ArtifactError, createArtifactService } from './modules/artifact';
+import { WorkflowCatalogError, createWorkflowCatalogService } from './modules/execution';
 import {
   NarrativeError,
   createNarrativeCognitionService,
@@ -207,6 +222,11 @@ export async function createKernelService(options: {
     workspaceRoot: options.workspaceRoot,
   });
   const artifacts = await createArtifactService({
+    logger: options.logger,
+    projectScopes: workspaceProjects,
+  });
+  const workflowCatalog = createWorkflowCatalogService({
+    artifacts,
     logger: options.logger,
     projectScopes: workspaceProjects,
   });
@@ -598,6 +618,41 @@ export async function createKernelService(options: {
       productionGetStoryboardReleaseWorkspaceRequestSchema.shape.payload.parse(payload),
     );
   });
+  commandBus.register(EXECUTION_IMPORT_WORKFLOW_CANDIDATE_OPERATION, async (payload) => {
+    return workflowCatalog.importCandidate(
+      executionImportWorkflowCandidateRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(EXECUTION_VALIDATE_WORKFLOW_CANDIDATE_OPERATION, async (payload) => {
+    return workflowCatalog.validateCandidate(
+      executionValidateWorkflowCandidateRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(EXECUTION_REVIEW_WORKFLOW_DEPENDENCY_OPERATION, async (payload) => {
+    return workflowCatalog.reviewDependency(
+      executionReviewWorkflowDependencyRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(EXECUTION_PUBLISH_WORKFLOW_PROFILE_OPERATION, async (payload) => {
+    return workflowCatalog.publishProfile(
+      executionPublishWorkflowProfileRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(EXECUTION_REVOKE_WORKFLOW_PROFILE_OPERATION, async (payload) => {
+    return workflowCatalog.revokeProfile(
+      executionRevokeWorkflowProfileRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(EXECUTION_GET_WORKFLOW_CATALOG_OPERATION, async (payload) => {
+    return workflowCatalog.getCatalog(
+      executionGetWorkflowCatalogRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(EXECUTION_MATCH_WORKFLOW_PROFILES_OPERATION, async (payload) => {
+    return workflowCatalog.matchProfiles(
+      executionMatchWorkflowProfilesRequestSchema.shape.payload.parse(payload),
+    );
+  });
   queryBus.register(LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_OPERATION, (payload) => {
     libraryGetDirectingKnowledgeCatalogRequestSchema.shape.payload.parse(payload);
     return directingKnowledgeLibrary.getCatalog();
@@ -714,7 +769,8 @@ function mapProtocolError(error: unknown, traceId: string): ProtocolError {
     error instanceof ProductionShotError ||
     error instanceof ProductionStoryboardError ||
     error instanceof ProductionVisualError ||
-    error instanceof DirectingKnowledgeError
+    error instanceof DirectingKnowledgeError ||
+    error instanceof WorkflowCatalogError
   ) {
     return {
       code: error.code,
@@ -778,6 +834,11 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === PRODUCTION_PUBLISH_STORYBOARD_RELEASE_OPERATION ||
     operation === PRODUCTION_REVOKE_STORYBOARD_RELEASE_OPERATION ||
     operation === PROJECT_BIND_DIRECTING_KNOWLEDGE_OPERATION ||
-    operation === PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_OPERATION
+    operation === PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_OPERATION ||
+    operation === EXECUTION_IMPORT_WORKFLOW_CANDIDATE_OPERATION ||
+    operation === EXECUTION_VALIDATE_WORKFLOW_CANDIDATE_OPERATION ||
+    operation === EXECUTION_REVIEW_WORKFLOW_DEPENDENCY_OPERATION ||
+    operation === EXECUTION_PUBLISH_WORKFLOW_PROFILE_OPERATION ||
+    operation === EXECUTION_REVOKE_WORKFLOW_PROFILE_OPERATION
   );
 }

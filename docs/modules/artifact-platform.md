@@ -45,7 +45,7 @@ Renderer 素材页面
 7. 数据库提交后清理 Staging 硬链接；若进程在第 5–7 步中断，重启仍可通过保留的 Staging 对账并完成；
 8. 不完整或校验失败的 Staging 不创建正式 ArtifactRecord，操作进入 `failed` 并允许同意图重试。
 
-对象路径完全由 SHA-256 构造，用户文件名只作为经校验的显示元数据。首版单文件上限为 64 MiB，支持 PNG、JPEG、GIF、WebP、MP4、MOV、MP3、WAV、PDF、UTF-8 TXT 和 Markdown。
+对象路径完全由 SHA-256 构造，用户文件名只作为经校验的显示元数据。首版单文件上限为 64 MiB，支持 PNG、JPEG、GIF、WebP、MP4、MOV、MP3、WAV、PDF、UTF-8 TXT、JSON 和 Markdown；JSON 以 UTF-8 文本 Artifact 接纳，业务 Schema 由拥有模块在受控读取后验证。
 
 ## 4. 数据模型与契约
 
@@ -57,6 +57,8 @@ Project DB 迁移 `0004_project_artifact_store` 新增：
 - `artifact_audit_log` 与 `artifact_outbox`：导入、移除和恢复事件，与正式状态在同一事务提交。
 
 公开 `ArtifactRecord` 包含 `artifactId/storeId/sha256/byteSize/mediaType/displayName/importedAt/state/trashedAt`。受控相对路径只存在于 Kernel 内部记录，不跨越 Renderer 边界。
+
+Workflow 等需要解析 JSON 的 Kernel 模块只能调用 ArtifactService 的内部受控读取：限定 active 文本、最大字节、项目根内相对路径并重新校验普通文件、大小、SHA-256、UTF-8 和 JSON 对象根；不向 Renderer 暴露通用文件读取能力。
 
 公开操作：
 

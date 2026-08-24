@@ -61,4 +61,4 @@ Main/Preload 只暴露以上具名、双向严格校验能力。Renderer“镜�
 
 契约和真实 SQLite 集成测试覆盖严格字段、幂等冲突、current/expected-current、Coverage anchor closure、Attention/Eyeline/Look/Concept/帧/策略校验、Sequence 完整覆盖、重排历史、Split/Merge 原子 lineage、迁移备份、Audit/Outbox 与 foreign-key integrity。桌面测试覆盖具名桥接和 occurrence 表单；packaged smoke 经公开协议从 current Coverage 创建两个 ShotPlan、Sequence v1、reorder v2 并查询完整历史。
 
-StoryboardPanel/PanelVersion、草图 Artifact、DraftCheckpoint、连续性账本、Animatic 和 StoryboardRelease 属于 TASK-0041～TASK-0042；Workflow Catalog、Operation、Candidate 和 Adoption 属于 TASK-0043～TASK-0046。本模块不会提前拥有这些事实。
+StoryboardPanel/PanelVersion、草图 Artifact、DraftCheckpoint、连续性账本、Animatic 和 StoryboardRelease 已由 TASK-0041～TASK-0042 实现；Workflow Catalog/Capability/安全注册已由 TASK-0043 实现，Operation、Candidate 和 Adoption 仍属于 TASK-0044～TASK-0046。本模块不会拥有这些 Execution 或 Media 事实。

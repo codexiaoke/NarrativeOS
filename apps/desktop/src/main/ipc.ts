@@ -1240,6 +1240,7 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
             {
               extensions: [
                 'gif',
+                'json',
                 'jpeg',
                 'jpg',
                 'markdown',

@@ -152,3 +152,4 @@ export * from './storyboard-panels';
 export * from './storyboard-release';
 export * from './visual-classification';
 export * from './visual-bible';
+export * from './workflow-catalog';

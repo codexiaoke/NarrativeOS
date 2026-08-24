@@ -174,6 +174,22 @@ import {
   productionSaveVisualBibleRequestSchema,
   productionSaveVisualBibleResponseSchema,
 } from './visual-bible';
+import {
+  executionGetWorkflowCatalogRequestSchema,
+  executionGetWorkflowCatalogResponseSchema,
+  executionImportWorkflowCandidateRequestSchema,
+  executionImportWorkflowCandidateResponseSchema,
+  executionMatchWorkflowProfilesRequestSchema,
+  executionMatchWorkflowProfilesResponseSchema,
+  executionPublishWorkflowProfileRequestSchema,
+  executionPublishWorkflowProfileResponseSchema,
+  executionReviewWorkflowDependencyRequestSchema,
+  executionReviewWorkflowDependencyResponseSchema,
+  executionRevokeWorkflowProfileRequestSchema,
+  executionRevokeWorkflowProfileResponseSchema,
+  executionValidateWorkflowCandidateRequestSchema,
+  executionValidateWorkflowCandidateResponseSchema,
+} from './workflow-catalog';
 
 export const kernelRequestSchema = z.union([
   systemHealthRequestSchema,
@@ -246,6 +262,13 @@ export const kernelRequestSchema = z.union([
   productionPublishStoryboardReleaseRequestSchema,
   productionRevokeStoryboardReleaseRequestSchema,
   productionGetStoryboardReleaseWorkspaceRequestSchema,
+  executionImportWorkflowCandidateRequestSchema,
+  executionValidateWorkflowCandidateRequestSchema,
+  executionReviewWorkflowDependencyRequestSchema,
+  executionPublishWorkflowProfileRequestSchema,
+  executionRevokeWorkflowProfileRequestSchema,
+  executionGetWorkflowCatalogRequestSchema,
+  executionMatchWorkflowProfilesRequestSchema,
 ]);
 
 export const kernelResponseSchema = z.union([
@@ -319,6 +342,13 @@ export const kernelResponseSchema = z.union([
   productionPublishStoryboardReleaseResponseSchema,
   productionRevokeStoryboardReleaseResponseSchema,
   productionGetStoryboardReleaseWorkspaceResponseSchema,
+  executionImportWorkflowCandidateResponseSchema,
+  executionValidateWorkflowCandidateResponseSchema,
+  executionReviewWorkflowDependencyResponseSchema,
+  executionPublishWorkflowProfileResponseSchema,
+  executionRevokeWorkflowProfileResponseSchema,
+  executionGetWorkflowCatalogResponseSchema,
+  executionMatchWorkflowProfilesResponseSchema,
 ]);
 
 export type KernelRequest = z.infer<typeof kernelRequestSchema>;

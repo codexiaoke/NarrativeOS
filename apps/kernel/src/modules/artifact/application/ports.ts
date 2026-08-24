@@ -34,6 +34,11 @@ export interface ArtifactObjectStore {
     projectRoot: string,
     operation: ArtifactImportOperation,
   ): Promise<IngestedArtifactObject | undefined>;
+  readVerifiedText(
+    projectRoot: string,
+    artifact: ArtifactRecord,
+    maximumByteSize: number,
+  ): Promise<string>;
 }
 
 export interface ReserveArtifactImportInput {

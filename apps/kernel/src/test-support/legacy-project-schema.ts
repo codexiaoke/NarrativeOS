@@ -242,6 +242,7 @@ export function dropDeliveryScriptReleaseSchema(database: Database.Database): vo
 }
 
 export function dropContinuousDialogueSchema(database: Database.Database): void {
+  dropWorkflowCatalogSchema(database);
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_dialogue_line_performance'",
@@ -259,6 +260,26 @@ export function dropContinuousDialogueSchema(database: Database.Database): void 
     DROP TABLE narrative_script_performance_beats;
     DROP TABLE narrative_dialogue_line_performance;
     DELETE FROM schema_migrations WHERE migration_id = '0021_project_continuous_dialogue';
+  `);
+}
+
+export function dropWorkflowCatalogSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'execution_workflow_import_candidates'",
+    )
+    .get();
+  if (present === undefined) return;
+  database.exec(`
+    DROP TABLE execution_workflow_outbox;
+    DROP TABLE execution_workflow_audit_log;
+    DROP TABLE execution_workflow_commands;
+    DROP TABLE execution_workflow_profile_versions;
+    DROP TABLE execution_workflow_profiles;
+    DROP TABLE execution_workflow_dependency_reviews;
+    DROP TABLE execution_workflow_validation_reports;
+    DROP TABLE execution_workflow_import_candidates;
+    DELETE FROM schema_migrations WHERE migration_id = '0022_project_workflow_catalog';
   `);
 }
 

@@ -99,6 +99,38 @@ export class ArtifactService {
     }
   }
 
+  public async readVerifiedJsonArtifact(
+    projectId: string,
+    artifactId: string,
+    maximumByteSize = 2_097_152,
+  ): Promise<{ readonly artifact: PublicArtifactRecord; readonly text: string }> {
+    const { repository, scope } = await this.#openProject(projectId);
+    try {
+      const artifact = await repository.findArtifact(artifactId);
+      if (artifact === undefined) {
+        throw new ArtifactError('NOT_FOUND', 'Artifact was not found.');
+      }
+      const text = await this.#objectStore.readVerifiedText(
+        scope.projectRoot,
+        artifact,
+        maximumByteSize,
+      );
+      try {
+        const parsed = JSON.parse(text) as unknown;
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+          throw new Error('JSON root must be an object.');
+        }
+      } catch (error) {
+        throw new ArtifactError('VALIDATION_ERROR', 'Artifact is not a valid JSON object.', false, {
+          cause: error,
+        });
+      }
+      return { artifact: toPublicArtifactRecord(artifact), text };
+    } finally {
+      await repository.close();
+    }
+  }
+
   public trashArtifact(input: MutateArtifactInput): Promise<PublicArtifactRecord> {
     return this.#mutateArtifact(input, 'trash');
   }

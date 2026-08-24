@@ -6,6 +6,7 @@ import { TextDecoder } from 'node:util';
 
 import {
   ArtifactError,
+  type ArtifactRecord,
   type ArtifactImportOperation,
   type ArtifactMediaType,
   type TrustedFileGrant,
@@ -13,6 +14,7 @@ import {
 import type { ArtifactObjectStore, IngestedArtifactObject } from '../application/ports';
 
 const TEXT_EXTENSIONS = new Map([
+  ['.json', 'text/plain'],
   ['.md', 'text/markdown'],
   ['.markdown', 'text/markdown'],
   ['.txt', 'text/plain'],
@@ -85,6 +87,41 @@ export class FilesystemArtifactObjectStore implements ArtifactObjectStore {
     } catch {
       await safeRemoveStaging(projectRoot, stagingPath);
       return undefined;
+    }
+  }
+
+  public async readVerifiedText(
+    projectRoot: string,
+    artifact: ArtifactRecord,
+    maximumByteSize: number,
+  ): Promise<string> {
+    if (
+      artifact.mediaType !== 'text/plain' ||
+      artifact.byteSize > maximumByteSize ||
+      artifact.state !== 'active'
+    ) {
+      throw new ArtifactError('VALIDATION_ERROR', 'Artifact is not an eligible text document.');
+    }
+    const objectPath = resolveWithinProject(projectRoot, artifact.relativePath);
+    const stat = await lstat(objectPath);
+    if (stat.isSymbolicLink() || !stat.isFile() || stat.size !== artifact.byteSize) {
+      throw new ArtifactError('DEPENDENCY_ERROR', 'Artifact object integrity check failed.');
+    }
+    const file = await open(objectPath, fileConstants.O_RDONLY | (fileConstants.O_NOFOLLOW ?? 0));
+    try {
+      const bytes = await file.readFile();
+      if (createHash('sha256').update(bytes).digest('hex') !== artifact.sha256) {
+        throw new ArtifactError('DEPENDENCY_ERROR', 'Artifact object integrity check failed.');
+      }
+      try {
+        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      } catch (error) {
+        throw new ArtifactError('VALIDATION_ERROR', 'Artifact text is not valid UTF-8.', false, {
+          cause: error,
+        });
+      }
+    } finally {
+      await file.close();
     }
   }
 }

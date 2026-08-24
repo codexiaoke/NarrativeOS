@@ -1,0 +1,167 @@
+import { randomUUID } from 'node:crypto';
+
+import type { WorkflowManifest } from '@narrativeos/contracts';
+import { describe, expect, it } from 'vitest';
+
+import {
+  matchWorkflowProfiles,
+  parseWorkflowGraphs,
+  validateWorkflowManifest,
+} from './workflow-catalog';
+
+describe('Workflow Catalog domain', () => {
+  it('rejects invalid roots and graphs deeper than the registration limit', () => {
+    expect(() => parseWorkflowGraphs({ apiText: '[]', authorText: '{}' })).toThrow(
+      /root must be an object/u,
+    );
+    let nested: Record<string, unknown> = {};
+    for (let index = 0; index < 40; index += 1) nested = { child: nested };
+    expect(() =>
+      parseWorkflowGraphs({
+        apiText: JSON.stringify({ 1: { class_type: 'SafeNode', inputs: { value: 1 } } }),
+        authorText: JSON.stringify(nested),
+      }),
+    ).toThrow(/too complex/u);
+  });
+
+  it('reports undeclared nodes and unresolved logical slots without interpreting expressions', () => {
+    const graphs = parseWorkflowGraphs({
+      apiText: JSON.stringify({ 1: { class_type: 'SafeNode', inputs: { value: 1 } } }),
+      authorText: JSON.stringify({ nodes: [{ id: 1, type: 'SafeNode' }] }),
+    });
+    const manifest = createManifest();
+    const inputSlot = manifest.inputSlots[0];
+    const outputSlot = manifest.outputSlots[0];
+    if (inputSlot === undefined || outputSlot === undefined) throw new Error('Fixture is invalid.');
+    const findings = validateWorkflowManifest(
+      {
+        ...manifest,
+        dependencies: [],
+        inputSlots: [{ ...inputSlot, inputName: 'missing' }],
+        outputSlots: [{ ...outputSlot, nodeId: 'missing' }],
+      },
+      graphs,
+    );
+    expect(findings.map((finding) => finding.code)).toEqual([
+      'CUSTOM_NODE_UNDECLARED',
+      'INPUT_SLOT_INVALID',
+      'OUTPUT_SLOT_INVALID',
+    ]);
+  });
+
+  it('returns every hard-filter reason and never silently relaxes privacy or controls', () => {
+    const manifest = createManifest();
+    const profileId = randomUUID();
+    const plan = matchWorkflowProfiles({
+      createdAt: new Date().toISOString(),
+      profiles: [
+        {
+          capability: manifest.capability,
+          candidateId: randomUUID(),
+          contentHash: 'd'.repeat(64),
+          createdAt: new Date().toISOString(),
+          createdBy: 'user',
+          dependencyReviewIds: [randomUUID()],
+          manifest,
+          profileId,
+          profileVersionId: randomUUID(),
+          projectId: randomUUID(),
+          publishedAt: new Date().toISOString(),
+          revocation: null,
+          status: 'published',
+          validationReportId: randomUUID(),
+          version: 1,
+        },
+      ],
+      projectId: randomUUID(),
+      requirement: {
+        cancellation: 'required',
+        controlCapabilities: ['camera_path'],
+        heightPixels: 4_096,
+        maximumReferenceCount: 20,
+        privacy: 'cloud_allowed',
+        targetMedia: 'video',
+        widthPixels: 4_096,
+      },
+      scope: 'sequence_segment',
+      selectionPlanId: randomUUID(),
+    });
+    expect(plan.status).toBe('unavailable');
+    expect(plan.entries[0]?.reasonCodes).toEqual(
+      expect.arrayContaining([
+        'CANCELLATION_UNSUPPORTED',
+        'CONTROL_CAPABILITY_MISSING',
+        'MEDIA_UNSUPPORTED',
+        'PRIVACY_UNSUPPORTED',
+        'REFERENCE_LIMIT_EXCEEDED',
+        'RESOLUTION_UNSUPPORTED',
+        'SCOPE_UNSUPPORTED',
+      ]),
+    );
+  });
+});
+
+function createManifest(): WorkflowManifest {
+  return {
+    apiWorkflowArtifact: { artifactId: randomUUID(), expectedSha256: 'b'.repeat(64) },
+    authorWorkflowArtifact: { artifactId: randomUUID(), expectedSha256: 'a'.repeat(64) },
+    capability: {
+      cancellation: 'none',
+      controlCapabilities: ['layout'],
+      maximumHeightPixels: 1_024,
+      maximumReferenceCount: 2,
+      maximumWidthPixels: 1_024,
+      privacyModes: ['local_only'],
+      scopes: ['single_shot'],
+      targetMedia: ['still_image'],
+    },
+    compatibility: {
+      adapterContractVersion: 1,
+      maximumRuntimeVersion: null,
+      minimumRuntimeVersion: '0.3.0',
+      runtimeKind: 'comfyui',
+    },
+    dependencies: [
+      {
+        dependencyId: randomUUID(),
+        kind: 'core_node',
+        license: 'GPL-3.0-or-later',
+        nodeTypes: ['SafeNode'],
+        packageName: 'comfy-core',
+        registryId: null,
+        sha256: 'c'.repeat(64),
+        version: '0.3.0',
+      },
+    ],
+    displayName: '安全测试工作流',
+    inputSlots: [
+      {
+        inputName: 'value',
+        nodeId: '1',
+        required: true,
+        slotId: 'positive_prompt',
+        valueType: 'text',
+      },
+    ],
+    knownLimitations: [],
+    outputSlots: [
+      {
+        candidateEligible: true,
+        mediaType: 'image/png',
+        nodeId: '1',
+        outputIndex: 0,
+        quantityMaximum: 1,
+        slotId: 'primary_image',
+      },
+    ],
+    permissions: {
+      customEndpoint: false,
+      externalApi: false,
+      networkAccess: false,
+      projectFileRead: false,
+      projectFileWrite: false,
+    },
+    reproducibility: 'configuration_replayable',
+    schemaVersion: 1,
+  };
+}

@@ -47,4 +47,4 @@ Main/Preload 对请求和响应做严格双向校验，仅暴露四个具名能�
 
 严格契约和真实 SQLite 集成测试覆盖 revision/幂等冲突、current/parent、锚点/术语/整数帧/occurrence 闭包、Artifact 状态/类型/摘要、原子提交、历史、Audit/Outbox、foreign key 与 0019 迁移备份。桌面测试覆盖具名桥接、非法自由字段、自动保存、真实图片引用和显式提交。Packaged smoke 经公开 Kernel 协议导入真实 PNG、创建并保存含 6 个 Panel 的草稿、停止并重启 Kernel、恢复 2 个 checkpoint、提交 Timing v1 并查询正式历史。
 
-Continuity State/Transition/Obligation/Ledger/Report、IntentionalDeviation、Animatic 和 StoryboardRelease 已由 TASK-0042 实现，详见 `production-storyboard-release.md`；Workflow Catalog、Operation、Candidate、QA 与 Adoption 仍属于后续生成闭环。本模块不拥有生成执行、最终媒体、音频或 Timeline 事实。
+Continuity State/Transition/Obligation/Ledger/Report、IntentionalDeviation、Animatic 和 StoryboardRelease 已由 TASK-0042 实现，详见 `production-storyboard-release.md`；Workflow Catalog/Capability/安全注册已由 TASK-0043 实现，Operation、Candidate、QA 与 Adoption 仍属于 TASK-0044～TASK-0046。本模块不拥有生成执行、最终媒体、音频或 Timeline 事实。

@@ -637,6 +637,7 @@ export const productionGetShotWorkspaceResponseSchema = responseSchema(
 );
 
 export type ShotPlanDraft = z.infer<typeof shotPlanDraftSchema>;
+export type ShotCapabilityRequirement = z.infer<typeof shotCapabilityRequirementSchema>;
 export type ShotPlanVersion = z.infer<typeof shotPlanVersionSchema>;
 export type ShotUpstreamSnapshot = z.infer<typeof shotUpstreamSnapshotSchema>;
 export type ShotSequenceDraft = z.infer<typeof shotSequenceDraftSchema>;
