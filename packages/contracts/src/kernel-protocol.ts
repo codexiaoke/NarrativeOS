@@ -169,6 +169,14 @@ import {
   narrativeStartStoryAgentRunRequestSchema,
   narrativeStartStoryAgentRunResponseSchema,
 } from './story-agent';
+import {
+  narrativeActivateStoryWorkflowStageRequestSchema,
+  narrativeActivateStoryWorkflowStageResponseSchema,
+  narrativeCompleteStoryWorkflowStageRequestSchema,
+  narrativeCompleteStoryWorkflowStageResponseSchema,
+  narrativeGetStoryWorkflowRequestSchema,
+  narrativeGetStoryWorkflowResponseSchema,
+} from './story-workflow';
 import { systemHealthRequestSchema, systemHealthResponseSchema } from './system-health';
 import {
   productionGetVisualClassificationRequestSchema,
@@ -245,6 +253,9 @@ export const kernelRequestSchema = z.union([
   narrativeCancelStoryAgentRunRequestSchema,
   narrativeAdoptStoryAgentCandidateRequestSchema,
   narrativeRejectStoryAgentCandidateRequestSchema,
+  narrativeGetStoryWorkflowRequestSchema,
+  narrativeActivateStoryWorkflowStageRequestSchema,
+  narrativeCompleteStoryWorkflowStageRequestSchema,
   creativeClassificationGetSnapshotRequestSchema,
   narrativeSetClassificationRequestSchema,
   productionSetVisualClassificationRequestSchema,
@@ -330,6 +341,9 @@ export const kernelResponseSchema = z.union([
   narrativeCancelStoryAgentRunResponseSchema,
   narrativeAdoptStoryAgentCandidateResponseSchema,
   narrativeRejectStoryAgentCandidateResponseSchema,
+  narrativeGetStoryWorkflowResponseSchema,
+  narrativeActivateStoryWorkflowStageResponseSchema,
+  narrativeCompleteStoryWorkflowStageResponseSchema,
   creativeClassificationGetSnapshotResponseSchema,
   narrativeSetClassificationResponseSchema,
   productionSetVisualClassificationResponseSchema,

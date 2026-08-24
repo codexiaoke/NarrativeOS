@@ -71,6 +71,7 @@ export * from './narrative-ontology';
 export * from './narrative-plot';
 export * from './narrative-script';
 export * from './story-agent';
+export * from './story-workflow';
 export {
   PROJECT_CREATE_CHANNEL,
   PROJECT_CREATE_OPERATION,
