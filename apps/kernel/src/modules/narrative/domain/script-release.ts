@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import type {
   DeliveryBriefRelease,
+  DialogueFlowSnapshot,
   ScriptRelease,
   ScriptReleaseChangeSet,
   ScriptReleaseImpactAssessment,
@@ -50,6 +51,37 @@ export function scriptMemberVersionRefs(
   ].sort((left, right) =>
     `${left.memberKind}:${left.memberId}`.localeCompare(`${right.memberKind}:${right.memberId}`),
   );
+}
+
+export function dialogueFlowMemberVersionRefs(
+  script: StructuredScriptVersion,
+): NonNullable<ScriptRelease['dialogueFlowLock']>['memberVersionRefs'] {
+  return [
+    ...script.dialogueInteractions.map((item) => ({
+      memberId: item.dialogueInteractionId,
+      memberKind: 'dialogue_interaction' as const,
+      version: item.version,
+    })),
+    ...script.performanceBeats.map((item) => ({
+      memberId: item.scriptPerformanceBeatId,
+      memberKind: 'performance_beat' as const,
+      version: item.version,
+    })),
+  ].sort((left, right) =>
+    `${left.memberKind}:${left.memberId}`.localeCompare(`${right.memberKind}:${right.memberId}`),
+  );
+}
+
+export function dialogueFlowLock(
+  flow: DialogueFlowSnapshot,
+  script: StructuredScriptVersion,
+): NonNullable<ScriptRelease['dialogueFlowLock']> {
+  return {
+    contentHash: flow.contentHash,
+    memberVersionRefs: dialogueFlowMemberVersionRefs(script),
+    ruleVersion: flow.ruleVersion,
+    structuredScriptVersionId: flow.structuredScriptVersionId,
+  };
 }
 
 export function buildScriptReleaseDependencies(input: {
@@ -370,7 +402,13 @@ function dependency(
 
 type MemberRecord = {
   readonly id: string;
-  readonly kind: 'action' | 'beat' | 'dialogue' | 'scene';
+  readonly kind:
+    | 'action'
+    | 'beat'
+    | 'dialogue'
+    | 'dialogue_interaction'
+    | 'performance_beat'
+    | 'scene';
   readonly value: Readonly<Record<string, unknown>>;
 };
 
@@ -380,6 +418,12 @@ function memberRecords(script: StructuredScriptVersion): readonly MemberRecord[]
     ...script.scriptBeats.map((item) => record('beat', item.scriptBeatId, item)),
     ...script.actionBlocks.map((item) => record('action', item.scriptActionBlockId, item)),
     ...script.dialogueLines.map((item) => record('dialogue', item.dialogueLineId, item)),
+    ...script.dialogueInteractions.map((item) =>
+      record('dialogue_interaction', item.dialogueInteractionId, item),
+    ),
+    ...script.performanceBeats.map((item) =>
+      record('performance_beat', item.scriptPerformanceBeatId, item),
+    ),
   ];
 }
 
@@ -418,10 +462,11 @@ function memberKinds(
 ): ScriptReleaseChangeSet['changeItems'][number]['dependencyKinds'] {
   const kinds = new Set<VersionDependency['dependencyKind']>(['semantic']);
   if (kind === 'scene' || kind === 'beat' || fields.includes('order')) kinds.add('structural');
-  if (kind === 'dialogue') {
+  if (kind === 'dialogue' || kind === 'dialogue_interaction') {
     kinds.add('audio');
     kinds.add('timing');
   }
+  if (kind === 'performance_beat') kinds.add('timing');
   if (kind === 'action' && fields.includes('order')) kinds.add('timing');
   return [...kinds].sort();
 }

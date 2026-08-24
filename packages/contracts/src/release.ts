@@ -55,7 +55,7 @@ const releaseEnvelopeShape = {
   releaseSequence: z.number().int().min(1),
   releasedAt: z.iso.datetime(),
   releasedBy: actor,
-  schemaVersion: z.literal(1),
+  schemaVersion: z.union([z.literal(1), z.literal(2)]),
 };
 
 export const budgetConstraintSchema = z
@@ -97,6 +97,7 @@ export const deliveryBriefReleaseSchema = z
     ownerModule: z.literal('workspace-project'),
     revokedAt: z.iso.datetime().nullable(),
     revokedBy: actor.nullable(),
+    schemaVersion: z.literal(1),
     revocationReason: boundedText(500).nullable(),
     supersededAt: z.iso.datetime().nullable(),
     supersededByReleaseId: stableId.nullable(),
@@ -120,6 +121,26 @@ export const scriptMemberVersionRefSchema = z
     memberId: stableId,
     memberKind: scriptMemberKindSchema,
     version: z.number().int().min(1),
+  })
+  .strict();
+
+export const dialogueFlowMemberKindSchema = z.enum([
+  'dialogue_interaction',
+  'performance_beat',
+]);
+export const dialogueFlowMemberVersionRefSchema = z
+  .object({
+    memberId: stableId,
+    memberKind: dialogueFlowMemberKindSchema,
+    version: z.number().int().min(1),
+  })
+  .strict();
+export const dialogueFlowLockSchema = z
+  .object({
+    contentHash,
+    memberVersionRefs: z.array(dialogueFlowMemberVersionRefSchema).max(20_000),
+    ruleVersion: z.literal('nos.dialogue-flow:v1'),
+    structuredScriptVersionId: stableId,
   })
   .strict();
 
@@ -202,7 +223,15 @@ export const scriptReleaseChangeItemSchema = z
     dependencyKinds: z.array(dependencyKindSchema).min(1).max(6),
     fieldPaths: z.array(z.string().regex(/^[a-z][a-zA-Z0-9.]{0,199}$/u)).max(50),
     memberId: stableId,
-    memberKind: z.enum(['action', 'beat', 'dialogue', 'scene', 'script']),
+    memberKind: z.enum([
+      'action',
+      'beat',
+      'dialogue',
+      'dialogue_interaction',
+      'performance_beat',
+      'scene',
+      'script',
+    ]),
   })
   .strict();
 export const scriptReleaseChangeSetSchema = z
@@ -224,6 +253,7 @@ export const scriptReleaseSchema = z
     canonScopeId: stableId,
     dependencies: z.array(versionDependencySchema).min(6).max(100),
     deliveryBriefReleaseId: stableId,
+    dialogueFlowLock: dialogueFlowLockSchema.nullable().optional(),
     memberVersionRefs: z.array(scriptMemberVersionRefSchema).min(1).max(20_000),
     narrativeClassificationVersionId: stableId,
     narrativeRealizationId: stableId,
@@ -272,6 +302,42 @@ export const scriptReleaseSchema = z
         code: 'custom',
         message: 'Script Release member references must be unique.',
         path: ['memberVersionRefs'],
+      });
+    }
+    if (release.schemaVersion === 1 && release.dialogueFlowLock != null) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Script Release v1 cannot include a Dialogue Flow lock.',
+        path: ['dialogueFlowLock'],
+      });
+    }
+    if (release.schemaVersion === 2 && release.dialogueFlowLock == null) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Script Release v2 requires a Dialogue Flow lock.',
+        path: ['dialogueFlowLock'],
+      });
+    }
+    if (
+      release.dialogueFlowLock !== null &&
+      release.dialogueFlowLock !== undefined &&
+      release.dialogueFlowLock.structuredScriptVersionId !== release.structuredScriptVersionId
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Dialogue Flow lock must reference the released Structured Script.',
+        path: ['dialogueFlowLock', 'structuredScriptVersionId'],
+      });
+    }
+    const flowMemberKeys =
+      release.dialogueFlowLock?.memberVersionRefs.map(
+        (item) => `${item.memberKind}:${item.memberId}`,
+      ) ?? [];
+    if (new Set(flowMemberKeys).size !== flowMemberKeys.length) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Dialogue Flow member references must be unique.',
+        path: ['dialogueFlowLock', 'memberVersionRefs'],
       });
     }
   });

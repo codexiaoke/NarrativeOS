@@ -39,6 +39,7 @@ export interface ScriptReleasePublication {
   readonly deliveryBriefReleaseId: string;
   readonly deliveryBriefReleaseSequence: number;
   readonly dependencies: readonly VersionDependency[];
+  readonly dialogueFlowLock: NonNullable<ScriptRelease['dialogueFlowLock']>;
   readonly memberVersionRefs: ScriptRelease['memberVersionRefs'];
   readonly narrativeClassificationVersionId: string;
   readonly narrativeRealizationId: string;
@@ -138,7 +139,7 @@ export class SqliteScriptReleaseRepository {
     if (
       database
         .prepare('SELECT 1 FROM schema_migrations WHERE migration_id = ?')
-        .get('0013_project_delivery_script_release') === undefined
+        .get('0021_project_continuous_dialogue') === undefined
     ) {
       database.close();
       throw new NarrativeError('DEPENDENCY_ERROR', 'Script Release storage is unavailable.');
@@ -206,7 +207,7 @@ export class SqliteScriptReleaseRepository {
           projectId: this.#projectId,
           provenance: 'user-approved',
           releaseSequence,
-          schemaVersion: 1,
+          schemaVersion: 2,
           scriptReleaseId: ids.scriptReleaseId,
           upstreamReleaseRefs: [
             {
@@ -257,6 +258,7 @@ export class SqliteScriptReleaseRepository {
             ids.occurredAt,
           );
         this.#insertMembers(ids.scriptReleaseId, publication.memberVersionRefs);
+        this.#insertDialogueFlowLock(ids.scriptReleaseId, publication.dialogueFlowLock);
         this.#insertDependencies(ids.scriptReleaseId, publication.dependencies);
         this.#insertChangeSet(publication.changeSet, ids.changeItemIds);
         if (current !== null) {
@@ -565,9 +567,11 @@ export class SqliteScriptReleaseRepository {
       .get(releaseId, this.#projectId) as ReleaseRow | undefined;
     if (row === undefined) throw new NarrativeError('NOT_FOUND', 'Script Release was not found.');
     const { deliveryBriefReleaseSequence, ...releaseRow } = row;
+    const dialogueFlowLock = this.#readDialogueFlowLock(releaseId);
     return scriptReleaseSchema.parse({
       ...releaseRow,
       dependencies: this.#readDependencies(releaseId),
+      dialogueFlowLock,
       memberVersionRefs: this.#database
         .prepare(
           `SELECT member_kind AS memberKind, member_id AS memberId,
@@ -579,7 +583,7 @@ export class SqliteScriptReleaseRepository {
       ownerModule: 'narrative',
       policyDecisionSnapshotRefs: [],
       provenance: 'user-approved',
-      schemaVersion: 1,
+      schemaVersion: dialogueFlowLock === null ? 1 : 2,
       scriptReleaseChangeSet: this.#readChangeSet(releaseId),
       upstreamReleaseRefs: [
         {
@@ -645,7 +649,7 @@ export class SqliteScriptReleaseRepository {
       .get(releaseId) as ChangeSetRow | undefined;
     if (row === undefined)
       throw new NarrativeError('INTERNAL_ERROR', 'Script Release ChangeSet is missing.');
-    const itemRows = this.#database
+    const legacyItemRows = this.#database
       .prepare(
         `SELECT change_item_id AS changeItemId, member_kind AS memberKind,
           member_id AS memberId, change_type AS changeType
@@ -658,18 +662,38 @@ export class SqliteScriptReleaseRepository {
       readonly memberId: string;
       readonly memberKind: 'action' | 'beat' | 'dialogue' | 'scene' | 'script';
     }[];
+    const flowItemRows = this.#database
+      .prepare(
+        `SELECT change_item_id AS changeItemId, member_kind AS memberKind,
+          member_id AS memberId, change_type AS changeType
+        FROM narrative_script_release_flow_change_items
+        WHERE script_release_change_set_id = ? ORDER BY member_kind ASC, member_id ASC`,
+      )
+      .all(row.scriptReleaseChangeSetId) as readonly {
+      readonly changeItemId: string;
+      readonly changeType: 'added' | 'modified' | 'removed';
+      readonly memberId: string;
+      readonly memberKind: 'dialogue_interaction' | 'performance_beat';
+    }[];
+    const itemRows = [...legacyItemRows, ...flowItemRows].sort((left, right) =>
+      `${left.memberKind}:${left.memberId}`.localeCompare(`${right.memberKind}:${right.memberId}`),
+    );
     return {
       ...row,
       changeItems: itemRows.map((item) => ({
         changeType: item.changeType,
         dependencyKinds: this.#strings(
-          'narrative_script_release_change_item_kinds',
+          isFlowChangeKind(item.memberKind)
+            ? 'narrative_script_release_flow_change_item_kinds'
+            : 'narrative_script_release_change_item_kinds',
           'dependency_kind',
           'change_item_id',
           item.changeItemId,
         ) as ScriptReleaseChangeSet['changeItems'][number]['dependencyKinds'],
         fieldPaths: this.#strings(
-          'narrative_script_release_change_item_fields',
+          isFlowChangeKind(item.memberKind)
+            ? 'narrative_script_release_flow_change_item_fields'
+            : 'narrative_script_release_change_item_fields',
           'field_path',
           'change_item_id',
           item.changeItemId,
@@ -723,6 +747,59 @@ export class SqliteScriptReleaseRepository {
     members.forEach((member) =>
       insert.run(releaseId, member.memberKind, member.memberId, member.version),
     );
+  }
+
+  #insertDialogueFlowLock(
+    releaseId: string,
+    lock: NonNullable<ScriptRelease['dialogueFlowLock']>,
+  ): void {
+    this.#database
+      .prepare(
+        `INSERT INTO narrative_script_release_dialogue_flow_locks (
+          script_release_id, structured_script_version_id, rule_version, content_hash
+        ) VALUES (?, ?, ?, ?)`,
+      )
+      .run(releaseId, lock.structuredScriptVersionId, lock.ruleVersion, lock.contentHash);
+    const insert = this.#database.prepare(
+      `INSERT INTO narrative_script_release_flow_members (
+        script_release_id, member_kind, member_id, member_version
+      ) VALUES (?, ?, ?, ?)`,
+    );
+    lock.memberVersionRefs.forEach((member) =>
+      insert.run(releaseId, member.memberKind, member.memberId, member.version),
+    );
+  }
+
+  #readDialogueFlowLock(
+    releaseId: string,
+  ): NonNullable<ScriptRelease['dialogueFlowLock']> | null {
+    const row = this.#database
+      .prepare(
+        `SELECT structured_script_version_id AS structuredScriptVersionId,
+          rule_version AS ruleVersion, content_hash AS contentHash
+        FROM narrative_script_release_dialogue_flow_locks WHERE script_release_id = ?`,
+      )
+      .get(releaseId) as
+      | {
+          readonly contentHash: string;
+          readonly ruleVersion: 'nos.dialogue-flow:v1';
+          readonly structuredScriptVersionId: string;
+        }
+      | undefined;
+    if (row === undefined) return null;
+    return {
+      ...row,
+      memberVersionRefs: this.#database
+        .prepare(
+          `SELECT member_kind AS memberKind, member_id AS memberId,
+            member_version AS version
+          FROM narrative_script_release_flow_members WHERE script_release_id = ?
+          ORDER BY member_kind ASC, member_id ASC`,
+        )
+        .all(releaseId) as NonNullable<
+        ScriptRelease['dialogueFlowLock']
+      >['memberVersionRefs'],
+    };
   }
 
   #insertDependencies(releaseId: string, dependencies: readonly VersionDependency[]): void {
@@ -793,17 +870,36 @@ export class SqliteScriptReleaseRepository {
       `INSERT INTO narrative_script_release_change_item_kinds (change_item_id, dependency_kind)
       VALUES (?, ?)`,
     );
+    const flowItemInsert = this.#database.prepare(
+      `INSERT INTO narrative_script_release_flow_change_items (
+        change_item_id, script_release_change_set_id, member_kind, member_id, change_type
+      ) VALUES (?, ?, ?, ?, ?)`,
+    );
+    const flowFieldInsert = this.#database.prepare(
+      `INSERT INTO narrative_script_release_flow_change_item_fields (change_item_id, field_path)
+      VALUES (?, ?)`,
+    );
+    const flowKindInsert = this.#database.prepare(
+      `INSERT INTO narrative_script_release_flow_change_item_kinds (
+        change_item_id, dependency_kind
+      ) VALUES (?, ?)`,
+    );
     changeSet.changeItems.forEach((item, index) => {
       const itemId = requireInternalId(changeItemIds, index, 'Change item');
-      itemInsert.run(
+      const flow = isFlowChangeKind(item.memberKind);
+      (flow ? flowItemInsert : itemInsert).run(
         itemId,
         changeSet.scriptReleaseChangeSetId,
         item.memberKind,
         item.memberId,
         item.changeType,
       );
-      item.fieldPaths.forEach((field) => fieldInsert.run(itemId, field));
-      item.dependencyKinds.forEach((kind) => kindInsert.run(itemId, kind));
+      item.fieldPaths.forEach((field) =>
+        (flow ? flowFieldInsert : fieldInsert).run(itemId, field),
+      );
+      item.dependencyKinds.forEach((kind) =>
+        (flow ? flowKindInsert : kindInsert).run(itemId, kind),
+      );
     });
   }
 
@@ -885,4 +981,10 @@ function requireInternalId(ids: readonly string[], index: number, label: string)
     throw new NarrativeError('INTERNAL_ERROR', `${label} identifier is missing.`);
   }
   return id;
+}
+
+function isFlowChangeKind(
+  kind: ScriptReleaseChangeSet['changeItems'][number]['memberKind'],
+): kind is 'dialogue_interaction' | 'performance_beat' {
+  return kind === 'dialogue_interaction' || kind === 'performance_beat';
 }

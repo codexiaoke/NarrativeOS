@@ -2,8 +2,10 @@ import path from 'node:path';
 
 import {
   dialogueLineDraftSchema,
+  dialogueInteractionDraftSchema,
   scriptActionBlockDraftSchema,
   scriptBeatDraftSchema,
+  scriptPerformanceBeatDraftSchema,
   scriptSceneDraftSchema,
   storyGraphBaselineSchema,
   structuredScriptCollectionSchema,
@@ -86,7 +88,7 @@ export class SqliteStructuredScriptRepository {
     database.pragma('busy_timeout = 5000');
     const migration = database
       .prepare('SELECT 1 AS present FROM schema_migrations WHERE migration_id = ?')
-      .get('0012_project_structured_script');
+      .get('0021_project_continuous_dialogue');
     if (migration === undefined) {
       database.close();
       throw new NarrativeError('DEPENDENCY_ERROR', 'Structured Script storage is unavailable.');
@@ -416,6 +418,80 @@ export class SqliteStructuredScriptRepository {
         json(item.referencedStoryEventIds),
       ),
     );
+    const dialoguePerformanceInsert = this.#database.prepare(
+      `INSERT INTO narrative_dialogue_line_performance (
+        structured_script_version_id, dialogue_line_id,
+        continuation_of_dialogue_line_id, speech_presentation_intent
+      ) VALUES (?, ?, ?, ?)`,
+    );
+    script.dialogueLines.forEach((item) =>
+      dialoguePerformanceInsert.run(
+        versionId,
+        item.dialogueLineId,
+        item.continuationOfDialogueLineId,
+        item.speechPresentationIntent,
+      ),
+    );
+    const performanceBeatInsert = this.#database.prepare(
+      `INSERT INTO narrative_script_performance_beats (
+        structured_script_version_id, script_performance_beat_id, script_beat_id,
+        element_order, performance_kind, action_block_id, audibility, duration_kind,
+        duration_qualitative, duration_minimum_milliseconds,
+        duration_preferred_milliseconds, duration_maximum_milliseconds, note
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    const performanceCharacterInsert = this.#database.prepare(
+      `INSERT INTO narrative_script_performance_beat_characters (
+        structured_script_version_id, script_performance_beat_id, character_id
+      ) VALUES (?, ?, ?)`,
+    );
+    script.performanceBeats.forEach((item) => {
+      const duration = durationColumns(item.durationIntent);
+      performanceBeatInsert.run(
+        versionId,
+        item.scriptPerformanceBeatId,
+        item.scriptBeatId,
+        item.order,
+        item.kind,
+        item.actionBlockId,
+        item.audibility,
+        item.durationIntent.kind,
+        duration.qualitative,
+        duration.minimum,
+        duration.preferred,
+        duration.maximum,
+        item.note,
+      );
+      item.characterIds.forEach((characterId) =>
+        performanceCharacterInsert.run(versionId, item.scriptPerformanceBeatId, characterId),
+      );
+    });
+    const interactionInsert = this.#database.prepare(
+      `INSERT INTO narrative_dialogue_interactions (
+        structured_script_version_id, dialogue_interaction_id,
+        anchor_dialogue_line_id, entrant_dialogue_line_id,
+        timing_relation, interaction_intent, overlap_kind, overlap_qualitative,
+        overlap_minimum_milliseconds, overlap_preferred_milliseconds,
+        overlap_maximum_milliseconds, reason
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    script.dialogueInteractions.forEach((item) => {
+      const overlap = overlapColumns(item.overlapIntent);
+      interactionInsert.run(
+        versionId,
+        item.dialogueInteractionId,
+        item.anchorDialogueLineId,
+        item.entrantDialogueLineId,
+        item.timingRelation,
+        item.interactionIntent,
+        item.overlapIntent.kind,
+        overlap.qualitative,
+        overlap.minimum,
+        overlap.preferred,
+        overlap.maximum,
+        item.reason,
+      );
+    });
   }
 
   #validateStoryReferences(
@@ -464,6 +540,23 @@ export class SqliteStructuredScriptRepository {
         throw new NarrativeError('VALIDATION_ERROR', 'Action Scene Contract is invalid.');
       }
       this.#validateEvents(input, contract.forbiddenStoryEventIds, action.referencedStoryEventIds);
+    }
+    for (const performance of input.script.performanceBeats) {
+      const beat = scriptBeats.get(performance.scriptBeatId);
+      const scene = beat === undefined ? undefined : scriptScenes.get(beat.scriptSceneId);
+      const contract = scene === undefined ? undefined : plotScenes.get(scene.sceneContractId);
+      if (contract === undefined) {
+        throw new NarrativeError('VALIDATION_ERROR', 'Performance Beat Scene Contract is invalid.');
+      }
+      for (const characterId of performance.characterIds) {
+        if (!contract.presentCharacterIds.includes(characterId)) {
+          throw new NarrativeError(
+            'VALIDATION_ERROR',
+            'Performance Beat Character must be present in the mapped Scene Contract.',
+          );
+        }
+        this.#assertEntityType(input.storyBaselineId, characterId, 'nos.core.character');
+      }
     }
   }
 
@@ -564,8 +657,10 @@ export class SqliteStructuredScriptRepository {
       actionBlockCount: input.script.actionBlocks.length,
       contentHash,
       dialogueLineCount: input.script.dialogueLines.length,
+      dialogueInteractionCount: input.script.dialogueInteractions.length,
       narrativeRealizationId,
       sceneCount: input.script.scenes.length,
+      performanceBeatCount: input.script.performanceBeats.length,
       scriptBeatCount: input.script.scriptBeats.length,
       structuredScriptVersionId: ids.structuredScriptVersionId,
     });
@@ -644,6 +739,10 @@ export class SqliteStructuredScriptRepository {
       contentHash: row.contentHash,
       createdAt: row.createdAt,
       createdBy: 'user',
+      dialogueInteractions: this.#readDialogueInteractions(versionId).map((item) => ({
+        ...item,
+        ...metadata,
+      })),
       dialogueLines: this.#readDialogue(versionId).map((item) => ({ ...item, ...metadata })),
       language: row.language,
       narrativeRealizationId: row.narrativeRealizationId,
@@ -652,6 +751,10 @@ export class SqliteStructuredScriptRepository {
       realityFrameId: row.realityFrameId,
       reason: row.reason,
       reviewStatus: 'draft',
+      performanceBeats: this.#readPerformanceBeats(versionId).map((item) => ({
+        ...item,
+        ...metadata,
+      })),
       scenes: this.#readScenes(versionId).map((item) => ({ ...item, ...metadata })),
       scriptBeats: this.#readBeats(versionId).map((item) => ({ ...item, ...metadata })),
       scriptChangeSet: changeSet,
@@ -707,10 +810,23 @@ export class SqliteStructuredScriptRepository {
   }
 
   #readDialogue(versionId: string): StructuredScriptDraft['dialogueLines'] {
-    return this.#rows('narrative_dialogue_lines', 'script_beat_id, element_order', versionId).map(
+    const rows = this.#database
+      .prepare(
+        `SELECT line.*, performance.continuation_of_dialogue_line_id,
+          performance.speech_presentation_intent
+        FROM narrative_dialogue_lines line
+        JOIN narrative_dialogue_line_performance performance
+          ON performance.structured_script_version_id = line.structured_script_version_id
+          AND performance.dialogue_line_id = line.dialogue_line_id
+        WHERE line.structured_script_version_id = ?
+        ORDER BY line.script_beat_id, line.element_order`,
+      )
+      .all(versionId) as readonly JsonRow[];
+    return rows.map(
       (row) =>
         dialogueLineDraftSchema.parse({
           communicatedPropositionIds: parseJson(row.communicated_proposition_ids_json),
+          continuationOfDialogueLineId: row.continuation_of_dialogue_line_id,
           deliveryIntent: row.delivery_intent,
           dialogueLineId: row.dialogue_line_id,
           emotionalIntent: row.emotional_intent,
@@ -720,9 +836,56 @@ export class SqliteStructuredScriptRepository {
           referencedStoryEventIds: parseJson(row.referenced_story_event_ids_json),
           scriptBeatId: row.script_beat_id,
           speakerCharacterId: row.speaker_character_id,
+          speechPresentationIntent: row.speech_presentation_intent,
           targetDurationMilliseconds: row.target_duration_milliseconds,
           text: row.text,
         }),
+    );
+  }
+
+  #readPerformanceBeats(versionId: string): StructuredScriptDraft['performanceBeats'] {
+    return this.#rows(
+      'narrative_script_performance_beats',
+      'script_beat_id, element_order',
+      versionId,
+    ).map((row) =>
+      scriptPerformanceBeatDraftSchema.parse({
+        actionBlockId: row.action_block_id,
+        audibility: row.audibility,
+        characterIds: this.#database
+          .prepare(
+            `SELECT character_id AS characterId
+            FROM narrative_script_performance_beat_characters
+            WHERE structured_script_version_id = ? AND script_performance_beat_id = ?
+            ORDER BY character_id`,
+          )
+          .all(versionId, row.script_performance_beat_id)
+          .map((item) => (item as { readonly characterId: string }).characterId),
+        durationIntent: readDurationIntent(row),
+        kind: row.performance_kind,
+        note: row.note,
+        order: row.element_order,
+        scriptBeatId: row.script_beat_id,
+        scriptPerformanceBeatId: row.script_performance_beat_id,
+      }),
+    );
+  }
+
+  #readDialogueInteractions(versionId: string): StructuredScriptDraft['dialogueInteractions'] {
+    return this.#rows(
+      'narrative_dialogue_interactions',
+      'anchor_dialogue_line_id, entrant_dialogue_line_id',
+      versionId,
+    ).map((row) =>
+      dialogueInteractionDraftSchema.parse({
+        anchorDialogueLineId: row.anchor_dialogue_line_id,
+        dialogueInteractionId: row.dialogue_interaction_id,
+        entrantDialogueLineId: row.entrant_dialogue_line_id,
+        interactionIntent: row.interaction_intent,
+        overlapIntent: readOverlapIntent(row),
+        reason: row.reason,
+        timingRelation: row.timing_relation,
+      }),
     );
   }
 
@@ -838,4 +1001,78 @@ function parseJson(value: unknown): unknown {
   } catch {
     throw new NarrativeError('DEPENDENCY_ERROR', 'Stored Structured Script JSON is invalid.');
   }
+}
+
+function durationColumns(
+  intent: StructuredScriptDraft['performanceBeats'][number]['durationIntent'],
+): {
+  readonly maximum: number | null;
+  readonly minimum: number | null;
+  readonly preferred: number | null;
+  readonly qualitative: string | null;
+} {
+  if (intent.kind === 'qualitative') {
+    return { maximum: null, minimum: null, preferred: null, qualitative: intent.value };
+  }
+  if (intent.kind === 'milliseconds') {
+    return {
+      maximum: intent.maximum,
+      minimum: intent.minimum,
+      preferred: intent.preferred,
+      qualitative: null,
+    };
+  }
+  return { maximum: null, minimum: null, preferred: null, qualitative: null };
+}
+
+function overlapColumns(
+  intent: StructuredScriptDraft['dialogueInteractions'][number]['overlapIntent'],
+): {
+  readonly maximum: number | null;
+  readonly minimum: number | null;
+  readonly preferred: number | null;
+  readonly qualitative: string | null;
+} {
+  if (intent.kind === 'qualitative') {
+    return { maximum: null, minimum: null, preferred: null, qualitative: intent.value };
+  }
+  if (intent.kind === 'milliseconds') {
+    return {
+      maximum: intent.maximum,
+      minimum: intent.minimum,
+      preferred: intent.preferred,
+      qualitative: null,
+    };
+  }
+  return { maximum: null, minimum: null, preferred: null, qualitative: null };
+}
+
+function readDurationIntent(row: JsonRow): unknown {
+  if (row.duration_kind === 'qualitative') {
+    return { kind: 'qualitative', value: row.duration_qualitative };
+  }
+  if (row.duration_kind === 'milliseconds') {
+    return {
+      kind: 'milliseconds',
+      maximum: row.duration_maximum_milliseconds,
+      minimum: row.duration_minimum_milliseconds,
+      preferred: row.duration_preferred_milliseconds,
+    };
+  }
+  return { kind: 'unspecified' };
+}
+
+function readOverlapIntent(row: JsonRow): unknown {
+  if (row.overlap_kind === 'qualitative') {
+    return { kind: 'qualitative', value: row.overlap_qualitative };
+  }
+  if (row.overlap_kind === 'milliseconds') {
+    return {
+      kind: 'milliseconds',
+      maximum: row.overlap_maximum_milliseconds,
+      minimum: row.overlap_minimum_milliseconds,
+      preferred: row.overlap_preferred_milliseconds,
+    };
+  }
+  return { kind: 'unspecified' };
 }

@@ -19,9 +19,11 @@ import {
   assessDeliveryBriefImpact,
   buildScriptReleaseChangeSet,
   buildScriptReleaseDependencies,
+  dialogueFlowLock,
   scriptReleaseIntentFingerprint,
   scriptMemberVersionRefs,
 } from '../domain/script-release';
+import { buildDialogueFlowSnapshot } from '../domain/structured-script';
 import {
   SqliteScriptReleaseRepository,
   type ScriptReleaseMutationIds,
@@ -143,6 +145,11 @@ export class ScriptReleaseService {
           const occurredAt = new Date().toISOString();
           const scriptReleaseId = randomUUID();
           const scriptReleaseChangeSetId = randomUUID();
+          const flow = buildDialogueFlowSnapshot({
+            script,
+            scriptReleaseId,
+            scriptSceneId: null,
+          });
           const changeSet = buildScriptReleaseChangeSet({
             createdAt: occurredAt,
             fromReleaseId: currentRelease?.scriptReleaseId ?? null,
@@ -187,6 +194,7 @@ export class ScriptReleaseService {
               deliveryBriefReleaseId: deliveryBrief.deliveryBriefReleaseId,
               deliveryBriefReleaseSequence: deliveryBrief.releaseSequence,
               dependencies,
+              dialogueFlowLock: dialogueFlowLock(flow, script),
               memberVersionRefs: scriptMemberVersionRefs(script),
               narrativeClassificationVersionId: classification.narrativeClassificationVersionId,
               narrativeRealizationId: script.narrativeRealizationId,

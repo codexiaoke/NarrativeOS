@@ -34,6 +34,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createKernelService, type KernelService } from '../../kernel-service';
 import {
+  dropContinuousDialogueSchema,
   dropDeliveryScriptReleaseSchema,
   dropStructuredScriptSchema,
 } from '../../test-support/legacy-project-schema';
@@ -249,13 +250,59 @@ describe('Structured Script persistence', () => {
       result: { diagnostics: [{ code: 'SCRIPT_ALLOWED_REVEAL_UNIMPLEMENTED' }] },
     });
 
-    const scriptV2 = makeScript(
+    const baseScriptV2 = makeScript(
       scriptIds,
       plotIds,
       character.entityId,
       propositionId,
       '信件的时间不对。',
     );
+    const scriptV2: StructuredScriptDraft = {
+      ...baseScriptV2,
+      dialogueInteractions: [
+        {
+          anchorDialogueLineId: scriptIds.dialogue,
+          dialogueInteractionId: scriptIds.interaction,
+          entrantDialogueLineId: scriptIds.dialogueReply,
+          interactionIntent: 'chorus',
+          overlapIntent: { kind: 'qualitative', value: 'brief' },
+          reason: '两人同时确认异常。',
+          timingRelation: 'same_start',
+        },
+      ],
+      dialogueLines: [
+        ...baseScriptV2.dialogueLines,
+        {
+          communicatedPropositionIds: [],
+          continuationOfDialogueLineId: null,
+          deliveryIntent: '立即接上。',
+          dialogueLineId: scriptIds.dialogueReply,
+          emotionalIntent: '确认。',
+          isVoiceOver: false,
+          language: 'zh-CN',
+          order: 2,
+          referencedStoryEventIds: [],
+          scriptBeatId: scriptIds.beat,
+          speakerCharacterId: character.entityId,
+          speechPresentationIntent: 'on_screen',
+          targetDurationMilliseconds: 700,
+          text: '确实。',
+        },
+      ],
+      performanceBeats: [
+        {
+          actionBlockId: scriptIds.action,
+          audibility: 'audible',
+          characterIds: [character.entityId],
+          durationIntent: { kind: 'milliseconds', maximum: 800, minimum: 300, preferred: 500 },
+          kind: 'breath',
+          note: '主角意识到判断成立。',
+          order: 3,
+          scriptBeatId: scriptIds.beat,
+          scriptPerformanceBeatId: scriptIds.performanceBeat,
+        },
+      ],
+    };
     const savedV2 = await service.handle(
       createNarrativeSaveStructuredScriptRequest(randomUUID(), {
         branchId: context.mainBranchId,
@@ -275,7 +322,13 @@ describe('Structured Script persistence', () => {
       throw new Error(`Script v2 failed: ${JSON.stringify(savedV2)}`);
     }
     expect(savedV2.result).toMatchObject({
+      dialogueInteractions: [{ dialogueInteractionId: scriptIds.interaction }],
+      dialogueLines: [
+        { dialogueLineId: scriptIds.dialogue, speechPresentationIntent: 'unspecified' },
+        { dialogueLineId: scriptIds.dialogueReply, speechPresentationIntent: 'on_screen' },
+      ],
       narrativeRealizationId: savedV1.result.narrativeRealizationId,
+      performanceBeats: [{ scriptPerformanceBeatId: scriptIds.performanceBeat }],
       scriptChangeSet: {
         fromStructuredScriptVersionId: savedV1.result.structuredScriptVersionId,
       },
@@ -436,6 +489,23 @@ describe('Structured Script persistence', () => {
       ]),
       lifecycle: 'released',
       releaseSequence: 1,
+      schemaVersion: 2,
+      dialogueFlowLock: {
+        contentHash: expect.stringMatching(/^[a-f0-9]{64}$/u),
+        memberVersionRefs: [
+          {
+            memberId: scriptIds.interaction,
+            memberKind: 'dialogue_interaction',
+            version: 2,
+          },
+          {
+            memberId: scriptIds.performanceBeat,
+            memberKind: 'performance_beat',
+            version: 2,
+          },
+        ],
+        ruleVersion: 'nos.dialogue-flow:v1',
+      },
       structuredScriptVersionId: savedV2.result.structuredScriptVersionId,
     });
     expect(scriptReleaseReplay).toMatchObject({
@@ -526,6 +596,7 @@ describe('Structured Script persistence', () => {
           targetDurationMilliseconds: 1_800,
           text: '这封信的时间，绝对不对。',
         },
+        requiredAt(scriptV2.dialogueLines, 1),
       ],
     };
     const savedV3 = await service.handle(
@@ -663,7 +734,10 @@ describe('Structured Script persistence', () => {
 
     const scriptV4: StructuredScriptDraft = {
       ...scriptV3,
-      dialogueLines: [{ ...requiredFirst(scriptV3.dialogueLines), communicatedPropositionIds: [] }],
+      dialogueLines: [
+        { ...requiredFirst(scriptV3.dialogueLines), communicatedPropositionIds: [] },
+        requiredAt(scriptV3.dialogueLines, 1),
+      ],
     };
     const savedV4 = await service.handle(
       createNarrativeSaveStructuredScriptRequest(randomUUID(), {
@@ -779,6 +853,9 @@ describe('Structured Script persistence', () => {
               (SELECT count(*) FROM narrative_script_release_members) AS scriptMembers,
               (SELECT count(*) FROM narrative_script_release_dependencies) AS dependencies,
               (SELECT count(*) FROM narrative_script_release_change_items) AS changeItems,
+              (SELECT count(*) FROM narrative_script_release_flow_change_items) AS flowChangeItems,
+              (SELECT count(*) FROM narrative_script_release_dialogue_flow_locks) AS flowLocks,
+              (SELECT count(*) FROM narrative_script_release_flow_members) AS flowMembers,
               (SELECT count(*) FROM narrative_script_release_impact_assessments) AS assessments,
               (SELECT count(*) FROM narrative_script_release_commands) AS scriptCommands,
               (SELECT count(*) FROM narrative_script_release_audit_log) AS scriptAudits,
@@ -787,15 +864,18 @@ describe('Structured Script persistence', () => {
           .get(),
       ).toEqual({
         assessments: 3,
-        changeItems: 6,
+        changeItems: 7,
         deliveryAudits: 3,
         deliveryCommands: 3,
         deliveryOutbox: 3,
         deliveryReleases: 2,
         dependencies: 12,
+        flowChangeItems: 2,
+        flowLocks: 2,
+        flowMembers: 4,
         scriptAudits: 6,
         scriptCommands: 6,
-        scriptMembers: 8,
+        scriptMembers: 10,
         scriptOutbox: 6,
         scriptReleases: 2,
       });
@@ -875,8 +955,72 @@ describe('Structured Script persistence', () => {
     ).toMatchObject({
       ok: true,
       result: {
-        items: [{ dialogueLines: [{ text: '这封信的时间，绝对不对。' }], version: 4 }],
+        items: [
+          {
+            dialogueLines: [
+              { text: '这封信的时间，绝对不对。' },
+              { speechPresentationIntent: 'on_screen', text: '确实。' },
+            ],
+            version: 4,
+          },
+        ],
       },
+    });
+    await service.close();
+
+    const legacyDatabase = new Database(projectDatabasePath(workspaceRoot, projectId));
+    try {
+      dropContinuousDialogueSchema(legacyDatabase);
+      legacyDatabase
+        .prepare(
+          `UPDATE narrative_dialogue_lines SET is_voice_over = 1
+          WHERE structured_script_version_id = ? AND dialogue_line_id = ?`,
+        )
+        .run(savedV2.result.structuredScriptVersionId, scriptIds.dialogue);
+    } finally {
+      legacyDatabase.close();
+    }
+    service = await createKernelService({ logger, workspaceRoot });
+    expect(
+      await service.handle(
+        createNarrativeGetStructuredScriptRequest(randomUUID(), {
+          narrativeRealizationId: null,
+          projectId,
+          structuredScriptVersionId: savedV2.result.structuredScriptVersionId,
+        }),
+      ),
+    ).toMatchObject({
+      ok: true,
+      result: {
+        items: [
+          {
+            dialogueLines: [
+              { isVoiceOver: true, speechPresentationIntent: 'voice_over' },
+              { isVoiceOver: false, speechPresentationIntent: 'unspecified' },
+            ],
+            dialogueInteractions: [],
+            performanceBeats: [],
+          },
+        ],
+      },
+    });
+    const migrationManifest = JSON.parse(
+      await readFile(
+        path.join(
+          workspaceRoot,
+          'backups',
+          'migrations',
+          'projects',
+          projectId,
+          'before-0021_project_continuous_dialogue',
+          'backup-manifest.json',
+        ),
+        'utf8',
+      ),
+    ) as { readonly beforeMigrationId: string; readonly sourceDatabaseMigrations: string[] };
+    expect(migrationManifest).toMatchObject({
+      beforeMigrationId: '0021_project_continuous_dialogue',
+      sourceDatabaseMigrations: expect.not.arrayContaining(['0021_project_continuous_dialogue']),
     });
     await service.close();
   });
@@ -1033,6 +1177,9 @@ interface ScriptIds {
   readonly action: string;
   readonly beat: string;
   readonly dialogue: string;
+  readonly dialogueReply: string;
+  readonly interaction: string;
+  readonly performanceBeat: string;
   readonly scene: string;
 }
 
@@ -1048,7 +1195,15 @@ function createPlotIds(): PlotIds {
 }
 
 function createScriptIds(): ScriptIds {
-  return { action: randomUUID(), beat: randomUUID(), dialogue: randomUUID(), scene: randomUUID() };
+  return {
+    action: randomUUID(),
+    beat: randomUUID(),
+    dialogue: randomUUID(),
+    dialogueReply: randomUUID(),
+    interaction: randomUUID(),
+    performanceBeat: randomUUID(),
+    scene: randomUUID(),
+  };
 }
 
 function makePlot(
@@ -1303,6 +1458,12 @@ async function createEntity(
 function requiredFirst<T>(items: readonly T[]): T {
   const item = items[0];
   if (item === undefined) throw new Error('Test fixture is empty.');
+  return item;
+}
+
+function requiredAt<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error('Test fixture item is missing.');
   return item;
 }
 

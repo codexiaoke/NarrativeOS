@@ -205,6 +205,7 @@ export function dropStoryboardReleaseSchema(database: Database.Database): void {
 
 export function dropDeliveryScriptReleaseSchema(database: Database.Database): void {
   dropVisualClassificationSchema(database);
+  dropContinuousDialogueSchema(database);
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'project_delivery_brief_releases'",
@@ -236,6 +237,27 @@ export function dropDeliveryScriptReleaseSchema(database: Database.Database): vo
     DROP TABLE project_delivery_brief_bindings;
     DROP TABLE project_delivery_brief_releases;
     DELETE FROM schema_migrations WHERE migration_id = '0013_project_delivery_script_release';
+  `);
+}
+
+export function dropContinuousDialogueSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_dialogue_line_performance'",
+    )
+    .get();
+  if (present === undefined) return;
+  database.exec(`
+    DROP TABLE narrative_script_release_flow_change_item_kinds;
+    DROP TABLE narrative_script_release_flow_change_item_fields;
+    DROP TABLE narrative_script_release_flow_change_items;
+    DROP TABLE narrative_script_release_flow_members;
+    DROP TABLE narrative_script_release_dialogue_flow_locks;
+    DROP TABLE narrative_dialogue_interactions;
+    DROP TABLE narrative_script_performance_beat_characters;
+    DROP TABLE narrative_script_performance_beats;
+    DROP TABLE narrative_dialogue_line_performance;
+    DELETE FROM schema_migrations WHERE migration_id = '0021_project_continuous_dialogue';
   `);
 }
 
