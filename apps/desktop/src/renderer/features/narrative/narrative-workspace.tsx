@@ -21,6 +21,7 @@ import { DirectingKnowledgePanel } from './directing-knowledge-panel';
 import { DirectingWorkspacePanel } from './directing-workspace-panel';
 import { ShotWorkspacePanel } from './shot-workspace-panel';
 import { StoryboardWorkspacePanel } from './storyboard-workspace-panel';
+import { StoryboardReleasePanel } from './storyboard-release-panel';
 
 interface NarrativeWorkspaceProps {
   readonly projectId: string;
@@ -273,6 +274,8 @@ export function NarrativeWorkspace({ projectId }: NarrativeWorkspaceProps) {
       <ShotWorkspacePanel projectId={projectId} />
 
       <StoryboardWorkspacePanel projectId={projectId} />
+
+      <StoryboardReleasePanel projectId={projectId} />
 
       <StoryBiblePanel overview={overview} projectId={projectId} />
 

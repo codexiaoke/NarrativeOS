@@ -186,6 +186,18 @@ import {
   PRODUCTION_SUBMIT_STORYBOARD_DRAFT_OPERATION,
   PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL,
   PRODUCTION_GET_STORYBOARD_WORKSPACE_OPERATION,
+  PRODUCTION_EVALUATE_STORYBOARD_CONTINUITY_CHANNEL,
+  PRODUCTION_EVALUATE_STORYBOARD_CONTINUITY_OPERATION,
+  PRODUCTION_RECORD_CONTINUITY_DEVIATION_CHANNEL,
+  PRODUCTION_RECORD_CONTINUITY_DEVIATION_OPERATION,
+  PRODUCTION_CREATE_ANIMATIC_TIMELINE_CHANNEL,
+  PRODUCTION_CREATE_ANIMATIC_TIMELINE_OPERATION,
+  PRODUCTION_PUBLISH_STORYBOARD_RELEASE_CHANNEL,
+  PRODUCTION_PUBLISH_STORYBOARD_RELEASE_OPERATION,
+  PRODUCTION_REVOKE_STORYBOARD_RELEASE_CHANNEL,
+  PRODUCTION_REVOKE_STORYBOARD_RELEASE_OPERATION,
+  PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL,
+  PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_OPERATION,
   SYSTEM_GET_HEALTH_CHANNEL,
   createProjectCreateErrorResponse,
   createProjectCreateRequest,
@@ -221,6 +233,13 @@ import {
   createProductionSubmitStoryboardDraftRequest,
   createProductionGetStoryboardWorkspaceRequest,
   createStoryboardPanelsErrorResponse,
+  createProductionEvaluateStoryboardContinuityRequest,
+  createProductionRecordContinuityDeviationRequest,
+  createProductionCreateAnimaticTimelineRequest,
+  createProductionPublishStoryboardReleaseRequest,
+  createProductionRevokeStoryboardReleaseRequest,
+  createProductionGetStoryboardReleaseWorkspaceRequest,
+  createStoryboardReleaseErrorResponse,
   createDirectingKnowledgeErrorResponse,
   createLibraryEvaluateDirectingRulesRequest,
   createLibraryGetDirectingKnowledgeCatalogRequest,
@@ -283,6 +302,18 @@ import {
   productionSubmitStoryboardDraftResponseSchema,
   productionGetStoryboardWorkspaceRequestSchema,
   productionGetStoryboardWorkspaceResponseSchema,
+  productionEvaluateStoryboardContinuityRequestSchema,
+  productionEvaluateStoryboardContinuityResponseSchema,
+  productionRecordContinuityDeviationRequestSchema,
+  productionRecordContinuityDeviationResponseSchema,
+  productionCreateAnimaticTimelineRequestSchema,
+  productionCreateAnimaticTimelineResponseSchema,
+  productionPublishStoryboardReleaseRequestSchema,
+  productionPublishStoryboardReleaseResponseSchema,
+  productionRevokeStoryboardReleaseRequestSchema,
+  productionRevokeStoryboardReleaseResponseSchema,
+  productionGetStoryboardReleaseWorkspaceRequestSchema,
+  productionGetStoryboardReleaseWorkspaceResponseSchema,
   libraryEvaluateDirectingRulesRequestSchema,
   libraryEvaluateDirectingRulesResponseSchema,
   libraryGetDirectingKnowledgeCatalogRequestSchema,
@@ -374,6 +405,8 @@ import {
   type ShotContractsResponse,
   type StoryboardPanelsOperation,
   type StoryboardPanelsResponse,
+  type StoryboardReleaseOperation,
+  type StoryboardReleaseResponse,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
@@ -1039,6 +1072,84 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     payloadSchema: productionGetStoryboardWorkspaceRequestSchema.shape.payload,
     responseSchema: productionGetStoryboardWorkspaceResponseSchema,
   });
+  registerStoryboardReleaseHandler({
+    channel: PRODUCTION_EVALUATE_STORYBOARD_CONTINUITY_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionEvaluateStoryboardContinuityRequest(
+        requestId,
+        productionEvaluateStoryboardContinuityRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_EVALUATE_STORYBOARD_CONTINUITY_OPERATION,
+    payloadSchema: productionEvaluateStoryboardContinuityRequestSchema.shape.payload,
+    responseSchema: productionEvaluateStoryboardContinuityResponseSchema,
+  });
+  registerStoryboardReleaseHandler({
+    channel: PRODUCTION_RECORD_CONTINUITY_DEVIATION_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionRecordContinuityDeviationRequest(
+        requestId,
+        productionRecordContinuityDeviationRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_RECORD_CONTINUITY_DEVIATION_OPERATION,
+    payloadSchema: productionRecordContinuityDeviationRequestSchema.shape.payload,
+    responseSchema: productionRecordContinuityDeviationResponseSchema,
+  });
+  registerStoryboardReleaseHandler({
+    channel: PRODUCTION_CREATE_ANIMATIC_TIMELINE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionCreateAnimaticTimelineRequest(
+        requestId,
+        productionCreateAnimaticTimelineRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_CREATE_ANIMATIC_TIMELINE_OPERATION,
+    payloadSchema: productionCreateAnimaticTimelineRequestSchema.shape.payload,
+    responseSchema: productionCreateAnimaticTimelineResponseSchema,
+  });
+  registerStoryboardReleaseHandler({
+    channel: PRODUCTION_PUBLISH_STORYBOARD_RELEASE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionPublishStoryboardReleaseRequest(
+        requestId,
+        productionPublishStoryboardReleaseRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_PUBLISH_STORYBOARD_RELEASE_OPERATION,
+    payloadSchema: productionPublishStoryboardReleaseRequestSchema.shape.payload,
+    responseSchema: productionPublishStoryboardReleaseResponseSchema,
+  });
+  registerStoryboardReleaseHandler({
+    channel: PRODUCTION_REVOKE_STORYBOARD_RELEASE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionRevokeStoryboardReleaseRequest(
+        requestId,
+        productionRevokeStoryboardReleaseRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_REVOKE_STORYBOARD_RELEASE_OPERATION,
+    payloadSchema: productionRevokeStoryboardReleaseRequestSchema.shape.payload,
+    responseSchema: productionRevokeStoryboardReleaseResponseSchema,
+  });
+  registerStoryboardReleaseHandler({
+    channel: PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionGetStoryboardReleaseWorkspaceRequest(
+        requestId,
+        productionGetStoryboardReleaseWorkspaceRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_OPERATION,
+    payloadSchema: productionGetStoryboardReleaseWorkspaceRequestSchema.shape.payload,
+    responseSchema: productionGetStoryboardReleaseWorkspaceResponseSchema,
+  });
   registerVisualClassificationHandler({
     channel: PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL,
     createRequest: (requestId, payload) =>
@@ -1469,6 +1580,12 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     ipcMain.removeHandler(PRODUCTION_SAVE_STORYBOARD_DRAFT_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_SUBMIT_STORYBOARD_DRAFT_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_EVALUATE_STORYBOARD_CONTINUITY_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_RECORD_CONTINUITY_DEVIATION_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_CREATE_ANIMATIC_TIMELINE_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_PUBLISH_STORYBOARD_RELEASE_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_REVOKE_STORYBOARD_RELEASE_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL);
     ipcMain.removeHandler(SYSTEM_GET_HEALTH_CHANNEL);
   };
 }
@@ -1577,6 +1694,42 @@ function registerStoryboardPanelsHandler(options: {
         const protocolError = mapProtocolError(error, requestId);
         logKernelFailure(options.logger, options.operation, protocolError, requestId);
         return createStoryboardPanelsErrorResponse(options.operation, requestId, protocolError);
+      }
+    },
+  );
+}
+
+function registerStoryboardReleaseHandler(options: {
+  readonly channel: string;
+  readonly createRequest: (
+    requestId: string,
+    payload: unknown,
+  ) => Parameters<KernelClient['request']>[0];
+  readonly kernelClient: KernelClient;
+  readonly logger: Logger;
+  readonly operation: StoryboardReleaseOperation;
+  readonly payloadSchema: { safeParse(payload: unknown): { readonly success: boolean } };
+  readonly responseSchema: { parse(response: unknown): StoryboardReleaseResponse };
+}): void {
+  ipcMain.handle(
+    options.channel,
+    async (_event, payload: unknown): Promise<StoryboardReleaseResponse> => {
+      const requestId = randomUUID();
+      if (!options.payloadSchema.safeParse(payload).success) {
+        return createStoryboardReleaseErrorResponse(
+          options.operation,
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        return options.responseSchema.parse(
+          await options.kernelClient.request(options.createRequest(requestId, payload)),
+        );
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(options.logger, options.operation, protocolError, requestId);
+        return createStoryboardReleaseErrorResponse(options.operation, requestId, protocolError);
       }
     },
   );

@@ -2371,6 +2371,134 @@ dd {
   opacity: 0.4;
 }
 
+.storyboard-release-panel {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--surface-elevated) 88%, transparent);
+}
+
+.storyboard-release-toolbar,
+.storyboard-release-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: end;
+}
+
+.storyboard-release-toolbar .create-control {
+  min-width: 220px;
+}
+
+.storyboard-release-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.storyboard-release-summary article {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.storyboard-release-summary small,
+.storyboard-release-summary span,
+.storyboard-release-manifest {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.continuity-ledger {
+  display: grid;
+  gap: 10px;
+}
+
+.continuity-ledger__item {
+  display: grid;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-left-width: 4px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.continuity-ledger__item.is-pass,
+.continuity-ledger__item.is-intentional_deviation {
+  border-left-color: var(--accent);
+}
+
+.continuity-ledger__item.is-warning,
+.continuity-ledger__item.is-unknown,
+.continuity-ledger__item.is-fail {
+  border-left-color: var(--warning);
+}
+
+.continuity-ledger__item > header,
+.continuity-ledger__values {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+}
+
+.continuity-ledger__item p,
+.storyboard-release-manifest {
+  margin: 0;
+}
+
+.continuity-ledger__values span {
+  min-width: 0;
+  flex: 1;
+  color: var(--text-muted);
+}
+
+.continuity-ledger__values span:last-child {
+  text-align: right;
+}
+
+.continuity-deviation-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  gap: 8px;
+}
+
+.continuity-deviation-form input {
+  min-width: 0;
+}
+
+.animatic-timeline {
+  display: grid;
+  gap: 8px;
+}
+
+.animatic-timeline h4 {
+  margin: 0;
+}
+
+.animatic-timeline > div {
+  display: flex;
+  overflow-x: auto;
+  gap: 4px;
+}
+
+.animatic-timeline span {
+  min-width: 92px;
+  padding: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  color: var(--text-muted);
+  background: var(--surface);
+  text-align: center;
+  font-size: 12px;
+}
+
 .shot-toolbar {
   display: grid;
   grid-template-columns: minmax(180px, 0.7fr) minmax(260px, 1.3fr) auto auto;
@@ -2555,6 +2683,20 @@ dd {
 }
 
 @media (max-width: 840px) {
+  .storyboard-release-summary,
+  .continuity-deviation-form {
+    grid-template-columns: 1fr;
+  }
+
+  .continuity-ledger__values {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .continuity-ledger__values span:last-child {
+    text-align: left;
+  }
+
   .narrative-summary-grid,
   .narrative-form,
   .narrative-mode,

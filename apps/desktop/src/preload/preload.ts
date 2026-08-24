@@ -128,6 +128,12 @@ import {
   PRODUCTION_SAVE_STORYBOARD_DRAFT_CHANNEL,
   PRODUCTION_SUBMIT_STORYBOARD_DRAFT_CHANNEL,
   PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL,
+  PRODUCTION_EVALUATE_STORYBOARD_CONTINUITY_CHANNEL,
+  PRODUCTION_RECORD_CONTINUITY_DEVIATION_CHANNEL,
+  PRODUCTION_CREATE_ANIMATIC_TIMELINE_CHANNEL,
+  PRODUCTION_PUBLISH_STORYBOARD_RELEASE_CHANNEL,
+  PRODUCTION_REVOKE_STORYBOARD_RELEASE_CHANNEL,
+  PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL,
   SYSTEM_GET_HEALTH_CHANNEL,
   projectCreateRequestSchema,
   projectCreateResponseSchema,
@@ -183,6 +189,18 @@ import {
   productionSubmitStoryboardDraftResponseSchema,
   productionGetStoryboardWorkspaceRequestSchema,
   productionGetStoryboardWorkspaceResponseSchema,
+  productionEvaluateStoryboardContinuityRequestSchema,
+  productionEvaluateStoryboardContinuityResponseSchema,
+  productionRecordContinuityDeviationRequestSchema,
+  productionRecordContinuityDeviationResponseSchema,
+  productionCreateAnimaticTimelineRequestSchema,
+  productionCreateAnimaticTimelineResponseSchema,
+  productionPublishStoryboardReleaseRequestSchema,
+  productionPublishStoryboardReleaseResponseSchema,
+  productionRevokeStoryboardReleaseRequestSchema,
+  productionRevokeStoryboardReleaseResponseSchema,
+  productionGetStoryboardReleaseWorkspaceRequestSchema,
+  productionGetStoryboardReleaseWorkspaceResponseSchema,
   libraryEvaluateDirectingRulesRequestSchema,
   libraryEvaluateDirectingRulesResponseSchema,
   libraryGetDirectingKnowledgeCatalogRequestSchema,
@@ -286,6 +304,17 @@ import {
   type StoryboardDraftSession,
   type StoryboardSubmitResult,
   type StoryboardWorkspace,
+  type ProductionEvaluateStoryboardContinuityRequest,
+  type ProductionRecordContinuityDeviationRequest,
+  type ProductionCreateAnimaticTimelineRequest,
+  type ProductionPublishStoryboardReleaseRequest,
+  type ProductionRevokeStoryboardReleaseRequest,
+  type ProductionGetStoryboardReleaseWorkspaceRequest,
+  type ContinuityEvaluationReport,
+  type IntentionalContinuityDeviationVersion,
+  type AnimaticTimelineVersion,
+  type StoryboardRelease,
+  type StoryboardReleaseWorkspace,
   type DirectingKnowledgeBindingCollection,
   type DirectingKnowledgeBindingVersion,
   type DirectingKnowledgeCatalog,
@@ -437,6 +466,24 @@ export interface NarrativeOSBridge {
     getStoryboardWorkspace(
       input: ProductionGetStoryboardWorkspaceRequest['payload'],
     ): Promise<StoryboardWorkspace>;
+    evaluateStoryboardContinuity(
+      input: ProductionEvaluateStoryboardContinuityRequest['payload'],
+    ): Promise<ContinuityEvaluationReport>;
+    recordContinuityDeviation(
+      input: ProductionRecordContinuityDeviationRequest['payload'],
+    ): Promise<IntentionalContinuityDeviationVersion>;
+    createAnimaticTimeline(
+      input: ProductionCreateAnimaticTimelineRequest['payload'],
+    ): Promise<AnimaticTimelineVersion>;
+    publishStoryboardRelease(
+      input: ProductionPublishStoryboardReleaseRequest['payload'],
+    ): Promise<StoryboardRelease>;
+    revokeStoryboardRelease(
+      input: ProductionRevokeStoryboardReleaseRequest['payload'],
+    ): Promise<StoryboardRelease>;
+    getStoryboardReleaseWorkspace(
+      input: ProductionGetStoryboardReleaseWorkspaceRequest['payload'],
+    ): Promise<StoryboardReleaseWorkspace>;
     getDirectingWorkspace(
       input: ProductionGetDirectingWorkspaceRequest['payload'],
     ): Promise<DirectingWorkspace>;
@@ -1129,6 +1176,68 @@ const bridge: NarrativeOSBridge = Object.freeze({
       const payload = productionGetStoryboardWorkspaceRequestSchema.shape.payload.parse(input);
       const response = productionGetStoryboardWorkspaceResponseSchema.parse(
         await ipcRenderer.invoke(PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    evaluateStoryboardContinuity: async (
+      input: ProductionEvaluateStoryboardContinuityRequest['payload'],
+    ): Promise<ContinuityEvaluationReport> => {
+      const payload =
+        productionEvaluateStoryboardContinuityRequestSchema.shape.payload.parse(input);
+      const response = productionEvaluateStoryboardContinuityResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_EVALUATE_STORYBOARD_CONTINUITY_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    recordContinuityDeviation: async (
+      input: ProductionRecordContinuityDeviationRequest['payload'],
+    ): Promise<IntentionalContinuityDeviationVersion> => {
+      const payload = productionRecordContinuityDeviationRequestSchema.shape.payload.parse(input);
+      const response = productionRecordContinuityDeviationResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_RECORD_CONTINUITY_DEVIATION_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    createAnimaticTimeline: async (
+      input: ProductionCreateAnimaticTimelineRequest['payload'],
+    ): Promise<AnimaticTimelineVersion> => {
+      const payload = productionCreateAnimaticTimelineRequestSchema.shape.payload.parse(input);
+      const response = productionCreateAnimaticTimelineResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_CREATE_ANIMATIC_TIMELINE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    publishStoryboardRelease: async (
+      input: ProductionPublishStoryboardReleaseRequest['payload'],
+    ): Promise<StoryboardRelease> => {
+      const payload = productionPublishStoryboardReleaseRequestSchema.shape.payload.parse(input);
+      const response = productionPublishStoryboardReleaseResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_PUBLISH_STORYBOARD_RELEASE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    revokeStoryboardRelease: async (
+      input: ProductionRevokeStoryboardReleaseRequest['payload'],
+    ): Promise<StoryboardRelease> => {
+      const payload = productionRevokeStoryboardReleaseRequestSchema.shape.payload.parse(input);
+      const response = productionRevokeStoryboardReleaseResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_REVOKE_STORYBOARD_RELEASE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getStoryboardReleaseWorkspace: async (
+      input: ProductionGetStoryboardReleaseWorkspaceRequest['payload'],
+    ): Promise<StoryboardReleaseWorkspace> => {
+      const payload =
+        productionGetStoryboardReleaseWorkspaceRequestSchema.shape.payload.parse(input);
+      const response = productionGetStoryboardReleaseWorkspaceResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL, payload),
       );
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;

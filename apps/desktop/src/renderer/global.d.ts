@@ -91,6 +91,17 @@ import type {
   StoryboardDraftSession,
   StoryboardSubmitResult,
   StoryboardWorkspace,
+  ProductionEvaluateStoryboardContinuityRequest,
+  ProductionRecordContinuityDeviationRequest,
+  ProductionCreateAnimaticTimelineRequest,
+  ProductionPublishStoryboardReleaseRequest,
+  ProductionRevokeStoryboardReleaseRequest,
+  ProductionGetStoryboardReleaseWorkspaceRequest,
+  ContinuityEvaluationReport,
+  IntentionalContinuityDeviationVersion,
+  AnimaticTimelineVersion,
+  StoryboardRelease,
+  StoryboardReleaseWorkspace,
   DirectingKnowledgeBindingCollection,
   DirectingKnowledgeBindingVersion,
   DirectingKnowledgeCatalog,
@@ -266,6 +277,24 @@ declare global {
         getStoryboardWorkspace(
           input: ProductionGetStoryboardWorkspaceRequest['payload'],
         ): Promise<StoryboardWorkspace>;
+        evaluateStoryboardContinuity(
+          input: ProductionEvaluateStoryboardContinuityRequest['payload'],
+        ): Promise<ContinuityEvaluationReport>;
+        recordContinuityDeviation(
+          input: ProductionRecordContinuityDeviationRequest['payload'],
+        ): Promise<IntentionalContinuityDeviationVersion>;
+        createAnimaticTimeline(
+          input: ProductionCreateAnimaticTimelineRequest['payload'],
+        ): Promise<AnimaticTimelineVersion>;
+        publishStoryboardRelease(
+          input: ProductionPublishStoryboardReleaseRequest['payload'],
+        ): Promise<StoryboardRelease>;
+        revokeStoryboardRelease(
+          input: ProductionRevokeStoryboardReleaseRequest['payload'],
+        ): Promise<StoryboardRelease>;
+        getStoryboardReleaseWorkspace(
+          input: ProductionGetStoryboardReleaseWorkspaceRequest['payload'],
+        ): Promise<StoryboardReleaseWorkspace>;
         getDirectingWorkspace(
           input: ProductionGetDirectingWorkspaceRequest['payload'],
         ): Promise<DirectingWorkspace>;

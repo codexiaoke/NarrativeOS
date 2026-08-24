@@ -11,6 +11,7 @@ import {
   PRODUCTION_SAVE_VISUAL_BIBLE_CHANNEL,
   PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL,
   PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL,
+  PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL,
   PROTOCOL_VERSION,
   PROJECT_CREATE_CHANNEL,
   PROJECT_BIND_DIRECTING_KNOWLEDGE_CHANNEL,
@@ -162,6 +163,29 @@ describe('desktop project IPC', () => {
       error: { code: 'VALIDATION_ERROR' },
       ok: false,
       operation: 'production.getStoryboardWorkspace',
+    });
+    expect(request).not.toHaveBeenCalled();
+    dispose();
+    expect(electron.handlers.size).toBe(0);
+  });
+  it('rejects arbitrary Storyboard Release fields before forwarding to the Kernel', async () => {
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+
+    const response = await getHandler(PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL)(
+      undefined,
+      {
+        projectId: project.projectId,
+        scriptSceneId: null,
+        storyboardReleaseId: null,
+        sql: 'SELECT * FROM production_storyboard_releases',
+      },
+    );
+
+    expect(response).toMatchObject({
+      error: { code: 'VALIDATION_ERROR' },
+      ok: false,
+      operation: 'production.getStoryboardReleaseWorkspace',
     });
     expect(request).not.toHaveBeenCalled();
     dispose();

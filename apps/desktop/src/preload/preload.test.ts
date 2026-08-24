@@ -28,6 +28,7 @@ import {
   PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL,
   PRODUCTION_GET_SHOT_WORKSPACE_CHANNEL,
   PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL,
+  PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL,
   type ArtifactRecord,
   type CreativeClassificationSnapshot,
   type DeliveryClassificationSelection,
@@ -653,6 +654,49 @@ describe('NarrativeOS preload project bridge', () => {
     expect(typeof bridge.production.createStoryboardDraft).toBe('function');
     expect(typeof bridge.production.saveStoryboardDraft).toBe('function');
     expect(typeof bridge.production.submitStoryboardDraft).toBe('function');
+    expect('invoke' in bridge.production).toBe(false);
+  });
+
+  it('exposes only named Storyboard continuity, Animatic and Release capabilities', async () => {
+    electron.invoke.mockImplementation(async (channel: string) => {
+      if (channel === PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL) {
+        return successResponse('production.getStoryboardReleaseWorkspace', {
+          animaticTimelineVersions: [],
+          continuityReports: [],
+          currentAnimaticTimelineVersionId: null,
+          currentContinuityReportVersionId: null,
+          currentReleaseId: null,
+          intentionalDeviations: [],
+          issues: ['请选择一个已提交正式 Panel/Timing 的场景。'],
+          projectId: project.projectId,
+          releases: [],
+          scriptSceneRef: null,
+          state: 'blocked',
+        });
+      }
+      throw new Error('Unexpected channel');
+    });
+
+    await expect(
+      bridge.production.getStoryboardReleaseWorkspace({
+        projectId: project.projectId,
+        scriptSceneId: null,
+        storyboardReleaseId: null,
+      }),
+    ).resolves.toMatchObject({ state: 'blocked', currentReleaseId: null });
+    expect(electron.invoke).toHaveBeenCalledWith(
+      PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL,
+      {
+        projectId: project.projectId,
+        scriptSceneId: null,
+        storyboardReleaseId: null,
+      },
+    );
+    expect(typeof bridge.production.evaluateStoryboardContinuity).toBe('function');
+    expect(typeof bridge.production.recordContinuityDeviation).toBe('function');
+    expect(typeof bridge.production.createAnimaticTimeline).toBe('function');
+    expect(typeof bridge.production.publishStoryboardRelease).toBe('function');
+    expect(typeof bridge.production.revokeStoryboardRelease).toBe('function');
     expect('invoke' in bridge.production).toBe(false);
   });
 
