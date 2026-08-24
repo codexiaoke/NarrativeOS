@@ -27,7 +27,8 @@ export class ParentAgentRuntimeClient implements AgentRuntimePort {
 
   public execute(request: AgentRuntimeExecuteRequest): Promise<AgentRuntimeExecuteResponse> {
     return this.#request(request, 180_000).then((response) => {
-      if (response.operation !== request.operation) throw new Error('Agent Runtime response mismatch.');
+      if (response.operation !== request.operation)
+        throw new Error('Agent Runtime response mismatch.');
       return response;
     });
   }

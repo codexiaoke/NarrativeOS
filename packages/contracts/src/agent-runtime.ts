@@ -58,7 +58,9 @@ const agentRuntimeSuccessResponseSchema = z
   .strict();
 const agentRuntimeErrorResponseSchema = z
   .object({
-    error: z.object({ code: z.string().min(1).max(80), message: z.string().min(1).max(300) }).strict(),
+    error: z
+      .object({ code: z.string().min(1).max(80), message: z.string().min(1).max(300) })
+      .strict(),
     ok: z.literal(false),
     operation: z.literal(AGENT_RUNTIME_EXECUTE_OPERATION),
     requestId: requestIdSchema,

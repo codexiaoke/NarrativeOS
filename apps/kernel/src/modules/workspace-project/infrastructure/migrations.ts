@@ -1240,8 +1240,7 @@ export const PROJECT_CONTINUOUS_DIALOGUE_MIGRATION_ID = '0021_project_continuous
 export const PROJECT_WORKFLOW_CATALOG_MIGRATION_ID = '0022_project_workflow_catalog';
 export const PROJECT_STORYBOARD_ANIMATIC_OCCURRENCE_TRANSITIONS_MIGRATION_ID =
   '0023_project_storyboard_animatic_occurrence_transitions';
-export const PROJECT_STORY_ARCHITECT_AGENT_MIGRATION_ID =
-  '0024_project_story_architect_agent';
+export const PROJECT_STORY_ARCHITECT_AGENT_MIGRATION_ID = '0024_project_story_architect_agent';
 
 export function migrateWorkspaceDatabase(database: Database.Database): void {
   applyMigrations(database, WORKSPACE_MIGRATIONS);

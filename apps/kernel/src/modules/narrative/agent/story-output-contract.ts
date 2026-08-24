@@ -1,4 +1,7 @@
-import { storyCoreCandidateContentSchema, type StoryCoreCandidateContent } from '@narrativeos/contracts';
+import {
+  storyCoreCandidateContentSchema,
+  type StoryCoreCandidateContent,
+} from '@narrativeos/contracts';
 
 export const STORY_CORE_OUTPUT_TOOL = {
   description:

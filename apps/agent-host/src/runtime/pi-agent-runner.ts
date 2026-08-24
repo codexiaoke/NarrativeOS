@@ -26,7 +26,9 @@ export class PiAgentRunner {
     }
 
     let output: Readonly<Record<string, unknown>> | undefined;
-    const parameters = Type.Unsafe<Readonly<Record<string, unknown>>>(payload.outputTool.parameters);
+    const parameters = Type.Unsafe<Readonly<Record<string, unknown>>>(
+      payload.outputTool.parameters,
+    );
     const completionTool: AgentTool<typeof parameters, Readonly<Record<string, unknown>>> = {
       description: payload.outputTool.description,
       execute: async (_toolCallId, params) => {

@@ -236,12 +236,20 @@ export class SqliteStoryAgentRepository {
       .get(this.projectId, idempotencyKey) as { readonly intentHash: string } | undefined;
     if (row === undefined) return undefined;
     if (row.intentHash !== intentHash) {
-      throw new NarrativeError('CONFLICT', 'Idempotency key was reused for another Story Agent run.');
+      throw new NarrativeError(
+        'CONFLICT',
+        'Idempotency key was reused for another Story Agent run.',
+      );
     }
     return this.getWorkspace();
   }
 
-  public startAttempt(attemptId: string, runId: string, adapterVersion: string, startedAt: string): StoryAgentExecutionRecord {
+  public startAttempt(
+    attemptId: string,
+    runId: string,
+    adapterVersion: string,
+    startedAt: string,
+  ): StoryAgentExecutionRecord {
     return this.database.transaction(() => {
       const changed = this.database
         .prepare(
@@ -266,7 +274,8 @@ export class SqliteStoryAgentRepository {
           WHERE r.run_id = ? AND r.project_id = ?`,
         )
         .get(runId, this.projectId) as StoryAgentExecutionRecord | undefined;
-      if (row === undefined) throw new NarrativeError('NOT_FOUND', 'Story Agent run was not found.');
+      if (row === undefined)
+        throw new NarrativeError('NOT_FOUND', 'Story Agent run was not found.');
       return row;
     })();
   }
@@ -288,7 +297,8 @@ export class SqliteStoryAgentRepository {
           WHERE run_id = ? AND project_id = ? AND status = 'running'`,
         )
         .run(input.completedAt, input.runId, this.projectId).changes;
-      if (changed !== 1) throw new NarrativeError('CONFLICT', 'Story Agent run is no longer active.');
+      if (changed !== 1)
+        throw new NarrativeError('CONFLICT', 'Story Agent run is no longer active.');
       this.database
         .prepare(
           `UPDATE agent_attempts SET status = 'completed', completed_at = ?
@@ -301,11 +311,23 @@ export class SqliteStoryAgentRepository {
             candidate_id, run_id, project_id, content_json, status, created_at
           ) VALUES (?, ?, ?, ?, 'pending', ?)`,
         )
-        .run(input.candidateId, input.runId, this.projectId, JSON.stringify(content), input.completedAt);
-      this.#insertEvent(input.auditId, input.eventId, 'StoryAgentCandidateCreated', input.completedAt, {
-        candidateId: input.candidateId,
-        runId: input.runId,
-      });
+        .run(
+          input.candidateId,
+          input.runId,
+          this.projectId,
+          JSON.stringify(content),
+          input.completedAt,
+        );
+      this.#insertEvent(
+        input.auditId,
+        input.eventId,
+        'StoryAgentCandidateCreated',
+        input.completedAt,
+        {
+          candidateId: input.candidateId,
+          runId: input.runId,
+        },
+      );
     })();
   }
 
@@ -364,10 +386,21 @@ export class SqliteStoryAgentRepository {
         )
         .run(input.occurredAt, input.candidateId, this.projectId).changes;
       if (changed !== 1) throw new NarrativeError('CONFLICT', 'Story candidate is not pending.');
-      this.#insertReviewCommand(input.idempotencyKey, input.candidateId, 'reject', input.occurredAt);
-      this.#insertEvent(input.auditId, input.eventId, 'StoryAgentCandidateRejected', input.occurredAt, {
-        candidateId: input.candidateId,
-      });
+      this.#insertReviewCommand(
+        input.idempotencyKey,
+        input.candidateId,
+        'reject',
+        input.occurredAt,
+      );
+      this.#insertEvent(
+        input.auditId,
+        input.eventId,
+        'StoryAgentCandidateRejected',
+        input.occurredAt,
+        {
+          candidateId: input.candidateId,
+        },
+      );
     })();
   }
 
@@ -378,16 +411,16 @@ export class SqliteStoryAgentRepository {
   }): void {
     try {
       this.database.transaction(() => {
-      const receipt = this.#readReviewCommand(input.idempotencyKey);
-      if (receipt !== undefined) {
-        if (receipt.candidateId !== input.candidateId || receipt.operation !== 'adopt') {
-          throw new NarrativeError('CONFLICT', 'Idempotency key was reused for another review.');
+        const receipt = this.#readReviewCommand(input.idempotencyKey);
+        if (receipt !== undefined) {
+          if (receipt.candidateId !== input.candidateId || receipt.operation !== 'adopt') {
+            throw new NarrativeError('CONFLICT', 'Idempotency key was reused for another review.');
+          }
+          return;
         }
-        return;
-      }
-      const row = this.database
-        .prepare(
-          `SELECT c.content_json AS contentJson, c.status, c.run_id AS runId,
+        const row = this.database
+          .prepare(
+            `SELECT c.content_json AS contentJson, c.status, c.run_id AS runId,
             r.base_story_baseline_id AS baseStoryBaselineId,
             r.compiled_prompt_id AS compiledPromptId,
             r.context_snapshot_id AS contextSnapshotId,
@@ -402,134 +435,150 @@ export class SqliteStoryAgentRepository {
           JOIN narrative_projects n ON n.project_id = c.project_id
           JOIN story_baselines b ON b.story_baseline_id = n.current_story_baseline_id
           WHERE c.candidate_id = ? AND c.project_id = ?`,
-        )
-        .get(input.candidateId, this.projectId) as AdoptionRow | undefined;
-      if (row === undefined) throw new NarrativeError('NOT_FOUND', 'Story candidate was not found.');
-      if (row.status !== 'pending') throw new NarrativeError('CONFLICT', 'Story candidate is not pending.');
-      if (row.currentStoryBaselineId !== row.baseStoryBaselineId) {
-        throw new NarrativeError('CONFLICT', 'The story baseline changed after this candidate was generated.');
-      }
-      const content = storyCoreCandidateContentSchema.parse(JSON.parse(row.contentJson) as unknown);
-      const versions = this.database
-        .prepare(
-          `SELECT
+          )
+          .get(input.candidateId, this.projectId) as AdoptionRow | undefined;
+        if (row === undefined)
+          throw new NarrativeError('NOT_FOUND', 'Story candidate was not found.');
+        if (row.status !== 'pending')
+          throw new NarrativeError('CONFLICT', 'Story candidate is not pending.');
+        if (row.currentStoryBaselineId !== row.baseStoryBaselineId) {
+          throw new NarrativeError(
+            'CONFLICT',
+            'The story baseline changed after this candidate was generated.',
+          );
+        }
+        const content = storyCoreCandidateContentSchema.parse(
+          JSON.parse(row.contentJson) as unknown,
+        );
+        const versions = this.database
+          .prepare(
+            `SELECT
             (SELECT MAX(version) + 1 FROM story_design_versions WHERE narrative_project_id = ?) AS designVersion,
             (SELECT MAX(version) + 1 FROM story_baselines WHERE narrative_project_id = ?) AS baselineVersion`,
-        )
-        .get(row.narrativeProjectId, row.narrativeProjectId) as {
-        readonly baselineVersion: number;
-        readonly designVersion: number;
-      };
-      this.database
-        .prepare(
-          `INSERT INTO story_design_versions (
+          )
+          .get(row.narrativeProjectId, row.narrativeProjectId) as {
+          readonly baselineVersion: number;
+          readonly designVersion: number;
+        };
+        this.database
+          .prepare(
+            `INSERT INTO story_design_versions (
             story_design_version_id, narrative_project_id, version, title, logline,
             theme_direction, created_by, created_at
           ) VALUES (?, ?, ?, ?, ?, ?, 'user', ?)`,
-        )
-        .run(
-          input.ids.storyDesignVersionId,
-          row.narrativeProjectId,
-          versions.designVersion,
-          content.title,
-          content.logline,
-          content.themeDirection,
-          input.ids.occurredAt,
-        );
-      this.database
-        .prepare(
-          `INSERT INTO story_baselines (
+          )
+          .run(
+            input.ids.storyDesignVersionId,
+            row.narrativeProjectId,
+            versions.designVersion,
+            content.title,
+            content.logline,
+            content.themeDirection,
+            input.ids.occurredAt,
+          );
+        this.database
+          .prepare(
+            `INSERT INTO story_baselines (
             story_baseline_id, narrative_project_id, canon_scope_id,
             story_design_version_id, version, main_branch_id, main_reality_frame_id,
             ontology_version_key, created_at
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          input.ids.storyBaselineId,
-          row.narrativeProjectId,
-          row.canonScopeId,
-          input.ids.storyDesignVersionId,
-          versions.baselineVersion,
-          row.mainBranchId,
-          row.mainRealityFrameId,
-          row.ontologyReleaseId,
-          input.ids.occurredAt,
-        );
-      this.database
-        .prepare(
-          `INSERT INTO story_graph_baselines (
+          )
+          .run(
+            input.ids.storyBaselineId,
+            row.narrativeProjectId,
+            row.canonScopeId,
+            input.ids.storyDesignVersionId,
+            versions.baselineVersion,
+            row.mainBranchId,
+            row.mainRealityFrameId,
+            row.ontologyReleaseId,
+            input.ids.occurredAt,
+          );
+        this.database
+          .prepare(
+            `INSERT INTO story_graph_baselines (
             story_baseline_id, narrative_project_id, canon_scope_id,
             parent_story_baseline_id, fact_change_set_id, main_branch_id,
             main_reality_frame_id, ontology_release_id
           ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?)`,
-        )
-        .run(
-          input.ids.storyBaselineId,
-          row.narrativeProjectId,
-          row.canonScopeId,
-          row.currentStoryBaselineId,
-          row.mainBranchId,
-          row.mainRealityFrameId,
-          row.ontologyReleaseId,
-        );
-      this.#copyBaselineMembership(row.currentStoryBaselineId, input.ids.storyBaselineId);
-      const updated = this.database
-        .prepare(
-          `UPDATE narrative_projects SET current_story_design_version_id = ?,
+          )
+          .run(
+            input.ids.storyBaselineId,
+            row.narrativeProjectId,
+            row.canonScopeId,
+            row.currentStoryBaselineId,
+            row.mainBranchId,
+            row.mainRealityFrameId,
+            row.ontologyReleaseId,
+          );
+        this.#copyBaselineMembership(row.currentStoryBaselineId, input.ids.storyBaselineId);
+        const updated = this.database
+          .prepare(
+            `UPDATE narrative_projects SET current_story_design_version_id = ?,
             current_story_baseline_id = ? WHERE narrative_project_id = ?
             AND current_story_baseline_id = ?`,
-        )
-        .run(
-          input.ids.storyDesignVersionId,
-          input.ids.storyBaselineId,
-          row.narrativeProjectId,
-          row.currentStoryBaselineId,
-        ).changes;
-      if (updated !== 1) throw new NarrativeError('CONFLICT', 'The story baseline changed during adoption.');
-      this.database
-        .prepare(
-          `INSERT INTO narrative_story_core_adoptions (
+          )
+          .run(
+            input.ids.storyDesignVersionId,
+            input.ids.storyBaselineId,
+            row.narrativeProjectId,
+            row.currentStoryBaselineId,
+          ).changes;
+        if (updated !== 1)
+          throw new NarrativeError('CONFLICT', 'The story baseline changed during adoption.');
+        this.database
+          .prepare(
+            `INSERT INTO narrative_story_core_adoptions (
             adoption_id, candidate_id, run_id, project_id,
             from_story_design_version_id, to_story_design_version_id,
             from_story_baseline_id, to_story_baseline_id, compiled_prompt_id,
             context_snapshot_id, idempotency_key, adopted_by, adopted_at
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'user', ?)`,
-        )
-        .run(
-          input.ids.adoptionId,
-          input.candidateId,
-          row.runId,
-          this.projectId,
-          row.currentStoryDesignVersionId,
-          input.ids.storyDesignVersionId,
-          row.currentStoryBaselineId,
-          input.ids.storyBaselineId,
-          row.compiledPromptId,
-          row.contextSnapshotId,
+          )
+          .run(
+            input.ids.adoptionId,
+            input.candidateId,
+            row.runId,
+            this.projectId,
+            row.currentStoryDesignVersionId,
+            input.ids.storyDesignVersionId,
+            row.currentStoryBaselineId,
+            input.ids.storyBaselineId,
+            row.compiledPromptId,
+            row.contextSnapshotId,
+            input.idempotencyKey,
+            input.ids.occurredAt,
+          );
+        this.database
+          .prepare(
+            `UPDATE narrative_story_core_candidates SET status = 'adopted', reviewed_at = ?
+          WHERE candidate_id = ?`,
+          )
+          .run(input.ids.occurredAt, input.candidateId);
+        this.#insertReviewCommand(
           input.idempotencyKey,
+          input.candidateId,
+          'adopt',
           input.ids.occurredAt,
         );
-      this.database
-        .prepare(
-          `UPDATE narrative_story_core_candidates SET status = 'adopted', reviewed_at = ?
-          WHERE candidate_id = ?`,
-        )
-        .run(input.ids.occurredAt, input.candidateId);
-      this.#insertReviewCommand(input.idempotencyKey, input.candidateId, 'adopt', input.ids.occurredAt);
-      this.#insertEvent(input.ids.auditId, input.ids.eventId, 'StoryAgentCandidateAdopted', input.ids.occurredAt, {
-        candidateId: input.candidateId,
-        fromStoryBaselineId: row.currentStoryBaselineId,
-        toStoryBaselineId: input.ids.storyBaselineId,
-      });
+        this.#insertEvent(
+          input.ids.auditId,
+          input.ids.eventId,
+          'StoryAgentCandidateAdopted',
+          input.ids.occurredAt,
+          {
+            candidateId: input.candidateId,
+            fromStoryBaselineId: row.currentStoryBaselineId,
+            toStoryBaselineId: input.ids.storyBaselineId,
+          },
+        );
       })();
     } catch (error) {
       if (error instanceof NarrativeError) throw error;
-      throw new NarrativeError(
-        'INTERNAL_ERROR',
-        'Story candidate adoption failed.',
-        false,
-        { cause: error },
-      );
+      throw new NarrativeError('INTERNAL_ERROR', 'Story candidate adoption failed.', false, {
+        cause: error,
+      });
     }
   }
 

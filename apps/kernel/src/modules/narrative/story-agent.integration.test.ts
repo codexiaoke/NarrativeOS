@@ -130,7 +130,10 @@ describe('Story Architect Agent lifecycle', () => {
         createNarrativeGetStoryAgentWorkspaceRequest(randomUUID(), projectId),
       );
       expect(workspaceResponse?.ok).toBe(true);
-      if (workspaceResponse?.ok === true && workspaceResponse.operation === 'narrative.getStoryAgentWorkspace') {
+      if (
+        workspaceResponse?.ok === true &&
+        workspaceResponse.operation === 'narrative.getStoryAgentWorkspace'
+      ) {
         expect(workspaceResponse.result.activeRun?.status).toBe('reviewable');
       }
     });

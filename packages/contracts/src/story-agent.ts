@@ -11,12 +11,10 @@ import {
   type ProtocolError,
 } from './protocol';
 
-export const NARRATIVE_START_STORY_AGENT_RUN_OPERATION =
-  'narrative.startStoryAgentRun' as const;
+export const NARRATIVE_START_STORY_AGENT_RUN_OPERATION = 'narrative.startStoryAgentRun' as const;
 export const NARRATIVE_GET_STORY_AGENT_WORKSPACE_OPERATION =
   'narrative.getStoryAgentWorkspace' as const;
-export const NARRATIVE_CANCEL_STORY_AGENT_RUN_OPERATION =
-  'narrative.cancelStoryAgentRun' as const;
+export const NARRATIVE_CANCEL_STORY_AGENT_RUN_OPERATION = 'narrative.cancelStoryAgentRun' as const;
 export const NARRATIVE_ADOPT_STORY_AGENT_CANDIDATE_OPERATION =
   'narrative.adoptStoryAgentCandidate' as const;
 export const NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_OPERATION =
@@ -50,7 +48,8 @@ export const loopbackOpenAiProviderSchema = z
   })
   .strict()
   .superRefine((provider, context) => {
-    const loopbackUrlPattern = /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?(?:\/.*)?$/;
+    const loopbackUrlPattern =
+      /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?(?:\/.*)?$/;
     if (!loopbackUrlPattern.test(provider.baseUrl)) {
       context.addIssue({
         code: 'custom',

@@ -513,9 +513,7 @@ export async function createKernelService(options: {
     return narrative.setClassification(input);
   });
   commandBus.register(NARRATIVE_START_STORY_AGENT_RUN_OPERATION, async (payload) => {
-    return storyAgents.start(
-      narrativeStartStoryAgentRunRequestSchema.shape.payload.parse(payload),
-    );
+    return storyAgents.start(narrativeStartStoryAgentRunRequestSchema.shape.payload.parse(payload));
   });
   queryBus.register(NARRATIVE_GET_STORY_AGENT_WORKSPACE_OPERATION, async (payload) => {
     const input = narrativeGetStoryAgentWorkspaceRequestSchema.shape.payload.parse(payload);

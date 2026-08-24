@@ -5,7 +5,5 @@ import type {
 
 export interface AgentRuntimePort {
   cancel(runId: string): Promise<boolean>;
-  execute(
-    request: AgentRuntimeExecuteRequest,
-  ): Promise<AgentRuntimeExecuteResponse>;
+  execute(request: AgentRuntimeExecuteRequest): Promise<AgentRuntimeExecuteResponse>;
 }

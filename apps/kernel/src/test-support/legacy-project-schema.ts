@@ -33,13 +33,13 @@ export function dropVisualClassificationSchema(database: Database.Database): voi
 
 export function dropStoryAgentSchema(database: Database.Database): void {
   const present = database
-    .prepare(
-      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'agent_runs'",
-    )
+    .prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'agent_runs'")
     .get();
   if (present === undefined) {
     database
-      .prepare("DELETE FROM schema_migrations WHERE migration_id = '0024_project_story_architect_agent'")
+      .prepare(
+        "DELETE FROM schema_migrations WHERE migration_id = '0024_project_story_architect_agent'",
+      )
       .run();
     return;
   }

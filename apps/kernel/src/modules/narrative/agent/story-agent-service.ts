@@ -238,7 +238,11 @@ export class StoryAgentService {
       await this.#withRepository(projectId, (repository) => {
         repository.failRun(runId, attemptId, errorCode, new Date().toISOString());
       }).catch(() => undefined);
-      this.options.logger.error('narrative.story-agent-run-failed', { errorCode, projectId, runId });
+      this.options.logger.error('narrative.story-agent-run-failed', {
+        errorCode,
+        projectId,
+        runId,
+      });
     }
   }
 
@@ -252,7 +256,8 @@ export class StoryAgentService {
 
   async #requireOverview(projectId: string): Promise<NarrativeOverview> {
     const overview = await this.options.narrative.getOverview(projectId);
-    if (overview === null) throw new NarrativeError('DEPENDENCY_ERROR', 'Narrative is not initialized.');
+    if (overview === null)
+      throw new NarrativeError('DEPENDENCY_ERROR', 'Narrative is not initialized.');
     return overview;
   }
 
