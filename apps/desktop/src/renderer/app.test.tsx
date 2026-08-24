@@ -26,6 +26,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from './app';
+import { NarrativeWorkspace } from './features/narrative/narrative-workspace';
 
 const deliveryClassification: DeliveryClassificationSelection = {
   aspectRatio: '9:16',
@@ -563,9 +564,7 @@ describe('App', () => {
         },
       ],
     }));
-    render(<App />);
-    await screen.findByRole('heading', { level: 2, name: project.name });
-    fireEvent.click(screen.getByRole('button', { name: '故事工作台' }));
+    render(<NarrativeWorkspace projectId={project.projectId} />);
 
     expect(await screen.findByRole('heading', { name: '故事与剧本' })).toBeTruthy();
     fireEvent.change(screen.getByLabelText('故事标题'), { target: { value: '逆风之海' } });
@@ -718,9 +717,7 @@ describe('App', () => {
       return mutationResult(previous, baseline, null, assertion);
     });
 
-    render(<App />);
-    await screen.findByRole('heading', { level: 2, name: project.name });
-    fireEvent.click(screen.getByRole('button', { name: '故事工作台' }));
+    render(<NarrativeWorkspace projectId={project.projectId} />);
     expect(await screen.findByRole('heading', { name: /Story Bible/u })).toBeTruthy();
     expect(await screen.findByRole('heading', { name: '剧情计划 · 戏剧义务' })).toBeTruthy();
     expect(await screen.findByRole('heading', { name: '结构化剧本工作台' })).toBeTruthy();
@@ -766,9 +763,7 @@ describe('App', () => {
     const bridge = installBridge({ projects: [project] });
     bridge.narrative.initialize.mockResolvedValue(narrativeOverview);
     bridge.narrative.setClassification.mockResolvedValue(narrativeClassificationVersion);
-    render(<App />);
-    await screen.findByRole('heading', { level: 2, name: project.name });
-    fireEvent.click(screen.getByRole('button', { name: '故事工作台' }));
+    render(<NarrativeWorkspace projectId={project.projectId} />);
     fireEvent.change(await screen.findByLabelText('故事标题'), { target: { value: '逆风之海' } });
     fireEvent.change(screen.getByLabelText('一句话设计'), {
       target: { value: narrativeOverview.currentStoryDesign.logline },
@@ -827,9 +822,7 @@ describe('App', () => {
       projectId: project.projectId,
       state: 'ready',
     });
-    render(<App />);
-    await screen.findByRole('heading', { level: 2, name: project.name });
-    fireEvent.click(screen.getByRole('button', { name: '故事工作台' }));
+    render(<NarrativeWorkspace projectId={project.projectId} />);
     fireEvent.change(await screen.findByLabelText('故事标题'), { target: { value: '逆风之海' } });
     fireEvent.change(screen.getByLabelText('一句话设计'), {
       target: { value: narrativeOverview.currentStoryDesign.logline },
@@ -888,9 +881,7 @@ describe('App', () => {
       state: 'ready',
       vocabularyRelease: visualVocabularyRelease,
     });
-    render(<App />);
-    await screen.findByRole('heading', { level: 2, name: project.name });
-    fireEvent.click(screen.getByRole('button', { name: '故事工作台' }));
+    render(<NarrativeWorkspace projectId={project.projectId} />);
 
     expect(await screen.findByText('视觉分类历史（1）')).toBeTruthy();
     expect(screen.getByText('当前正式 v1', { exact: false })).toBeTruthy();
@@ -945,10 +936,11 @@ describe('App', () => {
     render(<App />);
 
     const navigation = screen.getByRole('navigation', { name: '主要导航' });
-    expect(navigation.querySelectorAll('.nav-item svg')).toHaveLength(8);
-    for (const label of ['项目', '故事', '剧本', '分镜', '设定', '素材', '生成', '版本']) {
+    expect(navigation.querySelectorAll('.nav-item svg')).toHaveLength(7);
+    for (const label of ['项目', '故事', '剧本', '分镜', '素材', '生成', '版本']) {
       expect(within(navigation).getByText(label)).toBeTruthy();
     }
+    expect(within(navigation).queryByText('设定')).toBeNull();
     expect(screen.getByRole('button', { name: '切换项目' }).textContent).toContain('加载中本地');
     expect(screen.getByRole('button', { name: '设置' }).querySelector('svg')).toBeTruthy();
     expect(screen.getByRole('main')).toBeTruthy();
@@ -971,6 +963,23 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: '剧本工作台' }));
 
     expect(await screen.findByRole('heading', { name: '还没有结构化剧本' })).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: '项目检查器' })).toBeNull();
+    expect(screen.queryByLabelText('生成队列')).toBeNull();
+    expect(screen.queryByRole('button', { name: '新建项目' })).toBeNull();
+  });
+
+  it('opens the story as an immersive project workspace with internal stages', async () => {
+    installBridge({ projects: [project] });
+    render(<App />);
+
+    await screen.findByRole('heading', { level: 2, name: project.name });
+    fireEvent.click(screen.getByRole('button', { name: '故事工作台' }));
+
+    expect(
+      await screen.findByRole('heading', { name: '先写下这个故事最重要的一句话' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('navigation', { name: '故事创作阶段' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /人物与世界/u })).toBeTruthy();
     expect(screen.queryByRole('complementary', { name: '项目检查器' })).toBeNull();
     expect(screen.queryByLabelText('生成队列')).toBeNull();
     expect(screen.queryByRole('button', { name: '新建项目' })).toBeNull();

@@ -4,7 +4,6 @@ import {
   Diamond,
   GitBranch,
   House,
-  Orbit,
   PanelsTopLeft,
   ScrollText,
   Settings,
@@ -27,8 +26,8 @@ import {
   rightsLabels,
 } from '../features/projects/project-presentation';
 import { ArtifactWorkspace } from '../features/artifacts/artifact-workspace';
-import { NarrativeWorkspace } from '../features/narrative/narrative-workspace';
 import { ScreenplayWorkspace } from '../features/narrative/screenplay-workspace';
+import { StoryWorkspace } from '../features/narrative/story-workspace';
 import type { ProjectWorkspaceState } from '../features/projects/project-state';
 import { ProjectWorkspace } from '../features/projects/project-workspace';
 import { ProjectSwitcher } from './project-switcher';
@@ -52,7 +51,6 @@ const navigationSections = [
       { accessibleLabel: '故事工作台', icon: BookOpen, id: 'story', label: '故事' },
       { accessibleLabel: '剧本工作台', icon: ScrollText, id: 'script', label: '剧本' },
       { accessibleLabel: '分镜工作台', icon: PanelsTopLeft, id: 'storyboard', label: '分镜' },
-      { accessibleLabel: '角色与世界观', icon: Orbit, id: 'world', label: '设定' },
     ],
     label: '创作',
   },
@@ -81,6 +79,7 @@ export function AppLayout({
   const visibleProjectName = currentProject?.name ?? getProjectPlaceholder(projectState);
   const creating = projectState.phase === 'creating';
   const visibleView = currentProject === undefined ? 'overview' : activeView;
+  const isImmersiveView = visibleView === 'narrative' || visibleView === 'script';
 
   function createProject(draft: ProjectCreationDraft): void {
     onCreateProject(draft);
@@ -169,10 +168,10 @@ export function AppLayout({
         </aside>
 
         <section
-          className={`workspace-shell${visibleView === 'script' ? ' workspace-shell--immersive' : ''}`}
+          className={`workspace-shell${isImmersiveView ? ' workspace-shell--immersive' : ''}`}
           aria-label="项目工作区"
         >
-          {visibleView === 'script' ? null : (
+          {isImmersiveView ? null : (
             <header className="workspace-toolbar">
               <div className="workspace-actions">
                 <button
@@ -203,12 +202,10 @@ export function AppLayout({
             </header>
           )}
 
-          <div
-            className={`workspace-grid${visibleView === 'script' ? ' workspace-grid--immersive' : ''}`}
-          >
+          <div className={`workspace-grid${isImmersiveView ? ' workspace-grid--immersive' : ''}`}>
             <main
               id="workspace-content"
-              className={`workspace-content${visibleView === 'script' ? ' workspace-content--immersive' : ''}`}
+              className={`workspace-content${isImmersiveView ? ' workspace-content--immersive' : ''}`}
               tabIndex={-1}
             >
               {visibleView === 'artifacts' && currentProject !== undefined ? (
@@ -217,7 +214,7 @@ export function AppLayout({
                   projectId={currentProject.projectId}
                 />
               ) : visibleView === 'narrative' && currentProject !== undefined ? (
-                <NarrativeWorkspace
+                <StoryWorkspace
                   key={currentProject.projectId}
                   projectId={currentProject.projectId}
                 />
@@ -236,7 +233,7 @@ export function AppLayout({
               )}
             </main>
 
-            {visibleView === 'script' ? null : (
+            {isImmersiveView ? null : (
               <aside className="inspector" aria-label="项目检查器">
                 <header className="inspector__header">
                   <div>
@@ -351,7 +348,7 @@ export function AppLayout({
             )}
           </div>
 
-          {visibleView === 'script' ? null : (
+          {isImmersiveView ? null : (
             <footer className="task-dock" aria-label="生成队列">
               <div className="task-dock__title">
                 <span className="task-dock__icon" aria-hidden="true">
