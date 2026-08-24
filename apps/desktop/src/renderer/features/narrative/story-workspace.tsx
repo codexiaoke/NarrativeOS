@@ -32,6 +32,7 @@ import type {
 import { StoryAgentPanel } from './story-agent-panel';
 import { StoryStageAgentPanel } from './story-stage-agent-panel';
 import { StoryPlotStageAgentPanel } from './story-plot-stage-agent-panel';
+import { StoryFinalizationPanel } from './story-finalization-panel';
 
 interface StoryWorkspaceProps {
   readonly projectId: string;
@@ -1151,6 +1152,18 @@ function StoryAssistantContent({
           <StoryPlotStageAgentPanel
             key={stage.stageId}
             onAdopted={onAdopted}
+            projectId={projectId}
+            stageId={stage.stageId}
+          />
+        );
+      }
+      if (stage?.stageId === 'validation' || stage?.stageId === 'script_handoff') {
+        return (
+          <StoryFinalizationPanel
+            key={stage.stageId}
+            onChanged={onAdopted}
+            overview={overview}
+            plotPlan={plotPlan}
             projectId={projectId}
             stageId={stage.stageId}
           />

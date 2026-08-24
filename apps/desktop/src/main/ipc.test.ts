@@ -10,6 +10,7 @@ import {
   NARRATIVE_START_STORY_AGENT_RUN_CHANNEL,
   NARRATIVE_START_STORY_STAGE_AGENT_RUN_CHANNEL,
   NARRATIVE_START_STORY_PLOT_STAGE_AGENT_RUN_CHANNEL,
+  NARRATIVE_RUN_STORY_VALIDATION_CHANNEL,
   PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL,
   PRODUCTION_SAVE_VISUAL_BIBLE_CHANNEL,
   PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL,
@@ -342,6 +343,26 @@ describe('desktop project IPC', () => {
       error: { code: 'VALIDATION_ERROR' },
       ok: false,
       operation: 'narrative.startStoryPlotStageAgentRun',
+    });
+    expect(request).not.toHaveBeenCalled();
+    dispose();
+  });
+
+  it('rejects validation requests with mismatched project inputs before Kernel forwarding', async () => {
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+    const response = await getHandler(NARRATIVE_RUN_STORY_VALIDATION_CHANNEL)(undefined, {
+      expectedCurrentValidationReportVersionId: null,
+      expectedPlotPlanVersionId: randomUUID(),
+      expectedStoryBaselineId: randomUUID(),
+      idempotencyKey: randomUUID(),
+      projectId: '../../escape',
+      reason: '验证。',
+    });
+    expect(response).toMatchObject({
+      error: { code: 'VALIDATION_ERROR' },
+      ok: false,
+      operation: 'narrative.runStoryValidation',
     });
     expect(request).not.toHaveBeenCalled();
     dispose();

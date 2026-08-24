@@ -97,6 +97,10 @@ import {
   createNarrativeAdoptStoryPlotStageAgentCandidateRequest,
   createNarrativeRejectStoryPlotStageAgentCandidateRequest,
   createStoryPlotStageAgentErrorResponse,
+  createNarrativeRunStoryValidationRequest,
+  createNarrativeGetStoryFinalizationWorkspaceRequest,
+  createNarrativeCreateScriptHandoffRequest,
+  createStoryFinalizationErrorResponse,
   NARRATIVE_ASSERT_STORY_FACT_CHANNEL,
   NARRATIVE_ASSERT_STORY_FACT_OPERATION,
   NARRATIVE_CREATE_PROPOSITION_CHANNEL,
@@ -187,6 +191,12 @@ import {
   NARRATIVE_ADOPT_STORY_PLOT_STAGE_AGENT_CANDIDATE_OPERATION,
   NARRATIVE_REJECT_STORY_PLOT_STAGE_AGENT_CANDIDATE_CHANNEL,
   NARRATIVE_REJECT_STORY_PLOT_STAGE_AGENT_CANDIDATE_OPERATION,
+  NARRATIVE_RUN_STORY_VALIDATION_CHANNEL,
+  NARRATIVE_RUN_STORY_VALIDATION_OPERATION,
+  NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_CHANNEL,
+  NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_OPERATION,
+  NARRATIVE_CREATE_SCRIPT_HANDOFF_CHANNEL,
+  NARRATIVE_CREATE_SCRIPT_HANDOFF_OPERATION,
   PROJECT_CREATE_CHANNEL,
   PROJECT_CREATE_OPERATION,
   PROJECT_GET_DELIVERY_BRIEFS_CHANNEL,
@@ -474,6 +484,12 @@ import {
   narrativeAdoptStoryPlotStageAgentCandidateResponseSchema,
   narrativeRejectStoryPlotStageAgentCandidateRequestSchema,
   narrativeRejectStoryPlotStageAgentCandidateResponseSchema,
+  narrativeRunStoryValidationRequestSchema,
+  narrativeRunStoryValidationResponseSchema,
+  narrativeGetStoryFinalizationWorkspaceRequestSchema,
+  narrativeGetStoryFinalizationWorkspaceResponseSchema,
+  narrativeCreateScriptHandoffRequestSchema,
+  narrativeCreateScriptHandoffResponseSchema,
   narrativeRejectStoryAgentCandidateResponseSchema,
   systemHealthResponseSchema,
   type ProjectCreateResponse,
@@ -510,6 +526,7 @@ import {
   type StoryAgentResponse,
   type StoryStageAgentResponse,
   type StoryPlotStageAgentResponse,
+  type StoryFinalizationResponse,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
@@ -1709,6 +1726,45 @@ export function registerDesktopIpc(
     requestSchema: narrativeRejectStoryPlotStageAgentCandidateRequestSchema,
     responseSchema: narrativeRejectStoryPlotStageAgentCandidateResponseSchema,
   });
+  registerStoryFinalizationHandler({
+    channel: NARRATIVE_RUN_STORY_VALIDATION_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeRunStoryValidationRequest(
+        requestId,
+        narrativeRunStoryValidationRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_RUN_STORY_VALIDATION_OPERATION,
+    requestSchema: narrativeRunStoryValidationRequestSchema,
+    responseSchema: narrativeRunStoryValidationResponseSchema,
+  });
+  registerStoryFinalizationHandler({
+    channel: NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeGetStoryFinalizationWorkspaceRequest(
+        requestId,
+        narrativeGetStoryFinalizationWorkspaceRequestSchema.shape.payload.parse(payload).projectId,
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_OPERATION,
+    requestSchema: narrativeGetStoryFinalizationWorkspaceRequestSchema,
+    responseSchema: narrativeGetStoryFinalizationWorkspaceResponseSchema,
+  });
+  registerStoryFinalizationHandler({
+    channel: NARRATIVE_CREATE_SCRIPT_HANDOFF_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeCreateScriptHandoffRequest(
+        requestId,
+        narrativeCreateScriptHandoffRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_CREATE_SCRIPT_HANDOFF_OPERATION,
+    requestSchema: narrativeCreateScriptHandoffRequestSchema,
+    responseSchema: narrativeCreateScriptHandoffResponseSchema,
+  });
   registerStoryWorkflowHandler({
     channel: NARRATIVE_GET_STORY_WORKFLOW_CHANNEL,
     createRequest: (requestId, payload) =>
@@ -1928,6 +1984,9 @@ export function registerDesktopIpc(
     ipcMain.removeHandler(NARRATIVE_CANCEL_STORY_PLOT_STAGE_AGENT_RUN_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_ADOPT_STORY_PLOT_STAGE_AGENT_CANDIDATE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_REJECT_STORY_PLOT_STAGE_AGENT_CANDIDATE_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_RUN_STORY_VALIDATION_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_CREATE_SCRIPT_HANDOFF_CHANNEL);
     ipcMain.removeHandler(PROJECT_CREATE_CHANNEL);
     ipcMain.removeHandler(PROJECT_GET_DELIVERY_BRIEFS_CHANNEL);
     ipcMain.removeHandler(PROJECT_LIST_CHANNEL);
@@ -2637,6 +2696,54 @@ function registerStoryPlotStageAgentHandler(options: {
         const protocolError = mapProtocolError(error, requestId);
         logKernelFailure(options.logger, options.operation, protocolError, requestId);
         return createStoryPlotStageAgentErrorResponse(options.operation, requestId, protocolError);
+      }
+    },
+  );
+}
+
+function registerStoryFinalizationHandler(options: {
+  readonly channel: string;
+  readonly createRequest: (
+    requestId: string,
+    payload: unknown,
+  ) => Parameters<KernelClient['request']>[0];
+  readonly kernelClient: KernelClient;
+  readonly logger: Logger;
+  readonly operation:
+    | typeof NARRATIVE_RUN_STORY_VALIDATION_OPERATION
+    | typeof NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_OPERATION
+    | typeof NARRATIVE_CREATE_SCRIPT_HANDOFF_OPERATION;
+  readonly requestSchema:
+    | typeof narrativeRunStoryValidationRequestSchema
+    | typeof narrativeGetStoryFinalizationWorkspaceRequestSchema
+    | typeof narrativeCreateScriptHandoffRequestSchema;
+  readonly responseSchema:
+    | typeof narrativeRunStoryValidationResponseSchema
+    | typeof narrativeGetStoryFinalizationWorkspaceResponseSchema
+    | typeof narrativeCreateScriptHandoffResponseSchema;
+}): void {
+  ipcMain.handle(
+    options.channel,
+    async (_event, payload: unknown): Promise<StoryFinalizationResponse> => {
+      const requestId = randomUUID();
+      const parsedPayload = options.requestSchema.shape.payload.safeParse(payload);
+      if (!parsedPayload.success) {
+        return createStoryFinalizationErrorResponse(
+          options.operation,
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await options.kernelClient.request(
+          options.createRequest(requestId, parsedPayload.data),
+          { timeoutMilliseconds: 30_000 },
+        );
+        return options.responseSchema.parse(response) as StoryFinalizationResponse;
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(options.logger, options.operation, protocolError, requestId);
+        return createStoryFinalizationErrorResponse(options.operation, requestId, protocolError);
       }
     },
   );

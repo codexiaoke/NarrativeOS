@@ -58,6 +58,11 @@ import type {
   ExecutableStoryPlotStageId,
   StoryPlotStageAgentAdoptionResult,
   StoryPlotStageAgentWorkspace,
+  NarrativeRunStoryValidationRequest,
+  NarrativeCreateScriptHandoffRequest,
+  StoryValidationReportVersion,
+  ScriptHandoffVersion,
+  StoryFinalizationWorkspace,
   ProjectCreateRequest,
   ProjectGetDeliveryBriefsRequest,
   ProjectPublishDeliveryBriefRequest,
@@ -311,6 +316,13 @@ declare global {
         rejectStoryPlotStageAgentCandidate(
           input: NarrativeRejectStoryPlotStageAgentCandidateRequest['payload'],
         ): Promise<StoryPlotStageAgentWorkspace>;
+        runStoryValidation(
+          input: NarrativeRunStoryValidationRequest['payload'],
+        ): Promise<StoryValidationReportVersion>;
+        getStoryFinalizationWorkspace(projectId: string): Promise<StoryFinalizationWorkspace>;
+        createScriptHandoff(
+          input: NarrativeCreateScriptHandoffRequest['payload'],
+        ): Promise<ScriptHandoffVersion>;
       };
       readonly projects: {
         create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;

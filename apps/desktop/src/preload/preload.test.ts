@@ -22,6 +22,7 @@ import {
   NARRATIVE_SET_CLASSIFICATION_CHANNEL,
   NARRATIVE_GET_STORY_STAGE_AGENT_WORKSPACE_CHANNEL,
   NARRATIVE_GET_STORY_PLOT_STAGE_AGENT_WORKSPACE_CHANNEL,
+  NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_CHANNEL,
   PROTOCOL_VERSION,
   PROJECT_CREATE_CHANNEL,
   PROJECT_BIND_DIRECTING_KNOWLEDGE_CHANNEL,
@@ -940,6 +941,14 @@ describe('NarrativeOS preload project bridge', () => {
           latestCandidate: null,
           stageId: 'plot_structure',
         });
+      if (channel === NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_CHANNEL)
+        return successResponse('narrative.getStoryFinalizationWorkspace', {
+          currentHandoff: null,
+          currentReport: null,
+          handoffIsCurrent: false,
+          projectId: project.projectId,
+          reportIsCurrent: false,
+        });
       throw new Error('Unexpected channel');
     });
 
@@ -1019,6 +1028,13 @@ describe('NarrativeOS preload project bridge', () => {
     await expect(
       bridge.narrative.getStoryPlotStageAgentWorkspace(project.projectId, 'plot_structure'),
     ).resolves.toEqual({ activeRun: null, latestCandidate: null, stageId: 'plot_structure' });
+    await expect(
+      bridge.narrative.getStoryFinalizationWorkspace(project.projectId),
+    ).resolves.toMatchObject({
+      currentHandoff: null,
+      currentReport: null,
+      projectId: project.projectId,
+    });
     expect(JSON.stringify(bridge)).not.toContain('sourcePath');
     expect('invoke' in bridge.narrative).toBe(false);
   });

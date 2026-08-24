@@ -58,6 +58,9 @@ import {
   NARRATIVE_CANCEL_STORY_PLOT_STAGE_AGENT_RUN_CHANNEL,
   NARRATIVE_ADOPT_STORY_PLOT_STAGE_AGENT_CANDIDATE_CHANNEL,
   NARRATIVE_REJECT_STORY_PLOT_STAGE_AGENT_CANDIDATE_CHANNEL,
+  NARRATIVE_RUN_STORY_VALIDATION_CHANNEL,
+  NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_CHANNEL,
+  NARRATIVE_CREATE_SCRIPT_HANDOFF_CHANNEL,
   artifactImportIpcPayloadSchema,
   artifactImportResponseSchema,
   artifactListRequestSchema,
@@ -167,6 +170,12 @@ import {
   narrativeAdoptStoryPlotStageAgentCandidateResponseSchema,
   narrativeRejectStoryPlotStageAgentCandidateRequestSchema,
   narrativeRejectStoryPlotStageAgentCandidateResponseSchema,
+  narrativeRunStoryValidationRequestSchema,
+  narrativeRunStoryValidationResponseSchema,
+  narrativeGetStoryFinalizationWorkspaceRequestSchema,
+  narrativeGetStoryFinalizationWorkspaceResponseSchema,
+  narrativeCreateScriptHandoffRequestSchema,
+  narrativeCreateScriptHandoffResponseSchema,
   PROJECT_CREATE_CHANNEL,
   PROJECT_GET_DELIVERY_BRIEFS_CHANNEL,
   PROJECT_LIST_CHANNEL,
@@ -417,6 +426,11 @@ import {
   type ExecutableStoryPlotStageId,
   type StoryPlotStageAgentAdoptionResult,
   type StoryPlotStageAgentWorkspace,
+  type NarrativeRunStoryValidationRequest,
+  type NarrativeCreateScriptHandoffRequest,
+  type StoryValidationReportVersion,
+  type ScriptHandoffVersion,
+  type StoryFinalizationWorkspace,
   type DeepSeekConnectionTestResult,
 } from '@narrativeos/contracts';
 
@@ -572,6 +586,13 @@ export interface NarrativeOSBridge {
     rejectStoryPlotStageAgentCandidate(
       input: NarrativeRejectStoryPlotStageAgentCandidateRequest['payload'],
     ): Promise<StoryPlotStageAgentWorkspace>;
+    runStoryValidation(
+      input: NarrativeRunStoryValidationRequest['payload'],
+    ): Promise<StoryValidationReportVersion>;
+    getStoryFinalizationWorkspace(projectId: string): Promise<StoryFinalizationWorkspace>;
+    createScriptHandoff(
+      input: NarrativeCreateScriptHandoffRequest['payload'],
+    ): Promise<ScriptHandoffVersion>;
   };
   readonly projects: {
     create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;
@@ -1361,6 +1382,38 @@ const bridge: NarrativeOSBridge = Object.freeze({
           NARRATIVE_REJECT_STORY_PLOT_STAGE_AGENT_CANDIDATE_CHANNEL,
           payload,
         ),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    runStoryValidation: async (
+      input: NarrativeRunStoryValidationRequest['payload'],
+    ): Promise<StoryValidationReportVersion> => {
+      const payload = narrativeRunStoryValidationRequestSchema.shape.payload.parse(input);
+      const response = narrativeRunStoryValidationResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_RUN_STORY_VALIDATION_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getStoryFinalizationWorkspace: async (
+      projectId: string,
+    ): Promise<StoryFinalizationWorkspace> => {
+      const payload = narrativeGetStoryFinalizationWorkspaceRequestSchema.shape.payload.parse({
+        projectId,
+      });
+      const response = narrativeGetStoryFinalizationWorkspaceResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    createScriptHandoff: async (
+      input: NarrativeCreateScriptHandoffRequest['payload'],
+    ): Promise<ScriptHandoffVersion> => {
+      const payload = narrativeCreateScriptHandoffRequestSchema.shape.payload.parse(input);
+      const response = narrativeCreateScriptHandoffResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_CREATE_SCRIPT_HANDOFF_CHANNEL, payload),
       );
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;

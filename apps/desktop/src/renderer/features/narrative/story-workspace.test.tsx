@@ -525,6 +525,72 @@ describe('StoryWorkspace', () => {
     await waitFor(() => expect(bridge.adoptStoryPlotStageAgentCandidate).toHaveBeenCalledOnce());
     expect(bridge.completeStoryWorkflowStage).not.toHaveBeenCalled();
   });
+
+  it('runs deterministic validation from the validation workflow node', async () => {
+    vi.stubGlobal('crypto', { randomUUID: () => id(94) });
+    const bridge = installBridge(overview);
+    bridge.getStoryWorkflow.mockResolvedValue(storyWorkflow(true, 'validation'));
+    const plotPlanVersionId = id(70);
+    bridge.getPlotPlan.mockResolvedValue({
+      currentVersion: {
+        arcContracts: [],
+        beatContracts: [{ beatContractId: id(74) }],
+        dramaticObligations: [],
+        plotPlanVersionId,
+        plotThreads: [],
+        sceneContracts: [{ sceneContractId: id(73), title: '风暴前的灯塔' }],
+        version: 2,
+      },
+      projectId,
+      state: 'ready',
+    });
+    const report = {
+      contentHash: 'a'.repeat(64),
+      createdAt,
+      findings: [],
+      ontologyReleaseId: 'core:narrative:v1',
+      plotPlanVersionId,
+      projectId,
+      reason: '验证。',
+      status: 'passing' as const,
+      storyBaselineId: overview.currentStoryBaseline.storyBaselineId,
+      targetCanonScopeId: overview.targetCanon.canonScopeId,
+      validationReportId: id(71),
+      validationReportVersionId: id(72),
+      version: 1,
+    };
+    bridge.getStoryFinalizationWorkspace
+      .mockResolvedValueOnce({
+        currentHandoff: null,
+        currentReport: null,
+        handoffIsCurrent: false,
+        projectId,
+        reportIsCurrent: false,
+      })
+      .mockResolvedValue({
+        currentHandoff: null,
+        currentReport: report,
+        handoffIsCurrent: false,
+        projectId,
+        reportIsCurrent: true,
+      });
+    bridge.runStoryValidation.mockResolvedValue(report);
+    render(<StoryWorkspace projectId={projectId} />);
+
+    expect(await screen.findByText('Continuity Auditor')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '运行验证并锁定' }));
+    await waitFor(() => expect(bridge.runStoryValidation).toHaveBeenCalledOnce());
+    expect(bridge.runStoryValidation).toHaveBeenCalledWith({
+      expectedCurrentValidationReportVersionId: null,
+      expectedPlotPlanVersionId: plotPlanVersionId,
+      expectedStoryBaselineId: overview.currentStoryBaseline.storyBaselineId,
+      idempotencyKey: id(94),
+      projectId,
+      reason: '用户在故事工作台运行确定性验证并锁定当前输入。',
+    });
+    expect(await screen.findByText('验证通过')).toBeTruthy();
+    expect(bridge.completeStoryWorkflowStage).not.toHaveBeenCalled();
+  });
 });
 
 function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfigured = false) {
@@ -569,6 +635,15 @@ function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfig
   const adoptStoryPlotStageAgentCandidate = vi.fn();
   const cancelStoryPlotStageAgentRun = vi.fn();
   const rejectStoryPlotStageAgentCandidate = vi.fn();
+  const getStoryFinalizationWorkspace = vi.fn().mockResolvedValue({
+    currentHandoff: null,
+    currentReport: null,
+    handoffIsCurrent: false,
+    projectId,
+    reportIsCurrent: false,
+  });
+  const runStoryValidation = vi.fn();
+  const createScriptHandoff = vi.fn();
   const getAiProviderCatalog = vi.fn().mockResolvedValue({
     providers: [
       {
@@ -610,6 +685,9 @@ function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfig
         adoptStoryPlotStageAgentCandidate,
         cancelStoryPlotStageAgentRun,
         rejectStoryPlotStageAgentCandidate,
+        getStoryFinalizationWorkspace,
+        runStoryValidation,
+        createScriptHandoff,
       },
     },
   });
@@ -636,6 +714,9 @@ function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfig
     adoptStoryPlotStageAgentCandidate,
     cancelStoryPlotStageAgentRun,
     rejectStoryPlotStageAgentCandidate,
+    getStoryFinalizationWorkspace,
+    runStoryValidation,
+    createScriptHandoff,
     rejectStoryAgentCandidate,
     startStoryAgentRun,
   };
