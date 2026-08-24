@@ -163,14 +163,6 @@ export function AppLayout({
 
         <section className="workspace-shell" aria-label="项目工作区">
           <header className="workspace-toolbar">
-            <div className="workspace-title">
-              <div className="workspace-title__row">
-                <h1>{currentProject?.name ?? '项目总览'}</h1>
-                <span className="workspace-state">{getProjectStatus(projectState)}</span>
-              </div>
-              <p>本地项目与创作工作区。</p>
-            </div>
-
             <div className="workspace-actions">
               <button
                 className="secondary-button"
@@ -376,24 +368,4 @@ function getProjectPlaceholder(state: ProjectWorkspaceState): string {
   }
 
   return '无项目';
-}
-
-function getProjectStatus(state: ProjectWorkspaceState): string {
-  if (state.phase === 'creating') {
-    return '创建中';
-  }
-
-  if (state.phase === 'error') {
-    return '需重试';
-  }
-
-  if (state.phase === 'loading') {
-    return '同步中';
-  }
-
-  if (state.phase === 'ready') {
-    return '已就绪';
-  }
-
-  return '未创建';
 }
