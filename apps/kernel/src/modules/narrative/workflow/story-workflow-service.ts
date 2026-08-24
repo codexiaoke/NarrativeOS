@@ -98,7 +98,10 @@ export class StoryWorkflowService {
     if (
       workflow.activeStageId !== stageId ||
       stage === undefined ||
-      stage.requirements.some(({ kind, satisfied }) => kind === 'hard' && !satisfied)
+      stage.requirements.some(
+        ({ kind, requirementId, satisfied }) =>
+          kind === 'hard' && requirementId.endsWith('.previous') && !satisfied,
+      )
     ) {
       throw new NarrativeError(
         'VALIDATION_ERROR',

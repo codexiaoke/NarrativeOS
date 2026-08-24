@@ -48,6 +48,11 @@ import {
   NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
   NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION,
   NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION,
+  NARRATIVE_START_STORY_STAGE_AGENT_RUN_OPERATION,
+  NARRATIVE_GET_STORY_STAGE_AGENT_WORKSPACE_OPERATION,
+  NARRATIVE_CANCEL_STORY_STAGE_AGENT_RUN_OPERATION,
+  NARRATIVE_ADOPT_STORY_STAGE_AGENT_CANDIDATE_OPERATION,
+  NARRATIVE_REJECT_STORY_STAGE_AGENT_CANDIDATE_OPERATION,
   PROJECT_CREATE_OPERATION,
   PROJECT_LIST_OPERATION,
   PROJECT_OPEN_OPERATION,
@@ -134,6 +139,11 @@ import {
   narrativeGetStoryWorkflowRequestSchema,
   narrativeActivateStoryWorkflowStageRequestSchema,
   narrativeCompleteStoryWorkflowStageRequestSchema,
+  narrativeStartStoryStageAgentRunRequestSchema,
+  narrativeGetStoryStageAgentWorkspaceRequestSchema,
+  narrativeCancelStoryStageAgentRunRequestSchema,
+  narrativeAdoptStoryStageAgentCandidateRequestSchema,
+  narrativeRejectStoryStageAgentCandidateRequestSchema,
   projectCreateRequestSchema,
   projectListRequestSchema,
   projectOpenRequestSchema,
@@ -206,6 +216,7 @@ import {
   createNarrativeService,
   createTemporalNarrativeGraphService,
   createStoryAgentService,
+  createStoryStageAgentService,
   createStoryWorkflowService,
 } from './modules/narrative';
 import type { AgentRuntimePort } from './platform/agent-runtime/agent-runtime-port';
@@ -286,6 +297,16 @@ export async function createKernelService(options: {
     projectScopes: workspaceProjects,
   });
   const storyAgents = createStoryAgentService({
+    logger: options.logger,
+    narrative,
+    plots: narrativePlot,
+    projectPolicy: workspaceProjects,
+    projectScopes: workspaceProjects,
+    runtime: options.agentRuntime ?? unavailableAgentRuntime,
+    worldState: narrativeGraph,
+    workflows: storyWorkflows,
+  });
+  const storyStageAgents = createStoryStageAgentService({
     logger: options.logger,
     narrative,
     plots: narrativePlot,
@@ -561,6 +582,30 @@ export async function createKernelService(options: {
       narrativeCompleteStoryWorkflowStageRequestSchema.shape.payload.parse(payload),
     );
   });
+  commandBus.register(NARRATIVE_START_STORY_STAGE_AGENT_RUN_OPERATION, async (payload) => {
+    return storyStageAgents.start(
+      narrativeStartStoryStageAgentRunRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(NARRATIVE_GET_STORY_STAGE_AGENT_WORKSPACE_OPERATION, async (payload) => {
+    const input = narrativeGetStoryStageAgentWorkspaceRequestSchema.shape.payload.parse(payload);
+    return storyStageAgents.getWorkspace(input.projectId, input.stageId);
+  });
+  commandBus.register(NARRATIVE_CANCEL_STORY_STAGE_AGENT_RUN_OPERATION, async (payload) => {
+    return storyStageAgents.cancel(
+      narrativeCancelStoryStageAgentRunRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(NARRATIVE_ADOPT_STORY_STAGE_AGENT_CANDIDATE_OPERATION, async (payload) => {
+    return storyStageAgents.adopt(
+      narrativeAdoptStoryStageAgentCandidateRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(NARRATIVE_REJECT_STORY_STAGE_AGENT_CANDIDATE_OPERATION, async (payload) => {
+    return storyStageAgents.reject(
+      narrativeRejectStoryStageAgentCandidateRequestSchema.shape.payload.parse(payload),
+    );
+  });
   commandBus.register(PRODUCTION_SET_VISUAL_CLASSIFICATION_OPERATION, async (payload) => {
     return visualClassification.set(
       productionSetVisualClassificationRequestSchema.shape.payload.parse(payload),
@@ -775,6 +820,7 @@ export async function createKernelService(options: {
 
   return {
     close: async () => {
+      await storyStageAgents.close();
       await storyAgents.close();
       await directingKnowledgeLibrary.close();
       await workspaceProjects.close();
@@ -881,6 +927,10 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_OPERATION ||
     operation === NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION ||
     operation === NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION ||
+    operation === NARRATIVE_START_STORY_STAGE_AGENT_RUN_OPERATION ||
+    operation === NARRATIVE_CANCEL_STORY_STAGE_AGENT_RUN_OPERATION ||
+    operation === NARRATIVE_ADOPT_STORY_STAGE_AGENT_CANDIDATE_OPERATION ||
+    operation === NARRATIVE_REJECT_STORY_STAGE_AGENT_CANDIDATE_OPERATION ||
     operation === NARRATIVE_PUBLISH_PLOT_PLAN_OPERATION ||
     operation === NARRATIVE_SAVE_STRUCTURED_SCRIPT_OPERATION ||
     operation === NARRATIVE_PUBLISH_SCRIPT_RELEASE_OPERATION ||

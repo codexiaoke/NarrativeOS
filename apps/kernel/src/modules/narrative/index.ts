@@ -14,6 +14,7 @@ import { TemporalNarrativeGraphService } from './application/temporal-graph-serv
 import { SqliteNarrativeRepositoryFactory } from './infrastructure/sqlite-narrative-repository';
 import type { AgentRuntimePort } from '../../platform/agent-runtime/agent-runtime-port';
 import { StoryAgentService } from './agent/story-agent-service';
+import { StoryStageAgentService } from './stage-agent/story-stage-agent-service';
 import { StoryWorkflowService } from './workflow/story-workflow-service';
 
 export { NarrativeError } from './domain/narrative';
@@ -91,6 +92,25 @@ export function createStoryAgentService(options: {
   return new StoryAgentService(options);
 }
 
+export function createStoryStageAgentService(options: {
+  readonly logger: Logger;
+  readonly narrative: NarrativeService;
+  readonly plots: NarrativePlotService;
+  readonly projectPolicy: {
+    openProject(projectId: string): Promise<{
+      readonly deliveryClassification: {
+        readonly privacy: 'cloud-allowed' | 'hybrid' | 'local-only';
+      };
+    }>;
+  };
+  readonly projectScopes: ProjectScopeResolver;
+  readonly runtime: AgentRuntimePort;
+  readonly worldState: TemporalNarrativeGraphService;
+  readonly workflows: StoryWorkflowService;
+}): StoryStageAgentService {
+  return new StoryStageAgentService(options);
+}
+
 export function createStoryWorkflowService(options: {
   readonly logger: Logger;
   readonly projectScopes: ProjectScopeResolver;
@@ -108,4 +128,5 @@ export type { NarrativePlotService } from './application/narrative-plot-service'
 export type { StructuredScriptService } from './application/structured-script-service';
 export type { ScriptReleaseService } from './application/script-release-service';
 export type { StoryAgentService } from './agent/story-agent-service';
+export type { StoryStageAgentService } from './stage-agent/story-stage-agent-service';
 export type { StoryWorkflowService } from './workflow/story-workflow-service';

@@ -21,7 +21,6 @@ import {
   storyAgentProviderSchema,
   storyAgentRunStatusSchema,
 } from './story-agent';
-import { storyWorkflowStageIdSchema } from './story-workflow';
 
 export const NARRATIVE_START_STORY_STAGE_AGENT_RUN_OPERATION =
   'narrative.startStoryStageAgentRun' as const;

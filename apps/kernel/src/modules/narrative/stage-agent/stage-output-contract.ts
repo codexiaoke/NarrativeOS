@@ -1,0 +1,267 @@
+import {
+  storylineProposalSchema,
+  worldBuildingProposalSchema,
+  type ExecutableStoryStageAgentStageId,
+  type StoryStageAgentProposal,
+} from '@narrativeos/contracts';
+
+const rangeSchema = {
+  additionalProperties: false,
+  properties: {
+    endOrdinal: { anyOf: [{ minimum: 1, type: 'integer' }, { type: 'null' }] },
+    startOrdinal: { minimum: 0, type: 'integer' },
+  },
+  required: ['startOrdinal', 'endOrdinal'],
+  type: 'object',
+} as const;
+
+const entityRefSchema = {
+  oneOf: [
+    {
+      additionalProperties: false,
+      properties: {
+        kind: { const: 'existing' },
+        storyEntityId: { format: 'uuid', type: 'string' },
+      },
+      required: ['kind', 'storyEntityId'],
+      type: 'object',
+    },
+    {
+      additionalProperties: false,
+      properties: {
+        kind: { const: 'proposed' },
+        proposedEntityKey: { pattern: '^[a-z][a-z0-9_]{0,39}$', type: 'string' },
+      },
+      required: ['kind', 'proposedEntityKey'],
+      type: 'object',
+    },
+  ],
+} as const;
+
+export const WORLD_BUILDING_OUTPUT_TOOL = {
+  description:
+    'Submit a reviewable batch of ontology-typed entities and facts. This never writes Story Bible facts until the user adopts it.',
+  label: '提交人物与世界候选',
+  name: 'submit_world_building_proposal',
+  parameters: {
+    additionalProperties: false,
+    properties: {
+      assertions: {
+        items: {
+          oneOf: [
+            {
+              additionalProperties: false,
+              properties: {
+                discourseRange: { anyOf: [rangeSchema, { type: 'null' }] },
+                object: entityRefSchema,
+                predicateDefinitionId: { pattern: '^nos\\.rel\\.[a-z0-9_]+$', type: 'string' },
+                predicateKind: { const: 'relation' },
+                subject: entityRefSchema,
+                worldRange: rangeSchema,
+              },
+              required: [
+                'predicateKind',
+                'predicateDefinitionId',
+                'subject',
+                'object',
+                'worldRange',
+                'discourseRange',
+              ],
+              type: 'object',
+            },
+            {
+              additionalProperties: false,
+              properties: {
+                discourseRange: { anyOf: [rangeSchema, { type: 'null' }] },
+                predicateDefinitionId: { pattern: '^nos\\.field\\.[a-z0-9_]+$', type: 'string' },
+                predicateKind: { const: 'field' },
+                subject: entityRefSchema,
+                value: {
+                  oneOf: [
+                    {
+                      additionalProperties: false,
+                      properties: { kind: { const: 'boolean' }, value: { type: 'boolean' } },
+                      required: ['kind', 'value'],
+                      type: 'object',
+                    },
+                    {
+                      additionalProperties: false,
+                      properties: { kind: { const: 'decimal' }, value: { type: 'number' } },
+                      required: ['kind', 'value'],
+                      type: 'object',
+                    },
+                    {
+                      additionalProperties: false,
+                      properties: { kind: { const: 'integer' }, value: { type: 'integer' } },
+                      required: ['kind', 'value'],
+                      type: 'object',
+                    },
+                    {
+                      additionalProperties: false,
+                      properties: {
+                        kind: { const: 'string' },
+                        value: { maxLength: 2000, minLength: 1, type: 'string' },
+                      },
+                      required: ['kind', 'value'],
+                      type: 'object',
+                    },
+                  ],
+                },
+                worldRange: rangeSchema,
+              },
+              required: [
+                'predicateKind',
+                'predicateDefinitionId',
+                'subject',
+                'value',
+                'worldRange',
+                'discourseRange',
+              ],
+              type: 'object',
+            },
+          ],
+        },
+        maxItems: 30,
+        type: 'array',
+      },
+      entities: {
+        items: {
+          additionalProperties: false,
+          properties: {
+            aliases: {
+              items: { maxLength: 120, minLength: 1, type: 'string' },
+              maxItems: 20,
+              type: 'array',
+            },
+            description: { maxLength: 2000, type: 'string' },
+            displayName: { maxLength: 120, minLength: 1, type: 'string' },
+            entityTypeId: {
+              enum: [
+                'nos.core.character',
+                'nos.core.location',
+                'nos.core.organization',
+                'nos.core.prop',
+                'nos.core.concept',
+                'nos.core.world_rule',
+              ],
+            },
+            proposedEntityKey: { pattern: '^[a-z][a-z0-9_]{0,39}$', type: 'string' },
+          },
+          required: ['proposedEntityKey', 'entityTypeId', 'displayName', 'aliases', 'description'],
+          type: 'object',
+        },
+        maxItems: 12,
+        minItems: 1,
+        type: 'array',
+      },
+      rationale: { maxLength: 2000, minLength: 1, type: 'string' },
+      stageId: { const: 'world_building' },
+      summary: { maxLength: 500, minLength: 1, type: 'string' },
+    },
+    required: ['stageId', 'summary', 'rationale', 'entities', 'assertions'],
+    type: 'object',
+  },
+} as const;
+
+export const STORYLINE_OUTPUT_TOOL = {
+  description:
+    'Submit a reviewable batch of story events with explicit world/discourse time and existing entity references.',
+  label: '提交故事线候选',
+  name: 'submit_storyline_proposal',
+  parameters: {
+    additionalProperties: false,
+    properties: {
+      events: {
+        items: {
+          additionalProperties: false,
+          properties: {
+            discourseRange: { anyOf: [rangeSchema, { type: 'null' }] },
+            eventType: {
+              enum: [
+                'action',
+                'decision',
+                'movement',
+                'transfer',
+                'revelation',
+                'deception',
+                'discovery',
+                'injury',
+                'death',
+                'relationship_change',
+                'rule_effect',
+              ],
+            },
+            evidenceNote: { maxLength: 2000, minLength: 1, type: 'string' },
+            location: {
+              anyOf: [
+                {
+                  additionalProperties: false,
+                  properties: { storyEntityId: { format: 'uuid', type: 'string' } },
+                  required: ['storyEntityId'],
+                  type: 'object',
+                },
+                { type: 'null' },
+              ],
+            },
+            participants: {
+              items: {
+                additionalProperties: false,
+                properties: {
+                  role: {
+                    enum: [
+                      'actor',
+                      'affected',
+                      'beneficiary',
+                      'instigator',
+                      'observer',
+                      'recipient',
+                      'target',
+                    ],
+                  },
+                  storyEntityId: { format: 'uuid', type: 'string' },
+                },
+                required: ['storyEntityId', 'role'],
+                type: 'object',
+              },
+              maxItems: 30,
+              type: 'array',
+            },
+            title: { maxLength: 160, minLength: 1, type: 'string' },
+            worldRange: rangeSchema,
+          },
+          required: [
+            'eventType',
+            'title',
+            'participants',
+            'location',
+            'worldRange',
+            'discourseRange',
+            'evidenceNote',
+          ],
+          type: 'object',
+        },
+        maxItems: 20,
+        minItems: 1,
+        type: 'array',
+      },
+      rationale: { maxLength: 2000, minLength: 1, type: 'string' },
+      stageId: { const: 'storyline' },
+      summary: { maxLength: 500, minLength: 1, type: 'string' },
+    },
+    required: ['stageId', 'summary', 'rationale', 'events'],
+    type: 'object',
+  },
+} as const;
+
+export function outputToolFor(stageId: ExecutableStoryStageAgentStageId) {
+  return stageId === 'world_building' ? WORLD_BUILDING_OUTPUT_TOOL : STORYLINE_OUTPUT_TOOL;
+}
+
+export function validateStageProposal(
+  stageId: ExecutableStoryStageAgentStageId,
+  value: unknown,
+): StoryStageAgentProposal {
+  return stageId === 'world_building'
+    ? worldBuildingProposalSchema.parse(value)
+    : storylineProposalSchema.parse(value);
+}
