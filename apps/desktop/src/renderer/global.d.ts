@@ -28,6 +28,7 @@ import type {
   NarrativeAnalyzeStructuredScriptRequest,
   NarrativeAssessScriptReleaseImpactRequest,
   NarrativeGetScriptReleasesRequest,
+  NarrativeGetDialogueFlowRequest,
   NarrativeGetStructuredScriptRequest,
   NarrativePublishScriptReleaseRequest,
   NarrativeRevokeScriptReleaseRequest,
@@ -48,6 +49,7 @@ import type {
   StructuredScriptAnalysis,
   StructuredScriptCollection,
   StructuredScriptVersion,
+  DialogueFlowSnapshot,
   DeliveryBriefRelease,
   DeliveryBriefReleaseCollection,
   ScriptRelease,
@@ -191,6 +193,9 @@ declare global {
         getScriptReleases(
           input: NarrativeGetScriptReleasesRequest['payload'],
         ): Promise<ScriptReleaseCollection>;
+        getDialogueFlow(
+          input: NarrativeGetDialogueFlowRequest['payload'],
+        ): Promise<DialogueFlowSnapshot>;
         getStructuredScript(
           input: NarrativeGetStructuredScriptRequest['payload'],
         ): Promise<StructuredScriptCollection>;

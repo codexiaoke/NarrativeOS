@@ -16,6 +16,7 @@ import {
   createNarrativeGetOverviewRequest,
   createNarrativeGetPlotPlanRequest,
   createNarrativeGetStructuredScriptRequest,
+  createNarrativeGetDialogueFlowRequest,
   createNarrativeGetWorldStateRequest,
   createNarrativeInitializeRequest,
   createNarrativeRegisterTargetRealizationRequest,
@@ -69,6 +70,7 @@ import {
   narrativeGetOverviewResponseSchema,
   narrativeGetPlotPlanResponseSchema,
   narrativeGetStructuredScriptResponseSchema,
+  narrativeGetDialogueFlowResponseSchema,
   narrativeAssertStoryFactResponseSchema,
   narrativeCreatePropositionResponseSchema,
   narrativeCreateStoryEntityResponseSchema,
@@ -897,6 +899,25 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
   if (!scriptReleaseResponse.ok || scriptReleaseResponse.result.dependencies.length !== 6) {
     throw new Error('Script Release smoke publish failed.');
   }
+  const dialogueFlowResponse = narrativeGetDialogueFlowResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativeGetDialogueFlowRequest(randomUUID(), {
+        projectId: projectResponse.result.projectId,
+        scriptReleaseId: scriptReleaseResponse.result.scriptReleaseId,
+        scriptSceneId: null,
+      }),
+    ),
+  );
+  if (
+    !dialogueFlowResponse.ok ||
+    scriptReleaseResponse.result.schemaVersion !== 2 ||
+    scriptReleaseResponse.result.dialogueFlowLock?.contentHash !==
+      dialogueFlowResponse.result.contentHash ||
+    dialogueFlowResponse.result.scenes[0]?.dialogueInteractions.length !== 1 ||
+    dialogueFlowResponse.result.scenes[0]?.performanceBeats.length !== 1
+  ) {
+    throw new Error('Dialogue Flow packaged smoke failed.');
+  }
 
   const visualClassificationResponse = productionSetVisualClassificationResponseSchema.parse(
     await runtime.client.request(
@@ -1580,6 +1601,22 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
   runtime.stop();
   runtime = startKernel(logger, resolveWorkspaceRoot());
   kernelRuntime = runtime;
+  const recoveredDialogueFlowResponse = narrativeGetDialogueFlowResponseSchema.parse(
+    await runtime.client.request(
+      createNarrativeGetDialogueFlowRequest(randomUUID(), {
+        projectId: projectResponse.result.projectId,
+        scriptReleaseId: scriptReleaseResponse.result.scriptReleaseId,
+        scriptSceneId: null,
+      }),
+    ),
+  );
+  if (
+    !recoveredDialogueFlowResponse.ok ||
+    recoveredDialogueFlowResponse.result.contentHash !== dialogueFlowResponse.result.contentHash ||
+    recoveredDialogueFlowResponse.result.scenes[0]?.orderedElements.length !== 4
+  ) {
+    throw new Error('Dialogue Flow restart recovery packaged smoke failed.');
+  }
   const recoveredStoryboardResponse = productionGetStoryboardWorkspaceResponseSchema.parse(
     await runtime.client.request(
       createProductionGetStoryboardWorkspaceRequest(randomUUID(), {
@@ -1899,6 +1936,8 @@ function createSmokeStructuredScript(
 ): StructuredScriptDraft {
   const scriptSceneId = randomUUID();
   const scriptBeatId = randomUUID();
+  const firstDialogueLineId = randomUUID();
+  const secondDialogueLineId = randomUUID();
   return {
     actionBlocks: [
       {
@@ -1912,8 +1951,9 @@ function createSmokeStructuredScript(
     dialogueLines: [
       {
         communicatedPropositionIds: [propositionId],
+        continuationOfDialogueLineId: null,
         deliveryIntent: 'State the verified discovery clearly.',
-        dialogueLineId: randomUUID(),
+        dialogueLineId: firstDialogueLineId,
         emotionalIntent: 'Accept the cost of knowing the truth.',
         isVoiceOver: false,
         language: 'en-US',
@@ -1921,11 +1961,52 @@ function createSmokeStructuredScript(
         referencedStoryEventIds: [],
         scriptBeatId,
         speakerCharacterId: characterId,
+        speechPresentationIntent: 'unspecified',
         targetDurationMilliseconds: 2_500,
         text: 'The evidence is real. I have to act on it.',
       },
+      {
+        communicatedPropositionIds: [],
+        continuationOfDialogueLineId: null,
+        deliveryIntent: 'Join the conclusion at the same start.',
+        dialogueLineId: secondDialogueLineId,
+        emotionalIntent: 'Quiet confirmation.',
+        isVoiceOver: false,
+        language: 'en-US',
+        order: 2,
+        referencedStoryEventIds: [],
+        scriptBeatId,
+        speakerCharacterId: characterId,
+        speechPresentationIntent: 'on_screen',
+        targetDurationMilliseconds: 900,
+        text: 'Then we move now.',
+      },
+    ],
+    dialogueInteractions: [
+      {
+        anchorDialogueLineId: firstDialogueLineId,
+        dialogueInteractionId: randomUUID(),
+        entrantDialogueLineId: secondDialogueLineId,
+        interactionIntent: 'chorus',
+        overlapIntent: { kind: 'qualitative', value: 'brief' },
+        reason: 'The speakers reach the same decision together.',
+        timingRelation: 'same_start',
+      },
     ],
     language: 'en-US',
+    performanceBeats: [
+      {
+        actionBlockId: null,
+        audibility: 'audible',
+        characterIds: [characterId],
+        durationIntent: { kind: 'qualitative', value: 'short' },
+        kind: 'breath',
+        note: 'A short breath lands the shared decision.',
+        order: 3,
+        scriptBeatId,
+        scriptPerformanceBeatId: randomUUID(),
+      },
+    ],
     scenes: [
       {
         entryText: 'The character enters with the false belief still intact.',

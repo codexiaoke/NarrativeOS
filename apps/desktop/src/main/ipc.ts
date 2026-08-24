@@ -59,6 +59,7 @@ import {
   createNarrativeAnalyzeStructuredScriptRequest,
   createNarrativeAssessScriptReleaseImpactRequest,
   createNarrativeGetScriptReleasesRequest,
+  createNarrativeGetDialogueFlowRequest,
   createNarrativeGetStructuredScriptRequest,
   createNarrativePublishScriptReleaseRequest,
   createNarrativeRevokeScriptReleaseRequest,
@@ -106,6 +107,8 @@ import {
   NARRATIVE_ASSESS_SCRIPT_RELEASE_IMPACT_OPERATION,
   NARRATIVE_GET_SCRIPT_RELEASES_CHANNEL,
   NARRATIVE_GET_SCRIPT_RELEASES_OPERATION,
+  NARRATIVE_GET_DIALOGUE_FLOW_CHANNEL,
+  NARRATIVE_GET_DIALOGUE_FLOW_OPERATION,
   NARRATIVE_GET_STRUCTURED_SCRIPT_CHANNEL,
   NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
   NARRATIVE_PUBLISH_SCRIPT_RELEASE_CHANNEL,
@@ -356,6 +359,8 @@ import {
   narrativeAssessScriptReleaseImpactResponseSchema,
   narrativeGetScriptReleasesRequestSchema,
   narrativeGetScriptReleasesResponseSchema,
+  narrativeGetDialogueFlowRequestSchema,
+  narrativeGetDialogueFlowResponseSchema,
   narrativeGetStructuredScriptRequestSchema,
   narrativeGetStructuredScriptResponseSchema,
   narrativePublishScriptReleaseRequestSchema,
@@ -646,6 +651,19 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     operation: NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
     payloadSchema: narrativeGetStructuredScriptRequestSchema.shape.payload,
     responseSchema: narrativeGetStructuredScriptResponseSchema,
+  });
+  registerNarrativeStructuredScriptHandler({
+    channel: NARRATIVE_GET_DIALOGUE_FLOW_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeGetDialogueFlowRequest(
+        requestId,
+        narrativeGetDialogueFlowRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_GET_DIALOGUE_FLOW_OPERATION,
+    payloadSchema: narrativeGetDialogueFlowRequestSchema.shape.payload,
+    responseSchema: narrativeGetDialogueFlowResponseSchema,
   });
   registerNarrativeStructuredScriptHandler({
     channel: NARRATIVE_ANALYZE_STRUCTURED_SCRIPT_CHANNEL,
@@ -1538,6 +1556,7 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
     ipcMain.removeHandler(NARRATIVE_ANALYZE_STRUCTURED_SCRIPT_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_ASSESS_SCRIPT_RELEASE_IMPACT_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_GET_SCRIPT_RELEASES_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_GET_DIALOGUE_FLOW_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_GET_STRUCTURED_SCRIPT_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_PUBLISH_SCRIPT_RELEASE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_REVOKE_SCRIPT_RELEASE_CHANNEL);
@@ -1899,6 +1918,7 @@ function registerNarrativeStructuredScriptHandler(options: {
   readonly logger: Logger;
   readonly operation:
     | typeof NARRATIVE_ANALYZE_STRUCTURED_SCRIPT_OPERATION
+    | typeof NARRATIVE_GET_DIALOGUE_FLOW_OPERATION
     | typeof NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION
     | typeof NARRATIVE_SAVE_STRUCTURED_SCRIPT_OPERATION;
   readonly payloadSchema: { safeParse(payload: unknown): { readonly success: boolean } };

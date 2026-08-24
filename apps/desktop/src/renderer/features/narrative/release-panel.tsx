@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import type {
   DeliveryBriefReleaseCollection,
+  DialogueFlowSnapshot,
   ProjectAspectRatio,
   ScriptReleaseCollection,
   StructuredScriptVersion,
@@ -45,6 +46,7 @@ export function ReleasePanel({ projectId }: ReleasePanelProps) {
   });
   const [structuredScript, setStructuredScript] = useState<StructuredScriptVersion | null>(null);
   const [aspectRatio, setAspectRatio] = useState<ProjectAspectRatio>('16:9');
+  const [dialogueFlow, setDialogueFlow] = useState<DialogueFlowSnapshot | null>(null);
   const [budgetYuan, setBudgetYuan] = useState('1000');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -57,6 +59,7 @@ export function ReleasePanel({ projectId }: ReleasePanelProps) {
       setDelivery(data.delivery);
       setScripts(data.scripts);
       setStructuredScript(data.structuredScript);
+      setDialogueFlow(null);
     } catch {
       setError(true);
     }
@@ -72,6 +75,7 @@ export function ReleasePanel({ projectId }: ReleasePanelProps) {
         setDelivery(data.delivery);
         setScripts(data.scripts);
         setStructuredScript(data.structuredScript);
+        setDialogueFlow(null);
       },
       () => {
         if (active) setError(true);
@@ -168,6 +172,25 @@ export function ReleasePanel({ projectId }: ReleasePanelProps) {
         scriptReleaseId: currentScriptRelease.scriptReleaseId,
       }),
     );
+  }
+
+  async function inspectDialogueFlow(): Promise<void> {
+    if (currentScriptRelease === undefined) return;
+    setBusy(true);
+    setError(false);
+    try {
+      setDialogueFlow(
+        await window.narrativeOS.narrative.getDialogueFlow({
+          projectId,
+          scriptReleaseId: currentScriptRelease.scriptReleaseId,
+          scriptSceneId: null,
+        }),
+      );
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -277,6 +300,14 @@ export function ReleasePanel({ projectId }: ReleasePanelProps) {
           >
             评估当前交付影响
           </button>
+          <button
+            className="secondary-button"
+            disabled={busy || currentScriptRelease === undefined}
+            onClick={() => void inspectDialogueFlow()}
+            type="button"
+          >
+            查看锁定 Dialogue Flow
+          </button>
           {currentScriptRelease !== undefined ? (
             <button
               className="secondary-button"
@@ -314,6 +345,24 @@ export function ReleasePanel({ projectId }: ReleasePanelProps) {
           <strong>最新影响</strong>
           <span>{latestImpact?.overallResult ?? '尚未评估'}</span>
           <small>{latestImpact?.freshness ?? 'unknown'}</small>
+        </article>
+        <article>
+          <strong>Dialogue Flow</strong>
+          <span>
+            {dialogueFlow === null
+              ? currentScriptRelease?.dialogueFlowLock == null
+                ? '尚未锁定'
+                : '已锁定，等待查看'
+              : `${dialogueFlow.scenes.length} 场 · ${dialogueFlow.scenes.reduce(
+                  (total, scene) => total + scene.orderedElements.length,
+                  0,
+                )} 个顺序元素`}
+          </span>
+          <small>
+            {dialogueFlow?.contentHash.slice(0, 12) ??
+              currentScriptRelease?.dialogueFlowLock?.contentHash.slice(0, 12) ??
+              '无 Flow hash'}
+          </small>
         </article>
         {latestImpact?.freshness === 'blocked' ? <ShieldAlert aria-label="存在阻断影响" /> : null}
       </div>

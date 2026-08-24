@@ -11,6 +11,7 @@ import {
   NARRATIVE_GET_ONTOLOGY_CHANNEL,
   NARRATIVE_GET_OVERVIEW_CHANNEL,
   NARRATIVE_GET_SCRIPT_RELEASES_CHANNEL,
+  NARRATIVE_GET_DIALOGUE_FLOW_CHANNEL,
   NARRATIVE_GET_STRUCTURED_SCRIPT_CHANNEL,
   NARRATIVE_GET_WORLD_STATE_CHANNEL,
   NARRATIVE_INITIALIZE_CHANNEL,
@@ -719,6 +720,25 @@ describe('NarrativeOS preload project bridge', () => {
           state: 'empty',
         });
       }
+      if (channel === NARRATIVE_GET_DIALOGUE_FLOW_CHANNEL) {
+        return successResponse('narrative.getDialogueFlowSnapshot', {
+          contentHash: 'a'.repeat(64),
+          projectId: project.projectId,
+          ruleVersion: 'nos.dialogue-flow:v1',
+          scenes: [
+            {
+              continuationChains: [],
+              dialogueInteractions: [],
+              dialogueLines: [],
+              orderedElements: [],
+              performanceBeats: [],
+              scriptSceneId: requestId,
+            },
+          ],
+          scriptReleaseId: idempotencyKey,
+          structuredScriptVersionId: requestId,
+        });
+      }
       throw new Error('Unexpected channel');
     });
 
@@ -734,9 +754,17 @@ describe('NarrativeOS preload project bridge', () => {
         scriptReleaseId: null,
       }),
     ).resolves.toMatchObject({ impactAssessments: [], items: [], state: 'empty' });
+    await expect(
+      bridge.narrative.getDialogueFlow({
+        projectId: project.projectId,
+        scriptReleaseId: idempotencyKey,
+        scriptSceneId: requestId,
+      }),
+    ).resolves.toMatchObject({ ruleVersion: 'nos.dialogue-flow:v1', scenes: [{}] });
     expect(electron.invoke.mock.calls.map(([channel]) => channel)).toEqual([
       PROJECT_GET_DELIVERY_BRIEFS_CHANNEL,
       NARRATIVE_GET_SCRIPT_RELEASES_CHANNEL,
+      NARRATIVE_GET_DIALOGUE_FLOW_CHANNEL,
     ]);
   });
 

@@ -25,6 +25,7 @@ import {
   NARRATIVE_ANALYZE_STRUCTURED_SCRIPT_CHANNEL,
   NARRATIVE_ASSESS_SCRIPT_RELEASE_IMPACT_CHANNEL,
   NARRATIVE_GET_SCRIPT_RELEASES_CHANNEL,
+  NARRATIVE_GET_DIALOGUE_FLOW_CHANNEL,
   NARRATIVE_GET_STRUCTURED_SCRIPT_CHANNEL,
   NARRATIVE_PUBLISH_SCRIPT_RELEASE_CHANNEL,
   NARRATIVE_REVOKE_SCRIPT_RELEASE_CHANNEL,
@@ -78,6 +79,8 @@ import {
   narrativeAssessScriptReleaseImpactResponseSchema,
   narrativeGetScriptReleasesRequestSchema,
   narrativeGetScriptReleasesResponseSchema,
+  narrativeGetDialogueFlowRequestSchema,
+  narrativeGetDialogueFlowResponseSchema,
   narrativeGetStructuredScriptRequestSchema,
   narrativeGetStructuredScriptResponseSchema,
   narrativePublishScriptReleaseRequestSchema,
@@ -238,6 +241,7 @@ import {
   type NarrativeAnalyzeStructuredScriptRequest,
   type NarrativeAssessScriptReleaseImpactRequest,
   type NarrativeGetScriptReleasesRequest,
+  type NarrativeGetDialogueFlowRequest,
   type NarrativeGetStructuredScriptRequest,
   type NarrativePublishScriptReleaseRequest,
   type NarrativeRevokeScriptReleaseRequest,
@@ -261,6 +265,7 @@ import {
   type StructuredScriptAnalysis,
   type StructuredScriptCollection,
   type StructuredScriptVersion,
+  type DialogueFlowSnapshot,
   type DeliveryBriefRelease,
   type DeliveryBriefReleaseCollection,
   type ScriptRelease,
@@ -386,6 +391,9 @@ export interface NarrativeOSBridge {
     getScriptReleases(
       input: NarrativeGetScriptReleasesRequest['payload'],
     ): Promise<ScriptReleaseCollection>;
+    getDialogueFlow(
+      input: NarrativeGetDialogueFlowRequest['payload'],
+    ): Promise<DialogueFlowSnapshot>;
     getStructuredScript(
       input: NarrativeGetStructuredScriptRequest['payload'],
     ): Promise<StructuredScriptCollection>;
@@ -848,6 +856,18 @@ const bridge: NarrativeOSBridge = Object.freeze({
         payload,
       );
       const response = narrativeGetScriptReleasesResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getDialogueFlow: async (
+      input: NarrativeGetDialogueFlowRequest['payload'],
+    ): Promise<DialogueFlowSnapshot> => {
+      const payload = narrativeGetDialogueFlowRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        NARRATIVE_GET_DIALOGUE_FLOW_CHANNEL,
+        payload,
+      );
+      const response = narrativeGetDialogueFlowResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },

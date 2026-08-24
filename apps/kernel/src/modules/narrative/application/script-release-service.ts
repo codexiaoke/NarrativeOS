@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto';
 import type {
   DeliveryBriefRelease,
   DeliveryBriefReleaseCollection,
+  DialogueFlowSnapshot,
   NarrativeAssessScriptReleaseImpactRequest,
+  NarrativeGetDialogueFlowRequest,
   NarrativeGetScriptReleasesRequest,
   NarrativePublishScriptReleaseRequest,
   NarrativeRevokeScriptReleaseRequest,
@@ -20,6 +22,7 @@ import {
   buildScriptReleaseChangeSet,
   buildScriptReleaseDependencies,
   dialogueFlowLock,
+  dialogueFlowMemberVersionRefs,
   scriptReleaseIntentFingerprint,
   scriptMemberVersionRefs,
 } from '../domain/script-release';
@@ -223,6 +226,46 @@ export class ScriptReleaseService {
     input: NarrativeGetScriptReleasesRequest['payload'],
   ): Promise<ScriptReleaseCollection> {
     return this.#withRepository(input.projectId, (repository) => repository.get(input));
+  }
+
+  public getDialogueFlow(
+    input: NarrativeGetDialogueFlowRequest['payload'],
+  ): Promise<DialogueFlowSnapshot> {
+    return this.#withRepository(input.projectId, async (repository) => {
+      const release = await repository.getRelease(input.scriptReleaseId);
+      if (release.dialogueFlowLock == null || release.schemaVersion !== 2) {
+        throw new NarrativeError(
+          'CONFLICT',
+          'Script Release does not lock a Dialogue Flow projection.',
+        );
+      }
+      const script = await this.#getScriptVersion(
+        input.projectId,
+        release.structuredScriptVersionId,
+      );
+      const complete = buildDialogueFlowSnapshot({
+        script,
+        scriptReleaseId: release.scriptReleaseId,
+        scriptSceneId: null,
+      });
+      const memberRefs = dialogueFlowMemberVersionRefs(script);
+      if (
+        complete.contentHash !== release.dialogueFlowLock.contentHash ||
+        JSON.stringify(memberRefs) !== JSON.stringify(release.dialogueFlowLock.memberVersionRefs)
+      ) {
+        throw new NarrativeError(
+          'DEPENDENCY_ERROR',
+          'Released Dialogue Flow no longer matches its locked Structured Script.',
+        );
+      }
+      return input.scriptSceneId === null
+        ? complete
+        : buildDialogueFlowSnapshot({
+            script,
+            scriptReleaseId: release.scriptReleaseId,
+            scriptSceneId: input.scriptSceneId,
+          });
+    });
   }
 
   public revoke(input: NarrativeRevokeScriptReleaseRequest['payload']): Promise<ScriptRelease> {

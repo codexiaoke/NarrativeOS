@@ -17,6 +17,7 @@ import {
   NARRATIVE_GET_ONTOLOGY_OPERATION,
   NARRATIVE_GET_PLOT_PLAN_OPERATION,
   NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
+  NARRATIVE_GET_DIALOGUE_FLOW_OPERATION,
   NARRATIVE_GET_OVERVIEW_OPERATION,
   NARRATIVE_GET_WORLD_STATE_OPERATION,
   NARRATIVE_INITIALIZE_OPERATION,
@@ -87,6 +88,7 @@ import {
   narrativeGetOntologyRequestSchema,
   narrativeGetPlotPlanRequestSchema,
   narrativeGetStructuredScriptRequestSchema,
+  narrativeGetDialogueFlowRequestSchema,
   narrativeGetOverviewRequestSchema,
   narrativeGetWorldStateRequestSchema,
   narrativeInitializeRequestSchema,
@@ -441,6 +443,11 @@ export async function createKernelService(options: {
   });
   queryBus.register(NARRATIVE_GET_SCRIPT_RELEASES_OPERATION, async (payload) => {
     return scriptReleases.get(narrativeGetScriptReleasesRequestSchema.shape.payload.parse(payload));
+  });
+  queryBus.register(NARRATIVE_GET_DIALOGUE_FLOW_OPERATION, async (payload) => {
+    return scriptReleases.getDialogueFlow(
+      narrativeGetDialogueFlowRequestSchema.shape.payload.parse(payload),
+    );
   });
   commandBus.register(NARRATIVE_REVOKE_SCRIPT_RELEASE_OPERATION, async (payload) => {
     return scriptReleases.revoke(

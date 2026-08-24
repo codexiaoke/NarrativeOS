@@ -11,6 +11,7 @@ import {
   createNarrativeCreateStoryEntityRequest,
   createNarrativeGetStructuredScriptRequest,
   createNarrativeGetScriptReleasesRequest,
+  createNarrativeGetDialogueFlowRequest,
   createNarrativeInitializeRequest,
   createNarrativePublishPlotPlanRequest,
   createNarrativePublishScriptReleaseRequest,
@@ -511,6 +512,36 @@ describe('Structured Script persistence', () => {
     expect(scriptReleaseReplay).toMatchObject({
       ok: true,
       result: { scriptReleaseId: scriptRelease.result.scriptReleaseId },
+    });
+    expect(
+      await service.handle(
+        createNarrativeGetDialogueFlowRequest(randomUUID(), {
+          projectId,
+          scriptReleaseId: scriptRelease.result.scriptReleaseId,
+          scriptSceneId: scriptIds.scene,
+        }),
+      ),
+    ).toMatchObject({
+      ok: true,
+      result: {
+        contentHash: expect.stringMatching(/^[a-f0-9]{64}$/u),
+        ruleVersion: 'nos.dialogue-flow:v1',
+        scenes: [
+          {
+            dialogueInteractions: [{ dialogueInteractionId: scriptIds.interaction }],
+            orderedElements: [
+              { elementId: scriptIds.action, elementKind: 'action' },
+              { elementId: scriptIds.dialogue, elementKind: 'dialogue' },
+              { elementId: scriptIds.dialogueReply, elementKind: 'dialogue' },
+              { elementId: scriptIds.performanceBeat, elementKind: 'performance_beat' },
+            ],
+            performanceBeats: [{ scriptPerformanceBeatId: scriptIds.performanceBeat }],
+            scriptSceneId: scriptIds.scene,
+          },
+        ],
+        scriptReleaseId: scriptRelease.result.scriptReleaseId,
+        structuredScriptVersionId: savedV2.result.structuredScriptVersionId,
+      },
     });
     expect(
       await service.handle(

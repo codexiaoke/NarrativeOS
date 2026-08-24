@@ -20,6 +20,9 @@ interface ScriptIds {
   readonly action: string;
   readonly beat: string;
   readonly dialogue: string;
+  readonly dialogueReply: string;
+  readonly interaction: string;
+  readonly performanceBeat: string;
   readonly scene: string;
 }
 
@@ -28,6 +31,9 @@ function createScriptIds(): ScriptIds {
     action: crypto.randomUUID(),
     beat: crypto.randomUUID(),
     dialogue: crypto.randomUUID(),
+    dialogueReply: crypto.randomUUID(),
+    interaction: crypto.randomUUID(),
+    performanceBeat: crypto.randomUUID(),
     scene: crypto.randomUUID(),
   };
 }
@@ -48,6 +54,18 @@ export function StructuredScriptPanel({
   const [dialogueText, setDialogueText] = useState('我们需要面对真相。');
   const [emotionalIntent, setEmotionalIntent] = useState('克制但坚定。');
   const [deliveryIntent, setDeliveryIntent] = useState('清晰、稳定。');
+  const [speechPresentationIntent, setSpeechPresentationIntent] = useState<
+    StructuredScriptDraft['dialogueLines'][number]['speechPresentationIntent']
+  >('unspecified');
+  const [replyText, setReplyText] = useState('');
+  const [interactionMode, setInteractionMode] = useState<
+    'interruption' | 'none' | 'same_start'
+  >('none');
+  const [continuationEnabled, setContinuationEnabled] = useState(false);
+  const [performanceKind, setPerformanceKind] = useState<
+    'breath' | 'none' | 'pause' | 'silence'
+  >('none');
+  const [performanceNote, setPerformanceNote] = useState('给表演和镜头的明确节拍。');
   const [newIds] = useState(createScriptIds);
 
   const characters = useMemo(
@@ -78,6 +96,31 @@ export function StructuredScriptPanel({
           setDialogueText(script.dialogueLines[0]?.text ?? '我们需要面对真相。');
           setEmotionalIntent(script.dialogueLines[0]?.emotionalIntent ?? '克制但坚定。');
           setDeliveryIntent(script.dialogueLines[0]?.deliveryIntent ?? '清晰、稳定。');
+          setSpeechPresentationIntent(
+            script.dialogueLines[0]?.speechPresentationIntent ?? 'unspecified',
+          );
+          setReplyText(script.dialogueLines[1]?.text ?? '');
+          setContinuationEnabled(
+            script.dialogueLines[1]?.continuationOfDialogueLineId ===
+              script.dialogueLines[0]?.dialogueLineId,
+          );
+          const interaction = script.dialogueInteractions[0];
+          setInteractionMode(
+            interaction?.interactionIntent === 'interruption'
+              ? 'interruption'
+              : interaction?.timingRelation === 'same_start'
+                ? 'same_start'
+                : 'none',
+          );
+          const performance = script.performanceBeats[0];
+          setPerformanceKind(
+            performance?.kind === 'breath' ||
+              performance?.kind === 'pause' ||
+              performance?.kind === 'silence'
+              ? performance.kind
+              : 'none',
+          );
+          setPerformanceNote(performance?.note ?? '给表演和镜头的明确节拍。');
         }
         setStatus('idle');
       })
@@ -112,11 +155,17 @@ export function StructuredScriptPanel({
           dialogueText,
           emotionalIntent,
           ids: newIds,
+          interactionMode,
+          continuationEnabled,
+          performanceKind,
+          performanceNote,
           propositionId: sceneContract.disclosureContract.allowedReveals[0]?.propositionId ?? null,
           protagonistId,
+          replyText,
           sceneContractId: sceneContract.sceneContractId,
           heading,
           summary,
+          speechPresentationIntent,
           title,
         }),
         storyBaselineId: plotPlan.storyBaseline.storyBaselineId,
@@ -197,6 +246,71 @@ export function StructuredScriptPanel({
             onChange={setDeliveryIntent}
             value={deliveryIntent}
           />
+          <label className="create-control">
+            <span>发声呈现</span>
+            <select
+              onChange={(event) =>
+                setSpeechPresentationIntent(
+                  event.target.value as StructuredScriptDraft['dialogueLines'][number]['speechPresentationIntent'],
+                )
+              }
+              value={speechPresentationIntent}
+            >
+              <option value="unspecified">未指定</option>
+              <option value="on_screen">画内</option>
+              <option value="off_screen">画外</option>
+              <option value="voice_over">旁白 / Voice-over</option>
+            </select>
+          </label>
+          <TextControl
+            label="接续对白（可选）"
+            maxLength={2_000}
+            onChange={setReplyText}
+            required={false}
+            value={replyText}
+          />
+          <label className="create-control">
+            <span>非默认对白关系</span>
+            <select
+              onChange={(event) =>
+                setInteractionMode(event.target.value as typeof interactionMode)
+              }
+              value={interactionMode}
+            >
+              <option value="none">普通接话（按元素顺序）</option>
+              <option value="interruption">打断 / overlap</option>
+              <option value="same_start">同时开口 / same-start</option>
+            </select>
+          </label>
+          <label className="create-control">
+            <span>打断后继续</span>
+            <input
+              checked={continuationEnabled}
+              disabled={interactionMode !== 'interruption' || replyText.trim().length === 0}
+              onChange={(event) => setContinuationEnabled(event.target.checked)}
+              type="checkbox"
+            />
+          </label>
+          <label className="create-control">
+            <span>Script Performance Beat</span>
+            <select
+              onChange={(event) => setPerformanceKind(event.target.value as typeof performanceKind)}
+              value={performanceKind}
+            >
+              <option value="none">无</option>
+              <option value="pause">停顿</option>
+              <option value="breath">呼吸</option>
+              <option value="silence">静默</option>
+            </select>
+          </label>
+          {performanceKind === 'none' ? null : (
+            <TextControl
+              label="表演节拍说明"
+              maxLength={1_000}
+              onChange={setPerformanceNote}
+              value={performanceNote}
+            />
+          )}
           <button
             className="primary-button"
             disabled={status === 'working' || plotPlan === null || protagonistId === null}
@@ -249,11 +363,13 @@ function TextControl({
   label,
   maxLength,
   onChange,
+  required = true,
   value,
 }: {
   readonly label: string;
   readonly maxLength: number;
   readonly onChange: (value: string) => void;
+  readonly required?: boolean;
   readonly value: string;
 }) {
   return (
@@ -262,7 +378,7 @@ function TextControl({
       <textarea
         maxLength={maxLength}
         onChange={(event) => onChange(event.target.value)}
-        required
+        required={required}
         rows={label === 'Action Block' ? 4 : 2}
         value={value}
       />
@@ -279,18 +395,31 @@ function buildScript(input: {
   readonly emotionalIntent: string;
   readonly heading: string;
   readonly ids: ScriptIds;
+  readonly interactionMode: 'interruption' | 'none' | 'same_start';
+  readonly continuationEnabled: boolean;
+  readonly performanceKind: 'breath' | 'none' | 'pause' | 'silence';
+  readonly performanceNote: string;
   readonly propositionId: string | null;
   readonly protagonistId: string;
+  readonly replyText: string;
   readonly sceneContractId: string;
   readonly summary: string;
+  readonly speechPresentationIntent: StructuredScriptDraft['dialogueLines'][number]['speechPresentationIntent'];
   readonly title: string;
 }): StructuredScriptDraft {
   const ids: ScriptIds = {
     action: input.current?.actionBlocks[0]?.scriptActionBlockId ?? input.ids.action,
     beat: input.current?.scriptBeats[0]?.scriptBeatId ?? input.ids.beat,
     dialogue: input.current?.dialogueLines[0]?.dialogueLineId ?? input.ids.dialogue,
+    dialogueReply: input.current?.dialogueLines[1]?.dialogueLineId ?? input.ids.dialogueReply,
+    interaction:
+      input.current?.dialogueInteractions[0]?.dialogueInteractionId ?? input.ids.interaction,
+    performanceBeat:
+      input.current?.performanceBeats[0]?.scriptPerformanceBeatId ?? input.ids.performanceBeat,
     scene: input.current?.scenes[0]?.scriptSceneId ?? input.ids.scene,
   };
+  const hasReply = input.replyText.trim().length > 0;
+  const hasInteraction = hasReply && input.interactionMode !== 'none';
   return {
     actionBlocks: [
       {
@@ -304,20 +433,78 @@ function buildScript(input: {
     dialogueLines: [
       {
         communicatedPropositionIds: input.propositionId === null ? [] : [input.propositionId],
+        continuationOfDialogueLineId: null,
         deliveryIntent: input.deliveryIntent,
         dialogueLineId: ids.dialogue,
         emotionalIntent: input.emotionalIntent,
-        isVoiceOver: false,
+        isVoiceOver: input.speechPresentationIntent === 'voice_over',
         language: 'zh-CN',
         order: 1,
         referencedStoryEventIds: [],
         scriptBeatId: ids.beat,
         speakerCharacterId: input.protagonistId,
+        speechPresentationIntent: input.speechPresentationIntent,
         targetDurationMilliseconds: null,
         text: input.dialogueText,
       },
+      ...(hasReply
+        ? [
+            {
+              communicatedPropositionIds: [],
+              continuationOfDialogueLineId:
+                input.continuationEnabled && input.interactionMode === 'interruption'
+                  ? ids.dialogue
+                  : null,
+              deliveryIntent: '依据前句关系接续。',
+              dialogueLineId: ids.dialogueReply,
+              emotionalIntent: input.emotionalIntent,
+              isVoiceOver: false,
+              language: 'zh-CN',
+              order: 2,
+              referencedStoryEventIds: [],
+              scriptBeatId: ids.beat,
+              speakerCharacterId: input.protagonistId,
+              speechPresentationIntent: 'on_screen' as const,
+              targetDurationMilliseconds: null,
+              text: input.replyText,
+            },
+          ]
+        : []),
     ],
+    dialogueInteractions: hasInteraction
+      ? [
+          {
+            anchorDialogueLineId: ids.dialogue,
+            dialogueInteractionId: ids.interaction,
+            entrantDialogueLineId: ids.dialogueReply,
+            interactionIntent:
+              input.interactionMode === 'interruption' ? 'interruption' : 'chorus',
+            overlapIntent: { kind: 'qualitative', value: 'brief' },
+            reason:
+              input.interactionMode === 'interruption'
+                ? '用户明确设计为打断关系。'
+                : '用户明确设计为同时开口。',
+            timingRelation: input.interactionMode === 'interruption' ? 'overlap' : 'same_start',
+          },
+        ]
+      : [],
     language: 'zh-CN',
+    performanceBeats:
+      input.performanceKind === 'none'
+        ? []
+        : [
+            {
+              actionBlockId: ids.action,
+              audibility: input.performanceKind === 'silence' ? 'inaudible' : 'audible',
+              characterIds: [input.protagonistId],
+              durationIntent: { kind: 'qualitative', value: 'short' },
+              kind: input.performanceKind,
+              note: input.performanceNote,
+              order: hasReply ? 3 : 2,
+              scriptBeatId: ids.beat,
+              scriptPerformanceBeatId: ids.performanceBeat,
+            },
+          ],
     scenes: [
       {
         entryText: '',
