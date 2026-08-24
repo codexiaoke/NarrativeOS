@@ -1,5 +1,5 @@
 import { Bot, Check, LoaderCircle, Square, X } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 
 import type { NarrativeOverview, StoryAgentWorkspace } from '@narrativeos/contracts';
 
@@ -19,19 +19,22 @@ export function StoryAgentPanel({ onAdopted, overview, projectId }: StoryAgentPa
   const [instruction, setInstruction] = useState('强化故事核心冲突，并保留当前已确认的世界事实。');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const workspaceRequestSequence = useRef(0);
 
   const refresh = useCallback(async () => {
+    const requestSequence = ++workspaceRequestSequence.current;
     const next = await window.narrativeOS.narrative.getStoryAgentWorkspace(projectId);
-    setWorkspace(next);
+    if (requestSequence === workspaceRequestSequence.current) setWorkspace(next);
     return next;
   }, [projectId]);
 
   useEffect(() => {
     let cancelled = false;
+    const requestSequence = ++workspaceRequestSequence.current;
     void window.narrativeOS.narrative
       .getStoryAgentWorkspace(projectId)
       .then((next) => {
-        if (!cancelled) setWorkspace(next);
+        if (!cancelled && requestSequence === workspaceRequestSequence.current) setWorkspace(next);
       })
       .catch(() => {
         if (!cancelled) setError('无法读取故事 Agent 状态。');
@@ -51,6 +54,7 @@ export function StoryAgentPanel({ onAdopted, overview, projectId }: StoryAgentPa
 
   async function start(event: FormEvent): Promise<void> {
     event.preventDefault();
+    ++workspaceRequestSequence.current;
     setBusy(true);
     setError(null);
     try {
