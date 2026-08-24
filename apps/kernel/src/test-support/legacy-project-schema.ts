@@ -89,6 +89,7 @@ export function dropStoryDevelopmentWorkflowSchema(database: Database.Database):
 }
 
 export function dropWorldStorylineStageAgentSchema(database: Database.Database): void {
+  dropPlotSceneStageAgentSchema(database);
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_stage_agent_runs'",
@@ -115,6 +116,34 @@ export function dropWorldStorylineStageAgentSchema(database: Database.Database):
     DROP TABLE narrative_stage_agent_context_snapshots;
     DELETE FROM schema_migrations
       WHERE migration_id = '0027_project_world_storyline_stage_agents';
+  `);
+}
+
+export function dropPlotSceneStageAgentSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_plot_stage_agent_runs'",
+    )
+    .get();
+  if (present === undefined) {
+    database
+      .prepare(
+        "DELETE FROM schema_migrations WHERE migration_id = '0028_project_plot_scene_stage_agents'",
+      )
+      .run();
+    return;
+  }
+  database.exec(`
+    DROP TABLE narrative_plot_stage_agent_outbox;
+    DROP TABLE narrative_plot_stage_agent_audit_log;
+    DROP TABLE narrative_plot_stage_agent_review_commands;
+    DROP TABLE narrative_plot_stage_agent_adoptions;
+    DROP TABLE narrative_plot_stage_agent_candidates;
+    DROP TABLE narrative_plot_stage_agent_runs;
+    ALTER TABLE narrative_plot_plan_versions DROP COLUMN scene_content_hash;
+    ALTER TABLE narrative_plot_plan_versions DROP COLUMN structure_content_hash;
+    DELETE FROM schema_migrations
+      WHERE migration_id = '0028_project_plot_scene_stage_agents';
   `);
 }
 

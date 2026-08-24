@@ -79,7 +79,9 @@ export function outputFor(
           : stageId === 'storyline'
             ? [...facts.eventVersionIds]
             : stageId === 'plot_structure' || stageId === 'scene_planning'
-              ? [facts.plotPlanVersionId, facts.sceneCount, facts.beatCount]
+              ? stageId === 'plot_structure'
+                ? [facts.plotStructureFingerprint ?? facts.plotPlanVersionId]
+                : [facts.plotSceneFingerprint ?? facts.plotPlanVersionId]
               : [facts.storyBaselineId, facts.plotPlanVersionId, facts.sceneCount, facts.beatCount];
   const refs: StoryWorkflowOutputSnapshot['refs'] = [];
   if (stageId === 'creative_brief') {

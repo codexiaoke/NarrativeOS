@@ -20,6 +20,8 @@ function facts() {
     mode: 'original' as const,
     ontologyReleaseId: 'core:narrative:v1',
     plotPlanVersionId: 'plot-v1',
+    plotSceneFingerprint: 'scene-fingerprint-v1',
+    plotStructureFingerprint: 'structure-fingerprint-v1',
     sceneCount: 2,
     storyBaselineId: 'baseline-v1',
     storyDesignVersionId: 'design-v1',

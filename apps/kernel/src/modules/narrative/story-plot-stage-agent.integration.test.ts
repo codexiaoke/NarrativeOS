@@ -1,0 +1,497 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import {
+  createNarrativeActivateStoryWorkflowStageRequest,
+  createNarrativeAdoptStoryPlotStageAgentCandidateRequest,
+  createNarrativeCompleteStoryWorkflowStageRequest,
+  createNarrativeCreateStoryEntityRequest,
+  createNarrativeGetStoryPlotStageAgentWorkspaceRequest,
+  createNarrativeGetStoryWorkflowRequest,
+  createNarrativeInitializeRequest,
+  createNarrativeRecordStoryEventRequest,
+  createNarrativeStartStoryPlotStageAgentRunRequest,
+  createProjectCreateRequest,
+  type DeliveryClassificationSelection,
+  type PlotPlanDraft,
+} from '@narrativeos/contracts';
+import type {
+  AgentRuntimeExecuteRequest,
+  AgentRuntimeExecuteResponse,
+} from '@narrativeos/contracts/internal';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { createKernelService, type KernelService } from '../../kernel-service';
+import type { AgentRuntimePort } from '../../platform/agent-runtime/agent-runtime-port';
+
+const cleanupPaths: string[] = [];
+const logger = { error: () => undefined, info: () => undefined, warn: () => undefined };
+const delivery: DeliveryClassificationSelection = {
+  aspectRatio: '16:9',
+  contentFormTermId: 'nos.delivery.form.story_video',
+  language: 'zh-CN',
+  primaryPlatform: 'undecided',
+  privacy: 'hybrid',
+  quality: 'standard',
+  rights: 'original',
+  structure: { kind: 'single', targetDurationSeconds: 120 },
+};
+
+afterEach(async () => {
+  for (const target of cleanupPaths.splice(0)) await rm(target, { force: true, recursive: true });
+});
+
+describe('plot and scene planning stage agents', () => {
+  it('publishes reviewed plans and keeps plot completion current after scene-only refinement', async () => {
+    const runtime = new DeferredRuntime();
+    const { projectId, service } = await createService(runtime);
+    const context = await enterPlotStructure(service, projectId);
+    const firstPlan = plan(context);
+
+    await start(service, projectId, 'plot_structure');
+    await vi.waitFor(() => expect(runtime.ready).toBe(true));
+    runtime.complete({
+      plan: firstPlan,
+      rationale: '把事件组织为主线、义务、人物弧、高潮和可细化场景骨架。',
+      stageId: 'plot_structure',
+      summary: '灯塔风暴主线',
+    });
+    const plotCandidate = await waitCandidate(service, projectId, 'plot_structure');
+    const adoptedPlot = await service.handle(
+      createNarrativeAdoptStoryPlotStageAgentCandidateRequest(randomUUID(), {
+        candidateId: plotCandidate,
+        idempotencyKey: randomUUID(),
+        projectId,
+        stageId: 'plot_structure',
+      }),
+    );
+    if (
+      adoptedPlot?.ok !== true ||
+      adoptedPlot.operation !== 'narrative.adoptStoryPlotStageAgentCandidate'
+    ) {
+      throw new Error(`Plot adoption failed: ${JSON.stringify(adoptedPlot)}`);
+    }
+    expect(adoptedPlot.result.plotPlan.version).toBe(1);
+
+    const workflow = await getWorkflow(service, projectId);
+    expect(workflow.stages.find(({ stageId }) => stageId === 'plot_structure')).toMatchObject({
+      isActive: true,
+      readiness: 'ready',
+    });
+    const completed = await service.handle(
+      createNarrativeCompleteStoryWorkflowStageRequest(randomUUID(), {
+        expectedWorkflowVersion: workflow.version,
+        idempotencyKey: randomUUID(),
+        projectId,
+        reason: '确认剧情结构。',
+        stageId: 'plot_structure',
+      }),
+    );
+    if (completed?.ok !== true || completed.operation !== 'narrative.completeStoryDevelopmentStage')
+      throw new Error('Plot completion failed.');
+    const activated = await service.handle(
+      createNarrativeActivateStoryWorkflowStageRequest(randomUUID(), {
+        expectedWorkflowVersion: completed.result.version,
+        idempotencyKey: randomUUID(),
+        projectId,
+        stageId: 'scene_planning',
+      }),
+    );
+    if (activated?.ok !== true) throw new Error('Scene activation failed.');
+
+    await start(service, projectId, 'scene_planning');
+    await vi.waitFor(() => expect(runtime.ready).toBe(true));
+    runtime.complete({
+      plan: {
+        ...firstPlan,
+        beatContracts: [
+          {
+            ...firstPlan.beatContracts[0],
+            action: '林舟在狂风中检查灯芯，并发现燃料被人为污染。',
+            informationChange: '破坏并非意外，而是有人阻止灯塔点亮。',
+          },
+        ],
+        sceneContracts: [
+          {
+            ...firstPlan.sceneContracts[0],
+            hook: '污染燃料留下陌生船队的封蜡。',
+            title: '风暴前的破坏痕迹',
+          },
+        ],
+      },
+      rationale: '细化场景行动和信息变化，不改变结构语义。',
+      stageId: 'scene_planning',
+      summary: '灯塔场景细化',
+    });
+    const sceneCandidate = await waitCandidate(service, projectId, 'scene_planning');
+    const adoptedScene = await service.handle(
+      createNarrativeAdoptStoryPlotStageAgentCandidateRequest(randomUUID(), {
+        candidateId: sceneCandidate,
+        idempotencyKey: randomUUID(),
+        projectId,
+        stageId: 'scene_planning',
+      }),
+    );
+    expect(adoptedScene).toMatchObject({ ok: true, result: { plotPlan: { version: 2 } } });
+    const afterScene = await getWorkflow(service, projectId);
+    expect(afterScene.stages.find(({ stageId }) => stageId === 'plot_structure')?.readiness).toBe(
+      'complete',
+    );
+    expect(afterScene.stages.find(({ stageId }) => stageId === 'scene_planning')?.readiness).toBe(
+      'ready',
+    );
+    await service.close();
+  });
+});
+
+class DeferredRuntime implements AgentRuntimePort {
+  #requestId = '';
+  #resolve: ((response: AgentRuntimeExecuteResponse) => void) | undefined;
+  public cancel(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+  public execute(request: AgentRuntimeExecuteRequest): Promise<AgentRuntimeExecuteResponse> {
+    this.#requestId = request.requestId;
+    return new Promise((resolve) => {
+      this.#resolve = resolve;
+    });
+  }
+  public get ready(): boolean {
+    return this.#resolve !== undefined;
+  }
+  public complete(output: Record<string, unknown>): void {
+    const resolve = this.#resolve;
+    if (resolve === undefined) throw new Error('Runtime not ready.');
+    this.#resolve = undefined;
+    resolve({
+      ok: true,
+      operation: 'agent-runtime.execute',
+      requestId: this.#requestId,
+      result: { output, stopReason: 'completed' },
+    } as AgentRuntimeExecuteResponse);
+  }
+}
+
+async function createService(runtime: AgentRuntimePort) {
+  const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-plot-agent-'));
+  cleanupPaths.push(workspaceRoot);
+  const service = await createKernelService({ agentRuntime: runtime, logger, workspaceRoot });
+  const created = await service.handle(
+    createProjectCreateRequest(randomUUID(), {
+      creationSource: 'blank',
+      deliveryClassification: delivery,
+      idempotencyKey: randomUUID(),
+      name: '剧情 Agent 测试',
+    }),
+  );
+  if (created?.ok !== true || created.operation !== 'project.create')
+    throw new Error('Create failed.');
+  return { projectId: created.result.projectId, service };
+}
+
+async function enterPlotStructure(service: KernelService, projectId: string) {
+  const initialized = await service.handle(
+    createNarrativeInitializeRequest(randomUUID(), {
+      idempotencyKey: randomUUID(),
+      logline: '守塔人必须在风暴前修好最后一盏灯。',
+      mode: 'original',
+      projectId,
+      title: '最后的灯塔',
+    }),
+  );
+  if (initialized?.ok !== true || initialized.operation !== 'narrative.initialize')
+    throw new Error('Initialize failed.');
+  let version = 0;
+  version = await complete(service, projectId, version, 'creative_brief');
+  version = await activate(service, projectId, version, 'story_core');
+  version = await complete(service, projectId, version, 'story_core');
+  version = await activate(service, projectId, version, 'world_building');
+  let baselineId = initialized.result.currentStoryBaseline.storyBaselineId;
+  const character = await service.handle(
+    createNarrativeCreateStoryEntityRequest(randomUUID(), {
+      aliases: [],
+      canonScopeId: initialized.result.currentStoryBaseline.canonScopeId,
+      description: '守塔人。',
+      displayName: '林舟',
+      entityTypeId: 'nos.core.character',
+      expectedStoryBaselineId: baselineId,
+      idempotencyKey: randomUUID(),
+      projectId,
+      reason: '创建主角。',
+    }),
+  );
+  if (
+    character?.ok !== true ||
+    character.operation !== 'narrative.createStoryEntity' ||
+    character.result.changedEntity === null
+  )
+    throw new Error('Character failed.');
+  baselineId = character.result.baseline.storyBaselineId;
+  const location = await service.handle(
+    createNarrativeCreateStoryEntityRequest(randomUUID(), {
+      aliases: [],
+      canonScopeId: initialized.result.currentStoryBaseline.canonScopeId,
+      description: '最后的灯塔。',
+      displayName: '旧灯塔',
+      entityTypeId: 'nos.core.location',
+      expectedStoryBaselineId: baselineId,
+      idempotencyKey: randomUUID(),
+      projectId,
+      reason: '创建地点。',
+    }),
+  );
+  if (
+    location?.ok !== true ||
+    location.operation !== 'narrative.createStoryEntity' ||
+    location.result.changedEntity === null
+  )
+    throw new Error('Location failed.');
+  baselineId = location.result.baseline.storyBaselineId;
+  version = await complete(service, projectId, version, 'world_building');
+  version = await activate(service, projectId, version, 'storyline');
+  const event = await service.handle(
+    createNarrativeRecordStoryEventRequest(randomUUID(), {
+      branchId: initialized.result.currentStoryBaseline.mainBranchId,
+      canonScopeId: initialized.result.currentStoryBaseline.canonScopeId,
+      discourseRange: { endOrdinal: 2, startOrdinal: 1 },
+      eventType: 'action',
+      evidence: [{ kind: 'author_decision', note: '故事开端。' }],
+      expectedStoryBaselineId: baselineId,
+      idempotencyKey: randomUUID(),
+      locationEntityId: location.result.changedEntity.storyEntityId,
+      participants: [
+        { role: 'actor', storyEntityId: character.result.changedEntity.storyEntityId },
+      ],
+      projectId,
+      realityFrameId: initialized.result.currentStoryBaseline.mainRealityFrameId,
+      reason: '记录故事事件。',
+      title: '风暴前检查灯塔',
+      worldRange: { endOrdinal: 2, startOrdinal: 1 },
+    }),
+  );
+  if (
+    event?.ok !== true ||
+    event.operation !== 'narrative.recordStoryEvent' ||
+    event.result.changedEvent === null
+  )
+    throw new Error('Event failed.');
+  version = await complete(service, projectId, version, 'storyline');
+  await activate(service, projectId, version, 'plot_structure');
+  return {
+    characterId: character.result.changedEntity.storyEntityId,
+    eventId: event.result.changedEvent.storyEventId,
+    locationId: location.result.changedEntity.storyEntityId,
+  };
+}
+
+function plan(ids: { characterId: string; eventId: string; locationId: string }): PlotPlanDraft {
+  const thread = randomUUID(),
+    obligation = randomUUID(),
+    arc = randomUUID(),
+    scene = randomUUID(),
+    beat = randomUUID();
+  return {
+    arcContracts: [
+      {
+        arcContractId: arc,
+        cost: '失去归航机会。',
+        criticalChoice: '留下点灯。',
+        desire: '平安归航。',
+        endState: '主动承担守护责任。',
+        forbiddenStoryEventIds: [],
+        need: '接受责任。',
+        obstacle: '风暴与破坏者。',
+        obligationIds: [obligation],
+        requiredStoryEventIds: [ids.eventId],
+        startState: '只想离开。',
+        subject: { characterId: ids.characterId, kind: 'character' },
+        themeRelation: '守护意味着承担代价。',
+        turningPoints: ['发现灯塔被破坏。'],
+      },
+    ],
+    beatContracts: [
+      {
+        action: '林舟检查灯芯。',
+        beatContractId: beat,
+        goal: '修复灯塔。',
+        informationChange: '发现燃料不足。',
+        nextBeatContractId: null,
+        order: 0,
+        previousBeatContractId: null,
+        reaction: '决定留下。',
+        referencedStoryEventIds: [ids.eventId],
+        sceneContractId: scene,
+        stateDeltaRequirements: [],
+      },
+    ],
+    climaxContract: {
+      activeChoice: '留下点亮灯塔。',
+      aftermath: '船队获救。',
+      allowedUnresolvedObligationIds: [],
+      climaxContractId: randomUUID(),
+      cost: '错过归航船。',
+      failureRisk: '船队触礁。',
+      finalCharacterState: '成为真正守塔人。',
+      irreversibleStateDeltaRequirements: [
+        {
+          fromState: 'advanced',
+          kind: 'obligation_transition_required',
+          obligationId: obligation,
+          toState: 'fulfilled',
+        },
+      ],
+      mustResolveObligationIds: [obligation],
+      opposingForce: '风暴。',
+      predecessorStoryEventIds: [ids.eventId],
+      primaryPlotThreadId: thread,
+      protagonistCharacterId: ids.characterId,
+      requiredSetupObligationIds: [obligation],
+      themeQuestion: '责任是否值得牺牲？',
+    },
+    dramaticObligations: [
+      {
+        actualPayoffSceneContractId: null,
+        authorReason: null,
+        dramaticObligationId: obligation,
+        expectedPayoff: '灯塔最终被点亮。',
+        importance: 5,
+        kind: 'promise',
+        lifecycleState: 'opened',
+        payoffDiscourseRange: { endOrdinal: 20, startOrdinal: 10 },
+        plotThreadId: thread,
+        setupSceneContractId: scene,
+        title: '点亮灯塔',
+      },
+    ],
+    plotThreads: [
+      {
+        arcContractIds: [arc],
+        conflict: '归航愿望与守护责任冲突。',
+        endSceneContractId: scene,
+        endingRequirement: '灯塔点亮且主角承担代价。',
+        goal: '在风暴前点亮灯塔。',
+        kind: 'primary',
+        participantCharacterIds: [ids.characterId],
+        phase: 'setup',
+        plotThreadId: thread,
+        startSceneContractId: scene,
+        title: '风暴守望',
+      },
+    ],
+    sceneContracts: [
+      {
+        advancesObligationIds: [obligation],
+        closesObligationIds: [],
+        disclosureContract: { allowedReveals: [], mustNotRevealPropositionIds: [] },
+        discourseRange: { endOrdinal: 2, startOrdinal: 1 },
+        exitState: '林舟决定留下。',
+        forbiddenStoryEventIds: [],
+        goal: '检查灯塔。',
+        hook: '燃料不足。',
+        locationStoryEntityId: ids.locationId,
+        nextPreconditions: ['寻找燃料。'],
+        obstacle: '风暴逼近。',
+        plotThreadIds: [thread],
+        povCharacterId: ids.characterId,
+        preconditions: ['风暴将至。'],
+        presentCharacterIds: [ids.characterId],
+        productionNotes: '',
+        realizationConstraints: [],
+        requiredActions: ['检查灯芯。'],
+        requiredChoices: ['是否留下。'],
+        requiredStoryEventIds: [ids.eventId],
+        sceneContractId: scene,
+        stateDeltaRequirements: [],
+        title: '风暴前的灯塔',
+        turn: '发现人为破坏。',
+        worldRange: { endOrdinal: 2, startOrdinal: 1 },
+      },
+    ],
+    themeStatement: '守护意味着主动承担失去。',
+  };
+}
+
+async function start(
+  service: KernelService,
+  projectId: string,
+  stageId: 'plot_structure' | 'scene_planning',
+) {
+  const response = await service.handle(
+    createNarrativeStartStoryPlotStageAgentRunRequest(randomUUID(), {
+      idempotencyKey: randomUUID(),
+      instruction: '生成当前阶段候选。',
+      projectId,
+      provider: {
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        modelId: 'local',
+        providerId: 'loopback_openai',
+      },
+      stageId,
+    }),
+  );
+  if (response?.ok !== true) throw new Error(`Start failed: ${JSON.stringify(response)}`);
+}
+async function waitCandidate(
+  service: KernelService,
+  projectId: string,
+  stageId: 'plot_structure' | 'scene_planning',
+) {
+  let id: string | undefined;
+  await vi.waitFor(async () => {
+    const response = await service.handle(
+      createNarrativeGetStoryPlotStageAgentWorkspaceRequest(randomUUID(), { projectId, stageId }),
+    );
+    if (response?.ok === true && response.operation === 'narrative.getStoryPlotStageAgentWorkspace')
+      id = response.result.latestCandidate?.candidateId;
+    expect(id).toBeDefined();
+  });
+  if (id === undefined) throw new Error('Candidate missing.');
+  return id;
+}
+async function getWorkflow(service: KernelService, projectId: string) {
+  const response = await service.handle(
+    createNarrativeGetStoryWorkflowRequest(randomUUID(), projectId),
+  );
+  if (response?.ok !== true || response.operation !== 'narrative.getStoryDevelopmentWorkflow')
+    throw new Error('Workflow failed.');
+  return response.result;
+}
+async function complete(
+  service: KernelService,
+  projectId: string,
+  version: number,
+  stageId: 'creative_brief' | 'story_core' | 'world_building' | 'storyline',
+) {
+  const response = await service.handle(
+    createNarrativeCompleteStoryWorkflowStageRequest(randomUUID(), {
+      expectedWorkflowVersion: version,
+      idempotencyKey: randomUUID(),
+      projectId,
+      reason: '测试确认。',
+      stageId,
+    }),
+  );
+  if (response?.ok !== true || response.operation !== 'narrative.completeStoryDevelopmentStage')
+    throw new Error(`Complete failed: ${JSON.stringify(response)}`);
+  return response.result.version;
+}
+async function activate(
+  service: KernelService,
+  projectId: string,
+  version: number,
+  stageId: 'story_core' | 'world_building' | 'storyline' | 'plot_structure' | 'scene_planning',
+) {
+  const response = await service.handle(
+    createNarrativeActivateStoryWorkflowStageRequest(randomUUID(), {
+      expectedWorkflowVersion: version,
+      idempotencyKey: randomUUID(),
+      projectId,
+      stageId,
+    }),
+  );
+  if (response?.ok !== true || response.operation !== 'narrative.activateStoryDevelopmentStage')
+    throw new Error(`Activate failed: ${JSON.stringify(response)}`);
+  return response.result.version;
+}

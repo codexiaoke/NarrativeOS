@@ -43,6 +43,8 @@ export interface StoryWorkflowFacts {
   readonly mode: 'adaptation' | 'original' | null;
   readonly ontologyReleaseId: string | null;
   readonly plotPlanVersionId: string | null;
+  readonly plotSceneFingerprint: string | null;
+  readonly plotStructureFingerprint: string | null;
   readonly sceneCount: number;
   readonly storyBaselineId: string | null;
   readonly storyDesignVersionId: string | null;
@@ -261,6 +263,8 @@ export class SqliteStoryWorkflowRepository {
         mode: null,
         ontologyReleaseId: null,
         plotPlanVersionId: null,
+        plotSceneFingerprint: null,
+        plotStructureFingerprint: null,
         sceneCount: 0,
         storyBaselineId: null,
         storyDesignVersionId: null,
@@ -297,11 +301,16 @@ export class SqliteStoryWorkflowRepository {
     const plot = this.database
       .prepare(
         `SELECT plan.current_plot_plan_version_id AS plotPlanVersionId,
+          version.scene_content_hash AS plotSceneFingerprint,
+          version.structure_content_hash AS plotStructureFingerprint,
           (SELECT COUNT(*) FROM narrative_scene_contracts scene
             WHERE scene.plot_plan_version_id = plan.current_plot_plan_version_id) AS sceneCount,
           (SELECT COUNT(*) FROM narrative_beat_contracts beat
             WHERE beat.plot_plan_version_id = plan.current_plot_plan_version_id) AS beatCount
-        FROM narrative_plot_plans plan WHERE plan.narrative_project_id = (
+        FROM narrative_plot_plans plan
+        LEFT JOIN narrative_plot_plan_versions version
+          ON version.plot_plan_version_id = plan.current_plot_plan_version_id
+        WHERE plan.narrative_project_id = (
           SELECT narrative_project_id FROM narrative_projects WHERE project_id = ?
         )`,
       )
@@ -309,6 +318,8 @@ export class SqliteStoryWorkflowRepository {
       | {
           readonly beatCount: number;
           readonly plotPlanVersionId: string | null;
+          readonly plotSceneFingerprint: string | null;
+          readonly plotStructureFingerprint: string | null;
           readonly sceneCount: number;
         }
       | undefined;
@@ -328,6 +339,8 @@ export class SqliteStoryWorkflowRepository {
       mode: narrative.mode,
       ontologyReleaseId: narrative.ontologyReleaseId,
       plotPlanVersionId: plot?.plotPlanVersionId ?? null,
+      plotSceneFingerprint: plot?.plotSceneFingerprint ?? null,
+      plotStructureFingerprint: plot?.plotStructureFingerprint ?? null,
       sceneCount: plot?.sceneCount ?? 0,
       storyBaselineId: narrative.storyBaselineId,
       storyDesignVersionId: narrative.storyDesignVersionId,

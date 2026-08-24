@@ -1,0 +1,403 @@
+import { createHash, randomUUID } from 'node:crypto';
+
+import {
+  DEEPSEEK_CREDENTIAL_REF,
+  plotPlanDraftSchema,
+  storyPlotStageProposalSchema,
+  type ExecutableStoryPlotStageId,
+  type NarrativeAdoptStoryPlotStageAgentCandidateRequest,
+  type NarrativeCancelStoryPlotStageAgentRunRequest,
+  type NarrativeRejectStoryPlotStageAgentCandidateRequest,
+  type NarrativeStartStoryPlotStageAgentRunRequest,
+  type StoryPlotStageAgentAdoptionResult,
+  type StoryPlotStageAgentWorkspace,
+} from '@narrativeos/contracts';
+import {
+  AGENT_RUNTIME_EXECUTE_OPERATION,
+  agentRuntimeExecuteRequestSchema,
+} from '@narrativeos/contracts/internal';
+import type { Logger } from '@narrativeos/diagnostics';
+import { z } from 'zod';
+
+import type { AgentRuntimePort } from '../../../platform/agent-runtime/agent-runtime-port';
+import type { NarrativePlotService } from '../application/narrative-plot-service';
+import type { NarrativeService } from '../application/narrative-service';
+import type { ProjectScopeResolver } from '../application/ports';
+import type { TemporalNarrativeGraphService } from '../application/temporal-graph-service';
+import { NarrativeError } from '../domain/narrative';
+import { plotPlanStageFingerprints } from '../domain/plot-plan-stage-fingerprint';
+import type { StoryWorkflowService } from '../workflow/story-workflow-service';
+import {
+  SqlitePlotStageAgentRepository,
+  type PlotStageAdoptionRecord,
+  type PlotStageCandidateRecord,
+} from './sqlite-plot-stage-agent-repository';
+
+const TOOL_POLICY_VERSION = 'nos.tool-policy.story-plot-stage:v1';
+const OUTPUT_CONTRACT_VERSION = 'nos.output.story-plot-stage:v1';
+const presets = {
+  plot_structure: {
+    agent: 'nos.agent.plot-architect:v1',
+    prompt: 'nos.prompt.plot-architect:v1',
+  },
+  scene_planning: {
+    agent: 'nos.agent.scene-planner:v1',
+    prompt: 'nos.prompt.scene-planner:v1',
+  },
+} as const;
+
+export class StoryPlotStageAgentService {
+  readonly #reconciled = new Set<string>();
+  readonly #tasks = new Map<string, Promise<void>>();
+
+  public constructor(
+    private readonly options: {
+      readonly logger: Logger;
+      readonly narrative: NarrativeService;
+      readonly plots: NarrativePlotService;
+      readonly projectPolicy: {
+        openProject(projectId: string): Promise<{
+          readonly deliveryClassification: {
+            readonly privacy: 'cloud-allowed' | 'hybrid' | 'local-only';
+          };
+        }>;
+      };
+      readonly projectScopes: ProjectScopeResolver;
+      readonly runtime: AgentRuntimePort;
+      readonly workflows: StoryWorkflowService;
+      readonly worldState: TemporalNarrativeGraphService;
+    },
+  ) {}
+
+  public async start(
+    input: NarrativeStartStoryPlotStageAgentRunRequest['payload'],
+  ): Promise<StoryPlotStageAgentWorkspace> {
+    await this.options.workflows.assertAgentStage(input.projectId, input.stageId);
+    await this.#reconcile(input.projectId);
+    const overview = await this.options.narrative.getOverview(input.projectId);
+    if (overview === null)
+      throw new NarrativeError('DEPENDENCY_ERROR', 'Narrative is not initialized.');
+    if (input.provider.providerId === 'deepseek') {
+      const project = await this.options.projectPolicy.openProject(input.projectId);
+      if (project.deliveryClassification.privacy === 'local-only')
+        throw new NarrativeError('DEPENDENCY_ERROR', 'Project does not allow cloud Providers.');
+    }
+    const baseline = overview.currentStoryBaseline;
+    const [ontology, plot, world] = await Promise.all([
+      this.options.narrative.getOntology(input.projectId),
+      this.options.plots.get({ plotPlanVersionId: null, projectId: input.projectId }),
+      this.options.worldState.getWorldState({
+        branchId: baseline.mainBranchId,
+        canonScopeId: baseline.canonScopeId,
+        entityIds: [],
+        projectId: input.projectId,
+        realityFrameId: baseline.mainRealityFrameId,
+        reviewScope: 'accepted',
+        storyBaselineId: baseline.storyBaselineId,
+        worldOrdinal: 2_147_483_647,
+      }),
+    ]);
+    if (input.stageId === 'scene_planning' && plot.currentVersion === null)
+      throw new NarrativeError('DEPENDENCY_ERROR', 'Scene planning requires a current Plot Plan.');
+    const intentHash = hash(
+      JSON.stringify({
+        baselineId: baseline.storyBaselineId,
+        instruction: input.instruction,
+        plotPlanVersionId: plot.currentVersion?.plotPlanVersionId ?? null,
+        provider: input.provider,
+        stageId: input.stageId,
+      }),
+    );
+    const replay = await this.#repo(input.projectId, (repository) =>
+      repository.replayStart(input.stageId, input.idempotencyKey, intentHash),
+    );
+    if (replay !== undefined) return replay;
+    const context = JSON.stringify({ ontology, overview, plot, world });
+    const systemPrompt = systemPromptFor(input.stageId);
+    const userPrompt = `${input.instruction}\n\n锁定上下文：\n${context}`;
+    const preset = presets[input.stageId];
+    const runId = randomUUID();
+    await this.#repo(input.projectId, (repository) =>
+      repository.prepareRun({
+        agentPresetVersionId: preset.agent,
+        basePlotPlanVersionId: plot.currentVersion?.plotPlanVersionId ?? null,
+        baseStoryBaselineId: baseline.storyBaselineId,
+        contextHash: hash(context),
+        contextJson: context,
+        contextSnapshotId: randomUUID(),
+        credentialRef:
+          input.provider.providerId === 'deepseek' ? input.provider.credentialRef : null,
+        createdAt: new Date().toISOString(),
+        dataOutboundApproved: input.provider.providerId === 'deepseek',
+        idempotencyKey: input.idempotencyKey,
+        intentHash,
+        modelId: input.provider.modelId,
+        outputContractVersionId: OUTPUT_CONTRACT_VERSION,
+        promptHash: hash(`${systemPrompt}\n${userPrompt}`),
+        promptTemplateVersionId: preset.prompt,
+        providerBaseUrl: input.provider.baseUrl,
+        providerId: input.provider.providerId,
+        runId,
+        stageId: input.stageId,
+        systemPrompt,
+        toolPolicyVersionId: TOOL_POLICY_VERSION,
+        userPrompt,
+      }),
+    );
+    const task = this.#execute(input.projectId, runId).finally(() => this.#tasks.delete(runId));
+    this.#tasks.set(runId, task);
+    return this.getWorkspace(input.projectId, input.stageId);
+  }
+
+  public async getWorkspace(
+    projectId: string,
+    stageId: ExecutableStoryPlotStageId,
+  ): Promise<StoryPlotStageAgentWorkspace> {
+    await this.#reconcile(projectId);
+    return this.#repo(projectId, (repository) => repository.getWorkspace(stageId));
+  }
+
+  public async cancel(
+    input: NarrativeCancelStoryPlotStageAgentRunRequest['payload'],
+  ): Promise<StoryPlotStageAgentWorkspace> {
+    const changed = await this.#repo(input.projectId, (repository) =>
+      repository.cancelRun(input.runId, new Date().toISOString()),
+    );
+    if (!changed) throw new NarrativeError('CONFLICT', 'Plot Stage Agent run is not active.');
+    await this.options.runtime.cancel(input.runId);
+    return this.getWorkspace(input.projectId, input.stageId);
+  }
+
+  public async reject(
+    input: NarrativeRejectStoryPlotStageAgentCandidateRequest['payload'],
+  ): Promise<StoryPlotStageAgentWorkspace> {
+    await this.#repo(input.projectId, (repository) =>
+      repository.reject({
+        auditId: randomUUID(),
+        candidateId: input.candidateId,
+        eventId: randomUUID(),
+        idempotencyKey: input.idempotencyKey,
+        occurredAt: new Date().toISOString(),
+        stageId: input.stageId,
+      }),
+    );
+    return this.getWorkspace(input.projectId, input.stageId);
+  }
+
+  public async adopt(
+    input: NarrativeAdoptStoryPlotStageAgentCandidateRequest['payload'],
+  ): Promise<StoryPlotStageAgentAdoptionResult> {
+    await this.options.workflows.assertAgentStage(input.projectId, input.stageId);
+    const replay = await this.#repo(input.projectId, (repository) =>
+      repository.replayAdoption(input.candidateId, input.idempotencyKey),
+    );
+    const overview = await this.options.narrative.getOverview(input.projectId);
+    if (overview === null)
+      throw new NarrativeError('DEPENDENCY_ERROR', 'Narrative is not initialized.');
+    const current = await this.options.plots.get({
+      plotPlanVersionId: null,
+      projectId: input.projectId,
+    });
+    const candidate = await this.#repo(input.projectId, (repository) =>
+      repository.getCandidate(input.candidateId, input.stageId),
+    );
+    if (
+      replay === undefined &&
+      (candidate.baseStoryBaselineId !== overview.currentStoryBaseline.storyBaselineId ||
+        candidate.basePlotPlanVersionId !== (current.currentVersion?.plotPlanVersionId ?? null))
+    ) {
+      throw new NarrativeError('CONFLICT', 'Plot Stage candidate is stale.');
+    }
+    if (
+      input.stageId === 'scene_planning' &&
+      current.currentVersion !== null &&
+      plotPlanStageFingerprints(candidate.content.plan).structure !==
+        plotPlanStageFingerprints(current.currentVersion).structure
+    ) {
+      throw new NarrativeError(
+        'VALIDATION_ERROR',
+        'Scene planning candidate changed locked plot structure.',
+      );
+    }
+    let adoption =
+      replay ??
+      (await this.#repo(input.projectId, (repository) =>
+        repository.beginAdoption({
+          adoptionId: randomUUID(),
+          candidate,
+          commandIdempotencyKey: randomUUID(),
+          createdAt: new Date().toISOString(),
+          idempotencyKey: input.idempotencyKey,
+        }),
+      ));
+    let plotPlan =
+      adoption.resultPlotPlanVersionId === null
+        ? null
+        : (
+            await this.options.plots.get({
+              plotPlanVersionId: adoption.resultPlotPlanVersionId,
+              projectId: input.projectId,
+            })
+          ).currentVersion;
+    if (plotPlan === null) {
+      const published = await this.#publish(input.projectId, overview, candidate, adoption);
+      plotPlan = published;
+      await this.#repo(input.projectId, (repository) =>
+        repository.completeAdoption({
+          auditId: randomUUID(),
+          candidateId: candidate.candidateId,
+          completedAt: new Date().toISOString(),
+          eventId: randomUUID(),
+          plotPlanVersionId: published.plotPlanVersionId,
+          stageId: candidate.stageId,
+        }),
+      );
+      adoption = await this.#repo(input.projectId, (repository) =>
+        repository.replayAdoption(input.candidateId, input.idempotencyKey),
+      ).then((value) => {
+        if (value === undefined)
+          throw new NarrativeError('INTERNAL_ERROR', 'Adoption disappeared.');
+        return value;
+      });
+    }
+    if (adoption.status !== 'completed')
+      throw new NarrativeError('INTERNAL_ERROR', 'Plot adoption did not complete.');
+    return { plotPlan, workspace: await this.getWorkspace(input.projectId, input.stageId) };
+  }
+
+  public async close(): Promise<void> {
+    for (const runId of this.#tasks.keys()) await this.options.runtime.cancel(runId);
+    await Promise.allSettled(this.#tasks.values());
+  }
+
+  async #execute(projectId: string, runId: string): Promise<void> {
+    try {
+      const execution = await this.#repo(projectId, (repository) =>
+        repository.startExecution(runId),
+      );
+      const response = await this.options.runtime.execute(
+        agentRuntimeExecuteRequestSchema.parse({
+          operation: AGENT_RUNTIME_EXECUTE_OPERATION,
+          payload: {
+            model: {
+              authentication:
+                execution.providerId === 'deepseek'
+                  ? {
+                      credentialRef: requireCredential(execution.credentialRef),
+                      kind: 'credential_ref',
+                    }
+                  : { kind: 'none' },
+              baseUrl: execution.providerBaseUrl,
+              id: execution.modelId,
+              providerId: execution.providerId,
+            },
+            outputTool: {
+              description: 'Submit one complete reviewable PlotPlan proposal.',
+              label: '提交剧情计划候选',
+              name: 'submit_story_plot_stage_proposal',
+              parameters: z.toJSONSchema(storyPlotStageProposalSchema),
+            },
+            runId,
+            systemPrompt: execution.systemPrompt,
+            userPrompt: execution.userPrompt,
+          },
+          requestId: randomUUID(),
+        }),
+      );
+      if (!response.ok) throw new AgentFailure(response.error.code);
+      if (response.result.stopReason === 'aborted') return;
+      const content = storyPlotStageProposalSchema.parse(response.result.output);
+      if (content.stageId !== execution.stageId)
+        throw new NarrativeError('VALIDATION_ERROR', 'Proposal stage does not match run stage.');
+      plotPlanDraftSchema.parse(content.plan);
+      await this.#repo(projectId, (repository) =>
+        repository.completeRun({
+          auditId: randomUUID(),
+          candidateId: randomUUID(),
+          completedAt: new Date().toISOString(),
+          content,
+          eventId: randomUUID(),
+          runId,
+        }),
+      );
+    } catch (error) {
+      await this.#repo(projectId, (repository) =>
+        repository.failRun(
+          runId,
+          error instanceof AgentFailure ? error.code : 'AGENT_RUN_FAILED',
+          new Date().toISOString(),
+        ),
+      ).catch(() => undefined);
+      this.options.logger.error('narrative.story-plot-stage-agent-run-failed', {
+        projectId,
+        runId,
+      });
+    }
+  }
+
+  #publish(
+    projectId: string,
+    overview: NonNullable<Awaited<ReturnType<NarrativeService['getOverview']>>>,
+    candidate: PlotStageCandidateRecord,
+    adoption: PlotStageAdoptionRecord,
+  ) {
+    const baseline = overview.currentStoryBaseline;
+    return this.options.plots.publish({
+      branchId: baseline.mainBranchId,
+      canonScopeId: baseline.canonScopeId,
+      expectedCurrentPlotPlanVersionId: candidate.basePlotPlanVersionId,
+      idempotencyKey: adoption.commandIdempotencyKey,
+      plan: candidate.content.plan,
+      projectId,
+      realityFrameId: baseline.mainRealityFrameId,
+      reason: `采用${candidate.stageId === 'plot_structure' ? '剧情结构' : '场景规划'}候选：${candidate.content.summary}`,
+      storyBaselineId: baseline.storyBaselineId,
+    });
+  }
+
+  async #reconcile(projectId: string): Promise<void> {
+    if (this.#reconciled.has(projectId)) return;
+    await this.#repo(projectId, (repository) =>
+      repository.interruptActiveRuns(new Date().toISOString()),
+    );
+    this.#reconciled.add(projectId);
+  }
+
+  async #repo<T>(
+    projectId: string,
+    action: (repository: SqlitePlotStageAgentRepository) => T | Promise<T>,
+  ): Promise<T> {
+    const scope = await this.options.projectScopes.resolveProjectScope(projectId);
+    const repository = await SqlitePlotStageAgentRepository.open(scope);
+    try {
+      return await action(repository);
+    } finally {
+      await repository.close();
+    }
+  }
+}
+
+function systemPromptFor(stageId: ExecutableStoryPlotStageId): string {
+  const rule =
+    stageId === 'plot_structure'
+      ? '建立主题、唯一主线、义务、人物弧与高潮；为完整契约提供可继续细化的 Scene/Beat 骨架。'
+      : '只细化 SceneContract 与 BeatContract；必须原样保留主题、PlotThread、Obligation、Arc 与 Climax 的语义字段。';
+  return `你是 NarrativeOS 的${stageId === 'plot_structure' ? '剧情结构' : '场景规划'} Agent。${rule}
+只能使用锁定 Target Canon、Ontology、Story Graph 和现有 PlotPlan；不得发明不存在的 UUID。
+必须调用 submit_story_plot_stage_proposal 提交完整 PlotPlanDraft。输出只是候选，不得声称已采用、已完成阶段或已写入 Story Bible。`;
+}
+
+function hash(value: string): string {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+function requireCredential(value: string | null): string {
+  if (value !== DEEPSEEK_CREDENTIAL_REF) throw new AgentFailure('CREDENTIAL_REF_MISSING');
+  return value;
+}
+
+class AgentFailure extends Error {
+  public constructor(public readonly code: string) {
+    super('Plot Stage Agent execution failed.');
+  }
+}

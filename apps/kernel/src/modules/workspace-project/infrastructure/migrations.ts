@@ -26,6 +26,7 @@ import { STORY_ARCHITECT_AGENT_MIGRATION_SQL } from './story-agent-migration';
 import { DEEPSEEK_PROVIDER_MIGRATION_SQL } from './deepseek-provider-migration';
 import { STORY_DEVELOPMENT_WORKFLOW_MIGRATION_SQL } from './story-development-workflow-migration';
 import { WORLD_STORYLINE_STAGE_AGENT_MIGRATION_SQL } from './world-storyline-stage-agent-migration';
+import { PLOT_SCENE_STAGE_AGENT_MIGRATION_SQL } from './plot-scene-stage-agent-migration';
 
 interface SqlMigration {
   readonly id: string;
@@ -1223,6 +1224,10 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0027_project_world_storyline_stage_agents',
     sql: WORLD_STORYLINE_STAGE_AGENT_MIGRATION_SQL,
   },
+  {
+    id: '0028_project_plot_scene_stage_agents',
+    sql: PLOT_SCENE_STAGE_AGENT_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -1261,6 +1266,7 @@ export const PROJECT_STORY_DEVELOPMENT_WORKFLOW_MIGRATION_ID =
   '0026_project_story_development_workflow';
 export const PROJECT_WORLD_STORYLINE_STAGE_AGENT_MIGRATION_ID =
   '0027_project_world_storyline_stage_agents';
+export const PROJECT_PLOT_SCENE_STAGE_AGENT_MIGRATION_ID = '0028_project_plot_scene_stage_agents';
 
 export function migrateWorkspaceDatabase(database: Database.Database): void {
   applyMigrations(database, WORKSPACE_MIGRATIONS);

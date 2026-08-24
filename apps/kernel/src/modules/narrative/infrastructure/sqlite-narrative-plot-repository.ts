@@ -25,6 +25,7 @@ import type { PlotPlanMutationIds } from '../application/narrative-plot-service'
 import type { ProjectScope } from '../application/ports';
 import { NarrativeError, narrativeIntentFingerprint } from '../domain/narrative';
 import { analyzePlotPlan, plotPlanContentHash, validatePlotPlanDraft } from '../domain/plot-plan';
+import { plotPlanStageFingerprints } from '../domain/plot-plan-stage-fingerprint';
 
 interface PlotContextRow {
   readonly canonScopeId: string;
@@ -228,13 +229,15 @@ export class SqliteNarrativePlotRepository {
     version: number,
     contentHash: string,
   ): void {
+    const stageFingerprints = plotPlanStageFingerprints(input.plan);
     this.#database
       .prepare(
         `INSERT INTO narrative_plot_plan_versions (
           plot_plan_version_id, plot_plan_id, version, project_id, canon_scope_id,
           story_baseline_id, branch_id, reality_frame_id, ontology_release_id,
-          theme_statement, reason, content_hash, review_status, created_by, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'core:narrative:v1', ?, ?, ?, 'accepted', 'user', ?)`,
+          theme_statement, reason, content_hash, structure_content_hash, scene_content_hash,
+          review_status, created_by, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'core:narrative:v1', ?, ?, ?, ?, ?, 'accepted', 'user', ?)`,
       )
       .run(
         ids.plotPlanVersionId,
@@ -248,6 +251,8 @@ export class SqliteNarrativePlotRepository {
         input.plan.themeStatement,
         input.reason,
         contentHash,
+        stageFingerprints.structure,
+        stageFingerprints.scene,
         ids.occurredAt,
       );
   }
