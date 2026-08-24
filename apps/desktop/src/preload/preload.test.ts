@@ -1,6 +1,7 @@
 import {
   AI_PROVIDER_GET_CATALOG_CHANNEL,
   AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_CHANNEL,
+  AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_CHANNEL,
   ARTIFACT_IMPORT_CHANNEL,
   ARTIFACT_LIST_CHANNEL,
   ARTIFACT_RESTORE_CHANNEL,
@@ -453,11 +454,23 @@ describe('NarrativeOS preload project bridge', () => {
       if (channel === AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_CHANNEL) {
         return successResponse('aiProvider.saveDeepSeekCredential', catalog);
       }
+      if (channel === AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_CHANNEL) {
+        return successResponse('aiProvider.testDeepSeekConnection', {
+          checkedAt: '2026-08-25T00:00:00.000Z',
+          endpoint: 'https://api.deepseek.com/models',
+          providerId: 'deepseek',
+          status: 'ready',
+        });
+      }
       throw new Error('Unexpected channel');
     });
 
     await expect(bridge.aiProviders.getCatalog()).resolves.toEqual(catalog);
     await expect(bridge.aiProviders.saveDeepSeekCredential(secret)).resolves.toEqual(catalog);
+    await expect(bridge.aiProviders.testDeepSeekConnection()).resolves.toMatchObject({
+      providerId: 'deepseek',
+      status: 'ready',
+    });
     expect(electron.invoke).toHaveBeenCalledWith(AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_CHANNEL, {
       apiKey: secret,
     });
@@ -465,6 +478,7 @@ describe('NarrativeOS preload project bridge', () => {
       'deleteDeepSeekCredential',
       'getCatalog',
       'saveDeepSeekCredential',
+      'testDeepSeekConnection',
     ]);
     expect(JSON.stringify(bridge.aiProviders)).not.toContain(secret);
   });

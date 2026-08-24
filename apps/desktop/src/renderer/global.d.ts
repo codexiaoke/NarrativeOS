@@ -1,5 +1,6 @@
 import type {
   AiProviderCatalog,
+  DeepSeekConnectionTestResult,
   ArtifactListState,
   ArtifactRecord,
   AudienceDisclosureSnapshot,
@@ -127,6 +128,7 @@ declare global {
         deleteDeepSeekCredential(): Promise<AiProviderCatalog>;
         getCatalog(): Promise<AiProviderCatalog>;
         saveDeepSeekCredential(apiKey: string): Promise<AiProviderCatalog>;
+        testDeepSeekConnection(): Promise<DeepSeekConnectionTestResult>;
       };
       readonly artifacts: {
         import(

@@ -2,6 +2,7 @@ import {
   AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_CHANNEL,
   AI_PROVIDER_GET_CATALOG_CHANNEL,
   AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_CHANNEL,
+  AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_CHANNEL,
   DEEPSEEK_API_BASE_URL,
   DEEPSEEK_CREDENTIAL_REF,
 } from '@narrativeos/contracts';
@@ -102,6 +103,45 @@ describe('AI Provider IPC', () => {
 
     expect(electron.handlers.has(AI_PROVIDER_GET_CATALOG_CHANNEL)).toBe(true);
     expect(electron.handlers.has(AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_CHANNEL)).toBe(true);
+    expect(electron.handlers.has(AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_CHANNEL)).toBe(true);
+  });
+
+  it('returns a redacted connectivity result and stable authentication failure', async () => {
+    const secret = 'sk-private-test-value';
+    const providerFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(new Response('private body', { status: 401 }));
+    registerAiProviderIpc(
+      new AiProviderService(
+        {
+          deleteDeepSeekCredential: vi.fn(),
+          getDeepSeekStatus: vi.fn(),
+          resolve: vi.fn(async () => secret),
+          saveDeepSeekCredential: vi.fn(),
+        },
+        providerFetch,
+      ),
+    );
+
+    const handler = getHandler(AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_CHANNEL);
+    const success = await handler(undefined, {});
+    const failure = await handler(undefined, {});
+
+    expect(success).toMatchObject({
+      ok: true,
+      result: { providerId: 'deepseek', status: 'ready' },
+    });
+    expect(failure).toMatchObject({
+      error: {
+        code: 'DEPENDENCY_ERROR',
+        details: { reason: 'authentication_rejected' },
+        retryable: false,
+      },
+      ok: false,
+    });
+    expect(JSON.stringify([success, failure])).not.toContain(secret);
+    expect(JSON.stringify([success, failure])).not.toContain('private body');
   });
 });
 

@@ -195,7 +195,7 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `narrative.cancelStoryAgentRun` Command：取消活动执行并保留状态历史，不修改正式故事；
 - `narrative.adoptStoryAgentCandidate` Command：显式采用待评审候选并创建新的 StoryDesignVersion 与 StoryBaseline；
 - `narrative.rejectStoryAgentCandidate` Command：显式拒绝候选并保留可追溯记录；
-- Main `aiProvider.getCatalog/saveDeepSeekCredential/deleteDeepSeekCredential` 具名能力：只返回固定 Provider Catalog 和配置状态，保存操作单向接收 Key，任何响应都不回显密钥；
+- Main `aiProvider.getCatalog/saveDeepSeekCredential/deleteDeepSeekCredential/testDeepSeekConnection` 具名能力：只返回固定 Provider Catalog、配置状态或脱敏连通性结果；保存操作单向接收 Key，连通性检查只访问固定官方 `/models`，不发送项目或 Prompt 内容，任何响应都不回显密钥和 Provider 原始 Body；
 - `creativeClassification.getSnapshot` Query：组合正式 Delivery Version、Narrative 分类，以及 Production 返回的 Visual 未配置或当前正式版本状态。
 
 同一幂等键重放相同意图返回当前稳定 Overview，不重复正式记录或事件；复用该键提交不同意图返回 `CONFLICT`。

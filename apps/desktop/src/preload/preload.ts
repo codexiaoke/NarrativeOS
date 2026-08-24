@@ -4,6 +4,7 @@ import {
   AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_CHANNEL,
   AI_PROVIDER_GET_CATALOG_CHANNEL,
   AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_CHANNEL,
+  AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_CHANNEL,
   ARTIFACT_IMPORT_CHANNEL,
   ARTIFACT_LIST_CHANNEL,
   ARTIFACT_RESTORE_CHANNEL,
@@ -59,6 +60,8 @@ import {
   aiProviderGetCatalogResponseSchema,
   aiProviderSaveDeepSeekCredentialRequestSchema,
   aiProviderSaveDeepSeekCredentialResponseSchema,
+  aiProviderTestDeepSeekConnectionRequestSchema,
+  aiProviderTestDeepSeekConnectionResponseSchema,
   creativeClassificationGetSnapshotRequestSchema,
   creativeClassificationGetSnapshotResponseSchema,
   narrativeAssertStoryFactRequestSchema,
@@ -358,6 +361,7 @@ import {
   type NarrativeAdoptStoryAgentCandidateRequest,
   type NarrativeRejectStoryAgentCandidateRequest,
   type StoryAgentWorkspace,
+  type DeepSeekConnectionTestResult,
 } from '@narrativeos/contracts';
 
 export interface NarrativeOSBridge {
@@ -365,6 +369,7 @@ export interface NarrativeOSBridge {
     deleteDeepSeekCredential(): Promise<AiProviderCatalog>;
     getCatalog(): Promise<AiProviderCatalog>;
     saveDeepSeekCredential(apiKey: string): Promise<AiProviderCatalog>;
+    testDeepSeekConnection(): Promise<DeepSeekConnectionTestResult>;
   };
   readonly artifacts: {
     import(projectId: string, fileGrantId: string, idempotencyKey: string): Promise<ArtifactRecord>;
@@ -596,6 +601,16 @@ const bridge: NarrativeOSBridge = Object.freeze({
         payload,
       );
       const response = aiProviderSaveDeepSeekCredentialResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    testDeepSeekConnection: async (): Promise<DeepSeekConnectionTestResult> => {
+      const payload = aiProviderTestDeepSeekConnectionRequestSchema.shape.payload.parse({});
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_CHANNEL,
+        payload,
+      );
+      const response = aiProviderTestDeepSeekConnectionResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },

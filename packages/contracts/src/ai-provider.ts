@@ -17,12 +17,16 @@ export const AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_OPERATION =
   'aiProvider.saveDeepSeekCredential' as const;
 export const AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_OPERATION =
   'aiProvider.deleteDeepSeekCredential' as const;
+export const AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_OPERATION =
+  'aiProvider.testDeepSeekConnection' as const;
 
 export const AI_PROVIDER_GET_CATALOG_CHANNEL = 'narrativeos:ai-provider:get-catalog' as const;
 export const AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_CHANNEL =
   'narrativeos:ai-provider:save-deepseek-credential' as const;
 export const AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_CHANNEL =
   'narrativeos:ai-provider:delete-deepseek-credential' as const;
+export const AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_CHANNEL =
+  'narrativeos:ai-provider:test-deepseek-connection' as const;
 
 export const deepSeekApiKeySchema = z
   .string()
@@ -47,6 +51,15 @@ export const aiProviderCatalogSchema = z
   .object({ providers: z.tuple([deepSeekProviderStatusSchema]) })
   .strict();
 
+export const deepSeekConnectionTestResultSchema = z
+  .object({
+    checkedAt: z.iso.datetime(),
+    endpoint: z.literal(`${DEEPSEEK_API_BASE_URL}/models`),
+    providerId: z.literal(DEEPSEEK_PROVIDER_ID),
+    status: z.literal('ready'),
+  })
+  .strict();
+
 function requestSchema<T extends z.ZodRawShape>(operation: string, payload: T) {
   return z
     .object({
@@ -58,7 +71,10 @@ function requestSchema<T extends z.ZodRawShape>(operation: string, payload: T) {
     .strict();
 }
 
-function responseSchema<T extends string>(operation: T) {
+function responseSchema<T extends string, TResult extends z.ZodType>(
+  operation: T,
+  resultSchema: TResult,
+) {
   return z.discriminatedUnion('ok', [
     z
       .object({
@@ -66,7 +82,7 @@ function responseSchema<T extends string>(operation: T) {
         operation: z.literal(operation),
         protocolVersion: protocolVersionSchema,
         requestId: requestIdSchema,
-        result: aiProviderCatalogSchema,
+        result: resultSchema,
       })
       .strict(),
     z
@@ -93,13 +109,26 @@ export const aiProviderDeleteDeepSeekCredentialRequestSchema = requestSchema(
   AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_OPERATION,
   {},
 );
+export const aiProviderTestDeepSeekConnectionRequestSchema = requestSchema(
+  AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_OPERATION,
+  {},
+);
 
-export const aiProviderGetCatalogResponseSchema = responseSchema(AI_PROVIDER_GET_CATALOG_OPERATION);
+export const aiProviderGetCatalogResponseSchema = responseSchema(
+  AI_PROVIDER_GET_CATALOG_OPERATION,
+  aiProviderCatalogSchema,
+);
 export const aiProviderSaveDeepSeekCredentialResponseSchema = responseSchema(
   AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_OPERATION,
+  aiProviderCatalogSchema,
 );
 export const aiProviderDeleteDeepSeekCredentialResponseSchema = responseSchema(
   AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_OPERATION,
+  aiProviderCatalogSchema,
+);
+export const aiProviderTestDeepSeekConnectionResponseSchema = responseSchema(
+  AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_OPERATION,
+  deepSeekConnectionTestResultSchema,
 );
 
 export type AiProviderCatalog = z.infer<typeof aiProviderCatalogSchema>;
@@ -110,10 +139,12 @@ export type AiProviderSaveDeepSeekCredentialRequest = z.infer<
 export type AiProviderDeleteDeepSeekCredentialRequest = z.infer<
   typeof aiProviderDeleteDeepSeekCredentialRequestSchema
 >;
+export type DeepSeekConnectionTestResult = z.infer<typeof deepSeekConnectionTestResultSchema>;
 export type AiProviderResponse =
   | z.infer<typeof aiProviderGetCatalogResponseSchema>
   | z.infer<typeof aiProviderSaveDeepSeekCredentialResponseSchema>
-  | z.infer<typeof aiProviderDeleteDeepSeekCredentialResponseSchema>;
+  | z.infer<typeof aiProviderDeleteDeepSeekCredentialResponseSchema>
+  | z.infer<typeof aiProviderTestDeepSeekConnectionResponseSchema>;
 
 export function createAiProviderGetCatalogRequest(requestId: string) {
   return aiProviderGetCatalogRequestSchema.parse({
@@ -142,7 +173,16 @@ export function createAiProviderDeleteDeepSeekCredentialRequest(requestId: strin
   });
 }
 
-export function createAiProviderSuccessResponse(
+export function createAiProviderTestDeepSeekConnectionRequest(requestId: string) {
+  return aiProviderTestDeepSeekConnectionRequestSchema.parse({
+    operation: AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_OPERATION,
+    payload: {},
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createAiProviderCatalogSuccessResponse(
   operation:
     | typeof AI_PROVIDER_GET_CATALOG_OPERATION
     | typeof AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_OPERATION
@@ -159,11 +199,25 @@ export function createAiProviderSuccessResponse(
   });
 }
 
+export function createAiProviderConnectionSuccessResponse(
+  requestId: string,
+  result: DeepSeekConnectionTestResult,
+): AiProviderResponse {
+  return aiProviderTestDeepSeekConnectionResponseSchema.parse({
+    ok: true,
+    operation: AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_OPERATION,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+    result,
+  });
+}
+
 export function createAiProviderErrorResponse(
   operation:
     | typeof AI_PROVIDER_GET_CATALOG_OPERATION
     | typeof AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_OPERATION
-    | typeof AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_OPERATION,
+    | typeof AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_OPERATION
+    | typeof AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_OPERATION,
   requestId: string,
   error: ProtocolError,
 ): AiProviderResponse {
@@ -180,7 +234,8 @@ function responseFor(
   operation:
     | typeof AI_PROVIDER_GET_CATALOG_OPERATION
     | typeof AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_OPERATION
-    | typeof AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_OPERATION,
+    | typeof AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_OPERATION
+    | typeof AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_OPERATION,
 ) {
   return {
     [AI_PROVIDER_GET_CATALOG_OPERATION]: aiProviderGetCatalogResponseSchema,
@@ -188,5 +243,7 @@ function responseFor(
       aiProviderSaveDeepSeekCredentialResponseSchema,
     [AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_OPERATION]:
       aiProviderDeleteDeepSeekCredentialResponseSchema,
+    [AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_OPERATION]:
+      aiProviderTestDeepSeekConnectionResponseSchema,
   }[operation];
 }

@@ -2,17 +2,21 @@ import { describe, expect, it } from 'vitest';
 
 import {
   AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_OPERATION,
+  AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_OPERATION,
   DEEPSEEK_API_BASE_URL,
   DEEPSEEK_CREDENTIAL_REF,
   aiProviderSaveDeepSeekCredentialResponseSchema,
+  aiProviderTestDeepSeekConnectionResponseSchema,
+  createAiProviderCatalogSuccessResponse,
+  createAiProviderConnectionSuccessResponse,
   createAiProviderSaveDeepSeekCredentialRequest,
-  createAiProviderSuccessResponse,
+  createAiProviderTestDeepSeekConnectionRequest,
 } from './ai-provider';
 
 describe('AI Provider contracts', () => {
   it('accepts a one-way DeepSeek credential command without returning the key', () => {
     const request = createAiProviderSaveDeepSeekCredentialRequest(id(), 'sk-test-only');
-    const response = createAiProviderSuccessResponse(
+    const response = createAiProviderCatalogSuccessResponse(
       AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_OPERATION,
       request.requestId,
       {
@@ -33,6 +37,26 @@ describe('AI Provider contracts', () => {
     expect(request.payload.apiKey).toBe('sk-test-only');
     expect(aiProviderSaveDeepSeekCredentialResponseSchema.parse(response).ok).toBe(true);
     expect(JSON.stringify(response)).not.toContain('sk-test-only');
+  });
+
+  it('defines a no-payload connectivity request and a redacted ready result', () => {
+    const request = createAiProviderTestDeepSeekConnectionRequest(id());
+    const response = createAiProviderConnectionSuccessResponse(id(), {
+      checkedAt: '2026-08-25T00:00:00.000Z',
+      endpoint: `${DEEPSEEK_API_BASE_URL}/models`,
+      providerId: 'deepseek',
+      status: 'ready',
+    });
+
+    expect(request).toMatchObject({
+      operation: AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_OPERATION,
+      payload: {},
+    });
+    expect(aiProviderTestDeepSeekConnectionResponseSchema.parse(response)).toMatchObject({
+      ok: true,
+      result: { providerId: 'deepseek', status: 'ready' },
+    });
+    expect(JSON.stringify(response)).not.toContain('Authorization');
   });
 
   it('rejects whitespace and control characters in credentials', () => {

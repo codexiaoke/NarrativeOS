@@ -1,4 +1,4 @@
-import { CheckCircle2, KeyRound, LoaderCircle, ShieldCheck, Trash2 } from 'lucide-react';
+import { CheckCircle2, KeyRound, LoaderCircle, PlugZap, ShieldCheck, Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 
 import type { AiProviderCatalog } from '@narrativeos/contracts';
@@ -51,6 +51,20 @@ export function AiProviderSettings() {
       setMessage('DeepSeek API Key 已从本机移除。');
     } catch {
       setError('删除失败。请稍后重试。');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function testConnection(): Promise<void> {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await window.narrativeOS.aiProviders.testDeepSeekConnection();
+      setMessage(`DeepSeek 连接正常 · ${formatCheckedAt(result.checkedAt)}`);
+    } catch {
+      setError('连接失败。请检查 API Key、网络或 DeepSeek 服务状态。');
     } finally {
       setBusy(false);
     }
@@ -123,6 +137,10 @@ export function AiProviderSettings() {
 
         {configured ? (
           <footer>
+            <button disabled={busy} onClick={() => void testConnection()} type="button">
+              <PlugZap aria-hidden="true" size={14} />
+              测试连接
+            </button>
             <button disabled={busy} onClick={() => void remove()} type="button">
               <Trash2 aria-hidden="true" size={14} />
               删除本机凭据
@@ -132,4 +150,12 @@ export function AiProviderSettings() {
       </article>
     </section>
   );
+}
+
+function formatCheckedAt(value: string): string {
+  return new Intl.DateTimeFormat('zh-CN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).format(new Date(value));
 }

@@ -20,6 +20,7 @@ describe('AiProviderSettings', () => {
       deleteDeepSeekCredential: vi.fn(),
       getCatalog: vi.fn().mockResolvedValue(unconfigured),
       saveDeepSeekCredential,
+      testDeepSeekConnection: vi.fn(),
     });
     render(<AiProviderSettings />);
 
@@ -42,6 +43,7 @@ describe('AiProviderSettings', () => {
       deleteDeepSeekCredential,
       getCatalog: vi.fn().mockResolvedValue(configured),
       saveDeepSeekCredential: vi.fn(),
+      testDeepSeekConnection: vi.fn(),
     });
     render(<AiProviderSettings />);
 
@@ -49,12 +51,37 @@ describe('AiProviderSettings', () => {
     await waitFor(() => expect(deleteDeepSeekCredential).toHaveBeenCalledOnce());
     expect(screen.getByText('未配置')).toBeTruthy();
   });
+
+  it('tests a configured credential without reading or resubmitting the key', async () => {
+    const testDeepSeekConnection = vi.fn().mockResolvedValue({
+      checkedAt: '2026-08-25T00:00:00.000Z',
+      endpoint: 'https://api.deepseek.com/models',
+      providerId: 'deepseek',
+      status: 'ready',
+    });
+    const saveDeepSeekCredential = vi.fn();
+    installBridge({
+      deleteDeepSeekCredential: vi.fn(),
+      getCatalog: vi.fn().mockResolvedValue(configured),
+      saveDeepSeekCredential,
+      testDeepSeekConnection,
+    });
+    render(<AiProviderSettings />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /测试连接/u }));
+
+    await waitFor(() => expect(testDeepSeekConnection).toHaveBeenCalledOnce());
+    expect(saveDeepSeekCredential).not.toHaveBeenCalled();
+    expect(screen.getByText(/DeepSeek 连接正常/u)).toBeTruthy();
+    expect((screen.getByLabelText('API Key') as HTMLInputElement).value).toBe('');
+  });
 });
 
 function installBridge(aiProviders: {
   deleteDeepSeekCredential: ReturnType<typeof vi.fn>;
   getCatalog: ReturnType<typeof vi.fn>;
   saveDeepSeekCredential: ReturnType<typeof vi.fn>;
+  testDeepSeekConnection: ReturnType<typeof vi.fn>;
 }): void {
   Object.defineProperty(window, 'narrativeOS', {
     configurable: true,

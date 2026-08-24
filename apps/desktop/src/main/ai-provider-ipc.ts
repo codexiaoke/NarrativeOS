@@ -8,15 +8,19 @@ import {
   AI_PROVIDER_GET_CATALOG_OPERATION,
   AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_CHANNEL,
   AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_OPERATION,
+  AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_CHANNEL,
+  AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_OPERATION,
   aiProviderDeleteDeepSeekCredentialRequestSchema,
   aiProviderGetCatalogRequestSchema,
   aiProviderSaveDeepSeekCredentialRequestSchema,
+  aiProviderTestDeepSeekConnectionRequestSchema,
+  createAiProviderCatalogSuccessResponse,
+  createAiProviderConnectionSuccessResponse,
   createAiProviderErrorResponse,
-  createAiProviderSuccessResponse,
   type ProtocolError,
 } from '@narrativeos/contracts';
 
-import type { AiProviderService } from './ai-provider-service';
+import { AiProviderConnectionError, type AiProviderService } from './ai-provider-service';
 
 export function registerAiProviderIpc(service: AiProviderService): () => void {
   ipcMain.handle(AI_PROVIDER_GET_CATALOG_CHANNEL, async (_event, payload: unknown) => {
@@ -29,7 +33,7 @@ export function registerAiProviderIpc(service: AiProviderService): () => void {
       );
     }
     try {
-      return createAiProviderSuccessResponse(
+      return createAiProviderCatalogSuccessResponse(
         AI_PROVIDER_GET_CATALOG_OPERATION,
         requestId,
         await service.getCatalog(),
@@ -54,7 +58,7 @@ export function registerAiProviderIpc(service: AiProviderService): () => void {
       );
     }
     try {
-      return createAiProviderSuccessResponse(
+      return createAiProviderCatalogSuccessResponse(
         AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_OPERATION,
         requestId,
         await service.saveDeepSeekCredential(parsed.data.apiKey),
@@ -78,7 +82,7 @@ export function registerAiProviderIpc(service: AiProviderService): () => void {
       );
     }
     try {
-      return createAiProviderSuccessResponse(
+      return createAiProviderCatalogSuccessResponse(
         AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_OPERATION,
         requestId,
         await service.deleteDeepSeekCredential(),
@@ -92,10 +96,34 @@ export function registerAiProviderIpc(service: AiProviderService): () => void {
     }
   });
 
+  ipcMain.handle(AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_CHANNEL, async (_event, payload) => {
+    const requestId = randomUUID();
+    if (!aiProviderTestDeepSeekConnectionRequestSchema.shape.payload.safeParse(payload).success) {
+      return createAiProviderErrorResponse(
+        AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_OPERATION,
+        requestId,
+        validationError(requestId),
+      );
+    }
+    try {
+      return createAiProviderConnectionSuccessResponse(
+        requestId,
+        await service.testDeepSeekConnection(),
+      );
+    } catch (error) {
+      return createAiProviderErrorResponse(
+        AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_OPERATION,
+        requestId,
+        connectionError(requestId, error),
+      );
+    }
+  });
+
   return () => {
     ipcMain.removeHandler(AI_PROVIDER_GET_CATALOG_CHANNEL);
     ipcMain.removeHandler(AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_CHANNEL);
     ipcMain.removeHandler(AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_CHANNEL);
+    ipcMain.removeHandler(AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_CHANNEL);
   };
 }
 
@@ -113,6 +141,20 @@ function dependencyError(traceId: string): ProtocolError {
     code: 'DEPENDENCY_ERROR',
     message: 'Secure credential storage is unavailable.',
     retryable: false,
+    traceId,
+  };
+}
+
+function connectionError(traceId: string, error: unknown): ProtocolError {
+  const failure =
+    error instanceof AiProviderConnectionError
+      ? error
+      : new AiProviderConnectionError('network_unavailable', true);
+  return {
+    code: 'DEPENDENCY_ERROR',
+    details: { reason: failure.reason },
+    message: 'The DeepSeek connection test failed.',
+    retryable: failure.retryable,
     traceId,
   };
 }
