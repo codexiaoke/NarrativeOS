@@ -403,12 +403,7 @@ function dependency(
 type MemberRecord = {
   readonly id: string;
   readonly kind:
-    | 'action'
-    | 'beat'
-    | 'dialogue'
-    | 'dialogue_interaction'
-    | 'performance_beat'
-    | 'scene';
+    'action' | 'beat' | 'dialogue' | 'dialogue_interaction' | 'performance_beat' | 'scene';
   readonly value: Readonly<Record<string, unknown>>;
 };
 

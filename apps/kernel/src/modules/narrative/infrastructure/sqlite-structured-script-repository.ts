@@ -822,24 +822,23 @@ export class SqliteStructuredScriptRepository {
         ORDER BY line.script_beat_id, line.element_order`,
       )
       .all(versionId) as readonly JsonRow[];
-    return rows.map(
-      (row) =>
-        dialogueLineDraftSchema.parse({
-          communicatedPropositionIds: parseJson(row.communicated_proposition_ids_json),
-          continuationOfDialogueLineId: row.continuation_of_dialogue_line_id,
-          deliveryIntent: row.delivery_intent,
-          dialogueLineId: row.dialogue_line_id,
-          emotionalIntent: row.emotional_intent,
-          isVoiceOver: row.is_voice_over === 1,
-          language: row.language,
-          order: row.element_order,
-          referencedStoryEventIds: parseJson(row.referenced_story_event_ids_json),
-          scriptBeatId: row.script_beat_id,
-          speakerCharacterId: row.speaker_character_id,
-          speechPresentationIntent: row.speech_presentation_intent,
-          targetDurationMilliseconds: row.target_duration_milliseconds,
-          text: row.text,
-        }),
+    return rows.map((row) =>
+      dialogueLineDraftSchema.parse({
+        communicatedPropositionIds: parseJson(row.communicated_proposition_ids_json),
+        continuationOfDialogueLineId: row.continuation_of_dialogue_line_id,
+        deliveryIntent: row.delivery_intent,
+        dialogueLineId: row.dialogue_line_id,
+        emotionalIntent: row.emotional_intent,
+        isVoiceOver: row.is_voice_over === 1,
+        language: row.language,
+        order: row.element_order,
+        referencedStoryEventIds: parseJson(row.referenced_story_event_ids_json),
+        scriptBeatId: row.script_beat_id,
+        speakerCharacterId: row.speaker_character_id,
+        speechPresentationIntent: row.speech_presentation_intent,
+        targetDurationMilliseconds: row.target_duration_milliseconds,
+        text: row.text,
+      }),
     );
   }
 

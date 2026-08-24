@@ -124,10 +124,7 @@ export const scriptMemberVersionRefSchema = z
   })
   .strict();
 
-export const dialogueFlowMemberKindSchema = z.enum([
-  'dialogue_interaction',
-  'performance_beat',
-]);
+export const dialogueFlowMemberKindSchema = z.enum(['dialogue_interaction', 'performance_beat']);
 export const dialogueFlowMemberVersionRefSchema = z
   .object({
     memberId: stableId,

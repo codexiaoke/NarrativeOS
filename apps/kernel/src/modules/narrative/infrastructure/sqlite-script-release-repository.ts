@@ -770,9 +770,7 @@ export class SqliteScriptReleaseRepository {
     );
   }
 
-  #readDialogueFlowLock(
-    releaseId: string,
-  ): NonNullable<ScriptRelease['dialogueFlowLock']> | null {
+  #readDialogueFlowLock(releaseId: string): NonNullable<ScriptRelease['dialogueFlowLock']> | null {
     const row = this.#database
       .prepare(
         `SELECT structured_script_version_id AS structuredScriptVersionId,
@@ -796,9 +794,7 @@ export class SqliteScriptReleaseRepository {
           FROM narrative_script_release_flow_members WHERE script_release_id = ?
           ORDER BY member_kind ASC, member_id ASC`,
         )
-        .all(releaseId) as NonNullable<
-        ScriptRelease['dialogueFlowLock']
-      >['memberVersionRefs'],
+        .all(releaseId) as NonNullable<ScriptRelease['dialogueFlowLock']>['memberVersionRefs'],
     };
   }
 
@@ -894,9 +890,7 @@ export class SqliteScriptReleaseRepository {
         item.memberId,
         item.changeType,
       );
-      item.fieldPaths.forEach((field) =>
-        (flow ? flowFieldInsert : fieldInsert).run(itemId, field),
-      );
+      item.fieldPaths.forEach((field) => (flow ? flowFieldInsert : fieldInsert).run(itemId, field));
       item.dependencyKinds.forEach((kind) =>
         (flow ? flowKindInsert : kindInsert).run(itemId, kind),
       );

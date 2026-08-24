@@ -54,17 +54,18 @@ export function StructuredScriptPanel({
   const [dialogueText, setDialogueText] = useState('我们需要面对真相。');
   const [emotionalIntent, setEmotionalIntent] = useState('克制但坚定。');
   const [deliveryIntent, setDeliveryIntent] = useState('清晰、稳定。');
-  const [speechPresentationIntent, setSpeechPresentationIntent] = useState<
-    StructuredScriptDraft['dialogueLines'][number]['speechPresentationIntent']
-  >('unspecified');
+  const [speechPresentationIntent, setSpeechPresentationIntent] =
+    useState<StructuredScriptDraft['dialogueLines'][number]['speechPresentationIntent']>(
+      'unspecified',
+    );
   const [replyText, setReplyText] = useState('');
-  const [interactionMode, setInteractionMode] = useState<
-    'interruption' | 'none' | 'same_start'
-  >('none');
+  const [interactionMode, setInteractionMode] = useState<'interruption' | 'none' | 'same_start'>(
+    'none',
+  );
   const [continuationEnabled, setContinuationEnabled] = useState(false);
-  const [performanceKind, setPerformanceKind] = useState<
-    'breath' | 'none' | 'pause' | 'silence'
-  >('none');
+  const [performanceKind, setPerformanceKind] = useState<'breath' | 'none' | 'pause' | 'silence'>(
+    'none',
+  );
   const [performanceNote, setPerformanceNote] = useState('给表演和镜头的明确节拍。');
   const [newIds] = useState(createScriptIds);
 
@@ -251,7 +252,8 @@ export function StructuredScriptPanel({
             <select
               onChange={(event) =>
                 setSpeechPresentationIntent(
-                  event.target.value as StructuredScriptDraft['dialogueLines'][number]['speechPresentationIntent'],
+                  event.target
+                    .value as StructuredScriptDraft['dialogueLines'][number]['speechPresentationIntent'],
                 )
               }
               value={speechPresentationIntent}
@@ -272,9 +274,7 @@ export function StructuredScriptPanel({
           <label className="create-control">
             <span>非默认对白关系</span>
             <select
-              onChange={(event) =>
-                setInteractionMode(event.target.value as typeof interactionMode)
-              }
+              onChange={(event) => setInteractionMode(event.target.value as typeof interactionMode)}
               value={interactionMode}
             >
               <option value="none">普通接话（按元素顺序）</option>
@@ -477,8 +477,7 @@ function buildScript(input: {
             anchorDialogueLineId: ids.dialogue,
             dialogueInteractionId: ids.interaction,
             entrantDialogueLineId: ids.dialogueReply,
-            interactionIntent:
-              input.interactionMode === 'interruption' ? 'interruption' : 'chorus',
+            interactionIntent: input.interactionMode === 'interruption' ? 'interruption' : 'chorus',
             overlapIntent: { kind: 'qualitative', value: 'brief' },
             reason:
               input.interactionMode === 'interruption'

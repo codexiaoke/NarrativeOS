@@ -2,10 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { StructuredScriptDraft } from '@narrativeos/contracts';
 
-import {
-  structuredScriptContentHash,
-  validateContinuousDialogueDraft,
-} from './structured-script';
+import { structuredScriptContentHash, validateContinuousDialogueDraft } from './structured-script';
 
 const id = (suffix: number): string =>
   `28000000-0000-4000-8000-${suffix.toString().padStart(12, '0')}`;
@@ -55,9 +52,7 @@ describe('Structured Script domain', () => {
       validateContinuousDialogueDraft({
         ...script,
         dialogueLines: script.dialogueLines.map((line) =>
-          line.dialogueLineId === id(31)
-            ? { ...line, continuationOfDialogueLineId: id(32) }
-            : line,
+          line.dialogueLineId === id(31) ? { ...line, continuationOfDialogueLineId: id(32) } : line,
         ),
       }),
     ).toThrow('earlier line');
@@ -77,9 +72,7 @@ describe('Structured Script domain', () => {
     expect(() =>
       validateContinuousDialogueDraft({
         ...script,
-        performanceBeats: [
-          { ...script.performanceBeats[0]!, actionBlockId: id(99) },
-        ],
+        performanceBeats: [{ ...script.performanceBeats[0]!, actionBlockId: id(99) }],
       }),
     ).toThrow('same Script Beat');
   });

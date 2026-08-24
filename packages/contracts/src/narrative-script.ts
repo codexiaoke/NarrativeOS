@@ -507,9 +507,7 @@ export type NarrativeGetStructuredScriptRequest = z.infer<
 export type NarrativeAnalyzeStructuredScriptRequest = z.infer<
   typeof narrativeAnalyzeStructuredScriptRequestSchema
 >;
-export type NarrativeGetDialogueFlowRequest = z.infer<
-  typeof narrativeGetDialogueFlowRequestSchema
->;
+export type NarrativeGetDialogueFlowRequest = z.infer<typeof narrativeGetDialogueFlowRequestSchema>;
 export type NarrativeStructuredScriptResponse =
   | z.infer<typeof narrativeSaveStructuredScriptResponseSchema>
   | z.infer<typeof narrativeGetStructuredScriptResponseSchema>
