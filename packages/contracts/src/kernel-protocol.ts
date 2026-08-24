@@ -157,6 +157,18 @@ import {
   productionRevokeStoryboardReleaseRequestSchema,
   productionRevokeStoryboardReleaseResponseSchema,
 } from './storyboard-release';
+import {
+  narrativeAdoptStoryAgentCandidateRequestSchema,
+  narrativeAdoptStoryAgentCandidateResponseSchema,
+  narrativeCancelStoryAgentRunRequestSchema,
+  narrativeCancelStoryAgentRunResponseSchema,
+  narrativeGetStoryAgentWorkspaceRequestSchema,
+  narrativeGetStoryAgentWorkspaceResponseSchema,
+  narrativeRejectStoryAgentCandidateRequestSchema,
+  narrativeRejectStoryAgentCandidateResponseSchema,
+  narrativeStartStoryAgentRunRequestSchema,
+  narrativeStartStoryAgentRunResponseSchema,
+} from './story-agent';
 import { systemHealthRequestSchema, systemHealthResponseSchema } from './system-health';
 import {
   productionGetVisualClassificationRequestSchema,
@@ -228,6 +240,11 @@ export const kernelRequestSchema = z.union([
   narrativeAssessScriptReleaseImpactRequestSchema,
   narrativeRegisterSourceDocumentRequestSchema,
   narrativeRegisterTargetRealizationRequestSchema,
+  narrativeStartStoryAgentRunRequestSchema,
+  narrativeGetStoryAgentWorkspaceRequestSchema,
+  narrativeCancelStoryAgentRunRequestSchema,
+  narrativeAdoptStoryAgentCandidateRequestSchema,
+  narrativeRejectStoryAgentCandidateRequestSchema,
   creativeClassificationGetSnapshotRequestSchema,
   narrativeSetClassificationRequestSchema,
   productionSetVisualClassificationRequestSchema,
@@ -308,6 +325,11 @@ export const kernelResponseSchema = z.union([
   narrativeAssessScriptReleaseImpactResponseSchema,
   narrativeRegisterSourceDocumentResponseSchema,
   narrativeRegisterTargetRealizationResponseSchema,
+  narrativeStartStoryAgentRunResponseSchema,
+  narrativeGetStoryAgentWorkspaceResponseSchema,
+  narrativeCancelStoryAgentRunResponseSchema,
+  narrativeAdoptStoryAgentCandidateResponseSchema,
+  narrativeRejectStoryAgentCandidateResponseSchema,
   creativeClassificationGetSnapshotResponseSchema,
   narrativeSetClassificationResponseSchema,
   productionSetVisualClassificationResponseSchema,

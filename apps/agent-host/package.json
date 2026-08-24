@@ -1,0 +1,15 @@
+{
+  "name": "@narrativeos/agent-host",
+  "version": "0.1.0",
+  "private": true,
+  "description": "NarrativeOS isolated agent runtime host",
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "0.84.2",
+    "@earendil-works/pi-ai": "0.84.2",
+    "@narrativeos/contracts": "workspace:*",
+    "@narrativeos/diagnostics": "workspace:*"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  }
+}
