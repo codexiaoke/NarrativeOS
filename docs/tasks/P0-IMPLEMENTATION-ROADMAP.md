@@ -54,11 +54,14 @@
 
 ### M4：音频、粗剪与交付
 
-18. TASK-0047：连续对白细化、DialoguePerformancePlan、VoiceProfile 与 VoiceTake；
-19. TASK-0048：最小 EditTimeline、Clip 与字幕；
-20. TASK-0049：技术 QC、Delivery Contract 与本地导出；
-21. TASK-0050：项目归档、恢复与完整重放清单；
-22. TASK-0051：P0 打包态全流程 E2E 与发布门禁。
+18. TASK-0047：连续对白语义、ScriptPerformanceBeat 与 DialogueFlow；
+19. TASK-0053：Storyboard DialogueFlow Coverage 与 Scratch Timing 编译；
+20. TASK-0054：DialoguePerformancePlan、VoiceProfile 与发音计划；
+21. TASK-0055：VoiceTake Candidate、QA、显式采用与 AudioRelease；
+22. TASK-0048：最小 EditTimeline、Clip 与字幕；
+23. TASK-0049：技术 QC、Delivery Contract 与本地导出；
+24. TASK-0050：项目归档、恢复与完整重放清单；
+25. TASK-0051：P0 打包态全流程 E2E 与发布门禁。
 
 ## 3. 执行规则
 
