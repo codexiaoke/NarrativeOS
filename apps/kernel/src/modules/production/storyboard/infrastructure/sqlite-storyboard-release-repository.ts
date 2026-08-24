@@ -692,6 +692,25 @@ export class SqliteStoryboardReleaseRepository {
   }
 
   #insertAnimaticChildren(animatic: AnimaticTimelineVersion): void {
+    const transitionStatement = this.database.prepare(
+      `INSERT INTO production_storyboard_animatic_occurrence_transitions (
+        animatic_timeline_version_id, sequence_item_id, record_start_frame,
+        record_end_frame_exclusive, transition_in_frames, transition_out_frames,
+        source_kind, ordinal
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    animatic.occurrenceTransitions.forEach((transition, ordinal) =>
+      transitionStatement.run(
+        animatic.animaticTimelineVersionId,
+        transition.sequenceItemId,
+        transition.recordStartFrame,
+        transition.recordEndFrameExclusive,
+        transition.transitionInFrames,
+        transition.transitionOutFrames,
+        transition.sourceKind,
+        ordinal,
+      ),
+    );
     const clipStatement = this.database.prepare(
       `INSERT INTO production_storyboard_animatic_clips (
         animatic_timeline_version_id, panel_version_id, sequence_item_id,

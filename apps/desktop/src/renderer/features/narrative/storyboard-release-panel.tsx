@@ -319,6 +319,9 @@ export function StoryboardReleasePanel({ projectId }: StoryboardReleasePanelProp
                 (candidate) =>
                   candidate.continuityObligationVersionId === item.continuityObligationVersionId,
               );
+              const edge = report.continuityEdges.find(
+                (candidate) => candidate.continuityEdgeId === item.continuityEdgeId,
+              );
               return (
                 <article
                   className={`continuity-ledger__item is-${item.outcome}`}
@@ -334,6 +337,12 @@ export function StoryboardReleasePanel({ projectId }: StoryboardReleasePanelProp
                     <span>B entry：{item.toValue ?? 'Unknown'}</span>
                   </div>
                   <p>{item.message}</p>
+                  {edge === undefined ? null : (
+                    <small>
+                      Panel evidence {edge.fromPanelVersionId.slice(0, 8)} →{' '}
+                      {edge.toPanelVersionId.slice(0, 8)}
+                    </small>
+                  )}
                   {item.outcome !== 'warning' ||
                   obligation?.allowIntentionalDeviation !== true ? null : (
                     <div className="continuity-deviation-form">
@@ -398,7 +407,8 @@ export function StoryboardReleasePanel({ projectId }: StoryboardReleasePanelProp
       {animatic === undefined ? null : (
         <div className="animatic-timeline" aria-label="Animatic frame timeline">
           <h4>
-            Animatic v{animatic.version} · {animatic.totalDurationFrames} frames
+            Animatic v{animatic.version} · {animatic.totalDurationFrames} frames ·{' '}
+            {animatic.occurrenceTransitions.length} occurrence transitions
           </h4>
           <div>
             {animatic.panelClips.map((clip) => (

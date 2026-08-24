@@ -788,6 +788,7 @@ describe('Production Storyboard Continuity, Animatic and Release', () => {
     });
     expect(animatic).toMatchObject({ totalDurationFrames: 144, version: 1 });
     expect(animatic.panelClips.map((clip) => clip.recordStartFrame)).toEqual([0, 72]);
+    expect(animatic.occurrenceTransitions).toHaveLength(2);
     const released = await releaseService.publish({
       animaticTimelineVersionId: animatic.animaticTimelineVersionId,
       changeSummary: '发布首版手工分镜。',
@@ -822,9 +823,10 @@ describe('Production Storyboard Continuity, Animatic and Release', () => {
       expect(count(database, 'production_storyboard_continuity_report_versions')).toBe(2);
       expect(count(database, 'production_storyboard_intentional_deviation_versions')).toBe(1);
       expect(count(database, 'production_storyboard_animatic_timeline_versions')).toBe(1);
+      expect(count(database, 'production_storyboard_animatic_occurrence_transitions')).toBe(2);
       expect(count(database, 'production_storyboard_releases')).toBe(1);
       expect(count(database, 'production_storyboard_release_change_sets')).toBe(4);
-      expect(count(database, 'production_storyboard_release_change_fields')).toBe(9);
+      expect(count(database, 'production_storyboard_release_change_fields')).toBe(10);
       expect(count(database, 'production_storyboard_release_impact_assessments')).toBe(4);
       expect(count(database, 'production_storyboard_release_impact_items')).toBe(8);
       expect(count(database, 'production_storyboard_release_commands')).toBe(6);

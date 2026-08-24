@@ -264,6 +264,16 @@ function animaticFixture() {
       ],
       ruleVersion: 'nos.storyboard.release-impact:v1',
     },
+    occurrenceTransitions: [
+      {
+        recordEndFrameExclusive: 72,
+        recordStartFrame: 0,
+        sequenceItemId,
+        sourceKind: 'storyboard_timing_plan',
+        transitionInFrames: 8,
+        transitionOutFrames: 12,
+      },
+    ],
     panelClips: [
       {
         panelVersionId: id(),

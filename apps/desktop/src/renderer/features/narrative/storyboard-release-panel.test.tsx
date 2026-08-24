@@ -134,6 +134,16 @@ function workspaceFixture(): StoryboardReleaseWorkspace {
     animaticTimelineVersions: [
       {
         animaticTimelineVersionId: animaticVersionId,
+        occurrenceTransitions: [
+          {
+            recordEndFrameExclusive: 72,
+            recordStartFrame: 0,
+            sequenceItemId: '526dbce1-3592-4d57-9eb5-a13a37583fa8',
+            sourceKind: 'storyboard_timing_plan',
+            transitionInFrames: 0,
+            transitionOutFrames: 0,
+          },
+        ],
         panelClips: [
           {
             panelVersionId: 'd637853d-4cd4-43f5-ae8c-f63b94a70bce',

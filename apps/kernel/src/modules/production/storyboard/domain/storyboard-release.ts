@@ -395,6 +395,14 @@ export function buildAnimaticTimeline(input: {
   validateScratchCues(input.draft, input.timing, input.plans);
   const content = {
     frameRate: input.timing.frameRate,
+    occurrenceTransitions: input.timing.items.map((item) => ({
+      recordEndFrameExclusive: item.recordEndFrameExclusive,
+      recordStartFrame: item.recordStartFrame,
+      sequenceItemId: item.sequenceItemId,
+      sourceKind: 'storyboard_timing_plan' as const,
+      transitionInFrames: item.transitionInFrames,
+      transitionOutFrames: item.transitionOutFrames,
+    })),
     panelClips: clips,
     previewArtifact:
       input.artifact === null
@@ -419,7 +427,12 @@ export function buildAnimaticTimeline(input: {
     animaticTimelineVersionId,
     changeSet: {
       changeSetId,
-      changedFieldIds: ['panel-clips', 'scratch-cues', 'preview-artifact'],
+      changedFieldIds: [
+        'occurrence-transitions',
+        'panel-clips',
+        'scratch-cues',
+        'preview-artifact',
+      ],
       createdAt: input.createdAt,
       fromVersionId: input.current?.animaticTimelineVersionId ?? null,
       reason,

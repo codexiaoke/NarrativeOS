@@ -1686,6 +1686,7 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
   if (
     !animaticResponse.ok ||
     animaticResponse.result.panelClips.length !== 6 ||
+    animaticResponse.result.occurrenceTransitions.length !== 2 ||
     animaticResponse.result.totalDurationFrames !== 144 ||
     animaticResponse.result.scratchCues.length !== 1
   ) {

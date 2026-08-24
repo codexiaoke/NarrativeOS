@@ -187,6 +187,7 @@ export function dropStoryboardReleaseSchema(database: Database.Database): void {
     DROP TABLE production_storyboard_release_bindings;
     DROP TABLE production_storyboard_releases;
     DROP TABLE production_storyboard_animatic_cues;
+    DROP TABLE production_storyboard_animatic_occurrence_transitions;
     DROP TABLE production_storyboard_animatic_clips;
     DROP TABLE production_storyboard_animatic_timeline_versions;
     DROP TABLE production_storyboard_animatic_timelines;

@@ -345,6 +345,30 @@ export const animaticPanelClipSchema = z
     }
   });
 
+export const animaticOccurrenceTransitionSchema = z
+  .object({
+    recordEndFrameExclusive: z.number().int().min(1).max(2_000_000_000),
+    recordStartFrame: z.number().int().min(0).max(1_999_999_999),
+    sequenceItemId: stableId,
+    sourceKind: z.literal('storyboard_timing_plan'),
+    transitionInFrames: z.number().int().min(0).max(1_000_000),
+    transitionOutFrames: z.number().int().min(0).max(1_000_000),
+  })
+  .strict()
+  .superRefine((transition, context) => {
+    const duration = transition.recordEndFrameExclusive - transition.recordStartFrame;
+    if (
+      duration <= 0 ||
+      transition.transitionInFrames > duration ||
+      transition.transitionOutFrames > duration
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Animatic occurrence transition exceeds its record range.',
+      });
+    }
+  });
+
 export const animaticTimelineDraftSchema = z
   .object({
     expectedCurrentVersionId: stableId.nullable(),
@@ -364,6 +388,7 @@ export const animaticTimelineVersionSchema = z
     createdBy: z.literal('user'),
     frameRate: rationalFrameRateSchema,
     impactAssessment: storyboardReleaseImpactAssessmentSchema,
+    occurrenceTransitions: z.array(animaticOccurrenceTransitionSchema).min(1).max(2_000),
     panelClips: z.array(animaticPanelClipSchema).min(1).max(20_000),
     parentVersionId: stableId.nullable(),
     previewArtifact: animaticPreviewArtifactBindingSchema.nullable(),
@@ -378,6 +403,15 @@ export const animaticTimelineVersionSchema = z
   })
   .strict()
   .superRefine((timeline, context) => {
+    const transitions = new Map(
+      timeline.occurrenceTransitions.map((item) => [item.sequenceItemId, item]),
+    );
+    if (transitions.size !== timeline.occurrenceTransitions.length) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Animatic occurrence transitions must be unique.',
+      });
+    }
     let nextFrame = 0;
     for (const clip of timeline.panelClips) {
       if (clip.recordStartFrame !== nextFrame) {
@@ -388,6 +422,34 @@ export const animaticTimelineVersionSchema = z
     }
     if (nextFrame !== timeline.totalDurationFrames) {
       context.addIssue({ code: 'custom', message: 'Animatic total does not match record clips.' });
+    }
+    if (
+      timeline.panelClips.some((clip) => {
+        const transition = transitions.get(clip.sequenceItemId);
+        return (
+          transition === undefined ||
+          clip.recordStartFrame < transition.recordStartFrame ||
+          clip.recordEndFrameExclusive > transition.recordEndFrameExclusive
+        );
+      }) ||
+      [...transitions.values()].some(
+        (transition) =>
+          !timeline.panelClips.some(
+            (clip) =>
+              clip.sequenceItemId === transition.sequenceItemId &&
+              clip.recordStartFrame === transition.recordStartFrame,
+          ) ||
+          !timeline.panelClips.some(
+            (clip) =>
+              clip.sequenceItemId === transition.sequenceItemId &&
+              clip.recordEndFrameExclusive === transition.recordEndFrameExclusive,
+          ),
+      )
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Animatic transitions must exactly bound their occurrence clips.',
+      });
     }
     if (
       timeline.scratchCues.some((cue) => cue.recordEndFrameExclusive > timeline.totalDurationFrames)
