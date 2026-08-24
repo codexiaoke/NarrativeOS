@@ -1,6 +1,6 @@
 # TASK-0065 Guided Story Development Workflow Foundation
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -54,14 +54,14 @@
 
 ## 7. Acceptance criteria
 
-- [ ] 旧项目查询得到八阶段 Workflow，且查询本身不创建数据库行；
-- [ ] 激活阶段、显式完成、重启恢复和幂等行为正确；
-- [ ] 前置未完成或硬 Gate 未满足时拒绝完成；软诊断可带理由确认；
-- [ ] 完成时保存正式输出引用/指纹；StoryBaseline/PlotPlan 变化后对应 Completion 和下游变 stale；
-- [ ] Story Core Agent 只能在 `story_core` 阶段启动，Candidate 在中间主画布评审，右侧只承担指令/上下文/运行状态；
-- [ ] 候选拒绝、取消、失败和采用都不会隐式完成阶段；
-- [ ] 页面刷新与项目切换恢复 Kernel Workflow 当前阶段；
-- [ ] migration、契约、Kernel、Main/Preload、Renderer、package 与 smoke 验证通过。
+- [x] 旧项目查询得到八阶段 Workflow，且查询本身不创建数据库行；
+- [x] 激活阶段、显式完成、重启恢复和幂等行为正确；
+- [x] 前置未完成或硬 Gate 未满足时拒绝完成；软诊断可带理由确认；
+- [x] 完成时保存正式输出引用/指纹；StoryBaseline/PlotPlan 变化后对应 Completion 和下游变 stale；
+- [x] Story Core Agent 只能在 `story_core` 阶段启动，Candidate 在中间主画布评审，右侧只承担指令/上下文/运行状态；
+- [x] 候选拒绝、取消、失败和采用都不会隐式完成阶段；
+- [x] 页面刷新与项目切换恢复 Kernel Workflow 当前阶段；
+- [x] migration、契约、Kernel、Main/Preload、Renderer、package 与 smoke 验证通过。
 
 ## 8. Allowed changes
 
@@ -99,9 +99,9 @@ None。
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：TASK-0066/0067/0068 完成前，仅 Story Core 阶段有可运行专业 Agent；
-- Commit：待完成。
+- 修改摘要：把本地视图步骤升级为 Kernel 持有的八阶段 Workflow，补齐显式完成、稳定输出指纹、stale 传播、Story Core 阶段约束和工作流驱动 UI；TASK-0066/0067/0068 已继续补齐人物世界、故事线、剧情结构、场景规划、验证锁定和剧本交接；
+- 验收映射：八阶段 Query/Command、门禁、Candidate Review、刷新/项目切换恢复和最终 ScriptHandoff 均有 Contract、Kernel、Main/Preload 与 Renderer 覆盖；
+- 执行的验证及结果：全仓 tracked Prettier、ESLint、8 个 workspace typecheck、80 files/317 tests、Electron package 与 packaged smoke 全部通过；DeepSeek 已保存凭据的官方云连通性检查通过；
+- 未执行验证和原因：未发起计费且会产生新候选历史的 DeepSeek 故事生成；真实 Provider 的鉴权/网络路径已由固定、无项目内容的 `/models` 检查验证，结构化 Tool 循环由自动化集成测试覆盖；
+- 已知限制：Source Canon 自动抽取、Prompt Studio、多 Agent/子 Run 与长期自主循环仍属于后续演进，不影响本 Task 八阶段工作流完成；
+- Commit：`74732fd`、`0c2f4bc`、`7fae037`、`62d2a0d`；后续阶段实现见 TASK-0066、TASK-0067、TASK-0068 的完成记录。

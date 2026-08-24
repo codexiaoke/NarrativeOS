@@ -161,7 +161,7 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `story_design_versions.theme_direction`：为故事核心正式版本增加可空主题方向，旧版本保持 `null`；
 - Agent review command、Audit 与 Outbox：保存幂等采用/拒绝和同事务领域事件，拒绝、取消与运行失败不改变 StoryBaseline。
 
-迁移 `0026_project_story_development_workflow`、`0027_project_world_storyline_stage_agents` 与 `0028_project_plot_scene_stage_agents` 在不修改既有 migration 的前提下新增：
+迁移 `0026_project_story_development_workflow`、`0027_project_world_storyline_stage_agents`、`0028_project_plot_scene_stage_agents` 与 `0029_project_story_finalization` 在不修改既有 migration 的前提下新增：
 
 - 八阶段 `StoryDevelopmentWorkflowRun`、显式 StageCompletion、输出引用/指纹、审计和 Outbox；门禁从 Narrative 正式资产重建，Agent 运行与采用都不会自动完成阶段；
 - world/storyline 专用 ContextSnapshot、CompiledPrompt、Run、Attempt 和 Candidate；Context 固定 Target Canon、StoryBaseline、Ontology Release、正式 World State 与当前 Plot；
@@ -169,6 +169,9 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - Adoption Saga 为每个 `createStoryEntity`、`assertStoryFact`、`recordStoryEvent` 步骤预存独立幂等键，支持重启后的安全重放；Candidate 拒绝、取消、失败和采用历史全部保留。
 - Plot/Scene 专用 Run、Context、Prompt、Candidate、Review、Audit 与 Outbox；Proposal 必须提交完整严格 `PlotPlanDraft`，采用复用正式 Plot publish Command；
 - PlotPlanVersion 同时保存结构与场景内容指纹。Scene Planner 只能细化 Scene/Beat，采用时再次校验结构指纹，scene-only 发布不会使已确认的 `plot_structure` 阶段过期。
+- `narrative_story_validation_report_versions` 保存针对明确 Target Canon、Ontology Release、StoryBaseline 与 PlotPlanVersion 的不可变确定性报告；Story Graph 硬冲突、Plot 合法性以及 Scene/Beat 覆盖共同决定 `blocked/passing`，Finding 不会自动修复正式事实；
+- `narrative_script_handoff_versions` 保存通过报告和上述四类输入的不可变锁定。当前输入变化后旧报告与交接继续可读，但 workflow 完成记录变为 stale，剧本工作台不得继续把旧交接当作当前输入；
+- Finalization command receipt、Audit 与 Outbox 保存验证/交接幂等意图和版本事件，不复制 Story Graph、PlotPlan 或自由剧本文本。
 
 ## 4. 公开操作
 
@@ -209,6 +212,9 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `narrative.adopt/rejectStoryStageAgentCandidate`：显式评审批量人物世界或故事线候选；采用通过既有 Story Graph Command 形成新 StoryBaseline，但不自动完成 Workflow Stage；
 - `narrative.start/get/cancelStoryPlotStageAgentRun`：只在当前 `plot_structure` 或 `scene_planning` 节点运行锁定上下文的 Plot/Scene Agent；
 - `narrative.adopt/rejectStoryPlotStageAgentCandidate`：显式评审完整 PlotPlan 候选；采用走既有 Plot Aggregate，场景候选必须保持结构语义且不会自动完成 Workflow Stage；
+- `narrative.runStoryValidation` Command：只在当前 `validation` 阶段针对正式当前输入发布确定性 ValidationReportVersion；硬 Finding 产生 blocked 报告，软 Finding 保留给用户在显式阶段确认时判断；
+- `narrative.getStoryFinalizationWorkspace` Query：返回当前报告/交接及其相对正式输入的 current 状态，不写入数据库；
+- `narrative.createScriptHandoff` Command：只在当前 `script_handoff` 阶段锁定仍为当前且 passing 的报告、Target Canon、Ontology、StoryBaseline 与 PlotPlan，生成剧本工作台唯一可消费的 ScriptHandoffVersion；
 - Main `aiProvider.getCatalog/saveDeepSeekCredential/deleteDeepSeekCredential/testDeepSeekConnection` 具名能力：只返回固定 Provider Catalog、配置状态或脱敏连通性结果；保存操作单向接收 Key，连通性检查只访问固定官方 `/models`，不发送项目或 Prompt 内容，任何响应都不回显密钥和 Provider 原始 Body；
 - `creativeClassification.getSnapshot` Query：组合正式 Delivery Version、Narrative 分类，以及 Production 返回的 Visual 未配置或当前正式版本状态。
 
@@ -228,6 +234,7 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `0024` 项目升级 DeepSeek Provider Schema 前创建 `before-0025_project_deepseek_cloud_provider` 外部一致性备份；旧 Run 确定性映射为 `loopback_openai`，CredentialRef 为空且数据出站确认为 false；
 - `0025`/`0026` 项目升级故事 Workflow 与 Stage Agent Schema 前分别创建 `before-0026_project_story_development_workflow`、`before-0027_project_world_storyline_stage_agents` 外部一致性备份；不初始化 WorkflowRun，也不伪造 Candidate 或 Adoption；
 - `0027` 项目升级 Plot/Scene Agent Schema 前创建 `before-0028_project_plot_scene_stage_agents` 外部一致性备份；既有 PlotPlan 仅在后续正式发布时写入双指纹，不伪造 Agent 历史；
+- `0028` 项目升级 Story Finalization Schema 前创建 `before-0029_project_story_finalization` 外部一致性备份；既有 Target Canon、Ontology、StoryBaseline、PlotPlan 和 Workflow 历史保持不变，不伪造 ValidationReport 或 ScriptHandoff；
 - 备份清单包含数据库、项目 Manifest 和已有 Artifact 对象清单；
 - 新旧项目都会获得空 Narrative 表，但不会隐式初始化 Narrative；
 - Kernel 重启后通过 Project DB 恢复 Overview，React 状态、检索索引和 Artifact 队列都不是真源。
@@ -241,6 +248,7 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - Contract/领域测试覆盖严格命令、半开时间范围、Ontology Snapshot、认知/披露词汇、Plot 引用互斥、义务状态机、Script 结构/内容哈希、披露授权、确定性诊断和无路径 DTO；
 - 真实 SQLite 集成测试覆盖实体/事件/关系/标量、Proposition、认知/披露、PlotPlan、连续对白 StructuredScript、ScriptRelease v2/DialogueFlow 首发/修订/历史、已有 realization 附加、Evidence、幂等、乐观并发、冲突、Branch/RealityFrame 隔离、`0008 -> 0009`、`0009 -> 0010`、`0010 -> 0011`、`0011 -> 0012`、`0020 -> 0021` 备份和重启恢复；
 - Main 与 Preload 通过具名、运行时校验能力暴露 Story Graph、Cognition、Plot 与 Structured Script，不暴露通用 IPC；
-- Agent 集成测试覆盖真实 Pi Agent Core 结构化 Tool 循环、本机 loopback 与固定 DeepSeek Provider 策略、CredentialRef 即时解析、P0–P6 Prompt/Context 锁、Run/Candidate 持久化、世界/故事线 Proposal、可恢复 Adoption Saga、幂等、显式 Adoption 与 StoryBaseline 版本血缘；
+- Agent 集成测试覆盖真实 Pi Agent Core 结构化 Tool 循环、本机 loopback 与固定 DeepSeek Provider 策略、CredentialRef 即时解析、P0–P6 Prompt/Context 锁、Run/Candidate 持久化、世界/故事线/剧情/场景 Proposal、可恢复 Adoption Saga、幂等、显式 Adoption 与 StoryBaseline/PlotPlan 版本血缘；
+- 故事工作流集成测试覆盖八阶段依序确认、blocked/passing ValidationReport、当前输入锁定、ScriptHandoff、命令重放，以及最终 `8/8 complete`；Renderer 测试覆盖刷新、历史前进后退、项目切换和剧本工作台只消费当前交接；
 - Renderer 故事工作台明确区分 World Truth、角色立场、观众披露、作者剧情计划与剧本文本，剧本工作台显示锁定 Contract 且没有“同步为事实”或“执行 Delta”入口；
 - Packaging smoke 在打包应用中完成 Entity → Assertion → Proposition → Epistemic/Disclosure → PlotPlan → 连续对白 StructuredScript → DeliveryBriefRelease → ScriptRelease v2 → DialogueFlow → Kernel 重启恢复 → dependency/impact assessment，并继续验证 Ontology、分类、Artifact 与目标实现。

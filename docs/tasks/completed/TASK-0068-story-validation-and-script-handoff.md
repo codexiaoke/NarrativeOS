@@ -1,6 +1,6 @@
 # TASK-0068 Story Validation and Script Handoff
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -40,14 +40,14 @@
 
 ## 6. Acceptance criteria
 
-- [ ] 只能在当前 `validation` 阶段对已确认 scene planning 输入发布验证报告；
-- [ ] 硬冲突产生 blocked 报告并阻止验证阶段完成，软诊断可由用户带理由确认；
-- [ ] 交接只能锁定通过验证且仍为当前的 StoryBaseline/PlotPlan/Ontology/Target Canon；
-- [ ] 重放命令幂等，复用幂等键改变意图返回冲突；
-- [ ] 上游正式输入变化后旧报告/交接仍可查，但 Validation/Handoff Completion 变 stale；
-- [ ] UI 明确展示报告、Finding、锁定版本和下一步，不伪装为泛化聊天；
-- [ ] Agent、手工 UI 和未来插件都只能调用相同 Kernel contracts；
-- [ ] Contracts、migration、Kernel、desktop、文档与完整全流程测试通过。
+- [x] 只能在当前 `validation` 阶段对已确认 scene planning 输入发布验证报告；
+- [x] 硬冲突产生 blocked 报告并阻止验证阶段完成，软诊断可由用户带理由确认；
+- [x] 交接只能锁定通过验证且仍为当前的 StoryBaseline/PlotPlan/Ontology/Target Canon；
+- [x] 重放命令幂等，复用幂等键改变意图返回冲突；
+- [x] 上游正式输入变化后旧报告/交接仍可查，但 Validation/Handoff Completion 变 stale；
+- [x] UI 明确展示报告、Finding、锁定版本和下一步，不伪装为泛化聊天；
+- [x] Agent、手工 UI 和未来插件都只能调用相同 Kernel contracts；
+- [x] Contracts、migration、Kernel、desktop、文档与完整全流程测试通过。
 
 ## 7. Validation
 
@@ -59,6 +59,7 @@
 
 ## 8. Completion evidence
 
-- 修改摘要：待完成；
-- 执行验证：待完成；
-- Commit：待完成。
+- 修改摘要：新增 Story Finalization 公共协议、`0029` migration、确定性 ValidationReport、不可变 ScriptHandoff、current/stale 门禁、Main/Preload 具名能力、验证/交接工作台，以及剧本工作台的 Handoff 硬入口；
+- 执行验证：全仓 tracked Prettier、ESLint、8 个 workspace typecheck、80 files/317 tests；Electron Forge package；打包应用 smoke（Kernel/Agent Host 启动、重启恢复、协议 v21）；桌面端使用系统安全存储中的 CredentialRef 对 DeepSeek 官方云端执行固定 `/models` 检查并返回“连接正常”；
+- 全流程证据：Kernel 集成测试从剧情/场景候选采用继续运行 passing validation、ScriptHandoff 和八阶段 `8/8 complete`，同时覆盖幂等重放；
+- Commit：`452a17e`、`dcd24f7`、`a8f5792`、`d271d6f`、`e34b2ec`、`84dcb1b`。
