@@ -50,6 +50,10 @@ import {
   createProductionSaveStoryboardDraftRequest,
   createProductionSubmitStoryboardDraftRequest,
   createProductionGetStoryboardWorkspaceRequest,
+  createProductionEvaluateStoryboardContinuityRequest,
+  createProductionCreateAnimaticTimelineRequest,
+  createProductionPublishStoryboardReleaseRequest,
+  createProductionGetStoryboardReleaseWorkspaceRequest,
   createProjectPublishDeliveryBriefRequest,
   createProjectListRequest,
   createProjectOpenRequest,
@@ -104,6 +108,10 @@ import {
   productionSaveStoryboardDraftResponseSchema,
   productionSubmitStoryboardDraftResponseSchema,
   productionGetStoryboardWorkspaceResponseSchema,
+  productionEvaluateStoryboardContinuityResponseSchema,
+  productionCreateAnimaticTimelineResponseSchema,
+  productionPublishStoryboardReleaseResponseSchema,
+  productionGetStoryboardReleaseWorkspaceResponseSchema,
   CORE_CREATIVE_VOCABULARY_RELEASE_ID,
   CORE_CINEMATIC_VOCABULARY_RELEASE_ID,
   FOUNDATION_DIRECTING_RULE_PACK_V1_RELEASE_ID,
@@ -1622,6 +1630,116 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     throw new Error('Storyboard explicit submit/history packaged smoke failed.');
   }
 
+  const continuityResponse = productionEvaluateStoryboardContinuityResponseSchema.parse(
+    await runtime.client.request(
+      createProductionEvaluateStoryboardContinuityRequest(randomUUID(), {
+        expectedCurrentReportVersionId: null,
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        reason: 'Packaged smoke evaluates exact formal Storyboard continuity.',
+        scriptSceneId: releasedScene.scriptSceneId,
+      }),
+    ),
+  );
+  if (
+    !continuityResponse.ok ||
+    continuityResponse.result.overallResult !== 'pass' ||
+    continuityResponse.result.continuityStates.length !== 4 ||
+    continuityResponse.result.continuityEdges.length !== 1 ||
+    continuityResponse.result.continuityObligations.length !== 1 ||
+    continuityResponse.result.continuityEdges[0]?.cutFrame !== 72
+  ) {
+    throw new Error('Storyboard Continuity packaged smoke failed.');
+  }
+  const firstTimingOccurrence = submittedStoryboardResponse.result.timingPlanVersion.items[0];
+  if (firstTimingOccurrence === undefined) {
+    throw new Error('Storyboard Timing packaged smoke has no occurrence.');
+  }
+  const animaticResponse = productionCreateAnimaticTimelineResponseSchema.parse(
+    await runtime.client.request(
+      createProductionCreateAnimaticTimelineRequest(randomUUID(), {
+        draft: {
+          expectedCurrentVersionId: null,
+          previewArtifact: null,
+          scratchCues: [
+            {
+              cueId: randomUUID(),
+              kind: 'dialogue',
+              label: 'Packaged smoke scratch dialogue',
+              recordEndFrameExclusive: firstTimingOccurrence.recordStartFrame + 24,
+              recordStartFrame: firstTimingOccurrence.recordStartFrame,
+              scriptDialogueLineId: releasedDialogue.dialogueLineId,
+              sequenceItemId: firstTimingOccurrence.sequenceItemId,
+              soundIntentOrdinal: null,
+            },
+          ],
+          timingPlanVersionId:
+            submittedStoryboardResponse.result.timingPlanVersion.timingPlanVersionId,
+        },
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+        reason: 'Packaged smoke creates a structured integer-frame Animatic.',
+        scriptSceneId: releasedScene.scriptSceneId,
+      }),
+    ),
+  );
+  if (
+    !animaticResponse.ok ||
+    animaticResponse.result.panelClips.length !== 6 ||
+    animaticResponse.result.totalDurationFrames !== 144 ||
+    animaticResponse.result.scratchCues.length !== 1
+  ) {
+    throw new Error('Storyboard Animatic packaged smoke failed.');
+  }
+  const storyboardReleaseResponse = productionPublishStoryboardReleaseResponseSchema.parse(
+    await runtime.client.request(
+      createProductionPublishStoryboardReleaseRequest(randomUUID(), {
+        animaticTimelineVersionId: animaticResponse.result.animaticTimelineVersionId,
+        changeSummary: 'Packaged smoke publishes formal manual Storyboard.',
+        compatibilityDeclaration:
+          'Exact Script, Visual, Directing, Shot, Panel, Timing, Continuity and Animatic versions are confirmed.',
+        continuityReportVersionId: continuityResponse.result.continuityReportVersionId,
+        expectedCurrentReleaseId: null,
+        idempotencyKey: randomUUID(),
+        projectId: projectResponse.result.projectId,
+      }),
+    ),
+  );
+  if (
+    !storyboardReleaseResponse.ok ||
+    storyboardReleaseResponse.result.releaseSequence !== 1 ||
+    storyboardReleaseResponse.result.panelVersionIds.length !== 6 ||
+    storyboardReleaseResponse.result.continuityStateSnapshotIds.length !== 4
+  ) {
+    throw new Error('StoryboardRelease packaged smoke failed.');
+  }
+
+  runtime.stop();
+  runtime = startKernel(logger, resolveWorkspaceRoot());
+  kernelRuntime = runtime;
+  const recoveredReleaseResponse = productionGetStoryboardReleaseWorkspaceResponseSchema.parse(
+    await runtime.client.request(
+      createProductionGetStoryboardReleaseWorkspaceRequest(randomUUID(), {
+        projectId: projectResponse.result.projectId,
+        scriptSceneId: releasedScene.scriptSceneId,
+        storyboardReleaseId: storyboardReleaseResponse.result.storyboardReleaseId,
+      }),
+    ),
+  );
+  if (
+    !recoveredReleaseResponse.ok ||
+    recoveredReleaseResponse.result.state !== 'released' ||
+    recoveredReleaseResponse.result.currentReleaseId !==
+      storyboardReleaseResponse.result.storyboardReleaseId ||
+    recoveredReleaseResponse.result.releases.length !== 1 ||
+    recoveredReleaseResponse.result.continuityReports.length !== 1 ||
+    recoveredReleaseResponse.result.animaticTimelineVersions.length !== 1 ||
+    recoveredReleaseResponse.result.releases[0]?.manifestHash !==
+      storyboardReleaseResponse.result.manifestHash
+  ) {
+    throw new Error('StoryboardRelease restart recovery packaged smoke failed.');
+  }
+
   const deliveryBriefV2Response = projectPublishDeliveryBriefResponseSchema.parse(
     await runtime.client.request(
       createProjectPublishDeliveryBriefRequest(randomUUID(), {
@@ -1698,6 +1816,12 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
     storyboardCheckpointCount: formalStoryboardResponse.result.checkpoints.length,
     storyboardPanelVersionCount: formalStoryboardResponse.result.panelVersions.length,
     storyboardTimingVersion: submittedStoryboardResponse.result.timingPlanVersion.version,
+    continuityObligationCount: continuityResponse.result.continuityObligations.length,
+    continuityStateCount: continuityResponse.result.continuityStates.length,
+    animaticClipCount: animaticResponse.result.panelClips.length,
+    animaticVersion: animaticResponse.result.version,
+    storyboardReleaseManifestHash: storyboardReleaseResponse.result.manifestHash.slice(0, 12),
+    storyboardReleaseSequence: storyboardReleaseResponse.result.releaseSequence,
     scriptReleaseDependencyCount: scriptReleaseResponse.result.dependencies.length,
     scriptReleaseImpactFreshness: releaseImpactResponse.result.freshness,
     scriptReleaseManifestHash: scriptReleaseResponse.result.manifestHash.slice(0, 12),
