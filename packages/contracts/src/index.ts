@@ -72,6 +72,7 @@ export * from './narrative-plot';
 export * from './narrative-script';
 export * from './story-agent';
 export * from './story-workflow';
+export * from './story-stage-agent';
 export {
   PROJECT_CREATE_CHANNEL,
   PROJECT_CREATE_OPERATION,
