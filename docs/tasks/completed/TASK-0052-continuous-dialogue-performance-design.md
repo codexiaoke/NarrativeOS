@@ -1,6 +1,6 @@
 # TASK-0052 连续对白与表演编译架构设计
 
-状态：In Progress
+状态：Done
 
 ## 1. Goal
 
@@ -58,14 +58,14 @@
 
 ## 7. Acceptance criteria
 
-- [ ] 文档明确已有设计、真实缺口和非目标，不把未实现能力描述为已落地；
-- [ ] 连续对白能够表达普通接话、打断、部分重叠、同起对白、继续、停顿、呼吸、迟疑、无词反应、画内/画外/旁白意图；
-- [ ] DialogueLine、Interaction、PerformanceBeat、DialoguePerformancePlan、VoiceTake、LipSync 和 Timeline 的身份/所有权不冲突；
-- [ ] 默认顺序、显式并发关系、继续链、引用范围、循环、时间约束和 ScriptRelease 门禁具有确定性校验；
-- [ ] 单句与整段生成都保留上下文、输出分配、候选、采用和局部重生成语义；
-- [ ] Script/Storyboard/Audio/Execution/Post 的编译与反馈路径清晰，ComfyUI 不决定剧情；
-- [ ] 文档包含权威来源，并区分写作格式、合成控制、交换标准和 NarrativeOS 决策；
-- [ ] 索引、路线和相邻架构不存在事实所有权或 Release 冲突。
+- [x] 文档明确已有设计、真实缺口和非目标，不把未实现能力描述为已落地；
+- [x] 连续对白能够表达普通接话、打断、部分重叠、同起对白、继续、停顿、呼吸、迟疑、无词反应、画内/画外/旁白意图；
+- [x] DialogueLine、Interaction、PerformanceBeat、DialoguePerformancePlan、VoiceTake、LipSync 和 Timeline 的身份/所有权不冲突；
+- [x] 默认顺序、显式并发关系、继续链、引用范围、循环、时间约束和 ScriptRelease 门禁具有确定性校验；
+- [x] 单句与整段生成都保留上下文、输出分配、候选、采用和局部重生成语义；
+- [x] Script/Storyboard/Audio/Execution/Post 的编译与反馈路径清晰，ComfyUI 不决定剧情；
+- [x] 文档包含权威来源，并区分写作格式、合成控制、交换标准和 NarrativeOS 决策；
+- [x] 索引、路线和相邻架构不存在事实所有权或 Release 冲突。
 
 ## 8. Allowed changes
 
@@ -97,9 +97,9 @@ None。具体 UI 视觉、首批 TTS/ComfyUI Profile、情绪词汇和数据库�
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：待完成；
-- Commit：待完成。
+- 修改摘要：新增 Accepted 连续对白/表演编译架构与 ADR-0018；细化 DialogueLine、DialogueInteraction、continuation、ScriptPerformanceBeat、DialogueFlow、DialoguePerformancePlan、单句/多人候选、局部重生成、QA、交换和迁移；同步索引、Narrative、Production、Storyboard、数据真源、当前实现说明与 P0 路线；
+- 验收映射：架构第 1～6 节覆盖现状、研究、所有权、身份、StructuredScript 和校验；第 7～12 节覆盖两阶段编译、能力路由、Candidate/Adoption、连续性 QA、影响与交换；第 13～17 节覆盖工作台、公开能力、兼容、验收场景和实施阶段；
+- 执行的验证及结果：打开并核对 Fountain、Final Draft、BBC、W3C SSML/EmotionML/DAPT、OpenTimelineIO、ITU ADM 与 ScreenSkills 权威来源；`git diff --check` 通过；本任务全部 Markdown 的 Prettier check 通过；本地架构引用存在，关键词/所有权/实现状态走查通过；最终暂存清单只含本任务文档，未纳入 `.codegraph/` 或用户未跟踪需求文档；
+- 未执行验证和原因：未运行单元测试、typecheck、build 或 packaged smoke，因为本任务只修改 Markdown 架构和任务文档，没有改变运行时代码、Contract、Schema 或迁移；
+- 已知限制：当前运行时仍只有基础 DialogueLine 与单句 Animatic Scratch Cue；DialogueInteraction、PerformanceBeat、DialogueFlow、DialoguePerformancePlan、VoiceTake、口型和音频工作台由未来 TASK-0047 及后续切片实现；行业标准证明分层与交换可行，不证明任一模型已达到自然多人表演质量；
+- Commit：`1c2af42 docs(dialogue): define continuous performance model`。
