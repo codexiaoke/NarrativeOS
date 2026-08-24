@@ -45,6 +45,9 @@ import {
   NARRATIVE_CANCEL_STORY_AGENT_RUN_CHANNEL,
   NARRATIVE_ADOPT_STORY_AGENT_CANDIDATE_CHANNEL,
   NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_CHANNEL,
+  NARRATIVE_GET_STORY_WORKFLOW_CHANNEL,
+  NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_CHANNEL,
+  NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_CHANNEL,
   artifactImportIpcPayloadSchema,
   artifactImportResponseSchema,
   artifactListRequestSchema,
@@ -128,6 +131,12 @@ import {
   narrativeAdoptStoryAgentCandidateResponseSchema,
   narrativeRejectStoryAgentCandidateRequestSchema,
   narrativeRejectStoryAgentCandidateResponseSchema,
+  narrativeGetStoryWorkflowRequestSchema,
+  narrativeGetStoryWorkflowResponseSchema,
+  narrativeActivateStoryWorkflowStageRequestSchema,
+  narrativeActivateStoryWorkflowStageResponseSchema,
+  narrativeCompleteStoryWorkflowStageRequestSchema,
+  narrativeCompleteStoryWorkflowStageResponseSchema,
   PROJECT_CREATE_CHANNEL,
   PROJECT_GET_DELIVERY_BRIEFS_CHANNEL,
   PROJECT_LIST_CHANNEL,
@@ -361,6 +370,9 @@ import {
   type NarrativeAdoptStoryAgentCandidateRequest,
   type NarrativeRejectStoryAgentCandidateRequest,
   type StoryAgentWorkspace,
+  type NarrativeActivateStoryWorkflowStageRequest,
+  type NarrativeCompleteStoryWorkflowStageRequest,
+  type StoryDevelopmentWorkflow,
   type DeepSeekConnectionTestResult,
 } from '@narrativeos/contracts';
 
@@ -477,6 +489,13 @@ export interface NarrativeOSBridge {
     rejectStoryAgentCandidate(
       input: NarrativeRejectStoryAgentCandidateRequest['payload'],
     ): Promise<StoryAgentWorkspace>;
+    getStoryWorkflow(projectId: string): Promise<StoryDevelopmentWorkflow>;
+    activateStoryWorkflowStage(
+      input: NarrativeActivateStoryWorkflowStageRequest['payload'],
+    ): Promise<StoryDevelopmentWorkflow>;
+    completeStoryWorkflowStage(
+      input: NarrativeCompleteStoryWorkflowStageRequest['payload'],
+    ): Promise<StoryDevelopmentWorkflow>;
   };
   readonly projects: {
     create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;
@@ -1123,6 +1142,34 @@ const bridge: NarrativeOSBridge = Object.freeze({
       const payload = narrativeRejectStoryAgentCandidateRequestSchema.shape.payload.parse(input);
       const response = narrativeRejectStoryAgentCandidateResponseSchema.parse(
         await ipcRenderer.invoke(NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getStoryWorkflow: async (projectId: string): Promise<StoryDevelopmentWorkflow> => {
+      const payload = narrativeGetStoryWorkflowRequestSchema.shape.payload.parse({ projectId });
+      const response = narrativeGetStoryWorkflowResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_GET_STORY_WORKFLOW_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    activateStoryWorkflowStage: async (
+      input: NarrativeActivateStoryWorkflowStageRequest['payload'],
+    ): Promise<StoryDevelopmentWorkflow> => {
+      const payload = narrativeActivateStoryWorkflowStageRequestSchema.shape.payload.parse(input);
+      const response = narrativeActivateStoryWorkflowStageResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    completeStoryWorkflowStage: async (
+      input: NarrativeCompleteStoryWorkflowStageRequest['payload'],
+    ): Promise<StoryDevelopmentWorkflow> => {
+      const payload = narrativeCompleteStoryWorkflowStageRequestSchema.shape.payload.parse(input);
+      const response = narrativeCompleteStoryWorkflowStageResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_CHANNEL, payload),
       );
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;

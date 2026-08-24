@@ -81,6 +81,10 @@ import {
   createNarrativeAdoptStoryAgentCandidateRequest,
   createNarrativeRejectStoryAgentCandidateRequest,
   createStoryAgentErrorResponse,
+  createStoryWorkflowErrorResponse,
+  createNarrativeGetStoryWorkflowRequest,
+  createNarrativeActivateStoryWorkflowStageRequest,
+  createNarrativeCompleteStoryWorkflowStageRequest,
   NARRATIVE_ASSERT_STORY_FACT_CHANNEL,
   NARRATIVE_ASSERT_STORY_FACT_OPERATION,
   NARRATIVE_CREATE_PROPOSITION_CHANNEL,
@@ -145,6 +149,12 @@ import {
   NARRATIVE_ADOPT_STORY_AGENT_CANDIDATE_OPERATION,
   NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_CHANNEL,
   NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_OPERATION,
+  NARRATIVE_GET_STORY_WORKFLOW_CHANNEL,
+  NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
+  NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_CHANNEL,
+  NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION,
+  NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_CHANNEL,
+  NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION,
   PROJECT_CREATE_CHANNEL,
   PROJECT_CREATE_OPERATION,
   PROJECT_GET_DELIVERY_BRIEFS_CHANNEL,
@@ -406,6 +416,12 @@ import {
   narrativeAdoptStoryAgentCandidateRequestSchema,
   narrativeAdoptStoryAgentCandidateResponseSchema,
   narrativeRejectStoryAgentCandidateRequestSchema,
+  narrativeGetStoryWorkflowRequestSchema,
+  narrativeGetStoryWorkflowResponseSchema,
+  narrativeActivateStoryWorkflowStageRequestSchema,
+  narrativeActivateStoryWorkflowStageResponseSchema,
+  narrativeCompleteStoryWorkflowStageRequestSchema,
+  narrativeCompleteStoryWorkflowStageResponseSchema,
   narrativeRejectStoryAgentCandidateResponseSchema,
   systemHealthResponseSchema,
   type ProjectCreateResponse,
@@ -418,6 +434,7 @@ import {
   type ProjectListResponse,
   type ProjectOpenResponse,
   type ProtocolError,
+  type StoryWorkflowResponse,
   type SystemHealthResponse,
   type NarrativeResponse,
   type NarrativeGetOntologyResponse,
@@ -1508,6 +1525,45 @@ export function registerDesktopIpc(
     requestSchema: narrativeStartStoryAgentRunRequestSchema,
     responseSchema: narrativeStartStoryAgentRunResponseSchema,
   });
+  registerStoryWorkflowHandler({
+    channel: NARRATIVE_GET_STORY_WORKFLOW_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeGetStoryWorkflowRequest(
+        requestId,
+        narrativeGetStoryWorkflowRequestSchema.shape.payload.parse(payload).projectId,
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
+    requestSchema: narrativeGetStoryWorkflowRequestSchema,
+    responseSchema: narrativeGetStoryWorkflowResponseSchema,
+  });
+  registerStoryWorkflowHandler({
+    channel: NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeActivateStoryWorkflowStageRequest(
+        requestId,
+        narrativeActivateStoryWorkflowStageRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION,
+    requestSchema: narrativeActivateStoryWorkflowStageRequestSchema,
+    responseSchema: narrativeActivateStoryWorkflowStageResponseSchema,
+  });
+  registerStoryWorkflowHandler({
+    channel: NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeCompleteStoryWorkflowStageRequest(
+        requestId,
+        narrativeCompleteStoryWorkflowStageRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION,
+    requestSchema: narrativeCompleteStoryWorkflowStageRequestSchema,
+    responseSchema: narrativeCompleteStoryWorkflowStageResponseSchema,
+  });
   registerStoryAgentHandler({
     channel: NARRATIVE_GET_STORY_AGENT_WORKSPACE_CHANNEL,
     createRequest: (requestId, payload) =>
@@ -1675,6 +1731,9 @@ export function registerDesktopIpc(
     ipcMain.removeHandler(NARRATIVE_CANCEL_STORY_AGENT_RUN_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_ADOPT_STORY_AGENT_CANDIDATE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_GET_STORY_WORKFLOW_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_CHANNEL);
     ipcMain.removeHandler(PROJECT_CREATE_CHANNEL);
     ipcMain.removeHandler(PROJECT_GET_DELIVERY_BRIEFS_CHANNEL);
     ipcMain.removeHandler(PROJECT_LIST_CHANNEL);
@@ -2279,6 +2338,53 @@ function registerStoryAgentHandler(options: {
       return createStoryAgentErrorResponse(options.operation, requestId, protocolError);
     }
   });
+}
+
+function registerStoryWorkflowHandler(options: {
+  readonly channel: string;
+  readonly createRequest: (
+    requestId: string,
+    payload: unknown,
+  ) => Parameters<KernelClient['request']>[0];
+  readonly kernelClient: KernelClient;
+  readonly logger: Logger;
+  readonly operation:
+    | typeof NARRATIVE_GET_STORY_WORKFLOW_OPERATION
+    | typeof NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION
+    | typeof NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION;
+  readonly requestSchema:
+    | typeof narrativeGetStoryWorkflowRequestSchema
+    | typeof narrativeActivateStoryWorkflowStageRequestSchema
+    | typeof narrativeCompleteStoryWorkflowStageRequestSchema;
+  readonly responseSchema:
+    | typeof narrativeGetStoryWorkflowResponseSchema
+    | typeof narrativeActivateStoryWorkflowStageResponseSchema
+    | typeof narrativeCompleteStoryWorkflowStageResponseSchema;
+}): void {
+  ipcMain.handle(
+    options.channel,
+    async (_event, payload: unknown): Promise<StoryWorkflowResponse> => {
+      const requestId = randomUUID();
+      const parsedPayload = options.requestSchema.shape.payload.safeParse(payload);
+      if (!parsedPayload.success) {
+        return createStoryWorkflowErrorResponse(
+          options.operation,
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await options.kernelClient.request(
+          options.createRequest(requestId, parsedPayload.data),
+        );
+        return options.responseSchema.parse(response) as StoryWorkflowResponse;
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(options.logger, options.operation, protocolError, requestId);
+        return createStoryWorkflowErrorResponse(options.operation, requestId, protocolError);
+      }
+    },
+  );
 }
 
 interface PrivateFileGrant {
