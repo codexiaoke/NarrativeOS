@@ -161,12 +161,14 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `story_design_versions.theme_direction`：为故事核心正式版本增加可空主题方向，旧版本保持 `null`；
 - Agent review command、Audit 与 Outbox：保存幂等采用/拒绝和同事务领域事件，拒绝、取消与运行失败不改变 StoryBaseline。
 
-迁移 `0026_project_story_development_workflow` 与 `0027_project_world_storyline_stage_agents` 在不修改既有 migration 的前提下新增：
+迁移 `0026_project_story_development_workflow`、`0027_project_world_storyline_stage_agents` 与 `0028_project_plot_scene_stage_agents` 在不修改既有 migration 的前提下新增：
 
 - 八阶段 `StoryDevelopmentWorkflowRun`、显式 StageCompletion、输出引用/指纹、审计和 Outbox；门禁从 Narrative 正式资产重建，Agent 运行与采用都不会自动完成阶段；
 - world/storyline 专用 ContextSnapshot、CompiledPrompt、Run、Attempt 和 Candidate；Context 固定 Target Canon、StoryBaseline、Ontology Release、正式 World State 与当前 Plot；
 - World Proposal 提交批量 Ontology-typed Entity/Assertion，Storyline Proposal 提交有参与者、地点和双时间的 Event；Agent Host 只得到当前阶段的单一 Proposal Tool；
 - Adoption Saga 为每个 `createStoryEntity`、`assertStoryFact`、`recordStoryEvent` 步骤预存独立幂等键，支持重启后的安全重放；Candidate 拒绝、取消、失败和采用历史全部保留。
+- Plot/Scene 专用 Run、Context、Prompt、Candidate、Review、Audit 与 Outbox；Proposal 必须提交完整严格 `PlotPlanDraft`，采用复用正式 Plot publish Command；
+- PlotPlanVersion 同时保存结构与场景内容指纹。Scene Planner 只能细化 Scene/Beat，采用时再次校验结构指纹，scene-only 发布不会使已确认的 `plot_structure` 阶段过期。
 
 ## 4. 公开操作
 
@@ -205,6 +207,8 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `narrative.getStoryDevelopmentWorkflow` Query、`activateStoryDevelopmentStage` 与 `completeStoryDevelopmentStage` Command：读取真实阶段/门禁/过期状态，并分别显式激活和确认阶段；
 - `narrative.start/get/cancelStoryStageAgentRun`：只在当前 `world_building` 或 `storyline` 节点执行和读取专用 Agent；
 - `narrative.adopt/rejectStoryStageAgentCandidate`：显式评审批量人物世界或故事线候选；采用通过既有 Story Graph Command 形成新 StoryBaseline，但不自动完成 Workflow Stage；
+- `narrative.start/get/cancelStoryPlotStageAgentRun`：只在当前 `plot_structure` 或 `scene_planning` 节点运行锁定上下文的 Plot/Scene Agent；
+- `narrative.adopt/rejectStoryPlotStageAgentCandidate`：显式评审完整 PlotPlan 候选；采用走既有 Plot Aggregate，场景候选必须保持结构语义且不会自动完成 Workflow Stage；
 - Main `aiProvider.getCatalog/saveDeepSeekCredential/deleteDeepSeekCredential/testDeepSeekConnection` 具名能力：只返回固定 Provider Catalog、配置状态或脱敏连通性结果；保存操作单向接收 Key，连通性检查只访问固定官方 `/models`，不发送项目或 Prompt 内容，任何响应都不回显密钥和 Provider 原始 Body；
 - `creativeClassification.getSnapshot` Query：组合正式 Delivery Version、Narrative 分类，以及 Production 返回的 Visual 未配置或当前正式版本状态。
 
@@ -223,6 +227,7 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `0023` 项目升级 Story Architect Agent Schema 前创建 `before-0024_project_story_architect_agent` 外部一致性备份；旧 StoryDesign 的 `themeDirection` 为 `null`，不生成 Run、Candidate 或 Adoption；
 - `0024` 项目升级 DeepSeek Provider Schema 前创建 `before-0025_project_deepseek_cloud_provider` 外部一致性备份；旧 Run 确定性映射为 `loopback_openai`，CredentialRef 为空且数据出站确认为 false；
 - `0025`/`0026` 项目升级故事 Workflow 与 Stage Agent Schema 前分别创建 `before-0026_project_story_development_workflow`、`before-0027_project_world_storyline_stage_agents` 外部一致性备份；不初始化 WorkflowRun，也不伪造 Candidate 或 Adoption；
+- `0027` 项目升级 Plot/Scene Agent Schema 前创建 `before-0028_project_plot_scene_stage_agents` 外部一致性备份；既有 PlotPlan 仅在后续正式发布时写入双指纹，不伪造 Agent 历史；
 - 备份清单包含数据库、项目 Manifest 和已有 Artifact 对象清单；
 - 新旧项目都会获得空 Narrative 表，但不会隐式初始化 Narrative；
 - Kernel 重启后通过 Project DB 恢复 Overview，React 状态、检索索引和 Artifact 队列都不是真源。

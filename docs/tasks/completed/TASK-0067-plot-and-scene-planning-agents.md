@@ -1,6 +1,6 @@
 # TASK-0067 Plot and Scene Planning Agents
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -39,14 +39,14 @@
 
 ## 6. Acceptance criteria
 
-- [ ] 仅当前 plot/scene 阶段可运行对应 Agent；
-- [ ] Prompt 锁定 StoryBaseline、Ontology、Graph、当前 PlotPlan 与阶段规则；
-- [ ] Plot Candidate 可发布完整合法 PlotPlanVersion；
-- [ ] Scene Candidate 只能保留结构语义并细化 Scene/Beat；
-- [ ] 采用幂等、可恢复且不自动完成 Workflow；
-- [ ] Scene-only 发布不会错误使已确认 plot_structure stale；
-- [ ] 桌面节点 UI 支持生成、评审、采用、拒绝和取消；
-- [ ] Contracts、migration、Kernel、desktop、测试和文档通过。
+- [x] 仅当前 plot/scene 阶段可运行对应 Agent；
+- [x] Prompt 锁定 StoryBaseline、Ontology、Graph、当前 PlotPlan 与阶段规则；
+- [x] Plot Candidate 可发布完整合法 PlotPlanVersion；
+- [x] Scene Candidate 只能保留结构语义并细化 Scene/Beat；
+- [x] 采用幂等、可恢复且不自动完成 Workflow；
+- [x] Scene-only 发布不会错误使已确认 plot_structure stale；
+- [x] 桌面节点 UI 支持生成、评审、采用、拒绝和取消；
+- [x] Contracts、migration、Kernel、desktop、测试和文档通过。
 
 ## 7. Validation
 
@@ -57,6 +57,6 @@
 
 ## 8. Completion evidence
 
-- 修改摘要：待完成；
-- 执行验证：待完成；
-- Commit：待完成。
+- 修改摘要：新增严格 Plot/Scene Agent contracts、`0028` migration、阶段 Context/Prompt/Run/Candidate/Adoption、结构/场景双指纹、Kernel 发布与桌面评审采用界面；
+- 执行验证：Contracts 测试、Kernel 32 files/114 tests、Desktop Main/Preload/Renderer 42 tests、workspace typecheck、ESLint；
+- Commit：`91f7d46`、`e246b9f`、`e6dc89f`。
