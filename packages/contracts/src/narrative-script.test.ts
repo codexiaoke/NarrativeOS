@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  dialogueInteractionDraftSchema,
   createNarrativeSaveStructuredScriptRequest,
+  narrativeGetDialogueFlowRequestSchema,
   narrativeGetStructuredScriptRequestSchema,
   narrativeSaveStructuredScriptRequestSchema,
   structuredScriptDraftSchema,
@@ -83,6 +85,77 @@ describe('Narrative structured script contracts', () => {
       }).success,
     ).toBe(false);
   });
+
+  it('normalizes legacy voice-over values without inventing on-screen intent', () => {
+    const line = minimalScript().dialogueLines[0];
+    expect(
+      structuredScriptDraftSchema.parse({
+        ...minimalScript(),
+        dialogueLines: [
+          {
+            ...line,
+            isVoiceOver: true,
+            speechPresentationIntent: undefined,
+          },
+        ],
+      }).dialogueLines[0],
+    ).toMatchObject({ isVoiceOver: true, speechPresentationIntent: 'voice_over' });
+    expect(
+      structuredScriptDraftSchema.parse({
+        ...minimalScript(),
+        dialogueLines: [
+          {
+            ...line,
+            speechPresentationIntent: undefined,
+          },
+        ],
+      }).dialogueLines[0],
+    ).toMatchObject({ isVoiceOver: false, speechPresentationIntent: 'unspecified' });
+  });
+
+  it('rejects contradictory presentation and invalid interruption timing', () => {
+    const line = minimalScript().dialogueLines[0];
+    expect(
+      structuredScriptDraftSchema.safeParse({
+        ...minimalScript(),
+        dialogueLines: [{ ...line, speechPresentationIntent: 'voice_over' }],
+      }).success,
+    ).toBe(false);
+    expect(
+      dialogueInteractionDraftSchema.safeParse({
+        anchorDialogueLineId: id(1),
+        dialogueInteractionId: id(2),
+        entrantDialogueLineId: id(3),
+        interactionIntent: 'interruption',
+        overlapIntent: { kind: 'qualitative', value: 'brief' },
+        reason: '打断。',
+        timingRelation: 'same_start',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('requires an exact Script Release for DialogueFlow queries', () => {
+    expect(
+      narrativeGetDialogueFlowRequestSchema.safeParse({
+        operation: 'narrative.getDialogueFlowSnapshot',
+        payload: {
+          projectId: id(1),
+          scriptReleaseId: id(2),
+          scriptSceneId: null,
+        },
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: id(3),
+      }).success,
+    ).toBe(true);
+    expect(
+      narrativeGetDialogueFlowRequestSchema.safeParse({
+        operation: 'narrative.getDialogueFlowSnapshot',
+        payload: { projectId: id(1), scriptSceneId: null },
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: id(3),
+      }).success,
+    ).toBe(false);
+  });
 });
 
 function minimalScript(): StructuredScriptDraft {
@@ -99,6 +172,7 @@ function minimalScript(): StructuredScriptDraft {
     dialogueLines: [
       {
         communicatedPropositionIds: [],
+        continuationOfDialogueLineId: null,
         deliveryIntent: '压低声音。',
         dialogueLineId: id(13),
         emotionalIntent: '怀疑。',
@@ -108,11 +182,14 @@ function minimalScript(): StructuredScriptDraft {
         referencedStoryEventIds: [],
         scriptBeatId: id(11),
         speakerCharacterId: id(14),
+        speechPresentationIntent: 'unspecified',
         targetDurationMilliseconds: 1_500,
         text: '时间不对。',
       },
     ],
+    dialogueInteractions: [],
     language: 'zh-CN',
+    performanceBeats: [],
     scenes: [
       {
         entryText: '夜色压低。',

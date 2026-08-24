@@ -1208,6 +1208,7 @@ function makeScript(
     dialogueLines: [
       {
         communicatedPropositionIds: [propositionId],
+        continuationOfDialogueLineId: null,
         deliveryIntent: '压低声音。',
         dialogueLineId: ids.dialogue,
         emotionalIntent: '怀疑。',
@@ -1217,11 +1218,14 @@ function makeScript(
         referencedStoryEventIds: [],
         scriptBeatId: ids.beat,
         speakerCharacterId: characterId,
+        speechPresentationIntent: 'unspecified',
         targetDurationMilliseconds: 1_500,
         text: dialogueText,
       },
     ],
+    dialogueInteractions: [],
     language: 'zh-CN',
+    performanceBeats: [],
     scenes: [
       {
         entryText: '夜色压低。',
