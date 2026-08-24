@@ -1,6 +1,6 @@
 # TASK-0060 Story Architect Agent 首个生成闭环
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -66,16 +66,16 @@
 
 ## 7. Acceptance criteria
 
-- [ ] 已初始化故事可从 AI 面板输入目标、本机 Endpoint 和 Model，启动 Story Architect Run，启动命令快速返回且 UI 可轮询状态；
-- [ ] Agent Host 使用 Pi Agent Core，进程与 Kernel/Renderer 隔离，Provider URL 只允许 `http://localhost`、`127.0.0.1` 或 `[::1]`；
-- [ ] CompiledPrompt 明确记录 P0–P6 层、AgentPreset/Skill/Policy 版本、Target Canon、StoryBaseline、Ontology、图谱/剧情摘要和内容哈希；
-- [ ] Pi 只能提交满足 StoryCoreCandidate OutputContract 的标题、logline、themeDirection 与 rationale；非法或自由文本输出不能成为 Candidate；
-- [ ] Run/Attempt/Candidate 持久化且可查询；进程/Provider 故障产生安全稳定错误，重启发现 active Run 时显式标记 interrupted，不伪造成功；
-- [ ] 候选生成、拒绝和取消不改变 StoryDesign、StoryBaseline、Story Graph 或 PlotPlan；
-- [ ] 用户采用 Candidate 后创建新的 StoryDesignVersion 和 StoryBaseline，保存父版本/Run/Prompt/Context/Adoption 血缘；base Baseline 变化返回稳定冲突；
-- [ ] Agent Host 无项目文件/数据库能力，Tool Registry 不包含通用编码工具，Main/Renderer 不获得完整私密 Prompt 或 Provider 内部错误；
-- [ ] Story Agent/Prompt/Runtime/Provider/协议/持久化/UI 按职责拆分，新增角色或 Provider 不需要修改 Pi 核心循环；
-- [ ] 受影响测试、全仓格式、lint、typecheck、全量测试、桌面 package 与真实本机 Provider 冒烟或等价 Fake 集成通过。
+- [x] 已初始化故事可从 AI 面板输入目标、本机 Endpoint 和 Model，启动 Story Architect Run，启动命令快速返回且 UI 可轮询状态；
+- [x] Agent Host 使用 Pi Agent Core，进程与 Kernel/Renderer 隔离，Provider URL 只允许 `http://localhost`、`127.0.0.1` 或 `[::1]`；
+- [x] CompiledPrompt 明确记录 P0–P6 层、AgentPreset/Skill/Policy 版本、Target Canon、StoryBaseline、Ontology、图谱/剧情摘要和内容哈希；
+- [x] Pi 只能提交满足 StoryCoreCandidate OutputContract 的标题、logline、themeDirection 与 rationale；非法或自由文本输出不能成为 Candidate；
+- [x] Run/Attempt/Candidate 持久化且可查询；进程/Provider 故障产生安全稳定错误，重启发现 active Run 时显式标记 interrupted，不伪造成功；
+- [x] 候选生成、拒绝和取消不改变 StoryDesign、StoryBaseline、Story Graph 或 PlotPlan；
+- [x] 用户采用 Candidate 后创建新的 StoryDesignVersion 和 StoryBaseline，保存父版本/Run/Prompt/Context/Adoption 血缘；base Baseline 变化返回稳定冲突；
+- [x] Agent Host 无项目文件/数据库能力，Tool Registry 不包含通用编码工具，Main/Renderer 不获得完整私密 Prompt 或 Provider 内部错误；
+- [x] Story Agent/Prompt/Runtime/Provider/协议/持久化/UI 按职责拆分，新增角色或 Provider 不需要修改 Pi 核心循环；
+- [x] 受影响测试、全仓格式、lint、typecheck、全量测试、桌面 package 与真实本机 Provider 冒烟或等价 Fake 集成通过。
 
 ## 8. Allowed changes
 
@@ -111,9 +111,9 @@
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：待完成；
-- Commit：待完成。
+- 修改摘要：新增模块化 `apps/agent-host`、Pi Agent Core Adapter、Protocol v20 内部运行时契约、Kernel Context/Prompt 编译与 Story Agent 生命周期、`0024` migration、Desktop 进程路由/Preload/IPC/AI 面板，以及显式候选采用的 StoryDesign/StoryBaseline 版本闭环；
+- 验收映射：真实 Pi 结构化 Tool 测试覆盖 OutputContract；Kernel SQLite 集成测试覆盖 P0–P6 锁定、Run/Attempt/Candidate、幂等、拒绝/取消不改正式状态和 Adoption 血缘；Desktop 测试覆盖启动、轮询、比较和显式采用；打包冒烟覆盖 Agent Host 与 Kernel 独立启动、重启和退出；
+- 执行的验证及结果：tracked files Prettier 通过；`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 通过；`pnpm package` 通过并构建 Agent Host；`pnpm smoke` 通过且打包应用报告 Protocol v20、Agent Host ready/stopped；Pi Adapter 使用本机 Fake OpenAI SSE Provider 的真实 Core Tool 循环通过；
+- 未执行验证和原因：`127.0.0.1:11434` 当前没有运行 Ollama/LM Studio，因此未执行人工真实模型质量验收；由真实 Pi Core + Fake OpenAI-compatible 流覆盖协议和结构化执行等价路径，模型内容质量留给用户连接本机模型后验收；
+- 已知限制：本切片只生成 Story Core 候选；尚无云 Provider/BYOK、图谱/剧情 CRUD ProposalTool、Prompt Studio、子智能体或自动采用；
+- Commit：`2038282`、`cbc412b`、`f51dd7f`、`3c421c1`、`2a1d7d1`、`a0c2795`、`cee66b9`、`c569495`、`0385728`。
