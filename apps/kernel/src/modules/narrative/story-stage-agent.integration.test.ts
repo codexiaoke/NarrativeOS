@@ -231,16 +231,12 @@ describe('World and storyline stage agents', () => {
       { readonly: true },
     );
     try {
-      expect(
-        database
-          .prepare(`SELECT COUNT(*) AS count FROM story_entities`)
-          .get(),
-      ).toEqual({ count: 2 });
-      expect(
-        database
-          .prepare(`SELECT COUNT(*) AS count FROM story_events`)
-          .get(),
-      ).toEqual({ count: 1 });
+      expect(database.prepare(`SELECT COUNT(*) AS count FROM story_entities`).get()).toEqual({
+        count: 2,
+      });
+      expect(database.prepare(`SELECT COUNT(*) AS count FROM story_events`).get()).toEqual({
+        count: 1,
+      });
       expect(
         database
           .prepare(
