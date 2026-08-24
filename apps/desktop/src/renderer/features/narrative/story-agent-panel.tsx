@@ -28,13 +28,18 @@ export function StoryAgentPanel({ onAdopted, overview, projectId }: StoryAgentPa
 
   useEffect(() => {
     let cancelled = false;
-    void refresh().catch(() => {
-      if (!cancelled) setError('无法读取故事 Agent 状态。');
-    });
+    void window.narrativeOS.narrative
+      .getStoryAgentWorkspace(projectId)
+      .then((next) => {
+        if (!cancelled) setWorkspace(next);
+      })
+      .catch(() => {
+        if (!cancelled) setError('无法读取故事 Agent 状态。');
+      });
     return () => {
       cancelled = true;
     };
-  }, [refresh]);
+  }, [projectId]);
 
   useEffect(() => {
     if (!['prepared', 'running'].includes(workspace.activeRun?.status ?? '')) return;
