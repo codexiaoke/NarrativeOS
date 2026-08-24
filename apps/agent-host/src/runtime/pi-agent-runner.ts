@@ -2,13 +2,13 @@ import { Agent, type AgentTool } from '@earendil-works/pi-agent-core';
 import { Type, type Model } from '@earendil-works/pi-ai';
 import { streamSimple } from '@earendil-works/pi-ai/api/openai-completions';
 import {
-  agentRuntimeExecuteRequestSchema,
-  type AgentRuntimeExecuteRequest,
+  agentHostRuntimeExecuteRequestSchema,
+  type AgentHostRuntimeExecuteRequest,
 } from '@narrativeos/contracts/internal';
 
-import { assertAllowedLoopbackBaseUrl } from './loopback-policy';
+import { assertAllowedProvider, resolveProviderApiKey } from './provider-policy';
 
-type ExecutePayload = AgentRuntimeExecuteRequest['payload'];
+type ExecutePayload = AgentHostRuntimeExecuteRequest['payload'];
 
 export interface PiAgentRunResult {
   readonly output: Readonly<Record<string, unknown>>;
@@ -18,9 +18,11 @@ export interface PiAgentRunResult {
 export class PiAgentRunner {
   readonly #activeAgents = new Map<string, Agent>();
 
+  public constructor(private readonly providerFetch?: typeof globalThis.fetch) {}
+
   public async execute(payloadInput: ExecutePayload): Promise<PiAgentRunResult> {
-    const payload = agentRuntimeExecuteRequestSchema.shape.payload.parse(payloadInput);
-    assertAllowedLoopbackBaseUrl(payload.model.baseUrl);
+    const payload = agentHostRuntimeExecuteRequestSchema.shape.payload.parse(payloadInput);
+    assertAllowedProvider(payload.model);
     if (this.#activeAgents.has(payload.runId)) {
       throw new Error('The requested agent run is already active.');
     }
@@ -44,7 +46,7 @@ export class PiAgentRunner {
       name: payload.outputTool.name,
       parameters,
     };
-    const model = createLoopbackModel(payload);
+    const model = createProviderModel(payload);
     const agent = new Agent({
       initialState: {
         model,
@@ -55,7 +57,8 @@ export class PiAgentRunner {
       streamFn: (selectedModel, context, options) =>
         streamSimple(selectedModel as Model<'openai-completions'>, context, {
           ...options,
-          apiKey: 'local-loopback',
+          apiKey: resolveProviderApiKey(payload.model),
+          ...(this.providerFetch === undefined ? {} : { fetch: this.providerFetch }),
         }),
       toolExecution: 'sequential',
     });
@@ -90,7 +93,7 @@ export class PiAgentRunner {
   }
 }
 
-function createLoopbackModel(payload: ExecutePayload): Model<'openai-completions'> {
+function createProviderModel(payload: ExecutePayload): Model<'openai-completions'> {
   return {
     api: 'openai-completions',
     baseUrl: payload.model.baseUrl,
@@ -108,7 +111,7 @@ function createLoopbackModel(payload: ExecutePayload): Model<'openai-completions
     input: ['text'],
     maxTokens: 4_096,
     name: payload.model.id,
-    provider: 'narrativeos-loopback',
+    provider: payload.model.providerId,
     reasoning: false,
   };
 }

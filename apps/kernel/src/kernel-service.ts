@@ -278,6 +278,7 @@ export async function createKernelService(options: {
     logger: options.logger,
     narrative,
     plots: narrativePlot,
+    projectPolicy: workspaceProjects,
     projectScopes: workspaceProjects,
     runtime: options.agentRuntime ?? unavailableAgentRuntime,
     worldState: narrativeGraph,

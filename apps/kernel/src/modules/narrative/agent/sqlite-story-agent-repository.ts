@@ -21,6 +21,7 @@ interface RunRow {
   readonly errorCode: string | null;
   readonly modelId: string;
   readonly promptTemplateVersionId: string;
+  readonly providerId: 'deepseek' | 'loopback_openai';
   readonly runId: string;
   readonly status: string;
 }
@@ -43,7 +44,9 @@ export interface StoryAgentPreparedRun {
   readonly contextHash: string;
   readonly contextPolicyVersionId: string;
   readonly contextSnapshotId: string;
+  readonly credentialRef: string | null;
   readonly createdAt: string;
+  readonly dataOutboundApproved: boolean;
   readonly layersJson: string;
   readonly idempotencyKey: string;
   readonly intentHash: string;
@@ -53,6 +56,7 @@ export interface StoryAgentPreparedRun {
   readonly promptHash: string;
   readonly promptTemplateVersionId: string;
   readonly providerBaseUrl: string;
+  readonly providerId: 'deepseek' | 'loopback_openai';
   readonly realityFrameId: string;
   readonly runId: string;
   readonly skillVersionId: string;
@@ -62,8 +66,10 @@ export interface StoryAgentPreparedRun {
 }
 
 export interface StoryAgentExecutionRecord {
+  readonly credentialRef: string | null;
   readonly modelId: string;
   readonly providerBaseUrl: string;
+  readonly providerId: 'deepseek' | 'loopback_openai';
   readonly runId: string;
   readonly systemPrompt: string;
   readonly userPrompt: string;
@@ -91,7 +97,7 @@ export class SqliteStoryAgentRepository {
     database.pragma('busy_timeout = 5000');
     const ready = database
       .prepare('SELECT 1 FROM schema_migrations WHERE migration_id = ?')
-      .get('0024_project_story_architect_agent');
+      .get('0025_project_deepseek_cloud_provider');
     if (ready === undefined) {
       database.close();
       throw new NarrativeError('DEPENDENCY_ERROR', 'Story Agent storage is unavailable.');
@@ -128,7 +134,8 @@ export class SqliteStoryAgentRepository {
           context_snapshot_id AS contextSnapshotId,
           agent_preset_version_id AS agentPresetVersionId,
           prompt_template_version_id AS promptTemplateVersionId,
-          model_id AS modelId, status, attempt_count AS attemptCount,
+          provider_kind AS providerId, model_id AS modelId,
+          status, attempt_count AS attemptCount,
           error_code AS errorCode, created_at AS createdAt, completed_at AS completedAt
         FROM agent_runs WHERE project_id = ? ORDER BY created_at DESC, run_id DESC LIMIT 1`,
       )
@@ -206,9 +213,10 @@ export class SqliteStoryAgentRepository {
           `INSERT INTO agent_runs (
             run_id, project_id, base_story_baseline_id, context_snapshot_id,
             compiled_prompt_id, agent_preset_version_id, prompt_template_version_id,
-            provider_base_url, model_id, idempotency_key, intent_hash,
+            provider_kind, provider_base_url, model_id, credential_ref,
+            data_outbound_approved, idempotency_key, intent_hash,
             status, attempt_count, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'prepared', 0, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'prepared', 0, ?)`,
         )
         .run(
           input.runId,
@@ -218,8 +226,11 @@ export class SqliteStoryAgentRepository {
           input.compiledPromptId,
           input.agentPresetVersionId,
           input.promptTemplateVersionId,
+          input.providerId,
           input.providerBaseUrl,
           input.modelId,
+          input.credentialRef,
+          input.dataOutboundApproved ? 1 : 0,
           input.idempotencyKey,
           input.intentHash,
           input.createdAt,
@@ -267,8 +278,10 @@ export class SqliteStoryAgentRepository {
         .run(attemptId, adapterVersion, startedAt, runId);
       const row = this.database
         .prepare(
-          `SELECT r.run_id AS runId, r.provider_base_url AS providerBaseUrl,
-            r.model_id AS modelId, p.system_prompt AS systemPrompt, p.user_prompt AS userPrompt
+          `SELECT r.run_id AS runId, r.provider_kind AS providerId,
+            r.provider_base_url AS providerBaseUrl, r.model_id AS modelId,
+            r.credential_ref AS credentialRef,
+            p.system_prompt AS systemPrompt, p.user_prompt AS userPrompt
           FROM agent_runs r JOIN agent_compiled_prompts p
             ON p.compiled_prompt_id = r.compiled_prompt_id
           WHERE r.run_id = ? AND r.project_id = ?`,

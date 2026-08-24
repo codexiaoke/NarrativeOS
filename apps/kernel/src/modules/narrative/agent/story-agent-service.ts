@@ -42,6 +42,13 @@ export class StoryAgentService {
       readonly logger: Logger;
       readonly narrative: NarrativeService;
       readonly plots: NarrativePlotService;
+      readonly projectPolicy: {
+        openProject(projectId: string): Promise<{
+          readonly deliveryClassification: {
+            readonly privacy: 'cloud-allowed' | 'hybrid' | 'local-only';
+          };
+        }>;
+      };
       readonly projectScopes: ProjectScopeResolver;
       readonly runtime: AgentRuntimePort;
       readonly worldState: TemporalNarrativeGraphService;
@@ -53,6 +60,15 @@ export class StoryAgentService {
   ): Promise<StoryAgentWorkspace> {
     await this.#reconcile(input.projectId);
     const overview = await this.#requireOverview(input.projectId);
+    if (input.provider.providerId === 'deepseek') {
+      const project = await this.options.projectPolicy.openProject(input.projectId);
+      if (project.deliveryClassification.privacy === 'local-only') {
+        throw new NarrativeError(
+          'DEPENDENCY_ERROR',
+          'Project privacy policy does not allow cloud Providers.',
+        );
+      }
+    }
     const intentHash = createHash('sha256')
       .update(
         JSON.stringify({
@@ -104,7 +120,10 @@ export class StoryAgentService {
         contextHash: compilation.contextHash,
         contextPolicyVersionId: STORY_ARCHITECT_CONTEXT_POLICY_VERSION_ID,
         contextSnapshotId: ids.contextSnapshotId,
+        credentialRef:
+          input.provider.providerId === 'deepseek' ? input.provider.credentialRef : null,
         createdAt,
+        dataOutboundApproved: input.provider.providerId === 'deepseek',
         idempotencyKey: input.idempotencyKey,
         intentHash,
         layersJson: JSON.stringify(compilation.layers),
@@ -114,6 +133,7 @@ export class StoryAgentService {
         promptHash: compilation.promptHash,
         promptTemplateVersionId: STORY_ARCHITECT_PROMPT_TEMPLATE_VERSION_ID,
         providerBaseUrl: input.provider.baseUrl,
+        providerId: input.provider.providerId,
         realityFrameId: overview.currentStoryBaseline.mainRealityFrameId,
         runId: ids.runId,
         skillVersionId: STORY_ARCHITECT_SKILL_VERSION_ID,
@@ -210,7 +230,18 @@ export class StoryAgentService {
       const request = agentRuntimeExecuteRequestSchema.parse({
         operation: AGENT_RUNTIME_EXECUTE_OPERATION,
         payload: {
-          model: { baseUrl: execution.providerBaseUrl, id: execution.modelId },
+          model: {
+            authentication:
+              execution.providerId === 'deepseek'
+                ? {
+                    credentialRef: requireCredentialRef(execution.credentialRef),
+                    kind: 'credential_ref',
+                  }
+                : { kind: 'none' },
+            baseUrl: execution.providerBaseUrl,
+            id: execution.modelId,
+            providerId: execution.providerId,
+          },
           outputTool: STORY_CORE_OUTPUT_TOOL,
           runId,
           systemPrompt: execution.systemPrompt,
@@ -279,4 +310,9 @@ class StoryAgentExecutionError extends Error {
   public constructor(public readonly code: string) {
     super('Story Agent execution failed.');
   }
+}
+
+function requireCredentialRef(credentialRef: string | null): string {
+  if (credentialRef === null) throw new StoryAgentExecutionError('CREDENTIAL_REF_MISSING');
+  return credentialRef;
 }

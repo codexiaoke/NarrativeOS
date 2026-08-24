@@ -278,15 +278,48 @@ describe('StoryWorkspace', () => {
     expect(bridge.startStoryAgentRun).toHaveBeenCalledWith(
       expect.objectContaining({
         projectId,
-        provider: { baseUrl: 'http://127.0.0.1:11434/v1', modelId: 'qwen2.5:14b' },
+        provider: {
+          baseUrl: 'http://127.0.0.1:11434/v1',
+          modelId: 'qwen2.5:14b',
+          providerId: 'loopback_openai',
+        },
       }),
     );
     fireEvent.click(screen.getByRole('button', { name: /采用为新版本/u }));
     await waitFor(() => expect(bridge.adoptStoryAgentCandidate).toHaveBeenCalledTimes(1));
   });
+
+  it('requires per-run consent before sending story context to DeepSeek', async () => {
+    vi.stubGlobal('crypto', { randomUUID: () => id(98) });
+    const bridge = installBridge(overview, true);
+    bridge.startStoryAgentRun.mockResolvedValue({ activeRun: null, latestCandidate: null });
+    render(<StoryWorkspace projectId={projectId} />);
+
+    const provider = (await screen.findByLabelText('AI Provider')) as HTMLSelectElement;
+    await waitFor(() => expect(provider.value).toBe('deepseek'));
+    const generate = screen.getByRole('button', { name: /生成故事核心候选/u });
+    expect((generate as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /我确认将当前锁定的故事目标/u }));
+    fireEvent.click(generate);
+
+    await waitFor(() => expect(bridge.startStoryAgentRun).toHaveBeenCalledOnce());
+    expect(bridge.startStoryAgentRun).toHaveBeenCalledWith({
+      idempotencyKey: id(98),
+      instruction: '强化故事核心冲突，并保留当前已确认的世界事实。',
+      projectId,
+      provider: {
+        baseUrl: 'https://api.deepseek.com',
+        credentialRef: 'nos.credential.ai-provider.deepseek.default',
+        dataOutboundApproved: true,
+        modelId: 'deepseek-v4-flash',
+        providerId: 'deepseek',
+      },
+    });
+  });
 });
 
-function installBridge(initialOverview: NarrativeOverview | null) {
+function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfigured = false) {
   const getOverview = vi.fn().mockResolvedValue(initialOverview);
   const getWorldState = vi.fn().mockResolvedValue(worldState);
   const getPlotPlan = vi.fn().mockResolvedValue(emptyPlotPlan);
@@ -299,10 +332,24 @@ function installBridge(initialOverview: NarrativeOverview | null) {
   const adoptStoryAgentCandidate = vi.fn();
   const cancelStoryAgentRun = vi.fn();
   const rejectStoryAgentCandidate = vi.fn();
+  const getAiProviderCatalog = vi.fn().mockResolvedValue({
+    providers: [
+      {
+        baseUrl: 'https://api.deepseek.com',
+        configured: deepSeekConfigured,
+        credentialRef: 'nos.credential.ai-provider.deepseek.default',
+        displayName: 'DeepSeek',
+        providerId: 'deepseek',
+        recommendedModels: ['deepseek-v4-flash', 'deepseek-v4-pro'],
+        secureStorageAvailable: true,
+      },
+    ],
+  });
 
   Object.defineProperty(window, 'narrativeOS', {
     configurable: true,
     value: {
+      aiProviders: { getCatalog: getAiProviderCatalog },
       narrative: {
         getOverview,
         getPlotPlan,
@@ -323,6 +370,7 @@ function installBridge(initialOverview: NarrativeOverview | null) {
     getOverview,
     getPlotPlan,
     getStoryAgentWorkspace,
+    getAiProviderCatalog,
     getWorldState,
     initialize,
     rejectStoryAgentCandidate,

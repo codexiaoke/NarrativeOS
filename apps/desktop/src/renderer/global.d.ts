@@ -1,4 +1,5 @@
 import type {
+  AiProviderCatalog,
   ArtifactListState,
   ArtifactRecord,
   AudienceDisclosureSnapshot,
@@ -122,6 +123,11 @@ import type {
 declare global {
   interface Window {
     readonly narrativeOS: {
+      readonly aiProviders: {
+        deleteDeepSeekCredential(): Promise<AiProviderCatalog>;
+        getCatalog(): Promise<AiProviderCatalog>;
+        saveDeepSeekCredential(apiKey: string): Promise<AiProviderCatalog>;
+      };
       readonly artifacts: {
         import(
           projectId: string,

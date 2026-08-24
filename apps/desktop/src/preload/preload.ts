@@ -1,6 +1,9 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
 import {
+  AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_CHANNEL,
+  AI_PROVIDER_GET_CATALOG_CHANNEL,
+  AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_CHANNEL,
   ARTIFACT_IMPORT_CHANNEL,
   ARTIFACT_LIST_CHANNEL,
   ARTIFACT_RESTORE_CHANNEL,
@@ -50,6 +53,12 @@ import {
   artifactSelectFileResponseSchema,
   artifactTrashRequestSchema,
   artifactTrashResponseSchema,
+  aiProviderDeleteDeepSeekCredentialRequestSchema,
+  aiProviderDeleteDeepSeekCredentialResponseSchema,
+  aiProviderGetCatalogRequestSchema,
+  aiProviderGetCatalogResponseSchema,
+  aiProviderSaveDeepSeekCredentialRequestSchema,
+  aiProviderSaveDeepSeekCredentialResponseSchema,
   creativeClassificationGetSnapshotRequestSchema,
   creativeClassificationGetSnapshotResponseSchema,
   narrativeAssertStoryFactRequestSchema,
@@ -232,6 +241,7 @@ import {
   systemHealthResponseSchema,
   type ArtifactListState,
   type ArtifactRecord,
+  type AiProviderCatalog,
   type CreativeClassificationSnapshot,
   type FileGrant,
   type NarrativeInitializeRequest,
@@ -351,6 +361,11 @@ import {
 } from '@narrativeos/contracts';
 
 export interface NarrativeOSBridge {
+  readonly aiProviders: {
+    deleteDeepSeekCredential(): Promise<AiProviderCatalog>;
+    getCatalog(): Promise<AiProviderCatalog>;
+    saveDeepSeekCredential(apiKey: string): Promise<AiProviderCatalog>;
+  };
   readonly artifacts: {
     import(projectId: string, fileGrantId: string, idempotencyKey: string): Promise<ArtifactRecord>;
     list(projectId: string, state?: ArtifactListState): Promise<readonly ArtifactRecord[]>;
@@ -553,6 +568,38 @@ export interface NarrativeOSBridge {
 }
 
 const bridge: NarrativeOSBridge = Object.freeze({
+  aiProviders: Object.freeze({
+    deleteDeepSeekCredential: async (): Promise<AiProviderCatalog> => {
+      const payload = aiProviderDeleteDeepSeekCredentialRequestSchema.shape.payload.parse({});
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_CHANNEL,
+        payload,
+      );
+      const response = aiProviderDeleteDeepSeekCredentialResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getCatalog: async (): Promise<AiProviderCatalog> => {
+      const payload = aiProviderGetCatalogRequestSchema.shape.payload.parse({});
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        AI_PROVIDER_GET_CATALOG_CHANNEL,
+        payload,
+      );
+      const response = aiProviderGetCatalogResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    saveDeepSeekCredential: async (apiKey: string): Promise<AiProviderCatalog> => {
+      const payload = aiProviderSaveDeepSeekCredentialRequestSchema.shape.payload.parse({ apiKey });
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_CHANNEL,
+        payload,
+      );
+      const response = aiProviderSaveDeepSeekCredentialResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+  }),
   artifacts: Object.freeze({
     import: async (
       projectId: string,

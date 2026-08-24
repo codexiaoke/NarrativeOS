@@ -38,7 +38,7 @@ export function dropStoryAgentSchema(database: Database.Database): void {
   if (present === undefined) {
     database
       .prepare(
-        "DELETE FROM schema_migrations WHERE migration_id = '0024_project_story_architect_agent'",
+        "DELETE FROM schema_migrations WHERE migration_id IN ('0024_project_story_architect_agent', '0025_project_deepseek_cloud_provider')",
       )
       .run();
     return;
@@ -54,7 +54,10 @@ export function dropStoryAgentSchema(database: Database.Database): void {
     DROP TABLE agent_compiled_prompts;
     DROP TABLE agent_context_snapshots;
     ALTER TABLE story_design_versions DROP COLUMN theme_direction;
-    DELETE FROM schema_migrations WHERE migration_id = '0024_project_story_architect_agent';
+    DELETE FROM schema_migrations
+    WHERE migration_id IN (
+      '0024_project_story_architect_agent', '0025_project_deepseek_cloud_provider'
+    );
   `);
 }
 

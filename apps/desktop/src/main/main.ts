@@ -128,7 +128,10 @@ import { createConsoleLogger } from '@narrativeos/diagnostics';
 import { randomUUID } from 'node:crypto';
 
 import { registerDesktopIpc } from './ipc';
+import { AiProviderService } from './ai-provider-service';
 import { startAgentHost, type AgentHostRuntime } from './agent-host-runtime';
+import { FileCredentialBroker } from './credential-broker';
+import { createElectronSecretEncryption } from './electron-secret-encryption';
 import { startKernel, type KernelRuntime } from './kernel-runtime';
 import { installSecurityPolicies } from './security';
 
@@ -147,9 +150,14 @@ if (!hasSingleInstanceLock) {
     .whenReady()
     .then(async () => {
       installSecurityPolicies(logger);
-      agentHostRuntime = startAgentHost(logger);
+      const credentialBroker = new FileCredentialBroker(
+        app.getPath('userData'),
+        createElectronSecretEncryption(),
+      );
+      const aiProviderService = new AiProviderService(credentialBroker);
+      agentHostRuntime = startAgentHost(logger, credentialBroker);
       kernelRuntime = startKernel(logger, resolveWorkspaceRoot(), agentHostRuntime);
-      disposeIpc = registerDesktopIpc(kernelRuntime.client, logger);
+      disposeIpc = registerDesktopIpc(kernelRuntime.client, logger, aiProviderService);
 
       if (process.env.NARRATIVEOS_SMOKE_TEST === '1') {
         await runSmokeTest(kernelRuntime);

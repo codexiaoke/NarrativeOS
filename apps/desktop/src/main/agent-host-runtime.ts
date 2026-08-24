@@ -1,11 +1,18 @@
-import { utilityProcess, type UtilityProcess } from 'electron';
+import { utilityProcess } from 'electron';
 import path from 'node:path';
 
 import {
+  AGENT_RUNTIME_CANCEL_OPERATION,
+  AGENT_RUNTIME_EXECUTE_OPERATION,
+  agentHostRuntimeRequestSchema,
   agentRuntimeRequestSchema,
   agentRuntimeResponseSchema,
+  type AgentRuntimeResponse,
 } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
+
+import type { CredentialBroker } from './credential-broker';
+import { resolveAgentHostRequest } from './agent-host-request-resolver';
 
 export interface AgentHostRuntime {
   onResponse(listener: (message: unknown) => void): () => void;
@@ -13,12 +20,23 @@ export interface AgentHostRuntime {
   stop(): void;
 }
 
-export function startAgentHost(logger: Logger): AgentHostRuntime {
+export function startAgentHost(
+  logger: Logger,
+  credentialBroker: CredentialBroker,
+): AgentHostRuntime {
   const child = utilityProcess.fork(path.join(__dirname, 'agent-host.js'), [], {
     serviceName: 'NarrativeOS Agent Host',
     stdio: 'inherit',
   });
   let stopped = false;
+  const responseListeners = new Set<(message: unknown) => void>();
+  const emitResponse = (message: AgentRuntimeResponse): void => {
+    for (const listener of responseListeners) listener(message);
+  };
+  child.on('message', (message) => {
+    const response = agentRuntimeResponseSchema.safeParse(message);
+    if (response.success) emitResponse(response.data);
+  });
   child.on('exit', (code) => {
     logger[stopped ? 'info' : 'warn'](
       stopped ? 'agent-host.exited' : 'agent-host.exited-unexpectedly',
@@ -27,11 +45,35 @@ export function startAgentHost(logger: Logger): AgentHostRuntime {
   });
   logger.info('agent-host.started');
   return {
-    onResponse: (listener) => subscribeToResponses(child, listener),
+    onResponse: (listener) => {
+      responseListeners.add(listener);
+      return () => responseListeners.delete(listener);
+    },
     routeRequest: (message) => {
       const request = agentRuntimeRequestSchema.safeParse(message);
       if (!request.success) return false;
-      child.postMessage(request.data);
+      if (request.data.operation === AGENT_RUNTIME_CANCEL_OPERATION) {
+        child.postMessage(agentHostRuntimeRequestSchema.parse(request.data));
+        return true;
+      }
+      const executeRequest = request.data;
+      void resolveAgentHostRequest(executeRequest, credentialBroker)
+        .then((resolved) => child.postMessage(resolved))
+        .catch(() => {
+          logger.warn('agent-host.credential-resolution-rejected', {
+            providerId: executeRequest.payload.model.providerId,
+            runId: executeRequest.payload.runId,
+          });
+          emitResponse({
+            error: {
+              code: 'CREDENTIAL_UNAVAILABLE',
+              message: 'The selected Provider credential is unavailable.',
+            },
+            ok: false,
+            operation: AGENT_RUNTIME_EXECUTE_OPERATION,
+            requestId: executeRequest.requestId,
+          });
+        });
       return true;
     },
     stop: () => {
@@ -41,16 +83,4 @@ export function startAgentHost(logger: Logger): AgentHostRuntime {
       logger.info('agent-host.stopped');
     },
   };
-}
-
-function subscribeToResponses(
-  child: UtilityProcess,
-  listener: (message: unknown) => void,
-): () => void {
-  const handleMessage = (message: unknown): void => {
-    const response = agentRuntimeResponseSchema.safeParse(message);
-    if (response.success) listener(response.data);
-  };
-  child.on('message', handleMessage);
-  return () => child.removeListener('message', handleMessage);
 }

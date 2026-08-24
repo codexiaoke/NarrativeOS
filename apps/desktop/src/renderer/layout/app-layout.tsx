@@ -30,6 +30,7 @@ import { ScreenplayWorkspace } from '../features/narrative/screenplay-workspace'
 import { StoryWorkspace } from '../features/narrative/story-workspace';
 import type { ProjectWorkspaceState } from '../features/projects/project-state';
 import { ProjectWorkspace } from '../features/projects/project-workspace';
+import { AiProviderSettings } from '../features/settings/ai-provider-settings';
 import { ProjectSwitcher } from './project-switcher';
 
 export interface AppLayoutStatus {
@@ -72,14 +73,16 @@ export function AppLayout({
   systemStatus,
 }: AppLayoutProps) {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
-  const [activeView, setActiveView] = useState<'artifacts' | 'narrative' | 'overview' | 'script'>(
-    'overview',
-  );
+  const [activeView, setActiveView] = useState<
+    'artifacts' | 'narrative' | 'overview' | 'script' | 'settings'
+  >('overview');
   const currentProject = projectState.currentProject;
   const visibleProjectName = currentProject?.name ?? getProjectPlaceholder(projectState);
   const creating = projectState.phase === 'creating';
-  const visibleView = currentProject === undefined ? 'overview' : activeView;
-  const isImmersiveView = visibleView === 'narrative' || visibleView === 'script';
+  const visibleView =
+    currentProject === undefined && activeView !== 'settings' ? 'overview' : activeView;
+  const isImmersiveView =
+    visibleView === 'narrative' || visibleView === 'script' || visibleView === 'settings';
 
   function createProject(draft: ProjectCreationDraft): void {
     onCreateProject(draft);
@@ -161,7 +164,12 @@ export function AppLayout({
             ))}
           </nav>
 
-          <button className="sidebar-settings" type="button">
+          <button
+            aria-current={visibleView === 'settings' ? 'page' : undefined}
+            className={`sidebar-settings${visibleView === 'settings' ? ' is-active' : ''}`}
+            onClick={() => setActiveView('settings')}
+            type="button"
+          >
             <Settings aria-hidden="true" size={16} />
             <span>设置</span>
           </button>
@@ -208,7 +216,9 @@ export function AppLayout({
               className={`workspace-content${isImmersiveView ? ' workspace-content--immersive' : ''}`}
               tabIndex={-1}
             >
-              {visibleView === 'artifacts' && currentProject !== undefined ? (
+              {visibleView === 'settings' ? (
+                <AiProviderSettings />
+              ) : visibleView === 'artifacts' && currentProject !== undefined ? (
                 <ArtifactWorkspace
                   key={currentProject.projectId}
                   projectId={currentProject.projectId}

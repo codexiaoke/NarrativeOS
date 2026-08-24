@@ -75,6 +75,13 @@ export function createStoryAgentService(options: {
   readonly logger: Logger;
   readonly narrative: NarrativeService;
   readonly plots: NarrativePlotService;
+  readonly projectPolicy: {
+    openProject(projectId: string): Promise<{
+      readonly deliveryClassification: {
+        readonly privacy: 'cloud-allowed' | 'hybrid' | 'local-only';
+      };
+    }>;
+  };
   readonly projectScopes: ProjectScopeResolver;
   readonly runtime: AgentRuntimePort;
   readonly worldState: TemporalNarrativeGraphService;

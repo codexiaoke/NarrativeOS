@@ -444,8 +444,17 @@ import { createInternalArtifactImportRequest } from '@narrativeos/contracts/inte
 import type { Logger } from '@narrativeos/diagnostics';
 import { KernelClientError, type KernelClient } from '@narrativeos/kernel-client';
 
-export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): () => void {
+import type { AiProviderService } from './ai-provider-service';
+import { registerAiProviderIpc } from './ai-provider-ipc';
+
+export function registerDesktopIpc(
+  kernelClient: KernelClient,
+  logger: Logger,
+  aiProviderService?: AiProviderService,
+): () => void {
   const fileGrants = new Map<string, PrivateFileGrant>();
+  const disposeAiProviderIpc =
+    aiProviderService === undefined ? undefined : registerAiProviderIpc(aiProviderService);
 
   ipcMain.handle(SYSTEM_GET_HEALTH_CHANNEL, async (): Promise<SystemHealthResponse> => {
     const requestId = randomUUID();
@@ -1626,6 +1635,7 @@ export function registerDesktopIpc(kernelClient: KernelClient, logger: Logger): 
   });
 
   return () => {
+    disposeAiProviderIpc?.();
     fileGrants.clear();
     ipcMain.removeHandler(ARTIFACT_IMPORT_CHANNEL);
     ipcMain.removeHandler(ARTIFACT_LIST_CHANNEL);

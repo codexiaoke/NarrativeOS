@@ -1,4 +1,6 @@
 import {
+  AI_PROVIDER_GET_CATALOG_CHANNEL,
+  AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_CHANNEL,
   ARTIFACT_IMPORT_CHANNEL,
   ARTIFACT_LIST_CHANNEL,
   ARTIFACT_RESTORE_CHANNEL,
@@ -429,6 +431,44 @@ beforeEach(async () => {
 });
 
 describe('NarrativeOS preload project bridge', () => {
+  it('exposes one-way AI Provider credential capabilities without a secret read method', async () => {
+    const secret = 'sk-private-test-value';
+    const catalog = {
+      providers: [
+        {
+          baseUrl: 'https://api.deepseek.com',
+          configured: true,
+          credentialRef: 'nos.credential.ai-provider.deepseek.default',
+          displayName: 'DeepSeek',
+          providerId: 'deepseek',
+          recommendedModels: ['deepseek-v4-flash', 'deepseek-v4-pro'],
+          secureStorageAvailable: true,
+        },
+      ],
+    };
+    electron.invoke.mockImplementation(async (channel: string) => {
+      if (channel === AI_PROVIDER_GET_CATALOG_CHANNEL) {
+        return successResponse('aiProvider.getCatalog', catalog);
+      }
+      if (channel === AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_CHANNEL) {
+        return successResponse('aiProvider.saveDeepSeekCredential', catalog);
+      }
+      throw new Error('Unexpected channel');
+    });
+
+    await expect(bridge.aiProviders.getCatalog()).resolves.toEqual(catalog);
+    await expect(bridge.aiProviders.saveDeepSeekCredential(secret)).resolves.toEqual(catalog);
+    expect(electron.invoke).toHaveBeenCalledWith(AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_CHANNEL, {
+      apiKey: secret,
+    });
+    expect(Object.keys(bridge.aiProviders)).toEqual([
+      'deleteDeepSeekCredential',
+      'getCatalog',
+      'saveDeepSeekCredential',
+    ]);
+    expect(JSON.stringify(bridge.aiProviders)).not.toContain(secret);
+  });
+
   it('exposes a named, strictly validated directing-knowledge binding capability', async () => {
     electron.invoke.mockImplementation(async (channel: string) => {
       if (channel === PROJECT_BIND_DIRECTING_KNOWLEDGE_CHANNEL) {

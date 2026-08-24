@@ -4,6 +4,8 @@ import type { AddressInfo } from 'node:net';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { DEEPSEEK_API_BASE_URL } from '@narrativeos/contracts';
+
 import { PiAgentRunner } from './pi-agent-runner';
 
 describe('PiAgentRunner', () => {
@@ -81,7 +83,12 @@ describe('PiAgentRunner', () => {
     const runner = new PiAgentRunner();
 
     const result = await runner.execute({
-      model: { baseUrl: `http://127.0.0.1:${address.port}/v1`, id: 'fake-story-model' },
+      model: {
+        authentication: { kind: 'none' },
+        baseUrl: `http://127.0.0.1:${address.port}/v1`,
+        id: 'fake-story-model',
+        providerId: 'loopback_openai',
+      },
       outputTool: {
         description: 'Submit one story core candidate.',
         label: 'Submit story core candidate',
@@ -106,6 +113,84 @@ describe('PiAgentRunner', () => {
     expect(receivedPath).toBe('/v1/chat/completions');
     expect(result).toEqual({ output: candidate, stopReason: 'completed' });
     runner.close();
+  });
+
+  it('sends a DeepSeek credential only as the Provider authorization header', async () => {
+    const candidate = {
+      logline: '一名失忆航海家必须在风暴前找回被隐藏的航线。',
+      rationale: '强化倒计时与角色主动选择，同时不改写既有故事事实。',
+      themeDirection: '记忆与责任',
+      title: '逆风归航',
+    };
+    const providerFetch: typeof globalThis.fetch = async (input, init) => {
+      expect(String(input)).toBe(`${DEEPSEEK_API_BASE_URL}/chat/completions`);
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer sk-private-test-value');
+      expect(String(init?.body)).not.toContain('sk-private-test-value');
+      return new Response(
+        `${event({
+          choices: [
+            {
+              delta: {
+                role: 'assistant',
+                tool_calls: [
+                  {
+                    function: {
+                      arguments: JSON.stringify(candidate),
+                      name: 'submit_story_core_candidate',
+                    },
+                    id: 'call-deepseek-story-candidate',
+                    index: 0,
+                    type: 'function',
+                  },
+                ],
+              },
+              finish_reason: null,
+              index: 0,
+            },
+          ],
+          created: 1,
+          id: 'chatcmpl-deepseek-story-agent-test',
+          model: 'deepseek-v4-flash',
+          object: 'chat.completion.chunk',
+        })}${event({
+          choices: [{ delta: {}, finish_reason: 'tool_calls', index: 0 }],
+          created: 1,
+          id: 'chatcmpl-deepseek-story-agent-test',
+          model: 'deepseek-v4-flash',
+          object: 'chat.completion.chunk',
+        })}data: [DONE]\n\n`,
+        { headers: { 'content-type': 'text/event-stream' }, status: 200 },
+      );
+    };
+    const runner = new PiAgentRunner(providerFetch);
+    const result = await runner.execute({
+      model: {
+        authentication: { apiKey: 'sk-private-test-value', kind: 'api_key' },
+        baseUrl: DEEPSEEK_API_BASE_URL,
+        id: 'deepseek-v4-flash',
+        providerId: 'deepseek',
+      },
+      outputTool: {
+        description: 'Submit one story core candidate.',
+        label: 'Submit story core candidate',
+        name: 'submit_story_core_candidate',
+        parameters: {
+          additionalProperties: false,
+          properties: {
+            logline: { type: 'string' },
+            rationale: { type: 'string' },
+            themeDirection: { type: 'string' },
+            title: { type: 'string' },
+          },
+          required: ['title', 'logline', 'themeDirection', 'rationale'],
+          type: 'object',
+        },
+      },
+      runId: randomUUID(),
+      systemPrompt: 'You are a story architect. Submit a structured candidate.',
+      userPrompt: 'Strengthen the story conflict.',
+    });
+    expect(result).toEqual({ output: candidate, stopReason: 'completed' });
   });
 });
 

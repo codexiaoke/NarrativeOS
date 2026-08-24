@@ -23,6 +23,7 @@ import { CONTINUOUS_DIALOGUE_MIGRATION_SQL } from './continuous-dialogue-migrati
 import { WORKFLOW_CATALOG_MIGRATION_SQL } from './workflow-catalog-migration';
 import { STORYBOARD_ANIMATIC_OCCURRENCE_TRANSITIONS_MIGRATION_SQL } from './storyboard-animatic-occurrence-transitions-migration';
 import { STORY_ARCHITECT_AGENT_MIGRATION_SQL } from './story-agent-migration';
+import { DEEPSEEK_PROVIDER_MIGRATION_SQL } from './deepseek-provider-migration';
 
 interface SqlMigration {
   readonly id: string;
@@ -1208,6 +1209,10 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0024_project_story_architect_agent',
     sql: STORY_ARCHITECT_AGENT_MIGRATION_SQL,
   },
+  {
+    id: '0025_project_deepseek_cloud_provider',
+    sql: DEEPSEEK_PROVIDER_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -1241,6 +1246,7 @@ export const PROJECT_WORKFLOW_CATALOG_MIGRATION_ID = '0022_project_workflow_cata
 export const PROJECT_STORYBOARD_ANIMATIC_OCCURRENCE_TRANSITIONS_MIGRATION_ID =
   '0023_project_storyboard_animatic_occurrence_transitions';
 export const PROJECT_STORY_ARCHITECT_AGENT_MIGRATION_ID = '0024_project_story_architect_agent';
+export const PROJECT_DEEPSEEK_PROVIDER_MIGRATION_ID = '0025_project_deepseek_cloud_provider';
 
 export function migrateWorkspaceDatabase(database: Database.Database): void {
   applyMigrations(database, WORKSPACE_MIGRATIONS);

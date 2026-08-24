@@ -1,6 +1,6 @@
 import {
   AGENT_RUNTIME_CANCEL_OPERATION,
-  agentRuntimeRequestSchema,
+  agentHostRuntimeRequestSchema,
   agentRuntimeResponseSchema,
 } from '@narrativeos/contracts/internal';
 import { createConsoleLogger } from '@narrativeos/diagnostics';
@@ -35,7 +35,7 @@ if (port === undefined) {
 }
 
 async function handleMessage(targetPort: UtilityParentPort, message: unknown): Promise<void> {
-  const request = agentRuntimeRequestSchema.safeParse(message);
+  const request = agentHostRuntimeRequestSchema.safeParse(message);
   if (!request.success) {
     logger.warn('agent-host.request-rejected');
     return;
@@ -63,13 +63,13 @@ async function handleMessage(targetPort: UtilityParentPort, message: unknown): P
         result,
       }),
     );
-  } catch (error) {
+  } catch {
     logger.error('agent-host.run-failed', { runId: request.data.payload.runId });
     targetPort.postMessage(
       agentRuntimeResponseSchema.parse({
         error: {
           code: 'AGENT_EXECUTION_FAILED',
-          message: error instanceof Error ? error.message.slice(0, 300) : 'Agent execution failed.',
+          message: 'Agent Provider execution failed.',
         },
         ok: false,
         operation: request.data.operation,

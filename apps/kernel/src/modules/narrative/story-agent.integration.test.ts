@@ -5,6 +5,8 @@ import path from 'node:path';
 
 import Database from 'better-sqlite3';
 import {
+  DEEPSEEK_API_BASE_URL,
+  DEEPSEEK_CREDENTIAL_REF,
   createNarrativeAdoptStoryAgentCandidateRequest,
   createNarrativeGetStoryAgentWorkspaceRequest,
   createNarrativeInitializeRequest,
@@ -28,7 +30,7 @@ const deliveryClassification: DeliveryClassificationSelection = {
   contentFormTermId: 'nos.delivery.form.story_video',
   language: 'zh-CN',
   primaryPlatform: 'undecided',
-  privacy: 'local-only',
+  privacy: 'hybrid',
   quality: 'standard',
   rights: 'original',
   structure: { kind: 'single', targetDurationSeconds: 120 },
@@ -62,7 +64,11 @@ describe('Story Architect Agent lifecycle', () => {
       idempotencyKey: startIdempotencyKey,
       instruction: '让核心冲突更具道德两难，并保持灯塔和风暴设定。',
       projectId,
-      provider: { baseUrl: 'http://127.0.0.1:11434/v1', modelId: 'local-story-model' },
+      provider: {
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        modelId: 'local-story-model',
+        providerId: 'loopback_openai',
+      },
     } as const;
     const started = await service.handle(
       createNarrativeStartStoryAgentRunRequest(randomUUID(), {
@@ -179,9 +185,109 @@ describe('Story Architect Agent lifecycle', () => {
         idempotencyKey: randomUUID(),
         instruction: '改进故事。',
         projectId: randomUUID(),
-        provider: { baseUrl: 'https://api.example.com/v1', modelId: 'remote' },
+        provider: {
+          baseUrl: 'https://api.example.com/v1',
+          modelId: 'remote',
+          providerId: 'loopback_openai',
+        },
       }),
     ).toThrow();
+  });
+
+  it('persists DeepSeek provenance and sends only a CredentialRef to the runtime port', async () => {
+    const runtime = new DeferredAgentRuntime();
+    const { projectId, service, workspaceRoot } = await createProjectService(runtime);
+    const initialized = await service.handle(
+      createNarrativeInitializeRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        logline: '守塔人必须在风暴前修复最后一盏灯。',
+        mode: 'original',
+        projectId,
+        title: '最后的灯塔',
+      }),
+    );
+    expect(initialized?.ok).toBe(true);
+    const started = await service.handle(
+      createNarrativeStartStoryAgentRunRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        instruction: '强化人物选择。',
+        projectId,
+        provider: {
+          baseUrl: DEEPSEEK_API_BASE_URL,
+          credentialRef: DEEPSEEK_CREDENTIAL_REF,
+          dataOutboundApproved: true,
+          modelId: 'deepseek-v4-flash',
+          providerId: 'deepseek',
+        },
+      }),
+    );
+    expect(started?.ok).toBe(true);
+    await vi.waitFor(() => expect(runtime.ready).toBe(true));
+    expect(runtime.request?.payload.model).toEqual({
+      authentication: { credentialRef: DEEPSEEK_CREDENTIAL_REF, kind: 'credential_ref' },
+      baseUrl: DEEPSEEK_API_BASE_URL,
+      id: 'deepseek-v4-flash',
+      providerId: 'deepseek',
+    });
+
+    const database = new Database(
+      path.join(workspaceRoot, 'projects', `${projectId}.nosproj`, 'project.sqlite'),
+      { readonly: true },
+    );
+    try {
+      expect(
+        database
+          .prepare(
+            `SELECT provider_kind AS providerKind, credential_ref AS credentialRef,
+              data_outbound_approved AS dataOutboundApproved FROM agent_runs`,
+          )
+          .get(),
+      ).toEqual({
+        credentialRef: DEEPSEEK_CREDENTIAL_REF,
+        dataOutboundApproved: 1,
+        providerKind: 'deepseek',
+      });
+    } finally {
+      database.close();
+    }
+    runtime.complete({
+      logline: '守塔人必须在亲情和船队之间做出选择。',
+      rationale: '强化选择。',
+      themeDirection: '责任',
+      title: '风暴守望者',
+    });
+    await service.close();
+  });
+
+  it('blocks DeepSeek when the project privacy policy is local-only', async () => {
+    const runtime = new DeferredAgentRuntime();
+    const { projectId, service } = await createProjectService(runtime, 'local-only');
+    await service.handle(
+      createNarrativeInitializeRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        logline: '守塔人必须在风暴前修复最后一盏灯。',
+        mode: 'original',
+        projectId,
+        title: '最后的灯塔',
+      }),
+    );
+    const response = await service.handle(
+      createNarrativeStartStoryAgentRunRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        instruction: '强化人物选择。',
+        projectId,
+        provider: {
+          baseUrl: DEEPSEEK_API_BASE_URL,
+          credentialRef: DEEPSEEK_CREDENTIAL_REF,
+          dataOutboundApproved: true,
+          modelId: 'deepseek-v4-flash',
+          providerId: 'deepseek',
+        },
+      }),
+    );
+    expect(response).toMatchObject({ error: { code: 'DEPENDENCY_ERROR' }, ok: false });
+    expect(runtime.ready).toBe(false);
+    await service.close();
   });
 });
 
@@ -193,6 +299,7 @@ class DeferredAgentRuntime implements AgentRuntimePort {
   }
 
   public execute(request: AgentRuntimeExecuteRequest): Promise<AgentRuntimeExecuteResponse> {
+    this.#request = request;
     this.#requestId = request.requestId;
     return new Promise((resolve) => {
       this.#resolve = resolve;
@@ -201,6 +308,10 @@ class DeferredAgentRuntime implements AgentRuntimePort {
 
   public get ready(): boolean {
     return this.#resolve !== undefined;
+  }
+
+  public get request(): AgentRuntimeExecuteRequest | undefined {
+    return this.#request;
   }
 
   public complete(output: Readonly<Record<string, string>>): void {
@@ -215,9 +326,13 @@ class DeferredAgentRuntime implements AgentRuntimePort {
   }
 
   #requestId = '';
+  #request: AgentRuntimeExecuteRequest | undefined;
 }
 
-async function createProjectService(runtime: AgentRuntimePort): Promise<{
+async function createProjectService(
+  runtime: AgentRuntimePort,
+  privacy: DeliveryClassificationSelection['privacy'] = deliveryClassification.privacy,
+): Promise<{
   readonly projectId: string;
   readonly service: KernelService;
   readonly workspaceRoot: string;
@@ -228,7 +343,7 @@ async function createProjectService(runtime: AgentRuntimePort): Promise<{
   const created = await service.handle(
     createProjectCreateRequest(randomUUID(), {
       creationSource: 'blank',
-      deliveryClassification,
+      deliveryClassification: { ...deliveryClassification, privacy },
       idempotencyKey: randomUUID(),
       name: 'Story Agent 测试项目',
     }),

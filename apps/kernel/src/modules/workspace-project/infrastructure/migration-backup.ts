@@ -28,6 +28,7 @@ import {
   PROJECT_WORKFLOW_CATALOG_MIGRATION_ID,
   PROJECT_STORYBOARD_ANIMATIC_OCCURRENCE_TRANSITIONS_MIGRATION_ID,
   PROJECT_STORY_ARCHITECT_AGENT_MIGRATION_ID,
+  PROJECT_DEEPSEEK_PROVIDER_MIGRATION_ID,
   PROJECT_SETTINGS_MIGRATION_ID,
   PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID,
   WORKSPACE_CREATION_INTENTS_MIGRATION_ID,
@@ -198,7 +199,12 @@ export async function backupProjectDatabaseBeforeMigrations(
                                                     PROJECT_STORY_ARCHITECT_AGENT_MIGRATION_ID,
                                                   )
                                                 ? PROJECT_STORY_ARCHITECT_AGENT_MIGRATION_ID
-                                                : undefined;
+                                                : !hasAppliedMigration(
+                                                      database,
+                                                      PROJECT_DEEPSEEK_PROVIDER_MIGRATION_ID,
+                                                    )
+                                                  ? PROJECT_DEEPSEEK_PROVIDER_MIGRATION_ID
+                                                  : undefined;
 
   if (beforeMigrationId === undefined) {
     return;
