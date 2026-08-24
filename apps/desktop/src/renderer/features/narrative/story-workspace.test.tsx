@@ -3,6 +3,8 @@
 import type {
   NarrativeOverview,
   PlotPlanSnapshot,
+  StoryDevelopmentWorkflow,
+  StoryWorkflowStageId,
   StoryAssertion,
   StoryEntityVersion,
   StoryEventVersion,
@@ -154,6 +156,61 @@ const emptyPlotPlan: PlotPlanSnapshot = {
   state: 'not_initialized',
 };
 
+function storyWorkflow(
+  initialized: boolean,
+  activeStageId: StoryWorkflowStageId = initialized ? 'story_core' : 'creative_brief',
+): StoryDevelopmentWorkflow {
+  const definitions = [
+    ['creative_brief', '创作设定', '确认创作模式、目标正典与本体基线。'],
+    ['story_core', '故事核心', '明确标题、核心命题与一句话故事。'],
+    ['world_building', '人物与世界', '建立角色、地点和世界规则。'],
+    ['storyline', '故事线', '组织正式故事事件。'],
+    ['plot_structure', '剧情结构', '锁定主副线和人物弧。'],
+    ['scene_planning', '场景规划', '建立场景与节拍契约。'],
+    ['validation', '验证锁定', '检查事实、因果和覆盖。'],
+    ['script_handoff', '剧本交接', '冻结输入并交给剧本。'],
+  ] as const;
+  return {
+    activeStageId,
+    definitionReleaseId: 'nos.workflow.story-development:v1',
+    progress: { completed: initialized ? 1 : 0, stale: 0, total: 8 },
+    projectId,
+    stages: definitions.map(([stageId, label, description], index) => ({
+      completion:
+        initialized && index === 0
+          ? {
+              completedAt: createdAt,
+              completedBy: 'user',
+              completionId: id(40),
+              output: { fingerprint: 'a'.repeat(64), metrics: {}, refs: [] },
+              reason: '确认',
+              stageId,
+              workflowVersion: 1,
+            }
+          : null,
+      description,
+      isActive: stageId === activeStageId,
+      label,
+      readiness: !initialized
+        ? index === 0
+          ? 'blocked'
+          : 'blocked'
+        : index === 0
+          ? 'complete'
+          : index === 1
+            ? 'ready'
+            : 'blocked',
+      requirements: [],
+      stageId,
+      staleReason: null,
+    })),
+    status: 'active',
+    updatedAt: initialized ? createdAt : null,
+    version: initialized ? 1 : 0,
+    workflowRunId: initialized ? id(41) : null,
+  };
+}
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -165,14 +222,16 @@ describe('StoryWorkspace', () => {
     const bridge = installBridge(overview);
     render(<StoryWorkspace projectId={projectId} />);
 
-    expect(await screen.findByRole('heading', { name: '逆风之海' })).toBeTruthy();
+    expect(
+      await screen.findByText('逆风之海', { selector: '#story-workspace-title' }),
+    ).toBeTruthy();
     expect(screen.getByText(overview.currentStoryDesign.logline)).toBeTruthy();
     expect(screen.getByRole('navigation', { name: '故事创作阶段' })).toBeTruthy();
     expect(screen.getByText('Story Architect')).toBeTruthy();
     expect(screen.getByRole('button', { name: /生成故事核心候选/u })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /人物与世界/u }));
-    expect(screen.getAllByText('林舟').length).toBeGreaterThan(0);
+    await waitFor(() => expect(screen.getAllByText('林舟').length).toBeGreaterThan(0));
     expect(screen.getAllByText('北岸灯塔').length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole('tab', { name: '图谱' }));
@@ -220,7 +279,9 @@ describe('StoryWorkspace', () => {
       projectId,
       title: '逆风之海',
     });
-    expect(await screen.findByRole('heading', { name: '逆风之海' })).toBeTruthy();
+    expect(
+      await screen.findByText('逆风之海', { selector: '#story-workspace-title' }),
+    ).toBeTruthy();
   });
 
   it('offers a retry without exposing internal errors', async () => {
@@ -289,6 +350,23 @@ describe('StoryWorkspace', () => {
     await waitFor(() => expect(bridge.adoptStoryAgentCandidate).toHaveBeenCalledTimes(1));
   });
 
+  it('keeps candidate adoption separate from explicit workflow completion', async () => {
+    vi.stubGlobal('crypto', { randomUUID: () => id(97) });
+    const bridge = installBridge(overview);
+    render(<StoryWorkspace projectId={projectId} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '确认完成「故事核心」' }));
+    await waitFor(() => expect(bridge.completeStoryWorkflowStage).toHaveBeenCalledOnce());
+    expect(bridge.completeStoryWorkflowStage).toHaveBeenCalledWith({
+      expectedWorkflowVersion: 1,
+      idempotencyKey: id(97),
+      projectId,
+      reason: '用户在故事工作台确认“故事核心”阶段产物与门禁。',
+      stageId: 'story_core',
+    });
+    expect(bridge.adoptStoryAgentCandidate).not.toHaveBeenCalled();
+  });
+
   it('requires per-run consent before sending story context to DeepSeek', async () => {
     vi.stubGlobal('crypto', { randomUUID: () => id(98) });
     const bridge = installBridge(overview, true);
@@ -332,6 +410,15 @@ function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfig
   const adoptStoryAgentCandidate = vi.fn();
   const cancelStoryAgentRun = vi.fn();
   const rejectStoryAgentCandidate = vi.fn();
+  const initialWorkflow = storyWorkflow(initialOverview !== null);
+  const getStoryWorkflow = vi.fn().mockResolvedValue(initialWorkflow);
+  const activateStoryWorkflowStage = vi.fn().mockImplementation(async ({ stageId }) => ({
+    ...initialWorkflow,
+    activeStageId: stageId,
+    stages: initialWorkflow.stages.map((item) => ({ ...item, isActive: item.stageId === stageId })),
+    version: initialWorkflow.version + 1,
+  }));
+  const completeStoryWorkflowStage = vi.fn().mockResolvedValue(initialWorkflow);
   const getAiProviderCatalog = vi.fn().mockResolvedValue({
     providers: [
       {
@@ -360,6 +447,9 @@ function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfig
         adoptStoryAgentCandidate,
         cancelStoryAgentRun,
         rejectStoryAgentCandidate,
+        getStoryWorkflow,
+        activateStoryWorkflowStage,
+        completeStoryWorkflowStage,
       },
     },
   });
@@ -370,9 +460,12 @@ function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfig
     getOverview,
     getPlotPlan,
     getStoryAgentWorkspace,
+    getStoryWorkflow,
     getAiProviderCatalog,
     getWorldState,
     initialize,
+    activateStoryWorkflowStage,
+    completeStoryWorkflowStage,
     rejectStoryAgentCandidate,
     startStoryAgentRun,
   };

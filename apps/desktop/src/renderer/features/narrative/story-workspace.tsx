@@ -1,5 +1,7 @@
 import {
   Boxes,
+  Check,
+  CheckCircle2,
   CircleAlert,
   Clock3,
   FileClock,
@@ -11,6 +13,7 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
+  Workflow,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
@@ -18,6 +21,8 @@ import type {
   NarrativeMode,
   NarrativeOverview,
   PlotPlanSnapshot,
+  StoryDevelopmentWorkflow,
+  StoryWorkflowStageId,
   StoryAssertion,
   StoryEntityVersion,
   StoryEventVersion,
@@ -32,7 +37,7 @@ interface StoryWorkspaceProps {
 
 type AssistantTab = 'ai' | 'checks' | 'context' | 'versions';
 type LoadPhase = 'error' | 'initializing' | 'loading' | 'ready';
-type StoryStage = 'core' | 'plot' | 'scenes' | 'storyline' | 'world';
+type StoryStage = StoryWorkflowStageId;
 type StoryView = 'board' | 'editor' | 'graph' | 'timeline';
 
 const stages: readonly {
@@ -40,11 +45,14 @@ const stages: readonly {
   readonly id: StoryStage;
   readonly label: string;
 }[] = [
-  { description: '标题、梗概与创作边界', id: 'core', label: '故事核心' },
-  { description: '人物、地点、组织与规则', id: 'world', label: '人物与世界' },
+  { description: '模式、目标正典与本体基线', id: 'creative_brief', label: '创作设定' },
+  { description: '标题、梗概与创作边界', id: 'story_core', label: '故事核心' },
+  { description: '人物、地点、组织与规则', id: 'world_building', label: '人物与世界' },
   { description: '事件、关系与状态变化', id: 'storyline', label: '故事线' },
-  { description: '主线、支线、义务与弧光', id: 'plot', label: '剧情结构' },
-  { description: '场景合同与节拍规划', id: 'scenes', label: '场景规划' },
+  { description: '主线、支线、义务与弧光', id: 'plot_structure', label: '剧情结构' },
+  { description: '场景合同与节拍规划', id: 'scene_planning', label: '场景规划' },
+  { description: '事实、因果、弧光与覆盖检查', id: 'validation', label: '验证锁定' },
+  { description: '冻结输入并进入剧本工作台', id: 'script_handoff', label: '剧本交接' },
 ];
 
 const views: readonly { readonly id: StoryView; readonly label: string }[] = [
@@ -89,7 +97,10 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
   const [overview, setOverview] = useState<NarrativeOverview | null>(null);
   const [worldState, setWorldState] = useState<WorldStateSnapshot | null>(null);
   const [plotPlan, setPlotPlan] = useState<PlotPlanSnapshot | null>(null);
-  const [stage, setStage] = useState<StoryStage>('core');
+  const [workflow, setWorkflow] = useState<StoryDevelopmentWorkflow | null>(null);
+  const [stage, setStage] = useState<StoryStage>('creative_brief');
+  const [workflowBusy, setWorkflowBusy] = useState(false);
+  const [workflowError, setWorkflowError] = useState<string | null>(null);
   const [view, setView] = useState<StoryView>('editor');
   const [assistantTab, setAssistantTab] = useState<AssistantTab>('ai');
   const [search, setSearch] = useState('');
@@ -102,9 +113,16 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
     setOverview(null);
     setWorldState(null);
     setPlotPlan(null);
+    setWorkflow(null);
+    setWorkflowError(null);
     try {
-      const nextOverview = await window.narrativeOS.narrative.getOverview(projectId);
+      const [nextOverview, nextWorkflow] = await Promise.all([
+        window.narrativeOS.narrative.getOverview(projectId),
+        window.narrativeOS.narrative.getStoryWorkflow(projectId),
+      ]);
       setOverview(nextOverview);
+      setWorkflow(nextWorkflow);
+      setStage(nextWorkflow.activeStageId);
       if (nextOverview !== null) {
         const baseline = nextOverview.currentStoryBaseline;
         const [nextWorldState, nextPlotPlan] = await Promise.all([
@@ -177,6 +195,46 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
     }
   }
 
+  async function activateStage(nextStage: StoryStage): Promise<void> {
+    if (workflow === null || nextStage === workflow.activeStageId || workflowBusy) return;
+    setWorkflowBusy(true);
+    setWorkflowError(null);
+    try {
+      const next = await window.narrativeOS.narrative.activateStoryWorkflowStage({
+        expectedWorkflowVersion: workflow.version,
+        idempotencyKey: crypto.randomUUID(),
+        projectId,
+        stageId: nextStage,
+      });
+      setWorkflow(next);
+      setStage(next.activeStageId);
+    } catch {
+      setWorkflowError('阶段切换失败，请刷新当前工作流后重试。');
+    } finally {
+      setWorkflowBusy(false);
+    }
+  }
+
+  async function completeStage(): Promise<void> {
+    if (workflow === null || workflowBusy) return;
+    setWorkflowBusy(true);
+    setWorkflowError(null);
+    try {
+      const next = await window.narrativeOS.narrative.completeStoryWorkflowStage({
+        expectedWorkflowVersion: workflow.version,
+        idempotencyKey: crypto.randomUUID(),
+        projectId,
+        reason: `用户在故事工作台确认“${stageLabel(stage)}”阶段产物与门禁。`,
+        stageId: stage,
+      });
+      setWorkflow(next);
+    } catch {
+      setWorkflowError('当前阶段尚未满足完成条件，请先处理左侧的必要项。');
+    } finally {
+      setWorkflowBusy(false);
+    }
+  }
+
   if (phase === 'loading') {
     return (
       <section className="story-workspace story-workspace--state" aria-live="polite">
@@ -189,6 +247,13 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
 
   const visibleTitle =
     phase === 'error' ? '读取失败' : (overview?.currentStoryDesign.title ?? '尚未建立');
+
+  const selectedWorkflowStage = workflow?.stages.find((item) => item.stageId === stage) ?? null;
+  const canComplete =
+    selectedWorkflowStage !== null &&
+    selectedWorkflowStage.isActive &&
+    selectedWorkflowStage.readiness !== 'blocked' &&
+    selectedWorkflowStage.readiness !== 'complete';
 
   return (
     <section className="story-workspace" aria-labelledby="story-workspace-title">
@@ -223,26 +288,40 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
           </button>
           <button
             className="primary-button"
-            disabled
-            title="基础布局阶段尚未接入故事基线发布"
+            disabled={!canComplete || workflowBusy}
+            onClick={() => void completeStage()}
+            title={
+              canComplete
+                ? '确认当前正式产物，完成后不会自动推进下一阶段'
+                : '请先满足本阶段必要条件'
+            }
             type="button"
           >
-            锁定故事基线
+            {workflowBusy ? '处理中' : `确认完成「${stageLabel(stage)}」`}
           </button>
         </div>
       </header>
 
       <nav className="story-stage-nav" aria-label="故事创作阶段">
-        {stages.map((item, index) => (
+        {(workflow?.stages ?? []).map((item, index) => (
           <button
-            aria-current={stage === item.id ? 'step' : undefined}
-            className={stage === item.id ? 'is-active' : undefined}
-            key={item.id}
-            onClick={() => setStage(item.id)}
+            aria-current={stage === item.stageId ? 'step' : undefined}
+            aria-label={`${item.label}，${readinessLabel(item.readiness)}`}
+            className={`${stage === item.stageId ? 'is-active ' : ''}is-${item.readiness}`}
+            disabled={workflowBusy}
+            key={item.stageId}
+            onClick={() => void activateStage(item.stageId)}
             type="button"
           >
-            <span>{String(index + 1).padStart(2, '0')}</span>
+            <span>
+              {item.readiness === 'complete' ? (
+                <Check aria-hidden="true" size={12} />
+              ) : (
+                String(index + 1).padStart(2, '0')
+              )}
+            </span>
             <strong>{item.label}</strong>
+            <i aria-hidden="true" />
           </button>
         ))}
       </nav>
@@ -251,8 +330,8 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
         <aside className="story-outline" aria-label="故事内容导航">
           <header>
             <div>
-              <strong>{stageLabel(stage)}</strong>
-              <small>{stageDescription(stage)}</small>
+              <strong>{selectedWorkflowStage?.label ?? stageLabel(stage)}</strong>
+              <small>{selectedWorkflowStage?.description ?? stageDescription(stage)}</small>
             </div>
             <button disabled title="基础布局阶段尚未接入新建操作" type="button">
               ＋
@@ -268,13 +347,16 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
               value={search}
             />
           </label>
-          <StoryOutlineContent
-            entities={filteredEntities}
-            events={filteredEvents}
-            overview={overview}
-            plotPlan={plotPlan}
-            stage={stage}
-          />
+          <div className="story-outline-scroll">
+            <StoryStageRequirements stage={selectedWorkflowStage} />
+            <StoryOutlineContent
+              entities={filteredEntities}
+              events={filteredEvents}
+              overview={overview}
+              plotPlan={plotPlan}
+              stage={stage}
+            />
+          </div>
         </aside>
 
         <main className="story-canvas" aria-label="故事创作画布">
@@ -327,6 +409,7 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
                 overview={overview}
                 plotPlan={plotPlan}
                 stage={stage}
+                worldState={worldState}
               />
             )}
           </div>
@@ -353,6 +436,7 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
               overview={overview}
               plotPlan={plotPlan}
               projectId={projectId}
+              stage={selectedWorkflowStage}
               worldState={worldState}
             />
           </div>
@@ -360,11 +444,49 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
       </div>
 
       <footer className="story-statusbar">
+        <span>
+          {workflow === null
+            ? '工作流未加载'
+            : `故事流程 ${workflow.progress.completed}/${workflow.progress.total}`}
+        </span>
         <span>Story Graph · {entities.length} 实体</span>
         <span>{events.length} 事件</span>
         <span>{relations.length} 关系</span>
-        <span>{currentPlot === null ? '剧情计划未建立' : `剧情计划 v${currentPlot.version}`}</span>
+        <span>
+          {workflowError ??
+            (currentPlot === null ? '剧情计划未建立' : `剧情计划 v${currentPlot.version}`)}
+        </span>
       </footer>
+    </section>
+  );
+}
+
+function StoryStageRequirements({
+  stage,
+}: {
+  readonly stage: StoryDevelopmentWorkflow['stages'][number] | null;
+}) {
+  if (stage === null) return null;
+  return (
+    <section className="story-stage-requirements" aria-label="当前阶段门禁">
+      <header>
+        <span className={`is-${stage.readiness}`}>{readinessLabel(stage.readiness)}</span>
+        {stage.staleReason === null ? null : <small>{stage.staleReason}</small>}
+      </header>
+      {stage.requirements.map((requirement) => (
+        <div
+          className={requirement.satisfied ? 'is-satisfied' : undefined}
+          key={requirement.requirementId}
+        >
+          <span>{requirement.satisfied ? <Check size={12} /> : '·'}</span>
+          <span>
+            <strong>{requirement.label}</strong>
+            <small>
+              {requirement.kind === 'hard' ? '必要' : '建议'} · {requirement.message}
+            </small>
+          </span>
+        </div>
+      ))}
     </section>
   );
 }
@@ -382,7 +504,34 @@ function StoryOutlineContent({
   readonly plotPlan: PlotPlanSnapshot | null;
   readonly stage: StoryStage;
 }) {
-  if (stage === 'core') {
+  if (stage === 'creative_brief') {
+    return (
+      <div className="story-outline-list">
+        <button className="is-selected" type="button">
+          <span>01</span>
+          <span>
+            <strong>创作模式</strong>
+            <small>{overview?.mode === 'adaptation' ? '改编' : '原创'}</small>
+          </span>
+        </button>
+        <button type="button">
+          <span>02</span>
+          <span>
+            <strong>目标正典</strong>
+            <small>{overview?.targetCanon.label ?? '等待初始化'}</small>
+          </span>
+        </button>
+        <button type="button">
+          <span>03</span>
+          <span>
+            <strong>本体基线</strong>
+            <small>{overview?.currentStoryBaseline.ontologyVersionKey ?? '等待初始化'}</small>
+          </span>
+        </button>
+      </div>
+    );
+  }
+  if (stage === 'story_core') {
     return (
       <div className="story-outline-list">
         <button className="is-selected" type="button">
@@ -400,7 +549,7 @@ function StoryOutlineContent({
       </div>
     );
   }
-  if (stage === 'world') {
+  if (stage === 'world_building') {
     return (
       <OutlineItems
         empty="尚无人物或世界实体"
@@ -424,7 +573,7 @@ function StoryOutlineContent({
       />
     );
   }
-  if (stage === 'plot') {
+  if (stage === 'plot_structure') {
     return (
       <OutlineItems
         empty="尚无剧情结构"
@@ -551,12 +700,14 @@ function StoryEditor({
   overview,
   plotPlan,
   stage,
+  worldState,
 }: {
   readonly entities: readonly StoryEntityVersion[];
   readonly events: readonly StoryEventVersion[];
   readonly overview: NarrativeOverview | null;
   readonly plotPlan: PlotPlanSnapshot | null;
   readonly stage: StoryStage;
+  readonly worldState: WorldStateSnapshot | null;
 }) {
   if (overview === null)
     return (
@@ -566,7 +717,36 @@ function StoryEditor({
         text="切回编辑视图，从标题和一句话故事开始。"
       />
     );
-  if (stage === 'core') {
+  if (stage === 'creative_brief') {
+    return (
+      <article className="story-document story-workflow-brief">
+        <header>
+          <small>CREATIVE BRIEF</small>
+          <h2>创作设定已经由正式上下文约束</h2>
+          <p>这里确认故事的事实所有者与创作边界，不在一个表单里混写时代、题材、媒介和视觉风格。</p>
+        </header>
+        <section className="story-brief-grid">
+          <div>
+            <small>创作模式</small>
+            <strong>{overview.mode === 'adaptation' ? '改编' : '原创'}</strong>
+          </div>
+          <div>
+            <small>目标正典</small>
+            <strong>{overview.targetCanon.label}</strong>
+          </div>
+          <div>
+            <small>本体 Release</small>
+            <strong>{overview.currentStoryBaseline.ontologyVersionKey}</strong>
+          </div>
+          <div>
+            <small>当前故事基线</small>
+            <strong>v{overview.currentStoryBaseline.version}</strong>
+          </div>
+        </section>
+      </article>
+    );
+  }
+  if (stage === 'story_core') {
     return (
       <article className="story-document">
         <header>
@@ -597,7 +777,7 @@ function StoryEditor({
       </article>
     );
   }
-  if (stage === 'world') {
+  if (stage === 'world_building') {
     return entities.length === 0 ? (
       <StoryEmpty
         icon={<Boxes size={24} />}
@@ -627,7 +807,7 @@ function StoryEditor({
       <StoryTimeline events={events} plotPlan={plotPlan} />
     );
   }
-  if (stage === 'plot') {
+  if (stage === 'plot_structure') {
     const plot = plotPlan?.currentVersion;
     return plot === undefined || plot === null ? (
       <StoryEmpty
@@ -660,7 +840,30 @@ function StoryEditor({
       </article>
     );
   }
-  return <StoryBoard plotPlan={plotPlan} />;
+  if (stage === 'scene_planning') return <StoryBoard plotPlan={plotPlan} />;
+  if (stage === 'validation') {
+    return <StoryValidation overview={overview} plotPlan={plotPlan} worldState={worldState} />;
+  }
+  return (
+    <article className="story-document story-handoff">
+      <header>
+        <small>SCRIPT HANDOFF</small>
+        <h2>故事输入将以版本引用交给剧本工作台</h2>
+        <p>交接不会复制第二份故事，也不会让剧本或 Agent 静默改写 Story Bible。</p>
+      </header>
+      <section className="story-handoff-chain">
+        <span>Story Baseline v{overview.currentStoryBaseline.version}</span>
+        <i>→</i>
+        <span>
+          {plotPlan?.currentVersion === null || plotPlan === null
+            ? 'Plot Plan 待建立'
+            : `Plot Plan v${plotPlan.currentVersion.version}`}
+        </span>
+        <i>→</i>
+        <span>Structured Script</span>
+      </section>
+    </article>
+  );
 }
 
 function StoryGraph({
@@ -847,12 +1050,70 @@ function StoryBoard({ plotPlan }: { readonly plotPlan: PlotPlanSnapshot | null }
   );
 }
 
+function StoryValidation({
+  overview,
+  plotPlan,
+  worldState,
+}: {
+  readonly overview: NarrativeOverview;
+  readonly plotPlan: PlotPlanSnapshot | null;
+  readonly worldState: WorldStateSnapshot | null;
+}) {
+  const checks = [
+    {
+      detail: `${worldState?.conflicts.length ?? 0} 组冲突`,
+      label: '世界事实一致性',
+      passed: (worldState?.conflicts.length ?? 0) === 0,
+    },
+    {
+      detail: `${plotPlan?.currentVersion?.plotThreads.length ?? 0} 条故事线`,
+      label: '剧情结构已发布',
+      passed: plotPlan?.currentVersion !== null && plotPlan !== null,
+    },
+    {
+      detail: `${plotPlan?.currentVersion?.sceneContracts.length ?? 0} 个场景`,
+      label: '场景覆盖',
+      passed: (plotPlan?.currentVersion?.sceneContracts.length ?? 0) > 0,
+    },
+    {
+      detail: `Story Baseline v${overview.currentStoryBaseline.version}`,
+      label: '故事基线可追溯',
+      passed: true,
+    },
+  ];
+  return (
+    <section className="story-validation-panel">
+      <header>
+        <small>DETERMINISTIC VALIDATION</small>
+        <h2>先检查，再由用户锁定</h2>
+        <p>硬校验决定能否交接；软诊断只提醒，不允许 Agent 静默修复正式事实。</p>
+      </header>
+      <div>
+        {checks.map((check) => (
+          <article className={check.passed ? 'is-passed' : 'is-pending'} key={check.label}>
+            {check.passed ? (
+              <CheckCircle2 aria-hidden="true" size={18} />
+            ) : (
+              <CircleAlert aria-hidden="true" size={18} />
+            )}
+            <span>
+              <strong>{check.label}</strong>
+              <small>{check.detail}</small>
+            </span>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function StoryAssistantContent({
   activeTab,
   onAdopted,
   overview,
   plotPlan,
   projectId,
+  stage,
   worldState,
 }: {
   readonly activeTab: AssistantTab;
@@ -860,17 +1121,48 @@ function StoryAssistantContent({
   readonly overview: NarrativeOverview | null;
   readonly plotPlan: PlotPlanSnapshot | null;
   readonly projectId: string;
+  readonly stage: StoryDevelopmentWorkflow['stages'][number] | null;
   readonly worldState: WorldStateSnapshot | null;
 }) {
-  if (activeTab === 'ai')
-    return overview === null ? (
-      <div className="story-assistant-state">
-        <strong>先建立故事基线</strong>
-        <p>Story Architect 需要锁定的 Target Canon、Ontology 和 Story Graph 上下文。</p>
-      </div>
-    ) : (
-      <StoryAgentPanel onAdopted={onAdopted} overview={overview} projectId={projectId} />
-    );
+  if (activeTab === 'ai') {
+    if (overview === null) {
+      return (
+        <div className="story-assistant-state">
+          <strong>先建立故事基线</strong>
+          <p>Story Architect 需要锁定的 Target Canon、Ontology 和 Story Graph 上下文。</p>
+        </div>
+      );
+    }
+    if (stage?.stageId !== 'story_core') {
+      return (
+        <div className="story-assistant-state story-stage-agent-state">
+          <span className="story-assistant-state__icon">
+            <Workflow aria-hidden="true" size={18} />
+          </span>
+          <small>当前节点</small>
+          <strong>{stage?.label ?? '故事工作流'}</strong>
+          <p>
+            {stage?.description ?? '选择一个故事阶段，Agent 会只读取该节点允许的上下文与工具。'}
+          </p>
+          <div className="story-agent-policy">
+            <span>
+              <CheckCircle2 aria-hidden="true" size={13} />
+              只生成当前阶段候选
+            </span>
+            <span>
+              <CheckCircle2 aria-hidden="true" size={13} />
+              采用后仍需用户确认完成
+            </span>
+            <span>
+              <CheckCircle2 aria-hidden="true" size={13} />
+              不直接修改 Story Bible
+            </span>
+          </div>
+        </div>
+      );
+    }
+    return <StoryAgentPanel onAdopted={onAdopted} overview={overview} projectId={projectId} />;
+  }
   if (activeTab === 'checks') {
     const conflicts = worldState?.conflicts.length ?? 0;
     return (
@@ -1042,4 +1334,13 @@ function stageLabel(stage: StoryStage): string {
 
 function stageDescription(stage: StoryStage): string {
   return stages.find((item) => item.id === stage)?.description ?? '';
+}
+
+function readinessLabel(
+  readiness: StoryDevelopmentWorkflow['stages'][number]['readiness'],
+): string {
+  if (readiness === 'complete') return '已确认';
+  if (readiness === 'stale') return '需复核';
+  if (readiness === 'ready') return '可确认';
+  return '有前置条件';
 }
