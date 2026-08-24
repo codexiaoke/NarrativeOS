@@ -1335,13 +1335,24 @@ function isAcceptedStoryboardReleaseMigrationLineage(
     database,
     'production_storyboard_animatic_occurrence_transitions',
   );
+  const occurrenceTransitionMigration = database
+    .prepare('SELECT checksum FROM schema_migrations WHERE migration_id = ?')
+    .get(PROJECT_STORYBOARD_ANIMATIC_OCCURRENCE_TRANSITIONS_MIGRATION_ID) as
+    { readonly checksum: string } | undefined;
+  const hasNoOccurrenceTransitionMigration = occurrenceTransitionMigration === undefined;
+  const hasCurrentOccurrenceTransitionMigration =
+    occurrenceTransitionMigration?.checksum ===
+    checksumSql(STORYBOARD_ANIMATIC_OCCURRENCE_TRANSITIONS_MIGRATION_SQL);
   // Both exact checksums reached local research projects before v20 was frozen. Keep the
-  // recorded checksum untouched and accept only the schema shape paired with that lineage.
+  // recorded checksum untouched. A later restart may see the exact v23 convergence record,
+  // so accept only the pre-convergence or fully converged schema/record pair.
   return (
     (checksum === '734175afdcec6a2dd856a7589d5a0853334c1e2ba60aa4e2ce36902ff89cec6d' &&
-      !hasOccurrenceTransitions) ||
+      ((!hasOccurrenceTransitions && hasNoOccurrenceTransitionMigration) ||
+        (hasOccurrenceTransitions && hasCurrentOccurrenceTransitionMigration))) ||
     (checksum === 'e3fe38675ac9e3f3546f8da4e16d7c6c0b58f9aff454f8391c6711698dc66a43' &&
-      hasOccurrenceTransitions)
+      hasOccurrenceTransitions &&
+      (hasNoOccurrenceTransitionMigration || hasCurrentOccurrenceTransitionMigration))
   );
 }
 

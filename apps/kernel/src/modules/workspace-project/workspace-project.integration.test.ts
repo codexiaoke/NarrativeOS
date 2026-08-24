@@ -26,6 +26,7 @@ import {
   type WorkspaceProjectError,
 } from './domain/project';
 import { FilesystemProjectPackageStore } from './infrastructure/filesystem-project-package-store';
+import { migrateProjectDatabase } from './infrastructure/migrations';
 import {
   dropCreativeClassificationSchema,
   dropContinuousDialogueSchema,
@@ -829,23 +830,36 @@ describe('Workspace/Project persistence', () => {
     });
     await restarted.close();
 
+    const restartedAfterConvergence = await createWorkspaceProjectService({
+      logger,
+      workspaceRoot,
+    });
+    await expect(restartedAfterConvergence.openProject(project.projectId)).resolves.toMatchObject({
+      projectId: project.projectId,
+    });
+    await restartedAfterConvergence.close();
+
     const migratedDatabase = new Database(projectDatabasePath, { readonly: true });
     try {
       expect(
         migratedDatabase
           .prepare(
             `SELECT migration_id AS migrationId FROM schema_migrations
-            WHERE migration_id IN (?, ?, ?) ORDER BY migration_id`,
+            WHERE migration_id IN (?, ?, ?, ?, ?) ORDER BY migration_id`,
           )
           .all(
             '0021_project_continuous_dialogue',
             '0022_project_workflow_catalog',
             '0023_project_storyboard_animatic_occurrence_transitions',
+            '0024_project_story_architect_agent',
+            '0025_project_deepseek_cloud_provider',
           ),
       ).toEqual([
         { migrationId: '0021_project_continuous_dialogue' },
         { migrationId: '0022_project_workflow_catalog' },
         { migrationId: '0023_project_storyboard_animatic_occurrence_transitions' },
+        { migrationId: '0024_project_story_architect_agent' },
+        { migrationId: '0025_project_deepseek_cloud_provider' },
       ]);
       expect(
         migratedDatabase
@@ -919,6 +933,15 @@ describe('Workspace/Project persistence', () => {
     });
     await restarted.close();
 
+    const restartedAfterConvergence = await createWorkspaceProjectService({
+      logger,
+      workspaceRoot,
+    });
+    await expect(restartedAfterConvergence.openProject(project.projectId)).resolves.toMatchObject({
+      projectId: project.projectId,
+    });
+    await restartedAfterConvergence.close();
+
     const migratedDatabase = new Database(projectDatabasePath, { readonly: true });
     try {
       expect(
@@ -933,6 +956,46 @@ describe('Workspace/Project persistence', () => {
       expect(migratedDatabase.pragma('foreign_key_check')).toEqual([]);
     } finally {
       migratedDatabase.close();
+    }
+  });
+
+  it.each([
+    {
+      checksum: 'unknown-storyboard-release-lineage',
+      migrationId: '0020_project_storyboard_continuity_release',
+    },
+    {
+      checksum: 'unknown-occurrence-transition-lineage',
+      migrationId: '0023_project_storyboard_animatic_occurrence_transitions',
+    },
+  ])('rejects a converged project with an unknown $migrationId checksum', async (corruption) => {
+    const workspaceRoot = await createTemporaryWorkspace();
+    const service = await createWorkspaceProjectService({ logger, workspaceRoot });
+    const project = await service.createProject(projectInput('未知迁移血缘'));
+    await service.close();
+    const projectDatabasePath = path.join(
+      workspaceRoot,
+      'projects',
+      `${project.projectId}.nosproj`,
+      'project.sqlite',
+    );
+    const database = new Database(projectDatabasePath);
+    try {
+      database
+        .prepare('UPDATE schema_migrations SET checksum = ? WHERE migration_id = ?')
+        .run(
+          '734175afdcec6a2dd856a7589d5a0853334c1e2ba60aa4e2ce36902ff89cec6d',
+          '0020_project_storyboard_continuity_release',
+        );
+      database
+        .prepare('UPDATE schema_migrations SET checksum = ? WHERE migration_id = ?')
+        .run(corruption.checksum, corruption.migrationId);
+
+      expect(() => migrateProjectDatabase(database)).toThrow(
+        'Migration checksum mismatch for 0020_project_storyboard_continuity_release.',
+      );
+    } finally {
+      database.close();
     }
   });
 
