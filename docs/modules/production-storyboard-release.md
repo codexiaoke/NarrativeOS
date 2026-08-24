@@ -30,6 +30,8 @@ AnimaticTimelineVersion 与 Post EditTimeline 是不同 Aggregate。Animatic 锁
 
 结构化 transition/clip/cue 才是真源，预览文件不是。创建下一版必须匹配 expected current，保存 parent/current 和 ChangeSet/Impact；旧 Animatic 仍可查询。非 current Timing、越界 Cue、错误 Artifact 类型/状态/摘要或 occurrence 首 Panel 非零帧会在事务写入前拒绝。
 
+当前 Protocol v17 的 dialogue scratch cue 只锁定单个 `scriptDialogueLineId` 和 record frame 区间，可以表达时间重叠，但尚不保存 interruption、same-start、continuation 或 ScriptPerformanceBeat 语义。未来实现必须从 ScriptRelease 的 DialogueFlow 确定性编译这些 Cue，并按 ADR-0018 保持 Storyboard 只拥有覆盖与 Scratch Timing；现有 Cue 不得被解释为已具备完整连续对白模型。
+
 ## 3. StoryboardRelease 门禁
 
 发布会重新解析 current formal Panel/Timing 与 ready ShotSequence/ShotPlan，拒绝开放 Draft、stale upstream、failed/unknown/warning Report、非 current Animatic 和不完整 IntentionalDeviation。StoryboardRelease manifest 锁定 exact Delivery/Script/Visual/Directing/Knowledge upstream、Sequence/Item/ShotPlan、Panel、Timing、State、Obligation、Report、Deviation、Animatic、preview Artifact 摘要与 manifest hash。发布会 supersede 旧 current Release；显式 revoke 删除 current binding，但不删除历史 Release。

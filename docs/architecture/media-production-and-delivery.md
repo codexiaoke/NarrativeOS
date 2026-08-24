@@ -139,24 +139,34 @@ Production 先从 ShotPlan 编译 `CapabilityRequirementVersion`，再由 Execut
 
 ## 5. 配音与音频
 
-### 5.1 稳定 DialogueLine
+连续对白的正式文字、说话者、顺序、打断/重叠/继续和有叙事意义的表演节拍由 Narrative Structured Script 拥有；本节只定义 Production Audio 如何编译、生成、采用和发布。完整模型见 `continuous-dialogue-and-performance.md` 与 ADR-0018。
 
-DialogueLine 使用稳定身份和不可变版本，至少包含：说话者、文本、语言、发音 Anchor、世界/话语位置、情绪/意图、是否画外音、时间目标和来源 Scene/Beat。
+### 5.1 稳定 DialogueLine 与 DialogueFlow
 
-修改文字、说话者、语言或意图创建新 DialogueLineVersion。只影响使用该 Version 的 VoiceTake、SubtitleCue、LipSync 和 TimelineClip。
+DialogueLine 使用稳定身份和不可变版本，表示一名说话者的一次连续发声单元，至少包含：说话者、文本、语言、发音 Anchor、世界/话语位置、情绪/表达意图、声音呈现意图、时间目标和来源 Scene/Beat。被打断后继续使用新的 DialogueLine，并以 continuation 引用连接，避免使用不稳定字符偏移。
 
-### 5.2 VoiceProfile 与 VoiceTake
+普通接话沿用 Script element order；只有 overlap/same-start、interruption/chorus 等非默认互动保存 DialogueInteraction。pause、silence、breath、hesitation、nonverbal vocalization 和 reaction 使用 ScriptPerformanceBeat。它们与 DialogueLine 随同一 StructuredScriptVersion/ScriptRelease 发布；DialogueFlow 只是可重建投影，不拥有独立 current 指针。
+
+修改文字、说话者、语言、意图、Interaction、continuation 或 PerformanceBeat 创建新 StructuredScriptVersion。影响按稳定 ID/关系端点/continuation 链计算，不因 ScriptRelease ID 变化全量重做。
+
+### 5.2 DialoguePerformancePlan、VoiceProfile 与 VoiceTake
 
 - VoiceProfileVersion 锁定角色、演员/模型、声音样本 ArtifactRef、参数、许可和适用范围；
-- VoiceTakeCandidate 锁定 DialogueLineVersion、VoiceProfileVersion、PronunciationLexiconVersion、情绪/节奏和模型/执行 Provenance；
+- DialoguePerformancePlanVersion 锁定 ScriptRelease/DialogueFlow、可选 StoryboardRelease、VoiceProfile、发音词典、精确 frame/sample、重叠、轨道、把手、Room Tone、允许调整和编译器版本；
+- VoiceTakeCandidate 锁定 DialogueLineVersion、DialoguePerformancePlanVersion、VoiceProfileVersion、PronunciationLexiconVersion、前后只读上下文、情绪/节奏和模型/执行 Provenance；
+- ConversationTakeCandidate 锁定多人 Exchange；只有 OutputAllocationManifest 能可靠映射每行/说话者/区间时才允许局部采用，否则整体不可分；
 - AdoptedVoiceTake 创建正式 VoiceTakeVersion；
 - 真人录音和 TTS 使用同一候选/采用语义，但保留不同 Provenance 与授权。
+
+Production 可以在 ScriptRelease 后先生成上下文条件化 Scratch Voice，再在 StoryboardRelease 锁定后编译精确正式计划。若镜头时长不能满足剧本的文字、打断和停顿，返回 Finding/ScriptChangeProposal，不静默删词、顺序化重叠或反写剧本。
+
+ComfyUI、本地/云 TTS、声音转换和真人录音接纳都位于能力驱动 Execution Port 后。SSML、模型参数和节点 ID 是编译/Adapter 产物；Execution success 不自动创建 Candidate、Adoption 或 AudioRelease。
 
 禁止默认克隆真人声音；必须有明确授权和 Policy Decision。敏感声音样本不进入普通 Prompt、日志或跨项目 Library Release。
 
 ### 5.3 音乐、音效与 Cue
 
-Production Audio 拥有 MusicCue、SfxCue、AmbienceCue、AudioAssetVersion 和采用关系。Narrative/Storyboard 只提供声音意图和 Cue Sheet。
+Production Audio 拥有 DialoguePerformancePlan、MusicCue、SfxCue、AmbienceCue、AudioAssetVersion 和采用关系。Narrative 提供剧本声音/表演意图，Storyboard 提供镜头覆盖、Pre/Post-lap、Scratch Timing 和 Cue Sheet；二者都不拥有正式 VoiceTake。
 
 Cue 使用稳定时间 Anchor：Scene/Beat/Shot/DialogueLine 或 Timeline Timecode，不只保存自由文本“这里放音乐”。音乐与音效的来源、许可、循环/剪辑范围和响度目标进入 AudioRelease。
 

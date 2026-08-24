@@ -48,13 +48,13 @@ Workspace & Project
 
 ### Narrative
 
-- 拥有：格式中立的叙事设计、Source/Target NarrativeClassificationVersion、来源/目标正典、Story Bible、角色、世界观、地点、事件、关系、世界时间/话语顺序、分支、改编决策、角色认知、观众披露、剧情结构契约、小说/剧本等 Narrative Realization、`ScriptScene/ScriptSceneVersion`、Story Assertion、本体版本、来源证据和剧情要求的 `CharacterAppearanceState`；
+- 拥有：格式中立的叙事设计、Source/Target NarrativeClassificationVersion、来源/目标正典、Story Bible、角色、世界观、地点、事件、关系、世界时间/话语顺序、分支、改编决策、角色认知、观众披露、剧情结构契约、小说/剧本等 Narrative Realization、`ScriptScene/ScriptSceneVersion`、DialogueLine/Interaction、ScriptPerformanceBeat、Story Assertion、本体版本、来源证据和剧情要求的 `CharacterAppearanceState`；
 - 输出：指定故事时间、分支和审核状态下的不可变 Story Context Snapshot；
 - 不拥有：实际妆发服装方案、角色参考图、分镜生成参数、RenderJob、模板目录或发布渠道指标。
 
 ### Production
 
-- 拥有：VisualClassificationVersion、分镜、ShotSequence/Item、Shot/ShotPlan、StoryboardPanel、生产规划、PromptSet/Instance/CompiledPrompt、项目 `Asset/AssetVersion/AssetCandidate/Adoption`、`CharacterLook/CharacterLookVersion/LookBinding`、视觉/音频意图；Storyboard 子模块额外拥有项目 `DirectingProfileVersion`、戏剧分析、场面调度、Coverage、连续性 State/Obligation/Report、ShotWorkflowBinding、镜头/剪辑/声音规划、规则评估和有意偏离；
+- 拥有：VisualClassificationVersion、分镜、ShotSequence/Item、Shot/ShotPlan、StoryboardPanel、生产规划、PromptSet/Instance/CompiledPrompt、项目 `Asset/AssetVersion/AssetCandidate/Adoption`、`CharacterLook/CharacterLookVersion/LookBinding`、视觉/音频意图；Storyboard 子模块额外拥有项目 `DirectingProfileVersion`、戏剧分析、场面调度、Coverage、连续性 State/Obligation/Report、ShotWorkflowBinding、镜头/剪辑/声音规划、规则评估和有意偏离；Audio 子模块拥有 DialoguePerformancePlan、Voice/ConversationTake、音频 Cue、QA、采用和 AudioRelease；
 - 输入：锁定的剧本版本、Story Context Snapshot、Library Release、Policy Decision；
 - 输出：不可变执行输入和被采用的生产资产关系；
 - Production 接收 Execution 输出后先登记为 Candidate，不能自动改写 Story Bible 或 Library Release。
@@ -64,6 +64,8 @@ Production 的 ShotSequence/Shot 引用锁定的 `ScriptSceneVersion`；它们�
 Production 的 LookBinding 同样引用锁定的 `scriptSceneVersionRef` 和 Narrative 的 `CharacterAppearanceState` 快照。故事外观事实变化时，Narrative 只发出影响信息；Production 将相关 Look/Shot 标为过期并重新采用，不能用视觉候选反写 Story Bible。
 
 Production 在上下文内部划分 Visual Development、Storyboard、Media Production、Audio Production 和 Post Production 模块。它们分别拥有 Look/Style、导演分析与 ShotPlan/Storyboard、Take/Asset Adoption、Voice/Audio 和 EditTimeline/Clip 事实；共享 Production 上下文不授权跨模块 SQL、共享 Repository 或万能 Asset/Scene。各阶段通过 `VisualBibleRelease`、`StoryboardRelease`、`ProductionAssetRelease`、`AudioRelease` 和 `MasterTimelineRelease` 交接。Storyboard 的导演规则只读取 Library 锁定 Release；发现故事问题时提交 Proposal，不能改写 Narrative。
+
+连续对白同样遵守此边界：Narrative ScriptRelease 拥有文字、说话者、顺序、Interaction、continuation 和 PerformanceBeat；Storyboard/Audio 只能编译镜头覆盖、Scratch Timing、精确声音计划和候选。SSML、ComfyUI Workflow、TTS 输出、波形和 Timeline 都不能成为第二 DialogueFlow 真源。
 
 ### Execution
 

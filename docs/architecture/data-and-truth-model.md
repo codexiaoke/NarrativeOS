@@ -134,6 +134,8 @@ FileGrant / external output
 
 媒体时间线锁定有理帧率、整数帧/音频 sample、色彩和声道布局；浮点秒不能作为唯一持久化时间真源。Timeline、交换文件、预览和 Deliverable 大内容进入 Artifact Store，数据库保存结构、稳定引用、时间范围、哈希和血缘。
 
+连续对白的 DialogueLine、Interaction、continuation 和 ScriptPerformanceBeat 属于 Narrative StructuredScriptVersion/ScriptRelease 的规范结构；`DialogueFlowProjection` 是可重建索引。Storyboard Scratch Cue、DialoguePerformancePlan、词/音素 Alignment、LipSync 和 Timeline 区间是锁定上游后的 Production 派生事实，各自由拥有模块版本化。SSML、Fountain/FDX、DAPT、OTIO/AAF/XML、ADM/BW64 与 ComfyUI 输出均为 Artifact/交换或执行产物，不成为剧本或音频采用真源。
+
 ## 9. 备份、迁移与兼容
 
 - `workspace.sqlite` 与每个 `project.sqlite` 使用独立、全仓唯一且不可变的迁移序列；

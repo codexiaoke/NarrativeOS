@@ -35,7 +35,7 @@
 | `BeatContract/Version` | 场内最小目标—行动—反应—变化单元 |
 | `ClimaxContract/Version` | 主冲突解决、主角选择、代价、铺垫和余波 |
 
-ScriptScene/DialogueLine 是 Narrative Realization 的结构对象；它们引用 SceneContract/Beat/Proposition/Event，但不成为第二套 StoryEvent。
+ScriptScene、DialogueLine、DialogueInteraction 和 ScriptPerformanceBeat 是 Narrative Realization 的结构对象；它们引用 SceneContract/Beat/Proposition/Event，但不成为第二套 StoryEvent。DialogueInteraction 只表达默认 element order 无法表达的重叠/同起/打断，PerformanceBeat 表达剧本必须保留的停顿、呼吸、迟疑、非词声和反应；二者随 StructuredScriptVersion 发布，不进入通用 StoryAssertion。详细模型见 `continuous-dialogue-and-performance.md`。
 
 Story Era、World Mode、Genre、Setting 和 Tone 属于 NarrativeClassificationVersion，不作为无证据 StoryAssertion 写入 Story Bible。分类可以驱动模板和诊断；具体时代规则、地点、角色、关系和事件仍需要正式事实。分类词汇和组合规则见 `creative-classification-system.md`。
 
@@ -269,6 +269,7 @@ DTO 返回 Version、Evidence、ReviewStatus、有效范围和冲突；不暴露
 - Proposition、一阶角色认知、观众披露；
 - PlotThread、DramaticObligation；
 - Arc/Scene/Beat/Climax Contract；
+- Structured Script 的 DialogueLine、连续对白关系和基础 PerformanceBeat；
 - 核心 Query、硬校验和 Ontology Release 锁定。
 
 ### P1
@@ -276,6 +277,7 @@ DTO 返回 Version、Evidence、ReviewStatus、有效范围和冲突；不暴露
 - 高阶受限信念、不可靠叙述和复杂欺骗；
 - 题材包、声明式 StoryRule、项目本体扩展；
 - 因果/义务高级诊断和可视化编辑；
+- 多人连续表演、项目表演词汇和配音交换高级映射；
 - 来源自动抽取、消歧和批量 FactChangeSet 评审。
 
 ### P2

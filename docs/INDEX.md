@@ -26,6 +26,7 @@
 | SQLite、Artifact 或数据迁移 | `data-and-truth-model.md`、`database.md`、`testing.md` |
 | Prompt、Context、反复生成或 Agent | ADR-0007、ADR-0008、ADR-0011、ADR-0013、`narrative-design-and-memory.md`、`generative-iteration-and-review.md`、`process-model.md`、`electron-security.md`、`ipc-contracts.md` |
 | Story Graph、本体、原创或改编叙事 | ADR-0006、ADR-0010、ADR-0011、`narrative-design-and-memory.md`、`narrative-ontology-and-contracts.md`、`domain-map.md`、`data-and-truth-model.md`、`domain-design.md` |
+| 连续对白、打断/重叠、表演节拍、配音编译或口型交接 | ADR-0012、ADR-0013、ADR-0018、`continuous-dialogue-and-performance.md`、`media-production-and-delivery.md`、`storyboard-shot-continuity-and-workflows.md`、`modular-content-production-system.md` |
 | 项目题材、时代、场域或视觉分类 | ADR-0015、`creative-classification-system.md`、`narrative-ontology-and-contracts.md`、`modular-content-production-system.md`、`media-production-and-delivery.md` |
 | 视觉、分镜、素材、音频、剪辑或交付 | ADR-0012、ADR-0013、`modular-content-production-system.md`、`media-production-and-delivery.md`、`data-and-truth-model.md`、`process-model.md` |
 | 导演知识、场面调度、镜头规则、预演、导演评估或经验学习 | ADR-0013、ADR-0016、`directing-knowledge-and-learning.md`、`media-production-and-delivery.md`、`generative-iteration-and-review.md`、`data-and-truth-model.md` |
@@ -63,6 +64,7 @@ ADR 的状态是技术决策是否生效的唯一依据。普通规范如无单�
 - `docs/architecture/data-and-truth-model.md`：存储拓扑、真源、版本、图谱和派生索引；
 - `docs/architecture/narrative-design-and-memory.md`：格式中立叙事、正典范围、角色认知、剧情契约、本地记忆与妆造边界；
 - `docs/architecture/narrative-ontology-and-contracts.md`：首期实体、关系、时态事实、认知、戏剧义务和剧情契约；
+- `docs/architecture/continuous-dialogue-and-performance.md`：剧本内连续对白、打断/重叠/继续、表演节拍以及到声音/口型/时间线的确定性编译；
 - `docs/architecture/creative-classification-system.md`：交付、故事和视觉的多维版本化分类、词汇与影响规则；
 - `docs/architecture/modular-content-production-system.md`：端到端生产模块、不可变 Release、状态和影响分析；
 - `docs/architecture/generative-iteration-and-review.md`：分层 Prompt、反复生成、候选树、评审和局部采用；
@@ -88,6 +90,7 @@ ADR 的状态是技术决策是否生效的唯一依据。普通规范如无单�
 - `docs/adr/0015-delivery-classification-as-project-source-of-truth.md`：正式 Delivery Classification 唯一真源与研究阶段破坏性收口。
 - `docs/adr/0016-versioned-directing-knowledge-and-governed-learning.md`：版本化导演知识、分级规则、评估实验室和禁止在线自修改的学习治理。
 - `docs/adr/0017-domain-shot-contracts-continuity-and-capability-routed-workflows.md`：领域镜头合同、连续性账本、能力驱动工作流路由与安全导入。
+- `docs/adr/0018-script-owned-continuous-dialogue-and-derived-performance-plans.md`：剧本拥有连续对白语义，Production 编译精确表演执行计划，Execution 不重新设计剧情。
 
 ## 当前实现模块
 

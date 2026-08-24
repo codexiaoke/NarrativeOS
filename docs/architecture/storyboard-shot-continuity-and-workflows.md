@@ -109,7 +109,7 @@ ShotPlan 只保存稳定业务语义和锁定引用，不保存 ComfyUI 节点�
 
 - target/min/max duration，使用 rational frame rate 与整数 frame；
 - 推荐切入/切出动作、把手、转场、EditorialIntent 和节奏角色；
-- DialogueLine、Voice、Music/SFX/Ambience Cue Anchor，主客观听觉、Pre-lap/Post-lap 和静默；
+- DialogueLine/Interaction/PerformanceBeat、Voice、Music/SFX/Ambience Cue Anchor，主客观听觉、Pre-lap/Post-lap、重叠和静默；
 - Panel 关键时刻、预演范围和下游可接受的 source handle 请求。
 
 ### 4.5 视觉与连续性
@@ -229,7 +229,7 @@ ShotPlan 只保存稳定业务语义和锁定引用，不保存 ComfyUI 节点�
 - Animatic 验证镜头顺序、Panel Timing、转场、Scratch Dialogue/Audio 和节奏；
 - Techvis 验证具体工作流/模型/设备、运动范围、生成时长和资源可行性。
 
-`StoryboardTimingPlanVersion` 使用整数 frame 和 rational rate。Storyboard 的 Scratch Audio 只引用 Audio Candidate/Artifact 或临时 Cue；正式 Voice/Audio 仍由 Audio 发布。Animatic 是 StoryboardRelease 的预览 Artifact/派生 Timeline，不是 Post MasterTimeline。
+`StoryboardTimingPlanVersion` 使用整数 frame 和 rational rate。Storyboard 从锁定 ScriptRelease 的 DialogueLine/Interaction/PerformanceBeat 确定性编译 Coverage、重叠、静默和 Scratch Cue；它可以精确化规划时间，但不能改变台词、打断或 continuation。Storyboard 的 Scratch Audio 只引用 Audio Candidate/Artifact 或临时 Cue；正式 DialoguePerformancePlan、Voice/Audio 仍由 Audio 发布。Animatic 是 StoryboardRelease 的预览 Artifact/派生 Timeline，不是 Post MasterTimeline。
 
 ## 8. 多工作流架构
 

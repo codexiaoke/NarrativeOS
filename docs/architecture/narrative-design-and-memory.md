@@ -70,6 +70,12 @@ Source Work / Source Document Version
 
 故事时代、世界模式、题材、场域和基调由按 CanonScope 隔离的 NarrativeClassificationVersion 表达；交付形态和视觉媒介分别属于 Workspace & Project 和 Production。它们通过只读 Snapshot 组合，不能塞进一个 ProjectType。详细规则见 `creative-classification-system.md`。
 
+### 2.3 连续对白属于剧本实现
+
+Structured Script 不只保存孤立台词。台词文字、说话者、默认顺序、打断/重叠/同起、被打断后继续，以及具有叙事意义的停顿、沉默、呼吸、迟疑和无词反应，都是 Narrative Realization 的正式结构。它们作为 DialogueLine、DialogueInteraction 和 ScriptPerformanceBeat 随同一 StructuredScriptVersion/ScriptRelease 发布，不建立第二个 Conversation Script。
+
+精确帧位、音频 sample、轨道、VoiceTake、SSML、声场、口型和 Timeline Clip 属于 Production/Execution 派生执行。下游只能从锁定 ScriptRelease 确定性编译；无法实现时提交 Proposal，不能重新设计或反写对白。详细身份、校验、生成和迁移规则见 `continuous-dialogue-and-performance.md` 与 ADR-0018。
+
 ## 3. 多视图时态叙事图
 
 Story Bible 的正式事实仍由领域对象和 `StoryAssertion` 承载。图是这些事实的逻辑视图或可重建投影，而不是第二真源。

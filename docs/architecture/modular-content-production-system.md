@@ -45,11 +45,11 @@ NarrativeOS 是一个系统解决方案，不是一个包含所有数据和逻�
 |---|---|---|---|---|
 | 立项与交付目标 | Workspace & Project | `DeliveryBrief`、DeliveryClassificationVersion、Delivery Variant、平台/时长/比例/语言/质量/隐私目标 | Project Proposal | `DeliveryBriefRelease` |
 | 来源与权利 | Rights & Governance + Narrative | Rights 拥有授权/策略；Narrative 拥有 SourceWork/Source Canon | 来源 Artifact、授权证据 | `SourcePackageSnapshot`、`PolicyDecisionSnapshot` |
-| 故事与剧本 | Narrative | NarrativeClassificationVersion、Story Bible、认知/披露、剧情契约、剧本/小说实现 | DeliveryBrief、Source、Policy | `ScriptRelease` |
+| 故事与剧本 | Narrative | NarrativeClassificationVersion、Story Bible、认知/披露、剧情契约、剧本/小说实现、DialogueLine/Interaction、ScriptPerformanceBeat | DeliveryBrief、Source、Policy | `ScriptRelease` |
 | 视觉开发 | Production | VisualClassificationVersion、StyleBible、Character/Location/Prop Look、LookBinding | ScriptRelease、Library Release | `VisualBibleRelease` |
 | 导演设计、分镜与镜头 | Production | DirectingProfile、戏剧分析、Staging、Coverage、ShotSequence/Item、ShotPlan、StoryboardPanel、Continuity、WorkflowBinding、剪辑/声音意图、规则评估、Previs/Animatic | ScriptRelease、VisualBibleRelease、导演知识与 Workflow Release | `StoryboardRelease` |
 | 素材生产 | Production + Execution | Production 拥有生成意图、Candidate/Adoption；Execution 拥有 RenderJob/技术执行 | Storyboard、VisualBible、Policy | `ProductionAssetRelease` |
-| 配音与音频 | Production + Execution | VoiceProfile、VoiceTake、Music/SFX、AudioCue、采用关系 | Script、Storyboard、Policy | `AudioRelease` |
+| 配音与音频 | Production + Execution | DialoguePerformancePlan、VoiceProfile、Voice/ConversationTake、Music/SFX、AudioCue、采用关系 | Script、Storyboard、Policy | `AudioRelease` |
 | 剪辑与后期 | Production | EditTimeline、ClipBinding、字幕、混音、调色/特效意图 | Storyboard、Assets、Audio | `MasterTimelineRelease` |
 | 质检与交付 | Distribution & Intelligence | QC Run、Export、Deliverable/Version、交付清单 | Timeline、Policy、DeliveryBrief | `DeliverableRelease` |
 | 发布与反馈 | Distribution & Intelligence | Publication、ChannelVersion、Feedback、MetricDefinition | DeliverableRelease | Insights/Proposal |
@@ -109,11 +109,11 @@ Stable Identity
 |---|---|
 | `DeliveryBriefRelease` | DeliveryClassificationVersion、内容形态、平台、结构/时长、比例、语言、质量、隐私、预算和交付规格 |
 | `SourcePackageSnapshot` | SourceDocumentVersion、Source Canon、来源证据与权利引用 |
-| `ScriptRelease` | NarrativeBaseline、NarrativeClassificationVersion、Script/RealizationVersion、Scene/Beat/DialogueLine Version、认知/披露与连续性报告 |
+| `ScriptRelease` | NarrativeBaseline、NarrativeClassificationVersion、Script/RealizationVersion、Scene/Beat/Action/DialogueLine/Interaction/PerformanceBeat Version、认知/披露与连续性报告 |
 | `VisualBibleRelease` | VisualClassificationVersion、StyleBibleVersion、Character/Location/Prop LookVersion、适用的叙事状态和连续性组 |
 | `StoryboardRelease` | DirectingProfile、DramaticAnalysis、Staging/Coverage、ShotSequence/Item/ShotPlan、StoryboardPanel、Continuity、Editorial/Sound Intent、Timing/Animatic/Previs、规则报告、Workflow Binding 与上游绑定 |
 | `ProductionAssetRelease` | 已采用 Shot AssetVersion、Take、技术规格、QA 和血缘 |
-| `AudioRelease` | 已采用 VoiceTake、Music/SFX Version、Cue、混音前规格和发音词典版本 |
+| `AudioRelease` | 锁定 DialoguePerformancePlan、已采用 Voice/ConversationTake、Music/SFX Version、Cue、混音前规格和发音词典版本 |
 | `MasterTimelineRelease` | TimelineVersion、轨道/Clip/字幕/混音/调色绑定和时间基准 |
 | `DeliverableRelease` | DeliverableVersion、导出配置、QC 报告、授权清单和内容哈希 |
 
@@ -207,6 +207,7 @@ ImpactAssessment 保存规则版本、理由、证据和评估时间。规则升
 | 上游变化 | 默认影响 |
 |---|---|
 | 单句对白文本变化 | 对应 VoiceTake、SubtitleCue、口型和引用该句的 Timeline Clip |
+| 对白打断/重叠/继续或 PerformanceBeat 变化 | 关系端点和 continuation 链命中的 Animatic Timing、Voice/ConversationTake、字幕、口型、Reaction Coverage 与 Timeline；不默认命中无关场景 |
 | 角色伤势时间变化 | 命中该故事时间范围的 LookBinding、StoryboardFrame 和 Shot Asset |
 | 地点空间结构变化 | 对应 Scene 的 ShotPlan、Storyboard 和已生成镜头；不影响无关场景 |
 | Shot 时长变化 | Timeline、Music/SFX Cue 和字幕区间；不修改 ScriptRelease |
@@ -296,7 +297,7 @@ Project Workbench Query
 - VisualBible 的角色/地点最小版本；
 - Storyboard 的 Scene-to-Shot 拆解；
 - 单镜头 AssetCandidate/Adoption；
-- DialogueLine-to-VoiceTake；
+- DialogueLine/Interaction/PerformanceBeat-to-DialoguePerformancePlan-to-VoiceTake；
 - 最小 Timeline 和字幕；
 - Release/VersionDependency/ImpactAssessment；
 - 技术 QC 与本地导出。

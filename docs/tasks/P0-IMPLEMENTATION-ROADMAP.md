@@ -54,7 +54,7 @@
 
 ### M4：音频、粗剪与交付
 
-18. TASK-0047：DialogueLine、VoiceProfile 与 VoiceTake；
+18. TASK-0047：连续对白细化、DialoguePerformancePlan、VoiceProfile 与 VoiceTake；
 19. TASK-0048：最小 EditTimeline、Clip 与字幕；
 20. TASK-0049：技术 QC、Delivery Contract 与本地导出；
 21. TASK-0050：项目归档、恢复与完整重放清单；

@@ -4,6 +4,8 @@
 
 本页记录 ADR-0006、ADR-0010 与 ADR-0011 的 Narrative 基础纵向切片。当前实现建立故事身份、正典范围、不可变版本血缘、项目锁定的内置 Ontology Release，以及 Target Canon 下可写、双时间、可追溯的 Story Graph、角色一阶认知、观众披露、独立发布的 PlotPlanVersion 和锁定剧情契约的 StructuredScriptVersion；不进行正文解析、AI 事实提取、向量检索或自动采用。
 
+当前运行时的 Structured Script 只实现 ActionBlock 与基础 DialogueLine：说话者、文本、语言、情绪/表达意图、`isVoiceOver` 和目标毫秒时长。ADR-0018 已接受 DialogueInteraction、continuation、ScriptPerformanceBeat 和可扩展声音呈现意图，但这些字段、校验、迁移、工作台与 DialogueFlow Query 尚未实现；不得从本页把未来设计误读为当前可运行能力。
+
 ## 1. 当前职责
 
 - 显式初始化 `original` 或 `adaptation` NarrativeProject；
@@ -180,7 +182,7 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 
 ## 6. 后续演进边界
 
-后续任务将分别加入 VisualBibleRelease、来源解析与 Source Graph 采用、ClassificationProposal、AdaptationPlanVersion、混合检索。Script Scene/Beat 只能实现或引用已发布 Contract，不反向成为 PlotPlan 真源；Production 下游必须锁定明确 ScriptRelease ID，不能读取“当前剧本”。任何模型抽取或检索结果都必须先保持 Proposal 身份，经明确命令接受后才能进入正式分类或 StoryBaseline。
+后续任务将分别加入连续对白/PerformanceBeat 与 DialogueFlowSnapshot、来源解析与 Source Graph 采用、ClassificationProposal、AdaptationPlanVersion、混合检索。连续对白按 `continuous-dialogue-and-performance.md` 和 ADR-0018 扩展现有 StructuredScriptVersion，不建立第二 Script Aggregate；旧版本维持基础 DialogueLine 的默认顺序语义。Script Scene/Beat 只能实现或引用已发布 Contract，不反向成为 PlotPlan 真源；Production 下游必须锁定明确 ScriptRelease ID，不能读取“当前剧本”。任何模型抽取或检索结果都必须先保持 Proposal 身份，经明确命令接受后才能进入正式分类或 StoryBaseline。
 
 ## 7. 验证入口
 
