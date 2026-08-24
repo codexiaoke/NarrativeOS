@@ -789,8 +789,24 @@ describe('Production Storyboard Continuity, Animatic and Release', () => {
     expect(animatic).toMatchObject({ totalDurationFrames: 144, version: 1 });
     expect(animatic.panelClips.map((clip) => clip.recordStartFrame)).toEqual([0, 72]);
     expect(animatic.occurrenceTransitions).toHaveLength(2);
+    const animaticV2 = await releaseService.createAnimatic({
+      draft: {
+        expectedCurrentVersionId: animatic.animaticTimelineVersionId,
+        previewArtifact: null,
+        scratchCues: [],
+        timingPlanVersionId: submitted.timingPlanVersion.timingPlanVersionId,
+      },
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '移除 scratch cue 并建立下一版 Animatic。',
+      scriptSceneId: fixture.ids.scene,
+    });
+    expect(animaticV2).toMatchObject({
+      parentVersionId: animatic.animaticTimelineVersionId,
+      version: 2,
+    });
     const released = await releaseService.publish({
-      animaticTimelineVersionId: animatic.animaticTimelineVersionId,
+      animaticTimelineVersionId: animaticV2.animaticTimelineVersionId,
       changeSummary: '发布首版手工分镜。',
       compatibilityDeclaration: '锁定当前剧本、视觉、导演、镜头与分镜版本。',
       continuityReportVersionId: reportV2.continuityReportVersionId,
@@ -810,6 +826,10 @@ describe('Production Storyboard Continuity, Animatic and Release', () => {
       issues: [],
       state: 'released',
     });
+    expect(workspace.animaticTimelineVersions).toHaveLength(2);
+    expect(
+      workspace.animaticTimelineVersions.map((item) => item.animaticTimelineVersionId),
+    ).toContain(animatic.animaticTimelineVersionId);
     const revoked = await releaseService.revoke({
       idempotencyKey: randomUUID(),
       projectId: fixture.projectId,
@@ -822,16 +842,16 @@ describe('Production Storyboard Continuity, Animatic and Release', () => {
     try {
       expect(count(database, 'production_storyboard_continuity_report_versions')).toBe(2);
       expect(count(database, 'production_storyboard_intentional_deviation_versions')).toBe(1);
-      expect(count(database, 'production_storyboard_animatic_timeline_versions')).toBe(1);
-      expect(count(database, 'production_storyboard_animatic_occurrence_transitions')).toBe(2);
+      expect(count(database, 'production_storyboard_animatic_timeline_versions')).toBe(2);
+      expect(count(database, 'production_storyboard_animatic_occurrence_transitions')).toBe(4);
       expect(count(database, 'production_storyboard_releases')).toBe(1);
-      expect(count(database, 'production_storyboard_release_change_sets')).toBe(4);
-      expect(count(database, 'production_storyboard_release_change_fields')).toBe(10);
-      expect(count(database, 'production_storyboard_release_impact_assessments')).toBe(4);
-      expect(count(database, 'production_storyboard_release_impact_items')).toBe(8);
-      expect(count(database, 'production_storyboard_release_commands')).toBe(6);
-      expect(count(database, 'production_storyboard_release_audit_log')).toBe(6);
-      expect(count(database, 'production_storyboard_release_outbox')).toBe(6);
+      expect(count(database, 'production_storyboard_release_change_sets')).toBe(5);
+      expect(count(database, 'production_storyboard_release_change_fields')).toBe(14);
+      expect(count(database, 'production_storyboard_release_impact_assessments')).toBe(5);
+      expect(count(database, 'production_storyboard_release_impact_items')).toBe(10);
+      expect(count(database, 'production_storyboard_release_commands')).toBe(7);
+      expect(count(database, 'production_storyboard_release_audit_log')).toBe(7);
+      expect(count(database, 'production_storyboard_release_outbox')).toBe(7);
       expect(database.pragma('foreign_key_check')).toEqual([]);
     } finally {
       database.close();
