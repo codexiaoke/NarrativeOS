@@ -6,7 +6,7 @@
 
 当前 Protocol v18 的 Structured Script 已实现 ActionBlock、连续发声单元 DialogueLine、DialogueInteraction 与 ScriptPerformanceBeat。DialogueLine 保存 continuation 和受控 presentation intent，旧 `isVoiceOver` 只作为严格兼容投影；Action、Dialogue 与 PerformanceBeat 共享 Beat 内 element order。普通轮流接话仍只由顺序表达，只有 overlap、same-start、interruption 和 chorus 等非默认关系才创建 Interaction。DialogueFlowSnapshot 是从明确 ScriptRelease 锁定版本确定性重建的只读投影，没有独立写入口或 current。
 
-当前 Protocol v20 的 Story Architect 是首个 Agent 生成闭环。Kernel 按 P0–P6 编译并保存不可变 Prompt 与 ContextSnapshot，锁定 Target Canon、StoryBaseline、Ontology、Branch、RealityFrame、Story Graph 和 PlotPlan 摘要；独立 Agent Host 使用 Pi Agent Core 调用无需凭据的本机 loopback OpenAI-compatible Provider，且只注册结构化故事候选提交工具。模型结果经 Kernel 再校验后只成为 `StoryCoreCandidate`，用户显式采用时才创建新的 StoryDesignVersion 与 StoryBaseline；拒绝、取消、失败和自由文本输出不会改变正式故事事实。
+当前 Protocol v21 的 Story Architect 是首个 Agent 生成闭环。Kernel 按 P0–P6 编译并保存不可变 Prompt 与 ContextSnapshot，锁定 Target Canon、StoryBaseline、Ontology、Branch、RealityFrame、Story Graph 和 PlotPlan 摘要；独立 Agent Host 使用 Pi Agent Core 调用本机 loopback OpenAI-compatible Provider，或在用户逐次批准数据出站后调用固定官方地址的 DeepSeek Provider，且只注册结构化故事候选提交工具。模型结果经 Kernel 再校验后只成为 `StoryCoreCandidate`，用户显式采用时才创建新的 StoryDesignVersion 与 StoryBaseline；拒绝、取消、失败和自由文本输出不会改变正式故事事实。
 
 ## 1. 当前职责
 
@@ -33,6 +33,7 @@
 - 把诊断为零且锁定当前 Plot/Story/分类/Ontology 的 StructuredScriptVersion 发布为不可变 `ScriptRelease` v2，保存所有基础结构成员版本、PerformanceBeat/Interaction 版本、DialogueFlow hash/rule version、六类明确上游依赖、粒度 ChangeSet 和 Delivery Brief replacement ImpactAssessment；
 - 编译版本化 Story Architect Preset、Skill/Policy 与 P0–P6 Prompt，锁定 Target Canon、StoryBaseline、Ontology 和有界图谱/剧情上下文，并保存内容哈希；
 - 异步运行隔离 Pi Agent Core，持久化 AgentRun、Attempt、ContextSnapshot、CompiledPrompt 与 StoryCoreCandidate，支持轮询、取消、拒绝和重启中断恢复；
+- AgentRun 保存稳定 Provider ID、Model ID、CredentialRef 和逐次数据出站确认；Main Credential Broker 只对匹配固定 DeepSeek Policy 的单次执行解析凭据，项目数据库不保存密钥；
 - 采用故事核心候选时执行当前 StoryBaseline 乐观并发检查，创建新的 StoryDesignVersion、StoryBaseline、Adoption、Audit 与 Outbox，并复制未改变的 Graph/Cognition baseline membership；
 - 为每个写命令保存幂等意图，并在同一 SQLite 短事务写正式状态、Audit 与 Outbox。
 
@@ -57,6 +58,7 @@ Renderer 故事与剧本页面
   -> StoryAgentService -> Context Compiler/Prompt Compiler -> Project DB
      -> AgentRuntimePort -> Main 受控反向路由 -> 隔离 Agent Host -> Pi Agent Core
         -> 本机 loopback OpenAI-compatible Provider
+        -> 或 Main Credential Broker 单次解析 -> 固定 DeepSeek Adapter -> https://api.deepseek.com
   -> NarrativeService
      -> Artifact 公开 Application API（只解析活动、无路径 ArtifactRef）
      -> Narrative Repository -> Project DB
@@ -73,7 +75,8 @@ Renderer 故事与剧本页面
 - Narrative 不读取 Artifact 表、对象 Store 或相对路径；
 - Artifact 仍拥有文件技术生命周期，Narrative 只保存登记时的不可变技术快照；
 - Renderer 不接收正文、绝对/相对路径、数据库行或通用 IPC；
-- Renderer 不直接访问 Pi、Provider、密钥或内部 Agent 协议；Main 只监督进程和转发版本化消息；
+- Renderer 只能通过具名能力单向提交刚输入的 DeepSeek Key，并读取脱敏配置状态；不能读取已保存密钥、直接调用 Provider、访问 Pi 或内部 Agent 协议；
+- Main 拥有 Credential Broker 和 Electron `safeStorage`，固定位置只保存 OS-backed 加密密文；Linux `basic_text` 或加密不可用时拒绝保存和解析；
 - Agent Host 不读取项目文件、SQLite、Artifact Store 或 Narrative 内部对象，只接收 Kernel 编译后的有界 Prompt 和单一结构化 OutputContract；
 - 已登记版本可继续引用后来被移除的 Artifact，但被移除 Artifact 不能用于新登记；
 - 相同字节或哈希不等于同一个 SourceWork 或 NarrativeRealization，业务身份始终使用独立 UUID。
@@ -192,6 +195,7 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `narrative.cancelStoryAgentRun` Command：取消活动执行并保留状态历史，不修改正式故事；
 - `narrative.adoptStoryAgentCandidate` Command：显式采用待评审候选并创建新的 StoryDesignVersion 与 StoryBaseline；
 - `narrative.rejectStoryAgentCandidate` Command：显式拒绝候选并保留可追溯记录；
+- Main `aiProvider.getCatalog/saveDeepSeekCredential/deleteDeepSeekCredential` 具名能力：只返回固定 Provider Catalog 和配置状态，保存操作单向接收 Key，任何响应都不回显密钥；
 - `creativeClassification.getSnapshot` Query：组合正式 Delivery Version、Narrative 分类，以及 Production 返回的 Visual 未配置或当前正式版本状态。
 
 同一幂等键重放相同意图返回当前稳定 Overview，不重复正式记录或事件；复用该键提交不同意图返回 `CONFLICT`。
@@ -207,19 +211,20 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `0012` 项目升级 Delivery/Script Release Schema 前创建 `before-0013_project_delivery_script_release` 外部一致性备份；既有 Story、Plot、StructuredScript 与分类保持不变，两类 Release 集合为空；
 - `0020` 项目升级连续对白 Schema 前创建 `before-0021_project_continuous_dialogue` 外部一致性备份；旧 `isVoiceOver=true/false` 只确定性映射为 `voice_over/unspecified`，Interaction/PerformanceBeat 为空，不从标点或 cue 推断关系；
 - `0023` 项目升级 Story Architect Agent Schema 前创建 `before-0024_project_story_architect_agent` 外部一致性备份；旧 StoryDesign 的 `themeDirection` 为 `null`，不生成 Run、Candidate 或 Adoption；
+- `0024` 项目升级 DeepSeek Provider Schema 前创建 `before-0025_project_deepseek_cloud_provider` 外部一致性备份；旧 Run 确定性映射为 `loopback_openai`，CredentialRef 为空且数据出站确认为 false；
 - 备份清单包含数据库、项目 Manifest 和已有 Artifact 对象清单；
 - 新旧项目都会获得空 Narrative 表，但不会隐式初始化 Narrative；
 - Kernel 重启后通过 Project DB 恢复 Overview，React 状态、检索索引和 Artifact 队列都不是真源。
 
 ## 6. 后续演进边界
 
-后续任务将分别加入 Story Entity/Event/Assertion/Plot ProposalTool、云 Provider 与 Credential Broker、多 Agent/子 Run、Prompt Studio，以及 Storyboard 对 DialogueFlow 的 Coverage/Scratch Timing 编译、DialoguePerformancePlan/VoiceProfile、VoiceTake 执行与采用、来源解析与 Source Graph 采用、ClassificationProposal、AdaptationPlanVersion、混合检索。连续对白已按 `continuous-dialogue-and-performance.md` 和 ADR-0018 扩展现有 StructuredScriptVersion，没有建立第二 Script Aggregate；旧版本维持基础 DialogueLine 的默认顺序语义。Script Scene/Beat 只能实现或引用已发布 Contract，不反向成为 PlotPlan 真源；Production 下游必须锁定明确 ScriptRelease ID，不能读取“当前剧本”。任何模型抽取或检索结果都必须先保持 Proposal 身份，经明确命令接受后才能进入正式分类或 StoryBaseline。
+后续任务将分别加入 Story Entity/Event/Assertion/Plot ProposalTool、其他云 Provider 与多凭据 Profile、多 Agent/子 Run、Prompt Studio，以及 Storyboard 对 DialogueFlow 的 Coverage/Scratch Timing 编译、DialoguePerformancePlan/VoiceProfile、VoiceTake 执行与采用、来源解析与 Source Graph 采用、ClassificationProposal、AdaptationPlanVersion、混合检索。连续对白已按 `continuous-dialogue-and-performance.md` 和 ADR-0018 扩展现有 StructuredScriptVersion，没有建立第二 Script Aggregate；旧版本维持基础 DialogueLine 的默认顺序语义。Script Scene/Beat 只能实现或引用已发布 Contract，不反向成为 PlotPlan 真源；Production 下游必须锁定明确 ScriptRelease ID，不能读取“当前剧本”。任何模型抽取或检索结果都必须先保持 Proposal 身份，经明确命令接受后才能进入正式分类或 StoryBaseline。
 
 ## 7. 验证入口
 
 - Contract/领域测试覆盖严格命令、半开时间范围、Ontology Snapshot、认知/披露词汇、Plot 引用互斥、义务状态机、Script 结构/内容哈希、披露授权、确定性诊断和无路径 DTO；
 - 真实 SQLite 集成测试覆盖实体/事件/关系/标量、Proposition、认知/披露、PlotPlan、连续对白 StructuredScript、ScriptRelease v2/DialogueFlow 首发/修订/历史、已有 realization 附加、Evidence、幂等、乐观并发、冲突、Branch/RealityFrame 隔离、`0008 -> 0009`、`0009 -> 0010`、`0010 -> 0011`、`0011 -> 0012`、`0020 -> 0021` 备份和重启恢复；
 - Main 与 Preload 通过具名、运行时校验能力暴露 Story Graph、Cognition、Plot 与 Structured Script，不暴露通用 IPC；
-- Agent 集成测试覆盖真实 Pi Agent Core 结构化 Tool 循环、本机 loopback URL 策略、P0–P6 Prompt/Context 锁、Run/Candidate 持久化、幂等、显式 Adoption 与 StoryBaseline 版本血缘；
+- Agent 集成测试覆盖真实 Pi Agent Core 结构化 Tool 循环、本机 loopback 与固定 DeepSeek Provider 策略、CredentialRef 即时解析、P0–P6 Prompt/Context 锁、Run/Candidate 持久化、幂等、显式 Adoption 与 StoryBaseline 版本血缘；
 - Renderer 故事工作台明确区分 World Truth、角色立场、观众披露、作者剧情计划与剧本文本，剧本工作台显示锁定 Contract 且没有“同步为事实”或“执行 Delta”入口；
 - Packaging smoke 在打包应用中完成 Entity → Assertion → Proposition → Epistemic/Disclosure → PlotPlan → 连续对白 StructuredScript → DeliveryBriefRelease → ScriptRelease v2 → DialogueFlow → Kernel 重启恢复 → dependency/impact assessment，并继续验证 Ontology、分类、Artifact 与目标实现。

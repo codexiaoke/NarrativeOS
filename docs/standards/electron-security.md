@@ -66,8 +66,9 @@
 - Tool 契约声明 Schema、版本、权限、数据分类、风险、幂等、审批、超时和大小限制。
 - Capability 至少约束用户、Workspace、Project、Run、Tool、对象范围、到期时间和审批。
 - 高风险操作包括删除、覆盖、发布、付费、外部写入、数据出境、权限和密钥变化，默认要求显式审批。
-- 密钥只存在于 OS Keychain；数据库保存 CredentialRef，由 Main Credential Broker 按已批准调用即时解析。
-- 密钥不得进入 Renderer、模型上下文、Tool 参数、Checkpoint、项目、Artifact、启动参数或日志。
+- 密钥由 OS-backed 安全存储保护；允许 Main 使用 Electron `safeStorage` 把固定位置的密文落在用户配置目录，但必须拒绝不可用或明文降级后端。数据库只保存 CredentialRef，由 Main Credential Broker 按已批准调用即时解析。
+- Renderer 只允许通过具名、单向保存能力提交当前输入的密钥；不得提供读取、枚举或回显已保存密钥的能力。密钥不得进入模型上下文、Tool 参数、Checkpoint、项目、Artifact、启动参数或日志。
+- Main 只为固定 Provider ID、官方 Base URL、CredentialRef 和已批准 Run 解析凭据；Agent Host 在 Provider Adapter 调用期间短暂接收，不得持久化、记录或放入 Pi 消息/Session。
 - MCP 和插件是外部 Adapter，不能提供通用 SQL、Shell、文件或网络代理来绕过 Tool Gateway。
 
 ## 8. 发布前检查

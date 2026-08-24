@@ -98,7 +98,7 @@ Kernel 保存正式的 `AgentRun`、`AgentAttempt`、`AgentTurn`、`ToolInvocati
 
 Main 或 Kernel 为单次 Agent Run/节点签发短期 Capability Token，至少约束用户、Workspace、Project、Run、节点、Tool、对象范围、数据分类、到期时间和已获审批。Agent Host 只能请求票据允许的 Tool；Kernel 每次重新验证，不能信任 Agent 自报权限。
 
-数据库只保存 `CredentialRef`。Keychain 凭据由 Main 的 Credential Broker 按已批准 Provider 和操作即时解析，并尽可能以短期令牌或单次调用形式提供给受信任 Provider Adapter。密钥不得进入 Renderer、模型上下文、Tool 参数、Pi 消息/Session、项目文件、Artifact 或日志。
+数据库只保存 `CredentialRef`。OS-backed 凭据由 Main 的 Credential Broker 按已批准 Provider 和操作即时解析，并尽可能以短期令牌或单次调用形式提供给受信任 Provider Adapter；允许 `safeStorage` 在用户配置目录保存由系统密钥保护的固定密文，但禁止不安全后端和明文降级。Renderer 只能通过具名能力单向提交用户当前输入，不能读取或恢复已保存密钥；密钥不得进入模型上下文、Tool 参数、Pi 消息/Session、项目文件、Artifact 或日志。
 
 子 Run 继承不可变的最小 `ContextSnapshot` 和收窄后的 Capability，必须声明 `parentRunId`，并受模型、Token、费用、时间、深度、并发和 Tool 范围限制。运行时不能提升权限、共享可变内存或传递数据库连接。
 

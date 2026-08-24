@@ -37,6 +37,8 @@ ToolCall 必须映射为 Query、Proposal、Command 或 Job；ExecutorCall 只�
 
 身份、权限和可信工作区信息由 Main/Kernel 注入，不接受 Renderer 自我声明。
 
+凭据配置必须使用 Provider 专用的具名 IPC。Renderer 只能单向提交当前输入并读取 `configured/secureStorageAvailable` 等脱敏状态；禁止通用 Secret IPC、读取已保存密钥、任意 Provider URL/Header 或把凭据转发到 Kernel。
+
 Agent/插件信封还必须携带短期 Capability 标识和 Run/Session 关联；Worker 报告携带 Attempt ID、Lease fencing token 和外部执行引用。
 
 ## 4. 校验与序列化

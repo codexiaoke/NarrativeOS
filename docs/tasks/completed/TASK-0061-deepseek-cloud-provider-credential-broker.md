@@ -1,6 +1,6 @@
 # TASK-0061 DeepSeek Cloud Provider 与 Credential Broker
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -65,15 +65,15 @@
 
 ## 7. Acceptance criteria
 
-- [ ] 全局设置页可保存、替换和删除 DeepSeek Key，并只显示“已配置/未配置”；刷新与重启后状态可恢复但 Key 不回显；
-- [ ] OS 安全存储不可用或不安全时拒绝保存/解析，密钥文件是固定位置的密文且最小权限；
-- [ ] Story Agent 可选择 DeepSeek，固定官方 Base URL，并在未配置凭据或未勾选本次数据出境确认时阻止启动；
-- [ ] Kernel Run 只保存 `providerKind/modelId/credentialRef/dataOutboundApproved` 与既有 Prompt/Context 血缘，不保存 Key；
-- [ ] Main 只为匹配 DeepSeek 固定 Policy 的单次 Agent execute 解析 CredentialRef，错误和日志不含 Key；
-- [ ] Agent Host 使用真实 Pi Agent Core + DeepSeek OpenAI-compatible Tool Calling 路径，凭据只作为 Provider 调用选项，不进入消息或 Tool；
-- [ ] 本机 loopback Provider 继续工作，旧 Run/Project migration 后保持可读；
-- [ ] DeepSeek 生成结果仍只能成为 StoryCoreCandidate，拒绝/取消/失败不改正式故事，采用仍显式创建新版本；
-- [ ] 契约、安全、迁移、Kernel、Main、Preload、React、全仓测试、package 与打包 smoke 通过；真实 DeepSeek 冒烟仅在用户本机已配置 Key 时由用户主动触发，不在自动测试中消费额度。
+- [x] 全局设置页可保存、替换和删除 DeepSeek Key，并只显示“已配置/未配置”；刷新与重启后状态可恢复但 Key 不回显；
+- [x] OS 安全存储不可用或不安全时拒绝保存/解析，密钥文件是固定位置的密文且最小权限；
+- [x] Story Agent 可选择 DeepSeek，固定官方 Base URL，并在未配置凭据或未勾选本次数据出境确认时阻止启动；
+- [x] Kernel Run 只保存 `providerKind/modelId/credentialRef/dataOutboundApproved` 与既有 Prompt/Context 血缘，不保存 Key；
+- [x] Main 只为匹配 DeepSeek 固定 Policy 的单次 Agent execute 解析 CredentialRef，错误和日志不含 Key；
+- [x] Agent Host 使用真实 Pi Agent Core + DeepSeek OpenAI-compatible Tool Calling 路径，凭据只作为 Provider 调用选项，不进入消息或 Tool；
+- [x] 本机 loopback Provider 继续工作，旧 Run/Project migration 后保持可读；
+- [x] DeepSeek 生成结果仍只能成为 StoryCoreCandidate，拒绝/取消/失败不改正式故事，采用仍显式创建新版本；
+- [x] 契约、安全、迁移、Kernel、Main、Preload、React、全仓测试、package 与打包 smoke 通过；真实 DeepSeek 冒烟仅在用户本机已配置 Key 时由用户主动触发，不在自动测试中消费额度。
 
 ## 8. Allowed changes
 
@@ -109,9 +109,9 @@
 
 ## 12. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 验证结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：待完成；
-- Commit：待完成。
+- 修改摘要：新增 Protocol v21 AI Provider/Credential 与内部运行时契约、Main `safeStorage` Credential Broker 和固定 DeepSeek 解析路由、Agent Host Provider Policy/Pi Adapter、Project migration `0025`、全局 AI Provider 设置页，以及 Story Architect 的 Provider 选择与逐次数据出站确认；
+- 验收映射：契约与 Main/Preload 测试证明密钥单向提交且响应不含明文；Broker 测试覆盖密文、权限、重启、替换、删除、不安全存储和符号链接；三层 Provider Policy 与 Kernel SQLite 测试覆盖固定 URL/Ref、隐私门禁、provenance、旧 Run 映射和 Candidate/Adoption；React 测试覆盖设置管理和逐次确认；
+- 验证结果：tracked Prettier 通过；`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 通过（70 files / 268 tests）；`pnpm package` 通过；`pnpm smoke` 通过并报告 Protocol v21、Kernel/Agent Host 启停、完整项目到 Storyboard Release 流程与重启恢复；
+- 未执行验证和原因：未向真实 DeepSeek 发起计费请求，因为自动测试不得读取用户凭据或消费额度；真实 Pi Core + OpenAI-compatible DeepSeek 请求形状、Bearer 注入和结构化 Tool Loop 已由注入 Fake Fetch 覆盖；
+- 已知限制：仅支持一个本机 DeepSeek Credential Profile；不含余额/价格、自动模型发现、其他云 Provider、图谱/剧情 ProposalTool、子智能体或流式 Token UI；`local-only` 项目明确禁止 DeepSeek；
+- Commit：`52a672c feat(agent): add secure deepseek cloud provider`；文档完成提交见本任务历史。

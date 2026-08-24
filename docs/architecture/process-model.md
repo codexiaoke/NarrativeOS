@@ -103,8 +103,8 @@ ComfyUI/Provider 镜头执行在提交前额外锁定 `CapabilityRequirementVers
 
 1. Kernel 根据 Rights/Policy、费用、数据分类和用户审批选择 Provider Capability；
 2. 数据库只提供 `CredentialRef`；
-3. Main Credential Broker 从 OS Keychain 解析，限制到已批准 Adapter/调用；
-4. 受信任 Adapter 发起调用，日志和错误先脱敏；
+3. Main Credential Broker 从 OS-backed 安全存储解析，限制到已批准 Adapter/调用；固定位置可保存由系统密钥保护的密文，不允许明文降级；
+4. 受信任 Adapter 在单次调用期间接收凭据并发起请求，凭据不进入消息、Tool、持久化、日志或错误；
 5. Kernel 保存 Provider/模型/能力版本、费用和外部 ID，不保存密钥；
 6. 数据出境范围、模型或费用越过审批快照时重新请求审批。
 
