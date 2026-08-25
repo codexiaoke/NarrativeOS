@@ -445,11 +445,50 @@ describe('StoryWorkspace', () => {
         status: 'pending',
         targetCanonScopeId: overview.targetCanon.canonScopeId,
       },
+      messages: [
+        {
+          candidateId: null,
+          content: '我想写一个都市悬疑故事。',
+          createdAt,
+          messageId: id(59),
+          role: 'user',
+          runId: id(57),
+        },
+        {
+          candidateId: id(58),
+          content: '这个方向适合都市爱情悬疑。我还想确认主角是否始终处于当代都市。',
+          createdAt,
+          messageId: id(60),
+          role: 'assistant',
+          runId: id(57),
+        },
+      ],
     };
     bridge.getCreativeBriefAgentWorkspace.mockResolvedValue(candidateWorkspace);
-    bridge.rejectCreativeBriefAgentCandidate.mockResolvedValue({
+    const rejectedWorkspace = {
       ...candidateWorkspace,
       latestCandidate: { ...candidateWorkspace.latestCandidate, status: 'rejected' as const },
+    };
+    bridge.rejectCreativeBriefAgentCandidate.mockResolvedValue(rejectedWorkspace);
+    bridge.startCreativeBriefAgentRun.mockResolvedValue({
+      ...rejectedWorkspace,
+      activeRun: {
+        ...candidateWorkspace.activeRun,
+        completedAt: null,
+        runId: id(61),
+        status: 'prepared' as const,
+      },
+      messages: [
+        ...candidateWorkspace.messages,
+        {
+          candidateId: null,
+          content: '主角始终在当代都市。',
+          createdAt,
+          messageId: id(62),
+          role: 'user' as const,
+          runId: id(61),
+        },
+      ],
     });
     render(<StoryWorkspace projectId={projectId} />);
 
@@ -461,14 +500,32 @@ describe('StoryWorkspace', () => {
     expect(screen.queryByRole('tablist', { name: '故事视图' })).toBeNull();
     expect(screen.queryByPlaceholderText('搜索当前阶段')).toBeNull();
     const assistant = screen.getByRole('complementary', { name: '故事创作辅助' });
-    expect(within(assistant).getByText('Brief Analyst')).toBeTruthy();
-    expect(within(assistant).queryByText('都市爱情悬疑候选')).toBeNull();
+    expect(within(assistant).queryByText('Brief Analyst')).toBeNull();
+    expect(within(assistant).queryByText('AI Provider')).toBeNull();
+    expect(within(assistant).getByText('我想写一个都市悬疑故事。')).toBeTruthy();
+    expect(within(assistant).getByText(/这个方向适合都市爱情悬疑/u)).toBeTruthy();
+    expect(within(assistant).getByLabelText('给 AI 发送消息')).toBeTruthy();
+    expect(within(assistant).getByRole('button', { name: '发送消息' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '采用并创建正式版本' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '拒绝候选' })).toBeTruthy();
-    expect(within(assistant).getByText(/等待评审/u)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '拒绝候选' }));
-    expect(await within(assistant).findByText(/候选已拒绝/u)).toBeTruthy();
+    await waitFor(() => expect(bridge.rejectCreativeBriefAgentCandidate).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('button', { name: '采用并创建正式版本' })).toBeNull();
+
+    fireEvent.change(within(assistant).getByLabelText('给 AI 发送消息'), {
+      target: { value: '主角始终在当代都市。' },
+    });
+    fireEvent.click(within(assistant).getByRole('button', { name: '发送消息' }));
+    await waitFor(() => expect(bridge.startCreativeBriefAgentRun).toHaveBeenCalledOnce());
+    expect(bridge.startCreativeBriefAgentRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        instruction: '主角始终在当代都市。',
+        provider: expect.objectContaining({ providerId: 'loopback_openai' }),
+      }),
+    );
+    expect(await within(assistant).findByText('主角始终在当代都市。')).toBeTruthy();
+    expect(within(assistant).getByRole('button', { name: '停止生成' })).toBeTruthy();
   });
 
   it('keeps the complete shell visible and initializes a new story baseline', async () => {
@@ -830,6 +887,7 @@ function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfig
   const emptyBriefWorkspace: CreativeBriefAgentWorkspace = {
     activeRun: null,
     latestCandidate: null,
+    messages: [],
   };
   const getCreativeBriefAgentWorkspace = vi.fn().mockResolvedValue(emptyBriefWorkspace);
   const startCreativeBriefAgentRun = vi.fn();

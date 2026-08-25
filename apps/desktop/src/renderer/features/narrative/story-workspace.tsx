@@ -105,6 +105,7 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
   const [briefAgentWorkspace, setBriefAgentWorkspace] = useState<CreativeBriefAgentWorkspace>({
     activeRun: null,
     latestCandidate: null,
+    messages: [],
   });
   const [briefSection, setBriefSection] = useState<CreativeBriefSection>('classification');
   const [briefReviewBusy, setBriefReviewBusy] = useState(false);
