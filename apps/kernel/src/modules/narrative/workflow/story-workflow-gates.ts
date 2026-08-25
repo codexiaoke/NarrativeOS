@@ -23,15 +23,24 @@ export function composeStoryWorkflow(
     const requirements = requirementsFor(definition.stageId, state, index);
     const completion = state.completions.get(definition.stageId) ?? null;
     const output = outputFor(definition.stageId, state.facts);
+    const missingHardRequirements = requirements.filter(
+      (requirement) => requirement.kind === 'hard' && !requirement.satisfied,
+    );
+    const hasBlockingRequirement =
+      completion === null
+        ? missingHardRequirements.length > 0
+        : missingHardRequirements.some(
+            (requirement) => !requirement.requirementId.endsWith('.previous'),
+          );
     const ownOutputChanged =
       completion !== null && completion.output.fingerprint !== output.fingerprint;
     const isStale = completion !== null && (ownOutputChanged || upstreamIsStale);
-    const readiness = isStale
-      ? 'stale'
-      : completion !== null
-        ? 'complete'
-        : requirements.some((requirement) => requirement.kind === 'hard' && !requirement.satisfied)
-          ? 'blocked'
+    const readiness = hasBlockingRequirement
+      ? 'blocked'
+      : isStale
+        ? 'stale'
+        : completion !== null
+          ? 'complete'
           : 'ready';
     const stage = {
       completion,
@@ -47,7 +56,7 @@ export function composeStoryWorkflow(
           : '前置阶段已过期，该阶段需要沿依赖链重新确认。'
         : null,
     } as const;
-    if (isStale) upstreamIsStale = true;
+    if (isStale || hasBlockingRequirement) upstreamIsStale = true;
     return stage;
   });
   const completed = stages.filter(({ readiness }) => readiness === 'complete').length;

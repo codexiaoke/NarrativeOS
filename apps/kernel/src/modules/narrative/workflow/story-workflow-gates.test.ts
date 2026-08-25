@@ -4,7 +4,7 @@ import type { StoryWorkflowStageCompletion, StoryWorkflowStageId } from '@narrat
 import { describe, expect, it } from 'vitest';
 
 import type { StoryWorkflowStoredState } from './sqlite-story-workflow-repository';
-import { composeStoryWorkflow, outputFor } from './story-workflow-gates';
+import { assertStageCanComplete, composeStoryWorkflow, outputFor } from './story-workflow-gates';
 
 const projectId = randomUUID();
 
@@ -111,6 +111,19 @@ describe('story workflow gates', () => {
       facts: { ...state.facts, targetClassificationVersionId: 'classification-v2' },
     });
     expect(changed.stages.every(({ readiness }) => readiness === 'stale')).toBe(true);
+  });
+
+  it('blocks a historical completion when a newly required hard gate is missing', () => {
+    const state = completeState();
+    const workflow = composeStoryWorkflow(projectId, {
+      ...state,
+      facts: { ...state.facts, targetClassificationVersionId: null },
+      run: state.run === null ? null : { ...state.run, activeStageId: 'creative_brief' },
+    });
+
+    expect(workflow.stages[0]?.readiness).toBe('blocked');
+    expect(workflow.stages.slice(1).every(({ readiness }) => readiness === 'stale')).toBe(true);
+    expect(() => assertStageCanComplete(workflow, 'creative_brief')).toThrow('确认目标故事分类');
   });
 
   it('blocks validation and handoff until their immutable artifacts match current inputs', () => {
