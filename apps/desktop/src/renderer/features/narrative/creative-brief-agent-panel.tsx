@@ -8,6 +8,7 @@ import {
   resolveGlobalTextModel,
   useGlobalTextModel,
 } from './global-text-model';
+import { hasPendingResearchTasks } from './creative-setting-workbench-model';
 
 interface CreativeBriefAgentPanelProps {
   readonly cloudAllowed: boolean;
@@ -27,10 +28,10 @@ export function CreativeBriefAgentPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const messageEndRef = useRef<HTMLDivElement>(null);
+  const agentRunning = ['prepared', 'running'].includes(workspace.activeRun?.status ?? '');
+  const researchRunning = hasPendingResearchTasks(workspace.researchDossier?.tasks ?? []);
 
   useEffect(() => {
-    const agentRunning = ['prepared', 'running'].includes(workspace.activeRun?.status ?? '');
-    const researchRunning = ['queued', 'running'].includes(workspace.researchDossier?.status ?? '');
     if (!agentRunning && !researchRunning) return;
     const timer = window.setInterval(() => {
       void window.narrativeOS.narrative
@@ -39,12 +40,7 @@ export function CreativeBriefAgentPanel({
         .catch(() => setError('AI 状态刷新失败，请稍后重试。'));
     }, 1_000);
     return () => window.clearInterval(timer);
-  }, [
-    onWorkspaceChange,
-    projectId,
-    workspace.activeRun?.status,
-    workspace.researchDossier?.status,
-  ]);
+  }, [agentRunning, onWorkspaceChange, projectId, researchRunning]);
 
   useEffect(() => {
     if (typeof messageEndRef.current?.scrollIntoView === 'function') {
@@ -101,7 +97,7 @@ export function CreativeBriefAgentPanel({
     event.currentTarget.form?.requestSubmit();
   }
 
-  const running = ['prepared', 'running'].includes(workspace.activeRun?.status ?? '');
+  const running = agentRunning;
   const messages = workspace.messages ?? [];
   return (
     <div className="creative-brief-chat">

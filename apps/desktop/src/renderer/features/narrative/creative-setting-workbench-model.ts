@@ -12,6 +12,14 @@ export function creativeSettingSectionLabel(section: CreativeSettingSection): st
   return labels[section];
 }
 
+export function hasPendingResearchTasks(
+  tasks: readonly {
+    readonly status: 'needs_attention' | 'queued' | 'running' | 'succeeded';
+  }[],
+): boolean {
+  return tasks.some(({ status }) => status === 'queued' || status === 'running');
+}
+
 export function targetClassificationVersionLabel(
   snapshot: CreativeClassificationSnapshot | null,
 ): string {
