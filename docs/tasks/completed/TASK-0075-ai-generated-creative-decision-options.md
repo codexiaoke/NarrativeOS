@@ -1,6 +1,6 @@
 # TASK-0075 AI-generated creative decision options
 
-状态：In Progress
+状态：Done
 
 ## 1. Goal
 
@@ -60,14 +60,14 @@ TASK-0074 已把 `openQuestions` 投影为可追踪的创作决策历史，但 C
 
 ## 7. Acceptance criteria
 
-- [ ] Given 用户首次描述作品，When DeepSeek 生成 Candidate，Then 每个高影响创作决策默认包含 2–4 个真实互斥方案、一个有效推荐项、推荐理由和方案影响；
-- [ ] Given 模型返回重复 optionId、少于两个方案或无效推荐 ID，Then 输出契约拒绝该 Candidate；
-- [ ] Given 旧候选没有结构化决策字段，Then 项目仍能加载，旧问题以兼容待澄清状态呈现；
-- [ ] Given 用户点击某个方案，Then 系统调用同一 Creative Brief Agent Run，并在指令中锁定决策问题、所选方案与影响，不直接采用或写正式事实；
-- [ ] Given Agent 成功处理选择，Then 新完整 Candidate 成为最新草稿，原决策显示已解决并关联新版本；
-- [ ] Given 项目已有多个大型候选版本，When 用户选择方案继续生成，Then Context Compiler 保持预算内，并且只在明确引用版本时携带该历史全文；
-- [ ] Given Agent 正在生成或全局模型不可用，Then 选项不可重复提交并显示可理解错误；
-- [ ] Contract、Kernel、Renderer、typecheck、lint、package、smoke 与真实 DeepSeek 端到端验证通过。
+- [x] Given 用户首次描述作品，When DeepSeek 生成 Candidate，Then 每个高影响创作决策默认包含 2–4 个真实互斥方案、一个有效推荐项、推荐理由和方案影响；
+- [x] Given 模型返回重复 optionId、少于两个方案或无效推荐 ID，Then 输出契约拒绝该 Candidate；
+- [x] Given 旧候选没有结构化决策字段，Then 项目仍能加载，旧问题以兼容待澄清状态呈现；
+- [x] Given 用户点击某个方案，Then 系统调用同一 Creative Brief Agent Run，并在指令中锁定决策问题、所选方案与影响，不直接采用或写正式事实；
+- [x] Given Agent 成功处理选择，Then 新完整 Candidate 成为最新草稿，原决策显示已解决并关联新版本；
+- [x] Given 项目已有多个大型候选版本，When 用户选择方案继续生成，Then Context Compiler 保持预算内，并且只在明确引用版本时携带该历史全文；
+- [x] Given Agent 正在生成或全局模型不可用，Then 选项不可重复提交并显示可理解错误；
+- [x] Contract、Kernel、Renderer、typecheck、lint、package、smoke 与真实 DeepSeek 端到端验证通过。
 
 ## 8. Allowed changes
 
@@ -98,3 +98,10 @@ TASK-0074 已把 `openQuestions` 投影为可追踪的创作决策历史，但 C
 ## 12. Open questions
 
 None。
+
+## 13. Completion evidence
+
+- 实现提交：`a9776ca`、`39236bc`、`eb2c8eb`、`3a3658f`、`538a341`、`421adde`；任务设计提交：`c6a8c89`。
+- 自动验证：`pnpm test` 通过 93 个测试文件、373 个测试；`pnpm typecheck`、`pnpm lint`、`pnpm package`、`pnpm smoke` 均通过，Smoke Protocol 为 27。
+- 真实模型验证：使用全局配置的 DeepSeek `deepseek-chat` 完成 Run `redacted-reference-2`，生成 Candidate `redacted-reference-1`。
+- 真实交互验证：桌面端默认给出“父亲失踪（遇难）的真相应在故事中点揭示，还是在结尾揭示？”的三个互斥方案；点击推荐方案“中点揭示（转向‘如何作证’）”后，新完整候选明确把中点设为真相揭示，并把后半段改为集体作证主轴。决策投影显示“已解决”，Candidate 保持待确认，未自动采用或写入正式 Story Bible。
