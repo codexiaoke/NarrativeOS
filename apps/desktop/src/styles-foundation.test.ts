@@ -20,8 +20,13 @@ describe('Renderer style foundations', () => {
     expect([...usages].filter((token) => !definitions.has(token))).toEqual([]);
   });
 
-  it('prefers the operating system font stack', () => {
-    expect(tokens).toMatch(/--nos-font-family-sans:\s*system-ui,/u);
+  it('uses the native cross-platform font stacks', () => {
+    expect(tokens).toMatch(
+      /--nos-font-family-sans:\s*-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',\s*'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;/u,
+    );
+    expect(tokens).toMatch(
+      /--nos-font-family-mono:\s*'SF Mono', 'JetBrains Mono', 'Fira Code', Consolas, 'Liberation Mono', Menlo, Courier,\s*'PingFang SC', 'Microsoft YaHei';/u,
+    );
     expect(tokens).not.toMatch(/--nos-font-family-sans:[^;]*Inter/u);
   });
 
@@ -30,5 +35,16 @@ describe('Renderer style foundations', () => {
 
     expect(rule).not.toBe('');
     expect(rule).not.toMatch(/\b(?:background|border|border-radius|box-shadow|overflow)\s*:/u);
+  });
+
+  it('keeps creative setting headings within compact workbench sizes', () => {
+    const documentHeading =
+      styles.match(/\.creative-setting-document__header h2\s*\{([^}]*)\}/u)?.[1] ?? '';
+    const summaryHeading =
+      styles.match(/\.creative-setting-summary h3,[^{]*\{([^}]*)\}/u)?.[1] ?? '';
+
+    expect(documentHeading).toContain('font-size: var(--nos-font-size-14)');
+    expect(documentHeading).toContain('font-weight: var(--nos-font-weight-medium)');
+    expect(summaryHeading).toContain('font-size: var(--nos-font-size-12)');
   });
 });

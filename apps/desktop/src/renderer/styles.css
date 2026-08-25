@@ -4433,8 +4433,9 @@ dd {
 
 .creative-brief-section-heading h2 {
   color: var(--nos-sys-color-text-primary);
-  font-size: var(--nos-font-size-16);
+  font-size: var(--nos-font-size-14);
   font-weight: var(--nos-font-weight-medium);
+  line-height: var(--nos-line-height-body);
 }
 
 .creative-brief-section-heading p {
@@ -4622,17 +4623,17 @@ dd {
 .creative-setting-document__header h2 {
   margin: 0;
   color: var(--nos-sys-color-text-primary);
-  font-size: var(--nos-font-size-16);
+  font-size: var(--nos-font-size-14);
   font-weight: var(--nos-font-weight-medium);
-  line-height: var(--nos-line-height-heading);
+  line-height: var(--nos-line-height-body);
 }
 
 .creative-setting-candidate-diff h2 {
   margin: 0;
   color: var(--nos-sys-color-text-primary);
-  font-size: var(--nos-font-size-14);
+  font-size: var(--nos-font-size-13);
   font-weight: var(--nos-font-weight-medium);
-  line-height: var(--nos-line-height-heading);
+  line-height: var(--nos-line-height-body);
 }
 
 .creative-setting-document__header p,
@@ -4801,7 +4802,7 @@ dd {
 .creative-setting-boundary-grid h3 {
   margin: 0;
   color: var(--nos-sys-color-text-primary);
-  font-size: var(--nos-font-size-13);
+  font-size: var(--nos-font-size-12);
   font-weight: var(--nos-font-weight-medium);
   line-height: var(--nos-line-height-body);
 }

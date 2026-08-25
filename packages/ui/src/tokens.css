@@ -76,9 +76,11 @@
 
   /* Typography */
   --nos-font-family-sans:
-    system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei',
-    sans-serif;
-  --nos-font-family-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --nos-font-family-mono:
+    'SF Mono', 'JetBrains Mono', 'Fira Code', Consolas, 'Liberation Mono', Menlo, Courier,
+    'PingFang SC', 'Microsoft YaHei';
   --nos-font-size-9: 0.5625rem;
   --nos-font-size-10: 0.625rem;
   --nos-font-size-11: 0.6875rem;
