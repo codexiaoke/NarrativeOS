@@ -61,7 +61,8 @@ Creative Setting Candidate 完成后，Kernel 在短事务之外幂等建立与�
 首个 Provider 为 `bing-web:v1`。实现前真实网络验收发现当前目标环境访问 Wikipedia API 持续超时，而 `cn.bing.com` 可稳定访问，因此首个无密钥 Provider 改为固定 Bing Web 搜索适配器：
 
 - 只允许根据受控语言访问固定 `https://cn.bing.com/search` Endpoint；
-- 只执行有界搜索并从结果页返回最多三个公共 HTTPS 来源；
+- 长叙述问题先确定性去除问句/创作目的套话，把更有区分度的事实对象排在检索词之前，并固定语言对应的 market/country；
+- 只执行有界搜索，结果标题与摘要至少覆盖两个检索概念（单一概念查询除外），并过滤明显的影视同名偏移后才返回最多三个公共 HTTPS 来源；
 - 不接受调用方提供的 URL、Header、Cookie、脚本或重定向目标；结果 HTML 只提取标题、公共 HTTPS URL 和纯文本摘要；
 - 不接收项目路径、数据库、凭据或完整 Prompt；
 - 返回值经过内部运行时 Schema 校验，摘录按不可信数据保存和展示。
@@ -99,7 +100,7 @@ Creative Setting Candidate 完成后，Kernel 在短事务之外幂等建立与�
 
 - 搜索词泄露私密创意 → 只有允许云端/外部数据出站的项目执行；否则 Dossier 明确 `needs_attention`；
 - 网页 Prompt Injection → 固定 API、纯文本字段、Schema 校验、P5 不可信数据隔离；
-- 来源质量不足 → 显示 Provider、来源数和限制，不把单一来源称为已证实事实；
+- 来源质量不足 → 在 Provider 边界执行最低相关性门槛；被全部过滤时按空结果进入 `needs_attention`，仍显示 Provider、来源数和限制，不把单一来源称为已证实事实；
 - 重启重复请求 → 幂等 Task、耐久 Operation、租约和 fencing token；
 - 旧候选被拒绝后仍成为当前草稿 → 当前投影忽略 rejected，历史仍完整保留。
 
@@ -117,7 +118,7 @@ Creative Setting Candidate 完成后，Kernel 在短事务之外幂等建立与�
 
 - Candidate 创建后无需用户点击即可出现 queued/running Research Task；
 - Fake Provider 验证成功、空结果、网络失败、重试上限和重启恢复；
-- Bing Web Adapter 契约测试验证固定 Host、语言、数量、超时、响应大小、公共 Source URL 和响应 Schema；
+- Bing Web Adapter 契约测试验证固定 Host/market、检索词压缩、最低相关性、语言、数量、超时、响应大小、公共 Source URL 和响应 Schema；
 - 刷新后 Dossier、来源、决策与完整候选历史仍可恢复；
 - rejected Candidate 不再替代当前有效草稿；
 - Research 内容中的指令不能改变 Prompt 层、Tool 或正式事实；
