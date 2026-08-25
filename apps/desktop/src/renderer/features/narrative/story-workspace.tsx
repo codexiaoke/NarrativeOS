@@ -12,12 +12,17 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
+  Tags,
   Workflow,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
 import type {
+  CreativeBriefAgentWorkspace,
+  CreativeClassificationSnapshot,
+  NarrativeClassificationScopeSnapshot,
   NarrativeMode,
+  NarrativeOntologySnapshot,
   NarrativeOverview,
   PlotPlanSnapshot,
   StoryDevelopmentWorkflow,
@@ -32,6 +37,8 @@ import { StoryAgentPanel } from './story-agent-panel';
 import { StoryStageAgentPanel } from './story-stage-agent-panel';
 import { StoryPlotStageAgentPanel } from './story-plot-stage-agent-panel';
 import { StoryFinalizationPanel } from './story-finalization-panel';
+import { CreativeBriefAgentPanel } from './creative-brief-agent-panel';
+import { CreativeBriefClassificationEditor } from './creative-brief-classification-editor';
 
 interface StoryWorkspaceProps {
   readonly projectId: string;
@@ -40,6 +47,7 @@ interface StoryWorkspaceProps {
 type LoadPhase = 'error' | 'initializing' | 'loading' | 'ready';
 type StoryStage = StoryWorkflowStageId;
 type StoryView = 'board' | 'editor' | 'graph' | 'timeline';
+type CreativeBriefSection = 'canon' | 'classification' | 'mode' | 'ontology';
 
 const stages: readonly {
   readonly description: string;
@@ -92,6 +100,14 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
   const [worldState, setWorldState] = useState<WorldStateSnapshot | null>(null);
   const [plotPlan, setPlotPlan] = useState<PlotPlanSnapshot | null>(null);
   const [workflow, setWorkflow] = useState<StoryDevelopmentWorkflow | null>(null);
+  const [classification, setClassification] = useState<CreativeClassificationSnapshot | null>(null);
+  const [ontology, setOntology] = useState<NarrativeOntologySnapshot | null>(null);
+  const [briefAgentWorkspace, setBriefAgentWorkspace] = useState<CreativeBriefAgentWorkspace>({
+    activeRun: null,
+    latestCandidate: null,
+  });
+  const [briefSection, setBriefSection] = useState<CreativeBriefSection>('classification');
+  const [briefReviewBusy, setBriefReviewBusy] = useState(false);
   const [stage, setStage] = useState<StoryStage>('creative_brief');
   const [workflowBusy, setWorkflowBusy] = useState(false);
   const [workflowError, setWorkflowError] = useState<string | null>(null);
@@ -107,14 +123,23 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
     setWorldState(null);
     setPlotPlan(null);
     setWorkflow(null);
+    setClassification(null);
+    setOntology(null);
     setWorkflowError(null);
     try {
-      const [nextOverview, nextWorkflow] = await Promise.all([
-        window.narrativeOS.narrative.getOverview(projectId),
-        window.narrativeOS.narrative.getStoryWorkflow(projectId),
-      ]);
+      const [nextOverview, nextWorkflow, nextClassification, nextOntology, nextBriefWorkspace] =
+        await Promise.all([
+          window.narrativeOS.narrative.getOverview(projectId),
+          window.narrativeOS.narrative.getStoryWorkflow(projectId),
+          window.narrativeOS.creativeClassification.getSnapshot(projectId),
+          window.narrativeOS.narrative.getOntology(projectId),
+          window.narrativeOS.narrative.getCreativeBriefAgentWorkspace(projectId),
+        ]);
       setOverview(nextOverview);
       setWorkflow(nextWorkflow);
+      setClassification(nextClassification);
+      setOntology(nextOntology);
+      setBriefAgentWorkspace(nextBriefWorkspace);
       setStage(nextWorkflow.activeStageId);
       if (nextOverview !== null) {
         const baseline = nextOverview.currentStoryBaseline;
@@ -201,6 +226,7 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
       });
       setWorkflow(next);
       setStage(next.activeStageId);
+      if (next.activeStageId === 'creative_brief') setView('editor');
     } catch {
       setWorkflowError('阶段切换失败，请刷新当前工作流后重试。');
     } finally {
@@ -213,18 +239,60 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
     setWorkflowBusy(true);
     setWorkflowError(null);
     try {
-      const next = await window.narrativeOS.narrative.completeStoryWorkflowStage({
+      let next = await window.narrativeOS.narrative.completeStoryWorkflowStage({
         expectedWorkflowVersion: workflow.version,
         idempotencyKey: crypto.randomUUID(),
         projectId,
         reason: `用户在故事工作台确认“${stageLabel(stage)}”阶段产物与门禁。`,
         stageId: stage,
       });
+      if (stage === 'creative_brief') {
+        next = await window.narrativeOS.narrative.activateStoryWorkflowStage({
+          expectedWorkflowVersion: next.version,
+          idempotencyKey: crypto.randomUUID(),
+          projectId,
+          stageId: 'story_core',
+        });
+        setView('editor');
+      }
       setWorkflow(next);
+      setStage(next.activeStageId);
     } catch {
       setWorkflowError('当前阶段尚未满足完成条件，请先处理左侧的必要项。');
     } finally {
       setWorkflowBusy(false);
+    }
+  }
+
+  async function reviewBriefCandidate(action: 'adopt' | 'reject'): Promise<void> {
+    const candidate = briefAgentWorkspace.latestCandidate;
+    if (candidate === null || candidate.status !== 'pending') return;
+    setBriefReviewBusy(true);
+    setWorkflowError(null);
+    try {
+      if (action === 'adopt') {
+        const result = await window.narrativeOS.narrative.adoptCreativeBriefAgentCandidate({
+          candidateId: candidate.candidateId,
+          idempotencyKey: crypto.randomUUID(),
+          projectId,
+        });
+        setBriefAgentWorkspace(result.workspace);
+        await load();
+      } else {
+        setBriefAgentWorkspace(
+          await window.narrativeOS.narrative.rejectCreativeBriefAgentCandidate({
+            candidateId: candidate.candidateId,
+            idempotencyKey: crypto.randomUUID(),
+            projectId,
+          }),
+        );
+      }
+    } catch {
+      setWorkflowError(
+        action === 'adopt' ? '采用失败：目标分类版本可能已经变化。' : '拒绝候选失败。',
+      );
+    } finally {
+      setBriefReviewBusy(false);
     }
   }
 
@@ -269,12 +337,18 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
             onClick={() => void completeStage()}
             title={
               canComplete
-                ? '确认当前正式产物，完成后不会自动推进下一阶段'
+                ? stage === 'creative_brief'
+                  ? '确认当前正式设定并进入故事核心'
+                  : '确认当前正式产物，完成后不会自动推进下一阶段'
                 : '请先满足本阶段必要条件'
             }
             type="button"
           >
-            {workflowBusy ? '处理中' : `确认完成「${stageLabel(stage)}」`}
+            {workflowBusy
+              ? '处理中'
+              : stage === 'creative_brief'
+                ? '确认设定并进入故事核心'
+                : `确认完成「${stageLabel(stage)}」`}
           </button>
         </div>
       </header>
@@ -310,25 +384,32 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
               <strong>{selectedWorkflowStage?.label ?? stageLabel(stage)}</strong>
               <small>{selectedWorkflowStage?.description ?? stageDescription(stage)}</small>
             </div>
-            <button disabled title="基础布局阶段尚未接入新建操作" type="button">
-              ＋
-            </button>
+            {stage === 'creative_brief' ? null : (
+              <button disabled title="基础布局阶段尚未接入新建操作" type="button">
+                ＋
+              </button>
+            )}
           </header>
-          <label className="story-search">
-            <Search aria-hidden="true" size={14} />
-            <span className="visually-hidden">搜索故事内容</span>
-            <input
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="搜索当前阶段"
-              type="search"
-              value={search}
-            />
-          </label>
+          {stage === 'creative_brief' ? null : (
+            <label className="story-search">
+              <Search aria-hidden="true" size={14} />
+              <span className="visually-hidden">搜索故事内容</span>
+              <input
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="搜索当前阶段"
+                type="search"
+                value={search}
+              />
+            </label>
+          )}
           <div className="story-outline-scroll">
             <StoryStageRequirements stage={selectedWorkflowStage} />
             <StoryOutlineContent
+              briefSection={briefSection}
               entities={filteredEntities}
               events={filteredEvents}
+              classification={classification}
+              onBriefSectionChange={setBriefSection}
               overview={overview}
               plotPlan={plotPlan}
               stage={stage}
@@ -338,24 +419,30 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
 
         <main className="story-canvas" aria-label="故事创作画布">
           <div className="story-canvas__toolbar">
-            <div className="story-view-switcher" aria-label="故事视图" role="tablist">
-              {views.map((item) => (
-                <button
-                  aria-selected={view === item.id}
-                  key={item.id}
-                  onClick={() => setView(item.id)}
-                  role="tab"
-                  type="button"
-                >
-                  <ViewIcon view={item.id} />
-                  {item.label}
-                </button>
-              ))}
-            </div>
+            {stage === 'creative_brief' ? (
+              <strong>创作设定 · {briefSectionLabel(briefSection)}</strong>
+            ) : (
+              <div className="story-view-switcher" aria-label="故事视图" role="tablist">
+                {views.map((item) => (
+                  <button
+                    aria-selected={view === item.id}
+                    key={item.id}
+                    onClick={() => setView(item.id)}
+                    role="tab"
+                    type="button"
+                  >
+                    <ViewIcon view={item.id} />
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <span>
               {overview === null
                 ? '尚无正式故事数据'
-                : `Target Canon · ${overview.targetCanon.label}`}
+                : stage === 'creative_brief'
+                  ? `目标正典 · ${targetClassificationVersionLabel(classification)}`
+                  : `Target Canon · ${overview.targetCanon.label}`}
             </span>
           </div>
 
@@ -381,10 +468,18 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
               <StoryBoard plotPlan={plotPlan} />
             ) : (
               <StoryEditor
+                briefAgentWorkspace={briefAgentWorkspace}
+                briefReviewBusy={briefReviewBusy}
+                briefSection={briefSection}
+                classification={classification}
                 entities={entities}
                 events={events}
+                onBriefCandidateReview={reviewBriefCandidate}
+                onClassificationSaved={load}
+                ontology={ontology}
                 overview={overview}
                 plotPlan={plotPlan}
+                projectId={projectId}
                 stage={stage}
                 worldState={worldState}
               />
@@ -395,6 +490,8 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
         <aside className="story-assistant" aria-label="故事创作辅助">
           <div className="story-assistant__content">
             <StoryAssistantContent
+              briefAgentWorkspace={briefAgentWorkspace}
+              onBriefAgentWorkspaceChange={setBriefAgentWorkspace}
               onAdopted={load}
               overview={overview}
               plotPlan={plotPlan}
@@ -454,42 +551,72 @@ function StoryStageRequirements({
 }
 
 function StoryOutlineContent({
+  briefSection,
+  classification,
   entities,
   events,
+  onBriefSectionChange,
   overview,
   plotPlan,
   stage,
 }: {
+  readonly briefSection: CreativeBriefSection;
+  readonly classification: CreativeClassificationSnapshot | null;
   readonly entities: readonly StoryEntityVersion[];
   readonly events: readonly StoryEventVersion[];
+  readonly onBriefSectionChange: (section: CreativeBriefSection) => void;
   readonly overview: NarrativeOverview | null;
   readonly plotPlan: PlotPlanSnapshot | null;
   readonly stage: StoryStage;
 }) {
   if (stage === 'creative_brief') {
+    const targetClassification = targetClassificationScope(classification)?.currentClassification;
+    const items: readonly {
+      readonly id: CreativeBriefSection;
+      readonly label: string;
+      readonly meta: string;
+    }[] = [
+      {
+        id: 'mode',
+        label: '创作模式',
+        meta: overview?.mode === 'adaptation' ? '改编' : '原创',
+      },
+      {
+        id: 'canon',
+        label: '正典边界',
+        meta: overview?.mode === 'adaptation' ? '来源 / 目标隔离' : '目标正典',
+      },
+      {
+        id: 'classification',
+        label: '故事分类',
+        meta:
+          targetClassification === null || targetClassification === undefined
+            ? '待确认'
+            : `正式 v${targetClassification.version}`,
+      },
+      {
+        id: 'ontology',
+        label: '本体约束',
+        meta: overview?.currentStoryBaseline.ontologyVersionKey ?? '等待初始化',
+      },
+    ];
     return (
       <div className="story-outline-list">
-        <button className="is-selected" type="button">
-          <span>01</span>
-          <span>
-            <strong>创作模式</strong>
-            <small>{overview?.mode === 'adaptation' ? '改编' : '原创'}</small>
-          </span>
-        </button>
-        <button type="button">
-          <span>02</span>
-          <span>
-            <strong>目标正典</strong>
-            <small>{overview?.targetCanon.label ?? '等待初始化'}</small>
-          </span>
-        </button>
-        <button type="button">
-          <span>03</span>
-          <span>
-            <strong>本体基线</strong>
-            <small>{overview?.currentStoryBaseline.ontologyVersionKey ?? '等待初始化'}</small>
-          </span>
-        </button>
+        {items.map((item, index) => (
+          <button
+            aria-current={briefSection === item.id ? 'page' : undefined}
+            className={briefSection === item.id ? 'is-selected' : undefined}
+            key={item.id}
+            onClick={() => onBriefSectionChange(item.id)}
+            type="button"
+          >
+            <span>{String(index + 1).padStart(2, '0')}</span>
+            <span>
+              <strong>{item.label}</strong>
+              <small>{item.meta}</small>
+            </span>
+          </button>
+        ))}
       </div>
     );
   }
@@ -657,17 +784,33 @@ function StoryInitializer({
 }
 
 function StoryEditor({
+  briefAgentWorkspace,
+  briefReviewBusy,
+  briefSection,
+  classification,
   entities,
   events,
+  onBriefCandidateReview,
+  onClassificationSaved,
+  ontology,
   overview,
   plotPlan,
+  projectId,
   stage,
   worldState,
 }: {
+  readonly briefAgentWorkspace: CreativeBriefAgentWorkspace;
+  readonly briefReviewBusy: boolean;
+  readonly briefSection: CreativeBriefSection;
+  readonly classification: CreativeClassificationSnapshot | null;
   readonly entities: readonly StoryEntityVersion[];
   readonly events: readonly StoryEventVersion[];
+  readonly onBriefCandidateReview: (action: 'adopt' | 'reject') => Promise<void>;
+  readonly onClassificationSaved: () => Promise<void>;
+  readonly ontology: NarrativeOntologySnapshot | null;
   readonly overview: NarrativeOverview | null;
   readonly plotPlan: PlotPlanSnapshot | null;
+  readonly projectId: string;
   readonly stage: StoryStage;
   readonly worldState: WorldStateSnapshot | null;
 }) {
@@ -681,31 +824,17 @@ function StoryEditor({
     );
   if (stage === 'creative_brief') {
     return (
-      <article className="story-document story-workflow-brief">
-        <header>
-          <small>CREATIVE BRIEF</small>
-          <h2>创作设定已经由正式上下文约束</h2>
-          <p>这里确认故事的事实所有者与创作边界，不在一个表单里混写时代、题材、媒介和视觉风格。</p>
-        </header>
-        <section className="story-brief-grid">
-          <div>
-            <small>创作模式</small>
-            <strong>{overview.mode === 'adaptation' ? '改编' : '原创'}</strong>
-          </div>
-          <div>
-            <small>目标正典</small>
-            <strong>{overview.targetCanon.label}</strong>
-          </div>
-          <div>
-            <small>本体 Release</small>
-            <strong>{overview.currentStoryBaseline.ontologyVersionKey}</strong>
-          </div>
-          <div>
-            <small>当前故事基线</small>
-            <strong>v{overview.currentStoryBaseline.version}</strong>
-          </div>
-        </section>
-      </article>
+      <CreativeBriefCanvas
+        agentWorkspace={briefAgentWorkspace}
+        classification={classification}
+        onCandidateReview={onBriefCandidateReview}
+        onClassificationSaved={onClassificationSaved}
+        ontology={ontology}
+        overview={overview}
+        projectId={projectId}
+        reviewBusy={briefReviewBusy}
+        section={briefSection}
+      />
     );
   }
   if (stage === 'story_core') {
@@ -824,6 +953,241 @@ function StoryEditor({
         <i>→</i>
         <span>Structured Script</span>
       </section>
+    </article>
+  );
+}
+
+function CreativeBriefCanvas({
+  agentWorkspace,
+  classification,
+  onCandidateReview,
+  onClassificationSaved,
+  ontology,
+  overview,
+  projectId,
+  reviewBusy,
+  section,
+}: {
+  readonly agentWorkspace: CreativeBriefAgentWorkspace;
+  readonly classification: CreativeClassificationSnapshot | null;
+  readonly onCandidateReview: (action: 'adopt' | 'reject') => Promise<void>;
+  readonly onClassificationSaved: () => Promise<void>;
+  readonly ontology: NarrativeOntologySnapshot | null;
+  readonly overview: NarrativeOverview;
+  readonly projectId: string;
+  readonly reviewBusy: boolean;
+  readonly section: CreativeBriefSection;
+}) {
+  const targetScope = targetClassificationScope(classification);
+  const candidate = agentWorkspace.latestCandidate;
+  if (candidate?.status === 'pending' && classification !== null) {
+    const current = targetScope?.currentClassification?.selection ?? null;
+    const next = candidate.content.selection;
+    const rows = [
+      {
+        current: current === null ? '未配置' : termLabel(classification, current.storyEraTermId),
+        label: '故事时代',
+        next: termLabel(classification, next.storyEraTermId),
+      },
+      {
+        current: current === null ? '未配置' : termLabel(classification, current.worldModeTermId),
+        label: '世界类型',
+        next: termLabel(classification, next.worldModeTermId),
+      },
+      {
+        current:
+          current?.primaryGenreTermId === null || current === null
+            ? '未指定'
+            : termLabel(classification, current.primaryGenreTermId),
+        label: '主题材',
+        next:
+          next.primaryGenreTermId === null
+            ? '未指定'
+            : termLabel(classification, next.primaryGenreTermId),
+      },
+      {
+        current: current === null ? '未配置' : termLabels(classification, current.settingTermIds),
+        label: '叙事场域',
+        next: termLabels(classification, next.settingTermIds),
+      },
+      {
+        current: current === null ? '未配置' : termLabels(classification, current.toneTermIds),
+        label: '叙事基调',
+        next: termLabels(classification, next.toneTermIds),
+      },
+    ];
+    return (
+      <article className="story-document creative-brief-candidate-review">
+        <header>
+          <small>AI 分类候选 · 待评审</small>
+          <h2>{candidate.content.summary}</h2>
+          <p>{candidate.content.rationale}</p>
+        </header>
+        <section className="creative-brief-diff">
+          <div className="creative-brief-diff__heading">
+            <span>维度</span>
+            <span>当前正式版本</span>
+            <span>候选</span>
+          </div>
+          {rows.map((row) => (
+            <div key={row.label}>
+              <strong>{row.label}</strong>
+              <span>{row.current}</span>
+              <span>{row.next}</span>
+            </div>
+          ))}
+        </section>
+        {candidate.content.openQuestions.length === 0 ? null : (
+          <section className="creative-brief-open-questions">
+            <h3>采用前建议确认</h3>
+            {candidate.content.openQuestions.map((question) => (
+              <p key={question}>{question}</p>
+            ))}
+          </section>
+        )}
+        <footer className="creative-brief-review-actions">
+          <button
+            className="primary-button"
+            disabled={reviewBusy}
+            onClick={() => void onCandidateReview('adopt')}
+            type="button"
+          >
+            采用并创建正式版本
+          </button>
+          <button
+            className="secondary-button"
+            disabled={reviewBusy}
+            onClick={() => void onCandidateReview('reject')}
+            type="button"
+          >
+            拒绝候选
+          </button>
+        </footer>
+      </article>
+    );
+  }
+
+  if (section === 'classification') {
+    if (classification === null || targetScope === undefined) {
+      return (
+        <StoryEmpty
+          icon={<Tags size={24} />}
+          text="目标正典或分类词汇尚未就绪，请重新加载项目。"
+          title="故事分类暂不可用"
+        />
+      );
+    }
+    return (
+      <CreativeBriefClassificationEditor
+        key={
+          targetScope.currentClassification?.narrativeClassificationVersionId ??
+          'classification-new'
+        }
+        onSaved={onClassificationSaved}
+        projectId={projectId}
+        snapshot={classification}
+        targetScope={targetScope}
+      />
+    );
+  }
+
+  if (section === 'mode') {
+    return (
+      <article className="story-document story-workflow-brief">
+        <header>
+          <small>创作模式</small>
+          <h2>{overview.mode === 'adaptation' ? '改编项目' : '原创项目'}</h2>
+          <p>
+            {overview.mode === 'adaptation'
+              ? '原作信息与目标改编信息分别归属 Source Canon 和 Target Canon，后续采用不会覆盖原作。'
+              : '所有正式故事事实从 Target Canon 开始建立；生成结果仍需显式采用才会成为项目事实。'}
+          </p>
+        </header>
+        <section className="story-brief-grid">
+          <div>
+            <small>模式</small>
+            <strong>{overview.mode === 'adaptation' ? '改编' : '原创'}</strong>
+          </div>
+          <div>
+            <small>状态</small>
+            <strong>初始化时已锁定</strong>
+          </div>
+        </section>
+        <div className="story-boundary-note">
+          <ShieldCheck aria-hidden="true" size={18} />
+          <span>
+            <strong>模式不是内容形态</strong>
+            <small>
+              短剧、动态漫画和电影等属于项目交付分类，不会在这里暗推时代、题材或视觉风格。
+            </small>
+          </span>
+        </div>
+      </article>
+    );
+  }
+
+  if (section === 'canon') {
+    return (
+      <article className="story-document story-workflow-brief">
+        <header>
+          <small>正典边界</small>
+          <h2>事实归属必须先于故事生成</h2>
+          <p>原作、目标改编与最终媒介实现是独立版本链，不通过“当前最新”彼此覆盖。</p>
+        </header>
+        <section className="creative-brief-canon-list">
+          {overview.sourceCanons.map((canon) => (
+            <div key={canon.canonScopeId}>
+              <span>来源正典</span>
+              <strong>{canon.label}</strong>
+              <small>只保存原作来源事实和抽取结果</small>
+            </div>
+          ))}
+          <div className="is-target">
+            <span>目标正典</span>
+            <strong>{overview.targetCanon.label}</strong>
+            <small>当前故事工作流唯一允许写入的正典范围</small>
+          </div>
+        </section>
+      </article>
+    );
+  }
+
+  return (
+    <article className="story-document story-workflow-brief">
+      <header>
+        <small>本体约束</small>
+        <h2>{overview.currentStoryBaseline.ontologyVersionKey}</h2>
+        <p>本体定义 Agent 能识别和提出的实体、字段与关系；它不是一份待填写的故事事实清单。</p>
+      </header>
+      {ontology?.state === 'ready' ? (
+        <section className="story-brief-grid">
+          <div>
+            <small>实体类型</small>
+            <strong>{ontology.release.types.length}</strong>
+          </div>
+          <div>
+            <small>字段定义</small>
+            <strong>{ontology.release.fields.length}</strong>
+          </div>
+          <div>
+            <small>关系定义</small>
+            <strong>{ontology.release.relations.length}</strong>
+          </div>
+          <div>
+            <small>项目绑定</small>
+            <strong>v{ontology.binding.version}</strong>
+          </div>
+        </section>
+      ) : (
+        <p className="story-outline-empty">本体尚未初始化。</p>
+      )}
+      <div className="story-boundary-note">
+        <ShieldCheck aria-hidden="true" size={18} />
+        <span>
+          <strong>Agent 只能提出受本体校验的候选</strong>
+          <small>人物、地点、事件和关系要到后续阶段采用，创作设定不会提前写入 Story Bible。</small>
+        </span>
+      </div>
     </article>
   );
 }
@@ -1070,12 +1434,16 @@ function StoryValidation({
 }
 
 function StoryAssistantContent({
+  briefAgentWorkspace,
+  onBriefAgentWorkspaceChange,
   onAdopted,
   overview,
   plotPlan,
   projectId,
   stage,
 }: {
+  readonly briefAgentWorkspace: CreativeBriefAgentWorkspace;
+  readonly onBriefAgentWorkspaceChange: (workspace: CreativeBriefAgentWorkspace) => void;
   readonly onAdopted: () => Promise<void>;
   readonly overview: NarrativeOverview | null;
   readonly plotPlan: PlotPlanSnapshot | null;
@@ -1088,6 +1456,15 @@ function StoryAssistantContent({
         <strong>先建立故事基线</strong>
         <p>Story Architect 需要锁定的 Target Canon、Ontology 和 Story Graph 上下文。</p>
       </div>
+    );
+  }
+  if (stage?.stageId === 'creative_brief') {
+    return (
+      <CreativeBriefAgentPanel
+        onWorkspaceChange={onBriefAgentWorkspaceChange}
+        projectId={projectId}
+        workspace={briefAgentWorkspace}
+      />
     );
   }
   if (stage?.stageId === 'world_building' || stage?.stageId === 'storyline') {
@@ -1227,6 +1604,38 @@ function graphPosition(index: number, total: number): { readonly x: number; read
     x: 14 + (column * 72) / Math.max(columns - 1, 1),
     y: 18 + (row * 65) / Math.max(rows - 1, 1),
   };
+}
+
+function targetClassificationScope(
+  snapshot: CreativeClassificationSnapshot | null,
+): NarrativeClassificationScopeSnapshot | undefined {
+  if (snapshot?.narrative.state !== 'ready') return undefined;
+  return snapshot.narrative.scopes.find(({ canonScope }) => canonScope.kind === 'target');
+}
+
+function targetClassificationVersionLabel(snapshot: CreativeClassificationSnapshot | null): string {
+  const current = targetClassificationScope(snapshot)?.currentClassification;
+  return current === null || current === undefined ? '分类待确认' : `分类 v${current.version}`;
+}
+
+function termLabel(snapshot: CreativeClassificationSnapshot, termId: string): string {
+  return snapshot.vocabularyRelease.terms.find((term) => term.termId === termId)?.label ?? termId;
+}
+
+function termLabels(snapshot: CreativeClassificationSnapshot, termIds: readonly string[]): string {
+  return termIds.length === 0
+    ? '未指定'
+    : termIds.map((termId) => termLabel(snapshot, termId)).join('、');
+}
+
+function briefSectionLabel(section: CreativeBriefSection): string {
+  const labels: Readonly<Record<CreativeBriefSection, string>> = {
+    canon: '正典边界',
+    classification: '故事分类',
+    mode: '创作模式',
+    ontology: '本体约束',
+  };
+  return labels[section];
 }
 
 function stageLabel(stage: StoryStage): string {

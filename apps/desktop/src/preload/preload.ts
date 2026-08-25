@@ -45,6 +45,11 @@ import {
   NARRATIVE_CANCEL_STORY_AGENT_RUN_CHANNEL,
   NARRATIVE_ADOPT_STORY_AGENT_CANDIDATE_CHANNEL,
   NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_CHANNEL,
+  NARRATIVE_START_CREATIVE_BRIEF_AGENT_RUN_CHANNEL,
+  NARRATIVE_GET_CREATIVE_BRIEF_AGENT_WORKSPACE_CHANNEL,
+  NARRATIVE_CANCEL_CREATIVE_BRIEF_AGENT_RUN_CHANNEL,
+  NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL,
+  NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL,
   NARRATIVE_GET_STORY_WORKFLOW_CHANNEL,
   NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_CHANNEL,
   NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_CHANNEL,
@@ -144,6 +149,16 @@ import {
   narrativeAdoptStoryAgentCandidateResponseSchema,
   narrativeRejectStoryAgentCandidateRequestSchema,
   narrativeRejectStoryAgentCandidateResponseSchema,
+  narrativeStartCreativeBriefAgentRunRequestSchema,
+  narrativeStartCreativeBriefAgentRunResponseSchema,
+  narrativeGetCreativeBriefAgentWorkspaceRequestSchema,
+  narrativeGetCreativeBriefAgentWorkspaceResponseSchema,
+  narrativeCancelCreativeBriefAgentRunRequestSchema,
+  narrativeCancelCreativeBriefAgentRunResponseSchema,
+  narrativeAdoptCreativeBriefAgentCandidateRequestSchema,
+  narrativeAdoptCreativeBriefAgentCandidateResponseSchema,
+  narrativeRejectCreativeBriefAgentCandidateRequestSchema,
+  narrativeRejectCreativeBriefAgentCandidateResponseSchema,
   narrativeGetStoryWorkflowRequestSchema,
   narrativeGetStoryWorkflowResponseSchema,
   narrativeActivateStoryWorkflowStageRequestSchema,
@@ -409,6 +424,11 @@ import {
   type NarrativeAdoptStoryAgentCandidateRequest,
   type NarrativeRejectStoryAgentCandidateRequest,
   type StoryAgentWorkspace,
+  type NarrativeStartCreativeBriefAgentRunRequest,
+  type NarrativeCancelCreativeBriefAgentRunRequest,
+  type NarrativeAdoptCreativeBriefAgentCandidateRequest,
+  type NarrativeRejectCreativeBriefAgentCandidateRequest,
+  type CreativeBriefAgentWorkspace,
   type NarrativeActivateStoryWorkflowStageRequest,
   type NarrativeCompleteStoryWorkflowStageRequest,
   type StoryDevelopmentWorkflow,
@@ -547,6 +567,19 @@ export interface NarrativeOSBridge {
     rejectStoryAgentCandidate(
       input: NarrativeRejectStoryAgentCandidateRequest['payload'],
     ): Promise<StoryAgentWorkspace>;
+    startCreativeBriefAgentRun(
+      input: NarrativeStartCreativeBriefAgentRunRequest['payload'],
+    ): Promise<CreativeBriefAgentWorkspace>;
+    getCreativeBriefAgentWorkspace(projectId: string): Promise<CreativeBriefAgentWorkspace>;
+    cancelCreativeBriefAgentRun(
+      input: NarrativeCancelCreativeBriefAgentRunRequest['payload'],
+    ): Promise<CreativeBriefAgentWorkspace>;
+    adoptCreativeBriefAgentCandidate(
+      input: NarrativeAdoptCreativeBriefAgentCandidateRequest['payload'],
+    ): Promise<{ readonly workspace: CreativeBriefAgentWorkspace }>;
+    rejectCreativeBriefAgentCandidate(
+      input: NarrativeRejectCreativeBriefAgentCandidateRequest['payload'],
+    ): Promise<CreativeBriefAgentWorkspace>;
     getStoryWorkflow(projectId: string): Promise<StoryDevelopmentWorkflow>;
     activateStoryWorkflowStage(
       input: NarrativeActivateStoryWorkflowStageRequest['payload'],
@@ -1239,6 +1272,60 @@ const bridge: NarrativeOSBridge = Object.freeze({
       const payload = narrativeRejectStoryAgentCandidateRequestSchema.shape.payload.parse(input);
       const response = narrativeRejectStoryAgentCandidateResponseSchema.parse(
         await ipcRenderer.invoke(NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    startCreativeBriefAgentRun: async (
+      input: NarrativeStartCreativeBriefAgentRunRequest['payload'],
+    ): Promise<CreativeBriefAgentWorkspace> => {
+      const payload = narrativeStartCreativeBriefAgentRunRequestSchema.shape.payload.parse(input);
+      const response = narrativeStartCreativeBriefAgentRunResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_START_CREATIVE_BRIEF_AGENT_RUN_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getCreativeBriefAgentWorkspace: async (
+      projectId: string,
+    ): Promise<CreativeBriefAgentWorkspace> => {
+      const payload = narrativeGetCreativeBriefAgentWorkspaceRequestSchema.shape.payload.parse({
+        projectId,
+      });
+      const response = narrativeGetCreativeBriefAgentWorkspaceResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_GET_CREATIVE_BRIEF_AGENT_WORKSPACE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    cancelCreativeBriefAgentRun: async (
+      input: NarrativeCancelCreativeBriefAgentRunRequest['payload'],
+    ): Promise<CreativeBriefAgentWorkspace> => {
+      const payload = narrativeCancelCreativeBriefAgentRunRequestSchema.shape.payload.parse(input);
+      const response = narrativeCancelCreativeBriefAgentRunResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_CANCEL_CREATIVE_BRIEF_AGENT_RUN_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    adoptCreativeBriefAgentCandidate: async (
+      input: NarrativeAdoptCreativeBriefAgentCandidateRequest['payload'],
+    ): Promise<{ readonly workspace: CreativeBriefAgentWorkspace }> => {
+      const payload =
+        narrativeAdoptCreativeBriefAgentCandidateRequestSchema.shape.payload.parse(input);
+      const response = narrativeAdoptCreativeBriefAgentCandidateResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    rejectCreativeBriefAgentCandidate: async (
+      input: NarrativeRejectCreativeBriefAgentCandidateRequest['payload'],
+    ): Promise<CreativeBriefAgentWorkspace> => {
+      const payload =
+        narrativeRejectCreativeBriefAgentCandidateRequestSchema.shape.payload.parse(input);
+      const response = narrativeRejectCreativeBriefAgentCandidateResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL, payload),
       );
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;

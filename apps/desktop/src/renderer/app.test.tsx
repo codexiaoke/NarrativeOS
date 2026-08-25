@@ -1241,6 +1241,10 @@ function installBridge(options: {
     }),
     getWorldState: vi.fn().mockResolvedValue(emptyWorldState),
     getStoryWorkflow: vi.fn().mockResolvedValue(emptyStoryWorkflow),
+    getCreativeBriefAgentWorkspace: vi.fn().mockResolvedValue({
+      activeRun: null,
+      latestCandidate: null,
+    }),
     initialize: vi.fn(),
     publishPlotPlan: vi.fn(),
     publishScriptRelease: vi.fn(),
@@ -1252,6 +1256,10 @@ function installBridge(options: {
     setAudienceDisclosureState: vi.fn(),
     setCharacterEpistemicState: vi.fn(),
     setClassification: vi.fn(),
+    startCreativeBriefAgentRun: vi.fn(),
+    cancelCreativeBriefAgentRun: vi.fn(),
+    adoptCreativeBriefAgentCandidate: vi.fn(),
+    rejectCreativeBriefAgentCandidate: vi.fn(),
   };
   const creativeClassification = {
     getSnapshot: vi.fn().mockResolvedValue(creativeClassificationSnapshot),

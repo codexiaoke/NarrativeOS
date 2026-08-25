@@ -44,6 +44,11 @@ import type {
   NarrativeCompleteStoryWorkflowStageRequest,
   StoryDevelopmentWorkflow,
   StoryAgentWorkspace,
+  NarrativeStartCreativeBriefAgentRunRequest,
+  NarrativeCancelCreativeBriefAgentRunRequest,
+  NarrativeAdoptCreativeBriefAgentCandidateRequest,
+  NarrativeRejectCreativeBriefAgentCandidateRequest,
+  CreativeBriefAgentWorkspace,
   NarrativeStartStoryStageAgentRunRequest,
   NarrativeCancelStoryStageAgentRunRequest,
   NarrativeAdoptStoryStageAgentCandidateRequest,
@@ -277,6 +282,19 @@ declare global {
         rejectStoryAgentCandidate(
           input: NarrativeRejectStoryAgentCandidateRequest['payload'],
         ): Promise<StoryAgentWorkspace>;
+        startCreativeBriefAgentRun(
+          input: NarrativeStartCreativeBriefAgentRunRequest['payload'],
+        ): Promise<CreativeBriefAgentWorkspace>;
+        getCreativeBriefAgentWorkspace(projectId: string): Promise<CreativeBriefAgentWorkspace>;
+        cancelCreativeBriefAgentRun(
+          input: NarrativeCancelCreativeBriefAgentRunRequest['payload'],
+        ): Promise<CreativeBriefAgentWorkspace>;
+        adoptCreativeBriefAgentCandidate(
+          input: NarrativeAdoptCreativeBriefAgentCandidateRequest['payload'],
+        ): Promise<{ readonly workspace: CreativeBriefAgentWorkspace }>;
+        rejectCreativeBriefAgentCandidate(
+          input: NarrativeRejectCreativeBriefAgentCandidateRequest['payload'],
+        ): Promise<CreativeBriefAgentWorkspace>;
         getStoryWorkflow(projectId: string): Promise<StoryDevelopmentWorkflow>;
         activateStoryWorkflowStage(
           input: NarrativeActivateStoryWorkflowStageRequest['payload'],

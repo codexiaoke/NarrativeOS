@@ -20,6 +20,11 @@ import {
   NARRATIVE_INITIALIZE_CHANNEL,
   NARRATIVE_REGISTER_TARGET_REALIZATION_CHANNEL,
   NARRATIVE_SET_CLASSIFICATION_CHANNEL,
+  NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL,
+  NARRATIVE_CANCEL_CREATIVE_BRIEF_AGENT_RUN_CHANNEL,
+  NARRATIVE_GET_CREATIVE_BRIEF_AGENT_WORKSPACE_CHANNEL,
+  NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL,
+  NARRATIVE_START_CREATIVE_BRIEF_AGENT_RUN_CHANNEL,
   NARRATIVE_GET_STORY_STAGE_AGENT_WORKSPACE_CHANNEL,
   NARRATIVE_GET_STORY_PLOT_STAGE_AGENT_WORKSPACE_CHANNEL,
   NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_CHANNEL,
@@ -435,6 +440,68 @@ beforeEach(async () => {
 });
 
 describe('NarrativeOS preload project bridge', () => {
+  it('exposes only named Creative Brief Agent lifecycle capabilities', async () => {
+    const workspace = { activeRun: null, latestCandidate: null };
+    electron.invoke.mockImplementation(async (channel: string) => {
+      if (channel === NARRATIVE_GET_CREATIVE_BRIEF_AGENT_WORKSPACE_CHANNEL)
+        return successResponse('narrative.getCreativeBriefAgentWorkspace', workspace);
+      if (channel === NARRATIVE_START_CREATIVE_BRIEF_AGENT_RUN_CHANNEL)
+        return successResponse('narrative.startCreativeBriefAgentRun', workspace);
+      if (channel === NARRATIVE_CANCEL_CREATIVE_BRIEF_AGENT_RUN_CHANNEL)
+        return successResponse('narrative.cancelCreativeBriefAgentRun', workspace);
+      if (channel === NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL)
+        return successResponse('narrative.rejectCreativeBriefAgentCandidate', workspace);
+      if (channel === NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL)
+        return successResponse('narrative.adoptCreativeBriefAgentCandidate', { workspace });
+      throw new Error('Unexpected channel');
+    });
+
+    await expect(
+      bridge.narrative.getCreativeBriefAgentWorkspace(project.projectId),
+    ).resolves.toEqual({ activeRun: null, latestCandidate: null });
+    expect(electron.invoke).toHaveBeenCalledWith(
+      NARRATIVE_GET_CREATIVE_BRIEF_AGENT_WORKSPACE_CHANNEL,
+      { projectId: project.projectId },
+    );
+    expect(typeof bridge.narrative.startCreativeBriefAgentRun).toBe('function');
+    expect(typeof bridge.narrative.cancelCreativeBriefAgentRun).toBe('function');
+    expect(typeof bridge.narrative.adoptCreativeBriefAgentCandidate).toBe('function');
+    expect(typeof bridge.narrative.rejectCreativeBriefAgentCandidate).toBe('function');
+    await expect(
+      bridge.narrative.startCreativeBriefAgentRun({
+        idempotencyKey,
+        instruction: '分析设定。',
+        projectId: project.projectId,
+        provider: {
+          baseUrl: 'http://127.0.0.1:11434/v1',
+          modelId: 'local-model',
+          providerId: 'loopback_openai',
+        },
+      }),
+    ).resolves.toEqual(workspace);
+    await expect(
+      bridge.narrative.cancelCreativeBriefAgentRun({
+        projectId: project.projectId,
+        runId: requestId,
+      }),
+    ).resolves.toEqual(workspace);
+    await expect(
+      bridge.narrative.rejectCreativeBriefAgentCandidate({
+        candidateId: requestId,
+        idempotencyKey,
+        projectId: project.projectId,
+      }),
+    ).resolves.toEqual(workspace);
+    await expect(
+      bridge.narrative.adoptCreativeBriefAgentCandidate({
+        candidateId: requestId,
+        idempotencyKey,
+        projectId: project.projectId,
+      }),
+    ).resolves.toEqual({ workspace });
+    expect('invoke' in bridge.narrative).toBe(false);
+  });
+
   it('exposes one-way AI Provider credential capabilities without a secret read method', async () => {
     const secret = 'sk-private-test-value';
     const catalog = {

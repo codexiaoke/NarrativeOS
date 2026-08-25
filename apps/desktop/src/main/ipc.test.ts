@@ -7,6 +7,7 @@ import {
   NARRATIVE_PUBLISH_PLOT_PLAN_CHANNEL,
   NARRATIVE_SAVE_STRUCTURED_SCRIPT_CHANNEL,
   NARRATIVE_SET_CLASSIFICATION_CHANNEL,
+  NARRATIVE_START_CREATIVE_BRIEF_AGENT_RUN_CHANNEL,
   NARRATIVE_START_STORY_AGENT_RUN_CHANNEL,
   NARRATIVE_START_STORY_STAGE_AGENT_RUN_CHANNEL,
   NARRATIVE_START_STORY_PLOT_STAGE_AGENT_RUN_CHANNEL,
@@ -290,6 +291,26 @@ describe('desktop project IPC', () => {
       error: { code: 'VALIDATION_ERROR' },
       ok: false,
       operation: 'narrative.startStoryAgentRun',
+    });
+    expect(request).not.toHaveBeenCalled();
+    dispose();
+  });
+
+  it('rejects remote Creative Brief Agent providers before forwarding to the Kernel', async () => {
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+
+    const response = await getHandler(NARRATIVE_START_CREATIVE_BRIEF_AGENT_RUN_CHANNEL)(undefined, {
+      idempotencyKey: randomUUID(),
+      instruction: '分析创作设定。',
+      projectId: project.projectId,
+      provider: { baseUrl: 'https://api.example.com/v1', modelId: 'remote' },
+    });
+
+    expect(response).toMatchObject({
+      error: { code: 'VALIDATION_ERROR' },
+      ok: false,
+      operation: 'narrative.startCreativeBriefAgentRun',
     });
     expect(request).not.toHaveBeenCalled();
     dispose();

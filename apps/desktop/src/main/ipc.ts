@@ -81,6 +81,12 @@ import {
   createNarrativeAdoptStoryAgentCandidateRequest,
   createNarrativeRejectStoryAgentCandidateRequest,
   createStoryAgentErrorResponse,
+  createNarrativeStartCreativeBriefAgentRunRequest,
+  createNarrativeGetCreativeBriefAgentWorkspaceRequest,
+  createNarrativeCancelCreativeBriefAgentRunRequest,
+  createNarrativeAdoptCreativeBriefAgentCandidateRequest,
+  createNarrativeRejectCreativeBriefAgentCandidateRequest,
+  createCreativeBriefAgentErrorResponse,
   createStoryWorkflowErrorResponse,
   createNarrativeGetStoryWorkflowRequest,
   createNarrativeActivateStoryWorkflowStageRequest,
@@ -165,6 +171,16 @@ import {
   NARRATIVE_ADOPT_STORY_AGENT_CANDIDATE_OPERATION,
   NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_CHANNEL,
   NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_OPERATION,
+  NARRATIVE_START_CREATIVE_BRIEF_AGENT_RUN_CHANNEL,
+  NARRATIVE_START_CREATIVE_BRIEF_AGENT_RUN_OPERATION,
+  NARRATIVE_GET_CREATIVE_BRIEF_AGENT_WORKSPACE_CHANNEL,
+  NARRATIVE_GET_CREATIVE_BRIEF_AGENT_WORKSPACE_OPERATION,
+  NARRATIVE_CANCEL_CREATIVE_BRIEF_AGENT_RUN_CHANNEL,
+  NARRATIVE_CANCEL_CREATIVE_BRIEF_AGENT_RUN_OPERATION,
+  NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL,
+  NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION,
+  NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL,
+  NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION,
   NARRATIVE_GET_STORY_WORKFLOW_CHANNEL,
   NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
   NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_CHANNEL,
@@ -458,6 +474,16 @@ import {
   narrativeAdoptStoryAgentCandidateRequestSchema,
   narrativeAdoptStoryAgentCandidateResponseSchema,
   narrativeRejectStoryAgentCandidateRequestSchema,
+  narrativeStartCreativeBriefAgentRunRequestSchema,
+  narrativeStartCreativeBriefAgentRunResponseSchema,
+  narrativeGetCreativeBriefAgentWorkspaceRequestSchema,
+  narrativeGetCreativeBriefAgentWorkspaceResponseSchema,
+  narrativeCancelCreativeBriefAgentRunRequestSchema,
+  narrativeCancelCreativeBriefAgentRunResponseSchema,
+  narrativeAdoptCreativeBriefAgentCandidateRequestSchema,
+  narrativeAdoptCreativeBriefAgentCandidateResponseSchema,
+  narrativeRejectCreativeBriefAgentCandidateRequestSchema,
+  narrativeRejectCreativeBriefAgentCandidateResponseSchema,
   narrativeGetStoryWorkflowRequestSchema,
   narrativeGetStoryWorkflowResponseSchema,
   narrativeActivateStoryWorkflowStageRequestSchema,
@@ -524,6 +550,7 @@ import {
   type StoryboardReleaseOperation,
   type StoryboardReleaseResponse,
   type StoryAgentResponse,
+  type CreativeBriefAgentResponse,
   type StoryStageAgentResponse,
   type StoryPlotStageAgentResponse,
   type StoryFinalizationResponse,
@@ -1856,6 +1883,71 @@ export function registerDesktopIpc(
     requestSchema: narrativeRejectStoryAgentCandidateRequestSchema,
     responseSchema: narrativeRejectStoryAgentCandidateResponseSchema,
   });
+  registerCreativeBriefAgentHandler({
+    channel: NARRATIVE_START_CREATIVE_BRIEF_AGENT_RUN_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeStartCreativeBriefAgentRunRequest(
+        requestId,
+        narrativeStartCreativeBriefAgentRunRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_START_CREATIVE_BRIEF_AGENT_RUN_OPERATION,
+    requestSchema: narrativeStartCreativeBriefAgentRunRequestSchema,
+    responseSchema: narrativeStartCreativeBriefAgentRunResponseSchema,
+  });
+  registerCreativeBriefAgentHandler({
+    channel: NARRATIVE_GET_CREATIVE_BRIEF_AGENT_WORKSPACE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeGetCreativeBriefAgentWorkspaceRequest(
+        requestId,
+        narrativeGetCreativeBriefAgentWorkspaceRequestSchema.shape.payload.parse(payload).projectId,
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_GET_CREATIVE_BRIEF_AGENT_WORKSPACE_OPERATION,
+    requestSchema: narrativeGetCreativeBriefAgentWorkspaceRequestSchema,
+    responseSchema: narrativeGetCreativeBriefAgentWorkspaceResponseSchema,
+  });
+  registerCreativeBriefAgentHandler({
+    channel: NARRATIVE_CANCEL_CREATIVE_BRIEF_AGENT_RUN_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeCancelCreativeBriefAgentRunRequest(
+        requestId,
+        narrativeCancelCreativeBriefAgentRunRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_CANCEL_CREATIVE_BRIEF_AGENT_RUN_OPERATION,
+    requestSchema: narrativeCancelCreativeBriefAgentRunRequestSchema,
+    responseSchema: narrativeCancelCreativeBriefAgentRunResponseSchema,
+  });
+  registerCreativeBriefAgentHandler({
+    channel: NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeAdoptCreativeBriefAgentCandidateRequest(
+        requestId,
+        narrativeAdoptCreativeBriefAgentCandidateRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION,
+    requestSchema: narrativeAdoptCreativeBriefAgentCandidateRequestSchema,
+    responseSchema: narrativeAdoptCreativeBriefAgentCandidateResponseSchema,
+  });
+  registerCreativeBriefAgentHandler({
+    channel: NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeRejectCreativeBriefAgentCandidateRequest(
+        requestId,
+        narrativeRejectCreativeBriefAgentCandidateRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION,
+    requestSchema: narrativeRejectCreativeBriefAgentCandidateRequestSchema,
+    responseSchema: narrativeRejectCreativeBriefAgentCandidateResponseSchema,
+  });
   ipcMain.handle(
     CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL,
     async (_event, payload: unknown): Promise<CreativeClassificationResponse> => {
@@ -1971,6 +2063,11 @@ export function registerDesktopIpc(
     ipcMain.removeHandler(NARRATIVE_CANCEL_STORY_AGENT_RUN_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_ADOPT_STORY_AGENT_CANDIDATE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_START_CREATIVE_BRIEF_AGENT_RUN_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_GET_CREATIVE_BRIEF_AGENT_WORKSPACE_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_CANCEL_CREATIVE_BRIEF_AGENT_RUN_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_GET_STORY_WORKFLOW_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_CHANNEL);
@@ -2591,6 +2688,60 @@ function registerStoryAgentHandler(options: {
       return createStoryAgentErrorResponse(options.operation, requestId, protocolError);
     }
   });
+}
+
+function registerCreativeBriefAgentHandler(options: {
+  readonly channel: string;
+  readonly createRequest: (
+    requestId: string,
+    payload: unknown,
+  ) => Parameters<KernelClient['request']>[0];
+  readonly kernelClient: KernelClient;
+  readonly logger: Logger;
+  readonly operation:
+    | typeof NARRATIVE_START_CREATIVE_BRIEF_AGENT_RUN_OPERATION
+    | typeof NARRATIVE_GET_CREATIVE_BRIEF_AGENT_WORKSPACE_OPERATION
+    | typeof NARRATIVE_CANCEL_CREATIVE_BRIEF_AGENT_RUN_OPERATION
+    | typeof NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION
+    | typeof NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION;
+  readonly requestSchema:
+    | typeof narrativeStartCreativeBriefAgentRunRequestSchema
+    | typeof narrativeGetCreativeBriefAgentWorkspaceRequestSchema
+    | typeof narrativeCancelCreativeBriefAgentRunRequestSchema
+    | typeof narrativeAdoptCreativeBriefAgentCandidateRequestSchema
+    | typeof narrativeRejectCreativeBriefAgentCandidateRequestSchema;
+  readonly responseSchema:
+    | typeof narrativeStartCreativeBriefAgentRunResponseSchema
+    | typeof narrativeGetCreativeBriefAgentWorkspaceResponseSchema
+    | typeof narrativeCancelCreativeBriefAgentRunResponseSchema
+    | typeof narrativeAdoptCreativeBriefAgentCandidateResponseSchema
+    | typeof narrativeRejectCreativeBriefAgentCandidateResponseSchema;
+}): void {
+  ipcMain.handle(
+    options.channel,
+    async (_event, payload: unknown): Promise<CreativeBriefAgentResponse> => {
+      const requestId = randomUUID();
+      const parsedPayload = options.requestSchema.shape.payload.safeParse(payload);
+      if (!parsedPayload.success) {
+        return createCreativeBriefAgentErrorResponse(
+          options.operation,
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await options.kernelClient.request(
+          options.createRequest(requestId, parsedPayload.data),
+          { timeoutMilliseconds: 15_000 },
+        );
+        return options.responseSchema.parse(response) as CreativeBriefAgentResponse;
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(options.logger, options.operation, protocolError, requestId);
+        return createCreativeBriefAgentErrorResponse(options.operation, requestId, protocolError);
+      }
+    },
+  );
 }
 
 function registerStoryStageAgentHandler(options: {

@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
 
 import type {
+  ClassificationDimensionId,
+  ClassificationTermDefinition,
+  CreativeBriefAgentWorkspace,
+  CreativeClassificationSnapshot,
+  NarrativeOntologySnapshot,
   NarrativeOverview,
   PlotPlanSnapshot,
   StoryDevelopmentWorkflow,
@@ -156,6 +161,148 @@ const emptyPlotPlan: PlotPlanSnapshot = {
   state: 'not_initialized',
 };
 
+const ontology: NarrativeOntologySnapshot = {
+  binding: {
+    boundAt: createdAt,
+    boundBy: 'system',
+    narrativeProjectId: overview.narrativeProjectId,
+    ontologyBindingVersionId: id(51),
+    ontologyReleaseId: 'core:narrative:v1',
+    projectId,
+    reason: 'Initial Narrative ontology binding.',
+    version: 1,
+  },
+  projectId,
+  release: {
+    contentHash: 'c'.repeat(64),
+    fields: [],
+    ontologyReleaseId: 'core:narrative:v1',
+    packageId: 'core:narrative',
+    publishedAt: createdAt,
+    relations: [],
+    schemaVersion: 1,
+    status: 'published',
+    types: [],
+    version: 1,
+  },
+  state: 'ready',
+};
+
+const classificationTerms: readonly ClassificationTermDefinition[] = [
+  classificationTerm(
+    'nos.delivery.form.dynamic_comic',
+    'delivery.content_form',
+    '动态漫画',
+    'workspace-project',
+  ),
+  classificationTerm('nos.narrative.era.unspecified', 'narrative.story_era', '未确定'),
+  classificationTerm('nos.narrative.era.contemporary', 'narrative.story_era', '当代'),
+  classificationTerm('nos.narrative.world.unspecified', 'narrative.world_mode', '未确定'),
+  classificationTerm('nos.narrative.world.real_world', 'narrative.world_mode', '现实世界'),
+  classificationTerm('nos.narrative.genre.suspense', 'narrative.genre', '悬疑'),
+  classificationTerm('nos.narrative.genre.romance', 'narrative.genre', '爱情'),
+  classificationTerm('nos.narrative.setting.urban', 'narrative.setting', '都市'),
+  classificationTerm('nos.narrative.tone.restrained', 'narrative.tone', '克制'),
+];
+
+const classification: CreativeClassificationSnapshot = {
+  composedAt: createdAt,
+  delivery: {
+    aspectRatio: '9:16',
+    contentFormTermId: 'nos.delivery.form.dynamic_comic',
+    createdAt,
+    createdBy: 'user',
+    deliveryClassificationVersionId: id(52),
+    language: 'zh-CN',
+    primaryPlatform: 'douyin',
+    privacy: 'local-only',
+    projectId,
+    provenance: 'user-confirmed',
+    quality: 'standard',
+    reason: 'Initial project delivery classification.',
+    reviewStatus: 'accepted',
+    rights: 'original',
+    structure: {
+      kind: 'series',
+      targetEpisodeCount: 24,
+      targetEpisodeDurationSeconds: 90,
+    },
+    version: 1,
+    vocabularyReleaseId: 'nos.core.creative:v1',
+  },
+  narrative: {
+    scopes: [
+      {
+        canonScope: overview.targetCanon,
+        currentClassification: {
+          canonKind: 'target',
+          canonScopeId: overview.targetCanon.canonScopeId,
+          changeSet: {
+            canonScopeId: overview.targetCanon.canonScopeId,
+            changeItems: [
+              {
+                dimensionId: 'narrative.story_era',
+                newTermIds: ['nos.narrative.era.contemporary'],
+                oldTermIds: [],
+              },
+            ],
+            changeSetId: id(53),
+            createdAt,
+            newClassificationVersionId: id(54),
+            oldClassificationVersionId: null,
+            reason: '确认目标故事分类。',
+          },
+          createdAt,
+          createdBy: 'user',
+          impactAssessment: {
+            changeSetId: id(53),
+            createdAt,
+            impactAssessmentId: id(55),
+            items: [
+              {
+                area: 'story-baseline',
+                reason: '首次分类需要复核故事基线。',
+                requiresReview: true,
+                severity: 'review',
+              },
+            ],
+          },
+          narrativeClassificationVersionId: id(54),
+          narrativeProjectId: overview.narrativeProjectId,
+          provenance: 'user-confirmed',
+          reason: '确认目标故事分类。',
+          reviewStatus: 'accepted',
+          selection: {
+            primaryGenreTermId: 'nos.narrative.genre.suspense',
+            secondaryGenreTermIds: [],
+            settingTermIds: ['nos.narrative.setting.urban'],
+            storyEraTermId: 'nos.narrative.era.contemporary',
+            toneTermIds: ['nos.narrative.tone.restrained'],
+            worldModeTermId: 'nos.narrative.world.real_world',
+          },
+          version: 1,
+          vocabularyReleaseId: 'nos.core.creative:v1',
+        },
+      },
+    ],
+    state: 'ready',
+  },
+  projectId,
+  schemaVersion: 1,
+  snapshotHash: 'b'.repeat(64),
+  visual: { state: 'not_configured' },
+  vocabularyRelease: {
+    contentHash: 'a'.repeat(64),
+    packageId: 'nos.core.creative',
+    publishedAt: createdAt,
+    schemaVersion: 1,
+    status: 'published',
+    terms: [...classificationTerms],
+    version: 1,
+    vocabularyReleaseId: 'nos.core.creative:v1',
+  },
+};
+
 function storyWorkflow(
   initialized: boolean,
   activeStageId: StoryWorkflowStageId = initialized ? 'story_core' : 'creative_brief',
@@ -258,6 +405,64 @@ describe('StoryWorkspace', () => {
     });
   });
 
+  it('uses a four-chapter creative brief layout and reviews AI candidates in the canvas', async () => {
+    const bridge = installBridge(overview);
+    bridge.getStoryWorkflow.mockResolvedValue(storyWorkflow(true, 'creative_brief'));
+    const candidateWorkspace: CreativeBriefAgentWorkspace = {
+      activeRun: {
+        agentPresetVersionId: 'nos.agent.brief-analyst:v1',
+        attemptCount: 1,
+        baseClassificationVersionId: id(54),
+        completedAt: createdAt,
+        contextSnapshotId: id(56),
+        createdAt,
+        errorCode: null,
+        modelId: 'qwen2.5:14b',
+        promptTemplateVersionId: 'nos.prompt.brief-analyst:v1',
+        providerId: 'loopback_openai',
+        runId: id(57),
+        status: 'reviewable',
+        targetCanonScopeId: overview.targetCanon.canonScopeId,
+      },
+      latestCandidate: {
+        baseClassificationVersionId: id(54),
+        candidateId: id(58),
+        content: {
+          openQuestions: ['主角是否始终处于当代都市？'],
+          rationale: '强化都市悬疑方向，同时保留用户确认权。',
+          selection: {
+            primaryGenreTermId: 'nos.narrative.genre.romance',
+            secondaryGenreTermIds: ['nos.narrative.genre.suspense'],
+            settingTermIds: ['nos.narrative.setting.urban'],
+            storyEraTermId: 'nos.narrative.era.contemporary',
+            toneTermIds: ['nos.narrative.tone.restrained'],
+            worldModeTermId: 'nos.narrative.world.real_world',
+          },
+          summary: '都市爱情悬疑候选',
+        },
+        createdAt,
+        runId: id(57),
+        status: 'pending',
+        targetCanonScopeId: overview.targetCanon.canonScopeId,
+      },
+    };
+    bridge.getCreativeBriefAgentWorkspace.mockResolvedValue(candidateWorkspace);
+    render(<StoryWorkspace projectId={projectId} />);
+
+    expect(await screen.findByText('都市爱情悬疑候选')).toBeTruthy();
+    const outline = screen.getByRole('complementary', { name: '故事内容导航' });
+    for (const chapter of ['创作模式', '正典边界', '故事分类', '本体约束']) {
+      expect(within(outline).getByText(chapter)).toBeTruthy();
+    }
+    expect(screen.queryByRole('tablist', { name: '故事视图' })).toBeNull();
+    expect(screen.queryByPlaceholderText('搜索当前阶段')).toBeNull();
+    const assistant = screen.getByRole('complementary', { name: '故事创作辅助' });
+    expect(within(assistant).getByText('Brief Analyst')).toBeTruthy();
+    expect(within(assistant).queryByText('都市爱情悬疑候选')).toBeNull();
+    expect(screen.getByRole('button', { name: '采用并创建正式版本' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '拒绝候选' })).toBeTruthy();
+  });
+
   it('keeps the complete shell visible and initializes a new story baseline', async () => {
     vi.stubGlobal('crypto', { randomUUID: () => id(99) });
     const bridge = installBridge(null);
@@ -268,7 +473,7 @@ describe('StoryWorkspace', () => {
       await screen.findByRole('heading', { name: '先写下这个故事最重要的一句话' }),
     ).toBeTruthy();
     expect(screen.getByRole('navigation', { name: '故事创作阶段' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '图谱' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: '图谱' })).toBeNull();
 
     fireEvent.change(screen.getByLabelText('故事标题'), { target: { value: '逆风之海' } });
     fireEvent.change(screen.getByLabelText('一句话故事'), {
@@ -611,6 +816,18 @@ function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfig
   const adoptStoryAgentCandidate = vi.fn();
   const cancelStoryAgentRun = vi.fn();
   const rejectStoryAgentCandidate = vi.fn();
+  const getClassificationSnapshot = vi.fn().mockResolvedValue(classification);
+  const setClassification = vi.fn();
+  const getOntology = vi.fn().mockResolvedValue(ontology);
+  const emptyBriefWorkspace: CreativeBriefAgentWorkspace = {
+    activeRun: null,
+    latestCandidate: null,
+  };
+  const getCreativeBriefAgentWorkspace = vi.fn().mockResolvedValue(emptyBriefWorkspace);
+  const startCreativeBriefAgentRun = vi.fn();
+  const adoptCreativeBriefAgentCandidate = vi.fn();
+  const cancelCreativeBriefAgentRun = vi.fn();
+  const rejectCreativeBriefAgentCandidate = vi.fn();
   const initialWorkflow = storyWorkflow(initialOverview !== null);
   const getStoryWorkflow = vi.fn().mockResolvedValue(initialWorkflow);
   const activateStoryWorkflowStage = vi.fn().mockImplementation(async ({ stageId }) => ({
@@ -667,12 +884,20 @@ function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfig
     configurable: true,
     value: {
       aiProviders: { getCatalog: getAiProviderCatalog },
+      creativeClassification: { getSnapshot: getClassificationSnapshot },
       narrative: {
         getOverview,
         getPlotPlan,
         getStoryAgentWorkspace,
         getWorldState,
         initialize,
+        getOntology,
+        setClassification,
+        getCreativeBriefAgentWorkspace,
+        startCreativeBriefAgentRun,
+        adoptCreativeBriefAgentCandidate,
+        cancelCreativeBriefAgentRun,
+        rejectCreativeBriefAgentCandidate,
         startStoryAgentRun,
         adoptStoryAgentCandidate,
         cancelStoryAgentRun,
@@ -705,6 +930,14 @@ function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfig
     getStoryAgentWorkspace,
     getStoryWorkflow,
     getAiProviderCatalog,
+    getClassificationSnapshot,
+    setClassification,
+    getOntology,
+    getCreativeBriefAgentWorkspace,
+    startCreativeBriefAgentRun,
+    adoptCreativeBriefAgentCandidate,
+    cancelCreativeBriefAgentRun,
+    rejectCreativeBriefAgentCandidate,
     getWorldState,
     initialize,
     activateStoryWorkflowStage,
@@ -724,6 +957,26 @@ function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfig
     createScriptHandoff,
     rejectStoryAgentCandidate,
     startStoryAgentRun,
+  };
+}
+
+function classificationTerm(
+  termId: string,
+  dimensionId: ClassificationDimensionId,
+  label: string,
+  ownerContext: ClassificationTermDefinition['ownerContext'] = 'narrative',
+): ClassificationTermDefinition {
+  return {
+    aliases: [],
+    broaderTermIds: [],
+    canonicalKey: termId.split('.').at(-1) ?? termId,
+    description: `${label}分类。`,
+    dimensionId,
+    label,
+    ownerContext,
+    replacementTermIds: [],
+    status: 'published',
+    termId,
   };
 }
 
