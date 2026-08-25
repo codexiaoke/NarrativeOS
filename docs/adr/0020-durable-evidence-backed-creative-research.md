@@ -77,7 +77,9 @@ Creative Setting Candidate 完成后，Kernel 在短事务之外幂等建立与�
 
 ### 5. 创作决策与版本历史
 
-待确认问题不是表单。Agent 必须原样保留尚未回答的问题；用户在右侧自然语言回答后，新 Candidate 移除已解决问题。Kernel 从非拒绝候选历史重建 `pending/resolved` 决策投影，并关联引入版本、解决版本和该轮用户回答。投影可重建，无独立 current 或第二套作品设定。
+创作决策不是要求用户自行组织答案的表单。新生成的 Candidate 必须把每个有多个合理方向的高影响问题表达为类型化 `CreativeDecisionProposal`：2–4 个互斥方案、每个方案的具体方向与影响、一个 AI 推荐项和推荐理由，以及是否允许自定义方向。推荐只用于辅助判断，系统不得自动选择。无法负责地生成备选方向的缺失信息继续放入 `openQuestions`，并明确视为待澄清信息，不能伪装成决策。
+
+Agent 必须原样保留尚未回答的决策提案与澄清问题；用户点击方案时，Renderer 只把选择转换为自然语言 RevisionDirective 并调用同一 Creative Brief Agent Run。新 Candidate 应应用选择并移除已解决提案；点击本身不能原地修改候选、采用正式设定或写 Story Bible。Kernel 从非拒绝候选历史重建 `pending/resolved` 决策投影，并关联原始选项、引入版本、解决版本和该轮用户指令。投影可重建，无独立 current 或第二套作品设定。旧 Candidate 的字符串问题保持可读，并投影为无选项的兼容待澄清项。
 
 版本历史读取所有有界 Candidate，而不是从 assistant 消息数量推断。历史条目包含完整设定、状态、生成指令和版本号；拒绝的候选保留在历史，但不会替代当前有效草稿。用户可在对话中引用可见版本继续派生，新结果仍创建新的 Candidate，绝不覆盖旧版本。
 
@@ -113,6 +115,7 @@ Creative Setting Candidate 完成后，Kernel 在短事务之外幂等建立与�
 - Provider 请求只允许固定 Bing HTTPS Host；返回的 Source URL 只允许无凭据、无自定义端口、非本机/私网的公共 `https` 地址；
 - 调研、Candidate Adoption 和 Workflow Completion 使用不同状态与命令；
 - 任何研究结果都不能自动写入 Story Bible、Story Graph、分类正式版本或完成工作流阶段。
+- 决策选项必须具有候选内唯一稳定 `optionId`，推荐 ID 必须引用同一提案中的现有选项；点击选项只能创建新的 Agent Run/Candidate。
 
 ## Validation
 
@@ -123,6 +126,7 @@ Creative Setting Candidate 完成后，Kernel 在短事务之外幂等建立与�
 - rejected Candidate 不再替代当前有效草稿；
 - Research 内容中的指令不能改变 Prompt 层、Tool 或正式事实；
 - Renderer 只通过现有具名 Creative Brief Workspace Query 获取投影。
+- 新 Candidate 的决策提案 Schema、推荐引用、旧候选兼容和选项点击到新 Agent Run 的链路由契约、Kernel 与 Renderer 测试覆盖。
 
 ## Revisit conditions
 

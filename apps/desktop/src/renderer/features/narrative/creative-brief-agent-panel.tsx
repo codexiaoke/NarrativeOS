@@ -3,30 +3,28 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 
 import type { CreativeBriefAgentWorkspace } from '@narrativeos/contracts';
 
-import {
-  globalTextModelFailureMessage,
-  resolveGlobalTextModel,
-  useGlobalTextModel,
-} from './global-text-model';
 import { hasPendingResearchTasks } from './creative-setting-workbench-model';
 
 interface CreativeBriefAgentPanelProps {
-  readonly cloudAllowed: boolean;
+  readonly error: string | null;
+  readonly onSendInstruction: (instruction: string) => Promise<boolean>;
   readonly onWorkspaceChange: (workspace: CreativeBriefAgentWorkspace) => void;
   readonly projectId: string;
+  readonly sendBusy: boolean;
   readonly workspace: CreativeBriefAgentWorkspace;
 }
 
 export function CreativeBriefAgentPanel({
-  cloudAllowed,
+  error: sendError,
+  onSendInstruction,
   onWorkspaceChange,
   projectId,
+  sendBusy,
   workspace,
 }: CreativeBriefAgentPanelProps) {
-  const { configuration, loadError } = useGlobalTextModel();
   const [draft, setDraft] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
   const messageEndRef = useRef<HTMLDivElement>(null);
   const agentRunning = ['prepared', 'running'].includes(workspace.activeRun?.status ?? '');
   const researchRunning = hasPendingResearchTasks(workspace.researchDossier?.tasks ?? []);
@@ -37,7 +35,7 @@ export function CreativeBriefAgentPanel({
       void window.narrativeOS.narrative
         .getCreativeBriefAgentWorkspace(projectId)
         .then(onWorkspaceChange)
-        .catch(() => setError('AI 状态刷新失败，请稍后重试。'));
+        .catch(() => setLocalError('AI 状态刷新失败，请稍后重试。'));
     }, 1_000);
     return () => window.clearInterval(timer);
   }, [agentRunning, onWorkspaceChange, projectId, researchRunning]);
@@ -46,48 +44,29 @@ export function CreativeBriefAgentPanel({
     if (typeof messageEndRef.current?.scrollIntoView === 'function') {
       messageEndRef.current.scrollIntoView({ block: 'end' });
     }
-  }, [workspace.messages, workspace.activeRun?.status, error]);
+  }, [workspace.messages, workspace.activeRun?.status, localError, sendError]);
 
   async function send(event: FormEvent): Promise<void> {
     event.preventDefault();
     const instruction = draft.trim();
     if (instruction.length === 0) return;
-    const resolution = resolveGlobalTextModel(configuration, cloudAllowed);
-    if (!resolution.ok) {
-      setError(resolution.message);
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const next = await window.narrativeOS.narrative.startCreativeBriefAgentRun({
-        idempotencyKey: crypto.randomUUID(),
-        instruction,
-        projectId,
-        provider: resolution.provider,
-      });
-      setDraft('');
-      onWorkspaceChange(next);
-    } catch {
-      setError(globalTextModelFailureMessage(configuration?.settings));
-    } finally {
-      setBusy(false);
-    }
+    setLocalError(null);
+    if (await onSendInstruction(instruction)) setDraft('');
   }
 
   async function cancel(): Promise<void> {
     const runId = workspace.activeRun?.runId;
     if (runId === undefined) return;
-    setBusy(true);
-    setError(null);
+    setCancelBusy(true);
+    setLocalError(null);
     try {
       onWorkspaceChange(
         await window.narrativeOS.narrative.cancelCreativeBriefAgentRun({ projectId, runId }),
       );
     } catch {
-      setError('停止失败，当前回复可能已经完成。');
+      setLocalError('停止失败，当前回复可能已经完成。');
     } finally {
-      setBusy(false);
+      setCancelBusy(false);
     }
   }
 
@@ -148,8 +127,8 @@ export function CreativeBriefAgentPanel({
             </p>
           </article>
         ) : null}
-        {error === null && loadError === null ? null : (
-          <p className="creative-brief-chat__error">{error ?? loadError}</p>
+        {localError === null && sendError === null ? null : (
+          <p className="creative-brief-chat__error">{localError ?? sendError}</p>
         )}
         <div ref={messageEndRef} />
       </div>
@@ -157,7 +136,7 @@ export function CreativeBriefAgentPanel({
       <form className="creative-brief-chat__composer" onSubmit={(event) => void send(event)}>
         <textarea
           aria-label="给 AI 发送消息"
-          disabled={busy}
+          disabled={sendBusy || cancelBusy}
           maxLength={4_000}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={handleKeyDown}
@@ -166,12 +145,21 @@ export function CreativeBriefAgentPanel({
           value={draft}
         />
         {running ? (
-          <button aria-label="停止生成" disabled={busy} onClick={() => void cancel()} type="button">
+          <button
+            aria-label="停止生成"
+            disabled={sendBusy || cancelBusy}
+            onClick={() => void cancel()}
+            type="button"
+          >
             <Square aria-hidden="true" size={14} />
           </button>
         ) : (
-          <button aria-label="发送消息" disabled={busy || draft.trim().length === 0} type="submit">
-            {busy ? (
+          <button
+            aria-label="发送消息"
+            disabled={sendBusy || cancelBusy || draft.trim().length === 0}
+            type="submit"
+          >
+            {sendBusy ? (
               <LoaderCircle className="story-agent-panel__spinner" size={15} />
             ) : (
               <Send aria-hidden="true" size={15} />

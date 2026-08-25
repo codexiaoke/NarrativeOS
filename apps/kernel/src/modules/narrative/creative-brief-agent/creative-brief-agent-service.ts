@@ -398,7 +398,7 @@ function boundedConversation(
 }
 
 function formatAssistantMessage(content: CreativeBriefCandidateContent): string {
-  const questions = content.openQuestions.map((question) => `- ${question}`).join('\n');
+  const decision = content.decisionProposals?.[0];
   const researchCount = content.briefAnalysis?.researchQuestions.length ?? 0;
   const creativeSetting = content.creativeSetting;
   return [
@@ -408,9 +408,11 @@ function formatAssistantMessage(content: CreativeBriefCandidateContent): string 
     researchCount === 0
       ? null
       : `我整理了 ${researchCount} 个调研任务，正在后台自动查找真实来源。遇到证据不足或网络问题时我会反馈。`,
-    questions.length === 0
-      ? null
-      : `先确认一个会明显改变作品方向的问题：\n${content.openQuestions[0]}`,
+    decision === undefined
+      ? content.openQuestions[0] === undefined
+        ? null
+        : `还有一项信息需要你补充：\n${content.openQuestions[0]}`
+      : `我已经为一个会明显改变作品方向的问题准备了 ${decision.options.length} 个方案：\n${decision.question}\n请到“创作决策”直接选择，也可以在这里告诉我自定义方向。`,
   ]
     .filter((value): value is string => value !== null)
     .join('\n\n')

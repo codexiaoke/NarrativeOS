@@ -37,10 +37,12 @@ import { StoryFinalizationPanel } from './story-finalization-panel';
 import { CreativeBriefAgentPanel } from './creative-brief-agent-panel';
 import { CreativeSettingCanvas, CreativeSettingOutline } from './creative-setting-workbench';
 import {
+  createCreativeDecisionSelectionInstruction,
   creativeSettingSectionLabel,
   targetClassificationVersionLabel,
   type CreativeSettingSection,
 } from './creative-setting-workbench-model';
+import { useCreativeBriefAgentRun } from './use-creative-brief-agent-run';
 
 interface StoryWorkspaceProps {
   readonly projectId: string;
@@ -120,6 +122,14 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
   const [mode, setMode] = useState<NarrativeMode>('original');
   const [title, setTitle] = useState('');
   const [logline, setLogline] = useState('');
+  const briefAgentRun = useCreativeBriefAgentRun({
+    cloudAllowed: classification?.delivery.privacy !== 'local-only',
+    onWorkspaceChange: setBriefAgentWorkspace,
+    projectId,
+  });
+  const briefAgentRunning = ['prepared', 'running'].includes(
+    briefAgentWorkspace.activeRun?.status ?? '',
+  );
 
   const load = useCallback(async (): Promise<void> => {
     setPhase('loading');
@@ -297,6 +307,18 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
     }
   }
 
+  async function selectBriefDecision(decisionId: string, optionId: string): Promise<void> {
+    if (briefAgentRunning) return;
+    const decision = briefAgentWorkspace.decisions.find(
+      (item) => item.decisionId === decisionId && item.status === 'pending',
+    );
+    const option = decision?.options.find((item) => item.optionId === optionId);
+    if (decision === undefined || option === undefined) return;
+    await briefAgentRun.sendInstruction(
+      createCreativeDecisionSelectionInstruction(decision, option),
+    );
+  }
+
   if (phase === 'loading') {
     return (
       <section className="story-workspace story-workspace--state" aria-live="polite">
@@ -470,12 +492,15 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
             ) : (
               <StoryEditor
                 briefAgentWorkspace={briefAgentWorkspace}
+                briefDecisionBusy={briefAgentRun.busy || briefAgentRunning}
+                briefDecisionError={briefAgentRun.error}
                 briefReviewBusy={briefReviewBusy}
                 briefSection={briefSection}
                 classification={classification}
                 entities={entities}
                 events={events}
                 onBriefCandidateReview={reviewBriefCandidate}
+                onBriefDecisionSelect={selectBriefDecision}
                 overview={overview}
                 plotPlan={plotPlan}
                 stage={stage}
@@ -489,8 +514,11 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
           <div className="story-assistant__content">
             <StoryAssistantContent
               briefAgentWorkspace={briefAgentWorkspace}
+              briefAgentError={briefAgentRun.error}
+              briefAgentSendBusy={briefAgentRun.busy}
               cloudAllowed={classification?.delivery.privacy !== 'local-only'}
               onBriefAgentWorkspaceChange={setBriefAgentWorkspace}
+              onBriefAgentSendInstruction={briefAgentRun.sendInstruction}
               onAdopted={load}
               overview={overview}
               plotPlan={plotPlan}
@@ -715,24 +743,30 @@ function StoryInitializer({
 
 function StoryEditor({
   briefAgentWorkspace,
+  briefDecisionBusy,
+  briefDecisionError,
   briefReviewBusy,
   briefSection,
   classification,
   entities,
   events,
   onBriefCandidateReview,
+  onBriefDecisionSelect,
   overview,
   plotPlan,
   stage,
   worldState,
 }: {
   readonly briefAgentWorkspace: CreativeBriefAgentWorkspace;
+  readonly briefDecisionBusy: boolean;
+  readonly briefDecisionError: string | null;
   readonly briefReviewBusy: boolean;
   readonly briefSection: CreativeSettingSection;
   readonly classification: CreativeClassificationSnapshot | null;
   readonly entities: readonly StoryEntityVersion[];
   readonly events: readonly StoryEventVersion[];
   readonly onBriefCandidateReview: (action: 'adopt' | 'reject') => Promise<void>;
+  readonly onBriefDecisionSelect: (decisionId: string, optionId: string) => Promise<void>;
   readonly overview: NarrativeOverview | null;
   readonly plotPlan: PlotPlanSnapshot | null;
   readonly stage: StoryStage;
@@ -751,7 +785,10 @@ function StoryEditor({
       <CreativeSettingCanvas
         agentWorkspace={briefAgentWorkspace}
         classification={classification}
+        decisionBusy={briefDecisionBusy}
+        decisionError={briefDecisionError}
         onCandidateReview={onBriefCandidateReview}
+        onDecisionSelect={onBriefDecisionSelect}
         overview={overview}
         reviewBusy={briefReviewBusy}
         section={briefSection}
@@ -1120,8 +1157,11 @@ function StoryValidation({
 }
 
 function StoryAssistantContent({
+  briefAgentError,
+  briefAgentSendBusy,
   briefAgentWorkspace,
   cloudAllowed,
+  onBriefAgentSendInstruction,
   onBriefAgentWorkspaceChange,
   onAdopted,
   overview,
@@ -1129,8 +1169,11 @@ function StoryAssistantContent({
   projectId,
   stage,
 }: {
+  readonly briefAgentError: string | null;
+  readonly briefAgentSendBusy: boolean;
   readonly briefAgentWorkspace: CreativeBriefAgentWorkspace;
   readonly cloudAllowed: boolean;
+  readonly onBriefAgentSendInstruction: (instruction: string) => Promise<boolean>;
   readonly onBriefAgentWorkspaceChange: (workspace: CreativeBriefAgentWorkspace) => void;
   readonly onAdopted: () => Promise<void>;
   readonly overview: NarrativeOverview | null;
@@ -1149,9 +1192,11 @@ function StoryAssistantContent({
   if (stage?.stageId === 'creative_brief') {
     return (
       <CreativeBriefAgentPanel
-        cloudAllowed={cloudAllowed}
+        error={briefAgentError}
+        onSendInstruction={onBriefAgentSendInstruction}
         onWorkspaceChange={onBriefAgentWorkspaceChange}
         projectId={projectId}
+        sendBusy={briefAgentSendBusy}
         workspace={briefAgentWorkspace}
       />
     );

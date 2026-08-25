@@ -142,7 +142,30 @@ describe('Creative Brief Agent lifecycle', () => {
         },
         workingTitle: '记忆校订局',
       },
-      openQuestions: ['科技改写记忆的规则是否需要在故事核心阶段明确？'],
+      decisionProposals: [
+        {
+          allowCustom: true,
+          context: '规则披露的时间会决定悬念来自未知机制还是制度滥用。',
+          options: [
+            {
+              description: '在作品设定阶段明确技术边界，故事核心只设计人物如何利用规则。',
+              impact: '世界可信度更早稳定，后续冲突设计更确定。',
+              label: '现在明确规则',
+              optionId: 'define_rules_now',
+            },
+            {
+              description: '这里只锁定现实技术方向，到故事核心再确定具体边界。',
+              impact: '保留调整空间，但进入故事核心时必须先完成规则决策。',
+              label: '故事核心再明确',
+              optionId: 'defer_rules',
+            },
+          ],
+          question: '科技改写记忆的规则是否需要在作品设定阶段明确？',
+          recommendationReason: '先锁定技术边界能减少后续人物与剧情返工。',
+          recommendedOptionId: 'define_rules_now',
+        },
+      ],
+      openQuestions: [],
       rationale: '用户明确指定近未来、都市、写实悬疑和压抑克制。',
       selection: {
         primaryGenreTermId: 'nos.narrative.genre.suspense',
@@ -209,7 +232,11 @@ describe('Creative Brief Agent lifecycle', () => {
         title: '档案管理',
       });
       expect(researched.result.candidateHistory).toHaveLength(1);
-      expect(researched.result.decisions[0]).toMatchObject({ status: 'pending' });
+      expect(researched.result.decisions[0]).toMatchObject({
+        kind: 'choice',
+        recommendedOptionId: 'define_rules_now',
+        status: 'pending',
+      });
     });
 
     const followUp = await service.handle(

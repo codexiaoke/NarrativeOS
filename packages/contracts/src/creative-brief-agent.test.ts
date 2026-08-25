@@ -50,6 +50,29 @@ describe('Creative Brief Agent contracts', () => {
           },
           workingTitle: '记忆校订局',
         },
+        decisionProposals: [
+          {
+            allowCustom: true,
+            context: '科技规则的公开程度会改变悬疑结构。',
+            options: [
+              {
+                description: '在开场明确记忆校订的合法边界。',
+                impact: '观众更快理解规则，悬念转向谁在滥用规则。',
+                label: '开场公开规则',
+                optionId: 'rules_upfront',
+              },
+              {
+                description: '随调查逐步揭示记忆校订规则。',
+                impact: '悬念更强，但必须谨慎控制信息披露。',
+                label: '逐步揭示规则',
+                optionId: 'rules_revealed',
+              },
+            ],
+            question: '记忆校订规则应该何时向观众明确？',
+            recommendationReason: '逐步揭示更符合限制视角和悬疑体验。',
+            recommendedOptionId: 'rules_revealed',
+          },
+        ],
         openQuestions: ['故事是否需要明确限定为近未来？'],
         rationale: '用户描述强调城市技术生活，但没有要求超自然规则。',
         selection: {
@@ -66,10 +89,50 @@ describe('Creative Brief Agent contracts', () => {
   });
 
   it('accepts persisted candidates created before structured brief analysis', () => {
-    expect(
+    const parsed = creativeBriefCandidateContentSchema.parse({
+      openQuestions: [],
+      rationale: '历史候选只包含分类说明。',
+      selection: {
+        primaryGenreTermId: null,
+        secondaryGenreTermIds: [],
+        settingTermIds: [],
+        storyEraTermId: 'nos.narrative.era.unspecified',
+        toneTermIds: [],
+        worldModeTermId: 'nos.narrative.world.unspecified',
+      },
+      summary: '历史创作设定候选。',
+    });
+    expect(parsed.briefAnalysis).toBeUndefined();
+    expect(parsed.decisionProposals).toBeUndefined();
+  });
+
+  it('rejects decisions whose recommendation does not reference a unique option', () => {
+    const baseDecision = {
+      allowCustom: true,
+      context: '结局方向会改变主题落点。',
+      options: [
+        {
+          description: '公开真相。',
+          impact: '社会冲突扩大。',
+          label: '公开',
+          optionId: 'reveal',
+        },
+        {
+          description: '保护证人。',
+          impact: '真相暂时被压下。',
+          label: '保护',
+          optionId: 'protect',
+        },
+      ],
+      question: '主角最后优先公开真相还是保护证人？',
+      recommendationReason: '保护证人更符合人物弧。',
+      recommendedOptionId: 'missing',
+    };
+    expect(() =>
       creativeBriefCandidateContentSchema.parse({
+        decisionProposals: [baseDecision],
         openQuestions: [],
-        rationale: '历史候选只包含分类说明。',
+        rationale: '测试无效推荐。',
         selection: {
           primaryGenreTermId: null,
           secondaryGenreTermIds: [],
@@ -78,9 +141,32 @@ describe('Creative Brief Agent contracts', () => {
           toneTermIds: [],
           worldModeTermId: 'nos.narrative.world.unspecified',
         },
-        summary: '历史创作设定候选。',
-      }).briefAnalysis,
-    ).toBeUndefined();
+        summary: '无效决策候选。',
+      }),
+    ).toThrow(/recommendedOptionId/u);
+
+    expect(() =>
+      creativeBriefCandidateContentSchema.parse({
+        decisionProposals: [
+          {
+            ...baseDecision,
+            options: [baseDecision.options[0], baseDecision.options[0]],
+            recommendedOptionId: 'reveal',
+          },
+        ],
+        openQuestions: [],
+        rationale: '测试重复选项。',
+        selection: {
+          primaryGenreTermId: null,
+          secondaryGenreTermIds: [],
+          settingTermIds: [],
+          storyEraTermId: 'nos.narrative.era.unspecified',
+          toneTermIds: [],
+          worldModeTermId: 'nos.narrative.world.unspecified',
+        },
+        summary: '无效决策候选。',
+      }),
+    ).toThrow(/unique/u);
   });
 
   it('rejects a proposal that mixes primary and secondary genres', () => {
@@ -117,7 +203,7 @@ describe('Creative Brief Agent contracts', () => {
     );
 
     expect(request.operation).toBe('narrative.startCreativeBriefAgentRun');
-    expect(request.protocolVersion).toBe(26);
+    expect(request.protocolVersion).toBe(27);
   });
 
   it('accepts persisted user and assistant conversation messages', () => {

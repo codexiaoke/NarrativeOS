@@ -29,7 +29,10 @@ interface CreativeSettingOutlineProps {
 interface CreativeSettingCanvasProps {
   readonly agentWorkspace: CreativeBriefAgentWorkspace;
   readonly classification: CreativeClassificationSnapshot | null;
+  readonly decisionBusy: boolean;
+  readonly decisionError: string | null;
   readonly onCandidateReview: (action: 'adopt' | 'reject') => Promise<void>;
+  readonly onDecisionSelect: (decisionId: string, optionId: string) => Promise<void>;
   readonly overview: NarrativeOverview;
   readonly reviewBusy: boolean;
   readonly section: CreativeSettingSection;
@@ -110,7 +113,16 @@ export function CreativeSettingOutline({
 
 export function CreativeSettingCanvas(props: CreativeSettingCanvasProps) {
   if (props.section === 'research') return <ResearchView workspace={props.agentWorkspace} />;
-  if (props.section === 'questions') return <QuestionView workspace={props.agentWorkspace} />;
+  if (props.section === 'questions') {
+    return (
+      <QuestionView
+        busy={props.decisionBusy}
+        error={props.decisionError}
+        onSelect={props.onDecisionSelect}
+        workspace={props.agentWorkspace}
+      />
+    );
+  }
   if (props.section === 'history') return <HistoryView workspace={props.agentWorkspace} />;
   return <CreativeSettingDocumentView {...props} />;
 }
@@ -289,7 +301,17 @@ function ResearchView({ workspace }: { readonly workspace: CreativeBriefAgentWor
   );
 }
 
-function QuestionView({ workspace }: { readonly workspace: CreativeBriefAgentWorkspace }) {
+function QuestionView({
+  busy,
+  error,
+  onSelect,
+  workspace,
+}: {
+  readonly busy: boolean;
+  readonly error: string | null;
+  readonly onSelect: (decisionId: string, optionId: string) => Promise<void>;
+  readonly workspace: CreativeBriefAgentWorkspace;
+}) {
   const pending = workspace.decisions.filter(({ status }) => status === 'pending');
   const resolved = workspace.decisions.filter(({ status }) => status === 'resolved');
   return (
@@ -297,22 +319,69 @@ function QuestionView({ workspace }: { readonly workspace: CreativeBriefAgentWor
       <ViewHeading
         icon={<ListChecks aria-hidden="true" size={18} />}
         title="创作决策"
-        description="这里只记录会明显改变作品方向、且 AI 不能擅自决定的问题。直接在右侧自然语言回答，不需要填写表单。"
+        description="AI 已经把会改变作品方向的问题整理成可比较的方案。选择后会生成新的完整设定版本，不会直接写入正式事实。"
       />
       {pending.length === 0 ? (
         <InlineEmpty text="当前设定没有遗留的高影响问题。" />
       ) : (
         <section className="creative-decision-section">
-          <h3>等待你的回答</h3>
-          <ol className="creative-setting-numbered-list is-questions">
+          <h3>等待你的选择</h3>
+          <ol className="creative-decision-list">
             {pending.map((decision) => (
               <li key={decision.decisionId}>
-                <span>来自 v{decision.introducedRevision}</span>
-                <p>{decision.question}</p>
-                <small>在右侧直接回答这个问题</small>
+                <header>
+                  <span>来自 v{decision.introducedRevision}</span>
+                  <strong>{decision.question}</strong>
+                  {decision.context === null ? null : <p>{decision.context}</p>}
+                </header>
+                {decision.kind === 'clarification' ? (
+                  <p className="creative-decision-clarification">
+                    旧版本只保存了问题，没有可验证的方案。请在右侧补充信息，AI
+                    会在新版本中生成正式决策选项。
+                  </p>
+                ) : (
+                  <div className="creative-decision-options">
+                    {decision.options.map((option) => {
+                      const recommended = option.optionId === decision.recommendedOptionId;
+                      return (
+                        <button
+                          aria-label={`选择方案：${option.label}`}
+                          className={recommended ? 'is-recommended' : undefined}
+                          disabled={busy}
+                          key={option.optionId}
+                          onClick={() => void onSelect(decision.decisionId, option.optionId)}
+                          type="button"
+                        >
+                          <span>
+                            <strong>{option.label}</strong>
+                            {recommended ? <small>AI 推荐</small> : null}
+                          </span>
+                          <p>{option.description}</p>
+                          <em>影响：{option.impact}</em>
+                        </button>
+                      );
+                    })}
+                    {decision.recommendationReason === null ? null : (
+                      <p className="creative-decision-recommendation">
+                        推荐理由：{decision.recommendationReason}
+                      </p>
+                    )}
+                    {decision.allowCustom ? (
+                      <small className="creative-decision-custom">
+                        这些方向都不合适时，可以在右侧直接告诉 AI 你的自定义方案。
+                      </small>
+                    ) : null}
+                  </div>
+                )}
               </li>
             ))}
           </ol>
+          {error === null ? null : <p className="creative-decision-error">{error}</p>}
+          {busy ? (
+            <p aria-live="polite" className="creative-decision-busy">
+              AI 正在按所选方案生成新的完整设定…
+            </p>
+          ) : null}
         </section>
       )}
       {resolved.length === 0 ? null : (

@@ -472,7 +472,30 @@ describe('StoryWorkspace', () => {
             },
             workingTitle: '失名档案',
           },
-          openQuestions: ['主角是否始终处于当代都市？'],
+          decisionProposals: [
+            {
+              allowCustom: true,
+              context: '时代稳定性会影响身份记录系统的规则、调查路径和视觉连续性。',
+              options: [
+                {
+                  description: '全片保持当代沿海都市，不引入跨时代段落。',
+                  impact: '调查机制更写实，制作范围更集中。',
+                  label: '始终保持当代',
+                  optionId: 'contemporary_only',
+                },
+                {
+                  description: '用二十年前的短段落揭示身份记录第一次被修改。',
+                  impact: '真相层次更丰富，但会增加时代考据和场景成本。',
+                  label: '加入历史段落',
+                  optionId: 'historical_flashback',
+                },
+              ],
+              question: '主角是否始终处于当代都市？',
+              recommendationReason: '当前故事的压迫感来自熟悉现实被改写，保持当代更聚焦。',
+              recommendedOptionId: 'contemporary_only',
+            },
+          ],
+          openQuestions: [],
           rationale: '强化都市悬疑方向，同时保留用户确认权。',
           selection: {
             primaryGenreTermId: 'nos.narrative.genre.romance',
@@ -522,10 +545,16 @@ describe('StoryWorkspace', () => {
       ],
       decisions: [
         {
+          allowCustom: true,
+          context: '时代稳定性会影响身份记录系统的规则、调查路径和视觉连续性。',
           decisionId: `decision:${'a'.repeat(64)}`,
           introducedCandidateId: candidate.candidateId,
           introducedRevision: 1,
+          kind: 'choice',
+          options: candidate.content.decisionProposals?.[0]?.options ?? [],
           question: '主角是否始终处于当代都市？',
+          recommendationReason: '当前故事的压迫感来自熟悉现实被改写，保持当代更聚焦。',
+          recommendedOptionId: 'contemporary_only',
           resolution: null,
           resolvedCandidateId: null,
           resolvedRevision: null,
@@ -572,7 +601,7 @@ describe('StoryWorkspace', () => {
       latestCandidate: { ...candidateWorkspace.latestCandidate, status: 'rejected' as const },
     };
     bridge.rejectCreativeBriefAgentCandidate.mockResolvedValue(rejectedWorkspace);
-    bridge.startCreativeBriefAgentRun.mockResolvedValue({
+    bridge.startCreativeBriefAgentRun.mockResolvedValueOnce(candidateWorkspace).mockResolvedValue({
       ...rejectedWorkspace,
       activeRun: {
         ...candidateWorkspace.activeRun,
@@ -626,7 +655,21 @@ describe('StoryWorkspace', () => {
 
     fireEvent.click(within(outline).getByRole('button', { name: /创作决策/u }));
     expect(screen.getByText('主角是否始终处于当代都市？')).toBeTruthy();
-    expect(screen.getByText('在右侧直接回答这个问题')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '选择方案：始终保持当代' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '选择方案：加入历史段落' })).toBeTruthy();
+    expect(screen.getByText('AI 推荐')).toBeTruthy();
+    expect(screen.getByText(/推荐理由：当前故事的压迫感/u)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '选择方案：始终保持当代' }));
+    await waitFor(() => expect(bridge.startCreativeBriefAgentRun).toHaveBeenCalledOnce());
+    expect(bridge.startCreativeBriefAgentRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        instruction: expect.stringMatching(
+          /我选择创作决策“主角是否始终处于当代都市？”中的方案“始终保持当代”[\s\S]*保留其他未要求改变的内容/u,
+        ),
+        provider: expect.objectContaining({ providerId: 'loopback_openai' }),
+      }),
+    );
+    bridge.startCreativeBriefAgentRun.mockClear();
 
     fireEvent.click(within(outline).getByRole('button', { name: /版本历史/u }));
     expect(screen.getAllByText('v1').length).toBeGreaterThan(0);

@@ -94,10 +94,48 @@ export const creativeSettingDocumentSchema = z
   })
   .strict();
 
+export const creativeBriefDecisionOptionSchema = z
+  .object({
+    description: z.string().trim().min(1).max(500),
+    impact: z.string().trim().min(1).max(800),
+    label: z.string().trim().min(1).max(120),
+    optionId: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),
+  })
+  .strict();
+
+export const creativeBriefDecisionProposalSchema = z
+  .object({
+    allowCustom: z.boolean(),
+    context: z.string().trim().min(1).max(800),
+    options: z.array(creativeBriefDecisionOptionSchema).min(2).max(4),
+    question: z.string().trim().min(1).max(500),
+    recommendationReason: z.string().trim().min(1).max(800),
+    recommendedOptionId: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),
+  })
+  .strict()
+  .superRefine((proposal, context) => {
+    const optionIds = proposal.options.map(({ optionId }) => optionId);
+    if (new Set(optionIds).size !== optionIds.length) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Creative decision optionId values must be unique.',
+        path: ['options'],
+      });
+    }
+    if (!optionIds.includes(proposal.recommendedOptionId)) {
+      context.addIssue({
+        code: 'custom',
+        message: 'recommendedOptionId must reference one of the decision options.',
+        path: ['recommendedOptionId'],
+      });
+    }
+  });
+
 export const creativeBriefCandidateContentSchema = z
   .object({
     briefAnalysis: creativeBriefAnalysisSchema.optional(),
     creativeSetting: creativeSettingDocumentSchema.optional(),
+    decisionProposals: z.array(creativeBriefDecisionProposalSchema).max(6).optional(),
     openQuestions: z.array(z.string().trim().min(1).max(500)).max(8),
     rationale: z.string().trim().min(1).max(2_000),
     selection: narrativeClassificationSelectionSchema,
@@ -196,16 +234,59 @@ export const creativeBriefCandidateHistoryEntrySchema = z
 
 export const creativeBriefDecisionSchema = z
   .object({
+    allowCustom: z.boolean(),
+    context: z.string().trim().min(1).max(800).nullable(),
     decisionId: z.string().regex(/^decision:[a-f0-9]{64}$/),
     introducedCandidateId: z.uuid(),
     introducedRevision: z.number().int().min(1),
+    kind: z.enum(['choice', 'clarification']),
+    options: z.array(creativeBriefDecisionOptionSchema).max(4),
     question: z.string().trim().min(1).max(500),
+    recommendationReason: z.string().trim().min(1).max(800).nullable(),
+    recommendedOptionId: z
+      .string()
+      .regex(/^[a-z][a-z0-9_-]{0,63}$/)
+      .nullable(),
     resolution: z.string().trim().min(1).max(4_000).nullable(),
     resolvedCandidateId: z.uuid().nullable(),
     resolvedRevision: z.number().int().min(1).nullable(),
     status: z.enum(['pending', 'resolved']),
   })
-  .strict();
+  .strict()
+  .superRefine((decision, context) => {
+    const optionIds = decision.options.map(({ optionId }) => optionId);
+    if (decision.kind === 'choice') {
+      if (decision.options.length < 2) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Choice decisions require at least two options.',
+          path: ['options'],
+        });
+      }
+      if (
+        decision.context === null ||
+        decision.recommendationReason === null ||
+        decision.recommendedOptionId === null ||
+        !optionIds.includes(decision.recommendedOptionId)
+      ) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Choice decision recommendation fields must reference a valid option.',
+          path: ['recommendedOptionId'],
+        });
+      }
+    } else if (
+      decision.options.length > 0 ||
+      decision.recommendedOptionId !== null ||
+      decision.recommendationReason !== null
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Clarification decisions cannot contain choice options.',
+        path: ['options'],
+      });
+    }
+  });
 
 export const creativeBriefAgentWorkspaceSchema = z
   .object({
@@ -308,6 +389,8 @@ export const narrativeRejectCreativeBriefAgentCandidateResponseSchema = response
 export type CreativeBriefCandidateContent = z.infer<typeof creativeBriefCandidateContentSchema>;
 export type CreativeBriefAnalysis = z.infer<typeof creativeBriefAnalysisSchema>;
 export type CreativeBriefResearchQuestion = z.infer<typeof creativeBriefResearchQuestionSchema>;
+export type CreativeBriefDecisionOption = z.infer<typeof creativeBriefDecisionOptionSchema>;
+export type CreativeBriefDecisionProposal = z.infer<typeof creativeBriefDecisionProposalSchema>;
 export type CreativeSettingDocument = z.infer<typeof creativeSettingDocumentSchema>;
 export type CreativeBriefMessage = z.infer<typeof creativeBriefMessageSchema>;
 export type CreativeBriefCandidateHistoryEntry = z.infer<

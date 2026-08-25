@@ -38,6 +38,43 @@ describe('Creative Brief workspace projection', () => {
     ]);
     expect(decisions[0]).toMatchObject({ question, resolution: null, status: 'pending' });
   });
+
+  it('projects AI-generated options and preserves them when the choice resolves', () => {
+    const question = '真相应在中点公开还是结尾公开？';
+    const proposal = {
+      allowCustom: true,
+      context: '披露位置会改变后半段的戏剧驱动力。',
+      options: [
+        {
+          description: '中点公开真相，后半段转为公开对抗。',
+          impact: '角色行动更主动。',
+          label: '中点公开',
+          optionId: 'midpoint_reveal',
+        },
+        {
+          description: '结尾才公开真相，持续保持调查悬念。',
+          impact: '悬念更集中，但人物主动性需要额外支撑。',
+          label: '结尾公开',
+          optionId: 'final_reveal',
+        },
+      ],
+      question,
+      recommendationReason: '中点公开能让选择后果成为真正的后半段冲突。',
+      recommendedOptionId: 'midpoint_reveal',
+    };
+    const decisions = projectCreativeBriefDecisions([
+      historyEntry(2, [], '我选择“中点公开”。'),
+      historyEntry(1, [], '请给出披露方案。', 'pending', [proposal]),
+    ]);
+    expect(decisions[0]).toMatchObject({
+      kind: 'choice',
+      options: proposal.options,
+      recommendationReason: proposal.recommendationReason,
+      recommendedOptionId: 'midpoint_reveal',
+      resolution: '我选择“中点公开”。',
+      status: 'resolved',
+    });
+  });
 });
 
 function historyEntry(
@@ -45,6 +82,7 @@ function historyEntry(
   openQuestions: readonly string[],
   instruction: string,
   status: 'adopted' | 'pending' | 'rejected' = 'pending',
+  decisionProposals?: CreativeBriefCandidateHistoryEntry['candidate']['content']['decisionProposals'],
 ): CreativeBriefCandidateHistoryEntry {
   const suffix = String(revision).padStart(12, '0');
   return {
@@ -52,6 +90,7 @@ function historyEntry(
       baseClassificationVersionId: null,
       candidateId: `11111111-1111-4111-8111-${suffix}`,
       content: {
+        decisionProposals,
         openQuestions: [...openQuestions],
         rationale: '测试候选。',
         selection,

@@ -1,6 +1,7 @@
 import {
   creativeBriefAnalysisSchema,
   creativeBriefCandidateContentSchema,
+  creativeBriefDecisionProposalSchema,
   creativeSettingDocumentSchema,
   type CreativeBriefCandidateContent,
 } from '@narrativeos/contracts';
@@ -8,6 +9,7 @@ import {
 const generatedCreativeBriefCandidateSchema = creativeBriefCandidateContentSchema.extend({
   briefAnalysis: creativeBriefAnalysisSchema,
   creativeSetting: creativeSettingDocumentSchema,
+  decisionProposals: creativeBriefDecisionProposalSchema.array().max(6),
 });
 
 const boundedString = (maxLength: number) => ({
@@ -125,6 +127,51 @@ export const CREATIVE_BRIEF_OUTPUT_TOOL = {
         ],
         type: 'object',
       },
+      decisionProposals: {
+        items: {
+          additionalProperties: false,
+          properties: {
+            allowCustom: { type: 'boolean' },
+            context: boundedString(800),
+            options: {
+              items: {
+                additionalProperties: false,
+                properties: {
+                  description: boundedString(500),
+                  impact: boundedString(800),
+                  label: boundedString(120),
+                  optionId: {
+                    ...boundedString(64),
+                    pattern: '^[a-z][a-z0-9_-]{0,63}$',
+                  },
+                },
+                required: ['optionId', 'label', 'description', 'impact'],
+                type: 'object',
+              },
+              maxItems: 4,
+              minItems: 2,
+              type: 'array',
+            },
+            question: boundedString(500),
+            recommendationReason: boundedString(800),
+            recommendedOptionId: {
+              ...boundedString(64),
+              pattern: '^[a-z][a-z0-9_-]{0,63}$',
+            },
+          },
+          required: [
+            'question',
+            'context',
+            'options',
+            'recommendedOptionId',
+            'recommendationReason',
+            'allowCustom',
+          ],
+          type: 'object',
+        },
+        maxItems: 6,
+        type: 'array',
+      },
       openQuestions: boundedStringArray(8, 500),
       rationale: boundedString(2_000),
       selection: {
@@ -152,6 +199,7 @@ export const CREATIVE_BRIEF_OUTPUT_TOOL = {
     required: [
       'creativeSetting',
       'briefAnalysis',
+      'decisionProposals',
       'selection',
       'summary',
       'rationale',
