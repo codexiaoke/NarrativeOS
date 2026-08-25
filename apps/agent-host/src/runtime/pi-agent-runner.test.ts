@@ -198,6 +198,62 @@ describe('PiAgentRunner', () => {
     });
     expect(result).toEqual({ output: candidate, stopReason: 'completed' });
   });
+
+  it('classifies a truncated provider response without logging generated content', async () => {
+    server = createServer((request, response) => {
+      request.resume();
+      request.once('end', () => {
+        response.writeHead(200, {
+          'content-type': 'text/event-stream',
+          connection: 'keep-alive',
+        });
+        response.write(
+          event({
+            choices: [
+              {
+                delta: { content: '{"title":"unfinished', role: 'assistant' },
+                finish_reason: 'length',
+                index: 0,
+              },
+            ],
+            created: 1,
+            id: 'chatcmpl-truncated-agent-test',
+            model: 'fake-story-model',
+            object: 'chat.completion.chunk',
+          }),
+        );
+        response.end('data: [DONE]\n\n');
+      });
+    });
+    await new Promise<void>((resolve) => server?.listen(0, '127.0.0.1', resolve));
+    const address = server.address() as AddressInfo;
+    const runner = new PiAgentRunner();
+
+    await expect(
+      runner.execute({
+        model: {
+          authentication: { kind: 'none' },
+          baseUrl: `http://127.0.0.1:${address.port}/v1`,
+          id: 'fake-story-model',
+          providerId: 'loopback_openai',
+        },
+        outputTool: {
+          description: 'Submit one story candidate.',
+          label: 'Submit story candidate',
+          name: 'submit_story_candidate',
+          parameters: {
+            additionalProperties: false,
+            properties: { title: { type: 'string' } },
+            required: ['title'],
+            type: 'object',
+          },
+        },
+        runId: randomUUID(),
+        systemPrompt: 'Submit a structured candidate.',
+        userPrompt: 'Create the candidate.',
+      }),
+    ).rejects.toMatchObject({ code: 'MODEL_OUTPUT_TRUNCATED' });
+  });
 });
 
 function event(value: unknown): string {

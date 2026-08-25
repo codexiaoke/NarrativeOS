@@ -7,7 +7,7 @@ import {
 } from '@narrativeos/contracts/internal';
 import { createConsoleLogger } from '@narrativeos/diagnostics';
 
-import { PiAgentRunner } from './runtime/pi-agent-runner';
+import { getPiAgentFailureCode, PiAgentRunner } from './runtime/pi-agent-runner';
 import { BingResearchProvider, ResearchProviderError } from './runtime/bing-research-provider';
 
 interface ParentPortMessageEvent {
@@ -104,8 +104,11 @@ async function handleMessage(targetPort: UtilityParentPort, message: unknown): P
         result,
       }),
     );
-  } catch {
-    logger.error('agent-host.run-failed', { runId: request.data.payload.runId });
+  } catch (error) {
+    logger.error('agent-host.run-failed', {
+      failureCode: getPiAgentFailureCode(error),
+      runId: request.data.payload.runId,
+    });
     targetPort.postMessage(
       agentRuntimeResponseSchema.parse({
         error: {

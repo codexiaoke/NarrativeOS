@@ -1,5 +1,5 @@
 import { Agent, type AgentTool } from '@earendil-works/pi-agent-core';
-import { Type, type Model } from '@earendil-works/pi-ai';
+import { Type, type AssistantMessage, type Model } from '@earendil-works/pi-ai';
 import {
   streamSimple,
   type OpenAICompletionsOptions,
@@ -16,6 +16,24 @@ type ExecutePayload = AgentHostRuntimeExecuteRequest['payload'];
 export interface PiAgentRunResult {
   readonly output: Readonly<Record<string, unknown>>;
   readonly stopReason: 'aborted' | 'completed';
+}
+
+export type PiAgentFailureCode =
+  | 'MODEL_OUTPUT_TRUNCATED'
+  | 'MODEL_TOOL_NOT_CALLED'
+  | 'PROVIDER_STREAM_ERROR'
+  | 'TOOL_ARGUMENTS_REJECTED'
+  | 'UNCLASSIFIED_AGENT_FAILURE';
+
+export class PiAgentRunError extends Error {
+  public constructor(public readonly code: PiAgentFailureCode) {
+    super(code);
+    this.name = 'PiAgentRunError';
+  }
+}
+
+export function getPiAgentFailureCode(error: unknown): PiAgentFailureCode {
+  return error instanceof PiAgentRunError ? error.code : 'UNCLASSIFIED_AGENT_FAILURE';
 }
 
 export class PiAgentRunner {
@@ -80,13 +98,13 @@ export class PiAgentRunner {
     try {
       await agent.prompt(payload.userPrompt);
       if (agent.state.errorMessage !== undefined) {
-        throw new Error(agent.state.errorMessage);
+        throw new PiAgentRunError('PROVIDER_STREAM_ERROR');
       }
       if (output === undefined) {
         if (agent.signal?.aborted === true) {
           return { output: {}, stopReason: 'aborted' };
         }
-        throw new Error('The model completed without submitting a structured candidate.');
+        throw classifyMissingOutput(agent.state.messages);
       }
       return { output, stopReason: 'completed' };
     } finally {
@@ -104,6 +122,20 @@ export class PiAgentRunner {
     for (const agent of this.#activeAgents.values()) agent.abort();
     this.#activeAgents.clear();
   }
+}
+
+function classifyMissingOutput(messages: readonly unknown[]): PiAgentRunError {
+  const assistant = [...messages]
+    .reverse()
+    .find(
+      (message): message is AssistantMessage =>
+        typeof message === 'object' && message !== null && 'role' in message && message.role === 'assistant',
+    );
+  if (assistant?.stopReason === 'length') return new PiAgentRunError('MODEL_OUTPUT_TRUNCATED');
+  if (assistant?.content.some(({ type }) => type === 'toolCall') === true) {
+    return new PiAgentRunError('TOOL_ARGUMENTS_REJECTED');
+  }
+  return new PiAgentRunError('MODEL_TOOL_NOT_CALLED');
 }
 
 function createProviderModel(payload: ExecutePayload): Model<'openai-completions'> {
