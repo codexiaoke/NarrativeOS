@@ -334,14 +334,14 @@ function QuestionView({
                   <strong>{decision.question}</strong>
                   {decision.context === null ? null : <p>{decision.context}</p>}
                 </header>
-                {decision.kind === 'clarification' ? (
+                {decision.kind !== 'choice' || decision.options?.length === 0 ? (
                   <p className="creative-decision-clarification">
                     旧版本只保存了问题，没有可验证的方案。请在右侧补充信息，AI
                     会在新版本中生成正式决策选项。
                   </p>
                 ) : (
                   <div className="creative-decision-options">
-                    {decision.options.map((option) => {
+                    {decision.options?.map((option) => {
                       const recommended = option.optionId === decision.recommendedOptionId;
                       return (
                         <button
