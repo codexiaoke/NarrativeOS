@@ -492,6 +492,7 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
           <div className="story-assistant__content">
             <StoryAssistantContent
               briefAgentWorkspace={briefAgentWorkspace}
+              cloudAllowed={classification?.delivery.privacy !== 'local-only'}
               onBriefAgentWorkspaceChange={setBriefAgentWorkspace}
               onAdopted={load}
               overview={overview}
@@ -1436,6 +1437,7 @@ function StoryValidation({
 
 function StoryAssistantContent({
   briefAgentWorkspace,
+  cloudAllowed,
   onBriefAgentWorkspaceChange,
   onAdopted,
   overview,
@@ -1444,6 +1446,7 @@ function StoryAssistantContent({
   stage,
 }: {
   readonly briefAgentWorkspace: CreativeBriefAgentWorkspace;
+  readonly cloudAllowed: boolean;
   readonly onBriefAgentWorkspaceChange: (workspace: CreativeBriefAgentWorkspace) => void;
   readonly onAdopted: () => Promise<void>;
   readonly overview: NarrativeOverview | null;
@@ -1462,6 +1465,7 @@ function StoryAssistantContent({
   if (stage?.stageId === 'creative_brief') {
     return (
       <CreativeBriefAgentPanel
+        cloudAllowed={cloudAllowed}
         onWorkspaceChange={onBriefAgentWorkspaceChange}
         projectId={projectId}
         workspace={briefAgentWorkspace}

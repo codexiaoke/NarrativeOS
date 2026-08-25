@@ -8,12 +8,14 @@ import {
 } from '@narrativeos/contracts';
 
 interface CreativeBriefAgentPanelProps {
+  readonly cloudAllowed: boolean;
   readonly onWorkspaceChange: (workspace: CreativeBriefAgentWorkspace) => void;
   readonly projectId: string;
   readonly workspace: CreativeBriefAgentWorkspace;
 }
 
 export function CreativeBriefAgentPanel({
+  cloudAllowed,
   onWorkspaceChange,
   projectId,
   workspace,
@@ -63,19 +65,20 @@ export function CreativeBriefAgentPanel({
     setBusy(true);
     setError(null);
     try {
-      const provider = deepSeekConfigured
-        ? {
-            baseUrl: DEEPSEEK_API_BASE_URL,
-            credentialRef: DEEPSEEK_CREDENTIAL_REF,
-            dataOutboundApproved: true as const,
-            modelId: 'deepseek-chat',
-            providerId: 'deepseek' as const,
-          }
-        : {
-            baseUrl: 'http://127.0.0.1:11434/v1',
-            modelId: 'qwen2.5:14b',
-            providerId: 'loopback_openai' as const,
-          };
+      const provider =
+        deepSeekConfigured && cloudAllowed
+          ? {
+              baseUrl: DEEPSEEK_API_BASE_URL,
+              credentialRef: DEEPSEEK_CREDENTIAL_REF,
+              dataOutboundApproved: true as const,
+              modelId: 'deepseek-chat',
+              providerId: 'deepseek' as const,
+            }
+          : {
+              baseUrl: 'http://127.0.0.1:11434/v1',
+              modelId: 'qwen2.5:14b',
+              providerId: 'loopback_openai' as const,
+            };
       const next = await window.narrativeOS.narrative.startCreativeBriefAgentRun({
         idempotencyKey: crypto.randomUUID(),
         instruction,
@@ -86,7 +89,7 @@ export function CreativeBriefAgentPanel({
       onWorkspaceChange(next);
     } catch {
       setError(
-        deepSeekConfigured
+        deepSeekConfigured && cloudAllowed
           ? '消息发送失败，请检查项目云端权限或 DeepSeek 配置。'
           : '消息发送失败，请在设置中配置 DeepSeek，或启动本机模型服务。',
       );
