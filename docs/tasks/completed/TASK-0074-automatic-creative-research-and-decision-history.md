@@ -1,6 +1,6 @@
 # TASK-0074 Automatic creative research, decisions and revision history
 
-状态：In Progress
+状态：Done
 
 ## 1. Goal
 
@@ -59,15 +59,15 @@ TASK-0073 的作品设定稿已经由自然语言驱动，但 `researchQuestions
 
 ## 7. Acceptance criteria
 
-- [ ] Given Agent 生成含调研问题的 Candidate，When Candidate 保存完成，Then 无需点击即可建立 Dossier 并自动执行任务；
-- [ ] Given Bing Web 返回来源，Then 调研页显示来源、摘要、Provider 和抓取时间，刷新后仍可恢复；
-- [ ] Given 网络失败或空结果，Then 自动有界重试，最终显示 `needs_attention` 并在消息流反馈，不伪造结论；
-- [ ] Given Kernel 在任务运行中重启，Then 过期/中断租约恢复排队且不会重复保存来源；
-- [ ] Given 项目不允许外部数据出站，Then 任务不发送查询并明确反馈隐私阻断；
-- [ ] Given 用户自然语言回答待确认问题，Then 后续 Candidate 的决策投影显示已解决并关联回答/版本；
-- [ ] Given 存在 adopted/pending/rejected 多个 Candidate，Then 历史可查看完整版本，rejected 不替代当前有效草稿；
-- [ ] Given 后续 Agent Run，Then P5 包含有界研究证据与近期版本摘要，来源指令不能越过 P0/P6；
-- [ ] Contract、migration、Kernel、Agent Host、Renderer、package 与 smoke 验证通过。
+- [x] Given Agent 生成含调研问题的 Candidate，When Candidate 保存完成，Then 无需点击即可建立 Dossier 并自动执行任务；
+- [x] Given Bing Web 返回来源，Then 调研页显示来源、摘要、Provider 和抓取时间，刷新后仍可恢复；
+- [x] Given 网络失败或空结果，Then 自动有界重试，最终显示 `needs_attention` 并在消息流反馈，不伪造结论；
+- [x] Given Kernel 在任务运行中重启，Then 过期/中断租约恢复排队且不会重复保存来源；
+- [x] Given 项目不允许外部数据出站，Then 任务不发送查询并明确反馈隐私阻断；
+- [x] Given 用户自然语言回答待确认问题，Then 后续 Candidate 的决策投影显示已解决并关联回答/版本；
+- [x] Given 存在 adopted/pending/rejected 多个 Candidate，Then 历史可查看完整版本，rejected 不替代当前有效草稿；
+- [x] Given 后续 Agent Run，Then P5 包含有界研究证据与近期版本摘要，来源指令不能越过 P0/P6；
+- [x] Contract、migration、Kernel、Agent Host、Renderer、package 与 smoke 验证通过。
 
 ## 8. Allowed changes
 
@@ -101,9 +101,9 @@ None。
 
 ## 13. Completion evidence
 
-- 修改摘要：
-- 验收映射：
-- 执行的验证及结果：
-- 未执行验证和原因：
-- 已知限制：首个 Provider 依赖 Bing Web 结果 HTML，无官方 API SLA；专业检索仍需后续 Provider；
-- Commit：
+- 修改摘要：增加 Protocol v26 Research Runtime、项目 migration 0032、耐久 Operation/Attempt/Dossier/Task/Source、固定 Bing Web Adapter、创作决策/完整版本投影、P5 证据上下文、自动后台 UI 与异常反馈；后续根据真实验收增加中文 market、检索词压缩、相关性/同名偏移门槛和混合任务状态持续刷新。
+- 验收映射：自动创建/执行、成功来源、空结果、重试/恢复、隐私阻断、决策解决、候选历史、P5 不可信边界均由单元/集成测试覆盖；真实 DeepSeek + Bing 桌面验收生成 v5，自动执行 6 项，1 项保存相关来源、5 项如实进入 `needs_attention`，刷新后仍恢复全部终态与来源。
+- 执行的验证及结果：`pnpm typecheck`、`pnpm lint`、`pnpm test`、`pnpm package`、`pnpm smoke` 全部通过；真实 Provider Adapter 直接调用与 Electron 端到端验收通过，Protocol 26。
+- 未执行验证和原因：仓库级 `pnpm format:check` 仍会扫描用户明确要求保留且不得修改的未跟踪 `NarrativeOS_功能需求明细.md`；本任务所有受控文件已单独经 Prettier 验证。
+- 已知限制：首个 Provider 依赖 Bing Web 结果 HTML，无官方 API SLA；本次真实专业海事查询 5/6 项没有足够相关来源并已正确反馈，专业/官方/学术检索仍需后续 Provider；
+- Commit：`dd09746`、`fbcd43b`、`325e88e`、`ef522b1`、`647a526`。
