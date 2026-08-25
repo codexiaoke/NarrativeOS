@@ -95,7 +95,7 @@ Project migration `0014_project_visual_classification` 追加独立 Visual Vocab
 - Brief Analyst 锁定 Delivery 摘要、Source/Target Canon、当前 Target 分类与 Vocabulary Release，输出结构化候选、理由和待确认问题；采用复用 `narrative.setClassification` 的版本、影响和审计语义，拒绝/取消/失败不改变正式分类；
 - UI 明示 `dynamic_comic` Delivery Term 不会暗推 2D、动漫风格、时代或题材，并要求用户在上游 Release 就绪后逐维确认。
 
-当前 Creative Brief Agent 契约将协议提升到 v22；Main、Preload 与 Kernel 双边严格校验，不暴露通用 IPC 或密钥。
+当前 Creative Brief Conversation 契约将协议提升到 v23；Main、Preload 与 Kernel 双边严格校验，不暴露通用 IPC 或密钥。故事工作台右侧不提供 Provider 表单，只显示持久化 Q&A 消息流和底部输入/发送/停止；Provider 凭据继续由设置页和 Main Credential Broker 管理，项目 `local-only` 策略强制使用本机执行。
 
 ## 8. 后续边界
 

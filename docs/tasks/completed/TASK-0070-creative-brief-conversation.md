@@ -1,6 +1,6 @@
 # TASK-0070 Creative Brief Conversation
 
-状态：Active
+状态：Completed
 
 ## 1. Goal
 
@@ -24,13 +24,13 @@
 
 ## 4. Acceptance criteria
 
-- [ ] 右侧只包含 Q&A 消息流和底部固定输入栏，没有上方标题或 Provider 表单；
-- [ ] 用户消息立即可见，AI 回复在运行完成后加入消息流，刷新后历史仍存在；
-- [ ] 后续轮次获得有界历史对话上下文；
-- [ ] 发送使用设置中已配置的默认 Provider；本地项目不允许隐式云端出站；
-- [ ] 运行中显示停止按钮，失败/取消以消息区内的轻量状态呈现；
-- [ ] AI 回复可以携带结构化候选；候选仍只在主画布采用/拒绝；
-- [ ] Contracts、migration、Kernel、Renderer 和刷新/取消/候选回归测试通过。
+- [x] 右侧只包含 Q&A 消息流和底部固定输入栏，没有上方标题或 Provider 表单；
+- [x] 用户消息立即可见，AI 回复在运行完成后加入消息流，刷新后历史仍存在；
+- [x] 后续轮次获得有界历史对话上下文；
+- [x] 发送使用设置中已配置的默认 Provider；本地项目不允许隐式云端出站；
+- [x] 运行中显示停止按钮，失败/取消以消息区内的轻量状态呈现；
+- [x] AI 回复可以携带结构化候选；候选仍只在主画布采用/拒绝；
+- [x] Contracts、migration、Kernel、Renderer 和刷新/取消/候选回归测试通过。
 
 ## 5. Out of scope
 
@@ -46,4 +46,9 @@
 
 ## 7. Completion evidence
 
-待完成后回填。
+- Protocol v23 的 `CreativeBriefMessage` 和 Workspace 消息列表已完成；`0031_project_creative_brief_conversation` 保存稳定 Message/Run/Candidate 关联，不修改 `0030`；
+- 用户消息随 Run 准备提交，AI 回复随候选完成提交；刷新恢复最多 100 条，下一轮编译最近 40 条、最多 12,000 字符的有界历史；
+- 右侧实际 UI 只有可滚动 Q&A 和底部固定输入/发送/停止，没有标题、身份卡、Provider、Endpoint、Model 或 Run 状态头；
+- 已通过实际 Electron 视觉/可访问性检查；`local-only` 项目使用本机 Provider，其他项目在 DeepSeek 已配置时使用固定官方 Provider；
+- tracked Prettier、lint、typecheck、82 个 Test Files / 327 个 Tests、Electron package 和 packaged smoke 全部通过，smoke 报告 Protocol v23 `status=ready`；
+- Commits：`e11d96b`、`c38f8e5`、`7209089`、`02d9135`、`c917273`、`b369c2d`。
