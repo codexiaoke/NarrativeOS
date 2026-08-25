@@ -24,6 +24,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createKernelService, type KernelService } from '../../kernel-service';
 import type { AgentRuntimePort } from '../../platform/agent-runtime/agent-runtime-port';
+import { confirmTargetNarrativeClassification } from '../../test-support/narrative-classification';
 
 const cleanupPaths: string[] = [];
 const logger = { error: () => undefined, info: () => undefined, warn: () => undefined };
@@ -360,6 +361,7 @@ async function createProjectService(
 }
 
 async function enterStoryCore(service: KernelService, projectId: string): Promise<void> {
+  await confirmTargetNarrativeClassification(service, projectId);
   const completed = await service.handle(
     createNarrativeCompleteStoryWorkflowStageRequest(randomUUID(), {
       expectedWorkflowVersion: 0,

@@ -51,6 +51,7 @@ export const storyWorkflowOutputRefSchema = z
   .object({
     kind: z.enum([
       'ontology_release',
+      'narrative_classification_version',
       'plot_plan_version',
       'story_baseline',
       'story_design_version',

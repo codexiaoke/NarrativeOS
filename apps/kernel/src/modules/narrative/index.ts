@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Logger } from '@narrativeos/diagnostics';
+import type { DeliveryClassificationVersion } from '@narrativeos/contracts';
 
 import type { ArtifactService } from '../artifact';
 import type { DeliveryBriefService } from '../workspace-project';
@@ -18,6 +19,7 @@ import { StoryStageAgentService } from './stage-agent/story-stage-agent-service'
 import { StoryPlotStageAgentService } from './plot-stage-agent/story-plot-stage-agent-service';
 import { StoryWorkflowService } from './workflow/story-workflow-service';
 import { StoryFinalizationService } from './finalization/story-finalization-service';
+import { CreativeBriefAgentService } from './creative-brief-agent/creative-brief-agent-service';
 
 export { NarrativeError } from './domain/narrative';
 
@@ -94,6 +96,21 @@ export function createStoryAgentService(options: {
   return new StoryAgentService(options);
 }
 
+export function createCreativeBriefAgentService(options: {
+  readonly logger: Logger;
+  readonly narrative: NarrativeService;
+  readonly projectPolicy: {
+    openProject(projectId: string): Promise<{
+      readonly deliveryClassification: DeliveryClassificationVersion;
+    }>;
+  };
+  readonly projectScopes: ProjectScopeResolver;
+  readonly runtime: AgentRuntimePort;
+  readonly workflows: StoryWorkflowService;
+}): CreativeBriefAgentService {
+  return new CreativeBriefAgentService(options);
+}
+
 export function createStoryStageAgentService(options: {
   readonly logger: Logger;
   readonly narrative: NarrativeService;
@@ -164,3 +181,4 @@ export type { StoryStageAgentService } from './stage-agent/story-stage-agent-ser
 export type { StoryPlotStageAgentService } from './plot-stage-agent/story-plot-stage-agent-service';
 export type { StoryWorkflowService } from './workflow/story-workflow-service';
 export type { StoryFinalizationService } from './finalization/story-finalization-service';
+export type { CreativeBriefAgentService } from './creative-brief-agent/creative-brief-agent-service';

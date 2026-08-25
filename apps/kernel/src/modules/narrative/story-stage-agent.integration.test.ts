@@ -23,6 +23,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createKernelService, type KernelService } from '../../kernel-service';
 import type { AgentRuntimePort } from '../../platform/agent-runtime/agent-runtime-port';
+import { confirmTargetNarrativeClassification } from '../../test-support/narrative-classification';
 
 const cleanupPaths: string[] = [];
 const logger = { error: () => undefined, info: () => undefined, warn: () => undefined };
@@ -351,6 +352,7 @@ async function initializeAndEnterWorld(service: KernelService, projectId: string
     }),
   );
   if (initialized?.ok !== true) throw new Error('Narrative initialization failed.');
+  await confirmTargetNarrativeClassification(service, projectId);
   let version = 0;
   for (const action of [
     { kind: 'complete', stageId: 'creative_brief' },

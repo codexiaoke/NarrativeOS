@@ -71,7 +71,12 @@ export function outputFor(
 ): StoryWorkflowOutputSnapshot {
   const values: readonly (string | number | null)[] =
     stageId === 'creative_brief'
-      ? [facts.mode, facts.targetCanonScopeId, facts.ontologyReleaseId]
+      ? [
+          facts.mode,
+          facts.targetCanonScopeId,
+          facts.ontologyReleaseId,
+          facts.targetClassificationVersionId,
+        ]
       : stageId === 'story_core'
         ? [facts.storyDesignVersionId]
         : stageId === 'world_building'
@@ -91,6 +96,11 @@ export function outputFor(
       refs.push({ kind: 'target_canon', refId: facts.targetCanonScopeId });
     if (facts.ontologyReleaseId !== null)
       refs.push({ kind: 'ontology_release', refId: facts.ontologyReleaseId });
+    if (facts.targetClassificationVersionId !== null)
+      refs.push({
+        kind: 'narrative_classification_version',
+        refId: facts.targetClassificationVersionId,
+      });
   } else if (stageId === 'story_core' && facts.storyDesignVersionId !== null) {
     refs.push({ kind: 'story_design_version', refId: facts.storyDesignVersionId });
   } else if (stageId === 'plot_structure' || stageId === 'scene_planning') {
@@ -158,6 +168,15 @@ function requirementsFor(
         '初始化故事项目',
         '故事项目、目标正典和本体已建立。',
         facts.mode !== null,
+      ),
+    );
+    requirements.push(
+      requirement(
+        'creative_brief.target_classification',
+        'hard',
+        '确认目标故事分类',
+        '需要为目标正典确认时代、世界类型、题材、场域与基调。',
+        facts.targetClassificationVersionId !== null,
       ),
     );
   } else if (stageId === 'story_core') {

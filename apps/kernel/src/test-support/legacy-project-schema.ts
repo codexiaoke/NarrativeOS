@@ -149,6 +149,7 @@ export function dropPlotSceneStageAgentSchema(database: Database.Database): void
 }
 
 export function dropStoryFinalizationSchema(database: Database.Database): void {
+  dropCreativeBriefAgentSchema(database);
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_story_finalizations'",
@@ -171,6 +172,32 @@ export function dropStoryFinalizationSchema(database: Database.Database): void {
     DROP TABLE narrative_story_finalizations;
     DELETE FROM schema_migrations
       WHERE migration_id = '0029_project_story_finalization';
+  `);
+}
+
+export function dropCreativeBriefAgentSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_creative_brief_agent_runs'",
+    )
+    .get();
+  if (present === undefined) {
+    database
+      .prepare(
+        "DELETE FROM schema_migrations WHERE migration_id = '0030_project_creative_brief_agent'",
+      )
+      .run();
+    return;
+  }
+  database.exec(`
+    DROP TABLE narrative_creative_brief_agent_outbox;
+    DROP TABLE narrative_creative_brief_agent_audit_log;
+    DROP TABLE narrative_creative_brief_review_commands;
+    DROP TABLE narrative_creative_brief_adoptions;
+    DROP TABLE narrative_creative_brief_candidates;
+    DROP TABLE narrative_creative_brief_agent_runs;
+    DELETE FROM schema_migrations
+      WHERE migration_id = '0030_project_creative_brief_agent';
   `);
 }
 

@@ -49,6 +49,7 @@ export interface StoryWorkflowFacts {
   readonly storyBaselineId: string | null;
   readonly storyDesignVersionId: string | null;
   readonly targetCanonScopeId: string | null;
+  readonly targetClassificationVersionId: string | null;
   readonly themeDirection: string | null;
   readonly title: string | null;
   readonly validationReportVersionId: string | null;
@@ -237,11 +238,14 @@ export class SqliteStoryWorkflowRepository {
           n.current_story_design_version_id AS storyDesignVersionId,
           n.current_story_baseline_id AS storyBaselineId,
           g.ontology_release_id AS ontologyReleaseId,
-          d.title, d.logline, d.theme_direction AS themeDirection
+          d.title, d.logline, d.theme_direction AS themeDirection,
+          classification.current_classification_version_id AS targetClassificationVersionId
         FROM narrative_projects n
         JOIN story_design_versions d
           ON d.story_design_version_id = n.current_story_design_version_id
         JOIN story_graph_baselines g ON g.story_baseline_id = n.current_story_baseline_id
+        LEFT JOIN narrative_classification_bindings classification
+          ON classification.canon_scope_id = n.target_canon_scope_id
         WHERE n.project_id = ?`,
       )
       .get(this.projectId) as
@@ -252,6 +256,7 @@ export class SqliteStoryWorkflowRepository {
           readonly storyBaselineId: string;
           readonly storyDesignVersionId: string;
           readonly targetCanonScopeId: string;
+          readonly targetClassificationVersionId: string | null;
           readonly themeDirection: string | null;
           readonly title: string;
         }
@@ -275,6 +280,7 @@ export class SqliteStoryWorkflowRepository {
         storyBaselineId: null,
         storyDesignVersionId: null,
         targetCanonScopeId: null,
+        targetClassificationVersionId: null,
         themeDirection: null,
         title: null,
         validationReportVersionId: null,
@@ -402,6 +408,7 @@ export class SqliteStoryWorkflowRepository {
       storyBaselineId: narrative.storyBaselineId,
       storyDesignVersionId: narrative.storyDesignVersionId,
       targetCanonScopeId: narrative.targetCanonScopeId,
+      targetClassificationVersionId: narrative.targetClassificationVersionId,
       themeDirection: narrative.themeDirection,
       title: narrative.title,
       validationReportVersionId: finalization?.validationReportVersionId ?? null,

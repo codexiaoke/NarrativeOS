@@ -26,6 +26,7 @@ function facts() {
     storyBaselineId: 'baseline-v1',
     storyDesignVersionId: 'design-v1',
     targetCanonScopeId: 'canon-target',
+    targetClassificationVersionId: 'classification-v1',
     themeDirection: '选择与代价',
     title: '选择',
     validationReportVersionId: 'validation-v1',
@@ -93,6 +94,23 @@ describe('story workflow gates', () => {
     expect(workflow.stages[1]?.readiness).toBe('stale');
     expect(workflow.stages.slice(2).every(({ readiness }) => readiness === 'stale')).toBe(true);
     expect(workflow.progress).toEqual({ completed: 1, stale: 7, total: 8 });
+  });
+
+  it('requires a target classification and makes the workflow stale when it changes', () => {
+    const state = completeState();
+    const missing = composeStoryWorkflow(projectId, {
+      ...state,
+      completions: new Map(),
+      facts: { ...state.facts, targetClassificationVersionId: null },
+      run: state.run === null ? null : { ...state.run, activeStageId: 'creative_brief' },
+    });
+    expect(missing.stages[0]?.readiness).toBe('blocked');
+
+    const changed = composeStoryWorkflow(projectId, {
+      ...state,
+      facts: { ...state.facts, targetClassificationVersionId: 'classification-v2' },
+    });
+    expect(changed.stages.every(({ readiness }) => readiness === 'stale')).toBe(true);
   });
 
   it('blocks validation and handoff until their immutable artifacts match current inputs', () => {

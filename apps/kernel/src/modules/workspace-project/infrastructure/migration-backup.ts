@@ -33,6 +33,7 @@ import {
   PROJECT_WORLD_STORYLINE_STAGE_AGENT_MIGRATION_ID,
   PROJECT_PLOT_SCENE_STAGE_AGENT_MIGRATION_ID,
   PROJECT_STORY_FINALIZATION_MIGRATION_ID,
+  PROJECT_CREATIVE_BRIEF_AGENT_MIGRATION_ID,
   PROJECT_SETTINGS_MIGRATION_ID,
   PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID,
   WORKSPACE_CREATION_INTENTS_MIGRATION_ID,
@@ -228,7 +229,12 @@ export async function backupProjectDatabaseBeforeMigrations(
                                                               PROJECT_STORY_FINALIZATION_MIGRATION_ID,
                                                             )
                                                           ? PROJECT_STORY_FINALIZATION_MIGRATION_ID
-                                                          : undefined;
+                                                          : !hasAppliedMigration(
+                                                                database,
+                                                                PROJECT_CREATIVE_BRIEF_AGENT_MIGRATION_ID,
+                                                              )
+                                                            ? PROJECT_CREATIVE_BRIEF_AGENT_MIGRATION_ID
+                                                            : undefined;
 
   if (beforeMigrationId === undefined) {
     return;

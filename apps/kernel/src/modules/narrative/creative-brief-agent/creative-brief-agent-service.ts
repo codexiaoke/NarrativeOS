@@ -1,0 +1,330 @@
+import { createHash, randomUUID } from 'node:crypto';
+
+import {
+  AGENT_RUNTIME_EXECUTE_OPERATION,
+  agentRuntimeExecuteRequestSchema,
+} from '@narrativeos/contracts/internal';
+import {
+  CORE_CREATIVE_VOCABULARY_RELEASE_ID,
+  type CreativeBriefAgentWorkspace,
+  type DeliveryClassificationVersion,
+  type NarrativeAdoptCreativeBriefAgentCandidateRequest,
+  type NarrativeCancelCreativeBriefAgentRunRequest,
+  type NarrativeOverview,
+  type NarrativeRejectCreativeBriefAgentCandidateRequest,
+  type NarrativeStartCreativeBriefAgentRunRequest,
+} from '@narrativeos/contracts';
+import type { Logger } from '@narrativeos/diagnostics';
+
+import type { AgentRuntimePort } from '../../../platform/agent-runtime/agent-runtime-port';
+import type { NarrativeService } from '../application/narrative-service';
+import type { ProjectScopeResolver } from '../application/ports';
+import { NarrativeError } from '../domain/narrative';
+import type { StoryWorkflowService } from '../workflow/story-workflow-service';
+import {
+  CREATIVE_BRIEF_AGENT_PRESET_VERSION_ID,
+  CREATIVE_BRIEF_CONTEXT_POLICY_VERSION_ID,
+  CREATIVE_BRIEF_OUTPUT_CONTRACT_VERSION_ID,
+  CREATIVE_BRIEF_PROMPT_TEMPLATE_VERSION_ID,
+  CREATIVE_BRIEF_RUNTIME_ADAPTER_VERSION,
+  CREATIVE_BRIEF_SKILL_VERSION_ID,
+  CREATIVE_BRIEF_TOOL_POLICY_VERSION_ID,
+} from './creative-brief-agent-preset';
+import { compileCreativeBriefContext } from './creative-brief-context-compiler';
+import {
+  CREATIVE_BRIEF_OUTPUT_TOOL,
+  validateCreativeBriefCandidate,
+} from './creative-brief-output-contract';
+import { SqliteCreativeBriefAgentRepository } from './sqlite-creative-brief-agent-repository';
+
+export class CreativeBriefAgentService {
+  readonly #reconciledProjects = new Set<string>();
+  readonly #tasks = new Map<string, Promise<void>>();
+
+  public constructor(
+    private readonly options: {
+      readonly logger: Logger;
+      readonly narrative: NarrativeService;
+      readonly projectPolicy: {
+        openProject(projectId: string): Promise<{
+          readonly deliveryClassification: DeliveryClassificationVersion;
+        }>;
+      };
+      readonly projectScopes: ProjectScopeResolver;
+      readonly runtime: AgentRuntimePort;
+      readonly workflows: StoryWorkflowService;
+    },
+  ) {}
+
+  public async start(
+    input: NarrativeStartCreativeBriefAgentRunRequest['payload'],
+  ): Promise<CreativeBriefAgentWorkspace> {
+    await this.options.workflows.assertAgentStage(input.projectId, 'creative_brief');
+    await this.#reconcile(input.projectId);
+    const overview = await this.#requireOverview(input.projectId);
+    const [project, classification] = await Promise.all([
+      this.options.projectPolicy.openProject(input.projectId),
+      this.options.narrative.getClassificationSnapshotData(input.projectId),
+    ]);
+    if (
+      input.provider.providerId === 'deepseek' &&
+      project.deliveryClassification.privacy === 'local-only'
+    ) {
+      throw new NarrativeError(
+        'DEPENDENCY_ERROR',
+        'Project privacy policy does not allow cloud Providers.',
+      );
+    }
+    const compilation = compileCreativeBriefContext({
+      deliveryClassification: project.deliveryClassification,
+      instruction: input.instruction,
+      mode: overview.mode,
+      narrative: classification,
+    });
+    const baseClassificationVersionId =
+      compilation.targetScope.currentClassification?.narrativeClassificationVersionId ?? null;
+    const intentHash = createHash('sha256')
+      .update(
+        JSON.stringify({
+          baseClassificationVersionId,
+          instruction: input.instruction,
+          provider: input.provider,
+          targetCanonScopeId: compilation.targetScope.canonScope.canonScopeId,
+        }),
+      )
+      .digest('hex');
+    const replay = await this.#withRepository(input.projectId, (repository) =>
+      repository.replayStart(input.idempotencyKey, intentHash),
+    );
+    if (replay !== undefined) return replay;
+    const ids = {
+      compiledPromptId: randomUUID(),
+      contextSnapshotId: randomUUID(),
+      runId: randomUUID(),
+    };
+    const createdAt = new Date().toISOString();
+    const workspace = await this.#withRepository(input.projectId, (repository) => {
+      repository.prepareRun({
+        agentPresetVersionId: CREATIVE_BRIEF_AGENT_PRESET_VERSION_ID,
+        baseClassificationVersionId,
+        baseStoryBaselineId: overview.currentStoryBaseline.storyBaselineId,
+        branchId: overview.currentStoryBaseline.mainBranchId,
+        canonScopeId: overview.targetCanon.canonScopeId,
+        compiledPromptId: ids.compiledPromptId,
+        contextContent: compilation.contextContent,
+        contextHash: compilation.contextHash,
+        contextPolicyVersionId: CREATIVE_BRIEF_CONTEXT_POLICY_VERSION_ID,
+        contextSnapshotId: ids.contextSnapshotId,
+        credentialRef:
+          input.provider.providerId === 'deepseek' ? input.provider.credentialRef : null,
+        createdAt,
+        dataOutboundApproved: input.provider.providerId === 'deepseek',
+        idempotencyKey: input.idempotencyKey,
+        intentHash,
+        layersJson: JSON.stringify(compilation.layers),
+        modelId: input.provider.modelId,
+        ontologyReleaseId: overview.currentStoryBaseline.ontologyVersionKey,
+        outputContractVersionId: CREATIVE_BRIEF_OUTPUT_CONTRACT_VERSION_ID,
+        promptHash: compilation.promptHash,
+        promptTemplateVersionId: CREATIVE_BRIEF_PROMPT_TEMPLATE_VERSION_ID,
+        providerBaseUrl: input.provider.baseUrl,
+        providerId: input.provider.providerId,
+        realityFrameId: overview.currentStoryBaseline.mainRealityFrameId,
+        runId: ids.runId,
+        skillVersionId: CREATIVE_BRIEF_SKILL_VERSION_ID,
+        systemPrompt: compilation.systemPrompt,
+        targetCanonScopeId: compilation.targetScope.canonScope.canonScopeId,
+        toolPolicyVersionId: CREATIVE_BRIEF_TOOL_POLICY_VERSION_ID,
+        userPrompt: compilation.userPrompt,
+        vocabularyReleaseId: classification.vocabularyRelease.vocabularyReleaseId,
+      });
+      return repository.getWorkspace();
+    });
+    const task = this.#execute(input.projectId, ids.runId).finally(() => {
+      this.#tasks.delete(ids.runId);
+    });
+    this.#tasks.set(ids.runId, task);
+    this.options.logger.info('narrative.creative-brief-agent-run-prepared', {
+      projectId: input.projectId,
+      runId: ids.runId,
+    });
+    return workspace;
+  }
+
+  public async getWorkspace(projectId: string): Promise<CreativeBriefAgentWorkspace> {
+    await this.#reconcile(projectId);
+    return this.#withRepository(projectId, (repository) => repository.getWorkspace());
+  }
+
+  public async cancel(
+    input: NarrativeCancelCreativeBriefAgentRunRequest['payload'],
+  ): Promise<CreativeBriefAgentWorkspace> {
+    await this.#reconcile(input.projectId);
+    const cancelled = await this.#withRepository(input.projectId, (repository) =>
+      repository.cancelRun(input.runId, new Date().toISOString()),
+    );
+    if (!cancelled) throw new NarrativeError('CONFLICT', 'Creative Brief Agent run is not active.');
+    await this.options.runtime.cancel(input.runId);
+    return this.getWorkspace(input.projectId);
+  }
+
+  public async reject(
+    input: NarrativeRejectCreativeBriefAgentCandidateRequest['payload'],
+  ): Promise<CreativeBriefAgentWorkspace> {
+    await this.#reconcile(input.projectId);
+    await this.#withRepository(input.projectId, (repository) => {
+      repository.rejectCandidate({
+        auditId: randomUUID(),
+        candidateId: input.candidateId,
+        eventId: randomUUID(),
+        idempotencyKey: input.idempotencyKey,
+        occurredAt: new Date().toISOString(),
+      });
+    });
+    return this.getWorkspace(input.projectId);
+  }
+
+  public async adopt(
+    input: NarrativeAdoptCreativeBriefAgentCandidateRequest['payload'],
+  ): Promise<{ readonly workspace: CreativeBriefAgentWorkspace }> {
+    await this.#reconcile(input.projectId);
+    const replay = await this.#withRepository(input.projectId, (repository) =>
+      repository.getAdoptedClassificationVersionId(input.idempotencyKey, input.candidateId),
+    );
+    if (replay !== undefined) return { workspace: await this.getWorkspace(input.projectId) };
+    const candidate = await this.#withRepository(input.projectId, (repository) =>
+      repository.getCandidateForAdoption(input.candidateId),
+    );
+    if (candidate.status !== 'pending') {
+      throw new NarrativeError('CONFLICT', 'Creative Brief candidate is not pending.');
+    }
+    const classification = await this.options.narrative.setClassification({
+      canonScopeId: candidate.targetCanonScopeId,
+      expectedCurrentVersionId: candidate.baseClassificationVersionId,
+      idempotencyKey: input.idempotencyKey,
+      projectId: input.projectId,
+      reason: `采用 AI 创作设定候选：${candidate.content.summary}`.slice(0, 500),
+      selection: candidate.content.selection,
+      vocabularyReleaseId: CORE_CREATIVE_VOCABULARY_RELEASE_ID,
+    });
+    await this.#withRepository(input.projectId, (repository) => {
+      repository.recordAdoption({
+        adoptionId: randomUUID(),
+        auditId: randomUUID(),
+        candidateId: input.candidateId,
+        classificationVersionId: classification.narrativeClassificationVersionId,
+        eventId: randomUUID(),
+        idempotencyKey: input.idempotencyKey,
+        occurredAt: new Date().toISOString(),
+      });
+    });
+    return { workspace: await this.getWorkspace(input.projectId) };
+  }
+
+  public async close(): Promise<void> {
+    for (const runId of this.#tasks.keys()) await this.options.runtime.cancel(runId);
+    await Promise.allSettled(this.#tasks.values());
+  }
+
+  async #execute(projectId: string, runId: string): Promise<void> {
+    const attemptId = randomUUID();
+    try {
+      const execution = await this.#withRepository(projectId, (repository) =>
+        repository.startAttempt(
+          attemptId,
+          runId,
+          CREATIVE_BRIEF_RUNTIME_ADAPTER_VERSION,
+          new Date().toISOString(),
+        ),
+      );
+      const request = agentRuntimeExecuteRequestSchema.parse({
+        operation: AGENT_RUNTIME_EXECUTE_OPERATION,
+        payload: {
+          model: {
+            authentication:
+              execution.providerId === 'deepseek'
+                ? {
+                    credentialRef: requireCredentialRef(execution.credentialRef),
+                    kind: 'credential_ref',
+                  }
+                : { kind: 'none' },
+            baseUrl: execution.providerBaseUrl,
+            id: execution.modelId,
+            providerId: execution.providerId,
+          },
+          outputTool: CREATIVE_BRIEF_OUTPUT_TOOL,
+          runId,
+          systemPrompt: execution.systemPrompt,
+          userPrompt: execution.userPrompt,
+        },
+        requestId: randomUUID(),
+      });
+      const response = await this.options.runtime.execute(request);
+      if (!response.ok) throw new CreativeBriefExecutionError(response.error.code);
+      if (response.result.stopReason === 'aborted') return;
+      const content = validateCreativeBriefCandidate(response.result.output);
+      await this.#withRepository(projectId, (repository) => {
+        repository.completeRun({
+          attemptId,
+          auditId: randomUUID(),
+          candidateId: randomUUID(),
+          completedAt: new Date().toISOString(),
+          content,
+          eventId: randomUUID(),
+          runId,
+        });
+      });
+    } catch (error) {
+      const errorCode =
+        error instanceof CreativeBriefExecutionError ? error.code : 'AGENT_RUN_FAILED';
+      await this.#withRepository(projectId, (repository) => {
+        repository.failRun(runId, attemptId, errorCode, new Date().toISOString());
+      }).catch(() => undefined);
+      this.options.logger.error('narrative.creative-brief-agent-run-failed', {
+        errorCode,
+        projectId,
+        runId,
+      });
+    }
+  }
+
+  async #reconcile(projectId: string): Promise<void> {
+    if (this.#reconciledProjects.has(projectId)) return;
+    await this.#withRepository(projectId, (repository) => {
+      repository.interruptActiveRuns(new Date().toISOString());
+    });
+    this.#reconciledProjects.add(projectId);
+  }
+
+  async #requireOverview(projectId: string): Promise<NarrativeOverview> {
+    const overview = await this.options.narrative.getOverview(projectId);
+    if (overview === null)
+      throw new NarrativeError('DEPENDENCY_ERROR', 'Narrative is not initialized.');
+    return overview;
+  }
+
+  async #withRepository<T>(
+    projectId: string,
+    action: (repository: SqliteCreativeBriefAgentRepository) => T | Promise<T>,
+  ): Promise<T> {
+    const scope = await this.options.projectScopes.resolveProjectScope(projectId);
+    const repository = await SqliteCreativeBriefAgentRepository.open(scope);
+    try {
+      return await action(repository);
+    } finally {
+      await repository.close();
+    }
+  }
+}
+
+class CreativeBriefExecutionError extends Error {
+  public constructor(public readonly code: string) {
+    super(code);
+  }
+}
+
+function requireCredentialRef(value: string | null): string {
+  if (value === null)
+    throw new NarrativeError('DEPENDENCY_ERROR', 'Cloud Provider credential is unavailable.');
+  return value;
+}

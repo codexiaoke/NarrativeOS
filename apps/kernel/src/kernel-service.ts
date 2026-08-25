@@ -45,6 +45,11 @@ import {
   NARRATIVE_CANCEL_STORY_AGENT_RUN_OPERATION,
   NARRATIVE_ADOPT_STORY_AGENT_CANDIDATE_OPERATION,
   NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_OPERATION,
+  NARRATIVE_START_CREATIVE_BRIEF_AGENT_RUN_OPERATION,
+  NARRATIVE_GET_CREATIVE_BRIEF_AGENT_WORKSPACE_OPERATION,
+  NARRATIVE_CANCEL_CREATIVE_BRIEF_AGENT_RUN_OPERATION,
+  NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION,
+  NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION,
   NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
   NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION,
   NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION,
@@ -144,6 +149,11 @@ import {
   narrativeCancelStoryAgentRunRequestSchema,
   narrativeAdoptStoryAgentCandidateRequestSchema,
   narrativeRejectStoryAgentCandidateRequestSchema,
+  narrativeStartCreativeBriefAgentRunRequestSchema,
+  narrativeGetCreativeBriefAgentWorkspaceRequestSchema,
+  narrativeCancelCreativeBriefAgentRunRequestSchema,
+  narrativeAdoptCreativeBriefAgentCandidateRequestSchema,
+  narrativeRejectCreativeBriefAgentCandidateRequestSchema,
   narrativeGetStoryWorkflowRequestSchema,
   narrativeActivateStoryWorkflowStageRequestSchema,
   narrativeCompleteStoryWorkflowStageRequestSchema,
@@ -236,6 +246,7 @@ import {
   createStoryPlotStageAgentService,
   createStoryWorkflowService,
   createStoryFinalizationService,
+  createCreativeBriefAgentService,
 } from './modules/narrative';
 import type { AgentRuntimePort } from './platform/agent-runtime/agent-runtime-port';
 import {
@@ -322,6 +333,14 @@ export async function createKernelService(options: {
     projectScopes: workspaceProjects,
     runtime: options.agentRuntime ?? unavailableAgentRuntime,
     worldState: narrativeGraph,
+    workflows: storyWorkflows,
+  });
+  const creativeBriefAgents = createCreativeBriefAgentService({
+    logger: options.logger,
+    narrative,
+    projectPolicy: workspaceProjects,
+    projectScopes: workspaceProjects,
+    runtime: options.agentRuntime ?? unavailableAgentRuntime,
     workflows: storyWorkflows,
   });
   const storyStageAgents = createStoryStageAgentService({
@@ -585,6 +604,33 @@ export async function createKernelService(options: {
   commandBus.register(NARRATIVE_START_STORY_AGENT_RUN_OPERATION, async (payload) => {
     return storyAgents.start(narrativeStartStoryAgentRunRequestSchema.shape.payload.parse(payload));
   });
+  commandBus.register(NARRATIVE_START_CREATIVE_BRIEF_AGENT_RUN_OPERATION, async (payload) => {
+    return creativeBriefAgents.start(
+      narrativeStartCreativeBriefAgentRunRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(NARRATIVE_GET_CREATIVE_BRIEF_AGENT_WORKSPACE_OPERATION, async (payload) => {
+    const input = narrativeGetCreativeBriefAgentWorkspaceRequestSchema.shape.payload.parse(payload);
+    return creativeBriefAgents.getWorkspace(input.projectId);
+  });
+  commandBus.register(NARRATIVE_CANCEL_CREATIVE_BRIEF_AGENT_RUN_OPERATION, async (payload) => {
+    return creativeBriefAgents.cancel(
+      narrativeCancelCreativeBriefAgentRunRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION, async (payload) => {
+    return creativeBriefAgents.adopt(
+      narrativeAdoptCreativeBriefAgentCandidateRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(
+    NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION,
+    async (payload) => {
+      return creativeBriefAgents.reject(
+        narrativeRejectCreativeBriefAgentCandidateRequestSchema.shape.payload.parse(payload),
+      );
+    },
+  );
   queryBus.register(NARRATIVE_GET_STORY_AGENT_WORKSPACE_OPERATION, async (payload) => {
     const input = narrativeGetStoryAgentWorkspaceRequestSchema.shape.payload.parse(payload);
     return storyAgents.getWorkspace(input.projectId);
@@ -901,6 +947,7 @@ export async function createKernelService(options: {
 
   return {
     close: async () => {
+      await creativeBriefAgents.close();
       await storyPlotStageAgents.close();
       await storyStageAgents.close();
       await storyAgents.close();
@@ -1007,6 +1054,10 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === NARRATIVE_CANCEL_STORY_AGENT_RUN_OPERATION ||
     operation === NARRATIVE_ADOPT_STORY_AGENT_CANDIDATE_OPERATION ||
     operation === NARRATIVE_REJECT_STORY_AGENT_CANDIDATE_OPERATION ||
+    operation === NARRATIVE_START_CREATIVE_BRIEF_AGENT_RUN_OPERATION ||
+    operation === NARRATIVE_CANCEL_CREATIVE_BRIEF_AGENT_RUN_OPERATION ||
+    operation === NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION ||
+    operation === NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION ||
     operation === NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION ||
     operation === NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION ||
     operation === NARRATIVE_START_STORY_STAGE_AGENT_RUN_OPERATION ||

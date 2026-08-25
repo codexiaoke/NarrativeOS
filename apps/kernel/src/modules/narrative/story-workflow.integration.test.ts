@@ -15,6 +15,7 @@ import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createKernelService } from '../../kernel-service';
+import { confirmTargetNarrativeClassification } from '../../test-support/narrative-classification';
 
 const cleanupPaths: string[] = [];
 const logger = { error: () => undefined, info: () => undefined, warn: () => undefined };
@@ -91,6 +92,7 @@ describe('guided story development workflow', () => {
       }),
     );
     expect(initialized?.ok).toBe(true);
+    await confirmTargetNarrativeClassification(service, projectId);
     const completeBriefKey = randomUUID();
     const completeBriefPayload = {
       expectedWorkflowVersion: 0,

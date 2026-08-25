@@ -1,0 +1,276 @@
+import { z } from 'zod';
+
+import { narrativeClassificationSelectionSchema } from './creative-classification';
+import { projectIdSchema } from './project';
+import {
+  PROTOCOL_VERSION,
+  idempotencyKeySchema,
+  protocolErrorSchema,
+  protocolVersionSchema,
+  requestIdSchema,
+  type ProtocolError,
+} from './protocol';
+import {
+  storyAgentCandidateStatusSchema,
+  storyAgentProviderSchema,
+  storyAgentRunStatusSchema,
+} from './story-agent';
+
+export const NARRATIVE_START_CREATIVE_BRIEF_AGENT_RUN_OPERATION =
+  'narrative.startCreativeBriefAgentRun' as const;
+export const NARRATIVE_GET_CREATIVE_BRIEF_AGENT_WORKSPACE_OPERATION =
+  'narrative.getCreativeBriefAgentWorkspace' as const;
+export const NARRATIVE_CANCEL_CREATIVE_BRIEF_AGENT_RUN_OPERATION =
+  'narrative.cancelCreativeBriefAgentRun' as const;
+export const NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION =
+  'narrative.adoptCreativeBriefAgentCandidate' as const;
+export const NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION =
+  'narrative.rejectCreativeBriefAgentCandidate' as const;
+
+export const NARRATIVE_START_CREATIVE_BRIEF_AGENT_RUN_CHANNEL =
+  'narrativeos:narrative:start-creative-brief-agent-run' as const;
+export const NARRATIVE_GET_CREATIVE_BRIEF_AGENT_WORKSPACE_CHANNEL =
+  'narrativeos:narrative:get-creative-brief-agent-workspace' as const;
+export const NARRATIVE_CANCEL_CREATIVE_BRIEF_AGENT_RUN_CHANNEL =
+  'narrativeos:narrative:cancel-creative-brief-agent-run' as const;
+export const NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL =
+  'narrativeos:narrative:adopt-creative-brief-agent-candidate' as const;
+export const NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL =
+  'narrativeos:narrative:reject-creative-brief-agent-candidate' as const;
+
+export const creativeBriefCandidateContentSchema = z
+  .object({
+    openQuestions: z.array(z.string().trim().min(1).max(500)).max(8),
+    rationale: z.string().trim().min(1).max(2_000),
+    selection: narrativeClassificationSelectionSchema,
+    summary: z.string().trim().min(1).max(500),
+  })
+  .strict();
+
+export const creativeBriefAgentRunSchema = z
+  .object({
+    agentPresetVersionId: z.string().min(1).max(160),
+    attemptCount: z.number().int().min(0).max(10),
+    baseClassificationVersionId: z.uuid().nullable(),
+    completedAt: z.iso.datetime().nullable(),
+    contextSnapshotId: z.uuid(),
+    createdAt: z.iso.datetime(),
+    errorCode: z.string().min(1).max(80).nullable(),
+    modelId: z.string().min(1).max(120),
+    promptTemplateVersionId: z.string().min(1).max(160),
+    providerId: z.enum(['deepseek', 'loopback_openai']),
+    runId: z.uuid(),
+    status: storyAgentRunStatusSchema,
+    targetCanonScopeId: z.uuid(),
+  })
+  .strict();
+
+export const creativeBriefAgentCandidateSchema = z
+  .object({
+    baseClassificationVersionId: z.uuid().nullable(),
+    candidateId: z.uuid(),
+    content: creativeBriefCandidateContentSchema,
+    createdAt: z.iso.datetime(),
+    runId: z.uuid(),
+    status: storyAgentCandidateStatusSchema,
+    targetCanonScopeId: z.uuid(),
+  })
+  .strict();
+
+export const creativeBriefAgentWorkspaceSchema = z
+  .object({
+    activeRun: creativeBriefAgentRunSchema.nullable(),
+    latestCandidate: creativeBriefAgentCandidateSchema.nullable(),
+  })
+  .strict();
+
+export const creativeBriefAgentAdoptionResultSchema = z
+  .object({
+    workspace: creativeBriefAgentWorkspaceSchema,
+  })
+  .strict();
+
+function requestSchema<T extends z.ZodRawShape, O extends string>(operation: O, payload: T) {
+  return z
+    .object({
+      operation: z.literal(operation),
+      payload: z.object(payload).strict(),
+      protocolVersion: protocolVersionSchema,
+      requestId: requestIdSchema,
+    })
+    .strict();
+}
+
+function responseSchema<O extends string, R extends z.ZodType>(operation: O, result: R) {
+  return z.discriminatedUnion('ok', [
+    z
+      .object({
+        ok: z.literal(true),
+        operation: z.literal(operation),
+        protocolVersion: protocolVersionSchema,
+        requestId: requestIdSchema,
+        result,
+      })
+      .strict(),
+    z
+      .object({
+        error: protocolErrorSchema,
+        ok: z.literal(false),
+        operation: z.literal(operation),
+        protocolVersion: protocolVersionSchema,
+        requestId: requestIdSchema,
+      })
+      .strict(),
+  ]);
+}
+
+export const narrativeStartCreativeBriefAgentRunRequestSchema = requestSchema(
+  NARRATIVE_START_CREATIVE_BRIEF_AGENT_RUN_OPERATION,
+  {
+    idempotencyKey: idempotencyKeySchema,
+    instruction: z.string().trim().min(1).max(4_000),
+    projectId: projectIdSchema,
+    provider: storyAgentProviderSchema,
+  },
+);
+export const narrativeGetCreativeBriefAgentWorkspaceRequestSchema = requestSchema(
+  NARRATIVE_GET_CREATIVE_BRIEF_AGENT_WORKSPACE_OPERATION,
+  { projectId: projectIdSchema },
+);
+export const narrativeCancelCreativeBriefAgentRunRequestSchema = requestSchema(
+  NARRATIVE_CANCEL_CREATIVE_BRIEF_AGENT_RUN_OPERATION,
+  { projectId: projectIdSchema, runId: z.uuid() },
+);
+export const narrativeAdoptCreativeBriefAgentCandidateRequestSchema = requestSchema(
+  NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION,
+  { candidateId: z.uuid(), idempotencyKey: idempotencyKeySchema, projectId: projectIdSchema },
+);
+export const narrativeRejectCreativeBriefAgentCandidateRequestSchema = requestSchema(
+  NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION,
+  { candidateId: z.uuid(), idempotencyKey: idempotencyKeySchema, projectId: projectIdSchema },
+);
+
+export const narrativeStartCreativeBriefAgentRunResponseSchema = responseSchema(
+  NARRATIVE_START_CREATIVE_BRIEF_AGENT_RUN_OPERATION,
+  creativeBriefAgentWorkspaceSchema,
+);
+export const narrativeGetCreativeBriefAgentWorkspaceResponseSchema = responseSchema(
+  NARRATIVE_GET_CREATIVE_BRIEF_AGENT_WORKSPACE_OPERATION,
+  creativeBriefAgentWorkspaceSchema,
+);
+export const narrativeCancelCreativeBriefAgentRunResponseSchema = responseSchema(
+  NARRATIVE_CANCEL_CREATIVE_BRIEF_AGENT_RUN_OPERATION,
+  creativeBriefAgentWorkspaceSchema,
+);
+export const narrativeAdoptCreativeBriefAgentCandidateResponseSchema = responseSchema(
+  NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION,
+  creativeBriefAgentAdoptionResultSchema,
+);
+export const narrativeRejectCreativeBriefAgentCandidateResponseSchema = responseSchema(
+  NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION,
+  creativeBriefAgentWorkspaceSchema,
+);
+
+export type CreativeBriefCandidateContent = z.infer<typeof creativeBriefCandidateContentSchema>;
+export type CreativeBriefAgentWorkspace = z.infer<typeof creativeBriefAgentWorkspaceSchema>;
+export type NarrativeStartCreativeBriefAgentRunRequest = z.infer<
+  typeof narrativeStartCreativeBriefAgentRunRequestSchema
+>;
+export type NarrativeGetCreativeBriefAgentWorkspaceRequest = z.infer<
+  typeof narrativeGetCreativeBriefAgentWorkspaceRequestSchema
+>;
+export type NarrativeCancelCreativeBriefAgentRunRequest = z.infer<
+  typeof narrativeCancelCreativeBriefAgentRunRequestSchema
+>;
+export type NarrativeAdoptCreativeBriefAgentCandidateRequest = z.infer<
+  typeof narrativeAdoptCreativeBriefAgentCandidateRequestSchema
+>;
+export type NarrativeRejectCreativeBriefAgentCandidateRequest = z.infer<
+  typeof narrativeRejectCreativeBriefAgentCandidateRequestSchema
+>;
+export type CreativeBriefAgentResponse =
+  | z.infer<typeof narrativeStartCreativeBriefAgentRunResponseSchema>
+  | z.infer<typeof narrativeGetCreativeBriefAgentWorkspaceResponseSchema>
+  | z.infer<typeof narrativeCancelCreativeBriefAgentRunResponseSchema>
+  | z.infer<typeof narrativeAdoptCreativeBriefAgentCandidateResponseSchema>
+  | z.infer<typeof narrativeRejectCreativeBriefAgentCandidateResponseSchema>;
+
+function createRequest<O extends string, T>(operation: O, requestId: string, payload: T) {
+  return { operation, payload, protocolVersion: PROTOCOL_VERSION, requestId };
+}
+
+export function createNarrativeStartCreativeBriefAgentRunRequest(
+  requestId: string,
+  payload: NarrativeStartCreativeBriefAgentRunRequest['payload'],
+) {
+  return narrativeStartCreativeBriefAgentRunRequestSchema.parse(
+    createRequest(NARRATIVE_START_CREATIVE_BRIEF_AGENT_RUN_OPERATION, requestId, payload),
+  );
+}
+
+export function createNarrativeGetCreativeBriefAgentWorkspaceRequest(
+  requestId: string,
+  projectId: string,
+) {
+  return narrativeGetCreativeBriefAgentWorkspaceRequestSchema.parse(
+    createRequest(NARRATIVE_GET_CREATIVE_BRIEF_AGENT_WORKSPACE_OPERATION, requestId, { projectId }),
+  );
+}
+
+export function createNarrativeCancelCreativeBriefAgentRunRequest(
+  requestId: string,
+  payload: NarrativeCancelCreativeBriefAgentRunRequest['payload'],
+) {
+  return narrativeCancelCreativeBriefAgentRunRequestSchema.parse(
+    createRequest(NARRATIVE_CANCEL_CREATIVE_BRIEF_AGENT_RUN_OPERATION, requestId, payload),
+  );
+}
+
+export function createNarrativeAdoptCreativeBriefAgentCandidateRequest(
+  requestId: string,
+  payload: NarrativeAdoptCreativeBriefAgentCandidateRequest['payload'],
+) {
+  return narrativeAdoptCreativeBriefAgentCandidateRequestSchema.parse(
+    createRequest(NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION, requestId, payload),
+  );
+}
+
+export function createNarrativeRejectCreativeBriefAgentCandidateRequest(
+  requestId: string,
+  payload: NarrativeRejectCreativeBriefAgentCandidateRequest['payload'],
+) {
+  return narrativeRejectCreativeBriefAgentCandidateRequestSchema.parse(
+    createRequest(NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION, requestId, payload),
+  );
+}
+
+export function createCreativeBriefAgentErrorResponse(
+  operation:
+    | typeof NARRATIVE_START_CREATIVE_BRIEF_AGENT_RUN_OPERATION
+    | typeof NARRATIVE_GET_CREATIVE_BRIEF_AGENT_WORKSPACE_OPERATION
+    | typeof NARRATIVE_CANCEL_CREATIVE_BRIEF_AGENT_RUN_OPERATION
+    | typeof NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION
+    | typeof NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION,
+  requestId: string,
+  error: ProtocolError,
+): CreativeBriefAgentResponse {
+  const schemas = {
+    [NARRATIVE_START_CREATIVE_BRIEF_AGENT_RUN_OPERATION]:
+      narrativeStartCreativeBriefAgentRunResponseSchema,
+    [NARRATIVE_GET_CREATIVE_BRIEF_AGENT_WORKSPACE_OPERATION]:
+      narrativeGetCreativeBriefAgentWorkspaceResponseSchema,
+    [NARRATIVE_CANCEL_CREATIVE_BRIEF_AGENT_RUN_OPERATION]:
+      narrativeCancelCreativeBriefAgentRunResponseSchema,
+    [NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION]:
+      narrativeAdoptCreativeBriefAgentCandidateResponseSchema,
+    [NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION]:
+      narrativeRejectCreativeBriefAgentCandidateResponseSchema,
+  } as const;
+  return schemas[operation].parse({
+    error,
+    ok: false,
+    operation,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}

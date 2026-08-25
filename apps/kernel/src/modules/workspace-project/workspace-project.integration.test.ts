@@ -845,7 +845,7 @@ describe('Workspace/Project persistence', () => {
         migratedDatabase
           .prepare(
             `SELECT migration_id AS migrationId FROM schema_migrations
-            WHERE migration_id IN (?, ?, ?, ?, ?, ?, ?, ?, ?) ORDER BY migration_id`,
+            WHERE migration_id IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ORDER BY migration_id`,
           )
           .all(
             '0021_project_continuous_dialogue',
@@ -857,6 +857,7 @@ describe('Workspace/Project persistence', () => {
             '0027_project_world_storyline_stage_agents',
             '0028_project_plot_scene_stage_agents',
             '0029_project_story_finalization',
+            '0030_project_creative_brief_agent',
           ),
       ).toEqual([
         { migrationId: '0021_project_continuous_dialogue' },
@@ -868,6 +869,7 @@ describe('Workspace/Project persistence', () => {
         { migrationId: '0027_project_world_storyline_stage_agents' },
         { migrationId: '0028_project_plot_scene_stage_agents' },
         { migrationId: '0029_project_story_finalization' },
+        { migrationId: '0030_project_creative_brief_agent' },
       ]);
       expect(
         migratedDatabase
