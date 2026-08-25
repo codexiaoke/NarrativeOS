@@ -46,6 +46,8 @@ const QUERY_BOILERPLATE = [
   '仍然',
   '仍',
   '保留',
+  '中华人民共和国',
+  '中国',
 ] as const;
 
 const NON_DISTINCTIVE_CJK_BIGRAMS = new Set([
@@ -268,15 +270,12 @@ function buildSearchQuery(value: string): string {
   let query = normalizeText(value).toLowerCase();
   for (const phrase of QUERY_BOILERPLATE) query = query.replaceAll(phrase, ' ');
   const terms = query
-    .replace(/[。，；：？！、,;:?!()[\]{}“”"']/gu, ' ')
+    .replace(/[。，；：？！、,;:?!/()[\]{}“”"']/gu, ' ')
     .replace(/(?:以及|并且|或者|关于|针对|与|和|或|的)/gu, ' ')
     .split(/\s+/u)
     .map((term) => term.trim())
     .filter((term) => isUsefulSearchTerm(term))
-    .map((term, index) => ({ index, term }))
-    .sort((left, right) => right.term.length - left.term.length || left.index - right.index)
-    .slice(0, 8)
-    .map(({ term }) => term);
+    .slice(0, 8);
   const compact = terms.join(' ').slice(0, 160).trim();
   return compact.length > 0 ? compact : normalizeText(value).slice(0, 160);
 }

@@ -25,7 +25,7 @@ describe('BingResearchProvider', () => {
     expect(requestUrl.origin + requestUrl.pathname).toBe('https://cn.bing.com/search');
     expect(requestUrl.searchParams.get('cc')).toBe('CN');
     expect(requestUrl.searchParams.get('mkt')).toBe('zh-CN');
-    expect(requestUrl.searchParams.get('q')).toBe('中国灯塔 航标');
+    expect(requestUrl.searchParams.get('q')).toBe('灯塔 航标');
     expect(fetcher.mock.calls[0]?.[1]).toMatchObject({ redirect: 'error' });
     expect(result).toMatchObject([
       {
@@ -48,7 +48,7 @@ describe('BingResearchProvider', () => {
       taskId: '11111111-1111-4111-8111-111111111111',
     });
     const requestUrl = new URL(String(fetcher.mock.calls[0]?.[0]));
-    expect(requestUrl.searchParams.get('q')).toBe('人工守望员 半自动灯塔 沿海小城 值守制度');
+    expect(requestUrl.searchParams.get('q')).toBe('沿海小城 人工守望员 半自动灯塔 值守制度');
     expect(requestUrl.searchParams.get('count')).toBe('15');
   });
 
