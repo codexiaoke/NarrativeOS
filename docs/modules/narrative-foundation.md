@@ -6,7 +6,7 @@
 
 当前 Protocol v18 的 Structured Script 已实现 ActionBlock、连续发声单元 DialogueLine、DialogueInteraction 与 ScriptPerformanceBeat。DialogueLine 保存 continuation 和受控 presentation intent，旧 `isVoiceOver` 只作为严格兼容投影；Action、Dialogue 与 PerformanceBeat 共享 Beat 内 element order。普通轮流接话仍只由顺序表达，只有 overlap、same-start、interruption 和 chorus 等非默认关系才创建 Interaction。DialogueFlowSnapshot 是从明确 ScriptRelease 锁定版本确定性重建的只读投影，没有独立写入口或 current。
 
-当前 Protocol v23 的各阶段 Agent 共用隔离的 Pi Agent Core 执行边界。Kernel 按 P0–P6 编译并保存不可变 Prompt 与 ContextSnapshot；Brief Analyst 锁定 Delivery 摘要、Source/Target Canon、当前 Target 分类、发布词汇和有界历史 Q&A，其他阶段继续锁定所需 StoryBaseline、Ontology、Branch、RealityFrame、Story Graph 和 PlotPlan 摘要。本机 loopback OpenAI-compatible Provider 与受项目隐私策略约束的固定 DeepSeek Provider 都只能提交当前阶段的结构化候选。模型结果经 Kernel 再校验后仍不是正式事实；只有用户显式采用才调用拥有模块的正式 Command。
+当前 Protocol v24 的各阶段 Agent 共用隔离的 Pi Agent Core 执行边界。Kernel 按 P0–P6 编译并保存不可变 Prompt 与 ContextSnapshot；Brief Analyst 锁定 Delivery 摘要、Source/Target Canon、当前 Target 分类、发布词汇和有界历史 Q&A，其他阶段继续锁定所需 StoryBaseline、Ontology、Branch、RealityFrame、Story Graph 和 PlotPlan 摘要。故事工作台在每次新 Run 启动前解析 Workspace 全局默认文本模型，本机 loopback OpenAI-compatible Provider 与受项目隐私策略约束的固定 DeepSeek Provider 都只能提交当前阶段的结构化候选；已启动 Run 保存实际 Provider 快照，不受后续全局设置变更影响。模型结果经 Kernel 再校验后仍不是正式事实；只有用户显式采用才调用拥有模块的正式 Command。
 
 ## 1. 当前职责
 
@@ -78,7 +78,7 @@ Renderer 故事与剧本页面
 - Narrative 不读取 Artifact 表、对象 Store 或相对路径；
 - Artifact 仍拥有文件技术生命周期，Narrative 只保存登记时的不可变技术快照；
 - Renderer 不接收正文、绝对/相对路径、数据库行或通用 IPC；
-- Renderer 只能通过具名能力单向提交刚输入的 DeepSeek Key，并读取脱敏配置状态；不能读取已保存密钥、直接调用 Provider、访问 Pi 或内部 Agent 协议；
+- Renderer 只能通过具名能力读写非敏感 Workspace 默认文本模型、单向提交刚输入的 DeepSeek Key，并读取脱敏配置状态；不能读取已保存密钥、直接调用 Provider、访问 Pi 或内部 Agent 协议；
 - Main 拥有 Credential Broker 和 Electron `safeStorage`，固定位置只保存 OS-backed 加密密文；Linux `basic_text` 或加密不可用时拒绝保存和解析；
 - Agent Host 不读取项目文件、SQLite、Artifact Store 或 Narrative 内部对象，只接收 Kernel 编译后的有界 Prompt 和单一结构化 OutputContract；
 - 已登记版本可继续引用后来被移除的 Artifact，但被移除 Artifact 不能用于新登记；
@@ -224,6 +224,7 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `narrative.runStoryValidation` Command：只在当前 `validation` 阶段针对正式当前输入发布确定性 ValidationReportVersion；硬 Finding 产生 blocked 报告，软 Finding 保留给用户在显式阶段确认时判断；
 - `narrative.getStoryFinalizationWorkspace` Query：返回当前报告/交接及其相对正式输入的 current 状态，不写入数据库；
 - `narrative.createScriptHandoff` Command：只在当前 `script_handoff` 阶段锁定仍为当前且 passing 的报告、Target Canon、Ontology、StoryBaseline 与 PlotPlan，生成剧本工作台唯一可消费的 ScriptHandoffVersion；
+- `aiProvider.getTextModelSettings/setTextModelSettings` 具名能力：经 Kernel Query/Command Bus 读取或保存 Workspace 非敏感默认 Provider、Model ID 与本地 loopback Endpoint；每个故事 Agent 只在启动时解析一次，项目隐私门禁可拒绝云端且不能静默回退；
 - Main `aiProvider.getCatalog/saveDeepSeekCredential/deleteDeepSeekCredential/testDeepSeekConnection` 具名能力：只返回固定 Provider Catalog、配置状态或脱敏连通性结果；保存操作单向接收 Key，连通性检查只访问固定官方 `/models`，不发送项目或 Prompt 内容，任何响应都不回显密钥和 Provider 原始 Body；
 - `creativeClassification.getSnapshot` Query：组合正式 Delivery Version、Narrative 分类，以及 Production 返回的 Visual 未配置或当前正式版本状态。
 

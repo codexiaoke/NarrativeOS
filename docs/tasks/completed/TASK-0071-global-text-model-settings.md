@@ -1,6 +1,6 @@
 # TASK-0071 Global Text Model Settings
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -54,14 +54,14 @@
 
 ## 7. Acceptance criteria
 
-- [ ] 设置页可选择 DeepSeek 或本地 OpenAI-compatible，编辑并保存合法 Model ID；选择本地时可编辑合法 loopback Endpoint；
-- [ ] 刷新或重启后配置从 Workspace 数据库恢复，非法 Provider/Model/Endpoint 在 Preload 与 Kernel 双边拒绝；
-- [ ] DeepSeek Key 仍只保存在系统加密存储，页面只能读取脱敏状态；
-- [ ] 所有已实现故事 Agent 默认读取同一全局设置，不再展示或持有独立 Provider 表单状态；
-- [ ] `local-only` 项目选择 DeepSeek 时在发送前给出明确错误，且不会调用云端或静默回退本地；
-- [ ] 本地 Provider 未启动或 DeepSeek 未配置时，UI 显示与当前全局配置一致的可操作错误；
-- [ ] 现有 Agent Candidate、Adoption、Prompt、本体与 Story Graph 边界不变；
-- [ ] 自动测试与真实 Electron 验收通过。
+- [x] 设置页可选择 DeepSeek 或本地 OpenAI-compatible，编辑并保存合法 Model ID；选择本地时可编辑合法 loopback Endpoint；
+- [x] 刷新或重启后配置从 Workspace 数据库恢复，非法 Provider/Model/Endpoint 在 Preload 与 Kernel 双边拒绝；
+- [x] DeepSeek Key 仍只保存在系统加密存储，页面只能读取脱敏状态；
+- [x] 所有已实现故事 Agent 默认读取同一全局设置，不再展示或持有独立 Provider 表单状态；
+- [x] `local-only` 项目选择 DeepSeek 时在发送前给出明确错误，且不会调用云端或静默回退本地；
+- [x] 本地 Provider 未启动或 DeepSeek 未配置时，UI 显示与当前全局配置一致的可操作错误；
+- [x] 现有 Agent Candidate、Adoption、Prompt、本体与 Story Graph 边界不变；
+- [x] 自动测试与真实 Electron 验收通过。
 
 ## 8. Allowed changes
 
@@ -97,9 +97,9 @@ None。
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：待完成；
-- Commit：待完成。
+- 修改摘要：新增 Workspace 文本模型设置聚合、migration/backup、Kernel Query/Command、Protocol v24 Main/Preload 桥接和全局 AI 模型设置页；所有已实现故事 Agent 改为统一解析全局默认值，移除工作台独立 Provider 表单和静默回退；
+- 验收映射：Contracts/Repository/Main/Preload/Renderer 测试覆盖恢复、双边校验、幂等、隐私拒绝与 UI；真实 Electron 确认 DeepSeek `deepseek-chat` 全局配置、脱敏凭据状态和官方 `/models` 连通；
+- 执行的验证及结果：tracked Prettier、`pnpm lint`、`pnpm typecheck`、`pnpm test`（84 files / 334 tests）通过；`pnpm package` 与 `pnpm smoke` 通过；Electron Protocol v24 启动及 DeepSeek 真实连接测试通过；
+- 未执行验证和原因：未在当前 `local-only` 项目发送真实故事 Prompt，设计上必须在请求前拒绝云端出站；该门禁由 Renderer 回归测试验证；
+- 已知限制：当前只支持单一 Workspace 默认值；DeepSeek 固定官方 Base URL，本地 Provider 只接受 loopback；项目级覆盖、多 Profile 和自动路由不在本任务范围；
+- Commit：`4c3b6d6`、`b409df4`、`0458695`、`f1d1461`、`e347821`，完成文档 Commit 见任务提交历史。
