@@ -393,7 +393,6 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
         </main>
 
         <aside className="story-assistant" aria-label="故事创作辅助">
-          <h2 className="story-assistant__header">AI 助手</h2>
           <div className="story-assistant__content">
             <StoryAssistantContent
               onAdopted={load}
