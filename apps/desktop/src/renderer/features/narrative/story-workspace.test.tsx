@@ -536,6 +536,14 @@ describe('StoryWorkspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '拒绝候选' }));
     await waitFor(() => expect(bridge.rejectCreativeBriefAgentCandidate).toHaveBeenCalledOnce());
     expect(screen.queryByRole('button', { name: '采用候选' })).toBeNull();
+    for (const removedCopy of [
+      '最近候选已拒绝',
+      '保留最初表达，不被 AI 回复覆盖',
+      '来自最近一次结构化候选',
+      '约束后续 Agent，不会自动写入 Story Bible',
+    ]) {
+      expect(screen.queryByText(removedCopy)).toBeNull();
+    }
 
     fireEvent.change(within(assistant).getByLabelText('给 AI 发送消息'), {
       target: { value: '主角始终在当代都市。' },

@@ -69,7 +69,7 @@ export function CreativeSettingOutline({
             ? '候选待确认'
             : candidate.status === 'adopted'
               ? '候选已采用'
-              : '最近候选已拒绝',
+              : '',
     },
     {
       id: 'delivery',
@@ -111,7 +111,7 @@ export function CreativeSettingOutline({
           <span>{String(index + 1).padStart(2, '0')}</span>
           <span>
             <strong>{item.label}</strong>
-            <small>{item.meta}</small>
+            {item.meta === '' ? null : <small>{item.meta}</small>}
           </span>
         </button>
       ))}
@@ -157,15 +157,6 @@ function CreativeBriefOverview(props: CreativeSettingCanvasProps) {
           <h2>从你的原始想法形成可追溯的创作简报</h2>
           <p>AI 先分析、列出待调研问题和高影响决定；所有候选都要经过你确认。</p>
         </div>
-        <span className={candidate?.status === 'pending' ? 'is-warning' : 'is-neutral'}>
-          {candidate === null
-            ? '等待分析'
-            : candidate.status === 'pending'
-              ? '候选待确认'
-              : candidate.status === 'adopted'
-                ? '候选已采用'
-                : '最近候选已拒绝'}
-        </span>
       </header>
 
       <section className="creative-setting-path" aria-label="创作设定内部流程">
@@ -175,7 +166,7 @@ function CreativeBriefOverview(props: CreativeSettingCanvasProps) {
         <ProgressItem complete={isConfirmed} index="04" label="确认设定" />
       </section>
 
-      <SectionHeading meta="保留最初表达，不被 AI 回复覆盖" title="原始创作描述" />
+      <SectionHeading title="原始创作描述" />
       {firstUserMessage === null ? (
         <EmptySection
           icon={<FileText aria-hidden="true" size={18} />}
@@ -188,7 +179,7 @@ function CreativeBriefOverview(props: CreativeSettingCanvasProps) {
         </section>
       )}
 
-      <SectionHeading meta="来自最近一次结构化候选" title="AI 理解形成的创作简报" />
+      <SectionHeading title="AI 理解形成的创作简报" />
       {candidate === null ? (
         <EmptySection
           icon={<BookOpenCheck aria-hidden="true" size={18} />}
@@ -229,7 +220,7 @@ function CreativeBriefOverview(props: CreativeSettingCanvasProps) {
             </dl>
           </section>
 
-          <SectionHeading meta="约束后续 Agent，不会自动写入 Story Bible" title="创作约束" />
+          <SectionHeading title="创作约束" />
           <section className="creative-setting-constraint-grid">
             <ConstraintGroup label="必须保留" values={analysis?.mustKeep} />
             <ConstraintGroup label="明确排除" values={analysis?.avoid} />
@@ -589,11 +580,11 @@ function ProgressItem({
   );
 }
 
-function SectionHeading({ meta, title }: { readonly meta: string; readonly title: string }) {
+function SectionHeading({ meta, title }: { readonly meta?: string; readonly title: string }) {
   return (
     <header className="creative-setting-section-heading">
       <h3>{title}</h3>
-      <span>{meta}</span>
+      {meta === undefined ? null : <span>{meta}</span>}
     </header>
   );
 }
