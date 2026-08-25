@@ -176,6 +176,19 @@ export function dropStoryFinalizationSchema(database: Database.Database): void {
 }
 
 export function dropCreativeBriefAgentSchema(database: Database.Database): void {
+  const conversationPresent = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_creative_brief_messages'",
+    )
+    .get();
+  if (conversationPresent !== undefined) {
+    database.exec('DROP TABLE narrative_creative_brief_messages;');
+  }
+  database
+    .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0031_project_creative_brief_conversation'",
+    )
+    .run();
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_creative_brief_agent_runs'",

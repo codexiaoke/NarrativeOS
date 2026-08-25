@@ -75,7 +75,11 @@ export class CreativeBriefAgentService {
         'Project privacy policy does not allow cloud Providers.',
       );
     }
+    const conversation = await this.#withRepository(input.projectId, (repository) =>
+      boundedConversation(repository.getConversationHistory()),
+    );
     const compilation = compileCreativeBriefContext({
+      conversation,
       deliveryClassification: project.deliveryClassification,
       instruction: input.instruction,
       mode: overview.mode,
@@ -101,6 +105,7 @@ export class CreativeBriefAgentService {
       compiledPromptId: randomUUID(),
       contextSnapshotId: randomUUID(),
       runId: randomUUID(),
+      userMessageId: randomUUID(),
     };
     const createdAt = new Date().toISOString();
     const workspace = await this.#withRepository(input.projectId, (repository) => {
@@ -120,6 +125,7 @@ export class CreativeBriefAgentService {
         createdAt,
         dataOutboundApproved: input.provider.providerId === 'deepseek',
         idempotencyKey: input.idempotencyKey,
+        instruction: input.instruction,
         intentHash,
         layersJson: JSON.stringify(compilation.layers),
         modelId: input.provider.modelId,
@@ -136,6 +142,7 @@ export class CreativeBriefAgentService {
         targetCanonScopeId: compilation.targetScope.canonScope.canonScopeId,
         toolPolicyVersionId: CREATIVE_BRIEF_TOOL_POLICY_VERSION_ID,
         userPrompt: compilation.userPrompt,
+        userMessageId: ids.userMessageId,
         vocabularyReleaseId: classification.vocabularyRelease.vocabularyReleaseId,
       });
       return repository.getWorkspace();
@@ -263,11 +270,14 @@ export class CreativeBriefAgentService {
       if (!response.ok) throw new CreativeBriefExecutionError(response.error.code);
       if (response.result.stopReason === 'aborted') return;
       const content = validateCreativeBriefCandidate(response.result.output);
+      const candidateId = randomUUID();
       await this.#withRepository(projectId, (repository) => {
         repository.completeRun({
+          assistantMessage: formatAssistantMessage(content),
+          assistantMessageId: randomUUID(),
           attemptId,
           auditId: randomUUID(),
-          candidateId: randomUUID(),
+          candidateId,
           completedAt: new Date().toISOString(),
           content,
           eventId: randomUUID(),
@@ -327,4 +337,35 @@ function requireCredentialRef(value: string | null): string {
   if (value === null)
     throw new NarrativeError('DEPENDENCY_ERROR', 'Cloud Provider credential is unavailable.');
   return value;
+}
+
+function boundedConversation(
+  messages: readonly { readonly content: string; readonly role: 'assistant' | 'user' }[],
+): readonly { readonly content: string; readonly role: 'assistant' | 'user' }[] {
+  const result: { content: string; role: 'assistant' | 'user' }[] = [];
+  let remaining = 12_000;
+  for (const message of [...messages].reverse()) {
+    if (remaining <= 0) break;
+    const content = message.content.slice(0, remaining);
+    result.unshift({ content, role: message.role });
+    remaining -= content.length;
+  }
+  return result;
+}
+
+function formatAssistantMessage(content: {
+  readonly openQuestions: readonly string[];
+  readonly rationale: string;
+  readonly summary: string;
+}): string {
+  const questions = content.openQuestions.map((question) => `- ${question}`).join('\n');
+  return [
+    content.summary,
+    content.rationale,
+    questions.length === 0 ? null : `我还想确认：\n${questions}`,
+    '我已经把这次建议整理成候选，放在中间画布供你核对。',
+  ]
+    .filter((value): value is string => value !== null)
+    .join('\n\n')
+    .slice(0, 8_000);
 }

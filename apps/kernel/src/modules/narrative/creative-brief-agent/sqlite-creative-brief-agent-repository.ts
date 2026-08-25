@@ -37,6 +37,15 @@ interface CandidateRow {
   readonly targetCanonScopeId: string;
 }
 
+interface MessageRow {
+  readonly candidateId: string | null;
+  readonly content: string;
+  readonly createdAt: string;
+  readonly messageId: string;
+  readonly role: 'assistant' | 'user';
+  readonly runId: string;
+}
+
 export interface CreativeBriefPreparedRun {
   readonly agentPresetVersionId: string;
   readonly baseClassificationVersionId: string | null;
@@ -52,6 +61,7 @@ export interface CreativeBriefPreparedRun {
   readonly createdAt: string;
   readonly dataOutboundApproved: boolean;
   readonly idempotencyKey: string;
+  readonly instruction: string;
   readonly intentHash: string;
   readonly layersJson: string;
   readonly modelId: string;
@@ -68,6 +78,7 @@ export interface CreativeBriefPreparedRun {
   readonly targetCanonScopeId: string;
   readonly toolPolicyVersionId: string;
   readonly userPrompt: string;
+  readonly userMessageId: string;
   readonly vocabularyReleaseId: string;
 }
 
@@ -108,7 +119,7 @@ export class SqliteCreativeBriefAgentRepository {
     database.pragma('busy_timeout = 5000');
     const ready = database
       .prepare('SELECT 1 FROM schema_migrations WHERE migration_id = ?')
-      .get('0030_project_creative_brief_agent');
+      .get('0031_project_creative_brief_conversation');
     if (ready === undefined) {
       database.close();
       throw new NarrativeError('DEPENDENCY_ERROR', 'Creative Brief Agent storage is unavailable.');
@@ -167,6 +178,14 @@ export class SqliteCreativeBriefAgentRepository {
         ORDER BY created_at DESC, candidate_id DESC LIMIT 1`,
       )
       .get(this.projectId) as CandidateRow | undefined;
+    const messages = this.database
+      .prepare(
+        `SELECT message_id AS messageId, run_id AS runId, role, content,
+          candidate_id AS candidateId, created_at AS createdAt
+        FROM narrative_creative_brief_messages WHERE project_id = ?
+        ORDER BY created_at ASC, message_id ASC LIMIT 100`,
+      )
+      .all(this.projectId) as MessageRow[];
     return creativeBriefAgentWorkspaceSchema.parse({
       activeRun: run ?? null,
       latestCandidate:
@@ -181,7 +200,20 @@ export class SqliteCreativeBriefAgentRepository {
               status: candidate.status,
               targetCanonScopeId: candidate.targetCanonScopeId,
             },
+      messages,
     });
+  }
+
+  public getConversationHistory(): readonly MessageRow[] {
+    return this.database
+      .prepare(
+        `SELECT message_id AS messageId, run_id AS runId, role, content,
+          candidate_id AS candidateId, created_at AS createdAt
+        FROM narrative_creative_brief_messages WHERE project_id = ?
+        ORDER BY created_at DESC, message_id DESC LIMIT 40`,
+      )
+      .all(this.projectId)
+      .reverse() as MessageRow[];
   }
 
   public prepareRun(input: CreativeBriefPreparedRun): void {
@@ -271,6 +303,13 @@ export class SqliteCreativeBriefAgentRepository {
           input.baseClassificationVersionId,
           input.vocabularyReleaseId,
         );
+      this.database
+        .prepare(
+          `INSERT INTO narrative_creative_brief_messages (
+            message_id, project_id, run_id, role, content, candidate_id, created_at
+          ) VALUES (?, ?, ?, 'user', ?, NULL, ?)`,
+        )
+        .run(input.userMessageId, this.projectId, input.runId, input.instruction, input.createdAt);
     })();
   }
 
@@ -334,6 +373,8 @@ export class SqliteCreativeBriefAgentRepository {
   }
 
   public completeRun(input: {
+    readonly assistantMessage: string;
+    readonly assistantMessageId: string;
     readonly attemptId: string;
     readonly auditId: string;
     readonly candidateId: string;
@@ -386,6 +427,20 @@ export class SqliteCreativeBriefAgentRepository {
           binding.targetCanonScopeId,
           binding.baseClassificationVersionId,
           JSON.stringify(content),
+          input.completedAt,
+        );
+      this.database
+        .prepare(
+          `INSERT INTO narrative_creative_brief_messages (
+            message_id, project_id, run_id, role, content, candidate_id, created_at
+          ) VALUES (?, ?, ?, 'assistant', ?, ?, ?)`,
+        )
+        .run(
+          input.assistantMessageId,
+          this.projectId,
+          input.runId,
+          input.assistantMessage,
+          input.candidateId,
           input.completedAt,
         );
       this.#insertEvent(

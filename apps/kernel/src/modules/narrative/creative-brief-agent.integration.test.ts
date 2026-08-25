@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   createCreativeClassificationGetSnapshotRequest,
   createNarrativeAdoptCreativeBriefAgentCandidateRequest,
+  createNarrativeCancelCreativeBriefAgentRunRequest,
   createNarrativeCompleteStoryWorkflowStageRequest,
   createNarrativeGetCreativeBriefAgentWorkspaceRequest,
   createNarrativeGetStoryWorkflowRequest,
@@ -81,6 +82,9 @@ describe('Creative Brief Agent lifecycle', () => {
       throw new Error(`Creative Brief Agent start failed: ${JSON.stringify(started)}`);
     }
     expect(started.result.activeRun?.status).toBe('prepared');
+    expect(started.result.messages).toMatchObject([
+      { content: '这是发生在近未来都市的写实悬疑故事，整体压抑克制。', role: 'user' },
+    ]);
     await vi.waitFor(() => expect(runtime.ready).toBe(true));
     expect(runtime.request?.payload.outputTool.name).toBe('submit_creative_brief_candidate');
     runtime.complete({
@@ -121,6 +125,43 @@ describe('Creative Brief Agent lifecycle', () => {
       throw new Error('Creative Brief candidate was not persisted.');
     }
     const candidateId = workspace.result.latestCandidate.candidateId;
+    expect(workspace.result.messages).toHaveLength(2);
+    expect(workspace.result.messages[1]).toMatchObject({
+      candidateId,
+      role: 'assistant',
+    });
+    expect(workspace.result.messages[1]?.content).toContain('我还想确认');
+    expect(workspace.result.messages[1]?.content).toContain('放在中间画布');
+
+    const followUp = await service.handle(
+      createNarrativeStartCreativeBriefAgentRunRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        instruction: '科技规则留到故事核心，这里先保持现实世界。',
+        projectId,
+        provider: {
+          baseUrl: 'http://127.0.0.1:11434/v1',
+          modelId: 'local-brief-model',
+          providerId: 'loopback_openai',
+        },
+      }),
+    );
+    if (followUp?.ok !== true || followUp.operation !== 'narrative.startCreativeBriefAgentRun') {
+      throw new Error('Creative Brief follow-up failed.');
+    }
+    await vi.waitFor(() => expect(runtime.ready).toBe(true));
+    expect(runtime.request?.payload.userPrompt).toContain(
+      '这是发生在近未来都市的写实悬疑故事，整体压抑克制。',
+    );
+    expect(runtime.request?.payload.userPrompt).toContain('我还想确认');
+    const followUpRunId = followUp.result.activeRun?.runId;
+    if (followUpRunId === undefined) throw new Error('Follow-up run was not created.');
+    const cancelled = await service.handle(
+      createNarrativeCancelCreativeBriefAgentRunRequest(randomUUID(), {
+        projectId,
+        runId: followUpRunId,
+      }),
+    );
+    expect(cancelled?.ok).toBe(true);
 
     const snapshotBeforeAdoption = await service.handle(
       createCreativeClassificationGetSnapshotRequest(randomUUID(), projectId),
@@ -199,7 +240,16 @@ class DeferredAgentRuntime implements AgentRuntimePort {
   #resolve: ((response: AgentRuntimeExecuteResponse) => void) | undefined;
 
   public cancel(): Promise<boolean> {
-    return Promise.resolve(false);
+    const resolve = this.#resolve;
+    if (resolve === undefined) return Promise.resolve(false);
+    this.#resolve = undefined;
+    resolve({
+      ok: true,
+      operation: 'agent-runtime.execute',
+      requestId: this.#requestId,
+      result: { output: {}, stopReason: 'aborted' },
+    } as AgentRuntimeExecuteResponse);
+    return Promise.resolve(true);
   }
 
   public execute(request: AgentRuntimeExecuteRequest): Promise<AgentRuntimeExecuteResponse> {

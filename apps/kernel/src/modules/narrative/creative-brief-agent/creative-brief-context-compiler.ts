@@ -26,6 +26,10 @@ export interface CreativeBriefContextCompilation {
 }
 
 export function compileCreativeBriefContext(input: {
+  readonly conversation: readonly {
+    readonly content: string;
+    readonly role: 'assistant' | 'user';
+  }[];
   readonly deliveryClassification: DeliveryClassificationVersion;
   readonly instruction: string;
   readonly mode: 'adaptation' | 'original';
@@ -43,6 +47,7 @@ export function compileCreativeBriefContext(input: {
     ({ ownerContext, status }) => ownerContext === 'narrative' && status === 'published',
   );
   const context = {
+    conversation: input.conversation,
     deliveryReference: input.deliveryClassification,
     locks: {
       mode: input.mode,
@@ -76,7 +81,7 @@ export function compileCreativeBriefContext(input: {
     '[P2 Ownership boundary]',
     'Delivery Classification is read-only production context. Do not infer narrative era, genre, world mode, setting, tone, animation, visual medium, or art style from a delivery content form. Do not propose people, events, relationships, plot, scenes, dialogue, shots, or Story Bible facts.',
     '[P3 Stage template]',
-    'Choose the narrowest defensible terms. Use unspecified when evidence is missing. Put material ambiguity into openQuestions rather than inventing facts.',
+    'Continue the conversation naturally. Choose the narrowest defensible terms. Use unspecified when evidence is missing. Put material ambiguity into openQuestions rather than inventing facts.',
     '[P6 Output boundary]',
     'Your only valid completion is one call to submit_creative_brief_candidate. The call creates a review candidate only; it is never adopted or confirmed automatically.',
   ].join('\n\n');

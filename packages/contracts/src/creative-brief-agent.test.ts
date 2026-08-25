@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createNarrativeStartCreativeBriefAgentRunRequest,
   creativeBriefCandidateContentSchema,
+  creativeBriefMessageSchema,
 } from './creative-brief-agent';
 
 describe('Creative Brief Agent contracts', () => {
@@ -58,6 +59,19 @@ describe('Creative Brief Agent contracts', () => {
     );
 
     expect(request.operation).toBe('narrative.startCreativeBriefAgentRun');
-    expect(request.protocolVersion).toBe(22);
+    expect(request.protocolVersion).toBe(23);
+  });
+
+  it('accepts persisted user and assistant conversation messages', () => {
+    expect(
+      creativeBriefMessageSchema.parse({
+        candidateId: null,
+        content: '我想写一个海边悬疑故事。',
+        createdAt: '2026-08-25T00:00:00.000Z',
+        messageId: '11111111-1111-4111-8111-111111111111',
+        role: 'user',
+        runId: '22222222-2222-4222-8222-222222222222',
+      }).role,
+    ).toBe('user');
   });
 });

@@ -77,10 +77,22 @@ export const creativeBriefAgentCandidateSchema = z
   })
   .strict();
 
+export const creativeBriefMessageSchema = z
+  .object({
+    candidateId: z.uuid().nullable(),
+    content: z.string().trim().min(1).max(8_000),
+    createdAt: z.iso.datetime(),
+    messageId: z.uuid(),
+    role: z.enum(['user', 'assistant']),
+    runId: z.uuid(),
+  })
+  .strict();
+
 export const creativeBriefAgentWorkspaceSchema = z
   .object({
     activeRun: creativeBriefAgentRunSchema.nullable(),
     latestCandidate: creativeBriefAgentCandidateSchema.nullable(),
+    messages: z.array(creativeBriefMessageSchema).max(100),
   })
   .strict();
 
@@ -172,6 +184,7 @@ export const narrativeRejectCreativeBriefAgentCandidateResponseSchema = response
 );
 
 export type CreativeBriefCandidateContent = z.infer<typeof creativeBriefCandidateContentSchema>;
+export type CreativeBriefMessage = z.infer<typeof creativeBriefMessageSchema>;
 export type CreativeBriefAgentWorkspace = z.infer<typeof creativeBriefAgentWorkspaceSchema>;
 export type NarrativeStartCreativeBriefAgentRunRequest = z.infer<
   typeof narrativeStartCreativeBriefAgentRunRequestSchema
