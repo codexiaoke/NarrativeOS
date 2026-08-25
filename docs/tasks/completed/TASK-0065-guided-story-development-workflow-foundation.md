@@ -101,7 +101,7 @@ None。
 
 - 修改摘要：把本地视图步骤升级为 Kernel 持有的八阶段 Workflow，补齐显式完成、稳定输出指纹、stale 传播、Story Core 阶段约束和工作流驱动 UI；TASK-0066/0067/0068 已继续补齐人物世界、故事线、剧情结构、场景规划、验证锁定和剧本交接；
 - 验收映射：八阶段 Query/Command、门禁、Candidate Review、刷新/项目切换恢复和最终 ScriptHandoff 均有 Contract、Kernel、Main/Preload 与 Renderer 覆盖；
-- 执行的验证及结果：全仓 tracked Prettier、ESLint、8 个 workspace typecheck、80 files/317 tests、Electron package 与 packaged smoke 全部通过；DeepSeek 已保存凭据的官方云连通性检查通过；
-- 未执行验证和原因：未发起计费且会产生新候选历史的 DeepSeek 故事生成；真实 Provider 的鉴权/网络路径已由固定、无项目内容的 `/models` 检查验证，结构化 Tool 循环由自动化集成测试覆盖；
+- 执行的验证及结果：全仓 tracked Prettier、ESLint、8 个 workspace typecheck、80 files/317 tests、Electron package 与 packaged smoke 全部通过；DeepSeek 已保存凭据的官方云连通性检查通过；另在显式 `cloud-allowed` 验收项目中，以单次出站确认调用官方 `deepseek-chat` 完成真实结构化 Tool 推理，Run 进入 `reviewable` 并产生 pending 候选“灯塔守望”，未采用为正式版本；
+- 未执行验证和原因：无；真实 Provider 鉴权、推理、结构化候选持久化和人工采用边界均已验证；
 - 已知限制：Source Canon 自动抽取、Prompt Studio、多 Agent/子 Run 与长期自主循环仍属于后续演进，不影响本 Task 八阶段工作流完成；
 - Commit：`74732fd`、`0c2f4bc`、`7fae037`、`62d2a0d`；后续阶段实现见 TASK-0066、TASK-0067、TASK-0068 的完成记录。
