@@ -1,6 +1,6 @@
 # TASK-0069 AI-guided Creative Brief Workspace
 
-状态：Active
+状态：Completed
 
 ## 1. Goal
 
@@ -56,14 +56,14 @@
 
 ## 7. Acceptance criteria
 
-- [ ] 创作设定左侧四个章节能切换对应主画布，且不显示无效新建和搜索控件；
-- [ ] 用户能为 Target Canon 手工创建/修订正式 Narrative Classification Version，并看到版本与影响；
-- [ ] 没有 Target Classification Version 时 `creative_brief` 不能完成；创建或采用后门禁刷新；
-- [ ] Brief Analyst 只在激活的 `creative_brief` 阶段运行，输出结构化候选和待确认问题；
-- [ ] 候选采用创建正式 Target Classification Version，拒绝/取消/失败不改变正式分类或工作流完成状态；
-- [ ] 分类版本变化使已完成的 `creative_brief` 及下游阶段按现有规则 stale；
-- [ ] 创作设定不显示图谱/时间线/剧情板；顶部确认操作完成当前阶段并显式激活故事核心；
-- [ ] Renderer 刷新、项目切换、Provider 隐私门禁、IPC/Preload 和真实 SQLite migration 有自动测试。
+- [x] 创作设定左侧四个章节能切换对应主画布，且不显示无效新建和搜索控件；
+- [x] 用户能为 Target Canon 手工创建/修订正式 Narrative Classification Version，并看到版本与影响；
+- [x] 没有 Target Classification Version 时 `creative_brief` 不能完成；创建或采用后门禁刷新；
+- [x] Brief Analyst 只在激活的 `creative_brief` 阶段运行，输出结构化候选和待确认问题；
+- [x] 候选采用创建正式 Target Classification Version，拒绝/取消/失败不改变正式分类或工作流完成状态；
+- [x] 分类版本变化使已完成的 `creative_brief` 及下游阶段按现有规则 stale；
+- [x] 创作设定不显示图谱/时间线/剧情板；顶部确认操作完成当前阶段并显式激活故事核心；
+- [x] Renderer 刷新、项目切换、Provider 隐私门禁、IPC/Preload 和真实 SQLite migration 有自动测试。
 
 ## 8. Allowed changes
 
@@ -99,4 +99,10 @@ None。
 
 ## 13. Completion evidence
 
-待完成后回填。
+- Contracts/Kernel：Protocol v22、Creative Brief Run/Candidate/Adoption 契约、`0030_project_creative_brief_agent`、Brief Analyst P0–P6 Context/Prompt/Output Contract、Target-only Adoption 与 Workflow 硬门槛已实现；
+- Desktop：Main/Preload 具名桥接、四章节主画布、Target 分类编辑、中央候选 Diff、显式采用/拒绝和“确认设定并进入故事核心”已实现；
+- 回归：历史 Completion 缺少新的 Target Classification 时，当前阶段为 `blocked`、下游为 `stale`；候选采用/拒绝状态在 UI 明确显示；
+- 自动验证：tracked Prettier、全仓 lint/typecheck、82 个 Test Files / 326 个 Tests、Electron package 与 packaged smoke 全部通过，smoke 报告 Protocol v22 `status=ready`；
+- 人工验证：在桌面端完成四章节/项目切换/候选评审视觉检查；使用已保存 CredentialRef 对 `https://api.deepseek.com` 的 `deepseek-chat` 发起真实推理，生成当代、现实世界、悬疑、犯罪、乡村、克制/压抑/慢热的结构化 Target 分类候选，并显式拒绝，正式分类未改变；
+- 默认 `pnpm format:check` 会扫描用户保留的未跟踪 `NarrativeOS_功能需求明细.md` 并报告其格式；为避免修改用户文件，本任务使用 `git ls-files -z | xargs -0 pnpm exec prettier --check --ignore-unknown` 验证全部 tracked 文件；
+- Commits：`cf5e9d0`、`bdf516f`、`1a5fdce`、`e24156e`、`36b7ee7`、`7f96b94`。

@@ -2,7 +2,7 @@
 
 状态：Accepted
 
-本文记录 ADR-0014 建立、ADR-0015 收口后的创作分类基础。当前实现提供正式 DeliveryClassificationVersion、Source/Target NarrativeClassificationVersion、Production-owned VisualClassificationVersion、各自的不可变词汇 Release、变更影响和最小 UI。Prompt 编译和 Visual Bible 锁版仍属于后续任务。
+本文记录 ADR-0014 建立、ADR-0015 收口后的创作分类基础。当前实现提供正式 DeliveryClassificationVersion、Source/Target NarrativeClassificationVersion、Production-owned VisualClassificationVersion、各自的不可变词汇 Release、变更影响，以及故事创作设定和视觉开发工作台。Brief Analyst 已能基于锁定词汇提出 Target Narrative Classification 候选；Visual Bible 锁版仍属于后续任务。
 
 ## 1. 当前职责
 
@@ -10,7 +10,7 @@
 - 以稳定 namespaced Term ID 表达 Delivery Content Form、Story Era、World Mode、Genre、Setting、Tone，以及六个 Production-owned Visual 维度；
 - 由 Workspace & Project 创建并拥有锁定 Vocabulary Release 的正式 `DeliveryClassificationVersion`；
 - 按 CanonScope 创建不可变 `NarrativeClassificationVersion`，Source Canon 与 Target Canon 独立维护当前绑定；
-- 用户直接确认后形成 `accepted / user-confirmed` 正式版本；AI、Preset 和自动分类尚未接入，未来只能先形成 Proposal；
+- 用户直接确认，或显式采用 Brief Analyst 候选后，形成 `accepted / user-confirmed` 正式版本；AI 输出始终先保持 Candidate 身份；
 - 分类变化创建 `ClassificationChangeSet` 与 `ImpactAssessment`，只记录实际维度和最小复核范围；
 - 用户基于当前 DeliveryBriefRelease 与 ScriptRelease 显式确认不可变 VisualClassificationVersion，并保存两项实际依赖；
 - 通过“创作分类档案”展示正式 Delivery、Narrative 和 Visual 当前/历史版本；未确认 Visual 时显式返回 `not_configured`。
@@ -91,10 +91,11 @@ Project migration `0014_project_visual_classification` 追加独立 Visual Vocab
 - `production.setVisualClassification`：基于当前 DeliveryBriefRelease/ScriptRelease 显式确认六维 Visual Version；
 - `production.getVisualClassification`：读取当前/历史 Visual Version、上游依赖、ChangeSet 和 ImpactAssessment；
 - 项目创建向导仍只采集 Delivery 信息；
-- 故事工作台明确显示“目标故事”与“原作来源”，允许分别选择时代、世界、主/辅助题材、场域和基调；
+- 故事工作台的创作设定阶段按创作模式、正典边界、故事分类和本体约束组织；只允许编辑当前 Target Canon 的时代、世界、主/辅助题材、场域和基调；
+- Brief Analyst 锁定 Delivery 摘要、Source/Target Canon、当前 Target 分类与 Vocabulary Release，输出结构化候选、理由和待确认问题；采用复用 `narrative.setClassification` 的版本、影响和审计语义，拒绝/取消/失败不改变正式分类；
 - UI 明示 `dynamic_comic` Delivery Term 不会暗推 2D、动漫风格、时代或题材，并要求用户在上游 Release 就绪后逐维确认。
 
-当前 Visual 契约将协议提升到 v11；Main、Preload 与 Kernel 双边严格校验，不保留旧 Payload、别名或兼容投影。
+当前 Creative Brief Agent 契约将协议提升到 v22；Main、Preload 与 Kernel 双边严格校验，不暴露通用 IPC 或密钥。
 
 ## 8. 后续边界
 
