@@ -37,6 +37,7 @@ TASK-0074 已把 `openQuestions` 投影为可追踪的创作决策历史，但 C
 - Workspace 决策投影携带当前选项，保持 pending/resolved 版本血缘并兼容旧候选；
 - 创作决策主区域显示可直接选择的方案、推荐标记、影响和自定义入口；
 - 点击方案调用既有 Creative Brief Agent Run，生成新的完整候选并刷新工作区；
+- 多轮迭代默认只携带当前完整草稿与历史摘要；用户明确引用某个版本时才携带该历史全文，避免决策循环因重复上下文超出预算；
 - 契约、Kernel、Renderer 测试、协议版本、ADR/模块文档和真实 DeepSeek 验收。
 
 ## 5. Out of scope
@@ -62,6 +63,7 @@ TASK-0074 已把 `openQuestions` 投影为可追踪的创作决策历史，但 C
 - [ ] Given 旧候选没有结构化决策字段，Then 项目仍能加载，旧问题以兼容待澄清状态呈现；
 - [ ] Given 用户点击某个方案，Then 系统调用同一 Creative Brief Agent Run，并在指令中锁定决策问题、所选方案与影响，不直接采用或写正式事实；
 - [ ] Given Agent 成功处理选择，Then 新完整 Candidate 成为最新草稿，原决策显示已解决并关联新版本；
+- [ ] Given 项目已有多个大型候选版本，When 用户选择方案继续生成，Then Context Compiler 保持预算内，并且只在明确引用版本时携带该历史全文；
 - [ ] Given Agent 正在生成或全局模型不可用，Then 选项不可重复提交并显示可理解错误；
 - [ ] Contract、Kernel、Renderer、typecheck、lint、package、smoke 与真实 DeepSeek 端到端验证通过。
 

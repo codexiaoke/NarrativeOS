@@ -41,6 +41,7 @@ export function compileCreativeBriefContext(input: {
   readonly previousCandidate: CreativeBriefCandidateContent | null;
   readonly researchDossier: CreativeResearchDossier | null;
 }): CreativeBriefContextCompilation {
+  const requestedRevision = parseRequestedRevision(input.instruction);
   const targetScope = input.narrative.scopes.find(({ canonScope }) => canonScope.kind === 'target');
   if (targetScope === undefined) throw new Error('Target Canon is not initialized.');
   const sourceScopes = input.narrative.scopes
@@ -54,7 +55,10 @@ export function compileCreativeBriefContext(input: {
   );
   const context = {
     conversation: input.conversation,
-    currentCreativeSettingDraft: input.previousCandidate,
+    currentCreativeSettingDraft:
+      requestedRevision === null
+        ? input.previousCandidate
+        : summarizeCandidate(input.previousCandidate),
     deliveryReference: input.deliveryClassification,
     locks: {
       mode: input.mode,
@@ -63,18 +67,7 @@ export function compileCreativeBriefContext(input: {
     },
     sourceCanons: sourceScopes,
     researchDossier: projectResearchDossier(input.researchDossier),
-    revisionHistory: input.candidateHistory.slice(0, 8).map((entry, index) => ({
-      content:
-        index < 3
-          ? entry.candidate.content
-          : {
-              summary: entry.candidate.content.summary,
-              workingTitle: entry.candidate.content.creativeSetting?.workingTitle ?? null,
-            },
-      instruction: entry.instruction,
-      revision: entry.revision,
-      status: entry.candidate.status,
-    })),
+    revisionHistory: projectRevisionHistory(input.candidateHistory, requestedRevision),
     targetCanon: {
       canonScope: targetScope.canonScope,
       currentClassification: targetScope.currentClassification,
@@ -129,6 +122,36 @@ export function compileCreativeBriefContext(input: {
     }),
   );
   return { contextContent, contextHash, layers, promptHash, systemPrompt, targetScope, userPrompt };
+}
+
+function projectRevisionHistory(
+  history: readonly CreativeBriefCandidateHistoryEntry[],
+  requestedRevision: number | null,
+): readonly unknown[] {
+  return history.slice(0, 8).map((entry) => ({
+    content:
+      entry.revision === requestedRevision
+        ? entry.candidate.content
+        : summarizeCandidate(entry.candidate.content),
+    instruction: entry.instruction,
+    revision: entry.revision,
+    status: entry.candidate.status,
+  }));
+}
+
+function summarizeCandidate(content: CreativeBriefCandidateContent | null): unknown {
+  if (content === null) return null;
+  return {
+    summary: content.summary,
+    workingTitle: content.creativeSetting?.workingTitle ?? null,
+  };
+}
+
+function parseRequestedRevision(instruction: string): number | null {
+  const match = /(?:\bv\s*|版本\s*|第\s*)(\d+)(?:\s*版)?/iu.exec(instruction);
+  if (match?.[1] === undefined) return null;
+  const revision = Number(match[1]);
+  return Number.isSafeInteger(revision) && revision > 0 ? revision : null;
 }
 
 function projectResearchDossier(dossier: CreativeResearchDossier | null): unknown {
