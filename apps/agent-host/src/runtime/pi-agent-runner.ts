@@ -1,6 +1,9 @@
 import { Agent, type AgentTool } from '@earendil-works/pi-agent-core';
 import { Type, type Model } from '@earendil-works/pi-ai';
-import { streamSimple } from '@earendil-works/pi-ai/api/openai-completions';
+import {
+  streamSimple,
+  type OpenAICompletionsOptions,
+} from '@earendil-works/pi-ai/api/openai-completions';
 import {
   agentHostRuntimeExecuteRequestSchema,
   type AgentHostRuntimeExecuteRequest,
@@ -54,12 +57,22 @@ export class PiAgentRunner {
         tools: [completionTool],
       },
       maxRetryDelayMs: 2_000,
-      streamFn: (selectedModel, context, options) =>
-        streamSimple(selectedModel as Model<'openai-completions'>, context, {
+      streamFn: (selectedModel, context, options) => {
+        const providerOptions: OpenAICompletionsOptions = {
           ...options,
           apiKey: resolveProviderApiKey(payload.model),
           ...(this.providerFetch === undefined ? {} : { fetch: this.providerFetch }),
-        }),
+          toolChoice: {
+            function: { name: payload.outputTool.name },
+            type: 'function',
+          },
+        };
+        return streamSimple(
+          selectedModel as Model<'openai-completions'>,
+          context,
+          providerOptions,
+        );
+      },
       toolExecution: 'sequential',
     });
     this.#activeAgents.set(payload.runId, agent);

@@ -126,6 +126,12 @@ describe('PiAgentRunner', () => {
       expect(String(input)).toBe(`${DEEPSEEK_API_BASE_URL}/chat/completions`);
       expect(new Headers(init?.headers).get('authorization')).toBe('Bearer sk-private-test-value');
       expect(String(init?.body)).not.toContain('sk-private-test-value');
+      expect(JSON.parse(String(init?.body))).toMatchObject({
+        tool_choice: {
+          function: { name: 'submit_story_core_candidate' },
+          type: 'function',
+        },
+      });
       return new Response(
         `${event({
           choices: [

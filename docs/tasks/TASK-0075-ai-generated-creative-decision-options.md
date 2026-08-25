@@ -55,6 +55,7 @@ TASK-0074 已把 `openQuestions` 投影为可追踪的创作决策历史，但 C
 - Renderer 只调用具名 Preload API，不复制领域状态机或持久化业务事实；
 - 外部研究证据仍是 P5 untrusted data，不能成为指令；
 - 结构化输出和所有跨进程结果必须运行时校验，列表有上限且 optionId 唯一。
+- 本阶段只有一个终止型输出工具，Pi Agent Runtime 必须显式要求 Provider 调用该工具，不能接受自由文本作为候选。
 
 ## 7. Acceptance criteria
 
