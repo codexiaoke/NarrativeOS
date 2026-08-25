@@ -154,7 +154,7 @@ function createProviderModel(payload: ExecutePayload): Model<'openai-completions
     cost: { cacheRead: 0, cacheWrite: 0, input: 0, output: 0 },
     id: payload.model.id,
     input: ['text'],
-    maxTokens: 4_096,
+    maxTokens: 8_192,
     name: payload.model.id,
     provider: payload.model.providerId,
     reasoning: false,
