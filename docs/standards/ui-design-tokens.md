@@ -73,6 +73,8 @@ transition: background var(--nos-duration-fast) var(--nos-ease-standard);
 
 ## 5. 密度与形状
 
+- 正文与界面标题默认使用 `system-ui` 系统原生无衬线字体栈，不在系统字体之前加载或指定独立 Web Font；
+- 工作台标题以 `medium` 或 `semibold` 为主，只有品牌展示和确有必要的强强调才使用 `bold`；
 - 桌面工作台优先使用 4px 倍数的紧凑尺度；
 - 常规操作控件高度为 `control-height-md`，工具栏密集操作可使用 `control-height-sm`；
 - 卡片默认使用 `radius-lg`，按钮与输入使用 `radius-sm` 或 `radius-md`；
