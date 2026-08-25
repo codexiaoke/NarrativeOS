@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { narrativeClassificationSelectionSchema } from './creative-classification';
+import { creativeDecisionOptionSchema, creativeDecisionProposalSchema } from './creative-decision';
 import { projectIdSchema } from './project';
 import {
   PROTOCOL_VERSION,
@@ -94,48 +95,11 @@ export const creativeSettingDocumentSchema = z
   })
   .strict();
 
-export const creativeBriefDecisionOptionSchema = z
-  .object({
-    description: z.string().trim().min(1).max(500),
-    impact: z.string().trim().min(1).max(800),
-    label: z.string().trim().min(1).max(120),
-    optionId: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),
-  })
-  .strict();
-
-export const creativeBriefDecisionProposalSchema = z
-  .object({
-    allowCustom: z.boolean(),
-    context: z.string().trim().min(1).max(800),
-    options: z.array(creativeBriefDecisionOptionSchema).min(2).max(4),
-    question: z.string().trim().min(1).max(500),
-    recommendationReason: z.string().trim().min(1).max(800),
-    recommendedOptionId: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),
-  })
-  .strict()
-  .superRefine((proposal, context) => {
-    const optionIds = proposal.options.map(({ optionId }) => optionId);
-    if (new Set(optionIds).size !== optionIds.length) {
-      context.addIssue({
-        code: 'custom',
-        message: 'Creative decision optionId values must be unique.',
-        path: ['options'],
-      });
-    }
-    if (!optionIds.includes(proposal.recommendedOptionId)) {
-      context.addIssue({
-        code: 'custom',
-        message: 'recommendedOptionId must reference one of the decision options.',
-        path: ['recommendedOptionId'],
-      });
-    }
-  });
-
 export const creativeBriefCandidateContentSchema = z
   .object({
     briefAnalysis: creativeBriefAnalysisSchema.optional(),
     creativeSetting: creativeSettingDocumentSchema.optional(),
-    decisionProposals: z.array(creativeBriefDecisionProposalSchema).max(6).optional(),
+    decisionProposals: z.array(creativeDecisionProposalSchema).max(6).optional(),
     openQuestions: z.array(z.string().trim().min(1).max(500)).max(8),
     rationale: z.string().trim().min(1).max(2_000),
     selection: narrativeClassificationSelectionSchema,
@@ -240,7 +204,7 @@ export const creativeBriefDecisionSchema = z
     introducedCandidateId: z.uuid(),
     introducedRevision: z.number().int().min(1),
     kind: z.enum(['choice', 'clarification']),
-    options: z.array(creativeBriefDecisionOptionSchema).max(4),
+    options: z.array(creativeDecisionOptionSchema).max(4),
     question: z.string().trim().min(1).max(500),
     recommendationReason: z.string().trim().min(1).max(800).nullable(),
     recommendedOptionId: z
@@ -389,8 +353,6 @@ export const narrativeRejectCreativeBriefAgentCandidateResponseSchema = response
 export type CreativeBriefCandidateContent = z.infer<typeof creativeBriefCandidateContentSchema>;
 export type CreativeBriefAnalysis = z.infer<typeof creativeBriefAnalysisSchema>;
 export type CreativeBriefResearchQuestion = z.infer<typeof creativeBriefResearchQuestionSchema>;
-export type CreativeBriefDecisionOption = z.infer<typeof creativeBriefDecisionOptionSchema>;
-export type CreativeBriefDecisionProposal = z.infer<typeof creativeBriefDecisionProposalSchema>;
 export type CreativeSettingDocument = z.infer<typeof creativeSettingDocumentSchema>;
 export type CreativeBriefMessage = z.infer<typeof creativeBriefMessageSchema>;
 export type CreativeBriefCandidateHistoryEntry = z.infer<

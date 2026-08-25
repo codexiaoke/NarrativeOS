@@ -55,6 +55,7 @@ export {
 export * from './classification-vocabulary';
 export * from './ai-provider';
 export * from './creative-classification';
+export * from './creative-decision';
 export * from './creative-brief-agent';
 export * from './directing-knowledge';
 export * from './directing-plans';
