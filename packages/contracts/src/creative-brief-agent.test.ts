@@ -24,6 +24,32 @@ describe('Creative Brief Agent contracts', () => {
             },
           ],
         },
+        creativeSetting: {
+          backgroundAndWorld: {
+            governingRules: ['所有记忆修改都会留下档案版本痕迹。'],
+            timeAndPlace: '近未来的沿海都市与城市档案中心。',
+            worldPremise: '企业可以校订个人记忆，公共档案成为对抗记忆篡改的证据。',
+          },
+          creativeExpression: {
+            pacing: '以调查逐层升级，保持克制的悬念。',
+            pointOfView: '紧贴城市档案员的限制视角。',
+            toneAndStyle: '写实、克制、持续不安。',
+          },
+          logline: '一名档案员发现自己的记忆与公共记录冲突，必须在证据消失前证明真相。',
+          storyEngine: {
+            centralConflict: '主角追查记忆异常时不断触发企业的进一步干预。',
+            direction: '从单份异常档案追到系统性的记忆控制。',
+            protagonistFocus: '开始怀疑自身记忆的城市档案员。',
+            stakes: '失败会让证据和主角的身份判断一同消失。',
+          },
+          storyOverview: '一份互相矛盾的事故记录让主角发现自己可能是被删除的当事人。',
+          thematicDesign: {
+            centralTheme: '可验证的关系与记录如何构成身份。',
+            dramaticQuestion: '无法相信记忆的人还能否承担揭露真相的选择。',
+            emotionalExperience: '让观众持续怀疑记忆，同时保留人与人互相作证的希望。',
+          },
+          workingTitle: '记忆校订局',
+        },
         openQuestions: ['故事是否需要明确限定为近未来？'],
         rationale: '用户描述强调城市技术生活，但没有要求超自然规则。',
         selection: {

@@ -1,15 +1,13 @@
 import type { CreativeClassificationSnapshot } from '@narrativeos/contracts';
 
-export type CreativeSettingSection =
-  'boundaries' | 'brief' | 'classification' | 'delivery' | 'research';
+export type CreativeSettingSection = 'document' | 'history' | 'questions' | 'research';
 
 export function creativeSettingSectionLabel(section: CreativeSettingSection): string {
   const labels: Readonly<Record<CreativeSettingSection, string>> = {
-    boundaries: '事实边界',
-    brief: '创作简报',
-    classification: '故事分类',
-    delivery: '交付目标',
-    research: '调研与澄清',
+    document: '作品设定稿',
+    history: '修改记录',
+    questions: '待确认问题',
+    research: '调研依据',
   };
   return labels[section];
 }

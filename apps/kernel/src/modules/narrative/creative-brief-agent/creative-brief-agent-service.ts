@@ -76,15 +76,20 @@ export class CreativeBriefAgentService {
         'Project privacy policy does not allow cloud Providers.',
       );
     }
-    const conversation = await this.#withRepository(input.projectId, (repository) =>
-      boundedConversation(repository.getConversationHistory()),
-    );
+    const draftContext = await this.#withRepository(input.projectId, (repository) => {
+      const workspace = repository.getWorkspace();
+      return {
+        conversation: boundedConversation(workspace.messages),
+        previousCandidate: workspace.latestCandidate?.content ?? null,
+      };
+    });
     const compilation = compileCreativeBriefContext({
-      conversation,
+      conversation: draftContext.conversation,
       deliveryClassification: project.deliveryClassification,
       instruction: input.instruction,
       mode: overview.mode,
       narrative: classification,
+      previousCandidate: draftContext.previousCandidate,
     });
     const baseClassificationVersionId =
       compilation.targetScope.currentClassification?.narrativeClassificationVersionId ?? null;
@@ -92,6 +97,7 @@ export class CreativeBriefAgentService {
       .update(
         JSON.stringify({
           baseClassificationVersionId,
+          contextHash: compilation.contextHash,
           instruction: input.instruction,
           provider: input.provider,
           targetCanonScopeId: compilation.targetScope.canonScope.canonScopeId,
@@ -357,12 +363,13 @@ function boundedConversation(
 function formatAssistantMessage(content: CreativeBriefCandidateContent): string {
   const questions = content.openQuestions.map((question) => `- ${question}`).join('\n');
   const researchCount = content.briefAnalysis?.researchQuestions.length ?? 0;
+  const creativeSetting = content.creativeSetting;
   return [
-    content.summary,
-    content.rationale,
+    creativeSetting === undefined ? content.summary : `《${creativeSetting.workingTitle}》`,
+    creativeSetting?.logline ?? content.rationale,
+    '我已经根据这轮对话更新了中间的完整作品设定稿。你可以继续直接告诉我增加、修改或删除什么。',
     researchCount === 0 ? null : `我整理了 ${researchCount} 个待调研问题，尚未执行外部检索。`,
-    questions.length === 0 ? null : `我还想确认：\n${questions}`,
-    '我已经把这次建议整理成候选，放在中间画布供你核对。',
+    questions.length === 0 ? null : `还有这些高影响决定需要你确认：\n${questions}`,
   ]
     .filter((value): value is string => value !== null)
     .join('\n\n')

@@ -102,7 +102,7 @@ export function CreativeBriefAgentPanel({
         {messages.length === 0 ? (
           <article className="creative-brief-chat__message is-assistant">
             <p>
-              先和我说说你想创作一个怎样的故事。我们可以从时代、世界、题材、场域或整体感觉中的任何一点开始。
+              告诉我你想做一个怎样的作品，哪怕只有一句模糊想法也可以。我会自动整理成完整设定稿；之后直接说增加、修改或删除什么即可。
             </p>
           </article>
         ) : null}

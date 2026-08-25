@@ -57,9 +57,47 @@ export const creativeBriefAnalysisSchema = z
   })
   .strict();
 
+export const creativeSettingDocumentSchema = z
+  .object({
+    backgroundAndWorld: z
+      .object({
+        governingRules: z.array(z.string().trim().min(1).max(500)).max(8),
+        timeAndPlace: z.string().trim().min(1).max(1_000),
+        worldPremise: z.string().trim().min(1).max(1_500),
+      })
+      .strict(),
+    creativeExpression: z
+      .object({
+        pacing: z.string().trim().min(1).max(600),
+        pointOfView: z.string().trim().min(1).max(600),
+        toneAndStyle: z.string().trim().min(1).max(1_000),
+      })
+      .strict(),
+    logline: z.string().trim().min(1).max(500),
+    storyEngine: z
+      .object({
+        centralConflict: z.string().trim().min(1).max(1_200),
+        direction: z.string().trim().min(1).max(1_500),
+        protagonistFocus: z.string().trim().min(1).max(1_000),
+        stakes: z.string().trim().min(1).max(1_000),
+      })
+      .strict(),
+    storyOverview: z.string().trim().min(1).max(2_000),
+    thematicDesign: z
+      .object({
+        centralTheme: z.string().trim().min(1).max(800),
+        dramaticQuestion: z.string().trim().min(1).max(800),
+        emotionalExperience: z.string().trim().min(1).max(1_200),
+      })
+      .strict(),
+    workingTitle: z.string().trim().min(1).max(120),
+  })
+  .strict();
+
 export const creativeBriefCandidateContentSchema = z
   .object({
     briefAnalysis: creativeBriefAnalysisSchema.optional(),
+    creativeSetting: creativeSettingDocumentSchema.optional(),
     openQuestions: z.array(z.string().trim().min(1).max(500)).max(8),
     rationale: z.string().trim().min(1).max(2_000),
     selection: narrativeClassificationSelectionSchema,
@@ -205,6 +243,7 @@ export const narrativeRejectCreativeBriefAgentCandidateResponseSchema = response
 
 export type CreativeBriefCandidateContent = z.infer<typeof creativeBriefCandidateContentSchema>;
 export type CreativeBriefAnalysis = z.infer<typeof creativeBriefAnalysisSchema>;
+export type CreativeSettingDocument = z.infer<typeof creativeSettingDocumentSchema>;
 export type CreativeBriefMessage = z.infer<typeof creativeBriefMessageSchema>;
 export type CreativeBriefAgentWorkspace = z.infer<typeof creativeBriefAgentWorkspaceSchema>;
 export type NarrativeStartCreativeBriefAgentRunRequest = z.infer<

@@ -442,6 +442,34 @@ describe('StoryWorkspace', () => {
               },
             ],
           },
+          creativeSetting: {
+            backgroundAndWorld: {
+              governingRules: ['所有身份变更都会在公共记录中留下版本痕迹。'],
+              timeAndPlace: '当代沿海都市，故事集中在旧城区与市政档案馆。',
+              worldPremise: '熟悉的现实城市里，个人记忆与公共身份记录开始出现无法解释的偏差。',
+            },
+            creativeExpression: {
+              pacing: '克制铺陈异常，再让调查与人物关系同步加速。',
+              pointOfView: '紧贴主角的限制视角，让观众与主角一起验证线索。',
+              toneAndStyle: '写实、克制、持续不安，避免夸张反派阴谋。',
+            },
+            logline:
+              '一名市政档案员发现自己的身份记录正在被逐步改写，必须在所有人忘记他之前找到最初的版本。',
+            storyEngine: {
+              centralConflict: '主角越接近身份记录被修改的真相，身边的人就越无法认出他。',
+              direction: '从个人档案异常追到一套影响整座城市的身份修订机制。',
+              protagonistFocus: '熟悉版本追踪、却逐渐失去社会身份的市政档案员。',
+              stakes: '失败会让主角从公共记录和亲密关系中同时消失。',
+            },
+            storyOverview:
+              '主角在例行校验中发现自己的出生记录出现第二个版本，随后工作、住所和关系证明开始依次失效。',
+            thematicDesign: {
+              centralTheme: '身份由个人记忆、公共记录和他人的承认共同构成。',
+              dramaticQuestion: '当所有证明都不再承认你，你还能用什么确认自己是谁。',
+              emotionalExperience: '让观众在熟悉都市中逐步感到身份和记忆都不可靠。',
+            },
+            workingTitle: '失名档案',
+          },
           openQuestions: ['主角是否始终处于当代都市？'],
           rationale: '强化都市悬疑方向，同时保留用户确认权。',
           selection: {
@@ -507,11 +535,12 @@ describe('StoryWorkspace', () => {
     render(<StoryWorkspace projectId={projectId} />);
 
     expect(await screen.findByText(/身份和记忆都不可靠/u)).toBeTruthy();
-    expect(screen.getAllByText('我想写一个都市悬疑故事。')).toHaveLength(2);
+    expect(screen.getByText('失名档案')).toBeTruthy();
+    expect(screen.getAllByText('我想写一个都市悬疑故事。')).toHaveLength(1);
     expect(screen.getByText('喜欢克制悬疑与人物关系的成年观众')).toBeTruthy();
     const outline = screen.getByRole('complementary', { name: '故事内容导航' });
     expect(within(outline).queryByLabelText('当前阶段门禁')).toBeNull();
-    for (const chapter of ['创作简报', '交付目标', '调研与澄清', '故事分类', '事实边界']) {
+    for (const chapter of ['作品设定稿', '调研依据', '待确认问题', '修改记录']) {
       expect(within(outline).getByText(chapter)).toBeTruthy();
     }
     expect(screen.queryByRole('tablist', { name: '故事视图' })).toBeNull();
@@ -523,19 +552,19 @@ describe('StoryWorkspace', () => {
     expect(within(assistant).getByText(/这个方向适合都市爱情悬疑/u)).toBeTruthy();
     expect(within(assistant).getByLabelText('给 AI 发送消息')).toBeTruthy();
     expect(within(assistant).getByRole('button', { name: '发送消息' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '采用候选' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '拒绝候选' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '确认这版作品设定' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '放弃这版' })).toBeTruthy();
 
-    fireEvent.click(within(outline).getByRole('button', { name: /调研与澄清/u }));
+    fireEvent.click(within(outline).getByRole('button', { name: /调研依据/u }));
     expect(screen.getByText('都市公共监控资料通常如何申请调阅？')).toBeTruthy();
     expect(screen.getByText('待调研')).toBeTruthy();
-    expect(screen.getByText(/不包含网页搜索、来源快照/u)).toBeTruthy();
+    expect(screen.getByText(/不会把模型记忆伪装成来源/u)).toBeTruthy();
 
-    fireEvent.click(within(outline).getByRole('button', { name: /创作简报/u }));
+    fireEvent.click(within(outline).getByRole('button', { name: /作品设定稿/u }));
 
-    fireEvent.click(screen.getByRole('button', { name: '拒绝候选' }));
+    fireEvent.click(screen.getByRole('button', { name: '放弃这版' }));
     await waitFor(() => expect(bridge.rejectCreativeBriefAgentCandidate).toHaveBeenCalledOnce());
-    expect(screen.queryByRole('button', { name: '采用候选' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '确认这版作品设定' })).toBeNull();
     for (const removedCopy of [
       '最近候选已拒绝',
       '保留最初表达，不被 AI 回复覆盖',

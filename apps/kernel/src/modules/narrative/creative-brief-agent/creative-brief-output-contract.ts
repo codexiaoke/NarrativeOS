@@ -1,18 +1,32 @@
 import {
   creativeBriefAnalysisSchema,
   creativeBriefCandidateContentSchema,
+  creativeSettingDocumentSchema,
   type CreativeBriefCandidateContent,
 } from '@narrativeos/contracts';
 
 const generatedCreativeBriefCandidateSchema = creativeBriefCandidateContentSchema.extend({
   briefAnalysis: creativeBriefAnalysisSchema,
+  creativeSetting: creativeSettingDocumentSchema,
+});
+
+const boundedString = (maxLength: number) => ({
+  maxLength,
+  minLength: 1,
+  type: 'string' as const,
+});
+
+const boundedStringArray = (maxItems: number, maxLength: number) => ({
+  items: boundedString(maxLength),
+  maxItems,
+  type: 'array' as const,
 });
 
 export const CREATIVE_BRIEF_OUTPUT_TOOL = {
   description:
-    'Submit one reviewable creative brief analysis and Target Narrative Classification proposal. This creates a candidate only and never changes Story Bible facts or completes the workflow.',
-  label: '提交创作设定候选',
-  name: 'submit_creative_brief_candidate',
+    'Replace the current creative-setting draft with one complete, reviewable snapshot. Use this proposal tool for first creation and every natural-language add, change, or removal. It never changes Story Bible facts or completes the workflow.',
+  label: '更新作品设定稿',
+  name: 'submit_creative_setting_candidate',
   parameters: {
     additionalProperties: false,
     properties: {
@@ -20,35 +34,19 @@ export const CREATIVE_BRIEF_OUTPUT_TOOL = {
         additionalProperties: false,
         properties: {
           audienceDescription: {
-            anyOf: [{ maxLength: 500, minLength: 1, type: 'string' }, { type: 'null' }],
+            anyOf: [boundedString(500), { type: 'null' }],
           },
-          avoid: {
-            items: { maxLength: 300, minLength: 1, type: 'string' },
-            maxItems: 12,
-            type: 'array',
-          },
-          creativePriorities: {
-            items: { maxLength: 300, minLength: 1, type: 'string' },
-            maxItems: 8,
-            type: 'array',
-          },
-          desiredExperience: { maxLength: 1200, minLength: 1, type: 'string' },
-          mustKeep: {
-            items: { maxLength: 300, minLength: 1, type: 'string' },
-            maxItems: 12,
-            type: 'array',
-          },
-          productionConstraints: {
-            items: { maxLength: 300, minLength: 1, type: 'string' },
-            maxItems: 12,
-            type: 'array',
-          },
+          avoid: boundedStringArray(12, 300),
+          creativePriorities: boundedStringArray(8, 300),
+          desiredExperience: boundedString(1_200),
+          mustKeep: boundedStringArray(12, 300),
+          productionConstraints: boundedStringArray(12, 300),
           researchQuestions: {
             items: {
               additionalProperties: false,
               properties: {
-                purpose: { maxLength: 500, minLength: 1, type: 'string' },
-                question: { maxLength: 500, minLength: 1, type: 'string' },
+                purpose: boundedString(500),
+                question: boundedString(500),
               },
               required: ['question', 'purpose'],
               type: 'object',
@@ -68,24 +66,75 @@ export const CREATIVE_BRIEF_OUTPUT_TOOL = {
         ],
         type: 'object',
       },
-      openQuestions: {
-        items: { maxLength: 500, minLength: 1, type: 'string' },
-        maxItems: 8,
-        type: 'array',
+      creativeSetting: {
+        additionalProperties: false,
+        properties: {
+          backgroundAndWorld: {
+            additionalProperties: false,
+            properties: {
+              governingRules: boundedStringArray(8, 500),
+              timeAndPlace: boundedString(1_000),
+              worldPremise: boundedString(1_500),
+            },
+            required: ['timeAndPlace', 'worldPremise', 'governingRules'],
+            type: 'object',
+          },
+          creativeExpression: {
+            additionalProperties: false,
+            properties: {
+              pacing: boundedString(600),
+              pointOfView: boundedString(600),
+              toneAndStyle: boundedString(1_000),
+            },
+            required: ['toneAndStyle', 'pacing', 'pointOfView'],
+            type: 'object',
+          },
+          logline: boundedString(500),
+          storyEngine: {
+            additionalProperties: false,
+            properties: {
+              centralConflict: boundedString(1_200),
+              direction: boundedString(1_500),
+              protagonistFocus: boundedString(1_000),
+              stakes: boundedString(1_000),
+            },
+            required: ['protagonistFocus', 'centralConflict', 'stakes', 'direction'],
+            type: 'object',
+          },
+          storyOverview: boundedString(2_000),
+          thematicDesign: {
+            additionalProperties: false,
+            properties: {
+              centralTheme: boundedString(800),
+              dramaticQuestion: boundedString(800),
+              emotionalExperience: boundedString(1_200),
+            },
+            required: ['centralTheme', 'dramaticQuestion', 'emotionalExperience'],
+            type: 'object',
+          },
+          workingTitle: boundedString(120),
+        },
+        required: [
+          'workingTitle',
+          'logline',
+          'storyOverview',
+          'backgroundAndWorld',
+          'storyEngine',
+          'thematicDesign',
+          'creativeExpression',
+        ],
+        type: 'object',
       },
-      rationale: { maxLength: 2000, minLength: 1, type: 'string' },
+      openQuestions: boundedStringArray(8, 500),
+      rationale: boundedString(2_000),
       selection: {
         additionalProperties: false,
         properties: {
           primaryGenreTermId: { anyOf: [{ type: 'string' }, { type: 'null' }] },
-          secondaryGenreTermIds: {
-            items: { type: 'string' },
-            maxItems: 8,
-            type: 'array',
-          },
-          settingTermIds: { items: { type: 'string' }, maxItems: 12, type: 'array' },
+          secondaryGenreTermIds: boundedStringArray(8, 300),
+          settingTermIds: boundedStringArray(12, 300),
           storyEraTermId: { type: 'string' },
-          toneTermIds: { items: { type: 'string' }, maxItems: 8, type: 'array' },
+          toneTermIds: boundedStringArray(8, 300),
           worldModeTermId: { type: 'string' },
         },
         required: [
@@ -98,9 +147,16 @@ export const CREATIVE_BRIEF_OUTPUT_TOOL = {
         ],
         type: 'object',
       },
-      summary: { maxLength: 500, minLength: 1, type: 'string' },
+      summary: boundedString(500),
     },
-    required: ['briefAnalysis', 'selection', 'summary', 'rationale', 'openQuestions'],
+    required: [
+      'creativeSetting',
+      'briefAnalysis',
+      'selection',
+      'summary',
+      'rationale',
+      'openQuestions',
+    ],
     type: 'object',
   },
 } as const;

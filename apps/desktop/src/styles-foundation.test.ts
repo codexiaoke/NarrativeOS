@@ -49,7 +49,10 @@ describe('Renderer style foundations', () => {
   });
 
   it('keeps the creative setting document flat on the main canvas', () => {
-    const rule = styles.match(/\.creative-setting-document\s*\{([^}]*)\}/u)?.[1] ?? '';
+    const rule =
+      styles.match(
+        /\.creative-setting-live-document,\s*\.creative-setting-side-document\s*\{([^}]*)\}/u,
+      )?.[1] ?? '';
 
     expect(rule).not.toBe('');
     expect(rule).not.toMatch(/\b(?:background|border|border-radius|box-shadow|overflow)\s*:/u);
@@ -57,12 +60,12 @@ describe('Renderer style foundations', () => {
 
   it('keeps creative setting headings within compact workbench sizes', () => {
     const documentHeading =
-      styles.match(/\.creative-setting-document__header h2\s*\{([^}]*)\}/u)?.[1] ?? '';
+      styles.match(/\.creative-setting-live-document__hero h2,[^{]*\{([^}]*)\}/u)?.[1] ?? '';
     const summaryHeading =
-      styles.match(/\.creative-setting-summary h3,[^{]*\{([^}]*)\}/u)?.[1] ?? '';
+      styles.match(/\.creative-setting-live-section > h3\s*\{([^}]*)\}/u)?.[1] ?? '';
 
     expect(documentHeading).toContain('font-size: var(--nos-font-size-14)');
     expect(documentHeading).toContain('font-weight: var(--nos-font-weight-medium)');
-    expect(summaryHeading).toContain('font-size: var(--nos-font-size-12)');
+    expect(summaryHeading).toContain('font-size: var(--nos-font-size-11)');
   });
 });

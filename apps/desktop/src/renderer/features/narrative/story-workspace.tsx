@@ -20,7 +20,6 @@ import type {
   CreativeBriefAgentWorkspace,
   CreativeClassificationSnapshot,
   NarrativeMode,
-  NarrativeOntologySnapshot,
   NarrativeOverview,
   PlotPlanSnapshot,
   StoryDevelopmentWorkflow,
@@ -103,13 +102,12 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
   const [plotPlan, setPlotPlan] = useState<PlotPlanSnapshot | null>(null);
   const [workflow, setWorkflow] = useState<StoryDevelopmentWorkflow | null>(null);
   const [classification, setClassification] = useState<CreativeClassificationSnapshot | null>(null);
-  const [ontology, setOntology] = useState<NarrativeOntologySnapshot | null>(null);
   const [briefAgentWorkspace, setBriefAgentWorkspace] = useState<CreativeBriefAgentWorkspace>({
     activeRun: null,
     latestCandidate: null,
     messages: [],
   });
-  const [briefSection, setBriefSection] = useState<CreativeSettingSection>('brief');
+  const [briefSection, setBriefSection] = useState<CreativeSettingSection>('document');
   const [briefReviewBusy, setBriefReviewBusy] = useState(false);
   const [stage, setStage] = useState<StoryStage>('creative_brief');
   const [workflowBusy, setWorkflowBusy] = useState(false);
@@ -127,21 +125,18 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
     setPlotPlan(null);
     setWorkflow(null);
     setClassification(null);
-    setOntology(null);
     setWorkflowError(null);
     try {
-      const [nextOverview, nextWorkflow, nextClassification, nextOntology, nextBriefWorkspace] =
+      const [nextOverview, nextWorkflow, nextClassification, nextBriefWorkspace] =
         await Promise.all([
           window.narrativeOS.narrative.getOverview(projectId),
           window.narrativeOS.narrative.getStoryWorkflow(projectId),
           window.narrativeOS.creativeClassification.getSnapshot(projectId),
-          window.narrativeOS.narrative.getOntology(projectId),
           window.narrativeOS.narrative.getCreativeBriefAgentWorkspace(projectId),
         ]);
       setOverview(nextOverview);
       setWorkflow(nextWorkflow);
       setClassification(nextClassification);
-      setOntology(nextOntology);
       setBriefAgentWorkspace(nextBriefWorkspace);
       setStage(nextWorkflow.activeStageId);
       if (nextOverview !== null) {
@@ -478,11 +473,8 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
                 entities={entities}
                 events={events}
                 onBriefCandidateReview={reviewBriefCandidate}
-                onClassificationSaved={load}
-                ontology={ontology}
                 overview={overview}
                 plotPlan={plotPlan}
-                projectId={projectId}
                 stage={stage}
                 worldState={worldState}
               />
@@ -551,7 +543,6 @@ function StoryOutlineContent({
         agentWorkspace={briefAgentWorkspace}
         classification={classification}
         onSectionChange={onBriefSectionChange}
-        overview={overview}
         section={briefSection}
       />
     );
@@ -727,11 +718,8 @@ function StoryEditor({
   entities,
   events,
   onBriefCandidateReview,
-  onClassificationSaved,
-  ontology,
   overview,
   plotPlan,
-  projectId,
   stage,
   worldState,
 }: {
@@ -742,11 +730,8 @@ function StoryEditor({
   readonly entities: readonly StoryEntityVersion[];
   readonly events: readonly StoryEventVersion[];
   readonly onBriefCandidateReview: (action: 'adopt' | 'reject') => Promise<void>;
-  readonly onClassificationSaved: () => Promise<void>;
-  readonly ontology: NarrativeOntologySnapshot | null;
   readonly overview: NarrativeOverview | null;
   readonly plotPlan: PlotPlanSnapshot | null;
-  readonly projectId: string;
   readonly stage: StoryStage;
   readonly worldState: WorldStateSnapshot | null;
 }) {
@@ -764,10 +749,7 @@ function StoryEditor({
         agentWorkspace={briefAgentWorkspace}
         classification={classification}
         onCandidateReview={onBriefCandidateReview}
-        onClassificationSaved={onClassificationSaved}
-        ontology={ontology}
         overview={overview}
-        projectId={projectId}
         reviewBusy={briefReviewBusy}
         section={briefSection}
       />

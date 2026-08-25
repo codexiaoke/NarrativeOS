@@ -86,7 +86,8 @@ describe('Creative Brief Agent lifecycle', () => {
       { content: '这是发生在近未来都市的写实悬疑故事，整体压抑克制。', role: 'user' },
     ]);
     await vi.waitFor(() => expect(runtime.ready).toBe(true));
-    expect(runtime.request?.payload.outputTool.name).toBe('submit_creative_brief_candidate');
+    expect(runtime.request?.payload.outputTool.name).toBe('submit_creative_setting_candidate');
+    expect(runtime.request?.payload.outputTool.parameters.required).toContain('creativeSetting');
     expect(runtime.request?.payload.outputTool.parameters.required).toContain('briefAnalysis');
     expect(runtime.request?.payload.systemPrompt).toContain('Research questions are a plan');
     runtime.complete({
@@ -103,6 +104,40 @@ describe('Creative Brief Agent lifecycle', () => {
             question: '现实档案系统如何记录内容修改和访问权限？',
           },
         ],
+      },
+      creativeSetting: {
+        backgroundAndWorld: {
+          governingRules: [
+            '记忆修改由企业系统执行，但每次操作都会在权限链上留下可追踪痕迹。',
+            '所有异常都以现实技术和制度漏洞解释，不引入超自然力量。',
+          ],
+          timeAndPlace: '近未来的高密度沿海都市，主要活动范围是城市档案中心及周边街区。',
+          worldPremise:
+            '个人记忆可以被企业合规地校订，城市公共记录因此成为少数可对抗私有记忆的证据。',
+        },
+        creativeExpression: {
+          pacing: '调查逐层推进，前半段克制积累异常，后半段让制度压力与私人选择同步升级。',
+          pointOfView: '紧贴城市档案员的限制视角，让观众与主角同时辨认记忆和记录的矛盾。',
+          toneAndStyle: '写实、压抑、克制，以日常行政空间制造持续的不安。',
+        },
+        logline:
+          '一名城市档案员发现自己的记忆与公共记录互相冲突，必须在真相被永久校订前证明自己仍是自己。',
+        storyEngine: {
+          centralConflict:
+            '主角依靠公共档案追查记忆异常，却发现每一次取证都在暴露自己，并触发企业更深一层的修正。',
+          direction:
+            '从一处不起眼的档案改动出发，逐步追到系统性记忆控制，最终迫使主角在公开真相和保住自我之间选择。',
+          protagonistFocus: '一名擅长追踪版本差异、却开始不再相信自身记忆的城市档案员。',
+          stakes: '失败不仅会让证据消失，主角对亲密关系和自我身份的判断也会被重新定义。',
+        },
+        storyOverview:
+          '主角在例行归档中发现同一事故存在两套互斥记录，并意识到自己正是缺失版本的当事人。调查把他带入企业记忆校订与城市档案制度的缝隙。',
+        thematicDesign: {
+          centralTheme: '当记忆可以被修改，身份究竟来自内心确信还是可被共同验证的关系与记录。',
+          dramaticQuestion: '一个无法信任自己记忆的人，能否承担揭露真相所需要的选择。',
+          emotionalExperience: '让观众持续怀疑证据与记忆，在压迫感中仍保留人与人互相作证的希望。',
+        },
+        workingTitle: '记忆校订局',
       },
       openQuestions: ['科技改写记忆的规则是否需要在故事核心阶段明确？'],
       rationale: '用户明确指定近未来、都市、写实悬疑和压抑克制。',
@@ -146,11 +181,14 @@ describe('Creative Brief Agent lifecycle', () => {
       candidateId,
       role: 'assistant',
     });
-    expect(workspace.result.messages[1]?.content).toContain('我还想确认');
-    expect(workspace.result.messages[1]?.content).toContain('放在中间画布');
+    expect(workspace.result.messages[1]?.content).toContain('《记忆校订局》');
+    expect(workspace.result.messages[1]?.content).toContain('更新了中间的完整作品设定稿');
     expect(workspace.result.messages[1]?.content).toContain('1 个待调研问题');
     expect(workspace.result.latestCandidate.content.briefAnalysis?.desiredExperience).toContain(
       '怀疑记忆',
+    );
+    expect(workspace.result.latestCandidate.content.creativeSetting?.workingTitle).toBe(
+      '记忆校订局',
     );
 
     const followUp = await service.handle(
@@ -172,7 +210,8 @@ describe('Creative Brief Agent lifecycle', () => {
     expect(runtime.request?.payload.userPrompt).toContain(
       '这是发生在近未来都市的写实悬疑故事，整体压抑克制。',
     );
-    expect(runtime.request?.payload.userPrompt).toContain('我还想确认');
+    expect(runtime.request?.payload.userPrompt).toContain('记忆校订局');
+    expect(runtime.request?.payload.userPrompt).toContain('currentCreativeSettingDraft');
     const followUpRunId = followUp.result.activeRun?.runId;
     if (followUpRunId === undefined) throw new Error('Follow-up run was not created.');
     const cancelled = await service.handle(
