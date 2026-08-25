@@ -10,7 +10,7 @@ import type {
   StoryEventVersion,
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { StoryWorkspace } from './story-workspace';
@@ -229,6 +229,11 @@ describe('StoryWorkspace', () => {
     expect(screen.getByRole('navigation', { name: '故事创作阶段' })).toBeTruthy();
     expect(screen.getByText('Story Architect')).toBeTruthy();
     expect(screen.getByRole('button', { name: /生成故事核心候选/u })).toBeTruthy();
+    const assistant = screen.getByRole('complementary', { name: '故事创作辅助' });
+    expect(within(assistant).getByRole('heading', { name: 'AI 助手' })).toBeTruthy();
+    expect(within(assistant).queryByRole('tablist')).toBeNull();
+    expect(screen.queryByRole('button', { name: '故事诊断' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '历史版本' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /人物与世界/u }));
     await waitFor(() => expect(screen.getAllByText('林舟').length).toBeGreaterThan(0));

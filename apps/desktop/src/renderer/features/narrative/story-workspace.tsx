@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   CircleAlert,
   Clock3,
-  FileClock,
   GitBranch,
   LayoutGrid,
   ListTree,
@@ -38,7 +37,6 @@ interface StoryWorkspaceProps {
   readonly projectId: string;
 }
 
-type AssistantTab = 'ai' | 'checks' | 'context' | 'versions';
 type LoadPhase = 'error' | 'initializing' | 'loading' | 'ready';
 type StoryStage = StoryWorkflowStageId;
 type StoryView = 'board' | 'editor' | 'graph' | 'timeline';
@@ -63,13 +61,6 @@ const views: readonly { readonly id: StoryView; readonly label: string }[] = [
   { id: 'graph', label: '图谱' },
   { id: 'timeline', label: '时间线' },
   { id: 'board', label: '剧情板' },
-];
-
-const assistantTabs: readonly { readonly id: AssistantTab; readonly label: string }[] = [
-  { id: 'ai', label: 'AI 助手' },
-  { id: 'checks', label: '诊断' },
-  { id: 'context', label: '上下文' },
-  { id: 'versions', label: '版本' },
 ];
 
 const entityTypeLabels: Readonly<Record<StoryEntityVersion['entityTypeId'], string>> = {
@@ -105,7 +96,6 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
   const [workflowBusy, setWorkflowBusy] = useState(false);
   const [workflowError, setWorkflowError] = useState<string | null>(null);
   const [view, setView] = useState<StoryView>('editor');
-  const [assistantTab, setAssistantTab] = useState<AssistantTab>('ai');
   const [search, setSearch] = useState('');
   const [mode, setMode] = useState<NarrativeMode>('original');
   const [title, setTitle] = useState('');
@@ -274,22 +264,6 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
         </div>
         <div className="story-toolbar__actions">
           <button
-            className="secondary-button"
-            disabled={overview === null}
-            onClick={() => setAssistantTab('checks')}
-            type="button"
-          >
-            故事诊断
-          </button>
-          <button
-            className="secondary-button"
-            disabled={overview === null}
-            onClick={() => setAssistantTab('versions')}
-            type="button"
-          >
-            历史版本
-          </button>
-          <button
             className="primary-button"
             disabled={!canComplete || workflowBusy}
             onClick={() => void completeStage()}
@@ -419,28 +393,14 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
         </main>
 
         <aside className="story-assistant" aria-label="故事创作辅助">
-          <div className="story-assistant__tabs" role="tablist" aria-label="创作辅助视图">
-            {assistantTabs.map((tab) => (
-              <button
-                aria-selected={assistantTab === tab.id}
-                key={tab.id}
-                onClick={() => setAssistantTab(tab.id)}
-                role="tab"
-                type="button"
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+          <h2 className="story-assistant__header">AI 助手</h2>
           <div className="story-assistant__content">
             <StoryAssistantContent
-              activeTab={assistantTab}
               onAdopted={load}
               overview={overview}
               plotPlan={plotPlan}
               projectId={projectId}
               stage={selectedWorkflowStage}
-              worldState={worldState}
             />
           </div>
         </aside>
@@ -1111,176 +1071,83 @@ function StoryValidation({
 }
 
 function StoryAssistantContent({
-  activeTab,
   onAdopted,
   overview,
   plotPlan,
   projectId,
   stage,
-  worldState,
 }: {
-  readonly activeTab: AssistantTab;
   readonly onAdopted: () => Promise<void>;
   readonly overview: NarrativeOverview | null;
   readonly plotPlan: PlotPlanSnapshot | null;
   readonly projectId: string;
   readonly stage: StoryDevelopmentWorkflow['stages'][number] | null;
-  readonly worldState: WorldStateSnapshot | null;
 }) {
-  if (activeTab === 'ai') {
-    if (overview === null) {
-      return (
-        <div className="story-assistant-state">
-          <strong>先建立故事基线</strong>
-          <p>Story Architect 需要锁定的 Target Canon、Ontology 和 Story Graph 上下文。</p>
-        </div>
-      );
-    }
-    if (stage?.stageId !== 'story_core') {
-      if (stage?.stageId === 'world_building' || stage?.stageId === 'storyline') {
-        return (
-          <StoryStageAgentPanel
-            key={stage.stageId}
-            onAdopted={onAdopted}
-            projectId={projectId}
-            stageId={stage.stageId}
-          />
-        );
-      }
-      if (stage?.stageId === 'plot_structure' || stage?.stageId === 'scene_planning') {
-        return (
-          <StoryPlotStageAgentPanel
-            key={stage.stageId}
-            onAdopted={onAdopted}
-            projectId={projectId}
-            stageId={stage.stageId}
-          />
-        );
-      }
-      if (stage?.stageId === 'validation' || stage?.stageId === 'script_handoff') {
-        return (
-          <StoryFinalizationPanel
-            key={stage.stageId}
-            onChanged={onAdopted}
-            overview={overview}
-            plotPlan={plotPlan}
-            projectId={projectId}
-            stageId={stage.stageId}
-          />
-        );
-      }
-      return (
-        <div className="story-assistant-state story-stage-agent-state">
-          <span className="story-assistant-state__icon">
-            <Workflow aria-hidden="true" size={18} />
-          </span>
-          <small>当前节点</small>
-          <strong>{stage?.label ?? '故事工作流'}</strong>
-          <p>
-            {stage?.description ?? '选择一个故事阶段，Agent 会只读取该节点允许的上下文与工具。'}
-          </p>
-          <div className="story-agent-policy">
-            <span>
-              <CheckCircle2 aria-hidden="true" size={13} />
-              只生成当前阶段候选
-            </span>
-            <span>
-              <CheckCircle2 aria-hidden="true" size={13} />
-              采用后仍需用户确认完成
-            </span>
-            <span>
-              <CheckCircle2 aria-hidden="true" size={13} />
-              不直接修改 Story Bible
-            </span>
-          </div>
-        </div>
-      );
-    }
-    return <StoryAgentPanel onAdopted={onAdopted} overview={overview} projectId={projectId} />;
-  }
-  if (activeTab === 'checks') {
-    const conflicts = worldState?.conflicts.length ?? 0;
+  if (overview === null) {
     return (
       <div className="story-assistant-state">
-        <span className="story-assistant-state__icon">
-          <CircleAlert aria-hidden="true" size={18} />
-        </span>
-        <strong>确定性检查</strong>
-        <p>
-          {overview === null
-            ? '建立故事基线后可检查事实冲突和剧情完整性。'
-            : conflicts === 0
-              ? '当前世界状态没有检测到事实冲突。'
-              : `发现 ${conflicts} 组事实冲突，需要人工确认。`}
-        </p>
-        <dl className="story-metrics">
-          <div>
-            <dt>事实冲突</dt>
-            <dd>{conflicts}</dd>
-          </div>
-          <div>
-            <dt>剧情义务</dt>
-            <dd>{plotPlan?.currentVersion?.dramaticObligations.length ?? 0}</dd>
-          </div>
-          <div>
-            <dt>场景合同</dt>
-            <dd>{plotPlan?.currentVersion?.sceneContracts.length ?? 0}</dd>
-          </div>
-        </dl>
+        <strong>先建立故事基线</strong>
+        <p>Story Architect 需要锁定的 Target Canon、Ontology 和 Story Graph 上下文。</p>
       </div>
     );
   }
-  if (activeTab === 'context')
+  if (stage?.stageId === 'world_building' || stage?.stageId === 'storyline') {
     return (
-      <div className="story-context-list">
-        <div>
-          <small>正典范围</small>
-          <strong>{overview?.targetCanon.label ?? '尚未建立'}</strong>
-        </div>
-        <div>
-          <small>事实游标</small>
-          <strong>世界序位 {worldState?.cursor.worldOrdinal ?? 0}</strong>
-        </div>
-        <div>
-          <small>本体版本</small>
-          <strong>
-            {overview?.currentStoryBaseline.ontologyVersionKey ?? 'core:narrative:v1'}
-          </strong>
-        </div>
-        <p>故事、剧情和剧本读取同一条明确版本链；视图切换不会创建新的事实。</p>
-      </div>
+      <StoryStageAgentPanel
+        key={stage.stageId}
+        onAdopted={onAdopted}
+        projectId={projectId}
+        stageId={stage.stageId}
+      />
     );
+  }
+  if (stage?.stageId === 'plot_structure' || stage?.stageId === 'scene_planning') {
+    return (
+      <StoryPlotStageAgentPanel
+        key={stage.stageId}
+        onAdopted={onAdopted}
+        projectId={projectId}
+        stageId={stage.stageId}
+      />
+    );
+  }
+  if (stage?.stageId === 'validation' || stage?.stageId === 'script_handoff') {
+    return (
+      <StoryFinalizationPanel
+        key={stage.stageId}
+        onChanged={onAdopted}
+        overview={overview}
+        plotPlan={plotPlan}
+        projectId={projectId}
+        stageId={stage.stageId}
+      />
+    );
+  }
+  if (stage?.stageId === 'story_core') {
+    return <StoryAgentPanel onAdopted={onAdopted} overview={overview} projectId={projectId} />;
+  }
   return (
-    <div className="story-version-list">
-      <article>
-        <FileClock aria-hidden="true" size={16} />
+    <div className="story-assistant-state story-stage-agent-state">
+      <span className="story-assistant-state__icon">
+        <Workflow aria-hidden="true" size={18} />
+      </span>
+      <small>当前节点</small>
+      <strong>{stage?.label ?? '故事工作流'}</strong>
+      <p>{stage?.description ?? '选择一个故事阶段，Agent 会只读取该节点允许的上下文与工具。'}</p>
+      <div className="story-agent-policy">
         <span>
-          <strong>
-            {overview === null
-              ? '故事基线未建立'
-              : `故事基线 v${overview.currentStoryBaseline.version}`}
-          </strong>
-          <small>{overview === null ? '等待首次确认' : '当前 Target Canon'}</small>
+          <CheckCircle2 aria-hidden="true" size={13} />
+          只生成当前阶段候选
         </span>
-      </article>
-      {overview === null ? null : (
-        <article>
-          <GitBranch aria-hidden="true" size={16} />
-          <span>
-            <strong>故事设计 v{overview.currentStoryDesign.version}</strong>
-            <small>标题与一句话故事</small>
-          </span>
-        </article>
-      )}
-      {plotPlan?.currentVersion === null || plotPlan === null ? null : (
-        <article>
-          <ListTree aria-hidden="true" size={16} />
-          <span>
-            <strong>剧情计划 v{plotPlan.currentVersion.version}</strong>
-            <small>{plotPlan.currentVersion.sceneContracts.length} 个场景合同</small>
-          </span>
-        </article>
-      )}
+        <span>
+          <CheckCircle2 aria-hidden="true" size={13} />
+          采用后仍需用户确认完成
+        </span>
+        <span>
+          <CheckCircle2 aria-hidden="true" size={13} />
+          不直接修改 Story Bible
+        </span>
+      </div>
     </div>
   );
 }
