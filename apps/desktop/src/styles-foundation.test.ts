@@ -24,4 +24,11 @@ describe('Renderer style foundations', () => {
     expect(tokens).toMatch(/--nos-font-family-sans:\s*system-ui,/u);
     expect(tokens).not.toMatch(/--nos-font-family-sans:[^;]*Inter/u);
   });
+
+  it('keeps the creative setting document flat on the main canvas', () => {
+    const rule = styles.match(/\.creative-setting-document\s*\{([^}]*)\}/u)?.[1] ?? '';
+
+    expect(rule).not.toBe('');
+    expect(rule).not.toMatch(/\b(?:background|border|border-radius|box-shadow|overflow)\s*:/u);
+  });
 });

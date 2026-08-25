@@ -4594,12 +4594,7 @@ dd {
 }
 
 .creative-setting-document {
-  overflow: hidden;
-  border: 1px solid var(--nos-sys-color-border-subtle);
   color: var(--nos-sys-color-text-secondary);
-  background: var(--nos-sys-color-surface-base);
-  border-radius: var(--nos-radius-xl);
-  box-shadow: var(--nos-shadow-md);
 }
 
 .creative-setting-document__header {
