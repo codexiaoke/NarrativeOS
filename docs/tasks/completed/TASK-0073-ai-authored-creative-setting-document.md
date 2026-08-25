@@ -1,6 +1,6 @@
 # TASK-0073 AI-authored creative setting document
 
-状态：In Progress
+状态：Done
 
 ## 1. Goal
 
@@ -57,14 +57,14 @@
 
 ## 7. Acceptance criteria
 
-- [ ] Given 用户首次描述作品，当真实 Agent Run 完成时，中间区域显示包含标题/一句话、作品概述、背景世界、故事驱动力、主题体验和创作边界的作品设定稿；
-- [ ] Given 已存在候选，当用户以自然语言要求增加、修改或删除设定时，新 Run 的 ContextSnapshot 包含上一版完整候选，输出形成新的完整候选快照；
-- [ ] Given Agent 尚未生成候选，主区域提供简洁空态，并明确从右侧对话开始，而不显示分类表单；
-- [ ] Given 候选待评审，用户可显式确认或放弃；生成成功本身不会创建正式分类或完成阶段；
-- [ ] Given 刷新或重新打开项目，Q/A 与最新作品设定从 Kernel 恢复；
-- [ ] 调研视图只显示待调研计划，未执行外部检索时不宣称已有来源或结论；
-- [ ] 历史旧候选缺少新文档字段时仍可读取并以安全降级方式展示；
-- [ ] 非法或不完整 Agent Tool 输出在 Kernel 边界被拒绝，Run 显式失败且不产生候选。
+- [x] Given 用户首次描述作品，当真实 Agent Run 完成时，中间区域显示包含标题/一句话、作品概述、背景世界、故事驱动力、主题体验和创作边界的作品设定稿；
+- [x] Given 已存在候选，当用户以自然语言要求增加、修改或删除设定时，新 Run 的 ContextSnapshot 包含上一版完整候选，输出形成新的完整候选快照；
+- [x] Given Agent 尚未生成候选，主区域提供简洁空态，并明确从右侧对话开始，而不显示分类表单；
+- [x] Given 候选待评审，用户可显式确认或放弃；生成成功本身不会创建正式分类或完成阶段；
+- [x] Given 刷新或重新打开项目，Q/A 与最新作品设定从 Kernel 恢复；
+- [x] 调研视图只显示待调研计划，未执行外部检索时不宣称已有来源或结论；
+- [x] 历史旧候选缺少新文档字段时仍可读取并以安全降级方式展示；
+- [x] 非法或不完整 Agent Tool 输出在 Kernel 边界被拒绝，Run 显式失败且不产生候选。
 
 ## 8. Allowed changes
 
@@ -98,9 +98,9 @@ None。
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：外部研究基础设施不在本切片；
-- Commit：待完成。
+- 修改摘要：新增类型化 `creativeSetting` 完整快照；Creative Setting Author v3 的 Context 锁定上一版候选，单一 Proposal Tool 支持自然语言增删改；删除分类表单和旧报告式 UI，改为作品设定稿、调研依据、待确认问题、修改记录四个只读视图；保留显式采用和阶段门禁；
+- 验收映射：Contract/Output Tool 测试覆盖完整快照和缺字段拒绝；Kernel 集成测试覆盖上一版 Context、多轮 Run、持久化和采用；Renderer 测试覆盖 AI-first 工作台、调研视图、对话、放弃与恢复；
+- 执行的验证及结果：受影响文件 Prettier 检查通过；`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 86 files / 342 tests 通过；`pnpm package` 通过；`pnpm smoke` 输出 `smoke.ready`；真实 DeepSeek `deepseek-chat` 在 `DeepSeek 推理验收` 项目生成《雾灯》，第二轮自然语言删除“父亲可能还活着”并改为父亲已遇难，刷新后恢复 3 个修改记录和完整设定，最新候选已采用为 Target Classification v1；
+- 未执行验证和原因：仓库级 `pnpm check` 的首个 `format:check` 被用户未跟踪文件 `NarrativeOS_功能需求明细.md` 的既有格式问题阻断；未修改该文件，后续 lint/typecheck/test 与受影响文件格式检查已分别通过；
+- 已知限制：外部研究基础设施不在本切片，4 个调研问题只是计划；作品设定 Candidate 不会自动成为 Story Bible 事实；旧候选使用安全降级视图；
+- Commit：`32c0252 feat(story): add AI-authored creative setting document`。
