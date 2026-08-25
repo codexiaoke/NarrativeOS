@@ -40,6 +40,7 @@ import {
   WORKSPACE_CREATION_INTENTS_MIGRATION_ID,
   WORKSPACE_DELIVERY_CLASSIFICATION_MIGRATION_ID,
   WORKSPACE_DIRECTING_KNOWLEDGE_MIGRATION_ID,
+  WORKSPACE_TEXT_MODEL_SETTINGS_MIGRATION_ID,
   hasAppliedMigration,
 } from './migrations';
 import {
@@ -90,7 +91,9 @@ export async function backupWorkspaceDatabaseBeforeMigrations(
       ? WORKSPACE_DELIVERY_CLASSIFICATION_MIGRATION_ID
       : !hasAppliedMigration(database, WORKSPACE_DIRECTING_KNOWLEDGE_MIGRATION_ID)
         ? WORKSPACE_DIRECTING_KNOWLEDGE_MIGRATION_ID
-        : undefined;
+        : !hasAppliedMigration(database, WORKSPACE_TEXT_MODEL_SETTINGS_MIGRATION_ID)
+          ? WORKSPACE_TEXT_MODEL_SETTINGS_MIGRATION_ID
+          : undefined;
 
   if (beforeMigrationId === undefined) return;
 

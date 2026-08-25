@@ -41,6 +41,8 @@ describe('Directing Knowledge migrations', () => {
     try {
       database.pragma('foreign_keys = OFF');
       database.exec(`
+        DROP TABLE workspace_text_model_setting_commands;
+        DROP TABLE workspace_text_model_settings;
         DROP TABLE library_directing_rule_pack_members;
         DROP TABLE library_directing_rule_versions;
         DROP TABLE library_directing_rule_pack_releases;
@@ -49,7 +51,10 @@ describe('Directing Knowledge migrations', () => {
         DROP TABLE library_cinematic_concepts;
         DROP TABLE library_cinematic_vocabulary_releases;
         DELETE FROM schema_migrations
-          WHERE migration_id = '0004_workspace_directing_knowledge_library';
+          WHERE migration_id IN (
+            '0004_workspace_directing_knowledge_library',
+            '0005_workspace_text_model_settings'
+          );
       `);
     } finally {
       database.close();

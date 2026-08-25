@@ -1283,6 +1283,7 @@ export const WORKSPACE_DELIVERY_CLASSIFICATION_MIGRATION_ID =
   '0003_workspace_delivery_classification_intents';
 export const WORKSPACE_DIRECTING_KNOWLEDGE_MIGRATION_ID =
   '0004_workspace_directing_knowledge_library';
+export const WORKSPACE_TEXT_MODEL_SETTINGS_MIGRATION_ID = '0005_workspace_text_model_settings';
 export const PROJECT_SETTINGS_MIGRATION_ID = '0002_project_setting_snapshots';
 export const PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID = '0003_project_setting_snapshot_ownership';
 export const PROJECT_ARTIFACT_STORE_MIGRATION_ID = '0004_project_artifact_store';
