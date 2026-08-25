@@ -198,6 +198,39 @@ const WORKSPACE_MIGRATIONS: readonly SqlMigration[] = [
     id: '0004_workspace_directing_knowledge_library',
     sql: WORKSPACE_DIRECTING_KNOWLEDGE_MIGRATION_SQL,
   },
+  {
+    id: '0005_workspace_text_model_settings',
+    sql: `
+      CREATE TABLE workspace_text_model_settings (
+        workspace_id TEXT PRIMARY KEY NOT NULL REFERENCES workspaces(workspace_id) ON DELETE CASCADE,
+        provider_id TEXT NOT NULL CHECK (provider_id IN ('deepseek', 'loopback_openai')),
+        model_id TEXT NOT NULL CHECK (length(trim(model_id)) BETWEEN 1 AND 120),
+        base_url TEXT,
+        revision INTEGER NOT NULL CHECK (revision >= 1),
+        updated_at TEXT NOT NULL,
+        CHECK (
+          (provider_id = 'deepseek' AND base_url IS NULL)
+          OR
+          (provider_id = 'loopback_openai' AND base_url IS NOT NULL)
+        )
+      );
+
+      CREATE TABLE workspace_text_model_setting_commands (
+        idempotency_key TEXT PRIMARY KEY NOT NULL,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id) ON DELETE CASCADE,
+        selection_fingerprint TEXT NOT NULL,
+        result_json TEXT NOT NULL,
+        occurred_at TEXT NOT NULL
+      );
+
+      INSERT INTO workspace_text_model_settings (
+        workspace_id, provider_id, model_id, base_url, revision, updated_at
+      )
+      SELECT workspace_id, 'loopback_openai', 'qwen2.5:14b',
+        'http://127.0.0.1:11434/v1', 1, created_at
+      FROM workspaces;
+    `,
+  },
 ];
 
 const PROJECT_MIGRATIONS: readonly SqlMigration[] = [

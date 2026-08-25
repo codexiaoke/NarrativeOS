@@ -1,11 +1,15 @@
 import {
   AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_CHANNEL,
   AI_PROVIDER_GET_CATALOG_CHANNEL,
+  AI_PROVIDER_GET_TEXT_MODEL_SETTINGS_CHANNEL,
   AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_CHANNEL,
   AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_CHANNEL,
+  AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_CHANNEL,
   DEEPSEEK_API_BASE_URL,
   DEEPSEEK_CREDENTIAL_REF,
 } from '@narrativeos/contracts';
+import type { Logger } from '@narrativeos/diagnostics';
+import type { KernelClient } from '@narrativeos/kernel-client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerAiProviderIpc } from './ai-provider-ipc';
@@ -104,6 +108,60 @@ describe('AI Provider IPC', () => {
     expect(electron.handlers.has(AI_PROVIDER_GET_CATALOG_CHANNEL)).toBe(true);
     expect(electron.handlers.has(AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_CHANNEL)).toBe(true);
     expect(electron.handlers.has(AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_CHANNEL)).toBe(true);
+  });
+
+  it('proxies global text model settings through the Kernel with validated payloads', async () => {
+    const service = new AiProviderService({
+      deleteDeepSeekCredential: vi.fn(),
+      getDeepSeekStatus: vi.fn(),
+      resolve: vi.fn(),
+      saveDeepSeekCredential: vi.fn(),
+    });
+    const request = vi.fn(async (message: { operation: string; requestId: string }) => ({
+      ok: true,
+      operation: message.operation,
+      protocolVersion: 24,
+      requestId: message.requestId,
+      result: {
+        modelId: 'deepseek-chat',
+        providerId: 'deepseek',
+        revision: 2,
+        updatedAt: '2026-08-25T03:00:00.000Z',
+      },
+    }));
+    registerAiProviderIpc(service, { request } as unknown as KernelClient, {
+      error: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+    } satisfies Logger);
+
+    const getResponse = await getHandler(AI_PROVIDER_GET_TEXT_MODEL_SETTINGS_CHANNEL)(
+      undefined,
+      {},
+    );
+    const setResponse = await getHandler(AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_CHANNEL)(undefined, {
+      expectedRevision: 1,
+      idempotencyKey: '00000000-0000-4000-8000-000000000002',
+      selection: { modelId: 'deepseek-chat', providerId: 'deepseek' },
+    });
+    expect(getResponse).toMatchObject({ ok: true, result: { revision: 2 } });
+    expect(setResponse).toMatchObject({ ok: true, result: { providerId: 'deepseek' } });
+    expect(request).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ operation: 'aiProvider.setTextModelSettings' }),
+    );
+
+    const invalid = await getHandler(AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_CHANNEL)(undefined, {
+      expectedRevision: 2,
+      idempotencyKey: '00000000-0000-4000-8000-000000000003',
+      selection: {
+        baseUrl: 'https://models.example.com/v1',
+        modelId: 'remote',
+        providerId: 'loopback_openai',
+      },
+    });
+    expect(invalid).toMatchObject({ error: { code: 'VALIDATION_ERROR' }, ok: false });
+    expect(request).toHaveBeenCalledTimes(2);
   });
 
   it('returns a redacted connectivity result and stable authentication failure', async () => {

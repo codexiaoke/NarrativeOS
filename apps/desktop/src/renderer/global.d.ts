@@ -1,6 +1,8 @@
 import type {
   AiProviderCatalog,
   DeepSeekConnectionTestResult,
+  TextModelSelection,
+  TextModelSettings,
   ArtifactListState,
   ArtifactRecord,
   AudienceDisclosureSnapshot,
@@ -154,7 +156,13 @@ declare global {
       readonly aiProviders: {
         deleteDeepSeekCredential(): Promise<AiProviderCatalog>;
         getCatalog(): Promise<AiProviderCatalog>;
+        getTextModelSettings(): Promise<TextModelSettings>;
         saveDeepSeekCredential(apiKey: string): Promise<AiProviderCatalog>;
+        setTextModelSettings(input: {
+          readonly expectedRevision: number;
+          readonly idempotencyKey: string;
+          readonly selection: TextModelSelection;
+        }): Promise<TextModelSettings>;
         testDeepSeekConnection(): Promise<DeepSeekConnectionTestResult>;
       };
       readonly artifacts: {

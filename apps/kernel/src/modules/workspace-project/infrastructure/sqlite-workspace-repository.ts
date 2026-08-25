@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 import Database from 'better-sqlite3';
@@ -11,6 +11,11 @@ import {
   type ProjectLifecycleState,
   type ProjectRecord,
 } from '../domain/project';
+import {
+  normalizeTextModelSelection,
+  type TextModelSelection,
+  type TextModelSettings,
+} from '../domain/text-model-settings';
 import type { ReserveProjectInput, WorkspaceRepository } from '../application/ports';
 import { backupWorkspaceDatabaseBeforeMigrations } from './migration-backup';
 import { migrateWorkspaceDatabase } from './migrations';
@@ -73,12 +78,31 @@ interface OutboxTable {
   readonly workspace_id: string;
 }
 
+interface WorkspaceTextModelSettingsTable {
+  readonly base_url: string | null;
+  readonly model_id: string;
+  readonly provider_id: 'deepseek' | 'loopback_openai';
+  readonly revision: number;
+  readonly updated_at: string;
+  readonly workspace_id: string;
+}
+
+interface WorkspaceTextModelSettingCommandTable {
+  readonly idempotency_key: string;
+  readonly occurred_at: string;
+  readonly result_json: string;
+  readonly selection_fingerprint: string;
+  readonly workspace_id: string;
+}
+
 interface WorkspaceDatabase {
   readonly audit_log: AuditLogTable;
   readonly outbox: OutboxTable;
   readonly projects: ProjectTable;
   readonly project_creation_intents: ProjectCreationIntentTable;
   readonly workspaces: WorkspaceTable;
+  readonly workspace_text_model_setting_commands: WorkspaceTextModelSettingCommandTable;
+  readonly workspace_text_model_settings: WorkspaceTextModelSettingsTable;
 }
 
 interface ProjectRecordRow {
@@ -162,6 +186,7 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
         dialect: new SqliteDialect({ database: sqlite }),
       });
       const workspaceId = await ensureDefaultWorkspace(database, options);
+      await ensureDefaultTextModelSettings(database, workspaceId, options.createdAt);
       return new SqliteWorkspaceRepository(database, workspaceId);
     } catch (error) {
       sqlite.close();
@@ -171,6 +196,91 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
 
   public close(): Promise<void> {
     return this.#database.destroy();
+  }
+
+  public async getTextModelSettings(): Promise<TextModelSettings> {
+    const row = await this.#database
+      .selectFrom('workspace_text_model_settings')
+      .selectAll()
+      .where('workspace_id', '=', this.#workspaceId)
+      .executeTakeFirstOrThrow();
+    return mapTextModelSettings(row);
+  }
+
+  public async setTextModelSettings(input: {
+    readonly expectedRevision: number;
+    readonly idempotencyKey: string;
+    readonly selection: TextModelSelection;
+    readonly updatedAt: string;
+  }): Promise<TextModelSettings> {
+    const selection = normalizeTextModelSelection(input.selection);
+    const selectionFingerprint = createHash('sha256')
+      .update(JSON.stringify(selection))
+      .digest('hex');
+    return this.#database.transaction().execute(async (transaction) => {
+      const receipt = await transaction
+        .selectFrom('workspace_text_model_setting_commands')
+        .select(['result_json', 'selection_fingerprint'])
+        .where('workspace_id', '=', this.#workspaceId)
+        .where('idempotency_key', '=', input.idempotencyKey)
+        .executeTakeFirst();
+      if (receipt !== undefined) {
+        if (receipt.selection_fingerprint !== selectionFingerprint) {
+          throw new WorkspaceProjectError(
+            'CONFLICT',
+            'Idempotency key was already used for a different text model setting.',
+          );
+        }
+        return parseTextModelSettings(receipt.result_json);
+      }
+
+      const currentRow = await transaction
+        .selectFrom('workspace_text_model_settings')
+        .selectAll()
+        .where('workspace_id', '=', this.#workspaceId)
+        .executeTakeFirstOrThrow();
+      if (currentRow.revision !== input.expectedRevision) {
+        throw new WorkspaceProjectError('CONFLICT', 'Text model settings have changed.');
+      }
+
+      const next: TextModelSettings = {
+        ...selection,
+        revision: currentRow.revision + 1,
+        updatedAt: input.updatedAt,
+      };
+      await transaction
+        .updateTable('workspace_text_model_settings')
+        .set({
+          base_url: next.providerId === 'loopback_openai' ? next.baseUrl : null,
+          model_id: next.modelId,
+          provider_id: next.providerId,
+          revision: next.revision,
+          updated_at: next.updatedAt,
+        })
+        .where('workspace_id', '=', this.#workspaceId)
+        .where('revision', '=', input.expectedRevision)
+        .executeTakeFirstOrThrow();
+      const resultJson = JSON.stringify(next);
+      await transaction
+        .insertInto('workspace_text_model_setting_commands')
+        .values({
+          idempotency_key: input.idempotencyKey,
+          occurred_at: input.updatedAt,
+          result_json: resultJson,
+          selection_fingerprint: selectionFingerprint,
+          workspace_id: this.#workspaceId,
+        })
+        .executeTakeFirstOrThrow();
+      await this.#recordEvent(
+        transaction,
+        null,
+        'WorkspaceTextModelSettingsChanged',
+        input.updatedAt,
+        { modelId: next.modelId, providerId: next.providerId, revision: next.revision },
+        true,
+      );
+      return next;
+    });
   }
 
   public async findActiveById(projectId: string): Promise<ProjectRecord | undefined> {
@@ -425,7 +535,7 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
 
   async #recordEvent(
     transaction: Transaction<WorkspaceDatabase>,
-    projectId: string,
+    projectId: string | null,
     eventType: string,
     occurredAt: string,
     payload: Readonly<Record<string, unknown>>,
@@ -492,6 +602,70 @@ async function ensureDefaultWorkspace(
     })
     .executeTakeFirstOrThrow();
   return options.workspaceId;
+}
+
+async function ensureDefaultTextModelSettings(
+  database: Kysely<WorkspaceDatabase>,
+  workspaceId: string,
+  createdAt: string,
+): Promise<void> {
+  await database
+    .insertInto('workspace_text_model_settings')
+    .values({
+      base_url: 'http://127.0.0.1:11434/v1',
+      model_id: 'qwen2.5:14b',
+      provider_id: 'loopback_openai',
+      revision: 1,
+      updated_at: createdAt,
+      workspace_id: workspaceId,
+    })
+    .onConflict((conflict) => conflict.column('workspace_id').doNothing())
+    .executeTakeFirst();
+}
+
+function mapTextModelSettings(row: WorkspaceTextModelSettingsTable): TextModelSettings {
+  const selection = normalizeTextModelSelection(
+    row.provider_id === 'deepseek'
+      ? { modelId: row.model_id, providerId: 'deepseek' }
+      : {
+          baseUrl: row.base_url ?? '',
+          modelId: row.model_id,
+          providerId: 'loopback_openai',
+        },
+  );
+  if (!Number.isInteger(row.revision) || row.revision < 1) {
+    throw new Error('Stored text model settings revision is invalid.');
+  }
+  return { ...selection, revision: row.revision, updatedAt: row.updated_at };
+}
+
+function parseTextModelSettings(value: string): TextModelSettings {
+  const parsed: unknown = JSON.parse(value);
+  if (typeof parsed !== 'object' || parsed === null) {
+    throw new Error('Stored text model settings receipt is invalid.');
+  }
+  const record = parsed as Readonly<Record<string, unknown>>;
+  if (
+    typeof record.modelId !== 'string' ||
+    typeof record.providerId !== 'string' ||
+    typeof record.revision !== 'number' ||
+    typeof record.updatedAt !== 'string'
+  ) {
+    throw new Error('Stored text model settings receipt is invalid.');
+  }
+  const selection = normalizeTextModelSelection(
+    record.providerId === 'deepseek'
+      ? { modelId: record.modelId, providerId: 'deepseek' }
+      : {
+          baseUrl: typeof record.baseUrl === 'string' ? record.baseUrl : '',
+          modelId: record.modelId,
+          providerId: 'loopback_openai',
+        },
+  );
+  if (!Number.isInteger(record.revision) || record.revision < 1) {
+    throw new Error('Stored text model settings receipt revision is invalid.');
+  }
+  return { ...selection, revision: record.revision, updatedAt: record.updatedAt };
 }
 
 function mapProject(row: ProjectRecordRow): ProjectRecord {

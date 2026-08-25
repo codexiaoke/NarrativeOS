@@ -3,8 +3,10 @@ import { contextBridge, ipcRenderer } from 'electron';
 import {
   AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_CHANNEL,
   AI_PROVIDER_GET_CATALOG_CHANNEL,
+  AI_PROVIDER_GET_TEXT_MODEL_SETTINGS_CHANNEL,
   AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_CHANNEL,
   AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_CHANNEL,
+  AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_CHANNEL,
   ARTIFACT_IMPORT_CHANNEL,
   ARTIFACT_LIST_CHANNEL,
   ARTIFACT_RESTORE_CHANNEL,
@@ -79,10 +81,14 @@ import {
   aiProviderDeleteDeepSeekCredentialResponseSchema,
   aiProviderGetCatalogRequestSchema,
   aiProviderGetCatalogResponseSchema,
+  aiProviderGetTextModelSettingsRequestSchema,
+  aiProviderGetTextModelSettingsResponseSchema,
   aiProviderSaveDeepSeekCredentialRequestSchema,
   aiProviderSaveDeepSeekCredentialResponseSchema,
   aiProviderTestDeepSeekConnectionRequestSchema,
   aiProviderTestDeepSeekConnectionResponseSchema,
+  aiProviderSetTextModelSettingsRequestSchema,
+  aiProviderSetTextModelSettingsResponseSchema,
   creativeClassificationGetSnapshotRequestSchema,
   creativeClassificationGetSnapshotResponseSchema,
   narrativeAssertStoryFactRequestSchema,
@@ -452,13 +458,21 @@ import {
   type ScriptHandoffVersion,
   type StoryFinalizationWorkspace,
   type DeepSeekConnectionTestResult,
+  type TextModelSelection,
+  type TextModelSettings,
 } from '@narrativeos/contracts';
 
 export interface NarrativeOSBridge {
   readonly aiProviders: {
     deleteDeepSeekCredential(): Promise<AiProviderCatalog>;
     getCatalog(): Promise<AiProviderCatalog>;
+    getTextModelSettings(): Promise<TextModelSettings>;
     saveDeepSeekCredential(apiKey: string): Promise<AiProviderCatalog>;
+    setTextModelSettings(input: {
+      readonly expectedRevision: number;
+      readonly idempotencyKey: string;
+      readonly selection: TextModelSelection;
+    }): Promise<TextModelSettings>;
     testDeepSeekConnection(): Promise<DeepSeekConnectionTestResult>;
   };
   readonly artifacts: {
@@ -743,6 +757,16 @@ const bridge: NarrativeOSBridge = Object.freeze({
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },
+    getTextModelSettings: async (): Promise<TextModelSettings> => {
+      const payload = aiProviderGetTextModelSettingsRequestSchema.shape.payload.parse({});
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        AI_PROVIDER_GET_TEXT_MODEL_SETTINGS_CHANNEL,
+        payload,
+      );
+      const response = aiProviderGetTextModelSettingsResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
     saveDeepSeekCredential: async (apiKey: string): Promise<AiProviderCatalog> => {
       const payload = aiProviderSaveDeepSeekCredentialRequestSchema.shape.payload.parse({ apiKey });
       const rawResponse: unknown = await ipcRenderer.invoke(
@@ -750,6 +774,20 @@ const bridge: NarrativeOSBridge = Object.freeze({
         payload,
       );
       const response = aiProviderSaveDeepSeekCredentialResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    setTextModelSettings: async (input: {
+      readonly expectedRevision: number;
+      readonly idempotencyKey: string;
+      readonly selection: TextModelSelection;
+    }): Promise<TextModelSettings> => {
+      const payload = aiProviderSetTextModelSettingsRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_CHANNEL,
+        payload,
+      );
+      const response = aiProviderSetTextModelSettingsResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },

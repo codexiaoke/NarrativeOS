@@ -11,6 +11,11 @@ import {
   type ProjectRecord,
   type ProjectSummary,
 } from '../domain/project';
+import {
+  normalizeTextModelSelection,
+  type TextModelSelection,
+  type TextModelSettings,
+} from '../domain/text-model-settings';
 import type {
   Clock,
   IdGenerator,
@@ -89,6 +94,23 @@ export class WorkspaceProjectService {
         { cause: error },
       );
     }
+  }
+
+  public getTextModelSettings(): Promise<TextModelSettings> {
+    return this.#repository.getTextModelSettings();
+  }
+
+  public setTextModelSettings(input: {
+    readonly expectedRevision: number;
+    readonly idempotencyKey: string;
+    readonly selection: TextModelSelection;
+  }): Promise<TextModelSettings> {
+    return this.#repository.setTextModelSettings({
+      expectedRevision: input.expectedRevision,
+      idempotencyKey: input.idempotencyKey,
+      selection: normalizeTextModelSelection(input.selection),
+      updatedAt: this.#clock.now(),
+    });
   }
 
   public async resolveProjectScope(projectId: string): Promise<ProjectScope> {

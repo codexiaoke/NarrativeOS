@@ -569,7 +569,9 @@ export function registerDesktopIpc(
 ): () => void {
   const fileGrants = new Map<string, PrivateFileGrant>();
   const disposeAiProviderIpc =
-    aiProviderService === undefined ? undefined : registerAiProviderIpc(aiProviderService);
+    aiProviderService === undefined
+      ? undefined
+      : registerAiProviderIpc(aiProviderService, kernelClient, logger);
 
   ipcMain.handle(SYSTEM_GET_HEALTH_CHANNEL, async (): Promise<SystemHealthResponse> => {
     const requestId = randomUUID();

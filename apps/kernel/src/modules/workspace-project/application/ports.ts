@@ -4,6 +4,7 @@ import type {
   ProjectPackageSnapshot,
   ProjectRecord,
 } from '../domain/project';
+import type { TextModelSelection, TextModelSettings } from '../domain/text-model-settings';
 
 export interface Clock {
   now(): string;
@@ -40,6 +41,7 @@ export interface ReserveProjectInput {
 export interface WorkspaceRepository {
   close(): Promise<void>;
   findActiveById(projectId: string): Promise<ProjectRecord | undefined>;
+  getTextModelSettings(): Promise<TextModelSettings>;
   listActive(limit: number): Promise<readonly ProjectRecord[]>;
   listActiveForMaintenance(): Promise<readonly ProjectRecord[]>;
   listCreating(): Promise<readonly ProjectRecord[]>;
@@ -47,6 +49,12 @@ export interface WorkspaceRepository {
   markCreating(projectId: string, occurredAt: string): Promise<ProjectRecord>;
   markFailed(projectId: string, failureCode: string, occurredAt: string): Promise<void>;
   reserveProject(input: ReserveProjectInput): Promise<ProjectRecord>;
+  setTextModelSettings(input: {
+    readonly expectedRevision: number;
+    readonly idempotencyKey: string;
+    readonly selection: TextModelSelection;
+    readonly updatedAt: string;
+  }): Promise<TextModelSettings>;
 }
 
 export interface WorkspaceProjectLogger {

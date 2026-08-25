@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import {
   PROTOCOL_VERSION,
+  idempotencyKeySchema,
   protocolErrorSchema,
   protocolVersionSchema,
   requestIdSchema,
@@ -19,6 +20,10 @@ export const AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_OPERATION =
   'aiProvider.deleteDeepSeekCredential' as const;
 export const AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_OPERATION =
   'aiProvider.testDeepSeekConnection' as const;
+export const AI_PROVIDER_GET_TEXT_MODEL_SETTINGS_OPERATION =
+  'aiProvider.getTextModelSettings' as const;
+export const AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_OPERATION =
+  'aiProvider.setTextModelSettings' as const;
 
 export const AI_PROVIDER_GET_CATALOG_CHANNEL = 'narrativeos:ai-provider:get-catalog' as const;
 export const AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_CHANNEL =
@@ -27,6 +32,57 @@ export const AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_CHANNEL =
   'narrativeos:ai-provider:delete-deepseek-credential' as const;
 export const AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_CHANNEL =
   'narrativeos:ai-provider:test-deepseek-connection' as const;
+export const AI_PROVIDER_GET_TEXT_MODEL_SETTINGS_CHANNEL =
+  'narrativeos:ai-provider:get-text-model-settings' as const;
+export const AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_CHANNEL =
+  'narrativeos:ai-provider:set-text-model-settings' as const;
+
+export const textModelIdSchema = z.string().trim().min(1).max(120);
+export const loopbackOpenAiBaseUrlSchema = z
+  .url()
+  .max(500)
+  .regex(
+    /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i,
+    'Endpoint must use HTTP(S) on localhost or a loopback address.',
+  )
+  .transform((value) => value.replace(/\/$/, ''));
+
+const textModelSettingsMetadataSchema = z.object({
+  revision: z.number().int().positive(),
+  updatedAt: z.iso.datetime(),
+});
+
+export const textModelSelectionSchema = z.discriminatedUnion('providerId', [
+  z
+    .object({
+      modelId: textModelIdSchema,
+      providerId: z.literal(DEEPSEEK_PROVIDER_ID),
+    })
+    .strict(),
+  z
+    .object({
+      baseUrl: loopbackOpenAiBaseUrlSchema,
+      modelId: textModelIdSchema,
+      providerId: z.literal('loopback_openai'),
+    })
+    .strict(),
+]);
+
+export const textModelSettingsSchema = z.discriminatedUnion('providerId', [
+  textModelSettingsMetadataSchema
+    .extend({
+      modelId: textModelIdSchema,
+      providerId: z.literal(DEEPSEEK_PROVIDER_ID),
+    })
+    .strict(),
+  textModelSettingsMetadataSchema
+    .extend({
+      baseUrl: loopbackOpenAiBaseUrlSchema,
+      modelId: textModelIdSchema,
+      providerId: z.literal('loopback_openai'),
+    })
+    .strict(),
+]);
 
 export const deepSeekApiKeySchema = z
   .string()
@@ -113,6 +169,18 @@ export const aiProviderTestDeepSeekConnectionRequestSchema = requestSchema(
   AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_OPERATION,
   {},
 );
+export const aiProviderGetTextModelSettingsRequestSchema = requestSchema(
+  AI_PROVIDER_GET_TEXT_MODEL_SETTINGS_OPERATION,
+  {},
+);
+export const aiProviderSetTextModelSettingsRequestSchema = requestSchema(
+  AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_OPERATION,
+  {
+    expectedRevision: z.number().int().positive(),
+    idempotencyKey: idempotencyKeySchema,
+    selection: textModelSelectionSchema,
+  },
+);
 
 export const aiProviderGetCatalogResponseSchema = responseSchema(
   AI_PROVIDER_GET_CATALOG_OPERATION,
@@ -130,6 +198,14 @@ export const aiProviderTestDeepSeekConnectionResponseSchema = responseSchema(
   AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_OPERATION,
   deepSeekConnectionTestResultSchema,
 );
+export const aiProviderGetTextModelSettingsResponseSchema = responseSchema(
+  AI_PROVIDER_GET_TEXT_MODEL_SETTINGS_OPERATION,
+  textModelSettingsSchema,
+);
+export const aiProviderSetTextModelSettingsResponseSchema = responseSchema(
+  AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_OPERATION,
+  textModelSettingsSchema,
+);
 
 export type AiProviderCatalog = z.infer<typeof aiProviderCatalogSchema>;
 export type AiProviderGetCatalogRequest = z.infer<typeof aiProviderGetCatalogRequestSchema>;
@@ -140,11 +216,21 @@ export type AiProviderDeleteDeepSeekCredentialRequest = z.infer<
   typeof aiProviderDeleteDeepSeekCredentialRequestSchema
 >;
 export type DeepSeekConnectionTestResult = z.infer<typeof deepSeekConnectionTestResultSchema>;
+export type TextModelSelection = z.infer<typeof textModelSelectionSchema>;
+export type TextModelSettings = z.infer<typeof textModelSettingsSchema>;
+export type AiProviderGetTextModelSettingsRequest = z.infer<
+  typeof aiProviderGetTextModelSettingsRequestSchema
+>;
+export type AiProviderSetTextModelSettingsRequest = z.infer<
+  typeof aiProviderSetTextModelSettingsRequestSchema
+>;
 export type AiProviderResponse =
   | z.infer<typeof aiProviderGetCatalogResponseSchema>
   | z.infer<typeof aiProviderSaveDeepSeekCredentialResponseSchema>
   | z.infer<typeof aiProviderDeleteDeepSeekCredentialResponseSchema>
-  | z.infer<typeof aiProviderTestDeepSeekConnectionResponseSchema>;
+  | z.infer<typeof aiProviderTestDeepSeekConnectionResponseSchema>
+  | z.infer<typeof aiProviderGetTextModelSettingsResponseSchema>
+  | z.infer<typeof aiProviderSetTextModelSettingsResponseSchema>;
 
 export function createAiProviderGetCatalogRequest(requestId: string) {
   return aiProviderGetCatalogRequestSchema.parse({
@@ -179,6 +265,43 @@ export function createAiProviderTestDeepSeekConnectionRequest(requestId: string)
     payload: {},
     protocolVersion: PROTOCOL_VERSION,
     requestId,
+  });
+}
+
+export function createAiProviderGetTextModelSettingsRequest(requestId: string) {
+  return aiProviderGetTextModelSettingsRequestSchema.parse({
+    operation: AI_PROVIDER_GET_TEXT_MODEL_SETTINGS_OPERATION,
+    payload: {},
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createAiProviderSetTextModelSettingsRequest(
+  requestId: string,
+  payload: AiProviderSetTextModelSettingsRequest['payload'],
+) {
+  return aiProviderSetTextModelSettingsRequestSchema.parse({
+    operation: AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_OPERATION,
+    payload,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createAiProviderTextModelSettingsSuccessResponse(
+  operation:
+    | typeof AI_PROVIDER_GET_TEXT_MODEL_SETTINGS_OPERATION
+    | typeof AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_OPERATION,
+  requestId: string,
+  result: TextModelSettings,
+): AiProviderResponse {
+  return responseFor(operation).parse({
+    ok: true,
+    operation,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+    result,
   });
 }
 
@@ -217,7 +340,9 @@ export function createAiProviderErrorResponse(
     | typeof AI_PROVIDER_GET_CATALOG_OPERATION
     | typeof AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_OPERATION
     | typeof AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_OPERATION
-    | typeof AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_OPERATION,
+    | typeof AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_OPERATION
+    | typeof AI_PROVIDER_GET_TEXT_MODEL_SETTINGS_OPERATION
+    | typeof AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_OPERATION,
   requestId: string,
   error: ProtocolError,
 ): AiProviderResponse {
@@ -235,7 +360,9 @@ function responseFor(
     | typeof AI_PROVIDER_GET_CATALOG_OPERATION
     | typeof AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_OPERATION
     | typeof AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_OPERATION
-    | typeof AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_OPERATION,
+    | typeof AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_OPERATION
+    | typeof AI_PROVIDER_GET_TEXT_MODEL_SETTINGS_OPERATION
+    | typeof AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_OPERATION,
 ) {
   return {
     [AI_PROVIDER_GET_CATALOG_OPERATION]: aiProviderGetCatalogResponseSchema,
@@ -245,5 +372,7 @@ function responseFor(
       aiProviderDeleteDeepSeekCredentialResponseSchema,
     [AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_OPERATION]:
       aiProviderTestDeepSeekConnectionResponseSchema,
+    [AI_PROVIDER_GET_TEXT_MODEL_SETTINGS_OPERATION]: aiProviderGetTextModelSettingsResponseSchema,
+    [AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_OPERATION]: aiProviderSetTextModelSettingsResponseSchema,
   }[operation];
 }

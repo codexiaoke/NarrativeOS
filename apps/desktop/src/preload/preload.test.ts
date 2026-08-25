@@ -1,7 +1,9 @@
 import {
   AI_PROVIDER_GET_CATALOG_CHANNEL,
+  AI_PROVIDER_GET_TEXT_MODEL_SETTINGS_CHANNEL,
   AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_CHANNEL,
   AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_CHANNEL,
+  AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_CHANNEL,
   ARTIFACT_IMPORT_CHANNEL,
   ARTIFACT_LIST_CHANNEL,
   ARTIFACT_RESTORE_CHANNEL,
@@ -517,12 +519,24 @@ describe('NarrativeOS preload project bridge', () => {
         },
       ],
     };
+    const textModelSettings = {
+      modelId: 'deepseek-chat',
+      providerId: 'deepseek' as const,
+      revision: 2,
+      updatedAt: '2026-08-25T00:00:00.000Z',
+    };
     electron.invoke.mockImplementation(async (channel: string) => {
       if (channel === AI_PROVIDER_GET_CATALOG_CHANNEL) {
         return successResponse('aiProvider.getCatalog', catalog);
       }
       if (channel === AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_CHANNEL) {
         return successResponse('aiProvider.saveDeepSeekCredential', catalog);
+      }
+      if (channel === AI_PROVIDER_GET_TEXT_MODEL_SETTINGS_CHANNEL) {
+        return successResponse('aiProvider.getTextModelSettings', textModelSettings);
+      }
+      if (channel === AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_CHANNEL) {
+        return successResponse('aiProvider.setTextModelSettings', textModelSettings);
       }
       if (channel === AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_CHANNEL) {
         return successResponse('aiProvider.testDeepSeekConnection', {
@@ -537,6 +551,14 @@ describe('NarrativeOS preload project bridge', () => {
 
     await expect(bridge.aiProviders.getCatalog()).resolves.toEqual(catalog);
     await expect(bridge.aiProviders.saveDeepSeekCredential(secret)).resolves.toEqual(catalog);
+    await expect(bridge.aiProviders.getTextModelSettings()).resolves.toEqual(textModelSettings);
+    await expect(
+      bridge.aiProviders.setTextModelSettings({
+        expectedRevision: 1,
+        idempotencyKey,
+        selection: { modelId: 'deepseek-chat', providerId: 'deepseek' },
+      }),
+    ).resolves.toEqual(textModelSettings);
     await expect(bridge.aiProviders.testDeepSeekConnection()).resolves.toMatchObject({
       providerId: 'deepseek',
       status: 'ready',
@@ -547,7 +569,9 @@ describe('NarrativeOS preload project bridge', () => {
     expect(Object.keys(bridge.aiProviders)).toEqual([
       'deleteDeepSeekCredential',
       'getCatalog',
+      'getTextModelSettings',
       'saveDeepSeekCredential',
+      'setTextModelSettings',
       'testDeepSeekConnection',
     ]);
     expect(JSON.stringify(bridge.aiProviders)).not.toContain(secret);

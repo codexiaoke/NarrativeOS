@@ -1,6 +1,8 @@
 import { CommandBus, QueryBus } from '@narrativeos/command-bus';
 import {
   PROTOCOL_VERSION,
+  AI_PROVIDER_GET_TEXT_MODEL_SETTINGS_OPERATION,
+  AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_OPERATION,
   ARTIFACT_IMPORT_OPERATION,
   ARTIFACT_LIST_OPERATION,
   ARTIFACT_RESTORE_OPERATION,
@@ -106,6 +108,8 @@ import {
   LIBRARY_EVALUATE_DIRECTING_RULES_OPERATION,
   SYSTEM_GET_HEALTH_OPERATION,
   createKernelErrorResponse,
+  aiProviderGetTextModelSettingsRequestSchema,
+  aiProviderSetTextModelSettingsRequestSchema,
   artifactListRequestSchema,
   artifactRestoreRequestSchema,
   artifactTrashRequestSchema,
@@ -438,6 +442,15 @@ export async function createKernelService(options: {
   commandBus.register(PROJECT_CREATE_OPERATION, async (payload) => {
     const input = projectCreateRequestSchema.shape.payload.parse(payload);
     return workspaceProjects.createProject(input);
+  });
+  queryBus.register(AI_PROVIDER_GET_TEXT_MODEL_SETTINGS_OPERATION, async (payload) => {
+    aiProviderGetTextModelSettingsRequestSchema.shape.payload.parse(payload);
+    return workspaceProjects.getTextModelSettings();
+  });
+  commandBus.register(AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_OPERATION, async (payload) => {
+    return workspaceProjects.setTextModelSettings(
+      aiProviderSetTextModelSettingsRequestSchema.shape.payload.parse(payload),
+    );
   });
   queryBus.register(PROJECT_LIST_OPERATION, async (payload) => {
     const input = projectListRequestSchema.shape.payload.parse(payload);
@@ -1036,6 +1049,7 @@ function mapProtocolError(error: unknown, traceId: string): ProtocolError {
 
 function isCommandOperation(operation: InternalKernelRequest['operation']): boolean {
   return (
+    operation === AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_OPERATION ||
     operation === ARTIFACT_IMPORT_OPERATION ||
     operation === ARTIFACT_RESTORE_OPERATION ||
     operation === ARTIFACT_TRASH_OPERATION ||

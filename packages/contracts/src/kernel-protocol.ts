@@ -1,6 +1,13 @@
 import { z } from 'zod';
 
 import {
+  aiProviderGetTextModelSettingsRequestSchema,
+  aiProviderGetTextModelSettingsResponseSchema,
+  aiProviderSetTextModelSettingsRequestSchema,
+  aiProviderSetTextModelSettingsResponseSchema,
+} from './ai-provider';
+
+import {
   artifactListRequestSchema,
   artifactListResponseSchema,
   artifactRestoreRequestSchema,
@@ -257,6 +264,8 @@ import {
 
 export const kernelRequestSchema = z.union([
   systemHealthRequestSchema,
+  aiProviderGetTextModelSettingsRequestSchema,
+  aiProviderSetTextModelSettingsRequestSchema,
   projectCreateRequestSchema,
   projectListRequestSchema,
   projectOpenRequestSchema,
@@ -363,6 +372,8 @@ export const kernelRequestSchema = z.union([
 
 export const kernelResponseSchema = z.union([
   systemHealthResponseSchema,
+  aiProviderGetTextModelSettingsResponseSchema,
+  aiProviderSetTextModelSettingsResponseSchema,
   projectCreateResponseSchema,
   projectListResponseSchema,
   projectOpenResponseSchema,
