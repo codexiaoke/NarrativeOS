@@ -118,17 +118,18 @@ export function CreativeBriefAgentPanel({
   }
 
   const running = ['prepared', 'running'].includes(workspace.activeRun?.status ?? '');
+  const messages = workspace.messages ?? [];
   return (
     <div className="creative-brief-chat">
       <div aria-live="polite" className="creative-brief-chat__messages">
-        {workspace.messages.length === 0 ? (
+        {messages.length === 0 ? (
           <article className="creative-brief-chat__message is-assistant">
             <p>
               先和我说说你想创作一个怎样的故事。我们可以从时代、世界、题材、场域或整体感觉中的任何一点开始。
             </p>
           </article>
         ) : null}
-        {workspace.messages.map((message) => (
+        {messages.map((message) => (
           <article
             className={`creative-brief-chat__message is-${message.role}`}
             key={message.messageId}
