@@ -2,11 +2,11 @@
 
 状态：Accepted
 
-本页记录 ADR-0006、ADR-0010、ADR-0011、ADR-0013、ADR-0018 与 ADR-0019 的 Narrative 基础纵向切片。当前实现建立故事身份、正典范围、不可变版本血缘、项目锁定的内置 Ontology Release，以及 Target Canon 下可写、双时间、可追溯的 Story Graph、角色一阶认知、观众披露、独立发布的 PlotPlanVersion、锁定剧情契约的 StructuredScriptVersion 和可从明确 ScriptRelease 重建的 DialogueFlowSnapshot；Kernel 持有八阶段故事开发 Workflow，Brief Analyst、Story Architect、World Architect、Storyline、Plot 与 Scene Agent 基于锁定上下文生成候选，并由用户显式采用，但不进行正文解析、无审查 AI 事实提取、向量检索或自动完成阶段。
+本页记录 ADR-0006、ADR-0010、ADR-0011、ADR-0013、ADR-0018、ADR-0019 与 ADR-0020 的 Narrative 基础纵向切片。当前实现建立故事身份、正典范围、不可变版本血缘、项目锁定的内置 Ontology Release，以及 Target Canon 下可写、双时间、可追溯的 Story Graph、角色一阶认知、观众披露、独立发布的 PlotPlanVersion、锁定剧情契约的 StructuredScriptVersion 和可从明确 ScriptRelease 重建的 DialogueFlowSnapshot；Kernel 持有八阶段故事开发 Workflow，Brief Analyst、Story Architect、World Architect、Storyline、Plot 与 Scene Agent 基于锁定上下文生成候选，并由用户显式采用，但不进行正文解析、无审查 AI 事实提取、向量检索或自动完成阶段。
 
 当前 Protocol v18 的 Structured Script 已实现 ActionBlock、连续发声单元 DialogueLine、DialogueInteraction 与 ScriptPerformanceBeat。DialogueLine 保存 continuation 和受控 presentation intent，旧 `isVoiceOver` 只作为严格兼容投影；Action、Dialogue 与 PerformanceBeat 共享 Beat 内 element order。普通轮流接话仍只由顺序表达，只有 overlap、same-start、interruption 和 chorus 等非默认关系才创建 Interaction。DialogueFlowSnapshot 是从明确 ScriptRelease 锁定版本确定性重建的只读投影，没有独立写入口或 current。
 
-当前 Protocol v25 的各阶段 Agent 共用隔离的 Pi Agent Core 执行边界。Kernel 按 P0–P6 编译并保存不可变 Prompt 与 ContextSnapshot；Creative Setting Author 锁定 Delivery 摘要、Source/Target Canon、当前 Target 分类、发布词汇、有界历史 Q&A 和上一版完整设定候选。用户以自然语言提出首次创作或后续增加、修改、删除要求，Agent 每轮通过单一 Proposal Tool 提交新的完整作品设定快照、分析、待调研问题和分类候选，中间工作区只读呈现当前设定，正式采用仍由用户确认。待调研问题只是计划，不代表已经浏览、验证来源或建立 Research Dossier；其他阶段继续锁定所需 StoryBaseline、Ontology、Branch、RealityFrame、Story Graph 和 PlotPlan 摘要。故事工作台在每次新 Run 启动前解析 Workspace 全局默认文本模型，本机 loopback OpenAI-compatible Provider 与受项目隐私策略约束的固定 DeepSeek Provider 都只能提交当前阶段的结构化候选；已启动 Run 保存实际 Provider 快照，不受后续全局设置变更影响。模型结果经 Kernel 再校验后仍不是正式事实；只有用户显式采用才调用拥有模块的正式 Command。
+当前 Protocol v26 的各阶段 Agent 共用隔离的 Pi Agent Core 执行边界。Kernel 按 P0–P6 编译并保存不可变 Prompt 与 ContextSnapshot；Creative Setting Author 锁定 Delivery 摘要、Source/Target Canon、当前 Target 分类、发布词汇、有界历史 Q&A、近期完整候选、创作决策和当前候选的 Research Dossier。用户以自然语言提出首次创作或后续增加、修改、删除要求，Agent 每轮通过单一 Proposal Tool 提交新的完整作品设定快照、分析、待调研问题和分类候选，中间工作区只读呈现当前设定，正式采用仍由用户确认。Candidate 完成后，Kernel 自动把调研问题持久化为耐久任务；隔离 Agent Host 只访问固定 Bing Web 搜索 Endpoint，保存真实公共 HTTPS 来源、摘录、语言、抓取时间和内容哈希。失败有界重试，最终失败、空结果和隐私阻断进入 `needs_attention` 并反馈到对话流；来源仅作为 P5 不可信证据进入后续 Run，不自动改写 Candidate、Story Bible 或 Story Graph。其他阶段继续锁定所需 StoryBaseline、Ontology、Branch、RealityFrame、Story Graph 和 PlotPlan 摘要。故事工作台在每次新 Run 启动前解析 Workspace 全局默认文本模型，本机 loopback OpenAI-compatible Provider 与受项目隐私策略约束的固定 DeepSeek Provider 都只能提交当前阶段的结构化候选；已启动 Run 保存实际 Provider 快照，不受后续全局设置变更影响。模型结果经 Kernel 再校验后仍不是正式事实；只有用户显式采用才调用拥有模块的正式 Command。
 
 ## 1. 当前职责
 
@@ -32,7 +32,8 @@
 - Structured Script 校验父子关系、连续顺序、说话者、Event/Proposition 坐标和披露授权；部分草稿只产生稳定诊断，不把文本、对白或 Contract requirement 写入 Story Truth、认知或披露；
 - 把诊断为零且锁定当前 Plot/Story/分类/Ontology 的 StructuredScriptVersion 发布为不可变 `ScriptRelease` v2，保存所有基础结构成员版本、PerformanceBeat/Interaction 版本、DialogueFlow hash/rule version、六类明确上游依赖、粒度 ChangeSet 和 Delivery Brief replacement ImpactAssessment；
 - 编译版本化 Story Architect Preset、Skill/Policy 与 P0–P6 Prompt，锁定 Target Canon、StoryBaseline、Ontology 和有界图谱/剧情上下文，并保存内容哈希；
-- 编译 Creative Setting Author Preset、Context 与 Output Contract，把自然语言对话转换为可复核的完整作品设定快照和当前 Target Canon 的 Narrative Classification Candidate；后续 Run 锁定上一版候选并返回完整修订快照，创作设定工作台只展示作品设定稿、调研依据、待确认问题和修改记录，不提供分类表单；采用复用正式分类 Command，不能覆盖 Source Canon 或写 Story Graph；
+- 编译 Creative Setting Author Preset、Context 与 Output Contract，把自然语言对话转换为可复核的完整作品设定快照和当前 Target Canon 的 Narrative Classification Candidate；后续 Run 锁定当前草稿、近期完整候选、创作决策和有界研究证据并返回完整修订快照；工作台提供作品设定稿、自动调研依据、自然语言创作决策和完整版本历史，不提供分类表单；采用复用正式分类 Command，不能覆盖 Source Canon 或写 Story Graph；
+- Candidate 完成后幂等建立 `CreativeResearchDossier/Task` 和项目级 `DurableOperation/Attempt`，以租约、fencing token、最大尝试和中断恢复驱动隔离 Bing Web Provider；来源只读保存，调研成功、Candidate 采用和阶段完成是独立状态；
 - 异步运行隔离 Pi Agent Core，持久化 AgentRun、Attempt、ContextSnapshot、CompiledPrompt 与 StoryCoreCandidate，支持轮询、取消、拒绝和重启中断恢复；
 - AgentRun 保存稳定 Provider ID、Model ID、CredentialRef 和逐次数据出站确认；Main Credential Broker 只对匹配固定 DeepSeek Policy 的单次执行解析凭据，项目数据库不保存密钥；
 - 采用故事核心候选时执行当前 StoryBaseline 乐观并发检查，创建新的 StoryDesignVersion、StoryBaseline、Adoption、Audit 与 Outbox，并复制未改变的 Graph/Cognition baseline membership；
@@ -180,6 +181,8 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 
 迁移 `0031_project_creative_brief_conversation` 追加项目级用户/AI Message，绑定明确 Run 与可选 Candidate。用户发送与 Run 准备在同一事务持久化，AI 完成时把自然语言回复与 Candidate 同事务保存；刷新按稳定时间顺序恢复最多 100 条消息，下一轮只编译最近 40 条且总计不超过 12,000 字符的历史上下文。Message 不拥有分类或故事事实。
 
+迁移 `0032_project_creative_brief_research` 追加项目级最小 `durable_operations/durable_operation_attempts` 与 Narrative `CreativeResearchDossier/Task/Source`、Audit 和 Outbox。Dossier 唯一绑定不可变 Candidate；Task 保存问题、目的与受控语言；Source 保存 Bing Web 返回的公共 HTTPS 来源、纯文本摘录、抓取时间和内容哈希。Operation 通过短事务领取、租约、fencing token、有界重试和中断 Attempt 恢复，外部请求不在 SQLite 事务内执行。旧 Candidate、Message、正式分类与 Story Graph 不迁移、不补造研究结果。
+
 ## 4. 公开操作
 
 - `narrative.initialize` Command：建立原创或改编故事基线；
@@ -215,6 +218,7 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `narrative.adoptStoryAgentCandidate` Command：显式采用待评审候选并创建新的 StoryDesignVersion 与 StoryBaseline；
 - `narrative.rejectStoryAgentCandidate` Command：显式拒绝候选并保留可追溯记录；
 - `narrative.start/get/cancelCreativeBriefAgentRun`：只在激活的 `creative_brief` 节点锁定分类上下文并执行/读取 Brief Analyst；
+- `narrative.getCreativeBriefAgentWorkspace` 同时返回当前非拒绝 Candidate、完整有界候选历史、可重建创作决策与当前 Research Dossier；读取会幂等恢复缺失任务并触发后台协调器，不提供手工调研写入口；
 - `narrative.adopt/rejectCreativeBriefAgentCandidate`：显式采用或拒绝目标分类候选；采用创建正式 Target Narrative Classification Version，拒绝不改变正式分类；
 - `narrative.getStoryDevelopmentWorkflow` Query、`activateStoryDevelopmentStage` 与 `completeStoryDevelopmentStage` Command：读取真实阶段/门禁/过期状态，并分别显式激活和确认阶段；
 - `narrative.start/get/cancelStoryStageAgentRun`：只在当前 `world_building` 或 `storyline` 节点执行和读取专用 Agent；
@@ -247,6 +251,7 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `0028` 项目升级 Story Finalization Schema 前创建 `before-0029_project_story_finalization` 外部一致性备份；既有 Target Canon、Ontology、StoryBaseline、PlotPlan 和 Workflow 历史保持不变，不伪造 ValidationReport 或 ScriptHandoff；
 - `0029` 项目升级 Creative Brief Agent Schema 前创建 `before-0030_project_creative_brief_agent` 外部一致性备份；既有分类、Workflow Completion 与正式故事资产保持不变，不伪造 Run、Candidate 或 Adoption；
 - `0030` 项目升级 Creative Brief Conversation Schema 前创建 `before-0031_project_creative_brief_conversation` 外部一致性备份；既有 Run/Candidate 保持不变，不从旧 Prompt 伪造历史消息；
+- `0031` 项目升级 Creative Brief Research Schema 前创建 `before-0032_project_creative_brief_research` 外部一致性备份；旧 Candidate 首次读取只会从其明确调研问题建立任务，不伪造来源或决策答案；
 - 备份清单包含数据库、项目 Manifest 和已有 Artifact 对象清单；
 - 新旧项目都会获得空 Narrative 表，但不会隐式初始化 Narrative；
 - Kernel 重启后通过 Project DB 恢复 Overview，React 状态、检索索引和 Artifact 队列都不是真源。

@@ -18,11 +18,14 @@ import {
 import type {
   AgentRuntimeExecuteRequest,
   AgentRuntimeExecuteResponse,
+  ResearchRuntimeSearchRequest,
+  ResearchRuntimeSearchResponse,
 } from '@narrativeos/contracts/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createKernelService, type KernelService } from '../../kernel-service';
 import type { AgentRuntimePort } from '../../platform/agent-runtime/agent-runtime-port';
+import type { ResearchRuntimePort } from '../../platform/research-runtime/research-runtime-port';
 
 const cleanupPaths: string[] = [];
 const logger = { error: () => undefined, info: () => undefined, warn: () => undefined };
@@ -81,7 +84,7 @@ describe('Creative Brief Agent lifecycle', () => {
     if (started?.ok !== true || started.operation !== 'narrative.startCreativeBriefAgentRun') {
       throw new Error(`Creative Brief Agent start failed: ${JSON.stringify(started)}`);
     }
-    expect(started.result.activeRun?.status).toBe('prepared');
+    expect(['prepared', 'running']).toContain(started.result.activeRun?.status);
     expect(started.result.messages).toMatchObject([
       { content: '这是发生在近未来都市的写实悬疑故事，整体压抑克制。', role: 'user' },
     ]);
@@ -89,7 +92,7 @@ describe('Creative Brief Agent lifecycle', () => {
     expect(runtime.request?.payload.outputTool.name).toBe('submit_creative_setting_candidate');
     expect(runtime.request?.payload.outputTool.parameters.required).toContain('creativeSetting');
     expect(runtime.request?.payload.outputTool.parameters.required).toContain('briefAnalysis');
-    expect(runtime.request?.payload.systemPrompt).toContain('Research questions are a plan');
+    expect(runtime.request?.payload.systemPrompt).toContain('automatic background tasks');
     runtime.complete({
       briefAnalysis: {
         audienceDescription: '偏好克制悬疑与科技伦理主题的成年观众',
@@ -173,7 +176,7 @@ describe('Creative Brief Agent lifecycle', () => {
       workspace.operation !== 'narrative.getCreativeBriefAgentWorkspace' ||
       workspace.result.latestCandidate === null
     ) {
-      throw new Error('Creative Brief candidate was not persisted.');
+      throw new Error(`Creative Brief candidate was not persisted: ${JSON.stringify(workspace)}`);
     }
     const candidateId = workspace.result.latestCandidate.candidateId;
     expect(workspace.result.messages).toHaveLength(2);
@@ -183,13 +186,31 @@ describe('Creative Brief Agent lifecycle', () => {
     });
     expect(workspace.result.messages[1]?.content).toContain('《记忆校订局》');
     expect(workspace.result.messages[1]?.content).toContain('更新了中间的完整作品设定稿');
-    expect(workspace.result.messages[1]?.content).toContain('1 个待调研问题');
+    expect(workspace.result.messages[1]?.content).toContain('1 个调研任务');
     expect(workspace.result.latestCandidate.content.briefAnalysis?.desiredExperience).toContain(
       '怀疑记忆',
     );
     expect(workspace.result.latestCandidate.content.creativeSetting?.workingTitle).toBe(
       '记忆校订局',
     );
+    await vi.waitFor(async () => {
+      const researched = await service.handle(
+        createNarrativeGetCreativeBriefAgentWorkspaceRequest(randomUUID(), projectId),
+      );
+      if (
+        researched?.ok !== true ||
+        researched.operation !== 'narrative.getCreativeBriefAgentWorkspace'
+      ) {
+        throw new Error('Creative research workspace query failed.');
+      }
+      expect(researched.result.researchDossier?.status).toBe('succeeded');
+      expect(researched.result.researchDossier?.tasks[0]?.sources[0]).toMatchObject({
+        providerId: 'bing_web',
+        title: '档案管理',
+      });
+      expect(researched.result.candidateHistory).toHaveLength(1);
+      expect(researched.result.decisions[0]).toMatchObject({ status: 'pending' });
+    });
 
     const followUp = await service.handle(
       createNarrativeStartCreativeBriefAgentRunRequest(randomUUID(), {
@@ -212,6 +233,8 @@ describe('Creative Brief Agent lifecycle', () => {
     );
     expect(runtime.request?.payload.userPrompt).toContain('记忆校订局');
     expect(runtime.request?.payload.userPrompt).toContain('currentCreativeSettingDraft');
+    expect(runtime.request?.payload.userPrompt).toContain('档案管理');
+    expect(runtime.request?.payload.userPrompt).toContain('revisionHistory');
     const followUpRunId = followUp.result.activeRun?.runId;
     if (followUpRunId === undefined) throw new Error('Follow-up run was not created.');
     const cancelled = await service.handle(
@@ -340,13 +363,39 @@ class DeferredAgentRuntime implements AgentRuntimePort {
   }
 }
 
+class StaticResearchRuntime implements ResearchRuntimePort {
+  public search(request: ResearchRuntimeSearchRequest): Promise<ResearchRuntimeSearchResponse> {
+    return Promise.resolve({
+      ok: true,
+      operation: request.operation,
+      requestId: request.requestId,
+      result: {
+        sources: [
+          {
+            excerpt: '档案系统通常通过版本、权限与审计记录追踪内容变更。',
+            language: request.payload.language,
+            retrievedAt: '2026-08-25T01:00:00.000Z',
+            title: '档案管理',
+            url: 'https://baike.baidu.com/item/archive',
+          },
+        ],
+      },
+    });
+  }
+}
+
 async function createProjectService(runtime: AgentRuntimePort): Promise<{
   readonly projectId: string;
   readonly service: KernelService;
 }> {
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-brief-agent-'));
   cleanupPaths.push(workspaceRoot);
-  const service = await createKernelService({ agentRuntime: runtime, logger, workspaceRoot });
+  const service = await createKernelService({
+    agentRuntime: runtime,
+    logger,
+    researchRuntime: new StaticResearchRuntime(),
+    workspaceRoot,
+  });
   const created = await service.handle(
     createProjectCreateRequest(randomUUID(), {
       creationSource: 'blank',

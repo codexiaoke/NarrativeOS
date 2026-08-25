@@ -408,7 +408,7 @@ describe('StoryWorkspace', () => {
   it('uses a structured creative setting workbench and reviews AI candidates in the canvas', async () => {
     const bridge = installBridge(overview);
     bridge.getStoryWorkflow.mockResolvedValue(storyWorkflow(true, 'creative_brief'));
-    const candidateWorkspace: CreativeBriefAgentWorkspace = {
+    const candidateWorkspaceBase: CreativeBriefAgentWorkspace = {
       activeRun: {
         agentPresetVersionId: 'nos.agent.brief-analyst:v1',
         attemptCount: 1,
@@ -424,6 +424,8 @@ describe('StoryWorkspace', () => {
         status: 'reviewable',
         targetCanonScopeId: overview.targetCanon.canonScopeId,
       },
+      candidateHistory: [],
+      decisions: [],
       latestCandidate: {
         baseClassificationVersionId: id(54),
         candidateId: id(58),
@@ -505,6 +507,64 @@ describe('StoryWorkspace', () => {
           runId: id(57),
         },
       ],
+      researchDossier: null,
+    };
+    const candidate = candidateWorkspaceBase.latestCandidate;
+    if (candidate === null) throw new Error('Candidate fixture is required.');
+    const candidateWorkspace: CreativeBriefAgentWorkspace = {
+      ...candidateWorkspaceBase,
+      candidateHistory: [
+        {
+          candidate,
+          instruction: '我想写一个都市悬疑故事。',
+          revision: 1,
+        },
+      ],
+      decisions: [
+        {
+          decisionId: `decision:${'a'.repeat(64)}`,
+          introducedCandidateId: candidate.candidateId,
+          introducedRevision: 1,
+          question: '主角是否始终处于当代都市？',
+          resolution: null,
+          resolvedCandidateId: null,
+          resolvedRevision: null,
+          status: 'pending',
+        },
+      ],
+      researchDossier: {
+        candidateId: candidate.candidateId,
+        completedTaskCount: 1,
+        createdAt,
+        dossierId: id(63),
+        providerId: 'bing_web',
+        status: 'succeeded',
+        tasks: [
+          {
+            attemptCount: 1,
+            completedAt: createdAt,
+            createdAt,
+            errorCode: null,
+            purpose: '让主角的调查路径具备现实可信度。',
+            question: '都市公共监控资料通常如何申请调阅？',
+            sources: [
+              {
+                contentHash: 'b'.repeat(64),
+                excerpt: '公共监控资料的调阅通常受到权限、程序和用途限制。',
+                language: 'zh',
+                providerId: 'bing_web',
+                retrievedAt: createdAt,
+                sourceId: id(65),
+                title: '闭路电视',
+                url: 'https://baike.baidu.com/item/CCTV',
+              },
+            ],
+            status: 'succeeded',
+            taskId: id(64),
+          },
+        ],
+        totalTaskCount: 1,
+      },
     };
     bridge.getCreativeBriefAgentWorkspace.mockResolvedValue(candidateWorkspace);
     const rejectedWorkspace = {
@@ -540,7 +600,7 @@ describe('StoryWorkspace', () => {
     expect(screen.getByText('喜欢克制悬疑与人物关系的成年观众')).toBeTruthy();
     const outline = screen.getByRole('complementary', { name: '故事内容导航' });
     expect(within(outline).queryByLabelText('当前阶段门禁')).toBeNull();
-    for (const chapter of ['作品设定稿', '调研依据', '待确认问题', '修改记录']) {
+    for (const chapter of ['作品设定稿', '调研依据', '创作决策', '版本历史']) {
       expect(within(outline).getByText(chapter)).toBeTruthy();
     }
     expect(screen.queryByRole('tablist', { name: '故事视图' })).toBeNull();
@@ -550,6 +610,9 @@ describe('StoryWorkspace', () => {
     expect(within(assistant).queryByText('AI Provider')).toBeNull();
     expect(within(assistant).getByText('我想写一个都市悬疑故事。')).toBeTruthy();
     expect(within(assistant).getByText(/这个方向适合都市爱情悬疑/u)).toBeTruthy();
+    expect(
+      within(assistant).getByText(/后台调研已完成，共整理 1 项任务、1 条真实来源/u),
+    ).toBeTruthy();
     expect(within(assistant).getByLabelText('给 AI 发送消息')).toBeTruthy();
     expect(within(assistant).getByRole('button', { name: '发送消息' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '确认这版作品设定' })).toBeTruthy();
@@ -557,8 +620,20 @@ describe('StoryWorkspace', () => {
 
     fireEvent.click(within(outline).getByRole('button', { name: /调研依据/u }));
     expect(screen.getByText('都市公共监控资料通常如何申请调阅？')).toBeTruthy();
-    expect(screen.getByText('待调研')).toBeTruthy();
-    expect(screen.getByText(/不会把模型记忆伪装成来源/u)).toBeTruthy();
+    expect(screen.getByText('闭路电视')).toBeTruthy();
+    expect(screen.getByText('已完成')).toBeTruthy();
+    expect(screen.getByText(/不会直接改写设定或 Story Bible/u)).toBeTruthy();
+
+    fireEvent.click(within(outline).getByRole('button', { name: /创作决策/u }));
+    expect(screen.getByText('主角是否始终处于当代都市？')).toBeTruthy();
+    expect(screen.getByText('在右侧直接回答这个问题')).toBeTruthy();
+
+    fireEvent.click(within(outline).getByRole('button', { name: /版本历史/u }));
+    expect(screen.getAllByText('v1').length).toBeGreaterThan(0);
+    expect(
+      screen.getByText('每次自然语言修改都会创建新的完整候选。', { exact: false }),
+    ).toBeTruthy();
+    expect(screen.getAllByText('失名档案').length).toBeGreaterThan(0);
 
     fireEvent.click(within(outline).getByRole('button', { name: /作品设定稿/u }));
 
@@ -939,8 +1014,11 @@ function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfig
   const getOntology = vi.fn().mockResolvedValue(ontology);
   const emptyBriefWorkspace: CreativeBriefAgentWorkspace = {
     activeRun: null,
+    candidateHistory: [],
+    decisions: [],
     latestCandidate: null,
     messages: [],
+    researchDossier: null,
   };
   const getCreativeBriefAgentWorkspace = vi.fn().mockResolvedValue(emptyBriefWorkspace);
   const startCreativeBriefAgentRun = vi.fn();

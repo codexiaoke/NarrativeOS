@@ -7,7 +7,10 @@ import {
   agentHostRuntimeRequestSchema,
   agentRuntimeRequestSchema,
   agentRuntimeResponseSchema,
+  researchRuntimeSearchRequestSchema,
+  researchRuntimeSearchResponseSchema,
   type AgentRuntimeResponse,
+  type ResearchRuntimeSearchResponse,
 } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
 
@@ -30,12 +33,17 @@ export function startAgentHost(
   });
   let stopped = false;
   const responseListeners = new Set<(message: unknown) => void>();
-  const emitResponse = (message: AgentRuntimeResponse): void => {
+  const emitResponse = (message: AgentRuntimeResponse | ResearchRuntimeSearchResponse): void => {
     for (const listener of responseListeners) listener(message);
   };
   child.on('message', (message) => {
     const response = agentRuntimeResponseSchema.safeParse(message);
-    if (response.success) emitResponse(response.data);
+    if (response.success) {
+      emitResponse(response.data);
+      return;
+    }
+    const researchResponse = researchRuntimeSearchResponseSchema.safeParse(message);
+    if (researchResponse.success) emitResponse(researchResponse.data);
   });
   child.on('exit', (code) => {
     logger[stopped ? 'info' : 'warn'](
@@ -50,6 +58,11 @@ export function startAgentHost(
       return () => responseListeners.delete(listener);
     },
     routeRequest: (message) => {
+      const researchRequest = researchRuntimeSearchRequestSchema.safeParse(message);
+      if (researchRequest.success) {
+        child.postMessage(researchRequest.data);
+        return true;
+      }
       const request = agentRuntimeRequestSchema.safeParse(message);
       if (!request.success) return false;
       if (request.data.operation === AGENT_RUNTIME_CANCEL_OPERATION) {

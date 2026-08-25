@@ -1,5 +1,14 @@
-import { CheckCircle2, Clock3, FlaskConical, ListChecks, Sparkles } from 'lucide-react';
-import type { ReactNode } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clock3,
+  ExternalLink,
+  FlaskConical,
+  ListChecks,
+  LoaderCircle,
+  Sparkles,
+} from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 
 import type {
   CreativeBriefAgentWorkspace,
@@ -33,11 +42,11 @@ export function CreativeSettingOutline({
   section,
 }: CreativeSettingOutlineProps) {
   const candidate = agentWorkspace.latestCandidate;
-  const researchCount = candidate?.content.briefAnalysis?.researchQuestions.length ?? 0;
-  const questionCount = candidate?.content.openQuestions.length ?? 0;
-  const revisionCount = agentWorkspace.messages.filter(
-    ({ candidateId, role }) => role === 'assistant' && candidateId !== null,
+  const pendingDecisionCount = agentWorkspace.decisions.filter(
+    ({ status }) => status === 'pending',
   ).length;
+  const resolvedDecisionCount = agentWorkspace.decisions.length - pendingDecisionCount;
+  const revisionCount = agentWorkspace.candidateHistory.length;
   const targetClassification = targetClassificationScope(classification)?.currentClassification;
   const items: readonly {
     readonly id: CreativeSettingSection;
@@ -59,16 +68,21 @@ export function CreativeSettingOutline({
     {
       id: 'research',
       label: '调研依据',
-      meta: researchCount === 0 ? '暂无计划' : `${researchCount} 项待调研`,
+      meta: researchMeta(agentWorkspace),
     },
     {
       id: 'questions',
-      label: '待确认问题',
-      meta: questionCount === 0 ? '暂无问题' : `${questionCount} 项待决定`,
+      label: '创作决策',
+      meta:
+        pendingDecisionCount === 0
+          ? resolvedDecisionCount === 0
+            ? '暂无决策'
+            : `${resolvedDecisionCount} 项已解决`
+          : `${pendingDecisionCount} 项待回答`,
     },
     {
       id: 'history',
-      label: '修改记录',
+      label: '版本历史',
       meta: revisionCount === 0 ? '暂无修改' : `${revisionCount} 个版本`,
     },
   ];
@@ -214,84 +228,261 @@ function CreativeSettingDocumentView({
 }
 
 function ResearchView({ workspace }: { readonly workspace: CreativeBriefAgentWorkspace }) {
-  const researchQuestions =
-    workspace.latestCandidate?.content.briefAnalysis?.researchQuestions ?? [];
+  const dossier = workspace.researchDossier;
   return (
     <article className="creative-setting-side-document">
       <ViewHeading
         icon={<FlaskConical aria-hidden="true" size={18} />}
         title="调研依据"
-        description="这里区分需要外部查证的问题和已经验证的依据。当前只生成调研计划，不会把模型记忆伪装成来源。"
+        description="作品设定生成后自动在后台检索真实来源。研究证据不会直接改写设定或 Story Bible；查不到和执行失败会明确反馈。"
       />
-      {researchQuestions.length === 0 ? (
+      {dossier === null ? (
         <InlineEmpty text="AI 尚未提出需要外部调研的问题。" />
       ) : (
-        <ol className="creative-setting-numbered-list">
-          {researchQuestions.map((item) => (
-            <li key={item.question}>
-              <strong>{item.question}</strong>
-              <p>{item.purpose}</p>
-              <small>待调研</small>
-            </li>
-          ))}
-        </ol>
+        <>
+          <div className={`creative-research-summary is-${dossier.status}`}>
+            <span>{researchStatusIcon(dossier.status)}</span>
+            <div>
+              <strong>{researchStatusLabel(dossier.status)}</strong>
+              <p>
+                Bing Web · {dossier.completedTaskCount}/{dossier.totalTaskCount} 项完成
+              </p>
+            </div>
+          </div>
+          <ol className="creative-research-task-list">
+            {dossier.tasks.map((task, index) => (
+              <li key={task.taskId}>
+                <header>
+                  <span>{String(index + 1).padStart(2, '0')}</span>
+                  <div>
+                    <strong>{task.question}</strong>
+                    <p>{task.purpose}</p>
+                  </div>
+                  <small className={`is-${task.status}`}>{researchTaskLabel(task.status)}</small>
+                </header>
+                {task.sources.length === 0 ? (
+                  <ResearchTaskEmpty errorCode={task.errorCode} status={task.status} />
+                ) : (
+                  <div className="creative-research-sources">
+                    {task.sources.map((source) => (
+                      <article key={source.sourceId}>
+                        <div>
+                          <strong>{source.title}</strong>
+                          <span>
+                            {source.providerId} · {formatMessageTime(source.retrievedAt)}
+                          </span>
+                        </div>
+                        <p>{source.excerpt}</p>
+                        <a href={source.url} rel="noreferrer" target="_blank">
+                          查看来源 <ExternalLink aria-hidden="true" size={12} />
+                        </a>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ol>
+        </>
       )}
     </article>
   );
 }
 
 function QuestionView({ workspace }: { readonly workspace: CreativeBriefAgentWorkspace }) {
-  const questions = workspace.latestCandidate?.content.openQuestions ?? [];
+  const pending = workspace.decisions.filter(({ status }) => status === 'pending');
+  const resolved = workspace.decisions.filter(({ status }) => status === 'resolved');
   return (
     <article className="creative-setting-side-document">
       <ViewHeading
         icon={<ListChecks aria-hidden="true" size={18} />}
-        title="待确认问题"
-        description="只保留会明显改变作品方向、且不能由 AI 擅自决定的问题。直接在右侧回答即可更新设定稿。"
+        title="创作决策"
+        description="这里只记录会明显改变作品方向、且 AI 不能擅自决定的问题。直接在右侧自然语言回答，不需要填写表单。"
       />
-      {questions.length === 0 ? (
+      {pending.length === 0 ? (
         <InlineEmpty text="当前设定没有遗留的高影响问题。" />
       ) : (
-        <ol className="creative-setting-numbered-list is-questions">
-          {questions.map((question) => (
-            <li key={question}>
-              <p>{question}</p>
-            </li>
-          ))}
-        </ol>
+        <section className="creative-decision-section">
+          <h3>等待你的回答</h3>
+          <ol className="creative-setting-numbered-list is-questions">
+            {pending.map((decision) => (
+              <li key={decision.decisionId}>
+                <span>来自 v{decision.introducedRevision}</span>
+                <p>{decision.question}</p>
+                <small>在右侧直接回答这个问题</small>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+      {resolved.length === 0 ? null : (
+        <section className="creative-decision-section is-resolved">
+          <h3>已解决</h3>
+          <ol className="creative-decision-resolved-list">
+            {resolved.map((decision) => (
+              <li key={decision.decisionId}>
+                <CheckCircle2 aria-hidden="true" size={15} />
+                <div>
+                  <strong>{decision.question}</strong>
+                  <p>{decision.resolution}</p>
+                  <small>在 v{decision.resolvedRevision} 中解决</small>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
       )}
     </article>
   );
 }
 
 function HistoryView({ workspace }: { readonly workspace: CreativeBriefAgentWorkspace }) {
-  const revisions = [...workspace.messages]
-    .filter(({ candidateId, role }) => role === 'assistant' && candidateId !== null)
-    .reverse();
+  const revisions = workspace.candidateHistory;
+  const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(
+    revisions[0]?.candidate.candidateId ?? null,
+  );
+  const effectiveSelectedCandidateId = revisions.some(
+    ({ candidate }) => candidate.candidateId === selectedCandidateId,
+  )
+    ? selectedCandidateId
+    : (revisions[0]?.candidate.candidateId ?? null);
+  const selected = revisions.find(
+    ({ candidate }) => candidate.candidateId === effectiveSelectedCandidateId,
+  );
   return (
     <article className="creative-setting-side-document">
       <ViewHeading
         icon={<Clock3 aria-hidden="true" size={18} />}
-        title="修改记录"
-        description="每次自然语言修改都会产生新的 Agent Run 和候选，不会覆盖数据库中的历史运行。"
+        title="版本历史"
+        description="每次自然语言修改都会创建新的完整候选。历史不会被覆盖；你可以在右侧说“基于 v2 继续”。"
       />
       {revisions.length === 0 ? (
         <InlineEmpty text="还没有由 AI 生成的设定版本。" />
       ) : (
-        <ol className="creative-setting-history-list">
-          {revisions.map((message, index) => (
-            <li key={message.messageId}>
-              <span>v{revisions.length - index}</span>
-              <div>
-                <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt)}</time>
-                <p>{message.content}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
+        <div className="creative-history-workspace">
+          <ol className="creative-setting-history-list">
+            {revisions.map((entry) => (
+              <li key={entry.candidate.candidateId}>
+                <button
+                  className={
+                    entry.candidate.candidateId === effectiveSelectedCandidateId
+                      ? 'is-selected'
+                      : undefined
+                  }
+                  onClick={() => setSelectedCandidateId(entry.candidate.candidateId)}
+                  type="button"
+                >
+                  <span>v{entry.revision}</span>
+                  <div>
+                    <time dateTime={entry.candidate.createdAt}>
+                      {formatMessageTime(entry.candidate.createdAt)}
+                    </time>
+                    <strong>
+                      {entry.candidate.content.creativeSetting?.workingTitle ??
+                        entry.candidate.content.summary}
+                    </strong>
+                    <small>{historyStatusLabel(entry.candidate.status)}</small>
+                  </div>
+                </button>
+              </li>
+            ))}
+          </ol>
+          {selected === undefined ? null : <HistoryPreview entry={selected} />}
+        </div>
       )}
     </article>
   );
+}
+
+function HistoryPreview({
+  entry,
+}: {
+  readonly entry: CreativeBriefAgentWorkspace['candidateHistory'][number];
+}) {
+  const setting = entry.candidate.content.creativeSetting;
+  return (
+    <article className="creative-history-preview">
+      <header>
+        <span>v{entry.revision}</span>
+        <div>
+          <h3>{setting?.workingTitle ?? entry.candidate.content.summary}</h3>
+          <p>{entry.instruction}</p>
+        </div>
+      </header>
+      {setting === undefined ? (
+        <p>{entry.candidate.content.rationale}</p>
+      ) : (
+        <>
+          <blockquote>{setting.logline}</blockquote>
+          <Definition label="作品概述" value={setting.storyOverview} />
+          <Definition label="时间与地点" value={setting.backgroundAndWorld.timeAndPlace} />
+          <Definition label="世界前提" value={setting.backgroundAndWorld.worldPremise} />
+          <Definition label="核心冲突" value={setting.storyEngine.centralConflict} />
+          <Definition label="主题" value={setting.thematicDesign.centralTheme} />
+          <Definition label="气质与风格" value={setting.creativeExpression.toneAndStyle} />
+        </>
+      )}
+    </article>
+  );
+}
+
+function ResearchTaskEmpty({
+  errorCode,
+  status,
+}: {
+  readonly errorCode: string | null;
+  readonly status: 'needs_attention' | 'queued' | 'running' | 'succeeded';
+}) {
+  if (status === 'queued') return <p className="creative-research-task-empty">等待后台执行…</p>;
+  if (status === 'running') return <p className="creative-research-task-empty">正在检索来源…</p>;
+  const message =
+    errorCode === 'RESEARCH_PRIVACY_BLOCKED'
+      ? '项目隐私策略阻止了外部查询。'
+      : errorCode === 'RESEARCH_NO_SOURCES'
+        ? '没有找到可用的搜索来源，未使用模型记忆替代。'
+        : '自动重试后仍未完成，请调整问题或稍后重试。';
+  return <p className="creative-research-task-empty is-attention">{message}</p>;
+}
+
+function researchMeta(workspace: CreativeBriefAgentWorkspace): string {
+  const dossier = workspace.researchDossier;
+  const planned = workspace.latestCandidate?.content.briefAnalysis?.researchQuestions.length ?? 0;
+  if (dossier === null) return planned === 0 ? '暂无任务' : '正在建立任务';
+  if (dossier.status === 'needs_attention') return '有问题需要处理';
+  if (dossier.status === 'succeeded') return `${dossier.totalTaskCount} 项已完成`;
+  return `${dossier.completedTaskCount}/${dossier.totalTaskCount} 后台调研`;
+}
+
+function researchStatusLabel(
+  status: 'needs_attention' | 'queued' | 'running' | 'succeeded',
+): string {
+  const labels = {
+    needs_attention: '调研需要处理',
+    queued: '调研已排队',
+    running: '正在后台调研',
+    succeeded: '调研已完成',
+  } as const;
+  return labels[status];
+}
+
+function researchStatusIcon(status: 'needs_attention' | 'queued' | 'running' | 'succeeded') {
+  if (status === 'needs_attention') return <AlertCircle aria-hidden="true" size={16} />;
+  if (status === 'succeeded') return <CheckCircle2 aria-hidden="true" size={16} />;
+  return <LoaderCircle aria-hidden="true" size={16} />;
+}
+
+function researchTaskLabel(status: 'needs_attention' | 'queued' | 'running' | 'succeeded'): string {
+  const labels = {
+    needs_attention: '需要处理',
+    queued: '等待中',
+    running: '调研中',
+    succeeded: '已完成',
+  } as const;
+  return labels[status];
+}
+
+function historyStatusLabel(status: 'adopted' | 'pending' | 'rejected'): string {
+  return { adopted: '已确认', pending: '候选', rejected: '已放弃' }[status];
 }
 
 function DocumentSection({

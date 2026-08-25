@@ -2,8 +2,10 @@ import path from 'node:path';
 
 import {
   creativeBriefAgentWorkspaceSchema,
+  creativeBriefAgentCandidateSchema,
   creativeBriefCandidateContentSchema,
   type CreativeBriefAgentWorkspace,
+  type CreativeBriefCandidateHistoryEntry,
   type CreativeBriefCandidateContent,
 } from '@narrativeos/contracts';
 import Database from 'better-sqlite3';
@@ -174,7 +176,7 @@ export class SqliteCreativeBriefAgentRepository {
           target_canon_scope_id AS targetCanonScopeId,
           base_classification_version_id AS baseClassificationVersionId,
           content_json AS contentJson, status, created_at AS createdAt
-        FROM narrative_creative_brief_candidates WHERE project_id = ?
+        FROM narrative_creative_brief_candidates WHERE project_id = ? AND status != 'rejected'
         ORDER BY created_at DESC, candidate_id DESC LIMIT 1`,
       )
       .get(this.projectId) as CandidateRow | undefined;
@@ -202,6 +204,44 @@ export class SqliteCreativeBriefAgentRepository {
             },
       messages,
     });
+  }
+
+  public getCandidateHistory(): readonly CreativeBriefCandidateHistoryEntry[] {
+    const rows = this.database
+      .prepare(
+        `WITH candidate_history AS (
+          SELECT candidate.candidate_id AS candidateId, candidate.run_id AS runId,
+            candidate.target_canon_scope_id AS targetCanonScopeId,
+            candidate.base_classification_version_id AS baseClassificationVersionId,
+            candidate.content_json AS contentJson, candidate.status,
+            candidate.created_at AS createdAt, message.content AS instruction,
+            ROW_NUMBER() OVER (
+              ORDER BY candidate.created_at ASC, candidate.candidate_id ASC
+            ) AS revision
+          FROM narrative_creative_brief_candidates candidate
+          JOIN narrative_creative_brief_messages message
+            ON message.run_id = candidate.run_id AND message.role = 'user'
+          WHERE candidate.project_id = ?
+        )
+        SELECT * FROM candidate_history ORDER BY revision DESC LIMIT 50`,
+      )
+      .all(this.projectId) as readonly (CandidateRow & {
+      readonly instruction: string;
+      readonly revision: number;
+    })[];
+    return rows.map((row) => ({
+      candidate: creativeBriefAgentCandidateSchema.parse({
+        baseClassificationVersionId: row.baseClassificationVersionId,
+        candidateId: row.candidateId,
+        content: creativeBriefCandidateContentSchema.parse(JSON.parse(row.contentJson) as unknown),
+        createdAt: row.createdAt,
+        runId: row.runId,
+        status: row.status,
+        targetCanonScopeId: row.targetCanonScopeId,
+      }),
+      instruction: row.instruction,
+      revision: row.revision,
+    }));
   }
 
   public getConversationHistory(): readonly MessageRow[] {

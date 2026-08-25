@@ -5,8 +5,8 @@ export type CreativeSettingSection = 'document' | 'history' | 'questions' | 'res
 export function creativeSettingSectionLabel(section: CreativeSettingSection): string {
   const labels: Readonly<Record<CreativeSettingSection, string>> = {
     document: '作品设定稿',
-    history: '修改记录',
-    questions: '待确认问题',
+    history: '版本历史',
+    questions: '创作决策',
     research: '调研依据',
   };
   return labels[section];

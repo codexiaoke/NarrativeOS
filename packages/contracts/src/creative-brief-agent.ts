@@ -146,11 +146,75 @@ export const creativeBriefMessageSchema = z
   })
   .strict();
 
+export const creativeResearchSourceSchema = z
+  .object({
+    contentHash: z.string().length(64),
+    excerpt: z.string().trim().min(1).max(1_500),
+    language: z.enum(['en', 'ja', 'ko', 'zh']),
+    providerId: z.literal('bing_web'),
+    retrievedAt: z.iso.datetime(),
+    sourceId: z.uuid(),
+    title: z.string().trim().min(1).max(300),
+    url: z.url().max(1_000),
+  })
+  .strict();
+
+export const creativeResearchTaskSchema = z
+  .object({
+    attemptCount: z.number().int().min(0).max(10),
+    completedAt: z.iso.datetime().nullable(),
+    createdAt: z.iso.datetime(),
+    errorCode: z.string().trim().min(1).max(80).nullable(),
+    purpose: z.string().trim().min(1).max(500),
+    question: z.string().trim().min(1).max(500),
+    sources: z.array(creativeResearchSourceSchema).max(5),
+    status: z.enum(['needs_attention', 'queued', 'running', 'succeeded']),
+    taskId: z.uuid(),
+  })
+  .strict();
+
+export const creativeResearchDossierSchema = z
+  .object({
+    candidateId: z.uuid(),
+    completedTaskCount: z.number().int().nonnegative(),
+    createdAt: z.iso.datetime(),
+    dossierId: z.uuid(),
+    providerId: z.literal('bing_web'),
+    status: z.enum(['needs_attention', 'queued', 'running', 'succeeded']),
+    tasks: z.array(creativeResearchTaskSchema).max(12),
+    totalTaskCount: z.number().int().nonnegative().max(12),
+  })
+  .strict();
+
+export const creativeBriefCandidateHistoryEntrySchema = z
+  .object({
+    candidate: creativeBriefAgentCandidateSchema,
+    instruction: z.string().trim().min(1).max(4_000),
+    revision: z.number().int().min(1),
+  })
+  .strict();
+
+export const creativeBriefDecisionSchema = z
+  .object({
+    decisionId: z.string().regex(/^decision:[a-f0-9]{64}$/),
+    introducedCandidateId: z.uuid(),
+    introducedRevision: z.number().int().min(1),
+    question: z.string().trim().min(1).max(500),
+    resolution: z.string().trim().min(1).max(4_000).nullable(),
+    resolvedCandidateId: z.uuid().nullable(),
+    resolvedRevision: z.number().int().min(1).nullable(),
+    status: z.enum(['pending', 'resolved']),
+  })
+  .strict();
+
 export const creativeBriefAgentWorkspaceSchema = z
   .object({
     activeRun: creativeBriefAgentRunSchema.nullable(),
+    candidateHistory: z.array(creativeBriefCandidateHistoryEntrySchema).max(50).default([]),
+    decisions: z.array(creativeBriefDecisionSchema).max(100).default([]),
     latestCandidate: creativeBriefAgentCandidateSchema.nullable(),
     messages: z.array(creativeBriefMessageSchema).max(100),
+    researchDossier: creativeResearchDossierSchema.nullable().default(null),
   })
   .strict();
 
@@ -243,8 +307,16 @@ export const narrativeRejectCreativeBriefAgentCandidateResponseSchema = response
 
 export type CreativeBriefCandidateContent = z.infer<typeof creativeBriefCandidateContentSchema>;
 export type CreativeBriefAnalysis = z.infer<typeof creativeBriefAnalysisSchema>;
+export type CreativeBriefResearchQuestion = z.infer<typeof creativeBriefResearchQuestionSchema>;
 export type CreativeSettingDocument = z.infer<typeof creativeSettingDocumentSchema>;
 export type CreativeBriefMessage = z.infer<typeof creativeBriefMessageSchema>;
+export type CreativeBriefCandidateHistoryEntry = z.infer<
+  typeof creativeBriefCandidateHistoryEntrySchema
+>;
+export type CreativeBriefDecision = z.infer<typeof creativeBriefDecisionSchema>;
+export type CreativeResearchDossier = z.infer<typeof creativeResearchDossierSchema>;
+export type CreativeResearchSource = z.infer<typeof creativeResearchSourceSchema>;
+export type CreativeResearchTask = z.infer<typeof creativeResearchTaskSchema>;
 export type CreativeBriefAgentWorkspace = z.infer<typeof creativeBriefAgentWorkspaceSchema>;
 export type NarrativeStartCreativeBriefAgentRunRequest = z.infer<
   typeof narrativeStartCreativeBriefAgentRunRequestSchema

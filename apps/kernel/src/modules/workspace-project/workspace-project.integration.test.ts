@@ -845,7 +845,7 @@ describe('Workspace/Project persistence', () => {
         migratedDatabase
           .prepare(
             `SELECT migration_id AS migrationId FROM schema_migrations
-            WHERE migration_id IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ORDER BY migration_id`,
+            WHERE migration_id IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ORDER BY migration_id`,
           )
           .all(
             '0021_project_continuous_dialogue',
@@ -859,6 +859,7 @@ describe('Workspace/Project persistence', () => {
             '0029_project_story_finalization',
             '0030_project_creative_brief_agent',
             '0031_project_creative_brief_conversation',
+            '0032_project_creative_brief_research',
           ),
       ).toEqual([
         { migrationId: '0021_project_continuous_dialogue' },
@@ -872,6 +873,7 @@ describe('Workspace/Project persistence', () => {
         { migrationId: '0029_project_story_finalization' },
         { migrationId: '0030_project_creative_brief_agent' },
         { migrationId: '0031_project_creative_brief_conversation' },
+        { migrationId: '0032_project_creative_brief_research' },
       ]);
       expect(
         migratedDatabase
@@ -890,6 +892,14 @@ describe('Workspace/Project persistence', () => {
           )
           .get(),
       ).toEqual({ name: 'narrative_creative_brief_messages' });
+      expect(
+        migratedDatabase
+          .prepare(
+            `SELECT name FROM sqlite_master
+            WHERE type = 'table' AND name = 'narrative_creative_research_dossiers'`,
+          )
+          .get(),
+      ).toEqual({ name: 'narrative_creative_research_dossiers' });
       expect(migratedDatabase.pragma('integrity_check')).toEqual([{ integrity_check: 'ok' }]);
       expect(migratedDatabase.pragma('foreign_key_check')).toEqual([]);
     } finally {

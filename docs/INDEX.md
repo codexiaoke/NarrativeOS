@@ -24,7 +24,7 @@
 | Electron Main/Preload | `electron-security.md`、`ipc-contracts.md`、`errors-and-observability.md` |
 | Production Kernel 或领域模块 | `system-overview.md`、`domain-map.md`、`modular-content-production-system.md`、`dependency-rules.md`、`domain-design.md`、`ipc-contracts.md`、`testing.md` |
 | SQLite、Artifact 或数据迁移 | `data-and-truth-model.md`、`database.md`、`testing.md` |
-| Prompt、Context、反复生成或 Agent | ADR-0007、ADR-0008、ADR-0011、ADR-0013、`narrative-design-and-memory.md`、`generative-iteration-and-review.md`、`process-model.md`、`electron-security.md`、`ipc-contracts.md` |
+| Prompt、Context、反复生成、自动调研或 Agent | ADR-0007、ADR-0008、ADR-0009、ADR-0011、ADR-0013、ADR-0019、ADR-0020、`narrative-design-and-memory.md`、`generative-iteration-and-review.md`、`process-model.md`、`electron-security.md`、`ipc-contracts.md` |
 | Story Graph、本体、原创或改编叙事 | ADR-0006、ADR-0010、ADR-0011、`narrative-design-and-memory.md`、`narrative-ontology-and-contracts.md`、`domain-map.md`、`data-and-truth-model.md`、`domain-design.md` |
 | 连续对白、打断/重叠、表演节拍、配音编译或口型交接 | ADR-0012、ADR-0013、ADR-0018、`continuous-dialogue-and-performance.md`、`media-production-and-delivery.md`、`storyboard-shot-continuity-and-workflows.md`、`modular-content-production-system.md` |
 | 项目题材、时代、场域或视觉分类 | ADR-0015、`creative-classification-system.md`、`narrative-ontology-and-contracts.md`、`modular-content-production-system.md`、`media-production-and-delivery.md` |
@@ -91,6 +91,8 @@ ADR 的状态是技术决策是否生效的唯一依据。普通规范如无单�
 - `docs/adr/0016-versioned-directing-knowledge-and-governed-learning.md`：版本化导演知识、分级规则、评估实验室和禁止在线自修改的学习治理。
 - `docs/adr/0017-domain-shot-contracts-continuity-and-capability-routed-workflows.md`：领域镜头合同、连续性账本、能力驱动工作流路由与安全导入。
 - `docs/adr/0018-script-owned-continuous-dialogue-and-derived-performance-plans.md`：剧本拥有连续对白语义，Production 编译精确表演执行计划，Execution 不重新设计剧情。
+- `docs/adr/0019-kernel-owned-guided-story-development-workflow.md`：Kernel 持有八阶段故事开发工作流、门禁、新鲜度与专用阶段 Agent。
+- `docs/adr/0020-durable-evidence-backed-creative-research.md`：作品设定候选后的耐久自动调研、固定 Provider、证据档案、创作决策与版本历史。
 
 ## 当前实现模块
 

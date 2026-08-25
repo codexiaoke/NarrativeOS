@@ -1,6 +1,8 @@
-import { app, session } from 'electron';
+import { app, session, shell } from 'electron';
 
 import type { Logger } from '@narrativeos/diagnostics';
+
+import { isAllowedExternalUrl } from './external-url-policy';
 
 export function installSecurityPolicies(logger: Logger): void {
   session.defaultSession.setPermissionCheckHandler(() => false);
@@ -11,6 +13,12 @@ export function installSecurityPolicies(logger: Logger): void {
 
   app.on('web-contents-created', (_event, webContents) => {
     webContents.setWindowOpenHandler(({ url }) => {
+      if (isAllowedExternalUrl(url)) {
+        void shell.openExternal(url).catch(() => {
+          logger.warn('desktop.external-url-open-failed', { urlOrigin: safeOrigin(url) });
+        });
+        return { action: 'deny' };
+      }
       logger.warn('desktop.window-open-denied', { urlOrigin: safeOrigin(url) });
       return { action: 'deny' };
     });

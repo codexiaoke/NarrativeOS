@@ -29,7 +29,9 @@ export function CreativeBriefAgentPanel({
   const messageEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!['prepared', 'running'].includes(workspace.activeRun?.status ?? '')) return;
+    const agentRunning = ['prepared', 'running'].includes(workspace.activeRun?.status ?? '');
+    const researchRunning = ['queued', 'running'].includes(workspace.researchDossier?.status ?? '');
+    if (!agentRunning && !researchRunning) return;
     const timer = window.setInterval(() => {
       void window.narrativeOS.narrative
         .getCreativeBriefAgentWorkspace(projectId)
@@ -37,7 +39,12 @@ export function CreativeBriefAgentPanel({
         .catch(() => setError('AI 状态刷新失败，请稍后重试。'));
     }, 1_000);
     return () => window.clearInterval(timer);
-  }, [onWorkspaceChange, projectId, workspace.activeRun?.status]);
+  }, [
+    onWorkspaceChange,
+    projectId,
+    workspace.activeRun?.status,
+    workspace.researchDossier?.status,
+  ]);
 
   useEffect(() => {
     if (typeof messageEndRef.current?.scrollIntoView === 'function') {
@@ -128,6 +135,23 @@ export function CreativeBriefAgentPanel({
         workspace.activeRun?.status === 'interrupted' ? (
           <p className="creative-brief-chat__notice">这次没有生成回复，请重新发送。</p>
         ) : null}
+        {workspace.researchDossier?.status === 'needs_attention' ? (
+          <article className="creative-brief-chat__message is-assistant">
+            <p>{researchAttentionMessage(workspace)}</p>
+          </article>
+        ) : null}
+        {workspace.researchDossier?.status === 'succeeded' ? (
+          <article className="creative-brief-chat__message is-assistant is-research-update">
+            <p>
+              后台调研已完成，共整理 {workspace.researchDossier.totalTaskCount} 项任务、
+              {workspace.researchDossier.tasks.reduce(
+                (count, task) => count + task.sources.length,
+                0,
+              )}{' '}
+              条真实来源。你可以在“调研依据”查看，也可以继续让我据此修改作品设定。
+            </p>
+          </article>
+        ) : null}
         {error === null && loadError === null ? null : (
           <p className="creative-brief-chat__error">{error ?? loadError}</p>
         )}
@@ -161,4 +185,18 @@ export function CreativeBriefAgentPanel({
       </form>
     </div>
   );
+}
+
+function researchAttentionMessage(workspace: CreativeBriefAgentWorkspace): string {
+  const tasks = workspace.researchDossier?.tasks.filter(
+    ({ status }) => status === 'needs_attention',
+  );
+  const first = tasks?.[0];
+  if (first?.errorCode === 'RESEARCH_PRIVACY_BLOCKED') {
+    return '后台调研未执行：当前项目隐私策略不允许把调研问题发送到外部来源。';
+  }
+  if (first?.errorCode === 'RESEARCH_NO_SOURCES') {
+    return `后台调研需要你留意：“${first.question}”没有找到可用的搜索来源。我没有用模型记忆替代证据。`;
+  }
+  return `后台调研遇到问题，${tasks?.length ?? 0} 项任务在自动重试后仍未完成。请到“调研依据”查看。`;
 }

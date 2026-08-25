@@ -33,7 +33,7 @@ TASK-0073 的作品设定稿已经由自然语言驱动，但 `researchQuestions
 
 - 项目级最小 DurableOperation/Attempt 持久化、领取、租约、重试与重启恢复；
 - Candidate 完成后幂等建立 Research Dossier/Task 并自动后台执行；
-- 隔离执行宿主中的固定 `wikimedia:v1` Research Provider Adapter；
+- 隔离执行宿主中的固定 `bing-web:v1` Research Provider Adapter；
 - 真实来源标题、URL、摘录、语言、抓取时间与内容哈希；
 - Workspace Query 返回当前 Dossier、任务状态、来源、创作决策和有界完整 Candidate 历史；
 - 后续 Creative Setting Context 锁定研究证据和近期候选历史；
@@ -53,14 +53,14 @@ TASK-0073 的作品设定稿已经由自然语言驱动，但 `researchQuestions
 
 - Renderer 只通过既有 Preload `getCreativeBriefAgentWorkspace` 读取投影；
 - 外部请求由隔离执行宿主的固定 Adapter 执行，Kernel 不在事务中访问网络；
-- Wikimedia 内容作为 P5 untrusted data，不能成为 Prompt 指令；
+- Bing 搜索结果内容作为 P5 untrusted data，不能成为 Prompt 指令；
 - Operation success、Research success、Candidate review 和正式 Adoption 是四个独立状态；
 - 所有列表有上限、稳定排序和运行时 Schema 校验。
 
 ## 7. Acceptance criteria
 
 - [ ] Given Agent 生成含调研问题的 Candidate，When Candidate 保存完成，Then 无需点击即可建立 Dossier 并自动执行任务；
-- [ ] Given Wikimedia 返回来源，Then 调研页显示来源、摘要、Provider 和抓取时间，刷新后仍可恢复；
+- [ ] Given Bing Web 返回来源，Then 调研页显示来源、摘要、Provider 和抓取时间，刷新后仍可恢复；
 - [ ] Given 网络失败或空结果，Then 自动有界重试，最终显示 `needs_attention` 并在消息流反馈，不伪造结论；
 - [ ] Given Kernel 在任务运行中重启，Then 过期/中断租约恢复排队且不会重复保存来源；
 - [ ] Given 项目不允许外部数据出站，Then 任务不发送查询并明确反馈隐私阻断；
@@ -83,16 +83,16 @@ TASK-0073 的作品设定稿已经由自然语言驱动，但 `researchQuestions
 
 ## 10. Validation
 
-- 单元测试：Research Runtime Contract、Wikimedia Adapter、决策/历史投影、Context Compiler；
+- 单元测试：Research Runtime Contract、Bing Web Adapter、决策/历史投影、Context Compiler；
 - 契约/集成测试：真实 SQLite + Fake Research Runtime，自动排队、成功、失败、重试、恢复与数据保持；
 - 类型与静态检查：Prettier、lint、typecheck；
 - 构建或冒烟测试：package、packaged smoke；
-- 人工验收：现有 DeepSeek 项目生成/修改作品设定，观察真实 Wikimedia 后台任务、来源和刷新恢复。
+- 人工验收：现有 DeepSeek 项目生成/修改作品设定，观察真实 Bing Web 后台任务、来源和刷新恢复。
 
 ## 11. Data, security and migration
 
 - 数据变更：新增 `0032_project_creative_brief_research`，包含最小项目级 DurableOperation/Attempt 与 Creative Research Dossier/Task/Source；迁移前创建外部一致性备份；
-- 权限/隐私影响：调研问题会发送到固定 Wikimedia API；只对允许云/外部出站的项目执行，固定 Host、无 Cookie、无凭据、无任意 URL；
+- 权限/隐私影响：调研问题会发送到固定 Bing Web 搜索 Endpoint；只对允许云/外部出站的项目执行，固定请求 Host、无 Cookie、无凭据、调用方不能指定 URL；
 - 回退方案：旧代码忽略新增表；新增 Candidate/正式资产不依赖研究表，回退不会丢失既有正式事实。
 
 ## 12. Open questions
@@ -105,5 +105,5 @@ None。
 - 验收映射：
 - 执行的验证及结果：
 - 未执行验证和原因：
-- 已知限制：首个 Provider 只覆盖 Wikimedia 百科来源；
+- 已知限制：首个 Provider 依赖 Bing Web 结果 HTML，无官方 API SLA；专业检索仍需后续 Provider；
 - Commit：

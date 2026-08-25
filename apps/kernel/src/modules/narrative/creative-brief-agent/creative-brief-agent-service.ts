@@ -6,6 +6,7 @@ import {
 } from '@narrativeos/contracts/internal';
 import {
   CORE_CREATIVE_VOCABULARY_RELEASE_ID,
+  creativeBriefAgentWorkspaceSchema,
   type CreativeBriefAgentWorkspace,
   type CreativeBriefCandidateContent,
   type DeliveryClassificationVersion,
@@ -22,6 +23,7 @@ import type { NarrativeService } from '../application/narrative-service';
 import type { ProjectScopeResolver } from '../application/ports';
 import { NarrativeError } from '../domain/narrative';
 import type { StoryWorkflowService } from '../workflow/story-workflow-service';
+import type { CreativeBriefResearchService } from '../creative-brief-research/creative-brief-research-service';
 import {
   CREATIVE_BRIEF_AGENT_PRESET_VERSION_ID,
   CREATIVE_BRIEF_CONTEXT_POLICY_VERSION_ID,
@@ -37,6 +39,7 @@ import {
   validateCreativeBriefCandidate,
 } from './creative-brief-output-contract';
 import { SqliteCreativeBriefAgentRepository } from './sqlite-creative-brief-agent-repository';
+import { projectCreativeBriefDecisions } from './creative-brief-workspace-projection';
 
 export class CreativeBriefAgentService {
   readonly #reconciledProjects = new Set<string>();
@@ -52,6 +55,7 @@ export class CreativeBriefAgentService {
         }>;
       };
       readonly projectScopes: ProjectScopeResolver;
+      readonly research: CreativeBriefResearchService;
       readonly runtime: AgentRuntimePort;
       readonly workflows: StoryWorkflowService;
     },
@@ -76,20 +80,22 @@ export class CreativeBriefAgentService {
         'Project privacy policy does not allow cloud Providers.',
       );
     }
-    const draftContext = await this.#withRepository(input.projectId, (repository) => {
-      const workspace = repository.getWorkspace();
-      return {
-        conversation: boundedConversation(workspace.messages),
-        previousCandidate: workspace.latestCandidate?.content ?? null,
-      };
-    });
+    const currentWorkspace = await this.getWorkspace(input.projectId);
+    const draftContext = {
+      candidateHistory: currentWorkspace.candidateHistory,
+      conversation: boundedConversation(currentWorkspace.messages),
+      previousCandidate: currentWorkspace.latestCandidate?.content ?? null,
+      researchDossier: currentWorkspace.researchDossier,
+    };
     const compilation = compileCreativeBriefContext({
       conversation: draftContext.conversation,
       deliveryClassification: project.deliveryClassification,
       instruction: input.instruction,
       mode: overview.mode,
       narrative: classification,
+      candidateHistory: draftContext.candidateHistory,
       previousCandidate: draftContext.previousCandidate,
+      researchDossier: draftContext.researchDossier,
     });
     const baseClassificationVersionId =
       compilation.targetScope.currentClassification?.narrativeClassificationVersionId ?? null;
@@ -107,7 +113,7 @@ export class CreativeBriefAgentService {
     const replay = await this.#withRepository(input.projectId, (repository) =>
       repository.replayStart(input.idempotencyKey, intentHash),
     );
-    if (replay !== undefined) return replay;
+    if (replay !== undefined) return this.getWorkspace(input.projectId);
     const ids = {
       compiledPromptId: randomUUID(),
       contextSnapshotId: randomUUID(),
@@ -115,7 +121,7 @@ export class CreativeBriefAgentService {
       userMessageId: randomUUID(),
     };
     const createdAt = new Date().toISOString();
-    const workspace = await this.#withRepository(input.projectId, (repository) => {
+    await this.#withRepository(input.projectId, (repository) => {
       repository.prepareRun({
         agentPresetVersionId: CREATIVE_BRIEF_AGENT_PRESET_VERSION_ID,
         baseClassificationVersionId,
@@ -152,7 +158,6 @@ export class CreativeBriefAgentService {
         userMessageId: ids.userMessageId,
         vocabularyReleaseId: classification.vocabularyRelease.vocabularyReleaseId,
       });
-      return repository.getWorkspace();
     });
     const task = this.#execute(input.projectId, ids.runId).finally(() => {
       this.#tasks.delete(ids.runId);
@@ -162,12 +167,36 @@ export class CreativeBriefAgentService {
       projectId: input.projectId,
       runId: ids.runId,
     });
-    return workspace;
+    return this.getWorkspace(input.projectId);
   }
 
   public async getWorkspace(projectId: string): Promise<CreativeBriefAgentWorkspace> {
     await this.#reconcile(projectId);
-    return this.#withRepository(projectId, (repository) => repository.getWorkspace());
+    const { history, workspace } = await this.#withRepository(projectId, (repository) => ({
+      history: repository.getCandidateHistory(),
+      workspace: repository.getWorkspace(),
+    }));
+    const latestCandidate = workspace.latestCandidate;
+    if (latestCandidate !== null) {
+      await this.options.research.ensureCandidate(
+        projectId,
+        latestCandidate.candidateId,
+        latestCandidate.content.briefAnalysis?.researchQuestions ?? [],
+      );
+    }
+    const researchDossier =
+      latestCandidate === null
+        ? null
+        : await this.options.research.getDossier(projectId, latestCandidate.candidateId);
+    if (researchDossier?.status === 'queued' || researchDossier?.status === 'running') {
+      this.options.research.kick(projectId);
+    }
+    return creativeBriefAgentWorkspaceSchema.parse({
+      ...workspace,
+      candidateHistory: history,
+      decisions: projectCreativeBriefDecisions(history),
+      researchDossier,
+    });
   }
 
   public async cancel(
@@ -291,6 +320,14 @@ export class CreativeBriefAgentService {
           runId,
         });
       });
+      await this.options.research
+        .ensureCandidate(projectId, candidateId, content.briefAnalysis?.researchQuestions ?? [])
+        .catch(() => {
+          this.options.logger.warn('narrative.creative-research-dossier-creation-failed', {
+            candidateId,
+            projectId,
+          });
+        });
     } catch (error) {
       const errorCode =
         error instanceof CreativeBriefExecutionError ? error.code : 'AGENT_RUN_FAILED';
@@ -368,8 +405,12 @@ function formatAssistantMessage(content: CreativeBriefCandidateContent): string 
     creativeSetting === undefined ? content.summary : `《${creativeSetting.workingTitle}》`,
     creativeSetting?.logline ?? content.rationale,
     '我已经根据这轮对话更新了中间的完整作品设定稿。你可以继续直接告诉我增加、修改或删除什么。',
-    researchCount === 0 ? null : `我整理了 ${researchCount} 个待调研问题，尚未执行外部检索。`,
-    questions.length === 0 ? null : `还有这些高影响决定需要你确认：\n${questions}`,
+    researchCount === 0
+      ? null
+      : `我整理了 ${researchCount} 个调研任务，正在后台自动查找真实来源。遇到证据不足或网络问题时我会反馈。`,
+    questions.length === 0
+      ? null
+      : `先确认一个会明显改变作品方向的问题：\n${content.openQuestions[0]}`,
   ]
     .filter((value): value is string => value !== null)
     .join('\n\n')

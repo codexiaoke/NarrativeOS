@@ -5,6 +5,7 @@ import { createConsoleLogger } from '@narrativeos/diagnostics';
 
 import { createKernelService, type KernelService } from './kernel-service';
 import { ParentAgentRuntimeClient } from './platform/agent-runtime/parent-agent-runtime-client';
+import { ParentResearchRuntimeClient } from './platform/research-runtime/parent-research-runtime-client';
 
 interface ParentPortMessageEvent {
   readonly data: unknown;
@@ -30,10 +31,11 @@ if (parentPort === undefined) {
 async function start(port: UtilityParentPort): Promise<void> {
   let service: KernelService;
   const agentRuntime = new ParentAgentRuntimeClient(port);
+  const researchRuntime = new ParentResearchRuntimeClient(port);
 
   try {
     const workspaceRoot = readWorkspaceRoot();
-    service = await createKernelService({ agentRuntime, logger, workspaceRoot });
+    service = await createKernelService({ agentRuntime, logger, researchRuntime, workspaceRoot });
   } catch {
     logger.error('kernel.startup-failed');
     process.exitCode = 1;
@@ -42,11 +44,13 @@ async function start(port: UtilityParentPort): Promise<void> {
 
   port.on('message', (event) => {
     if (agentRuntime.handleMessage(event.data)) return;
+    if (researchRuntime.handleMessage(event.data)) return;
     void handleMessage(service, port, event.data);
   });
   process.once('SIGTERM', () => {
     void service.close().finally(() => {
       agentRuntime.close();
+      researchRuntime.close();
       process.exit(0);
     });
   });

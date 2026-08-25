@@ -443,7 +443,14 @@ beforeEach(async () => {
 
 describe('NarrativeOS preload project bridge', () => {
   it('exposes only named Creative Brief Agent lifecycle capabilities', async () => {
-    const workspace = { activeRun: null, latestCandidate: null, messages: [] };
+    const workspace = {
+      activeRun: null,
+      candidateHistory: [],
+      decisions: [],
+      latestCandidate: null,
+      messages: [],
+      researchDossier: null,
+    };
     electron.invoke.mockImplementation(async (channel: string) => {
       if (channel === NARRATIVE_GET_CREATIVE_BRIEF_AGENT_WORKSPACE_CHANNEL)
         return successResponse('narrative.getCreativeBriefAgentWorkspace', workspace);
@@ -460,7 +467,7 @@ describe('NarrativeOS preload project bridge', () => {
 
     await expect(
       bridge.narrative.getCreativeBriefAgentWorkspace(project.projectId),
-    ).resolves.toEqual({ activeRun: null, latestCandidate: null, messages: [] });
+    ).resolves.toEqual(workspace);
     expect(electron.invoke).toHaveBeenCalledWith(
       NARRATIVE_GET_CREATIVE_BRIEF_AGENT_WORKSPACE_CHANNEL,
       { projectId: project.projectId },

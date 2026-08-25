@@ -176,6 +176,7 @@ export function dropStoryFinalizationSchema(database: Database.Database): void {
 }
 
 export function dropCreativeBriefAgentSchema(database: Database.Database): void {
+  dropCreativeBriefResearchSchema(database);
   const conversationPresent = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_creative_brief_messages'",
@@ -212,6 +213,30 @@ export function dropCreativeBriefAgentSchema(database: Database.Database): void 
     DELETE FROM schema_migrations
       WHERE migration_id = '0030_project_creative_brief_agent';
   `);
+}
+
+function dropCreativeBriefResearchSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_creative_research_dossiers'",
+    )
+    .get();
+  if (present !== undefined) {
+    database.exec(`
+      DROP TABLE narrative_creative_research_outbox;
+      DROP TABLE narrative_creative_research_audit_log;
+      DROP TABLE narrative_creative_research_sources;
+      DROP TABLE narrative_creative_research_tasks;
+      DROP TABLE narrative_creative_research_dossiers;
+      DROP TABLE durable_operation_attempts;
+      DROP TABLE durable_operations;
+    `);
+  }
+  database
+    .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0032_project_creative_brief_research'",
+    )
+    .run();
 }
 
 export function dropVisualBibleSchema(database: Database.Database): void {

@@ -30,6 +30,7 @@ import { PLOT_SCENE_STAGE_AGENT_MIGRATION_SQL } from './plot-scene-stage-agent-m
 import { STORY_FINALIZATION_MIGRATION_SQL } from './story-finalization-migration';
 import { CREATIVE_BRIEF_AGENT_MIGRATION_SQL } from './creative-brief-agent-migration';
 import { CREATIVE_BRIEF_CONVERSATION_MIGRATION_SQL } from './creative-brief-conversation-migration';
+import { CREATIVE_BRIEF_RESEARCH_MIGRATION_SQL } from './creative-brief-research-migration';
 
 interface SqlMigration {
   readonly id: string;
@@ -1276,6 +1277,10 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0031_project_creative_brief_conversation',
     sql: CREATIVE_BRIEF_CONVERSATION_MIGRATION_SQL,
   },
+  {
+    id: '0032_project_creative_brief_research',
+    sql: CREATIVE_BRIEF_RESEARCH_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -1320,6 +1325,7 @@ export const PROJECT_STORY_FINALIZATION_MIGRATION_ID = '0029_project_story_final
 export const PROJECT_CREATIVE_BRIEF_AGENT_MIGRATION_ID = '0030_project_creative_brief_agent';
 export const PROJECT_CREATIVE_BRIEF_CONVERSATION_MIGRATION_ID =
   '0031_project_creative_brief_conversation';
+export const PROJECT_CREATIVE_BRIEF_RESEARCH_MIGRATION_ID = '0032_project_creative_brief_research';
 
 export function migrateWorkspaceDatabase(database: Database.Database): void {
   applyMigrations(database, WORKSPACE_MIGRATIONS);

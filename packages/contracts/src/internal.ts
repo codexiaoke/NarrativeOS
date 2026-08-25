@@ -8,6 +8,7 @@ import {
 } from './artifact';
 import { kernelRequestSchema, kernelResponseSchema } from './kernel-protocol';
 export * from './agent-runtime';
+export * from './research-runtime';
 import { PROTOCOL_VERSION, protocolVersionSchema, requestIdSchema } from './protocol';
 
 export const trustedFileGrantSchema = z

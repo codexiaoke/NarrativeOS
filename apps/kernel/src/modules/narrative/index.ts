@@ -20,6 +20,8 @@ import { StoryPlotStageAgentService } from './plot-stage-agent/story-plot-stage-
 import { StoryWorkflowService } from './workflow/story-workflow-service';
 import { StoryFinalizationService } from './finalization/story-finalization-service';
 import { CreativeBriefAgentService } from './creative-brief-agent/creative-brief-agent-service';
+import { CreativeBriefResearchService } from './creative-brief-research/creative-brief-research-service';
+import type { ResearchRuntimePort } from '../../platform/research-runtime/research-runtime-port';
 
 export { NarrativeError } from './domain/narrative';
 
@@ -105,10 +107,24 @@ export function createCreativeBriefAgentService(options: {
     }>;
   };
   readonly projectScopes: ProjectScopeResolver;
+  readonly research: CreativeBriefResearchService;
   readonly runtime: AgentRuntimePort;
   readonly workflows: StoryWorkflowService;
 }): CreativeBriefAgentService {
   return new CreativeBriefAgentService(options);
+}
+
+export function createCreativeBriefResearchService(options: {
+  readonly logger: Logger;
+  readonly projectPolicy: {
+    openProject(projectId: string): Promise<{
+      readonly deliveryClassification: DeliveryClassificationVersion;
+    }>;
+  };
+  readonly projectScopes: ProjectScopeResolver;
+  readonly runtime: ResearchRuntimePort;
+}): CreativeBriefResearchService {
+  return new CreativeBriefResearchService(options);
 }
 
 export function createStoryStageAgentService(options: {
@@ -182,3 +198,4 @@ export type { StoryPlotStageAgentService } from './plot-stage-agent/story-plot-s
 export type { StoryWorkflowService } from './workflow/story-workflow-service';
 export type { StoryFinalizationService } from './finalization/story-finalization-service';
 export type { CreativeBriefAgentService } from './creative-brief-agent/creative-brief-agent-service';
+export type { CreativeBriefResearchService } from './creative-brief-research/creative-brief-research-service';

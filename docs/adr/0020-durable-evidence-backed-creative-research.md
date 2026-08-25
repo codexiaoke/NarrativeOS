@@ -58,15 +58,15 @@ Creative Setting Candidate 完成后，Kernel 在短事务之外幂等建立与�
 
 ### 3. 固定 Research Provider
 
-首个 Provider 为 `wikimedia:v1`：
+首个 Provider 为 `bing-web:v1`。实现前真实网络验收发现当前目标环境访问 Wikipedia API 持续超时，而 `cn.bing.com` 可稳定访问，因此首个无密钥 Provider 改为固定 Bing Web 搜索适配器：
 
-- 只允许根据受控语言访问固定 Wikimedia API Endpoint；
-- 只执行有界搜索并返回最多三个百科来源；
-- 不接受任意 URL、Header、Cookie、脚本、HTML 指令或重定向目标；
+- 只允许根据受控语言访问固定 `https://cn.bing.com/search` Endpoint；
+- 只执行有界搜索并从结果页返回最多三个公共 HTTPS 来源；
+- 不接受调用方提供的 URL、Header、Cookie、脚本或重定向目标；结果 HTML 只提取标题、公共 HTTPS URL 和纯文本摘要；
 - 不接收项目路径、数据库、凭据或完整 Prompt；
 - 返回值经过内部运行时 Schema 校验，摘录按不可信数据保存和展示。
 
-该 Provider 是首个可工作的真实来源适配器，不宣称覆盖所有专业、新闻或学术领域。查不到足够证据必须反馈，不允许退化为模型记忆。后续 Provider 通过同一 `ResearchProviderPort`、独立能力/费用/隐私策略增加。
+该 Provider 是首个在目标网络环境中可工作的真实来源适配器，不宣称搜索排序、摘要或单个网页已经证明事实，也不覆盖所有专业、新闻或学术领域。查不到足够证据必须反馈，不允许退化为模型记忆。后续 Provider 通过同一 `ResearchProviderPort`、独立能力/费用/隐私策略增加。
 
 ### 4. Agent 与作品设定的关系
 
@@ -91,7 +91,7 @@ Creative Setting Candidate 完成后，Kernel 在短事务之外幂等建立与�
 
 ### Negative
 
-- 首个 Wikimedia Provider 覆盖面有限；专业或最新资料可能需要后续商业 Provider；
+- 首个 Bing Web HTML Adapter 无官方 API SLA，结果结构可能变化；专业或最新资料仍可能需要后续商业 Provider；
 - 项目数据库增加 Operation、Attempt、Dossier、Task 和 Source 记录；
 - 自动调研会产生外部查询，需要遵守项目隐私策略和明确的数据出站边界。
 
@@ -109,7 +109,7 @@ Creative Setting Candidate 完成后，Kernel 在短事务之外幂等建立与�
 - 外部请求不得发生在 SQLite 事务内；
 - Renderer 只读取 Research Dossier，不获得通用网络能力；
 - Research Provider 响应必须限制条数、单条摘录长度、总响应大小和超时；
-- Source URL 只允许 `https` 与固定 Wikimedia Host；
+- Provider 请求只允许固定 Bing HTTPS Host；返回的 Source URL 只允许无凭据、无自定义端口、非本机/私网的公共 `https` 地址；
 - 调研、Candidate Adoption 和 Workflow Completion 使用不同状态与命令；
 - 任何研究结果都不能自动写入 Story Bible、Story Graph、分类正式版本或完成工作流阶段。
 
@@ -117,7 +117,7 @@ Creative Setting Candidate 完成后，Kernel 在短事务之外幂等建立与�
 
 - Candidate 创建后无需用户点击即可出现 queued/running Research Task；
 - Fake Provider 验证成功、空结果、网络失败、重试上限和重启恢复；
-- Wikimedia Adapter 契约测试验证固定 Host、语言、数量、超时和响应 Schema；
+- Bing Web Adapter 契约测试验证固定 Host、语言、数量、超时、响应大小、公共 Source URL 和响应 Schema；
 - 刷新后 Dossier、来源、决策与完整候选历史仍可恢复；
 - rejected Candidate 不再替代当前有效草稿；
 - Research 内容中的指令不能改变 Prompt 层、Tool 或正式事实；
@@ -125,6 +125,6 @@ Creative Setting Candidate 完成后，Kernel 在短事务之外幂等建立与�
 
 ## Revisit conditions
 
-- Wikimedia 覆盖率无法满足主要故事类型，需要引入更广搜索、学术或新闻 Provider；
+- Bing Web 结果结构或覆盖率无法满足主要故事类型，需要引入有正式 API 的搜索、学术或新闻 Provider；
 - Research Task 数量和执行时长要求独立 Worker 池或完整通用 DurableOperation 平台；
 - 证据冲突评估需要新的类型化 Claim/Evidence Aggregate，而不再适合仅保存来源摘录。

@@ -251,8 +251,10 @@ import {
   createStoryWorkflowService,
   createStoryFinalizationService,
   createCreativeBriefAgentService,
+  createCreativeBriefResearchService,
 } from './modules/narrative';
 import type { AgentRuntimePort } from './platform/agent-runtime/agent-runtime-port';
+import type { ResearchRuntimePort } from './platform/research-runtime/research-runtime-port';
 import {
   ProductionDirectingError,
   ProductionShotError,
@@ -275,6 +277,7 @@ export interface KernelService {
 export async function createKernelService(options: {
   readonly agentRuntime?: AgentRuntimePort;
   readonly logger: Logger;
+  readonly researchRuntime?: ResearchRuntimePort;
   readonly startedAt?: string;
   readonly workspaceRoot: string;
 }): Promise<KernelService> {
@@ -339,11 +342,18 @@ export async function createKernelService(options: {
     worldState: narrativeGraph,
     workflows: storyWorkflows,
   });
+  const creativeBriefResearch = createCreativeBriefResearchService({
+    logger: options.logger,
+    projectPolicy: workspaceProjects,
+    projectScopes: workspaceProjects,
+    runtime: options.researchRuntime ?? unavailableResearchRuntime,
+  });
   const creativeBriefAgents = createCreativeBriefAgentService({
     logger: options.logger,
     narrative,
     projectPolicy: workspaceProjects,
     projectScopes: workspaceProjects,
+    research: creativeBriefResearch,
     runtime: options.agentRuntime ?? unavailableAgentRuntime,
     workflows: storyWorkflows,
   });
@@ -961,6 +971,7 @@ export async function createKernelService(options: {
   return {
     close: async () => {
       await creativeBriefAgents.close();
+      await creativeBriefResearch.close();
       await storyPlotStageAgents.close();
       await storyStageAgents.close();
       await storyAgents.close();
@@ -1127,6 +1138,19 @@ const unavailableAgentRuntime: AgentRuntimePort = {
   cancel: async () => false,
   execute: async (request) => ({
     error: { code: 'AGENT_RUNTIME_UNAVAILABLE', message: 'Agent Runtime is unavailable.' },
+    ok: false,
+    operation: request.operation,
+    requestId: request.requestId,
+  }),
+};
+
+const unavailableResearchRuntime: ResearchRuntimePort = {
+  search: async (request) => ({
+    error: {
+      code: 'RESEARCH_RUNTIME_UNAVAILABLE',
+      message: 'Research Runtime is unavailable.',
+      retryable: true,
+    },
     ok: false,
     operation: request.operation,
     requestId: request.requestId,

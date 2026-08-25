@@ -26,7 +26,7 @@ describe('workflow catalog contracts', () => {
 
     expect(request).toMatchObject({
       operation: 'execution.importWorkflowCandidate',
-      protocolVersion: 25,
+      protocolVersion: 26,
       payload: {
         manifest: {
           apiWorkflowArtifact: { artifactId: id(4) },
