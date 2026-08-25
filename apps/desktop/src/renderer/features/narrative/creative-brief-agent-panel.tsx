@@ -1,11 +1,13 @@
 import { LoaderCircle, Send, Square } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 
+import type { CreativeBriefAgentWorkspace } from '@narrativeos/contracts';
+
 import {
-  DEEPSEEK_API_BASE_URL,
-  DEEPSEEK_CREDENTIAL_REF,
-  type CreativeBriefAgentWorkspace,
-} from '@narrativeos/contracts';
+  globalTextModelFailureMessage,
+  resolveGlobalTextModel,
+  useGlobalTextModel,
+} from './global-text-model';
 
 interface CreativeBriefAgentPanelProps {
   readonly cloudAllowed: boolean;
@@ -20,26 +22,11 @@ export function CreativeBriefAgentPanel({
   projectId,
   workspace,
 }: CreativeBriefAgentPanelProps) {
-  const [deepSeekConfigured, setDeepSeekConfigured] = useState(false);
+  const { configuration, loadError } = useGlobalTextModel();
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const messageEndRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    void window.narrativeOS.aiProviders
-      .getCatalog()
-      .then((catalog) => {
-        if (!cancelled) setDeepSeekConfigured(catalog.providers[0].configured);
-      })
-      .catch(() => {
-        if (!cancelled) setError('AI 配置暂时不可用，请到设置中检查。');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   useEffect(() => {
     if (!['prepared', 'running'].includes(workspace.activeRun?.status ?? '')) return;
@@ -62,37 +49,24 @@ export function CreativeBriefAgentPanel({
     event.preventDefault();
     const instruction = draft.trim();
     if (instruction.length === 0) return;
+    const resolution = resolveGlobalTextModel(configuration, cloudAllowed);
+    if (!resolution.ok) {
+      setError(resolution.message);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      const provider =
-        deepSeekConfigured && cloudAllowed
-          ? {
-              baseUrl: DEEPSEEK_API_BASE_URL,
-              credentialRef: DEEPSEEK_CREDENTIAL_REF,
-              dataOutboundApproved: true as const,
-              modelId: 'deepseek-chat',
-              providerId: 'deepseek' as const,
-            }
-          : {
-              baseUrl: 'http://127.0.0.1:11434/v1',
-              modelId: 'qwen2.5:14b',
-              providerId: 'loopback_openai' as const,
-            };
       const next = await window.narrativeOS.narrative.startCreativeBriefAgentRun({
         idempotencyKey: crypto.randomUUID(),
         instruction,
         projectId,
-        provider,
+        provider: resolution.provider,
       });
       setDraft('');
       onWorkspaceChange(next);
     } catch {
-      setError(
-        deepSeekConfigured && cloudAllowed
-          ? '消息发送失败，请检查项目云端权限或 DeepSeek 配置。'
-          : '消息发送失败，请在设置中配置 DeepSeek，或启动本机模型服务。',
-      );
+      setError(globalTextModelFailureMessage(configuration?.settings));
     } finally {
       setBusy(false);
     }
@@ -154,7 +128,9 @@ export function CreativeBriefAgentPanel({
         workspace.activeRun?.status === 'interrupted' ? (
           <p className="creative-brief-chat__notice">这次没有生成回复，请重新发送。</p>
         ) : null}
-        {error === null ? null : <p className="creative-brief-chat__error">{error}</p>}
+        {error === null && loadError === null ? null : (
+          <p className="creative-brief-chat__error">{error ?? loadError}</p>
+        )}
         <div ref={messageEndRef} />
       </div>
 

@@ -1,15 +1,19 @@
 import { Bot, Check, LoaderCircle, Square, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 
-import {
-  DEEPSEEK_API_BASE_URL,
-  DEEPSEEK_CREDENTIAL_REF,
-  type AiProviderCatalog,
-  type ExecutableStoryPlotStageId,
-  type StoryPlotStageAgentWorkspace,
+import type {
+  ExecutableStoryPlotStageId,
+  StoryPlotStageAgentWorkspace,
 } from '@narrativeos/contracts';
 
+import {
+  globalTextModelFailureMessage,
+  resolveGlobalTextModel,
+  useGlobalTextModel,
+} from './global-text-model';
+
 interface StoryPlotStageAgentPanelProps {
+  readonly cloudAllowed: boolean;
   readonly onAdopted: () => Promise<void>;
   readonly projectId: string;
   readonly stageId: ExecutableStoryPlotStageId;
@@ -31,6 +35,7 @@ const stageCopy = {
 } as const;
 
 export function StoryPlotStageAgentPanel({
+  cloudAllowed,
   onAdopted,
   projectId,
   stageId,
@@ -40,12 +45,7 @@ export function StoryPlotStageAgentPanel({
     latestCandidate: null,
     stageId,
   });
-  const [endpoint, setEndpoint] = useState('http://127.0.0.1:11434/v1');
-  const [localModelId, setLocalModelId] = useState('qwen2.5:14b');
-  const [deepSeekModelId, setDeepSeekModelId] = useState('deepseek-v4-flash');
-  const [providerId, setProviderId] = useState<'deepseek' | 'loopback_openai'>('loopback_openai');
-  const [providerCatalog, setProviderCatalog] = useState<AiProviderCatalog | null>(null);
-  const [dataOutboundApproved, setDataOutboundApproved] = useState(false);
+  const { configuration, loadError } = useGlobalTextModel();
   const [instruction, setInstruction] = useState<string>(stageCopy[stageId].instruction);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -66,23 +66,6 @@ export function StoryPlotStageAgentPanel({
   }, [refresh]);
 
   useEffect(() => {
-    let cancelled = false;
-    void window.narrativeOS.aiProviders
-      .getCatalog()
-      .then((catalog) => {
-        if (cancelled) return;
-        setProviderCatalog(catalog);
-        if (catalog.providers[0].configured) setProviderId('deepseek');
-      })
-      .catch(() => {
-        if (!cancelled) setError('无法读取 AI Provider 配置，将继续使用本机模型。');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
     if (!['prepared', 'running'].includes(workspace.activeRun?.status ?? '')) return;
     const timer = window.setInterval(() => {
       void refresh().catch(() => setError('阶段 Agent 状态刷新失败。'));
@@ -92,42 +75,26 @@ export function StoryPlotStageAgentPanel({
 
   async function start(event: FormEvent): Promise<void> {
     event.preventDefault();
-    if (
-      providerId === 'deepseek' &&
-      (!providerCatalog?.providers[0].configured || !dataOutboundApproved)
-    ) {
-      setError('请先配置 DeepSeek，并确认本次数据出站。');
+    const resolution = resolveGlobalTextModel(configuration, cloudAllowed);
+    if (!resolution.ok) {
+      setError(resolution.message);
       return;
     }
     ++requestSequence.current;
     setBusy(true);
     setError(null);
     try {
-      const provider =
-        providerId === 'deepseek'
-          ? {
-              baseUrl: DEEPSEEK_API_BASE_URL,
-              credentialRef: DEEPSEEK_CREDENTIAL_REF,
-              dataOutboundApproved: true as const,
-              modelId: deepSeekModelId,
-              providerId: 'deepseek' as const,
-            }
-          : { baseUrl: endpoint, modelId: localModelId, providerId: 'loopback_openai' as const };
       setWorkspace(
         await window.narrativeOS.narrative.startStoryPlotStageAgentRun({
           idempotencyKey: crypto.randomUUID(),
           instruction,
           projectId,
-          provider,
+          provider: resolution.provider,
           stageId,
         }),
       );
     } catch {
-      setError(
-        providerId === 'deepseek'
-          ? '启动失败。请检查 DeepSeek 凭据、项目隐私设置、模型 ID 和网络。'
-          : '启动失败。请确认本机模型服务、Endpoint 和 Model ID。',
-      );
+      setError(globalTextModelFailureMessage(configuration?.settings));
     } finally {
       setBusy(false);
     }
@@ -233,68 +200,6 @@ export function StoryPlotStageAgentPanel({
               value={instruction}
             />
           </label>
-          <label>
-            <span>AI Provider</span>
-            <select
-              disabled={running || busy}
-              onChange={(event) => {
-                setProviderId(event.target.value as 'deepseek' | 'loopback_openai');
-                setDataOutboundApproved(false);
-              }}
-              value={providerId}
-            >
-              <option value="loopback_openai">本机 OpenAI 兼容服务</option>
-              <option disabled={!providerCatalog?.providers[0].configured} value="deepseek">
-                DeepSeek 云端
-                {providerCatalog?.providers[0].configured ? '' : '（请先在设置中配置）'}
-              </option>
-            </select>
-          </label>
-          {providerId === 'loopback_openai' ? (
-            <>
-              <label>
-                <span>本机 Endpoint</span>
-                <input
-                  disabled={running || busy}
-                  onChange={(event) => setEndpoint(event.target.value)}
-                  required
-                  type="url"
-                  value={endpoint}
-                />
-              </label>
-              <label>
-                <span>Model ID</span>
-                <input
-                  disabled={running || busy}
-                  onChange={(event) => setLocalModelId(event.target.value)}
-                  required
-                  value={localModelId}
-                />
-              </label>
-            </>
-          ) : (
-            <>
-              <label>
-                <span>DeepSeek Model ID</span>
-                <input
-                  disabled={running || busy}
-                  onChange={(event) => setDeepSeekModelId(event.target.value)}
-                  required
-                  value={deepSeekModelId}
-                />
-              </label>
-              <label className="story-agent-panel__consent">
-                <input
-                  checked={dataOutboundApproved}
-                  disabled={running || busy}
-                  onChange={(event) => setDataOutboundApproved(event.target.checked)}
-                  required
-                  type="checkbox"
-                />
-                <span>我确认将当前阶段必要的锁定故事上下文发送到 DeepSeek 云端。</span>
-              </label>
-            </>
-          )}
           {running ? (
             <button
               className="story-agent-panel__cancel"
@@ -306,14 +211,7 @@ export function StoryPlotStageAgentPanel({
               停止运行
             </button>
           ) : (
-            <button
-              disabled={
-                busy ||
-                (providerId === 'deepseek' &&
-                  (!providerCatalog?.providers[0].configured || !dataOutboundApproved))
-              }
-              type="submit"
-            >
+            <button disabled={busy || configuration === null} type="submit">
               {busy ? (
                 <LoaderCircle className="story-agent-panel__spinner" size={14} />
               ) : (
@@ -324,6 +222,7 @@ export function StoryPlotStageAgentPanel({
           )}
         </form>
       )}
+      {loadError === null ? null : <p className="story-agent-panel__error">{loadError}</p>}
       {workspace.activeRun === null ? null : (
         <p className="story-agent-panel__status">
           Run · {statusLabel(workspace.activeRun.status)} · {workspace.activeRun.modelId}

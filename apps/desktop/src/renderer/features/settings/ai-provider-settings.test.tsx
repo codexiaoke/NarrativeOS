@@ -14,6 +14,37 @@ afterEach(() => {
 });
 
 describe('AiProviderSettings', () => {
+  it('saves the global default text model independently from the credential', async () => {
+    const setTextModelSettings = vi.fn().mockResolvedValue({
+      modelId: 'deepseek-chat',
+      providerId: 'deepseek',
+      revision: 2,
+      updatedAt: '2026-08-25T03:01:00.000Z',
+    });
+    installBridge({
+      deleteDeepSeekCredential: vi.fn(),
+      getCatalog: vi.fn().mockResolvedValue(configured),
+      saveDeepSeekCredential: vi.fn(),
+      setTextModelSettings,
+      testDeepSeekConnection: vi.fn(),
+    });
+    render(<AiProviderSettings />);
+
+    fireEvent.change(await screen.findByLabelText('运行方式'), {
+      target: { value: 'deepseek' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存默认模型' }));
+
+    await waitFor(() => expect(setTextModelSettings).toHaveBeenCalledOnce());
+    expect(setTextModelSettings).toHaveBeenCalledWith({
+      expectedRevision: 1,
+      idempotencyKey: expect.any(String),
+      selection: { modelId: 'deepseek-chat', providerId: 'deepseek' },
+    });
+    expect(screen.getByText('版本 2')).toBeTruthy();
+    expect(screen.getByText(/新的 Agent 对话将使用此配置/u)).toBeTruthy();
+  });
+
   it('saves a DeepSeek key one-way and clears the password field', async () => {
     const saveDeepSeekCredential = vi.fn().mockResolvedValue(configured);
     installBridge({
@@ -80,12 +111,26 @@ describe('AiProviderSettings', () => {
 function installBridge(aiProviders: {
   deleteDeepSeekCredential: ReturnType<typeof vi.fn>;
   getCatalog: ReturnType<typeof vi.fn>;
+  getTextModelSettings?: ReturnType<typeof vi.fn>;
   saveDeepSeekCredential: ReturnType<typeof vi.fn>;
+  setTextModelSettings?: ReturnType<typeof vi.fn>;
   testDeepSeekConnection: ReturnType<typeof vi.fn>;
 }): void {
   Object.defineProperty(window, 'narrativeOS', {
     configurable: true,
-    value: { aiProviders },
+    value: {
+      aiProviders: {
+        getTextModelSettings: vi.fn().mockResolvedValue({
+          baseUrl: 'http://127.0.0.1:11434/v1',
+          modelId: 'qwen2.5:14b',
+          providerId: 'loopback_openai',
+          revision: 1,
+          updatedAt: '2026-08-25T03:00:00.000Z',
+        }),
+        setTextModelSettings: vi.fn(),
+        ...aiProviders,
+      },
+    },
   });
 }
 

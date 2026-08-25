@@ -559,7 +559,7 @@ describe('App', () => {
       `/projects/${project.projectId}/story`,
     );
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
-    expect(await screen.findByRole('heading', { name: 'AI Provider' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'AI 模型' })).toBeTruthy();
     expect(screen.getByTestId('router-path').textContent).toBe('/settings');
 
     fireEvent.click(screen.getByRole('button', { name: '测试后退' }));
@@ -567,7 +567,7 @@ describe('App', () => {
       await screen.findByRole('heading', { name: '先写下这个故事最重要的一句话' }),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '测试前进' }));
-    expect(await screen.findByRole('heading', { name: 'AI Provider' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'AI 模型' })).toBeTruthy();
   });
 
   it('preserves the active workspace when switching projects', async () => {
@@ -590,7 +590,7 @@ describe('App', () => {
     const bridge = installBridge({ projects: [project] });
     renderApp('/settings');
 
-    expect(await screen.findByRole('heading', { name: 'AI Provider' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'AI 模型' })).toBeTruthy();
     expect(screen.getByTestId('router-path').textContent).toBe('/settings');
     expect(bridge.projects.open).not.toHaveBeenCalled();
   });
@@ -1279,7 +1279,16 @@ function installBridge(options: {
         },
       ],
     }),
+    getTextModelSettings: vi.fn().mockResolvedValue({
+      baseUrl: 'http://127.0.0.1:11434/v1',
+      modelId: 'qwen2.5:14b',
+      providerId: 'loopback_openai',
+      revision: 1,
+      updatedAt: '2026-08-25T03:00:00.000Z',
+    }),
     saveDeepSeekCredential: vi.fn(),
+    setTextModelSettings: vi.fn(),
+    testDeepSeekConnection: vi.fn(),
   };
   const production = {
     getVisualClassification: vi

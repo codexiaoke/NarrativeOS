@@ -1475,6 +1475,7 @@ function StoryAssistantContent({
   if (stage?.stageId === 'world_building' || stage?.stageId === 'storyline') {
     return (
       <StoryStageAgentPanel
+        cloudAllowed={cloudAllowed}
         key={stage.stageId}
         onAdopted={onAdopted}
         projectId={projectId}
@@ -1485,6 +1486,7 @@ function StoryAssistantContent({
   if (stage?.stageId === 'plot_structure' || stage?.stageId === 'scene_planning') {
     return (
       <StoryPlotStageAgentPanel
+        cloudAllowed={cloudAllowed}
         key={stage.stageId}
         onAdopted={onAdopted}
         projectId={projectId}
@@ -1505,7 +1507,14 @@ function StoryAssistantContent({
     );
   }
   if (stage?.stageId === 'story_core') {
-    return <StoryAgentPanel onAdopted={onAdopted} overview={overview} projectId={projectId} />;
+    return (
+      <StoryAgentPanel
+        cloudAllowed={cloudAllowed}
+        onAdopted={onAdopted}
+        overview={overview}
+        projectId={projectId}
+      />
+    );
   }
   return (
     <div className="story-assistant-state story-stage-agent-state">

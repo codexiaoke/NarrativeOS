@@ -5138,6 +5138,66 @@ dd {
   border-radius: var(--nos-radius-md);
 }
 
+.text-model-settings-form {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--nos-space-4) !important;
+}
+
+.text-model-settings-form > label {
+  display: grid;
+  gap: var(--nos-space-2);
+}
+
+.text-model-settings-form input,
+.text-model-settings-form select {
+  width: 100%;
+  height: 40px;
+  padding: 0 var(--nos-space-3);
+  border: 1px solid var(--nos-sys-color-border-default);
+  outline: none;
+  color: var(--nos-sys-color-text-primary);
+  background: var(--nos-sys-color-background-canvas);
+  border-radius: var(--nos-radius-md);
+}
+
+.text-model-settings-form input:focus,
+.text-model-settings-form select:focus {
+  border-color: var(--nos-sys-color-border-focus);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--nos-sys-color-text-accent) 16%, transparent);
+}
+
+.text-model-settings-form small {
+  color: var(--nos-sys-color-text-muted);
+  font-size: var(--nos-font-size-10);
+  font-weight: var(--nos-font-weight-regular);
+  line-height: 1.5;
+}
+
+.text-model-settings-form .provider-settings-card__security-note,
+.text-model-settings-form .provider-settings-card__error,
+.text-model-settings-form__save {
+  grid-column: 1 / -1;
+}
+
+.text-model-settings-form__save {
+  display: inline-flex;
+  width: fit-content;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  gap: var(--nos-space-2);
+  padding: 0 var(--nos-space-4);
+  color: var(--nos-sys-color-action-primary-text);
+  background: var(--nos-sys-color-action-primary);
+  border-radius: var(--nos-radius-md);
+  cursor: pointer;
+}
+
+.text-model-settings-form__save:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .provider-settings-card__credential-row button {
   height: 38px;
   padding: 0 var(--nos-space-4);
@@ -5178,6 +5238,8 @@ dd {
 }
 
 .provider-settings-card footer {
+  display: flex;
+  gap: var(--nos-space-4);
   padding-top: var(--nos-space-3);
   border-top: 1px solid var(--nos-sys-color-border-subtle);
 }
@@ -5188,6 +5250,16 @@ dd {
   background: transparent;
   font-size: var(--nos-font-size-10);
   cursor: pointer;
+}
+
+.provider-settings-card footer button:first-child {
+  color: var(--nos-sys-color-text-secondary);
+}
+
+@media (max-width: 760px) {
+  .text-model-settings-form {
+    grid-template-columns: 1fr;
+  }
 }
 
 .story-agent-panel textarea {

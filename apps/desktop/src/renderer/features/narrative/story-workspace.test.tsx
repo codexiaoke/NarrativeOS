@@ -609,7 +609,9 @@ describe('StoryWorkspace', () => {
     });
     render(<StoryWorkspace projectId={projectId} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: /生成故事核心候选/u }));
+    const generate = await screen.findByRole('button', { name: /生成故事核心候选/u });
+    await waitFor(() => expect((generate as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(generate);
     expect(await screen.findByText('逆风归航')).toBeTruthy();
     expect(bridge.startStoryAgentRun).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -642,33 +644,19 @@ describe('StoryWorkspace', () => {
     expect(bridge.adoptStoryAgentCandidate).not.toHaveBeenCalled();
   });
 
-  it('requires per-run consent before sending story context to DeepSeek', async () => {
+  it('uses global DeepSeek settings and refuses a local-only project before execution', async () => {
     vi.stubGlobal('crypto', { randomUUID: () => id(98) });
     const bridge = installBridge(overview, true);
     bridge.startStoryAgentRun.mockResolvedValue({ activeRun: null, latestCandidate: null });
     render(<StoryWorkspace projectId={projectId} />);
 
-    const provider = (await screen.findByLabelText('AI Provider')) as HTMLSelectElement;
-    await waitFor(() => expect(provider.value).toBe('deepseek'));
-    const generate = screen.getByRole('button', { name: /生成故事核心候选/u });
-    expect((generate as HTMLButtonElement).disabled).toBe(true);
-
-    fireEvent.click(screen.getByRole('checkbox', { name: /我确认将当前锁定的故事目标/u }));
+    const generate = await screen.findByRole('button', { name: /生成故事核心候选/u });
+    await waitFor(() => expect((generate as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(generate);
 
-    await waitFor(() => expect(bridge.startStoryAgentRun).toHaveBeenCalledOnce());
-    expect(bridge.startStoryAgentRun).toHaveBeenCalledWith({
-      idempotencyKey: id(98),
-      instruction: '强化故事核心冲突，并保留当前已确认的世界事实。',
-      projectId,
-      provider: {
-        baseUrl: 'https://api.deepseek.com',
-        credentialRef: 'nos.credential.ai-provider.deepseek.default',
-        dataOutboundApproved: true,
-        modelId: 'deepseek-v4-flash',
-        providerId: 'deepseek',
-      },
-    });
+    expect(await screen.findByText(/当前项目为仅限本地，不能使用全局 DeepSeek/u)).toBeTruthy();
+    expect(bridge.startStoryAgentRun).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('AI Provider')).toBeNull();
   });
 
   it('runs and adopts a world-building candidate inside the active workflow step', async () => {
@@ -727,7 +715,9 @@ describe('StoryWorkspace', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /人物与世界/u }));
     expect(await screen.findByText('World Architect')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '生成人物与世界候选' }));
+    const generateWorld = screen.getByRole('button', { name: '生成人物与世界候选' });
+    await waitFor(() => expect((generateWorld as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(generateWorld);
     expect(await screen.findByText('主要角色候选')).toBeTruthy();
     expect(bridge.startStoryStageAgentRun).toHaveBeenCalledWith(
       expect.objectContaining({ projectId, stageId: 'world_building' }),
@@ -791,7 +781,9 @@ describe('StoryWorkspace', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /剧情结构/u }));
     expect(await screen.findByText('Plot Architect')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '生成剧情结构候选' }));
+    const generatePlot = screen.getByRole('button', { name: '生成剧情结构候选' });
+    await waitFor(() => expect((generatePlot as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(generatePlot);
     expect(await screen.findByText('灯塔故事剧情结构候选')).toBeTruthy();
     expect(bridge.startStoryPlotStageAgentRun).toHaveBeenCalledWith(
       expect.objectContaining({ projectId, stageId: 'plot_structure' }),
@@ -945,11 +937,27 @@ function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfig
       },
     ],
   });
+  const getTextModelSettings = vi.fn().mockResolvedValue(
+    deepSeekConfigured
+      ? {
+          modelId: 'deepseek-chat',
+          providerId: 'deepseek',
+          revision: 2,
+          updatedAt: '2026-08-25T03:01:00.000Z',
+        }
+      : {
+          baseUrl: 'http://127.0.0.1:11434/v1',
+          modelId: 'qwen2.5:14b',
+          providerId: 'loopback_openai',
+          revision: 1,
+          updatedAt: '2026-08-25T03:00:00.000Z',
+        },
+  );
 
   Object.defineProperty(window, 'narrativeOS', {
     configurable: true,
     value: {
-      aiProviders: { getCatalog: getAiProviderCatalog },
+      aiProviders: { getCatalog: getAiProviderCatalog, getTextModelSettings },
       creativeClassification: { getSnapshot: getClassificationSnapshot },
       narrative: {
         getOverview,
