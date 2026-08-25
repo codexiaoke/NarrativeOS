@@ -447,6 +447,10 @@ describe('StoryWorkspace', () => {
       },
     };
     bridge.getCreativeBriefAgentWorkspace.mockResolvedValue(candidateWorkspace);
+    bridge.rejectCreativeBriefAgentCandidate.mockResolvedValue({
+      ...candidateWorkspace,
+      latestCandidate: { ...candidateWorkspace.latestCandidate, status: 'rejected' as const },
+    });
     render(<StoryWorkspace projectId={projectId} />);
 
     expect(await screen.findByText('都市爱情悬疑候选')).toBeTruthy();
@@ -461,6 +465,10 @@ describe('StoryWorkspace', () => {
     expect(within(assistant).queryByText('都市爱情悬疑候选')).toBeNull();
     expect(screen.getByRole('button', { name: '采用并创建正式版本' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '拒绝候选' })).toBeTruthy();
+    expect(within(assistant).getByText(/等待评审/u)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '拒绝候选' }));
+    expect(await within(assistant).findByText(/候选已拒绝/u)).toBeTruthy();
   });
 
   it('keeps the complete shell visible and initializes a new story baseline', async () => {

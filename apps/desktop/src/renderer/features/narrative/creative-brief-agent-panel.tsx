@@ -244,12 +244,18 @@ export function CreativeBriefAgentPanel({
       )}
       {workspace.activeRun === null ? null : (
         <p className="story-agent-panel__status">
-          Run · {statusLabel(workspace.activeRun.status)} · {workspace.activeRun.modelId}
+          Run · {workspaceStatusLabel(workspace)} · {workspace.activeRun.modelId}
         </p>
       )}
       {error === null ? null : <p className="story-agent-panel__error">{error}</p>}
     </div>
   );
+}
+
+function workspaceStatusLabel(workspace: CreativeBriefAgentWorkspace): string {
+  if (workspace.latestCandidate?.status === 'adopted') return '候选已采用';
+  if (workspace.latestCandidate?.status === 'rejected') return '候选已拒绝';
+  return statusLabel(workspace.activeRun?.status ?? 'interrupted');
 }
 
 function statusLabel(
