@@ -30,6 +30,24 @@ describe('Renderer style foundations', () => {
     expect(tokens).not.toMatch(/--nos-font-family-sans:[^;]*Inter/u);
   });
 
+  it('defines and applies shared desktop typography roles', () => {
+    for (const role of ['title-lg', 'title', 'subtitle', 'body', 'label', 'caption', 'micro']) {
+      expect(tokens).toContain(`--nos-font-ui-${role}:`);
+    }
+
+    const bodyRule = styles.match(/body\s*\{([^}]*)\}/u)?.[1] ?? '';
+    expect(bodyRule).toContain('font: var(--nos-font-ui-body)');
+    expect(bodyRule).toContain('-webkit-font-smoothing: antialiased');
+    expect(styles).toMatch(
+      /h1,[\s\S]*strong,[\s\S]*b\s*\{\s*font-weight: var\(--nos-font-weight-medium\);/u,
+    );
+  });
+
+  it('does not bypass typography tokens with raw sizes or weights', () => {
+    expect(styles).not.toMatch(/font-size:\s*\d/u);
+    expect(styles).not.toMatch(/font-weight:\s*\d/u);
+  });
+
   it('keeps the creative setting document flat on the main canvas', () => {
     const rule = styles.match(/\.creative-setting-document\s*\{([^}]*)\}/u)?.[1] ?? '';
 

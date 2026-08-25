@@ -73,8 +73,10 @@ transition: background var(--nos-duration-fast) var(--nos-ease-standard);
 
 ## 5. 密度与形状
 
-- 正文与界面标题默认使用 `system-ui` 系统原生无衬线字体栈，不在系统字体之前加载或指定独立 Web Font；
+- 正文与界面标题默认使用以 `-apple-system`、`BlinkMacSystemFont`、`Segoe UI` 和中文系统字体组成的原生无衬线字体栈，不加载或指定独立 Web Font；
 - 工作台标题以 `medium` 或 `semibold` 为主，只有品牌展示和确有必要的强强调才使用 `bold`；
+- 桌面界面优先使用 `font-ui-title-lg`、`font-ui-title`、`font-ui-subtitle`、`font-ui-body`、`font-ui-label`、`font-ui-caption` 和 `font-ui-micro` 角色，不在业务样式中直接写字号或数值字重；
+- Renderer 的未指定正文使用 `font-ui-body`，标题和 `strong` 的默认字重为 `medium`，具体组件只在确有层级差异时覆盖；
 - 桌面工作台优先使用 4px 倍数的紧凑尺度；
 - 常规操作控件高度为 `control-height-md`，工具栏密集操作可使用 `control-height-sm`；
 - 卡片默认使用 `radius-lg`，按钮与输入使用 `radius-sm` 或 `radius-md`；
