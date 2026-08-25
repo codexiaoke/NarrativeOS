@@ -494,6 +494,7 @@ describe('StoryWorkspace', () => {
 
     expect(await screen.findByText('都市爱情悬疑候选')).toBeTruthy();
     const outline = screen.getByRole('complementary', { name: '故事内容导航' });
+    expect(within(outline).queryByLabelText('当前阶段门禁')).toBeNull();
     for (const chapter of ['创作模式', '正典边界', '故事分类', '本体约束']) {
       expect(within(outline).getByText(chapter)).toBeTruthy();
     }

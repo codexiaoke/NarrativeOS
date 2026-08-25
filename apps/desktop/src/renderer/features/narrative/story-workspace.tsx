@@ -404,7 +404,6 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
             </label>
           )}
           <div className="story-outline-scroll">
-            <StoryStageRequirements stage={selectedWorkflowStage} />
             <StoryOutlineContent
               briefSection={briefSection}
               entities={filteredEntities}
@@ -518,36 +517,6 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
             (currentPlot === null ? '剧情计划未建立' : `剧情计划 v${currentPlot.version}`)}
         </span>
       </footer>
-    </section>
-  );
-}
-
-function StoryStageRequirements({
-  stage,
-}: {
-  readonly stage: StoryDevelopmentWorkflow['stages'][number] | null;
-}) {
-  if (stage === null) return null;
-  return (
-    <section className="story-stage-requirements" aria-label="当前阶段门禁">
-      <header>
-        <span className={`is-${stage.readiness}`}>{readinessLabel(stage.readiness)}</span>
-        {stage.staleReason === null ? null : <small>{stage.staleReason}</small>}
-      </header>
-      {stage.requirements.map((requirement) => (
-        <div
-          className={requirement.satisfied ? 'is-satisfied' : undefined}
-          key={requirement.requirementId}
-        >
-          <span>{requirement.satisfied ? <Check size={12} /> : '·'}</span>
-          <span>
-            <strong>{requirement.label}</strong>
-            <small>
-              {requirement.kind === 'hard' ? '必要' : '建议'} · {requirement.message}
-            </small>
-          </span>
-        </div>
-      ))}
     </section>
   );
 }
