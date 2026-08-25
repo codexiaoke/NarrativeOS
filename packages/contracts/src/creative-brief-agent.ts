@@ -38,8 +38,28 @@ export const NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL =
 export const NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL =
   'narrativeos:narrative:reject-creative-brief-agent-candidate' as const;
 
+export const creativeBriefResearchQuestionSchema = z
+  .object({
+    purpose: z.string().trim().min(1).max(500),
+    question: z.string().trim().min(1).max(500),
+  })
+  .strict();
+
+export const creativeBriefAnalysisSchema = z
+  .object({
+    audienceDescription: z.string().trim().min(1).max(500).nullable(),
+    avoid: z.array(z.string().trim().min(1).max(300)).max(12),
+    creativePriorities: z.array(z.string().trim().min(1).max(300)).max(8),
+    desiredExperience: z.string().trim().min(1).max(1_200),
+    mustKeep: z.array(z.string().trim().min(1).max(300)).max(12),
+    productionConstraints: z.array(z.string().trim().min(1).max(300)).max(12),
+    researchQuestions: z.array(creativeBriefResearchQuestionSchema).max(12),
+  })
+  .strict();
+
 export const creativeBriefCandidateContentSchema = z
   .object({
+    briefAnalysis: creativeBriefAnalysisSchema.optional(),
     openQuestions: z.array(z.string().trim().min(1).max(500)).max(8),
     rationale: z.string().trim().min(1).max(2_000),
     selection: narrativeClassificationSelectionSchema,
@@ -184,6 +204,7 @@ export const narrativeRejectCreativeBriefAgentCandidateResponseSchema = response
 );
 
 export type CreativeBriefCandidateContent = z.infer<typeof creativeBriefCandidateContentSchema>;
+export type CreativeBriefAnalysis = z.infer<typeof creativeBriefAnalysisSchema>;
 export type CreativeBriefMessage = z.infer<typeof creativeBriefMessageSchema>;
 export type CreativeBriefAgentWorkspace = z.infer<typeof creativeBriefAgentWorkspaceSchema>;
 export type NarrativeStartCreativeBriefAgentRunRequest = z.infer<

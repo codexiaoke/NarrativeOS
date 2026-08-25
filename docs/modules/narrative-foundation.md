@@ -6,7 +6,7 @@
 
 当前 Protocol v18 的 Structured Script 已实现 ActionBlock、连续发声单元 DialogueLine、DialogueInteraction 与 ScriptPerformanceBeat。DialogueLine 保存 continuation 和受控 presentation intent，旧 `isVoiceOver` 只作为严格兼容投影；Action、Dialogue 与 PerformanceBeat 共享 Beat 内 element order。普通轮流接话仍只由顺序表达，只有 overlap、same-start、interruption 和 chorus 等非默认关系才创建 Interaction。DialogueFlowSnapshot 是从明确 ScriptRelease 锁定版本确定性重建的只读投影，没有独立写入口或 current。
 
-当前 Protocol v24 的各阶段 Agent 共用隔离的 Pi Agent Core 执行边界。Kernel 按 P0–P6 编译并保存不可变 Prompt 与 ContextSnapshot；Brief Analyst 锁定 Delivery 摘要、Source/Target Canon、当前 Target 分类、发布词汇和有界历史 Q&A，其他阶段继续锁定所需 StoryBaseline、Ontology、Branch、RealityFrame、Story Graph 和 PlotPlan 摘要。故事工作台在每次新 Run 启动前解析 Workspace 全局默认文本模型，本机 loopback OpenAI-compatible Provider 与受项目隐私策略约束的固定 DeepSeek Provider 都只能提交当前阶段的结构化候选；已启动 Run 保存实际 Provider 快照，不受后续全局设置变更影响。模型结果经 Kernel 再校验后仍不是正式事实；只有用户显式采用才调用拥有模块的正式 Command。
+当前 Protocol v25 的各阶段 Agent 共用隔离的 Pi Agent Core 执行边界。Kernel 按 P0–P6 编译并保存不可变 Prompt 与 ContextSnapshot；Brief Analyst 锁定 Delivery 摘要、Source/Target Canon、当前 Target 分类、发布词汇和有界历史 Q&A，并输出核心体验、受众、创作优先级、保留项、排除项、生产约束、待调研问题和分类候选。待调研问题只是计划，不代表已经浏览、验证来源或建立 Research Dossier；其他阶段继续锁定所需 StoryBaseline、Ontology、Branch、RealityFrame、Story Graph 和 PlotPlan 摘要。故事工作台在每次新 Run 启动前解析 Workspace 全局默认文本模型，本机 loopback OpenAI-compatible Provider 与受项目隐私策略约束的固定 DeepSeek Provider 都只能提交当前阶段的结构化候选；已启动 Run 保存实际 Provider 快照，不受后续全局设置变更影响。模型结果经 Kernel 再校验后仍不是正式事实；只有用户显式采用才调用拥有模块的正式 Command。
 
 ## 1. 当前职责
 
@@ -32,7 +32,7 @@
 - Structured Script 校验父子关系、连续顺序、说话者、Event/Proposition 坐标和披露授权；部分草稿只产生稳定诊断，不把文本、对白或 Contract requirement 写入 Story Truth、认知或披露；
 - 把诊断为零且锁定当前 Plot/Story/分类/Ontology 的 StructuredScriptVersion 发布为不可变 `ScriptRelease` v2，保存所有基础结构成员版本、PerformanceBeat/Interaction 版本、DialogueFlow hash/rule version、六类明确上游依赖、粒度 ChangeSet 和 Delivery Brief replacement ImpactAssessment；
 - 编译版本化 Story Architect Preset、Skill/Policy 与 P0–P6 Prompt，锁定 Target Canon、StoryBaseline、Ontology 和有界图谱/剧情上下文，并保存内容哈希；
-- 编译 Brief Analyst Preset、Context 与 Output Contract，只提出当前 Target Canon 的 Narrative Classification Candidate；采用复用正式分类 Command，不能覆盖 Source Canon 或写 Story Graph；
+- 编译 Brief Analyst Preset、Context 与 Output Contract，形成可复核的创作简报分析和当前 Target Canon 的 Narrative Classification Candidate；创作设定工作台把原始用户描述、真实交付事实、调研计划、待确认问题、分类差异和事实边界分开展示；采用复用正式分类 Command，不能覆盖 Source Canon 或写 Story Graph；
 - 异步运行隔离 Pi Agent Core，持久化 AgentRun、Attempt、ContextSnapshot、CompiledPrompt 与 StoryCoreCandidate，支持轮询、取消、拒绝和重启中断恢复；
 - AgentRun 保存稳定 Provider ID、Model ID、CredentialRef 和逐次数据出站确认；Main Credential Broker 只对匹配固定 DeepSeek Policy 的单次执行解析凭据，项目数据库不保存密钥；
 - 采用故事核心候选时执行当前 StoryBaseline 乐观并发检查，创建新的 StoryDesignVersion、StoryBaseline、Adoption、Audit 与 Outbox，并复制未改变的 Graph/Cognition baseline membership；

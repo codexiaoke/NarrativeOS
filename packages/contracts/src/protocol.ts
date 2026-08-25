@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const PROTOCOL_VERSION = 24 as const;
+export const PROTOCOL_VERSION = 25 as const;
 
 export const protocolVersionSchema = z.literal(PROTOCOL_VERSION);
 export const requestIdSchema = z.uuid();

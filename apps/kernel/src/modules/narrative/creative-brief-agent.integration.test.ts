@@ -87,7 +87,23 @@ describe('Creative Brief Agent lifecycle', () => {
     ]);
     await vi.waitFor(() => expect(runtime.ready).toBe(true));
     expect(runtime.request?.payload.outputTool.name).toBe('submit_creative_brief_candidate');
+    expect(runtime.request?.payload.outputTool.parameters.required).toContain('briefAnalysis');
+    expect(runtime.request?.payload.systemPrompt).toContain('Research questions are a plan');
     runtime.complete({
+      briefAnalysis: {
+        audienceDescription: '偏好克制悬疑与科技伦理主题的成年观众',
+        avoid: ['把技术设定解释成超自然能力'],
+        creativePriorities: ['人物选择', '设定可信度'],
+        desiredExperience: '让观众持续怀疑记忆的真实性，并感到克制的压迫感。',
+        mustKeep: ['城市档案员主角', '公司系统性改写记忆'],
+        productionConstraints: ['以城市室内场景为主'],
+        researchQuestions: [
+          {
+            purpose: '为档案修改的权限和追踪机制建立可信参照。',
+            question: '现实档案系统如何记录内容修改和访问权限？',
+          },
+        ],
+      },
       openQuestions: ['科技改写记忆的规则是否需要在故事核心阶段明确？'],
       rationale: '用户明确指定近未来、都市、写实悬疑和压抑克制。',
       selection: {
@@ -132,6 +148,10 @@ describe('Creative Brief Agent lifecycle', () => {
     });
     expect(workspace.result.messages[1]?.content).toContain('我还想确认');
     expect(workspace.result.messages[1]?.content).toContain('放在中间画布');
+    expect(workspace.result.messages[1]?.content).toContain('1 个待调研问题');
+    expect(workspace.result.latestCandidate.content.briefAnalysis?.desiredExperience).toContain(
+      '怀疑记忆',
+    );
 
     const followUp = await service.handle(
       createNarrativeStartCreativeBriefAgentRunRequest(randomUUID(), {

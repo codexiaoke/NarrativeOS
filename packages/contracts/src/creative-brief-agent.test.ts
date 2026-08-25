@@ -10,6 +10,20 @@ describe('Creative Brief Agent contracts', () => {
   it('accepts a structured target classification proposal', () => {
     expect(
       creativeBriefCandidateContentSchema.parse({
+        briefAnalysis: {
+          audienceDescription: '偏好心理悬疑与克制表达的成年观众',
+          avoid: ['用超自然能力解释科技设定'],
+          creativePriorities: ['人物选择', '悬疑可信度'],
+          desiredExperience: '让观众持续怀疑记忆是否可靠，并在结尾面对伦理选择。',
+          mustKeep: ['城市档案员主角', '记忆被系统性改写'],
+          productionConstraints: ['主要场景控制在城市室内空间'],
+          researchQuestions: [
+            {
+              purpose: '建立可信的工作流程与权限边界。',
+              question: '现实中的城市档案管理如何记录和追踪修改？',
+            },
+          ],
+        },
         openQuestions: ['故事是否需要明确限定为近未来？'],
         rationale: '用户描述强调城市技术生活，但没有要求超自然规则。',
         selection: {
@@ -21,8 +35,26 @@ describe('Creative Brief Agent contracts', () => {
           worldModeTermId: 'nos.narrative.world.realistic',
         },
         summary: '近未来都市现实主义悬疑剧情。',
-      }).summary,
-    ).toBe('近未来都市现实主义悬疑剧情。');
+      }).briefAnalysis?.researchQuestions[0]?.question,
+    ).toBe('现实中的城市档案管理如何记录和追踪修改？');
+  });
+
+  it('accepts persisted candidates created before structured brief analysis', () => {
+    expect(
+      creativeBriefCandidateContentSchema.parse({
+        openQuestions: [],
+        rationale: '历史候选只包含分类说明。',
+        selection: {
+          primaryGenreTermId: null,
+          secondaryGenreTermIds: [],
+          settingTermIds: [],
+          storyEraTermId: 'nos.narrative.era.unspecified',
+          toneTermIds: [],
+          worldModeTermId: 'nos.narrative.world.unspecified',
+        },
+        summary: '历史创作设定候选。',
+      }).briefAnalysis,
+    ).toBeUndefined();
   });
 
   it('rejects a proposal that mixes primary and secondary genres', () => {
@@ -59,7 +91,7 @@ describe('Creative Brief Agent contracts', () => {
     );
 
     expect(request.operation).toBe('narrative.startCreativeBriefAgentRun');
-    expect(request.protocolVersion).toBe(24);
+    expect(request.protocolVersion).toBe(25);
   });
 
   it('accepts persisted user and assistant conversation messages', () => {

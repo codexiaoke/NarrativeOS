@@ -7,6 +7,7 @@ import {
 import {
   CORE_CREATIVE_VOCABULARY_RELEASE_ID,
   type CreativeBriefAgentWorkspace,
+  type CreativeBriefCandidateContent,
   type DeliveryClassificationVersion,
   type NarrativeAdoptCreativeBriefAgentCandidateRequest,
   type NarrativeCancelCreativeBriefAgentRunRequest,
@@ -353,15 +354,13 @@ function boundedConversation(
   return result;
 }
 
-function formatAssistantMessage(content: {
-  readonly openQuestions: readonly string[];
-  readonly rationale: string;
-  readonly summary: string;
-}): string {
+function formatAssistantMessage(content: CreativeBriefCandidateContent): string {
   const questions = content.openQuestions.map((question) => `- ${question}`).join('\n');
+  const researchCount = content.briefAnalysis?.researchQuestions.length ?? 0;
   return [
     content.summary,
     content.rationale,
+    researchCount === 0 ? null : `我整理了 ${researchCount} 个待调研问题，尚未执行外部检索。`,
     questions.length === 0 ? null : `我还想确认：\n${questions}`,
     '我已经把这次建议整理成候选，放在中间画布供你核对。',
   ]

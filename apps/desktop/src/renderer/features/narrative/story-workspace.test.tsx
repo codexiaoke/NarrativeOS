@@ -405,7 +405,7 @@ describe('StoryWorkspace', () => {
     });
   });
 
-  it('uses a four-chapter creative brief layout and reviews AI candidates in the canvas', async () => {
+  it('uses a structured creative setting workbench and reviews AI candidates in the canvas', async () => {
     const bridge = installBridge(overview);
     bridge.getStoryWorkflow.mockResolvedValue(storyWorkflow(true, 'creative_brief'));
     const candidateWorkspace: CreativeBriefAgentWorkspace = {
@@ -428,6 +428,20 @@ describe('StoryWorkspace', () => {
         baseClassificationVersionId: id(54),
         candidateId: id(58),
         content: {
+          briefAnalysis: {
+            audienceDescription: '喜欢克制悬疑与人物关系的成年观众',
+            avoid: ['把冲突简化成反派阴谋'],
+            creativePriorities: ['人物选择', '悬疑可信度'],
+            desiredExperience: '让观众在熟悉都市中逐步感到身份和记忆都不可靠。',
+            mustKeep: ['当代都市', '主角主动追查真相'],
+            productionConstraints: ['核心地点控制在三个以内'],
+            researchQuestions: [
+              {
+                purpose: '让主角的调查路径具备现实可信度。',
+                question: '都市公共监控资料通常如何申请调阅？',
+              },
+            ],
+          },
           openQuestions: ['主角是否始终处于当代都市？'],
           rationale: '强化都市悬疑方向，同时保留用户确认权。',
           selection: {
@@ -492,10 +506,12 @@ describe('StoryWorkspace', () => {
     });
     render(<StoryWorkspace projectId={projectId} />);
 
-    expect(await screen.findByText('都市爱情悬疑候选')).toBeTruthy();
+    expect(await screen.findByText(/身份和记忆都不可靠/u)).toBeTruthy();
+    expect(screen.getAllByText('我想写一个都市悬疑故事。')).toHaveLength(2);
+    expect(screen.getByText('喜欢克制悬疑与人物关系的成年观众')).toBeTruthy();
     const outline = screen.getByRole('complementary', { name: '故事内容导航' });
     expect(within(outline).queryByLabelText('当前阶段门禁')).toBeNull();
-    for (const chapter of ['创作模式', '正典边界', '故事分类', '本体约束']) {
+    for (const chapter of ['创作简报', '交付目标', '调研与澄清', '故事分类', '事实边界']) {
       expect(within(outline).getByText(chapter)).toBeTruthy();
     }
     expect(screen.queryByRole('tablist', { name: '故事视图' })).toBeNull();
@@ -507,12 +523,19 @@ describe('StoryWorkspace', () => {
     expect(within(assistant).getByText(/这个方向适合都市爱情悬疑/u)).toBeTruthy();
     expect(within(assistant).getByLabelText('给 AI 发送消息')).toBeTruthy();
     expect(within(assistant).getByRole('button', { name: '发送消息' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '采用并创建正式版本' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '采用候选' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '拒绝候选' })).toBeTruthy();
+
+    fireEvent.click(within(outline).getByRole('button', { name: /调研与澄清/u }));
+    expect(screen.getByText('都市公共监控资料通常如何申请调阅？')).toBeTruthy();
+    expect(screen.getByText('待调研')).toBeTruthy();
+    expect(screen.getByText(/不包含网页搜索、来源快照/u)).toBeTruthy();
+
+    fireEvent.click(within(outline).getByRole('button', { name: /创作简报/u }));
 
     fireEvent.click(screen.getByRole('button', { name: '拒绝候选' }));
     await waitFor(() => expect(bridge.rejectCreativeBriefAgentCandidate).toHaveBeenCalledOnce());
-    expect(screen.queryByRole('button', { name: '采用并创建正式版本' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '采用候选' })).toBeNull();
 
     fireEvent.change(within(assistant).getByLabelText('给 AI 发送消息'), {
       target: { value: '主角始终在当代都市。' },
