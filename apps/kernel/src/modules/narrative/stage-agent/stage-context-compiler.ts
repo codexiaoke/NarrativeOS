@@ -27,11 +27,7 @@ export function compileStageAgentContext(input: {
   const preset = stageAgentPreset(input.stageId);
   const context = {
     currentStoryDesign: input.overview.currentStoryDesign,
-    recentCandidates: input.candidateHistory.slice(0, 5).map(({ candidate, revision }) => ({
-      content: candidate.content,
-      revision,
-      status: candidate.status,
-    })),
+    recentCandidates: compactRecentCandidateContext(input.candidateHistory),
     lockedStoryBaseline: input.overview.currentStoryBaseline,
     ontology: input.ontology,
     plotPlan: input.plot.currentVersion,
@@ -53,27 +49,29 @@ export function compileStageAgentContext(input: {
     '只调用提供的一个 Proposal Tool。工具成功只形成待审候选，用户采用后 Kernel 才会调用正式命令。',
     input.stageId === 'world_building'
       ? [
-          '每次都提交一份可独立审阅的完整人物与世界候选，而不是只回复用户问题或只返回局部补丁。',
-          '候选应覆盖推动故事核心所需的主要人物、重要配角、地点、组织、道具、概念、世界规则和必要关系；不需要为了数量创建无功能实体。',
+          '每次提交一份可独立审阅、原子采纳的人物与世界 ChangeSet；它可以是首版建档，也可以只修改用户点名的正式实体，但不能假装已直接写入正式事实。',
+          '首次建档应覆盖推动故事核心所需的主要人物、重要配角、地点、组织、道具、概念、世界规则和必要关系；不需要为了数量创建无功能实体。',
           '第一版只建立足以推动核心故事的最小完整世界：严格控制为 4–6 个高价值实体、6–10 条必要事实、1–2 个真正改变方向的决策，后续再通过对话迭代扩展。',
           '整个工具参数必须少于 3500 个中文字符；每段说明只写 1 句并控制在 80 字内，禁止复述上下文、扩写场景或输出长篇散文。',
-          '人物说明应包含其故事功能、欲望、内在缺口、矛盾和可辨识关系；地点/组织/规则说明应解释其戏剧用途。',
+          '每个新实体都必须提供与 entityTypeId 匹配的 narrativeProfile。修改已有正式实体必须放入 entityRevisions，并原样引用 StoryEntityId 与当前 StoryEntityVersionId，禁止把它重新创建成同名实体。',
+          '人物 narrativeProfile 必须包含故事功能、外在目标、内在需要、核心矛盾、弧光、性格、语言风格，以及纯文字的稳定外貌、日常衣着、发妆、身份标志和剧情状态妆造；这里只描述叙事事实，不生成图片或生产视觉方案。',
+          '地点、组织、道具、概念与世界规则也必须填写对应的类型化文字档案，说明戏剧功能及其核心约束。',
           '建立每条关系前必须核对 ontology.relations 的 domainTypeIds 与 rangeTypeIds；例如 located_at 的主体只能是人物或道具，地点之间的归属不能使用 located_at，可改用允许对应类型的 related_to。',
           '引用新实体时使用 proposedEntityKey；已有正式实体使用 StoryEntityId，避免重复创建。',
+          '要结束旧事实时使用 assertionEnds；要替换旧事实时新事实填写 supersedesAssertionId。不要静默删除或让互斥事实并存。',
           '当存在多个会明显改变人物弧光、关系网络或世界运行方式的方向时，默认给出 2–4 个互斥 decisionProposals，并明确推荐项、理由和影响。普通信息缺口放入 openQuestions，不伪装成决策。',
         ].join('\n')
       : '只引用上下文中已经存在的 StoryEntityId；明确世界发生顺序和观众获知顺序，不把普通接续关系伪造成因果事实。',
   ].join('\n');
-  const conversation = input.conversation
-    .map((message) => `${message.role === 'user' ? '用户' : 'AI'}：${message.content}`)
-    .join('\n\n');
-  const userPrompt = [
-    input.instruction,
-    conversation.length === 0 ? null : `最近对话：\n${conversation}`,
-    `锁定上下文：\n${contextContent}`,
-  ]
-    .filter((part): part is string => part !== null)
-    .join('\n\n');
+  const fixedPrompt = `${input.instruction}\n\n锁定上下文：\n${contextContent}`;
+  const conversation = fitConversation(input.conversation, 58_000 - fixedPrompt.length - 12);
+  const userPrompt =
+    conversation.length === 0
+      ? fixedPrompt
+      : `${input.instruction}\n\n最近对话：\n${conversation}\n\n锁定上下文：\n${contextContent}`;
+  if (userPrompt.length > 58_000) {
+    throw new Error('Story Stage Agent context exceeds the bounded prompt budget.');
+  }
   return {
     contextContent,
     contextHash: hash(contextContent),
@@ -81,6 +79,46 @@ export function compileStageAgentContext(input: {
     systemPrompt,
     userPrompt,
   };
+}
+
+interface RecentCandidateContextSource {
+  readonly candidate: {
+    readonly candidateId: string;
+    readonly content: { readonly rationale: string; readonly summary: string };
+    readonly stageId: ExecutableStoryStageAgentStageId;
+    readonly status: 'adopted' | 'pending' | 'rejected';
+  };
+  readonly revision: number;
+}
+
+export function compactRecentCandidateContext(
+  candidateHistory: readonly RecentCandidateContextSource[],
+) {
+  return candidateHistory.slice(0, 5).map(({ candidate, revision }) => ({
+    candidateId: candidate.candidateId,
+    rationale: candidate.content.rationale,
+    revision,
+    stageId: candidate.stageId,
+    status: candidate.status,
+    summary: candidate.content.summary,
+  }));
+}
+
+function fitConversation(
+  messages: readonly Pick<StoryStageAgentMessage, 'content' | 'role'>[],
+  availableCharacters: number,
+): string {
+  if (availableCharacters <= 10) return '';
+  const selected: string[] = [];
+  let length = 0;
+  for (const message of [...messages].reverse()) {
+    const formatted = `${message.role === 'user' ? '用户' : 'AI'}：${message.content}`;
+    const separatorLength = selected.length === 0 ? 0 : 2;
+    if (length + separatorLength + formatted.length > availableCharacters) break;
+    selected.push(formatted);
+    length += separatorLength + formatted.length;
+  }
+  return selected.reverse().join('\n\n');
 }
 
 function hash(value: string): string {

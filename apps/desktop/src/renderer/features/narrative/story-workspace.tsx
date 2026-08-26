@@ -18,6 +18,7 @@ import type {
   CreativeBriefAgentWorkspace,
   CreativeClassificationSnapshot,
   NarrativeMode,
+  NarrativeOntologySnapshot,
   NarrativeOverview,
   PlotPlanSnapshot,
   StoryDevelopmentWorkflow,
@@ -116,6 +117,7 @@ const eventTypeLabels: Readonly<Record<StoryEventVersion['eventType'], string>> 
 export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
   const [phase, setPhase] = useState<LoadPhase>('loading');
   const [overview, setOverview] = useState<NarrativeOverview | null>(null);
+  const [ontology, setOntology] = useState<NarrativeOntologySnapshot | null>(null);
   const [worldState, setWorldState] = useState<WorldStateSnapshot | null>(null);
   const [plotPlan, setPlotPlan] = useState<PlotPlanSnapshot | null>(null);
   const [workflow, setWorkflow] = useState<StoryDevelopmentWorkflow | null>(null);
@@ -191,6 +193,7 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
   const load = useCallback(async (): Promise<void> => {
     setPhase('loading');
     setOverview(null);
+    setOntology(null);
     setWorldState(null);
     setPlotPlan(null);
     setWorkflow(null);
@@ -199,6 +202,7 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
     try {
       const [
         nextOverview,
+        nextOntology,
         nextWorkflow,
         nextClassification,
         nextBriefWorkspace,
@@ -206,6 +210,7 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
         nextWorldWorkspace,
       ] = await Promise.all([
         window.narrativeOS.narrative.getOverview(projectId),
+        window.narrativeOS.narrative.getOntology(projectId),
         window.narrativeOS.narrative.getStoryWorkflow(projectId),
         window.narrativeOS.creativeClassification.getSnapshot(projectId),
         window.narrativeOS.narrative.getCreativeBriefAgentWorkspace(projectId),
@@ -213,6 +218,7 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
         window.narrativeOS.narrative.getStoryStageAgentWorkspace(projectId, 'world_building'),
       ]);
       setOverview(nextOverview);
+      setOntology(nextOntology);
       setWorkflow(nextWorkflow);
       setClassification(nextClassification);
       setBriefAgentWorkspace(nextBriefWorkspace);
@@ -252,6 +258,18 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
   const relations = useMemo(
     () => worldState?.assertions.filter(isRelationAssertion) ?? [],
     [worldState],
+  );
+  const ontologyPredicateLabels = useMemo(
+    () =>
+      Object.fromEntries(
+        ontology?.state !== 'ready'
+          ? []
+          : [
+              ...ontology.release.relations.map(({ label, relationId }) => [relationId, label]),
+              ...ontology.release.fields.map(({ fieldId, label }) => [fieldId, label]),
+            ],
+      ),
+    [ontology],
   );
   const currentPlot = plotPlan?.currentVersion ?? null;
   const query = search.trim().toLocaleLowerCase('zh-CN');
@@ -590,6 +608,7 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
           )}
           <div className="story-outline-scroll">
             <StoryOutlineContent
+              assertions={worldState?.assertions ?? []}
               briefAgentWorkspace={briefAgentWorkspace}
               briefSection={briefSection}
               entities={filteredEntities}
@@ -685,6 +704,7 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
                   worldAgentRun.sendInstruction(DEFAULT_WORLD_INSTRUCTION).then(() => undefined)
                 }
                 overview={overview}
+                predicateLabels={ontologyPredicateLabels}
                 plotPlan={plotPlan}
                 stage={stage}
                 storyAgentDecisionBusy={storyAgentRun.busy || storyAgentRunning}
@@ -751,6 +771,7 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
 }
 
 function StoryOutlineContent({
+  assertions,
   briefAgentWorkspace,
   briefSection,
   classification,
@@ -767,6 +788,7 @@ function StoryOutlineContent({
   worldAgentWorkspace,
   worldSection,
 }: {
+  readonly assertions: readonly StoryAssertion[];
   readonly briefAgentWorkspace: CreativeBriefAgentWorkspace;
   readonly briefSection: CreativeSettingSection;
   readonly classification: CreativeClassificationSnapshot | null;
@@ -806,6 +828,7 @@ function StoryOutlineContent({
   if (stage === 'world_building') {
     return (
       <WorldWorkbenchOutline
+        assertions={assertions}
         entities={entities}
         onSectionChange={onWorldSectionChange}
         section={worldSection}
@@ -964,6 +987,7 @@ function StoryEditor({
   onWorldDecisionSelect,
   onWorldGenerate,
   overview,
+  predicateLabels,
   plotPlan,
   stage,
   storyAgentDecisionBusy,
@@ -995,6 +1019,7 @@ function StoryEditor({
   readonly onWorldDecisionSelect: (decisionId: string, optionId: string) => Promise<void>;
   readonly onWorldGenerate: () => Promise<void>;
   readonly overview: NarrativeOverview | null;
+  readonly predicateLabels: Readonly<Record<string, string>>;
   readonly plotPlan: PlotPlanSnapshot | null;
   readonly stage: StoryStage;
   readonly storyAgentDecisionBusy: boolean;
@@ -1059,6 +1084,7 @@ function StoryEditor({
         onDecisionSelect={onWorldDecisionSelect}
         onGenerate={onWorldGenerate}
         onSectionChange={() => undefined}
+        predicateLabels={predicateLabels}
         reviewBusy={worldReviewBusy}
         section={worldSection}
         workspace={worldAgentWorkspace}

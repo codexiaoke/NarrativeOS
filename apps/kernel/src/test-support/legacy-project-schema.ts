@@ -113,6 +113,7 @@ export function dropStoryDevelopmentWorkflowSchema(database: Database.Database):
 
 export function dropWorldStorylineStageAgentSchema(database: Database.Database): void {
   dropPlotSceneStageAgentSchema(database);
+  dropCharacterWorldDossierSchema(database);
   const worldMessagesPresent = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_stage_agent_messages'",
@@ -159,6 +160,32 @@ export function dropWorldStorylineStageAgentSchema(database: Database.Database):
     DELETE FROM schema_migrations
       WHERE migration_id = '0027_project_world_storyline_stage_agents';
   `);
+}
+
+function dropCharacterWorldDossierSchema(database: Database.Database): void {
+  const commandsPresent = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_world_changeset_commands'",
+    )
+    .get();
+  if (commandsPresent !== undefined) {
+    database.exec(`
+      DROP TABLE narrative_world_changeset_outbox;
+      DROP TABLE narrative_world_changeset_audit_log;
+      DROP TABLE narrative_world_changeset_commands;
+    `);
+  }
+  const profileColumn = database
+    .prepare("SELECT 1 AS present FROM pragma_table_info('story_entity_versions') WHERE name = ?")
+    .get('narrative_profile_json');
+  if (profileColumn !== undefined) {
+    database.exec('ALTER TABLE story_entity_versions DROP COLUMN narrative_profile_json;');
+  }
+  database
+    .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0035_project_character_world_dossiers'",
+    )
+    .run();
 }
 
 export function dropPlotSceneStageAgentSchema(database: Database.Database): void {

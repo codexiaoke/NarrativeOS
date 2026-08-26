@@ -402,6 +402,7 @@ const graphMutation: StoryFactMutationResult = {
     description: '失忆的航海家。',
     displayName: '林舟',
     entityTypeId: 'nos.core.character',
+    narrativeProfile: null,
     storyEntityId: '735a49c2-fd8a-4648-b73d-5ce119086d95',
     storyEntityVersionId: '631357c8-3a45-435a-8752-f49897d44021',
     version: 1,

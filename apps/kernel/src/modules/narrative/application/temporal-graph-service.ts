@@ -7,6 +7,8 @@ import type {
   NarrativeGetWorldStateRequest,
   NarrativeRecordStoryEventRequest,
   StoryFactMutationResult,
+  StoryGraphBaseline,
+  WorldBuildingProposal,
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
 import type { Logger } from '@narrativeos/diagnostics';
@@ -68,6 +70,14 @@ export class TemporalNarrativeGraphService {
     }
   }
 
+  public applyWorldBuildingChangeSet(
+    input: ApplyWorldBuildingChangeSetInput,
+  ): Promise<WorldBuildingChangeSetResult> {
+    return this.#runWorldChangeSet(input.projectId, input.idempotencyKey, async (repository) =>
+      repository.applyWorldBuildingChangeSet(input, worldChangeSetIds(input.proposal)),
+    );
+  }
+
   #run(
     projectId: string,
     idempotencyKey: string,
@@ -98,6 +108,58 @@ export class TemporalNarrativeGraphService {
       await repository.close();
     }
   }
+
+  #runWorldChangeSet(
+    projectId: string,
+    idempotencyKey: string,
+    action: (repository: SqliteTemporalGraphRepository) => Promise<WorldBuildingChangeSetResult>,
+  ): Promise<WorldBuildingChangeSetResult> {
+    const key = `${projectId}:world:${idempotencyKey}`;
+    const running = this.#worldChangeSets.get(key);
+    if (running !== undefined) return running;
+    const task = this.#executeWorldChangeSet(projectId, action).finally(() =>
+      this.#worldChangeSets.delete(key),
+    );
+    this.#worldChangeSets.set(key, task);
+    return task;
+  }
+
+  async #executeWorldChangeSet(
+    projectId: string,
+    action: (repository: SqliteTemporalGraphRepository) => Promise<WorldBuildingChangeSetResult>,
+  ): Promise<WorldBuildingChangeSetResult> {
+    const scope = await this.options.projectScopes.resolveProjectScope(projectId);
+    const repository = await SqliteTemporalGraphRepository.open(scope);
+    try {
+      const result = await action(repository);
+      this.options.logger.info('narrative.world-changeset-applied', {
+        changedRecordCount: result.changedRecordIds.length,
+        projectId,
+        storyBaselineId: result.baseline.storyBaselineId,
+      });
+      return result;
+    } finally {
+      await repository.close();
+    }
+  }
+
+  readonly #worldChangeSets = new Map<string, Promise<WorldBuildingChangeSetResult>>();
+}
+
+export interface ApplyWorldBuildingChangeSetInput {
+  readonly branchId: string;
+  readonly canonScopeId: string;
+  readonly expectedStoryBaselineId: string;
+  readonly idempotencyKey: string;
+  readonly projectId: string;
+  readonly proposal: WorldBuildingProposal;
+  readonly realityFrameId: string;
+  readonly reason: string;
+}
+
+export interface WorldBuildingChangeSetResult {
+  readonly baseline: StoryGraphBaseline;
+  readonly changedRecordIds: readonly string[];
 }
 
 export interface GraphMutationIds {
@@ -111,6 +173,20 @@ export interface GraphMutationIds {
   readonly occurredAt: string;
 }
 
+export interface WorldChangeSetIds {
+  readonly assertionEvidenceIds: readonly string[];
+  readonly assertionIds: readonly string[];
+  readonly auditId: string;
+  readonly entityIds: readonly string[];
+  readonly entityVersionIds: readonly string[];
+  readonly eventId: string;
+  readonly factChangeSetId: string;
+  readonly occurredAt: string;
+  readonly revisionVersionIds: readonly string[];
+  readonly storyBaselineId: string;
+  readonly terminationIds: readonly string[];
+}
+
 function mutationIds(evidenceCount = 0): GraphMutationIds {
   return {
     auditId: randomUUID(),
@@ -121,5 +197,21 @@ function mutationIds(evidenceCount = 0): GraphMutationIds {
     recordId: randomUUID(),
     recordVersionId: randomUUID(),
     storyBaselineId: randomUUID(),
+  };
+}
+
+function worldChangeSetIds(proposal: WorldBuildingProposal): WorldChangeSetIds {
+  return {
+    assertionEvidenceIds: proposal.assertions.map(() => randomUUID()),
+    assertionIds: proposal.assertions.map(() => randomUUID()),
+    auditId: randomUUID(),
+    entityIds: proposal.entities.map(() => randomUUID()),
+    entityVersionIds: proposal.entities.map(() => randomUUID()),
+    eventId: randomUUID(),
+    factChangeSetId: randomUUID(),
+    occurredAt: new Date().toISOString(),
+    revisionVersionIds: proposal.entityRevisions.map(() => randomUUID()),
+    storyBaselineId: randomUUID(),
+    terminationIds: proposal.assertionEnds.map(() => randomUUID()),
   };
 }

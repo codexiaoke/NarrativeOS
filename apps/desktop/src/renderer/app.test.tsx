@@ -800,6 +800,7 @@ describe('App', () => {
         description: input.description,
         displayName: input.displayName,
         entityTypeId: input.entityTypeId,
+        narrativeProfile: input.narrativeProfile ?? null,
         storyEntityId: requiredId(entityIds, index),
         storyEntityVersionId:
           index === 0

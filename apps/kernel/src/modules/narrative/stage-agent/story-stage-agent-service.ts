@@ -115,7 +115,10 @@ export class StoryStageAgentService {
       ontology,
       overview,
       plot,
-      previousCandidate: currentWorkspace.latestCandidate?.content ?? null,
+      previousCandidate:
+        currentWorkspace.latestCandidate?.status === 'pending'
+          ? currentWorkspace.latestCandidate.content
+          : null,
       stageId: input.stageId,
       worldState,
     });
@@ -357,12 +360,16 @@ export class StoryStageAgentService {
     candidate: StageAgentCandidateRecord,
     adoption: AdoptionRecord,
   ): Promise<AdoptionRecord> {
+    if (candidate.content.stageId === 'world_building') {
+      return this.#executeWorldAdoption(
+        projectId,
+        overview,
+        candidate,
+        candidate.content,
+        adoption,
+      );
+    }
     let currentBaselineId = latestBaseline(adoption);
-    const proposedIds = new Map(
-      adoption.steps
-        .filter((step) => step.proposalKey !== null && step.resultRecordId !== null)
-        .map((step) => [step.proposalKey as string, step.resultRecordId as string]),
-    );
     for (const step of adoption.steps) {
       if (step.status === 'completed') continue;
       const result = await this.#executeAdoptionStep(
@@ -371,10 +378,8 @@ export class StoryStageAgentService {
         candidate.content,
         step,
         currentBaselineId,
-        proposedIds,
       );
       currentBaselineId = result.storyBaselineId;
-      if (step.proposalKey !== null) proposedIds.set(step.proposalKey, result.recordId);
       await this.#withRepository(projectId, (repository) =>
         repository.completeAdoptionStep({
           adoptionId: adoption.adoptionId,
@@ -400,6 +405,41 @@ export class StoryStageAgentService {
         completedAt: new Date().toISOString(),
         eventId: randomUUID(),
         finalStoryBaselineId: latestBaseline(refreshed),
+        stageId: candidate.stageId,
+      }),
+    );
+    return this.#withRepository(projectId, (repository) =>
+      repository.getAdoption(candidate.candidateId),
+    );
+  }
+
+  async #executeWorldAdoption(
+    projectId: string,
+    overview: NarrativeOverview,
+    candidate: StageAgentCandidateRecord,
+    proposal: Extract<StoryStageAgentProposal, { readonly stageId: 'world_building' }>,
+    adoption: AdoptionRecord,
+  ): Promise<AdoptionRecord> {
+    const baseline = overview.currentStoryBaseline;
+    const result = await this.options.worldState.applyWorldBuildingChangeSet({
+      branchId: baseline.mainBranchId,
+      canonScopeId: baseline.canonScopeId,
+      expectedStoryBaselineId: candidate.baseStoryBaselineId,
+      idempotencyKey: adoption.adoptionId,
+      projectId,
+      proposal,
+      realityFrameId: baseline.mainRealityFrameId,
+      reason: `采用人物与世界候选：${proposal.summary}`,
+    });
+    await this.#withRepository(projectId, (repository) =>
+      repository.completeAdoption({
+        adoptionId: adoption.adoptionId,
+        auditId: randomUUID(),
+        candidateId: candidate.candidateId,
+        changedRecordIds: result.changedRecordIds,
+        completedAt: new Date().toISOString(),
+        eventId: randomUUID(),
+        finalStoryBaselineId: result.baseline.storyBaselineId,
         stageId: candidate.stageId,
       }),
     );
@@ -443,77 +483,10 @@ export class StoryStageAgentService {
     proposal: StoryStageAgentProposal,
     step: AdoptionStep,
     expectedStoryBaselineId: string,
-    proposedIds: ReadonlyMap<string, string>,
   ): Promise<{ readonly recordId: string; readonly storyBaselineId: string }> {
     const baseline = overview.currentStoryBaseline;
-    if (proposal.stageId === 'world_building') {
-      if (step.stepKind === 'create_entity') {
-        const entity = proposal.entities[step.stepIndex];
-        if (entity === undefined)
-          throw new NarrativeError('INTERNAL_ERROR', 'World proposal entity step is missing.');
-        const result = await this.options.worldState.createStoryEntity({
-          aliases: entity.aliases,
-          canonScopeId: baseline.canonScopeId,
-          description: entity.description,
-          displayName: entity.displayName,
-          entityTypeId: entity.entityTypeId,
-          expectedStoryBaselineId,
-          idempotencyKey: step.commandIdempotencyKey,
-          projectId,
-          reason: `采用人物与世界候选：${proposal.summary}`,
-        });
-        if (result.changedEntity === null)
-          throw new NarrativeError('INTERNAL_ERROR', 'Entity adoption result is missing.');
-        return {
-          recordId: result.changedEntity.storyEntityId,
-          storyBaselineId: result.baseline.storyBaselineId,
-        };
-      }
-      const assertionIndex = step.stepIndex - proposal.entities.length;
-      const assertion = proposal.assertions[assertionIndex];
-      if (assertion === undefined)
-        throw new NarrativeError('INTERNAL_ERROR', 'World proposal assertion step is missing.');
-      const result = await this.options.worldState.assertStoryFact({
-        assertion:
-          assertion.predicateKind === 'relation'
-            ? {
-                object: {
-                  kind: 'entity',
-                  storyEntityId: resolveEntityRef(assertion.object, proposedIds),
-                },
-                predicateDefinitionId: assertion.predicateDefinitionId,
-                predicateKind: 'relation',
-              }
-            : {
-                predicateDefinitionId: assertion.predicateDefinitionId,
-                predicateKind: 'field',
-                scalarValue: assertion.value,
-              },
-        assertionKind: 'author_decision',
-        branchId: baseline.mainBranchId,
-        canonScopeId: baseline.canonScopeId,
-        confidence: 1,
-        discourseRange: assertion.discourseRange,
-        evidence: [{ kind: 'author_decision', note: `用户采用 Agent 候选：${proposal.rationale}` }],
-        expectedStoryBaselineId,
-        idempotencyKey: step.commandIdempotencyKey,
-        projectId,
-        realityFrameId: baseline.mainRealityFrameId,
-        reason: `采用人物与世界事实：${proposal.summary}`,
-        subject: {
-          kind: 'entity',
-          storyEntityId: resolveEntityRef(assertion.subject, proposedIds),
-        },
-        supersedesAssertionId: null,
-        worldRange: assertion.worldRange,
-      });
-      if (result.changedAssertion === null)
-        throw new NarrativeError('INTERNAL_ERROR', 'Assertion adoption result is missing.');
-      return {
-        recordId: result.changedAssertion.assertionId,
-        storyBaselineId: result.baseline.storyBaselineId,
-      };
-    }
+    if (proposal.stageId !== 'storyline')
+      throw new NarrativeError('INTERNAL_ERROR', 'Unexpected adoption step proposal.');
     const event = proposal.events[step.stepIndex];
     if (event === undefined)
       throw new NarrativeError('INTERNAL_ERROR', 'Storyline proposal event step is missing.');
@@ -591,9 +564,11 @@ function formatAssistantMessage(content: StoryStageAgentProposal): string {
     ].join('\n\n');
   }
   const decisionCount = content.decisionProposals?.length ?? 0;
+  const dossierCount = content.entities.length + content.entityRevisions.length;
+  const factCount = content.assertions.length + content.assertionEnds.length;
   return [
     content.summary,
-    `我已经形成一份完整的人物与世界候选：${content.entities.length} 个实体、${content.assertions.length} 条关系或规则。`,
+    `我已经形成一份人物与世界变更候选：${dossierCount} 份新建或修改档案、${factCount} 条新增或终止事实。`,
     decisionCount > 0
       ? `其中有 ${decisionCount} 个会明显改变方向的创作决策，请在中间工作区直接选择。`
       : '当前没有必须由你选择的高影响分叉。',
@@ -602,20 +577,7 @@ function formatAssistantMessage(content: StoryStageAgentProposal): string {
 
 function createAdoptionSteps(proposal: StoryStageAgentProposal) {
   if (proposal.stageId === 'world_building') {
-    return [
-      ...proposal.entities.map((entity, stepIndex) => ({
-        commandIdempotencyKey: randomUUID(),
-        proposalKey: entity.proposedEntityKey,
-        stepIndex,
-        stepKind: 'create_entity' as const,
-      })),
-      ...proposal.assertions.map((_assertion, index) => ({
-        commandIdempotencyKey: randomUUID(),
-        proposalKey: null,
-        stepIndex: proposal.entities.length + index,
-        stepKind: 'assert_fact' as const,
-      })),
-    ];
+    return [];
   }
   return proposal.events.map((_event, stepIndex) => ({
     commandIdempotencyKey: randomUUID(),
@@ -623,19 +585,6 @@ function createAdoptionSteps(proposal: StoryStageAgentProposal) {
     stepIndex,
     stepKind: 'record_event' as const,
   }));
-}
-
-function resolveEntityRef(
-  ref:
-    | { readonly kind: 'existing'; readonly storyEntityId: string }
-    | { readonly kind: 'proposed'; readonly proposedEntityKey: string },
-  proposedIds: ReadonlyMap<string, string>,
-): string {
-  if (ref.kind === 'existing') return ref.storyEntityId;
-  const id = proposedIds.get(ref.proposedEntityKey);
-  if (id === undefined)
-    throw new NarrativeError('INTERNAL_ERROR', 'Proposed entity reference is unresolved.');
-  return id;
 }
 
 function latestBaseline(adoption: AdoptionRecord): string {

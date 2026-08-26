@@ -58,6 +58,7 @@ function entry(
       candidateId: id(revision),
       content: {
         assertions: [],
+        assertionEnds: [],
         decisionProposals: [...decisionProposals],
         entities: [
           {
@@ -65,9 +66,11 @@ function entry(
             description: '故事人物。',
             displayName: '守塔人',
             entityTypeId: 'nos.core.character',
+            narrativeProfile: null,
             proposedEntityKey: 'keeper',
           },
         ],
+        entityRevisions: [],
         openQuestions: [],
         rationale: '建立人物与世界。',
         stageId: 'world_building',

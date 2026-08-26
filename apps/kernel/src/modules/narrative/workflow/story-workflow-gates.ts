@@ -237,11 +237,39 @@ function requirementsFor(
     );
     requirements.push(
       requirement(
+        'world_building.character_dossier',
+        'hard',
+        '补全人物文字档案',
+        '每个正式角色都需要故事功能、驱动力、矛盾、弧光和文字形象妆造档案。',
+        facts.characterEntityVersionIds.length > 0 &&
+          facts.profiledCharacterEntityVersionIds.length === facts.characterEntityVersionIds.length,
+      ),
+    );
+    requirements.push(
+      requirement(
         'world_building.location',
         'soft',
         '建立主要地点',
         '建议至少建立一个正式地点实体。',
         facts.locationEntityVersionIds.length > 0,
+      ),
+    );
+    requirements.push(
+      requirement(
+        'world_building.relation',
+        'soft',
+        '建立关键关系',
+        '建议至少建立一条人物、地点或组织之间的正式关系。',
+        facts.relationAssertionIds.length > 0,
+      ),
+    );
+    requirements.push(
+      requirement(
+        'world_building.rule',
+        'soft',
+        '明确世界规则',
+        '若故事依赖特殊运行机制，建议建立正式世界规则档案。',
+        facts.worldRuleEntityVersionIds.length > 0,
       ),
     );
   } else if (stageId === 'storyline') {

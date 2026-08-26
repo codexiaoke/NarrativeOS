@@ -12,6 +12,7 @@ describe('worldProposalOntologyIssues', () => {
   it('rejects a relation whose subject is outside the ontology domain before adoption', () => {
     expect(
       worldProposalOntologyIssues(proposal('nos.core.location'), ontology(), {
+        assertions: [],
         entities: [],
       } as unknown as WorldStateSnapshot),
     ).toContain('关系“位于”不允许该主体类型。');
@@ -20,6 +21,7 @@ describe('worldProposalOntologyIssues', () => {
   it('accepts a relation whose subject and object match the ontology', () => {
     expect(
       worldProposalOntologyIssues(proposal('nos.core.character'), ontology(), {
+        assertions: [],
         entities: [],
       } as unknown as WorldStateSnapshot),
     ).toEqual([]);
@@ -37,16 +39,19 @@ function proposal(
         predicateDefinitionId: 'nos.rel.located_at',
         predicateKind: 'relation',
         subject: { kind: 'proposed', proposedEntityKey: 'subject' },
+        supersedesAssertionId: null,
         worldRange: { endOrdinal: null, startOrdinal: 0 },
       },
     ],
     decisionProposals: [],
+    assertionEnds: [],
     entities: [
       {
         aliases: [],
         description: '',
         displayName: '主体',
         entityTypeId: subjectType,
+        narrativeProfile: null,
         proposedEntityKey: 'subject',
       },
       {
@@ -54,9 +59,11 @@ function proposal(
         description: '',
         displayName: '港口',
         entityTypeId: 'nos.core.location',
+        narrativeProfile: null,
         proposedEntityKey: 'harbor',
       },
     ],
+    entityRevisions: [],
     openQuestions: [],
     rationale: '验证本体约束。',
     stageId: 'world_building',

@@ -107,6 +107,33 @@ describe('World and storyline stage agents', () => {
           description: '风暴中的守塔人。',
           displayName: '林舟',
           entityTypeId: 'nos.core.character',
+          narrativeProfile: {
+            appearance: {
+              everydayStyle: '深色防水外套和旧工装裤。',
+              hairAndMakeup: '短发被海风吹乱，面部保留疲惫感。',
+              identityMarkers: ['随身携带旧铜哨'],
+              stablePhysicalTraits: ['左眉有一道浅疤'],
+              states: [
+                {
+                  continuityRequirements: ['外套保持湿透状态'],
+                  description: '风暴点灯后衣物湿透，手背有灼伤。',
+                  forbiddenElements: ['不能恢复成干燥整洁状态'],
+                  label: '风暴点灯后',
+                  stateKey: 'after_storm_lighting',
+                  trigger: '第一次在风暴中点亮旧灯塔。',
+                },
+              ],
+            },
+            arcDirection: '从独自承担转向信任同伴。',
+            centralConflict: '守护他人会逐步侵蚀自己的记忆。',
+            externalGoal: '让旧灯塔在风暴中重新亮起。',
+            internalNeed: '承认自己无法独自承担守塔责任。',
+            personalityTraits: ['克制', '固执'],
+            profileKind: 'character',
+            secrets: ['曾经主动离开灯塔。'],
+            speechStyle: '短句，很少解释自己的情绪。',
+            storyFunction: '承担守护与记忆代价的核心冲突。',
+          },
           proposedEntityKey: 'keeper',
         },
         {
@@ -114,6 +141,13 @@ describe('World and storyline stage agents', () => {
           description: '海岸最后一座灯塔。',
           displayName: '旧灯塔',
           entityTypeId: 'nos.core.location',
+          narrativeProfile: {
+            atmosphere: '潮湿、封闭，风暴中持续震动。',
+            dramaticFunction: '迫使守塔人在代价与救援之间选择。',
+            profileKind: 'location',
+            socialMeaning: '海岸居民对共同记忆的最后寄托。',
+            spatialRules: ['顶层灯室只能从内部锁闭。'],
+          },
           proposedEntityKey: 'lighthouse',
         },
       ],
@@ -151,6 +185,102 @@ describe('World and storyline stage agents', () => {
     }
     expect(adoptedWorld.result.changedRecordIds).toHaveLength(3);
     expect(adoptedWorld.result.workspace.latestCandidate?.status).toBe('adopted');
+
+    const [characterId] = adoptedWorld.result.changedRecordIds;
+    if (characterId === undefined) throw new Error('Character id missing.');
+    const projectDatabasePath = path.join(
+      workspaceRoot,
+      'projects',
+      `${projectId}.nosproj`,
+      'project.sqlite',
+    );
+    const profileDatabase = new Database(projectDatabasePath, { readonly: true });
+    const characterVersion = profileDatabase
+      .prepare(
+        `SELECT version.story_entity_version_id AS storyEntityVersionId
+        FROM story_entity_versions version
+        JOIN story_entities entity ON entity.story_entity_id = version.story_entity_id
+        WHERE entity.story_entity_id = ? ORDER BY version.version DESC LIMIT 1`,
+      )
+      .get(characterId) as { readonly storyEntityVersionId: string } | undefined;
+    profileDatabase.close();
+    if (characterVersion === undefined) throw new Error('Character version missing.');
+
+    await service.handle(
+      createNarrativeStartStoryStageAgentRunRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        instruction: '把林舟的文字形象改成更有海上救援经验，并保留其他正式内容。',
+        projectId,
+        provider: {
+          baseUrl: 'http://127.0.0.1:11434/v1',
+          modelId: 'local-story-model',
+          providerId: 'loopback_openai',
+        },
+        stageId: 'world_building',
+      }),
+    );
+    await vi.waitFor(() => expect(runtime.ready).toBe(true));
+    runtime.complete({
+      assertions: [],
+      assertionEnds: [],
+      decisionProposals: [],
+      entities: [],
+      entityRevisions: [
+        {
+          aliases: ['老林'],
+          description: '具有多年海上救援经验的守塔人。',
+          displayName: '林舟',
+          entityTypeId: 'nos.core.character',
+          expectedStoryEntityVersionId: characterVersion.storyEntityVersionId,
+          narrativeProfile: {
+            appearance: {
+              everydayStyle: '旧救援队防水外套配耐磨工装裤。',
+              hairAndMakeup: '短发夹着盐霜，眼下有长期值夜的疲惫。',
+              identityMarkers: ['救援队旧铜哨'],
+              stablePhysicalTraits: ['左眉浅疤', '手背绳索磨痕'],
+              states: [],
+            },
+            arcDirection: '从独自承担转向信任同伴。',
+            centralConflict: '救援经验让他更清楚每次点灯的代价。',
+            externalGoal: '让旧灯塔在风暴中重新亮起。',
+            internalNeed: '承认自己无法独自承担守塔责任。',
+            personalityTraits: ['克制', '果断'],
+            profileKind: 'character',
+            secrets: ['一次失败救援促使他离开灯塔。'],
+            speechStyle: '使用简短、明确的救援指令。',
+            storyFunction: '以专业判断推动守护与记忆代价的冲突。',
+          },
+          storyEntityId: characterId,
+        },
+      ],
+      openQuestions: [],
+      rationale: '按用户要求只修订林舟的正式文字档案。',
+      stageId: 'world_building',
+      summary: '林舟文字档案修订',
+    });
+    const revisedWorkspace = await waitForCandidate(
+      service,
+      projectId,
+      'world_building',
+      worldCandidateId,
+    );
+    const revisionCandidateId = revisedWorkspace.latestCandidate?.candidateId;
+    if (revisionCandidateId === undefined) throw new Error('Revision candidate missing.');
+    const adoptedRevision = await service.handle(
+      createNarrativeAdoptStoryStageAgentCandidateRequest(randomUUID(), {
+        candidateId: revisionCandidateId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        stageId: 'world_building',
+      }),
+    );
+    if (
+      adoptedRevision?.ok !== true ||
+      adoptedRevision.operation !== 'narrative.adoptStoryStageAgentCandidate'
+    ) {
+      throw new Error(`World revision adoption failed: ${JSON.stringify(adoptedRevision)}`);
+    }
+    expect(adoptedRevision.result.changedRecordIds).toEqual([characterId]);
 
     const afterWorld = await service.handle(
       createNarrativeGetStoryWorkflowRequest(randomUUID(), projectId),
@@ -192,7 +322,7 @@ describe('World and storyline stage agents', () => {
     );
     if (activatedStoryline?.ok !== true) throw new Error('Storyline activation failed.');
 
-    const [characterId, locationId] = adoptedWorld.result.changedRecordIds;
+    const [, locationId] = adoptedWorld.result.changedRecordIds;
     if (characterId === undefined || locationId === undefined)
       throw new Error('Entity ids missing.');
     await service.handle(
@@ -270,6 +400,23 @@ describe('World and storyline stage agents', () => {
       expect(database.prepare(`SELECT COUNT(*) AS count FROM story_entities`).get()).toEqual({
         count: 2,
       });
+      expect(database.prepare(`SELECT COUNT(*) AS count FROM story_entity_versions`).get()).toEqual(
+        {
+          count: 3,
+        },
+      );
+      const currentCharacterProfile = database
+        .prepare(
+          `SELECT version.narrative_profile_json AS narrativeProfileJson
+          FROM narrative_projects project
+          JOIN story_baseline_entity_versions member
+            ON member.story_baseline_id = project.current_story_baseline_id
+          JOIN story_entity_versions version
+            ON version.story_entity_version_id = member.story_entity_version_id
+          WHERE member.story_entity_id = ?`,
+        )
+        .get(characterId) as { readonly narrativeProfileJson: string } | undefined;
+      expect(currentCharacterProfile?.narrativeProfileJson).toContain('旧救援队防水外套');
       expect(database.prepare(`SELECT COUNT(*) AS count FROM story_events`).get()).toEqual({
         count: 1,
       });
@@ -279,9 +426,126 @@ describe('World and storyline stage agents', () => {
             `SELECT COUNT(*) AS count FROM narrative_stage_agent_adoption_steps WHERE status = 'completed'`,
           )
           .get(),
-      ).toEqual({ count: 4 });
+      ).toEqual({ count: 1 });
+      expect(
+        database.prepare('SELECT COUNT(*) AS count FROM narrative_world_changeset_commands').get(),
+      ).toEqual({ count: 2 });
     } finally {
       database.close();
+    }
+    await service.close();
+  });
+
+  it('rolls back the whole world ChangeSet when one proposed fact is invalid', async () => {
+    const runtime = new QueueAgentRuntime();
+    const { projectId, service, workspaceRoot } = await createProjectService(runtime);
+    await initializeAndEnterWorld(service, projectId, workspaceRoot);
+    await service.handle(
+      createNarrativeStartStoryStageAgentRunRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        instruction: '创建一个人物和两个地点，并尝试让人物同时位于两个地点。',
+        projectId,
+        provider: {
+          baseUrl: 'http://127.0.0.1:11434/v1',
+          modelId: 'local-story-model',
+          providerId: 'loopback_openai',
+        },
+        stageId: 'world_building',
+      }),
+    );
+    await vi.waitFor(() => expect(runtime.ready).toBe(true));
+    runtime.complete({
+      assertions: ['north', 'south'].map((proposedEntityKey) => ({
+        discourseRange: null,
+        object: { kind: 'proposed', proposedEntityKey },
+        predicateDefinitionId: 'nos.rel.located_at',
+        predicateKind: 'relation',
+        subject: { kind: 'proposed', proposedEntityKey: 'keeper' },
+        supersedesAssertionId: null,
+        worldRange: { endOrdinal: null, startOrdinal: 0 },
+      })),
+      assertionEnds: [],
+      decisionProposals: [],
+      entities: [
+        {
+          aliases: [],
+          description: '守塔人。',
+          displayName: '守塔人',
+          entityTypeId: 'nos.core.character',
+          narrativeProfile: null,
+          proposedEntityKey: 'keeper',
+        },
+        {
+          aliases: [],
+          description: '北岸。',
+          displayName: '北岸',
+          entityTypeId: 'nos.core.location',
+          narrativeProfile: null,
+          proposedEntityKey: 'north',
+        },
+        {
+          aliases: [],
+          description: '南岸。',
+          displayName: '南岸',
+          entityTypeId: 'nos.core.location',
+          narrativeProfile: null,
+          proposedEntityKey: 'south',
+        },
+      ],
+      entityRevisions: [],
+      openQuestions: [],
+      rationale: '构造互斥空间事实以验证回滚。',
+      stageId: 'world_building',
+      summary: '冲突候选',
+    });
+    const workspace = await waitForCandidate(service, projectId, 'world_building');
+    const candidateId = workspace.latestCandidate?.candidateId;
+    if (candidateId === undefined) throw new Error('Candidate missing.');
+    const databasePath = path.join(
+      workspaceRoot,
+      'projects',
+      `${projectId}.nosproj`,
+      'project.sqlite',
+    );
+    const beforeDatabase = new Database(databasePath, { readonly: true });
+    const before = beforeDatabase
+      .prepare(
+        `SELECT current_story_baseline_id AS storyBaselineId
+        FROM narrative_projects WHERE project_id = ?`,
+      )
+      .get(projectId) as { readonly storyBaselineId: string };
+    beforeDatabase.close();
+
+    const adoption = await service.handle(
+      createNarrativeAdoptStoryStageAgentCandidateRequest(randomUUID(), {
+        candidateId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        stageId: 'world_building',
+      }),
+    );
+    expect(adoption).toMatchObject({ error: { code: 'CONFLICT' }, ok: false });
+
+    const afterDatabase = new Database(databasePath, { readonly: true });
+    try {
+      expect(
+        afterDatabase
+          .prepare(
+            `SELECT current_story_baseline_id AS storyBaselineId
+            FROM narrative_projects WHERE project_id = ?`,
+          )
+          .get(projectId),
+      ).toEqual(before);
+      expect(afterDatabase.prepare('SELECT COUNT(*) AS count FROM story_entities').get()).toEqual({
+        count: 0,
+      });
+      expect(
+        afterDatabase
+          .prepare('SELECT COUNT(*) AS count FROM narrative_world_changeset_commands')
+          .get(),
+      ).toEqual({ count: 0 });
+    } finally {
+      afterDatabase.close();
     }
     await service.close();
   });
@@ -441,6 +705,7 @@ async function waitForCandidate(
   service: KernelService,
   projectId: string,
   stageId: 'storyline' | 'world_building',
+  previousCandidateId?: string,
 ) {
   let workspace:
     | Extract<
@@ -456,6 +721,9 @@ async function waitForCandidate(
       workspace = response.result;
     }
     expect(workspace?.latestCandidate).not.toBeNull();
+    if (previousCandidateId !== undefined) {
+      expect(workspace?.latestCandidate?.candidateId).not.toBe(previousCandidateId);
+    }
   });
   if (workspace === undefined) throw new Error('Stage workspace missing.');
   return workspace;

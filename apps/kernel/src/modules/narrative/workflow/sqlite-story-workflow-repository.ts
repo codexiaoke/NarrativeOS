@@ -40,6 +40,8 @@ export interface StoryWorkflowFacts {
   readonly entityVersionIds: readonly string[];
   readonly eventVersionIds: readonly string[];
   readonly locationEntityVersionIds: readonly string[];
+  readonly profiledCharacterEntityVersionIds: readonly string[];
+  readonly relationAssertionIds: readonly string[];
   readonly logline: string | null;
   readonly mode: 'adaptation' | 'original' | null;
   readonly ontologyReleaseId: string | null;
@@ -54,6 +56,7 @@ export interface StoryWorkflowFacts {
   readonly targetClassificationVersionId: string | null;
   readonly themeDirection: string | null;
   readonly title: string | null;
+  readonly worldRuleEntityVersionIds: readonly string[];
   readonly validationReportVersionId: string | null;
   readonly validationReportContentHash: string | null;
   readonly validationReportPassingAndCurrent: boolean;
@@ -274,6 +277,8 @@ export class SqliteStoryWorkflowRepository {
         entityVersionIds: [],
         eventVersionIds: [],
         locationEntityVersionIds: [],
+        profiledCharacterEntityVersionIds: [],
+        relationAssertionIds: [],
         logline: null,
         mode: null,
         ontologyReleaseId: null,
@@ -288,6 +293,7 @@ export class SqliteStoryWorkflowRepository {
         targetClassificationVersionId: null,
         themeDirection: null,
         title: null,
+        worldRuleEntityVersionIds: [],
         validationReportVersionId: null,
         validationReportContentHash: null,
         validationReportPassingAndCurrent: false,
@@ -300,13 +306,17 @@ export class SqliteStoryWorkflowRepository {
     const entities = this.database
       .prepare(
         `SELECT entity.entity_type_id AS entityTypeId,
+          version.narrative_profile_json IS NOT NULL AS hasNarrativeProfile,
           baseline.story_entity_version_id AS storyEntityVersionId
         FROM story_baseline_entity_versions baseline
         JOIN story_entities entity ON entity.story_entity_id = baseline.story_entity_id
+        JOIN story_entity_versions version
+          ON version.story_entity_version_id = baseline.story_entity_version_id
         WHERE baseline.story_baseline_id = ? ORDER BY baseline.story_entity_version_id`,
       )
       .all(narrative.storyBaselineId) as readonly {
       readonly entityTypeId: string;
+      readonly hasNarrativeProfile: number;
       readonly storyEntityVersionId: string;
     }[];
     const eventVersionIds = this.database
@@ -317,10 +327,15 @@ export class SqliteStoryWorkflowRepository {
       .all(narrative.storyBaselineId) as readonly { readonly id: string }[];
     const assertionIds = this.database
       .prepare(
-        `SELECT assertion_id AS id FROM story_baseline_assertions
-        WHERE story_baseline_id = ? ORDER BY assertion_id`,
+        `SELECT baseline.assertion_id AS id, assertion.predicate_kind AS predicateKind
+        FROM story_baseline_assertions baseline
+        JOIN story_assertions assertion ON assertion.assertion_id = baseline.assertion_id
+        WHERE baseline.story_baseline_id = ? ORDER BY baseline.assertion_id`,
       )
-      .all(narrative.storyBaselineId) as readonly { readonly id: string }[];
+      .all(narrative.storyBaselineId) as readonly {
+      readonly id: string;
+      readonly predicateKind: 'field' | 'relation';
+    }[];
     const plot = this.database
       .prepare(
         `SELECT plan.current_plot_plan_version_id AS plotPlanVersionId,
@@ -412,6 +427,15 @@ export class SqliteStoryWorkflowRepository {
       locationEntityVersionIds: entities
         .filter(({ entityTypeId }) => entityTypeId === 'nos.core.location')
         .map(({ storyEntityVersionId }) => storyEntityVersionId),
+      profiledCharacterEntityVersionIds: entities
+        .filter(
+          ({ entityTypeId, hasNarrativeProfile }) =>
+            entityTypeId === 'nos.core.character' && hasNarrativeProfile === 1,
+        )
+        .map(({ storyEntityVersionId }) => storyEntityVersionId),
+      relationAssertionIds: assertionIds
+        .filter(({ predicateKind }) => predicateKind === 'relation')
+        .map(({ id }) => id),
       logline: narrative.logline,
       mode: narrative.mode,
       ontologyReleaseId: narrative.ontologyReleaseId,
@@ -426,6 +450,9 @@ export class SqliteStoryWorkflowRepository {
       targetClassificationVersionId: narrative.targetClassificationVersionId,
       themeDirection: narrative.themeDirection,
       title: narrative.title,
+      worldRuleEntityVersionIds: entities
+        .filter(({ entityTypeId }) => entityTypeId === 'nos.core.world_rule')
+        .map(({ storyEntityVersionId }) => storyEntityVersionId),
       validationReportVersionId: finalization?.validationReportVersionId ?? null,
       validationReportContentHash: finalization?.validationReportContentHash ?? null,
       validationReportPassingAndCurrent: finalization?.validationReportPassingAndCurrent === 1,

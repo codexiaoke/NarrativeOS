@@ -28,6 +28,12 @@ export function worldProposalOntologyIssues(
     ontology.release.fields.map((definition) => [definition.fieldId, definition]),
   );
   const issues: string[] = [];
+  const currentEntityVersions = new Map(
+    worldState.entities.map((entity) => [entity.storyEntityId, entity]),
+  );
+  const currentAssertions = new Map(
+    worldState.assertions.map((assertion) => [assertion.assertionId, assertion]),
+  );
 
   const typeFor = (ref: (typeof proposal.assertions)[number]['subject']): string | undefined =>
     ref.kind === 'proposed'
@@ -47,6 +53,23 @@ export function worldProposalOntologyIssues(
     if (subjectType === undefined) {
       issues.push(`第 ${index + 1} 条事实引用了不存在的主体。`);
       return;
+    }
+    if (
+      assertion.supersedesAssertionId !== null &&
+      !currentAssertions.has(assertion.supersedesAssertionId)
+    ) {
+      issues.push(`第 ${index + 1} 条事实替代了不存在的正式事实。`);
+    } else if (assertion.supersedesAssertionId !== null) {
+      const superseded = currentAssertions.get(assertion.supersedesAssertionId);
+      if (
+        superseded !== undefined &&
+        (assertion.subject.kind !== 'existing' ||
+          superseded.subject.kind !== 'entity' ||
+          assertion.subject.storyEntityId !== superseded.subject.storyEntityId ||
+          assertion.predicateDefinitionId !== superseded.predicateDefinitionId)
+      ) {
+        issues.push(`第 ${index + 1} 条事实只能替代同一主体和谓词的正式事实。`);
+      }
     }
     if (assertion.predicateKind === 'relation') {
       const relation = relations.get(assertion.predicateDefinitionId);
@@ -76,6 +99,26 @@ export function worldProposalOntologyIssues(
     }
     if (field.valueKind !== assertion.value.kind) {
       issues.push(`字段“${field.label}”的值类型不正确。`);
+    }
+  });
+
+  proposal.entityRevisions.forEach((revision, index) => {
+    const current = currentEntityVersions.get(revision.storyEntityId);
+    if (current === undefined) {
+      issues.push(`第 ${index + 1} 个人物或世界档案修改引用了不存在的实体。`);
+      return;
+    }
+    if (current.storyEntityVersionId !== revision.expectedStoryEntityVersionId) {
+      issues.push(`第 ${index + 1} 个人物或世界档案修改基于过期版本。`);
+    }
+    if (current.entityTypeId !== revision.entityTypeId) {
+      issues.push(`第 ${index + 1} 个人物或世界档案修改不能改变实体类型。`);
+    }
+  });
+
+  proposal.assertionEnds.forEach((ending, index) => {
+    if (!currentAssertions.has(ending.assertionId)) {
+      issues.push(`第 ${index + 1} 个事实终止操作引用了不存在的正式事实。`);
     }
   });
 

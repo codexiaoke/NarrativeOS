@@ -97,6 +97,24 @@ const entities: readonly StoryEntityVersion[] = [
     description: '正在寻找失踪记忆的航海家。',
     displayName: '林舟',
     entityTypeId: 'nos.core.character',
+    narrativeProfile: {
+      appearance: {
+        everydayStyle: '深色防水外套与旧工装裤。',
+        hairAndMakeup: '短发带盐霜，眼下有长期值夜的疲惫。',
+        identityMarkers: ['旧铜哨'],
+        stablePhysicalTraits: ['左眉浅疤'],
+        states: [],
+      },
+      arcDirection: '从独自追查转向信任同伴。',
+      centralConflict: '寻找记忆会伤害同行者。',
+      externalGoal: '找回失踪记忆。',
+      internalNeed: '接受他人的帮助。',
+      personalityTraits: ['克制', '固执'],
+      profileKind: 'character',
+      secrets: ['隐瞒铜哨来源。'],
+      speechStyle: '短句，很少直接表达情绪。',
+      storyFunction: '推动灯塔真相调查。',
+    },
     storyEntityId: characterId,
     storyEntityVersionId: id(11),
     version: 1,
@@ -109,6 +127,7 @@ const entities: readonly StoryEntityVersion[] = [
     description: '风暴中的最后一座灯塔。',
     displayName: '北岸灯塔',
     entityTypeId: 'nos.core.location',
+    narrativeProfile: null,
     storyEntityId: locationId,
     storyEntityVersionId: id(12),
     version: 1,
@@ -985,6 +1004,8 @@ describe('StoryWorkspace', () => {
     render(<StoryWorkspace projectId={projectId} />);
 
     fireEvent.click(await screen.findByRole('button', { name: /人物与世界/u }));
+    expect(await screen.findByText('文字形象与妆造')).toBeTruthy();
+    expect(screen.getByText('深色防水外套与旧工装裤。')).toBeTruthy();
     const composer = await screen.findByLabelText('给人物与世界 AI 发送消息');
     fireEvent.change(composer, { target: { value: '生成完整的人物与世界候选。' } });
     fireEvent.click(screen.getByRole('button', { name: '发送消息' }));

@@ -122,6 +122,102 @@ export const storyEvidenceInputSchema = z.discriminatedUnion('kind', [
     .strict(),
 ]);
 
+const dossierTextSchema = z.string().trim().min(1).max(1_000);
+const dossierTextListSchema = z.array(z.string().trim().min(1).max(500)).max(12);
+
+export const characterAppearanceStateSchema = z
+  .object({
+    continuityRequirements: dossierTextListSchema,
+    description: dossierTextSchema,
+    forbiddenElements: dossierTextListSchema,
+    label: z.string().trim().min(1).max(120),
+    stateKey: z
+      .string()
+      .trim()
+      .regex(/^[a-z][a-z0-9_]{0,39}$/u),
+    trigger: dossierTextSchema,
+  })
+  .strict();
+
+export const characterNarrativeProfileSchema = z
+  .object({
+    appearance: z
+      .object({
+        everydayStyle: dossierTextSchema,
+        hairAndMakeup: dossierTextSchema,
+        identityMarkers: dossierTextListSchema,
+        stablePhysicalTraits: dossierTextListSchema,
+        states: z.array(characterAppearanceStateSchema).max(12),
+      })
+      .strict(),
+    arcDirection: dossierTextSchema,
+    centralConflict: dossierTextSchema,
+    externalGoal: dossierTextSchema,
+    internalNeed: dossierTextSchema,
+    personalityTraits: dossierTextListSchema,
+    profileKind: z.literal('character'),
+    secrets: dossierTextListSchema,
+    speechStyle: dossierTextSchema,
+    storyFunction: dossierTextSchema,
+  })
+  .strict();
+
+export const locationNarrativeProfileSchema = z
+  .object({
+    atmosphere: dossierTextSchema,
+    dramaticFunction: dossierTextSchema,
+    profileKind: z.literal('location'),
+    socialMeaning: dossierTextSchema,
+    spatialRules: dossierTextListSchema,
+  })
+  .strict();
+
+export const organizationNarrativeProfileSchema = z
+  .object({
+    dramaticFunction: dossierTextSchema,
+    hiddenGoal: dossierTextSchema,
+    membershipRules: dossierTextListSchema,
+    profileKind: z.literal('organization'),
+    publicGoal: dossierTextSchema,
+    values: dossierTextListSchema,
+  })
+  .strict();
+
+export const propNarrativeProfileSchema = z
+  .object({
+    continuityRequirements: dossierTextListSchema,
+    dramaticFunction: dossierTextSchema,
+    profileKind: z.literal('prop'),
+    significance: dossierTextSchema,
+  })
+  .strict();
+
+export const conceptNarrativeProfileSchema = z
+  .object({
+    definition: dossierTextSchema,
+    dramaticFunction: dossierTextSchema,
+    profileKind: z.literal('concept'),
+  })
+  .strict();
+
+export const worldRuleNarrativeProfileSchema = z
+  .object({
+    consequences: dossierTextListSchema,
+    constraint: dossierTextSchema,
+    exceptions: dossierTextListSchema,
+    profileKind: z.literal('world_rule'),
+  })
+  .strict();
+
+export const storyEntityNarrativeProfileSchema = z.discriminatedUnion('profileKind', [
+  characterNarrativeProfileSchema,
+  conceptNarrativeProfileSchema,
+  locationNarrativeProfileSchema,
+  organizationNarrativeProfileSchema,
+  propNarrativeProfileSchema,
+  worldRuleNarrativeProfileSchema,
+]);
+
 export const storyEntityVersionSchema = z
   .object({
     aliases: z.array(z.string().trim().min(1).max(120)).max(20),
@@ -131,6 +227,7 @@ export const storyEntityVersionSchema = z
     description: z.string().trim().max(2_000),
     displayName: z.string().trim().min(1).max(120),
     entityTypeId: storyEntityTypeIdSchema,
+    narrativeProfile: storyEntityNarrativeProfileSchema.nullable().default(null),
     storyEntityId: z.uuid(),
     storyEntityVersionId: z.uuid(),
     version: z.number().int().min(1),
@@ -318,6 +415,7 @@ export const narrativeCreateStoryEntityRequestSchema = requestSchema(
     description: z.string().trim().max(2_000),
     displayName: z.string().trim().min(1).max(120),
     entityTypeId: storyEntityTypeIdSchema,
+    narrativeProfile: storyEntityNarrativeProfileSchema.nullable().optional(),
   },
 );
 export const narrativeRecordStoryEventRequestSchema = requestSchema(
@@ -425,6 +523,9 @@ export type NarrativeEndStoryAssertionRequest = z.infer<
   typeof narrativeEndStoryAssertionRequestSchema
 >;
 export type NarrativeGetWorldStateRequest = z.infer<typeof narrativeGetWorldStateRequestSchema>;
+export type CharacterAppearanceState = z.infer<typeof characterAppearanceStateSchema>;
+export type CharacterNarrativeProfile = z.infer<typeof characterNarrativeProfileSchema>;
+export type StoryEntityNarrativeProfile = z.infer<typeof storyEntityNarrativeProfileSchema>;
 export type StoryEntityVersion = z.infer<typeof storyEntityVersionSchema>;
 export type StoryEvidenceInput = z.infer<typeof storyEvidenceInputSchema>;
 export type StoryEventVersion = z.infer<typeof storyEventVersionSchema>;

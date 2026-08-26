@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { projectIdSchema } from './project';
 import {
   narrativeTimeRangeSchema,
+  storyEntityNarrativeProfileSchema,
   storyEntityTypeIdSchema,
   storyEventRoleSchema,
   storyEventTypeSchema,
@@ -58,7 +59,20 @@ const proposedEntitySchema = z
     description: z.string().trim().max(2_000),
     displayName: z.string().trim().min(1).max(120),
     entityTypeId: storyEntityTypeIdSchema,
+    narrativeProfile: storyEntityNarrativeProfileSchema.nullable().default(null),
     proposedEntityKey: proposedEntityKeySchema,
+  })
+  .strict();
+
+const proposedEntityRevisionSchema = z
+  .object({
+    aliases: z.array(z.string().trim().min(1).max(120)).max(20),
+    description: z.string().trim().max(2_000),
+    displayName: z.string().trim().min(1).max(120),
+    entityTypeId: storyEntityTypeIdSchema,
+    expectedStoryEntityVersionId: z.uuid(),
+    narrativeProfile: storyEntityNarrativeProfileSchema,
+    storyEntityId: z.uuid(),
   })
   .strict();
 
@@ -66,6 +80,7 @@ const proposedAssertionCommon = {
   discourseRange: narrativeTimeRangeSchema.nullable(),
   predicateDefinitionId: z.string().regex(/^nos\.(?:field|rel)\.[a-z0-9_]+$/u),
   subject: stageAgentEntityRefSchema,
+  supersedesAssertionId: z.uuid().nullable().default(null),
   worldRange: narrativeTimeRangeSchema,
 };
 const proposedAssertionSchema = z.discriminatedUnion('predicateKind', [
@@ -88,8 +103,13 @@ const proposedAssertionSchema = z.discriminatedUnion('predicateKind', [
 export const worldBuildingProposalSchema = z
   .object({
     assertions: z.array(proposedAssertionSchema).max(30),
+    assertionEnds: z
+      .array(z.object({ assertionId: z.uuid(), endWorldOrdinal: z.number().int().min(1) }).strict())
+      .max(30)
+      .default([]),
     decisionProposals: z.array(creativeDecisionProposalSchema).max(6).optional(),
-    entities: z.array(proposedEntitySchema).min(1).max(12),
+    entities: z.array(proposedEntitySchema).max(12),
+    entityRevisions: z.array(proposedEntityRevisionSchema).max(12).default([]),
     openQuestions: z.array(z.string().trim().min(1).max(500)).max(8).default([]),
     rationale: z.string().trim().min(1).max(2_000),
     stageId: z.literal('world_building'),
@@ -97,6 +117,15 @@ export const worldBuildingProposalSchema = z
   })
   .strict()
   .superRefine((proposal, context) => {
+    if (
+      proposal.entities.length +
+        proposal.entityRevisions.length +
+        proposal.assertions.length +
+        proposal.assertionEnds.length ===
+      0
+    ) {
+      context.addIssue({ code: 'custom', message: 'World proposal must contain a change.' });
+    }
     const keys = new Set(proposal.entities.map((entity) => entity.proposedEntityKey));
     if (keys.size !== proposal.entities.length) {
       context.addIssue({ code: 'custom', message: 'Proposed entity keys must be unique.' });
@@ -112,6 +141,25 @@ export const worldBuildingProposalSchema = z
             message: 'Assertion references an unknown proposed entity.',
           });
         }
+      }
+    }
+    const revisionIds = new Set(proposal.entityRevisions.map(({ storyEntityId }) => storyEntityId));
+    if (revisionIds.size !== proposal.entityRevisions.length) {
+      context.addIssue({ code: 'custom', message: 'Entity revisions must be unique.' });
+    }
+    const endedIds = new Set(proposal.assertionEnds.map(({ assertionId }) => assertionId));
+    if (endedIds.size !== proposal.assertionEnds.length) {
+      context.addIssue({ code: 'custom', message: 'Assertion ends must be unique.' });
+    }
+    for (const entity of [...proposal.entities, ...proposal.entityRevisions]) {
+      if (
+        entity.narrativeProfile !== null &&
+        entity.narrativeProfile.profileKind !== entity.entityTypeId.replace('nos.core.', '')
+      ) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Entity narrative profile kind must match the entity type.',
+        });
       }
     }
   });

@@ -1,4 +1,91 @@
-import type { CreativeDecision, CreativeDecisionOption } from '@narrativeos/contracts';
+import type {
+  CreativeDecision,
+  CreativeDecisionOption,
+  StoryAssertion,
+  StoryEntityNarrativeProfile,
+  StoryEntityVersion,
+  StoryStageAgentWorkspace,
+  WorldBuildingProposal,
+} from '@narrativeos/contracts';
+
+export interface WorldWorkbenchEntity {
+  readonly aliases: readonly string[];
+  readonly changeKind: 'created' | 'formal' | 'revised';
+  readonly description: string;
+  readonly displayName: string;
+  readonly entityTypeId: StoryEntityVersion['entityTypeId'];
+  readonly narrativeProfile: StoryEntityNarrativeProfile | null;
+  readonly previousVersion?: StoryEntityVersion;
+  readonly proposedEntityKey?: string;
+  readonly storyEntityId?: string;
+  readonly storyEntityVersionId?: string;
+}
+
+export type WorldWorkbenchAssertion = StoryAssertion | WorldBuildingProposal['assertions'][number];
+
+export function projectWorldWorkbench(
+  formalEntities: readonly StoryEntityVersion[],
+  formalAssertions: readonly StoryAssertion[],
+  workspace: StoryStageAgentWorkspace,
+): {
+  readonly assertions: readonly WorldWorkbenchAssertion[];
+  readonly candidate:
+    | (StoryStageAgentWorkspace['latestCandidate'] & {
+        readonly content: WorldBuildingProposal;
+      })
+    | null;
+  readonly entities: readonly WorldWorkbenchEntity[];
+} {
+  const latest = workspace.latestCandidate;
+  const candidate =
+    latest?.status === 'pending' && latest.content.stageId === 'world_building'
+      ? { ...latest, content: latest.content }
+      : null;
+  if (candidate === null) {
+    return {
+      assertions: formalAssertions,
+      candidate: null,
+      entities: formalEntities.map((entity) => ({
+        ...entity,
+        changeKind: 'formal' as const,
+        narrativeProfile: entity.narrativeProfile ?? null,
+      })),
+    };
+  }
+
+  const revisions = new Map(
+    (candidate.content.entityRevisions ?? []).map((revision) => [revision.storyEntityId, revision]),
+  );
+  const endedAssertionIds = new Set(
+    (candidate.content.assertionEnds ?? []).map(({ assertionId }) => assertionId),
+  );
+  return {
+    assertions: [
+      ...formalAssertions.filter(({ assertionId }) => !endedAssertionIds.has(assertionId)),
+      ...candidate.content.assertions,
+    ],
+    candidate,
+    entities: [
+      ...formalEntities.map((entity): WorldWorkbenchEntity => {
+        const revision = revisions.get(entity.storyEntityId);
+        return revision === undefined
+          ? { ...entity, changeKind: 'formal', narrativeProfile: entity.narrativeProfile ?? null }
+          : {
+              ...revision,
+              changeKind: 'revised',
+              previousVersion: entity,
+              storyEntityId: entity.storyEntityId,
+              storyEntityVersionId: entity.storyEntityVersionId,
+            };
+      }),
+      ...candidate.content.entities.map((entity): WorldWorkbenchEntity => ({
+        ...entity,
+        changeKind: 'created',
+        narrativeProfile: entity.narrativeProfile ?? null,
+      })),
+    ],
+  };
+}
 
 export type WorldWorkbenchSection =
   'overview' | 'characters' | 'places' | 'relations' | 'decisions' | 'history';

@@ -13,14 +13,21 @@ import {
   type NarrativeGetWorldStateRequest,
   type NarrativeRecordStoryEventRequest,
   type StoryAssertion,
+  type StoryEntityNarrativeProfile,
   type StoryEntityVersion,
   type StoryEventVersion,
   type StoryFactMutationResult,
+  type WorldBuildingProposal,
   type WorldStateSnapshot,
 } from '@narrativeos/contracts';
 import Database from 'better-sqlite3';
 
-import type { GraphMutationIds } from '../application/temporal-graph-service';
+import type {
+  ApplyWorldBuildingChangeSetInput,
+  GraphMutationIds,
+  WorldBuildingChangeSetResult,
+  WorldChangeSetIds,
+} from '../application/temporal-graph-service';
 import type { ProjectScope } from '../application/ports';
 import { NarrativeError, narrativeIntentFingerprint } from '../domain/narrative';
 
@@ -45,6 +52,11 @@ interface ReceiptRow {
   readonly resultRecordId: string;
   readonly resultStoryBaselineId: string;
 }
+interface WorldChangeSetReceiptRow {
+  readonly changedRecordIdsJson: string;
+  readonly intentFingerprint: string;
+  readonly resultStoryBaselineId: string;
+}
 interface BaselineRow {
   readonly canonScopeId: string;
   readonly createdAt: string;
@@ -64,6 +76,7 @@ interface EntityRow {
   readonly description: string;
   readonly displayName: string;
   readonly entityTypeId: StoryEntityVersion['entityTypeId'];
+  readonly narrativeProfileJson: string | null;
   readonly storyEntityId: string;
   readonly storyEntityVersionId: string;
   readonly version: number;
@@ -140,7 +153,7 @@ export class SqliteTemporalGraphRepository {
     database.pragma('busy_timeout = 5000');
     const migration = database
       .prepare('SELECT 1 AS present FROM schema_migrations WHERE migration_id = ?')
-      .get('0010_project_epistemic_disclosure');
+      .get('0035_project_character_world_dossiers');
     if (migration === undefined) {
       database.close();
       throw new NarrativeError('DEPENDENCY_ERROR', 'Temporal Narrative Graph is unavailable.');
@@ -157,6 +170,7 @@ export class SqliteTemporalGraphRepository {
     input: NarrativeCreateStoryEntityRequest['payload'],
     ids: GraphMutationIds,
   ): Promise<StoryFactMutationResult> {
+    assertProfileMatchesEntityType(input.entityTypeId, input.narrativeProfile ?? null);
     return this.#mutate(input, ids, 'createStoryEntity', 'StoryEntityCreated', () => {
       this.#database
         .prepare(
@@ -171,8 +185,8 @@ export class SqliteTemporalGraphRepository {
         .prepare(
           `INSERT INTO story_entity_versions (
             story_entity_version_id, story_entity_id, version, display_name,
-            aliases_json, description, created_by, created_at
-          ) VALUES (?, ?, 1, ?, ?, ?, 'user', ?)`,
+            aliases_json, description, narrative_profile_json, created_by, created_at
+          ) VALUES (?, ?, 1, ?, ?, ?, ?, 'user', ?)`,
         )
         .run(
           ids.recordVersionId,
@@ -180,6 +194,7 @@ export class SqliteTemporalGraphRepository {
           input.displayName,
           JSON.stringify(input.aliases),
           input.description,
+          input.narrativeProfile == null ? null : JSON.stringify(input.narrativeProfile),
           ids.occurredAt,
         );
       this.#database
@@ -281,132 +296,9 @@ export class SqliteTemporalGraphRepository {
     input: NarrativeAssertStoryFactRequest['payload'],
     ids: GraphMutationIds,
   ): Promise<StoryFactMutationResult> {
-    return this.#mutate(input, ids, 'assertStoryFact', 'StoryFactAsserted', () => {
-      this.#assertGraphCoordinates(
-        ids.storyBaselineId,
-        input.canonScopeId,
-        input.branchId,
-        input.realityFrameId,
-      );
-      const subjectType = this.#nodeType(ids.storyBaselineId, input.canonScopeId, input.subject);
-      this.#validateEvidence(
-        input.canonScopeId,
-        input.evidence,
-        input.assertionKind === 'source_explicit',
-      );
-      if (
-        input.assertionKind === 'source_explicit' &&
-        input.evidence.some((evidence) => evidence.kind !== 'source_document')
-      ) {
-        throw new NarrativeError(
-          'VALIDATION_ERROR',
-          'Source-explicit facts require Source Document evidence.',
-        );
-      }
-      const assertion = input.assertion;
-      let objectKind: string | null = null;
-      let objectId: string | null = null;
-      let scalarKind: string | null = null;
-      let scalarJson: string | null = null;
-      if (assertion.predicateKind === 'relation') {
-        const objectType = this.#nodeType(
-          ids.storyBaselineId,
-          input.canonScopeId,
-          assertion.object,
-        );
-        const relation = this.#database
-          .prepare(
-            `SELECT conflict_strategy AS conflictStrategy
-            FROM narrative_ontology_relation_definitions
-            WHERE ontology_release_id = 'core:narrative:v1' AND relation_id = ?`,
-          )
-          .get(assertion.predicateDefinitionId) as
-          { readonly conflictStrategy: string } | undefined;
-        if (relation === undefined) {
-          throw new NarrativeError('VALIDATION_ERROR', 'Story Relation is not defined.');
-        }
-        this.#assertRelationType('domain', assertion.predicateDefinitionId, subjectType);
-        this.#assertRelationType('range', assertion.predicateDefinitionId, objectType);
-        if (relation.conflictStrategy === 'reject_overlap') {
-          this.#assertNoRejectedOverlap(input, ids.storyBaselineId);
-        }
-        objectKind = assertion.object.kind;
-        objectId = nodeId(assertion.object);
-      } else {
-        const field = this.#database
-          .prepare(
-            `SELECT owner_type_id AS ownerTypeId, value_kind AS valueKind
-            FROM narrative_ontology_field_definitions
-            WHERE ontology_release_id = 'core:narrative:v1' AND field_id = ?`,
-          )
-          .get(assertion.predicateDefinitionId) as
-          { readonly ownerTypeId: string; readonly valueKind: string } | undefined;
-        if (
-          field === undefined ||
-          field.ownerTypeId !== subjectType ||
-          field.valueKind !== assertion.scalarValue.kind
-        ) {
-          throw new NarrativeError(
-            'VALIDATION_ERROR',
-            'Story Field owner or scalar value kind is invalid.',
-          );
-        }
-        scalarKind = assertion.scalarValue.kind;
-        scalarJson = JSON.stringify(assertion.scalarValue.value);
-      }
-      if (input.supersedesAssertionId !== null) {
-        this.#requireAssertionInBaseline(
-          ids.storyBaselineId,
-          input.canonScopeId,
-          input.supersedesAssertionId,
-        );
-      }
-      const discourse = input.discourseRange;
-      this.#database
-        .prepare(
-          `INSERT INTO story_assertions (
-            assertion_id, narrative_project_id, canon_scope_id, subject_kind, subject_id,
-            predicate_kind, predicate_definition_id, object_kind, object_id,
-            scalar_kind, scalar_value_json, branch_id, reality_frame_id,
-            world_start_ordinal, world_end_ordinal,
-            discourse_start_ordinal, discourse_end_ordinal,
-            assertion_kind, review_status, confidence, ontology_release_id,
-            supersedes_assertion_id, created_by, created_at
-          ) SELECT ?, narrative_project_id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-            ?, 'accepted', ?, ontology_version_key, ?, 'user', ?
-          FROM narrative_projects WHERE project_id = ?`,
-        )
-        .run(
-          ids.recordId,
-          input.canonScopeId,
-          input.subject.kind,
-          nodeId(input.subject),
-          assertion.predicateKind,
-          assertion.predicateDefinitionId,
-          objectKind,
-          objectId,
-          scalarKind,
-          scalarJson,
-          input.branchId,
-          input.realityFrameId,
-          input.worldRange.startOrdinal,
-          input.worldRange.endOrdinal,
-          discourse?.startOrdinal ?? null,
-          discourse?.endOrdinal ?? null,
-          input.assertionKind,
-          input.confidence,
-          input.supersedesAssertionId,
-          ids.occurredAt,
-          this.#projectId,
-        );
-      this.#insertEvidence('assertion', ids.recordId, input.evidence, ids.evidenceIds);
-      this.#database
-        .prepare(
-          `INSERT INTO story_baseline_assertions (story_baseline_id, assertion_id)
-          VALUES (?, ?)`,
-        )
-        .run(ids.storyBaselineId, ids.recordId);
-    });
+    return this.#mutate(input, ids, 'assertStoryFact', 'StoryFactAsserted', () =>
+      this.#writeAssertion(input, ids),
+    );
   }
 
   public async endStoryAssertion(
@@ -418,37 +310,265 @@ export class SqliteTemporalGraphRepository {
       ids,
       'endStoryAssertion',
       'StoryAssertionEnded',
-      () => {
-        const assertion = this.#requireAssertionInBaseline(
-          ids.storyBaselineId,
-          input.canonScopeId,
-          input.assertionId,
-        );
-        if (
-          input.endWorldOrdinal <= assertion.worldStartOrdinal ||
-          (assertion.worldEndOrdinal !== null &&
-            input.endWorldOrdinal > assertion.worldEndOrdinal) ||
-          assertion.endedAtWorldOrdinal !== null
-        ) {
-          throw new NarrativeError('VALIDATION_ERROR', 'Assertion end ordinal is invalid.');
-        }
-        this.#database
-          .prepare(
-            `INSERT INTO story_assertion_terminations (
-            assertion_termination_id, assertion_id, end_world_ordinal, created_by, created_at
-          ) VALUES (?, ?, ?, 'user', ?)`,
-          )
-          .run(ids.recordVersionId, input.assertionId, input.endWorldOrdinal, ids.occurredAt);
-        this.#database
-          .prepare(
-            `INSERT INTO story_baseline_assertion_terminations (
-            story_baseline_id, assertion_termination_id
-          ) VALUES (?, ?)`,
-          )
-          .run(ids.storyBaselineId, ids.recordVersionId);
-      },
+      () => this.#writeAssertionEnd(input, ids),
       input.assertionId,
     );
+  }
+
+  public applyWorldBuildingChangeSet(
+    input: ApplyWorldBuildingChangeSetInput,
+    ids: WorldChangeSetIds,
+  ): Promise<WorldBuildingChangeSetResult> {
+    if (input.projectId !== this.#projectId) {
+      throw new NarrativeError('NOT_FOUND', 'Project was not found.');
+    }
+    const intent: Record<string, unknown> = { ...input };
+    delete intent.idempotencyKey;
+    const fingerprint = narrativeIntentFingerprint(intent);
+    try {
+      const result = this.#database.transaction(() => {
+        const receipt = this.#database
+          .prepare(
+            `SELECT intent_fingerprint AS intentFingerprint,
+              result_story_baseline_id AS resultStoryBaselineId,
+              changed_record_ids_json AS changedRecordIdsJson
+            FROM narrative_world_changeset_commands
+            WHERE idempotency_key = ? AND narrative_project_id IN (
+              SELECT narrative_project_id FROM narrative_projects WHERE project_id = ?
+            )`,
+          )
+          .get(input.idempotencyKey, this.#projectId) as WorldChangeSetReceiptRow | undefined;
+        if (receipt !== undefined) {
+          if (receipt.intentFingerprint !== fingerprint) {
+            throw new NarrativeError(
+              'CONFLICT',
+              'World ChangeSet idempotency key was already used for another intent.',
+            );
+          }
+          return {
+            baseline: this.#readBaseline(receipt.resultStoryBaselineId),
+            changedRecordIds: JSON.parse(receipt.changedRecordIdsJson) as readonly string[],
+          };
+        }
+        const context = this.#requireContext();
+        if (
+          context.currentStoryBaselineId !== input.expectedStoryBaselineId ||
+          context.canonScopeId !== input.canonScopeId
+        ) {
+          throw new NarrativeError('CONFLICT', 'Story Baseline changed or Canon is not writable.');
+        }
+        this.#assertGraphCoordinates(
+          input.expectedStoryBaselineId,
+          input.canonScopeId,
+          input.branchId,
+          input.realityFrameId,
+        );
+        const currentEntities = new Map(
+          this.#readEntities(input.expectedStoryBaselineId).map((entity) => [
+            entity.storyEntityId,
+            entity,
+          ]),
+        );
+        input.proposal.entityRevisions.forEach((revision) => {
+          const current = currentEntities.get(revision.storyEntityId);
+          if (
+            current === undefined ||
+            current.storyEntityVersionId !== revision.expectedStoryEntityVersionId ||
+            current.entityTypeId !== revision.entityTypeId
+          ) {
+            throw new NarrativeError(
+              'CONFLICT',
+              'Entity revision is stale or changes the stable entity type.',
+            );
+          }
+          assertProfileMatchesEntityType(revision.entityTypeId, revision.narrativeProfile);
+        });
+        input.proposal.entities.forEach((entity) =>
+          assertProfileMatchesEntityType(entity.entityTypeId, entity.narrativeProfile),
+        );
+
+        this.#advanceBaseline(context, input, {
+          auditId: ids.auditId,
+          eventId: ids.eventId,
+          evidenceIds: [],
+          factChangeSetId: ids.factChangeSetId,
+          occurredAt: ids.occurredAt,
+          recordId: input.proposal.entities[0]?.proposedEntityKey ?? ids.storyBaselineId,
+          recordVersionId: ids.storyBaselineId,
+          storyBaselineId: ids.storyBaselineId,
+        });
+
+        const proposedIds = new Map<string, string>();
+        input.proposal.entities.forEach((entity, index) => {
+          const storyEntityId = requireAt(ids.entityIds, index, 'Entity ID');
+          const storyEntityVersionId = requireAt(ids.entityVersionIds, index, 'Entity Version ID');
+          proposedIds.set(entity.proposedEntityKey, storyEntityId);
+          this.#database
+            .prepare(
+              `INSERT INTO story_entities (
+                story_entity_id, narrative_project_id, canon_scope_id,
+                entity_type_id, ontology_release_id, created_at
+              ) SELECT ?, narrative_project_id, ?, ?, ontology_version_key, ?
+              FROM narrative_projects WHERE project_id = ?`,
+            )
+            .run(
+              storyEntityId,
+              input.canonScopeId,
+              entity.entityTypeId,
+              ids.occurredAt,
+              this.#projectId,
+            );
+          this.#database
+            .prepare(
+              `INSERT INTO story_entity_versions (
+                story_entity_version_id, story_entity_id, version, display_name,
+                aliases_json, description, narrative_profile_json, created_by, created_at
+              ) VALUES (?, ?, 1, ?, ?, ?, ?, 'user', ?)`,
+            )
+            .run(
+              storyEntityVersionId,
+              storyEntityId,
+              entity.displayName,
+              JSON.stringify(entity.aliases),
+              entity.description,
+              entity.narrativeProfile === null ? null : JSON.stringify(entity.narrativeProfile),
+              ids.occurredAt,
+            );
+          this.#database
+            .prepare(
+              `INSERT INTO story_baseline_entity_versions (
+                story_baseline_id, story_entity_id, story_entity_version_id
+              ) VALUES (?, ?, ?)`,
+            )
+            .run(ids.storyBaselineId, storyEntityId, storyEntityVersionId);
+        });
+
+        input.proposal.entityRevisions.forEach((revision, index) => {
+          const current = currentEntities.get(revision.storyEntityId);
+          if (current === undefined) {
+            throw new NarrativeError('CONFLICT', 'Entity revision target is unavailable.');
+          }
+          const storyEntityVersionId = requireAt(
+            ids.revisionVersionIds,
+            index,
+            'Revision Version ID',
+          );
+          this.#database
+            .prepare(
+              `INSERT INTO story_entity_versions (
+                story_entity_version_id, story_entity_id, version, display_name,
+                aliases_json, description, narrative_profile_json, created_by, created_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, 'user', ?)`,
+            )
+            .run(
+              storyEntityVersionId,
+              revision.storyEntityId,
+              current.version + 1,
+              revision.displayName,
+              JSON.stringify(revision.aliases),
+              revision.description,
+              JSON.stringify(revision.narrativeProfile),
+              ids.occurredAt,
+            );
+          this.#database
+            .prepare(
+              `UPDATE story_baseline_entity_versions SET story_entity_version_id = ?
+              WHERE story_baseline_id = ? AND story_entity_id = ?`,
+            )
+            .run(storyEntityVersionId, ids.storyBaselineId, revision.storyEntityId);
+        });
+
+        input.proposal.assertionEnds.forEach((ending, index) =>
+          this.#writeAssertionEnd(
+            {
+              assertionId: ending.assertionId,
+              canonScopeId: input.canonScopeId,
+              endWorldOrdinal: ending.endWorldOrdinal,
+              expectedStoryBaselineId: input.expectedStoryBaselineId,
+              idempotencyKey: input.idempotencyKey,
+              projectId: input.projectId,
+              reason: input.reason,
+            },
+            {
+              auditId: ids.auditId,
+              eventId: ids.eventId,
+              evidenceIds: [],
+              factChangeSetId: ids.factChangeSetId,
+              occurredAt: ids.occurredAt,
+              recordId: ending.assertionId,
+              recordVersionId: requireAt(ids.terminationIds, index, 'Assertion Termination ID'),
+              storyBaselineId: ids.storyBaselineId,
+            },
+          ),
+        );
+
+        input.proposal.assertions.forEach((assertion, index) => {
+          const assertionId = requireAt(ids.assertionIds, index, 'Assertion ID');
+          const evidenceId = requireAt(ids.assertionEvidenceIds, index, 'Assertion Evidence ID');
+          this.#writeAssertion(
+            {
+              assertion:
+                assertion.predicateKind === 'relation'
+                  ? {
+                      object: resolveChangeSetRef(assertion.object, proposedIds),
+                      predicateDefinitionId: assertion.predicateDefinitionId,
+                      predicateKind: 'relation',
+                    }
+                  : {
+                      predicateDefinitionId: assertion.predicateDefinitionId,
+                      predicateKind: 'field',
+                      scalarValue: assertion.value,
+                    },
+              assertionKind: 'author_decision',
+              branchId: input.branchId,
+              canonScopeId: input.canonScopeId,
+              confidence: 1,
+              discourseRange: assertion.discourseRange,
+              evidence: [{ kind: 'author_decision', note: input.proposal.rationale }],
+              expectedStoryBaselineId: input.expectedStoryBaselineId,
+              idempotencyKey: input.idempotencyKey,
+              projectId: input.projectId,
+              realityFrameId: input.realityFrameId,
+              reason: input.reason,
+              subject: resolveChangeSetRef(assertion.subject, proposedIds),
+              supersedesAssertionId: assertion.supersedesAssertionId,
+              worldRange: assertion.worldRange,
+            },
+            {
+              auditId: ids.auditId,
+              eventId: ids.eventId,
+              evidenceIds: [evidenceId],
+              factChangeSetId: ids.factChangeSetId,
+              occurredAt: ids.occurredAt,
+              recordId: assertionId,
+              recordVersionId: assertionId,
+              storyBaselineId: ids.storyBaselineId,
+            },
+          );
+        });
+
+        const changedRecordIds = [
+          ...ids.entityIds,
+          ...input.proposal.entityRevisions.map(({ storyEntityId }) => storyEntityId),
+          ...ids.assertionIds,
+          ...input.proposal.assertionEnds.map(({ assertionId }) => assertionId),
+        ];
+        this.#recordWorldChangeSet(
+          input,
+          ids,
+          context.narrativeProjectId,
+          fingerprint,
+          changedRecordIds,
+        );
+        return { baseline: this.#readBaseline(ids.storyBaselineId), changedRecordIds };
+      })();
+      return Promise.resolve(result);
+    } catch (error) {
+      if (error instanceof NarrativeError) throw error;
+      throw new NarrativeError('INTERNAL_ERROR', 'World ChangeSet application failed.', false, {
+        cause: error,
+      });
+    }
   }
 
   public async getWorldState(
@@ -512,6 +632,223 @@ export class SqliteTemporalGraphRepository {
       events,
       inverseRelations: this.#inverseRelations(assertions),
     });
+  }
+
+  #writeAssertion(input: NarrativeAssertStoryFactRequest['payload'], ids: GraphMutationIds): void {
+    this.#assertGraphCoordinates(
+      ids.storyBaselineId,
+      input.canonScopeId,
+      input.branchId,
+      input.realityFrameId,
+    );
+    const subjectType = this.#nodeType(ids.storyBaselineId, input.canonScopeId, input.subject);
+    this.#validateEvidence(
+      input.canonScopeId,
+      input.evidence,
+      input.assertionKind === 'source_explicit',
+    );
+    if (
+      input.assertionKind === 'source_explicit' &&
+      input.evidence.some((evidence) => evidence.kind !== 'source_document')
+    ) {
+      throw new NarrativeError(
+        'VALIDATION_ERROR',
+        'Source-explicit facts require Source Document evidence.',
+      );
+    }
+    const assertion = input.assertion;
+    let objectKind: string | null = null;
+    let objectId: string | null = null;
+    let scalarKind: string | null = null;
+    let scalarJson: string | null = null;
+    if (assertion.predicateKind === 'relation') {
+      const objectType = this.#nodeType(ids.storyBaselineId, input.canonScopeId, assertion.object);
+      const relation = this.#database
+        .prepare(
+          `SELECT conflict_strategy AS conflictStrategy
+          FROM narrative_ontology_relation_definitions
+          WHERE ontology_release_id = 'core:narrative:v1' AND relation_id = ?`,
+        )
+        .get(assertion.predicateDefinitionId) as { readonly conflictStrategy: string } | undefined;
+      if (relation === undefined) {
+        throw new NarrativeError('VALIDATION_ERROR', 'Story Relation is not defined.');
+      }
+      this.#assertRelationType('domain', assertion.predicateDefinitionId, subjectType);
+      this.#assertRelationType('range', assertion.predicateDefinitionId, objectType);
+      if (relation.conflictStrategy === 'reject_overlap') {
+        this.#assertNoRejectedOverlap(input, ids.storyBaselineId);
+      }
+      objectKind = assertion.object.kind;
+      objectId = nodeId(assertion.object);
+    } else {
+      const field = this.#database
+        .prepare(
+          `SELECT owner_type_id AS ownerTypeId, value_kind AS valueKind
+          FROM narrative_ontology_field_definitions
+          WHERE ontology_release_id = 'core:narrative:v1' AND field_id = ?`,
+        )
+        .get(assertion.predicateDefinitionId) as
+        { readonly ownerTypeId: string; readonly valueKind: string } | undefined;
+      if (
+        field === undefined ||
+        field.ownerTypeId !== subjectType ||
+        field.valueKind !== assertion.scalarValue.kind
+      ) {
+        throw new NarrativeError(
+          'VALIDATION_ERROR',
+          'Story Field owner or scalar value kind is invalid.',
+        );
+      }
+      scalarKind = assertion.scalarValue.kind;
+      scalarJson = JSON.stringify(assertion.scalarValue.value);
+    }
+    if (input.supersedesAssertionId !== null) {
+      this.#requireAssertionInBaseline(
+        ids.storyBaselineId,
+        input.canonScopeId,
+        input.supersedesAssertionId,
+      );
+    }
+    const discourse = input.discourseRange;
+    this.#database
+      .prepare(
+        `INSERT INTO story_assertions (
+          assertion_id, narrative_project_id, canon_scope_id, subject_kind, subject_id,
+          predicate_kind, predicate_definition_id, object_kind, object_id,
+          scalar_kind, scalar_value_json, branch_id, reality_frame_id,
+          world_start_ordinal, world_end_ordinal,
+          discourse_start_ordinal, discourse_end_ordinal,
+          assertion_kind, review_status, confidence, ontology_release_id,
+          supersedes_assertion_id, created_by, created_at
+        ) SELECT ?, narrative_project_id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+          ?, 'accepted', ?, ontology_version_key, ?, 'user', ?
+        FROM narrative_projects WHERE project_id = ?`,
+      )
+      .run(
+        ids.recordId,
+        input.canonScopeId,
+        input.subject.kind,
+        nodeId(input.subject),
+        assertion.predicateKind,
+        assertion.predicateDefinitionId,
+        objectKind,
+        objectId,
+        scalarKind,
+        scalarJson,
+        input.branchId,
+        input.realityFrameId,
+        input.worldRange.startOrdinal,
+        input.worldRange.endOrdinal,
+        discourse?.startOrdinal ?? null,
+        discourse?.endOrdinal ?? null,
+        input.assertionKind,
+        input.confidence,
+        input.supersedesAssertionId,
+        ids.occurredAt,
+        this.#projectId,
+      );
+    this.#insertEvidence('assertion', ids.recordId, input.evidence, ids.evidenceIds);
+    this.#database
+      .prepare(
+        `INSERT INTO story_baseline_assertions (story_baseline_id, assertion_id)
+        VALUES (?, ?)`,
+      )
+      .run(ids.storyBaselineId, ids.recordId);
+  }
+
+  #writeAssertionEnd(
+    input: NarrativeEndStoryAssertionRequest['payload'],
+    ids: GraphMutationIds,
+  ): void {
+    const assertion = this.#requireAssertionInBaseline(
+      ids.storyBaselineId,
+      input.canonScopeId,
+      input.assertionId,
+    );
+    if (
+      input.endWorldOrdinal <= assertion.worldStartOrdinal ||
+      (assertion.worldEndOrdinal !== null && input.endWorldOrdinal > assertion.worldEndOrdinal) ||
+      assertion.endedAtWorldOrdinal !== null
+    ) {
+      throw new NarrativeError('VALIDATION_ERROR', 'Assertion end ordinal is invalid.');
+    }
+    this.#database
+      .prepare(
+        `INSERT INTO story_assertion_terminations (
+          assertion_termination_id, assertion_id, end_world_ordinal, created_by, created_at
+        ) VALUES (?, ?, ?, 'user', ?)`,
+      )
+      .run(ids.recordVersionId, input.assertionId, input.endWorldOrdinal, ids.occurredAt);
+    this.#database
+      .prepare(
+        `INSERT INTO story_baseline_assertion_terminations (
+          story_baseline_id, assertion_termination_id
+        ) VALUES (?, ?)`,
+      )
+      .run(ids.storyBaselineId, ids.recordVersionId);
+  }
+
+  #recordWorldChangeSet(
+    input: ApplyWorldBuildingChangeSetInput,
+    ids: WorldChangeSetIds,
+    narrativeProjectId: string,
+    fingerprint: string,
+    changedRecordIds: readonly string[],
+  ): void {
+    const changedRecordIdsJson = JSON.stringify(changedRecordIds);
+    this.#database
+      .prepare(
+        `INSERT INTO narrative_world_changeset_commands (
+          idempotency_key, narrative_project_id, intent_fingerprint,
+          result_story_baseline_id, changed_record_ids_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        input.idempotencyKey,
+        narrativeProjectId,
+        fingerprint,
+        ids.storyBaselineId,
+        changedRecordIdsJson,
+        ids.occurredAt,
+      );
+    const payloadJson = JSON.stringify({
+      assertionCount: input.proposal.assertions.length,
+      assertionEndCount: input.proposal.assertionEnds.length,
+      changedRecordIds,
+      entityCreateCount: input.proposal.entities.length,
+      entityRevisionCount: input.proposal.entityRevisions.length,
+      storyBaselineId: ids.storyBaselineId,
+    });
+    this.#database
+      .prepare(
+        `INSERT INTO narrative_world_changeset_audit_log (
+          audit_id, project_id, narrative_project_id, fact_change_set_id,
+          event_type, occurred_at, payload_json
+        ) VALUES (?, ?, ?, ?, 'WorldChangeSetApplied', ?, ?)`,
+      )
+      .run(
+        ids.auditId,
+        this.#projectId,
+        narrativeProjectId,
+        ids.factChangeSetId,
+        ids.occurredAt,
+        payloadJson,
+      );
+    this.#database
+      .prepare(
+        `INSERT INTO narrative_world_changeset_outbox (
+          event_id, project_id, narrative_project_id, fact_change_set_id,
+          event_type, occurred_at, payload_json, published_at
+        ) VALUES (?, ?, ?, ?, 'WorldChangeSetApplied', ?, ?, NULL)`,
+      )
+      .run(
+        ids.eventId,
+        this.#projectId,
+        narrativeProjectId,
+        ids.factChangeSetId,
+        ids.occurredAt,
+        payloadJson,
+      );
   }
 
   #mutate(
@@ -849,7 +1186,8 @@ export class SqliteTemporalGraphRepository {
           e.entity_type_id AS entityTypeId,
           v.story_entity_version_id AS storyEntityVersionId, v.version,
           v.display_name AS displayName, v.aliases_json AS aliasesJson,
-          v.description, v.created_at AS createdAt
+          v.description, v.narrative_profile_json AS narrativeProfileJson,
+          v.created_at AS createdAt
         FROM story_baseline_entity_versions member
         JOIN story_entities e ON e.story_entity_id = member.story_entity_id
         JOIN story_entity_versions v
@@ -866,6 +1204,10 @@ export class SqliteTemporalGraphRepository {
         description: row.description,
         displayName: row.displayName,
         entityTypeId: row.entityTypeId,
+        narrativeProfile:
+          row.narrativeProfileJson === null
+            ? null
+            : (JSON.parse(row.narrativeProfileJson) as unknown),
         storyEntityId: row.storyEntityId,
         storyEntityVersionId: row.storyEntityVersionId,
         version: row.version,
@@ -1299,4 +1641,40 @@ function mapEvidence(row: EvidenceRow) {
         locatorLabel: row.locatorLabel,
         sourceDocumentVersionId: row.sourceDocumentVersionId,
       };
+}
+
+function assertProfileMatchesEntityType(
+  entityTypeId: StoryEntityVersion['entityTypeId'],
+  profile: StoryEntityNarrativeProfile | null,
+): void {
+  if (profile === null) return;
+  const expectedProfileKind = entityTypeId.replace('nos.core.', '');
+  if (profile.profileKind !== expectedProfileKind) {
+    throw new NarrativeError(
+      'VALIDATION_ERROR',
+      `Narrative profile ${profile.profileKind} does not match ${entityTypeId}.`,
+    );
+  }
+}
+
+function resolveChangeSetRef(
+  ref: WorldBuildingProposal['assertions'][number]['subject'],
+  proposedIds: ReadonlyMap<string, string>,
+): { readonly kind: 'entity'; readonly storyEntityId: string } {
+  if (ref.kind === 'existing') {
+    return { kind: 'entity', storyEntityId: ref.storyEntityId };
+  }
+  const storyEntityId = proposedIds.get(ref.proposedEntityKey);
+  if (storyEntityId === undefined) {
+    throw new NarrativeError('VALIDATION_ERROR', 'Proposed entity reference was not found.');
+  }
+  return { kind: 'entity', storyEntityId };
+}
+
+function requireAt<T>(values: readonly T[], index: number, label: string): T {
+  const value = values[index];
+  if (value === undefined) {
+    throw new NarrativeError('INTERNAL_ERROR', `${label} allocation is incomplete.`);
+  }
+  return value;
 }

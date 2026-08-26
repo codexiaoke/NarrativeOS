@@ -38,6 +38,7 @@ import {
   PROJECT_CREATIVE_BRIEF_RESEARCH_MIGRATION_ID,
   PROJECT_STORY_CORE_WORKBENCH_MIGRATION_ID,
   PROJECT_WORLD_WORKBENCH_MIGRATION_ID,
+  PROJECT_CHARACTER_WORLD_DOSSIER_MIGRATION_ID,
   PROJECT_SETTINGS_MIGRATION_ID,
   PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID,
   WORKSPACE_CREATION_INTENTS_MIGRATION_ID,
@@ -261,7 +262,12 @@ export async function backupProjectDatabaseBeforeMigrations(
                                                                         PROJECT_WORLD_WORKBENCH_MIGRATION_ID,
                                                                       )
                                                                     ? PROJECT_WORLD_WORKBENCH_MIGRATION_ID
-                                                                    : undefined;
+                                                                    : !hasAppliedMigration(
+                                                                          database,
+                                                                          PROJECT_CHARACTER_WORLD_DOSSIER_MIGRATION_ID,
+                                                                        )
+                                                                      ? PROJECT_CHARACTER_WORLD_DOSSIER_MIGRATION_ID
+                                                                      : undefined;
 
   if (beforeMigrationId === undefined) {
     return;

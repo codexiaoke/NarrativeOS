@@ -38,6 +38,171 @@ const entityRefSchema = {
   ],
 } as const;
 
+const dossierTextSchema = { maxLength: 300, minLength: 1, type: 'string' } as const;
+const dossierTextListSchema = {
+  items: dossierTextSchema,
+  maxItems: 6,
+  type: 'array',
+} as const;
+const characterProfileSchema = {
+  additionalProperties: false,
+  properties: {
+    appearance: {
+      additionalProperties: false,
+      properties: {
+        everydayStyle: dossierTextSchema,
+        hairAndMakeup: dossierTextSchema,
+        identityMarkers: dossierTextListSchema,
+        stablePhysicalTraits: dossierTextListSchema,
+        states: {
+          items: {
+            additionalProperties: false,
+            properties: {
+              continuityRequirements: dossierTextListSchema,
+              description: dossierTextSchema,
+              forbiddenElements: dossierTextListSchema,
+              label: { maxLength: 120, minLength: 1, type: 'string' },
+              stateKey: { pattern: '^[a-z][a-z0-9_]{0,39}$', type: 'string' },
+              trigger: dossierTextSchema,
+            },
+            required: [
+              'stateKey',
+              'label',
+              'description',
+              'trigger',
+              'continuityRequirements',
+              'forbiddenElements',
+            ],
+            type: 'object',
+          },
+          maxItems: 4,
+          type: 'array',
+        },
+      },
+      required: [
+        'stablePhysicalTraits',
+        'everydayStyle',
+        'identityMarkers',
+        'hairAndMakeup',
+        'states',
+      ],
+      type: 'object',
+    },
+    arcDirection: dossierTextSchema,
+    centralConflict: dossierTextSchema,
+    externalGoal: dossierTextSchema,
+    internalNeed: dossierTextSchema,
+    personalityTraits: dossierTextListSchema,
+    profileKind: { const: 'character' },
+    secrets: dossierTextListSchema,
+    speechStyle: dossierTextSchema,
+    storyFunction: dossierTextSchema,
+  },
+  required: [
+    'profileKind',
+    'storyFunction',
+    'externalGoal',
+    'internalNeed',
+    'centralConflict',
+    'arcDirection',
+    'personalityTraits',
+    'speechStyle',
+    'secrets',
+    'appearance',
+  ],
+  type: 'object',
+} as const;
+const narrativeProfileSchema = {
+  oneOf: [
+    characterProfileSchema,
+    {
+      additionalProperties: false,
+      properties: {
+        definition: dossierTextSchema,
+        dramaticFunction: dossierTextSchema,
+        profileKind: { const: 'concept' },
+      },
+      required: ['profileKind', 'definition', 'dramaticFunction'],
+      type: 'object',
+    },
+    {
+      additionalProperties: false,
+      properties: {
+        atmosphere: dossierTextSchema,
+        dramaticFunction: dossierTextSchema,
+        profileKind: { const: 'location' },
+        socialMeaning: dossierTextSchema,
+        spatialRules: dossierTextListSchema,
+      },
+      required: ['profileKind', 'dramaticFunction', 'atmosphere', 'spatialRules', 'socialMeaning'],
+      type: 'object',
+    },
+    {
+      additionalProperties: false,
+      properties: {
+        dramaticFunction: dossierTextSchema,
+        hiddenGoal: dossierTextSchema,
+        membershipRules: dossierTextListSchema,
+        profileKind: { const: 'organization' },
+        publicGoal: dossierTextSchema,
+        values: dossierTextListSchema,
+      },
+      required: [
+        'profileKind',
+        'dramaticFunction',
+        'publicGoal',
+        'hiddenGoal',
+        'values',
+        'membershipRules',
+      ],
+      type: 'object',
+    },
+    {
+      additionalProperties: false,
+      properties: {
+        continuityRequirements: dossierTextListSchema,
+        dramaticFunction: dossierTextSchema,
+        profileKind: { const: 'prop' },
+        significance: dossierTextSchema,
+      },
+      required: ['profileKind', 'dramaticFunction', 'significance', 'continuityRequirements'],
+      type: 'object',
+    },
+    {
+      additionalProperties: false,
+      properties: {
+        consequences: dossierTextListSchema,
+        constraint: dossierTextSchema,
+        exceptions: dossierTextListSchema,
+        profileKind: { const: 'world_rule' },
+      },
+      required: ['profileKind', 'constraint', 'exceptions', 'consequences'],
+      type: 'object',
+    },
+  ],
+} as const;
+
+const proposedEntityProperties = {
+  aliases: {
+    items: { maxLength: 120, minLength: 1, type: 'string' },
+    maxItems: 4,
+    type: 'array',
+  },
+  description: { maxLength: 200, type: 'string' },
+  displayName: { maxLength: 120, minLength: 1, type: 'string' },
+  entityTypeId: {
+    enum: [
+      'nos.core.character',
+      'nos.core.location',
+      'nos.core.organization',
+      'nos.core.prop',
+      'nos.core.concept',
+      'nos.core.world_rule',
+    ],
+  },
+  narrativeProfile: narrativeProfileSchema,
+} as const;
+
 export const WORLD_BUILDING_OUTPUT_TOOL = {
   description:
     'Submit a reviewable batch of ontology-typed entities and facts. This never writes Story Bible facts until the user adopts it.',
@@ -57,6 +222,9 @@ export const WORLD_BUILDING_OUTPUT_TOOL = {
                 predicateDefinitionId: { pattern: '^nos\\.rel\\.[a-z0-9_]+$', type: 'string' },
                 predicateKind: { const: 'relation' },
                 subject: entityRefSchema,
+                supersedesAssertionId: {
+                  anyOf: [{ format: 'uuid', type: 'string' }, { type: 'null' }],
+                },
                 worldRange: rangeSchema,
               },
               required: [
@@ -64,6 +232,7 @@ export const WORLD_BUILDING_OUTPUT_TOOL = {
                 'predicateDefinitionId',
                 'subject',
                 'object',
+                'supersedesAssertionId',
                 'worldRange',
                 'discourseRange',
               ],
@@ -76,6 +245,9 @@ export const WORLD_BUILDING_OUTPUT_TOOL = {
                 predicateDefinitionId: { pattern: '^nos\\.field\\.[a-z0-9_]+$', type: 'string' },
                 predicateKind: { const: 'field' },
                 subject: entityRefSchema,
+                supersedesAssertionId: {
+                  anyOf: [{ format: 'uuid', type: 'string' }, { type: 'null' }],
+                },
                 value: {
                   oneOf: [
                     {
@@ -114,12 +286,26 @@ export const WORLD_BUILDING_OUTPUT_TOOL = {
                 'predicateDefinitionId',
                 'subject',
                 'value',
+                'supersedesAssertionId',
                 'worldRange',
                 'discourseRange',
               ],
               type: 'object',
             },
           ],
+        },
+        maxItems: 10,
+        type: 'array',
+      },
+      assertionEnds: {
+        items: {
+          additionalProperties: false,
+          properties: {
+            assertionId: { format: 'uuid', type: 'string' },
+            endWorldOrdinal: { minimum: 1, type: 'integer' },
+          },
+          required: ['assertionId', 'endWorldOrdinal'],
+          type: 'object',
         },
         maxItems: 10,
         type: 'array',
@@ -170,30 +356,42 @@ export const WORLD_BUILDING_OUTPUT_TOOL = {
         items: {
           additionalProperties: false,
           properties: {
-            aliases: {
-              items: { maxLength: 120, minLength: 1, type: 'string' },
-              maxItems: 4,
-              type: 'array',
-            },
-            description: { maxLength: 200, type: 'string' },
-            displayName: { maxLength: 120, minLength: 1, type: 'string' },
-            entityTypeId: {
-              enum: [
-                'nos.core.character',
-                'nos.core.location',
-                'nos.core.organization',
-                'nos.core.prop',
-                'nos.core.concept',
-                'nos.core.world_rule',
-              ],
-            },
+            ...proposedEntityProperties,
             proposedEntityKey: { pattern: '^[a-z][a-z0-9_]{0,39}$', type: 'string' },
           },
-          required: ['proposedEntityKey', 'entityTypeId', 'displayName', 'aliases', 'description'],
+          required: [
+            'proposedEntityKey',
+            'entityTypeId',
+            'displayName',
+            'aliases',
+            'description',
+            'narrativeProfile',
+          ],
           type: 'object',
         },
-        maxItems: 6,
-        minItems: 1,
+        maxItems: 4,
+        type: 'array',
+      },
+      entityRevisions: {
+        items: {
+          additionalProperties: false,
+          properties: {
+            ...proposedEntityProperties,
+            expectedStoryEntityVersionId: { format: 'uuid', type: 'string' },
+            storyEntityId: { format: 'uuid', type: 'string' },
+          },
+          required: [
+            'storyEntityId',
+            'expectedStoryEntityVersionId',
+            'entityTypeId',
+            'displayName',
+            'aliases',
+            'description',
+            'narrativeProfile',
+          ],
+          type: 'object',
+        },
+        maxItems: 4,
         type: 'array',
       },
       openQuestions: {
@@ -210,7 +408,9 @@ export const WORLD_BUILDING_OUTPUT_TOOL = {
       'summary',
       'rationale',
       'entities',
+      'entityRevisions',
       'assertions',
+      'assertionEnds',
       'openQuestions',
       'decisionProposals',
     ],
