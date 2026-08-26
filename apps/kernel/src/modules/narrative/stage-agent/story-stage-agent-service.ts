@@ -319,7 +319,15 @@ export class StoryStageAgentService {
       );
       if (!response.ok) throw new StageAgentExecutionError(response.error.code);
       if (response.result.stopReason === 'aborted') return;
-      const content = validateStageProposal(execution.stageId, response.result.output);
+      let content: StoryStageAgentProposal;
+      try {
+        content = validateStageProposal(execution.stageId, response.result.output);
+      } catch (error) {
+        throw new StageAgentExecutionError(
+          'MODEL_OUTPUT_SCHEMA_INVALID',
+          validationIssuePaths(error),
+        );
+      }
       const overview = await this.#requireOverview(projectId);
       try {
         await this.#assertProposalMatchesOntology(projectId, overview, content);
@@ -351,6 +359,8 @@ export class StoryStageAgentService {
         errorCode,
         projectId,
         runId,
+        validationIssuePaths:
+          error instanceof StageAgentExecutionError ? error.validationIssuePaths.join(',') : '',
       });
     }
   }
@@ -549,9 +559,24 @@ function hash(value: string): string {
 }
 
 class StageAgentExecutionError extends Error {
-  public constructor(public readonly code: string) {
+  public constructor(
+    public readonly code: string,
+    public readonly validationIssuePaths: readonly string[] = [],
+  ) {
     super('Story Stage Agent execution failed.');
   }
+}
+
+function validationIssuePaths(error: unknown): readonly string[] {
+  if (typeof error !== 'object' || error === null || !('issues' in error)) return [];
+  const issues = error.issues;
+  if (!Array.isArray(issues)) return [];
+  return issues.slice(0, 20).flatMap((issue) => {
+    if (typeof issue !== 'object' || issue === null || !('path' in issue)) return [];
+    const path = issue.path;
+    if (!Array.isArray(path)) return [];
+    return [path.map(String).join('.') || '<root>'];
+  });
 }
 
 function requireCredentialRef(value: string | null): string {
