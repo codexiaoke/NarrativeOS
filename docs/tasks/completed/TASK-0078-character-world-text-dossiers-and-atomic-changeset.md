@@ -1,6 +1,6 @@
 # TASK-0078 Character/world text dossiers and atomic ChangeSet
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -58,16 +58,16 @@ TASK-0077 跑通了 DeepSeek 生成、决策、候选和 Story Graph 采用，�
 
 ## 7. Acceptance criteria
 
-- [ ] 已采用 Candidate 不再覆盖正式投影；实测项目的编辑视图与图谱视图显示一致的正式实体/关系数量；
-- [ ] 待审候选以正式基线为底显示新增与修订，并不把已有实体误认为丢失；
-- [ ] 人物文字档案可展示故事功能、外在目标、内在需求、核心矛盾、弧光、性格/语言特征和秘密；
-- [ ] 人物文字妆造可展示稳定体貌、日常造型、身份标志、妆发、剧情造型状态、触发点、连续性和禁止项，且不含图像/生产参数；
-- [ ] 地点、组织、道具、概念和世界规则具有各自的可阅读文字档案，关系使用本体中文标签；
-- [ ] 用户用自然语言要求深化已有人物时，AI 生成带 expected Version 的 Revision Candidate，采用后创建新 Entity Version 而不覆盖历史；
-- [ ] 候选批量采用只形成一个 StoryBaseline，故意构造后续步骤失败时不留下任何部分正式变更；
-- [ ] 阶段硬门禁至少要求一名具有完整人物核心和文字外观的正式人物，软门禁报告地点、关系和世界规则缺口；
-- [ ] 刷新/重启后档案、候选 overlay、版本历史和正式投影保持一致；
-- [ ] Contract、migration、Kernel、Renderer、typecheck、lint、package、smoke 与真实 DeepSeek 桌面全流程验证通过。
+- [x] 已采用 Candidate 不再覆盖正式投影；实测项目的编辑视图与图谱视图显示一致的正式实体/关系数量；
+- [x] 待审候选以正式基线为底显示新增与修订，并不把已有实体误认为丢失；
+- [x] 人物文字档案可展示故事功能、外在目标、内在需求、核心矛盾、弧光、性格/语言特征和秘密；
+- [x] 人物文字妆造可展示稳定体貌、日常造型、身份标志、妆发、剧情造型状态、触发点、连续性和禁止项，且不含图像/生产参数；
+- [x] 地点、组织、道具、概念和世界规则具有各自的可阅读文字档案，关系使用本体中文标签；
+- [x] 用户用自然语言要求深化已有人物时，AI 生成带 expected Version 的 Revision Candidate，采用后创建新 Entity Version 而不覆盖历史；
+- [x] 候选批量采用只形成一个 StoryBaseline，故意构造后续步骤失败时不留下任何部分正式变更；
+- [x] 阶段硬门禁至少要求一名具有完整人物核心和文字外观的正式人物，软门禁报告地点、关系和世界规则缺口；
+- [x] 刷新/重启后档案、候选 overlay、版本历史和正式投影保持一致；
+- [x] Contract、migration、Kernel、Renderer、typecheck、lint、package、smoke 与真实 DeepSeek 桌面全流程验证通过。
 
 ## 8. Allowed changes
 
@@ -101,4 +101,11 @@ None。
 
 ## 13. Completion evidence
 
-待完成后回填。
+- 实现提交：`9be59d9 feat(narrative): complete character world dossiers`；协议升级至 v30，新增 Project migration `0035_project_character_world_dossiers`。
+- `StoryEntityVersion` 新增按实体类型校验的文字档案；人物档案覆盖核心驱动、语言、稳定体貌、日常衣着、发妆、身份标志、剧情状态、触发、连续性和禁止项，并保持 Narrative/Production Visual 所有权边界。
+- World Proposal 支持稳定实体 Revision、Assertion End/Supersede；采用通过 Kernel 原子 ChangeSet 在一个 SQLite 事务中创建不可变 Entity Version、事实变更、一个 StoryBaseline、Audit、Outbox 和幂等回执，冲突测试确认整批回滚。
+- Renderer 以正式 Story Baseline 为底，只叠加 pending Candidate；已采用/已拒绝 Candidate 不再隐藏正式实体。主区可阅读展示六类档案、修改 Diff、本体中文关系标签、正式数量和版本历史。
+- 真实《雾灯》项目验收：正式投影从错误的 0 人/1 地点恢复为 12 实体、5 人、4 地点与组织、15 关系；DeepSeek 真实生成“顾鸣”稳定 ID Revision Candidate，采用后基线 v30 → v31、Entity Version 1 → 2，实体/关系数量不变，两个剧情造型状态在应用重启后仍可见。
+- 首次真实调用暴露旧候选全文重复进入 Prompt、导致 60,000 字符运行时边界失败；已改为候选摘要上下文、只携带 pending 完整候选并动态收缩对话，新增回归测试后真实调用通过。
+- 验证：变更文件 Prettier 与 `git diff --check` 通过；`pnpm lint`、`pnpm typecheck`、`pnpm test`（99 个测试文件 / 387 项测试）、`pnpm package`、`pnpm smoke` 全部通过；Smoke 以 Protocol 30 输出 `smoke.ready`。
+- 保留且未提交用户无关未跟踪项：`.codegraph/`、`NarrativeOS_功能需求明细.md`。
