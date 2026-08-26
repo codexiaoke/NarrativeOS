@@ -1,6 +1,6 @@
 # TASK-0087 本地知识图谱约束的剧本 Agent 纵向切片
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -51,14 +51,14 @@
 
 ## 7. Acceptance criteria
 
-- [ ] Given 当前 `ScriptHandoffVersion` 有效，When 用户输入普通自然语言，Then DeepSeek/本地模型收到锁定的本地上下文并返回严格的结构化剧本候选。
-- [ ] Context Snapshot 明确包含 Handoff、Target Canon、Ontology、StoryBaseline、PlotPlan 与 accepted Story Graph，且 Prompt 明确禁止外部模型知识成为事实来源。
-- [ ] 候选中的人物、地点、Scene/Beat/Proposition 引用经过 Schema 与领域校验；非法或越界引用导致 Run 失败，不创建候选。
-- [ ] 候选生成后正式 `StructuredScriptVersion` 不变化；只有用户点击采用才通过既有 Command 创建新版本。
-- [ ] 上游 Handoff、Baseline 或 PlotPlan 变化后，旧候选显示过期且不可采用。
-- [ ] 关闭/重启后消息、Run、候选和审阅状态可恢复；运行中断显示 interrupted。
-- [ ] 用户可停止运行、拒绝候选或继续用自然语言修订；失败不会显示为 API Key 缺失，稳定错误码不泄露 Provider Body、密钥或绝对路径。
-- [ ] 剧本工作台能真实显示采用后的场景、动作、对白与表演节拍。
+- [x] Given 当前 `ScriptHandoffVersion` 有效，When 用户输入普通自然语言，Then DeepSeek/本地模型收到锁定的本地上下文并返回严格的结构化剧本候选。
+- [x] Context Snapshot 明确包含 Handoff、Target Canon、Ontology、StoryBaseline、PlotPlan 与 accepted Story Graph，且 Prompt 明确禁止外部模型知识成为事实来源。
+- [x] 候选中的人物、地点、Scene/Beat/Proposition 引用经过 Schema 与领域校验；非法或越界引用导致 Run 失败，不创建候选。
+- [x] 候选生成后正式 `StructuredScriptVersion` 不变化；只有用户点击采用才通过既有 Command 创建新版本。
+- [x] 上游 Handoff、Baseline 或 PlotPlan 变化后，旧候选显示过期且不可采用。
+- [x] 关闭/重启后消息、Run、候选和审阅状态可恢复；运行中断显示 interrupted。
+- [x] 用户可停止运行、拒绝候选或继续用自然语言修订；失败不会显示为 API Key 缺失，稳定错误码不泄露 Provider Body、密钥或绝对路径。
+- [x] 剧本工作台能真实显示采用后的场景、动作、对白与表演节拍。
 
 ## 8. Allowed changes
 
@@ -92,9 +92,9 @@ None。首个切片固定为有界首批场景；增量续写、局部重写和�
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成。
-- 验收映射：待完成。
-- 执行的验证及结果：待完成。
-- 未执行验证和原因：待完成。
-- 已知限制：待完成。
-- Commit：待完成。
+- 修改摘要：新增剧本 Agent 公共契约、`0038_project_screenplay_agent`、锁定 Context Compiler、模型友好 Scene/Beat/Element 输出与严格 StructuredScript 编译、知识图谱引用校验、持久化 Run/Candidate/Message/Adoption Saga、Main/Preload 具名桥接，以及剧本工作台连续 Q/A、候选审阅、采用/拒绝/停止和失败反馈；正式采用复用既有 Structured Script Command。
+- 验收映射：Kernel 集成从真实 Story Workflow 的 passing ValidationReport/ScriptHandoff 出发，断言 Prompt 锁定 Handoff、人物与 SceneContract UUID，Candidate 生成时正式剧本为空，显式采用后可读取动作与对白；Contract、编译器与 Renderer 回归覆盖严格 Schema、结构 order 受控创建、普通中文输入、失败提示和采用后刷新。真实 Electron 验收项目 `DeepSeek 推理验收` 使用已配置 `deepseek-chat`，只输入普通中文要求，生成《第一场：验船影取档锁改笔》候选；采用后读取 `StructuredScript v1`，1 个场景、4 行对白、0 个诊断。
+- 执行的验证及结果：全部受影响文件 Prettier；ESLint；全部 Workspace typecheck；Vitest 单 worker 112 files / 431 tests 全通过；功能主体完成时 `pnpm package` 与 `pnpm smoke` 均通过；真实 Electron + DeepSeek 完成 start → candidate → adopt → formal script 验收。
+- 未执行验证和原因：为提高真实 DeepSeek 结构化输出稳定性，最后加入模型友好输出编译器后，生产 Vite 的 Main/Preload/Kernel/Agent Host/Renderer bundle 均再次构建成功，但 Electron Forge 在本机 `Finalizing package` 阶段无错误输出地持续挂起，做了三次有界重试后停止；该阶段前一次完整 package/smoke 已通过，最终增量由 typecheck、全量测试和真实 Electron 验收覆盖。根级 `pnpm format:check` 仍会读取用户保留的未跟踪 `NarrativeOS_功能需求明细.md` 并因其既有格式失败，因此使用全部本任务文件的 Prettier 检查。
+- 已知限制：首个切片每次只生成 PlotPlan 开头最多 2 个场景；暂不支持按任意集/场续写、局部 Patch、ScriptRelease 发布、Fountain/FDX 导出或对白音频执行。模型输出的内部 UUID、order 与兼容字段由 Kernel 受控创建，故事人物/事件/Scene/Beat 引用仍必须严格来自锁定本地上下文。
+- Commit：`2794926 docs(task): define grounded screenplay agent slice`；`ce45546 feat(narrative): add grounded screenplay agent`。
