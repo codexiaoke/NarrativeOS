@@ -97,6 +97,7 @@ export function calculateStoryWorkbenchCounts({
   events,
   plotPlan,
   plotWorkspace,
+  sceneWorkspace,
   storyWorkspace,
   storylineWorkspace,
   workflow,
@@ -108,6 +109,7 @@ export function calculateStoryWorkbenchCounts({
   readonly events: readonly StoryEventVersion[];
   readonly plotPlan: PlotPlanSnapshot | null;
   readonly plotWorkspace: StoryPlotStageAgentWorkspace;
+  readonly sceneWorkspace: StoryPlotStageAgentWorkspace;
   readonly storyWorkspace: StoryAgentWorkspace;
   readonly storylineWorkspace: StoryStageAgentWorkspace;
   readonly workflow: StoryDevelopmentWorkflow | null;
@@ -119,6 +121,7 @@ export function calculateStoryWorkbenchCounts({
     worldWorkspace,
     storylineWorkspace,
     plotWorkspace,
+    sceneWorkspace,
   ].reduce(
     (total, workspace) =>
       total +

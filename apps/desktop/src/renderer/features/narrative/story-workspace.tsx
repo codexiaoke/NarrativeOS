@@ -38,6 +38,11 @@ import {
   createPlotDecisionSelectionInstruction,
   DEFAULT_PLOT_STRUCTURE_INSTRUCTION,
 } from './plot-structure-workbench-model';
+import { ScenePlanningWorkbench } from './scene-planning-workbench';
+import {
+  createSceneDecisionSelectionInstruction,
+  DEFAULT_SCENE_PLANNING_INSTRUCTION,
+} from './scene-planning-workbench-model';
 import { useStoryPlotStageAgentRun } from './use-story-plot-stage-agent-run';
 import { StoryFinalizationPanel } from './story-finalization-panel';
 import { CreativeBriefAgentPanel } from './creative-brief-agent-panel';
@@ -262,6 +267,7 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
     stageId: 'scene_planning',
   });
   const [plotReviewBusy, setPlotReviewBusy] = useState(false);
+  const [sceneReviewBusy, setSceneReviewBusy] = useState(false);
   const updatePlotAgentWorkspace = useCallback((workspace: StoryPlotStageAgentWorkspace) => {
     setPlotAgentWorkspace(normalizePlotStageAgentWorkspace(workspace));
   }, []);
@@ -282,6 +288,9 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
   });
   const plotAgentRunning = ['prepared', 'running'].includes(
     plotAgentWorkspace.activeRun?.status ?? '',
+  );
+  const sceneAgentRunning = ['prepared', 'running'].includes(
+    sceneAgentWorkspace.activeRun?.status ?? '',
   );
 
   const load = useCallback(async (): Promise<void> => {
@@ -716,6 +725,60 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
     await plotAgentRun.sendInstruction(createPlotDecisionSelectionInstruction(decision, option));
   }
 
+  async function reviewSceneCandidate(action: 'adopt' | 'reject'): Promise<void> {
+    const candidate = sceneAgentWorkspace.latestCandidate;
+    if (
+      candidate === null ||
+      candidate.status !== 'pending' ||
+      candidate.content.stageId !== 'scene_planning' ||
+      sceneAgentWorkspace.reviewReadiness.state !== 'actionable'
+    )
+      return;
+    setSceneReviewBusy(true);
+    setWorkflowError(null);
+    try {
+      if (action === 'adopt') {
+        const result = await window.narrativeOS.narrative.adoptStoryPlotStageAgentCandidate({
+          candidateId: candidate.candidateId,
+          idempotencyKey: crypto.randomUUID(),
+          projectId,
+          stageId: 'scene_planning',
+        });
+        updateSceneAgentWorkspace(result.workspace);
+        await load();
+      } else {
+        updateSceneAgentWorkspace(
+          await window.narrativeOS.narrative.rejectStoryPlotStageAgentCandidate({
+            candidateId: candidate.candidateId,
+            idempotencyKey: crypto.randomUUID(),
+            projectId,
+            stageId: 'scene_planning',
+          }),
+        );
+      }
+    } catch (error) {
+      setWorkflowError(
+        action === 'adopt'
+          ? error instanceof Error
+            ? error.message
+            : '采用失败：场景候选未通过版本、顺序或引用校验。'
+          : '放弃候选失败。',
+      );
+    } finally {
+      setSceneReviewBusy(false);
+    }
+  }
+
+  async function selectSceneDecision(decisionId: string, optionId: string): Promise<void> {
+    if (sceneAgentRunning || !isActionableStoryDecision(sceneAgentWorkspace, decisionId)) return;
+    const decision = sceneAgentWorkspace.decisions.find(
+      (item) => item.decisionId === decisionId && item.status === 'pending',
+    );
+    const option = decision?.options.find((item) => item.optionId === optionId);
+    if (decision === undefined || option === undefined) return;
+    await sceneAgentRun.sendInstruction(createSceneDecisionSelectionInstruction(decision, option));
+  }
+
   if (phase === 'loading') {
     return (
       <section className="story-workspace story-workspace--state" aria-live="polite">
@@ -750,6 +813,7 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
     events,
     plotPlan,
     plotWorkspace: plotAgentWorkspace,
+    sceneWorkspace: sceneAgentWorkspace,
     storyWorkspace: storyAgentWorkspace,
     storylineWorkspace: storylineAgentWorkspace,
     workflow,
@@ -810,6 +874,11 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
         onPlotGenerate={() =>
           plotAgentRun.sendInstruction(DEFAULT_PLOT_STRUCTURE_INSTRUCTION).then(() => undefined)
         }
+        onSceneCandidateReview={reviewSceneCandidate}
+        onSceneDecisionSelect={selectSceneDecision}
+        onSceneGenerate={() =>
+          sceneAgentRun.sendInstruction(DEFAULT_SCENE_PLANNING_INSTRUCTION).then(() => undefined)
+        }
         overview={overview}
         predicateLabels={ontologyPredicateLabels}
         plotPlan={plotPlan}
@@ -817,6 +886,10 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
         plotAgentDecisionError={plotAgentRun.error}
         plotAgentWorkspace={plotAgentWorkspace}
         plotReviewBusy={plotReviewBusy}
+        sceneAgentDecisionBusy={sceneAgentRun.busy || sceneAgentRunning}
+        sceneAgentDecisionError={sceneAgentRun.error}
+        sceneAgentWorkspace={sceneAgentWorkspace}
+        sceneReviewBusy={sceneReviewBusy}
         stage={editorStage}
         storyAgentDecisionBusy={storyAgentRun.busy || storyAgentRunning}
         storyAgentDecisionError={storyAgentRun.error}
@@ -999,6 +1072,7 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
                 storyWorkspace={storyAgentWorkspace}
                 storylineWorkspace={storylineAgentWorkspace}
                 plotWorkspace={plotAgentWorkspace}
+                sceneWorkspace={sceneAgentWorkspace}
                 workflow={workflow}
                 worldWorkspace={worldAgentWorkspace}
               />
@@ -1011,6 +1085,7 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
                 storyWorkspace={storyAgentWorkspace}
                 storylineWorkspace={storylineAgentWorkspace}
                 plotWorkspace={plotAgentWorkspace}
+                sceneWorkspace={sceneAgentWorkspace}
                 workflow={workflow}
                 worldWorkspace={worldAgentWorkspace}
               />
@@ -1191,6 +1266,9 @@ function StoryEditor({
   onPlotCandidateReview,
   onPlotDecisionSelect,
   onPlotGenerate,
+  onSceneCandidateReview,
+  onSceneDecisionSelect,
+  onSceneGenerate,
   onWorldCandidateReview,
   onWorldDecisionSelect,
   onWorldGenerate,
@@ -1201,6 +1279,10 @@ function StoryEditor({
   plotAgentDecisionError,
   plotAgentWorkspace,
   plotReviewBusy,
+  sceneAgentDecisionBusy,
+  sceneAgentDecisionError,
+  sceneAgentWorkspace,
+  sceneReviewBusy,
   stage,
   storyAgentDecisionBusy,
   storyAgentDecisionError,
@@ -1238,6 +1320,9 @@ function StoryEditor({
   readonly onPlotCandidateReview: (action: 'adopt' | 'reject') => Promise<void>;
   readonly onPlotDecisionSelect: (decisionId: string, optionId: string) => Promise<void>;
   readonly onPlotGenerate: () => Promise<void>;
+  readonly onSceneCandidateReview: (action: 'adopt' | 'reject') => Promise<void>;
+  readonly onSceneDecisionSelect: (decisionId: string, optionId: string) => Promise<void>;
+  readonly onSceneGenerate: () => Promise<void>;
   readonly onWorldCandidateReview: (action: 'adopt' | 'reject') => Promise<void>;
   readonly onWorldDecisionSelect: (decisionId: string, optionId: string) => Promise<void>;
   readonly onWorldGenerate: () => Promise<void>;
@@ -1248,6 +1333,10 @@ function StoryEditor({
   readonly plotAgentDecisionError: string | null;
   readonly plotAgentWorkspace: StoryPlotStageAgentWorkspace;
   readonly plotReviewBusy: boolean;
+  readonly sceneAgentDecisionBusy: boolean;
+  readonly sceneAgentDecisionError: string | null;
+  readonly sceneAgentWorkspace: StoryPlotStageAgentWorkspace;
+  readonly sceneReviewBusy: boolean;
   readonly stage: StoryStage;
   readonly storyAgentDecisionBusy: boolean;
   readonly storyAgentDecisionError: string | null;
@@ -1354,7 +1443,21 @@ function StoryEditor({
       />
     );
   }
-  if (stage === 'scene_planning') return <StoryBoard plotPlan={plotPlan} />;
+  if (stage === 'scene_planning') {
+    return (
+      <ScenePlanningWorkbench
+        decisionBusy={sceneAgentDecisionBusy}
+        decisionError={sceneAgentDecisionError}
+        entities={entities}
+        onCandidateReview={onSceneCandidateReview}
+        onDecisionSelect={onSceneDecisionSelect}
+        onGenerate={onSceneGenerate}
+        plotPlan={plotPlan}
+        reviewBusy={sceneReviewBusy}
+        workspace={sceneAgentWorkspace}
+      />
+    );
+  }
   if (stage === 'validation') {
     return <StoryValidation overview={overview} plotPlan={plotPlan} worldState={worldState} />;
   }

@@ -95,7 +95,7 @@ export function StoryPlotStageAgentPanel({
             <p>
               {stageId === 'plot_structure'
                 ? '告诉我你希望故事怎样推进。我会读取正式故事线、人物世界、本体和现有剧情版本，给出完整剧情结构候选；需要你决定的方向会出现在中间画布。'
-                : '告诉我希望怎样调整场景与节拍。我会保持已锁定剧情结构，只生成新的完整场景规划候选。'}
+                : '告诉我希望怎样规划场景与节拍。我会保持已锁定剧情结构，按小批次提出可评审的新增、修改或撤回。'}
             </p>
           </article>
         ) : null}
@@ -142,7 +142,13 @@ export function StoryPlotStageAgentPanel({
           maxLength={4_000}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={disabledReason === null ? '描述要生成或调整的剧情方向…' : '当前为只读'}
+          placeholder={
+            disabledReason === null
+              ? stageId === 'plot_structure'
+                ? '描述要生成或调整的剧情方向…'
+                : '描述下一批场景或要调整的部分…'
+              : '当前为只读'
+          }
           rows={1}
           value={draft}
         />

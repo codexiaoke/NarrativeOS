@@ -235,6 +235,7 @@ export function StoryReviewCanvas({
   storyWorkspace,
   storylineWorkspace,
   plotWorkspace,
+  sceneWorkspace,
   workflow,
   worldWorkspace,
 }: {
@@ -243,6 +244,7 @@ export function StoryReviewCanvas({
   readonly storyWorkspace: StoryAgentWorkspace;
   readonly storylineWorkspace: StoryStageAgentWorkspace;
   readonly plotWorkspace: StoryPlotStageAgentWorkspace;
+  readonly sceneWorkspace: StoryPlotStageAgentWorkspace;
   readonly workflow: StoryDevelopmentWorkflow | null;
   readonly worldWorkspace: StoryStageAgentWorkspace;
 }) {
@@ -252,6 +254,7 @@ export function StoryReviewCanvas({
     reviewItem('人物与世界', 'characters', worldWorkspace),
     reviewItem('故事线', 'storyline', storylineWorkspace),
     reviewItem('剧情结构', 'plot', plotWorkspace),
+    reviewItem('场景规划', 'scenes', sceneWorkspace),
   ].filter((item): item is NonNullable<typeof item> => item !== null);
   const stageItems =
     workflow?.stages.filter(({ readiness }) => readiness === 'ready' || readiness === 'stale') ??
@@ -351,6 +354,7 @@ export function StoryHistoryCanvas({
   storyWorkspace,
   storylineWorkspace,
   plotWorkspace,
+  sceneWorkspace,
   workflow,
   worldWorkspace,
 }: {
@@ -359,6 +363,7 @@ export function StoryHistoryCanvas({
   readonly storyWorkspace: StoryAgentWorkspace;
   readonly storylineWorkspace: StoryStageAgentWorkspace;
   readonly plotWorkspace: StoryPlotStageAgentWorkspace;
+  readonly sceneWorkspace: StoryPlotStageAgentWorkspace;
   readonly workflow: StoryDevelopmentWorkflow | null;
   readonly worldWorkspace: StoryStageAgentWorkspace;
 }) {
@@ -369,6 +374,7 @@ export function StoryHistoryCanvas({
     ['人物与世界候选', `${worldWorkspace.candidateHistory.length} 个版本`],
     ['故事线候选', `${storylineWorkspace.candidateHistory.length} 个版本`],
     ['剧情结构候选', `${plotWorkspace.candidateHistory.length} 个版本`],
+    ['场景规划候选', `${sceneWorkspace.candidateHistory.length} 个版本`],
     [
       '工作流确认记录',
       `${workflow?.stages.filter(({ completion }) => completion !== null).length ?? 0} 条`,

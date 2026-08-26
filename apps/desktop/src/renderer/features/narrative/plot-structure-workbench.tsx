@@ -32,7 +32,12 @@ export function PlotStructureWorkbench({
 }: PlotStructureWorkbenchProps) {
   const formal = plotPlan?.currentVersion ?? null;
   const actionable = hasActionableStoryCandidate(workspace);
-  const candidate = actionable ? workspace.latestCandidate : null;
+  const candidate =
+    actionable &&
+    workspace.latestCandidate !== null &&
+    isPlotStructureCandidate(workspace.latestCandidate)
+      ? workspace.latestCandidate
+      : null;
   const visiblePlan = candidate?.content.plan ?? formal;
   const pendingDecisions = workspace.decisions.filter(
     (decision) =>
@@ -342,6 +347,17 @@ export function PlotStructureWorkbench({
       </section>
     </article>
   );
+}
+
+function isPlotStructureCandidate(
+  candidate: NonNullable<StoryPlotStageAgentWorkspace['latestCandidate']>,
+): candidate is NonNullable<StoryPlotStageAgentWorkspace['latestCandidate']> & {
+  readonly content: Extract<
+    NonNullable<StoryPlotStageAgentWorkspace['latestCandidate']>['content'],
+    { readonly stageId: 'plot_structure' }
+  >;
+} {
+  return candidate.content.stageId === 'plot_structure';
 }
 
 function PlotDecision({

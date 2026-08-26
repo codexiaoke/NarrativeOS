@@ -14,6 +14,8 @@ Protocol v32 为 Creative Brief、Story Core、World/Storyline 与 Plot/Scene Ag
 
 Protocol v33 在上述边界上把 Plot Agent 补齐为连续 Q/A：Workspace 返回有界消息、完整候选历史和确定性重建的剧情决策，每轮 Context 编译当前正式 PlotPlan、最新可执行 Candidate、最近 Revision 和对话。剧情结构主画布完整展示主题、主副线、义务、弧光、高潮、Scene/Beat 结构锚点、正式/候选 Diff、决策和历史；选择决策只会生成新完整 Candidate，只有显式采用才发布 PlotPlanVersion。剧情结构执行契约把场景与节拍限制为各一个结构锚点，完整展开归属后续 Scene Planning；DeepSeek 结构化工具调用显式关闭默认 thinking，并通过阶段化 JSON Schema 约束单轮输出大小，但不缩小正式 PlotPlan 领域容量。Agent 返回的 Narrative UUID 仍由 Plot Repository 复验，虚构 Entity/Event/Assertion/Proposition 引用不能发布。
 
+Protocol v34 把 Scene Planner 从重复整份 PlotPlan 的输出改为有界 Scene/Beat ChangeSet。每轮最多提出少量 SceneContract/BeatContract upsert 和受控撤回，并说明当前覆盖范围、是否完成与下一批范围；长篇通过连续批次扩展，不提高模型单次输出上限。采用时 Kernel 在候选锁定的当前 PlotPlanVersion 上按稳定 ID 合成完整草案，保留主题、故事线、戏剧义务、人物弧和高潮，随后复验场景引用、每场至少一个节拍、节拍顺序与锚点、Narrative UUID 和全部 Plot 领域规则，再发布新的不可变 PlotPlanVersion。场景规划主画布显示正式序列、本轮增改撤、Scene Contract、Beat 顺序、人物/地点绑定、义务/披露/状态变化、创作决策和候选历史；右侧仍只有连续 Q/A。生成、失败或覆盖状态都不会自动采用或完成工作流阶段。
+
 迁移 `0037_project_plot_stage_conversation` 为 Plot/Scene Agent 新增按 Project、Stage 与 Run 绑定的有界 Message。旧 Run/Candidate 原样保留，不伪造迁移前未保存的原始用户指令；右侧只显示连续对话，候选评审、剧情决策、Diff 和版本历史在中间画布完成。
 
 ## 1. 当前职责
@@ -36,6 +38,7 @@ Protocol v33 在上述边界上把 Plot Agent 补齐为连续 Q/A：Workspace �
 - `CharacterEpistemicState` 按 world range 保存 `unknown/suspects/believes/knows/denies/misinformed/forgotten`，`AudienceDisclosureState` 按 discourse range 保存 `hidden/hinted/partial/revealed/disconfirmed`；
 - 认知与披露状态分别锁定 Canon、Branch、RealityFrame、Evidence、受控 cause/source 和 supersession；查询缺失状态时返回未记录，不从世界事实、角色状态或观众状态互相推导；
 - 发布项目唯一 PlotPlan 的不可变版本，以稳定 PlotThread、DramaticObligation、Arc/Scene/Beat/Disclosure/Climax Contract 表达作者计划；发布锁定 StoryBaseline 和叙事坐标，但不推进或改写事实、认知和披露；
+- Scene Planner 只提交绑定 base PlotPlanVersion 的 Scene/Beat ChangeSet；Kernel 负责合成完整 PlotPlan、拒绝过期或破坏引用的候选并通过正式 Plot Command 发布新版本，Renderer 的合成预览不具有正式写入语义；
 - PlotPlan 运行时强制唯一主线、内部引用、Beat 连续顺序、义务生命周期、required/forbidden 互斥、高潮选择/代价和认知/披露前置；按话语序位确定性诊断义务 pending/due/overdue/resolved；
 - 保存 screenplay NarrativeRealization 的不可变 StructuredScriptVersion，以稳定 ScriptScene、ScriptBeat、ActionBlock、DialogueLine、DialogueInteraction 和 ScriptPerformanceBeat 实现明确 Scene/Beat Contract；版本锁定 PlotPlanVersion 及其 StoryBaseline/Canon/Branch/RealityFrame；
 - Structured Script 校验父子关系、连续顺序、说话者、Event/Proposition 坐标和披露授权；部分草稿只产生稳定诊断，不把文本、对白或 Contract requirement 写入 Story Truth、认知或披露；

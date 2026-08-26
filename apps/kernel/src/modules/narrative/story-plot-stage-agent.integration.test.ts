@@ -170,24 +170,47 @@ describe('plot and scene planning stage agents', () => {
 
     await start(service, projectId, 'scene_planning');
     await vi.waitFor(() => expect(runtime.ready).toBe(true));
+    const anchorScene = revisedPlan.sceneContracts[0];
+    const anchorBeat = revisedPlan.beatContracts[0];
+    if (anchorScene === undefined || anchorBeat === undefined)
+      throw new Error('Anchor is missing.');
     runtime.complete({
-      plan: {
-        ...revisedPlan,
-        beatContracts: [
+      changeSet: {
+        beatContractUpserts: [
           {
-            ...revisedPlan.beatContracts[0],
             action: '林舟在狂风中检查灯芯，并发现燃料被人为污染。',
+            beatContractId: anchorBeat.beatContractId,
+            goal: anchorBeat.goal,
             informationChange: '破坏并非意外，而是有人阻止灯塔点亮。',
+            order: anchorBeat.order,
+            reaction: anchorBeat.reaction,
+            sceneContractId: anchorBeat.sceneContractId,
           },
         ],
-        sceneContracts: [
+        removedBeatContractIds: [],
+        removedSceneContractIds: [],
+        sceneContractUpserts: [
           {
-            ...revisedPlan.sceneContracts[0],
+            advancesObligationIds: anchorScene.advancesObligationIds,
+            closesObligationIds: anchorScene.closesObligationIds,
+            discourseStartOrdinal: anchorScene.discourseRange.startOrdinal,
+            exitState: anchorScene.exitState,
+            goal: anchorScene.goal,
             hook: '污染燃料留下陌生船队的封蜡。',
+            locationStoryEntityId: anchorScene.locationStoryEntityId,
+            obstacle: anchorScene.obstacle,
+            plotThreadIds: anchorScene.plotThreadIds,
+            povCharacterId: anchorScene.povCharacterId,
+            presentCharacterIds: anchorScene.presentCharacterIds,
+            requiredActions: anchorScene.requiredActions,
+            sceneContractId: anchorScene.sceneContractId,
             title: '风暴前的破坏痕迹',
+            turn: anchorScene.turn,
+            worldStartOrdinal: anchorScene.worldRange.startOrdinal,
           },
         ],
       },
+      coverage: { nextScope: null, scope: '完整短篇场景', status: 'complete' },
       rationale: '细化场景行动和信息变化，不改变结构语义。',
       stageId: 'scene_planning',
       summary: '灯塔场景细化',

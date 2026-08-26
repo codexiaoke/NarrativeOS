@@ -1,6 +1,6 @@
 # TASK-0083 AI-first 场景规划工作台
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -57,14 +57,14 @@
 
 ## 7. Acceptance criteria
 
-- [ ] Given 当前正式 PlotPlan，When Scene Planner 生成一批场景，Then 输出只包含 Scene/Beat ChangeSet 与评审信息，不重复锁定剧情结构；
-- [ ] Given 多轮场景规划，When 采用第二批，Then Kernel 在上一正式版本上按稳定 ID 合并并发布新 PlotPlanVersion，已有未修改内容保持不变；
-- [ ] Given ChangeSet 撤回被剧情结构或保留 Beat 引用的 Scene，Then 采用返回稳定校验错误且不产生新版本；
-- [ ] Given base PlotPlan 已变化，Then 旧 Candidate 显示 stale 且不可采用；
-- [ ] Given Agent 提出高影响场景决策，Then 中间画布显示互斥选项，选择后形成下一轮 Revision 指令；
-- [ ] Given 正式与 Candidate 同时存在，Then 用户可查看场景/节拍级新增、修改、撤回和合成预览，并显式 Adopt 或 Reject；
-- [ ] Given 用户连续完成多个批次，Then 可把场景规划标记为完整并显式完成第 6 阶段；
-- [ ] Contract、Protocol、类型、Lint、定向测试和桌面真实 DeepSeek 验证通过。
+- [x] Given 当前正式 PlotPlan，When Scene Planner 生成一批场景，Then 输出只包含 Scene/Beat ChangeSet 与评审信息，不重复锁定剧情结构；
+- [x] Given 多轮场景规划，When 采用第二批，Then Kernel 在上一正式版本上按稳定 ID 合并并发布新 PlotPlanVersion，已有未修改内容保持不变；
+- [x] Given ChangeSet 撤回被剧情结构或保留 Beat 引用的 Scene，Then 采用返回稳定校验错误且不产生新版本；
+- [x] Given base PlotPlan 已变化，Then 旧 Candidate 显示 stale 且不可采用；
+- [x] Given Agent 提出高影响场景决策，Then 中间画布显示互斥选项，选择后形成下一轮 Revision 指令；
+- [x] Given 正式与 Candidate 同时存在，Then 用户可查看场景/节拍级新增、修改、撤回和合成预览，并显式 Adopt 或 Reject；
+- [x] Given 用户连续完成多个批次，Then 可把场景规划标记为完整并显式完成第 6 阶段；
+- [x] Contract、Protocol、类型、Lint、定向测试和桌面真实 DeepSeek 验证通过。
 
 ## 8. Allowed changes
 
@@ -100,4 +100,9 @@ None。
 
 ## 13. Completion evidence
 
-待完成后回填。
+- Protocol v34 把 Plot Stage Proposal 拆为完整剧情结构候选与有界 Scene/Beat ChangeSet；Kernel 采用时合成完整草案并复用 Plot Aggregate 全量校验。
+- 场景上下文使用完整结构、较早场景索引、最近三场完整窗口和去生产外观/溯源的 Story Graph 投影，避免长篇上下文随场景与失败对话无限增长；失败 Run 的孤立用户消息不再进入后续模型上下文。
+- Renderer 新增 AI-first 场景规划画布，支持正式/候选合成预览、场景与节拍详情、ChangeSet 统计、覆盖状态、创作决策、Adopt/Reject 和历史。
+- Pi Agent 失败分类保留较早工具参数拒绝，不再被后续 length 停止原因覆盖，便于给用户准确重试建议。
+- 《雾灯》真实 DeepSeek 验收：连续生成、决策修订并采用 4 批场景候选；正式 Plot Plan 从 v1 升至 v5，共 5 场、8 个节拍。收束候选首次因推进/关闭义务重叠被领域校验拒绝，模型按错误修正后采用成功；随后显式确认场景规划，故事工作流由 5/8 进入 6/8。
+- 验证命令与结果记录在本任务完成提交前的终端输出；完整仓库测试、Desktop package 与重启后 8/8 验收由 TASK-0085 收口。

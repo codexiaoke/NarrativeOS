@@ -26,11 +26,11 @@ import type { ProjectScopeResolver } from '../application/ports';
 import type { TemporalNarrativeGraphService } from '../application/temporal-graph-service';
 import { NarrativeError } from '../domain/narrative';
 import { storyCandidateReviewReadiness } from '../application/story-candidate-review-readiness';
-import { plotPlanStageFingerprints } from '../domain/plot-plan-stage-fingerprint';
 import type { StoryWorkflowService } from '../workflow/story-workflow-service';
 import { compilePlotStageContext } from './plot-stage-context-compiler';
 import { createPlotStageOutputParameters } from './plot-stage-output-parameters';
 import { projectPlotStageDecisions } from './plot-stage-workspace-projection';
+import { applyScenePlanningChangeSet } from './scene-plan-change-set';
 import {
   SqlitePlotStageAgentRepository,
   type PlotStageAdoptionRecord,
@@ -38,7 +38,7 @@ import {
 } from './sqlite-plot-stage-agent-repository';
 
 const TOOL_POLICY_VERSION = 'nos.tool-policy.story-plot-stage:v1';
-const OUTPUT_CONTRACT_VERSION = 'nos.output.story-plot-stage:v2';
+const OUTPUT_CONTRACT_VERSION = 'nos.output.story-plot-stage:v7';
 const presets = {
   plot_structure: {
     agent: 'nos.agent.plot-architect:v1',
@@ -46,7 +46,7 @@ const presets = {
   },
   scene_planning: {
     agent: 'nos.agent.scene-planner:v1',
-    prompt: 'nos.prompt.scene-planner:v1',
+    prompt: 'nos.prompt.scene-planner:v2',
   },
 } as const;
 
@@ -251,17 +251,6 @@ export class StoryPlotStageAgentService {
     ) {
       throw new NarrativeError('CONFLICT', 'Plot Stage candidate is stale.');
     }
-    if (
-      input.stageId === 'scene_planning' &&
-      current.currentVersion !== null &&
-      plotPlanStageFingerprints(candidate.content.plan).structure !==
-        plotPlanStageFingerprints(current.currentVersion).structure
-    ) {
-      throw new NarrativeError(
-        'VALIDATION_ERROR',
-        'Scene planning candidate changed locked plot structure.',
-      );
-    }
     let adoption =
       replay ??
       (await this.#repo(input.projectId, (repository) =>
@@ -283,7 +272,13 @@ export class StoryPlotStageAgentService {
             })
           ).currentVersion;
     if (plotPlan === null) {
-      const published = await this.#publish(input.projectId, overview, candidate, adoption);
+      const published = await this.#publish(
+        input.projectId,
+        overview,
+        current.currentVersion,
+        candidate,
+        adoption,
+      );
       plotPlan = published;
       await this.#repo(input.projectId, (repository) =>
         repository.completeAdoption({
@@ -335,8 +330,12 @@ export class StoryPlotStageAgentService {
               providerId: execution.providerId,
             },
             outputTool: {
-              description: 'Submit one complete reviewable PlotPlan proposal.',
-              label: '提交剧情计划候选',
+              description:
+                execution.stageId === 'plot_structure'
+                  ? 'Submit one complete reviewable PlotPlan proposal.'
+                  : 'Submit one bounded reviewable Scene and Beat ChangeSet.',
+              label:
+                execution.stageId === 'plot_structure' ? '提交剧情计划候选' : '提交场景变更候选',
               name: 'submit_story_plot_stage_proposal',
               parameters: createPlotStageOutputParameters(execution.stageId),
             },
@@ -352,7 +351,7 @@ export class StoryPlotStageAgentService {
       const content = storyPlotStageProposalSchema.parse(response.result.output);
       if (content.stageId !== execution.stageId)
         throw new NarrativeError('VALIDATION_ERROR', 'Proposal stage does not match run stage.');
-      plotPlanDraftSchema.parse(content.plan);
+      if (content.stageId === 'plot_structure') plotPlanDraftSchema.parse(content.plan);
       await this.#repo(projectId, (repository) =>
         repository.completeRun({
           assistantMessage: assistantMessageFor(content),
@@ -383,16 +382,21 @@ export class StoryPlotStageAgentService {
   #publish(
     projectId: string,
     overview: NonNullable<Awaited<ReturnType<NarrativeService['getOverview']>>>,
+    current: Awaited<ReturnType<NarrativePlotService['get']>>['currentVersion'],
     candidate: PlotStageCandidateRecord,
     adoption: PlotStageAdoptionRecord,
   ) {
     const baseline = overview.currentStoryBaseline;
+    const plan =
+      candidate.content.stageId === 'plot_structure'
+        ? candidate.content.plan
+        : applyScenePlanningChangeSet(requireCurrentPlotPlan(current), candidate.content);
     return this.options.plots.publish({
       branchId: baseline.mainBranchId,
       canonScopeId: baseline.canonScopeId,
       expectedCurrentPlotPlanVersionId: candidate.basePlotPlanVersionId,
       idempotencyKey: adoption.commandIdempotencyKey,
-      plan: candidate.content.plan,
+      plan,
       projectId,
       realityFrameId: baseline.mainRealityFrameId,
       reason: `采用${candidate.stageId === 'plot_structure' ? '剧情结构' : '场景规划'}候选：${candidate.content.summary}`,
@@ -420,6 +424,15 @@ export class StoryPlotStageAgentService {
       await repository.close();
     }
   }
+}
+
+function requireCurrentPlotPlan(
+  current: Awaited<ReturnType<NarrativePlotService['get']>>['currentVersion'],
+): NonNullable<Awaited<ReturnType<NarrativePlotService['get']>>['currentVersion']> {
+  if (current === null) {
+    throw new NarrativeError('DEPENDENCY_ERROR', 'Scene planning requires a current Plot Plan.');
+  }
+  return current;
 }
 
 function assistantMessageFor(content: z.infer<typeof storyPlotStageProposalSchema>): string {

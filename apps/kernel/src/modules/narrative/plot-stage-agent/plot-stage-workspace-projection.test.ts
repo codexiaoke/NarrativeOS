@@ -42,7 +42,10 @@ function entry(
       content: {
         decisionProposals,
         openQuestions: [],
-        plan: {} as StoryPlotStageAgentCandidateHistoryEntry['candidate']['content']['plan'],
+        plan: {} as Extract<
+          StoryPlotStageAgentCandidateHistoryEntry['candidate']['content'],
+          { stageId: 'plot_structure' }
+        >['plan'],
         rationale: '测试理由。',
         stageId: 'plot_structure',
         summary: `候选 ${revision}`,

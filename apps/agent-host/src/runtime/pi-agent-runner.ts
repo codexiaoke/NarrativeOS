@@ -121,6 +121,20 @@ export class PiAgentRunner {
 }
 
 function classifyMissingOutput(messages: readonly unknown[]): PiAgentRunError {
+  const hasRejectedToolCall = messages.some(
+    (message) =>
+      typeof message === 'object' &&
+      message !== null &&
+      'role' in message &&
+      message.role === 'assistant' &&
+      'content' in message &&
+      Array.isArray(message.content) &&
+      message.content.some(
+        (item) =>
+          typeof item === 'object' && item !== null && 'type' in item && item.type === 'toolCall',
+      ),
+  );
+  if (hasRejectedToolCall) return new PiAgentRunError('TOOL_ARGUMENTS_REJECTED');
   const assistant = [...messages]
     .reverse()
     .find(
@@ -131,9 +145,6 @@ function classifyMissingOutput(messages: readonly unknown[]): PiAgentRunError {
         message.role === 'assistant',
     );
   if (assistant?.stopReason === 'length') return new PiAgentRunError('MODEL_OUTPUT_TRUNCATED');
-  if (assistant?.content.some(({ type }) => type === 'toolCall') === true) {
-    return new PiAgentRunError('TOOL_ARGUMENTS_REJECTED');
-  }
   return new PiAgentRunError('MODEL_TOOL_NOT_CALLED');
 }
 

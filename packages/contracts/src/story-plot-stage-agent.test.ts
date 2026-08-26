@@ -22,13 +22,50 @@ describe('story plot stage agent contracts', () => {
     ).toBe('plot_structure');
   });
 
-  it('rejects a candidate without a complete PlotPlan draft', () => {
+  it('rejects a plot candidate without a complete PlotPlan draft', () => {
     expect(
       storyPlotStageProposalSchema.safeParse({
         plan: { plotThreads: [] },
         rationale: '不完整。',
-        stageId: 'scene_planning',
+        stageId: 'plot_structure',
         summary: '不完整候选',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('accepts a bounded scene and beat ChangeSet without repeating plot structure', () => {
+    expect(
+      storyPlotStageProposalSchema.safeParse({
+        changeSet: {
+          beatContractUpserts: [],
+          removedBeatContractIds: [],
+          removedSceneContractIds: [id(4)],
+          sceneContractUpserts: [],
+        },
+        coverage: { nextScope: '规划高潮场景。', scope: '撤回过渡场景。', status: 'in_progress' },
+        rationale: '该场景不再推进义务。',
+        stageId: 'scene_planning',
+        summary: '精简开场段落',
+      }).success,
+    ).toBe(true);
+  });
+
+  it('rejects an empty or self-conflicting scene ChangeSet', () => {
+    const base = {
+      coverage: { nextScope: null, scope: '全部场景。', status: 'complete' as const },
+      rationale: '完成规划。',
+      stageId: 'scene_planning' as const,
+      summary: '完整场景规划',
+    };
+    expect(
+      storyPlotStageProposalSchema.safeParse({
+        ...base,
+        changeSet: {
+          beatContractUpserts: [],
+          removedBeatContractIds: [],
+          removedSceneContractIds: [],
+          sceneContractUpserts: [],
+        },
       }).success,
     ).toBe(false);
   });

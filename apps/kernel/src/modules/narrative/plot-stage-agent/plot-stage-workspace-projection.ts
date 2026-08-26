@@ -71,7 +71,8 @@ function resolveSelectedDecision(
   for (const [question, decision] of decisions) {
     if (
       decision.status === 'pending' &&
-      instruction.includes(`我选择剧情结构决策“${question}”中的方案“`)
+      (instruction.includes(`我选择剧情结构决策“${question}”中的方案“`) ||
+        instruction.includes(`我选择场景规划决策“${question}”中的方案“`))
     ) {
       decisions.set(question, {
         ...decision,

@@ -256,6 +256,99 @@ describe('PiAgentRunner', () => {
       }),
     ).rejects.toMatchObject({ code: 'MODEL_OUTPUT_TRUNCATED' });
   });
+
+  it('preserves a rejected tool-call diagnosis when the repair turn later truncates', async () => {
+    let requestCount = 0;
+    server = createServer((request, response) => {
+      request.resume();
+      request.once('end', () => {
+        requestCount += 1;
+        response.writeHead(200, {
+          'content-type': 'text/event-stream',
+          connection: 'keep-alive',
+        });
+        response.write(
+          requestCount === 1
+            ? event({
+                choices: [
+                  {
+                    delta: {
+                      role: 'assistant',
+                      tool_calls: [
+                        {
+                          function: {
+                            arguments: '{}',
+                            name: 'submit_story_candidate',
+                          },
+                          id: 'call-invalid-story-candidate',
+                          index: 0,
+                          type: 'function',
+                        },
+                      ],
+                    },
+                    finish_reason: null,
+                    index: 0,
+                  },
+                ],
+                created: 1,
+                id: 'chatcmpl-invalid-agent-test',
+                model: 'fake-story-model',
+                object: 'chat.completion.chunk',
+              }) +
+                event({
+                  choices: [{ delta: {}, finish_reason: 'tool_calls', index: 0 }],
+                  created: 1,
+                  id: 'chatcmpl-invalid-agent-test',
+                  model: 'fake-story-model',
+                  object: 'chat.completion.chunk',
+                })
+            : event({
+                choices: [
+                  {
+                    delta: { content: '{"title":"unfinished', role: 'assistant' },
+                    finish_reason: 'length',
+                    index: 0,
+                  },
+                ],
+                created: 2,
+                id: 'chatcmpl-repair-truncated-agent-test',
+                model: 'fake-story-model',
+                object: 'chat.completion.chunk',
+              }),
+        );
+        response.end('data: [DONE]\n\n');
+      });
+    });
+    await new Promise<void>((resolve) => server?.listen(0, '127.0.0.1', resolve));
+    const address = server.address() as AddressInfo;
+    const runner = new PiAgentRunner();
+
+    await expect(
+      runner.execute({
+        model: {
+          authentication: { kind: 'none' },
+          baseUrl: `http://127.0.0.1:${address.port}/v1`,
+          id: 'fake-story-model',
+          providerId: 'loopback_openai',
+        },
+        outputTool: {
+          description: 'Submit one story candidate.',
+          label: 'Submit story candidate',
+          name: 'submit_story_candidate',
+          parameters: {
+            additionalProperties: false,
+            properties: { title: { type: 'string' } },
+            required: ['title'],
+            type: 'object',
+          },
+        },
+        runId: randomUUID(),
+        systemPrompt: 'Submit a structured candidate.',
+        userPrompt: 'Create the candidate.',
+      }),
+    ).rejects.toMatchObject({ code: 'TOOL_ARGUMENTS_REJECTED' });
+    expect(requestCount).toBe(2);
+  });
 });
 
 function event(value: unknown): string {

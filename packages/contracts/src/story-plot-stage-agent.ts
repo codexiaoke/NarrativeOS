@@ -41,16 +41,143 @@ export const NARRATIVE_REJECT_STORY_PLOT_STAGE_AGENT_CANDIDATE_CHANNEL =
   'narrativeos:narrative:reject-story-plot-stage-agent-candidate' as const;
 
 export const executableStoryPlotStageIdSchema = z.enum(['plot_structure', 'scene_planning']);
-export const storyPlotStageProposalSchema = z
+const proposalReviewShape = {
+  decisionProposals: z.array(creativeDecisionProposalSchema).max(6).optional(),
+  openQuestions: z.array(z.string().trim().min(1).max(500)).max(8).default([]),
+  rationale: z.string().trim().min(1).max(2_000),
+  summary: z.string().trim().min(1).max(500),
+};
+const uniqueStableIds = (maximum: number) =>
+  z
+    .array(z.uuid())
+    .max(maximum)
+    .superRefine((items, context) => {
+      const seen = new Set<string>();
+      items.forEach((item, index) => {
+        if (seen.has(item)) {
+          context.addIssue({
+            code: 'custom',
+            message: 'Stable identifiers must be unique.',
+            path: [index],
+          });
+        }
+        seen.add(item);
+      });
+    });
+const uniqueBy = <T extends z.ZodType>(schema: T, key: (value: z.infer<T>) => string) =>
+  z.array(schema).superRefine((items, context) => {
+    const seen = new Set<string>();
+    items.forEach((item, index) => {
+      const identity = key(item);
+      if (seen.has(identity)) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Stable identifiers must be unique.',
+          path: [index],
+        });
+      }
+      seen.add(identity);
+    });
+  });
+
+export const plotStructureStageProposalSchema = z
   .object({
-    decisionProposals: z.array(creativeDecisionProposalSchema).max(6).optional(),
-    openQuestions: z.array(z.string().trim().min(1).max(500)).max(8).default([]),
+    ...proposalReviewShape,
     plan: plotPlanDraftSchema,
-    rationale: z.string().trim().min(1).max(2_000),
-    stageId: executableStoryPlotStageIdSchema,
-    summary: z.string().trim().min(1).max(500),
+    stageId: z.literal('plot_structure'),
   })
   .strict();
+export const scenePlanningChangeSetSchema = z
+  .object({
+    beatContractUpserts: uniqueBy(
+      z
+        .object({
+          action: z.string().trim().min(1).max(500),
+          beatContractId: z.uuid(),
+          goal: z.string().trim().min(1).max(500),
+          informationChange: z.string().trim().min(1).max(500),
+          order: z.number().int().min(0).max(10_000),
+          reaction: z.string().trim().min(1).max(500),
+          sceneContractId: z.uuid(),
+        })
+        .strict(),
+      (item) => item.beatContractId,
+    ).max(16),
+    removedBeatContractIds: uniqueStableIds(50),
+    removedSceneContractIds: uniqueStableIds(20),
+    sceneContractUpserts: uniqueBy(
+      z
+        .object({
+          advancesObligationIds: uniqueStableIds(8),
+          closesObligationIds: uniqueStableIds(8),
+          discourseStartOrdinal: z.number().int().min(0).max(2_147_483_647),
+          exitState: z.string().trim().min(1).max(500),
+          goal: z.string().trim().min(1).max(500),
+          hook: z.string().trim().min(1).max(500),
+          locationStoryEntityId: z.uuid().nullable(),
+          obstacle: z.string().trim().min(1).max(500),
+          plotThreadIds: uniqueStableIds(8).min(1),
+          povCharacterId: z.uuid(),
+          presentCharacterIds: uniqueStableIds(16).min(1),
+          requiredActions: z.array(z.string().trim().min(1).max(500)).min(1).max(8),
+          sceneContractId: z.uuid(),
+          title: z.string().trim().min(1).max(200),
+          turn: z.string().trim().min(1).max(500),
+          worldStartOrdinal: z.number().int().min(0).max(2_147_483_647),
+        })
+        .strict(),
+      (item) => item.sceneContractId,
+    ).max(6),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    const upsertedScenes = new Set(value.sceneContractUpserts.map((item) => item.sceneContractId));
+    const upsertedBeats = new Set(value.beatContractUpserts.map((item) => item.beatContractId));
+    value.removedSceneContractIds.forEach((id, index) => {
+      if (upsertedScenes.has(id)) {
+        context.addIssue({
+          code: 'custom',
+          message: 'A Scene Contract cannot be upserted and removed in the same ChangeSet.',
+          path: ['removedSceneContractIds', index],
+        });
+      }
+    });
+    value.removedBeatContractIds.forEach((id, index) => {
+      if (upsertedBeats.has(id)) {
+        context.addIssue({
+          code: 'custom',
+          message: 'A Beat Contract cannot be upserted and removed in the same ChangeSet.',
+          path: ['removedBeatContractIds', index],
+        });
+      }
+    });
+    if (
+      value.sceneContractUpserts.length === 0 &&
+      value.beatContractUpserts.length === 0 &&
+      value.removedSceneContractIds.length === 0 &&
+      value.removedBeatContractIds.length === 0
+    ) {
+      context.addIssue({ code: 'custom', message: 'Scene planning ChangeSet cannot be empty.' });
+    }
+  });
+export const scenePlanningStageProposalSchema = z
+  .object({
+    ...proposalReviewShape,
+    changeSet: scenePlanningChangeSetSchema,
+    coverage: z
+      .object({
+        nextScope: z.string().trim().min(1).max(500).nullable(),
+        scope: z.string().trim().min(1).max(500),
+        status: z.enum(['complete', 'in_progress']),
+      })
+      .strict(),
+    stageId: z.literal('scene_planning'),
+  })
+  .strict();
+export const storyPlotStageProposalSchema = z.discriminatedUnion('stageId', [
+  plotStructureStageProposalSchema,
+  scenePlanningStageProposalSchema,
+]);
 export const storyPlotStageAgentRunSchema = z
   .object({
     agentPresetVersionId: z.string().min(1).max(160),
@@ -78,7 +205,16 @@ export const storyPlotStageAgentCandidateSchema = z
     stageId: executableStoryPlotStageIdSchema,
     status: storyAgentCandidateStatusSchema,
   })
-  .strict();
+  .strict()
+  .superRefine((value, context) => {
+    if (value.stageId !== value.content.stageId) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Candidate stage must match proposal stage.',
+        path: ['stageId'],
+      });
+    }
+  });
 export const storyPlotStageAgentMessageSchema = z
   .object({
     candidateId: z.uuid().nullable(),
