@@ -1123,7 +1123,14 @@ describe('NarrativeOS preload project bridge', () => {
     ).resolves.toEqual(narrativeOverview);
     await expect(
       bridge.narrative.getStoryStageAgentWorkspace(project.projectId, 'world_building'),
-    ).resolves.toEqual({ activeRun: null, latestCandidate: null, stageId: 'world_building' });
+    ).resolves.toEqual({
+      activeRun: null,
+      candidateHistory: [],
+      decisions: [],
+      latestCandidate: null,
+      messages: [],
+      stageId: 'world_building',
+    });
     await expect(
       bridge.narrative.getStoryPlotStageAgentWorkspace(project.projectId, 'plot_structure'),
     ).resolves.toEqual({ activeRun: null, latestCandidate: null, stageId: 'plot_structure' });

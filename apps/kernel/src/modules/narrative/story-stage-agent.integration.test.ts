@@ -78,6 +78,29 @@ describe('World and storyline stage agents', () => {
           worldRange: { endOrdinal: null, startOrdinal: 0 },
         },
       ],
+      decisionProposals: [
+        {
+          allowCustom: true,
+          context: '守塔人的代价会决定人物弧光。',
+          options: [
+            {
+              description: '每次点灯都会失去一段记忆。',
+              impact: '主角必须在守护他人与保留自我之间选择。',
+              label: '记忆代价',
+              optionId: 'memory_price',
+            },
+            {
+              description: '点灯会缩短守塔人的寿命。',
+              impact: '冲突更直接，但人物关系的谜团较弱。',
+              label: '寿命代价',
+              optionId: 'life_price',
+            },
+          ],
+          question: '守塔人点灯需要付出什么代价？',
+          recommendationReason: '记忆代价更贴合真相与身份主题。',
+          recommendedOptionId: 'memory_price',
+        },
+      ],
       entities: [
         {
           aliases: [],
@@ -95,10 +118,21 @@ describe('World and storyline stage agents', () => {
         },
       ],
       rationale: '建立核心角色、地点和空间关系。',
+      openQuestions: [],
       stageId: 'world_building',
       summary: '守塔人与旧灯塔',
     });
     const worldWorkspace = await waitForCandidate(service, projectId, 'world_building');
+    expect(worldWorkspace.messages).toHaveLength(2);
+    expect(worldWorkspace.messages.map(({ role }) => role)).toEqual(['user', 'assistant']);
+    expect(worldWorkspace.candidateHistory).toHaveLength(1);
+    expect(worldWorkspace.decisions).toMatchObject([
+      {
+        question: '守塔人点灯需要付出什么代价？',
+        recommendedOptionId: 'memory_price',
+        status: 'pending',
+      },
+    ]);
     const worldCandidateId = worldWorkspace.latestCandidate?.candidateId;
     if (worldCandidateId === undefined) throw new Error('World candidate missing.');
     const adoptedWorld = await service.handle(

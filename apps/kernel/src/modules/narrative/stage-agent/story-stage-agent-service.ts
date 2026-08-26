@@ -33,6 +33,8 @@ import {
   stageAgentPreset,
 } from './stage-agent-preset';
 import { outputToolFor, validateStageProposal } from './stage-output-contract';
+import { worldProposalOntologyIssues } from './stage-proposal-ontology-validator';
+import { projectWorldDecisions } from './stage-workspace-projection';
 import {
   SqliteStageAgentRepository,
   type AdoptionRecord,
@@ -89,9 +91,9 @@ export class StoryStageAgentService {
     const replay = await this.#withRepository(input.projectId, (repository) =>
       repository.replayStart(input.stageId, input.idempotencyKey, intentHash),
     );
-    if (replay !== undefined) return replay;
+    if (replay !== undefined) return this.getWorkspace(input.projectId, input.stageId);
     const baseline = overview.currentStoryBaseline;
-    const [ontology, plot, worldState] = await Promise.all([
+    const [ontology, plot, worldState, currentWorkspace] = await Promise.all([
       this.options.narrative.getOntology(input.projectId),
       this.options.plots.get({ plotPlanVersionId: null, projectId: input.projectId }),
       this.options.worldState.getWorldState({
@@ -104,12 +106,16 @@ export class StoryStageAgentService {
         storyBaselineId: baseline.storyBaselineId,
         worldOrdinal: 2_147_483_647,
       }),
+      this.getWorkspace(input.projectId, input.stageId),
     ]);
     const compilation = compileStageAgentContext({
+      candidateHistory: currentWorkspace.candidateHistory,
+      conversation: boundedConversation(currentWorkspace.messages),
       instruction: input.instruction,
       ontology,
       overview,
       plot,
+      previousCandidate: currentWorkspace.latestCandidate?.content ?? null,
       stageId: input.stageId,
       worldState,
     });
@@ -118,6 +124,7 @@ export class StoryStageAgentService {
       compiledPromptId: randomUUID(),
       contextSnapshotId: randomUUID(),
       runId: randomUUID(),
+      userMessageId: randomUUID(),
     };
     const createdAt = new Date().toISOString();
     const workspace = await this.#withRepository(input.projectId, (repository) => {
@@ -135,6 +142,7 @@ export class StoryStageAgentService {
         createdAt,
         dataOutboundApproved: input.provider.providerId === 'deepseek',
         idempotencyKey: input.idempotencyKey,
+        instruction: input.instruction,
         intentHash,
         modelId: input.provider.modelId,
         ontologyReleaseId: baseline.ontologyVersionKey,
@@ -149,6 +157,7 @@ export class StoryStageAgentService {
         systemPrompt: compilation.systemPrompt,
         toolPolicyVersionId: STAGE_AGENT_TOOL_POLICY_VERSION_ID,
         userPrompt: compilation.userPrompt,
+        userMessageId: ids.userMessageId,
       });
       return repository.getWorkspace(input.stageId);
     });
@@ -161,7 +170,7 @@ export class StoryStageAgentService {
       runId: ids.runId,
       stageId: input.stageId,
     });
-    return workspace;
+    return { ...workspace, decisions: currentWorkspace.decisions };
   }
 
   public async getWorkspace(
@@ -169,7 +178,14 @@ export class StoryStageAgentService {
     stageId: ExecutableStoryStageAgentStageId,
   ): Promise<StoryStageAgentWorkspace> {
     await this.#reconcile(projectId);
-    return this.#withRepository(projectId, (repository) => repository.getWorkspace(stageId));
+    const workspace = await this.#withRepository(projectId, (repository) =>
+      repository.getWorkspace(stageId),
+    );
+    return {
+      ...workspace,
+      decisions:
+        stageId === 'world_building' ? [...projectWorldDecisions(workspace.candidateHistory)] : [],
+    };
   }
 
   public async cancel(
@@ -220,6 +236,7 @@ export class StoryStageAgentService {
     const candidate = await this.#withRepository(input.projectId, (repository) =>
       repository.getCandidate(input.candidateId, input.stageId),
     );
+    await this.#assertProposalMatchesOntology(input.projectId, overview, candidate.content);
     if (
       replay === undefined &&
       candidate.baseStoryBaselineId !== overview.currentStoryBaseline.storyBaselineId
@@ -299,8 +316,19 @@ export class StoryStageAgentService {
       if (!response.ok) throw new StageAgentExecutionError(response.error.code);
       if (response.result.stopReason === 'aborted') return;
       const content = validateStageProposal(execution.stageId, response.result.output);
+      const overview = await this.#requireOverview(projectId);
+      try {
+        await this.#assertProposalMatchesOntology(projectId, overview, content);
+      } catch (error) {
+        if (error instanceof NarrativeError && error.code === 'VALIDATION_ERROR') {
+          throw new StageAgentExecutionError('MODEL_OUTPUT_ONTOLOGY_INVALID');
+        }
+        throw error;
+      }
       await this.#withRepository(projectId, (repository) =>
         repository.completeRun({
+          assistantMessage: formatAssistantMessage(content),
+          assistantMessageId: randomUUID(),
           attemptId,
           auditId: randomUUID(),
           candidateId: randomUUID(),
@@ -378,6 +406,35 @@ export class StoryStageAgentService {
     return this.#withRepository(projectId, (repository) =>
       repository.getAdoption(candidate.candidateId),
     );
+  }
+
+  async #assertProposalMatchesOntology(
+    projectId: string,
+    overview: NarrativeOverview,
+    proposal: StoryStageAgentProposal,
+  ): Promise<void> {
+    if (proposal.stageId !== 'world_building') return;
+    const baseline = overview.currentStoryBaseline;
+    const [ontology, worldState] = await Promise.all([
+      this.options.narrative.getOntology(projectId),
+      this.options.worldState.getWorldState({
+        branchId: baseline.mainBranchId,
+        canonScopeId: baseline.canonScopeId,
+        entityIds: [],
+        projectId,
+        realityFrameId: baseline.mainRealityFrameId,
+        reviewScope: 'accepted',
+        storyBaselineId: baseline.storyBaselineId,
+        worldOrdinal: 2_147_483_647,
+      }),
+    ]);
+    const issues = worldProposalOntologyIssues(proposal, ontology, worldState);
+    if (issues.length > 0) {
+      throw new NarrativeError(
+        'VALIDATION_ERROR',
+        `人物与世界候选不符合锁定本体：${issues[0]} 请让 AI 重新生成。`,
+      );
+    }
   }
 
   async #executeAdoptionStep(
@@ -511,6 +568,36 @@ export class StoryStageAgentService {
       await repository.close();
     }
   }
+}
+
+function boundedConversation(
+  messages: StoryStageAgentWorkspace['messages'],
+): readonly { readonly content: string; readonly role: 'assistant' | 'user' }[] {
+  const selected: { readonly content: string; readonly role: 'assistant' | 'user' }[] = [];
+  let length = 0;
+  for (const message of [...messages].reverse()) {
+    if (length + message.content.length > 12_000) break;
+    selected.push({ content: message.content, role: message.role });
+    length += message.content.length;
+  }
+  return selected.reverse();
+}
+
+function formatAssistantMessage(content: StoryStageAgentProposal): string {
+  if (content.stageId === 'storyline') {
+    return [
+      content.summary,
+      `我已经生成 ${content.events.length} 个故事事件，放在中间工作区等待你审阅。`,
+    ].join('\n\n');
+  }
+  const decisionCount = content.decisionProposals?.length ?? 0;
+  return [
+    content.summary,
+    `我已经形成一份完整的人物与世界候选：${content.entities.length} 个实体、${content.assertions.length} 条关系或规则。`,
+    decisionCount > 0
+      ? `其中有 ${decisionCount} 个会明显改变方向的创作决策，请在中间工作区直接选择。`
+      : '当前没有必须由你选择的高影响分叉。',
+  ].join('\n\n');
 }
 
 function createAdoptionSteps(proposal: StoryStageAgentProposal) {

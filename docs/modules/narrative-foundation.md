@@ -186,6 +186,8 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 
 迁移 `0033_project_story_core_workbench` 为 `story_design_versions` 追加可空 `story_core_json`，并新增项目级 `narrative_story_core_messages`。新 Story Architect Run 与用户消息同事务登记，完成时 Assistant 消息与完整 Candidate 同事务保存；Workspace 按稳定顺序恢复消息、候选历史和从历史确定性重建的决策状态。采用完整 Candidate 创建新的 StoryDesignVersion/StoryBaseline；`story_core` Workflow Gate 要求正式版本携带通过严格 Schema 校验的完整文档，并把文档内容哈希纳入输出指纹。
 
+迁移 `0034_project_world_workbench` 为 World/Storyline Stage Agent Run 追加可空原始指令，并新增按 Project、Stage 与 Run 绑定的有界 Message。World Workspace 在不建立第二份 World Bible 的前提下返回连续对话、完整候选历史和从带选项 Proposal 确定性重建的创作决策；主画布只投影 Candidate 或正式 Story Graph。用户选择方案会生成新的完整 Candidate，只有显式采用才继续通过既有 `createStoryEntity`/`assertStoryFact` Adoption Saga 形成新 StoryBaseline。
+
 ## 4. 公开操作
 
 - `narrative.initialize` Command：建立原创或改编故事基线；
@@ -224,7 +226,7 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `narrative.getCreativeBriefAgentWorkspace` 同时返回当前非拒绝 Candidate、完整有界候选历史、可重建创作决策与当前 Research Dossier；读取会幂等恢复缺失任务并触发后台协调器，不提供手工调研写入口；
 - `narrative.adopt/rejectCreativeBriefAgentCandidate`：显式采用或拒绝目标分类候选；采用创建正式 Target Narrative Classification Version，拒绝不改变正式分类；
 - `narrative.getStoryDevelopmentWorkflow` Query、`activateStoryDevelopmentStage` 与 `completeStoryDevelopmentStage` Command：读取真实阶段/门禁/过期状态，并分别显式激活和确认阶段；
-- `narrative.start/get/cancelStoryStageAgentRun`：只在当前 `world_building` 或 `storyline` 节点执行和读取专用 Agent；
+- `narrative.start/get/cancelStoryStageAgentRun`：只在当前 `world_building` 或 `storyline` 节点执行和读取专用 Agent；World Workspace 额外返回有界消息、候选历史和可重建决策，普通开放问题不会伪装成无选项决策；
 - `narrative.adopt/rejectStoryStageAgentCandidate`：显式评审批量人物世界或故事线候选；采用通过既有 Story Graph Command 形成新 StoryBaseline，但不自动完成 Workflow Stage；
 - `narrative.start/get/cancelStoryPlotStageAgentRun`：只在当前 `plot_structure` 或 `scene_planning` 节点运行锁定上下文的 Plot/Scene Agent；
 - `narrative.adopt/rejectStoryPlotStageAgentCandidate`：显式评审完整 PlotPlan 候选；采用走既有 Plot Aggregate，场景候选必须保持结构语义且不会自动完成 Workflow Stage；

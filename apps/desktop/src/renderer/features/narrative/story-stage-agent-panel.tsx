@@ -40,7 +40,10 @@ export function StoryStageAgentPanel({
 }: StoryStageAgentPanelProps) {
   const [workspace, setWorkspace] = useState<StoryStageAgentWorkspace>({
     activeRun: null,
+    candidateHistory: [],
+    decisions: [],
     latestCandidate: null,
+    messages: [],
     stageId,
   });
   const { configuration, loadError } = useGlobalTextModel();

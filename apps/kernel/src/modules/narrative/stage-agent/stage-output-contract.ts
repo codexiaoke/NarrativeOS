@@ -100,7 +100,7 @@ export const WORLD_BUILDING_OUTPUT_TOOL = {
                       additionalProperties: false,
                       properties: {
                         kind: { const: 'string' },
-                        value: { maxLength: 2000, minLength: 1, type: 'string' },
+                        value: { maxLength: 240, minLength: 1, type: 'string' },
                       },
                       required: ['kind', 'value'],
                       type: 'object',
@@ -121,7 +121,49 @@ export const WORLD_BUILDING_OUTPUT_TOOL = {
             },
           ],
         },
-        maxItems: 30,
+        maxItems: 10,
+        type: 'array',
+      },
+      decisionProposals: {
+        items: {
+          additionalProperties: false,
+          properties: {
+            allowCustom: { type: 'boolean' },
+            context: { maxLength: 160, minLength: 1, type: 'string' },
+            options: {
+              items: {
+                additionalProperties: false,
+                properties: {
+                  description: { maxLength: 160, minLength: 1, type: 'string' },
+                  impact: { maxLength: 160, minLength: 1, type: 'string' },
+                  label: { maxLength: 120, minLength: 1, type: 'string' },
+                  optionId: { pattern: '^[a-z][a-z0-9_-]{0,63}$', type: 'string' },
+                },
+                required: ['optionId', 'label', 'description', 'impact'],
+                type: 'object',
+              },
+              maxItems: 4,
+              minItems: 2,
+              type: 'array',
+            },
+            question: { maxLength: 160, minLength: 1, type: 'string' },
+            recommendationReason: { maxLength: 160, minLength: 1, type: 'string' },
+            recommendedOptionId: {
+              pattern: '^[a-z][a-z0-9_-]{0,63}$',
+              type: 'string',
+            },
+          },
+          required: [
+            'question',
+            'context',
+            'options',
+            'recommendedOptionId',
+            'recommendationReason',
+            'allowCustom',
+          ],
+          type: 'object',
+        },
+        maxItems: 2,
         type: 'array',
       },
       entities: {
@@ -130,10 +172,10 @@ export const WORLD_BUILDING_OUTPUT_TOOL = {
           properties: {
             aliases: {
               items: { maxLength: 120, minLength: 1, type: 'string' },
-              maxItems: 20,
+              maxItems: 4,
               type: 'array',
             },
-            description: { maxLength: 2000, type: 'string' },
+            description: { maxLength: 200, type: 'string' },
             displayName: { maxLength: 120, minLength: 1, type: 'string' },
             entityTypeId: {
               enum: [
@@ -150,15 +192,28 @@ export const WORLD_BUILDING_OUTPUT_TOOL = {
           required: ['proposedEntityKey', 'entityTypeId', 'displayName', 'aliases', 'description'],
           type: 'object',
         },
-        maxItems: 12,
+        maxItems: 6,
         minItems: 1,
         type: 'array',
       },
-      rationale: { maxLength: 2000, minLength: 1, type: 'string' },
+      openQuestions: {
+        items: { maxLength: 500, minLength: 1, type: 'string' },
+        maxItems: 5,
+        type: 'array',
+      },
+      rationale: { maxLength: 320, minLength: 1, type: 'string' },
       stageId: { const: 'world_building' },
       summary: { maxLength: 500, minLength: 1, type: 'string' },
     },
-    required: ['stageId', 'summary', 'rationale', 'entities', 'assertions'],
+    required: [
+      'stageId',
+      'summary',
+      'rationale',
+      'entities',
+      'assertions',
+      'openQuestions',
+      'decisionProposals',
+    ],
     type: 'object',
   },
 } as const;

@@ -53,6 +53,7 @@ describe('story stage agent contracts', () => {
           proposedEntityKey: 'lighthouse',
         },
       ],
+      openQuestions: [],
       rationale: '建立核心角色和冲突发生地。',
       stageId: 'world_building',
       summary: '建立守塔人和北岸灯塔。',
@@ -69,6 +70,50 @@ describe('story stage agent contracts', () => {
         ],
       }).success,
     ).toBe(false);
+  });
+
+  it('accepts AI-generated world decisions with mutually exclusive options', () => {
+    const proposal = worldBuildingProposalSchema.parse({
+      assertions: [],
+      decisionProposals: [
+        {
+          allowCustom: true,
+          context: '不同规则会改变人物隐瞒秘密的方式。',
+          options: [
+            {
+              description: '雾灯只会回应血亲。',
+              impact: '强化家族宿命与继承冲突。',
+              label: '血脉规则',
+              optionId: 'bloodline',
+            },
+            {
+              description: '任何愿意牺牲记忆的人都能点灯。',
+              impact: '把冲突转向选择和代价。',
+              label: '记忆代价',
+              optionId: 'memory_price',
+            },
+          ],
+          question: '雾灯选择守望者的规则是什么？',
+          recommendationReason: '记忆代价能直接驱动人物行动。',
+          recommendedOptionId: 'memory_price',
+        },
+      ],
+      entities: [
+        {
+          aliases: [],
+          description: '会选择守望者的古老灯塔。',
+          displayName: '雾灯',
+          entityTypeId: 'nos.core.world_rule',
+          proposedEntityKey: 'fog_lamp',
+        },
+      ],
+      openQuestions: [],
+      rationale: '建立可驱动冲突的世界规则。',
+      stageId: 'world_building',
+      summary: '雾灯拥有明确选择规则。',
+    });
+
+    expect(proposal.decisionProposals?.[0]?.recommendedOptionId).toBe('memory_price');
   });
 
   it('validates storyline batches and participant uniqueness', () => {

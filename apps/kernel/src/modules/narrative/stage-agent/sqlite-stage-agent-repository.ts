@@ -4,6 +4,8 @@ import {
   storyStageAgentProposalSchema,
   storyStageAgentWorkspaceSchema,
   type ExecutableStoryStageAgentStageId,
+  type StoryStageAgentCandidateHistoryEntry,
+  type StoryStageAgentMessage,
   type StoryStageAgentProposal,
   type StoryStageAgentWorkspace,
 } from '@narrativeos/contracts';
@@ -37,6 +39,21 @@ interface CandidateRow {
   readonly status: string;
 }
 
+interface CandidateHistoryRow extends CandidateRow {
+  readonly instruction: string | null;
+  readonly revision: number;
+}
+
+interface MessageRow {
+  readonly candidateId: string | null;
+  readonly content: string;
+  readonly createdAt: string;
+  readonly messageId: string;
+  readonly role: 'assistant' | 'user';
+  readonly runId: string;
+  readonly stageId: ExecutableStoryStageAgentStageId;
+}
+
 export interface StageAgentPreparedRun {
   readonly agentPresetVersionId: string;
   readonly baseStoryBaselineId: string;
@@ -50,6 +67,7 @@ export interface StageAgentPreparedRun {
   readonly createdAt: string;
   readonly dataOutboundApproved: boolean;
   readonly idempotencyKey: string;
+  readonly instruction: string;
   readonly intentHash: string;
   readonly modelId: string;
   readonly ontologyReleaseId: string;
@@ -64,6 +82,7 @@ export interface StageAgentPreparedRun {
   readonly systemPrompt: string;
   readonly toolPolicyVersionId: string;
   readonly userPrompt: string;
+  readonly userMessageId: string;
 }
 
 export interface StageAgentExecutionRecord {
@@ -121,7 +140,7 @@ export class SqliteStageAgentRepository {
     database.pragma('busy_timeout = 5000');
     const ready = database
       .prepare('SELECT 1 FROM schema_migrations WHERE migration_id = ?')
-      .get('0027_project_world_storyline_stage_agents');
+      .get('0034_project_world_workbench');
     if (ready === undefined) {
       database.close();
       throw new NarrativeError('DEPENDENCY_ERROR', 'Story Stage Agent storage is unavailable.');
@@ -179,8 +198,12 @@ export class SqliteStageAgentRepository {
         ORDER BY created_at DESC, candidate_id DESC LIMIT 1`,
       )
       .get(this.projectId, stageId) as CandidateRow | undefined;
+    const history = this.getCandidateHistory(stageId);
+    const messages = this.getMessages(stageId);
     return storyStageAgentWorkspaceSchema.parse({
       activeRun: run ?? null,
+      candidateHistory: history,
+      decisions: [],
       latestCandidate:
         candidate === undefined
           ? null
@@ -193,7 +216,66 @@ export class SqliteStageAgentRepository {
               status: candidate.status,
             },
       stageId,
+      messages,
     });
+  }
+
+  public getCandidateHistory(
+    stageId: ExecutableStoryStageAgentStageId,
+  ): readonly StoryStageAgentCandidateHistoryEntry[] {
+    const rows = this.database
+      .prepare(
+        `WITH ranked AS (
+          SELECT candidate.candidate_id AS candidateId, candidate.run_id AS runId,
+            candidate.stage_id AS stageId, candidate.content_json AS contentJson,
+            candidate.status, candidate.created_at AS createdAt, run.instruction,
+            ROW_NUMBER() OVER (
+              PARTITION BY candidate.project_id, candidate.stage_id
+              ORDER BY candidate.created_at, candidate.candidate_id
+            ) AS revision
+          FROM narrative_stage_agent_candidates candidate
+          JOIN narrative_stage_agent_runs run ON run.run_id = candidate.run_id
+          WHERE candidate.project_id = ? AND candidate.stage_id = ?
+        )
+        SELECT * FROM ranked ORDER BY revision DESC LIMIT 50`,
+      )
+      .all(this.projectId, stageId) as readonly CandidateHistoryRow[];
+    return rows.map((row) => ({
+      candidate: {
+        candidateId: row.candidateId,
+        content: storyStageAgentProposalSchema.parse(JSON.parse(row.contentJson) as unknown),
+        createdAt: row.createdAt,
+        runId: row.runId,
+        stageId: row.stageId,
+        status: row.status as 'adopted' | 'pending' | 'rejected',
+      },
+      instruction: row.instruction,
+      revision: row.revision,
+    }));
+  }
+
+  public getMessages(stageId: ExecutableStoryStageAgentStageId): readonly StoryStageAgentMessage[] {
+    const rows = this.database
+      .prepare(
+        `SELECT messageId, projectId, stageId, runId, role, content, candidateId, createdAt
+        FROM (
+          SELECT message_id AS messageId, project_id AS projectId, stage_id AS stageId,
+            run_id AS runId, role, content, candidate_id AS candidateId, created_at AS createdAt
+          FROM narrative_stage_agent_messages
+          WHERE project_id = ? AND stage_id = ?
+          ORDER BY created_at DESC, message_id DESC LIMIT 100
+        ) ORDER BY createdAt, messageId`,
+      )
+      .all(this.projectId, stageId) as readonly MessageRow[];
+    return rows.map((row) => ({
+      candidateId: row.candidateId,
+      content: row.content,
+      createdAt: row.createdAt,
+      messageId: row.messageId,
+      role: row.role,
+      runId: row.runId,
+      stageId: row.stageId,
+    }));
   }
 
   public prepareRun(input: StageAgentPreparedRun): void {
@@ -246,8 +328,8 @@ export class SqliteStageAgentRepository {
             context_snapshot_id, compiled_prompt_id, agent_preset_version_id,
             prompt_template_version_id, provider_kind, provider_base_url, model_id,
             credential_ref, data_outbound_approved, idempotency_key, intent_hash,
-            status, attempt_count, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'prepared', 0, ?)`,
+            status, attempt_count, created_at, instruction
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'prepared', 0, ?, ?)`,
         )
         .run(
           input.runId,
@@ -265,6 +347,21 @@ export class SqliteStageAgentRepository {
           input.dataOutboundApproved ? 1 : 0,
           input.idempotencyKey,
           input.intentHash,
+          input.createdAt,
+          input.instruction,
+        );
+      this.database
+        .prepare(
+          `INSERT INTO narrative_stage_agent_messages (
+            message_id, project_id, stage_id, run_id, role, content, created_at
+          ) VALUES (?, ?, ?, ?, 'user', ?, ?)`,
+        )
+        .run(
+          input.userMessageId,
+          this.projectId,
+          input.stageId,
+          input.runId,
+          input.instruction,
           input.createdAt,
         );
     })();
@@ -330,6 +427,8 @@ export class SqliteStageAgentRepository {
   }
 
   public completeRun(input: {
+    readonly assistantMessage: string;
+    readonly assistantMessageId: string;
     readonly attemptId: string;
     readonly auditId: string;
     readonly candidateId: string;
@@ -366,6 +465,21 @@ export class SqliteStageAgentRepository {
           this.projectId,
           content.stageId,
           JSON.stringify(content),
+          input.completedAt,
+        );
+      this.database
+        .prepare(
+          `INSERT INTO narrative_stage_agent_messages (
+            message_id, project_id, stage_id, run_id, role, content, candidate_id, created_at
+          ) VALUES (?, ?, ?, ?, 'assistant', ?, ?, ?)`,
+        )
+        .run(
+          input.assistantMessageId,
+          this.projectId,
+          content.stageId,
+          input.runId,
+          input.assistantMessage,
+          input.candidateId,
           input.completedAt,
         );
       this.#insertEvent(

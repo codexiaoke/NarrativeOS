@@ -113,6 +113,25 @@ export function dropStoryDevelopmentWorkflowSchema(database: Database.Database):
 
 export function dropWorldStorylineStageAgentSchema(database: Database.Database): void {
   dropPlotSceneStageAgentSchema(database);
+  const worldMessagesPresent = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_stage_agent_messages'",
+    )
+    .get();
+  if (worldMessagesPresent !== undefined) {
+    database.exec('DROP TABLE narrative_stage_agent_messages;');
+    const instructionColumn = database
+      .prepare(
+        "SELECT 1 AS present FROM pragma_table_info('narrative_stage_agent_runs') WHERE name = ?",
+      )
+      .get('instruction');
+    if (instructionColumn !== undefined) {
+      database.exec('ALTER TABLE narrative_stage_agent_runs DROP COLUMN instruction;');
+    }
+  }
+  database
+    .prepare("DELETE FROM schema_migrations WHERE migration_id = '0034_project_world_workbench'")
+    .run();
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_stage_agent_runs'",

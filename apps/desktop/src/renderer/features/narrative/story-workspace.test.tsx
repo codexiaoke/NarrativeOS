@@ -896,6 +896,29 @@ describe('StoryWorkspace', () => {
         candidateId: id(32),
         content: {
           assertions: [],
+          decisionProposals: [
+            {
+              allowCustom: true,
+              context: '代价会决定人物弧光。',
+              options: [
+                {
+                  description: '点灯会失去一段记忆。',
+                  impact: '强化身份与真相冲突。',
+                  label: '记忆代价',
+                  optionId: 'memory_price',
+                },
+                {
+                  description: '点灯会缩短寿命。',
+                  impact: '强化牺牲感。',
+                  label: '寿命代价',
+                  optionId: 'life_price',
+                },
+              ],
+              question: '点灯需要付出什么代价？',
+              recommendationReason: '更贴合主题。',
+              recommendedOptionId: 'memory_price',
+            },
+          ],
           entities: [
             {
               aliases: [],
@@ -906,6 +929,7 @@ describe('StoryWorkspace', () => {
             },
           ],
           rationale: '建立主要角色。',
+          openQuestions: [],
           stageId: 'world_building' as const,
           summary: '主要角色候选',
         },
@@ -914,6 +938,39 @@ describe('StoryWorkspace', () => {
         stageId: 'world_building' as const,
         status: 'pending' as const,
       },
+      candidateHistory: [],
+      decisions: [
+        {
+          allowCustom: true,
+          context: '代价会决定人物弧光。',
+          decisionId: `decision:${'a'.repeat(64)}`,
+          introducedCandidateId: id(32),
+          introducedRevision: 1,
+          kind: 'choice' as const,
+          options: [
+            {
+              description: '点灯会失去一段记忆。',
+              impact: '强化身份与真相冲突。',
+              label: '记忆代价',
+              optionId: 'memory_price',
+            },
+            {
+              description: '点灯会缩短寿命。',
+              impact: '强化牺牲感。',
+              label: '寿命代价',
+              optionId: 'life_price',
+            },
+          ],
+          question: '点灯需要付出什么代价？',
+          recommendationReason: '更贴合主题。',
+          recommendedOptionId: 'memory_price',
+          resolution: null,
+          resolvedCandidateId: null,
+          resolvedRevision: null,
+          status: 'pending' as const,
+        },
+      ],
+      messages: [],
       stageId: 'world_building' as const,
     };
     bridge.startStoryStageAgentRun.mockResolvedValue(candidateWorkspace);
@@ -928,15 +985,25 @@ describe('StoryWorkspace', () => {
     render(<StoryWorkspace projectId={projectId} />);
 
     fireEvent.click(await screen.findByRole('button', { name: /人物与世界/u }));
-    expect(await screen.findByText('World Architect')).toBeTruthy();
-    const generateWorld = screen.getByRole('button', { name: '生成人物与世界候选' });
-    await waitFor(() => expect((generateWorld as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(generateWorld);
+    const composer = await screen.findByLabelText('给人物与世界 AI 发送消息');
+    fireEvent.change(composer, { target: { value: '生成完整的人物与世界候选。' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
     expect(await screen.findByText('主要角色候选')).toBeTruthy();
     expect(bridge.startStoryStageAgentRun).toHaveBeenCalledWith(
       expect.objectContaining({ projectId, stageId: 'world_building' }),
     );
-    fireEvent.click(screen.getByRole('button', { name: /采用正式数据/u }));
+    fireEvent.click(screen.getByRole('button', { name: /创作决策/u }));
+    fireEvent.click(screen.getByRole('button', { name: /记忆代价/u }));
+    await waitFor(() => expect(bridge.startStoryStageAgentRun).toHaveBeenCalledTimes(2));
+    expect(bridge.startStoryStageAgentRun).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        instruction: expect.stringContaining(
+          '我选择人物与世界决策“点灯需要付出什么代价？”中的方案“记忆代价”',
+        ),
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: /世界总览/u }));
+    fireEvent.click(screen.getByRole('button', { name: /采用为正式人物与世界/u }));
     await waitFor(() => expect(bridge.adoptStoryStageAgentCandidate).toHaveBeenCalledOnce());
     expect(bridge.completeStoryWorkflowStage).not.toHaveBeenCalled();
   });

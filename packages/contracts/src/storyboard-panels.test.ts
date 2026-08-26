@@ -22,7 +22,7 @@ describe('storyboard Panel and Timing contracts', () => {
       projectId: nextId(),
     });
 
-    expect(request.protocolVersion).toBe(28);
+    expect(request.protocolVersion).toBe(29);
     expect(content.panels[0]?.panelId).not.toBe(content.panels[0]?.shotId);
     expect(content.timingItems[0]?.sequenceItemId).not.toBe(content.panels[0]?.panelId);
   });

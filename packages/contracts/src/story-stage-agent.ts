@@ -21,6 +21,7 @@ import {
   storyAgentProviderSchema,
   storyAgentRunStatusSchema,
 } from './story-agent';
+import { creativeDecisionProposalSchema, creativeDecisionSchema } from './creative-decision';
 
 export const NARRATIVE_START_STORY_STAGE_AGENT_RUN_OPERATION =
   'narrative.startStoryStageAgentRun' as const;
@@ -87,7 +88,9 @@ const proposedAssertionSchema = z.discriminatedUnion('predicateKind', [
 export const worldBuildingProposalSchema = z
   .object({
     assertions: z.array(proposedAssertionSchema).max(30),
+    decisionProposals: z.array(creativeDecisionProposalSchema).max(6).optional(),
     entities: z.array(proposedEntitySchema).min(1).max(12),
+    openQuestions: z.array(z.string().trim().min(1).max(500)).max(8).default([]),
     rationale: z.string().trim().min(1).max(2_000),
     stageId: z.literal('world_building'),
     summary: z.string().trim().min(1).max(500),
@@ -185,10 +188,31 @@ export const storyStageAgentCandidateSchema = z
       context.addIssue({ code: 'custom', message: 'Candidate stage does not match its content.' });
     }
   });
+export const storyStageAgentMessageSchema = z
+  .object({
+    candidateId: z.uuid().nullable(),
+    content: z.string().trim().min(1).max(8_000),
+    createdAt: z.iso.datetime(),
+    messageId: z.uuid(),
+    role: z.enum(['user', 'assistant']),
+    runId: z.uuid(),
+    stageId: executableStoryStageAgentStageIdSchema,
+  })
+  .strict();
+export const storyStageAgentCandidateHistoryEntrySchema = z
+  .object({
+    candidate: storyStageAgentCandidateSchema,
+    instruction: z.string().trim().min(1).max(4_000).nullable(),
+    revision: z.number().int().min(1),
+  })
+  .strict();
 export const storyStageAgentWorkspaceSchema = z
   .object({
     activeRun: storyStageAgentRunSchema.nullable(),
+    candidateHistory: z.array(storyStageAgentCandidateHistoryEntrySchema).max(50).default([]),
+    decisions: z.array(creativeDecisionSchema).max(100).default([]),
     latestCandidate: storyStageAgentCandidateSchema.nullable(),
+    messages: z.array(storyStageAgentMessageSchema).max(100).default([]),
     stageId: executableStoryStageAgentStageIdSchema,
   })
   .strict();
@@ -297,6 +321,10 @@ export type ExecutableStoryStageAgentStageId = z.infer<
 export type StoryStageAgentProposal = z.infer<typeof storyStageAgentProposalSchema>;
 export type WorldBuildingProposal = z.infer<typeof worldBuildingProposalSchema>;
 export type StorylineProposal = z.infer<typeof storylineProposalSchema>;
+export type StoryStageAgentCandidateHistoryEntry = z.infer<
+  typeof storyStageAgentCandidateHistoryEntrySchema
+>;
+export type StoryStageAgentMessage = z.infer<typeof storyStageAgentMessageSchema>;
 export type StoryStageAgentWorkspace = z.infer<typeof storyStageAgentWorkspaceSchema>;
 export type StoryStageAgentAdoptionResult = z.infer<typeof storyStageAgentAdoptionResultSchema>;
 export type NarrativeStartStoryStageAgentRunRequest = z.infer<
