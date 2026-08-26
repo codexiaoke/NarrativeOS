@@ -6,6 +6,11 @@ import type {
   StoryStageAgentWorkspace,
   StorylineProposal,
 } from '@narrativeos/contracts';
+import {
+  actionableStoryDecisions,
+  hasActionableStoryCandidate,
+  staleStoryCandidateMessage,
+} from './story-workbench-model';
 
 interface StorylineWorkbenchProps {
   readonly blockedReason: string | null;
@@ -35,10 +40,12 @@ export function StorylineWorkbench({
   workspace,
 }: StorylineWorkbenchProps) {
   const candidate =
+    hasActionableStoryCandidate(workspace) &&
     workspace.latestCandidate?.content.stageId === 'storyline'
       ? workspace.latestCandidate.content
       : null;
-  const pending = workspace.latestCandidate?.status === 'pending' && candidate !== null;
+  const pending = hasActionableStoryCandidate(workspace) && candidate !== null;
+  const staleMessage = staleStoryCandidateMessage(workspace.reviewReadiness);
   if (events.length === 0 && candidate === null) {
     return (
       <section className="storyline-empty">
@@ -90,6 +97,12 @@ export function StorylineWorkbench({
         ) : null}
       </header>
 
+      {staleMessage === null ? null : (
+        <div className="creative-setting-live-review">
+          <span>{staleMessage}</span>
+        </div>
+      )}
+
       {candidate === null ? null : (
         <div className="storyline-change-summary">
           <span>{candidate.events.length} 个新增事件</span>
@@ -138,38 +151,37 @@ export function StorylineWorkbench({
               ))}
       </div>
 
-      {(workspace.decisions.length > 0 || (candidate?.openQuestions.length ?? 0) > 0) && (
+      {(actionableStoryDecisions(workspace).length > 0 ||
+        (pending ? (candidate?.openQuestions.length ?? 0) : 0) > 0) && (
         <section className="storyline-decisions">
           <header>
             <h3>需要你决定的方向</h3>
             <span>选择后 AI 生成最小范围 Revision，不会自动采用</span>
           </header>
-          {workspace.decisions
-            .filter(({ status }) => status === 'pending')
-            .map((decision) => (
-              <article key={decision.decisionId}>
-                <h4>{decision.question}</h4>
-                <p>{decision.context}</p>
-                <div>
-                  {decision.options.map((option) => (
-                    <button
-                      disabled={decisionBusy || blockedReason !== null}
-                      key={option.optionId}
-                      onClick={() => void onDecisionSelect(decision.decisionId, option.optionId)}
-                      type="button"
-                    >
-                      <strong>
-                        {option.label}
-                        {option.optionId === decision.recommendedOptionId ? ' · 推荐' : ''}
-                      </strong>
-                      <span>{option.description}</span>
-                      <small>{option.impact}</small>
-                    </button>
-                  ))}
-                </div>
-              </article>
-            ))}
-          {(candidate?.openQuestions ?? []).map((question) => (
+          {actionableStoryDecisions(workspace).map((decision) => (
+            <article key={decision.decisionId}>
+              <h4>{decision.question}</h4>
+              <p>{decision.context}</p>
+              <div>
+                {decision.options.map((option) => (
+                  <button
+                    disabled={decisionBusy || blockedReason !== null}
+                    key={option.optionId}
+                    onClick={() => void onDecisionSelect(decision.decisionId, option.optionId)}
+                    type="button"
+                  >
+                    <strong>
+                      {option.label}
+                      {option.optionId === decision.recommendedOptionId ? ' · 推荐' : ''}
+                    </strong>
+                    <span>{option.description}</span>
+                    <small>{option.impact}</small>
+                  </button>
+                ))}
+              </div>
+            </article>
+          ))}
+          {(pending ? (candidate?.openQuestions ?? []) : []).map((question) => (
             <p className="storyline-open-question" key={question}>
               {question}
             </p>

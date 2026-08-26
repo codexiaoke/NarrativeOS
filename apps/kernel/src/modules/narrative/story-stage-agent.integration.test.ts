@@ -157,6 +157,7 @@ describe('World and storyline stage agents', () => {
       summary: '守塔人与旧灯塔',
     });
     const worldWorkspace = await waitForCandidate(service, projectId, 'world_building');
+    expect(worldWorkspace.reviewReadiness).toEqual({ state: 'actionable' });
     expect(worldWorkspace.messages).toHaveLength(2);
     expect(worldWorkspace.messages.map(({ role }) => role)).toEqual(['user', 'assistant']);
     expect(worldWorkspace.candidateHistory).toHaveLength(1);
@@ -185,6 +186,7 @@ describe('World and storyline stage agents', () => {
     }
     expect(adoptedWorld.result.changedRecordIds).toHaveLength(3);
     expect(adoptedWorld.result.workspace.latestCandidate?.status).toBe('adopted');
+    expect(adoptedWorld.result.workspace.reviewReadiness).toEqual({ state: 'closed' });
 
     const [characterId] = adoptedWorld.result.changedRecordIds;
     if (characterId === undefined) throw new Error('Character id missing.');

@@ -72,6 +72,7 @@ import {
 } from './story-workbench-shell';
 import {
   calculateStoryWorkbenchCounts,
+  isActionableStoryDecision,
   sectionForStage,
   stageForSection,
 } from './story-workbench-model';
@@ -146,15 +147,20 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
     latestCandidate: null,
     messages: [],
     researchDossier: null,
+    reviewReadiness: { state: 'none' },
   });
   const [briefSection, setBriefSection] = useState<CreativeSettingSection>('document');
   const [briefReviewBusy, setBriefReviewBusy] = useState(false);
+  const updateBriefAgentWorkspace = useCallback((workspace: CreativeBriefAgentWorkspace) => {
+    setBriefAgentWorkspace(normalizeBriefAgentWorkspace(workspace));
+  }, []);
   const [storyAgentWorkspace, setStoryAgentWorkspace] = useState<StoryAgentWorkspace>({
     activeRun: null,
     candidateHistory: [],
     decisions: [],
     latestCandidate: null,
     messages: [],
+    reviewReadiness: { state: 'none' },
   });
   const [storyCoreSection, setStoryCoreSection] = useState<StoryCoreSection>('document');
   const [storyCoreReviewBusy, setStoryCoreReviewBusy] = useState(false);
@@ -167,6 +173,7 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
     decisions: [],
     latestCandidate: null,
     messages: [],
+    reviewReadiness: { state: 'none' },
     stageId: 'world_building',
   });
   const [decisionSection, setDecisionSection] = useState<StoryWorkspaceSection | null>(null);
@@ -180,6 +187,7 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
     decisions: [],
     latestCandidate: null,
     messages: [],
+    reviewReadiness: { state: 'none' },
     stageId: 'storyline',
   });
   const [storylineReviewBusy, setStorylineReviewBusy] = useState(false);
@@ -198,7 +206,7 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
   const [logline, setLogline] = useState('');
   const briefAgentRun = useCreativeBriefAgentRun({
     cloudAllowed: classification?.delivery.privacy !== 'local-only',
-    onWorkspaceChange: setBriefAgentWorkspace,
+    onWorkspaceChange: updateBriefAgentWorkspace,
     projectId,
   });
   const briefAgentRunning = ['prepared', 'running'].includes(
@@ -262,7 +270,7 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
       setOntology(nextOntology);
       setWorkflow(nextWorkflow);
       setClassification(nextClassification);
-      setBriefAgentWorkspace(nextBriefWorkspace);
+      updateBriefAgentWorkspace(nextBriefWorkspace);
       updateStoryAgentWorkspace(nextStoryWorkspace);
       updateWorldAgentWorkspace(nextWorldWorkspace);
       updateStorylineAgentWorkspace(nextStorylineWorkspace);
@@ -291,6 +299,7 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
     }
   }, [
     projectId,
+    updateBriefAgentWorkspace,
     updateStoryAgentWorkspace,
     updateStorylineAgentWorkspace,
     updateWorldAgentWorkspace,
@@ -396,7 +405,12 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
 
   async function reviewBriefCandidate(action: 'adopt' | 'reject'): Promise<void> {
     const candidate = briefAgentWorkspace.latestCandidate;
-    if (candidate === null || candidate.status !== 'pending') return;
+    if (
+      candidate === null ||
+      candidate.status !== 'pending' ||
+      briefAgentWorkspace.reviewReadiness.state !== 'actionable'
+    )
+      return;
     setBriefReviewBusy(true);
     setWorkflowError(null);
     try {
@@ -406,10 +420,10 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
           idempotencyKey: crypto.randomUUID(),
           projectId,
         });
-        setBriefAgentWorkspace(result.workspace);
+        updateBriefAgentWorkspace(result.workspace);
         await load();
       } else {
-        setBriefAgentWorkspace(
+        updateBriefAgentWorkspace(
           await window.narrativeOS.narrative.rejectCreativeBriefAgentCandidate({
             candidateId: candidate.candidateId,
             idempotencyKey: crypto.randomUUID(),
@@ -427,7 +441,7 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
   }
 
   async function selectBriefDecision(decisionId: string, optionId: string): Promise<void> {
-    if (briefAgentRunning) return;
+    if (briefAgentRunning || !isActionableStoryDecision(briefAgentWorkspace, decisionId)) return;
     const decision = briefAgentWorkspace.decisions.find(
       (item) => item.decisionId === decisionId && item.status === 'pending',
     );
@@ -440,7 +454,12 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
 
   async function reviewStoryCoreCandidate(action: 'adopt' | 'reject'): Promise<void> {
     const candidate = storyAgentWorkspace.latestCandidate;
-    if (candidate === null || candidate.status !== 'pending') return;
+    if (
+      candidate === null ||
+      candidate.status !== 'pending' ||
+      storyAgentWorkspace.reviewReadiness.state !== 'actionable'
+    )
+      return;
     setStoryCoreReviewBusy(true);
     setWorkflowError(null);
     try {
@@ -469,7 +488,7 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
   }
 
   async function selectStoryCoreDecision(decisionId: string, optionId: string): Promise<void> {
-    if (storyAgentRunning) return;
+    if (storyAgentRunning || !isActionableStoryDecision(storyAgentWorkspace, decisionId)) return;
     const decision = storyAgentWorkspace.decisions.find(
       (item) => item.decisionId === decisionId && item.status === 'pending',
     );
@@ -482,7 +501,12 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
 
   async function reviewWorldCandidate(action: 'adopt' | 'reject'): Promise<void> {
     const candidate = worldAgentWorkspace.latestCandidate;
-    if (candidate === null || candidate.status !== 'pending') return;
+    if (
+      candidate === null ||
+      candidate.status !== 'pending' ||
+      worldAgentWorkspace.reviewReadiness.state !== 'actionable'
+    )
+      return;
     setWorldReviewBusy(true);
     setWorkflowError(null);
     try {
@@ -519,7 +543,7 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
   }
 
   async function selectWorldDecision(decisionId: string, optionId: string): Promise<void> {
-    if (worldAgentRunning) return;
+    if (worldAgentRunning || !isActionableStoryDecision(worldAgentWorkspace, decisionId)) return;
     const decision = worldAgentWorkspace.decisions.find(
       (item) => item.decisionId === decisionId && item.status === 'pending',
     );
@@ -530,7 +554,12 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
 
   async function reviewStorylineCandidate(action: 'adopt' | 'reject'): Promise<void> {
     const candidate = storylineAgentWorkspace.latestCandidate;
-    if (candidate === null || candidate.status !== 'pending') return;
+    if (
+      candidate === null ||
+      candidate.status !== 'pending' ||
+      storylineAgentWorkspace.reviewReadiness.state !== 'actionable'
+    )
+      return;
     setStorylineReviewBusy(true);
     setWorkflowError(null);
     try {
@@ -567,7 +596,8 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
   }
 
   async function selectStorylineDecision(decisionId: string, optionId: string): Promise<void> {
-    if (storylineAgentRunning) return;
+    if (storylineAgentRunning || !isActionableStoryDecision(storylineAgentWorkspace, decisionId))
+      return;
     const decision = storylineAgentWorkspace.decisions.find(
       (item) => item.decisionId === decisionId && item.status === 'pending',
     );
@@ -889,7 +919,7 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
               briefAgentSendBusy={briefAgentRun.busy}
               cloudAllowed={classification?.delivery.privacy !== 'local-only'}
               currentStageLabel={recommendedWorkflowStage?.label ?? null}
-              onBriefAgentWorkspaceChange={setBriefAgentWorkspace}
+              onBriefAgentWorkspaceChange={updateBriefAgentWorkspace}
               onBriefAgentSendInstruction={briefAgentRun.sendInstruction}
               onAdopted={load}
               overview={overview}
@@ -1235,6 +1265,7 @@ function StoryGraph({
 }) {
   const candidate =
     workspace?.latestCandidate?.status === 'pending' &&
+    workspace.reviewReadiness.state === 'actionable' &&
     workspace.latestCandidate.content.stageId === 'storyline'
       ? workspace.latestCandidate.content
       : null;
@@ -1382,7 +1413,8 @@ function StoryTimeline({
   );
   const hasPendingCandidate =
     workspace?.latestCandidate?.content.stageId === 'storyline' &&
-    workspace.latestCandidate.status === 'pending';
+    workspace.latestCandidate.status === 'pending' &&
+    workspace.reviewReadiness.state === 'actionable';
   if (items.length === 0 && !hasPendingCandidate)
     return (
       <StoryEmpty
@@ -1405,7 +1437,8 @@ function StoryTimeline({
         </span>
       </header>
       {workspace?.latestCandidate?.content.stageId === 'storyline' &&
-      workspace.latestCandidate.status === 'pending'
+      workspace.latestCandidate.status === 'pending' &&
+      workspace.reviewReadiness.state === 'actionable'
         ? [
             ...workspace.latestCandidate.content.events,
             ...workspace.latestCandidate.content.eventRevisions,
@@ -1723,6 +1756,22 @@ function normalizeStoryAgentWorkspace(workspace: StoryAgentWorkspace): StoryAgen
     candidateHistory: workspace.candidateHistory ?? [],
     decisions: workspace.decisions ?? [],
     messages: workspace.messages ?? [],
+    reviewReadiness:
+      workspace.reviewReadiness ?? legacyReviewReadiness(workspace.latestCandidate?.status ?? null),
+  };
+}
+
+function normalizeBriefAgentWorkspace(
+  workspace: CreativeBriefAgentWorkspace,
+): CreativeBriefAgentWorkspace {
+  return {
+    ...workspace,
+    candidateHistory: workspace.candidateHistory ?? [],
+    decisions: workspace.decisions ?? [],
+    messages: workspace.messages ?? [],
+    researchDossier: workspace.researchDossier ?? null,
+    reviewReadiness:
+      workspace.reviewReadiness ?? legacyReviewReadiness(workspace.latestCandidate?.status ?? null),
   };
 }
 
@@ -1734,7 +1783,15 @@ function normalizeStageAgentWorkspace(
     candidateHistory: workspace.candidateHistory ?? [],
     decisions: workspace.decisions ?? [],
     messages: workspace.messages ?? [],
+    reviewReadiness:
+      workspace.reviewReadiness ?? legacyReviewReadiness(workspace.latestCandidate?.status ?? null),
   };
+}
+
+function legacyReviewReadiness(status: 'adopted' | 'pending' | 'rejected' | null) {
+  if (status === null) return { state: 'none' as const };
+  if (status === 'pending') return { state: 'actionable' as const };
+  return { state: 'closed' as const };
 }
 
 function StoryEmpty({

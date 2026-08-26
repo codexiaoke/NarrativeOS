@@ -1,6 +1,6 @@
 # TASK-0081 Actionable story review projection
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -52,13 +52,13 @@ Creative Brief、Story Core、World/Storyline 和 Plot/Scene Agent 都保存不�
 
 ## 7. Acceptance criteria
 
-- [ ] Given 新正式版本已使 Pending Candidate 过期，When 读取工作区，Then Candidate 为 stale、仍存在于历史且不计入待确认；
-- [ ] Given 最新 Candidate 为 adopted/rejected，Then 旧 unresolved decision 不计入当前待确认；
-- [ ] Given 最新 Pending Candidate 仍匹配当前输入，Then Candidate 与其仍存在的决策计入待确认且可以评审；
-- [ ] Creative Brief、Story Core、World、Storyline、Plot 与 Scene 使用一致语义；
-- [ ] UI 显示 stale 原因并禁用 Adopt/Reject，不把 stale 候选称作当前草稿；
-- [ ] 并发变化后 Kernel Adopt 仍返回冲突，不能因旧 Renderer 绕过；
-- [ ] Contract、Protocol、Kernel、Renderer、typecheck、lint 和受影响测试通过。
+- [x] Given 新正式版本已使 Pending Candidate 过期，When 读取工作区，Then Candidate 为 stale、仍存在于历史且不计入待确认；
+- [x] Given 最新 Candidate 为 adopted/rejected，Then 旧 unresolved decision 不计入当前待确认；
+- [x] Given 最新 Pending Candidate 仍匹配当前输入，Then Candidate 与其仍存在的决策计入待确认且可以评审；
+- [x] Creative Brief、Story Core、World、Storyline、Plot 与 Scene 使用一致语义；
+- [x] UI 显示 stale 原因并禁用 Adopt/Reject，不把 stale 候选称作当前草稿；
+- [x] 并发变化后 Kernel Adopt 仍返回冲突，不能因旧 Renderer 绕过；
+- [x] Contract、Protocol、Kernel、Renderer、typecheck、lint 和受影响测试通过。
 
 ## 8. Allowed changes
 
@@ -94,9 +94,9 @@ None。
 
 ## 13. Completion evidence
 
-- 修改摘要：
-- 验收映射：
-- 执行的验证及结果：
-- 未执行验证和原因：
-- 已知限制：
-- Commit：
+- 修改摘要：Protocol v32 为六类 Agent Workspace 增加统一 `reviewReadiness`；Kernel 比对 Target Canon、分类、StoryBaseline 与 PlotPlanVersion；Renderer 只展示和计数最新 actionable Candidate 仍提出的决策，并对 stale Candidate 显示原因和关闭评审入口。
+- 验收映射：单元测试覆盖 actionable/stale/closed/none 与 Renderer 计数；四组 Agent 集成测试覆盖生成后的 actionable 和采用后的 closed；既有事务 Adopt 冲突测试继续作为最终并发门禁。
+- 执行的验证及结果：本次文件 Prettier 通过；`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 为 101 files / 396 tests 全部通过；真实 Electron 重启后《雾灯》从错误的 13 项收口为 8 项，集中页仅保留作品设定最新候选与其 7 个现行决策。
+- 未执行验证和原因：全仓 `pnpm check` 的 format:check 被既有未格式化 `apps/agent-host/src/runtime/pi-agent-runner.ts` 与用户保留的 `NarrativeOS_功能需求明细.md` 阻断；未修改这两个无关文件，其余 check 分项均已独立通过。
+- 已知限制：本任务不自动拒绝或改写历史 pending 状态；《雾灯》仍有一份基于当前 Target 分类的最新作品设定候选，属于真实可执行待确认，不应静默清除。
+- Commit：待本次提交记录。

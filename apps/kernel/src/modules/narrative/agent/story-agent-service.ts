@@ -21,6 +21,7 @@ import type { NarrativeService } from '../application/narrative-service';
 import type { ProjectScopeResolver } from '../application/ports';
 import type { TemporalNarrativeGraphService } from '../application/temporal-graph-service';
 import type { StoryWorkflowService } from '../workflow/story-workflow-service';
+import { storyCandidateReviewReadiness } from '../application/story-candidate-review-readiness';
 import { NarrativeError } from '../domain/narrative';
 import {
   PI_AGENT_RUNTIME_ADAPTER_VERSION,
@@ -183,10 +184,27 @@ export class StoryAgentService {
       history: repository.getCandidateHistory(),
       workspace: repository.getWorkspace(),
     }));
+    let reviewReadiness = storyCandidateReviewReadiness(workspace.latestCandidate?.status ?? null);
+    const latestCandidate = workspace.latestCandidate;
+    if (latestCandidate?.status === 'pending') {
+      const [overview, baseStoryBaselineId] = await Promise.all([
+        this.#requireOverview(projectId),
+        this.#withRepository(projectId, (repository) =>
+          repository.getCandidateBaseStoryBaselineId(latestCandidate.candidateId),
+        ),
+      ]);
+      reviewReadiness = storyCandidateReviewReadiness(
+        latestCandidate.status,
+        baseStoryBaselineId === overview.currentStoryBaseline.storyBaselineId
+          ? null
+          : 'base_story_changed',
+      );
+    }
     return {
       ...workspace,
       candidateHistory: [...history],
       decisions: [...projectStoryCoreDecisions(history)],
+      reviewReadiness,
     };
   }
 

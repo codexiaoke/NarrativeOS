@@ -38,7 +38,9 @@ export function projectWorldWorkbench(
 } {
   const latest = workspace.latestCandidate;
   const candidate =
-    latest?.status === 'pending' && latest.content.stageId === 'world_building'
+    workspace.reviewReadiness.state === 'actionable' &&
+    latest?.status === 'pending' &&
+    latest.content.stageId === 'world_building'
       ? { ...latest, content: latest.content }
       : null;
   if (candidate === null) {

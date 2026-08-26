@@ -14,11 +14,11 @@
 
 ## 3. Ordered tasks
 
-1. TASK-0081：建立跨阶段可执行 Candidate/Decision 投影，历史过期候选不再进入当前待确认；
-2. TASK-0082：把剧情结构改造成连续 Q/A、完整 PlotPlan Candidate、决策、Diff 和显式采用的 AI-first 工作台；
-3. TASK-0083：把场景规划改造成 Scene/Beat/Disclosure 完整画布、局部 Revision 和结构锁定的 AI-first 工作台；
-4. TASK-0084：把 Validation Finding 接入定位、影响和受限 Repair Proposal，修复仍走拥有模块 Candidate；
-5. TASK-0085：在《雾灯》中使用真实 DeepSeek 完成 8/8、创建 Script Handoff、重启验证并执行全量发布门禁。
+1. [x] TASK-0081：建立跨阶段可执行 Candidate/Decision 投影，历史过期候选不再进入当前待确认；
+2. [ ] TASK-0082：把剧情结构改造成连续 Q/A、完整 PlotPlan Candidate、决策、Diff 和显式采用的 AI-first 工作台；
+3. [ ] TASK-0083：把场景规划改造成 Scene/Beat/Disclosure 完整画布、局部 Revision 和结构锁定的 AI-first 工作台；
+4. [ ] TASK-0084：把 Validation Finding 接入定位、影响和受限 Repair Proposal，修复仍走拥有模块 Candidate；
+5. [ ] TASK-0085：在《雾灯》中使用真实 DeepSeek 完成 8/8、创建 Script Handoff、重启验证并执行全量发布门禁。
 
 ## 4. Completion gate
 

@@ -452,6 +452,7 @@ describe('NarrativeOS preload project bridge', () => {
       latestCandidate: null,
       messages: [],
       researchDossier: null,
+      reviewReadiness: { state: 'none' },
     };
     electron.invoke.mockImplementation(async (channel: string) => {
       if (channel === NARRATIVE_GET_CREATIVE_BRIEF_AGENT_WORKSPACE_CHANNEL)
@@ -1130,11 +1131,17 @@ describe('NarrativeOS preload project bridge', () => {
       decisions: [],
       latestCandidate: null,
       messages: [],
+      reviewReadiness: { state: 'none' },
       stageId: 'world_building',
     });
     await expect(
       bridge.narrative.getStoryPlotStageAgentWorkspace(project.projectId, 'plot_structure'),
-    ).resolves.toEqual({ activeRun: null, latestCandidate: null, stageId: 'plot_structure' });
+    ).resolves.toEqual({
+      activeRun: null,
+      latestCandidate: null,
+      reviewReadiness: { state: 'none' },
+      stageId: 'plot_structure',
+    });
     await expect(
       bridge.narrative.getStoryFinalizationWorkspace(project.projectId),
     ).resolves.toMatchObject({

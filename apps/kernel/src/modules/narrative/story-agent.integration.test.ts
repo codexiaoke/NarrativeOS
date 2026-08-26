@@ -164,6 +164,7 @@ describe('Story Architect Agent lifecycle', () => {
       throw new Error('Story Agent candidate was not persisted.');
     }
     const candidateId = workspaceResponse.result.latestCandidate.candidateId;
+    expect(workspaceResponse.result.reviewReadiness).toEqual({ state: 'actionable' });
     expect(workspaceResponse.result.latestCandidate.content.title).toBe('风暴守望者');
 
     const adopted = await service.handle(
@@ -190,6 +191,7 @@ describe('Story Architect Agent lifecycle', () => {
       originalBaselineId,
     );
     expect(adopted.result.workspace.latestCandidate?.status).toBe('adopted');
+    expect(adopted.result.workspace.reviewReadiness).toEqual({ state: 'closed' });
     await service.close();
   });
 

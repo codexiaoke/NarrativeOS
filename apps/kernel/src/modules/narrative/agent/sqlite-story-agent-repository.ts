@@ -220,6 +220,20 @@ export class SqliteStoryAgentRepository {
     }));
   }
 
+  public getCandidateBaseStoryBaselineId(candidateId: string): string {
+    const row = this.database
+      .prepare(
+        `SELECT run.base_story_baseline_id AS baseStoryBaselineId
+        FROM narrative_story_core_candidates candidate
+        JOIN agent_runs run ON run.run_id = candidate.run_id
+        WHERE candidate.candidate_id = ? AND candidate.project_id = ?`,
+      )
+      .get(candidateId, this.projectId) as { readonly baseStoryBaselineId: string } | undefined;
+    if (row === undefined)
+      throw new NarrativeError('NOT_FOUND', 'Story Agent candidate was not found.');
+    return row.baseStoryBaselineId;
+  }
+
   public getConversationHistory(): readonly MessageRow[] {
     return this.database
       .prepare(

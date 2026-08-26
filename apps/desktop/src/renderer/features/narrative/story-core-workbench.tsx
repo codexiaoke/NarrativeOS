@@ -4,6 +4,11 @@ import { useState, type ReactNode } from 'react';
 import type { NarrativeOverview, StoryAgentWorkspace } from '@narrativeos/contracts';
 
 import type { StoryCoreSection } from './story-core-workbench-model';
+import {
+  actionableStoryDecisions,
+  hasActionableStoryCandidate,
+  staleStoryCandidateMessage,
+} from './story-workbench-model';
 
 interface StoryCoreOutlineProps {
   readonly onSectionChange: (section: StoryCoreSection) => void;
@@ -27,13 +32,12 @@ export function StoryCoreOutline({
   section,
   workspace,
 }: StoryCoreOutlineProps) {
-  const pending = workspace.decisions.filter(({ status }) => status === 'pending').length;
-  const documentStatus =
-    workspace.latestCandidate?.status === 'pending'
-      ? '当前候选待确认'
-      : overview.currentStoryDesign.storyCore === null
-        ? '等待 AI 生成'
-        : `已确认 v${overview.currentStoryDesign.version}`;
+  const pending = actionableStoryDecisions(workspace).length;
+  const documentStatus = hasActionableStoryCandidate(workspace)
+    ? '当前候选待确认'
+    : overview.currentStoryDesign.storyCore === null
+      ? '等待 AI 生成'
+      : `已确认 v${overview.currentStoryDesign.version}`;
   const items: readonly {
     readonly id: StoryCoreSection;
     readonly label: string;
@@ -115,6 +119,7 @@ function DocumentView({
   }
   const title = candidate?.content.title ?? overview.currentStoryDesign.title;
   const logline = candidate?.content.logline ?? overview.currentStoryDesign.logline;
+  const staleMessage = staleStoryCandidateMessage(workspace.reviewReadiness);
   return (
     <article className="creative-setting-live-document story-core-document">
       <header className="creative-setting-live-document__hero">
@@ -125,6 +130,12 @@ function DocumentView({
         </div>
         <StatusPill status={candidate?.status ?? 'adopted'} />
       </header>
+
+      {staleMessage === null ? null : (
+        <div className="creative-setting-live-review">
+          <span>{staleMessage}</span>
+        </div>
+      )}
 
       <DocumentSection title="故事前提">
         <p>{core.premise}</p>
@@ -158,7 +169,7 @@ function DocumentView({
         <Definition label="结局方向" value={core.emotionalPromise.endingDirection} />
       </DocumentSection>
 
-      {candidate?.status === 'pending' ? (
+      {hasActionableStoryCandidate(workspace) ? (
         <div className="creative-setting-live-review">
           <span>采用后创建新的正式 StoryDesignVersion；不会自动写入人物、事件或场景。</span>
           <div>
@@ -186,7 +197,7 @@ function DocumentView({
 }
 
 function DecisionView(props: StoryCoreCanvasProps) {
-  const pending = props.workspace.decisions.filter(({ status }) => status === 'pending');
+  const pending = actionableStoryDecisions(props.workspace);
   const resolved = props.workspace.decisions.filter(({ status }) => status === 'resolved');
   return (
     <article className="creative-setting-side-document">

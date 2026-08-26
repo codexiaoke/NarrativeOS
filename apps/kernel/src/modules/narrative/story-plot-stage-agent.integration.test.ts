@@ -79,6 +79,7 @@ describe('plot and scene planning stage agents', () => {
       throw new Error(`Plot adoption failed: ${JSON.stringify(adoptedPlot)}`);
     }
     expect(adoptedPlot.result.plotPlan.version).toBe(1);
+    expect(adoptedPlot.result.workspace.reviewReadiness).toEqual({ state: 'closed' });
 
     const workflow = await getWorkflow(service, projectId);
     expect(workflow.stages.find(({ stageId }) => stageId === 'plot_structure')).toMatchObject({
@@ -588,8 +589,14 @@ async function waitCandidate(
     const response = await service.handle(
       createNarrativeGetStoryPlotStageAgentWorkspaceRequest(randomUUID(), { projectId, stageId }),
     );
-    if (response?.ok === true && response.operation === 'narrative.getStoryPlotStageAgentWorkspace')
+    if (
+      response?.ok === true &&
+      response.operation === 'narrative.getStoryPlotStageAgentWorkspace'
+    ) {
       id = response.result.latestCandidate?.candidateId;
+      if (id !== undefined)
+        expect(response.result.reviewReadiness).toEqual({ state: 'actionable' });
+    }
     expect(id).toBeDefined();
   });
   if (id === undefined) throw new Error('Candidate missing.');

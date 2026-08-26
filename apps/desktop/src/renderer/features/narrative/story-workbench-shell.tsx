@@ -24,7 +24,12 @@ import type {
 } from '@narrativeos/contracts';
 
 import type { StoryWorkspaceSection } from '../../app-routes';
-import { sectionForStage, type StoryWorkbenchCounts } from './story-workbench-model';
+import {
+  actionableStoryDecisionCount,
+  hasActionableStoryCandidate,
+  sectionForStage,
+  type StoryWorkbenchCounts,
+} from './story-workbench-model';
 
 interface StoryWorkbenchDirectoryProps {
   readonly counts: StoryWorkbenchCounts;
@@ -407,17 +412,15 @@ function reviewItem(
   section: StoryWorkspaceSection,
   workspace: Pick<
     CreativeBriefAgentWorkspace | StoryAgentWorkspace | StoryStageAgentWorkspace,
-    'decisions' | 'latestCandidate'
+    'decisions' | 'latestCandidate' | 'reviewReadiness'
   >,
 ): {
   readonly detail: string;
   readonly label: string;
   readonly section: StoryWorkspaceSection;
 } | null {
-  const pendingDecisionCount = workspace.decisions.filter(
-    ({ status }) => status === 'pending',
-  ).length;
-  const hasCandidate = workspace.latestCandidate?.status === 'pending';
+  const pendingDecisionCount = actionableStoryDecisionCount(workspace);
+  const hasCandidate = hasActionableStoryCandidate(workspace);
   if (!hasCandidate && pendingDecisionCount === 0) return null;
   return {
     detail: [

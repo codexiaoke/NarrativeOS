@@ -139,6 +139,7 @@ function workspace(status: 'adopted' | 'pending') {
     decisions: [],
     latestCandidate: candidate,
     messages: [],
+    reviewReadiness: { state: 'actionable' },
     stageId: 'world_building',
   });
 }

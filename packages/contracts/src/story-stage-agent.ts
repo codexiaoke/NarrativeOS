@@ -19,6 +19,7 @@ import {
 } from './protocol';
 import {
   storyAgentCandidateStatusSchema,
+  storyCandidateReviewReadinessSchema,
   storyAgentProviderSchema,
   storyAgentRunStatusSchema,
 } from './story-agent';
@@ -391,6 +392,7 @@ export const storyStageAgentWorkspaceSchema = z
     decisions: z.array(creativeDecisionSchema).max(100).default([]),
     latestCandidate: storyStageAgentCandidateSchema.nullable(),
     messages: z.array(storyStageAgentMessageSchema).max(100).default([]),
+    reviewReadiness: storyCandidateReviewReadinessSchema.default({ state: 'none' }),
     stageId: executableStoryStageAgentStageIdSchema,
   })
   .strict();

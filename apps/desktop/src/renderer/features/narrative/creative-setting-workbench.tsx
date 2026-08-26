@@ -18,6 +18,7 @@ import type {
 } from '@narrativeos/contracts';
 
 import type { CreativeSettingSection } from './creative-setting-workbench-model';
+import { actionableStoryDecisions, hasActionableStoryCandidate } from './story-workbench-model';
 
 interface CreativeSettingOutlineProps {
   readonly agentWorkspace: CreativeBriefAgentWorkspace;
@@ -45,9 +46,7 @@ export function CreativeSettingOutline({
   section,
 }: CreativeSettingOutlineProps) {
   const candidate = agentWorkspace.latestCandidate;
-  const pendingDecisionCount = agentWorkspace.decisions.filter(
-    ({ status }) => status === 'pending',
-  ).length;
+  const pendingDecisionCount = actionableStoryDecisions(agentWorkspace).length;
   const resolvedDecisionCount = agentWorkspace.decisions.length - pendingDecisionCount;
   const revisionCount = agentWorkspace.candidateHistory.length;
   const targetClassification = targetClassificationScope(classification)?.currentClassification;
@@ -62,11 +61,13 @@ export function CreativeSettingOutline({
       meta:
         candidate === null
           ? '等待 AI 创作'
-          : candidate.status === 'pending'
+          : hasActionableStoryCandidate(agentWorkspace)
             ? '当前草稿待确认'
-            : targetClassification === null || targetClassification === undefined
-              ? '草稿已保存'
-              : `已确认 v${targetClassification.version}`,
+            : agentWorkspace.reviewReadiness.state === 'stale'
+              ? '历史草稿 · 上游已变化'
+              : targetClassification === null || targetClassification === undefined
+                ? '草稿已保存'
+                : `已确认 v${targetClassification.version}`,
     },
     {
       id: 'research',
@@ -161,13 +162,14 @@ function CreativeSettingDocumentView({
             <h2>{candidate.content.summary}</h2>
             <p>{candidate.content.rationale}</p>
           </div>
-          <StatusPill status={candidate.status} />
+          <StatusPill readiness={agentWorkspace.reviewReadiness.state} status={candidate.status} />
         </header>
         <section className="creative-setting-live-section">
           <h3>这份候选来自旧版结构</h3>
           <p>在右侧发送一句修改要求，AI 会基于现有对话生成完整的作品设定稿。</p>
         </section>
         <ReviewActions
+          actionable={hasActionableStoryCandidate(agentWorkspace)}
           candidateStatus={candidate.status}
           onCandidateReview={onCandidateReview}
           reviewBusy={reviewBusy}
@@ -184,7 +186,7 @@ function CreativeSettingDocumentView({
           <h2>{setting.workingTitle}</h2>
           <p className="creative-setting-live-document__logline">{setting.logline}</p>
         </div>
-        <StatusPill status={candidate.status} />
+        <StatusPill readiness={agentWorkspace.reviewReadiness.state} status={candidate.status} />
       </header>
 
       <DocumentSection title="作品概述">
@@ -231,6 +233,7 @@ function CreativeSettingDocumentView({
       </DocumentSection>
 
       <ReviewActions
+        actionable={hasActionableStoryCandidate(agentWorkspace)}
         candidateStatus={candidate.status}
         onCandidateReview={onCandidateReview}
         reviewBusy={reviewBusy}
@@ -312,7 +315,7 @@ function QuestionView({
   readonly onSelect: (decisionId: string, optionId: string) => Promise<void>;
   readonly workspace: CreativeBriefAgentWorkspace;
 }) {
-  const pending = workspace.decisions.filter(({ status }) => status === 'pending');
+  const pending = actionableStoryDecisions(workspace);
   const resolved = workspace.decisions.filter(({ status }) => status === 'resolved');
   return (
     <article className="creative-setting-side-document">
@@ -625,15 +628,17 @@ function ListColumn({
 }
 
 function ReviewActions({
+  actionable,
   candidateStatus,
   onCandidateReview,
   reviewBusy,
 }: {
+  readonly actionable: boolean;
   readonly candidateStatus: 'adopted' | 'pending' | 'rejected';
   readonly onCandidateReview: (action: 'adopt' | 'reject') => Promise<void>;
   readonly reviewBusy: boolean;
 }) {
-  if (candidateStatus !== 'pending') return null;
+  if (candidateStatus !== 'pending' || !actionable) return null;
   return (
     <footer className="creative-setting-live-review">
       <span>继续在右侧说出修改，或确认当前版本。</span>
@@ -659,9 +664,19 @@ function ReviewActions({
   );
 }
 
-function StatusPill({ status }: { readonly status: 'adopted' | 'pending' | 'rejected' }) {
+function StatusPill({
+  readiness,
+  status,
+}: {
+  readonly readiness: CreativeBriefAgentWorkspace['reviewReadiness']['state'];
+  readonly status: 'adopted' | 'pending' | 'rejected';
+}) {
   const labels = { adopted: '已确认', pending: 'AI 草稿', rejected: '已放弃' } as const;
-  return <span className={`creative-setting-live-status is-${status}`}>{labels[status]}</span>;
+  return (
+    <span className={`creative-setting-live-status is-${status}`}>
+      {readiness === 'stale' ? '历史草稿 · 上游已变化' : labels[status]}
+    </span>
+  );
 }
 
 function ViewHeading({

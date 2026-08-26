@@ -5,6 +5,7 @@ import type {
   ExecutableStoryStageAgentStageId,
   StoryStageAgentWorkspace,
 } from '@narrativeos/contracts';
+import { hasActionableStoryCandidate, staleStoryCandidateMessage } from './story-workbench-model';
 
 import {
   globalTextModelFailureMessage,
@@ -44,6 +45,7 @@ export function StoryStageAgentPanel({
     decisions: [],
     latestCandidate: null,
     messages: [],
+    reviewReadiness: { state: 'none' },
     stageId,
   });
   const { configuration, loadError } = useGlobalTextModel();
@@ -164,7 +166,7 @@ export function StoryStageAgentPanel({
         </div>
       </header>
 
-      {candidate?.status === 'pending' ? (
+      {candidate !== null && hasActionableStoryCandidate(workspace) ? (
         <section className="story-agent-candidate">
           <small>待评审候选</small>
           <h3>{candidate.content.summary}</h3>
@@ -183,38 +185,45 @@ export function StoryStageAgentPanel({
           <small>采用后仍需你单独确认完成当前阶段。</small>
         </section>
       ) : (
-        <form onSubmit={(event) => void start(event)}>
-          <label>
-            <span>当前步骤希望 Agent 完成什么</span>
-            <textarea
-              disabled={running || busy}
-              onChange={(event) => setInstruction(event.target.value)}
-              required
-              rows={5}
-              value={instruction}
-            />
-          </label>
-          {running ? (
-            <button
-              className="story-agent-panel__cancel"
-              disabled={busy}
-              onClick={() => void cancel()}
-              type="button"
-            >
-              <Square size={12} />
-              停止运行
-            </button>
-          ) : (
-            <button disabled={busy || configuration === null} type="submit">
-              {busy ? (
-                <LoaderCircle className="story-agent-panel__spinner" size={14} />
-              ) : (
-                <Bot size={14} />
-              )}
-              {copy.submit}
-            </button>
+        <>
+          {staleStoryCandidateMessage(workspace.reviewReadiness) === null ? null : (
+            <p className="story-agent-panel__error">
+              {staleStoryCandidateMessage(workspace.reviewReadiness)}
+            </p>
           )}
-        </form>
+          <form onSubmit={(event) => void start(event)}>
+            <label>
+              <span>当前步骤希望 Agent 完成什么</span>
+              <textarea
+                disabled={running || busy}
+                onChange={(event) => setInstruction(event.target.value)}
+                required
+                rows={5}
+                value={instruction}
+              />
+            </label>
+            {running ? (
+              <button
+                className="story-agent-panel__cancel"
+                disabled={busy}
+                onClick={() => void cancel()}
+                type="button"
+              >
+                <Square size={12} />
+                停止运行
+              </button>
+            ) : (
+              <button disabled={busy || configuration === null} type="submit">
+                {busy ? (
+                  <LoaderCircle className="story-agent-panel__spinner" size={14} />
+                ) : (
+                  <Bot size={14} />
+                )}
+                {copy.submit}
+              </button>
+            )}
+          </form>
+        </>
       )}
       {loadError === null ? null : <p className="story-agent-panel__error">{loadError}</p>}
       {workspace.activeRun === null ? null : (

@@ -488,6 +488,7 @@ describe('StoryWorkspace', () => {
         status: 'reviewable',
         targetCanonScopeId: overview.targetCanon.canonScopeId,
       },
+      reviewReadiness: { state: 'actionable' },
       candidateHistory: [],
       decisions: [],
       latestCandidate: {
@@ -1080,7 +1081,29 @@ describe('StoryWorkspace', () => {
       latestCandidate: {
         candidateId: id(70),
         content: {
-          decisionProposals: [],
+          decisionProposals: [
+            {
+              allowCustom: true,
+              context: '公开日志会立即改变主角面临的外部冲突。',
+              options: [
+                {
+                  description: '主角公开日志。',
+                  impact: '冲突转向公开追捕。',
+                  label: '公开真相',
+                  optionId: 'reveal_truth',
+                },
+                {
+                  description: '主角暂时隐藏日志。',
+                  impact: '冲突转向同伴信任。',
+                  label: '隐藏真相',
+                  optionId: 'hide_truth',
+                },
+              ],
+              question: '主角是否立即公开航海日志？',
+              recommendationReason: '公开会更快推动外部冲突。',
+              recommendedOptionId: 'reveal_truth',
+            },
+          ],
           eventRevisions: [],
           events: [
             {
@@ -1433,6 +1456,7 @@ function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfig
     latestCandidate: null,
     messages: [],
     researchDossier: null,
+    reviewReadiness: { state: 'none' },
   };
   const getCreativeBriefAgentWorkspace = vi.fn().mockResolvedValue(emptyBriefWorkspace);
   const startCreativeBriefAgentRun = vi.fn();

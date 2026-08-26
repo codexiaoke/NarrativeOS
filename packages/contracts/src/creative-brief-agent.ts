@@ -13,6 +13,7 @@ import {
 } from './protocol';
 import {
   storyAgentCandidateStatusSchema,
+  storyCandidateReviewReadinessSchema,
   storyAgentProviderSchema,
   storyAgentRunStatusSchema,
 } from './story-agent';
@@ -204,6 +205,7 @@ export const creativeBriefAgentWorkspaceSchema = z
     latestCandidate: creativeBriefAgentCandidateSchema.nullable(),
     messages: z.array(creativeBriefMessageSchema).max(100),
     researchDossier: creativeResearchDossierSchema.nullable().default(null),
+    reviewReadiness: storyCandidateReviewReadinessSchema.default({ state: 'none' }),
   })
   .strict();
 

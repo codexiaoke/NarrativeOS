@@ -25,6 +25,7 @@ import type { NarrativeService } from '../application/narrative-service';
 import type { ProjectScopeResolver } from '../application/ports';
 import type { TemporalNarrativeGraphService } from '../application/temporal-graph-service';
 import { NarrativeError } from '../domain/narrative';
+import { storyCandidateReviewReadiness } from '../application/story-candidate-review-readiness';
 import { plotPlanStageFingerprints } from '../domain/plot-plan-stage-fingerprint';
 import type { StoryWorkflowService } from '../workflow/story-workflow-service';
 import {
@@ -154,7 +155,29 @@ export class StoryPlotStageAgentService {
     stageId: ExecutableStoryPlotStageId,
   ): Promise<StoryPlotStageAgentWorkspace> {
     await this.#reconcile(projectId);
-    return this.#repo(projectId, (repository) => repository.getWorkspace(stageId));
+    const workspace = await this.#repo(projectId, (repository) => repository.getWorkspace(stageId));
+    let reviewReadiness = storyCandidateReviewReadiness(workspace.latestCandidate?.status ?? null);
+    const latestCandidate = workspace.latestCandidate;
+    if (latestCandidate?.status === 'pending') {
+      const [overview, current, candidate] = await Promise.all([
+        this.options.narrative.getOverview(projectId),
+        this.options.plots.get({ plotPlanVersionId: null, projectId }),
+        this.#repo(projectId, (repository) =>
+          repository.getCandidate(latestCandidate.candidateId, stageId),
+        ),
+      ]);
+      if (overview === null)
+        throw new NarrativeError('DEPENDENCY_ERROR', 'Narrative is not initialized.');
+      reviewReadiness = storyCandidateReviewReadiness(
+        latestCandidate.status,
+        candidate.baseStoryBaselineId !== overview.currentStoryBaseline.storyBaselineId
+          ? 'base_story_changed'
+          : candidate.basePlotPlanVersionId !== (current.currentVersion?.plotPlanVersionId ?? null)
+            ? 'base_plot_changed'
+            : null,
+      );
+    }
+    return { ...workspace, reviewReadiness };
   }
 
   public async cancel(

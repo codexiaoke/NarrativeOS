@@ -24,6 +24,7 @@ import type { NarrativeService } from '../application/narrative-service';
 import type { ProjectScopeResolver } from '../application/ports';
 import type { TemporalNarrativeGraphService } from '../application/temporal-graph-service';
 import { NarrativeError } from '../domain/narrative';
+import { storyCandidateReviewReadiness } from '../application/story-candidate-review-readiness';
 import type { StoryWorkflowService } from '../workflow/story-workflow-service';
 import { compileStageAgentContext } from './stage-context-compiler';
 import {
@@ -186,9 +187,26 @@ export class StoryStageAgentService {
     const workspace = await this.#withRepository(projectId, (repository) =>
       repository.getWorkspace(stageId),
     );
+    let reviewReadiness = storyCandidateReviewReadiness(workspace.latestCandidate?.status ?? null);
+    const latestCandidate = workspace.latestCandidate;
+    if (latestCandidate?.status === 'pending') {
+      const [overview, candidate] = await Promise.all([
+        this.#requireOverview(projectId),
+        this.#withRepository(projectId, (repository) =>
+          repository.getCandidate(latestCandidate.candidateId, stageId),
+        ),
+      ]);
+      reviewReadiness = storyCandidateReviewReadiness(
+        latestCandidate.status,
+        candidate.baseStoryBaselineId === overview.currentStoryBaseline.storyBaselineId
+          ? null
+          : 'base_story_changed',
+      );
+    }
     return {
       ...workspace,
       decisions: [...projectStoryStageDecisions(workspace.candidateHistory)],
+      reviewReadiness,
     };
   }
 

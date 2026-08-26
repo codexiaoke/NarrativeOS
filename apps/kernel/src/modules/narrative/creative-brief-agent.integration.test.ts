@@ -202,6 +202,7 @@ describe('Creative Brief Agent lifecycle', () => {
       throw new Error(`Creative Brief candidate was not persisted: ${JSON.stringify(workspace)}`);
     }
     const candidateId = workspace.result.latestCandidate.candidateId;
+    expect(workspace.result.reviewReadiness).toEqual({ state: 'actionable' });
     expect(workspace.result.messages).toHaveLength(2);
     expect(workspace.result.messages[1]).toMatchObject({
       candidateId,
@@ -302,6 +303,7 @@ describe('Creative Brief Agent lifecycle', () => {
       throw new Error(`Creative Brief adoption failed: ${JSON.stringify(adopted)}`);
     }
     expect(adopted.result.workspace.latestCandidate?.status).toBe('adopted');
+    expect(adopted.result.workspace.reviewReadiness).toEqual({ state: 'closed' });
 
     const snapshot = await service.handle(
       createCreativeClassificationGetSnapshotRequest(randomUUID(), projectId),

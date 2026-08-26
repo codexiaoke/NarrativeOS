@@ -1,8 +1,10 @@
 import type {
+  CreativeDecision,
   CreativeBriefAgentWorkspace,
   PlotPlanSnapshot,
   StoryAgentWorkspace,
   StoryAssertion,
+  StoryCandidateReviewReadiness,
   StoryDevelopmentWorkflow,
   StoryEntityVersion,
   StoryEventVersion,
@@ -21,6 +23,63 @@ export interface StoryWorkbenchCounts {
   readonly plotThreads: number;
   readonly relationsAndRules: number;
   readonly scenes: number;
+}
+
+interface StoryCandidateReviewWorkspace {
+  readonly latestCandidate: { readonly status: 'adopted' | 'pending' | 'rejected' } | null;
+  readonly reviewReadiness?: StoryCandidateReviewReadiness;
+}
+
+type StoryReviewWorkspace = Pick<
+  CreativeBriefAgentWorkspace | StoryAgentWorkspace | StoryStageAgentWorkspace,
+  'decisions' | 'latestCandidate' | 'reviewReadiness'
+>;
+
+export function actionableStoryDecisionCount(workspace: StoryReviewWorkspace): number {
+  return actionableStoryDecisions(workspace).length;
+}
+
+export function actionableStoryDecisions(
+  workspace: StoryReviewWorkspace,
+): readonly CreativeDecision[] {
+  if (workspace.reviewReadiness !== undefined && workspace.reviewReadiness.state !== 'actionable')
+    return [];
+  const candidate = workspace.latestCandidate;
+  if (candidate === null) return [];
+  const currentQuestions = new Set([
+    ...(candidate.content.decisionProposals ?? []).map(({ question }) => question),
+    ...(candidate.content.openQuestions ?? []),
+  ]);
+  return workspace.decisions.filter(
+    ({ question, status }) => status === 'pending' && currentQuestions.has(question),
+  );
+}
+
+export function isActionableStoryDecision(
+  workspace: StoryReviewWorkspace,
+  decisionId: string,
+): boolean {
+  return actionableStoryDecisions(workspace).some((decision) => decision.decisionId === decisionId);
+}
+
+export function hasActionableStoryCandidate(workspace: StoryCandidateReviewWorkspace): boolean {
+  return (
+    (workspace.reviewReadiness?.state === 'actionable' ||
+      workspace.reviewReadiness === undefined) &&
+    workspace.latestCandidate?.status === 'pending'
+  );
+}
+
+export function staleStoryCandidateMessage(
+  readiness: StoryCandidateReviewReadiness | undefined,
+): string | null {
+  if (readiness?.state !== 'stale') return null;
+  return {
+    base_classification_changed: '目标故事分类已经变化，这份候选仅保留在历史中，请重新生成。',
+    base_plot_changed: '正式剧情计划已经变化，这份候选仅保留在历史中，请重新生成。',
+    base_story_changed: '正式故事基线已经变化，这份候选仅保留在历史中，请重新生成。',
+    target_canon_changed: '目标正典已经变化，这份候选仅保留在历史中，请重新生成。',
+  }[readiness.reason];
 }
 
 export function calculateStoryWorkbenchCounts({
@@ -47,8 +106,8 @@ export function calculateStoryWorkbenchCounts({
   const pending = [briefWorkspace, storyWorkspace, worldWorkspace, storylineWorkspace].reduce(
     (total, workspace) =>
       total +
-      (workspace.latestCandidate?.status === 'pending' ? 1 : 0) +
-      (workspace.decisions ?? []).filter(({ status }) => status === 'pending').length,
+      (hasActionableStoryCandidate(workspace) ? 1 : 0) +
+      actionableStoryDecisionCount(workspace),
     0,
   );
   const diagnostics =

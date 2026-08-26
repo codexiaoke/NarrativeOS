@@ -24,6 +24,7 @@ import type { ProjectScopeResolver } from '../application/ports';
 import { NarrativeError } from '../domain/narrative';
 import type { StoryWorkflowService } from '../workflow/story-workflow-service';
 import type { CreativeBriefResearchService } from '../creative-brief-research/creative-brief-research-service';
+import { storyCandidateReviewReadiness } from '../application/story-candidate-review-readiness';
 import {
   CREATIVE_BRIEF_AGENT_PRESET_VERSION_ID,
   CREATIVE_BRIEF_CONTEXT_POLICY_VERSION_ID,
@@ -191,11 +192,32 @@ export class CreativeBriefAgentService {
     if (researchDossier?.status === 'queued' || researchDossier?.status === 'running') {
       this.options.research.kick(projectId);
     }
+    let reviewReadiness = storyCandidateReviewReadiness(latestCandidate?.status ?? null);
+    if (latestCandidate?.status === 'pending') {
+      const [overview, classification] = await Promise.all([
+        this.#requireOverview(projectId),
+        this.options.narrative.getClassificationSnapshotData(projectId),
+      ]);
+      const targetScope = classification.scopes.find(
+        ({ canonScope }) => canonScope.canonScopeId === overview.targetCanon.canonScopeId,
+      );
+      const currentClassificationVersionId =
+        targetScope?.currentClassification?.narrativeClassificationVersionId ?? null;
+      reviewReadiness = storyCandidateReviewReadiness(
+        latestCandidate.status,
+        latestCandidate.targetCanonScopeId !== overview.targetCanon.canonScopeId
+          ? 'target_canon_changed'
+          : latestCandidate.baseClassificationVersionId !== currentClassificationVersionId
+            ? 'base_classification_changed'
+            : null,
+      );
+    }
     return creativeBriefAgentWorkspaceSchema.parse({
       ...workspace,
       candidateHistory: history,
       decisions: projectCreativeBriefDecisions(history),
       researchDossier,
+      reviewReadiness,
     });
   }
 

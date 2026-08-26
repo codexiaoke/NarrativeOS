@@ -52,6 +52,25 @@ export const storyAgentRunStatusSchema = z.enum([
 ]);
 export const storyAgentCandidateStatusSchema = z.enum(['pending', 'adopted', 'rejected']);
 
+export const storyCandidateStaleReasonSchema = z.enum([
+  'base_classification_changed',
+  'base_plot_changed',
+  'base_story_changed',
+  'target_canon_changed',
+]);
+
+export const storyCandidateReviewReadinessSchema = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('actionable') }).strict(),
+  z.object({ state: z.literal('closed') }).strict(),
+  z.object({ state: z.literal('none') }).strict(),
+  z
+    .object({
+      reason: storyCandidateStaleReasonSchema,
+      state: z.literal('stale'),
+    })
+    .strict(),
+]);
+
 export const loopbackOpenAiProviderSchema = z
   .object({
     baseUrl: z.url().max(500),
@@ -150,6 +169,7 @@ export const storyAgentWorkspaceSchema = z
     decisions: z.array(creativeDecisionSchema).max(100).default([]),
     latestCandidate: storyAgentCandidateSchema.nullable(),
     messages: z.array(storyAgentMessageSchema).max(100).default([]),
+    reviewReadiness: storyCandidateReviewReadinessSchema.default({ state: 'none' }),
   })
   .strict();
 
@@ -242,6 +262,8 @@ export type StoryAgentCandidateHistoryEntry = z.infer<typeof storyAgentCandidate
 export type StoryAgentMessage = z.infer<typeof storyAgentMessageSchema>;
 export type StoryAgentRun = z.infer<typeof storyAgentRunSchema>;
 export type StoryAgentWorkspace = z.infer<typeof storyAgentWorkspaceSchema>;
+export type StoryCandidateReviewReadiness = z.infer<typeof storyCandidateReviewReadinessSchema>;
+export type StoryCandidateStaleReason = z.infer<typeof storyCandidateStaleReasonSchema>;
 export type StoryCoreCandidateContent = z.infer<typeof storyCoreCandidateContentSchema>;
 export type NarrativeStartStoryAgentRunRequest = z.infer<
   typeof narrativeStartStoryAgentRunRequestSchema

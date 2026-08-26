@@ -15,6 +15,11 @@ import {
   type WorldWorkbenchEntity,
   type WorldWorkbenchSection,
 } from './world-workbench-model';
+import {
+  actionableStoryDecisions,
+  hasActionableStoryCandidate,
+  staleStoryCandidateMessage,
+} from './story-workbench-model';
 
 const entityTypeLabels: Readonly<Record<StoryEntityVersion['entityTypeId'], string>> = {
   'nos.core.character': '人物',
@@ -53,7 +58,7 @@ export function WorldWorkbenchOutline({
 }: WorldOutlineProps) {
   const projection = projectWorldWorkbench(entities, assertions, workspace);
   const candidate = projection.candidate;
-  const pending = workspace.decisions.filter(({ status }) => status === 'pending').length;
+  const pending = actionableStoryDecisions(workspace).length;
   const counts = countEntityTypes(projection.entities);
   const items: readonly {
     readonly id: WorldWorkbenchSection;
@@ -122,6 +127,7 @@ function WorldDocumentView(props: WorldCanvasProps) {
   const projection = projectWorldWorkbench(props.entities, props.assertions, props.workspace);
   const candidate = projection.candidate;
   const proposal = candidate?.content ?? null;
+  const staleMessage = staleStoryCandidateMessage(props.workspace.reviewReadiness);
   if (proposal === null && props.entities.length === 0) {
     return (
       <div className="creative-setting-live-empty">
@@ -166,6 +172,12 @@ function WorldDocumentView(props: WorldCanvasProps) {
         </span>
       </header>
 
+      {staleMessage === null ? null : (
+        <div className="creative-setting-live-review">
+          <span>{staleMessage}</span>
+        </div>
+      )}
+
       {props.section === 'overview' ? (
         <WorldOverview
           assertions={projection.assertions}
@@ -184,7 +196,7 @@ function WorldDocumentView(props: WorldCanvasProps) {
         />
       ) : null}
 
-      {candidate?.status === 'pending' ? (
+      {hasActionableStoryCandidate(props.workspace) ? (
         <div className="creative-setting-live-review">
           <span>采用后通过正式领域命令创建实体与事实，并形成新的 Story Baseline。</span>
           <div>
@@ -460,7 +472,7 @@ function AssertionList({
 }
 
 function DecisionView(props: WorldCanvasProps) {
-  const pending = props.workspace.decisions.filter(({ status }) => status === 'pending');
+  const pending = actionableStoryDecisions(props.workspace);
   const resolved = props.workspace.decisions.filter(({ status }) => status === 'resolved');
   return (
     <article className="creative-setting-side-document">
