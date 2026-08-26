@@ -1,6 +1,6 @@
 # TASK-0086 普通用户自然语言故事入口
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -56,12 +56,12 @@
 
 ## 7. Acceptance criteria
 
-- [ ] Given 未初始化故事，When 页面打开，Then 只显示一个自然语言创作输入和一个开始按钮，不要求模式、标题、Logline 或任何技术字段；
-- [ ] Given 用户输入普通中文故事想法，When 点击开始，Then UI 先调用一次 `narrative.initialize`，再把同一原始想法提交给 Creative Brief Agent；
-- [ ] Given 初始化与 Agent 启动成功，Then 页面进入作品设定，显示连续 Q/A、AI 作品设定候选、后台调研状态和高影响创作选项；
-- [ ] Given Agent 配置缺失或启动失败，Then 已初始化故事仍可打开，原始输入仍存在，页面给出面向普通用户的可重试说明；
-- [ ] 首次入口和等待文案不出现 JSON、本体、知识图谱、termId、UUID、Canon、Baseline、ChangeSet 等内部术语；
-- [ ] 真实 DeepSeek 验收只输入自然语言，不输入 JSON 或领域 ID，并产生通过运行时校验的作品设定 Candidate。
+- [x] Given 未初始化故事，When 页面打开，Then 只显示一个自然语言创作输入和一个开始按钮，不要求模式、标题、Logline 或任何技术字段；
+- [x] Given 用户输入普通中文故事想法，When 点击开始，Then UI 先调用一次 `narrative.initialize`，再把同一原始想法提交给 Creative Brief Agent；
+- [x] Given 初始化与 Agent 启动成功，Then 页面进入作品设定，显示连续 Q/A、AI 作品设定候选、后台调研状态和高影响创作选项；
+- [x] Given Agent 配置缺失或启动失败，Then 已初始化故事仍可打开，原始输入仍存在，页面给出面向普通用户的可重试说明；
+- [x] 首次入口和等待文案不出现 JSON、本体、知识图谱、termId、UUID、Canon、Baseline、ChangeSet 等内部术语；
+- [x] 真实 DeepSeek 验收只输入自然语言，不输入 JSON 或领域 ID，并产生通过运行时校验的作品设定 Candidate。
 
 ## 8. Allowed changes
 
@@ -96,9 +96,9 @@ None。
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
-- 已知限制：待完成；
-- Commit：待完成。
+- 修改摘要：未初始化故事改为单一自然语言输入；正式初始化成功后自动提交同一原文给 Creative Setting Author，并进入作品设定；入口、工具栏、状态栏和空状态隐藏内部术语；分类标签使用稳定 `termId` 作为 React key，避免不同维度同名标签冲突；
+- 验收映射：Renderer 回归覆盖单输入、初始化与 Agent 调用顺序、原文不改写、自动导航及 Agent 失败后保留初始化结果；真实 Electron 验收项目 `普通用户入口验收` 仅输入一段普通中文故事想法，DeepSeek 生成题为《机器人记得她》的完整结构化作品设定、两项后台调研任务和带推荐/影响的创作决策，Candidate 保持待确认；
+- 执行的验证及结果：定向 Vitest 16/16；受影响 Desktop typecheck；全部已跟踪文件 Prettier；ESLint；全部 Workspace typecheck；Vitest 单 worker 110 files / 423 tests 全通过；`pnpm package`；`pnpm smoke`；真实 Electron + DeepSeek 人工验收；
+- 未执行验证和原因：根级 `pnpm format:check` 会读取用户保留的未跟踪 `NarrativeOS_功能需求明细.md` 并因其既有格式失败，因此改用全部 Git 已跟踪文件等价检查；默认并行全量 Vitest 的三个无关 Kernel 集成用例受本机资源争抢超过固定 5 秒，定向复跑及单 worker 全量均通过；
+- 已知限制：简化入口默认原创；改编来源导入与项目创建体验不在本任务范围。真实 Bing 调研任务在本次验收中没有取得可用来源，系统按设计标记为需要处理并反馈，没有用模型记忆伪造来源；
+- Commit：`393f0d2 feat(narrative): start stories from natural language`。
