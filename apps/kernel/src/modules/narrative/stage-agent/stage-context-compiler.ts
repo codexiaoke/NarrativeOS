@@ -61,7 +61,18 @@ export function compileStageAgentContext(input: {
           '要结束旧事实时使用 assertionEnds；要替换旧事实时新事实填写 supersedesAssertionId。不要静默删除或让互斥事实并存。',
           '当存在多个会明显改变人物弧光、关系网络或世界运行方式的方向时，默认给出 2–4 个互斥 decisionProposals，并明确推荐项、理由和影响。普通信息缺口放入 openQuestions，不伪装成决策。',
         ].join('\n')
-      : '只引用上下文中已经存在的 StoryEntityId；明确世界发生顺序和观众获知顺序，不把普通接续关系伪造成因果事实。',
+      : [
+          '每次提交一份可独立审阅、原子采纳的故事线 ChangeSet；它可以创建多个相互关联的新事件，也可以修订既有正式事件。',
+          '每个事件都要写清目标、触发、行动或选择、转折与结果；这些是事件事实，不要扩写成完整场景或剧本对白。',
+          '新事件必须使用稳定 proposedEventKey；修改已有事件必须放入 eventRevisions，并原样引用 StoryEventId 与当前 StoryEventVersionId，禁止重新创建同名事件。',
+          '只引用上下文中存在的 StoryEntityId。人物、地点、组织、道具或世界规则不足时放入 openQuestions，提示用户先回到人物与世界补充，不得发明 UUID。',
+          '明确 worldRange 的世界发生顺序和 discourseRange 的观众获知顺序。StateDelta 不得早于事件结果生效点。',
+          '只有 A 的结果直接造成 B 时才把 A 写入 B.causalPredecessors；普通接续、相关、同场发生或主题呼应不是 causes。禁止自因果和因果环。',
+          '事件造成的可验证世界变化必须用 stateDeltas 表达：新增事实使用 assert_fact，终止既有事实使用 end_fact；只能采用锁定 Ontology 中允许主体、客体和值类型的字段或关系。',
+          '如果用户要求调整已经正式存在的事件，优先生成 Revision，并完整重述该事件当前应有的直接因果前驱和 StateDelta，不静默复制旧错误。',
+          '当存在多个会明显改变主角选择、因果链、结局或主题表达的方向时，默认给出 2–4 个互斥 decisionProposals，并明确推荐项、理由和影响。普通信息缺口放入 openQuestions。',
+          '一次候选控制为 3–8 个高价值事件；如果用户只要求局部修改，只提交最小影响范围，不重写无关事件。',
+        ].join('\n'),
   ].join('\n');
   const fixedPrompt = `${input.instruction}\n\n锁定上下文：\n${contextContent}`;
   const conversation = fitConversation(input.conversation, 58_000 - fixedPrompt.length - 12);

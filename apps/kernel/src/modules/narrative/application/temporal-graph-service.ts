@@ -8,6 +8,7 @@ import type {
   NarrativeRecordStoryEventRequest,
   StoryFactMutationResult,
   StoryGraphBaseline,
+  StorylineProposal,
   WorldBuildingProposal,
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
@@ -78,6 +79,14 @@ export class TemporalNarrativeGraphService {
     );
   }
 
+  public applyStorylineChangeSet(
+    input: ApplyStorylineChangeSetInput,
+  ): Promise<StorylineChangeSetResult> {
+    return this.#runStorylineChangeSet(input.projectId, input.idempotencyKey, async (repository) =>
+      repository.applyStorylineChangeSet(input, storylineChangeSetIds(input.proposal)),
+    );
+  }
+
   #run(
     projectId: string,
     idempotencyKey: string,
@@ -144,6 +153,42 @@ export class TemporalNarrativeGraphService {
   }
 
   readonly #worldChangeSets = new Map<string, Promise<WorldBuildingChangeSetResult>>();
+
+  #runStorylineChangeSet(
+    projectId: string,
+    idempotencyKey: string,
+    action: (repository: SqliteTemporalGraphRepository) => Promise<StorylineChangeSetResult>,
+  ): Promise<StorylineChangeSetResult> {
+    const key = `${projectId}:storyline:${idempotencyKey}`;
+    const running = this.#storylineChangeSets.get(key);
+    if (running !== undefined) return running;
+    const task = this.#executeStorylineChangeSet(projectId, action).finally(() =>
+      this.#storylineChangeSets.delete(key),
+    );
+    this.#storylineChangeSets.set(key, task);
+    return task;
+  }
+
+  async #executeStorylineChangeSet(
+    projectId: string,
+    action: (repository: SqliteTemporalGraphRepository) => Promise<StorylineChangeSetResult>,
+  ): Promise<StorylineChangeSetResult> {
+    const scope = await this.options.projectScopes.resolveProjectScope(projectId);
+    const repository = await SqliteTemporalGraphRepository.open(scope);
+    try {
+      const result = await action(repository);
+      this.options.logger.info('narrative.storyline-changeset-applied', {
+        changedRecordCount: result.changedRecordIds.length,
+        projectId,
+        storyBaselineId: result.baseline.storyBaselineId,
+      });
+      return result;
+    } finally {
+      await repository.close();
+    }
+  }
+
+  readonly #storylineChangeSets = new Map<string, Promise<StorylineChangeSetResult>>();
 }
 
 export interface ApplyWorldBuildingChangeSetInput {
@@ -161,6 +206,19 @@ export interface WorldBuildingChangeSetResult {
   readonly baseline: StoryGraphBaseline;
   readonly changedRecordIds: readonly string[];
 }
+
+export interface ApplyStorylineChangeSetInput {
+  readonly branchId: string;
+  readonly canonScopeId: string;
+  readonly expectedStoryBaselineId: string;
+  readonly idempotencyKey: string;
+  readonly projectId: string;
+  readonly proposal: StorylineProposal;
+  readonly realityFrameId: string;
+  readonly reason: string;
+}
+
+export type StorylineChangeSetResult = WorldBuildingChangeSetResult;
 
 export interface GraphMutationIds {
   readonly auditId: string;
@@ -183,6 +241,25 @@ export interface WorldChangeSetIds {
   readonly factChangeSetId: string;
   readonly occurredAt: string;
   readonly revisionVersionIds: readonly string[];
+  readonly storyBaselineId: string;
+  readonly terminationIds: readonly string[];
+}
+
+export interface StorylineChangeSetIds {
+  readonly assertionEvidenceIds: readonly string[];
+  readonly assertionIds: readonly string[];
+  readonly auditId: string;
+  readonly causalAssertionEvidenceIds: readonly string[];
+  readonly causalAssertionIds: readonly string[];
+  readonly eventEvidenceIds: readonly string[];
+  readonly eventIds: readonly string[];
+  readonly eventVersionIds: readonly string[];
+  readonly eventId: string;
+  readonly factChangeSetId: string;
+  readonly occurredAt: string;
+  readonly revisionEvidenceIds: readonly string[];
+  readonly revisionVersionIds: readonly string[];
+  readonly stateDeltaIds: readonly string[];
   readonly storyBaselineId: string;
   readonly terminationIds: readonly string[];
 }
@@ -213,5 +290,34 @@ function worldChangeSetIds(proposal: WorldBuildingProposal): WorldChangeSetIds {
     revisionVersionIds: proposal.entityRevisions.map(() => randomUUID()),
     storyBaselineId: randomUUID(),
     terminationIds: proposal.assertionEnds.map(() => randomUUID()),
+  };
+}
+
+function storylineChangeSetIds(proposal: StorylineProposal): StorylineChangeSetIds {
+  const events = [...proposal.events, ...proposal.eventRevisions];
+  const assertCount = events.flatMap(({ stateDeltas }) =>
+    stateDeltas.filter(({ kind }) => kind === 'assert_fact'),
+  ).length;
+  const endCount = events.flatMap(({ stateDeltas }) =>
+    stateDeltas.filter(({ kind }) => kind === 'end_fact'),
+  ).length;
+  const causalCount = events.reduce((count, event) => count + event.causalPredecessors.length, 0);
+  return {
+    assertionEvidenceIds: Array.from({ length: assertCount }, () => randomUUID()),
+    assertionIds: Array.from({ length: assertCount }, () => randomUUID()),
+    auditId: randomUUID(),
+    causalAssertionEvidenceIds: Array.from({ length: causalCount }, () => randomUUID()),
+    causalAssertionIds: Array.from({ length: causalCount }, () => randomUUID()),
+    eventEvidenceIds: proposal.events.map(() => randomUUID()),
+    eventId: randomUUID(),
+    eventIds: proposal.events.map(() => randomUUID()),
+    eventVersionIds: proposal.events.map(() => randomUUID()),
+    factChangeSetId: randomUUID(),
+    occurredAt: new Date().toISOString(),
+    revisionEvidenceIds: proposal.eventRevisions.map(() => randomUUID()),
+    revisionVersionIds: proposal.eventRevisions.map(() => randomUUID()),
+    stateDeltaIds: events.flatMap(({ stateDeltas }) => stateDeltas.map(() => randomUUID())),
+    storyBaselineId: randomUUID(),
+    terminationIds: Array.from({ length: endCount }, () => randomUUID()),
   };
 }

@@ -1,7 +1,7 @@
 import type { StoryStageAgentCandidateHistoryEntry } from '@narrativeos/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { projectWorldDecisions } from './stage-workspace-projection';
+import { projectStoryStageDecisions } from './stage-workspace-projection';
 
 const id = (suffix: number) => `123e4567-e89b-42d3-a456-${String(suffix).padStart(12, '0')}`;
 
@@ -14,7 +14,7 @@ describe('world decision projection', () => {
       entry(1, '生成第一版。', [proposal(question), proposal(other)]),
     ];
 
-    const decisions = projectWorldDecisions(history);
+    const decisions = projectStoryStageDecisions(history);
 
     expect(decisions.find((decision) => decision.question === question)).toMatchObject({
       resolvedRevision: 2,
@@ -30,7 +30,7 @@ describe('world decision projection', () => {
     if (candidate.candidate.content.stageId === 'world_building') {
       candidate.candidate.content.openQuestions.push('配角的年龄是多少？');
     }
-    expect(projectWorldDecisions([candidate])).toEqual([]);
+    expect(projectStoryStageDecisions([candidate])).toEqual([]);
   });
 });
 

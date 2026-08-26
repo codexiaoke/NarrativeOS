@@ -163,6 +163,7 @@ export function dropWorldStorylineStageAgentSchema(database: Database.Database):
 }
 
 function dropCharacterWorldDossierSchema(database: Database.Database): void {
+  dropCausalStorylineSchema(database);
   const commandsPresent = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_world_changeset_commands'",
@@ -184,6 +185,36 @@ function dropCharacterWorldDossierSchema(database: Database.Database): void {
   database
     .prepare(
       "DELETE FROM schema_migrations WHERE migration_id = '0035_project_character_world_dossiers'",
+    )
+    .run();
+}
+
+function dropCausalStorylineSchema(database: Database.Database): void {
+  const commandsPresent = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_storyline_changeset_commands'",
+    )
+    .get();
+  if (commandsPresent !== undefined) {
+    database.exec(`
+      DROP TABLE narrative_storyline_changeset_outbox;
+      DROP TABLE narrative_storyline_changeset_audit_log;
+      DROP TABLE narrative_storyline_changeset_commands;
+      DROP TABLE story_event_state_deltas;
+      DROP TABLE story_event_version_evidence;
+    `);
+  }
+  for (const column of ['outcome', 'turn', 'action', 'trigger', 'objective']) {
+    const present = database
+      .prepare("SELECT 1 AS present FROM pragma_table_info('story_event_versions') WHERE name = ?")
+      .get(column);
+    if (present !== undefined) {
+      database.exec(`ALTER TABLE story_event_versions DROP COLUMN ${column};`);
+    }
+  }
+  database
+    .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0036_project_causal_storyline_changesets'",
     )
     .run();
 }

@@ -21,11 +21,14 @@ import {
   createNarrativeSetClassificationRequest,
   createProjectCreateRequest,
   type DeliveryClassificationSelection,
+  type StorylineProposal,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createKernelService, type KernelService } from '../../kernel-service';
+import type { StorylineChangeSetIds } from './application/temporal-graph-service';
+import { SqliteTemporalGraphRepository } from './infrastructure/sqlite-temporal-graph-repository';
 import {
   dropCreativeClassificationSchema,
   dropNarrativeOntologySchema,
@@ -481,6 +484,202 @@ describe('format-neutral Narrative persistence', () => {
       database.close();
     }
     await service.close();
+  });
+
+  it('rolls back an invalid Storyline ChangeSet and revisions keep the stable Event identity', async () => {
+    const { projectId, service, workspaceRoot } = await createProjectService('原子故事线');
+    const initialized = await service.handle(
+      createNarrativeInitializeRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        logline: '守塔人在风暴前违令点灯。',
+        mode: 'original',
+        projectId,
+        title: '原子故事线',
+      }),
+    );
+    if (initialized?.ok !== true || initialized.operation !== 'narrative.initialize') {
+      throw new Error('Narrative initialization did not succeed.');
+    }
+    const baseline = initialized.result.currentStoryBaseline;
+    const character = await service.handle(
+      createNarrativeCreateStoryEntityRequest(randomUUID(), {
+        aliases: [],
+        canonScopeId: baseline.canonScopeId,
+        description: '灯塔守望者。',
+        displayName: '守塔人',
+        entityTypeId: 'nos.core.character',
+        expectedStoryBaselineId: baseline.storyBaselineId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        reason: '建立守塔人。',
+      }),
+    );
+    if (
+      character?.ok !== true ||
+      character.operation !== 'narrative.createStoryEntity' ||
+      character.result.changedEntity === null
+    ) {
+      throw new Error('Character creation did not succeed.');
+    }
+    const location = await service.handle(
+      createNarrativeCreateStoryEntityRequest(randomUUID(), {
+        aliases: [],
+        canonScopeId: baseline.canonScopeId,
+        description: '风暴海岸的灯塔。',
+        displayName: '北岸灯塔',
+        entityTypeId: 'nos.core.location',
+        expectedStoryBaselineId: character.result.baseline.storyBaselineId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        reason: '建立北岸灯塔。',
+      }),
+    );
+    if (
+      location?.ok !== true ||
+      location.operation !== 'narrative.createStoryEntity' ||
+      location.result.changedEntity === null
+    ) {
+      throw new Error('Location creation did not succeed.');
+    }
+    await service.close();
+
+    const projectRoot = path.join(workspaceRoot, 'projects', `${projectId}.nosproj`);
+    const repository = await SqliteTemporalGraphRepository.open({ projectId, projectRoot });
+    const coordinates = {
+      branchId: baseline.mainBranchId,
+      canonScopeId: baseline.canonScopeId,
+      projectId,
+      realityFrameId: baseline.mainRealityFrameId,
+    };
+    const invalidProposal: StorylineProposal = {
+      eventRevisions: [],
+      events: [
+        {
+          action: '守塔人点亮灯塔。',
+          causalPredecessors: [],
+          discourseRange: { endOrdinal: 2, startOrdinal: 1 },
+          eventType: 'action' as const,
+          evidenceNote: '原子回滚测试。',
+          location: { storyEntityId: location.result.changedEntity.storyEntityId },
+          objective: '向海面示警。',
+          outcome: '灯塔亮起。',
+          participants: [
+            { role: 'actor' as const, storyEntityId: character.result.changedEntity.storyEntityId },
+          ],
+          proposedEventKey: 'light_tower',
+          stateDeltas: [
+            locatedAtDelta(
+              character.result.changedEntity.storyEntityId,
+              location.result.changedEntity.storyEntityId,
+            ),
+            locatedAtDelta(
+              character.result.changedEntity.storyEntityId,
+              location.result.changedEntity.storyEntityId,
+            ),
+          ],
+          title: '风暴前点亮灯塔',
+          trigger: '风暴逼近。',
+          turn: '守塔人违背封灯命令。',
+          worldRange: { endOrdinal: 2, startOrdinal: 1 },
+        },
+      ],
+      openQuestions: [],
+      rationale: '验证整批事务回滚。',
+      stageId: 'storyline' as const,
+      summary: '无效重复状态变化',
+    };
+    const baseEvent = invalidProposal.events[0];
+    if (baseEvent === undefined) throw new Error('Storyline test event is unavailable.');
+    const { proposedEventKey, ...revisionEvent } = baseEvent;
+    expect(proposedEventKey).toBe('light_tower');
+    const invalidIds = storylineIds({ assertions: 2, events: 1, stateDeltas: 2 });
+    expect(() =>
+      repository.applyStorylineChangeSet(
+        {
+          ...coordinates,
+          expectedStoryBaselineId: location.result.baseline.storyBaselineId,
+          idempotencyKey: randomUUID(),
+          proposal: invalidProposal,
+          reason: '验证原子回滚。',
+        },
+        invalidIds,
+      ),
+    ).toThrow(expect.objectContaining({ code: 'CONFLICT' }));
+    const afterRollback = await repository.getWorldState({
+      ...coordinates,
+      entityIds: [],
+      reviewScope: 'accepted',
+      storyBaselineId: location.result.baseline.storyBaselineId,
+      worldOrdinal: 2_147_483_647,
+    });
+    expect(afterRollback.events).toHaveLength(0);
+
+    const firstIds = storylineIds({ events: 1 });
+    const first = await repository.applyStorylineChangeSet(
+      {
+        ...coordinates,
+        expectedStoryBaselineId: location.result.baseline.storyBaselineId,
+        idempotencyKey: randomUUID(),
+        proposal: {
+          ...invalidProposal,
+          events: [{ ...baseEvent, stateDeltas: [] }],
+          rationale: '建立可修订的正式事件。',
+          summary: '点灯事件',
+        },
+        reason: '建立点灯事件。',
+      },
+      firstIds,
+    );
+    const storyEventId = firstIds.eventIds[0];
+    const firstVersionId = firstIds.eventVersionIds[0];
+    if (storyEventId === undefined || firstVersionId === undefined) {
+      throw new Error('Event ID allocation failed.');
+    }
+    const revisionIds = storylineIds({ revisions: 1 });
+    const revised = await repository.applyStorylineChangeSet(
+      {
+        ...coordinates,
+        expectedStoryBaselineId: first.baseline.storyBaselineId,
+        idempotencyKey: randomUUID(),
+        proposal: {
+          eventRevisions: [
+            {
+              ...revisionEvent,
+              action: '守塔人用备用燃料重新点亮主灯。',
+              expectedStoryEventVersionId: firstVersionId,
+              outcome: '主灯恢复并照亮禁航区。',
+              stateDeltas: [],
+              storyEventId,
+              title: '守塔人重新点亮主灯',
+            },
+          ],
+          events: [],
+          openQuestions: [],
+          rationale: '只修订用户点名的正式事件。',
+          stageId: 'storyline',
+          summary: '点灯事件修订',
+        },
+        reason: '修订点灯事件。',
+      },
+      revisionIds,
+    );
+    const state = await repository.getWorldState({
+      ...coordinates,
+      entityIds: [],
+      reviewScope: 'accepted',
+      storyBaselineId: revised.baseline.storyBaselineId,
+      worldOrdinal: 2_147_483_647,
+    });
+    expect(state.events).toEqual([
+      expect.objectContaining({
+        outcome: '主灯恢复并照亮禁航区。',
+        storyEventId,
+        title: '守塔人重新点亮主灯',
+        version: 2,
+      }),
+    ]);
+    expect(revised.baseline.version).toBe(first.baseline.version + 1);
+    await repository.close();
   });
 
   it('initializes an original Narrative and registers an immutable target realization', async () => {
@@ -1459,6 +1658,49 @@ function contemporaryBusinessSelection() {
     storyEraTermId: 'nos.narrative.era.contemporary',
     toneTermIds: ['nos.narrative.tone.fast_paced', 'nos.narrative.tone.realistic'],
     worldModeTermId: 'nos.narrative.world.real_world',
+  };
+}
+
+function locatedAtDelta(storyEntityId: string, locationEntityId: string) {
+  return {
+    discourseRange: { endOrdinal: null, startOrdinal: 2 },
+    kind: 'assert_fact' as const,
+    object: { storyEntityId: locationEntityId },
+    predicateDefinitionId: 'nos.rel.located_at',
+    predicateKind: 'relation' as const,
+    subject: { storyEntityId },
+    supersedesAssertionId: null,
+    worldRange: { endOrdinal: null, startOrdinal: 2 },
+  };
+}
+
+function storylineIds(input: {
+  readonly assertions?: number;
+  readonly causalAssertions?: number;
+  readonly events?: number;
+  readonly revisions?: number;
+  readonly stateDeltas?: number;
+  readonly terminations?: number;
+}): StorylineChangeSetIds {
+  const createMany = (count = 0): readonly string[] =>
+    Array.from({ length: count }, () => randomUUID());
+  return {
+    assertionEvidenceIds: createMany(input.assertions),
+    assertionIds: createMany(input.assertions),
+    auditId: randomUUID(),
+    causalAssertionEvidenceIds: createMany(input.causalAssertions),
+    causalAssertionIds: createMany(input.causalAssertions),
+    eventEvidenceIds: createMany(input.events),
+    eventId: randomUUID(),
+    eventIds: createMany(input.events),
+    eventVersionIds: createMany(input.events),
+    factChangeSetId: randomUUID(),
+    occurredAt: new Date().toISOString(),
+    revisionEvidenceIds: createMany(input.revisions),
+    revisionVersionIds: createMany(input.revisions),
+    stateDeltaIds: createMany(input.stateDeltas),
+    storyBaselineId: randomUUID(),
+    terminationIds: createMany(input.terminations),
   };
 }
 

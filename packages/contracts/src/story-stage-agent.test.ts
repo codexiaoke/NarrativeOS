@@ -125,20 +125,59 @@ describe('story stage agent contracts', () => {
     const proposal = {
       events: [
         {
+          action: '守塔人点亮信号灯。',
+          causalPredecessors: [],
           discourseRange: { endOrdinal: 2, startOrdinal: 1 },
           eventType: 'decision',
           evidenceNote: '用户采用 Agent 提出的高潮选择。',
           location: { storyEntityId: id(4) },
+          objective: '向海上的船只发出警告。',
+          outcome: '信号灯亮起。',
           participants: [{ role: 'actor', storyEntityId: id(5) }],
+          proposedEventKey: 'light_signal',
+          stateDeltas: [],
           title: '守塔人决定点亮信号灯',
+          trigger: '风暴逼近海岸。',
+          turn: '守塔人违背禁令启动灯塔。',
           worldRange: { endOrdinal: 2, startOrdinal: 1 },
         },
       ],
+      eventRevisions: [],
+      openQuestions: [],
       rationale: '建立第一条可追溯因果事件。',
       stageId: 'storyline',
       summary: '守塔人作出行动选择。',
     } as const;
     expect(storylineProposalSchema.parse(proposal)).toEqual(proposal);
+    const causalProposal = storylineProposalSchema.safeParse({
+      ...proposal,
+      events: [
+        {
+          ...proposal.events[0],
+          stateDeltas: [
+            {
+              discourseRange: { endOrdinal: null, startOrdinal: 2 },
+              kind: 'assert_fact',
+              predicateDefinitionId: 'nos.field.character.role_function',
+              predicateKind: 'field',
+              subject: { storyEntityId: id(5) },
+              supersedesAssertionId: null,
+              value: { kind: 'string', value: '成为守望者。' },
+              worldRange: { endOrdinal: null, startOrdinal: 2 },
+            },
+          ],
+        },
+        {
+          ...proposal.events[0],
+          causalPredecessors: [{ kind: 'proposed', proposedEventKey: 'light_signal' }],
+          proposedEventKey: 'answering_light',
+          stateDeltas: [],
+          title: '海面回应灯光',
+          worldRange: { endOrdinal: 3, startOrdinal: 2 },
+        },
+      ],
+    });
+    expect(causalProposal.success, causalProposal.error?.message).toBe(true);
     expect(
       storylineProposalSchema.safeParse({
         ...proposal,
@@ -146,6 +185,56 @@ describe('story stage agent contracts', () => {
           {
             ...proposal.events[0],
             participants: [proposal.events[0].participants[0], proposal.events[0].participants[0]],
+          },
+        ],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      storylineProposalSchema.safeParse({
+        ...proposal,
+        events: [
+          {
+            ...proposal.events[0],
+            causalPredecessors: [{ kind: 'proposed', proposedEventKey: 'answering_light' }],
+          },
+          {
+            ...proposal.events[0],
+            causalPredecessors: [{ kind: 'proposed', proposedEventKey: 'light_signal' }],
+            proposedEventKey: 'answering_light',
+            title: '海面回应灯光',
+          },
+        ],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      storylineProposalSchema.safeParse({
+        ...proposal,
+        events: [
+          {
+            ...proposal.events[0],
+            causalPredecessors: [
+              { kind: 'proposed', proposedEventKey: proposal.events[0].proposedEventKey },
+            ],
+          },
+        ],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      storylineProposalSchema.safeParse({
+        ...proposal,
+        events: [
+          {
+            ...proposal.events[0],
+            stateDeltas: [
+              {
+                assertionId: id(8),
+                endWorldOrdinal: 1,
+                kind: 'end_fact',
+              },
+            ],
           },
         ],
       }).success,

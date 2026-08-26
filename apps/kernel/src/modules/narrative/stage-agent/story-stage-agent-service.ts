@@ -33,12 +33,14 @@ import {
   stageAgentPreset,
 } from './stage-agent-preset';
 import { outputToolFor, validateStageProposal } from './stage-output-contract';
-import { worldProposalOntologyIssues } from './stage-proposal-ontology-validator';
-import { projectWorldDecisions } from './stage-workspace-projection';
+import {
+  storylineProposalOntologyIssues,
+  worldProposalOntologyIssues,
+} from './stage-proposal-ontology-validator';
+import { projectStoryStageDecisions } from './stage-workspace-projection';
 import {
   SqliteStageAgentRepository,
   type AdoptionRecord,
-  type AdoptionStep,
   type StageAgentCandidateRecord,
 } from './sqlite-stage-agent-repository';
 
@@ -186,8 +188,7 @@ export class StoryStageAgentService {
     );
     return {
       ...workspace,
-      decisions:
-        stageId === 'world_building' ? [...projectWorldDecisions(workspace.candidateHistory)] : [],
+      decisions: [...projectStoryStageDecisions(workspace.candidateHistory)],
     };
   }
 
@@ -223,7 +224,6 @@ export class StoryStageAgentService {
   public async adopt(
     input: NarrativeAdoptStoryStageAgentCandidateRequest['payload'],
   ): Promise<StoryStageAgentAdoptionResult> {
-    await this.options.workflows.assertAgentStage(input.projectId, input.stageId);
     await this.#reconcile(input.projectId);
     const replay = await this.#withRepository(input.projectId, (repository) =>
       repository.replayAdoption(input.candidateId, input.idempotencyKey),
@@ -235,6 +235,7 @@ export class StoryStageAgentService {
         workspace: await this.getWorkspace(input.projectId, input.stageId),
       };
     }
+    await this.options.workflows.assertAgentStage(input.projectId, input.stageId);
     const overview = await this.#requireOverview(input.projectId);
     const candidate = await this.#withRepository(input.projectId, (repository) =>
       repository.getCandidate(input.candidateId, input.stageId),
@@ -257,7 +258,7 @@ export class StoryStageAgentService {
           candidate,
           createdAt: new Date().toISOString(),
           idempotencyKey: input.idempotencyKey,
-          steps: createAdoptionSteps(candidate.content),
+          steps: [],
         }),
       ));
     if (adoption.status !== 'completed') {
@@ -369,42 +370,42 @@ export class StoryStageAgentService {
         adoption,
       );
     }
-    let currentBaselineId = latestBaseline(adoption);
-    for (const step of adoption.steps) {
-      if (step.status === 'completed') continue;
-      const result = await this.#executeAdoptionStep(
-        projectId,
-        overview,
-        candidate.content,
-        step,
-        currentBaselineId,
-      );
-      currentBaselineId = result.storyBaselineId;
-      await this.#withRepository(projectId, (repository) =>
-        repository.completeAdoptionStep({
-          adoptionId: adoption.adoptionId,
-          completedAt: new Date().toISOString(),
-          resultRecordId: result.recordId,
-          resultStoryBaselineId: result.storyBaselineId,
-          stepIndex: step.stepIndex,
-        }),
-      );
-    }
-    const refreshed = await this.#withRepository(projectId, (repository) =>
-      repository.getAdoption(candidate.candidateId),
+    return this.#executeStorylineAdoption(
+      projectId,
+      overview,
+      candidate,
+      candidate.content,
+      adoption,
     );
-    const changedRecordIds = refreshed.steps.flatMap((step) =>
-      step.resultRecordId === null ? [] : [step.resultRecordId],
-    );
+  }
+
+  async #executeStorylineAdoption(
+    projectId: string,
+    overview: NarrativeOverview,
+    candidate: StageAgentCandidateRecord,
+    proposal: Extract<StoryStageAgentProposal, { readonly stageId: 'storyline' }>,
+    adoption: AdoptionRecord,
+  ): Promise<AdoptionRecord> {
+    const baseline = overview.currentStoryBaseline;
+    const result = await this.options.worldState.applyStorylineChangeSet({
+      branchId: baseline.mainBranchId,
+      canonScopeId: baseline.canonScopeId,
+      expectedStoryBaselineId: candidate.baseStoryBaselineId,
+      idempotencyKey: adoption.adoptionId,
+      projectId,
+      proposal,
+      realityFrameId: baseline.mainRealityFrameId,
+      reason: `采用故事线候选：${proposal.summary}`,
+    });
     await this.#withRepository(projectId, (repository) =>
       repository.completeAdoption({
-        adoptionId: refreshed.adoptionId,
+        adoptionId: adoption.adoptionId,
         auditId: randomUUID(),
         candidateId: candidate.candidateId,
-        changedRecordIds,
+        changedRecordIds: result.changedRecordIds,
         completedAt: new Date().toISOString(),
         eventId: randomUUID(),
-        finalStoryBaselineId: latestBaseline(refreshed),
+        finalStoryBaselineId: result.baseline.storyBaselineId,
         stageId: candidate.stageId,
       }),
     );
@@ -453,7 +454,6 @@ export class StoryStageAgentService {
     overview: NarrativeOverview,
     proposal: StoryStageAgentProposal,
   ): Promise<void> {
-    if (proposal.stageId !== 'world_building') return;
     const baseline = overview.currentStoryBaseline;
     const [ontology, worldState] = await Promise.all([
       this.options.narrative.getOntology(projectId),
@@ -468,50 +468,16 @@ export class StoryStageAgentService {
         worldOrdinal: 2_147_483_647,
       }),
     ]);
-    const issues = worldProposalOntologyIssues(proposal, ontology, worldState);
+    const issues =
+      proposal.stageId === 'world_building'
+        ? worldProposalOntologyIssues(proposal, ontology, worldState)
+        : storylineProposalOntologyIssues(proposal, ontology, worldState);
     if (issues.length > 0) {
       throw new NarrativeError(
         'VALIDATION_ERROR',
-        `人物与世界候选不符合锁定本体：${issues[0]} 请让 AI 重新生成。`,
+        `当前候选不符合锁定本体：${issues[0]} 请让 AI 重新生成。`,
       );
     }
-  }
-
-  async #executeAdoptionStep(
-    projectId: string,
-    overview: NarrativeOverview,
-    proposal: StoryStageAgentProposal,
-    step: AdoptionStep,
-    expectedStoryBaselineId: string,
-  ): Promise<{ readonly recordId: string; readonly storyBaselineId: string }> {
-    const baseline = overview.currentStoryBaseline;
-    if (proposal.stageId !== 'storyline')
-      throw new NarrativeError('INTERNAL_ERROR', 'Unexpected adoption step proposal.');
-    const event = proposal.events[step.stepIndex];
-    if (event === undefined)
-      throw new NarrativeError('INTERNAL_ERROR', 'Storyline proposal event step is missing.');
-    const result = await this.options.worldState.recordStoryEvent({
-      branchId: baseline.mainBranchId,
-      canonScopeId: baseline.canonScopeId,
-      discourseRange: event.discourseRange,
-      eventType: event.eventType,
-      evidence: [{ kind: 'author_decision', note: event.evidenceNote }],
-      expectedStoryBaselineId,
-      idempotencyKey: step.commandIdempotencyKey,
-      locationEntityId: event.location?.storyEntityId ?? null,
-      participants: event.participants,
-      projectId,
-      realityFrameId: baseline.mainRealityFrameId,
-      reason: `采用故事线候选：${proposal.summary}`,
-      title: event.title,
-      worldRange: event.worldRange,
-    });
-    if (result.changedEvent === null)
-      throw new NarrativeError('INTERNAL_ERROR', 'Event adoption result is missing.');
-    return {
-      recordId: result.changedEvent.storyEventId,
-      storyBaselineId: result.baseline.storyBaselineId,
-    };
   }
 
   async #reconcile(projectId: string): Promise<void> {
@@ -560,7 +526,10 @@ function formatAssistantMessage(content: StoryStageAgentProposal): string {
   if (content.stageId === 'storyline') {
     return [
       content.summary,
-      `我已经生成 ${content.events.length} 个故事事件，放在中间工作区等待你审阅。`,
+      `我已经形成 ${content.events.length} 个新事件和 ${content.eventRevisions.length} 个事件修订，包含直接因果与状态变化，放在中间工作区等待你审阅。`,
+      (content.decisionProposals?.length ?? 0) > 0
+        ? `其中有 ${content.decisionProposals?.length ?? 0} 个会改变故事方向的决策，请直接选择。`
+        : '当前没有必须由你选择的高影响分叉。',
     ].join('\n\n');
   }
   const decisionCount = content.decisionProposals?.length ?? 0;
@@ -573,25 +542,6 @@ function formatAssistantMessage(content: StoryStageAgentProposal): string {
       ? `其中有 ${decisionCount} 个会明显改变方向的创作决策，请在中间工作区直接选择。`
       : '当前没有必须由你选择的高影响分叉。',
   ].join('\n\n');
-}
-
-function createAdoptionSteps(proposal: StoryStageAgentProposal) {
-  if (proposal.stageId === 'world_building') {
-    return [];
-  }
-  return proposal.events.map((_event, stepIndex) => ({
-    commandIdempotencyKey: randomUUID(),
-    proposalKey: null,
-    stepIndex,
-    stepKind: 'record_event' as const,
-  }));
-}
-
-function latestBaseline(adoption: AdoptionRecord): string {
-  return (
-    [...adoption.steps].reverse().find((step) => step.resultStoryBaselineId !== null)
-      ?.resultStoryBaselineId ?? adoption.fromStoryBaselineId
-  );
 }
 
 function hash(value: string): string {

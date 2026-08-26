@@ -343,15 +343,53 @@ describe('World and storyline stage agents', () => {
     runtime.complete({
       events: [
         {
+          action: '守塔人点亮灯塔。',
+          causalPredecessors: [],
           discourseRange: { endOrdinal: 2, startOrdinal: 1 },
           eventType: 'action',
           evidenceNote: '用户要求的故事开端。',
           location: { storyEntityId: locationId },
+          objective: '为风暴中的船只指引航向。',
+          outcome: '灯塔重新发出信号。',
           participants: [{ role: 'actor', storyEntityId: characterId }],
+          proposedEventKey: 'light_the_tower',
+          stateDeltas: [
+            {
+              discourseRange: { endOrdinal: null, startOrdinal: 2 },
+              kind: 'assert_fact',
+              predicateDefinitionId: 'nos.field.character.role_function',
+              predicateKind: 'field',
+              subject: { storyEntityId: characterId },
+              supersedesAssertionId: null,
+              value: { kind: 'string', value: '成为违令的海上守望者。' },
+              worldRange: { endOrdinal: null, startOrdinal: 2 },
+            },
+          ],
           title: '风暴前点亮灯塔',
+          trigger: '风暴逼近海岸。',
+          turn: '守塔人决定违背封灯命令。',
           worldRange: { endOrdinal: 2, startOrdinal: 1 },
         },
+        {
+          action: '远处船只回应灯光。',
+          causalPredecessors: [{ kind: 'proposed', proposedEventKey: 'light_the_tower' }],
+          discourseRange: { endOrdinal: 3, startOrdinal: 2 },
+          eventType: 'discovery',
+          evidenceNote: '点灯直接引发回应。',
+          location: { storyEntityId: locationId },
+          objective: '确认信号是否被看见。',
+          outcome: '守塔人确认海面仍有人等待救援。',
+          participants: [{ role: 'observer', storyEntityId: characterId }],
+          proposedEventKey: 'answering_light',
+          stateDeltas: [],
+          title: '海面出现回应灯光',
+          trigger: '灯塔重新发出信号。',
+          turn: '回应来自本应沉没的航道。',
+          worldRange: { endOrdinal: 3, startOrdinal: 2 },
+        },
       ],
+      eventRevisions: [],
+      openQuestions: [],
       rationale: '用明确行动开启因果链。',
       stageId: 'storyline',
       summary: '风暴来临前的点灯行动',
@@ -374,7 +412,7 @@ describe('World and storyline stage agents', () => {
     ) {
       throw new Error(`Storyline adoption failed: ${JSON.stringify(adoptedStoryline)}`);
     }
-    expect(adoptedStoryline.result.changedRecordIds).toEqual([expect.any(String)]);
+    expect(adoptedStoryline.result.changedRecordIds).toHaveLength(4);
     const replayedAdoption = await service.handle(
       createNarrativeAdoptStoryStageAgentCandidateRequest(randomUUID(), {
         candidateId: storylineCandidateId,
@@ -418,13 +456,37 @@ describe('World and storyline stage agents', () => {
         .get(characterId) as { readonly narrativeProfileJson: string } | undefined;
       expect(currentCharacterProfile?.narrativeProfileJson).toContain('旧救援队防水外套');
       expect(database.prepare(`SELECT COUNT(*) AS count FROM story_events`).get()).toEqual({
-        count: 1,
+        count: 2,
       });
+      expect(
+        database.prepare(`SELECT COUNT(*) AS count FROM story_event_state_deltas`).get(),
+      ).toEqual({ count: 1 });
+      expect(
+        database
+          .prepare(
+            `SELECT COUNT(*) AS count FROM story_assertions
+            WHERE assertion_kind = 'event_effect'`,
+          )
+          .get(),
+      ).toEqual({ count: 1 });
+      expect(
+        database
+          .prepare(
+            `SELECT COUNT(*) AS count FROM story_assertions
+            WHERE predicate_definition_id = 'nos.rel.causes'`,
+          )
+          .get(),
+      ).toEqual({ count: 1 });
       expect(
         database
           .prepare(
             `SELECT COUNT(*) AS count FROM narrative_stage_agent_adoption_steps WHERE status = 'completed'`,
           )
+          .get(),
+      ).toEqual({ count: 0 });
+      expect(
+        database
+          .prepare('SELECT COUNT(*) AS count FROM narrative_storyline_changeset_commands')
           .get(),
       ).toEqual({ count: 1 });
       expect(

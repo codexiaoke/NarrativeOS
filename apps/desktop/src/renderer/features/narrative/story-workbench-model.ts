@@ -30,6 +30,7 @@ export function calculateStoryWorkbenchCounts({
   events,
   plotPlan,
   storyWorkspace,
+  storylineWorkspace,
   workflow,
   worldWorkspace,
 }: {
@@ -39,10 +40,11 @@ export function calculateStoryWorkbenchCounts({
   readonly events: readonly StoryEventVersion[];
   readonly plotPlan: PlotPlanSnapshot | null;
   readonly storyWorkspace: StoryAgentWorkspace;
+  readonly storylineWorkspace: StoryStageAgentWorkspace;
   readonly workflow: StoryDevelopmentWorkflow | null;
   readonly worldWorkspace: StoryStageAgentWorkspace;
 }): StoryWorkbenchCounts {
-  const pending = [briefWorkspace, storyWorkspace, worldWorkspace].reduce(
+  const pending = [briefWorkspace, storyWorkspace, worldWorkspace, storylineWorkspace].reduce(
     (total, workspace) =>
       total +
       (workspace.latestCandidate?.status === 'pending' ? 1 : 0) +

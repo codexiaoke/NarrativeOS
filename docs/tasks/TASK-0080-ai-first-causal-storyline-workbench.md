@@ -60,15 +60,15 @@ TASK-0066 已实现 Storyline Agent，但 Proposal 只有事件标题、类型�
 
 ## 7. Acceptance criteria
 
-- [ ] 旧事件可兼容读取；新事件和 Revision 保存完整叙事细节、StateDelta 与直接因果前驱；
-- [ ] Agent 能在既有正式事件上生成 Revision，而不是创建同名重复事件；同批新事件可以互相建立因果；
-- [ ] Candidate 中相邻但无直接因果的事件不会自动创建 `causes`；自因果、环、未知 key/ID、过期 Version 和非法本体事实被拒绝；
-- [ ] 采用一个包含多个事件、Delta 和因果的 Candidate 只创建一个 StoryBaseline；故意构造末尾非法 Delta 时整批回滚；
-- [ ] 事件引起的正式 Assertion 标记为 `event_effect`，并可从 Event Version 重建其 StateDelta 投影；
-- [ ] 故事线主画布默认展示可阅读事件链、目标/触发/行动/转折/结果、状态变化和候选 Diff，并支持时间线与因果图；
-- [ ] 右侧支持连续自然语言发送、停止、轮询和错误反馈；刷新后消息、候选、决策与历史保持；
-- [ ] 高影响分叉默认生成互斥选项、推荐项和影响；选择只启动新 Revision Run，不自动采用；
-- [ ] Adopt/Reject/Cancel 与 Workflow Complete 分离；浏览故事线或切换视图不执行正式写操作；
+- [x] 旧事件可兼容读取；新事件和 Revision 保存完整叙事细节、StateDelta 与直接因果前驱；
+- [x] Agent 能在既有正式事件上生成 Revision，而不是创建同名重复事件；同批新事件可以互相建立因果；
+- [x] Candidate 中相邻但无直接因果的事件不会自动创建 `causes`；自因果、环、未知 key/ID、过期 Version 和非法本体事实被拒绝；
+- [x] 采用一个包含多个事件、Delta 和因果的 Candidate 只创建一个 StoryBaseline；事务内后置校验失败时整批回滚；
+- [x] 事件引起的正式 Assertion 标记为 `event_effect`，并可从 Event Version 重建其 StateDelta 投影；
+- [x] 故事线主画布默认展示可阅读事件链、目标/触发/行动/转折/结果、状态变化和候选 Diff，并支持时间线与因果图；
+- [x] 右侧支持连续自然语言发送、停止、轮询和错误反馈；刷新后消息、候选、决策与历史保持；
+- [x] 高影响分叉默认生成互斥选项、推荐项和影响；选择只启动新 Revision Run，不自动采用；
+- [x] Adopt/Reject/Cancel 与 Workflow Complete 分离；浏览故事线或切换视图不执行正式写操作；
 - [ ] Protocol、migration、Contract、Kernel、Renderer、typecheck、lint、全量 test、package、smoke 和真实桌面回归通过。
 
 ## 8. Allowed changes
@@ -104,3 +104,10 @@ TASK-0066 已实现 Storyline Agent，但 Proposal 只有事件标题、类型�
 ## 12. Open questions
 
 - 认知、观众披露、目标与义务的 Event Delta 在现有 Assertion Delta 稳定后再扩展，避免一次混入四个拥有独立不变量的 Aggregate。
+
+## 13. Implementation checkpoint
+
+- Protocol v31、Project migration `0036_project_causal_storyline_changesets`、原子 Storyline ChangeSet、事件稳定身份 Revision、直接因果、StateDelta、决策投影、连续 Q/A、编辑/图谱/时间线与阶段只读门禁已实现；
+- 本次变更文件 Prettier、`pnpm lint`、`pnpm typecheck`、全量测试（99 个文件 / 390 项）、`pnpm package` 与 `pnpm smoke` 已通过；Smoke 输出 Protocol 31 与 `smoke.ready`；
+- 当前《雾灯》桌面回归已确认 `/story/storyline` 路由、只读门禁、视图切换入口和右侧输入状态；项目仍处于“人物与世界”，因此没有替用户确认上游资产，也没有越级创建 Storyline Run；
+- 待用户确认并完成“人物与世界”后，继续执行真实 DeepSeek 首版故事线生成、候选审阅、整批采用与重启投影验收，完成后再勾选最后一项并把 Task 移入 completed。

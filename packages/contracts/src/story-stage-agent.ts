@@ -78,7 +78,7 @@ const proposedEntityRevisionSchema = z
 
 const proposedAssertionCommon = {
   discourseRange: narrativeTimeRangeSchema.nullable(),
-  predicateDefinitionId: z.string().regex(/^nos\.(?:field|rel)\.[a-z0-9_]+$/u),
+  predicateDefinitionId: z.string().regex(/^nos\.(?:field|rel)\.[a-z0-9_]+(?:\.[a-z0-9_]+)*$/u),
   subject: stageAgentEntityRefSchema,
   supersedesAssertionId: z.uuid().nullable().default(null),
   worldRange: narrativeTimeRangeSchema,
@@ -164,30 +164,104 @@ export const worldBuildingProposalSchema = z
     }
   });
 
+export const proposedEventKeySchema = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/u);
+export const stageAgentEventRefSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('existing'), storyEventId: z.uuid() }).strict(),
+  z.object({ kind: z.literal('proposed'), proposedEventKey: proposedEventKeySchema }).strict(),
+]);
+
+const storylineAssertFactDeltaSchema = z.discriminatedUnion('predicateKind', [
+  z
+    .object({
+      discourseRange: narrativeTimeRangeSchema.nullable(),
+      kind: z.literal('assert_fact'),
+      object: z.object({ storyEntityId: z.uuid() }).strict(),
+      predicateDefinitionId: z.string().regex(/^nos\.rel\.[a-z0-9_]+(?:\.[a-z0-9_]+)*$/u),
+      predicateKind: z.literal('relation'),
+      subject: z.object({ storyEntityId: z.uuid() }).strict(),
+      supersedesAssertionId: z.uuid().nullable().default(null),
+      worldRange: narrativeTimeRangeSchema,
+    })
+    .strict(),
+  z
+    .object({
+      discourseRange: narrativeTimeRangeSchema.nullable(),
+      kind: z.literal('assert_fact'),
+      predicateDefinitionId: z.string().regex(/^nos\.field\.[a-z0-9_]+(?:\.[a-z0-9_]+)*$/u),
+      predicateKind: z.literal('field'),
+      subject: z.object({ storyEntityId: z.uuid() }).strict(),
+      supersedesAssertionId: z.uuid().nullable().default(null),
+      value: storyScalarValueSchema,
+      worldRange: narrativeTimeRangeSchema,
+    })
+    .strict(),
+]);
+const storylineStateDeltaSchema = z.union([
+  storylineAssertFactDeltaSchema,
+  z
+    .object({
+      assertionId: z.uuid(),
+      endWorldOrdinal: z.number().int().min(1),
+      kind: z.literal('end_fact'),
+    })
+    .strict(),
+]);
+
+const proposedEventCommon = {
+  action: z.string().trim().min(1).max(2_000),
+  causalPredecessors: z.array(stageAgentEventRefSchema).max(30).default([]),
+  discourseRange: narrativeTimeRangeSchema.nullable(),
+  eventType: storyEventTypeSchema,
+  evidenceNote: z.string().trim().min(1).max(2_000),
+  location: z.object({ storyEntityId: z.uuid() }).strict().nullable(),
+  objective: z.string().trim().min(1).max(1_000),
+  outcome: z.string().trim().min(1).max(2_000),
+  participants: z
+    .array(z.object({ role: storyEventRoleSchema, storyEntityId: z.uuid() }).strict())
+    .max(30),
+  stateDeltas: z.array(storylineStateDeltaSchema).max(60).default([]),
+  title: z.string().trim().min(1).max(160),
+  trigger: z.string().trim().min(1).max(1_000),
+  turn: z.string().trim().min(1).max(1_000),
+  worldRange: narrativeTimeRangeSchema,
+};
+
 const proposedEventSchema = z
+  .object({ ...proposedEventCommon, proposedEventKey: proposedEventKeySchema })
+  .strict();
+const proposedEventRevisionSchema = z
   .object({
-    discourseRange: narrativeTimeRangeSchema.nullable(),
-    eventType: storyEventTypeSchema,
-    evidenceNote: z.string().trim().min(1).max(2_000),
-    location: z.object({ storyEntityId: z.uuid() }).strict().nullable(),
-    participants: z
-      .array(z.object({ role: storyEventRoleSchema, storyEntityId: z.uuid() }).strict())
-      .max(30),
-    title: z.string().trim().min(1).max(160),
-    worldRange: narrativeTimeRangeSchema,
+    ...proposedEventCommon,
+    expectedStoryEventVersionId: z.uuid(),
+    storyEventId: z.uuid(),
   })
   .strict();
 
 export const storylineProposalSchema = z
   .object({
-    events: z.array(proposedEventSchema).min(1).max(20),
+    decisionProposals: z.array(creativeDecisionProposalSchema).max(6).optional(),
+    eventRevisions: z.array(proposedEventRevisionSchema).max(20).default([]),
+    events: z.array(proposedEventSchema).max(20).default([]),
+    openQuestions: z.array(z.string().trim().min(1).max(500)).max(8).default([]),
     rationale: z.string().trim().min(1).max(2_000),
     stageId: z.literal('storyline'),
     summary: z.string().trim().min(1).max(500),
   })
   .strict()
   .superRefine((proposal, context) => {
-    for (const event of proposal.events) {
+    if (proposal.events.length + proposal.eventRevisions.length === 0) {
+      context.addIssue({ code: 'custom', message: 'Storyline proposal must contain a change.' });
+    }
+    const proposedKeys = new Set(proposal.events.map(({ proposedEventKey }) => proposedEventKey));
+    if (proposedKeys.size !== proposal.events.length) {
+      context.addIssue({ code: 'custom', message: 'Proposed event keys must be unique.' });
+    }
+    const revisionIds = new Set(proposal.eventRevisions.map(({ storyEventId }) => storyEventId));
+    if (revisionIds.size !== proposal.eventRevisions.length) {
+      context.addIssue({ code: 'custom', message: 'Event revisions must be unique.' });
+    }
+    const proposedEdges = new Map<string, string[]>();
+    for (const event of [...proposal.events, ...proposal.eventRevisions]) {
       const participantKeys = new Set(
         event.participants.map(({ role, storyEntityId }) => `${role}:${storyEntityId}`),
       );
@@ -197,6 +271,62 @@ export const storylineProposalSchema = z
           message: 'Event participants must be unique by role and entity.',
         });
       }
+      const causalKeys = event.causalPredecessors.map((ref) =>
+        ref.kind === 'existing'
+          ? `existing:${ref.storyEventId}`
+          : `proposed:${ref.proposedEventKey}`,
+      );
+      if (new Set(causalKeys).size !== causalKeys.length) {
+        context.addIssue({ code: 'custom', message: 'Causal predecessors must be unique.' });
+      }
+      const eventKey = 'proposedEventKey' in event ? event.proposedEventKey : null;
+      for (const predecessor of event.causalPredecessors) {
+        if (predecessor.kind === 'proposed' && !proposedKeys.has(predecessor.proposedEventKey)) {
+          context.addIssue({ code: 'custom', message: 'Unknown proposed causal predecessor.' });
+        }
+        if (
+          eventKey !== null &&
+          predecessor.kind === 'proposed' &&
+          predecessor.proposedEventKey === eventKey
+        ) {
+          context.addIssue({ code: 'custom', message: 'An event cannot cause itself.' });
+        }
+      }
+      if (eventKey !== null) {
+        proposedEdges.set(
+          eventKey,
+          event.causalPredecessors
+            .filter(
+              (ref): ref is Extract<typeof ref, { kind: 'proposed' }> => ref.kind === 'proposed',
+            )
+            .map(({ proposedEventKey }) => proposedEventKey),
+        );
+      }
+      const outcomeOrdinal = event.worldRange.endOrdinal ?? event.worldRange.startOrdinal;
+      for (const delta of event.stateDeltas) {
+        const deltaOrdinal =
+          delta.kind === 'end_fact' ? delta.endWorldOrdinal : delta.worldRange.startOrdinal;
+        if (deltaOrdinal < outcomeOrdinal) {
+          context.addIssue({
+            code: 'custom',
+            message: 'State delta cannot precede event outcome.',
+          });
+        }
+      }
+    }
+    const visiting = new Set<string>();
+    const visited = new Set<string>();
+    const hasCycle = (key: string): boolean => {
+      if (visiting.has(key)) return true;
+      if (visited.has(key)) return false;
+      visiting.add(key);
+      const cyclic = (proposedEdges.get(key) ?? []).some((predecessor) => hasCycle(predecessor));
+      visiting.delete(key);
+      visited.add(key);
+      return cyclic;
+    };
+    if ([...proposedEdges.keys()].some((key) => hasCycle(key))) {
+      context.addIssue({ code: 'custom', message: 'Proposed causal graph must be acyclic.' });
     }
   });
 

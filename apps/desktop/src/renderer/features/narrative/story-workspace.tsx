@@ -2,7 +2,6 @@ import {
   CheckCircle2,
   CircleAlert,
   Clock3,
-  GitBranch,
   LayoutGrid,
   ListTree,
   Network,
@@ -32,7 +31,6 @@ import type {
 import type { StoryWorkspaceSection } from '../../app-routes';
 
 import { StoryAgentPanel } from './story-agent-panel';
-import { StoryStageAgentPanel } from './story-stage-agent-panel';
 import { StoryPlotStageAgentPanel } from './story-plot-stage-agent-panel';
 import { StoryFinalizationPanel } from './story-finalization-panel';
 import { CreativeBriefAgentPanel } from './creative-brief-agent-panel';
@@ -58,6 +56,13 @@ import {
   type WorldWorkbenchSection,
 } from './world-workbench-model';
 import { useWorldAgentRun } from './use-world-agent-run';
+import { StorylineAgentPanel } from './storyline-agent-panel';
+import { StorylineWorkbench } from './storyline-workbench';
+import {
+  createStorylineDecisionSelectionInstruction,
+  DEFAULT_STORYLINE_INSTRUCTION,
+} from './storyline-workbench-model';
+import { useStorylineAgentRun } from './use-storyline-agent-run';
 import {
   StoryDiagnosticsCanvas,
   StoryHistoryCanvas,
@@ -167,7 +172,19 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
   const [decisionSection, setDecisionSection] = useState<StoryWorkspaceSection | null>(null);
   const [worldReviewBusy, setWorldReviewBusy] = useState(false);
   const updateWorldAgentWorkspace = useCallback((workspace: StoryStageAgentWorkspace) => {
-    setWorldAgentWorkspace(normalizeWorldAgentWorkspace(workspace));
+    setWorldAgentWorkspace(normalizeStageAgentWorkspace(workspace));
+  }, []);
+  const [storylineAgentWorkspace, setStorylineAgentWorkspace] = useState<StoryStageAgentWorkspace>({
+    activeRun: null,
+    candidateHistory: [],
+    decisions: [],
+    latestCandidate: null,
+    messages: [],
+    stageId: 'storyline',
+  });
+  const [storylineReviewBusy, setStorylineReviewBusy] = useState(false);
+  const updateStorylineAgentWorkspace = useCallback((workspace: StoryStageAgentWorkspace) => {
+    setStorylineAgentWorkspace(normalizeStageAgentWorkspace(workspace));
   }, []);
   const [stage, setStage] = useState<StoryStage>('creative_brief');
   const [workflowBusy, setWorkflowBusy] = useState(false);
@@ -203,6 +220,14 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
   const worldAgentRunning = ['prepared', 'running'].includes(
     worldAgentWorkspace.activeRun?.status ?? '',
   );
+  const storylineAgentRun = useStorylineAgentRun({
+    cloudAllowed: classification?.delivery.privacy !== 'local-only',
+    onWorkspaceChange: updateStorylineAgentWorkspace,
+    projectId,
+  });
+  const storylineAgentRunning = ['prepared', 'running'].includes(
+    storylineAgentWorkspace.activeRun?.status ?? '',
+  );
 
   const load = useCallback(async (): Promise<void> => {
     setPhase('loading');
@@ -222,6 +247,7 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
         nextBriefWorkspace,
         nextStoryWorkspace,
         nextWorldWorkspace,
+        nextStorylineWorkspace,
       ] = await Promise.all([
         window.narrativeOS.narrative.getOverview(projectId),
         window.narrativeOS.narrative.getOntology(projectId),
@@ -230,6 +256,7 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
         window.narrativeOS.narrative.getCreativeBriefAgentWorkspace(projectId),
         window.narrativeOS.narrative.getStoryAgentWorkspace(projectId),
         window.narrativeOS.narrative.getStoryStageAgentWorkspace(projectId, 'world_building'),
+        window.narrativeOS.narrative.getStoryStageAgentWorkspace(projectId, 'storyline'),
       ]);
       setOverview(nextOverview);
       setOntology(nextOntology);
@@ -238,6 +265,7 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
       setBriefAgentWorkspace(nextBriefWorkspace);
       updateStoryAgentWorkspace(nextStoryWorkspace);
       updateWorldAgentWorkspace(nextWorldWorkspace);
+      updateStorylineAgentWorkspace(nextStorylineWorkspace);
       setStage(nextWorkflow.activeStageId);
       if (nextOverview !== null) {
         const baseline = nextOverview.currentStoryBaseline;
@@ -261,7 +289,12 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
     } catch {
       setPhase('error');
     }
-  }, [projectId, updateStoryAgentWorkspace, updateWorldAgentWorkspace]);
+  }, [
+    projectId,
+    updateStoryAgentWorkspace,
+    updateStorylineAgentWorkspace,
+    updateWorldAgentWorkspace,
+  ]);
 
   useEffect(() => {
     void Promise.resolve().then(load);
@@ -286,8 +319,7 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
     [ontology],
   );
   const currentPlot = plotPlan?.currentVersion ?? null;
-  const view =
-    viewSelection.section === section ? viewSelection.view : defaultViewForSection(section);
+  const view = viewSelection.section === section ? viewSelection.view : defaultViewForSection();
   const contentWorldSection = worldSectionForContentSection(section);
   const worldSection =
     decisionSection === section ? 'decisions' : (contentWorldSection ?? 'overview');
@@ -496,6 +528,56 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
     await worldAgentRun.sendInstruction(createWorldDecisionSelectionInstruction(decision, option));
   }
 
+  async function reviewStorylineCandidate(action: 'adopt' | 'reject'): Promise<void> {
+    const candidate = storylineAgentWorkspace.latestCandidate;
+    if (candidate === null || candidate.status !== 'pending') return;
+    setStorylineReviewBusy(true);
+    setWorkflowError(null);
+    try {
+      if (action === 'adopt') {
+        const result = await window.narrativeOS.narrative.adoptStoryStageAgentCandidate({
+          candidateId: candidate.candidateId,
+          idempotencyKey: crypto.randomUUID(),
+          projectId,
+          stageId: 'storyline',
+        });
+        updateStorylineAgentWorkspace(result.workspace);
+        await load();
+      } else {
+        updateStorylineAgentWorkspace(
+          await window.narrativeOS.narrative.rejectStoryStageAgentCandidate({
+            candidateId: candidate.candidateId,
+            idempotencyKey: crypto.randomUUID(),
+            projectId,
+            stageId: 'storyline',
+          }),
+        );
+      }
+    } catch (error) {
+      setWorkflowError(
+        action === 'adopt'
+          ? error instanceof Error
+            ? error.message
+            : '采用失败：故事线候选未通过因果或状态校验。'
+          : '放弃候选失败。',
+      );
+    } finally {
+      setStorylineReviewBusy(false);
+    }
+  }
+
+  async function selectStorylineDecision(decisionId: string, optionId: string): Promise<void> {
+    if (storylineAgentRunning) return;
+    const decision = storylineAgentWorkspace.decisions.find(
+      (item) => item.decisionId === decisionId && item.status === 'pending',
+    );
+    const option = decision?.options.find((item) => item.optionId === optionId);
+    if (decision === undefined || option === undefined) return;
+    await storylineAgentRun.sendInstruction(
+      createStorylineDecisionSelectionInstruction(decision, option),
+    );
+  }
+
   if (phase === 'loading') {
     return (
       <section className="story-workspace story-workspace--state" aria-live="polite">
@@ -530,10 +612,14 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
     events,
     plotPlan,
     storyWorkspace: storyAgentWorkspace,
+    storylineWorkspace: storylineAgentWorkspace,
     workflow,
     worldWorkspace: worldAgentWorkspace,
   });
   const sectionStageIsActive = selectedWorkflowStage?.isActive ?? false;
+  const stageBlockedReason = sectionStageIsActive
+    ? null
+    : `请先完成「${recommendedWorkflowStage?.label ?? '当前创作阶段'}」，再进入「${selectedWorkflowStage?.label ?? '当前内容'}」创作。这里仍可查看已有正式内容。`;
 
   function renderStoryEditor(
     editorStage: StoryStage,
@@ -565,6 +651,11 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
         onWorldGenerate={() =>
           worldAgentRun.sendInstruction(DEFAULT_WORLD_INSTRUCTION).then(() => undefined)
         }
+        onStorylineCandidateReview={reviewStorylineCandidate}
+        onStorylineDecisionSelect={selectStorylineDecision}
+        onStorylineGenerate={() =>
+          storylineAgentRun.sendInstruction(DEFAULT_STORYLINE_INSTRUCTION).then(() => undefined)
+        }
         overview={overview}
         predicateLabels={ontologyPredicateLabels}
         plotPlan={plotPlan}
@@ -574,6 +665,11 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
         storyAgentWorkspace={storyAgentWorkspace}
         storyCoreReviewBusy={storyCoreReviewBusy}
         storyCoreSection={sections?.core ?? storyCoreSection}
+        storylineAgentDecisionBusy={storylineAgentRun.busy || storylineAgentRunning}
+        storylineAgentDecisionError={storylineAgentRun.error}
+        storylineAgentWorkspace={storylineAgentWorkspace}
+        storylineBlockedReason={stageBlockedReason}
+        storylineReviewBusy={storylineReviewBusy}
         worldAgentDecisionBusy={worldAgentRun.busy || worldAgentRunning}
         worldAgentDecisionError={worldAgentRun.error}
         worldAgentWorkspace={worldAgentWorkspace}
@@ -620,7 +716,11 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
                 ? '处理中'
                 : `确认「${selectedWorkflowStage?.label ?? stageLabel(stage)}」`}
             </button>
-          ) : isContentSection(section) && selectedWorkflowStage !== null ? (
+          ) : !sectionStageIsActive &&
+            isContentSection(section) &&
+            selectedWorkflowStage !== null &&
+            (selectedWorkflowStage.readiness === 'ready' ||
+              selectedWorkflowStage.readiness === 'stale') ? (
             <button
               className="secondary-button"
               disabled={workflowBusy}
@@ -757,9 +857,18 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
                 worldWorkspace={worldAgentWorkspace}
               />
             ) : view === 'graph' ? (
-              <StoryGraph entities={entities} events={events} relations={relations} />
+              <StoryGraph
+                entities={entities}
+                events={events}
+                relations={relations}
+                workspace={section === 'storyline' ? storylineAgentWorkspace : null}
+              />
             ) : view === 'timeline' ? (
-              <StoryTimeline events={events} plotPlan={plotPlan} />
+              <StoryTimeline
+                events={events}
+                plotPlan={plotPlan}
+                workspace={section === 'storyline' ? storylineAgentWorkspace : null}
+              />
             ) : view === 'board' ? (
               <StoryBoard plotPlan={plotPlan} />
             ) : (
@@ -775,6 +884,7 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
               briefAgentError={briefAgentRun.error}
               briefAgentSendBusy={briefAgentRun.busy}
               cloudAllowed={classification?.delivery.privacy !== 'local-only'}
+              currentStageLabel={recommendedWorkflowStage?.label ?? null}
               onBriefAgentWorkspaceChange={setBriefAgentWorkspace}
               onBriefAgentSendInstruction={briefAgentRun.sendInstruction}
               onAdopted={load}
@@ -785,8 +895,13 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
               storyAgentError={storyAgentRun.error}
               storyAgentSendBusy={storyAgentRun.busy}
               storyAgentWorkspace={storyAgentWorkspace}
+              storylineAgentError={storylineAgentRun.error}
+              storylineAgentSendBusy={storylineAgentRun.busy}
+              storylineAgentWorkspace={storylineAgentWorkspace}
               onStoryAgentSendInstruction={storyAgentRun.sendInstruction}
               onStoryAgentWorkspaceChange={updateStoryAgentWorkspace}
+              onStorylineAgentSendInstruction={storylineAgentRun.sendInstruction}
+              onStorylineAgentWorkspaceChange={updateStorylineAgentWorkspace}
               onWorldAgentSendInstruction={worldAgentRun.sendInstruction}
               onWorldAgentWorkspaceChange={updateWorldAgentWorkspace}
               worldAgentError={worldAgentRun.error}
@@ -903,6 +1018,9 @@ function StoryEditor({
   onStoryCoreCandidateReview,
   onStoryCoreDecisionSelect,
   onStoryCoreGenerate,
+  onStorylineCandidateReview,
+  onStorylineDecisionSelect,
+  onStorylineGenerate,
   onWorldCandidateReview,
   onWorldDecisionSelect,
   onWorldGenerate,
@@ -915,6 +1033,11 @@ function StoryEditor({
   storyAgentWorkspace,
   storyCoreReviewBusy,
   storyCoreSection,
+  storylineAgentDecisionBusy,
+  storylineAgentDecisionError,
+  storylineAgentWorkspace,
+  storylineBlockedReason,
+  storylineReviewBusy,
   worldState,
   worldAgentDecisionBusy,
   worldAgentDecisionError,
@@ -935,6 +1058,9 @@ function StoryEditor({
   readonly onStoryCoreCandidateReview: (action: 'adopt' | 'reject') => Promise<void>;
   readonly onStoryCoreDecisionSelect: (decisionId: string, optionId: string) => Promise<void>;
   readonly onStoryCoreGenerate: () => Promise<void>;
+  readonly onStorylineCandidateReview: (action: 'adopt' | 'reject') => Promise<void>;
+  readonly onStorylineDecisionSelect: (decisionId: string, optionId: string) => Promise<void>;
+  readonly onStorylineGenerate: () => Promise<void>;
   readonly onWorldCandidateReview: (action: 'adopt' | 'reject') => Promise<void>;
   readonly onWorldDecisionSelect: (decisionId: string, optionId: string) => Promise<void>;
   readonly onWorldGenerate: () => Promise<void>;
@@ -947,6 +1073,11 @@ function StoryEditor({
   readonly storyAgentWorkspace: StoryAgentWorkspace;
   readonly storyCoreReviewBusy: boolean;
   readonly storyCoreSection: StoryCoreSection;
+  readonly storylineAgentDecisionBusy: boolean;
+  readonly storylineAgentDecisionError: string | null;
+  readonly storylineAgentWorkspace: StoryStageAgentWorkspace;
+  readonly storylineBlockedReason: string | null;
+  readonly storylineReviewBusy: boolean;
   readonly worldState: WorldStateSnapshot | null;
   readonly worldAgentDecisionBusy: boolean;
   readonly worldAgentDecisionError: string | null;
@@ -1012,14 +1143,20 @@ function StoryEditor({
     );
   }
   if (stage === 'storyline') {
-    return events.length === 0 ? (
-      <StoryEmpty
-        icon={<GitBranch size={24} />}
-        title="还没有故事事件"
-        text="事件记录发生了什么；时间线负责展示它们何时发生、何时被观众知道。"
+    return (
+      <StorylineWorkbench
+        blockedReason={storylineBlockedReason}
+        decisionBusy={storylineAgentDecisionBusy}
+        decisionError={storylineAgentDecisionError}
+        entities={entities}
+        events={events}
+        onCandidateReview={onStorylineCandidateReview}
+        onDecisionSelect={onStorylineDecisionSelect}
+        onGenerate={onStorylineGenerate}
+        predicateLabels={predicateLabels}
+        reviewBusy={storylineReviewBusy}
+        workspace={storylineAgentWorkspace}
       />
-    ) : (
-      <StoryTimeline events={events} plotPlan={plotPlan} />
     );
   }
   if (stage === 'plot_structure') {
@@ -1085,11 +1222,18 @@ function StoryGraph({
   entities,
   events,
   relations,
+  workspace,
 }: {
   readonly entities: readonly StoryEntityVersion[];
   readonly events: readonly StoryEventVersion[];
   readonly relations: readonly RelationAssertion[];
+  readonly workspace?: StoryStageAgentWorkspace | null;
 }) {
+  const candidate =
+    workspace?.latestCandidate?.status === 'pending' &&
+    workspace.latestCandidate.content.stageId === 'storyline'
+      ? workspace.latestCandidate.content
+      : null;
   const nodes = [
     ...entities.map((entity) => ({
       id: entity.storyEntityId,
@@ -1103,6 +1247,18 @@ function StoryGraph({
       label: event.title,
       type: 'event' as const,
     })),
+    ...(candidate?.events.map((event) => ({
+      id: `candidate:${event.proposedEventKey}`,
+      kind: '候选事件',
+      label: event.title,
+      type: 'candidate' as const,
+    })) ?? []),
+    ...(candidate?.eventRevisions.map((event) => ({
+      id: `candidate:${event.storyEventId}`,
+      kind: '候选修订',
+      label: event.title,
+      type: 'candidate' as const,
+    })) ?? []),
   ];
   const nodePositions = new Map(
     nodes.map((node, index) => [node.id, graphPosition(index, nodes.length)]),
@@ -1135,7 +1291,7 @@ function StoryGraph({
         viewBox="0 0 1000 620"
       >
         {relations.map((relation) => {
-          const subject = nodePositions.get(relation.subject.storyEntityId);
+          const subject = nodePositions.get(storyNodeId(relation.subject));
           const object =
             relation.object.kind === 'entity'
               ? nodePositions.get(relation.object.storyEntityId)
@@ -1151,6 +1307,34 @@ function StoryGraph({
             />
           );
         })}
+        {candidate === null
+          ? null
+          : [...candidate.events, ...candidate.eventRevisions].flatMap((event) => {
+              const targetId =
+                'proposedEventKey' in event
+                  ? `candidate:${event.proposedEventKey}`
+                  : `candidate:${event.storyEventId}`;
+              const target = nodePositions.get(targetId);
+              if (target === undefined) return [];
+              return event.causalPredecessors.flatMap((predecessor, index) => {
+                const sourceId =
+                  predecessor.kind === 'existing'
+                    ? predecessor.storyEventId
+                    : `candidate:${predecessor.proposedEventKey}`;
+                const source = nodePositions.get(sourceId);
+                if (source === undefined) return [];
+                return [
+                  <line
+                    className="is-candidate"
+                    key={`${sourceId}:${targetId}:${index}`}
+                    x1={source.x * 10}
+                    x2={target.x * 10}
+                    y1={source.y * 6.2}
+                    y2={target.y * 6.2}
+                  />,
+                ];
+              });
+            })}
       </svg>
       {nodes.slice(0, 18).map((node, index) => {
         const position = graphPosition(index, nodes.length);
@@ -1183,14 +1367,19 @@ function StoryGraph({
 function StoryTimeline({
   events,
   plotPlan,
+  workspace,
 }: {
   readonly events: readonly StoryEventVersion[];
   readonly plotPlan: PlotPlanSnapshot | null;
+  readonly workspace?: StoryStageAgentWorkspace | null;
 }) {
   const items = [...events].sort(
     (left, right) => left.worldRange.startOrdinal - right.worldRange.startOrdinal,
   );
-  if (items.length === 0)
+  const hasPendingCandidate =
+    workspace?.latestCandidate?.content.stageId === 'storyline' &&
+    workspace.latestCandidate.status === 'pending';
+  if (items.length === 0 && !hasPendingCandidate)
     return (
       <StoryEmpty
         icon={<Clock3 size={24} />}
@@ -1211,6 +1400,28 @@ function StoryTimeline({
             : '可与剧情话语顺序对照'}
         </span>
       </header>
+      {workspace?.latestCandidate?.content.stageId === 'storyline' &&
+      workspace.latestCandidate.status === 'pending'
+        ? [
+            ...workspace.latestCandidate.content.events,
+            ...workspace.latestCandidate.content.eventRevisions,
+          ]
+            .sort((left, right) => left.worldRange.startOrdinal - right.worldRange.startOrdinal)
+            .map((event) => (
+              <article
+                className="is-candidate"
+                key={'proposedEventKey' in event ? event.proposedEventKey : event.storyEventId}
+              >
+                <span>{event.worldRange.startOrdinal}</span>
+                <i />
+                <div>
+                  <small>待采用 · {eventTypeLabels[event.eventType]}</small>
+                  <h3>{event.title}</h3>
+                  <p>{event.outcome}</p>
+                </div>
+              </article>
+            ))
+        : null}
       {items.map((event) => (
         <article key={event.storyEventId}>
           <span>{event.worldRange.startOrdinal}</span>
@@ -1323,6 +1534,7 @@ function StoryValidation({
 }
 
 function StoryAssistantContent({
+  currentStageLabel,
   briefAgentError,
   briefAgentSendBusy,
   briefAgentWorkspace,
@@ -1332,6 +1544,8 @@ function StoryAssistantContent({
   onAdopted,
   onStoryAgentSendInstruction,
   onStoryAgentWorkspaceChange,
+  onStorylineAgentSendInstruction,
+  onStorylineAgentWorkspaceChange,
   onWorldAgentSendInstruction,
   onWorldAgentWorkspaceChange,
   overview,
@@ -1341,10 +1555,14 @@ function StoryAssistantContent({
   storyAgentError,
   storyAgentSendBusy,
   storyAgentWorkspace,
+  storylineAgentError,
+  storylineAgentSendBusy,
+  storylineAgentWorkspace,
   worldAgentError,
   worldAgentSendBusy,
   worldAgentWorkspace,
 }: {
+  readonly currentStageLabel: string | null;
   readonly briefAgentError: string | null;
   readonly briefAgentSendBusy: boolean;
   readonly briefAgentWorkspace: CreativeBriefAgentWorkspace;
@@ -1354,6 +1572,8 @@ function StoryAssistantContent({
   readonly onAdopted: () => Promise<void>;
   readonly onStoryAgentSendInstruction: (instruction: string) => Promise<boolean>;
   readonly onStoryAgentWorkspaceChange: (workspace: StoryAgentWorkspace) => void;
+  readonly onStorylineAgentSendInstruction: (instruction: string) => Promise<boolean>;
+  readonly onStorylineAgentWorkspaceChange: (workspace: StoryStageAgentWorkspace) => void;
   readonly onWorldAgentSendInstruction: (instruction: string) => Promise<boolean>;
   readonly onWorldAgentWorkspaceChange: (workspace: StoryStageAgentWorkspace) => void;
   readonly overview: NarrativeOverview | null;
@@ -1363,6 +1583,9 @@ function StoryAssistantContent({
   readonly storyAgentError: string | null;
   readonly storyAgentSendBusy: boolean;
   readonly storyAgentWorkspace: StoryAgentWorkspace;
+  readonly storylineAgentError: string | null;
+  readonly storylineAgentSendBusy: boolean;
+  readonly storylineAgentWorkspace: StoryStageAgentWorkspace;
   readonly worldAgentError: string | null;
   readonly worldAgentSendBusy: boolean;
   readonly worldAgentWorkspace: StoryStageAgentWorkspace;
@@ -1400,13 +1623,18 @@ function StoryAssistantContent({
     );
   }
   if (stage?.stageId === 'storyline') {
+    const disabledReason = stage.isActive
+      ? null
+      : `请先完成「${currentStageLabel ?? '当前创作阶段'}」，再进入故事线创作。当前故事线为只读。`;
     return (
-      <StoryStageAgentPanel
-        cloudAllowed={cloudAllowed}
-        key={stage.stageId}
-        onAdopted={onAdopted}
+      <StorylineAgentPanel
+        disabledReason={disabledReason}
+        error={storylineAgentError}
+        onSendInstruction={onStorylineAgentSendInstruction}
+        onWorkspaceChange={onStorylineAgentWorkspaceChange}
         projectId={projectId}
-        stageId={stage.stageId}
+        sendBusy={storylineAgentSendBusy}
+        workspace={storylineAgentWorkspace}
       />
     );
   }
@@ -1494,7 +1722,7 @@ function normalizeStoryAgentWorkspace(workspace: StoryAgentWorkspace): StoryAgen
   };
 }
 
-function normalizeWorldAgentWorkspace(
+function normalizeStageAgentWorkspace(
   workspace: StoryStageAgentWorkspace,
 ): StoryStageAgentWorkspace {
   return {
@@ -1556,12 +1784,14 @@ function StorySubsectionSwitcher({
   );
 }
 
-type RelationAssertion = Extract<StoryAssertion, { predicateKind: 'relation' }> & {
-  readonly subject: { readonly kind: 'entity'; readonly storyEntityId: string };
-};
+type RelationAssertion = Extract<StoryAssertion, { predicateKind: 'relation' }>;
 
 function isRelationAssertion(assertion: StoryAssertion): assertion is RelationAssertion {
-  return assertion.predicateKind === 'relation' && assertion.subject.kind === 'entity';
+  return assertion.predicateKind === 'relation';
+}
+
+function storyNodeId(node: StoryAssertion['subject']): string {
+  return node.kind === 'entity' ? node.storyEntityId : node.storyEventId;
 }
 
 function nodeLabel(
@@ -1577,6 +1807,7 @@ function nodeLabel(
 
 function relationLabel(id: string): string {
   const labels: Readonly<Record<string, string>> = {
+    'nos.rel.causes': '直接导致',
     'nos.rel.located_at': '位于',
     'nos.rel.member_of': '隶属于',
     'nos.rel.possesses': '持有',
@@ -1621,14 +1852,14 @@ function availableViews(section: StoryWorkspaceSection): readonly StoryView[] {
   if (section === 'characters' || section === 'world' || section === 'relations') {
     return ['editor', 'graph'];
   }
-  if (section === 'storyline') return ['timeline', 'graph'];
+  if (section === 'storyline') return ['editor', 'timeline', 'graph'];
   if (section === 'plot') return ['editor', 'timeline', 'board'];
   if (section === 'scenes') return ['editor', 'board'];
   return [];
 }
 
-function defaultViewForSection(section: StoryWorkspaceSection): StoryView {
-  return section === 'storyline' ? 'timeline' : 'editor';
+function defaultViewForSection(): StoryView {
+  return 'editor';
 }
 
 function isContentSection(section: StoryWorkspaceSection): boolean {

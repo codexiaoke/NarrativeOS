@@ -124,3 +124,105 @@ export function worldProposalOntologyIssues(
 
   return issues;
 }
+
+export function storylineProposalOntologyIssues(
+  proposal: StoryStageAgentProposal,
+  ontology: NarrativeOntologySnapshot,
+  worldState: WorldStateSnapshot,
+): readonly string[] {
+  if (proposal.stageId !== 'storyline') return [];
+  if (ontology.state !== 'ready') return ['故事线本体尚未就绪。'];
+  const entityTypes = new Map(
+    worldState.entities.map((entity) => [entity.storyEntityId, entity.entityTypeId]),
+  );
+  const events = new Map(worldState.events.map((event) => [event.storyEventId, event]));
+  const assertions = new Map(
+    worldState.assertions.map((assertion) => [assertion.assertionId, assertion]),
+  );
+  const fields = new Map(
+    ontology.release.fields.map((definition) => [definition.fieldId, definition]),
+  );
+  const relations = new Map(
+    ontology.release.relations.map((definition) => [definition.relationId, definition]),
+  );
+  const typeParents = new Map(
+    ontology.release.types.map((definition) => [definition.typeId, definition.baseTypeId]),
+  );
+  const isAllowed = (actual: string, allowed: readonly string[]): boolean => {
+    let current: string | null | undefined = actual;
+    while (current !== null && current !== undefined) {
+      if (allowed.includes(current)) return true;
+      current = typeParents.get(current);
+    }
+    return false;
+  };
+  const issues: string[] = [];
+  for (const [eventIndex, event] of [...proposal.events, ...proposal.eventRevisions].entries()) {
+    if (
+      event.location !== null &&
+      entityTypes.get(event.location.storyEntityId) !== 'nos.core.location'
+    ) {
+      issues.push(`第 ${eventIndex + 1} 个事件引用了不存在或非地点的发生地。`);
+    }
+    for (const participant of event.participants) {
+      if (!entityTypes.has(participant.storyEntityId)) {
+        issues.push(`第 ${eventIndex + 1} 个事件引用了不存在的参与实体。`);
+      }
+    }
+    for (const predecessor of event.causalPredecessors) {
+      if (predecessor.kind === 'existing' && !events.has(predecessor.storyEventId)) {
+        issues.push(`第 ${eventIndex + 1} 个事件引用了不存在的直接前因。`);
+      }
+    }
+    for (const [deltaIndex, delta] of event.stateDeltas.entries()) {
+      if (delta.kind === 'end_fact') {
+        if (!assertions.has(delta.assertionId)) {
+          issues.push(
+            `第 ${eventIndex + 1} 个事件的第 ${deltaIndex + 1} 个变化终止了不存在的事实。`,
+          );
+        }
+        continue;
+      }
+      const subjectType = entityTypes.get(delta.subject.storyEntityId);
+      if (subjectType === undefined) {
+        issues.push(`第 ${eventIndex + 1} 个事件的第 ${deltaIndex + 1} 个变化引用了不存在的主体。`);
+        continue;
+      }
+      if (delta.supersedesAssertionId !== null && !assertions.has(delta.supersedesAssertionId)) {
+        issues.push(`第 ${eventIndex + 1} 个事件的第 ${deltaIndex + 1} 个变化替代了不存在的事实。`);
+      }
+      if (delta.predicateKind === 'field') {
+        const field = fields.get(delta.predicateDefinitionId);
+        if (field === undefined) {
+          issues.push(`第 ${eventIndex + 1} 个事件使用了未发布字段。`);
+        } else if (
+          !isAllowed(subjectType, [field.ownerTypeId]) ||
+          field.valueKind !== delta.value.kind
+        ) {
+          issues.push(`第 ${eventIndex + 1} 个事件的字段主体或值类型不正确。`);
+        }
+        continue;
+      }
+      const relation = relations.get(delta.predicateDefinitionId);
+      const objectType = entityTypes.get(delta.object.storyEntityId);
+      if (relation === undefined) {
+        issues.push(`第 ${eventIndex + 1} 个事件使用了未发布关系。`);
+      } else if (
+        objectType === undefined ||
+        !isAllowed(subjectType, relation.domainTypeIds) ||
+        !isAllowed(objectType, relation.rangeTypeIds)
+      ) {
+        issues.push(`第 ${eventIndex + 1} 个事件的关系主体或客体类型不正确。`);
+      }
+    }
+  }
+  proposal.eventRevisions.forEach((revision, index) => {
+    const current = events.get(revision.storyEventId);
+    if (current === undefined) {
+      issues.push(`第 ${index + 1} 个事件修订引用了不存在的正式事件。`);
+    } else if (current.storyEventVersionId !== revision.expectedStoryEventVersionId) {
+      issues.push(`第 ${index + 1} 个事件修订基于过期版本。`);
+    }
+  });
+  return issues;
+}

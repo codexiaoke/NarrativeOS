@@ -6,7 +6,7 @@
 
 当前 Protocol v18 的 Structured Script 已实现 ActionBlock、连续发声单元 DialogueLine、DialogueInteraction 与 ScriptPerformanceBeat。DialogueLine 保存 continuation 和受控 presentation intent，旧 `isVoiceOver` 只作为严格兼容投影；Action、Dialogue 与 PerformanceBeat 共享 Beat 内 element order。普通轮流接话仍只由顺序表达，只有 overlap、same-start、interruption 和 chorus 等非默认关系才创建 Interaction。DialogueFlowSnapshot 是从明确 ScriptRelease 锁定版本确定性重建的只读投影，没有独立写入口或 current。
 
-当前 Protocol v30 的各阶段 Agent 共用隔离的 Pi Agent Core 执行边界。Kernel 按 P0–P6 编译并保存不可变 Prompt 与 ContextSnapshot；Creative Setting Author 锁定 Delivery 摘要、Source/Target Canon、当前 Target 分类、发布词汇、有界历史 Q&A、近期完整候选、创作决策和当前候选的 Research Dossier。用户以自然语言提出首次创作或后续增加、修改、删除要求，Agent 每轮通过单一 Proposal Tool 提交新的完整作品设定快照、分析、待调研问题、类型化创作决策和分类候选。每项创作决策包含 2–4 个互斥方案、方案影响、一个 AI 推荐项及理由；待补信息继续作为独立澄清问题。用户在中间工作区直接选择方案时，系统把选择转换为新的 RevisionDirective 并调用同一 Agent Run，生成新完整 Candidate；不会原地改写旧候选、自动采用正式设定或写 Story Bible。Candidate 完成后，Kernel 自动把调研问题持久化为耐久任务；隔离 Agent Host 只访问固定 Bing Web 搜索 Endpoint，以确定性关键词压缩、语言 market 和最低相关性门槛过滤同名/主题偏移结果，然后保存真实公共 HTTPS 来源、摘录、语言、抓取时间和内容哈希。失败有界重试，最终失败、空结果和隐私阻断进入 `needs_attention` 并反馈到对话流；来源仅作为 P5 不可信证据进入后续 Run，不自动改写 Candidate、Story Bible 或 Story Graph。Story Architect 消费已确认 Creative Setting、Target 分类、可用调研证据、当前正式 StoryDesign、旧候选和有界对话，每轮提交完整 `StoryCoreDocument` 以及默认可选的高影响决策；故事核心工作台采用同样的自然语言修订、选择后重生成和显式采用机制。其他阶段继续锁定所需 StoryBaseline、Ontology、Branch、RealityFrame、Story Graph 和 PlotPlan 摘要。故事工作台在每次新 Run 启动前解析 Workspace 全局默认文本模型，本机 loopback OpenAI-compatible Provider 与受项目隐私策略约束的固定 DeepSeek Provider 都只能提交当前阶段的结构化候选；已启动 Run 保存实际 Provider 快照，不受后续全局设置变更影响。模型结果经 Kernel 再校验后仍不是正式事实；只有用户显式采用才调用拥有模块的正式 Command。
+当前 Protocol v31 的各阶段 Agent 共用隔离的 Pi Agent Core 执行边界。Kernel 按 P0–P6 编译并保存不可变 Prompt 与 ContextSnapshot；Creative Setting Author 锁定 Delivery 摘要、Source/Target Canon、当前 Target 分类、发布词汇、有界历史 Q&A、近期完整候选、创作决策和当前候选的 Research Dossier。用户以自然语言提出首次创作或后续增加、修改、删除要求，Agent 每轮通过单一 Proposal Tool 提交新的完整作品设定快照、分析、待调研问题、类型化创作决策和分类候选。每项创作决策包含 2–4 个互斥方案、方案影响、一个 AI 推荐项及理由；待补信息继续作为独立澄清问题。用户在中间工作区直接选择方案时，系统把选择转换为新的 RevisionDirective 并调用同一 Agent Run，生成新完整 Candidate；不会原地改写旧候选、自动采用正式设定或写 Story Bible。Candidate 完成后，Kernel 自动把调研问题持久化为耐久任务；隔离 Agent Host 只访问固定 Bing Web 搜索 Endpoint，以确定性关键词压缩、语言 market 和最低相关性门槛过滤同名/主题偏移结果，然后保存真实公共 HTTPS 来源、摘录、语言、抓取时间和内容哈希。失败有界重试，最终失败、空结果和隐私阻断进入 `needs_attention` 并反馈到对话流；来源仅作为 P5 不可信证据进入后续 Run，不自动改写 Candidate、Story Bible 或 Story Graph。Story Architect 消费已确认 Creative Setting、Target 分类、可用调研证据、当前正式 StoryDesign、旧候选和有界对话，每轮提交完整 `StoryCoreDocument` 以及默认可选的高影响决策；故事核心工作台采用同样的自然语言修订、选择后重生成和显式采用机制。其他阶段继续锁定所需 StoryBaseline、Ontology、Branch、RealityFrame、Story Graph 和 PlotPlan 摘要。故事工作台在每次新 Run 启动前解析 Workspace 全局默认文本模型，本机 loopback OpenAI-compatible Provider 与受项目隐私策略约束的固定 DeepSeek Provider 都只能提交当前阶段的结构化候选；已启动 Run 保存实际 Provider 快照，不受后续全局设置变更影响。模型结果经 Kernel 再校验后仍不是正式事实；只有用户显式采用才调用拥有模块的正式 Command。
 
 Desktop Renderer 把上述八阶段 Workflow 作为 Kernel 状态与门禁保留，但不再把它直接暴露为故事模块主导航。故事工作台使用稳定内容目录与 URL section 组织故事总览、作品设定、故事核心、人物、世界、关系与规则、故事线、剧情结构、场景、待确认、诊断与影响及版本历史；中间画布组合正式投影和对应候选，右侧 AI 对话保持同一位置并映射到现有阶段能力。切换内容仅改变 Renderer 导航，不调用 Activate、Complete、Adopt，也不创建第二套 Story 状态；集中页只读汇总 Candidate、Decision、Workflow Finding 和已有版本血缘。
 
@@ -173,8 +173,8 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 
 - 八阶段 `StoryDevelopmentWorkflowRun`、显式 StageCompletion、输出引用/指纹、审计和 Outbox；门禁从 Narrative 正式资产重建，Agent 运行与采用都不会自动完成阶段；
 - world/storyline 专用 ContextSnapshot、CompiledPrompt、Run、Attempt 和 Candidate；Context 固定 Target Canon、StoryBaseline、Ontology Release、正式 World State 与当前 Plot；
-- World Proposal 提交批量 Ontology-typed Entity/Assertion，Storyline Proposal 提交有参与者、地点和双时间的 Event；Agent Host 只得到当前阶段的单一 Proposal Tool；
-- Storyline Adoption Saga 为每个 `recordStoryEvent` 步骤预存独立幂等键，支持重启后的安全重放；World Candidate 则把实体新建/修订、事实新增/终止作为一个原子 ChangeSet，在单一事务形成一个 StoryBaseline，任一校验失败整体回滚；Candidate 拒绝、取消、失败和采用历史全部保留。
+- World Proposal 提交批量 Ontology-typed Entity/Assertion；Storyline Proposal 提交事件新建/不可变修订、目标/触发/行动/转折/结果、参与者、地点、双时间、显式直接因果和类型化 `assert_fact` / `end_fact` StateDelta；Agent Host 只得到当前阶段的单一 Proposal Tool；
+- World 与 Storyline Candidate 都作为原子 ChangeSet 在单一事务形成一个 StoryBaseline。Storyline 采用同时保存 Event Version、`nos.rel.causes`、`event_effect` Assertion 与 Event-StateDelta 关联；任一版本、本体、时间或因果校验失败整体回滚。Candidate 拒绝、取消、失败和采用历史全部保留。
 - Plot/Scene 专用 Run、Context、Prompt、Candidate、Review、Audit 与 Outbox；Proposal 必须提交完整严格 `PlotPlanDraft`，采用复用正式 Plot publish Command；
 - PlotPlanVersion 同时保存结构与场景内容指纹。Scene Planner 只能细化 Scene/Beat，采用时再次校验结构指纹，scene-only 发布不会使已确认的 `plot_structure` 阶段过期。
 - `narrative_story_validation_report_versions` 保存针对明确 Target Canon、Ontology Release、StoryBaseline 与 PlotPlanVersion 的不可变确定性报告；Story Graph 硬冲突、Plot 合法性以及 Scene/Beat 覆盖共同决定 `blocked/passing`，Finding 不会自动修复正式事实；
@@ -191,6 +191,8 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 
 迁移 `0034_project_world_workbench` 为 World/Storyline Stage Agent Run 追加可空原始指令，并新增按 Project、Stage 与 Run 绑定的有界 Message。World Workspace 在不建立第二份 World Bible 的前提下返回连续对话、完整候选历史和从带选项 Proposal 确定性重建的创作决策；用户选择方案会生成新的 Candidate，只有显式采用才改变正式 Story Graph。
 
+迁移 `0036_project_causal_storyline_changesets` 为 StoryEventVersion 增加目标、触发、行动、转折与结果，保存逐 Event Version 的 Evidence 和 StateDelta 关联，并新增 Storyline ChangeSet 幂等回执、Audit 与 Outbox。旧 Event 以空叙事细节、空 Delta 和从正式 `causes` Assertion 重建的直接前因兼容读取。故事线工作台默认在中间画布审阅正式/候选事件链、Diff、决策、问题、因果与状态变化；时间线和知识图谱提供同一事实的正式/候选投影，右侧为连续自然语言 Q/A。
+
 迁移 `0035_project_character_world_dossiers` 为 `story_entity_versions` 追加可空、受 Contract 校验的 `narrative_profile_json`，旧实体保持 `null`；新增 World ChangeSet 幂等回执、Audit 与 Outbox。World Proposal 可使用稳定 StoryEntity ID 与 expected StoryEntityVersion ID 修订已有档案，并通过 `assertionEnds`/`supersedesAssertionId` 显式替换事实。工作台以正式 Story Graph 为底，只叠加 pending Candidate 的新建、修订和 Diff；adopted/rejected Candidate 不再覆盖正式投影。`world_building` 硬门禁要求每个正式人物都有完整人物核心与文字形象档案，地点、关系和世界规则作为软缺口报告。
 
 ## 4. 公开操作
@@ -202,7 +204,7 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `narrative.registerTargetRealization` Command：仅允许原创项目登记目标 screenplay/prose 实现。
 - `narrative.setClassification` Command：按 CanonScope 确认不可变 Narrative 分类版本，使用幂等与乐观并发；
 - `narrative.createStoryEntity` Command：按受控 Type 创建稳定实体与第一个不可变版本；
-- `narrative.recordStoryEvent` Command：记录参与者、地点、Branch/RealityFrame 和 world/discourse range；
+- `narrative.recordStoryEvent` Command：保留为单事件兼容命令；Storyline Agent 采用使用内部原子 Storyline ChangeSet，一次创建/修订多事件及其 Delta 和直接因果；
 - `narrative.assertStoryFact` Command：确认关系或类型化标量 Assertion，并绑定 Evidence；
 - `narrative.endStoryAssertion` Command：在新基线中结束时态 Assertion，历史基线不变；
 - `narrative.getWorldStateAt` Query：读取明确基线和世界序位的实体、事件、Assertion、冲突集与逆关系视图；
@@ -232,7 +234,7 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `narrative.adopt/rejectCreativeBriefAgentCandidate`：显式采用或拒绝目标分类候选；采用创建正式 Target Narrative Classification Version，拒绝不改变正式分类；
 - `narrative.getStoryDevelopmentWorkflow` Query、`activateStoryDevelopmentStage` 与 `completeStoryDevelopmentStage` Command：读取真实阶段/门禁/过期状态，并分别显式激活和确认阶段；
 - `narrative.start/get/cancelStoryStageAgentRun`：只在当前 `world_building` 或 `storyline` 节点执行和读取专用 Agent；World Workspace 额外返回有界消息、候选历史和可重建决策，普通开放问题不会伪装成无选项决策；
-- `narrative.adopt/rejectStoryStageAgentCandidate`：显式评审批量人物世界或故事线候选；采用通过既有 Story Graph Command 形成新 StoryBaseline，但不自动完成 Workflow Stage；
+- `narrative.adopt/rejectStoryStageAgentCandidate`：显式评审批量人物世界或故事线候选；采用通过有界原子 ChangeSet 形成单一新 StoryBaseline，但不自动完成 Workflow Stage；
 - `narrative.start/get/cancelStoryPlotStageAgentRun`：只在当前 `plot_structure` 或 `scene_planning` 节点运行锁定上下文的 Plot/Scene Agent；
 - `narrative.adopt/rejectStoryPlotStageAgentCandidate`：显式评审完整 PlotPlan 候选；采用走既有 Plot Aggregate，场景候选必须保持结构语义且不会自动完成 Workflow Stage；
 - `narrative.runStoryValidation` Command：只在当前 `validation` 阶段针对正式当前输入发布确定性 ValidationReportVersion；硬 Finding 产生 blocked 报告，软 Finding 保留给用户在显式阶段确认时判断；

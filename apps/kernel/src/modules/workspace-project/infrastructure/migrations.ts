@@ -34,6 +34,7 @@ import { CREATIVE_BRIEF_RESEARCH_MIGRATION_SQL } from './creative-brief-research
 import { STORY_CORE_WORKBENCH_MIGRATION_SQL } from './story-core-workbench-migration';
 import { WORLD_WORKBENCH_MIGRATION_SQL } from './world-workbench-migration';
 import { CHARACTER_WORLD_DOSSIER_MIGRATION_SQL } from './character-world-dossier-migration';
+import { CAUSAL_STORYLINE_MIGRATION_SQL } from './causal-storyline-migration';
 
 interface SqlMigration {
   readonly id: string;
@@ -1296,6 +1297,10 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0035_project_character_world_dossiers',
     sql: CHARACTER_WORLD_DOSSIER_MIGRATION_SQL,
   },
+  {
+    id: '0036_project_causal_storyline_changesets',
+    sql: CAUSAL_STORYLINE_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -1344,6 +1349,7 @@ export const PROJECT_CREATIVE_BRIEF_RESEARCH_MIGRATION_ID = '0032_project_creati
 export const PROJECT_STORY_CORE_WORKBENCH_MIGRATION_ID = '0033_project_story_core_workbench';
 export const PROJECT_WORLD_WORKBENCH_MIGRATION_ID = '0034_project_world_workbench';
 export const PROJECT_CHARACTER_WORLD_DOSSIER_MIGRATION_ID = '0035_project_character_world_dossiers';
+export const PROJECT_CAUSAL_STORYLINE_MIGRATION_ID = '0036_project_causal_storyline_changesets';
 
 export function migrateWorkspaceDatabase(database: Database.Database): void {
   applyMigrations(database, WORKSPACE_MIGRATIONS);

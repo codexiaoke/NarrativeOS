@@ -23,13 +23,11 @@ interface DecisionProjectionState {
   readonly status: 'pending' | 'resolved';
 }
 
-export function projectWorldDecisions(
+export function projectStoryStageDecisions(
   history: readonly StoryStageAgentCandidateHistoryEntry[],
 ): readonly CreativeDecision[] {
   const chronological = [...history]
-    .filter(
-      ({ candidate }) => candidate.stageId === 'world_building' && candidate.status !== 'rejected',
-    )
+    .filter(({ candidate }) => candidate.status !== 'rejected')
     .sort((left, right) => left.revision - right.revision);
   const decisions = new Map<string, DecisionProjectionState>();
   for (const entry of chronological) {
@@ -84,7 +82,7 @@ function candidateProposals(
 ): readonly CreativeDecisionProposal[] {
   return entry.candidate.content.stageId === 'world_building'
     ? (entry.candidate.content.decisionProposals ?? [])
-    : [];
+    : (entry.candidate.content.decisionProposals ?? []);
 }
 
 function findSelectedQuestion(
@@ -93,10 +91,7 @@ function findSelectedQuestion(
 ): string | null {
   if (instruction === null) return null;
   for (const [question, decision] of decisions) {
-    if (
-      decision.status === 'pending' &&
-      instruction.includes(`我选择人物与世界决策“${question}”中的方案“`)
-    ) {
+    if (decision.status === 'pending' && instruction.includes(`决策“${question}”中的方案“`)) {
       return question;
     }
   }

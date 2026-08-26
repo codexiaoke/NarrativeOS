@@ -234,9 +234,31 @@ export const storyEntityVersionSchema = z
   })
   .strict();
 
+export const storyEventStateDeltaSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      assertionId: z.uuid(),
+      deltaId: z.uuid(),
+      kind: z.literal('assert_fact'),
+      ordinal: z.number().int().min(0),
+    })
+    .strict(),
+  z
+    .object({
+      assertionId: z.uuid(),
+      deltaId: z.uuid(),
+      endWorldOrdinal: worldOrdinalSchema,
+      kind: z.literal('end_fact'),
+      ordinal: z.number().int().min(0),
+    })
+    .strict(),
+]);
+
 export const storyEventVersionSchema = z
   .object({
+    action: z.string().trim().min(1).max(2_000).nullable().default(null),
     branchId: z.uuid(),
+    causalPredecessorEventIds: z.array(z.uuid()).max(30).default([]),
     canonScopeId: z.uuid(),
     createdAt: z.iso.datetime(),
     createdBy: z.literal('user'),
@@ -244,6 +266,8 @@ export const storyEventVersionSchema = z
     eventType: storyEventTypeSchema,
     evidence: z.array(storyEvidenceSchema).min(1).max(20),
     locationEntityId: z.uuid().nullable(),
+    objective: z.string().trim().min(1).max(1_000).nullable().default(null),
+    outcome: z.string().trim().min(1).max(2_000).nullable().default(null),
     participants: z
       .array(z.object({ role: storyEventRoleSchema, storyEntityId: z.uuid() }).strict())
       .max(100),
@@ -251,11 +275,23 @@ export const storyEventVersionSchema = z
     reviewStatus: storyReviewStatusSchema,
     storyEventId: z.uuid(),
     storyEventVersionId: z.uuid(),
+    stateDeltas: z.array(storyEventStateDeltaSchema).max(60).default([]),
     title: z.string().trim().min(1).max(160),
+    trigger: z.string().trim().min(1).max(1_000).nullable().default(null),
+    turn: z.string().trim().min(1).max(1_000).nullable().default(null),
     version: z.number().int().min(1),
     worldRange: narrativeTimeRangeSchema,
   })
-  .strict();
+  .strict()
+  .superRefine((event, context) => {
+    const predecessorIds = new Set(event.causalPredecessorEventIds);
+    if (predecessorIds.size !== event.causalPredecessorEventIds.length) {
+      context.addIssue({ code: 'custom', message: 'Causal predecessors must be unique.' });
+    }
+    if (predecessorIds.has(event.storyEventId)) {
+      context.addIssue({ code: 'custom', message: 'An event cannot cause itself.' });
+    }
+  });
 
 const assertionBaseShape = {
   assertionId: z.uuid(),
@@ -529,6 +565,7 @@ export type StoryEntityNarrativeProfile = z.infer<typeof storyEntityNarrativePro
 export type StoryEntityVersion = z.infer<typeof storyEntityVersionSchema>;
 export type StoryEvidenceInput = z.infer<typeof storyEvidenceInputSchema>;
 export type StoryEventVersion = z.infer<typeof storyEventVersionSchema>;
+export type StoryEventStateDelta = z.infer<typeof storyEventStateDeltaSchema>;
 export type StoryAssertion = z.infer<typeof storyAssertionSchema>;
 export type StoryGraphBaseline = z.infer<typeof storyGraphBaselineSchema>;
 export type StoryInverseRelationView = z.infer<typeof storyInverseRelationViewSchema>;

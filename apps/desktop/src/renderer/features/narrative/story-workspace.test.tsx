@@ -138,7 +138,9 @@ const entities: readonly StoryEntityVersion[] = [
 
 const events: readonly StoryEventVersion[] = [
   {
+    action: null,
     branchId: id(6),
+    causalPredecessorEventIds: [],
     canonScopeId: id(5),
     createdAt,
     createdBy: 'user',
@@ -146,12 +148,17 @@ const events: readonly StoryEventVersion[] = [
     eventType: 'discovery',
     evidence: [{ evidenceId: id(13), kind: 'author_decision', note: '用户确认。' }],
     locationEntityId: locationId,
+    objective: null,
+    outcome: null,
     participants: [{ role: 'actor', storyEntityId: characterId }],
     realityFrameId: id(7),
     reviewStatus: 'accepted',
     storyEventId: eventId,
     storyEventVersionId: id(14),
+    stateDeltas: [],
     title: '林舟在灯塔找到旧航海日志',
+    trigger: null,
+    turn: null,
     version: 1,
     worldRange: { endOrdinal: 5, startOrdinal: 4 },
   },
@@ -1030,6 +1037,178 @@ describe('StoryWorkspace', () => {
     fireEvent.click(screen.getByRole('button', { name: /采用为正式人物与世界/u }));
     await waitFor(() => expect(bridge.adoptStoryStageAgentCandidate).toHaveBeenCalledOnce());
     expect(bridge.completeStoryWorkflowStage).not.toHaveBeenCalled();
+  });
+
+  it('reviews a causal storyline candidate in the canvas and keeps continuous AI chat', async () => {
+    vi.stubGlobal('crypto', { randomUUID: () => id(94) });
+    const bridge = installBridge(overview);
+    bridge.getStoryWorkflow.mockResolvedValue(storyWorkflow(true, 'storyline'));
+    const candidateWorkspace = {
+      activeRun: null,
+      candidateHistory: [],
+      decisions: [
+        {
+          allowCustom: true,
+          context: '该选择会改变后半段因果链。',
+          decisionId: `decision:${'b'.repeat(64)}`,
+          introducedCandidateId: id(70),
+          introducedRevision: 1,
+          kind: 'choice' as const,
+          options: [
+            {
+              description: '主角公开日志。',
+              impact: '冲突转向公开追捕。',
+              label: '公开真相',
+              optionId: 'reveal_truth',
+            },
+            {
+              description: '主角暂时隐藏日志。',
+              impact: '冲突转向同伴信任。',
+              label: '隐藏真相',
+              optionId: 'hide_truth',
+            },
+          ],
+          question: '主角是否立即公开航海日志？',
+          recommendationReason: '公开会更快推动外部冲突。',
+          recommendedOptionId: 'reveal_truth',
+          resolution: null,
+          resolvedCandidateId: null,
+          resolvedRevision: null,
+          status: 'pending' as const,
+        },
+      ],
+      latestCandidate: {
+        candidateId: id(70),
+        content: {
+          decisionProposals: [],
+          eventRevisions: [],
+          events: [
+            {
+              action: '林舟打开日志并辨认失踪航线。',
+              causalPredecessors: [{ kind: 'existing' as const, storyEventId: eventId }],
+              discourseRange: { endOrdinal: 11, startOrdinal: 10 },
+              eventType: 'revelation' as const,
+              evidenceNote: '用户要求继续调查日志。',
+              location: { storyEntityId: locationId },
+              objective: '确认日志记录的失踪航线。',
+              outcome: '林舟确认风暴与旧失踪案存在直接联系。',
+              participants: [{ role: 'actor' as const, storyEntityId: characterId }],
+              proposedEventKey: 'decode_log',
+              stateDeltas: [],
+              title: '林舟读懂旧航海日志',
+              trigger: '林舟在灯塔找到旧航海日志。',
+              turn: '日志上出现林舟自己的旧签名。',
+              worldRange: { endOrdinal: 7, startOrdinal: 6 },
+            },
+          ],
+          openQuestions: [],
+          rationale: '让已有发现直接推动身份真相。',
+          stageId: 'storyline' as const,
+          summary: '日志揭示身份线索',
+        },
+        createdAt,
+        runId: id(71),
+        stageId: 'storyline' as const,
+        status: 'pending' as const,
+      },
+      messages: [
+        {
+          candidateId: null,
+          content: '让主角继续调查日志。',
+          createdAt,
+          messageId: id(72),
+          role: 'user' as const,
+          runId: id(71),
+          stageId: 'storyline' as const,
+        },
+        {
+          candidateId: id(70),
+          content: '我已经形成一组可审阅的故事线变更。',
+          createdAt,
+          messageId: id(73),
+          role: 'assistant' as const,
+          runId: id(71),
+          stageId: 'storyline' as const,
+        },
+      ],
+      stageId: 'storyline' as const,
+    };
+    bridge.getStoryStageAgentWorkspace.mockImplementation(async (_projectId, stageId) =>
+      stageId === 'storyline'
+        ? candidateWorkspace
+        : {
+            activeRun: null,
+            candidateHistory: [],
+            decisions: [],
+            latestCandidate: null,
+            messages: [],
+            stageId,
+          },
+    );
+    bridge.startStoryStageAgentRun.mockResolvedValue(candidateWorkspace);
+    bridge.adoptStoryStageAgentCandidate.mockResolvedValue({
+      changedRecordIds: [id(74)],
+      finalStoryBaselineId: id(75),
+      workspace: candidateWorkspace,
+    });
+
+    renderStoryWorkspace('storyline');
+
+    expect(await screen.findByText('日志揭示身份线索')).toBeTruthy();
+    expect(screen.getByText('确认日志记录的失踪航线。')).toBeTruthy();
+    expect(screen.getAllByText(/林舟在灯塔找到旧航海日志/u).length).toBeGreaterThan(0);
+    expect(screen.getByLabelText('给故事线 AI 发送消息')).toBeTruthy();
+    expect(screen.getByText('我已经形成一组可审阅的故事线变更。')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /公开真相/u }));
+    await waitFor(() => expect(bridge.startStoryStageAgentRun).toHaveBeenCalledOnce());
+    expect(bridge.startStoryStageAgentRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        instruction: expect.stringContaining(
+          '我选择故事线决策“主角是否立即公开航海日志？”中的方案“公开真相”',
+        ),
+        stageId: 'storyline',
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: '采用整批变更' }));
+    await waitFor(() => expect(bridge.adoptStoryStageAgentCandidate).toHaveBeenCalledOnce());
+    expect(bridge.completeStoryWorkflowStage).not.toHaveBeenCalled();
+  });
+
+  it('keeps an inactive storyline read-only and explains the workflow gate', async () => {
+    const bridge = installBridge(overview);
+    const worldWorkflow = storyWorkflow(true, 'world_building');
+    bridge.getStoryWorkflow.mockResolvedValue({
+      ...worldWorkflow,
+      stages: worldWorkflow.stages.map((stage) => ({
+        ...stage,
+        readiness:
+          stage.stageId === 'creative_brief' || stage.stageId === 'story_core'
+            ? ('complete' as const)
+            : stage.stageId === 'world_building'
+              ? ('ready' as const)
+              : ('blocked' as const),
+      })),
+    });
+    bridge.getWorldState.mockResolvedValue({ ...worldState, events: [] });
+    bridge.getStoryStageAgentWorkspace.mockImplementation(async (_projectId, stageId) => ({
+      activeRun: null,
+      candidateHistory: [],
+      decisions: [],
+      latestCandidate: null,
+      messages: [],
+      stageId,
+    }));
+
+    renderStoryWorkspace('storyline');
+
+    expect(await screen.findByText('故事线尚未进入创作阶段')).toBeTruthy();
+    expect(screen.getAllByText(/请先完成「人物与世界」/u).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: '生成第一版故事线' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '在此继续创作' })).toBeNull();
+    expect((screen.getByLabelText('给故事线 AI 发送消息') as HTMLTextAreaElement).disabled).toBe(
+      true,
+    );
+    expect(bridge.startStoryStageAgentRun).not.toHaveBeenCalled();
   });
 
   it('runs and adopts a plot-structure candidate without completing the workflow stage', async () => {
