@@ -1,0 +1,148 @@
+import { screenplayAgentProposalSchema } from '@narrativeos/contracts';
+import { describe, expect, it } from 'vitest';
+
+import { normalizeScreenplayProposalStructure } from './screenplay-grounding-validator';
+import {
+  compileScreenplayModelOutput,
+  screenplayModelOutputSchema,
+} from './screenplay-model-output';
+
+describe('normalizeScreenplayProposalStructure', () => {
+  it('deterministically normalizes model-authored structural order without changing story refs', () => {
+    const sceneId = '10000000-0000-4000-8000-000000000001';
+    const sceneContractId = '10000000-0000-4000-8000-000000000002';
+    const beatId = '10000000-0000-4000-8000-000000000003';
+    const actionId = '10000000-0000-4000-8000-000000000004';
+    const lineId = '10000000-0000-4000-8000-000000000005';
+    const characterId = '10000000-0000-4000-8000-000000000006';
+    const proposal = screenplayAgentProposalSchema.parse({
+      coverage: { nextScope: null, sceneContractIds: [sceneContractId], status: 'complete' },
+      rationale: '把模型序号整理成领域序号。',
+      script: {
+        actionBlocks: [
+          {
+            order: 9,
+            referencedStoryEventIds: [],
+            scriptActionBlockId: actionId,
+            scriptBeatId: beatId,
+            text: '他推开门。',
+          },
+        ],
+        dialogueInteractions: [],
+        dialogueLines: [
+          {
+            communicatedPropositionIds: [],
+            continuationOfDialogueLineId: null,
+            deliveryIntent: '压低声音',
+            dialogueLineId: lineId,
+            emotionalIntent: '警觉',
+            isVoiceOver: false,
+            language: 'zh-CN',
+            order: 4,
+            referencedStoryEventIds: [],
+            scriptBeatId: beatId,
+            speakerCharacterId: characterId,
+            speechPresentationIntent: 'unspecified',
+            targetDurationMilliseconds: null,
+            text: '有人来过。',
+          },
+        ],
+        language: 'zh-CN',
+        performanceBeats: [],
+        scenes: [
+          {
+            entryText: '',
+            exitText: '',
+            heading: '内景 门厅 夜',
+            order: 7,
+            productionNotes: '',
+            sceneContractId,
+            scriptSceneId: sceneId,
+            summary: '人物进入门厅。',
+          },
+        ],
+        scriptBeats: [
+          {
+            beatContractId: '10000000-0000-4000-8000-000000000007',
+            order: 3,
+            realizationSummary: '发现异常。',
+            scriptBeatId: beatId,
+            scriptSceneId: sceneId,
+          },
+        ],
+        title: '测试剧本',
+      },
+      summary: '第一场候选',
+    });
+
+    const normalized = normalizeScreenplayProposalStructure(proposal);
+
+    expect(normalized.script.scenes[0]?.order).toBe(0);
+    expect(normalized.script.scriptBeats[0]?.order).toBe(0);
+    expect(normalized.script.dialogueLines[0]).toMatchObject({
+      order: 0,
+      speakerCharacterId: characterId,
+    });
+    expect(normalized.script.actionBlocks[0]?.order).toBe(1);
+  });
+
+  it('compiles a model-friendly nested scene into a strict Structured Script candidate', () => {
+    const sceneContractId = '20000000-0000-4000-8000-000000000001';
+    const beatContractId = '20000000-0000-4000-8000-000000000002';
+    const characterId = '20000000-0000-4000-8000-000000000003';
+    const result = compileScreenplayModelOutput(
+      screenplayModelOutputSchema.parse({
+        interactions: [],
+        language: 'zh-CN',
+        nextScope: '继续实现下一场。',
+        rationale: '只使用锁定人物与剧情契约。',
+        scenes: [
+          {
+            beats: [
+              {
+                beatContractId,
+                elements: [
+                  { kind: 'action', referencedStoryEventIds: [], text: '他停在门口。' },
+                  {
+                    communicatedPropositionIds: [],
+                    continuationOfLineKey: null,
+                    deliveryIntent: '低声',
+                    emotionalIntent: '警觉',
+                    kind: 'dialogue',
+                    language: 'zh-CN',
+                    lineKey: 'line_1',
+                    referencedStoryEventIds: [],
+                    speakerCharacterId: characterId,
+                    speechPresentationIntent: 'on_screen',
+                    targetDurationMilliseconds: null,
+                    text: '别开灯。',
+                  },
+                ],
+                realizationSummary: '人物察觉异常。',
+              },
+            ],
+            entryText: '',
+            exitText: '',
+            heading: '内景 门厅 夜',
+            productionNotes: '',
+            sceneContractId,
+            summary: '人物谨慎进入。',
+          },
+        ],
+        status: 'in_progress',
+        summary: '第一场剧本候选',
+        title: '测试剧本',
+      }),
+    );
+
+    expect(result.coverage.sceneContractIds).toEqual([sceneContractId]);
+    expect(result.script.scenes[0]).toMatchObject({ order: 0, sceneContractId });
+    expect(result.script.scriptBeats[0]).toMatchObject({ beatContractId, order: 0 });
+    expect(result.script.actionBlocks[0]?.order).toBe(0);
+    expect(result.script.dialogueLines[0]).toMatchObject({
+      isVoiceOver: false,
+      order: 1,
+      speakerCharacterId: characterId,
+    });
+  });
+});

@@ -22,6 +22,7 @@ import { StoryStageAgentService } from './stage-agent/story-stage-agent-service'
 import { StoryPlotStageAgentService } from './plot-stage-agent/story-plot-stage-agent-service';
 import { StoryWorkflowService } from './workflow/story-workflow-service';
 import { StoryFinalizationService } from './finalization/story-finalization-service';
+import { ScreenplayAgentService } from './screenplay-agent/screenplay-agent-service';
 import { CreativeBriefAgentService } from './creative-brief-agent/creative-brief-agent-service';
 import { CreativeBriefResearchService } from './creative-brief-research/creative-brief-research-service';
 import type { ResearchRuntimePort } from '../../platform/research-runtime/research-runtime-port';
@@ -189,6 +190,26 @@ export function createStoryFinalizationService(options: {
   return new StoryFinalizationService(options);
 }
 
+export function createScreenplayAgentService(options: {
+  readonly finalization: StoryFinalizationService;
+  readonly logger: Logger;
+  readonly narrative: NarrativeService;
+  readonly plots: NarrativePlotService;
+  readonly projectPolicy: {
+    openProject(projectId: string): Promise<{
+      readonly deliveryClassification: {
+        readonly privacy: 'cloud-allowed' | 'hybrid' | 'local-only';
+      };
+    }>;
+  };
+  readonly projectScopes: ProjectScopeResolver;
+  readonly runtime: AgentRuntimePort;
+  readonly scripts: StructuredScriptService;
+  readonly worldState: TemporalNarrativeGraphService;
+}): ScreenplayAgentService {
+  return new ScreenplayAgentService(options);
+}
+
 export type {
   NarrativeClassificationSnapshotData,
   NarrativeService,
@@ -203,5 +224,6 @@ export type { StoryStageAgentService } from './stage-agent/story-stage-agent-ser
 export type { StoryPlotStageAgentService } from './plot-stage-agent/story-plot-stage-agent-service';
 export type { StoryWorkflowService } from './workflow/story-workflow-service';
 export type { StoryFinalizationService } from './finalization/story-finalization-service';
+export type { ScreenplayAgentService } from './screenplay-agent/screenplay-agent-service';
 export type { CreativeBriefAgentService } from './creative-brief-agent/creative-brief-agent-service';
 export type { CreativeBriefResearchService } from './creative-brief-research/creative-brief-research-service';

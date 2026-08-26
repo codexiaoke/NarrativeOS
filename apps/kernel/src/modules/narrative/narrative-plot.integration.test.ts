@@ -20,7 +20,10 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createKernelService, type KernelService } from '../../kernel-service';
-import { dropPlotContractSchema } from '../../test-support/legacy-project-schema';
+import {
+  dropPlotContractSchema,
+  dropScreenplayAgentSchema,
+} from '../../test-support/legacy-project-schema';
 
 const cleanupPaths: string[] = [];
 const logger = { error: () => undefined, info: () => undefined, warn: () => undefined };
@@ -342,6 +345,7 @@ describe('Narrative Plot Plan persistence', () => {
     await service.close();
     const database = new Database(projectDatabasePath(workspaceRoot, projectId));
     try {
+      dropScreenplayAgentSchema(database);
       dropPlotContractSchema(database);
     } finally {
       database.close();

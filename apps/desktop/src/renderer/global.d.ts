@@ -70,6 +70,12 @@ import type {
   StoryValidationReportVersion,
   ScriptHandoffVersion,
   StoryFinalizationWorkspace,
+  NarrativeStartScreenplayAgentRunRequest,
+  NarrativeCancelScreenplayAgentRunRequest,
+  NarrativeAdoptScreenplayAgentCandidateRequest,
+  NarrativeRejectScreenplayAgentCandidateRequest,
+  ScreenplayAgentAdoptionResult,
+  ScreenplayAgentWorkspace,
   ProjectCreateRequest,
   ProjectGetDeliveryBriefsRequest,
   ProjectPublishDeliveryBriefRequest,
@@ -342,6 +348,19 @@ declare global {
         rejectStoryPlotStageAgentCandidate(
           input: NarrativeRejectStoryPlotStageAgentCandidateRequest['payload'],
         ): Promise<StoryPlotStageAgentWorkspace>;
+        startScreenplayAgentRun(
+          input: NarrativeStartScreenplayAgentRunRequest['payload'],
+        ): Promise<ScreenplayAgentWorkspace>;
+        getScreenplayAgentWorkspace(projectId: string): Promise<ScreenplayAgentWorkspace>;
+        cancelScreenplayAgentRun(
+          input: NarrativeCancelScreenplayAgentRunRequest['payload'],
+        ): Promise<ScreenplayAgentWorkspace>;
+        adoptScreenplayAgentCandidate(
+          input: NarrativeAdoptScreenplayAgentCandidateRequest['payload'],
+        ): Promise<ScreenplayAgentAdoptionResult>;
+        rejectScreenplayAgentCandidate(
+          input: NarrativeRejectScreenplayAgentCandidateRequest['payload'],
+        ): Promise<ScreenplayAgentWorkspace>;
         runStoryValidation(
           input: NarrativeRunStoryValidationRequest['payload'],
         ): Promise<StoryValidationReportVersion>;

@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createDirectingKnowledgeLibraryService } from '../../library';
 import { createWorkspaceProjectService } from '../../workspace-project';
 import {
+  dropScreenplayAgentSchema,
   dropShotContractsSchema,
   dropStoryboardPanelsSchema,
   dropStoryboardReleaseSchema,
@@ -257,6 +258,7 @@ describe('Production Shot contracts', () => {
     const database = new Database(fixture.databasePath);
     try {
       database.pragma('foreign_keys = OFF');
+      dropScreenplayAgentSchema(database);
       dropShotContractsSchema(database);
     } finally {
       database.close();
@@ -534,6 +536,7 @@ describe('Production Storyboard Panel and Timing', () => {
     const database = new Database(fixture.databasePath);
     try {
       database.pragma('foreign_keys = OFF');
+      dropScreenplayAgentSchema(database);
       dropStoryboardPanelsSchema(database);
     } finally {
       database.close();
@@ -867,6 +870,7 @@ describe('Production Storyboard Continuity, Animatic and Release', () => {
     const database = new Database(fixture.databasePath);
     try {
       database.pragma('foreign_keys = OFF');
+      dropScreenplayAgentSchema(database);
       dropStoryboardReleaseSchema(database);
     } finally {
       database.close();

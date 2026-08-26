@@ -255,6 +255,7 @@ export function AppLayout({
                 />
               ) : visibleView === 'script' && currentProject !== undefined ? (
                 <ScreenplayWorkspace
+                  cloudAllowed={currentProject.deliveryClassification.privacy !== 'local-only'}
                   key={currentProject.projectId}
                   projectId={currentProject.projectId}
                 />

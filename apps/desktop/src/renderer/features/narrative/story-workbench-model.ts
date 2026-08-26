@@ -84,7 +84,9 @@ export function staleStoryCandidateMessage(
   if (readiness?.state !== 'stale') return null;
   return {
     base_classification_changed: '目标故事分类已经变化，这份候选仅保留在历史中，请重新生成。',
+    base_handoff_changed: '剧本交接已经变化，这份候选仅保留在历史中，请重新生成。',
     base_plot_changed: '正式剧情计划已经变化，这份候选仅保留在历史中，请重新生成。',
+    base_script_changed: '正式剧本已经变化，这份候选仅保留在历史中，请重新生成。',
     base_story_changed: '正式故事基线已经变化，这份候选仅保留在历史中，请重新生成。',
     target_canon_changed: '目标正典已经变化，这份候选仅保留在历史中，请重新生成。',
   }[readiness.reason];

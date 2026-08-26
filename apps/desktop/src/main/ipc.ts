@@ -107,6 +107,12 @@ import {
   createNarrativeGetStoryFinalizationWorkspaceRequest,
   createNarrativeCreateScriptHandoffRequest,
   createStoryFinalizationErrorResponse,
+  createNarrativeStartScreenplayAgentRunRequest,
+  createNarrativeGetScreenplayAgentWorkspaceRequest,
+  createNarrativeCancelScreenplayAgentRunRequest,
+  createNarrativeAdoptScreenplayAgentCandidateRequest,
+  createNarrativeRejectScreenplayAgentCandidateRequest,
+  createScreenplayAgentErrorResponse,
   NARRATIVE_ASSERT_STORY_FACT_CHANNEL,
   NARRATIVE_ASSERT_STORY_FACT_OPERATION,
   NARRATIVE_CREATE_PROPOSITION_CHANNEL,
@@ -213,6 +219,16 @@ import {
   NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_OPERATION,
   NARRATIVE_CREATE_SCRIPT_HANDOFF_CHANNEL,
   NARRATIVE_CREATE_SCRIPT_HANDOFF_OPERATION,
+  NARRATIVE_START_SCREENPLAY_AGENT_RUN_CHANNEL,
+  NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION,
+  NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_CHANNEL,
+  NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
+  NARRATIVE_CANCEL_SCREENPLAY_AGENT_RUN_CHANNEL,
+  NARRATIVE_CANCEL_SCREENPLAY_AGENT_RUN_OPERATION,
+  NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_CHANNEL,
+  NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_OPERATION,
+  NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_CHANNEL,
+  NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION,
   PROJECT_CREATE_CHANNEL,
   PROJECT_CREATE_OPERATION,
   PROJECT_GET_DELIVERY_BRIEFS_CHANNEL,
@@ -516,6 +532,16 @@ import {
   narrativeGetStoryFinalizationWorkspaceResponseSchema,
   narrativeCreateScriptHandoffRequestSchema,
   narrativeCreateScriptHandoffResponseSchema,
+  narrativeStartScreenplayAgentRunRequestSchema,
+  narrativeStartScreenplayAgentRunResponseSchema,
+  narrativeGetScreenplayAgentWorkspaceRequestSchema,
+  narrativeGetScreenplayAgentWorkspaceResponseSchema,
+  narrativeCancelScreenplayAgentRunRequestSchema,
+  narrativeCancelScreenplayAgentRunResponseSchema,
+  narrativeAdoptScreenplayAgentCandidateRequestSchema,
+  narrativeAdoptScreenplayAgentCandidateResponseSchema,
+  narrativeRejectScreenplayAgentCandidateRequestSchema,
+  narrativeRejectScreenplayAgentCandidateResponseSchema,
   narrativeRejectStoryAgentCandidateResponseSchema,
   systemHealthResponseSchema,
   type ProjectCreateResponse,
@@ -553,6 +579,7 @@ import {
   type CreativeBriefAgentResponse,
   type StoryStageAgentResponse,
   type StoryPlotStageAgentResponse,
+  type ScreenplayAgentResponse,
   type StoryFinalizationResponse,
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
@@ -1755,6 +1782,71 @@ export function registerDesktopIpc(
     requestSchema: narrativeRejectStoryPlotStageAgentCandidateRequestSchema,
     responseSchema: narrativeRejectStoryPlotStageAgentCandidateResponseSchema,
   });
+  registerScreenplayAgentHandler({
+    channel: NARRATIVE_START_SCREENPLAY_AGENT_RUN_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeStartScreenplayAgentRunRequest(
+        requestId,
+        narrativeStartScreenplayAgentRunRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION,
+    requestSchema: narrativeStartScreenplayAgentRunRequestSchema,
+    responseSchema: narrativeStartScreenplayAgentRunResponseSchema,
+  });
+  registerScreenplayAgentHandler({
+    channel: NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeGetScreenplayAgentWorkspaceRequest(
+        requestId,
+        narrativeGetScreenplayAgentWorkspaceRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
+    requestSchema: narrativeGetScreenplayAgentWorkspaceRequestSchema,
+    responseSchema: narrativeGetScreenplayAgentWorkspaceResponseSchema,
+  });
+  registerScreenplayAgentHandler({
+    channel: NARRATIVE_CANCEL_SCREENPLAY_AGENT_RUN_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeCancelScreenplayAgentRunRequest(
+        requestId,
+        narrativeCancelScreenplayAgentRunRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_CANCEL_SCREENPLAY_AGENT_RUN_OPERATION,
+    requestSchema: narrativeCancelScreenplayAgentRunRequestSchema,
+    responseSchema: narrativeCancelScreenplayAgentRunResponseSchema,
+  });
+  registerScreenplayAgentHandler({
+    channel: NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeAdoptScreenplayAgentCandidateRequest(
+        requestId,
+        narrativeAdoptScreenplayAgentCandidateRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_OPERATION,
+    requestSchema: narrativeAdoptScreenplayAgentCandidateRequestSchema,
+    responseSchema: narrativeAdoptScreenplayAgentCandidateResponseSchema,
+  });
+  registerScreenplayAgentHandler({
+    channel: NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeRejectScreenplayAgentCandidateRequest(
+        requestId,
+        narrativeRejectScreenplayAgentCandidateRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION,
+    requestSchema: narrativeRejectScreenplayAgentCandidateRequestSchema,
+    responseSchema: narrativeRejectScreenplayAgentCandidateResponseSchema,
+  });
   registerStoryFinalizationHandler({
     channel: NARRATIVE_RUN_STORY_VALIDATION_CHANNEL,
     createRequest: (requestId, payload) =>
@@ -2079,6 +2171,11 @@ export function registerDesktopIpc(
     ipcMain.removeHandler(NARRATIVE_ADOPT_STORY_STAGE_AGENT_CANDIDATE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_REJECT_STORY_STAGE_AGENT_CANDIDATE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_START_STORY_PLOT_STAGE_AGENT_RUN_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_START_SCREENPLAY_AGENT_RUN_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_CANCEL_SCREENPLAY_AGENT_RUN_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_GET_STORY_PLOT_STAGE_AGENT_WORKSPACE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_CANCEL_STORY_PLOT_STAGE_AGENT_RUN_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_ADOPT_STORY_PLOT_STAGE_AGENT_CANDIDATE_CHANNEL);
@@ -2849,6 +2946,60 @@ function registerStoryPlotStageAgentHandler(options: {
         const protocolError = mapProtocolError(error, requestId);
         logKernelFailure(options.logger, options.operation, protocolError, requestId);
         return createStoryPlotStageAgentErrorResponse(options.operation, requestId, protocolError);
+      }
+    },
+  );
+}
+
+function registerScreenplayAgentHandler(options: {
+  readonly channel: string;
+  readonly createRequest: (
+    requestId: string,
+    payload: unknown,
+  ) => Parameters<KernelClient['request']>[0];
+  readonly kernelClient: KernelClient;
+  readonly logger: Logger;
+  readonly operation:
+    | typeof NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION
+    | typeof NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION
+    | typeof NARRATIVE_CANCEL_SCREENPLAY_AGENT_RUN_OPERATION
+    | typeof NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_OPERATION
+    | typeof NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION;
+  readonly requestSchema:
+    | typeof narrativeStartScreenplayAgentRunRequestSchema
+    | typeof narrativeGetScreenplayAgentWorkspaceRequestSchema
+    | typeof narrativeCancelScreenplayAgentRunRequestSchema
+    | typeof narrativeAdoptScreenplayAgentCandidateRequestSchema
+    | typeof narrativeRejectScreenplayAgentCandidateRequestSchema;
+  readonly responseSchema:
+    | typeof narrativeStartScreenplayAgentRunResponseSchema
+    | typeof narrativeGetScreenplayAgentWorkspaceResponseSchema
+    | typeof narrativeCancelScreenplayAgentRunResponseSchema
+    | typeof narrativeAdoptScreenplayAgentCandidateResponseSchema
+    | typeof narrativeRejectScreenplayAgentCandidateResponseSchema;
+}): void {
+  ipcMain.handle(
+    options.channel,
+    async (_event, payload: unknown): Promise<ScreenplayAgentResponse> => {
+      const requestId = randomUUID();
+      const parsedPayload = options.requestSchema.shape.payload.safeParse(payload);
+      if (!parsedPayload.success) {
+        return createScreenplayAgentErrorResponse(
+          options.operation,
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await options.kernelClient.request(
+          options.createRequest(requestId, parsedPayload.data),
+          { timeoutMilliseconds: 30_000 },
+        );
+        return options.responseSchema.parse(response) as ScreenplayAgentResponse;
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(options.logger, options.operation, protocolError, requestId);
+        return createScreenplayAgentErrorResponse(options.operation, requestId, protocolError);
       }
     },
   );

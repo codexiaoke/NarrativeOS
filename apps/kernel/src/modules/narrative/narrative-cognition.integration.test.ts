@@ -19,7 +19,10 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createKernelService, type KernelService } from '../../kernel-service';
-import { dropEpistemicDisclosureSchema } from '../../test-support/legacy-project-schema';
+import {
+  dropEpistemicDisclosureSchema,
+  dropScreenplayAgentSchema,
+} from '../../test-support/legacy-project-schema';
 
 const cleanupPaths: string[] = [];
 const logger = { error: () => undefined, info: () => undefined, warn: () => undefined };
@@ -569,6 +572,7 @@ describe('Narrative cognition persistence', () => {
 
     const database = new Database(projectDatabasePath(workspaceRoot, projectId));
     try {
+      dropScreenplayAgentSchema(database);
       dropEpistemicDisclosureSchema(database);
     } finally {
       database.close();

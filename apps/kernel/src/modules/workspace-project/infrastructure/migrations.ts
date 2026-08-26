@@ -36,6 +36,7 @@ import { WORLD_WORKBENCH_MIGRATION_SQL } from './world-workbench-migration';
 import { CHARACTER_WORLD_DOSSIER_MIGRATION_SQL } from './character-world-dossier-migration';
 import { CAUSAL_STORYLINE_MIGRATION_SQL } from './causal-storyline-migration';
 import { PLOT_STAGE_CONVERSATION_MIGRATION_SQL } from './plot-stage-conversation-migration';
+import { SCREENPLAY_AGENT_MIGRATION_SQL } from './screenplay-agent-migration';
 
 interface SqlMigration {
   readonly id: string;
@@ -1305,6 +1306,10 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
   {
     id: '0037_project_plot_stage_conversation',
     sql: PLOT_STAGE_CONVERSATION_MIGRATION_SQL,
+  },
+  {
+    id: '0038_project_screenplay_agent',
+    sql: SCREENPLAY_AGENT_MIGRATION_SQL,
   },
 ];
 

@@ -1,34 +1,26 @@
-import {
-  Bot,
-  CircleAlert,
-  FileClock,
-  FilePenLine,
-  RefreshCcw,
-  Search,
-  Sparkles,
-} from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CircleAlert, FilePenLine, RefreshCcw, Search, Send, Square } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
 import type {
   StoryFinalizationWorkspace,
+  ScreenplayAgentWorkspace,
   StructuredScriptAnalysis,
   StructuredScriptCollection,
   StructuredScriptVersion,
 } from '@narrativeos/contracts';
 
+import {
+  resolveGlobalTextModel,
+  storyAgentRunFailureMessage,
+  useGlobalTextModel,
+} from './global-text-model';
+
 interface ScreenplayWorkspaceProps {
+  readonly cloudAllowed?: boolean;
   readonly projectId: string;
 }
 
-type AssistantTab = 'ai' | 'context' | 'diagnostics' | 'versions';
 type LoadPhase = 'error' | 'loading' | 'ready';
-
-const assistantTabs: readonly { readonly id: AssistantTab; readonly label: string }[] = [
-  { id: 'ai', label: 'AI 助手' },
-  { id: 'diagnostics', label: '诊断' },
-  { id: 'context', label: '场景资料' },
-  { id: 'versions', label: '版本' },
-];
 
 const performanceLabels = {
   breath: '呼吸',
@@ -39,16 +31,20 @@ const performanceLabels = {
   silence: '静默',
 } as const;
 
-export function ScreenplayWorkspace({ projectId }: ScreenplayWorkspaceProps) {
+export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: ScreenplayWorkspaceProps) {
   const [phase, setPhase] = useState<LoadPhase>('loading');
   const [collection, setCollection] = useState<StructuredScriptCollection | null>(null);
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null);
   const [sceneSearch, setSceneSearch] = useState('');
   const [speakerNames, setSpeakerNames] = useState<ReadonlyMap<string, string>>(new Map());
-  const [assistantTab, setAssistantTab] = useState<AssistantTab>('ai');
   const [analysis, setAnalysis] = useState<StructuredScriptAnalysis | null>(null);
   const [analysisPhase, setAnalysisPhase] = useState<'error' | 'idle' | 'working'>('idle');
   const [finalization, setFinalization] = useState<StoryFinalizationWorkspace | null>(null);
+  const [agentWorkspace, setAgentWorkspace] = useState<ScreenplayAgentWorkspace | null>(null);
+  const [agentInput, setAgentInput] = useState('');
+  const [agentError, setAgentError] = useState<string | null>(null);
+  const [agentBusy, setAgentBusy] = useState(false);
+  const { configuration, loadError: modelLoadError } = useGlobalTextModel();
 
   const load = useCallback(async (): Promise<void> => {
     setPhase('loading');
@@ -56,6 +52,7 @@ export function ScreenplayWorkspace({ projectId }: ScreenplayWorkspaceProps) {
     setAnalysisPhase('idle');
     setSpeakerNames(new Map());
     setFinalization(null);
+    setAgentWorkspace(null);
 
     try {
       const overview = await window.narrativeOS.narrative.getOverview(projectId);
@@ -66,9 +63,12 @@ export function ScreenplayWorkspace({ projectId }: ScreenplayWorkspaceProps) {
         return;
       }
 
-      const nextFinalization =
-        await window.narrativeOS.narrative.getStoryFinalizationWorkspace(projectId);
+      const [nextFinalization, nextAgentWorkspace] = await Promise.all([
+        window.narrativeOS.narrative.getStoryFinalizationWorkspace(projectId),
+        window.narrativeOS.narrative.getScreenplayAgentWorkspace(projectId),
+      ]);
       setFinalization(nextFinalization);
+      setAgentWorkspace(nextAgentWorkspace);
 
       const nextCollection = await window.narrativeOS.narrative.getStructuredScript({
         narrativeRealizationId: null,
@@ -117,6 +117,18 @@ export function ScreenplayWorkspace({ projectId }: ScreenplayWorkspaceProps) {
     void Promise.resolve().then(load);
   }, [load]);
 
+  useEffect(() => {
+    const run = agentWorkspace?.activeRun;
+    if (run?.status !== 'prepared' && run?.status !== 'running') return;
+    const timer = window.setInterval(() => {
+      void window.narrativeOS.narrative
+        .getScreenplayAgentWorkspace(projectId)
+        .then(setAgentWorkspace)
+        .catch(() => setAgentError('无法刷新 AI 运行状态，请稍后重试。'));
+    }, 800);
+    return () => window.clearInterval(timer);
+  }, [agentWorkspace?.activeRun, projectId]);
+
   const script = collection?.items[0] ?? null;
   const scenes = useMemo(
     () =>
@@ -137,7 +149,6 @@ export function ScreenplayWorkspace({ projectId }: ScreenplayWorkspaceProps) {
 
   async function runDiagnostics(): Promise<void> {
     if (script === null) return;
-    setAssistantTab('diagnostics');
     setAnalysisPhase('working');
     try {
       setAnalysis(
@@ -149,6 +160,72 @@ export function ScreenplayWorkspace({ projectId }: ScreenplayWorkspaceProps) {
       setAnalysisPhase('idle');
     } catch {
       setAnalysisPhase('error');
+    }
+  }
+
+  async function sendToAgent(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    const instruction = agentInput.trim();
+    if (instruction.length === 0 || agentBusy) return;
+    const resolution = resolveGlobalTextModel(configuration, cloudAllowed);
+    if (!resolution.ok) {
+      setAgentError(resolution.message);
+      return;
+    }
+    setAgentBusy(true);
+    setAgentError(null);
+    try {
+      setAgentWorkspace(
+        await window.narrativeOS.narrative.startScreenplayAgentRun({
+          idempotencyKey: crypto.randomUUID(),
+          instruction,
+          projectId,
+          provider: resolution.provider,
+        }),
+      );
+      setAgentInput('');
+    } catch (error) {
+      setAgentError(storyAgentRunFailureMessage(error, configuration?.settings));
+    } finally {
+      setAgentBusy(false);
+    }
+  }
+
+  async function stopAgent(): Promise<void> {
+    const run = agentWorkspace?.activeRun;
+    if (run === null || run === undefined) return;
+    setAgentWorkspace(
+      await window.narrativeOS.narrative.cancelScreenplayAgentRun({ projectId, runId: run.runId }),
+    );
+  }
+
+  async function reviewCandidate(operation: 'adopt' | 'reject'): Promise<void> {
+    const candidate = agentWorkspace?.latestCandidate;
+    if (candidate === null || candidate === undefined) return;
+    setAgentBusy(true);
+    setAgentError(null);
+    try {
+      if (operation === 'adopt') {
+        const result = await window.narrativeOS.narrative.adoptScreenplayAgentCandidate({
+          candidateId: candidate.candidateId,
+          idempotencyKey: crypto.randomUUID(),
+          projectId,
+        });
+        setAgentWorkspace(result.workspace);
+        await load();
+      } else {
+        setAgentWorkspace(
+          await window.narrativeOS.narrative.rejectScreenplayAgentCandidate({
+            candidateId: candidate.candidateId,
+            idempotencyKey: crypto.randomUUID(),
+            projectId,
+          }),
+        );
+      }
+    } catch (error) {
+      setAgentError(storyAgentRunFailureMessage(error, configuration?.settings));
+    } finally {
+      setAgentBusy(false);
     }
   }
 
@@ -188,14 +265,6 @@ export function ScreenplayWorkspace({ projectId }: ScreenplayWorkspaceProps) {
             type="button"
           >
             {analysisPhase === 'working' ? '诊断中' : '诊断'}
-          </button>
-          <button
-            className="secondary-button"
-            disabled={script === null}
-            onClick={() => setAssistantTab('versions')}
-            type="button"
-          >
-            历史版本
           </button>
           <button
             className="primary-button"
@@ -263,6 +332,11 @@ export function ScreenplayWorkspace({ projectId }: ScreenplayWorkspaceProps) {
         </aside>
 
         <main className="screenplay-canvas" aria-label="剧本编辑画布">
+          {analysis?.diagnostics.map((finding) => (
+            <p className="screenplay-diagnostic-banner" key={`${finding.code}:${finding.ownerId}`}>
+              {finding.message}
+            </p>
+          ))}
           {phase === 'error' ? (
             <div className="screenplay-empty" role="alert">
               <CircleAlert aria-hidden="true" size={28} />
@@ -273,6 +347,14 @@ export function ScreenplayWorkspace({ projectId }: ScreenplayWorkspaceProps) {
                 重新加载
               </button>
             </div>
+          ) : agentWorkspace?.latestCandidate?.status === 'pending' ? (
+            <ScreenplayCandidatePreview
+              actionable={agentWorkspace.reviewReadiness.state === 'actionable'}
+              busy={agentBusy}
+              onAdopt={() => void reviewCandidate('adopt')}
+              onReject={() => void reviewCandidate('reject')}
+              workspace={agentWorkspace}
+            />
           ) : script === null || selectedScene === null ? (
             <div className="screenplay-empty">
               <FilePenLine aria-hidden="true" size={28} />
@@ -306,35 +388,17 @@ export function ScreenplayWorkspace({ projectId }: ScreenplayWorkspaceProps) {
           )}
         </main>
 
-        <aside className="screenplay-assistant" aria-label="剧本创作辅助">
-          <div className="screenplay-assistant__tabs" role="tablist" aria-label="创作辅助面板">
-            {assistantTabs.map((tab) => (
-              <button
-                aria-selected={assistantTab === tab.id}
-                key={tab.id}
-                onClick={() => setAssistantTab(tab.id)}
-                role="tab"
-                type="button"
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-          <div className="screenplay-assistant__content">
-            {assistantTab === 'ai' ? <AiAssistantState finalization={finalization} /> : null}
-            {assistantTab === 'diagnostics' ? (
-              <DiagnosticsState
-                analysis={analysis}
-                analysisPhase={analysisPhase}
-                canAnalyze={script !== null}
-                onAnalyze={() => void runDiagnostics()}
-              />
-            ) : null}
-            {assistantTab === 'context' ? (
-              <SceneContext scene={selectedScene} script={script} />
-            ) : null}
-            {assistantTab === 'versions' ? <VersionState collection={collection} /> : null}
-          </div>
+        <aside className="screenplay-assistant" aria-label="剧本 AI 对话">
+          <ScreenplayConversation
+            busy={agentBusy}
+            error={agentError ?? modelLoadError}
+            finalization={finalization}
+            input={agentInput}
+            onInputChange={setAgentInput}
+            onStop={() => void stopAgent()}
+            onSubmit={(event) => void sendToAgent(event)}
+            workspace={agentWorkspace}
+          />
         </aside>
       </div>
 
@@ -350,183 +414,149 @@ export function ScreenplayWorkspace({ projectId }: ScreenplayWorkspaceProps) {
   );
 }
 
-function AiAssistantState({
+function ScreenplayConversation({
+  busy,
+  error,
   finalization,
+  input,
+  onInputChange,
+  onStop,
+  onSubmit,
+  workspace,
 }: {
+  readonly busy: boolean;
+  readonly error: string | null;
   readonly finalization: StoryFinalizationWorkspace | null;
+  readonly input: string;
+  readonly onInputChange: (value: string) => void;
+  readonly onStop: () => void;
+  readonly onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  readonly workspace: ScreenplayAgentWorkspace | null;
 }) {
-  if (finalization?.handoffIsCurrent !== true || finalization.currentHandoff === null) {
-    return (
-      <div className="screenplay-assistant-state">
-        <span className="screenplay-assistant-state__icon">
-          <Bot aria-hidden="true" size={20} />
-        </span>
-        <strong>等待明确的 Script Handoff</strong>
-        <p>请先在故事工作台完成验证锁定和剧本交接；剧本 Agent 不会自行读取未锁定的“当前故事”。</p>
-      </div>
-    );
-  }
+  const run = workspace?.activeRun;
+  const running = run?.status === 'prepared' || run?.status === 'running';
+  const handoffReady =
+    finalization?.handoffIsCurrent === true && finalization.currentHandoff !== null;
+  const persistedFailure =
+    run?.status === 'failed' || run?.status === 'interrupted'
+      ? screenplayRunFailureMessage(run.errorCode)
+      : null;
   return (
-    <div className="screenplay-assistant-state">
-      <span className="screenplay-assistant-state__icon">
-        <Bot aria-hidden="true" size={20} />
-      </span>
-      <strong>Script Handoff v{finalization.currentHandoff.version} 已锁定</strong>
-      <p>
-        剧本 Agent 将只读取该交接绑定的 StoryBaseline、PlotPlan 和验证报告；当前尚未接入生成执行。
-      </p>
-      <div className="screenplay-ai-actions" aria-label="规划中的 AI 能力">
-        {['续写当前场景', '优化选中对白', '检查人物认知', '压缩场景时长'].map((label) => (
-          <button disabled key={label} type="button">
-            <Sparkles aria-hidden="true" size={13} />
-            {label}
+    <div className="screenplay-conversation">
+      <div className="screenplay-conversation__messages" aria-live="polite">
+        {(workspace?.messages.length ?? 0) === 0 ? (
+          <p className="screenplay-conversation__empty">
+            {handoffReady
+              ? '告诉我你希望第一批场景如何呈现。我会依据当前作品资料、人物关系和剧情计划先写成候选。'
+              : '请先在故事工作台完成验证与剧本交接。'}
+          </p>
+        ) : (
+          workspace?.messages.map((message) => (
+            <article
+              className={`screenplay-message screenplay-message--${message.role}`}
+              key={message.messageId}
+            >
+              <span>{message.role === 'user' ? '你' : 'AI'}</span>
+              <p>{message.content}</p>
+            </article>
+          ))
+        )}
+        {running ? (
+          <p className="screenplay-conversation__working">AI 正在编写并检查候选…</p>
+        ) : null}
+        {error === null && persistedFailure === null ? null : (
+          <p className="screenplay-conversation__error" role="alert">
+            {error ?? persistedFailure}
+          </p>
+        )}
+      </div>
+      <form className="screenplay-composer" onSubmit={onSubmit}>
+        <textarea
+          aria-label="给剧本 AI 的消息"
+          disabled={!handoffReady || running}
+          maxLength={4_000}
+          onChange={(event) => onInputChange(event.target.value)}
+          placeholder={handoffReady ? '例如：先写第一场，动作克制，对白简短…' : '等待故事交接'}
+          rows={3}
+          value={input}
+        />
+        {running ? (
+          <button aria-label="停止生成" onClick={onStop} type="button">
+            <Square size={14} />
           </button>
+        ) : (
+          <button
+            aria-label="发送消息"
+            disabled={busy || input.trim().length === 0 || !handoffReady}
+            type="submit"
+          >
+            <Send size={15} />
+          </button>
+        )}
+      </form>
+    </div>
+  );
+}
+
+function screenplayRunFailureMessage(code: string | null): string {
+  if (code === 'MODEL_OUTPUT_SCHEMA_INVALID' || code === 'MODEL_OUTPUT_GROUNDING_INVALID') {
+    return 'AI 已返回内容，但没有通过本地故事与剧本规则检查。请调整要求后重试。';
+  }
+  if (code === 'KERNEL_RESTARTED') return '上一次生成因应用重启而中断，请重新发送。';
+  return '这次没有生成可用的剧本候选，请重新发送。';
+}
+
+function ScreenplayCandidatePreview({
+  actionable,
+  busy,
+  onAdopt,
+  onReject,
+  workspace,
+}: {
+  readonly actionable: boolean;
+  readonly busy: boolean;
+  readonly onAdopt: () => void;
+  readonly onReject: () => void;
+  readonly workspace: ScreenplayAgentWorkspace;
+}) {
+  const candidate = workspace.latestCandidate;
+  if (candidate === null) return null;
+  return (
+    <article className="screenplay-candidate">
+      <header>
+        <div>
+          <small>待你确认的剧本候选</small>
+          <h2>{candidate.content.script.title}</h2>
+          <p>{candidate.content.summary}</p>
+        </div>
+        <span>{candidate.content.script.scenes.length} 个场景</span>
+      </header>
+      <p className="screenplay-candidate__grounding">
+        已按当前作品资料、人物关系与剧情计划完成引用检查。
+      </p>
+      <div className="screenplay-candidate__scenes">
+        {candidate.content.script.scenes.map((scene, index) => (
+          <section key={scene.scriptSceneId}>
+            <small>场景 {index + 1}</small>
+            <strong>{scene.heading}</strong>
+            <p>{scene.summary}</p>
+          </section>
         ))}
       </div>
-    </div>
-  );
-}
-
-function DiagnosticsState({
-  analysis,
-  analysisPhase,
-  canAnalyze,
-  onAnalyze,
-}: {
-  readonly analysis: StructuredScriptAnalysis | null;
-  readonly analysisPhase: 'error' | 'idle' | 'working';
-  readonly canAnalyze: boolean;
-  readonly onAnalyze: () => void;
-}) {
-  if (analysisPhase === 'error') {
-    return (
-      <div className="screenplay-assistant-state" role="alert">
-        <CircleAlert aria-hidden="true" size={20} />
-        <strong>诊断暂时不可用</strong>
-        <p>没有修改剧本内容，可以稍后重新运行。</p>
-        <button className="secondary-button" onClick={onAnalyze} type="button">
-          重新诊断
-        </button>
-      </div>
-    );
-  }
-
-  if (analysis === null) {
-    return (
-      <div className="screenplay-assistant-state">
-        <CircleAlert aria-hidden="true" size={20} />
-        <strong>检查剧情契约与连续性</strong>
-        <p>诊断使用本地确定性规则，不会调用 AI，也不会修改当前剧本。</p>
-        <button
-          className="secondary-button"
-          disabled={!canAnalyze || analysisPhase === 'working'}
-          onClick={onAnalyze}
-          type="button"
-        >
-          {analysisPhase === 'working' ? '诊断中' : '运行诊断'}
-        </button>
-      </div>
-    );
-  }
-
-  if (analysis.diagnostics.length === 0) {
-    return (
-      <div className="screenplay-assistant-state">
-        <FilePenLine aria-hidden="true" size={20} />
-        <strong>当前规则检查通过</strong>
-        <p>锁定的 Scene、Beat 和披露契约均已在当前草稿中实现。</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="screenplay-findings">
-      {analysis.diagnostics.map((finding) => (
-        <article key={`${finding.code}:${finding.ownerId}`}>
-          <small>{finding.severity === 'warning' ? '需要复核' : '提示'}</small>
-          <strong>{finding.message}</strong>
-          <span>{finding.code}</span>
-        </article>
-      ))}
-    </div>
-  );
-}
-
-function SceneContext({
-  scene,
-  script,
-}: {
-  readonly scene: StructuredScriptVersion['scenes'][number] | null;
-  readonly script: StructuredScriptVersion | null;
-}) {
-  if (scene === null || script === null) {
-    return (
-      <div className="screenplay-assistant-state">
-        <FilePenLine aria-hidden="true" size={20} />
-        <strong>尚未选择场景</strong>
-        <p>选择场景后，这里会显示场景目标、人物、元素统计和制作备注。</p>
-      </div>
-    );
-  }
-
-  const beatIds = new Set(
-    script.scriptBeats
-      .filter((beat) => beat.scriptSceneId === scene.scriptSceneId)
-      .map((beat) => beat.scriptBeatId),
-  );
-  const dialogue = script.dialogueLines.filter((line) => beatIds.has(line.scriptBeatId));
-  const characters = new Set(dialogue.map((line) => line.speakerCharacterId));
-
-  return (
-    <dl className="screenplay-context-list">
-      <div>
-        <dt>场景目标</dt>
-        <dd>{scene.summary}</dd>
-      </div>
-      <div>
-        <dt>戏剧节拍</dt>
-        <dd>{beatIds.size} 个</dd>
-      </div>
-      <div>
-        <dt>出场角色</dt>
-        <dd>{characters.size} 人</dd>
-      </div>
-      <div>
-        <dt>对白</dt>
-        <dd>{dialogue.length} 行</dd>
-      </div>
-      <div>
-        <dt>制作备注</dt>
-        <dd>{scene.productionNotes || '暂无'}</dd>
-      </div>
-    </dl>
-  );
-}
-
-function VersionState({ collection }: { readonly collection: StructuredScriptCollection | null }) {
-  const versions = collection?.items ?? [];
-  if (versions.length === 0) {
-    return (
-      <div className="screenplay-assistant-state">
-        <FileClock aria-hidden="true" size={20} />
-        <strong>尚无剧本版本</strong>
-        <p>完成首个结构化剧本草稿后，版本记录会显示在这里。</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="screenplay-version-list">
-      {versions.map((version, index) => (
-        <article key={version.structuredScriptVersionId}>
-          <FileClock aria-hidden="true" size={16} />
-          <span>
-            <strong>草稿 v{version.version}</strong>
-            <small>{index === 0 ? '当前版本' : '历史版本'}</small>
-          </span>
-        </article>
-      ))}
-    </div>
+      <p className="screenplay-candidate__rationale">{candidate.content.rationale}</p>
+      {actionable ? (
+        <footer>
+          <button className="secondary-button" disabled={busy} onClick={onReject} type="button">
+            放弃这版
+          </button>
+          <button className="primary-button" disabled={busy} onClick={onAdopt} type="button">
+            采用为剧本草稿
+          </button>
+        </footer>
+      ) : (
+        <p className="screenplay-candidate__stale">上游故事或剧本已经变化，请在右侧重新生成。</p>
+      )}
+    </article>
   );
 }
 

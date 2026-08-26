@@ -32,6 +32,7 @@ import { SqliteTemporalGraphRepository } from './infrastructure/sqlite-temporal-
 import {
   dropCreativeClassificationSchema,
   dropNarrativeOntologySchema,
+  dropScreenplayAgentSchema,
   dropTemporalNarrativeGraphSchema,
   restoreLegacyProjectSettingsSchema,
 } from '../../test-support/legacy-project-schema';
@@ -1091,6 +1092,7 @@ describe('format-neutral Narrative persistence', () => {
 
     const database = new Database(projectDatabasePath(workspaceRoot, projectId));
     try {
+      dropScreenplayAgentSchema(database);
       dropNarrativeOntologySchema(database);
       restoreLegacyProjectSettingsSchema(database, projectId, 'story-video');
       dropCreativeClassificationSchema(database);
@@ -1379,6 +1381,7 @@ describe('format-neutral Narrative persistence', () => {
 
     const database = new Database(projectDatabasePath(workspaceRoot, projectId));
     try {
+      dropScreenplayAgentSchema(database);
       dropNarrativeOntologySchema(database);
     } finally {
       database.close();
@@ -1453,6 +1456,7 @@ describe('format-neutral Narrative persistence', () => {
 
     const database = new Database(projectDatabasePath(workspaceRoot, projectId));
     try {
+      dropScreenplayAgentSchema(database);
       dropTemporalNarrativeGraphSchema(database);
     } finally {
       database.close();
@@ -1571,6 +1575,7 @@ describe('format-neutral Narrative persistence', () => {
 
     const database = new Database(projectDatabasePath(workspaceRoot, projectId));
     try {
+      dropScreenplayAgentSchema(database);
       dropNarrativeOntologySchema(database);
       restoreLegacyProjectSettingsSchema(database, projectId, 'story-video');
       dropCreativeClassificationSchema(database);

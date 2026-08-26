@@ -18,6 +18,7 @@ import { createKernelService, type KernelService } from '../../kernel-service';
 import {
   dropCreativeClassificationSchema,
   dropNarrativeOntologySchema,
+  dropScreenplayAgentSchema,
   restoreLegacyProjectSettingsSchema,
 } from '../../test-support/legacy-project-schema';
 import { artifactImportIntentFingerprint } from './domain/artifact';
@@ -383,6 +384,7 @@ describe('Artifact platform persistence', () => {
 
     const database = new Database(path.join(projectRoot, 'project.sqlite'));
     try {
+      dropScreenplayAgentSchema(database);
       dropNarrativeOntologySchema(database);
       restoreLegacyProjectSettingsSchema(database, projectId, 'story-video');
       dropCreativeClassificationSchema(database);

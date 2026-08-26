@@ -37,6 +37,7 @@ import { createKernelService, type KernelService } from '../../kernel-service';
 import {
   dropContinuousDialogueSchema,
   dropDeliveryScriptReleaseSchema,
+  dropScreenplayAgentSchema,
   dropStructuredScriptSchema,
 } from '../../test-support/legacy-project-schema';
 
@@ -1073,6 +1074,7 @@ describe('Structured Script persistence', () => {
     await service.close();
     const database = new Database(projectDatabasePath(workspaceRoot, projectId));
     try {
+      dropScreenplayAgentSchema(database);
       dropStructuredScriptSchema(database);
     } finally {
       database.close();
@@ -1137,6 +1139,7 @@ describe('Structured Script persistence', () => {
     await service.close();
     const database = new Database(projectDatabasePath(workspaceRoot, projectId));
     try {
+      dropScreenplayAgentSchema(database);
       dropDeliveryScriptReleaseSchema(database);
     } finally {
       database.close();

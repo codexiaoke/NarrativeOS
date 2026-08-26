@@ -20,6 +20,8 @@ Protocol v35 为每条确定性 StoryValidationFinding 增加 Kernel 拥有的�
 
 迁移 `0037_project_plot_stage_conversation` 为 Plot/Scene Agent 新增按 Project、Stage 与 Run 绑定的有界 Message。旧 Run/Candidate 原样保留，不伪造迁移前未保存的原始用户指令；右侧只显示连续对话，候选评审、剧情决策、Diff 和版本历史在中间画布完成。
 
+迁移 `0038_project_screenplay_agent` 新增剧本 Agent 的 Run、锁定 Context、Prompt、Candidate、Message、Adoption Saga、Audit 与 Outbox。每次运行必须绑定当前 ScriptHandoffVersion、StoryBaseline、PlotPlan、Ontology Release 和采用态 Story Graph；模型只按顺序提交嵌套的 Scene/Beat/Element 和锁定引用，Kernel 受控创建内部 UUID、连续 order 与兼容字段，再编译为严格 `StructuredScriptDraft` 候选。人物、事件、场景与 Beat 引用随后在 Kernel 内重新校验。生成成功不修改正式剧本，只有用户显式采用才复用 `narrative.saveStructuredScriptVersion` 创建新的不可变版本；任何锁定输入或当前正式剧本变化都会使旧候选过期。
+
 ## 1. 当前职责
 
 - 显式初始化 `original` 或 `adaptation` NarrativeProject；
@@ -251,6 +253,10 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `narrative.runStoryValidation` Command：只在当前 `validation` 阶段针对正式当前输入发布确定性 ValidationReportVersion；硬 Finding 产生 blocked 报告，软 Finding 保留给用户在显式阶段确认时判断；每条 Finding 的 remediation 只允许回到 `world_building`、`plot_structure` 或 `scene_planning` 形成既有受控 Candidate；
 - `narrative.getStoryFinalizationWorkspace` Query：返回当前报告/交接及其相对正式输入的 current 状态；旧报告缺少 remediation 时确定性补全，只读查询不写入数据库；
 - `narrative.createScriptHandoff` Command：只在当前 `script_handoff` 阶段锁定仍为当前且 passing 的报告、Target Canon、Ontology、StoryBaseline 与 PlotPlan，生成剧本工作台唯一可消费的 ScriptHandoffVersion；
+- `narrative.startScreenplayAgentRun` Command：接收普通自然语言，只在当前 Script Handoff 有效时锁定本地正式故事、人物关系、剧情计划和 Story Graph，并异步执行只有一个 Proposal Tool 的剧本 Agent；
+- `narrative.getScreenplayAgentWorkspace` Query：返回可恢复的有界 Q/A、活动 Run、最新候选与历史，并重新计算 Handoff、Baseline、PlotPlan 和当前正式剧本的 freshness；
+- `narrative.cancelScreenplayAgentRun`、`narrative.rejectScreenplayAgentCandidate` Command：停止或拒绝候选但不改变正式剧本；
+- `narrative.adoptScreenplayAgentCandidate` Command：重新校验锁定输入和候选引用后，通过既有 Structured Script Command 创建新版本；
 - `aiProvider.getTextModelSettings/setTextModelSettings` 具名能力：经 Kernel Query/Command Bus 读取或保存 Workspace 非敏感默认 Provider、Model ID 与本地 loopback Endpoint；每个故事 Agent 只在启动时解析一次，项目隐私门禁可拒绝云端且不能静默回退；
 - Main `aiProvider.getCatalog/saveDeepSeekCredential/deleteDeepSeekCredential/testDeepSeekConnection` 具名能力：只返回固定 Provider Catalog、配置状态或脱敏连通性结果；保存操作单向接收 Key，连通性检查只访问固定官方 `/models`，不发送项目或 Prompt 内容，任何响应都不回显密钥和 Provider 原始 Body；
 - `creativeClassification.getSnapshot` Query：组合正式 Delivery Version、Narrative 分类，以及 Production 返回的 Visual 未配置或当前正式版本状态。
@@ -276,6 +282,7 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `0030` 项目升级 Creative Brief Conversation Schema 前创建 `before-0031_project_creative_brief_conversation` 外部一致性备份；既有 Run/Candidate 保持不变，不从旧 Prompt 伪造历史消息；
 - `0031` 项目升级 Creative Brief Research Schema 前创建 `before-0032_project_creative_brief_research` 外部一致性备份；旧 Candidate 首次读取只会从其明确调研问题建立任务，不伪造来源或决策答案；
 - `0034` 项目升级 Character/World Dossier Schema 前创建 `before-0035_project_character_world_dossiers` 外部一致性备份；旧 StoryEntityVersion 档案保持 `null`，不从描述或旧 Candidate 推断文字形象，也不伪造 ChangeSet 回执；
+- `0037` 项目升级 Screenplay Agent Schema 前创建 `before-0038_project_screenplay_agent` 外部一致性备份；既有 ScriptHandoff、Story Graph、PlotPlan 与 StructuredScript 保持不变，不伪造 Run、消息、Candidate 或 Adoption；
 - 备份清单包含数据库、项目 Manifest 和已有 Artifact 对象清单；
 - 新旧项目都会获得空 Narrative 表，但不会隐式初始化 Narrative；
 - Kernel 重启后通过 Project DB 恢复 Overview，React 状态、检索索引和 Artifact 队列都不是真源。
@@ -289,7 +296,7 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - Contract/领域测试覆盖严格命令、半开时间范围、Ontology Snapshot、认知/披露词汇、Plot 引用互斥、义务状态机、Script 结构/内容哈希、披露授权、确定性诊断和无路径 DTO；
 - 真实 SQLite 集成测试覆盖实体/事件/关系/标量、Proposition、认知/披露、PlotPlan、连续对白 StructuredScript、ScriptRelease v2/DialogueFlow 首发/修订/历史、已有 realization 附加、Evidence、幂等、乐观并发、冲突、Branch/RealityFrame 隔离、`0008 -> 0009`、`0009 -> 0010`、`0010 -> 0011`、`0011 -> 0012`、`0020 -> 0021` 备份和重启恢复；
 - Main 与 Preload 通过具名、运行时校验能力暴露 Story Graph、Cognition、Plot 与 Structured Script，不暴露通用 IPC；
-- Agent 集成测试覆盖真实 Pi Agent Core 结构化 Tool 循环、本机 loopback 与固定 DeepSeek Provider 策略、CredentialRef 即时解析、P0–P6 Prompt/Context 锁、Run/Candidate 持久化、Target 分类/世界/故事线/剧情/场景 Proposal、可恢复 Adoption Saga、幂等、显式 Adoption 与正式分类/StoryBaseline/PlotPlan 版本血缘；
+- Agent 集成测试覆盖真实 Pi Agent Core 结构化 Tool 循环、本机 loopback 与固定 DeepSeek Provider 策略、CredentialRef 即时解析、P0–P6 Prompt/Context 锁、Run/Candidate 持久化、Target 分类/世界/故事线/剧情/场景/剧本 Proposal、可恢复 Adoption Saga、幂等、显式 Adoption 与正式分类/StoryBaseline/PlotPlan/StructuredScript 版本血缘；剧本用例额外断言锁定 Handoff、人物与 SceneContract UUID，并在采用后读取正式动作与对白；
 - 故事工作流集成测试覆盖八阶段依序确认、blocked/passing ValidationReport、当前输入锁定、ScriptHandoff、命令重放，以及最终 `8/8 complete`；Renderer 测试覆盖刷新、历史前进后退、项目切换和剧本工作台只消费当前交接；
 - Renderer 故事工作台明确区分 World Truth、角色立场、观众披露、作者剧情计划与剧本文本，剧本工作台显示锁定 Contract 且没有“同步为事实”或“执行 Delta”入口；
 - Packaging smoke 在打包应用中完成 Entity → Assertion → Proposition → Epistemic/Disclosure → PlotPlan → 连续对白 StructuredScript → DeliveryBriefRelease → ScriptRelease v2 → DialogueFlow → Kernel 重启恢复 → dependency/impact assessment，并继续验证 Ontology、分类、Artifact 与目标实现。

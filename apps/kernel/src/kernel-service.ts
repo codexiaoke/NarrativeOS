@@ -68,6 +68,11 @@ import {
   NARRATIVE_RUN_STORY_VALIDATION_OPERATION,
   NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_OPERATION,
   NARRATIVE_CREATE_SCRIPT_HANDOFF_OPERATION,
+  NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION,
+  NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
+  NARRATIVE_CANCEL_SCREENPLAY_AGENT_RUN_OPERATION,
+  NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_OPERATION,
+  NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION,
   PROJECT_CREATE_OPERATION,
   PROJECT_LIST_OPERATION,
   PROJECT_OPEN_OPERATION,
@@ -174,6 +179,11 @@ import {
   narrativeRunStoryValidationRequestSchema,
   narrativeGetStoryFinalizationWorkspaceRequestSchema,
   narrativeCreateScriptHandoffRequestSchema,
+  narrativeStartScreenplayAgentRunRequestSchema,
+  narrativeGetScreenplayAgentWorkspaceRequestSchema,
+  narrativeCancelScreenplayAgentRunRequestSchema,
+  narrativeAdoptScreenplayAgentCandidateRequestSchema,
+  narrativeRejectScreenplayAgentCandidateRequestSchema,
   projectCreateRequestSchema,
   projectListRequestSchema,
   projectOpenRequestSchema,
@@ -250,6 +260,7 @@ import {
   createStoryPlotStageAgentService,
   createStoryWorkflowService,
   createStoryFinalizationService,
+  createScreenplayAgentService,
   createCreativeBriefAgentService,
   createCreativeBriefResearchService,
 } from './modules/narrative';
@@ -389,6 +400,17 @@ export async function createKernelService(options: {
   const structuredScript = createStructuredScriptService({
     logger: options.logger,
     projectScopes: workspaceProjects,
+  });
+  const screenplayAgents = createScreenplayAgentService({
+    finalization: storyFinalization,
+    logger: options.logger,
+    narrative,
+    plots: narrativePlot,
+    projectPolicy: workspaceProjects,
+    projectScopes: workspaceProjects,
+    runtime: options.agentRuntime ?? unavailableAgentRuntime,
+    scripts: structuredScript,
+    worldState: narrativeGraph,
   });
   const deliveryBriefs = createDeliveryBriefService({
     logger: options.logger,
@@ -757,6 +779,30 @@ export async function createKernelService(options: {
       narrativeCreateScriptHandoffRequestSchema.shape.payload.parse(payload),
     );
   });
+  commandBus.register(NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION, async (payload) => {
+    return screenplayAgents.start(
+      narrativeStartScreenplayAgentRunRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION, async (payload) => {
+    const input = narrativeGetScreenplayAgentWorkspaceRequestSchema.shape.payload.parse(payload);
+    return screenplayAgents.getWorkspace(input.projectId);
+  });
+  commandBus.register(NARRATIVE_CANCEL_SCREENPLAY_AGENT_RUN_OPERATION, async (payload) => {
+    return screenplayAgents.cancel(
+      narrativeCancelScreenplayAgentRunRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_OPERATION, async (payload) => {
+    return screenplayAgents.adopt(
+      narrativeAdoptScreenplayAgentCandidateRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION, async (payload) => {
+    return screenplayAgents.reject(
+      narrativeRejectScreenplayAgentCandidateRequestSchema.shape.payload.parse(payload),
+    );
+  });
   commandBus.register(PRODUCTION_SET_VISUAL_CLASSIFICATION_OPERATION, async (payload) => {
     return visualClassification.set(
       productionSetVisualClassificationRequestSchema.shape.payload.parse(payload),
@@ -971,6 +1017,7 @@ export async function createKernelService(options: {
 
   return {
     close: async () => {
+      await screenplayAgents.close();
       await creativeBriefAgents.close();
       await creativeBriefResearch.close();
       await storyPlotStageAgents.close();
@@ -1096,6 +1143,10 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === NARRATIVE_REJECT_STORY_PLOT_STAGE_AGENT_CANDIDATE_OPERATION ||
     operation === NARRATIVE_RUN_STORY_VALIDATION_OPERATION ||
     operation === NARRATIVE_CREATE_SCRIPT_HANDOFF_OPERATION ||
+    operation === NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION ||
+    operation === NARRATIVE_CANCEL_SCREENPLAY_AGENT_RUN_OPERATION ||
+    operation === NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_OPERATION ||
+    operation === NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION ||
     operation === NARRATIVE_PUBLISH_PLOT_PLAN_OPERATION ||
     operation === NARRATIVE_SAVE_STRUCTURED_SCRIPT_OPERATION ||
     operation === NARRATIVE_PUBLISH_SCRIPT_RELEASE_OPERATION ||

@@ -77,6 +77,7 @@ export * from './story-workflow';
 export * from './story-stage-agent';
 export * from './story-plot-stage-agent';
 export * from './story-finalization';
+export * from './screenplay-agent';
 export {
   PROJECT_CREATE_CHANNEL,
   PROJECT_CREATE_OPERATION,

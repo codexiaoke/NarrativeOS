@@ -54,7 +54,9 @@ export const storyAgentCandidateStatusSchema = z.enum(['pending', 'adopted', 're
 
 export const storyCandidateStaleReasonSchema = z.enum([
   'base_classification_changed',
+  'base_handoff_changed',
   'base_plot_changed',
+  'base_script_changed',
   'base_story_changed',
   'target_canon_changed',
 ]);

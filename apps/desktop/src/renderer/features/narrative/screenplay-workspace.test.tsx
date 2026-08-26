@@ -223,7 +223,7 @@ describe('ScreenplayWorkspace', () => {
 
     expect(await screen.findByRole('heading', { name: '还没有结构化剧本' })).toBeTruthy();
     expect(screen.getByText('尚无场景')).toBeTruthy();
-    expect(screen.getByText('等待明确的 Script Handoff')).toBeTruthy();
+    expect(screen.getByText('请先在故事工作台完成验证与剧本交接。')).toBeTruthy();
     expect(screen.queryByText(structuredScriptVersionId)).toBeNull();
   });
 
@@ -237,6 +237,58 @@ describe('ScreenplayWorkspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '重新加载' }));
     await waitFor(() => expect(bridge.getStructuredScript).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole('heading', { name: '外景·雨夜码头' })).toBeTruthy();
+  });
+
+  it('sends ordinary language to the grounded screenplay agent', async () => {
+    const bridge = installBridge(collection);
+    render(<ScreenplayWorkspace cloudAllowed projectId={projectId} />);
+
+    const input = await screen.findByRole('textbox', { name: '给剧本 AI 的消息' });
+    fireEvent.change(input, { target: { value: '先把第一场写得克制一些，对白不要太多。' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+
+    await waitFor(() => expect(bridge.startScreenplayAgentRun).toHaveBeenCalledTimes(1));
+    expect(bridge.startScreenplayAgentRun.mock.calls[0]?.[0]).toMatchObject({
+      instruction: '先把第一场写得克制一些，对白不要太多。',
+      projectId,
+      provider: { providerId: 'loopback_openai' },
+    });
+  });
+
+  it('explains when returned model content fails local grounding checks', async () => {
+    const bridge = installBridge(collection);
+    bridge.getScreenplayAgentWorkspace.mockResolvedValueOnce({
+      activeRun: {
+        agentPresetVersionId: 'screenplay:v1',
+        attemptCount: 1,
+        basePlotPlanVersionId: plotPlanVersionId,
+        baseScriptHandoffVersionId: id(27),
+        baseStoryBaselineId: script.storyBaseline.storyBaselineId,
+        baseStructuredScriptVersionId: structuredScriptVersionId,
+        completedAt: createdAt,
+        contextSnapshotId: id(29),
+        createdAt,
+        errorCode: 'MODEL_OUTPUT_GROUNDING_INVALID',
+        modelId: 'deepseek-chat',
+        promptTemplateVersionId: 'screenplay:v1',
+        providerId: 'deepseek',
+        runId: id(30),
+        status: 'failed',
+      },
+      candidateHistory: [],
+      latestCandidate: null,
+      messages: [],
+      projectId,
+      reviewReadiness: { state: 'none' },
+    });
+
+    render(<ScreenplayWorkspace cloudAllowed projectId={projectId} />);
+
+    expect(
+      await screen.findByText(
+        'AI 已返回内容，但没有通过本地故事与剧本规则检查。请调整要求后重试。',
+      ),
+    ).toBeTruthy();
   });
 });
 
@@ -267,6 +319,25 @@ function installBridge(nextCollection: StructuredScriptCollection) {
     projectId,
     reportIsCurrent: true,
   });
+  const getScreenplayAgentWorkspace = vi.fn().mockResolvedValue({
+    activeRun: null,
+    candidateHistory: [],
+    latestCandidate: null,
+    messages: [],
+    projectId,
+    reviewReadiness: { state: 'none' },
+  });
+  const startScreenplayAgentRun = vi.fn().mockResolvedValue({
+    activeRun: null,
+    candidateHistory: [],
+    latestCandidate: null,
+    messages: [],
+    projectId,
+    reviewReadiness: { state: 'none' },
+  });
+  const cancelScreenplayAgentRun = vi.fn();
+  const adoptScreenplayAgentCandidate = vi.fn();
+  const rejectScreenplayAgentCandidate = vi.fn();
   const getWorldState = vi.fn().mockResolvedValue({
     assertions: [],
     baseline: script.storyBaseline,
@@ -304,9 +375,24 @@ function installBridge(nextCollection: StructuredScriptCollection) {
       narrative: {
         analyzeStructuredScript,
         getOverview,
+        getScreenplayAgentWorkspace,
         getStructuredScript,
         getStoryFinalizationWorkspace,
         getWorldState,
+        startScreenplayAgentRun,
+        cancelScreenplayAgentRun,
+        adoptScreenplayAgentCandidate,
+        rejectScreenplayAgentCandidate,
+      },
+      aiProviders: {
+        getCatalog: vi.fn().mockResolvedValue({ providers: [{ configured: false }] }),
+        getTextModelSettings: vi.fn().mockResolvedValue({
+          baseUrl: 'http://127.0.0.1:11434/v1',
+          modelId: 'local',
+          providerId: 'loopback_openai',
+          revision: 1,
+          updatedAt: createdAt,
+        }),
       },
     },
   });
@@ -314,9 +400,14 @@ function installBridge(nextCollection: StructuredScriptCollection) {
   return {
     analyzeStructuredScript,
     getOverview,
+    getScreenplayAgentWorkspace,
     getStoryFinalizationWorkspace,
     getStructuredScript,
     getWorldState,
+    startScreenplayAgentRun,
+    cancelScreenplayAgentRun,
+    adoptScreenplayAgentCandidate,
+    rejectScreenplayAgentCandidate,
   };
 }
 

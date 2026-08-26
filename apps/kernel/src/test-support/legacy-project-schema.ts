@@ -1,5 +1,27 @@
 import type Database from 'better-sqlite3';
 
+export function dropScreenplayAgentSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_screenplay_agent_runs'",
+    )
+    .get();
+  if (present !== undefined) {
+    database.exec(`
+      DROP TABLE narrative_screenplay_agent_outbox;
+      DROP TABLE narrative_screenplay_agent_audit_log;
+      DROP TABLE narrative_screenplay_agent_review_commands;
+      DROP TABLE narrative_screenplay_agent_adoptions;
+      DROP TABLE narrative_screenplay_agent_messages;
+      DROP TABLE narrative_screenplay_agent_candidates;
+      DROP TABLE narrative_screenplay_agent_runs;
+    `);
+  }
+  database
+    .prepare("DELETE FROM schema_migrations WHERE migration_id = '0038_project_screenplay_agent'")
+    .run();
+}
+
 export function dropVisualClassificationSchema(database: Database.Database): void {
   dropVisualBibleSchema(database);
   const present = database

@@ -16,6 +16,10 @@ import {
   createNarrativeRunStoryValidationRequest,
   createNarrativeGetStoryFinalizationWorkspaceRequest,
   createNarrativeCreateScriptHandoffRequest,
+  createNarrativeStartScreenplayAgentRunRequest,
+  createNarrativeGetScreenplayAgentWorkspaceRequest,
+  createNarrativeAdoptScreenplayAgentCandidateRequest,
+  createNarrativeGetStructuredScriptRequest,
   createProjectCreateRequest,
   type DeliveryClassificationSelection,
   type PlotPlanDraft,
@@ -63,6 +67,15 @@ describe('plot and scene planning stage agents', () => {
     const database = new Database(databasePath);
     try {
       database.exec(`
+        DROP TABLE narrative_screenplay_agent_outbox;
+        DROP TABLE narrative_screenplay_agent_audit_log;
+        DROP TABLE narrative_screenplay_agent_review_commands;
+        DROP TABLE narrative_screenplay_agent_adoptions;
+        DROP TABLE narrative_screenplay_agent_messages;
+        DROP TABLE narrative_screenplay_agent_candidates;
+        DROP TABLE narrative_screenplay_agent_runs;
+        DELETE FROM schema_migrations
+          WHERE migration_id = '0038_project_screenplay_agent';
         DROP TABLE narrative_plot_stage_agent_messages;
         DELETE FROM schema_migrations
           WHERE migration_id = '0037_project_plot_stage_conversation';
@@ -442,6 +455,123 @@ describe('plot and scene planning stage agents', () => {
       ok: true,
       result: { progress: { completed: 8, stale: 0, total: 8 }, status: 'complete' },
     });
+
+    const screenplayStart = await service.handle(
+      createNarrativeStartScreenplayAgentRunRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        instruction: '把第一场写成可拍摄的动作与对白，保持克制。',
+        projectId,
+        provider: {
+          baseUrl: 'http://127.0.0.1:11434/v1',
+          modelId: 'local',
+          providerId: 'loopback_openai',
+        },
+      }),
+    );
+    expect(screenplayStart).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(runtime.ready).toBe(true));
+    expect(runtime.latestUserPrompt).toContain('scriptHandoffVersionId');
+    expect(runtime.latestUserPrompt).toContain(context.characterId);
+    expect(runtime.latestUserPrompt).toContain(anchorScene.sceneContractId);
+    const scriptSceneId = randomUUID();
+    const scriptBeatId = randomUUID();
+    runtime.complete({
+      coverage: {
+        nextScope: null,
+        sceneContractIds: [anchorScene.sceneContractId],
+        status: 'complete',
+      },
+      rationale: '把剧情契约落实为连续动作与角色对白，不新增故事事实。',
+      script: {
+        actionBlocks: [
+          {
+            order: 0,
+            referencedStoryEventIds: [context.eventId],
+            scriptActionBlockId: randomUUID(),
+            scriptBeatId,
+            text: '狂风推开锈蚀的门。林舟护住灯箱，逐一检查被污染的燃料罐。',
+          },
+        ],
+        dialogueInteractions: [],
+        dialogueLines: [
+          {
+            communicatedPropositionIds: [],
+            continuationOfDialogueLineId: null,
+            deliveryIntent: '压低声音，确认自己的判断。',
+            dialogueLineId: randomUUID(),
+            emotionalIntent: '克制警觉',
+            isVoiceOver: false,
+            language: 'zh-CN',
+            order: 1,
+            referencedStoryEventIds: [],
+            scriptBeatId,
+            speakerCharacterId: context.characterId,
+            speechPresentationIntent: 'on_screen',
+            targetDurationMilliseconds: 1800,
+            text: '不是风吹的。',
+          },
+        ],
+        language: 'zh-CN',
+        performanceBeats: [],
+        scenes: [
+          {
+            entryText: '风暴前夜。',
+            exitText: '封蜡在灯下显出陌生船队的印记。',
+            heading: '内景·灯塔灯室·夜',
+            order: 0,
+            productionNotes: '',
+            sceneContractId: anchorScene.sceneContractId,
+            scriptSceneId,
+            summary: '林舟发现燃料被人为污染。',
+          },
+        ],
+        scriptBeats: [
+          {
+            beatContractId: anchorBeat.beatContractId,
+            order: 0,
+            realizationSummary: '检查灯芯并确认破坏痕迹。',
+            scriptBeatId,
+            scriptSceneId,
+          },
+        ],
+        title: '最后的灯塔',
+      },
+      summary: '第一场剧本候选',
+    });
+    let screenplayCandidateId: string | undefined;
+    await vi.waitFor(async () => {
+      const workspace = await service.handle(
+        createNarrativeGetScreenplayAgentWorkspaceRequest(randomUUID(), { projectId }),
+      );
+      if (
+        workspace?.ok === true &&
+        workspace.operation === 'narrative.getScreenplayAgentWorkspace'
+      ) {
+        screenplayCandidateId = workspace.result.latestCandidate?.candidateId;
+        expect(workspace.result.reviewReadiness).toEqual({ state: 'actionable' });
+      }
+      expect(screenplayCandidateId).toBeDefined();
+    });
+    if (screenplayCandidateId === undefined) throw new Error('Screenplay candidate missing.');
+    const adoptedScript = await service.handle(
+      createNarrativeAdoptScreenplayAgentCandidateRequest(randomUUID(), {
+        candidateId: screenplayCandidateId,
+        idempotencyKey: randomUUID(),
+        projectId,
+      }),
+    );
+    expect(adoptedScript).toMatchObject({
+      ok: true,
+      result: { script: { dialogueLines: [{ text: '不是风吹的。' }], version: 1 } },
+    });
+    const formalScript = await service.handle(
+      createNarrativeGetStructuredScriptRequest(randomUUID(), {
+        narrativeRealizationId: null,
+        projectId,
+        structuredScriptVersionId: null,
+      }),
+    );
+    expect(formalScript).toMatchObject({ ok: true, result: { state: 'ready' } });
     await service.close();
   });
 });

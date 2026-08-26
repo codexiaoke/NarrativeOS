@@ -31,6 +31,7 @@ import {
   dropCreativeClassificationSchema,
   dropContinuousDialogueSchema,
   dropNarrativeOntologySchema,
+  dropScreenplayAgentSchema,
   dropVisualBibleSchema,
   dropVisualClassificationSchema,
   restoreLegacyProjectSettingsSchema,
@@ -216,6 +217,7 @@ describe('Workspace/Project persistence', () => {
     const projectDatabasePath = path.join(packagePath, 'project.sqlite');
     const projectDatabase = new Database(projectDatabasePath);
     try {
+      dropScreenplayAgentSchema(projectDatabase);
       dropNarrativeOntologySchema(projectDatabase);
       restoreLegacyProjectSettingsSchema(projectDatabase, created.projectId, 'dynamic-comic');
       dropCreativeClassificationSchema(projectDatabase);
@@ -421,6 +423,7 @@ describe('Workspace/Project persistence', () => {
     );
     const database = new Database(projectDatabasePath);
     try {
+      dropScreenplayAgentSchema(database);
       dropNarrativeOntologySchema(database);
       restoreLegacyProjectSettingsSchema(database, created.projectId, 'dynamic-comic');
       dropCreativeClassificationSchema(database);
@@ -513,6 +516,7 @@ describe('Workspace/Project persistence', () => {
     );
     const database = new Database(projectDatabasePath);
     try {
+      dropScreenplayAgentSchema(database);
       dropNarrativeOntologySchema(database);
       restoreLegacyProjectSettingsSchema(database, created.projectId, 'dynamic-comic');
     } finally {
@@ -616,6 +620,7 @@ describe('Workspace/Project persistence', () => {
     );
     const database = new Database(projectDatabasePath);
     try {
+      dropScreenplayAgentSchema(database);
       dropVisualClassificationSchema(database);
     } finally {
       database.close();
@@ -724,6 +729,7 @@ describe('Workspace/Project persistence', () => {
     );
     const database = new Database(projectDatabasePath);
     try {
+      dropScreenplayAgentSchema(database);
       dropVisualBibleSchema(database);
     } finally {
       database.close();
@@ -971,6 +977,7 @@ describe('Workspace/Project persistence', () => {
     );
     const extendedDatabase = new Database(projectDatabasePath);
     try {
+      dropScreenplayAgentSchema(extendedDatabase);
       extendedDatabase
         .prepare('DELETE FROM schema_migrations WHERE migration_id = ?')
         .run('0023_project_storyboard_animatic_occurrence_transitions');
