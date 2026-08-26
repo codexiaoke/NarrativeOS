@@ -1,6 +1,6 @@
 # TASK-0077 AI-first character and world workbench
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -61,14 +61,14 @@
 
 ## 7. Acceptance criteria
 
-- [ ] Given 已确认完整故事核心并进入人物与世界，When 用户启动默认生成，Then DeepSeek 基于锁定上游和本体生成包含人物、地点/组织、规则与必要关系的完整 World Candidate；
-- [ ] Given Candidate 存在高影响方向分叉，Then 默认提供 2–4 个互斥方案、推荐项、推荐理由和每项影响；
-- [ ] Given 用户连续对话或点击方案，Then 创建新 Run 和完整 Candidate，并保留消息、旧候选与决策解决血缘；
-- [ ] Given 用户刷新或重启，Then World 消息、候选历史、当前候选和决策状态稳定恢复，Storyline 历史不被混入；
-- [ ] Given 用户采用 Candidate，Then 复用正式 Graph Command 创建 Entity/Assertion 与新 StoryBaseline，旧候选和旧基线不覆盖；
-- [ ] Given 当前已有正式人物与世界，Then 新生成上下文包含它们，主画布能区分待审候选与正式图谱；
-- [ ] Given 旧 Candidate 没有消息/决策字段，Then 项目仍可加载并显示兼容状态；
-- [ ] Contract、migration、Kernel、Renderer、typecheck、lint、package、smoke 与真实 DeepSeek 桌面全流程验证通过。
+- [x] Given 已确认完整故事核心并进入人物与世界，When 用户启动默认生成，Then DeepSeek 基于锁定上游和本体生成包含人物、地点/组织、规则与必要关系的完整 World Candidate；
+- [x] Given Candidate 存在高影响方向分叉，Then 默认提供 2–4 个互斥方案、推荐项、推荐理由和每项影响；
+- [x] Given 用户连续对话或点击方案，Then 创建新 Run 和完整 Candidate，并保留消息、旧候选与决策解决血缘；
+- [x] Given 用户刷新或重启，Then World 消息、候选历史、当前候选和决策状态稳定恢复，Storyline 历史不被混入；
+- [x] Given 用户采用 Candidate，Then 复用正式 Graph Command 创建 Entity/Assertion 与新 StoryBaseline，旧候选和旧基线不覆盖；
+- [x] Given 当前已有正式人物与世界，Then 新生成上下文包含它们，主画布能区分待审候选与正式图谱；
+- [x] Given 旧 Candidate 没有消息/决策字段，Then 项目仍可加载并显示兼容状态；
+- [x] Contract、migration、Kernel、Renderer、typecheck、lint、package、smoke 与真实 DeepSeek 桌面全流程验证通过。
 
 ## 8. Allowed changes
 
@@ -104,4 +104,10 @@ None。
 
 ## 13. Completion evidence
 
-待完成后回填。
+- 实现提交：`b42e3f3 feat(story): build AI-first character world workbench`；
+- 协议升级至 v29，Project migration 新增 `0034_project_world_workbench`，持久化 World 阶段的用户/AI 消息、Run 和 Candidate 绑定；
+- World Architect 能消费已确认 Story Core、分类、锁定 Ontology、正式 World State、最近候选和有界对话，并输出完整类型化 Candidate、开放问题和创作决策；
+- Kernel 在保存候选及正式采用前均执行 Ontology domain/range/value-kind 预检，真实模型生成的非法 `located_at` 关系已被精确拒绝；
+- 桌面实测使用全局 DeepSeek `deepseek-chat`：生成 6 个核心实体和带推荐的二选一决策，点击推荐项后由 AI 生成新完整候选，最终成功采用为 StoryBaseline v30；正式 Story Graph 展示 12 个实体、15 条关系；
+- 验证：`pnpm test` 97 个测试文件 / 383 项测试通过；`pnpm typecheck`、`pnpm lint`、`pnpm package` 通过；变更文件 Prettier 检查通过；打包桌面端 Smoke 以 Protocol 29 输出 `smoke.ready` 并正常退出；
+- 全仓 `pnpm format:check` 仍仅报告本任务范围外已存在的 `apps/agent-host/src/runtime/pi-agent-runner.ts` 和未跟踪 `NarrativeOS_功能需求明细.md`，本任务未修改它们。
