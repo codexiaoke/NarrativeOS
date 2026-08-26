@@ -1,6 +1,6 @@
 # TASK-0076 AI-first story core workbench
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -58,14 +58,14 @@
 
 ## 7. Acceptance criteria
 
-- [ ] Given 已确认作品设定并进入故事核心，When 用户启动默认生成，Then DeepSeek 基于锁定上游内容产出完整 Story Core Candidate，而非只有四个摘要字段；
-- [ ] Given Candidate 存在高影响未决方向，Then 默认包含 2–4 个互斥方案、推荐项、推荐理由和每项影响；
-- [ ] Given 用户在右侧连续对话或点击方案，Then 创建新的 Story Agent Run 和完整 Candidate，并保留消息、旧候选和决策解决血缘；
-- [ ] Given 用户刷新或重启应用，Then 消息、当前候选、候选历史和决策状态可恢复且顺序稳定；
-- [ ] Given 用户采用 Candidate，Then 创建携带完整 StoryCoreDocument 的新 StoryDesignVersion/StoryBaseline，旧版本不覆盖，且不会创建 Story Graph 事实；
-- [ ] Given 旧 StoryDesignVersion 或旧 Candidate 没有完整文档/消息/决策，Then 项目仍可加载并显示兼容状态；
-- [ ] Given Agent 正在生成、配置不可用、输出非法、取消或失败，Then UI 禁止重复发送并显示安全、可理解的状态；
-- [ ] Contract、migration、Kernel、Renderer、typecheck、lint、package、smoke 与真实 DeepSeek 桌面端全流程验证通过。
+- [x] Given 已确认作品设定并进入故事核心，When 用户启动默认生成，Then DeepSeek 基于锁定上游内容产出完整 Story Core Candidate，而非只有四个摘要字段；
+- [x] Given Candidate 存在高影响未决方向，Then 默认包含 2–4 个互斥方案、推荐项、推荐理由和每项影响；
+- [x] Given 用户在右侧连续对话或点击方案，Then 创建新的 Story Agent Run 和完整 Candidate，并保留消息、旧候选和决策解决血缘；
+- [x] Given 用户刷新或重启应用，Then 消息、当前候选、候选历史和决策状态可恢复且顺序稳定；
+- [x] Given 用户采用 Candidate，Then 创建携带完整 StoryCoreDocument 的新 StoryDesignVersion/StoryBaseline，旧版本不覆盖，且不会创建 Story Graph 事实；
+- [x] Given 旧 StoryDesignVersion 或旧 Candidate 没有完整文档/消息/决策，Then 项目仍可加载并显示兼容状态；
+- [x] Given Agent 正在生成、配置不可用、输出非法、取消或失败，Then UI 禁止重复发送并显示安全、可理解的状态；
+- [x] Contract、migration、Kernel、Renderer、typecheck、lint、package、smoke 与真实 DeepSeek 桌面端全流程验证通过。
 
 ## 8. Allowed changes
 
@@ -100,9 +100,9 @@ None。
 
 ## 13. Completion evidence
 
-- 修改摘要：
-- 验收映射：
-- 执行的验证及结果：
-- 未执行验证和原因：
-- 已知限制：
-- Commit：
+- 修改摘要：新增严格 `StoryCoreDocument`、Story Core 消息与候选历史、可重建的选择决策、Protocol 28 与 migration 0033；Story Architect 读取已确认作品设定、分类、调研证据和正式 Narrative Context；桌面端改为完整故事核心稿、创作决策、版本历史与连续 Q/A 三段工作台。
+- 验收映射：默认生成、自然语言修订、选项驱动重写、重启恢复、显式采用、完整 StoryDesign/StoryBaseline 血缘、旧数据兼容与 Workflow Gate 均由契约/集成/Renderer 测试覆盖；决策页只显示带互斥选项的高影响决策，并只关闭用户明确选择的一项。
+- 执行的验证及结果：变更文件 Prettier 通过；`pnpm lint`、`pnpm typecheck`、`pnpm test`（94 files / 377 tests）、`pnpm package` 通过；正式打包产物手工 Smoke 通过并输出 `smoke.ready` / Protocol 28；桌面真实 DeepSeek 验收生成《雾灯》完整核心，选择推荐方案后生成 v2，采用为正式 StoryDesign v3，并完成故事核心门禁至流程 2/8。
+- 未执行验证和原因：仓库级 `pnpm format:check` 仍被本任务未修改的 `apps/agent-host/src/runtime/pi-agent-runner.ts` 和明确禁止提交的未跟踪 `NarrativeOS_功能需求明细.md` 阻断；已对全部本次变更文件执行等价 Prettier 检查。`pnpm smoke` 的第二次内部打包在开发进程占用输出目录时未退出，随后直接对本次 `pnpm package` 产物执行同一 Smoke 环境并以退出码 0 完成。
+- 已知限制：Story Core 不新建第二套调研任务，只消费创作设定阶段的证据摘要；普通开放问题保留在连续对话中，不伪装成没有选项的“创作决策”。
+- Commit：`3e1df5f feat(story): build AI-first story core workbench`。
