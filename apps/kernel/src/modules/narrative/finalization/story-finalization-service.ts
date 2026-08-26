@@ -20,6 +20,7 @@ import {
   SqliteStoryFinalizationRepository,
   type FinalizationMutationIds,
 } from './sqlite-story-finalization-repository';
+import { withStoryValidationRemediation } from './story-validation-remediation';
 
 export class StoryFinalizationService {
   public constructor(
@@ -95,33 +96,39 @@ export class StoryFinalizationService {
             : ('plot_plan' as const),
         severity: 'soft' as const,
       })),
-    ];
+    ].map(withStoryValidationRemediation);
     if (plot.currentVersion.sceneContracts.length === 0) {
-      findings.push({
-        code: 'PLOT_MISSING_SCENES',
-        message: 'Plot Plan 缺少场景契约。',
-        ownerId: plot.currentVersion.plotPlanVersionId,
-        ownerKind: 'plot_plan',
-        severity: 'hard',
-      });
+      findings.push(
+        withStoryValidationRemediation({
+          code: 'PLOT_MISSING_SCENES',
+          message: 'Plot Plan 缺少场景契约。',
+          ownerId: plot.currentVersion.plotPlanVersionId,
+          ownerKind: 'plot_plan',
+          severity: 'hard',
+        }),
+      );
     }
     if (plot.currentVersion.beatContracts.length === 0) {
-      findings.push({
-        code: 'PLOT_MISSING_BEATS',
-        message: 'Plot Plan 缺少节拍契约。',
-        ownerId: plot.currentVersion.plotPlanVersionId,
-        ownerKind: 'plot_plan',
-        severity: 'hard',
-      });
+      findings.push(
+        withStoryValidationRemediation({
+          code: 'PLOT_MISSING_BEATS',
+          message: 'Plot Plan 缺少节拍契约。',
+          ownerId: plot.currentVersion.plotPlanVersionId,
+          ownerKind: 'plot_plan',
+          severity: 'hard',
+        }),
+      );
     }
     if (plot.currentVersion.storyBaseline.storyBaselineId !== input.expectedStoryBaselineId) {
-      findings.push({
-        code: 'PLOT_BASELINE_MISMATCH',
-        message: 'Plot Plan 未锁定当前 Story Baseline。',
-        ownerId: plot.currentVersion.plotPlanVersionId,
-        ownerKind: 'plot_plan',
-        severity: 'hard',
-      });
+      findings.push(
+        withStoryValidationRemediation({
+          code: 'PLOT_BASELINE_MISMATCH',
+          message: 'Plot Plan 未锁定当前 Story Baseline。',
+          ownerId: plot.currentVersion.plotPlanVersionId,
+          ownerKind: 'plot_plan',
+          severity: 'hard',
+        }),
+      );
     }
 
     const result = await this.#withRepository(input.projectId, (repository) =>

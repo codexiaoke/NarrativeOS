@@ -16,6 +16,8 @@ Protocol v33 在上述边界上把 Plot Agent 补齐为连续 Q/A：Workspace �
 
 Protocol v34 把 Scene Planner 从重复整份 PlotPlan 的输出改为有界 Scene/Beat ChangeSet。每轮最多提出少量 SceneContract/BeatContract upsert 和受控撤回，并说明当前覆盖范围、是否完成与下一批范围；长篇通过连续批次扩展，不提高模型单次输出上限。采用时 Kernel 在候选锁定的当前 PlotPlanVersion 上按稳定 ID 合成完整草案，保留主题、故事线、戏剧义务、人物弧和高潮，随后复验场景引用、每场至少一个节拍、节拍顺序与锚点、Narrative UUID 和全部 Plot 领域规则，再发布新的不可变 PlotPlanVersion。场景规划主画布显示正式序列、本轮增改撤、Scene Contract、Beat 顺序、人物/地点绑定、义务/披露/状态变化、创作决策和候选历史；右侧仍只有连续 Q/A。生成、失败或覆盖状态都不会自动采用或完成工作流阶段。
 
+Protocol v35 为每条确定性 StoryValidationFinding 增加 Kernel 拥有的受控 remediation：Story Graph 冲突路由到人物与世界，结构诊断路由到剧情结构，Scene/Beat 问题路由到场景规划。验证主画布显示报告版本、当前性、硬/软 Finding、事实归属和“一键交给 AI 修复”；点击后显式重访对应阶段并使用既有专业 Agent 启动最小修订 Candidate。Agent 成功不会修改报告或正式事实，用户仍须在目标工作台评审采用；采用产生新 StoryBaseline/PlotPlanVersion 后，旧报告按锁定坐标自然变为历史，必须重新运行验证。旧报告 JSON 没有 remediation 时由 Repository 在读取边界确定性补全，不修改历史行。
+
 迁移 `0037_project_plot_stage_conversation` 为 Plot/Scene Agent 新增按 Project、Stage 与 Run 绑定的有界 Message。旧 Run/Candidate 原样保留，不伪造迁移前未保存的原始用户指令；右侧只显示连续对话，候选评审、剧情决策、Diff 和版本历史在中间画布完成。
 
 ## 1. 当前职责
@@ -186,7 +188,7 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - World 与 Storyline Candidate 都作为原子 ChangeSet 在单一事务形成一个 StoryBaseline。Storyline 采用同时保存 Event Version、`nos.rel.causes`、`event_effect` Assertion 与 Event-StateDelta 关联；任一版本、本体、时间或因果校验失败整体回滚。Candidate 拒绝、取消、失败和采用历史全部保留。
 - Plot/Scene 专用 Run、Context、Prompt、Candidate、Review、Audit 与 Outbox；Proposal 必须提交完整严格 `PlotPlanDraft`，采用复用正式 Plot publish Command；
 - PlotPlanVersion 同时保存结构与场景内容指纹。Scene Planner 只能细化 Scene/Beat，采用时再次校验结构指纹，scene-only 发布不会使已确认的 `plot_structure` 阶段过期。
-- `narrative_story_validation_report_versions` 保存针对明确 Target Canon、Ontology Release、StoryBaseline 与 PlotPlanVersion 的不可变确定性报告；Story Graph 硬冲突、Plot 合法性以及 Scene/Beat 覆盖共同决定 `blocked/passing`，Finding 不会自动修复正式事实；
+- `narrative_story_validation_report_versions` 保存针对明确 Target Canon、Ontology Release、StoryBaseline 与 PlotPlanVersion 的不可变确定性报告；Story Graph 硬冲突、Plot 合法性以及 Scene/Beat 覆盖共同决定 `blocked/passing`，Finding 携带由 Kernel 计算的事实归属、修复阶段与最小修订指令，但不会自动修复正式事实；
 - `narrative_script_handoff_versions` 保存通过报告和上述四类输入的不可变锁定。当前输入变化后旧报告与交接继续可读，但 workflow 完成记录变为 stale，剧本工作台不得继续把旧交接当作当前输入；
 - Finalization command receipt、Audit 与 Outbox 保存验证/交接幂等意图和版本事件，不复制 Story Graph、PlotPlan 或自由剧本文本。
 
@@ -246,8 +248,8 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `narrative.adopt/rejectStoryStageAgentCandidate`：显式评审批量人物世界或故事线候选；采用通过有界原子 ChangeSet 形成单一新 StoryBaseline，但不自动完成 Workflow Stage；
 - `narrative.start/get/cancelStoryPlotStageAgentRun`：只在当前 `plot_structure` 或 `scene_planning` 节点运行锁定上下文的 Plot/Scene Agent；
 - `narrative.adopt/rejectStoryPlotStageAgentCandidate`：显式评审完整 PlotPlan 候选；采用走既有 Plot Aggregate，场景候选必须保持结构语义且不会自动完成 Workflow Stage；
-- `narrative.runStoryValidation` Command：只在当前 `validation` 阶段针对正式当前输入发布确定性 ValidationReportVersion；硬 Finding 产生 blocked 报告，软 Finding 保留给用户在显式阶段确认时判断；
-- `narrative.getStoryFinalizationWorkspace` Query：返回当前报告/交接及其相对正式输入的 current 状态，不写入数据库；
+- `narrative.runStoryValidation` Command：只在当前 `validation` 阶段针对正式当前输入发布确定性 ValidationReportVersion；硬 Finding 产生 blocked 报告，软 Finding 保留给用户在显式阶段确认时判断；每条 Finding 的 remediation 只允许回到 `world_building`、`plot_structure` 或 `scene_planning` 形成既有受控 Candidate；
+- `narrative.getStoryFinalizationWorkspace` Query：返回当前报告/交接及其相对正式输入的 current 状态；旧报告缺少 remediation 时确定性补全，只读查询不写入数据库；
 - `narrative.createScriptHandoff` Command：只在当前 `script_handoff` 阶段锁定仍为当前且 passing 的报告、Target Canon、Ontology、StoryBaseline 与 PlotPlan，生成剧本工作台唯一可消费的 ScriptHandoffVersion；
 - `aiProvider.getTextModelSettings/setTextModelSettings` 具名能力：经 Kernel Query/Command Bus 读取或保存 Workspace 非敏感默认 Provider、Model ID 与本地 loopback Endpoint；每个故事 Agent 只在启动时解析一次，项目隐私门禁可拒绝云端且不能静默回退；
 - Main `aiProvider.getCatalog/saveDeepSeekCredential/deleteDeepSeekCredential/testDeepSeekConnection` 具名能力：只返回固定 Provider Catalog、配置状态或脱敏连通性结果；保存操作单向接收 Key，连通性检查只访问固定官方 `/models`，不发送项目或 Prompt 内容，任何响应都不回显密钥和 Provider 原始 Body；

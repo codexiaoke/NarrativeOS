@@ -22,6 +22,7 @@ import type {
   StoryDevelopmentWorkflow,
   StoryAgentWorkspace,
   StoryStageAgentWorkspace,
+  StoryValidationFinding,
   StoryWorkflowStageId,
   StoryAssertion,
   StoryEntityVersion,
@@ -44,7 +45,10 @@ import {
   DEFAULT_SCENE_PLANNING_INSTRUCTION,
 } from './scene-planning-workbench-model';
 import { useStoryPlotStageAgentRun } from './use-story-plot-stage-agent-run';
-import { StoryFinalizationPanel } from './story-finalization-panel';
+import {
+  StoryFinalizationAssistantState,
+  StoryFinalizationPanel,
+} from './story-finalization-panel';
 import { CreativeBriefAgentPanel } from './creative-brief-agent-panel';
 import { CreativeSettingCanvas } from './creative-setting-workbench';
 import {
@@ -437,6 +441,44 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
     }
   }
 
+  async function requestValidationRepair(finding: StoryValidationFinding): Promise<boolean> {
+    if (workflow === null || workflowBusy) return false;
+    const repairStage = finding.remediation.stageId;
+    const targetSection = sectionForStage(repairStage);
+    setWorkflowBusy(true);
+    setWorkflowError(null);
+    try {
+      let nextWorkflow = workflow;
+      if (workflow.activeStageId !== repairStage) {
+        nextWorkflow = await window.narrativeOS.narrative.activateStoryWorkflowStage({
+          expectedWorkflowVersion: workflow.version,
+          idempotencyKey: crypto.randomUUID(),
+          projectId,
+          stageId: repairStage,
+        });
+      }
+      setWorkflow(nextWorkflow);
+      setStage(nextWorkflow.activeStageId);
+      setViewSelection({ section: targetSection, view: 'editor' });
+      setDecisionSection(null);
+      onSectionChange(targetSection);
+
+      const started =
+        repairStage === 'world_building'
+          ? await worldAgentRun.sendInstruction(finding.remediation.instruction)
+          : repairStage === 'plot_structure'
+            ? await plotAgentRun.sendInstruction(finding.remediation.instruction)
+            : await sceneAgentRun.sendInstruction(finding.remediation.instruction);
+      if (!started) setWorkflowError('修复阶段已打开，但 AI 修订未启动，请检查右侧提示后重试。');
+      return started;
+    } catch {
+      setWorkflowError('无法进入 Finding 对应的修复阶段，请刷新当前工作流后重试。');
+      return false;
+    } finally {
+      setWorkflowBusy(false);
+    }
+  }
+
   async function completeStage(): Promise<void> {
     if (workflow === null || workflowBusy) return;
     setWorkflowBusy(true);
@@ -797,7 +839,26 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
     workflow?.stages.find((item) => item.readiness === 'stale' || item.readiness === 'ready') ??
     workflow?.stages.find((item) => item.readiness !== 'complete') ??
     activeWorkflowStage;
-  const contentStageId = stageForSection(section, workflow?.activeStageId ?? stage);
+  const activeFinalizationStageId =
+    activeWorkflowStage?.stageId === 'validation' ||
+    activeWorkflowStage?.stageId === 'script_handoff'
+      ? activeWorkflowStage.stageId
+      : null;
+  const recommendedFinalizationStageId =
+    recommendedWorkflowStage?.stageId === 'validation' ||
+    recommendedWorkflowStage?.stageId === 'script_handoff'
+      ? recommendedWorkflowStage.stageId
+      : null;
+  const contentStageId =
+    section === 'diagnostics' &&
+    (activeFinalizationStageId !== null || recommendedFinalizationStageId !== null)
+      ? (activeFinalizationStageId ?? recommendedFinalizationStageId ?? stage)
+      : stageForSection(section, workflow?.activeStageId ?? stage);
+  const finalizationStageId =
+    section === 'diagnostics' &&
+    (contentStageId === 'validation' || contentStageId === 'script_handoff')
+      ? contentStageId
+      : null;
   const selectedWorkflowStage =
     workflow?.stages.find((item) => item.stageId === contentStageId) ?? null;
   const canComplete =
@@ -947,7 +1008,9 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
                 ? '处理中'
                 : `确认「${selectedWorkflowStage?.label ?? stageLabel(stage)}」`}
             </button>
-          ) : !sectionStageIsActive && isContentSection(section) && canActivateSelectedStage ? (
+          ) : !sectionStageIsActive &&
+            (isContentSection(section) || finalizationStageId !== null) &&
+            canActivateSelectedStage ? (
             <button
               className="secondary-button"
               disabled={workflowBusy}
@@ -1077,7 +1140,19 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
                 worldWorkspace={worldAgentWorkspace}
               />
             ) : section === 'diagnostics' ? (
-              <StoryDiagnosticsCanvas workflow={workflow} />
+              finalizationStageId === null ? (
+                <StoryDiagnosticsCanvas workflow={workflow} />
+              ) : (
+                <StoryFinalizationPanel
+                  isActive={selectedWorkflowStage?.isActive ?? false}
+                  onChanged={load}
+                  onRequestRepair={requestValidationRepair}
+                  overview={overview}
+                  plotPlan={plotPlan}
+                  projectId={projectId}
+                  stageId={finalizationStageId}
+                />
+              )
             ) : section === 'history' ? (
               <StoryHistoryCanvas
                 briefWorkspace={briefAgentWorkspace}
@@ -1119,13 +1194,11 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
               currentStageLabel={recommendedWorkflowStage?.label ?? null}
               onBriefAgentWorkspaceChange={updateBriefAgentWorkspace}
               onBriefAgentSendInstruction={briefAgentRun.sendInstruction}
-              onAdopted={load}
               onPlotAgentSendInstruction={plotAgentRun.sendInstruction}
               onPlotAgentWorkspaceChange={updatePlotAgentWorkspace}
               onSceneAgentSendInstruction={sceneAgentRun.sendInstruction}
               onSceneAgentWorkspaceChange={updateSceneAgentWorkspace}
               overview={overview}
-              plotPlan={plotPlan}
               plotAgentError={plotAgentRun.error}
               plotAgentSendBusy={plotAgentRun.busy}
               plotAgentWorkspace={plotAgentWorkspace}
@@ -1808,7 +1881,6 @@ function StoryAssistantContent({
   briefAgentWorkspace,
   onBriefAgentSendInstruction,
   onBriefAgentWorkspaceChange,
-  onAdopted,
   onPlotAgentSendInstruction,
   onPlotAgentWorkspaceChange,
   onSceneAgentSendInstruction,
@@ -1820,7 +1892,6 @@ function StoryAssistantContent({
   onWorldAgentSendInstruction,
   onWorldAgentWorkspaceChange,
   overview,
-  plotPlan,
   plotAgentError,
   plotAgentSendBusy,
   plotAgentWorkspace,
@@ -1845,7 +1916,6 @@ function StoryAssistantContent({
   readonly briefAgentWorkspace: CreativeBriefAgentWorkspace;
   readonly onBriefAgentSendInstruction: (instruction: string) => Promise<boolean>;
   readonly onBriefAgentWorkspaceChange: (workspace: CreativeBriefAgentWorkspace) => void;
-  readonly onAdopted: () => Promise<void>;
   readonly onPlotAgentSendInstruction: (instruction: string) => Promise<boolean>;
   readonly onPlotAgentWorkspaceChange: (workspace: StoryPlotStageAgentWorkspace) => void;
   readonly onSceneAgentSendInstruction: (instruction: string) => Promise<boolean>;
@@ -1857,7 +1927,6 @@ function StoryAssistantContent({
   readonly onWorldAgentSendInstruction: (instruction: string) => Promise<boolean>;
   readonly onWorldAgentWorkspaceChange: (workspace: StoryStageAgentWorkspace) => void;
   readonly overview: NarrativeOverview | null;
-  readonly plotPlan: PlotPlanSnapshot | null;
   readonly plotAgentError: string | null;
   readonly plotAgentSendBusy: boolean;
   readonly plotAgentWorkspace: StoryPlotStageAgentWorkspace;
@@ -1946,16 +2015,7 @@ function StoryAssistantContent({
     );
   }
   if (stage?.stageId === 'validation' || stage?.stageId === 'script_handoff') {
-    return (
-      <StoryFinalizationPanel
-        key={stage.stageId}
-        onChanged={onAdopted}
-        overview={overview}
-        plotPlan={plotPlan}
-        projectId={projectId}
-        stageId={stage.stageId}
-      />
-    );
+    return <StoryFinalizationAssistantState key={stage.stageId} stageId={stage.stageId} />;
   }
   if (stage?.stageId === 'story_core') {
     return (

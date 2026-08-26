@@ -37,6 +37,12 @@ export const storyValidationFindingSchema = z
     message: z.string().trim().min(1).max(500),
     ownerId: z.string().trim().min(1).max(160).nullable(),
     ownerKind: z.enum(['plot_plan', 'project', 'scene_contract', 'story_graph']),
+    remediation: z
+      .object({
+        instruction: z.string().trim().min(1).max(4_000),
+        stageId: z.enum(['plot_structure', 'scene_planning', 'world_building']),
+      })
+      .strict(),
     severity: z.enum(['hard', 'soft']),
   })
   .strict();

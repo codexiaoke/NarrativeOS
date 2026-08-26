@@ -1,14 +1,24 @@
-import { CheckCircle2, FileCheck2, LoaderCircle, ShieldAlert, Workflow } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  FileCheck2,
+  LoaderCircle,
+  Sparkles,
+  Workflow,
+} from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 
 import type {
   NarrativeOverview,
   PlotPlanSnapshot,
   StoryFinalizationWorkspace,
+  StoryValidationFinding,
 } from '@narrativeos/contracts';
 
 interface StoryFinalizationPanelProps {
+  readonly isActive: boolean;
   readonly onChanged: () => Promise<void>;
+  readonly onRequestRepair: (finding: StoryValidationFinding) => Promise<boolean>;
   readonly overview: NarrativeOverview;
   readonly plotPlan: PlotPlanSnapshot | null;
   readonly projectId: string;
@@ -16,7 +26,9 @@ interface StoryFinalizationPanelProps {
 }
 
 export function StoryFinalizationPanel({
+  isActive,
   onChanged,
+  onRequestRepair,
   overview,
   plotPlan,
   projectId,
@@ -30,6 +42,7 @@ export function StoryFinalizationPanel({
     reportIsCurrent: false,
   });
   const [busy, setBusy] = useState(false);
+  const [repairingKey, setRepairingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
@@ -78,6 +91,20 @@ export function StoryFinalizationPanel({
     }
   }
 
+  async function requestRepair(finding: StoryValidationFinding, key: string): Promise<void> {
+    if (!workspace.reportIsCurrent) return;
+    setRepairingKey(key);
+    setError(null);
+    try {
+      const started = await onRequestRepair(finding);
+      if (!started) setError('没有启动修复，请检查全局文本模型配置后重试。');
+    } catch {
+      setError('无法进入对应修复阶段，请刷新工作流后重试。');
+    } finally {
+      setRepairingKey(null);
+    }
+  }
+
   async function createHandoff(): Promise<void> {
     const report = workspace.currentReport;
     if (currentPlot === null || report === null) return;
@@ -106,60 +133,132 @@ export function StoryFinalizationPanel({
   if (stageId === 'validation') {
     const report = workspace.currentReport;
     return (
-      <div className="story-agent-panel story-finalization-panel">
-        <header>
-          <span className="story-assistant-state__icon">
-            <ShieldAlert aria-hidden="true" size={18} />
-          </span>
+      <article className="story-finalization-workbench">
+        <header className="story-finalization-workbench__header">
           <div>
-            <strong>Continuity Auditor</strong>
-            <small>确定性检查 · 不自动修改正式故事</small>
+            <small>验证锁定</small>
+            <h2>检查正式故事，逐项处理问题</h2>
+            <p>规则负责发现问题；AI 只提出对应模块的修复候选，采用权仍在你。</p>
           </div>
-        </header>
-        {report === null ? (
-          <p>检查故事图冲突、剧情诊断、场景与节拍覆盖，并锁定本次检查的明确版本。</p>
-        ) : (
-          <section className="story-agent-candidate">
-            <small>{workspace.reportIsCurrent ? '当前验证报告' : '历史报告 · 输入已变化'}</small>
-            <h3>{report.status === 'passing' ? '验证通过' : '存在硬阻塞'}</h3>
-            <p>
-              StoryBaseline v{overview.currentStoryBaseline.version} · PlotPlan v
-              {currentPlot?.version ?? '—'} · {report.findings.length} 条 Finding
-            </p>
-            {report.findings.length === 0 ? (
-              <div className="story-agent-policy">
-                <span>
-                  <CheckCircle2 aria-hidden="true" size={13} />
-                  未发现硬冲突或软诊断
-                </span>
-              </div>
+          <button
+            className="secondary-button"
+            disabled={!isActive || busy || currentPlot === null}
+            onClick={() => void runValidation()}
+            type="button"
+          >
+            {busy ? (
+              <LoaderCircle className="story-agent-panel__spinner" size={14} />
             ) : (
-              <ul className="story-stage-agent-candidate-list">
-                {report.findings.map((finding, index) => (
-                  <li key={`${finding.code}:${finding.ownerId ?? index}`}>
-                    <strong>{finding.severity === 'hard' ? '硬阻塞' : '软诊断'}</strong>
-                    <small>{finding.message}</small>
-                  </li>
-                ))}
-              </ul>
+              <FileCheck2 size={14} />
             )}
+            {report === null ? '运行验证' : '重新验证当前版本'}
+          </button>
+        </header>
+
+        {report === null ? (
+          <section className="story-finalization-workbench__empty">
+            <FileCheck2 aria-hidden="true" size={20} />
+            <h3>还没有验证报告</h3>
+            <p>
+              {isActive
+                ? '将检查故事图冲突、剧情诊断、场景与节拍覆盖，并锁定明确版本。'
+                : '先点击顶部“在此继续创作”进入验证阶段，再运行确定性检查。'}
+            </p>
           </section>
+        ) : (
+          <>
+            <section className="story-finalization-summary">
+              <span className={report.status === 'passing' ? 'is-passing' : 'is-blocked'}>
+                {report.status === 'passing' ? (
+                  <CheckCircle2 size={16} />
+                ) : (
+                  <AlertTriangle size={16} />
+                )}
+                {report.status === 'passing' ? '验证通过' : '存在硬阻塞'}
+              </span>
+              <dl>
+                <div>
+                  <dt>报告版本</dt>
+                  <dd>v{report.version}</dd>
+                </div>
+                <div>
+                  <dt>故事基线</dt>
+                  <dd>v{overview.currentStoryBaseline.version}</dd>
+                </div>
+                <div>
+                  <dt>剧情计划</dt>
+                  <dd>v{currentPlot?.version ?? '—'}</dd>
+                </div>
+                <div>
+                  <dt>状态</dt>
+                  <dd>{workspace.reportIsCurrent ? '当前' : '已过期'}</dd>
+                </div>
+              </dl>
+            </section>
+
+            {report.findings.length === 0 ? (
+              <section className="story-finalization-workbench__empty is-passing">
+                <CheckCircle2 aria-hidden="true" size={20} />
+                <h3>没有发现需要处理的问题</h3>
+                <p>当前报告可以用于确认验证阶段并创建剧本交接。</p>
+              </section>
+            ) : (
+              <section
+                className="story-validation-findings"
+                aria-labelledby="story-validation-findings-title"
+              >
+                <header>
+                  <div>
+                    <h3 id="story-validation-findings-title">检查结果</h3>
+                    <p>
+                      {report.findings.length} 条 Finding · 先处理硬阻塞，软诊断可由你判断是否修订。
+                    </p>
+                  </div>
+                </header>
+                <div>
+                  {report.findings.map((finding, index) => {
+                    const key = `${finding.code}:${finding.ownerId ?? index}`;
+                    return (
+                      <article key={key}>
+                        <span
+                          className={`story-validation-finding__severity is-${finding.severity}`}
+                        >
+                          {finding.severity === 'hard' ? '硬阻塞' : '软诊断'}
+                        </span>
+                        <div>
+                          <strong>{finding.message}</strong>
+                          <small>
+                            {ownerLabel(finding.ownerKind)} · 修复位置：
+                            {repairStageLabel(finding.remediation.stageId)}
+                          </small>
+                        </div>
+                        <button
+                          disabled={!workspace.reportIsCurrent || repairingKey !== null}
+                          onClick={() => void requestRepair(finding, key)}
+                          type="button"
+                        >
+                          {repairingKey === key ? (
+                            <LoaderCircle className="story-agent-panel__spinner" size={14} />
+                          ) : (
+                            <Sparkles size={14} />
+                          )}
+                          交给 AI 修复
+                        </button>
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+          </>
         )}
-        <button
-          disabled={busy || currentPlot === null}
-          onClick={() => void runValidation()}
-          type="button"
-        >
-          {busy ? (
-            <LoaderCircle className="story-agent-panel__spinner" size={14} />
-          ) : (
-            <FileCheck2 size={14} />
-          )}
-          {report === null ? '运行验证并锁定' : '重新验证当前版本'}
-        </button>
-        <small>报告采用 Kernel 规则生成；AI 修复建议后续仍必须形成候选并由你采用。</small>
+        {!workspace.reportIsCurrent && report !== null ? (
+          <p className="story-finalization-workbench__notice">
+            正式故事或剧情已经变化，这份报告仅保留为历史；请重新验证当前版本。
+          </p>
+        ) : null}
         {error === null ? null : <p className="story-agent-panel__error">{error}</p>}
-      </div>
+      </article>
     );
   }
 
@@ -169,50 +268,106 @@ export function StoryFinalizationPanel({
     workspace.reportIsCurrent &&
     workspace.currentReport?.status === 'passing';
   return (
-    <div className="story-agent-panel story-finalization-panel">
-      <header>
-        <span className="story-assistant-state__icon">
-          <Workflow aria-hidden="true" size={18} />
-        </span>
+    <article className="story-finalization-workbench">
+      <header className="story-finalization-workbench__header">
         <div>
-          <strong>Handoff Compiler</strong>
-          <small>冻结明确版本 · 剧本只消费交接快照</small>
+          <small>剧本交接</small>
+          <h2>冻结故事输入，交给剧本工作台</h2>
+          <p>剧本只读取这份交接锁定的正典、本体、故事基线、剧情计划与验证报告。</p>
         </div>
+        <button
+          className="primary-button"
+          disabled={!isActive || busy || !canHandoff}
+          onClick={() => void createHandoff()}
+          type="button"
+        >
+          {busy ? (
+            <LoaderCircle className="story-agent-panel__spinner" size={14} />
+          ) : (
+            <Workflow size={14} />
+          )}
+          {handoff === null ? '创建剧本交接' : '重新交接当前版本'}
+        </button>
       </header>
       {handoff === null ? (
-        <p>创建不可变交接版本，锁定 Target Canon、Ontology、StoryBaseline、PlotPlan 与验证报告。</p>
+        <section className="story-finalization-workbench__empty">
+          <Workflow aria-hidden="true" size={20} />
+          <h3>尚未创建交接</h3>
+          <p>
+            {canHandoff
+              ? '当前验证已通过，可以创建不可变交接版本。'
+              : '请先生成当前且通过的验证报告。'}
+          </p>
+        </section>
       ) : (
-        <section className="story-agent-candidate">
-          <small>{workspace.handoffIsCurrent ? '当前交接已就绪' : '历史交接 · 输入已变化'}</small>
-          <h3>Script Handoff v{handoff.version}</h3>
-          <ul className="story-stage-agent-candidate-list">
-            <li>
-              <strong>Story Baseline</strong>
-              <small>{shortId(handoff.storyBaselineId)}</small>
-            </li>
-            <li>
-              <strong>Plot Plan</strong>
-              <small>{shortId(handoff.plotPlanVersionId)}</small>
-            </li>
-            <li>
-              <strong>Validation</strong>
-              <small>{shortId(handoff.validationReportVersionId)}</small>
-            </li>
-          </ul>
+        <section className="story-finalization-summary">
+          <span className={workspace.handoffIsCurrent ? 'is-passing' : 'is-blocked'}>
+            <Workflow size={16} /> Script Handoff v{handoff.version}
+          </span>
+          <dl>
+            <div>
+              <dt>Story Baseline</dt>
+              <dd>{shortId(handoff.storyBaselineId)}</dd>
+            </div>
+            <div>
+              <dt>Plot Plan</dt>
+              <dd>{shortId(handoff.plotPlanVersionId)}</dd>
+            </div>
+            <div>
+              <dt>Validation</dt>
+              <dd>{shortId(handoff.validationReportVersionId)}</dd>
+            </div>
+            <div>
+              <dt>状态</dt>
+              <dd>{workspace.handoffIsCurrent ? '当前' : '已过期'}</dd>
+            </div>
+          </dl>
         </section>
       )}
-      <button disabled={busy || !canHandoff} onClick={() => void createHandoff()} type="button">
-        {busy ? (
-          <LoaderCircle className="story-agent-panel__spinner" size={14} />
-        ) : (
-          <Workflow size={14} />
-        )}
-        {handoff === null ? '创建剧本交接' : '为当前版本重新交接'}
-      </button>
-      {!canHandoff ? <small>请先在“验证锁定”阶段生成当前且通过的报告。</small> : null}
       {error === null ? null : <p className="story-agent-panel__error">{error}</p>}
+    </article>
+  );
+}
+
+export function StoryFinalizationAssistantState({
+  stageId,
+}: {
+  readonly stageId: 'script_handoff' | 'validation';
+}) {
+  return (
+    <div className="story-assistant-state story-stage-agent-state">
+      <span className="story-assistant-state__icon">
+        {stageId === 'validation' ? (
+          <FileCheck2 aria-hidden="true" size={18} />
+        ) : (
+          <Workflow aria-hidden="true" size={18} />
+        )}
+      </span>
+      <strong>{stageId === 'validation' ? '验证由规则执行' : '交接由 Kernel 锁定'}</strong>
+      <p>
+        {stageId === 'validation'
+          ? '在中间画布运行检查。遇到 Finding 时，可以把它交给对应专业 Agent 形成受控候选。'
+          : '在中间画布确认明确版本；创建交接不会自动生成剧本正文。'}
+      </p>
     </div>
   );
+}
+
+function ownerLabel(ownerKind: StoryValidationFinding['ownerKind']): string {
+  return {
+    plot_plan: '剧情计划',
+    project: '项目',
+    scene_contract: '场景契约',
+    story_graph: '故事图事实',
+  }[ownerKind];
+}
+
+function repairStageLabel(stageId: StoryValidationFinding['remediation']['stageId']): string {
+  return {
+    plot_structure: '剧情结构',
+    scene_planning: '场景规划',
+    world_building: '人物与世界',
+  }[stageId];
 }
 
 function shortId(value: string): string {

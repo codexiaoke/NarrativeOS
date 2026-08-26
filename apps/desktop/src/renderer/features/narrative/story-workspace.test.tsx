@@ -1433,11 +1433,11 @@ describe('StoryWorkspace', () => {
     bridge.getPlotPlan.mockResolvedValue({
       currentVersion: {
         arcContracts: [],
-        beatContracts: [{ beatContractId: id(74) }],
+        beatContracts: [],
         dramaticObligations: [],
         plotPlanVersionId,
         plotThreads: [],
-        sceneContracts: [{ sceneContractId: id(73), title: '风暴前的灯塔' }],
+        sceneContracts: [],
         version: 2,
       },
       projectId,
@@ -1446,12 +1446,25 @@ describe('StoryWorkspace', () => {
     const report = {
       contentHash: 'a'.repeat(64),
       createdAt,
-      findings: [],
+      findings: [
+        {
+          code: 'PLOT_MISSING_SCENES' as const,
+          message: '剧情计划还没有场景契约。',
+          ownerId: plotPlanVersionId,
+          ownerKind: 'plot_plan' as const,
+          remediation: {
+            instruction:
+              '请修复验证 Finding PLOT_MISSING_SCENES，只提交解决这条 Finding 所需的最小场景规划候选。',
+            stageId: 'scene_planning' as const,
+          },
+          severity: 'hard' as const,
+        },
+      ],
       ontologyReleaseId: 'core:narrative:v1',
       plotPlanVersionId,
       projectId,
       reason: '验证。',
-      status: 'passing' as const,
+      status: 'blocked' as const,
       storyBaselineId: overview.currentStoryBaseline.storyBaselineId,
       targetCanonScopeId: overview.targetCanon.canonScopeId,
       validationReportId: id(71),
@@ -1474,10 +1487,19 @@ describe('StoryWorkspace', () => {
         reportIsCurrent: true,
       });
     bridge.runStoryValidation.mockResolvedValue(report);
+    bridge.startStoryPlotStageAgentRun.mockResolvedValue({
+      activeRun: null,
+      candidateHistory: [],
+      decisions: [],
+      latestCandidate: null,
+      messages: [],
+      reviewReadiness: { state: 'none' },
+      stageId: 'scene_planning',
+    });
     renderStoryWorkspace('diagnostics');
 
-    expect(await screen.findByText('Continuity Auditor')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '运行验证并锁定' }));
+    expect(await screen.findByText('检查正式故事，逐项处理问题')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '运行验证' }));
     await waitFor(() => expect(bridge.runStoryValidation).toHaveBeenCalledOnce());
     expect(bridge.runStoryValidation).toHaveBeenCalledWith({
       expectedCurrentValidationReportVersionId: null,
@@ -1487,7 +1509,23 @@ describe('StoryWorkspace', () => {
       projectId,
       reason: '用户在故事工作台运行确定性验证并锁定当前输入。',
     });
-    expect(await screen.findByText('验证通过')).toBeTruthy();
+    expect(await screen.findByText('存在硬阻塞')).toBeTruthy();
+    expect(screen.getByText('剧情计划还没有场景契约。')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '交给 AI 修复' }));
+    await waitFor(() =>
+      expect(bridge.activateStoryWorkflowStage).toHaveBeenCalledWith(
+        expect.objectContaining({ projectId, stageId: 'scene_planning' }),
+      ),
+    );
+    await waitFor(() =>
+      expect(bridge.startStoryPlotStageAgentRun).toHaveBeenCalledWith(
+        expect.objectContaining({
+          instruction: expect.stringContaining('PLOT_MISSING_SCENES'),
+          projectId,
+          stageId: 'scene_planning',
+        }),
+      ),
+    );
     expect(bridge.completeStoryWorkflowStage).not.toHaveBeenCalled();
   });
 });

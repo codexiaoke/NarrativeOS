@@ -2,6 +2,7 @@ import type { StoryPlotStageAgentMessage, WorldStateSnapshot } from '@narrativeo
 import { describe, expect, it } from 'vitest';
 
 import {
+  compilePlotStageContext,
   projectCompletedPlotStageConversation,
   projectPlotPlanContext,
   projectWorldContext,
@@ -51,31 +52,60 @@ describe('projectCompletedPlotStageConversation', () => {
     });
   });
 
-  it('removes production appearance and provenance from scene-planning world context', () => {
-    const world = {
-      assertions: [],
-      entities: [
-        {
-          aliases: [],
-          createdAt: '2026-08-26T00:00:00.000Z',
-          description: '主角',
-          displayName: '顾鸣',
-          entityTypeId: 'character',
-          narrativeProfile: {
-            appearance: { stablePhysicalTraits: ['短发'] },
-            externalGoal: '查清真相',
-            profileKind: 'character',
+  it.each(['plot_structure', 'scene_planning'] as const)(
+    'removes production appearance and provenance from %s world context',
+    (stageId) => {
+      const world = {
+        assertions: [],
+        conflicts: [],
+        entities: [
+          {
+            aliases: [],
+            createdAt: '2026-08-26T00:00:00.000Z',
+            description: '主角',
+            displayName: '顾鸣',
+            entityTypeId: 'character',
+            narrativeProfile: {
+              appearance: { stablePhysicalTraits: ['短发'] },
+              externalGoal: '查清真相',
+              profileKind: 'character',
+            },
+            storyEntityId: id(1),
           },
-          storyEntityId: id(1),
-        },
-      ],
-      events: [],
-    } as unknown as WorldStateSnapshot;
+        ],
+        events: [],
+      } as unknown as WorldStateSnapshot;
 
-    const projected = JSON.stringify(projectWorldContext('scene_planning', world));
-    expect(projected).toContain('查清真相');
-    expect(projected).not.toContain('stablePhysicalTraits');
-    expect(projected).not.toContain('createdAt');
+      const projected = JSON.stringify(projectWorldContext(stageId, world));
+      expect(projected).toContain('查清真相');
+      expect(projected).not.toContain('stablePhysicalTraits');
+      expect(projected).not.toContain('createdAt');
+    },
+  );
+
+  it('tells plot revisions to preserve existing scenes and beats', () => {
+    const compilation = compilePlotStageContext({
+      instruction: '只修正高潮引用。',
+      ontology: { state: 'uninitialized' },
+      overview: {
+        currentStoryBaseline: { storyBaselineId: id(3) },
+        currentStoryDesign: { logline: '一句话', title: '雾灯' },
+        targetCanon: {},
+      },
+      plot: { currentVersion: null },
+      stageId: 'plot_structure',
+      workspace: {
+        candidateHistory: [],
+        latestCandidate: null,
+        messages: [],
+        reviewReadiness: { state: 'empty' },
+      },
+      world: { assertions: [], conflicts: [], entities: [], events: [] },
+    } as unknown as Parameters<typeof compilePlotStageContext>[0]);
+
+    expect(compilation.systemPrompt).toContain(
+      '修订已有正式 PlotPlan 时，必须完整保留所有未被用户要求改变的 SceneContract 与 BeatContract',
+    );
   });
 });
 

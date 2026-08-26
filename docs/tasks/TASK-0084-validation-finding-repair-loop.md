@@ -1,6 +1,6 @@
 # TASK-0084 验证 Finding 受控修复闭环
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -57,18 +57,19 @@
 
 ## 7. Acceptance criteria
 
-- [ ] Given 当前验证报告包含任意 Finding，Then 每条 Finding 都有 Kernel 生成的目标修复阶段、可执行指令和事实归属；
-- [ ] Given 用户在验证工作台点击修复，Then 应用重访并打开正确的专业工作台，自动提交一次受限自然语言修订；
-- [ ] Given 修复 Agent 成功，Then 只产生既有类型的 pending Candidate，不改变正式 Story Graph、PlotPlan、ValidationReport 或 Workflow Completion；
-- [ ] Given 用户采用修复 Candidate，Then 拥有模块创建新正式版本，旧报告显示为已过期且不能用于 Script Handoff；
-- [ ] Given 用户重新进入验证并运行检查，Then 发布新不可变报告，旧报告仍保留且新报告基于当前 StoryBaseline/PlotPlan；
-- [ ] Given 旧项目报告 JSON 没有 remediation，Then Query 仍可读取并确定性生成修复入口，不修改旧行；
-- [ ] Contract、Protocol、类型、Lint、定向测试与桌面真实 DeepSeek 修复验证通过。
+- [x] Given 当前验证报告包含任意 Finding，Then 每条 Finding 都有 Kernel 生成的目标修复阶段、可执行指令和事实归属；
+- [x] Given 用户在验证工作台点击修复，Then 应用重访并打开正确的专业工作台，自动提交一次受限自然语言修订；
+- [x] Given 修复 Agent 成功，Then 只产生既有类型的 pending Candidate，不改变正式 Story Graph、PlotPlan、ValidationReport 或 Workflow Completion；
+- [x] Given 用户采用修复 Candidate，Then 拥有模块创建新正式版本，旧报告显示为已过期且不能用于 Script Handoff；
+- [x] Given 用户重新进入验证并运行检查，Then 发布新不可变报告，旧报告仍保留且新报告基于当前 StoryBaseline/PlotPlan；
+- [x] Given 旧项目报告 JSON 没有 remediation，Then Query 仍可读取并确定性生成修复入口，不修改旧行；
+- [x] Contract、Protocol、类型、Lint、定向测试与桌面真实 DeepSeek 修复验证通过。
 
 ## 8. Allowed changes
 
 - `packages/contracts` 的 Story Finalization 公共契约与 Protocol；
 - Kernel Narrative Finalization 服务、兼容读取和相关测试；
+- Plot Stage Context 的有界 Narrative 投影与“首版/修订”提示规则，确保成熟项目的修复请求不超过 Agent Runtime 上限且不删除既有 Scene/Beat；
 - Desktop Main/Preload 既有具名能力的类型同步、Renderer 验证工作台、导航与样式；
 - Narrative 模块文档、本 Task Spec。
 
@@ -99,4 +100,8 @@ None。
 
 ## 13. Completion evidence
 
-待完成后填写。
+- Protocol 升级至 v35；每条 Finding 保存稳定的 `remediation.stageId` 与受限自然语言指令，旧报告在 Repository 读取边界确定性补全。
+- 验证主画布支持当前性、严重度、事实归属、修复位置、一键交给对应 Agent、重新验证与 Script Handoff 门禁。
+- 《雾灯》真实 DeepSeek 验收：从报告 v1 的 `related_to` 与 `possesses` 硬阻塞进入人物与世界 Agent；拒绝会保留冲突的候选，分别采用 2 条与 1 条 assertion termination 的最小修复；Story Baseline 从 v36 更新至 v38，旧报告均显示过期，新报告不再包含两条 Story Graph 冲突。
+- 真实运行暴露 Plot Stage 用户提示达到 62,907 字符、超过 Runtime 60,000 上限；改为对剧情所需实体/事实/事件/冲突做有界投影，并明确已有 PlotPlan 修订不得套用首版 1 Scene/Beat 限制。
+- 自动验证：`pnpm lint`、`pnpm typecheck`、Finalization Contract/Unit/Integration 与 Renderer 定向测试、Plot Context Compiler 回归测试均通过。

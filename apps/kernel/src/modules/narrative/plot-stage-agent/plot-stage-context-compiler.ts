@@ -88,10 +88,9 @@ export function projectPlotPlanContext(
 }
 
 export function projectWorldContext(
-  stageId: ExecutableStoryPlotStageId,
+  _stageId: ExecutableStoryPlotStageId,
   world: WorldStateSnapshot,
 ): unknown {
-  if (stageId === 'plot_structure') return world;
   return {
     assertions: world.assertions.map((assertion) => {
       const base = {
@@ -128,6 +127,7 @@ export function projectWorldContext(
       turn: event.turn,
       worldRange: event.worldRange,
     })),
+    conflicts: world.conflicts,
   };
 }
 
@@ -154,6 +154,7 @@ function systemPromptFor(stageId: ExecutableStoryPlotStageId): string {
   const stageRule =
     stageId === 'plot_structure'
       ? `建立主题、唯一主线、必要支线、戏剧义务、人物弧与高潮。剧情结构阶段不得提前展开场景规划：只提供 1 个代表性 SceneContract 和 1 个 BeatContract 作为下一阶段的结构锚点；完整场景与节拍由 scene_planning 阶段生成。
+上述 1 个 Scene/Beat 限制只适用于尚无正式 PlotPlan 的首版候选。修订已有正式 PlotPlan 时，必须完整保留所有未被用户要求改变的 SceneContract 与 BeatContract，不得把已有场景或节拍缩减为首版骨架。
 首版候选保持紧凑：1 条主线、至多 1 条必要支线、1–3 个戏剧义务和 1–3 条人物弧；描述字段应简洁，非必要数组保持为空。
 当存在会明显改变主线、人物选择、高潮、结局或主题表达的方向时，默认给出 2–4 个互斥 decisionProposals，明确推荐项、理由和下游影响。普通信息缺口放入 openQuestions。`
       : `只规划 SceneContract 与 BeatContract，不得重写主题、PlotThread、Obligation、Arc 或 Climax。每轮返回有界 Scene/Beat ChangeSet：通过 upsert 使用稳定 ID 新增或修改，通过 removed IDs 撤回；不要重复未变化的场景或节拍。上下文中的 priorSceneIndex 是较早场景的只读索引，recentSceneContracts/recentBeatContracts 是可直接续写或修改的最近窗口。

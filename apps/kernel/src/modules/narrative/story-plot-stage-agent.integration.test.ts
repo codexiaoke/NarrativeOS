@@ -24,6 +24,7 @@ import type {
   AgentRuntimeExecuteRequest,
   AgentRuntimeExecuteResponse,
 } from '@narrativeos/contracts/internal';
+import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createKernelService, type KernelService } from '../../kernel-service';
@@ -287,6 +288,44 @@ describe('plot and scene planning stage agents', () => {
     expect(reportReplay).toMatchObject({
       ok: true,
       result: { validationReportVersionId: report.result.validationReportVersionId },
+    });
+    const database = new Database(
+      path.join(workspaceRoot, 'projects', `${projectId}.nosproj`, 'project.sqlite'),
+    );
+    database
+      .prepare(
+        `UPDATE narrative_story_validation_report_versions
+         SET findings_json = ?
+         WHERE validation_report_version_id = ?`,
+      )
+      .run(
+        JSON.stringify([
+          {
+            code: 'PLOT_DIAGNOSTIC',
+            message: '旧报告中的剧情软诊断。',
+            ownerId: adoptedScene.result.plotPlan.plotPlanVersionId,
+            ownerKind: 'plot_plan',
+            severity: 'soft',
+          },
+        ]),
+        report.result.validationReportVersionId,
+      );
+    database.close();
+    const upgradedLegacyReport = await service.handle(
+      createNarrativeGetStoryFinalizationWorkspaceRequest(randomUUID(), projectId),
+    );
+    expect(upgradedLegacyReport).toMatchObject({
+      ok: true,
+      result: {
+        currentReport: {
+          findings: [
+            {
+              code: 'PLOT_DIAGNOSTIC',
+              remediation: { stageId: 'plot_structure' },
+            },
+          ],
+        },
+      },
     });
     const validationWorkflow = await getWorkflow(service, projectId);
     expect(

@@ -50,6 +50,10 @@ describe('story finalization contracts', () => {
           message: '缺少场景。',
           ownerId: plotId,
           ownerKind: 'plot_plan',
+          remediation: {
+            instruction: '补全缺失场景，只提交最小场景规划候选。',
+            stageId: 'scene_planning',
+          },
           severity: 'hard',
         },
       ],

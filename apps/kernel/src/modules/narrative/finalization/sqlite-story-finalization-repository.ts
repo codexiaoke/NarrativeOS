@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   scriptHandoffVersionSchema,
   storyFinalizationWorkspaceSchema,
+  storyValidationFindingSchema,
   storyValidationReportVersionSchema,
   type NarrativeCreateScriptHandoffRequest,
   type NarrativeRunStoryValidationRequest,
@@ -13,9 +14,16 @@ import {
   type StoryValidationReportVersion,
 } from '@narrativeos/contracts';
 import Database from 'better-sqlite3';
+import { z } from 'zod';
 
 import type { ProjectScope } from '../application/ports';
 import { NarrativeError, narrativeIntentFingerprint } from '../domain/narrative';
+import { withStoryValidationRemediation } from './story-validation-remediation';
+
+const storedStoryValidationFindingSchema = z.union([
+  storyValidationFindingSchema,
+  storyValidationFindingSchema.omit({ remediation: true }),
+]);
 
 interface CurrentCoordinates {
   readonly ontologyReleaseId: string;
@@ -300,9 +308,15 @@ export class SqliteStoryFinalizationRepository {
       | undefined;
     if (row === undefined) throw new NarrativeError('NOT_FOUND', 'Validation report not found.');
     const { findingsJson, ...report } = row;
+    const storedFindings = z
+      .array(storedStoryValidationFindingSchema)
+      .max(2_000)
+      .parse(JSON.parse(findingsJson) as unknown);
     return storyValidationReportVersionSchema.parse({
       ...report,
-      findings: JSON.parse(findingsJson) as unknown,
+      findings: storedFindings.map((finding) =>
+        'remediation' in finding ? finding : withStoryValidationRemediation(finding),
+      ),
     });
   }
 
