@@ -1,6 +1,6 @@
 # TASK-0080 AI-first causal storyline workbench
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -69,7 +69,7 @@ TASK-0066 已实现 Storyline Agent，但 Proposal 只有事件标题、类型�
 - [x] 右侧支持连续自然语言发送、停止、轮询和错误反馈；刷新后消息、候选、决策与历史保持；
 - [x] 高影响分叉默认生成互斥选项、推荐项和影响；选择只启动新 Revision Run，不自动采用；
 - [x] Adopt/Reject/Cancel 与 Workflow Complete 分离；浏览故事线或切换视图不执行正式写操作；
-- [ ] Protocol、migration、Contract、Kernel、Renderer、typecheck、lint、全量 test、package、smoke 和真实桌面回归通过。
+- [x] Protocol、migration、Contract、Kernel、Renderer、typecheck、lint、全量 test、package、smoke 和真实桌面回归通过。
 
 ## 8. Allowed changes
 
@@ -108,6 +108,8 @@ TASK-0066 已实现 Storyline Agent，但 Proposal 只有事件标题、类型�
 ## 13. Implementation checkpoint
 
 - Protocol v31、Project migration `0036_project_causal_storyline_changesets`、原子 Storyline ChangeSet、事件稳定身份 Revision、直接因果、StateDelta、决策投影、连续 Q/A、编辑/图谱/时间线与阶段只读门禁已实现；
-- 本次变更文件 Prettier、`pnpm lint`、`pnpm typecheck`、全量测试（99 个文件 / 390 项）、`pnpm package` 与 `pnpm smoke` 已通过；Smoke 输出 Protocol 31 与 `smoke.ready`；
-- 当前《雾灯》桌面回归已确认 `/story/storyline` 路由、只读门禁、视图切换入口和右侧输入状态；项目仍处于“人物与世界”，因此没有替用户确认上游资产，也没有越级创建 Storyline Run；
-- 待用户确认并完成“人物与世界”后，继续执行真实 DeepSeek 首版故事线生成、候选审阅、整批采用与重启投影验收，完成后再勾选最后一项并把 Task 移入 completed。
+- 修复阶段激活门禁，允许在前序阶段已确认时进入尚无正式产物的下一阶段；Agent Context 去除重复审计证据，并把结构化输出失败稳定分类为 `MODEL_OUTPUT_SCHEMA_INVALID`；
+- 真实桌面回归使用全局 DeepSeek 配置执行 Storyline Run `redacted-reference-3`，Provider/Model 为 `deepseek/deepseek-chat`，Run 状态为 `reviewable`；候选包含 2 个新事件、1 条直接因果、1 个 `nos.rel.possesses` 状态变化，无新人物/世界实体、决策或开放问题；
+- 整批采用仅创建一个 StoryBaseline：v35 `redacted-reference-1` → v36 `redacted-reference-2`；Candidate 状态为 `adopted`，Adoption 状态为 `completed`；
+- 重启 Electron、Kernel 与 Agent Host 后重新打开《雾灯》，正式投影仍为 12 个实体、2 个事件、17 条关系和基线 v36；故事线造成的上游状态影响被显式重新确认，随后确认故事线，工作流停在 4/8，未启动剧情结构；
+- 最终验证通过：`pnpm lint`、`pnpm typecheck`、全量测试（99 个文件 / 393 项）、`pnpm package`、`pnpm smoke`；Smoke 输出 Protocol 31 与 `smoke.ready`。全仓 `format:check` 仍会检查用户保留的未跟踪需求文档和既有 `apps/agent-host/src/runtime/pi-agent-runner.ts` 格式基线，本任务触及文件使用定向 Prettier 校验。
