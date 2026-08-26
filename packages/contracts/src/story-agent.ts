@@ -5,7 +5,13 @@ import {
   DEEPSEEK_CREDENTIAL_REF,
   DEEPSEEK_PROVIDER_ID,
 } from './ai-provider';
-import { narrativeLoglineSchema, narrativeOverviewSchema, narrativeTitleSchema } from './narrative';
+import { creativeDecisionProposalSchema, creativeDecisionSchema } from './creative-decision';
+import {
+  narrativeLoglineSchema,
+  narrativeOverviewSchema,
+  narrativeTitleSchema,
+  storyCoreDocumentSchema,
+} from './narrative';
 import { projectIdSchema } from './project';
 import {
   PROTOCOL_VERSION,
@@ -81,8 +87,11 @@ export const storyAgentProviderSchema = z.discriminatedUnion('providerId', [
 
 export const storyCoreCandidateContentSchema = z
   .object({
+    decisionProposals: z.array(creativeDecisionProposalSchema).max(6).optional(),
     logline: narrativeLoglineSchema,
+    openQuestions: z.array(z.string().trim().min(1).max(500)).max(8).default([]),
     rationale: z.string().trim().min(1).max(2_000),
+    storyCore: storyCoreDocumentSchema.optional(),
     themeDirection: z.string().trim().min(1).max(500),
     title: narrativeTitleSchema,
   })
@@ -115,10 +124,32 @@ export const storyAgentCandidateSchema = z
   })
   .strict();
 
+export const storyAgentMessageSchema = z
+  .object({
+    candidateId: z.uuid().nullable(),
+    content: z.string().trim().min(1).max(8_000),
+    createdAt: z.iso.datetime(),
+    messageId: z.uuid(),
+    role: z.enum(['user', 'assistant']),
+    runId: z.uuid(),
+  })
+  .strict();
+
+export const storyAgentCandidateHistoryEntrySchema = z
+  .object({
+    candidate: storyAgentCandidateSchema,
+    instruction: z.string().trim().min(1).max(4_000),
+    revision: z.number().int().min(1),
+  })
+  .strict();
+
 export const storyAgentWorkspaceSchema = z
   .object({
     activeRun: storyAgentRunSchema.nullable(),
+    candidateHistory: z.array(storyAgentCandidateHistoryEntrySchema).max(50).default([]),
+    decisions: z.array(creativeDecisionSchema).max(100).default([]),
     latestCandidate: storyAgentCandidateSchema.nullable(),
+    messages: z.array(storyAgentMessageSchema).max(100).default([]),
   })
   .strict();
 
@@ -207,6 +238,8 @@ export type LoopbackOpenAiProvider = z.infer<typeof loopbackOpenAiProviderSchema
 export type DeepSeekStoryAgentProvider = z.infer<typeof deepSeekStoryAgentProviderSchema>;
 export type StoryAgentProvider = z.infer<typeof storyAgentProviderSchema>;
 export type StoryAgentCandidate = z.infer<typeof storyAgentCandidateSchema>;
+export type StoryAgentCandidateHistoryEntry = z.infer<typeof storyAgentCandidateHistoryEntrySchema>;
+export type StoryAgentMessage = z.infer<typeof storyAgentMessageSchema>;
 export type StoryAgentRun = z.infer<typeof storyAgentRunSchema>;
 export type StoryAgentWorkspace = z.infer<typeof storyAgentWorkspaceSchema>;
 export type StoryCoreCandidateContent = z.infer<typeof storyCoreCandidateContentSchema>;

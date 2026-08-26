@@ -10,7 +10,6 @@ import {
   Network,
   RefreshCcw,
   Search,
-  ShieldCheck,
   Sparkles,
   Workflow,
 } from 'lucide-react';
@@ -23,6 +22,7 @@ import type {
   NarrativeOverview,
   PlotPlanSnapshot,
   StoryDevelopmentWorkflow,
+  StoryAgentWorkspace,
   StoryWorkflowStageId,
   StoryAssertion,
   StoryEntityVersion,
@@ -43,6 +43,14 @@ import {
   type CreativeSettingSection,
 } from './creative-setting-workbench-model';
 import { useCreativeBriefAgentRun } from './use-creative-brief-agent-run';
+import { StoryCoreCanvas, StoryCoreOutline } from './story-core-workbench';
+import {
+  createStoryCoreDecisionSelectionInstruction,
+  DEFAULT_STORY_CORE_INSTRUCTION,
+  storyCoreSectionLabel,
+  type StoryCoreSection,
+} from './story-core-workbench-model';
+import { useStoryAgentRun } from './use-story-agent-run';
 
 interface StoryWorkspaceProps {
   readonly projectId: string;
@@ -114,6 +122,18 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
   });
   const [briefSection, setBriefSection] = useState<CreativeSettingSection>('document');
   const [briefReviewBusy, setBriefReviewBusy] = useState(false);
+  const [storyAgentWorkspace, setStoryAgentWorkspace] = useState<StoryAgentWorkspace>({
+    activeRun: null,
+    candidateHistory: [],
+    decisions: [],
+    latestCandidate: null,
+    messages: [],
+  });
+  const [storyCoreSection, setStoryCoreSection] = useState<StoryCoreSection>('document');
+  const [storyCoreReviewBusy, setStoryCoreReviewBusy] = useState(false);
+  const updateStoryAgentWorkspace = useCallback((workspace: StoryAgentWorkspace) => {
+    setStoryAgentWorkspace(normalizeStoryAgentWorkspace(workspace));
+  }, []);
   const [stage, setStage] = useState<StoryStage>('creative_brief');
   const [workflowBusy, setWorkflowBusy] = useState(false);
   const [workflowError, setWorkflowError] = useState<string | null>(null);
@@ -130,6 +150,14 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
   const briefAgentRunning = ['prepared', 'running'].includes(
     briefAgentWorkspace.activeRun?.status ?? '',
   );
+  const storyAgentRun = useStoryAgentRun({
+    cloudAllowed: classification?.delivery.privacy !== 'local-only',
+    onWorkspaceChange: updateStoryAgentWorkspace,
+    projectId,
+  });
+  const storyAgentRunning = ['prepared', 'running'].includes(
+    storyAgentWorkspace.activeRun?.status ?? '',
+  );
 
   const load = useCallback(async (): Promise<void> => {
     setPhase('loading');
@@ -140,17 +168,24 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
     setClassification(null);
     setWorkflowError(null);
     try {
-      const [nextOverview, nextWorkflow, nextClassification, nextBriefWorkspace] =
-        await Promise.all([
-          window.narrativeOS.narrative.getOverview(projectId),
-          window.narrativeOS.narrative.getStoryWorkflow(projectId),
-          window.narrativeOS.creativeClassification.getSnapshot(projectId),
-          window.narrativeOS.narrative.getCreativeBriefAgentWorkspace(projectId),
-        ]);
+      const [
+        nextOverview,
+        nextWorkflow,
+        nextClassification,
+        nextBriefWorkspace,
+        nextStoryWorkspace,
+      ] = await Promise.all([
+        window.narrativeOS.narrative.getOverview(projectId),
+        window.narrativeOS.narrative.getStoryWorkflow(projectId),
+        window.narrativeOS.creativeClassification.getSnapshot(projectId),
+        window.narrativeOS.narrative.getCreativeBriefAgentWorkspace(projectId),
+        window.narrativeOS.narrative.getStoryAgentWorkspace(projectId),
+      ]);
       setOverview(nextOverview);
       setWorkflow(nextWorkflow);
       setClassification(nextClassification);
       setBriefAgentWorkspace(nextBriefWorkspace);
+      updateStoryAgentWorkspace(nextStoryWorkspace);
       setStage(nextWorkflow.activeStageId);
       if (nextOverview !== null) {
         const baseline = nextOverview.currentStoryBaseline;
@@ -174,7 +209,7 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
     } catch {
       setPhase('error');
     }
-  }, [projectId]);
+  }, [projectId, updateStoryAgentWorkspace]);
 
   useEffect(() => {
     void Promise.resolve().then(load);
@@ -237,7 +272,9 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
       });
       setWorkflow(next);
       setStage(next.activeStageId);
-      if (next.activeStageId === 'creative_brief') setView('editor');
+      if (next.activeStageId === 'creative_brief' || next.activeStageId === 'story_core') {
+        setView('editor');
+      }
     } catch {
       setWorkflowError('阶段切换失败，请刷新当前工作流后重试。');
     } finally {
@@ -316,6 +353,48 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
     if (decision === undefined || option === undefined) return;
     await briefAgentRun.sendInstruction(
       createCreativeDecisionSelectionInstruction(decision, option),
+    );
+  }
+
+  async function reviewStoryCoreCandidate(action: 'adopt' | 'reject'): Promise<void> {
+    const candidate = storyAgentWorkspace.latestCandidate;
+    if (candidate === null || candidate.status !== 'pending') return;
+    setStoryCoreReviewBusy(true);
+    setWorkflowError(null);
+    try {
+      if (action === 'adopt') {
+        const result = await window.narrativeOS.narrative.adoptStoryAgentCandidate({
+          candidateId: candidate.candidateId,
+          idempotencyKey: crypto.randomUUID(),
+          projectId,
+        });
+        updateStoryAgentWorkspace(result.workspace);
+        await load();
+      } else {
+        updateStoryAgentWorkspace(
+          await window.narrativeOS.narrative.rejectStoryAgentCandidate({
+            candidateId: candidate.candidateId,
+            idempotencyKey: crypto.randomUUID(),
+            projectId,
+          }),
+        );
+      }
+    } catch {
+      setWorkflowError(action === 'adopt' ? '采用失败：故事基线可能已经变化。' : '放弃候选失败。');
+    } finally {
+      setStoryCoreReviewBusy(false);
+    }
+  }
+
+  async function selectStoryCoreDecision(decisionId: string, optionId: string): Promise<void> {
+    if (storyAgentRunning) return;
+    const decision = storyAgentWorkspace.decisions.find(
+      (item) => item.decisionId === decisionId && item.status === 'pending',
+    );
+    const option = decision?.options.find((item) => item.optionId === optionId);
+    if (decision === undefined || option === undefined) return;
+    await storyAgentRun.sendInstruction(
+      createStoryCoreDecisionSelectionInstruction(decision, option),
     );
   }
 
@@ -407,13 +486,13 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
               <strong>{selectedWorkflowStage?.label ?? stageLabel(stage)}</strong>
               <small>{selectedWorkflowStage?.description ?? stageDescription(stage)}</small>
             </div>
-            {stage === 'creative_brief' ? null : (
+            {stage === 'creative_brief' || stage === 'story_core' ? null : (
               <button disabled title="基础布局阶段尚未接入新建操作" type="button">
                 ＋
               </button>
             )}
           </header>
-          {stage === 'creative_brief' ? null : (
+          {stage === 'creative_brief' || stage === 'story_core' ? null : (
             <label className="story-search">
               <Search aria-hidden="true" size={14} />
               <span className="visually-hidden">搜索故事内容</span>
@@ -433,9 +512,12 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
               events={filteredEvents}
               classification={classification}
               onBriefSectionChange={setBriefSection}
+              onStoryCoreSectionChange={setStoryCoreSection}
               overview={overview}
               plotPlan={plotPlan}
               stage={stage}
+              storyAgentWorkspace={storyAgentWorkspace}
+              storyCoreSection={storyCoreSection}
             />
           </div>
         </aside>
@@ -444,6 +526,8 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
           <div className="story-canvas__toolbar">
             {stage === 'creative_brief' ? (
               <strong>创作设定 · {creativeSettingSectionLabel(briefSection)}</strong>
+            ) : stage === 'story_core' ? (
+              <strong>故事核心 · {storyCoreSectionLabel(storyCoreSection)}</strong>
             ) : (
               <div className="story-view-switcher" aria-label="故事视图" role="tablist">
                 {views.map((item) => (
@@ -501,9 +585,21 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
                 events={events}
                 onBriefCandidateReview={reviewBriefCandidate}
                 onBriefDecisionSelect={selectBriefDecision}
+                onStoryCoreCandidateReview={reviewStoryCoreCandidate}
+                onStoryCoreDecisionSelect={selectStoryCoreDecision}
+                onStoryCoreGenerate={() =>
+                  storyAgentRun
+                    .sendInstruction(DEFAULT_STORY_CORE_INSTRUCTION)
+                    .then(() => undefined)
+                }
                 overview={overview}
                 plotPlan={plotPlan}
                 stage={stage}
+                storyAgentDecisionBusy={storyAgentRun.busy || storyAgentRunning}
+                storyAgentDecisionError={storyAgentRun.error}
+                storyAgentWorkspace={storyAgentWorkspace}
+                storyCoreReviewBusy={storyCoreReviewBusy}
+                storyCoreSection={storyCoreSection}
                 worldState={worldState}
               />
             )}
@@ -524,6 +620,11 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
               plotPlan={plotPlan}
               projectId={projectId}
               stage={selectedWorkflowStage}
+              storyAgentError={storyAgentRun.error}
+              storyAgentSendBusy={storyAgentRun.busy}
+              storyAgentWorkspace={storyAgentWorkspace}
+              onStoryAgentSendInstruction={storyAgentRun.sendInstruction}
+              onStoryAgentWorkspaceChange={updateStoryAgentWorkspace}
             />
           </div>
         </aside>
@@ -554,9 +655,12 @@ function StoryOutlineContent({
   entities,
   events,
   onBriefSectionChange,
+  onStoryCoreSectionChange,
   overview,
   plotPlan,
   stage,
+  storyAgentWorkspace,
+  storyCoreSection,
 }: {
   readonly briefAgentWorkspace: CreativeBriefAgentWorkspace;
   readonly briefSection: CreativeSettingSection;
@@ -564,9 +668,12 @@ function StoryOutlineContent({
   readonly entities: readonly StoryEntityVersion[];
   readonly events: readonly StoryEventVersion[];
   readonly onBriefSectionChange: (section: CreativeSettingSection) => void;
+  readonly onStoryCoreSectionChange: (section: StoryCoreSection) => void;
   readonly overview: NarrativeOverview | null;
   readonly plotPlan: PlotPlanSnapshot | null;
   readonly stage: StoryStage;
+  readonly storyAgentWorkspace: StoryAgentWorkspace;
+  readonly storyCoreSection: StoryCoreSection;
 }) {
   if (stage === 'creative_brief') {
     return overview === null ? null : (
@@ -579,21 +686,13 @@ function StoryOutlineContent({
     );
   }
   if (stage === 'story_core') {
-    return (
-      <div className="story-outline-list">
-        <button className="is-selected" type="button">
-          <span>01</span>
-          <strong>一句话故事</strong>
-        </button>
-        <button disabled type="button">
-          <span>02</span>
-          <strong>主题与创作承诺</strong>
-        </button>
-        <button disabled type="button">
-          <span>03</span>
-          <strong>{overview?.mode === 'adaptation' ? '改编边界' : '正典边界'}</strong>
-        </button>
-      </div>
+    return overview === null ? null : (
+      <StoryCoreOutline
+        onSectionChange={onStoryCoreSectionChange}
+        overview={overview}
+        section={storyCoreSection}
+        workspace={storyAgentWorkspace}
+      />
     );
   }
   if (stage === 'world_building') {
@@ -752,9 +851,17 @@ function StoryEditor({
   events,
   onBriefCandidateReview,
   onBriefDecisionSelect,
+  onStoryCoreCandidateReview,
+  onStoryCoreDecisionSelect,
+  onStoryCoreGenerate,
   overview,
   plotPlan,
   stage,
+  storyAgentDecisionBusy,
+  storyAgentDecisionError,
+  storyAgentWorkspace,
+  storyCoreReviewBusy,
+  storyCoreSection,
   worldState,
 }: {
   readonly briefAgentWorkspace: CreativeBriefAgentWorkspace;
@@ -767,9 +874,17 @@ function StoryEditor({
   readonly events: readonly StoryEventVersion[];
   readonly onBriefCandidateReview: (action: 'adopt' | 'reject') => Promise<void>;
   readonly onBriefDecisionSelect: (decisionId: string, optionId: string) => Promise<void>;
+  readonly onStoryCoreCandidateReview: (action: 'adopt' | 'reject') => Promise<void>;
+  readonly onStoryCoreDecisionSelect: (decisionId: string, optionId: string) => Promise<void>;
+  readonly onStoryCoreGenerate: () => Promise<void>;
   readonly overview: NarrativeOverview | null;
   readonly plotPlan: PlotPlanSnapshot | null;
   readonly stage: StoryStage;
+  readonly storyAgentDecisionBusy: boolean;
+  readonly storyAgentDecisionError: string | null;
+  readonly storyAgentWorkspace: StoryAgentWorkspace;
+  readonly storyCoreReviewBusy: boolean;
+  readonly storyCoreSection: StoryCoreSection;
   readonly worldState: WorldStateSnapshot | null;
 }) {
   if (overview === null)
@@ -797,33 +912,18 @@ function StoryEditor({
   }
   if (stage === 'story_core') {
     return (
-      <article className="story-document">
-        <header>
-          <small>STORY PREMISE</small>
-          <h2>{overview.currentStoryDesign.title}</h2>
-          <p>{overview.currentStoryDesign.logline}</p>
-        </header>
-        <section>
-          <h3>创作边界</h3>
-          <div className="story-boundary-note">
-            <ShieldCheck aria-hidden="true" size={18} />
-            <span>
-              <strong>
-                {overview.mode === 'adaptation' ? '来源与改编目标保持隔离' : '故事事实归属目标正典'}
-              </strong>
-              <small>
-                {overview.mode === 'adaptation'
-                  ? '导入的原作不会覆盖目标故事信息。'
-                  : '正文、剧本和生成结果不会自动写入 Story Bible。'}
-              </small>
-            </span>
-          </div>
-        </section>
-        <footer>
-          <span>设计 v{overview.currentStoryDesign.version}</span>
-          <span>基线 v{overview.currentStoryBaseline.version}</span>
-        </footer>
-      </article>
+      <StoryCoreCanvas
+        decisionBusy={storyAgentDecisionBusy}
+        decisionError={storyAgentDecisionError}
+        onCandidateReview={onStoryCoreCandidateReview}
+        onDecisionSelect={onStoryCoreDecisionSelect}
+        onGenerate={onStoryCoreGenerate}
+        onSectionChange={() => undefined}
+        overview={overview}
+        reviewBusy={storyCoreReviewBusy}
+        section={storyCoreSection}
+        workspace={storyAgentWorkspace}
+      />
     );
   }
   if (stage === 'world_building') {
@@ -1164,10 +1264,15 @@ function StoryAssistantContent({
   onBriefAgentSendInstruction,
   onBriefAgentWorkspaceChange,
   onAdopted,
+  onStoryAgentSendInstruction,
+  onStoryAgentWorkspaceChange,
   overview,
   plotPlan,
   projectId,
   stage,
+  storyAgentError,
+  storyAgentSendBusy,
+  storyAgentWorkspace,
 }: {
   readonly briefAgentError: string | null;
   readonly briefAgentSendBusy: boolean;
@@ -1176,10 +1281,15 @@ function StoryAssistantContent({
   readonly onBriefAgentSendInstruction: (instruction: string) => Promise<boolean>;
   readonly onBriefAgentWorkspaceChange: (workspace: CreativeBriefAgentWorkspace) => void;
   readonly onAdopted: () => Promise<void>;
+  readonly onStoryAgentSendInstruction: (instruction: string) => Promise<boolean>;
+  readonly onStoryAgentWorkspaceChange: (workspace: StoryAgentWorkspace) => void;
   readonly overview: NarrativeOverview | null;
   readonly plotPlan: PlotPlanSnapshot | null;
   readonly projectId: string;
   readonly stage: StoryDevelopmentWorkflow['stages'][number] | null;
+  readonly storyAgentError: string | null;
+  readonly storyAgentSendBusy: boolean;
+  readonly storyAgentWorkspace: StoryAgentWorkspace;
 }) {
   if (overview === null) {
     return (
@@ -1238,10 +1348,12 @@ function StoryAssistantContent({
   if (stage?.stageId === 'story_core') {
     return (
       <StoryAgentPanel
-        cloudAllowed={cloudAllowed}
-        onAdopted={onAdopted}
-        overview={overview}
+        error={storyAgentError}
+        onSendInstruction={onStoryAgentSendInstruction}
+        onWorkspaceChange={onStoryAgentWorkspaceChange}
         projectId={projectId}
+        sendBusy={storyAgentSendBusy}
+        workspace={storyAgentWorkspace}
       />
     );
   }
@@ -1283,6 +1395,15 @@ function StoryError({ onRetry }: { readonly onRetry: () => void }) {
       </button>
     </div>
   );
+}
+
+function normalizeStoryAgentWorkspace(workspace: StoryAgentWorkspace): StoryAgentWorkspace {
+  return {
+    ...workspace,
+    candidateHistory: workspace.candidateHistory ?? [],
+    decisions: workspace.decisions ?? [],
+    messages: workspace.messages ?? [],
+  };
 }
 
 function StoryEmpty({

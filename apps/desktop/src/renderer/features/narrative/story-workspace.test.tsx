@@ -25,6 +25,37 @@ const characterId = id(2);
 const locationId = id(3);
 const eventId = id(4);
 const createdAt = '2026-08-24T09:00:00.000Z';
+const storyCore = {
+  centralConflict: {
+    dilemma: '追索真相会失去归航的最后机会。',
+    opposition: '风暴、失忆与隐瞒真相的旧船员共同阻止主角。',
+  },
+  dramaticQuestion: '知道真相是否值得失去回家的机会？',
+  emotionalPromise: {
+    audienceExperience: '悬疑追索与归属感拉扯。',
+    endingDirection: '主角接受真相带来的代价后重新定义归航。',
+  },
+  premise: '失忆航海家在风暴抵达前追索一段会改变自身身份的航海真相。',
+  protagonistDrive: {
+    externalGoal: '在风暴前找到航海日志并还原失踪记忆。',
+    innerNeed: '接受身份不由过去单独决定。',
+    role: '失忆的年轻航海家。',
+  },
+  stakes: {
+    personal: '永远失去真实身份。',
+    relational: '失去仍在等待他的同伴。',
+    wider: '船队会重复二十年前的灾难。',
+  },
+  storyEngine: {
+    escalationPattern: '每条线索都带来新的身份冲突并缩短避险时间。',
+    recurringMechanism: '主角在调查线索与应对风暴危机之间持续取舍。',
+  },
+  thematicArgument: {
+    counterPosition: '人只能忠于既定过去。',
+    position: '面对真相后作出的选择比过去更能定义一个人。',
+    transformation: '主角从执着恢复旧身份转向主动选择未来。',
+  },
+} as const;
 
 const overview: NarrativeOverview = {
   currentStoryBaseline: {
@@ -41,6 +72,7 @@ const overview: NarrativeOverview = {
     createdAt,
     createdBy: 'user',
     logline: '失忆的航海家必须在风暴抵达前找到被隐藏的真相。',
+    storyCore,
     themeDirection: null,
     storyDesignVersionId: id(9),
     title: '逆风之海',
@@ -374,8 +406,8 @@ describe('StoryWorkspace', () => {
     ).toBeTruthy();
     expect(screen.getByText(overview.currentStoryDesign.logline)).toBeTruthy();
     expect(screen.getByRole('navigation', { name: '故事创作阶段' })).toBeTruthy();
-    expect(screen.getByText('Story Architect')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /生成故事核心候选/u })).toBeTruthy();
+    expect(screen.getByText('故事核心稿')).toBeTruthy();
+    expect(screen.getByLabelText('给故事核心 AI 发送消息')).toBeTruthy();
     const assistant = screen.getByRole('complementary', { name: '故事创作辅助' });
     expect(within(assistant).queryByText('AI 助手')).toBeNull();
     expect(within(assistant).queryByRole('tablist')).toBeNull();
@@ -746,7 +778,9 @@ describe('StoryWorkspace', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('故事工作台暂时不可用');
     expect(screen.queryByText(/private\/project/u)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '重新加载' }));
-    expect(await screen.findByRole('heading', { name: '逆风之海' })).toBeTruthy();
+    expect(
+      await screen.findByText('逆风之海', { selector: '#story-workspace-title' }),
+    ).toBeTruthy();
   });
 
   it('starts Story Architect and requires explicit candidate adoption', async () => {
@@ -770,6 +804,7 @@ describe('StoryWorkspace', () => {
         content: {
           logline: '航海家必须在真相与归航之间选择。',
           rationale: '把核心冲突集中到不可逆选择。',
+          storyCore,
           themeDirection: '真相的代价',
           title: '逆风归航',
         },
@@ -788,9 +823,9 @@ describe('StoryWorkspace', () => {
     });
     render(<StoryWorkspace projectId={projectId} />);
 
-    const generate = await screen.findByRole('button', { name: /生成故事核心候选/u });
-    await waitFor(() => expect((generate as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(generate);
+    const composer = await screen.findByLabelText('给故事核心 AI 发送消息');
+    fireEvent.change(composer, { target: { value: '强化故事核心冲突。' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
     expect(await screen.findByText('逆风归航')).toBeTruthy();
     expect(bridge.startStoryAgentRun).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -802,7 +837,7 @@ describe('StoryWorkspace', () => {
         },
       }),
     );
-    fireEvent.click(screen.getByRole('button', { name: /采用为新版本/u }));
+    fireEvent.click(screen.getByRole('button', { name: /采用为正式故事核心/u }));
     await waitFor(() => expect(bridge.adoptStoryAgentCandidate).toHaveBeenCalledTimes(1));
   });
 
@@ -829,9 +864,9 @@ describe('StoryWorkspace', () => {
     bridge.startStoryAgentRun.mockResolvedValue({ activeRun: null, latestCandidate: null });
     render(<StoryWorkspace projectId={projectId} />);
 
-    const generate = await screen.findByRole('button', { name: /生成故事核心候选/u });
-    await waitFor(() => expect((generate as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(generate);
+    const composer = await screen.findByLabelText('给故事核心 AI 发送消息');
+    fireEvent.change(composer, { target: { value: '强化故事核心冲突。' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
 
     expect(await screen.findByText(/当前项目为仅限本地，不能使用全局 DeepSeek/u)).toBeTruthy();
     expect(bridge.startStoryAgentRun).not.toHaveBeenCalled();

@@ -149,6 +149,7 @@ const narrativeOverview: NarrativeOverview = {
     createdAt: '2026-08-23T10:00:00.000Z',
     createdBy: 'user',
     logline: '失忆的航海家寻找真相。',
+    storyCore: null,
     themeDirection: null,
     storyDesignVersionId: '8dcc55f0-b6e3-47cf-9a44-c8417b92d59d',
     title: '逆风之海',

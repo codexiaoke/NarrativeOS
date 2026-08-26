@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import {
   STORY_DEVELOPMENT_WORKFLOW_DEFINITION_RELEASE_ID,
+  storyCoreDocumentSchema,
   storyWorkflowStageCompletionSchema,
   type StoryWorkflowOutputSnapshot,
   type StoryWorkflowStageCompletion,
@@ -47,6 +48,7 @@ export interface StoryWorkflowFacts {
   readonly plotStructureFingerprint: string | null;
   readonly sceneCount: number;
   readonly storyBaselineId: string | null;
+  readonly storyCoreContentHash: string | null;
   readonly storyDesignVersionId: string | null;
   readonly targetCanonScopeId: string | null;
   readonly targetClassificationVersionId: string | null;
@@ -239,6 +241,7 @@ export class SqliteStoryWorkflowRepository {
           n.current_story_baseline_id AS storyBaselineId,
           g.ontology_release_id AS ontologyReleaseId,
           d.title, d.logline, d.theme_direction AS themeDirection,
+          d.story_core_json AS storyCoreJson,
           classification.current_classification_version_id AS targetClassificationVersionId
         FROM narrative_projects n
         JOIN story_design_versions d
@@ -254,6 +257,7 @@ export class SqliteStoryWorkflowRepository {
           readonly mode: 'adaptation' | 'original';
           readonly ontologyReleaseId: string;
           readonly storyBaselineId: string;
+          readonly storyCoreJson: string | null;
           readonly storyDesignVersionId: string;
           readonly targetCanonScopeId: string;
           readonly targetClassificationVersionId: string | null;
@@ -278,6 +282,7 @@ export class SqliteStoryWorkflowRepository {
         plotStructureFingerprint: null,
         sceneCount: 0,
         storyBaselineId: null,
+        storyCoreContentHash: null,
         storyDesignVersionId: null,
         targetCanonScopeId: null,
         targetClassificationVersionId: null,
@@ -387,6 +392,15 @@ export class SqliteStoryWorkflowRepository {
         }
       | undefined;
 
+    const parsedStoryCore =
+      narrative.storyCoreJson === null
+        ? null
+        : storyCoreDocumentSchema.safeParse(JSON.parse(narrative.storyCoreJson) as unknown);
+    const storyCoreContentHash =
+      parsedStoryCore?.success === true
+        ? createHash('sha256').update(JSON.stringify(parsedStoryCore.data)).digest('hex')
+        : null;
+
     return {
       assertionIds: assertionIds.map(({ id }) => id),
       beatCount: plot?.beatCount ?? 0,
@@ -406,6 +420,7 @@ export class SqliteStoryWorkflowRepository {
       plotStructureFingerprint: plot?.plotStructureFingerprint ?? null,
       sceneCount: plot?.sceneCount ?? 0,
       storyBaselineId: narrative.storyBaselineId,
+      storyCoreContentHash,
       storyDesignVersionId: narrative.storyDesignVersionId,
       targetCanonScopeId: narrative.targetCanonScopeId,
       targetClassificationVersionId: narrative.targetClassificationVersionId,

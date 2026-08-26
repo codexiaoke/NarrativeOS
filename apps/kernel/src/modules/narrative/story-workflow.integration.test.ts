@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createKernelService } from '../../kernel-service';
 import { confirmTargetNarrativeClassification } from '../../test-support/narrative-classification';
+import { seedCompleteStoryCore } from '../../test-support/story-core';
 
 const cleanupPaths: string[] = [];
 const logger = { error: () => undefined, info: () => undefined, warn: () => undefined };
@@ -117,6 +118,8 @@ describe('guided story development workflow', () => {
       createNarrativeCompleteStoryWorkflowStageRequest(randomUUID(), completeBriefPayload),
     );
     expect(replay).toMatchObject({ ok: true, result: { version: 1 } });
+
+    seedCompleteStoryCore(workspaceRoot, projectId);
 
     const activateKey = randomUUID();
     const activatedCore = await service.handle(

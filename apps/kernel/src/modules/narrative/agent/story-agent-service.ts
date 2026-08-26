@@ -5,6 +5,7 @@ import {
   agentRuntimeExecuteRequestSchema,
 } from '@narrativeos/contracts/internal';
 import {
+  type CreativeBriefAgentWorkspace,
   type NarrativeAdoptStoryAgentCandidateRequest,
   type NarrativeCancelStoryAgentRunRequest,
   type NarrativeRejectStoryAgentCandidateRequest,
@@ -33,6 +34,7 @@ import {
 import { compileStoryArchitectContext } from './story-context-compiler';
 import { STORY_CORE_OUTPUT_TOOL, validateStoryCoreCandidate } from './story-output-contract';
 import { SqliteStoryAgentRepository } from './sqlite-story-agent-repository';
+import { projectStoryCoreDecisions } from './story-workspace-projection';
 
 export class StoryAgentService {
   readonly #reconciledProjects = new Set<string>();
@@ -40,6 +42,9 @@ export class StoryAgentService {
 
   public constructor(
     private readonly options: {
+      readonly creativeBriefs: {
+        getWorkspace(projectId: string): Promise<CreativeBriefAgentWorkspace>;
+      };
       readonly logger: Logger;
       readonly narrative: NarrativeService;
       readonly plots: NarrativePlotService;
@@ -72,6 +77,40 @@ export class StoryAgentService {
         );
       }
     }
+    const [ontology, plot, worldState, classification, creativeBrief, currentWorkspace] =
+      await Promise.all([
+        this.options.narrative.getOntology(input.projectId),
+        this.options.plots.get({ plotPlanVersionId: null, projectId: input.projectId }),
+        this.options.worldState.getWorldState({
+          branchId: overview.currentStoryBaseline.mainBranchId,
+          canonScopeId: overview.targetCanon.canonScopeId,
+          entityIds: [],
+          projectId: input.projectId,
+          realityFrameId: overview.currentStoryBaseline.mainRealityFrameId,
+          reviewScope: 'accepted',
+          storyBaselineId: overview.currentStoryBaseline.storyBaselineId,
+          worldOrdinal: 2_147_483_647,
+        }),
+        this.options.narrative.getClassificationSnapshotData(input.projectId),
+        this.options.creativeBriefs.getWorkspace(input.projectId),
+        this.getWorkspace(input.projectId),
+      ]);
+    const acceptedCreativeBrief =
+      creativeBrief.candidateHistory.find(({ candidate }) => candidate.status === 'adopted')
+        ?.candidate.content ?? null;
+    const compilation = compileStoryArchitectContext({
+      candidateHistory: currentWorkspace.candidateHistory,
+      classification,
+      conversation: boundedConversation(currentWorkspace.messages),
+      creativeBrief: acceptedCreativeBrief,
+      instruction: input.instruction,
+      ontology,
+      overview,
+      plot,
+      previousCandidate: currentWorkspace.latestCandidate?.content ?? null,
+      researchDossier: creativeBrief.researchDossier,
+      worldState,
+    });
     const intentHash = createHash('sha256')
       .update(
         JSON.stringify({
@@ -84,35 +123,15 @@ export class StoryAgentService {
     const replay = await this.#withRepository(input.projectId, (repository) =>
       repository.replayStart(input.idempotencyKey, intentHash),
     );
-    if (replay !== undefined) return replay;
-    const [ontology, plot, worldState] = await Promise.all([
-      this.options.narrative.getOntology(input.projectId),
-      this.options.plots.get({ plotPlanVersionId: null, projectId: input.projectId }),
-      this.options.worldState.getWorldState({
-        branchId: overview.currentStoryBaseline.mainBranchId,
-        canonScopeId: overview.targetCanon.canonScopeId,
-        entityIds: [],
-        projectId: input.projectId,
-        realityFrameId: overview.currentStoryBaseline.mainRealityFrameId,
-        reviewScope: 'accepted',
-        storyBaselineId: overview.currentStoryBaseline.storyBaselineId,
-        worldOrdinal: 2_147_483_647,
-      }),
-    ]);
-    const compilation = compileStoryArchitectContext({
-      instruction: input.instruction,
-      ontology,
-      overview,
-      plot,
-      worldState,
-    });
+    if (replay !== undefined) return this.getWorkspace(input.projectId);
     const ids = {
       compiledPromptId: randomUUID(),
       contextSnapshotId: randomUUID(),
       runId: randomUUID(),
+      userMessageId: randomUUID(),
     };
     const createdAt = new Date().toISOString();
-    const workspace = await this.#withRepository(input.projectId, (repository) => {
+    await this.#withRepository(input.projectId, (repository) => {
       repository.prepareRun({
         agentPresetVersionId: STORY_ARCHITECT_AGENT_PRESET_VERSION_ID,
         baseStoryBaselineId: overview.currentStoryBaseline.storyBaselineId,
@@ -128,6 +147,7 @@ export class StoryAgentService {
         createdAt,
         dataOutboundApproved: input.provider.providerId === 'deepseek',
         idempotencyKey: input.idempotencyKey,
+        instruction: input.instruction,
         intentHash,
         layersJson: JSON.stringify(compilation.layers),
         modelId: input.provider.modelId,
@@ -143,8 +163,8 @@ export class StoryAgentService {
         systemPrompt: compilation.systemPrompt,
         toolPolicyVersionId: STORY_ARCHITECT_TOOL_POLICY_VERSION_ID,
         userPrompt: compilation.userPrompt,
+        userMessageId: ids.userMessageId,
       });
-      return repository.getWorkspace();
     });
     const task = this.#execute(input.projectId, ids.runId).finally(() => {
       this.#tasks.delete(ids.runId);
@@ -154,12 +174,20 @@ export class StoryAgentService {
       projectId: input.projectId,
       runId: ids.runId,
     });
-    return workspace;
+    return this.getWorkspace(input.projectId);
   }
 
   public async getWorkspace(projectId: string): Promise<StoryAgentWorkspace> {
     await this.#reconcile(projectId);
-    return this.#withRepository(projectId, (repository) => repository.getWorkspace());
+    const { history, workspace } = await this.#withRepository(projectId, (repository) => ({
+      history: repository.getCandidateHistory(),
+      workspace: repository.getWorkspace(),
+    }));
+    return {
+      ...workspace,
+      candidateHistory: [...history],
+      decisions: [...projectStoryCoreDecisions(history)],
+    };
   }
 
   public async cancel(
@@ -258,6 +286,8 @@ export class StoryAgentService {
       const content = validateStoryCoreCandidate(response.result.output);
       await this.#withRepository(projectId, (repository) => {
         repository.completeRun({
+          assistantMessage: formatAssistantMessage(content),
+          assistantMessageId: randomUUID(),
           attemptId,
           auditId: randomUUID(),
           candidateId: randomUUID(),
@@ -318,4 +348,38 @@ class StoryAgentExecutionError extends Error {
 function requireCredentialRef(credentialRef: string | null): string {
   if (credentialRef === null) throw new StoryAgentExecutionError('CREDENTIAL_REF_MISSING');
   return credentialRef;
+}
+
+function boundedConversation(
+  messages: StoryAgentWorkspace['messages'],
+): readonly { readonly content: string; readonly role: 'assistant' | 'user' }[] {
+  const selected: { readonly content: string; readonly role: 'assistant' | 'user' }[] = [];
+  let length = 0;
+  for (const message of [...messages].reverse()) {
+    if (length + message.content.length > 12_000) break;
+    selected.push({ content: message.content, role: message.role });
+    length += message.content.length;
+  }
+  return selected.reverse();
+}
+
+function formatAssistantMessage(content: {
+  readonly decisionProposals?: readonly unknown[] | undefined;
+  readonly logline: string;
+  readonly openQuestions: readonly string[];
+  readonly title: string;
+}): string {
+  const decisionCount = content.decisionProposals?.length ?? 0;
+  const reviewSummary = [
+    decisionCount > 0 ? `${decisionCount} 个创作决策` : null,
+    content.openQuestions.length > 0 ? `${content.openQuestions.length} 个待确认问题` : null,
+  ].filter((item): item is string => item !== null);
+  return [
+    `《${content.title}》`,
+    content.logline,
+    '我已经生成了一份完整的故事核心候选稿，放在中间工作区等待你审阅。',
+    reviewSummary.length > 0
+      ? `其中包含${reviewSummary.join('和')}。`
+      : '当前没有必须由你确认的问题。',
+  ].join('\n\n');
 }

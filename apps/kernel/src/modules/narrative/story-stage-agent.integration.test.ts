@@ -24,6 +24,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createKernelService, type KernelService } from '../../kernel-service';
 import type { AgentRuntimePort } from '../../platform/agent-runtime/agent-runtime-port';
 import { confirmTargetNarrativeClassification } from '../../test-support/narrative-classification';
+import { seedCompleteStoryCore } from '../../test-support/story-core';
 
 const cleanupPaths: string[] = [];
 const logger = { error: () => undefined, info: () => undefined, warn: () => undefined };
@@ -48,7 +49,7 @@ describe('World and storyline stage agents', () => {
   it('adopts ontology-aware world and storyline proposals without completing workflow stages', async () => {
     const runtime = new QueueAgentRuntime();
     const { projectId, service, workspaceRoot } = await createProjectService(runtime);
-    await initializeAndEnterWorld(service, projectId);
+    await initializeAndEnterWorld(service, projectId, workspaceRoot);
 
     const startedWorld = await service.handle(
       createNarrativeStartStoryStageAgentRunRequest(randomUUID(), {
@@ -341,7 +342,11 @@ async function createProjectService(runtime: AgentRuntimePort): Promise<{
   return { projectId: created.result.projectId, service, workspaceRoot };
 }
 
-async function initializeAndEnterWorld(service: KernelService, projectId: string): Promise<void> {
+async function initializeAndEnterWorld(
+  service: KernelService,
+  projectId: string,
+  workspaceRoot: string,
+): Promise<void> {
   const initialized = await service.handle(
     createNarrativeInitializeRequest(randomUUID(), {
       idempotencyKey: randomUUID(),
@@ -353,6 +358,7 @@ async function initializeAndEnterWorld(service: KernelService, projectId: string
   );
   if (initialized?.ok !== true) throw new Error('Narrative initialization failed.');
   await confirmTargetNarrativeClassification(service, projectId);
+  seedCompleteStoryCore(workspaceRoot, projectId);
   let version = 0;
   for (const action of [
     { kind: 'complete', stageId: 'creative_brief' },

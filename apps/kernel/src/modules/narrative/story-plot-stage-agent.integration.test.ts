@@ -29,6 +29,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createKernelService, type KernelService } from '../../kernel-service';
 import type { AgentRuntimePort } from '../../platform/agent-runtime/agent-runtime-port';
 import { confirmTargetNarrativeClassification } from '../../test-support/narrative-classification';
+import { seedCompleteStoryCore } from '../../test-support/story-core';
 
 const cleanupPaths: string[] = [];
 const logger = { error: () => undefined, info: () => undefined, warn: () => undefined };
@@ -50,8 +51,8 @@ afterEach(async () => {
 describe('plot and scene planning stage agents', () => {
   it('publishes reviewed plans and keeps plot completion current after scene-only refinement', async () => {
     const runtime = new DeferredRuntime();
-    const { projectId, service } = await createService(runtime);
-    const context = await enterPlotStructure(service, projectId);
+    const { projectId, service, workspaceRoot } = await createService(runtime);
+    const context = await enterPlotStructure(service, projectId, workspaceRoot);
     const firstPlan = plan(context);
 
     await start(service, projectId, 'plot_structure');
@@ -308,10 +309,14 @@ async function createService(runtime: AgentRuntimePort) {
   );
   if (created?.ok !== true || created.operation !== 'project.create')
     throw new Error('Create failed.');
-  return { projectId: created.result.projectId, service };
+  return { projectId: created.result.projectId, service, workspaceRoot };
 }
 
-async function enterPlotStructure(service: KernelService, projectId: string) {
+async function enterPlotStructure(
+  service: KernelService,
+  projectId: string,
+  workspaceRoot: string,
+) {
   const initialized = await service.handle(
     createNarrativeInitializeRequest(randomUUID(), {
       idempotencyKey: randomUUID(),
@@ -324,6 +329,7 @@ async function enterPlotStructure(service: KernelService, projectId: string) {
   if (initialized?.ok !== true || initialized.operation !== 'narrative.initialize')
     throw new Error('Initialize failed.');
   await confirmTargetNarrativeClassification(service, projectId);
+  seedCompleteStoryCore(workspaceRoot, projectId);
   let version = 0;
   version = await complete(service, projectId, version, 'creative_brief');
   version = await activate(service, projectId, version, 'story_core');

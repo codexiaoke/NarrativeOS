@@ -24,6 +24,7 @@ function facts() {
     plotStructureFingerprint: 'structure-fingerprint-v1',
     sceneCount: 2,
     storyBaselineId: 'baseline-v1',
+    storyCoreContentHash: 'story-core-hash-v1',
     storyDesignVersionId: 'design-v1',
     targetCanonScopeId: 'canon-target',
     targetClassificationVersionId: 'classification-v1',
@@ -124,6 +125,21 @@ describe('story workflow gates', () => {
     expect(workflow.stages[0]?.readiness).toBe('blocked');
     expect(workflow.stages.slice(1).every(({ readiness }) => readiness === 'stale')).toBe(true);
     expect(() => assertStageCanComplete(workflow, 'creative_brief')).toThrow('确认目标故事分类');
+  });
+
+  it('blocks Story Core until a complete typed document is adopted', () => {
+    const state = completeState();
+    const workflow = composeStoryWorkflow(projectId, {
+      ...state,
+      completions: new Map(
+        [...state.completions].filter(([stageId]) => stageId === 'creative_brief'),
+      ),
+      facts: { ...state.facts, storyCoreContentHash: null },
+      run: state.run === null ? null : { ...state.run, activeStageId: 'story_core' },
+    });
+
+    expect(workflow.stages[1]?.readiness).toBe('blocked');
+    expect(() => assertStageCanComplete(workflow, 'story_core')).toThrow('形成完整故事核心');
   });
 
   it('blocks validation and handoff until their immutable artifacts match current inputs', () => {

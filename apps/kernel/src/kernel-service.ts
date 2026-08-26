@@ -332,16 +332,6 @@ export async function createKernelService(options: {
     logger: options.logger,
     projectScopes: workspaceProjects,
   });
-  const storyAgents = createStoryAgentService({
-    logger: options.logger,
-    narrative,
-    plots: narrativePlot,
-    projectPolicy: workspaceProjects,
-    projectScopes: workspaceProjects,
-    runtime: options.agentRuntime ?? unavailableAgentRuntime,
-    worldState: narrativeGraph,
-    workflows: storyWorkflows,
-  });
   const creativeBriefResearch = createCreativeBriefResearchService({
     logger: options.logger,
     projectPolicy: workspaceProjects,
@@ -355,6 +345,17 @@ export async function createKernelService(options: {
     projectScopes: workspaceProjects,
     research: creativeBriefResearch,
     runtime: options.agentRuntime ?? unavailableAgentRuntime,
+    workflows: storyWorkflows,
+  });
+  const storyAgents = createStoryAgentService({
+    creativeBriefs: creativeBriefAgents,
+    logger: options.logger,
+    narrative,
+    plots: narrativePlot,
+    projectPolicy: workspaceProjects,
+    projectScopes: workspaceProjects,
+    runtime: options.agentRuntime ?? unavailableAgentRuntime,
+    worldState: narrativeGraph,
     workflows: storyWorkflows,
   });
   const storyStageAgents = createStoryStageAgentService({

@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Logger } from '@narrativeos/diagnostics';
-import type { DeliveryClassificationVersion } from '@narrativeos/contracts';
+import type {
+  CreativeBriefAgentWorkspace,
+  DeliveryClassificationVersion,
+} from '@narrativeos/contracts';
 
 import type { ArtifactService } from '../artifact';
 import type { DeliveryBriefService } from '../workspace-project';
@@ -80,6 +83,9 @@ export function createScriptReleaseService(options: {
 }
 
 export function createStoryAgentService(options: {
+  readonly creativeBriefs: {
+    getWorkspace(projectId: string): Promise<CreativeBriefAgentWorkspace>;
+  };
   readonly logger: Logger;
   readonly narrative: NarrativeService;
   readonly plots: NarrativePlotService;

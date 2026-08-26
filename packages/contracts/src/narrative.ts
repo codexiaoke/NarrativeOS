@@ -56,11 +56,58 @@ export const canonScopeSchema = z
   })
   .strict();
 
+export const storyCoreDocumentSchema = z
+  .object({
+    centralConflict: z
+      .object({
+        dilemma: z.string().trim().min(1).max(1_200),
+        opposition: z.string().trim().min(1).max(1_200),
+      })
+      .strict(),
+    dramaticQuestion: z.string().trim().min(1).max(800),
+    emotionalPromise: z
+      .object({
+        audienceExperience: z.string().trim().min(1).max(1_000),
+        endingDirection: z.string().trim().min(1).max(1_000),
+      })
+      .strict(),
+    premise: z.string().trim().min(1).max(2_000),
+    protagonistDrive: z
+      .object({
+        externalGoal: z.string().trim().min(1).max(1_000),
+        innerNeed: z.string().trim().min(1).max(1_000),
+        role: z.string().trim().min(1).max(500),
+      })
+      .strict(),
+    stakes: z
+      .object({
+        personal: z.string().trim().min(1).max(800),
+        relational: z.string().trim().min(1).max(800),
+        wider: z.string().trim().min(1).max(800),
+      })
+      .strict(),
+    storyEngine: z
+      .object({
+        escalationPattern: z.string().trim().min(1).max(1_200),
+        recurringMechanism: z.string().trim().min(1).max(1_200),
+      })
+      .strict(),
+    thematicArgument: z
+      .object({
+        counterPosition: z.string().trim().min(1).max(800),
+        position: z.string().trim().min(1).max(800),
+        transformation: z.string().trim().min(1).max(1_000),
+      })
+      .strict(),
+  })
+  .strict();
+
 export const storyDesignVersionSchema = z
   .object({
     createdAt: z.iso.datetime(),
     createdBy: z.literal('user'),
     logline: narrativeLoglineSchema,
+    storyCore: storyCoreDocumentSchema.nullable().default(null),
     themeDirection: z.string().trim().min(1).max(500).nullable(),
     storyDesignVersionId: z.uuid(),
     title: narrativeTitleSchema,
@@ -220,6 +267,7 @@ export const narrativeRegisterTargetRealizationResponseSchema = responseSchema(
 
 export type NarrativeOverview = z.infer<typeof narrativeOverviewSchema>;
 export type NarrativeMode = z.infer<typeof narrativeModeSchema>;
+export type StoryCoreDocument = z.infer<typeof storyCoreDocumentSchema>;
 export type NarrativeInitializeRequest = z.infer<typeof narrativeInitializeRequestSchema>;
 export type NarrativeGetOverviewRequest = z.infer<typeof narrativeGetOverviewRequestSchema>;
 export type NarrativeRegisterSourceDocumentRequest = z.infer<

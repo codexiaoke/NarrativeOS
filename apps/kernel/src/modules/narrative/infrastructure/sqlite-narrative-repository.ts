@@ -8,6 +8,7 @@ import {
   narrativeOntologySnapshotSchema,
   narrativeClassificationVersionSchema,
   narrativeOverviewSchema,
+  storyCoreDocumentSchema,
   type CreativeVocabularyRelease,
   type NarrativeClassificationScopeSnapshot,
   type NarrativeClassificationVersion,
@@ -58,6 +59,7 @@ interface OverviewRow {
   readonly projectId: string;
   readonly storyBaselineId: string;
   readonly storyDesignVersionId: string;
+  readonly storyCoreJson: string | null;
   readonly targetCanonLabel: string;
   readonly targetCanonScopeId: string;
   readonly title: string;
@@ -1225,6 +1227,10 @@ class SqliteNarrativeRepository implements NarrativeRepository {
         createdAt: row.designCreatedAt,
         createdBy: 'user',
         logline: row.logline,
+        storyCore:
+          row.storyCoreJson === null
+            ? null
+            : storyCoreDocumentSchema.parse(JSON.parse(row.storyCoreJson) as unknown),
         themeDirection: row.themeDirection,
         storyDesignVersionId: row.storyDesignVersionId,
         title: row.title,
@@ -1262,6 +1268,7 @@ class SqliteNarrativeRepository implements NarrativeRepository {
           n.target_canon_scope_id AS targetCanonScopeId, c.label AS targetCanonLabel,
           d.story_design_version_id AS storyDesignVersionId, d.title, d.logline,
           d.theme_direction AS themeDirection,
+          d.story_core_json AS storyCoreJson,
           d.version AS designVersion,
           d.created_at AS designCreatedAt,
           b.story_baseline_id AS storyBaselineId, b.canon_scope_id AS baselineCanonScopeId,

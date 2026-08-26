@@ -6,7 +6,7 @@
 
 当前 Protocol v18 的 Structured Script 已实现 ActionBlock、连续发声单元 DialogueLine、DialogueInteraction 与 ScriptPerformanceBeat。DialogueLine 保存 continuation 和受控 presentation intent，旧 `isVoiceOver` 只作为严格兼容投影；Action、Dialogue 与 PerformanceBeat 共享 Beat 内 element order。普通轮流接话仍只由顺序表达，只有 overlap、same-start、interruption 和 chorus 等非默认关系才创建 Interaction。DialogueFlowSnapshot 是从明确 ScriptRelease 锁定版本确定性重建的只读投影，没有独立写入口或 current。
 
-当前 Protocol v27 的各阶段 Agent 共用隔离的 Pi Agent Core 执行边界。Kernel 按 P0–P6 编译并保存不可变 Prompt 与 ContextSnapshot；Creative Setting Author 锁定 Delivery 摘要、Source/Target Canon、当前 Target 分类、发布词汇、有界历史 Q&A、近期完整候选、创作决策和当前候选的 Research Dossier。用户以自然语言提出首次创作或后续增加、修改、删除要求，Agent 每轮通过单一 Proposal Tool 提交新的完整作品设定快照、分析、待调研问题、类型化创作决策和分类候选。每项创作决策包含 2–4 个互斥方案、方案影响、一个 AI 推荐项及理由；待补信息继续作为独立澄清问题。用户在中间工作区直接选择方案时，系统把选择转换为新的 RevisionDirective 并调用同一 Agent Run，生成新完整 Candidate；不会原地改写旧候选、自动采用正式设定或写 Story Bible。Candidate 完成后，Kernel 自动把调研问题持久化为耐久任务；隔离 Agent Host 只访问固定 Bing Web 搜索 Endpoint，以确定性关键词压缩、语言 market 和最低相关性门槛过滤同名/主题偏移结果，然后保存真实公共 HTTPS 来源、摘录、语言、抓取时间和内容哈希。失败有界重试，最终失败、空结果和隐私阻断进入 `needs_attention` 并反馈到对话流；来源仅作为 P5 不可信证据进入后续 Run，不自动改写 Candidate、Story Bible 或 Story Graph。其他阶段继续锁定所需 StoryBaseline、Ontology、Branch、RealityFrame、Story Graph 和 PlotPlan 摘要。故事工作台在每次新 Run 启动前解析 Workspace 全局默认文本模型，本机 loopback OpenAI-compatible Provider 与受项目隐私策略约束的固定 DeepSeek Provider 都只能提交当前阶段的结构化候选；已启动 Run 保存实际 Provider 快照，不受后续全局设置变更影响。模型结果经 Kernel 再校验后仍不是正式事实；只有用户显式采用才调用拥有模块的正式 Command。
+当前 Protocol v28 的各阶段 Agent 共用隔离的 Pi Agent Core 执行边界。Kernel 按 P0–P6 编译并保存不可变 Prompt 与 ContextSnapshot；Creative Setting Author 锁定 Delivery 摘要、Source/Target Canon、当前 Target 分类、发布词汇、有界历史 Q&A、近期完整候选、创作决策和当前候选的 Research Dossier。用户以自然语言提出首次创作或后续增加、修改、删除要求，Agent 每轮通过单一 Proposal Tool 提交新的完整作品设定快照、分析、待调研问题、类型化创作决策和分类候选。每项创作决策包含 2–4 个互斥方案、方案影响、一个 AI 推荐项及理由；待补信息继续作为独立澄清问题。用户在中间工作区直接选择方案时，系统把选择转换为新的 RevisionDirective 并调用同一 Agent Run，生成新完整 Candidate；不会原地改写旧候选、自动采用正式设定或写 Story Bible。Candidate 完成后，Kernel 自动把调研问题持久化为耐久任务；隔离 Agent Host 只访问固定 Bing Web 搜索 Endpoint，以确定性关键词压缩、语言 market 和最低相关性门槛过滤同名/主题偏移结果，然后保存真实公共 HTTPS 来源、摘录、语言、抓取时间和内容哈希。失败有界重试，最终失败、空结果和隐私阻断进入 `needs_attention` 并反馈到对话流；来源仅作为 P5 不可信证据进入后续 Run，不自动改写 Candidate、Story Bible 或 Story Graph。Story Architect 消费已确认 Creative Setting、Target 分类、可用调研证据、当前正式 StoryDesign、旧候选和有界对话，每轮提交完整 `StoryCoreDocument` 以及默认可选的高影响决策；故事核心工作台采用同样的自然语言修订、选择后重生成和显式采用机制。其他阶段继续锁定所需 StoryBaseline、Ontology、Branch、RealityFrame、Story Graph 和 PlotPlan 摘要。故事工作台在每次新 Run 启动前解析 Workspace 全局默认文本模型，本机 loopback OpenAI-compatible Provider 与受项目隐私策略约束的固定 DeepSeek Provider 都只能提交当前阶段的结构化候选；已启动 Run 保存实际 Provider 快照，不受后续全局设置变更影响。模型结果经 Kernel 再校验后仍不是正式事实；只有用户显式采用才调用拥有模块的正式 Command。
 
 ## 1. 当前职责
 
@@ -32,6 +32,7 @@
 - Structured Script 校验父子关系、连续顺序、说话者、Event/Proposition 坐标和披露授权；部分草稿只产生稳定诊断，不把文本、对白或 Contract requirement 写入 Story Truth、认知或披露；
 - 把诊断为零且锁定当前 Plot/Story/分类/Ontology 的 StructuredScriptVersion 发布为不可变 `ScriptRelease` v2，保存所有基础结构成员版本、PerformanceBeat/Interaction 版本、DialogueFlow hash/rule version、六类明确上游依赖、粒度 ChangeSet 和 Delivery Brief replacement ImpactAssessment；
 - 编译版本化 Story Architect Preset、Skill/Policy 与 P0–P6 Prompt，锁定 Target Canon、StoryBaseline、Ontology 和有界图谱/剧情上下文，并保存内容哈希；
+- Story Architect 将已确认作品设定、Target Classification、调研证据、当前 StoryDesign、近期完整候选和最多 12,000 字符对话编译为锁定上下文；输出完整故事前提、戏剧问题、主角驱动力、核心冲突、三层赌注、主题论证、故事引擎、情感承诺和类型化决策；
 - 编译 Creative Setting Author Preset、Context 与 Output Contract，把自然语言对话转换为可复核的完整作品设定快照、类型化创作决策和当前 Target Canon 的 Narrative Classification Candidate；后续 Run 锁定当前草稿、近期完整候选、创作决策和有界研究证据并返回完整修订快照；工作台提供作品设定稿、自动调研依据、可直接选择的 AI 决策方案和完整版本历史，不提供分类表单；选择方案只启动新 Agent Run，采用仍复用正式分类 Command，不能覆盖 Source Canon 或写 Story Graph；
 - Candidate 完成后幂等建立 `CreativeResearchDossier/Task` 和项目级 `DurableOperation/Attempt`，以租约、fencing token、最大尝试和中断恢复驱动隔离 Bing Web Provider；来源只读保存，调研成功、Candidate 采用和阶段完成是独立状态；
 - 异步运行隔离 Pi Agent Core，持久化 AgentRun、Attempt、ContextSnapshot、CompiledPrompt 与 StoryCoreCandidate，支持轮询、取消、拒绝和重启中断恢复；
@@ -183,6 +184,8 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 
 迁移 `0032_project_creative_brief_research` 追加项目级最小 `durable_operations/durable_operation_attempts` 与 Narrative `CreativeResearchDossier/Task/Source`、Audit 和 Outbox。Dossier 唯一绑定不可变 Candidate；Task 保存问题、目的与受控语言；Source 保存 Bing Web 返回的公共 HTTPS 来源、纯文本摘录、抓取时间和内容哈希。Operation 通过短事务领取、租约、fencing token、有界重试和中断 Attempt 恢复，外部请求不在 SQLite 事务内执行。旧 Candidate、Message、正式分类与 Story Graph 不迁移、不补造研究结果。
 
+迁移 `0033_project_story_core_workbench` 为 `story_design_versions` 追加可空 `story_core_json`，并新增项目级 `narrative_story_core_messages`。新 Story Architect Run 与用户消息同事务登记，完成时 Assistant 消息与完整 Candidate 同事务保存；Workspace 按稳定顺序恢复消息、候选历史和从历史确定性重建的决策状态。采用完整 Candidate 创建新的 StoryDesignVersion/StoryBaseline；`story_core` Workflow Gate 要求正式版本携带通过严格 Schema 校验的完整文档，并把文档内容哈希纳入输出指纹。
+
 ## 4. 公开操作
 
 - `narrative.initialize` Command：建立原创或改编故事基线；
@@ -213,7 +216,7 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `narrative.revokeScriptRelease` Command：推进当前 Release 为 revoked，保留不可变 manifest；
 - `narrative.assessScriptReleaseImpact` Command：比较锁定与候选 Delivery Brief，保存类型化结果、证据和 freshness；
 - `narrative.startStoryAgentRun` Command：快速登记锁定 Context/Prompt/Run/Attempt，并异步提交隔离 Agent Host；
-- `narrative.getStoryAgentWorkspace` Query：读取当前活动 Run 与最新故事核心候选，不返回完整 Prompt 或 Provider 内部错误；
+- `narrative.getStoryAgentWorkspace` Query：读取当前活动 Run、最新非拒绝故事核心候选、有界消息、完整候选历史和可重建决策，不返回完整 Prompt 或 Provider 内部错误；
 - `narrative.cancelStoryAgentRun` Command：取消活动执行并保留状态历史，不修改正式故事；
 - `narrative.adoptStoryAgentCandidate` Command：显式采用待评审候选并创建新的 StoryDesignVersion 与 StoryBaseline；
 - `narrative.rejectStoryAgentCandidate` Command：显式拒绝候选并保留可追溯记录；

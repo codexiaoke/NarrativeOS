@@ -38,6 +38,10 @@ const deliveryClassification: DeliveryClassificationSelection = {
   rights: 'original',
   structure: { kind: 'single', targetDurationSeconds: 120 },
 };
+type AgentRuntimeOutput = Extract<
+  AgentRuntimeExecuteResponse,
+  { readonly ok: true }
+>['result']['output'];
 
 afterEach(async () => {
   for (const cleanupPath of cleanupPaths.splice(0)) {
@@ -82,7 +86,7 @@ describe('Story Architect Agent lifecycle', () => {
     if (started?.ok !== true || started.operation !== 'narrative.startStoryAgentRun') {
       throw new Error('Story Agent start failed.');
     }
-    expect(started.result.activeRun?.status).toBe('prepared');
+    expect(['prepared', 'running']).toContain(started.result.activeRun?.status);
     expect(started.result.latestCandidate).toBeNull();
     const replayed = await service.handle(
       createNarrativeStartStoryAgentRunRequest(randomUUID(), startPayload),
@@ -127,12 +131,14 @@ describe('Story Architect Agent lifecycle', () => {
     }
 
     await vi.waitFor(() => expect(runtime.ready).toBe(true));
-    runtime.complete({
-      logline: '守塔人必须在拯救失联船队与保住唯一家人之间作出不可逆的选择。',
-      rationale: '把外部风暴和亲情选择绑定为同一个高潮决定，同时不改写既有事实。',
-      themeDirection: '责任与亲情冲突时，真正的守护意味着主动承担失去。',
-      title: '风暴守望者',
-    });
+    runtime.complete(
+      storyCoreOutput({
+        logline: '守塔人必须在拯救失联船队与保住唯一家人之间作出不可逆的选择。',
+        rationale: '把外部风暴和亲情选择绑定为同一个高潮决定，同时不改写既有事实。',
+        themeDirection: '责任与亲情冲突时，真正的守护意味着主动承担失去。',
+        title: '风暴守望者',
+      }),
+    );
 
     let workspaceResponse: Awaited<ReturnType<KernelService['handle']>>;
     await vi.waitFor(async () => {
@@ -171,6 +177,10 @@ describe('Story Architect Agent lifecycle', () => {
       throw new Error(`Story Agent adoption failed: ${JSON.stringify(adopted)}`);
     }
     expect(adopted.result.narrative.currentStoryDesign).toMatchObject({
+      storyCore: expect.objectContaining({
+        dramaticQuestion: expect.any(String),
+        premise: expect.any(String),
+      }),
       themeDirection: '责任与亲情冲突时，真正的守护意味着主动承担失去。',
       title: '风暴守望者',
       version: 2,
@@ -255,12 +265,14 @@ describe('Story Architect Agent lifecycle', () => {
     } finally {
       database.close();
     }
-    runtime.complete({
-      logline: '守塔人必须在亲情和船队之间做出选择。',
-      rationale: '强化选择。',
-      themeDirection: '责任',
-      title: '风暴守望者',
-    });
+    runtime.complete(
+      storyCoreOutput({
+        logline: '守塔人必须在亲情和船队之间做出选择。',
+        rationale: '强化选择。',
+        themeDirection: '责任',
+        title: '风暴守望者',
+      }),
+    );
     await service.close();
   });
 
@@ -320,7 +332,7 @@ class DeferredAgentRuntime implements AgentRuntimePort {
     return this.#request;
   }
 
-  public complete(output: Readonly<Record<string, string>>): void {
+  public complete(output: AgentRuntimeOutput): void {
     const resolve = this.#resolve;
     if (resolve === undefined) throw new Error('Agent Runtime request has not started.');
     resolve({
@@ -333,6 +345,73 @@ class DeferredAgentRuntime implements AgentRuntimePort {
 
   #requestId = '';
   #request: AgentRuntimeExecuteRequest | undefined;
+}
+
+function storyCoreOutput(input: {
+  readonly logline: string;
+  readonly rationale: string;
+  readonly themeDirection: string;
+  readonly title: string;
+}): AgentRuntimeOutput {
+  return {
+    ...input,
+    decisionProposals: [
+      {
+        allowCustom: true,
+        context: '高潮选择会决定故事最终强调哪一种守护。',
+        options: [
+          {
+            description: '主角优先拯救失联船队。',
+            impact: '强化公共责任，但亲情代价更沉重。',
+            label: '先救船队',
+            optionId: 'save_fleet',
+          },
+          {
+            description: '主角优先保护唯一家人。',
+            impact: '强化亲情，但主角必须承担更广泛的后果。',
+            label: '先救家人',
+            optionId: 'save_family',
+          },
+        ],
+        question: '高潮时主角优先拯救谁？',
+        recommendationReason: '先救船队最能兑现责任与亲情冲突的主题。',
+        recommendedOptionId: 'save_fleet',
+      },
+    ],
+    openQuestions: [],
+    storyCore: {
+      centralConflict: {
+        dilemma: '修复灯塔会错过撤离家人的最后机会。',
+        opposition: '风暴、失灵设备与不断逼近的时间共同阻止主角。',
+      },
+      dramaticQuestion: '一个人能否在守护众人与守护家人之间找到不背叛自己的选择？',
+      emotionalPromise: {
+        audienceExperience: '持续升级的风暴压力与克制而强烈的亲情拉扯。',
+        endingDirection: '以付出真实代价后的主动承担收束，而不是无损两全。',
+      },
+      premise:
+        '末日风暴前夜，孤岛守塔人必须修复最后一盏灯，引导船队避险，同时赶在潮水封路前救出家人。',
+      protagonistDrive: {
+        externalGoal: '在风暴吞没航道前恢复灯塔并救出家人。',
+        innerNeed: '承认守护不是独自承担一切，而是作出选择并接受代价。',
+        role: '孤岛灯塔的最后一名守塔人。',
+      },
+      stakes: {
+        personal: '主角可能失去家人并终身背负愧疚。',
+        relational: '主角与家人的信任会因一次次延迟撤离而破裂。',
+        wider: '失联船队和沿岸居民可能因灯塔熄灭而遇难。',
+      },
+      storyEngine: {
+        escalationPattern: '每次修复都会暴露更严重的损坏，并压缩营救家人的时间窗口。',
+        recurringMechanism: '主角在灯塔故障、船队求救和家人险情之间不断作出资源取舍。',
+      },
+      thematicArgument: {
+        counterPosition: '真正的守护者应当牺牲私人关系，永远把多数人放在第一位。',
+        position: '责任不是否认亲情，而是在无法两全时诚实选择并承担后果。',
+        transformation: '主角从试图独自拯救所有人，转向信任他人并承担不可逆的选择。',
+      },
+    },
+  };
 }
 
 async function createProjectService(

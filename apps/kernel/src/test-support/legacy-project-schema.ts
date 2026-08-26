@@ -32,6 +32,7 @@ export function dropVisualClassificationSchema(database: Database.Database): voi
 }
 
 export function dropStoryAgentSchema(database: Database.Database): void {
+  dropStoryCoreWorkbenchSchema(database);
   dropStoryDevelopmentWorkflowSchema(database);
   const present = database
     .prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'agent_runs'")
@@ -60,6 +61,28 @@ export function dropStoryAgentSchema(database: Database.Database): void {
       '0024_project_story_architect_agent', '0025_project_deepseek_cloud_provider'
     );
   `);
+}
+
+function dropStoryCoreWorkbenchSchema(database: Database.Database): void {
+  const messagesPresent = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_story_core_messages'",
+    )
+    .get();
+  if (messagesPresent !== undefined) {
+    database.exec('DROP TABLE narrative_story_core_messages;');
+  }
+  const storyCoreColumn = database
+    .prepare("SELECT 1 AS present FROM pragma_table_info('story_design_versions') WHERE name = ?")
+    .get('story_core_json');
+  if (storyCoreColumn !== undefined) {
+    database.exec('ALTER TABLE story_design_versions DROP COLUMN story_core_json;');
+  }
+  database
+    .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0033_project_story_core_workbench'",
+    )
+    .run();
 }
 
 export function dropStoryDevelopmentWorkflowSchema(database: Database.Database): void {

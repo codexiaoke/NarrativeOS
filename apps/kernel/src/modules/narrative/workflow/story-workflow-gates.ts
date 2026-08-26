@@ -87,7 +87,7 @@ export function outputFor(
           facts.targetClassificationVersionId,
         ]
       : stageId === 'story_core'
-        ? [facts.storyDesignVersionId]
+        ? [facts.storyDesignVersionId, facts.storyCoreContentHash]
         : stageId === 'world_building'
           ? [...facts.entityVersionIds, ...facts.assertionIds]
           : stageId === 'storyline'
@@ -189,6 +189,15 @@ function requirementsFor(
       ),
     );
   } else if (stageId === 'story_core') {
+    requirements.push(
+      requirement(
+        'story_core.document',
+        'hard',
+        '形成完整故事核心',
+        '需要采用一份包含前提、主角驱动力、核心冲突、赌注、主题论证、故事引擎与情感承诺的完整故事核心稿。',
+        facts.storyCoreContentHash !== null,
+      ),
+    );
     requirements.push(
       requirement(
         'story_core.title',

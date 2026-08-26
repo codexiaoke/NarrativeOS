@@ -1,235 +1,151 @@
-import { Bot, Check, LoaderCircle, Square, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { LoaderCircle, Send, Square } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 
-import type { NarrativeOverview, StoryAgentWorkspace } from '@narrativeos/contracts';
-
-import {
-  globalTextModelFailureMessage,
-  resolveGlobalTextModel,
-  useGlobalTextModel,
-} from './global-text-model';
+import type { StoryAgentWorkspace } from '@narrativeos/contracts';
 
 interface StoryAgentPanelProps {
-  readonly cloudAllowed: boolean;
-  readonly onAdopted: () => Promise<void>;
-  readonly overview: NarrativeOverview;
+  readonly error: string | null;
+  readonly onSendInstruction: (instruction: string) => Promise<boolean>;
+  readonly onWorkspaceChange: (workspace: StoryAgentWorkspace) => void;
   readonly projectId: string;
+  readonly sendBusy: boolean;
+  readonly workspace: StoryAgentWorkspace;
 }
 
 export function StoryAgentPanel({
-  cloudAllowed,
-  onAdopted,
-  overview,
+  error: sendError,
+  onSendInstruction,
+  onWorkspaceChange,
   projectId,
+  sendBusy,
+  workspace,
 }: StoryAgentPanelProps) {
-  const [workspace, setWorkspace] = useState<StoryAgentWorkspace>({
-    activeRun: null,
-    latestCandidate: null,
-  });
-  const { configuration, loadError } = useGlobalTextModel();
-  const [instruction, setInstruction] = useState('强化故事核心冲突，并保留当前已确认的世界事实。');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const workspaceRequestSequence = useRef(0);
-
-  const refresh = useCallback(async () => {
-    const requestSequence = ++workspaceRequestSequence.current;
-    const next = await window.narrativeOS.narrative.getStoryAgentWorkspace(projectId);
-    if (requestSequence === workspaceRequestSequence.current) setWorkspace(next);
-    return next;
-  }, [projectId]);
+  const [draft, setDraft] = useState('');
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const messageEndRef = useRef<HTMLDivElement>(null);
+  const running = ['prepared', 'running'].includes(workspace.activeRun?.status ?? '');
 
   useEffect(() => {
-    let cancelled = false;
-    const requestSequence = ++workspaceRequestSequence.current;
-    void window.narrativeOS.narrative
-      .getStoryAgentWorkspace(projectId)
-      .then((next) => {
-        if (!cancelled && requestSequence === workspaceRequestSequence.current) setWorkspace(next);
-      })
-      .catch(() => {
-        if (!cancelled) setError('无法读取故事 Agent 状态。');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [projectId]);
-
-  useEffect(() => {
-    if (!['prepared', 'running'].includes(workspace.activeRun?.status ?? '')) return;
+    if (!running) return;
     const timer = window.setInterval(() => {
-      void refresh().catch(() => setError('故事 Agent 状态刷新失败。'));
+      void window.narrativeOS.narrative
+        .getStoryAgentWorkspace(projectId)
+        .then(onWorkspaceChange)
+        .catch(() => setLocalError('AI 状态刷新失败，请稍后重试。'));
     }, 1_000);
     return () => window.clearInterval(timer);
-  }, [refresh, workspace.activeRun?.status]);
+  }, [onWorkspaceChange, projectId, running]);
 
-  async function start(event: FormEvent): Promise<void> {
+  useEffect(() => {
+    if (typeof messageEndRef.current?.scrollIntoView === 'function') {
+      messageEndRef.current.scrollIntoView({ block: 'end' });
+    }
+  }, [workspace.messages, workspace.activeRun?.status, localError, sendError]);
+
+  async function send(event: FormEvent): Promise<void> {
     event.preventDefault();
-    const resolution = resolveGlobalTextModel(configuration, cloudAllowed);
-    if (!resolution.ok) {
-      setError(resolution.message);
-      return;
-    }
-    ++workspaceRequestSequence.current;
-    setBusy(true);
-    setError(null);
-    try {
-      const next = await window.narrativeOS.narrative.startStoryAgentRun({
-        idempotencyKey: crypto.randomUUID(),
-        instruction,
-        projectId,
-        provider: resolution.provider,
-      });
-      setWorkspace(next);
-    } catch {
-      setError(globalTextModelFailureMessage(configuration?.settings));
-    } finally {
-      setBusy(false);
-    }
+    const instruction = draft.trim();
+    if (instruction.length === 0) return;
+    setLocalError(null);
+    if (await onSendInstruction(instruction)) setDraft('');
   }
 
   async function cancel(): Promise<void> {
     const runId = workspace.activeRun?.runId;
     if (runId === undefined) return;
-    setBusy(true);
+    setCancelBusy(true);
+    setLocalError(null);
     try {
-      setWorkspace(await window.narrativeOS.narrative.cancelStoryAgentRun({ projectId, runId }));
+      onWorkspaceChange(
+        await window.narrativeOS.narrative.cancelStoryAgentRun({ projectId, runId }),
+      );
     } catch {
-      setError('取消运行失败，状态可能已经变化。');
+      setLocalError('停止失败，当前回复可能已经完成。');
     } finally {
-      setBusy(false);
+      setCancelBusy(false);
     }
   }
 
-  async function review(action: 'adopt' | 'reject'): Promise<void> {
-    const candidate = workspace.latestCandidate;
-    if (candidate === null) return;
-    setBusy(true);
-    setError(null);
-    try {
-      if (action === 'adopt') {
-        const result = await window.narrativeOS.narrative.adoptStoryAgentCandidate({
-          candidateId: candidate.candidateId,
-          idempotencyKey: crypto.randomUUID(),
-          projectId,
-        });
-        setWorkspace(result.workspace);
-        await onAdopted();
-      } else {
-        setWorkspace(
-          await window.narrativeOS.narrative.rejectStoryAgentCandidate({
-            candidateId: candidate.candidateId,
-            idempotencyKey: crypto.randomUUID(),
-            projectId,
-          }),
-        );
-      }
-    } catch {
-      setError(action === 'adopt' ? '采用失败：故事基线可能已变化。' : '拒绝候选失败。');
-    } finally {
-      setBusy(false);
-    }
+  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    event.currentTarget.form?.requestSubmit();
   }
 
-  const running = ['prepared', 'running'].includes(workspace.activeRun?.status ?? '');
-  const candidate = workspace.latestCandidate;
+  const messages = workspace.messages ?? [];
   return (
-    <div className="story-agent-panel">
-      <header>
-        <span className="story-assistant-state__icon">
-          <Bot aria-hidden="true" size={18} />
-        </span>
-        <div>
-          <strong>Story Architect</strong>
-          <small>只生成候选，由你决定是否进入正式故事版本</small>
-        </div>
-      </header>
-
-      {candidate?.status === 'pending' ? (
-        <section className="story-agent-candidate">
-          <small>待评审候选</small>
-          <h3>{candidate.content.title}</h3>
-          <dl>
-            <div>
-              <dt>一句话故事</dt>
-              <dd>{candidate.content.logline}</dd>
-            </div>
-            <div>
-              <dt>主题方向</dt>
-              <dd>{candidate.content.themeDirection}</dd>
-            </div>
-            <div>
-              <dt>修改理由</dt>
-              <dd>{candidate.content.rationale}</dd>
-            </div>
-          </dl>
-          <p className="story-agent-candidate__from">
-            当前：{overview.currentStoryDesign.title} · v{overview.currentStoryDesign.version}
-          </p>
-          <div className="story-agent-panel__actions">
-            <button disabled={busy} onClick={() => void review('adopt')} type="button">
-              <Check size={14} />
-              采用为新版本
-            </button>
-            <button disabled={busy} onClick={() => void review('reject')} type="button">
-              <X size={14} />
-              拒绝
-            </button>
+    <div className="creative-brief-chat story-core-chat">
+      <div aria-live="polite" className="creative-brief-chat__messages">
+        {messages.length === 0 ? (
+          <article className="creative-brief-chat__message is-assistant">
+            <p>
+              我会根据已确认的作品设定生成完整故事核心稿。你可以直接说“生成第一版”，也可以描述希望强化的主角目标、冲突、赌注或主题；之后继续用自然语言修改即可。
+            </p>
+          </article>
+        ) : null}
+        {messages.map((message) => (
+          <article
+            className={`creative-brief-chat__message is-${message.role}`}
+            key={message.messageId}
+          >
+            <p>{message.content}</p>
+          </article>
+        ))}
+        {running ? (
+          <div className="creative-brief-chat__thinking" role="status">
+            <span />
+            <span />
+            <span />
           </div>
-        </section>
-      ) : (
-        <form onSubmit={(event) => void start(event)}>
-          <label>
-            <span>这次希望 Agent 做什么</span>
-            <textarea
-              disabled={running || busy}
-              onChange={(event) => setInstruction(event.target.value)}
-              required
-              rows={4}
-              value={instruction}
-            />
-          </label>
-          {running ? (
-            <button
-              className="story-agent-panel__cancel"
-              disabled={busy}
-              onClick={() => void cancel()}
-              type="button"
-            >
-              <Square size={12} />
-              停止运行
-            </button>
-          ) : (
-            <button disabled={busy || configuration === null} type="submit">
-              {busy ? (
-                <LoaderCircle className="story-agent-panel__spinner" size={14} />
-              ) : (
-                <Bot size={14} />
-              )}
-              生成故事核心候选
-            </button>
-          )}
-        </form>
-      )}
-      {loadError === null ? null : <p className="story-agent-panel__error">{loadError}</p>}
-      {workspace.activeRun === null ? null : (
-        <p className="story-agent-panel__status">
-          Run · {statusLabel(workspace.activeRun.status)} · {workspace.activeRun.modelId}
-        </p>
-      )}
-      {error === null ? null : <p className="story-agent-panel__error">{error}</p>}
+        ) : null}
+        {workspace.activeRun?.status === 'cancelled' ? (
+          <p className="creative-brief-chat__notice">已停止本次回复。</p>
+        ) : null}
+        {workspace.activeRun?.status === 'failed' ||
+        workspace.activeRun?.status === 'interrupted' ? (
+          <p className="creative-brief-chat__notice">这次没有生成故事核心，请重新发送。</p>
+        ) : null}
+        {localError === null && sendError === null ? null : (
+          <p className="creative-brief-chat__error">{localError ?? sendError}</p>
+        )}
+        <div ref={messageEndRef} />
+      </div>
+
+      <form className="creative-brief-chat__composer" onSubmit={(event) => void send(event)}>
+        <textarea
+          aria-label="给故事核心 AI 发送消息"
+          disabled={sendBusy || cancelBusy}
+          maxLength={4_000}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder="输入你对故事核心的想法…"
+          rows={1}
+          value={draft}
+        />
+        {running ? (
+          <button
+            aria-label="停止生成"
+            disabled={sendBusy || cancelBusy}
+            onClick={() => void cancel()}
+            type="button"
+          >
+            <Square aria-hidden="true" size={14} />
+          </button>
+        ) : (
+          <button
+            aria-label="发送消息"
+            disabled={sendBusy || cancelBusy || draft.trim().length === 0}
+            type="submit"
+          >
+            {sendBusy ? (
+              <LoaderCircle className="story-agent-panel__spinner" size={15} />
+            ) : (
+              <Send aria-hidden="true" size={15} />
+            )}
+          </button>
+        )}
+      </form>
     </div>
   );
-}
-
-function statusLabel(status: NonNullable<StoryAgentWorkspace['activeRun']>['status']): string {
-  const labels = {
-    cancelled: '已取消',
-    failed: '运行失败',
-    interrupted: '上次运行已中断',
-    prepared: '正在准备',
-    reviewable: '等待评审',
-    running: '正在生成',
-  } as const;
-  return labels[status];
 }

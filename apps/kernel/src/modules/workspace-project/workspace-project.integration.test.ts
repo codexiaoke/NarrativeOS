@@ -845,7 +845,7 @@ describe('Workspace/Project persistence', () => {
         migratedDatabase
           .prepare(
             `SELECT migration_id AS migrationId FROM schema_migrations
-            WHERE migration_id IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ORDER BY migration_id`,
+            WHERE migration_id IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ORDER BY migration_id`,
           )
           .all(
             '0021_project_continuous_dialogue',
@@ -860,6 +860,7 @@ describe('Workspace/Project persistence', () => {
             '0030_project_creative_brief_agent',
             '0031_project_creative_brief_conversation',
             '0032_project_creative_brief_research',
+            '0033_project_story_core_workbench',
           ),
       ).toEqual([
         { migrationId: '0021_project_continuous_dialogue' },
@@ -874,6 +875,7 @@ describe('Workspace/Project persistence', () => {
         { migrationId: '0030_project_creative_brief_agent' },
         { migrationId: '0031_project_creative_brief_conversation' },
         { migrationId: '0032_project_creative_brief_research' },
+        { migrationId: '0033_project_story_core_workbench' },
       ]);
       expect(
         migratedDatabase
@@ -900,6 +902,19 @@ describe('Workspace/Project persistence', () => {
           )
           .get(),
       ).toEqual({ name: 'narrative_creative_research_dossiers' });
+      expect(
+        migratedDatabase
+          .prepare(
+            `SELECT name FROM sqlite_master
+            WHERE type = 'table' AND name = 'narrative_story_core_messages'`,
+          )
+          .get(),
+      ).toEqual({ name: 'narrative_story_core_messages' });
+      expect(
+        migratedDatabase
+          .prepare("SELECT name FROM pragma_table_info('story_design_versions') WHERE name = ?")
+          .get('story_core_json'),
+      ).toEqual({ name: 'story_core_json' });
       expect(migratedDatabase.pragma('integrity_check')).toEqual([{ integrity_check: 'ok' }]);
       expect(migratedDatabase.pragma('foreign_key_check')).toEqual([]);
     } finally {
