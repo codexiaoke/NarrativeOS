@@ -3,8 +3,8 @@ import { useCallback, useRef, useState } from 'react';
 import type { StoryStageAgentWorkspace } from '@narrativeos/contracts';
 
 import {
-  globalTextModelFailureMessage,
   resolveGlobalTextModel,
+  storyAgentRunFailureMessage,
   useGlobalTextModel,
 } from './global-text-model';
 
@@ -46,8 +46,8 @@ export function useStorylineAgentRun(input: {
           }),
         );
         return true;
-      } catch {
-        setRunError(globalTextModelFailureMessage(configuration?.settings));
+      } catch (error) {
+        setRunError(storyAgentRunFailureMessage(error, configuration?.settings));
         return false;
       } finally {
         inFlightRef.current = false;

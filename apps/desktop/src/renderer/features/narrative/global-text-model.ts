@@ -87,3 +87,20 @@ export function globalTextModelFailureMessage(settings: TextModelSettings | unde
     ? '启动失败。请检查 DeepSeek 凭据、项目隐私策略、Model ID 和网络。'
     : '启动失败。请确认全局设置中的本机 Endpoint、Model ID 和模型服务。';
 }
+
+export function storyAgentRunFailureMessage(
+  error: unknown,
+  settings: TextModelSettings | undefined,
+): string {
+  const message = error instanceof Error ? error.message : '';
+  if (message.includes('VALIDATION_ERROR') && message.includes('active story workflow stage')) {
+    return '这个内容还未进入创作阶段。请先完成页面顶部提示的当前创作内容，再继续生成。';
+  }
+  if (message.includes('Project privacy policy does not allow cloud Providers')) {
+    return '当前项目的隐私设置不允许使用云端模型，请调整项目设置或改用本机模型。';
+  }
+  if (message.startsWith('CONFLICT:')) {
+    return '故事状态已经变化，请重新打开当前内容后再试。';
+  }
+  return globalTextModelFailureMessage(settings);
+}

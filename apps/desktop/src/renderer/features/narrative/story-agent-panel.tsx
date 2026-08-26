@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import type { StoryAgentWorkspace } from '@narrativeos/contracts';
 
 interface StoryAgentPanelProps {
+  readonly disabledReason: string | null;
   readonly error: string | null;
   readonly onSendInstruction: (instruction: string) => Promise<boolean>;
   readonly onWorkspaceChange: (workspace: StoryAgentWorkspace) => void;
@@ -13,6 +14,7 @@ interface StoryAgentPanelProps {
 }
 
 export function StoryAgentPanel({
+  disabledReason,
   error: sendError,
   onSendInstruction,
   onWorkspaceChange,
@@ -45,6 +47,7 @@ export function StoryAgentPanel({
 
   async function send(event: FormEvent): Promise<void> {
     event.preventDefault();
+    if (disabledReason !== null) return;
     const instruction = draft.trim();
     if (instruction.length === 0) return;
     setLocalError(null);
@@ -77,13 +80,18 @@ export function StoryAgentPanel({
   return (
     <div className="creative-brief-chat story-core-chat">
       <div aria-live="polite" className="creative-brief-chat__messages">
-        {messages.length === 0 ? (
+        {messages.length === 0 && disabledReason === null ? (
           <article className="creative-brief-chat__message is-assistant">
             <p>
               我会根据已确认的作品设定生成完整故事核心稿。你可以直接说“生成第一版”，也可以描述希望强化的主角目标、冲突、赌注或主题；之后继续用自然语言修改即可。
             </p>
           </article>
         ) : null}
+        {disabledReason === null ? null : (
+          <article className="creative-brief-chat__message is-assistant">
+            <p>{disabledReason}</p>
+          </article>
+        )}
         {messages.map((message) => (
           <article
             className={`creative-brief-chat__message is-${message.role}`}
@@ -106,7 +114,7 @@ export function StoryAgentPanel({
         workspace.activeRun?.status === 'interrupted' ? (
           <p className="creative-brief-chat__notice">这次没有生成故事核心，请重新发送。</p>
         ) : null}
-        {localError === null && sendError === null ? null : (
+        {disabledReason !== null || (localError === null && sendError === null) ? null : (
           <p className="creative-brief-chat__error">{localError ?? sendError}</p>
         )}
         <div ref={messageEndRef} />
@@ -115,11 +123,11 @@ export function StoryAgentPanel({
       <form className="creative-brief-chat__composer" onSubmit={(event) => void send(event)}>
         <textarea
           aria-label="给故事核心 AI 发送消息"
-          disabled={sendBusy || cancelBusy}
+          disabled={sendBusy || cancelBusy || disabledReason !== null}
           maxLength={4_000}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="输入你对故事核心的想法…"
+          placeholder={disabledReason === null ? '输入你对故事核心的想法…' : '当前为只读'}
           rows={1}
           value={draft}
         />
@@ -135,7 +143,9 @@ export function StoryAgentPanel({
         ) : (
           <button
             aria-label="发送消息"
-            disabled={sendBusy || cancelBusy || draft.trim().length === 0}
+            disabled={
+              sendBusy || cancelBusy || disabledReason !== null || draft.trim().length === 0
+            }
             type="submit"
           >
             {sendBusy ? (

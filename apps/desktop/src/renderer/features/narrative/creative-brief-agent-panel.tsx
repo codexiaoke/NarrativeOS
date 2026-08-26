@@ -6,6 +6,7 @@ import type { CreativeBriefAgentWorkspace } from '@narrativeos/contracts';
 import { hasPendingResearchTasks } from './creative-setting-workbench-model';
 
 interface CreativeBriefAgentPanelProps {
+  readonly disabledReason: string | null;
   readonly error: string | null;
   readonly onSendInstruction: (instruction: string) => Promise<boolean>;
   readonly onWorkspaceChange: (workspace: CreativeBriefAgentWorkspace) => void;
@@ -15,6 +16,7 @@ interface CreativeBriefAgentPanelProps {
 }
 
 export function CreativeBriefAgentPanel({
+  disabledReason,
   error: sendError,
   onSendInstruction,
   onWorkspaceChange,
@@ -48,6 +50,7 @@ export function CreativeBriefAgentPanel({
 
   async function send(event: FormEvent): Promise<void> {
     event.preventDefault();
+    if (disabledReason !== null) return;
     const instruction = draft.trim();
     if (instruction.length === 0) return;
     setLocalError(null);
@@ -81,13 +84,18 @@ export function CreativeBriefAgentPanel({
   return (
     <div className="creative-brief-chat">
       <div aria-live="polite" className="creative-brief-chat__messages">
-        {messages.length === 0 ? (
+        {messages.length === 0 && disabledReason === null ? (
           <article className="creative-brief-chat__message is-assistant">
             <p>
               告诉我你想做一个怎样的作品，哪怕只有一句模糊想法也可以。我会自动整理成完整设定稿；之后直接说增加、修改或删除什么即可。
             </p>
           </article>
         ) : null}
+        {disabledReason === null ? null : (
+          <article className="creative-brief-chat__message is-assistant">
+            <p>{disabledReason}</p>
+          </article>
+        )}
         {messages.map((message) => (
           <article
             className={`creative-brief-chat__message is-${message.role}`}
@@ -127,7 +135,7 @@ export function CreativeBriefAgentPanel({
             </p>
           </article>
         ) : null}
-        {localError === null && sendError === null ? null : (
+        {disabledReason !== null || (localError === null && sendError === null) ? null : (
           <p className="creative-brief-chat__error">{localError ?? sendError}</p>
         )}
         <div ref={messageEndRef} />
@@ -136,11 +144,11 @@ export function CreativeBriefAgentPanel({
       <form className="creative-brief-chat__composer" onSubmit={(event) => void send(event)}>
         <textarea
           aria-label="给 AI 发送消息"
-          disabled={sendBusy || cancelBusy}
+          disabled={sendBusy || cancelBusy || disabledReason !== null}
           maxLength={4_000}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="输入你的想法…"
+          placeholder={disabledReason === null ? '输入你的想法…' : '当前为只读'}
           rows={1}
           value={draft}
         />
@@ -156,7 +164,9 @@ export function CreativeBriefAgentPanel({
         ) : (
           <button
             aria-label="发送消息"
-            disabled={sendBusy || cancelBusy || draft.trim().length === 0}
+            disabled={
+              sendBusy || cancelBusy || disabledReason !== null || draft.trim().length === 0
+            }
             type="submit"
           >
             {sendBusy ? (

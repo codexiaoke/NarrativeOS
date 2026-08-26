@@ -8,8 +8,8 @@ import type {
 import { hasActionableStoryCandidate, staleStoryCandidateMessage } from './story-workbench-model';
 
 import {
-  globalTextModelFailureMessage,
   resolveGlobalTextModel,
+  storyAgentRunFailureMessage,
   useGlobalTextModel,
 } from './global-text-model';
 
@@ -93,8 +93,8 @@ export function StoryStageAgentPanel({
           stageId,
         }),
       );
-    } catch {
-      setError(globalTextModelFailureMessage(configuration?.settings));
+    } catch (error) {
+      setError(storyAgentRunFailureMessage(error, configuration?.settings));
     } finally {
       setBusy(false);
     }

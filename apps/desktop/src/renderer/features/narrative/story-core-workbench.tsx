@@ -18,6 +18,7 @@ interface StoryCoreOutlineProps {
 }
 
 interface StoryCoreCanvasProps extends StoryCoreOutlineProps {
+  readonly blockedReason: string | null;
   readonly decisionBusy: boolean;
   readonly decisionError: string | null;
   readonly onCandidateReview: (action: 'adopt' | 'reject') => Promise<void>;
@@ -86,6 +87,7 @@ export function StoryCoreCanvas(props: StoryCoreCanvasProps) {
 }
 
 function DocumentView({
+  blockedReason,
   decisionBusy,
   onCandidateReview,
   onGenerate,
@@ -101,19 +103,21 @@ function DocumentView({
         <span>
           <Sparkles aria-hidden="true" size={20} />
         </span>
-        <h2>让 AI 生成完整故事核心</h2>
+        <h2>{blockedReason === null ? '让 AI 生成完整故事核心' : '故事核心尚未进入创作阶段'}</h2>
         <p>
-          AI
-          会读取已确认的作品设定、分类和调研证据，一次形成完整候选稿，并把真正会改变方向的问题整理成可直接选择的方案。
+          {blockedReason ??
+            'AI 会读取已确认的作品设定、分类和调研证据，一次形成完整候选稿，并把真正会改变方向的问题整理成可直接选择的方案。'}
         </p>
-        <button
-          className="primary-button"
-          disabled={decisionBusy}
-          onClick={() => void onGenerate()}
-          type="button"
-        >
-          {decisionBusy ? '正在生成' : '生成第一版故事核心'}
-        </button>
+        {blockedReason === null ? (
+          <button
+            className="primary-button"
+            disabled={decisionBusy}
+            onClick={() => void onGenerate()}
+            type="button"
+          >
+            {decisionBusy ? '正在生成' : '生成第一版故事核心'}
+          </button>
+        ) : null}
       </div>
     );
   }

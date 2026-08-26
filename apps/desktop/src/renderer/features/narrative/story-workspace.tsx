@@ -974,7 +974,7 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
         storylineAgentDecisionBusy={storylineAgentRun.busy || storylineAgentRunning}
         storylineAgentDecisionError={storylineAgentRun.error}
         storylineAgentWorkspace={storylineAgentWorkspace}
-        storylineBlockedReason={stageBlockedReason}
+        stageBlockedReason={stageBlockedReason}
         storylineReviewBusy={storylineReviewBusy}
         worldAgentDecisionBusy={worldAgentRun.busy || worldAgentRunning}
         worldAgentDecisionError={worldAgentRun.error}
@@ -1379,7 +1379,7 @@ function StoryEditor({
   storylineAgentDecisionBusy,
   storylineAgentDecisionError,
   storylineAgentWorkspace,
-  storylineBlockedReason,
+  stageBlockedReason,
   storylineReviewBusy,
   worldState,
   worldAgentDecisionBusy,
@@ -1433,7 +1433,7 @@ function StoryEditor({
   readonly storylineAgentDecisionBusy: boolean;
   readonly storylineAgentDecisionError: string | null;
   readonly storylineAgentWorkspace: StoryStageAgentWorkspace;
-  readonly storylineBlockedReason: string | null;
+  readonly stageBlockedReason: string | null;
   readonly storylineReviewBusy: boolean;
   readonly worldState: WorldStateSnapshot | null;
   readonly worldAgentDecisionBusy: boolean;
@@ -1468,6 +1468,7 @@ function StoryEditor({
   if (stage === 'story_core') {
     return (
       <StoryCoreCanvas
+        blockedReason={stageBlockedReason}
         decisionBusy={storyAgentDecisionBusy}
         decisionError={storyAgentDecisionError}
         onCandidateReview={onStoryCoreCandidateReview}
@@ -1485,6 +1486,7 @@ function StoryEditor({
     return (
       <WorldWorkbenchCanvas
         assertions={worldState?.assertions ?? []}
+        blockedReason={stageBlockedReason}
         decisionBusy={worldAgentDecisionBusy}
         decisionError={worldAgentDecisionError}
         entities={entities}
@@ -1502,7 +1504,7 @@ function StoryEditor({
   if (stage === 'storyline') {
     return (
       <StorylineWorkbench
-        blockedReason={storylineBlockedReason}
+        blockedReason={stageBlockedReason}
         decisionBusy={storylineAgentDecisionBusy}
         decisionError={storylineAgentDecisionError}
         entities={entities}
@@ -1519,6 +1521,7 @@ function StoryEditor({
   if (stage === 'plot_structure') {
     return (
       <PlotStructureWorkbench
+        blockedReason={stageBlockedReason}
         decisionBusy={plotAgentDecisionBusy}
         decisionError={plotAgentDecisionError}
         onCandidateReview={onPlotCandidateReview}
@@ -1533,6 +1536,7 @@ function StoryEditor({
   if (stage === 'scene_planning') {
     return (
       <ScenePlanningWorkbench
+        blockedReason={stageBlockedReason}
         decisionBusy={sceneAgentDecisionBusy}
         decisionError={sceneAgentDecisionError}
         entities={entities}
@@ -1967,9 +1971,15 @@ function StoryAssistantContent({
       </div>
     );
   }
+  const disabledReason = stage?.isActive
+    ? null
+    : currentStageLabel === stage?.label
+      ? `请先点击“在此继续创作”进入「${stage?.label ?? '当前内容'}」阶段。当前内容为只读。`
+      : `请先完成「${currentStageLabel ?? '当前创作阶段'}」，再进入「${stage?.label ?? '当前内容'}」创作。当前内容为只读。`;
   if (stage?.stageId === 'creative_brief') {
     return (
       <CreativeBriefAgentPanel
+        disabledReason={disabledReason}
         error={briefAgentError}
         onSendInstruction={onBriefAgentSendInstruction}
         onWorkspaceChange={onBriefAgentWorkspaceChange}
@@ -1982,6 +1992,7 @@ function StoryAssistantContent({
   if (stage?.stageId === 'world_building') {
     return (
       <WorldAgentPanel
+        disabledReason={disabledReason}
         error={worldAgentError}
         onSendInstruction={onWorldAgentSendInstruction}
         onWorkspaceChange={onWorldAgentWorkspaceChange}
@@ -1992,9 +2003,6 @@ function StoryAssistantContent({
     );
   }
   if (stage?.stageId === 'storyline') {
-    const disabledReason = stage.isActive
-      ? null
-      : `请先完成「${currentStageLabel ?? '当前创作阶段'}」，再进入故事线创作。当前故事线为只读。`;
     return (
       <StorylineAgentPanel
         disabledReason={disabledReason}
@@ -2009,11 +2017,6 @@ function StoryAssistantContent({
   }
   if (stage?.stageId === 'plot_structure' || stage?.stageId === 'scene_planning') {
     const isPlot = stage.stageId === 'plot_structure';
-    const disabledReason = stage.isActive
-      ? null
-      : currentStageLabel === stage.label
-        ? `请先点击“在此继续创作”进入「${stage.label}」阶段。当前内容为只读。`
-        : `请先完成「${currentStageLabel ?? '当前创作阶段'}」，再进入「${stage.label}」创作。当前内容为只读。`;
     return (
       <StoryPlotStageAgentPanel
         disabledReason={disabledReason}
@@ -2034,6 +2037,7 @@ function StoryAssistantContent({
   if (stage?.stageId === 'story_core') {
     return (
       <StoryAgentPanel
+        disabledReason={disabledReason}
         error={storyAgentError}
         onSendInstruction={onStoryAgentSendInstruction}
         onWorkspaceChange={onStoryAgentWorkspaceChange}

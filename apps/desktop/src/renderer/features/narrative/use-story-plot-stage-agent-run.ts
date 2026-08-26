@@ -6,8 +6,8 @@ import type {
 } from '@narrativeos/contracts';
 
 import {
-  globalTextModelFailureMessage,
   resolveGlobalTextModel,
+  storyAgentRunFailureMessage,
   useGlobalTextModel,
 } from './global-text-model';
 
@@ -50,8 +50,8 @@ export function useStoryPlotStageAgentRun(input: {
           }),
         );
         return true;
-      } catch {
-        setRunError(globalTextModelFailureMessage(configuration?.settings));
+      } catch (error) {
+        setRunError(storyAgentRunFailureMessage(error, configuration?.settings));
         return false;
       } finally {
         inFlightRef.current = false;

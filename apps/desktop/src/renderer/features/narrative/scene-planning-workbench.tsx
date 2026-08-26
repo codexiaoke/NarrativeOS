@@ -11,6 +11,7 @@ import { hasActionableStoryCandidate, staleStoryCandidateMessage } from './story
 import { composeScenePlanningPreview } from './scene-planning-workbench-model';
 
 interface ScenePlanningWorkbenchProps {
+  readonly blockedReason: string | null;
   readonly decisionBusy: boolean;
   readonly decisionError: string | null;
   readonly entities: readonly StoryEntityVersion[];
@@ -23,6 +24,7 @@ interface ScenePlanningWorkbenchProps {
 }
 
 export function ScenePlanningWorkbench({
+  blockedReason,
   decisionBusy,
   decisionError,
   entities,
@@ -75,7 +77,11 @@ export function ScenePlanningWorkbench({
         </div>
         <div className="scene-planning-workbench__actions">
           {candidate === null ? (
-            <button disabled={decisionBusy} onClick={() => void onGenerate()} type="button">
+            <button
+              disabled={decisionBusy || blockedReason !== null}
+              onClick={() => void onGenerate()}
+              type="button"
+            >
               让 AI 规划下一批
             </button>
           ) : (
@@ -101,6 +107,9 @@ export function ScenePlanningWorkbench({
 
       {staleMessage === null ? null : (
         <p className="scene-planning-workbench__notice">{staleMessage}</p>
+      )}
+      {blockedReason === null ? null : (
+        <p className="scene-planning-workbench__notice">{blockedReason}</p>
       )}
 
       {proposal === null ? null : (

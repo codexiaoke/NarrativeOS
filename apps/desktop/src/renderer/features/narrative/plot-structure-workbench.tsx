@@ -10,6 +10,7 @@ import { hasActionableStoryCandidate, staleStoryCandidateMessage } from './story
 import { summarizePlotStructureDiff } from './plot-structure-workbench-model';
 
 interface PlotStructureWorkbenchProps {
+  readonly blockedReason: string | null;
   readonly decisionBusy: boolean;
   readonly decisionError: string | null;
   readonly onCandidateReview: (action: 'adopt' | 'reject') => Promise<void>;
@@ -21,6 +22,7 @@ interface PlotStructureWorkbenchProps {
 }
 
 export function PlotStructureWorkbench({
+  blockedReason,
   decisionBusy,
   decisionError,
   onCandidateReview,
@@ -50,11 +52,15 @@ export function PlotStructureWorkbench({
     return (
       <section className="plot-structure-workbench plot-structure-workbench--empty">
         <Sparkles aria-hidden="true" size={20} />
-        <h2>从故事事实生成剧情结构</h2>
-        <p>AI 会组织主题、主副线、戏剧义务、人物弧与高潮，并先形成可评审候选。</p>
-        <button disabled={decisionBusy} onClick={() => void onGenerate()} type="button">
-          生成第一版剧情结构
-        </button>
+        <h2>{blockedReason === null ? '从故事事实生成剧情结构' : '剧情结构尚未进入创作阶段'}</h2>
+        <p>
+          {blockedReason ?? 'AI 会组织主题、主副线、戏剧义务、人物弧与高潮，并先形成可评审候选。'}
+        </p>
+        {blockedReason === null ? (
+          <button disabled={decisionBusy} onClick={() => void onGenerate()} type="button">
+            生成第一版剧情结构
+          </button>
+        ) : null}
       </section>
     );
   }

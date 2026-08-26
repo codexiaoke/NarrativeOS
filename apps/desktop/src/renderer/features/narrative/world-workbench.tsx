@@ -40,6 +40,7 @@ interface WorldOutlineProps {
 
 interface WorldCanvasProps extends WorldOutlineProps {
   readonly assertions: readonly StoryAssertion[];
+  readonly blockedReason: string | null;
   readonly decisionBusy: boolean;
   readonly decisionError: string | null;
   readonly onCandidateReview: (action: 'adopt' | 'reject') => Promise<void>;
@@ -134,19 +135,23 @@ function WorldDocumentView(props: WorldCanvasProps) {
         <span>
           <Sparkles aria-hidden="true" size={20} />
         </span>
-        <h2>让 AI 建立人物与世界</h2>
+        <h2>
+          {props.blockedReason === null ? '让 AI 建立人物与世界' : '人物与世界尚未进入创作阶段'}
+        </h2>
         <p>
-          AI
-          会读取正式故事核心和锁定本体，一次生成可审阅的人物、地点、组织、规则与关系；之后可以继续用自然语言修改。
+          {props.blockedReason ??
+            'AI 会读取正式故事核心和锁定本体，一次生成可审阅的人物、地点、组织、规则与关系；之后可以继续用自然语言修改。'}
         </p>
-        <button
-          className="primary-button"
-          disabled={props.decisionBusy}
-          onClick={() => void props.onGenerate()}
-          type="button"
-        >
-          {props.decisionBusy ? '正在生成' : '生成第一版人物与世界'}
-        </button>
+        {props.blockedReason === null ? (
+          <button
+            className="primary-button"
+            disabled={props.decisionBusy}
+            onClick={() => void props.onGenerate()}
+            type="button"
+          >
+            {props.decisionBusy ? '正在生成' : '生成第一版人物与世界'}
+          </button>
+        ) : null}
       </div>
     );
   }

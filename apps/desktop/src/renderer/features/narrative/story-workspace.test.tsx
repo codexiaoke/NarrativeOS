@@ -939,9 +939,55 @@ describe('StoryWorkspace', () => {
     expect(screen.queryByLabelText('AI Provider')).toBeNull();
   });
 
+  it('keeps inactive world generation read-only instead of reporting a DeepSeek key error', async () => {
+    const bridge = installBridge(overview);
+    const blockedWorkflow = storyWorkflow(true, 'creative_brief');
+    bridge.getStoryWorkflow.mockResolvedValue({
+      ...blockedWorkflow,
+      progress: { completed: 0, stale: 0, total: 8 },
+      stages: blockedWorkflow.stages.map((stage) => ({
+        ...stage,
+        completion: null,
+        readiness: stage.stageId === 'creative_brief' ? ('ready' as const) : ('blocked' as const),
+      })),
+    });
+    bridge.getWorldState.mockResolvedValue({
+      ...worldState,
+      assertions: [],
+      entities: [],
+      events: [],
+      inverseRelations: [],
+    });
+
+    renderStoryWorkspace('characters');
+
+    expect(await screen.findByText('人物与世界尚未进入创作阶段')).toBeTruthy();
+    expect(screen.getAllByText(/请先完成「创作设定」/u).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: '生成第一版人物与世界' })).toBeNull();
+    expect(
+      (screen.getByLabelText('给人物与世界 AI 发送消息') as HTMLTextAreaElement).disabled,
+    ).toBe(true);
+    expect(screen.queryByText(/检查 DeepSeek 凭据/u)).toBeNull();
+    expect(bridge.startStoryStageAgentRun).not.toHaveBeenCalled();
+  });
+
   it('runs and adopts a world-building candidate inside the active workflow step', async () => {
     vi.stubGlobal('crypto', { randomUUID: () => id(96) });
     const bridge = installBridge(overview);
+    const worldWorkflow = storyWorkflow(true, 'world_building');
+    bridge.getStoryWorkflow.mockResolvedValue({
+      ...worldWorkflow,
+      progress: { completed: 2, stale: 0, total: 8 },
+      stages: worldWorkflow.stages.map((stage) => ({
+        ...stage,
+        readiness:
+          stage.stageId === 'creative_brief' || stage.stageId === 'story_core'
+            ? ('complete' as const)
+            : stage.stageId === 'world_building'
+              ? ('ready' as const)
+              : ('blocked' as const),
+      })),
+    });
     const candidateWorkspace = {
       activeRun: {
         agentPresetVersionId: 'nos.agent.world-architect:v1',

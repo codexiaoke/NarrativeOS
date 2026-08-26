@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import type { StoryStageAgentWorkspace } from '@narrativeos/contracts';
 
 interface WorldAgentPanelProps {
+  readonly disabledReason: string | null;
   readonly error: string | null;
   readonly onSendInstruction: (instruction: string) => Promise<boolean>;
   readonly onWorkspaceChange: (workspace: StoryStageAgentWorkspace) => void;
@@ -13,6 +14,7 @@ interface WorldAgentPanelProps {
 }
 
 export function WorldAgentPanel({
+  disabledReason,
   error: sendError,
   onSendInstruction,
   onWorkspaceChange,
@@ -45,6 +47,7 @@ export function WorldAgentPanel({
 
   async function send(event: FormEvent): Promise<void> {
     event.preventDefault();
+    if (disabledReason !== null) return;
     const instruction = draft.trim();
     if (instruction.length === 0) return;
     setLocalError(null);
@@ -80,13 +83,18 @@ export function WorldAgentPanel({
   return (
     <div className="creative-brief-chat world-agent-chat">
       <div aria-live="polite" className="creative-brief-chat__messages">
-        {workspace.messages.length === 0 ? (
+        {workspace.messages.length === 0 && disabledReason === null ? (
           <article className="creative-brief-chat__message is-assistant">
             <p>
               我会读取已确认的故事核心和当前本体，生成完整的人物与世界候选。你可以直接让我生成第一版，也可以继续描述人物、关系或世界规则；所有正式变化都要由你在中间工作区采用。
             </p>
           </article>
         ) : null}
+        {disabledReason === null ? null : (
+          <article className="creative-brief-chat__message is-assistant">
+            <p>{disabledReason}</p>
+          </article>
+        )}
         {workspace.messages.map((message) => (
           <article
             className={`creative-brief-chat__message is-${message.role}`}
@@ -109,7 +117,7 @@ export function WorldAgentPanel({
         workspace.activeRun?.status === 'interrupted' ? (
           <p className="creative-brief-chat__notice">这次没有生成人物与世界候选，请重新发送。</p>
         ) : null}
-        {localError === null && sendError === null ? null : (
+        {disabledReason !== null || (localError === null && sendError === null) ? null : (
           <p className="creative-brief-chat__error">{localError ?? sendError}</p>
         )}
         <div ref={messageEndRef} />
@@ -117,11 +125,11 @@ export function WorldAgentPanel({
       <form className="creative-brief-chat__composer" onSubmit={(event) => void send(event)}>
         <textarea
           aria-label="给人物与世界 AI 发送消息"
-          disabled={sendBusy || cancelBusy}
+          disabled={sendBusy || cancelBusy || disabledReason !== null}
           maxLength={4_000}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="输入你对人物或世界的想法…"
+          placeholder={disabledReason === null ? '输入你对人物或世界的想法…' : '当前为只读'}
           rows={1}
           value={draft}
         />
@@ -137,7 +145,9 @@ export function WorldAgentPanel({
         ) : (
           <button
             aria-label="发送消息"
-            disabled={sendBusy || cancelBusy || draft.trim().length === 0}
+            disabled={
+              sendBusy || cancelBusy || disabledReason !== null || draft.trim().length === 0
+            }
             type="submit"
           >
             {sendBusy ? (
