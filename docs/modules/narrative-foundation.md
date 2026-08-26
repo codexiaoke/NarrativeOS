@@ -8,6 +8,8 @@
 
 当前 Protocol v30 的各阶段 Agent 共用隔离的 Pi Agent Core 执行边界。Kernel 按 P0–P6 编译并保存不可变 Prompt 与 ContextSnapshot；Creative Setting Author 锁定 Delivery 摘要、Source/Target Canon、当前 Target 分类、发布词汇、有界历史 Q&A、近期完整候选、创作决策和当前候选的 Research Dossier。用户以自然语言提出首次创作或后续增加、修改、删除要求，Agent 每轮通过单一 Proposal Tool 提交新的完整作品设定快照、分析、待调研问题、类型化创作决策和分类候选。每项创作决策包含 2–4 个互斥方案、方案影响、一个 AI 推荐项及理由；待补信息继续作为独立澄清问题。用户在中间工作区直接选择方案时，系统把选择转换为新的 RevisionDirective 并调用同一 Agent Run，生成新完整 Candidate；不会原地改写旧候选、自动采用正式设定或写 Story Bible。Candidate 完成后，Kernel 自动把调研问题持久化为耐久任务；隔离 Agent Host 只访问固定 Bing Web 搜索 Endpoint，以确定性关键词压缩、语言 market 和最低相关性门槛过滤同名/主题偏移结果，然后保存真实公共 HTTPS 来源、摘录、语言、抓取时间和内容哈希。失败有界重试，最终失败、空结果和隐私阻断进入 `needs_attention` 并反馈到对话流；来源仅作为 P5 不可信证据进入后续 Run，不自动改写 Candidate、Story Bible 或 Story Graph。Story Architect 消费已确认 Creative Setting、Target 分类、可用调研证据、当前正式 StoryDesign、旧候选和有界对话，每轮提交完整 `StoryCoreDocument` 以及默认可选的高影响决策；故事核心工作台采用同样的自然语言修订、选择后重生成和显式采用机制。其他阶段继续锁定所需 StoryBaseline、Ontology、Branch、RealityFrame、Story Graph 和 PlotPlan 摘要。故事工作台在每次新 Run 启动前解析 Workspace 全局默认文本模型，本机 loopback OpenAI-compatible Provider 与受项目隐私策略约束的固定 DeepSeek Provider 都只能提交当前阶段的结构化候选；已启动 Run 保存实际 Provider 快照，不受后续全局设置变更影响。模型结果经 Kernel 再校验后仍不是正式事实；只有用户显式采用才调用拥有模块的正式 Command。
 
+Desktop Renderer 把上述八阶段 Workflow 作为 Kernel 状态与门禁保留，但不再把它直接暴露为故事模块主导航。故事工作台使用稳定内容目录与 URL section 组织故事总览、作品设定、故事核心、人物、世界、关系与规则、故事线、剧情结构、场景、待确认、诊断与影响及版本历史；中间画布组合正式投影和对应候选，右侧 AI 对话保持同一位置并映射到现有阶段能力。切换内容仅改变 Renderer 导航，不调用 Activate、Complete、Adopt，也不创建第二套 Story 状态；集中页只读汇总 Candidate、Decision、Workflow Finding 和已有版本血缘。
+
 ## 1. 当前职责
 
 - 显式初始化 `original` 或 `adaptation` NarrativeProject；

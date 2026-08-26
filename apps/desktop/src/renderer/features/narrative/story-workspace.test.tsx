@@ -16,8 +16,10 @@ import type {
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { StoryWorkspaceSection } from '../../app-routes';
 import { StoryWorkspace } from './story-workspace';
 
 const projectId = id(1);
@@ -418,14 +420,15 @@ afterEach(() => {
 describe('StoryWorkspace', () => {
   it('renders the real story projection and switches between stages and graph views', async () => {
     const bridge = installBridge(overview);
-    render(<StoryWorkspace projectId={projectId} />);
+    renderStoryWorkspace('overview');
 
     expect(
       await screen.findByText('逆风之海', { selector: '#story-workspace-title' }),
     ).toBeTruthy();
     expect(screen.getByText(overview.currentStoryDesign.logline)).toBeTruthy();
-    expect(screen.getByRole('navigation', { name: '故事创作阶段' })).toBeTruthy();
-    expect(screen.getByText('故事核心稿')).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: '故事创作阶段' })).toBeNull();
+    expect(screen.getByRole('navigation', { name: '故事内容' })).toBeTruthy();
+    expect(screen.getAllByText('故事总览').length).toBeGreaterThan(0);
     expect(screen.getByLabelText('给故事核心 AI 发送消息')).toBeTruthy();
     const assistant = screen.getByRole('complementary', { name: '故事创作辅助' });
     expect(within(assistant).queryByText('AI 助手')).toBeNull();
@@ -433,12 +436,15 @@ describe('StoryWorkspace', () => {
     expect(screen.queryByRole('button', { name: '故事诊断' })).toBeNull();
     expect(screen.queryByRole('button', { name: '历史版本' })).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /人物与世界/u }));
+    const directory = screen.getByRole('complementary', { name: '故事内容目录' });
+    fireEvent.click(within(directory).getByRole('button', { name: /^人物/u }));
     await waitFor(() => expect(screen.getAllByText('林舟').length).toBeGreaterThan(0));
-    expect(screen.getAllByText('北岸灯塔').length).toBeGreaterThan(0);
+    expect(bridge.activateStoryWorkflowStage).not.toHaveBeenCalled();
+    expect(bridge.completeStoryWorkflowStage).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('tab', { name: '图谱' }));
     expect(screen.getByRole('region', { name: '故事知识图谱' })).toBeTruthy();
+    expect(screen.getAllByText('北岸灯塔').length).toBeGreaterThan(0);
     expect(
       screen.getByText((_, element) =>
         element?.tagName === 'SPAN' ? element.textContent === '林舟 位于 北岸灯塔' : false,
@@ -672,15 +678,15 @@ describe('StoryWorkspace', () => {
         },
       ],
     });
-    render(<StoryWorkspace projectId={projectId} />);
+    renderStoryWorkspace('setting');
 
     expect(await screen.findByText(/身份和记忆都不可靠/u)).toBeTruthy();
     expect(screen.getByText('失名档案')).toBeTruthy();
     expect(screen.getAllByText('我想写一个都市悬疑故事。')).toHaveLength(1);
     expect(screen.getByText('喜欢克制悬疑与人物关系的成年观众')).toBeTruthy();
-    const outline = screen.getByRole('complementary', { name: '故事内容导航' });
+    const outline = screen.getByRole('complementary', { name: '故事内容目录' });
     expect(within(outline).queryByLabelText('当前阶段门禁')).toBeNull();
-    for (const chapter of ['作品设定稿', '调研依据', '创作决策', '版本历史']) {
+    for (const chapter of ['故事总览', '作品设定', '故事核心', '人物', '世界', '版本历史']) {
       expect(within(outline).getByText(chapter)).toBeTruthy();
     }
     expect(screen.queryByRole('tablist', { name: '故事视图' })).toBeNull();
@@ -698,13 +704,13 @@ describe('StoryWorkspace', () => {
     expect(screen.getByRole('button', { name: '确认这版作品设定' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '放弃这版' })).toBeTruthy();
 
-    fireEvent.click(within(outline).getByRole('button', { name: /调研依据/u }));
+    fireEvent.click(screen.getByRole('tab', { name: '调研依据' }));
     expect(screen.getByText('都市公共监控资料通常如何申请调阅？')).toBeTruthy();
     expect(screen.getByText('闭路电视')).toBeTruthy();
     expect(screen.getByText('已完成')).toBeTruthy();
     expect(screen.getByText(/不会直接改写设定或 Story Bible/u)).toBeTruthy();
 
-    fireEvent.click(within(outline).getByRole('button', { name: /创作决策/u }));
+    fireEvent.click(screen.getByRole('tab', { name: '创作决策' }));
     expect(screen.getByText('主角是否始终处于当代都市？')).toBeTruthy();
     expect(screen.getByRole('button', { name: '选择方案：始终保持当代' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '选择方案：加入历史段落' })).toBeTruthy();
@@ -723,13 +729,11 @@ describe('StoryWorkspace', () => {
     bridge.startCreativeBriefAgentRun.mockClear();
 
     fireEvent.click(within(outline).getByRole('button', { name: /版本历史/u }));
-    expect(screen.getAllByText('v1').length).toBeGreaterThan(0);
-    expect(
-      screen.getByText('每次自然语言修改都会创建新的完整候选。', { exact: false }),
-    ).toBeTruthy();
-    expect(screen.getAllByText('失名档案').length).toBeGreaterThan(0);
+    expect(screen.getByRole('heading', { name: '版本历史' })).toBeTruthy();
+    expect(screen.getByText('1 个版本')).toBeTruthy();
 
-    fireEvent.click(within(outline).getByRole('button', { name: /作品设定稿/u }));
+    fireEvent.click(within(outline).getByRole('button', { name: /^作品设定/u }));
+    fireEvent.click(screen.getByRole('tab', { name: '设定稿' }));
 
     fireEvent.click(screen.getByRole('button', { name: '放弃这版' }));
     await waitFor(() => expect(bridge.rejectCreativeBriefAgentCandidate).toHaveBeenCalledOnce());
@@ -762,12 +766,12 @@ describe('StoryWorkspace', () => {
     vi.stubGlobal('crypto', { randomUUID: () => id(99) });
     const bridge = installBridge(null);
     bridge.getOverview.mockResolvedValueOnce(null).mockResolvedValue(overview);
-    render(<StoryWorkspace projectId={projectId} />);
+    renderStoryWorkspace('overview');
 
     expect(
       await screen.findByRole('heading', { name: '先写下这个故事最重要的一句话' }),
     ).toBeTruthy();
-    expect(screen.getByRole('navigation', { name: '故事创作阶段' })).toBeTruthy();
+    expect(screen.getByRole('navigation', { name: '故事内容' })).toBeTruthy();
     expect(screen.queryByRole('tab', { name: '图谱' })).toBeNull();
 
     fireEvent.change(screen.getByLabelText('故事标题'), { target: { value: '逆风之海' } });
@@ -792,7 +796,7 @@ describe('StoryWorkspace', () => {
   it('offers a retry without exposing internal errors', async () => {
     const bridge = installBridge(overview);
     bridge.getOverview.mockRejectedValueOnce(new Error('/private/project.sqlite'));
-    render(<StoryWorkspace projectId={projectId} />);
+    renderStoryWorkspace('overview');
 
     expect((await screen.findByRole('alert')).textContent).toContain('故事工作台暂时不可用');
     expect(screen.queryByText(/private\/project/u)).toBeNull();
@@ -840,7 +844,7 @@ describe('StoryWorkspace', () => {
         latestCandidate: { ...candidateWorkspace.latestCandidate, status: 'adopted' as const },
       },
     });
-    render(<StoryWorkspace projectId={projectId} />);
+    renderStoryWorkspace('core');
 
     const composer = await screen.findByLabelText('给故事核心 AI 发送消息');
     fireEvent.change(composer, { target: { value: '强化故事核心冲突。' } });
@@ -863,9 +867,9 @@ describe('StoryWorkspace', () => {
   it('keeps candidate adoption separate from explicit workflow completion', async () => {
     vi.stubGlobal('crypto', { randomUUID: () => id(97) });
     const bridge = installBridge(overview);
-    render(<StoryWorkspace projectId={projectId} />);
+    renderStoryWorkspace('core');
 
-    fireEvent.click(await screen.findByRole('button', { name: '确认完成「故事核心」' }));
+    fireEvent.click(await screen.findByRole('button', { name: '确认「故事核心」' }));
     await waitFor(() => expect(bridge.completeStoryWorkflowStage).toHaveBeenCalledOnce());
     expect(bridge.completeStoryWorkflowStage).toHaveBeenCalledWith({
       expectedWorkflowVersion: 1,
@@ -881,7 +885,7 @@ describe('StoryWorkspace', () => {
     vi.stubGlobal('crypto', { randomUUID: () => id(98) });
     const bridge = installBridge(overview, true);
     bridge.startStoryAgentRun.mockResolvedValue({ activeRun: null, latestCandidate: null });
-    render(<StoryWorkspace projectId={projectId} />);
+    renderStoryWorkspace('core');
 
     const composer = await screen.findByLabelText('给故事核心 AI 发送消息');
     fireEvent.change(composer, { target: { value: '强化故事核心冲突。' } });
@@ -1001,9 +1005,8 @@ describe('StoryWorkspace', () => {
         latestCandidate: { ...candidateWorkspace.latestCandidate, status: 'adopted' as const },
       },
     });
-    render(<StoryWorkspace projectId={projectId} />);
+    renderStoryWorkspace('characters');
 
-    fireEvent.click(await screen.findByRole('button', { name: /人物与世界/u }));
     expect(await screen.findByText('文字形象与妆造')).toBeTruthy();
     expect(screen.getByText('深色防水外套与旧工装裤。')).toBeTruthy();
     const composer = await screen.findByLabelText('给人物与世界 AI 发送消息');
@@ -1013,7 +1016,7 @@ describe('StoryWorkspace', () => {
     expect(bridge.startStoryStageAgentRun).toHaveBeenCalledWith(
       expect.objectContaining({ projectId, stageId: 'world_building' }),
     );
-    fireEvent.click(screen.getByRole('button', { name: /创作决策/u }));
+    fireEvent.click(screen.getByRole('tab', { name: '创作决策' }));
     fireEvent.click(screen.getByRole('button', { name: /记忆代价/u }));
     await waitFor(() => expect(bridge.startStoryStageAgentRun).toHaveBeenCalledTimes(2));
     expect(bridge.startStoryStageAgentRun).toHaveBeenLastCalledWith(
@@ -1023,7 +1026,7 @@ describe('StoryWorkspace', () => {
         ),
       }),
     );
-    fireEvent.click(screen.getByRole('button', { name: /世界总览/u }));
+    fireEvent.click(screen.getByRole('tab', { name: '编辑' }));
     fireEvent.click(screen.getByRole('button', { name: /采用为正式人物与世界/u }));
     await waitFor(() => expect(bridge.adoptStoryStageAgentCandidate).toHaveBeenCalledOnce());
     expect(bridge.completeStoryWorkflowStage).not.toHaveBeenCalled();
@@ -1079,9 +1082,8 @@ describe('StoryWorkspace', () => {
         latestCandidate: { ...candidateWorkspace.latestCandidate, status: 'adopted' as const },
       },
     });
-    render(<StoryWorkspace projectId={projectId} />);
+    renderStoryWorkspace('plot');
 
-    fireEvent.click(await screen.findByRole('button', { name: /剧情结构/u }));
     expect(await screen.findByText('Plot Architect')).toBeTruthy();
     const generatePlot = screen.getByRole('button', { name: '生成剧情结构候选' });
     await waitFor(() => expect((generatePlot as HTMLButtonElement).disabled).toBe(false));
@@ -1144,7 +1146,7 @@ describe('StoryWorkspace', () => {
         reportIsCurrent: true,
       });
     bridge.runStoryValidation.mockResolvedValue(report);
-    render(<StoryWorkspace projectId={projectId} />);
+    renderStoryWorkspace('diagnostics');
 
     expect(await screen.findByText('Continuity Auditor')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '运行验证并锁定' }));
@@ -1161,6 +1163,14 @@ describe('StoryWorkspace', () => {
     expect(bridge.completeStoryWorkflowStage).not.toHaveBeenCalled();
   });
 });
+
+function renderStoryWorkspace(initialSection: StoryWorkspaceSection): void {
+  function Harness() {
+    const [section, setSection] = useState(initialSection);
+    return <StoryWorkspace onSectionChange={setSection} projectId={projectId} section={section} />;
+  }
+  render(<Harness />);
+}
 
 function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfigured = false) {
   const getOverview = vi.fn().mockResolvedValue(initialOverview);

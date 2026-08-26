@@ -113,13 +113,14 @@ Proposal 的 create/update/end/delete 语义引用稳定业务 ID 和 expected b
 
 故事工作台使用三栏布局：
 
-- 顶部：真实 Workflow 阶段、完成/阻塞/stale 状态和总体进度；
-- 左侧：当前阶段任务、缺失项、正式对象导航和待确认项；
-- 中间：当前阶段正式内容、图谱/表格/时间线/剧情板，以及 AI Candidate/Diff/验证/采用；
-- 右侧：当前专业 Agent、对话/RevisionDirective、上下文范围、运行状态、模型和版本；
+- 顶部：作品身份、当前基线、总体进度、Kernel 计算的当前建议与待确认数量；Workflow Stage 是紧凑状态，不作为要求用户理解的主导航；
+- 左侧：跨阶段稳定的故事内容目录，包括作品设定、故事核心、人物、世界、关系与规则、故事线、剧情结构、场景，以及集中待确认、诊断与版本入口；
+- 中间：当前内容的正式投影、图谱/时间线/剧情板，以及对应 AI Candidate、Diff、验证和采用；
+- 右侧：位置稳定的自然语言对话流；系统根据当前内容映射到受控专业 Agent、ContextPolicy 和 Proposal Tool；
 - 底部：当前 Baseline/PlotPlan、冲突、下游影响和保存状态。
 
 AI 是阶段执行者和协作者，不是右侧孤立的“生成按钮”。手工 UI 与 Agent 使用相同 Narrative Commands；Agent Host 不拥有另一套 CRUD。
+内容目录只是可刷新、可分享的 Renderer 导航投影，不拥有业务状态。浏览目录不得隐式 Activate、Complete 或 Adopt Workflow；只有用户明确继续创作、采用候选或确认阶段时才能调用相应 Command。
 
 ### 7. 迁移与恢复
 

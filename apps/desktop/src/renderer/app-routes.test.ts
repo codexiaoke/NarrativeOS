@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { projectWorkspacePath, resolveWorkspaceRoute } from './app-routes';
+import {
+  projectWorkspacePath,
+  resolveWorkspaceRoute,
+  storyWorkspacePath,
+  type StoryWorkspaceSection,
+} from './app-routes';
 
 const projectId = '9b3cb9a1-bac2-4508-950a-e17868aa5543';
 
@@ -13,7 +18,7 @@ describe('renderer workspace routes', () => {
       projectId,
       view: 'overview',
     });
-    for (const view of ['story', 'script', 'storyboard', 'generation', 'versions'] as const) {
+    for (const view of ['script', 'storyboard', 'generation', 'versions'] as const) {
       expect(resolveWorkspaceRoute(projectWorkspacePath(projectId, view))).toEqual({
         kind: 'project',
         projectId,
@@ -25,6 +30,35 @@ describe('renderer workspace routes', () => {
       projectId,
       view: 'artifacts',
     });
+    expect(resolveWorkspaceRoute(projectWorkspacePath(projectId, 'story'))).toEqual({
+      kind: 'project',
+      projectId,
+      storySection: 'overview',
+      view: 'story',
+    });
+
+    const sections: readonly StoryWorkspaceSection[] = [
+      'overview',
+      'setting',
+      'core',
+      'characters',
+      'world',
+      'relations',
+      'storyline',
+      'plot',
+      'scenes',
+      'review',
+      'diagnostics',
+      'history',
+    ];
+    for (const storySection of sections) {
+      expect(resolveWorkspaceRoute(storyWorkspacePath(projectId, storySection))).toEqual({
+        kind: 'project',
+        projectId,
+        storySection,
+        view: 'story',
+      });
+    }
   });
 
   it('rejects roots, unknown pages and malformed project IDs', () => {
@@ -32,5 +66,11 @@ describe('renderer workspace routes', () => {
     expect(resolveWorkspaceRoute('/unknown')).toEqual({ kind: 'redirect' });
     expect(resolveWorkspaceRoute('/projects/not-a-project/story')).toEqual({ kind: 'redirect' });
     expect(resolveWorkspaceRoute(`/projects/${projectId}/unknown`)).toEqual({ kind: 'redirect' });
+    expect(resolveWorkspaceRoute(`/projects/${projectId}/story/unknown`)).toEqual({
+      kind: 'redirect',
+    });
+    expect(resolveWorkspaceRoute(`/projects/${projectId}/script/core`)).toEqual({
+      kind: 'redirect',
+    });
   });
 });

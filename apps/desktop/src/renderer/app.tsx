@@ -5,7 +5,7 @@ import type { ProjectCreateRequest, ProjectDetails } from '@narrativeos/contract
 
 import type { ProjectCreationDraft } from './features/projects/create-project-dialog';
 import type { ProjectWorkspaceState } from './features/projects/project-state';
-import { projectWorkspacePath, resolveWorkspaceRoute } from './app-routes';
+import { projectWorkspacePath, resolveWorkspaceRoute, storyWorkspacePath } from './app-routes';
 import { AppLayout, type AppLayoutStatus } from './layout/app-layout';
 
 type KernelState =
@@ -94,9 +94,11 @@ export function App() {
 
   const selectProject = useCallback(
     (projectId: string): void => {
-      void navigate(
-        projectWorkspacePath(projectId, route.kind === 'project' ? route.view : 'overview'),
-      );
+      const nextPath =
+        route.kind === 'project' && route.view === 'story'
+          ? storyWorkspacePath(projectId, route.storySection ?? 'overview')
+          : projectWorkspacePath(projectId, route.kind === 'project' ? route.view : 'overview');
+      void navigate(nextPath);
     },
     [navigate, route],
   );

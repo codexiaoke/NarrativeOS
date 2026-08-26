@@ -1,5 +1,4 @@
 import {
-  Check,
   CheckCircle2,
   CircleAlert,
   Clock3,
@@ -8,7 +7,6 @@ import {
   ListTree,
   Network,
   RefreshCcw,
-  Search,
   Sparkles,
   Workflow,
 } from 'lucide-react';
@@ -31,38 +29,52 @@ import type {
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
 
+import type { StoryWorkspaceSection } from '../../app-routes';
+
 import { StoryAgentPanel } from './story-agent-panel';
 import { StoryStageAgentPanel } from './story-stage-agent-panel';
 import { StoryPlotStageAgentPanel } from './story-plot-stage-agent-panel';
 import { StoryFinalizationPanel } from './story-finalization-panel';
 import { CreativeBriefAgentPanel } from './creative-brief-agent-panel';
-import { CreativeSettingCanvas, CreativeSettingOutline } from './creative-setting-workbench';
+import { CreativeSettingCanvas } from './creative-setting-workbench';
 import {
   createCreativeDecisionSelectionInstruction,
-  creativeSettingSectionLabel,
   targetClassificationVersionLabel,
   type CreativeSettingSection,
 } from './creative-setting-workbench-model';
 import { useCreativeBriefAgentRun } from './use-creative-brief-agent-run';
-import { StoryCoreCanvas, StoryCoreOutline } from './story-core-workbench';
+import { StoryCoreCanvas } from './story-core-workbench';
 import {
   createStoryCoreDecisionSelectionInstruction,
   DEFAULT_STORY_CORE_INSTRUCTION,
-  storyCoreSectionLabel,
   type StoryCoreSection,
 } from './story-core-workbench-model';
 import { useStoryAgentRun } from './use-story-agent-run';
 import { WorldAgentPanel } from './world-agent-panel';
-import { WorldWorkbenchCanvas, WorldWorkbenchOutline } from './world-workbench';
+import { WorldWorkbenchCanvas } from './world-workbench';
 import {
   createWorldDecisionSelectionInstruction,
   DEFAULT_WORLD_INSTRUCTION,
   type WorldWorkbenchSection,
 } from './world-workbench-model';
 import { useWorldAgentRun } from './use-world-agent-run';
+import {
+  StoryDiagnosticsCanvas,
+  StoryHistoryCanvas,
+  StoryOverviewCanvas,
+  StoryReviewCanvas,
+  StoryWorkbenchDirectory,
+} from './story-workbench-shell';
+import {
+  calculateStoryWorkbenchCounts,
+  sectionForStage,
+  stageForSection,
+} from './story-workbench-model';
 
 interface StoryWorkspaceProps {
+  readonly onSectionChange: (section: StoryWorkspaceSection) => void;
   readonly projectId: string;
+  readonly section: StoryWorkspaceSection;
 }
 
 type LoadPhase = 'error' | 'initializing' | 'loading' | 'ready';
@@ -114,7 +126,7 @@ const eventTypeLabels: Readonly<Record<StoryEventVersion['eventType'], string>> 
   transfer: '转移',
 };
 
-export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
+export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWorkspaceProps) {
   const [phase, setPhase] = useState<LoadPhase>('loading');
   const [overview, setOverview] = useState<NarrativeOverview | null>(null);
   const [ontology, setOntology] = useState<NarrativeOntologySnapshot | null>(null);
@@ -152,7 +164,7 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
     messages: [],
     stageId: 'world_building',
   });
-  const [worldSection, setWorldSection] = useState<WorldWorkbenchSection>('overview');
+  const [decisionSection, setDecisionSection] = useState<StoryWorkspaceSection | null>(null);
   const [worldReviewBusy, setWorldReviewBusy] = useState(false);
   const updateWorldAgentWorkspace = useCallback((workspace: StoryStageAgentWorkspace) => {
     setWorldAgentWorkspace(normalizeWorldAgentWorkspace(workspace));
@@ -160,8 +172,10 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
   const [stage, setStage] = useState<StoryStage>('creative_brief');
   const [workflowBusy, setWorkflowBusy] = useState(false);
   const [workflowError, setWorkflowError] = useState<string | null>(null);
-  const [view, setView] = useState<StoryView>('editor');
-  const [search, setSearch] = useState('');
+  const [viewSelection, setViewSelection] = useState<{
+    readonly section: StoryWorkspaceSection;
+    readonly view: StoryView;
+  }>({ section: 'overview', view: 'editor' });
   const [mode, setMode] = useState<NarrativeMode>('original');
   const [title, setTitle] = useState('');
   const [logline, setLogline] = useState('');
@@ -272,25 +286,11 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
     [ontology],
   );
   const currentPlot = plotPlan?.currentVersion ?? null;
-  const query = search.trim().toLocaleLowerCase('zh-CN');
-  const filteredEntities = useMemo(
-    () =>
-      query.length === 0
-        ? entities
-        : entities.filter(
-            (entity) =>
-              entity.displayName.toLocaleLowerCase('zh-CN').includes(query) ||
-              entity.description.toLocaleLowerCase('zh-CN').includes(query),
-          ),
-    [entities, query],
-  );
-  const filteredEvents = useMemo(
-    () =>
-      query.length === 0
-        ? events
-        : events.filter((event) => event.title.toLocaleLowerCase('zh-CN').includes(query)),
-    [events, query],
-  );
+  const view =
+    viewSelection.section === section ? viewSelection.view : defaultViewForSection(section);
+  const contentWorldSection = worldSectionForContentSection(section);
+  const worldSection =
+    decisionSection === section ? 'decisions' : (contentWorldSection ?? 'overview');
 
   async function initialize(event: FormEvent): Promise<void> {
     event.preventDefault();
@@ -323,7 +323,7 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
       setWorkflow(next);
       setStage(next.activeStageId);
       if (next.activeStageId === 'creative_brief' || next.activeStageId === 'story_core') {
-        setView('editor');
+        setViewSelection({ section, view: 'editor' });
       }
     } catch {
       setWorkflowError('阶段切换失败，请刷新当前工作流后重试。');
@@ -351,7 +351,7 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
           projectId,
           stageId: 'story_core',
         });
-        setView('editor');
+        setViewSelection({ section, view: 'editor' });
       }
       setWorkflow(next);
       setStage(next.activeStageId);
@@ -509,12 +509,80 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
   const visibleTitle =
     phase === 'error' ? '读取失败' : (overview?.currentStoryDesign.title ?? '尚未建立');
 
-  const selectedWorkflowStage = workflow?.stages.find((item) => item.stageId === stage) ?? null;
+  const activeWorkflowStage = workflow?.stages.find((item) => item.isActive) ?? null;
+  const recommendedWorkflowStage =
+    workflow?.stages.find((item) => item.readiness === 'stale' || item.readiness === 'ready') ??
+    workflow?.stages.find((item) => item.readiness !== 'complete') ??
+    activeWorkflowStage;
+  const contentStageId = stageForSection(section, workflow?.activeStageId ?? stage);
+  const selectedWorkflowStage =
+    workflow?.stages.find((item) => item.stageId === contentStageId) ?? null;
   const canComplete =
     selectedWorkflowStage !== null &&
     selectedWorkflowStage.isActive &&
     selectedWorkflowStage.readiness !== 'blocked' &&
     selectedWorkflowStage.readiness !== 'complete';
+  const assertions = worldState?.assertions ?? [];
+  const counts = calculateStoryWorkbenchCounts({
+    assertions,
+    briefWorkspace: briefAgentWorkspace,
+    entities,
+    events,
+    plotPlan,
+    storyWorkspace: storyAgentWorkspace,
+    workflow,
+    worldWorkspace: worldAgentWorkspace,
+  });
+  const sectionStageIsActive = selectedWorkflowStage?.isActive ?? false;
+
+  function renderStoryEditor(
+    editorStage: StoryStage,
+    sections?: {
+      readonly brief?: CreativeSettingSection;
+      readonly core?: StoryCoreSection;
+      readonly world?: WorldWorkbenchSection;
+    },
+  ): React.ReactNode {
+    return (
+      <StoryEditor
+        briefAgentWorkspace={briefAgentWorkspace}
+        briefDecisionBusy={briefAgentRun.busy || briefAgentRunning}
+        briefDecisionError={briefAgentRun.error}
+        briefReviewBusy={briefReviewBusy}
+        briefSection={sections?.brief ?? briefSection}
+        classification={classification}
+        entities={entities}
+        events={events}
+        onBriefCandidateReview={reviewBriefCandidate}
+        onBriefDecisionSelect={selectBriefDecision}
+        onStoryCoreCandidateReview={reviewStoryCoreCandidate}
+        onStoryCoreDecisionSelect={selectStoryCoreDecision}
+        onStoryCoreGenerate={() =>
+          storyAgentRun.sendInstruction(DEFAULT_STORY_CORE_INSTRUCTION).then(() => undefined)
+        }
+        onWorldCandidateReview={reviewWorldCandidate}
+        onWorldDecisionSelect={selectWorldDecision}
+        onWorldGenerate={() =>
+          worldAgentRun.sendInstruction(DEFAULT_WORLD_INSTRUCTION).then(() => undefined)
+        }
+        overview={overview}
+        predicateLabels={ontologyPredicateLabels}
+        plotPlan={plotPlan}
+        stage={editorStage}
+        storyAgentDecisionBusy={storyAgentRun.busy || storyAgentRunning}
+        storyAgentDecisionError={storyAgentRun.error}
+        storyAgentWorkspace={storyAgentWorkspace}
+        storyCoreReviewBusy={storyCoreReviewBusy}
+        storyCoreSection={sections?.core ?? storyCoreSection}
+        worldAgentDecisionBusy={worldAgentRun.busy || worldAgentRunning}
+        worldAgentDecisionError={worldAgentRun.error}
+        worldAgentWorkspace={worldAgentWorkspace}
+        worldReviewBusy={worldReviewBusy}
+        worldSection={sections?.world ?? worldSection}
+        worldState={worldState}
+      />
+    );
+  }
 
   return (
     <section className="story-workspace" aria-labelledby="story-workspace-title">
@@ -529,131 +597,121 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
                 ? '等待建立故事基线'
                 : `${overview.mode === 'adaptation' ? '改编' : '原创'} · 基线 v${overview.currentStoryBaseline.version}`}
           </small>
+          {workflow === null ? null : (
+            <span className="story-toolbar__progress">
+              {workflow.progress.completed}/{workflow.progress.total} · 当前建议{' '}
+              {recommendedWorkflowStage?.label ?? '继续完善故事'}
+            </span>
+          )}
         </div>
         <div className="story-toolbar__actions">
-          <button
-            className="primary-button"
-            disabled={!canComplete || workflowBusy}
-            onClick={() => void completeStage()}
-            title={
-              canComplete
-                ? stage === 'creative_brief'
-                  ? '确认当前正式设定并进入故事核心'
-                  : '确认当前正式产物，完成后不会自动推进下一阶段'
-                : '请先满足本阶段必要条件'
-            }
-            type="button"
-          >
-            {workflowBusy
-              ? '处理中'
-              : stage === 'creative_brief'
-                ? '确认设定并进入故事核心'
-                : `确认完成「${stageLabel(stage)}」`}
-          </button>
+          {counts.pending > 0 ? (
+            <span className="story-toolbar__pending">{counts.pending} 项待确认</span>
+          ) : null}
+          {sectionStageIsActive && canComplete ? (
+            <button
+              className="primary-button"
+              disabled={workflowBusy}
+              onClick={() => void completeStage()}
+              title="确认当前正式产物"
+              type="button"
+            >
+              {workflowBusy
+                ? '处理中'
+                : `确认「${selectedWorkflowStage?.label ?? stageLabel(stage)}」`}
+            </button>
+          ) : isContentSection(section) && selectedWorkflowStage !== null ? (
+            <button
+              className="secondary-button"
+              disabled={workflowBusy}
+              onClick={() => void activateStage(selectedWorkflowStage.stageId)}
+              type="button"
+            >
+              在此继续创作
+            </button>
+          ) : recommendedWorkflowStage === null ? null : (
+            <button
+              className="secondary-button"
+              onClick={() => onSectionChange(sectionForStage(recommendedWorkflowStage.stageId))}
+              type="button"
+            >
+              继续当前建议
+            </button>
+          )}
         </div>
       </header>
 
-      <nav className="story-stage-nav" aria-label="故事创作阶段">
-        {(workflow?.stages ?? []).map((item, index) => (
-          <button
-            aria-current={stage === item.stageId ? 'step' : undefined}
-            aria-label={`${item.label}，${readinessLabel(item.readiness)}`}
-            className={`${stage === item.stageId ? 'is-active ' : ''}is-${item.readiness}`}
-            disabled={workflowBusy}
-            key={item.stageId}
-            onClick={() => void activateStage(item.stageId)}
-            type="button"
-          >
-            <span>
-              {item.readiness === 'complete' ? (
-                <Check aria-hidden="true" size={12} />
-              ) : (
-                String(index + 1).padStart(2, '0')
-              )}
-            </span>
-            <strong>{item.label}</strong>
-            <i aria-hidden="true" />
-          </button>
-        ))}
-      </nav>
-
       <div className="story-layout">
-        <aside className="story-outline" aria-label="故事内容导航">
-          <header>
-            <div>
-              <strong>{selectedWorkflowStage?.label ?? stageLabel(stage)}</strong>
-              <small>{selectedWorkflowStage?.description ?? stageDescription(stage)}</small>
-            </div>
-            {stage === 'creative_brief' ||
-            stage === 'story_core' ||
-            stage === 'world_building' ? null : (
-              <button disabled title="基础布局阶段尚未接入新建操作" type="button">
-                ＋
-              </button>
-            )}
-          </header>
-          {stage === 'creative_brief' ||
-          stage === 'story_core' ||
-          stage === 'world_building' ? null : (
-            <label className="story-search">
-              <Search aria-hidden="true" size={14} />
-              <span className="visually-hidden">搜索故事内容</span>
-              <input
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="搜索当前阶段"
-                type="search"
-                value={search}
-              />
-            </label>
-          )}
-          <div className="story-outline-scroll">
-            <StoryOutlineContent
-              assertions={worldState?.assertions ?? []}
-              briefAgentWorkspace={briefAgentWorkspace}
-              briefSection={briefSection}
-              entities={filteredEntities}
-              events={filteredEvents}
-              classification={classification}
-              onBriefSectionChange={setBriefSection}
-              onStoryCoreSectionChange={setStoryCoreSection}
-              onWorldSectionChange={setWorldSection}
-              overview={overview}
-              plotPlan={plotPlan}
-              stage={stage}
-              storyAgentWorkspace={storyAgentWorkspace}
-              storyCoreSection={storyCoreSection}
-              worldAgentWorkspace={worldAgentWorkspace}
-              worldSection={worldSection}
-            />
-          </div>
-        </aside>
+        <StoryWorkbenchDirectory
+          counts={counts}
+          onSectionChange={onSectionChange}
+          overview={overview}
+          section={section}
+          workflow={workflow}
+        />
 
         <main className="story-canvas" aria-label="故事创作画布">
           <div className="story-canvas__toolbar">
-            {stage === 'creative_brief' ? (
-              <strong>创作设定 · {creativeSettingSectionLabel(briefSection)}</strong>
-            ) : stage === 'story_core' ? (
-              <strong>故事核心 · {storyCoreSectionLabel(storyCoreSection)}</strong>
+            {section === 'setting' ? (
+              <StorySubsectionSwitcher
+                items={[
+                  { id: 'document', label: '设定稿' },
+                  { id: 'research', label: '调研依据' },
+                  { id: 'questions', label: '创作决策' },
+                ]}
+                onChange={(id) => setBriefSection(id as CreativeSettingSection)}
+                selected={briefSection}
+              />
+            ) : section === 'core' ? (
+              <StorySubsectionSwitcher
+                items={[
+                  { id: 'document', label: '核心稿' },
+                  { id: 'decisions', label: '创作决策' },
+                ]}
+                onChange={(id) => setStoryCoreSection(id as StoryCoreSection)}
+                selected={storyCoreSection}
+              />
+            ) : availableViews(section).length === 0 ? (
+              <strong>{sectionLabel(section)}</strong>
             ) : (
               <div className="story-view-switcher" aria-label="故事视图" role="tablist">
-                {views.map((item) => (
+                {views
+                  .filter((item) => availableViews(section).includes(item.id))
+                  .map((item) => (
+                    <button
+                      aria-selected={view === item.id}
+                      key={item.id}
+                      onClick={() => {
+                        setViewSelection({ section, view: item.id });
+                        if (item.id === 'editor') setDecisionSection(null);
+                      }}
+                      role="tab"
+                      type="button"
+                    >
+                      <ViewIcon view={item.id} />
+                      {item.label}
+                    </button>
+                  ))}
+                {section === 'characters' || section === 'world' || section === 'relations' ? (
                   <button
-                    aria-selected={view === item.id}
-                    key={item.id}
-                    onClick={() => setView(item.id)}
+                    aria-selected={view === 'editor' && worldSection === 'decisions'}
+                    onClick={() => {
+                      setViewSelection({ section, view: 'editor' });
+                      setDecisionSection(section);
+                    }}
                     role="tab"
                     type="button"
                   >
-                    <ViewIcon view={item.id} />
-                    {item.label}
+                    <ListTree aria-hidden="true" size={13} />
+                    创作决策
                   </button>
-                ))}
+                ) : null}
               </div>
             )}
             <span>
               {overview === null
                 ? '尚无正式故事数据'
-                : stage === 'creative_brief'
+                : section === 'setting'
                   ? `目标正典 · ${targetClassificationVersionLabel(classification)}`
                   : `Target Canon · ${overview.targetCanon.label}`}
             </span>
@@ -662,7 +720,7 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
           <div className="story-canvas__body">
             {phase === 'error' ? (
               <StoryError onRetry={() => void load()} />
-            ) : overview === null && view === 'editor' ? (
+            ) : overview === null ? (
               <StoryInitializer
                 initializing={phase === 'initializing'}
                 logline={logline}
@@ -673,6 +731,31 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
                 onTitleChange={setTitle}
                 title={title}
               />
+            ) : section === 'overview' ? (
+              <StoryOverviewCanvas
+                counts={counts}
+                onSectionChange={onSectionChange}
+                overview={overview}
+                workflow={workflow}
+              />
+            ) : section === 'review' ? (
+              <StoryReviewCanvas
+                briefWorkspace={briefAgentWorkspace}
+                onSectionChange={onSectionChange}
+                storyWorkspace={storyAgentWorkspace}
+                workflow={workflow}
+                worldWorkspace={worldAgentWorkspace}
+              />
+            ) : section === 'diagnostics' ? (
+              <StoryDiagnosticsCanvas workflow={workflow} />
+            ) : section === 'history' ? (
+              <StoryHistoryCanvas
+                briefWorkspace={briefAgentWorkspace}
+                overview={overview}
+                storyWorkspace={storyAgentWorkspace}
+                workflow={workflow}
+                worldWorkspace={worldAgentWorkspace}
+              />
             ) : view === 'graph' ? (
               <StoryGraph entities={entities} events={events} relations={relations} />
             ) : view === 'timeline' ? (
@@ -680,45 +763,7 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
             ) : view === 'board' ? (
               <StoryBoard plotPlan={plotPlan} />
             ) : (
-              <StoryEditor
-                briefAgentWorkspace={briefAgentWorkspace}
-                briefDecisionBusy={briefAgentRun.busy || briefAgentRunning}
-                briefDecisionError={briefAgentRun.error}
-                briefReviewBusy={briefReviewBusy}
-                briefSection={briefSection}
-                classification={classification}
-                entities={entities}
-                events={events}
-                onBriefCandidateReview={reviewBriefCandidate}
-                onBriefDecisionSelect={selectBriefDecision}
-                onStoryCoreCandidateReview={reviewStoryCoreCandidate}
-                onStoryCoreDecisionSelect={selectStoryCoreDecision}
-                onStoryCoreGenerate={() =>
-                  storyAgentRun
-                    .sendInstruction(DEFAULT_STORY_CORE_INSTRUCTION)
-                    .then(() => undefined)
-                }
-                onWorldCandidateReview={reviewWorldCandidate}
-                onWorldDecisionSelect={selectWorldDecision}
-                onWorldGenerate={() =>
-                  worldAgentRun.sendInstruction(DEFAULT_WORLD_INSTRUCTION).then(() => undefined)
-                }
-                overview={overview}
-                predicateLabels={ontologyPredicateLabels}
-                plotPlan={plotPlan}
-                stage={stage}
-                storyAgentDecisionBusy={storyAgentRun.busy || storyAgentRunning}
-                storyAgentDecisionError={storyAgentRun.error}
-                storyAgentWorkspace={storyAgentWorkspace}
-                storyCoreReviewBusy={storyCoreReviewBusy}
-                storyCoreSection={storyCoreSection}
-                worldAgentDecisionBusy={worldAgentRun.busy || worldAgentRunning}
-                worldAgentDecisionError={worldAgentRun.error}
-                worldAgentWorkspace={worldAgentWorkspace}
-                worldReviewBusy={worldReviewBusy}
-                worldSection={worldSection}
-                worldState={worldState}
-              />
+              renderStoryEditor(contentStageId)
             )}
           </div>
         </main>
@@ -767,131 +812,6 @@ export function StoryWorkspace({ projectId }: StoryWorkspaceProps) {
         </span>
       </footer>
     </section>
-  );
-}
-
-function StoryOutlineContent({
-  assertions,
-  briefAgentWorkspace,
-  briefSection,
-  classification,
-  entities,
-  events,
-  onBriefSectionChange,
-  onStoryCoreSectionChange,
-  onWorldSectionChange,
-  overview,
-  plotPlan,
-  stage,
-  storyAgentWorkspace,
-  storyCoreSection,
-  worldAgentWorkspace,
-  worldSection,
-}: {
-  readonly assertions: readonly StoryAssertion[];
-  readonly briefAgentWorkspace: CreativeBriefAgentWorkspace;
-  readonly briefSection: CreativeSettingSection;
-  readonly classification: CreativeClassificationSnapshot | null;
-  readonly entities: readonly StoryEntityVersion[];
-  readonly events: readonly StoryEventVersion[];
-  readonly onBriefSectionChange: (section: CreativeSettingSection) => void;
-  readonly onStoryCoreSectionChange: (section: StoryCoreSection) => void;
-  readonly onWorldSectionChange: (section: WorldWorkbenchSection) => void;
-  readonly overview: NarrativeOverview | null;
-  readonly plotPlan: PlotPlanSnapshot | null;
-  readonly stage: StoryStage;
-  readonly storyAgentWorkspace: StoryAgentWorkspace;
-  readonly storyCoreSection: StoryCoreSection;
-  readonly worldAgentWorkspace: StoryStageAgentWorkspace;
-  readonly worldSection: WorldWorkbenchSection;
-}) {
-  if (stage === 'creative_brief') {
-    return overview === null ? null : (
-      <CreativeSettingOutline
-        agentWorkspace={briefAgentWorkspace}
-        classification={classification}
-        onSectionChange={onBriefSectionChange}
-        section={briefSection}
-      />
-    );
-  }
-  if (stage === 'story_core') {
-    return overview === null ? null : (
-      <StoryCoreOutline
-        onSectionChange={onStoryCoreSectionChange}
-        overview={overview}
-        section={storyCoreSection}
-        workspace={storyAgentWorkspace}
-      />
-    );
-  }
-  if (stage === 'world_building') {
-    return (
-      <WorldWorkbenchOutline
-        assertions={assertions}
-        entities={entities}
-        onSectionChange={onWorldSectionChange}
-        section={worldSection}
-        workspace={worldAgentWorkspace}
-      />
-    );
-  }
-  if (stage === 'storyline') {
-    return (
-      <OutlineItems
-        empty="尚无故事事件"
-        items={events.map((item) => ({
-          id: item.storyEventId,
-          label: item.title,
-          meta: `世界序位 ${item.worldRange.startOrdinal}`,
-        }))}
-      />
-    );
-  }
-  if (stage === 'plot_structure') {
-    return (
-      <OutlineItems
-        empty="尚无剧情结构"
-        items={(plotPlan?.currentVersion?.plotThreads ?? []).map((item) => ({
-          id: item.plotThreadId,
-          label: item.title,
-          meta: item.kind === 'primary' ? '主线' : '支线',
-        }))}
-      />
-    );
-  }
-  return (
-    <OutlineItems
-      empty="尚无场景规划"
-      items={(plotPlan?.currentVersion?.sceneContracts ?? []).map((item, index) => ({
-        id: item.sceneContractId,
-        label: item.title,
-        meta: `场景 ${String(index + 1).padStart(2, '0')}`,
-      }))}
-    />
-  );
-}
-
-function OutlineItems({
-  empty,
-  items,
-}: {
-  readonly empty: string;
-  readonly items: readonly { readonly id: string; readonly label: string; readonly meta: string }[];
-}) {
-  if (items.length === 0) return <p className="story-outline-empty">{empty}</p>;
-  return (
-    <div className="story-outline-list">
-      {items.map((item, index) => (
-        <button className={index === 0 ? 'is-selected' : undefined} key={item.id} type="button">
-          <span>{String(index + 1).padStart(2, '0')}</span>
-          <span>
-            <strong>{item.label}</strong>
-            <small>{item.meta}</small>
-          </span>
-        </button>
-      ))}
-    </div>
   );
 }
 
@@ -1610,6 +1530,32 @@ function ViewIcon({ view }: { readonly view: StoryView }) {
   return <ListTree aria-hidden="true" size={13} />;
 }
 
+function StorySubsectionSwitcher({
+  items,
+  onChange,
+  selected,
+}: {
+  readonly items: readonly { readonly id: string; readonly label: string }[];
+  readonly onChange: (id: string) => void;
+  readonly selected: string;
+}) {
+  return (
+    <div className="story-view-switcher" aria-label="当前内容视图" role="tablist">
+      {items.map((item) => (
+        <button
+          aria-selected={selected === item.id}
+          key={item.id}
+          onClick={() => onChange(item.id)}
+          role="tab"
+          type="button"
+        >
+          {item.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 type RelationAssertion = Extract<StoryAssertion, { predicateKind: 'relation' }> & {
   readonly subject: { readonly kind: 'entity'; readonly storyEntityId: string };
 };
@@ -1653,15 +1599,47 @@ function stageLabel(stage: StoryStage): string {
   return stages.find((item) => item.id === stage)?.label ?? '故事核心';
 }
 
-function stageDescription(stage: StoryStage): string {
-  return stages.find((item) => item.id === stage)?.description ?? '';
+function sectionLabel(section: StoryWorkspaceSection): string {
+  const labels: Readonly<Record<StoryWorkspaceSection, string>> = {
+    characters: '人物',
+    core: '故事核心',
+    diagnostics: '诊断与影响',
+    history: '版本历史',
+    overview: '故事总览',
+    plot: '剧情结构',
+    relations: '关系与规则',
+    review: '待确认',
+    scenes: '场景',
+    setting: '作品设定',
+    storyline: '故事线',
+    world: '世界',
+  };
+  return labels[section];
 }
 
-function readinessLabel(
-  readiness: StoryDevelopmentWorkflow['stages'][number]['readiness'],
-): string {
-  if (readiness === 'complete') return '已确认';
-  if (readiness === 'stale') return '需复核';
-  if (readiness === 'ready') return '可确认';
-  return '有前置条件';
+function availableViews(section: StoryWorkspaceSection): readonly StoryView[] {
+  if (section === 'characters' || section === 'world' || section === 'relations') {
+    return ['editor', 'graph'];
+  }
+  if (section === 'storyline') return ['timeline', 'graph'];
+  if (section === 'plot') return ['editor', 'timeline', 'board'];
+  if (section === 'scenes') return ['editor', 'board'];
+  return [];
+}
+
+function defaultViewForSection(section: StoryWorkspaceSection): StoryView {
+  return section === 'storyline' ? 'timeline' : 'editor';
+}
+
+function isContentSection(section: StoryWorkspaceSection): boolean {
+  return !['diagnostics', 'history', 'overview', 'review'].includes(section);
+}
+
+function worldSectionForContentSection(
+  section: StoryWorkspaceSection,
+): WorldWorkbenchSection | null {
+  if (section === 'characters') return 'characters';
+  if (section === 'world') return 'places';
+  if (section === 'relations') return 'relations';
+  return null;
 }

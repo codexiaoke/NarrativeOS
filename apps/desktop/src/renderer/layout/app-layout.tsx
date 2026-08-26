@@ -13,6 +13,7 @@ import { useState } from 'react';
 
 import {
   projectWorkspacePath,
+  storyWorkspacePath,
   type ProjectWorkspaceView,
   type WorkspaceRoute,
 } from '../app-routes';
@@ -244,7 +245,13 @@ export function AppLayout({
               ) : visibleView === 'story' && currentProject !== undefined ? (
                 <StoryWorkspace
                   key={currentProject.projectId}
+                  onSectionChange={(section) =>
+                    onNavigate(storyWorkspacePath(currentProject.projectId, section))
+                  }
                   projectId={currentProject.projectId}
+                  section={
+                    route.kind === 'project' ? (route.storySection ?? 'overview') : 'overview'
+                  }
                 />
               ) : visibleView === 'script' && currentProject !== undefined ? (
                 <ScreenplayWorkspace

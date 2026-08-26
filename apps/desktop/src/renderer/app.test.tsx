@@ -581,7 +581,7 @@ describe('App', () => {
 
     await waitFor(() =>
       expect(screen.getByTestId('router-path').textContent).toBe(
-        `/projects/${secondProject.projectId}/story`,
+        `/projects/${secondProject.projectId}/story/overview`,
       ),
     );
     expect(bridge.projects.open).toHaveBeenLastCalledWith(secondProject.projectId);
@@ -1106,7 +1106,7 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: '新建项目' })).toBeNull();
   });
 
-  it('opens the story as an immersive project workspace with internal stages', async () => {
+  it('opens the story as an immersive project workspace with a unified content directory', async () => {
     installBridge({ projects: [project] });
     renderApp(`/projects/${project.projectId}`);
 
@@ -1116,8 +1116,11 @@ describe('App', () => {
     expect(
       await screen.findByRole('heading', { name: '先写下这个故事最重要的一句话' }),
     ).toBeTruthy();
-    expect(screen.getByRole('navigation', { name: '故事创作阶段' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /人物与世界/u })).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: '故事创作阶段' })).toBeNull();
+    expect(screen.getByRole('navigation', { name: '故事内容' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^人物/u })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^世界/u })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^待确认/u })).toBeTruthy();
     expect(screen.queryByRole('complementary', { name: '项目检查器' })).toBeNull();
     expect(screen.queryByLabelText('生成队列')).toBeNull();
     expect(screen.queryByRole('button', { name: '新建项目' })).toBeNull();

@@ -1,6 +1,6 @@
 # TASK-0079 Unified story workbench shell
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -57,16 +57,16 @@
 
 ## 7. Acceptance criteria
 
-- [ ] 故事工作台顶部不再展示八个可点击的大阶段 Tab；用户无需理解内部阶段即可浏览全部故事内容；
-- [ ] 左侧永久目录包含 12 个已确认入口，并显示正式数量、待确认数或状态；切换入口不会重置整套工作台；
-- [ ] `/projects/:id/story/:section` 可刷新恢复，旧 story URL 打开故事总览，未知 section 被拒绝或安全回退；
-- [ ] 故事总览可看到标题/梗概、基线、实体/人物/地点/关系/事件/剧情/场景数量、流程进度、当前建议与门禁；
-- [ ] 人物、世界、关系与规则分别打开对应文字内容；故事线默认时间线，剧情结构默认剧情内容，场景显示场景规划；
-- [ ] 待确认集中展示当前 Creative Brief、Story Core、World Candidate/Decision 和各阶段 readiness，不把已采用/已拒绝项算作待确认；
-- [ ] 诊断与影响集中展示 Workflow Gate/Stale/Blocked 状态及安全说明；版本历史集中链接已有三类历史投影和当前基线；
-- [ ] 右侧 AI 区域保持同一位置，并按当前目录选择作品设定、故事核心、人物世界、故事线/剧情/场景或验证交接的现有受控能力；
-- [ ] 浏览目录不会调用 Activate/Complete/Adopt Command；只有明确确认或候选操作才写入正式状态；
-- [ ] Renderer 定向测试、路由测试、typecheck、lint、package 和桌面基本交互回归通过。
+- [x] 故事工作台顶部不再展示八个可点击的大阶段 Tab；用户无需理解内部阶段即可浏览全部故事内容；
+- [x] 左侧永久目录包含 12 个已确认入口，并显示正式数量、待确认数或状态；切换入口不会重置整套工作台；
+- [x] `/projects/:id/story/:section` 可刷新恢复，旧 story URL 打开故事总览，未知 section 被拒绝或安全回退；
+- [x] 故事总览可看到标题/梗概、基线、实体/人物/地点/关系/事件/剧情/场景数量、流程进度、当前建议与门禁；
+- [x] 人物、世界、关系与规则分别打开对应文字内容；故事线默认时间线，剧情结构默认剧情内容，场景显示场景规划；
+- [x] 待确认集中展示当前 Creative Brief、Story Core、World Candidate/Decision 和各阶段 readiness，不把已采用/已拒绝项算作待确认；
+- [x] 诊断与影响集中展示 Workflow Gate/Stale/Blocked 状态及安全说明；版本历史集中链接已有三类历史投影和当前基线；
+- [x] 右侧 AI 区域保持同一位置，并按当前目录选择作品设定、故事核心、人物世界、故事线/剧情/场景或验证交接的现有受控能力；
+- [x] 浏览目录不会调用 Activate/Complete/Adopt Command；只有明确确认或候选操作才写入正式状态；
+- [x] Renderer 定向测试、路由测试、typecheck、lint、package 和桌面基本交互回归通过。
 
 ## 8. Allowed changes
 
@@ -97,3 +97,10 @@
 
 - Storyline 的因果关系、状态变化与连续对话式 Agent 需要后续领域 Task 完成，本任务只把已有能力放回统一工作台。
 
+## 13. Completion evidence
+
+- 12 个目录 section 已进入 Renderer Router；旧 story URL、非法 section、项目切换和刷新恢复均有测试；
+- 当前《雾灯》项目完成真实桌面回归：故事总览、人物文字档案、知识图谱、待确认、诊断与影响、版本历史均可打开，人物深链接刷新后保持；
+- `pnpm test`：99 个 Test Files、387 个 Tests 全部通过；
+- `pnpm typecheck`、`pnpm lint`、`pnpm package`、`pnpm smoke` 全部通过；
+- 无数据库 migration、公共 IPC、Kernel Workflow Definition 或 Agent Tool 权限变化。
