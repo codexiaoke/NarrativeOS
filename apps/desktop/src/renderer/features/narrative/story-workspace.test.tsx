@@ -830,6 +830,8 @@ describe('StoryWorkspace', () => {
         runId: id(21),
         status: 'reviewable' as const,
       },
+      candidateHistory: [],
+      decisions: [],
       latestCandidate: {
         candidateId: id(22),
         content: {
@@ -1317,12 +1319,58 @@ describe('StoryWorkspace', () => {
         candidateId: id(36),
         content: {
           plan: {
-            arcContracts: [{}],
-            beatContracts: [{}, {}],
-            climaxContract: {},
-            dramaticObligations: [{}],
-            plotThreads: [{}],
-            sceneContracts: [{}],
+            arcContracts: [
+              {
+                arcContractId: id(41),
+                cost: '失去离开的机会。',
+                criticalChoice: '留下点灯。',
+                desire: '离开海岛。',
+                endState: '主动守护同伴。',
+                need: '接受帮助。',
+                startState: '拒绝依靠他人。',
+                turningPoints: ['发现灯塔被破坏。'],
+              },
+            ],
+            beatContracts: [{ beatContractId: id(42), sceneContractId: id(43) }],
+            climaxContract: {
+              activeChoice: '留下共同点灯。',
+              aftermath: '船队安全归航。',
+              cost: '失去逃离机会。',
+              failureRisk: '船队触礁。',
+              opposingForce: '风暴与破坏者。',
+              themeQuestion: '守护是否值得付出代价？',
+            },
+            dramaticObligations: [
+              {
+                dramaticObligationId: id(44),
+                expectedPayoff: '在高潮中重新点亮灯塔。',
+                importance: 5,
+                kind: 'promise',
+                lifecycleState: 'opened',
+                title: '灯塔必须亮起',
+              },
+            ],
+            plotThreads: [
+              {
+                conflict: '风暴和破坏阻止灯塔亮起。',
+                endingRequirement: '灯塔必须在船队抵达前亮起。',
+                goal: '修复并点亮灯塔。',
+                kind: 'primary',
+                phase: 'rising',
+                plotThreadId: id(45),
+                title: '风暴守望',
+              },
+            ],
+            sceneContracts: [
+              {
+                discourseRange: { endOrdinal: 2, startOrdinal: 1 },
+                goal: '检查灯塔。',
+                sceneContractId: id(43),
+                title: '风暴前的灯塔',
+                turn: '发现人为破坏。',
+              },
+            ],
+            themeStatement: '守护意味着接受共同承担。',
           },
           rationale: '把承诺、人物弧与高潮组织成一份可追溯结构。',
           stageId: 'plot_structure' as const,
@@ -1333,8 +1381,28 @@ describe('StoryWorkspace', () => {
         stageId: 'plot_structure' as const,
         status: 'pending' as const,
       },
+      messages: [
+        {
+          candidateId: null,
+          content: '生成剧情结构。',
+          createdAt,
+          messageId: id(37),
+          role: 'user' as const,
+          runId: id(35),
+        },
+        {
+          candidateId: id(36),
+          content: '已经形成完整剧情结构候选。',
+          createdAt,
+          messageId: id(38),
+          role: 'assistant' as const,
+          runId: id(35),
+        },
+      ],
+      reviewReadiness: { state: 'actionable' as const },
       stageId: 'plot_structure' as const,
     };
+    bridge.getStoryWorkflow.mockResolvedValue(storyWorkflow(true, 'plot_structure'));
     bridge.startStoryPlotStageAgentRun.mockResolvedValue(candidateWorkspace);
     bridge.adoptStoryPlotStageAgentCandidate.mockResolvedValue({
       plotPlan: {},
@@ -1345,15 +1413,14 @@ describe('StoryWorkspace', () => {
     });
     renderStoryWorkspace('plot');
 
-    expect(await screen.findByText('Plot Architect')).toBeTruthy();
-    const generatePlot = screen.getByRole('button', { name: '生成剧情结构候选' });
-    await waitFor(() => expect((generatePlot as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(generatePlot);
-    expect(await screen.findByText('灯塔故事剧情结构候选')).toBeTruthy();
+    const input = await screen.findByRole('textbox', { name: '给剧情结构 AI 发送消息' });
+    fireEvent.change(input, { target: { value: '生成剧情结构。' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    expect(await screen.findByText(/灯塔故事剧情结构候选/u)).toBeTruthy();
     expect(bridge.startStoryPlotStageAgentRun).toHaveBeenCalledWith(
       expect.objectContaining({ projectId, stageId: 'plot_structure' }),
     );
-    fireEvent.click(screen.getByRole('button', { name: /采用并发布计划/u }));
+    fireEvent.click(screen.getByRole('button', { name: /采用为正式版本/u }));
     await waitFor(() => expect(bridge.adoptStoryPlotStageAgentCandidate).toHaveBeenCalledOnce());
     expect(bridge.completeStoryWorkflowStage).not.toHaveBeenCalled();
   });

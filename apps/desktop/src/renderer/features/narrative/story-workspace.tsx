@@ -18,6 +18,7 @@ import type {
   NarrativeOntologySnapshot,
   NarrativeOverview,
   PlotPlanSnapshot,
+  StoryPlotStageAgentWorkspace,
   StoryDevelopmentWorkflow,
   StoryAgentWorkspace,
   StoryStageAgentWorkspace,
@@ -32,6 +33,12 @@ import type { StoryWorkspaceSection } from '../../app-routes';
 
 import { StoryAgentPanel } from './story-agent-panel';
 import { StoryPlotStageAgentPanel } from './story-plot-stage-agent-panel';
+import { PlotStructureWorkbench } from './plot-structure-workbench';
+import {
+  createPlotDecisionSelectionInstruction,
+  DEFAULT_PLOT_STRUCTURE_INSTRUCTION,
+} from './plot-structure-workbench-model';
+import { useStoryPlotStageAgentRun } from './use-story-plot-stage-agent-run';
 import { StoryFinalizationPanel } from './story-finalization-panel';
 import { CreativeBriefAgentPanel } from './creative-brief-agent-panel';
 import { CreativeSettingCanvas } from './creative-setting-workbench';
@@ -236,6 +243,46 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
   const storylineAgentRunning = ['prepared', 'running'].includes(
     storylineAgentWorkspace.activeRun?.status ?? '',
   );
+  const [plotAgentWorkspace, setPlotAgentWorkspace] = useState<StoryPlotStageAgentWorkspace>({
+    activeRun: null,
+    candidateHistory: [],
+    decisions: [],
+    latestCandidate: null,
+    messages: [],
+    reviewReadiness: { state: 'none' },
+    stageId: 'plot_structure',
+  });
+  const [sceneAgentWorkspace, setSceneAgentWorkspace] = useState<StoryPlotStageAgentWorkspace>({
+    activeRun: null,
+    candidateHistory: [],
+    decisions: [],
+    latestCandidate: null,
+    messages: [],
+    reviewReadiness: { state: 'none' },
+    stageId: 'scene_planning',
+  });
+  const [plotReviewBusy, setPlotReviewBusy] = useState(false);
+  const updatePlotAgentWorkspace = useCallback((workspace: StoryPlotStageAgentWorkspace) => {
+    setPlotAgentWorkspace(normalizePlotStageAgentWorkspace(workspace));
+  }, []);
+  const updateSceneAgentWorkspace = useCallback((workspace: StoryPlotStageAgentWorkspace) => {
+    setSceneAgentWorkspace(normalizePlotStageAgentWorkspace(workspace));
+  }, []);
+  const plotAgentRun = useStoryPlotStageAgentRun({
+    cloudAllowed: classification?.delivery.privacy !== 'local-only',
+    onWorkspaceChange: updatePlotAgentWorkspace,
+    projectId,
+    stageId: 'plot_structure',
+  });
+  const sceneAgentRun = useStoryPlotStageAgentRun({
+    cloudAllowed: classification?.delivery.privacy !== 'local-only',
+    onWorkspaceChange: updateSceneAgentWorkspace,
+    projectId,
+    stageId: 'scene_planning',
+  });
+  const plotAgentRunning = ['prepared', 'running'].includes(
+    plotAgentWorkspace.activeRun?.status ?? '',
+  );
 
   const load = useCallback(async (): Promise<void> => {
     setPhase('loading');
@@ -256,6 +303,8 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
         nextStoryWorkspace,
         nextWorldWorkspace,
         nextStorylineWorkspace,
+        nextPlotWorkspace,
+        nextSceneWorkspace,
       ] = await Promise.all([
         window.narrativeOS.narrative.getOverview(projectId),
         window.narrativeOS.narrative.getOntology(projectId),
@@ -265,6 +314,8 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
         window.narrativeOS.narrative.getStoryAgentWorkspace(projectId),
         window.narrativeOS.narrative.getStoryStageAgentWorkspace(projectId, 'world_building'),
         window.narrativeOS.narrative.getStoryStageAgentWorkspace(projectId, 'storyline'),
+        window.narrativeOS.narrative.getStoryPlotStageAgentWorkspace(projectId, 'plot_structure'),
+        window.narrativeOS.narrative.getStoryPlotStageAgentWorkspace(projectId, 'scene_planning'),
       ]);
       setOverview(nextOverview);
       setOntology(nextOntology);
@@ -274,6 +325,8 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
       updateStoryAgentWorkspace(nextStoryWorkspace);
       updateWorldAgentWorkspace(nextWorldWorkspace);
       updateStorylineAgentWorkspace(nextStorylineWorkspace);
+      updatePlotAgentWorkspace(nextPlotWorkspace);
+      updateSceneAgentWorkspace(nextSceneWorkspace);
       setStage(nextWorkflow.activeStageId);
       if (nextOverview !== null) {
         const baseline = nextOverview.currentStoryBaseline;
@@ -302,6 +355,8 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
     updateBriefAgentWorkspace,
     updateStoryAgentWorkspace,
     updateStorylineAgentWorkspace,
+    updatePlotAgentWorkspace,
+    updateSceneAgentWorkspace,
     updateWorldAgentWorkspace,
   ]);
 
@@ -608,6 +663,59 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
     );
   }
 
+  async function reviewPlotCandidate(action: 'adopt' | 'reject'): Promise<void> {
+    const candidate = plotAgentWorkspace.latestCandidate;
+    if (
+      candidate === null ||
+      candidate.status !== 'pending' ||
+      plotAgentWorkspace.reviewReadiness.state !== 'actionable'
+    )
+      return;
+    setPlotReviewBusy(true);
+    setWorkflowError(null);
+    try {
+      if (action === 'adopt') {
+        const result = await window.narrativeOS.narrative.adoptStoryPlotStageAgentCandidate({
+          candidateId: candidate.candidateId,
+          idempotencyKey: crypto.randomUUID(),
+          projectId,
+          stageId: 'plot_structure',
+        });
+        updatePlotAgentWorkspace(result.workspace);
+        await load();
+      } else {
+        updatePlotAgentWorkspace(
+          await window.narrativeOS.narrative.rejectStoryPlotStageAgentCandidate({
+            candidateId: candidate.candidateId,
+            idempotencyKey: crypto.randomUUID(),
+            projectId,
+            stageId: 'plot_structure',
+          }),
+        );
+      }
+    } catch (error) {
+      setWorkflowError(
+        action === 'adopt'
+          ? error instanceof Error
+            ? error.message
+            : '采用失败：剧情结构候选未通过版本或引用校验。'
+          : '放弃候选失败。',
+      );
+    } finally {
+      setPlotReviewBusy(false);
+    }
+  }
+
+  async function selectPlotDecision(decisionId: string, optionId: string): Promise<void> {
+    if (plotAgentRunning || !isActionableStoryDecision(plotAgentWorkspace, decisionId)) return;
+    const decision = plotAgentWorkspace.decisions.find(
+      (item) => item.decisionId === decisionId && item.status === 'pending',
+    );
+    const option = decision?.options.find((item) => item.optionId === optionId);
+    if (decision === undefined || option === undefined) return;
+    await plotAgentRun.sendInstruction(createPlotDecisionSelectionInstruction(decision, option));
+  }
+
   if (phase === 'loading') {
     return (
       <section className="story-workspace story-workspace--state" aria-live="polite">
@@ -641,6 +749,7 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
     entities,
     events,
     plotPlan,
+    plotWorkspace: plotAgentWorkspace,
     storyWorkspace: storyAgentWorkspace,
     storylineWorkspace: storylineAgentWorkspace,
     workflow,
@@ -657,7 +766,9 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
     );
   const stageBlockedReason = sectionStageIsActive
     ? null
-    : `请先完成「${recommendedWorkflowStage?.label ?? '当前创作阶段'}」，再进入「${selectedWorkflowStage?.label ?? '当前内容'}」创作。这里仍可查看已有正式内容。`;
+    : canActivateSelectedStage
+      ? `「${selectedWorkflowStage?.label ?? '当前内容'}」尚未进入创作。点击“在此继续创作”后即可开始。`
+      : `请先完成「${recommendedWorkflowStage?.label ?? '当前创作阶段'}」，再进入「${selectedWorkflowStage?.label ?? '当前内容'}」创作。这里仍可查看已有正式内容。`;
 
   function renderStoryEditor(
     editorStage: StoryStage,
@@ -694,9 +805,18 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
         onStorylineGenerate={() =>
           storylineAgentRun.sendInstruction(DEFAULT_STORYLINE_INSTRUCTION).then(() => undefined)
         }
+        onPlotCandidateReview={reviewPlotCandidate}
+        onPlotDecisionSelect={selectPlotDecision}
+        onPlotGenerate={() =>
+          plotAgentRun.sendInstruction(DEFAULT_PLOT_STRUCTURE_INSTRUCTION).then(() => undefined)
+        }
         overview={overview}
         predicateLabels={ontologyPredicateLabels}
         plotPlan={plotPlan}
+        plotAgentDecisionBusy={plotAgentRun.busy || plotAgentRunning}
+        plotAgentDecisionError={plotAgentRun.error}
+        plotAgentWorkspace={plotAgentWorkspace}
+        plotReviewBusy={plotReviewBusy}
         stage={editorStage}
         storyAgentDecisionBusy={storyAgentRun.busy || storyAgentRunning}
         storyAgentDecisionError={storyAgentRun.error}
@@ -877,6 +997,8 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
                 briefWorkspace={briefAgentWorkspace}
                 onSectionChange={onSectionChange}
                 storyWorkspace={storyAgentWorkspace}
+                storylineWorkspace={storylineAgentWorkspace}
+                plotWorkspace={plotAgentWorkspace}
                 workflow={workflow}
                 worldWorkspace={worldAgentWorkspace}
               />
@@ -887,6 +1009,8 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
                 briefWorkspace={briefAgentWorkspace}
                 overview={overview}
                 storyWorkspace={storyAgentWorkspace}
+                storylineWorkspace={storylineAgentWorkspace}
+                plotWorkspace={plotAgentWorkspace}
                 workflow={workflow}
                 worldWorkspace={worldAgentWorkspace}
               />
@@ -917,18 +1041,27 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
               briefAgentWorkspace={briefAgentWorkspace}
               briefAgentError={briefAgentRun.error}
               briefAgentSendBusy={briefAgentRun.busy}
-              cloudAllowed={classification?.delivery.privacy !== 'local-only'}
               currentStageLabel={recommendedWorkflowStage?.label ?? null}
               onBriefAgentWorkspaceChange={updateBriefAgentWorkspace}
               onBriefAgentSendInstruction={briefAgentRun.sendInstruction}
               onAdopted={load}
+              onPlotAgentSendInstruction={plotAgentRun.sendInstruction}
+              onPlotAgentWorkspaceChange={updatePlotAgentWorkspace}
+              onSceneAgentSendInstruction={sceneAgentRun.sendInstruction}
+              onSceneAgentWorkspaceChange={updateSceneAgentWorkspace}
               overview={overview}
               plotPlan={plotPlan}
+              plotAgentError={plotAgentRun.error}
+              plotAgentSendBusy={plotAgentRun.busy}
+              plotAgentWorkspace={plotAgentWorkspace}
               projectId={projectId}
               stage={selectedWorkflowStage}
               storyAgentError={storyAgentRun.error}
               storyAgentSendBusy={storyAgentRun.busy}
               storyAgentWorkspace={storyAgentWorkspace}
+              sceneAgentError={sceneAgentRun.error}
+              sceneAgentSendBusy={sceneAgentRun.busy}
+              sceneAgentWorkspace={sceneAgentWorkspace}
               storylineAgentError={storylineAgentRun.error}
               storylineAgentSendBusy={storylineAgentRun.busy}
               storylineAgentWorkspace={storylineAgentWorkspace}
@@ -1055,12 +1188,19 @@ function StoryEditor({
   onStorylineCandidateReview,
   onStorylineDecisionSelect,
   onStorylineGenerate,
+  onPlotCandidateReview,
+  onPlotDecisionSelect,
+  onPlotGenerate,
   onWorldCandidateReview,
   onWorldDecisionSelect,
   onWorldGenerate,
   overview,
   predicateLabels,
   plotPlan,
+  plotAgentDecisionBusy,
+  plotAgentDecisionError,
+  plotAgentWorkspace,
+  plotReviewBusy,
   stage,
   storyAgentDecisionBusy,
   storyAgentDecisionError,
@@ -1095,12 +1235,19 @@ function StoryEditor({
   readonly onStorylineCandidateReview: (action: 'adopt' | 'reject') => Promise<void>;
   readonly onStorylineDecisionSelect: (decisionId: string, optionId: string) => Promise<void>;
   readonly onStorylineGenerate: () => Promise<void>;
+  readonly onPlotCandidateReview: (action: 'adopt' | 'reject') => Promise<void>;
+  readonly onPlotDecisionSelect: (decisionId: string, optionId: string) => Promise<void>;
+  readonly onPlotGenerate: () => Promise<void>;
   readonly onWorldCandidateReview: (action: 'adopt' | 'reject') => Promise<void>;
   readonly onWorldDecisionSelect: (decisionId: string, optionId: string) => Promise<void>;
   readonly onWorldGenerate: () => Promise<void>;
   readonly overview: NarrativeOverview | null;
   readonly predicateLabels: Readonly<Record<string, string>>;
   readonly plotPlan: PlotPlanSnapshot | null;
+  readonly plotAgentDecisionBusy: boolean;
+  readonly plotAgentDecisionError: string | null;
+  readonly plotAgentWorkspace: StoryPlotStageAgentWorkspace;
+  readonly plotReviewBusy: boolean;
   readonly stage: StoryStage;
   readonly storyAgentDecisionBusy: boolean;
   readonly storyAgentDecisionError: string | null;
@@ -1194,36 +1341,17 @@ function StoryEditor({
     );
   }
   if (stage === 'plot_structure') {
-    const plot = plotPlan?.currentVersion;
-    return plot === undefined || plot === null ? (
-      <StoryEmpty
-        icon={<ListTree size={24} />}
-        title="还没有剧情结构"
-        text="先完成故事事实，再把主线、人物弧光和戏剧义务组织成剧情计划。"
+    return (
+      <PlotStructureWorkbench
+        decisionBusy={plotAgentDecisionBusy}
+        decisionError={plotAgentDecisionError}
+        onCandidateReview={onPlotCandidateReview}
+        onDecisionSelect={onPlotDecisionSelect}
+        onGenerate={onPlotGenerate}
+        plotPlan={plotPlan}
+        reviewBusy={plotReviewBusy}
+        workspace={plotAgentWorkspace}
       />
-    ) : (
-      <article className="story-document">
-        <header>
-          <small>PLOT PLAN · v{plot.version}</small>
-          <h2>{plot.themeStatement}</h2>
-          <p>
-            {plot.plotThreads.length} 条故事线 · {plot.dramaticObligations.length} 个戏剧义务 ·{' '}
-            {plot.arcContracts.length} 条弧光
-          </p>
-        </header>
-        <section className="story-thread-list">
-          {plot.plotThreads.map((thread) => (
-            <article key={thread.plotThreadId}>
-              <small>
-                {thread.kind === 'primary' ? '主线' : '支线'} · {thread.phase}
-              </small>
-              <h3>{thread.title}</h3>
-              <p>{thread.goal}</p>
-              <span>{thread.conflict}</span>
-            </article>
-          ))}
-        </section>
-      </article>
     );
   }
   if (stage === 'scene_planning') return <StoryBoard plotPlan={plotPlan} />;
@@ -1575,10 +1703,13 @@ function StoryAssistantContent({
   briefAgentError,
   briefAgentSendBusy,
   briefAgentWorkspace,
-  cloudAllowed,
   onBriefAgentSendInstruction,
   onBriefAgentWorkspaceChange,
   onAdopted,
+  onPlotAgentSendInstruction,
+  onPlotAgentWorkspaceChange,
+  onSceneAgentSendInstruction,
+  onSceneAgentWorkspaceChange,
   onStoryAgentSendInstruction,
   onStoryAgentWorkspaceChange,
   onStorylineAgentSendInstruction,
@@ -1587,11 +1718,17 @@ function StoryAssistantContent({
   onWorldAgentWorkspaceChange,
   overview,
   plotPlan,
+  plotAgentError,
+  plotAgentSendBusy,
+  plotAgentWorkspace,
   projectId,
   stage,
   storyAgentError,
   storyAgentSendBusy,
   storyAgentWorkspace,
+  sceneAgentError,
+  sceneAgentSendBusy,
+  sceneAgentWorkspace,
   storylineAgentError,
   storylineAgentSendBusy,
   storylineAgentWorkspace,
@@ -1603,10 +1740,13 @@ function StoryAssistantContent({
   readonly briefAgentError: string | null;
   readonly briefAgentSendBusy: boolean;
   readonly briefAgentWorkspace: CreativeBriefAgentWorkspace;
-  readonly cloudAllowed: boolean;
   readonly onBriefAgentSendInstruction: (instruction: string) => Promise<boolean>;
   readonly onBriefAgentWorkspaceChange: (workspace: CreativeBriefAgentWorkspace) => void;
   readonly onAdopted: () => Promise<void>;
+  readonly onPlotAgentSendInstruction: (instruction: string) => Promise<boolean>;
+  readonly onPlotAgentWorkspaceChange: (workspace: StoryPlotStageAgentWorkspace) => void;
+  readonly onSceneAgentSendInstruction: (instruction: string) => Promise<boolean>;
+  readonly onSceneAgentWorkspaceChange: (workspace: StoryPlotStageAgentWorkspace) => void;
   readonly onStoryAgentSendInstruction: (instruction: string) => Promise<boolean>;
   readonly onStoryAgentWorkspaceChange: (workspace: StoryAgentWorkspace) => void;
   readonly onStorylineAgentSendInstruction: (instruction: string) => Promise<boolean>;
@@ -1615,11 +1755,17 @@ function StoryAssistantContent({
   readonly onWorldAgentWorkspaceChange: (workspace: StoryStageAgentWorkspace) => void;
   readonly overview: NarrativeOverview | null;
   readonly plotPlan: PlotPlanSnapshot | null;
+  readonly plotAgentError: string | null;
+  readonly plotAgentSendBusy: boolean;
+  readonly plotAgentWorkspace: StoryPlotStageAgentWorkspace;
   readonly projectId: string;
   readonly stage: StoryDevelopmentWorkflow['stages'][number] | null;
   readonly storyAgentError: string | null;
   readonly storyAgentSendBusy: boolean;
   readonly storyAgentWorkspace: StoryAgentWorkspace;
+  readonly sceneAgentError: string | null;
+  readonly sceneAgentSendBusy: boolean;
+  readonly sceneAgentWorkspace: StoryPlotStageAgentWorkspace;
   readonly storylineAgentError: string | null;
   readonly storylineAgentSendBusy: boolean;
   readonly storylineAgentWorkspace: StoryStageAgentWorkspace;
@@ -1676,13 +1822,23 @@ function StoryAssistantContent({
     );
   }
   if (stage?.stageId === 'plot_structure' || stage?.stageId === 'scene_planning') {
+    const isPlot = stage.stageId === 'plot_structure';
+    const disabledReason = stage.isActive
+      ? null
+      : currentStageLabel === stage.label
+        ? `请先点击“在此继续创作”进入「${stage.label}」阶段。当前内容为只读。`
+        : `请先完成「${currentStageLabel ?? '当前创作阶段'}」，再进入「${stage.label}」创作。当前内容为只读。`;
     return (
       <StoryPlotStageAgentPanel
-        cloudAllowed={cloudAllowed}
+        disabledReason={disabledReason}
+        error={isPlot ? plotAgentError : sceneAgentError}
         key={stage.stageId}
-        onAdopted={onAdopted}
+        onSendInstruction={isPlot ? onPlotAgentSendInstruction : onSceneAgentSendInstruction}
+        onWorkspaceChange={isPlot ? onPlotAgentWorkspaceChange : onSceneAgentWorkspaceChange}
         projectId={projectId}
+        sendBusy={isPlot ? plotAgentSendBusy : sceneAgentSendBusy}
         stageId={stage.stageId}
+        workspace={isPlot ? plotAgentWorkspace : sceneAgentWorkspace}
       />
     );
   }
@@ -1778,6 +1934,19 @@ function normalizeBriefAgentWorkspace(
 function normalizeStageAgentWorkspace(
   workspace: StoryStageAgentWorkspace,
 ): StoryStageAgentWorkspace {
+  return {
+    ...workspace,
+    candidateHistory: workspace.candidateHistory ?? [],
+    decisions: workspace.decisions ?? [],
+    messages: workspace.messages ?? [],
+    reviewReadiness:
+      workspace.reviewReadiness ?? legacyReviewReadiness(workspace.latestCandidate?.status ?? null),
+  };
+}
+
+function normalizePlotStageAgentWorkspace(
+  workspace: StoryPlotStageAgentWorkspace,
+): StoryPlotStageAgentWorkspace {
   return {
     ...workspace,
     candidateHistory: workspace.candidateHistory ?? [],

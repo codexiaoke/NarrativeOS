@@ -120,7 +120,7 @@ describe('AI Provider IPC', () => {
     const request = vi.fn(async (message: { operation: string; requestId: string }) => ({
       ok: true,
       operation: message.operation,
-      protocolVersion: 32,
+      protocolVersion: 33,
       requestId: message.requestId,
       result: {
         modelId: 'deepseek-chat',

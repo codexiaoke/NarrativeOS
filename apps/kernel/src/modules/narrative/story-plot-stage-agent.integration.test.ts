@@ -54,16 +54,77 @@ describe('plot and scene planning stage agents', () => {
     const { projectId, service, workspaceRoot } = await createService(runtime);
     const context = await enterPlotStructure(service, projectId, workspaceRoot);
     const firstPlan = plan(context);
+    const revisedPlan: PlotPlanDraft = {
+      ...firstPlan,
+      climaxContract: {
+        ...firstPlan.climaxContract,
+        activeChoice: '林舟主动向同伴发出求援信号，并与同伴共同点亮灯塔。',
+      },
+    };
 
     await start(service, projectId, 'plot_structure');
     await vi.waitFor(() => expect(runtime.ready).toBe(true));
     runtime.complete({
+      decisionProposals: [
+        {
+          allowCustom: true,
+          context: '高潮中主角是否独自完成点灯，会改变人物弧与主题落点。',
+          options: [
+            {
+              description: '林舟独自完成点灯。',
+              impact: '突出个人承担，但削弱接受同伴帮助的弧光。',
+              label: '独自点灯',
+              optionId: 'solo_light',
+            },
+            {
+              description: '林舟接受同伴帮助共同完成点灯。',
+              impact: '让外部行动完成内部弧光。',
+              label: '共同点灯',
+              optionId: 'shared_light',
+            },
+          ],
+          question: '高潮由林舟独自点灯，还是与同伴共同完成？',
+          recommendationReason: '共同点灯能兑现人物从独自承担到信任同伴的变化。',
+          recommendedOptionId: 'shared_light',
+        },
+      ],
       plan: firstPlan,
       rationale: '把事件组织为主线、义务、人物弧、高潮和可细化场景骨架。',
       stageId: 'plot_structure',
       summary: '灯塔风暴主线',
     });
-    const plotCandidate = await waitCandidate(service, projectId, 'plot_structure');
+    const firstPlotCandidate = await waitCandidate(service, projectId, 'plot_structure');
+    const firstWorkspace = await getPlotWorkspace(service, projectId, 'plot_structure');
+    expect(firstWorkspace.messages.map(({ role }) => role)).toEqual(['user', 'assistant']);
+    expect(firstWorkspace.candidateHistory).toHaveLength(1);
+    expect(firstWorkspace.decisions).toMatchObject([
+      { question: '高潮由林舟独自点灯，还是与同伴共同完成？', status: 'pending' },
+    ]);
+
+    await start(
+      service,
+      projectId,
+      'plot_structure',
+      '我选择剧情结构决策“高潮由林舟独自点灯，还是与同伴共同完成？”中的方案“共同点灯”（shared_light）。请落实到完整候选。',
+    );
+    await vi.waitFor(() => expect(runtime.ready).toBe(true));
+    expect(runtime.latestUserPrompt).toContain('高潮由林舟独自点灯，还是与同伴共同完成？');
+    runtime.complete({
+      plan: revisedPlan,
+      rationale: '把用户选择落实为高潮行动，并保持其他剧情契约。',
+      stageId: 'plot_structure',
+      summary: '共同点灯的灯塔风暴主线',
+    });
+    const plotCandidate = await waitCandidate(
+      service,
+      projectId,
+      'plot_structure',
+      firstPlotCandidate,
+    );
+    const revisedWorkspace = await getPlotWorkspace(service, projectId, 'plot_structure');
+    expect(revisedWorkspace.messages).toHaveLength(4);
+    expect(revisedWorkspace.candidateHistory).toHaveLength(2);
+    expect(revisedWorkspace.decisions[0]).toMatchObject({ status: 'resolved' });
     const adoptedPlot = await service.handle(
       createNarrativeAdoptStoryPlotStageAgentCandidateRequest(randomUUID(), {
         candidateId: plotCandidate,
@@ -111,17 +172,17 @@ describe('plot and scene planning stage agents', () => {
     await vi.waitFor(() => expect(runtime.ready).toBe(true));
     runtime.complete({
       plan: {
-        ...firstPlan,
+        ...revisedPlan,
         beatContracts: [
           {
-            ...firstPlan.beatContracts[0],
+            ...revisedPlan.beatContracts[0],
             action: '林舟在狂风中检查灯芯，并发现燃料被人为污染。',
             informationChange: '破坏并非意外，而是有人阻止灯塔点亮。',
           },
         ],
         sceneContracts: [
           {
-            ...firstPlan.sceneContracts[0],
+            ...revisedPlan.sceneContracts[0],
             hook: '污染燃料留下陌生船队的封蜡。',
             title: '风暴前的破坏痕迹',
           },
@@ -271,11 +332,13 @@ describe('plot and scene planning stage agents', () => {
 class DeferredRuntime implements AgentRuntimePort {
   #requestId = '';
   #resolve: ((response: AgentRuntimeExecuteResponse) => void) | undefined;
+  public latestUserPrompt = '';
   public cancel(): Promise<boolean> {
     return Promise.resolve(false);
   }
   public execute(request: AgentRuntimeExecuteRequest): Promise<AgentRuntimeExecuteResponse> {
     this.#requestId = request.requestId;
+    this.latestUserPrompt = request.payload.userPrompt;
     return new Promise((resolve) => {
       this.#resolve = resolve;
     });
@@ -563,11 +626,12 @@ async function start(
   service: KernelService,
   projectId: string,
   stageId: 'plot_structure' | 'scene_planning',
+  instruction = '生成当前阶段候选。',
 ) {
   const response = await service.handle(
     createNarrativeStartStoryPlotStageAgentRunRequest(randomUUID(), {
       idempotencyKey: randomUUID(),
-      instruction: '生成当前阶段候选。',
+      instruction,
       projectId,
       provider: {
         baseUrl: 'http://127.0.0.1:11434/v1',
@@ -583,6 +647,7 @@ async function waitCandidate(
   service: KernelService,
   projectId: string,
   stageId: 'plot_structure' | 'scene_planning',
+  previousCandidateId?: string,
 ) {
   let id: string | undefined;
   await vi.waitFor(async () => {
@@ -593,7 +658,8 @@ async function waitCandidate(
       response?.ok === true &&
       response.operation === 'narrative.getStoryPlotStageAgentWorkspace'
     ) {
-      id = response.result.latestCandidate?.candidateId;
+      const nextId = response.result.latestCandidate?.candidateId;
+      id = nextId === previousCandidateId ? undefined : nextId;
       if (id !== undefined)
         expect(response.result.reviewReadiness).toEqual({ state: 'actionable' });
     }
@@ -601,6 +667,18 @@ async function waitCandidate(
   });
   if (id === undefined) throw new Error('Candidate missing.');
   return id;
+}
+async function getPlotWorkspace(
+  service: KernelService,
+  projectId: string,
+  stageId: 'plot_structure' | 'scene_planning',
+) {
+  const response = await service.handle(
+    createNarrativeGetStoryPlotStageAgentWorkspaceRequest(randomUUID(), { projectId, stageId }),
+  );
+  if (response?.ok !== true || response.operation !== 'narrative.getStoryPlotStageAgentWorkspace')
+    throw new Error('Plot workspace failed.');
+  return response.result;
 }
 async function getWorkflow(service: KernelService, projectId: string) {
   const response = await service.handle(

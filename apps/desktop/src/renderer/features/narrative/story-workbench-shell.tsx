@@ -20,6 +20,7 @@ import type {
   NarrativeOverview,
   StoryAgentWorkspace,
   StoryDevelopmentWorkflow,
+  StoryPlotStageAgentWorkspace,
   StoryStageAgentWorkspace,
 } from '@narrativeos/contracts';
 
@@ -28,6 +29,7 @@ import {
   actionableStoryDecisionCount,
   hasActionableStoryCandidate,
   sectionForStage,
+  type StoryReviewWorkspace,
   type StoryWorkbenchCounts,
 } from './story-workbench-model';
 
@@ -231,12 +233,16 @@ export function StoryReviewCanvas({
   briefWorkspace,
   onSectionChange,
   storyWorkspace,
+  storylineWorkspace,
+  plotWorkspace,
   workflow,
   worldWorkspace,
 }: {
   readonly briefWorkspace: CreativeBriefAgentWorkspace;
   readonly onSectionChange: (section: StoryWorkspaceSection) => void;
   readonly storyWorkspace: StoryAgentWorkspace;
+  readonly storylineWorkspace: StoryStageAgentWorkspace;
+  readonly plotWorkspace: StoryPlotStageAgentWorkspace;
   readonly workflow: StoryDevelopmentWorkflow | null;
   readonly worldWorkspace: StoryStageAgentWorkspace;
 }) {
@@ -244,6 +250,8 @@ export function StoryReviewCanvas({
     reviewItem('作品设定', 'setting', briefWorkspace),
     reviewItem('故事核心', 'core', storyWorkspace),
     reviewItem('人物与世界', 'characters', worldWorkspace),
+    reviewItem('故事线', 'storyline', storylineWorkspace),
+    reviewItem('剧情结构', 'plot', plotWorkspace),
   ].filter((item): item is NonNullable<typeof item> => item !== null);
   const stageItems =
     workflow?.stages.filter(({ readiness }) => readiness === 'ready' || readiness === 'stale') ??
@@ -341,12 +349,16 @@ export function StoryHistoryCanvas({
   briefWorkspace,
   overview,
   storyWorkspace,
+  storylineWorkspace,
+  plotWorkspace,
   workflow,
   worldWorkspace,
 }: {
   readonly briefWorkspace: CreativeBriefAgentWorkspace;
   readonly overview: NarrativeOverview;
   readonly storyWorkspace: StoryAgentWorkspace;
+  readonly storylineWorkspace: StoryStageAgentWorkspace;
+  readonly plotWorkspace: StoryPlotStageAgentWorkspace;
   readonly workflow: StoryDevelopmentWorkflow | null;
   readonly worldWorkspace: StoryStageAgentWorkspace;
 }) {
@@ -355,6 +367,8 @@ export function StoryHistoryCanvas({
     ['作品设定候选', `${briefWorkspace.candidateHistory.length} 个版本`],
     ['故事核心候选', `${storyWorkspace.candidateHistory.length} 个版本`],
     ['人物与世界候选', `${worldWorkspace.candidateHistory.length} 个版本`],
+    ['故事线候选', `${storylineWorkspace.candidateHistory.length} 个版本`],
+    ['剧情结构候选', `${plotWorkspace.candidateHistory.length} 个版本`],
     [
       '工作流确认记录',
       `${workflow?.stages.filter(({ completion }) => completion !== null).length ?? 0} 条`,
@@ -410,10 +424,7 @@ function readinessText(readiness: StoryDevelopmentWorkflow['stages'][number]['re
 function reviewItem(
   label: string,
   section: StoryWorkspaceSection,
-  workspace: Pick<
-    CreativeBriefAgentWorkspace | StoryAgentWorkspace | StoryStageAgentWorkspace,
-    'decisions' | 'latestCandidate' | 'reviewReadiness'
-  >,
+  workspace: StoryReviewWorkspace,
 ): {
   readonly detail: string;
   readonly label: string;

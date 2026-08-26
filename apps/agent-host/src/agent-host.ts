@@ -105,14 +105,15 @@ async function handleMessage(targetPort: UtilityParentPort, message: unknown): P
       }),
     );
   } catch (error) {
+    const failureCode = getPiAgentFailureCode(error);
     logger.error('agent-host.run-failed', {
-      failureCode: getPiAgentFailureCode(error),
+      failureCode,
       runId: request.data.payload.runId,
     });
     targetPort.postMessage(
       agentRuntimeResponseSchema.parse({
         error: {
-          code: 'AGENT_EXECUTION_FAILED',
+          code: failureCode,
           message: 'Agent Provider execution failed.',
         },
         ok: false,

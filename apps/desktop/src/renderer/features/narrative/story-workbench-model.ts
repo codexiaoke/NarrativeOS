@@ -8,6 +8,7 @@ import type {
   StoryDevelopmentWorkflow,
   StoryEntityVersion,
   StoryEventVersion,
+  StoryPlotStageAgentWorkspace,
   StoryStageAgentWorkspace,
   StoryWorkflowStageId,
 } from '@narrativeos/contracts';
@@ -30,10 +31,17 @@ interface StoryCandidateReviewWorkspace {
   readonly reviewReadiness?: StoryCandidateReviewReadiness;
 }
 
-type StoryReviewWorkspace = Pick<
-  CreativeBriefAgentWorkspace | StoryAgentWorkspace | StoryStageAgentWorkspace,
-  'decisions' | 'latestCandidate' | 'reviewReadiness'
->;
+export interface StoryReviewWorkspace {
+  readonly decisions: readonly CreativeDecision[];
+  readonly latestCandidate: {
+    readonly content: {
+      readonly decisionProposals?: readonly { readonly question: string }[] | undefined;
+      readonly openQuestions?: readonly string[] | undefined;
+    };
+    readonly status: 'adopted' | 'pending' | 'rejected';
+  } | null;
+  readonly reviewReadiness?: StoryCandidateReviewReadiness;
+}
 
 export function actionableStoryDecisionCount(workspace: StoryReviewWorkspace): number {
   return actionableStoryDecisions(workspace).length;
@@ -88,6 +96,7 @@ export function calculateStoryWorkbenchCounts({
   entities,
   events,
   plotPlan,
+  plotWorkspace,
   storyWorkspace,
   storylineWorkspace,
   workflow,
@@ -98,12 +107,19 @@ export function calculateStoryWorkbenchCounts({
   readonly entities: readonly StoryEntityVersion[];
   readonly events: readonly StoryEventVersion[];
   readonly plotPlan: PlotPlanSnapshot | null;
+  readonly plotWorkspace: StoryPlotStageAgentWorkspace;
   readonly storyWorkspace: StoryAgentWorkspace;
   readonly storylineWorkspace: StoryStageAgentWorkspace;
   readonly workflow: StoryDevelopmentWorkflow | null;
   readonly worldWorkspace: StoryStageAgentWorkspace;
 }): StoryWorkbenchCounts {
-  const pending = [briefWorkspace, storyWorkspace, worldWorkspace, storylineWorkspace].reduce(
+  const pending = [
+    briefWorkspace,
+    storyWorkspace,
+    worldWorkspace,
+    storylineWorkspace,
+    plotWorkspace,
+  ].reduce(
     (total, workspace) =>
       total +
       (hasActionableStoryCandidate(workspace) ? 1 : 0) +

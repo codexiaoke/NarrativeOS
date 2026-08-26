@@ -16,6 +16,7 @@ import {
   storyAgentProviderSchema,
   storyAgentRunStatusSchema,
 } from './story-agent';
+import { creativeDecisionProposalSchema, creativeDecisionSchema } from './creative-decision';
 
 export const NARRATIVE_START_STORY_PLOT_STAGE_AGENT_RUN_OPERATION =
   'narrative.startStoryPlotStageAgentRun' as const;
@@ -42,6 +43,8 @@ export const NARRATIVE_REJECT_STORY_PLOT_STAGE_AGENT_CANDIDATE_CHANNEL =
 export const executableStoryPlotStageIdSchema = z.enum(['plot_structure', 'scene_planning']);
 export const storyPlotStageProposalSchema = z
   .object({
+    decisionProposals: z.array(creativeDecisionProposalSchema).max(6).optional(),
+    openQuestions: z.array(z.string().trim().min(1).max(500)).max(8).default([]),
     plan: plotPlanDraftSchema,
     rationale: z.string().trim().min(1).max(2_000),
     stageId: executableStoryPlotStageIdSchema,
@@ -76,10 +79,30 @@ export const storyPlotStageAgentCandidateSchema = z
     status: storyAgentCandidateStatusSchema,
   })
   .strict();
+export const storyPlotStageAgentMessageSchema = z
+  .object({
+    candidateId: z.uuid().nullable(),
+    content: z.string().trim().min(1).max(8_000),
+    createdAt: z.iso.datetime(),
+    messageId: z.uuid(),
+    role: z.enum(['user', 'assistant']),
+    runId: z.uuid(),
+  })
+  .strict();
+export const storyPlotStageAgentCandidateHistoryEntrySchema = z
+  .object({
+    candidate: storyPlotStageAgentCandidateSchema,
+    instruction: z.string().trim().min(1).max(4_000).nullable(),
+    revision: z.number().int().min(1),
+  })
+  .strict();
 export const storyPlotStageAgentWorkspaceSchema = z
   .object({
     activeRun: storyPlotStageAgentRunSchema.nullable(),
+    candidateHistory: z.array(storyPlotStageAgentCandidateHistoryEntrySchema).max(50).default([]),
+    decisions: z.array(creativeDecisionSchema).max(100).default([]),
     latestCandidate: storyPlotStageAgentCandidateSchema.nullable(),
+    messages: z.array(storyPlotStageAgentMessageSchema).max(100).default([]),
     reviewReadiness: storyCandidateReviewReadinessSchema.default({ state: 'none' }),
     stageId: executableStoryPlotStageIdSchema,
   })
@@ -185,6 +208,10 @@ export const narrativeRejectStoryPlotStageAgentCandidateResponseSchema = respons
 
 export type ExecutableStoryPlotStageId = z.infer<typeof executableStoryPlotStageIdSchema>;
 export type StoryPlotStageProposal = z.infer<typeof storyPlotStageProposalSchema>;
+export type StoryPlotStageAgentCandidateHistoryEntry = z.infer<
+  typeof storyPlotStageAgentCandidateHistoryEntrySchema
+>;
+export type StoryPlotStageAgentMessage = z.infer<typeof storyPlotStageAgentMessageSchema>;
 export type StoryPlotStageAgentWorkspace = z.infer<typeof storyPlotStageAgentWorkspaceSchema>;
 export type StoryPlotStageAgentAdoptionResult = z.infer<
   typeof storyPlotStageAgentAdoptionResultSchema

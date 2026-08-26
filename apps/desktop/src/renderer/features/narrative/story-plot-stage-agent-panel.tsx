@@ -1,113 +1,73 @@
-import { Bot, Check, LoaderCircle, Square, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { LoaderCircle, Send, Square } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 
 import type {
   ExecutableStoryPlotStageId,
   StoryPlotStageAgentWorkspace,
 } from '@narrativeos/contracts';
-import { hasActionableStoryCandidate, staleStoryCandidateMessage } from './story-workbench-model';
 
-import {
-  globalTextModelFailureMessage,
-  resolveGlobalTextModel,
-  useGlobalTextModel,
-} from './global-text-model';
+import { plotStageRunFailureMessage } from './story-plot-stage-agent-presentation';
 
 interface StoryPlotStageAgentPanelProps {
-  readonly cloudAllowed: boolean;
-  readonly onAdopted: () => Promise<void>;
+  readonly disabledReason: string | null;
+  readonly error: string | null;
+  readonly onSendInstruction: (instruction: string) => Promise<boolean>;
+  readonly onWorkspaceChange: (workspace: StoryPlotStageAgentWorkspace) => void;
   readonly projectId: string;
+  readonly sendBusy: boolean;
   readonly stageId: ExecutableStoryPlotStageId;
+  readonly workspace: StoryPlotStageAgentWorkspace;
 }
 
-const stageCopy = {
-  plot_structure: {
-    instruction:
-      '基于已确认的故事线，设计完整的主线、戏剧义务、人物弧与高潮契约，并提供可追溯的完整剧情计划。',
-    label: 'Plot Architect',
-    submit: '生成剧情结构候选',
-  },
-  scene_planning: {
-    instruction:
-      '在不改变已确认剧情结构语义的前提下，细化场景契约和节拍，确保因果、信息披露与状态变化连续。',
-    label: 'Scene Planner',
-    submit: '生成场景规划候选',
-  },
-} as const;
-
 export function StoryPlotStageAgentPanel({
-  cloudAllowed,
-  onAdopted,
+  disabledReason,
+  error: sendError,
+  onSendInstruction,
+  onWorkspaceChange,
   projectId,
+  sendBusy,
   stageId,
+  workspace,
 }: StoryPlotStageAgentPanelProps) {
-  const [workspace, setWorkspace] = useState<StoryPlotStageAgentWorkspace>({
-    activeRun: null,
-    latestCandidate: null,
-    reviewReadiness: { state: 'none' },
-    stageId,
-  });
-  const { configuration, loadError } = useGlobalTextModel();
-  const [instruction, setInstruction] = useState<string>(stageCopy[stageId].instruction);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const requestSequence = useRef(0);
-
-  const refresh = useCallback(async () => {
-    const sequence = ++requestSequence.current;
-    const next = await window.narrativeOS.narrative.getStoryPlotStageAgentWorkspace(
-      projectId,
-      stageId,
-    );
-    if (sequence === requestSequence.current) setWorkspace(next);
-    return next;
-  }, [projectId, stageId]);
+  const [draft, setDraft] = useState('');
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const messageEndRef = useRef<HTMLDivElement>(null);
+  const running = ['prepared', 'running'].includes(workspace.activeRun?.status ?? '');
 
   useEffect(() => {
-    void refresh().catch(() => setError('无法读取当前阶段 Agent 状态。'));
-  }, [refresh]);
-
-  useEffect(() => {
-    if (!['prepared', 'running'].includes(workspace.activeRun?.status ?? '')) return;
+    if (!running) return;
     const timer = window.setInterval(() => {
-      void refresh().catch(() => setError('阶段 Agent 状态刷新失败。'));
+      void window.narrativeOS.narrative
+        .getStoryPlotStageAgentWorkspace(projectId, stageId)
+        .then(onWorkspaceChange)
+        .catch(() => setLocalError('AI 状态刷新失败，请稍后重试。'));
     }, 1_000);
     return () => window.clearInterval(timer);
-  }, [refresh, workspace.activeRun?.status]);
+  }, [onWorkspaceChange, projectId, running, stageId]);
 
-  async function start(event: FormEvent): Promise<void> {
+  useEffect(() => {
+    if (typeof messageEndRef.current?.scrollIntoView === 'function') {
+      messageEndRef.current.scrollIntoView({ block: 'end' });
+    }
+  }, [workspace.messages, workspace.activeRun?.status, localError, sendError]);
+
+  async function send(event: FormEvent): Promise<void> {
     event.preventDefault();
-    const resolution = resolveGlobalTextModel(configuration, cloudAllowed);
-    if (!resolution.ok) {
-      setError(resolution.message);
-      return;
-    }
-    ++requestSequence.current;
-    setBusy(true);
-    setError(null);
-    try {
-      setWorkspace(
-        await window.narrativeOS.narrative.startStoryPlotStageAgentRun({
-          idempotencyKey: crypto.randomUUID(),
-          instruction,
-          projectId,
-          provider: resolution.provider,
-          stageId,
-        }),
-      );
-    } catch {
-      setError(globalTextModelFailureMessage(configuration?.settings));
-    } finally {
-      setBusy(false);
-    }
+    if (disabledReason !== null) return;
+    const instruction = draft.trim();
+    if (instruction.length === 0) return;
+    setLocalError(null);
+    if (await onSendInstruction(instruction)) setDraft('');
   }
 
   async function cancel(): Promise<void> {
     const runId = workspace.activeRun?.runId;
     if (runId === undefined) return;
-    setBusy(true);
+    setCancelBusy(true);
+    setLocalError(null);
     try {
-      setWorkspace(
+      onWorkspaceChange(
         await window.narrativeOS.narrative.cancelStoryPlotStageAgentRun({
           projectId,
           runId,
@@ -115,163 +75,102 @@ export function StoryPlotStageAgentPanel({
         }),
       );
     } catch {
-      setError('取消运行失败，状态可能已经变化。');
+      setLocalError('停止失败，当前回复可能已经完成。');
     } finally {
-      setBusy(false);
+      setCancelBusy(false);
     }
   }
 
-  async function review(action: 'adopt' | 'reject'): Promise<void> {
-    const candidate = workspace.latestCandidate;
-    if (candidate === null) return;
-    setBusy(true);
-    setError(null);
-    try {
-      if (action === 'adopt') {
-        const result = await window.narrativeOS.narrative.adoptStoryPlotStageAgentCandidate({
-          candidateId: candidate.candidateId,
-          idempotencyKey: crypto.randomUUID(),
-          projectId,
-          stageId,
-        });
-        setWorkspace(result.workspace);
-        await onAdopted();
-      } else {
-        setWorkspace(
-          await window.narrativeOS.narrative.rejectStoryPlotStageAgentCandidate({
-            candidateId: candidate.candidateId,
-            idempotencyKey: crypto.randomUUID(),
-            projectId,
-            stageId,
-          }),
-        );
-      }
-    } catch {
-      setError(
-        action === 'adopt'
-          ? '采用失败：上游基线可能已变化，或场景候选改动了已锁定的剧情结构。'
-          : '拒绝候选失败。',
-      );
-    } finally {
-      setBusy(false);
-    }
+  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    event.currentTarget.form?.requestSubmit();
   }
 
-  const running = ['prepared', 'running'].includes(workspace.activeRun?.status ?? '');
-  const candidate = workspace.latestCandidate;
-  const copy = stageCopy[stageId];
   return (
-    <div className="story-agent-panel story-stage-agent-panel">
-      <header>
-        <span className="story-assistant-state__icon">
-          <Bot aria-hidden="true" size={18} />
-        </span>
-        <div>
-          <strong>{copy.label}</strong>
-          <small>完整计划候选 · 指纹校验 · 用户采用</small>
-        </div>
-      </header>
-
-      {candidate !== null && hasActionableStoryCandidate(workspace) ? (
-        <section className="story-agent-candidate">
-          <small>待评审候选</small>
-          <h3>{candidate.content.summary}</h3>
-          <p>{candidate.content.rationale}</p>
-          <PlotCandidateMetrics workspace={workspace} />
-          <div className="story-agent-panel__actions">
-            <button disabled={busy} onClick={() => void review('adopt')} type="button">
-              <Check size={14} />
-              采用并发布计划
-            </button>
-            <button disabled={busy} onClick={() => void review('reject')} type="button">
-              <X size={14} />
-              拒绝
-            </button>
-          </div>
-          <small>采用不会自动完成阶段；你仍需检查门禁并手动确认。</small>
-        </section>
-      ) : (
-        <>
-          {staleStoryCandidateMessage(workspace.reviewReadiness) === null ? null : (
-            <p className="story-agent-panel__error">
-              {staleStoryCandidateMessage(workspace.reviewReadiness)}
+    <div className="creative-brief-chat plot-stage-agent-chat">
+      <div aria-live="polite" className="creative-brief-chat__messages">
+        {workspace.messages.length === 0 && disabledReason === null ? (
+          <article className="creative-brief-chat__message is-assistant">
+            <p>
+              {stageId === 'plot_structure'
+                ? '告诉我你希望故事怎样推进。我会读取正式故事线、人物世界、本体和现有剧情版本，给出完整剧情结构候选；需要你决定的方向会出现在中间画布。'
+                : '告诉我希望怎样调整场景与节拍。我会保持已锁定剧情结构，只生成新的完整场景规划候选。'}
             </p>
-          )}
-          <form onSubmit={(event) => void start(event)}>
-            <label>
-              <span>当前步骤希望 Agent 完成什么</span>
-              <textarea
-                disabled={running || busy}
-                onChange={(event) => setInstruction(event.target.value)}
-                required
-                rows={5}
-                value={instruction}
-              />
-            </label>
-            {running ? (
-              <button
-                className="story-agent-panel__cancel"
-                disabled={busy}
-                onClick={() => void cancel()}
-                type="button"
-              >
-                <Square size={12} />
-                停止运行
-              </button>
+          </article>
+        ) : null}
+        {disabledReason === null ? null : (
+          <article className="creative-brief-chat__message is-assistant">
+            <p>{disabledReason}</p>
+          </article>
+        )}
+        {workspace.messages.map((message) => (
+          <article
+            className={`creative-brief-chat__message is-${message.role}`}
+            key={message.messageId}
+          >
+            <p>{message.content}</p>
+          </article>
+        ))}
+        {running ? (
+          <div className="creative-brief-chat__thinking" role="status">
+            <span />
+            <span />
+            <span />
+          </div>
+        ) : null}
+        {workspace.activeRun?.status === 'cancelled' ? (
+          <p className="creative-brief-chat__notice">已停止本次回复。</p>
+        ) : null}
+        {workspace.activeRun?.status === 'failed' ||
+        workspace.activeRun?.status === 'interrupted' ? (
+          <p className="creative-brief-chat__notice">
+            {plotStageRunFailureMessage(workspace.activeRun.errorCode)}
+          </p>
+        ) : null}
+        {disabledReason !== null || (localError === null && sendError === null) ? null : (
+          <p className="creative-brief-chat__error">{localError ?? sendError}</p>
+        )}
+        <div ref={messageEndRef} />
+      </div>
+      <form className="creative-brief-chat__composer" onSubmit={(event) => void send(event)}>
+        <textarea
+          aria-label={
+            stageId === 'plot_structure' ? '给剧情结构 AI 发送消息' : '给场景规划 AI 发送消息'
+          }
+          disabled={sendBusy || cancelBusy || disabledReason !== null}
+          maxLength={4_000}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder={disabledReason === null ? '描述要生成或调整的剧情方向…' : '当前为只读'}
+          rows={1}
+          value={draft}
+        />
+        {running ? (
+          <button
+            aria-label="停止生成"
+            disabled={sendBusy || cancelBusy}
+            onClick={() => void cancel()}
+            type="button"
+          >
+            <Square aria-hidden="true" size={14} />
+          </button>
+        ) : (
+          <button
+            aria-label="发送消息"
+            disabled={
+              sendBusy || cancelBusy || disabledReason !== null || draft.trim().length === 0
+            }
+            type="submit"
+          >
+            {sendBusy ? (
+              <LoaderCircle className="story-agent-panel__spinner" size={15} />
             ) : (
-              <button disabled={busy || configuration === null} type="submit">
-                {busy ? (
-                  <LoaderCircle className="story-agent-panel__spinner" size={14} />
-                ) : (
-                  <Bot size={14} />
-                )}
-                {copy.submit}
-              </button>
+              <Send aria-hidden="true" size={15} />
             )}
-          </form>
-        </>
-      )}
-      {loadError === null ? null : <p className="story-agent-panel__error">{loadError}</p>}
-      {workspace.activeRun === null ? null : (
-        <p className="story-agent-panel__status">
-          Run · {statusLabel(workspace.activeRun.status)} · {workspace.activeRun.modelId}
-        </p>
-      )}
-      {error === null ? null : <p className="story-agent-panel__error">{error}</p>}
+          </button>
+        )}
+      </form>
     </div>
   );
-}
-
-function PlotCandidateMetrics({ workspace }: { readonly workspace: StoryPlotStageAgentWorkspace }) {
-  const plan = workspace.latestCandidate?.content.plan;
-  if (plan === undefined) return null;
-  const metrics = [
-    ['故事线', plan.plotThreads.length],
-    ['戏剧义务', plan.dramaticObligations.length],
-    ['人物弧', plan.arcContracts.length],
-    ['场景', plan.sceneContracts.length],
-    ['节拍', plan.beatContracts.length],
-  ] as const;
-  return (
-    <ul className="story-stage-agent-candidate-list">
-      {metrics.map(([label, value]) => (
-        <li key={label}>
-          <strong>{label}</strong>
-          <small>{value} 项</small>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function statusLabel(status: NonNullable<StoryPlotStageAgentWorkspace['activeRun']>['status']) {
-  const labels = {
-    cancelled: '已取消',
-    failed: '运行失败',
-    interrupted: '上次运行已中断',
-    prepared: '正在准备',
-    reviewable: '等待评审',
-    running: '正在生成',
-  } as const;
-  return labels[status];
 }

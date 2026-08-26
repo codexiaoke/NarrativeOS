@@ -17,7 +17,7 @@ import {
   agentRuntimeExecuteRequestSchema,
 } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
-import { z } from 'zod';
+import type { z } from 'zod';
 
 import type { AgentRuntimePort } from '../../../platform/agent-runtime/agent-runtime-port';
 import type { NarrativePlotService } from '../application/narrative-plot-service';
@@ -28,6 +28,9 @@ import { NarrativeError } from '../domain/narrative';
 import { storyCandidateReviewReadiness } from '../application/story-candidate-review-readiness';
 import { plotPlanStageFingerprints } from '../domain/plot-plan-stage-fingerprint';
 import type { StoryWorkflowService } from '../workflow/story-workflow-service';
+import { compilePlotStageContext } from './plot-stage-context-compiler';
+import { createPlotStageOutputParameters } from './plot-stage-output-parameters';
+import { projectPlotStageDecisions } from './plot-stage-workspace-projection';
 import {
   SqlitePlotStageAgentRepository,
   type PlotStageAdoptionRecord,
@@ -35,7 +38,7 @@ import {
 } from './sqlite-plot-stage-agent-repository';
 
 const TOOL_POLICY_VERSION = 'nos.tool-policy.story-plot-stage:v1';
-const OUTPUT_CONTRACT_VERSION = 'nos.output.story-plot-stage:v1';
+const OUTPUT_CONTRACT_VERSION = 'nos.output.story-plot-stage:v2';
 const presets = {
   plot_structure: {
     agent: 'nos.agent.plot-architect:v1',
@@ -84,7 +87,7 @@ export class StoryPlotStageAgentService {
         throw new NarrativeError('DEPENDENCY_ERROR', 'Project does not allow cloud Providers.');
     }
     const baseline = overview.currentStoryBaseline;
-    const [ontology, plot, world] = await Promise.all([
+    const [ontology, plot, world, currentWorkspace] = await Promise.all([
       this.options.narrative.getOntology(input.projectId),
       this.options.plots.get({ plotPlanVersionId: null, projectId: input.projectId }),
       this.options.worldState.getWorldState({
@@ -97,6 +100,7 @@ export class StoryPlotStageAgentService {
         storyBaselineId: baseline.storyBaselineId,
         worldOrdinal: 2_147_483_647,
       }),
+      this.getWorkspace(input.projectId, input.stageId),
     ]);
     if (input.stageId === 'scene_planning' && plot.currentVersion === null)
       throw new NarrativeError('DEPENDENCY_ERROR', 'Scene planning requires a current Plot Plan.');
@@ -113,9 +117,15 @@ export class StoryPlotStageAgentService {
       repository.replayStart(input.stageId, input.idempotencyKey, intentHash),
     );
     if (replay !== undefined) return replay;
-    const context = JSON.stringify({ ontology, overview, plot, world });
-    const systemPrompt = systemPromptFor(input.stageId);
-    const userPrompt = `${input.instruction}\n\n锁定上下文：\n${context}`;
+    const compilation = compilePlotStageContext({
+      instruction: input.instruction,
+      ontology,
+      overview,
+      plot,
+      stageId: input.stageId,
+      workspace: currentWorkspace,
+      world,
+    });
     const preset = presets[input.stageId];
     const runId = randomUUID();
     await this.#repo(input.projectId, (repository) =>
@@ -123,26 +133,28 @@ export class StoryPlotStageAgentService {
         agentPresetVersionId: preset.agent,
         basePlotPlanVersionId: plot.currentVersion?.plotPlanVersionId ?? null,
         baseStoryBaselineId: baseline.storyBaselineId,
-        contextHash: hash(context),
-        contextJson: context,
+        contextHash: compilation.contextHash,
+        contextJson: compilation.contextJson,
         contextSnapshotId: randomUUID(),
         credentialRef:
           input.provider.providerId === 'deepseek' ? input.provider.credentialRef : null,
         createdAt: new Date().toISOString(),
         dataOutboundApproved: input.provider.providerId === 'deepseek',
         idempotencyKey: input.idempotencyKey,
+        instruction: input.instruction,
         intentHash,
         modelId: input.provider.modelId,
         outputContractVersionId: OUTPUT_CONTRACT_VERSION,
-        promptHash: hash(`${systemPrompt}\n${userPrompt}`),
+        promptHash: hash(`${compilation.systemPrompt}\n${compilation.userPrompt}`),
         promptTemplateVersionId: preset.prompt,
         providerBaseUrl: input.provider.baseUrl,
         providerId: input.provider.providerId,
         runId,
         stageId: input.stageId,
-        systemPrompt,
+        systemPrompt: compilation.systemPrompt,
         toolPolicyVersionId: TOOL_POLICY_VERSION,
-        userPrompt,
+        userPrompt: compilation.userPrompt,
+        userMessageId: randomUUID(),
       }),
     );
     const task = this.#execute(input.projectId, runId).finally(() => this.#tasks.delete(runId));
@@ -155,7 +167,10 @@ export class StoryPlotStageAgentService {
     stageId: ExecutableStoryPlotStageId,
   ): Promise<StoryPlotStageAgentWorkspace> {
     await this.#reconcile(projectId);
-    const workspace = await this.#repo(projectId, (repository) => repository.getWorkspace(stageId));
+    const { history, workspace } = await this.#repo(projectId, (repository) => ({
+      history: repository.getCandidateHistory(stageId),
+      workspace: repository.getWorkspace(stageId),
+    }));
     let reviewReadiness = storyCandidateReviewReadiness(workspace.latestCandidate?.status ?? null);
     const latestCandidate = workspace.latestCandidate;
     if (latestCandidate?.status === 'pending') {
@@ -177,7 +192,12 @@ export class StoryPlotStageAgentService {
             : null,
       );
     }
-    return { ...workspace, reviewReadiness };
+    return {
+      ...workspace,
+      candidateHistory: [...history],
+      decisions: [...projectPlotStageDecisions(history)],
+      reviewReadiness,
+    };
   }
 
   public async cancel(
@@ -318,7 +338,7 @@ export class StoryPlotStageAgentService {
               description: 'Submit one complete reviewable PlotPlan proposal.',
               label: '提交剧情计划候选',
               name: 'submit_story_plot_stage_proposal',
-              parameters: z.toJSONSchema(storyPlotStageProposalSchema),
+              parameters: createPlotStageOutputParameters(execution.stageId),
             },
             runId,
             systemPrompt: execution.systemPrompt,
@@ -335,6 +355,8 @@ export class StoryPlotStageAgentService {
       plotPlanDraftSchema.parse(content.plan);
       await this.#repo(projectId, (repository) =>
         repository.completeRun({
+          assistantMessage: assistantMessageFor(content),
+          assistantMessageId: randomUUID(),
           auditId: randomUUID(),
           candidateId: randomUUID(),
           completedAt: new Date().toISOString(),
@@ -400,14 +422,16 @@ export class StoryPlotStageAgentService {
   }
 }
 
-function systemPromptFor(stageId: ExecutableStoryPlotStageId): string {
-  const rule =
-    stageId === 'plot_structure'
-      ? '建立主题、唯一主线、义务、人物弧与高潮；为完整契约提供可继续细化的 Scene/Beat 骨架。'
-      : '只细化 SceneContract 与 BeatContract；必须原样保留主题、PlotThread、Obligation、Arc 与 Climax 的语义字段。';
-  return `你是 NarrativeOS 的${stageId === 'plot_structure' ? '剧情结构' : '场景规划'} Agent。${rule}
-只能使用锁定 Target Canon、Ontology、Story Graph 和现有 PlotPlan；不得发明不存在的 UUID。
-必须调用 submit_story_plot_stage_proposal 提交完整 PlotPlanDraft。输出只是候选，不得声称已采用、已完成阶段或已写入 Story Bible。`;
+function assistantMessageFor(content: z.infer<typeof storyPlotStageProposalSchema>): string {
+  const decisionNote =
+    (content.decisionProposals?.length ?? 0) === 0
+      ? ''
+      : `\n\n我同时列出了 ${content.decisionProposals?.length ?? 0} 个会改变剧情方向的决策，请在中间画布选择。`;
+  const questionNote =
+    content.openQuestions.length === 0
+      ? ''
+      : `\n\n还有 ${content.openQuestions.length} 个信息缺口需要后续确认。`;
+  return `${content.summary}\n\n${content.rationale}${decisionNote}${questionNote}`;
 }
 
 function hash(value: string): string {

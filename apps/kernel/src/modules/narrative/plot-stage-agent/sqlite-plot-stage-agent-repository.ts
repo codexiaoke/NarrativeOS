@@ -1,9 +1,11 @@
 import path from 'node:path';
 
 import {
+  storyPlotStageAgentCandidateSchema,
   storyPlotStageAgentWorkspaceSchema,
   storyPlotStageProposalSchema,
   type ExecutableStoryPlotStageId,
+  type StoryPlotStageAgentCandidateHistoryEntry,
   type StoryPlotStageAgentWorkspace,
   type StoryPlotStageProposal,
 } from '@narrativeos/contracts';
@@ -23,6 +25,7 @@ export interface PlotStagePreparedRun {
   readonly createdAt: string;
   readonly dataOutboundApproved: boolean;
   readonly idempotencyKey: string;
+  readonly instruction: string;
   readonly intentHash: string;
   readonly modelId: string;
   readonly outputContractVersionId: string;
@@ -35,6 +38,7 @@ export interface PlotStagePreparedRun {
   readonly systemPrompt: string;
   readonly toolPolicyVersionId: string;
   readonly userPrompt: string;
+  readonly userMessageId: string;
 }
 
 export interface PlotStageExecutionRecord {
@@ -64,6 +68,24 @@ export interface PlotStageAdoptionRecord {
   readonly status: 'completed' | 'running';
 }
 
+interface PlotStageCandidateRow {
+  readonly candidateId: string;
+  readonly contentJson: string;
+  readonly createdAt: string;
+  readonly runId: string;
+  readonly stageId: ExecutableStoryPlotStageId;
+  readonly status: PlotStageCandidateRecord['status'];
+}
+
+interface PlotStageMessageRow {
+  readonly candidateId: string | null;
+  readonly content: string;
+  readonly createdAt: string;
+  readonly messageId: string;
+  readonly role: 'assistant' | 'user';
+  readonly runId: string;
+}
+
 export class SqlitePlotStageAgentRepository {
   private constructor(
     private readonly database: Database.Database,
@@ -77,7 +99,7 @@ export class SqlitePlotStageAgentRepository {
     database.pragma('busy_timeout = 5000');
     const ready = database
       .prepare('SELECT 1 FROM schema_migrations WHERE migration_id = ?')
-      .get('0028_project_plot_scene_stage_agents');
+      .get('0037_project_plot_stage_conversation');
     if (ready === undefined) {
       database.close();
       throw new NarrativeError('DEPENDENCY_ERROR', 'Plot Stage Agent storage is unavailable.');
@@ -123,18 +145,20 @@ export class SqlitePlotStageAgentRepository {
         FROM narrative_plot_stage_agent_candidates
         WHERE project_id = ? AND stage_id = ? ORDER BY created_at DESC, candidate_id DESC LIMIT 1`,
       )
-      .get(this.projectId, stageId) as
-      | {
-          readonly candidateId: string;
-          readonly contentJson: string;
-          readonly createdAt: string;
-          readonly runId: string;
-          readonly stageId: ExecutableStoryPlotStageId;
-          readonly status: string;
-        }
-      | undefined;
+      .get(this.projectId, stageId) as PlotStageCandidateRow | undefined;
+    const messages = this.database
+      .prepare(
+        `SELECT message_id AS messageId, run_id AS runId, role, content,
+        candidate_id AS candidateId, created_at AS createdAt
+        FROM narrative_plot_stage_agent_messages
+        WHERE project_id = ? AND stage_id = ?
+        ORDER BY created_at ASC, message_id ASC LIMIT 100`,
+      )
+      .all(this.projectId, stageId) as PlotStageMessageRow[];
     return storyPlotStageAgentWorkspaceSchema.parse({
       activeRun: run ?? null,
+      candidateHistory: [],
+      decisions: [],
       latestCandidate:
         candidate === undefined
           ? null
@@ -146,8 +170,47 @@ export class SqlitePlotStageAgentRepository {
               stageId: candidate.stageId,
               status: candidate.status,
             },
+      messages,
       stageId,
     });
+  }
+
+  public getCandidateHistory(
+    stageId: ExecutableStoryPlotStageId,
+  ): readonly StoryPlotStageAgentCandidateHistoryEntry[] {
+    const rows = this.database
+      .prepare(
+        `WITH candidate_history AS (
+          SELECT candidate.candidate_id AS candidateId, candidate.run_id AS runId,
+            candidate.stage_id AS stageId, candidate.content_json AS contentJson,
+            candidate.status, candidate.created_at AS createdAt,
+            message.content AS instruction,
+            ROW_NUMBER() OVER (
+              ORDER BY candidate.created_at ASC, candidate.candidate_id ASC
+            ) AS revision
+          FROM narrative_plot_stage_agent_candidates candidate
+          LEFT JOIN narrative_plot_stage_agent_messages message
+            ON message.run_id = candidate.run_id AND message.role = 'user'
+          WHERE candidate.project_id = ? AND candidate.stage_id = ?
+        )
+        SELECT * FROM candidate_history ORDER BY revision DESC LIMIT 50`,
+      )
+      .all(this.projectId, stageId) as readonly (PlotStageCandidateRow & {
+      readonly instruction: string | null;
+      readonly revision: number;
+    })[];
+    return rows.map((row) => ({
+      candidate: storyPlotStageAgentCandidateSchema.parse({
+        candidateId: row.candidateId,
+        content: JSON.parse(row.contentJson) as unknown,
+        createdAt: row.createdAt,
+        runId: row.runId,
+        stageId: row.stageId,
+        status: row.status,
+      }),
+      instruction: row.instruction,
+      revision: row.revision,
+    }));
   }
 
   public replayStart(
@@ -168,9 +231,10 @@ export class SqlitePlotStageAgentRepository {
   }
 
   public prepareRun(input: PlotStagePreparedRun): void {
-    this.database
-      .prepare(
-        `INSERT INTO narrative_plot_stage_agent_runs (
+    this.database.transaction(() => {
+      this.database
+        .prepare(
+          `INSERT INTO narrative_plot_stage_agent_runs (
         run_id, project_id, stage_id, base_story_baseline_id, base_plot_plan_version_id,
         context_snapshot_id, context_json, context_hash, agent_preset_version_id,
         prompt_template_version_id, tool_policy_version_id, output_contract_version_id,
@@ -178,32 +242,47 @@ export class SqlitePlotStageAgentRepository {
         model_id, credential_ref, data_outbound_approved, idempotency_key, intent_hash,
         status, attempt_count, created_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'prepared', 0, ?)`,
-      )
-      .run(
-        input.runId,
-        this.projectId,
-        input.stageId,
-        input.baseStoryBaselineId,
-        input.basePlotPlanVersionId,
-        input.contextSnapshotId,
-        input.contextJson,
-        input.contextHash,
-        input.agentPresetVersionId,
-        input.promptTemplateVersionId,
-        input.toolPolicyVersionId,
-        input.outputContractVersionId,
-        input.systemPrompt,
-        input.userPrompt,
-        input.promptHash,
-        input.providerId,
-        input.providerBaseUrl,
-        input.modelId,
-        input.credentialRef,
-        input.dataOutboundApproved ? 1 : 0,
-        input.idempotencyKey,
-        input.intentHash,
-        input.createdAt,
-      );
+        )
+        .run(
+          input.runId,
+          this.projectId,
+          input.stageId,
+          input.baseStoryBaselineId,
+          input.basePlotPlanVersionId,
+          input.contextSnapshotId,
+          input.contextJson,
+          input.contextHash,
+          input.agentPresetVersionId,
+          input.promptTemplateVersionId,
+          input.toolPolicyVersionId,
+          input.outputContractVersionId,
+          input.systemPrompt,
+          input.userPrompt,
+          input.promptHash,
+          input.providerId,
+          input.providerBaseUrl,
+          input.modelId,
+          input.credentialRef,
+          input.dataOutboundApproved ? 1 : 0,
+          input.idempotencyKey,
+          input.intentHash,
+          input.createdAt,
+        );
+      this.database
+        .prepare(
+          `INSERT INTO narrative_plot_stage_agent_messages (
+          message_id, project_id, stage_id, run_id, role, content, candidate_id, created_at
+        ) VALUES (?, ?, ?, ?, 'user', ?, NULL, ?)`,
+        )
+        .run(
+          input.userMessageId,
+          this.projectId,
+          input.stageId,
+          input.runId,
+          input.instruction,
+          input.createdAt,
+        );
+    })();
   }
 
   public startExecution(runId: string): PlotStageExecutionRecord {
@@ -226,6 +305,8 @@ export class SqlitePlotStageAgentRepository {
   }
 
   public completeRun(input: {
+    readonly assistantMessage: string;
+    readonly assistantMessageId: string;
     readonly auditId: string;
     readonly candidateId: string;
     readonly completedAt: string;
@@ -254,6 +335,21 @@ export class SqlitePlotStageAgentRepository {
           this.projectId,
           row.stageId,
           JSON.stringify(input.content),
+          input.completedAt,
+        );
+      this.database
+        .prepare(
+          `INSERT INTO narrative_plot_stage_agent_messages (
+          message_id, project_id, stage_id, run_id, role, content, candidate_id, created_at
+        ) VALUES (?, ?, ?, ?, 'assistant', ?, ?, ?)`,
+        )
+        .run(
+          input.assistantMessageId,
+          this.projectId,
+          row.stageId,
+          input.runId,
+          input.assistantMessage,
+          input.candidateId,
           input.completedAt,
         );
       this.database

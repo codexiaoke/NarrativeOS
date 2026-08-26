@@ -85,11 +85,7 @@ export class PiAgentRunner {
             type: 'function',
           },
         };
-        return streamSimple(
-          selectedModel as Model<'openai-completions'>,
-          context,
-          providerOptions,
-        );
+        return streamSimple(selectedModel as Model<'openai-completions'>, context, providerOptions);
       },
       toolExecution: 'sequential',
     });
@@ -129,7 +125,10 @@ function classifyMissingOutput(messages: readonly unknown[]): PiAgentRunError {
     .reverse()
     .find(
       (message): message is AssistantMessage =>
-        typeof message === 'object' && message !== null && 'role' in message && message.role === 'assistant',
+        typeof message === 'object' &&
+        message !== null &&
+        'role' in message &&
+        message.role === 'assistant',
     );
   if (assistant?.stopReason === 'length') return new PiAgentRunError('MODEL_OUTPUT_TRUNCATED');
   if (assistant?.content.some(({ type }) => type === 'toolCall') === true) {
@@ -149,6 +148,7 @@ function createProviderModel(payload: ExecutePayload): Model<'openai-completions
       supportsStore: false,
       supportsStrictMode: false,
       supportsUsageInStreaming: false,
+      thinkingFormat: payload.model.providerId === 'deepseek' ? 'deepseek' : 'openai',
     },
     contextWindow: 32_768,
     cost: { cacheRead: 0, cacheWrite: 0, input: 0, output: 0 },
@@ -157,6 +157,6 @@ function createProviderModel(payload: ExecutePayload): Model<'openai-completions
     maxTokens: 8_192,
     name: payload.model.id,
     provider: payload.model.providerId,
-    reasoning: false,
+    reasoning: payload.model.providerId === 'deepseek',
   };
 }

@@ -1,6 +1,6 @@
 # TASK-0082 AI-first 剧情结构工作台
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -56,13 +56,13 @@
 
 ## 7. Acceptance criteria
 
-- [ ] Given 用户连续发送剧情方向，When 第二次及后续生成，Then Agent 获得有界对话、上一候选和当前正式 PlotPlan，并返回新的完整候选；
-- [ ] Given Candidate 提出高影响分支，Then 中间画布默认显示 2–4 个互斥选项、推荐理由与下游影响，用户选择后自动作为下一次自然语言 Revision 发送；
-- [ ] Given 正式 PlotPlan 与 actionable Candidate 同时存在，Then 中间画布可清楚区分并显示结构级增删改摘要；
-- [ ] Given Candidate stale/adopted/rejected，Then 不作为当前可操作草稿或决策，但仍能在历史中查看；
-- [ ] Given 用户 Adopt 当前 actionable Candidate，Then 创建新的 PlotPlanVersion，候选关闭，正式画布与 Workflow Gate 刷新；
-- [ ] Given Agent 正在运行，Then 可以停止；失败、重启和路由切换后消息、候选与状态可恢复；
-- [ ] Scene Planning 的现有契约与行为保持可用，Protocol、迁移、类型、Lint、测试与桌面真实 DeepSeek 验证通过。
+- [x] Given 用户连续发送剧情方向，When 第二次及后续生成，Then Agent 获得有界对话、上一候选和当前正式 PlotPlan，并返回新的完整候选；
+- [x] Given Candidate 提出高影响分支，Then 中间画布默认显示 2–4 个互斥选项、推荐理由与下游影响，用户选择后自动作为下一次自然语言 Revision 发送；
+- [x] Given 正式 PlotPlan 与 actionable Candidate 同时存在，Then 中间画布可清楚区分并显示结构级增删改摘要；
+- [x] Given Candidate stale/adopted/rejected，Then 不作为当前可操作草稿或决策，但仍能在历史中查看；
+- [x] Given 用户 Adopt 当前 actionable Candidate，Then 创建新的 PlotPlanVersion，候选关闭，正式画布与 Workflow Gate 刷新；
+- [x] Given Agent 正在运行，Then 可以停止；失败、重启和路由切换后消息、候选与状态可恢复；
+- [x] Scene Planning 的现有契约与行为保持可用，Protocol、迁移、类型、Lint、测试与桌面真实 DeepSeek 验证通过。
 
 ## 8. Allowed changes
 
@@ -98,9 +98,9 @@ None。
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成；
-- 验收映射：待完成；
-- 执行的验证及结果：待完成；
-- 未执行验证和原因：待完成；
+- 修改摘要：Protocol v33 为 Plot/Scene Agent 增加 Message、Candidate History 与 Decision 投影；migration 0037 持久化连续 Q/A；Plot Context 编译正式版本、最新候选与有界历史；Renderer 提供 AI-first 剧情结构主画布、右侧连续对话、中央决策/评审与版本历史；DeepSeek 工具调用显式关闭默认 thinking，并以阶段化 JSON Schema 限制 Plot 单次输出边界。
+- 验收映射：连续 Revision、决策选择、actionable/stale、正式/候选 Diff、Adopt/Reject/Cancel、重启恢复均有契约/单元/集成或 Renderer 测试；《雾灯》真实生成 v1 后发现并拒绝虚构 Proposition 引用，经自然语言 Revision 修复后成功发布 Plot Plan v1，并确认 Workflow 进入 5/8 场景规划。
+- 执行的验证及结果：`pnpm lint`、`pnpm typecheck`、Plot Contract/Projection/Context/Integration/Renderer 定向测试通过；真实 DeepSeek 多轮生成、采用、阶段确认和重启持久化通过。完整 `pnpm test` 与 Desktop package 在 P0 最终 TASK-0085 统一执行。
+- 未执行验证和原因：本 Task 不单独执行最终全仓 package 与重启后 8/8 验收，按目标留到 TASK-0085；
 - 已知限制：场景规划专用工作台由 TASK-0083 完成；
-- Commit：待完成。
+- Commit：由本任务提交记录填写。

@@ -12,6 +12,10 @@ Desktop Renderer 把上述八阶段 Workflow 作为 Kernel 状态与门禁保留
 
 Protocol v32 为 Creative Brief、Story Core、World/Storyline 与 Plot/Scene Agent Workspace 增加 Kernel 派生的 `reviewReadiness`。只有仍为 pending 且锁定的 Target Canon、分类版本、StoryBaseline 与 PlotPlanVersion 均未变化的最新候选才是 `actionable`；过期候选保持原状态和完整历史，但标记为 `stale` 并携带稳定原因。Renderer 的待确认数量、决策选项和 Adopt/Reject 控件只消费 actionable 最新候选，旧 Revision 中未被最新候选继续提出的问题不再作为当前待办。
 
+Protocol v33 在上述边界上把 Plot Agent 补齐为连续 Q/A：Workspace 返回有界消息、完整候选历史和确定性重建的剧情决策，每轮 Context 编译当前正式 PlotPlan、最新可执行 Candidate、最近 Revision 和对话。剧情结构主画布完整展示主题、主副线、义务、弧光、高潮、Scene/Beat 结构锚点、正式/候选 Diff、决策和历史；选择决策只会生成新完整 Candidate，只有显式采用才发布 PlotPlanVersion。剧情结构执行契约把场景与节拍限制为各一个结构锚点，完整展开归属后续 Scene Planning；DeepSeek 结构化工具调用显式关闭默认 thinking，并通过阶段化 JSON Schema 约束单轮输出大小，但不缩小正式 PlotPlan 领域容量。Agent 返回的 Narrative UUID 仍由 Plot Repository 复验，虚构 Entity/Event/Assertion/Proposition 引用不能发布。
+
+迁移 `0037_project_plot_stage_conversation` 为 Plot/Scene Agent 新增按 Project、Stage 与 Run 绑定的有界 Message。旧 Run/Candidate 原样保留，不伪造迁移前未保存的原始用户指令；右侧只显示连续对话，候选评审、剧情决策、Diff 和版本历史在中间画布完成。
+
 ## 1. 当前职责
 
 - 显式初始化 `original` 或 `adaptation` NarrativeProject；

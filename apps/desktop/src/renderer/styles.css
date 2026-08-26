@@ -5323,6 +5323,373 @@ b {
   font-size: var(--nos-font-size-10);
 }
 
+.plot-structure-workbench {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-height: 100%;
+  color: var(--nos-sys-color-text-primary);
+}
+
+.plot-structure-workbench--empty {
+  align-items: flex-start;
+  justify-content: center;
+  padding: 48px;
+}
+
+.plot-structure-workbench--empty h2 {
+  margin: 14px 0 6px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.plot-structure-workbench--empty p {
+  max-width: 560px;
+  margin: 0 0 20px;
+  color: var(--nos-sys-color-text-secondary);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.plot-structure-workbench--empty button,
+.plot-structure-workbench__review-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--nos-sys-color-border-strong);
+  border-radius: 8px;
+  background: var(--nos-sys-color-action-primary);
+  color: var(--nos-sys-color-action-primary-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.plot-structure-workbench > header,
+.plot-structure-workbench > section {
+  padding: 24px 28px;
+  border-bottom: 1px solid var(--nos-sys-color-border-subtle);
+}
+
+.plot-structure-workbench__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.plot-structure-workbench__header small,
+.plot-structure-section-heading small {
+  color: var(--nos-sys-color-text-accent);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.plot-structure-workbench__header h2 {
+  max-width: 760px;
+  margin: 7px 0 6px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.plot-structure-workbench__header p,
+.plot-structure-workbench__candidate-summary > strong {
+  margin: 0;
+  color: var(--nos-sys-color-text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.65;
+}
+
+.plot-structure-workbench__review-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.plot-structure-workbench__review-actions button + button {
+  background: transparent;
+  color: var(--nos-sys-color-text-secondary);
+}
+
+.plot-structure-workbench__review-actions button:disabled,
+.plot-structure-workbench--empty button:disabled,
+.plot-decision button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.plot-structure-workbench__notice,
+.plot-structure-workbench__error {
+  margin: 16px 28px 0;
+  color: var(--nos-sys-color-status-warning);
+  font-size: 12px;
+}
+
+.plot-structure-diff {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  color: var(--nos-sys-color-text-tertiary);
+  font-size: 11px;
+}
+
+.plot-structure-diff span {
+  padding: 4px 7px;
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  border-radius: 6px;
+}
+
+.plot-structure-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.plot-structure-section-heading h3 {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.plot-structure-section-heading > span {
+  color: var(--nos-sys-color-text-tertiary);
+  font-size: 11px;
+}
+
+.plot-thread-grid,
+.plot-arc-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.plot-thread-grid article,
+.plot-arc-list article,
+.plot-decision {
+  padding: 16px;
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--nos-sys-color-surface-raised) 45%, transparent);
+}
+
+.plot-thread-grid small,
+.plot-obligation-list small {
+  color: var(--nos-sys-color-text-tertiary);
+  font-size: 10px;
+}
+
+.plot-thread-grid h4,
+.plot-obligation-list h4,
+.plot-arc-list h4,
+.plot-scene-skeleton h4,
+.plot-decision h4 {
+  margin: 5px 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.plot-thread-grid dl,
+.plot-climax dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.plot-thread-grid dl div,
+.plot-climax dl div {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.plot-thread-grid dt,
+.plot-climax dt {
+  color: var(--nos-sys-color-text-tertiary);
+  font-size: 11px;
+}
+
+.plot-thread-grid dd,
+.plot-climax dd {
+  margin: 0;
+  color: var(--nos-sys-color-text-secondary);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.plot-obligation-list,
+.plot-scene-skeleton,
+.plot-structure-workbench__history ol {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plot-obligation-list article,
+.plot-scene-skeleton li,
+.plot-structure-workbench__history li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 13px 0;
+  border-top: 1px solid var(--nos-sys-color-border-subtle);
+}
+
+.plot-obligation-list article > span,
+.plot-scene-skeleton li > span,
+.plot-structure-workbench__history li > span {
+  display: grid;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--nos-sys-color-surface-selected);
+  color: var(--nos-sys-color-text-accent);
+  font-size: 11px;
+}
+
+.plot-obligation-list article > div,
+.plot-scene-skeleton li > div,
+.plot-structure-workbench__history li > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.plot-obligation-list p,
+.plot-scene-skeleton p,
+.plot-arc-list p {
+  margin: 0;
+  color: var(--nos-sys-color-text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.plot-arc-list p strong {
+  display: inline-block;
+  min-width: 58px;
+  color: var(--nos-sys-color-text-tertiary);
+  font-weight: 500;
+}
+
+.plot-arc-list ol {
+  margin: 10px 0 0 18px;
+  padding: 0;
+  color: var(--nos-sys-color-text-secondary);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.plot-scene-skeleton small,
+.plot-scene-skeleton em,
+.plot-structure-workbench__history small,
+.plot-structure-workbench__history em {
+  color: var(--nos-sys-color-text-tertiary);
+  font-size: 10px;
+  font-style: normal;
+}
+
+.plot-scene-skeleton em,
+.plot-structure-workbench__history em {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.plot-structure-workbench__decisions {
+  background: color-mix(in srgb, var(--nos-sys-color-surface-selected) 18%, transparent);
+}
+
+.plot-decision + .plot-decision {
+  margin-top: 12px;
+}
+
+.plot-decision > p,
+.plot-decision > footer {
+  margin: 0;
+  color: var(--nos-sys-color-text-secondary);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.plot-decision > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.plot-decision button {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  padding: 12px;
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  border-radius: 8px;
+  background: var(--nos-sys-color-surface-raised);
+  color: var(--nos-sys-color-text-primary);
+  text-align: left;
+}
+
+.plot-decision button:hover {
+  border-color: var(--nos-sys-color-action-primary);
+}
+
+.plot-decision button span {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.plot-decision button em {
+  margin-left: 6px;
+  color: var(--nos-sys-color-text-accent);
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 500;
+}
+
+.plot-decision button small,
+.plot-decision button i {
+  color: var(--nos-sys-color-text-secondary);
+  font-size: 10px;
+  font-style: normal;
+  line-height: 1.5;
+}
+
+.plot-decision button i {
+  color: var(--nos-sys-color-text-tertiary);
+}
+
+.plot-structure-workbench__questions p {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0 0;
+  color: var(--nos-sys-color-text-secondary);
+  font-size: 12px;
+}
+
+@media (max-width: 1280px) {
+  .plot-thread-grid,
+  .plot-arc-list,
+  .plot-decision > div {
+    grid-template-columns: 1fr;
+  }
+
+  .plot-structure-workbench__header {
+    flex-direction: column;
+  }
+}
+
 .story-agent-panel__actions {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 0.7fr);

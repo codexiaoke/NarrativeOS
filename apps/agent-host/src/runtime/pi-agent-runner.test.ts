@@ -128,6 +128,7 @@ describe('PiAgentRunner', () => {
       expect(String(init?.body)).not.toContain('sk-private-test-value');
       expect(JSON.parse(String(init?.body))).toMatchObject({
         max_tokens: 8_192,
+        thinking: { type: 'disabled' },
         tool_choice: {
           function: { name: 'submit_story_core_candidate' },
           type: 'function',
