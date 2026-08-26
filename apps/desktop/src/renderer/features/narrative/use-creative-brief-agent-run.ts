@@ -15,6 +15,7 @@ export function useCreativeBriefAgentRun(input: {
 }): {
   readonly busy: boolean;
   readonly error: string | null;
+  readonly ready: boolean;
   readonly sendInstruction: (instruction: string) => Promise<boolean>;
 } {
   const { cloudAllowed, onWorkspaceChange, projectId } = input;
@@ -56,5 +57,10 @@ export function useCreativeBriefAgentRun(input: {
     [cloudAllowed, configuration, onWorkspaceChange, projectId],
   );
 
-  return { busy, error: runError ?? loadError, sendInstruction };
+  return {
+    busy,
+    error: runError ?? loadError,
+    ready: configuration !== null || loadError !== null,
+    sendInstruction,
+  };
 }

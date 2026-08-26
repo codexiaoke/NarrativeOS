@@ -689,7 +689,7 @@ describe('StoryWorkspace', () => {
     renderStoryWorkspace('setting');
 
     expect(await screen.findByText(/身份和记忆都不可靠/u)).toBeTruthy();
-    expect(screen.getByText('失名档案')).toBeTruthy();
+    expect(screen.getAllByText('失名档案')).toHaveLength(2);
     expect(screen.getAllByText('我想写一个都市悬疑故事。')).toHaveLength(1);
     expect(screen.getByText('喜欢克制悬疑与人物关系的成年观众')).toBeTruthy();
     const outline = screen.getByRole('complementary', { name: '故事内容目录' });
@@ -716,7 +716,7 @@ describe('StoryWorkspace', () => {
     expect(screen.getByText('都市公共监控资料通常如何申请调阅？')).toBeTruthy();
     expect(screen.getByText('闭路电视')).toBeTruthy();
     expect(screen.getByText('已完成')).toBeTruthy();
-    expect(screen.getByText(/不会直接改写设定或 Story Bible/u)).toBeTruthy();
+    expect(screen.getByText(/不会直接改写已确认的作品内容/u)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('tab', { name: '创作决策' }));
     expect(screen.getByText('主角是否始终处于当代都市？')).toBeTruthy();
@@ -770,35 +770,68 @@ describe('StoryWorkspace', () => {
     expect(within(assistant).getByRole('button', { name: '停止生成' })).toBeTruthy();
   });
 
-  it('keeps the complete shell visible and initializes a new story baseline', async () => {
+  it('starts the first AI-authored creative setting from one natural-language idea', async () => {
     vi.stubGlobal('crypto', { randomUUID: () => id(99) });
     const bridge = installBridge(null);
     bridge.getOverview.mockResolvedValueOnce(null).mockResolvedValue(overview);
     renderStoryWorkspace('overview');
 
-    expect(
-      await screen.findByRole('heading', { name: '先写下这个故事最重要的一句话' }),
-    ).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: '告诉我你现在想到的内容' })).toBeTruthy();
     expect(screen.getByRole('navigation', { name: '故事内容' })).toBeTruthy();
     expect(screen.queryByRole('tab', { name: '图谱' })).toBeNull();
+    expect(screen.queryByLabelText('故事标题')).toBeNull();
+    expect(screen.queryByLabelText('一句话故事')).toBeNull();
+    expect(screen.queryByText(/正典|基线|Ontology|Story Graph|JSON|UUID/u)).toBeNull();
 
-    fireEvent.change(screen.getByLabelText('故事标题'), { target: { value: '逆风之海' } });
-    fireEvent.change(screen.getByLabelText('一句话故事'), {
-      target: { value: overview.currentStoryDesign.logline },
+    const idea =
+      '我想写一个海边小城的悬疑故事。女儿整理父亲遗物时，发现他每年都在给一个不存在的人寄信。';
+    fireEvent.change(screen.getByLabelText('你的故事想法'), {
+      target: { value: idea },
     });
-    fireEvent.click(screen.getByRole('button', { name: '建立故事基线' }));
+    const startButton = screen.getByRole('button', { name: '开始创作' });
+    await waitFor(() => expect(startButton.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(startButton);
 
     await waitFor(() => expect(bridge.initialize).toHaveBeenCalledOnce());
     expect(bridge.initialize).toHaveBeenCalledWith({
       idempotencyKey: id(99),
-      logline: overview.currentStoryDesign.logline,
+      logline: idea,
       mode: 'original',
       projectId,
-      title: '逆风之海',
+      title: '未命名故事',
     });
+    await waitFor(() => expect(bridge.startCreativeBriefAgentRun).toHaveBeenCalledOnce());
+    expect(bridge.startCreativeBriefAgentRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        instruction: idea,
+        projectId,
+        provider: expect.objectContaining({ providerId: 'loopback_openai' }),
+      }),
+    );
     expect(
       await screen.findByText('逆风之海', { selector: '#story-workspace-title' }),
     ).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '设定稿' })).toBeTruthy();
+  });
+
+  it('keeps the initialized story usable when the first AI run cannot start', async () => {
+    const bridge = installBridge(null);
+    bridge.getOverview.mockResolvedValueOnce(null).mockResolvedValue(overview);
+    bridge.startCreativeBriefAgentRun.mockRejectedValueOnce(new Error('provider unavailable'));
+    renderStoryWorkspace('overview');
+
+    fireEvent.change(await screen.findByLabelText('你的故事想法'), {
+      target: { value: '一个老人每天为已经消失的火车站报时。' },
+    });
+    const startButton = screen.getByRole('button', { name: '开始创作' });
+    await waitFor(() => expect(startButton.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(startButton);
+
+    expect(
+      await screen.findByText('逆风之海', { selector: '#story-workspace-title' }),
+    ).toBeTruthy();
+    expect(await screen.findByText(/启动失败/u)).toBeTruthy();
+    expect(bridge.initialize).toHaveBeenCalledOnce();
   });
 
   it('offers a retry without exposing internal errors', async () => {
@@ -1631,7 +1664,7 @@ function installBridge(initialOverview: NarrativeOverview | null, deepSeekConfig
     reviewReadiness: { state: 'none' },
   };
   const getCreativeBriefAgentWorkspace = vi.fn().mockResolvedValue(emptyBriefWorkspace);
-  const startCreativeBriefAgentRun = vi.fn();
+  const startCreativeBriefAgentRun = vi.fn().mockResolvedValue(emptyBriefWorkspace);
   const adoptCreativeBriefAgentCandidate = vi.fn();
   const cancelCreativeBriefAgentRun = vi.fn();
   const rejectCreativeBriefAgentCandidate = vi.fn();

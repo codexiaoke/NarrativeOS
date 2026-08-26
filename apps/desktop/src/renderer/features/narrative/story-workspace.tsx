@@ -14,7 +14,6 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import type {
   CreativeBriefAgentWorkspace,
   CreativeClassificationSnapshot,
-  NarrativeMode,
   NarrativeOntologySnapshot,
   NarrativeOverview,
   PlotPlanSnapshot,
@@ -88,6 +87,7 @@ import {
 } from './story-workbench-shell';
 import {
   calculateStoryWorkbenchCounts,
+  hasActionableStoryCandidate,
   isActionableStoryDecision,
   sectionForStage,
   stageForSection,
@@ -108,7 +108,7 @@ const stages: readonly {
   readonly id: StoryStage;
   readonly label: string;
 }[] = [
-  { description: '模式、目标正典与本体基线', id: 'creative_brief', label: '创作设定' },
+  { description: '作品方向、背景与表达方式', id: 'creative_brief', label: '创作设定' },
   { description: '标题、梗概与创作边界', id: 'story_core', label: '故事核心' },
   { description: '人物、地点、组织与规则', id: 'world_building', label: '人物与世界' },
   { description: '事件、关系与状态变化', id: 'storyline', label: '故事线' },
@@ -217,9 +217,7 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
     readonly section: StoryWorkspaceSection;
     readonly view: StoryView;
   }>({ section: 'overview', view: 'editor' });
-  const [mode, setMode] = useState<NarrativeMode>('original');
-  const [title, setTitle] = useState('');
-  const [logline, setLogline] = useState('');
+  const [storyIdea, setStoryIdea] = useState('');
   const briefAgentRun = useCreativeBriefAgentRun({
     cloudAllowed: classification?.delivery.privacy !== 'local-only',
     onWorkspaceChange: updateBriefAgentWorkspace,
@@ -297,84 +295,89 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
     sceneAgentWorkspace.activeRun?.status ?? '',
   );
 
-  const load = useCallback(async (): Promise<void> => {
-    setPhase('loading');
-    setOverview(null);
-    setOntology(null);
-    setWorldState(null);
-    setPlotPlan(null);
-    setWorkflow(null);
-    setClassification(null);
-    setWorkflowError(null);
-    try {
-      const [
-        nextOverview,
-        nextOntology,
-        nextWorkflow,
-        nextClassification,
-        nextBriefWorkspace,
-        nextStoryWorkspace,
-        nextWorldWorkspace,
-        nextStorylineWorkspace,
-        nextPlotWorkspace,
-        nextSceneWorkspace,
-      ] = await Promise.all([
-        window.narrativeOS.narrative.getOverview(projectId),
-        window.narrativeOS.narrative.getOntology(projectId),
-        window.narrativeOS.narrative.getStoryWorkflow(projectId),
-        window.narrativeOS.creativeClassification.getSnapshot(projectId),
-        window.narrativeOS.narrative.getCreativeBriefAgentWorkspace(projectId),
-        window.narrativeOS.narrative.getStoryAgentWorkspace(projectId),
-        window.narrativeOS.narrative.getStoryStageAgentWorkspace(projectId, 'world_building'),
-        window.narrativeOS.narrative.getStoryStageAgentWorkspace(projectId, 'storyline'),
-        window.narrativeOS.narrative.getStoryPlotStageAgentWorkspace(projectId, 'plot_structure'),
-        window.narrativeOS.narrative.getStoryPlotStageAgentWorkspace(projectId, 'scene_planning'),
-      ]);
-      setOverview(nextOverview);
-      setOntology(nextOntology);
-      setWorkflow(nextWorkflow);
-      setClassification(nextClassification);
-      updateBriefAgentWorkspace(nextBriefWorkspace);
-      updateStoryAgentWorkspace(nextStoryWorkspace);
-      updateWorldAgentWorkspace(nextWorldWorkspace);
-      updateStorylineAgentWorkspace(nextStorylineWorkspace);
-      updatePlotAgentWorkspace(nextPlotWorkspace);
-      updateSceneAgentWorkspace(nextSceneWorkspace);
-      setStage(nextWorkflow.activeStageId);
-      if (nextOverview !== null) {
-        const baseline = nextOverview.currentStoryBaseline;
-        const [nextWorldState, nextPlotPlan] = await Promise.all([
-          window.narrativeOS.narrative.getWorldState({
-            branchId: baseline.mainBranchId,
-            canonScopeId: baseline.canonScopeId,
-            entityIds: [],
-            projectId,
-            realityFrameId: baseline.mainRealityFrameId,
-            reviewScope: 'accepted',
-            storyBaselineId: baseline.storyBaselineId,
-            worldOrdinal: 2_147_483_647,
-          }),
-          window.narrativeOS.narrative.getPlotPlan({ plotPlanVersionId: null, projectId }),
+  const load = useCallback(
+    async (showLoading = true): Promise<boolean> => {
+      if (showLoading) setPhase('loading');
+      setOverview(null);
+      setOntology(null);
+      setWorldState(null);
+      setPlotPlan(null);
+      setWorkflow(null);
+      setClassification(null);
+      setWorkflowError(null);
+      try {
+        const [
+          nextOverview,
+          nextOntology,
+          nextWorkflow,
+          nextClassification,
+          nextBriefWorkspace,
+          nextStoryWorkspace,
+          nextWorldWorkspace,
+          nextStorylineWorkspace,
+          nextPlotWorkspace,
+          nextSceneWorkspace,
+        ] = await Promise.all([
+          window.narrativeOS.narrative.getOverview(projectId),
+          window.narrativeOS.narrative.getOntology(projectId),
+          window.narrativeOS.narrative.getStoryWorkflow(projectId),
+          window.narrativeOS.creativeClassification.getSnapshot(projectId),
+          window.narrativeOS.narrative.getCreativeBriefAgentWorkspace(projectId),
+          window.narrativeOS.narrative.getStoryAgentWorkspace(projectId),
+          window.narrativeOS.narrative.getStoryStageAgentWorkspace(projectId, 'world_building'),
+          window.narrativeOS.narrative.getStoryStageAgentWorkspace(projectId, 'storyline'),
+          window.narrativeOS.narrative.getStoryPlotStageAgentWorkspace(projectId, 'plot_structure'),
+          window.narrativeOS.narrative.getStoryPlotStageAgentWorkspace(projectId, 'scene_planning'),
         ]);
-        setWorldState(nextWorldState);
-        setPlotPlan(nextPlotPlan);
+        setOverview(nextOverview);
+        setOntology(nextOntology);
+        setWorkflow(nextWorkflow);
+        setClassification(nextClassification);
+        updateBriefAgentWorkspace(nextBriefWorkspace);
+        updateStoryAgentWorkspace(nextStoryWorkspace);
+        updateWorldAgentWorkspace(nextWorldWorkspace);
+        updateStorylineAgentWorkspace(nextStorylineWorkspace);
+        updatePlotAgentWorkspace(nextPlotWorkspace);
+        updateSceneAgentWorkspace(nextSceneWorkspace);
+        setStage(nextWorkflow.activeStageId);
+        if (nextOverview !== null) {
+          const baseline = nextOverview.currentStoryBaseline;
+          const [nextWorldState, nextPlotPlan] = await Promise.all([
+            window.narrativeOS.narrative.getWorldState({
+              branchId: baseline.mainBranchId,
+              canonScopeId: baseline.canonScopeId,
+              entityIds: [],
+              projectId,
+              realityFrameId: baseline.mainRealityFrameId,
+              reviewScope: 'accepted',
+              storyBaselineId: baseline.storyBaselineId,
+              worldOrdinal: 2_147_483_647,
+            }),
+            window.narrativeOS.narrative.getPlotPlan({ plotPlanVersionId: null, projectId }),
+          ]);
+          setWorldState(nextWorldState);
+          setPlotPlan(nextPlotPlan);
+        }
+        setPhase('ready');
+        return true;
+      } catch {
+        setPhase('error');
+        return false;
       }
-      setPhase('ready');
-    } catch {
-      setPhase('error');
-    }
-  }, [
-    projectId,
-    updateBriefAgentWorkspace,
-    updateStoryAgentWorkspace,
-    updateStorylineAgentWorkspace,
-    updatePlotAgentWorkspace,
-    updateSceneAgentWorkspace,
-    updateWorldAgentWorkspace,
-  ]);
+    },
+    [
+      projectId,
+      updateBriefAgentWorkspace,
+      updateStoryAgentWorkspace,
+      updateStorylineAgentWorkspace,
+      updatePlotAgentWorkspace,
+      updateSceneAgentWorkspace,
+      updateWorldAgentWorkspace,
+    ],
+  );
 
   useEffect(() => {
-    void Promise.resolve().then(load);
+    void Promise.resolve().then(() => load());
   }, [load]);
 
   const entities = useMemo(() => worldState?.entities ?? [], [worldState]);
@@ -403,16 +406,21 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
 
   async function initialize(event: FormEvent): Promise<void> {
     event.preventDefault();
+    const normalizedIdea = storyIdea.trim();
+    if (normalizedIdea.length === 0 || !briefAgentRun.ready) return;
     setPhase('initializing');
     try {
       await window.narrativeOS.narrative.initialize({
         idempotencyKey: crypto.randomUUID(),
-        logline,
-        mode,
+        logline: normalizedIdea,
+        mode: 'original',
         projectId,
-        title,
+        title: '未命名故事',
       });
-      await load();
+      const loaded = await load(false);
+      if (!loaded) return;
+      onSectionChange('setting');
+      await briefAgentRun.sendInstruction(normalizedIdea);
     } catch {
       setPhase('error');
     }
@@ -826,13 +834,18 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
       <section className="story-workspace story-workspace--state" aria-live="polite">
         <span className="project-state-panel__spinner" aria-hidden="true" />
         <strong>正在打开故事工作台</strong>
-        <p>读取故事基线、知识图谱和剧情结构。</p>
+        <p>正在整理作品内容和创作进度。</p>
       </section>
     );
   }
 
+  const candidateWorkingTitle =
+    briefAgentWorkspace.latestCandidate?.content.creativeSetting?.workingTitle;
+  const hasPendingCreativeSetting = hasActionableStoryCandidate(briefAgentWorkspace);
   const visibleTitle =
-    phase === 'error' ? '读取失败' : (overview?.currentStoryDesign.title ?? '尚未建立');
+    phase === 'error'
+      ? '读取失败'
+      : (candidateWorkingTitle ?? overview?.currentStoryDesign.title ?? '尚未建立');
 
   const activeWorkflowStage = workflow?.stages.find((item) => item.isActive) ?? null;
   const recommendedWorkflowStage =
@@ -983,8 +996,10 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
             {phase === 'error'
               ? '可以重新加载'
               : overview === null
-                ? '等待建立故事基线'
-                : `${overview.mode === 'adaptation' ? '改编' : '原创'} · 基线 v${overview.currentStoryBaseline.version}`}
+                ? '还没有开始创作'
+                : hasPendingCreativeSetting
+                  ? 'AI 草稿等待确认'
+                  : `${overview.mode === 'adaptation' ? '改编作品' : '原创作品'} · 已保存第 ${overview.currentStoryBaseline.version} 版`}
           </small>
           {workflow === null ? null : (
             <span className="story-toolbar__progress">
@@ -1101,10 +1116,12 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
             )}
             <span>
               {overview === null
-                ? '尚无正式故事数据'
+                ? '写下想法，AI 会从这里开始'
                 : section === 'setting'
-                  ? `目标正典 · ${targetClassificationVersionLabel(classification)}`
-                  : `Target Canon · ${overview.targetCanon.label}`}
+                  ? targetClassificationVersionLabel(classification) === '分类待确认'
+                    ? '作品方向等待确认'
+                    : '作品方向已确认'
+                  : '当前已确认内容'}
             </span>
           </div>
 
@@ -1113,14 +1130,12 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
               <StoryError onRetry={() => void load()} />
             ) : overview === null ? (
               <StoryInitializer
+                aiError={briefAgentRun.error}
+                aiReady={briefAgentRun.ready}
                 initializing={phase === 'initializing'}
-                logline={logline}
-                mode={mode}
-                onLoglineChange={setLogline}
-                onModeChange={setMode}
+                idea={storyIdea}
+                onIdeaChange={setStoryIdea}
                 onSubmit={initialize}
-                onTitleChange={setTitle}
-                title={title}
               />
             ) : section === 'overview' ? (
               <StoryOverviewCanvas
@@ -1146,7 +1161,9 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
               ) : (
                 <StoryFinalizationPanel
                   isActive={selectedWorkflowStage?.isActive ?? false}
-                  onChanged={load}
+                  onChanged={async () => {
+                    await load();
+                  }}
                   onRequestRepair={requestValidationRepair}
                   overview={overview}
                   plotPlan={plotPlan}
@@ -1234,12 +1251,14 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
             ? '工作流未加载'
             : `故事流程 ${workflow.progress.completed}/${workflow.progress.total}`}
         </span>
-        <span>Story Graph · {entities.length} 实体</span>
+        <span>故事资料 · {entities.length} 个对象</span>
         <span>{events.length} 事件</span>
         <span>{relations.length} 关系</span>
         <span>
           {workflowError ??
-            (currentPlot === null ? '剧情计划未建立' : `剧情计划 v${currentPlot.version}`)}
+            (currentPlot === null
+              ? '剧情结构还未开始'
+              : `剧情结构已保存第 ${currentPlot.version} 版`)}
         </span>
       </footer>
     </section>
@@ -1247,75 +1266,69 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
 }
 
 function StoryInitializer({
+  aiError,
+  aiReady,
+  idea,
   initializing,
-  logline,
-  mode,
-  onLoglineChange,
-  onModeChange,
+  onIdeaChange,
   onSubmit,
-  onTitleChange,
-  title,
 }: {
+  readonly aiError: string | null;
+  readonly aiReady: boolean;
+  readonly idea: string;
   readonly initializing: boolean;
-  readonly logline: string;
-  readonly mode: NarrativeMode;
-  readonly onLoglineChange: (value: string) => void;
-  readonly onModeChange: (value: NarrativeMode) => void;
+  readonly onIdeaChange: (value: string) => void;
   readonly onSubmit: (event: FormEvent) => Promise<void>;
-  readonly onTitleChange: (value: string) => void;
-  readonly title: string;
 }) {
+  const canStart = aiReady && idea.trim().length > 0 && !initializing;
   return (
     <form className="story-initializer" onSubmit={(event) => void onSubmit(event)}>
-      <span className="story-initializer__icon">
-        <Sparkles aria-hidden="true" size={20} />
-      </span>
-      <div>
-        <small>从这里开始</small>
-        <h2>先写下这个故事最重要的一句话</h2>
-        <p>建立故事基线后，人物、世界、事件和剧情结构会围绕同一套正典继续生长。</p>
+      <div className="story-initializer__intro">
+        <span className="story-initializer__icon">
+          <Sparkles aria-hidden="true" size={20} />
+        </span>
+        <div>
+          <small>开始一个故事</small>
+          <h2>告诉我你现在想到的内容</h2>
+          <p>可以很模糊，也可以是一段完整描述。不用整理格式，按你自己的方式说。</p>
+        </div>
       </div>
-      <div className="story-mode" aria-label="创作模式">
-        <button
-          aria-pressed={mode === 'original'}
-          onClick={() => onModeChange('original')}
-          type="button"
-        >
-          <strong>原创故事</strong>
-          <small>从目标正典开始</small>
-        </button>
-        <button
-          aria-pressed={mode === 'adaptation'}
-          onClick={() => onModeChange('adaptation')}
-          type="button"
-        >
-          <strong>改编故事</strong>
-          <small>保留独立来源正典</small>
-        </button>
-      </div>
-      <label>
-        <span>故事标题</span>
-        <input
-          maxLength={120}
-          onChange={(event) => onTitleChange(event.target.value)}
-          placeholder="给这个故事一个工作标题"
-          required
-          value={title}
-        />
-      </label>
-      <label>
-        <span>一句话故事</span>
+      <label className="story-initializer__composer" htmlFor="story-initial-idea">
+        <span>你的故事想法</span>
         <textarea
+          aria-label="你的故事想法"
+          autoFocus
+          id="story-initial-idea"
           maxLength={500}
-          onChange={(event) => onLoglineChange(event.target.value)}
-          placeholder="谁，为了什么，面对什么阻力，最终必须做出什么选择？"
+          onChange={(event) => onIdeaChange(event.target.value)}
+          placeholder="例如：我想写一个发生在海边小城的悬疑故事。女儿整理父亲遗物时，发现他每年都在给一个不存在的人寄信……"
           required
-          value={logline}
+          value={idea}
         />
+        <small>{idea.length}/500</small>
       </label>
-      <button className="primary-button" disabled={initializing} type="submit">
-        {initializing ? '建立中' : '建立故事基线'}
-      </button>
+      <div className="story-initializer__promise" aria-label="AI 将自动完成">
+        <span>理解你的想法，整理第一版作品设定</span>
+        <span>自动查找需要核对的背景资料</span>
+        <span>遇到会改变故事方向的问题时，给你清楚的选项</span>
+      </div>
+      {aiError !== null && !initializing ? (
+        <p className="story-initializer__error" role="status">
+          {aiError}
+        </p>
+      ) : null}
+      <div className="story-initializer__actions">
+        <small>
+          {initializing
+            ? '正在建立作品并请 AI 分析…'
+            : aiReady
+              ? 'AI 只会先生成草稿，确认前不会改成正式内容。'
+              : '正在准备 AI…'}
+        </small>
+        <button className="primary-button" disabled={!canStart} type="submit">
+          {initializing ? '正在开始' : '开始创作'}
+        </button>
+      </div>
     </form>
   );
 }
@@ -1433,8 +1446,8 @@ function StoryEditor({
     return (
       <StoryEmpty
         icon={<Sparkles size={24} />}
-        title="尚未建立故事基线"
-        text="切回编辑视图，从标题和一句话故事开始。"
+        title="还没有开始创作"
+        text="回到故事总览，写下你现在想到的内容。"
       />
     );
   if (stage === 'creative_brief') {
@@ -1949,8 +1962,8 @@ function StoryAssistantContent({
   if (overview === null) {
     return (
       <div className="story-assistant-state">
-        <strong>先建立故事基线</strong>
-        <p>Story Architect 需要锁定的 Target Canon、Ontology 和 Story Graph 上下文。</p>
+        <strong>先说说你的想法</strong>
+        <p>从中间的输入区开始。AI 会先理解和整理，不需要你填写专业表单。</p>
       </div>
     );
   }

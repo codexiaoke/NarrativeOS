@@ -18,6 +18,7 @@ import type {
 } from '@narrativeos/contracts';
 
 import type { CreativeSettingSection } from './creative-setting-workbench-model';
+import { classificationSelectionTags } from './creative-setting-workbench-model';
 import { actionableStoryDecisions, hasActionableStoryCandidate } from './story-workbench-model';
 
 interface CreativeSettingOutlineProps {
@@ -149,10 +150,13 @@ function CreativeSettingDocumentView({
 
   const setting = candidate.content.creativeSetting;
   const analysis = candidate.content.briefAnalysis;
-  const classificationLabels =
+  const classificationTags =
     classification === null
       ? []
-      : classificationSelectionLabels(classification, candidate.content.selection);
+      : classificationSelectionTags(
+          classification.vocabularyRelease.terms,
+          candidate.content.selection,
+        );
   if (setting === undefined) {
     return (
       <article className="creative-setting-live-document">
@@ -217,10 +221,10 @@ function CreativeSettingDocumentView({
         <Definition label="气质与风格" value={setting.creativeExpression.toneAndStyle} />
         <Definition label="节奏" value={setting.creativeExpression.pacing} />
         <Definition label="叙事视角" value={setting.creativeExpression.pointOfView} />
-        {classificationLabels.length === 0 ? null : (
+        {classificationTags.length === 0 ? null : (
           <div className="creative-setting-live-tags" aria-label="AI 识别的故事坐标">
-            {classificationLabels.map((label) => (
-              <span key={label}>{label}</span>
+            {classificationTags.map((tag) => (
+              <span key={tag.id}>{tag.label}</span>
             ))}
           </div>
         )}
@@ -249,7 +253,7 @@ function ResearchView({ workspace }: { readonly workspace: CreativeBriefAgentWor
       <ViewHeading
         icon={<FlaskConical aria-hidden="true" size={18} />}
         title="调研依据"
-        description="作品设定生成后自动在后台检索真实来源。研究证据不会直接改写设定或 Story Bible；查不到和执行失败会明确反馈。"
+        description="作品设定生成后自动在后台检索真实来源。研究证据不会直接改写已确认的作品内容；查不到和执行失败会明确反馈。"
       />
       {dossier === null ? (
         <InlineEmpty text="AI 尚未提出需要外部调研的问题。" />
@@ -731,27 +735,6 @@ function targetClassificationScope(
 ): NarrativeClassificationScopeSnapshot | undefined {
   if (snapshot?.narrative.state !== 'ready') return undefined;
   return snapshot.narrative.scopes.find(({ canonScope }) => canonScope.kind === 'target');
-}
-
-function classificationSelectionLabels(
-  snapshot: CreativeClassificationSnapshot,
-  selection: NonNullable<
-    NarrativeClassificationScopeSnapshot['currentClassification']
-  >['selection'],
-): readonly string[] {
-  return [
-    selection.storyEraTermId,
-    selection.worldModeTermId,
-    selection.primaryGenreTermId,
-    ...selection.secondaryGenreTermIds,
-    ...selection.settingTermIds,
-    ...selection.toneTermIds,
-  ]
-    .filter((termId): termId is string => termId !== null && !termId.endsWith('.unspecified'))
-    .map(
-      (termId) =>
-        snapshot.vocabularyRelease.terms.find((term) => term.termId === termId)?.label ?? termId,
-    );
 }
 
 function formatMessageTime(value: string): string {

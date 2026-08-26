@@ -91,7 +91,7 @@ export function StoryWorkbenchDirectory({
       <header>
         <div>
           <strong>故事目录</strong>
-          <small>{overview === null ? '等待建立故事基线' : '同一作品的全部正式内容'}</small>
+          <small>{overview === null ? '从一个想法开始' : '同一作品的全部内容'}</small>
         </div>
       </header>
       <nav className="story-directory__scroll" aria-label="故事内容">
@@ -148,8 +148,8 @@ export function StoryOverviewCanvas({
         <h2>{overview.currentStoryDesign.title}</h2>
         <p>{overview.currentStoryDesign.logline}</p>
         <span>
-          {overview.mode === 'adaptation' ? '改编' : '原创'} · 故事基线 v
-          {overview.currentStoryBaseline.version}
+          {overview.mode === 'adaptation' ? '改编作品' : '原创作品'} · 已保存第
+          {overview.currentStoryBaseline.version} 版
         </span>
       </header>
 
@@ -178,7 +178,7 @@ export function StoryOverviewCanvas({
         <div className="story-section-heading">
           <div>
             <h3 id="story-overview-content-title">作品内容</h3>
-            <p>所有内容共享同一 Target Canon 与正式 Story Baseline。</p>
+            <p>人物、世界、故事线和剧情结构会始终围绕同一部作品更新。</p>
           </div>
         </div>
         <div className="story-overview-stats">
@@ -405,7 +405,7 @@ function directoryMeta(
   workflow: StoryDevelopmentWorkflow | null,
 ): string {
   if (section === 'overview')
-    return overview === null ? '未建立' : `基线 v${overview.currentStoryBaseline.version}`;
+    return overview === null ? '未建立' : `第 ${overview.currentStoryBaseline.version} 版`;
   if (section === 'characters') return `${counts.characters}`;
   if (section === 'world') return `${counts.placesAndOrganizations}`;
   if (section === 'relations') return `${counts.relationsAndRules}`;
@@ -415,7 +415,7 @@ function directoryMeta(
   if (section === 'review') return counts.pending === 0 ? '无' : `${counts.pending}`;
   if (section === 'diagnostics') return counts.diagnostics === 0 ? '正常' : `${counts.diagnostics}`;
   if (section === 'history')
-    return overview === null ? '—' : `v${overview.currentStoryBaseline.version}`;
+    return overview === null ? '—' : `第 ${overview.currentStoryBaseline.version} 版`;
   const stageId = section === 'setting' ? 'creative_brief' : 'story_core';
   const stage = workflow?.stages.find((item) => item.stageId === stageId);
   return stage === undefined ? '—' : readinessText(stage.readiness);

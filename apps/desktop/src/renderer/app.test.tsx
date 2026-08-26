@@ -537,16 +537,12 @@ describe('App', () => {
     const path = `/projects/${project.projectId}/story`;
     const first = renderApp(path);
 
-    expect(
-      await screen.findByRole('heading', { name: '先写下这个故事最重要的一句话' }),
-    ).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: '告诉我你现在想到的内容' })).toBeTruthy();
     expect(screen.getByTestId('router-path').textContent).toBe(path);
     first.unmount();
 
     renderApp(path);
-    expect(
-      await screen.findByRole('heading', { name: '先写下这个故事最重要的一句话' }),
-    ).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: '告诉我你现在想到的内容' })).toBeTruthy();
     expect(bridge.projects.open).toHaveBeenLastCalledWith(project.projectId);
   });
 
@@ -564,9 +560,7 @@ describe('App', () => {
     expect(screen.getByTestId('router-path').textContent).toBe('/settings');
 
     fireEvent.click(screen.getByRole('button', { name: '测试后退' }));
-    expect(
-      await screen.findByRole('heading', { name: '先写下这个故事最重要的一句话' }),
-    ).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: '告诉我你现在想到的内容' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '测试前进' }));
     expect(await screen.findByRole('heading', { name: 'AI 模型' })).toBeTruthy();
   });
@@ -574,7 +568,7 @@ describe('App', () => {
   it('preserves the active workspace when switching projects', async () => {
     const bridge = installBridge({ projects: [project, secondProject] });
     renderApp(`/projects/${project.projectId}/story`);
-    await screen.findByRole('heading', { name: '先写下这个故事最重要的一句话' });
+    await screen.findByRole('heading', { name: '告诉我你现在想到的内容' });
 
     fireEvent.click(screen.getByRole('button', { name: '切换项目' }));
     fireEvent.click(screen.getByRole('button', { name: `切换到${secondProject.name}` }));
@@ -1113,9 +1107,7 @@ describe('App', () => {
     await screen.findByRole('heading', { level: 2, name: project.name });
     fireEvent.click(screen.getByRole('button', { name: '故事工作台' }));
 
-    expect(
-      await screen.findByRole('heading', { name: '先写下这个故事最重要的一句话' }),
-    ).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: '告诉我你现在想到的内容' })).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: '故事创作阶段' })).toBeNull();
     expect(screen.getByRole('navigation', { name: '故事内容' })).toBeTruthy();
     expect(screen.getByRole('button', { name: /^人物/u })).toBeTruthy();
