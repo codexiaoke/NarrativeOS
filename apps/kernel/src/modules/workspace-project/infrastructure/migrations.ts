@@ -1357,6 +1357,12 @@ export const PROJECT_CHARACTER_WORLD_DOSSIER_MIGRATION_ID = '0035_project_charac
 export const PROJECT_CAUSAL_STORYLINE_MIGRATION_ID = '0036_project_causal_storyline_changesets';
 export const PROJECT_PLOT_STAGE_CONVERSATION_MIGRATION_ID = '0037_project_plot_stage_conversation';
 
+export function findFirstPendingProjectMigrationId(
+  database: Database.Database,
+): string | undefined {
+  return PROJECT_MIGRATIONS.find((migration) => !hasAppliedMigration(database, migration.id))?.id;
+}
+
 export function migrateWorkspaceDatabase(database: Database.Database): void {
   applyMigrations(database, WORKSPACE_MIGRATIONS);
 }

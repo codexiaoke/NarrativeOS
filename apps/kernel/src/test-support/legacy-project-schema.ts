@@ -220,6 +220,7 @@ function dropCausalStorylineSchema(database: Database.Database): void {
 }
 
 export function dropPlotSceneStageAgentSchema(database: Database.Database): void {
+  dropPlotStageConversationSchema(database);
   dropStoryFinalizationSchema(database);
   const present = database
     .prepare(
@@ -246,6 +247,22 @@ export function dropPlotSceneStageAgentSchema(database: Database.Database): void
     DELETE FROM schema_migrations
       WHERE migration_id = '0028_project_plot_scene_stage_agents';
   `);
+}
+
+function dropPlotStageConversationSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_plot_stage_agent_messages'",
+    )
+    .get();
+  if (present !== undefined) {
+    database.exec('DROP TABLE narrative_plot_stage_agent_messages;');
+  }
+  database
+    .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0037_project_plot_stage_conversation'",
+    )
+    .run();
 }
 
 export function dropStoryFinalizationSchema(database: Database.Database): void {

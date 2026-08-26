@@ -840,8 +840,9 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
     workflow?.stages.find((item) => item.readiness !== 'complete') ??
     activeWorkflowStage;
   const activeFinalizationStageId =
-    activeWorkflowStage?.stageId === 'validation' ||
-    activeWorkflowStage?.stageId === 'script_handoff'
+    activeWorkflowStage?.readiness !== 'complete' &&
+    (activeWorkflowStage?.stageId === 'validation' ||
+      activeWorkflowStage?.stageId === 'script_handoff')
       ? activeWorkflowStage.stageId
       : null;
   const recommendedFinalizationStageId =

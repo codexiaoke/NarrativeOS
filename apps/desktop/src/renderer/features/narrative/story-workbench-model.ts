@@ -116,19 +116,20 @@ export function calculateStoryWorkbenchCounts({
   readonly worldWorkspace: StoryStageAgentWorkspace;
 }): StoryWorkbenchCounts {
   const pending = [
-    briefWorkspace,
-    storyWorkspace,
-    worldWorkspace,
-    storylineWorkspace,
-    plotWorkspace,
-    sceneWorkspace,
-  ].reduce(
-    (total, workspace) =>
+    { stageId: 'creative_brief', workspace: briefWorkspace },
+    { stageId: 'story_core', workspace: storyWorkspace },
+    { stageId: 'world_building', workspace: worldWorkspace },
+    { stageId: 'storyline', workspace: storylineWorkspace },
+    { stageId: 'plot_structure', workspace: plotWorkspace },
+    { stageId: 'scene_planning', workspace: sceneWorkspace },
+  ].reduce((total, item) => {
+    if (workflow !== null && workflow.activeStageId !== item.stageId) return total;
+    return (
       total +
-      (hasActionableStoryCandidate(workspace) ? 1 : 0) +
-      actionableStoryDecisionCount(workspace),
-    0,
-  );
+      (hasActionableStoryCandidate(item.workspace) ? 1 : 0) +
+      actionableStoryDecisionCount(item.workspace)
+    );
+  }, 0);
   const diagnostics =
     workflow?.stages.reduce(
       (total, stage) =>

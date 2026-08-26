@@ -7,7 +7,7 @@ describe('story validation remediation', () => {
     ['STORY_GRAPH_CONFLICT', 'story_graph', 'world_building'],
     ['PLOT_MISSING_SCENES', 'plot_plan', 'scene_planning'],
     ['PLOT_MISSING_BEATS', 'plot_plan', 'scene_planning'],
-    ['PLOT_BASELINE_MISMATCH', 'plot_plan', 'plot_structure'],
+    ['PLOT_BASELINE_MISMATCH', 'plot_plan', 'scene_planning'],
     ['PLOT_DIAGNOSTIC', 'scene_contract', 'scene_planning'],
     ['PLOT_DIAGNOSTIC', 'plot_plan', 'plot_structure'],
   ] as const)('routes %s owned by %s to %s', (code, ownerKind, stageId) => {
@@ -23,5 +23,19 @@ describe('story validation remediation', () => {
     expect(finding.remediation.instruction).toContain(code);
     expect(finding.remediation.instruction).toContain('只提交');
     expect(finding.remediation.instruction).toContain('不扩大范围');
+  });
+
+  it('turns a baseline mismatch into a bounded scene re-lock candidate', () => {
+    const finding = withStoryValidationRemediation({
+      code: 'PLOT_BASELINE_MISMATCH',
+      message: 'Plot Plan 未锁定当前 Story Baseline。',
+      ownerId: 'plot-version-1',
+      ownerKind: 'plot_plan',
+      severity: 'hard',
+    });
+
+    expect(finding.remediation.stageId).toBe('scene_planning');
+    expect(finding.remediation.instruction).toContain('原样 upsert');
+    expect(finding.remediation.instruction).toContain('重锁定 ChangeSet');
   });
 });

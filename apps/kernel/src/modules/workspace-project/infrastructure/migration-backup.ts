@@ -7,45 +7,11 @@ import type Database from 'better-sqlite3';
 
 import type { ProjectRecord } from '../domain/project';
 import {
-  PROJECT_ARTIFACT_STORE_MIGRATION_ID,
-  PROJECT_CREATIVE_CLASSIFICATION_MIGRATION_ID,
-  PROJECT_DELIVERY_CLASSIFICATION_MIGRATION_ID,
-  PROJECT_FORMAT_NEUTRAL_NARRATIVE_MIGRATION_ID,
-  PROJECT_NARRATIVE_ONTOLOGY_MIGRATION_ID,
-  PROJECT_TEMPORAL_NARRATIVE_GRAPH_MIGRATION_ID,
-  PROJECT_EPISTEMIC_DISCLOSURE_MIGRATION_ID,
-  PROJECT_PLOT_CONTRACTS_MIGRATION_ID,
-  PROJECT_STRUCTURED_SCRIPT_MIGRATION_ID,
-  PROJECT_DELIVERY_SCRIPT_RELEASE_MIGRATION_ID,
-  PROJECT_VISUAL_CLASSIFICATION_MIGRATION_ID,
-  PROJECT_VISUAL_BIBLE_MIGRATION_ID,
-  PROJECT_DIRECTING_KNOWLEDGE_MIGRATION_ID,
-  PROJECT_DIRECTING_PLANS_MIGRATION_ID,
-  PROJECT_SHOT_CONTRACTS_MIGRATION_ID,
-  PROJECT_STORYBOARD_PANELS_MIGRATION_ID,
-  PROJECT_STORYBOARD_RELEASE_MIGRATION_ID,
-  PROJECT_CONTINUOUS_DIALOGUE_MIGRATION_ID,
-  PROJECT_WORKFLOW_CATALOG_MIGRATION_ID,
-  PROJECT_STORYBOARD_ANIMATIC_OCCURRENCE_TRANSITIONS_MIGRATION_ID,
-  PROJECT_STORY_ARCHITECT_AGENT_MIGRATION_ID,
-  PROJECT_DEEPSEEK_PROVIDER_MIGRATION_ID,
-  PROJECT_STORY_DEVELOPMENT_WORKFLOW_MIGRATION_ID,
-  PROJECT_WORLD_STORYLINE_STAGE_AGENT_MIGRATION_ID,
-  PROJECT_PLOT_SCENE_STAGE_AGENT_MIGRATION_ID,
-  PROJECT_STORY_FINALIZATION_MIGRATION_ID,
-  PROJECT_CREATIVE_BRIEF_AGENT_MIGRATION_ID,
-  PROJECT_CREATIVE_BRIEF_CONVERSATION_MIGRATION_ID,
-  PROJECT_CREATIVE_BRIEF_RESEARCH_MIGRATION_ID,
-  PROJECT_STORY_CORE_WORKBENCH_MIGRATION_ID,
-  PROJECT_WORLD_WORKBENCH_MIGRATION_ID,
-  PROJECT_CHARACTER_WORLD_DOSSIER_MIGRATION_ID,
-  PROJECT_CAUSAL_STORYLINE_MIGRATION_ID,
-  PROJECT_SETTINGS_MIGRATION_ID,
-  PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID,
   WORKSPACE_CREATION_INTENTS_MIGRATION_ID,
   WORKSPACE_DELIVERY_CLASSIFICATION_MIGRATION_ID,
   WORKSPACE_DIRECTING_KNOWLEDGE_MIGRATION_ID,
   WORKSPACE_TEXT_MODEL_SETTINGS_MIGRATION_ID,
+  findFirstPendingProjectMigrationId,
   hasAppliedMigration,
 } from './migrations';
 import {
@@ -134,146 +100,7 @@ export async function backupProjectDatabaseBeforeMigrations(
     return;
   }
 
-  const beforeMigrationId = !hasAppliedMigration(database, PROJECT_SETTINGS_MIGRATION_ID)
-    ? PROJECT_SETTINGS_MIGRATION_ID
-    : !hasAppliedMigration(database, PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID)
-      ? PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID
-      : !hasAppliedMigration(database, PROJECT_ARTIFACT_STORE_MIGRATION_ID)
-        ? PROJECT_ARTIFACT_STORE_MIGRATION_ID
-        : !hasAppliedMigration(database, PROJECT_FORMAT_NEUTRAL_NARRATIVE_MIGRATION_ID)
-          ? PROJECT_FORMAT_NEUTRAL_NARRATIVE_MIGRATION_ID
-          : !hasAppliedMigration(database, PROJECT_CREATIVE_CLASSIFICATION_MIGRATION_ID)
-            ? PROJECT_CREATIVE_CLASSIFICATION_MIGRATION_ID
-            : !hasAppliedMigration(database, PROJECT_DELIVERY_CLASSIFICATION_MIGRATION_ID)
-              ? PROJECT_DELIVERY_CLASSIFICATION_MIGRATION_ID
-              : !hasAppliedMigration(database, PROJECT_NARRATIVE_ONTOLOGY_MIGRATION_ID)
-                ? PROJECT_NARRATIVE_ONTOLOGY_MIGRATION_ID
-                : !hasAppliedMigration(database, PROJECT_TEMPORAL_NARRATIVE_GRAPH_MIGRATION_ID)
-                  ? PROJECT_TEMPORAL_NARRATIVE_GRAPH_MIGRATION_ID
-                  : !hasAppliedMigration(database, PROJECT_EPISTEMIC_DISCLOSURE_MIGRATION_ID)
-                    ? PROJECT_EPISTEMIC_DISCLOSURE_MIGRATION_ID
-                    : !hasAppliedMigration(database, PROJECT_PLOT_CONTRACTS_MIGRATION_ID)
-                      ? PROJECT_PLOT_CONTRACTS_MIGRATION_ID
-                      : !hasAppliedMigration(database, PROJECT_STRUCTURED_SCRIPT_MIGRATION_ID)
-                        ? PROJECT_STRUCTURED_SCRIPT_MIGRATION_ID
-                        : !hasAppliedMigration(
-                              database,
-                              PROJECT_DELIVERY_SCRIPT_RELEASE_MIGRATION_ID,
-                            )
-                          ? PROJECT_DELIVERY_SCRIPT_RELEASE_MIGRATION_ID
-                          : !hasAppliedMigration(
-                                database,
-                                PROJECT_VISUAL_CLASSIFICATION_MIGRATION_ID,
-                              )
-                            ? PROJECT_VISUAL_CLASSIFICATION_MIGRATION_ID
-                            : !hasAppliedMigration(database, PROJECT_VISUAL_BIBLE_MIGRATION_ID)
-                              ? PROJECT_VISUAL_BIBLE_MIGRATION_ID
-                              : !hasAppliedMigration(
-                                    database,
-                                    PROJECT_DIRECTING_KNOWLEDGE_MIGRATION_ID,
-                                  )
-                                ? PROJECT_DIRECTING_KNOWLEDGE_MIGRATION_ID
-                                : !hasAppliedMigration(
-                                      database,
-                                      PROJECT_DIRECTING_PLANS_MIGRATION_ID,
-                                    )
-                                  ? PROJECT_DIRECTING_PLANS_MIGRATION_ID
-                                  : !hasAppliedMigration(
-                                        database,
-                                        PROJECT_SHOT_CONTRACTS_MIGRATION_ID,
-                                      )
-                                    ? PROJECT_SHOT_CONTRACTS_MIGRATION_ID
-                                    : !hasAppliedMigration(
-                                          database,
-                                          PROJECT_STORYBOARD_PANELS_MIGRATION_ID,
-                                        )
-                                      ? PROJECT_STORYBOARD_PANELS_MIGRATION_ID
-                                      : !hasAppliedMigration(
-                                            database,
-                                            PROJECT_STORYBOARD_RELEASE_MIGRATION_ID,
-                                          )
-                                        ? PROJECT_STORYBOARD_RELEASE_MIGRATION_ID
-                                        : !hasAppliedMigration(
-                                              database,
-                                              PROJECT_CONTINUOUS_DIALOGUE_MIGRATION_ID,
-                                            )
-                                          ? PROJECT_CONTINUOUS_DIALOGUE_MIGRATION_ID
-                                          : !hasAppliedMigration(
-                                                database,
-                                                PROJECT_WORKFLOW_CATALOG_MIGRATION_ID,
-                                              )
-                                            ? PROJECT_WORKFLOW_CATALOG_MIGRATION_ID
-                                            : !hasAppliedMigration(
-                                                  database,
-                                                  PROJECT_STORYBOARD_ANIMATIC_OCCURRENCE_TRANSITIONS_MIGRATION_ID,
-                                                )
-                                              ? PROJECT_STORYBOARD_ANIMATIC_OCCURRENCE_TRANSITIONS_MIGRATION_ID
-                                              : !hasAppliedMigration(
-                                                    database,
-                                                    PROJECT_STORY_ARCHITECT_AGENT_MIGRATION_ID,
-                                                  )
-                                                ? PROJECT_STORY_ARCHITECT_AGENT_MIGRATION_ID
-                                                : !hasAppliedMigration(
-                                                      database,
-                                                      PROJECT_DEEPSEEK_PROVIDER_MIGRATION_ID,
-                                                    )
-                                                  ? PROJECT_DEEPSEEK_PROVIDER_MIGRATION_ID
-                                                  : !hasAppliedMigration(
-                                                        database,
-                                                        PROJECT_STORY_DEVELOPMENT_WORKFLOW_MIGRATION_ID,
-                                                      )
-                                                    ? PROJECT_STORY_DEVELOPMENT_WORKFLOW_MIGRATION_ID
-                                                    : !hasAppliedMigration(
-                                                          database,
-                                                          PROJECT_WORLD_STORYLINE_STAGE_AGENT_MIGRATION_ID,
-                                                        )
-                                                      ? PROJECT_WORLD_STORYLINE_STAGE_AGENT_MIGRATION_ID
-                                                      : !hasAppliedMigration(
-                                                            database,
-                                                            PROJECT_PLOT_SCENE_STAGE_AGENT_MIGRATION_ID,
-                                                          )
-                                                        ? PROJECT_PLOT_SCENE_STAGE_AGENT_MIGRATION_ID
-                                                        : !hasAppliedMigration(
-                                                              database,
-                                                              PROJECT_STORY_FINALIZATION_MIGRATION_ID,
-                                                            )
-                                                          ? PROJECT_STORY_FINALIZATION_MIGRATION_ID
-                                                          : !hasAppliedMigration(
-                                                                database,
-                                                                PROJECT_CREATIVE_BRIEF_AGENT_MIGRATION_ID,
-                                                              )
-                                                            ? PROJECT_CREATIVE_BRIEF_AGENT_MIGRATION_ID
-                                                            : !hasAppliedMigration(
-                                                                  database,
-                                                                  PROJECT_CREATIVE_BRIEF_CONVERSATION_MIGRATION_ID,
-                                                                )
-                                                              ? PROJECT_CREATIVE_BRIEF_CONVERSATION_MIGRATION_ID
-                                                              : !hasAppliedMigration(
-                                                                    database,
-                                                                    PROJECT_CREATIVE_BRIEF_RESEARCH_MIGRATION_ID,
-                                                                  )
-                                                                ? PROJECT_CREATIVE_BRIEF_RESEARCH_MIGRATION_ID
-                                                                : !hasAppliedMigration(
-                                                                      database,
-                                                                      PROJECT_STORY_CORE_WORKBENCH_MIGRATION_ID,
-                                                                    )
-                                                                  ? PROJECT_STORY_CORE_WORKBENCH_MIGRATION_ID
-                                                                  : !hasAppliedMigration(
-                                                                        database,
-                                                                        PROJECT_WORLD_WORKBENCH_MIGRATION_ID,
-                                                                      )
-                                                                    ? PROJECT_WORLD_WORKBENCH_MIGRATION_ID
-                                                                    : !hasAppliedMigration(
-                                                                          database,
-                                                                          PROJECT_CHARACTER_WORLD_DOSSIER_MIGRATION_ID,
-                                                                        )
-                                                                      ? PROJECT_CHARACTER_WORLD_DOSSIER_MIGRATION_ID
-                                                                      : !hasAppliedMigration(
-                                                                            database,
-                                                                            PROJECT_CAUSAL_STORYLINE_MIGRATION_ID,
-                                                                          )
-                                                                        ? PROJECT_CAUSAL_STORYLINE_MIGRATION_ID
-                                                                        : undefined;
+  const beforeMigrationId = findFirstPendingProjectMigrationId(database);
 
   if (beforeMigrationId === undefined) {
     return;

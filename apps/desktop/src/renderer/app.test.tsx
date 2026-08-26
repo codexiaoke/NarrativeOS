@@ -1265,6 +1265,19 @@ function installBridge(options: {
       messages: [],
       stageId: 'world_building',
     }),
+    getStoryPlotStageAgentWorkspace: vi
+      .fn()
+      .mockImplementation(
+        async (_projectId: string, stageId: 'plot_structure' | 'scene_planning') => ({
+          activeRun: null,
+          candidateHistory: [],
+          decisions: [],
+          latestCandidate: null,
+          messages: [],
+          reviewReadiness: { state: 'none' as const },
+          stageId,
+        }),
+      ),
     initialize: vi.fn(),
     publishPlotPlan: vi.fn(),
     publishScriptRelease: vi.fn(),

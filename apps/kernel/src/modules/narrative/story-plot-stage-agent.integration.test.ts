@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -50,6 +50,61 @@ afterEach(async () => {
 });
 
 describe('plot and scene planning stage agents', () => {
+  it('backs up a v36 project before adding durable plot-stage conversation', async () => {
+    const runtime = new DeferredRuntime();
+    const { projectId, service, workspaceRoot } = await createService(runtime);
+    await service.close();
+    const databasePath = path.join(
+      workspaceRoot,
+      'projects',
+      `${projectId}.nosproj`,
+      'project.sqlite',
+    );
+    const database = new Database(databasePath);
+    try {
+      database.exec(`
+        DROP TABLE narrative_plot_stage_agent_messages;
+        DELETE FROM schema_migrations
+          WHERE migration_id = '0037_project_plot_stage_conversation';
+      `);
+    } finally {
+      database.close();
+    }
+
+    const restarted = await createKernelService({ agentRuntime: runtime, logger, workspaceRoot });
+    await restarted.handle(
+      createNarrativeGetStoryPlotStageAgentWorkspaceRequest(randomUUID(), {
+        projectId,
+        stageId: 'plot_structure',
+      }),
+    );
+    await restarted.close();
+
+    const manifest = JSON.parse(
+      await readFile(
+        path.join(
+          workspaceRoot,
+          'backups',
+          'migrations',
+          'projects',
+          projectId,
+          'before-0037_project_plot_stage_conversation',
+          'backup-manifest.json',
+        ),
+        'utf8',
+      ),
+    ) as {
+      readonly beforeMigrationId: string;
+      readonly sourceDatabaseMigrations: readonly string[];
+    };
+    expect(manifest).toMatchObject({
+      beforeMigrationId: '0037_project_plot_stage_conversation',
+    });
+    expect(manifest.sourceDatabaseMigrations.at(-1)).toBe(
+      '0036_project_causal_storyline_changesets',
+    );
+  });
+
   it('publishes reviewed plans and keeps plot completion current after scene-only refinement', async () => {
     const runtime = new DeferredRuntime();
     const { projectId, service, workspaceRoot } = await createService(runtime);

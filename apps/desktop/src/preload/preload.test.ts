@@ -1138,7 +1138,10 @@ describe('NarrativeOS preload project bridge', () => {
       bridge.narrative.getStoryPlotStageAgentWorkspace(project.projectId, 'plot_structure'),
     ).resolves.toEqual({
       activeRun: null,
+      candidateHistory: [],
+      decisions: [],
       latestCandidate: null,
+      messages: [],
       reviewReadiness: { state: 'none' },
       stageId: 'plot_structure',
     });

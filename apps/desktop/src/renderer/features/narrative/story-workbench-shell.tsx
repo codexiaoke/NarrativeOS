@@ -22,6 +22,7 @@ import type {
   StoryDevelopmentWorkflow,
   StoryPlotStageAgentWorkspace,
   StoryStageAgentWorkspace,
+  StoryWorkflowStageId,
 } from '@narrativeos/contracts';
 
 import type { StoryWorkspaceSection } from '../../app-routes';
@@ -249,12 +250,12 @@ export function StoryReviewCanvas({
   readonly worldWorkspace: StoryStageAgentWorkspace;
 }) {
   const reviewItems = [
-    reviewItem('作品设定', 'setting', briefWorkspace),
-    reviewItem('故事核心', 'core', storyWorkspace),
-    reviewItem('人物与世界', 'characters', worldWorkspace),
-    reviewItem('故事线', 'storyline', storylineWorkspace),
-    reviewItem('剧情结构', 'plot', plotWorkspace),
-    reviewItem('场景规划', 'scenes', sceneWorkspace),
+    reviewItem('作品设定', 'setting', briefWorkspace, workflow, 'creative_brief'),
+    reviewItem('故事核心', 'core', storyWorkspace, workflow, 'story_core'),
+    reviewItem('人物与世界', 'characters', worldWorkspace, workflow, 'world_building'),
+    reviewItem('故事线', 'storyline', storylineWorkspace, workflow, 'storyline'),
+    reviewItem('剧情结构', 'plot', plotWorkspace, workflow, 'plot_structure'),
+    reviewItem('场景规划', 'scenes', sceneWorkspace, workflow, 'scene_planning'),
   ].filter((item): item is NonNullable<typeof item> => item !== null);
   const stageItems =
     workflow?.stages.filter(({ readiness }) => readiness === 'ready' || readiness === 'stale') ??
@@ -431,11 +432,14 @@ function reviewItem(
   label: string,
   section: StoryWorkspaceSection,
   workspace: StoryReviewWorkspace,
+  workflow: StoryDevelopmentWorkflow | null,
+  stageId: StoryWorkflowStageId,
 ): {
   readonly detail: string;
   readonly label: string;
   readonly section: StoryWorkspaceSection;
 } | null {
+  if (workflow !== null && workflow.activeStageId !== stageId) return null;
   const pendingDecisionCount = actionableStoryDecisionCount(workspace);
   const hasCandidate = hasActionableStoryCandidate(workspace);
   if (!hasCandidate && pendingDecisionCount === 0) return null;

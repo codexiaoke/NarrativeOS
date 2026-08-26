@@ -1528,6 +1528,73 @@ describe('StoryWorkspace', () => {
     );
     expect(bridge.completeStoryWorkflowStage).not.toHaveBeenCalled();
   });
+
+  it('shows the recommended script handoff after validation is complete', async () => {
+    const bridge = installBridge(overview);
+    const validationWorkflow = storyWorkflow(true, 'validation');
+    bridge.getStoryWorkflow.mockResolvedValue({
+      ...validationWorkflow,
+      progress: { completed: 7, stale: 0, total: 8 },
+      stages: validationWorkflow.stages.map((stage, index) => ({
+        ...stage,
+        completion:
+          index < 7
+            ? {
+                completedAt: createdAt,
+                completedBy: 'user' as const,
+                completionId: id(80 + index),
+                output: { fingerprint: 'c'.repeat(64), metrics: {}, refs: [] },
+                reason: '确认',
+                stageId: stage.stageId,
+                workflowVersion: 7,
+              }
+            : null,
+        readiness: index < 7 ? ('complete' as const) : ('ready' as const),
+      })),
+    });
+    const plotPlanVersionId = id(89);
+    bridge.getPlotPlan.mockResolvedValue({
+      currentVersion: {
+        arcContracts: [],
+        beatContracts: [],
+        dramaticObligations: [],
+        plotPlanVersionId,
+        plotThreads: [],
+        sceneContracts: [],
+        version: 6,
+      },
+      projectId,
+      state: 'ready',
+    });
+    bridge.getStoryFinalizationWorkspace.mockResolvedValue({
+      currentHandoff: null,
+      currentReport: {
+        contentHash: 'd'.repeat(64),
+        createdAt,
+        findings: [],
+        ontologyReleaseId: 'core:narrative:v1',
+        plotPlanVersionId,
+        projectId,
+        reason: '验证通过。',
+        status: 'passing',
+        storyBaselineId: overview.currentStoryBaseline.storyBaselineId,
+        targetCanonScopeId: overview.targetCanon.canonScopeId,
+        validationReportId: id(90),
+        validationReportVersionId: id(91),
+        version: 5,
+      },
+      handoffIsCurrent: false,
+      projectId,
+      reportIsCurrent: true,
+    });
+
+    renderStoryWorkspace('diagnostics');
+
+    expect(await screen.findByText('冻结故事输入，交给剧本工作台')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '在此继续创作' })).toBeTruthy();
+    expect(screen.queryByText('检查正式故事，逐项处理问题')).toBeNull();
+    expect(screen.queryByText(/项待确认/u)).toBeNull();
+  });
 });
 
 function renderStoryWorkspace(initialSection: StoryWorkspaceSection): void {

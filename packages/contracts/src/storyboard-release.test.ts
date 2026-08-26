@@ -21,7 +21,7 @@ describe('Storyboard Continuity, Animatic and Release contracts', () => {
       reason: '评估正式分镜的预生成连续性。',
       scriptSceneId: id(),
     });
-    expect(request.protocolVersion).toBe(32);
+    expect(request.protocolVersion).toBe(35);
     expect(() =>
       productionRecordContinuityDeviationRequestSchema.parse({
         operation: 'production.recordContinuityDeviation',
