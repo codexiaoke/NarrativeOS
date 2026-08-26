@@ -15,7 +15,12 @@ import {
   storyWorkflowIntentHash,
   type StoryWorkflowMutationIds,
 } from './sqlite-story-workflow-repository';
-import { assertStageCanComplete, composeStoryWorkflow, outputFor } from './story-workflow-gates';
+import {
+  assertStageCanActivate,
+  assertStageCanComplete,
+  composeStoryWorkflow,
+  outputFor,
+} from './story-workflow-gates';
 
 export class StoryWorkflowService {
   public constructor(
@@ -35,6 +40,19 @@ export class StoryWorkflowService {
     input: NarrativeActivateStoryWorkflowStageRequest['payload'],
   ): Promise<StoryDevelopmentWorkflow> {
     return this.#withRepository(input.projectId, (repository) => {
+      try {
+        assertStageCanActivate(
+          composeStoryWorkflow(input.projectId, repository.read()),
+          input.stageId,
+        );
+      } catch (error) {
+        throw new NarrativeError(
+          'VALIDATION_ERROR',
+          error instanceof Error && error.message.length > 0
+            ? `Story workflow stage cannot be activated: ${error.message}`
+            : 'Story workflow stage cannot be activated.',
+        );
+      }
       const intentHash = storyWorkflowIntentHash({ operation: 'activate', stageId: input.stageId });
       repository.activate({
         expectedVersion: input.expectedWorkflowVersion,

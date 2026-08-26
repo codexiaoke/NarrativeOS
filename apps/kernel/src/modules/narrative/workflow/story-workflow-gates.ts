@@ -376,3 +376,18 @@ export function assertStageCanComplete(
   );
   if (blocking.length > 0) throw new Error(blocking.map(({ label }) => label).join('、'));
 }
+
+export function assertStageCanActivate(
+  workflow: StoryDevelopmentWorkflow,
+  stageId: StoryWorkflowStageId,
+): void {
+  const stage = workflow.stages[stageIndex(stageId)];
+  if (stage === undefined) throw new Error('Story workflow stage definition is missing.');
+  const blockingPrevious = stage.requirements.filter(
+    ({ kind, requirementId, satisfied }) =>
+      kind === 'hard' && requirementId.endsWith('.previous') && !satisfied,
+  );
+  if (blockingPrevious.length > 0) {
+    throw new Error(blockingPrevious.map(({ label }) => label).join('、'));
+  }
+}

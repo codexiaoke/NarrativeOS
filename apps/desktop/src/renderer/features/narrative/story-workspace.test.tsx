@@ -1187,6 +1187,18 @@ describe('StoryWorkspace', () => {
             : stage.stageId === 'world_building'
               ? ('ready' as const)
               : ('blocked' as const),
+        requirements:
+          stage.stageId === 'storyline'
+            ? [
+                {
+                  kind: 'hard' as const,
+                  label: '完成“人物与世界”',
+                  message: '请先完成并确认“人物与世界”。',
+                  requirementId: 'nos.workflow.story.storyline.previous',
+                  satisfied: false,
+                },
+              ]
+            : stage.requirements,
       })),
     });
     bridge.getWorldState.mockResolvedValue({ ...worldState, events: [] });
@@ -1209,6 +1221,53 @@ describe('StoryWorkspace', () => {
       true,
     );
     expect(bridge.startStoryStageAgentRun).not.toHaveBeenCalled();
+  });
+
+  it('allows entering an incomplete stage when only its own output requirements are missing', async () => {
+    const bridge = installBridge(overview);
+    const coreWorkflow = storyWorkflow(true, 'story_core');
+    bridge.getStoryWorkflow.mockResolvedValue({
+      ...coreWorkflow,
+      progress: { completed: 2, stale: 0, total: 8 },
+      stages: coreWorkflow.stages.map((stage) => ({
+        ...stage,
+        completion:
+          stage.stageId === 'creative_brief' || stage.stageId === 'story_core'
+            ? stage.completion
+            : null,
+        readiness:
+          stage.stageId === 'creative_brief' || stage.stageId === 'story_core'
+            ? ('complete' as const)
+            : ('blocked' as const),
+        requirements:
+          stage.stageId === 'world_building'
+            ? [
+                {
+                  kind: 'hard' as const,
+                  label: '完成“故事核心”',
+                  message: '“故事核心”已确认。',
+                  requirementId: 'nos.workflow.story.world_building.previous',
+                  satisfied: true,
+                },
+                {
+                  kind: 'hard' as const,
+                  label: '补全人物文字档案',
+                  message: '需要先进入本阶段让 AI 生成。',
+                  requirementId: 'nos.workflow.story.world_building.character_dossier',
+                  satisfied: false,
+                },
+              ]
+            : stage.requirements,
+      })),
+    });
+
+    renderStoryWorkspace('characters');
+
+    fireEvent.click(await screen.findByRole('button', { name: '在此继续创作' }));
+    await waitFor(() => expect(bridge.activateStoryWorkflowStage).toHaveBeenCalledOnce());
+    expect(bridge.activateStoryWorkflowStage).toHaveBeenCalledWith(
+      expect.objectContaining({ stageId: 'world_building' }),
+    );
   });
 
   it('runs and adopts a plot-structure candidate without completing the workflow stage', async () => {

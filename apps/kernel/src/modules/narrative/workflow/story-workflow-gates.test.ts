@@ -4,7 +4,12 @@ import type { StoryWorkflowStageCompletion, StoryWorkflowStageId } from '@narrat
 import { describe, expect, it } from 'vitest';
 
 import type { StoryWorkflowStoredState } from './sqlite-story-workflow-repository';
-import { assertStageCanComplete, composeStoryWorkflow, outputFor } from './story-workflow-gates';
+import {
+  assertStageCanActivate,
+  assertStageCanComplete,
+  composeStoryWorkflow,
+  outputFor,
+} from './story-workflow-gates';
 
 const projectId = randomUUID();
 
@@ -143,6 +148,28 @@ describe('story workflow gates', () => {
 
     expect(workflow.stages[1]?.readiness).toBe('blocked');
     expect(() => assertStageCanComplete(workflow, 'story_core')).toThrow('形成完整故事核心');
+  });
+
+  it('allows activating a stage whose own output is missing after its previous stage is current', () => {
+    const state = completeState();
+    const workflow = composeStoryWorkflow(projectId, {
+      ...state,
+      completions: new Map(
+        [...state.completions].filter(([stageId]) =>
+          ['creative_brief', 'story_core'].includes(stageId),
+        ),
+      ),
+      facts: {
+        ...state.facts,
+        characterEntityVersionIds: [],
+        profiledCharacterEntityVersionIds: [],
+      },
+      run: state.run === null ? null : { ...state.run, activeStageId: 'story_core' },
+    });
+
+    expect(workflow.stages[2]?.readiness).toBe('blocked');
+    expect(() => assertStageCanActivate(workflow, 'world_building')).not.toThrow();
+    expect(() => assertStageCanActivate(workflow, 'storyline')).toThrow('完成“人物与世界”');
   });
 
   it('blocks validation and handoff until their immutable artifacts match current inputs', () => {

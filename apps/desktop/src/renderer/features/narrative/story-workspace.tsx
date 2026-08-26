@@ -617,6 +617,14 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
     worldWorkspace: worldAgentWorkspace,
   });
   const sectionStageIsActive = selectedWorkflowStage?.isActive ?? false;
+  const canActivateSelectedStage =
+    selectedWorkflowStage !== null &&
+    !selectedWorkflowStage.isActive &&
+    selectedWorkflowStage.readiness !== 'complete' &&
+    selectedWorkflowStage.requirements.every(
+      ({ kind, requirementId, satisfied }) =>
+        kind !== 'hard' || !requirementId.endsWith('.previous') || satisfied,
+    );
   const stageBlockedReason = sectionStageIsActive
     ? null
     : `请先完成「${recommendedWorkflowStage?.label ?? '当前创作阶段'}」，再进入「${selectedWorkflowStage?.label ?? '当前内容'}」创作。这里仍可查看已有正式内容。`;
@@ -716,11 +724,7 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
                 ? '处理中'
                 : `确认「${selectedWorkflowStage?.label ?? stageLabel(stage)}」`}
             </button>
-          ) : !sectionStageIsActive &&
-            isContentSection(section) &&
-            selectedWorkflowStage !== null &&
-            (selectedWorkflowStage.readiness === 'ready' ||
-              selectedWorkflowStage.readiness === 'stale') ? (
+          ) : !sectionStageIsActive && isContentSection(section) && canActivateSelectedStage ? (
             <button
               className="secondary-button"
               disabled={workflowBusy}
