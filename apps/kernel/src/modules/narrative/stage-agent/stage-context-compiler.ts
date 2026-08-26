@@ -34,12 +34,7 @@ export function compileStageAgentContext(input: {
     stageId: input.stageId,
     targetCanon: input.overview.targetCanon,
     previousCandidate: input.previousCandidate,
-    worldState: {
-      assertions: input.worldState.assertions,
-      conflicts: input.worldState.conflicts,
-      entities: input.worldState.entities,
-      events: input.worldState.events,
-    },
+    worldState: compactWorldStateContext(input.worldState),
   };
   const contextContent = JSON.stringify(context);
   const systemPrompt = [
@@ -113,6 +108,55 @@ export function compactRecentCandidateContext(
     status: candidate.status,
     summary: candidate.content.summary,
   }));
+}
+
+export function compactWorldStateContext(worldState: WorldStateSnapshot) {
+  return {
+    assertions: worldState.assertions.map((assertion) => {
+      const common = {
+        assertionId: assertion.assertionId,
+        discourseRange: assertion.discourseRange,
+        endedAtWorldOrdinal: assertion.endedAtWorldOrdinal,
+        predicateDefinitionId: assertion.predicateDefinitionId,
+        predicateKind: assertion.predicateKind,
+        subject: assertion.subject,
+        supersedesAssertionId: assertion.supersedesAssertionId,
+        worldRange: assertion.worldRange,
+      };
+      return assertion.predicateKind === 'relation'
+        ? { ...common, object: assertion.object }
+        : { ...common, scalarValue: assertion.scalarValue };
+    }),
+    conflicts: worldState.conflicts,
+    entities: worldState.entities.map((entity) => ({
+      aliases: entity.aliases,
+      description: entity.description,
+      displayName: entity.displayName,
+      entityTypeId: entity.entityTypeId,
+      narrativeProfile: entity.narrativeProfile,
+      storyEntityId: entity.storyEntityId,
+      storyEntityVersionId: entity.storyEntityVersionId,
+      version: entity.version,
+    })),
+    events: worldState.events.map((event) => ({
+      action: event.action,
+      causalPredecessorEventIds: event.causalPredecessorEventIds,
+      discourseRange: event.discourseRange,
+      eventType: event.eventType,
+      locationEntityId: event.locationEntityId,
+      objective: event.objective,
+      outcome: event.outcome,
+      participants: event.participants,
+      stateDeltas: event.stateDeltas,
+      storyEventId: event.storyEventId,
+      storyEventVersionId: event.storyEventVersionId,
+      title: event.title,
+      trigger: event.trigger,
+      turn: event.turn,
+      version: event.version,
+      worldRange: event.worldRange,
+    })),
+  };
 }
 
 function fitConversation(

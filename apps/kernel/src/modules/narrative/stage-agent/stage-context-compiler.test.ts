@@ -1,6 +1,7 @@
+import type { WorldStateSnapshot } from '@narrativeos/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { compactRecentCandidateContext } from './stage-context-compiler';
+import { compactRecentCandidateContext, compactWorldStateContext } from './stage-context-compiler';
 
 describe('stage context compiler', () => {
   it('keeps review history compact instead of replaying complete candidate payloads', () => {
@@ -31,5 +32,72 @@ describe('stage context compiler', () => {
       status: 'adopted',
       summary: '摘要 0',
     });
+  });
+
+  it('keeps creative facts and stable identities while removing assertion audit payloads', () => {
+    const worldState = {
+      assertions: [
+        {
+          assertionId: '00000000-0000-4000-8000-000000000001',
+          assertionKind: 'author_decision',
+          branchId: '00000000-0000-4000-8000-000000000002',
+          canonScopeId: '00000000-0000-4000-8000-000000000003',
+          confidence: 1,
+          createdAt: '2026-08-26T00:00:00.000Z',
+          createdBy: 'user',
+          discourseRange: null,
+          endedAtWorldOrdinal: null,
+          evidence: [
+            {
+              evidenceId: '00000000-0000-4000-8000-000000000004',
+              kind: 'author_decision',
+              note: '不应进入模型上下文的长审计备注'.repeat(100),
+            },
+          ],
+          object: { kind: 'entity', storyEntityId: '00000000-0000-4000-8000-000000000005' },
+          ontologyReleaseId: 'core:narrative:v1',
+          predicateDefinitionId: 'nos.rel.related_to',
+          predicateKind: 'relation',
+          realityFrameId: '00000000-0000-4000-8000-000000000006',
+          reviewStatus: 'accepted',
+          subject: { kind: 'entity', storyEntityId: '00000000-0000-4000-8000-000000000007' },
+          supersedesAssertionId: null,
+          worldRange: { endOrdinal: null, startOrdinal: 0 },
+        },
+      ],
+      conflicts: [],
+      entities: [
+        {
+          aliases: ['守灯人'],
+          canonScopeId: '00000000-0000-4000-8000-000000000003',
+          createdAt: '2026-08-26T00:00:00.000Z',
+          createdBy: 'user',
+          description: '年轻的灯塔守望员。',
+          displayName: '顾鸣',
+          entityTypeId: 'nos.core.character',
+          narrativeProfile: null,
+          storyEntityId: '00000000-0000-4000-8000-000000000007',
+          storyEntityVersionId: '00000000-0000-4000-8000-000000000008',
+          version: 1,
+        },
+      ],
+      events: [],
+    } as Pick<WorldStateSnapshot, 'assertions' | 'conflicts' | 'entities' | 'events'>;
+
+    const compact = compactWorldStateContext(worldState as WorldStateSnapshot);
+    const serialized = JSON.stringify(compact);
+
+    expect(compact.assertions[0]).toMatchObject({
+      assertionId: '00000000-0000-4000-8000-000000000001',
+      object: { storyEntityId: '00000000-0000-4000-8000-000000000005' },
+      predicateDefinitionId: 'nos.rel.related_to',
+    });
+    expect(compact.entities[0]).toMatchObject({
+      displayName: '顾鸣',
+      storyEntityVersionId: '00000000-0000-4000-8000-000000000008',
+    });
+    expect(serialized).not.toContain('evidence');
+    expect(serialized).not.toContain('createdAt');
+    expect(serialized).not.toContain('长审计备注');
   });
 });
