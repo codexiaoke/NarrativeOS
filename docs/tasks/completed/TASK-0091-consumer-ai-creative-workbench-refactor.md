@@ -1,6 +1,6 @@
 # TASK-0091 C 端 AI 创作工作台重构
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -56,15 +56,15 @@
 
 ## 7. Acceptance criteria
 
-- [ ] Given 已有故事或剧本，When 首次打开工作台，Then AI 不占据固定第三栏，主画布获得完整宽度。
-- [ ] Given 用户打开/收起 AI 或目录，When 切换页面后返回，Then同一项目与工作台恢复用户偏好。
-- [ ] Given 视口宽度不超过 1180px，When 打开 AI，Then 显示可关闭的覆盖抽屉，而不是不可触达地隐藏。
-- [ ] Given 窄屏隐藏目录，When 点击“内容目录”，Then 可在覆盖导航中选择内容并关闭遮罩。
-- [ ] Given 尚未初始化故事，Then 主画布明确接受片段、场景描述或一句想法，并展示 AI 的三步协作承诺。
-- [ ] Given 已选择剧本场景、人物或台词，When 点击快捷操作，Then AI 抽屉打开、保留可见上下文并填入可编辑自然语言要求。
-- [ ] Given AI 生成 Candidate，Then 候选仍在主画布评审，关闭抽屉不会 Adopt、Reject 或取消 Run。
-- [ ] 本次触及的工作台壳层不再显示面向内部实现的英文对象名。
-- [ ] Renderer 回归测试、格式检查、Lint、Typecheck、全量测试与 Desktop 构建通过，或记录明确环境限制。
+- [x] Given 已有故事或剧本，When 首次打开工作台，Then AI 不占据固定第三栏，主画布获得完整宽度。
+- [x] Given 用户打开/收起 AI 或目录，When 切换页面后返回，Then 同一项目与工作台恢复用户偏好。
+- [x] Given 视口宽度不超过 1180px，When 打开 AI，Then 显示可关闭的覆盖抽屉，而不是不可触达地隐藏。
+- [x] Given 窄屏隐藏目录，When 点击“内容目录”，Then 可在覆盖导航中选择内容并关闭遮罩。
+- [x] Given 尚未初始化故事，Then 主画布明确接受片段、场景描述或一句想法，并展示 AI 的三步协作承诺。
+- [x] Given 已选择剧本场景、人物或台词，When 点击快捷操作，Then AI 抽屉打开、保留可见上下文并填入可编辑自然语言要求。
+- [x] Given AI 生成 Candidate，Then 候选仍在主画布评审，关闭抽屉不会 Adopt、Reject 或取消 Run。
+- [x] 本次触及的工作台壳层不再显示面向内部实现的英文对象名。
+- [x] Renderer 回归测试、格式检查、Lint、Typecheck、全量测试与 Desktop 构建通过，或记录明确环境限制。
 
 ## 8. Allowed changes
 
@@ -98,9 +98,9 @@ None。文件级小说导入与长片段抽取需要独立 Task 和 Contract 设
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成。
-- 验收映射：待完成。
-- 执行的验证及结果：待完成。
-- 未执行验证和原因：待完成。
-- 已知限制：待完成。
-- Commit：待完成。
+- 修改摘要：新增共享工作台面板状态与抽屉组件；故事和剧本默认收起 AI、可收起目录并按项目持久化；中窄屏使用覆盖抽屉；故事入口支持片段/场景想法与三步协作说明；剧本增加场景、人物和台词级 AI 快捷操作；修正 C 端文案和完成度/待确认语义冲突。
+- 验收映射：组件测试覆盖默认收起、开关和跨挂载偏好恢复；故事测试覆盖自然语言入口、Candidate 评审边界和“8/8 + 待确认”冲突；剧本测试覆盖选择台词、打开 AI、预填指令和显式采用；CSS 断点分别实现 1180px AI 抽屉与 840px 目录抽屉。
+- 执行的验证及结果：受影响文件 Prettier 通过；`pnpm lint` 通过；`pnpm typecheck` 的 8 个工作区通过；故事与剧本定向测试 25/25 通过；`pnpm exec vitest run --maxWorkers=1` 全量 115 个文件、445 项测试通过；`pnpm package` 完成 macOS arm64 打包；真实 Electron 窗口复查故事与剧本默认布局、AI 开关、进度文案、台词级快捷操作和指令预填均通过，未发送 AI 请求。
+- 未执行验证和原因：未做实体移动设备验收；本任务为 Electron 桌面端，窄屏行为通过响应式断点实现和组件行为测试验证。
+- 已知限制：当前首屏文本输入仍限制 500 字；长篇文件导入、分段解析和 Source Canon 抽取需要独立 Task 与 Contract。打包保留仓库既有的 Vite `inlineDynamicImports` 弃用警告，不影响产物生成。
+- Commit：任务规格 `4af4514`；实现与测试 `118dfac`。
