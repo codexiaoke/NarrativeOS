@@ -93,6 +93,8 @@ ADR 的状态是技术决策是否生效的唯一依据。普通规范如无单�
 - `docs/adr/0018-script-owned-continuous-dialogue-and-derived-performance-plans.md`：剧本拥有连续对白语义，Production 编译精确表演执行计划，Execution 不重新设计剧情。
 - `docs/adr/0019-kernel-owned-guided-story-development-workflow.md`：Kernel 持有八阶段故事开发工作流、门禁、新鲜度与专用阶段 Agent。
 - `docs/adr/0020-durable-evidence-backed-creative-research.md`：作品设定候选后的耐久自动调研、固定 Provider、证据档案、创作决策与版本历史。
+- `docs/adr/0021-plot-owned-scene-treatment-and-script-handoff.md`：PlotPlan 拥有场景化剧情稿，StructuredScript 继续唯一拥有正式对白。
+- `docs/adr/0022-plot-owned-episodes-and-durable-screenplay-batches.md`：PlotPlan 拥有分集结构，每集独立剧本版本线，耐久批次逐集生成待确认候选。
 
 ## 当前实现模块
 
