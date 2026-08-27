@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import type {
   ExecutableStoryPlotStageId,
+  DeliveryClassificationSelection,
   NarrativeOntologySnapshot,
   NarrativeOverview,
   PlotPlanSnapshot,
@@ -18,6 +19,7 @@ export interface PlotStageContextCompilation {
 }
 
 export function compilePlotStageContext(input: {
+  readonly deliveryClassification: DeliveryClassificationSelection;
   readonly instruction: string;
   readonly ontology: NarrativeOntologySnapshot;
   readonly overview: NarrativeOverview;
@@ -27,6 +29,10 @@ export function compilePlotStageContext(input: {
   readonly world: WorldStateSnapshot;
 }): PlotStageContextCompilation {
   const contextJson = JSON.stringify({
+    deliveryTarget: {
+      contentFormTermId: input.deliveryClassification.contentFormTermId,
+      structure: input.deliveryClassification.structure,
+    },
     currentFormalPlotPlan: projectPlotPlanContext(input.stageId, input.plot.currentVersion),
     narrative: {
       logline: input.overview.currentStoryDesign.logline,
@@ -161,6 +167,7 @@ function systemPromptFor(stageId: ExecutableStoryPlotStageId): string {
   const stageRule =
     stageId === 'plot_structure'
       ? `建立主题、唯一主线、必要支线、戏剧义务、人物弧与高潮。剧情结构阶段不得提前展开场景规划：只提供 1 个代表性 SceneContract 和 1 个 BeatContract 作为下一阶段的结构锚点；完整场景与节拍由 scene_planning 阶段生成。
+EpisodeContract 的数量、单集目标时长和作品形态必须遵循锁定上下文中的 deliveryTarget；系列项目要先形成完整分集骨架，未来集允许暂时没有 SceneContract，但不得把整季写进一个 Episode。
 上述 1 个 Scene/Beat 限制只适用于尚无正式 PlotPlan 的首版候选。修订已有正式 PlotPlan 时，必须完整保留所有未被用户要求改变的 SceneContract 与 BeatContract，不得把已有场景或节拍缩减为首版骨架。
 首版候选保持紧凑：1 条主线、至多 1 条必要支线、1–3 个戏剧义务和 1–3 条人物弧；描述字段应简洁，非必要数组保持为空。
 当存在会明显改变主线、人物选择、高潮、结局或主题表达的方向时，默认给出 2–4 个互斥 decisionProposals，明确推荐项、理由和下游影响。普通信息缺口放入 openQuestions。`

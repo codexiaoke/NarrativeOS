@@ -721,7 +721,7 @@ b {
 
 .screenplay-outline {
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto minmax(0, 1fr);
   border-right: 1px solid var(--nos-sys-color-border-subtle);
 }
 
@@ -780,6 +780,107 @@ b {
 
 .screenplay-search input::placeholder {
   color: var(--nos-sys-color-text-disabled);
+}
+
+.screenplay-episode-list {
+  display: grid;
+  max-height: 196px;
+  gap: 2px;
+  overflow: auto;
+  padding: 0 var(--nos-space-2) var(--nos-space-2);
+  scrollbar-width: thin;
+}
+
+.screenplay-episode-list > button {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--nos-space-2);
+  padding: var(--nos-space-2);
+  color: var(--nos-sys-color-text-muted);
+  background: transparent;
+  border-radius: var(--nos-radius-md);
+  text-align: left;
+  cursor: pointer;
+}
+
+.screenplay-episode-list > button:hover,
+.screenplay-episode-list > button.is-selected {
+  background: var(--nos-sys-color-surface-hover);
+}
+
+.screenplay-episode-list > button.is-selected {
+  color: var(--nos-sys-color-text-accent);
+  box-shadow: inset 2px 0 var(--nos-sys-color-border-focus);
+}
+
+.screenplay-episode-list span,
+.screenplay-episode-list small {
+  font-size: var(--nos-font-size-9);
+  white-space: nowrap;
+}
+
+.screenplay-episode-list strong {
+  overflow: hidden;
+  color: var(--nos-sys-color-text-secondary);
+  font-size: var(--nos-font-size-11);
+  font-weight: var(--nos-font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.screenplay-episode-list .is-selected strong {
+  color: var(--nos-sys-color-text-primary);
+}
+
+.screenplay-batch {
+  display: grid;
+  gap: var(--nos-space-2);
+  margin: 0 var(--nos-space-3) var(--nos-space-2);
+  padding: var(--nos-space-2);
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  background: var(--nos-sys-color-surface-base);
+  border-radius: var(--nos-radius-md);
+}
+
+.screenplay-batch > header,
+.screenplay-batch > header > span,
+.screenplay-batch__entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nos-space-2);
+}
+
+.screenplay-batch > header > span {
+  color: var(--nos-sys-color-text-primary);
+  font-size: var(--nos-font-size-10);
+}
+
+.screenplay-batch > header small,
+.screenplay-batch__entry {
+  color: var(--nos-sys-color-text-muted);
+  font-size: var(--nos-font-size-9);
+}
+
+.screenplay-batch__track {
+  height: 3px;
+  overflow: hidden;
+  background: var(--nos-sys-color-surface-hover);
+  border-radius: var(--nos-radius-full);
+}
+
+.screenplay-batch__track > span {
+  display: block;
+  height: 100%;
+  background: var(--nos-sys-color-text-accent);
+}
+
+.screenplay-batch__entry button {
+  padding: 0;
+  color: var(--nos-sys-color-text-accent);
+  font-size: var(--nos-font-size-9);
+  cursor: pointer;
 }
 
 .screenplay-scene-list {

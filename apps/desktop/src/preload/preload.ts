@@ -73,6 +73,9 @@ import {
   NARRATIVE_CANCEL_SCREENPLAY_AGENT_RUN_CHANNEL,
   NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_CHANNEL,
   NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_CHANNEL,
+  NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_CHANNEL,
+  NARRATIVE_CANCEL_SCREENPLAY_GENERATION_BATCH_CHANNEL,
+  NARRATIVE_RETRY_SCREENPLAY_GENERATION_ENTRY_CHANNEL,
   artifactImportIpcPayloadSchema,
   artifactImportResponseSchema,
   artifactListRequestSchema,
@@ -212,6 +215,12 @@ import {
   narrativeAdoptScreenplayAgentCandidateResponseSchema,
   narrativeRejectScreenplayAgentCandidateRequestSchema,
   narrativeRejectScreenplayAgentCandidateResponseSchema,
+  narrativeStartScreenplayGenerationBatchRequestSchema,
+  narrativeStartScreenplayGenerationBatchResponseSchema,
+  narrativeCancelScreenplayGenerationBatchRequestSchema,
+  narrativeCancelScreenplayGenerationBatchResponseSchema,
+  narrativeRetryScreenplayGenerationEntryRequestSchema,
+  narrativeRetryScreenplayGenerationEntryResponseSchema,
   PROJECT_CREATE_CHANNEL,
   PROJECT_GET_DELIVERY_BRIEFS_CHANNEL,
   PROJECT_LIST_CHANNEL,
@@ -476,6 +485,9 @@ import {
   type NarrativeCancelScreenplayAgentRunRequest,
   type NarrativeAdoptScreenplayAgentCandidateRequest,
   type NarrativeRejectScreenplayAgentCandidateRequest,
+  type NarrativeStartScreenplayGenerationBatchRequest,
+  type NarrativeCancelScreenplayGenerationBatchRequest,
+  type NarrativeRetryScreenplayGenerationEntryRequest,
   type ScreenplayAgentAdoptionResult,
   type ScreenplayAgentWorkspace,
   type DeepSeekConnectionTestResult,
@@ -657,7 +669,10 @@ export interface NarrativeOSBridge {
     startScreenplayAgentRun(
       input: NarrativeStartScreenplayAgentRunRequest['payload'],
     ): Promise<ScreenplayAgentWorkspace>;
-    getScreenplayAgentWorkspace(projectId: string): Promise<ScreenplayAgentWorkspace>;
+    getScreenplayAgentWorkspace(
+      projectId: string,
+      episodeContractId?: string | null,
+    ): Promise<ScreenplayAgentWorkspace>;
     cancelScreenplayAgentRun(
       input: NarrativeCancelScreenplayAgentRunRequest['payload'],
     ): Promise<ScreenplayAgentWorkspace>;
@@ -666,6 +681,15 @@ export interface NarrativeOSBridge {
     ): Promise<ScreenplayAgentAdoptionResult>;
     rejectScreenplayAgentCandidate(
       input: NarrativeRejectScreenplayAgentCandidateRequest['payload'],
+    ): Promise<ScreenplayAgentWorkspace>;
+    startScreenplayGenerationBatch(
+      input: NarrativeStartScreenplayGenerationBatchRequest['payload'],
+    ): Promise<ScreenplayAgentWorkspace>;
+    cancelScreenplayGenerationBatch(
+      input: NarrativeCancelScreenplayGenerationBatchRequest['payload'],
+    ): Promise<ScreenplayAgentWorkspace>;
+    retryScreenplayGenerationEntry(
+      input: NarrativeRetryScreenplayGenerationEntryRequest['payload'],
     ): Promise<ScreenplayAgentWorkspace>;
     runStoryValidation(
       input: NarrativeRunStoryValidationRequest['payload'],
@@ -1555,8 +1579,12 @@ const bridge: NarrativeOSBridge = Object.freeze({
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },
-    getScreenplayAgentWorkspace: async (projectId: string): Promise<ScreenplayAgentWorkspace> => {
+    getScreenplayAgentWorkspace: async (
+      projectId: string,
+      episodeContractId: string | null = null,
+    ): Promise<ScreenplayAgentWorkspace> => {
       const payload = narrativeGetScreenplayAgentWorkspaceRequestSchema.shape.payload.parse({
+        episodeContractId,
         projectId,
       });
       const response = narrativeGetScreenplayAgentWorkspaceResponseSchema.parse(
@@ -1593,6 +1621,39 @@ const bridge: NarrativeOSBridge = Object.freeze({
         narrativeRejectScreenplayAgentCandidateRequestSchema.shape.payload.parse(input);
       const response = narrativeRejectScreenplayAgentCandidateResponseSchema.parse(
         await ipcRenderer.invoke(NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    startScreenplayGenerationBatch: async (
+      input: NarrativeStartScreenplayGenerationBatchRequest['payload'],
+    ): Promise<ScreenplayAgentWorkspace> => {
+      const payload =
+        narrativeStartScreenplayGenerationBatchRequestSchema.shape.payload.parse(input);
+      const response = narrativeStartScreenplayGenerationBatchResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    cancelScreenplayGenerationBatch: async (
+      input: NarrativeCancelScreenplayGenerationBatchRequest['payload'],
+    ): Promise<ScreenplayAgentWorkspace> => {
+      const payload =
+        narrativeCancelScreenplayGenerationBatchRequestSchema.shape.payload.parse(input);
+      const response = narrativeCancelScreenplayGenerationBatchResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_CANCEL_SCREENPLAY_GENERATION_BATCH_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    retryScreenplayGenerationEntry: async (
+      input: NarrativeRetryScreenplayGenerationEntryRequest['payload'],
+    ): Promise<ScreenplayAgentWorkspace> => {
+      const payload =
+        narrativeRetryScreenplayGenerationEntryRequestSchema.shape.payload.parse(input);
+      const response = narrativeRetryScreenplayGenerationEntryResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_RETRY_SCREENPLAY_GENERATION_ENTRY_CHANNEL, payload),
       );
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;

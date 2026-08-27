@@ -39,6 +39,7 @@ import { PLOT_STAGE_CONVERSATION_MIGRATION_SQL } from './plot-stage-conversation
 import { SCREENPLAY_AGENT_MIGRATION_SQL } from './screenplay-agent-migration';
 import { SCENE_TREATMENT_MIGRATION_SQL } from './scene-treatment-migration';
 import { EPISODE_CONTRACT_MIGRATION_SQL } from './episode-contract-migration';
+import { EPISODIC_SCREENPLAY_MIGRATION_SQL } from './episodic-screenplay-migration';
 
 interface SqlMigration {
   readonly id: string;
@@ -1321,6 +1322,10 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0040_project_episode_contracts',
     sql: EPISODE_CONTRACT_MIGRATION_SQL,
   },
+  {
+    id: '0041_project_episodic_screenplay',
+    sql: EPISODIC_SCREENPLAY_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -1373,6 +1378,7 @@ export const PROJECT_CAUSAL_STORYLINE_MIGRATION_ID = '0036_project_causal_storyl
 export const PROJECT_PLOT_STAGE_CONVERSATION_MIGRATION_ID = '0037_project_plot_stage_conversation';
 export const PROJECT_SCENE_TREATMENTS_MIGRATION_ID = '0039_project_scene_treatments';
 export const PROJECT_EPISODE_CONTRACTS_MIGRATION_ID = '0040_project_episode_contracts';
+export const PROJECT_EPISODIC_SCREENPLAY_MIGRATION_ID = '0041_project_episodic_screenplay';
 
 export function findFirstPendingProjectMigrationId(
   database: Database.Database,

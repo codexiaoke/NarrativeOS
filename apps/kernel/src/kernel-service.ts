@@ -73,6 +73,9 @@ import {
   NARRATIVE_CANCEL_SCREENPLAY_AGENT_RUN_OPERATION,
   NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_OPERATION,
   NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION,
+  NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_OPERATION,
+  NARRATIVE_CANCEL_SCREENPLAY_GENERATION_BATCH_OPERATION,
+  NARRATIVE_RETRY_SCREENPLAY_GENERATION_ENTRY_OPERATION,
   PROJECT_CREATE_OPERATION,
   PROJECT_LIST_OPERATION,
   PROJECT_OPEN_OPERATION,
@@ -184,6 +187,9 @@ import {
   narrativeCancelScreenplayAgentRunRequestSchema,
   narrativeAdoptScreenplayAgentCandidateRequestSchema,
   narrativeRejectScreenplayAgentCandidateRequestSchema,
+  narrativeStartScreenplayGenerationBatchRequestSchema,
+  narrativeCancelScreenplayGenerationBatchRequestSchema,
+  narrativeRetryScreenplayGenerationEntryRequestSchema,
   projectCreateRequestSchema,
   projectListRequestSchema,
   projectOpenRequestSchema,
@@ -786,7 +792,7 @@ export async function createKernelService(options: {
   });
   queryBus.register(NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION, async (payload) => {
     const input = narrativeGetScreenplayAgentWorkspaceRequestSchema.shape.payload.parse(payload);
-    return screenplayAgents.getWorkspace(input.projectId);
+    return screenplayAgents.getWorkspace(input.projectId, input.episodeContractId);
   });
   commandBus.register(NARRATIVE_CANCEL_SCREENPLAY_AGENT_RUN_OPERATION, async (payload) => {
     return screenplayAgents.cancel(
@@ -801,6 +807,21 @@ export async function createKernelService(options: {
   commandBus.register(NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION, async (payload) => {
     return screenplayAgents.reject(
       narrativeRejectScreenplayAgentCandidateRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_OPERATION, async (payload) => {
+    return screenplayAgents.startGenerationBatch(
+      narrativeStartScreenplayGenerationBatchRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(NARRATIVE_CANCEL_SCREENPLAY_GENERATION_BATCH_OPERATION, async (payload) => {
+    return screenplayAgents.cancelGenerationBatch(
+      narrativeCancelScreenplayGenerationBatchRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(NARRATIVE_RETRY_SCREENPLAY_GENERATION_ENTRY_OPERATION, async (payload) => {
+    return screenplayAgents.retryGenerationEntry(
+      narrativeRetryScreenplayGenerationEntryRequestSchema.shape.payload.parse(payload),
     );
   });
   commandBus.register(PRODUCTION_SET_VISUAL_CLASSIFICATION_OPERATION, async (payload) => {
@@ -1147,6 +1168,9 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === NARRATIVE_CANCEL_SCREENPLAY_AGENT_RUN_OPERATION ||
     operation === NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_OPERATION ||
     operation === NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION ||
+    operation === NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_OPERATION ||
+    operation === NARRATIVE_CANCEL_SCREENPLAY_GENERATION_BATCH_OPERATION ||
+    operation === NARRATIVE_RETRY_SCREENPLAY_GENERATION_ENTRY_OPERATION ||
     operation === NARRATIVE_PUBLISH_PLOT_PLAN_OPERATION ||
     operation === NARRATIVE_SAVE_STRUCTURED_SCRIPT_OPERATION ||
     operation === NARRATIVE_PUBLISH_SCRIPT_RELEASE_OPERATION ||

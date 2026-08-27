@@ -2,6 +2,8 @@ import {
   ArrowLeft,
   CircleAlert,
   FilePenLine,
+  ListVideo,
+  Play,
   RefreshCcw,
   Search,
   Send,
@@ -53,6 +55,7 @@ const interactionLabels = {
 export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: ScreenplayWorkspaceProps) {
   const [phase, setPhase] = useState<LoadPhase>('loading');
   const [collection, setCollection] = useState<StructuredScriptCollection | null>(null);
+  const [selectedEpisodeContractId, setSelectedEpisodeContractId] = useState<string | null>(null);
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null);
   const [sceneSearch, setSceneSearch] = useState('');
   const [worldState, setWorldState] = useState<WorldStateSnapshot | null>(null);
@@ -68,6 +71,52 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
   const [agentBusy, setAgentBusy] = useState(false);
   const { configuration, loadError: modelLoadError } = useGlobalTextModel();
 
+  const loadEpisodeContent = useCallback(
+    async (workspace: ScreenplayAgentWorkspace): Promise<void> => {
+      const episode = workspace.episodes.find(
+        (candidate) => candidate.episodeContractId === workspace.episodeContractId,
+      );
+      setSelectedEpisodeContractId(workspace.episodeContractId);
+      setSelectedSceneId(null);
+      setSelectedDialogueLineId(null);
+      setInspectedCharacterId(null);
+      setAnalysis(null);
+      setWorldState(null);
+      setOntology(null);
+      if (episode?.narrativeRealizationId === null || episode === undefined) {
+        setCollection({ items: [], projectId, state: 'empty' });
+        return;
+      }
+      const nextCollection = await window.narrativeOS.narrative.getStructuredScript({
+        narrativeRealizationId: episode.narrativeRealizationId,
+        projectId,
+        structuredScriptVersionId: null,
+      });
+      const nextScript = nextCollection.items[0] ?? null;
+      setCollection(nextCollection);
+      setSelectedSceneId(firstScene(nextScript)?.scriptSceneId ?? null);
+      if (nextScript === null) return;
+      const [nextWorldState, nextOntology] = await Promise.all([
+        window.narrativeOS.narrative
+          .getWorldState({
+            branchId: nextScript.branchId,
+            canonScopeId: nextScript.canonScopeId,
+            entityIds: [],
+            projectId,
+            realityFrameId: nextScript.realityFrameId,
+            reviewScope: 'accepted',
+            storyBaselineId: nextScript.storyBaseline.storyBaselineId,
+            worldOrdinal: 0,
+          })
+          .catch(() => null),
+        window.narrativeOS.narrative.getOntology(projectId).catch(() => null),
+      ]);
+      setWorldState(nextWorldState);
+      setOntology(nextOntology);
+    },
+    [projectId],
+  );
+
   const load = useCallback(async (): Promise<void> => {
     setPhase('loading');
     setAnalysis(null);
@@ -78,6 +127,7 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
     setSelectedDialogueLineId(null);
     setFinalization(null);
     setAgentWorkspace(null);
+    setSelectedEpisodeContractId(null);
 
     try {
       const overview = await window.narrativeOS.narrative.getOverview(projectId);
@@ -94,35 +144,7 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
       ]);
       setFinalization(nextFinalization);
       setAgentWorkspace(nextAgentWorkspace);
-
-      const nextCollection = await window.narrativeOS.narrative.getStructuredScript({
-        narrativeRealizationId: null,
-        projectId,
-        structuredScriptVersionId: null,
-      });
-      const script = nextCollection.items[0] ?? null;
-      setCollection(nextCollection);
-      setSelectedSceneId(firstScene(script)?.scriptSceneId ?? null);
-
-      if (script !== null) {
-        const [nextWorldState, nextOntology] = await Promise.all([
-          window.narrativeOS.narrative
-            .getWorldState({
-              branchId: script.branchId,
-              canonScopeId: script.canonScopeId,
-              entityIds: [],
-              projectId,
-              realityFrameId: script.realityFrameId,
-              reviewScope: 'accepted',
-              storyBaselineId: script.storyBaseline.storyBaselineId,
-              worldOrdinal: 0,
-            })
-            .catch(() => null),
-          window.narrativeOS.narrative.getOntology(projectId).catch(() => null),
-        ]);
-        setWorldState(nextWorldState);
-        setOntology(nextOntology);
-      }
+      await loadEpisodeContent(nextAgentWorkspace);
 
       setPhase('ready');
     } catch {
@@ -130,7 +152,7 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
       setSelectedSceneId(null);
       setPhase('error');
     }
-  }, [projectId]);
+  }, [loadEpisodeContent, projectId]);
 
   useEffect(() => {
     void Promise.resolve().then(load);
@@ -138,15 +160,23 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
 
   useEffect(() => {
     const run = agentWorkspace?.activeRun;
-    if (run?.status !== 'prepared' && run?.status !== 'running') return;
+    const batch = agentWorkspace?.generationBatch;
+    const runActive = run?.status === 'prepared' || run?.status === 'running';
+    const batchActive = batch?.status === 'queued' || batch?.status === 'running';
+    if (!runActive && !batchActive) return;
     const timer = window.setInterval(() => {
       void window.narrativeOS.narrative
-        .getScreenplayAgentWorkspace(projectId)
+        .getScreenplayAgentWorkspace(projectId, selectedEpisodeContractId)
         .then(setAgentWorkspace)
         .catch(() => setAgentError('无法刷新 AI 运行状态，请稍后重试。'));
     }, 800);
     return () => window.clearInterval(timer);
-  }, [agentWorkspace?.activeRun, projectId]);
+  }, [
+    agentWorkspace?.activeRun,
+    agentWorkspace?.generationBatch,
+    projectId,
+    selectedEpisodeContractId,
+  ]);
 
   const script = collection?.items[0] ?? null;
   const scenes = useMemo(
@@ -182,6 +212,91 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
     selectedDialogueLine,
     speakerNames,
   );
+  const episodes = agentWorkspace?.episodes ?? [];
+  const selectedEpisode = episodes.find(
+    (episode) => episode.episodeContractId === selectedEpisodeContractId,
+  );
+  const remainingEpisodeCount = episodes.filter((episode) => episode.state === 'planned').length;
+  const generationBatch = agentWorkspace?.generationBatch ?? null;
+
+  async function selectEpisode(episodeContractId: string): Promise<void> {
+    if (episodeContractId === selectedEpisodeContractId) return;
+    setAgentError(null);
+    try {
+      const workspace = await window.narrativeOS.narrative.getScreenplayAgentWorkspace(
+        projectId,
+        episodeContractId,
+      );
+      setAgentWorkspace(workspace);
+      await loadEpisodeContent(workspace);
+    } catch {
+      setAgentError('无法打开这一集，请稍后重试。');
+    }
+  }
+
+  async function startBackgroundGeneration(): Promise<void> {
+    if (agentBusy || remainingEpisodeCount === 0) return;
+    const resolution = resolveGlobalTextModel(configuration, cloudAllowed);
+    if (!resolution.ok) {
+      setAgentError(resolution.message);
+      return;
+    }
+    setAgentBusy(true);
+    setAgentError(null);
+    try {
+      setAgentWorkspace(
+        await window.narrativeOS.narrative.startScreenplayGenerationBatch({
+          episodeContractIds: [],
+          idempotencyKey: crypto.randomUUID(),
+          instruction:
+            '依照已经确认的故事、人物世界、剧情计划与每集场景契约，逐集完成正式剧本候选。保持人物声音一致、场景可拍、对白自然，并保留每集开场吸引力与结尾推动力。',
+          projectId,
+          provider: resolution.provider,
+        }),
+      );
+    } catch (error) {
+      setAgentError(storyAgentRunFailureMessage(error, configuration?.settings));
+    } finally {
+      setAgentBusy(false);
+    }
+  }
+
+  async function cancelBackgroundGeneration(): Promise<void> {
+    if (generationBatch === null || agentBusy) return;
+    setAgentBusy(true);
+    setAgentError(null);
+    try {
+      setAgentWorkspace(
+        await window.narrativeOS.narrative.cancelScreenplayGenerationBatch({
+          batchId: generationBatch.batchId,
+          projectId,
+        }),
+      );
+    } catch (error) {
+      setAgentError(storyAgentRunFailureMessage(error, configuration?.settings));
+    } finally {
+      setAgentBusy(false);
+    }
+  }
+
+  async function retryGenerationEntry(entryId: string): Promise<void> {
+    if (agentBusy) return;
+    setAgentBusy(true);
+    setAgentError(null);
+    try {
+      setAgentWorkspace(
+        await window.narrativeOS.narrative.retryScreenplayGenerationEntry({
+          entryId,
+          idempotencyKey: crypto.randomUUID(),
+          projectId,
+        }),
+      );
+    } catch (error) {
+      setAgentError(storyAgentRunFailureMessage(error, configuration?.settings));
+    } finally {
+      setAgentBusy(false);
+    }
+  }
 
   async function runDiagnostics(): Promise<void> {
     if (script === null) return;
@@ -203,6 +318,11 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
     event.preventDefault();
     const userInstruction = agentInput.trim();
     if (userInstruction.length === 0 || agentBusy) return;
+    const episodeContractId = agentWorkspace?.episodeContractId;
+    if (episodeContractId === null || episodeContractId === undefined) {
+      setAgentError('当前还没有可创作的分集，请先完成剧情分集规划。');
+      return;
+    }
     const resolution = resolveGlobalTextModel(configuration, cloudAllowed);
     if (!resolution.ok) {
       setAgentError(resolution.message);
@@ -213,6 +333,7 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
     try {
       setAgentWorkspace(
         await window.narrativeOS.narrative.startScreenplayAgentRun({
+          episodeContractId,
           idempotencyKey: crypto.randomUUID(),
           instruction: compileScopedInstruction(userInstruction, agentContext),
           projectId,
@@ -248,7 +369,7 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
           projectId,
         });
         setAgentWorkspace(result.workspace);
-        await load();
+        await loadEpisodeContent(result.workspace);
       } else {
         setAgentWorkspace(
           await window.narrativeOS.narrative.rejectScreenplayAgentCandidate({
@@ -281,7 +402,7 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
         <div className="screenplay-toolbar__title">
           <span>剧本</span>
           <strong id="screenplay-workspace-title">
-            {phase === 'error' ? '读取失败' : (script?.title ?? '尚未建立')}
+            {phase === 'error' ? '读取失败' : (script?.title ?? selectedEpisode?.title ?? '尚未建立')}
           </strong>
           <small>
             {phase === 'error'
@@ -294,6 +415,26 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
           </small>
         </div>
         <div className="screenplay-toolbar__actions">
+          {generationBatch?.status === 'queued' || generationBatch?.status === 'running' ? (
+            <button
+              className="secondary-button"
+              onClick={() => void cancelBackgroundGeneration()}
+              type="button"
+            >
+              <Square aria-hidden="true" size={13} />
+              停止后台创作
+            </button>
+          ) : (
+            <button
+              className="secondary-button"
+              disabled={remainingEpisodeCount === 0 || agentBusy}
+              onClick={() => void startBackgroundGeneration()}
+              type="button"
+            >
+              <Play aria-hidden="true" size={13} />
+              后台创作剩余 {remainingEpisodeCount} 集
+            </button>
+          )}
           <button
             className="secondary-button"
             disabled={script === null || analysisPhase === 'working'}
@@ -316,10 +457,40 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
             <>
               <header>
                 <div>
-                  <strong>场景</strong>
-                  <small>{scenes.length} 场</small>
+                  <strong>分集与场景</strong>
+                  <small>
+                    {episodes.length} 集 · 当前 {scenes.length} 场
+                  </small>
                 </div>
               </header>
+              <div className="screenplay-episode-list" aria-label="分集列表">
+                {episodes.map((episode) => (
+                  <button
+                    aria-current={
+                      episode.episodeContractId === selectedEpisodeContractId ? 'true' : undefined
+                    }
+                    className={
+                      episode.episodeContractId === selectedEpisodeContractId
+                        ? 'is-selected'
+                        : undefined
+                    }
+                    key={episode.episodeContractId}
+                    onClick={() => void selectEpisode(episode.episodeContractId)}
+                    type="button"
+                  >
+                    <span>第 {episode.episodeNumber} 集</span>
+                    <strong>{episode.title}</strong>
+                    <small>{episodeStateLabel(episode.state)}</small>
+                  </button>
+                ))}
+              </div>
+              {generationBatch === null ? null : (
+                <GenerationBatchProgress
+                  batch={generationBatch}
+                  episodes={episodes}
+                  onRetry={(entryId) => void retryGenerationEntry(entryId)}
+                />
+              )}
               <label className="screenplay-search">
                 <Search aria-hidden="true" size={14} />
                 <span className="visually-hidden">搜索场景</span>
@@ -414,7 +585,10 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
           ) : (
             <article className="screenplay-page" aria-labelledby="selected-scene-heading">
               <header className="screenplay-page__header">
-                <small>场景 {scenes.indexOf(selectedScene) + 1}</small>
+                <small>
+                  第 {selectedEpisode?.episodeNumber ?? '—'} 集 · 场景{' '}
+                  {scenes.indexOf(selectedScene) + 1}
+                </small>
                 <h2 id="selected-scene-heading">{selectedScene.heading}</h2>
               </header>
               <div className="screenplay-page__body">
@@ -491,6 +665,9 @@ function ScreenplayConversation({
 }) {
   const run = workspace?.activeRun;
   const running = run?.status === 'prepared' || run?.status === 'running';
+  const batchRunning =
+    workspace?.generationBatch?.status === 'queued' ||
+    workspace?.generationBatch?.status === 'running';
   const handoffReady =
     finalization?.handoffIsCurrent === true && finalization.currentHandoff !== null;
   const persistedFailure =
@@ -519,6 +696,8 @@ function ScreenplayConversation({
         )}
         {running ? (
           <p className="screenplay-conversation__working">AI 正在编写并检查候选…</p>
+        ) : batchRunning ? (
+          <p className="screenplay-conversation__working">AI 正在后台逐集创作，可在左侧查看进度…</p>
         ) : null}
         {error === null && persistedFailure === null ? null : (
           <p className="screenplay-conversation__error" role="alert">
@@ -536,7 +715,7 @@ function ScreenplayConversation({
         ) : null}
         <textarea
           aria-label="给剧本 AI 的消息"
-          disabled={!handoffReady || running}
+          disabled={!handoffReady || running || batchRunning}
           maxLength={4_000}
           onChange={(event) => onInputChange(event.target.value)}
           placeholder={handoffReady ? '例如：先写第一场，动作克制，对白简短…' : '等待故事交接'}
@@ -550,7 +729,7 @@ function ScreenplayConversation({
         ) : (
           <button
             aria-label="发送消息"
-            disabled={busy || input.trim().length === 0 || !handoffReady}
+            disabled={busy || batchRunning || input.trim().length === 0 || !handoffReady}
             type="submit"
           >
             <Send size={15} />
@@ -559,6 +738,78 @@ function ScreenplayConversation({
       </form>
     </div>
   );
+}
+
+function GenerationBatchProgress({
+  batch,
+  episodes,
+  onRetry,
+}: {
+  readonly batch: NonNullable<ScreenplayAgentWorkspace['generationBatch']>;
+  readonly episodes: ScreenplayAgentWorkspace['episodes'];
+  readonly onRetry: (entryId: string) => void;
+}) {
+  const completed = batch.entries.filter((entry) => entry.status === 'reviewable').length;
+  return (
+    <section className="screenplay-batch" aria-label="后台创作进度">
+      <header>
+        <span>
+          <ListVideo aria-hidden="true" size={13} />
+          后台创作
+        </span>
+        <small>
+          {completed}/{batch.entries.length}
+        </small>
+      </header>
+      <div className="screenplay-batch__track" aria-hidden="true">
+        <span style={{ width: `${(completed / Math.max(batch.entries.length, 1)) * 100}%` }} />
+      </div>
+      {batch.entries.map((entry) => {
+        const episode = episodes.find(
+          (candidate) => candidate.episodeContractId === entry.episodeContractId,
+        );
+        const retryable = entry.status === 'failed' || entry.status === 'needs_attention';
+        return (
+          <div className="screenplay-batch__entry" key={entry.entryId}>
+            <span>第 {episode?.episodeNumber ?? '—'} 集</span>
+            {retryable ? (
+              <button onClick={() => onRetry(entry.entryId)} type="button">
+                重试
+              </button>
+            ) : (
+              <small>{generationEntryStateLabel(entry.status)}</small>
+            )}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+function episodeStateLabel(state: ScreenplayAgentWorkspace['episodes'][number]['state']): string {
+  const labels = {
+    draft: '草稿',
+    failed: '需重试',
+    generating: '创作中',
+    planned: '待创作',
+    reviewable: '待确认',
+    unplanned: '待规划',
+  } as const;
+  return labels[state];
+}
+
+function generationEntryStateLabel(
+  state: NonNullable<ScreenplayAgentWorkspace['generationBatch']>['entries'][number]['status'],
+): string {
+  const labels = {
+    cancelled: '已停止',
+    failed: '失败',
+    needs_attention: '需确认',
+    queued: '排队中',
+    reviewable: '待确认',
+    running: '创作中',
+  } as const;
+  return labels[state];
 }
 
 function screenplayRunFailureMessage(code: string | null): string {

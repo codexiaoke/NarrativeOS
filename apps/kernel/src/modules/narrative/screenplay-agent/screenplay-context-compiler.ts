@@ -21,6 +21,7 @@ export interface ScreenplayContextCompilation {
 
 export function compileScreenplayContext(input: {
   readonly currentScript: StructuredScriptVersion | null;
+  readonly episode: PlotPlanVersion['episodeContracts'][number];
   readonly handoff: ScriptHandoffVersion;
   readonly instruction: string;
   readonly ontology: NarrativeOntologySnapshot;
@@ -39,7 +40,8 @@ export function compileScreenplayContext(input: {
       title: input.overview.currentStoryDesign.title,
     },
     ontology: input.ontology,
-    plotPlan: input.plot,
+    episode: input.episode,
+    plotPlan: episodePlotContext(input.plot, input.episode.sceneContractIds),
     previousCandidate:
       input.workspace.reviewReadiness.state === 'actionable'
         ? (input.workspace.latestCandidate?.content ?? null)
@@ -49,7 +51,7 @@ export function compileScreenplayContext(input: {
   });
   const systemPrompt = `你是 NarrativeOS 的剧本作者 Agent。你只能把锁定上下文中的正式故事转化为剧本，不得用模型记忆补造人物、地点、事件、事实、时代、题材或世界规则。
 ScriptHandoff、StoryBaseline、PlotPlan、Ontology 和 accepted Story Graph 是唯一事实边界。所有人物、场景契约、节拍契约和事件引用必须复用上下文中的 UUID。内部剧本 UUID 与 order 由 Kernel 创建；你只需按正确顺序输出 scenes、beats 和 elements，不要自行生成内部 UUID 或 order。
-首轮只实现 PlotPlan 按 discourse order 排列的前 1–2 个 SceneContract，并实现这些场景下的全部 BeatContract。不要跳到后续场景，不要一次写完整长篇。后续范围写入 coverage.nextScope。
+本轮只实现锁定 EpisodeContract 中按 discourse order 排列的 SceneContract，并实现这些场景下的全部 BeatContract；单次最多 6 场。不要写入其他分集。未完成范围写入 coverage.nextScope。
 若已有 currentFormalScript 或 previousCandidate，返回完整可采用快照：保留用户未要求改变的内容，只修改明确要求的部分；不得返回局部 Patch。
 每个 ScriptScene/ScriptBeat 必须一一映射到锁定 PlotPlan 的 SceneContract/BeatContract。Scene、Beat 和同一 Beat 内 Action/Dialogue/PerformanceBeat 的 order 都从 0 连续排列。
 若 SceneContract 存在 SceneTreatment，必须按其中 elements 的顺序和人物意图实现这一场的动作与对白。flexible 台词可以在不改变事实、目的、潜台词和披露边界的前提下自然扩写；preserve_exact 关键台词必须由同一 speakerCharacterId 逐字写入对应场景，不能删减、改写或挪到其他场景。SceneTreatment 是实现依据，不是允许补造事实的来源。
@@ -61,6 +63,21 @@ DialogueLine 是一名说话者的一次连续发声；每条对白使用本次�
     contextJson,
     systemPrompt,
     userPrompt: `用户本轮要求：\n${input.instruction}\n\n锁定的本地项目上下文：\n${contextJson}`,
+  };
+}
+
+function episodePlotContext(plot: PlotPlanVersion, sceneContractIds: readonly string[]) {
+  const allowed = new Set(sceneContractIds);
+  return {
+    ...plot,
+    beatContracts: plot.beatContracts.filter((beat) => allowed.has(beat.sceneContractId)),
+    episodeContracts: plot.episodeContracts.filter((episode) =>
+      episode.sceneContractIds.some((sceneId) => allowed.has(sceneId)),
+    ),
+    sceneContracts: plot.sceneContracts.filter((scene) => allowed.has(scene.sceneContractId)),
+    sceneTreatments: plot.sceneTreatments.filter((treatment) =>
+      allowed.has(treatment.sceneContractId),
+    ),
   };
 }
 

@@ -3,10 +3,15 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   DEEPSEEK_CREDENTIAL_REF,
   screenplayAgentProposalSchema,
+  storyAgentProviderSchema,
   type NarrativeAdoptScreenplayAgentCandidateRequest,
+  type NarrativeCancelScreenplayGenerationBatchRequest,
   type NarrativeCancelScreenplayAgentRunRequest,
   type NarrativeRejectScreenplayAgentCandidateRequest,
+  type NarrativeRetryScreenplayGenerationEntryRequest,
   type NarrativeStartScreenplayAgentRunRequest,
+  type NarrativeStartScreenplayGenerationBatchRequest,
+  type PlotPlanVersion,
   type ScreenplayAgentAdoptionResult,
   type ScreenplayAgentWorkspace,
 } from '@narrativeos/contracts';
@@ -46,6 +51,7 @@ const OUTPUT_CONTRACT_VERSION = 'nos.output.screenplay-candidate:v1';
 export class ScreenplayAgentService {
   readonly #reconciled = new Set<string>();
   readonly #tasks = new Map<string, Promise<void>>();
+  readonly #batchTasks = new Map<string, Promise<void>>();
 
   public constructor(
     private readonly options: {
@@ -77,17 +83,11 @@ export class ScreenplayAgentService {
         throw new NarrativeError('DEPENDENCY_ERROR', 'Project does not allow cloud Providers.');
       }
     }
-    const [overview, finalization, plot, scripts, ontology, currentWorkspace] = await Promise.all([
+    const [overview, finalization, plot, ontology] = await Promise.all([
       this.options.narrative.getOverview(input.projectId),
       this.options.finalization.getWorkspace(input.projectId),
       this.options.plots.get({ plotPlanVersionId: null, projectId: input.projectId }),
-      this.options.scripts.get({
-        narrativeRealizationId: null,
-        projectId: input.projectId,
-        structuredScriptVersionId: null,
-      }),
       this.options.narrative.getOntology(input.projectId),
-      this.getWorkspace(input.projectId),
     ]);
     if (overview === null)
       throw new NarrativeError('DEPENDENCY_ERROR', 'Narrative is not initialized.');
@@ -110,6 +110,28 @@ export class ScreenplayAgentService {
         'Script Handoff no longer matches current story inputs.',
       );
     }
+    const episode = requireEpisode(currentPlot, input.episodeContractId);
+    if (episode.sceneContractIds.length === 0) {
+      throw new NarrativeError(
+        'DEPENDENCY_ERROR',
+        'The selected episode does not have planned scenes yet.',
+      );
+    }
+    const narrativeRealizationId = await this.#repo(input.projectId, (repository) =>
+      repository.getEpisodeBinding(episode.episodeContractId),
+    );
+    const [currentScript, currentWorkspace] = await Promise.all([
+      narrativeRealizationId === null
+        ? Promise.resolve(null)
+        : this.options.scripts
+            .get({
+              narrativeRealizationId,
+              projectId: input.projectId,
+              structuredScriptVersionId: null,
+            })
+            .then((collection) => collection.items[0] ?? null),
+      this.getWorkspace(input.projectId, episode.episodeContractId),
+    ]);
     const world = await this.options.worldState.getWorldState({
       branchId: currentPlot.branchId,
       canonScopeId: currentPlot.canonScopeId,
@@ -120,10 +142,10 @@ export class ScreenplayAgentService {
       storyBaselineId: baseline.storyBaselineId,
       worldOrdinal: 2_147_483_647,
     });
-    const currentScript = scripts.items[0] ?? null;
     const intentHash = hash(
       JSON.stringify({
         handoffId: handoff.scriptHandoffVersionId,
+        episodeContractId: episode.episodeContractId,
         instruction: input.instruction,
         plotId: currentPlot.plotPlanVersionId,
         provider: input.provider,
@@ -136,6 +158,7 @@ export class ScreenplayAgentService {
     if (replay !== undefined) return replay;
     const compilation = compileScreenplayContext({
       currentScript,
+      episode,
       handoff,
       instruction: input.instruction,
       ontology,
@@ -159,6 +182,7 @@ export class ScreenplayAgentService {
         credentialRef:
           input.provider.providerId === 'deepseek' ? input.provider.credentialRef : null,
         dataOutboundApproved: input.provider.providerId === 'deepseek',
+        episodeContractId: episode.episodeContractId,
         idempotencyKey: input.idempotencyKey,
         instruction: input.instruction,
         intentHash,
@@ -177,29 +201,71 @@ export class ScreenplayAgentService {
     );
     const task = this.#execute(input.projectId, runId).finally(() => this.#tasks.delete(runId));
     this.#tasks.set(runId, task);
-    return this.getWorkspace(input.projectId);
+    return this.getWorkspace(input.projectId, episode.episodeContractId);
   }
 
-  public async getWorkspace(projectId: string): Promise<ScreenplayAgentWorkspace> {
+  public async getWorkspace(
+    projectId: string,
+    requestedEpisodeContractId: string | null = null,
+  ): Promise<ScreenplayAgentWorkspace> {
     await this.#reconcile(projectId);
-    const workspace = await this.#repo(projectId, (repository) => repository.getWorkspace());
+    const plot = await this.options.plots.get({ plotPlanVersionId: null, projectId });
+    const currentPlot = plot.currentVersion;
+    const episodeContractId =
+      currentPlot === null
+        ? null
+        : (requestedEpisodeContractId ??
+          currentPlot.episodeContracts[0]?.episodeContractId ??
+          null);
+    if (currentPlot !== null && episodeContractId !== null) {
+      requireEpisode(currentPlot, episodeContractId);
+    }
+    const workspace = await this.#repo(projectId, (repository) =>
+      repository.getWorkspace(episodeContractId),
+    );
+    const projections = await this.#repo(projectId, (repository) =>
+      repository.getEpisodeProjections(),
+    );
+    const episodes = (currentPlot?.episodeContracts ?? []).map((episode) => {
+      const projection = projections.find(
+        (candidate) => candidate.episodeContractId === episode.episodeContractId,
+      );
+      return {
+        episodeContractId: episode.episodeContractId,
+        episodeNumber: episode.episodeNumber,
+        narrativeRealizationId: projection?.narrativeRealizationId ?? null,
+        sceneContractIds: episode.sceneContractIds,
+        seasonNumber: episode.seasonNumber,
+        state: episodeState(episode.sceneContractIds.length, projection),
+        structuredScriptVersionId: projection?.structuredScriptVersionId ?? null,
+        title: episode.title,
+      } as const;
+    });
+    const projectedWorkspace = { ...workspace, episodes };
     const latest = workspace.latestCandidate;
     if (latest?.status !== 'pending') {
       return {
-        ...workspace,
+        ...projectedWorkspace,
         reviewReadiness: storyCandidateReviewReadiness(latest?.status ?? null),
       };
     }
-    const [candidate, overview, finalization, plot, scripts] = await Promise.all([
+    if (episodeContractId === null) return projectedWorkspace;
+    const narrativeRealizationId = await this.#repo(projectId, (repository) =>
+      repository.getEpisodeBinding(episodeContractId),
+    );
+    const [candidate, overview, finalization, currentScript] = await Promise.all([
       this.#repo(projectId, (repository) => repository.getCandidate(latest.candidateId)),
       this.options.narrative.getOverview(projectId),
       this.options.finalization.getWorkspace(projectId),
-      this.options.plots.get({ plotPlanVersionId: null, projectId }),
-      this.options.scripts.get({
-        narrativeRealizationId: null,
-        projectId,
-        structuredScriptVersionId: null,
-      }),
+      narrativeRealizationId === null
+        ? Promise.resolve(null)
+        : this.options.scripts
+            .get({
+              narrativeRealizationId,
+              projectId,
+              structuredScriptVersionId: null,
+            })
+            .then((collection) => collection.items[0] ?? null),
     ]);
     const staleReason =
       finalization.currentHandoff?.scriptHandoffVersionId !==
@@ -207,16 +273,137 @@ export class ScreenplayAgentService {
         ? 'base_handoff_changed'
         : overview?.currentStoryBaseline.storyBaselineId !== candidate.baseStoryBaselineId
           ? 'base_story_changed'
-          : plot.currentVersion?.plotPlanVersionId !== candidate.basePlotPlanVersionId
+          : currentPlot?.plotPlanVersionId !== candidate.basePlotPlanVersionId
             ? 'base_plot_changed'
-            : (scripts.items[0]?.structuredScriptVersionId ?? null) !==
+            : (currentScript?.structuredScriptVersionId ?? null) !==
                 candidate.baseStructuredScriptVersionId
               ? 'base_script_changed'
               : null;
     return {
-      ...workspace,
+      ...projectedWorkspace,
       reviewReadiness: storyCandidateReviewReadiness(latest.status, staleReason),
     };
+  }
+
+  public async startGenerationBatch(
+    input: NarrativeStartScreenplayGenerationBatchRequest['payload'],
+  ): Promise<ScreenplayAgentWorkspace> {
+    await this.#reconcile(input.projectId);
+    if (input.provider.providerId === 'deepseek') {
+      const project = await this.options.projectPolicy.openProject(input.projectId);
+      if (project.deliveryClassification.privacy === 'local-only') {
+        throw new NarrativeError('DEPENDENCY_ERROR', 'Project does not allow cloud Providers.');
+      }
+    }
+    const [overview, finalization, plot, projections, latestBatch] = await Promise.all([
+      this.options.narrative.getOverview(input.projectId),
+      this.options.finalization.getWorkspace(input.projectId),
+      this.options.plots.get({ plotPlanVersionId: null, projectId: input.projectId }),
+      this.#repo(input.projectId, (repository) => repository.getEpisodeProjections()),
+      this.#repo(input.projectId, (repository) => repository.getGenerationBatch()),
+    ]);
+    const currentPlot = plot.currentVersion;
+    const handoff = finalization.currentHandoff;
+    if (
+      overview === null ||
+      currentPlot === null ||
+      handoff === null ||
+      !finalization.handoffIsCurrent
+    ) {
+      throw new NarrativeError('DEPENDENCY_ERROR', 'A current Script Handoff is required.');
+    }
+    const requestedIds = new Set(input.episodeContractIds);
+    const selected = currentPlot.episodeContracts.filter((episode) => {
+      if (requestedIds.size > 0 && !requestedIds.has(episode.episodeContractId)) return false;
+      if (episode.sceneContractIds.length === 0) return false;
+      const projection = projections.find(
+        (candidate) => candidate.episodeContractId === episode.episodeContractId,
+      );
+      return (
+        (projection?.structuredScriptVersionId === null ||
+          projection?.structuredScriptVersionId === undefined) &&
+        projection?.candidateStatus !== 'pending' &&
+        projection?.runStatus !== 'running' &&
+        projection?.runStatus !== 'prepared'
+      );
+    });
+    if (requestedIds.size > 0 && selected.length !== requestedIds.size) {
+      throw new NarrativeError(
+        'VALIDATION_ERROR',
+        'Some selected episodes are unplanned or already have screenplay work.',
+      );
+    }
+    if (selected.length === 0) {
+      throw new NarrativeError('CONFLICT', 'There are no remaining planned episodes to generate.');
+    }
+    const intentHash = hash(
+      JSON.stringify({
+        episodeContractIds: selected.map((episode) => episode.episodeContractId),
+        handoffId: handoff.scriptHandoffVersionId,
+        instruction: input.instruction,
+        plotPlanVersionId: currentPlot.plotPlanVersionId,
+        provider: input.provider,
+      }),
+    );
+    const replay = await this.#repo(input.projectId, (repository) =>
+      repository.replayGenerationBatch(input.idempotencyKey, intentHash),
+    );
+    if (replay === undefined && latestBatch?.status === 'needs_attention') {
+      throw new NarrativeError(
+        'CONFLICT',
+        'Resolve or retry the previous screenplay generation batch before starting another.',
+      );
+    }
+    const batchId = replay?.batchId ?? randomUUID();
+    if (replay === undefined) {
+      await this.#repo(input.projectId, (repository) =>
+        repository.prepareGenerationBatch({
+          basePlotPlanVersionId: currentPlot.plotPlanVersionId,
+          baseScriptHandoffVersionId: handoff.scriptHandoffVersionId,
+          baseStoryBaselineId: overview.currentStoryBaseline.storyBaselineId,
+          batchId,
+          createdAt: new Date().toISOString(),
+          credentialRef:
+            input.provider.providerId === 'deepseek' ? input.provider.credentialRef : null,
+          entries: selected.map((episode) => ({
+            entryId: randomUUID(),
+            episodeContractId: episode.episodeContractId,
+          })),
+          idempotencyKey: input.idempotencyKey,
+          instruction: input.instruction,
+          intentHash,
+          modelId: input.provider.modelId,
+          providerBaseUrl: input.provider.baseUrl,
+          providerId: input.provider.providerId,
+        }),
+      );
+    }
+    this.#scheduleBatch(input.projectId, batchId);
+    return this.getWorkspace(input.projectId, selected[0]?.episodeContractId ?? null);
+  }
+
+  public async cancelGenerationBatch(
+    input: NarrativeCancelScreenplayGenerationBatchRequest['payload'],
+  ): Promise<ScreenplayAgentWorkspace> {
+    const runIds = await this.#repo(input.projectId, (repository) =>
+      repository.cancelGenerationBatch(input.batchId, new Date().toISOString()),
+    );
+    await Promise.allSettled(runIds.map((runId) => this.options.runtime.cancel(runId)));
+    return this.getWorkspace(input.projectId);
+  }
+
+  public async retryGenerationEntry(
+    input: NarrativeRetryScreenplayGenerationEntryRequest['payload'],
+  ): Promise<ScreenplayAgentWorkspace> {
+    const batchId = await this.#repo(input.projectId, (repository) =>
+      repository.retryGenerationEntry(
+        input.entryId,
+        input.idempotencyKey,
+        new Date().toISOString(),
+      ),
+    );
+    this.#scheduleBatch(input.projectId, batchId);
+    return this.getWorkspace(input.projectId);
   }
 
   public async cancel(
@@ -227,7 +414,10 @@ export class ScreenplayAgentService {
     );
     if (!changed) throw new NarrativeError('CONFLICT', 'Screenplay Agent run is not active.');
     await this.options.runtime.cancel(input.runId);
-    return this.getWorkspace(input.projectId);
+    const episodeContractId = await this.#repo(input.projectId, (repository) =>
+      repository.getRunEpisode(input.runId),
+    );
+    return this.getWorkspace(input.projectId, episodeContractId);
   }
 
   public async reject(
@@ -242,7 +432,10 @@ export class ScreenplayAgentService {
         occurredAt: new Date().toISOString(),
       }),
     );
-    return this.getWorkspace(input.projectId);
+    const candidate = await this.#repo(input.projectId, (repository) =>
+      repository.getCandidate(input.candidateId),
+    );
+    return this.getWorkspace(input.projectId, candidate.episodeContractId);
   }
 
   public async adopt(
@@ -251,18 +444,26 @@ export class ScreenplayAgentService {
     const replay = await this.#repo(input.projectId, (repository) =>
       repository.replayAdoption(input.candidateId, input.idempotencyKey),
     );
-    const [candidate, overview, finalization, plot, scripts] = await Promise.all([
-      this.#repo(input.projectId, (repository) => repository.getCandidate(input.candidateId)),
+    const candidate = await this.#repo(input.projectId, (repository) =>
+      repository.getCandidate(input.candidateId),
+    );
+    const narrativeRealizationId = await this.#repo(input.projectId, (repository) =>
+      repository.getEpisodeBinding(candidate.episodeContractId),
+    );
+    const [overview, finalization, plot, currentScript] = await Promise.all([
       this.options.narrative.getOverview(input.projectId),
       this.options.finalization.getWorkspace(input.projectId),
       this.options.plots.get({ plotPlanVersionId: null, projectId: input.projectId }),
-      this.options.scripts.get({
-        narrativeRealizationId: null,
-        projectId: input.projectId,
-        structuredScriptVersionId: null,
-      }),
+      narrativeRealizationId === null
+        ? Promise.resolve(null)
+        : this.options.scripts
+            .get({
+              narrativeRealizationId,
+              projectId: input.projectId,
+              structuredScriptVersionId: null,
+            })
+            .then((collection) => collection.items[0] ?? null),
     ]);
-    const currentScript = scripts.items[0] ?? null;
     if (
       replay === undefined &&
       (overview?.currentStoryBaseline.storyBaselineId !== candidate.baseStoryBaselineId ||
@@ -278,6 +479,7 @@ export class ScreenplayAgentService {
     if (overview === null || plot.currentVersion === null) {
       throw new NarrativeError('DEPENDENCY_ERROR', 'Current story inputs are unavailable.');
     }
+    requireEpisode(plot.currentVersion, candidate.episodeContractId);
     const adoption =
       replay ??
       (await this.#repo(input.projectId, (repository) =>
@@ -314,6 +516,13 @@ export class ScreenplayAgentService {
         storyBaselineId: candidate.baseStoryBaselineId,
       });
       await this.#repo(input.projectId, (repository) =>
+        repository.bindEpisode({
+          at: new Date().toISOString(),
+          episodeContractId: candidate.episodeContractId,
+          narrativeRealizationId: savedScript.narrativeRealizationId,
+        }),
+      );
+      await this.#repo(input.projectId, (repository) =>
         repository.completeAdoption({
           auditId: randomUUID(),
           candidateId: candidate.candidateId,
@@ -324,12 +533,98 @@ export class ScreenplayAgentService {
       );
       script = savedScript;
     }
-    return { script, workspace: await this.getWorkspace(input.projectId) };
+    return {
+      script,
+      workspace: await this.getWorkspace(input.projectId, candidate.episodeContractId),
+    };
   }
 
   public async close(): Promise<void> {
     for (const runId of this.#tasks.keys()) await this.options.runtime.cancel(runId);
     await Promise.allSettled(this.#tasks.values());
+    await Promise.allSettled(this.#batchTasks.values());
+  }
+
+  #scheduleBatch(projectId: string, batchId: string): void {
+    if (this.#batchTasks.has(batchId)) return;
+    const task = this.#runBatch(projectId, batchId)
+      .catch((error: unknown) => {
+        this.options.logger.error('narrative.screenplay-generation-batch-failed', {
+          batchId,
+          failureCode: screenplayExecutionFailureCode(error),
+          projectId,
+        });
+      })
+      .finally(() => this.#batchTasks.delete(batchId));
+    this.#batchTasks.set(batchId, task);
+  }
+
+  async #runBatch(projectId: string, batchId: string): Promise<void> {
+    for (;;) {
+      const entry = await this.#repo(projectId, (repository) =>
+        repository.claimGenerationEntry(batchId, new Date().toISOString()),
+      );
+      if (entry === null) return;
+      try {
+        const [overview, finalization, plot] = await Promise.all([
+          this.options.narrative.getOverview(projectId),
+          this.options.finalization.getWorkspace(projectId),
+          this.options.plots.get({ plotPlanVersionId: null, projectId }),
+        ]);
+        if (
+          overview?.currentStoryBaseline.storyBaselineId !== entry.baseStoryBaselineId ||
+          finalization.currentHandoff?.scriptHandoffVersionId !==
+            entry.baseScriptHandoffVersionId ||
+          !finalization.handoffIsCurrent ||
+          plot.currentVersion?.plotPlanVersionId !== entry.basePlotPlanVersionId
+        ) {
+          throw new AgentFailure('BATCH_INPUTS_CHANGED');
+        }
+        requireEpisode(plot.currentVersion, entry.episodeContractId);
+        const provider = storyAgentProviderSchema.parse({
+          baseUrl: entry.providerBaseUrl,
+          ...(entry.providerId === 'deepseek'
+            ? { credentialRef: requireCredential(entry.credentialRef) }
+            : {}),
+          modelId: entry.modelId,
+          providerId: entry.providerId,
+        });
+        const workspace = await this.start({
+          episodeContractId: entry.episodeContractId,
+          idempotencyKey: entry.entryId,
+          instruction: entry.instruction,
+          projectId,
+          provider,
+        });
+        const runId = workspace.activeRun?.runId;
+        if (runId === undefined) throw new AgentFailure('BATCH_RUN_NOT_CREATED');
+        await this.#repo(projectId, (repository) =>
+          repository.attachGenerationRun({
+            at: new Date().toISOString(),
+            attemptId: randomUUID(),
+            entryId: entry.entryId,
+            runId,
+          }),
+        );
+        const runTask = this.#tasks.get(runId);
+        if (runTask !== undefined) await runTask;
+        await this.#repo(projectId, (repository) =>
+          repository.completeGenerationEntry(entry.entryId, new Date().toISOString()),
+        );
+      } catch (error) {
+        const failureCode = screenplayExecutionFailureCode(error);
+        await this.#repo(projectId, (repository) =>
+          repository.failGenerationEntry(entry.entryId, failureCode, new Date().toISOString()),
+        ).catch(() => undefined);
+        this.options.logger.error('narrative.screenplay-generation-entry-failed', {
+          batchId,
+          entryId: entry.entryId,
+          episodeContractId: entry.episodeContractId,
+          failureCode,
+          projectId,
+        });
+      }
+    }
   }
 
   async #execute(projectId: string, runId: string): Promise<void> {
@@ -389,7 +684,8 @@ export class ScreenplayAgentService {
         storyBaselineId: execution.baseStoryBaselineId,
         worldOrdinal: 2_147_483_647,
       });
-      validateGroundedScreenplayProposal(content, plot.currentVersion, lockedWorld);
+      const episode = requireEpisode(plot.currentVersion, execution.episodeContractId);
+      validateGroundedScreenplayProposal(content, plot.currentVersion, lockedWorld, episode);
       await this.#repo(projectId, (repository) =>
         repository.completeRun({
           assistantMessage: `${content.summary}\n\n${content.rationale}`,
@@ -417,10 +713,13 @@ export class ScreenplayAgentService {
 
   async #reconcile(projectId: string): Promise<void> {
     if (this.#reconciled.has(projectId)) return;
-    await this.#repo(projectId, (repository) =>
-      repository.interruptActiveRuns(new Date().toISOString()),
-    );
+    const batchIds = await this.#repo(projectId, (repository) => {
+      const at = new Date().toISOString();
+      repository.interruptActiveRuns(at);
+      return repository.reconcileGenerationBatches(at);
+    });
     this.#reconciled.add(projectId);
+    batchIds.forEach((batchId) => this.#scheduleBatch(projectId, batchId));
   }
 
   async #repo<T>(
@@ -435,6 +734,39 @@ export class ScreenplayAgentService {
       await repository.close();
     }
   }
+}
+
+function requireEpisode(
+  plot: PlotPlanVersion,
+  episodeContractId: string,
+): PlotPlanVersion['episodeContracts'][number] {
+  const episode = plot.episodeContracts.find(
+    (candidate) => candidate.episodeContractId === episodeContractId,
+  );
+  if (episode === undefined) {
+    throw new NarrativeError('NOT_FOUND', 'Episode is not in the current Plot Plan.');
+  }
+  return episode;
+}
+
+function episodeState(
+  sceneCount: number,
+  projection:
+    | {
+        readonly candidateStatus: string | null;
+        readonly runStatus: string | null;
+        readonly structuredScriptVersionId: string | null;
+      }
+    | undefined,
+): 'draft' | 'failed' | 'generating' | 'planned' | 'reviewable' | 'unplanned' {
+  if (projection?.candidateStatus === 'pending') return 'reviewable';
+  if (projection?.runStatus === 'prepared' || projection?.runStatus === 'running') {
+    return 'generating';
+  }
+  if (projection?.structuredScriptVersionId !== null && projection !== undefined) return 'draft';
+  if (projection?.runStatus === 'failed' || projection?.runStatus === 'interrupted')
+    return 'failed';
+  return sceneCount === 0 ? 'unplanned' : 'planned';
 }
 
 function hash(value: string): string {

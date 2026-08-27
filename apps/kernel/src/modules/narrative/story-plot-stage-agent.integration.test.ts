@@ -16,7 +16,7 @@ import {
   createNarrativeRunStoryValidationRequest,
   createNarrativeGetStoryFinalizationWorkspaceRequest,
   createNarrativeCreateScriptHandoffRequest,
-  createNarrativeStartScreenplayAgentRunRequest,
+  createNarrativeStartScreenplayGenerationBatchRequest,
   createNarrativeGetScreenplayAgentWorkspaceRequest,
   createNarrativeAdoptScreenplayAgentCandidateRequest,
   createNarrativeGetStructuredScriptRequest,
@@ -46,7 +46,7 @@ const delivery: DeliveryClassificationSelection = {
   privacy: 'hybrid',
   quality: 'standard',
   rights: 'original',
-  structure: { kind: 'single', targetDurationSeconds: 120 },
+  structure: { kind: 'series', targetEpisodeCount: 2, targetEpisodeDurationSeconds: 90 },
 };
 
 afterEach(async () => {
@@ -67,6 +67,14 @@ describe('plot and scene planning stage agents', () => {
     const database = new Database(databasePath);
     try {
       database.exec(`
+        DROP TABLE narrative_screenplay_generation_retry_commands;
+        DROP TABLE narrative_screenplay_generation_attempts;
+        DROP TABLE narrative_screenplay_generation_entries;
+        DROP TABLE narrative_screenplay_generation_batches;
+        DROP TABLE narrative_screenplay_agent_run_episodes;
+        DROP TABLE narrative_screenplay_episode_bindings;
+        DELETE FROM schema_migrations
+          WHERE migration_id = '0041_project_episodic_screenplay';
         DROP TABLE narrative_episode_contracts;
         DELETE FROM schema_migrations
           WHERE migration_id = '0040_project_episode_contracts';
@@ -339,7 +347,7 @@ describe('plot and scene planning stage agents', () => {
     ) {
       throw new Error('Scene adoption result missing.');
     }
-    expect(adoptedScene.result.plotPlan.sceneTreatments).toHaveLength(1);
+    expect(adoptedScene.result.plotPlan.sceneTreatments).toHaveLength(2);
     const afterScene = await getWorkflow(service, projectId);
     expect(afterScene.stages.find(({ stageId }) => stageId === 'plot_structure')?.readiness).toBe(
       'complete',
@@ -502,8 +510,16 @@ describe('plot and scene planning stage agents', () => {
       result: { progress: { completed: 8, stale: 0, total: 8 }, status: 'complete' },
     });
 
+    const screenplayEpisode = adoptedScene.result.plotPlan.episodeContracts[0];
+    const secondScreenplayEpisode = adoptedScene.result.plotPlan.episodeContracts[1];
+    if (screenplayEpisode === undefined || secondScreenplayEpisode === undefined)
+      throw new Error('Episodes are missing.');
     const screenplayStart = await service.handle(
-      createNarrativeStartScreenplayAgentRunRequest(randomUUID(), {
+      createNarrativeStartScreenplayGenerationBatchRequest(randomUUID(), {
+        episodeContractIds: [
+          screenplayEpisode.episodeContractId,
+          secondScreenplayEpisode.episodeContractId,
+        ],
         idempotencyKey: randomUUID(),
         instruction: '把第一场写成可拍摄的动作与对白，保持克制。',
         projectId,
@@ -514,7 +530,9 @@ describe('plot and scene planning stage agents', () => {
         },
       }),
     );
-    expect(screenplayStart).toMatchObject({ ok: true });
+    if (screenplayStart?.ok !== true) {
+      throw new Error(`Screenplay start failed: ${JSON.stringify(screenplayStart)}`);
+    }
     await vi.waitFor(() => expect(runtime.ready).toBe(true));
     expect(runtime.latestUserPrompt).toContain('scriptHandoffVersionId');
     expect(runtime.latestUserPrompt).toContain(context.characterId);
@@ -584,10 +602,87 @@ describe('plot and scene planning stage agents', () => {
       },
       summary: '第一场剧本候选',
     });
+    await vi.waitFor(() => expect(runtime.ready).toBe(true));
+    const secondPlotScene = adoptedScene.result.plotPlan.sceneContracts.find((scene) =>
+      secondScreenplayEpisode.sceneContractIds.includes(scene.sceneContractId),
+    );
+    const secondPlotBeat = adoptedScene.result.plotPlan.beatContracts.find(
+      (beat) => beat.sceneContractId === secondPlotScene?.sceneContractId,
+    );
+    if (secondPlotScene === undefined || secondPlotBeat === undefined)
+      throw new Error('Second episode plan is missing.');
+    const secondScriptSceneId = randomUUID();
+    const secondScriptBeatId = randomUUID();
+    runtime.complete({
+      coverage: {
+        nextScope: null,
+        sceneContractIds: [secondPlotScene.sceneContractId],
+        status: 'complete',
+      },
+      rationale: '把第二集的点灯行动落实为独立剧本候选。',
+      script: {
+        actionBlocks: [
+          {
+            order: 0,
+            referencedStoryEventIds: [context.eventId],
+            scriptActionBlockId: randomUUID(),
+            scriptBeatId: secondScriptBeatId,
+            text: '林舟把最后一桶燃料推到灯芯旁，向同伴伸出手。',
+          },
+        ],
+        dialogueInteractions: [],
+        dialogueLines: [
+          {
+            communicatedPropositionIds: [],
+            continuationOfDialogueLineId: null,
+            deliveryIntent: '坚定而简短。',
+            dialogueLineId: randomUUID(),
+            emotionalIntent: '信任',
+            isVoiceOver: false,
+            language: 'zh-CN',
+            order: 1,
+            referencedStoryEventIds: [],
+            scriptBeatId: secondScriptBeatId,
+            speakerCharacterId: context.characterId,
+            speechPresentationIntent: 'on_screen',
+            targetDurationMilliseconds: 1200,
+            text: '一起点亮它。',
+          },
+        ],
+        language: 'zh-CN',
+        performanceBeats: [],
+        scenes: [
+          {
+            entryText: '风暴中心。',
+            exitText: '海面回应灯光。',
+            heading: '内景·灯塔灯室·风暴夜',
+            order: 0,
+            productionNotes: '',
+            sceneContractId: secondPlotScene.sceneContractId,
+            scriptSceneId: secondScriptSceneId,
+            summary: '林舟与同伴共同点亮灯塔。',
+          },
+        ],
+        scriptBeats: [
+          {
+            beatContractId: secondPlotBeat.beatContractId,
+            order: 0,
+            realizationSummary: '共同完成点灯。',
+            scriptBeatId: secondScriptBeatId,
+            scriptSceneId: secondScriptSceneId,
+          },
+        ],
+        title: '最后的灯',
+      },
+      summary: '第二集剧本候选',
+    });
     let screenplayCandidateId: string | undefined;
     await vi.waitFor(async () => {
       const workspace = await service.handle(
-        createNarrativeGetScreenplayAgentWorkspaceRequest(randomUUID(), { projectId }),
+        createNarrativeGetScreenplayAgentWorkspaceRequest(randomUUID(), {
+          episodeContractId: screenplayEpisode.episodeContractId,
+          projectId,
+        }),
       );
       if (
         workspace?.ok === true &&
@@ -595,6 +690,10 @@ describe('plot and scene planning stage agents', () => {
       ) {
         screenplayCandidateId = workspace.result.latestCandidate?.candidateId;
         expect(workspace.result.reviewReadiness).toEqual({ state: 'actionable' });
+        expect(workspace.result.generationBatch).toMatchObject({
+          entries: [{ status: 'reviewable' }, { status: 'reviewable' }],
+          status: 'completed',
+        });
       }
       expect(screenplayCandidateId).toBeDefined();
     });
@@ -610,6 +709,44 @@ describe('plot and scene planning stage agents', () => {
       ok: true,
       result: { script: { dialogueLines: [{ text: '不是风吹的。' }], version: 1 } },
     });
+    const secondWorkspace = await service.handle(
+      createNarrativeGetScreenplayAgentWorkspaceRequest(randomUUID(), {
+        episodeContractId: secondScreenplayEpisode.episodeContractId,
+        projectId,
+      }),
+    );
+    if (
+      secondWorkspace?.ok !== true ||
+      secondWorkspace.operation !== 'narrative.getScreenplayAgentWorkspace' ||
+      secondWorkspace.result.latestCandidate === null
+    ) {
+      throw new Error('Second screenplay candidate missing.');
+    }
+    const adoptedSecondScript = await service.handle(
+      createNarrativeAdoptScreenplayAgentCandidateRequest(randomUUID(), {
+        candidateId: secondWorkspace.result.latestCandidate.candidateId,
+        idempotencyKey: randomUUID(),
+        projectId,
+      }),
+    );
+    if (adoptedSecondScript?.ok !== true) {
+      throw new Error(`Second screenplay adoption failed: ${JSON.stringify(adoptedSecondScript)}`);
+    }
+    expect(adoptedSecondScript).toMatchObject({
+      ok: true,
+      result: { script: { dialogueLines: [{ text: '一起点亮它。' }], version: 1 } },
+    });
+    if (
+      adoptedScript?.ok !== true ||
+      adoptedScript.operation !== 'narrative.adoptScreenplayAgentCandidate' ||
+      adoptedSecondScript?.ok !== true ||
+      adoptedSecondScript.operation !== 'narrative.adoptScreenplayAgentCandidate'
+    ) {
+      throw new Error('Episodic screenplay adoption failed.');
+    }
+    expect(adoptedSecondScript.result.script.narrativeRealizationId).not.toBe(
+      adoptedScript.result.script.narrativeRealizationId,
+    );
     const formalScript = await service.handle(
       createNarrativeGetStructuredScriptRequest(randomUUID(), {
         narrativeRealizationId: null,
@@ -619,7 +756,7 @@ describe('plot and scene planning stage agents', () => {
     );
     expect(formalScript).toMatchObject({ ok: true, result: { state: 'ready' } });
     await service.close();
-  });
+  }, 15_000);
 });
 
 class DeferredRuntime implements AgentRuntimePort {
@@ -793,8 +930,11 @@ function plan(ids: { characterId: string; eventId: string; locationId: string })
     obligation = randomUUID(),
     arc = randomUUID(),
     episode = randomUUID(),
+    secondEpisode = randomUUID(),
     scene = randomUUID(),
-    beat = randomUUID();
+    secondScene = randomUUID(),
+    beat = randomUUID(),
+    secondBeat = randomUUID();
   return {
     arcContracts: [
       {
@@ -828,6 +968,19 @@ function plan(ids: { characterId: string; eventId: string; locationId: string })
         sceneContractId: scene,
         stateDeltaRequirements: [],
       },
+      {
+        action: '林舟带着备用燃料返回灯室。',
+        beatContractId: secondBeat,
+        goal: '点亮灯塔。',
+        informationChange: '林舟接受同伴帮助并完成守护。',
+        nextBeatContractId: null,
+        order: 0,
+        previousBeatContractId: null,
+        reaction: '共同点灯。',
+        referencedStoryEventIds: [ids.eventId],
+        sceneContractId: secondScene,
+        stateDeltaRequirements: [],
+      },
     ],
     climaxContract: {
       activeChoice: '留下点亮灯塔。',
@@ -855,13 +1008,13 @@ function plan(ids: { characterId: string; eventId: string; locationId: string })
     },
     dramaticObligations: [
       {
-        actualPayoffSceneContractId: null,
+        actualPayoffSceneContractId: secondScene,
         authorReason: null,
         dramaticObligationId: obligation,
         expectedPayoff: '灯塔最终被点亮。',
         importance: 5,
         kind: 'promise',
-        lifecycleState: 'opened',
+        lifecycleState: 'fulfilled',
         payoffDiscourseRange: { endOrdinal: 20, startOrdinal: 10 },
         plotThreadId: thread,
         setupSceneContractId: scene,
@@ -880,12 +1033,23 @@ function plan(ids: { characterId: string; eventId: string; locationId: string })
         targetDurationSeconds: 90,
         title: '风暴前夜',
       },
+      {
+        endingHook: '远处船队回应灯光，新的航线浮现。',
+        episodeContractId: secondEpisode,
+        episodeNumber: 2,
+        logline: '林舟返回灯室，与同伴共同点亮最后的灯。',
+        openingHook: '备用燃料只够维持到风暴中心。',
+        sceneContractIds: [secondScene],
+        seasonNumber: 1,
+        targetDurationSeconds: 90,
+        title: '最后的灯',
+      },
     ],
     plotThreads: [
       {
         arcContractIds: [arc],
         conflict: '归航愿望与守护责任冲突。',
-        endSceneContractId: scene,
+        endSceneContractId: secondScene,
         endingRequirement: '灯塔点亮且主角承担代价。',
         goal: '在风暴前点亮灯塔。',
         kind: 'primary',
@@ -924,8 +1088,62 @@ function plan(ids: { characterId: string; eventId: string; locationId: string })
         turn: '发现人为破坏。',
         worldRange: { endOrdinal: 2, startOrdinal: 1 },
       },
+      {
+        advancesObligationIds: [],
+        closesObligationIds: [obligation],
+        disclosureContract: { allowedReveals: [], mustNotRevealPropositionIds: [] },
+        discourseRange: { endOrdinal: 4, startOrdinal: 3 },
+        exitState: '林舟与同伴共同完成点灯。',
+        forbiddenStoryEventIds: [],
+        goal: '点亮灯塔。',
+        hook: '备用燃料即将耗尽。',
+        locationStoryEntityId: ids.locationId,
+        nextPreconditions: [],
+        obstacle: '风暴进入中心。',
+        plotThreadIds: [thread],
+        povCharacterId: ids.characterId,
+        preconditions: ['已经找到备用燃料。'],
+        presentCharacterIds: [ids.characterId],
+        productionNotes: '',
+        realizationConstraints: [],
+        requiredActions: ['带回燃料并点灯。'],
+        requiredChoices: ['接受同伴帮助。'],
+        requiredStoryEventIds: [ids.eventId],
+        sceneContractId: secondScene,
+        stateDeltaRequirements: [],
+        title: '风暴中心的点灯',
+        turn: '林舟接受帮助。',
+        worldRange: { endOrdinal: 2, startOrdinal: 1 },
+      },
     ],
-    sceneTreatments: [],
+    sceneTreatments: [
+      {
+        atmosphere: '风暴包围灯室，玻璃被雨水打得发白。',
+        dramaticAction: '林舟带回燃料，与同伴共同点亮灯塔。',
+        elements: [
+          {
+            kind: 'action',
+            referencedStoryEventIds: [ids.eventId],
+            sceneTreatmentElementId: randomUUID(),
+            text: '林舟把最后一桶燃料推到灯芯旁，向同伴伸出手。',
+          },
+        ],
+        exitHook: '海面上出现回应灯光。',
+        heading: '内景·灯塔灯室·风暴夜',
+        participants: [
+          {
+            characterId: ids.characterId,
+            exitChange: '从独自承担转为接受帮助。',
+            hiddenGoal: '证明自己值得守塔人的身份。',
+            tactic: '主动分配点灯动作。',
+            visibleGoal: '让灯塔重新发光。',
+          },
+        ],
+        sceneContractId: secondScene,
+        sceneTreatmentId: randomUUID(),
+        turn: '独自承担变为共同完成。',
+      },
+    ],
     themeStatement: '守护意味着主动承担失去。',
   };
 }

@@ -1,6 +1,26 @@
 import type Database from 'better-sqlite3';
 
 function dropSceneTreatmentSchema(database: Database.Database): void {
+  const episodicScreenplayPresent = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_screenplay_agent_run_episodes'",
+    )
+    .get();
+  if (episodicScreenplayPresent !== undefined) {
+    database.exec(`
+      DROP TABLE narrative_screenplay_generation_retry_commands;
+      DROP TABLE narrative_screenplay_generation_attempts;
+      DROP TABLE narrative_screenplay_generation_entries;
+      DROP TABLE narrative_screenplay_generation_batches;
+      DROP TABLE narrative_screenplay_agent_run_episodes;
+      DROP TABLE narrative_screenplay_episode_bindings;
+    `);
+  }
+  database
+    .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0041_project_episodic_screenplay'",
+    )
+    .run();
   const episodeContractsPresent = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_episode_contracts'",

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { DEEPSEEK_CREDENTIAL_REF } from './ai-provider';
 import {
   createNarrativeStartScreenplayAgentRunRequest,
+  createNarrativeStartScreenplayGenerationBatchRequest,
   screenplayAgentProposalSchema,
 } from './screenplay-agent';
 
@@ -15,6 +16,7 @@ function id(): string {
 describe('screenplay agent contract', () => {
   it('accepts ordinary-language runs through a fixed provider contract', () => {
     const request = createNarrativeStartScreenplayAgentRunRequest(id(), {
+      episodeContractId: id(),
       idempotencyKey: id(),
       instruction: '把第一场写得更紧张一些，但不要改变故事事实。',
       projectId: id(),
@@ -71,5 +73,22 @@ describe('screenplay agent contract', () => {
         summary: '测试候选。',
       }).success,
     ).toBe(false);
+  });
+
+  it('creates an explicit ordered background generation command without auto-adoption', () => {
+    const episodeContractIds = [id(), id()];
+    const request = createNarrativeStartScreenplayGenerationBatchRequest(id(), {
+      episodeContractIds,
+      idempotencyKey: id(),
+      instruction: '按已确认的分集计划逐集生成剧本候选。',
+      projectId: id(),
+      provider: {
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        modelId: 'local',
+        providerId: 'loopback_openai',
+      },
+    });
+    expect(request.payload.episodeContractIds).toEqual(episodeContractIds);
+    expect(request.operation).toBe('narrative.startScreenplayGenerationBatch');
   });
 });

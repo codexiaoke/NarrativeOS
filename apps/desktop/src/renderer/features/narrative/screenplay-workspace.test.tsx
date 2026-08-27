@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import type {
+  ScreenplayAgentWorkspace,
   StructuredScriptAnalysis,
   StructuredScriptCollection,
   StructuredScriptVersion,
@@ -20,6 +21,8 @@ const firstBeatId = id(5);
 const secondBeatId = id(6);
 const structuredScriptVersionId = id(7);
 const plotPlanVersionId = id(8);
+const episodeContractId = id(60);
+const secondEpisodeContractId = id(61);
 const createdAt = '2026-08-24T09:00:00.000Z';
 
 const script: StructuredScriptVersion = {
@@ -359,6 +362,9 @@ describe('ScreenplayWorkspace', () => {
     bridge.getScreenplayAgentWorkspace.mockResolvedValueOnce({
       activeRun: null,
       candidateHistory: [],
+      episodeContractId,
+      episodes: [episodeSummary()],
+      generationBatch: null,
       latestCandidate: {
         candidateId: id(43),
         content: {
@@ -372,6 +378,7 @@ describe('ScreenplayWorkspace', () => {
           summary: '第一场剧本候选。',
         },
         createdAt,
+        episodeContractId,
         runId: id(44),
         status: 'pending',
       },
@@ -388,6 +395,79 @@ describe('ScreenplayWorkspace', () => {
     expect(screen.queryByText('已按当前作品资料、人物关系与剧情计划完成引用检查。')).toBeNull();
   });
 
+  it('starts a durable background batch for the remaining planned episodes', async () => {
+    const bridge = installBridge(collection);
+    const episodes = [
+      episodeSummary(),
+      episodeSummary({
+        episodeContractId: secondEpisodeContractId,
+        episodeNumber: 2,
+        narrativeRealizationId: null,
+        sceneContractIds: [id(62)],
+        state: 'planned',
+        structuredScriptVersionId: null,
+        title: '风暴之后',
+      }),
+    ];
+    const initialWorkspace = {
+      activeRun: null,
+      candidateHistory: [],
+      episodeContractId,
+      episodes,
+      generationBatch: null,
+      latestCandidate: null,
+      messages: [],
+      projectId,
+      reviewReadiness: { state: 'none' as const },
+    };
+    bridge.getScreenplayAgentWorkspace.mockImplementation(
+      async (_project: string, requestedEpisodeId?: string | null) => ({
+        ...initialWorkspace,
+        episodeContractId: requestedEpisodeId ?? episodeContractId,
+      }),
+    );
+    bridge.startScreenplayGenerationBatch.mockResolvedValue({
+      ...initialWorkspace,
+      generationBatch: {
+        batchId: id(63),
+        completedAt: null,
+        createdAt,
+        entries: [
+          {
+            attemptCount: 0,
+            candidateId: null,
+            entryId: id(64),
+            episodeContractId: secondEpisodeContractId,
+            errorCode: null,
+            runId: null,
+            status: 'queued',
+          },
+        ],
+        status: 'queued',
+      },
+    });
+
+    render(<ScreenplayWorkspace cloudAllowed projectId={projectId} />);
+    const secondEpisodeButton = (await screen.findByText('风暴之后')).closest('button');
+    if (secondEpisodeButton === null) throw new Error('Second episode button missing.');
+    fireEvent.click(secondEpisodeButton);
+    await waitFor(() =>
+      expect(bridge.getScreenplayAgentWorkspace).toHaveBeenCalledWith(
+        projectId,
+        secondEpisodeContractId,
+      ),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '后台创作剩余 1 集' }));
+
+    await waitFor(() => expect(bridge.startScreenplayGenerationBatch).toHaveBeenCalledTimes(1));
+    expect(bridge.startScreenplayGenerationBatch.mock.calls[0]?.[0]).toMatchObject({
+      episodeContractIds: [],
+      projectId,
+      provider: { providerId: 'loopback_openai' },
+    });
+    expect(await screen.findByText('排队中')).toBeTruthy();
+  });
+
   it('explains when returned model content fails local grounding checks', async () => {
     const bridge = installBridge(collection);
     bridge.getScreenplayAgentWorkspace.mockResolvedValueOnce({
@@ -401,6 +481,7 @@ describe('ScreenplayWorkspace', () => {
         completedAt: createdAt,
         contextSnapshotId: id(29),
         createdAt,
+        episodeContractId,
         errorCode: 'MODEL_OUTPUT_GROUNDING_INVALID',
         modelId: 'deepseek-chat',
         promptTemplateVersionId: 'screenplay:v1',
@@ -409,6 +490,9 @@ describe('ScreenplayWorkspace', () => {
         status: 'failed',
       },
       candidateHistory: [],
+      episodeContractId,
+      episodes: [episodeSummary()],
+      generationBatch: null,
       latestCandidate: null,
       messages: [],
       projectId,
@@ -455,6 +539,9 @@ function installBridge(nextCollection: StructuredScriptCollection) {
   const getScreenplayAgentWorkspace = vi.fn().mockResolvedValue({
     activeRun: null,
     candidateHistory: [],
+    episodeContractId,
+    episodes: [episodeSummary()],
+    generationBatch: null,
     latestCandidate: null,
     messages: [],
     projectId,
@@ -463,6 +550,9 @@ function installBridge(nextCollection: StructuredScriptCollection) {
   const startScreenplayAgentRun = vi.fn().mockResolvedValue({
     activeRun: null,
     candidateHistory: [],
+    episodeContractId,
+    episodes: [episodeSummary()],
+    generationBatch: null,
     latestCandidate: null,
     messages: [],
     projectId,
@@ -471,6 +561,9 @@ function installBridge(nextCollection: StructuredScriptCollection) {
   const cancelScreenplayAgentRun = vi.fn();
   const adoptScreenplayAgentCandidate = vi.fn();
   const rejectScreenplayAgentCandidate = vi.fn();
+  const startScreenplayGenerationBatch = vi.fn();
+  const cancelScreenplayGenerationBatch = vi.fn();
+  const retryScreenplayGenerationEntry = vi.fn();
   const getWorldState = vi.fn().mockResolvedValue({
     assertions: [
       {
@@ -624,6 +717,9 @@ function installBridge(nextCollection: StructuredScriptCollection) {
         cancelScreenplayAgentRun,
         adoptScreenplayAgentCandidate,
         rejectScreenplayAgentCandidate,
+        startScreenplayGenerationBatch,
+        cancelScreenplayGenerationBatch,
+        retryScreenplayGenerationEntry,
       },
       aiProviders: {
         getCatalog: vi.fn().mockResolvedValue({ providers: [{ configured: false }] }),
@@ -650,6 +746,26 @@ function installBridge(nextCollection: StructuredScriptCollection) {
     cancelScreenplayAgentRun,
     adoptScreenplayAgentCandidate,
     rejectScreenplayAgentCandidate,
+    startScreenplayGenerationBatch,
+  };
+}
+
+function episodeSummary(
+  overrides: Partial<ScreenplayAgentWorkspace['episodes'][number]> = {},
+): ScreenplayAgentWorkspace['episodes'][number] {
+  return { ...baseEpisodeSummary(), ...overrides };
+}
+
+function baseEpisodeSummary(): ScreenplayAgentWorkspace['episodes'][number] {
+  return {
+    episodeContractId,
+    episodeNumber: 1,
+    narrativeRealizationId: script.narrativeRealizationId,
+    sceneContractIds: script.scenes.map((scene) => scene.sceneContractId),
+    seasonNumber: 1,
+    state: 'draft' as const,
+    structuredScriptVersionId,
+    title: '失踪者',
   };
 }
 

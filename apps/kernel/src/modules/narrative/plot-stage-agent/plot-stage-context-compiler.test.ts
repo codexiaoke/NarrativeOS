@@ -85,6 +85,14 @@ describe('projectCompletedPlotStageConversation', () => {
 
   it('tells plot revisions to preserve existing scenes and beats', () => {
     const compilation = compilePlotStageContext({
+      deliveryClassification: {
+        contentFormTermId: 'nos.delivery.form.series',
+        structure: {
+          kind: 'series',
+          targetEpisodeCount: 24,
+          targetEpisodeDurationSeconds: 90,
+        },
+      },
       instruction: '只修正高潮引用。',
       ontology: { state: 'uninitialized' },
       overview: {
@@ -106,6 +114,7 @@ describe('projectCompletedPlotStageConversation', () => {
     expect(compilation.systemPrompt).toContain(
       '修订已有正式 PlotPlan 时，必须完整保留所有未被用户要求改变的 SceneContract 与 BeatContract',
     );
+    expect(compilation.contextJson).toContain('targetEpisodeCount');
   });
 });
 

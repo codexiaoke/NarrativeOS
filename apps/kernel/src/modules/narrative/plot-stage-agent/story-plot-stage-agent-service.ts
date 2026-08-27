@@ -5,6 +5,7 @@ import {
   plotPlanDraftSchema,
   storyPlotStageProposalSchema,
   type ExecutableStoryPlotStageId,
+  type DeliveryClassificationSelection,
   type NarrativeAdoptStoryPlotStageAgentCandidateRequest,
   type NarrativeCancelStoryPlotStageAgentRunRequest,
   type NarrativeRejectStoryPlotStageAgentCandidateRequest,
@@ -62,9 +63,7 @@ export class StoryPlotStageAgentService {
       readonly plots: NarrativePlotService;
       readonly projectPolicy: {
         openProject(projectId: string): Promise<{
-          readonly deliveryClassification: {
-            readonly privacy: 'cloud-allowed' | 'hybrid' | 'local-only';
-          };
+          readonly deliveryClassification: DeliveryClassificationSelection;
         }>;
       };
       readonly projectScopes: ProjectScopeResolver;
@@ -79,11 +78,13 @@ export class StoryPlotStageAgentService {
   ): Promise<StoryPlotStageAgentWorkspace> {
     await this.options.workflows.assertAgentStage(input.projectId, input.stageId);
     await this.#reconcile(input.projectId);
-    const overview = await this.options.narrative.getOverview(input.projectId);
+    const [overview, project] = await Promise.all([
+      this.options.narrative.getOverview(input.projectId),
+      this.options.projectPolicy.openProject(input.projectId),
+    ]);
     if (overview === null)
       throw new NarrativeError('DEPENDENCY_ERROR', 'Narrative is not initialized.');
     if (input.provider.providerId === 'deepseek') {
-      const project = await this.options.projectPolicy.openProject(input.projectId);
       if (project.deliveryClassification.privacy === 'local-only')
         throw new NarrativeError('DEPENDENCY_ERROR', 'Project does not allow cloud Providers.');
     }
@@ -119,6 +120,7 @@ export class StoryPlotStageAgentService {
     );
     if (replay !== undefined) return replay;
     const compilation = compilePlotStageContext({
+      deliveryClassification: project.deliveryClassification,
       instruction: input.instruction,
       ontology,
       overview,

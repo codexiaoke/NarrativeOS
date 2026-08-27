@@ -53,13 +53,16 @@ export function validateGroundedScreenplayProposal(
   proposal: ScreenplayAgentProposal,
   plot: PlotPlanVersion,
   world: WorldStateSnapshot,
+  episode?: PlotPlanVersion['episodeContracts'][number],
 ): void {
   validateStructuredScriptDraft(proposal.script, plot);
-  if (proposal.script.scenes.length > 2) invalid('Screenplay batch exceeds the two-scene limit.');
+  if (proposal.script.scenes.length > 6) invalid('Screenplay batch exceeds the six-scene limit.');
+  const selectedEpisode = episode ?? plot.episodeContracts[0];
+  if (selectedEpisode === undefined) invalid('Screenplay requires a selected Episode Contract.');
 
-  const orderedPlotScenes = [...plot.sceneContracts].sort(
-    (left, right) => left.discourseRange.startOrdinal - right.discourseRange.startOrdinal,
-  );
+  const orderedPlotScenes = [...plot.sceneContracts]
+    .sort((left, right) => left.discourseRange.startOrdinal - right.discourseRange.startOrdinal)
+    .filter((scene) => selectedEpisode.sceneContractIds.includes(scene.sceneContractId));
   const expectedSceneIds = orderedPlotScenes
     .slice(0, proposal.script.scenes.length)
     .map((scene) => scene.sceneContractId);

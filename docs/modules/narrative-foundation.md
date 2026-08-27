@@ -22,6 +22,10 @@ Protocol v36 在 PlotPlan 内增加随版本发布的 SceneTreatment：每个 Tr
 
 Desktop 剧本工作台默认使用紧凑语义创作视图：Action、DialogueLine 与 ScriptPerformanceBeat 按正式 element order 连续呈现，多人物对白使用固定人物轨道，现有 interruption、overlap、same-start、chorus、continuation 和声音呈现意图投影为轻量标记。说话者连接到同一 StoryBaseline 的正式人物文字档案和关系投影，不包含妆造或视觉生产事实；当前场景、人物和 DialogueLine 选择会被编译成普通自然语言范围并随下一次 Screenplay Agent 指令提交，不要求用户填写 ID 或 JSON。选择状态只是 Renderer 临时上下文，Agent 输出仍为 Candidate，必须显式采用才创建新的 StructuredScriptVersion。
 
+Protocol v37 在 PlotPlanVersion 内增加版本化 EpisodeContract。项目交付目标只约束分集数量和单集时长，PlotPlan 正式拥有季/集/场景归属；每集采用独立 Episode-to-Realization Binding 定位自己的 NarrativeRealization 与 StructuredScript 版本线。剧本 Agent 的 Run、Candidate、对话、新鲜度检查和 Adoption 均按 Episode 隔离，未绑定分集不得退化为读取项目内其他集剧本。Desktop 左侧按季/集/场景导航，右侧自然语言只修改当前集候选。
+
+迁移 `0041_project_episodic_screenplay` 新增 Episode Binding 和耐久 ScreenplayGenerationBatch/Entry/Attempt。批次锁定 StoryBaseline、PlotPlan、ScriptHandoff 与 Provider 配置，Kernel 以单并发逐集生成待审候选；关闭页面不取消。重启时尚未调用 Provider 的 queued 条目继续运行，调用结果未知的条目进入 needs_attention 并只能由用户显式重试。取消保留已完成 Candidate，批次永不自动 Adopt 或发布 ScriptRelease。
+
 迁移 `0037_project_plot_stage_conversation` 为 Plot/Scene Agent 新增按 Project、Stage 与 Run 绑定的有界 Message。旧 Run/Candidate 原样保留，不伪造迁移前未保存的原始用户指令；右侧只显示连续对话，候选评审、剧情决策、Diff 和版本历史在中间画布完成。
 
 迁移 `0038_project_screenplay_agent` 新增剧本 Agent 的 Run、锁定 Context、Prompt、Candidate、Message、Adoption Saga、Audit 与 Outbox。每次运行必须绑定当前 ScriptHandoffVersion、StoryBaseline、PlotPlan、Ontology Release 和采用态 Story Graph；模型只按顺序提交嵌套的 Scene/Beat/Element 和锁定引用，Kernel 受控创建内部 UUID、连续 order 与兼容字段，再编译为严格 `StructuredScriptDraft` 候选。人物、事件、场景与 Beat 引用随后在 Kernel 内重新校验。生成成功不修改正式剧本，只有用户显式采用才复用 `narrative.saveStructuredScriptVersion` 创建新的不可变版本；任何锁定输入或当前正式剧本变化都会使旧候选过期。
@@ -287,6 +291,7 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `0031` 项目升级 Creative Brief Research Schema 前创建 `before-0032_project_creative_brief_research` 外部一致性备份；旧 Candidate 首次读取只会从其明确调研问题建立任务，不伪造来源或决策答案；
 - `0034` 项目升级 Character/World Dossier Schema 前创建 `before-0035_project_character_world_dossiers` 外部一致性备份；旧 StoryEntityVersion 档案保持 `null`，不从描述或旧 Candidate 推断文字形象，也不伪造 ChangeSet 回执；
 - `0037` 项目升级 Screenplay Agent Schema 前创建 `before-0038_project_screenplay_agent` 外部一致性备份；既有 ScriptHandoff、Story Graph、PlotPlan 与 StructuredScript 保持不变，不伪造 Run、消息、Candidate 或 Adoption；
+- `0039`/`0040`/`0041` 依次增加 SceneTreatment、EpisodeContract 和分集剧本耐久批次；不修改旧 migration，旧 PlotPlan 确定性归入第 1 季第 1 集，旧剧本 Run 绑定该集，批次与重试记录保持为空；
 - 备份清单包含数据库、项目 Manifest 和已有 Artifact 对象清单；
 - 新旧项目都会获得空 Narrative 表，但不会隐式初始化 Narrative；
 - Kernel 重启后通过 Project DB 恢复 Overview，React 状态、检索索引和 Artifact 队列都不是真源。
@@ -300,7 +305,7 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - Contract/领域测试覆盖严格命令、半开时间范围、Ontology Snapshot、认知/披露词汇、Plot 引用互斥、义务状态机、Script 结构/内容哈希、披露授权、确定性诊断和无路径 DTO；
 - 真实 SQLite 集成测试覆盖实体/事件/关系/标量、Proposition、认知/披露、PlotPlan、连续对白 StructuredScript、ScriptRelease v2/DialogueFlow 首发/修订/历史、已有 realization 附加、Evidence、幂等、乐观并发、冲突、Branch/RealityFrame 隔离、`0008 -> 0009`、`0009 -> 0010`、`0010 -> 0011`、`0011 -> 0012`、`0020 -> 0021` 备份和重启恢复；
 - Main 与 Preload 通过具名、运行时校验能力暴露 Story Graph、Cognition、Plot 与 Structured Script，不暴露通用 IPC；
-- Agent 集成测试覆盖真实 Pi Agent Core 结构化 Tool 循环、本机 loopback 与固定 DeepSeek Provider 策略、CredentialRef 即时解析、P0–P6 Prompt/Context 锁、Run/Candidate 持久化、Target 分类/世界/故事线/剧情/场景/剧本 Proposal、可恢复 Adoption Saga、幂等、显式 Adoption 与正式分类/StoryBaseline/PlotPlan/StructuredScript 版本血缘；剧本用例额外断言锁定 Handoff、人物与 SceneContract UUID，并在采用后读取正式动作与对白；
+- Agent 集成测试覆盖真实 Pi Agent Core 结构化 Tool 循环、本机 loopback 与固定 DeepSeek Provider 策略、CredentialRef 即时解析、P0–P6 Prompt/Context 锁、Run/Candidate 持久化、Target 分类/世界/故事线/剧情/场景/剧本 Proposal、可恢复 Adoption Saga、幂等、显式 Adoption 与正式分类/StoryBaseline/PlotPlan/StructuredScript 版本血缘；分集剧本用例额外验证两集串行后台执行、逐集候选、不同 NarrativeRealization、重启 needs_attention、显式重试与取消；
 - 故事工作流集成测试覆盖八阶段依序确认、blocked/passing ValidationReport、当前输入锁定、ScriptHandoff、命令重放，以及最终 `8/8 complete`；Renderer 测试覆盖刷新、历史前进后退、项目切换和剧本工作台只消费当前交接；
 - Renderer 故事工作台明确区分 World Truth、角色立场、观众披露、作者剧情计划与剧本文本，剧本工作台显示锁定 Contract 且没有“同步为事实”或“执行 Delta”入口；
 - Packaging smoke 在打包应用中完成 Entity → Assertion → Proposition → Epistemic/Disclosure → PlotPlan → 连续对白 StructuredScript → DeliveryBriefRelease → ScriptRelease v2 → DialogueFlow → Kernel 重启恢复 → dependency/impact assessment，并继续验证 Ontology、分类、Artifact 与目标实现。

@@ -112,6 +112,9 @@ import {
   createNarrativeCancelScreenplayAgentRunRequest,
   createNarrativeAdoptScreenplayAgentCandidateRequest,
   createNarrativeRejectScreenplayAgentCandidateRequest,
+  createNarrativeStartScreenplayGenerationBatchRequest,
+  createNarrativeCancelScreenplayGenerationBatchRequest,
+  createNarrativeRetryScreenplayGenerationEntryRequest,
   createScreenplayAgentErrorResponse,
   NARRATIVE_ASSERT_STORY_FACT_CHANNEL,
   NARRATIVE_ASSERT_STORY_FACT_OPERATION,
@@ -229,6 +232,12 @@ import {
   NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_OPERATION,
   NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_CHANNEL,
   NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION,
+  NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_CHANNEL,
+  NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_OPERATION,
+  NARRATIVE_CANCEL_SCREENPLAY_GENERATION_BATCH_CHANNEL,
+  NARRATIVE_CANCEL_SCREENPLAY_GENERATION_BATCH_OPERATION,
+  NARRATIVE_RETRY_SCREENPLAY_GENERATION_ENTRY_CHANNEL,
+  NARRATIVE_RETRY_SCREENPLAY_GENERATION_ENTRY_OPERATION,
   PROJECT_CREATE_CHANNEL,
   PROJECT_CREATE_OPERATION,
   PROJECT_GET_DELIVERY_BRIEFS_CHANNEL,
@@ -542,6 +551,12 @@ import {
   narrativeAdoptScreenplayAgentCandidateResponseSchema,
   narrativeRejectScreenplayAgentCandidateRequestSchema,
   narrativeRejectScreenplayAgentCandidateResponseSchema,
+  narrativeStartScreenplayGenerationBatchRequestSchema,
+  narrativeStartScreenplayGenerationBatchResponseSchema,
+  narrativeCancelScreenplayGenerationBatchRequestSchema,
+  narrativeCancelScreenplayGenerationBatchResponseSchema,
+  narrativeRetryScreenplayGenerationEntryRequestSchema,
+  narrativeRetryScreenplayGenerationEntryResponseSchema,
   narrativeRejectStoryAgentCandidateResponseSchema,
   systemHealthResponseSchema,
   type ProjectCreateResponse,
@@ -1847,6 +1862,45 @@ export function registerDesktopIpc(
     requestSchema: narrativeRejectScreenplayAgentCandidateRequestSchema,
     responseSchema: narrativeRejectScreenplayAgentCandidateResponseSchema,
   });
+  registerScreenplayAgentHandler({
+    channel: NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeStartScreenplayGenerationBatchRequest(
+        requestId,
+        narrativeStartScreenplayGenerationBatchRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_OPERATION,
+    requestSchema: narrativeStartScreenplayGenerationBatchRequestSchema,
+    responseSchema: narrativeStartScreenplayGenerationBatchResponseSchema,
+  });
+  registerScreenplayAgentHandler({
+    channel: NARRATIVE_CANCEL_SCREENPLAY_GENERATION_BATCH_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeCancelScreenplayGenerationBatchRequest(
+        requestId,
+        narrativeCancelScreenplayGenerationBatchRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_CANCEL_SCREENPLAY_GENERATION_BATCH_OPERATION,
+    requestSchema: narrativeCancelScreenplayGenerationBatchRequestSchema,
+    responseSchema: narrativeCancelScreenplayGenerationBatchResponseSchema,
+  });
+  registerScreenplayAgentHandler({
+    channel: NARRATIVE_RETRY_SCREENPLAY_GENERATION_ENTRY_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createNarrativeRetryScreenplayGenerationEntryRequest(
+        requestId,
+        narrativeRetryScreenplayGenerationEntryRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: NARRATIVE_RETRY_SCREENPLAY_GENERATION_ENTRY_OPERATION,
+    requestSchema: narrativeRetryScreenplayGenerationEntryRequestSchema,
+    responseSchema: narrativeRetryScreenplayGenerationEntryResponseSchema,
+  });
   registerStoryFinalizationHandler({
     channel: NARRATIVE_RUN_STORY_VALIDATION_CHANNEL,
     createRequest: (requestId, payload) =>
@@ -2176,6 +2230,9 @@ export function registerDesktopIpc(
     ipcMain.removeHandler(NARRATIVE_CANCEL_SCREENPLAY_AGENT_RUN_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_CANCEL_SCREENPLAY_GENERATION_BATCH_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_RETRY_SCREENPLAY_GENERATION_ENTRY_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_GET_STORY_PLOT_STAGE_AGENT_WORKSPACE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_CANCEL_STORY_PLOT_STAGE_AGENT_RUN_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_ADOPT_STORY_PLOT_STAGE_AGENT_CANDIDATE_CHANNEL);
@@ -2964,19 +3021,28 @@ function registerScreenplayAgentHandler(options: {
     | typeof NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION
     | typeof NARRATIVE_CANCEL_SCREENPLAY_AGENT_RUN_OPERATION
     | typeof NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_OPERATION
-    | typeof NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION;
+    | typeof NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION
+    | typeof NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_OPERATION
+    | typeof NARRATIVE_CANCEL_SCREENPLAY_GENERATION_BATCH_OPERATION
+    | typeof NARRATIVE_RETRY_SCREENPLAY_GENERATION_ENTRY_OPERATION;
   readonly requestSchema:
     | typeof narrativeStartScreenplayAgentRunRequestSchema
     | typeof narrativeGetScreenplayAgentWorkspaceRequestSchema
     | typeof narrativeCancelScreenplayAgentRunRequestSchema
     | typeof narrativeAdoptScreenplayAgentCandidateRequestSchema
-    | typeof narrativeRejectScreenplayAgentCandidateRequestSchema;
+    | typeof narrativeRejectScreenplayAgentCandidateRequestSchema
+    | typeof narrativeStartScreenplayGenerationBatchRequestSchema
+    | typeof narrativeCancelScreenplayGenerationBatchRequestSchema
+    | typeof narrativeRetryScreenplayGenerationEntryRequestSchema;
   readonly responseSchema:
     | typeof narrativeStartScreenplayAgentRunResponseSchema
     | typeof narrativeGetScreenplayAgentWorkspaceResponseSchema
     | typeof narrativeCancelScreenplayAgentRunResponseSchema
     | typeof narrativeAdoptScreenplayAgentCandidateResponseSchema
-    | typeof narrativeRejectScreenplayAgentCandidateResponseSchema;
+    | typeof narrativeRejectScreenplayAgentCandidateResponseSchema
+    | typeof narrativeStartScreenplayGenerationBatchResponseSchema
+    | typeof narrativeCancelScreenplayGenerationBatchResponseSchema
+    | typeof narrativeRetryScreenplayGenerationEntryResponseSchema;
 }): void {
   ipcMain.handle(
     options.channel,

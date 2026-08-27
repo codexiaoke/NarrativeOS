@@ -74,6 +74,9 @@ import type {
   NarrativeCancelScreenplayAgentRunRequest,
   NarrativeAdoptScreenplayAgentCandidateRequest,
   NarrativeRejectScreenplayAgentCandidateRequest,
+  NarrativeStartScreenplayGenerationBatchRequest,
+  NarrativeCancelScreenplayGenerationBatchRequest,
+  NarrativeRetryScreenplayGenerationEntryRequest,
   ScreenplayAgentAdoptionResult,
   ScreenplayAgentWorkspace,
   ProjectCreateRequest,
@@ -351,7 +354,10 @@ declare global {
         startScreenplayAgentRun(
           input: NarrativeStartScreenplayAgentRunRequest['payload'],
         ): Promise<ScreenplayAgentWorkspace>;
-        getScreenplayAgentWorkspace(projectId: string): Promise<ScreenplayAgentWorkspace>;
+        getScreenplayAgentWorkspace(
+          projectId: string,
+          episodeContractId?: string | null,
+        ): Promise<ScreenplayAgentWorkspace>;
         cancelScreenplayAgentRun(
           input: NarrativeCancelScreenplayAgentRunRequest['payload'],
         ): Promise<ScreenplayAgentWorkspace>;
@@ -360,6 +366,15 @@ declare global {
         ): Promise<ScreenplayAgentAdoptionResult>;
         rejectScreenplayAgentCandidate(
           input: NarrativeRejectScreenplayAgentCandidateRequest['payload'],
+        ): Promise<ScreenplayAgentWorkspace>;
+        startScreenplayGenerationBatch(
+          input: NarrativeStartScreenplayGenerationBatchRequest['payload'],
+        ): Promise<ScreenplayAgentWorkspace>;
+        cancelScreenplayGenerationBatch(
+          input: NarrativeCancelScreenplayGenerationBatchRequest['payload'],
+        ): Promise<ScreenplayAgentWorkspace>;
+        retryScreenplayGenerationEntry(
+          input: NarrativeRetryScreenplayGenerationEntryRequest['payload'],
         ): Promise<ScreenplayAgentWorkspace>;
         runStoryValidation(
           input: NarrativeRunStoryValidationRequest['payload'],
