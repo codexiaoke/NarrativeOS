@@ -1,6 +1,6 @@
 # TASK-0088 场景化剧情稿与多人物对白纵向切片
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -53,14 +53,14 @@
 
 ## 7. Acceptance criteria
 
-- [ ] Scene Planner 可从当前正式 PlotPlan 与 Story Graph 生成至少一个包含场景环境、两名以上在场人物、动作和连续对白的 Treatment Candidate。
-- [ ] 每名 Treatment 参与者引用在场正式人物，并表达表面目标、隐藏目标、策略和离场变化。
-- [ ] Dialogue 草案引用正式说话者与受话者；虚构/非在场人物、无效事件或重复 Element ID 阻止采用。
-- [ ] Candidate 生成、拒绝、失败和取消不修改正式 PlotPlan；显式采用后新的 PlotPlanVersion 可完整恢复 Treatment。
-- [ ] 场景规划主画布按场显示环境、人物博弈、Action、Dialogue、潜台词、转折和 Hook，无需用户理解底层结构。
-- [ ] Screenplay Agent 收到 Treatment 与关键台词约束，覆盖场景的 `preserve_exact` 台词在候选中逐字存在，否则候选被拒绝。
-- [ ] 旧 PlotPlan 没有 Treatment 时可正常读取、显示和继续规划。
-- [ ] 迁移、类型、静态检查、测试、构建和真实 DeepSeek 端到端流程通过，或明确记录环境限制。
+- [x] Scene Planner 可从当前正式 PlotPlan 与 Story Graph 生成至少一个包含场景环境、两名以上在场人物、动作和连续对白的 Treatment Candidate。
+- [x] 每名 Treatment 参与者引用在场正式人物，并表达表面目标、隐藏目标、策略和离场变化。
+- [x] Dialogue 草案引用正式说话者与受话者；虚构/非在场人物、无效事件或重复 Element ID 阻止采用。
+- [x] Candidate 生成、拒绝、失败和取消不修改正式 PlotPlan；显式采用后新的 PlotPlanVersion 可完整恢复 Treatment。
+- [x] 场景规划主画布按场显示环境、人物博弈、Action、Dialogue、潜台词、转折和 Hook，无需用户理解底层结构。
+- [x] Screenplay Agent 收到 Treatment 与关键台词约束，覆盖场景的 `preserve_exact` 台词在候选中逐字存在，否则候选被拒绝。
+- [x] 旧 PlotPlan 没有 Treatment 时可正常读取、显示和继续规划。
+- [x] 迁移、类型、静态检查、测试、构建和真实 DeepSeek 端到端流程通过，或明确记录环境限制。
 
 ## 8. Allowed changes
 
@@ -94,9 +94,9 @@ None。首个切片以单轮有界场景为准；跨集层级、留存曲线和�
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成。
-- 验收映射：待完成。
-- 执行的验证及结果：待完成。
-- 未执行验证和原因：待完成。
-- 已知限制：待完成。
-- Commit：待完成。
+- 修改摘要：为 PlotPlan 增加随版本不可变保存的 SceneTreatment 契约、哈希、领域引用校验和 `0039_project_scene_treatments` 持久化；Scene Planning Agent 现在生成受 Story Graph 与现有 Scene/Beat 约束的环境、人物目标、交错 Action/Dialogue、潜台词、转折和离场钩子，并通过候选审阅后按场替换采用。场景规划主画布显示连续可读剧情；Screenplay Agent 获取 Treatment，并在候选入库前强制校验 `preserve_exact` 台词的场景、说话者和逐字内容。另补充 DeepSeek 工具 Schema 适配、只记录字段形状的安全诊断、旧候选读取兼容和中断采用恢复。
+- 验收映射：Contract/领域测试覆盖 Treatment/Element 唯一性、在场人物、说话者、受话者和事件引用；Repository 集成测试覆盖发布、读取和旧项目空 Treatment；Agent 集成测试覆盖 SceneTreatment Candidate 与显式采用；Renderer 投影与真实 Electron 页面验证普通用户可读展示；Screenplay Grounding 测试覆盖关键台词缺失、说话者错误和正确保留。真实项目 `DeepSeek 推理验收` 的 Scene Planner Run `redacted-reference-2` 生成并采用 1 场 Treatment（2 名人物、12 个元素、8 段对白、1 条锁定台词），形成 PlotPlan v7 `redacted-reference-3`；完成验证和最新 Script Handoff 后，Screenplay Run `redacted-reference-4` 生成 Candidate `redacted-reference-1`，显式采用为 StructuredScript v2 `redacted-reference-5`。数据库确认 8 行正式对白且锁定台词逐字命中 1 次，应用重启后页面完整读回。
+- 执行的验证及结果：全部任务文件 Prettier 检查通过；`pnpm typecheck` 通过；`pnpm lint` 通过；最终 `pnpm test` 为 113 files / 435 tests 全通过；`pnpm package` 通过；`pnpm smoke` 曾完整通过并输出 Protocol v36 `smoke.ready`；真实 Electron + DeepSeek 完成 Scene Treatment generate → review → adopt → restart/read，以及 Treatment → Script Handoff → Screenplay generate → review → adopt → restart/read 的全流程。
+- 未执行验证和原因：最终两行合并/Prompt 边界修订后的第二次 `pnpm smoke` 在本机 Electron Forge `Finalizing package` 阶段无错误输出地持续挂起，因此有界停止；其前一次完整 package/smoke 已通过，最终增量已由 Workspace typecheck、ESLint、全量 435 tests 和运行中 Electron 读回覆盖。根级 `pnpm format:check` 会读取用户保留的未跟踪 `NarrativeOS_功能需求明细.md`，因此按本任务全部受影响文件执行 Prettier 检查。
+- 已知限制：本切片验证一场完整剧情与剧本交接，现有作品其余结构场景仍会明确显示“只有结构约束，尚无可读剧情”，需要后续按场继续生成；暂不做全季一次展开、字符级 Treatment 合并、正式发布、TTS、口型或分镜生产。SceneTreatment 的参与者和有序 Element 作为严格 Schema 校验的 JSON 子结构持久化，尚未提供跨版本逐 Element 查询索引。
+- Commit：`46b0728 docs(narrative): define scene treatment layer`；`f3936bc feat(narrative): add readable scene treatments`。
