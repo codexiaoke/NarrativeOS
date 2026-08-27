@@ -1,6 +1,6 @@
 # TASK-0089 语义化剧本创作工作台
 
-状态：Active
+状态：Completed
 
 ## 1. Goal
 
@@ -54,14 +54,14 @@
 
 ## 7. Acceptance criteria
 
-- [ ] 三名人物连续对话按固定人物轨道同行展示，动作不重复人物轨道且明显更紧凑。
-- [ ] interruption、overlap、same-start、chorus、continuation 与 PerformanceBeat 均有可理解的轻量标记。
-- [ ] 点击人物名称后左侧显示其正式文字档案、当前场景出场/台词与正式关系；返回后恢复场景目录。
-- [ ] 点击场景、人物或对白后，右侧显示当前上下文；发送普通语言时 Agent 请求自动携带该范围且不包含技术 ID。
-- [ ] 主画布不再显示场景长摘要、Beat realizationSummary、只读布局说明和空制作备注。
-- [ ] 不可执行的发布、新建场景按钮不再显示；诊断结果不占据长篇顶部横幅。
-- [ ] 现有剧本、空剧本、错误恢复、Agent Q/A 和 Candidate 显式采用行为保持可用。
-- [ ] Renderer 测试、类型检查、Lint、全量测试、构建和真实 Electron 点击验收通过，或记录明确环境限制。
+- [x] 三名人物连续对话按固定人物轨道同行展示，动作不重复人物轨道且明显更紧凑。
+- [x] interruption、overlap、same-start、chorus、continuation 与 PerformanceBeat 均有可理解的轻量标记。
+- [x] 点击人物名称后左侧显示其正式文字档案、当前场景出场/台词与正式关系；返回后恢复场景目录。
+- [x] 点击场景、人物或对白后，右侧显示当前上下文；发送普通语言时 Agent 请求自动携带该范围且不包含技术 ID。
+- [x] 主画布不再显示场景长摘要、Beat realizationSummary、只读布局说明和空制作备注。
+- [x] 不可执行的发布、新建场景按钮不再显示；诊断结果不占据长篇顶部横幅。
+- [x] 现有剧本、空剧本、错误恢复、Agent Q/A 和 Candidate 显式采用行为保持可用。
+- [x] Renderer 测试、类型检查、Lint、全量测试、构建和真实 Electron 点击验收通过，或记录明确环境限制。
 
 ## 8. Allowed changes
 
@@ -92,3 +92,12 @@
 ## 12. Open questions
 
 None。字符级行内 Diff、正式剧本直接编辑与打印视图由后续独立任务评估。
+
+## 13. Completion evidence
+
+- 修改摘要：剧本主画布改为无卡片的紧凑语义视图，固定人物轨道与正文同行，动作跨正文列，表演节拍压缩为轻量行；DialogueInteraction、continuation、声音呈现意图按正式结构显示。候选审阅也直接显示完整紧凑正文，不再只列场景摘要。
+- 人物与 AI：人物名称使用稳定颜色并连接当前 StoryBaseline 的正式文字档案、关系和剧本出场投影；选择人物或 DialogueLine 会更新右侧上下文，提交时编译为无 UUID/JSON 的普通中文范围。超长输入优先保留用户原文，不因附加上下文越过现有 4,000 字合同。
+- 信息层级：移除场景长摘要、Beat realizationSummary、只读预览、空制作备注、禁用发布和新建占位；诊断改为按需展开的紧凑入口，情绪提示只在悬停或选中时出现。
+- 自动验证：受影响 Renderer 7 项测试通过；`pnpm lint`、`pnpm typecheck`、`pnpm test`（113 files / 437 tests）和 `pnpm package` 通过。并行首次全量测试因资源争用导致 2 项既有 Kernel 集成测试超过 5 秒，随后单独以 15 秒上限复跑 5/5 通过，再串行全量复跑 437/437 通过。
+- 人工验收：在真实 Electron 的现有 `DeepSeek 推理验收` 项目点击顾鸣，左侧成功显示正式人物档案、5 条关系、当前场景 4 行对白和出场场景；点击正式 DialogueLine 后，右侧上下文同时显示场景、人物与台词，返回按钮恢复场景目录。为避免在用户项目中产生无必要的新 Candidate，本轮没有点击最终发送，发送参数由 Renderer 回归测试验证。
+- Commit：`a9c5915 docs(task): define semantic screenplay workspace`；`be05d76 feat(screenplay): add semantic compact workspace`。
