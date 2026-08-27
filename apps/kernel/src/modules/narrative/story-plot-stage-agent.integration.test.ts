@@ -67,6 +67,9 @@ describe('plot and scene planning stage agents', () => {
     const database = new Database(databasePath);
     try {
       database.exec(`
+        DROP TABLE narrative_episode_contracts;
+        DELETE FROM schema_migrations
+          WHERE migration_id = '0040_project_episode_contracts';
         DROP TABLE narrative_scene_treatments;
         DELETE FROM schema_migrations
           WHERE migration_id = '0039_project_scene_treatments';
@@ -244,8 +247,9 @@ describe('plot and scene planning stage agents', () => {
     await vi.waitFor(() => expect(runtime.ready).toBe(true));
     const anchorScene = revisedPlan.sceneContracts[0];
     const anchorBeat = revisedPlan.beatContracts[0];
+    const anchorEpisode = revisedPlan.episodeContracts[0];
     const anchorCharacterId = anchorScene?.presentCharacterIds[0];
-    if (anchorScene === undefined || anchorBeat === undefined)
+    if (anchorScene === undefined || anchorBeat === undefined || anchorEpisode === undefined)
       throw new Error('Anchor is missing.');
     if (anchorCharacterId === undefined) throw new Error('Anchor character is missing.');
     runtime.complete({
@@ -269,6 +273,7 @@ describe('plot and scene planning stage agents', () => {
             advancesObligationIds: anchorScene.advancesObligationIds,
             closesObligationIds: anchorScene.closesObligationIds,
             discourseStartOrdinal: anchorScene.discourseRange.startOrdinal,
+            episodeContractId: anchorEpisode.episodeContractId,
             exitState: anchorScene.exitState,
             goal: anchorScene.goal,
             hook: '污染燃料留下陌生船队的封蜡。',
@@ -787,6 +792,7 @@ function plan(ids: { characterId: string; eventId: string; locationId: string })
   const thread = randomUUID(),
     obligation = randomUUID(),
     arc = randomUUID(),
+    episode = randomUUID(),
     scene = randomUUID(),
     beat = randomUUID();
   return {
@@ -860,6 +866,19 @@ function plan(ids: { characterId: string; eventId: string; locationId: string })
         plotThreadId: thread,
         setupSceneContractId: scene,
         title: '点亮灯塔',
+      },
+    ],
+    episodeContracts: [
+      {
+        endingHook: '燃料不足迫使林舟做出选择。',
+        episodeContractId: episode,
+        episodeNumber: 1,
+        logline: '林舟在风暴前发现灯塔被人为破坏。',
+        openingHook: '风暴将至，灯塔却无法点亮。',
+        sceneContractIds: [scene],
+        seasonNumber: 1,
+        targetDurationSeconds: 90,
+        title: '风暴前夜',
       },
     ],
     plotThreads: [

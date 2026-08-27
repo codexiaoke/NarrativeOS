@@ -5,6 +5,7 @@ import {
   beatContractDraftSchema,
   climaxContractDraftSchema,
   dramaticObligationDraftSchema,
+  episodeContractDraftSchema,
   narrativeAnalyzePlotPlanRequestSchema,
   plotPlanSnapshotSchema,
   plotPlanVersionSchema,
@@ -85,7 +86,7 @@ export class SqliteNarrativePlotRepository {
     database.pragma('busy_timeout = 5000');
     const migration = database
       .prepare('SELECT 1 AS present FROM schema_migrations WHERE migration_id = ?')
-      .get('0011_project_plot_contracts');
+      .get('0040_project_episode_contracts');
     if (migration === undefined) {
       database.close();
       throw new NarrativeError('DEPENDENCY_ERROR', 'Narrative Plot storage is unavailable.');
@@ -381,6 +382,28 @@ export class SqliteNarrativePlotRepository {
         item.hook,
         json(item.realizationConstraints),
         item.productionNotes,
+      ),
+    );
+    const episodeInsert = this.#database.prepare(
+      `INSERT INTO narrative_episode_contracts (
+        plot_plan_version_id, episode_contract_id, list_order, season_number,
+        episode_number, title, logline, opening_hook, ending_hook,
+        target_duration_seconds, scene_contract_ids_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    plan.episodeContracts.forEach((item, index) =>
+      episodeInsert.run(
+        plotPlanVersionId,
+        item.episodeContractId,
+        index,
+        item.seasonNumber,
+        item.episodeNumber,
+        item.title,
+        item.logline,
+        item.openingHook,
+        item.endingHook,
+        item.targetDurationSeconds,
+        json(item.sceneContractIds),
       ),
     );
     const beatInsert = this.#database.prepare(
@@ -823,6 +846,10 @@ export class SqliteNarrativePlotRepository {
       ...metadata,
     }));
     const arcs = this.#readArcs(plotPlanVersionId).map((item) => ({ ...item, ...metadata }));
+    const episodes = this.#readEpisodes(plotPlanVersionId).map((item) => ({
+      ...item,
+      ...metadata,
+    }));
     const scenes = this.#readScenes(plotPlanVersionId).map((item) => ({ ...item, ...metadata }));
     const beats = this.#readBeats(plotPlanVersionId).map((item) => ({ ...item, ...metadata }));
     const treatments = this.#readTreatments(plotPlanVersionId).map((item) => ({
@@ -840,6 +867,7 @@ export class SqliteNarrativePlotRepository {
       createdAt: row.createdAt,
       createdBy: 'user',
       dramaticObligations: obligations,
+      episodeContracts: episodes,
       ontologyReleaseId: row.ontologyReleaseId,
       plotChangeSet: changeSet,
       plotPlanId: row.plotPlanId,
@@ -916,6 +944,22 @@ export class SqliteNarrativePlotRepository {
             : { kind: 'plot_thread', plotThreadId: row.subject_id },
         themeRelation: row.theme_relation,
         turningPoints: parseJson(row.turning_points_json),
+      }),
+    );
+  }
+
+  #readEpisodes(versionId: string): PlotPlanDraft['episodeContracts'] {
+    return this.#rows('narrative_episode_contracts', versionId).map((row) =>
+      episodeContractDraftSchema.parse({
+        endingHook: row.ending_hook,
+        episodeContractId: row.episode_contract_id,
+        episodeNumber: row.episode_number,
+        logline: row.logline,
+        openingHook: row.opening_hook,
+        sceneContractIds: parseJson(row.scene_contract_ids_json),
+        seasonNumber: row.season_number,
+        targetDurationSeconds: row.target_duration_seconds,
+        title: row.title,
       }),
     );
   }

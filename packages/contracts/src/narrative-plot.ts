@@ -89,6 +89,20 @@ export const sceneTreatmentDialoguePurposeSchema = z.enum([
 ]);
 export const sceneTreatmentLinePreservationSchema = z.enum(['flexible', 'preserve_exact']);
 
+export const episodeContractDraftSchema = z
+  .object({
+    endingHook: boundedText(2_000),
+    episodeContractId: stableId,
+    episodeNumber: z.number().int().min(1).max(1_000),
+    logline: boundedText(2_000),
+    openingHook: boundedText(2_000),
+    sceneContractIds: stableIdList(500),
+    seasonNumber: z.number().int().min(1).max(99),
+    targetDurationSeconds: z.number().int().min(15).max(14_400),
+    title: boundedText(200),
+  })
+  .strict();
+
 export const stateDeltaRequirementSchema = z.discriminatedUnion('kind', [
   z.object({ assertionId: stableId, kind: z.literal('assertion_required') }).strict(),
   z
@@ -318,6 +332,9 @@ export const plotPlanDraftSchema = z
     dramaticObligations: unique(dramaticObligationDraftSchema, (item) => item.dramaticObligationId)
       .min(1)
       .max(500),
+    episodeContracts: unique(episodeContractDraftSchema, (item) => item.episodeContractId)
+      .min(1)
+      .max(1_000),
     plotThreads: unique(plotThreadDraftSchema, (item) => item.plotThreadId)
       .min(1)
       .max(100),
@@ -345,6 +362,7 @@ export const arcContractVersionSchema = versioned(arcContractDraftSchema);
 export const sceneContractVersionSchema = versioned(sceneContractDraftSchema);
 export const beatContractVersionSchema = versioned(beatContractDraftSchema);
 export const sceneTreatmentVersionSchema = versioned(sceneTreatmentDraftSchema);
+export const episodeContractVersionSchema = versioned(episodeContractDraftSchema);
 export const climaxContractVersionSchema = versioned(climaxContractDraftSchema);
 
 export const plotChangeSetSchema = z
@@ -369,6 +387,7 @@ export const plotPlanVersionSchema = z
     createdAt: z.iso.datetime(),
     createdBy: z.literal('user'),
     dramaticObligations: z.array(dramaticObligationVersionSchema).min(1).max(500),
+    episodeContracts: z.array(episodeContractVersionSchema).min(1).max(1_000),
     ontologyReleaseId: z.literal('core:narrative:v1'),
     plotChangeSet: plotChangeSetSchema,
     plotPlanId: stableId,

@@ -115,6 +115,7 @@ export const scenePlanningChangeSetSchema = z
           exitState: z.string().trim().min(1).max(500),
           goal: z.string().trim().min(1).max(500),
           hook: z.string().trim().min(1).max(500),
+          episodeContractId: z.uuid(),
           locationStoryEntityId: z.uuid().nullable(),
           obstacle: z.string().trim().min(1).max(500),
           plotThreadIds: uniqueStableIds(8).min(1),

@@ -130,6 +130,44 @@ describe('Plot Plan domain policy', () => {
       ),
     ).toThrow('Scene Treatment participant must be present in the Scene Contract.');
   });
+
+  it('requires contiguous episodes and assigns each scene exactly once', () => {
+    const plan = makePlan();
+    expect(() =>
+      validatePlotPlanDraft(
+        {
+          ...plan,
+          episodeContracts: [{ ...first(plan.episodeContracts), episodeNumber: 2 }],
+        },
+        null,
+      ),
+    ).toThrow('Episode numbers must be contiguous within a season.');
+    expect(() =>
+      validatePlotPlanDraft(
+        {
+          ...plan,
+          episodeContracts: [
+            first(plan.episodeContracts),
+            {
+              ...first(plan.episodeContracts),
+              episodeContractId: id(34),
+              episodeNumber: 2,
+            },
+          ],
+        },
+        null,
+      ),
+    ).toThrow('A Scene Contract can belong to only one Episode Contract.');
+    expect(() =>
+      validatePlotPlanDraft(
+        {
+          ...plan,
+          episodeContracts: [{ ...first(plan.episodeContracts), sceneContractIds: [] }],
+        },
+        null,
+      ),
+    ).toThrow('Every Scene Contract must belong to one Episode Contract.');
+  });
 });
 
 function first<T>(items: readonly T[]): T {
@@ -212,6 +250,19 @@ function makePlan(): PlotPlanDraft {
         title: '义务',
       },
     ],
+    episodeContracts: [
+      {
+        endingHook: '结尾钩子',
+        episodeContractId: id(33),
+        episodeNumber: 1,
+        logline: '第一集梗概',
+        openingHook: '开场钩子',
+        sceneContractIds: [id(5)],
+        seasonNumber: 1,
+        targetDurationSeconds: 90,
+        title: '第一集',
+      },
+    ],
     plotThreads: [
       {
         arcContractIds: [id(2)],
@@ -275,6 +326,7 @@ function makeVersion(plan: PlotPlanDraft): PlotPlanVersion {
     createdAt,
     createdBy: 'user',
     dramaticObligations: plan.dramaticObligations.map((item) => ({ ...item, ...metadata })),
+    episodeContracts: plan.episodeContracts.map((item) => ({ ...item, ...metadata })),
     ontologyReleaseId: 'core:narrative:v1',
     plotChangeSet: {
       actor: 'user',

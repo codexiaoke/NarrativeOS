@@ -1,6 +1,17 @@
 import type Database from 'better-sqlite3';
 
 function dropSceneTreatmentSchema(database: Database.Database): void {
+  const episodeContractsPresent = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_episode_contracts'",
+    )
+    .get();
+  if (episodeContractsPresent !== undefined) {
+    database.exec('DROP TABLE narrative_episode_contracts;');
+  }
+  database
+    .prepare("DELETE FROM schema_migrations WHERE migration_id = '0040_project_episode_contracts'")
+    .run();
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_scene_treatments'",

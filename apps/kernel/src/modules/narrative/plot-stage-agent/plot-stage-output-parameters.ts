@@ -10,6 +10,7 @@ const PLOT_ARRAY_LIMITS: Readonly<Record<string, number>> = {
   beatContracts: 1,
   decisionProposals: 4,
   dramaticObligations: 3,
+  episodeContracts: 24,
   openQuestions: 4,
   options: 4,
   plotThreads: 2,

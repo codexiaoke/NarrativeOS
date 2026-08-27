@@ -23,10 +23,43 @@ export function validatePlotPlanDraft(plan: PlotPlanDraft, previous: PlotPlanVer
   const arcIds = ids(plan.arcContracts, (item) => item.arcContractId, 'Arc Contract');
   const sceneIds = ids(plan.sceneContracts, (item) => item.sceneContractId, 'Scene Contract');
   const beatIds = ids(plan.beatContracts, (item) => item.beatContractId, 'Beat Contract');
+  ids(plan.episodeContracts, (item) => item.episodeContractId, 'Episode Contract');
   ids(plan.sceneTreatments, (item) => item.sceneTreatmentId, 'Scene Treatment');
   const primaryThreads = plan.plotThreads.filter((thread) => thread.kind === 'primary');
   if (primaryThreads.length !== 1) {
     invalid('Plot Plan must contain exactly one primary Plot Thread.');
+  }
+
+  const episodeKeys = new Set<string>();
+  const assignedSceneIds = new Set<string>();
+  const episodesBySeason = new Map<number, number[]>();
+  for (const episode of plan.episodeContracts) {
+    const key = `${episode.seasonNumber}:${episode.episodeNumber}`;
+    if (episodeKeys.has(key)) invalid('Episode season and number must be unique.');
+    episodeKeys.add(key);
+    episodesBySeason.set(episode.seasonNumber, [
+      ...(episodesBySeason.get(episode.seasonNumber) ?? []),
+      episode.episodeNumber,
+    ]);
+    uniqueList(episode.sceneContractIds, 'Episode Scene Contract');
+    requireRefs(episode.sceneContractIds, sceneIds, 'Episode Scene Contract');
+    for (const sceneId of episode.sceneContractIds) {
+      if (assignedSceneIds.has(sceneId)) {
+        invalid('A Scene Contract can belong to only one Episode Contract.');
+      }
+      assignedSceneIds.add(sceneId);
+    }
+  }
+  for (const numbers of episodesBySeason.values()) {
+    const ordered = [...numbers].sort((left, right) => left - right);
+    ordered.forEach((number, index) => {
+      if (number !== index + 1) invalid('Episode numbers must be contiguous within a season.');
+    });
+  }
+  for (const sceneId of sceneIds) {
+    if (!assignedSceneIds.has(sceneId)) {
+      invalid('Every Scene Contract must belong to one Episode Contract.');
+    }
   }
 
   for (const thread of plan.plotThreads) {

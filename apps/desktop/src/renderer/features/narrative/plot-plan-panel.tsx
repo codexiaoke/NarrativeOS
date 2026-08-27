@@ -19,6 +19,7 @@ interface PlotIds {
   readonly arc: string;
   readonly beat: string;
   readonly climax: string;
+  readonly episode: string;
   readonly obligation: string;
   readonly scene: string;
   readonly thread: string;
@@ -29,6 +30,7 @@ function createPlotIds(): PlotIds {
     arc: crypto.randomUUID(),
     beat: crypto.randomUUID(),
     climax: crypto.randomUUID(),
+    episode: crypto.randomUUID(),
     obligation: crypto.randomUUID(),
     scene: crypto.randomUUID(),
     thread: crypto.randomUUID(),
@@ -263,6 +265,7 @@ function buildPlan(input: {
           arc: input.current.arcContracts[0]?.arcContractId ?? input.ids.arc,
           beat: input.current.beatContracts[0]?.beatContractId ?? input.ids.beat,
           climax: input.current.climaxContract.climaxContractId,
+          episode: input.current.episodeContracts[0]?.episodeContractId ?? input.ids.episode,
           obligation:
             input.current.dramaticObligations[0]?.dramaticObligationId ?? input.ids.obligation,
           scene: input.current.sceneContracts[0]?.sceneContractId ?? input.ids.scene,
@@ -339,6 +342,19 @@ function buildPlan(input: {
         plotThreadId: ids.thread,
         setupSceneContractId: ids.scene,
         title: input.obligationTitle,
+      },
+    ],
+    episodeContracts: [
+      {
+        endingHook: '新的障碍迫使主角继续行动。',
+        episodeContractId: ids.episode,
+        episodeNumber: 1,
+        logline: `${input.threadTitle}从${input.sceneTitle}开始推进。`,
+        openingHook: input.sceneTitle,
+        sceneContractIds: [ids.scene],
+        seasonNumber: 1,
+        targetDurationSeconds: 90,
+        title: '第 1 集',
       },
     ],
     plotThreads: [

@@ -35,6 +35,7 @@ export function normalizePlotStageModelOutput(input: unknown, createId: () => st
           'advancesObligationIds',
           'closesObligationIds',
           'discourseStartOrdinal',
+          'episodeContractId',
           'exitState',
           'goal',
           'hook',

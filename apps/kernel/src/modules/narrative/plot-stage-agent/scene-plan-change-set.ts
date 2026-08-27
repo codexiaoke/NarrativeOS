@@ -20,6 +20,9 @@ export function applyScenePlanningChangeSet(
   const removedSceneIds = new Set(proposal.changeSet.removedSceneContractIds);
   const removedBeatIds = new Set(proposal.changeSet.removedBeatContractIds);
   const removedTreatmentIds = new Set(proposal.changeSet.removedSceneTreatmentIds);
+  const episodes = new Map(
+    draft.episodeContracts.map((episode) => [episode.episodeContractId, episode]),
+  );
   const scenes = new Map(
     draft.sceneContracts
       .filter((scene) => !removedSceneIds.has(scene.sceneContractId))
@@ -43,6 +46,21 @@ export function applyScenePlanningChangeSet(
       .map((treatment) => [treatment.sceneContractId, treatment]),
   );
   proposal.changeSet.sceneContractUpserts.forEach((scene) => {
+    const targetEpisode = episodes.get(scene.episodeContractId);
+    if (targetEpisode === undefined) {
+      throw new NarrativeError('VALIDATION_ERROR', 'Scene planning Episode is not in Plot Plan.');
+    }
+    episodes.forEach((episode, episodeId) => {
+      const withoutScene = episode.sceneContractIds.filter(
+        (sceneContractId) => sceneContractId !== scene.sceneContractId,
+      );
+      episodes.set(
+        episodeId,
+        episodeId === scene.episodeContractId
+          ? { ...episode, sceneContractIds: [...withoutScene, scene.sceneContractId] }
+          : { ...episode, sceneContractIds: withoutScene },
+      );
+    });
     const previous = scenes.get(scene.sceneContractId);
     scenes.set(scene.sceneContractId, {
       advancesObligationIds: scene.advancesObligationIds,
@@ -93,6 +111,10 @@ export function applyScenePlanningChangeSet(
   const result = plotPlanDraftSchema.safeParse({
     ...draft,
     beatContracts: normalizedBeats,
+    episodeContracts: [...episodes.values()].map((episode) => ({
+      ...episode,
+      sceneContractIds: episode.sceneContractIds.filter((sceneId) => !removedSceneIds.has(sceneId)),
+    })),
     sceneContracts: [...scenes.values()].sort(compareScenes),
     sceneTreatments: [...treatments.values()].sort((left, right) =>
       left.sceneContractId.localeCompare(right.sceneContractId),
@@ -149,6 +171,7 @@ function plotPlanDraftFromVersion(current: PlotPlanVersion): PlotPlanDraft {
     beatContracts: current.beatContracts.map(stripVersionMetadata),
     climaxContract: stripVersionMetadata(current.climaxContract),
     dramaticObligations: current.dramaticObligations.map(stripVersionMetadata),
+    episodeContracts: current.episodeContracts.map(stripVersionMetadata),
     plotThreads: current.plotThreads.map(stripVersionMetadata),
     sceneContracts: current.sceneContracts.map(stripVersionMetadata),
     sceneTreatments: current.sceneTreatments.map(stripVersionMetadata),

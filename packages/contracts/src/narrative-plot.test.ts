@@ -18,6 +18,7 @@ const ids = {
   climax: '10000000-0000-4000-8000-000000000006',
   location: '10000000-0000-4000-8000-000000000007',
   obligation: '10000000-0000-4000-8000-000000000008',
+  episode: '10000000-0000-4000-8000-000000000020',
   project: '10000000-0000-4000-8000-000000000009',
   proposition: '10000000-0000-4000-8000-000000000010',
   reality: '10000000-0000-4000-8000-000000000011',
@@ -232,6 +233,19 @@ function minimalPlan(): PlotPlanDraft {
         plotThreadId: ids.thread,
         setupSceneContractId: ids.scene,
         title: '信件时间异常',
+      },
+    ],
+    episodeContracts: [
+      {
+        endingHook: '主角发现信件指向港口仓库。',
+        episodeContractId: ids.episode,
+        episodeNumber: 1,
+        logline: '主角从一封旧信开始追查港口失踪案。',
+        openingHook: '一封不可能在那个日期寄出的旧信重新出现。',
+        sceneContractIds: [ids.scene],
+        seasonNumber: 1,
+        targetDurationSeconds: 90,
+        title: '旧信',
       },
     ],
     plotThreads: [

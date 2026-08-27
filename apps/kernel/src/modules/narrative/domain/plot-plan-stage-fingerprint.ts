@@ -11,6 +11,10 @@ export function plotPlanStageFingerprints(plan: PlotPlanLike): {
   return {
     scene: hash({
       beatContracts: plan.beatContracts,
+      episodeSceneAssignments: plan.episodeContracts.map((episode) => ({
+        episodeContractId: episode.episodeContractId,
+        sceneContractIds: episode.sceneContractIds,
+      })),
       sceneContracts: plan.sceneContracts,
       sceneTreatments: plan.sceneTreatments,
     }),
@@ -18,6 +22,16 @@ export function plotPlanStageFingerprints(plan: PlotPlanLike): {
       arcContracts: plan.arcContracts,
       climaxContract: plan.climaxContract,
       dramaticObligations: plan.dramaticObligations,
+      episodeContracts: plan.episodeContracts.map((episode) => ({
+        endingHook: episode.endingHook,
+        episodeContractId: episode.episodeContractId,
+        episodeNumber: episode.episodeNumber,
+        logline: episode.logline,
+        openingHook: episode.openingHook,
+        seasonNumber: episode.seasonNumber,
+        targetDurationSeconds: episode.targetDurationSeconds,
+        title: episode.title,
+      })),
       plotThreads: plan.plotThreads,
       themeStatement: plan.themeStatement,
     }),

@@ -2070,6 +2070,7 @@ function createSmokePlotPlan(
     arc: randomUUID(),
     beat: randomUUID(),
     climax: randomUUID(),
+    episode: randomUUID(),
     obligation: randomUUID(),
     scene: randomUUID(),
     thread: randomUUID(),
@@ -2145,6 +2146,19 @@ function createSmokePlotPlan(
         plotThreadId: ids.thread,
         setupSceneContractId: ids.scene,
         title: 'Location evidence',
+      },
+    ],
+    episodeContracts: [
+      {
+        endingHook: 'The evidence points to a larger deception.',
+        episodeContractId: ids.episode,
+        episodeNumber: 1,
+        logline: 'The character tests a comforting belief against physical evidence.',
+        openingHook: 'Evidence appears that should not exist under the old explanation.',
+        sceneContractIds: [ids.scene],
+        seasonNumber: 1,
+        targetDurationSeconds: 90,
+        title: 'Verify the evidence',
       },
     ],
     plotThreads: [

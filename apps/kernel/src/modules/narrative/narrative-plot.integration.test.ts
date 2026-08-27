@@ -231,6 +231,14 @@ describe('Narrative Plot Plan persistence', () => {
       ok: true,
       result: {
         currentVersion: {
+          episodeContracts: [
+            {
+              episodeContractId: planIds.episode,
+              episodeNumber: 1,
+              sceneContractIds: [planIds.scene],
+              seasonNumber: 1,
+            },
+          ],
           plotPlanVersionId: publishedV1.result.plotPlanVersionId,
           sceneTreatments: [
             {
@@ -418,6 +426,7 @@ interface PlanIds {
   readonly beat: string;
   readonly climax: string;
   readonly obligation: string;
+  readonly episode: string;
   readonly scene: string;
   readonly treatment: string;
   readonly treatmentElement: string;
@@ -430,6 +439,7 @@ function createPlanIds(): PlanIds {
     beat: randomUUID(),
     climax: randomUUID(),
     obligation: randomUUID(),
+    episode: randomUUID(),
     scene: randomUUID(),
     treatment: randomUUID(),
     treatmentElement: randomUUID(),
@@ -515,6 +525,19 @@ function makePlan(
         plotThreadId: ids.thread,
         setupSceneContractId: ids.scene,
         title: '信件时间异常',
+      },
+    ],
+    episodeContracts: [
+      {
+        endingHook: '信件指向封闭仓库。',
+        episodeContractId: ids.episode,
+        episodeNumber: 1,
+        logline: '主角验证旧信件并发现时间异常。',
+        openingHook: '一封日期不可能成立的旧信出现。',
+        sceneContractIds: [ids.scene],
+        seasonNumber: 1,
+        targetDurationSeconds: 90,
+        title: '旧信',
       },
     ],
     plotThreads: [

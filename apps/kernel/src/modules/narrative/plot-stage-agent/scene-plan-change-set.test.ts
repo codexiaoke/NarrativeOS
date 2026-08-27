@@ -191,6 +191,20 @@ function version(): PlotPlanVersion {
         title: '父亲留下了什么',
       },
     ],
+    episodeContracts: [
+      {
+        ...versioned,
+        endingHook: '日志缺页指向旧案。',
+        episodeContractId: id(55),
+        episodeNumber: 1,
+        logline: '顾鸣从父亲日志开始调查旧案。',
+        openingHook: '盐蚀日志出现人为割页痕迹。',
+        sceneContractIds: [id(10)],
+        seasonNumber: 1,
+        targetDurationSeconds: 90,
+        title: '日志缺页',
+      },
+    ],
     ontologyReleaseId: 'core:narrative:v1',
     plotChangeSet: {
       actor: 'user',
