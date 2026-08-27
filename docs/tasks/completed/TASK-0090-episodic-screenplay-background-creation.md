@@ -110,7 +110,7 @@ None。首期固定单 Provider 串行逐集生成；并发和远程可查询任
 
 ## 13. Completion evidence
 
-- 实现提交：`4556bd8 feat(screenplay): add durable episodic generation`。
+- 实现提交：`4556bd8 feat(screenplay): add durable episodic generation`；本机早期 0041 验收库的幂等绑定修复：`8d8b34a fix(screenplay): repair legacy episode bindings`。
 - `pnpm lint`：通过。
 - `pnpm typecheck`：8 个工作区包全部通过。
 - `pnpm test`：114 个测试文件、442 个测试全部通过。
