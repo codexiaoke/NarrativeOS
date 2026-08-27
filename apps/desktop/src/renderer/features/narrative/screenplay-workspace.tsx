@@ -1,12 +1,25 @@
-import { CircleAlert, FilePenLine, RefreshCcw, Search, Send, Square } from 'lucide-react';
+import {
+  ArrowLeft,
+  CircleAlert,
+  FilePenLine,
+  RefreshCcw,
+  Search,
+  Send,
+  Square,
+  Stethoscope,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
 import type {
   StoryFinalizationWorkspace,
   ScreenplayAgentWorkspace,
+  NarrativeOntologySnapshot,
+  StoryEntityVersion,
+  StructuredScriptDraft,
   StructuredScriptAnalysis,
   StructuredScriptCollection,
   StructuredScriptVersion,
+  WorldStateSnapshot,
 } from '@narrativeos/contracts';
 
 import {
@@ -31,12 +44,21 @@ const performanceLabels = {
   silence: '静默',
 } as const;
 
+const interactionLabels = {
+  chorus: '合说',
+  interruption: '打断',
+  neutral_overlap: '重叠',
+} as const;
+
 export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: ScreenplayWorkspaceProps) {
   const [phase, setPhase] = useState<LoadPhase>('loading');
   const [collection, setCollection] = useState<StructuredScriptCollection | null>(null);
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null);
   const [sceneSearch, setSceneSearch] = useState('');
-  const [speakerNames, setSpeakerNames] = useState<ReadonlyMap<string, string>>(new Map());
+  const [worldState, setWorldState] = useState<WorldStateSnapshot | null>(null);
+  const [ontology, setOntology] = useState<NarrativeOntologySnapshot | null>(null);
+  const [inspectedCharacterId, setInspectedCharacterId] = useState<string | null>(null);
+  const [selectedDialogueLineId, setSelectedDialogueLineId] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<StructuredScriptAnalysis | null>(null);
   const [analysisPhase, setAnalysisPhase] = useState<'error' | 'idle' | 'working'>('idle');
   const [finalization, setFinalization] = useState<StoryFinalizationWorkspace | null>(null);
@@ -50,7 +72,10 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
     setPhase('loading');
     setAnalysis(null);
     setAnalysisPhase('idle');
-    setSpeakerNames(new Map());
+    setWorldState(null);
+    setOntology(null);
+    setInspectedCharacterId(null);
+    setSelectedDialogueLineId(null);
     setFinalization(null);
     setAgentWorkspace(null);
 
@@ -80,29 +105,23 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
       setSelectedSceneId(firstScene(script)?.scriptSceneId ?? null);
 
       if (script !== null) {
-        const characterIds = [
-          ...new Set(script.dialogueLines.map((line) => line.speakerCharacterId)),
-        ];
-        if (characterIds.length > 0) {
-          const worldState = await window.narrativeOS.narrative
+        const [nextWorldState, nextOntology] = await Promise.all([
+          window.narrativeOS.narrative
             .getWorldState({
               branchId: script.branchId,
               canonScopeId: script.canonScopeId,
-              entityIds: characterIds,
+              entityIds: [],
               projectId,
               realityFrameId: script.realityFrameId,
               reviewScope: 'accepted',
               storyBaselineId: script.storyBaseline.storyBaselineId,
               worldOrdinal: 0,
             })
-            .catch(() => null);
-          setSpeakerNames(
-            new Map(
-              worldState?.entities.map((entity) => [entity.storyEntityId, entity.displayName]) ??
-                [],
-            ),
-          );
-        }
+            .catch(() => null),
+          window.narrativeOS.narrative.getOntology(projectId).catch(() => null),
+        ]);
+        setWorldState(nextWorldState);
+        setOntology(nextOntology);
       }
 
       setPhase('ready');
@@ -146,6 +165,23 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
   }, [sceneSearch, scenes]);
   const selectedScene =
     scenes.find((scene) => scene.scriptSceneId === selectedSceneId) ?? scenes[0] ?? null;
+  const speakerNames = useMemo(
+    () =>
+      new Map(
+        worldState?.entities.map((entity) => [entity.storyEntityId, entity.displayName]) ?? [],
+      ),
+    [worldState],
+  );
+  const inspectedCharacter =
+    worldState?.entities.find((entity) => entity.storyEntityId === inspectedCharacterId) ?? null;
+  const selectedDialogueLine =
+    script?.dialogueLines.find((line) => line.dialogueLineId === selectedDialogueLineId) ?? null;
+  const agentContext = buildAgentContext(
+    selectedScene,
+    inspectedCharacter,
+    selectedDialogueLine,
+    speakerNames,
+  );
 
   async function runDiagnostics(): Promise<void> {
     if (script === null) return;
@@ -165,8 +201,8 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
 
   async function sendToAgent(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    const instruction = agentInput.trim();
-    if (instruction.length === 0 || agentBusy) return;
+    const userInstruction = agentInput.trim();
+    if (userInstruction.length === 0 || agentBusy) return;
     const resolution = resolveGlobalTextModel(configuration, cloudAllowed);
     if (!resolution.ok) {
       setAgentError(resolution.message);
@@ -178,7 +214,7 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
       setAgentWorkspace(
         await window.narrativeOS.narrative.startScreenplayAgentRun({
           idempotencyKey: crypto.randomUUID(),
-          instruction,
+          instruction: compileScopedInstruction(userInstruction, agentContext),
           projectId,
           provider: resolution.provider,
         }),
@@ -264,79 +300,90 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
             onClick={() => void runDiagnostics()}
             type="button"
           >
-            {analysisPhase === 'working' ? '诊断中' : '诊断'}
-          </button>
-          <button
-            className="primary-button"
-            disabled
-            title="基础布局阶段尚未接入发布操作"
-            type="button"
-          >
-            发布剧本
+            <Stethoscope aria-hidden="true" size={14} />
+            {analysisPhase === 'working'
+              ? '检查中'
+              : analysis === null
+                ? '检查剧本'
+                : `${analysis.diagnostics.length} 个问题`}
           </button>
         </div>
       </header>
 
       <div className="screenplay-layout">
         <aside className="screenplay-outline" aria-label="剧本结构">
-          <header>
-            <div>
-              <strong>剧本结构</strong>
-              <small>{scenes.length} 个场景</small>
-            </div>
-            <button disabled title="基础布局阶段尚未接入场景创建" type="button">
-              ＋
-            </button>
-          </header>
-          <label className="screenplay-search">
-            <Search aria-hidden="true" size={14} />
-            <span className="visually-hidden">搜索场景</span>
-            <input
-              onChange={(event) => setSceneSearch(event.target.value)}
-              placeholder="搜索场景"
-              type="search"
-              value={sceneSearch}
-            />
-          </label>
+          {inspectedCharacter === null ? (
+            <>
+              <header>
+                <div>
+                  <strong>场景</strong>
+                  <small>{scenes.length} 场</small>
+                </div>
+              </header>
+              <label className="screenplay-search">
+                <Search aria-hidden="true" size={14} />
+                <span className="visually-hidden">搜索场景</span>
+                <input
+                  onChange={(event) => setSceneSearch(event.target.value)}
+                  placeholder="搜索场景"
+                  type="search"
+                  value={sceneSearch}
+                />
+              </label>
 
-          <div className="screenplay-scene-list">
-            {filteredScenes.length === 0 ? (
-              <p>
-                {phase === 'error'
-                  ? '暂时无法读取场景'
-                  : scenes.length === 0
-                    ? '尚无场景'
-                    : '没有匹配的场景'}
-              </p>
-            ) : (
-              filteredScenes.map((scene, index) => {
-                const isSelected = scene.scriptSceneId === selectedScene?.scriptSceneId;
-                return (
-                  <button
-                    aria-current={isSelected ? 'true' : undefined}
-                    className={isSelected ? 'is-selected' : undefined}
-                    key={scene.scriptSceneId}
-                    onClick={() => setSelectedSceneId(scene.scriptSceneId)}
-                    type="button"
-                  >
-                    <span>{String(index + 1).padStart(2, '0')}</span>
-                    <span>
-                      <strong>{scene.heading}</strong>
-                      <small>{scene.summary}</small>
-                    </span>
-                  </button>
-                );
-              })
-            )}
-          </div>
+              <div className="screenplay-scene-list">
+                {filteredScenes.length === 0 ? (
+                  <p>
+                    {phase === 'error'
+                      ? '暂时无法读取场景'
+                      : scenes.length === 0
+                        ? '尚无场景'
+                        : '没有匹配的场景'}
+                  </p>
+                ) : (
+                  filteredScenes.map((scene) => {
+                    const sceneIndex = scenes.indexOf(scene);
+                    const isSelected = scene.scriptSceneId === selectedScene?.scriptSceneId;
+                    return (
+                      <button
+                        aria-current={isSelected ? 'true' : undefined}
+                        className={isSelected ? 'is-selected' : undefined}
+                        key={scene.scriptSceneId}
+                        onClick={() => {
+                          setSelectedSceneId(scene.scriptSceneId);
+                          setSelectedDialogueLineId(null);
+                        }}
+                        type="button"
+                      >
+                        <span>{String(sceneIndex + 1).padStart(2, '0')}</span>
+                        <strong>{scene.heading}</strong>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </>
+          ) : (
+            <CharacterInspector
+              character={inspectedCharacter}
+              ontology={ontology}
+              onBack={() => setInspectedCharacterId(null)}
+              scene={selectedScene}
+              script={script}
+              worldState={worldState}
+            />
+          )}
         </aside>
 
         <main className="screenplay-canvas" aria-label="剧本编辑画布">
-          {analysis?.diagnostics.map((finding) => (
-            <p className="screenplay-diagnostic-banner" key={`${finding.code}:${finding.ownerId}`}>
-              {finding.message}
-            </p>
-          ))}
+          {analysis !== null && analysis.diagnostics.length > 0 ? (
+            <details className="screenplay-diagnostics">
+              <summary>{analysis.diagnostics.length} 个剧本问题</summary>
+              {analysis.diagnostics.map((finding) => (
+                <p key={`${finding.code}:${finding.ownerId}`}>{finding.message}</p>
+              ))}
+            </details>
+          ) : null}
           {phase === 'error' ? (
             <div className="screenplay-empty" role="alert">
               <CircleAlert aria-hidden="true" size={28} />
@@ -352,38 +399,44 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
               actionable={agentWorkspace.reviewReadiness.state === 'actionable'}
               busy={agentBusy}
               onAdopt={() => void reviewCandidate('adopt')}
+              onInspectCharacter={setInspectedCharacterId}
               onReject={() => void reviewCandidate('reject')}
+              speakerNames={speakerNames}
+              worldState={worldState}
               workspace={agentWorkspace}
             />
           ) : script === null || selectedScene === null ? (
             <div className="screenplay-empty">
               <FilePenLine aria-hidden="true" size={28} />
               <h2>还没有结构化剧本</h2>
-              <p>先在故事工作台完成剧情计划并建立剧本草稿，这里将成为正式的场景编辑画布。</p>
-              <span>本轮先确认工作台布局；写入编辑器将在下一阶段接入。</span>
+              <p>在右侧告诉 AI 从哪一场开始，生成的剧本候选会先交给你确认。</p>
             </div>
           ) : (
             <article className="screenplay-page" aria-labelledby="selected-scene-heading">
               <header className="screenplay-page__header">
                 <small>场景 {scenes.indexOf(selectedScene) + 1}</small>
                 <h2 id="selected-scene-heading">{selectedScene.heading}</h2>
-                <p>{selectedScene.summary}</p>
               </header>
               <div className="screenplay-page__body">
                 {selectedScene.entryText.length > 0 ? (
                   <p className="screenplay-transition">{selectedScene.entryText}</p>
                 ) : null}
-                {renderSceneBody(script, selectedScene.scriptSceneId, speakerNames)}
+                {renderSceneBody({
+                  inspectedCharacterId,
+                  onInspectCharacter: setInspectedCharacterId,
+                  onSelectDialogue: setSelectedDialogueLineId,
+                  script,
+                  selectedDialogueLineId,
+                  sceneId: selectedScene.scriptSceneId,
+                  speakerNames,
+                  worldState,
+                })}
                 {selectedScene.exitText.length > 0 ? (
                   <p className="screenplay-transition screenplay-transition--exit">
                     {selectedScene.exitText}
                   </p>
                 ) : null}
               </div>
-              <footer>
-                <span>只读布局预览</span>
-                <span>{selectedScene.productionNotes || '暂无制作备注'}</span>
-              </footer>
             </article>
           )}
         </main>
@@ -394,6 +447,7 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
             error={agentError ?? modelLoadError}
             finalization={finalization}
             input={agentInput}
+            context={agentContext}
             onInputChange={setAgentInput}
             onStop={() => void stopAgent()}
             onSubmit={(event) => void sendToAgent(event)}
@@ -416,6 +470,7 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
 
 function ScreenplayConversation({
   busy,
+  context,
   error,
   finalization,
   input,
@@ -425,6 +480,7 @@ function ScreenplayConversation({
   workspace,
 }: {
   readonly busy: boolean;
+  readonly context: AgentContext;
   readonly error: string | null;
   readonly finalization: StoryFinalizationWorkspace | null;
   readonly input: string;
@@ -471,6 +527,13 @@ function ScreenplayConversation({
         )}
       </div>
       <form className="screenplay-composer" onSubmit={onSubmit}>
+        {context.labels.length > 0 ? (
+          <div className="screenplay-composer__context" aria-label="AI 当前上下文">
+            {context.labels.map((label) => (
+              <span key={label}>{label}</span>
+            ))}
+          </div>
+        ) : null}
         <textarea
           aria-label="给剧本 AI 的消息"
           disabled={!handoffReady || running}
@@ -510,13 +573,19 @@ function ScreenplayCandidatePreview({
   actionable,
   busy,
   onAdopt,
+  onInspectCharacter,
   onReject,
+  speakerNames,
+  worldState,
   workspace,
 }: {
   readonly actionable: boolean;
   readonly busy: boolean;
   readonly onAdopt: () => void;
+  readonly onInspectCharacter: (characterId: string) => void;
   readonly onReject: () => void;
+  readonly speakerNames: ReadonlyMap<string, string>;
+  readonly worldState: WorldStateSnapshot | null;
   readonly workspace: ScreenplayAgentWorkspace;
 }) {
   const candidate = workspace.latestCandidate;
@@ -531,19 +600,32 @@ function ScreenplayCandidatePreview({
         </div>
         <span>{candidate.content.script.scenes.length} 个场景</span>
       </header>
-      <p className="screenplay-candidate__grounding">
-        已按当前作品资料、人物关系与剧情计划完成引用检查。
-      </p>
       <div className="screenplay-candidate__scenes">
-        {candidate.content.script.scenes.map((scene, index) => (
-          <section key={scene.scriptSceneId}>
-            <small>场景 {index + 1}</small>
-            <strong>{scene.heading}</strong>
-            <p>{scene.summary}</p>
-          </section>
-        ))}
+        {[...candidate.content.script.scenes]
+          .sort((left, right) => left.order - right.order)
+          .map((scene, index) => (
+            <section key={scene.scriptSceneId}>
+              <header>
+                <small>场景 {index + 1}</small>
+                <strong>{scene.heading}</strong>
+              </header>
+              {renderSceneBody({
+                inspectedCharacterId: null,
+                onInspectCharacter,
+                onSelectDialogue: () => undefined,
+                sceneId: scene.scriptSceneId,
+                script: candidate.content.script,
+                selectedDialogueLineId: null,
+                speakerNames,
+                worldState,
+              })}
+            </section>
+          ))}
       </div>
-      <p className="screenplay-candidate__rationale">{candidate.content.rationale}</p>
+      <details className="screenplay-candidate__rationale">
+        <summary>查看本轮取舍</summary>
+        <p>{candidate.content.rationale}</p>
+      </details>
       {actionable ? (
         <footer>
           <button className="secondary-button" disabled={busy} onClick={onReject} type="button">
@@ -560,11 +642,32 @@ function ScreenplayCandidatePreview({
   );
 }
 
-function renderSceneBody(
-  script: StructuredScriptVersion,
-  sceneId: string,
-  speakerNames: ReadonlyMap<string, string>,
-) {
+interface SceneBodyOptions {
+  readonly inspectedCharacterId: string | null;
+  readonly onInspectCharacter: (characterId: string) => void;
+  readonly onSelectDialogue: (dialogueLineId: string) => void;
+  readonly sceneId: string;
+  readonly script: StructuredScriptDraft | StructuredScriptVersion;
+  readonly selectedDialogueLineId: string | null;
+  readonly speakerNames: ReadonlyMap<string, string>;
+  readonly worldState: WorldStateSnapshot | null;
+}
+
+interface AgentContext {
+  readonly description: string;
+  readonly labels: readonly string[];
+}
+
+function renderSceneBody({
+  inspectedCharacterId,
+  onInspectCharacter,
+  onSelectDialogue,
+  sceneId,
+  script,
+  selectedDialogueLineId,
+  speakerNames,
+  worldState,
+}: SceneBodyOptions) {
   const beats = script.scriptBeats
     .filter((beat) => beat.scriptSceneId === sceneId)
     .sort((left, right) => left.order - right.order);
@@ -596,7 +699,6 @@ function renderSceneBody(
 
     return (
       <section className="screenplay-beat" key={beat.scriptBeatId}>
-        <p className="screenplay-beat__summary">{beat.realizationSummary}</p>
         {elements.map((element) => {
           if (element.kind === 'action') {
             return (
@@ -609,11 +711,27 @@ function renderSceneBody(
           if (element.kind === 'performance') {
             return (
               <p className="screenplay-performance" key={element.id}>
-                （{performanceLabels[element.value.kind]} · {element.value.note}）
+                <span>{performanceLabels[element.value.kind]}</span>
+                {element.value.note}
               </p>
             );
           }
 
+          const speaker = worldState?.entities.find(
+            (entity) => entity.storyEntityId === element.value.speakerCharacterId,
+          );
+          const interactionLabelsForLine: string[] = script.dialogueInteractions
+            .filter((interaction) => interaction.entrantDialogueLineId === element.id)
+            .map((interaction) =>
+              interaction.timingRelation === 'same_start'
+                ? interaction.interactionIntent === 'chorus'
+                  ? '同声'
+                  : '同时开始'
+                : interactionLabels[interaction.interactionIntent],
+            );
+          if (element.value.continuationOfDialogueLineId !== null) {
+            interactionLabelsForLine.unshift('续');
+          }
           const presentationLabel =
             element.value.speechPresentationIntent === 'voice_over'
               ? '旁白'
@@ -621,21 +739,220 @@ function renderSceneBody(
                 ? '画外'
                 : null;
           return (
-            <div className="screenplay-dialogue" key={element.id}>
-              <strong>
+            <div
+              className={`screenplay-dialogue${selectedDialogueLineId === element.id ? ' is-selected' : ''}`}
+              key={element.id}
+            >
+              <button
+                className={`screenplay-dialogue__speaker screenplay-character-tone--${characterTone(element.value.speakerCharacterId)}${inspectedCharacterId === element.value.speakerCharacterId ? ' is-active' : ''}`}
+                onClick={() => {
+                  onSelectDialogue(element.id);
+                  onInspectCharacter(element.value.speakerCharacterId);
+                }}
+                title={speaker?.description || '查看人物档案'}
+                type="button"
+              >
+                <span aria-hidden="true" />
                 {speakerNames.get(element.value.speakerCharacterId) ?? '角色'}
-                {presentationLabel === null ? null : <small>（{presentationLabel}）</small>}
-              </strong>
-              {element.value.emotionalIntent.length > 0 ? (
-                <span>（{element.value.emotionalIntent}）</span>
-              ) : null}
-              <p>{element.value.text}</p>
+              </button>
+              <button
+                aria-label={`选择台词：${element.value.text}`}
+                className="screenplay-dialogue__content"
+                onClick={() => onSelectDialogue(element.id)}
+                type="button"
+              >
+                <span className="screenplay-dialogue__meta">
+                  {[presentationLabel, ...interactionLabelsForLine]
+                    .filter((label): label is string => label !== null)
+                    .map((label) => (
+                      <small key={label}>{label}</small>
+                    ))}
+                  {element.value.emotionalIntent.length > 0 ? (
+                    <em>{element.value.emotionalIntent}</em>
+                  ) : null}
+                </span>
+                <span className="screenplay-dialogue__text">{element.value.text}</span>
+              </button>
             </div>
           );
         })}
       </section>
     );
   });
+}
+
+function CharacterInspector({
+  character,
+  ontology,
+  onBack,
+  scene,
+  script,
+  worldState,
+}: {
+  readonly character: StoryEntityVersion;
+  readonly ontology: NarrativeOntologySnapshot | null;
+  readonly onBack: () => void;
+  readonly scene: StructuredScriptVersion['scenes'][number] | null;
+  readonly script: StructuredScriptVersion | null;
+  readonly worldState: WorldStateSnapshot | null;
+}) {
+  const sceneBeatIds = new Set(
+    script?.scriptBeats
+      .filter((beat) => beat.scriptSceneId === scene?.scriptSceneId)
+      .map((beat) => beat.scriptBeatId) ?? [],
+  );
+  const currentLines =
+    script?.dialogueLines.filter(
+      (line) =>
+        line.speakerCharacterId === character.storyEntityId && sceneBeatIds.has(line.scriptBeatId),
+    ) ?? [];
+  const appearances =
+    script?.scenes
+      .map((appearanceScene) => {
+        const beatIds = new Set(
+          script.scriptBeats
+            .filter((beat) => beat.scriptSceneId === appearanceScene.scriptSceneId)
+            .map((beat) => beat.scriptBeatId),
+        );
+        const lineCount = script.dialogueLines.filter(
+          (line) =>
+            line.speakerCharacterId === character.storyEntityId && beatIds.has(line.scriptBeatId),
+        ).length;
+        return { lineCount, scene: appearanceScene };
+      })
+      .filter((appearance) => appearance.lineCount > 0) ?? [];
+  const relations = characterRelations(character.storyEntityId, worldState, ontology);
+  const profile =
+    character.narrativeProfile?.profileKind === 'character' ? character.narrativeProfile : null;
+
+  return (
+    <div className="screenplay-character-inspector">
+      <header>
+        <button aria-label="返回场景" onClick={onBack} type="button">
+          <ArrowLeft aria-hidden="true" size={14} />
+        </button>
+        <div>
+          <strong>{character.displayName}</strong>
+          <small>人物档案</small>
+        </div>
+      </header>
+      <div className="screenplay-character-inspector__body">
+        <p>{character.description}</p>
+        {profile === null ? null : (
+          <dl>
+            <CharacterFact label="故事作用" value={profile.storyFunction} />
+            <CharacterFact label="外在目标" value={profile.externalGoal} />
+            <CharacterFact label="内在需要" value={profile.internalNeed} />
+            <CharacterFact label="核心矛盾" value={profile.centralConflict} />
+            <CharacterFact label="人物弧" value={profile.arcDirection} />
+            <CharacterFact label="说话方式" value={profile.speechStyle} />
+          </dl>
+        )}
+        <section>
+          <strong>当前场景</strong>
+          <p>{currentLines.length > 0 ? `${currentLines.length} 行对白` : '没有对白'}</p>
+        </section>
+        {relations.length > 0 ? (
+          <section>
+            <strong>人物关系</strong>
+            <ul>
+              {relations.map((relation) => (
+                <li key={relation.key}>
+                  <span>{relation.label}</span>
+                  {relation.name}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+        {appearances.length > 0 ? (
+          <section>
+            <strong>剧本出场</strong>
+            <ul>
+              {appearances.map((appearance) => (
+                <li key={appearance.scene.scriptSceneId}>
+                  <span>{appearance.lineCount} 行</span>
+                  {appearance.scene.heading}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function CharacterFact({ label, value }: { readonly label: string; readonly value: string }) {
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </div>
+  );
+}
+
+function characterRelations(
+  characterId: string,
+  worldState: WorldStateSnapshot | null,
+  ontology: NarrativeOntologySnapshot | null,
+) {
+  if (worldState === null || ontology?.state !== 'ready') return [];
+  const names = new Map(
+    worldState.entities.map((entity) => [entity.storyEntityId, entity.displayName]),
+  );
+  const relationLabels = new Map(
+    ontology.release.relations.map((relation) => [relation.relationId, relation.label]),
+  );
+  return worldState.assertions.flatMap((assertion) => {
+    if (assertion.predicateKind !== 'relation') return [];
+    const subjectId = assertion.subject.kind === 'entity' ? assertion.subject.storyEntityId : null;
+    const objectId = assertion.object.kind === 'entity' ? assertion.object.storyEntityId : null;
+    if (subjectId !== characterId && objectId !== characterId) return [];
+    const otherId = subjectId === characterId ? objectId : subjectId;
+    const label = relationLabels.get(assertion.predicateDefinitionId);
+    const name = otherId === null ? null : names.get(otherId);
+    if (label === undefined || name === undefined) return [];
+    return [{ key: assertion.assertionId, label, name }];
+  });
+}
+
+function buildAgentContext(
+  scene: StructuredScriptVersion['scenes'][number] | null,
+  character: StoryEntityVersion | null,
+  line: StructuredScriptVersion['dialogueLines'][number] | null,
+  speakerNames: ReadonlyMap<string, string>,
+): AgentContext {
+  const labels: string[] = [];
+  const details: string[] = [];
+  if (scene !== null) {
+    labels.push(scene.heading);
+    details.push(`场景「${scene.heading}」`);
+  }
+  if (character !== null) {
+    labels.push(character.displayName);
+    details.push(`人物「${character.displayName}」`);
+  }
+  if (line !== null) {
+    const speakerName = speakerNames.get(line.speakerCharacterId) ?? '角色';
+    const compactText = line.text.length > 28 ? `${line.text.slice(0, 28)}…` : line.text;
+    const scopedText = line.text.length > 320 ? `${line.text.slice(0, 320)}…` : line.text;
+    labels.push(`台词 · ${compactText}`);
+    details.push(`${speakerName}的台词「${scopedText}」`);
+  }
+  return { description: details.join('、'), labels };
+}
+
+function compileScopedInstruction(instruction: string, context: AgentContext): string {
+  if (context.description.length === 0) return instruction;
+  const scopedInstruction = `我当前正在查看${context.description}。我的要求是：${instruction}`;
+  return scopedInstruction.length <= 4_000 ? scopedInstruction : instruction;
+}
+
+function characterTone(characterId: string): number {
+  let hash = 0;
+  for (const character of characterId) hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
+  return hash % 6;
 }
 
 function firstScene(script: StructuredScriptVersion | null) {

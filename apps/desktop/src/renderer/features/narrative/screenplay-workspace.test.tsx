@@ -12,6 +12,8 @@ import { ScreenplayWorkspace } from './screenplay-workspace';
 
 const projectId = id(1);
 const characterId = id(2);
+const secondCharacterId = id(31);
+const thirdCharacterId = id(32);
 const firstSceneId = id(3);
 const secondSceneId = id(4);
 const firstBeatId = id(5);
@@ -48,7 +50,32 @@ const script: StructuredScriptVersion = {
   contentHash: 'a'.repeat(64),
   createdAt,
   createdBy: 'user',
-  dialogueInteractions: [],
+  dialogueInteractions: [
+    {
+      anchorDialogueLineId: id(13),
+      createdAt,
+      createdBy: 'user',
+      dialogueInteractionId: id(35),
+      entrantDialogueLineId: id(33),
+      interactionIntent: 'interruption',
+      overlapIntent: { kind: 'qualitative', value: 'brief' },
+      reason: '沈叔抢先打断。',
+      timingRelation: 'overlap',
+      version: 1,
+    },
+    {
+      anchorDialogueLineId: id(33),
+      createdAt,
+      createdBy: 'user',
+      dialogueInteractionId: id(36),
+      entrantDialogueLineId: id(34),
+      interactionIntent: 'chorus',
+      overlapIntent: { kind: 'unspecified' },
+      reason: '两人同时回应。',
+      timingRelation: 'same_start',
+      version: 1,
+    },
+  ],
   dialogueLines: [
     {
       communicatedPropositionIds: [],
@@ -69,6 +96,44 @@ const script: StructuredScriptVersion = {
       text: '你早就知道他会来。',
       version: 1,
     },
+    {
+      communicatedPropositionIds: [],
+      continuationOfDialogueLineId: null,
+      createdAt,
+      createdBy: 'user',
+      deliveryIntent: '快速。',
+      dialogueLineId: id(33),
+      emotionalIntent: '警惕',
+      isVoiceOver: false,
+      language: 'zh-CN',
+      order: 2,
+      referencedStoryEventIds: [],
+      scriptBeatId: firstBeatId,
+      speakerCharacterId: secondCharacterId,
+      speechPresentationIntent: 'on_screen',
+      targetDurationMilliseconds: null,
+      text: '这里没有你说话的份。',
+      version: 1,
+    },
+    {
+      communicatedPropositionIds: [],
+      continuationOfDialogueLineId: null,
+      createdAt,
+      createdBy: 'user',
+      deliveryIntent: '低声。',
+      dialogueLineId: id(34),
+      emotionalIntent: '冷静',
+      isVoiceOver: false,
+      language: 'zh-CN',
+      order: 3,
+      referencedStoryEventIds: [],
+      scriptBeatId: firstBeatId,
+      speakerCharacterId: thirdCharacterId,
+      speechPresentationIntent: 'off_screen',
+      targetDurationMilliseconds: null,
+      text: '你不是记不得，你是不敢说。',
+      version: 1,
+    },
   ],
   language: 'zh-CN',
   narrativeRealizationId: id(14),
@@ -82,7 +147,7 @@ const script: StructuredScriptVersion = {
       durationIntent: { kind: 'qualitative', value: 'short' },
       kind: 'pause',
       note: '等待对方回应',
-      order: 2,
+      order: 4,
       scriptBeatId: firstBeatId,
       scriptPerformanceBeatId: id(15),
       version: 1,
@@ -197,24 +262,52 @@ afterEach(() => {
 describe('ScreenplayWorkspace', () => {
   it('renders real scene elements, switches scenes and shows deterministic diagnostics', async () => {
     const bridge = installBridge(collection);
-    render(<ScreenplayWorkspace projectId={projectId} />);
+    const { container } = render(<ScreenplayWorkspace projectId={projectId} />);
 
     expect(await screen.findByRole('heading', { name: '外景·雨夜码头' })).toBeTruthy();
     expect(screen.getByText('雨水砸在废弃的集装箱上。')).toBeTruthy();
     expect(screen.getByText('林夏')).toBeTruthy();
     expect(screen.getByText('你早就知道他会来。')).toBeTruthy();
-    expect(screen.getByText(/停顿 · 等待对方回应/u)).toBeTruthy();
+    expect(screen.getByText('等待对方回应')).toBeTruthy();
+    expect(screen.getByText('打断')).toBeTruthy();
+    expect(screen.getByText('同声')).toBeTruthy();
+    expect(screen.getByText('画外')).toBeTruthy();
+    expect(
+      screen
+        .getByText('这里没有你说话的份。')
+        .closest('.screenplay-dialogue')
+        ?.querySelector('.screenplay-dialogue__speaker')?.textContent,
+    ).toBe('沈叔');
+    expect(container.querySelector('.screenplay-beat__summary')).toBeNull();
+    expect(screen.queryByText('只读布局预览')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /内景·旧仓库/u }));
     expect(screen.getByRole('heading', { name: '内景·旧仓库' })).toBeTruthy();
     expect(screen.getByText('仓库里只剩下一盏摇晃的灯。')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: '诊断' }));
+    fireEvent.click(screen.getByRole('button', { name: '检查剧本' }));
     expect(await screen.findByText('一个允许披露的信息尚未进入对白。')).toBeTruthy();
     expect(bridge.analyzeStructuredScript).toHaveBeenCalledWith({
       projectId,
       structuredScriptVersionId,
     });
+  });
+
+  it('opens a confirmed text character dossier from a compact dialogue row', async () => {
+    installBridge(collection);
+    render(<ScreenplayWorkspace projectId={projectId} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '林夏' }));
+
+    expect(screen.getByText('人物档案')).toBeTruthy();
+    expect(screen.getByText('调查失踪案的编剧角色。')).toBeTruthy();
+    expect(screen.getByText('调查者')).toBeTruthy();
+    expect(screen.getByText('同伴')).toBeTruthy();
+    expect(screen.getAllByText('沈叔').length).toBeGreaterThan(0);
+    expect(screen.queryByText('稳定外貌')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '返回场景' }));
+    expect(screen.getByPlaceholderText('搜索场景')).toBeTruthy();
   });
 
   it('keeps the workspace structure visible when the project has no script', async () => {
@@ -244,15 +337,55 @@ describe('ScreenplayWorkspace', () => {
     render(<ScreenplayWorkspace cloudAllowed projectId={projectId} />);
 
     const input = await screen.findByRole('textbox', { name: '给剧本 AI 的消息' });
+    fireEvent.click(screen.getByRole('button', { name: '林夏' }));
+    fireEvent.click(screen.getByRole('button', { name: '选择台词：你早就知道他会来。' }));
     fireEvent.change(input, { target: { value: '先把第一场写得克制一些，对白不要太多。' } });
     fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
 
     await waitFor(() => expect(bridge.startScreenplayAgentRun).toHaveBeenCalledTimes(1));
     expect(bridge.startScreenplayAgentRun.mock.calls[0]?.[0]).toMatchObject({
-      instruction: '先把第一场写得克制一些，对白不要太多。',
+      instruction:
+        '我当前正在查看场景「外景·雨夜码头」、人物「林夏」、林夏的台词「你早就知道他会来。」。我的要求是：先把第一场写得克制一些，对白不要太多。',
       projectId,
       provider: { providerId: 'loopback_openai' },
     });
+    expect(JSON.stringify(bridge.startScreenplayAgentRun.mock.calls[0]?.[0])).not.toContain(
+      characterId,
+    );
+  });
+
+  it('reviews the full compact candidate instead of scene summaries only', async () => {
+    const bridge = installBridge(collection);
+    bridge.getScreenplayAgentWorkspace.mockResolvedValueOnce({
+      activeRun: null,
+      candidateHistory: [],
+      latestCandidate: {
+        candidateId: id(43),
+        content: {
+          coverage: {
+            nextScope: null,
+            sceneContractIds: script.scenes.map((scene) => scene.sceneContractId),
+            status: 'complete',
+          },
+          rationale: '保持动作与对白紧凑。',
+          script,
+          summary: '第一场剧本候选。',
+        },
+        createdAt,
+        runId: id(44),
+        status: 'pending',
+      },
+      messages: [],
+      projectId,
+      reviewReadiness: { state: 'actionable' },
+    });
+
+    render(<ScreenplayWorkspace projectId={projectId} />);
+
+    expect(await screen.findByText('待你确认的剧本候选')).toBeTruthy();
+    expect(screen.getByText('你早就知道他会来。')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '采用为剧本草稿' })).toBeTruthy();
+    expect(screen.queryByText('已按当前作品资料、人物关系与剧情计划完成引用检查。')).toBeNull();
   });
 
   it('explains when returned model content fails local grounding checks', async () => {
@@ -339,7 +472,29 @@ function installBridge(nextCollection: StructuredScriptCollection) {
   const adoptScreenplayAgentCandidate = vi.fn();
   const rejectScreenplayAgentCandidate = vi.fn();
   const getWorldState = vi.fn().mockResolvedValue({
-    assertions: [],
+    assertions: [
+      {
+        assertionId: id(37),
+        assertionKind: 'author_decision',
+        branchId: script.branchId,
+        canonScopeId: script.canonScopeId,
+        confidence: 1,
+        createdAt,
+        createdBy: 'user',
+        discourseRange: null,
+        endedAtWorldOrdinal: null,
+        evidence: [{ evidenceId: id(38), kind: 'author_decision', note: '人物关系。' }],
+        object: { kind: 'entity', storyEntityId: secondCharacterId },
+        ontologyReleaseId: 'core:narrative:v1',
+        predicateDefinitionId: 'nos.rel.related_to',
+        predicateKind: 'relation',
+        realityFrameId: script.realityFrameId,
+        reviewStatus: 'accepted',
+        subject: { kind: 'entity', storyEntityId: characterId },
+        supersedesAssertionId: null,
+        worldRange: { endOrdinal: null, startOrdinal: 0 },
+      },
+    ],
     baseline: script.storyBaseline,
     conflicts: [],
     cursor: {
@@ -360,13 +515,98 @@ function installBridge(nextCollection: StructuredScriptCollection) {
         description: '调查失踪案的编剧角色。',
         displayName: '林夏',
         entityTypeId: 'nos.core.character',
+        narrativeProfile: {
+          appearance: {
+            everydayStyle: '便于行动的日常穿着。',
+            hairAndMakeup: '自然。',
+            identityMarkers: ['旧笔记本'],
+            stablePhysicalTraits: ['目光敏锐'],
+            states: [],
+          },
+          arcDirection: '学会信任同伴。',
+          centralConflict: '真相与亲情冲突。',
+          externalGoal: '找出失踪者。',
+          internalNeed: '承认自己需要帮助。',
+          personalityTraits: ['谨慎'],
+          profileKind: 'character',
+          secrets: ['隐瞒一封信。'],
+          speechStyle: '短句，先问证据。',
+          storyFunction: '调查者',
+        },
         storyEntityId: characterId,
         storyEntityVersionId: id(25),
+        version: 1,
+      },
+      {
+        aliases: [],
+        canonScopeId: script.canonScopeId,
+        createdAt,
+        createdBy: 'user',
+        description: '码头管理员。',
+        displayName: '沈叔',
+        entityTypeId: 'nos.core.character',
+        narrativeProfile: null,
+        storyEntityId: secondCharacterId,
+        storyEntityVersionId: id(39),
+        version: 1,
+      },
+      {
+        aliases: [],
+        canonScopeId: script.canonScopeId,
+        createdAt,
+        createdBy: 'user',
+        description: '知道旧案的船长。',
+        displayName: '老船长',
+        entityTypeId: 'nos.core.character',
+        narrativeProfile: null,
+        storyEntityId: thirdCharacterId,
+        storyEntityVersionId: id(40),
         version: 1,
       },
     ],
     events: [],
     inverseRelations: [],
+  });
+  const getOntology = vi.fn().mockResolvedValue({
+    binding: {
+      boundAt: createdAt,
+      boundBy: 'system',
+      narrativeProjectId: id(41),
+      ontologyBindingVersionId: id(42),
+      ontologyReleaseId: 'core:narrative:v1',
+      projectId,
+      reason: '测试绑定。',
+      version: 1,
+    },
+    projectId,
+    release: {
+      contentHash: 'c'.repeat(64),
+      fields: [],
+      ontologyReleaseId: 'core:narrative:v1',
+      packageId: 'core:narrative',
+      publishedAt: createdAt,
+      relations: [
+        {
+          canonicalKey: 'related_to',
+          cardinality: 'many_to_many',
+          conflictStrategy: 'allow_conflict_set',
+          description: '人物之间已确认的关系。',
+          direction: 'symmetric',
+          domainTypeIds: ['nos.core.character'],
+          inverseRelationId: null,
+          label: '同伴',
+          rangeTypeIds: ['nos.core.character'],
+          relationId: 'nos.rel.related_to',
+          status: 'published',
+          temporal: true,
+        },
+      ],
+      schemaVersion: 1,
+      status: 'published',
+      types: [],
+      version: 1,
+    },
+    state: 'ready',
   });
 
   Object.defineProperty(window, 'narrativeOS', {
@@ -375,6 +615,7 @@ function installBridge(nextCollection: StructuredScriptCollection) {
       narrative: {
         analyzeStructuredScript,
         getOverview,
+        getOntology,
         getScreenplayAgentWorkspace,
         getStructuredScript,
         getStoryFinalizationWorkspace,
@@ -400,6 +641,7 @@ function installBridge(nextCollection: StructuredScriptCollection) {
   return {
     analyzeStructuredScript,
     getOverview,
+    getOntology,
     getScreenplayAgentWorkspace,
     getStoryFinalizationWorkspace,
     getStructuredScript,

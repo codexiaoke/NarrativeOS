@@ -20,6 +20,8 @@ Protocol v35 为每条确定性 StoryValidationFinding 增加 Kernel 拥有的�
 
 Protocol v36 在 PlotPlan 内增加随版本发布的 SceneTreatment：每个 Treatment 依附一个 SceneContract，保存环境氛围、戏剧行动、参与人物的表面/隐藏目标与策略、按顺序交错的 Action/Dialogue 草案、转折和离场钩子。Treatment Dialogue 只是剧本前的可读实现意图，正式 DialogueLine 仍只归 StructuredScript 所有；`preserve_exact` 关键台词会进入 Screenplay Agent Context，并在剧本候选采用前按场景与说话者逐字校验。Scene Planner 的 Provider 工具使用统一元素传输结构，Kernel 只归一化空引用数组、技术 UUID 和唯一 Treatment 的确定性层级偏差，再以严格公共契约、Story Graph 引用与 PlotPlan 领域规则复验；额外模型字段不会成为事实。迁移 `0039_project_scene_treatments` 保存不可变 PlotPlanVersion 子结构，旧版本确定性读取为空。场景工作台直接展示人物博弈、动作、自然对白、潜台词和关键台词，生成、失败或拒绝仍不修改正式计划，只有显式采用才发布新 PlotPlanVersion。
 
+Desktop 剧本工作台默认使用紧凑语义创作视图：Action、DialogueLine 与 ScriptPerformanceBeat 按正式 element order 连续呈现，多人物对白使用固定人物轨道，现有 interruption、overlap、same-start、chorus、continuation 和声音呈现意图投影为轻量标记。说话者连接到同一 StoryBaseline 的正式人物文字档案和关系投影，不包含妆造或视觉生产事实；当前场景、人物和 DialogueLine 选择会被编译成普通自然语言范围并随下一次 Screenplay Agent 指令提交，不要求用户填写 ID 或 JSON。选择状态只是 Renderer 临时上下文，Agent 输出仍为 Candidate，必须显式采用才创建新的 StructuredScriptVersion。
+
 迁移 `0037_project_plot_stage_conversation` 为 Plot/Scene Agent 新增按 Project、Stage 与 Run 绑定的有界 Message。旧 Run/Candidate 原样保留，不伪造迁移前未保存的原始用户指令；右侧只显示连续对话，候选评审、剧情决策、Diff 和版本历史在中间画布完成。
 
 迁移 `0038_project_screenplay_agent` 新增剧本 Agent 的 Run、锁定 Context、Prompt、Candidate、Message、Adoption Saga、Audit 与 Outbox。每次运行必须绑定当前 ScriptHandoffVersion、StoryBaseline、PlotPlan、Ontology Release 和采用态 Story Graph；模型只按顺序提交嵌套的 Scene/Beat/Element 和锁定引用，Kernel 受控创建内部 UUID、连续 order 与兼容字段，再编译为严格 `StructuredScriptDraft` 候选。人物、事件、场景与 Beat 引用随后在 Kernel 内重新校验。生成成功不修改正式剧本，只有用户显式采用才复用 `narrative.saveStructuredScriptVersion` 创建新的不可变版本；任何锁定输入或当前正式剧本变化都会使旧候选过期。
