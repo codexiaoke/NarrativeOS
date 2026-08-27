@@ -1,6 +1,6 @@
 # TASK-0090 分集剧本与后台持续创作
 
-状态：Active
+状态：Completed
 
 ## 1. Goal
 
@@ -59,15 +59,15 @@
 
 ## 7. Acceptance criteria
 
-- [ ] PlotPlan 可发布 1–1000 个 EpisodeContract，严格验证集号、场景引用、顺序和唯一归属。
-- [ ] Plot Agent 能根据 Project 单篇/系列目标生成分集计划；Scene Planner 保持 Episode 场景归属。
-- [ ] 同一项目至少两集可以分别生成、采用和继续修订，且拥有不同 NarrativeRealization/current Script。
-- [ ] 后台批次逐集生成 Candidate；关闭/重新打开剧本页面后仍能看到真实进度并继续运行。
-- [ ] Kernel 重启后 queued 自动恢复，未知 in-flight 显示需要处理且不会盲重试；用户可显式重试。
-- [ ] 取消批次不删除已完成 Candidate；Adopt/Reject 仍逐集显式、幂等且执行 stale 检查。
-- [ ] 左侧按季/集/场景导航，显示每集真实状态；右侧对话只作用于当前集。
-- [ ] 单篇项目仍显示为一集并保持原有剧本创作、人物检查器、对白语义和诊断可用。
-- [ ] 受影响测试、类型检查、Lint、构建和真实 Electron 多集流程通过，或记录环境限制。
+- [x] PlotPlan 可发布 1–1000 个 EpisodeContract，严格验证集号、场景引用、顺序和唯一归属。
+- [x] Plot Agent 能根据 Project 单篇/系列目标生成分集计划；Scene Planner 保持 Episode 场景归属。
+- [x] 同一项目至少两集可以分别生成、采用和继续修订，且拥有不同 NarrativeRealization/current Script。
+- [x] 后台批次逐集生成 Candidate；关闭/重新打开剧本页面后仍能看到真实进度并继续运行。
+- [x] Kernel 重启后 queued 自动恢复，未知 in-flight 显示需要处理且不会盲重试；用户可显式重试。
+- [x] 取消批次不删除已完成 Candidate；Adopt/Reject 仍逐集显式、幂等且执行 stale 检查。
+- [x] 左侧按季/集/场景导航，显示每集真实状态；右侧对话只作用于当前集。
+- [x] 单篇项目仍显示为一集并保持原有剧本创作、人物检查器、对白语义和诊断可用。
+- [x] 受影响测试、类型检查、Lint、构建和真实 Electron 多集流程通过，或记录环境限制。
 
 ## 8. Allowed changes
 
@@ -107,3 +107,14 @@
 ## 12. Open questions
 
 None。首期固定单 Provider 串行逐集生成；并发和远程可查询任务另立 Task/ADR。
+
+## 13. Completion evidence
+
+- 实现提交：`4556bd8 feat(screenplay): add durable episodic generation`。
+- `pnpm lint`：通过。
+- `pnpm typecheck`：8 个工作区包全部通过。
+- `pnpm test`：114 个测试文件、442 个测试全部通过。
+- `pnpm package`：Electron Forge macOS arm64 打包通过；仅保留上游 Vite `inlineDynamicImports` 弃用警告。
+- 两集集成流程覆盖：Plot Agent 生成两集计划，后台批次串行生成两个候选，分别采用为不同 NarrativeRealization。
+- Repository 覆盖：queued 恢复、未知 in-flight 转 `needs_attention`、显式幂等重试和批次取消。
+- Renderer 覆盖：两集导航、当前集隔离、后台入口与状态；真实 Electron 点击确认新版“分集与场景”和“后台创作剩余 N 集”可见。当前本地验收项目只有一条旧 EpisodeContract，因此真实窗口未触发付费 Provider 多集生成；多集执行由集成测试完成。
