@@ -994,17 +994,11 @@ b {
 }
 
 .screenplay-dialogue__meta em {
-  display: none;
   flex: 0 1 auto;
   color: var(--nos-sys-color-text-muted);
   font-size: var(--nos-font-size-10);
   font-style: normal;
   white-space: nowrap;
-}
-
-.screenplay-dialogue:hover .screenplay-dialogue__meta em,
-.screenplay-dialogue.is-selected .screenplay-dialogue__meta em {
-  display: inline;
 }
 
 .screenplay-dialogue__text {
