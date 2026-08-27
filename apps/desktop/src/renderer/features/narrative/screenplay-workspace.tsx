@@ -7,6 +7,7 @@ import {
   RefreshCcw,
   Search,
   Send,
+  Sparkles,
   Square,
   Stethoscope,
 } from 'lucide-react';
@@ -29,6 +30,12 @@ import {
   storyAgentRunFailureMessage,
   useGlobalTextModel,
 } from './global-text-model';
+import {
+  WorkbenchAssistantDock,
+  WorkbenchPanelBackdrop,
+  WorkbenchPanelToggle,
+} from './workbench-layout';
+import { isCompactOutlineViewport, useWorkbenchLayout } from './use-workbench-layout';
 
 interface ScreenplayWorkspaceProps {
   readonly cloudAllowed?: boolean;
@@ -53,6 +60,10 @@ const interactionLabels = {
 } as const;
 
 export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: ScreenplayWorkspaceProps) {
+  const { assistantOpen, outlineOpen, setAssistantOpen, setOutlineOpen } = useWorkbenchLayout({
+    projectId,
+    workbench: 'screenplay',
+  });
   const [phase, setPhase] = useState<LoadPhase>('loading');
   const [collection, setCollection] = useState<StructuredScriptCollection | null>(null);
   const [selectedEpisodeContractId, setSelectedEpisodeContractId] = useState<string | null>(null);
@@ -218,6 +229,7 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
   );
   const remainingEpisodeCount = episodes.filter((episode) => episode.state === 'planned').length;
   const generationBatch = agentWorkspace?.generationBatch ?? null;
+  const quickActions = screenplayQuickActions(inspectedCharacter, selectedDialogueLine);
 
   async function selectEpisode(episodeContractId: string): Promise<void> {
     if (episodeContractId === selectedEpisodeContractId) return;
@@ -229,9 +241,15 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
       );
       setAgentWorkspace(workspace);
       await loadEpisodeContent(workspace);
+      if (isCompactOutlineViewport()) setOutlineOpen(false);
     } catch {
       setAgentError('无法打开这一集，请稍后重试。');
     }
+  }
+
+  function prepareAgentInstruction(instruction: string): void {
+    setAgentInput(instruction);
+    setAssistantOpen(true);
   }
 
   async function startBackgroundGeneration(): Promise<void> {
@@ -402,7 +420,9 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
         <div className="screenplay-toolbar__title">
           <span>剧本</span>
           <strong id="screenplay-workspace-title">
-            {phase === 'error' ? '读取失败' : (script?.title ?? selectedEpisode?.title ?? '尚未建立')}
+            {phase === 'error'
+              ? '读取失败'
+              : (script?.title ?? selectedEpisode?.title ?? '尚未建立')}
           </strong>
           <small>
             {phase === 'error'
@@ -415,6 +435,13 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
           </small>
         </div>
         <div className="screenplay-toolbar__actions">
+          <WorkbenchPanelToggle
+            controls="screenplay-content-directory"
+            label="分集目录"
+            onToggle={() => setOutlineOpen(!outlineOpen)}
+            open={outlineOpen}
+            panel="outline"
+          />
           {generationBatch?.status === 'queued' || generationBatch?.status === 'running' ? (
             <button
               className="secondary-button"
@@ -448,103 +475,120 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
                 ? '检查剧本'
                 : `${analysis.diagnostics.length} 个问题`}
           </button>
+          <WorkbenchPanelToggle
+            attentionCount={agentWorkspace?.latestCandidate?.status === 'pending' ? 1 : 0}
+            controls="screenplay-ai-partner"
+            label="AI 创作伙伴"
+            onToggle={() => setAssistantOpen(!assistantOpen)}
+            open={assistantOpen}
+            panel="assistant"
+          />
         </div>
       </header>
 
-      <div className="screenplay-layout">
-        <aside className="screenplay-outline" aria-label="剧本结构">
-          {inspectedCharacter === null ? (
-            <>
-              <header>
-                <div>
-                  <strong>分集与场景</strong>
-                  <small>
-                    {episodes.length} 集 · 当前 {scenes.length} 场
-                  </small>
+      <div
+        className={`screenplay-layout${outlineOpen ? ' is-outline-open' : ''}${assistantOpen ? ' is-assistant-open' : ''}`}
+      >
+        {outlineOpen ? (
+          <aside
+            className="screenplay-outline"
+            aria-label="剧本结构"
+            id="screenplay-content-directory"
+          >
+            {inspectedCharacter === null ? (
+              <>
+                <header>
+                  <div>
+                    <strong>分集与场景</strong>
+                    <small>
+                      {episodes.length} 集 · 当前 {scenes.length} 场
+                    </small>
+                  </div>
+                </header>
+                <div className="screenplay-episode-list" aria-label="分集列表">
+                  {episodes.map((episode) => (
+                    <button
+                      aria-current={
+                        episode.episodeContractId === selectedEpisodeContractId ? 'true' : undefined
+                      }
+                      className={
+                        episode.episodeContractId === selectedEpisodeContractId
+                          ? 'is-selected'
+                          : undefined
+                      }
+                      key={episode.episodeContractId}
+                      onClick={() => void selectEpisode(episode.episodeContractId)}
+                      type="button"
+                    >
+                      <span>第 {episode.episodeNumber} 集</span>
+                      <strong>{episode.title}</strong>
+                      <small>{episodeStateLabel(episode.state)}</small>
+                    </button>
+                  ))}
                 </div>
-              </header>
-              <div className="screenplay-episode-list" aria-label="分集列表">
-                {episodes.map((episode) => (
-                  <button
-                    aria-current={
-                      episode.episodeContractId === selectedEpisodeContractId ? 'true' : undefined
-                    }
-                    className={
-                      episode.episodeContractId === selectedEpisodeContractId
-                        ? 'is-selected'
-                        : undefined
-                    }
-                    key={episode.episodeContractId}
-                    onClick={() => void selectEpisode(episode.episodeContractId)}
-                    type="button"
-                  >
-                    <span>第 {episode.episodeNumber} 集</span>
-                    <strong>{episode.title}</strong>
-                    <small>{episodeStateLabel(episode.state)}</small>
-                  </button>
-                ))}
-              </div>
-              {generationBatch === null ? null : (
-                <GenerationBatchProgress
-                  batch={generationBatch}
-                  episodes={episodes}
-                  onRetry={(entryId) => void retryGenerationEntry(entryId)}
-                />
-              )}
-              <label className="screenplay-search">
-                <Search aria-hidden="true" size={14} />
-                <span className="visually-hidden">搜索场景</span>
-                <input
-                  onChange={(event) => setSceneSearch(event.target.value)}
-                  placeholder="搜索场景"
-                  type="search"
-                  value={sceneSearch}
-                />
-              </label>
-
-              <div className="screenplay-scene-list">
-                {filteredScenes.length === 0 ? (
-                  <p>
-                    {phase === 'error'
-                      ? '暂时无法读取场景'
-                      : scenes.length === 0
-                        ? '尚无场景'
-                        : '没有匹配的场景'}
-                  </p>
-                ) : (
-                  filteredScenes.map((scene) => {
-                    const sceneIndex = scenes.indexOf(scene);
-                    const isSelected = scene.scriptSceneId === selectedScene?.scriptSceneId;
-                    return (
-                      <button
-                        aria-current={isSelected ? 'true' : undefined}
-                        className={isSelected ? 'is-selected' : undefined}
-                        key={scene.scriptSceneId}
-                        onClick={() => {
-                          setSelectedSceneId(scene.scriptSceneId);
-                          setSelectedDialogueLineId(null);
-                        }}
-                        type="button"
-                      >
-                        <span>{String(sceneIndex + 1).padStart(2, '0')}</span>
-                        <strong>{scene.heading}</strong>
-                      </button>
-                    );
-                  })
+                {generationBatch === null ? null : (
+                  <GenerationBatchProgress
+                    batch={generationBatch}
+                    episodes={episodes}
+                    onRetry={(entryId) => void retryGenerationEntry(entryId)}
+                  />
                 )}
-              </div>
-            </>
-          ) : (
-            <CharacterInspector
-              character={inspectedCharacter}
-              ontology={ontology}
-              onBack={() => setInspectedCharacterId(null)}
-              scene={selectedScene}
-              script={script}
-              worldState={worldState}
-            />
-          )}
-        </aside>
+                <label className="screenplay-search">
+                  <Search aria-hidden="true" size={14} />
+                  <span className="visually-hidden">搜索场景</span>
+                  <input
+                    onChange={(event) => setSceneSearch(event.target.value)}
+                    placeholder="搜索场景"
+                    type="search"
+                    value={sceneSearch}
+                  />
+                </label>
+
+                <div className="screenplay-scene-list">
+                  {filteredScenes.length === 0 ? (
+                    <p>
+                      {phase === 'error'
+                        ? '暂时无法读取场景'
+                        : scenes.length === 0
+                          ? '尚无场景'
+                          : '没有匹配的场景'}
+                    </p>
+                  ) : (
+                    filteredScenes.map((scene) => {
+                      const sceneIndex = scenes.indexOf(scene);
+                      const isSelected = scene.scriptSceneId === selectedScene?.scriptSceneId;
+                      return (
+                        <button
+                          aria-current={isSelected ? 'true' : undefined}
+                          className={isSelected ? 'is-selected' : undefined}
+                          key={scene.scriptSceneId}
+                          onClick={() => {
+                            setSelectedSceneId(scene.scriptSceneId);
+                            setSelectedDialogueLineId(null);
+                            if (isCompactOutlineViewport()) setOutlineOpen(false);
+                          }}
+                          type="button"
+                        >
+                          <span>{String(sceneIndex + 1).padStart(2, '0')}</span>
+                          <strong>{scene.heading}</strong>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </>
+            ) : (
+              <CharacterInspector
+                character={inspectedCharacter}
+                ontology={ontology}
+                onBack={() => setInspectedCharacterId(null)}
+                scene={selectedScene}
+                script={script}
+                worldState={worldState}
+              />
+            )}
+          </aside>
+        ) : null}
 
         <main className="screenplay-canvas" aria-label="剧本编辑画布">
           {analysis !== null && analysis.diagnostics.length > 0 ? (
@@ -580,7 +624,15 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
             <div className="screenplay-empty">
               <FilePenLine aria-hidden="true" size={28} />
               <h2>还没有结构化剧本</h2>
-              <p>在右侧告诉 AI 从哪一场开始，生成的剧本候选会先交给你确认。</p>
+              <p>打开 AI 创作伙伴，告诉它从哪一场开始。生成的剧本草稿会先交给你确认。</p>
+              <button
+                className="primary-button"
+                onClick={() => setAssistantOpen(true)}
+                type="button"
+              >
+                <Sparkles aria-hidden="true" size={14} />
+                打开 AI 创作伙伴
+              </button>
             </div>
           ) : (
             <article className="screenplay-page" aria-labelledby="selected-scene-heading">
@@ -591,6 +643,26 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
                 </small>
                 <h2 id="selected-scene-heading">{selectedScene.heading}</h2>
               </header>
+              <div className="screenplay-context-actions" aria-label="AI 快捷修改">
+                <div>
+                  <Sparkles aria-hidden="true" size={14} />
+                  <span>
+                    <small>AI 已对焦</small>
+                    <strong>{agentContext.labels.join(' · ')}</strong>
+                  </span>
+                </div>
+                <div>
+                  {quickActions.map((action) => (
+                    <button
+                      key={action.label}
+                      onClick={() => prepareAgentInstruction(action.instruction)}
+                      type="button"
+                    >
+                      {action.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="screenplay-page__body">
                 {selectedScene.entryText.length > 0 ? (
                   <p className="screenplay-transition">{selectedScene.entryText}</p>
@@ -615,28 +687,42 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
           )}
         </main>
 
-        <aside className="screenplay-assistant" aria-label="剧本 AI 对话">
-          <ScreenplayConversation
-            busy={agentBusy}
-            error={agentError ?? modelLoadError}
-            finalization={finalization}
-            input={agentInput}
-            context={agentContext}
-            onInputChange={setAgentInput}
-            onStop={() => void stopAgent()}
-            onSubmit={(event) => void sendToAgent(event)}
-            workspace={agentWorkspace}
-          />
-        </aside>
+        {assistantOpen ? (
+          <WorkbenchPanelBackdrop onDismiss={() => setAssistantOpen(false)} panel="assistant" />
+        ) : outlineOpen ? (
+          <WorkbenchPanelBackdrop onDismiss={() => setOutlineOpen(false)} panel="outline" />
+        ) : null}
+
+        {assistantOpen ? (
+          <WorkbenchAssistantDock
+            ariaLabel="剧本 AI 对话"
+            className="screenplay-assistant"
+            contextLabel={
+              selectedEpisode === undefined ? '当前剧本' : `第 ${selectedEpisode.episodeNumber} 集`
+            }
+            id="screenplay-ai-partner"
+            onClose={() => setAssistantOpen(false)}
+          >
+            <ScreenplayConversation
+              busy={agentBusy}
+              error={agentError ?? modelLoadError}
+              finalization={finalization}
+              input={agentInput}
+              context={agentContext}
+              onInputChange={setAgentInput}
+              onStop={() => void stopAgent()}
+              onSubmit={(event) => void sendToAgent(event)}
+              workspace={agentWorkspace}
+            />
+          </WorkbenchAssistantDock>
+        ) : null}
       </div>
 
       <footer className="screenplay-statusbar">
         <span>{scenes.length} 个场景</span>
         <span>{script?.dialogueLines.length ?? 0} 行对白</span>
         <span>{analysis?.diagnostics.length ?? 0} 个诊断</span>
-        <span>
-          {script === null ? '尚未建立 ScriptRelease' : `StructuredScript v${script.version}`}
-        </span>
+        <span>{script === null ? '尚未建立正式剧本' : `剧本草稿第 ${script.version} 版`}</span>
       </footer>
     </section>
   );
@@ -907,6 +993,39 @@ interface SceneBodyOptions {
 interface AgentContext {
   readonly description: string;
   readonly labels: readonly string[];
+}
+
+interface ScreenplayQuickAction {
+  readonly instruction: string;
+  readonly label: string;
+}
+
+function screenplayQuickActions(
+  character: StoryEntityVersion | null,
+  line: StructuredScriptVersion['dialogueLines'][number] | null,
+): readonly ScreenplayQuickAction[] {
+  if (line !== null) {
+    return [
+      { instruction: '润色这句台词，让表达更自然，但不要改变事实和人物意图。', label: '润色台词' },
+      { instruction: '增强这句台词的潜台词，让人物有所保留，不要直说情绪。', label: '增强潜台词' },
+      { instruction: '按人物既有的说话方式重写这句台词，并保留原本信息。', label: '保持人物语气' },
+    ];
+  }
+  if (character !== null) {
+    return [
+      {
+        instruction: '检查当前场景中这个人物的行动和台词是否符合既有人物设定。',
+        label: '检查人物一致性',
+      },
+      { instruction: '强化这个人物在当前场景中的目标、阻力和策略变化。', label: '强化人物行动' },
+      { instruction: '让这个人物的台词更有辨识度，同时保持剧情信息不变。', label: '强化人物声音' },
+    ];
+  }
+  return [
+    { instruction: '扩写当前场景的动作与反应，让空间和人物调度更清楚。', label: '扩写动作' },
+    { instruction: '加强当前场景的冲突升级和转折，但不要新增未经确认的事实。', label: '加强冲突' },
+    { instruction: '压缩当前场景的节奏，保留必要信息和人物变化。', label: '压缩节奏' },
+  ];
 }
 
 function renderSceneBody({

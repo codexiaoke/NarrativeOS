@@ -36,6 +36,7 @@ import {
 
 interface StoryWorkbenchDirectoryProps {
   readonly counts: StoryWorkbenchCounts;
+  readonly id?: string;
   readonly onSectionChange: (section: StoryWorkspaceSection) => void;
   readonly overview: NarrativeOverview | null;
   readonly section: StoryWorkspaceSection;
@@ -79,15 +80,27 @@ const storyDirectoryGroups: readonly {
   },
 ];
 
+const storyStageGuidance: Record<StoryWorkflowStageId, string> = {
+  creative_brief: '确认作品方向、背景和表达方式。',
+  story_core: '明确主角、目标、冲突和故事承诺。',
+  world_building: '完善人物、地点、关系和世界规则。',
+  storyline: '梳理关键事件的因果与人物变化。',
+  plot_structure: '安排主线、支线、转折与高潮。',
+  scene_planning: '把剧情拆成可阅读、可继续写作的场景。',
+  validation: '检查事实、因果和人物行为是否一致。',
+  script_handoff: '锁定当前故事，开始逐集创作剧本。',
+};
+
 export function StoryWorkbenchDirectory({
   counts,
+  id,
   onSectionChange,
   overview,
   section,
   workflow,
 }: StoryWorkbenchDirectoryProps) {
   return (
-    <aside className="story-outline story-directory" aria-label="故事内容目录">
+    <aside className="story-outline story-directory" aria-label="故事内容目录" id={id}>
       <header>
         <div>
           <strong>故事目录</strong>
@@ -156,22 +169,30 @@ export function StoryOverviewCanvas({
       <section aria-labelledby="story-overview-progress-title">
         <div className="story-section-heading">
           <div>
-            <h3 id="story-overview-progress-title">当前创作进度</h3>
-            <p>内部阶段由系统持续检查，你只需要继续完善作品内容。</p>
+            <h3 id="story-overview-progress-title">创作状态</h3>
+            <p>
+              {counts.pending > 0
+                ? '故事整体结构已经建立，先确认待处理草稿，再继续细化。'
+                : '系统会持续检查故事是否完整，你只需要继续完善作品内容。'}
+            </p>
           </div>
           <strong>
-            {workflow === null
-              ? '尚未加载'
-              : `${workflow.progress.completed}/${workflow.progress.total}`}
+            {counts.pending > 0
+              ? `${counts.pending} 项待确认`
+              : workflow === null
+                ? '尚未加载'
+                : `${workflow.progress.completed}/${workflow.progress.total}`}
           </strong>
         </div>
-        <div className="story-progress-track" aria-hidden="true">
-          <span
-            style={{
-              width: `${workflow === null ? 0 : (workflow.progress.completed / workflow.progress.total) * 100}%`,
-            }}
-          />
-        </div>
+        {counts.pending > 0 ? null : (
+          <div className="story-progress-track" aria-hidden="true">
+            <span
+              style={{
+                width: `${workflow === null ? 0 : (workflow.progress.completed / workflow.progress.total) * 100}%`,
+              }}
+            />
+          </div>
+        )}
       </section>
 
       <section aria-labelledby="story-overview-content-title">
@@ -213,7 +234,11 @@ export function StoryOverviewCanvas({
         <div>
           <small>当前建议</small>
           <h3 id="story-overview-next-title">{recommendedStage?.label ?? '建立作品设定'}</h3>
-          <p>{recommendedStage?.description ?? '先确认故事的创作边界和基础方向。'}</p>
+          <p>
+            {recommendedStage === null
+              ? '先确认故事的创作边界和基础方向。'
+              : storyStageGuidance[recommendedStage.stageId]}
+          </p>
           {unsatisfied.length === 0 ? null : (
             <p>{unsatisfied.map(({ message }) => message).join('；')}</p>
           )}

@@ -420,6 +420,7 @@ function storyWorkflow(
 
 afterEach(() => {
   cleanup();
+  window.localStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -427,7 +428,7 @@ afterEach(() => {
 describe('StoryWorkspace', () => {
   it('renders the real story projection and switches between stages and graph views', async () => {
     const bridge = installBridge(overview);
-    renderStoryWorkspace('overview');
+    renderStoryWorkspace('overview', false);
 
     expect(
       await screen.findByText('逆风之海', { selector: '#story-workspace-title' }),
@@ -436,6 +437,8 @@ describe('StoryWorkspace', () => {
     expect(screen.queryByRole('navigation', { name: '故事创作阶段' })).toBeNull();
     expect(screen.getByRole('navigation', { name: '故事内容' })).toBeTruthy();
     expect(screen.getAllByText('故事总览').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('complementary', { name: '故事创作辅助' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '打开 AI 创作伙伴' }));
     expect(screen.getByLabelText('给故事核心 AI 发送消息')).toBeTruthy();
     const assistant = screen.getByRole('complementary', { name: '故事创作辅助' });
     expect(within(assistant).queryByText('AI 助手')).toBeNull();
@@ -471,7 +474,11 @@ describe('StoryWorkspace', () => {
 
   it('uses a structured creative setting workbench and reviews AI candidates in the canvas', async () => {
     const bridge = installBridge(overview);
-    bridge.getStoryWorkflow.mockResolvedValue(storyWorkflow(true, 'creative_brief'));
+    const completedWorkflow = storyWorkflow(true, 'creative_brief');
+    bridge.getStoryWorkflow.mockResolvedValue({
+      ...completedWorkflow,
+      progress: { completed: 8, stale: 0, total: 8 },
+    });
     const candidateWorkspaceBase: CreativeBriefAgentWorkspace = {
       activeRun: {
         agentPresetVersionId: 'nos.agent.brief-analyst:v1',
@@ -689,6 +696,8 @@ describe('StoryWorkspace', () => {
     renderStoryWorkspace('setting');
 
     expect(await screen.findByText(/身份和记忆都不可靠/u)).toBeTruthy();
+    expect(screen.getByText('整体结构已建立 · 继续确认草稿')).toBeTruthy();
+    expect(screen.queryByText(/8\/8/u)).toBeNull();
     expect(screen.getAllByText('失名档案')).toHaveLength(2);
     expect(screen.getAllByText('我想写一个都市悬疑故事。')).toHaveLength(1);
     expect(screen.getByText('喜欢克制悬疑与人物关系的成年观众')).toBeTruthy();
@@ -776,7 +785,9 @@ describe('StoryWorkspace', () => {
     bridge.getOverview.mockResolvedValueOnce(null).mockResolvedValue(overview);
     renderStoryWorkspace('overview');
 
-    expect(await screen.findByRole('heading', { name: '告诉我你现在想到的内容' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { name: '粘贴一个片段，或说说你想做的场景' }),
+    ).toBeTruthy();
     expect(screen.getByRole('navigation', { name: '故事内容' })).toBeTruthy();
     expect(screen.queryByRole('tab', { name: '图谱' })).toBeNull();
     expect(screen.queryByLabelText('故事标题')).toBeNull();
@@ -785,7 +796,7 @@ describe('StoryWorkspace', () => {
 
     const idea =
       '我想写一个海边小城的悬疑故事。女儿整理父亲遗物时，发现他每年都在给一个不存在的人寄信。';
-    fireEvent.change(screen.getByLabelText('你的故事想法'), {
+    fireEvent.change(screen.getByLabelText('你的片段或想法'), {
       target: { value: idea },
     });
     const startButton = screen.getByRole('button', { name: '开始创作' });
@@ -820,7 +831,7 @@ describe('StoryWorkspace', () => {
     bridge.startCreativeBriefAgentRun.mockRejectedValueOnce(new Error('provider unavailable'));
     renderStoryWorkspace('overview');
 
-    fireEvent.change(await screen.findByLabelText('你的故事想法'), {
+    fireEvent.change(await screen.findByLabelText('你的片段或想法'), {
       target: { value: '一个老人每天为已经消失的火车站报时。' },
     });
     const startButton = screen.getByRole('button', { name: '开始创作' });
@@ -1676,7 +1687,13 @@ describe('StoryWorkspace', () => {
   });
 });
 
-function renderStoryWorkspace(initialSection: StoryWorkspaceSection): void {
+function renderStoryWorkspace(initialSection: StoryWorkspaceSection, assistantOpen = true): void {
+  if (assistantOpen) {
+    window.localStorage.setItem(
+      `narrativeos.workbench-layout.${projectId}.story.assistant`,
+      'open',
+    );
+  }
   function Harness() {
     const [section, setSection] = useState(initialSection);
     return <StoryWorkspace onSectionChange={setSection} projectId={projectId} section={section} />;

@@ -92,6 +92,12 @@ import {
   sectionForStage,
   stageForSection,
 } from './story-workbench-model';
+import {
+  WorkbenchAssistantDock,
+  WorkbenchPanelBackdrop,
+  WorkbenchPanelToggle,
+} from './workbench-layout';
+import { isCompactOutlineViewport, useWorkbenchLayout } from './use-workbench-layout';
 
 interface StoryWorkspaceProps {
   readonly onSectionChange: (section: StoryWorkspaceSection) => void;
@@ -113,7 +119,7 @@ const stages: readonly {
   { description: '人物、地点、组织与规则', id: 'world_building', label: '人物与世界' },
   { description: '事件、关系与状态变化', id: 'storyline', label: '故事线' },
   { description: '主线、支线、义务与弧光', id: 'plot_structure', label: '剧情结构' },
-  { description: '场景合同与节拍规划', id: 'scene_planning', label: '场景规划' },
+  { description: '场景推进与节拍规划', id: 'scene_planning', label: '场景规划' },
   { description: '事实、因果、弧光与覆盖检查', id: 'validation', label: '验证锁定' },
   { description: '冻结输入并进入剧本工作台', id: 'script_handoff', label: '剧本交接' },
 ];
@@ -149,6 +155,10 @@ const eventTypeLabels: Readonly<Record<StoryEventVersion['eventType'], string>> 
 };
 
 export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWorkspaceProps) {
+  const { assistantOpen, outlineOpen, setAssistantOpen, setOutlineOpen } = useWorkbenchLayout({
+    projectId,
+    workbench: 'story',
+  });
   const [phase, setPhase] = useState<LoadPhase>('loading');
   const [overview, setOverview] = useState<NarrativeOverview | null>(null);
   const [ontology, setOntology] = useState<NarrativeOntologySnapshot | null>(null);
@@ -908,6 +918,11 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
       ? `「${selectedWorkflowStage?.label ?? '当前内容'}」尚未进入创作。点击“在此继续创作”后即可开始。`
       : `请先完成「${recommendedWorkflowStage?.label ?? '当前创作阶段'}」，再进入「${selectedWorkflowStage?.label ?? '当前内容'}」创作。这里仍可查看已有正式内容。`;
 
+  function selectStorySection(nextSection: StoryWorkspaceSection): void {
+    onSectionChange(nextSection);
+    if (isCompactOutlineViewport()) setOutlineOpen(false);
+  }
+
   function renderStoryEditor(
     editorStage: StoryStage,
     sections?: {
@@ -1002,12 +1017,22 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
           </small>
           {workflow === null ? null : (
             <span className="story-toolbar__progress">
-              {workflow.progress.completed}/{workflow.progress.total} · 当前建议{' '}
-              {recommendedWorkflowStage?.label ?? '继续完善故事'}
+              {counts.pending > 0
+                ? '整体结构已建立 · 继续确认草稿'
+                : workflow.progress.completed === workflow.progress.total
+                  ? '整体故事已建立'
+                  : `已完成 ${workflow.progress.completed}/${workflow.progress.total} 步 · 当前完善 ${recommendedWorkflowStage?.label ?? '故事内容'}`}
             </span>
           )}
         </div>
         <div className="story-toolbar__actions">
+          <WorkbenchPanelToggle
+            controls="story-content-directory"
+            label="内容目录"
+            onToggle={() => setOutlineOpen(!outlineOpen)}
+            open={outlineOpen}
+            panel="outline"
+          />
           {counts.pending > 0 ? (
             <span className="story-toolbar__pending">{counts.pending} 项待确认</span>
           ) : null}
@@ -1037,23 +1062,38 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
           ) : recommendedWorkflowStage === null ? null : (
             <button
               className="secondary-button"
-              onClick={() => onSectionChange(sectionForStage(recommendedWorkflowStage.stageId))}
+              onClick={() => selectStorySection(sectionForStage(recommendedWorkflowStage.stageId))}
               type="button"
             >
-              继续当前建议
+              继续完善「{recommendedWorkflowStage.label}」
             </button>
+          )}
+          {overview === null ? null : (
+            <WorkbenchPanelToggle
+              attentionCount={counts.pending}
+              controls="story-ai-partner"
+              label="AI 创作伙伴"
+              onToggle={() => setAssistantOpen(!assistantOpen)}
+              open={assistantOpen}
+              panel="assistant"
+            />
           )}
         </div>
       </header>
 
-      <div className="story-layout">
-        <StoryWorkbenchDirectory
-          counts={counts}
-          onSectionChange={onSectionChange}
-          overview={overview}
-          section={section}
-          workflow={workflow}
-        />
+      <div
+        className={`story-layout${outlineOpen ? ' is-outline-open' : ''}${assistantOpen ? ' is-assistant-open' : ''}`}
+      >
+        {outlineOpen ? (
+          <StoryWorkbenchDirectory
+            counts={counts}
+            id="story-content-directory"
+            onSectionChange={selectStorySection}
+            overview={overview}
+            section={section}
+            workflow={workflow}
+          />
+        ) : null}
 
         <main className="story-canvas" aria-label="故事创作画布">
           <div className="story-canvas__toolbar">
@@ -1202,53 +1242,69 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
           </div>
         </main>
 
-        <aside className="story-assistant" aria-label="故事创作辅助">
-          <div className="story-assistant__content">
-            <StoryAssistantContent
-              briefAgentWorkspace={briefAgentWorkspace}
-              briefAgentError={briefAgentRun.error}
-              briefAgentSendBusy={briefAgentRun.busy}
-              currentStageLabel={recommendedWorkflowStage?.label ?? null}
-              onBriefAgentWorkspaceChange={updateBriefAgentWorkspace}
-              onBriefAgentSendInstruction={briefAgentRun.sendInstruction}
-              onPlotAgentSendInstruction={plotAgentRun.sendInstruction}
-              onPlotAgentWorkspaceChange={updatePlotAgentWorkspace}
-              onSceneAgentSendInstruction={sceneAgentRun.sendInstruction}
-              onSceneAgentWorkspaceChange={updateSceneAgentWorkspace}
-              overview={overview}
-              plotAgentError={plotAgentRun.error}
-              plotAgentSendBusy={plotAgentRun.busy}
-              plotAgentWorkspace={plotAgentWorkspace}
-              projectId={projectId}
-              stage={selectedWorkflowStage}
-              storyAgentError={storyAgentRun.error}
-              storyAgentSendBusy={storyAgentRun.busy}
-              storyAgentWorkspace={storyAgentWorkspace}
-              sceneAgentError={sceneAgentRun.error}
-              sceneAgentSendBusy={sceneAgentRun.busy}
-              sceneAgentWorkspace={sceneAgentWorkspace}
-              storylineAgentError={storylineAgentRun.error}
-              storylineAgentSendBusy={storylineAgentRun.busy}
-              storylineAgentWorkspace={storylineAgentWorkspace}
-              onStoryAgentSendInstruction={storyAgentRun.sendInstruction}
-              onStoryAgentWorkspaceChange={updateStoryAgentWorkspace}
-              onStorylineAgentSendInstruction={storylineAgentRun.sendInstruction}
-              onStorylineAgentWorkspaceChange={updateStorylineAgentWorkspace}
-              onWorldAgentSendInstruction={worldAgentRun.sendInstruction}
-              onWorldAgentWorkspaceChange={updateWorldAgentWorkspace}
-              worldAgentError={worldAgentRun.error}
-              worldAgentSendBusy={worldAgentRun.busy}
-              worldAgentWorkspace={worldAgentWorkspace}
-            />
-          </div>
-        </aside>
+        {assistantOpen ? (
+          <WorkbenchPanelBackdrop onDismiss={() => setAssistantOpen(false)} panel="assistant" />
+        ) : outlineOpen ? (
+          <WorkbenchPanelBackdrop onDismiss={() => setOutlineOpen(false)} panel="outline" />
+        ) : null}
+
+        {assistantOpen && overview !== null ? (
+          <WorkbenchAssistantDock
+            ariaLabel="故事创作辅助"
+            className="story-assistant"
+            contextLabel={selectedWorkflowStage?.label ?? '当前故事'}
+            id="story-ai-partner"
+            onClose={() => setAssistantOpen(false)}
+          >
+            <div className="story-assistant__content">
+              <StoryAssistantContent
+                briefAgentWorkspace={briefAgentWorkspace}
+                briefAgentError={briefAgentRun.error}
+                briefAgentSendBusy={briefAgentRun.busy}
+                currentStageLabel={recommendedWorkflowStage?.label ?? null}
+                onBriefAgentWorkspaceChange={updateBriefAgentWorkspace}
+                onBriefAgentSendInstruction={briefAgentRun.sendInstruction}
+                onPlotAgentSendInstruction={plotAgentRun.sendInstruction}
+                onPlotAgentWorkspaceChange={updatePlotAgentWorkspace}
+                onSceneAgentSendInstruction={sceneAgentRun.sendInstruction}
+                onSceneAgentWorkspaceChange={updateSceneAgentWorkspace}
+                overview={overview}
+                plotAgentError={plotAgentRun.error}
+                plotAgentSendBusy={plotAgentRun.busy}
+                plotAgentWorkspace={plotAgentWorkspace}
+                projectId={projectId}
+                stage={selectedWorkflowStage}
+                storyAgentError={storyAgentRun.error}
+                storyAgentSendBusy={storyAgentRun.busy}
+                storyAgentWorkspace={storyAgentWorkspace}
+                sceneAgentError={sceneAgentRun.error}
+                sceneAgentSendBusy={sceneAgentRun.busy}
+                sceneAgentWorkspace={sceneAgentWorkspace}
+                storylineAgentError={storylineAgentRun.error}
+                storylineAgentSendBusy={storylineAgentRun.busy}
+                storylineAgentWorkspace={storylineAgentWorkspace}
+                onStoryAgentSendInstruction={storyAgentRun.sendInstruction}
+                onStoryAgentWorkspaceChange={updateStoryAgentWorkspace}
+                onStorylineAgentSendInstruction={storylineAgentRun.sendInstruction}
+                onStorylineAgentWorkspaceChange={updateStorylineAgentWorkspace}
+                onWorldAgentSendInstruction={worldAgentRun.sendInstruction}
+                onWorldAgentWorkspaceChange={updateWorldAgentWorkspace}
+                worldAgentError={worldAgentRun.error}
+                worldAgentSendBusy={worldAgentRun.busy}
+                worldAgentWorkspace={worldAgentWorkspace}
+              />
+            </div>
+          </WorkbenchAssistantDock>
+        ) : null}
       </div>
 
       <footer className="story-statusbar">
         <span>
-          {workflow === null
-            ? '工作流未加载'
-            : `故事流程 ${workflow.progress.completed}/${workflow.progress.total}`}
+          {counts.pending > 0
+            ? `${counts.pending} 项草稿待确认`
+            : workflow === null
+              ? '创作进度暂不可用'
+              : `已完成 ${workflow.progress.completed}/${workflow.progress.total} 步`}
         </span>
         <span>故事资料 · {entities.length} 个对象</span>
         <span>{events.length} 事件</span>
@@ -1287,29 +1343,38 @@ function StoryInitializer({
           <Sparkles aria-hidden="true" size={20} />
         </span>
         <div>
-          <small>开始一个故事</small>
-          <h2>告诉我你现在想到的内容</h2>
-          <p>可以很模糊，也可以是一段完整描述。不用整理格式，按你自己的方式说。</p>
+          <small>从任何已有内容开始</small>
+          <h2>粘贴一个片段，或说说你想做的场景</h2>
+          <p>一句灵感、人物冲突或小说片段都可以。AI 会先理解素材，再和你一起搭出完整故事。</p>
         </div>
       </div>
       <label className="story-initializer__composer" htmlFor="story-initial-idea">
-        <span>你的故事想法</span>
+        <span>你的片段或想法</span>
         <textarea
-          aria-label="你的故事想法"
+          aria-label="你的片段或想法"
           autoFocus
           id="story-initial-idea"
           maxLength={500}
           onChange={(event) => onIdeaChange(event.target.value)}
-          placeholder="例如：我想写一个发生在海边小城的悬疑故事。女儿整理父亲遗物时，发现他每年都在给一个不存在的人寄信……"
+          placeholder="例如：粘贴一小段小说；或描述一个场景——女儿整理父亲遗物时，发现他每年都在给一个不存在的人寄信……"
           required
           value={idea}
         />
         <small>{idea.length}/500</small>
       </label>
-      <div className="story-initializer__promise" aria-label="AI 将自动完成">
-        <span>理解你的想法，整理第一版作品设定</span>
-        <span>自动查找需要核对的背景资料</span>
-        <span>遇到会改变故事方向的问题时，给你清楚的选项</span>
+      <div className="story-initializer__promise" aria-label="AI 创作步骤">
+        <span>
+          <i>1</i>
+          理解片段，整理已知内容与暂定方向
+        </span>
+        <span>
+          <i>2</i>
+          先搭出一版完整故事，让你看到整体
+        </span>
+        <span>
+          <i>3</i>
+          每次只确认一个关键选择，再逐步细化
+        </span>
       </div>
       {aiError !== null && !initializing ? (
         <p className="story-initializer__error" role="status">
@@ -1321,7 +1386,7 @@ function StoryInitializer({
           {initializing
             ? '正在建立作品并请 AI 分析…'
             : aiReady
-              ? 'AI 只会先生成草稿，确认前不会改成正式内容。'
+              ? 'AI 会先给出可修改的草稿，只有你确认后才会保存为正式内容。'
               : '正在准备 AI…'}
         </small>
         <button className="primary-button" disabled={!canStart} type="submit">
@@ -1554,20 +1619,20 @@ function StoryEditor({
   return (
     <article className="story-document story-handoff">
       <header>
-        <small>SCRIPT HANDOFF</small>
-        <h2>故事输入将以版本引用交给剧本工作台</h2>
-        <p>交接不会复制第二份故事，也不会让剧本或 Agent 静默改写 Story Bible。</p>
+        <small>进入剧本创作</small>
+        <h2>确认故事版本后，开始逐集写剧本</h2>
+        <p>交接会锁定当前人物、剧情和场景，不会让后续 AI 静默改动已经确认的故事。</p>
       </header>
       <section className="story-handoff-chain">
-        <span>Story Baseline v{overview.currentStoryBaseline.version}</span>
+        <span>故事第 {overview.currentStoryBaseline.version} 版</span>
         <i>→</i>
         <span>
           {plotPlan?.currentVersion === null || plotPlan === null
-            ? 'Plot Plan 待建立'
-            : `Plot Plan v${plotPlan.currentVersion.version}`}
+            ? '剧情结构待建立'
+            : `剧情结构第 ${plotPlan.currentVersion.version} 版`}
         </span>
         <i>→</i>
-        <span>Structured Script</span>
+        <span>剧本草稿</span>
       </section>
     </article>
   );
@@ -2053,19 +2118,19 @@ function StoryAssistantContent({
       </span>
       <small>当前节点</small>
       <strong>{stage?.label ?? '故事工作流'}</strong>
-      <p>{stage?.description ?? '选择一个故事阶段，Agent 会只读取该节点允许的上下文与工具。'}</p>
+      <p>{stage?.description ?? '选择当前要完善的内容，AI 会只围绕这个范围与你协作。'}</p>
       <div className="story-agent-policy">
         <span>
           <CheckCircle2 aria-hidden="true" size={13} />
-          只生成当前阶段候选
+          只为当前内容提出草稿
         </span>
         <span>
           <CheckCircle2 aria-hidden="true" size={13} />
-          采用后仍需用户确认完成
+          采纳草稿后仍由你确认完成
         </span>
         <span>
           <CheckCircle2 aria-hidden="true" size={13} />
-          不直接修改 Story Bible
+          不直接改动已确认内容
         </span>
       </div>
     </div>

@@ -259,13 +259,14 @@ const analysis: StructuredScriptAnalysis = {
 
 afterEach(() => {
   cleanup();
+  window.localStorage.clear();
   vi.restoreAllMocks();
 });
 
 describe('ScreenplayWorkspace', () => {
   it('renders real scene elements, switches scenes and shows deterministic diagnostics', async () => {
     const bridge = installBridge(collection);
-    const { container } = render(<ScreenplayWorkspace projectId={projectId} />);
+    const { container } = renderScreenplayWorkspace();
 
     expect(await screen.findByRole('heading', { name: '外景·雨夜码头' })).toBeTruthy();
     expect(screen.getByText('雨水砸在废弃的集装箱上。')).toBeTruthy();
@@ -298,7 +299,7 @@ describe('ScreenplayWorkspace', () => {
 
   it('opens a confirmed text character dossier from a compact dialogue row', async () => {
     installBridge(collection);
-    render(<ScreenplayWorkspace projectId={projectId} />);
+    renderScreenplayWorkspace();
 
     fireEvent.click(await screen.findByRole('button', { name: '林夏' }));
 
@@ -313,9 +314,28 @@ describe('ScreenplayWorkspace', () => {
     expect(screen.getByPlaceholderText('搜索场景')).toBeTruthy();
   });
 
+  it('starts focused and remembers the panel layout for this project', async () => {
+    installBridge(collection);
+    const firstRender = render(<ScreenplayWorkspace projectId={projectId} />);
+
+    expect(await screen.findByRole('heading', { name: '外景·雨夜码头' })).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: '剧本 AI 对话' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '打开 AI 创作伙伴' }));
+    expect(screen.getByRole('complementary', { name: '剧本 AI 对话' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '收起分集目录' }));
+    expect(screen.queryByRole('complementary', { name: '剧本结构' })).toBeNull();
+
+    firstRender.unmount();
+    render(<ScreenplayWorkspace projectId={projectId} />);
+
+    expect(await screen.findByRole('heading', { name: '外景·雨夜码头' })).toBeTruthy();
+    expect(screen.getByRole('complementary', { name: '剧本 AI 对话' })).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: '剧本结构' })).toBeNull();
+  });
+
   it('keeps the workspace structure visible when the project has no script', async () => {
     installBridge({ items: [], projectId, state: 'empty' });
-    render(<ScreenplayWorkspace projectId={projectId} />);
+    renderScreenplayWorkspace();
 
     expect(await screen.findByRole('heading', { name: '还没有结构化剧本' })).toBeTruthy();
     expect(screen.getByText('尚无场景')).toBeTruthy();
@@ -326,7 +346,7 @@ describe('ScreenplayWorkspace', () => {
   it('offers a retry after the script query fails', async () => {
     const bridge = installBridge(collection);
     bridge.getStructuredScript.mockRejectedValueOnce(new Error('/private/project.sqlite'));
-    render(<ScreenplayWorkspace projectId={projectId} />);
+    renderScreenplayWorkspace();
 
     expect((await screen.findByRole('alert')).textContent).toContain('剧本工作台暂时不可用');
     expect(screen.queryByText(/private\/project/u)).toBeNull();
@@ -339,9 +359,13 @@ describe('ScreenplayWorkspace', () => {
     const bridge = installBridge(collection);
     render(<ScreenplayWorkspace cloudAllowed projectId={projectId} />);
 
-    const input = await screen.findByRole('textbox', { name: '给剧本 AI 的消息' });
+    expect(await screen.findByRole('heading', { name: '外景·雨夜码头' })).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: '剧本 AI 对话' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '林夏' }));
     fireEvent.click(screen.getByRole('button', { name: '选择台词：你早就知道他会来。' }));
+    fireEvent.click(screen.getByRole('button', { name: '润色台词' }));
+    const input = await screen.findByRole('textbox', { name: '给剧本 AI 的消息' });
+    expect((input as HTMLTextAreaElement).value).toContain('润色这句台词');
     fireEvent.change(input, { target: { value: '先把第一场写得克制一些，对白不要太多。' } });
     fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
 
@@ -387,7 +411,7 @@ describe('ScreenplayWorkspace', () => {
       reviewReadiness: { state: 'actionable' },
     });
 
-    render(<ScreenplayWorkspace projectId={projectId} />);
+    renderScreenplayWorkspace();
 
     expect(await screen.findByText('待你确认的剧本候选')).toBeTruthy();
     expect(screen.getByText('你早就知道他会来。')).toBeTruthy();
@@ -447,7 +471,7 @@ describe('ScreenplayWorkspace', () => {
       },
     });
 
-    render(<ScreenplayWorkspace cloudAllowed projectId={projectId} />);
+    renderScreenplayWorkspace(true);
     const secondEpisodeButton = (await screen.findByText('风暴之后')).closest('button');
     if (secondEpisodeButton === null) throw new Error('Second episode button missing.');
     fireEvent.click(secondEpisodeButton);
@@ -499,7 +523,7 @@ describe('ScreenplayWorkspace', () => {
       reviewReadiness: { state: 'none' },
     });
 
-    render(<ScreenplayWorkspace cloudAllowed projectId={projectId} />);
+    renderScreenplayWorkspace(true);
 
     expect(
       await screen.findByText(
@@ -508,6 +532,14 @@ describe('ScreenplayWorkspace', () => {
     ).toBeTruthy();
   });
 });
+
+function renderScreenplayWorkspace(cloudAllowed = false): ReturnType<typeof render> {
+  window.localStorage.setItem(
+    `narrativeos.workbench-layout.${projectId}.screenplay.assistant`,
+    'open',
+  );
+  return render(<ScreenplayWorkspace cloudAllowed={cloudAllowed} projectId={projectId} />);
+}
 
 function installBridge(nextCollection: StructuredScriptCollection) {
   const getStructuredScript = vi.fn().mockResolvedValue(nextCollection);
