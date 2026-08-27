@@ -1442,7 +1442,7 @@ function applyMigrations(database: Database.Database, migrations: readonly SqlMi
     if (existing !== undefined) {
       if (
         existing.checksum !== checksum &&
-        !isAcceptedStoryboardReleaseMigrationLineage(database, migration.id, existing.checksum)
+        !isAcceptedProjectMigrationLineage(database, migration.id, existing.checksum)
       ) {
         throw new Error(`Migration checksum mismatch for ${migration.id}.`);
       }
@@ -1455,6 +1455,31 @@ function applyMigrations(database: Database.Database, migrations: readonly SqlMi
       recordMigration.run(migration.id, checksum, new Date().toISOString());
     })();
   }
+}
+
+function isAcceptedProjectMigrationLineage(
+  database: Database.Database,
+  migrationId: string,
+  checksum: string,
+): boolean {
+  if (migrationId === PROJECT_EPISODIC_SCREENPLAY_MIGRATION_ID) {
+    const requiredTables = [
+      'narrative_screenplay_episode_bindings',
+      'narrative_screenplay_agent_run_episodes',
+      'narrative_screenplay_generation_batches',
+      'narrative_screenplay_generation_entries',
+      'narrative_screenplay_generation_attempts',
+      'narrative_screenplay_generation_retry_commands',
+    ];
+    // This exact pre-backfill checksum reached local research databases while 0041 was
+    // still under TASK-0090 validation. Keep its record immutable; 0042 performs the
+    // missing idempotent binding backfill after the complete 0041 schema is verified.
+    return (
+      checksum === 'c12a45c3dbb1523d9901cb9131ddd46610a2cc747d0857ed78866eb1e13e661a' &&
+      requiredTables.every((tableName) => hasTable(database, tableName))
+    );
+  }
+  return isAcceptedStoryboardReleaseMigrationLineage(database, migrationId, checksum);
 }
 
 function isAcceptedStoryboardReleaseMigrationLineage(
