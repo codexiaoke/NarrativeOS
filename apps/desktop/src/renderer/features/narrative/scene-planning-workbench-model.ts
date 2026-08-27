@@ -9,7 +9,7 @@ import type {
 type SceneProposal = Extract<StoryPlotStageProposal, { readonly stageId: 'scene_planning' }>;
 
 export const DEFAULT_SCENE_PLANNING_INSTRUCTION =
-  '基于已确认的剧情结构，只规划紧接当前正式计划的下一场，最多两个节拍。保留结构锚点，明确这一场的目标、阻力、转折、出口、人物、地点和义务推进；不要尝试一次展开整部作品，并说明下一批范围。';
+  '基于已确认的剧情结构，规划紧接当前正式计划的下一场。把这一场写成普通人能直接阅读的完整剧情：明确环境氛围、至少两名在场人物各自的目标与策略、按顺序发生的动作和自然对白、潜台词、转折与离场钩子。只使用本地知识图谱中的人物、地点和事实，不要一次展开整部作品，并说明下一批范围。';
 
 export function createSceneDecisionSelectionInstruction(
   decision: CreativeDecision,
@@ -24,6 +24,7 @@ export function composeScenePlanningPreview(
 ) {
   const removedSceneIds = new Set(proposal?.changeSet.removedSceneContractIds ?? []);
   const removedBeatIds = new Set(proposal?.changeSet.removedBeatContractIds ?? []);
+  const removedTreatmentIds = new Set(proposal?.changeSet.removedSceneTreatmentIds ?? []);
   const scenes = new Map<
     string,
     PlotPlanDraft['sceneContracts'][number] | PlotPlanVersion['sceneContracts'][number]
@@ -42,6 +43,18 @@ export function composeScenePlanningPreview(
           !removedBeatIds.has(beat.beatContractId) && !removedSceneIds.has(beat.sceneContractId),
       )
       .map((beat) => [beat.beatContractId, beat]),
+  );
+  const treatments = new Map<
+    string,
+    PlotPlanDraft['sceneTreatments'][number] | PlotPlanVersion['sceneTreatments'][number]
+  >(
+    (formal.sceneTreatments ?? [])
+      .filter(
+        (treatment) =>
+          !removedTreatmentIds.has(treatment.sceneTreatmentId) &&
+          !removedSceneIds.has(treatment.sceneContractId),
+      )
+      .map((treatment) => [treatment.sceneTreatmentId, treatment]),
   );
   proposal?.changeSet.sceneContractUpserts.forEach((scene) => {
     const previous = scenes.get(scene.sceneContractId);
@@ -86,6 +99,9 @@ export function composeScenePlanningPreview(
       stateDeltaRequirements: previous?.stateDeltaRequirements ?? [],
     });
   });
+  proposal?.changeSet.sceneTreatmentUpserts.forEach((treatment) => {
+    treatments.set(treatment.sceneTreatmentId, treatment);
+  });
   return {
     beats: [...beats.values()].sort(
       (left, right) =>
@@ -97,6 +113,10 @@ export function composeScenePlanningPreview(
     changedSceneIds: new Set(
       proposal?.changeSet.sceneContractUpserts.map((scene) => scene.sceneContractId) ?? [],
     ),
+    changedTreatmentIds: new Set(
+      proposal?.changeSet.sceneTreatmentUpserts.map((treatment) => treatment.sceneTreatmentId) ??
+        [],
+    ),
     removedBeatIds,
     removedSceneIds,
     scenes: [...scenes.values()].sort(
@@ -104,6 +124,7 @@ export function composeScenePlanningPreview(
         left.discourseRange.startOrdinal - right.discourseRange.startOrdinal ||
         left.sceneContractId.localeCompare(right.sceneContractId),
     ),
+    treatments: [...treatments.values()],
   };
 }
 

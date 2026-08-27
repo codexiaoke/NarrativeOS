@@ -14,6 +14,7 @@ const ids = {
   branch: '10000000-0000-4000-8000-000000000003',
   canon: '10000000-0000-4000-8000-000000000004',
   character: '10000000-0000-4000-8000-000000000005',
+  character2: '10000000-0000-4000-8000-000000000017',
   climax: '10000000-0000-4000-8000-000000000006',
   location: '10000000-0000-4000-8000-000000000007',
   obligation: '10000000-0000-4000-8000-000000000008',
@@ -23,6 +24,8 @@ const ids = {
   scene: '10000000-0000-4000-8000-000000000012',
   storyBaseline: '10000000-0000-4000-8000-000000000013',
   thread: '10000000-0000-4000-8000-000000000014',
+  treatment: '10000000-0000-4000-8000-000000000018',
+  treatmentElement: '10000000-0000-4000-8000-000000000019',
 };
 
 describe('Narrative plot contracts', () => {
@@ -103,6 +106,57 @@ describe('Narrative plot contracts', () => {
         ],
       }).success,
     ).toBe(false);
+  });
+
+  it('accepts a readable multi-character Scene Treatment with preserved dialogue', () => {
+    const plan = minimalPlan();
+    const parsed = plotPlanDraftSchema.parse({
+      ...plan,
+      sceneTreatments: [
+        {
+          atmosphere: '暴雨敲打档案室铁窗。',
+          dramaticAction: '两人围绕被伪造的寄信日期互相试探。',
+          elements: [
+            {
+              addresseeCharacterIds: [ids.character2],
+              kind: 'dialogue',
+              preservation: 'preserve_exact',
+              purpose: 'confront',
+              referencedStoryEventIds: [],
+              sceneTreatmentElementId: ids.treatmentElement,
+              speakerCharacterId: ids.character,
+              subtext: '主角已经掌握证据，但仍给对方最后一次坦白机会。',
+              text: '日期可以伪造，盐留下的时间不行。',
+            },
+          ],
+          exitHook: '门外的人听见了这句指控。',
+          heading: '内景 · 旧档案室 · 雨夜',
+          participants: [
+            {
+              characterId: ids.character,
+              exitChange: '决定公开证据。',
+              hiddenGoal: '逼对方主动认错。',
+              tactic: '用物证逐步施压。',
+              visibleGoal: '确认寄信时间。',
+            },
+            {
+              characterId: ids.character2,
+              exitChange: '意识到谎言已经暴露。',
+              hiddenGoal: '保护幕后主使。',
+              tactic: '否认并转移话题。',
+              visibleGoal: '解释日期矛盾。',
+            },
+          ],
+          sceneContractId: ids.scene,
+          sceneTreatmentId: ids.treatment,
+          turn: '物证证明寄信时间被人为改写。',
+        },
+      ],
+    });
+    expect(parsed.sceneTreatments[0]?.elements[0]).toMatchObject({
+      preservation: 'preserve_exact',
+      text: '日期可以伪造，盐留下的时间不行。',
+    });
   });
 });
 
@@ -234,6 +288,7 @@ function minimalPlan(): PlotPlanDraft {
         worldRange: { endOrdinal: 20, startOrdinal: 10 },
       },
     ],
+    sceneTreatments: [],
     themeStatement: '公开真相意味着主动承担代价。',
   };
 }

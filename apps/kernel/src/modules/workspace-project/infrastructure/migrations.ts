@@ -37,6 +37,7 @@ import { CHARACTER_WORLD_DOSSIER_MIGRATION_SQL } from './character-world-dossier
 import { CAUSAL_STORYLINE_MIGRATION_SQL } from './causal-storyline-migration';
 import { PLOT_STAGE_CONVERSATION_MIGRATION_SQL } from './plot-stage-conversation-migration';
 import { SCREENPLAY_AGENT_MIGRATION_SQL } from './screenplay-agent-migration';
+import { SCENE_TREATMENT_MIGRATION_SQL } from './scene-treatment-migration';
 
 interface SqlMigration {
   readonly id: string;
@@ -1311,6 +1312,10 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0038_project_screenplay_agent',
     sql: SCREENPLAY_AGENT_MIGRATION_SQL,
   },
+  {
+    id: '0039_project_scene_treatments',
+    sql: SCENE_TREATMENT_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -1361,6 +1366,7 @@ export const PROJECT_WORLD_WORKBENCH_MIGRATION_ID = '0034_project_world_workbenc
 export const PROJECT_CHARACTER_WORLD_DOSSIER_MIGRATION_ID = '0035_project_character_world_dossiers';
 export const PROJECT_CAUSAL_STORYLINE_MIGRATION_ID = '0036_project_causal_storyline_changesets';
 export const PROJECT_PLOT_STAGE_CONVERSATION_MIGRATION_ID = '0037_project_plot_stage_conversation';
+export const PROJECT_SCENE_TREATMENTS_MIGRATION_ID = '0039_project_scene_treatments';
 
 export function findFirstPendingProjectMigrationId(
   database: Database.Database,

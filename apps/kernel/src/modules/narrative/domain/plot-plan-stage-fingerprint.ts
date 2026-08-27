@@ -9,7 +9,11 @@ export function plotPlanStageFingerprints(plan: PlotPlanLike): {
   readonly structure: string;
 } {
   return {
-    scene: hash({ beatContracts: plan.beatContracts, sceneContracts: plan.sceneContracts }),
+    scene: hash({
+      beatContracts: plan.beatContracts,
+      sceneContracts: plan.sceneContracts,
+      sceneTreatments: plan.sceneTreatments,
+    }),
     structure: hash({
       arcContracts: plan.arcContracts,
       climaxContract: plan.climaxContract,

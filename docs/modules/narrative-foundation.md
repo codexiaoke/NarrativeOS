@@ -18,6 +18,8 @@ Protocol v34 把 Scene Planner 从重复整份 PlotPlan 的输出改为有界 Sc
 
 Protocol v35 为每条确定性 StoryValidationFinding 增加 Kernel 拥有的受控 remediation：Story Graph 冲突路由到人物与世界，结构诊断路由到剧情结构，Scene/Beat 问题路由到场景规划。验证主画布显示报告版本、当前性、硬/软 Finding、事实归属和“一键交给 AI 修复”；点击后显式重访对应阶段并使用既有专业 Agent 启动最小修订 Candidate。Agent 成功不会修改报告或正式事实，用户仍须在目标工作台评审采用；采用产生新 StoryBaseline/PlotPlanVersion 后，旧报告按锁定坐标自然变为历史，必须重新运行验证。旧报告 JSON 没有 remediation 时由 Repository 在读取边界确定性补全，不修改历史行。
 
+Protocol v36 在 PlotPlan 内增加随版本发布的 SceneTreatment：每个 Treatment 依附一个 SceneContract，保存环境氛围、戏剧行动、参与人物的表面/隐藏目标与策略、按顺序交错的 Action/Dialogue 草案、转折和离场钩子。Treatment Dialogue 只是剧本前的可读实现意图，正式 DialogueLine 仍只归 StructuredScript 所有；`preserve_exact` 关键台词会进入 Screenplay Agent Context，并在剧本候选采用前按场景与说话者逐字校验。Scene Planner 的 Provider 工具使用统一元素传输结构，Kernel 只归一化空引用数组、技术 UUID 和唯一 Treatment 的确定性层级偏差，再以严格公共契约、Story Graph 引用与 PlotPlan 领域规则复验；额外模型字段不会成为事实。迁移 `0039_project_scene_treatments` 保存不可变 PlotPlanVersion 子结构，旧版本确定性读取为空。场景工作台直接展示人物博弈、动作、自然对白、潜台词和关键台词，生成、失败或拒绝仍不修改正式计划，只有显式采用才发布新 PlotPlanVersion。
+
 迁移 `0037_project_plot_stage_conversation` 为 Plot/Scene Agent 新增按 Project、Stage 与 Run 绑定的有界 Message。旧 Run/Candidate 原样保留，不伪造迁移前未保存的原始用户指令；右侧只显示连续对话，候选评审、剧情决策、Diff 和版本历史在中间画布完成。
 
 迁移 `0038_project_screenplay_agent` 新增剧本 Agent 的 Run、锁定 Context、Prompt、Candidate、Message、Adoption Saga、Audit 与 Outbox。每次运行必须绑定当前 ScriptHandoffVersion、StoryBaseline、PlotPlan、Ontology Release 和采用态 Story Graph；模型只按顺序提交嵌套的 Scene/Beat/Element 和锁定引用，Kernel 受控创建内部 UUID、连续 order 与兼容字段，再编译为严格 `StructuredScriptDraft` 候选。人物、事件、场景与 Beat 引用随后在 Kernel 内重新校验。生成成功不修改正式剧本，只有用户显式采用才复用 `narrative.saveStructuredScriptVersion` 创建新的不可变版本；任何锁定输入或当前正式剧本变化都会使旧候选过期。

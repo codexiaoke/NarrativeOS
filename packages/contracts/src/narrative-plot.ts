@@ -76,6 +76,18 @@ export const disclosureModeSchema = z.enum([
   'image',
   'narration',
 ]);
+export const sceneTreatmentDialoguePurposeSchema = z.enum([
+  'conceal',
+  'confront',
+  'coordinate',
+  'deflect',
+  'persuade',
+  'probe',
+  'reassure',
+  'reveal',
+  'threaten',
+]);
+export const sceneTreatmentLinePreservationSchema = z.enum(['flexible', 'preserve_exact']);
 
 export const stateDeltaRequirementSchema = z.discriminatedUnion('kind', [
   z.object({ assertionId: stableId, kind: z.literal('assertion_required') }).strict(),
@@ -224,6 +236,58 @@ export const beatContractDraftSchema = z
   })
   .strict();
 
+export const sceneTreatmentParticipantSchema = z
+  .object({
+    characterId: stableId,
+    exitChange: boundedText(1_000),
+    hiddenGoal: boundedText(1_000),
+    tactic: boundedText(1_000),
+    visibleGoal: boundedText(1_000),
+  })
+  .strict();
+
+export const sceneTreatmentElementSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('action'),
+      referencedStoryEventIds: stableIdList(20),
+      sceneTreatmentElementId: stableId,
+      text: boundedText(4_000),
+    })
+    .strict(),
+  z
+    .object({
+      addresseeCharacterIds: stableIdList(20),
+      kind: z.literal('dialogue'),
+      preservation: sceneTreatmentLinePreservationSchema,
+      purpose: sceneTreatmentDialoguePurposeSchema,
+      referencedStoryEventIds: stableIdList(20),
+      sceneTreatmentElementId: stableId,
+      speakerCharacterId: stableId,
+      subtext: z.string().trim().max(1_000),
+      text: boundedText(2_000),
+    })
+    .strict(),
+]);
+
+export const sceneTreatmentDraftSchema = z
+  .object({
+    atmosphere: boundedText(1_000),
+    dramaticAction: boundedText(4_000),
+    elements: unique(sceneTreatmentElementSchema, (item) => item.sceneTreatmentElementId)
+      .min(1)
+      .max(100),
+    exitHook: boundedText(2_000),
+    heading: boundedText(200),
+    participants: unique(sceneTreatmentParticipantSchema, (item) => item.characterId)
+      .min(1)
+      .max(100),
+    sceneContractId: stableId,
+    sceneTreatmentId: stableId,
+    turn: boundedText(2_000),
+  })
+  .strict();
+
 export const climaxContractDraftSchema = z
   .object({
     activeChoice: boundedText(2_000),
@@ -260,6 +324,9 @@ export const plotPlanDraftSchema = z
     sceneContracts: unique(sceneContractDraftSchema, (item) => item.sceneContractId)
       .min(1)
       .max(500),
+    sceneTreatments: unique(sceneTreatmentDraftSchema, (item) => item.sceneTreatmentId)
+      .max(500)
+      .default([]),
     themeStatement: boundedText(2_000),
   })
   .strict();
@@ -277,6 +344,7 @@ export const dramaticObligationVersionSchema = versioned(dramaticObligationDraft
 export const arcContractVersionSchema = versioned(arcContractDraftSchema);
 export const sceneContractVersionSchema = versioned(sceneContractDraftSchema);
 export const beatContractVersionSchema = versioned(beatContractDraftSchema);
+export const sceneTreatmentVersionSchema = versioned(sceneTreatmentDraftSchema);
 export const climaxContractVersionSchema = versioned(climaxContractDraftSchema);
 
 export const plotChangeSetSchema = z
@@ -311,6 +379,7 @@ export const plotPlanVersionSchema = z
     reason: boundedText(500),
     reviewStatus: z.literal('accepted'),
     sceneContracts: z.array(sceneContractVersionSchema).min(1).max(500),
+    sceneTreatments: z.array(sceneTreatmentVersionSchema).max(500).default([]),
     storyBaseline: storyGraphBaselineSchema,
     themeStatement: boundedText(2_000),
     version: z.number().int().min(1),
@@ -436,6 +505,8 @@ export const narrativeAnalyzePlotPlanResponseSchema = responseSchema(
 
 export type PlotPlanDraft = z.infer<typeof plotPlanDraftSchema>;
 export type PlotPlanVersion = z.infer<typeof plotPlanVersionSchema>;
+export type SceneTreatmentDraft = z.infer<typeof sceneTreatmentDraftSchema>;
+export type SceneTreatmentVersion = z.infer<typeof sceneTreatmentVersionSchema>;
 export type PlotPlanSnapshot = z.infer<typeof plotPlanSnapshotSchema>;
 export type PlotPlanAnalysis = z.infer<typeof plotPlanAnalysisSchema>;
 export type NarrativePublishPlotPlanRequest = z.infer<typeof narrativePublishPlotPlanRequestSchema>;

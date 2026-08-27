@@ -25,7 +25,36 @@ describe('applyScenePlanningChangeSet', () => {
         ],
         removedBeatContractIds: [],
         removedSceneContractIds: [],
+        removedSceneTreatmentIds: [],
         sceneContractUpserts: [],
+        sceneTreatmentUpserts: [
+          {
+            atmosphere: '盐雾从窗缝渗进旧船舱。',
+            dramaticAction: '顾鸣从父亲日志的缺页中确认有人改动过证物。',
+            elements: [
+              {
+                kind: 'action',
+                referencedStoryEventIds: [],
+                sceneTreatmentElementId: id(61),
+                text: '顾鸣用刀尖挑开被盐黏住的书脊。',
+              },
+            ],
+            exitHook: '缺页背面露出另一个人的指印。',
+            heading: '内景 · 旧船舱 · 夜',
+            participants: [
+              {
+                characterId: id(6),
+                exitChange: '从怀念父亲转为怀疑证物被篡改。',
+                hiddenGoal: '证明父亲没有欺骗自己。',
+                tactic: '从盐蚀和装订痕迹还原日志。',
+                visibleGoal: '读出日志被遮住的内容。',
+              },
+            ],
+            sceneContractId: id(10),
+            sceneTreatmentId: id(60),
+            turn: '缺页不是自然脱落，而是被人割走。',
+          },
+        ],
       },
       coverage: { nextScope: null, scope: '开场场景', status: 'complete' },
       openQuestions: [],
@@ -39,6 +68,43 @@ describe('applyScenePlanningChangeSet', () => {
     expect(merged.beatContracts[0]?.action).toBe('顾鸣拆开被盐蚀封死的航海日志。');
     expect(merged.plotThreads[0]).toMatchObject({ goal: current.plotThreads[0]?.goal });
     expect(merged.plotThreads[0]).not.toHaveProperty('createdAt');
+    expect(merged.sceneTreatments[0]).toMatchObject({
+      heading: '内景 · 旧船舱 · 夜',
+      sceneContractId: id(10),
+    });
+  });
+
+  it('replaces the existing treatment for a scene when the candidate uses a new id', () => {
+    const current = version();
+    const existing = treatment(id(60), '内景 · 旧船舱 · 夜');
+    const replacement = treatment(id(62), '内景 · 灯塔档案室 · 深夜');
+    const proposal: Extract<StoryPlotStageProposal, { stageId: 'scene_planning' }> = {
+      changeSet: {
+        beatContractUpserts: [],
+        removedBeatContractIds: [],
+        removedSceneContractIds: [],
+        removedSceneTreatmentIds: [],
+        sceneContractUpserts: [],
+        sceneTreatmentUpserts: [replacement],
+      },
+      coverage: { nextScope: null, scope: '重写开场', status: 'complete' },
+      openQuestions: [],
+      rationale: '根据用户反馈重写同一场剧情。',
+      stageId: 'scene_planning',
+      summary: '开场剧情已重写',
+    };
+
+    const merged = applyScenePlanningChangeSet(
+      {
+        ...current,
+        sceneTreatments: [
+          { ...existing, createdAt: current.createdAt, createdBy: 'user', version: 1 },
+        ],
+      },
+      proposal,
+    );
+
+    expect(merged.sceneTreatments).toEqual([replacement]);
   });
 
   it('removes a scene and all of its beats from the composed draft', () => {
@@ -48,7 +114,9 @@ describe('applyScenePlanningChangeSet', () => {
         beatContractUpserts: [],
         removedBeatContractIds: [],
         removedSceneContractIds: [id(10)],
+        removedSceneTreatmentIds: [],
         sceneContractUpserts: [],
+        sceneTreatmentUpserts: [],
       },
       coverage: { nextScope: '补充新开场。', scope: '撤回旧开场。', status: 'in_progress' },
       openQuestions: [],
@@ -184,6 +252,7 @@ function version(): PlotPlanVersion {
         worldRange: { endOrdinal: 2, startOrdinal: 1 },
       },
     ],
+    sceneTreatments: [],
     storyBaseline: {
       canonScopeId: id(3),
       createdAt: at,
@@ -203,6 +272,35 @@ function version(): PlotPlanVersion {
 
 function id(value: number): string {
   return `00000000-0000-4000-8000-${String(value).padStart(12, '0')}`;
+}
+
+function treatment(sceneTreatmentId: string, heading: string) {
+  return {
+    atmosphere: '盐雾从窗缝渗进旧船舱。',
+    dramaticAction: '顾鸣从父亲日志的缺页中确认有人改动过证物。',
+    elements: [
+      {
+        kind: 'action' as const,
+        referencedStoryEventIds: [],
+        sceneTreatmentElementId: id(61),
+        text: '顾鸣用刀尖挑开被盐黏住的书脊。',
+      },
+    ],
+    exitHook: '缺页背面露出另一个人的指印。',
+    heading,
+    participants: [
+      {
+        characterId: id(6),
+        exitChange: '从怀念父亲转为怀疑证物被篡改。',
+        hiddenGoal: '证明父亲没有欺骗自己。',
+        tactic: '从盐蚀和装订痕迹还原日志。',
+        visibleGoal: '读出日志被遮住的内容。',
+      },
+    ],
+    sceneContractId: id(10),
+    sceneTreatmentId,
+    turn: '缺页不是自然脱落，而是被人割走。',
+  };
 }
 
 function stripVersionMetadata<

@@ -1,7 +1,10 @@
-import { screenplayAgentProposalSchema } from '@narrativeos/contracts';
+import { screenplayAgentProposalSchema, type PlotPlanVersion } from '@narrativeos/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { normalizeScreenplayProposalStructure } from './screenplay-grounding-validator';
+import {
+  normalizeScreenplayProposalStructure,
+  validatePreservedSceneTreatmentDialogue,
+} from './screenplay-grounding-validator';
 import {
   compileScreenplayModelOutput,
   screenplayModelOutputSchema,
@@ -84,6 +87,47 @@ describe('normalizeScreenplayProposalStructure', () => {
       speakerCharacterId: characterId,
     });
     expect(normalized.script.actionBlocks[0]?.order).toBe(1);
+    const plot: Pick<PlotPlanVersion, 'sceneTreatments'> = {
+      sceneTreatments: [
+        {
+          atmosphere: '门厅一片漆黑。',
+          createdAt: '2026-08-27T00:00:00.000Z',
+          createdBy: 'user',
+          dramaticAction: '人物进入门厅并确认有人来过。',
+          elements: [
+            {
+              addresseeCharacterIds: [],
+              kind: 'dialogue',
+              preservation: 'preserve_exact',
+              purpose: 'reveal',
+              referencedStoryEventIds: [],
+              sceneTreatmentElementId: '10000000-0000-4000-8000-000000000008',
+              speakerCharacterId: characterId,
+              subtext: '',
+              text: '别开灯。',
+            },
+          ],
+          exitHook: '门外传来脚步。',
+          heading: '内景 门厅 夜',
+          participants: [
+            {
+              characterId,
+              exitChange: '确认危险就在附近。',
+              hiddenGoal: '掩饰恐惧。',
+              tactic: '压低声音提醒同伴。',
+              visibleGoal: '阻止同伴开灯。',
+            },
+          ],
+          sceneContractId,
+          sceneTreatmentId: '10000000-0000-4000-8000-000000000009',
+          turn: '发现入侵痕迹。',
+          version: 1,
+        },
+      ],
+    };
+    expect(() => validatePreservedSceneTreatmentDialogue(normalized, plot)).toThrow(
+      'Screenplay must preserve the exact locked Scene Treatment dialogue.',
+    );
   });
 
   it('compiles a model-friendly nested scene into a strict Structured Script candidate', () => {

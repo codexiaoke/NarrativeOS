@@ -15,6 +15,20 @@ describe('createPlotStageOutputParameters', () => {
     expect(property(plot, 'decisionProposals').maxItems).toBe(4);
     expect(property(sceneChanges, 'sceneContractUpserts').maxItems).toBe(1);
     expect(property(sceneChanges, 'beatContractUpserts').maxItems).toBe(2);
+    expect(property(sceneChanges, 'sceneTreatmentUpserts').maxItems).toBe(1);
+    const treatment = property(sceneChanges, 'sceneTreatmentUpserts').items as Readonly<
+      Record<string, unknown>
+    >;
+    expect(property(treatment, 'elements').maxItems).toBe(16);
+    expect(property(treatment, 'participants').maxItems).toBe(16);
+    expect(treatment.required).not.toContain('elements');
+    expect(treatment.required).not.toContain('exitHook');
+    expect(treatment.required).not.toContain('participants');
+    const element = property(treatment, 'elements').items as Readonly<Record<string, unknown>>;
+    expect(element).not.toHaveProperty('oneOf');
+    expect(element.required).toEqual(['kind', 'sceneTreatmentElementId', 'text']);
+    expect(element.additionalProperties).toBe(true);
+    expect(sceneChanges.required).toEqual(['sceneTreatmentUpserts']);
     expect(scene.properties).not.toHaveProperty('plan');
   });
 });

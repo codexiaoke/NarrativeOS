@@ -67,6 +67,9 @@ describe('plot and scene planning stage agents', () => {
     const database = new Database(databasePath);
     try {
       database.exec(`
+        DROP TABLE narrative_scene_treatments;
+        DELETE FROM schema_migrations
+          WHERE migration_id = '0039_project_scene_treatments';
         DROP TABLE narrative_screenplay_agent_outbox;
         DROP TABLE narrative_screenplay_agent_audit_log;
         DROP TABLE narrative_screenplay_agent_review_commands;
@@ -241,8 +244,10 @@ describe('plot and scene planning stage agents', () => {
     await vi.waitFor(() => expect(runtime.ready).toBe(true));
     const anchorScene = revisedPlan.sceneContracts[0];
     const anchorBeat = revisedPlan.beatContracts[0];
+    const anchorCharacterId = anchorScene?.presentCharacterIds[0];
     if (anchorScene === undefined || anchorBeat === undefined)
       throw new Error('Anchor is missing.');
+    if (anchorCharacterId === undefined) throw new Error('Anchor character is missing.');
     runtime.complete({
       changeSet: {
         beatContractUpserts: [
@@ -258,6 +263,7 @@ describe('plot and scene planning stage agents', () => {
         ],
         removedBeatContractIds: [],
         removedSceneContractIds: [],
+        removedSceneTreatmentIds: [],
         sceneContractUpserts: [
           {
             advancesObligationIds: anchorScene.advancesObligationIds,
@@ -278,6 +284,34 @@ describe('plot and scene planning stage agents', () => {
             worldStartOrdinal: anchorScene.worldRange.startOrdinal,
           },
         ],
+        sceneTreatmentUpserts: [
+          {
+            atmosphere: '风暴压低灯塔的光，空气里满是潮湿煤油味。',
+            dramaticAction: '林舟检查灯芯，在同伴注视下确认燃料被污染。',
+            elements: [
+              {
+                kind: 'action',
+                referencedStoryEventIds: [],
+                sceneTreatmentElementId: randomUUID(),
+                text: '林舟拆开灯芯，把发黑的燃料抹在白布上。',
+              },
+            ],
+            exitHook: '陌生船队的封蜡粘在油桶底部。',
+            heading: '内景·风暴灯塔·夜',
+            participants: [
+              {
+                characterId: anchorCharacterId,
+                exitChange: '确认破坏不是意外。',
+                hiddenGoal: '证明自己能够承担守塔责任。',
+                tactic: '用现场痕迹说服同伴。',
+                visibleGoal: '在风暴前恢复灯火。',
+              },
+            ],
+            sceneContractId: anchorScene.sceneContractId,
+            sceneTreatmentId: randomUUID(),
+            turn: '燃料污染把自然事故变成了人为阻挠。',
+          },
+        ],
       },
       coverage: { nextScope: null, scope: '完整短篇场景', status: 'complete' },
       rationale: '细化场景行动和信息变化，不改变结构语义。',
@@ -294,6 +328,13 @@ describe('plot and scene planning stage agents', () => {
       }),
     );
     expect(adoptedScene).toMatchObject({ ok: true, result: { plotPlan: { version: 2 } } });
+    if (
+      adoptedScene?.ok !== true ||
+      adoptedScene.operation !== 'narrative.adoptStoryPlotStageAgentCandidate'
+    ) {
+      throw new Error('Scene adoption result missing.');
+    }
+    expect(adoptedScene.result.plotPlan.sceneTreatments).toHaveLength(1);
     const afterScene = await getWorkflow(service, projectId);
     expect(afterScene.stages.find(({ stageId }) => stageId === 'plot_structure')?.readiness).toBe(
       'complete',
@@ -865,6 +906,7 @@ function plan(ids: { characterId: string; eventId: string; locationId: string })
         worldRange: { endOrdinal: 2, startOrdinal: 1 },
       },
     ],
+    sceneTreatments: [],
     themeStatement: '守护意味着主动承担失去。',
   };
 }

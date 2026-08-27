@@ -41,6 +41,7 @@ describe('story plot stage agent contracts', () => {
           removedBeatContractIds: [],
           removedSceneContractIds: [id(4)],
           sceneContractUpserts: [],
+          sceneTreatmentUpserts: [],
         },
         coverage: { nextScope: '规划高潮场景。', scope: '撤回过渡场景。', status: 'in_progress' },
         rationale: '该场景不再推进义务。',
@@ -65,6 +66,7 @@ describe('story plot stage agent contracts', () => {
           removedBeatContractIds: [],
           removedSceneContractIds: [],
           sceneContractUpserts: [],
+          sceneTreatmentUpserts: [],
         },
       }).success,
     ).toBe(false);

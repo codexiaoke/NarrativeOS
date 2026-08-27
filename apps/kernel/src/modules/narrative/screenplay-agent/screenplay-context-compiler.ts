@@ -52,6 +52,7 @@ ScriptHandoff、StoryBaseline、PlotPlan、Ontology 和 accepted Story Graph 是
 首轮只实现 PlotPlan 按 discourse order 排列的前 1–2 个 SceneContract，并实现这些场景下的全部 BeatContract。不要跳到后续场景，不要一次写完整长篇。后续范围写入 coverage.nextScope。
 若已有 currentFormalScript 或 previousCandidate，返回完整可采用快照：保留用户未要求改变的内容，只修改明确要求的部分；不得返回局部 Patch。
 每个 ScriptScene/ScriptBeat 必须一一映射到锁定 PlotPlan 的 SceneContract/BeatContract。Scene、Beat 和同一 Beat 内 Action/Dialogue/PerformanceBeat 的 order 都从 0 连续排列。
+若 SceneContract 存在 SceneTreatment，必须按其中 elements 的顺序和人物意图实现这一场的动作与对白。flexible 台词可以在不改变事实、目的、潜台词和披露边界的前提下自然扩写；preserve_exact 关键台词必须由同一 speakerCharacterId 逐字写入对应场景，不能删减、改写或挪到其他场景。SceneTreatment 是实现依据，不是允许补造事实的来源。
 DialogueLine 的 speakerCharacterId 只能引用 world.entities 中已有角色。referencedStoryEventIds 只能引用 world.events 中已有事件。首版 communicatedPropositionIds 必须为空，因为当前剧本上下文未提供可安全引用的 Proposition 快照。
 DialogueLine 是一名说话者的一次连续发声；每条对白使用本次候选内唯一的简短 lineKey。打断后继续要拆成新 DialogueLine，并用 continuationOfLineKey 指向前一句。普通接话只靠 elements 数组顺序；只有同起、重叠、打断或齐声才写入 interactions，并使用 lineKey 连接。停顿、呼吸、迟疑、非语言发声、反应和静默使用 performance element。
 必须调用 submit_screenplay_candidate。输出只是候选，不得声称已经采用、发布、修改 Story Bible 或完成导演分镜。`;

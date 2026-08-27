@@ -105,6 +105,7 @@ export const scenePlanningChangeSetSchema = z
     ).max(16),
     removedBeatContractIds: uniqueStableIds(50),
     removedSceneContractIds: uniqueStableIds(20),
+    removedSceneTreatmentIds: uniqueStableIds(20).default([]),
     sceneContractUpserts: uniqueBy(
       z
         .object({
@@ -127,6 +128,72 @@ export const scenePlanningChangeSetSchema = z
         })
         .strict(),
       (item) => item.sceneContractId,
+    ).max(6),
+    sceneTreatmentUpserts: uniqueBy(
+      z
+        .object({
+          atmosphere: z.string().trim().min(1).max(1_000),
+          dramaticAction: z.string().trim().min(1).max(4_000),
+          elements: uniqueBy(
+            z.discriminatedUnion('kind', [
+              z
+                .object({
+                  kind: z.literal('action'),
+                  referencedStoryEventIds: uniqueStableIds(20),
+                  sceneTreatmentElementId: z.uuid(),
+                  text: z.string().trim().min(1).max(4_000),
+                })
+                .strict(),
+              z
+                .object({
+                  addresseeCharacterIds: uniqueStableIds(20),
+                  kind: z.literal('dialogue'),
+                  preservation: z.enum(['flexible', 'preserve_exact']),
+                  purpose: z.enum([
+                    'conceal',
+                    'confront',
+                    'coordinate',
+                    'deflect',
+                    'persuade',
+                    'probe',
+                    'reassure',
+                    'reveal',
+                    'threaten',
+                  ]),
+                  referencedStoryEventIds: uniqueStableIds(20),
+                  sceneTreatmentElementId: z.uuid(),
+                  speakerCharacterId: z.uuid(),
+                  subtext: z.string().trim().max(1_000),
+                  text: z.string().trim().min(1).max(2_000),
+                })
+                .strict(),
+            ]),
+            (item) => item.sceneTreatmentElementId,
+          )
+            .min(1)
+            .max(100),
+          exitHook: z.string().trim().min(1).max(2_000),
+          heading: z.string().trim().min(1).max(200),
+          participants: uniqueBy(
+            z
+              .object({
+                characterId: z.uuid(),
+                exitChange: z.string().trim().min(1).max(1_000),
+                hiddenGoal: z.string().trim().min(1).max(1_000),
+                tactic: z.string().trim().min(1).max(1_000),
+                visibleGoal: z.string().trim().min(1).max(1_000),
+              })
+              .strict(),
+            (item) => item.characterId,
+          )
+            .min(1)
+            .max(16),
+          sceneContractId: z.uuid(),
+          sceneTreatmentId: z.uuid(),
+          turn: z.string().trim().min(1).max(2_000),
+        })
+        .strict(),
+      (item) => item.sceneTreatmentId,
     ).max(6),
   })
   .strict()
@@ -155,7 +222,9 @@ export const scenePlanningChangeSetSchema = z
       value.sceneContractUpserts.length === 0 &&
       value.beatContractUpserts.length === 0 &&
       value.removedSceneContractIds.length === 0 &&
-      value.removedBeatContractIds.length === 0
+      value.removedBeatContractIds.length === 0 &&
+      value.sceneTreatmentUpserts.length === 0 &&
+      value.removedSceneTreatmentIds.length === 0
     ) {
       context.addIssue({ code: 'custom', message: 'Scene planning ChangeSet cannot be empty.' });
     }

@@ -84,6 +84,52 @@ describe('Plot Plan domain policy', () => {
       'resolved',
     );
   });
+
+  it('rejects Scene Treatment dialogue bound to a character outside the scene', () => {
+    const plan = makePlan();
+    const scene = first(plan.sceneContracts);
+    expect(() =>
+      validatePlotPlanDraft(
+        {
+          ...plan,
+          sceneTreatments: [
+            {
+              atmosphere: '雨夜档案室。',
+              dramaticAction: '主角核验线索。',
+              elements: [
+                {
+                  addresseeCharacterIds: [id(9)],
+                  kind: 'dialogue',
+                  preservation: 'preserve_exact',
+                  purpose: 'confront',
+                  referencedStoryEventIds: [],
+                  sceneTreatmentElementId: id(32),
+                  speakerCharacterId: id(31),
+                  subtext: '试探对方是否知情。',
+                  text: '你早就知道这封信是假的。',
+                },
+              ],
+              exitHook: '门外传来脚步。',
+              heading: '内景 · 档案室 · 夜',
+              participants: [
+                {
+                  characterId: id(31),
+                  exitChange: '转为警觉。',
+                  hiddenGoal: '掩饰自己的过失。',
+                  tactic: '先发制人。',
+                  visibleGoal: '确认信件真伪。',
+                },
+              ],
+              sceneContractId: scene.sceneContractId,
+              sceneTreatmentId: id(30),
+              turn: '信件被证伪。',
+            },
+          ],
+        },
+        null,
+      ),
+    ).toThrow('Scene Treatment participant must be present in the Scene Contract.');
+  });
 });
 
 function first<T>(items: readonly T[]): T {
@@ -210,6 +256,7 @@ function makePlan(): PlotPlanDraft {
         worldRange: { endOrdinal: 20, startOrdinal: 10 },
       },
     ],
+    sceneTreatments: [],
     themeStatement: '主题',
   };
 }
@@ -245,6 +292,7 @@ function makeVersion(plan: PlotPlanDraft): PlotPlanVersion {
     reason: '测试',
     reviewStatus: 'accepted',
     sceneContracts: plan.sceneContracts.map((item) => ({ ...item, ...metadata })),
+    sceneTreatments: plan.sceneTreatments.map((item) => ({ ...item, ...metadata })),
     storyBaseline: {
       canonScopeId: id(12),
       createdAt,

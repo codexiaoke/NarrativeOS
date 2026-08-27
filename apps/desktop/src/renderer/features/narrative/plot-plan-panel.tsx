@@ -385,6 +385,30 @@ function buildPlan(input: {
         worldRange: { endOrdinal: 20, startOrdinal: 10 },
       },
     ],
+    sceneTreatments:
+      input.current?.sceneTreatments.map(
+        ({
+          atmosphere,
+          dramaticAction,
+          elements,
+          exitHook,
+          heading,
+          participants,
+          sceneContractId,
+          sceneTreatmentId,
+          turn,
+        }) => ({
+          atmosphere,
+          dramaticAction,
+          elements,
+          exitHook,
+          heading,
+          participants,
+          sceneContractId,
+          sceneTreatmentId,
+          turn,
+        }),
+      ) ?? [],
     themeStatement: input.theme,
   };
 }

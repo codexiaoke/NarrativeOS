@@ -19,6 +19,7 @@ export function applyScenePlanningChangeSet(
   const draft = plotPlanDraftFromVersion(current);
   const removedSceneIds = new Set(proposal.changeSet.removedSceneContractIds);
   const removedBeatIds = new Set(proposal.changeSet.removedBeatContractIds);
+  const removedTreatmentIds = new Set(proposal.changeSet.removedSceneTreatmentIds);
   const scenes = new Map(
     draft.sceneContracts
       .filter((scene) => !removedSceneIds.has(scene.sceneContractId))
@@ -31,6 +32,15 @@ export function applyScenePlanningChangeSet(
           !removedBeatIds.has(beat.beatContractId) && !removedSceneIds.has(beat.sceneContractId),
       )
       .map((beat) => [beat.beatContractId, beat]),
+  );
+  const treatments = new Map(
+    draft.sceneTreatments
+      .filter(
+        (treatment) =>
+          !removedTreatmentIds.has(treatment.sceneTreatmentId) &&
+          !removedSceneIds.has(treatment.sceneContractId),
+      )
+      .map((treatment) => [treatment.sceneContractId, treatment]),
   );
   proposal.changeSet.sceneContractUpserts.forEach((scene) => {
     const previous = scenes.get(scene.sceneContractId);
@@ -75,17 +85,27 @@ export function applyScenePlanningChangeSet(
       stateDeltaRequirements: previous?.stateDeltaRequirements ?? [],
     });
   });
+  proposal.changeSet.sceneTreatmentUpserts.forEach((treatment) => {
+    treatments.set(treatment.sceneContractId, treatment);
+  });
   const normalizedBeats = normalizeBeatAnchors([...beats.values()]);
 
   const result = plotPlanDraftSchema.safeParse({
     ...draft,
     beatContracts: normalizedBeats,
     sceneContracts: [...scenes.values()].sort(compareScenes),
+    sceneTreatments: [...treatments.values()].sort((left, right) =>
+      left.sceneContractId.localeCompare(right.sceneContractId),
+    ),
   });
   if (!result.success) {
+    const diagnostic = result.error.issues
+      .map((issue) => `${issue.path.join('.') || 'root'}: ${issue.message}`)
+      .join('; ')
+      .slice(0, 1_500);
     throw new NarrativeError(
       'VALIDATION_ERROR',
-      'Scene planning changes do not form a complete Plot Plan.',
+      `Scene planning changes do not form a complete Plot Plan: ${diagnostic}`,
     );
   }
   return result.data;
@@ -131,6 +151,7 @@ function plotPlanDraftFromVersion(current: PlotPlanVersion): PlotPlanDraft {
     dramaticObligations: current.dramaticObligations.map(stripVersionMetadata),
     plotThreads: current.plotThreads.map(stripVersionMetadata),
     sceneContracts: current.sceneContracts.map(stripVersionMetadata),
+    sceneTreatments: current.sceneTreatments.map(stripVersionMetadata),
     themeStatement: current.themeStatement,
   };
 }

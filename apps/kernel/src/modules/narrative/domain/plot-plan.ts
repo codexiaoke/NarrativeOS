@@ -23,6 +23,7 @@ export function validatePlotPlanDraft(plan: PlotPlanDraft, previous: PlotPlanVer
   const arcIds = ids(plan.arcContracts, (item) => item.arcContractId, 'Arc Contract');
   const sceneIds = ids(plan.sceneContracts, (item) => item.sceneContractId, 'Scene Contract');
   const beatIds = ids(plan.beatContracts, (item) => item.beatContractId, 'Beat Contract');
+  ids(plan.sceneTreatments, (item) => item.sceneTreatmentId, 'Scene Treatment');
   const primaryThreads = plan.plotThreads.filter((thread) => thread.kind === 'primary');
   if (primaryThreads.length !== 1) {
     invalid('Plot Plan must contain exactly one primary Plot Thread.');
@@ -148,6 +149,45 @@ export function validatePlotPlanDraft(plan: PlotPlanDraft, previous: PlotPlanVer
         invalid('Beat anchors must match the ordered Beat sequence within the Scene Contract.');
       }
     });
+  }
+
+  const treatmentsByScene = new Set<string>();
+  const treatmentElementIds = new Set<string>();
+  for (const treatment of plan.sceneTreatments) {
+    requireRef(treatment.sceneContractId, sceneIds, 'Scene Treatment parent Scene Contract');
+    if (treatmentsByScene.has(treatment.sceneContractId)) {
+      invalid('A Scene Contract can have at most one Scene Treatment.');
+    }
+    treatmentsByScene.add(treatment.sceneContractId);
+    const scene = plan.sceneContracts.find(
+      (candidate) => candidate.sceneContractId === treatment.sceneContractId,
+    );
+    if (scene === undefined) invalid('Scene Treatment parent Scene Contract is missing.');
+    const participantIds = ids(
+      treatment.participants,
+      (item) => item.characterId,
+      'Scene Treatment participant',
+    );
+    for (const participantId of participantIds) {
+      if (!scene.presentCharacterIds.includes(participantId)) {
+        invalid('Scene Treatment participant must be present in the Scene Contract.');
+      }
+    }
+    for (const element of treatment.elements) {
+      if (treatmentElementIds.has(element.sceneTreatmentElementId)) {
+        invalid('Scene Treatment Element identifiers must be unique across a Plot Plan.');
+      }
+      treatmentElementIds.add(element.sceneTreatmentElementId);
+      uniqueList(element.referencedStoryEventIds, 'Scene Treatment Element Story Event');
+      if (element.kind === 'dialogue') {
+        requireRef(element.speakerCharacterId, participantIds, 'Scene Treatment speaker');
+        uniqueList(element.addresseeCharacterIds, 'Scene Treatment addressee');
+        requireRefs(element.addresseeCharacterIds, participantIds, 'Scene Treatment addressee');
+        if (element.addresseeCharacterIds.includes(element.speakerCharacterId)) {
+          invalid('Scene Treatment speaker cannot address themself.');
+        }
+      }
+    }
   }
 
   const climax = plan.climaxContract;

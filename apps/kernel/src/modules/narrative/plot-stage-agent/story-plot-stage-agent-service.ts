@@ -17,7 +17,7 @@ import {
   agentRuntimeExecuteRequestSchema,
 } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
-import type { z } from 'zod';
+import { z } from 'zod';
 
 import type { AgentRuntimePort } from '../../../platform/agent-runtime/agent-runtime-port';
 import type { NarrativePlotService } from '../application/narrative-plot-service';
@@ -29,6 +29,7 @@ import { storyCandidateReviewReadiness } from '../application/story-candidate-re
 import type { StoryWorkflowService } from '../workflow/story-workflow-service';
 import { compilePlotStageContext } from './plot-stage-context-compiler';
 import { createPlotStageOutputParameters } from './plot-stage-output-parameters';
+import { normalizePlotStageModelOutput } from './plot-stage-output-normalizer';
 import { projectPlotStageDecisions } from './plot-stage-workspace-projection';
 import { applyScenePlanningChangeSet } from './scene-plan-change-set';
 import {
@@ -251,6 +252,23 @@ export class StoryPlotStageAgentService {
     ) {
       throw new NarrativeError('CONFLICT', 'Plot Stage candidate is stale.');
     }
+    let proposedPlan;
+    try {
+      proposedPlan =
+        candidate.content.stageId === 'plot_structure'
+          ? candidate.content.plan
+          : applyScenePlanningChangeSet(
+              requireCurrentPlotPlan(current.currentVersion),
+              candidate.content,
+            );
+    } catch (error) {
+      this.options.logger.error('narrative.story-plot-stage-candidate-validation-failed', {
+        candidateId: candidate.candidateId,
+        diagnostic: proposalFailureDiagnostic(error) ?? null,
+        projectId: input.projectId,
+      });
+      throw error;
+    }
     let adoption =
       replay ??
       (await this.#repo(input.projectId, (repository) =>
@@ -278,7 +296,15 @@ export class StoryPlotStageAgentService {
         current.currentVersion,
         candidate,
         adoption,
-      );
+        proposedPlan,
+      ).catch((error: unknown) => {
+        this.options.logger.error('narrative.story-plot-stage-candidate-adoption-failed', {
+          candidateId: candidate.candidateId,
+          diagnostic: proposalFailureDiagnostic(error) ?? null,
+          projectId: input.projectId,
+        });
+        throw error;
+      });
       plotPlan = published;
       await this.#repo(input.projectId, (repository) =>
         repository.completeAdoption({
@@ -348,7 +374,9 @@ export class StoryPlotStageAgentService {
       );
       if (!response.ok) throw new AgentFailure(response.error.code);
       if (response.result.stopReason === 'aborted') return;
-      const content = storyPlotStageProposalSchema.parse(response.result.output);
+      const content = storyPlotStageProposalSchema.parse(
+        normalizePlotStageModelOutput(response.result.output, randomUUID),
+      );
       if (content.stageId !== execution.stageId)
         throw new NarrativeError('VALIDATION_ERROR', 'Proposal stage does not match run stage.');
       if (content.stageId === 'plot_structure') plotPlanDraftSchema.parse(content.plan);
@@ -373,6 +401,7 @@ export class StoryPlotStageAgentService {
         ),
       ).catch(() => undefined);
       this.options.logger.error('narrative.story-plot-stage-agent-run-failed', {
+        diagnostic: proposalFailureDiagnostic(error) ?? null,
         projectId,
         runId,
       });
@@ -385,12 +414,9 @@ export class StoryPlotStageAgentService {
     current: Awaited<ReturnType<NarrativePlotService['get']>>['currentVersion'],
     candidate: PlotStageCandidateRecord,
     adoption: PlotStageAdoptionRecord,
+    plan: ReturnType<typeof applyScenePlanningChangeSet>,
   ) {
     const baseline = overview.currentStoryBaseline;
-    const plan =
-      candidate.content.stageId === 'plot_structure'
-        ? candidate.content.plan
-        : applyScenePlanningChangeSet(requireCurrentPlotPlan(current), candidate.content);
     return this.options.plots.publish({
       branchId: baseline.mainBranchId,
       canonScopeId: baseline.canonScopeId,
@@ -424,6 +450,17 @@ export class StoryPlotStageAgentService {
       await repository.close();
     }
   }
+}
+
+function proposalFailureDiagnostic(error: unknown): string | undefined {
+  if (error instanceof z.ZodError) {
+    return error.issues
+      .map((issue) => `${issue.path.join('.') || 'root'}: ${issue.message}`)
+      .join('\n')
+      .slice(0, 2_000);
+  }
+  if (error instanceof NarrativeError) return `${error.code}: ${error.message}`.slice(0, 2_000);
+  return undefined;
 }
 
 function requireCurrentPlotPlan(

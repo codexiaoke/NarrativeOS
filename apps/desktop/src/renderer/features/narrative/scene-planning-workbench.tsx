@@ -71,7 +71,8 @@ export function ScenePlanningWorkbench({
           </small>
           <h2>场景规划</h2>
           <p>
-            {preview.scenes.length} 场 · {preview.beats.length} 个节拍
+            {preview.scenes.length} 场 · {preview.treatments.length} 场可读剧情 ·{' '}
+            {preview.beats.length} 个结构节拍
             {proposal === null ? ' · 当前正式计划' : ` · ${proposal.coverage.scope}`}
           </p>
         </div>
@@ -124,6 +125,10 @@ export function ScenePlanningWorkbench({
               <dd>{proposal.changeSet.sceneContractUpserts.length}</dd>
             </div>
             <div>
+              <dt>场景剧情稿</dt>
+              <dd>{proposal.changeSet.sceneTreatmentUpserts.length}</dd>
+            </div>
+            <div>
               <dt>节拍新增/修改</dt>
               <dd>{proposal.changeSet.beatContractUpserts.length}</dd>
             </div>
@@ -131,7 +136,8 @@ export function ScenePlanningWorkbench({
               <dt>撤回</dt>
               <dd>
                 {proposal.changeSet.removedSceneContractIds.length +
-                  proposal.changeSet.removedBeatContractIds.length}
+                  proposal.changeSet.removedBeatContractIds.length +
+                  proposal.changeSet.removedSceneTreatmentIds.length}
               </dd>
             </div>
             <div>
@@ -168,6 +174,9 @@ export function ScenePlanningWorkbench({
           {preview.scenes.map((scene, index) => {
             const sceneBeats = preview.beats.filter(
               (beat) => beat.sceneContractId === scene.sceneContractId,
+            );
+            const treatment = preview.treatments.find(
+              (item) => item.sceneContractId === scene.sceneContractId,
             );
             const changed = preview.changedSceneIds.has(scene.sceneContractId);
             const existed = formal.sceneContracts.some(
@@ -228,6 +237,78 @@ export function ScenePlanningWorkbench({
                     <span>状态变化 · {scene.stateDeltaRequirements.length}</span>
                   </div>
                 </div>
+                {treatment === undefined ? (
+                  <p className="scene-planning-workbench__treatment-empty">
+                    这一场目前只有结构约束，还没有可阅读的动作与对白。让 AI 继续规划时会补全。
+                  </p>
+                ) : (
+                  <section
+                    className={`scene-planning-workbench__treatment${
+                      preview.changedTreatmentIds.has(treatment.sceneTreatmentId)
+                        ? ' is-candidate'
+                        : ''
+                    }`}
+                  >
+                    <header>
+                      <div>
+                        <small>{treatment.atmosphere}</small>
+                        <h4>{treatment.heading}</h4>
+                        <p>{treatment.dramaticAction}</p>
+                      </div>
+                      <em>
+                        {preview.changedTreatmentIds.has(treatment.sceneTreatmentId)
+                          ? 'AI 候选'
+                          : '正式剧情'}
+                      </em>
+                    </header>
+                    <div className="scene-planning-workbench__participants">
+                      {treatment.participants.map((participant) => (
+                        <article key={participant.characterId}>
+                          <strong>{entityNames.get(participant.characterId) ?? '未知人物'}</strong>
+                          <p>想要：{participant.visibleGoal}</p>
+                          <p>真正想要：{participant.hiddenGoal}</p>
+                          <small>
+                            策略：{participant.tactic} · 离场变化：{participant.exitChange}
+                          </small>
+                        </article>
+                      ))}
+                    </div>
+                    <ol className="scene-planning-workbench__treatment-flow">
+                      {treatment.elements.map((element) =>
+                        element.kind === 'action' ? (
+                          <li className="is-action" key={element.sceneTreatmentElementId}>
+                            <span>动作</span>
+                            <p>{element.text}</p>
+                          </li>
+                        ) : (
+                          <li className="is-dialogue" key={element.sceneTreatmentElementId}>
+                            <header>
+                              <strong>
+                                {entityNames.get(element.speakerCharacterId) ?? '未知人物'}
+                              </strong>
+                              <span>{dialoguePurposeLabel(element.purpose)}</span>
+                              {element.preservation === 'preserve_exact' ? <em>关键台词</em> : null}
+                            </header>
+                            <blockquote>{element.text}</blockquote>
+                            {element.subtext.length === 0 ? null : (
+                              <small>潜台词：{element.subtext}</small>
+                            )}
+                          </li>
+                        ),
+                      )}
+                    </ol>
+                    <footer>
+                      <p>
+                        <strong>场景转折</strong>
+                        {treatment.turn}
+                      </p>
+                      <p>
+                        <strong>离场钩子</strong>
+                        {treatment.exitHook}
+                      </p>
+                    </footer>
+                  </section>
+                )}
                 <ol className="scene-planning-workbench__beats">
                   {sceneBeats.map((beat) => (
                     <li
@@ -253,15 +334,17 @@ export function ScenePlanningWorkbench({
 
       {proposal === null ||
       (proposal.changeSet.removedSceneContractIds.length === 0 &&
-        proposal.changeSet.removedBeatContractIds.length === 0) ? null : (
+        proposal.changeSet.removedBeatContractIds.length === 0 &&
+        proposal.changeSet.removedSceneTreatmentIds.length === 0) ? null : (
         <section className="scene-planning-workbench__removed">
           <SectionHeading
-            count={`${proposal.changeSet.removedSceneContractIds.length + proposal.changeSet.removedBeatContractIds.length} 项`}
+            count={`${proposal.changeSet.removedSceneContractIds.length + proposal.changeSet.removedBeatContractIds.length + proposal.changeSet.removedSceneTreatmentIds.length} 项`}
             title="本轮撤回"
           />
           <p>
             撤回 {proposal.changeSet.removedSceneContractIds.length} 个场景、
-            {proposal.changeSet.removedBeatContractIds.length} 个节拍；采用前 Kernel
+            {proposal.changeSet.removedBeatContractIds.length} 个节拍、
+            {proposal.changeSet.removedSceneTreatmentIds.length} 份场景剧情；采用前 Kernel
             会检查结构和引用。
           </p>
         </section>
@@ -365,4 +448,29 @@ function SectionHeading({
 
 function statusLabel(value: 'adopted' | 'pending' | 'rejected'): string {
   return ({ adopted: '已采用', pending: '待确认', rejected: '已放弃' } as const)[value];
+}
+
+function dialoguePurposeLabel(
+  value:
+    | 'conceal'
+    | 'confront'
+    | 'coordinate'
+    | 'deflect'
+    | 'persuade'
+    | 'probe'
+    | 'reassure'
+    | 'reveal'
+    | 'threaten',
+): string {
+  return {
+    conceal: '隐瞒',
+    confront: '对峙',
+    coordinate: '协作',
+    deflect: '回避',
+    persuade: '说服',
+    probe: '试探',
+    reassure: '安抚',
+    reveal: '揭示',
+    threaten: '威胁',
+  }[value];
 }

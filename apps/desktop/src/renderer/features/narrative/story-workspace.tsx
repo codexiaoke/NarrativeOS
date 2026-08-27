@@ -898,7 +898,6 @@ export function StoryWorkspace({ onSectionChange, projectId, section }: StoryWor
   const canActivateSelectedStage =
     selectedWorkflowStage !== null &&
     !selectedWorkflowStage.isActive &&
-    selectedWorkflowStage.readiness !== 'complete' &&
     selectedWorkflowStage.requirements.every(
       ({ kind, requirementId, satisfied }) =>
         kind !== 'hard' || !requirementId.endsWith('.previous') || satisfied,

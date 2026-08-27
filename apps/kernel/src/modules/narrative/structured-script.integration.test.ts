@@ -1373,6 +1373,7 @@ function makePlot(
         worldRange: { endOrdinal: 20, startOrdinal: 0 },
       },
     ],
+    sceneTreatments: [],
     themeStatement: '公开真相意味着承担代价。',
   };
 }

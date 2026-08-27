@@ -1,6 +1,19 @@
 import type Database from 'better-sqlite3';
 
+function dropSceneTreatmentSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_scene_treatments'",
+    )
+    .get();
+  if (present !== undefined) database.exec('DROP TABLE narrative_scene_treatments;');
+  database
+    .prepare("DELETE FROM schema_migrations WHERE migration_id = '0039_project_scene_treatments'")
+    .run();
+}
+
 export function dropScreenplayAgentSchema(database: Database.Database): void {
+  dropSceneTreatmentSchema(database);
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_screenplay_agent_runs'",
@@ -23,6 +36,7 @@ export function dropScreenplayAgentSchema(database: Database.Database): void {
 }
 
 export function dropVisualClassificationSchema(database: Database.Database): void {
+  dropSceneTreatmentSchema(database);
   dropVisualBibleSchema(database);
   const present = database
     .prepare(
@@ -54,6 +68,7 @@ export function dropVisualClassificationSchema(database: Database.Database): voi
 }
 
 export function dropStoryAgentSchema(database: Database.Database): void {
+  dropSceneTreatmentSchema(database);
   dropStoryCoreWorkbenchSchema(database);
   dropStoryDevelopmentWorkflowSchema(database);
   const present = database
@@ -108,6 +123,7 @@ function dropStoryCoreWorkbenchSchema(database: Database.Database): void {
 }
 
 export function dropStoryDevelopmentWorkflowSchema(database: Database.Database): void {
+  dropSceneTreatmentSchema(database);
   dropWorldStorylineStageAgentSchema(database);
   const present = database
     .prepare(
@@ -134,6 +150,7 @@ export function dropStoryDevelopmentWorkflowSchema(database: Database.Database):
 }
 
 export function dropWorldStorylineStageAgentSchema(database: Database.Database): void {
+  dropSceneTreatmentSchema(database);
   dropPlotSceneStageAgentSchema(database);
   dropCharacterWorldDossierSchema(database);
   const worldMessagesPresent = database
@@ -242,6 +259,7 @@ function dropCausalStorylineSchema(database: Database.Database): void {
 }
 
 export function dropPlotSceneStageAgentSchema(database: Database.Database): void {
+  dropSceneTreatmentSchema(database);
   dropPlotStageConversationSchema(database);
   dropStoryFinalizationSchema(database);
   const present = database
@@ -288,6 +306,7 @@ function dropPlotStageConversationSchema(database: Database.Database): void {
 }
 
 export function dropStoryFinalizationSchema(database: Database.Database): void {
+  dropSceneTreatmentSchema(database);
   dropCreativeBriefAgentSchema(database);
   const present = database
     .prepare(
@@ -315,6 +334,7 @@ export function dropStoryFinalizationSchema(database: Database.Database): void {
 }
 
 export function dropCreativeBriefAgentSchema(database: Database.Database): void {
+  dropSceneTreatmentSchema(database);
   dropCreativeBriefResearchSchema(database);
   const conversationPresent = database
     .prepare(
@@ -379,6 +399,7 @@ function dropCreativeBriefResearchSchema(database: Database.Database): void {
 }
 
 export function dropVisualBibleSchema(database: Database.Database): void {
+  dropSceneTreatmentSchema(database);
   dropDirectingKnowledgeBindingSchema(database);
   const present = database
     .prepare(
@@ -414,6 +435,7 @@ export function dropVisualBibleSchema(database: Database.Database): void {
 }
 
 export function dropDirectingKnowledgeBindingSchema(database: Database.Database): void {
+  dropSceneTreatmentSchema(database);
   dropDirectingPlansSchema(database);
   const present = database
     .prepare(
@@ -433,6 +455,7 @@ export function dropDirectingKnowledgeBindingSchema(database: Database.Database)
 }
 
 export function dropDirectingPlansSchema(database: Database.Database): void {
+  dropSceneTreatmentSchema(database);
   dropShotContractsSchema(database);
   const present = database
     .prepare(
@@ -457,6 +480,7 @@ export function dropDirectingPlansSchema(database: Database.Database): void {
 }
 
 export function dropShotContractsSchema(database: Database.Database): void {
+  dropSceneTreatmentSchema(database);
   dropStoryboardPanelsSchema(database);
   const present = database
     .prepare(
@@ -487,6 +511,7 @@ export function dropShotContractsSchema(database: Database.Database): void {
 }
 
 export function dropStoryboardPanelsSchema(database: Database.Database): void {
+  dropSceneTreatmentSchema(database);
   dropStoryboardReleaseSchema(database);
   const present = database
     .prepare(
@@ -516,6 +541,7 @@ export function dropStoryboardPanelsSchema(database: Database.Database): void {
 }
 
 export function dropStoryboardReleaseSchema(database: Database.Database): void {
+  dropSceneTreatmentSchema(database);
   dropContinuousDialogueSchema(database);
   const present = database
     .prepare(
@@ -551,6 +577,7 @@ export function dropStoryboardReleaseSchema(database: Database.Database): void {
 }
 
 export function dropDeliveryScriptReleaseSchema(database: Database.Database): void {
+  dropSceneTreatmentSchema(database);
   dropVisualClassificationSchema(database);
   dropContinuousDialogueSchema(database);
   const present = database
@@ -588,6 +615,7 @@ export function dropDeliveryScriptReleaseSchema(database: Database.Database): vo
 }
 
 export function dropContinuousDialogueSchema(database: Database.Database): void {
+  dropSceneTreatmentSchema(database);
   dropWorkflowCatalogSchema(database);
   dropStoryboardAnimaticOccurrenceTransitionsSchema(database);
   const present = database
@@ -611,6 +639,7 @@ export function dropContinuousDialogueSchema(database: Database.Database): void 
 }
 
 export function dropWorkflowCatalogSchema(database: Database.Database): void {
+  dropSceneTreatmentSchema(database);
   dropStoryAgentSchema(database);
   const present = database
     .prepare(
@@ -634,6 +663,7 @@ export function dropWorkflowCatalogSchema(database: Database.Database): void {
 export function dropStoryboardAnimaticOccurrenceTransitionsSchema(
   database: Database.Database,
 ): void {
+  dropSceneTreatmentSchema(database);
   dropStoryAgentSchema(database);
   const present = database
     .prepare(
@@ -649,6 +679,7 @@ export function dropStoryboardAnimaticOccurrenceTransitionsSchema(
 }
 
 export function dropStructuredScriptSchema(database: Database.Database): void {
+  dropSceneTreatmentSchema(database);
   dropDeliveryScriptReleaseSchema(database);
   const present = database
     .prepare(
@@ -672,6 +703,7 @@ export function dropStructuredScriptSchema(database: Database.Database): void {
 }
 
 export function dropPlotContractSchema(database: Database.Database): void {
+  dropSceneTreatmentSchema(database);
   dropStructuredScriptSchema(database);
   const present = database
     .prepare(
@@ -697,6 +729,7 @@ export function dropPlotContractSchema(database: Database.Database): void {
 }
 
 export function dropEpistemicDisclosureSchema(database: Database.Database): void {
+  dropSceneTreatmentSchema(database);
   dropPlotContractSchema(database);
   const present = database
     .prepare(
@@ -725,6 +758,7 @@ export function dropEpistemicDisclosureSchema(database: Database.Database): void
 }
 
 export function dropTemporalNarrativeGraphSchema(database: Database.Database): void {
+  dropSceneTreatmentSchema(database);
   dropEpistemicDisclosureSchema(database);
   const present = database
     .prepare(
@@ -758,6 +792,7 @@ export function dropTemporalNarrativeGraphSchema(database: Database.Database): v
 }
 
 export function dropNarrativeOntologySchema(database: Database.Database): void {
+  dropSceneTreatmentSchema(database);
   dropTemporalNarrativeGraphSchema(database);
   database.exec(`
     DROP TABLE narrative_ontology_outbox;
@@ -847,6 +882,7 @@ export function restoreLegacyProjectSettingsSchema(
 }
 
 export function dropCreativeClassificationSchema(database: Database.Database): void {
+  dropSceneTreatmentSchema(database);
   dropStoryAgentSchema(database);
   database.exec(`
     DROP TABLE narrative_classification_outbox;

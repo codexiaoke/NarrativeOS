@@ -10,6 +10,7 @@ import {
   plotPlanVersionSchema,
   plotThreadDraftSchema,
   sceneContractDraftSchema,
+  sceneTreatmentDraftSchema,
   storyGraphBaselineSchema,
   type NarrativeAnalyzePlotPlanRequest,
   type NarrativeGetPlotPlanRequest,
@@ -405,6 +406,27 @@ export class SqliteNarrativePlotRepository {
         json(item.referencedStoryEventIds),
       ),
     );
+    const treatmentInsert = this.#database.prepare(
+      `INSERT INTO narrative_scene_treatments (
+        plot_plan_version_id, scene_treatment_id, scene_contract_id, list_order,
+        heading, atmosphere, dramatic_action, participants_json, elements_json, turn, exit_hook
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    plan.sceneTreatments.forEach((item, index) =>
+      treatmentInsert.run(
+        plotPlanVersionId,
+        item.sceneTreatmentId,
+        item.sceneContractId,
+        index,
+        item.heading,
+        item.atmosphere,
+        item.dramaticAction,
+        json(item.participants),
+        json(item.elements),
+        item.turn,
+        item.exitHook,
+      ),
+    );
     const climax = plan.climaxContract;
     this.#database
       .prepare(
@@ -566,6 +588,16 @@ export class SqliteNarrativePlotRepository {
             delta.propositionId,
             delta.fromState,
           );
+        }
+      }
+    }
+    for (const treatment of input.plan.sceneTreatments) {
+      treatment.participants.forEach((participant) => characterIds.add(participant.characterId));
+      for (const element of treatment.elements) {
+        element.referencedStoryEventIds.forEach((id) => eventIds.add(id));
+        if (element.kind === 'dialogue') {
+          characterIds.add(element.speakerCharacterId);
+          element.addresseeCharacterIds.forEach((id) => characterIds.add(id));
         }
       }
     }
@@ -793,6 +825,10 @@ export class SqliteNarrativePlotRepository {
     const arcs = this.#readArcs(plotPlanVersionId).map((item) => ({ ...item, ...metadata }));
     const scenes = this.#readScenes(plotPlanVersionId).map((item) => ({ ...item, ...metadata }));
     const beats = this.#readBeats(plotPlanVersionId).map((item) => ({ ...item, ...metadata }));
+    const treatments = this.#readTreatments(plotPlanVersionId).map((item) => ({
+      ...item,
+      ...metadata,
+    }));
     const climax = { ...this.#readClimax(plotPlanVersionId), ...metadata };
     return plotPlanVersionSchema.parse({
       arcContracts: arcs,
@@ -814,6 +850,7 @@ export class SqliteNarrativePlotRepository {
       reason: row.reason,
       reviewStatus: row.reviewStatus,
       sceneContracts: scenes,
+      sceneTreatments: treatments,
       storyBaseline,
       themeStatement: row.themeStatement,
       version: row.version,
@@ -938,6 +975,22 @@ export class SqliteNarrativePlotRepository {
         referencedStoryEventIds: parseJson(row.referenced_story_event_ids_json),
         sceneContractId: row.scene_contract_id,
         stateDeltaRequirements: parseJson(row.state_delta_requirements_json),
+      }),
+    );
+  }
+
+  #readTreatments(versionId: string): PlotPlanDraft['sceneTreatments'] {
+    return this.#rows('narrative_scene_treatments', versionId).map((row) =>
+      sceneTreatmentDraftSchema.parse({
+        atmosphere: row.atmosphere,
+        dramaticAction: row.dramatic_action,
+        elements: parseJson(row.elements_json),
+        exitHook: row.exit_hook,
+        heading: row.heading,
+        participants: parseJson(row.participants_json),
+        sceneContractId: row.scene_contract_id,
+        sceneTreatmentId: row.scene_treatment_id,
+        turn: row.turn,
       }),
     );
   }

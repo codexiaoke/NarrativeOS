@@ -209,6 +209,17 @@ describe('Narrative Plot Plan persistence', () => {
           )
           .get(),
       ).toEqual({ audits: 1, commands: 1, outbox: 1 });
+      expect(
+        database
+          .prepare(
+            `SELECT heading, elements_json AS elementsJson
+            FROM narrative_scene_treatments WHERE plot_plan_version_id = ?`,
+          )
+          .get(publishedV1.result.plotPlanVersionId),
+      ).toMatchObject({
+        elementsJson: expect.stringContaining('沈砚把信纸贴近台灯'),
+        heading: '内景 · 旧档案室 · 雨夜',
+      });
     } finally {
       database.close();
     }
@@ -219,7 +230,16 @@ describe('Narrative Plot Plan persistence', () => {
     expect(current).toMatchObject({
       ok: true,
       result: {
-        currentVersion: { plotPlanVersionId: publishedV1.result.plotPlanVersionId, version: 1 },
+        currentVersion: {
+          plotPlanVersionId: publishedV1.result.plotPlanVersionId,
+          sceneTreatments: [
+            {
+              sceneTreatmentId: planIds.treatment,
+              elements: [{ sceneTreatmentElementId: planIds.treatmentElement }],
+            },
+          ],
+          version: 1,
+        },
         state: 'ready',
       },
     });
@@ -399,6 +419,8 @@ interface PlanIds {
   readonly climax: string;
   readonly obligation: string;
   readonly scene: string;
+  readonly treatment: string;
+  readonly treatmentElement: string;
   readonly thread: string;
 }
 
@@ -409,6 +431,8 @@ function createPlanIds(): PlanIds {
     climax: randomUUID(),
     obligation: randomUUID(),
     scene: randomUUID(),
+    treatment: randomUUID(),
+    treatmentElement: randomUUID(),
     thread: randomUUID(),
   };
 }
@@ -553,6 +577,34 @@ function makePlan(
         title: '检查旧信件',
         turn: '寄信时间被证伪。',
         worldRange: { endOrdinal: 20, startOrdinal: 10 },
+      },
+    ],
+    sceneTreatments: [
+      {
+        atmosphere: '潮湿的旧档案室里，雨声压住走廊脚步。',
+        dramaticAction: '沈砚独自核验信件，并从纸张来源发现调查方向被人刻意引偏。',
+        elements: [
+          {
+            kind: 'action',
+            referencedStoryEventIds: [],
+            sceneTreatmentElementId: ids.treatmentElement,
+            text: '沈砚把信纸贴近台灯，盐粒沿着旧折痕落到桌面。',
+          },
+        ],
+        exitHook: '门外脚步停下，档案室的门把手缓慢转动。',
+        heading: '内景 · 旧档案室 · 雨夜',
+        participants: [
+          {
+            characterId,
+            exitChange: '从怀疑信件转为警觉有人正在监视调查。',
+            hiddenGoal: '证明自己的旧判断没有害死同伴。',
+            tactic: '用纸张和盐蚀痕迹交叉验证寄信时间。',
+            visibleGoal: '确认旧信件的真实寄出时间。',
+          },
+        ],
+        sceneContractId: ids.scene,
+        sceneTreatmentId: ids.treatment,
+        turn: '信件并非在标注日期寄出，证据链被人为改写。',
       },
     ],
     themeStatement: '公开真相意味着主动承担代价。',

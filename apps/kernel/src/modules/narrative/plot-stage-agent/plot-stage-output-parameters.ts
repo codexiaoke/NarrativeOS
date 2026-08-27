@@ -16,11 +16,16 @@ const PLOT_ARRAY_LIMITS: Readonly<Record<string, number>> = {
   sceneContracts: 1,
 };
 const SCENE_ARRAY_LIMITS: Readonly<Record<string, number>> = {
+  addresseeCharacterIds: 16,
   beatContractUpserts: 2,
   decisionProposals: 3,
+  elements: 16,
   openQuestions: 3,
   options: 3,
+  participants: 16,
+  referencedStoryEventIds: 16,
   sceneContractUpserts: 1,
+  sceneTreatmentUpserts: 1,
 };
 
 export function createPlotStageOutputParameters(
@@ -31,13 +36,75 @@ export function createPlotStageOutputParameters(
       ? plotStructureStageProposalSchema
       : scenePlanningStageProposalSchema,
   ) as Readonly<Record<string, unknown>>;
-  return constrainPlotSchema(
+  const constrained = constrainPlotSchema(
     schema,
     undefined,
     stageId === 'plot_structure'
       ? { arrayLimits: PLOT_ARRAY_LIMITS, defaultArrayMaximum: 8, stringMaximum: 300 }
-      : { arrayLimits: SCENE_ARRAY_LIMITS, defaultArrayMaximum: 4, stringMaximum: 160 },
-  ) as Readonly<Record<string, unknown>>;
+      : { arrayLimits: SCENE_ARRAY_LIMITS, defaultArrayMaximum: 4, stringMaximum: 500 },
+  ) as Record<string, unknown>;
+  return stageId === 'scene_planning'
+    ? simplifyScenePlanningTransportSchema(constrained)
+    : constrained;
+}
+
+function simplifyScenePlanningTransportSchema(
+  schema: Record<string, unknown>,
+): Readonly<Record<string, unknown>> {
+  const changeSet = mutableProperty(schema, 'changeSet');
+  const treatmentArray = mutableProperty(changeSet, 'sceneTreatmentUpserts');
+  const treatment = mutableObject(treatmentArray.items, 'SceneTreatment array items');
+  const participantArray = mutableProperty(treatment, 'participants');
+  const participant = mutableObject(participantArray.items, 'SceneTreatment participant items');
+  const elementArray = mutableProperty(treatment, 'elements');
+  const elementUnion = mutableObject(elementArray.items, 'SceneTreatment element items');
+  const variants = elementUnion.oneOf;
+  if (!Array.isArray(variants) || variants.length !== 2) {
+    throw new Error('SceneTreatment element JSON Schema variants are missing.');
+  }
+  const action = mutableObject(variants[0], 'SceneTreatment action schema');
+  const dialogue = mutableObject(variants[1], 'SceneTreatment dialogue schema');
+  const actionProperties = mutableObject(action.properties, 'SceneTreatment action properties');
+  const dialogueProperties = mutableObject(
+    dialogue.properties,
+    'SceneTreatment dialogue properties',
+  );
+
+  changeSet.additionalProperties = true;
+  changeSet.required = ['sceneTreatmentUpserts'];
+  treatment.additionalProperties = true;
+  treatment.properties = {
+    ...mutableObject(treatment.properties, 'SceneTreatment properties'),
+    sceneTreatmentId: { maxLength: 80, minLength: 1, type: 'string' },
+  };
+  treatment.required = (Array.isArray(treatment.required) ? treatment.required : []).filter(
+    (name) => !['elements', 'exitHook', 'participants'].includes(String(name)),
+  );
+  participant.additionalProperties = true;
+  elementArray.items = {
+    additionalProperties: true,
+    properties: {
+      ...actionProperties,
+      ...dialogueProperties,
+      kind: { enum: ['action', 'dialogue'], type: 'string' },
+      sceneTreatmentElementId: { maxLength: 80, minLength: 1, type: 'string' },
+    },
+    required: ['kind', 'sceneTreatmentElementId', 'text'],
+    type: 'object',
+  };
+  return schema;
+}
+
+function mutableProperty(schema: Record<string, unknown>, name: string): Record<string, unknown> {
+  const properties = mutableObject(schema.properties, 'JSON Schema properties');
+  return mutableObject(properties[name], `JSON Schema property ${name}`);
+}
+
+function mutableObject(value: unknown, label: string): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error(`${label} must be an object.`);
+  }
+  return value as Record<string, unknown>;
 }
 
 function constrainPlotSchema(

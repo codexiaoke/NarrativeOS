@@ -164,7 +164,7 @@ export class SqlitePlotStageAgentRepository {
           ? null
           : {
               candidateId: candidate.candidateId,
-              content: JSON.parse(candidate.contentJson) as unknown,
+              content: parseStoredProposal(candidate.contentJson),
               createdAt: candidate.createdAt,
               runId: candidate.runId,
               stageId: candidate.stageId,
@@ -202,7 +202,7 @@ export class SqlitePlotStageAgentRepository {
     return rows.map((row) => ({
       candidate: storyPlotStageAgentCandidateSchema.parse({
         candidateId: row.candidateId,
-        content: JSON.parse(row.contentJson) as unknown,
+        content: parseStoredProposal(row.contentJson),
         createdAt: row.createdAt,
         runId: row.runId,
         stageId: row.stageId,
@@ -417,7 +417,7 @@ export class SqlitePlotStageAgentRepository {
     if (row === undefined) throw new NarrativeError('NOT_FOUND', 'Plot Stage candidate not found.');
     return {
       ...row,
-      content: storyPlotStageProposalSchema.parse(JSON.parse(row.contentJson) as unknown),
+      content: parseStoredProposal(row.contentJson),
     };
   }
 
@@ -460,6 +460,13 @@ export class SqlitePlotStageAgentRepository {
     return this.database.transaction(() => {
       if (this.#replayReview(input.idempotencyKey, input.candidate.candidateId, 'adopt'))
         return this.#adoption(input.candidate.candidateId);
+      const existing = this.database
+        .prepare(
+          `SELECT 1 FROM narrative_plot_stage_agent_adoptions
+          WHERE project_id = ? AND candidate_id = ? AND status = 'running'`,
+        )
+        .get(this.projectId, input.candidate.candidateId);
+      if (existing !== undefined) return this.#adoption(input.candidate.candidateId);
       if (input.candidate.status !== 'pending')
         throw new NarrativeError('CONFLICT', 'Candidate is not pending.');
       this.database
@@ -592,4 +599,22 @@ export class SqlitePlotStageAgentRepository {
       )
       .run(eventId, this.projectId, stageId, eventType, at, json);
   }
+}
+
+function parseStoredProposal(contentJson: string) {
+  const parsed = JSON.parse(contentJson) as unknown;
+  if (
+    typeof parsed === 'object' &&
+    parsed !== null &&
+    'stageId' in parsed &&
+    parsed.stageId === 'scene_planning' &&
+    'changeSet' in parsed &&
+    typeof parsed.changeSet === 'object' &&
+    parsed.changeSet !== null
+  ) {
+    const changeSet = parsed.changeSet as Record<string, unknown>;
+    changeSet.removedSceneTreatmentIds ??= [];
+    changeSet.sceneTreatmentUpserts ??= [];
+  }
+  return storyPlotStageProposalSchema.parse(parsed);
 }

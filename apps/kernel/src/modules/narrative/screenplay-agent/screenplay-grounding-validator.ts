@@ -81,6 +81,48 @@ export function validateGroundedScreenplayProposal(
   for (const action of proposal.script.actionBlocks) {
     assertKnownEvents(action.referencedStoryEventIds, eventIds);
   }
+  validatePreservedSceneTreatmentDialogue(proposal, plot);
+}
+
+export function validatePreservedSceneTreatmentDialogue(
+  proposal: ScreenplayAgentProposal,
+  plot: Pick<PlotPlanVersion, 'sceneTreatments'>,
+): void {
+  const sceneContractByScriptScene = new Map(
+    proposal.script.scenes.map((scene) => [scene.scriptSceneId, scene.sceneContractId]),
+  );
+  const sceneContractByScriptBeat = new Map(
+    proposal.script.scriptBeats.map((beat) => [
+      beat.scriptBeatId,
+      sceneContractByScriptScene.get(beat.scriptSceneId),
+    ]),
+  );
+  const dialogueByScene = new Map<
+    string,
+    ScreenplayAgentProposal['script']['dialogueLines'][number][]
+  >();
+  for (const line of proposal.script.dialogueLines) {
+    const sceneContractId = sceneContractByScriptBeat.get(line.scriptBeatId);
+    if (sceneContractId === undefined) continue;
+    dialogueByScene.set(sceneContractId, [...(dialogueByScene.get(sceneContractId) ?? []), line]);
+  }
+  const coveredSceneIds = new Set(proposal.coverage.sceneContractIds);
+  for (const treatment of plot.sceneTreatments) {
+    if (!coveredSceneIds.has(treatment.sceneContractId)) continue;
+    const sceneDialogue = dialogueByScene.get(treatment.sceneContractId) ?? [];
+    for (const element of treatment.elements) {
+      if (
+        element.kind === 'dialogue' &&
+        element.preservation === 'preserve_exact' &&
+        !sceneDialogue.some(
+          (line) =>
+            line.speakerCharacterId === element.speakerCharacterId && line.text === element.text,
+        )
+      ) {
+        invalid('Screenplay must preserve the exact locked Scene Treatment dialogue.');
+      }
+    }
+  }
 }
 
 function assertKnownEvents(ids: readonly string[], known: ReadonlySet<string>): void {

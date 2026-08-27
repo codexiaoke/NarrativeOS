@@ -2209,6 +2209,7 @@ function createSmokePlotPlan(
         worldRange: { endOrdinal: 20, startOrdinal: 0 },
       },
     ],
+    sceneTreatments: [],
     themeStatement: 'Truth requires a costly choice.',
   };
 }

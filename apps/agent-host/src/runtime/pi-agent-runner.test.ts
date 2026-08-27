@@ -346,7 +346,10 @@ describe('PiAgentRunner', () => {
         systemPrompt: 'Submit a structured candidate.',
         userPrompt: 'Create the candidate.',
       }),
-    ).rejects.toMatchObject({ code: 'TOOL_ARGUMENTS_REJECTED' });
+    ).rejects.toMatchObject({
+      code: 'TOOL_ARGUMENTS_REJECTED',
+      diagnostic: expect.stringContaining('title'),
+    });
     expect(requestCount).toBe(2);
   });
 });
