@@ -28,6 +28,8 @@ Protocol v37 在 PlotPlanVersion 内增加版本化 EpisodeContract。项目交�
 
 迁移 `0037_project_plot_stage_conversation` 为 Plot/Scene Agent 新增按 Project、Stage 与 Run 绑定的有界 Message。旧 Run/Candidate 原样保留，不伪造迁移前未保存的原始用户指令；右侧只显示连续对话，候选评审、剧情决策、Diff 和版本历史在中间画布完成。
 
+研究阶段的递增迁移 `0043_project_legacy_plot_stage_candidate_cleanup` 与 `0044_project_legacy_scene_planning_candidate_cleanup` 清理无法通过当前 Plot/Scene Proposal Contract 的旧 Agent 临时候选：前者删除缺少 EpisodeContract 集合的旧 Plot Structure 历史，后者删除仍未声明 Scene 所属 EpisodeContract 的旧 Scene Planning 历史，并同步删除关联 Run、Message、Review、Adoption、Audit 与 Outbox 过程记录。已经正式采用形成的 Story Graph、PlotPlanVersion、EpisodeContract、SceneTreatment、StructuredScript 与 Release 不受影响；迁移不从旧自由内容猜测或补造分集归属。
+
 迁移 `0038_project_screenplay_agent` 新增剧本 Agent 的 Run、锁定 Context、Prompt、Candidate、Message、Adoption Saga、Audit 与 Outbox。每次运行必须绑定当前 ScriptHandoffVersion、StoryBaseline、PlotPlan、Ontology Release 和采用态 Story Graph；模型只按顺序提交嵌套的 Scene/Beat/Element 和锁定引用，Kernel 受控创建内部 UUID、连续 order 与兼容字段，再编译为严格 `StructuredScriptDraft` 候选。人物、事件、场景与 Beat 引用随后在 Kernel 内重新校验。生成成功不修改正式剧本，只有用户显式采用才复用 `narrative.saveStructuredScriptVersion` 创建新的不可变版本；任何锁定输入或当前正式剧本变化都会使旧候选过期。
 
 ## 1. 当前职责
@@ -291,7 +293,7 @@ Script Release 发布要求明确 Delivery Brief 为当前且 `released`、项�
 - `0031` 项目升级 Creative Brief Research Schema 前创建 `before-0032_project_creative_brief_research` 外部一致性备份；旧 Candidate 首次读取只会从其明确调研问题建立任务，不伪造来源或决策答案；
 - `0034` 项目升级 Character/World Dossier Schema 前创建 `before-0035_project_character_world_dossiers` 外部一致性备份；旧 StoryEntityVersion 档案保持 `null`，不从描述或旧 Candidate 推断文字形象，也不伪造 ChangeSet 回执；
 - `0037` 项目升级 Screenplay Agent Schema 前创建 `before-0038_project_screenplay_agent` 外部一致性备份；既有 ScriptHandoff、Story Graph、PlotPlan 与 StructuredScript 保持不变，不伪造 Run、消息、Candidate 或 Adoption；
-- `0039`/`0040`/`0041` 依次增加 SceneTreatment、EpisodeContract 和分集剧本耐久批次；不修改旧 migration，旧 PlotPlan 确定性归入第 1 季第 1 集，旧剧本 Run 绑定该集，批次与重试记录保持为空；
+- `0039`/`0040`/`0041` 依次增加 SceneTreatment、EpisodeContract 和分集剧本耐久批次；不修改旧 migration，旧 PlotPlan 确定性归入第 1 季第 1 集，旧剧本 Run 绑定该集，批次与重试记录保持为空；`0043`/`0044` 只清理无法通过当前 Contract 的研究期 Plot/Scene Agent 临时历史，正式叙事资产保持不变；
 - 备份清单包含数据库、项目 Manifest 和已有 Artifact 对象清单；
 - 新旧项目都会获得空 Narrative 表，但不会隐式初始化 Narrative；
 - Kernel 重启后通过 Project DB 恢复 Overview，React 状态、检索索引和 Artifact 队列都不是真源。

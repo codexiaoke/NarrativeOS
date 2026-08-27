@@ -68,6 +68,10 @@ describe('plot and scene planning stage agents', () => {
     try {
       database.exec(`
         DELETE FROM schema_migrations
+          WHERE migration_id = '0044_project_legacy_scene_planning_candidate_cleanup';
+        DELETE FROM schema_migrations
+          WHERE migration_id = '0043_project_legacy_plot_stage_candidate_cleanup';
+        DELETE FROM schema_migrations
           WHERE migration_id = '0042_project_episodic_screenplay_binding_repair';
         DROP TABLE narrative_screenplay_generation_retry_commands;
         DROP TABLE narrative_screenplay_generation_attempts;

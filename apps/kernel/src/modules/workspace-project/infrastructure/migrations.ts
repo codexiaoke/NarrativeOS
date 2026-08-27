@@ -41,6 +41,8 @@ import { SCENE_TREATMENT_MIGRATION_SQL } from './scene-treatment-migration';
 import { EPISODE_CONTRACT_MIGRATION_SQL } from './episode-contract-migration';
 import { EPISODIC_SCREENPLAY_MIGRATION_SQL } from './episodic-screenplay-migration';
 import { EPISODIC_SCREENPLAY_BINDING_REPAIR_MIGRATION_SQL } from './episodic-screenplay-binding-repair-migration';
+import { LEGACY_PLOT_STAGE_CANDIDATE_CLEANUP_MIGRATION_SQL } from './legacy-plot-stage-candidate-cleanup-migration';
+import { LEGACY_SCENE_PLANNING_CANDIDATE_CLEANUP_MIGRATION_SQL } from './legacy-scene-planning-candidate-cleanup-migration';
 
 interface SqlMigration {
   readonly id: string;
@@ -1331,6 +1333,14 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0042_project_episodic_screenplay_binding_repair',
     sql: EPISODIC_SCREENPLAY_BINDING_REPAIR_MIGRATION_SQL,
   },
+  {
+    id: '0043_project_legacy_plot_stage_candidate_cleanup',
+    sql: LEGACY_PLOT_STAGE_CANDIDATE_CLEANUP_MIGRATION_SQL,
+  },
+  {
+    id: '0044_project_legacy_scene_planning_candidate_cleanup',
+    sql: LEGACY_SCENE_PLANNING_CANDIDATE_CLEANUP_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -1386,6 +1396,10 @@ export const PROJECT_EPISODE_CONTRACTS_MIGRATION_ID = '0040_project_episode_cont
 export const PROJECT_EPISODIC_SCREENPLAY_MIGRATION_ID = '0041_project_episodic_screenplay';
 export const PROJECT_EPISODIC_SCREENPLAY_BINDING_REPAIR_MIGRATION_ID =
   '0042_project_episodic_screenplay_binding_repair';
+export const PROJECT_LEGACY_PLOT_STAGE_CANDIDATE_CLEANUP_MIGRATION_ID =
+  '0043_project_legacy_plot_stage_candidate_cleanup';
+export const PROJECT_LEGACY_SCENE_PLANNING_CANDIDATE_CLEANUP_MIGRATION_ID =
+  '0044_project_legacy_scene_planning_candidate_cleanup';
 
 export function findFirstPendingProjectMigrationId(
   database: Database.Database,

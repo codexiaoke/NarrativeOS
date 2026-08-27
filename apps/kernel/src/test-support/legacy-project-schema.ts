@@ -3,6 +3,16 @@ import type Database from 'better-sqlite3';
 function dropSceneTreatmentSchema(database: Database.Database): void {
   database
     .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0044_project_legacy_scene_planning_candidate_cleanup'",
+    )
+    .run();
+  database
+    .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0043_project_legacy_plot_stage_candidate_cleanup'",
+    )
+    .run();
+  database
+    .prepare(
       "DELETE FROM schema_migrations WHERE migration_id = '0042_project_episodic_screenplay_binding_repair'",
     )
     .run();
