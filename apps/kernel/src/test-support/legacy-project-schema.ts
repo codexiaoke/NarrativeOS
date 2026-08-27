@@ -1,6 +1,11 @@
 import type Database from 'better-sqlite3';
 
 function dropSceneTreatmentSchema(database: Database.Database): void {
+  database
+    .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0042_project_episodic_screenplay_binding_repair'",
+    )
+    .run();
   const episodicScreenplayPresent = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_screenplay_agent_run_episodes'",
