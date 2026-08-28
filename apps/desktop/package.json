@@ -14,7 +14,10 @@
   "dependencies": {
     "@narrativeos/contracts": "workspace:*",
     "@narrativeos/diagnostics": "workspace:*",
+    "@narrativeos/dsh-webui": "workspace:*",
     "@narrativeos/kernel-client": "workspace:*",
+    "@narrativeos/runtime-contracts": "workspace:*",
+    "@narrativeos/runtime-dsh": "workspace:*",
     "@narrativeos/ui": "workspace:*",
     "react": "19.2.8",
     "react-dom": "19.2.8"

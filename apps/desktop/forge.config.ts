@@ -11,6 +11,7 @@ const config: ForgeConfig = {
     appBundleId: 'com.narrativeos.desktop',
     appCategoryType: 'public.app-category.productivity',
     asar: true,
+    extraResource: ['../../resources/dsh'],
     executableName: 'NarrativeOS',
     name: 'NarrativeOS',
     ...(process.env.NARRATIVEOS_ELECTRON_ZIP_DIR === undefined

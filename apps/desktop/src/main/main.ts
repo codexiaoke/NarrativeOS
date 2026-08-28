@@ -1,4 +1,5 @@
 import { app, BrowserWindow } from 'electron';
+import { existsSync } from 'node:fs';
 import { stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -59,6 +60,8 @@ import {
   createProjectListRequest,
   createProjectOpenRequest,
   createSystemHealthRequest,
+  DEEPSEEK_API_BASE_URL,
+  DEEPSEEK_CREDENTIAL_REF,
   projectCreateResponseSchema,
   projectListResponseSchema,
   projectOpenResponseSchema,
@@ -125,6 +128,7 @@ import {
 } from '@narrativeos/contracts';
 import { createInternalArtifactImportRequest } from '@narrativeos/contracts/internal';
 import { createConsoleLogger } from '@narrativeos/diagnostics';
+import { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
 import { randomUUID } from 'node:crypto';
 
 import { registerDesktopIpc } from './ipc';
@@ -132,13 +136,16 @@ import { AiProviderService } from './ai-provider-service';
 import { startAgentHost, type AgentHostRuntime } from './agent-host-runtime';
 import { FileCredentialBroker } from './credential-broker';
 import { createElectronSecretEncryption } from './electron-secret-encryption';
+import { registerDshIpc } from './dsh-ipc';
 import { startKernel, type KernelRuntime } from './kernel-runtime';
 import { installSecurityPolicies } from './security';
 
 const logger = createConsoleLogger('desktop-main');
 let disposeIpc: (() => void) | undefined;
+let disposeDshIpc: (() => void) | undefined;
 let kernelRuntime: KernelRuntime | undefined;
 let agentHostRuntime: AgentHostRuntime | undefined;
+let dshRuntime: DshRuntimeAdapter | undefined;
 
 app.setPath('userData', resolveUserDataRoot());
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
@@ -158,6 +165,16 @@ if (!hasSingleInstanceLock) {
       agentHostRuntime = startAgentHost(logger, credentialBroker);
       kernelRuntime = startKernel(logger, resolveWorkspaceRoot(), agentHostRuntime);
       disposeIpc = registerDesktopIpc(kernelRuntime.client, logger, aiProviderService);
+      dshRuntime = new DshRuntimeAdapter({
+        credentialRef: DEEPSEEK_CREDENTIAL_REF,
+        credentialResolver: credentialBroker,
+        dataRoot: path.join(app.getPath('userData'), 'dsh', 'sessions'),
+        deepSeekBaseUrl: DEEPSEEK_API_BASE_URL,
+        resourceRoot: resolveDshResourceRoot(),
+        sourceRoot: resolveDshSourceRoot(),
+        workspaceRoot: resolveWorkspaceRoot(),
+      });
+      disposeDshIpc = registerDshIpc(dshRuntime);
 
       if (process.env.NARRATIVEOS_SMOKE_TEST === '1') {
         await runSmokeTest(kernelRuntime);
@@ -2236,6 +2253,34 @@ function resolveWorkspaceRoot(): string {
   return path.join(app.getPath('userData'), 'workspace');
 }
 
+function resolveDshResourceRoot(): string {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'dsh')
+    : path.join(resolveProjectRoot(), 'resources', 'dsh');
+}
+
+function resolveDshSourceRoot(): string {
+  const explicit = process.env.NARRATIVEOS_DSH_SOURCE_ROOT;
+  if (explicit !== undefined && path.isAbsolute(explicit)) return explicit;
+  const projectRoot = resolveProjectRoot();
+  const owned = path.join(projectRoot, 'third_party', 'deepseek-harness');
+  if (existsSync(path.join(owned, 'package.json'))) return owned;
+  const sibling = path.join(
+    path.dirname(projectRoot),
+    'opc-desktop',
+    'third_party',
+    'deepseek-harness',
+  );
+  return sibling;
+}
+
+function resolveProjectRoot(): string {
+  const bundledMainRoot = path.resolve(__dirname, '../../../..');
+  if (existsSync(path.join(bundledMainRoot, 'package.json'))) return bundledMainRoot;
+  const workspaceRoot = path.resolve(process.cwd(), '../..');
+  return existsSync(path.join(workspaceRoot, 'package.json')) ? workspaceRoot : process.cwd();
+}
+
 function resolveUserDataRoot(): string {
   if (process.env.NARRATIVEOS_SMOKE_TEST === '1') {
     return path.join(readSmokeWorkspaceRoot(), '.electron');
@@ -2255,6 +2300,10 @@ function readSmokeWorkspaceRoot(): string {
 }
 
 function shutdown(): void {
+  disposeDshIpc?.();
+  disposeDshIpc = undefined;
+  void dshRuntime?.close();
+  dshRuntime = undefined;
   disposeIpc?.();
   disposeIpc = undefined;
   kernelRuntime?.stop();

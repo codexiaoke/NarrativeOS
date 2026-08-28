@@ -71,9 +71,18 @@ importers:
       '@narrativeos/diagnostics':
         specifier: workspace:*
         version: link:../../packages/diagnostics
+      '@narrativeos/dsh-webui':
+        specifier: workspace:*
+        version: link:../../packages/dsh-webui
       '@narrativeos/kernel-client':
         specifier: workspace:*
         version: link:../../packages/kernel-client
+      '@narrativeos/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@narrativeos/runtime-dsh':
+        specifier: workspace:*
+        version: link:../../packages/runtime-dsh
       '@narrativeos/ui':
         specifier: workspace:*
         version: link:../../packages/ui

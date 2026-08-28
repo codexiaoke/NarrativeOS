@@ -1,0 +1,56 @@
+import { BrowserWindow, ipcMain } from 'electron';
+
+import type { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
+import {
+  DSH_RUNTIME_CANCEL_CHANNEL,
+  DSH_RUNTIME_EVENT_CHANNEL,
+  DSH_RUNTIME_EXECUTE_COMMAND_CHANNEL,
+  DSH_RUNTIME_LIST_COMMANDS_CHANNEL,
+  DSH_RUNTIME_SEND_MESSAGE_CHANNEL,
+  DSH_RUNTIME_START_SESSION_CHANNEL,
+  DSH_RUNTIME_STATUS_CHANNEL,
+  runtimeExecuteCommandInputSchema,
+  runtimeSendMessageInputSchema,
+  runtimeSessionInputSchema,
+  runtimeStartSessionInputSchema,
+} from '@narrativeos/runtime-contracts';
+
+/** Registers the narrow Renderer-to-DSH bridge; no generic IPC or child-process access is exposed. */
+export function registerDshIpc(runtime: DshRuntimeAdapter): () => void {
+  ipcMain.handle(DSH_RUNTIME_STATUS_CHANNEL, async () => runtime.status());
+  ipcMain.handle(DSH_RUNTIME_START_SESSION_CHANNEL, (_event, input: unknown) => {
+    const parsed = runtimeStartSessionInputSchema.parse(input);
+    return { sessionId: runtime.startSession(parsed.sessionId) };
+  });
+  ipcMain.handle(DSH_RUNTIME_SEND_MESSAGE_CHANNEL, async (_event, input: unknown) => {
+    const parsed = runtimeSendMessageInputSchema.parse(input);
+    return runtime.sendMessage(parsed.sessionId, parsed.text);
+  });
+  ipcMain.handle(DSH_RUNTIME_CANCEL_CHANNEL, async (_event, input: unknown) => {
+    const parsed = runtimeSessionInputSchema.parse(input);
+    await runtime.cancel(parsed.sessionId);
+  });
+  ipcMain.handle(DSH_RUNTIME_LIST_COMMANDS_CHANNEL, async (_event, input: unknown) => {
+    const parsed = runtimeSessionInputSchema.parse(input);
+    return runtime.listCommands(parsed.sessionId);
+  });
+  ipcMain.handle(DSH_RUNTIME_EXECUTE_COMMAND_CHANNEL, async (_event, input: unknown) => {
+    const parsed = runtimeExecuteCommandInputSchema.parse(input);
+    await runtime.executeCommand(parsed.sessionId, parsed.line);
+  });
+  const removeRuntimeListener = runtime.onEvent((event) => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) window.webContents.send(DSH_RUNTIME_EVENT_CHANNEL, event);
+    }
+  });
+
+  return () => {
+    removeRuntimeListener();
+    ipcMain.removeHandler(DSH_RUNTIME_STATUS_CHANNEL);
+    ipcMain.removeHandler(DSH_RUNTIME_START_SESSION_CHANNEL);
+    ipcMain.removeHandler(DSH_RUNTIME_SEND_MESSAGE_CHANNEL);
+    ipcMain.removeHandler(DSH_RUNTIME_CANCEL_CHANNEL);
+    ipcMain.removeHandler(DSH_RUNTIME_LIST_COMMANDS_CHANNEL);
+    ipcMain.removeHandler(DSH_RUNTIME_EXECUTE_COMMAND_CHANNEL);
+  };
+}

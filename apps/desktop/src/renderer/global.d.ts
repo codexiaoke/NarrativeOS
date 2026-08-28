@@ -158,6 +158,7 @@ import type {
   ProjectGetDirectingKnowledgeBindingRequest,
   ProjectRollbackDirectingKnowledgeRequest,
 } from '@narrativeos/contracts';
+import type { DshRuntimeBridge } from '@narrativeos/runtime-contracts';
 
 declare global {
   interface Window {
@@ -196,6 +197,7 @@ declare global {
       readonly creativeClassification: {
         getSnapshot(projectId: string): Promise<CreativeClassificationSnapshot>;
       };
+      readonly dsh: DshRuntimeBridge;
       readonly directingKnowledge: {
         bind(
           input: ProjectBindDirectingKnowledgeRequest['payload'],

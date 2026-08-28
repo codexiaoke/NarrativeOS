@@ -57,17 +57,29 @@ import {
   type VisualClassificationVersion,
 } from '@narrativeos/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  DSH_RUNTIME_EVENT_CHANNEL,
+  DSH_RUNTIME_SEND_MESSAGE_CHANNEL,
+  DSH_RUNTIME_START_SESSION_CHANNEL,
+  DSH_RUNTIME_STATUS_CHANNEL,
+} from '@narrativeos/runtime-contracts';
 
 import type { NarrativeOSBridge } from './preload';
 
 const electron = vi.hoisted(() => ({
   exposeInMainWorld: vi.fn(),
   invoke: vi.fn(),
+  on: vi.fn(),
+  removeListener: vi.fn(),
 }));
 
 vi.mock('electron', () => ({
   contextBridge: { exposeInMainWorld: electron.exposeInMainWorld },
-  ipcRenderer: { invoke: electron.invoke },
+  ipcRenderer: {
+    invoke: electron.invoke,
+    on: electron.on,
+    removeListener: electron.removeListener,
+  },
 }));
 
 const requestId = '870dc547-1cd8-42ae-87d2-08a6ed3c4257';
@@ -433,6 +445,8 @@ beforeEach(async () => {
   vi.resetModules();
   electron.exposeInMainWorld.mockReset();
   electron.invoke.mockReset();
+  electron.on.mockReset();
+  electron.removeListener.mockReset();
   await import('./preload');
   const exposed = electron.exposeInMainWorld.mock.calls[0]?.[1] as NarrativeOSBridge | undefined;
 
@@ -585,6 +599,48 @@ describe('NarrativeOS preload project bridge', () => {
       'testDeepSeekConnection',
     ]);
     expect(JSON.stringify(bridge.aiProviders)).not.toContain(secret);
+  });
+
+  it('exposes a validated local DSH bridge and filters malformed push events', async () => {
+    const sessionId = 'story-test-1';
+    const runId = '870dc547-1cd8-42ae-87d2-08a6ed3c4257';
+    electron.invoke.mockImplementation(async (channel: string) => {
+      if (channel === DSH_RUNTIME_STATUS_CHANNEL) {
+        return {
+          availability: 'ready',
+          descriptor: {
+            displayName: 'DeepSeek Harness',
+            id: 'dsh',
+            transport: 'headless-json-rpc',
+          },
+          detail: '本地 DSH Runtime 已就绪。',
+        };
+      }
+      if (channel === DSH_RUNTIME_START_SESSION_CHANNEL) return { sessionId };
+      if (channel === DSH_RUNTIME_SEND_MESSAGE_CHANNEL) {
+        return { messageId: 'message-1', runId };
+      }
+      throw new Error('Unexpected channel');
+    });
+
+    await expect(bridge.dsh.status()).resolves.toMatchObject({ availability: 'ready' });
+    await expect(bridge.dsh.startSession({ sessionId })).resolves.toEqual({ sessionId });
+    await expect(
+      bridge.dsh.sendMessage({ sessionId, text: '写一个雨夜重逢场景' }),
+    ).resolves.toEqual({
+      messageId: 'message-1',
+      runId,
+    });
+
+    const listener = vi.fn();
+    const remove = bridge.dsh.onEvent(listener);
+    const handler = electron.on.mock.calls[0]?.[1] as
+      ((event: unknown, payload: unknown) => void) | undefined;
+    handler?.({}, { type: 'message.delta' });
+    handler?.({}, { runId, sessionId, text: '开场', type: 'message.delta' });
+    expect(listener).toHaveBeenCalledTimes(1);
+    remove();
+    expect(electron.removeListener).toHaveBeenCalledWith(DSH_RUNTIME_EVENT_CHANNEL, handler);
   });
 
   it('exposes a named, strictly validated directing-knowledge binding capability', async () => {

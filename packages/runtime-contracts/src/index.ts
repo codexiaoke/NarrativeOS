@@ -14,11 +14,36 @@ export interface RuntimeStatus {
   readonly detail: string;
 }
 
+export const runtimeStatusSchema = z
+  .object({
+    availability: z.enum(['ready', 'needs-build', 'unavailable']),
+    descriptor: z
+      .object({
+        displayName: z.literal('DeepSeek Harness'),
+        id: z.literal('dsh'),
+        transport: z.literal('headless-json-rpc'),
+      })
+      .strict(),
+    detail: z.string().min(1).max(500),
+  })
+  .strict();
+
 export interface RuntimeCommandDescriptor {
   readonly name: string;
   readonly description: string;
-  readonly input?: { readonly hint: string; readonly images?: boolean };
+  readonly input?: { readonly hint: string; readonly images?: boolean | undefined } | undefined;
 }
+
+export const runtimeCommandDescriptorSchema = z
+  .object({
+    description: z.string().min(1).max(1_000),
+    input: z
+      .object({ hint: z.string().min(1).max(500), images: z.boolean().optional() })
+      .strict()
+      .optional(),
+    name: z.string().min(1).max(120),
+  })
+  .strict();
 
 export interface RuntimeTodoItem {
   readonly content: string;
@@ -104,10 +129,19 @@ export interface RuntimeSessionStarted {
   readonly sessionId: string;
 }
 
+export const runtimeSessionStartedSchema = z.object({ sessionId: runtimeSessionIdSchema }).strict();
+
 export interface RuntimeMessageAccepted {
   readonly messageId: string;
   readonly runId: string;
 }
+
+export const runtimeMessageAcceptedSchema = z
+  .object({
+    messageId: z.string().min(1).max(160),
+    runId: z.uuid(),
+  })
+  .strict();
 
 export type RuntimeEvent =
   | {
@@ -142,6 +176,55 @@ export type RuntimeEvent =
       readonly type: 'runtime.closed';
       readonly message: string;
     };
+
+const runtimeSessionStatusEventSchema = z
+  .object({
+    sessionId: runtimeSessionIdSchema,
+    status: z.enum(['idle', 'running']),
+    type: z.literal('session.status'),
+  })
+  .strict();
+
+const runtimeTextEventSchema = z
+  .object({
+    runId: z.uuid(),
+    sessionId: runtimeSessionIdSchema,
+    text: z.string().max(1_000_000),
+    type: z.enum(['message.delta', 'reasoning.delta', 'message.completed']),
+  })
+  .strict();
+
+const runtimeTerminalEventSchema = z
+  .object({
+    runId: z.uuid(),
+    sessionId: runtimeSessionIdSchema,
+    type: z.enum(['run.completed', 'run.cancelled']),
+  })
+  .strict();
+
+const runtimeFailedEventSchema = z
+  .object({
+    message: z.string().min(1).max(500),
+    runId: z.uuid(),
+    sessionId: runtimeSessionIdSchema,
+    type: z.literal('run.failed'),
+  })
+  .strict();
+
+const runtimeClosedEventSchema = z
+  .object({
+    message: z.string().min(1).max(500),
+    type: z.literal('runtime.closed'),
+  })
+  .strict();
+
+export const runtimeEventSchema = z.discriminatedUnion('type', [
+  runtimeSessionStatusEventSchema,
+  runtimeTextEventSchema,
+  runtimeTerminalEventSchema,
+  runtimeFailedEventSchema,
+  runtimeClosedEventSchema,
+]);
 
 export interface DshRuntimeBridge {
   status(): Promise<RuntimeStatus>;

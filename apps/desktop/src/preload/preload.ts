@@ -494,6 +494,31 @@ import {
   type TextModelSelection,
   type TextModelSettings,
 } from '@narrativeos/contracts';
+import {
+  DSH_RUNTIME_CANCEL_CHANNEL,
+  DSH_RUNTIME_EVENT_CHANNEL,
+  DSH_RUNTIME_EXECUTE_COMMAND_CHANNEL,
+  DSH_RUNTIME_LIST_COMMANDS_CHANNEL,
+  DSH_RUNTIME_SEND_MESSAGE_CHANNEL,
+  DSH_RUNTIME_START_SESSION_CHANNEL,
+  DSH_RUNTIME_STATUS_CHANNEL,
+  runtimeCommandDescriptorSchema,
+  runtimeEventSchema,
+  runtimeExecuteCommandInputSchema,
+  runtimeMessageAcceptedSchema,
+  runtimeSendMessageInputSchema,
+  runtimeSessionInputSchema,
+  runtimeSessionStartedSchema,
+  runtimeStartSessionInputSchema,
+  runtimeStatusSchema,
+  type DshRuntimeBridge,
+  type RuntimeCommandDescriptor,
+  type RuntimeEvent,
+  type RuntimeExecuteCommandInput,
+  type RuntimeSendMessageInput,
+  type RuntimeSessionInput,
+  type RuntimeStartSessionInput,
+} from '@narrativeos/runtime-contracts';
 
 export interface NarrativeOSBridge {
   readonly aiProviders: {
@@ -518,6 +543,7 @@ export interface NarrativeOSBridge {
   readonly creativeClassification: {
     getSnapshot(projectId: string): Promise<CreativeClassificationSnapshot>;
   };
+  readonly dsh: DshRuntimeBridge;
   readonly directingKnowledge: {
     bind(
       input: ProjectBindDirectingKnowledgeRequest['payload'],
@@ -858,6 +884,53 @@ const bridge: NarrativeOSBridge = Object.freeze({
       const response = aiProviderTestDeepSeekConnectionResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
+    },
+  }),
+  dsh: Object.freeze({
+    cancel: async (input: RuntimeSessionInput): Promise<void> => {
+      const payload = runtimeSessionInputSchema.parse(input);
+      await ipcRenderer.invoke(DSH_RUNTIME_CANCEL_CHANNEL, payload);
+    },
+    executeCommand: async (input: RuntimeExecuteCommandInput): Promise<void> => {
+      const payload = runtimeExecuteCommandInputSchema.parse(input);
+      await ipcRenderer.invoke(DSH_RUNTIME_EXECUTE_COMMAND_CHANNEL, payload);
+    },
+    listCommands: async (
+      input: RuntimeSessionInput,
+    ): Promise<readonly RuntimeCommandDescriptor[]> => {
+      const payload = runtimeSessionInputSchema.parse(input);
+      const response: unknown = await ipcRenderer.invoke(
+        DSH_RUNTIME_LIST_COMMANDS_CHANNEL,
+        payload,
+      );
+      return runtimeCommandDescriptorSchema.array().parse(response);
+    },
+    onEvent: (listener: (event: RuntimeEvent) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, rawEvent: unknown): void => {
+        const event = runtimeEventSchema.safeParse(rawEvent);
+        if (event.success) listener(event.data);
+      };
+      ipcRenderer.on(DSH_RUNTIME_EVENT_CHANNEL, handler);
+      return () => {
+        ipcRenderer.removeListener(DSH_RUNTIME_EVENT_CHANNEL, handler);
+      };
+    },
+    sendMessage: async (input: RuntimeSendMessageInput) => {
+      const payload = runtimeSendMessageInputSchema.parse(input);
+      const response: unknown = await ipcRenderer.invoke(DSH_RUNTIME_SEND_MESSAGE_CHANNEL, payload);
+      return runtimeMessageAcceptedSchema.parse(response);
+    },
+    startSession: async (input: RuntimeStartSessionInput = {}) => {
+      const payload = runtimeStartSessionInputSchema.parse(input);
+      const response: unknown = await ipcRenderer.invoke(
+        DSH_RUNTIME_START_SESSION_CHANNEL,
+        payload,
+      );
+      return runtimeSessionStartedSchema.parse(response);
+    },
+    status: async () => {
+      const response: unknown = await ipcRenderer.invoke(DSH_RUNTIME_STATUS_CHANNEL);
+      return runtimeStatusSchema.parse(response);
     },
   }),
   artifacts: Object.freeze({
