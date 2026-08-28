@@ -371,7 +371,7 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
         stageId: 'plot_structure',
       });
       setEpisodePlanWorkspace(result.workspace);
-      await refreshAfterPlotAdoption(result.plotPlan);
+      await refreshAfterPlotAdoption(result.plotPlan, false);
     } catch (error) {
       setPlanningError(storyCandidateAdoptionFailureMessage(error));
     } finally {
@@ -433,7 +433,7 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
         stageId: 'scene_planning',
       });
       setScenePlanWorkspace(result.workspace);
-      await refreshAfterPlotAdoption(result.plotPlan);
+      await refreshAfterPlotAdoption(result.plotPlan, true);
     } catch (error) {
       setPlanningError(storyAgentRunFailureMessage(error, configuration?.settings));
     } finally {
@@ -441,7 +441,10 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
     }
   }
 
-  async function refreshAfterPlotAdoption(plotPlan: PlotPlanVersion): Promise<void> {
+  async function refreshAfterPlotAdoption(
+    plotPlan: PlotPlanVersion,
+    updateHandoff: boolean,
+  ): Promise<void> {
     let warning: string | null = null;
     try {
       const nextAgentWorkspace = await window.narrativeOS.narrative.getScreenplayAgentWorkspace(
@@ -452,6 +455,11 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
       await loadEpisodeContent(nextAgentWorkspace);
     } catch {
       warning = '规划已采用，但剧本工作台刷新失败。请重新打开剧本工作台。';
+    }
+
+    if (!updateHandoff) {
+      setPlanningError(warning);
+      return;
     }
 
     const previousFinalization = await window.narrativeOS.narrative
@@ -1197,7 +1205,7 @@ function EpisodeExpansionDialog({
                 放弃本批
               </button>
               <button className="primary-button" disabled={busy} onClick={onAdopt} type="button">
-                采用本批并更新交接
+                采用本批
               </button>
             </footer>
           </div>

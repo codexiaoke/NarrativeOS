@@ -546,11 +546,9 @@ describe('ScreenplayWorkspace', () => {
         },
         workspace: { ...expansionWorkspace, latestCandidate: null },
       });
-    bridge.runStoryValidation.mockResolvedValue({
-      status: 'passing',
-      validationReportVersionId: id(84),
-    });
-    bridge.createScriptHandoff.mockResolvedValue({});
+    bridge.getScreenplayAgentWorkspace
+      .mockResolvedValueOnce(screenplayWorkspaceWithEpisodes(1))
+      .mockResolvedValue(screenplayWorkspaceWithEpisodes(5));
 
     renderScreenplayWorkspace(true);
     await screen.findByRole('heading', { name: '外景·雨夜码头' });
@@ -558,7 +556,7 @@ describe('ScreenplayWorkspace', () => {
     const reviewRegion = await screen.findByRole('region', { name: '分集候选，可滚动' });
     expect(reviewRegion.getAttribute('tabindex')).toBe('0');
     expect(screen.getByRole('heading', { name: '第 5 集计划' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '采用本批并更新交接' }));
+    fireEvent.click(screen.getByRole('button', { name: '采用本批' }));
 
     expect(
       await screen.findByText(
@@ -566,7 +564,7 @@ describe('ScreenplayWorkspace', () => {
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/启动失败/u)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '采用本批并更新交接' }));
+    fireEvent.click(screen.getByRole('button', { name: '采用本批' }));
 
     await waitFor(() => expect(bridge.adoptStoryPlotStageAgentCandidate).toHaveBeenCalledTimes(2));
     expect(bridge.adoptStoryPlotStageAgentCandidate).toHaveBeenNthCalledWith(2, {
@@ -575,97 +573,9 @@ describe('ScreenplayWorkspace', () => {
       projectId,
       stageId: 'plot_structure',
     });
-    await waitFor(() => expect(bridge.runStoryValidation).toHaveBeenCalledOnce());
-    expect(bridge.runStoryValidation).toHaveBeenCalledWith(
-      expect.objectContaining({ expectedPlotPlanVersionId: id(83), projectId }),
-    );
-    expect(bridge.createScriptHandoff).toHaveBeenCalledWith(
-      expect.objectContaining({
-        expectedPlotPlanVersionId: id(83),
-        projectId,
-        validationReportVersionId: id(84),
-      }),
-    );
-  });
-
-  it('keeps adopted Episodes visible when automatic validation cannot refresh the handoff', async () => {
-    const bridge = installBridge(collection);
-    const candidateId = id(90);
-    const expansionWorkspace = episodeExpansionWorkspace(candidateId);
-    bridge.getStoryPlotStageAgentWorkspace.mockImplementation(
-      async (_project: string, stageId: 'plot_structure' | 'scene_planning') =>
-        stageId === 'plot_structure'
-          ? expansionWorkspace
-          : {
-              activeRun: null,
-              candidateHistory: [],
-              decisions: [],
-              latestCandidate: null,
-              messages: [],
-              reviewReadiness: { state: 'none' as const },
-              stageId,
-            },
-    );
-    bridge.adoptStoryPlotStageAgentCandidate.mockResolvedValue({
-      plotPlan: {
-        plotPlanVersionId: id(96),
-        storyBaseline: { storyBaselineId: script.storyBaseline.storyBaselineId },
-      },
-      workspace: { ...expansionWorkspace, latestCandidate: null },
-    });
-    bridge.getScreenplayAgentWorkspace
-      .mockResolvedValueOnce({
-        activeRun: null,
-        candidateHistory: [],
-        episodeContractId,
-        episodes: [episodeSummary()],
-        generationBatch: null,
-        latestCandidate: null,
-        messages: [],
-        projectId,
-        reviewReadiness: { state: 'none' },
-      })
-      .mockResolvedValue({
-        activeRun: null,
-        candidateHistory: [],
-        episodeContractId,
-        episodes: [
-          episodeSummary(),
-          ...[2, 3, 4, 5].map((episodeNumber, index) =>
-            episodeSummary({
-              episodeContractId: id(91 + index),
-              episodeNumber,
-              narrativeRealizationId: null,
-              sceneContractIds: [],
-              state: 'planned',
-              structuredScriptVersionId: null,
-              title: `第 ${episodeNumber} 集计划`,
-            }),
-          ),
-        ],
-        generationBatch: null,
-        latestCandidate: null,
-        messages: [],
-        projectId,
-        reviewReadiness: { state: 'none' },
-      });
-    bridge.runStoryValidation.mockRejectedValue(
-      new Error('VALIDATION_ERROR: Story validation requires the active validation stage.'),
-    );
-
-    renderScreenplayWorkspace(true);
-    await screen.findByRole('heading', { name: '外景·雨夜码头' });
-    fireEvent.click(screen.getByRole('button', { name: '扩展分集' }));
-    await screen.findByRole('heading', { name: '第 5 集计划' });
-    fireEvent.click(screen.getByRole('button', { name: '采用本批并更新交接' }));
-
-    expect(
-      await screen.findByText(
-        '规划已采用，但自动故事检查与剧本交接未更新。请到故事工作台完成检查。',
-      ),
-    ).toBeTruthy();
-    expect(screen.getByText('第 5 集计划')).toBeTruthy();
-    expect(screen.queryByText(/正式剧情计划没有改变/u)).toBeNull();
+    expect(await screen.findByText('第 5 集计划')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(bridge.runStoryValidation).not.toHaveBeenCalled();
     expect(bridge.createScriptHandoff).not.toHaveBeenCalled();
   });
 
@@ -1092,6 +1002,32 @@ function episodeExpansionWorkspace(candidateId: string): StoryPlotStageAgentWork
     messages: [],
     reviewReadiness: { state: 'actionable' },
     stageId: 'plot_structure',
+  };
+}
+
+function screenplayWorkspaceWithEpisodes(count: number): ScreenplayAgentWorkspace {
+  return {
+    activeRun: null,
+    candidateHistory: [],
+    episodeContractId,
+    episodes: Array.from({ length: count }, (_, index) =>
+      index === 0
+        ? episodeSummary()
+        : episodeSummary({
+            episodeContractId: id(90 + index),
+            episodeNumber: index + 1,
+            narrativeRealizationId: null,
+            sceneContractIds: [],
+            state: 'planned',
+            structuredScriptVersionId: null,
+            title: `第 ${index + 1} 集计划`,
+          }),
+    ),
+    generationBatch: null,
+    latestCandidate: null,
+    messages: [],
+    projectId,
+    reviewReadiness: { state: 'none' },
   };
 }
 
