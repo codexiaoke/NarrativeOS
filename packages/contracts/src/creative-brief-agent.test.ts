@@ -203,7 +203,7 @@ describe('Creative Brief Agent contracts', () => {
     );
 
     expect(request.operation).toBe('narrative.startCreativeBriefAgentRun');
-    expect(request.protocolVersion).toBe(37);
+    expect(request.protocolVersion).toBe(38);
   });
 
   it('accepts persisted user and assistant conversation messages', () => {
