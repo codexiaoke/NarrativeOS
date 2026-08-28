@@ -442,42 +442,53 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
   }
 
   async function refreshAfterPlotAdoption(plotPlan: PlotPlanVersion): Promise<void> {
+    let warning: string | null = null;
+    try {
+      const nextAgentWorkspace = await window.narrativeOS.narrative.getScreenplayAgentWorkspace(
+        projectId,
+        selectedEpisodeContractId,
+      );
+      setAgentWorkspace(nextAgentWorkspace);
+      await loadEpisodeContent(nextAgentWorkspace);
+    } catch {
+      warning = '规划已采用，但剧本工作台刷新失败。请重新打开剧本工作台。';
+    }
+
     const previousFinalization = await window.narrativeOS.narrative
       .getStoryFinalizationWorkspace(projectId)
       .catch(() => finalization);
-    const report = await window.narrativeOS.narrative.runStoryValidation({
-      expectedCurrentValidationReportVersionId:
-        previousFinalization?.currentReport?.validationReportVersionId ?? null,
-      expectedPlotPlanVersionId: plotPlan.plotPlanVersionId,
-      expectedStoryBaselineId: plotPlan.storyBaseline.storyBaselineId,
-      idempotencyKey: crypto.randomUUID(),
-      projectId,
-      reason: '采用分集或场景规划后，更新剧本工作台的确定性验证。',
-    });
-    if (report.status === 'passing') {
-      await window.narrativeOS.narrative.createScriptHandoff({
-        expectedCurrentScriptHandoffVersionId:
-          previousFinalization?.currentHandoff?.scriptHandoffVersionId ?? null,
+    try {
+      const report = await window.narrativeOS.narrative.runStoryValidation({
+        expectedCurrentValidationReportVersionId:
+          previousFinalization?.currentReport?.validationReportVersionId ?? null,
         expectedPlotPlanVersionId: plotPlan.plotPlanVersionId,
         expectedStoryBaselineId: plotPlan.storyBaseline.storyBaselineId,
         idempotencyKey: crypto.randomUUID(),
         projectId,
-        reason: '用户采用分集或场景规划后，更新剧本创作交接。',
-        validationReportVersionId: report.validationReportVersionId,
+        reason: '采用分集或场景规划后，更新剧本工作台的确定性验证。',
       });
-    } else {
-      setPlanningError('规划已采用，但故事验证发现阻塞问题；处理后才能继续生成剧本。');
+      if (report.status === 'passing') {
+        await window.narrativeOS.narrative.createScriptHandoff({
+          expectedCurrentScriptHandoffVersionId:
+            previousFinalization?.currentHandoff?.scriptHandoffVersionId ?? null,
+          expectedPlotPlanVersionId: plotPlan.plotPlanVersionId,
+          expectedStoryBaselineId: plotPlan.storyBaseline.storyBaselineId,
+          idempotencyKey: crypto.randomUUID(),
+          projectId,
+          reason: '用户采用分集或场景规划后，更新剧本创作交接。',
+          validationReportVersionId: report.validationReportVersionId,
+        });
+      } else {
+        warning = '规划已采用，但故事检查发现阻塞问题。请到故事工作台处理后再生成剧本。';
+      }
+    } catch {
+      warning ??= '规划已采用，但自动故事检查与剧本交接未更新。请到故事工作台完成检查。';
     }
-    const [nextFinalization, nextAgentWorkspace] = await Promise.all([
-      window.narrativeOS.narrative.getStoryFinalizationWorkspace(projectId),
-      window.narrativeOS.narrative.getScreenplayAgentWorkspace(
-        projectId,
-        selectedEpisodeContractId,
-      ),
-    ]);
-    setFinalization(nextFinalization);
-    setAgentWorkspace(nextAgentWorkspace);
-    await loadEpisodeContent(nextAgentWorkspace);
+    const nextFinalization = await window.narrativeOS.narrative
+      .getStoryFinalizationWorkspace(projectId)
+      .catch(() => null);
+    if (nextFinalization !== null) setFinalization(nextFinalization);
+    setPlanningError(warning);
   }
 
   function prepareAgentInstruction(instruction: string): void {

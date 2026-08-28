@@ -2,6 +2,7 @@
 
 import type {
   ScreenplayAgentWorkspace,
+  StoryPlotStageAgentWorkspace,
   StructuredScriptAnalysis,
   StructuredScriptCollection,
   StructuredScriptVersion,
@@ -517,48 +518,7 @@ describe('ScreenplayWorkspace', () => {
   it('keeps a four-Episode review scrollable before adoption and handoff refresh', async () => {
     const bridge = installBridge(collection);
     const candidateId = id(80);
-    const expansionWorkspace = {
-      activeRun: null,
-      candidateHistory: [],
-      decisions: [],
-      latestCandidate: {
-        candidateId,
-        content: {
-          changeSet: {
-            episodeContractUpserts: [2, 3, 4, 5].map((episodeNumber, index) => ({
-              endingHook: `第 ${episodeNumber} 集以新的失踪线索收尾。`,
-              episodeContractId: id(81 + index),
-              episodeNumber,
-              logline: `顾鸣在第 ${episodeNumber} 集继续追查被改写的返航记录。`,
-              openingHook: `第 ${episodeNumber} 集开场出现一页新日志。`,
-              sceneContractIds: [],
-              seasonNumber: 1,
-              targetDurationSeconds: 90,
-              title: `第 ${episodeNumber} 集计划`,
-            })),
-            targetEpisodeCount: 5,
-          },
-          coverage: {
-            fromEpisodeNumber: 2,
-            nextEpisodeNumber: null,
-            status: 'complete',
-            throughEpisodeNumber: 5,
-          },
-          openQuestions: [],
-          proposalKind: 'episode_expansion',
-          rationale: '第二集承接旧日志，并把调查推向失踪船只。',
-          stageId: 'plot_structure',
-          summary: '新增第二集',
-        },
-        createdAt,
-        runId: id(82),
-        stageId: 'plot_structure',
-        status: 'pending',
-      },
-      messages: [],
-      reviewReadiness: { state: 'actionable' as const },
-      stageId: 'plot_structure' as const,
-    };
+    const expansionWorkspace = episodeExpansionWorkspace(candidateId);
     bridge.getStoryPlotStageAgentWorkspace.mockImplementation(
       async (_project: string, stageId: 'plot_structure' | 'scene_planning') =>
         stageId === 'plot_structure'
@@ -626,6 +586,87 @@ describe('ScreenplayWorkspace', () => {
         validationReportVersionId: id(84),
       }),
     );
+  });
+
+  it('keeps adopted Episodes visible when automatic validation cannot refresh the handoff', async () => {
+    const bridge = installBridge(collection);
+    const candidateId = id(90);
+    const expansionWorkspace = episodeExpansionWorkspace(candidateId);
+    bridge.getStoryPlotStageAgentWorkspace.mockImplementation(
+      async (_project: string, stageId: 'plot_structure' | 'scene_planning') =>
+        stageId === 'plot_structure'
+          ? expansionWorkspace
+          : {
+              activeRun: null,
+              candidateHistory: [],
+              decisions: [],
+              latestCandidate: null,
+              messages: [],
+              reviewReadiness: { state: 'none' as const },
+              stageId,
+            },
+    );
+    bridge.adoptStoryPlotStageAgentCandidate.mockResolvedValue({
+      plotPlan: {
+        plotPlanVersionId: id(96),
+        storyBaseline: { storyBaselineId: script.storyBaseline.storyBaselineId },
+      },
+      workspace: { ...expansionWorkspace, latestCandidate: null },
+    });
+    bridge.getScreenplayAgentWorkspace
+      .mockResolvedValueOnce({
+        activeRun: null,
+        candidateHistory: [],
+        episodeContractId,
+        episodes: [episodeSummary()],
+        generationBatch: null,
+        latestCandidate: null,
+        messages: [],
+        projectId,
+        reviewReadiness: { state: 'none' },
+      })
+      .mockResolvedValue({
+        activeRun: null,
+        candidateHistory: [],
+        episodeContractId,
+        episodes: [
+          episodeSummary(),
+          ...[2, 3, 4, 5].map((episodeNumber, index) =>
+            episodeSummary({
+              episodeContractId: id(91 + index),
+              episodeNumber,
+              narrativeRealizationId: null,
+              sceneContractIds: [],
+              state: 'planned',
+              structuredScriptVersionId: null,
+              title: `第 ${episodeNumber} 集计划`,
+            }),
+          ),
+        ],
+        generationBatch: null,
+        latestCandidate: null,
+        messages: [],
+        projectId,
+        reviewReadiness: { state: 'none' },
+      });
+    bridge.runStoryValidation.mockRejectedValue(
+      new Error('VALIDATION_ERROR: Story validation requires the active validation stage.'),
+    );
+
+    renderScreenplayWorkspace(true);
+    await screen.findByRole('heading', { name: '外景·雨夜码头' });
+    fireEvent.click(screen.getByRole('button', { name: '扩展分集' }));
+    await screen.findByRole('heading', { name: '第 5 集计划' });
+    fireEvent.click(screen.getByRole('button', { name: '采用本批并更新交接' }));
+
+    expect(
+      await screen.findByText(
+        '规划已采用，但自动故事检查与剧本交接未更新。请到故事工作台完成检查。',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText('第 5 集计划')).toBeTruthy();
+    expect(screen.queryByText(/正式剧情计划没有改变/u)).toBeNull();
+    expect(bridge.createScriptHandoff).not.toHaveBeenCalled();
   });
 
   it('routes an empty Episode into focused first-scene planning instead of screenplay generation', async () => {
@@ -1007,6 +1048,51 @@ function episodeSummary(
   overrides: Partial<ScreenplayAgentWorkspace['episodes'][number]> = {},
 ): ScreenplayAgentWorkspace['episodes'][number] {
   return { ...baseEpisodeSummary(), ...overrides };
+}
+
+function episodeExpansionWorkspace(candidateId: string): StoryPlotStageAgentWorkspace {
+  return {
+    activeRun: null,
+    candidateHistory: [],
+    decisions: [],
+    latestCandidate: {
+      candidateId,
+      content: {
+        changeSet: {
+          episodeContractUpserts: [2, 3, 4, 5].map((episodeNumber, index) => ({
+            endingHook: `第 ${episodeNumber} 集以新的失踪线索收尾。`,
+            episodeContractId: id(81 + index),
+            episodeNumber,
+            logline: `顾鸣在第 ${episodeNumber} 集继续追查被改写的返航记录。`,
+            openingHook: `第 ${episodeNumber} 集开场出现一页新日志。`,
+            sceneContractIds: [],
+            seasonNumber: 1,
+            targetDurationSeconds: 90,
+            title: `第 ${episodeNumber} 集计划`,
+          })),
+          targetEpisodeCount: 5,
+        },
+        coverage: {
+          fromEpisodeNumber: 2,
+          nextEpisodeNumber: null,
+          status: 'complete',
+          throughEpisodeNumber: 5,
+        },
+        openQuestions: [],
+        proposalKind: 'episode_expansion',
+        rationale: '第二集承接旧日志，并把调查推向失踪船只。',
+        stageId: 'plot_structure',
+        summary: '新增第二集',
+      },
+      createdAt,
+      runId: id(82),
+      stageId: 'plot_structure',
+      status: 'pending',
+    },
+    messages: [],
+    reviewReadiness: { state: 'actionable' },
+    stageId: 'plot_structure',
+  };
 }
 
 function baseEpisodeSummary(): ScreenplayAgentWorkspace['episodes'][number] {
