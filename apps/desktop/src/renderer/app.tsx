@@ -107,8 +107,6 @@ interface AppProps {
   readonly bridge?: AppBridge;
 }
 
-const MACOS_TITLEBAR_INSET = navigator.userAgent.includes('Macintosh') ? 20 : 0;
-
 const translator = (key: string, variables?: Readonly<Record<string, number | string>>): string => {
   const labels: Readonly<Record<string, string>> = {
     copied: '已复制',
@@ -130,6 +128,7 @@ const translator = (key: string, variables?: Readonly<Record<string, number | st
 };
 
 export function App({ bridge = window.narrativeOS }: AppProps) {
+  const isMacOS = navigator.userAgent.includes('Macintosh');
   const [initialSession] = useState<CreativeSession>(newSession);
   const [sessions, setSessions] = useState<readonly CreativeSession[]>(() => [initialSession]);
   const [selectedSessionId, setSelectedSessionId] = useState(initialSession.id);
@@ -476,6 +475,9 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
 
   return (
     <main aria-label="NarrativeOS AI 创作工作台" className="ai-workbench">
+      {isMacOS && (
+        <div aria-hidden="true" className="window-drag-region" data-window-drag-region="" />
+      )}
       <DshAppFrame
         detailsOpen={false}
         sessionBlank={selectedSession?.blank ?? true}
@@ -485,7 +487,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           <SidebarRoot
             collapsed={collapsed}
             width={width}
-            topInset={MACOS_TITLEBAR_INSET}
+            topInset={isMacOS ? 20 : 0}
             startSession={startSession}
             toggleSidebar={toggleSidebar}
             t={translator}

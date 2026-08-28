@@ -126,11 +126,15 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', ResizeObserverStub);
+  vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
+  );
   document.body.setAttribute('data-ds-dark-theme', '');
 });
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -144,6 +148,7 @@ describe('App', () => {
     expect(screen.getByRole('textbox', { name: '描述你想创作的内容' })).toBeTruthy();
     expect(screen.getByRole('navigation', { name: '创作会话' })).toBeTruthy();
     expect(screen.getByRole('treeitem', { name: '新创作' })).toBeTruthy();
+    expect(document.querySelector('[data-window-drag-region]')).toBeTruthy();
     expect(screen.queryByText('登录')).toBeNull();
     await waitFor(() => {
       expect(screen.getByRole('button', { name: '选择模型和思考强度' })).toBeTruthy();
