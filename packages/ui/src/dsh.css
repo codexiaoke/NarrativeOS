@@ -1,0 +1,27 @@
+@import './vendor/deepseek/base.css';
+@import './vendor/deepseek/design-platform.css';
+@import './vendor/deepseek/scrollbar.css';
+@import './vendor/deepseek/gradient-shadow-text.css';
+@import './vendor/deepseek/shiki.css';
+
+:root {
+  color-scheme: light;
+  --nos-font-sans: var(--dsw-font-family);
+  --nos-font-code: var(--ds-font-family-code);
+  --nos-motion-fast: var(--ds-transition-duration-fast);
+  --nos-motion-base: var(--ds-transition-duration);
+  --nos-motion-slow: var(--ds-transition-duration-slow);
+  --nos-motion-curve: var(--ds-ease-in-out);
+}
+
+body {
+  --nos-canvas: var(--dsw-alias-bg-base);
+  --nos-sidebar: var(--dsw-specific-sidebar-fill);
+  --nos-surface: var(--dsw-alias-bg-layer-1);
+  --nos-surface-elevated: var(--dsw-alias-bg-layer-2);
+  --nos-border: var(--dsw-alias-border-l1);
+  --nos-text-primary: var(--dsw-alias-label-primary);
+  --nos-text-secondary: var(--dsw-alias-label-secondary);
+  --nos-text-tertiary: var(--dsw-alias-label-tertiary);
+  --nos-accent: var(--dsw-alias-state-business-primary);
+}

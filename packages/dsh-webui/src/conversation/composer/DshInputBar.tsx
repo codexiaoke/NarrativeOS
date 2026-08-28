@@ -1,0 +1,631 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import type { ClipboardEvent, CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react';
+import clsx from 'clsx';
+import {
+  IconCheckOutline16,
+  IconChevronDownOutline14,
+  IconCodeOutline16,
+  IconFolderOpenOutline16,
+  IconGoalOutline16,
+  IconLightOutline16,
+  IconPaperclipOutline16,
+  IconPlusOutline16,
+  IconSendOutline16,
+  IconStopFill16,
+  Tooltip,
+} from '../../primitives/index.ts';
+import css from './InputBar.module.css';
+import type { RuntimeCommandDescriptor } from '@narrativeos/runtime-contracts';
+import {
+  DshComposerAttachments,
+  type DshDraftImage,
+} from '../attachment/DshComposerAttachments.tsx';
+import { DshCommandMenu, filteredCommandCount } from './DshCommandMenu.tsx';
+import { DshComposerAddMenu } from './DshComposerAddMenu.tsx';
+import type { DshComposerAddMenuGroup } from './DshComposerAddMenu.tsx';
+
+export interface DshInputBarProps {
+  value: string;
+  placeholder: string;
+  running: boolean;
+  disabled?: boolean;
+  variant?: 'composer' | 'hero';
+  ariaLabel?: string;
+  rightItems?: ReactNode;
+  footer?: ReactNode;
+  workspacePickerOpen?: boolean;
+  sessionId?: string | null;
+  onChange(value: string): void;
+  onSubmit(): void;
+  onStop?(): void;
+  onOpenCommands?(): void;
+  commands?: readonly RuntimeCommandDescriptor[];
+  commandsLoading?: boolean;
+  commandsError?: string | null;
+  attachments?: readonly DshDraftImage[];
+  canAcceptImages?: boolean;
+  onAddImages?(files: readonly File[]): void;
+  onRemoveImage?(id: string): void;
+  onRequestWorkspace?(): void;
+  onChooseWorkspace?(): void;
+  additionalAddMenuGroups?: readonly DshComposerAddMenuGroup[];
+  onAdditionalAddAction?(id: string): void;
+}
+
+export interface DshModelSelectProps {
+  ariaLabel: string;
+  value: string;
+  disabled?: boolean;
+  options: readonly { value: string; label: string; description?: string }[];
+  onChange(value: string): void;
+}
+
+const DEFAULT_GEOMETRY = {
+  '--dsh-composer-card-max-width': '780px',
+  '--dsh-composer-side-clearance': '16px',
+  '--dsh-composer-text-max-height': '336px',
+} as CSSProperties;
+
+/**
+ * NarrativeOS event adapter for the copied DSH InputBar presentation.
+ *
+ * The DOM and class geometry follow DSH's resident composer. Input state and
+ * commands stay behind plain callbacks so this fork does not pull the Cordis
+ * input machine into the enterprise Renderer boundary.
+ */
+export function DshInputBar({
+  value,
+  placeholder,
+  running,
+  disabled = false,
+  variant = 'composer',
+  ariaLabel = '发送消息',
+  rightItems,
+  footer,
+  workspacePickerOpen = false,
+  sessionId = null,
+  onChange,
+  onSubmit,
+  onStop,
+  onOpenCommands,
+  commands = [],
+  commandsLoading = false,
+  commandsError = null,
+  attachments = [],
+  canAcceptImages = false,
+  onAddImages,
+  onRemoveImage,
+  onRequestWorkspace,
+  onChooseWorkspace,
+  additionalAddMenuGroups = [],
+  onAdditionalAddAction,
+}: DshInputBarProps) {
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const mirrorRef = useRef<HTMLDivElement>(null);
+  const composingRef = useRef(false);
+  const imagePickerRef = useRef<HTMLInputElement>(null);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [commandsOpen, setCommandsOpen] = useState(false);
+  const [activeCommand, setActiveCommand] = useState(0);
+  const empty = value.trim() === '' && attachments.length === 0;
+  const workspaceTrigger = disabled && onRequestWorkspace !== undefined;
+  const textareaDisabled = disabled && !workspaceTrigger;
+  const canSubmit = !disabled && !empty;
+  const hasDraft = value !== '';
+
+  const keepFocus = (event: MouseEvent<HTMLButtonElement>): void => {
+    event.preventDefault();
+    inputRef.current?.focus({ preventScroll: true });
+  };
+
+  const commandQuery = value.startsWith('/') && !value.slice(1).includes(' ') ? value.slice(1) : '';
+  const commandCount = filteredCommandCount(commands, commandQuery);
+
+  useEffect(() => {
+    if (!commandsOpen && !addMenuOpen) return;
+    const close = (event: PointerEvent): void => {
+      const card = inputRef.current?.closest('[data-composer-card]');
+      if (event.target instanceof Node && card?.contains(event.target) === true) return;
+      setCommandsOpen(false);
+      setAddMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', close, true);
+    return () => {
+      document.removeEventListener('pointerdown', close, true);
+    };
+  }, [addMenuOpen, commandsOpen]);
+
+  useEffect(() => {
+    const input = inputRef.current;
+    if (disabled || input === null) return;
+    input.focus({ preventScroll: true });
+    revealSelection(input, scrollRef.current, mirrorRef.current);
+  }, [disabled, sessionId]);
+
+  useEffect(() => {
+    const input = inputRef.current;
+    if (disabled || !hasDraft || input === null) return;
+    revealSelection(input, scrollRef.current, mirrorRef.current);
+  }, [disabled, hasDraft]);
+
+  useEffect(() => {
+    const scroll = scrollRef.current;
+    if (scroll === null) return;
+    const handleWheel = (event: WheelEvent): void => {
+      const conversation = scroll.closest('[data-conversation-scroll]');
+      if (!(conversation instanceof HTMLElement) || event.deltaY === 0) return;
+      const atStart = scroll.scrollTop <= 0;
+      const atEnd = scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 1;
+      if ((event.deltaY < 0 && !atStart) || (event.deltaY > 0 && !atEnd)) return;
+      event.preventDefault();
+      conversation.scrollTop += event.deltaY;
+    };
+    scroll.addEventListener('wheel', handleWheel, { passive: false });
+    return () => {
+      scroll.removeEventListener('wheel', handleWheel);
+    };
+  }, []);
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (workspaceTrigger) {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        onRequestWorkspace?.();
+      }
+      return;
+    }
+    if (addMenuOpen && event.key === 'Escape') {
+      event.preventDefault();
+      setAddMenuOpen(false);
+      return;
+    }
+    if (commandsOpen) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setCommandsOpen(false);
+        return;
+      }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (commandCount > 0) {
+          const delta = event.key === 'ArrowDown' ? 1 : -1;
+          setActiveCommand((current) => (current + delta + commandCount) % commandCount);
+        }
+        return;
+      }
+      if (event.key === 'Enter' && commandCount > 0 && !event.shiftKey) {
+        event.preventDefault();
+        const normalized = commandQuery.trim().toLowerCase();
+        const filtered = commands.filter(
+          (command) =>
+            normalized.length === 0 ||
+            command.name.toLowerCase().includes(normalized) ||
+            command.description.toLowerCase().includes(normalized),
+        );
+        const selected = filtered[activeCommand];
+        if (selected !== undefined) selectCommand(selected);
+        return;
+      }
+    }
+    if (event.key !== 'Enter' || event.shiftKey) return;
+    // keyCode 229 is the legacy IME signal emitted by some Chromium input methods.
+    if (composingRef.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)
+      return;
+    event.preventDefault();
+    if (!event.repeat && canSubmit) onSubmit();
+  };
+
+  const selectCommand = (command: RuntimeCommandDescriptor): void => {
+    onChange(`/${command.name}${command.input === undefined ? '' : ' '}`);
+    setCommandsOpen(false);
+    window.requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true });
+    });
+  };
+
+  const handleValueChange = (next: string): void => {
+    onChange(next);
+    setAddMenuOpen(false);
+    if (/^\/[\p{L}\p{N}_-]*$/u.test(next)) {
+      if (!commandsOpen) onOpenCommands?.();
+      setActiveCommand(0);
+      setCommandsOpen(true);
+    } else if (commandsOpen) {
+      setCommandsOpen(false);
+    }
+  };
+
+  const handleCompositionEnd = (): void => {
+    window.setTimeout(() => {
+      composingRef.current = false;
+    }, 10);
+  };
+
+  const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>): void => {
+    if (textareaDisabled) return;
+    const files = [...event.clipboardData.items]
+      .filter((item) => item.kind === 'file')
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => file !== null);
+    if (files.length > 0) onAddImages?.(files);
+    const text = event.clipboardData.getData('text/plain');
+    if (text === '') {
+      if (files.length > 0) event.preventDefault();
+      return;
+    }
+    event.preventDefault();
+    const input = event.currentTarget;
+    const start = input.selectionStart ?? 0;
+    const end = input.selectionEnd ?? start;
+    const next = value.slice(0, start) + text + value.slice(end);
+    const caret = start + text.length;
+    handleValueChange(next);
+    window.requestAnimationFrame(() => {
+      input.setSelectionRange(caret, caret);
+      revealCaret(scrollRef.current, mirrorRef.current, caret);
+    });
+  };
+
+  const primaryLabel = running && empty ? '停止回答' : running ? '加入队列' : '发送';
+  const primaryStops = running && empty;
+  const builtInAddMenuGroups: readonly DshComposerAddMenuGroup[] = [
+    {
+      id: 'add',
+      label: '添加',
+      items: [
+        {
+          id: 'images',
+          label: '图片',
+          description: canAcceptImages ? '从本地选择图片附件' : '当前模型不支持图片',
+          icon: <IconPaperclipOutline16 />,
+          disabled: !canAcceptImages || onAddImages === undefined,
+        },
+        ...(onChooseWorkspace === undefined
+          ? []
+          : [
+              {
+                id: 'workspace',
+                label: '工作区',
+                description: '选择或添加本地目录',
+                icon: <IconFolderOpenOutline16 />,
+                disabled: running,
+              },
+            ]),
+      ],
+    },
+    {
+      id: 'session',
+      label: '会话',
+      items: [
+        {
+          id: 'goal',
+          label: '目标',
+          description: '设置长时间任务的持续目标',
+          icon: <IconGoalOutline16 />,
+          disabled: running,
+        },
+        {
+          id: 'plan',
+          label: '计划模式',
+          description: '进入或退出计划模式',
+          icon: <IconLightOutline16 />,
+          disabled: running,
+        },
+        {
+          id: 'commands',
+          label: '全部命令',
+          description: '也可直接输入 / 打开',
+          icon: <IconCodeOutline16 />,
+          disabled: running || onOpenCommands === undefined,
+        },
+      ],
+    },
+  ];
+  const addMenuGroups = [...builtInAddMenuGroups, ...additionalAddMenuGroups];
+
+  const selectAddAction = (id: string): void => {
+    setAddMenuOpen(false);
+    if (id === 'images') imagePickerRef.current?.click();
+    else if (id === 'workspace') onChooseWorkspace?.();
+    else if (id === 'goal') handleValueChange('/goal ');
+    else if (id === 'plan') handleValueChange('/plan ');
+    else if (id === 'commands') handleValueChange('/');
+    else onAdditionalAddAction?.(id);
+  };
+
+  return (
+    <div
+      className={clsx(css.root, variant === 'hero' && css.hero)}
+      data-dsh-input-adapter=""
+      style={DEFAULT_GEOMETRY}
+    >
+      <div
+        className={clsx(css.card, workspaceTrigger && css.cardWorkspaceTrigger)}
+        data-composer-card
+        onClick={workspaceTrigger ? onRequestWorkspace : undefined}
+        onPointerDown={
+          workspaceTrigger
+            ? (event) => {
+                event.stopPropagation();
+              }
+            : undefined
+        }
+      >
+        <div className={css.overlayAnchor}>
+          <DshComposerAddMenu
+            groups={addMenuGroups}
+            onSelect={selectAddAction}
+            open={addMenuOpen}
+          />
+          <DshCommandMenu
+            activeIndex={activeCommand}
+            commands={commands}
+            error={commandsError}
+            loading={commandsLoading}
+            {...(onOpenCommands === undefined ? {} : { onRetry: onOpenCommands })}
+            onHighlight={setActiveCommand}
+            onSelect={selectCommand}
+            open={commandsOpen}
+            query={commandQuery}
+          />
+        </div>
+        <DshComposerAttachments
+          attachments={attachments}
+          canAcceptDrop={canAcceptImages}
+          onAddImages={(files) => {
+            onAddImages?.(files);
+          }}
+          onRemoveImage={(id) => {
+            onRemoveImage?.(id);
+          }}
+        />
+        <input
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          className={css.nativePicker}
+          multiple
+          onChange={(event) => {
+            const files = [...(event.currentTarget.files ?? [])];
+            event.currentTarget.value = '';
+            if (files.length > 0) onAddImages?.(files);
+          }}
+          ref={imagePickerRef}
+          tabIndex={-1}
+          type="file"
+        />
+        <div ref={scrollRef} className={css.scroll} data-input-scroll>
+          <div className={css.grow}>
+            <div
+              aria-hidden
+              className={clsx(css.backdrop, textareaDisabled && css.backdropDisabled)}
+              data-input-backdrop
+              data-disabled={textareaDisabled || undefined}
+            >
+              {value}
+            </div>
+            <textarea
+              ref={inputRef}
+              aria-label={workspaceTrigger ? '选择工作区' : ariaLabel}
+              aria-haspopup={workspaceTrigger ? 'menu' : undefined}
+              aria-expanded={workspaceTrigger ? workspacePickerOpen : undefined}
+              className={css.input}
+              data-phase={running ? 'submitting' : 'editing'}
+              disabled={textareaDisabled}
+              onChange={(event) => {
+                handleValueChange(event.target.value);
+              }}
+              onCompositionEnd={handleCompositionEnd}
+              onCompositionStart={() => {
+                composingRef.current = true;
+              }}
+              onKeyDown={handleKeyDown}
+              onPaste={handlePaste}
+              placeholder={placeholder}
+              readOnly={workspaceTrigger}
+              rows={2}
+              value={value}
+            />
+            <div
+              ref={mirrorRef}
+              aria-hidden
+              className={css.mirror}
+              data-input-mirror
+            >{`${value}\n`}</div>
+          </div>
+        </div>
+        <div className={css.row}>
+          <div className={css.tools}>
+            <Tooltip label="添加" side="top" delayMs={500}>
+              <button
+                aria-expanded={addMenuOpen}
+                aria-haspopup="menu"
+                aria-label="添加"
+                className={css.add}
+                disabled={disabled && !workspaceTrigger}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setCommandsOpen(false);
+                  setAddMenuOpen((open) => !open);
+                }}
+                onMouseDown={keepFocus}
+                type="button"
+              >
+                <IconPlusOutline16 size={14} />
+              </button>
+            </Tooltip>
+          </div>
+          <div className={css.trailing}>
+            {rightItems}
+            <Tooltip label={primaryLabel} side="top" delayMs={500}>
+              <button
+                aria-label={primaryLabel}
+                className={css.primary}
+                disabled={primaryStops ? onStop === undefined : !canSubmit}
+                onClick={primaryStops ? onStop : onSubmit}
+                onMouseDown={keepFocus}
+                type="button"
+              >
+                {primaryStops ? <IconStopFill16 /> : <IconSendOutline16 />}
+              </button>
+            </Tooltip>
+          </div>
+        </div>
+      </div>
+      {footer}
+    </div>
+  );
+}
+
+function revealSelection(
+  input: HTMLTextAreaElement,
+  scroll: HTMLDivElement | null,
+  mirror: HTMLDivElement | null,
+): void {
+  const caret = input.selectionDirection === 'backward' ? input.selectionStart : input.selectionEnd;
+  revealCaret(scroll, mirror, caret ?? input.value.length);
+}
+
+function revealCaret(
+  scroll: HTMLDivElement | null,
+  mirror: HTMLDivElement | null,
+  caret: number,
+): void {
+  const text = mirror?.firstChild;
+  if (scroll === null || mirror === null || !(text instanceof Text)) return;
+  if (scroll.scrollHeight <= scroll.clientHeight) return;
+  const at = Math.min(caret, text.data.length);
+  const afterNewline = at > 0 && text.data[at - 1] === '\n';
+  const range = document.createRange();
+  range.setStart(text, afterNewline ? at - 1 : at);
+  if (afterNewline) range.setEnd(text, at);
+  else range.collapse(true);
+  const lineHeight = afterNewline ? Number.parseFloat(getComputedStyle(mirror).lineHeight) : 0;
+  const caretRect = range.getBoundingClientRect();
+  const scrollRect = scroll.getBoundingClientRect();
+  if (caretRect.bottom + lineHeight > scrollRect.bottom) {
+    scroll.scrollTop += caretRect.bottom + lineHeight - scrollRect.bottom;
+  } else if (caretRect.top + lineHeight < scrollRect.top) {
+    scroll.scrollTop -= scrollRect.top - caretRect.top - lineHeight;
+  }
+}
+
+/** DSH composer model menu adapted to the enterprise-authorized model list. */
+export function DshModelSelect({
+  ariaLabel,
+  value,
+  disabled = false,
+  options,
+  onChange,
+}: DshModelSelectProps) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const id = useId();
+  const selected = options.find((option) => option.value === value);
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = (event: globalThis.MouseEvent): void => {
+      if (event.target instanceof Node && rootRef.current?.contains(event.target) === true) return;
+      setOpen(false);
+    };
+    document.addEventListener('mousedown', closeOutside);
+    return () => {
+      document.removeEventListener('mousedown', closeOutside);
+    };
+  }, [open]);
+
+  const close = (restoreFocus = false): void => {
+    setOpen(false);
+    if (restoreFocus)
+      window.queueMicrotask(() => {
+        triggerRef.current?.focus();
+      });
+  };
+
+  const moveFocus = (offset: number): void => {
+    const items = itemRefs.current.filter((item) => item !== null);
+    if (items.length === 0) return;
+    const current = items.findIndex((item) => item === document.activeElement);
+    items[(Math.max(0, current) + offset + items.length) % items.length]?.focus();
+  };
+
+  return (
+    <div
+      className={css.modelRoot}
+      onBlur={(event) => {
+        if (
+          event.relatedTarget instanceof Node &&
+          rootRef.current?.contains(event.relatedTarget) === true
+        )
+          return;
+        close();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && open) {
+          event.preventDefault();
+          close(true);
+        } else if (open && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+          event.preventDefault();
+          moveFocus(event.key === 'ArrowDown' ? 1 : -1);
+        }
+      }}
+      ref={rootRef}
+    >
+      <button
+        aria-controls={open ? `${id}-menu` : undefined}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-label={ariaLabel}
+        className={css.modelTrigger}
+        disabled={disabled}
+        onClick={() => {
+          setOpen((current) => !current);
+        }}
+        ref={triggerRef}
+        title={selected?.label ?? ariaLabel}
+        type="button"
+      >
+        <span className={css.modelTriggerLabel}>{selected?.label ?? '选择模型'}</span>
+        <IconChevronDownOutline14
+          className={clsx(css.modelChevron, open && css.modelChevronOpen)}
+        />
+      </button>
+      {open && (
+        <div aria-label={ariaLabel} className={css.modelMenu} id={`${id}-menu`} role="menu">
+          <div className={css.modelGroupTitle}>企业可用模型</div>
+          <div className={css.modelOptions}>
+            {options.map((option, index) => {
+              const checked = option.value === value;
+              return (
+                <button
+                  aria-checked={checked}
+                  className={css.modelOption}
+                  key={option.value}
+                  onClick={() => {
+                    if (!checked) onChange(option.value);
+                    close(true);
+                  }}
+                  ref={(node) => {
+                    itemRefs.current[index] = node;
+                  }}
+                  role="menuitemradio"
+                  type="button"
+                >
+                  <span className={css.modelOptionCopy}>
+                    <span className={css.modelName}>{option.label}</span>
+                    {option.description !== undefined && (
+                      <span className={css.modelDescription}>{option.description}</span>
+                    )}
+                  </span>
+                  <span className={css.modelCheck}>{checked && <IconCheckOutline16 />}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

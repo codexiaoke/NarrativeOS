@@ -1,0 +1,140 @@
+/* Copied from the official DSH QueueDock presentation. */
+.dock {
+  width: min(
+    calc(var(--dsh-composer-card-max-width) - 2 * var(--dsh-composer-dock-inset)),
+    calc(100% - 2 * (var(--dsh-composer-side-clearance) + var(--dsh-composer-dock-inset)))
+  );
+  margin: 0 auto;
+}
+
+.panel {
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-base);
+  box-shadow: var(--dsw-shadow-lv1);
+}
+
+.header,
+.row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.header {
+  cursor: pointer;
+  text-align: left;
+}
+
+.header:hover:not(:disabled),
+.row:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.header:disabled {
+  cursor: default;
+}
+
+.lead,
+.chevron,
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.lead {
+  width: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.count {
+  flex: 1;
+  padding-inline: 6px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.chevron {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.header + .list:not([hidden]) {
+  border-top: 1px solid var(--dsw-alias-border-l1);
+}
+.list[hidden] {
+  display: none;
+}
+.row + .row {
+  border-top: 1px solid var(--dsw-alias-border-l1);
+}
+
+.preview {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 6px;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor {
+  flex: 1;
+  min-width: 0;
+  margin-inline: 6px;
+  padding: 2px 6px;
+  border: 1px solid var(--dsw-alias-state-business-primary);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  outline: none;
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.row:hover .actions,
+.row:focus-within .actions {
+  opacity: 1;
+}
+
+.action {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.action:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.action:disabled {
+  opacity: 0.35;
+  cursor: default;
+}

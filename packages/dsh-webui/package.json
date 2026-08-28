@@ -1,0 +1,73 @@
+{
+  "name": "@narrativeos/dsh-webui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./primitives": "./src/primitives/index.ts",
+    "./primitives/Button": "./src/primitives/Button.tsx",
+    "./primitives/MarkdownText": "./src/primitives/markdown/MarkdownText.tsx",
+    "./primitives/StateDot": "./src/primitives/StateDot.tsx",
+    "./conversation/AssistantMarkdown": "./src/conversation/chat/AssistantMarkdown.tsx",
+    "./conversation/GenericCommandCard": "./src/conversation/chat/GenericCommandCard.tsx",
+    "./conversation/DshChatView": "./src/conversation/chat/DshChatView.tsx",
+    "./conversation/DshDetailsPanel": "./src/conversation/skeleton/DshDetailsPanel.tsx",
+    "./conversation/DshConversationRoot": "./src/conversation/skeleton/DshConversationRoot.tsx",
+    "./conversation/contracts": "./src/conversation/contracts.ts",
+    "./conversation/DshComposerAddMenu": "./src/conversation/composer/DshComposerAddMenu.tsx",
+    "./conversation/DshInputBar": "./src/conversation/composer/DshInputBar.tsx",
+    "./conversation/DshApprovalComposer": "./src/conversation/composer/DshApprovalComposer.tsx",
+    "./conversation/DshRequiredActionComposer": "./src/conversation/composer/DshRequiredActionComposer.tsx",
+    "./conversation/DshQuestionComposer": "./src/conversation/composer/DshQuestionComposer.tsx",
+    "./conversation/DshQueueDock": "./src/conversation/queue/DshQueueDock.tsx",
+    "./conversation/DshSessionDock": "./src/conversation/dock/DshSessionDock.tsx",
+    "./conversation/DshComposerAttachments": "./src/conversation/attachment/DshComposerAttachments.tsx",
+    "./conversation/DshMessageImages": "./src/conversation/attachment/DshMessageImages.tsx",
+    "./layout/DshAppFrame": "./src/layout/DshAppFrame.tsx",
+    "./layout/columns": "./src/layout/columns.ts",
+    "./settings/DshSettingsTrigger": "./src/settings/DshSettingsTrigger.tsx",
+    "./sidebar/SidebarRoot": "./src/sidebar/SidebarRoot.tsx",
+    "./workspace/DshSessionBrowser": "./src/workspace/DshSessionBrowser.tsx",
+    "./workspace/DshWorkspacePicker": "./src/workspace/DshWorkspacePicker.tsx"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@narrativeos/runtime-contracts": "workspace:*",
+    "@gsap/react": "^2.1.2",
+    "@shikijs/langs": "^4.3.1",
+    "@types/mdast": "^4.0.4",
+    "anser": "^2.3.5",
+    "clsx": "^2.0.0",
+    "gsap": "^3.15.0",
+    "katex": "^0.16.47",
+    "mdast-util-from-markdown": "^2.0.3",
+    "mdast-util-gfm": "^3.1.0",
+    "mdast-util-math": "^3.0.0",
+    "micromark-core-commonmark": "^2.0.3",
+    "micromark-extension-gfm": "^3.0.0",
+    "micromark-extension-math": "^3.1.0",
+    "micromark-factory-space": "^2.0.1",
+    "micromark-util-character": "^2.1.1",
+    "micromark-util-classify-character": "^2.0.1",
+    "micromark-util-sanitize-uri": "^2.0.1",
+    "micromark-util-symbol": "^2.0.1",
+    "micromark-util-types": "^2.0.2",
+    "shiki": "^4.3.1"
+  },
+  "peerDependencies": {
+    "react": ">=18 <20",
+    "react-dom": ">=18 <20"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.1",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.4",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "typescript": "6.0.3"
+  }
+}
