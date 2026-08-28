@@ -4,6 +4,8 @@ import type { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
 import {
   DSH_RUNTIME_EVENT_CHANNEL,
   DSH_RUNTIME_LIST_MODELS_CHANNEL,
+  DSH_RUNTIME_LIST_STORED_SESSIONS_CHANNEL,
+  DSH_RUNTIME_LOAD_STORED_SESSION_CHANNEL,
   DSH_RUNTIME_SELECT_MODEL_CHANNEL,
   DSH_RUNTIME_SEND_MESSAGE_CHANNEL,
   DSH_RUNTIME_START_SESSION_CHANNEL,
@@ -47,6 +49,14 @@ describe('registerDshIpc', () => {
         return removeListener;
       }),
       listModels: vi.fn(() => ({ models: [], selection: {} })),
+      listStoredSessions: vi.fn(async () => ({ sessions: [] })),
+      loadStoredSession: vi.fn(async (sessionId) => ({
+        createdAt: 1,
+        sessionId,
+        title: '雨夜重逢',
+        turns: [],
+        updatedAt: 2,
+      })),
       selectModel: vi.fn(async (_sessionId, selection) => selection),
       sendMessage: vi.fn(async () => ({
         messageId: 'message-1',
@@ -78,6 +88,21 @@ describe('registerDshIpc', () => {
       ),
     ).resolves.toMatchObject({ modelId: 'deepseek-v4-pro', reasoningEffort: 'max' });
     expect(electron.handlers.has(DSH_RUNTIME_LIST_MODELS_CHANNEL)).toBe(true);
+    await expect(
+      electron.handlers.get(DSH_RUNTIME_LIST_STORED_SESSIONS_CHANNEL)?.({}, undefined),
+    ).resolves.toEqual({ sessions: [] });
+    await expect(
+      electron.handlers.get(DSH_RUNTIME_LOAD_STORED_SESSION_CHANNEL)?.(
+        {},
+        { sessionId: 'story-1' },
+      ),
+    ).resolves.toMatchObject({ sessionId: 'story-1', title: '雨夜重逢' });
+    await expect(
+      electron.handlers.get(DSH_RUNTIME_LOAD_STORED_SESSION_CHANNEL)?.(
+        {},
+        { sessionId: '../escape' },
+      ),
+    ).rejects.toThrow();
 
     listenerHolder.current?.({ message: 'closed', type: 'runtime.closed' });
     expect(electron.send).toHaveBeenCalledWith(DSH_RUNTIME_EVENT_CHANNEL, {
@@ -87,6 +112,6 @@ describe('registerDshIpc', () => {
 
     dispose();
     expect(removeListener).toHaveBeenCalledOnce();
-    expect(electron.removeHandler).toHaveBeenCalledTimes(8);
+    expect(electron.removeHandler).toHaveBeenCalledTimes(10);
   });
 });

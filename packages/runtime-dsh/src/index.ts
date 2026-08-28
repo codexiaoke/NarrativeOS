@@ -10,6 +10,8 @@ import type {
   RuntimeModelDescriptor,
   RuntimeModelSelection,
   RuntimeReasoningEffort,
+  RuntimeStoredConversation,
+  RuntimeStoredSessionCatalog,
   RuntimeStatus,
 } from '@narrativeos/runtime-contracts';
 
@@ -20,6 +22,7 @@ import {
   type DshNotification,
 } from './json-rpc-client.ts';
 import { presentRuntimeError } from './presentable-error.ts';
+import { DshSessionCatalogReader } from './session-catalog.ts';
 
 const SESSION_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/u;
 const DEFAULT_MODEL = 'deepseek-v4-flash';
@@ -67,6 +70,7 @@ interface SessionSlot {
 
 /** Local-only DSH control plane. Secrets and child-process ownership stay in Electron Main. */
 export class DshRuntimeAdapter {
+  readonly #catalog: DshSessionCatalogReader;
   readonly #listeners = new Set<(event: RuntimeEvent) => void>();
   readonly #options: DshRuntimeOptions;
   readonly #sessions = new Map<string, SessionSlot>();
@@ -76,6 +80,17 @@ export class DshRuntimeAdapter {
       throw new Error('DSH runtime roots must be absolute.');
     }
     this.#options = options;
+    this.#catalog = new DshSessionCatalogReader(options.dataRoot);
+  }
+
+  /** Lists durable DSH sessions without starting a model process. */
+  public listStoredSessions(): Promise<RuntimeStoredSessionCatalog> {
+    return this.#catalog.list();
+  }
+
+  /** Loads one durable DSH conversation without starting or resuming its Agent. */
+  public loadStoredSession(sessionId: string): Promise<RuntimeStoredConversation> {
+    return this.#catalog.load(validateSessionId(sessionId));
   }
 
   public async status(): Promise<RuntimeStatus> {

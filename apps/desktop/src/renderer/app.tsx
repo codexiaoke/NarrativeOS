@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { AssistantMarkdown } from '@narrativeos/dsh-webui/conversation/AssistantMarkdown';
 import { DshActivityCard } from '@narrativeos/dsh-webui/conversation/DshActivityCard';
@@ -22,6 +22,9 @@ import type {
   RuntimeEvent,
   RuntimeModelCatalog,
   RuntimeModelSelection,
+  RuntimeStoredConversation,
+  RuntimeStoredSessionSummary,
+  RuntimeStoredTurn,
   RuntimeStatus,
 } from '@narrativeos/runtime-contracts';
 
@@ -92,6 +95,8 @@ type AssistantItem =
   AssistantContentItem | AssistantSubagentItem | AssistantToolItem | AssistantWorkflowItem;
 
 interface CreativeSession {
+  readonly blank: boolean;
+  readonly hydrated: boolean;
   readonly id: string;
   readonly title: string;
   readonly updatedAt: number;
@@ -138,18 +143,51 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const [apiKey, setApiKey] = useState('');
   const [savingCredential, setSavingCredential] = useState(false);
   const [credentialError, setCredentialError] = useState<string | null>(null);
+  const sessionLoadSequence = useRef(0);
 
   const selectedSession =
     sessions.find((session) => session.id === selectedSessionId) ?? sessions[0];
 
   useEffect(() => {
-    void bridge.dsh
-      .startSession({ sessionId: initialSession.id })
-      .then(() => bridge.dsh.listModels({ sessionId: initialSession.id }))
-      .then(setModelCatalog)
-      .catch((error: unknown) => {
+    let cancelled = false;
+    const restoreLatestSession = async (): Promise<void> => {
+      const sequence = ++sessionLoadSequence.current;
+      try {
+        const catalog = await bridge.dsh.listStoredSessions();
+        const latest = catalog.sessions[0];
+        if (latest === undefined) {
+          await bridge.dsh.startSession({ sessionId: initialSession.id });
+          const models = await bridge.dsh.listModels({ sessionId: initialSession.id });
+          if (!cancelled && sequence === sessionLoadSequence.current) setModelCatalog(models);
+          return;
+        }
+        const [stored] = await Promise.all([
+          bridge.dsh.loadStoredSession({ sessionId: latest.sessionId }),
+          bridge.dsh.startSession({ sessionId: latest.sessionId }),
+        ]);
+        const models = await bridge.dsh.listModels({ sessionId: latest.sessionId });
+        if (cancelled || sequence !== sessionLoadSequence.current) return;
+        const restored = restoreConversation(stored);
+        setSessions(
+          catalog.sessions.map((summary) =>
+            summary.sessionId === restored.id ? restored : sessionFromSummary(summary),
+          ),
+        );
+        setSelectedSessionId(restored.id);
+        setModelCatalog(models);
+      } catch (error: unknown) {
+        if (cancelled || sequence !== sessionLoadSequence.current) return;
         setRuntimeError(errorMessage(error));
-      });
+        try {
+          await bridge.dsh.startSession({ sessionId: initialSession.id });
+          const models = await bridge.dsh.listModels({ sessionId: initialSession.id });
+          if (!cancelled && sequence === sessionLoadSequence.current) setModelCatalog(models);
+        } catch (fallbackError: unknown) {
+          if (!cancelled) setRuntimeError(errorMessage(fallbackError));
+        }
+      }
+    };
+    void restoreLatestSession();
     void bridge.dsh
       .status()
       .then((status) => {
@@ -167,6 +205,9 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       .catch((error: unknown) => {
         setRuntimeError(errorMessage(error));
       });
+    return () => {
+      cancelled = true;
+    };
   }, [bridge, initialSession.id]);
 
   useEffect(
@@ -178,8 +219,9 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   );
 
   const startSession = useCallback(() => {
+    sessionLoadSequence.current += 1;
     const session = newSession();
-    setSessions((current) => [session, ...current.filter((item) => item.messages.length > 0)]);
+    setSessions((current) => [session, ...current.filter((item) => !item.blank)]);
     setSelectedSessionId(session.id);
     setDraft('');
     setRuntimeError(null);
@@ -194,16 +236,33 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
 
   const selectSession = useCallback(
     (sessionId: string) => {
+      const summary = sessions.find((session) => session.id === sessionId);
+      if (summary === undefined) return;
+      const sequence = ++sessionLoadSequence.current;
       setSelectedSessionId(sessionId);
       setRuntimeError(null);
-      void bridge.dsh
-        .listModels({ sessionId })
-        .then(setModelCatalog)
+      const stored = summary.hydrated
+        ? Promise.resolve(summary)
+        : bridge.dsh
+            .loadStoredSession({ sessionId })
+            .then(restoreConversation)
+            .then((restored) => {
+              if (sequence !== sessionLoadSequence.current) return restored;
+              setSessions((current) =>
+                current.map((session) => (session.id === restored.id ? restored : session)),
+              );
+              return restored;
+            });
+      void Promise.all([bridge.dsh.startSession({ sessionId }), stored])
+        .then(() => bridge.dsh.listModels({ sessionId }))
+        .then((models) => {
+          if (sequence === sessionLoadSequence.current) setModelCatalog(models);
+        })
         .catch((error: unknown) => {
-          setRuntimeError(errorMessage(error));
+          if (sequence === sessionLoadSequence.current) setRuntimeError(errorMessage(error));
         });
     },
-    [bridge],
+    [bridge, sessions],
   );
 
   const selectModel = useCallback(
@@ -232,7 +291,14 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
 
   const submit = useCallback(() => {
     const text = draft.trim();
-    if (text === '' || selectedSession === undefined || runningSessionId !== null) return;
+    if (
+      text === '' ||
+      selectedSession === undefined ||
+      !selectedSession.hydrated ||
+      runningSessionId !== null
+    ) {
+      return;
+    }
     if (credentialConfigured !== true) {
       setSettingsOpen(true);
       return;
@@ -262,6 +328,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
     setSessions((current) =>
       updateSession(current, sessionId, (session) => ({
         ...session,
+        blank: false,
         messages: [...session.messages, userMessage, assistantMessage],
         title: session.messages.length === 0 ? titleFrom(text) : session.title,
         updatedAt: Date.now(),
@@ -335,10 +402,12 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       });
   }, [apiKey, bridge, savingCredential]);
 
+  const selectedSessionLoading = selectedSession?.hydrated === false;
+
   const conversation = useMemo(
     () => (
       <DshConversationRoot
-        empty={(selectedSession?.messages.length ?? 0) === 0}
+        empty={!selectedSessionLoading && (selectedSession?.blank ?? true)}
         headline="把片段或场景交给我"
         previewLabel="AI 原生创作"
         heroBrandMark={<NarrativeMark />}
@@ -348,21 +417,25 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
             forceFollowKey={lastUserMessageId(selectedSession)}
             sessionKey={selectedSession?.id ?? null}
           >
-            {selectedSession?.messages.map((message) => (
-              <DshChatFlowItem key={message.id}>
-                {message.role === 'user' ? (
-                  <DshUserBubble text={message.text} />
-                ) : (
-                  <AssistantMessage message={message} />
-                )}
-              </DshChatFlowItem>
-            ))}
+            {selectedSessionLoading ? (
+              <DshTurnStatus>正在恢复会话…</DshTurnStatus>
+            ) : (
+              selectedSession?.messages.map((message) => (
+                <DshChatFlowItem key={message.id}>
+                  {message.role === 'user' ? (
+                    <DshUserBubble text={message.text} />
+                  ) : (
+                    <AssistantMessage message={message} />
+                  )}
+                </DshChatFlowItem>
+              ))
+            )}
           </DshChatView>
         }
         composer={
           <DshInputBar
             ariaLabel="描述你想创作的内容"
-            disabled={runtimeStatus?.availability !== 'ready'}
+            disabled={runtimeStatus?.availability !== 'ready' || selectedSessionLoading}
             footer={<ComposerFooter status={runtimeStatus} error={runtimeError} />}
             onChange={setDraft}
             onStop={stop}
@@ -382,7 +455,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
             running={runningSessionId === selectedSession?.id}
             sessionId={selectedSession?.id ?? null}
             value={draft}
-            variant={(selectedSession?.messages.length ?? 0) === 0 ? 'hero' : 'composer'}
+            variant={(selectedSession?.blank ?? true) ? 'hero' : 'composer'}
           />
         }
       />
@@ -395,6 +468,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       runningSessionId,
       selectModel,
       selectedSession,
+      selectedSessionLoading,
       stop,
       submit,
     ],
@@ -404,7 +478,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
     <main aria-label="NarrativeOS AI 创作工作台" className="ai-workbench">
       <DshAppFrame
         detailsOpen={false}
-        sessionBlank={(selectedSession?.messages.length ?? 0) === 0}
+        sessionBlank={selectedSession?.blank ?? true}
         sessionId={selectedSession?.id}
         conversation={conversation}
         renderSidebar={({ collapsed, toggleSidebar, width }) => (
@@ -430,7 +504,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
                     runningSessionId={runningSessionId}
                     selectedSessionId={selectedSession?.id ?? null}
                     sessions={sessions.map((session) => ({
-                      blank: session.messages.length === 0,
+                      blank: session.blank,
                       sessionId: session.id,
                       title: session.title,
                       updatedAt: session.updatedAt,
@@ -643,11 +717,58 @@ function NarrativeMark({ compact = false }: { readonly compact?: boolean }) {
 
 function newSession(): CreativeSession {
   return {
+    blank: true,
+    hydrated: true,
     id: `story-${crypto.randomUUID().replaceAll('-', '')}`,
     messages: [],
     title: '新创作',
     updatedAt: Date.now(),
   };
+}
+
+function sessionFromSummary(summary: RuntimeStoredSessionSummary): CreativeSession {
+  return {
+    blank: summary.blank,
+    hydrated: false,
+    id: summary.sessionId,
+    messages: [],
+    title: summary.title,
+    updatedAt: summary.updatedAt,
+  };
+}
+
+function restoreConversation(stored: RuntimeStoredConversation): CreativeSession {
+  return {
+    blank: stored.turns.length === 0,
+    hydrated: true,
+    id: stored.sessionId,
+    messages: stored.turns.flatMap(restoreTurn),
+    title: stored.title,
+    updatedAt: stored.updatedAt,
+  };
+}
+
+function restoreTurn(turn: RuntimeStoredTurn): readonly ConversationMessage[] {
+  let assistant: ConversationMessage = {
+    id: `assistant-${turn.runId}`,
+    items: [],
+    role: 'assistant',
+    runId: turn.runId,
+    startedAt: turn.startedAt,
+    status: 'running',
+    text: '',
+  };
+  for (const event of turn.events) assistant = projectAssistantEvent(assistant, event);
+  if (assistant.status === 'running') {
+    assistant = { ...assistant, status: turn.completedAt === undefined ? 'error' : 'complete' };
+  }
+  if (turn.completedAt !== undefined) assistant = { ...assistant, completedAt: turn.completedAt };
+  return [
+    ...(turn.prompt === ''
+      ? []
+      : [{ id: `user-${turn.runId}`, role: 'user' as const, text: turn.prompt }]),
+    assistant,
+  ];
 }
 
 function titleFrom(text: string): string {
@@ -909,6 +1030,165 @@ function appendContent(
     items.push(contentItem(contentKind, text));
   }
   return { ...message, items };
+}
+
+function projectAssistantEvent(
+  message: ConversationMessage,
+  event: RuntimeEvent,
+): ConversationMessage {
+  if (event.type === 'reasoning.delta' || event.type === 'message.delta') {
+    return appendContent(
+      message,
+      event.type === 'reasoning.delta' ? 'reasoning' : 'text',
+      event.text,
+    );
+  }
+  if (event.type === 'message.completed') {
+    const hasText = (message.items ?? []).some(
+      (item) => item.kind === 'content' && item.contentKind === 'text',
+    );
+    return hasText
+      ? { ...message, runId: event.runId }
+      : appendContent(message, 'text', event.text);
+  }
+  if (event.type === 'tool.started') {
+    return {
+      ...message,
+      items: [
+        ...(message.items ?? []),
+        {
+          callId: event.callId,
+          id: `tool-${event.callId}`,
+          ...(event.input === undefined ? {} : { input: event.input }),
+          kind: 'tool',
+          name: event.toolName,
+          status: 'running',
+        },
+      ],
+      runId: event.runId,
+    };
+  }
+  if (event.type === 'tool.completed') {
+    return {
+      ...message,
+      items: (message.items ?? []).map((item) =>
+        item.kind === 'tool' && item.callId === event.callId
+          ? {
+              ...item,
+              ...(event.output === undefined ? {} : { output: event.output }),
+              status: event.failed ? 'error' : 'complete',
+            }
+          : item,
+      ),
+      runId: event.runId,
+    };
+  }
+  if (event.type === 'workflow.started') {
+    return {
+      ...message,
+      items: [
+        ...(message.items ?? []),
+        {
+          agents: [],
+          id: `workflow-${event.workflowRunId}`,
+          kind: 'workflow',
+          name: event.name,
+          status: 'running',
+          workflowRunId: event.workflowRunId,
+        },
+      ],
+      runId: event.runId,
+    };
+  }
+  if (event.type === 'workflow.agent.started' || event.type === 'workflow.agent.completed') {
+    return {
+      ...message,
+      items: (message.items ?? []).map((item) => {
+        if (item.kind !== 'workflow' || item.workflowRunId !== event.workflowRunId) return item;
+        if (event.type === 'workflow.agent.started') {
+          return {
+            ...item,
+            agents: [
+              ...item.agents.filter((agent) => agent.sequence !== event.sequence),
+              {
+                childSessionId: event.childSessionId,
+                label: event.label,
+                ...(event.phase === undefined ? {} : { phase: event.phase }),
+                sequence: event.sequence,
+              },
+            ].sort((left, right) => left.sequence - right.sequence),
+          };
+        }
+        return {
+          ...item,
+          agents: item.agents.map((agent) =>
+            agent.sequence === event.sequence ? { ...agent, outcome: event.outcome } : agent,
+          ),
+        };
+      }),
+      runId: event.runId,
+    };
+  }
+  if (event.type === 'workflow.completed') {
+    return {
+      ...message,
+      items: (message.items ?? []).map((item) =>
+        item.kind === 'workflow' && item.workflowRunId === event.workflowRunId
+          ? {
+              ...item,
+              status: event.stopReason === 'completed' ? 'complete' : 'error',
+              stopReason: event.stopReason,
+            }
+          : item,
+      ),
+      runId: event.runId,
+    };
+  }
+  if (event.type === 'subagent.started') {
+    return {
+      ...message,
+      items: [
+        ...(message.items ?? []),
+        {
+          childSessionId: event.childSessionId,
+          id: `subagent-${event.childSessionId}`,
+          kind: 'subagent',
+          status: 'running',
+        },
+      ],
+      runId: event.runId,
+    };
+  }
+  if (event.type === 'subagent.completed') {
+    return {
+      ...message,
+      items: (message.items ?? []).map((item) =>
+        item.kind === 'subagent' && item.childSessionId === event.childSessionId
+          ? {
+              ...item,
+              ...(event.output === undefined ? {} : { output: event.output }),
+              status: event.failed ? 'error' : 'complete',
+              stopReason: event.stopReason,
+            }
+          : item,
+      ),
+      runId: event.runId,
+    };
+  }
+  if (event.type === 'run.failed') {
+    return {
+      ...message,
+      items:
+        (message.items ?? []).length === 0 ? [contentItem('text', event.message)] : message.items,
+      runId: event.runId,
+      status: 'error',
+      text: '',
+    };
+  }
+  if (event.type === 'run.completed' || event.type === 'run.cancelled') {
+    return { ...message, runId: event.runId, status: 'complete', text: '' };
+  }
+  return message;
 }
 
 function contentItem(

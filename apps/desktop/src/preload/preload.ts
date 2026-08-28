@@ -500,6 +500,8 @@ import {
   DSH_RUNTIME_EXECUTE_COMMAND_CHANNEL,
   DSH_RUNTIME_LIST_COMMANDS_CHANNEL,
   DSH_RUNTIME_LIST_MODELS_CHANNEL,
+  DSH_RUNTIME_LIST_STORED_SESSIONS_CHANNEL,
+  DSH_RUNTIME_LOAD_STORED_SESSION_CHANNEL,
   DSH_RUNTIME_SELECT_MODEL_CHANNEL,
   DSH_RUNTIME_SEND_MESSAGE_CHANNEL,
   DSH_RUNTIME_START_SESSION_CHANNEL,
@@ -515,6 +517,8 @@ import {
   runtimeSessionInputSchema,
   runtimeSessionStartedSchema,
   runtimeStartSessionInputSchema,
+  runtimeStoredConversationSchema,
+  runtimeStoredSessionCatalogSchema,
   runtimeStatusSchema,
   type DshRuntimeBridge,
   type RuntimeCommandDescriptor,
@@ -915,6 +919,18 @@ const bridge: NarrativeOSBridge = Object.freeze({
       const payload = runtimeSessionInputSchema.parse(input);
       const response: unknown = await ipcRenderer.invoke(DSH_RUNTIME_LIST_MODELS_CHANNEL, payload);
       return runtimeModelCatalogSchema.parse(response);
+    },
+    listStoredSessions: async () => {
+      const response: unknown = await ipcRenderer.invoke(DSH_RUNTIME_LIST_STORED_SESSIONS_CHANNEL);
+      return runtimeStoredSessionCatalogSchema.parse(response);
+    },
+    loadStoredSession: async (input: RuntimeSessionInput) => {
+      const payload = runtimeSessionInputSchema.parse(input);
+      const response: unknown = await ipcRenderer.invoke(
+        DSH_RUNTIME_LOAD_STORED_SESSION_CHANNEL,
+        payload,
+      );
+      return runtimeStoredConversationSchema.parse(response);
     },
     onEvent: (listener: (event: RuntimeEvent) => void) => {
       const handler = (_event: Electron.IpcRendererEvent, rawEvent: unknown): void => {

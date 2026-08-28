@@ -4,7 +4,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AiProviderCatalog } from '@narrativeos/contracts';
-import type { RuntimeEvent, RuntimeSendMessageInput } from '@narrativeos/runtime-contracts';
+import type {
+  RuntimeEvent,
+  RuntimeSendMessageInput,
+  RuntimeStoredConversation,
+} from '@narrativeos/runtime-contracts';
 
 import { App } from './app';
 
@@ -51,7 +55,7 @@ const modelCatalog = {
   },
 };
 
-function fakeBridge() {
+function fakeBridge(stored?: RuntimeStoredConversation) {
   let listener: ((event: RuntimeEvent) => void) | undefined;
   return {
     bridge: {
@@ -64,6 +68,24 @@ function fakeBridge() {
         executeCommand: vi.fn(async () => {}),
         listCommands: vi.fn(async () => []),
         listModels: vi.fn(async () => modelCatalog),
+        listStoredSessions: vi.fn(async () => ({
+          sessions:
+            stored === undefined
+              ? []
+              : [
+                  {
+                    blank: stored.turns.length === 0,
+                    createdAt: stored.createdAt,
+                    sessionId: stored.sessionId,
+                    title: stored.title,
+                    updatedAt: stored.updatedAt,
+                  },
+                ],
+        })),
+        loadStoredSession: vi.fn(async (input: { readonly sessionId: string }) => {
+          if (stored?.sessionId === input.sessionId) return stored;
+          throw new Error('未找到指定的 DSH 会话。');
+        }),
         onEvent: vi.fn((next: (event: RuntimeEvent) => void) => {
           listener = next;
           return () => {
@@ -136,6 +158,114 @@ describe('App', () => {
       expect(screen.queryByRole('navigation', { name: '创作会话' })).toBeNull();
       expect(screen.queryByRole('treeitem', { name: '新创作' })).toBeNull();
       expect(screen.getByRole('button', { name: '搜索会话' })).toBeTruthy();
+    });
+  });
+
+  it('restores the latest durable DSH conversation on startup', async () => {
+    const sessionId = 'story-restored';
+    const runId = '870dc547-1cd8-42ae-87d2-08a6ed3c4257';
+    const runtime = fakeBridge({
+      createdAt: 100,
+      sessionId,
+      title: '雨夜车站',
+      turns: [
+        {
+          completedAt: 180,
+          events: [
+            {
+              runId,
+              sessionId,
+              text: '先确认人物冲突。',
+              type: 'reasoning.delta',
+            },
+            {
+              callId: 'call-1',
+              input: { focus: '冲突' },
+              runId,
+              sessionId,
+              toolName: 'subagent',
+              type: 'tool.started',
+            },
+            {
+              callId: 'call-1',
+              failed: false,
+              output: '冲突已确认',
+              runId,
+              sessionId,
+              type: 'tool.completed',
+            },
+            {
+              name: '双版本冲突',
+              runId,
+              sessionId,
+              type: 'workflow.started',
+              workflowRunId: 'workflow-1',
+            },
+            {
+              childSessionId: 'child-1',
+              label: '悬疑版',
+              runId,
+              sequence: 1,
+              sessionId,
+              type: 'workflow.agent.started',
+              workflowRunId: 'workflow-1',
+            },
+            {
+              outcome: 'completed',
+              runId,
+              sequence: 1,
+              sessionId,
+              type: 'workflow.agent.completed',
+              workflowRunId: 'workflow-1',
+            },
+            {
+              runId,
+              sessionId,
+              stopReason: 'completed',
+              type: 'workflow.completed',
+              workflowRunId: 'workflow-1',
+            },
+            {
+              runId,
+              sessionId,
+              text: '两人在最后一班车前错身。',
+              type: 'message.delta',
+            },
+            {
+              runId,
+              sessionId,
+              text: '两人在最后一班车前错身。',
+              type: 'message.completed',
+            },
+            { runId, sessionId, type: 'run.completed' },
+          ],
+          prompt: '写一个雨夜车站重逢场景',
+          runId,
+          startedAt: 120,
+        },
+      ],
+      updatedAt: 180,
+    });
+
+    render(<App bridge={runtime.bridge} />);
+
+    expect(await screen.findByRole('treeitem', { name: '雨夜车站' })).toBeTruthy();
+    expect(screen.getByText('写一个雨夜车站重逢场景')).toBeTruthy();
+    expect(screen.getByText('先确认人物冲突。')).toBeTruthy();
+    expect(screen.getByText('子 Agent 工具')).toBeTruthy();
+    expect(screen.getByText('工作流 · 双版本冲突')).toBeTruthy();
+    expect(screen.getByText('两人在最后一班车前错身。')).toBeTruthy();
+    expect(runtime.bridge.dsh.startSession).toHaveBeenCalledWith({ sessionId });
+    expect(runtime.bridge.dsh.loadStoredSession).toHaveBeenCalledWith({ sessionId });
+
+    const input = screen.getByRole('textbox', { name: '描述你想创作的内容' });
+    fireEvent.change(input, { target: { value: '继续完善这个场景' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => {
+      expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledWith({
+        sessionId,
+        text: '继续完善这个场景',
+      });
     });
   });
 

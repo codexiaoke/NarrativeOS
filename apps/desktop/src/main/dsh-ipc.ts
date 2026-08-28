@@ -7,6 +7,8 @@ import {
   DSH_RUNTIME_EXECUTE_COMMAND_CHANNEL,
   DSH_RUNTIME_LIST_COMMANDS_CHANNEL,
   DSH_RUNTIME_LIST_MODELS_CHANNEL,
+  DSH_RUNTIME_LIST_STORED_SESSIONS_CHANNEL,
+  DSH_RUNTIME_LOAD_STORED_SESSION_CHANNEL,
   DSH_RUNTIME_SELECT_MODEL_CHANNEL,
   DSH_RUNTIME_SEND_MESSAGE_CHANNEL,
   DSH_RUNTIME_START_SESSION_CHANNEL,
@@ -24,6 +26,13 @@ export function registerDshIpc(runtime: DshRuntimeAdapter): () => void {
   ipcMain.handle(DSH_RUNTIME_START_SESSION_CHANNEL, (_event, input: unknown) => {
     const parsed = runtimeStartSessionInputSchema.parse(input);
     return { sessionId: runtime.startSession(parsed.sessionId) };
+  });
+  ipcMain.handle(DSH_RUNTIME_LIST_STORED_SESSIONS_CHANNEL, async () => {
+    return runtime.listStoredSessions();
+  });
+  ipcMain.handle(DSH_RUNTIME_LOAD_STORED_SESSION_CHANNEL, async (_event, input: unknown) => {
+    const parsed = runtimeSessionInputSchema.parse(input);
+    return runtime.loadStoredSession(parsed.sessionId);
   });
   ipcMain.handle(DSH_RUNTIME_SEND_MESSAGE_CHANNEL, async (_event, input: unknown) => {
     const parsed = runtimeSendMessageInputSchema.parse(input);
@@ -68,6 +77,8 @@ export function registerDshIpc(runtime: DshRuntimeAdapter): () => void {
     ipcMain.removeHandler(DSH_RUNTIME_LIST_COMMANDS_CHANNEL);
     ipcMain.removeHandler(DSH_RUNTIME_EXECUTE_COMMAND_CHANNEL);
     ipcMain.removeHandler(DSH_RUNTIME_LIST_MODELS_CHANNEL);
+    ipcMain.removeHandler(DSH_RUNTIME_LIST_STORED_SESSIONS_CHANNEL);
+    ipcMain.removeHandler(DSH_RUNTIME_LOAD_STORED_SESSION_CHANNEL);
     ipcMain.removeHandler(DSH_RUNTIME_SELECT_MODEL_CHANNEL);
   };
 }

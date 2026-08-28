@@ -141,6 +141,10 @@ export const DSH_RUNTIME_CANCEL_CHANNEL = 'narrativeos:dsh:cancel' as const;
 export const DSH_RUNTIME_LIST_COMMANDS_CHANNEL = 'narrativeos:dsh:list-commands' as const;
 export const DSH_RUNTIME_EXECUTE_COMMAND_CHANNEL = 'narrativeos:dsh:execute-command' as const;
 export const DSH_RUNTIME_LIST_MODELS_CHANNEL = 'narrativeos:dsh:list-models' as const;
+export const DSH_RUNTIME_LIST_STORED_SESSIONS_CHANNEL =
+  'narrativeos:dsh:list-stored-sessions' as const;
+export const DSH_RUNTIME_LOAD_STORED_SESSION_CHANNEL =
+  'narrativeos:dsh:load-stored-session' as const;
 export const DSH_RUNTIME_SELECT_MODEL_CHANNEL = 'narrativeos:dsh:select-model' as const;
 export const DSH_RUNTIME_EVENT_CHANNEL = 'narrativeos:dsh:event' as const;
 
@@ -444,9 +448,50 @@ export const runtimeEventSchema = z.discriminatedUnion('type', [
   runtimeClosedEventSchema,
 ]);
 
+export const runtimeStoredSessionSummarySchema = z
+  .object({
+    blank: z.boolean(),
+    createdAt: z.number().int().nonnegative(),
+    sessionId: runtimeSessionIdSchema,
+    title: z.string().min(1).max(500),
+    updatedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const runtimeStoredSessionCatalogSchema = z
+  .object({ sessions: runtimeStoredSessionSummarySchema.array().max(200) })
+  .strict();
+
+export const runtimeStoredTurnSchema = z
+  .object({
+    completedAt: z.number().int().nonnegative().optional(),
+    events: runtimeEventSchema.array().max(20_000),
+    prompt: z.string().max(200_000),
+    runId: z.uuid(),
+    startedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const runtimeStoredConversationSchema = z
+  .object({
+    createdAt: z.number().int().nonnegative(),
+    sessionId: runtimeSessionIdSchema,
+    title: z.string().min(1).max(500),
+    turns: runtimeStoredTurnSchema.array().max(500),
+    updatedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export type RuntimeStoredSessionSummary = z.infer<typeof runtimeStoredSessionSummarySchema>;
+export type RuntimeStoredSessionCatalog = z.infer<typeof runtimeStoredSessionCatalogSchema>;
+export type RuntimeStoredTurn = z.infer<typeof runtimeStoredTurnSchema>;
+export type RuntimeStoredConversation = z.infer<typeof runtimeStoredConversationSchema>;
+
 export interface DshRuntimeBridge {
   status(): Promise<RuntimeStatus>;
   startSession(input?: RuntimeStartSessionInput): Promise<RuntimeSessionStarted>;
+  listStoredSessions(): Promise<RuntimeStoredSessionCatalog>;
+  loadStoredSession(input: RuntimeSessionInput): Promise<RuntimeStoredConversation>;
   sendMessage(input: RuntimeSendMessageInput): Promise<RuntimeMessageAccepted>;
   cancel(input: RuntimeSessionInput): Promise<void>;
   listModels(input: RuntimeSessionInput): Promise<RuntimeModelCatalog>;

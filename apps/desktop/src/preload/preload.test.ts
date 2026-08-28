@@ -60,6 +60,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DSH_RUNTIME_EVENT_CHANNEL,
   DSH_RUNTIME_LIST_MODELS_CHANNEL,
+  DSH_RUNTIME_LIST_STORED_SESSIONS_CHANNEL,
+  DSH_RUNTIME_LOAD_STORED_SESSION_CHANNEL,
   DSH_RUNTIME_SELECT_MODEL_CHANNEL,
   DSH_RUNTIME_SEND_MESSAGE_CHANNEL,
   DSH_RUNTIME_START_SESSION_CHANNEL,
@@ -619,6 +621,28 @@ describe('NarrativeOS preload project bridge', () => {
         };
       }
       if (channel === DSH_RUNTIME_START_SESSION_CHANNEL) return { sessionId };
+      if (channel === DSH_RUNTIME_LIST_STORED_SESSIONS_CHANNEL) {
+        return {
+          sessions: [
+            {
+              blank: false,
+              createdAt: 1,
+              sessionId,
+              title: '雨夜重逢',
+              updatedAt: 2,
+            },
+          ],
+        };
+      }
+      if (channel === DSH_RUNTIME_LOAD_STORED_SESSION_CHANNEL) {
+        return {
+          createdAt: 1,
+          sessionId,
+          title: '雨夜重逢',
+          turns: [],
+          updatedAt: 2,
+        };
+      }
       if (channel === DSH_RUNTIME_SEND_MESSAGE_CHANNEL) {
         return { messageId: 'message-1', runId };
       }
@@ -652,6 +676,13 @@ describe('NarrativeOS preload project bridge', () => {
 
     await expect(bridge.dsh.status()).resolves.toMatchObject({ availability: 'ready' });
     await expect(bridge.dsh.startSession({ sessionId })).resolves.toEqual({ sessionId });
+    await expect(bridge.dsh.listStoredSessions()).resolves.toMatchObject({
+      sessions: [{ sessionId, title: '雨夜重逢' }],
+    });
+    await expect(bridge.dsh.loadStoredSession({ sessionId })).resolves.toMatchObject({
+      sessionId,
+      title: '雨夜重逢',
+    });
     await expect(
       bridge.dsh.sendMessage({ sessionId, text: '写一个雨夜重逢场景' }),
     ).resolves.toEqual({
