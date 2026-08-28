@@ -13,6 +13,7 @@
     "./conversation/GenericCommandCard": "./src/conversation/chat/GenericCommandCard.tsx",
     "./conversation/DshActivityCard": "./src/conversation/chat/DshActivityCard.tsx",
     "./conversation/DshChatView": "./src/conversation/chat/DshChatView.tsx",
+    "./conversation/MessageIconActions": "./src/conversation/chat/MessageIconActions.tsx",
     "./conversation/DshDetailsPanel": "./src/conversation/skeleton/DshDetailsPanel.tsx",
     "./conversation/DshConversationRoot": "./src/conversation/skeleton/DshConversationRoot.tsx",
     "./conversation/contracts": "./src/conversation/contracts.ts",

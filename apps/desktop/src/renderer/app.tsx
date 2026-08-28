@@ -9,6 +9,7 @@ import {
   DshUserBubble,
 } from '@narrativeos/dsh-webui/conversation/DshChatView';
 import { DshInputBar, DshModelSelect } from '@narrativeos/dsh-webui/conversation/DshInputBar';
+import { MessageIconActions } from '@narrativeos/dsh-webui/conversation/MessageIconActions';
 import { DshConversationRoot } from '@narrativeos/dsh-webui/conversation/DshConversationRoot';
 import { DshAppFrame } from '@narrativeos/dsh-webui/layout/DshAppFrame';
 import { Button, Input, Modal, StateDot } from '@narrativeos/dsh-webui/primitives';
@@ -32,10 +33,12 @@ interface AppBridge {
 }
 
 interface ConversationMessage {
+  readonly completedAt?: number | undefined;
   readonly id: string;
   readonly role: 'assistant' | 'user';
   readonly runId?: string | undefined;
   readonly status?: 'complete' | 'error' | 'running' | undefined;
+  readonly startedAt?: number | undefined;
   readonly text: string;
   readonly items?: readonly AssistantItem[] | undefined;
 }
@@ -102,8 +105,13 @@ const translator = (key: string, variables?: Readonly<Record<string, number | st
   const labels: Readonly<Record<string, string>> = {
     copied: '已复制',
     copy: '复制',
+    'clock.md': `${String(variables?.m ?? '')}月${String(variables?.d ?? '')}日`,
+    'clock.ymd': `${String(variables?.y ?? '')}年${String(variables?.m ?? '')}月${String(variables?.d ?? '')}日`,
+    'duration.minutes': `${String(variables?.minutes ?? '')}分${String(variables?.seconds ?? '')}秒`,
+    'duration.seconds': `${String(variables?.seconds ?? '')}秒`,
     'json.truncated': `内容过长（${String(variables?.total ?? '')}）`,
     'message.stopped': '已停止',
+    'message.ranFor': `用时 ${String(variables?.duration ?? '')}`,
     'message.unknownBlock': '未知内容',
     'session.new': '新创作',
     'session.new.label': '开始新创作',
@@ -242,6 +250,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       items: [],
       role: 'assistant',
       status: 'running',
+      startedAt: Date.now(),
       text: '',
     };
     setDraft('');
@@ -266,6 +275,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           setSessions((current) =>
             updatePendingAssistant(current, sessionId, (message) => ({
               ...message,
+              completedAt: Date.now(),
               status: 'complete',
               items: [contentItem('text', '命令已执行。')],
               text: '',
@@ -490,7 +500,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
 function AssistantMessage({ message }: { readonly message: ConversationMessage }) {
   const items = message.items ?? [];
   return (
-    <div className="assistant-message" data-status={message.status}>
+    <div className="assistant-message" data-status={message.status} data-time-hover-root>
       {items.map((item, index) => {
         if (item.kind === 'content') {
           return (
@@ -555,6 +565,18 @@ function AssistantMessage({ message }: { readonly message: ConversationMessage }
       })}
       {message.status === 'running' && items.length === 0 && (
         <DshTurnStatus>正在组织创作路径…</DshTurnStatus>
+      )}
+      {message.status === 'complete' && message.completedAt !== undefined && (
+        <MessageIconActions
+          className="assistant-message-actions"
+          clock="end"
+          runMs={
+            message.startedAt === undefined ? undefined : message.completedAt - message.startedAt
+          }
+          t={translator}
+          text={assistantText(items)}
+          time={message.completedAt}
+        />
       )}
     </div>
   );
@@ -886,6 +908,7 @@ function handleRuntimeEvent(
   setSessions((current) =>
     updatePendingAssistant(current, event.sessionId, (message) => ({
       ...message,
+      completedAt: Date.now(),
       runId: event.runId,
       status: 'complete',
       text: '',
@@ -923,6 +946,12 @@ function formatValue(value: unknown): string {
   } catch {
     return String(value);
   }
+}
+
+function assistantText(items: readonly AssistantItem[]): string {
+  return items
+    .flatMap((item) => (item.kind === 'content' && item.contentKind === 'text' ? [item.text] : []))
+    .join('');
 }
 
 function activitySummary(

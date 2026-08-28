@@ -251,5 +251,7 @@ describe('App', () => {
       screen.getByText('子 Agent 工具').closest('[data-dsh-activity]')?.textContent,
     ).not.toContain('已完成');
     expect(screen.queryByText('已完成')).toBeNull();
+    expect(screen.getByRole('button', { name: '复制' })).toBeTruthy();
+    expect(screen.getByText(/用时 \d+秒/u)).toBeTruthy();
   });
 });
