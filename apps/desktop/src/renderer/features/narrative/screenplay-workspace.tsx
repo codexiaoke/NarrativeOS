@@ -1145,7 +1145,12 @@ function EpisodeExpansionDialog({
             </footer>
           </form>
         ) : (
-          <div className="episode-expansion-review">
+          <div
+            aria-label="分集候选，可滚动"
+            className="episode-expansion-review"
+            role="region"
+            tabIndex={0}
+          >
             <div className="episode-expansion-review__summary">
               <strong>{candidate.content.summary}</strong>
               <p>{candidate.content.rationale}</p>

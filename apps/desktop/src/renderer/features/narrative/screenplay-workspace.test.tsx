@@ -514,7 +514,7 @@ describe('ScreenplayWorkspace', () => {
     );
   });
 
-  it('adopts an Episode batch and refreshes deterministic validation and screenplay handoff', async () => {
+  it('keeps a four-Episode review scrollable before adoption and handoff refresh', async () => {
     const bridge = installBridge(collection);
     const candidateId = id(80);
     const expansionWorkspace = {
@@ -525,26 +525,24 @@ describe('ScreenplayWorkspace', () => {
         candidateId,
         content: {
           changeSet: {
-            episodeContractUpserts: [
-              {
-                endingHook: '失踪船只在雾中鸣笛。',
-                episodeContractId: id(81),
-                episodeNumber: 2,
-                logline: '顾鸣追查被改写的返航记录。',
-                openingHook: '港务日志突然多出一页。',
-                sceneContractIds: [],
-                seasonNumber: 1,
-                targetDurationSeconds: 90,
-                title: '返航记录',
-              },
-            ],
-            targetEpisodeCount: 2,
+            episodeContractUpserts: [2, 3, 4, 5].map((episodeNumber, index) => ({
+              endingHook: `第 ${episodeNumber} 集以新的失踪线索收尾。`,
+              episodeContractId: id(81 + index),
+              episodeNumber,
+              logline: `顾鸣在第 ${episodeNumber} 集继续追查被改写的返航记录。`,
+              openingHook: `第 ${episodeNumber} 集开场出现一页新日志。`,
+              sceneContractIds: [],
+              seasonNumber: 1,
+              targetDurationSeconds: 90,
+              title: `第 ${episodeNumber} 集计划`,
+            })),
+            targetEpisodeCount: 5,
           },
           coverage: {
             fromEpisodeNumber: 2,
             nextEpisodeNumber: null,
             status: 'complete',
-            throughEpisodeNumber: 2,
+            throughEpisodeNumber: 5,
           },
           openQuestions: [],
           proposalKind: 'episode_expansion',
@@ -591,7 +589,9 @@ describe('ScreenplayWorkspace', () => {
     renderScreenplayWorkspace(true);
     await screen.findByRole('heading', { name: '外景·雨夜码头' });
     fireEvent.click(screen.getByRole('button', { name: '扩展分集' }));
-    expect(await screen.findByRole('heading', { name: '返航记录' })).toBeTruthy();
+    const reviewRegion = await screen.findByRole('region', { name: '分集候选，可滚动' });
+    expect(reviewRegion.getAttribute('tabindex')).toBe('0');
+    expect(screen.getByRole('heading', { name: '第 5 集计划' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '采用本批并更新交接' }));
 
     await waitFor(() => expect(bridge.adoptStoryPlotStageAgentCandidate).toHaveBeenCalledOnce());

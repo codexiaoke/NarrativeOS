@@ -2415,7 +2415,8 @@ b {
 }
 
 .episode-expansion-dialog {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   width: min(780px, 100%);
   max-height: min(720px, calc(100vh - 48px));
   overflow: hidden;
@@ -2480,9 +2481,13 @@ b {
 
 .episode-expansion-dialog form,
 .episode-expansion-review {
+  flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--nos-space-5) var(--nos-space-6);
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
 }
 
