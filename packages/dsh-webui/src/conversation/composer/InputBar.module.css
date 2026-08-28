@@ -421,7 +421,7 @@
 }
 
 .modelOptions {
-  max-height: 310px;
+  max-height: 240px;
   overflow-y: auto;
 }
 
@@ -475,6 +475,41 @@
   display: grid;
   place-items: center;
   flex: 0 0 18px;
+}
+
+.modelDivider {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--dsw-alias-border-l1);
+}
+
+.effortOptions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.effortOption {
+  display: flex;
+  min-width: 0;
+  height: 34px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 9px;
+  outline: none;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.effortOption:hover,
+.effortOption:focus-visible {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 
 /* Primary send (figma IconButton 34:10465): 34px circle, #3964FE light /

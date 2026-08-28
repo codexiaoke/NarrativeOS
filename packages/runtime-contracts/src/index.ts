@@ -45,6 +45,54 @@ export const runtimeCommandDescriptorSchema = z
   })
   .strict();
 
+export type RuntimeReasoningEffort = 'off' | 'low' | 'high' | 'max';
+
+export interface RuntimeModelDescriptor {
+  readonly description: string;
+  readonly id: string;
+  readonly name: string;
+  readonly provider: 'deepseek-official';
+  readonly reasoningEfforts: readonly RuntimeReasoningEffort[];
+}
+
+export interface RuntimeModelSelection {
+  readonly modelId: string;
+  readonly provider: 'deepseek-official';
+  readonly reasoningEffort: RuntimeReasoningEffort;
+}
+
+export interface RuntimeModelCatalog {
+  readonly models: readonly RuntimeModelDescriptor[];
+  readonly selection: RuntimeModelSelection;
+}
+
+export const runtimeReasoningEffortSchema = z.enum(['off', 'low', 'high', 'max']);
+
+export const runtimeModelDescriptorSchema = z
+  .object({
+    description: z.string().min(1).max(500),
+    id: z.string().min(1).max(120),
+    name: z.string().min(1).max(160),
+    provider: z.literal('deepseek-official'),
+    reasoningEfforts: runtimeReasoningEffortSchema.array().min(1),
+  })
+  .strict();
+
+export const runtimeModelSelectionSchema = z
+  .object({
+    modelId: z.string().min(1).max(120),
+    provider: z.literal('deepseek-official'),
+    reasoningEffort: runtimeReasoningEffortSchema,
+  })
+  .strict();
+
+export const runtimeModelCatalogSchema = z
+  .object({
+    models: runtimeModelDescriptorSchema.array().min(1),
+    selection: runtimeModelSelectionSchema,
+  })
+  .strict();
+
 export interface RuntimeTodoItem {
   readonly content: string;
   readonly status: 'pending' | 'in_progress' | 'completed';
@@ -92,6 +140,8 @@ export const DSH_RUNTIME_SEND_MESSAGE_CHANNEL = 'narrativeos:dsh:send-message' a
 export const DSH_RUNTIME_CANCEL_CHANNEL = 'narrativeos:dsh:cancel' as const;
 export const DSH_RUNTIME_LIST_COMMANDS_CHANNEL = 'narrativeos:dsh:list-commands' as const;
 export const DSH_RUNTIME_EXECUTE_COMMAND_CHANNEL = 'narrativeos:dsh:execute-command' as const;
+export const DSH_RUNTIME_LIST_MODELS_CHANNEL = 'narrativeos:dsh:list-models' as const;
+export const DSH_RUNTIME_SELECT_MODEL_CHANNEL = 'narrativeos:dsh:select-model' as const;
 export const DSH_RUNTIME_EVENT_CHANNEL = 'narrativeos:dsh:event' as const;
 
 const runtimeSessionIdSchema = z
@@ -120,10 +170,20 @@ export const runtimeExecuteCommandInputSchema = z
   })
   .strict();
 
+export const runtimeSelectModelInputSchema = z
+  .object({
+    modelId: z.string().min(1).max(120),
+    provider: z.literal('deepseek-official'),
+    reasoningEffort: runtimeReasoningEffortSchema,
+    sessionId: runtimeSessionIdSchema,
+  })
+  .strict();
+
 export type RuntimeStartSessionInput = z.infer<typeof runtimeStartSessionInputSchema>;
 export type RuntimeSendMessageInput = z.infer<typeof runtimeSendMessageInputSchema>;
 export type RuntimeSessionInput = z.infer<typeof runtimeSessionInputSchema>;
 export type RuntimeExecuteCommandInput = z.infer<typeof runtimeExecuteCommandInputSchema>;
+export type RuntimeSelectModelInput = z.infer<typeof runtimeSelectModelInputSchema>;
 
 export interface RuntimeSessionStarted {
   readonly sessionId: string;
@@ -162,6 +222,69 @@ export type RuntimeEvent =
       readonly text: string;
     }
   | {
+      readonly type: 'tool.started';
+      readonly sessionId: string;
+      readonly runId: string;
+      readonly callId: string;
+      readonly toolName: string;
+      readonly input?: Readonly<Record<string, unknown>> | undefined;
+    }
+  | {
+      readonly type: 'tool.completed';
+      readonly sessionId: string;
+      readonly runId: string;
+      readonly callId: string;
+      readonly failed: boolean;
+      readonly output?: string | undefined;
+    }
+  | {
+      readonly type: 'workflow.started';
+      readonly sessionId: string;
+      readonly runId: string;
+      readonly workflowRunId: string;
+      readonly name: string;
+    }
+  | {
+      readonly type: 'workflow.agent.started';
+      readonly sessionId: string;
+      readonly runId: string;
+      readonly workflowRunId: string;
+      readonly sequence: number;
+      readonly label: string;
+      readonly phase?: string | undefined;
+      readonly childSessionId: string;
+    }
+  | {
+      readonly type: 'workflow.agent.completed';
+      readonly sessionId: string;
+      readonly runId: string;
+      readonly workflowRunId: string;
+      readonly sequence: number;
+      readonly outcome: string;
+    }
+  | {
+      readonly type: 'workflow.completed';
+      readonly sessionId: string;
+      readonly runId: string;
+      readonly workflowRunId: string;
+      readonly stopReason: string;
+    }
+  | {
+      readonly type: 'subagent.started';
+      readonly sessionId: string;
+      readonly runId: string;
+      readonly childSessionId: string;
+    }
+  | {
+      readonly type: 'subagent.completed';
+      readonly sessionId: string;
+      readonly runId: string;
+      readonly childSessionId: string;
+      readonly failed: boolean;
+      readonly stopReason: string;
+      readonly output?: string | undefined;
+    }
+  | {
       readonly type: 'run.completed' | 'run.cancelled';
       readonly sessionId: string;
       readonly runId: string;
@@ -194,6 +317,93 @@ const runtimeTextEventSchema = z
   })
   .strict();
 
+const runtimeToolStartedEventSchema = z
+  .object({
+    callId: z.string().min(1).max(200),
+    input: z.record(z.string(), z.unknown()).optional(),
+    runId: z.uuid(),
+    sessionId: runtimeSessionIdSchema,
+    toolName: z.string().min(1).max(160),
+    type: z.literal('tool.started'),
+  })
+  .strict();
+
+const runtimeToolCompletedEventSchema = z
+  .object({
+    callId: z.string().min(1).max(200),
+    failed: z.boolean(),
+    output: z.string().max(1_000_000).optional(),
+    runId: z.uuid(),
+    sessionId: runtimeSessionIdSchema,
+    type: z.literal('tool.completed'),
+  })
+  .strict();
+
+const runtimeWorkflowStartedEventSchema = z
+  .object({
+    name: z.string().min(1).max(300),
+    runId: z.uuid(),
+    sessionId: runtimeSessionIdSchema,
+    type: z.literal('workflow.started'),
+    workflowRunId: z.string().min(1).max(200),
+  })
+  .strict();
+
+const runtimeWorkflowAgentStartedEventSchema = z
+  .object({
+    childSessionId: runtimeSessionIdSchema,
+    label: z.string().min(1).max(2_000),
+    phase: z.string().min(1).max(300).optional(),
+    runId: z.uuid(),
+    sequence: z.number().int().nonnegative(),
+    sessionId: runtimeSessionIdSchema,
+    type: z.literal('workflow.agent.started'),
+    workflowRunId: z.string().min(1).max(200),
+  })
+  .strict();
+
+const runtimeWorkflowAgentCompletedEventSchema = z
+  .object({
+    outcome: z.string().min(1).max(120),
+    runId: z.uuid(),
+    sequence: z.number().int().nonnegative(),
+    sessionId: runtimeSessionIdSchema,
+    type: z.literal('workflow.agent.completed'),
+    workflowRunId: z.string().min(1).max(200),
+  })
+  .strict();
+
+const runtimeWorkflowCompletedEventSchema = z
+  .object({
+    runId: z.uuid(),
+    sessionId: runtimeSessionIdSchema,
+    stopReason: z.string().min(1).max(120),
+    type: z.literal('workflow.completed'),
+    workflowRunId: z.string().min(1).max(200),
+  })
+  .strict();
+
+const runtimeSubagentStartedEventSchema = z
+  .object({
+    childSessionId: runtimeSessionIdSchema,
+    runId: z.uuid(),
+    sessionId: runtimeSessionIdSchema,
+    type: z.literal('subagent.started'),
+  })
+  .strict();
+
+const runtimeSubagentCompletedEventSchema = z
+  .object({
+    childSessionId: runtimeSessionIdSchema,
+    failed: z.boolean(),
+    output: z.string().max(1_000_000).optional(),
+    runId: z.uuid(),
+    sessionId: runtimeSessionIdSchema,
+    stopReason: z.string().min(1).max(120),
+    type: z.literal('subagent.completed'),
+  })
+  .strict();
+
 const runtimeTerminalEventSchema = z
   .object({
     runId: z.uuid(),
@@ -221,6 +431,14 @@ const runtimeClosedEventSchema = z
 export const runtimeEventSchema = z.discriminatedUnion('type', [
   runtimeSessionStatusEventSchema,
   runtimeTextEventSchema,
+  runtimeToolStartedEventSchema,
+  runtimeToolCompletedEventSchema,
+  runtimeWorkflowStartedEventSchema,
+  runtimeWorkflowAgentStartedEventSchema,
+  runtimeWorkflowAgentCompletedEventSchema,
+  runtimeWorkflowCompletedEventSchema,
+  runtimeSubagentStartedEventSchema,
+  runtimeSubagentCompletedEventSchema,
   runtimeTerminalEventSchema,
   runtimeFailedEventSchema,
   runtimeClosedEventSchema,
@@ -231,6 +449,8 @@ export interface DshRuntimeBridge {
   startSession(input?: RuntimeStartSessionInput): Promise<RuntimeSessionStarted>;
   sendMessage(input: RuntimeSendMessageInput): Promise<RuntimeMessageAccepted>;
   cancel(input: RuntimeSessionInput): Promise<void>;
+  listModels(input: RuntimeSessionInput): Promise<RuntimeModelCatalog>;
+  selectModel(input: RuntimeSelectModelInput): Promise<RuntimeModelSelection>;
   listCommands(input: RuntimeSessionInput): Promise<readonly RuntimeCommandDescriptor[]>;
   executeCommand(input: RuntimeExecuteCommandInput): Promise<void>;
   onEvent(listener: (event: RuntimeEvent) => void): () => void;

@@ -11,6 +11,7 @@
     "./primitives/StateDot": "./src/primitives/StateDot.tsx",
     "./conversation/AssistantMarkdown": "./src/conversation/chat/AssistantMarkdown.tsx",
     "./conversation/GenericCommandCard": "./src/conversation/chat/GenericCommandCard.tsx",
+    "./conversation/DshActivityCard": "./src/conversation/chat/DshActivityCard.tsx",
     "./conversation/DshChatView": "./src/conversation/chat/DshChatView.tsx",
     "./conversation/DshDetailsPanel": "./src/conversation/skeleton/DshDetailsPanel.tsx",
     "./conversation/DshConversationRoot": "./src/conversation/skeleton/DshConversationRoot.tsx",

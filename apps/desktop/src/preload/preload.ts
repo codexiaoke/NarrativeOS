@@ -499,6 +499,8 @@ import {
   DSH_RUNTIME_EVENT_CHANNEL,
   DSH_RUNTIME_EXECUTE_COMMAND_CHANNEL,
   DSH_RUNTIME_LIST_COMMANDS_CHANNEL,
+  DSH_RUNTIME_LIST_MODELS_CHANNEL,
+  DSH_RUNTIME_SELECT_MODEL_CHANNEL,
   DSH_RUNTIME_SEND_MESSAGE_CHANNEL,
   DSH_RUNTIME_START_SESSION_CHANNEL,
   DSH_RUNTIME_STATUS_CHANNEL,
@@ -506,7 +508,10 @@ import {
   runtimeEventSchema,
   runtimeExecuteCommandInputSchema,
   runtimeMessageAcceptedSchema,
+  runtimeModelCatalogSchema,
+  runtimeModelSelectionSchema,
   runtimeSendMessageInputSchema,
+  runtimeSelectModelInputSchema,
   runtimeSessionInputSchema,
   runtimeSessionStartedSchema,
   runtimeStartSessionInputSchema,
@@ -516,6 +521,7 @@ import {
   type RuntimeEvent,
   type RuntimeExecuteCommandInput,
   type RuntimeSendMessageInput,
+  type RuntimeSelectModelInput,
   type RuntimeSessionInput,
   type RuntimeStartSessionInput,
 } from '@narrativeos/runtime-contracts';
@@ -905,6 +911,11 @@ const bridge: NarrativeOSBridge = Object.freeze({
       );
       return runtimeCommandDescriptorSchema.array().parse(response);
     },
+    listModels: async (input: RuntimeSessionInput) => {
+      const payload = runtimeSessionInputSchema.parse(input);
+      const response: unknown = await ipcRenderer.invoke(DSH_RUNTIME_LIST_MODELS_CHANNEL, payload);
+      return runtimeModelCatalogSchema.parse(response);
+    },
     onEvent: (listener: (event: RuntimeEvent) => void) => {
       const handler = (_event: Electron.IpcRendererEvent, rawEvent: unknown): void => {
         const event = runtimeEventSchema.safeParse(rawEvent);
@@ -919,6 +930,11 @@ const bridge: NarrativeOSBridge = Object.freeze({
       const payload = runtimeSendMessageInputSchema.parse(input);
       const response: unknown = await ipcRenderer.invoke(DSH_RUNTIME_SEND_MESSAGE_CHANNEL, payload);
       return runtimeMessageAcceptedSchema.parse(response);
+    },
+    selectModel: async (input: RuntimeSelectModelInput) => {
+      const payload = runtimeSelectModelInputSchema.parse(input);
+      const response: unknown = await ipcRenderer.invoke(DSH_RUNTIME_SELECT_MODEL_CHANNEL, payload);
+      return runtimeModelSelectionSchema.parse(response);
     },
     startSession: async (input: RuntimeStartSessionInput = {}) => {
       const payload = runtimeStartSessionInputSchema.parse(input);

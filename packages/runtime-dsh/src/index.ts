@@ -6,6 +6,10 @@ import type {
   RuntimeCommandDescriptor,
   RuntimeEvent,
   RuntimeMessageAccepted,
+  RuntimeModelCatalog,
+  RuntimeModelDescriptor,
+  RuntimeModelSelection,
+  RuntimeReasoningEffort,
   RuntimeStatus,
 } from '@narrativeos/runtime-contracts';
 
@@ -19,6 +23,24 @@ import { presentRuntimeError } from './presentable-error.ts';
 
 const SESSION_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/u;
 const DEFAULT_MODEL = 'deepseek-v4-flash';
+const DEFAULT_REASONING_EFFORT: RuntimeReasoningEffort = 'high';
+const REASONING_EFFORTS = ['off', 'low', 'high', 'max'] as const;
+const MODELS: readonly RuntimeModelDescriptor[] = [
+  {
+    description: '速度优先，适合日常创作、改写和快速探索。',
+    id: 'deepseek-v4-flash',
+    name: 'DeepSeek V4 Flash',
+    provider: 'deepseek-official',
+    reasoningEfforts: REASONING_EFFORTS,
+  },
+  {
+    description: '质量优先，适合复杂结构、长篇规划和深度推演。',
+    id: 'deepseek-v4-pro',
+    name: 'DeepSeek V4 Pro',
+    provider: 'deepseek-official',
+    reasoningEfforts: REASONING_EFFORTS,
+  },
+];
 
 export interface RuntimeCredentialResolver {
   resolve(credentialRef: string): Promise<string>;
@@ -40,6 +62,7 @@ interface SessionSlot {
   client: DshJsonRpcClient | undefined;
   initialized: Promise<void> | undefined;
   active: { readonly runId: string; text: string; failed: boolean } | undefined;
+  selection: RuntimeModelSelection;
 }
 
 /** Local-only DSH control plane. Secrets and child-process ownership stay in Electron Main. */
@@ -93,6 +116,7 @@ export class DshRuntimeAdapter {
         active: undefined,
         client: undefined,
         initialized: undefined,
+        selection: defaultSelection(this.#environment()),
         sessionId: validated,
       });
     }
@@ -128,6 +152,38 @@ export class DshRuntimeAdapter {
       slot.active = undefined;
       this.#emit({ runId: active.runId, sessionId: slot.sessionId, type: 'run.cancelled' });
     }
+  }
+
+  public listModels(sessionId: string): RuntimeModelCatalog {
+    const slot = this.#requiredSession(sessionId);
+    return { models: MODELS, selection: slot.selection };
+  }
+
+  public async selectModel(
+    sessionId: string,
+    selection: RuntimeModelSelection,
+  ): Promise<RuntimeModelSelection> {
+    const slot = this.#requiredSession(sessionId);
+    if (slot.active !== undefined) throw new Error('回答生成期间不能切换模型。');
+    const model = MODELS.find(
+      (candidate) =>
+        candidate.provider === selection.provider && candidate.id === selection.modelId,
+    );
+    if (model === undefined || !model.reasoningEfforts.includes(selection.reasoningEffort)) {
+      throw new Error('选择的模型或思考强度不可用。');
+    }
+    if (
+      slot.selection.modelId === selection.modelId &&
+      slot.selection.reasoningEffort === selection.reasoningEffort
+    ) {
+      return slot.selection;
+    }
+    const client = slot.client;
+    slot.client = undefined;
+    slot.initialized = undefined;
+    slot.selection = selection;
+    await client?.close();
+    return slot.selection;
   }
 
   public async listCommands(sessionId: string): Promise<readonly RuntimeCommandDescriptor[]> {
@@ -166,7 +222,7 @@ export class DshRuntimeAdapter {
     slot.initialized = (async () => {
       await mkdir(this.#options.dataRoot, { mode: 0o700, recursive: true });
       const apiKey = await this.#options.credentialResolver.resolve(this.#options.credentialRef);
-      const launch = await this.#resolveLaunchSpec(apiKey);
+      const launch = await this.#resolveLaunchSpec(apiKey, slot.selection);
       if (launch === undefined) throw new Error('DSH Runtime 尚未构建或不可用。');
       const client = new DshJsonRpcClient(launch, (notification) =>
         this.#handleNotification(slot, notification),
@@ -174,7 +230,7 @@ export class DshRuntimeAdapter {
       slot.client = client;
       await client.initialize({
         cwd: this.#options.workspaceRoot,
-        model: this.#environment().NARRATIVEOS_DSH_MODEL ?? DEFAULT_MODEL,
+        model: slot.selection.modelId,
         provider: 'deepseek-official',
       });
     })().catch(async (error: unknown) => {
@@ -199,6 +255,43 @@ export class DshRuntimeAdapter {
       }
       return;
     }
+    const active = slot.active;
+    if (notification.method === 'subagent.started') {
+      if (
+        active !== undefined &&
+        notification.params.parentSessionId === slot.sessionId &&
+        typeof notification.params.childSessionId === 'string'
+      ) {
+        this.#emit({
+          childSessionId: notification.params.childSessionId,
+          runId: active.runId,
+          sessionId: slot.sessionId,
+          type: 'subagent.started',
+        });
+      }
+      return;
+    }
+    if (notification.method === 'subagent.finished') {
+      if (
+        active !== undefined &&
+        notification.params.parentSessionId === slot.sessionId &&
+        typeof notification.params.childSessionId === 'string'
+      ) {
+        const stopReason = stringValue(notification.params.stopReason, 'completed');
+        this.#emit({
+          childSessionId: notification.params.childSessionId,
+          failed: notification.params.status !== 'ok',
+          ...(typeof notification.params.lastAssistantMessage === 'string'
+            ? { output: notification.params.lastAssistantMessage }
+            : {}),
+          runId: active.runId,
+          sessionId: slot.sessionId,
+          stopReason,
+          type: 'subagent.completed',
+        });
+      }
+      return;
+    }
     if (notification.params.sessionId !== slot.sessionId) return;
     if (notification.method === 'session.status') {
       const status = notification.params.status;
@@ -216,7 +309,6 @@ export class DshRuntimeAdapter {
     if (notification.method !== 'session.event') return;
     const event = asRecord(notification.params.event);
     const data = asRecord(event?.data);
-    const active = slot.active;
     if (typeof event?.type !== 'string' || data === undefined || active === undefined) return;
 
     if (event.type === 'assistant/chunk') {
@@ -257,6 +349,87 @@ export class DshRuntimeAdapter {
       }
       return;
     }
+    if (event.type === 'tool/call') {
+      if (typeof data.callId !== 'string' || typeof data.name !== 'string') return;
+      const input = toolArguments(data.arguments);
+      this.#emit({
+        callId: data.callId,
+        ...(input === undefined ? {} : { input }),
+        runId: active.runId,
+        sessionId: slot.sessionId,
+        toolName: data.name,
+        type: 'tool.started',
+      });
+      return;
+    }
+    if (event.type === 'tool/result') {
+      const result = toolResult(data);
+      if (result === undefined) return;
+      this.#emit({
+        callId: result.callId,
+        failed: result.failed,
+        ...(result.output === '' ? {} : { output: result.output }),
+        runId: active.runId,
+        sessionId: slot.sessionId,
+        type: 'tool.completed',
+      });
+      return;
+    }
+    if (event.type === 'tool-workflow/run-start') {
+      if (typeof data.runId !== 'string') return;
+      this.#emit({
+        name: stringValue(data.name, '工作流'),
+        runId: active.runId,
+        sessionId: slot.sessionId,
+        type: 'workflow.started',
+        workflowRunId: data.runId,
+      });
+      return;
+    }
+    if (event.type === 'tool-workflow/agent-start') {
+      if (
+        typeof data.runId !== 'string' ||
+        typeof data.seq !== 'number' ||
+        typeof data.label !== 'string' ||
+        typeof data.childId !== 'string'
+      ) {
+        return;
+      }
+      this.#emit({
+        childSessionId: data.childId,
+        label: data.label,
+        ...(typeof data.phase === 'string' ? { phase: data.phase } : {}),
+        runId: active.runId,
+        sequence: data.seq,
+        sessionId: slot.sessionId,
+        type: 'workflow.agent.started',
+        workflowRunId: data.runId,
+      });
+      return;
+    }
+    if (event.type === 'tool-workflow/agent-end') {
+      if (typeof data.runId !== 'string' || typeof data.seq !== 'number') return;
+      this.#emit({
+        outcome: stringValue(data.outcome, 'completed'),
+        runId: active.runId,
+        sequence: data.seq,
+        sessionId: slot.sessionId,
+        type: 'workflow.agent.completed',
+        workflowRunId: data.runId,
+      });
+      return;
+    }
+    if (event.type === 'tool-workflow/run-end') {
+      if (typeof data.runId !== 'string') return;
+      this.#emit({
+        runId: active.runId,
+        sessionId: slot.sessionId,
+        stopReason: stringValue(data.stopReason, 'completed'),
+        type: 'workflow.completed',
+        workflowRunId: data.runId,
+      });
+      return;
+    }
     if (event.type === 'turn/end') {
       const reason = asRecord(data.reason);
       if (reason?.kind !== 'error') return;
@@ -267,7 +440,10 @@ export class DshRuntimeAdapter {
     }
   }
 
-  async #resolveLaunchSpec(apiKey?: string): Promise<DshLaunchSpec | undefined> {
+  async #resolveLaunchSpec(
+    apiKey?: string,
+    selection = defaultSelection(this.#environment()),
+  ): Promise<DshLaunchSpec | undefined> {
     const environment = this.#environment();
     const configPath = join(this.#options.resourceRoot, 'cordis.yml');
     const explicit =
@@ -277,7 +453,7 @@ export class DshRuntimeAdapter {
         args: [configPath],
         command: explicit,
         cwd: this.#options.workspaceRoot,
-        env: runtimeEnvironment(environment, this.#options, apiKey),
+        env: runtimeEnvironment(environment, this.#options, selection, apiKey),
       };
     }
     const platform = process.platform === 'darwin' ? 'macos' : process.platform;
@@ -292,7 +468,7 @@ export class DshRuntimeAdapter {
         args: [configPath],
         command: executable,
         cwd: this.#options.workspaceRoot,
-        env: runtimeEnvironment(environment, this.#options, apiKey),
+        env: runtimeEnvironment(environment, this.#options, selection, apiKey),
       };
     }
     const carrier = join(
@@ -314,7 +490,7 @@ export class DshRuntimeAdapter {
         args: [carrier, configPath],
         command: environment.NARRATIVEOS_DSH_RUNTIME_NODE ?? 'node',
         cwd: this.#options.workspaceRoot,
-        env: runtimeEnvironment(environment, this.#options, apiKey),
+        env: runtimeEnvironment(environment, this.#options, selection, apiKey),
       };
     }
     return undefined;
@@ -332,6 +508,7 @@ export class DshRuntimeAdapter {
 function runtimeEnvironment(
   source: NodeJS.ProcessEnv,
   options: DshRuntimeOptions,
+  selection: RuntimeModelSelection,
   apiKey?: string,
 ): NodeJS.ProcessEnv {
   const allowed = [
@@ -356,10 +533,24 @@ function runtimeEnvironment(
   environment.DSH_CWD = options.workspaceRoot;
   environment.DSH_DATA_ROOT = join(options.dataRoot, '..');
   environment.DSH_SESSION_ROOT = options.dataRoot;
+  environment.DSH_REASONING_EFFORT = selection.reasoningEffort;
   environment.DSH_SYSTEM_PROMPT =
     '你是 NarrativeOS 的主创作 Agent。用户可能只提供小说片段或一个场景想法。先理解素材与创作目标，再主动形成可执行的整体创作路径；一次只推进当前最关键的一步。复杂任务优先拆给子 Agent 或工作流执行，并向用户汇总清晰、短小的结果。不要输出冗长 rationale，不要把内部推理、工具协议或实现细节暴露给用户。';
   if (apiKey !== undefined) environment.DEEPSEEK_API_KEY = apiKey;
   return environment;
+}
+
+function defaultSelection(environment: NodeJS.ProcessEnv): RuntimeModelSelection {
+  const configuredModel = environment.NARRATIVEOS_DSH_MODEL;
+  const configuredEffort = environment.NARRATIVEOS_DSH_REASONING_EFFORT;
+  const modelId = MODELS.find((model) => model.id === configuredModel)?.id ?? DEFAULT_MODEL;
+  return {
+    modelId,
+    provider: 'deepseek-official',
+    reasoningEffort: REASONING_EFFORTS.includes(configuredEffort as RuntimeReasoningEffort)
+      ? (configuredEffort as RuntimeReasoningEffort)
+      : DEFAULT_REASONING_EFFORT,
+  };
 }
 
 function validateSessionId(sessionId: string): string {
@@ -381,6 +572,43 @@ function messageText(value: unknown): string {
       return record?.type === 'text' && typeof record.text === 'string' ? record.text : '';
     })
     .join('');
+}
+
+function stringValue(value: unknown, fallback: string): string {
+  return typeof value === 'string' && value.length > 0 ? value : fallback;
+}
+
+function toolArguments(value: unknown): Readonly<Record<string, unknown>> | undefined {
+  if (typeof value === 'string') {
+    try {
+      return asRecord(JSON.parse(value));
+    } catch {
+      return { raw: value };
+    }
+  }
+  return asRecord(value);
+}
+
+function toolResult(
+  data: Readonly<Record<string, unknown>>,
+): { readonly callId: string; readonly failed: boolean; readonly output: string } | undefined {
+  const message = asRecord(data.message);
+  const source = asRecord(message?.source);
+  if (typeof source?.callId !== 'string') return undefined;
+  const blocks = Array.isArray(message?.content) ? message.content : [];
+  let failed = false;
+  const text: string[] = [];
+  for (const block of blocks) {
+    const result = asRecord(block);
+    if (result?.type !== 'tool-result') continue;
+    if (result.isError === true) failed = true;
+    if (!Array.isArray(result.content)) continue;
+    for (const nested of result.content) {
+      const content = asRecord(nested);
+      if (content?.type === 'text' && typeof content.text === 'string') text.push(content.text);
+    }
+  }
+  return { callId: source.callId, failed, output: text.join('\n') };
 }
 
 async function exists(filePath: string): Promise<boolean> {

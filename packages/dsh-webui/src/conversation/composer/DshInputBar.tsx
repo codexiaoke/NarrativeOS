@@ -15,7 +15,12 @@ import {
   Tooltip,
 } from '../../primitives/index.ts';
 import css from './InputBar.module.css';
-import type { RuntimeCommandDescriptor } from '@narrativeos/runtime-contracts';
+import type {
+  RuntimeCommandDescriptor,
+  RuntimeModelDescriptor,
+  RuntimeModelSelection,
+  RuntimeReasoningEffort,
+} from '@narrativeos/runtime-contracts';
 import {
   DshComposerAttachments,
   type DshDraftImage,
@@ -54,10 +59,10 @@ export interface DshInputBarProps {
 
 export interface DshModelSelectProps {
   ariaLabel: string;
-  value: string;
   disabled?: boolean;
-  options: readonly { value: string; label: string; description?: string }[];
-  onChange(value: string): void;
+  models: readonly RuntimeModelDescriptor[];
+  selection: RuntimeModelSelection;
+  onChange(selection: RuntimeModelSelection): void;
 }
 
 const DEFAULT_GEOMETRY = {
@@ -512,9 +517,9 @@ function revealCaret(
 /** DSH composer model menu adapted to the enterprise-authorized model list. */
 export function DshModelSelect({
   ariaLabel,
-  value,
   disabled = false,
-  options,
+  models,
+  selection,
   onChange,
 }: DshModelSelectProps) {
   const [open, setOpen] = useState(false);
@@ -522,7 +527,8 @@ export function DshModelSelect({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const id = useId();
-  const selected = options.find((option) => option.value === value);
+  const selected = models.find((model) => model.id === selection.modelId);
+  const efforts = selected?.reasoningEfforts ?? [];
 
   useEffect(() => {
     if (!open) return;
@@ -584,28 +590,37 @@ export function DshModelSelect({
           setOpen((current) => !current);
         }}
         ref={triggerRef}
-        title={selected?.label ?? ariaLabel}
+        title={`${selected?.name ?? '选择模型'} · ${effortLabel(selection.reasoningEffort)}`}
         type="button"
       >
-        <span className={css.modelTriggerLabel}>{selected?.label ?? '选择模型'}</span>
+        <span className={css.modelTriggerLabel}>
+          {selected?.name ?? '选择模型'} · {effortLabel(selection.reasoningEffort)}
+        </span>
         <IconChevronDownOutline14
           className={clsx(css.modelChevron, open && css.modelChevronOpen)}
         />
       </button>
       {open && (
         <div aria-label={ariaLabel} className={css.modelMenu} id={`${id}-menu`} role="menu">
-          <div className={css.modelGroupTitle}>企业可用模型</div>
+          <div className={css.modelGroupTitle}>模型</div>
           <div className={css.modelOptions}>
-            {options.map((option, index) => {
-              const checked = option.value === value;
+            {models.map((model, index) => {
+              const checked = model.id === selection.modelId;
               return (
                 <button
                   aria-checked={checked}
                   className={css.modelOption}
-                  key={option.value}
+                  key={model.id}
                   onClick={() => {
-                    if (!checked) onChange(option.value);
-                    close(true);
+                    if (!checked) {
+                      onChange({
+                        modelId: model.id,
+                        provider: model.provider,
+                        reasoningEffort: model.reasoningEfforts.includes(selection.reasoningEffort)
+                          ? selection.reasoningEffort
+                          : (model.reasoningEfforts[0] ?? 'high'),
+                      });
+                    }
                   }}
                   ref={(node) => {
                     itemRefs.current[index] = node;
@@ -614,11 +629,35 @@ export function DshModelSelect({
                   type="button"
                 >
                   <span className={css.modelOptionCopy}>
-                    <span className={css.modelName}>{option.label}</span>
-                    {option.description !== undefined && (
-                      <span className={css.modelDescription}>{option.description}</span>
-                    )}
+                    <span className={css.modelName}>{model.name}</span>
+                    <span className={css.modelDescription}>{model.description}</span>
                   </span>
+                  <span className={css.modelCheck}>{checked && <IconCheckOutline16 />}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className={css.modelDivider} />
+          <div className={css.modelGroupTitle}>思考强度</div>
+          <div className={css.effortOptions}>
+            {efforts.map((effort, effortIndex) => {
+              const checked = effort === selection.reasoningEffort;
+              return (
+                <button
+                  aria-checked={checked}
+                  className={css.effortOption}
+                  key={effort}
+                  onClick={() => {
+                    if (!checked) onChange({ ...selection, reasoningEffort: effort });
+                    close(true);
+                  }}
+                  ref={(node) => {
+                    itemRefs.current[models.length + effortIndex] = node;
+                  }}
+                  role="menuitemradio"
+                  type="button"
+                >
+                  <span>{effortLabel(effort)}</span>
                   <span className={css.modelCheck}>{checked && <IconCheckOutline16 />}</span>
                 </button>
               );
@@ -628,4 +667,13 @@ export function DshModelSelect({
       )}
     </div>
   );
+}
+
+function effortLabel(effort: RuntimeReasoningEffort): string {
+  return {
+    high: '深度思考',
+    low: '快速思考',
+    max: '最强思考',
+    off: '关闭思考',
+  }[effort];
 }

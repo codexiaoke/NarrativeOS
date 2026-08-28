@@ -40,6 +40,7 @@ export class DshJsonRpcClient {
   #child: ChildProcessWithoutNullStreams | undefined;
   #requestId = 0;
   #closed = false;
+  #closing = false;
   #closeReported = false;
   #exitPromise: Promise<void> = Promise.resolve();
 
@@ -87,6 +88,7 @@ export class DshJsonRpcClient {
 
   public async close(): Promise<void> {
     if (this.#closed) return this.#exitPromise;
+    this.#closing = true;
     const child = this.#child;
     if (child === undefined) {
       this.#closed = true;
@@ -153,14 +155,14 @@ export class DshJsonRpcClient {
           `DSH Runtime exited (${code === null ? `signal ${String(signal)}` : `code ${code}`}).`,
         );
         this.#rejectAll(error);
-        this.#reportClosed(error);
+        if (!this.#closing) this.#reportClosed(error);
         resolve();
       });
     });
     child.once('error', (error) => {
       const failure = this.#transportError('DSH Runtime failed to start.', error);
       this.#rejectAll(failure);
-      this.#reportClosed(failure);
+      if (!this.#closing) this.#reportClosed(failure);
     });
     return child;
   }

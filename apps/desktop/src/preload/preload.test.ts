@@ -59,6 +59,8 @@ import {
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DSH_RUNTIME_EVENT_CHANNEL,
+  DSH_RUNTIME_LIST_MODELS_CHANNEL,
+  DSH_RUNTIME_SELECT_MODEL_CHANNEL,
   DSH_RUNTIME_SEND_MESSAGE_CHANNEL,
   DSH_RUNTIME_START_SESSION_CHANNEL,
   DSH_RUNTIME_STATUS_CHANNEL,
@@ -620,6 +622,31 @@ describe('NarrativeOS preload project bridge', () => {
       if (channel === DSH_RUNTIME_SEND_MESSAGE_CHANNEL) {
         return { messageId: 'message-1', runId };
       }
+      if (channel === DSH_RUNTIME_LIST_MODELS_CHANNEL) {
+        return {
+          models: [
+            {
+              description: '速度优先',
+              id: 'deepseek-v4-flash',
+              name: 'DeepSeek V4 Flash',
+              provider: 'deepseek-official',
+              reasoningEfforts: ['off', 'low', 'high', 'max'],
+            },
+          ],
+          selection: {
+            modelId: 'deepseek-v4-flash',
+            provider: 'deepseek-official',
+            reasoningEffort: 'high',
+          },
+        };
+      }
+      if (channel === DSH_RUNTIME_SELECT_MODEL_CHANNEL) {
+        return {
+          modelId: 'deepseek-v4-pro',
+          provider: 'deepseek-official',
+          reasoningEffort: 'max',
+        };
+      }
       throw new Error('Unexpected channel');
     });
 
@@ -631,6 +658,17 @@ describe('NarrativeOS preload project bridge', () => {
       messageId: 'message-1',
       runId,
     });
+    await expect(bridge.dsh.listModels({ sessionId })).resolves.toMatchObject({
+      selection: { modelId: 'deepseek-v4-flash' },
+    });
+    await expect(
+      bridge.dsh.selectModel({
+        modelId: 'deepseek-v4-pro',
+        provider: 'deepseek-official',
+        reasoningEffort: 'max',
+        sessionId,
+      }),
+    ).resolves.toMatchObject({ modelId: 'deepseek-v4-pro', reasoningEffort: 'max' });
 
     const listener = vi.fn();
     const remove = bridge.dsh.onEvent(listener);

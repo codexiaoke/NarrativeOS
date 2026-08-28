@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
 import {
   DSH_RUNTIME_EVENT_CHANNEL,
+  DSH_RUNTIME_LIST_MODELS_CHANNEL,
+  DSH_RUNTIME_SELECT_MODEL_CHANNEL,
   DSH_RUNTIME_SEND_MESSAGE_CHANNEL,
   DSH_RUNTIME_START_SESSION_CHANNEL,
 } from '@narrativeos/runtime-contracts';
@@ -44,6 +46,8 @@ describe('registerDshIpc', () => {
         listenerHolder.current = listener;
         return removeListener;
       }),
+      listModels: vi.fn(() => ({ models: [], selection: {} })),
+      selectModel: vi.fn(async (_sessionId, selection) => selection),
       sendMessage: vi.fn(async () => ({
         messageId: 'message-1',
         runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
@@ -62,6 +66,18 @@ describe('registerDshIpc', () => {
         { sessionId: 'story-1', text: '开始创作' },
       ),
     ).resolves.toMatchObject({ messageId: 'message-1' });
+    await expect(
+      electron.handlers.get(DSH_RUNTIME_SELECT_MODEL_CHANNEL)?.(
+        {},
+        {
+          modelId: 'deepseek-v4-pro',
+          provider: 'deepseek-official',
+          reasoningEffort: 'max',
+          sessionId: 'story-1',
+        },
+      ),
+    ).resolves.toMatchObject({ modelId: 'deepseek-v4-pro', reasoningEffort: 'max' });
+    expect(electron.handlers.has(DSH_RUNTIME_LIST_MODELS_CHANNEL)).toBe(true);
 
     listenerHolder.current?.({ message: 'closed', type: 'runtime.closed' });
     expect(electron.send).toHaveBeenCalledWith(DSH_RUNTIME_EVENT_CHANNEL, {
@@ -71,6 +87,6 @@ describe('registerDshIpc', () => {
 
     dispose();
     expect(removeListener).toHaveBeenCalledOnce();
-    expect(electron.removeHandler).toHaveBeenCalledTimes(6);
+    expect(electron.removeHandler).toHaveBeenCalledTimes(8);
   });
 });

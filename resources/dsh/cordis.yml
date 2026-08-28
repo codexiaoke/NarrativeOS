@@ -83,7 +83,7 @@
     apiKeyEnv: DEEPSEEK_API_KEY
     baseURL: !!js process.env.DEEPSEEK_BASE_URL ?? 'https://api.deepseek.com'
     thinking: enabled
-    reasoningEffort: high
+    reasoningEffort: !!js process.env.DSH_REASONING_EFFORT ?? 'high'
 
 - id: sessions
   name: '@deepseek-ai/dsh-session-persistence-jsonl'

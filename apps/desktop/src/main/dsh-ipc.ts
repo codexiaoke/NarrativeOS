@@ -6,10 +6,13 @@ import {
   DSH_RUNTIME_EVENT_CHANNEL,
   DSH_RUNTIME_EXECUTE_COMMAND_CHANNEL,
   DSH_RUNTIME_LIST_COMMANDS_CHANNEL,
+  DSH_RUNTIME_LIST_MODELS_CHANNEL,
+  DSH_RUNTIME_SELECT_MODEL_CHANNEL,
   DSH_RUNTIME_SEND_MESSAGE_CHANNEL,
   DSH_RUNTIME_START_SESSION_CHANNEL,
   DSH_RUNTIME_STATUS_CHANNEL,
   runtimeExecuteCommandInputSchema,
+  runtimeSelectModelInputSchema,
   runtimeSendMessageInputSchema,
   runtimeSessionInputSchema,
   runtimeStartSessionInputSchema,
@@ -38,6 +41,18 @@ export function registerDshIpc(runtime: DshRuntimeAdapter): () => void {
     const parsed = runtimeExecuteCommandInputSchema.parse(input);
     await runtime.executeCommand(parsed.sessionId, parsed.line);
   });
+  ipcMain.handle(DSH_RUNTIME_LIST_MODELS_CHANNEL, (_event, input: unknown) => {
+    const parsed = runtimeSessionInputSchema.parse(input);
+    return runtime.listModels(parsed.sessionId);
+  });
+  ipcMain.handle(DSH_RUNTIME_SELECT_MODEL_CHANNEL, async (_event, input: unknown) => {
+    const parsed = runtimeSelectModelInputSchema.parse(input);
+    return runtime.selectModel(parsed.sessionId, {
+      modelId: parsed.modelId,
+      provider: parsed.provider,
+      reasoningEffort: parsed.reasoningEffort,
+    });
+  });
   const removeRuntimeListener = runtime.onEvent((event) => {
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send(DSH_RUNTIME_EVENT_CHANNEL, event);
@@ -52,5 +67,7 @@ export function registerDshIpc(runtime: DshRuntimeAdapter): () => void {
     ipcMain.removeHandler(DSH_RUNTIME_CANCEL_CHANNEL);
     ipcMain.removeHandler(DSH_RUNTIME_LIST_COMMANDS_CHANNEL);
     ipcMain.removeHandler(DSH_RUNTIME_EXECUTE_COMMAND_CHANNEL);
+    ipcMain.removeHandler(DSH_RUNTIME_LIST_MODELS_CHANNEL);
+    ipcMain.removeHandler(DSH_RUNTIME_SELECT_MODEL_CHANNEL);
   };
 }
