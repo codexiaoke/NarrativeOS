@@ -244,7 +244,24 @@ importers:
         specifier: workspace:*
         version: link:../contracts
 
-  packages/runtime-contracts: {}
+  packages/runtime-contracts:
+    dependencies:
+      zod:
+        specifier: ^4.3.6
+        version: 4.4.3
+
+  packages/runtime-dsh:
+    dependencies:
+      '@narrativeos/runtime-contracts':
+        specifier: workspace:*
+        version: link:../runtime-contracts
+    devDependencies:
+      '@types/node':
+        specifier: 22.20.1
+        version: 22.20.1
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
 
   packages/ui:
     devDependencies:
