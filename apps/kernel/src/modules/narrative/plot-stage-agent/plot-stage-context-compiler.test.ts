@@ -116,6 +116,166 @@ describe('projectCompletedPlotStageConversation', () => {
     );
     expect(compilation.contextJson).toContain('targetEpisodeCount');
   });
+
+  it('compiles Episode expansion from a tail window without full scenes or world history', () => {
+    const episodes = Array.from({ length: 12 }, (_, index) => ({
+      endingHook: `ending-${index}`,
+      episodeContractId: id(index + 100),
+      episodeNumber: index + 1,
+      logline: `episode-${index}`,
+      openingHook: `opening-${index}`,
+      sceneContractIds: [],
+      seasonNumber: 1,
+      targetDurationSeconds: 90,
+      title: `title-${index}`,
+    }));
+    const compilation = compilePlotStageContext({
+      deliveryClassification: {
+        contentFormTermId: 'nos.delivery.form.series',
+        structure: {
+          kind: 'series',
+          targetEpisodeCount: 20,
+          targetEpisodeDurationSeconds: 90,
+        },
+      },
+      instruction: '扩展到二十集。',
+      intent: { kind: 'expand_episodes', targetEpisodeCount: 20 },
+      ontology: { secretOntologySentinel: true },
+      overview: {
+        currentStoryDesign: { logline: '追查旧案。', title: '雾灯' },
+      },
+      plot: {
+        currentVersion: {
+          arcContracts: [],
+          climaxContract: {
+            activeChoice: '公开证词',
+            aftermath: '旧案重审',
+            cost: '承担代价',
+            failureRisk: '真相沉没',
+            opposingForce: '集体沉默',
+            themeQuestion: '是否作证',
+          },
+          dramaticObligations: [],
+          episodeContracts: episodes,
+          plotThreads: [],
+          sceneContracts: [{ title: 'FULL_SCENE_SENTINEL' }],
+          themeStatement: '以共同证词打破沉默。',
+        },
+      },
+      stageId: 'plot_structure',
+      workspace: {
+        candidateHistory: [],
+        latestCandidate: null,
+        messages: [{ content: 'FULL_CONVERSATION_SENTINEL' }],
+        reviewReadiness: { state: 'none' },
+      },
+      world: {
+        assertions: [{ scalarValue: 'FULL_ASSERTION_SENTINEL' }],
+        conflicts: [],
+        entities: [],
+        events: [],
+      },
+    } as unknown as Parameters<typeof compilePlotStageContext>[0]);
+
+    const context = JSON.parse(compilation.contextJson) as {
+      readonly episodeExpansion: {
+        readonly batchSize: number;
+        readonly existingEpisodeCount: number;
+      };
+      readonly plotSpine: { readonly episodeTail: readonly { readonly episodeNumber: number }[] };
+    };
+    expect(context.episodeExpansion).toMatchObject({ batchSize: 4, existingEpisodeCount: 12 });
+    expect(context.plotSpine.episodeTail.map((episode) => episode.episodeNumber)).toEqual([
+      7, 8, 9, 10, 11, 12,
+    ]);
+    expect(compilation.contextJson).not.toContain('FULL_SCENE_SENTINEL');
+    expect(compilation.contextJson).not.toContain('FULL_CONVERSATION_SENTINEL');
+    expect(compilation.contextJson).not.toContain('FULL_ASSERTION_SENTINEL');
+    expect(compilation.contextJson).not.toContain('secretOntologySentinel');
+    expect(compilation.systemPrompt).toContain('最多 4 集');
+    expect(compilation.systemPrompt).not.toContain('完整 PlotPlanDraft');
+  });
+
+  it('focuses scene planning on one Episode and a compact world index', () => {
+    const targetEpisodeId = id(150);
+    const compilation = compilePlotStageContext({
+      deliveryClassification: {
+        contentFormTermId: 'nos.delivery.form.series',
+        structure: {
+          kind: 'series',
+          targetEpisodeCount: 8,
+          targetEpisodeDurationSeconds: 90,
+        },
+      },
+      instruction: '规划第二集第一场。',
+      intent: { episodeContractId: targetEpisodeId, kind: 'plan_episode_scene' },
+      ontology: { secretOntologySentinel: true },
+      overview: { currentStoryDesign: { logline: '追查旧案。', title: '雾灯' } },
+      plot: {
+        currentVersion: {
+          arcContracts: [],
+          dramaticObligations: [],
+          episodeContracts: [
+            {
+              endingHook: '第一集钩子',
+              episodeContractId: id(149),
+              episodeNumber: 1,
+              logline: '第一集',
+              openingHook: '第一集开场',
+              sceneContractIds: [],
+              seasonNumber: 1,
+              targetDurationSeconds: 90,
+              title: '旧日志',
+            },
+            {
+              endingHook: '第二集钩子',
+              episodeContractId: targetEpisodeId,
+              episodeNumber: 2,
+              logline: '第二集',
+              openingHook: '第二集开场',
+              sceneContractIds: [],
+              seasonNumber: 1,
+              targetDurationSeconds: 90,
+              title: '返航记录',
+            },
+          ],
+          plotThreads: [],
+          sceneContracts: [{ title: 'OTHER_EPISODE_SCENE_SENTINEL' }],
+          sceneTreatments: [],
+          themeStatement: '共同作证。',
+        },
+      },
+      stageId: 'scene_planning',
+      workspace: {
+        candidateHistory: [],
+        latestCandidate: null,
+        messages: [{ content: 'FULL_CONVERSATION_SENTINEL' }],
+        reviewReadiness: { state: 'none' },
+      },
+      world: {
+        assertions: [{ scalarValue: 'FULL_ASSERTION_SENTINEL' }],
+        conflicts: [],
+        entities: [
+          {
+            description: '调查者',
+            displayName: '顾鸣',
+            entityTypeId: 'nos.core.character',
+            narrativeProfile: null,
+            storyEntityId: id(151),
+          },
+        ],
+        events: [],
+      },
+    } as unknown as Parameters<typeof compilePlotStageContext>[0]);
+
+    expect(compilation.contextJson).toContain(targetEpisodeId);
+    expect(compilation.contextJson).toContain('顾鸣');
+    expect(compilation.contextJson).not.toContain('OTHER_EPISODE_SCENE_SENTINEL');
+    expect(compilation.contextJson).not.toContain('FULL_CONVERSATION_SENTINEL');
+    expect(compilation.contextJson).not.toContain('FULL_ASSERTION_SENTINEL');
+    expect(compilation.contextJson).not.toContain('secretOntologySentinel');
+    expect(compilation.systemPrompt).toContain('只规划锁定上下文 scenePlanning.targetEpisode');
+  });
 });
 
 function message(

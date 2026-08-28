@@ -22,6 +22,23 @@ describe('story plot stage agent contracts', () => {
     ).toBe('plot_structure');
   });
 
+  it('accepts explicit episodic workflow intents without changing the stage identity', () => {
+    const request = createNarrativeStartStoryPlotStageAgentRunRequest(id(1), {
+      idempotencyKey: id(2),
+      instruction: '扩展到八集。',
+      intent: { kind: 'expand_episodes', targetEpisodeCount: 8 },
+      projectId: id(3),
+      provider: {
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        modelId: 'local',
+        providerId: 'loopback_openai',
+      },
+      stageId: 'plot_structure',
+    });
+
+    expect(request.payload.intent).toEqual({ kind: 'expand_episodes', targetEpisodeCount: 8 });
+  });
+
   it('rejects a plot candidate without a complete PlotPlan draft', () => {
     expect(
       storyPlotStageProposalSchema.safeParse({
@@ -67,6 +84,65 @@ describe('story plot stage agent contracts', () => {
           removedSceneContractIds: [],
           sceneContractUpserts: [],
           sceneTreatmentUpserts: [],
+        },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('accepts at most four scene-free episodes in one expansion delta', () => {
+    const proposal = {
+      changeSet: {
+        episodeContractUpserts: Array.from({ length: 4 }, (_, index) => ({
+          endingHook: `第 ${index + 2} 集尾钩`,
+          episodeContractId: id(index + 20),
+          episodeNumber: index + 2,
+          logline: `第 ${index + 2} 集梗概`,
+          openingHook: `第 ${index + 2} 集开场`,
+          sceneContractIds: [],
+          seasonNumber: 1,
+          targetDurationSeconds: 90,
+          title: `第 ${index + 2} 集`,
+        })),
+        targetEpisodeCount: 8,
+      },
+      coverage: {
+        fromEpisodeNumber: 2,
+        nextEpisodeNumber: 6,
+        status: 'in_progress',
+        throughEpisodeNumber: 5,
+      },
+      openQuestions: [],
+      proposalKind: 'episode_expansion',
+      rationale: '先形成连续的小批次分集骨架。',
+      stageId: 'plot_structure',
+      summary: '新增第 2 至第 5 集',
+    };
+
+    expect(storyPlotStageProposalSchema.safeParse(proposal).success).toBe(true);
+    expect(
+      storyPlotStageProposalSchema.safeParse({
+        ...proposal,
+        changeSet: {
+          ...proposal.changeSet,
+          episodeContractUpserts: [
+            ...proposal.changeSet.episodeContractUpserts,
+            {
+              ...proposal.changeSet.episodeContractUpserts[0],
+              episodeContractId: id(30),
+              episodeNumber: 6,
+            },
+          ],
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      storyPlotStageProposalSchema.safeParse({
+        ...proposal,
+        changeSet: {
+          ...proposal.changeSet,
+          episodeContractUpserts: [
+            { ...proposal.changeSet.episodeContractUpserts[0], sceneContractIds: [id(99)] },
+          ],
         },
       }).success,
     ).toBe(false);

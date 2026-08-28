@@ -10,6 +10,8 @@ import {
   type NarrativeCancelStoryPlotStageAgentRunRequest,
   type NarrativeRejectStoryPlotStageAgentCandidateRequest,
   type NarrativeStartStoryPlotStageAgentRunRequest,
+  type PlotPlanVersion,
+  type StoryPlotStageAgentRunIntent,
   type StoryPlotStageAgentAdoptionResult,
   type StoryPlotStageAgentWorkspace,
 } from '@narrativeos/contracts';
@@ -29,6 +31,7 @@ import { NarrativeError } from '../domain/narrative';
 import { storyCandidateReviewReadiness } from '../application/story-candidate-review-readiness';
 import type { StoryWorkflowService } from '../workflow/story-workflow-service';
 import { compilePlotStageContext } from './plot-stage-context-compiler';
+import { applyEpisodeExpansionChangeSet } from './episode-plan-change-set';
 import { createPlotStageOutputParameters } from './plot-stage-output-parameters';
 import { normalizePlotStageModelOutput } from './plot-stage-output-normalizer';
 import { projectPlotStageDecisions } from './plot-stage-workspace-projection';
@@ -41,6 +44,7 @@ import {
 
 const TOOL_POLICY_VERSION = 'nos.tool-policy.story-plot-stage:v1';
 const OUTPUT_CONTRACT_VERSION = 'nos.output.story-plot-stage:v7';
+const EPISODE_OUTPUT_CONTRACT_VERSION = 'nos.output.story-plot-stage:episode-expansion:v1';
 const presets = {
   plot_structure: {
     agent: 'nos.agent.plot-architect:v1',
@@ -84,6 +88,7 @@ export class StoryPlotStageAgentService {
     ]);
     if (overview === null)
       throw new NarrativeError('DEPENDENCY_ERROR', 'Narrative is not initialized.');
+    assertIntentMatchesStage(input.stageId, input.intent);
     if (input.provider.providerId === 'deepseek') {
       if (project.deliveryClassification.privacy === 'local-only')
         throw new NarrativeError('DEPENDENCY_ERROR', 'Project does not allow cloud Providers.');
@@ -106,10 +111,12 @@ export class StoryPlotStageAgentService {
     ]);
     if (input.stageId === 'scene_planning' && plot.currentVersion === null)
       throw new NarrativeError('DEPENDENCY_ERROR', 'Scene planning requires a current Plot Plan.');
+    assertIntentMatchesCurrentPlan(input.intent, plot.currentVersion);
     const intentHash = hash(
       JSON.stringify({
         baselineId: baseline.storyBaselineId,
         instruction: input.instruction,
+        intent: input.intent ?? null,
         plotPlanVersionId: plot.currentVersion?.plotPlanVersionId ?? null,
         provider: input.provider,
         stageId: input.stageId,
@@ -128,6 +135,7 @@ export class StoryPlotStageAgentService {
       stageId: input.stageId,
       workspace: currentWorkspace,
       world,
+      ...(input.intent === undefined ? {} : { intent: input.intent }),
     });
     const preset = presets[input.stageId];
     const runId = randomUUID();
@@ -147,7 +155,10 @@ export class StoryPlotStageAgentService {
         instruction: input.instruction,
         intentHash,
         modelId: input.provider.modelId,
-        outputContractVersionId: OUTPUT_CONTRACT_VERSION,
+        outputContractVersionId:
+          input.intent?.kind === 'expand_episodes'
+            ? EPISODE_OUTPUT_CONTRACT_VERSION
+            : OUTPUT_CONTRACT_VERSION,
         promptHash: hash(`${compilation.systemPrompt}\n${compilation.userPrompt}`),
         promptTemplateVersionId: preset.prompt,
         providerBaseUrl: input.provider.baseUrl,
@@ -257,12 +268,17 @@ export class StoryPlotStageAgentService {
     let proposedPlan;
     try {
       proposedPlan =
-        candidate.content.stageId === 'plot_structure'
-          ? candidate.content.plan
-          : applyScenePlanningChangeSet(
+        candidate.content.stageId === 'scene_planning'
+          ? applyScenePlanningChangeSet(
               requireCurrentPlotPlan(current.currentVersion),
               candidate.content,
-            );
+            )
+          : 'proposalKind' in candidate.content
+            ? applyEpisodeExpansionChangeSet(
+                requireCurrentPlotPlan(current.currentVersion),
+                candidate.content,
+              )
+            : candidate.content.plan;
     } catch (error) {
       this.options.logger.error('narrative.story-plot-stage-candidate-validation-failed', {
         candidateId: candidate.candidateId,
@@ -341,6 +357,8 @@ export class StoryPlotStageAgentService {
       const execution = await this.#repo(projectId, (repository) =>
         repository.startExecution(runId),
       );
+      const isEpisodeExpansion =
+        execution.outputContractVersionId === EPISODE_OUTPUT_CONTRACT_VERSION;
       const response = await this.options.runtime.execute(
         agentRuntimeExecuteRequestSchema.parse({
           operation: AGENT_RUNTIME_EXECUTE_OPERATION,
@@ -358,14 +376,21 @@ export class StoryPlotStageAgentService {
               providerId: execution.providerId,
             },
             outputTool: {
-              description:
-                execution.stageId === 'plot_structure'
+              description: isEpisodeExpansion
+                ? 'Submit the next bounded Episode Contract expansion delta.'
+                : execution.stageId === 'plot_structure'
                   ? 'Submit one complete reviewable PlotPlan proposal.'
                   : 'Submit one bounded reviewable Scene and Beat ChangeSet.',
-              label:
-                execution.stageId === 'plot_structure' ? '提交剧情计划候选' : '提交场景变更候选',
+              label: isEpisodeExpansion
+                ? '提交分集扩展候选'
+                : execution.stageId === 'plot_structure'
+                  ? '提交剧情计划候选'
+                  : '提交场景变更候选',
               name: 'submit_story_plot_stage_proposal',
-              parameters: createPlotStageOutputParameters(execution.stageId),
+              parameters: createPlotStageOutputParameters(
+                execution.stageId,
+                isEpisodeExpansion ? 'expand_episodes' : undefined,
+              ),
             },
             runId,
             systemPrompt: execution.systemPrompt,
@@ -381,7 +406,12 @@ export class StoryPlotStageAgentService {
       );
       if (content.stageId !== execution.stageId)
         throw new NarrativeError('VALIDATION_ERROR', 'Proposal stage does not match run stage.');
-      if (content.stageId === 'plot_structure') plotPlanDraftSchema.parse(content.plan);
+      if (content.stageId === 'plot_structure' && !('proposalKind' in content)) {
+        plotPlanDraftSchema.parse(content.plan);
+      }
+      if (isEpisodeExpansion && !('proposalKind' in content)) {
+        throw new NarrativeError('VALIDATION_ERROR', 'Episode expansion did not return a delta.');
+      }
       await this.#repo(projectId, (repository) =>
         repository.completeRun({
           assistantMessage: assistantMessageFor(content),
@@ -427,7 +457,13 @@ export class StoryPlotStageAgentService {
       plan,
       projectId,
       realityFrameId: baseline.mainRealityFrameId,
-      reason: `采用${candidate.stageId === 'plot_structure' ? '剧情结构' : '场景规划'}候选：${candidate.content.summary}`,
+      reason: `采用${
+        'proposalKind' in candidate.content
+          ? '分集扩展'
+          : candidate.stageId === 'plot_structure'
+            ? '剧情结构'
+            : '场景规划'
+      }候选：${candidate.content.summary}`,
       storyBaselineId: baseline.storyBaselineId,
     });
   }
@@ -474,11 +510,51 @@ function requireCurrentPlotPlan(
   return current;
 }
 
+function assertIntentMatchesStage(
+  stageId: ExecutableStoryPlotStageId,
+  intent: StoryPlotStageAgentRunIntent | undefined,
+): void {
+  if (
+    (intent?.kind === 'expand_episodes' && stageId !== 'plot_structure') ||
+    (intent?.kind === 'plan_episode_scene' && stageId !== 'scene_planning')
+  ) {
+    throw new NarrativeError('VALIDATION_ERROR', 'Plot Agent intent does not match its stage.');
+  }
+}
+
+function assertIntentMatchesCurrentPlan(
+  intent: StoryPlotStageAgentRunIntent | undefined,
+  current: PlotPlanVersion | null,
+): void {
+  if (intent === undefined) return;
+  if (current === null) {
+    throw new NarrativeError('DEPENDENCY_ERROR', 'Episodic planning requires a current Plot Plan.');
+  }
+  if (
+    intent.kind === 'expand_episodes' &&
+    intent.targetEpisodeCount <= current.episodeContracts.length
+  ) {
+    throw new NarrativeError(
+      'VALIDATION_ERROR',
+      'Episode expansion target must exceed the current episode count.',
+    );
+  }
+  if (
+    intent.kind === 'plan_episode_scene' &&
+    !current.episodeContracts.some(
+      (episode) => episode.episodeContractId === intent.episodeContractId,
+    )
+  ) {
+    throw new NarrativeError('NOT_FOUND', 'The requested Episode is not in the current Plot Plan.');
+  }
+}
+
 function assistantMessageFor(content: z.infer<typeof storyPlotStageProposalSchema>): string {
+  const decisionProposals = 'decisionProposals' in content ? (content.decisionProposals ?? []) : [];
   const decisionNote =
-    (content.decisionProposals?.length ?? 0) === 0
+    decisionProposals.length === 0
       ? ''
-      : `\n\n我同时列出了 ${content.decisionProposals?.length ?? 0} 个会改变剧情方向的决策，请在中间画布选择。`;
+      : `\n\n我同时列出了 ${decisionProposals.length} 个会改变剧情方向的决策，请在中间画布选择。`;
   const questionNote =
     content.openQuestions.length === 0
       ? ''

@@ -32,7 +32,11 @@ export function projectPlotStageDecisions(
     if (entry.instruction !== null) {
       resolveSelectedDecision(entry.instruction, entry, decisions);
     }
-    for (const proposal of entry.candidate.content.decisionProposals ?? []) {
+    const proposals =
+      'decisionProposals' in entry.candidate.content
+        ? (entry.candidate.content.decisionProposals ?? [])
+        : [];
+    for (const proposal of proposals) {
       const existing = decisions.get(proposal.question);
       decisions.set(proposal.question, {
         allowCustom: proposal.allowCustom,

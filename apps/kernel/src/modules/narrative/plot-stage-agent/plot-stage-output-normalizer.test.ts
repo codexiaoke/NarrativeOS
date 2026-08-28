@@ -3,6 +3,53 @@ import { describe, expect, it } from 'vitest';
 import { normalizePlotStageModelOutput } from './plot-stage-output-normalizer';
 
 describe('normalizePlotStageModelOutput', () => {
+  it('assigns stable Episode identities and prevents the transport from claiming scenes', () => {
+    expect(
+      normalizePlotStageModelOutput(
+        {
+          changeSet: {
+            episodeContractUpserts: [
+              {
+                endingHook: '旧船鸣笛靠岸。',
+                episodeContractId: 'temporary-episode',
+                episodeNumber: 2,
+                logline: '顾鸣追查被改写的港口档案。',
+                openingHook: '港务日志多出一页。',
+                providerNote: 'discard me',
+                sceneContractIds: ['should-not-survive'],
+                seasonNumber: 1,
+                targetDurationSeconds: 90,
+                title: '返航记录',
+              },
+            ],
+            targetEpisodeCount: 8,
+          },
+          coverage: {
+            fromEpisodeNumber: 2,
+            nextEpisodeNumber: 3,
+            status: 'in_progress',
+            throughEpisodeNumber: 2,
+          },
+          openQuestions: [],
+          proposalKind: 'episode_expansion',
+          rationale: '先追加下一集。',
+          stageId: 'plot_structure',
+          summary: '新增第二集',
+        },
+        () => '50000000-0000-4000-8000-000000000001',
+      ),
+    ).toMatchObject({
+      changeSet: {
+        episodeContractUpserts: [
+          {
+            episodeContractId: '50000000-0000-4000-8000-000000000001',
+            sceneContractIds: [],
+          },
+        ],
+      },
+    });
+  });
+
   it('defaults unchanged arrays and strips provider-only fields before strict validation', () => {
     expect(
       normalizePlotStageModelOutput(

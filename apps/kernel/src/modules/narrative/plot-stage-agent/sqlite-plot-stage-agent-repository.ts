@@ -44,6 +44,7 @@ export interface PlotStagePreparedRun {
 export interface PlotStageExecutionRecord {
   readonly credentialRef: string | null;
   readonly modelId: string;
+  readonly outputContractVersionId: string;
   readonly providerBaseUrl: string;
   readonly providerId: 'deepseek' | 'loopback_openai';
   readonly stageId: ExecutableStoryPlotStageId;
@@ -299,6 +300,7 @@ export class SqlitePlotStageAgentRepository {
         `SELECT stage_id AS stageId, provider_kind AS providerId,
         provider_base_url AS providerBaseUrl, model_id AS modelId,
         credential_ref AS credentialRef, system_prompt AS systemPrompt, user_prompt AS userPrompt
+        , output_contract_version_id AS outputContractVersionId
         FROM narrative_plot_stage_agent_runs WHERE run_id = ?`,
       )
       .get(runId) as PlotStageExecutionRecord;

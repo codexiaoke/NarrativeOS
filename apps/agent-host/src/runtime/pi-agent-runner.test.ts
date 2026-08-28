@@ -115,6 +115,103 @@ describe('PiAgentRunner', () => {
     runner.close();
   });
 
+  it('lets Pi repair an invalid Episode delta within the same bounded run', async () => {
+    const candidate = {
+      changeSet: {
+        episodeContractUpserts: [
+          {
+            episodeContractId: 'temporary-episode-2',
+            episodeNumber: 2,
+            sceneContractIds: [],
+            title: '返航记录',
+          },
+        ],
+        targetEpisodeCount: 8,
+      },
+      proposalKind: 'episode_expansion',
+      stageId: 'plot_structure',
+    };
+    let requestCount = 0;
+    const providerFetch: typeof globalThis.fetch = async () => {
+      requestCount += 1;
+      const output = requestCount === 1 ? { rationale: '错误地只提交了解释。' } : candidate;
+      return new Response(
+        `${event({
+          choices: [
+            {
+              delta: {
+                role: 'assistant',
+                tool_calls: [
+                  {
+                    function: {
+                      arguments: JSON.stringify(output),
+                      name: 'submit_episode_delta',
+                    },
+                    id: `call-episode-${requestCount}`,
+                    index: 0,
+                    type: 'function',
+                  },
+                ],
+              },
+              finish_reason: null,
+              index: 0,
+            },
+          ],
+          created: requestCount,
+          id: `chatcmpl-episode-${requestCount}`,
+          model: 'fake-story-model',
+          object: 'chat.completion.chunk',
+        })}${event({
+          choices: [{ delta: {}, finish_reason: 'tool_calls', index: 0 }],
+          created: requestCount,
+          id: `chatcmpl-episode-${requestCount}`,
+          model: 'fake-story-model',
+          object: 'chat.completion.chunk',
+        })}data: [DONE]\n\n`,
+        { headers: { 'content-type': 'text/event-stream' }, status: 200 },
+      );
+    };
+    const runner = new PiAgentRunner(providerFetch);
+
+    const result = await runner.execute({
+      model: {
+        authentication: { kind: 'none' },
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        id: 'fake-story-model',
+        providerId: 'loopback_openai',
+      },
+      outputTool: {
+        description: 'Submit one bounded Episode delta.',
+        label: 'Submit Episode delta',
+        name: 'submit_episode_delta',
+        parameters: {
+          additionalProperties: false,
+          properties: {
+            changeSet: {
+              additionalProperties: false,
+              properties: {
+                episodeContractUpserts: { type: 'array' },
+                targetEpisodeCount: { type: 'integer' },
+              },
+              required: ['episodeContractUpserts', 'targetEpisodeCount'],
+              type: 'object',
+            },
+            proposalKind: { const: 'episode_expansion', type: 'string' },
+            stageId: { const: 'plot_structure', type: 'string' },
+          },
+          required: ['changeSet', 'proposalKind', 'stageId'],
+          type: 'object',
+        },
+      },
+      runId: randomUUID(),
+      systemPrompt: 'Return one bounded Episode delta and repair validation errors.',
+      userPrompt: 'Expand the work from one Episode to eight Episodes.',
+    });
+
+    expect(requestCount).toBe(2);
+    expect(result).toEqual({ output: candidate, stopReason: 'completed' });
+  });
+
   it('sends a DeepSeek credential only as the Provider authorization header', async () => {
     const candidate = {
       logline: '一名失忆航海家必须在风暴前找回被隐藏的航线。',

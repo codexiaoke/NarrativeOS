@@ -4,6 +4,34 @@ const uuidSchema = z.uuid();
 
 export function normalizePlotStageModelOutput(input: unknown, createId: () => string): unknown {
   const proposal = objectValue(input);
+  if (proposal?.proposalKind === 'episode_expansion') {
+    const changeSet = objectValue(proposal.changeSet);
+    if (changeSet === undefined) return input;
+    return {
+      ...proposal,
+      changeSet: {
+        ...changeSet,
+        episodeContractUpserts: arrayValue(changeSet.episodeContractUpserts).map((episode) => {
+          const normalized = pickObject(episode, [
+            'endingHook',
+            'episodeContractId',
+            'episodeNumber',
+            'logline',
+            'openingHook',
+            'sceneContractIds',
+            'seasonNumber',
+            'targetDurationSeconds',
+            'title',
+          ]);
+          return {
+            ...normalized,
+            episodeContractId: validOrCreatedId(normalized.episodeContractId, createId),
+            sceneContractIds: [],
+          };
+        }),
+      },
+    };
+  }
   if (proposal === undefined || proposal.stageId !== 'scene_planning') return input;
   const changeSet = objectValue(proposal.changeSet);
   if (changeSet === undefined) return input;

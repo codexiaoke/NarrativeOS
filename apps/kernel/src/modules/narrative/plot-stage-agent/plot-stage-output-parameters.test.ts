@@ -31,6 +31,19 @@ describe('createPlotStageOutputParameters', () => {
     expect(sceneChanges.required).toEqual(['sceneTreatmentUpserts']);
     expect(scene.properties).not.toHaveProperty('plan');
   });
+
+  it('uses a compact Episode-only schema for the expansion workflow', () => {
+    const schema = createPlotStageOutputParameters('plot_structure', 'expand_episodes');
+    const changeSet = property(schema, 'changeSet');
+    const episodes = property(changeSet, 'episodeContractUpserts');
+    const episode = episodes.items as Readonly<Record<string, unknown>>;
+
+    expect(episodes.maxItems).toBe(4);
+    expect(property(episode, 'sceneContractIds').maxItems).toBe(0);
+    expect(property(episode, 'episodeContractId')).not.toHaveProperty('format');
+    expect(schema.properties).not.toHaveProperty('plan');
+    expect(schema.properties).not.toHaveProperty('decisionProposals');
+  });
 });
 
 function property(schema: Readonly<Record<string, unknown>>, name: string) {

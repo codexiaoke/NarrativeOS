@@ -1,4 +1,7 @@
-import type { StoryPlotStageAgentCandidateHistoryEntry } from '@narrativeos/contracts';
+import type {
+  CreativeDecisionProposal,
+  StoryPlotStageAgentCandidateHistoryEntry,
+} from '@narrativeos/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { projectPlotStageDecisions } from './plot-stage-workspace-projection';
@@ -32,9 +35,7 @@ describe('plot stage workspace projection', () => {
 function entry(
   revision: number,
   instruction: string,
-  decisionProposals: NonNullable<
-    StoryPlotStageAgentCandidateHistoryEntry['candidate']['content']['decisionProposals']
-  >,
+  decisionProposals: CreativeDecisionProposal[],
 ): StoryPlotStageAgentCandidateHistoryEntry {
   return {
     candidate: {
@@ -44,7 +45,7 @@ function entry(
         openQuestions: [],
         plan: {} as Extract<
           StoryPlotStageAgentCandidateHistoryEntry['candidate']['content'],
-          { stageId: 'plot_structure' }
+          { plan: unknown }
         >['plan'],
         rationale: '测试理由。',
         stageId: 'plot_structure',

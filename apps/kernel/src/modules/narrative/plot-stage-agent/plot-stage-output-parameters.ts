@@ -1,7 +1,9 @@
 import {
+  episodeExpansionStageProposalSchema,
   plotStructureStageProposalSchema,
   scenePlanningStageProposalSchema,
   type ExecutableStoryPlotStageId,
+  type StoryPlotStageAgentRunIntent,
 } from '@narrativeos/contracts';
 import { z } from 'zod';
 
@@ -28,25 +30,52 @@ const SCENE_ARRAY_LIMITS: Readonly<Record<string, number>> = {
   sceneContractUpserts: 1,
   sceneTreatmentUpserts: 1,
 };
+const EPISODE_ARRAY_LIMITS: Readonly<Record<string, number>> = {
+  episodeContractUpserts: 4,
+  openQuestions: 3,
+  sceneContractIds: 0,
+};
 
 export function createPlotStageOutputParameters(
   stageId: ExecutableStoryPlotStageId,
+  intentKind?: StoryPlotStageAgentRunIntent['kind'],
 ): Readonly<Record<string, unknown>> {
+  const isEpisodeExpansion = intentKind === 'expand_episodes';
   const schema = z.toJSONSchema(
-    stageId === 'plot_structure'
-      ? plotStructureStageProposalSchema
-      : scenePlanningStageProposalSchema,
+    isEpisodeExpansion
+      ? episodeExpansionStageProposalSchema
+      : stageId === 'plot_structure'
+        ? plotStructureStageProposalSchema
+        : scenePlanningStageProposalSchema,
   ) as Readonly<Record<string, unknown>>;
   const constrained = constrainPlotSchema(
     schema,
     undefined,
-    stageId === 'plot_structure'
-      ? { arrayLimits: PLOT_ARRAY_LIMITS, defaultArrayMaximum: 8, stringMaximum: 300 }
-      : { arrayLimits: SCENE_ARRAY_LIMITS, defaultArrayMaximum: 4, stringMaximum: 500 },
+    isEpisodeExpansion
+      ? { arrayLimits: EPISODE_ARRAY_LIMITS, defaultArrayMaximum: 4, stringMaximum: 600 }
+      : stageId === 'plot_structure'
+        ? { arrayLimits: PLOT_ARRAY_LIMITS, defaultArrayMaximum: 8, stringMaximum: 300 }
+        : { arrayLimits: SCENE_ARRAY_LIMITS, defaultArrayMaximum: 4, stringMaximum: 500 },
   ) as Record<string, unknown>;
-  return stageId === 'scene_planning'
-    ? simplifyScenePlanningTransportSchema(constrained)
-    : constrained;
+  return isEpisodeExpansion
+    ? simplifyEpisodeExpansionTransportSchema(constrained)
+    : stageId === 'scene_planning'
+      ? simplifyScenePlanningTransportSchema(constrained)
+      : constrained;
+}
+
+function simplifyEpisodeExpansionTransportSchema(
+  schema: Record<string, unknown>,
+): Readonly<Record<string, unknown>> {
+  const changeSet = mutableProperty(schema, 'changeSet');
+  const episodeArray = mutableProperty(changeSet, 'episodeContractUpserts');
+  const episode = mutableObject(episodeArray.items, 'Episode Contract array items');
+  const episodeProperties = mutableObject(episode.properties, 'Episode Contract properties');
+  episode.properties = {
+    ...episodeProperties,
+    episodeContractId: { maxLength: 80, minLength: 1, type: 'string' },
+  };
+  return schema;
 }
 
 function simplifyScenePlanningTransportSchema(

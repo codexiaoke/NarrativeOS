@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
-import { plotPlanDraftSchema, plotPlanVersionSchema } from './narrative-plot';
+import {
+  episodeContractDraftSchema,
+  plotPlanDraftSchema,
+  plotPlanVersionSchema,
+} from './narrative-plot';
 import { projectIdSchema } from './project';
 import {
   PROTOCOL_VERSION,
@@ -41,6 +45,20 @@ export const NARRATIVE_REJECT_STORY_PLOT_STAGE_AGENT_CANDIDATE_CHANNEL =
   'narrativeos:narrative:reject-story-plot-stage-agent-candidate' as const;
 
 export const executableStoryPlotStageIdSchema = z.enum(['plot_structure', 'scene_planning']);
+export const storyPlotStageAgentRunIntentSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('expand_episodes'),
+      targetEpisodeCount: z.number().int().min(2).max(1_000),
+    })
+    .strict(),
+  z
+    .object({
+      episodeContractId: z.uuid(),
+      kind: z.literal('plan_episode_scene'),
+    })
+    .strict(),
+]);
 const proposalReviewShape = {
   decisionProposals: z.array(creativeDecisionProposalSchema).max(6).optional(),
   openQuestions: z.array(z.string().trim().min(1).max(500)).max(8).default([]),
@@ -85,6 +103,43 @@ export const plotStructureStageProposalSchema = z
     ...proposalReviewShape,
     plan: plotPlanDraftSchema,
     stageId: z.literal('plot_structure'),
+  })
+  .strict();
+export const episodeExpansionChangeSetSchema = z
+  .object({
+    episodeContractUpserts: uniqueBy(
+      episodeContractDraftSchema.superRefine((episode, context) => {
+        if (episode.sceneContractIds.length > 0) {
+          context.addIssue({
+            code: 'custom',
+            message: 'New Episode Contracts cannot claim Scene Contracts before scene planning.',
+            path: ['sceneContractIds'],
+          });
+        }
+      }),
+      (item) => item.episodeContractId,
+    )
+      .min(1)
+      .max(4),
+    targetEpisodeCount: z.number().int().min(2).max(1_000),
+  })
+  .strict();
+export const episodeExpansionStageProposalSchema = z
+  .object({
+    changeSet: episodeExpansionChangeSetSchema,
+    coverage: z
+      .object({
+        fromEpisodeNumber: z.number().int().min(2).max(1_000),
+        nextEpisodeNumber: z.number().int().min(2).max(1_000).nullable(),
+        status: z.enum(['complete', 'in_progress']),
+        throughEpisodeNumber: z.number().int().min(2).max(1_000),
+      })
+      .strict(),
+    openQuestions: z.array(z.string().trim().min(1).max(300)).max(3).default([]),
+    proposalKind: z.literal('episode_expansion'),
+    rationale: z.string().trim().min(1).max(600),
+    stageId: z.literal('plot_structure'),
+    summary: z.string().trim().min(1).max(300),
   })
   .strict();
 export const scenePlanningChangeSetSchema = z
@@ -244,7 +299,8 @@ export const scenePlanningStageProposalSchema = z
     stageId: z.literal('scene_planning'),
   })
   .strict();
-export const storyPlotStageProposalSchema = z.discriminatedUnion('stageId', [
+export const storyPlotStageProposalSchema = z.union([
+  episodeExpansionStageProposalSchema,
   plotStructureStageProposalSchema,
   scenePlanningStageProposalSchema,
 ]);
@@ -359,6 +415,7 @@ export const narrativeStartStoryPlotStageAgentRunRequestSchema = requestSchema(
   {
     idempotencyKey: idempotencyKeySchema,
     instruction: z.string().trim().min(1).max(4_000),
+    intent: storyPlotStageAgentRunIntentSchema.optional(),
     projectId: projectIdSchema,
     provider: storyAgentProviderSchema,
     stageId: executableStoryPlotStageIdSchema,
@@ -413,6 +470,7 @@ export const narrativeRejectStoryPlotStageAgentCandidateResponseSchema = respons
 );
 
 export type ExecutableStoryPlotStageId = z.infer<typeof executableStoryPlotStageIdSchema>;
+export type StoryPlotStageAgentRunIntent = z.infer<typeof storyPlotStageAgentRunIntentSchema>;
 export type StoryPlotStageProposal = z.infer<typeof storyPlotStageProposalSchema>;
 export type StoryPlotStageAgentCandidateHistoryEntry = z.infer<
   typeof storyPlotStageAgentCandidateHistoryEntrySchema

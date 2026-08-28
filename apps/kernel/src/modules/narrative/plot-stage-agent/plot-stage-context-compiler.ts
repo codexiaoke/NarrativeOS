@@ -6,6 +6,7 @@ import type {
   NarrativeOntologySnapshot,
   NarrativeOverview,
   PlotPlanSnapshot,
+  StoryPlotStageAgentRunIntent,
   StoryPlotStageAgentMessage,
   StoryPlotStageAgentWorkspace,
   WorldStateSnapshot,
@@ -24,10 +25,18 @@ export function compilePlotStageContext(input: {
   readonly ontology: NarrativeOntologySnapshot;
   readonly overview: NarrativeOverview;
   readonly plot: PlotPlanSnapshot;
+  readonly intent?: StoryPlotStageAgentRunIntent;
   readonly stageId: ExecutableStoryPlotStageId;
   readonly workspace: StoryPlotStageAgentWorkspace;
   readonly world: WorldStateSnapshot;
 }): PlotStageContextCompilation {
+  if (input.intent?.kind === 'expand_episodes') {
+    return compileEpisodeExpansionContext(input);
+  }
+  if (input.intent?.kind === 'plan_episode_scene') {
+    return compileEpisodeSceneContext(input);
+  }
+
   const contextJson = JSON.stringify({
     deliveryTarget: {
       contentFormTermId: input.deliveryClassification.contentFormTermId,
@@ -64,6 +73,232 @@ export function compilePlotStageContext(input: {
     systemPrompt,
     userPrompt: `用户本轮要求：\n${input.instruction}\n\n锁定上下文：\n${contextJson}`,
   };
+}
+
+function compileEpisodeExpansionContext(
+  input: Parameters<typeof compilePlotStageContext>[0],
+): PlotStageContextCompilation {
+  const intent = input.intent;
+  if (intent?.kind !== 'expand_episodes') {
+    throw new Error('Episode expansion context requires an episode expansion intent.');
+  }
+  const current = input.plot.currentVersion;
+  const existingEpisodeCount = current?.episodeContracts.length ?? 0;
+  const batchSize = Math.min(4, Math.max(0, intent.targetEpisodeCount - existingEpisodeCount));
+  const contextJson = JSON.stringify({
+    deliveryTarget: {
+      contentFormTermId: input.deliveryClassification.contentFormTermId,
+      structure: input.deliveryClassification.structure,
+    },
+    episodeExpansion: {
+      batchSize,
+      existingEpisodeCount,
+      targetEpisodeCount: intent.targetEpisodeCount,
+    },
+    narrative: {
+      logline: input.overview.currentStoryDesign.logline,
+      title: input.overview.currentStoryDesign.title,
+    },
+    plotSpine: projectEpisodeExpansionContext(current),
+    previousCandidate: projectPreviousEpisodeCandidate(input.workspace),
+    recentCandidateHistory: input.workspace.candidateHistory.slice(0, 3).map((entry) => ({
+      instruction: entry.instruction,
+      revision: entry.revision,
+      status: entry.candidate.status,
+      summary: entry.candidate.content.summary,
+    })),
+  });
+  const systemPrompt = systemPromptFor(input.stageId, intent);
+  return {
+    contextHash: createHash('sha256').update(contextJson).digest('hex'),
+    contextJson,
+    systemPrompt,
+    userPrompt: `用户本轮要求：\n${input.instruction}\n\n锁定的分集规划上下文：\n${contextJson}`,
+  };
+}
+
+function compileEpisodeSceneContext(
+  input: Parameters<typeof compilePlotStageContext>[0],
+): PlotStageContextCompilation {
+  const intent = input.intent;
+  if (intent?.kind !== 'plan_episode_scene') {
+    throw new Error('Focused scene context requires a plan episode scene intent.');
+  }
+  const contextJson = JSON.stringify({
+    deliveryTarget: {
+      contentFormTermId: input.deliveryClassification.contentFormTermId,
+      structure: input.deliveryClassification.structure,
+    },
+    narrative: {
+      logline: input.overview.currentStoryDesign.logline,
+      title: input.overview.currentStoryDesign.title,
+    },
+    scenePlanning: projectEpisodeScenePlanningContext(
+      input.plot.currentVersion,
+      intent.episodeContractId,
+    ),
+    worldIndex: projectFocusedWorldIndex(input.world),
+  });
+  const systemPrompt = systemPromptFor(input.stageId, intent);
+  return {
+    contextHash: createHash('sha256').update(contextJson).digest('hex'),
+    contextJson,
+    systemPrompt,
+    userPrompt: `用户本轮要求：\n${input.instruction}\n\n锁定的单集场景上下文：\n${contextJson}`,
+  };
+}
+
+export function projectEpisodeExpansionContext(plan: PlotPlanSnapshot['currentVersion']): unknown {
+  if (plan === null) return null;
+  const episodes = [...plan.episodeContracts].sort(compareEpisodes);
+  return {
+    arcSummaries: plan.arcContracts.slice(0, 8).map((arc) => ({
+      criticalChoice: arc.criticalChoice,
+      desire: arc.desire,
+      endState: arc.endState,
+      need: arc.need,
+      startState: arc.startState,
+      subject: arc.subject,
+    })),
+    climax: {
+      activeChoice: plan.climaxContract.activeChoice,
+      aftermath: plan.climaxContract.aftermath,
+      cost: plan.climaxContract.cost,
+      failureRisk: plan.climaxContract.failureRisk,
+      opposingForce: plan.climaxContract.opposingForce,
+      themeQuestion: plan.climaxContract.themeQuestion,
+    },
+    episodeCount: episodes.length,
+    episodeTail: episodes.slice(-6).map(projectEpisodeSummary),
+    obligationSummaries: plan.dramaticObligations.slice(0, 8).map((obligation) => ({
+      expectedPayoff: obligation.expectedPayoff,
+      importance: obligation.importance,
+      kind: obligation.kind,
+      lifecycleState: obligation.lifecycleState,
+      title: obligation.title,
+    })),
+    plotThreads: plan.plotThreads.slice(0, 6).map((thread) => ({
+      conflict: thread.conflict,
+      endingRequirement: thread.endingRequirement,
+      goal: thread.goal,
+      kind: thread.kind,
+      phase: thread.phase,
+      title: thread.title,
+    })),
+    themeStatement: plan.themeStatement,
+  };
+}
+
+export function projectEpisodeScenePlanningContext(
+  plan: PlotPlanSnapshot['currentVersion'],
+  episodeContractId: string,
+): unknown {
+  if (plan === null) return null;
+  const episodes = [...plan.episodeContracts].sort(compareEpisodes);
+  const targetIndex = episodes.findIndex(
+    (episode) => episode.episodeContractId === episodeContractId,
+  );
+  if (targetIndex < 0) return null;
+  const target = episodes[targetIndex];
+  if (target === undefined) return null;
+  const targetSceneIds = new Set(target.sceneContractIds);
+  const targetScenes = plan.sceneContracts.filter((scene) =>
+    targetSceneIds.has(scene.sceneContractId),
+  );
+  return {
+    adjacentEpisodes: [episodes[targetIndex - 1], episodes[targetIndex + 1]]
+      .filter((episode) => episode !== undefined)
+      .map(projectEpisodeSummary),
+    arcSummaries: plan.arcContracts.slice(0, 8).map((arc) => ({
+      criticalChoice: arc.criticalChoice,
+      desire: arc.desire,
+      endState: arc.endState,
+      need: arc.need,
+      subject: arc.subject,
+    })),
+    obligationSummaries: plan.dramaticObligations.slice(0, 8).map((obligation) => ({
+      dramaticObligationId: obligation.dramaticObligationId,
+      expectedPayoff: obligation.expectedPayoff,
+      lifecycleState: obligation.lifecycleState,
+      plotThreadId: obligation.plotThreadId,
+      title: obligation.title,
+    })),
+    plotThreads: plan.plotThreads.slice(0, 6).map((thread) => ({
+      conflict: thread.conflict,
+      goal: thread.goal,
+      kind: thread.kind,
+      phase: thread.phase,
+      plotThreadId: thread.plotThreadId,
+      title: thread.title,
+    })),
+    targetEpisode: projectEpisodeSummary(target),
+    targetSceneContracts: targetScenes.slice(-3),
+    targetSceneTreatments: plan.sceneTreatments.filter((treatment) =>
+      targetSceneIds.has(treatment.sceneContractId),
+    ),
+    themeStatement: plan.themeStatement,
+  };
+}
+
+function projectPreviousEpisodeCandidate(workspace: StoryPlotStageAgentWorkspace): unknown {
+  const content = workspace.latestCandidate?.content;
+  return content !== undefined && 'proposalKind' in content
+    ? {
+        coverage: content.coverage,
+        episodeContractUpserts: content.changeSet.episodeContractUpserts,
+        summary: content.summary,
+      }
+    : null;
+}
+
+function projectFocusedWorldIndex(world: WorldStateSnapshot): unknown {
+  return {
+    entities: world.entities.slice(0, 40).map((entity) => ({
+      description: entity.description,
+      displayName: entity.displayName,
+      entityTypeId: entity.entityTypeId,
+      narrativeProfile: compactNarrativeProfile(entity.narrativeProfile),
+      storyEntityId: entity.storyEntityId,
+    })),
+    events: world.events.slice(-20).map((event) => ({
+      action: event.action,
+      eventType: event.eventType,
+      locationEntityId: event.locationEntityId,
+      objective: event.objective,
+      outcome: event.outcome,
+      participants: event.participants,
+      storyEventId: event.storyEventId,
+      title: event.title,
+      turn: event.turn,
+    })),
+  };
+}
+
+function projectEpisodeSummary(
+  episode: NonNullable<PlotPlanSnapshot['currentVersion']>['episodeContracts'][number],
+): unknown {
+  return {
+    endingHook: episode.endingHook,
+    episodeContractId: episode.episodeContractId,
+    episodeNumber: episode.episodeNumber,
+    logline: episode.logline,
+    openingHook: episode.openingHook,
+    sceneCount: episode.sceneContractIds.length,
+    seasonNumber: episode.seasonNumber,
+    targetDurationSeconds: episode.targetDurationSeconds,
+    title: episode.title,
+  };
+}
+
+function compareEpisodes(
+  left: NonNullable<PlotPlanSnapshot['currentVersion']>['episodeContracts'][number],
+  right: NonNullable<PlotPlanSnapshot['currentVersion']>['episodeContracts'][number],
+): number {
+  return (
+    left.seasonNumber - right.seasonNumber ||
+    left.episodeNumber - right.episodeNumber ||
+    left.episodeContractId.localeCompare(right.episodeContractId)
+  );
 }
 
 export function projectPlotPlanContext(
@@ -163,7 +398,22 @@ export function projectCompletedPlotStageConversation(
     .map((message) => ({ content: message.content, role: message.role }));
 }
 
-function systemPromptFor(stageId: ExecutableStoryPlotStageId): string {
+function systemPromptFor(
+  stageId: ExecutableStoryPlotStageId,
+  intent?: StoryPlotStageAgentRunIntent,
+): string {
+  if (intent?.kind === 'expand_episodes') {
+    return `你是 NarrativeOS 的分集规划 Agent。你运行在 Production Kernel 管理的有界工作流节点中，只负责提出下一小批 Episode 增量，不拥有正式 PlotPlan，也不得声称已经写入项目。
+严格调用 submit_story_plot_stage_proposal，并返回 proposalKind=episode_expansion、stageId=plot_structure。只输出 changeSet 中要求的连续新 EpisodeContract，不得返回完整 PlotPlan、SceneContract、BeatContract、人物、世界、本体或对话历史。
+本轮新增数量必须等于锁定上下文 episodeExpansion.batchSize，最多 4 集；从现有最后一集的下一集开始连续编号，seasonNumber 和 targetDurationSeconds 与现有尾集一致。新集的 sceneContractIds 必须为空数组，场景由后续独立节点规划。episodeContractId 可填写新的 UUID 或简短临时标识，Kernel 会分配合法稳定 ID。
+每集要有清晰标题、单集梗概、开场吸引点和结尾推动力，并与 plotSpine 的主题、主线、人物弧、义务和高潮方向连续。不要复述锁定上下文，不要输出长篇解释；summary 不超过 300 字，rationale 不超过 600 字。
+coverage 必须精确描述本批起止集数；达到 targetEpisodeCount 时 status=complete 且 nextEpisodeNumber=null，否则 status=in_progress 且 nextEpisodeNumber 为下一集。输出只是待用户确认的候选。`;
+  }
+  if (intent?.kind === 'plan_episode_scene') {
+    return `你是 NarrativeOS 的单集场景规划 Agent。你运行在 Production Kernel 管理的有界工作流节点中，只规划锁定上下文 scenePlanning.targetEpisode 的下一场。
+严格调用 submit_story_plot_stage_proposal，返回 stageId=scene_planning 的有界 ChangeSet。新增 SceneContract 的 episodeContractId 必须原样使用 targetEpisode.episodeContractId；每轮只新增 1 场、该场最多 4 个 Beat 和 1 个完整 SceneTreatment，不得规划其他集或返回完整 PlotPlan。
+人物、地点和事件引用只能使用 worldIndex 中已有 UUID；缺少地点时 locationStoryEntityId 可以为 null，禁止虚构引用。保持相邻分集钩子、剧情主线、人物弧和义务连续。新 Scene/Beat 必须使用合法 UUID；SceneTreatment 技术 ID 若不确定可使用简短临时标识，由 Kernel 分配。输出只是待用户确认的候选，不得声称已写入正式计划。`;
+  }
   const stageRule =
     stageId === 'plot_structure'
       ? `建立主题、唯一主线、必要支线、戏剧义务、人物弧与高潮。剧情结构阶段不得提前展开场景规划：只提供 1 个代表性 SceneContract 和 1 个 BeatContract 作为下一阶段的结构锚点；完整场景与节拍由 scene_planning 阶段生成。

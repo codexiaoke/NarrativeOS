@@ -2,6 +2,7 @@ import type { PlotPlanVersion, StoryPlotStageProposal } from '@narrativeos/contr
 import { describe, expect, it } from 'vitest';
 
 import type { NarrativeError } from '../domain/narrative';
+import { applyEpisodeExpansionChangeSet } from './episode-plan-change-set';
 import { applyScenePlanningChangeSet } from './scene-plan-change-set';
 
 describe('applyScenePlanningChangeSet', () => {
@@ -128,6 +129,49 @@ describe('applyScenePlanningChangeSet', () => {
     expect(() => applyScenePlanningChangeSet(current, proposal)).toThrowError(
       expect.objectContaining<Partial<NarrativeError>>({ code: 'VALIDATION_ERROR' }),
     );
+  });
+});
+
+describe('applyEpisodeExpansionChangeSet', () => {
+  it('appends exactly the next bounded batch without changing existing plot content', () => {
+    const current = version();
+    const proposal = episodeExpansionProposal(8);
+
+    const merged = applyEpisodeExpansionChangeSet(current, proposal);
+
+    expect(merged.episodeContracts).toHaveLength(5);
+    expect(merged.episodeContracts.slice(1).map((episode) => episode.episodeNumber)).toEqual([
+      2, 3, 4, 5,
+    ]);
+    expect(merged.episodeContracts[0]).toMatchObject({
+      episodeContractId: current.episodeContracts[0]?.episodeContractId,
+      sceneContractIds: [id(10)],
+    });
+    expect(merged.sceneContracts).toHaveLength(current.sceneContracts.length);
+    expect(merged.beatContracts).toHaveLength(current.beatContracts.length);
+    expect(merged.plotThreads[0]?.goal).toBe(current.plotThreads[0]?.goal);
+  });
+
+  it('rejects gaps, existing identities and Scene ownership in an expansion batch', () => {
+    const current = version();
+    const base = episodeExpansionProposal(2);
+    const first = base.changeSet.episodeContractUpserts[0];
+    if (first === undefined) throw new Error('Fixture Episode is missing.');
+
+    for (const invalidEpisode of [
+      { ...first, episodeNumber: 3 },
+      { ...first, episodeContractId: current.episodeContracts[0]?.episodeContractId ?? '' },
+      { ...first, sceneContractIds: [id(10)] },
+    ]) {
+      expect(() =>
+        applyEpisodeExpansionChangeSet(current, {
+          ...base,
+          changeSet: { ...base.changeSet, episodeContractUpserts: [invalidEpisode] },
+        }),
+      ).toThrowError(
+        expect.objectContaining<Partial<NarrativeError>>({ code: 'VALIDATION_ERROR' }),
+      );
+    }
   });
 });
 
@@ -281,6 +325,39 @@ function version(): PlotPlanVersion {
     },
     themeStatement: '沉默需要共同证词打破。',
     version: 1,
+  };
+}
+
+function episodeExpansionProposal(
+  targetEpisodeCount: number,
+): Extract<StoryPlotStageProposal, { proposalKind: 'episode_expansion' }> {
+  const count = Math.min(4, targetEpisodeCount - 1);
+  const episodeContractUpserts = Array.from({ length: count }, (_, index) => ({
+    endingHook: `第 ${index + 2} 集结尾推动下一集。`,
+    episodeContractId: id(70 + index),
+    episodeNumber: index + 2,
+    logline: `顾鸣在第 ${index + 2} 集继续追查旧案。`,
+    openingHook: `第 ${index + 2} 集以新证据开场。`,
+    sceneContractIds: [],
+    seasonNumber: 1,
+    targetDurationSeconds: 90,
+    title: `旧案 ${index + 2}`,
+  }));
+  const throughEpisodeNumber = 1 + count;
+  const complete = throughEpisodeNumber === targetEpisodeCount;
+  return {
+    changeSet: { episodeContractUpserts, targetEpisodeCount },
+    coverage: {
+      fromEpisodeNumber: 2,
+      nextEpisodeNumber: complete ? null : throughEpisodeNumber + 1,
+      status: complete ? 'complete' : 'in_progress',
+      throughEpisodeNumber,
+    },
+    openQuestions: [],
+    proposalKind: 'episode_expansion',
+    rationale: '按连续的小批次补充分集骨架。',
+    stageId: 'plot_structure',
+    summary: '补充分集骨架',
   };
 }
 
