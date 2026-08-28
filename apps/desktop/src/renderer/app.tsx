@@ -12,7 +12,7 @@ import { DshInputBar, DshModelSelect } from '@narrativeos/dsh-webui/conversation
 import { MessageIconActions } from '@narrativeos/dsh-webui/conversation/MessageIconActions';
 import { DshConversationRoot } from '@narrativeos/dsh-webui/conversation/DshConversationRoot';
 import { DshAppFrame } from '@narrativeos/dsh-webui/layout/DshAppFrame';
-import { Button, Input, Modal, StateDot } from '@narrativeos/dsh-webui/primitives';
+import { Button, Input, Modal } from '@narrativeos/dsh-webui/primitives';
 import { DshSettingsTrigger } from '@narrativeos/dsh-webui/settings/DshSettingsTrigger';
 import { SidebarRoot } from '@narrativeos/dsh-webui/sidebar/SidebarRoot';
 import { DshFlatSessionList } from '@narrativeos/dsh-webui/workspace/DshFlatSessionList';
@@ -436,7 +436,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           <DshInputBar
             ariaLabel="描述你想创作的内容"
             disabled={runtimeStatus?.availability !== 'ready' || selectedSessionLoading}
-            footer={<ComposerFooter status={runtimeStatus} error={runtimeError} />}
+            footer={<ComposerFooter error={runtimeError} />}
             onChange={setDraft}
             onStop={stop}
             onSubmit={submit}
@@ -514,13 +514,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
                 );
               }
               if (key === 'sidebar.footer.action') {
-                return (
-                  <RuntimeBadge
-                    status={runtimeStatus}
-                    wide={ownerProps.wide === true}
-                    configured={credentialConfigured}
-                  />
-                );
+                return null;
               }
               if (key === 'sidebar.settings') {
                 return (
@@ -540,7 +534,6 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       />
       <Modal
         closeLabel="关闭设置"
-        description="凭据只保存在系统安全存储中，DSH 直接连接 DeepSeek，不经过中央代理。"
         footer={
           <>
             <Button
@@ -671,37 +664,9 @@ function AssistantMessage({ message }: { readonly message: ConversationMessage }
   );
 }
 
-function RuntimeBadge({
-  configured,
-  status,
-  wide,
-}: {
-  readonly configured: boolean | null;
-  readonly status: RuntimeStatus | null;
-  readonly wide: boolean;
-}) {
-  const state = status?.availability === 'ready' && configured === true ? 'done' : 'warning';
-  return (
-    <div className="runtime-badge" title={status?.detail ?? '正在检查本地 DSH'}>
-      <StateDot state={state} />
-      {wide && <span>{state === 'done' ? '本地 DSH' : '需要配置'}</span>}
-    </div>
-  );
-}
-
-function ComposerFooter({
-  error,
-  status,
-}: {
-  readonly error: string | null;
-  readonly status: RuntimeStatus | null;
-}) {
-  return (
-    <div className={`composer-footer ${error === null ? '' : 'composer-footer-error'}`}>
-      {error ??
-        (status?.availability === 'ready' ? '本地 DSH · 直连 DeepSeek' : '正在检查本地 DSH…')}
-    </div>
-  );
+function ComposerFooter({ error }: { readonly error: string | null }) {
+  if (error === null) return null;
+  return <div className="composer-footer composer-footer-error">{error}</div>;
 }
 
 function NarrativeMark({ compact = false }: { readonly compact?: boolean }) {

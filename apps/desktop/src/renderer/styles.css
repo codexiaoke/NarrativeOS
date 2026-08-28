@@ -69,17 +69,6 @@ textarea {
   text-align: center;
 }
 
-.runtime-badge {
-  display: flex;
-  min-height: 32px;
-  align-items: center;
-  gap: 9px;
-  padding: 0 10px;
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
-  line-height: 18px;
-}
-
 .composer-footer {
   max-width: 780px;
   margin: 7px auto 0;

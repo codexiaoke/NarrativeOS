@@ -146,9 +146,17 @@ describe('App', () => {
     expect(screen.getByRole('treeitem', { name: '新创作' })).toBeTruthy();
     expect(screen.queryByText('登录')).toBeNull();
     await waitFor(() => {
-      expect(screen.getByText('本地 DSH · 直连 DeepSeek')).toBeTruthy();
       expect(screen.getByRole('button', { name: '选择模型和思考强度' })).toBeTruthy();
     });
+    expect(screen.queryByText('本地 DSH · 直连 DeepSeek')).toBeNull();
+    expect(screen.queryByText('本地 DSH')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '模型设置' }));
+    expect(screen.getByRole('dialog', { name: '连接 DeepSeek' })).toBeTruthy();
+    expect(
+      screen.queryByText('凭据只保存在系统安全存储中，DSH 直接连接 DeepSeek，不经过中央代理。'),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
 
     fireEvent.click(screen.getByRole('button', { name: '开始新创作' }));
     expect(screen.getAllByRole('treeitem', { name: '新创作' })).toHaveLength(1);
