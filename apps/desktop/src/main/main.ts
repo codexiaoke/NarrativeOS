@@ -133,7 +133,6 @@ import { randomUUID } from 'node:crypto';
 
 import { registerDesktopIpc } from './ipc';
 import { AiProviderService } from './ai-provider-service';
-import { startAgentHost, type AgentHostRuntime } from './agent-host-runtime';
 import { FileCredentialBroker } from './credential-broker';
 import { createElectronSecretEncryption } from './electron-secret-encryption';
 import { registerDshIpc } from './dsh-ipc';
@@ -144,7 +143,6 @@ const logger = createConsoleLogger('desktop-main');
 let disposeIpc: (() => void) | undefined;
 let disposeDshIpc: (() => void) | undefined;
 let kernelRuntime: KernelRuntime | undefined;
-let agentHostRuntime: AgentHostRuntime | undefined;
 let dshRuntime: DshRuntimeAdapter | undefined;
 
 app.setPath('userData', resolveUserDataRoot());
@@ -162,8 +160,7 @@ if (!hasSingleInstanceLock) {
         createElectronSecretEncryption(),
       );
       const aiProviderService = new AiProviderService(credentialBroker);
-      agentHostRuntime = startAgentHost(logger, credentialBroker);
-      kernelRuntime = startKernel(logger, resolveWorkspaceRoot(), agentHostRuntime);
+      kernelRuntime = startKernel(logger, resolveWorkspaceRoot());
       disposeIpc = registerDesktopIpc(kernelRuntime.client, logger, aiProviderService);
       dshRuntime = new DshRuntimeAdapter({
         credentialRef: DEEPSEEK_CREDENTIAL_REF,
@@ -1628,7 +1625,7 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
   }
 
   runtime.stop();
-  runtime = startKernel(logger, resolveWorkspaceRoot(), requireAgentHostRuntime());
+  runtime = startKernel(logger, resolveWorkspaceRoot());
   kernelRuntime = runtime;
   const recoveredDialogueFlowResponse = narrativeGetDialogueFlowResponseSchema.parse(
     await runtime.client.request(
@@ -1782,7 +1779,7 @@ async function runSmokeTest(runtime: KernelRuntime): Promise<void> {
   }
 
   runtime.stop();
-  runtime = startKernel(logger, resolveWorkspaceRoot(), requireAgentHostRuntime());
+  runtime = startKernel(logger, resolveWorkspaceRoot());
   kernelRuntime = runtime;
   const recoveredReleaseResponse = productionGetStoryboardReleaseWorkspaceResponseSchema.parse(
     await runtime.client.request(
@@ -2308,11 +2305,4 @@ function shutdown(): void {
   disposeIpc = undefined;
   kernelRuntime?.stop();
   kernelRuntime = undefined;
-  agentHostRuntime?.stop();
-  agentHostRuntime = undefined;
-}
-
-function requireAgentHostRuntime(): AgentHostRuntime {
-  if (agentHostRuntime === undefined) throw new Error('Agent Host Runtime is unavailable.');
-  return agentHostRuntime;
 }

@@ -4,18 +4,12 @@ import path from 'node:path';
 import type { Logger } from '@narrativeos/diagnostics';
 import { KernelClient, type KernelTransport } from '@narrativeos/kernel-client';
 
-import type { AgentHostRuntime } from './agent-host-runtime';
-
 export interface KernelRuntime {
   readonly client: KernelClient;
   stop(): void;
 }
 
-export function startKernel(
-  logger: Logger,
-  workspaceRoot: string,
-  agentHost: AgentHostRuntime,
-): KernelRuntime {
+export function startKernel(logger: Logger, workspaceRoot: string): KernelRuntime {
   if (!path.isAbsolute(workspaceRoot)) {
     throw new Error('Kernel workspace root must be absolute.');
   }
@@ -28,7 +22,7 @@ export function startKernel(
     serviceName: 'NarrativeOS Production Kernel',
     stdio: 'inherit',
   });
-  const transport = createTransport(child, agentHost);
+  const transport = createTransport(child);
   const client = new KernelClient(transport);
   let stopped = false;
 
@@ -57,12 +51,10 @@ export function startKernel(
   };
 }
 
-function createTransport(child: UtilityProcess, agentHost: AgentHostRuntime): KernelTransport {
-  const removeAgentHostListener = agentHost.onResponse((message) => child.postMessage(message));
+function createTransport(child: UtilityProcess): KernelTransport {
   return {
     onExit: (listener) => {
       const handleExit = (): void => {
-        removeAgentHostListener();
         listener();
       };
       child.on('exit', handleExit);
@@ -70,7 +62,7 @@ function createTransport(child: UtilityProcess, agentHost: AgentHostRuntime): Ke
     },
     onMessage: (listener) => {
       const handleMessage = (message: unknown): void => {
-        if (!agentHost.routeRequest(message)) listener(message);
+        listener(message);
       };
       child.on('message', handleMessage);
       return () => child.removeListener('message', handleMessage);

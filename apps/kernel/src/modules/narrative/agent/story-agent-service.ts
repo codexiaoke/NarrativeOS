@@ -24,7 +24,7 @@ import type { StoryWorkflowService } from '../workflow/story-workflow-service';
 import { storyCandidateReviewReadiness } from '../application/story-candidate-review-readiness';
 import { NarrativeError } from '../domain/narrative';
 import {
-  PI_AGENT_RUNTIME_ADAPTER_VERSION,
+  DSH_SUBAGENT_RUNTIME_ADAPTER_VERSION,
   STORY_ARCHITECT_AGENT_PRESET_VERSION_ID,
   STORY_ARCHITECT_CONTEXT_POLICY_VERSION_ID,
   STORY_ARCHITECT_PROMPT_TEMPLATE_VERSION_ID,
@@ -272,7 +272,7 @@ export class StoryAgentService {
         repository.startAttempt(
           attemptId,
           runId,
-          PI_AGENT_RUNTIME_ADAPTER_VERSION,
+          DSH_SUBAGENT_RUNTIME_ADAPTER_VERSION,
           new Date().toISOString(),
         ),
       );

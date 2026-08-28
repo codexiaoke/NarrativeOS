@@ -1,6 +1,6 @@
 import type { ExecutableStoryStageAgentStageId } from '@narrativeos/contracts';
 
-export const STAGE_AGENT_RUNTIME_ADAPTER_VERSION = 'nos.runtime.pi-agent-core:v1';
+export const STAGE_AGENT_RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
 export const STAGE_AGENT_TOOL_POLICY_VERSION_ID = 'nos.tool-policy.story-stage-proposal:v4';
 export const STAGE_AGENT_OUTPUT_CONTRACT_VERSION_ID = 'nos.output.story-stage-proposal:v4';
 
