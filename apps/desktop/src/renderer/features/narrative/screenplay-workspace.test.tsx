@@ -492,6 +492,174 @@ describe('ScreenplayWorkspace', () => {
     expect(await screen.findByText('排队中')).toBeTruthy();
   });
 
+  it('starts a bounded Episode expansion directly from the screenplay toolbar', async () => {
+    const bridge = installBridge(collection);
+
+    renderScreenplayWorkspace(true);
+    await screen.findByRole('heading', { name: '外景·雨夜码头' });
+    fireEvent.click(screen.getByRole('button', { name: '扩展分集' }));
+    const target = screen.getByRole('spinbutton', { name: '目标总集数' });
+    fireEvent.change(target, { target: { value: '8' } });
+    fireEvent.click(screen.getByRole('button', { name: '规划下一批' }));
+
+    await waitFor(() => expect(bridge.startStoryPlotStageAgentRun).toHaveBeenCalledTimes(1));
+    expect(bridge.startStoryPlotStageAgentRun.mock.calls[0]?.[0]).toMatchObject({
+      intent: { kind: 'expand_episodes', targetEpisodeCount: 8 },
+      projectId,
+      provider: { providerId: 'loopback_openai' },
+      stageId: 'plot_structure',
+    });
+    expect(bridge.startStoryPlotStageAgentRun.mock.calls[0]?.[0].instruction).toContain(
+      '只规划下一小批连续分集',
+    );
+  });
+
+  it('adopts an Episode batch and refreshes deterministic validation and screenplay handoff', async () => {
+    const bridge = installBridge(collection);
+    const candidateId = id(80);
+    const expansionWorkspace = {
+      activeRun: null,
+      candidateHistory: [],
+      decisions: [],
+      latestCandidate: {
+        candidateId,
+        content: {
+          changeSet: {
+            episodeContractUpserts: [
+              {
+                endingHook: '失踪船只在雾中鸣笛。',
+                episodeContractId: id(81),
+                episodeNumber: 2,
+                logline: '顾鸣追查被改写的返航记录。',
+                openingHook: '港务日志突然多出一页。',
+                sceneContractIds: [],
+                seasonNumber: 1,
+                targetDurationSeconds: 90,
+                title: '返航记录',
+              },
+            ],
+            targetEpisodeCount: 2,
+          },
+          coverage: {
+            fromEpisodeNumber: 2,
+            nextEpisodeNumber: null,
+            status: 'complete',
+            throughEpisodeNumber: 2,
+          },
+          openQuestions: [],
+          proposalKind: 'episode_expansion',
+          rationale: '第二集承接旧日志，并把调查推向失踪船只。',
+          stageId: 'plot_structure',
+          summary: '新增第二集',
+        },
+        createdAt,
+        runId: id(82),
+        stageId: 'plot_structure',
+        status: 'pending',
+      },
+      messages: [],
+      reviewReadiness: { state: 'actionable' as const },
+      stageId: 'plot_structure' as const,
+    };
+    bridge.getStoryPlotStageAgentWorkspace.mockImplementation(
+      async (_project: string, stageId: 'plot_structure' | 'scene_planning') =>
+        stageId === 'plot_structure'
+          ? expansionWorkspace
+          : {
+              activeRun: null,
+              candidateHistory: [],
+              decisions: [],
+              latestCandidate: null,
+              messages: [],
+              reviewReadiness: { state: 'none' as const },
+              stageId,
+            },
+    );
+    bridge.adoptStoryPlotStageAgentCandidate.mockResolvedValue({
+      plotPlan: {
+        plotPlanVersionId: id(83),
+        storyBaseline: { storyBaselineId: script.storyBaseline.storyBaselineId },
+      },
+      workspace: { ...expansionWorkspace, latestCandidate: null },
+    });
+    bridge.runStoryValidation.mockResolvedValue({
+      status: 'passing',
+      validationReportVersionId: id(84),
+    });
+    bridge.createScriptHandoff.mockResolvedValue({});
+
+    renderScreenplayWorkspace(true);
+    await screen.findByRole('heading', { name: '外景·雨夜码头' });
+    fireEvent.click(screen.getByRole('button', { name: '扩展分集' }));
+    expect(await screen.findByRole('heading', { name: '返航记录' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '采用本批并更新交接' }));
+
+    await waitFor(() => expect(bridge.adoptStoryPlotStageAgentCandidate).toHaveBeenCalledOnce());
+    expect(bridge.adoptStoryPlotStageAgentCandidate).toHaveBeenCalledWith({
+      candidateId,
+      idempotencyKey: expect.any(String),
+      projectId,
+      stageId: 'plot_structure',
+    });
+    await waitFor(() => expect(bridge.runStoryValidation).toHaveBeenCalledOnce());
+    expect(bridge.runStoryValidation).toHaveBeenCalledWith(
+      expect.objectContaining({ expectedPlotPlanVersionId: id(83), projectId }),
+    );
+    expect(bridge.createScriptHandoff).toHaveBeenCalledWith(
+      expect.objectContaining({
+        expectedPlotPlanVersionId: id(83),
+        projectId,
+        validationReportVersionId: id(84),
+      }),
+    );
+  });
+
+  it('routes an empty Episode into focused first-scene planning instead of screenplay generation', async () => {
+    const bridge = installBridge(collection);
+    const emptyEpisode = episodeSummary({
+      episodeContractId: secondEpisodeContractId,
+      episodeNumber: 2,
+      narrativeRealizationId: null,
+      sceneContractIds: [],
+      state: 'planned',
+      structuredScriptVersionId: null,
+      title: '风暴之后',
+    });
+    const episodes = [episodeSummary(), emptyEpisode];
+    bridge.getScreenplayAgentWorkspace.mockImplementation(
+      async (_project: string, requestedEpisodeId?: string | null) => ({
+        activeRun: null,
+        candidateHistory: [],
+        episodeContractId: requestedEpisodeId ?? episodeContractId,
+        episodes,
+        generationBatch: null,
+        latestCandidate: null,
+        messages: [],
+        projectId,
+        reviewReadiness: { state: 'none' as const },
+      }),
+    );
+
+    renderScreenplayWorkspace(true);
+    const episodeButton = (await screen.findByText('风暴之后')).closest('button');
+    if (episodeButton === null) throw new Error('Empty Episode button missing.');
+    fireEvent.click(episodeButton);
+
+    expect(await screen.findByText('待规划场景')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: '第 2 集还没有场景计划' })).toBeTruthy();
+    expect(
+      (screen.getByRole('button', { name: '后台创作剩余 0 集' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'AI 规划第一场' }));
+
+    await waitFor(() => expect(bridge.startStoryPlotStageAgentRun).toHaveBeenCalledTimes(1));
+    expect(bridge.startStoryPlotStageAgentRun.mock.calls[0]?.[0]).toMatchObject({
+      intent: { episodeContractId: secondEpisodeContractId, kind: 'plan_episode_scene' },
+      projectId,
+      stageId: 'scene_planning',
+    });
+  });
+
   it('explains when returned model content fails local grounding checks', async () => {
     const bridge = installBridge(collection);
     bridge.getScreenplayAgentWorkspace.mockResolvedValueOnce({
@@ -596,6 +764,33 @@ function installBridge(nextCollection: StructuredScriptCollection) {
   const startScreenplayGenerationBatch = vi.fn();
   const cancelScreenplayGenerationBatch = vi.fn();
   const retryScreenplayGenerationEntry = vi.fn();
+  const emptyPlotWorkspace = (stageId: 'plot_structure' | 'scene_planning') => ({
+    activeRun: null,
+    candidateHistory: [],
+    decisions: [],
+    latestCandidate: null,
+    messages: [],
+    reviewReadiness: { state: 'none' as const },
+    stageId,
+  });
+  const getStoryPlotStageAgentWorkspace = vi
+    .fn()
+    .mockImplementation(async (_project: string, stageId: 'plot_structure' | 'scene_planning') =>
+      emptyPlotWorkspace(stageId),
+    );
+  const startStoryPlotStageAgentRun = vi
+    .fn()
+    .mockImplementation(async (input: { readonly stageId: 'plot_structure' | 'scene_planning' }) =>
+      emptyPlotWorkspace(input.stageId),
+    );
+  const adoptStoryPlotStageAgentCandidate = vi.fn();
+  const rejectStoryPlotStageAgentCandidate = vi
+    .fn()
+    .mockImplementation(async (input: { readonly stageId: 'plot_structure' | 'scene_planning' }) =>
+      emptyPlotWorkspace(input.stageId),
+    );
+  const runStoryValidation = vi.fn();
+  const createScriptHandoff = vi.fn();
   const getWorldState = vi.fn().mockResolvedValue({
     assertions: [
       {
@@ -744,6 +939,7 @@ function installBridge(nextCollection: StructuredScriptCollection) {
         getScreenplayAgentWorkspace,
         getStructuredScript,
         getStoryFinalizationWorkspace,
+        getStoryPlotStageAgentWorkspace,
         getWorldState,
         startScreenplayAgentRun,
         cancelScreenplayAgentRun,
@@ -752,6 +948,11 @@ function installBridge(nextCollection: StructuredScriptCollection) {
         startScreenplayGenerationBatch,
         cancelScreenplayGenerationBatch,
         retryScreenplayGenerationEntry,
+        startStoryPlotStageAgentRun,
+        adoptStoryPlotStageAgentCandidate,
+        rejectStoryPlotStageAgentCandidate,
+        runStoryValidation,
+        createScriptHandoff,
       },
       aiProviders: {
         getCatalog: vi.fn().mockResolvedValue({ providers: [{ configured: false }] }),
@@ -779,6 +980,12 @@ function installBridge(nextCollection: StructuredScriptCollection) {
     adoptScreenplayAgentCandidate,
     rejectScreenplayAgentCandidate,
     startScreenplayGenerationBatch,
+    getStoryPlotStageAgentWorkspace,
+    startStoryPlotStageAgentRun,
+    adoptStoryPlotStageAgentCandidate,
+    rejectStoryPlotStageAgentCandidate,
+    runStoryValidation,
+    createScriptHandoff,
   };
 }
 

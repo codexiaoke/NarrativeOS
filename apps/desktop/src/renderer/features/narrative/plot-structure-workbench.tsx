@@ -360,10 +360,10 @@ function isPlotStructureCandidate(
 ): candidate is NonNullable<StoryPlotStageAgentWorkspace['latestCandidate']> & {
   readonly content: Extract<
     NonNullable<StoryPlotStageAgentWorkspace['latestCandidate']>['content'],
-    { readonly stageId: 'plot_structure' }
+    { readonly plan: unknown }
   >;
 } {
-  return candidate.content.stageId === 'plot_structure';
+  return candidate.content.stageId === 'plot_structure' && 'plan' in candidate.content;
 }
 
 function PlotDecision({

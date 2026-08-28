@@ -4,6 +4,7 @@ import {
   FilePenLine,
   ListVideo,
   Play,
+  Plus,
   RefreshCcw,
   Search,
   Send,
@@ -15,6 +16,8 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 
 import type {
   StoryFinalizationWorkspace,
+  PlotPlanVersion,
+  StoryPlotStageAgentWorkspace,
   ScreenplayAgentWorkspace,
   NarrativeOntologySnapshot,
   StoryEntityVersion,
@@ -77,6 +80,15 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
   const [analysisPhase, setAnalysisPhase] = useState<'error' | 'idle' | 'working'>('idle');
   const [finalization, setFinalization] = useState<StoryFinalizationWorkspace | null>(null);
   const [agentWorkspace, setAgentWorkspace] = useState<ScreenplayAgentWorkspace | null>(null);
+  const [episodePlanWorkspace, setEpisodePlanWorkspace] =
+    useState<StoryPlotStageAgentWorkspace | null>(null);
+  const [scenePlanWorkspace, setScenePlanWorkspace] = useState<StoryPlotStageAgentWorkspace | null>(
+    null,
+  );
+  const [episodePlannerOpen, setEpisodePlannerOpen] = useState(false);
+  const [episodeTarget, setEpisodeTarget] = useState('');
+  const [planningBusy, setPlanningBusy] = useState(false);
+  const [planningError, setPlanningError] = useState<string | null>(null);
   const [agentInput, setAgentInput] = useState('');
   const [agentError, setAgentError] = useState<string | null>(null);
   const [agentBusy, setAgentBusy] = useState(false);
@@ -138,6 +150,8 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
     setSelectedDialogueLineId(null);
     setFinalization(null);
     setAgentWorkspace(null);
+    setEpisodePlanWorkspace(null);
+    setScenePlanWorkspace(null);
     setSelectedEpisodeContractId(null);
 
     try {
@@ -149,12 +163,21 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
         return;
       }
 
-      const [nextFinalization, nextAgentWorkspace] = await Promise.all([
-        window.narrativeOS.narrative.getStoryFinalizationWorkspace(projectId),
-        window.narrativeOS.narrative.getScreenplayAgentWorkspace(projectId),
-      ]);
+      const [nextFinalization, nextAgentWorkspace, nextEpisodePlan, nextScenePlan] =
+        await Promise.all([
+          window.narrativeOS.narrative.getStoryFinalizationWorkspace(projectId),
+          window.narrativeOS.narrative.getScreenplayAgentWorkspace(projectId),
+          window.narrativeOS.narrative
+            .getStoryPlotStageAgentWorkspace(projectId, 'plot_structure')
+            .catch(() => null),
+          window.narrativeOS.narrative
+            .getStoryPlotStageAgentWorkspace(projectId, 'scene_planning')
+            .catch(() => null),
+        ]);
       setFinalization(nextFinalization);
       setAgentWorkspace(nextAgentWorkspace);
+      setEpisodePlanWorkspace(nextEpisodePlan);
+      setScenePlanWorkspace(nextScenePlan);
       await loadEpisodeContent(nextAgentWorkspace);
 
       setPhase('ready');
@@ -188,6 +211,30 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
     projectId,
     selectedEpisodeContractId,
   ]);
+
+  useEffect(() => {
+    const run = episodePlanWorkspace?.activeRun;
+    if (run?.status !== 'prepared' && run?.status !== 'running') return;
+    const timer = window.setInterval(() => {
+      void window.narrativeOS.narrative
+        .getStoryPlotStageAgentWorkspace(projectId, 'plot_structure')
+        .then(setEpisodePlanWorkspace)
+        .catch(() => setPlanningError('无法刷新分集规划状态，请稍后重试。'));
+    }, 800);
+    return () => window.clearInterval(timer);
+  }, [episodePlanWorkspace?.activeRun, projectId]);
+
+  useEffect(() => {
+    const run = scenePlanWorkspace?.activeRun;
+    if (run?.status !== 'prepared' && run?.status !== 'running') return;
+    const timer = window.setInterval(() => {
+      void window.narrativeOS.narrative
+        .getStoryPlotStageAgentWorkspace(projectId, 'scene_planning')
+        .then(setScenePlanWorkspace)
+        .catch(() => setPlanningError('无法刷新场景规划状态，请稍后重试。'));
+    }, 800);
+    return () => window.clearInterval(timer);
+  }, [projectId, scenePlanWorkspace?.activeRun]);
 
   const script = collection?.items[0] ?? null;
   const scenes = useMemo(
@@ -227,9 +274,18 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
   const selectedEpisode = episodes.find(
     (episode) => episode.episodeContractId === selectedEpisodeContractId,
   );
-  const remainingEpisodeCount = episodes.filter((episode) => episode.state === 'planned').length;
+  const remainingEpisodeCount = episodes.filter(
+    (episode) => episode.state === 'planned' && episode.sceneContractIds.length > 0,
+  ).length;
   const generationBatch = agentWorkspace?.generationBatch ?? null;
   const quickActions = screenplayQuickActions(inspectedCharacter, selectedDialogueLine);
+  const episodeExpansionCandidate = episodeExpansionCandidateFrom(episodePlanWorkspace);
+  const focusedSceneCandidate = focusedSceneCandidateFrom(
+    scenePlanWorkspace,
+    selectedEpisodeContractId,
+  );
+  const episodePlanningRunning = isPlotStageRunActive(episodePlanWorkspace);
+  const scenePlanningRunning = isPlotStageRunActive(scenePlanWorkspace);
 
   async function selectEpisode(episodeContractId: string): Promise<void> {
     if (episodeContractId === selectedEpisodeContractId) return;
@@ -245,6 +301,182 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
     } catch {
       setAgentError('无法打开这一集，请稍后重试。');
     }
+  }
+
+  function openEpisodePlanner(): void {
+    setPlanningError(null);
+    setEpisodeTarget(String(Math.min(1_000, Math.max(episodes.length + 1, episodes.length + 4))));
+    setEpisodePlannerOpen(true);
+  }
+
+  async function startEpisodeExpansion(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    const targetEpisodeCount = Number(episodeTarget);
+    if (
+      !Number.isInteger(targetEpisodeCount) ||
+      targetEpisodeCount <= episodes.length ||
+      targetEpisodeCount > 1_000 ||
+      planningBusy
+    ) {
+      setPlanningError(`目标集数必须是 ${episodes.length + 1} 到 1000 之间的整数。`);
+      return;
+    }
+    const resolution = resolveGlobalTextModel(configuration, cloudAllowed);
+    if (!resolution.ok) {
+      setPlanningError(resolution.message);
+      return;
+    }
+    setPlanningBusy(true);
+    setPlanningError(null);
+    try {
+      setEpisodePlanWorkspace(
+        await window.narrativeOS.narrative.startStoryPlotStageAgentRun({
+          idempotencyKey: crypto.randomUUID(),
+          instruction: `把作品从当前 ${episodes.length} 集扩展到 ${targetEpisodeCount} 集。保持既有分集不变，只规划下一小批连续分集；每集给出标题、梗概、开场吸引点和结尾推动力。`,
+          intent: { kind: 'expand_episodes', targetEpisodeCount },
+          projectId,
+          provider: resolution.provider,
+          stageId: 'plot_structure',
+        }),
+      );
+    } catch (error) {
+      setPlanningError(storyAgentRunFailureMessage(error, configuration?.settings));
+    } finally {
+      setPlanningBusy(false);
+    }
+  }
+
+  async function reviewEpisodeExpansion(operation: 'adopt' | 'reject'): Promise<void> {
+    const candidate = episodeExpansionCandidate;
+    if (candidate === null || planningBusy) return;
+    setPlanningBusy(true);
+    setPlanningError(null);
+    try {
+      if (operation === 'reject') {
+        setEpisodePlanWorkspace(
+          await window.narrativeOS.narrative.rejectStoryPlotStageAgentCandidate({
+            candidateId: candidate.candidateId,
+            idempotencyKey: crypto.randomUUID(),
+            projectId,
+            stageId: 'plot_structure',
+          }),
+        );
+        return;
+      }
+      const result = await window.narrativeOS.narrative.adoptStoryPlotStageAgentCandidate({
+        candidateId: candidate.candidateId,
+        idempotencyKey: crypto.randomUUID(),
+        projectId,
+        stageId: 'plot_structure',
+      });
+      setEpisodePlanWorkspace(result.workspace);
+      await refreshAfterPlotAdoption(result.plotPlan);
+    } catch (error) {
+      setPlanningError(storyAgentRunFailureMessage(error, configuration?.settings));
+    } finally {
+      setPlanningBusy(false);
+    }
+  }
+
+  async function startFocusedScenePlanning(): Promise<void> {
+    if (selectedEpisode === undefined || planningBusy) return;
+    const resolution = resolveGlobalTextModel(configuration, cloudAllowed);
+    if (!resolution.ok) {
+      setPlanningError(resolution.message);
+      return;
+    }
+    setPlanningBusy(true);
+    setPlanningError(null);
+    try {
+      setScenePlanWorkspace(
+        await window.narrativeOS.narrative.startStoryPlotStageAgentRun({
+          idempotencyKey: crypto.randomUUID(),
+          instruction: `为第 ${selectedEpisode.episodeNumber} 集「${selectedEpisode.title}」规划${selectedEpisode.sceneContractIds.length === 0 ? '第一场' : '下一场'}。承接本集开场与结尾钩子，只提交一场可评审的场景、节拍和场景化剧情。`,
+          intent: {
+            episodeContractId: selectedEpisode.episodeContractId,
+            kind: 'plan_episode_scene',
+          },
+          projectId,
+          provider: resolution.provider,
+          stageId: 'scene_planning',
+        }),
+      );
+    } catch (error) {
+      setPlanningError(storyAgentRunFailureMessage(error, configuration?.settings));
+    } finally {
+      setPlanningBusy(false);
+    }
+  }
+
+  async function reviewFocusedScenePlanning(operation: 'adopt' | 'reject'): Promise<void> {
+    const candidate = focusedSceneCandidate;
+    if (candidate === null || planningBusy) return;
+    setPlanningBusy(true);
+    setPlanningError(null);
+    try {
+      if (operation === 'reject') {
+        setScenePlanWorkspace(
+          await window.narrativeOS.narrative.rejectStoryPlotStageAgentCandidate({
+            candidateId: candidate.candidateId,
+            idempotencyKey: crypto.randomUUID(),
+            projectId,
+            stageId: 'scene_planning',
+          }),
+        );
+        return;
+      }
+      const result = await window.narrativeOS.narrative.adoptStoryPlotStageAgentCandidate({
+        candidateId: candidate.candidateId,
+        idempotencyKey: crypto.randomUUID(),
+        projectId,
+        stageId: 'scene_planning',
+      });
+      setScenePlanWorkspace(result.workspace);
+      await refreshAfterPlotAdoption(result.plotPlan);
+    } catch (error) {
+      setPlanningError(storyAgentRunFailureMessage(error, configuration?.settings));
+    } finally {
+      setPlanningBusy(false);
+    }
+  }
+
+  async function refreshAfterPlotAdoption(plotPlan: PlotPlanVersion): Promise<void> {
+    const previousFinalization = await window.narrativeOS.narrative
+      .getStoryFinalizationWorkspace(projectId)
+      .catch(() => finalization);
+    const report = await window.narrativeOS.narrative.runStoryValidation({
+      expectedCurrentValidationReportVersionId:
+        previousFinalization?.currentReport?.validationReportVersionId ?? null,
+      expectedPlotPlanVersionId: plotPlan.plotPlanVersionId,
+      expectedStoryBaselineId: plotPlan.storyBaseline.storyBaselineId,
+      idempotencyKey: crypto.randomUUID(),
+      projectId,
+      reason: '采用分集或场景规划后，更新剧本工作台的确定性验证。',
+    });
+    if (report.status === 'passing') {
+      await window.narrativeOS.narrative.createScriptHandoff({
+        expectedCurrentScriptHandoffVersionId:
+          previousFinalization?.currentHandoff?.scriptHandoffVersionId ?? null,
+        expectedPlotPlanVersionId: plotPlan.plotPlanVersionId,
+        expectedStoryBaselineId: plotPlan.storyBaseline.storyBaselineId,
+        idempotencyKey: crypto.randomUUID(),
+        projectId,
+        reason: '用户采用分集或场景规划后，更新剧本创作交接。',
+        validationReportVersionId: report.validationReportVersionId,
+      });
+    } else {
+      setPlanningError('规划已采用，但故事验证发现阻塞问题；处理后才能继续生成剧本。');
+    }
+    const [nextFinalization, nextAgentWorkspace] = await Promise.all([
+      window.narrativeOS.narrative.getStoryFinalizationWorkspace(projectId),
+      window.narrativeOS.narrative.getScreenplayAgentWorkspace(
+        projectId,
+        selectedEpisodeContractId,
+      ),
+    ]);
+    setFinalization(nextFinalization);
+    setAgentWorkspace(nextAgentWorkspace);
+    await loadEpisodeContent(nextAgentWorkspace);
   }
 
   function prepareAgentInstruction(instruction: string): void {
@@ -442,6 +674,14 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
             open={outlineOpen}
             panel="outline"
           />
+          <button
+            className="primary-button screenplay-expand-button"
+            onClick={openEpisodePlanner}
+            type="button"
+          >
+            <Plus aria-hidden="true" size={13} />
+            扩展分集
+          </button>
           {generationBatch?.status === 'queued' || generationBatch?.status === 'running' ? (
             <button
               className="secondary-button"
@@ -504,6 +744,14 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
                       {episodes.length} 集 · 当前 {scenes.length} 场
                     </small>
                   </div>
+                  <button
+                    aria-label="添加更多分集"
+                    className="screenplay-outline__add"
+                    onClick={openEpisodePlanner}
+                    type="button"
+                  >
+                    <Plus aria-hidden="true" size={14} />
+                  </button>
                 </header>
                 <div className="screenplay-episode-list" aria-label="分集列表">
                   {episodes.map((episode) => (
@@ -522,7 +770,9 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
                     >
                       <span>第 {episode.episodeNumber} 集</span>
                       <strong>{episode.title}</strong>
-                      <small>{episodeStateLabel(episode.state)}</small>
+                      <small>
+                        {episodeStateLabel(episode.state, episode.sceneContractIds.length)}
+                      </small>
                     </button>
                   ))}
                 </div>
@@ -609,6 +859,14 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
                 重新加载
               </button>
             </div>
+          ) : focusedSceneCandidate !== null ? (
+            <FocusedSceneCandidatePreview
+              actionable={scenePlanWorkspace?.reviewReadiness.state === 'actionable'}
+              busy={planningBusy}
+              candidate={focusedSceneCandidate}
+              onAdopt={() => void reviewFocusedScenePlanning('adopt')}
+              onReject={() => void reviewFocusedScenePlanning('reject')}
+            />
           ) : agentWorkspace?.latestCandidate?.status === 'pending' ? (
             <ScreenplayCandidatePreview
               actionable={agentWorkspace.reviewReadiness.state === 'actionable'}
@@ -620,6 +878,22 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
               worldState={worldState}
               workspace={agentWorkspace}
             />
+          ) : selectedEpisode !== undefined && selectedEpisode.sceneContractIds.length === 0 ? (
+            <div className="screenplay-empty">
+              <ListVideo aria-hidden="true" size={28} />
+              <h2>第 {selectedEpisode.episodeNumber} 集还没有场景计划</h2>
+              <p>先让 AI 规划第一场。每次只处理一场，确认后再继续，长篇也不会越写越乱。</p>
+              <button
+                className="primary-button"
+                disabled={planningBusy || scenePlanningRunning}
+                onClick={() => void startFocusedScenePlanning()}
+                type="button"
+              >
+                <Sparkles aria-hidden="true" size={14} />
+                {scenePlanningRunning ? 'AI 正在规划第一场' : 'AI 规划第一场'}
+              </button>
+              {planningError === null ? null : <p role="alert">{planningError}</p>}
+            </div>
           ) : script === null || selectedScene === null ? (
             <div className="screenplay-empty">
               <FilePenLine aria-hidden="true" size={28} />
@@ -718,6 +992,22 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
         ) : null}
       </div>
 
+      {episodePlannerOpen ? (
+        <EpisodeExpansionDialog
+          busy={planningBusy}
+          candidate={episodeExpansionCandidate}
+          currentEpisodeCount={episodes.length}
+          error={planningError}
+          onAdopt={() => void reviewEpisodeExpansion('adopt')}
+          onClose={() => setEpisodePlannerOpen(false)}
+          onReject={() => void reviewEpisodeExpansion('reject')}
+          onSubmit={startEpisodeExpansion}
+          onTargetChange={setEpisodeTarget}
+          running={episodePlanningRunning}
+          target={episodeTarget}
+        />
+      ) : null}
+
       <footer className="screenplay-statusbar">
         <span>{scenes.length} 个场景</span>
         <span>{script?.dialogueLines.length ?? 0} 行对白</span>
@@ -725,6 +1015,237 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
         <span>{script === null ? '尚未建立正式剧本' : `剧本草稿第 ${script.version} 版`}</span>
       </footer>
     </section>
+  );
+}
+
+type PlotStageCandidate = NonNullable<StoryPlotStageAgentWorkspace['latestCandidate']>;
+type EpisodeExpansionContent = Extract<
+  PlotStageCandidate['content'],
+  { readonly proposalKind: 'episode_expansion' }
+>;
+type EpisodeExpansionCandidate = Omit<PlotStageCandidate, 'content'> & {
+  readonly content: EpisodeExpansionContent;
+};
+type ScenePlanningContent = Extract<
+  PlotStageCandidate['content'],
+  { readonly stageId: 'scene_planning' }
+>;
+type ScenePlanningCandidate = Omit<PlotStageCandidate, 'content'> & {
+  readonly content: ScenePlanningContent;
+};
+
+function episodeExpansionCandidateFrom(
+  workspace: StoryPlotStageAgentWorkspace | null,
+): EpisodeExpansionCandidate | null {
+  const candidate = workspace?.latestCandidate;
+  if (
+    candidate?.status !== 'pending' ||
+    !('proposalKind' in candidate.content) ||
+    candidate.content.proposalKind !== 'episode_expansion'
+  ) {
+    return null;
+  }
+  return candidate as EpisodeExpansionCandidate;
+}
+
+function focusedSceneCandidateFrom(
+  workspace: StoryPlotStageAgentWorkspace | null,
+  episodeContractId: string | null,
+): ScenePlanningCandidate | null {
+  const candidate = workspace?.latestCandidate;
+  if (
+    candidate?.status !== 'pending' ||
+    candidate.content.stageId !== 'scene_planning' ||
+    episodeContractId === null ||
+    !candidate.content.changeSet.sceneContractUpserts.some(
+      (scene) => scene.episodeContractId === episodeContractId,
+    )
+  ) {
+    return null;
+  }
+  return candidate as ScenePlanningCandidate;
+}
+
+function isPlotStageRunActive(workspace: StoryPlotStageAgentWorkspace | null): boolean {
+  return workspace?.activeRun?.status === 'prepared' || workspace?.activeRun?.status === 'running';
+}
+
+function EpisodeExpansionDialog({
+  busy,
+  candidate,
+  currentEpisodeCount,
+  error,
+  onAdopt,
+  onClose,
+  onReject,
+  onSubmit,
+  onTargetChange,
+  running,
+  target,
+}: {
+  readonly busy: boolean;
+  readonly candidate: EpisodeExpansionCandidate | null;
+  readonly currentEpisodeCount: number;
+  readonly error: string | null;
+  readonly onAdopt: () => void;
+  readonly onClose: () => void;
+  readonly onReject: () => void;
+  readonly onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  readonly onTargetChange: (value: string) => void;
+  readonly running: boolean;
+  readonly target: string;
+}) {
+  return (
+    <div className="dialog-backdrop">
+      <section
+        aria-labelledby="episode-expansion-title"
+        aria-modal="true"
+        className="episode-expansion-dialog"
+        role="dialog"
+      >
+        <header>
+          <div>
+            <small>分集工作流</small>
+            <h2 id="episode-expansion-title">扩展作品分集</h2>
+            <p>AI 每次只规划最多 4 集；你确认后，Kernel 才会合并到正式剧情计划。</p>
+          </div>
+          <button aria-label="关闭扩展分集" onClick={onClose} type="button">
+            关闭
+          </button>
+        </header>
+
+        {candidate === null ? (
+          <form onSubmit={onSubmit}>
+            <label>
+              <span>目标总集数</span>
+              <input
+                aria-label="目标总集数"
+                autoFocus
+                disabled={busy || running}
+                max={1_000}
+                min={currentEpisodeCount + 1}
+                onChange={(event) => onTargetChange(event.target.value)}
+                required
+                type="number"
+                value={target}
+              />
+              <small>
+                当前 {currentEpisodeCount} 集。本轮从第 {currentEpisodeCount + 1} 集开始。
+              </small>
+            </label>
+            {error === null ? null : <p role="alert">{error}</p>}
+            <footer>
+              <button className="secondary-button" onClick={onClose} type="button">
+                取消
+              </button>
+              <button className="primary-button" disabled={busy || running} type="submit">
+                <Sparkles aria-hidden="true" size={14} />
+                {running ? 'AI 正在规划下一批' : '规划下一批'}
+              </button>
+            </footer>
+          </form>
+        ) : (
+          <div className="episode-expansion-review">
+            <div className="episode-expansion-review__summary">
+              <strong>{candidate.content.summary}</strong>
+              <p>{candidate.content.rationale}</p>
+            </div>
+            <div className="episode-expansion-review__list">
+              {candidate.content.changeSet.episodeContractUpserts.map((episode) => (
+                <article key={episode.episodeContractId}>
+                  <span>第 {episode.episodeNumber} 集</span>
+                  <h3>{episode.title}</h3>
+                  <p>{episode.logline}</p>
+                  <dl>
+                    <div>
+                      <dt>开场</dt>
+                      <dd>{episode.openingHook}</dd>
+                    </div>
+                    <div>
+                      <dt>结尾</dt>
+                      <dd>{episode.endingHook}</dd>
+                    </div>
+                  </dl>
+                </article>
+              ))}
+            </div>
+            <p className="episode-expansion-review__coverage">
+              {candidate.content.coverage.status === 'complete'
+                ? `采用后将达到 ${candidate.content.changeSet.targetEpisodeCount} 集。`
+                : `本批到第 ${candidate.content.coverage.throughEpisodeNumber} 集；采用后可继续规划第 ${candidate.content.coverage.nextEpisodeNumber ?? '—'} 集。`}
+            </p>
+            {error === null ? null : <p role="alert">{error}</p>}
+            <footer>
+              <button className="secondary-button" disabled={busy} onClick={onReject} type="button">
+                放弃本批
+              </button>
+              <button className="primary-button" disabled={busy} onClick={onAdopt} type="button">
+                采用本批并更新交接
+              </button>
+            </footer>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function FocusedSceneCandidatePreview({
+  actionable,
+  busy,
+  candidate,
+  onAdopt,
+  onReject,
+}: {
+  readonly actionable: boolean;
+  readonly busy: boolean;
+  readonly candidate: ScenePlanningCandidate;
+  readonly onAdopt: () => void;
+  readonly onReject: () => void;
+}) {
+  const scene = candidate.content.changeSet.sceneContractUpserts[0];
+  const treatment = candidate.content.changeSet.sceneTreatmentUpserts[0];
+  return (
+    <article className="focused-scene-candidate">
+      <header>
+        <small>待你确认的场景计划</small>
+        <h2>{scene?.title ?? treatment?.heading ?? candidate.content.summary}</h2>
+        <p>{candidate.content.rationale}</p>
+      </header>
+      {scene === undefined ? null : (
+        <dl>
+          <div>
+            <dt>场景目标</dt>
+            <dd>{scene.goal}</dd>
+          </div>
+          <div>
+            <dt>阻碍</dt>
+            <dd>{scene.obstacle}</dd>
+          </div>
+          <div>
+            <dt>转折</dt>
+            <dd>{scene.turn}</dd>
+          </div>
+          <div>
+            <dt>离场钩子</dt>
+            <dd>{treatment?.exitHook ?? scene.hook}</dd>
+          </div>
+        </dl>
+      )}
+      <footer>
+        <button className="secondary-button" disabled={busy} onClick={onReject} type="button">
+          放弃
+        </button>
+        <button
+          className="primary-button"
+          disabled={busy || !actionable}
+          onClick={onAdopt}
+          type="button"
+        >
+          采用场景并更新交接
+        </button>
+      </footer>
+    </article>
   );
 }
 
@@ -872,7 +1393,13 @@ function GenerationBatchProgress({
   );
 }
 
-function episodeStateLabel(state: ScreenplayAgentWorkspace['episodes'][number]['state']): string {
+function episodeStateLabel(
+  state: ScreenplayAgentWorkspace['episodes'][number]['state'],
+  sceneCount: number,
+): string {
+  if ((state === 'planned' || state === 'unplanned') && sceneCount === 0) {
+    return '待规划场景';
+  }
   const labels = {
     draft: '草稿',
     failed: '需重试',

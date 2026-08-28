@@ -704,6 +704,11 @@ b {
   gap: var(--nos-space-2);
 }
 
+.screenplay-expand-button {
+  min-height: 32px;
+  padding: 0 var(--nos-space-3);
+}
+
 .screenplay-layout {
   position: relative;
   display: grid;
@@ -760,6 +765,24 @@ b {
 .screenplay-outline > header small {
   color: var(--nos-sys-color-text-muted);
   font-size: var(--nos-font-size-10);
+}
+
+.screenplay-outline__add {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  color: var(--nos-sys-color-text-accent);
+  background: var(--nos-sys-color-surface-base);
+  border-radius: var(--nos-radius-md);
+  cursor: pointer;
+}
+
+.screenplay-outline__add:hover {
+  border-color: var(--nos-sys-color-border-focus);
+  background: var(--nos-sys-color-surface-hover);
 }
 
 .screenplay-search {
@@ -985,6 +1008,65 @@ b {
 
 .screenplay-diagnostics p {
   margin-top: var(--nos-space-2);
+}
+
+.focused-scene-candidate {
+  display: grid;
+  width: min(100%, 760px);
+  gap: var(--nos-space-5);
+  margin: var(--nos-space-6) auto;
+  padding: var(--nos-space-6);
+  border: 1px solid var(--nos-sys-color-border-default);
+  background: var(--nos-sys-color-surface-base);
+  border-radius: var(--nos-radius-xl);
+}
+
+.focused-scene-candidate header,
+.focused-scene-candidate dl,
+.focused-scene-candidate dl > div {
+  display: grid;
+  gap: var(--nos-space-2);
+}
+
+.focused-scene-candidate header small {
+  color: var(--nos-sys-color-text-accent);
+  font-size: var(--nos-font-size-10);
+  font-weight: var(--nos-font-weight-bold);
+}
+
+.focused-scene-candidate header h2,
+.focused-scene-candidate header p,
+.focused-scene-candidate dl,
+.focused-scene-candidate dd {
+  margin: 0;
+}
+
+.focused-scene-candidate header p,
+.focused-scene-candidate dd {
+  color: var(--nos-sys-color-text-secondary);
+  line-height: var(--nos-line-height-body);
+}
+
+.focused-scene-candidate dl {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.focused-scene-candidate dl > div {
+  padding: var(--nos-space-3);
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  background: var(--nos-sys-color-background-canvas);
+  border-radius: var(--nos-radius-md);
+}
+
+.focused-scene-candidate dt {
+  color: var(--nos-sys-color-text-muted);
+  font-size: var(--nos-font-size-10);
+}
+
+.focused-scene-candidate footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--nos-space-2);
 }
 
 .screenplay-page {
@@ -2330,6 +2412,134 @@ b {
   background: var(--nos-sys-color-surface-overlay);
   border-radius: var(--nos-radius-xl);
   box-shadow: var(--nos-shadow-lg);
+}
+
+.episode-expansion-dialog {
+  display: grid;
+  width: min(780px, 100%);
+  max-height: min(720px, calc(100vh - 48px));
+  overflow: hidden;
+  border: 1px solid var(--nos-sys-color-border-default);
+  color: var(--nos-sys-color-text-primary);
+  background: var(--nos-sys-color-surface-overlay);
+  border-radius: var(--nos-radius-xl);
+  box-shadow: var(--nos-shadow-lg);
+}
+
+.episode-expansion-dialog > header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--nos-space-5);
+  padding: var(--nos-space-5) var(--nos-space-6);
+  border-bottom: 1px solid var(--nos-sys-color-border-subtle);
+}
+
+.episode-expansion-dialog > header > div,
+.episode-expansion-dialog form > label,
+.episode-expansion-review,
+.episode-expansion-review__summary,
+.episode-expansion-review__list,
+.episode-expansion-review__list article,
+.episode-expansion-review__list dl,
+.episode-expansion-review__list dl > div {
+  display: grid;
+  gap: var(--nos-space-2);
+}
+
+.episode-expansion-dialog > header small,
+.episode-expansion-dialog form label > span {
+  color: var(--nos-sys-color-text-accent);
+  font-size: var(--nos-font-size-10);
+  font-weight: var(--nos-font-weight-bold);
+}
+
+.episode-expansion-dialog h2,
+.episode-expansion-dialog h3,
+.episode-expansion-dialog p,
+.episode-expansion-dialog dl,
+.episode-expansion-dialog dd {
+  margin: 0;
+}
+
+.episode-expansion-dialog > header p,
+.episode-expansion-dialog form label > small,
+.episode-expansion-review__summary p,
+.episode-expansion-review__list p,
+.episode-expansion-review__list dd,
+.episode-expansion-review__coverage {
+  color: var(--nos-sys-color-text-muted);
+  font-size: var(--nos-font-size-11);
+  line-height: var(--nos-line-height-body);
+}
+
+.episode-expansion-dialog > header > button {
+  color: var(--nos-sys-color-text-muted);
+  cursor: pointer;
+}
+
+.episode-expansion-dialog form,
+.episode-expansion-review {
+  min-height: 0;
+  overflow: auto;
+  padding: var(--nos-space-5) var(--nos-space-6);
+  scrollbar-width: thin;
+}
+
+.episode-expansion-dialog form input {
+  width: 180px;
+  height: 40px;
+  padding: 0 var(--nos-space-3);
+  border: 1px solid var(--nos-sys-color-border-default);
+  outline: none;
+  color: var(--nos-sys-color-text-primary);
+  background: var(--nos-sys-color-background-canvas);
+  border-radius: var(--nos-radius-md);
+  font-size: var(--nos-font-size-14);
+}
+
+.episode-expansion-dialog form input:focus {
+  border-color: var(--nos-sys-color-border-focus);
+  box-shadow: var(--nos-shadow-focus);
+}
+
+.episode-expansion-dialog [role='alert'] {
+  color: var(--nos-sys-color-status-danger-text);
+  font-size: var(--nos-font-size-11);
+}
+
+.episode-expansion-dialog form > footer,
+.episode-expansion-review > footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--nos-space-2);
+  margin-top: var(--nos-space-5);
+}
+
+.episode-expansion-review__list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.episode-expansion-review__list article {
+  padding: var(--nos-space-4);
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  background: var(--nos-sys-color-background-canvas);
+  border-radius: var(--nos-radius-lg);
+}
+
+.episode-expansion-review__list article > span,
+.episode-expansion-review__list dt {
+  color: var(--nos-sys-color-text-accent);
+  font-size: var(--nos-font-size-9);
+  font-weight: var(--nos-font-weight-bold);
+}
+
+.episode-expansion-review__list h3 {
+  font-size: var(--nos-font-size-13);
+}
+
+.episode-expansion-review__list dl {
+  margin-top: var(--nos-space-2);
 }
 
 .create-project-dialog__header {
@@ -7385,6 +7595,19 @@ b {
 
   .screenplay-context-actions > div:last-child {
     justify-content: flex-start;
+  }
+
+  .episode-expansion-review__list,
+  .focused-scene-candidate dl {
+    grid-template-columns: 1fr;
+  }
+
+  .episode-expansion-dialog > header,
+  .episode-expansion-dialog form,
+  .episode-expansion-review,
+  .focused-scene-candidate {
+    padding-right: var(--nos-space-4);
+    padding-left: var(--nos-space-4);
   }
 }
 
