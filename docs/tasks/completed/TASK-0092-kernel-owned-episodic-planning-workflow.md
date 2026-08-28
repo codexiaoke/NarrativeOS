@@ -1,6 +1,6 @@
 # TASK-0092 Kernel 主导的分集增量规划工作流
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -61,15 +61,15 @@
 
 ## 7. Acceptance criteria
 
-- [ ] Given 正式 PlotPlan 只有 1 集，When 用户在剧本工作台输入目标 8 集，Then AI 只返回第 2–5 集的小批次候选，页面明确提示采用后继续第 6–8 集。
-- [ ] Given Episode Delta 合法，When 用户采用，Then Kernel 发布的新 PlotPlan 完整保留原主题、主线、义务、人物弧、高潮、Scene、Beat、Treatment 和既有 Episode 稳定 ID。
-- [ ] Given Delta 跳号、覆盖旧集、携带未知 Scene ID 或超过 4 集，Then Kernel 拒绝且正式 PlotPlan 不变。
-- [ ] Given 项目已有大量计划，When 编译分集上下文，Then只包含尾部分集窗口和剧情摘要，不包含完整 Scene/Beat/世界断言/对话历史。
-- [ ] Given 新分集尚无场景，Then 分集目录显示“待规划场景”，后台剧本生成不把它计为可生成集。
-- [ ] Given 用户选中无场景分集，When 点击“AI 规划第一场”，Then Scene Planner 只接收该集与相邻摘要的聚焦上下文，并返回现有有界 Scene ChangeSet 候选供采用。
-- [ ] Given Provider 首次调用输出不符合工具 Schema，When Pi Agent 收到校验结果，Then 可在同一 Run 后续轮修复并成功提交，不把原始大响应写入日志。
-- [ ] 历史完整 PlotPlan 候选仍可解析、展示和采用。
-- [ ] Contract、Kernel、Agent Host、Renderer 定向测试，Lint、Typecheck、全量测试、Desktop build/package 与真实 Electron 冒烟通过，或记录明确环境限制。
+- [x] Given 正式 PlotPlan 只有 1 集，When 用户在剧本工作台输入目标 8 集，Then AI 只返回第 2–5 集的小批次候选，页面明确提示采用后继续第 6–8 集。
+- [x] Given Episode Delta 合法，When 用户采用，Then Kernel 发布的新 PlotPlan 完整保留原主题、主线、义务、人物弧、高潮、Scene、Beat、Treatment 和既有 Episode 稳定 ID。
+- [x] Given Delta 跳号、覆盖旧集、携带未知 Scene ID 或超过 4 集，Then Kernel 拒绝且正式 PlotPlan 不变。
+- [x] Given 项目已有大量计划，When 编译分集上下文，Then只包含尾部分集窗口和剧情摘要，不包含完整 Scene/Beat/世界断言/对话历史。
+- [x] Given 新分集尚无场景，Then 分集目录显示“待规划场景”，后台剧本生成不把它计为可生成集。
+- [x] Given 用户选中无场景分集，When 点击“AI 规划第一场”，Then Scene Planner 只接收该集与相邻摘要的聚焦上下文，并返回现有有界 Scene ChangeSet 候选供采用。
+- [x] Given Provider 首次调用输出不符合工具 Schema，When Pi Agent 收到校验结果，Then 可在同一 Run 后续轮修复并成功提交，不把原始大响应写入日志。
+- [x] 历史完整 PlotPlan 候选仍可解析、展示和采用。
+- [x] Contract、Kernel、Agent Host、Renderer 定向测试，Lint、Typecheck、全量测试、Desktop build/package 与真实 Electron 冒烟通过，或记录明确环境限制。
 
 ## 8. Allowed changes
 
@@ -109,4 +109,12 @@ None。首期固定每轮最多 4 集、每次场景规划最多 1 场；更大�
 
 ## 13. Completion evidence
 
-待完成。
+- `e1675ab`：新增分集扩展/聚焦单集 Intent、有界 Episode Delta、压缩 Context、Provider 输出约束、Kernel 合并校验和 Pi 修复轮回归测试；历史完整 PlotPlan 候选保持兼容。
+- `a6015d0`、`6443369`：剧本工作台新增直接可见的“扩展分集”和“添加更多分集”，提供批次预览/采用/放弃；空分集显示“待规划场景”并可直接规划第一场，且不会进入后台剧本生成计数。
+- `534ede5`：协议版本升级到 38 后，相关 Contract 与 Desktop IPC 回归样例完成同步。
+- `708f9f7`：为全仓并发时实际超过 5 秒的两个大型 Kernel 集成用例设置 10 秒局部超时；单独与全仓运行均通过。
+- 定向验证：Contract、Kernel、Agent Host、Desktop 类型检查通过；新增后端相关 38 项测试通过；Story/Screenplay Renderer 28 项测试通过。
+- 全仓验证：全部 Git 已跟踪文件 Prettier 检查通过；`pnpm lint`、`pnpm typecheck` 通过；`pnpm test` 为 115 个文件、457 项测试全部通过；`pnpm package` 成功生成 macOS arm64 应用包。
+- 仓库级 `pnpm format:check` 会扫描用户现有的未跟踪文件 `NarrativeOS_功能需求明细.md` 并报告其格式；该文件未被修改或提交，改以 Git 已跟踪文件集合完成等价 Prettier 验证。
+- 真实 Electron 冒烟：协议 38 的 Kernel 与 Agent Host 均就绪；在已有 1 集项目中确认工具栏“扩展分集”、目录“添加更多分集”和目标总集数弹窗可见可达，默认下一批为第 2–5 集；为避免改动真实项目数据，未提交 Provider 请求。
+- `pnpm dev` 持续运行于 `http://localhost:43123`。
