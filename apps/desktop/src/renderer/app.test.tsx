@@ -250,5 +250,6 @@ describe('App', () => {
     expect(
       screen.getByText('子 Agent 工具').closest('[data-dsh-activity]')?.textContent,
     ).not.toContain('已完成');
+    expect(screen.queryByText('已完成')).toBeNull();
   });
 });

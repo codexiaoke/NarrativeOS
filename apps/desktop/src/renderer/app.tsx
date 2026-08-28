@@ -6,7 +6,6 @@ import {
   DshChatFlowItem,
   DshChatView,
   DshTurnStatus,
-  DshTurnTailStatus,
   DshUserBubble,
 } from '@narrativeos/dsh-webui/conversation/DshChatView';
 import { DshInputBar, DshModelSelect } from '@narrativeos/dsh-webui/conversation/DshInputBar';
@@ -557,7 +556,6 @@ function AssistantMessage({ message }: { readonly message: ConversationMessage }
       {message.status === 'running' && items.length === 0 && (
         <DshTurnStatus>正在组织创作路径…</DshTurnStatus>
       )}
-      {message.status === 'complete' && <DshTurnTailStatus>已完成</DshTurnTailStatus>}
     </div>
   );
 }
