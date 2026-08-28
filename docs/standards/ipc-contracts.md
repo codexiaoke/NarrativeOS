@@ -48,7 +48,7 @@ Agent/插件信封还必须携带短期 Capability 标识和 Run/Session 关联�
 - 时间传 ISO 8601，二进制传 Artifact 引用或受控流标识。
 - 大结果使用分页、游标或 Artifact，不通过单次 IPC 传输全部数据。
 - 可选字段的缺省和空值语义必须在契约中说明。
-- 第三方 SDK、ORM、Pi Agent 消息/状态、数据库 Row 和绝对路径必须在 Adapter 内转换，不进入公共契约。
+- 第三方 SDK、ORM、DSH 私有消息/状态、数据库 Row 和绝对路径必须在 Adapter 内转换，不进入公共契约。
 
 ## 5. Command 语义
 
@@ -81,7 +81,7 @@ Agent/插件信封还必须携带短期 Capability 标识和 Run/Session 关联�
 - 订阅必须返回取消句柄，并支持页面关闭、进程退出和断线清理。
 - 事件带有序列号/游标；重连先查询当前快照，再补可用事件。
 - Token 和高频进度允许合并中间帧；正式状态转换不能静默丢弃。
-- 慢消费者不能阻塞 Kernel、Agent Host 或 Worker；超限时返回明确截断/重连信号。
+- 慢消费者不能阻塞 Kernel、DSH 或 Worker；超限时返回明确截断/重连信号。
 
 ## 9. 错误契约
 

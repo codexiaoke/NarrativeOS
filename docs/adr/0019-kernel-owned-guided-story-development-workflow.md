@@ -7,13 +7,15 @@
 - 替代：None
 - 被替代：None
 
+> 运行时说明：ADR-0023 已替代本文关于 Pi Agent Core 和独立 Agent Host 的实现选择；Kernel Workflow、Stage、Candidate、Adoption 与事实边界继续有效。
+
 ## Context
 
 NarrativeOS 已实现 StoryDesign/StoryBaseline、本体、时态 Story Graph、角色认知、PlotPlan、StructuredScript，以及首个 Story Architect + Pi Agent Core 候选闭环。但是当前故事工作台顶部阶段只是 Renderer 本地视图状态，右侧 Agent 只生成标题、Logline、主题和理由。系统没有保存用户处于哪个创作阶段、每一步需要什么输入、完成了什么输出、上游变化后哪些步骤需要复核，也没有把 AgentPreset、ContextPolicy、ProposalTool 和采用命令绑定到阶段。
 
 这种界面在工程上证明了模型调用与显式采用边界，却不能表达“项目 → 故事 → 剧情 → 剧本 → 导演分镜”的创作过程。继续往右侧面板增加生成按钮会把工作流、聊天、候选评审和正式事实混在一起，并诱导 Agent 建立第二套业务写路径。
 
-ADR-0008 已决定 Kernel 独占确定性 Workflow，Pi Agent Core 只执行当前节点的模型/工具循环；ADR-0013 已决定所有生成先形成 Candidate，再由拥有模块显式采用。现在需要把这些架构结论落实为可见、可恢复、可回退的故事开发流程。
+ADR-0008 曾决定 Kernel 独占确定性 Workflow、运行时只执行当前节点的模型/工具循环；ADR-0013 已决定所有生成先形成 Candidate，再由拥有模块显式采用。ADR-0023 后由 DSH 承担该受控运行时职责。现在需要把这些架构结论落实为可见、可恢复、可回退的故事开发流程。
 
 ## Decision drivers
 
@@ -84,14 +86,14 @@ Kernel 保存工作流选择和完成记录，动态评估正式产物门禁；�
 
 ### 4. Agent 与 ProposalTool
 
-Pi Agent Core 继续只负责当前节点内的模型/工具循环。Kernel 根据 Stage Definition 编译 P0–P6、锁定 ContextSnapshot、签发最小 ToolPolicy，并在两侧复验 Schema。
+DSH 主/子 Agent 只负责当前 ExecutionSpec 内的模型/工具循环。Kernel 根据 Stage Definition 编译 P0–P6、锁定 ContextSnapshot、签发最小 ToolPolicy，并在两侧复验 Schema。
 
 阶段工具按领域拆分，不提供万能 `create/update/delete`：
 
 - QueryTool：本体、当前实体/事件/事实、认知、披露、剧情和诊断的有界查询；
 - ProposalTool：`propose_story_core_revision`、`propose_entity_changeset`、`propose_fact_changeset`、`propose_event_changeset`、`propose_plot_plan`、`propose_scene_plan`、`propose_script_handoff`；
 - CommandTool：首期不直接授予模型。用户在候选评审中触发拥有模块的显式 Adopt Command；
-- JobTool：长时间生成后续通过 DurableOperation 接入，不由 Pi Session 代替。
+- JobTool：长时间生成后续通过 DurableOperation 接入，不由 DSH Session 代替。
 
 Proposal 的 create/update/end/delete 语义引用稳定业务 ID 和 expected base Version；“删除”正式事实必须表达为 end/retract/deprecate 或领域专用 Command，不物理删除历史。模型请求扩大范围时返回 Scope Expansion Proposal，不能自行进入其他阶段。
 
@@ -119,7 +121,7 @@ Proposal 的 create/update/end/delete 语义引用稳定业务 ID 和 expected b
 - 右侧：位置稳定的自然语言对话流；系统根据当前内容映射到受控专业 Agent、ContextPolicy 和 Proposal Tool；
 - 底部：当前 Baseline/PlotPlan、冲突、下游影响和保存状态。
 
-AI 是阶段执行者和协作者，不是右侧孤立的“生成按钮”。手工 UI 与 Agent 使用相同 Narrative Commands；Agent Host 不拥有另一套 CRUD。
+AI 是阶段执行者和协作者，不是右侧孤立的“生成按钮”。手工 UI 与 Agent 使用相同 Narrative Commands；DSH 不拥有另一套 CRUD。
 内容目录只是可刷新、可分享的 Renderer 导航投影，不拥有业务状态。浏览目录不得隐式 Activate、Complete 或 Adopt Workflow；只有用户明确继续创作、采用候选或确认阶段时才能调用相应 Command。
 
 ### 7. 迁移与恢复
@@ -128,7 +130,7 @@ AI 是阶段执行者和协作者，不是右侧孤立的“生成按钮”。�
 - 旧项目没有 WorkflowRun 时，Query 返回由当前正式产物计算的默认未持久化快照；首次激活/完成阶段时幂等创建 Run；
 - 已有 StoryCoreCandidate 映射到 `story_core`，保留 Run/Candidate/Adoption 血缘；
 - Workflow 定义升级使用新 Release ID 和显式迁移/重基线，不原地改写 v1；
-- Kernel/Agent Host 重启后从正式 Run、Stage Completion、Candidate 和锁定 Snapshot 恢复；无法恢复的 Agent Attempt 标记 interrupted，不猜测完成。
+- Kernel/DSH 重启后从正式 Run、Stage Completion、Candidate 和锁定 Snapshot 恢复；无法恢复的 Agent Attempt 标记 interrupted，不猜测完成。
 
 ## Consequences
 

@@ -6,7 +6,7 @@
 
 ```text
 Renderer -> Preload contracts -> Main routing -> Kernel application
-Agent Host / DSH / Plugin -> Tool contracts -> Kernel application
+DSH / Plugin -> Tool contracts -> Kernel application
 Worker / Provider Adapter -> Executor contracts -> Kernel application
 
 Kernel application -> Domain
@@ -28,7 +28,7 @@ ui            -> React
 contracts     -> Zod
 ```
 
-新增 `apps/agent-host` 后只依赖 Agent/Tool 内部协议、diagnostics 和运行时 Adapter；不得依赖 Kernel 模块内部路径。Worker/Sidecar Adapter 也只依赖自己的执行协议和基础诊断。
+`packages/runtime-dsh` 与 DSH 插件只依赖 DSH/Tool 内部协议、diagnostics 和运行时 Adapter；不得依赖 Kernel 模块内部路径。Worker/Sidecar Adapter 也只依赖自己的执行协议和基础诊断。
 
 ## 3. Kernel 默认模块结构
 

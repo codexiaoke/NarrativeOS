@@ -17,9 +17,9 @@ NarrativeOS 采用“安全桌面壳 + 独立 Production Kernel + 隔离 AI/执�
                │ 版本化内部协议 + Capability
        ┌───────┴────────┬──────────────────┐
        ▼                ▼                  ▼
-Production Kernel   Agent Host       Workers / Sidecars
-Command/Query Bus   Pi Agent Core    ComfyUI / FFmpeg / DSH
-领域模块与事务       Context 消费      本地模型 / Provider Adapter
+Production Kernel   DSH Control Plane Workers / Sidecars
+Command/Query Bus   Main/Subagents    ComfyUI / FFmpeg
+领域模块与事务       Context 消费       本地模型 / Provider Adapter
 Tool Gateway         Tool 请求         外部任务执行
 Durable Operations
        │
@@ -38,9 +38,9 @@ Durable Operations
 | Preload | 暴露具名白名单、校验 IPC 参数/结果、管理订阅 | 领域规则、通用 `invoke`、路径/Token 泄漏 |
 | Main | 窗口和协议、安全策略、系统集成、进程监督、凭据代理、受控路由 | 持久化和领域决策、长任务业务状态机 |
 | Production Kernel | Command/Query、领域规则、事务、持久化、权限、审计、Tool Gateway、耐久任务 | Electron/React、直接依赖具体 AI 或执行 Provider |
-| Agent Host | Pi Agent Core/Simple Runtime、模型调用、锁定上下文消费、Tool 请求 | 直接访问项目 DB/文件/Keychain、通用编码工具、正式业务写入 |
+| DSH Control Plane | Headless 主/子 Agent、模型调用、锁定上下文消费、Tool 请求、会话压缩 | 直接访问项目 DB/文件/Keychain、通用编码工具、正式业务写入 |
 | Worker/Sidecar | GPU/CPU 重任务、第三方运行时、外部执行和进度报告 | 成为项目任务真源、绕过 Kernel 采用结果 |
-| DSH/插件 | 受限控制面或扩展入口 | 自有领域逻辑、永久权限、直连数据库 |
+| DSH 插件 | 受限领域工具、Host Bridge 与预置 Workflow | 自有领域真源、永久权限、直连数据库、任意模型生成脚本 |
 
 ## 3. Kernel 领域上下文
 
@@ -67,7 +67,7 @@ Durable Operations
 - SQLite Unit of Work、Migration、Outbox 和 Saga；
 - Artifact Store、FileGrant、内容哈希和媒体校验；
 - Durable Operation Runtime、OperationEnvelope、Attempt、Lease 和 Reconciler；
-- Agent Runtime Port、Context Compiler 和 Tool Gateway；
+- DSH Execution Bridge、Context Compiler 和 Tool Gateway；
 - Provider Registry、Credential Broker 和 Executor Port；
 - Diagnostics、Tracing、Metrics 和错误分类；
 - FTS、Graph Projection、Vector Retrieval 等可重建索引；
@@ -107,7 +107,7 @@ Durable Operations
 
 - `apps/kernel/src/modules/<context>`：8 个领域上下文的默认落点；
 - `apps/kernel/src/platform/*`：持久化、Artifact、Outbox、权限等适配；
-- `apps/agent-host`：第一个需要复杂 Agent 图执行的切片再建立；
+- `packages/runtime-dsh` 与仓库内 DSH 插件：AI 控制面和受控执行边界；
 - Worker/Sidecar Adapter：对应生产能力首次进入验收范围时建立；
 - 稳定且具有独立价值的模块才提取为 `packages/*`。
 
@@ -115,7 +115,7 @@ Durable Operations
 
 1. 先做可验收纵向切片，再抽象共享能力；
 2. 正式写路径统一经过 Kernel Command Bus，读路径经过 Query Bus；
-3. Agent、DSH 和插件统一使用 Tool Gateway，不直接调用 Repository；
+3. DSH 主/子 Agent 和插件统一使用 Tool Gateway，不直接调用 Repository；
 4. 大文件进入 Artifact Store，SQLite 保存结构、关系、哈希和受控引用；
 5. 外部副作用由 DurableOperation 驱动，数据库事务内只保存意图和状态；
 6. Graph、FTS、Vector、缓存和 Checkpoint 均可重建或对账，不取代领域事实；
@@ -138,3 +138,4 @@ Durable Operations
 - `../adr/0012-modular-production-pipeline-and-immutable-releases.md`
 - `../adr/0013-versioned-generative-iteration-and-explicit-adoption.md`
 - `../adr/0014-multidimensional-versioned-creative-classification.md`
+- `../adr/0023-dsh-headless-ai-control-plane.md`
