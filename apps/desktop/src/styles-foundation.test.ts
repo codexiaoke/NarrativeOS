@@ -48,24 +48,11 @@ describe('Renderer style foundations', () => {
     expect(styles).not.toMatch(/font-weight:\s*\d/u);
   });
 
-  it('keeps the creative setting document flat on the main canvas', () => {
-    const rule =
-      styles.match(
-        /\.creative-setting-live-document,\s*\.creative-setting-side-document\s*\{([^}]*)\}/u,
-      )?.[1] ?? '';
+  it('keeps the empty home page on the canvas token', () => {
+    const emptyHomeRule = styles.match(/\.blank-home\s*\{([^}]*)\}/u)?.[1] ?? '';
 
-    expect(rule).not.toBe('');
-    expect(rule).not.toMatch(/\b(?:background|border|border-radius|box-shadow|overflow)\s*:/u);
-  });
-
-  it('keeps creative setting headings within compact workbench sizes', () => {
-    const documentHeading =
-      styles.match(/\.creative-setting-live-document__hero h2,[^{]*\{([^}]*)\}/u)?.[1] ?? '';
-    const summaryHeading =
-      styles.match(/\.creative-setting-live-section > h3\s*\{([^}]*)\}/u)?.[1] ?? '';
-
-    expect(documentHeading).toContain('font-size: var(--nos-font-size-14)');
-    expect(documentHeading).toContain('font-weight: var(--nos-font-weight-medium)');
-    expect(summaryHeading).toContain('font-size: var(--nos-font-size-11)');
+    expect(emptyHomeRule).toContain('width: 100%');
+    expect(emptyHomeRule).toContain('height: 100%');
+    expect(emptyHomeRule).toContain('background: var(--nos-sys-color-background-canvas)');
   });
 });

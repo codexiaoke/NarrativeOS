@@ -16,10 +16,8 @@
     "@narrativeos/diagnostics": "workspace:*",
     "@narrativeos/kernel-client": "workspace:*",
     "@narrativeos/ui": "workspace:*",
-    "lucide-react": "1.33.0",
     "react": "19.2.8",
-    "react-dom": "19.2.8",
-    "react-router": "8.3.0"
+    "react-dom": "19.2.8"
   },
   "devDependencies": {
     "@electron-forge/cli": "7.11.2",
