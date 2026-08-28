@@ -1,6 +1,6 @@
 # TASK-0094 Renderer 空白首页重置
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -37,12 +37,12 @@
 
 ## 6. Acceptance criteria
 
-- [ ] 清空前的 `main` 已由独立备份分支固定并可直接恢复。
-- [ ] Electron 启动后只显示空白首页，不出现项目、故事、剧本、分镜、素材、生成、版本或设置页面。
-- [ ] Renderer 不再包含旧 `features/`、`layout/` 和页面路由源码。
-- [ ] 空白首页不调用 Preload/Kernel，不读取或修改任何用户项目数据。
-- [ ] Renderer 保持 React 严格模式、安全 Electron 边界和正式 Design Tokens 导入。
-- [ ] 格式检查、Lint、Typecheck、全量测试、Desktop package 和真实 Electron 冒烟验证通过。
+- [x] 清空前的 `main` 已由独立备份分支固定并可直接恢复。
+- [x] Electron 启动后只显示空白首页，不出现项目、故事、剧本、分镜、素材、生成、版本或设置页面。
+- [x] Renderer 不再包含旧 `features/`、`layout/` 和页面路由源码。
+- [x] 空白首页不调用 Preload/Kernel，不读取或修改任何用户项目数据。
+- [x] Renderer 保持 React 严格模式、安全 Electron 边界和正式 Design Tokens 导入。
+- [x] 格式检查、Lint、Typecheck、全量测试、Desktop package 和真实 Electron 冒烟验证通过。
 
 ## 7. Allowed changes
 
@@ -75,4 +75,17 @@
 
 ## 11. Completion evidence
 
-待完成后回填。
+- 备份分支：`codex/backup-ui-before-rewrite-20260828`，固定删除前提交 `325a96b`；当前改动未推送远端。
+- 实现提交：`1e303fe refactor(renderer): reset to empty home`。
+  - 删除旧 Renderer 页面、工作台、导航、路由及相应测试，共删除 34,756 行。
+  - Renderer 仅保留 `App`、组件测试、`main.tsx`、`styles.css` 和既有安全桥类型 `global.d.ts`。
+  - `App` 只渲染无可见文字的 `空白首页` 主画布；入口继续使用 React StrictMode 并导入 `@narrativeos/ui/tokens.css`。
+  - 移除不再使用的 `lucide-react` 和 `react-router` Desktop 依赖并更新 Lockfile。
+- 自动化验证：
+  - 空白首页和样式定向测试：2 个测试文件、6 个测试通过。
+  - Tracked-file Prettier、全仓 ESLint：通过。
+  - 8 个 workspace TypeScript typecheck：通过。
+  - Vitest 串行全量测试：97 个测试文件、378 个测试全部通过。
+  - 使用本机官方 Electron 43.4.1 缓存执行 macOS arm64 生产构建和 package：通过。
+- 真实 Electron 冒烟：完全停止旧 dev/HMR 进程后重新运行 `pnpm dev`；辅助树只包含 `空白首页`，截图确认窗口为完整黑色空白画布，无旧导航、页面或内容。
+- 数据安全：未执行任何项目 Command、数据库写入或 Provider 调用；Main、Preload、Kernel、Agent Host、IPC 和用户项目数据均未修改。
