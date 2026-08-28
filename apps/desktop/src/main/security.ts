@@ -6,11 +6,26 @@ import { isAllowedExternalUrl } from './external-url-policy';
 import { isTrustedRendererNavigation } from './renderer-navigation-policy';
 
 export function installSecurityPolicies(logger: Logger, rendererEntryUrl: string): void {
-  session.defaultSession.setPermissionCheckHandler(() => false);
-  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
-    logger.warn('desktop.permission-denied', { permission });
-    callback(false);
-  });
+  session.defaultSession.setPermissionCheckHandler(
+    (webContents, permission, requestingOrigin, details) =>
+      webContents !== null &&
+      isAllowedRendererPermission(
+        permission,
+        details.requestingUrl ?? requestingOrigin,
+        rendererEntryUrl,
+      ),
+  );
+  session.defaultSession.setPermissionRequestHandler(
+    (_webContents, permission, callback, details) => {
+      const granted = isAllowedRendererPermission(
+        permission,
+        details.requestingUrl,
+        rendererEntryUrl,
+      );
+      if (!granted) logger.warn('desktop.permission-denied', { permission });
+      callback(granted);
+    },
+  );
 
   app.on('web-contents-created', (_event, webContents) => {
     webContents.setWindowOpenHandler(({ url }) => {
@@ -33,6 +48,18 @@ export function installSecurityPolicies(logger: Logger, rendererEntryUrl: string
       logger.warn('desktop.navigation-denied', { urlOrigin: safeOrigin(url) });
     });
   });
+}
+
+/** Allow only the non-sensitive clipboard write used by official DSH message actions. */
+export function isAllowedRendererPermission(
+  permission: string,
+  requestingUrl: string,
+  rendererEntryUrl: string,
+): boolean {
+  return (
+    permission === 'clipboard-sanitized-write' &&
+    isTrustedRendererNavigation(requestingUrl, rendererEntryUrl)
+  );
 }
 
 function safeOrigin(url: string): string {
