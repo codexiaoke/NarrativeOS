@@ -31,6 +31,10 @@ const catalog: AiProviderCatalog = {
   ],
 };
 
+const unconfiguredCatalog: AiProviderCatalog = {
+  providers: [{ ...catalog.providers[0], configured: false }],
+};
+
 const modelCatalog = {
   models: [
     {
@@ -77,13 +81,34 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
   return {
     bridge: {
       aiProviders: {
+        deleteDeepSeekCredential: vi.fn(async () => unconfiguredCatalog),
         getCatalog: vi.fn(async () => catalog),
+        getTextModelSettings: vi.fn(async () => ({
+          modelId: 'deepseek-chat',
+          providerId: 'deepseek' as const,
+          revision: 1,
+          updatedAt: '2026-08-29T00:00:00.000Z',
+        })),
         saveDeepSeekCredential: vi.fn(async () => catalog),
+        setTextModelSettings: vi.fn(async (input) => ({
+          ...input.selection,
+          revision: input.expectedRevision + 1,
+          updatedAt: '2026-08-29T00:01:00.000Z',
+        })),
+        testDeepSeekConnection: vi.fn(async () => ({
+          checkedAt: '2026-08-29T00:02:00.000Z',
+          endpoint: 'https://api.deepseek.com/models' as const,
+          providerId: 'deepseek' as const,
+          status: 'ready' as const,
+        })),
       },
       dsh: {
         cancel: vi.fn(async () => {}),
         executeCommand: vi.fn(async () => {}),
-        listCommands: vi.fn(async () => []),
+        listCommands: vi.fn(async () => [
+          { description: '查看可用命令', name: 'help' },
+          { description: '清空当前对话', name: 'clear' },
+        ]),
         listModels: vi.fn(async () => modelCatalog),
         listStoredSessions: vi.fn(async () => ({
           sessions:
@@ -137,6 +162,14 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
       projects: {
         list: vi.fn(async () => projects),
       },
+      system: {
+        getHealth: vi.fn(async () => ({
+          protocolVersion: 38 as const,
+          service: 'production-kernel' as const,
+          startedAt: '2026-08-29T00:00:00.000Z',
+          status: 'ready' as const,
+        })),
+      },
     },
     emit(event: RuntimeEvent) {
       listener?.(event);
@@ -145,6 +178,7 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
 }
 
 beforeEach(() => {
+  window.localStorage.clear();
   vi.stubGlobal('ResizeObserver', ResizeObserverStub);
   vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
@@ -185,10 +219,12 @@ describe('App', () => {
     expect(screen.queryByText('扩展分集')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
-    expect(screen.getByRole('dialog', { name: '连接 DeepSeek' })).toBeTruthy();
-    expect(
-      screen.queryByText('凭据只保存在系统安全存储中，DSH 直接连接 DeepSeek，不经过中央代理。'),
-    ).toBeNull();
+    expect(screen.getByRole('dialog', { name: '设置' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '通用' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '模型' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Agent 与工具' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '关于' })).toBeTruthy();
+    expect(screen.queryByText('数据与隐私')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
 
     fireEvent.click(screen.getByRole('button', { name: '新建对话' }));
@@ -214,6 +250,138 @@ describe('App', () => {
 
     expect(await screen.findByRole('button', { name: '打开项目：雾灯' })).toBeTruthy();
     expect(runtime.bridge.projects.list).toHaveBeenCalledTimes(2);
+  });
+
+  it('provides real settings for models, Agent tools, and system health without a privacy page', async () => {
+    const runtime = fakeBridge();
+    render(<App bridge={runtime.bridge} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    expect(screen.getByRole('heading', { name: '通用' })).toBeTruthy();
+    expect(screen.queryByText('数据与隐私')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '模型' }));
+    const apiKeyInput = await screen.findByLabelText('API Key');
+    expect(screen.getByText('已配置')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '测试连接' }));
+    expect(await screen.findByText(/连接正常/u)).toBeTruthy();
+    expect(runtime.bridge.aiProviders.testDeepSeekConnection).toHaveBeenCalledOnce();
+
+    fireEvent.change(apiKeyInput, { target: { value: 'sk-replacement-key' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() => {
+      expect(runtime.bridge.aiProviders.saveDeepSeekCredential).toHaveBeenCalledWith(
+        'sk-replacement-key',
+      );
+    });
+    expect(await screen.findByText('DeepSeek 凭据已保存。')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('服务'), {
+      target: { value: 'loopback_openai' },
+    });
+    fireEvent.change(screen.getByLabelText('Model ID'), {
+      target: { value: 'qwen3:8b' },
+    });
+    fireEvent.change(screen.getByLabelText('Base URL'), {
+      target: { value: 'http://127.0.0.1:11434/v1' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存默认模型' }));
+    await waitFor(() => {
+      expect(runtime.bridge.aiProviders.setTextModelSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          expectedRevision: 1,
+          selection: {
+            baseUrl: 'http://127.0.0.1:11434/v1',
+            modelId: 'qwen3:8b',
+            providerId: 'loopback_openai',
+          },
+        }),
+      );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '删除凭据' }));
+    expect(runtime.bridge.aiProviders.deleteDeepSeekCredential).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '确认删除凭据' }));
+    await waitFor(() => {
+      expect(runtime.bridge.aiProviders.deleteDeepSeekCredential).toHaveBeenCalledOnce();
+    });
+    expect(await screen.findByText('DeepSeek 凭据已删除。')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Agent 与工具' }));
+    expect(screen.getByText('并行工作流')).toBeTruthy();
+    expect(screen.getByText('/help')).toBeTruthy();
+    expect(screen.getByText('查看可用命令')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '关于' }));
+    expect(screen.getByRole('heading', { name: '关于 NarrativeOS' })).toBeTruthy();
+    expect(screen.getByText('Production Kernel')).toBeTruthy();
+    expect(screen.getByText('v38')).toBeTruthy();
+
+    fireEvent.keyDown(screen.getByRole('dialog', { name: '设置' }), { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: '设置' })).toBeNull();
+  });
+
+  it('persists the selected send shortcut and applies it to the composer', async () => {
+    const runtime = fakeBridge();
+    render(<App bridge={runtime.bridge} />);
+    const input = screen.getByRole('textbox', { name: '描述你想创作的内容' });
+    await waitFor(() => {
+      expect(input).not.toHaveProperty('disabled', true);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    fireEvent.click(screen.getByRole('radio', { name: /Ctrl \+ Enter 发送/u }));
+    expect(window.localStorage.getItem('narrativeos.ui.composer-preferences')).toContain(
+      'mod-enter',
+    );
+    fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
+
+    fireEvent.change(input, { target: { value: '用快捷键发送这一段' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(runtime.bridge.dsh.sendMessage).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { ctrlKey: true, key: 'Enter' });
+    await waitFor(() => {
+      expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ text: '用快捷键发送这一段' }),
+      );
+    });
+  });
+
+  it('opens the model settings directly when a message needs missing credentials', async () => {
+    const runtime = fakeBridge();
+    runtime.bridge.aiProviders.getCatalog.mockResolvedValue(unconfiguredCatalog);
+    render(<App bridge={runtime.bridge} />);
+    const input = screen.getByRole('textbox', { name: '描述你想创作的内容' });
+    await waitFor(() => {
+      expect(input).not.toHaveProperty('disabled', true);
+    });
+    await waitFor(() => {
+      expect(runtime.bridge.aiProviders.getCatalog).toHaveBeenCalled();
+    });
+
+    fireEvent.change(input, { target: { value: '从这个片段开始创作' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    expect(screen.getByRole('dialog', { name: '设置' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '模型' }).getAttribute('aria-current')).toBe('page');
+    expect(runtime.bridge.dsh.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('keeps model settings usable when the DSH runtime does not expose command listing', async () => {
+    const runtime = fakeBridge();
+    runtime.bridge.dsh.listCommands.mockRejectedValue(
+      new Error('unknown DeepSeek Harness SDK runtime method: session/commands/list'),
+    );
+    render(<App bridge={runtime.bridge} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    fireEvent.click(screen.getByRole('button', { name: '模型' }));
+    expect(await screen.findByLabelText('API Key')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Agent 与工具' }));
+    expect(await screen.findByText('当前 DSH Runtime 未开放会话命令列表。')).toBeTruthy();
+    expect(screen.getByText('并行工作流')).toBeTruthy();
   });
 
   it('restores the latest durable DSH conversation on startup', async () => {

@@ -56,6 +56,7 @@ export interface DshInputBarProps {
   onChooseWorkspace?(): void;
   additionalAddMenuGroups?: readonly DshComposerAddMenuGroup[];
   onAdditionalAddAction?(id: string): void;
+  submitShortcut?: 'enter' | 'mod-enter';
 }
 
 export interface DshModelSelectProps {
@@ -105,6 +106,7 @@ export function DshInputBar({
   onChooseWorkspace,
   additionalAddMenuGroups = [],
   onAdditionalAddAction,
+  submitShortcut = 'enter',
 }: DshInputBarProps) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -215,6 +217,8 @@ export function DshInputBar({
       }
     }
     if (event.key !== 'Enter' || event.shiftKey) return;
+    const submitKey = submitShortcut === 'mod-enter' ? event.metaKey || event.ctrlKey : true;
+    if (!submitKey) return;
     // keyCode 229 is the legacy IME signal emitted by some Chromium input methods.
     if (composingRef.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)
       return;

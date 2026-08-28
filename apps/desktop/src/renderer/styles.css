@@ -111,25 +111,6 @@ textarea {
   margin-left: -6px;
 }
 
-.credential-form {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.credential-form label {
-  color: var(--dsw-alias-label-secondary);
-  font-size: 13px;
-  line-height: 20px;
-}
-
-.credential-form p {
-  margin: 0;
-  color: var(--dsw-alias-state-error-secondary);
-  font-size: 12px;
-  line-height: 18px;
-}
-
 @media (max-width: 720px) {
   .hero-context {
     padding: 0 24px;

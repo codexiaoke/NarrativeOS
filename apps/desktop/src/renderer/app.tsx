@@ -12,11 +12,17 @@ import { DshInputBar, DshModelSelect } from '@narrativeos/dsh-webui/conversation
 import { MessageIconActions } from '@narrativeos/dsh-webui/conversation/MessageIconActions';
 import { DshConversationRoot } from '@narrativeos/dsh-webui/conversation/DshConversationRoot';
 import { DshAppFrame } from '@narrativeos/dsh-webui/layout/DshAppFrame';
-import { Button, Input, Modal } from '@narrativeos/dsh-webui/primitives';
 import { DshSettingsTrigger } from '@narrativeos/dsh-webui/settings/DshSettingsTrigger';
 import { SidebarRoot } from '@narrativeos/dsh-webui/sidebar/SidebarRoot';
 import { ProjectConversationList } from '@narrativeos/dsh-webui/workspace/ProjectConversationList';
-import type { AiProviderCatalog, ProjectSummary } from '@narrativeos/contracts';
+import type {
+  AiProviderCatalog,
+  DeepSeekConnectionTestResult,
+  ProjectSummary,
+  SystemHealthResult,
+  TextModelSelection,
+  TextModelSettings,
+} from '@narrativeos/contracts';
 import type {
   DshRuntimeBridge,
   RuntimeEvent,
@@ -28,14 +34,34 @@ import type {
   RuntimeStatus,
 } from '@narrativeos/runtime-contracts';
 
+import {
+  NarrativeSettingsCenter,
+  type SettingsSectionId,
+} from './features/settings/NarrativeSettingsCenter';
+import {
+  readComposerSubmitShortcut,
+  writeComposerSubmitShortcut,
+} from './features/settings/preferences';
+
 interface AppBridge {
   readonly aiProviders: {
+    deleteDeepSeekCredential(): Promise<AiProviderCatalog>;
     getCatalog(): Promise<AiProviderCatalog>;
+    getTextModelSettings(): Promise<TextModelSettings>;
     saveDeepSeekCredential(apiKey: string): Promise<AiProviderCatalog>;
+    setTextModelSettings(input: {
+      readonly expectedRevision: number;
+      readonly idempotencyKey: string;
+      readonly selection: TextModelSelection;
+    }): Promise<TextModelSettings>;
+    testDeepSeekConnection(): Promise<DeepSeekConnectionTestResult>;
   };
   readonly dsh: DshRuntimeBridge;
   readonly projects: {
     list(): Promise<readonly ProjectSummary[]>;
+  };
+  readonly system: {
+    getHealth(): Promise<SystemHealthResult>;
   };
 }
 
@@ -149,9 +175,10 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const [runningSessionId, setRunningSessionId] = useState<string | null>(null);
   const [credentialConfigured, setCredentialConfigured] = useState<boolean | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [apiKey, setApiKey] = useState('');
-  const [savingCredential, setSavingCredential] = useState(false);
-  const [credentialError, setCredentialError] = useState<string | null>(null);
+  const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('general');
+  const [submitShortcut, setSubmitShortcut] = useState(() =>
+    readComposerSubmitShortcut(window.localStorage),
+  );
   const sessionLoadSequence = useRef(0);
   const projectLoadSequence = useRef(0);
 
@@ -342,6 +369,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       return;
     }
     if (credentialConfigured !== true) {
+      setSettingsSection('models');
       setSettingsOpen(true);
       return;
     }
@@ -424,26 +452,6 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
     });
   }, [bridge, runningSessionId]);
 
-  const saveCredential = useCallback(() => {
-    const secret = apiKey.trim();
-    if (secret === '' || savingCredential) return;
-    setSavingCredential(true);
-    setCredentialError(null);
-    void bridge.aiProviders
-      .saveDeepSeekCredential(secret)
-      .then((catalog) => {
-        setCredentialConfigured(catalog.providers[0].configured);
-        setApiKey('');
-        setSettingsOpen(false);
-      })
-      .catch((error: unknown) => {
-        setCredentialError(errorMessage(error));
-      })
-      .finally(() => {
-        setSavingCredential(false);
-      });
-  }, [apiKey, bridge, savingCredential]);
-
   const selectedSessionLoading = selectedSession?.hydrated === false;
 
   const conversation = useMemo(
@@ -496,6 +504,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
             }
             running={runningSessionId === selectedSession?.id}
             sessionId={selectedSession?.id ?? null}
+            submitShortcut={submitShortcut}
             value={draft}
             variant={(selectedSession?.blank ?? true) ? 'hero' : 'composer'}
           />
@@ -513,6 +522,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       selectedSessionLoading,
       stop,
       submit,
+      submitShortcut,
     ],
   );
 
@@ -576,6 +586,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
                     wide={ownerProps.wide === true}
                     label="设置"
                     onClick={() => {
+                      setSettingsSection('general');
                       setSettingsOpen(true);
                     }}
                   />
@@ -586,49 +597,22 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           />
         )}
       />
-      <Modal
-        closeLabel="关闭设置"
-        footer={
-          <>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setSettingsOpen(false);
-              }}
-            >
-              取消
-            </Button>
-            <Button
-              disabled={apiKey.trim() === '' || savingCredential}
-              variant="primary"
-              onClick={saveCredential}
-            >
-              {savingCredential ? '保存中…' : '保存并启用'}
-            </Button>
-          </>
-        }
+      <NarrativeSettingsCenter
+        activeSection={settingsSection}
+        bridge={bridge}
+        onChangeSection={setSettingsSection}
         onClose={() => {
-          if (!savingCredential) setSettingsOpen(false);
+          setSettingsOpen(false);
+        }}
+        onCredentialConfiguredChange={setCredentialConfigured}
+        onSubmitShortcutChange={(shortcut) => {
+          setSubmitShortcut(shortcut);
+          writeComposerSubmitShortcut(window.localStorage, shortcut);
         }}
         open={settingsOpen}
-        title="连接 DeepSeek"
-      >
-        <div className="credential-form">
-          <label htmlFor="deepseek-api-key">API Key</label>
-          <Input
-            id="deepseek-api-key"
-            autoComplete="off"
-            onChange={(event) => {
-              setApiKey(event.target.value);
-              setCredentialError(null);
-            }}
-            placeholder="sk-…"
-            type="password"
-            value={apiKey}
-          />
-          {credentialError !== null && <p role="alert">{credentialError}</p>}
-        </div>
-      </Modal>
+        sessionId={selectedSession?.id ?? null}
+        submitShortcut={submitShortcut}
+      />
     </main>
   );
 }
