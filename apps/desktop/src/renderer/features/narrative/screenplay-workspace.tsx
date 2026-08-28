@@ -1001,7 +1001,7 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
           onAdopt={() => void reviewEpisodeExpansion('adopt')}
           onClose={() => setEpisodePlannerOpen(false)}
           onReject={() => void reviewEpisodeExpansion('reject')}
-          onSubmit={startEpisodeExpansion}
+          onSubmit={(event) => void startEpisodeExpansion(event)}
           onTargetChange={setEpisodeTarget}
           running={episodePlanningRunning}
           target={episodeTarget}
