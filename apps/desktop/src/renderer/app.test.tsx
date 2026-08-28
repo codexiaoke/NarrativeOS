@@ -241,6 +241,14 @@ describe('App', () => {
     expect(screen.getByText('先检查人物动机与冲突是否成立。')).toBeTruthy();
     expect(screen.getByText('子 Agent 工具')).toBeTruthy();
     expect(screen.getByText('子 Agent')).toBeTruthy();
-    expect(screen.getByText('工作流 · 雨夜车站双版本')).toBeTruthy();
+    const workflowTitle = screen.getByText('工作流 · 雨夜车站双版本');
+    expect(workflowTitle).toBeTruthy();
+    expect(workflowTitle.closest('[data-dsh-activity]')?.textContent).not.toContain('已完成');
+    expect(
+      workflowTitle.closest('[data-dsh-activity]')?.querySelector('[data-activity-separator]'),
+    ).toBeNull();
+    expect(
+      screen.getByText('子 Agent 工具').closest('[data-dsh-activity]')?.textContent,
+    ).not.toContain('已完成');
   });
 });

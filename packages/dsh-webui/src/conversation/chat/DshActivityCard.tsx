@@ -6,7 +6,7 @@ import css from './DshActivityCard.module.css';
 export interface DshActivityCardProps {
   readonly details?: readonly { readonly label: string; readonly value: string }[];
   readonly status: 'complete' | 'error' | 'running';
-  readonly summary: string;
+  readonly summary?: string | undefined;
   readonly title: string;
 }
 
@@ -15,13 +15,15 @@ export function DshActivityCard({ details = [], status, summary, title }: DshAct
   const [open, setOpen] = useState(false);
   const expandable = details.some((detail) => detail.value.trim() !== '');
   return (
-    <div className={css.root} data-state={status}>
+    <div className={css.root} data-dsh-activity="" data-state={status}>
       <DisclosureRow
         collapsedContent={
-          <>
-            <span aria-hidden className={css.separator} />
-            <span className={css.summary}>{summary}</span>
-          </>
+          summary === undefined ? null : (
+            <>
+              <span aria-hidden className={css.separator} data-activity-separator="" />
+              <span className={css.summary}>{summary}</span>
+            </>
+          )
         }
         expandable={expandable}
         expandOnRowClick

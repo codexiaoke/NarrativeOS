@@ -927,9 +927,12 @@ function formatValue(value: unknown): string {
   }
 }
 
-function activitySummary(status: 'complete' | 'error' | 'running', runningLabel: string): string {
+function activitySummary(
+  status: 'complete' | 'error' | 'running',
+  runningLabel: string,
+): string | undefined {
   if (status === 'running') return runningLabel;
-  return status === 'error' ? '执行失败' : '已完成';
+  return status === 'error' ? '执行失败' : undefined;
 }
 
 function toolLabel(name: string): string {
