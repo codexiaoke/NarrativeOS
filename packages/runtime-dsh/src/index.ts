@@ -204,7 +204,8 @@ export class DshRuntimeAdapter {
   public async listCommands(sessionId: string): Promise<readonly RuntimeCommandDescriptor[]> {
     const slot = this.#requiredSession(sessionId);
     await this.#ensureClient(slot);
-    return requiredClient(slot).listCommands(slot.sessionId);
+    // The headless DSH SDK protocol does not currently expose a command-catalog method.
+    return [];
   }
 
   public async executeCommand(sessionId: string, line: string): Promise<void> {

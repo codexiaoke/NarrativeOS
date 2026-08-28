@@ -1,8 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
-import type { RuntimeCommandDescriptor } from '@narrativeos/runtime-contracts';
-
 export interface DshLaunchSpec {
   readonly command: string;
   readonly args: readonly string[];
@@ -74,12 +72,6 @@ export class DshJsonRpcClient {
 
   public async cancel(sessionId: string): Promise<void> {
     await this.#request('session/cancel', { sessionId });
-  }
-
-  public async listCommands(sessionId: string): Promise<readonly RuntimeCommandDescriptor[]> {
-    const result = await this.#request('session/commands/list', { sessionId });
-    if (!Array.isArray(result)) throw new Error('DSH command list is invalid.');
-    return result.map(commandDescriptor);
   }
 
   public async executeCommand(sessionId: string, line: string): Promise<void> {
@@ -242,21 +234,6 @@ function requiredMessageId(value: unknown, operation: string): string {
     throw new Error(`DSH ${operation} did not return a messageId.`);
   }
   return messageId;
-}
-
-function commandDescriptor(value: unknown): RuntimeCommandDescriptor {
-  const record = asRecord(value);
-  if (typeof record?.name !== 'string' || typeof record.description !== 'string') {
-    throw new Error('DSH command descriptor is invalid.');
-  }
-  const input = asRecord(record.input);
-  return {
-    description: record.description,
-    ...(typeof input?.hint === 'string'
-      ? { input: { hint: input.hint, ...(input.images === true ? { images: true } : {}) } }
-      : {}),
-    name: record.name,
-  };
 }
 
 function exitsWithin(child: ChildProcessWithoutNullStreams, timeoutMs: number): Promise<boolean> {

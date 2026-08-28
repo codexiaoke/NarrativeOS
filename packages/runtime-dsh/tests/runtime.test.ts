@@ -81,6 +81,7 @@ test('switches the session model and projects DSH reasoning, tool, subagent, and
       provider: 'deepseek-official',
       reasoningEffort: 'max',
     });
+    expect(await runtime.listCommands(sessionId)).toEqual([]);
 
     const events: RuntimeEvent[] = [];
     const completed = new Promise<void>((resolve) => {
