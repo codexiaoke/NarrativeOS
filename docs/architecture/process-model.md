@@ -8,11 +8,11 @@
 2. Main 注册导航、权限、自定义协议、IPC 和外部打开的默认拒绝策略；
 3. Main 启动 Production Kernel Utility Process，进行协议/Schema/健康握手；
 4. Kernel 打开 `workspace.sqlite`，检查迁移、恢复标记、Outbox 和待对账任务；
-5. 按配置延迟启动 DSH Headless 和必要 Sidecar，不阻塞基础项目管理；
+5. 按配置延迟启动 Agent Host、DSH 和必要 Sidecar，不阻塞基础项目管理；
 6. 普通模式创建 BrowserWindow；冒烟模式在隔离 Workspace 中执行健康、项目创建、列表和打开；
 7. Renderer 通过 Preload 获取脱敏后的系统、项目和 Sidecar 状态。
 
-Kernel 不可用时不创建可写业务会话。DSH 或 ComfyUI 不可用时，不依赖它们的 Kernel 能力继续工作。
+Kernel 不可用时不创建可写业务会话。Agent Host、DSH 或 ComfyUI 不可用时，手工 UI 和不依赖它们的 Kernel 能力继续工作。
 
 ## 2. Command/Query 生命周期
 
@@ -50,10 +50,10 @@ Renderer
 
 1. 用户或系统创建 `AgentRun`，锁定 AgentPreset、Skill、模型、预算和目标；
 2. Kernel Context Compiler 按权限、故事时间、页面选择和 Token 预算生成 `ContextSnapshot`；
-3. Main 确认 DSH Headless 健康并建立受控 Host Bridge，不传数据库连接和任意路径；
-4. DSH 主 Agent 调用专用领域工具；插件向 Kernel 请求 ExecutionSpec，并以当前主 Agent 为 parent 启动受限子 Agent 或宿主预置 Workflow；
+3. Main 确认 Agent Host 健康并传递短期 Capability，不传数据库连接和任意路径；
+4. PiAgentRuntimeAdapter 或 SimpleModelRuntime 执行，并把每次 Tool 请求发送给 Kernel Tool Gateway；Pi 只运行当前 Kernel Workflow 节点允许的模型/工具循环；
 5. QueryTool 返回受限证据；ProposalTool 保存候选；CommandTool/JobTool 经过权限、审批、幂等和领域规则；
-6. Kernel 保存正式 Run、ToolInvocation、审批和候选结果；DSH Session、消息、子 Agent 轨迹与流式状态只是有界交互记录；
+6. Kernel 保存 Turn、ToolInvocation、审批和正式结果；Agent Host 的 Pi 消息与流式状态仅作有界运行时缓存；
 7. 中断、用户输入或进程退出后，从正式 Run、未完成 Workflow 节点和锁定 Snapshot 重建运行时；无法恢复时显式中断或失败；
 8. Agent 结束只完成 Run，不隐式采用候选，也不自动取消已提交 Operation。
 
@@ -95,7 +95,7 @@ ComfyUI/Provider 镜头执行在提交前额外锁定 `CapabilityRequirementVers
 - Event/Subscription 带协议版本、序列号、traceId 和取消句柄；
 - 进度与 Token 流可以合并或丢弃中间帧，正式状态事件不能静默丢失；
 - UI 重新连接先 Query 当前快照，再从可用游标补事件；
-- 慢消费者不能阻塞 Kernel、DSH 或 Worker；
+- 慢消费者不能阻塞 Kernel、Agent Host 或 Worker；
 - 大正文、二进制和日志使用 Artifact/受控流引用，不塞入单次 IPC；
 - 关闭页面必须取消订阅，但不会取消正式任务。
 
@@ -114,7 +114,7 @@ ComfyUI/Provider 镜头执行在提交前额外锁定 `CapabilityRequirementVers
 |---|---|
 | 非法/越权消息 | 拒绝当前请求，返回稳定错误，记录不含敏感 Payload 的审计 |
 | Kernel 超时或退出 | 挂起请求失败；停止可写业务；Main 有界重启并触发恢复检查 |
-| DSH 退出 | Run 标记 interrupted；正式事实和已创建 Operation 不受影响，Main 有界重启并恢复 Session |
+| Agent Host 退出 | Run 标记 interrupted；正式事实和已创建 Operation 不受影响 |
 | Worker/Sidecar 退出 | Lease 到期后对账；不直接重提未知外部任务 |
 | 协议不匹配 | 返回 `PROTOCOL_MISMATCH`，不猜测兼容 |
 | 磁盘不足/Artifact 校验失败 | 停止接纳，保留可诊断状态，不提交悬空引用 |
@@ -127,7 +127,7 @@ ComfyUI/Provider 镜头执行在提交前额外锁定 `CapabilityRequirementVers
 
 1. Main 停止接受新的 Renderer 请求和高风险操作；
 2. Kernel 停止发放新 Lease，提交当前短事务，刷新 Outbox/Checkpoint；
-3. DSH 收到中断并在期限内收敛当前回合与 Session 日志；
+3. Agent Host 收到中断并在期限内保存 Checkpoint；
 4. Worker 停止领取新任务，正在执行的外部任务保存可对账引用；
 5. Kernel 关闭数据库连接，Main 按顺序终止子进程；
 6. 超时强制退出前写入恢复标记，不把强退当成功取消。

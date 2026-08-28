@@ -15,7 +15,7 @@
 
 ## 2. 确定性工作流与专业 Agent
 
-不使用多个 Agent 自由聊天来决定项目事实。Kernel 中的类型化 Workflow Definition 控制节点和状态；DSH 主/子 Agent 只执行当前 ExecutionSpec 允许的任务。
+不使用多个 Agent 自由聊天来决定项目事实。Kernel 中的类型化 Workflow Definition 控制节点和状态；Agent Host 只执行当前节点允许的任务。
 
 ```text
 Intent

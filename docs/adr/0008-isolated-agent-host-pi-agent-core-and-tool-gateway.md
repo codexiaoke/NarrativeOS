@@ -1,12 +1,12 @@
 # ADR-0008 使用隔离 Agent Host、Pi Agent Core 运行时与 Kernel Tool Gateway
 
-- 状态：Superseded
+- 状态：Accepted
 - 日期：2026-08-23
 - 最近修订：2026-08-24
 - 决策者：NarrativeOS 项目组
 - 关联任务：TASK-0016、TASK-0059
 - 替代：None
-- 被替代：ADR-0023
+- 被替代：None
 
 ## Revision history
 

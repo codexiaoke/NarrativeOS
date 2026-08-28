@@ -8,7 +8,7 @@
 | Preload | 受控边界 | 暴露最小白名单 API、校验参数 |
 | Electron Main | 可信桌面外壳 | 窗口、系统集成、协议、进程监督 |
 | Production Kernel | 可信业务核心 | 领域规则、事务、持久化、任务 |
-| DSH Headless | 隔离的半可信控制面 | 主/子 Agent、模型调用、受控 Tool 请求、会话日志与压缩 |
+| Agent Host | 隔离的半可信执行面 | Pi Agent Core/Simple Runtime、模型调用、受控 Tool 请求 |
 | Worker/Provider Adapter | 受限执行面 | GPU/CPU 重任务、外部执行、进度和候选输出 |
 | DSH | 半可信控制面 | 通过领域工具查询、提案和提交 |
 | 插件/ComfyUI 节点 | 默认不可信 | 按声明权限和隔离策略执行 |
@@ -50,7 +50,7 @@
 
 ## 6. Sidecar
 
-- Kernel、DSH Headless、Worker、ComfyUI 等 Sidecar 由 Main 监督生命周期。
+- Kernel、Agent Host、Worker、DSH、ComfyUI 等 Sidecar 由 Main 监督生命周期。
 - 优先使用 stdio、进程 IPC 或带鉴权的环回地址。
 - 禁止默认监听 `0.0.0.0`。
 - 启动参数不得包含明文密钥；敏感信息通过受控 Secret Provider 使用。
@@ -60,15 +60,15 @@
 
 ## 7. Agent、Tool 与凭据
 
-- DSH Headless 不得直接打开项目 SQLite、Artifact Store、任意项目路径或 Keychain。
-- DSH 不得注册宿主提供的通用 read/write/edit/bash 或其他文件、Shell、网络代理工具；运行时工具默认为空，只能由 Kernel ExecutionSpec 和短期 Capability 显式授予。
+- Agent Host 不得直接打开项目 SQLite、Artifact Store、任意路径或 Keychain。
+- Agent Host 不得注册任何 Pi 包或宿主提供的 read/write/edit/bash 或其他通用文件、Shell、网络代理工具；运行时工具默认为空，只能由 Kernel Workflow 节点和短期 Capability 显式授予。
 - 所有业务 Tool 进入 Kernel Tool Gateway，并按 Query、Proposal、Command、Job 分类。
 - Tool 契约声明 Schema、版本、权限、数据分类、风险、幂等、审批、超时和大小限制。
 - Capability 至少约束用户、Workspace、Project、Run、Tool、对象范围、到期时间和审批。
 - 高风险操作包括删除、覆盖、发布、付费、外部写入、数据出境、权限和密钥变化，默认要求显式审批。
 - 密钥由 OS-backed 安全存储保护；允许 Main 使用 Electron `safeStorage` 把固定位置的密文落在用户配置目录，但必须拒绝不可用或明文降级后端。数据库只保存 CredentialRef，由 Main Credential Broker 按已批准调用即时解析。
 - Renderer 只允许通过具名、单向保存能力提交当前输入的密钥；不得提供读取、枚举或回显已保存密钥的能力。密钥不得进入模型上下文、Tool 参数、Checkpoint、项目、Artifact、启动参数或日志。
-- Main 只为固定 Provider ID、官方 Base URL、CredentialRef 和已批准 Run 解析凭据；DSH Provider Adapter 在调用期间短暂接收，不得持久化、记录或放入消息/Session。
+- Main 只为固定 Provider ID、官方 Base URL、CredentialRef 和已批准 Run 解析凭据；Agent Host 在 Provider Adapter 调用期间短暂接收，不得持久化、记录或放入 Pi 消息/Session。
 - MCP 和插件是外部 Adapter，不能提供通用 SQL、Shell、文件或网络代理来绕过 Tool Gateway。
 
 ## 8. 发布前检查
@@ -76,7 +76,7 @@
 - Electron 安全配置集成测试通过；
 - Renderer 中不存在 Node 内置模块导入；
 - 所有外部导航、协议和权限请求均有测试；
-- DSH/Worker 无法直连项目数据库、任意文件和 Keychain 的边界测试通过；
+- Agent Host/Worker 无法直连项目数据库、任意文件和 Keychain 的边界测试通过；
 - Tool 权限拒绝、Prompt injection、目录穿越和 Sidecar 环回鉴权测试通过；
 - 安装包中不存在测试密钥、开发服务器地址和调试开关；
 - 生产构建禁用 DevTools 的非授权开放方式。

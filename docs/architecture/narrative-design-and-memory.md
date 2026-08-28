@@ -250,7 +250,7 @@ T0/T1 不能因向量相似度低而被丢弃。`ContextSnapshot` 是不可变�
 - 本体版本、权限范围；
 - EmbeddingProfile 和 Chunker 版本。
 
-嵌入与索引构建运行在受监督的 `IndexerWorker` Utility Process，不占用 Renderer、Main、Kernel 领域事务或 DSH 模型循环。索引 `stale/rebuilding/unavailable` 时，正式事实查询仍可工作。
+嵌入与索引构建运行在受监督的 `IndexerWorker` Utility Process，不占用 Renderer、Main、Kernel 领域事务或 Agent Host 模型循环。索引 `stale/rebuilding/unavailable` 时，正式事实查询仍可工作。
 
 ### 7.3 召回判定
 
