@@ -1,6 +1,6 @@
 # TASK-0093 交付时长锁定的分集扩展采用修复
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -21,6 +21,7 @@
 - 每个新增 EpisodeContract 必须匹配当前 Delivery Classification 的 90 秒目标，不再与已有最后一集的历史时长比较。
 - 已生成且仍为 pending、基线未过期的候选，在其新增分集匹配当前 Delivery Classification 时可以直接采用，不需要再次调用 Provider。
 - Renderer 将候选采用错误与 Agent 启动错误分开呈现；已知时长冲突使用简体中文说明，未知采用错误说明正式剧情计划未改变并建议重试。
+- 分集骨架采用后立即刷新剧本工作台，但不提前运行 Story Validation 或创建 Script Handoff；新增集完成场景规划后，再由场景采用流程更新检查与交接。
 
 ## 4. In scope
 
@@ -39,13 +40,13 @@
 
 ## 6. Acceptance criteria
 
-- [ ] Given Delivery 单集目标为 90 秒、正式第 1 集历史时长为 60 秒、候选第 2–5 集均为 90 秒，When 用户采用候选，Then Kernel 成功发布包含 5 集的新 PlotPlan。
-- [ ] 发布后第 1 集仍为 60 秒，第 2–5 集均为 90 秒，已有 Plot/Scene/Beat/Treatment 和稳定 ID 不被改写。
-- [ ] Given 任一新增候选集不等于当前 Delivery 单集目标，Then Kernel 返回 Validation 错误且正式 PlotPlan 不变。
-- [ ] 采用现有 pending 候选不触发 Provider 调用。
-- [ ] 采用失败时页面不再显示“启动失败”；时长冲突明确提示项目单集时长不一致，其他失败说明本批未采用且正式剧情计划未改变。
-- [ ] 当前真实 Electron 项目完成第 2–5 集候选采用后，剧本工作台目录可见 5 集，其中新增集显示待规划场景。
-- [ ] 定向测试、Lint、Typecheck、全量测试和 Desktop package 通过。
+- [x] Given Delivery 单集目标为 90 秒、正式第 1 集历史时长为 60 秒、候选第 2–5 集均为 90 秒，When 用户采用候选，Then Kernel 成功发布包含 5 集的新 PlotPlan。
+- [x] 发布后第 1 集仍为 60 秒，第 2–5 集均为 90 秒，已有 Plot/Scene/Beat/Treatment 和稳定 ID 不被改写。
+- [x] Given 任一新增候选集不等于当前 Delivery 单集目标，Then Kernel 返回 Validation 错误且正式 PlotPlan 不变。
+- [x] 采用现有 pending 候选不触发 Provider 调用。
+- [x] 采用失败时页面不再显示“启动失败”；时长冲突明确提示项目单集时长不一致，其他失败说明本批未采用且正式剧情计划未改变。
+- [x] 当前真实 Electron 项目完成第 2–5 集候选采用后，剧本工作台目录可见 5 集，其中新增集显示待规划场景。
+- [x] 定向测试、Lint、Typecheck、全量测试和 Desktop package 通过。
 
 ## 7. Allowed changes
 
@@ -77,4 +78,21 @@
 
 ## 11. Completion evidence
 
-待完成后回填。
+- 实现提交：`514f023 fix(screenplay): adopt delivery-aligned episodes`。
+  - ChangeSet 以当前 Delivery 的 `targetEpisodeDurationSeconds` 校验新增分集。
+  - Kernel SQLite 集成测试证明历史第 1 集 60 秒保持不变、追加第 2–5 集 90 秒成功，并覆盖偏离 90 秒时拒绝采用。
+  - Renderer 将候选采用失败与 Provider 启动失败分开呈现。
+- 真实采用时发现并修复后置流程缺陷：Kernel 已成功发布 PlotPlan，但旧 Renderer 随后运行尚不适用于空场景新集的 Story Validation，把成功采用伪装成失败。
+  - `f4ffdd3 fix(screenplay): preserve adopted plan on refresh failure` 保证正式规划先刷新，后置检查失败不会回滚或隐藏已采用结果。
+  - `777ce19 fix(screenplay): defer handoff until scene planning` 将分集按钮改为“采用本批”，分集骨架采用后不提前运行 Story Validation/Script Handoff；场景规划采用仍保留检查与交接流程。
+- 真实 Electron 端到端验收：
+  - 在项目“DeepSeek 推理验收”中实际点击候选 `redacted-reference-2` 的采用动作；未调用 Provider。
+  - 只读 SQLite 复核候选状态为 `adopted`，当前 PlotPlan 为版本 8（`redacted-reference-1`）。
+  - 正式分集结果为 `[60, 90, 90, 90, 90]` 秒；第 1 集保留 5 个原场景，第 2–5 集均为 0 场景。
+  - Electron 强制刷新后目录仍显示 5 集，第 2–5 集均显示“待规划场景”；实际进入第 5 集可见“第 5 集还没有场景计划”和“AI 规划第一场”。
+- 最终自动化验证：
+  - Tracked-file Prettier：通过。
+  - 全仓 ESLint：通过。
+  - 8 个 workspace TypeScript typecheck：通过。
+  - Vitest 串行全量测试：115 个测试文件、461 个测试全部通过。
+  - `NARRATIVEOS_ELECTRON_ZIP_DIR=<本机 Electron 43.4.1 官方缓存> pnpm package`：macOS arm64 生产构建和打包通过。普通在线打包曾因连接 GitHub `20.205.243.166:443` 超时失败，改用仓库已支持的本机官方缓存后通过。
