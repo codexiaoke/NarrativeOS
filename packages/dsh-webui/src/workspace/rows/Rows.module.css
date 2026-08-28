@@ -21,7 +21,8 @@
 }
 
 .sessionRow.selected {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--nos-sys-color-surface-selected);
+  box-shadow: inset 2px 0 var(--nos-sys-color-action-primary);
 }
 
 .searchResultRow {
@@ -45,7 +46,8 @@
 }
 
 .searchResultRow.selected {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--nos-sys-color-surface-selected);
+  box-shadow: inset 2px 0 var(--nos-sys-color-action-primary);
 }
 
 .searchResultHeading {
@@ -294,7 +296,7 @@
   bottom: -7px;
 }
 
-/* Hover-card body (figma 169:16903): dark surface, fixed colors both themes. */
+/* Hover-card body inherits the NarrativeOS overlay palette. */
 .hoverContent {
   display: flex;
   flex-direction: column;
@@ -304,21 +306,21 @@
 .hoverTitle {
   font-size: 14px;
   line-height: 20px;
-  color: #ffffff;
+  color: var(--nos-sys-color-text-primary);
   overflow-wrap: break-word;
 }
 
 .hoverPath {
   font-size: 12px;
   line-height: 16px;
-  color: #cfd3d6;
+  color: var(--nos-sys-color-text-secondary);
   word-break: break-all;
 }
 
 .hoverTime {
   font-size: 12px;
   line-height: 16px;
-  color: #cfd3d6;
+  color: var(--nos-sys-color-text-secondary);
 }
 
 .hoverStatus {
@@ -327,7 +329,7 @@
   gap: 8px;
   font-size: 12px;
   line-height: 20px;
-  color: #adb2b8;
+  color: var(--nos-sys-color-text-muted);
 }
 
 .iconButton {
@@ -349,8 +351,8 @@
   color: var(--dsw-alias-label-primary);
 }
 
-/* Chevrons ride the caption grey (#ADB2B8); the folder glyph stays one step
-   darker (tertiary, #81858C) per the cell spec. */
+/* Chevrons ride the caption role; the folder glyph stays one semantic step
+   quieter on the tertiary role. */
 .chevron {
   color: var(--dsw-alias-label-caption);
 }

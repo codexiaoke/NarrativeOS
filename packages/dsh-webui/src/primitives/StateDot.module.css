@@ -1,8 +1,7 @@
-/* Ongoing blue has no alias token (state-business-primary is the 500 step,
- * not this 450) — component-level var pinned to the static scale instead. */
+/* Ongoing execution is AI activity, distinct from the lime action accent. */
 .dot,
 .matrix {
-  --dsh-state-ongoing: var(--dsw-static-deepseek-450);
+  --dsh-state-ongoing: var(--nos-sys-color-text-ai);
 }
 
 /* Solid states: same-color halo via a 0.10-opacity outer layer (::before)

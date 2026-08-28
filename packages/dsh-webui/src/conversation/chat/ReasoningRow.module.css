@@ -17,7 +17,7 @@
   background: linear-gradient(
     90deg,
     transparent 0%,
-    color-mix(in srgb, var(--dsw-alias-bg-base) 60%, transparent) 55%,
+    var(--nos-sys-color-surface-ai-soft) 55%,
     transparent 100%
   );
   animation: dsh-reasoning-row-sweep 2.6s ease-out infinite;
@@ -36,6 +36,7 @@
 
 .leading {
   flex-shrink: 0;
+  color: var(--nos-sys-color-text-ai);
 }
 
 .chevron {
@@ -43,6 +44,7 @@
 }
 
 .title {
+  color: var(--nos-sys-color-text-ai);
   font-weight: 400;
 }
 

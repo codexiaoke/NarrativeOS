@@ -4,7 +4,7 @@
 
 ## 1. 目标
 
-NarrativeOS 采用深色、专业创作工作台风格。黑蓝中性色承担长时间工作界面，低饱和米白承担主文字，荧光黄绿只用于关键操作、当前选中和焦点。
+NarrativeOS 采用“夜航手稿”深色专业创作工作台风格。冷黑蓝中性色构成深夜剪辑室般的空间层级，低饱和米白承担长时间阅读，温暖石墨色区分用户输入，荧光黄绿只用于关键操作、当前选中和焦点；AI 活动使用航迹蓝，创作分支使用低频紫色。
 
 Token 的唯一代码真源是 `@narrativeos/ui/tokens.css`。设计文档、原型和业务样式不得另外维护一套生产 Token。
 
@@ -67,7 +67,12 @@ transition: background var(--nos-duration-fast) var(--nos-ease-standard);
 | 次文字 | `text-secondary` | 正文和辅助信息 |
 | 弱化信息 | `text-muted` | 时间、元数据和次级标签 |
 | 主操作/选中/焦点 | `action-primary` / `text-accent` / `border-focus` | 荧光黄绿，禁止大面积填充 |
+| 用户消息 | `surface-user-message` | 温暖石墨色，只用于用户输入和直接引用 |
+| AI 思考与工具活动 | `text-ai` / `surface-ai-soft` / `border-ai` | 航迹蓝，与主操作黄绿保持职责分离 |
+| 候选与创作分支 | `creative-branch-*` / `text-creative` | 紫色，只用于平行候选、剧情分支等创作语义 |
 | 成功、警告、错误、信息 | `status-*` | 必须同时有文字或图标语义 |
+
+界面中黄绿高饱和面积应保持克制，原则上只出现在交互焦点、当前选择、主操作和小型品牌标记中。背景层级不得通过随意增加纯黑色实现；应按 `background-canvas`、`background-shell`、`surface-base`、`surface-raised`、`surface-overlay` 顺序表达空间。
 
 禁止页面直接复制 `#d7ff64`、`#0b0e14` 等色值。仅允许在以下场景使用局部原始值：影像/视频内容、用户创作素材、平台或品牌官方色、需要表达真实颜色的业务数据。
 
@@ -102,6 +107,7 @@ import './styles.css';
 ```
 
 - `packages/ui/src/tokens.css` 是代码真源；
+- `packages/ui/src/dsh.css` 是 DSH 兼容变量到 NarrativeOS System Tokens 的映射层，不得在其中维护另一套原始颜色值；
 - `packages/ui` 负责评审全局 Token 的新增、删除和语义变更；
 - 业务专用布局值保留在对应 Feature，不上升为全局 Token；
 - 删除或重命名已公开 Token 视为破坏性变更，需要迁移说明。

@@ -1,8 +1,8 @@
 :root {
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-base);
+  color: var(--nos-sys-color-text-primary);
+  background: var(--nos-sys-color-background-canvas);
   color-scheme: dark;
-  font-family: var(--dsw-font-family);
+  font-family: var(--nos-font-family-sans);
 }
 
 * {
@@ -20,9 +20,9 @@ body,
 }
 
 body {
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-base);
-  font-family: var(--dsw-font-family);
+  color: var(--nos-sys-color-text-primary);
+  background: var(--nos-sys-color-background-canvas);
+  font-family: var(--nos-font-family-sans);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -37,7 +37,7 @@ textarea {
   position: relative;
   width: 100%;
   height: 100%;
-  background: var(--dsw-alias-bg-base);
+  background: var(--nos-sys-color-background-canvas);
 }
 
 /* Keep the frameless macOS title-bar gesture surface separate from every
@@ -60,9 +60,13 @@ textarea {
   height: 38px;
   place-items: center;
   border-radius: 13px;
-  color: var(--dsw-static-neutral-bluish-1000);
-  background: linear-gradient(145deg, #d9ff68, #9edb37);
-  box-shadow: 0 8px 28px rgba(164, 226, 60, 0.18);
+  color: var(--nos-sys-color-action-primary-text);
+  background: linear-gradient(
+    145deg,
+    var(--nos-sys-color-action-primary-hover),
+    var(--nos-sys-color-action-primary-pressed)
+  );
+  box-shadow: var(--nos-shadow-accent);
   font-size: 18px;
   font-weight: 700;
   line-height: 1;

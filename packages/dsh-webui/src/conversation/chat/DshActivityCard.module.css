@@ -9,6 +9,10 @@
   overflow: hidden;
 }
 
+.leading {
+  color: var(--nos-sys-color-text-ai);
+}
+
 .root[data-state='running'] .row::after {
   position: absolute;
   inset-block: 0;
@@ -17,7 +21,7 @@
   background: linear-gradient(
     90deg,
     transparent,
-    color-mix(in srgb, var(--dsw-alias-bg-base) 64%, transparent),
+    var(--nos-sys-color-surface-ai-soft),
     transparent
   );
   content: '';
@@ -26,6 +30,7 @@
 }
 
 .title {
+  color: var(--nos-sys-color-text-ai);
   font-weight: 400;
 }
 

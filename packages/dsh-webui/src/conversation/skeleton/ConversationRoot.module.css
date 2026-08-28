@@ -8,7 +8,13 @@
   flex-direction: column;
   height: 100%;
   min-width: 0;
-  background: var(--dsw-alias-bg-base);
+  background:
+    radial-gradient(
+      ellipse 76% 44% at 50% -18%,
+      var(--nos-sys-color-decoration-canvas-glow),
+      transparent 72%
+    ),
+    var(--nos-sys-color-surface-base);
 
   /* Shared width axis for the whole column: one content width W
      (--dsh-chat-content-width) for the transcript, the dock cards
@@ -166,9 +172,8 @@
   background: transparent;
 }
 
-/* Selected tab is blue, not ink: brand-primary resolves to neutral black in
-   this token sheet, so the selected state rides the business blue — the
-   nearest semantic token that stays blue in both themes. */
+/* The selected tab follows the navigation/action accent so the current
+   destination reads consistently with the sidebar selection marker. */
 .tabActive {
   color: var(--dsw-alias-state-business-primary);
 }

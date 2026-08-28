@@ -64,11 +64,23 @@
      (see ui-theme styles/scrollbar.css for the rebinding contract). */
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+  transition:
+    border-color var(--nos-duration-fast) var(--nos-ease-standard),
+    box-shadow var(--nos-duration-fast) var(--nos-ease-standard);
+}
+
+.card:focus-within {
+  border-color: color-mix(
+    in srgb,
+    var(--nos-sys-color-border-focus) 34%,
+    var(--nos-sys-color-border-default)
+  );
+  box-shadow: var(--dsw-shadow-lv2), var(--nos-shadow-accent);
 }
 
 /* No-workspace trigger state: dashed l4 stroke marks the card as a pick-a-
    workspace affordance rather than a live composer; hover answers in the
-   business blue to invite the click. Native `dashed` has a fixed browser
+   action accent to invite the click. Native `dashed` has a fixed browser
    pattern, so the stroke is an ::after overlay: theme-token background masked
    by an SVG dash ring (stroke-width 2 centered on the box edge = 1px visible
    inside), which keeps the 22px radius and both themes. */
@@ -209,7 +221,7 @@
   background: transparent;
   color: transparent;
   -webkit-text-fill-color: transparent;
-  /* Business blue, not brand-primary: that token resolves to ink in this sheet. */
+  /* The caret follows the action/focus accent. */
   caret-color: var(--dsw-alias-state-business-primary);
 }
 
@@ -245,7 +257,7 @@
      (768 against 776) — worth 2 to 5 wrapped lines on a long draft. */
 }
 
-/* figma 34:10434: #ADB2B8 light / #81858C dark — the caption pair exactly. */
+/* Draft text follows the secondary/muted caption pair from the active theme. */
 .input::placeholder {
   color: var(--dsw-alias-label-caption);
   -webkit-text-fill-color: var(--dsw-alias-label-caption);
@@ -367,7 +379,7 @@
 }
 
 .modelTrigger:focus-visible {
-  box-shadow: 0 0 0 2px var(--dsw-alias-border-l3);
+  box-shadow: var(--nos-shadow-focus);
 }
 
 .modelTrigger:disabled {
@@ -538,9 +550,8 @@
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
-/* Primary send (figma IconButton 34:10465): 34px circle, #3964FE light /
-   #679EFE dark — the info-fill pair (500→400), NOT button-primary (ink);
-   white glyph; empty text = 0.4 opacity. */
+/* Primary send keeps the 34px source geometry while adopting the NarrativeOS
+   action role: lime fill, dark-ink glyph, and reduced opacity when empty. */
 .primary {
   display: grid;
   place-items: center;
@@ -550,9 +561,8 @@
   border: none;
   border-radius: 999px;
   background: var(--dsw-alias-button-info-fill);
-  /* Static white, not the foreground token: the arrow stays white on the blue
-     fill in both themes (design 34:10465). */
-  color: #fff;
+  /* Semantic inverse ink keeps the arrow legible on the lime action fill. */
+  color: var(--nos-sys-color-action-primary-text);
   cursor: pointer;
   transition: background-color 100ms ease;
   /* Opts out of the row's 2px downward shift (.row top pad): the send circle

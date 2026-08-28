@@ -4,7 +4,7 @@
   grid-template-rows: 100%;
   height: 100%;
   overflow: hidden;
-  background: var(--dsw-alias-bg-base);
+  background: var(--nos-sys-color-background-canvas);
   /* Collapse/expand animates the tracks on the deepsuite sider curve
      (--ds-ease-in-out / --ds-transition-duration-slow, ui-theme base.css). */
   transition: grid-template-columns var(--ds-transition-duration-slow) var(--ds-ease-in-out);
@@ -34,12 +34,14 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  background: var(--nos-sys-color-surface-base);
 }
 
 .detailsCol {
   min-width: 0;
   overflow: hidden;
   border-left: 1px solid var(--dsw-alias-border-l2);
+  background: var(--nos-sys-color-surface-base);
 }
 
 /* The details subtree stays mounted at zero width, so its border must not paint

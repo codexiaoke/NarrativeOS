@@ -64,8 +64,8 @@
 /* Selection still sets data-selected for details linkage; no outline —
    tool rows match Think chrome (no selected ring). */
 
-/* Turn activity keeps the former loader's one-line footprint. A pale
-   brand-blue band sweeps from left to right; reduced-motion keeps it static. */
+/* Turn activity keeps the former loader's one-line footprint. The AI-blue
+   band distinguishes model work from lime user actions. */
 .turnStatus {
   align-self: flex-start;
   flex: none;
@@ -76,11 +76,11 @@
   white-space: nowrap;
   background: linear-gradient(
     90deg,
-    var(--dsw-static-deepseek-500) 0%,
-    var(--dsw-static-deepseek-500) 40%,
-    var(--dsw-static-deepseek-200) 50%,
-    var(--dsw-static-deepseek-500) 60%,
-    var(--dsw-static-deepseek-500) 100%
+    var(--nos-sys-color-text-ai) 0%,
+    var(--nos-sys-color-text-ai) 40%,
+    color-mix(in srgb, var(--nos-sys-color-text-ai) 36%, white) 50%,
+    var(--nos-sys-color-text-ai) 60%,
+    var(--nos-sys-color-text-ai) 100%
   );
   background-position: 100% 0;
   background-size: 250% 100%;

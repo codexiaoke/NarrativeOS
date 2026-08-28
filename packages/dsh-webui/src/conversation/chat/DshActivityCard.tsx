@@ -29,6 +29,7 @@ export function DshActivityCard({ details = [], status, summary, title }: DshAct
         expandOnRowClick
         icon={status === 'error' ? <StateDot state="error" /> : <IconApiOutline14 size={14} />}
         keepContentWhenOpen
+        leadingClassName={css.leading}
         onToggle={() => {
           setOpen((value) => !value);
         }}

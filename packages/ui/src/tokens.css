@@ -10,27 +10,30 @@
 
   /* Reference color palette */
   --nos-ref-color-neutral-0: #ffffff;
-  --nos-ref-color-neutral-50: #f2f0ea;
-  --nos-ref-color-neutral-100: #e2e1dc;
-  --nos-ref-color-neutral-300: #a5adbd;
-  --nos-ref-color-neutral-400: #8b93a6;
-  --nos-ref-color-neutral-500: #6f788b;
-  --nos-ref-color-neutral-600: #4a5362;
-  --nos-ref-color-neutral-700: #303b4c;
-  --nos-ref-color-neutral-800: #222a37;
-  --nos-ref-color-neutral-825: #202938;
-  --nos-ref-color-neutral-850: #1b2330;
-  --nos-ref-color-neutral-875: #151b26;
-  --nos-ref-color-neutral-900: #10151e;
-  --nos-ref-color-neutral-925: #0b0e14;
+  --nos-ref-color-neutral-50: #f2efe7;
+  --nos-ref-color-neutral-100: #e3e0d8;
+  --nos-ref-color-neutral-300: #aeb6c4;
+  --nos-ref-color-neutral-400: #929daf;
+  --nos-ref-color-neutral-500: #778396;
+  --nos-ref-color-neutral-600: #556277;
+  --nos-ref-color-neutral-700: #3b4a5e;
+  --nos-ref-color-neutral-800: #2b394c;
+  --nos-ref-color-neutral-825: #263449;
+  --nos-ref-color-neutral-850: #202c3d;
+  --nos-ref-color-neutral-875: #182231;
+  --nos-ref-color-neutral-900: #111925;
+  --nos-ref-color-neutral-925: #0d121b;
   --nos-ref-color-neutral-950: #080b10;
+  --nos-ref-color-warm-850: #25281f;
+  --nos-ref-color-warm-900: #1b201b;
   --nos-ref-color-lime-300: #e4ff91;
   --nos-ref-color-lime-400: #d7ff64;
   --nos-ref-color-lime-500: #c5ed4e;
   --nos-ref-color-green-400: #61d28d;
   --nos-ref-color-amber-400: #f2b760;
   --nos-ref-color-red-400: #f06a73;
-  --nos-ref-color-blue-400: #66a7ff;
+  --nos-ref-color-blue-400: #86a8ff;
+  --nos-ref-color-violet-400: #c8a7ff;
 
   /* Semantic color roles */
   --nos-sys-color-background-canvas: var(--nos-ref-color-neutral-950);
@@ -39,21 +42,27 @@
   --nos-sys-color-surface-raised: var(--nos-ref-color-neutral-875);
   --nos-sys-color-surface-overlay: var(--nos-ref-color-neutral-850);
   --nos-sys-color-surface-hover: var(--nos-ref-color-neutral-825);
+  --nos-sys-color-surface-user-message: var(--nos-ref-color-warm-900);
+  --nos-sys-color-surface-user-message-hover: var(--nos-ref-color-warm-850);
+  --nos-sys-color-surface-ai-soft: rgb(134 168 255 / 8%);
   --nos-sys-color-surface-selected: rgb(215 255 100 / 10%);
   --nos-sys-color-surface-scrim: rgb(3 5 8 / 72%);
-  --nos-sys-color-decoration-canvas-glow: rgb(71 90 125 / 20%);
+  --nos-sys-color-decoration-canvas-glow: rgb(74 104 158 / 24%);
   --nos-sys-color-text-primary: var(--nos-ref-color-neutral-50);
   --nos-sys-color-text-secondary: var(--nos-ref-color-neutral-300);
   --nos-sys-color-text-muted: var(--nos-ref-color-neutral-500);
   --nos-sys-color-text-disabled: var(--nos-ref-color-neutral-600);
   --nos-sys-color-text-inverse: var(--nos-ref-color-neutral-925);
   --nos-sys-color-text-accent: var(--nos-ref-color-lime-400);
+  --nos-sys-color-text-ai: var(--nos-ref-color-blue-400);
+  --nos-sys-color-text-creative: var(--nos-ref-color-violet-400);
   --nos-sys-color-icon-primary: var(--nos-ref-color-neutral-300);
   --nos-sys-color-icon-muted: var(--nos-ref-color-neutral-500);
-  --nos-sys-color-border-subtle: var(--nos-ref-color-neutral-800);
-  --nos-sys-color-border-default: var(--nos-ref-color-neutral-700);
-  --nos-sys-color-border-strong: var(--nos-ref-color-neutral-600);
+  --nos-sys-color-border-subtle: rgb(174 182 196 / 8%);
+  --nos-sys-color-border-default: rgb(174 182 196 / 14%);
+  --nos-sys-color-border-strong: rgb(174 182 196 / 22%);
   --nos-sys-color-border-focus: var(--nos-ref-color-lime-400);
+  --nos-sys-color-border-ai: rgb(134 168 255 / 32%);
   --nos-sys-color-action-primary: var(--nos-ref-color-lime-400);
   --nos-sys-color-action-primary-hover: var(--nos-ref-color-lime-300);
   --nos-sys-color-action-primary-pressed: var(--nos-ref-color-lime-500);
@@ -71,8 +80,11 @@
   --nos-sys-color-status-danger-soft: rgb(240 106 115 / 10%);
   --nos-sys-color-status-danger-border: rgb(240 106 115 / 34%);
   --nos-sys-color-status-info: var(--nos-ref-color-blue-400);
-  --nos-sys-color-status-info-soft: rgb(102 167 255 / 10%);
-  --nos-sys-color-status-info-border: rgb(102 167 255 / 34%);
+  --nos-sys-color-status-info-soft: rgb(134 168 255 / 10%);
+  --nos-sys-color-status-info-border: rgb(134 168 255 / 34%);
+  --nos-sys-color-creative-branch: var(--nos-ref-color-violet-400);
+  --nos-sys-color-creative-branch-soft: rgb(200 167 255 / 10%);
+  --nos-sys-color-creative-branch-border: rgb(200 167 255 / 32%);
 
   /* Typography */
   --nos-font-family-sans:
@@ -156,6 +168,7 @@
   --nos-shadow-lg: 0 20px 60px rgb(0 0 0 / 32%);
   --nos-shadow-overlay: 0 24px 80px rgb(0 0 0 / 48%);
   --nos-shadow-accent: 0 0 18px rgb(215 255 100 / 12%);
+  --nos-shadow-ai: 0 0 20px rgb(134 168 255 / 12%);
   --nos-shadow-status-neutral: 0 0 0 8px rgb(121 129 149 / 12%);
   --nos-shadow-status-success: 0 0 0 8px rgb(97 210 141 / 12%);
   --nos-shadow-status-warning: 0 0 0 8px rgb(242 183 96 / 12%);
