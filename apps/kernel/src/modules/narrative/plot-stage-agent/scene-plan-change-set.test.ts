@@ -137,7 +137,7 @@ describe('applyEpisodeExpansionChangeSet', () => {
     const current = version();
     const proposal = episodeExpansionProposal(8);
 
-    const merged = applyEpisodeExpansionChangeSet(current, proposal);
+    const merged = applyEpisodeExpansionChangeSet(current, proposal, 90);
 
     expect(merged.episodeContracts).toHaveLength(5);
     expect(merged.episodeContracts.slice(1).map((episode) => episode.episodeNumber)).toEqual([
@@ -164,14 +164,57 @@ describe('applyEpisodeExpansionChangeSet', () => {
       { ...first, sceneContractIds: [id(10)] },
     ]) {
       expect(() =>
-        applyEpisodeExpansionChangeSet(current, {
-          ...base,
-          changeSet: { ...base.changeSet, episodeContractUpserts: [invalidEpisode] },
-        }),
+        applyEpisodeExpansionChangeSet(
+          current,
+          {
+            ...base,
+            changeSet: { ...base.changeSet, episodeContractUpserts: [invalidEpisode] },
+          },
+          90,
+        ),
       ).toThrowError(
         expect.objectContaining<Partial<NarrativeError>>({ code: 'VALIDATION_ERROR' }),
       );
     }
+  });
+
+  it('validates additions against Delivery duration without rewriting historical Episodes', () => {
+    const current = version();
+    const historical = {
+      ...current,
+      episodeContracts: current.episodeContracts.map((episode) => ({
+        ...episode,
+        targetDurationSeconds: 60,
+      })),
+    };
+    const proposal = episodeExpansionProposal(2);
+
+    const merged = applyEpisodeExpansionChangeSet(historical, proposal, 90);
+
+    expect(merged.episodeContracts.map((episode) => episode.targetDurationSeconds)).toEqual([
+      60, 90,
+    ]);
+  });
+
+  it('rejects additions that do not match the Delivery episode duration', () => {
+    const current = version();
+    const base = episodeExpansionProposal(2);
+    const first = base.changeSet.episodeContractUpserts[0];
+    if (first === undefined) throw new Error('Fixture Episode is missing.');
+
+    expect(() =>
+      applyEpisodeExpansionChangeSet(
+        current,
+        {
+          ...base,
+          changeSet: {
+            ...base.changeSet,
+            episodeContractUpserts: [{ ...first, targetDurationSeconds: 60 }],
+          },
+        },
+        90,
+      ),
+    ).toThrowError('Episode expansion must match the project delivery episode duration.');
   });
 });
 

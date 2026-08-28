@@ -31,6 +31,7 @@ import type {
 import {
   resolveGlobalTextModel,
   storyAgentRunFailureMessage,
+  storyCandidateAdoptionFailureMessage,
   useGlobalTextModel,
 } from './global-text-model';
 import {
@@ -372,7 +373,7 @@ export function ScreenplayWorkspace({ cloudAllowed = false, projectId }: Screenp
       setEpisodePlanWorkspace(result.workspace);
       await refreshAfterPlotAdoption(result.plotPlan);
     } catch (error) {
-      setPlanningError(storyAgentRunFailureMessage(error, configuration?.settings));
+      setPlanningError(storyCandidateAdoptionFailureMessage(error));
     } finally {
       setPlanningBusy(false);
     }

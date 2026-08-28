@@ -763,16 +763,140 @@ describe('plot and scene planning stage agents', () => {
     expect(formalScript).toMatchObject({ ok: true, result: { state: 'ready' } });
     await service.close();
   }, 15_000);
+
+  it('adopts Delivery-matching Episodes while preserving historical Episode durations', async () => {
+    const runtime = new DeferredRuntime();
+    const { projectId, service, workspaceRoot } = await createService(runtime);
+    const context = await enterPlotStructure(service, projectId, workspaceRoot);
+    const initialPlan = plan(context);
+    const historicalPlan: PlotPlanDraft = {
+      ...initialPlan,
+      episodeContracts: initialPlan.episodeContracts.map((episode) => ({
+        ...episode,
+        targetDurationSeconds: 60,
+      })),
+    };
+
+    await start(service, projectId, 'plot_structure');
+    await vi.waitFor(() => expect(runtime.ready).toBe(true));
+    runtime.complete({
+      plan: historicalPlan,
+      rationale: '建立含历史时长的正式剧情计划。',
+      stageId: 'plot_structure',
+      summary: '历史剧情计划',
+    });
+    const initialCandidateId = await waitCandidate(service, projectId, 'plot_structure');
+    const initialAdoption = await service.handle(
+      createNarrativeAdoptStoryPlotStageAgentCandidateRequest(randomUUID(), {
+        candidateId: initialCandidateId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        stageId: 'plot_structure',
+      }),
+    );
+    if (
+      initialAdoption?.ok !== true ||
+      initialAdoption.operation !== 'narrative.adoptStoryPlotStageAgentCandidate'
+    ) {
+      throw new Error(`Initial adoption failed: ${JSON.stringify(initialAdoption)}`);
+    }
+
+    const started = await service.handle(
+      createNarrativeStartStoryPlotStageAgentRunRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        instruction: '把作品扩展到 5 集，只规划下一批连续分集。',
+        intent: { kind: 'expand_episodes', targetEpisodeCount: 5 },
+        projectId,
+        provider: {
+          baseUrl: 'http://127.0.0.1:11434/v1',
+          modelId: 'local',
+          providerId: 'loopback_openai',
+        },
+        stageId: 'plot_structure',
+      }),
+    );
+    if (started?.ok !== true) throw new Error(`Expansion failed: ${JSON.stringify(started)}`);
+    await vi.waitFor(() => expect(runtime.ready).toBe(true));
+    expect(runtime.latestUserPrompt).toContain('"targetEpisodeDurationSeconds":90');
+    runtime.complete({
+      changeSet: {
+        episodeContractUpserts: [3, 4, 5].map((episodeNumber) => ({
+          endingHook: `第 ${episodeNumber} 集结尾推动下一步调查。`,
+          episodeContractId: randomUUID(),
+          episodeNumber,
+          logline: `林舟在第 ${episodeNumber} 集继续调查灯塔旧案。`,
+          openingHook: `第 ${episodeNumber} 集以新证据开场。`,
+          sceneContractIds: [],
+          seasonNumber: 1,
+          targetDurationSeconds: 90,
+          title: `灯塔旧案 ${episodeNumber}`,
+        })),
+        targetEpisodeCount: 5,
+      },
+      coverage: {
+        fromEpisodeNumber: 3,
+        nextEpisodeNumber: null,
+        status: 'complete',
+        throughEpisodeNumber: 5,
+      },
+      openQuestions: [],
+      proposalKind: 'episode_expansion',
+      rationale: '按项目交付时长追加连续分集。',
+      stageId: 'plot_structure',
+      summary: '追加第 3 至 5 集',
+    });
+    const expansionCandidateId = await waitCandidate(service, projectId, 'plot_structure');
+    const executionCountBeforeAdoption = runtime.executeCount;
+
+    const adopted = await service.handle(
+      createNarrativeAdoptStoryPlotStageAgentCandidateRequest(randomUUID(), {
+        candidateId: expansionCandidateId,
+        idempotencyKey: randomUUID(),
+        projectId,
+        stageId: 'plot_structure',
+      }),
+    );
+    if (
+      adopted?.ok !== true ||
+      adopted.operation !== 'narrative.adoptStoryPlotStageAgentCandidate'
+    ) {
+      throw new Error(`Episode adoption failed: ${JSON.stringify(adopted)}`);
+    }
+    expect(runtime.executeCount).toBe(executionCountBeforeAdoption);
+    expect(
+      adopted.result.plotPlan.episodeContracts.map((episode) => episode.targetDurationSeconds),
+    ).toEqual([60, 60, 90, 90, 90]);
+    expect(
+      adopted.result.plotPlan.episodeContracts.slice(0, 2).map((episode) => ({
+        episodeContractId: episode.episodeContractId,
+        episodeNumber: episode.episodeNumber,
+        sceneContractIds: episode.sceneContractIds,
+        targetDurationSeconds: episode.targetDurationSeconds,
+        title: episode.title,
+      })),
+    ).toEqual(
+      initialAdoption.result.plotPlan.episodeContracts.map((episode) => ({
+        episodeContractId: episode.episodeContractId,
+        episodeNumber: episode.episodeNumber,
+        sceneContractIds: episode.sceneContractIds,
+        targetDurationSeconds: episode.targetDurationSeconds,
+        title: episode.title,
+      })),
+    );
+    await service.close();
+  }, 15_000);
 });
 
 class DeferredRuntime implements AgentRuntimePort {
   #requestId = '';
   #resolve: ((response: AgentRuntimeExecuteResponse) => void) | undefined;
+  public executeCount = 0;
   public latestUserPrompt = '';
   public cancel(): Promise<boolean> {
     return Promise.resolve(false);
   }
   public execute(request: AgentRuntimeExecuteRequest): Promise<AgentRuntimeExecuteResponse> {
+    this.executeCount += 1;
     this.#requestId = request.requestId;
     this.latestUserPrompt = request.payload.userPrompt;
     return new Promise((resolve) => {

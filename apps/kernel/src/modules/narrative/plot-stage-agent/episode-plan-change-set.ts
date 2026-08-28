@@ -15,6 +15,7 @@ type EpisodeExpansionProposal = Extract<
 export function applyEpisodeExpansionChangeSet(
   current: PlotPlanVersion,
   proposal: EpisodeExpansionProposal,
+  targetEpisodeDurationSeconds: number,
 ): PlotPlanDraft {
   const draft = plotPlanDraftFromVersion(current);
   const existingEpisodes = [...draft.episodeContracts].sort(compareEpisodes);
@@ -52,8 +53,8 @@ export function applyEpisodeExpansionChangeSet(
         'Episode expansion cannot attach Scene Contracts before scene planning.',
       );
     }
-    if (episode.targetDurationSeconds !== lastEpisode.targetDurationSeconds) {
-      throw validationError('Episode expansion must preserve the locked episode duration.');
+    if (episode.targetDurationSeconds !== targetEpisodeDurationSeconds) {
+      throw validationError('Episode expansion must match the project delivery episode duration.');
     }
   });
 

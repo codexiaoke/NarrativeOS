@@ -248,7 +248,10 @@ export class StoryPlotStageAgentService {
     const replay = await this.#repo(input.projectId, (repository) =>
       repository.replayAdoption(input.candidateId, input.idempotencyKey),
     );
-    const overview = await this.options.narrative.getOverview(input.projectId);
+    const [overview, project] = await Promise.all([
+      this.options.narrative.getOverview(input.projectId),
+      this.options.projectPolicy.openProject(input.projectId),
+    ]);
     if (overview === null)
       throw new NarrativeError('DEPENDENCY_ERROR', 'Narrative is not initialized.');
     const current = await this.options.plots.get({
@@ -277,6 +280,7 @@ export class StoryPlotStageAgentService {
             ? applyEpisodeExpansionChangeSet(
                 requireCurrentPlotPlan(current.currentVersion),
                 candidate.content,
+                requireSeriesEpisodeDuration(project.deliveryClassification),
               )
             : candidate.content.plan;
     } catch (error) {
@@ -508,6 +512,16 @@ function requireCurrentPlotPlan(
     throw new NarrativeError('DEPENDENCY_ERROR', 'Scene planning requires a current Plot Plan.');
   }
   return current;
+}
+
+function requireSeriesEpisodeDuration(classification: DeliveryClassificationSelection): number {
+  if (classification.structure.kind !== 'series') {
+    throw new NarrativeError(
+      'VALIDATION_ERROR',
+      'Episode expansion requires a series Delivery Classification.',
+    );
+  }
+  return classification.structure.targetEpisodeDurationSeconds;
 }
 
 function assertIntentMatchesStage(

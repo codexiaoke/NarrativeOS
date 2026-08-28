@@ -104,3 +104,14 @@ export function storyAgentRunFailureMessage(
   }
   return globalTextModelFailureMessage(settings);
 }
+
+export function storyCandidateAdoptionFailureMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : '';
+  if (message.includes('Episode expansion must match the project delivery episode duration.')) {
+    return '候选分集的单集时长与项目设置不一致，正式剧情计划没有改变。请重新规划本批分集。';
+  }
+  if (message.startsWith('CONFLICT:')) {
+    return '故事状态已经变化，本批分集未采用。请刷新当前内容后再试。';
+  }
+  return '无法采用这批分集，正式剧情计划没有改变。请稍后重试。';
+}

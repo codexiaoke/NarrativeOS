@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import type { AiProviderCatalog } from '@narrativeos/contracts';
 
-import { resolveGlobalTextModel, storyAgentRunFailureMessage } from './global-text-model';
+import {
+  resolveGlobalTextModel,
+  storyAgentRunFailureMessage,
+  storyCandidateAdoptionFailureMessage,
+} from './global-text-model';
 
 describe('global text model resolution', () => {
   it('returns the configured local execution snapshot', () => {
@@ -57,6 +61,16 @@ describe('global text model resolution', () => {
         },
       ),
     ).toBe('这个内容还未进入创作阶段。请先完成页面顶部提示的当前创作内容，再继续生成。');
+  });
+
+  it('does not misreport an Episode adoption validation error as an Agent startup failure', () => {
+    expect(
+      storyCandidateAdoptionFailureMessage(
+        new Error(
+          'VALIDATION_ERROR: Episode expansion must match the project delivery episode duration.',
+        ),
+      ),
+    ).toBe('候选分集的单集时长与项目设置不一致，正式剧情计划没有改变。请重新规划本批分集。');
   });
 });
 

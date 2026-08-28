@@ -573,13 +573,19 @@ describe('ScreenplayWorkspace', () => {
               stageId,
             },
     );
-    bridge.adoptStoryPlotStageAgentCandidate.mockResolvedValue({
-      plotPlan: {
-        plotPlanVersionId: id(83),
-        storyBaseline: { storyBaselineId: script.storyBaseline.storyBaselineId },
-      },
-      workspace: { ...expansionWorkspace, latestCandidate: null },
-    });
+    bridge.adoptStoryPlotStageAgentCandidate
+      .mockRejectedValueOnce(
+        new Error(
+          'VALIDATION_ERROR: Episode expansion must match the project delivery episode duration.',
+        ),
+      )
+      .mockResolvedValue({
+        plotPlan: {
+          plotPlanVersionId: id(83),
+          storyBaseline: { storyBaselineId: script.storyBaseline.storyBaselineId },
+        },
+        workspace: { ...expansionWorkspace, latestCandidate: null },
+      });
     bridge.runStoryValidation.mockResolvedValue({
       status: 'passing',
       validationReportVersionId: id(84),
@@ -594,8 +600,16 @@ describe('ScreenplayWorkspace', () => {
     expect(screen.getByRole('heading', { name: '第 5 集计划' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '采用本批并更新交接' }));
 
-    await waitFor(() => expect(bridge.adoptStoryPlotStageAgentCandidate).toHaveBeenCalledOnce());
-    expect(bridge.adoptStoryPlotStageAgentCandidate).toHaveBeenCalledWith({
+    expect(
+      await screen.findByText(
+        '候选分集的单集时长与项目设置不一致，正式剧情计划没有改变。请重新规划本批分集。',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/启动失败/u)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '采用本批并更新交接' }));
+
+    await waitFor(() => expect(bridge.adoptStoryPlotStageAgentCandidate).toHaveBeenCalledTimes(2));
+    expect(bridge.adoptStoryPlotStageAgentCandidate).toHaveBeenNthCalledWith(2, {
       candidateId,
       idempotencyKey: expect.any(String),
       projectId,
