@@ -26,13 +26,13 @@
 }
 
 @media (hover: hover) {
-  :global([data-time-hover-root]) :is(.timeStart, .timeEnd) {
+  :global([data-time-hover-root]) :is(.timeStart, .timeEnd, .action) {
     opacity: 0;
     transition: opacity 80ms ease;
   }
 
-  :global([data-time-hover-root]):hover :is(.timeStart, .timeEnd),
-  :global([data-time-hover-root]):focus-within :is(.timeStart, .timeEnd) {
+  :global([data-time-hover-root]):hover :is(.timeStart, .timeEnd, .action),
+  :global([data-time-hover-root]):focus-within :is(.timeStart, .timeEnd, .action) {
     opacity: 1;
   }
 }
