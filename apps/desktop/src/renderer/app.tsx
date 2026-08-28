@@ -15,6 +15,7 @@ import { DshAppFrame } from '@narrativeos/dsh-webui/layout/DshAppFrame';
 import { Button, Input, Modal, StateDot } from '@narrativeos/dsh-webui/primitives';
 import { DshSettingsTrigger } from '@narrativeos/dsh-webui/settings/DshSettingsTrigger';
 import { SidebarRoot } from '@narrativeos/dsh-webui/sidebar/SidebarRoot';
+import { DshFlatSessionList } from '@narrativeos/dsh-webui/workspace/DshFlatSessionList';
 import type { AiProviderCatalog } from '@narrativeos/contracts';
 import type {
   DshRuntimeBridge,
@@ -101,6 +102,8 @@ interface AppProps {
   readonly bridge?: AppBridge;
 }
 
+const MACOS_TITLEBAR_INSET = navigator.userAgent.includes('Macintosh') ? 20 : 0;
+
 const translator = (key: string, variables?: Readonly<Record<string, number | string>>): string => {
   const labels: Readonly<Record<string, string>> = {
     copied: '已复制',
@@ -176,7 +179,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
 
   const startSession = useCallback(() => {
     const session = newSession();
-    setSessions((current) => [session, ...current]);
+    setSessions((current) => [session, ...current.filter((item) => item.messages.length > 0)]);
     setSelectedSessionId(session.id);
     setDraft('');
     setRuntimeError(null);
@@ -408,6 +411,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           <SidebarRoot
             collapsed={collapsed}
             width={width}
+            topInset={MACOS_TITLEBAR_INSET}
             startSession={startSession}
             toggleSidebar={toggleSidebar}
             t={translator}
@@ -416,11 +420,22 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
               if (key === 'sidebar.brand.name') return <span>NarrativeOS</span>;
               if (key === 'sidebar.workspaces') {
                 return (
-                  <SessionList
-                    sessions={sessions}
+                  <DshFlatSessionList
+                    expandSidebar={
+                      typeof ownerProps.expandSidebar === 'function'
+                        ? (ownerProps.expandSidebar as () => void)
+                        : () => {}
+                    }
+                    onOpenSession={selectSession}
+                    runningSessionId={runningSessionId}
                     selectedSessionId={selectedSession?.id ?? null}
+                    sessions={sessions.map((session) => ({
+                      blank: session.messages.length === 0,
+                      sessionId: session.id,
+                      title: session.title,
+                      updatedAt: session.updatedAt,
+                    }))}
                     wide={ownerProps.wide === true}
-                    onSelect={selectSession}
                   />
                 );
               }
@@ -579,41 +594,6 @@ function AssistantMessage({ message }: { readonly message: ConversationMessage }
         />
       )}
     </div>
-  );
-}
-
-function SessionList({
-  sessions,
-  selectedSessionId,
-  wide,
-  onSelect,
-}: {
-  readonly sessions: readonly CreativeSession[];
-  readonly selectedSessionId: string | null;
-  readonly wide: boolean;
-  readonly onSelect: (sessionId: string) => void;
-}) {
-  return (
-    <nav aria-label="创作会话" className={`session-list ${wide ? '' : 'session-list-rail'}`}>
-      {wide && <div className="session-list-label">最近创作</div>}
-      {sessions.map((session) => (
-        <button
-          aria-current={session.id === selectedSessionId ? 'page' : undefined}
-          aria-label={session.title}
-          className="session-row"
-          key={session.id}
-          onClick={() => {
-            onSelect(session.id);
-          }}
-          type="button"
-        >
-          <span className="session-row-mark" aria-hidden="true">
-            {session.messages.length === 0 ? '+' : session.title.slice(0, 1)}
-          </span>
-          {wide && <span className="session-row-title">{session.title}</span>}
-        </button>
-      ))}
-    </nav>
   );
 }
 

@@ -31,6 +31,7 @@
     "./settings/DshSettingsTrigger": "./src/settings/DshSettingsTrigger.tsx",
     "./sidebar/SidebarRoot": "./src/sidebar/SidebarRoot.tsx",
     "./workspace/DshSessionBrowser": "./src/workspace/DshSessionBrowser.tsx",
+    "./workspace/DshFlatSessionList": "./src/workspace/DshFlatSessionList.tsx",
     "./workspace/DshWorkspacePicker": "./src/workspace/DshWorkspacePicker.tsx"
   },
   "scripts": {

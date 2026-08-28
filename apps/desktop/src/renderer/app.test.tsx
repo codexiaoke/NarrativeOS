@@ -121,10 +121,21 @@ describe('App', () => {
     expect(screen.getByText('把片段或场景交给我')).toBeTruthy();
     expect(screen.getByRole('textbox', { name: '描述你想创作的内容' })).toBeTruthy();
     expect(screen.getByRole('navigation', { name: '创作会话' })).toBeTruthy();
+    expect(screen.getByRole('treeitem', { name: '新创作' })).toBeTruthy();
     expect(screen.queryByText('登录')).toBeNull();
     await waitFor(() => {
       expect(screen.getByText('本地 DSH · 直连 DeepSeek')).toBeTruthy();
       expect(screen.getByRole('button', { name: '选择模型和思考强度' })).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '开始新创作' }));
+    expect(screen.getAllByRole('treeitem', { name: '新创作' })).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: '收起侧栏' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('navigation', { name: '创作会话' })).toBeNull();
+      expect(screen.queryByRole('treeitem', { name: '新创作' })).toBeNull();
+      expect(screen.getByRole('button', { name: '搜索会话' })).toBeTruthy();
     });
   });
 

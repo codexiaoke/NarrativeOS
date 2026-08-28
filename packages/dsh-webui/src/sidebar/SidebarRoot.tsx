@@ -29,6 +29,7 @@ import css from './SidebarRoot.module.css';
 export interface SidebarRootProps {
   collapsed: boolean;
   width: number;
+  topInset?: number;
   buildRevision?: string;
   brandAction?(): void;
   startSession(): void;
@@ -60,6 +61,7 @@ const SCROLLBAR_LINGER_MS = 2000;
 export function SidebarRoot({
   collapsed,
   width,
+  topInset = 0,
   buildRevision,
   brandAction,
   startSession,
@@ -151,7 +153,10 @@ export function SidebarRoot({
         collapsed && wide && css.fading,
         !pointerInside && css.quietBars,
       )}
-      style={wide ? { width: collapsed ? lastWideWidth.current : width } : undefined}
+      style={{
+        paddingTop: (!wide ? 18 : 6) + topInset,
+        ...(wide ? { width: collapsed ? lastWideWidth.current : width } : {}),
+      }}
       onPointerEnter={() => {
         cancelLinger();
         setPointerInside(true);
