@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import {
   IconCheckOutline16,
   IconChevronDownOutline14,
+  IconChevronRightOutline14,
   IconCodeOutline16,
   IconFolderOpenOutline16,
   IconGoalOutline16,
@@ -523,9 +524,13 @@ export function DshModelSelect({
   onChange,
 }: DshModelSelectProps) {
   const [open, setOpen] = useState(false);
+  const [submenu, setSubmenu] = useState<'models' | 'reasoning' | null>(null);
+  const [submenuSide, setSubmenuSide] = useState<'left' | 'right'>('left');
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const primaryRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const modelRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const effortRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const id = useId();
   const selected = models.find((model) => model.id === selection.modelId);
   const efforts = selected?.reasoningEfforts ?? [];
@@ -535,6 +540,7 @@ export function DshModelSelect({
     const closeOutside = (event: globalThis.MouseEvent): void => {
       if (event.target instanceof Node && rootRef.current?.contains(event.target) === true) return;
       setOpen(false);
+      setSubmenu(null);
     };
     document.addEventListener('mousedown', closeOutside);
     return () => {
@@ -542,8 +548,22 @@ export function DshModelSelect({
     };
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    const placeSubmenu = (): void => {
+      const triggerRight = triggerRef.current?.getBoundingClientRect().right ?? window.innerWidth;
+      setSubmenuSide(window.innerWidth - triggerRight >= 246 ? 'right' : 'left');
+    };
+    placeSubmenu();
+    window.addEventListener('resize', placeSubmenu);
+    return () => {
+      window.removeEventListener('resize', placeSubmenu);
+    };
+  }, [open]);
+
   const close = (restoreFocus = false): void => {
     setOpen(false);
+    setSubmenu(null);
     if (restoreFocus)
       window.queueMicrotask(() => {
         triggerRef.current?.focus();
@@ -551,10 +571,31 @@ export function DshModelSelect({
   };
 
   const moveFocus = (offset: number): void => {
-    const items = itemRefs.current.filter((item) => item !== null);
+    const refs =
+      submenu === 'models'
+        ? modelRefs.current
+        : submenu === 'reasoning'
+          ? effortRefs.current
+          : primaryRefs.current;
+    const items = refs.filter((item) => item !== null);
     if (items.length === 0) return;
     const current = items.findIndex((item) => item === document.activeElement);
-    items[(Math.max(0, current) + offset + items.length) % items.length]?.focus();
+    const next =
+      current === -1
+        ? offset > 0
+          ? 0
+          : items.length - 1
+        : (current + offset + items.length) % items.length;
+    items[next]?.focus();
+  };
+
+  const openSubmenu = (next: 'models' | 'reasoning', focusFirst = false): void => {
+    setSubmenu(next);
+    if (focusFirst) {
+      window.queueMicrotask(() => {
+        (next === 'models' ? modelRefs.current[0] : effortRefs.current[0])?.focus();
+      });
+    }
   };
 
   return (
@@ -571,10 +612,32 @@ export function DshModelSelect({
       onKeyDown={(event) => {
         if (event.key === 'Escape' && open) {
           event.preventDefault();
-          close(true);
+          if (submenu === null) close(true);
+          else {
+            const primaryIndex = submenu === 'models' ? 0 : 1;
+            setSubmenu(null);
+            window.queueMicrotask(() => {
+              primaryRefs.current[primaryIndex]?.focus();
+            });
+          }
         } else if (open && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
           event.preventDefault();
           moveFocus(event.key === 'ArrowDown' ? 1 : -1);
+        } else if (open && event.key === 'ArrowRight' && submenu === null) {
+          const primaryIndex = primaryRefs.current.findIndex(
+            (item) => item === document.activeElement,
+          );
+          if (primaryIndex >= 0) {
+            event.preventDefault();
+            openSubmenu(primaryIndex === 0 ? 'models' : 'reasoning', true);
+          }
+        } else if (open && event.key === 'ArrowLeft' && submenu !== null) {
+          event.preventDefault();
+          const primaryIndex = submenu === 'models' ? 0 : 1;
+          setSubmenu(null);
+          window.queueMicrotask(() => {
+            primaryRefs.current[primaryIndex]?.focus();
+          });
         }
       }}
       ref={rootRef}
@@ -587,7 +650,10 @@ export function DshModelSelect({
         className={css.modelTrigger}
         disabled={disabled}
         onClick={() => {
-          setOpen((current) => !current);
+          setOpen((current) => {
+            if (current) setSubmenu(null);
+            return !current;
+          });
         }}
         ref={triggerRef}
         title={`${selected?.name ?? '选择模型'} · ${effortLabel(selection.reasoningEffort)}`}
@@ -602,67 +668,130 @@ export function DshModelSelect({
       </button>
       {open && (
         <div aria-label={ariaLabel} className={css.modelMenu} id={`${id}-menu`} role="menu">
-          <div className={css.modelGroupTitle}>模型</div>
-          <div className={css.modelOptions}>
-            {models.map((model, index) => {
-              const checked = model.id === selection.modelId;
-              return (
-                <button
-                  aria-checked={checked}
-                  className={css.modelOption}
-                  key={model.id}
-                  onClick={() => {
-                    if (!checked) {
-                      onChange({
-                        modelId: model.id,
-                        provider: model.provider,
-                        reasoningEffort: model.reasoningEfforts.includes(selection.reasoningEffort)
-                          ? selection.reasoningEffort
-                          : (model.reasoningEfforts[0] ?? 'high'),
-                      });
-                    }
-                  }}
-                  ref={(node) => {
-                    itemRefs.current[index] = node;
-                  }}
-                  role="menuitemradio"
-                  type="button"
-                >
-                  <span className={css.modelOptionCopy}>
-                    <span className={css.modelName}>{model.name}</span>
-                    <span className={css.modelDescription}>{model.description}</span>
-                  </span>
-                  <span className={css.modelCheck}>{checked && <IconCheckOutline16 />}</span>
-                </button>
-              );
-            })}
-          </div>
-          <div className={css.modelDivider} />
-          <div className={css.modelGroupTitle}>思考强度</div>
-          <div className={css.effortOptions}>
-            {efforts.map((effort, effortIndex) => {
-              const checked = effort === selection.reasoningEffort;
-              return (
-                <button
-                  aria-checked={checked}
-                  className={css.effortOption}
-                  key={effort}
-                  onClick={() => {
-                    if (!checked) onChange({ ...selection, reasoningEffort: effort });
-                    close(true);
-                  }}
-                  ref={(node) => {
-                    itemRefs.current[models.length + effortIndex] = node;
-                  }}
-                  role="menuitemradio"
-                  type="button"
-                >
-                  <span>{effortLabel(effort)}</span>
-                  <span className={css.modelCheck}>{checked && <IconCheckOutline16 />}</span>
-                </button>
-              );
-            })}
-          </div>
+          <button
+            aria-label={`模型：${selected?.name ?? '选择模型'}`}
+            aria-controls={`${id}-models`}
+            aria-expanded={submenu === 'models'}
+            aria-haspopup="menu"
+            className={css.modelMenuRow}
+            data-active={submenu === 'models' || undefined}
+            onClick={() => {
+              openSubmenu('models');
+            }}
+            onMouseEnter={() => {
+              openSubmenu('models');
+            }}
+            ref={(node) => {
+              primaryRefs.current[0] = node;
+            }}
+            role="menuitem"
+            type="button"
+          >
+            <span>模型</span>
+            <span className={css.modelMenuValue}>{selected?.name ?? '选择模型'}</span>
+            <IconChevronRightOutline14 className={css.modelMenuArrow} />
+          </button>
+          <button
+            aria-label={`推理强度：${effortLabel(selection.reasoningEffort)}`}
+            aria-controls={`${id}-reasoning`}
+            aria-expanded={submenu === 'reasoning'}
+            aria-haspopup="menu"
+            className={css.modelMenuRow}
+            data-active={submenu === 'reasoning' || undefined}
+            onClick={() => {
+              openSubmenu('reasoning');
+            }}
+            onMouseEnter={() => {
+              openSubmenu('reasoning');
+            }}
+            ref={(node) => {
+              primaryRefs.current[1] = node;
+            }}
+            role="menuitem"
+            type="button"
+          >
+            <span>推理强度</span>
+            <span className={css.modelMenuValue}>{effortLabel(selection.reasoningEffort)}</span>
+            <IconChevronRightOutline14 className={css.modelMenuArrow} />
+          </button>
+          {submenu === 'models' && (
+            <div
+              aria-label="选择模型"
+              className={css.modelSubmenu}
+              data-side={submenuSide}
+              id={`${id}-models`}
+              role="menu"
+            >
+              <div className={css.modelOptions}>
+                {models.map((model, index) => {
+                  const checked = model.id === selection.modelId;
+                  return (
+                    <button
+                      aria-checked={checked}
+                      className={css.modelOption}
+                      key={model.id}
+                      onClick={() => {
+                        if (!checked) {
+                          onChange({
+                            modelId: model.id,
+                            provider: model.provider,
+                            reasoningEffort: model.reasoningEfforts.includes(
+                              selection.reasoningEffort,
+                            )
+                              ? selection.reasoningEffort
+                              : (model.reasoningEfforts[0] ?? 'high'),
+                          });
+                        }
+                        close(true);
+                      }}
+                      ref={(node) => {
+                        modelRefs.current[index] = node;
+                      }}
+                      role="menuitemradio"
+                      type="button"
+                    >
+                      <span className={css.modelName}>{model.name}</span>
+                      <span className={css.modelCheck}>{checked && <IconCheckOutline16 />}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          {submenu === 'reasoning' && (
+            <div
+              aria-label="选择推理强度"
+              className={css.modelSubmenu}
+              data-side={submenuSide}
+              id={`${id}-reasoning`}
+              role="menu"
+            >
+              <div className={css.effortOptions}>
+                {efforts.map((effort, effortIndex) => {
+                  const checked = effort === selection.reasoningEffort;
+                  return (
+                    <button
+                      aria-checked={checked}
+                      className={css.effortOption}
+                      key={effort}
+                      onClick={() => {
+                        if (!checked) onChange({ ...selection, reasoningEffort: effort });
+                        close(true);
+                      }}
+                      ref={(node) => {
+                        effortRefs.current[effortIndex] = node;
+                      }}
+                      role="menuitemradio"
+                      type="button"
+                    >
+                      <span>{effortLabel(effort)}</span>
+                      <span className={css.modelCheck}>{checked && <IconCheckOutline16 />}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

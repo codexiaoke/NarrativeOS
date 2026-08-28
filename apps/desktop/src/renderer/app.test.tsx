@@ -291,10 +291,32 @@ describe('App', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: '选择模型和思考强度' }));
+    const modelMenuItem = screen.getByRole('menuitem', {
+      name: '模型：DeepSeek V4 Flash',
+    });
+    modelMenuItem.focus();
+    fireEvent.keyDown(modelMenuItem, { key: 'ArrowRight' });
+    expect(screen.getByRole('menu', { name: '选择模型' })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('menuitemradio', { name: /DeepSeek V4 Flash/u }), {
+      key: 'ArrowLeft',
+    });
+    expect(screen.queryByRole('menu', { name: '选择模型' })).toBeNull();
+    fireEvent.mouseEnter(modelMenuItem);
+    expect(screen.getByRole('menu', { name: '选择模型' })).toBeTruthy();
     fireEvent.click(screen.getByRole('menuitemradio', { name: /DeepSeek V4 Pro/u }));
     await waitFor(() => {
       expect(runtime.bridge.dsh.selectModel).toHaveBeenCalledWith(
         expect.objectContaining({ modelId: 'deepseek-v4-pro' }),
+      );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '选择模型和思考强度' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '推理强度：深度思考' }));
+    expect(screen.getByRole('menu', { name: '选择推理强度' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('menuitemradio', { name: '最强思考' }));
+    await waitFor(() => {
+      expect(runtime.bridge.dsh.selectModel).toHaveBeenLastCalledWith(
+        expect.objectContaining({ modelId: 'deepseek-v4-pro', reasoningEffort: 'max' }),
       );
     });
 
