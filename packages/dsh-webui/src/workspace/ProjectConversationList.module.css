@@ -1,0 +1,78 @@
+.root {
+  gap: var(--nos-space-2);
+}
+
+.projectSection,
+.conversationSection {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.projectSection {
+  max-height: min(34%, 240px);
+  flex: 0 1 240px;
+}
+
+.conversationSection {
+  flex: 1;
+  padding-top: var(--nos-space-1);
+  border-top: 1px solid var(--nos-sys-color-border-subtle);
+}
+
+.projectList {
+  padding-bottom: var(--nos-space-2);
+}
+
+.rowButton {
+  width: 100%;
+  border: none;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+}
+
+.rowButton:focus-visible {
+  outline: none;
+  box-shadow: var(--nos-shadow-focus);
+}
+
+.rowNoActions:hover .time {
+  display: inline;
+}
+
+.empty,
+.errorState {
+  padding: var(--nos-space-2) var(--nos-space-3);
+  color: var(--nos-sys-color-text-muted);
+  font: var(--nos-font-ui-caption);
+}
+
+.errorState {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: var(--nos-space-1);
+}
+
+.errorDetail {
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--nos-sys-color-status-danger);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.retry {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--nos-sys-color-text-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.retry:focus-visible {
+  outline: none;
+  box-shadow: var(--nos-shadow-focus);
+}

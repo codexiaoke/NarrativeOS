@@ -20,6 +20,7 @@
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
+.projectRow.selected,
 .sessionRow.selected {
   background: var(--nos-sys-color-surface-selected);
   box-shadow: inset 2px 0 var(--nos-sys-color-action-primary);

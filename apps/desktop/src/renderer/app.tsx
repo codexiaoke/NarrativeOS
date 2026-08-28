@@ -15,8 +15,8 @@ import { DshAppFrame } from '@narrativeos/dsh-webui/layout/DshAppFrame';
 import { Button, Input, Modal } from '@narrativeos/dsh-webui/primitives';
 import { DshSettingsTrigger } from '@narrativeos/dsh-webui/settings/DshSettingsTrigger';
 import { SidebarRoot } from '@narrativeos/dsh-webui/sidebar/SidebarRoot';
-import { DshFlatSessionList } from '@narrativeos/dsh-webui/workspace/DshFlatSessionList';
-import type { AiProviderCatalog } from '@narrativeos/contracts';
+import { ProjectConversationList } from '@narrativeos/dsh-webui/workspace/ProjectConversationList';
+import type { AiProviderCatalog, ProjectSummary } from '@narrativeos/contracts';
 import type {
   DshRuntimeBridge,
   RuntimeEvent,
@@ -34,6 +34,9 @@ interface AppBridge {
     saveDeepSeekCredential(apiKey: string): Promise<AiProviderCatalog>;
   };
   readonly dsh: DshRuntimeBridge;
+  readonly projects: {
+    list(): Promise<readonly ProjectSummary[]>;
+  };
 }
 
 interface ConversationMessage {
@@ -107,6 +110,11 @@ interface AppProps {
   readonly bridge?: AppBridge;
 }
 
+type ProjectListState =
+  | { readonly status: 'loading' }
+  | { readonly items: readonly ProjectSummary[]; readonly status: 'ready' }
+  | { readonly message: string; readonly status: 'error' };
+
 const translator = (key: string, variables?: Readonly<Record<string, number | string>>): string => {
   const labels: Readonly<Record<string, string>> = {
     copied: '已复制',
@@ -119,8 +127,8 @@ const translator = (key: string, variables?: Readonly<Record<string, number | st
     'message.stopped': '已停止',
     'message.ranFor': `用时 ${String(variables?.duration ?? '')}`,
     'message.unknownBlock': '未知内容',
-    'session.new': '新创作',
-    'session.new.label': '开始新创作',
+    'session.new': '新对话',
+    'session.new.label': '新建对话',
     'toggle.collapse': '收起侧栏',
     'toggle.open': '展开侧栏',
   };
@@ -132,6 +140,8 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const [initialSession] = useState<CreativeSession>(newSession);
   const [sessions, setSessions] = useState<readonly CreativeSession[]>(() => [initialSession]);
   const [selectedSessionId, setSelectedSessionId] = useState(initialSession.id);
+  const [projectList, setProjectList] = useState<ProjectListState>({ status: 'loading' });
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus | null>(null);
   const [modelCatalog, setModelCatalog] = useState<RuntimeModelCatalog | null>(null);
@@ -143,9 +153,42 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const [savingCredential, setSavingCredential] = useState(false);
   const [credentialError, setCredentialError] = useState<string | null>(null);
   const sessionLoadSequence = useRef(0);
+  const projectLoadSequence = useRef(0);
 
   const selectedSession =
     sessions.find((session) => session.id === selectedSessionId) ?? sessions[0];
+  const projects = projectList.status === 'ready' ? projectList.items : [];
+
+  const loadProjects = useCallback(() => {
+    const sequence = ++projectLoadSequence.current;
+    void bridge.projects
+      .list()
+      .then((items) => {
+        if (sequence !== projectLoadSequence.current) return;
+        setProjectList({ items, status: 'ready' });
+        setSelectedProjectId((current) =>
+          current !== null && items.some((project) => project.projectId === current)
+            ? current
+            : (items[0]?.projectId ?? null),
+        );
+      })
+      .catch((error: unknown) => {
+        if (sequence !== projectLoadSequence.current) return;
+        setProjectList({ message: errorMessage(error), status: 'error' });
+      });
+  }, [bridge]);
+
+  const retryProjects = useCallback(() => {
+    setProjectList({ status: 'loading' });
+    loadProjects();
+  }, [loadProjects]);
+
+  useEffect(() => {
+    loadProjects();
+    return () => {
+      projectLoadSequence.current += 1;
+    };
+  }, [loadProjects]);
 
   useEffect(() => {
     let cancelled = false;
@@ -496,21 +539,30 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
               if (key === 'sidebar.brand.name') return <span>NarrativeOS</span>;
               if (key === 'sidebar.workspaces') {
                 return (
-                  <DshFlatSessionList
-                    expandSidebar={
-                      typeof ownerProps.expandSidebar === 'function'
-                        ? (ownerProps.expandSidebar as () => void)
-                        : () => {}
-                    }
-                    onOpenSession={selectSession}
-                    runningSessionId={runningSessionId}
-                    selectedSessionId={selectedSession?.id ?? null}
-                    sessions={sessions.map((session) => ({
+                  <ProjectConversationList
+                    conversations={sessions.map((session) => ({
                       blank: session.blank,
                       sessionId: session.id,
                       title: session.title,
                       updatedAt: session.updatedAt,
                     }))}
+                    expandSidebar={
+                      typeof ownerProps.expandSidebar === 'function'
+                        ? (ownerProps.expandSidebar as () => void)
+                        : () => {}
+                    }
+                    onOpenProject={setSelectedProjectId}
+                    onOpenSession={selectSession}
+                    onRetryProjects={retryProjects}
+                    projectError={projectList.status === 'error' ? projectList.message : null}
+                    projectStatus={projectList.status}
+                    projects={projects.map((project) => ({
+                      name: project.name,
+                      projectId: project.projectId,
+                    }))}
+                    runningSessionId={runningSessionId}
+                    selectedProjectId={selectedProjectId}
+                    selectedSessionId={selectedSession?.id ?? null}
                     wide={ownerProps.wide === true}
                   />
                 );
@@ -522,7 +574,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
                 return (
                   <DshSettingsTrigger
                     wide={ownerProps.wide === true}
-                    label="模型设置"
+                    label="设置"
                     onClick={() => {
                       setSettingsOpen(true);
                     }}
@@ -688,7 +740,7 @@ function newSession(): CreativeSession {
     hydrated: true,
     id: `story-${crypto.randomUUID().replaceAll('-', '')}`,
     messages: [],
-    title: '新创作',
+    title: '新对话',
     updatedAt: Date.now(),
   };
 }

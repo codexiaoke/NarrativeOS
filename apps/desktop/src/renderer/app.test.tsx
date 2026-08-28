@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AiProviderCatalog } from '@narrativeos/contracts';
+import type { AiProviderCatalog, ProjectSummary } from '@narrativeos/contracts';
 import type {
   RuntimeEvent,
   RuntimeSendMessageInput,
@@ -54,6 +54,23 @@ const modelCatalog = {
     reasoningEffort: 'high' as const,
   },
 };
+
+const projects: readonly ProjectSummary[] = [
+  {
+    createdAt: '2026-08-28T12:00:00.000Z',
+    formatVersion: 1,
+    name: '雾灯',
+    projectId: 'b899d28e-e9e5-4cb8-b45e-458944fa12f2',
+    status: 'active',
+  },
+  {
+    createdAt: '2026-08-27T12:00:00.000Z',
+    formatVersion: 1,
+    name: '雨夜车站',
+    projectId: '7687ac19-87bd-49e8-b35f-07ce71aef655',
+    status: 'active',
+  },
+];
 
 function fakeBridge(stored?: RuntimeStoredConversation) {
   let listener: ((event: RuntimeEvent) => void) | undefined;
@@ -117,6 +134,9 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
           detail: '本地 DSH Runtime 已就绪。',
         })),
       },
+      projects: {
+        list: vi.fn(async () => projects),
+      },
     },
     emit(event: RuntimeEvent) {
       listener?.(event);
@@ -139,15 +159,15 @@ afterEach(() => {
 });
 
 describe('App', () => {
-  it('opens on one AI-native prompt with secondary session navigation', async () => {
+  it('opens on one AI-native prompt with project and conversation navigation', async () => {
     const runtime = fakeBridge();
     render(<App bridge={runtime.bridge} />);
 
     expect(screen.getByRole('main', { name: 'NarrativeOS AI 创作工作台' })).toBeTruthy();
     expect(screen.getByText('把片段或场景交给我')).toBeTruthy();
     expect(screen.getByRole('textbox', { name: '描述你想创作的内容' })).toBeTruthy();
-    expect(screen.getByRole('navigation', { name: '创作会话' })).toBeTruthy();
-    expect(screen.getByRole('treeitem', { name: '新创作' })).toBeTruthy();
+    expect(screen.getByRole('navigation', { name: '项目与对话' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '打开对话：新对话' })).toBeTruthy();
     expect(document.querySelector('[data-window-drag-region]')).toBeTruthy();
     expect(screen.queryByText('登录')).toBeNull();
     await waitFor(() => {
@@ -155,23 +175,45 @@ describe('App', () => {
     });
     expect(screen.queryByText('本地 DSH · 直连 DeepSeek')).toBeNull();
     expect(screen.queryByText('本地 DSH')).toBeNull();
+    const firstProject = await screen.findByRole('button', { name: '打开项目：雾灯' });
+    const secondProject = screen.getByRole('button', { name: '打开项目：雨夜车站' });
+    expect(firstProject.getAttribute('aria-current')).toBe('page');
+    fireEvent.click(secondProject);
+    expect(secondProject.getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByText('首页')).toBeNull();
+    expect(screen.queryByText('最近创作')).toBeNull();
+    expect(screen.queryByText('扩展分集')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: '模型设置' }));
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
     expect(screen.getByRole('dialog', { name: '连接 DeepSeek' })).toBeTruthy();
     expect(
       screen.queryByText('凭据只保存在系统安全存储中，DSH 直接连接 DeepSeek，不经过中央代理。'),
     ).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
 
-    fireEvent.click(screen.getByRole('button', { name: '开始新创作' }));
-    expect(screen.getAllByRole('treeitem', { name: '新创作' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: '新建对话' }));
+    expect(screen.getAllByRole('button', { name: '打开对话：新对话' })).toHaveLength(1);
 
     fireEvent.click(screen.getByRole('button', { name: '收起侧栏' }));
     await waitFor(() => {
-      expect(screen.queryByRole('navigation', { name: '创作会话' })).toBeNull();
-      expect(screen.queryByRole('treeitem', { name: '新创作' })).toBeNull();
-      expect(screen.getByRole('button', { name: '搜索会话' })).toBeTruthy();
+      expect(screen.queryByRole('navigation', { name: '项目与对话' })).toBeNull();
+      expect(screen.queryByRole('button', { name: '打开对话：新对话' })).toBeNull();
+      expect(screen.getByRole('button', { name: '搜索对话' })).toBeTruthy();
     });
+  });
+
+  it('allows retrying the real project list after a load failure', async () => {
+    const runtime = fakeBridge();
+    runtime.bridge.projects.list.mockRejectedValueOnce(new Error('Kernel 暂时不可用'));
+    render(<App bridge={runtime.bridge} />);
+
+    expect((await screen.findByRole('alert')).textContent).toContain('项目加载失败');
+    expect(screen.getByRole('alert').textContent).toContain('Kernel 暂时不可用');
+
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+
+    expect(await screen.findByRole('button', { name: '打开项目：雾灯' })).toBeTruthy();
+    expect(runtime.bridge.projects.list).toHaveBeenCalledTimes(2);
   });
 
   it('restores the latest durable DSH conversation on startup', async () => {
@@ -262,7 +304,7 @@ describe('App', () => {
 
     render(<App bridge={runtime.bridge} />);
 
-    expect(await screen.findByRole('treeitem', { name: '雨夜车站' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: '打开对话：雨夜车站' })).toBeTruthy();
     expect(screen.getByText('写一个雨夜车站重逢场景')).toBeTruthy();
     expect(screen.getByText('先确认人物冲突。')).toBeTruthy();
     expect(screen.getByText('子 Agent 工具')).toBeTruthy();
