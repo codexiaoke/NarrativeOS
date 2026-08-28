@@ -15,9 +15,6 @@
 - id: command-goal
   name: '@deepseek-ai/dsh-command-goal'
 
-- id: plan-mode
-  name: '@deepseek-ai/dsh-plan-mode'
-
 - id: tool-todo
   name: '@deepseek-ai/dsh-tool-todo'
   config:
@@ -33,9 +30,6 @@
 
 - id: tool-subagent-control
   name: '@deepseek-ai/dsh-tool-subagent-control'
-
-- id: tool-subagent-report
-  name: '@deepseek-ai/dsh-tool-subagent-report'
 
 - id: tool-subagent
   name: '@deepseek-ai/dsh-tool-subagent'
@@ -79,7 +73,8 @@
     skills:
       enabled: false
     toolBash: false
-    toolJobs: true
+    toolJobs:
+      completionDelivery: wakeup
     goals: {}
 
 - id: llm-deepseek

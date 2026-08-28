@@ -2,6 +2,7 @@ import { app, BrowserWindow } from 'electron';
 import { existsSync } from 'node:fs';
 import { stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import {
   createArtifactListRequest,
@@ -154,7 +155,7 @@ if (!hasSingleInstanceLock) {
   void app
     .whenReady()
     .then(async () => {
-      installSecurityPolicies(logger);
+      installSecurityPolicies(logger, resolveRendererEntryUrl());
       const credentialBroker = new FileCredentialBroker(
         app.getPath('userData'),
         createElectronSecretEncryption(),
@@ -249,11 +250,17 @@ function createWindow(): void {
 
   window.once('ready-to-show', () => window.show());
 
-  const loadPromise = MAIN_WINDOW_VITE_DEV_SERVER_URL
-    ? window.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL)
-    : window.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
+  const loadPromise = window.loadURL(resolveRendererEntryUrl());
 
   void loadPromise.catch(() => logger.error('desktop.renderer-load-failed'));
+}
+
+function resolveRendererEntryUrl(): string {
+  return MAIN_WINDOW_VITE_DEV_SERVER_URL
+    ? MAIN_WINDOW_VITE_DEV_SERVER_URL
+    : pathToFileURL(
+        path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`),
+      ).toString();
 }
 
 async function runSmokeTest(runtime: KernelRuntime): Promise<void> {

@@ -15,6 +15,7 @@ import {
   type DshLaunchSpec,
   type DshNotification,
 } from './json-rpc-client.ts';
+import { presentRuntimeError } from './presentable-error.ts';
 
 const SESSION_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/u;
 const DEFAULT_MODEL = 'deepseek-v4-flash';
@@ -110,7 +111,7 @@ export class DshRuntimeAdapter {
       const messageId = await requiredClient(slot).prompt(slot.sessionId, text);
       return { messageId, runId };
     } catch (error) {
-      const message = presentableError(error);
+      const message = presentRuntimeError(error);
       slot.active = undefined;
       this.#emit({ message, runId, sessionId: slot.sessionId, type: 'run.failed' });
       throw new Error(message, { cause: error });
@@ -189,7 +190,7 @@ export class DshRuntimeAdapter {
     if (notification.method === 'runtime.closed') {
       slot.client = undefined;
       slot.initialized = undefined;
-      const message = presentableError(notification.params.message);
+      const message = presentRuntimeError(notification.params.message);
       const active = slot.active;
       slot.active = undefined;
       this.#emit({ message, type: 'runtime.closed' });
@@ -261,7 +262,7 @@ export class DshRuntimeAdapter {
       if (reason?.kind !== 'error') return;
       active.failed = true;
       const error = asRecord(reason.error);
-      const message = presentableError(error?.message);
+      const message = presentRuntimeError(error?.message);
       this.#emit({ message, runId: active.runId, sessionId: slot.sessionId, type: 'run.failed' });
     }
   }
@@ -275,6 +276,21 @@ export class DshRuntimeAdapter {
       return {
         args: [configPath],
         command: explicit,
+        cwd: this.#options.workspaceRoot,
+        env: runtimeEnvironment(environment, this.#options, apiKey),
+      };
+    }
+    const platform = process.platform === 'darwin' ? 'macos' : process.platform;
+    const executable = join(
+      this.#options.resourceRoot,
+      'bin',
+      `${process.platform}-${process.arch}`,
+      `dsh-jsonrpc-agent-pkg-${platform}-${process.arch}`,
+    );
+    if (await exists(executable)) {
+      return {
+        args: [configPath],
+        command: executable,
         cwd: this.#options.workspaceRoot,
         env: runtimeEnvironment(environment, this.#options, apiKey),
       };
@@ -301,20 +317,7 @@ export class DshRuntimeAdapter {
         env: runtimeEnvironment(environment, this.#options, apiKey),
       };
     }
-    const platform = process.platform === 'darwin' ? 'macos' : process.platform;
-    const executable = join(
-      this.#options.resourceRoot,
-      'bin',
-      `${process.platform}-${process.arch}`,
-      `dsh-jsonrpc-agent-pkg-${platform}-${process.arch}`,
-    );
-    if (!(await exists(executable))) return undefined;
-    return {
-      args: [configPath],
-      command: executable,
-      cwd: this.#options.workspaceRoot,
-      env: runtimeEnvironment(environment, this.#options, apiKey),
-    };
+    return undefined;
   }
 
   #environment(): NodeJS.ProcessEnv {
@@ -378,19 +381,6 @@ function messageText(value: unknown): string {
       return record?.type === 'text' && typeof record.text === 'string' ? record.text : '';
     })
     .join('');
-}
-
-function presentableError(error: unknown): string {
-  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
-  if (/credential_not_configured|no api key|missing.credential/iu.test(raw)) {
-    return '请先配置 DeepSeek API Key。';
-  }
-  if (/unauthorized|forbidden|invalid.credential|\bauth\b/iu.test(raw)) {
-    return 'DeepSeek API Key 无效，请重新配置。';
-  }
-  const firstLine = raw.split('\n', 1)[0]?.trim();
-  if (firstLine === undefined || firstLine === '') return 'DSH Runtime 执行失败。';
-  return firstLine.length <= 240 ? firstLine : `${firstLine.slice(0, 237)}…`;
 }
 
 async function exists(filePath: string): Promise<boolean> {

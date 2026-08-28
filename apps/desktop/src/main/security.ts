@@ -3,8 +3,9 @@ import { app, session, shell } from 'electron';
 import type { Logger } from '@narrativeos/diagnostics';
 
 import { isAllowedExternalUrl } from './external-url-policy';
+import { isTrustedRendererNavigation } from './renderer-navigation-policy';
 
-export function installSecurityPolicies(logger: Logger): void {
+export function installSecurityPolicies(logger: Logger, rendererEntryUrl: string): void {
   session.defaultSession.setPermissionCheckHandler(() => false);
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
     logger.warn('desktop.permission-denied', { permission });
@@ -24,6 +25,10 @@ export function installSecurityPolicies(logger: Logger): void {
     });
 
     webContents.on('will-navigate', (event, url) => {
+      if (isTrustedRendererNavigation(url, rendererEntryUrl)) {
+        return;
+      }
+
       event.preventDefault();
       logger.warn('desktop.navigation-denied', { urlOrigin: safeOrigin(url) });
     });

@@ -43,6 +43,7 @@ export default tseslint.config(
     files: [
       'apps/desktop/forge.config.ts',
       'apps/desktop/scripts/**/*.mjs',
+      'scripts/**/*.mjs',
       'apps/desktop/vite.*.config.ts',
       'apps/desktop/vite.*.config.mts',
       'apps/desktop/src/main/**/*.ts',

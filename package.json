@@ -11,6 +11,8 @@
   "scripts": {
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test",
     "dev": "pnpm --filter @narrativeos/desktop start",
+    "dsh:build": "node scripts/dsh/build-runtime.mjs",
+    "dsh:ensure": "node scripts/dsh/ensure-runtime.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",

@@ -7,6 +7,12 @@ const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-smoke-')
 
 try {
   const desktopRoot = path.resolve(import.meta.dirname, '..');
+  const projectRoot = path.resolve(desktopRoot, '../..');
+  let exitCode = await run(
+    process.execPath,
+    [path.join(projectRoot, 'scripts', 'dsh', 'ensure-runtime.mjs')],
+    projectRoot,
+  );
   const forgeCli = path.join(
     desktopRoot,
     'node_modules',
@@ -15,7 +21,9 @@ try {
     'dist',
     'electron-forge.js',
   );
-  let exitCode = await run(process.execPath, [forgeCli, 'package'], desktopRoot);
+  if (exitCode === 0) {
+    exitCode = await run(process.execPath, [forgeCli, 'package'], desktopRoot);
+  }
 
   if (exitCode === 0) {
     exitCode = await run(resolvePackagedExecutable(desktopRoot), [], desktopRoot, {
