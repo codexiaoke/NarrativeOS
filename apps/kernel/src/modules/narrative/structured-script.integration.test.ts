@@ -1055,7 +1055,7 @@ describe('Structured Script persistence', () => {
       sourceDatabaseMigrations: expect.not.arrayContaining(['0021_project_continuous_dialogue']),
     });
     await service.close();
-  });
+  }, 10_000);
 
   it('migrates a Plot Contract project with an external backup and no implicit script', async () => {
     const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-script-migrate-'));

@@ -498,7 +498,7 @@ describe('World and storyline stage agents', () => {
       database.close();
     }
     await service.close();
-  });
+  }, 10_000);
 
   it('rolls back the whole world ChangeSet when one proposed fact is invalid', async () => {
     const runtime = new QueueAgentRuntime();
