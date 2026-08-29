@@ -3,12 +3,148 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 
+import type { AiProviderProfile, TextModelSettings } from '@narrativeos/contracts';
 import type { RuntimeEvent } from '@narrativeos/runtime-contracts';
 import type { AgentRuntimeExecuteRequest } from '@narrativeos/contracts/internal';
 
-import { DshRuntimeAdapter } from '../src/index.ts';
+import { compilePiAiProviders, DshRuntimeAdapter } from '../src/index.ts';
 
 const PROJECT_ID = '11111111-1111-4111-8111-111111111111';
+const TEST_SETTINGS: TextModelSettings = {
+  profiles: [
+    {
+      authentication: {
+        credentialRef: 'nos.credential.ai-provider.deepseek-official',
+        kind: 'api-key',
+      },
+      baseUrl: 'https://api.deepseek.com',
+      catalogProviderId: 'deepseek',
+      displayName: 'DeepSeek',
+      id: 'deepseek-official',
+      maxImageBytes: 20 * 1_024 * 1_024,
+      models: [
+        {
+          contextWindow: 131_072,
+          description: '快速模型',
+          id: 'deepseek-v4-flash',
+          input: ['text'],
+          maxOutputTokens: 8_192,
+          name: 'DeepSeek V4 Flash',
+          reasoningEfforts: ['off', 'low', 'high', 'max'],
+        },
+        {
+          contextWindow: 262_144,
+          description: '深度模型',
+          id: 'deepseek-v4-pro',
+          input: ['text'],
+          maxOutputTokens: 16_384,
+          name: 'DeepSeek V4 Pro',
+          reasoningEfforts: ['off', 'low', 'high', 'max'],
+        },
+      ],
+      protocol: 'dsh-catalog',
+      requestTimeoutMs: 120_000,
+      source: 'dsh-catalog',
+    },
+    {
+      authentication: {
+        credentialRef: 'nos.credential.ai-provider.openai-main',
+        kind: 'api-key',
+      },
+      baseUrl: 'https://api.openai.com/v1',
+      catalogProviderId: 'openai',
+      displayName: 'OpenAI 主账户',
+      id: 'openai-main',
+      maxImageBytes: 20 * 1_024 * 1_024,
+      models: [
+        {
+          contextWindow: 272_000,
+          description: '通用推理模型',
+          id: 'gpt-test',
+          input: ['text', 'image'],
+          maxOutputTokens: 32_000,
+          name: 'GPT Test',
+          reasoningEfforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'],
+        },
+      ],
+      protocol: 'dsh-catalog',
+      requestTimeoutMs: 90_000,
+      source: 'dsh-catalog',
+    },
+  ],
+  revision: 1,
+  selection: {
+    modelId: 'deepseek-v4-flash',
+    providerId: 'deepseek-official',
+    reasoningEffort: 'high',
+  },
+  updatedAt: '2026-08-29T00:00:00.000Z',
+};
+const OPENAI_SETTINGS: TextModelSettings = {
+  ...TEST_SETTINGS,
+  revision: 2,
+  selection: { modelId: 'gpt-test', providerId: 'openai-main', reasoningEffort: 'xhigh' },
+};
+
+function modelConfigurationProvider(settings: TextModelSettings = TEST_SETTINGS) {
+  return { get: vi.fn(async () => settings) };
+}
+
+test('compiles one catalog Provider route without putting the API key in configuration JSON', () => {
+  const profile = OPENAI_SETTINGS.profiles[1];
+  if (profile === undefined) throw new Error('OpenAI fixture is missing.');
+  const providers = compilePiAiProviders(profile, {
+    modelId: 'gpt-test',
+    provider: 'openai-main',
+    reasoningEffort: 'xhigh',
+  });
+  const serialized = JSON.stringify(providers);
+
+  expect(providers).toHaveProperty('openai');
+  expect(providers).not.toHaveProperty('openai-main');
+  expect(serialized).toContain('NARRATIVEOS_DSH_PROVIDER_API_KEY');
+  expect(serialized).not.toContain('sk-test-only');
+  expect(serialized).not.toContain('nos.credential');
+});
+
+test('compiles an explicit custom Anthropic protocol and non-reasoning model', () => {
+  const base = TEST_SETTINGS.profiles[0];
+  if (base === undefined) throw new Error('Provider fixture is missing.');
+  const profile: AiProviderProfile = {
+    authentication: {
+      credentialRef: 'nos.credential.ai-provider.acme-claude',
+      kind: 'api-key',
+    },
+    baseUrl: 'https://gateway.example.test/v1',
+    displayName: 'Acme Claude',
+    id: 'acme-claude',
+    maxImageBytes: base.maxImageBytes,
+    models: [
+      {
+        contextWindow: 64_000,
+        description: 'Custom model',
+        id: 'claude-local-route',
+        input: ['text'],
+        maxOutputTokens: 8_192,
+        name: 'Claude Gateway',
+        reasoningEfforts: ['off'],
+      },
+    ],
+    protocol: 'anthropic-messages',
+    requestTimeoutMs: base.requestTimeoutMs,
+    source: 'custom',
+  };
+  const providers = compilePiAiProviders(profile, {
+    modelId: 'claude-local-route',
+    provider: 'acme-claude',
+    reasoningEffort: 'off',
+  });
+
+  expect(providers['acme-claude']).toMatchObject({
+    api: 'anthropic-messages',
+    models: [{ id: 'claude-local-route', reasoningEfforts: false }],
+  });
+});
 
 function toolBindingProvider(
   release = () => {},
@@ -41,11 +177,10 @@ test('reports a source-only DSH checkout as needing a local build', async () => 
     await writeFile(join(source, 'package.json'), '{}\n');
 
     const runtime = new DshRuntimeAdapter({
-      credentialRef: 'test.deepseek',
       credentialResolver: { resolve: async () => 'sk-test-only' },
       dataRoot: sessions,
-      deepSeekBaseUrl: 'https://api.deepseek.com',
       environment: { PATH: process.env.PATH },
+      modelConfigurationProvider: modelConfigurationProvider(),
       resourceRoot: resources,
       sourceRoot: source,
       toolBindingProvider: toolBindingProvider(),
@@ -61,10 +196,9 @@ test('reports a source-only DSH checkout as needing a local build', async () => 
 test('creates stable sessions and rejects invalid external session ids', () => {
   const root = join(tmpdir(), 'narrativeos-dsh-session-contract');
   const runtime = new DshRuntimeAdapter({
-    credentialRef: 'test.deepseek',
     credentialResolver: { resolve: async () => 'sk-test-only' },
     dataRoot: join(root, 'sessions'),
-    deepSeekBaseUrl: 'https://api.deepseek.com',
+    modelConfigurationProvider: modelConfigurationProvider(),
     resourceRoot: join(root, 'resources'),
     sourceRoot: join(root, 'source'),
     toolBindingProvider: toolBindingProvider(),
@@ -80,7 +214,7 @@ test('creates stable sessions and rejects invalid external session ids', () => {
   );
 });
 
-test('switches the session model and projects DSH reasoning, tool, subagent, and workflow events', async () => {
+test('switches to a non-DeepSeek Provider and projects DSH reasoning, tool, subagent, and workflow events', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-events-'));
   const resources = join(root, 'resources');
   await mkdir(resources, { recursive: true });
@@ -88,14 +222,13 @@ test('switches the session model and projects DSH reasoning, tool, subagent, and
   const releaseToolBinding = vi.fn();
   const projectTools = toolBindingProvider(releaseToolBinding);
   const runtime = new DshRuntimeAdapter({
-    credentialRef: 'test.deepseek',
     credentialResolver: { resolve: async () => 'sk-test-only' },
     dataRoot: join(root, 'sessions'),
-    deepSeekBaseUrl: 'https://api.deepseek.com',
     environment: {
       NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: process.execPath,
       PATH: process.env.PATH,
     },
+    modelConfigurationProvider: modelConfigurationProvider(),
     resourceRoot: resources,
     sourceRoot: join(root, 'source'),
     toolBindingProvider: projectTools,
@@ -103,14 +236,14 @@ test('switches the session model and projects DSH reasoning, tool, subagent, and
   });
   try {
     const sessionId = runtime.startSession('story-events', PROJECT_ID);
-    expect(runtime.listModels(sessionId).selection).toMatchObject({
+    expect((await runtime.listModels(sessionId)).selection).toMatchObject({
       modelId: 'deepseek-v4-flash',
       reasoningEffort: 'high',
     });
     await runtime.selectModel(sessionId, {
-      modelId: 'deepseek-v4-pro',
-      provider: 'deepseek-official',
-      reasoningEffort: 'max',
+      modelId: 'gpt-test',
+      provider: 'openai-main',
+      reasoningEffort: 'xhigh',
     });
     expect(await runtime.listCommands(sessionId)).toEqual([]);
 
@@ -127,7 +260,7 @@ test('switches the session model and projects DSH reasoning, tool, subagent, and
     expect(events).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ text: '内部推演', type: 'reasoning.delta' }),
-        expect.objectContaining({ text: 'deepseek-v4-pro:max:scoped', type: 'message.delta' }),
+        expect.objectContaining({ text: 'openai/gpt-test:xhigh:scoped', type: 'message.delta' }),
         expect.objectContaining({ callId: 'call-1', toolName: 'subagent', type: 'tool.started' }),
         expect.objectContaining({ callId: 'call-1', failed: false, type: 'tool.completed' }),
         expect.objectContaining({ childSessionId: 'child-1', type: 'subagent.started' }),
@@ -144,7 +277,11 @@ test('switches the session model and projects DSH reasoning, tool, subagent, and
     expect(projectTools.issue).toHaveBeenCalledTimes(2);
     expect(projectTools.issue).toHaveBeenCalledWith(
       PROJECT_ID,
-      expect.objectContaining({ modelId: 'deepseek-v4-pro', reasoningEffort: 'max' }),
+      expect.objectContaining({
+        modelId: 'gpt-test',
+        provider: 'openai-main',
+        reasoningEffort: 'xhigh',
+      }),
     );
   } finally {
     await runtime.close();
@@ -153,22 +290,21 @@ test('switches the session model and projects DSH reasoning, tool, subagent, and
   }
 });
 
-test('executes a Kernel structured Agent run through an isolated output-tool-only session', async () => {
+test('executes a Kernel structured Agent run with a non-DeepSeek Provider', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-agent-runtime-'));
   const resources = join(root, 'resources');
   await mkdir(resources, { recursive: true });
   await writeFile(join(resources, 'agent-runtime.yml'), fakeRuntimeSource);
-  const projectTools = toolBindingProvider();
+  const projectTools = toolBindingProvider(() => {}, { title: 'openai candidate' });
   const credentialResolver = { resolve: vi.fn(async () => 'sk-agent-test-only') };
   const runtime = new DshRuntimeAdapter({
-    credentialRef: 'default.deepseek',
     credentialResolver,
     dataRoot: join(root, 'sessions'),
-    deepSeekBaseUrl: 'https://api.deepseek.com',
     environment: {
       NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: process.execPath,
       PATH: process.env.PATH,
     },
+    modelConfigurationProvider: modelConfigurationProvider(OPENAI_SETTINGS),
     resourceRoot: resources,
     sourceRoot: join(root, 'source'),
     toolBindingProvider: projectTools,
@@ -179,9 +315,12 @@ test('executes a Kernel structured Agent run through an isolated output-tool-onl
       operation: 'agent-runtime.execute',
       payload: {
         model: {
-          authentication: { credentialRef: 'project.deepseek', kind: 'credential_ref' },
-          baseUrl: 'https://agent.example.test',
-          id: 'deepseek-v4-pro',
+          authentication: {
+            credentialRef: 'nos.credential.ai-provider.openai-main',
+            kind: 'credential_ref',
+          },
+          baseUrl: 'https://api.openai.com/v1',
+          id: 'gpt-test',
           providerId: 'deepseek',
         },
         outputTool: {
@@ -204,9 +343,11 @@ test('executes a Kernel structured Agent run through an isolated output-tool-onl
 
     expect(response).toMatchObject({
       ok: true,
-      result: { output: { title: 'off' }, stopReason: 'completed' },
+      result: { output: { title: 'openai candidate' }, stopReason: 'completed' },
     });
-    expect(credentialResolver.resolve).toHaveBeenCalledWith('project.deepseek');
+    expect(credentialResolver.resolve).toHaveBeenCalledWith(
+      'nos.credential.ai-provider.openai-main',
+    );
     expect(projectTools.issueAgent).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'submit_candidate' }),
     );
@@ -359,8 +500,11 @@ function structuredAgentRequest(runId: string, requestId: string): AgentRuntimeE
     operation: 'agent-runtime.execute',
     payload: {
       model: {
-        authentication: { credentialRef: 'project.deepseek', kind: 'credential_ref' },
-        baseUrl: 'https://agent.example.test',
+        authentication: {
+          credentialRef: 'nos.credential.ai-provider.deepseek-official',
+          kind: 'credential_ref',
+        },
+        baseUrl: 'https://api.deepseek.com',
         id: 'deepseek-v4-pro',
         providerId: 'deepseek',
       },
@@ -398,14 +542,13 @@ async function createStructuredAgentFixture(
   const projectTools = toolBindingProvider(() => {}, agentOutput);
   const runtime = new DshRuntimeAdapter({
     ...timing,
-    credentialRef: 'default.deepseek',
     credentialResolver: { resolve: async () => 'sk-agent-test-only' },
     dataRoot: join(root, 'sessions'),
-    deepSeekBaseUrl: 'https://api.deepseek.com',
     environment: {
       NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: process.execPath,
       PATH: process.env.PATH,
     },
+    modelConfigurationProvider: modelConfigurationProvider(),
     resourceRoot: resources,
     sourceRoot: join(root, 'source'),
     toolBindingProvider: projectTools,
@@ -493,12 +636,14 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
 const fakeRuntimeSource = String.raw`
 const readline = require('node:readline');
 let model = '';
+let provider = '';
 const send = (value) => process.stdout.write(JSON.stringify(value) + '\n');
 const notify = (method, params) => send({ jsonrpc: '2.0', method, params });
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const frame = JSON.parse(line);
   if (frame.method === 'initialize') {
     model = frame.params.model;
+    provider = frame.params.provider;
     send({ id: frame.id, jsonrpc: '2.0', result: { serverInfo: { name: 'deepseek-harness-sdk-runtime' } } });
     return;
   }
@@ -507,7 +652,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     send({ id: frame.id, jsonrpc: '2.0', result: { messageId: 'message-1' } });
     if (process.env.DSH_SESSION_ROOT.endsWith('agent-runs')) {
       notify('session.status', { sessionId, status: 'running' });
-      notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-1', name: 'mcp__narrativeos__submit_candidate', arguments: JSON.stringify({ title: process.env.DSH_REASONING_EFFORT }) } } });
+      notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-1', name: 'mcp__narrativeos__submit_candidate', arguments: JSON.stringify({ title: provider + ':' + process.env.DSH_REASONING_EFFORT }) } } });
       notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-1' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'accepted' }] }] } } } });
       notify('session.status', { sessionId, status: 'idle' });
       return;
@@ -523,8 +668,8 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     notify('subagent.finished', { parentSessionId: sessionId, childSessionId: 'child-1', status: 'ok', stopReason: 'completed', lastAssistantMessage: '冲突成立' });
     notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'call-1' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '完成' }] }] } } } });
     const scope = process.env.NARRATIVEOS_KERNEL_TOOL_URL && process.env.NARRATIVEOS_KERNEL_TOOL_AUTHORIZATION ? ':scoped' : ':unscoped';
-    notify('session.event', { sessionId, event: { type: 'assistant/chunk', data: { chunk: { type: 'text-delta', text: model + ':' + process.env.DSH_REASONING_EFFORT + scope } } } });
-    notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: model + ':' + process.env.DSH_REASONING_EFFORT + scope }] } } } });
+    notify('session.event', { sessionId, event: { type: 'assistant/chunk', data: { chunk: { type: 'text-delta', text: provider + '/' + model + ':' + process.env.DSH_REASONING_EFFORT + scope } } } });
+    notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: provider + '/' + model + ':' + process.env.DSH_REASONING_EFFORT + scope }] } } } });
     notify('session.status', { sessionId, status: 'idle' });
     return;
   }

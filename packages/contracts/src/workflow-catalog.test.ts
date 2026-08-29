@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { PROTOCOL_VERSION } from './protocol';
+
 import {
   createExecutionImportWorkflowCandidateRequest,
   createExecutionMatchWorkflowProfilesRequest,
@@ -26,7 +28,7 @@ describe('workflow catalog contracts', () => {
 
     expect(request).toMatchObject({
       operation: 'execution.importWorkflowCandidate',
-      protocolVersion: 38,
+      protocolVersion: PROTOCOL_VERSION,
       payload: {
         manifest: {
           apiWorkflowArtifact: { artifactId: id(4) },

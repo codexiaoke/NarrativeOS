@@ -17,10 +17,13 @@ import { SidebarRoot } from '@narrativeos/dsh-webui/sidebar/SidebarRoot';
 import { ProjectConversationList } from '@narrativeos/dsh-webui/workspace/ProjectConversationList';
 import type {
   AiProviderCatalog,
-  DeepSeekConnectionTestResult,
+  AiProviderConnectionTestResult,
+  AiProviderCredentialStatus,
+  AiProviderDiscoverModelsRequest,
+  AiProviderDiscoveredModels,
   ProjectSummary,
   SystemHealthResult,
-  TextModelSelection,
+  TextModelConfiguration,
   TextModelSettings,
 } from '@narrativeos/contracts';
 import type {
@@ -56,16 +59,19 @@ import {
 
 interface AppBridge extends ProjectSpaceBridge {
   readonly aiProviders: {
-    deleteDeepSeekCredential(): Promise<AiProviderCatalog>;
+    deleteCredential(profileId: string): Promise<AiProviderCredentialStatus>;
+    discoverModels(
+      input: AiProviderDiscoverModelsRequest['payload'],
+    ): Promise<AiProviderDiscoveredModels>;
     getCatalog(): Promise<AiProviderCatalog>;
     getTextModelSettings(): Promise<TextModelSettings>;
-    saveDeepSeekCredential(apiKey: string): Promise<AiProviderCatalog>;
+    saveCredential(profileId: string, apiKey: string): Promise<AiProviderCredentialStatus>;
     setTextModelSettings(input: {
+      readonly configuration: TextModelConfiguration;
       readonly expectedRevision: number;
       readonly idempotencyKey: string;
-      readonly selection: TextModelSelection;
     }): Promise<TextModelSettings>;
-    testDeepSeekConnection(): Promise<DeepSeekConnectionTestResult>;
+    testConnection(profileId: string): Promise<AiProviderConnectionTestResult>;
   };
   readonly dsh: DshRuntimeBridge;
   readonly projects: {
@@ -332,7 +338,10 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
     void bridge.aiProviders
       .getCatalog()
       .then((catalog) => {
-        setCredentialConfigured(catalog.providers[0].configured);
+        setCredentialConfigured(
+          catalog.profiles.find(({ profile }) => profile.id === catalog.selection.providerId)
+            ?.configured ?? false,
+        );
       })
       .catch((error: unknown) => {
         setRuntimeError(errorMessage(error));

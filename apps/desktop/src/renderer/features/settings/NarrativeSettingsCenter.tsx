@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 import { DshSettingsCenter } from '@narrativeos/dsh-webui/settings/DshSettingsCenter';
 import {
@@ -9,12 +9,18 @@ import {
   IconQuestionOutline14,
   Input,
 } from '@narrativeos/dsh-webui/primitives';
-import type {
-  AiProviderCatalog,
-  DeepSeekConnectionTestResult,
-  SystemHealthResult,
-  TextModelSelection,
-  TextModelSettings,
+import {
+  createAiProviderCredentialRef,
+  type AiProviderCatalog,
+  type AiProviderConnectionTestResult,
+  type AiProviderCredentialStatus,
+  type AiProviderDiscoverModelsRequest,
+  type AiProviderDiscoveredModels,
+  type AiProviderProfile,
+  type AiReasoningEffort,
+  type SystemHealthResult,
+  type TextModelConfiguration,
+  type TextModelSettings,
 } from '@narrativeos/contracts';
 import type { RuntimeCommandDescriptor, RuntimeStatus } from '@narrativeos/runtime-contracts';
 
@@ -25,16 +31,19 @@ export type SettingsSectionId = 'about' | 'agent-tools' | 'general' | 'models';
 
 export interface SettingsBridge {
   readonly aiProviders: {
-    deleteDeepSeekCredential(): Promise<AiProviderCatalog>;
+    deleteCredential(profileId: string): Promise<AiProviderCredentialStatus>;
+    discoverModels(
+      input: AiProviderDiscoverModelsRequest['payload'],
+    ): Promise<AiProviderDiscoveredModels>;
     getCatalog(): Promise<AiProviderCatalog>;
     getTextModelSettings(): Promise<TextModelSettings>;
-    saveDeepSeekCredential(apiKey: string): Promise<AiProviderCatalog>;
+    saveCredential(profileId: string, apiKey: string): Promise<AiProviderCredentialStatus>;
     setTextModelSettings(input: {
+      readonly configuration: TextModelConfiguration;
       readonly expectedRevision: number;
       readonly idempotencyKey: string;
-      readonly selection: TextModelSelection;
     }): Promise<TextModelSettings>;
-    testDeepSeekConnection(): Promise<DeepSeekConnectionTestResult>;
+    testConnection(profileId: string): Promise<AiProviderConnectionTestResult>;
   };
   readonly dsh: {
     listCommands(input: {
@@ -59,14 +68,22 @@ interface NarrativeSettingsCenterProps {
   readonly submitShortcut: ComposerSubmitShortcut;
 }
 
-type CredentialAction = 'delete' | 'save' | 'test';
-
 const BUILT_IN_CAPABILITIES = [
   { label: '子 Agent', detail: '可把独立创作任务委派给专门 Agent' },
   { label: '并行工作流', detail: '可并行生成和比较多个创作方案' },
   { label: '上下文压缩', detail: '长会话接近上限时自动保留关键上下文' },
   { label: '目标与待办', detail: '可持续推进多步骤创作任务' },
 ] as const;
+
+const REASONING_LABELS: Readonly<Record<AiReasoningEffort, string>> = {
+  off: '关闭',
+  minimal: '最少',
+  low: '低',
+  medium: '中',
+  high: '高',
+  xhigh: '极高',
+  max: '最大',
+};
 
 export function NarrativeSettingsCenter({
   activeSection,
@@ -88,17 +105,17 @@ export function NarrativeSettingsCenter({
   const [commandsError, setCommandsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [apiKey, setApiKey] = useState('');
-  const [credentialAction, setCredentialAction] = useState<CredentialAction | null>(null);
-  const [credentialNotice, setCredentialNotice] = useState<string | null>(null);
-  const [credentialError, setCredentialError] = useState<string | null>(null);
-  const [deleteConfirmation, setDeleteConfirmation] = useState(false);
-  const [modelProvider, setModelProvider] = useState<'deepseek' | 'loopback_openai'>('deepseek');
-  const [modelId, setModelId] = useState('');
-  const [baseUrl, setBaseUrl] = useState('http://127.0.0.1:11434/v1');
-  const [savingModel, setSavingModel] = useState(false);
-  const [modelNotice, setModelNotice] = useState<string | null>(null);
-  const [modelError, setModelError] = useState<string | null>(null);
+
+  const applyCatalog = useCallback(
+    (nextCatalog: AiProviderCatalog) => {
+      setCatalog(nextCatalog);
+      onCredentialConfiguredChange(
+        nextCatalog.profiles.find(({ profile }) => profile.id === nextCatalog.selection.providerId)
+          ?.configured ?? false,
+      );
+    },
+    [onCredentialConfiguredChange],
+  );
 
   const loadSettings = useCallback(() => {
     if (!open) return;
@@ -116,21 +133,12 @@ export function NarrativeSettingsCenter({
       commandsRequest,
     ]).then(([catalogResult, modelResult, runtimeResult, healthResult, commandsResult]) => {
       if (sequence !== loadSequence.current) return;
-      if (catalogResult.status === 'fulfilled') setCatalog(catalogResult.value);
-      if (modelResult.status === 'fulfilled') {
-        const nextModelSettings = modelResult.value;
-        setTextModelSettings(nextModelSettings);
-        setModelProvider(nextModelSettings.providerId);
-        setModelId(nextModelSettings.modelId);
-        if (nextModelSettings.providerId === 'loopback_openai') {
-          setBaseUrl(nextModelSettings.baseUrl);
-        }
-      }
+      if (catalogResult.status === 'fulfilled') applyCatalog(catalogResult.value);
+      if (modelResult.status === 'fulfilled') setTextModelSettings(modelResult.value);
       if (runtimeResult.status === 'fulfilled') setRuntimeStatus(runtimeResult.value);
       if (healthResult.status === 'fulfilled') setKernelHealth(healthResult.value);
-      if (commandsResult.status === 'fulfilled') {
-        setCommands(commandsResult.value);
-      } else {
+      if (commandsResult.status === 'fulfilled') setCommands(commandsResult.value);
+      else {
         setCommands([]);
         setCommandsError(commandErrorMessage(commandsResult.reason));
       }
@@ -140,7 +148,7 @@ export function NarrativeSettingsCenter({
       setLoadError(coreFailure?.status === 'rejected' ? errorMessage(coreFailure.reason) : null);
       setLoading(false);
     });
-  }, [bridge, open, sessionId]);
+  }, [applyCatalog, bridge, open, sessionId]);
 
   useEffect(() => {
     const timeoutId = open ? window.setTimeout(loadSettings, 0) : undefined;
@@ -149,107 +157,6 @@ export function NarrativeSettingsCenter({
       loadSequence.current += 1;
     };
   }, [loadSettings, open]);
-
-  const provider = catalog?.providers[0] ?? null;
-
-  const saveCredential = (): void => {
-    const secret = apiKey.trim();
-    if (secret === '' || credentialAction !== null) return;
-    setCredentialAction('save');
-    resetCredentialFeedback();
-    void bridge.aiProviders
-      .saveDeepSeekCredential(secret)
-      .then((nextCatalog) => {
-        setCatalog(nextCatalog);
-        setApiKey('');
-        setCredentialNotice('DeepSeek 凭据已保存。');
-        onCredentialConfiguredChange(nextCatalog.providers[0].configured);
-      })
-      .catch((error: unknown) => {
-        setCredentialError(errorMessage(error));
-      })
-      .finally(() => {
-        setCredentialAction(null);
-      });
-  };
-
-  const testConnection = (): void => {
-    if (credentialAction !== null || provider?.configured !== true) return;
-    setCredentialAction('test');
-    resetCredentialFeedback();
-    void bridge.aiProviders
-      .testDeepSeekConnection()
-      .then((result) => {
-        setCredentialNotice(`连接正常 · ${formatTime(result.checkedAt)}`);
-      })
-      .catch((error: unknown) => {
-        setCredentialError(errorMessage(error));
-      })
-      .finally(() => {
-        setCredentialAction(null);
-      });
-  };
-
-  const deleteCredential = (): void => {
-    if (!deleteConfirmation) {
-      setDeleteConfirmation(true);
-      resetCredentialFeedback();
-      return;
-    }
-    if (credentialAction !== null) return;
-    setCredentialAction('delete');
-    resetCredentialFeedback();
-    void bridge.aiProviders
-      .deleteDeepSeekCredential()
-      .then((nextCatalog) => {
-        setCatalog(nextCatalog);
-        setDeleteConfirmation(false);
-        setCredentialNotice('DeepSeek 凭据已删除。');
-        onCredentialConfiguredChange(nextCatalog.providers[0].configured);
-      })
-      .catch((error: unknown) => {
-        setCredentialError(errorMessage(error));
-      })
-      .finally(() => {
-        setCredentialAction(null);
-      });
-  };
-
-  const resetCredentialFeedback = (): void => {
-    setCredentialNotice(null);
-    setCredentialError(null);
-  };
-
-  const saveDefaultModel = (): void => {
-    if (textModelSettings === null || modelId.trim() === '' || savingModel) return;
-    const selection: TextModelSelection =
-      modelProvider === 'deepseek'
-        ? { modelId: modelId.trim(), providerId: 'deepseek' }
-        : {
-            baseUrl: baseUrl.trim(),
-            modelId: modelId.trim(),
-            providerId: 'loopback_openai',
-          };
-    setSavingModel(true);
-    setModelNotice(null);
-    setModelError(null);
-    void bridge.aiProviders
-      .setTextModelSettings({
-        expectedRevision: textModelSettings.revision,
-        idempotencyKey: crypto.randomUUID(),
-        selection,
-      })
-      .then((nextSettings) => {
-        setTextModelSettings(nextSettings);
-        setModelNotice('默认生成模型已更新。');
-      })
-      .catch((error: unknown) => {
-        setModelError(errorMessage(error));
-      })
-      .finally(() => {
-        setSavingModel(false);
-      });
-  };
 
   const sections = [
     {
@@ -266,33 +173,14 @@ export function NarrativeSettingsCenter({
     {
       content: (
         <ModelSettings
-          apiKey={apiKey}
-          baseUrl={baseUrl}
+          bridge={bridge.aiProviders}
           catalog={catalog}
-          credentialAction={credentialAction}
-          credentialError={credentialError}
-          credentialNotice={credentialNotice}
-          deleteConfirmation={deleteConfirmation}
           loading={loading}
           loadError={loadError}
-          modelError={modelError}
-          modelId={modelId}
-          modelNotice={modelNotice}
-          modelProvider={modelProvider}
-          onApiKeyChange={(value) => {
-            setApiKey(value);
-            resetCredentialFeedback();
-          }}
-          onBaseUrlChange={setBaseUrl}
-          onDeleteCredential={deleteCredential}
-          onModelIdChange={setModelId}
-          onModelProviderChange={setModelProvider}
+          onCatalogChange={applyCatalog}
           onRetry={loadSettings}
-          onSaveCredential={saveCredential}
-          onSaveModel={saveDefaultModel}
-          onTestConnection={testConnection}
-          savingModel={savingModel}
-          textModelSettings={textModelSettings}
+          onSettingsChange={setTextModelSettings}
+          settings={textModelSettings}
         />
       ),
       icon: <IconDataOutline16 size={16} />,
@@ -383,158 +271,778 @@ function GeneralSettings({
   );
 }
 
-function ModelSettings(props: {
-  readonly apiKey: string;
-  readonly baseUrl: string;
+interface ModelSettingsBridge {
+  deleteCredential(profileId: string): Promise<AiProviderCredentialStatus>;
+  discoverModels(
+    input: AiProviderDiscoverModelsRequest['payload'],
+  ): Promise<AiProviderDiscoveredModels>;
+  getCatalog(): Promise<AiProviderCatalog>;
+  saveCredential(profileId: string, apiKey: string): Promise<AiProviderCredentialStatus>;
+  setTextModelSettings(input: {
+    readonly configuration: TextModelConfiguration;
+    readonly expectedRevision: number;
+    readonly idempotencyKey: string;
+  }): Promise<TextModelSettings>;
+  testConnection(profileId: string): Promise<AiProviderConnectionTestResult>;
+}
+
+function ModelSettings({
+  bridge,
+  catalog,
+  loading,
+  loadError,
+  onCatalogChange,
+  onRetry,
+  onSettingsChange,
+  settings,
+}: {
+  readonly bridge: ModelSettingsBridge;
   readonly catalog: AiProviderCatalog | null;
-  readonly credentialAction: CredentialAction | null;
-  readonly credentialError: string | null;
-  readonly credentialNotice: string | null;
-  readonly deleteConfirmation: boolean;
   readonly loading: boolean;
   readonly loadError: string | null;
-  readonly modelError: string | null;
-  readonly modelId: string;
-  readonly modelNotice: string | null;
-  readonly modelProvider: 'deepseek' | 'loopback_openai';
-  readonly onApiKeyChange: (value: string) => void;
-  readonly onBaseUrlChange: (value: string) => void;
-  readonly onDeleteCredential: () => void;
-  readonly onModelIdChange: (value: string) => void;
-  readonly onModelProviderChange: (provider: 'deepseek' | 'loopback_openai') => void;
+  readonly onCatalogChange: (catalog: AiProviderCatalog) => void;
   readonly onRetry: () => void;
-  readonly onSaveCredential: () => void;
-  readonly onSaveModel: () => void;
-  readonly onTestConnection: () => void;
-  readonly savingModel: boolean;
-  readonly textModelSettings: TextModelSettings | null;
+  readonly onSettingsChange: (settings: TextModelSettings) => void;
+  readonly settings: TextModelSettings | null;
 }) {
-  const provider = props.catalog?.providers[0] ?? null;
-  if (props.loading && provider === null) return <LoadingState />;
-  if (props.loadError !== null && provider === null) {
-    return <ErrorState message={props.loadError} onRetry={props.onRetry} />;
+  const [selectedProfileId, setSelectedProfileId] = useState('');
+  const [draftState, setDraftState] = useState<{
+    readonly profile: AiProviderProfile;
+    readonly revision: number;
+  } | null>(null);
+  const [selectedModelOverride, setSelectedModelId] = useState('');
+  const [apiKey, setApiKey] = useState('');
+  const [presetId, setPresetId] = useState('');
+  const [customOpen, setCustomOpen] = useState(false);
+  const [customId, setCustomId] = useState('');
+  const [customName, setCustomName] = useState('');
+  const [customBaseUrl, setCustomBaseUrl] = useState('http://127.0.0.1:11434/v1');
+  const [customProtocol, setCustomProtocol] =
+    useState<AiProviderProfile['protocol']>('openai-completions');
+  const [customModelId, setCustomModelId] = useState('');
+  const [customRequiresKey, setCustomRequiresKey] = useState(false);
+  const [manualModelId, setManualModelId] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmDeleteCredential, setConfirmDeleteCredential] = useState(false);
+  const [confirmDeleteProfile, setConfirmDeleteProfile] = useState(false);
+
+  if (loading && (catalog === null || settings === null)) return <LoadingState />;
+  if (loadError !== null && (catalog === null || settings === null)) {
+    return <ErrorState message={loadError} onRetry={onRetry} />;
   }
+  if (catalog === null || settings === null) {
+    return <ErrorState message="模型配置暂不可用。" onRetry={onRetry} />;
+  }
+
+  const resolvedProfileId = settings.profiles.some((profile) => profile.id === selectedProfileId)
+    ? selectedProfileId
+    : settings.selection.providerId;
+  const persistedProfile = settings.profiles.find((profile) => profile.id === resolvedProfileId);
+  if (persistedProfile === undefined) {
+    return <ErrorState message="默认 Provider 配置无效。" onRetry={onRetry} />;
+  }
+  const draft =
+    draftState?.revision === settings.revision && draftState.profile.id === resolvedProfileId
+      ? draftState.profile
+      : persistedProfile;
+  const setDraft = (profile: AiProviderProfile): void => {
+    setDraftState({ profile, revision: settings.revision });
+  };
+  const selectedModelId = draft.models.some((model) => model.id === selectedModelOverride)
+    ? selectedModelOverride
+    : settings.selection.providerId === draft.id &&
+        draft.models.some((model) => model.id === settings.selection.modelId)
+      ? settings.selection.modelId
+      : (draft.models[0]?.id ?? '');
+
+  const status = catalog.profiles.find(({ profile }) => profile.id === draft.id);
+  const selectedModel =
+    draft.models.find((model) => model.id === selectedModelId) ?? draft.models[0];
+  const selectedDefaultProfile = settings.profiles.find(
+    (profile) => profile.id === settings.selection.providerId,
+  );
+  const selectedDefaultModel = selectedDefaultProfile?.models.find(
+    (model) => model.id === settings.selection.modelId,
+  );
+  const effectiveApi =
+    draft.catalogProviderId === undefined
+      ? draft.protocol
+      : (catalog.presets.find((preset) => preset.catalogProviderId === draft.catalogProviderId)
+          ?.api ?? draft.protocol);
+
+  const clearFeedback = (): void => {
+    setNotice(null);
+    setError(null);
+  };
+
+  const refreshCatalog = async (): Promise<void> => {
+    onCatalogChange(await bridge.getCatalog());
+  };
+
+  const persist = (
+    configuration: TextModelConfiguration,
+    successMessage: string,
+    nextProfileId?: string,
+  ): void => {
+    if (busy !== null) return;
+    clearFeedback();
+    setBusy('configuration');
+    void bridge
+      .setTextModelSettings({
+        configuration,
+        expectedRevision: settings.revision,
+        idempotencyKey: crypto.randomUUID(),
+      })
+      .then(async (nextSettings) => {
+        if (nextProfileId !== undefined) {
+          setSelectedProfileId(nextProfileId);
+          setSelectedModelId('');
+        }
+        onSettingsChange(nextSettings);
+        await refreshCatalog();
+        setNotice(successMessage);
+      })
+      .catch((reason: unknown) => {
+        setError(errorMessage(reason));
+      })
+      .finally(() => {
+        setBusy(null);
+      });
+  };
+
+  const saveProfile = (): void => {
+    const profiles = settings.profiles.map((profile) =>
+      profile.id === draft.id ? draft : profile,
+    );
+    const selection = validSelection(profiles, settings.selection);
+    persist({ profiles, selection }, 'Provider 配置已保存。');
+  };
+
+  const setAsDefault = (): void => {
+    if (selectedModel === undefined) return;
+    const reasoningEffort = selectedModel.reasoningEfforts.includes(
+      settings.selection.reasoningEffort,
+    )
+      ? settings.selection.reasoningEffort
+      : (selectedModel.reasoningEfforts[0] ?? 'off');
+    persist(
+      {
+        profiles: settings.profiles.map((profile) => (profile.id === draft.id ? draft : profile)),
+        selection: { modelId: selectedModel.id, providerId: draft.id, reasoningEffort },
+      },
+      '默认模型已更新。',
+    );
+  };
+
+  const setDefaultReasoning = (reasoningEffort: AiReasoningEffort): void => {
+    persist(
+      {
+        profiles: settings.profiles,
+        selection: { ...settings.selection, reasoningEffort },
+      },
+      '推理强度已更新。',
+    );
+  };
+
+  const addPreset = (): void => {
+    const preset = catalog.presets.find((candidate) => candidate.catalogProviderId === presetId);
+    if (preset === undefined) return;
+    const id = uniqueProfileId(preset.catalogProviderId, settings.profiles);
+    const profile: AiProviderProfile = {
+      authentication: preset.requiresApiKey
+        ? { credentialRef: createAiProviderCredentialRef(id), kind: 'api-key' }
+        : { kind: 'none' },
+      baseUrl: preset.baseUrl,
+      catalogProviderId: preset.catalogProviderId,
+      displayName: preset.displayName,
+      id,
+      maxImageBytes: 20 * 1_024 * 1_024,
+      models: preset.models,
+      protocol: 'dsh-catalog',
+      requestTimeoutMs: 120_000,
+      source: 'dsh-catalog',
+    };
+    persist(
+      { profiles: [...settings.profiles, profile], selection: settings.selection },
+      `${preset.displayName} 已添加。`,
+      id,
+    );
+  };
+
+  const addCustom = (): void => {
+    const id = customId.trim();
+    const modelId = customModelId.trim();
+    if (id === '' || customName.trim() === '' || modelId === '') return;
+    const profile: AiProviderProfile = {
+      authentication: customRequiresKey
+        ? { credentialRef: createAiProviderCredentialRef(id), kind: 'api-key' }
+        : { kind: 'none' },
+      baseUrl: customBaseUrl.trim(),
+      displayName: customName.trim(),
+      id,
+      maxImageBytes: 20 * 1_024 * 1_024,
+      models: [manualModel(modelId)],
+      protocol: customProtocol,
+      requestTimeoutMs: 120_000,
+      source: 'custom',
+    };
+    setCustomOpen(false);
+    persist(
+      { profiles: [...settings.profiles, profile], selection: settings.selection },
+      `${profile.displayName} 已添加。`,
+      id,
+    );
+  };
+
+  const addManualModel = (): void => {
+    const id = manualModelId.trim();
+    if (id === '' || draft.models.some((model) => model.id === id)) return;
+    setDraft({ ...draft, models: [...draft.models, manualModel(id)] });
+    setSelectedModelId(id);
+    setManualModelId('');
+    clearFeedback();
+  };
+
+  const discoverModels = (): void => {
+    if (busy !== null) return;
+    clearFeedback();
+    setBusy('discover');
+    const input: AiProviderDiscoverModelsRequest['payload'] =
+      apiKey.trim() === '' ? { profile: draft } : { apiKey: apiKey.trim(), profile: draft };
+    void bridge
+      .discoverModels(input)
+      .then((result) => {
+        const existing = new Set(draft.models.map((model) => model.id));
+        const additions = result.models
+          .filter((model) => !existing.has(model.id))
+          .map((model) => manualModel(model.id, model.name));
+        setDraft({ ...draft, models: [...draft.models, ...additions] });
+        setNotice(
+          `发现 ${String(result.models.length)} 个模型，新增 ${String(additions.length)} 个。`,
+        );
+      })
+      .catch((reason: unknown) => {
+        setError(errorMessage(reason));
+      })
+      .finally(() => {
+        setBusy(null);
+      });
+  };
+
+  const saveCredential = (): void => {
+    if (apiKey.trim() === '' || busy !== null) return;
+    clearFeedback();
+    setBusy('credential');
+    void bridge
+      .saveCredential(draft.id, apiKey.trim())
+      .then(async () => {
+        setApiKey('');
+        await refreshCatalog();
+        setNotice(`${draft.displayName} 凭据已保存。`);
+      })
+      .catch((reason: unknown) => {
+        setError(errorMessage(reason));
+      })
+      .finally(() => {
+        setBusy(null);
+      });
+  };
+
+  const testConnection = (): void => {
+    if (busy !== null) return;
+    clearFeedback();
+    setBusy('test');
+    void bridge
+      .testConnection(draft.id)
+      .then((result) => {
+        setNotice(`连接正常 · ${formatTime(result.checkedAt)}`);
+      })
+      .catch((reason: unknown) => {
+        setError(errorMessage(reason));
+      })
+      .finally(() => {
+        setBusy(null);
+      });
+  };
+
+  const deleteCredential = (): void => {
+    if (!confirmDeleteCredential) {
+      setConfirmDeleteCredential(true);
+      clearFeedback();
+      return;
+    }
+    if (busy !== null) return;
+    setBusy('credential');
+    void bridge
+      .deleteCredential(draft.id)
+      .then(async () => {
+        setConfirmDeleteCredential(false);
+        await refreshCatalog();
+        setNotice(`${draft.displayName} 凭据已删除。`);
+      })
+      .catch((reason: unknown) => {
+        setError(errorMessage(reason));
+      })
+      .finally(() => {
+        setBusy(null);
+      });
+  };
+
+  const deleteProfile = (): void => {
+    if (settings.profiles.length <= 1) return;
+    if (!confirmDeleteProfile) {
+      setConfirmDeleteProfile(true);
+      clearFeedback();
+      return;
+    }
+    const profiles = settings.profiles.filter((profile) => profile.id !== draft.id);
+    const selection = validSelection(profiles, settings.selection);
+    setConfirmDeleteProfile(false);
+    persist({ profiles, selection }, `${draft.displayName} 配置已删除。`, selection.providerId);
+  };
+
   return (
-    <SettingsPage eyebrow="MODELS" title="模型">
-      <SettingsGroup title="DeepSeek 凭据">
-        <div className={css.statusRow}>
-          <StatusChip positive={provider?.configured === true}>
-            {provider?.configured === true ? '已配置' : '未配置'}
-          </StatusChip>
-          <span className={css.mutedValue}>
-            {provider?.secureStorageAvailable === true ? '系统安全存储可用' : '系统安全存储不可用'}
-          </span>
+    <SettingsPage eyebrow="MODELS" title="模型与 Provider">
+      <SettingsGroup
+        detail={`${String(catalog.presets.length)} 个 Provider · ${String(catalog.presets.reduce((sum, preset) => sum + preset.models.length, 0))} 个锁定版本模型`}
+        title="Provider Profiles"
+      >
+        <div className={css.profileGrid}>
+          {settings.profiles.map((profile) => {
+            const profileStatus = catalog.profiles.find(
+              (candidate) => candidate.profile.id === profile.id,
+            );
+            return (
+              <button
+                className={`${css.profileCard} ${profile.id === draft.id ? css.profileCardSelected : ''}`}
+                key={profile.id}
+                onClick={() => {
+                  setSelectedProfileId(profile.id);
+                  setSelectedModelId('');
+                  setConfirmDeleteCredential(false);
+                  setConfirmDeleteProfile(false);
+                  clearFeedback();
+                }}
+                type="button"
+              >
+                <span>
+                  <strong>{profile.displayName}</strong>
+                  <small>{profile.id}</small>
+                </span>
+                <span
+                  aria-label={profileStatus?.configured === true ? '已配置' : '未配置'}
+                  className={`${css.profileDot} ${profileStatus?.configured === true ? css.profileDotReady : ''}`}
+                />
+              </button>
+            );
+          })}
         </div>
         <div className={css.fieldRow}>
-          <label className={css.field} htmlFor="settings-deepseek-key">
-            <span>API Key</span>
-            <Input
-              autoComplete="off"
-              className={css.input ?? ''}
-              id="settings-deepseek-key"
+          <label className={css.field} htmlFor="settings-provider-preset">
+            <span>从 DSH 目录添加</span>
+            <select
+              className={css.select}
+              id="settings-provider-preset"
               onChange={(event) => {
-                props.onApiKeyChange(event.target.value);
+                setPresetId(event.target.value);
               }}
-              placeholder="sk-…"
-              type="password"
-              value={props.apiKey}
-            />
+              value={presetId}
+            >
+              <option value="">选择 Provider…</option>
+              {catalog.presets.map((preset) => (
+                <option key={preset.catalogProviderId} value={preset.catalogProviderId}>
+                  {preset.displayName} · {preset.models.length} 个模型
+                </option>
+              ))}
+            </select>
           </label>
+          <Button disabled={presetId === '' || busy !== null} onClick={addPreset} variant="outline">
+            添加
+          </Button>
           <Button
-            disabled={props.apiKey.trim() === '' || props.credentialAction !== null}
-            onClick={props.onSaveCredential}
-            variant="primary"
+            onClick={() => {
+              setCustomOpen((value) => !value);
+              clearFeedback();
+            }}
+            variant="ghost"
           >
-            {props.credentialAction === 'save' ? '保存中…' : '保存'}
+            自定义
           </Button>
         </div>
-        <div className={css.actionsRow}>
-          <Button
-            disabled={provider?.configured !== true || props.credentialAction !== null}
-            onClick={props.onTestConnection}
-            size="sm"
-            variant="outline"
-          >
-            {props.credentialAction === 'test' ? '测试中…' : '测试连接'}
-          </Button>
-          {provider?.configured === true && (
+        {customOpen && (
+          <div className={css.editorPanel}>
+            <div className={css.twoColumns}>
+              <TextField label="Provider ID" onChange={setCustomId} value={customId} />
+              <TextField label="显示名称" onChange={setCustomName} value={customName} />
+              <TextField label="Base URL" onChange={setCustomBaseUrl} value={customBaseUrl} />
+              <label className={css.field} htmlFor="settings-custom-protocol">
+                <span>API 协议</span>
+                <select
+                  className={css.select}
+                  id="settings-custom-protocol"
+                  onChange={(event) => {
+                    setCustomProtocol(customProtocolValue(event.target.value));
+                  }}
+                  value={customProtocol}
+                >
+                  <option value="openai-completions">OpenAI Chat Completions</option>
+                  <option value="openai-responses">OpenAI Responses</option>
+                  <option value="anthropic-messages">Anthropic Messages</option>
+                </select>
+              </label>
+              <TextField label="首个 Model ID" onChange={setCustomModelId} value={customModelId} />
+              <label className={css.checkField}>
+                <input
+                  checked={customRequiresKey}
+                  onChange={(event) => {
+                    setCustomRequiresKey(event.target.checked);
+                  }}
+                  type="checkbox"
+                />
+                需要 API Key
+              </label>
+            </div>
             <Button
-              className={props.deleteConfirmation ? css.dangerButton : undefined}
-              disabled={props.credentialAction !== null}
-              onClick={props.onDeleteCredential}
-              size="sm"
-              variant="ghost"
+              disabled={
+                customId.trim() === '' ||
+                customName.trim() === '' ||
+                customModelId.trim() === '' ||
+                busy !== null
+              }
+              onClick={addCustom}
+              variant="primary"
             >
-              {props.credentialAction === 'delete'
-                ? '删除中…'
-                : props.deleteConfirmation
-                  ? '确认删除凭据'
-                  : '删除凭据'}
+              创建 Profile
+            </Button>
+          </div>
+        )}
+      </SettingsGroup>
+
+      <SettingsGroup
+        detail={
+          draft.source === 'dsh-catalog'
+            ? `DSH catalog · ${draft.catalogProviderId ?? ''}`
+            : '自定义 Provider'
+        }
+        title={draft.displayName}
+      >
+        <div className={css.statusRow}>
+          <StatusChip positive={status?.configured === true}>
+            {status?.configured === true ? '可用' : '缺少凭据'}
+          </StatusChip>
+          <span className={css.mutedValue}>{draft.protocol}</span>
+        </div>
+        <div className={css.twoColumns}>
+          <TextField
+            label="显示名称"
+            onChange={(value) => {
+              setDraft({ ...draft, displayName: value });
+            }}
+            value={draft.displayName}
+          />
+          <TextField label="Provider ID" readOnly value={draft.id} />
+          <TextField
+            label="Base URL"
+            onChange={(value) => {
+              setDraft({ ...draft, baseUrl: value });
+            }}
+            value={draft.baseUrl}
+          />
+          <label className={css.field} htmlFor="settings-profile-protocol">
+            <span>API 协议</span>
+            <select
+              className={css.select}
+              disabled={draft.source === 'dsh-catalog'}
+              id="settings-profile-protocol"
+              onChange={(event) => {
+                setDraft({ ...draft, protocol: customProtocolValue(event.target.value) });
+              }}
+              value={draft.protocol}
+            >
+              {draft.source === 'dsh-catalog' && <option value="dsh-catalog">DSH Catalog</option>}
+              <option value="openai-completions">OpenAI Chat Completions</option>
+              <option value="openai-responses">OpenAI Responses</option>
+              <option value="anthropic-messages">Anthropic Messages</option>
+            </select>
+          </label>
+        </div>
+
+        {draft.authentication.kind === 'api-key' && (
+          <div className={css.credentialPanel}>
+            <div className={css.fieldRow}>
+              <label className={css.field} htmlFor="settings-provider-api-key">
+                <span>API Key（只写，不会回显）</span>
+                <Input
+                  autoComplete="off"
+                  className={css.input ?? ''}
+                  id="settings-provider-api-key"
+                  onChange={(event) => {
+                    setApiKey(event.target.value);
+                    clearFeedback();
+                  }}
+                  placeholder="输入新的 API Key"
+                  type="password"
+                  value={apiKey}
+                />
+              </label>
+              <Button
+                disabled={apiKey.trim() === '' || busy !== null}
+                onClick={saveCredential}
+                variant="primary"
+              >
+                {busy === 'credential' ? '处理中…' : '保存凭据'}
+              </Button>
+            </div>
+            <div className={css.actionsRow}>
+              <Button
+                disabled={status?.configured !== true || busy !== null}
+                onClick={testConnection}
+                size="sm"
+                variant="outline"
+              >
+                {busy === 'test' ? '测试中…' : '测试连接'}
+              </Button>
+              {status?.configured === true && (
+                <Button
+                  className={confirmDeleteCredential ? css.dangerButton : undefined}
+                  disabled={busy !== null}
+                  onClick={deleteCredential}
+                  size="sm"
+                  variant="ghost"
+                >
+                  {confirmDeleteCredential ? '确认删除凭据' : '删除凭据'}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className={css.modelToolbar}>
+          <label className={css.field} htmlFor="settings-profile-model">
+            <span>模型目录 · {draft.models.length}</span>
+            <select
+              className={css.select}
+              id="settings-profile-model"
+              onChange={(event) => {
+                setSelectedModelId(event.target.value);
+              }}
+              value={selectedModel?.id ?? ''}
+            >
+              {draft.models.map((model) => (
+                <option key={model.id} value={model.id}>
+                  {model.name} · {model.id}
+                </option>
+              ))}
+            </select>
+          </label>
+          {['openai-completions', 'openai-responses'].includes(effectiveApi) && (
+            <Button disabled={busy !== null} onClick={discoverModels} variant="outline">
+              {busy === 'discover' ? '发现中…' : '发现模型'}
             </Button>
           )}
         </div>
-        <Feedback error={props.credentialError} notice={props.credentialNotice} />
-      </SettingsGroup>
-      <SettingsGroup
-        detail="用于结构化剧情生成；当前对话模型仍在输入框中选择。"
-        title="默认生成模型"
-      >
-        <label className={css.field} htmlFor="settings-model-provider">
-          <span>服务</span>
-          <select
-            className={css.select}
-            id="settings-model-provider"
-            onChange={(event) => {
-              props.onModelProviderChange(
-                event.target.value === 'loopback_openai' ? 'loopback_openai' : 'deepseek',
-              );
-            }}
-            value={props.modelProvider}
-          >
-            <option value="deepseek">DeepSeek</option>
-            <option value="loopback_openai">本地 OpenAI 兼容服务</option>
-          </select>
-        </label>
-        <label className={css.field} htmlFor="settings-model-id">
-          <span>Model ID</span>
-          <Input
-            className={css.input ?? ''}
-            id="settings-model-id"
-            onChange={(event) => {
-              props.onModelIdChange(event.target.value);
-            }}
-            value={props.modelId}
-          />
-        </label>
-        {props.modelProvider === 'loopback_openai' && (
-          <label className={css.field} htmlFor="settings-model-base-url">
-            <span>Base URL</span>
-            <Input
-              className={css.input ?? ''}
-              id="settings-model-base-url"
-              onChange={(event) => {
-                props.onBaseUrlChange(event.target.value);
-              }}
-              placeholder="http://127.0.0.1:11434/v1"
-              value={props.baseUrl}
-            />
-          </label>
-        )}
-        <div className={css.actionsRow}>
+        <div className={css.fieldRow}>
+          <TextField label="手工添加 Model ID" onChange={setManualModelId} value={manualModelId} />
           <Button
-            disabled={
-              props.textModelSettings === null ||
-              props.modelId.trim() === '' ||
-              (props.modelProvider === 'loopback_openai' && props.baseUrl.trim() === '') ||
-              props.savingModel
-            }
-            onClick={props.onSaveModel}
-            variant="primary"
+            disabled={manualModelId.trim() === '' || busy !== null}
+            onClick={addManualModel}
+            variant="ghost"
           >
-            {props.savingModel ? '保存中…' : '保存默认模型'}
+            添加模型
           </Button>
         </div>
-        <Feedback error={props.modelError} notice={props.modelNotice} />
+
+        {selectedModel !== undefined && (
+          <div className={css.editorPanel}>
+            <div className={css.twoColumns}>
+              <TextField
+                label="模型名称"
+                onChange={(value) => {
+                  setDraft({
+                    ...draft,
+                    models: replaceModel(draft, selectedModel.id, {
+                      ...selectedModel,
+                      name: value,
+                    }),
+                  });
+                }}
+                value={selectedModel.name}
+              />
+              <TextField label="Model ID" readOnly value={selectedModel.id} />
+              <NumberField
+                label="上下文窗口"
+                min={1_024}
+                onChange={(value) => {
+                  setDraft({
+                    ...draft,
+                    models: replaceModel(draft, selectedModel.id, {
+                      ...selectedModel,
+                      contextWindow: value,
+                    }),
+                  });
+                }}
+                value={selectedModel.contextWindow}
+              />
+              <NumberField
+                label="最大输出 Tokens"
+                min={1}
+                onChange={(value) => {
+                  setDraft({
+                    ...draft,
+                    models: replaceModel(draft, selectedModel.id, {
+                      ...selectedModel,
+                      maxOutputTokens: value,
+                    }),
+                  });
+                }}
+                value={selectedModel.maxOutputTokens}
+              />
+            </div>
+            <div className={css.inlineChecks}>
+              <span>输入能力</span>
+              <label className={css.checkField}>
+                <input checked disabled type="checkbox" /> 文本
+              </label>
+              <label className={css.checkField}>
+                <input
+                  checked={selectedModel.input.includes('image')}
+                  onChange={(event) => {
+                    setDraft({
+                      ...draft,
+                      models: replaceModel(draft, selectedModel.id, {
+                        ...selectedModel,
+                        input: event.target.checked ? ['text', 'image'] : ['text'],
+                      }),
+                    });
+                  }}
+                  type="checkbox"
+                />
+                图片
+              </label>
+            </div>
+            <div className={css.inlineChecks}>
+              <span>支持的推理强度</span>
+              {(Object.keys(REASONING_LABELS) as AiReasoningEffort[]).map((effort) => (
+                <label className={css.checkField} key={effort}>
+                  <input
+                    checked={selectedModel.reasoningEfforts.includes(effort)}
+                    onChange={(event) => {
+                      const current = selectedModel.reasoningEfforts;
+                      const efforts = event.target.checked
+                        ? [...current, effort]
+                        : current.filter((candidate) => candidate !== effort);
+                      if (efforts.length === 0) return;
+                      setDraft({
+                        ...draft,
+                        models: replaceModel(draft, selectedModel.id, {
+                          ...selectedModel,
+                          reasoningEfforts: efforts,
+                        }),
+                      });
+                    }}
+                    type="checkbox"
+                  />
+                  {REASONING_LABELS[effort]}
+                </label>
+              ))}
+            </div>
+            {draft.models.length > 1 && (
+              <Button
+                className={css.dangerButton}
+                onClick={() => {
+                  const models = draft.models.filter((model) => model.id !== selectedModel.id);
+                  setDraft({ ...draft, models });
+                  setSelectedModelId(models[0]?.id ?? '');
+                }}
+                size="sm"
+                variant="ghost"
+              >
+                移除这个模型
+              </Button>
+            )}
+          </div>
+        )}
+
+        <details className={css.advanced}>
+          <summary>高级设置</summary>
+          <div className={css.twoColumns}>
+            <NumberField
+              label="请求超时（毫秒）"
+              min={1_000}
+              onChange={(value) => {
+                setDraft({ ...draft, requestTimeoutMs: value });
+              }}
+              value={draft.requestTimeoutMs}
+            />
+            <NumberField
+              label="图片请求上限（MB）"
+              min={1}
+              onChange={(value) => {
+                setDraft({ ...draft, maxImageBytes: value * 1_024 * 1_024 });
+              }}
+              value={Math.round(draft.maxImageBytes / 1_024 / 1_024)}
+            />
+          </div>
+        </details>
+        <div className={css.actionsRow}>
+          <Button disabled={busy !== null} onClick={saveProfile} variant="primary">
+            {busy === 'configuration' ? '保存中…' : '保存 Profile'}
+          </Button>
+          <Button
+            disabled={selectedModel === undefined || busy !== null}
+            onClick={setAsDefault}
+            variant="outline"
+          >
+            设为默认模型
+          </Button>
+          {settings.profiles.length > 1 && (
+            <Button
+              className={confirmDeleteProfile ? css.dangerButton : undefined}
+              disabled={busy !== null}
+              onClick={deleteProfile}
+              variant="ghost"
+            >
+              {confirmDeleteProfile ? '确认删除 Profile' : '删除 Profile'}
+            </Button>
+          )}
+        </div>
+        <Feedback error={error} notice={notice} />
+      </SettingsGroup>
+
+      <SettingsGroup
+        detail="主对话与结构化子 Agent 共用这项 Workspace 默认值。"
+        title="当前默认模型"
+      >
+        <ReadOnlyRow
+          label="Provider"
+          value={selectedDefaultProfile?.displayName ?? settings.selection.providerId}
+        />
+        <ReadOnlyRow
+          label="模型"
+          value={selectedDefaultModel?.name ?? settings.selection.modelId}
+        />
+        {selectedDefaultModel !== undefined && (
+          <label className={css.field} htmlFor="settings-default-reasoning">
+            <span>推理强度</span>
+            <select
+              className={css.select}
+              disabled={busy !== null}
+              id="settings-default-reasoning"
+              onChange={(event) => {
+                setDefaultReasoning(reasoningEffortValue(event.target.value));
+              }}
+              value={settings.selection.reasoningEffort}
+            >
+              {selectedDefaultModel.reasoningEfforts.map((effort) => (
+                <option key={effort} value={effort}>
+                  {REASONING_LABELS[effort]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </SettingsGroup>
     </SettingsPage>
   );
@@ -660,7 +1168,7 @@ function SettingsPage({
   eyebrow,
   title,
 }: {
-  readonly children: React.ReactNode;
+  readonly children: ReactNode;
   readonly eyebrow: string;
   readonly title: string;
 }) {
@@ -680,7 +1188,7 @@ function SettingsGroup({
   detail,
   title,
 }: {
-  readonly children: React.ReactNode;
+  readonly children: ReactNode;
   readonly detail?: string;
   readonly title: string;
 }) {
@@ -692,6 +1200,64 @@ function SettingsGroup({
       </div>
       <div className={css.groupBody}>{children}</div>
     </section>
+  );
+}
+
+function TextField({
+  label,
+  onChange,
+  readOnly = false,
+  value,
+}: {
+  readonly label: string;
+  readonly onChange?: (value: string) => void;
+  readonly readOnly?: boolean;
+  readonly value: string;
+}) {
+  const id = useId();
+  return (
+    <label className={css.field} htmlFor={id}>
+      <span>{label}</span>
+      <Input
+        className={css.input ?? ''}
+        id={id}
+        onChange={(event) => {
+          onChange?.(event.target.value);
+        }}
+        readOnly={readOnly}
+        value={value}
+      />
+    </label>
+  );
+}
+
+function NumberField({
+  label,
+  min,
+  onChange,
+  value,
+}: {
+  readonly label: string;
+  readonly min: number;
+  readonly onChange: (value: number) => void;
+  readonly value: number;
+}) {
+  const id = useId();
+  return (
+    <label className={css.field} htmlFor={id}>
+      <span>{label}</span>
+      <input
+        className={css.nativeInput}
+        id={id}
+        min={min}
+        onChange={(event) => {
+          const next = Number(event.target.value);
+          if (Number.isSafeInteger(next) && next >= min) onChange(next);
+        }}
+        type="number"
+        value={value}
+      />
+    </label>
   );
 }
 
@@ -730,7 +1296,7 @@ function StatusChip({
   children,
   positive,
 }: {
-  readonly children: React.ReactNode;
+  readonly children: ReactNode;
   readonly positive: boolean;
 }) {
   return (
@@ -786,6 +1352,70 @@ function ErrorState({
       </Button>
     </div>
   );
+}
+
+function manualModel(id: string, name = id): AiProviderProfile['models'][number] {
+  return {
+    contextWindow: 262_144,
+    description: '手工配置的模型',
+    id,
+    input: ['text'],
+    maxOutputTokens: 32_768,
+    name,
+    reasoningEfforts: ['off'],
+  };
+}
+
+function replaceModel(
+  profile: AiProviderProfile,
+  modelId: string,
+  replacement: AiProviderProfile['models'][number],
+): AiProviderProfile['models'] {
+  return profile.models.map((model) => (model.id === modelId ? replacement : model));
+}
+
+function uniqueProfileId(base: string, profiles: readonly AiProviderProfile[]): string {
+  if (!profiles.some((profile) => profile.id === base)) return base;
+  for (let index = 2; index <= 99; index += 1) {
+    const candidate = `${base}-${String(index)}`;
+    if (!profiles.some((profile) => profile.id === candidate)) return candidate;
+  }
+  return `${base}-${crypto.randomUUID().slice(0, 8)}`;
+}
+
+function validSelection(
+  profiles: readonly AiProviderProfile[],
+  current: TextModelSettings['selection'],
+): TextModelSettings['selection'] {
+  const currentProfile = profiles.find((profile) => profile.id === current.providerId);
+  const currentModel = currentProfile?.models.find((model) => model.id === current.modelId);
+  if (currentProfile !== undefined && currentModel !== undefined) {
+    return {
+      ...current,
+      reasoningEffort: currentModel.reasoningEfforts.includes(current.reasoningEffort)
+        ? current.reasoningEffort
+        : (currentModel.reasoningEfforts[0] ?? 'off'),
+    };
+  }
+  const profile = profiles[0];
+  const model = profile?.models[0];
+  if (profile === undefined || model === undefined) {
+    throw new Error('At least one Provider Profile and model are required.');
+  }
+  return {
+    modelId: model.id,
+    providerId: profile.id,
+    reasoningEffort: model.reasoningEfforts[0] ?? 'off',
+  };
+}
+
+function customProtocolValue(value: string): AiProviderProfile['protocol'] {
+  if (value === 'openai-responses' || value === 'anthropic-messages') return value;
+  return 'openai-completions';
+}
+
+function reasoningEffortValue(value: string): AiReasoningEffort {
+  return value in REASONING_LABELS ? (value as AiReasoningEffort) : 'off';
 }
 
 function isSettingsSectionId(value: string): value is SettingsSectionId {

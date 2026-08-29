@@ -23,6 +23,11 @@ const destination = path.join(
 
 await run('pnpm', ['install', '--frozen-lockfile'], sourceRoot);
 await run(
+  process.execPath,
+  [path.join(projectRoot, 'scripts', 'dsh', 'generate-model-catalog.mjs')],
+  projectRoot,
+);
+await run(
   'pnpm',
   ['exec', 'tsx', 'scripts/build-exe-for-python-sdk.ts', `--targets=${target}`],
   sourceRoot,

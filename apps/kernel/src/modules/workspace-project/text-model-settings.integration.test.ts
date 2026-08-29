@@ -18,30 +18,75 @@ afterEach(async () => {
 });
 
 describe('Workspace text model settings', () => {
-  it('creates a local default and persists an idempotent DeepSeek selection across restart', async () => {
+  it('creates a local default and persists idempotent multi-Provider settings across restart', async () => {
     const directory = await createTemporaryDirectory();
     const databasePath = path.join(directory, 'workspace.sqlite');
     const first = await SqliteWorkspaceRepository.open(databasePath, {
       createdAt: '2026-08-25T03:00:00.000Z',
       workspaceId: '00000000-0000-4000-8000-000000000001',
     });
-    expect(await first.getTextModelSettings()).toEqual({
-      baseUrl: 'http://127.0.0.1:11434/v1',
-      modelId: 'qwen2.5:14b',
-      providerId: 'loopback_openai',
+    const defaults = await first.getTextModelSettings();
+    expect(defaults).toMatchObject({
+      profiles: [
+        {
+          baseUrl: 'http://127.0.0.1:11434/v1',
+          id: 'loopback-openai',
+          models: [{ id: 'qwen2.5:14b' }],
+          protocol: 'openai-completions',
+        },
+      ],
       revision: 1,
+      selection: {
+        modelId: 'qwen2.5:14b',
+        providerId: 'loopback-openai',
+        reasoningEffort: 'off',
+      },
       updatedAt: '2026-08-25T03:00:00.000Z',
     });
 
     const command = {
+      configuration: {
+        profiles: [
+          ...defaults.profiles,
+          {
+            authentication: {
+              credentialRef: 'nos.credential.ai-provider.openrouter-personal',
+              kind: 'api-key' as const,
+            },
+            baseUrl: 'https://openrouter.ai/api/v1',
+            catalogProviderId: 'openrouter',
+            displayName: 'OpenRouter',
+            id: 'openrouter-personal',
+            maxImageBytes: 20_971_520,
+            models: [
+              {
+                contextWindow: 128_000,
+                description: 'OpenRouter model',
+                id: 'anthropic/claude-sonnet-4.5',
+                input: ['text' as const, 'image' as const],
+                maxOutputTokens: 16_384,
+                name: 'Claude Sonnet 4.5',
+                reasoningEfforts: ['off' as const, 'low' as const, 'high' as const],
+              },
+            ],
+            protocol: 'dsh-catalog' as const,
+            requestTimeoutMs: 120_000,
+            source: 'dsh-catalog' as const,
+          },
+        ],
+        selection: {
+          modelId: 'anthropic/claude-sonnet-4.5',
+          providerId: 'openrouter-personal',
+          reasoningEffort: 'high' as const,
+        },
+      },
       expectedRevision: 1,
       idempotencyKey: '00000000-0000-4000-8000-000000000002',
-      selection: { modelId: 'deepseek-chat', providerId: 'deepseek' as const },
       updatedAt: '2026-08-25T03:01:00.000Z',
     };
     const changed = await first.setTextModelSettings(command);
-    expect(changed).toEqual({
-      ...command.selection,
+    expect(changed).toMatchObject({
+      ...command.configuration,
       revision: 2,
       updatedAt: command.updatedAt,
     });
@@ -62,6 +107,54 @@ describe('Workspace text model settings', () => {
     await reopened.close();
   });
 
+  it('migrates the legacy DeepSeek selection into a Profile without losing its revision', async () => {
+    const directory = await createTemporaryDirectory();
+    const databasePath = path.join(directory, 'workspace.sqlite');
+    const initial = await SqliteWorkspaceRepository.open(databasePath, {
+      createdAt: '2026-08-25T03:00:00.000Z',
+      workspaceId: '00000000-0000-4000-8000-000000000020',
+    });
+    await initial.close();
+
+    const database = new Database(databasePath);
+    try {
+      database.exec(`
+        DROP TABLE workspace_ai_model_setting_commands;
+        DROP TABLE workspace_ai_model_settings;
+        DELETE FROM schema_migrations
+          WHERE migration_id = '0006_workspace_ai_model_profiles';
+        INSERT INTO workspace_text_model_settings (
+          workspace_id, provider_id, model_id, base_url, revision, updated_at
+        )
+        SELECT workspace_id, 'deepseek', 'deepseek-v4-flash', NULL, 7,
+          '2026-08-25T03:30:00.000Z'
+        FROM workspaces;
+      `);
+    } finally {
+      database.close();
+    }
+
+    const migrated = await SqliteWorkspaceRepository.open(databasePath, {
+      createdAt: '2026-08-25T04:00:00.000Z',
+      workspaceId: '00000000-0000-4000-8000-000000000021',
+    });
+    await expect(migrated.getTextModelSettings()).resolves.toMatchObject({
+      profiles: [
+        {
+          id: 'deepseek',
+          models: expect.arrayContaining([expect.objectContaining({ id: 'deepseek-v4-flash' })]),
+        },
+      ],
+      revision: 7,
+      selection: {
+        modelId: 'deepseek-v4-flash',
+        providerId: 'deepseek',
+        reasoningEffort: 'off',
+      },
+    });
+    await migrated.close();
+  });
+
   it('backs up a workspace v4 database before adding global text model settings', async () => {
     const directory = await createTemporaryDirectory();
     const databasePath = path.join(directory, 'workspace.sqlite');
@@ -74,10 +167,15 @@ describe('Workspace text model settings', () => {
     const database = new Database(databasePath);
     try {
       database.exec(`
+        DROP TABLE workspace_ai_model_setting_commands;
+        DROP TABLE workspace_ai_model_settings;
         DROP TABLE workspace_text_model_setting_commands;
         DROP TABLE workspace_text_model_settings;
         DELETE FROM schema_migrations
-          WHERE migration_id = '0005_workspace_text_model_settings';
+          WHERE migration_id IN (
+            '0005_workspace_text_model_settings',
+            '0006_workspace_ai_model_profiles'
+          );
       `);
     } finally {
       database.close();

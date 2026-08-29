@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, symlink } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,14 +25,14 @@ describe('FileCredentialBroker', () => {
     const root = await createRoot(roots);
     const encryption = fakeEncryption();
     const broker = new FileCredentialBroker(root, encryption);
-    await broker.saveDeepSeekCredential('sk-private-test-value');
+    await broker.save(DEEPSEEK_CREDENTIAL_REF, 'sk-private-test-value');
 
     const stored = await readFile(
       path.join(root, 'credentials-v1', 'deepseek-default.bin'),
       'utf8',
     );
     expect(stored).not.toContain('sk-private-test-value');
-    expect(await broker.getDeepSeekStatus()).toEqual({
+    expect(await broker.getStatus(DEEPSEEK_CREDENTIAL_REF)).toEqual({
       configured: true,
       secureStorageAvailable: true,
     });
@@ -43,11 +44,11 @@ describe('FileCredentialBroker', () => {
   it('replaces and deletes a credential without returning it from status', async () => {
     const root = await createRoot(roots);
     const broker = new FileCredentialBroker(root, fakeEncryption());
-    await broker.saveDeepSeekCredential('sk-private-first');
-    await broker.saveDeepSeekCredential('sk-private-second');
+    await broker.save(DEEPSEEK_CREDENTIAL_REF, 'sk-private-first');
+    await broker.save(DEEPSEEK_CREDENTIAL_REF, 'sk-private-second');
     expect(await broker.resolve(DEEPSEEK_CREDENTIAL_REF)).toBe('sk-private-second');
-    await broker.deleteDeepSeekCredential();
-    expect(await broker.getDeepSeekStatus()).toEqual({
+    await broker.delete(DEEPSEEK_CREDENTIAL_REF);
+    expect(await broker.getStatus(DEEPSEEK_CREDENTIAL_REF)).toEqual({
       configured: false,
       secureStorageAvailable: true,
     });
@@ -59,7 +60,9 @@ describe('FileCredentialBroker', () => {
       ...fakeEncryption(),
       isSecureStorageAvailable: () => false,
     });
-    await expect(unavailable.saveDeepSeekCredential('sk-private-value')).rejects.toMatchObject({
+    await expect(
+      unavailable.save(DEEPSEEK_CREDENTIAL_REF, 'sk-private-value'),
+    ).rejects.toMatchObject({
       code: 'CREDENTIAL_STORAGE_UNAVAILABLE',
     });
 
@@ -71,9 +74,38 @@ describe('FileCredentialBroker', () => {
       path.join(credentialDirectory, 'deepseek-default.bin'),
     );
     const broker = new FileCredentialBroker(root, fakeEncryption());
-    await expect(broker.saveDeepSeekCredential('sk-private-value')).rejects.toBeInstanceOf(
+    await expect(broker.save(DEEPSEEK_CREDENTIAL_REF, 'sk-private-value')).rejects.toBeInstanceOf(
       CredentialBrokerError,
     );
+  });
+
+  it('isolates credentials by Profile and uses path-safe hashed file names', async () => {
+    const root = await createRoot(roots);
+    const broker = new FileCredentialBroker(root, fakeEncryption());
+    const firstRef = 'nos.credential.ai-provider.openrouter-personal';
+    const secondRef = 'nos.credential.ai-provider.anthropic-work';
+    await broker.save(firstRef, 'sk-openrouter-private');
+    await broker.save(secondRef, 'sk-anthropic-private');
+
+    expect(await broker.resolve(firstRef)).toBe('sk-openrouter-private');
+    expect(await broker.resolve(secondRef)).toBe('sk-anthropic-private');
+    expect(
+      await readFile(
+        path.join(
+          root,
+          'credentials-v1',
+          `${createHash('sha256').update(firstRef).digest('hex')}.bin`,
+        ),
+        'utf8',
+      ),
+    ).not.toContain('sk-openrouter-private');
+
+    await broker.delete(firstRef);
+    await expect(broker.resolve(firstRef)).rejects.toMatchObject({
+      code: 'CREDENTIAL_NOT_CONFIGURED',
+    });
+    await expect(broker.resolve(secondRef)).resolves.toBe('sk-anthropic-private');
+    await expect(broker.save('nos.credential.ai-provider../escape', 'secret')).rejects.toThrow();
   });
 });
 

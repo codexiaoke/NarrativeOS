@@ -244,6 +244,25 @@ const WORKSPACE_MIGRATIONS: readonly SqlMigration[] = [
       FROM workspaces;
     `,
   },
+  {
+    id: '0006_workspace_ai_model_profiles',
+    sql: `
+      CREATE TABLE workspace_ai_model_settings (
+        workspace_id TEXT PRIMARY KEY NOT NULL REFERENCES workspaces(workspace_id) ON DELETE CASCADE,
+        configuration_json TEXT NOT NULL CHECK (length(configuration_json) BETWEEN 2 AND 8388608),
+        revision INTEGER NOT NULL CHECK (revision >= 1),
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE workspace_ai_model_setting_commands (
+        idempotency_key TEXT PRIMARY KEY NOT NULL,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id) ON DELETE CASCADE,
+        configuration_fingerprint TEXT NOT NULL,
+        result_json TEXT NOT NULL,
+        occurred_at TEXT NOT NULL
+      );
+    `,
+  },
 ];
 
 const PROJECT_MIGRATIONS: readonly SqlMigration[] = [

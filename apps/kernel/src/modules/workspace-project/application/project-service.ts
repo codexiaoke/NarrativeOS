@@ -12,8 +12,8 @@ import {
   type ProjectSummary,
 } from '../domain/project';
 import {
-  normalizeTextModelSelection,
-  type TextModelSelection,
+  normalizeTextModelConfiguration,
+  type TextModelConfiguration,
   type TextModelSettings,
 } from '../domain/text-model-settings';
 import type {
@@ -101,14 +101,14 @@ export class WorkspaceProjectService {
   }
 
   public setTextModelSettings(input: {
+    readonly configuration: TextModelConfiguration;
     readonly expectedRevision: number;
     readonly idempotencyKey: string;
-    readonly selection: TextModelSelection;
   }): Promise<TextModelSettings> {
     return this.#repository.setTextModelSettings({
+      configuration: normalizeTextModelConfiguration(input.configuration),
       expectedRevision: input.expectedRevision,
       idempotencyKey: input.idempotencyKey,
-      selection: normalizeTextModelSelection(input.selection),
       updatedAt: this.#clock.now(),
     });
   }

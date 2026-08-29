@@ -1,7 +1,10 @@
 import type {
   AiProviderCatalog,
-  DeepSeekConnectionTestResult,
-  TextModelSelection,
+  AiProviderConnectionTestResult,
+  AiProviderCredentialStatus,
+  AiProviderDiscoverModelsRequest,
+  AiProviderDiscoveredModels,
+  TextModelConfiguration,
   TextModelSettings,
   ArtifactListState,
   ArtifactRecord,
@@ -164,16 +167,19 @@ declare global {
   interface Window {
     readonly narrativeOS: {
       readonly aiProviders: {
-        deleteDeepSeekCredential(): Promise<AiProviderCatalog>;
+        deleteCredential(profileId: string): Promise<AiProviderCredentialStatus>;
+        discoverModels(
+          input: AiProviderDiscoverModelsRequest['payload'],
+        ): Promise<AiProviderDiscoveredModels>;
         getCatalog(): Promise<AiProviderCatalog>;
         getTextModelSettings(): Promise<TextModelSettings>;
-        saveDeepSeekCredential(apiKey: string): Promise<AiProviderCatalog>;
+        saveCredential(profileId: string, apiKey: string): Promise<AiProviderCredentialStatus>;
         setTextModelSettings(input: {
+          readonly configuration: TextModelConfiguration;
           readonly expectedRevision: number;
           readonly idempotencyKey: string;
-          readonly selection: TextModelSelection;
         }): Promise<TextModelSettings>;
-        testDeepSeekConnection(): Promise<DeepSeekConnectionTestResult>;
+        testConnection(profileId: string): Promise<AiProviderConnectionTestResult>;
       };
       readonly artifacts: {
         import(

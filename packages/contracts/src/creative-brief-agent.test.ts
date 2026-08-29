@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { PROTOCOL_VERSION } from './protocol';
+
 import {
   createNarrativeStartCreativeBriefAgentRunRequest,
   creativeBriefCandidateContentSchema,
@@ -203,7 +205,7 @@ describe('Creative Brief Agent contracts', () => {
     );
 
     expect(request.operation).toBe('narrative.startCreativeBriefAgentRun');
-    expect(request.protocolVersion).toBe(38);
+    expect(request.protocolVersion).toBe(PROTOCOL_VERSION);
   });
 
   it('accepts persisted user and assistant conversation messages', () => {

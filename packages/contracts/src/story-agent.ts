@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
 import {
-  DEEPSEEK_API_BASE_URL,
-  DEEPSEEK_CREDENTIAL_REF,
   DEEPSEEK_PROVIDER_ID,
+  aiProviderBaseUrlSchema,
+  aiProviderCredentialRefSchema,
 } from './ai-provider';
 import { creativeDecisionProposalSchema, creativeDecisionSchema } from './creative-decision';
 import {
@@ -93,8 +93,8 @@ export const loopbackOpenAiProviderSchema = z
 
 export const deepSeekStoryAgentProviderSchema = z
   .object({
-    baseUrl: z.literal(DEEPSEEK_API_BASE_URL),
-    credentialRef: z.literal(DEEPSEEK_CREDENTIAL_REF),
+    baseUrl: aiProviderBaseUrlSchema,
+    credentialRef: aiProviderCredentialRefSchema,
     dataOutboundApproved: z.literal(true),
     modelId: z.string().trim().min(1).max(120),
     providerId: z.literal(DEEPSEEK_PROVIDER_ID),

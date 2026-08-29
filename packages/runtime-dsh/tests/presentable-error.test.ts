@@ -13,7 +13,7 @@ describe('presentRuntimeError', () => {
 
   it('keeps credential and network recovery actions specific', () => {
     expect(presentRuntimeError(new Error('credential_not_configured'))).toBe(
-      '请先配置 DeepSeek API Key。',
+      '请先配置当前模型服务的 API Key。',
     );
     expect(presentRuntimeError(new Error('fetch failed: ECONNRESET'))).toBe(
       '连接模型服务失败，请检查网络后重试。',

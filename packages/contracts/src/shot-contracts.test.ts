@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { PROTOCOL_VERSION } from './protocol';
+
 import {
   createProductionCreateShotPlanRequest,
   productionCreateShotPlanRequestSchema,
@@ -23,7 +25,7 @@ describe('shot contract schemas', () => {
     });
 
     expect(request.operation).toBe('production.createShotPlanVersion');
-    expect(request.protocolVersion).toBe(38);
+    expect(request.protocolVersion).toBe(PROTOCOL_VERSION);
     expect(request.payload.draft.timing.targetDurationFrames).toBe(72);
   });
 

@@ -1,6 +1,6 @@
 # TASK-0106 DSH 多 Provider 模型配置与统一运行链
 
-状态：In Progress
+状态：Complete
 
 ## 1. Goal
 
@@ -33,15 +33,15 @@
 
 ## 5. Acceptance criteria
 
-- [ ] 设置页不再是 DeepSeek 单卡；可查看多个 Provider Profile，新增/编辑/删除非内置 Profile。
-- [ ] 可从锁定 DSH catalog 选模型，也可手工增加模型；OpenAI-compatible Endpoint 可发现模型候选。
-- [ ] 每个 Profile 的凭据独立保存、测试和删除，状态可见但值永不回显。
-- [ ] 默认选择和 Profile 在应用重启后恢复；旧 DeepSeek/loopback 设置无损迁移。
-- [ ] 输入框按 Provider 区分同名 Model ID，推理强度来自模型能力。
-- [ ] 非 DeepSeek Profile 能生成正确 DSH 启动配置；主会话和结构化子 Agent 不回退到 DeepSeek。
-- [ ] `local-only` 项目不能把内容发送到远端 Profile；loopback 本地 Profile 保持可用。
-- [ ] 连接/发现错误稳定、脱敏、可重试，不保存原始 Provider 响应。
-- [ ] `pnpm check`、`pnpm package`、`pnpm smoke` 与真实 Electron 验收通过。
+- [x] 设置页不再是 DeepSeek 单卡；可查看多个 Provider Profile，新增/编辑/删除非内置 Profile。
+- [x] 可从锁定 DSH catalog 选模型，也可手工增加模型；OpenAI-compatible Endpoint 可发现模型候选。
+- [x] 每个 Profile 的凭据独立保存、测试和删除，状态可见但值永不回显。
+- [x] 默认选择和 Profile 在应用重启后恢复；旧 DeepSeek/loopback 设置无损迁移。
+- [x] 输入框按 Provider 区分同名 Model ID，推理强度来自模型能力。
+- [x] 非 DeepSeek Profile 能生成正确 DSH 启动配置；主会话和结构化子 Agent 不回退到 DeepSeek。
+- [x] `local-only` 项目不能把内容发送到远端 Profile；loopback 本地 Profile 保持可用。
+- [x] 连接/发现错误稳定、脱敏、可重试，不保存原始 Provider 响应。
+- [x] `pnpm check`、`pnpm package`、`pnpm smoke` 与真实 Electron 验收通过。
 
 ## 6. Architecture constraints
 
@@ -75,4 +75,8 @@
 
 ## 10. Completion evidence
 
-待实现完成后填写。
+- 锁定 DSH/pi-ai 目录生成并打包 30 个 API-Key Provider、854 个模型；真实 Electron 下展开目录确认 Anthropic、Google Gemini、OpenAI、OpenRouter、Groq、Mistral、xAI、Moonshot 等选项，OpenAI 显示 38 个模型。
+- Workspace migration `0006_workspace_ai_model_profiles` 在真实旧用户数据上恢复 `deepseek-chat` 默认选择；Profile、revision、幂等、重启和旧 DeepSeek/loopback 迁移由 SQLite 集成测试覆盖。
+- Main Credential Broker 按 Profile 隔离 OS-backed 密文；IPC/Preload 只暴露写入、删除、测试、发现与脱敏状态。真实升级验收发现并修复 catalog status DTO 的严格校验错误，并加入 Schema 回归测试。
+- DSH 主会话和 Kernel 结构化 Agent 使用相同 Workspace 配置；非 DeepSeek 测试验证实际 Provider route、单 Profile secret 注入、推理事件、工具、子 Agent、并行工作流和结构化输出。正式 Run 锁定实际 Endpoint、Model 与 CredentialRef，并以完整快照匹配 Profile，避免同名 Model ID 歧义。
+- 最终验证：`pnpm check` 通过（107 个测试文件，461 项测试）；`pnpm package` 通过；`pnpm smoke` 通过并输出 Protocol v39 `smoke.ready`；最终打包 `.app` 真实启动后模型设置页显示“30 个 Provider · 854 个锁定版本模型”且无依赖错误。

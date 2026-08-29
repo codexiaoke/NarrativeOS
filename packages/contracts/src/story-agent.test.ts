@@ -7,7 +7,7 @@ import {
 } from './story-agent';
 
 describe('Story Agent provider contracts', () => {
-  it('accepts only the fixed DeepSeek endpoint and credential reference', () => {
+  it('accepts a validated authenticated HTTPS Provider snapshot', () => {
     const request = createNarrativeStartStoryAgentRunRequest(id(), {
       idempotencyKey: id(),
       instruction: '强化核心冲突。',
@@ -28,6 +28,27 @@ describe('Story Agent provider contracts', () => {
         payload: {
           ...request.payload,
           provider: { ...request.payload.provider, baseUrl: 'https://example.com' },
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      narrativeStartStoryAgentRunRequestSchema.safeParse({
+        ...request,
+        payload: {
+          ...request.payload,
+          provider: {
+            ...request.payload.provider,
+            baseUrl: 'http://provider.example.com',
+          },
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      narrativeStartStoryAgentRunRequestSchema.safeParse({
+        ...request,
+        payload: {
+          ...request.payload,
+          provider: { ...request.payload.provider, credentialRef: '../secret' },
         },
       }).success,
     ).toBe(false);

@@ -3,7 +3,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AiProviderCatalog, ProjectSummary } from '@narrativeos/contracts';
+import type {
+  AiProviderCatalog,
+  AiProviderProfile,
+  ProjectSummary,
+  TextModelSettings,
+} from '@narrativeos/contracts';
 import type {
   RuntimeEvent,
   RuntimeSendMessageInput,
@@ -19,22 +24,63 @@ class ResizeObserverStub {
   disconnect(): void {}
 }
 
-const catalog: AiProviderCatalog = {
-  providers: [
+const deepSeekProfile: AiProviderProfile = {
+  authentication: {
+    credentialRef: 'nos.credential.ai-provider.deepseek',
+    kind: 'api-key',
+  },
+  baseUrl: 'https://api.deepseek.com',
+  catalogProviderId: 'deepseek',
+  displayName: 'DeepSeek',
+  id: 'deepseek',
+  maxImageBytes: 20 * 1_024 * 1_024,
+  models: [
     {
-      baseUrl: 'https://api.deepseek.com' as const,
-      configured: true,
-      credentialRef: 'nos.credential.ai-provider.deepseek.default' as const,
-      displayName: 'DeepSeek' as const,
-      providerId: 'deepseek' as const,
-      recommendedModels: ['deepseek-v4-flash', 'deepseek-v4-pro'],
-      secureStorageAvailable: true,
+      contextWindow: 131_072,
+      description: '速度优先',
+      id: 'deepseek-v4-flash',
+      input: ['text'],
+      maxOutputTokens: 8_192,
+      name: 'DeepSeek V4 Flash',
+      reasoningEfforts: ['off', 'low', 'high', 'max'],
     },
   ],
+  protocol: 'dsh-catalog',
+  requestTimeoutMs: 120_000,
+  source: 'dsh-catalog',
+};
+
+const textModelSettings: TextModelSettings = {
+  profiles: [deepSeekProfile],
+  revision: 1,
+  selection: {
+    modelId: 'deepseek-v4-flash',
+    providerId: 'deepseek',
+    reasoningEffort: 'high',
+  },
+  updatedAt: '2026-08-29T00:00:00.000Z',
+};
+
+const catalog: AiProviderCatalog = {
+  presets: [
+    {
+      api: 'openai-completions',
+      baseUrl: deepSeekProfile.baseUrl,
+      catalogProviderId: 'deepseek',
+      displayName: deepSeekProfile.displayName,
+      models: deepSeekProfile.models,
+      requiresApiKey: true,
+    },
+  ],
+  profiles: [{ configured: true, profile: deepSeekProfile, secureStorageAvailable: true }],
+  revision: textModelSettings.revision,
+  selection: textModelSettings.selection,
+  updatedAt: textModelSettings.updatedAt,
 };
 
 const unconfiguredCatalog: AiProviderCatalog = {
-  providers: [{ ...catalog.providers[0], configured: false }],
+  ...catalog,
+  profiles: catalog.profiles.map((profile) => ({ ...profile, configured: false })),
 };
 
 const modelCatalog = {
@@ -44,6 +90,7 @@ const modelCatalog = {
       id: 'deepseek-v4-flash',
       name: 'DeepSeek V4 Flash',
       provider: 'deepseek-official' as const,
+      providerName: 'DeepSeek',
       reasoningEfforts: ['off', 'low', 'high', 'max'] as const,
     },
     {
@@ -51,6 +98,7 @@ const modelCatalog = {
       id: 'deepseek-v4-pro',
       name: 'DeepSeek V4 Pro',
       provider: 'deepseek-official' as const,
+      providerName: 'DeepSeek',
       reasoningEfforts: ['off', 'low', 'high', 'max'] as const,
     },
   ],
@@ -83,24 +131,31 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
   return {
     bridge: {
       aiProviders: {
-        deleteDeepSeekCredential: vi.fn(async () => unconfiguredCatalog),
-        getCatalog: vi.fn(async () => catalog),
-        getTextModelSettings: vi.fn(async () => ({
-          modelId: 'deepseek-chat',
-          providerId: 'deepseek' as const,
-          revision: 1,
-          updatedAt: '2026-08-29T00:00:00.000Z',
+        deleteCredential: vi.fn(async (profileId: string) => ({
+          configured: false,
+          profileId,
+          secureStorageAvailable: true,
         })),
-        saveDeepSeekCredential: vi.fn(async () => catalog),
+        discoverModels: vi.fn(async (input: { readonly profile: AiProviderProfile }) => ({
+          models: input.profile.models.map((model) => ({ id: model.id, name: model.name })),
+          profileId: input.profile.id,
+        })),
+        getCatalog: vi.fn(async () => catalog),
+        getTextModelSettings: vi.fn(async () => textModelSettings),
+        saveCredential: vi.fn(async (profileId: string) => ({
+          configured: true,
+          profileId,
+          secureStorageAvailable: true,
+        })),
         setTextModelSettings: vi.fn(async (input) => ({
-          ...input.selection,
+          ...input.configuration,
           revision: input.expectedRevision + 1,
           updatedAt: '2026-08-29T00:01:00.000Z',
         })),
-        testDeepSeekConnection: vi.fn(async () => ({
+        testConnection: vi.fn(async (profileId: string) => ({
           checkedAt: '2026-08-29T00:02:00.000Z',
-          endpoint: 'https://api.deepseek.com/models' as const,
-          providerId: 'deepseek' as const,
+          endpoint: 'https://api.deepseek.com' as const,
+          profileId,
           status: 'ready' as const,
         })),
       },
@@ -202,7 +257,7 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
       },
       system: {
         getHealth: vi.fn(async () => ({
-          protocolVersion: 38 as const,
+          protocolVersion: 39 as const,
           service: 'production-kernel' as const,
           startedAt: '2026-08-29T00:00:00.000Z',
           status: 'ready' as const,
@@ -530,50 +585,45 @@ describe('App', () => {
     expect(screen.queryByText('数据与隐私')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '模型' }));
-    const apiKeyInput = await screen.findByLabelText('API Key');
-    expect(screen.getByText('已配置')).toBeTruthy();
+    const apiKeyInput = await screen.findByLabelText(/API Key/u);
+    expect(screen.getByText('可用')).toBeTruthy();
+    expect(screen.getByText(/1 个 Provider/u)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '测试连接' }));
     expect(await screen.findByText(/连接正常/u)).toBeTruthy();
-    expect(runtime.bridge.aiProviders.testDeepSeekConnection).toHaveBeenCalledOnce();
+    expect(runtime.bridge.aiProviders.testConnection).toHaveBeenCalledWith('deepseek');
 
     fireEvent.change(apiKeyInput, { target: { value: 'sk-replacement-key' } });
-    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存凭据' }));
     await waitFor(() => {
-      expect(runtime.bridge.aiProviders.saveDeepSeekCredential).toHaveBeenCalledWith(
+      expect(runtime.bridge.aiProviders.saveCredential).toHaveBeenCalledWith(
+        'deepseek',
         'sk-replacement-key',
       );
     });
     expect(await screen.findByText('DeepSeek 凭据已保存。')).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText('服务'), {
-      target: { value: 'loopback_openai' },
-    });
-    fireEvent.change(screen.getByLabelText('Model ID'), {
-      target: { value: 'qwen3:8b' },
-    });
-    fireEvent.change(screen.getByLabelText('Base URL'), {
-      target: { value: 'http://127.0.0.1:11434/v1' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: '保存默认模型' }));
+    fireEvent.click(screen.getByRole('button', { name: '设为默认模型' }));
     await waitFor(() => {
       expect(runtime.bridge.aiProviders.setTextModelSettings).toHaveBeenCalledWith(
         expect.objectContaining({
           expectedRevision: 1,
-          selection: {
-            baseUrl: 'http://127.0.0.1:11434/v1',
-            modelId: 'qwen3:8b',
-            providerId: 'loopback_openai',
-          },
+          configuration: expect.objectContaining({
+            selection: {
+              modelId: 'deepseek-v4-flash',
+              providerId: 'deepseek',
+              reasoningEffort: 'high',
+            },
+          }),
         }),
       );
     });
 
     fireEvent.click(screen.getByRole('button', { name: '删除凭据' }));
-    expect(runtime.bridge.aiProviders.deleteDeepSeekCredential).not.toHaveBeenCalled();
+    expect(runtime.bridge.aiProviders.deleteCredential).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '确认删除凭据' }));
     await waitFor(() => {
-      expect(runtime.bridge.aiProviders.deleteDeepSeekCredential).toHaveBeenCalledOnce();
+      expect(runtime.bridge.aiProviders.deleteCredential).toHaveBeenCalledWith('deepseek');
     });
     expect(await screen.findByText('DeepSeek 凭据已删除。')).toBeTruthy();
 
@@ -585,10 +635,80 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: '关于' }));
     expect(screen.getByRole('heading', { name: '关于 NarrativeOS' })).toBeTruthy();
     expect(screen.getByText('Production Kernel')).toBeTruthy();
-    expect(screen.getByText('v38')).toBeTruthy();
+    expect(screen.getByText('v39')).toBeTruthy();
 
     fireEvent.keyDown(screen.getByRole('dialog', { name: '设置' }), { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: '设置' })).toBeNull();
+  });
+
+  it('adds another Provider Profile from the pinned DSH model catalog', async () => {
+    const runtime = fakeBridge();
+    const openAiProfile: AiProviderProfile = {
+      authentication: {
+        credentialRef: 'nos.credential.ai-provider.openai',
+        kind: 'api-key',
+      },
+      baseUrl: 'https://api.openai.com/v1',
+      catalogProviderId: 'openai',
+      displayName: 'OpenAI',
+      id: 'openai',
+      maxImageBytes: 20 * 1_024 * 1_024,
+      models: [
+        {
+          contextWindow: 400_000,
+          description: 'OpenAI model',
+          id: 'gpt-5.4',
+          input: ['text', 'image'],
+          maxOutputTokens: 128_000,
+          name: 'GPT-5.4',
+          reasoningEfforts: ['off', 'low', 'medium', 'high', 'xhigh'],
+        },
+      ],
+      protocol: 'dsh-catalog',
+      requestTimeoutMs: 120_000,
+      source: 'dsh-catalog',
+    };
+    runtime.bridge.aiProviders.getCatalog.mockResolvedValue({
+      ...catalog,
+      presets: [
+        ...catalog.presets,
+        {
+          api: 'openai-responses',
+          baseUrl: openAiProfile.baseUrl,
+          catalogProviderId: 'openai',
+          displayName: openAiProfile.displayName,
+          models: openAiProfile.models,
+          requiresApiKey: true,
+        },
+      ],
+    });
+    render(<App bridge={runtime.bridge} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    fireEvent.click(screen.getByRole('button', { name: '模型' }));
+    fireEvent.change(await screen.findByLabelText('从 DSH 目录添加'), {
+      target: { value: 'openai' },
+    });
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: '设置' })).getByRole('button', { name: '添加' }),
+    );
+
+    await waitFor(() => {
+      expect(runtime.bridge.aiProviders.setTextModelSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          expectedRevision: 1,
+          configuration: expect.objectContaining({
+            profiles: expect.arrayContaining([
+              expect.objectContaining({
+                catalogProviderId: 'openai',
+                id: 'openai',
+                protocol: 'dsh-catalog',
+              }),
+            ]),
+          }),
+        }),
+      );
+    });
   });
 
   it('persists the selected send shortcut and applies it to the composer', async () => {
@@ -646,7 +766,7 @@ describe('App', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     fireEvent.click(screen.getByRole('button', { name: '模型' }));
-    expect(await screen.findByLabelText('API Key')).toBeTruthy();
+    expect(await screen.findByLabelText(/API Key/u)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Agent 与工具' }));
     expect(await screen.findByText('当前 DSH Runtime 未开放会话命令列表。')).toBeTruthy();

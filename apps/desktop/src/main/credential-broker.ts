@@ -1,8 +1,13 @@
+import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { chmod, lstat, mkdir, open, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 
-import { DEEPSEEK_CREDENTIAL_REF, deepSeekApiKeySchema } from '@narrativeos/contracts';
+import {
+  DEEPSEEK_CREDENTIAL_REF,
+  aiProviderApiKeySchema,
+  aiProviderCredentialRefSchema,
+} from '@narrativeos/contracts';
 
 const CREDENTIAL_DIRECTORY = 'credentials-v1';
 const DEEPSEEK_CREDENTIAL_FILE = 'deepseek-default.bin';
@@ -25,18 +30,17 @@ export interface SecretEncryption {
 }
 
 export interface CredentialBroker {
-  deleteDeepSeekCredential(): Promise<void>;
-  getDeepSeekStatus(): Promise<{
+  delete(credentialRef: string): Promise<void>;
+  getStatus(credentialRef: string): Promise<{
     readonly configured: boolean;
     readonly secureStorageAvailable: boolean;
   }>;
   resolve(credentialRef: string): Promise<string>;
-  saveDeepSeekCredential(apiKey: string): Promise<void>;
+  save(credentialRef: string, apiKey: string): Promise<void>;
 }
 
 export class FileCredentialBroker implements CredentialBroker {
   readonly #credentialDirectory: string;
-  readonly #deepSeekCredentialPath: string;
 
   public constructor(
     userDataRoot: string,
@@ -44,34 +48,33 @@ export class FileCredentialBroker implements CredentialBroker {
   ) {
     if (!path.isAbsolute(userDataRoot)) throw new Error('Credential root must be absolute.');
     this.#credentialDirectory = path.join(userDataRoot, CREDENTIAL_DIRECTORY);
-    this.#deepSeekCredentialPath = path.join(this.#credentialDirectory, DEEPSEEK_CREDENTIAL_FILE);
   }
 
-  public async getDeepSeekStatus(): Promise<{
+  public async getStatus(credentialRefInput: string): Promise<{
     readonly configured: boolean;
     readonly secureStorageAvailable: boolean;
   }> {
+    const credentialPath = this.#credentialPath(credentialRefInput);
     const secureStorageAvailable = this.encryption.isSecureStorageAvailable();
     return {
-      configured:
-        secureStorageAvailable &&
-        (await this.#isRegularCredentialFile(this.#deepSeekCredentialPath)),
+      configured: secureStorageAvailable && (await this.#isRegularCredentialFile(credentialPath)),
       secureStorageAvailable,
     };
   }
 
-  public async saveDeepSeekCredential(apiKeyInput: string): Promise<void> {
+  public async save(credentialRefInput: string, apiKeyInput: string): Promise<void> {
     this.#assertSecureStorage();
-    const apiKey = deepSeekApiKeySchema.parse(apiKeyInput);
+    const credentialPath = this.#credentialPath(credentialRefInput);
+    const apiKey = aiProviderApiKeySchema.parse(apiKeyInput);
     await this.#ensureCredentialDirectory();
-    await this.#assertCredentialFileSafeOrMissing(this.#deepSeekCredentialPath);
+    await this.#assertCredentialFileSafeOrMissing(credentialPath);
     const encrypted = this.encryption.encryptString(apiKey);
     if (encrypted.byteLength === 0 || encrypted.byteLength > MAX_ENCRYPTED_CREDENTIAL_BYTES) {
       throw new CredentialBrokerError('CREDENTIAL_STORAGE_INVALID');
     }
     const noFollow = 'O_NOFOLLOW' in constants ? constants.O_NOFOLLOW : 0;
     const file = await open(
-      this.#deepSeekCredentialPath,
+      credentialPath,
       constants.O_CREAT | constants.O_TRUNC | constants.O_WRONLY | noFollow,
       0o600,
     ).catch(() => {
@@ -83,28 +86,27 @@ export class FileCredentialBroker implements CredentialBroker {
     } finally {
       await file.close();
     }
-    await chmod(this.#deepSeekCredentialPath, 0o600);
+    await chmod(credentialPath, 0o600);
   }
 
-  public async deleteDeepSeekCredential(): Promise<void> {
-    await this.#assertCredentialFileSafeOrMissing(this.#deepSeekCredentialPath);
-    await rm(this.#deepSeekCredentialPath, { force: true });
+  public async delete(credentialRefInput: string): Promise<void> {
+    const credentialPath = this.#credentialPath(credentialRefInput);
+    await this.#assertCredentialFileSafeOrMissing(credentialPath);
+    await rm(credentialPath, { force: true });
   }
 
-  public async resolve(credentialRef: string): Promise<string> {
-    if (credentialRef !== DEEPSEEK_CREDENTIAL_REF) {
-      throw new CredentialBrokerError('CREDENTIAL_NOT_CONFIGURED');
-    }
+  public async resolve(credentialRefInput: string): Promise<string> {
+    const credentialPath = this.#credentialPath(credentialRefInput);
     this.#assertSecureStorage();
-    if (!(await this.#isRegularCredentialFile(this.#deepSeekCredentialPath))) {
+    if (!(await this.#isRegularCredentialFile(credentialPath))) {
       throw new CredentialBrokerError('CREDENTIAL_NOT_CONFIGURED');
     }
-    const encrypted = await readFile(this.#deepSeekCredentialPath);
+    const encrypted = await readFile(credentialPath);
     if (encrypted.byteLength === 0 || encrypted.byteLength > MAX_ENCRYPTED_CREDENTIAL_BYTES) {
       throw new CredentialBrokerError('CREDENTIAL_STORAGE_INVALID');
     }
     try {
-      return deepSeekApiKeySchema.parse(this.encryption.decryptString(encrypted));
+      return aiProviderApiKeySchema.parse(this.encryption.decryptString(encrypted));
     } catch {
       throw new CredentialBrokerError('CREDENTIAL_STORAGE_INVALID');
     }
@@ -114,6 +116,15 @@ export class FileCredentialBroker implements CredentialBroker {
     if (!this.encryption.isSecureStorageAvailable()) {
       throw new CredentialBrokerError('CREDENTIAL_STORAGE_UNAVAILABLE');
     }
+  }
+
+  #credentialPath(credentialRefInput: string): string {
+    const credentialRef = aiProviderCredentialRefSchema.parse(credentialRefInput);
+    const fileName =
+      credentialRef === DEEPSEEK_CREDENTIAL_REF
+        ? DEEPSEEK_CREDENTIAL_FILE
+        : `${createHash('sha256').update(credentialRef).digest('hex')}.bin`;
+    return path.join(this.#credentialDirectory, fileName);
   }
 
   async #ensureCredentialDirectory(): Promise<void> {

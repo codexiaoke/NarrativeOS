@@ -1,8 +1,10 @@
 import {
+  AI_PROVIDER_DELETE_CREDENTIAL_CHANNEL,
+  AI_PROVIDER_DISCOVER_MODELS_CHANNEL,
   AI_PROVIDER_GET_CATALOG_CHANNEL,
   AI_PROVIDER_GET_TEXT_MODEL_SETTINGS_CHANNEL,
-  AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_CHANNEL,
-  AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_CHANNEL,
+  AI_PROVIDER_SAVE_CREDENTIAL_CHANNEL,
+  AI_PROVIDER_TEST_CONNECTION_CHANNEL,
   AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_CHANNEL,
   ARTIFACT_IMPORT_CHANNEL,
   ARTIFACT_LIST_CHANNEL,
@@ -534,31 +536,81 @@ describe('NarrativeOS preload project bridge', () => {
 
   it('exposes one-way AI Provider credential capabilities without a secret read method', async () => {
     const secret = 'sk-private-test-value';
-    const catalog = {
-      providers: [
+    const profile = {
+      authentication: {
+        credentialRef: 'nos.credential.ai-provider.deepseek.default',
+        kind: 'api-key' as const,
+      },
+      baseUrl: 'https://api.deepseek.com',
+      catalogProviderId: 'deepseek',
+      displayName: 'DeepSeek',
+      id: 'deepseek',
+      maxImageBytes: 20 * 1_024 * 1_024,
+      models: [
         {
-          baseUrl: 'https://api.deepseek.com',
-          configured: true,
-          credentialRef: 'nos.credential.ai-provider.deepseek.default',
-          displayName: 'DeepSeek',
-          providerId: 'deepseek',
-          recommendedModels: ['deepseek-v4-flash', 'deepseek-v4-pro'],
-          secureStorageAvailable: true,
+          contextWindow: 131_072,
+          description: '快速模型',
+          id: 'deepseek-chat',
+          input: ['text' as const],
+          maxOutputTokens: 8_192,
+          name: 'DeepSeek Chat',
+          reasoningEfforts: ['off' as const, 'high' as const],
         },
       ],
+      protocol: 'dsh-catalog' as const,
+      requestTimeoutMs: 120_000,
+      source: 'dsh-catalog' as const,
+    };
+    const selection = {
+      modelId: 'deepseek-chat',
+      providerId: 'deepseek',
+      reasoningEffort: 'high' as const,
+    };
+    const catalog = {
+      presets: [
+        {
+          api: 'openai-completions',
+          baseUrl: 'https://api.deepseek.com',
+          catalogProviderId: 'deepseek',
+          displayName: 'DeepSeek',
+          models: profile.models,
+          requiresApiKey: true,
+        },
+      ],
+      profiles: [{ configured: true, profile, secureStorageAvailable: true }],
+      revision: 2,
+      selection,
+      updatedAt: '2026-08-25T00:00:00.000Z',
     };
     const textModelSettings = {
-      modelId: 'deepseek-chat',
-      providerId: 'deepseek' as const,
+      profiles: [profile],
       revision: 2,
+      selection,
       updatedAt: '2026-08-25T00:00:00.000Z',
+    };
+    const credentialStatus = {
+      configured: true,
+      profileId: 'deepseek',
+      secureStorageAvailable: true,
     };
     electron.invoke.mockImplementation(async (channel: string) => {
       if (channel === AI_PROVIDER_GET_CATALOG_CHANNEL) {
         return successResponse('aiProvider.getCatalog', catalog);
       }
-      if (channel === AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_CHANNEL) {
-        return successResponse('aiProvider.saveDeepSeekCredential', catalog);
+      if (channel === AI_PROVIDER_SAVE_CREDENTIAL_CHANNEL) {
+        return successResponse('aiProvider.saveCredential', credentialStatus);
+      }
+      if (channel === AI_PROVIDER_DELETE_CREDENTIAL_CHANNEL) {
+        return successResponse('aiProvider.deleteCredential', {
+          ...credentialStatus,
+          configured: false,
+        });
+      }
+      if (channel === AI_PROVIDER_DISCOVER_MODELS_CHANNEL) {
+        return successResponse('aiProvider.discoverModels', {
+          models: [{ id: 'deepseek-chat', name: 'DeepSeek Chat' }],
+          profileId: 'deepseek',
+        });
       }
       if (channel === AI_PROVIDER_GET_TEXT_MODEL_SETTINGS_CHANNEL) {
         return successResponse('aiProvider.getTextModelSettings', textModelSettings);
@@ -566,11 +618,11 @@ describe('NarrativeOS preload project bridge', () => {
       if (channel === AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_CHANNEL) {
         return successResponse('aiProvider.setTextModelSettings', textModelSettings);
       }
-      if (channel === AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_CHANNEL) {
-        return successResponse('aiProvider.testDeepSeekConnection', {
+      if (channel === AI_PROVIDER_TEST_CONNECTION_CHANNEL) {
+        return successResponse('aiProvider.testConnection', {
           checkedAt: '2026-08-25T00:00:00.000Z',
-          endpoint: 'https://api.deepseek.com/models',
-          providerId: 'deepseek',
+          endpoint: 'https://api.deepseek.com',
+          profileId: 'deepseek',
           status: 'ready',
         });
       }
@@ -578,29 +630,39 @@ describe('NarrativeOS preload project bridge', () => {
     });
 
     await expect(bridge.aiProviders.getCatalog()).resolves.toEqual(catalog);
-    await expect(bridge.aiProviders.saveDeepSeekCredential(secret)).resolves.toEqual(catalog);
+    await expect(bridge.aiProviders.saveCredential('deepseek', secret)).resolves.toEqual(
+      credentialStatus,
+    );
+    await expect(bridge.aiProviders.deleteCredential('deepseek')).resolves.toMatchObject({
+      configured: false,
+    });
+    await expect(bridge.aiProviders.discoverModels({ profile })).resolves.toMatchObject({
+      profileId: 'deepseek',
+    });
     await expect(bridge.aiProviders.getTextModelSettings()).resolves.toEqual(textModelSettings);
     await expect(
       bridge.aiProviders.setTextModelSettings({
+        configuration: { profiles: [profile], selection },
         expectedRevision: 1,
         idempotencyKey,
-        selection: { modelId: 'deepseek-chat', providerId: 'deepseek' },
       }),
     ).resolves.toEqual(textModelSettings);
-    await expect(bridge.aiProviders.testDeepSeekConnection()).resolves.toMatchObject({
-      providerId: 'deepseek',
+    await expect(bridge.aiProviders.testConnection('deepseek')).resolves.toMatchObject({
+      profileId: 'deepseek',
       status: 'ready',
     });
-    expect(electron.invoke).toHaveBeenCalledWith(AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_CHANNEL, {
+    expect(electron.invoke).toHaveBeenCalledWith(AI_PROVIDER_SAVE_CREDENTIAL_CHANNEL, {
       apiKey: secret,
+      profileId: 'deepseek',
     });
     expect(Object.keys(bridge.aiProviders)).toEqual([
-      'deleteDeepSeekCredential',
+      'deleteCredential',
+      'discoverModels',
       'getCatalog',
       'getTextModelSettings',
-      'saveDeepSeekCredential',
+      'saveCredential',
       'setTextModelSettings',
-      'testDeepSeekConnection',
+      'testConnection',
     ]);
     expect(JSON.stringify(bridge.aiProviders)).not.toContain(secret);
   });
@@ -654,6 +716,7 @@ describe('NarrativeOS preload project bridge', () => {
               id: 'deepseek-v4-flash',
               name: 'DeepSeek V4 Flash',
               provider: 'deepseek-official',
+              providerName: 'DeepSeek',
               reasoningEfforts: ['off', 'low', 'high', 'max'],
             },
           ],

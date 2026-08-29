@@ -44,6 +44,8 @@ describe('Directing Knowledge migrations', () => {
     try {
       database.pragma('foreign_keys = OFF');
       database.exec(`
+        DROP TABLE workspace_ai_model_setting_commands;
+        DROP TABLE workspace_ai_model_settings;
         DROP TABLE workspace_text_model_setting_commands;
         DROP TABLE workspace_text_model_settings;
         DROP TABLE library_directing_rule_pack_members;
@@ -56,7 +58,8 @@ describe('Directing Knowledge migrations', () => {
         DELETE FROM schema_migrations
           WHERE migration_id IN (
             '0004_workspace_directing_knowledge_library',
-            '0005_workspace_text_model_settings'
+            '0005_workspace_text_model_settings',
+            '0006_workspace_ai_model_profiles'
           );
       `);
     } finally {

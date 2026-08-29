@@ -3,10 +3,10 @@ const GENERIC_RUNTIME_ERROR = '本地 AI 服务启动失败，请重试；如果
 export function presentRuntimeError(error: unknown): string {
   const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
   if (/credential_not_configured|no api key|missing.credential/iu.test(raw)) {
-    return '请先配置 DeepSeek API Key。';
+    return '请先配置当前模型服务的 API Key。';
   }
   if (/unauthorized|forbidden|invalid.credential|\bauth\b/iu.test(raw)) {
-    return 'DeepSeek API Key 无效，请重新配置。';
+    return '当前模型服务的 API Key 无效，请重新配置。';
   }
   if (
     /DSH Runtime (?:exited|failed to start|is closed)|DSH initialize|invalid JSON-RPC|plugin tree failed/iu.test(

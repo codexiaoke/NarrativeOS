@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { PROTOCOL_VERSION } from './protocol';
+
 import {
   animaticTimelineVersionSchema,
   continuityEvaluationReportSchema,
@@ -21,7 +23,7 @@ describe('Storyboard Continuity, Animatic and Release contracts', () => {
       reason: '评估正式分镜的预生成连续性。',
       scriptSceneId: id(),
     });
-    expect(request.protocolVersion).toBe(38);
+    expect(request.protocolVersion).toBe(PROTOCOL_VERSION);
     expect(() =>
       productionRecordContinuityDeviationRequestSchema.parse({
         operation: 'production.recordContinuityDeviation',

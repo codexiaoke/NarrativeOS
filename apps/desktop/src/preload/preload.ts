@@ -1,11 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
 import {
-  AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_CHANNEL,
+  AI_PROVIDER_DELETE_CREDENTIAL_CHANNEL,
+  AI_PROVIDER_DISCOVER_MODELS_CHANNEL,
   AI_PROVIDER_GET_CATALOG_CHANNEL,
   AI_PROVIDER_GET_TEXT_MODEL_SETTINGS_CHANNEL,
-  AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_CHANNEL,
-  AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_CHANNEL,
+  AI_PROVIDER_SAVE_CREDENTIAL_CHANNEL,
+  AI_PROVIDER_TEST_CONNECTION_CHANNEL,
   AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_CHANNEL,
   ARTIFACT_IMPORT_CHANNEL,
   ARTIFACT_LIST_CHANNEL,
@@ -85,16 +86,18 @@ import {
   artifactSelectFileResponseSchema,
   artifactTrashRequestSchema,
   artifactTrashResponseSchema,
-  aiProviderDeleteDeepSeekCredentialRequestSchema,
-  aiProviderDeleteDeepSeekCredentialResponseSchema,
+  aiProviderDeleteCredentialRequestSchema,
+  aiProviderDeleteCredentialResponseSchema,
+  aiProviderDiscoverModelsRequestSchema,
+  aiProviderDiscoverModelsResponseSchema,
   aiProviderGetCatalogRequestSchema,
   aiProviderGetCatalogResponseSchema,
   aiProviderGetTextModelSettingsRequestSchema,
   aiProviderGetTextModelSettingsResponseSchema,
-  aiProviderSaveDeepSeekCredentialRequestSchema,
-  aiProviderSaveDeepSeekCredentialResponseSchema,
-  aiProviderTestDeepSeekConnectionRequestSchema,
-  aiProviderTestDeepSeekConnectionResponseSchema,
+  aiProviderSaveCredentialRequestSchema,
+  aiProviderSaveCredentialResponseSchema,
+  aiProviderTestConnectionRequestSchema,
+  aiProviderTestConnectionResponseSchema,
   aiProviderSetTextModelSettingsRequestSchema,
   aiProviderSetTextModelSettingsResponseSchema,
   creativeClassificationGetSnapshotRequestSchema,
@@ -490,8 +493,11 @@ import {
   type NarrativeRetryScreenplayGenerationEntryRequest,
   type ScreenplayAgentAdoptionResult,
   type ScreenplayAgentWorkspace,
-  type DeepSeekConnectionTestResult,
-  type TextModelSelection,
+  type AiProviderConnectionTestResult,
+  type AiProviderCredentialStatus,
+  type AiProviderDiscoverModelsRequest,
+  type AiProviderDiscoveredModels,
+  type TextModelConfiguration,
   type TextModelSettings,
 } from '@narrativeos/contracts';
 import {
@@ -532,16 +538,19 @@ import {
 
 export interface NarrativeOSBridge {
   readonly aiProviders: {
-    deleteDeepSeekCredential(): Promise<AiProviderCatalog>;
+    deleteCredential(profileId: string): Promise<AiProviderCredentialStatus>;
+    discoverModels(
+      input: AiProviderDiscoverModelsRequest['payload'],
+    ): Promise<AiProviderDiscoveredModels>;
     getCatalog(): Promise<AiProviderCatalog>;
     getTextModelSettings(): Promise<TextModelSettings>;
-    saveDeepSeekCredential(apiKey: string): Promise<AiProviderCatalog>;
+    saveCredential(profileId: string, apiKey: string): Promise<AiProviderCredentialStatus>;
     setTextModelSettings(input: {
+      readonly configuration: TextModelConfiguration;
       readonly expectedRevision: number;
       readonly idempotencyKey: string;
-      readonly selection: TextModelSelection;
     }): Promise<TextModelSettings>;
-    testDeepSeekConnection(): Promise<DeepSeekConnectionTestResult>;
+    testConnection(profileId: string): Promise<AiProviderConnectionTestResult>;
   };
   readonly artifacts: {
     import(projectId: string, fileGrantId: string, idempotencyKey: string): Promise<ArtifactRecord>;
@@ -831,13 +840,25 @@ export interface NarrativeOSBridge {
 
 const bridge: NarrativeOSBridge = Object.freeze({
   aiProviders: Object.freeze({
-    deleteDeepSeekCredential: async (): Promise<AiProviderCatalog> => {
-      const payload = aiProviderDeleteDeepSeekCredentialRequestSchema.shape.payload.parse({});
+    deleteCredential: async (profileId: string): Promise<AiProviderCredentialStatus> => {
+      const payload = aiProviderDeleteCredentialRequestSchema.shape.payload.parse({ profileId });
       const rawResponse: unknown = await ipcRenderer.invoke(
-        AI_PROVIDER_DELETE_DEEPSEEK_CREDENTIAL_CHANNEL,
+        AI_PROVIDER_DELETE_CREDENTIAL_CHANNEL,
         payload,
       );
-      const response = aiProviderDeleteDeepSeekCredentialResponseSchema.parse(rawResponse);
+      const response = aiProviderDeleteCredentialResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    discoverModels: async (
+      input: AiProviderDiscoverModelsRequest['payload'],
+    ): Promise<AiProviderDiscoveredModels> => {
+      const payload = aiProviderDiscoverModelsRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        AI_PROVIDER_DISCOVER_MODELS_CHANNEL,
+        payload,
+      );
+      const response = aiProviderDiscoverModelsResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },
@@ -861,20 +882,26 @@ const bridge: NarrativeOSBridge = Object.freeze({
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },
-    saveDeepSeekCredential: async (apiKey: string): Promise<AiProviderCatalog> => {
-      const payload = aiProviderSaveDeepSeekCredentialRequestSchema.shape.payload.parse({ apiKey });
+    saveCredential: async (
+      profileId: string,
+      apiKey: string,
+    ): Promise<AiProviderCredentialStatus> => {
+      const payload = aiProviderSaveCredentialRequestSchema.shape.payload.parse({
+        apiKey,
+        profileId,
+      });
       const rawResponse: unknown = await ipcRenderer.invoke(
-        AI_PROVIDER_SAVE_DEEPSEEK_CREDENTIAL_CHANNEL,
+        AI_PROVIDER_SAVE_CREDENTIAL_CHANNEL,
         payload,
       );
-      const response = aiProviderSaveDeepSeekCredentialResponseSchema.parse(rawResponse);
+      const response = aiProviderSaveCredentialResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },
     setTextModelSettings: async (input: {
+      readonly configuration: TextModelConfiguration;
       readonly expectedRevision: number;
       readonly idempotencyKey: string;
-      readonly selection: TextModelSelection;
     }): Promise<TextModelSettings> => {
       const payload = aiProviderSetTextModelSettingsRequestSchema.shape.payload.parse(input);
       const rawResponse: unknown = await ipcRenderer.invoke(
@@ -885,13 +912,13 @@ const bridge: NarrativeOSBridge = Object.freeze({
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },
-    testDeepSeekConnection: async (): Promise<DeepSeekConnectionTestResult> => {
-      const payload = aiProviderTestDeepSeekConnectionRequestSchema.shape.payload.parse({});
+    testConnection: async (profileId: string): Promise<AiProviderConnectionTestResult> => {
+      const payload = aiProviderTestConnectionRequestSchema.shape.payload.parse({ profileId });
       const rawResponse: unknown = await ipcRenderer.invoke(
-        AI_PROVIDER_TEST_DEEPSEEK_CONNECTION_CHANNEL,
+        AI_PROVIDER_TEST_CONNECTION_CHANNEL,
         payload,
       );
-      const response = aiProviderTestDeepSeekConnectionResponseSchema.parse(rawResponse);
+      const response = aiProviderTestConnectionResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },

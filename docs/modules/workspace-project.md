@@ -35,7 +35,7 @@ Renderer project feature
 - Renderer 的列表只接收轻量 `ProjectSummary`；创建和打开接收带正式 Delivery 版本的 `ProjectDetails`。两者都不包含绝对路径、数据库句柄或任意 IPC 能力；
 - Main 从 Electron `userData` 解析稳定根 `NarrativeOS/workspace`，不执行项目领域规则；
 - Kernel 是 `workspace.sqlite`、`project.sqlite` 和项目目录的唯一写入者；
-- 默认 Provider、Model ID 与本地 Endpoint 属于 Workspace 非敏感偏好；DeepSeek Key 仍由 Main Credential Broker 使用 Electron `safeStorage` 独立持有，不进入 Workspace 或项目数据库；
+- Provider Profile、模型能力、默认选择与 Endpoint 属于 Workspace 非敏感偏好；每个 Profile 的 API Key 仍由 Main Credential Broker 使用 Electron `safeStorage` 独立持有，不进入 Workspace 或项目数据库；
 - Domain 不依赖 Electron、Zod、Kysely、SQLite 或 React。
 
 ## 3. 当前存储布局
@@ -93,6 +93,8 @@ Workspace migration `0004_workspace_directing_knowledge_library` 保存 Library 
 
 Workspace migration `0005_workspace_text_model_settings` 新增单例当前文本模型设置及命令回执。默认迁移值为本机 loopback OpenAI-compatible Provider；后续可显式切换到固定官方地址的 DeepSeek。设置保存稳定 Provider ID、Model ID、本地 Endpoint、revision 与更新时间，不保存 Credential、Prompt 或项目内容。迁移前创建 `before-0005_workspace_text_model_settings` 一致性备份，已有设置变更通过 Audit 与 Outbox 追踪。
 
+Workspace migration `0006_workspace_ai_model_profiles` 在不改写 `0005` 的前提下增加完整的非敏感文本模型配置 JSON、revision、幂等命令回执、Audit 与 Outbox。配置包含多个 Provider Profile、DSH catalog route、自定义协议/Base URL、模型容量/模态/推理强度和 Workspace 默认选择；旧 DeepSeek/loopback 设置确定性迁移为首个 Profile。CredentialRef 可以进入配置，API Key 仍只存在于 Main 的 OS-backed Credential Broker。
+
 项目迁移 `0004_project_artifact_store` 建立 Artifact 平台的内容引用、导入恢复、逻辑回收、Audit 和 Outbox 表；具体职责与二进制接纳流程见 `artifact-platform.md`。Artifact 仍是平台技术记录，不承载 Production Asset 的候选、采用或使用关系。
 
 项目迁移 `0023_project_storyboard_animatic_occurrence_transitions` 以递增方式补充 Animatic occurrence transition 表。研究阶段曾有两个 `0020_project_storyboard_continuity_release` 精确校验和进入本地项目：提交前格式版本不含该表，后续误扩展版本包含该表。Kernel 只接受这两个精确 lineage 的合法迁移状态：首次收口前必须匹配各自表结构且没有 `0023` 记录；收口后的再次启动必须同时存在 transition 表与 checksum 精确匹配当前不可变 SQL 的 `0023` 记录。数据库历史 checksum 保持不变；未知 `0020`、伪造 `0023` 或 migration 记录与表结构不一致仍拒绝启动。
@@ -112,6 +114,8 @@ Workspace 和 Project 数据库在已有数据上应用新迁移前均使用 SQL
 Protocol v10 新增 `project.publishDeliveryBriefRelease`、`project.getDeliveryBriefReleases` 和 `project.revokeDeliveryBriefRelease`。Delivery Brief 是下游锁定的正式项目输入，不替代仍可编辑的项目分类；发布中心只提交预算、技术规格、变更摘要和 expected current release。Narrative 与 Production Visual Development 通过公开 DeliveryBriefService 解析明确 Release，不读取 Workspace & Project 私有表。Protocol v12 加入 Visual Classification 与 Visual Bible，v13 加入导演知识 Catalog、Binding 与确定性评估能力，但不改变这些 Release 契约的所有权。
 
 Protocol v24 新增 `aiProvider.getTextModelSettings` Query 与 `aiProvider.setTextModelSettings` Command。Renderer 只读取/提交严格 DTO；Preload 与 Kernel 双边校验 Provider、Model ID 和 Endpoint，本地 Endpoint 只接受 loopback 地址。全局默认只影响之后启动的 Agent Run，每个 Run 仍保存实际 Provider 执行快照；项目 `local-only` 等隐私策略优先于全局设置，禁止自动改写隐私或静默回退 Provider。
+
+Protocol v39 将模型设置扩展为 ADR-0023 的多 Profile 契约，并增加 Provider catalog、按 Profile 写入/删除凭据、连接测试和 OpenAI-compatible 模型发现的具名能力。内置目录由锁定 DSH/pi-ai 版本生成；Renderer 永远只能看到凭据是否已配置。主会话按 `(profileId, modelId)` 选择，Kernel 结构化 Agent Run 锁定实际 Endpoint、Model 与 CredentialRef，DSH Runtime 以完整快照匹配 Profile，避免同名 Model ID 猜测或回退到 DeepSeek 默认值。
 
 该破坏性契约将 Kernel 协议提升到 v4，不接受旧 Payload 或旧值别名。`project.list` 继续返回轻量摘要；`project.create` 和 `project.open` 返回同一 `ProjectDetails`，直接包含正式 Delivery Version。`project.sqlite` 是当前版本与项目 Binding 的事实真源，Workspace 创建意图只用于跨文件创建的幂等恢复。Delivery Content Form 不推断 Story Era、World Mode、Genre、Setting、Visual Medium 或导演规则。
 

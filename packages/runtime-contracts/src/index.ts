@@ -45,19 +45,21 @@ export const runtimeCommandDescriptorSchema = z
   })
   .strict();
 
-export type RuntimeReasoningEffort = 'off' | 'low' | 'high' | 'max';
+export type RuntimeReasoningEffort =
+  'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 export interface RuntimeModelDescriptor {
   readonly description: string;
   readonly id: string;
   readonly name: string;
-  readonly provider: 'deepseek-official';
+  readonly provider: string;
+  readonly providerName: string;
   readonly reasoningEfforts: readonly RuntimeReasoningEffort[];
 }
 
 export interface RuntimeModelSelection {
   readonly modelId: string;
-  readonly provider: 'deepseek-official';
+  readonly provider: string;
   readonly reasoningEffort: RuntimeReasoningEffort;
 }
 
@@ -66,14 +68,30 @@ export interface RuntimeModelCatalog {
   readonly selection: RuntimeModelSelection;
 }
 
-export const runtimeReasoningEffortSchema = z.enum(['off', 'low', 'high', 'max']);
+export const runtimeReasoningEffortSchema = z.enum([
+  'off',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+]);
+
+export const runtimeProviderIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/u);
 
 export const runtimeModelDescriptorSchema = z
   .object({
     description: z.string().min(1).max(500),
     id: z.string().min(1).max(120),
     name: z.string().min(1).max(160),
-    provider: z.literal('deepseek-official'),
+    provider: runtimeProviderIdSchema,
+    providerName: z.string().trim().min(1).max(80),
     reasoningEfforts: runtimeReasoningEffortSchema.array().min(1),
   })
   .strict();
@@ -81,7 +99,7 @@ export const runtimeModelDescriptorSchema = z
 export const runtimeModelSelectionSchema = z
   .object({
     modelId: z.string().min(1).max(120),
-    provider: z.literal('deepseek-official'),
+    provider: runtimeProviderIdSchema,
     reasoningEffort: runtimeReasoningEffortSchema,
   })
   .strict();
@@ -180,7 +198,7 @@ export const runtimeExecuteCommandInputSchema = z
 export const runtimeSelectModelInputSchema = z
   .object({
     modelId: z.string().min(1).max(120),
-    provider: z.literal('deepseek-official'),
+    provider: runtimeProviderIdSchema,
     reasoningEffort: runtimeReasoningEffortSchema,
     sessionId: runtimeSessionIdSchema,
   })

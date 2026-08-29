@@ -15,6 +15,7 @@ import {
   type NarrativeOverview,
   type ProjectDetails,
   type StoryDevelopmentWorkflow,
+  type TextModelSettings,
   type WorldStateSnapshot,
 } from '@narrativeos/contracts';
 import type {
@@ -254,6 +255,72 @@ describe('NarrativeToolGateway', () => {
     });
   });
 
+  it('locks the selected non-DeepSeek Profile endpoint and credential into the Agent run', async () => {
+    const request = kernelRequest('cloud-allowed', null);
+    const modelSettings: TextModelSettings = {
+      profiles: [
+        {
+          authentication: {
+            credentialRef: 'nos.credential.ai-provider.openai-main',
+            kind: 'api-key',
+          },
+          baseUrl: 'https://api.openai.com/v1',
+          catalogProviderId: 'openai',
+          displayName: 'OpenAI',
+          id: 'openai-main',
+          maxImageBytes: 20 * 1_024 * 1_024,
+          models: [
+            {
+              contextWindow: 400_000,
+              description: 'OpenAI model',
+              id: 'gpt-test',
+              input: ['text'],
+              maxOutputTokens: 128_000,
+              name: 'GPT Test',
+              reasoningEfforts: ['off', 'high'],
+            },
+          ],
+          protocol: 'dsh-catalog',
+          requestTimeoutMs: 120_000,
+          source: 'dsh-catalog',
+        },
+      ],
+      revision: 2,
+      selection: {
+        modelId: 'gpt-test',
+        providerId: 'openai-main',
+        reasoningEffort: 'high',
+      },
+      updatedAt: NOW,
+    };
+    const gateway = await startGateway(request, { get: async () => modelSettings });
+    const client = await connect(
+      gateway.issue(PROJECT_ID, {
+        modelId: 'gpt-test',
+        provider: 'openai-main',
+        reasoningEffort: 'high',
+      }),
+    );
+
+    const result = await client.callTool({
+      arguments: { instruction: '生成一个待确认的故事核心候选。' },
+      name: 'workflow.start_current_stage',
+    });
+
+    expect(result.isError).not.toBe(true);
+    const startRequest = request.mock.calls
+      .map(([input]) => input)
+      .find((input) => input.operation === NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION);
+    expect(startRequest?.payload).toMatchObject({
+      provider: {
+        baseUrl: 'https://api.openai.com/v1',
+        credentialRef: 'nos.credential.ai-provider.openai-main',
+        modelId: 'gpt-test',
+        providerId: 'deepseek',
+      },
+    });
+  });
+
   it('returns explicit empty plot, script and source states', async () => {
     const gateway = await startGateway(kernelRequest());
     const client = await connect(gateway.issue(PROJECT_ID));
@@ -331,8 +398,13 @@ describe('NarrativeToolGateway', () => {
 
 async function startGateway(
   request: ReturnType<typeof kernelRequest>,
+  modelConfigurationProvider?: { get(): Promise<TextModelSettings> },
 ): Promise<NarrativeToolGateway> {
-  const gateway = new NarrativeToolGateway({ request } as unknown as KernelClient, logger);
+  const gateway = new NarrativeToolGateway(
+    { request } as unknown as KernelClient,
+    logger,
+    modelConfigurationProvider,
+  );
   await gateway.start();
   openGateways.push(gateway);
   return gateway;

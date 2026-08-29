@@ -4,7 +4,7 @@ import type {
   ProjectPackageSnapshot,
   ProjectRecord,
 } from '../domain/project';
-import type { TextModelSelection, TextModelSettings } from '../domain/text-model-settings';
+import type { TextModelConfiguration, TextModelSettings } from '../domain/text-model-settings';
 
 export interface Clock {
   now(): string;
@@ -50,9 +50,9 @@ export interface WorkspaceRepository {
   markFailed(projectId: string, failureCode: string, occurredAt: string): Promise<void>;
   reserveProject(input: ReserveProjectInput): Promise<ProjectRecord>;
   setTextModelSettings(input: {
+    readonly configuration: TextModelConfiguration;
     readonly expectedRevision: number;
     readonly idempotencyKey: string;
-    readonly selection: TextModelSelection;
     readonly updatedAt: string;
   }): Promise<TextModelSettings>;
 }

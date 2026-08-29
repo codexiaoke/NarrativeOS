@@ -11,6 +11,7 @@ import {
   DEEPSEEK_CREDENTIAL_REF,
   createNarrativeStartCurrentStoryStageAgentRunRequest,
   narrativeStartCurrentStoryStageAgentRunResponseSchema,
+  type TextModelSettings,
 } from '@narrativeos/contracts';
 import type { AgentRuntimeExecuteRequest } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
@@ -93,6 +94,10 @@ export interface ProjectToolBindingProvider {
   ): ProjectAgentToolBinding;
 }
 
+export interface ProjectModelConfigurationProvider {
+  get(): Promise<TextModelSettings>;
+}
+
 /**
  * Routes project-scoped DSH Query Tools to the Production Kernel.
  * The server is loopback-only and a capability fixes project scope before model arguments exist.
@@ -101,12 +106,18 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
   readonly #capabilities = new Map<string, ToolCapability>();
   readonly #kernel: KernelClient;
   readonly #logger: Logger;
+  readonly #modelConfigurationProvider: ProjectModelConfigurationProvider | undefined;
   #server: Server | undefined;
   #url: string | undefined;
 
-  public constructor(kernel: KernelClient, logger: Logger) {
+  public constructor(
+    kernel: KernelClient,
+    logger: Logger,
+    modelConfigurationProvider?: ProjectModelConfigurationProvider,
+  ) {
     this.#kernel = kernel;
     this.#logger = logger;
+    this.#modelConfigurationProvider = modelConfigurationProvider;
   }
 
   public async start(): Promise<void> {
@@ -347,19 +358,48 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     if (capability.projectId === null) {
       throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
     }
+    const settings = await this.#modelConfigurationProvider?.get();
+    const profile = settings?.profiles.find(
+      (candidate) => candidate.id === capability.modelSelection.provider,
+    );
+    const loopback = profile !== undefined && isLoopbackProvider(profile.baseUrl);
+    const provider =
+      loopback && profile.authentication.kind === 'none'
+        ? {
+            baseUrl: profile.baseUrl,
+            modelId: capability.modelSelection.modelId,
+            providerId: 'loopback_openai' as const,
+          }
+        : profile?.authentication.kind === 'api-key'
+          ? {
+              baseUrl: profile.baseUrl,
+              credentialRef: profile.authentication.credentialRef,
+              dataOutboundApproved: true as const,
+              modelId: capability.modelSelection.modelId,
+              providerId: 'deepseek' as const,
+            }
+          : profile === undefined
+            ? {
+                baseUrl: DEEPSEEK_API_BASE_URL,
+                credentialRef: DEEPSEEK_CREDENTIAL_REF,
+                dataOutboundApproved: true as const,
+                modelId: capability.modelSelection.modelId,
+                providerId: 'deepseek' as const,
+              }
+            : undefined;
+    if (provider === undefined) {
+      throw new ProjectAgentToolError(
+        'MODEL_CONFIGURATION_INVALID',
+        '远端结构化子 Agent 需要配置 API Key Profile。',
+      );
+    }
     const response = narrativeStartCurrentStoryStageAgentRunResponseSchema.parse(
       await this.#kernel.request(
         createNarrativeStartCurrentStoryStageAgentRunRequest(randomUUID(), {
           idempotencyKey: randomUUID(),
           instruction,
           projectId: capability.projectId,
-          provider: {
-            baseUrl: DEEPSEEK_API_BASE_URL,
-            credentialRef: DEEPSEEK_CREDENTIAL_REF,
-            dataOutboundApproved: true,
-            modelId: capability.modelSelection.modelId,
-            providerId: 'deepseek',
-          },
+          provider,
         }),
       ),
     );
@@ -414,6 +454,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       if (capability.expiresAt <= now) this.#capabilities.delete(token);
     }
   }
+}
+
+function isLoopbackProvider(baseUrl: string): boolean {
+  const url = new URL(baseUrl);
+  return url.protocol === 'http:' && ['127.0.0.1', '::1', 'localhost'].includes(url.hostname);
 }
 
 async function runTool<T extends Record<string, unknown>>(operation: () => Promise<T>) {

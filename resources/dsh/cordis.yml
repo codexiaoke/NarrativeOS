@@ -93,13 +93,10 @@
       maxDelayMs: 4000
       maxAttempts: 5
 
-- id: llm-deepseek
-  name: '@deepseek-ai/dsh-llm-deepseek'
+- id: llm-pi-ai
+  name: '@deepseek-ai/dsh-llm-pi-ai'
   config:
-    apiKeyEnv: DEEPSEEK_API_KEY
-    baseURL: !!js process.env.DEEPSEEK_BASE_URL ?? 'https://api.deepseek.com'
-    thinking: enabled
-    reasoningEffort: !!js process.env.DSH_REASONING_EFFORT ?? 'high'
+    providers: !!js JSON.parse(process.env.NARRATIVEOS_DSH_PI_PROVIDERS_JSON ?? '{}')
 
 - id: sessions
   name: '@deepseek-ai/dsh-session-persistence-jsonl'

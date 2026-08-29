@@ -52,6 +52,7 @@ import {
   createProductionCreateStoryboardDraftRequest,
   createProductionSaveStoryboardDraftRequest,
   createProductionSubmitStoryboardDraftRequest,
+  createAiProviderGetTextModelSettingsRequest,
   createProductionGetStoryboardWorkspaceRequest,
   createProductionEvaluateStoryboardContinuityRequest,
   createProductionCreateAnimaticTimelineRequest,
@@ -61,8 +62,7 @@ import {
   createProjectListRequest,
   createProjectOpenRequest,
   createSystemHealthRequest,
-  DEEPSEEK_API_BASE_URL,
-  DEEPSEEK_CREDENTIAL_REF,
+  aiProviderGetTextModelSettingsResponseSchema,
   projectCreateResponseSchema,
   projectListResponseSchema,
   projectOpenResponseSchema,
@@ -133,7 +133,7 @@ import { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
 import { randomUUID } from 'node:crypto';
 
 import { registerDesktopIpc } from './ipc';
-import { AiProviderService } from './ai-provider-service';
+import { AiProviderService, loadAiProviderPresets } from './ai-provider-service';
 import { FileCredentialBroker } from './credential-broker';
 import { createElectronSecretEncryption } from './electron-secret-encryption';
 import { registerDshIpc } from './dsh-ipc';
@@ -162,17 +162,36 @@ if (!hasSingleInstanceLock) {
         app.getPath('userData'),
         createElectronSecretEncryption(),
       );
-      const aiProviderService = new AiProviderService(credentialBroker);
+      const dshResourceRoot = resolveDshResourceRoot();
+      const aiProviderService = new AiProviderService(
+        credentialBroker,
+        await loadAiProviderPresets(path.join(dshResourceRoot, 'model-catalog.json')),
+      );
       kernelRuntime = startKernel(logger, resolveWorkspaceRoot());
+      const modelConfigurationProvider = {
+        get: async () => {
+          const requestId = randomUUID();
+          const response = aiProviderGetTextModelSettingsResponseSchema.parse(
+            await kernelRuntime?.client.request(
+              createAiProviderGetTextModelSettingsRequest(requestId),
+            ),
+          );
+          if (!response.ok) throw new Error('Production Kernel rejected model settings.');
+          return response.result;
+        },
+      };
       disposeIpc = registerDesktopIpc(kernelRuntime.client, logger, aiProviderService);
-      narrativeToolGateway = new NarrativeToolGateway(kernelRuntime.client, logger);
+      narrativeToolGateway = new NarrativeToolGateway(
+        kernelRuntime.client,
+        logger,
+        modelConfigurationProvider,
+      );
       await narrativeToolGateway.start();
       dshRuntime = new DshRuntimeAdapter({
-        credentialRef: DEEPSEEK_CREDENTIAL_REF,
         credentialResolver: credentialBroker,
         dataRoot: path.join(app.getPath('userData'), 'dsh', 'sessions'),
-        deepSeekBaseUrl: DEEPSEEK_API_BASE_URL,
-        resourceRoot: resolveDshResourceRoot(),
+        modelConfigurationProvider,
+        resourceRoot: dshResourceRoot,
         sourceRoot: resolveDshSourceRoot(),
         toolBindingProvider: narrativeToolGateway,
         workspaceRoot: resolveWorkspaceRoot(),

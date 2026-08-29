@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { PROTOCOL_VERSION } from './protocol';
+
 import {
   createProductionSaveStoryboardDraftRequest,
   storyboardDraftContentSchema,
@@ -22,7 +24,7 @@ describe('storyboard Panel and Timing contracts', () => {
       projectId: nextId(),
     });
 
-    expect(request.protocolVersion).toBe(38);
+    expect(request.protocolVersion).toBe(PROTOCOL_VERSION);
     expect(content.panels[0]?.panelId).not.toBe(content.panels[0]?.shotId);
     expect(content.timingItems[0]?.sequenceItemId).not.toBe(content.panels[0]?.panelId);
   });

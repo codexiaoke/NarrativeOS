@@ -536,7 +536,9 @@ export function DshModelSelect({
   const modelRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const effortRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const id = useId();
-  const selected = models.find((model) => model.id === selection.modelId);
+  const selected = models.find(
+    (model) => model.id === selection.modelId && model.provider === selection.provider,
+  );
   const efforts = selected?.reasoningEfforts ?? [];
 
   useEffect(() => {
@@ -728,12 +730,13 @@ export function DshModelSelect({
             >
               <div className={css.modelOptions}>
                 {models.map((model, index) => {
-                  const checked = model.id === selection.modelId;
+                  const checked =
+                    model.id === selection.modelId && model.provider === selection.provider;
                   return (
                     <button
                       aria-checked={checked}
                       className={css.modelOption}
-                      key={model.id}
+                      key={`${model.provider}:${model.id}`}
                       onClick={() => {
                         if (!checked) {
                           onChange({
@@ -743,7 +746,7 @@ export function DshModelSelect({
                               selection.reasoningEffort,
                             )
                               ? selection.reasoningEffort
-                              : (model.reasoningEfforts[0] ?? 'high'),
+                              : (model.reasoningEfforts[0] ?? 'off'),
                           });
                         }
                         close(true);
@@ -754,7 +757,10 @@ export function DshModelSelect({
                       role="menuitemradio"
                       type="button"
                     >
-                      <span className={css.modelName}>{model.name}</span>
+                      <span className={css.modelIdentity}>
+                        <span className={css.modelName}>{model.name}</span>
+                        <span className={css.modelProvider}>{model.providerName}</span>
+                      </span>
                       <span className={css.modelCheck}>{checked && <IconCheckOutline16 />}</span>
                     </button>
                   );
@@ -807,6 +813,9 @@ function effortLabel(effort: RuntimeReasoningEffort): string {
     high: '深度思考',
     low: '快速思考',
     max: '最强思考',
+    medium: '中等思考',
+    minimal: '最少思考',
     off: '关闭思考',
+    xhigh: '极深思考',
   }[effort];
 }
