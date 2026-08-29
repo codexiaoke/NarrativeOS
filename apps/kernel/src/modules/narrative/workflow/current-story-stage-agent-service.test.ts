@@ -71,6 +71,78 @@ describe('CurrentStoryStageAgentService', () => {
     expect(result.stageId).toBe('story_core');
   });
 
+  it.each([
+    {
+      instruction: '帮我把人物和世界补完整，尤其是姐妹之间为什么二十年没有见面。',
+      stageId: 'world_building' as const,
+    },
+    {
+      instruction: '把主线整理顺，让她们在雨夜车站重逢这件事有清楚的前因后果。',
+      stageId: 'storyline' as const,
+    },
+  ])('routes a natural “$instruction” request to $stageId', async ({ instruction, stageId }) => {
+    const dependencies = createDependencies(stageId, {} as NarrativeOverview);
+    const service = new CurrentStoryStageAgentService(dependencies);
+
+    const result = await service.start({
+      idempotencyKey: IDEMPOTENCY_KEY,
+      instruction,
+      projectId: PROJECT_ID,
+      provider,
+    });
+
+    expect(dependencies.storyStageAgents.start).toHaveBeenCalledWith({
+      idempotencyKey: IDEMPOTENCY_KEY,
+      instruction,
+      projectId: PROJECT_ID,
+      provider,
+      stageId,
+    });
+    expect(dependencies.storyPlotStageAgents.start).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      reviewState: 'pending_user_confirmation',
+      runId: RUN_ID,
+      stageId,
+      status: 'started',
+    });
+  });
+
+  it.each([
+    {
+      instruction: '第一集现在有点平，帮我把开场和结尾都做得更抓人。',
+      stageId: 'plot_structure' as const,
+    },
+    {
+      instruction: '继续把第一集拆成可以直接写剧本的场景，保留姐妹第一次对视的停顿。',
+      stageId: 'scene_planning' as const,
+    },
+  ])('routes a natural “$instruction” request to $stageId', async ({ instruction, stageId }) => {
+    const dependencies = createDependencies(stageId, {} as NarrativeOverview);
+    const service = new CurrentStoryStageAgentService(dependencies);
+
+    const result = await service.start({
+      idempotencyKey: IDEMPOTENCY_KEY,
+      instruction,
+      projectId: PROJECT_ID,
+      provider,
+    });
+
+    expect(dependencies.storyPlotStageAgents.start).toHaveBeenCalledWith({
+      idempotencyKey: IDEMPOTENCY_KEY,
+      instruction,
+      projectId: PROJECT_ID,
+      provider,
+      stageId,
+    });
+    expect(dependencies.storyStageAgents.start).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      reviewState: 'pending_user_confirmation',
+      runId: RUN_ID,
+      stageId,
+      status: 'started',
+    });
+  });
+
   it('reuses the caller idempotency key when a partially completed start is retried', async () => {
     const dependencies = createDependencies('creative_brief', null);
     dependencies.narrative.getOverview
@@ -110,24 +182,29 @@ describe('CurrentStoryStageAgentService', () => {
     expect(dependencies.creativeBriefAgents.start).not.toHaveBeenCalled();
   });
 
-  it('fails closed for unsupported stages without starting an Agent', async () => {
-    const dependencies = createDependencies('world_building', {} as NarrativeOverview);
-    const service = new CurrentStoryStageAgentService(dependencies);
+  it.each(['validation', 'script_handoff'] as const)(
+    'fails closed for the non-generative %s stage without starting an Agent',
+    async (stageId) => {
+      const dependencies = createDependencies(stageId, {} as NarrativeOverview);
+      const service = new CurrentStoryStageAgentService(dependencies);
 
-    await expect(
-      service.start({
-        idempotencyKey: IDEMPOTENCY_KEY,
-        instruction: '继续创作。',
-        projectId: PROJECT_ID,
-        provider,
-      }),
-    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+      await expect(
+        service.start({
+          idempotencyKey: IDEMPOTENCY_KEY,
+          instruction: '看看现在还有什么问题，没问题的话就继续。',
+          projectId: PROJECT_ID,
+          provider,
+        }),
+      ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
 
-    expect(dependencies.creativeBriefAgents.start).not.toHaveBeenCalled();
-    expect(dependencies.storyAgents.start).not.toHaveBeenCalled();
-    expect(dependencies.narrative.getOverview).not.toHaveBeenCalled();
-    expect(dependencies.narrative.initialize).not.toHaveBeenCalled();
-  });
+      expect(dependencies.creativeBriefAgents.start).not.toHaveBeenCalled();
+      expect(dependencies.storyAgents.start).not.toHaveBeenCalled();
+      expect(dependencies.storyStageAgents.start).not.toHaveBeenCalled();
+      expect(dependencies.storyPlotStageAgents.start).not.toHaveBeenCalled();
+      expect(dependencies.narrative.getOverview).not.toHaveBeenCalled();
+      expect(dependencies.narrative.initialize).not.toHaveBeenCalled();
+    },
+  );
 });
 
 function createDependencies(
@@ -148,6 +225,8 @@ function createDependencies(
       })),
     },
     storyAgents: { start: vi.fn(async () => ({ activeRun: { runId: RUN_ID } })) },
+    storyPlotStageAgents: { start: vi.fn(async () => ({ activeRun: { runId: RUN_ID } })) },
+    storyStageAgents: { start: vi.fn(async () => ({ activeRun: { runId: RUN_ID } })) },
     workflows: { get: vi.fn(async () => workflow(activeStageId)) },
   };
 }

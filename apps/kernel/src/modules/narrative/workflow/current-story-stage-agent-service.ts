@@ -2,6 +2,8 @@ import type {
   CurrentStoryStageAgentRunResult,
   NarrativeOverview,
   NarrativeStartCurrentStoryStageAgentRunRequest,
+  NarrativeStartStoryPlotStageAgentRunRequest,
+  NarrativeStartStoryStageAgentRunRequest,
   StoryAgentProvider,
   StoryDevelopmentWorkflow,
   StoryWorkflowStageId,
@@ -20,6 +22,14 @@ interface CandidateAgent {
     readonly projectId: string;
     readonly provider: StoryAgentProvider;
   }): Promise<CandidateWorkspace>;
+}
+
+interface StoryStageCandidateAgent {
+  start(input: NarrativeStartStoryStageAgentRunRequest['payload']): Promise<CandidateWorkspace>;
+}
+
+interface StoryPlotStageCandidateAgent {
+  start(input: NarrativeStartStoryPlotStageAgentRunRequest['payload']): Promise<CandidateWorkspace>;
 }
 
 interface NarrativePort {
@@ -54,6 +64,8 @@ export class CurrentStoryStageAgentService {
       readonly narrative: NarrativePort;
       readonly projectPolicy: ProjectPolicy;
       readonly storyAgents: CandidateAgent;
+      readonly storyPlotStageAgents: StoryPlotStageCandidateAgent;
+      readonly storyStageAgents: StoryStageCandidateAgent;
       readonly workflows: WorkflowPort;
     },
   ) {}
@@ -73,7 +85,7 @@ export class CurrentStoryStageAgentService {
     }
 
     const stageId = (await this.options.workflows.get(input.projectId)).activeStageId;
-    if (stageId !== 'creative_brief' && stageId !== 'story_core') {
+    if (stageId === 'validation' || stageId === 'script_handoff') {
       throw new NarrativeError(
         'VALIDATION_ERROR',
         `The active “${stageLabel(stageId)}” stage is not available through conversational generation yet.`,
@@ -101,7 +113,21 @@ export class CurrentStoryStageAgentService {
       const workspace = await this.options.creativeBriefAgents.start(startInput);
       return startedResult(stageId, workspace.activeRun?.runId ?? null);
     }
-    const workspace = await this.options.storyAgents.start(startInput);
+    if (stageId === 'story_core') {
+      const workspace = await this.options.storyAgents.start(startInput);
+      return startedResult(stageId, workspace.activeRun?.runId ?? null);
+    }
+    if (stageId === 'world_building' || stageId === 'storyline') {
+      const workspace = await this.options.storyStageAgents.start({
+        ...startInput,
+        stageId,
+      });
+      return startedResult(stageId, workspace.activeRun?.runId ?? null);
+    }
+    const workspace = await this.options.storyPlotStageAgents.start({
+      ...startInput,
+      stageId,
+    });
     return startedResult(stageId, workspace.activeRun?.runId ?? null);
   }
 }
