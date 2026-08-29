@@ -42,6 +42,10 @@ import {
   readComposerSubmitShortcut,
   writeComposerSubmitShortcut,
 } from './features/settings/preferences';
+import {
+  readSessionProjectBinding,
+  writeSessionProjectBinding,
+} from './features/sidebar/session-project-bindings';
 
 interface AppBridge {
   readonly aiProviders: {
@@ -127,6 +131,7 @@ interface CreativeSession {
   readonly blank: boolean;
   readonly hydrated: boolean;
   readonly id: string;
+  readonly projectId: string | null;
   readonly title: string;
   readonly updatedAt: number;
   readonly messages: readonly ConversationMessage[];
@@ -163,7 +168,7 @@ const translator = (key: string, variables?: Readonly<Record<string, number | st
 
 export function App({ bridge = window.narrativeOS }: AppProps) {
   const isMacOS = navigator.userAgent.includes('Macintosh');
-  const [initialSession] = useState<CreativeSession>(newSession);
+  const [initialSession] = useState<CreativeSession>(() => newSession(null));
   const [sessions, setSessions] = useState<readonly CreativeSession[]>(() => [initialSession]);
   const [selectedSessionId, setSelectedSessionId] = useState(initialSession.id);
   const [projectList, setProjectList] = useState<ProjectListState>({ status: 'loading' });
@@ -193,17 +198,33 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       .then((items) => {
         if (sequence !== projectLoadSequence.current) return;
         setProjectList({ items, status: 'ready' });
+        const initialProjectId = items[0]?.projectId ?? null;
         setSelectedProjectId((current) =>
           current !== null && items.some((project) => project.projectId === current)
             ? current
-            : (items[0]?.projectId ?? null),
+            : initialProjectId,
         );
+        if (initialProjectId !== null) {
+          setSessions((current) =>
+            current.map((session) => {
+              if (
+                session.id !== initialSession.id ||
+                !session.blank ||
+                session.projectId !== null
+              ) {
+                return session;
+              }
+              writeSessionProjectBinding(window.localStorage, session.id, initialProjectId);
+              return { ...session, projectId: initialProjectId };
+            }),
+          );
+        }
       })
       .catch((error: unknown) => {
         if (sequence !== projectLoadSequence.current) return;
         setProjectList({ message: errorMessage(error), status: 'error' });
       });
-  }, [bridge]);
+  }, [bridge, initialSession.id]);
 
   const retryProjects = useCallback(() => {
     setProjectList({ status: 'loading' });
@@ -236,10 +257,18 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
         ]);
         const models = await bridge.dsh.listModels({ sessionId: latest.sessionId });
         if (cancelled || sequence !== sessionLoadSequence.current) return;
-        const restored = restoreConversation(stored);
+        const restored = restoreConversation(
+          stored,
+          readSessionProjectBinding(window.localStorage, stored.sessionId),
+        );
         setSessions(
           catalog.sessions.map((summary) =>
-            summary.sessionId === restored.id ? restored : sessionFromSummary(summary),
+            summary.sessionId === restored.id
+              ? restored
+              : sessionFromSummary(
+                  summary,
+                  readSessionProjectBinding(window.localStorage, summary.sessionId),
+                ),
           ),
         );
         setSelectedSessionId(restored.id);
@@ -289,7 +318,8 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
 
   const startSession = useCallback(() => {
     sessionLoadSequence.current += 1;
-    const session = newSession();
+    const session = newSession(selectedProjectId);
+    writeSessionProjectBinding(window.localStorage, session.id, selectedProjectId);
     setSessions((current) => [session, ...current.filter((item) => !item.blank)]);
     setSelectedSessionId(session.id);
     setDraft('');
@@ -301,7 +331,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       .catch((error: unknown) => {
         setRuntimeError(errorMessage(error));
       });
-  }, [bridge]);
+  }, [bridge, selectedProjectId]);
 
   const selectSession = useCallback(
     (sessionId: string) => {
@@ -314,7 +344,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
         ? Promise.resolve(summary)
         : bridge.dsh
             .loadStoredSession({ sessionId })
-            .then(restoreConversation)
+            .then((stored) => restoreConversation(stored, summary.projectId))
             .then((restored) => {
               if (sequence !== sessionLoadSequence.current) return restored;
               setSessions((current) =>
@@ -332,6 +362,38 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
         });
     },
     [bridge, sessions],
+  );
+
+  const openProject = useCallback(
+    (projectId: string | null) => {
+      setSelectedProjectId(projectId);
+      setSessions((current) =>
+        current.map((session) => {
+          if (session.id !== selectedSessionId || !session.blank || session.messages.length > 0) {
+            return session;
+          }
+          writeSessionProjectBinding(window.localStorage, session.id, projectId);
+          return { ...session, projectId };
+        }),
+      );
+    },
+    [selectedSessionId],
+  );
+
+  const openSession = useCallback(
+    (sessionId: string, projectId: string | null) => {
+      setSelectedProjectId(projectId);
+      setSessions((current) =>
+        current.map((session) =>
+          session.id === sessionId && session.projectId !== projectId
+            ? { ...session, projectId }
+            : session,
+        ),
+      );
+      writeSessionProjectBinding(window.localStorage, sessionId, projectId);
+      selectSession(sessionId);
+    },
+    [selectSession],
   );
 
   const selectModel = useCallback(
@@ -552,6 +614,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
                   <ProjectConversationList
                     conversations={sessions.map((session) => ({
                       blank: session.blank,
+                      projectId: session.projectId,
                       sessionId: session.id,
                       title: session.title,
                       updatedAt: session.updatedAt,
@@ -561,8 +624,8 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
                         ? (ownerProps.expandSidebar as () => void)
                         : () => {}
                     }
-                    onOpenProject={setSelectedProjectId}
-                    onOpenSession={selectSession}
+                    onOpenProject={openProject}
+                    onOpenSession={openSession}
                     onRetryProjects={retryProjects}
                     projectError={projectList.status === 'error' ? projectList.message : null}
                     projectStatus={projectList.status}
@@ -718,34 +781,43 @@ function NarrativeMark({ compact = false }: { readonly compact?: boolean }) {
   );
 }
 
-function newSession(): CreativeSession {
+function newSession(projectId: string | null): CreativeSession {
   return {
     blank: true,
     hydrated: true,
     id: `story-${crypto.randomUUID().replaceAll('-', '')}`,
     messages: [],
+    projectId,
     title: '新对话',
     updatedAt: Date.now(),
   };
 }
 
-function sessionFromSummary(summary: RuntimeStoredSessionSummary): CreativeSession {
+function sessionFromSummary(
+  summary: RuntimeStoredSessionSummary,
+  projectId: string | null,
+): CreativeSession {
   return {
     blank: summary.blank,
     hydrated: false,
     id: summary.sessionId,
     messages: [],
+    projectId,
     title: summary.title,
     updatedAt: summary.updatedAt,
   };
 }
 
-function restoreConversation(stored: RuntimeStoredConversation): CreativeSession {
+function restoreConversation(
+  stored: RuntimeStoredConversation,
+  projectId: string | null,
+): CreativeSession {
   return {
     blank: stored.turns.length === 0,
     hydrated: true,
     id: stored.sessionId,
     messages: stored.turns.flatMap(restoreTurn),
+    projectId,
     title: stored.title,
     updatedAt: stored.updatedAt,
   };

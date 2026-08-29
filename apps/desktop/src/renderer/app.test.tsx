@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AiProviderCatalog, ProjectSummary } from '@narrativeos/contracts';
@@ -11,6 +11,7 @@ import type {
 } from '@narrativeos/runtime-contracts';
 
 import { App } from './app';
+import { writeSessionProjectBinding } from './features/sidebar/session-project-bindings';
 
 class ResizeObserverStub {
   observe(): void {}
@@ -209,11 +210,21 @@ describe('App', () => {
     });
     expect(screen.queryByText('本地 DSH · 直连 DeepSeek')).toBeNull();
     expect(screen.queryByText('本地 DSH')).toBeNull();
-    const firstProject = await screen.findByRole('button', { name: '打开项目：雾灯' });
+    await screen.findByRole('button', { name: '打开项目：雾灯' });
     const secondProject = screen.getByRole('button', { name: '打开项目：雨夜车站' });
-    expect(firstProject.getAttribute('aria-current')).toBe('page');
+    const firstProjectConversation = within(
+      screen.getByRole('region', { name: '项目：雾灯' }),
+    ).getByRole('button', {
+      name: '打开对话：新对话',
+    });
+    expect(firstProjectConversation.getAttribute('aria-current')).toBe('page');
     fireEvent.click(secondProject);
-    expect(secondProject.getAttribute('aria-current')).toBe('page');
+    const secondProjectConversation = within(
+      screen.getByRole('region', { name: '项目：雨夜车站' }),
+    ).getByRole('button', {
+      name: '打开对话：新对话',
+    });
+    expect(secondProjectConversation.getAttribute('aria-current')).toBe('page');
     expect(screen.queryByText('首页')).toBeNull();
     expect(screen.queryByText('最近创作')).toBeNull();
     expect(screen.queryByText('扩展分集')).toBeNull();
@@ -387,6 +398,11 @@ describe('App', () => {
   it('restores the latest durable DSH conversation on startup', async () => {
     const sessionId = 'story-restored';
     const runId = '870dc547-1cd8-42ae-87d2-08a6ed3c4257';
+    writeSessionProjectBinding(
+      window.localStorage,
+      sessionId,
+      '7687ac19-87bd-49e8-b35f-07ce71aef655',
+    );
     const runtime = fakeBridge({
       createdAt: 100,
       sessionId,
@@ -472,7 +488,11 @@ describe('App', () => {
 
     render(<App bridge={runtime.bridge} />);
 
-    expect(await screen.findByRole('button', { name: '打开对话：雨夜车站' })).toBeTruthy();
+    expect(
+      within(await screen.findByRole('region', { name: '项目：雨夜车站' })).getByRole('button', {
+        name: '打开对话：雨夜车站',
+      }),
+    ).toBeTruthy();
     expect(screen.getByText('写一个雨夜车站重逢场景')).toBeTruthy();
     expect(screen.getByText('先确认人物冲突。')).toBeTruthy();
     expect(screen.getByText('子 Agent 工具')).toBeTruthy();
@@ -490,6 +510,30 @@ describe('App', () => {
         text: '继续完善这个场景',
       });
     });
+  });
+
+  it('keeps legacy conversations without a project binding under Other', async () => {
+    const sessionId = 'story-legacy';
+    const runtime = fakeBridge({
+      createdAt: 100,
+      sessionId,
+      title: '雾灯',
+      turns: [],
+      updatedAt: 180,
+    });
+
+    render(<App bridge={runtime.bridge} />);
+
+    expect(
+      within(await screen.findByRole('region', { name: '其他' })).getByRole('button', {
+        name: '打开对话：新对话',
+      }),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByRole('region', { name: '项目：雾灯' })).queryByRole('button', {
+        name: '打开对话：新对话',
+      }),
+    ).toBeNull();
   });
 
   it('switches models and renders reasoning, tools, subagents, and workflows in the chat flow', async () => {

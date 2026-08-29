@@ -1,27 +1,21 @@
 .root {
-  gap: var(--nos-space-2);
+  gap: 0;
 }
 
-.projectSection,
-.conversationSection {
-  display: flex;
-  min-height: 0;
-  flex-direction: column;
+.tree {
+  display: block;
 }
 
-.projectSection {
-  max-height: min(34%, 240px);
-  flex: 0 1 240px;
+.group {
+  display: block;
 }
 
-.conversationSection {
-  flex: 1;
-  padding-top: var(--nos-space-1);
-  border-top: 1px solid var(--nos-sys-color-border-subtle);
+.group + .group {
+  margin-top: var(--nos-space-1);
 }
 
-.projectList {
-  padding-bottom: var(--nos-space-2);
+.children {
+  padding-left: 22px;
 }
 
 .rowButton {
