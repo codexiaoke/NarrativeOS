@@ -95,6 +95,7 @@ ADR 的状态是技术决策是否生效的唯一依据。普通规范如无单�
 - `docs/adr/0020-durable-evidence-backed-creative-research.md`：作品设定候选后的耐久自动调研、固定 Provider、证据档案、创作决策与版本历史。
 - `docs/adr/0021-plot-owned-scene-treatment-and-script-handoff.md`：PlotPlan 拥有场景化剧情稿，StructuredScript 继续唯一拥有正式对白。
 - `docs/adr/0022-plot-owned-episodes-and-durable-screenplay-batches.md`：PlotPlan 拥有分集结构，每集独立剧本版本线，耐久批次逐集生成待确认候选。
+- `docs/adr/0023-dsh-model-provider-control-plane.md`：DSH 作为默认 Agent 执行面，Workspace 统一管理多 Provider、模型目录和写入式凭据。
 
 ## 当前实现模块
 
