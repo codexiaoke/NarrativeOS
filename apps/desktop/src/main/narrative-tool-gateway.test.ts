@@ -3,11 +3,16 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import {
   ARTIFACT_LIST_OPERATION,
+  NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION,
+  NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION,
+  NARRATIVE_CREATE_SCRIPT_HANDOFF_OPERATION,
+  NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_OPERATION,
   NARRATIVE_GET_PLOT_PLAN_OPERATION,
   NARRATIVE_GET_OVERVIEW_OPERATION,
   NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
   NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
   NARRATIVE_GET_WORLD_STATE_OPERATION,
+  NARRATIVE_RUN_STORY_VALIDATION_OPERATION,
   NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION,
   PROJECT_OPEN_OPERATION,
   PROTOCOL_VERSION,
@@ -15,6 +20,8 @@ import {
   type NarrativeOverview,
   type ProjectDetails,
   type StoryDevelopmentWorkflow,
+  type StoryFinalizationWorkspace,
+  type StoryValidationReportVersion,
   type TextModelSettings,
   type WorldStateSnapshot,
 } from '@narrativeos/contracts';
@@ -34,6 +41,11 @@ const STORY_BASELINE_ID = '5e513641-4cca-4e5b-baba-865908046714';
 const STORY_DESIGN_VERSION_ID = '8dcc55f0-b6e3-47cf-9a44-c8417b92d59d';
 const MAIN_BRANCH_ID = '2bfd24c9-7ef8-4865-9a25-41959c614077';
 const MAIN_REALITY_FRAME_ID = '087312ae-50cb-4a91-b9a4-cfa6f60e15a4';
+const PLOT_PLAN_VERSION_ID = 'f21950f1-c9b3-4a2e-a414-895e24463666';
+const VALIDATION_REPORT_ID = '66553115-5d29-4e9d-aa69-c02f0c9de4af';
+const VALIDATION_REPORT_VERSION_ID = 'a96c6949-cf93-4f07-809c-bf6df42fc7bb';
+const SCRIPT_HANDOFF_ID = 'ce29ea2e-e5ec-42e6-8bf9-66581664c98a';
+const SCRIPT_HANDOFF_VERSION_ID = '1956cb42-2cb7-47f4-85b7-14b5d91ac330';
 const CREATIVE_BRIEF_RUN_ID = '2cc37f60-971b-4e8c-883d-5923068d633a';
 const NOW = '2026-08-29T06:00:00.000Z';
 
@@ -109,12 +121,18 @@ describe('NarrativeToolGateway', () => {
         'project.list_sources',
         'script.get_episode',
         'script.get_scene',
+        'workflow.confirm_current_stage',
         'workflow.get_status',
+        'workflow.prepare_script_handoff',
         'workflow.start_current_stage',
+        'workflow.validate_story',
       ].toSorted(),
     );
     expect(JSON.stringify(catalog.tools.map((tool) => tool.inputSchema))).not.toContain(
       'projectId',
+    );
+    expect(JSON.stringify(catalog.tools.map((tool) => tool.inputSchema))).not.toMatch(
+      /storyBaselineId|plotPlanVersionId|validationReportVersionId/u,
     );
 
     const result = await client.callTool({ arguments: {}, name: 'narrative.list_characters' });
@@ -253,6 +271,127 @@ describe('NarrativeToolGateway', () => {
       instruction: '把这个雨夜车站片段发展成一部悬疑短剧。',
       provider: { modelId: 'deepseek-v4-pro', providerId: 'deepseek' },
     });
+  });
+
+  it('confirms the current version and enters the next step from an ordinary user decision', async () => {
+    const request = confirmStageRequest();
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    const result = await client.callTool({
+      arguments: { reason: '这些场景已经能把姐妹重逢的前因后果讲清楚了，继续检查整个故事。' },
+      name: 'workflow.confirm_current_stage',
+    });
+
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      confirmed: '场景规划',
+      next: '故事检查',
+      status: 'advanced',
+    });
+    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      PROJECT_OPEN_OPERATION,
+      NARRATIVE_GET_OVERVIEW_OPERATION,
+      NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
+      NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION,
+      NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION,
+    ]);
+    const completion = request.mock.calls
+      .map(([input]) => input)
+      .find((input) => input.operation === NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION);
+    expect(completion?.payload).toMatchObject({
+      reason: '这些场景已经能把姐妹重逢的前因后果讲清楚了，继续检查整个故事。',
+      stageId: 'scene_planning',
+    });
+  });
+
+  it('checks the locked story inputs and returns bounded repair advice for a natural request', async () => {
+    const request = validationRequest(blockedValidationReport);
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    const result = await client.callTool({
+      arguments: { reason: '故事差不多了，帮我看看人物动机和前后因果有没有硬伤。' },
+      name: 'workflow.validate_story',
+    });
+
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      findings: [
+        {
+          repair: '回到场景规划，补齐顾鸣发现旧船票后的行动节拍。',
+          repairArea: '场景规划',
+          severity: '必须修复',
+        },
+      ],
+      hardIssueCount: 1,
+      status: 'blocked',
+    });
+    const validation = request.mock.calls
+      .map(([input]) => input)
+      .find((input) => input.operation === NARRATIVE_RUN_STORY_VALIDATION_OPERATION);
+    expect(validation?.payload).toMatchObject({
+      expectedPlotPlanVersionId: PLOT_PLAN_VERSION_ID,
+      expectedStoryBaselineId: STORY_BASELINE_ID,
+      reason: '故事差不多了，帮我看看人物动机和前后因果有没有硬伤。',
+    });
+  });
+
+  it('locks a passing story for screenplay after an explicit user handoff request', async () => {
+    const request = scriptHandoffRequest(false);
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    const result = await client.callTool({
+      arguments: { reason: '检查结果我接受，把现在这个版本交给剧本，接着写每一集。' },
+      name: 'workflow.prepare_script_handoff',
+    });
+
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      message: expect.stringContaining('剧本可以从这个版本继续创作'),
+      progress: { completed: 8, stale: 0, total: 8 },
+      status: 'ready',
+    });
+    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      PROJECT_OPEN_OPERATION,
+      NARRATIVE_GET_OVERVIEW_OPERATION,
+      NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
+      NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
+      NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_OPERATION,
+      NARRATIVE_CREATE_SCRIPT_HANDOFF_OPERATION,
+      NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION,
+    ]);
+    const handoff = request.mock.calls
+      .map(([input]) => input)
+      .find((input) => input.operation === NARRATIVE_CREATE_SCRIPT_HANDOFF_OPERATION);
+    expect(handoff?.payload).toMatchObject({
+      expectedPlotPlanVersionId: PLOT_PLAN_VERSION_ID,
+      expectedStoryBaselineId: STORY_BASELINE_ID,
+      reason: '检查结果我接受，把现在这个版本交给剧本，接着写每一集。',
+      validationReportVersionId: VALIDATION_REPORT_VERSION_ID,
+    });
+  });
+
+  it('treats a repeated handoff request as already ready without another write', async () => {
+    const request = scriptHandoffRequest(true);
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    const result = await client.callTool({
+      arguments: { reason: '继续从已经确认的版本写剧本。' },
+      name: 'workflow.prepare_script_handoff',
+    });
+
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({ status: 'already_ready' });
+    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      PROJECT_OPEN_OPERATION,
+      NARRATIVE_GET_OVERVIEW_OPERATION,
+      NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
+      NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
+      NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_OPERATION,
+    ]);
   });
 
   it('locks the selected non-DeepSeek Profile endpoint and credential into the Agent run', async () => {
@@ -553,6 +692,152 @@ function kernelRequest(
   });
 }
 
+function confirmStageRequest() {
+  const before = workflowAt('scene_planning', 5, 10);
+  const completed = workflowAt('scene_planning', 6, 11);
+  const activated = workflowAt('validation', 6, 12);
+  return vi.fn(async (request: InternalKernelRequest): Promise<InternalKernelResponse> => {
+    if (request.operation === PROJECT_OPEN_OPERATION)
+      return projectOpenSuccess(request, 'cloud-allowed');
+    if (request.operation === NARRATIVE_GET_OVERVIEW_OPERATION) return overviewSuccess(request);
+    if (request.operation === NARRATIVE_GET_STORY_WORKFLOW_OPERATION)
+      return workflowSuccess(request, before);
+    if (request.operation === NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION)
+      return workflowSuccess(request, completed);
+    if (request.operation === NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION)
+      return workflowSuccess(request, activated);
+    throw new Error(`Unexpected Kernel operation: ${request.operation}`);
+  });
+}
+
+function validationRequest(report: StoryValidationReportVersion) {
+  const workflow = workflowAt('validation', 6, 12);
+  let workflowReads = 0;
+  return vi.fn(async (request: InternalKernelRequest): Promise<InternalKernelResponse> => {
+    if (request.operation === PROJECT_OPEN_OPERATION)
+      return projectOpenSuccess(request, 'cloud-allowed');
+    if (request.operation === NARRATIVE_GET_OVERVIEW_OPERATION) return overviewSuccess(request);
+    if (request.operation === NARRATIVE_GET_STORY_WORKFLOW_OPERATION) {
+      workflowReads += 1;
+      return workflowSuccess(request, workflow);
+    }
+    if (request.operation === NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_OPERATION) {
+      return finalizationSuccess(request, {
+        currentHandoff: null,
+        currentReport: null,
+        handoffIsCurrent: false,
+        projectId: PROJECT_ID,
+        reportIsCurrent: false,
+      });
+    }
+    if (request.operation === NARRATIVE_RUN_STORY_VALIDATION_OPERATION) {
+      expect(workflowReads).toBe(2);
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: report,
+      };
+    }
+    throw new Error(`Unexpected Kernel operation: ${request.operation}`);
+  });
+}
+
+function scriptHandoffRequest(alreadyReady: boolean) {
+  const workflow = workflowAt('script_handoff', alreadyReady ? 8 : 7, 14);
+  const completed = workflowAt('script_handoff', 8, 15);
+  const workspace: StoryFinalizationWorkspace = {
+    currentHandoff: alreadyReady ? scriptHandoff : null,
+    currentReport: passingValidationReport,
+    handoffIsCurrent: alreadyReady,
+    projectId: PROJECT_ID,
+    reportIsCurrent: true,
+  };
+  return vi.fn(async (request: InternalKernelRequest): Promise<InternalKernelResponse> => {
+    if (request.operation === PROJECT_OPEN_OPERATION)
+      return projectOpenSuccess(request, 'cloud-allowed');
+    if (request.operation === NARRATIVE_GET_OVERVIEW_OPERATION) return overviewSuccess(request);
+    if (request.operation === NARRATIVE_GET_STORY_WORKFLOW_OPERATION)
+      return workflowSuccess(request, workflow);
+    if (request.operation === NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_OPERATION)
+      return finalizationSuccess(request, workspace);
+    if (request.operation === NARRATIVE_CREATE_SCRIPT_HANDOFF_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: scriptHandoff,
+      };
+    }
+    if (request.operation === NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION)
+      return workflowSuccess(request, completed);
+    throw new Error(`Unexpected Kernel operation: ${request.operation}`);
+  });
+}
+
+function projectOpenSuccess(
+  request: InternalKernelRequest,
+  privacy: 'cloud-allowed' | 'local-only',
+): InternalKernelResponse {
+  if (request.operation !== PROJECT_OPEN_OPERATION) throw new Error('Expected project open.');
+  return {
+    ok: true,
+    operation: request.operation,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId: request.requestId,
+    result: projectDetails(privacy),
+  };
+}
+
+function overviewSuccess(request: InternalKernelRequest): InternalKernelResponse {
+  if (request.operation !== NARRATIVE_GET_OVERVIEW_OPERATION)
+    throw new Error('Expected narrative overview.');
+  return {
+    ok: true,
+    operation: request.operation,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId: request.requestId,
+    result: narrativeOverview,
+  };
+}
+
+function workflowSuccess(
+  request: InternalKernelRequest,
+  workflow: StoryDevelopmentWorkflow,
+): InternalKernelResponse {
+  if (
+    request.operation !== NARRATIVE_GET_STORY_WORKFLOW_OPERATION &&
+    request.operation !== NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION &&
+    request.operation !== NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION
+  ) {
+    throw new Error('Expected story workflow operation.');
+  }
+  return {
+    ok: true,
+    operation: request.operation,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId: request.requestId,
+    result: workflow,
+  };
+}
+
+function finalizationSuccess(
+  request: InternalKernelRequest,
+  workspace: StoryFinalizationWorkspace,
+): InternalKernelResponse {
+  if (request.operation !== NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_OPERATION)
+    throw new Error('Expected finalization workspace.');
+  return {
+    ok: true,
+    operation: request.operation,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId: request.requestId,
+    result: workspace,
+  };
+}
+
 function missingProjectRequest() {
   return vi.fn(async (request: InternalKernelRequest): Promise<InternalKernelResponse> => ({
     error: {
@@ -660,6 +945,148 @@ const storyWorkflow: StoryDevelopmentWorkflow = {
   version: 0,
   workflowRunId: null,
 };
+
+const blockedValidationReport: StoryValidationReportVersion = {
+  contentHash: 'a'.repeat(64),
+  createdAt: NOW,
+  findings: [
+    {
+      code: 'PLOT_MISSING_BEATS',
+      message: '顾鸣发现旧船票后没有行动节拍，人物动机无法落到场面里。',
+      ownerId: PLOT_PLAN_VERSION_ID,
+      ownerKind: 'plot_plan',
+      remediation: {
+        instruction: '回到场景规划，补齐顾鸣发现旧船票后的行动节拍。',
+        stageId: 'scene_planning',
+      },
+      severity: 'hard',
+    },
+  ],
+  ontologyReleaseId: 'core:narrative:v1',
+  plotPlanVersionId: PLOT_PLAN_VERSION_ID,
+  projectId: PROJECT_ID,
+  reason: '检查人物动机和前后因果。',
+  status: 'blocked',
+  storyBaselineId: STORY_BASELINE_ID,
+  targetCanonScopeId: CANON_SCOPE_ID,
+  validationReportId: VALIDATION_REPORT_ID,
+  validationReportVersionId: VALIDATION_REPORT_VERSION_ID,
+  version: 1,
+};
+
+const passingValidationReport: StoryValidationReportVersion = {
+  ...blockedValidationReport,
+  contentHash: 'b'.repeat(64),
+  findings: [],
+  reason: '检查通过，准备进入剧本。',
+  status: 'passing',
+};
+
+const scriptHandoff: NonNullable<StoryFinalizationWorkspace['currentHandoff']> = {
+  contentHash: 'c'.repeat(64),
+  createdAt: NOW,
+  ontologyReleaseId: 'core:narrative:v1',
+  plotPlanVersionId: PLOT_PLAN_VERSION_ID,
+  projectId: PROJECT_ID,
+  reason: '把当前版本交给剧本继续创作。',
+  scriptHandoffId: SCRIPT_HANDOFF_ID,
+  scriptHandoffVersionId: SCRIPT_HANDOFF_VERSION_ID,
+  status: 'ready',
+  storyBaselineId: STORY_BASELINE_ID,
+  targetCanonScopeId: CANON_SCOPE_ID,
+  validationReportVersionId: VALIDATION_REPORT_VERSION_ID,
+  version: 1,
+};
+
+function workflowAt(
+  activeStageId: StoryDevelopmentWorkflow['activeStageId'],
+  completedCount: number,
+  version: number,
+): StoryDevelopmentWorkflow {
+  return {
+    activeStageId,
+    definitionReleaseId: STORY_DEVELOPMENT_WORKFLOW_DEFINITION_RELEASE_ID,
+    progress: { completed: completedCount, stale: 0, total: 8 },
+    projectId: PROJECT_ID,
+    stages: workflowStageIds.map((stageId, index) => ({
+      completion:
+        index < completedCount
+          ? {
+              completedAt: NOW,
+              completedBy: 'user',
+              completionId: completionId(index),
+              output: {
+                fingerprint: index.toString(16).repeat(64),
+                metrics: {
+                  beats: stageId === 'scene_planning' ? 8 : 0,
+                  characters: stageId === 'world_building' ? 3 : 0,
+                  scenes: stageId === 'scene_planning' ? 5 : 0,
+                },
+                refs: refsForStage(stageId),
+              },
+              reason: `确认${stageLabelForTest(stageId)}。`,
+              stageId,
+              workflowVersion: index + 1,
+            }
+          : null,
+      description: `${stageLabelForTest(stageId)}的创作说明。`,
+      isActive: stageId === activeStageId,
+      label: stageLabelForTest(stageId),
+      readiness:
+        index < completedCount ? 'complete' : index === completedCount ? 'ready' : 'blocked',
+      requirements: [],
+      stageId,
+      staleReason: null,
+    })),
+    status: completedCount === 8 ? 'complete' : 'active',
+    updatedAt: NOW,
+    version,
+    workflowRunId: '5527817e-5674-43c7-8c9f-fb29c4c6a861',
+  };
+}
+
+function completionId(index: number): string {
+  return `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`;
+}
+
+function refsForStage(
+  stageId: StoryDevelopmentWorkflow['activeStageId'],
+): NonNullable<StoryDevelopmentWorkflow['stages'][number]['completion']>['output']['refs'] {
+  if (stageId === 'world_building' || stageId === 'storyline') {
+    return [{ kind: 'story_baseline', refId: STORY_BASELINE_ID }];
+  }
+  if (stageId === 'plot_structure' || stageId === 'scene_planning') {
+    return [{ kind: 'plot_plan_version', refId: PLOT_PLAN_VERSION_ID }];
+  }
+  if (stageId === 'validation') {
+    return [
+      { kind: 'validation_report_version', refId: VALIDATION_REPORT_VERSION_ID },
+      { kind: 'story_baseline', refId: STORY_BASELINE_ID },
+      { kind: 'plot_plan_version', refId: PLOT_PLAN_VERSION_ID },
+    ];
+  }
+  if (stageId === 'script_handoff') {
+    return [
+      { kind: 'script_handoff_version', refId: SCRIPT_HANDOFF_VERSION_ID },
+      { kind: 'story_baseline', refId: STORY_BASELINE_ID },
+      { kind: 'plot_plan_version', refId: PLOT_PLAN_VERSION_ID },
+    ];
+  }
+  return [];
+}
+
+function stageLabelForTest(stageId: StoryDevelopmentWorkflow['activeStageId']): string {
+  return {
+    creative_brief: '创作设定',
+    plot_structure: '剧情结构',
+    scene_planning: '场景规划',
+    script_handoff: '剧本交接',
+    storyline: '故事线',
+    story_core: '故事核心',
+    validation: '故事检查',
+    world_building: '人物与世界',
+  }[stageId];
+}
 
 const worldState: WorldStateSnapshot = {
   assertions: [],

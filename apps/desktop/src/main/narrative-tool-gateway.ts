@@ -20,6 +20,7 @@ import type { RuntimeModelSelection } from '@narrativeos/runtime-contracts';
 import { z } from 'zod';
 
 import { ProjectAgentQueryService, ProjectAgentToolError } from './project-agent-query-service';
+import { ProjectStoryWorkflowToolService } from './project-story-workflow-tool-service';
 
 const LOOPBACK_HOST = '127.0.0.1';
 const MCP_PATH = '/mcp';
@@ -55,6 +56,9 @@ const projectListSourcesArgumentsSchema = z.object({
 });
 const workflowStartCurrentStageArgumentsSchema = z.object({
   instruction: z.string().trim().min(1).max(4_000),
+});
+const workflowUserConfirmationArgumentsSchema = z.object({
+  reason: z.string().trim().min(1).max(500),
 });
 
 interface ProjectCapability {
@@ -260,6 +264,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       { capabilities: { tools: {} } },
     );
     const queries = new ProjectAgentQueryService(this.#kernel, capability.projectId);
+    const workflow = new ProjectStoryWorkflowToolService(this.#kernel, capability.projectId);
 
     server.registerTool(
       'project.get_overview',
@@ -350,6 +355,33 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         inputSchema: workflowStartCurrentStageArgumentsSchema.shape,
       },
       async ({ instruction }) => runTool(() => this.#startCurrentStage(capability, instruction)),
+    );
+    server.registerTool(
+      'workflow.confirm_current_stage',
+      {
+        description:
+          '当用户明确表示当前版本没问题、确认这一阶段并希望继续下一步时调用。它会让 Kernel 检查硬门禁，确认当前步骤并进入紧邻下一步；不能因为 Agent 已生成候选就自动调用，也不能代替用户采纳候选。',
+        inputSchema: workflowUserConfirmationArgumentsSchema.shape,
+      },
+      async ({ reason }) => runTool(() => workflow.confirmCurrentStage(reason)),
+    );
+    server.registerTool(
+      'workflow.validate_story',
+      {
+        description:
+          '当用户要求整体检查故事是否成立、有没有硬伤或是否可以进入剧本时调用。它只运行确定性的故事检查，返回必须修复的问题和建议复核项，不会自动修改故事、接受建议或推进阶段。',
+        inputSchema: workflowUserConfirmationArgumentsSchema.shape,
+      },
+      async ({ reason }) => runTool(() => workflow.validateStory(reason)),
+    );
+    server.registerTool(
+      'workflow.prepare_script_handoff',
+      {
+        description:
+          '仅当用户在故事检查通过后明确要求“交给剧本”“开始写分集剧本”时调用。它锁定已确认的故事、剧情规划和检查报告，并完成故事到剧本的正式交接；没有有效通过报告时会拒绝。',
+        inputSchema: workflowUserConfirmationArgumentsSchema.shape,
+      },
+      async ({ reason }) => runTool(() => workflow.prepareScriptHandoff(reason)),
     );
     return server;
   }

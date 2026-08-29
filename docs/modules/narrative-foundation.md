@@ -18,6 +18,8 @@ Protocol v32 为 Creative Brief、Story Core、World/Storyline 与 Plot/Scene Ag
 
 右侧项目空间的“待确认”统一读取 Creative Brief、Story Core、World Building、Storyline、Plot Structure、Scene Planning 与 Screenplay Workspace。普通用户看到的是候选摘要、改动规模、分集/场景覆盖和仍需决定的问题，不展示模型 rationale、内部 Stage ID 或原始 JSON；只有 `pending + actionable` 候选提供采纳与放弃操作，采纳仍通过各拥有模块的正式 Command 写入不可变版本。任一专业 Agent 或分集批次仍在运行时，Renderer 只做有界轮询，不触发额外生成或隐式写入。
 
+主对话把阶段确认、故事检查和剧本交接暴露为三个面向用户意图的受控工具。用户可以自然表达“这版没问题，继续下一步”“检查一下故事有没有硬伤”或“把通过的版本交给剧本”；工具参数只接受用户理由，不接受 Project、StoryBaseline、PlotPlan 或 ValidationReport ID。Main 从项目绑定能力和 Kernel Workflow Completion 中解析已经确认的锁定引用，再调用既有 Stage Completion/Activation、Story Validation 和 Script Handoff Command；所有硬门禁、新鲜度、幂等与版本一致性仍由 Kernel 复验。Agent Run 成功不会触发这些工具，blocked Finding 只返回有界修复建议，不自动改写故事或推进阶段。
+
 Protocol v33 在上述边界上把 Plot Agent 补齐为连续 Q/A：Workspace 返回有界消息、完整候选历史和确定性重建的剧情决策，每轮 Context 编译当前正式 PlotPlan、最新可执行 Candidate、最近 Revision 和对话。剧情结构主画布完整展示主题、主副线、义务、弧光、高潮、Scene/Beat 结构锚点、正式/候选 Diff、决策和历史；选择决策只会生成新完整 Candidate，只有显式采用才发布 PlotPlanVersion。剧情结构执行契约把场景与节拍限制为各一个结构锚点，完整展开归属后续 Scene Planning；DeepSeek 结构化工具调用显式关闭默认 thinking，并通过阶段化 JSON Schema 约束单轮输出大小，但不缩小正式 PlotPlan 领域容量。Agent 返回的 Narrative UUID 仍由 Plot Repository 复验，虚构 Entity/Event/Assertion/Proposition 引用不能发布。
 
 Protocol v34 把 Scene Planner 从重复整份 PlotPlan 的输出改为有界 Scene/Beat ChangeSet。每轮最多提出少量 SceneContract/BeatContract upsert 和受控撤回，并说明当前覆盖范围、是否完成与下一批范围；长篇通过连续批次扩展，不提高模型单次输出上限。采用时 Kernel 在候选锁定的当前 PlotPlanVersion 上按稳定 ID 合成完整草案，保留主题、故事线、戏剧义务、人物弧和高潮，随后复验场景引用、每场至少一个节拍、节拍顺序与锚点、Narrative UUID 和全部 Plot 领域规则，再发布新的不可变 PlotPlanVersion。场景规划主画布显示正式序列、本轮增改撤、Scene Contract、Beat 顺序、人物/地点绑定、义务/披露/状态变化、创作决策和候选历史；右侧仍只有连续 Q/A。生成、失败或覆盖状态都不会自动采用或完成工作流阶段。
