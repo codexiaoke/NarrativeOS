@@ -31,7 +31,7 @@ Kernel 已拥有 Creative Brief 与 Story Core 的 Agent Run、锁定上下文�
 
 - 为 Kernel `agent-runtime.execute/cancel` 增加 Electron Main 到本地 DSH 的受控桥接。
 - 每个 Kernel Agent Run 使用独立 DSH 会话、锁定 System/User Prompt、指定模型和唯一结构化输出工具；不授予项目查询、文件、Shell 或任意网络代理工具。
-- 在项目范围 MCP 中增加一个窄的 `workflow.start_current_stage` Proposal Tool：必要时以项目名和用户原始输入确定性初始化原创 Narrative，然后复用现有 Creative Brief 或 Story Core Start Command。
+- 在项目范围 MCP 中增加一个窄的 `workflow.start_current_stage` Proposal Tool；Main 只转发项目、模型与用户指令，由 Kernel 单一命令必要时以项目名和用户原始输入确定性初始化原创 Narrative，并复用现有 Creative Brief 或 Story Core Start Command。
 - 工具只启动候选生成，不采用、不完成工作流、不发布正式版本。
 - 右侧项目空间“待确认”读取 Creative Brief 与 Story Core Workspace，展示运行、错误、候选、新鲜度与关键结构内容，并提供显式采用/拒绝。
 - 运行中视图有界轮询；采用/拒绝后失效当前项目缓存并刷新正式投影。
@@ -48,6 +48,7 @@ Kernel 已拥有 Creative Brief 与 Story Core 的 Agent Run、锁定上下文�
 ## 6. Architecture constraints
 
 - Renderer 只调用 Preload 已有具名 API；不得访问 Node、SQLite、DSH 进程或项目路径。
+- Electron Main 不判断故事阶段、不初始化 Narrative、不选择领域 Agent；这些规则由 Kernel 应用服务统一编排。
 - 正式写入只使用现有 Creative Brief / Story Core Adopt Command；DSH 工具不得直接访问 Repository。
 - Kernel Agent Runtime 请求和响应必须使用 `@narrativeos/contracts/internal` 运行时校验。
 - 子 Agent 的 MCP 能力仅包含 Kernel 本轮声明的一个 output tool；参数在 Kernel 内再次按领域 Schema 校验。
@@ -68,7 +69,7 @@ Kernel 已拥有 Creative Brief 与 Story Core 的 Agent Run、锁定上下文�
 
 ## 8. Allowed changes
 
-- 允许修改的目录、包或契约：`packages/runtime-dsh`、`apps/desktop/src/main`、`apps/desktop/src/renderer/features/project-space`、必要的 Renderer 组合与测试。
+- 允许修改的目录、包或契约：`packages/contracts`、`packages/runtime-dsh`、`apps/kernel/src/modules/narrative`、`apps/kernel/src/kernel-service.ts`、`apps/desktop/src/main`、`apps/desktop/src/renderer/features/project-space`、必要的 Renderer 组合与测试。
 - 允许新增的文件类型：TypeScript/TSX、CSS Module、测试和本 Task Spec。
 
 ## 9. Forbidden changes
