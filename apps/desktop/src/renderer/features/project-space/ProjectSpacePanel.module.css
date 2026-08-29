@@ -689,6 +689,54 @@
   color: var(--nos-sys-color-text-muted);
 }
 
+.characterSection {
+  display: grid;
+  gap: var(--nos-space-1);
+  margin-top: var(--nos-space-4);
+  padding-top: var(--nos-space-3);
+  border-top: 1px solid var(--nos-sys-color-border-subtle);
+}
+
+.characterSection > strong,
+.characterState > strong,
+.characterLook strong {
+  color: var(--nos-sys-color-text-primary);
+  font: var(--nos-font-ui-label);
+  font-weight: var(--nos-font-weight-medium);
+}
+
+.characterSection > p,
+.characterState p,
+.characterLook p {
+  margin-top: var(--nos-space-1);
+}
+
+.characterState,
+.characterLook {
+  margin-top: var(--nos-space-3);
+  padding: var(--nos-space-3);
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  border-radius: var(--nos-radius-md);
+  background: var(--nos-sys-color-surface-raised);
+}
+
+.characterState > span,
+.characterState > small,
+.characterLook > div > span {
+  display: block;
+  margin-top: var(--nos-space-1);
+  color: var(--nos-sys-color-text-muted);
+  font: var(--nos-font-ui-caption);
+  line-height: var(--nos-line-height-body);
+}
+
+.characterLook > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--nos-space-2);
+}
+
 .inlineStats {
   display: flex;
   flex-wrap: wrap;

@@ -11,6 +11,7 @@ import type {
   StoryPlotStageAgentWorkspace,
   StoryStageAgentWorkspace,
   StructuredScriptCollection,
+  VisualBibleWorkspace,
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
 
@@ -521,6 +522,16 @@ function ProjectSpaceContent({
     return <WorldContent focusTargetKey={focusTargetKey} snapshot={data.snapshot} tabId={tabId} />;
   }
 
+  if (data.kind === 'characters') {
+    return (
+      <CharactersContent
+        focusTargetKey={focusTargetKey}
+        snapshot={data.snapshot}
+        visualBible={data.visualBible}
+      />
+    );
+  }
+
   if (data.kind === 'plot') {
     return <PlotContent focusTargetKey={focusTargetKey} snapshot={data.snapshot} tabId={tabId} />;
   }
@@ -621,6 +632,154 @@ function ProjectSpaceContent({
       <ContentCard eyebrow="版本关系" title="正式内容版本">
         <p>这里汇总项目当前故事、剧情和剧本版本，切换视图不会创建新版本。</p>
       </ContentCard>
+    </div>
+  );
+}
+
+function CharactersContent({
+  focusTargetKey,
+  snapshot,
+  visualBible,
+}: {
+  readonly focusTargetKey?: string | undefined;
+  readonly snapshot: WorldStateSnapshot | null;
+  readonly visualBible: VisualBibleWorkspace | null;
+}) {
+  if (snapshot === null) return <EmptyState description="故事尚未建立正式人物。" />;
+  const characters = snapshot.entities.filter(
+    (entity) => entity.entityTypeId === 'nos.core.character',
+  );
+  if (characters.length === 0) return <EmptyState description="当前项目还没有正式人物。" />;
+  const currentVisualBible =
+    visualBible === null
+      ? null
+      : (visualBible.versions.find(
+          (version) => version.visualBibleVersionId === visualBible.currentVersionId,
+        ) ?? null);
+  const characterLooks =
+    currentVisualBible?.looks.filter((look) => look.kind === 'character') ?? [];
+  return (
+    <div className={css.stack}>
+      <MetricGrid
+        items={[
+          { label: '人物', value: String(characters.length) },
+          {
+            label: '完整档案',
+            value: String(
+              characters.filter((entity) => entity.narrativeProfile?.profileKind === 'character')
+                .length,
+            ),
+          },
+          { label: '制作造型', value: String(characterLooks.length) },
+        ]}
+      />
+      {characters.slice(0, 24).map((character) => {
+        const profile =
+          character.narrativeProfile?.profileKind === 'character'
+            ? character.narrativeProfile
+            : null;
+        const looks = characterLooks.filter(
+          (look) => look.storyEntityId === character.storyEntityId,
+        );
+        const bindings =
+          currentVisualBible?.lookBindings.filter(
+            (binding) => binding.storyEntityId === character.storyEntityId,
+          ) ?? [];
+        return (
+          <ContentCard
+            eyebrow="正式人物档案"
+            focusKey={`entity:${character.storyEntityId}`}
+            focused={focusTargetKey === `entity:${character.storyEntityId}`}
+            key={character.storyEntityId}
+            title={character.displayName}
+          >
+            {character.description !== '' && <p>{character.description}</p>}
+            {profile === null ? (
+              <p className={css.secondaryText}>人物档案尚未补全，可在对话中让 AI 继续完善。</p>
+            ) : (
+              <>
+                <div className={css.characterSection}>
+                  <strong>人物驱动力</strong>
+                  <p>故事功能：{profile.storyFunction}</p>
+                  <p>外在目标：{profile.externalGoal}</p>
+                  <p>内在需要：{profile.internalNeed}</p>
+                  <p>人物弧：{profile.arcDirection}</p>
+                </div>
+                <div className={css.characterSection}>
+                  <strong>对白与表演</strong>
+                  <p>{profile.speechStyle}</p>
+                  <div className={css.inlineStats}>
+                    {profile.personalityTraits.map((trait) => (
+                      <span key={trait}>{trait}</span>
+                    ))}
+                  </div>
+                </div>
+                <div className={css.characterSection}>
+                  <strong>叙事身份与日常装造</strong>
+                  <p>{profile.appearance.everydayStyle}</p>
+                  <p className={css.secondaryText}>发妆：{profile.appearance.hairAndMakeup}</p>
+                  <div className={css.inlineStats}>
+                    {[
+                      ...profile.appearance.stablePhysicalTraits,
+                      ...profile.appearance.identityMarkers,
+                    ].map((marker) => (
+                      <span key={marker}>{marker}</span>
+                    ))}
+                  </div>
+                </div>
+                {profile.appearance.states.map((state) => (
+                  <div className={css.characterState} key={state.stateKey}>
+                    <strong>{state.label}</strong>
+                    <span>{state.trigger}</span>
+                    <p>{state.description}</p>
+                    {state.continuityRequirements.length > 0 && (
+                      <small>连续性：{state.continuityRequirements.join('；')}</small>
+                    )}
+                  </div>
+                ))}
+              </>
+            )}
+            {looks.length > 0 && (
+              <div className={css.characterSection}>
+                <strong>已确认的制作造型</strong>
+                {looks.map((look) => (
+                  <div className={css.characterLook} key={look.visualLookVersionId}>
+                    <div>
+                      <strong>{look.label}</strong>
+                      <span>
+                        {
+                          bindings.filter(
+                            (binding) => binding.visualLookVersionId === look.visualLookVersionId,
+                          ).length
+                        }{' '}
+                        个场景绑定
+                      </span>
+                    </div>
+                    <p>{look.designIntent}</p>
+                    <p className={css.secondaryText}>服装：{look.wardrobe.join('；')}</p>
+                    <p className={css.secondaryText}>发型：{look.hair}</p>
+                    <p className={css.secondaryText}>妆容：{look.makeup}</p>
+                    {look.accessories.length > 0 && (
+                      <p className={css.secondaryText}>配饰：{look.accessories.join('；')}</p>
+                    )}
+                    <div className={css.inlineStats}>
+                      {look.colorPalette.map((swatch) => (
+                        <span key={`${swatch.hex}:${swatch.name}`}>
+                          {swatch.name} {swatch.hex}
+                        </span>
+                      ))}
+                      {look.materialNotes.map((material) => (
+                        <span key={material}>{material}</span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {looks.length === 0 && <p className={css.secondaryText}>还没有确认的制作造型。</p>}
+          </ContentCard>
+        );
+      })}
     </div>
   );
 }

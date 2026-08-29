@@ -88,6 +88,43 @@ describe('project-space-model', () => {
     );
   });
 
+  it('loads narrative character truth and the current production look workspace together', async () => {
+    const getWorldState = vi.fn<ProjectSpaceBridge['narrative']['getWorldState']>(
+      async (): Promise<never> => {
+        throw new Error('character sources unavailable');
+      },
+    );
+    const getVisualBible = vi.fn<NonNullable<ProjectSpaceBridge['production']['getVisualBible']>>(
+      async (): Promise<never> => {
+        throw new Error('character sources unavailable');
+      },
+    );
+    const base = rejectingBridge().bridge;
+    const bridge: ProjectSpaceBridge = {
+      ...base,
+      narrative: {
+        ...base.narrative,
+        getOverview: async () => overviewWithDistinctCanons,
+        getWorldState,
+      },
+      production: {
+        ...base.production,
+        getVisualBible,
+      },
+    };
+
+    await expect(
+      loadProjectSpaceView({ bridge, moduleId: 'story', project, tabId: 'characters' }),
+    ).rejects.toThrow('character sources unavailable');
+
+    expect(getWorldState).toHaveBeenCalledOnce();
+    expect(getVisualBible).toHaveBeenCalledWith({
+      projectId: project.projectId,
+      visualBibleReleaseId: null,
+      visualBibleVersionId: null,
+    });
+  });
+
   it('loads every reviewable story workspace into the user pending view', async () => {
     const base = rejectingBridge().bridge;
     const getCreativeBriefAgentWorkspace = vi.fn(async () => emptyCreativeBriefWorkspace);

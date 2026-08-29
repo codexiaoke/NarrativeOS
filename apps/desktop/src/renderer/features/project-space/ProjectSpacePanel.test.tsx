@@ -11,6 +11,7 @@ import type {
   StoryAgentWorkspace,
   StoryPlotStageAgentWorkspace,
   StoryStageAgentWorkspace,
+  VisualBibleWorkspace,
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
 
@@ -156,7 +157,8 @@ describe('ProjectSpacePanel', () => {
   it('follows a structured AI focus and highlights the matching project object', async () => {
     const getOverview = vi.fn(async () => narrativeOverview);
     const getWorldState = vi.fn(async () => worldState);
-    const runtime = projectSpaceBridge({ getOverview, getWorldState });
+    const getVisualBible = vi.fn(async () => visualBibleWorkspace);
+    const runtime = projectSpaceBridge({ getOverview, getVisualBible, getWorldState });
     const { rerender } = render(
       <ProjectSpacePanel
         bridge={runtime}
@@ -181,9 +183,47 @@ describe('ProjectSpacePanel', () => {
 
     expect(await screen.findByRole('heading', { name: '人物' })).toBeTruthy();
     expect(await screen.findByText('林舟')).toBeTruthy();
+    expect(screen.getByText('故事功能：追查旧事故并迫使港口共同作证的主角。')).toBeTruthy();
+    expect(screen.getByText('句子短，回避直说自己的恐惧。')).toBeTruthy();
+    expect(screen.getByText('常穿褪色海员夹克和旧皮靴。')).toBeTruthy();
+    expect(screen.getByText('风暴受伤')).toBeTruthy();
+    expect(screen.getByText('林舟基础造型')).toBeTruthy();
+    expect(screen.getByText('服装：深蓝长外套；磨损皮靴')).toBeTruthy();
+    expect(screen.getByText('1 个场景绑定')).toBeTruthy();
     expect(screen.getByText('AI 正在查看 人物顾鸣')).toBeTruthy();
     expect(screen.getByText('林舟').closest('article')?.dataset.aiFocused).toBe('true');
     expect(getWorldState).toHaveBeenCalledOnce();
+    expect(getVisualBible).toHaveBeenCalledWith({
+      projectId: project.projectId,
+      visualBibleReleaseId: null,
+      visualBibleVersionId: null,
+    });
+  });
+
+  it('keeps the narrative character dossier visible before production looks exist', async () => {
+    const getOverview = vi.fn(async () => narrativeOverview);
+    const getWorldState = vi.fn(async () => worldState);
+    const getVisualBible = vi.fn(async () => ({
+      ...visualBibleWorkspace,
+      currentVersionId: null,
+      state: 'blocked' as const,
+      versions: [],
+    }));
+    const runtime = projectSpaceBridge({ getOverview, getVisualBible, getWorldState });
+    render(
+      <ProjectSpacePanel
+        bridge={runtime}
+        focusRequest={focusRequest('story', 'characters', { label: '人物档案' })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: '人物' })).toBeTruthy();
+    expect(await screen.findByText('故事功能：追查旧事故并迫使港口共同作证的主角。')).toBeTruthy();
+    expect(screen.getByText('常穿褪色海员夹克和旧皮靴。')).toBeTruthy();
+    expect(screen.getByText('还没有确认的制作造型。')).toBeTruthy();
+    expect(screen.queryByText('林舟基础造型')).toBeNull();
   });
 
   it('does not replay a consumed focus after switching projects and returning', async () => {
@@ -557,6 +597,7 @@ function projectSpaceBridge(overrides: {
   readonly getStoryStageAgentWorkspace?: NonNullable<
     ProjectSpaceBridge['narrative']['getStoryStageAgentWorkspace']
   >;
+  readonly getVisualBible?: NonNullable<ProjectSpaceBridge['production']['getVisualBible']>;
   readonly getWorldState?: ProjectSpaceBridge['narrative']['getWorldState'];
   readonly rejectScreenplayAgentCandidate?: NonNullable<
     ProjectSpaceBridge['narrative']['rejectScreenplayAgentCandidate']
@@ -614,6 +655,9 @@ function projectSpaceBridge(overrides: {
         : { rejectStoryStageAgentCandidate: overrides.rejectStoryStageAgentCandidate }),
     },
     production: {
+      ...(overrides.getVisualBible === undefined
+        ? {}
+        : { getVisualBible: overrides.getVisualBible }),
       getShotWorkspace: unsupported,
       getStoryboardReleaseWorkspace: unsupported,
       getStoryboardWorkspace: unsupported,
@@ -1059,7 +1103,33 @@ const worldState: WorldStateSnapshot = {
       description: '寻找失落记忆的航海家。',
       displayName: '林舟',
       entityTypeId: 'nos.core.character',
-      narrativeProfile: null,
+      narrativeProfile: {
+        appearance: {
+          everydayStyle: '常穿褪色海员夹克和旧皮靴。',
+          hairAndMakeup: '短发被海风吹乱，眼下保留疲惫感。',
+          identityMarkers: ['父亲留下的银色指南针'],
+          stablePhysicalTraits: ['左眉有一道旧伤'],
+          states: [
+            {
+              continuityRequirements: ['夹克右袖始终保持撕裂'],
+              description: '暴雨后全身湿透，右袖被铁钉划破。',
+              forbiddenElements: ['伤口不能出现在左臂'],
+              label: '风暴受伤',
+              stateKey: 'storm_injured',
+              trigger: '林舟在灯塔外墙攀爬时被铁钉划伤。',
+            },
+          ],
+        },
+        arcDirection: '从独自寻找真相转为接受同伴共同作证。',
+        centralConflict: '越接近真相，越可能失去仅存的归属。',
+        externalGoal: '查明父亲失踪和幽灵船之间的关系。',
+        internalNeed: '承认自己无法独自承担所有责任。',
+        personalityTraits: ['克制', '固执'],
+        profileKind: 'character',
+        secrets: ['他曾在事故当夜见过父亲'],
+        speechStyle: '句子短，回避直说自己的恐惧。',
+        storyFunction: '追查旧事故并迫使港口共同作证的主角。',
+      },
       storyEntityId: CHARACTER_ID,
       storyEntityVersionId: '631357c8-3a45-435a-8752-f49897d44021',
       version: 1,
@@ -1067,6 +1137,156 @@ const worldState: WorldStateSnapshot = {
   ],
   events: [],
   inverseRelations: [],
+};
+
+const visualBibleWorkspace: VisualBibleWorkspace = {
+  currentReleaseId: null,
+  currentVersionId: '40000000-0000-4000-8000-000000000001',
+  projectId: project.projectId,
+  referenceArtifacts: [],
+  releases: [],
+  scenes: [
+    {
+      heading: '外景·旧灯塔外墙·暴雨夜',
+      order: 0,
+      scriptSceneId: '40000000-0000-4000-8000-000000000002',
+      version: 1,
+    },
+  ],
+  state: 'ready',
+  subjects: [
+    {
+      displayName: '林舟',
+      storyEntityId: CHARACTER_ID,
+      storyEntityVersionId: '631357c8-3a45-435a-8752-f49897d44021',
+      subjectKind: 'character',
+    },
+  ],
+  upstream: {
+    deliveryBriefReleaseId: '40000000-0000-4000-8000-000000000003',
+    scriptReleaseId: '40000000-0000-4000-8000-000000000004',
+    visualClassificationVersionId: '40000000-0000-4000-8000-000000000005',
+  },
+  versions: [
+    {
+      changeSet: {
+        changeItems: [],
+        createdAt: NOW,
+        fromVisualBibleVersionId: null,
+        reason: '确认人物基础造型。',
+        toVisualBibleVersionId: '40000000-0000-4000-8000-000000000001',
+        visualBibleChangeSetId: '40000000-0000-4000-8000-000000000006',
+      },
+      contentHash: 'a'.repeat(64),
+      continuityGroups: [
+        {
+          allowDocumentedOverride: false,
+          baselineVisualLookId: '40000000-0000-4000-8000-000000000007',
+          baselineVisualLookVersionId: '40000000-0000-4000-8000-000000000008',
+          changeReason: '灯塔段落保持基础服装和湿润状态。',
+          contentHash: 'b'.repeat(64),
+          continuityGroupId: '40000000-0000-4000-8000-000000000009',
+          continuityGroupVersionId: '40000000-0000-4000-8000-000000000010',
+          createdAt: NOW,
+          createdBy: 'user',
+          dimensions: ['hair', 'wardrobe'],
+          label: '灯塔夜连续性',
+          sceneRefs: [{ scriptSceneId: '40000000-0000-4000-8000-000000000002', version: 1 }],
+          storyEntityId: CHARACTER_ID,
+          subjectKind: 'character',
+          version: 1,
+          worldRange: { endOrdinal: 20, startOrdinal: 0 },
+        },
+      ],
+      createdAt: NOW,
+      createdBy: 'user',
+      deliveryBriefReleaseId: '40000000-0000-4000-8000-000000000003',
+      impactAssessment: {
+        createdAt: NOW,
+        impactAssessmentId: '40000000-0000-4000-8000-000000000011',
+        items: [
+          {
+            area: 'continuity',
+            memberIds: ['40000000-0000-4000-8000-000000000009'],
+            reason: '基础人物造型需要贯穿灯塔段落。',
+            requiresReview: false,
+            severity: 'advisory',
+          },
+        ],
+        ruleVersion: 'nos.visual-bible.impact:v1',
+        visualBibleChangeSetId: '40000000-0000-4000-8000-000000000006',
+      },
+      lookBindings: [
+        {
+          contentHash: 'c'.repeat(64),
+          continuityGroupId: '40000000-0000-4000-8000-000000000009',
+          continuityGroupVersionId: '40000000-0000-4000-8000-000000000010',
+          createdAt: NOW,
+          createdBy: 'user',
+          lookBindingId: '40000000-0000-4000-8000-000000000012',
+          lookBindingVersionId: '40000000-0000-4000-8000-000000000013',
+          narrativeStateRef: {
+            branchId: MAIN_BRANCH_ID,
+            canonScopeId: CANON_SCOPE_ID,
+            realityFrameId: MAIN_REALITY_FRAME_ID,
+            storyBaselineId: STORY_BASELINE_ID,
+          },
+          overrideReason: null,
+          sceneRef: { scriptSceneId: '40000000-0000-4000-8000-000000000002', version: 1 },
+          storyEntityId: CHARACTER_ID,
+          subjectKind: 'character',
+          version: 1,
+          visualLookId: '40000000-0000-4000-8000-000000000007',
+          visualLookVersionId: '40000000-0000-4000-8000-000000000008',
+          worldRange: { endOrdinal: 20, startOrdinal: 0 },
+        },
+      ],
+      looks: [
+        {
+          accessories: ['银色胸针'],
+          colorPalette: [{ hex: '#243447', name: '深海蓝', usage: '外套主色' }],
+          contentHash: 'd'.repeat(64),
+          createdAt: NOW,
+          createdBy: 'user',
+          designIntent: '克制、可靠并保留长期海上生活的磨损痕迹。',
+          hair: '短发，被海风吹乱。',
+          kind: 'character',
+          label: '林舟基础造型',
+          makeup: '轻微疲惫感，雨水冲淡面部颜色。',
+          materialNotes: ['旧羊毛', '磨损皮革'],
+          negativeConstraints: ['禁止现代品牌标识'],
+          referenceArtifacts: [],
+          silhouette: '窄肩长外套形成克制的纵向轮廓。',
+          storyEntityId: CHARACTER_ID,
+          version: 1,
+          visualLookId: '40000000-0000-4000-8000-000000000007',
+          visualLookVersionId: '40000000-0000-4000-8000-000000000008',
+          wardrobe: ['深蓝长外套', '磨损皮靴'],
+        },
+      ],
+      projectId: project.projectId,
+      reason: '建立人物和灯塔段落的制作造型。',
+      scriptReleaseId: '40000000-0000-4000-8000-000000000004',
+      styleBible: {
+        compositionPrinciples: ['人物与负空间保持张力。'],
+        contentHash: 'e'.repeat(64),
+        createdAt: NOW,
+        createdBy: 'user',
+        lightingPrinciples: ['低照度侧光。'],
+        lineAndShapePrinciples: ['纵向线条强调压迫感。'],
+        materialPrinciples: ['保留潮湿表面反光。'],
+        negativeConstraints: ['禁止高饱和糖果色。'],
+        palette: [{ hex: '#243447', name: '深海蓝', usage: '主色' }],
+        version: 1,
+        visualStyleBibleId: '40000000-0000-4000-8000-000000000014',
+        visualStyleBibleVersionId: '40000000-0000-4000-8000-000000000015',
+      },
+      version: 1,
+      visualBibleId: '40000000-0000-4000-8000-000000000016',
+      visualBibleVersionId: '40000000-0000-4000-8000-000000000001',
+      visualClassificationVersionId: '40000000-0000-4000-8000-000000000005',
+    },
+  ],
 };
 
 function deferred<T>(): {

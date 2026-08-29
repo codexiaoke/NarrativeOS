@@ -17,6 +17,7 @@ import type {
   NarrativeRejectStoryPlotStageAgentCandidateRequest,
   NarrativeRejectStoryStageAgentCandidateRequest,
   PlotPlanSnapshot,
+  ProductionGetVisualBibleRequest,
   ProductionGetShotWorkspaceRequest,
   ProductionGetStoryboardReleaseWorkspaceRequest,
   ProductionGetStoryboardWorkspaceRequest,
@@ -33,6 +34,7 @@ import type {
   StoryStageAgentAdoptionResult,
   StoryStageAgentWorkspace,
   StructuredScriptCollection,
+  VisualBibleWorkspace,
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
 
@@ -205,6 +207,9 @@ export interface ProjectSpaceBridge {
     ): Promise<StoryStageAgentWorkspace>;
   };
   readonly production: {
+    getVisualBible?(
+      input: ProductionGetVisualBibleRequest['payload'],
+    ): Promise<VisualBibleWorkspace>;
     getShotWorkspace(input: ProductionGetShotWorkspaceRequest['payload']): Promise<ShotWorkspace>;
     getStoryboardReleaseWorkspace(
       input: ProductionGetStoryboardReleaseWorkspaceRequest['payload'],
@@ -217,6 +222,11 @@ export interface ProjectSpaceBridge {
 
 export type ProjectSpaceViewData =
   | { readonly kind: 'artifacts'; readonly items: readonly ArtifactRecord[] }
+  | {
+      readonly kind: 'characters';
+      readonly snapshot: WorldStateSnapshot | null;
+      readonly visualBible: VisualBibleWorkspace | null;
+    }
   | { readonly kind: 'generation'; readonly workspace: ScreenplayAgentWorkspace }
   | { readonly kind: 'overview'; readonly overview: NarrativeOverview | null }
   | { readonly kind: 'plot'; readonly snapshot: PlotPlanSnapshot }
@@ -275,20 +285,39 @@ export async function loadProjectSpaceView(input: {
     }
     if (tabId === 'characters' || tabId === 'world') {
       const overview = await bridge.narrative.getOverview(project.projectId);
-      if (overview === null) return { kind: 'world', snapshot: null };
+      if (overview === null) {
+        return tabId === 'characters'
+          ? { kind: 'characters', snapshot: null, visualBible: null }
+          : { kind: 'world', snapshot: null };
+      }
       const baseline = overview.currentStoryBaseline;
+      const worldState = bridge.narrative.getWorldState({
+        branchId: baseline.mainBranchId,
+        canonScopeId: baseline.canonScopeId,
+        entityIds: [],
+        projectId: project.projectId,
+        realityFrameId: baseline.mainRealityFrameId,
+        reviewScope: 'accepted',
+        storyBaselineId: baseline.storyBaselineId,
+        worldOrdinal: LATEST_WORLD_ORDINAL,
+      });
+      if (tabId === 'characters') {
+        const getVisualBible = bridge.production.getVisualBible;
+        const [snapshot, visualBible] = await Promise.all([
+          worldState,
+          getVisualBible === undefined
+            ? Promise.resolve(null)
+            : getVisualBible({
+                projectId: project.projectId,
+                visualBibleReleaseId: null,
+                visualBibleVersionId: null,
+              }),
+        ]);
+        return { kind: 'characters', snapshot, visualBible };
+      }
       return {
         kind: 'world',
-        snapshot: await bridge.narrative.getWorldState({
-          branchId: baseline.mainBranchId,
-          canonScopeId: baseline.canonScopeId,
-          entityIds: [],
-          projectId: project.projectId,
-          realityFrameId: baseline.mainRealityFrameId,
-          reviewScope: 'accepted',
-          storyBaselineId: baseline.storyBaselineId,
-          worldOrdinal: LATEST_WORLD_ORDINAL,
-        }),
+        snapshot: await worldState,
       };
     }
     return { kind: 'plot', snapshot: await getCurrentPlot(bridge, project.projectId) };

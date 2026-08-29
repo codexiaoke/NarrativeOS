@@ -30,6 +30,8 @@ Protocol v36 在 PlotPlan 内增加随版本发布的 SceneTreatment：每个 Tr
 
 Desktop 剧本工作台默认使用紧凑语义创作视图：Action、DialogueLine 与 ScriptPerformanceBeat 按正式 element order 连续呈现，多人物对白使用固定人物轨道，现有 interruption、overlap、same-start、chorus、continuation 和声音呈现意图投影为轻量标记。说话者连接到同一 StoryBaseline 的正式人物文字档案和关系投影，不包含妆造或视觉生产事实；当前场景、人物和 DialogueLine 选择会被编译成普通自然语言范围并随下一次 Screenplay Agent 指令提交，不要求用户填写 ID 或 JSON。选择状态只是 Renderer 临时上下文，Agent 输出仍为 Candidate，必须显式采用才创建新的 StructuredScriptVersion。
 
+Desktop “故事 → 人物”只读组合两个拥有模块的正式投影：Narrative World State 提供人物功能、目标、弧光、对白风格、稳定外貌、日常装造和剧情状态造型；Production Visual Bible 提供已经确认的具体服装、发妆、配饰、材质、色板与跨场 Look Binding。界面只读取 `currentVersionId` 指向的 Visual Bible Version；尚未建立或被阻塞的 Visual Bible 不影响人物档案展示，也不得把叙事文字装造冒充为已确认制作 Look。主 Agent 的人物查询只返回有界的人物档案摘要，不注入完整 Visual Bible、内部 UUID、哈希或模型 rationale。
+
 Protocol v37 在 PlotPlanVersion 内增加版本化 EpisodeContract。项目交付目标只约束分集数量和单集时长，PlotPlan 正式拥有季/集/场景归属；每集采用独立 Episode-to-Realization Binding 定位自己的 NarrativeRealization 与 StructuredScript 版本线。剧本 Agent 的 Run、Candidate、对话、新鲜度检查和 Adoption 均按 Episode 隔离，未绑定分集不得退化为读取项目内其他集剧本。Desktop 左侧按季/集/场景导航，右侧自然语言只修改当前集候选。
 
 迁移 `0041_project_episodic_screenplay` 新增 Episode Binding 和耐久 ScreenplayGenerationBatch/Entry/Attempt。批次锁定 StoryBaseline、PlotPlan、ScriptHandoff 与 Provider 配置，Kernel 以单并发逐集生成待审候选；关闭页面不取消。重启时尚未调用 Provider 的 queued 条目继续运行，调用结果未知的条目进入 needs_attention 并只能由用户显式重试。取消保留已完成 Candidate，批次永不自动 Adopt 或发布 ScriptRelease。

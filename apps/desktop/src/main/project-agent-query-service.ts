@@ -54,12 +54,20 @@ export interface ProjectListSourcesArguments {
 
 interface CharacterListItem {
   readonly aliases: readonly string[];
+  readonly appearance: {
+    readonly everydayStyle: string;
+    readonly hairAndMakeup: string;
+    readonly identityMarkers: readonly string[];
+    readonly stablePhysicalTraits: readonly string[];
+    readonly stateCount: number;
+  } | null;
   readonly arcDirection: string | null;
   readonly characterId: string;
   readonly description: string;
   readonly externalGoal: string | null;
   readonly internalNeed: string | null;
   readonly name: string;
+  readonly speechStyle: string | null;
   readonly storyFunction: string | null;
 }
 
@@ -724,12 +732,23 @@ function toCharacterListItem(entity: StoryEntityVersion): CharacterListItem {
   const profile = characterProfile(entity);
   return {
     aliases: entity.aliases,
+    appearance:
+      profile === null
+        ? null
+        : {
+            everydayStyle: profile.appearance.everydayStyle,
+            hairAndMakeup: profile.appearance.hairAndMakeup,
+            identityMarkers: profile.appearance.identityMarkers,
+            stablePhysicalTraits: profile.appearance.stablePhysicalTraits,
+            stateCount: profile.appearance.states.length,
+          },
     arcDirection: profile?.arcDirection ?? null,
     characterId: entity.storyEntityId,
     description: entity.description,
     externalGoal: profile?.externalGoal ?? null,
     internalNeed: profile?.internalNeed ?? null,
     name: entity.displayName,
+    speechStyle: profile?.speechStyle ?? null,
     storyFunction: profile?.storyFunction ?? null,
   };
 }
