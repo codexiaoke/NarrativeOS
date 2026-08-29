@@ -73,9 +73,14 @@
   stroke-width: 1.5;
 }
 
-.iconButton:hover {
+.iconButton:hover:not(:disabled) {
   color: var(--nos-sys-color-icon-primary);
   background: var(--nos-sys-color-surface-hover);
+}
+
+.iconButton:disabled {
+  color: var(--nos-sys-color-text-disabled);
+  cursor: not-allowed;
 }
 
 .iconButton[data-active] {
@@ -95,6 +100,7 @@
 .moduleSummary:focus-visible,
 .moduleMenuItem:focus-visible,
 .tab:focus-visible,
+.focusNotice button:focus-visible,
 .errorState button:focus-visible {
   outline: none;
   box-shadow: var(--nos-shadow-focus);
@@ -342,6 +348,72 @@
   background: var(--nos-sys-color-creative-branch-soft);
 }
 
+.focusNotice {
+  display: flex;
+  align-items: center;
+  gap: var(--nos-space-3);
+  margin-bottom: var(--nos-space-4);
+  padding: var(--nos-space-3);
+  border: 1px solid var(--nos-sys-color-border-ai);
+  border-radius: var(--nos-radius-lg);
+  color: var(--nos-sys-color-text-secondary);
+  background: var(--nos-sys-color-surface-ai-soft);
+}
+
+.focusNotice[data-state='pending'] {
+  border-color: var(--nos-sys-color-creative-branch-border);
+  background: var(--nos-sys-color-creative-branch-soft);
+}
+
+.focusPulse {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: var(--nos-radius-full);
+  background: var(--nos-sys-color-text-ai);
+  box-shadow: 0 0 0 4px var(--nos-sys-color-surface-ai-soft);
+}
+
+.focusNotice[data-state='pending'] .focusPulse {
+  background: var(--nos-sys-color-text-creative);
+  box-shadow: 0 0 0 4px var(--nos-sys-color-creative-branch-soft);
+}
+
+.focusNotice > div {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--nos-space-1);
+}
+
+.focusNotice strong {
+  overflow: hidden;
+  color: var(--nos-sys-color-text-primary);
+  font: var(--nos-font-ui-label);
+  font-weight: var(--nos-font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.focusNotice > div > span {
+  color: var(--nos-sys-color-text-muted);
+  font: var(--nos-font-ui-caption);
+  line-height: var(--nos-line-height-body);
+}
+
+.focusNotice button {
+  height: var(--nos-control-height-sm);
+  flex: none;
+  padding: 0 var(--nos-space-3);
+  border: 1px solid var(--nos-sys-color-border-ai);
+  border-radius: var(--nos-radius-sm);
+  color: var(--nos-sys-color-text-ai);
+  background: var(--nos-sys-color-surface-base);
+  cursor: pointer;
+  font: var(--nos-font-ui-label);
+}
+
 .stack {
   display: grid;
   gap: var(--nos-space-3);
@@ -389,6 +461,12 @@
   border: 1px solid var(--nos-sys-color-border-subtle);
   border-radius: var(--nos-radius-lg);
   background: var(--nos-sys-color-surface-base);
+}
+
+.card[data-ai-focused] {
+  border-color: var(--nos-sys-color-border-ai);
+  background: var(--nos-sys-color-surface-ai-soft);
+  box-shadow: inset 3px 0 0 var(--nos-sys-color-text-ai);
 }
 
 .card > span {

@@ -215,6 +215,55 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
   };
 }
 
+async function boundSessionId(
+  runtime: ReturnType<typeof fakeBridge>,
+  projectId: string | undefined,
+): Promise<string> {
+  if (projectId === undefined) throw new Error('Expected a project fixture.');
+  await waitFor(() => {
+    expect(runtime.bridge.dsh.startSession).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId }),
+    );
+  });
+  const sessionId = runtime.bridge.dsh.startSession.mock.calls.find(
+    ([input]) => input?.projectId === projectId,
+  )?.[0]?.sessionId;
+  if (sessionId === undefined) throw new Error('Expected a project-bound DSH session.');
+  return sessionId;
+}
+
+function emitProjectToolRun(
+  runtime: ReturnType<typeof fakeBridge>,
+  input: {
+    readonly failed?: boolean;
+    readonly input?: Readonly<Record<string, unknown>> | undefined;
+    readonly runId?: string;
+    readonly sessionId: string;
+    readonly toolName: string;
+  },
+): void {
+  const runId = input.runId ?? '870dc547-1cd8-42ae-87d2-08a6ed3c4257';
+  act(() => {
+    runtime.emit({
+      callId: 'project-tool-call',
+      ...(input.input === undefined ? {} : { input: input.input }),
+      runId,
+      sessionId: input.sessionId,
+      toolName: input.toolName,
+      type: 'tool.started',
+    });
+    runtime.emit({
+      callId: 'project-tool-call',
+      failed: input.failed ?? false,
+      output: '{}',
+      runId,
+      sessionId: input.sessionId,
+      type: 'tool.completed',
+    });
+    runtime.emit({ runId, sessionId: input.sessionId, type: 'run.completed' });
+  });
+}
+
 beforeEach(() => {
   window.localStorage.clear();
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1_600 });
@@ -311,6 +360,12 @@ describe('App', () => {
     await waitFor(() => {
       expect(runtime.bridge.narrative.getOverview).toHaveBeenCalledWith(projects[0]?.projectId);
     });
+    const dshCallsBeforeNavigation = {
+      cancel: runtime.bridge.dsh.cancel.mock.calls.length,
+      executeCommand: runtime.bridge.dsh.executeCommand.mock.calls.length,
+      sendMessage: runtime.bridge.dsh.sendMessage.mock.calls.length,
+      startSession: runtime.bridge.dsh.startSession.mock.calls.length,
+    };
 
     fireEvent.click(screen.getByLabelText('切换项目空间模块'));
     fireEvent.click(screen.getByRole('button', { name: /^剧本/u }));
@@ -322,7 +377,12 @@ describe('App', () => {
         projectId: projects[0]?.projectId,
       });
     });
-    expect(runtime.bridge.dsh.sendMessage).not.toHaveBeenCalled();
+    expect({
+      cancel: runtime.bridge.dsh.cancel.mock.calls.length,
+      executeCommand: runtime.bridge.dsh.executeCommand.mock.calls.length,
+      sendMessage: runtime.bridge.dsh.sendMessage.mock.calls.length,
+      startSession: runtime.bridge.dsh.startSession.mock.calls.length,
+    }).toEqual(dshCallsBeforeNavigation);
 
     fireEvent.click(screen.getByRole('button', { name: '固定当前视图' }));
     expect(screen.getByText('已固定')).toBeTruthy();
@@ -332,6 +392,122 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开项目空间' }));
     expect(screen.getByRole('complementary', { name: '项目空间：雾灯' })).toBeTruthy();
     expect(detailsColumn?.hasAttribute('inert')).toBe(false);
+  });
+
+  it('uses a completed project tool run to focus the matching project-space view', async () => {
+    const runtime = fakeBridge();
+    render(<App bridge={runtime.bridge} />);
+
+    expect(await screen.findByRole('complementary', { name: '项目空间：雾灯' })).toBeTruthy();
+    const sessionId = await boundSessionId(runtime, projects[0]?.projectId);
+    emitProjectToolRun(runtime, {
+      sessionId,
+      toolName: 'mcp__narrativeos__narrative_list_characters_2ebbf1d6f66a',
+    });
+
+    expect(await screen.findByRole('heading', { name: '人物' })).toBeTruthy();
+    expect(screen.getByText('AI 正在查看 人物列表')).toBeTruthy();
+    expect(runtime.bridge.dsh.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('keeps a pinned project-space view stable until the user resumes AI follow', async () => {
+    const runtime = fakeBridge();
+    render(<App bridge={runtime.bridge} />);
+
+    expect(await screen.findByRole('complementary', { name: '项目空间：雾灯' })).toBeTruthy();
+    const sessionId = await boundSessionId(runtime, projects[0]?.projectId);
+    fireEvent.click(screen.getByRole('button', { name: '固定当前视图' }));
+    emitProjectToolRun(runtime, {
+      input: { episodeNumber: 2 },
+      sessionId,
+      toolName: 'plot.get_plan',
+    });
+
+    expect(screen.getByRole('heading', { name: '总览' })).toBeTruthy();
+    expect(screen.getByText('AI 已定位到 第 2 集')).toBeTruthy();
+    expect(runtime.bridge.narrative.getPlotPlan).not.toHaveBeenCalled();
+
+    expect((screen.getByRole('button', { name: '跟随 AI' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '取消固定' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看' }));
+    expect(await screen.findByRole('heading', { name: '分集' })).toBeTruthy();
+    await waitFor(() => expect(runtime.bridge.narrative.getPlotPlan).toHaveBeenCalledOnce());
+  });
+
+  it('does not replay an old project focus after switching away and back', async () => {
+    const runtime = fakeBridge();
+    render(<App bridge={runtime.bridge} />);
+
+    expect(await screen.findByRole('complementary', { name: '项目空间：雾灯' })).toBeTruthy();
+    const sessionId = await boundSessionId(runtime, projects[0]?.projectId);
+    emitProjectToolRun(runtime, {
+      input: { episodeNumber: 2 },
+      sessionId,
+      toolName: 'plot.get_plan',
+    });
+    expect(await screen.findByRole('heading', { name: '分集' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '打开项目：雨夜车站' }));
+    expect(await screen.findByRole('complementary', { name: '项目空间：雨夜车站' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: '总览' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '打开项目：雾灯' }));
+    expect(await screen.findByRole('complementary', { name: '项目空间：雾灯' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: '总览' })).toBeTruthy();
+    expect(screen.queryByText(/AI (?:正在查看|已定位到)/u)).toBeNull();
+  });
+
+  it('ignores failed tools and completed tool runs bound to another project', async () => {
+    const runtime = fakeBridge();
+    render(<App bridge={runtime.bridge} />);
+
+    expect(await screen.findByRole('complementary', { name: '项目空间：雾灯' })).toBeTruthy();
+    const sessionId = await boundSessionId(runtime, projects[0]?.projectId);
+    emitProjectToolRun(runtime, {
+      failed: true,
+      input: { episodeNumber: 3 },
+      runId: '9d99d352-3c64-47dd-adf3-ad4705adbd67',
+      sessionId,
+      toolName: 'plot.get_plan',
+    });
+
+    const otherSessionId = 'story-other-project';
+    writeSessionProjectBinding(window.localStorage, otherSessionId, projects[1]?.projectId ?? null);
+    emitProjectToolRun(runtime, {
+      input: { episodeNumber: 4 },
+      runId: '0f320639-dd81-44bb-906d-870d39912cc3',
+      sessionId: otherSessionId,
+      toolName: 'plot.get_plan',
+    });
+
+    expect(screen.getByRole('heading', { name: '总览' })).toBeTruthy();
+    expect(screen.queryByText(/AI (?:正在查看|已定位到)/u)).toBeNull();
+    expect(runtime.bridge.narrative.getPlotPlan).not.toHaveBeenCalled();
+  });
+
+  it('keeps a run bound to the project it started with when the session binding changes', async () => {
+    const runtime = fakeBridge();
+    render(<App bridge={runtime.bridge} />);
+
+    expect(await screen.findByRole('complementary', { name: '项目空间：雾灯' })).toBeTruthy();
+    const sessionId = 'story-rebound-during-run';
+    const runId = '6f66c7c2-c35e-4e2d-ad02-778e61947016';
+    writeSessionProjectBinding(window.localStorage, sessionId, projects[0]?.projectId ?? null);
+    act(() => {
+      runtime.emit({ runId, sessionId, text: '正在读取项目', type: 'reasoning.delta' });
+    });
+    writeSessionProjectBinding(window.localStorage, sessionId, projects[1]?.projectId ?? null);
+
+    emitProjectToolRun(runtime, {
+      runId,
+      sessionId,
+      toolName: 'narrative.list_characters',
+    });
+
+    expect(await screen.findByRole('heading', { name: '人物' })).toBeTruthy();
+    expect(screen.getByText('AI 正在查看 人物列表')).toBeTruthy();
   });
 
   it('keeps the project space open when switching projects', async () => {

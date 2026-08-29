@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type {
   ArtifactRecord,
@@ -20,11 +20,13 @@ import {
   type ProjectSpaceTabId,
   type ProjectSpaceViewData,
 } from './project-space-model';
+import type { ProjectSpaceFocusRequest } from './project-space-focus';
 import css from './ProjectSpacePanel.module.css';
 
 export interface ProjectSpacePanelProps {
   readonly bridge: ProjectSpaceBridge;
   readonly contentRevision?: number;
+  readonly focusRequest?: ProjectSpaceFocusRequest | null;
   readonly onClose: () => void;
   readonly project: ProjectSummary;
   readonly topInset?: number;
@@ -40,6 +42,7 @@ type ViewState =
 export function ProjectSpacePanel({
   bridge,
   contentRevision = 0,
+  focusRequest = null,
   onClose,
   project,
   topInset = 0,
@@ -48,6 +51,8 @@ export function ProjectSpacePanel({
   const [tabId, setTabId] = useState<ProjectSpaceTabId>('overview');
   const [interactionMode, setInteractionMode] = useState<InteractionMode>('follow');
   const [moduleMenuOpen, setModuleMenuOpen] = useState(false);
+  const [activeFocus, setActiveFocus] = useState<ProjectSpaceFocusRequest | null>(null);
+  const [pendingFocus, setPendingFocus] = useState<ProjectSpaceFocusRequest | null>(null);
   const [reloadRevision, setReloadRevision] = useState(0);
   const [viewState, setViewState] = useState<ViewState>({
     status: 'loading',
@@ -56,10 +61,63 @@ export function ProjectSpacePanel({
   const loadSequence = useRef(0);
   const cache = useRef(new Map<string, ProjectSpaceViewData>());
   const lastFollowRevision = useRef(contentRevision);
+  const lastSeenFocusRequestByProject = useRef(new Map<string, string>());
+  const previousProjectId = useRef(project.projectId);
   const moduleMenu = useRef<HTMLDetailsElement | null>(null);
+  const content = useRef<HTMLElement | null>(null);
   const module = getProjectSpaceModule(moduleId);
   const currentTab = module.tabs.find((tab) => tab.id === tabId) ?? module.tabs[0];
   const viewKey = `${project.projectId}:${moduleId}:${tabId}`;
+
+  const applyFocus = useCallback(
+    (request: ProjectSpaceFocusRequest): void => {
+      const nextViewKey = `${project.projectId}:${request.moduleId}:${request.tabId}`;
+      cache.current.delete(nextViewKey);
+      setModuleId(request.moduleId);
+      setTabId(request.tabId);
+      setActiveFocus(request);
+      setPendingFocus(null);
+      setReloadRevision((current) => current + 1);
+    },
+    [project.projectId],
+  );
+
+  useEffect(() => {
+    if (previousProjectId.current === project.projectId) return;
+    previousProjectId.current = project.projectId;
+    cache.current.clear();
+    setModuleId('story');
+    setTabId('overview');
+    setInteractionMode('follow');
+    setActiveFocus(null);
+    setPendingFocus(null);
+    setReloadRevision((current) => current + 1);
+  }, [project.projectId]);
+
+  useEffect(() => {
+    if (
+      focusRequest === null ||
+      focusRequest.projectId !== project.projectId ||
+      focusRequest.requestId === lastSeenFocusRequestByProject.current.get(project.projectId)
+    ) {
+      return;
+    }
+    lastSeenFocusRequestByProject.current.set(project.projectId, focusRequest.requestId);
+    // This prop mirrors an external, schema-validated DSH event. Applying it is the
+    // subscription boundary; the request id guard prevents render loops and replays.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (interactionMode === 'follow') applyFocus(focusRequest);
+    else setPendingFocus(focusRequest);
+  }, [applyFocus, focusRequest, interactionMode, project.projectId]);
+
+  useEffect(() => {
+    const targetKey = activeFocus?.target?.key;
+    if (targetKey === undefined || viewState.status !== 'ready') return;
+    const target = [
+      ...(content.current?.querySelectorAll<HTMLElement>('[data-project-focus-key]') ?? []),
+    ].find((element) => element.dataset.projectFocusKey === targetKey);
+    target?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+  }, [activeFocus, viewState]);
 
   useEffect(() => {
     const followedUpdate =
@@ -93,16 +151,29 @@ export function ProjectSpacePanel({
   const selectModule = (nextModuleId: ProjectSpaceModuleId): void => {
     setModuleId(nextModuleId);
     setTabId(getDefaultProjectSpaceTab(nextModuleId));
+    setActiveFocus(null);
     setInteractionMode((current) => (current === 'pinned' ? current : 'manual'));
     if (moduleMenu.current !== null) moduleMenu.current.open = false;
   };
 
   const selectTab = (nextTabId: ProjectSpaceTabId): void => {
     setTabId(nextTabId);
+    setActiveFocus(null);
     setInteractionMode((current) => (current === 'pinned' ? current : 'manual'));
   };
 
   const refresh = (): void => {
+    cache.current.delete(viewKey);
+    setReloadRevision((current) => current + 1);
+  };
+
+  const followLatestFocus = (): void => {
+    if (interactionMode === 'pinned') return;
+    setInteractionMode('follow');
+    if (pendingFocus !== null) {
+      applyFocus(pendingFocus);
+      return;
+    }
     cache.current.delete(viewKey);
     setReloadRevision((current) => current + 1);
   };
@@ -117,12 +188,9 @@ export function ProjectSpacePanel({
         <div className={css.headerActions}>
           <IconButton
             active={interactionMode === 'follow'}
+            disabled={interactionMode === 'pinned'}
             label="跟随 AI"
-            onClick={() => {
-              cache.current.delete(viewKey);
-              setInteractionMode('follow');
-              setReloadRevision((current) => current + 1);
-            }}
+            onClick={followLatestFocus}
           >
             <FollowIcon />
           </IconButton>
@@ -201,7 +269,7 @@ export function ProjectSpacePanel({
         </nav>
       </div>
 
-      <section aria-live="polite" className={css.content}>
+      <section aria-live="polite" className={css.content} ref={content}>
         <div className={css.viewHeading}>
           <div>
             <span className={css.viewKicker}>{module.label}</span>
@@ -212,12 +280,45 @@ export function ProjectSpacePanel({
           </span>
         </div>
 
+        {pendingFocus !== null && (
+          <div className={css.focusNotice} data-state="pending" role="status">
+            <span aria-hidden="true" className={css.focusPulse} />
+            <div>
+              <strong>AI 已定位到 {focusLabel(pendingFocus)}</strong>
+              <span>
+                {interactionMode === 'pinned'
+                  ? '当前视图已固定，取消固定后可以跟随。'
+                  : '当前处于手动浏览，项目空间不会自动跳转。'}
+              </span>
+            </div>
+            {interactionMode !== 'pinned' && (
+              <button onClick={followLatestFocus} type="button">
+                查看
+              </button>
+            )}
+          </div>
+        )}
+
+        {pendingFocus === null && activeFocus !== null && (
+          <div className={css.focusNotice} data-state="applied" role="status">
+            <span aria-hidden="true" className={css.focusPulse} />
+            <div>
+              <strong>AI 正在查看 {focusLabel(activeFocus)}</strong>
+              <span>已同步到右侧项目内容，不会额外调用模型。</span>
+            </div>
+          </div>
+        )}
+
         {viewState.viewKey !== viewKey || viewState.status === 'loading' ? (
           <LoadingState />
         ) : viewState.status === 'error' ? (
           <ErrorState message={viewState.message} onRetry={refresh} />
         ) : (
-          <ProjectSpaceContent data={viewState.data} tabId={tabId} />
+          <ProjectSpaceContent
+            data={viewState.data}
+            focusTargetKey={activeFocus?.target?.key}
+            tabId={tabId}
+          />
         )}
       </section>
     </aside>
@@ -226,9 +327,11 @@ export function ProjectSpacePanel({
 
 function ProjectSpaceContent({
   data,
+  focusTargetKey,
   tabId,
 }: {
   readonly data: ProjectSpaceViewData;
+  readonly focusTargetKey?: string | undefined;
   readonly tabId: ProjectSpaceTabId;
 }) {
   if (data.kind === 'overview') {
@@ -266,10 +369,12 @@ function ProjectSpaceContent({
     if (data.snapshot === null) {
       return <EmptyState description="故事尚未建立人物与世界内容。" />;
     }
-    return <WorldContent snapshot={data.snapshot} tabId={tabId} />;
+    return <WorldContent focusTargetKey={focusTargetKey} snapshot={data.snapshot} tabId={tabId} />;
   }
 
-  if (data.kind === 'plot') return <PlotContent snapshot={data.snapshot} tabId={tabId} />;
+  if (data.kind === 'plot') {
+    return <PlotContent focusTargetKey={focusTargetKey} snapshot={data.snapshot} tabId={tabId} />;
+  }
   if (data.kind === 'scripts') return <ScriptVersions collection={data.collection} />;
 
   if (data.kind === 'storyboard') {
@@ -355,9 +460,11 @@ function ProjectSpaceContent({
 }
 
 function WorldContent({
+  focusTargetKey,
   snapshot,
   tabId,
 }: {
+  readonly focusTargetKey?: string | undefined;
   readonly snapshot: WorldStateSnapshot;
   readonly tabId: ProjectSpaceTabId;
 }) {
@@ -389,6 +496,8 @@ function WorldContent({
       {entities.slice(0, 24).map((entity) => (
         <ContentCard
           eyebrow={entityTypeLabel(entity.entityTypeId)}
+          focusKey={`entity:${entity.storyEntityId}`}
+          focused={focusTargetKey === `entity:${entity.storyEntityId}`}
           key={entity.storyEntityId}
           title={entity.displayName}
         >
@@ -397,7 +506,13 @@ function WorldContent({
       ))}
       {tabId === 'world' &&
         snapshot.events.slice(0, 12).map((event) => (
-          <ContentCard eyebrow="故事事件" key={event.storyEventId} title={event.title}>
+          <ContentCard
+            eyebrow="故事事件"
+            focusKey={`event:${event.storyEventId}`}
+            focused={focusTargetKey === `event:${event.storyEventId}`}
+            key={event.storyEventId}
+            title={event.title}
+          >
             {event.action !== null && <p>{event.action}</p>}
           </ContentCard>
         ))}
@@ -406,9 +521,11 @@ function WorldContent({
 }
 
 function PlotContent({
+  focusTargetKey,
   snapshot,
   tabId,
 }: {
+  readonly focusTargetKey?: string | undefined;
   readonly snapshot: PlotPlanSnapshot;
   readonly tabId: ProjectSpaceTabId;
 }) {
@@ -457,6 +574,8 @@ function PlotContent({
         {scenes.map((scene, index) => (
           <ContentCard
             eyebrow={`场景 ${index + 1}`}
+            focusKey={`scene:${scene.sceneContractId}`}
+            focused={focusTargetKey === `scene:${scene.sceneContractId}`}
             key={scene.sceneContractId}
             title={scene.title}
           >
@@ -481,6 +600,8 @@ function PlotContent({
         .map((episode) => (
           <ContentCard
             eyebrow={`第 ${episode.episodeNumber} 集 · ${episode.sceneContractIds.length} 场`}
+            focusKey={`episode:${String(episode.episodeNumber)}`}
+            focused={focusTargetKey === `episode:${String(episode.episodeNumber)}`}
             key={episode.episodeContractId}
             title={episode.title}
           >
@@ -680,14 +801,22 @@ function MetricGrid({
 function ContentCard({
   children,
   eyebrow,
+  focused = false,
+  focusKey,
   title,
 }: {
   readonly children?: ReactNode;
   readonly eyebrow: string;
+  readonly focused?: boolean;
+  readonly focusKey?: string | undefined;
   readonly title: string;
 }) {
   return (
-    <article className={css.card}>
+    <article
+      className={css.card}
+      data-ai-focused={focused || undefined}
+      data-project-focus-key={focusKey}
+    >
       <span>{eyebrow}</span>
       <h3>{title}</h3>
       {children}
@@ -738,11 +867,13 @@ function ErrorState({
 function IconButton({
   active,
   children,
+  disabled = false,
   label,
   onClick,
 }: {
   readonly active?: boolean;
   readonly children: ReactNode;
+  readonly disabled?: boolean;
   readonly label: string;
   readonly onClick: () => void;
 }) {
@@ -752,6 +883,7 @@ function IconButton({
       aria-pressed={active}
       className={css.iconButton}
       data-active={active === true || undefined}
+      disabled={disabled}
       onClick={onClick}
       title={label}
       type="button"
@@ -815,6 +947,13 @@ function interactionModeLabel(mode: InteractionMode): string {
   if (mode === 'follow') return '跟随 AI';
   if (mode === 'pinned') return '已固定';
   return '手动浏览';
+}
+
+function focusLabel(request: ProjectSpaceFocusRequest): string {
+  if (request.target !== undefined) return request.target.label;
+  const module = getProjectSpaceModule(request.moduleId);
+  const tab = module.tabs.find((candidate) => candidate.id === request.tabId);
+  return `${module.label} · ${tab?.label ?? module.label}`;
 }
 
 function errorMessage(error: unknown): string {

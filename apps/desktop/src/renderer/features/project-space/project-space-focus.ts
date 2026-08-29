@@ -1,0 +1,223 @@
+import type { RuntimeEvent } from '@narrativeos/runtime-contracts';
+
+import type { ProjectSpaceModuleId, ProjectSpaceTabId } from './project-space-model';
+
+type RuntimeToolStartedEvent = Extract<RuntimeEvent, { readonly type: 'tool.started' }>;
+
+const PROJECT_TOOL_NAMES = [
+  'project.get_overview',
+  'project.list_sources',
+  'narrative.list_characters',
+  'narrative.search',
+  'narrative.get_entity',
+  'plot.get_plan',
+  'script.get_episode',
+  'script.get_scene',
+  'workflow.get_status',
+] as const;
+
+type ProjectToolName = (typeof PROJECT_TOOL_NAMES)[number];
+
+export interface ProjectSpaceFocusTarget {
+  readonly key?: string | undefined;
+  readonly label: string;
+}
+
+export interface ProjectSpaceFocusRequest {
+  readonly callId: string;
+  readonly moduleId: ProjectSpaceModuleId;
+  readonly projectId: string;
+  readonly requestId: string;
+  readonly runId: string;
+  readonly sessionId: string;
+  readonly tabId: ProjectSpaceTabId;
+  readonly target?: ProjectSpaceFocusTarget | undefined;
+  readonly toolName: string;
+}
+
+const STORY_ENTITY_KINDS = new Set([
+  'character',
+  'concept',
+  'event',
+  'location',
+  'organization',
+  'prop',
+  'world_rule',
+]);
+
+export function projectSpaceFocusFromTool(
+  projectId: string,
+  event: RuntimeToolStartedEvent,
+): ProjectSpaceFocusRequest | null {
+  const toolName = canonicalProjectToolName(event.toolName);
+  if (toolName === null) return null;
+  const base = {
+    callId: event.callId,
+    projectId,
+    requestId: projectSpaceToolCallKey(event),
+    runId: event.runId,
+    sessionId: event.sessionId,
+    toolName,
+  };
+
+  if (toolName === 'project.get_overview') {
+    return { ...base, moduleId: 'story', tabId: 'overview' };
+  }
+  if (toolName === 'project.list_sources') {
+    return {
+      ...base,
+      moduleId: 'assets',
+      tabId: 'all-assets',
+      target: { label: '项目素材' },
+    };
+  }
+  if (toolName === 'narrative.list_characters') {
+    return {
+      ...base,
+      moduleId: 'story',
+      tabId: 'characters',
+      target: { label: '人物列表' },
+    };
+  }
+  if (toolName === 'narrative.search') {
+    const search = parseNarrativeSearch(event.input);
+    if (search === null) return null;
+    return {
+      ...base,
+      moduleId: 'story',
+      tabId: search.tabId,
+      target: { label: `搜索“${truncateLabel(search.query)}”` },
+    };
+  }
+  if (toolName === 'narrative.get_entity') {
+    const entityId = uuidInput(event.input, 'entityId');
+    if (entityId === null) return null;
+    return {
+      ...base,
+      moduleId: 'story',
+      tabId: 'world',
+      target: { key: `entity:${entityId}`, label: '故事对象' },
+    };
+  }
+  if (toolName === 'plot.get_plan') {
+    const episodeNumber = optionalEpisodeNumber(event.input);
+    if (episodeNumber === false) return null;
+    return {
+      ...base,
+      moduleId: 'script',
+      tabId: 'episodes',
+      ...(episodeNumber === null
+        ? { target: { label: '分集规划' } }
+        : {
+            target: {
+              key: `episode:${String(episodeNumber)}`,
+              label: `第 ${String(episodeNumber)} 集`,
+            },
+          }),
+    };
+  }
+  if (toolName === 'script.get_episode') {
+    const episodeNumber = episodeNumberInput(event.input);
+    if (episodeNumber === null) return null;
+    return {
+      ...base,
+      moduleId: 'script',
+      tabId: 'episodes',
+      target: {
+        key: `episode:${String(episodeNumber)}`,
+        label: `第 ${String(episodeNumber)} 集`,
+      },
+    };
+  }
+  if (toolName === 'script.get_scene') {
+    const sceneId = uuidInput(event.input, 'sceneId');
+    if (sceneId === null) return null;
+    return {
+      ...base,
+      moduleId: 'script',
+      tabId: 'scenes',
+      // The gateway intentionally accepts either a Script Scene id or a Scene Contract id
+      // under the same argument. The input alone cannot prove which card key is safe to use.
+      target: { label: '场景' },
+    };
+  }
+  if (toolName === 'workflow.get_status') {
+    return {
+      ...base,
+      moduleId: 'production',
+      tabId: 'progress',
+      target: { label: '创作进度' },
+    };
+  }
+  return null;
+}
+
+function canonicalProjectToolName(toolName: string): ProjectToolName | null {
+  for (const candidate of PROJECT_TOOL_NAMES) {
+    if (toolName === candidate) return candidate;
+    const mcpPrefix = `mcp__narrativeos__${candidate.replace('.', '_')}_`;
+    if (
+      toolName.startsWith(mcpPrefix) &&
+      MCP_TOOL_HASH_PATTERN.test(toolName.slice(mcpPrefix.length))
+    ) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+export function projectSpaceToolCallKey(
+  event: Pick<RuntimeToolStartedEvent, 'callId' | 'runId' | 'sessionId'>,
+): string {
+  return `${event.sessionId}:${event.runId}:${event.callId}`;
+}
+
+function parseNarrativeSearch(
+  input: Readonly<Record<string, unknown>> | undefined,
+): { readonly query: string; readonly tabId: 'characters' | 'storyline' | 'world' } | null {
+  if (input === undefined || typeof input.query !== 'string') return null;
+  const query = input.query.trim();
+  if (query === '' || query.length > 120) return null;
+  if (input.kinds === undefined) return { query, tabId: 'world' };
+  if (!Array.isArray(input.kinds) || input.kinds.length > 7) return null;
+  const kinds = input.kinds;
+  if (kinds.some((kind) => typeof kind !== 'string' || !STORY_ENTITY_KINDS.has(kind))) {
+    return null;
+  }
+  if (kinds.length > 0 && kinds.every((kind) => kind === 'character')) {
+    return { query, tabId: 'characters' };
+  }
+  if (kinds.length > 0 && kinds.every((kind) => kind === 'event')) {
+    return { query, tabId: 'storyline' };
+  }
+  return { query, tabId: 'world' };
+}
+
+function optionalEpisodeNumber(
+  input: Readonly<Record<string, unknown>> | undefined,
+): number | null | false {
+  if (input?.episodeNumber === undefined) return null;
+  return episodeNumberInput(input) ?? false;
+}
+
+function episodeNumberInput(input: Readonly<Record<string, unknown>> | undefined): number | null {
+  const value = input?.episodeNumber;
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 1_000
+    ? value
+    : null;
+}
+
+function uuidInput(
+  input: Readonly<Record<string, unknown>> | undefined,
+  key: string,
+): string | null {
+  const value = input?.[key];
+  return typeof value === 'string' && UUID_PATTERN.test(value) ? value : null;
+}
+
+function truncateLabel(value: string): string {
+  return value.length <= 24 ? value : `${value.slice(0, 24)}…`;
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+const MCP_TOOL_HASH_PATTERN = /^[0-9a-f]{12}$/u;

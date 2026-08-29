@@ -3,9 +3,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { NarrativeOverview, ProjectSummary } from '@narrativeos/contracts';
+import type { NarrativeOverview, ProjectSummary, WorldStateSnapshot } from '@narrativeos/contracts';
 
 import { ProjectSpacePanel } from './ProjectSpacePanel';
+import type { ProjectSpaceFocusRequest } from './project-space-focus';
 import type { ProjectSpaceBridge } from './project-space-model';
 
 const project: ProjectSummary = {
@@ -15,6 +16,20 @@ const project: ProjectSummary = {
   projectId: 'b899d28e-e9e5-4cb8-b45e-458944fa12f2',
   status: 'active',
 };
+
+const otherProject: ProjectSummary = {
+  ...project,
+  name: '雨夜车站',
+  projectId: '7687ac19-87bd-49e8-b35f-07ce71aef655',
+};
+
+const CANON_SCOPE_ID = '9f0973b2-2c37-4d37-b5fc-b76fdc358a9f';
+const STORY_BASELINE_ID = '5e513641-4cca-4e5b-baba-865908046714';
+const STORY_DESIGN_VERSION_ID = '8dcc55f0-b6e3-47cf-9a44-c8417b92d59d';
+const MAIN_BRANCH_ID = '2bfd24c9-7ef8-4865-9a25-41959c614077';
+const MAIN_REALITY_FRAME_ID = '087312ae-50cb-4a91-b9a4-cfa6f60e15a4';
+const CHARACTER_ID = '735a49c2-fd8a-4648-b73d-5ce119086d95';
+const NOW = '2026-08-29T00:00:00.000Z';
 
 afterEach(() => cleanup());
 
@@ -108,6 +123,10 @@ describe('ProjectSpacePanel', () => {
     await act(async () => Promise.resolve());
     expect(getOverview).toHaveBeenCalledTimes(1);
 
+    expect((screen.getByRole('button', { name: '跟随 AI' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '取消固定' }));
     fireEvent.click(screen.getByRole('button', { name: '跟随 AI' }));
     await waitFor(() => expect(getOverview).toHaveBeenCalledTimes(2));
     rerender(
@@ -120,6 +139,158 @@ describe('ProjectSpacePanel', () => {
     );
     await waitFor(() => expect(getOverview).toHaveBeenCalledTimes(3));
   });
+
+  it('follows a structured AI focus and highlights the matching project object', async () => {
+    const getOverview = vi.fn(async () => narrativeOverview);
+    const getWorldState = vi.fn(async () => worldState);
+    const runtime = projectSpaceBridge({ getOverview, getWorldState });
+    const { rerender } = render(
+      <ProjectSpacePanel
+        bridge={runtime}
+        focusRequest={null}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await waitFor(() => expect(getOverview).toHaveBeenCalledTimes(1));
+
+    rerender(
+      <ProjectSpacePanel
+        bridge={runtime}
+        focusRequest={focusRequest('story', 'characters', {
+          key: `entity:${CHARACTER_ID}`,
+          label: '人物顾鸣',
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: '人物' })).toBeTruthy();
+    expect(await screen.findByText('林舟')).toBeTruthy();
+    expect(screen.getByText('AI 正在查看 人物顾鸣')).toBeTruthy();
+    expect(screen.getByText('林舟').closest('article')?.dataset.aiFocused).toBe('true');
+    expect(getWorldState).toHaveBeenCalledOnce();
+  });
+
+  it('does not replay a consumed focus after switching projects and returning', async () => {
+    const getOverview = vi.fn(async () => null);
+    const getPlotPlan = vi.fn(async (input: { readonly projectId: string }) => ({
+      currentVersion: null,
+      projectId: input.projectId,
+      state: 'not_initialized' as const,
+    }));
+    const runtime = projectSpaceBridge({ getOverview, getPlotPlan });
+    const request = focusRequest('script', 'episodes', { label: '分集规划' });
+    const { rerender } = render(
+      <ProjectSpacePanel bridge={runtime} onClose={() => {}} project={project} />,
+    );
+    await waitFor(() => expect(getOverview).toHaveBeenCalledWith(project.projectId));
+
+    rerender(
+      <ProjectSpacePanel
+        bridge={runtime}
+        focusRequest={request}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    expect(await screen.findByRole('heading', { name: '分集' })).toBeTruthy();
+
+    rerender(
+      <ProjectSpacePanel
+        bridge={runtime}
+        focusRequest={request}
+        onClose={() => {}}
+        project={otherProject}
+      />,
+    );
+    expect(await screen.findByRole('heading', { name: '总览' })).toBeTruthy();
+    await waitFor(() => expect(getOverview).toHaveBeenCalledWith(otherProject.projectId));
+    const plotCallsBeforeReturn = getPlotPlan.mock.calls.length;
+
+    rerender(
+      <ProjectSpacePanel
+        bridge={runtime}
+        focusRequest={request}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    expect(await screen.findByRole('heading', { name: '总览' })).toBeTruthy();
+    await waitFor(() => expect(getOverview.mock.calls.length).toBeGreaterThanOrEqual(3));
+    expect(getPlotPlan).toHaveBeenCalledTimes(plotCallsBeforeReturn);
+    expect(screen.queryByText(/AI (?:正在查看|已定位到)/u)).toBeNull();
+  });
+
+  it('holds an AI focus while browsing manually and applies it only after user action', async () => {
+    const getOverview = vi.fn(async () => narrativeOverview);
+    const getWorldState = vi.fn(async () => worldState);
+    const runtime = projectSpaceBridge({ getOverview, getWorldState });
+    const { rerender } = render(
+      <ProjectSpacePanel bridge={runtime} onClose={() => {}} project={project} />,
+    );
+    await waitFor(() => expect(getOverview).toHaveBeenCalledTimes(1));
+    selectModule('剧本');
+    expect(await screen.findByRole('heading', { name: '分集' })).toBeTruthy();
+
+    rerender(
+      <ProjectSpacePanel
+        bridge={runtime}
+        focusRequest={focusRequest('story', 'characters', { label: '人物列表' })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: '分集' })).toBeTruthy();
+    expect(screen.getByText('AI 已定位到 人物列表')).toBeTruthy();
+    expect(getWorldState).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '查看' }));
+    expect(await screen.findByRole('heading', { name: '人物' })).toBeTruthy();
+    await waitFor(() => expect(getWorldState).toHaveBeenCalledOnce());
+    expect(screen.getByText('跟随 AI')).toBeTruthy();
+  });
+
+  it('does not move a pinned view until the user explicitly resumes AI follow', async () => {
+    const getOverview = vi.fn(async () => null);
+    const getPlotPlan = vi.fn(async (input: { readonly projectId: string }) => ({
+      currentVersion: null,
+      projectId: input.projectId,
+      state: 'not_initialized' as const,
+    }));
+    const runtime = projectSpaceBridge({ getOverview, getPlotPlan });
+    const { rerender } = render(
+      <ProjectSpacePanel bridge={runtime} onClose={() => {}} project={project} />,
+    );
+    await waitFor(() => expect(getOverview).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: '固定当前视图' }));
+
+    rerender(
+      <ProjectSpacePanel
+        bridge={runtime}
+        focusRequest={focusRequest('script', 'episodes', { label: '第 2 集' })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: '总览' })).toBeTruthy();
+    expect(screen.getByText('AI 已定位到 第 2 集')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '查看' })).toBeNull();
+    expect(getPlotPlan).not.toHaveBeenCalled();
+
+    const followButton = screen.getByRole('button', { name: '跟随 AI' }) as HTMLButtonElement;
+    expect(followButton.disabled).toBe(true);
+    fireEvent.click(followButton);
+    expect(screen.getByRole('heading', { name: '总览' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '取消固定' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看' }));
+    expect(await screen.findByRole('heading', { name: '分集' })).toBeTruthy();
+    await waitFor(() => expect(getPlotPlan).toHaveBeenCalledOnce());
+  });
 });
 
 function selectModule(label: '故事' | '剧本'): void {
@@ -130,6 +301,7 @@ function selectModule(label: '故事' | '剧本'): void {
 function projectSpaceBridge(overrides: {
   readonly getOverview?: ProjectSpaceBridge['narrative']['getOverview'];
   readonly getPlotPlan?: ProjectSpaceBridge['narrative']['getPlotPlan'];
+  readonly getWorldState?: ProjectSpaceBridge['narrative']['getWorldState'];
 }): ProjectSpaceBridge {
   const unsupported = async (): Promise<never> => {
     throw new Error('Unexpected project-space query');
@@ -148,7 +320,7 @@ function projectSpaceBridge(overrides: {
       getScreenplayAgentWorkspace: unsupported,
       getStoryWorkflow: unsupported,
       getStructuredScript: unsupported,
-      getWorldState: unsupported,
+      getWorldState: overrides.getWorldState ?? unsupported,
     },
     production: {
       getShotWorkspace: unsupported,
@@ -157,6 +329,98 @@ function projectSpaceBridge(overrides: {
     },
   };
 }
+
+function focusRequest(
+  moduleId: ProjectSpaceFocusRequest['moduleId'],
+  tabId: ProjectSpaceFocusRequest['tabId'],
+  target: ProjectSpaceFocusRequest['target'],
+): ProjectSpaceFocusRequest {
+  return {
+    callId: 'call-focus',
+    moduleId,
+    projectId: project.projectId,
+    requestId: `focus-${moduleId}-${tabId}`,
+    runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
+    sessionId: 'story-test',
+    tabId,
+    target,
+    toolName: 'test.project.focus',
+  };
+}
+
+const narrativeOverview: NarrativeOverview = {
+  currentStoryBaseline: {
+    canonScopeId: CANON_SCOPE_ID,
+    createdAt: NOW,
+    mainBranchId: MAIN_BRANCH_ID,
+    mainRealityFrameId: MAIN_REALITY_FRAME_ID,
+    ontologyVersionKey: 'core:narrative:v1',
+    storyBaselineId: STORY_BASELINE_ID,
+    storyDesignVersionId: STORY_DESIGN_VERSION_ID,
+    version: 1,
+  },
+  currentStoryDesign: {
+    createdAt: NOW,
+    createdBy: 'user',
+    logline: '年轻守灯人追查一艘不应存在的船。',
+    storyCore: null,
+    storyDesignVersionId: STORY_DESIGN_VERSION_ID,
+    themeDirection: null,
+    title: '雾灯',
+    version: 1,
+  },
+  initializedAt: NOW,
+  mode: 'original',
+  narrativeProjectId: 'f14806ad-f17d-4384-ae18-312a6b537aa3',
+  projectId: project.projectId,
+  realizations: [],
+  sourceCanons: [],
+  sources: [],
+  targetCanon: { canonScopeId: CANON_SCOPE_ID, kind: 'target', label: '目标正典' },
+};
+
+const worldState: WorldStateSnapshot = {
+  assertions: [],
+  baseline: {
+    canonScopeId: CANON_SCOPE_ID,
+    createdAt: NOW,
+    factChangeSetId: null,
+    mainBranchId: MAIN_BRANCH_ID,
+    mainRealityFrameId: MAIN_REALITY_FRAME_ID,
+    ontologyReleaseId: 'core:narrative:v1',
+    parentStoryBaselineId: null,
+    storyBaselineId: STORY_BASELINE_ID,
+    storyDesignVersionId: STORY_DESIGN_VERSION_ID,
+    version: 1,
+  },
+  conflicts: [],
+  cursor: {
+    branchId: MAIN_BRANCH_ID,
+    canonScopeId: CANON_SCOPE_ID,
+    projectId: project.projectId,
+    realityFrameId: MAIN_REALITY_FRAME_ID,
+    reviewScope: 'accepted',
+    storyBaselineId: STORY_BASELINE_ID,
+    worldOrdinal: 0,
+  },
+  entities: [
+    {
+      aliases: ['阿舟'],
+      canonScopeId: CANON_SCOPE_ID,
+      createdAt: NOW,
+      createdBy: 'user',
+      description: '寻找失落记忆的航海家。',
+      displayName: '林舟',
+      entityTypeId: 'nos.core.character',
+      narrativeProfile: null,
+      storyEntityId: CHARACTER_ID,
+      storyEntityVersionId: '631357c8-3a45-435a-8752-f49897d44021',
+      version: 1,
+    },
+  ],
+  events: [],
+  inverseRelations: [],
+};
 
 function deferred<T>(): {
   readonly promise: Promise<T>;

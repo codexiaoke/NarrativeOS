@@ -39,6 +39,11 @@ import {
   type SettingsSectionId,
 } from './features/settings/NarrativeSettingsCenter';
 import { ProjectSpacePanel } from './features/project-space/ProjectSpacePanel';
+import {
+  projectSpaceFocusFromTool,
+  projectSpaceToolCallKey,
+  type ProjectSpaceFocusRequest,
+} from './features/project-space/project-space-focus';
 import type { ProjectSpaceBridge } from './features/project-space/project-space-model';
 import {
   readComposerSubmitShortcut,
@@ -182,7 +187,8 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const [runningSessionId, setRunningSessionId] = useState<string | null>(null);
   const [credentialConfigured, setCredentialConfigured] = useState<boolean | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [projectContentRevision, setProjectContentRevision] = useState(0);
+  const [projectSpaceFocusRequest, setProjectSpaceFocusRequest] =
+    useState<ProjectSpaceFocusRequest | null>(null);
   const [projectSpaceOpen, setProjectSpaceOpen] = useState(true);
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('general');
   const [submitShortcut, setSubmitShortcut] = useState(() =>
@@ -190,11 +196,24 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   );
   const sessionLoadSequence = useRef(0);
   const projectLoadSequence = useRef(0);
+  const pendingProjectFocusByToolCall = useRef(new Map<string, ProjectSpaceFocusRequest>());
+  const completedProjectFocusByRun = useRef(new Map<string, ProjectSpaceFocusRequest>());
+  const projectIdByRun = useRef(new Map<string, string | null>());
+  const sessionsRef = useRef(sessions);
+  const selectedProjectIdRef = useRef(selectedProjectId);
 
   const selectedSession =
     sessions.find((session) => session.id === selectedSessionId) ?? sessions[0];
   const projects = projectList.status === 'ready' ? projectList.items : [];
   const selectedProject = projects.find((project) => project.projectId === selectedProjectId);
+
+  useEffect(() => {
+    sessionsRef.current = sessions;
+  }, [sessions]);
+
+  useEffect(() => {
+    selectedProjectIdRef.current = selectedProjectId;
+  }, [selectedProjectId]);
 
   const loadProjects = useCallback(() => {
     const sequence = ++projectLoadSequence.current;
@@ -326,8 +345,51 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   useEffect(
     () =>
       bridge.dsh.onEvent((event) => {
-        if (event.type === 'run.completed') {
-          setProjectContentRevision((current) => current + 1);
+        if ('runId' in event) {
+          const runKey = projectSpaceRunKey(event);
+          if (!projectIdByRun.current.has(runKey)) {
+            projectIdByRun.current.set(
+              runKey,
+              projectIdForSession(sessionsRef.current, event.sessionId),
+            );
+          }
+        }
+        if (event.type === 'tool.started') {
+          const projectId = projectIdByRun.current.get(projectSpaceRunKey(event)) ?? null;
+          if (projectId !== null) {
+            const focus = projectSpaceFocusFromTool(projectId, event);
+            if (focus !== null) {
+              pendingProjectFocusByToolCall.current.set(projectSpaceToolCallKey(event), focus);
+            }
+          }
+        } else if (event.type === 'tool.completed') {
+          const toolCallKey = projectSpaceToolCallKey(event);
+          const focus = pendingProjectFocusByToolCall.current.get(toolCallKey);
+          pendingProjectFocusByToolCall.current.delete(toolCallKey);
+          if (!event.failed && focus !== undefined) {
+            completedProjectFocusByRun.current.set(projectSpaceRunKey(event), focus);
+          }
+        } else if (
+          event.type === 'run.completed' ||
+          event.type === 'run.cancelled' ||
+          event.type === 'run.failed'
+        ) {
+          const runKey = projectSpaceRunKey(event);
+          const focus = completedProjectFocusByRun.current.get(runKey);
+          completedProjectFocusByRun.current.delete(runKey);
+          projectIdByRun.current.delete(runKey);
+          clearPendingProjectFocusForRun(pendingProjectFocusByToolCall.current, event);
+          if (
+            event.type === 'run.completed' &&
+            focus !== undefined &&
+            focus.projectId === selectedProjectIdRef.current
+          ) {
+            setProjectSpaceFocusRequest(focus);
+          }
+        } else if (event.type === 'runtime.closed') {
+          pendingProjectFocusByToolCall.current.clear();
+          completedProjectFocusByRun.current.clear();
+          projectIdByRun.current.clear();
         }
         handleRuntimeEvent(event, setSessions, setRunningSessionId, setRuntimeError);
       }),
@@ -521,6 +583,10 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           );
           return;
         }
+        projectIdByRun.current.set(
+          projectSpaceRunKey({ runId: accepted.runId, sessionId }),
+          selectedSession.projectId,
+        );
         setSessions((current) =>
           updatePendingAssistant(current, sessionId, (message) => ({
             ...message,
@@ -640,7 +706,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           selectedProject === undefined ? null : (
             <ProjectSpacePanel
               bridge={bridge}
-              contentRevision={projectContentRevision}
+              focusRequest={projectSpaceFocusRequest}
               onClose={() => setProjectSpaceOpen(false)}
               project={selectedProject}
               topInset={isMacOS ? 20 : 0}
@@ -918,6 +984,29 @@ function titleFrom(text: string): string {
 function lastUserMessageId(session: CreativeSession | undefined): string | null {
   if (session === undefined) return null;
   return [...session.messages].reverse().find((message) => message.role === 'user')?.id ?? null;
+}
+
+function projectIdForSession(
+  sessions: readonly CreativeSession[],
+  sessionId: string,
+): string | null {
+  return (
+    sessions.find((session) => session.id === sessionId)?.projectId ??
+    readSessionProjectBinding(window.localStorage, sessionId)
+  );
+}
+
+function projectSpaceRunKey(event: { readonly runId: string; readonly sessionId: string }): string {
+  return `${event.sessionId}:${event.runId}`;
+}
+
+function clearPendingProjectFocusForRun(
+  pending: Map<string, ProjectSpaceFocusRequest>,
+  event: { readonly runId: string; readonly sessionId: string },
+): void {
+  for (const [key, focus] of pending) {
+    if (focus.runId === event.runId && focus.sessionId === event.sessionId) pending.delete(key);
+  }
 }
 
 function updateSession(
