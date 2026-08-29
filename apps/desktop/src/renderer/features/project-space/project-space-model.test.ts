@@ -1,6 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { NarrativeOverview, ProjectSummary } from '@narrativeos/contracts';
+import type {
+  CreativeBriefAgentWorkspace,
+  NarrativeOverview,
+  ProjectSummary,
+  ScreenplayAgentWorkspace,
+  StoryAgentWorkspace,
+  StoryPlotStageAgentWorkspace,
+  StoryStageAgentWorkspace,
+} from '@narrativeos/contracts';
 
 import {
   loadProjectSpaceView,
@@ -78,6 +86,52 @@ describe('project-space-model', () => {
     expect(getWorldState.mock.calls[0]?.[0].canonScopeId).not.toBe(
       overviewWithDistinctCanons.targetCanon.canonScopeId,
     );
+  });
+
+  it('loads every reviewable story workspace into the user pending view', async () => {
+    const base = rejectingBridge().bridge;
+    const getCreativeBriefAgentWorkspace = vi.fn(async () => emptyCreativeBriefWorkspace);
+    const getStoryAgentWorkspace = vi.fn(async () => emptyStoryCoreWorkspace);
+    const getStoryStageAgentWorkspace = vi.fn(
+      async (_projectId: string, stageId: 'storyline' | 'world_building') =>
+        stageId === 'world_building' ? emptyWorldBuildingWorkspace : emptyStorylineWorkspace,
+    );
+    const getStoryPlotStageAgentWorkspace = vi.fn(
+      async (_projectId: string, stageId: 'plot_structure' | 'scene_planning') =>
+        stageId === 'plot_structure' ? emptyPlotStructureWorkspace : emptyScenePlanningWorkspace,
+    );
+    const getScreenplayAgentWorkspace = vi.fn(async () => emptyScreenplayWorkspace);
+    const bridge: ProjectSpaceBridge = {
+      ...base,
+      narrative: {
+        ...base.narrative,
+        getCreativeBriefAgentWorkspace,
+        getScreenplayAgentWorkspace,
+        getStoryAgentWorkspace,
+        getStoryPlotStageAgentWorkspace,
+        getStoryStageAgentWorkspace,
+      },
+    };
+
+    const view = await loadProjectSpaceView({
+      bridge,
+      moduleId: 'production',
+      project,
+      tabId: 'pending',
+    });
+
+    expect(view.kind).toBe('pending');
+    expect(getCreativeBriefAgentWorkspace).toHaveBeenCalledWith(project.projectId);
+    expect(getStoryAgentWorkspace).toHaveBeenCalledWith(project.projectId);
+    expect(getStoryStageAgentWorkspace.mock.calls.map((call) => call[1])).toEqual([
+      'world_building',
+      'storyline',
+    ]);
+    expect(getStoryPlotStageAgentWorkspace.mock.calls.map((call) => call[1])).toEqual([
+      'plot_structure',
+      'scene_planning',
+    ]);
+    expect(getScreenplayAgentWorkspace).toHaveBeenCalledWith(project.projectId, null);
   });
 });
 
@@ -164,4 +218,65 @@ const overviewWithDistinctCanons: NarrativeOverview = {
     kind: 'target',
     label: '目标正典',
   },
+};
+
+const emptyCreativeBriefWorkspace: CreativeBriefAgentWorkspace = {
+  activeRun: null,
+  candidateHistory: [],
+  decisions: [],
+  latestCandidate: null,
+  messages: [],
+  researchDossier: null,
+  reviewReadiness: { state: 'none' },
+};
+
+const emptyStoryCoreWorkspace: StoryAgentWorkspace = {
+  activeRun: null,
+  candidateHistory: [],
+  decisions: [],
+  latestCandidate: null,
+  messages: [],
+  reviewReadiness: { state: 'none' },
+};
+
+const emptyWorldBuildingWorkspace: StoryStageAgentWorkspace = {
+  activeRun: null,
+  candidateHistory: [],
+  decisions: [],
+  latestCandidate: null,
+  messages: [],
+  reviewReadiness: { state: 'none' },
+  stageId: 'world_building',
+};
+
+const emptyStorylineWorkspace: StoryStageAgentWorkspace = {
+  ...emptyWorldBuildingWorkspace,
+  stageId: 'storyline',
+};
+
+const emptyPlotStructureWorkspace: StoryPlotStageAgentWorkspace = {
+  activeRun: null,
+  candidateHistory: [],
+  decisions: [],
+  latestCandidate: null,
+  messages: [],
+  reviewReadiness: { state: 'none' },
+  stageId: 'plot_structure',
+};
+
+const emptyScenePlanningWorkspace: StoryPlotStageAgentWorkspace = {
+  ...emptyPlotStructureWorkspace,
+  stageId: 'scene_planning',
+};
+
+const emptyScreenplayWorkspace: ScreenplayAgentWorkspace = {
+  activeRun: null,
+  candidateHistory: [],
+  episodeContractId: null,
+  episodes: [],
+  generationBatch: null,
+  latestCandidate: null,
+  messages: [],
+  projectId: project.projectId,
+  reviewReadiness: { state: 'none' },
 };

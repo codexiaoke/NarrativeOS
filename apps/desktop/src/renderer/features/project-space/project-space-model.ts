@@ -3,24 +3,35 @@ import type {
   ArtifactRecord,
   CreativeBriefAgentWorkspace,
   NarrativeAdoptCreativeBriefAgentCandidateRequest,
+  NarrativeAdoptScreenplayAgentCandidateRequest,
   NarrativeAdoptStoryAgentCandidateRequest,
+  NarrativeAdoptStoryPlotStageAgentCandidateRequest,
+  NarrativeAdoptStoryStageAgentCandidateRequest,
   NarrativeGetPlotPlanRequest,
   NarrativeGetStructuredScriptRequest,
   NarrativeGetWorldStateRequest,
   NarrativeOverview,
   NarrativeRejectCreativeBriefAgentCandidateRequest,
+  NarrativeRejectScreenplayAgentCandidateRequest,
   NarrativeRejectStoryAgentCandidateRequest,
+  NarrativeRejectStoryPlotStageAgentCandidateRequest,
+  NarrativeRejectStoryStageAgentCandidateRequest,
   PlotPlanSnapshot,
   ProductionGetShotWorkspaceRequest,
   ProductionGetStoryboardReleaseWorkspaceRequest,
   ProductionGetStoryboardWorkspaceRequest,
   ProjectSummary,
+  ScreenplayAgentAdoptionResult,
   ScreenplayAgentWorkspace,
   ShotWorkspace,
+  StoryPlotStageAgentAdoptionResult,
+  StoryPlotStageAgentWorkspace,
   StoryboardReleaseWorkspace,
   StoryboardWorkspace,
   StoryDevelopmentWorkflow,
   StoryAgentWorkspace,
+  StoryStageAgentAdoptionResult,
+  StoryStageAgentWorkspace,
   StructuredScriptCollection,
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
@@ -147,6 +158,15 @@ export interface ProjectSpaceBridge {
     adoptStoryAgentCandidate?(
       input: NarrativeAdoptStoryAgentCandidateRequest['payload'],
     ): Promise<{ readonly narrative: NarrativeOverview; readonly workspace: StoryAgentWorkspace }>;
+    adoptScreenplayAgentCandidate?(
+      input: NarrativeAdoptScreenplayAgentCandidateRequest['payload'],
+    ): Promise<ScreenplayAgentAdoptionResult>;
+    adoptStoryPlotStageAgentCandidate?(
+      input: NarrativeAdoptStoryPlotStageAgentCandidateRequest['payload'],
+    ): Promise<StoryPlotStageAgentAdoptionResult>;
+    adoptStoryStageAgentCandidate?(
+      input: NarrativeAdoptStoryStageAgentCandidateRequest['payload'],
+    ): Promise<StoryStageAgentAdoptionResult>;
     getCreativeBriefAgentWorkspace?(projectId: string): Promise<CreativeBriefAgentWorkspace>;
     getOverview(projectId: string): Promise<NarrativeOverview | null>;
     getPlotPlan(input: NarrativeGetPlotPlanRequest['payload']): Promise<PlotPlanSnapshot>;
@@ -155,6 +175,14 @@ export interface ProjectSpaceBridge {
       episodeContractId?: string | null,
     ): Promise<ScreenplayAgentWorkspace>;
     getStoryAgentWorkspace?(projectId: string): Promise<StoryAgentWorkspace>;
+    getStoryPlotStageAgentWorkspace?(
+      projectId: string,
+      stageId: 'plot_structure' | 'scene_planning',
+    ): Promise<StoryPlotStageAgentWorkspace>;
+    getStoryStageAgentWorkspace?(
+      projectId: string,
+      stageId: 'storyline' | 'world_building',
+    ): Promise<StoryStageAgentWorkspace>;
     getStoryWorkflow(projectId: string): Promise<StoryDevelopmentWorkflow>;
     getStructuredScript(
       input: NarrativeGetStructuredScriptRequest['payload'],
@@ -166,6 +194,15 @@ export interface ProjectSpaceBridge {
     rejectStoryAgentCandidate?(
       input: NarrativeRejectStoryAgentCandidateRequest['payload'],
     ): Promise<StoryAgentWorkspace>;
+    rejectScreenplayAgentCandidate?(
+      input: NarrativeRejectScreenplayAgentCandidateRequest['payload'],
+    ): Promise<ScreenplayAgentWorkspace>;
+    rejectStoryPlotStageAgentCandidate?(
+      input: NarrativeRejectStoryPlotStageAgentCandidateRequest['payload'],
+    ): Promise<StoryPlotStageAgentWorkspace>;
+    rejectStoryStageAgentCandidate?(
+      input: NarrativeRejectStoryStageAgentCandidateRequest['payload'],
+    ): Promise<StoryStageAgentWorkspace>;
   };
   readonly production: {
     getShotWorkspace(input: ProductionGetShotWorkspaceRequest['payload']): Promise<ShotWorkspace>;
@@ -186,8 +223,12 @@ export type ProjectSpaceViewData =
   | {
       readonly creativeBrief: CreativeBriefAgentWorkspace;
       readonly kind: 'pending';
+      readonly plotStructure: StoryPlotStageAgentWorkspace;
+      readonly scenePlanning: StoryPlotStageAgentWorkspace;
       readonly screenplay: ScreenplayAgentWorkspace;
       readonly storyCore: StoryAgentWorkspace;
+      readonly storyline: StoryStageAgentWorkspace;
+      readonly worldBuilding: StoryStageAgentWorkspace;
     }
   | { readonly kind: 'productionIssues'; readonly workspace: StoryboardReleaseWorkspace }
   | {
@@ -308,19 +349,42 @@ export async function loadProjectSpaceView(input: {
   if (tabId === 'pending') {
     const getCreativeBrief = bridge.narrative.getCreativeBriefAgentWorkspace;
     const getStoryCore = bridge.narrative.getStoryAgentWorkspace;
-    if (getCreativeBrief === undefined || getStoryCore === undefined) {
+    const getStoryStage = bridge.narrative.getStoryStageAgentWorkspace;
+    const getStoryPlotStage = bridge.narrative.getStoryPlotStageAgentWorkspace;
+    if (
+      getCreativeBrief === undefined ||
+      getStoryCore === undefined ||
+      getStoryStage === undefined ||
+      getStoryPlotStage === undefined
+    ) {
       throw new Error('当前桌面版本不支持 AI 候选审阅。');
     }
-    const [creativeBrief, storyCore, screenplay] = await Promise.all([
+    const [
+      creativeBrief,
+      storyCore,
+      worldBuilding,
+      storyline,
+      plotStructure,
+      scenePlanning,
+      screenplay,
+    ] = await Promise.all([
       getCreativeBrief(project.projectId),
       getStoryCore(project.projectId),
+      getStoryStage(project.projectId, 'world_building'),
+      getStoryStage(project.projectId, 'storyline'),
+      getStoryPlotStage(project.projectId, 'plot_structure'),
+      getStoryPlotStage(project.projectId, 'scene_planning'),
       bridge.narrative.getScreenplayAgentWorkspace(project.projectId, null),
     ]);
     return {
       creativeBrief,
       kind: 'pending',
+      plotStructure,
+      scenePlanning,
       screenplay,
       storyCore,
+      storyline,
+      worldBuilding,
     };
   }
   if (tabId === 'production-issues') {

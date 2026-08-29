@@ -8,6 +8,8 @@ import type {
   ScreenplayAgentWorkspace,
   StoryAgentWorkspace,
   StoryDevelopmentWorkflow,
+  StoryPlotStageAgentWorkspace,
+  StoryStageAgentWorkspace,
   StructuredScriptCollection,
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
@@ -35,7 +37,14 @@ export interface ProjectSpacePanelProps {
 }
 
 type InteractionMode = 'follow' | 'manual' | 'pinned';
-type CandidateKind = 'creative-brief' | 'story-core';
+type CandidateKind =
+  | 'creative-brief'
+  | 'plot-structure'
+  | 'scene-planning'
+  | 'screenplay'
+  | 'story-core'
+  | 'storyline'
+  | 'world-building';
 type CandidateAction = 'adopt' | 'reject';
 type CandidateReview = {
   readonly candidateId: string;
@@ -240,13 +249,45 @@ export function ProjectSpacePanel({
           if (reject === undefined) throw new Error('当前桌面版本不支持放弃创作设定。');
           await reject(input);
         }
+      } else if (kind === 'story-core') {
+        if (action === 'adopt') {
+          const adopt = bridge.narrative.adoptStoryAgentCandidate;
+          if (adopt === undefined) throw new Error('当前桌面版本不支持采纳故事核心。');
+          await adopt(input);
+        } else {
+          const reject = bridge.narrative.rejectStoryAgentCandidate;
+          if (reject === undefined) throw new Error('当前桌面版本不支持放弃故事核心。');
+          await reject(input);
+        }
+      } else if (kind === 'world-building' || kind === 'storyline') {
+        const stageId = kind === 'world-building' ? 'world_building' : 'storyline';
+        if (action === 'adopt') {
+          const adopt = bridge.narrative.adoptStoryStageAgentCandidate;
+          if (adopt === undefined) throw new Error('当前桌面版本不支持采纳人物与故事线。');
+          await adopt({ ...input, stageId });
+        } else {
+          const reject = bridge.narrative.rejectStoryStageAgentCandidate;
+          if (reject === undefined) throw new Error('当前桌面版本不支持放弃人物与故事线。');
+          await reject({ ...input, stageId });
+        }
+      } else if (kind === 'plot-structure' || kind === 'scene-planning') {
+        const stageId = kind === 'plot-structure' ? 'plot_structure' : 'scene_planning';
+        if (action === 'adopt') {
+          const adopt = bridge.narrative.adoptStoryPlotStageAgentCandidate;
+          if (adopt === undefined) throw new Error('当前桌面版本不支持采纳剧情规划。');
+          await adopt({ ...input, stageId });
+        } else {
+          const reject = bridge.narrative.rejectStoryPlotStageAgentCandidate;
+          if (reject === undefined) throw new Error('当前桌面版本不支持放弃剧情规划。');
+          await reject({ ...input, stageId });
+        }
       } else if (action === 'adopt') {
-        const adopt = bridge.narrative.adoptStoryAgentCandidate;
-        if (adopt === undefined) throw new Error('当前桌面版本不支持采纳故事核心。');
+        const adopt = bridge.narrative.adoptScreenplayAgentCandidate;
+        if (adopt === undefined) throw new Error('当前桌面版本不支持采纳分集剧本。');
         await adopt(input);
       } else {
-        const reject = bridge.narrative.rejectStoryAgentCandidate;
-        if (reject === undefined) throw new Error('当前桌面版本不支持放弃故事核心。');
+        const reject = bridge.narrative.rejectScreenplayAgentCandidate;
+        if (reject === undefined) throw new Error('当前桌面版本不支持放弃分集剧本。');
         await reject(input);
       }
       for (const key of cache.current.keys()) {
@@ -545,10 +586,14 @@ function ProjectSpaceContent({
       <PendingCandidatesContent
         creativeBrief={data.creativeBrief}
         onReviewCandidate={onReviewCandidate}
+        plotStructure={data.plotStructure}
         reviewInProgress={reviewInProgress}
         reviewingCandidateId={reviewingCandidateId}
+        scenePlanning={data.scenePlanning}
         screenplay={data.screenplay}
         storyCore={data.storyCore}
+        storyline={data.storyline}
+        worldBuilding={data.worldBuilding}
       />
     );
   }
@@ -761,10 +806,14 @@ function ScriptVersions({ collection }: { readonly collection: StructuredScriptC
 function PendingCandidatesContent({
   creativeBrief,
   onReviewCandidate,
+  plotStructure,
   reviewInProgress,
   reviewingCandidateId,
+  scenePlanning,
   screenplay,
   storyCore,
+  storyline,
+  worldBuilding,
 }: {
   readonly creativeBrief: CreativeBriefAgentWorkspace;
   readonly onReviewCandidate: (
@@ -772,19 +821,38 @@ function PendingCandidatesContent({
     action: CandidateAction,
     candidateId: string,
   ) => Promise<void>;
+  readonly plotStructure: StoryPlotStageAgentWorkspace;
   readonly reviewInProgress: boolean;
   readonly reviewingCandidateId: string | null;
+  readonly scenePlanning: StoryPlotStageAgentWorkspace;
   readonly screenplay: ScreenplayAgentWorkspace;
   readonly storyCore: StoryAgentWorkspace;
+  readonly storyline: StoryStageAgentWorkspace;
+  readonly worldBuilding: StoryStageAgentWorkspace;
 }) {
   const briefCandidate = creativeBrief.latestCandidate;
   const coreCandidate = storyCore.latestCandidate;
+  const worldCandidate = worldBuilding.latestCandidate;
+  const storylineCandidate = storyline.latestCandidate;
+  const plotCandidate = plotStructure.latestCandidate;
+  const sceneCandidate = scenePlanning.latestCandidate;
+  const screenplayCandidate = screenplay.latestCandidate;
   const hasScreenplayWork = screenplay.generationBatch !== null;
   if (
-    briefCandidate === null &&
-    coreCandidate === null &&
+    briefCandidate?.status !== 'pending' &&
+    coreCandidate?.status !== 'pending' &&
+    worldCandidate?.status !== 'pending' &&
+    storylineCandidate?.status !== 'pending' &&
+    plotCandidate?.status !== 'pending' &&
+    sceneCandidate?.status !== 'pending' &&
+    screenplayCandidate?.status !== 'pending' &&
     creativeBrief.activeRun === null &&
     storyCore.activeRun === null &&
+    worldBuilding.activeRun === null &&
+    storyline.activeRun === null &&
+    plotStructure.activeRun === null &&
+    scenePlanning.activeRun === null &&
+    screenplay.activeRun === null &&
     !hasScreenplayWork
   ) {
     return <EmptyState description="在中间对话中让 AI 开始创作，生成的候选会集中出现在这里。" />;
@@ -797,13 +865,10 @@ function PendingCandidatesContent({
         <span>先查看内容，再明确采纳或放弃。采纳后才会写入项目事实。</span>
       </div>
       <CandidateRunState label="创作设定" workspace={creativeBrief} />
-      {briefCandidate !== null && (
+      {briefCandidate?.status === 'pending' && (
         <CandidateReviewCard
           candidateId={briefCandidate.candidateId}
-          details={[
-            briefCandidate.content.creativeSetting?.storyOverview ?? briefCandidate.content.summary,
-            briefCandidate.content.creativeSetting?.thematicDesign.centralTheme ?? '',
-          ]}
+          details={[briefCandidate.content.creativeSetting?.thematicDesign.centralTheme ?? '']}
           eyebrow="创作设定候选"
           kind="creative-brief"
           onReviewCandidate={onReviewCandidate}
@@ -817,11 +882,10 @@ function PendingCandidatesContent({
         />
       )}
       <CandidateRunState label="故事核心" workspace={storyCore} />
-      {coreCandidate !== null && (
+      {coreCandidate?.status === 'pending' && (
         <CandidateReviewCard
           candidateId={coreCandidate.candidateId}
           details={[
-            coreCandidate.content.storyCore?.premise ?? '',
             coreCandidate.content.storyCore?.dramaticQuestion ??
               coreCandidate.content.themeDirection,
           ]}
@@ -837,6 +901,80 @@ function PendingCandidatesContent({
           title={coreCandidate.content.title}
         />
       )}
+      <CandidateRunState label="人物与世界" workspace={worldBuilding} />
+      {worldCandidate?.status === 'pending' &&
+        worldCandidate.content.stageId === 'world_building' && (
+          <CandidateReviewCard
+            candidateId={worldCandidate.candidateId}
+            details={[
+              `新增 ${worldCandidate.content.entities.length} 项 · 修订 ${worldCandidate.content.entityRevisions.length} 项 · 关系与事实 ${worldCandidate.content.assertions.length + worldCandidate.content.assertionEnds.length} 项`,
+            ]}
+            eyebrow="人物与世界候选"
+            kind="world-building"
+            onReviewCandidate={onReviewCandidate}
+            openQuestions={worldCandidate.content.openQuestions}
+            readiness={worldBuilding.reviewReadiness.state}
+            reviewDisabled={reviewInProgress}
+            reviewing={reviewingCandidateId === worldCandidate.candidateId}
+            status={worldCandidate.status}
+            summary={worldCandidate.content.summary}
+            title="人物、地点与世界规则"
+          />
+        )}
+      <CandidateRunState label="故事线" workspace={storyline} />
+      {storylineCandidate?.status === 'pending' &&
+        storylineCandidate.content.stageId === 'storyline' && (
+          <CandidateReviewCard
+            candidateId={storylineCandidate.candidateId}
+            details={[
+              `新增故事事件 ${storylineCandidate.content.events.length} 项 · 修订 ${storylineCandidate.content.eventRevisions.length} 项`,
+            ]}
+            eyebrow="故事线候选"
+            kind="storyline"
+            onReviewCandidate={onReviewCandidate}
+            openQuestions={storylineCandidate.content.openQuestions}
+            readiness={storyline.reviewReadiness.state}
+            reviewDisabled={reviewInProgress}
+            reviewing={reviewingCandidateId === storylineCandidate.candidateId}
+            status={storylineCandidate.status}
+            summary={storylineCandidate.content.summary}
+            title="事件因果与人物推进"
+          />
+        )}
+      <CandidateRunState label="剧情结构" workspace={plotStructure} />
+      {plotCandidate?.status === 'pending' && (
+        <StoryPlotCandidateCard
+          candidate={plotCandidate}
+          kind="plot-structure"
+          onReviewCandidate={onReviewCandidate}
+          readiness={plotStructure.reviewReadiness.state}
+          reviewDisabled={reviewInProgress}
+          reviewing={reviewingCandidateId === plotCandidate.candidateId}
+        />
+      )}
+      <CandidateRunState label="场景规划" workspace={scenePlanning} />
+      {sceneCandidate?.status === 'pending' &&
+        sceneCandidate.content.stageId === 'scene_planning' && (
+          <StoryPlotCandidateCard
+            candidate={sceneCandidate}
+            kind="scene-planning"
+            onReviewCandidate={onReviewCandidate}
+            readiness={scenePlanning.reviewReadiness.state}
+            reviewDisabled={reviewInProgress}
+            reviewing={reviewingCandidateId === sceneCandidate.candidateId}
+          />
+        )}
+      <CandidateRunState label="分集剧本" workspace={screenplay} />
+      {screenplayCandidate?.status === 'pending' && (
+        <ScreenplayCandidateCard
+          candidate={screenplayCandidate}
+          episodes={screenplay.episodes}
+          onReviewCandidate={onReviewCandidate}
+          readiness={screenplay.reviewReadiness.state}
+          reviewDisabled={reviewInProgress}
+          reviewing={reviewingCandidateId === screenplayCandidate.candidateId}
+        />
+      )}
       {hasScreenplayWork && (
         <div className={css.pendingSection}>
           <span>剧本生成</span>
@@ -847,12 +985,150 @@ function PendingCandidatesContent({
   );
 }
 
+function StoryPlotCandidateCard({
+  candidate,
+  kind,
+  onReviewCandidate,
+  readiness,
+  reviewDisabled,
+  reviewing,
+}: {
+  readonly candidate: NonNullable<StoryPlotStageAgentWorkspace['latestCandidate']>;
+  readonly kind: 'plot-structure' | 'scene-planning';
+  readonly onReviewCandidate: (
+    kind: CandidateKind,
+    action: CandidateAction,
+    candidateId: string,
+  ) => Promise<void>;
+  readonly readiness: StoryPlotStageAgentWorkspace['reviewReadiness']['state'];
+  readonly reviewDisabled: boolean;
+  readonly reviewing: boolean;
+}) {
+  const proposal = candidate.content;
+  if (proposal.stageId === 'scene_planning') {
+    return (
+      <CandidateReviewCard
+        candidateId={candidate.candidateId}
+        details={[
+          `覆盖：${proposal.coverage.scope}`,
+          `场景 ${proposal.changeSet.sceneContractUpserts.length} 场 · 节拍 ${proposal.changeSet.beatContractUpserts.length} 个 · 场景细化 ${proposal.changeSet.sceneTreatmentUpserts.length} 份`,
+        ]}
+        eyebrow="场景规划候选"
+        kind={kind}
+        onReviewCandidate={onReviewCandidate}
+        openQuestions={proposal.openQuestions}
+        readiness={readiness}
+        reviewDisabled={reviewDisabled}
+        reviewing={reviewing}
+        status={candidate.status}
+        summary={proposal.summary}
+        title="场景、节拍与对白意图"
+      />
+    );
+  }
+
+  if ('proposalKind' in proposal) {
+    return (
+      <CandidateReviewCard
+        candidateId={candidate.candidateId}
+        details={[
+          `第 ${proposal.coverage.fromEpisodeNumber} 至 ${proposal.coverage.throughEpisodeNumber} 集 · 本批新增 ${proposal.changeSet.episodeContractUpserts.length} 集`,
+          `目标扩展到 ${proposal.changeSet.targetEpisodeCount} 集${proposal.coverage.nextEpisodeNumber === null ? ' · 本轮规划完成' : ' · 后续继续分批规划'}`,
+        ]}
+        eyebrow="分集规划候选"
+        kind={kind}
+        onReviewCandidate={onReviewCandidate}
+        openQuestions={proposal.openQuestions}
+        readiness={readiness}
+        reviewDisabled={reviewDisabled}
+        reviewing={reviewing}
+        status={candidate.status}
+        summary={proposal.summary}
+        title="扩展作品分集"
+      />
+    );
+  }
+
+  return (
+    <CandidateReviewCard
+      candidateId={candidate.candidateId}
+      details={[
+        `分集 ${proposal.plan.episodeContracts.length} 集 · 场景 ${proposal.plan.sceneContracts.length} 场 · 故事线 ${proposal.plan.plotThreads.length} 条`,
+        proposal.plan.themeStatement,
+      ]}
+      eyebrow="剧情结构候选"
+      kind={kind}
+      onReviewCandidate={onReviewCandidate}
+      openQuestions={proposal.openQuestions}
+      readiness={readiness}
+      reviewDisabled={reviewDisabled}
+      reviewing={reviewing}
+      status={candidate.status}
+      summary={proposal.summary}
+      title="分集结构与剧情推进"
+    />
+  );
+}
+
+function ScreenplayCandidateCard({
+  candidate,
+  episodes,
+  onReviewCandidate,
+  readiness,
+  reviewDisabled,
+  reviewing,
+}: {
+  readonly candidate: NonNullable<ScreenplayAgentWorkspace['latestCandidate']>;
+  readonly episodes: ScreenplayAgentWorkspace['episodes'];
+  readonly onReviewCandidate: (
+    kind: CandidateKind,
+    action: CandidateAction,
+    candidateId: string,
+  ) => Promise<void>;
+  readonly readiness: ScreenplayAgentWorkspace['reviewReadiness']['state'];
+  readonly reviewDisabled: boolean;
+  readonly reviewing: boolean;
+}) {
+  const episode = episodes.find(
+    (candidateEpisode) => candidateEpisode.episodeContractId === candidate.episodeContractId,
+  );
+  const script = candidate.content.script;
+  return (
+    <CandidateReviewCard
+      candidateId={candidate.candidateId}
+      details={[
+        `${script.scenes.length} 场 · ${script.dialogueLines.length} 句对白 · ${script.actionBlocks.length} 段动作`,
+        candidate.content.coverage.status === 'complete'
+          ? '本集规划场景已全部写入候选剧本'
+          : `本次完成部分场景${candidate.content.coverage.nextScope === null ? '' : ` · 下一步：${candidate.content.coverage.nextScope}`}`,
+      ]}
+      eyebrow="分集剧本候选"
+      kind="screenplay"
+      onReviewCandidate={onReviewCandidate}
+      openQuestions={[]}
+      readiness={readiness}
+      reviewDisabled={reviewDisabled}
+      reviewing={reviewing}
+      status={candidate.status}
+      summary={candidate.content.summary}
+      title={
+        episode === undefined ? script.title : `第 ${episode.episodeNumber} 集 · ${episode.title}`
+      }
+    />
+  );
+}
+
 function CandidateRunState({
   label,
   workspace,
 }: {
   readonly label: string;
-  readonly workspace: CreativeBriefAgentWorkspace | StoryAgentWorkspace;
+  readonly workspace:
+    | CreativeBriefAgentWorkspace
+    | ScreenplayAgentWorkspace
+    | StoryAgentWorkspace
+    | StoryPlotStageAgentWorkspace
+    | StoryStageAgentWorkspace;
 }) {
   const run = workspace.activeRun;
   if (run === null || run.status === 'reviewable') return null;
@@ -959,8 +1235,20 @@ function CandidateReviewCard({
 }
 
 function hasActiveCandidateRun(data: Extract<ProjectSpaceViewData, { readonly kind: 'pending' }>) {
-  return [data.creativeBrief.activeRun, data.storyCore.activeRun].some(
-    (run) => run?.status === 'prepared' || run?.status === 'running',
+  const hasActiveRun = [
+    data.creativeBrief.activeRun,
+    data.storyCore.activeRun,
+    data.worldBuilding.activeRun,
+    data.storyline.activeRun,
+    data.plotStructure.activeRun,
+    data.scenePlanning.activeRun,
+    data.screenplay.activeRun,
+  ].some((run) => run?.status === 'prepared' || run?.status === 'running');
+  return (
+    hasActiveRun ||
+    data.screenplay.generationBatch?.entries.some(
+      (entry) => entry.status === 'queued' || entry.status === 'running',
+    ) === true
   );
 }
 
