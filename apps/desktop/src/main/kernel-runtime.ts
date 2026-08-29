@@ -4,8 +4,11 @@ import path from 'node:path';
 import type { Logger } from '@narrativeos/diagnostics';
 import { KernelClient, type KernelTransport } from '@narrativeos/kernel-client';
 
+import { AgentRuntimeRouter, type AgentRuntimeHandler } from './agent-runtime-router';
+
 export interface KernelRuntime {
   readonly client: KernelClient;
+  setAgentRuntimeHandler(handler: AgentRuntimeHandler | undefined): void;
   stop(): void;
 }
 
@@ -24,7 +27,15 @@ export function startKernel(logger: Logger, workspaceRoot: string): KernelRuntim
   });
   const transport = createTransport(child);
   const client = new KernelClient(transport);
+  const agentRuntimeRouter = new AgentRuntimeRouter();
   let stopped = false;
+
+  const handleInternalMessage = (message: unknown): void => {
+    void agentRuntimeRouter.handle(message).then((response) => {
+      if (response !== undefined && !stopped) child.postMessage(response);
+    });
+  };
+  child.on('message', handleInternalMessage);
 
   child.on('exit', (code) => {
     if (stopped) {
@@ -38,12 +49,15 @@ export function startKernel(logger: Logger, workspaceRoot: string): KernelRuntim
 
   return {
     client,
+    setAgentRuntimeHandler: (handler) => agentRuntimeRouter.setHandler(handler),
     stop: () => {
       if (stopped) {
         return;
       }
 
       stopped = true;
+      agentRuntimeRouter.setHandler(undefined);
+      child.removeListener('message', handleInternalMessage);
       client.close();
       child.kill();
       logger.info('kernel.stopped');

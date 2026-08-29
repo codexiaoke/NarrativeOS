@@ -1,11 +1,21 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { Server as McpProtocolServer } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import {
+  DEEPSEEK_API_BASE_URL,
+  DEEPSEEK_CREDENTIAL_REF,
+  createNarrativeStartCurrentStoryStageAgentRunRequest,
+  narrativeStartCurrentStoryStageAgentRunResponseSchema,
+} from '@narrativeos/contracts';
+import type { AgentRuntimeExecuteRequest } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
 import type { KernelClient } from '@narrativeos/kernel-client';
+import type { RuntimeModelSelection } from '@narrativeos/runtime-contracts';
 import { z } from 'zod';
 
 import { ProjectAgentQueryService, ProjectAgentToolError } from './project-agent-query-service';
@@ -42,11 +52,28 @@ const projectListSourcesArgumentsSchema = z.object({
   limit: z.number().int().min(1).max(MAX_SOURCE_RESULTS).default(20),
   state: z.enum(['active', 'all', 'trashed']).default('active'),
 });
+const workflowStartCurrentStageArgumentsSchema = z.object({
+  instruction: z.string().trim().min(1).max(4_000),
+});
 
 interface ProjectCapability {
   readonly expiresAt: number;
+  readonly kind: 'project';
+  readonly modelSelection: RuntimeModelSelection;
   readonly projectId: string | null;
 }
+
+interface AgentOutputCapability {
+  readonly capture: {
+    output: Readonly<Record<string, unknown>> | undefined;
+    submitted: boolean;
+  };
+  readonly expiresAt: number;
+  readonly kind: 'agent-output';
+  readonly outputTool: AgentRuntimeExecuteRequest['payload']['outputTool'];
+}
+
+type ToolCapability = AgentOutputCapability | ProjectCapability;
 
 export interface ProjectToolBinding {
   readonly authorization: string;
@@ -55,8 +82,15 @@ export interface ProjectToolBinding {
   release(): void;
 }
 
+export interface ProjectAgentToolBinding extends ProjectToolBinding {
+  readonly readAgentOutput: () => Readonly<Record<string, unknown>> | undefined;
+}
+
 export interface ProjectToolBindingProvider {
-  issue(projectId: string | null): ProjectToolBinding;
+  issue(projectId: string | null, selection?: RuntimeModelSelection): ProjectToolBinding;
+  issueAgent(
+    outputTool: AgentRuntimeExecuteRequest['payload']['outputTool'],
+  ): ProjectAgentToolBinding;
 }
 
 /**
@@ -64,7 +98,7 @@ export interface ProjectToolBindingProvider {
  * The server is loopback-only and a capability fixes project scope before model arguments exist.
  */
 export class NarrativeToolGateway implements ProjectToolBindingProvider {
-  readonly #capabilities = new Map<string, ProjectCapability>();
+  readonly #capabilities = new Map<string, ToolCapability>();
   readonly #kernel: KernelClient;
   readonly #logger: Logger;
   #server: Server | undefined;
@@ -103,16 +137,50 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     this.#logger.info('narrative-tool-gateway.started');
   }
 
-  public issue(projectId: string | null): ProjectToolBinding {
+  public issue(
+    projectId: string | null,
+    selection: RuntimeModelSelection = {
+      modelId: 'deepseek-v4-flash',
+      provider: 'deepseek-official',
+      reasoningEffort: 'high',
+    },
+  ): ProjectToolBinding {
+    return this.#issueCapability({
+      expiresAt: Date.now() + CAPABILITY_LIFETIME_MILLISECONDS,
+      kind: 'project',
+      modelSelection: selection,
+      projectId,
+    });
+  }
+
+  public issueAgent(
+    outputTool: AgentRuntimeExecuteRequest['payload']['outputTool'],
+  ): ProjectAgentToolBinding {
+    const capture: AgentOutputCapability['capture'] = {
+      output: undefined,
+      submitted: false,
+    };
+    const binding = this.#issueCapability({
+      capture,
+      expiresAt: Date.now() + CAPABILITY_LIFETIME_MILLISECONDS,
+      kind: 'agent-output',
+      outputTool,
+    });
+    return {
+      ...binding,
+      readAgentOutput: () => capture.output,
+    };
+  }
+
+  #issueCapability(capability: ToolCapability): ProjectToolBinding {
     if (this.#url === undefined) throw new Error('Narrative Tool Gateway is not running.');
     this.#pruneExpiredCapabilities();
     const token = randomBytes(32).toString('base64url');
-    const expiresAt = Date.now() + CAPABILITY_LIFETIME_MILLISECONDS;
-    this.#capabilities.set(token, { expiresAt, projectId });
+    this.#capabilities.set(token, capability);
     let released = false;
     return {
       authorization: `Bearer ${token}`,
-      expiresAt,
+      expiresAt: capability.expiresAt,
       release: () => {
         if (released) return;
         released = true;
@@ -150,7 +218,10 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       return;
     }
 
-    const mcp = this.#createMcpServer(capability.projectId);
+    const mcp =
+      capability.kind === 'project'
+        ? this.#createProjectMcpServer(capability)
+        : this.#createAgentOutputMcpServer(capability);
     const transport = new StreamableHTTPServerTransport({});
     response.on('close', () => {
       void transport.close();
@@ -160,7 +231,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     await transport.handleRequest(request, response);
   }
 
-  #authenticate(authorization: string | undefined): ProjectCapability | undefined {
+  #authenticate(authorization: string | undefined): ToolCapability | undefined {
     if (authorization === undefined || !authorization.startsWith('Bearer ')) return undefined;
     const token = authorization.slice('Bearer '.length);
     const capability = this.#capabilities.get(token);
@@ -172,12 +243,12 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     return capability;
   }
 
-  #createMcpServer(projectId: string | null): McpServer {
+  #createProjectMcpServer(capability: ProjectCapability): McpServer {
     const server = new McpServer(
-      { name: 'narrativeos-kernel-tools', version: '1.1.0' },
+      { name: 'narrativeos-kernel-tools', version: '1.2.0' },
       { capabilities: { tools: {} } },
     );
-    const queries = new ProjectAgentQueryService(this.#kernel, projectId);
+    const queries = new ProjectAgentQueryService(this.#kernel, capability.projectId);
 
     server.registerTool(
       'project.get_overview',
@@ -260,6 +331,80 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       },
       async () => runTool(() => queries.getWorkflowStatus()),
     );
+    server.registerTool(
+      'workflow.start_current_stage',
+      {
+        description:
+          '当用户明确要求生成、修改或继续当前作品时，启动当前故事阶段的受限创作子 Agent。它只生成右侧待确认候选，不会自动采纳或写入正式故事；不要为只读问题调用。',
+        inputSchema: workflowStartCurrentStageArgumentsSchema.shape,
+      },
+      async ({ instruction }) => runTool(() => this.#startCurrentStage(capability, instruction)),
+    );
+    return server;
+  }
+
+  async #startCurrentStage(capability: ProjectCapability, instruction: string) {
+    if (capability.projectId === null) {
+      throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
+    }
+    const response = narrativeStartCurrentStoryStageAgentRunResponseSchema.parse(
+      await this.#kernel.request(
+        createNarrativeStartCurrentStoryStageAgentRunRequest(randomUUID(), {
+          idempotencyKey: randomUUID(),
+          instruction,
+          projectId: capability.projectId,
+          provider: {
+            baseUrl: DEEPSEEK_API_BASE_URL,
+            credentialRef: DEEPSEEK_CREDENTIAL_REF,
+            dataOutboundApproved: true,
+            modelId: capability.modelSelection.modelId,
+            providerId: 'deepseek',
+          },
+        }),
+      ),
+    );
+    if (!response.ok) {
+      throw new ProjectAgentToolError(response.error.code, response.error.message);
+    }
+    return response.result;
+  }
+
+  #createAgentOutputMcpServer(capability: AgentOutputCapability): McpProtocolServer {
+    const server = new McpProtocolServer(
+      { name: 'narrativeos-agent-output', version: '1.0.0' },
+      { capabilities: { tools: {} } },
+    );
+    server.setRequestHandler(ListToolsRequestSchema, () => ({
+      tools: [
+        {
+          description: capability.outputTool.description,
+          inputSchema: capability.outputTool.parameters,
+          name: capability.outputTool.name,
+          title: capability.outputTool.label,
+        },
+      ],
+    }));
+    server.setRequestHandler(CallToolRequestSchema, (request) => {
+      if (request.params.name !== capability.outputTool.name) {
+        return {
+          content: [{ type: 'text', text: JSON.stringify({ code: 'TOOL_NOT_ALLOWED' }) }],
+          isError: true,
+        };
+      }
+      if (capability.capture.submitted) {
+        return {
+          content: [{ type: 'text', text: JSON.stringify({ code: 'OUTPUT_ALREADY_SUBMITTED' }) }],
+          isError: true,
+        };
+      }
+      const output = request.params.arguments ?? {};
+      capability.capture.submitted = true;
+      capability.capture.output = structuredClone(output);
+      return {
+        content: [{ type: 'text', text: JSON.stringify({ accepted: true }) }],
+        structuredContent: output,
+      };
+    });
     return server;
   }
 

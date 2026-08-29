@@ -4,6 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {
+  DEEPSEEK_API_BASE_URL,
+  DEEPSEEK_CREDENTIAL_REF,
+  createNarrativeGetOverviewRequest,
+  createNarrativeStartCurrentStoryStageAgentRunRequest,
   createProjectCreateRequest,
   createProjectListRequest,
   createProjectOpenRequest,
@@ -94,6 +98,47 @@ describe('KernelService', () => {
       operation: 'project.open',
     });
     expect(JSON.stringify(response)).not.toContain(os.tmpdir());
+    await service.close();
+  });
+
+  it('routes the current-stage Agent command in Kernel and rejects local-only before initialization', async () => {
+    const service = await createService();
+    const created = await service.handle(
+      createProjectCreateRequest(randomUUID(), {
+        creationSource: 'blank',
+        deliveryClassification,
+        idempotencyKey: randomUUID(),
+        name: '本地故事',
+      }),
+    );
+    const projectId =
+      created?.ok === true && created.operation === 'project.create'
+        ? created.result.projectId
+        : randomUUID();
+
+    const response = await service.handle(
+      createNarrativeStartCurrentStoryStageAgentRunRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        instruction: '把片段发展成完整故事。',
+        projectId,
+        provider: {
+          baseUrl: DEEPSEEK_API_BASE_URL,
+          credentialRef: DEEPSEEK_CREDENTIAL_REF,
+          dataOutboundApproved: true,
+          modelId: 'deepseek-v4-pro',
+          providerId: 'deepseek',
+        },
+      }),
+    );
+
+    expect(response).toMatchObject({
+      error: { code: 'DEPENDENCY_ERROR' },
+      ok: false,
+      operation: 'narrative.startCurrentStoryStageAgentRun',
+    });
+    await expect(
+      service.handle(createNarrativeGetOverviewRequest(randomUUID(), projectId)),
+    ).resolves.toMatchObject({ ok: true, result: null });
     await service.close();
   });
 

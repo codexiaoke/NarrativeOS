@@ -245,6 +245,8 @@ import {
   narrativeCompleteStoryWorkflowStageResponseSchema,
   narrativeGetStoryWorkflowRequestSchema,
   narrativeGetStoryWorkflowResponseSchema,
+  narrativeStartCurrentStoryStageAgentRunRequestSchema,
+  narrativeStartCurrentStoryStageAgentRunResponseSchema,
 } from './story-workflow';
 import { systemHealthRequestSchema, systemHealthResponseSchema } from './system-health';
 import {
@@ -332,6 +334,7 @@ export const kernelRequestSchema = z.union([
   narrativeGetStoryWorkflowRequestSchema,
   narrativeActivateStoryWorkflowStageRequestSchema,
   narrativeCompleteStoryWorkflowStageRequestSchema,
+  narrativeStartCurrentStoryStageAgentRunRequestSchema,
   narrativeStartStoryStageAgentRunRequestSchema,
   narrativeGetStoryStageAgentWorkspaceRequestSchema,
   narrativeCancelStoryStageAgentRunRequestSchema,
@@ -448,6 +451,7 @@ export const kernelResponseSchema = z.union([
   narrativeGetStoryWorkflowResponseSchema,
   narrativeActivateStoryWorkflowStageResponseSchema,
   narrativeCompleteStoryWorkflowStageResponseSchema,
+  narrativeStartCurrentStoryStageAgentRunResponseSchema,
   narrativeStartStoryStageAgentRunResponseSchema,
   narrativeGetStoryStageAgentWorkspaceResponseSchema,
   narrativeCancelStoryStageAgentRunResponseSchema,

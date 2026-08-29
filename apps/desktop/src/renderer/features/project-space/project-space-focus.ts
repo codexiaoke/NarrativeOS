@@ -14,6 +14,7 @@ const PROJECT_TOOL_NAMES = [
   'script.get_episode',
   'script.get_scene',
   'workflow.get_status',
+  'workflow.start_current_stage',
 ] as const;
 
 type ProjectToolName = (typeof PROJECT_TOOL_NAMES)[number];
@@ -147,6 +148,14 @@ export function projectSpaceFocusFromTool(
       moduleId: 'production',
       tabId: 'progress',
       target: { label: '创作进度' },
+    };
+  }
+  if (toolName === 'workflow.start_current_stage') {
+    return {
+      ...base,
+      moduleId: 'production',
+      tabId: 'pending',
+      target: { label: '待确认的 AI 候选' },
     };
   }
   return null;

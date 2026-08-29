@@ -177,6 +177,11 @@ if (!hasSingleInstanceLock) {
         toolBindingProvider: narrativeToolGateway,
         workspaceRoot: resolveWorkspaceRoot(),
       });
+      kernelRuntime.setAgentRuntimeHandler(
+        (request) =>
+          dshRuntime?.handleAgentRuntimeRequest(request) ??
+          Promise.reject(new Error('DSH Runtime is unavailable.')),
+      );
       disposeDshIpc = registerDshIpc(dshRuntime, kernelRuntime.client);
 
       if (process.env.NARRATIVEOS_SMOKE_TEST === '1') {
@@ -2311,6 +2316,7 @@ function readSmokeWorkspaceRoot(): string {
 function shutdown(): void {
   disposeDshIpc?.();
   disposeDshIpc = undefined;
+  kernelRuntime?.setAgentRuntimeHandler(undefined);
   void dshRuntime?.close();
   dshRuntime = undefined;
   void narrativeToolGateway?.close();

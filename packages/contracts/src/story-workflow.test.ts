@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  DEEPSEEK_API_BASE_URL,
+  DEEPSEEK_CREDENTIAL_REF,
   NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION,
   NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION,
   NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
+  NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION,
   PROTOCOL_VERSION,
   STORY_DEVELOPMENT_WORKFLOW_DEFINITION_RELEASE_ID,
   createNarrativeActivateStoryWorkflowStageRequest,
   createNarrativeCompleteStoryWorkflowStageRequest,
   createNarrativeGetStoryWorkflowRequest,
+  createNarrativeStartCurrentStoryStageAgentRunRequest,
   createStoryWorkflowSuccessResponse,
   kernelRequestSchema,
   kernelResponseSchema,
@@ -70,12 +74,25 @@ describe('story workflow contracts', () => {
         reason: '创作方向已经确认。',
         stageId: 'creative_brief',
       }),
+      createNarrativeStartCurrentStoryStageAgentRunRequest(requestId, {
+        idempotencyKey,
+        instruction: '把雨夜车站发展为悬疑短剧。',
+        projectId,
+        provider: {
+          baseUrl: DEEPSEEK_API_BASE_URL,
+          credentialRef: DEEPSEEK_CREDENTIAL_REF,
+          dataOutboundApproved: true,
+          modelId: 'deepseek-v4-pro',
+          providerId: 'deepseek',
+        },
+      }),
     ];
 
     expect(requests.map((request) => request.operation)).toEqual([
       NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
       NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION,
       NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION,
+      NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION,
     ]);
     expect(requests.every((request) => request.protocolVersion === PROTOCOL_VERSION)).toBe(true);
     expect(requests.every((request) => kernelRequestSchema.safeParse(request).success)).toBe(true);

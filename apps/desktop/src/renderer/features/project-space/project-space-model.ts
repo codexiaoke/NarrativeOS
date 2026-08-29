@@ -1,10 +1,15 @@
 import type {
   ArtifactListState,
   ArtifactRecord,
+  CreativeBriefAgentWorkspace,
+  NarrativeAdoptCreativeBriefAgentCandidateRequest,
+  NarrativeAdoptStoryAgentCandidateRequest,
   NarrativeGetPlotPlanRequest,
   NarrativeGetStructuredScriptRequest,
   NarrativeGetWorldStateRequest,
   NarrativeOverview,
+  NarrativeRejectCreativeBriefAgentCandidateRequest,
+  NarrativeRejectStoryAgentCandidateRequest,
   PlotPlanSnapshot,
   ProductionGetShotWorkspaceRequest,
   ProductionGetStoryboardReleaseWorkspaceRequest,
@@ -15,6 +20,7 @@ import type {
   StoryboardReleaseWorkspace,
   StoryboardWorkspace,
   StoryDevelopmentWorkflow,
+  StoryAgentWorkspace,
   StructuredScriptCollection,
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
@@ -135,17 +141,31 @@ export interface ProjectSpaceBridge {
     list(projectId: string, state?: ArtifactListState): Promise<readonly ArtifactRecord[]>;
   };
   readonly narrative: {
+    adoptCreativeBriefAgentCandidate?(
+      input: NarrativeAdoptCreativeBriefAgentCandidateRequest['payload'],
+    ): Promise<{ readonly workspace: CreativeBriefAgentWorkspace }>;
+    adoptStoryAgentCandidate?(
+      input: NarrativeAdoptStoryAgentCandidateRequest['payload'],
+    ): Promise<{ readonly narrative: NarrativeOverview; readonly workspace: StoryAgentWorkspace }>;
+    getCreativeBriefAgentWorkspace?(projectId: string): Promise<CreativeBriefAgentWorkspace>;
     getOverview(projectId: string): Promise<NarrativeOverview | null>;
     getPlotPlan(input: NarrativeGetPlotPlanRequest['payload']): Promise<PlotPlanSnapshot>;
     getScreenplayAgentWorkspace(
       projectId: string,
       episodeContractId?: string | null,
     ): Promise<ScreenplayAgentWorkspace>;
+    getStoryAgentWorkspace?(projectId: string): Promise<StoryAgentWorkspace>;
     getStoryWorkflow(projectId: string): Promise<StoryDevelopmentWorkflow>;
     getStructuredScript(
       input: NarrativeGetStructuredScriptRequest['payload'],
     ): Promise<StructuredScriptCollection>;
     getWorldState(input: NarrativeGetWorldStateRequest['payload']): Promise<WorldStateSnapshot>;
+    rejectCreativeBriefAgentCandidate?(
+      input: NarrativeRejectCreativeBriefAgentCandidateRequest['payload'],
+    ): Promise<CreativeBriefAgentWorkspace>;
+    rejectStoryAgentCandidate?(
+      input: NarrativeRejectStoryAgentCandidateRequest['payload'],
+    ): Promise<StoryAgentWorkspace>;
   };
   readonly production: {
     getShotWorkspace(input: ProductionGetShotWorkspaceRequest['payload']): Promise<ShotWorkspace>;
@@ -163,6 +183,12 @@ export type ProjectSpaceViewData =
   | { readonly kind: 'generation'; readonly workspace: ScreenplayAgentWorkspace }
   | { readonly kind: 'overview'; readonly overview: NarrativeOverview | null }
   | { readonly kind: 'plot'; readonly snapshot: PlotPlanSnapshot }
+  | {
+      readonly creativeBrief: CreativeBriefAgentWorkspace;
+      readonly kind: 'pending';
+      readonly screenplay: ScreenplayAgentWorkspace;
+      readonly storyCore: StoryAgentWorkspace;
+    }
   | { readonly kind: 'productionIssues'; readonly workspace: StoryboardReleaseWorkspace }
   | {
       readonly kind: 'projectVersions';
@@ -280,9 +306,21 @@ export async function loadProjectSpaceView(input: {
     };
   }
   if (tabId === 'pending') {
+    const getCreativeBrief = bridge.narrative.getCreativeBriefAgentWorkspace;
+    const getStoryCore = bridge.narrative.getStoryAgentWorkspace;
+    if (getCreativeBrief === undefined || getStoryCore === undefined) {
+      throw new Error('当前桌面版本不支持 AI 候选审阅。');
+    }
+    const [creativeBrief, storyCore, screenplay] = await Promise.all([
+      getCreativeBrief(project.projectId),
+      getStoryCore(project.projectId),
+      bridge.narrative.getScreenplayAgentWorkspace(project.projectId, null),
+    ]);
     return {
-      kind: 'generation',
-      workspace: await bridge.narrative.getScreenplayAgentWorkspace(project.projectId, null),
+      creativeBrief,
+      kind: 'pending',
+      screenplay,
+      storyCore,
     };
   }
   if (tabId === 'production-issues') {

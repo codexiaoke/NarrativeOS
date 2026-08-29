@@ -3,7 +3,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { NarrativeOverview, ProjectSummary, WorldStateSnapshot } from '@narrativeos/contracts';
+import type {
+  CreativeBriefAgentWorkspace,
+  NarrativeOverview,
+  ProjectSummary,
+  ScreenplayAgentWorkspace,
+  StoryAgentWorkspace,
+  WorldStateSnapshot,
+} from '@narrativeos/contracts';
 
 import { ProjectSpacePanel } from './ProjectSpacePanel';
 import type { ProjectSpaceFocusRequest } from './project-space-focus';
@@ -29,6 +36,7 @@ const STORY_DESIGN_VERSION_ID = '8dcc55f0-b6e3-47cf-9a44-c8417b92d59d';
 const MAIN_BRANCH_ID = '2bfd24c9-7ef8-4865-9a25-41959c614077';
 const MAIN_REALITY_FRAME_ID = '087312ae-50cb-4a91-b9a4-cfa6f60e15a4';
 const CHARACTER_ID = '735a49c2-fd8a-4648-b73d-5ce119086d95';
+const STORY_CANDIDATE_ID = '610f7b9a-b1b4-4d0e-9af6-e4817c2374da';
 const NOW = '2026-08-29T00:00:00.000Z';
 
 afterEach(() => cleanup());
@@ -291,6 +299,97 @@ describe('ProjectSpacePanel', () => {
     expect(await screen.findByRole('heading', { name: '分集' })).toBeTruthy();
     await waitFor(() => expect(getPlotPlan).toHaveBeenCalledOnce());
   });
+
+  it('shows a story candidate in Pending and writes it only after explicit adoption', async () => {
+    const adoption = deferred<{
+      readonly narrative: NarrativeOverview;
+      readonly workspace: StoryAgentWorkspace;
+    }>();
+    const adoptStoryAgentCandidate = vi.fn(() => adoption.promise);
+    const adoptedResult = {
+      narrative: narrativeOverview,
+      workspace: { ...storyCandidateWorkspace, reviewReadiness: { state: 'closed' as const } },
+    };
+    const runtime = projectSpaceBridge({
+      adoptStoryAgentCandidate,
+      getCreativeBriefAgentWorkspace: async () => emptyCreativeBriefWorkspace,
+      getScreenplayAgentWorkspace: async () => emptyScreenplayWorkspace,
+      getStoryAgentWorkspace: async () => storyCandidateWorkspace,
+    });
+    const { rerender } = render(
+      <ProjectSpacePanel bridge={runtime} onClose={() => {}} project={project} />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+
+    rerender(
+      <ProjectSpacePanel
+        bridge={runtime}
+        focusRequest={focusRequest('production', 'pending', { label: '待确认的 AI 候选' })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: '待确认' })).toBeTruthy();
+    expect(await screen.findByText('雨夜站台')).toBeTruthy();
+    expect(screen.queryByText('这段 rationale 不应该显示')).toBeNull();
+    const adoptButton = screen.getByRole('button', { name: '采纳并写入' });
+    fireEvent.click(adoptButton);
+    fireEvent.click(adoptButton);
+
+    await waitFor(() => expect(adoptStoryAgentCandidate).toHaveBeenCalledOnce());
+    expect(adoptStoryAgentCandidate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        candidateId: STORY_CANDIDATE_ID,
+        idempotencyKey: expect.any(String),
+        projectId: project.projectId,
+      }),
+    );
+    await act(async () => adoption.resolve(adoptedResult));
+  });
+
+  it('isolates an in-flight candidate review when the active project changes', async () => {
+    const adoption = deferred<{
+      readonly narrative: NarrativeOverview;
+      readonly workspace: StoryAgentWorkspace;
+    }>();
+    const adoptStoryAgentCandidate = vi.fn(() => adoption.promise);
+    const runtime = projectSpaceBridge({
+      adoptStoryAgentCandidate,
+      getCreativeBriefAgentWorkspace: async () => emptyCreativeBriefWorkspace,
+      getScreenplayAgentWorkspace: async () => emptyScreenplayWorkspace,
+      getStoryAgentWorkspace: async () => storyCandidateWorkspace,
+    });
+    const { rerender } = render(
+      <ProjectSpacePanel
+        bridge={runtime}
+        focusRequest={focusRequest('production', 'pending', { label: '项目 A 候选' })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    const projectAAdopt = await screen.findByRole('button', { name: '采纳并写入' });
+    fireEvent.click(projectAAdopt);
+    await waitFor(() => expect(adoptStoryAgentCandidate).toHaveBeenCalledOnce());
+
+    rerender(
+      <ProjectSpacePanel
+        bridge={runtime}
+        focusRequest={focusRequest('production', 'pending', { label: '项目 B 候选' }, otherProject)}
+        onClose={() => {}}
+        project={otherProject}
+      />,
+    );
+
+    const projectBAdopt = await screen.findByRole('button', { name: '采纳并写入' });
+    expect((projectBAdopt as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(projectBAdopt);
+    expect(adoptStoryAgentCandidate).toHaveBeenCalledOnce();
+
+    await act(async () => adoption.reject(new Error('项目 A 采纳失败')));
+    await waitFor(() => expect((projectBAdopt as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.queryByText('项目 A 采纳失败')).toBeNull();
+  });
 });
 
 function selectModule(label: '故事' | '剧本'): void {
@@ -299,8 +398,18 @@ function selectModule(label: '故事' | '剧本'): void {
 }
 
 function projectSpaceBridge(overrides: {
+  readonly adoptStoryAgentCandidate?: NonNullable<
+    ProjectSpaceBridge['narrative']['adoptStoryAgentCandidate']
+  >;
+  readonly getCreativeBriefAgentWorkspace?: NonNullable<
+    ProjectSpaceBridge['narrative']['getCreativeBriefAgentWorkspace']
+  >;
   readonly getOverview?: ProjectSpaceBridge['narrative']['getOverview'];
   readonly getPlotPlan?: ProjectSpaceBridge['narrative']['getPlotPlan'];
+  readonly getScreenplayAgentWorkspace?: ProjectSpaceBridge['narrative']['getScreenplayAgentWorkspace'];
+  readonly getStoryAgentWorkspace?: NonNullable<
+    ProjectSpaceBridge['narrative']['getStoryAgentWorkspace']
+  >;
   readonly getWorldState?: ProjectSpaceBridge['narrative']['getWorldState'];
 }): ProjectSpaceBridge {
   const unsupported = async (): Promise<never> => {
@@ -309,6 +418,12 @@ function projectSpaceBridge(overrides: {
   return {
     artifacts: { list: async () => [] },
     narrative: {
+      ...(overrides.adoptStoryAgentCandidate === undefined
+        ? {}
+        : { adoptStoryAgentCandidate: overrides.adoptStoryAgentCandidate }),
+      ...(overrides.getCreativeBriefAgentWorkspace === undefined
+        ? {}
+        : { getCreativeBriefAgentWorkspace: overrides.getCreativeBriefAgentWorkspace }),
       getOverview: overrides.getOverview ?? (async () => null),
       getPlotPlan:
         overrides.getPlotPlan ??
@@ -317,7 +432,10 @@ function projectSpaceBridge(overrides: {
           projectId: input.projectId,
           state: 'not_initialized',
         })),
-      getScreenplayAgentWorkspace: unsupported,
+      getScreenplayAgentWorkspace: overrides.getScreenplayAgentWorkspace ?? unsupported,
+      ...(overrides.getStoryAgentWorkspace === undefined
+        ? {}
+        : { getStoryAgentWorkspace: overrides.getStoryAgentWorkspace }),
       getStoryWorkflow: unsupported,
       getStructuredScript: unsupported,
       getWorldState: overrides.getWorldState ?? unsupported,
@@ -334,12 +452,13 @@ function focusRequest(
   moduleId: ProjectSpaceFocusRequest['moduleId'],
   tabId: ProjectSpaceFocusRequest['tabId'],
   target: ProjectSpaceFocusRequest['target'],
+  targetProject: ProjectSummary = project,
 ): ProjectSpaceFocusRequest {
   return {
     callId: 'call-focus',
     moduleId,
-    projectId: project.projectId,
-    requestId: `focus-${moduleId}-${tabId}`,
+    projectId: targetProject.projectId,
+    requestId: `focus-${targetProject.projectId}-${moduleId}-${tabId}`,
     runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
     sessionId: 'story-test',
     tabId,
@@ -377,6 +496,49 @@ const narrativeOverview: NarrativeOverview = {
   sourceCanons: [],
   sources: [],
   targetCanon: { canonScopeId: CANON_SCOPE_ID, kind: 'target', label: '目标正典' },
+};
+
+const emptyCreativeBriefWorkspace: CreativeBriefAgentWorkspace = {
+  activeRun: null,
+  candidateHistory: [],
+  decisions: [],
+  latestCandidate: null,
+  messages: [],
+  researchDossier: null,
+  reviewReadiness: { state: 'none' },
+};
+
+const emptyScreenplayWorkspace: ScreenplayAgentWorkspace = {
+  activeRun: null,
+  candidateHistory: [],
+  episodeContractId: null,
+  episodes: [],
+  generationBatch: null,
+  latestCandidate: null,
+  messages: [],
+  projectId: project.projectId,
+  reviewReadiness: { state: 'none' },
+};
+
+const storyCandidateWorkspace: StoryAgentWorkspace = {
+  activeRun: null,
+  candidateHistory: [],
+  decisions: [],
+  latestCandidate: {
+    candidateId: STORY_CANDIDATE_ID,
+    content: {
+      logline: '姐妹在雨夜车站错身，却都以为对方已经离世。',
+      openQuestions: ['最终由谁先认出对方？'],
+      rationale: '这段 rationale 不应该显示',
+      themeDirection: '错过与和解',
+      title: '雨夜站台',
+    },
+    createdAt: NOW,
+    runId: '9858a31a-78c7-4730-bc9e-e8aa341f0262',
+    status: 'pending',
+  },
+  messages: [],
+  reviewReadiness: { state: 'actionable' },
 };
 
 const worldState: WorldStateSnapshot = {
@@ -424,14 +586,22 @@ const worldState: WorldStateSnapshot = {
 
 function deferred<T>(): {
   readonly promise: Promise<T>;
+  readonly reject: (error: Error) => Promise<void>;
   readonly resolve: (value: T) => Promise<void>;
 } {
+  let rejecter: ((error: Error) => void) | undefined;
   let resolver: ((value: T) => void) | undefined;
-  const promise = new Promise<T>((resolve) => {
+  const promise = new Promise<T>((resolve, reject) => {
     resolver = resolve;
+    rejecter = reject;
   });
   return {
     promise,
+    reject: async (error) => {
+      if (rejecter === undefined) throw new Error('Deferred promise was not initialized.');
+      rejecter(error);
+      await promise.catch(() => undefined);
+    },
     resolve: async (value) => {
       if (resolver === undefined) throw new Error('Deferred promise was not initialized.');
       resolver(value);

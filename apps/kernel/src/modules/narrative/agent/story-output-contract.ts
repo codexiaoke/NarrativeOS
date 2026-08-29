@@ -6,7 +6,7 @@ import {
 } from '@narrativeos/contracts';
 
 const generatedStoryCoreCandidateSchema = storyCoreCandidateContentSchema.extend({
-  decisionProposals: creativeDecisionProposalSchema.array().max(6),
+  decisionProposals: creativeDecisionProposalSchema.array().max(2),
   storyCore: storyCoreDocumentSchema,
 });
 
@@ -29,13 +29,13 @@ export const STORY_CORE_OUTPUT_TOOL = {
           additionalProperties: false,
           properties: {
             allowCustom: { type: 'boolean' },
-            context: boundedString(800),
+            context: boundedString(300),
             options: {
               items: {
                 additionalProperties: false,
                 properties: {
-                  description: boundedString(500),
-                  impact: boundedString(800),
+                  description: boundedString(300),
+                  impact: boundedString(300),
                   label: boundedString(120),
                   optionId: {
                     ...boundedString(64),
@@ -45,12 +45,12 @@ export const STORY_CORE_OUTPUT_TOOL = {
                 required: ['optionId', 'label', 'description', 'impact'],
                 type: 'object',
               },
-              maxItems: 4,
+              maxItems: 3,
               minItems: 2,
               type: 'array',
             },
-            question: boundedString(500),
-            recommendationReason: boundedString(800),
+            question: boundedString(300),
+            recommendationReason: boundedString(300),
             recommendedOptionId: {
               ...boundedString(64),
               pattern: '^[a-z][a-z0-9_-]{0,63}$',
@@ -66,16 +66,16 @@ export const STORY_CORE_OUTPUT_TOOL = {
           ],
           type: 'object',
         },
-        maxItems: 6,
+        maxItems: 2,
         type: 'array',
       },
       logline: { maxLength: 500, minLength: 1, type: 'string' },
       openQuestions: {
-        items: boundedString(500),
-        maxItems: 8,
+        items: boundedString(300),
+        maxItems: 4,
         type: 'array',
       },
-      rationale: { maxLength: 2000, minLength: 1, type: 'string' },
+      rationale: { maxLength: 600, minLength: 1, type: 'string' },
       storyCore: {
         additionalProperties: false,
         properties: {

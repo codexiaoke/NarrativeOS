@@ -4,18 +4,27 @@ import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 
 import type { RuntimeEvent } from '@narrativeos/runtime-contracts';
+import type { AgentRuntimeExecuteRequest } from '@narrativeos/contracts/internal';
 
 import { DshRuntimeAdapter } from '../src/index.ts';
 
 const PROJECT_ID = '11111111-1111-4111-8111-111111111111';
 
-function toolBindingProvider(release = () => {}) {
+function toolBindingProvider(
+  release = () => {},
+  agentOutput: Readonly<Record<string, unknown>> | null = { title: 'off' },
+) {
+  const binding = () => ({
+    authorization: 'Bearer test_capability_token_12345678901234567890',
+    expiresAt: Date.now() + 60_000,
+    release,
+    url: 'http://127.0.0.1:43199/mcp',
+  });
   return {
-    issue: vi.fn(() => ({
-      authorization: 'Bearer test_capability_token_12345678901234567890',
-      expiresAt: Date.now() + 60_000,
-      release,
-      url: 'http://127.0.0.1:43199/mcp',
+    issue: vi.fn(binding),
+    issueAgent: vi.fn(() => ({
+      ...binding(),
+      readAgentOutput: () => agentOutput ?? undefined,
     })),
   };
 }
@@ -133,13 +142,353 @@ test('switches the session model and projects DSH reasoning, tool, subagent, and
       runtime.startSession('story-events', '22222222-2222-4222-8222-222222222222'),
     ).toThrow(/不能切换/u);
     expect(projectTools.issue).toHaveBeenCalledTimes(2);
-    expect(projectTools.issue).toHaveBeenCalledWith(PROJECT_ID);
+    expect(projectTools.issue).toHaveBeenCalledWith(
+      PROJECT_ID,
+      expect.objectContaining({ modelId: 'deepseek-v4-pro', reasoningEffort: 'max' }),
+    );
   } finally {
     await runtime.close();
     expect(releaseToolBinding).toHaveBeenCalledTimes(2);
     await rm(root, { force: true, recursive: true });
   }
 });
+
+test('executes a Kernel structured Agent run through an isolated output-tool-only session', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-agent-runtime-'));
+  const resources = join(root, 'resources');
+  await mkdir(resources, { recursive: true });
+  await writeFile(join(resources, 'agent-runtime.yml'), fakeRuntimeSource);
+  const projectTools = toolBindingProvider();
+  const credentialResolver = { resolve: vi.fn(async () => 'sk-agent-test-only') };
+  const runtime = new DshRuntimeAdapter({
+    credentialRef: 'default.deepseek',
+    credentialResolver,
+    dataRoot: join(root, 'sessions'),
+    deepSeekBaseUrl: 'https://api.deepseek.com',
+    environment: {
+      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: process.execPath,
+      PATH: process.env.PATH,
+    },
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: projectTools,
+    workspaceRoot: root,
+  });
+  try {
+    const response = await runtime.handleAgentRuntimeRequest({
+      operation: 'agent-runtime.execute',
+      payload: {
+        model: {
+          authentication: { credentialRef: 'project.deepseek', kind: 'credential_ref' },
+          baseUrl: 'https://agent.example.test',
+          id: 'deepseek-v4-pro',
+          providerId: 'deepseek',
+        },
+        outputTool: {
+          description: '提交候选',
+          label: '候选',
+          name: 'submit_candidate',
+          parameters: {
+            additionalProperties: false,
+            properties: { title: { type: 'string' } },
+            required: ['title'],
+            type: 'object',
+          },
+        },
+        runId: '33333333-3333-4333-8333-333333333333',
+        systemPrompt: '只调用输出工具。',
+        userPrompt: '生成候选。',
+      },
+      requestId: '44444444-4444-4444-8444-444444444444',
+    });
+
+    expect(response).toMatchObject({
+      ok: true,
+      result: { output: { title: 'off' }, stopReason: 'completed' },
+    });
+    expect(credentialResolver.resolve).toHaveBeenCalledWith('project.deepseek');
+    expect(projectTools.issueAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'submit_candidate' }),
+    );
+    expect(projectTools.issue).not.toHaveBeenCalled();
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+test('accepts a matching structured output result that arrives just after idle', async () => {
+  const fixture = await createStructuredAgentFixture(
+    reorderedOutputRuntimeSource,
+    { agentOutputGraceMilliseconds: 80 },
+    { title: '迟到但有效' },
+  );
+  try {
+    const response = await fixture.runtime.handleAgentRuntimeRequest(
+      structuredAgentRequest(
+        '50000000-0000-4000-8000-000000000001',
+        '50000000-0000-4000-8000-000000000002',
+      ),
+    );
+
+    expect(response).toMatchObject({
+      ok: true,
+      result: { output: { title: '迟到但有效' }, stopReason: 'completed' },
+    });
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('rejects a successful DSH result when the MCP capability captured no output', async () => {
+  const fixture = await createStructuredAgentFixture(reorderedOutputRuntimeSource, {}, null);
+  try {
+    const response = await fixture.runtime.handleAgentRuntimeRequest(
+      structuredAgentRequest(
+        '50000000-0000-4000-8000-000000000014',
+        '50000000-0000-4000-8000-000000000015',
+      ),
+    );
+
+    expect(response).toMatchObject({ error: { code: 'AGENT_OUTPUT_REJECTED' }, ok: false });
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('uses the MCP-validated Agent output when the DSH event contains malformed JSON', async () => {
+  const fixture = await createStructuredAgentFixture(
+    malformedEventArgumentsRuntimeSource,
+    {},
+    { title: '来自 MCP 的规范输出' },
+  );
+  try {
+    const response = await fixture.runtime.handleAgentRuntimeRequest(
+      structuredAgentRequest(
+        '50000000-0000-4000-8000-000000000012',
+        '50000000-0000-4000-8000-000000000013',
+      ),
+    );
+
+    expect(response).toMatchObject({
+      ok: true,
+      result: { output: { title: '来自 MCP 的规范输出' }, stopReason: 'completed' },
+    });
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('rejects a matching call when the DSH result omits its tool-result block', async () => {
+  const fixture = await createStructuredAgentFixture(missingOutputBlockRuntimeSource, {
+    agentOutputGraceMilliseconds: 10,
+  });
+  try {
+    const response = await fixture.runtime.handleAgentRuntimeRequest(
+      structuredAgentRequest(
+        '50000000-0000-4000-8000-000000000003',
+        '50000000-0000-4000-8000-000000000004',
+      ),
+    );
+
+    expect(response).toMatchObject({ error: { code: 'AGENT_OUTPUT_MISSING' }, ok: false });
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('rejects a structured output tool failure without accepting its arguments', async () => {
+  const fixture = await createStructuredAgentFixture(rejectedOutputRuntimeSource);
+  try {
+    const response = await fixture.runtime.handleAgentRuntimeRequest(
+      structuredAgentRequest(
+        '50000000-0000-4000-8000-000000000010',
+        '50000000-0000-4000-8000-000000000011',
+      ),
+    );
+
+    expect(response).toMatchObject({ error: { code: 'AGENT_OUTPUT_REJECTED' }, ok: false });
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('returns a stable timeout and ignores output delivered after cancellation', async () => {
+  const timeoutFixture = await createStructuredAgentFixture(hangingOutputRuntimeSource, {
+    agentRunTimeoutMilliseconds: 20,
+  });
+  try {
+    const timedOut = await timeoutFixture.runtime.handleAgentRuntimeRequest(
+      structuredAgentRequest(
+        '50000000-0000-4000-8000-000000000005',
+        '50000000-0000-4000-8000-000000000006',
+      ),
+    );
+    expect(timedOut).toMatchObject({ error: { code: 'AGENT_RUNTIME_TIMEOUT' }, ok: false });
+  } finally {
+    await timeoutFixture.close();
+  }
+
+  const cancelFixture = await createStructuredAgentFixture(cancelWithLateOutputRuntimeSource);
+  try {
+    const execute = cancelFixture.runtime.handleAgentRuntimeRequest(
+      structuredAgentRequest(
+        '50000000-0000-4000-8000-000000000007',
+        '50000000-0000-4000-8000-000000000008',
+      ),
+    );
+    await vi.waitFor(() => expect(cancelFixture.projectTools.issueAgent).toHaveBeenCalledOnce());
+    const cancelled = await cancelFixture.runtime.handleAgentRuntimeRequest({
+      operation: 'agent-runtime.cancel',
+      payload: { runId: '50000000-0000-4000-8000-000000000007' },
+      requestId: '50000000-0000-4000-8000-000000000009',
+    });
+
+    expect(cancelled).toMatchObject({ ok: true, result: { cancelled: true } });
+    await expect(execute).resolves.toMatchObject({
+      ok: true,
+      result: { output: {}, stopReason: 'aborted' },
+    });
+  } finally {
+    await cancelFixture.close();
+  }
+});
+
+function structuredAgentRequest(runId: string, requestId: string): AgentRuntimeExecuteRequest {
+  return {
+    operation: 'agent-runtime.execute',
+    payload: {
+      model: {
+        authentication: { credentialRef: 'project.deepseek', kind: 'credential_ref' },
+        baseUrl: 'https://agent.example.test',
+        id: 'deepseek-v4-pro',
+        providerId: 'deepseek',
+      },
+      outputTool: {
+        description: '提交候选',
+        label: '候选',
+        name: 'submit_candidate',
+        parameters: {
+          additionalProperties: false,
+          properties: { title: { type: 'string' } },
+          required: ['title'],
+          type: 'object',
+        },
+      },
+      runId,
+      systemPrompt: '只调用输出工具。',
+      userPrompt: '生成候选。',
+    },
+    requestId,
+  };
+}
+
+async function createStructuredAgentFixture(
+  source: string,
+  timing: {
+    readonly agentOutputGraceMilliseconds?: number;
+    readonly agentRunTimeoutMilliseconds?: number;
+  } = {},
+  agentOutput: Readonly<Record<string, unknown>> | null = { title: 'fixture output' },
+) {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-agent-state-'));
+  const resources = join(root, 'resources');
+  await mkdir(resources, { recursive: true });
+  await writeFile(join(resources, 'agent-runtime.yml'), source);
+  const projectTools = toolBindingProvider(() => {}, agentOutput);
+  const runtime = new DshRuntimeAdapter({
+    ...timing,
+    credentialRef: 'default.deepseek',
+    credentialResolver: { resolve: async () => 'sk-agent-test-only' },
+    dataRoot: join(root, 'sessions'),
+    deepSeekBaseUrl: 'https://api.deepseek.com',
+    environment: {
+      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: process.execPath,
+      PATH: process.env.PATH,
+    },
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: projectTools,
+    workspaceRoot: root,
+  });
+  return {
+    close: async () => {
+      await runtime.close();
+      await rm(root, { force: true, recursive: true });
+    },
+    projectTools,
+    runtime,
+  };
+}
+
+const reorderedOutputRuntimeSource = structuredRuntimeSource(`
+  notify('session.status', { sessionId, status: 'running' });
+  notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-1', name: 'mcp__narrativeos__submit_candidate', arguments: '{"title":"迟到但有效"}' } } });
+  notify('session.status', { sessionId, status: 'idle' });
+  setTimeout(() => notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-1' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'accepted' }] }] } } } }), 10);
+`);
+
+const malformedEventArgumentsRuntimeSource = structuredRuntimeSource(`
+  notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-1', name: 'submit_candidate', arguments: '{"title":"包含"未转义引号""}' } } });
+  notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-1' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'accepted' }] }] } } } });
+`);
+
+const missingOutputBlockRuntimeSource = structuredRuntimeSource(`
+  notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-1', name: 'submit_candidate', arguments: '{"title":"无确认块"}' } } });
+  notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-1' }, content: [{ type: 'text', text: 'not a tool result' }] } } } });
+  notify('session.status', { sessionId, status: 'idle' });
+`);
+
+const rejectedOutputRuntimeSource = structuredRuntimeSource(`
+  notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-1', name: 'submit_candidate', arguments: '{"title":"不应采用"}' } } });
+  notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-1' }, content: [{ type: 'tool-result', isError: true, content: [{ type: 'text', text: 'rejected' }] }] } } } });
+`);
+
+const hangingOutputRuntimeSource = structuredRuntimeSource(`
+  notify('session.status', { sessionId, status: 'running' });
+`);
+
+const cancelWithLateOutputRuntimeSource = structuredRuntimeSource(
+  `
+  notify('session.status', { sessionId, status: 'running' });
+  notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-1', name: 'submit_candidate', arguments: '{"title":"取消后输出"}' } } });
+`,
+  `
+  notify('session.event', { sessionId: activeSessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-1' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'late' }] }] } } } });
+`,
+);
+
+function structuredRuntimeSource(promptEvents: string, cancelEvents = ''): string {
+  return String.raw`
+const readline = require('node:readline');
+let activeSessionId = '';
+const send = (value) => process.stdout.write(JSON.stringify(value) + '\n');
+const notify = (method, params) => send({ jsonrpc: '2.0', method, params });
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
+  const frame = JSON.parse(line);
+  if (frame.method === 'initialize') {
+    send({ id: frame.id, jsonrpc: '2.0', result: { serverInfo: { name: 'deepseek-harness-sdk-runtime' } } });
+    return;
+  }
+  if (frame.method === 'session/prompt') {
+    const sessionId = frame.params.sessionId;
+    activeSessionId = sessionId;
+    send({ id: frame.id, jsonrpc: '2.0', result: { messageId: 'message-1' } });
+    ${promptEvents}
+    return;
+  }
+  if (frame.method === 'session/cancel') {
+    ${cancelEvents}
+    send({ id: frame.id, jsonrpc: '2.0', result: null });
+    return;
+  }
+  if (frame.method === 'shutdown') {
+    send({ id: frame.id, jsonrpc: '2.0', result: null });
+    process.exit(0);
+  }
+});
+`;
+}
 
 const fakeRuntimeSource = String.raw`
 const readline = require('node:readline');
@@ -156,6 +505,13 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (frame.method === 'session/prompt') {
     const sessionId = frame.params.sessionId;
     send({ id: frame.id, jsonrpc: '2.0', result: { messageId: 'message-1' } });
+    if (process.env.DSH_SESSION_ROOT.endsWith('agent-runs')) {
+      notify('session.status', { sessionId, status: 'running' });
+      notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-1', name: 'mcp__narrativeos__submit_candidate', arguments: JSON.stringify({ title: process.env.DSH_REASONING_EFFORT }) } } });
+      notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-1' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'accepted' }] }] } } } });
+      notify('session.status', { sessionId, status: 'idle' });
+      return;
+    }
     notify('session.status', { sessionId, status: 'running' });
     notify('session.event', { sessionId, event: { type: 'assistant/chunk', data: { chunk: { type: 'reasoning-delta', text: '内部推演' } } } });
     notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'call-1', name: 'subagent', arguments: '{"description":"分析冲突"}' } } });

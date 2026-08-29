@@ -8,6 +8,7 @@ import {
   NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
   NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
   NARRATIVE_GET_WORLD_STATE_OPERATION,
+  NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION,
   PROJECT_OPEN_OPERATION,
   PROTOCOL_VERSION,
   STORY_DEVELOPMENT_WORKFLOW_DEFINITION_RELEASE_ID,
@@ -32,6 +33,7 @@ const STORY_BASELINE_ID = '5e513641-4cca-4e5b-baba-865908046714';
 const STORY_DESIGN_VERSION_ID = '8dcc55f0-b6e3-47cf-9a44-c8417b92d59d';
 const MAIN_BRANCH_ID = '2bfd24c9-7ef8-4865-9a25-41959c614077';
 const MAIN_REALITY_FRAME_ID = '087312ae-50cb-4a91-b9a4-cfa6f60e15a4';
+const CREATIVE_BRIEF_RUN_ID = '2cc37f60-971b-4e8c-883d-5923068d633a';
 const NOW = '2026-08-29T06:00:00.000Z';
 
 const logger: Logger = {
@@ -50,6 +52,45 @@ afterEach(async () => {
 });
 
 describe('NarrativeToolGateway', () => {
+  it('exposes exactly one schema-bound output tool for an isolated Agent capability', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issueAgent({
+      description: '提交创作候选。',
+      label: '创作候选',
+      name: 'submit_candidate',
+      parameters: {
+        additionalProperties: false,
+        properties: { title: { type: 'string' } },
+        required: ['title'],
+        type: 'object',
+      },
+    });
+    const client = await connect(binding);
+
+    const catalog = await client.listTools();
+    expect(catalog.tools).toHaveLength(1);
+    expect(catalog.tools[0]).toMatchObject({
+      inputSchema: expect.objectContaining({ required: ['title'], type: 'object' }),
+      name: 'submit_candidate',
+      title: '创作候选',
+    });
+    const accepted = await client.callTool({
+      arguments: { title: '雨夜站台' },
+      name: 'submit_candidate',
+    });
+    expect(accepted.isError).not.toBe(true);
+    expect(accepted.structuredContent).toEqual({ title: '雨夜站台' });
+    expect(binding.readAgentOutput?.()).toEqual({ title: '雨夜站台' });
+    const duplicate = await client.callTool({
+      arguments: { title: '不应覆盖首次提交' },
+      name: 'submit_candidate',
+    });
+    expect(duplicate.isError).toBe(true);
+    expect(binding.readAgentOutput?.()).toEqual({ title: '雨夜站台' });
+    const denied = await client.callTool({ arguments: {}, name: 'project.get_overview' });
+    expect(denied.isError).toBe(true);
+  });
+
   it('serves the bound project characters through the official MCP transport', async () => {
     const request = kernelRequest();
     const gateway = await startGateway(request);
@@ -68,6 +109,7 @@ describe('NarrativeToolGateway', () => {
         'script.get_episode',
         'script.get_scene',
         'workflow.get_status',
+        'workflow.start_current_stage',
       ].toSorted(),
     );
     expect(JSON.stringify(catalog.tools.map((tool) => tool.inputSchema))).not.toContain(
@@ -174,6 +216,41 @@ describe('NarrativeToolGateway', () => {
     });
     expect(workflowResult.structuredContent).toMatchObject({
       workflow: { activeStageLabel: '创作设定', status: 'active' },
+    });
+  });
+
+  it('initializes an empty story and starts the current stage with the selected DSH model', async () => {
+    const request = kernelRequest('cloud-allowed', null);
+    const gateway = await startGateway(request);
+    const client = await connect(
+      gateway.issue(PROJECT_ID, {
+        modelId: 'deepseek-v4-pro',
+        provider: 'deepseek-official',
+        reasoningEffort: 'max',
+      }),
+    );
+
+    const result = await client.callTool({
+      arguments: { instruction: '把这个雨夜车站片段发展成一部悬疑短剧。' },
+      name: 'workflow.start_current_stage',
+    });
+
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      reviewState: 'pending_user_confirmation',
+      runId: CREATIVE_BRIEF_RUN_ID,
+      stageId: 'creative_brief',
+      status: 'started',
+    });
+    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION,
+    ]);
+    const startRequest = request.mock.calls
+      .map(([input]) => input)
+      .find((input) => input.operation === NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION);
+    expect(startRequest?.payload).toMatchObject({
+      instruction: '把这个雨夜车站片段发展成一部悬疑短剧。',
+      provider: { modelId: 'deepseek-v4-pro', providerId: 'deepseek' },
     });
   });
 
@@ -373,6 +450,22 @@ function kernelRequest(
         protocolVersion: PROTOCOL_VERSION,
         requestId: request.requestId,
         result: storyWorkflow,
+      };
+    }
+    if (request.operation === NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: {
+          contractVersion: 1,
+          message: '受限创作子 Agent 已启动。',
+          reviewState: 'pending_user_confirmation',
+          runId: CREATIVE_BRIEF_RUN_ID,
+          stageId: 'creative_brief',
+          status: 'started',
+        },
       };
     }
     if (request.operation === ARTIFACT_LIST_OPERATION) {

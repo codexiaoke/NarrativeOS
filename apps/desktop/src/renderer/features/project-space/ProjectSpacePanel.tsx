@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 
 import type {
   ArtifactRecord,
+  CreativeBriefAgentWorkspace,
   PlotPlanSnapshot,
   ProjectSummary,
   ScreenplayAgentWorkspace,
+  StoryAgentWorkspace,
   StoryDevelopmentWorkflow,
   StructuredScriptCollection,
   WorldStateSnapshot,
@@ -33,6 +35,16 @@ export interface ProjectSpacePanelProps {
 }
 
 type InteractionMode = 'follow' | 'manual' | 'pinned';
+type CandidateKind = 'creative-brief' | 'story-core';
+type CandidateAction = 'adopt' | 'reject';
+type CandidateReview = {
+  readonly candidateId: string;
+  readonly projectId: string;
+};
+type CandidateReviewError = {
+  readonly message: string;
+  readonly projectId: string;
+};
 
 type ViewState =
   | { readonly status: 'loading'; readonly viewKey: string }
@@ -54,12 +66,16 @@ export function ProjectSpacePanel({
   const [activeFocus, setActiveFocus] = useState<ProjectSpaceFocusRequest | null>(null);
   const [pendingFocus, setPendingFocus] = useState<ProjectSpaceFocusRequest | null>(null);
   const [reloadRevision, setReloadRevision] = useState(0);
+  const [candidateReview, setCandidateReview] = useState<CandidateReview | null>(null);
+  const [reviewError, setReviewError] = useState<CandidateReviewError | null>(null);
   const [viewState, setViewState] = useState<ViewState>({
     status: 'loading',
     viewKey: '',
   });
   const loadSequence = useRef(0);
   const cache = useRef(new Map<string, ProjectSpaceViewData>());
+  const reviewingCandidateRef = useRef<string | null>(null);
+  const activeProjectId = useRef(project.projectId);
   const lastFollowRevision = useRef(contentRevision);
   const lastSeenFocusRequestByProject = useRef(new Map<string, string>());
   const previousProjectId = useRef(project.projectId);
@@ -83,9 +99,11 @@ export function ProjectSpacePanel({
   );
 
   useEffect(() => {
+    activeProjectId.current = project.projectId;
     if (previousProjectId.current === project.projectId) return;
     previousProjectId.current = project.projectId;
     cache.current.clear();
+    setReviewError(null);
     setModuleId('story');
     setTabId('overview');
     setInteractionMode('follow');
@@ -148,6 +166,23 @@ export function ProjectSpacePanel({
     };
   }, [bridge, contentRevision, interactionMode, moduleId, project, reloadRevision, tabId, viewKey]);
 
+  useEffect(() => {
+    if (
+      moduleId !== 'production' ||
+      tabId !== 'pending' ||
+      viewState.status !== 'ready' ||
+      viewState.data.kind !== 'pending' ||
+      !hasActiveCandidateRun(viewState.data)
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      cache.current.delete(viewKey);
+      setReloadRevision((current) => current + 1);
+    }, 1_500);
+    return () => window.clearInterval(timer);
+  }, [moduleId, tabId, viewKey, viewState]);
+
   const selectModule = (nextModuleId: ProjectSpaceModuleId): void => {
     setModuleId(nextModuleId);
     setTabId(getDefaultProjectSpaceTab(nextModuleId));
@@ -176,6 +211,58 @@ export function ProjectSpacePanel({
     }
     cache.current.delete(viewKey);
     setReloadRevision((current) => current + 1);
+  };
+
+  const reviewCandidate = async (
+    kind: CandidateKind,
+    action: CandidateAction,
+    candidateId: string,
+  ): Promise<void> => {
+    if (reviewingCandidateRef.current !== null) return;
+    const actionProjectId = project.projectId;
+    const reviewKey = `${actionProjectId}:${candidateId}`;
+    reviewingCandidateRef.current = reviewKey;
+    setCandidateReview({ candidateId, projectId: actionProjectId });
+    setReviewError(null);
+    try {
+      const input = {
+        candidateId,
+        idempotencyKey: crypto.randomUUID(),
+        projectId: actionProjectId,
+      };
+      if (kind === 'creative-brief') {
+        if (action === 'adopt') {
+          const adopt = bridge.narrative.adoptCreativeBriefAgentCandidate;
+          if (adopt === undefined) throw new Error('当前桌面版本不支持采纳创作设定。');
+          await adopt(input);
+        } else {
+          const reject = bridge.narrative.rejectCreativeBriefAgentCandidate;
+          if (reject === undefined) throw new Error('当前桌面版本不支持放弃创作设定。');
+          await reject(input);
+        }
+      } else if (action === 'adopt') {
+        const adopt = bridge.narrative.adoptStoryAgentCandidate;
+        if (adopt === undefined) throw new Error('当前桌面版本不支持采纳故事核心。');
+        await adopt(input);
+      } else {
+        const reject = bridge.narrative.rejectStoryAgentCandidate;
+        if (reject === undefined) throw new Error('当前桌面版本不支持放弃故事核心。');
+        await reject(input);
+      }
+      for (const key of cache.current.keys()) {
+        if (key.startsWith(`${actionProjectId}:`)) cache.current.delete(key);
+      }
+      if (activeProjectId.current === actionProjectId) {
+        setReloadRevision((current) => current + 1);
+      }
+    } catch (error) {
+      setReviewError({ message: errorMessage(error), projectId: actionProjectId });
+    } finally {
+      if (reviewingCandidateRef.current === reviewKey) {
+        reviewingCandidateRef.current = null;
+        setCandidateReview(null);
+      }
+    }
   };
 
   return (
@@ -309,6 +396,12 @@ export function ProjectSpacePanel({
           </div>
         )}
 
+        {reviewError?.projectId === project.projectId && (
+          <div className={css.inlineError} role="alert">
+            {reviewError.message}
+          </div>
+        )}
+
         {viewState.viewKey !== viewKey || viewState.status === 'loading' ? (
           <LoadingState />
         ) : viewState.status === 'error' ? (
@@ -317,6 +410,11 @@ export function ProjectSpacePanel({
           <ProjectSpaceContent
             data={viewState.data}
             focusTargetKey={activeFocus?.target?.key}
+            onReviewCandidate={reviewCandidate}
+            reviewInProgress={candidateReview !== null}
+            reviewingCandidateId={
+              candidateReview?.projectId === project.projectId ? candidateReview.candidateId : null
+            }
             tabId={tabId}
           />
         )}
@@ -328,10 +426,20 @@ export function ProjectSpacePanel({
 function ProjectSpaceContent({
   data,
   focusTargetKey,
+  onReviewCandidate,
+  reviewInProgress,
+  reviewingCandidateId,
   tabId,
 }: {
   readonly data: ProjectSpaceViewData;
   readonly focusTargetKey?: string | undefined;
+  readonly onReviewCandidate: (
+    kind: CandidateKind,
+    action: CandidateAction,
+    candidateId: string,
+  ) => Promise<void>;
+  readonly reviewInProgress: boolean;
+  readonly reviewingCandidateId: string | null;
   readonly tabId: ProjectSpaceTabId;
 }) {
   if (data.kind === 'overview') {
@@ -430,6 +538,19 @@ function ProjectSpaceContent({
 
   if (data.kind === 'generation') {
     return <GenerationContent tabId={tabId} workspace={data.workspace} />;
+  }
+
+  if (data.kind === 'pending') {
+    return (
+      <PendingCandidatesContent
+        creativeBrief={data.creativeBrief}
+        onReviewCandidate={onReviewCandidate}
+        reviewInProgress={reviewInProgress}
+        reviewingCandidateId={reviewingCandidateId}
+        screenplay={data.screenplay}
+        storyCore={data.storyCore}
+      />
+    );
   }
 
   if (data.kind === 'artifacts') return <ArtifactContent items={data.items} tabId={tabId} />;
@@ -635,6 +756,223 @@ function ScriptVersions({ collection }: { readonly collection: StructuredScriptC
         ))}
     </div>
   );
+}
+
+function PendingCandidatesContent({
+  creativeBrief,
+  onReviewCandidate,
+  reviewInProgress,
+  reviewingCandidateId,
+  screenplay,
+  storyCore,
+}: {
+  readonly creativeBrief: CreativeBriefAgentWorkspace;
+  readonly onReviewCandidate: (
+    kind: CandidateKind,
+    action: CandidateAction,
+    candidateId: string,
+  ) => Promise<void>;
+  readonly reviewInProgress: boolean;
+  readonly reviewingCandidateId: string | null;
+  readonly screenplay: ScreenplayAgentWorkspace;
+  readonly storyCore: StoryAgentWorkspace;
+}) {
+  const briefCandidate = creativeBrief.latestCandidate;
+  const coreCandidate = storyCore.latestCandidate;
+  const hasScreenplayWork = screenplay.generationBatch !== null;
+  if (
+    briefCandidate === null &&
+    coreCandidate === null &&
+    creativeBrief.activeRun === null &&
+    storyCore.activeRun === null &&
+    !hasScreenplayWork
+  ) {
+    return <EmptyState description="在中间对话中让 AI 开始创作，生成的候选会集中出现在这里。" />;
+  }
+
+  return (
+    <div className={css.stack}>
+      <div className={css.reviewNotice}>
+        <strong>AI 候选不会自动覆盖正式故事</strong>
+        <span>先查看内容，再明确采纳或放弃。采纳后才会写入项目事实。</span>
+      </div>
+      <CandidateRunState label="创作设定" workspace={creativeBrief} />
+      {briefCandidate !== null && (
+        <CandidateReviewCard
+          candidateId={briefCandidate.candidateId}
+          details={[
+            briefCandidate.content.creativeSetting?.storyOverview ?? briefCandidate.content.summary,
+            briefCandidate.content.creativeSetting?.thematicDesign.centralTheme ?? '',
+          ]}
+          eyebrow="创作设定候选"
+          kind="creative-brief"
+          onReviewCandidate={onReviewCandidate}
+          openQuestions={briefCandidate.content.openQuestions}
+          readiness={creativeBrief.reviewReadiness.state}
+          reviewDisabled={reviewInProgress}
+          reviewing={reviewingCandidateId === briefCandidate.candidateId}
+          status={briefCandidate.status}
+          summary={briefCandidate.content.summary}
+          title={briefCandidate.content.creativeSetting?.workingTitle ?? '待确认的创作方向'}
+        />
+      )}
+      <CandidateRunState label="故事核心" workspace={storyCore} />
+      {coreCandidate !== null && (
+        <CandidateReviewCard
+          candidateId={coreCandidate.candidateId}
+          details={[
+            coreCandidate.content.storyCore?.premise ?? '',
+            coreCandidate.content.storyCore?.dramaticQuestion ??
+              coreCandidate.content.themeDirection,
+          ]}
+          eyebrow="故事核心候选"
+          kind="story-core"
+          onReviewCandidate={onReviewCandidate}
+          openQuestions={coreCandidate.content.openQuestions}
+          readiness={storyCore.reviewReadiness.state}
+          reviewDisabled={reviewInProgress}
+          reviewing={reviewingCandidateId === coreCandidate.candidateId}
+          status={coreCandidate.status}
+          summary={coreCandidate.content.logline}
+          title={coreCandidate.content.title}
+        />
+      )}
+      {hasScreenplayWork && (
+        <div className={css.pendingSection}>
+          <span>剧本生成</span>
+          <GenerationContent tabId="pending" workspace={screenplay} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CandidateRunState({
+  label,
+  workspace,
+}: {
+  readonly label: string;
+  readonly workspace: CreativeBriefAgentWorkspace | StoryAgentWorkspace;
+}) {
+  const run = workspace.activeRun;
+  if (run === null || run.status === 'reviewable') return null;
+  if (run.status === 'prepared' || run.status === 'running') {
+    return (
+      <div className={css.runState} role="status">
+        <span aria-hidden="true" />
+        <div>
+          <strong>{label}子 Agent 正在创作</strong>
+          <small>完成后候选会自动出现在这里。</small>
+        </div>
+      </div>
+    );
+  }
+  if (run.status === 'failed' || run.status === 'interrupted') {
+    return (
+      <div className={css.runState} data-status="failed" role="alert">
+        <div>
+          <strong>{label}生成失败</strong>
+          <small>{run.errorCode ?? '请回到对话中重试。'}</small>
+        </div>
+      </div>
+    );
+  }
+  return null;
+}
+
+function CandidateReviewCard({
+  candidateId,
+  details,
+  eyebrow,
+  kind,
+  onReviewCandidate,
+  openQuestions,
+  readiness,
+  reviewDisabled,
+  reviewing,
+  status,
+  summary,
+  title,
+}: {
+  readonly candidateId: string;
+  readonly details: readonly string[];
+  readonly eyebrow: string;
+  readonly kind: CandidateKind;
+  readonly onReviewCandidate: (
+    kind: CandidateKind,
+    action: CandidateAction,
+    candidateId: string,
+  ) => Promise<void>;
+  readonly openQuestions: readonly string[];
+  readonly readiness: CreativeBriefAgentWorkspace['reviewReadiness']['state'];
+  readonly reviewDisabled: boolean;
+  readonly reviewing: boolean;
+  readonly status: 'adopted' | 'pending' | 'rejected';
+  readonly summary: string;
+  readonly title: string;
+}) {
+  const actionable = status === 'pending' && readiness === 'actionable';
+  return (
+    <article className={css.candidateCard} data-status={status}>
+      <div className={css.candidateHeader}>
+        <div>
+          <span>{eyebrow}</span>
+          <h3>{title}</h3>
+        </div>
+        <span className={css.candidateStatus}>{candidateReviewLabel(status, readiness)}</span>
+      </div>
+      <p className={css.candidateSummary}>{summary}</p>
+      {details.filter(Boolean).map((detail) => (
+        <p className={css.candidateDetail} key={detail}>
+          {detail}
+        </p>
+      ))}
+      {openQuestions.length > 0 && (
+        <div className={css.openQuestions}>
+          <strong>还需要你决定</strong>
+          {openQuestions.slice(0, 4).map((question) => (
+            <span key={question}>{question}</span>
+          ))}
+        </div>
+      )}
+      {actionable && (
+        <div className={css.candidateActions}>
+          <button
+            disabled={reviewDisabled}
+            onClick={() => void onReviewCandidate(kind, 'reject', candidateId)}
+            type="button"
+          >
+            放弃
+          </button>
+          <button
+            data-primary
+            disabled={reviewDisabled}
+            onClick={() => void onReviewCandidate(kind, 'adopt', candidateId)}
+            type="button"
+          >
+            {reviewing ? '处理中…' : '采纳并写入'}
+          </button>
+        </div>
+      )}
+    </article>
+  );
+}
+
+function hasActiveCandidateRun(data: Extract<ProjectSpaceViewData, { readonly kind: 'pending' }>) {
+  return [data.creativeBrief.activeRun, data.storyCore.activeRun].some(
+    (run) => run?.status === 'prepared' || run?.status === 'running',
+  );
+}
+
+function candidateReviewLabel(
+  status: 'adopted' | 'pending' | 'rejected',
+  readiness: CreativeBriefAgentWorkspace['reviewReadiness']['state'],
+): string {
+  if (status === 'adopted') return '已采纳';
+  if (status === 'rejected') return '已放弃';
+  if (readiness === 'actionable') return '等待确认';
+  if (readiness === 'stale') return '内容已过期';
+  return '不可操作';
 }
 
 function GenerationContent({

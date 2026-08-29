@@ -55,6 +55,7 @@ import {
   NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
   NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION,
   NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION,
+  NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION,
   NARRATIVE_START_STORY_STAGE_AGENT_RUN_OPERATION,
   NARRATIVE_GET_STORY_STAGE_AGENT_WORKSPACE_OPERATION,
   NARRATIVE_CANCEL_STORY_STAGE_AGENT_RUN_OPERATION,
@@ -169,6 +170,7 @@ import {
   narrativeGetStoryWorkflowRequestSchema,
   narrativeActivateStoryWorkflowStageRequestSchema,
   narrativeCompleteStoryWorkflowStageRequestSchema,
+  narrativeStartCurrentStoryStageAgentRunRequestSchema,
   narrativeStartStoryStageAgentRunRequestSchema,
   narrativeGetStoryStageAgentWorkspaceRequestSchema,
   narrativeCancelStoryStageAgentRunRequestSchema,
@@ -265,6 +267,7 @@ import {
   createStoryStageAgentService,
   createStoryPlotStageAgentService,
   createStoryWorkflowService,
+  createCurrentStoryStageAgentService,
   createStoryFinalizationService,
   createScreenplayAgentService,
   createCreativeBriefAgentService,
@@ -373,6 +376,13 @@ export async function createKernelService(options: {
     projectScopes: workspaceProjects,
     runtime: options.agentRuntime ?? unavailableAgentRuntime,
     worldState: narrativeGraph,
+    workflows: storyWorkflows,
+  });
+  const currentStoryStageAgents = createCurrentStoryStageAgentService({
+    creativeBriefAgents,
+    narrative,
+    projectPolicy: workspaceProjects,
+    storyAgents,
     workflows: storyWorkflows,
   });
   const storyStageAgents = createStoryStageAgentService({
@@ -714,6 +724,11 @@ export async function createKernelService(options: {
   commandBus.register(NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION, async (payload) => {
     return storyWorkflows.complete(
       narrativeCompleteStoryWorkflowStageRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION, async (payload) => {
+    return currentStoryStageAgents.start(
+      narrativeStartCurrentStoryStageAgentRunRequestSchema.shape.payload.parse(payload),
     );
   });
   commandBus.register(NARRATIVE_START_STORY_STAGE_AGENT_RUN_OPERATION, async (payload) => {
@@ -1154,6 +1169,7 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION ||
     operation === NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION ||
     operation === NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION ||
+    operation === NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION ||
     operation === NARRATIVE_START_STORY_STAGE_AGENT_RUN_OPERATION ||
     operation === NARRATIVE_CANCEL_STORY_STAGE_AGENT_RUN_OPERATION ||
     operation === NARRATIVE_ADOPT_STORY_STAGE_AGENT_CANDIDATE_OPERATION ||

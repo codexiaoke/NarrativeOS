@@ -17,6 +17,13 @@ describe('projectSpaceFocusFromTool', () => {
     ['script.get_episode', { episodeNumber: 2 }, 'script', 'episodes', '第 2 集'],
     ['script.get_scene', { sceneId: ENTITY_ID }, 'script', 'scenes', '场景'],
     ['workflow.get_status', undefined, 'production', 'progress', '创作进度'],
+    [
+      'workflow.start_current_stage',
+      { instruction: '继续完善故事' },
+      'production',
+      'pending',
+      '待确认的 AI 候选',
+    ],
   ] as const)('maps %s to %s/%s', (toolName, input, moduleId, tabId, label) => {
     const event = toolEvent(toolName, input);
     expect(projectSpaceFocusFromTool(PROJECT_ID, event)).toMatchObject({

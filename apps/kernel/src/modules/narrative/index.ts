@@ -21,6 +21,7 @@ import { StoryAgentService } from './agent/story-agent-service';
 import { StoryStageAgentService } from './stage-agent/story-stage-agent-service';
 import { StoryPlotStageAgentService } from './plot-stage-agent/story-plot-stage-agent-service';
 import { StoryWorkflowService } from './workflow/story-workflow-service';
+import { CurrentStoryStageAgentService } from './workflow/current-story-stage-agent-service';
 import { StoryFinalizationService } from './finalization/story-finalization-service';
 import { ScreenplayAgentService } from './screenplay-agent/screenplay-agent-service';
 import { CreativeBriefAgentService } from './creative-brief-agent/creative-brief-agent-service';
@@ -177,6 +178,12 @@ export function createStoryWorkflowService(options: {
   return new StoryWorkflowService(options);
 }
 
+export function createCurrentStoryStageAgentService(
+  options: ConstructorParameters<typeof CurrentStoryStageAgentService>[0],
+): CurrentStoryStageAgentService {
+  return new CurrentStoryStageAgentService(options);
+}
+
 export function createStoryFinalizationService(options: {
   readonly logger: Logger;
   readonly narrative: NarrativeService;
@@ -221,6 +228,7 @@ export type { StoryAgentService } from './agent/story-agent-service';
 export type { StoryStageAgentService } from './stage-agent/story-stage-agent-service';
 export type { StoryPlotStageAgentService } from './plot-stage-agent/story-plot-stage-agent-service';
 export type { StoryWorkflowService } from './workflow/story-workflow-service';
+export type { CurrentStoryStageAgentService } from './workflow/current-story-stage-agent-service';
 export type { StoryFinalizationService } from './finalization/story-finalization-service';
 export type { ScreenplayAgentService } from './screenplay-agent/screenplay-agent-service';
 export type { CreativeBriefAgentService } from './creative-brief-agent/creative-brief-agent-service';

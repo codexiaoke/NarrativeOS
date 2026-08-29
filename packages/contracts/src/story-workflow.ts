@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { projectIdSchema } from './project';
+import { storyAgentProviderSchema } from './story-agent';
 import {
   PROTOCOL_VERSION,
   idempotencyKeySchema,
@@ -19,6 +20,8 @@ export const NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION =
   'narrative.activateStoryDevelopmentStage' as const;
 export const NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION =
   'narrative.completeStoryDevelopmentStage' as const;
+export const NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION =
+  'narrative.startCurrentStoryStageAgentRun' as const;
 
 export const NARRATIVE_GET_STORY_WORKFLOW_CHANNEL =
   'narrativeos:narrative:get-story-development-workflow' as const;
@@ -118,6 +121,16 @@ export const storyDevelopmentWorkflowSchema = z
     workflowRunId: z.uuid().nullable(),
   })
   .strict();
+export const currentStoryStageAgentRunResultSchema = z
+  .object({
+    contractVersion: z.literal(1),
+    message: z.string().trim().min(1).max(300),
+    reviewState: z.literal('pending_user_confirmation'),
+    runId: z.uuid().nullable(),
+    stageId: storyWorkflowStageIdSchema,
+    status: z.literal('started'),
+  })
+  .strict();
 
 function requestSchema<T extends z.ZodRawShape, O extends string>(operation: O, payload: T) {
   return z
@@ -130,7 +143,7 @@ function requestSchema<T extends z.ZodRawShape, O extends string>(operation: O, 
     .strict();
 }
 
-function responseSchema<O extends string>(operation: O) {
+function responseSchema<O extends string, R extends z.ZodType>(operation: O, result: R) {
   return z.discriminatedUnion('ok', [
     z
       .object({
@@ -138,7 +151,7 @@ function responseSchema<O extends string>(operation: O) {
         operation: z.literal(operation),
         protocolVersion: protocolVersionSchema,
         requestId: requestIdSchema,
-        result: storyDevelopmentWorkflowSchema,
+        result,
       })
       .strict(),
     z
@@ -176,15 +189,31 @@ export const narrativeCompleteStoryWorkflowStageRequestSchema = requestSchema(
     stageId: storyWorkflowStageIdSchema,
   },
 );
+export const narrativeStartCurrentStoryStageAgentRunRequestSchema = requestSchema(
+  NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION,
+  {
+    idempotencyKey: idempotencyKeySchema,
+    instruction: z.string().trim().min(1).max(4_000),
+    projectId: projectIdSchema,
+    provider: storyAgentProviderSchema,
+  },
+);
 
 export const narrativeGetStoryWorkflowResponseSchema = responseSchema(
   NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
+  storyDevelopmentWorkflowSchema,
 );
 export const narrativeActivateStoryWorkflowStageResponseSchema = responseSchema(
   NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION,
+  storyDevelopmentWorkflowSchema,
 );
 export const narrativeCompleteStoryWorkflowStageResponseSchema = responseSchema(
   NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION,
+  storyDevelopmentWorkflowSchema,
+);
+export const narrativeStartCurrentStoryStageAgentRunResponseSchema = responseSchema(
+  NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION,
+  currentStoryStageAgentRunResultSchema,
 );
 
 export type StoryWorkflowStageId = z.infer<typeof storyWorkflowStageIdSchema>;
@@ -199,6 +228,13 @@ export type NarrativeActivateStoryWorkflowStageRequest = z.infer<
 >;
 export type NarrativeCompleteStoryWorkflowStageRequest = z.infer<
   typeof narrativeCompleteStoryWorkflowStageRequestSchema
+>;
+export type NarrativeStartCurrentStoryStageAgentRunRequest = z.infer<
+  typeof narrativeStartCurrentStoryStageAgentRunRequestSchema
+>;
+export type CurrentStoryStageAgentRunResult = z.infer<typeof currentStoryStageAgentRunResultSchema>;
+export type CurrentStoryStageAgentRunResponse = z.infer<
+  typeof narrativeStartCurrentStoryStageAgentRunResponseSchema
 >;
 export type StoryWorkflowResponse =
   | z.infer<typeof narrativeGetStoryWorkflowResponseSchema>
@@ -232,6 +268,18 @@ export function createNarrativeCompleteStoryWorkflowStageRequest(
 ) {
   return narrativeCompleteStoryWorkflowStageRequestSchema.parse({
     operation: NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION,
+    payload,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createNarrativeStartCurrentStoryStageAgentRunRequest(
+  requestId: string,
+  payload: NarrativeStartCurrentStoryStageAgentRunRequest['payload'],
+) {
+  return narrativeStartCurrentStoryStageAgentRunRequestSchema.parse({
+    operation: NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION,
     payload,
     protocolVersion: PROTOCOL_VERSION,
     requestId,
