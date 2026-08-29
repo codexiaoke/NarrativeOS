@@ -1,6 +1,6 @@
 # TASK-0104 AI 与项目空间结构化联动
 
-- 状态：In Progress
+- 状态：Completed
 - 日期：2026-08-29
 
 ## 目标
@@ -35,4 +35,12 @@
 
 ## 验证记录
 
-完成后回填定向测试、全量测试、类型检查、Lint、打包和真实 Electron 验收结果。
+- `pnpm check`：通过；格式、ESLint、10 个工作区包类型检查全部通过，105 个测试文件、429 项测试通过。
+- `pnpm package`：通过；Electron Main、Preload、Kernel 与 Renderer 生产构建及 macOS arm64 打包成功。
+- `pnpm smoke`：通过；打包应用完成 Kernel/项目/叙事/剧本/制作链路 Smoke，输出 `smoke.ready`。
+- 独立只读复审：固定保护、跨项目旧定位重放、场景 ID 歧义与 Run 项目归属问题均已闭合，未发现新的高/中严重度问题。
+- 真实 Electron 验收（DeepSeek V4 Flash，项目“普通用户入口验收”）：
+  1. 首轮实际运行发现 DSH 使用 `mcp__narrativeos__*_<hash>` 工具名，补充严格白名单归一化及回归测试后重启 Dev。
+  2. 调用 `narrative.list_characters` 后，右栏自动切换到“故事 / 人物”，显示“AI 正在查看 人物列表”。
+  3. 固定人物视图后调用 `plot.get_plan`，右栏保持人物页并显示“AI 已定位到 分集规划”，跟随按钮不可用。
+  4. 取消固定后点击“查看”，右栏切换到“剧本 / 分集”；随后手动点击“场景”只改变右栏，不产生新消息或模型调用。
