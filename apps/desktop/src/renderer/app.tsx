@@ -38,6 +38,8 @@ import {
   NarrativeSettingsCenter,
   type SettingsSectionId,
 } from './features/settings/NarrativeSettingsCenter';
+import { ProjectSpacePanel } from './features/project-space/ProjectSpacePanel';
+import type { ProjectSpaceBridge } from './features/project-space/project-space-model';
 import {
   readComposerSubmitShortcut,
   writeComposerSubmitShortcut,
@@ -47,7 +49,7 @@ import {
   writeSessionProjectBinding,
 } from './features/sidebar/session-project-bindings';
 
-interface AppBridge {
+interface AppBridge extends ProjectSpaceBridge {
   readonly aiProviders: {
     deleteDeepSeekCredential(): Promise<AiProviderCatalog>;
     getCatalog(): Promise<AiProviderCatalog>;
@@ -180,6 +182,8 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const [runningSessionId, setRunningSessionId] = useState<string | null>(null);
   const [credentialConfigured, setCredentialConfigured] = useState<boolean | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [projectContentRevision, setProjectContentRevision] = useState(0);
+  const [projectSpaceOpen, setProjectSpaceOpen] = useState(true);
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('general');
   const [submitShortcut, setSubmitShortcut] = useState(() =>
     readComposerSubmitShortcut(window.localStorage),
@@ -190,6 +194,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const selectedSession =
     sessions.find((session) => session.id === selectedSessionId) ?? sessions[0];
   const projects = projectList.status === 'ready' ? projectList.items : [];
+  const selectedProject = projects.find((project) => project.projectId === selectedProjectId);
 
   const loadProjects = useCallback(() => {
     const sequence = ++projectLoadSequence.current;
@@ -321,6 +326,9 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   useEffect(
     () =>
       bridge.dsh.onEvent((event) => {
+        if (event.type === 'run.completed') {
+          setProjectContentRevision((current) => current + 1);
+        }
         handleRuntimeEvent(event, setSessions, setRunningSessionId, setRuntimeError);
       }),
     [bridge],
@@ -380,6 +388,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const openProject = useCallback(
     (projectId: string | null) => {
       setSelectedProjectId(projectId);
+      if (projectId !== null) setProjectSpaceOpen(true);
       if (
         selectedSession !== undefined &&
         selectedSession.blank &&
@@ -405,6 +414,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const openSession = useCallback(
     (sessionId: string, projectId: string | null) => {
       setSelectedProjectId(projectId);
+      if (projectId !== null) setProjectSpaceOpen(true);
       setSessions((current) =>
         current.map((session) =>
           session.id === sessionId && session.projectId !== projectId
@@ -620,10 +630,23 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
         <div aria-hidden="true" className="window-drag-region" data-window-drag-region="" />
       )}
       <DshAppFrame
-        detailsOpen={false}
+        detailsAvailable={selectedProject !== undefined}
+        detailsOwnerId="project-space"
+        detailsOpen={projectSpaceOpen && selectedProject !== undefined}
         sessionBlank={selectedSession?.blank ?? true}
         sessionId={selectedSession?.id}
         conversation={conversation}
+        details={
+          selectedProject === undefined ? null : (
+            <ProjectSpacePanel
+              bridge={bridge}
+              contentRevision={projectContentRevision}
+              onClose={() => setProjectSpaceOpen(false)}
+              project={selectedProject}
+              topInset={isMacOS ? 20 : 0}
+            />
+          )
+        }
         renderSidebar={({ collapsed, toggleSidebar, width }) => (
           <SidebarRoot
             collapsed={collapsed}
@@ -686,6 +709,21 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           />
         )}
       />
+      {selectedProject !== undefined && !projectSpaceOpen && (
+        <button
+          aria-label="打开项目空间"
+          className="project-space-trigger"
+          onClick={() => setProjectSpaceOpen(true)}
+          title="打开项目空间"
+          type="button"
+        >
+          <svg aria-hidden="true" viewBox="0 0 20 20">
+            <rect height="12" rx="2" width="12" x="5" y="4" />
+            <path d="M8 2h7a3 3 0 0 1 3 3v8" />
+          </svg>
+          <span>项目空间</span>
+        </button>
+      )}
       <NarrativeSettingsCenter
         activeSection={settingsSection}
         bridge={bridge}

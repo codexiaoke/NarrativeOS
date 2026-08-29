@@ -104,6 +104,9 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
           status: 'ready' as const,
         })),
       },
+      artifacts: {
+        list: vi.fn(async () => []),
+      },
       dsh: {
         cancel: vi.fn(async () => {}),
         executeCommand: vi.fn(async () => {}),
@@ -161,6 +164,39 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
           detail: '本地 DSH Runtime 已就绪。',
         })),
       },
+      narrative: {
+        getOverview: vi.fn(async () => null),
+        getPlotPlan: vi.fn(async (input: { readonly projectId: string }) => ({
+          currentVersion: null,
+          projectId: input.projectId,
+          state: 'not_initialized' as const,
+        })),
+        getScreenplayAgentWorkspace: vi.fn(async () => {
+          throw new Error('Unexpected generation query');
+        }),
+        getStoryWorkflow: vi.fn(async () => {
+          throw new Error('Unexpected workflow query');
+        }),
+        getStructuredScript: vi.fn(async (input: { readonly projectId: string }) => ({
+          items: [],
+          projectId: input.projectId,
+          state: 'empty' as const,
+        })),
+        getWorldState: vi.fn(async () => {
+          throw new Error('Unexpected world query');
+        }),
+      },
+      production: {
+        getShotWorkspace: vi.fn(async () => {
+          throw new Error('Unexpected shot query');
+        }),
+        getStoryboardReleaseWorkspace: vi.fn(async () => {
+          throw new Error('Unexpected storyboard release query');
+        }),
+        getStoryboardWorkspace: vi.fn(async () => {
+          throw new Error('Unexpected storyboard query');
+        }),
+      },
       projects: {
         list: vi.fn(async () => projects),
       },
@@ -181,6 +217,7 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
 
 beforeEach(() => {
   window.localStorage.clear();
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1_600 });
   vi.stubGlobal('ResizeObserver', ResizeObserverStub);
   vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
@@ -262,6 +299,50 @@ describe('App', () => {
 
     expect(await screen.findByRole('button', { name: '打开项目：雾灯' })).toBeTruthy();
     expect(runtime.bridge.projects.list).toHaveBeenCalledTimes(2);
+  });
+
+  it('opens a project-bound space and navigates it without sending an AI message', async () => {
+    const runtime = fakeBridge();
+    render(<App bridge={runtime.bridge} />);
+
+    const projectSpace = await screen.findByRole('complementary', { name: '项目空间：雾灯' });
+    const detailsColumn = projectSpace.parentElement;
+    expect(detailsColumn?.hasAttribute('inert')).toBe(false);
+    await waitFor(() => {
+      expect(runtime.bridge.narrative.getOverview).toHaveBeenCalledWith(projects[0]?.projectId);
+    });
+
+    fireEvent.click(screen.getByLabelText('切换项目空间模块'));
+    fireEvent.click(screen.getByRole('button', { name: /^剧本/u }));
+    expect(screen.getByRole('heading', { name: '分集' })).toBeTruthy();
+    expect(screen.getByText('手动浏览')).toBeTruthy();
+    await waitFor(() => {
+      expect(runtime.bridge.narrative.getPlotPlan).toHaveBeenCalledWith({
+        plotPlanVersionId: null,
+        projectId: projects[0]?.projectId,
+      });
+    });
+    expect(runtime.bridge.dsh.sendMessage).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '固定当前视图' }));
+    expect(screen.getByText('已固定')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '关闭项目空间' }));
+    expect(screen.queryByRole('complementary', { name: '项目空间：雾灯' })).toBeNull();
+    expect(detailsColumn?.hasAttribute('inert')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '打开项目空间' }));
+    expect(screen.getByRole('complementary', { name: '项目空间：雾灯' })).toBeTruthy();
+    expect(detailsColumn?.hasAttribute('inert')).toBe(false);
+  });
+
+  it('keeps the project space open when switching projects', async () => {
+    const runtime = fakeBridge();
+    render(<App bridge={runtime.bridge} />);
+
+    expect(await screen.findByRole('complementary', { name: '项目空间：雾灯' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '打开项目：雨夜车站' }));
+
+    expect(await screen.findByRole('complementary', { name: '项目空间：雨夜车站' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '打开项目空间' })).toBeNull();
   });
 
   it('provides real settings for models, Agent tools, and system health without a privacy page', async () => {

@@ -111,6 +111,53 @@ textarea {
   margin-left: -6px;
 }
 
+.project-space-trigger {
+  position: absolute;
+  z-index: var(--nos-z-sticky);
+  top: 32px;
+  right: var(--nos-space-4);
+  display: flex;
+  height: var(--nos-control-height-md);
+  align-items: center;
+  gap: var(--nos-space-2);
+  padding: 0 var(--nos-space-3);
+  border: 1px solid var(--nos-sys-color-border-default);
+  border-radius: var(--nos-radius-full);
+  color: var(--nos-sys-color-text-secondary);
+  background: var(--nos-sys-color-surface-overlay);
+  box-shadow: var(--nos-shadow-md);
+  cursor: pointer;
+  transition:
+    color var(--nos-duration-fast) var(--nos-ease-standard),
+    border-color var(--nos-duration-fast) var(--nos-ease-standard),
+    background var(--nos-duration-fast) var(--nos-ease-standard);
+}
+
+.project-space-trigger:hover {
+  color: var(--nos-sys-color-text-primary);
+  border-color: var(--nos-sys-color-border-strong);
+  background: var(--nos-sys-color-surface-hover);
+}
+
+.project-space-trigger:focus-visible {
+  outline: none;
+  box-shadow: var(--nos-shadow-focus);
+}
+
+.project-space-trigger svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
+.project-space-trigger span {
+  font: var(--nos-font-ui-label);
+}
+
 @media (max-width: 720px) {
   .hero-context {
     padding: 0 24px;

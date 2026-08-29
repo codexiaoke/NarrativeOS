@@ -1,0 +1,908 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+
+import type {
+  ArtifactRecord,
+  PlotPlanSnapshot,
+  ProjectSummary,
+  ScreenplayAgentWorkspace,
+  StoryDevelopmentWorkflow,
+  StructuredScriptCollection,
+  WorldStateSnapshot,
+} from '@narrativeos/contracts';
+
+import {
+  getDefaultProjectSpaceTab,
+  getProjectSpaceModule,
+  loadProjectSpaceView,
+  PROJECT_SPACE_MODULES,
+  type ProjectSpaceBridge,
+  type ProjectSpaceModuleId,
+  type ProjectSpaceTabId,
+  type ProjectSpaceViewData,
+} from './project-space-model';
+import css from './ProjectSpacePanel.module.css';
+
+export interface ProjectSpacePanelProps {
+  readonly bridge: ProjectSpaceBridge;
+  readonly contentRevision?: number;
+  readonly onClose: () => void;
+  readonly project: ProjectSummary;
+  readonly topInset?: number;
+}
+
+type InteractionMode = 'follow' | 'manual' | 'pinned';
+
+type ViewState =
+  | { readonly status: 'loading'; readonly viewKey: string }
+  | { readonly data: ProjectSpaceViewData; readonly status: 'ready'; readonly viewKey: string }
+  | { readonly message: string; readonly status: 'error'; readonly viewKey: string };
+
+export function ProjectSpacePanel({
+  bridge,
+  contentRevision = 0,
+  onClose,
+  project,
+  topInset = 0,
+}: ProjectSpacePanelProps) {
+  const [moduleId, setModuleId] = useState<ProjectSpaceModuleId>('story');
+  const [tabId, setTabId] = useState<ProjectSpaceTabId>('overview');
+  const [interactionMode, setInteractionMode] = useState<InteractionMode>('follow');
+  const [moduleMenuOpen, setModuleMenuOpen] = useState(false);
+  const [reloadRevision, setReloadRevision] = useState(0);
+  const [viewState, setViewState] = useState<ViewState>({
+    status: 'loading',
+    viewKey: '',
+  });
+  const loadSequence = useRef(0);
+  const cache = useRef(new Map<string, ProjectSpaceViewData>());
+  const lastFollowRevision = useRef(contentRevision);
+  const moduleMenu = useRef<HTMLDetailsElement | null>(null);
+  const module = getProjectSpaceModule(moduleId);
+  const currentTab = module.tabs.find((tab) => tab.id === tabId) ?? module.tabs[0];
+  const viewKey = `${project.projectId}:${moduleId}:${tabId}`;
+
+  useEffect(() => {
+    const followedUpdate =
+      interactionMode === 'follow' && contentRevision !== lastFollowRevision.current;
+    lastFollowRevision.current = contentRevision;
+    if (followedUpdate) cache.current.delete(viewKey);
+    const sequence = ++loadSequence.current;
+    const cached = cache.current.get(viewKey);
+    if (cached !== undefined) {
+      setViewState({ data: cached, status: 'ready', viewKey });
+      return;
+    }
+
+    setViewState({ status: 'loading', viewKey });
+    void loadProjectSpaceView({ bridge, moduleId, project, tabId })
+      .then((data) => {
+        if (sequence !== loadSequence.current) return;
+        cache.current.set(viewKey, data);
+        setViewState({ data, status: 'ready', viewKey });
+      })
+      .catch((error: unknown) => {
+        if (sequence !== loadSequence.current) return;
+        setViewState({ message: errorMessage(error), status: 'error', viewKey });
+      });
+
+    return () => {
+      loadSequence.current += 1;
+    };
+  }, [bridge, contentRevision, interactionMode, moduleId, project, reloadRevision, tabId, viewKey]);
+
+  const selectModule = (nextModuleId: ProjectSpaceModuleId): void => {
+    setModuleId(nextModuleId);
+    setTabId(getDefaultProjectSpaceTab(nextModuleId));
+    setInteractionMode((current) => (current === 'pinned' ? current : 'manual'));
+    if (moduleMenu.current !== null) moduleMenu.current.open = false;
+  };
+
+  const selectTab = (nextTabId: ProjectSpaceTabId): void => {
+    setTabId(nextTabId);
+    setInteractionMode((current) => (current === 'pinned' ? current : 'manual'));
+  };
+
+  const refresh = (): void => {
+    cache.current.delete(viewKey);
+    setReloadRevision((current) => current + 1);
+  };
+
+  return (
+    <aside aria-label={`项目空间：${project.name}`} className={css.root}>
+      <header className={css.header} style={{ paddingTop: topInset + 12 }}>
+        <div className={css.projectIdentity}>
+          <span className={css.projectKicker}>当前项目</span>
+          <strong className={css.projectName}>{project.name}</strong>
+        </div>
+        <div className={css.headerActions}>
+          <IconButton
+            active={interactionMode === 'follow'}
+            label="跟随 AI"
+            onClick={() => {
+              cache.current.delete(viewKey);
+              setInteractionMode('follow');
+              setReloadRevision((current) => current + 1);
+            }}
+          >
+            <FollowIcon />
+          </IconButton>
+          <IconButton
+            active={interactionMode === 'pinned'}
+            label={interactionMode === 'pinned' ? '取消固定' : '固定当前视图'}
+            onClick={() =>
+              setInteractionMode((current) => (current === 'pinned' ? 'manual' : 'pinned'))
+            }
+          >
+            <PinIcon />
+          </IconButton>
+          <IconButton label="刷新当前内容" onClick={refresh}>
+            <RefreshIcon />
+          </IconButton>
+          <IconButton label="关闭项目空间" onClick={onClose}>
+            <CloseIcon />
+          </IconButton>
+        </div>
+      </header>
+
+      <div className={css.navigation}>
+        <details
+          className={css.modulePicker}
+          onToggle={(event) => setModuleMenuOpen(event.currentTarget.open)}
+          ref={moduleMenu}
+        >
+          <summary
+            aria-expanded={moduleMenuOpen}
+            aria-label="切换项目空间模块"
+            className={css.moduleSummary}
+          >
+            <span aria-hidden="true" className={css.moduleGlyph}>
+              {module.glyph}
+            </span>
+            <span className={css.moduleSummaryText}>
+              <strong>{module.label}</strong>
+              <span>{module.description}</span>
+            </span>
+            <ChevronIcon />
+          </summary>
+          <div aria-label="项目空间模块" className={css.moduleMenu} role="group">
+            {PROJECT_SPACE_MODULES.map((candidate) => (
+              <button
+                aria-current={candidate.id === moduleId ? 'page' : undefined}
+                className={css.moduleMenuItem}
+                key={candidate.id}
+                onClick={() => selectModule(candidate.id)}
+                type="button"
+              >
+                <span aria-hidden="true" className={css.moduleGlyph}>
+                  {candidate.glyph}
+                </span>
+                <span className={css.moduleMenuText}>
+                  <strong>{candidate.label}</strong>
+                  <span>{candidate.description}</span>
+                </span>
+                {candidate.id === moduleId && <CheckIcon />}
+              </button>
+            ))}
+          </div>
+        </details>
+
+        <nav aria-label={`${module.label}内容`} className={css.tabs}>
+          {module.tabs.map((tab) => (
+            <button
+              aria-current={tab.id === tabId ? 'page' : undefined}
+              className={css.tab}
+              key={tab.id}
+              onClick={() => selectTab(tab.id)}
+              type="button"
+            >
+              {tab.label}
+            </button>
+          ))}
+        </nav>
+      </div>
+
+      <section aria-live="polite" className={css.content}>
+        <div className={css.viewHeading}>
+          <div>
+            <span className={css.viewKicker}>{module.label}</span>
+            <h2>{currentTab?.label ?? module.label}</h2>
+          </div>
+          <span className={css.modeBadge} data-mode={interactionMode}>
+            {interactionModeLabel(interactionMode)}
+          </span>
+        </div>
+
+        {viewState.viewKey !== viewKey || viewState.status === 'loading' ? (
+          <LoadingState />
+        ) : viewState.status === 'error' ? (
+          <ErrorState message={viewState.message} onRetry={refresh} />
+        ) : (
+          <ProjectSpaceContent data={viewState.data} tabId={tabId} />
+        )}
+      </section>
+    </aside>
+  );
+}
+
+function ProjectSpaceContent({
+  data,
+  tabId,
+}: {
+  readonly data: ProjectSpaceViewData;
+  readonly tabId: ProjectSpaceTabId;
+}) {
+  if (data.kind === 'overview') {
+    if (data.overview === null) {
+      return <EmptyState description="在对话中描述你的故事，AI 建立的正式内容会出现在这里。" />;
+    }
+    const design = data.overview.currentStoryDesign;
+    return (
+      <div className={css.stack}>
+        <MetricGrid
+          items={[
+            { label: '故事版本', value: `v${design.version}` },
+            { label: '来源', value: String(data.overview.sources.length) },
+            { label: '实现', value: String(data.overview.realizations.length) },
+          ]}
+        />
+        <ContentCard eyebrow="故事梗概" title={design.title}>
+          <p>{design.logline}</p>
+        </ContentCard>
+        {design.storyCore !== null && (
+          <>
+            <ContentCard eyebrow="核心前提" title="这个故事为何成立">
+              <p>{design.storyCore.premise}</p>
+            </ContentCard>
+            <ContentCard eyebrow="核心冲突" title={design.storyCore.dramaticQuestion}>
+              <p>{design.storyCore.centralConflict.dilemma}</p>
+            </ContentCard>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  if (data.kind === 'world') {
+    if (data.snapshot === null) {
+      return <EmptyState description="故事尚未建立人物与世界内容。" />;
+    }
+    return <WorldContent snapshot={data.snapshot} tabId={tabId} />;
+  }
+
+  if (data.kind === 'plot') return <PlotContent snapshot={data.snapshot} tabId={tabId} />;
+  if (data.kind === 'scripts') return <ScriptVersions collection={data.collection} />;
+
+  if (data.kind === 'storyboard') {
+    const workspace = data.workspace;
+    return (
+      <div className={css.stack}>
+        <MetricGrid
+          items={[
+            { label: '面板', value: String(workspace.panelVersions.length) },
+            { label: '草稿', value: String(workspace.draftSessions.length) },
+            { label: '时间计划', value: String(workspace.timingPlanVersions.length) },
+          ]}
+        />
+        <WorkspaceState state={workspace.state} />
+        <IssueList issues={workspace.issues} />
+      </div>
+    );
+  }
+
+  if (data.kind === 'shots') {
+    const workspace = data.workspace;
+    return (
+      <div className={css.stack}>
+        <MetricGrid
+          items={[
+            { label: '镜头方案', value: String(workspace.planVersions.length) },
+            { label: '镜头序列', value: String(workspace.sequenceVersions.length) },
+            { label: '就绪状态', value: readinessLabel(workspace.freshness.readiness) },
+          ]}
+        />
+        <WorkspaceState state={workspace.state} />
+        <IssueList issues={workspace.freshness.issues.map((issue) => issue.message)} />
+      </div>
+    );
+  }
+
+  if (data.kind === 'storyboardRelease' || data.kind === 'productionIssues') {
+    const workspace = data.workspace;
+    return (
+      <div className={css.stack}>
+        <MetricGrid
+          items={[
+            { label: '发布', value: String(workspace.releases.length) },
+            { label: '连续性报告', value: String(workspace.continuityReports.length) },
+            { label: '预演时间线', value: String(workspace.animaticTimelineVersions.length) },
+          ]}
+        />
+        <WorkspaceState state={workspace.state} />
+        <IssueList issues={workspace.issues} />
+      </div>
+    );
+  }
+
+  if (data.kind === 'generation') {
+    return <GenerationContent tabId={tabId} workspace={data.workspace} />;
+  }
+
+  if (data.kind === 'artifacts') return <ArtifactContent items={data.items} tabId={tabId} />;
+  if (data.kind === 'workflow') return <WorkflowContent workflow={data.workflow} />;
+
+  return (
+    <div className={css.stack}>
+      <MetricGrid
+        items={[
+          {
+            label: '故事',
+            value:
+              data.overview === null ? '未建立' : `v${data.overview.currentStoryDesign.version}`,
+          },
+          {
+            label: '剧情',
+            value:
+              data.plot.currentVersion === null ? '未建立' : `v${data.plot.currentVersion.version}`,
+          },
+          { label: '剧本版本', value: String(data.scripts.items.length) },
+        ]}
+      />
+      <ContentCard eyebrow="版本关系" title="正式内容版本">
+        <p>这里汇总项目当前故事、剧情和剧本版本，切换视图不会创建新版本。</p>
+      </ContentCard>
+    </div>
+  );
+}
+
+function WorldContent({
+  snapshot,
+  tabId,
+}: {
+  readonly snapshot: WorldStateSnapshot;
+  readonly tabId: ProjectSpaceTabId;
+}) {
+  const characters = snapshot.entities.filter(
+    (entity) => entity.entityTypeId === 'nos.core.character',
+  );
+  const worldEntities = snapshot.entities.filter(
+    (entity) => entity.entityTypeId !== 'nos.core.character',
+  );
+  const entities = tabId === 'characters' ? characters : worldEntities;
+  if (entities.length === 0 && (tabId === 'characters' || snapshot.events.length === 0)) {
+    return (
+      <EmptyState
+        description={
+          tabId === 'characters' ? '当前项目还没有正式人物。' : '当前项目还没有正式世界内容。'
+        }
+      />
+    );
+  }
+  return (
+    <div className={css.stack}>
+      <MetricGrid
+        items={[
+          { label: '人物', value: String(characters.length) },
+          { label: '世界对象', value: String(worldEntities.length) },
+          { label: '事件', value: String(snapshot.events.length) },
+        ]}
+      />
+      {entities.slice(0, 24).map((entity) => (
+        <ContentCard
+          eyebrow={entityTypeLabel(entity.entityTypeId)}
+          key={entity.storyEntityId}
+          title={entity.displayName}
+        >
+          {entity.description !== '' && <p>{entity.description}</p>}
+        </ContentCard>
+      ))}
+      {tabId === 'world' &&
+        snapshot.events.slice(0, 12).map((event) => (
+          <ContentCard eyebrow="故事事件" key={event.storyEventId} title={event.title}>
+            {event.action !== null && <p>{event.action}</p>}
+          </ContentCard>
+        ))}
+    </div>
+  );
+}
+
+function PlotContent({
+  snapshot,
+  tabId,
+}: {
+  readonly snapshot: PlotPlanSnapshot;
+  readonly tabId: ProjectSpaceTabId;
+}) {
+  const plan = snapshot.currentVersion;
+  if (plan === null) return <EmptyState description="当前项目还没有正式剧情规划。" />;
+  if (tabId === 'storyline') {
+    return (
+      <div className={css.stack}>
+        <MetricGrid
+          items={[
+            { label: '故事线', value: String(plan.plotThreads.length) },
+            { label: '戏剧义务', value: String(plan.dramaticObligations.length) },
+            { label: '人物弧', value: String(plan.arcContracts.length) },
+          ]}
+        />
+        {plan.plotThreads.map((thread) => (
+          <ContentCard
+            eyebrow={plotThreadKindLabel(thread.kind)}
+            key={thread.plotThreadId}
+            title={thread.title}
+          >
+            <p>{thread.goal}</p>
+            <p className={css.secondaryText}>{thread.conflict}</p>
+          </ContentCard>
+        ))}
+      </div>
+    );
+  }
+  if (tabId === 'scenes') {
+    const orderedSceneIds = plan.episodeContracts.flatMap((episode) => episode.sceneContractIds);
+    const sceneOrder = new Map(orderedSceneIds.map((id, index) => [id, index]));
+    const scenes = plan.sceneContracts.toSorted(
+      (left, right) =>
+        (sceneOrder.get(left.sceneContractId) ?? Number.MAX_SAFE_INTEGER) -
+        (sceneOrder.get(right.sceneContractId) ?? Number.MAX_SAFE_INTEGER),
+    );
+    return (
+      <div className={css.stack}>
+        <MetricGrid
+          items={[
+            { label: '场景', value: String(scenes.length) },
+            { label: '节拍', value: String(plan.beatContracts.length) },
+            { label: '剧情版本', value: `v${plan.version}` },
+          ]}
+        />
+        {scenes.map((scene, index) => (
+          <ContentCard
+            eyebrow={`场景 ${index + 1}`}
+            key={scene.sceneContractId}
+            title={scene.title}
+          >
+            <p>{scene.goal}</p>
+            <p className={css.secondaryText}>{scene.turn}</p>
+          </ContentCard>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className={css.stack}>
+      <MetricGrid
+        items={[
+          { label: '分集', value: String(plan.episodeContracts.length) },
+          { label: '场景', value: String(plan.sceneContracts.length) },
+          { label: '剧情版本', value: `v${plan.version}` },
+        ]}
+      />
+      {plan.episodeContracts
+        .toSorted((left, right) => left.episodeNumber - right.episodeNumber)
+        .map((episode) => (
+          <ContentCard
+            eyebrow={`第 ${episode.episodeNumber} 集 · ${episode.sceneContractIds.length} 场`}
+            key={episode.episodeContractId}
+            title={episode.title}
+          >
+            <p>{episode.logline}</p>
+            <p className={css.secondaryText}>结尾：{episode.endingHook}</p>
+          </ContentCard>
+        ))}
+    </div>
+  );
+}
+
+function ScriptVersions({ collection }: { readonly collection: StructuredScriptCollection }) {
+  if (collection.items.length === 0)
+    return <EmptyState description="当前项目还没有正式剧本版本。" />;
+  return (
+    <div className={css.stack}>
+      {collection.items
+        .toSorted((left, right) => right.version - left.version)
+        .map((script) => (
+          <ContentCard
+            eyebrow={`剧本 v${script.version}`}
+            key={script.structuredScriptVersionId}
+            title={script.title}
+          >
+            <div className={css.inlineStats}>
+              <span>{script.scenes.length} 场</span>
+              <span>{script.dialogueLines.length} 句对白</span>
+              <span>{script.actionBlocks.length} 段动作</span>
+            </div>
+          </ContentCard>
+        ))}
+    </div>
+  );
+}
+
+function GenerationContent({
+  tabId,
+  workspace,
+}: {
+  readonly tabId: ProjectSpaceTabId;
+  readonly workspace: ScreenplayAgentWorkspace;
+}) {
+  const batch = workspace.generationBatch;
+  if (tabId === 'generation-history') {
+    if (workspace.candidateHistory.length === 0) {
+      return <EmptyState description="当前项目还没有剧本候选历史。" />;
+    }
+    return (
+      <div className={css.stack}>
+        {workspace.candidateHistory.map((entry) => (
+          <ContentCard
+            eyebrow={`候选修订 ${entry.revision}`}
+            key={entry.candidate.candidateId}
+            title={entry.candidate.content.summary}
+          >
+            <p>{candidateStatusLabel(entry.candidate.status)}</p>
+          </ContentCard>
+        ))}
+      </div>
+    );
+  }
+  if (batch === null) return <EmptyState description="当前没有正在进行或已保存的批量生成任务。" />;
+  const entries =
+    tabId === 'generation-results'
+      ? batch.entries.filter((entry) => entry.status === 'reviewable')
+      : batch.entries;
+  return (
+    <div className={css.stack}>
+      <MetricGrid
+        items={[
+          { label: '批次状态', value: generationStatusLabel(batch.status) },
+          { label: '分集任务', value: String(batch.entries.length) },
+          {
+            label: '待确认',
+            value: String(batch.entries.filter((entry) => entry.status === 'reviewable').length),
+          },
+        ]}
+      />
+      {entries.length === 0 ? (
+        <EmptyState description="当前没有可查看的生成结果。" />
+      ) : (
+        entries.map((entry) => {
+          const episode = workspace.episodes.find(
+            (candidate) => candidate.episodeContractId === entry.episodeContractId,
+          );
+          return (
+            <ContentCard
+              eyebrow={generationStatusLabel(entry.status)}
+              key={entry.entryId}
+              title={episode?.title ?? '分集任务'}
+            >
+              <p>已尝试 {entry.attemptCount} 次</p>
+            </ContentCard>
+          );
+        })
+      )}
+    </div>
+  );
+}
+
+function ArtifactContent({
+  items,
+  tabId,
+}: {
+  readonly items: readonly ArtifactRecord[];
+  readonly tabId: ProjectSpaceTabId;
+}) {
+  const filtered = items.filter((item) => {
+    if (tabId === 'images') return item.mediaType.startsWith('image/');
+    if (tabId === 'audio-assets') return item.mediaType.startsWith('audio/');
+    if (tabId === 'documents') {
+      return item.mediaType.startsWith('text/') || item.mediaType === 'application/pdf';
+    }
+    return true;
+  });
+  if (filtered.length === 0) return <EmptyState description="这个分类下还没有项目素材。" />;
+  return (
+    <div className={css.stack}>
+      {filtered.map((item) => (
+        <ContentCard
+          eyebrow={mediaTypeLabel(item.mediaType)}
+          key={item.artifactId}
+          title={item.displayName}
+        >
+          <p>{formatBytes(item.byteSize)}</p>
+        </ContentCard>
+      ))}
+    </div>
+  );
+}
+
+function WorkflowContent({ workflow }: { readonly workflow: StoryDevelopmentWorkflow }) {
+  return (
+    <div className={css.stack}>
+      <div className={css.progressCard}>
+        <div className={css.progressCopy}>
+          <span>整体进度</span>
+          <strong>
+            {workflow.progress.completed}/{workflow.progress.total}
+          </strong>
+        </div>
+        <div className={css.progressTrack}>
+          <span
+            style={{ width: `${(workflow.progress.completed / workflow.progress.total) * 100}%` }}
+          />
+        </div>
+      </div>
+      {workflow.stages.map((stage, index) => (
+        <ContentCard
+          eyebrow={`步骤 ${index + 1} · ${readinessLabel(stage.readiness)}`}
+          key={stage.stageId}
+          title={stage.label}
+        >
+          <p>{stage.description}</p>
+        </ContentCard>
+      ))}
+    </div>
+  );
+}
+
+function WorkspaceState({ state }: { readonly state: string }) {
+  if (state === 'ready' || state === 'released') {
+    return <ContentCard eyebrow="当前状态" title={workspaceStateLabel(state)} />;
+  }
+  return <EmptyState description={workspaceStateDescription(state)} />;
+}
+
+function IssueList({ issues }: { readonly issues: readonly string[] }) {
+  if (issues.length === 0) return null;
+  return (
+    <div className={css.issueList}>
+      <strong>需要关注</strong>
+      {issues.slice(0, 12).map((issue) => (
+        <p key={issue}>{issue}</p>
+      ))}
+    </div>
+  );
+}
+
+function MetricGrid({
+  items,
+}: {
+  readonly items: readonly { readonly label: string; readonly value: string }[];
+}) {
+  return (
+    <div className={css.metrics}>
+      {items.map((item) => (
+        <div className={css.metric} key={item.label}>
+          <strong>{item.value}</strong>
+          <span>{item.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ContentCard({
+  children,
+  eyebrow,
+  title,
+}: {
+  readonly children?: ReactNode;
+  readonly eyebrow: string;
+  readonly title: string;
+}) {
+  return (
+    <article className={css.card}>
+      <span>{eyebrow}</span>
+      <h3>{title}</h3>
+      {children}
+    </article>
+  );
+}
+
+function LoadingState() {
+  return (
+    <div aria-label="正在载入项目内容" className={css.loadingState} role="status">
+      <span />
+      <span />
+      <span />
+    </div>
+  );
+}
+
+function EmptyState({ description }: { readonly description: string }) {
+  return (
+    <div className={css.emptyState}>
+      <span aria-hidden="true" className={css.emptyMark}>
+        N
+      </span>
+      <strong>这里会随项目一起更新</strong>
+      <p>{description}</p>
+    </div>
+  );
+}
+
+function ErrorState({
+  message,
+  onRetry,
+}: {
+  readonly message: string;
+  readonly onRetry: () => void;
+}) {
+  return (
+    <div className={css.errorState} role="alert">
+      <strong>暂时无法读取项目内容</strong>
+      <p>{message}</p>
+      <button onClick={onRetry} type="button">
+        重试
+      </button>
+    </div>
+  );
+}
+
+function IconButton({
+  active,
+  children,
+  label,
+  onClick,
+}: {
+  readonly active?: boolean;
+  readonly children: ReactNode;
+  readonly label: string;
+  readonly onClick: () => void;
+}) {
+  return (
+    <button
+      aria-label={label}
+      aria-pressed={active}
+      className={css.iconButton}
+      data-active={active === true || undefined}
+      onClick={onClick}
+      title={label}
+      type="button"
+    >
+      {children}
+    </button>
+  );
+}
+
+function FollowIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20">
+      <path d="M3 10c2.4-4.2 4.7-6.2 7-6.2s4.6 2 7 6.2c-2.4 4.2-4.7 6.2-7 6.2S5.4 14.2 3 10Z" />
+      <circle cx="10" cy="10" r="2.2" />
+    </svg>
+  );
+}
+
+function PinIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20">
+      <path d="m7 3 6 0-1 4 2.5 2.5v1H10v6l-1 1-1-7H3.5v-1L6 7 7 3Z" />
+    </svg>
+  );
+}
+
+function RefreshIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20">
+      <path d="M15.5 7A6 6 0 1 0 16 12" />
+      <path d="M15.5 3v4h-4" />
+    </svg>
+  );
+}
+
+function CloseIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20">
+      <path d="m5 5 10 10M15 5 5 15" />
+    </svg>
+  );
+}
+
+function ChevronIcon() {
+  return (
+    <svg aria-hidden="true" className={css.chevron} viewBox="0 0 20 20">
+      <path d="m6 8 4 4 4-4" />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg aria-hidden="true" className={css.check} viewBox="0 0 20 20">
+      <path d="m4.5 10 3.5 3.5L15.5 6" />
+    </svg>
+  );
+}
+
+function interactionModeLabel(mode: InteractionMode): string {
+  if (mode === 'follow') return '跟随 AI';
+  if (mode === 'pinned') return '已固定';
+  return '手动浏览';
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : '发生了未知错误。';
+}
+
+function entityTypeLabel(type: string): string {
+  const labels: Readonly<Record<string, string>> = {
+    'nos.core.character': '人物',
+    'nos.core.concept': '概念',
+    'nos.core.location': '地点',
+    'nos.core.organization': '组织',
+    'nos.core.prop': '道具',
+    'nos.core.world_rule': '世界规则',
+  };
+  return labels[type] ?? '故事对象';
+}
+
+function plotThreadKindLabel(kind: string): string {
+  const labels: Readonly<Record<string, string>> = {
+    antagonist: '对抗线',
+    mystery: '悬念线',
+    primary: '主线',
+    relationship: '关系线',
+    secondary: '副线',
+  };
+  return labels[kind] ?? '故事线';
+}
+
+function readinessLabel(readiness: string): string {
+  const labels: Readonly<Record<string, string>> = {
+    blocked: '受阻',
+    complete: '完成',
+    ready: '就绪',
+    stale: '需更新',
+  };
+  return labels[readiness] ?? readiness;
+}
+
+function workspaceStateLabel(state: string): string {
+  const labels: Readonly<Record<string, string>> = {
+    blocked: '等待上游内容',
+    empty: '尚未建立',
+    ready: '可以继续',
+    released: '已经发布',
+    stale: '需要更新',
+  };
+  return labels[state] ?? state;
+}
+
+function workspaceStateDescription(state: string): string {
+  if (state === 'blocked') return '完成所需的上游内容后，这里会自动显示对应结果。';
+  if (state === 'stale') return '上游内容已经变化，这里的结果需要重新确认。';
+  return '当前项目还没有建立这部分正式内容。';
+}
+
+function generationStatusLabel(status: string): string {
+  const labels: Readonly<Record<string, string>> = {
+    cancelled: '已取消',
+    completed: '已完成',
+    failed: '失败',
+    needs_attention: '需要处理',
+    queued: '等待中',
+    reviewable: '待确认',
+    running: '生成中',
+  };
+  return labels[status] ?? status;
+}
+
+function candidateStatusLabel(status: string): string {
+  const labels: Readonly<Record<string, string>> = {
+    adopted: '已采用',
+    pending: '待确认',
+    rejected: '已退回',
+  };
+  return labels[status] ?? status;
+}
+
+function mediaTypeLabel(mediaType: string): string {
+  if (mediaType.startsWith('image/')) return '图片';
+  if (mediaType.startsWith('audio/')) return '音频';
+  if (mediaType.startsWith('video/')) return '视频';
+  if (mediaType === 'application/pdf') return 'PDF';
+  return '文档';
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1_024) return `${bytes} B`;
+  if (bytes < 1_048_576) return `${(bytes / 1_024).toFixed(1)} KB`;
+  return `${(bytes / 1_048_576).toFixed(1)} MB`;
+}

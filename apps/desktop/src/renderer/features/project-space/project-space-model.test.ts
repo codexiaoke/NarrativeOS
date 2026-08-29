@@ -1,0 +1,167 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import type { NarrativeOverview, ProjectSummary } from '@narrativeos/contracts';
+
+import {
+  loadProjectSpaceView,
+  type ProjectSpaceBridge,
+  type ProjectSpaceModuleId,
+  type ProjectSpaceTabId,
+} from './project-space-model';
+
+const project: ProjectSummary = {
+  createdAt: '2026-08-29T00:00:00.000Z',
+  formatVersion: 1,
+  name: '雾灯',
+  projectId: 'b899d28e-e9e5-4cb8-b45e-458944fa12f2',
+  status: 'active',
+};
+
+describe('project-space-model', () => {
+  it.each<{
+    readonly moduleId: ProjectSpaceModuleId;
+    readonly query: QueryName;
+    readonly tabId: ProjectSpaceTabId;
+  }>([
+    { moduleId: 'story', query: 'getOverview', tabId: 'overview' },
+    { moduleId: 'script', query: 'getPlotPlan', tabId: 'episodes' },
+    { moduleId: 'storyboard', query: 'getStoryboardWorkspace', tabId: 'board' },
+    { moduleId: 'generation', query: 'getScreenplayAgentWorkspace', tabId: 'generation-tasks' },
+    { moduleId: 'assets', query: 'list', tabId: 'all-assets' },
+    { moduleId: 'production', query: 'getStoryWorkflow', tabId: 'progress' },
+  ])(
+    'routes $moduleId/$tabId to only its local $query query',
+    async ({ moduleId, query, tabId }) => {
+      const runtime = rejectingBridge();
+
+      await expect(
+        loadProjectSpaceView({ bridge: runtime.bridge, moduleId, project, tabId }),
+      ).rejects.toThrow(query);
+
+      expect(runtime.queries[query]).toHaveBeenCalledTimes(1);
+      expect(
+        Object.values(runtime.queries).reduce(
+          (total, candidate) => total + candidate.mock.calls.length,
+          0,
+        ),
+      ).toBe(1);
+    },
+  );
+
+  it('queries world state with the Story Baseline canon instead of the target canon', async () => {
+    const getWorldState = vi.fn<ProjectSpaceBridge['narrative']['getWorldState']>(
+      async (): Promise<never> => {
+        throw new Error('getWorldState');
+      },
+    );
+    const bridge = rejectingBridge().bridge;
+    const narrative: ProjectSpaceBridge['narrative'] = {
+      ...bridge.narrative,
+      getOverview: async () => overviewWithDistinctCanons,
+      getWorldState,
+    };
+
+    await expect(
+      loadProjectSpaceView({
+        bridge: { ...bridge, narrative },
+        moduleId: 'story',
+        project,
+        tabId: 'characters',
+      }),
+    ).rejects.toThrow('getWorldState');
+
+    expect(getWorldState).toHaveBeenCalledWith(
+      expect.objectContaining({
+        canonScopeId: overviewWithDistinctCanons.currentStoryBaseline.canonScopeId,
+      }),
+    );
+    expect(getWorldState.mock.calls[0]?.[0].canonScopeId).not.toBe(
+      overviewWithDistinctCanons.targetCanon.canonScopeId,
+    );
+  });
+});
+
+type QueryName =
+  | 'getOverview'
+  | 'getPlotPlan'
+  | 'getScreenplayAgentWorkspace'
+  | 'getStoryWorkflow'
+  | 'getStoryboardWorkspace'
+  | 'list';
+
+function rejectingBridge(): {
+  readonly bridge: ProjectSpaceBridge;
+  readonly queries: Readonly<Record<QueryName, ReturnType<typeof rejectingQuery>>>;
+} {
+  const queries = {
+    getOverview: rejectingQuery('getOverview'),
+    getPlotPlan: rejectingQuery('getPlotPlan'),
+    getScreenplayAgentWorkspace: rejectingQuery('getScreenplayAgentWorkspace'),
+    getStoryWorkflow: rejectingQuery('getStoryWorkflow'),
+    getStoryboardWorkspace: rejectingQuery('getStoryboardWorkspace'),
+    list: rejectingQuery('list'),
+  };
+  const unsupported = async (): Promise<never> => {
+    throw new Error('Unexpected project-space query');
+  };
+  return {
+    bridge: {
+      artifacts: { list: queries.list },
+      narrative: {
+        getOverview: queries.getOverview,
+        getPlotPlan: queries.getPlotPlan,
+        getScreenplayAgentWorkspace: queries.getScreenplayAgentWorkspace,
+        getStoryWorkflow: queries.getStoryWorkflow,
+        getStructuredScript: unsupported,
+        getWorldState: unsupported,
+      },
+      production: {
+        getShotWorkspace: unsupported,
+        getStoryboardReleaseWorkspace: unsupported,
+        getStoryboardWorkspace: queries.getStoryboardWorkspace,
+      },
+    },
+    queries,
+  };
+}
+
+function rejectingQuery(name: QueryName) {
+  return vi.fn(async (): Promise<never> => {
+    throw new Error(name);
+  });
+}
+
+const overviewWithDistinctCanons: NarrativeOverview = {
+  currentStoryBaseline: {
+    canonScopeId: '9f0973b2-2c37-4d37-b5fc-b76fdc358a9f',
+    createdAt: '2026-08-29T00:00:00.000Z',
+    mainBranchId: '2bfd24c9-7ef8-4865-9a25-41959c614077',
+    mainRealityFrameId: '087312ae-50cb-4a91-b9a4-cfa6f60e15a4',
+    ontologyVersionKey: 'core:narrative:v1',
+    storyBaselineId: '5e513641-4cca-4e5b-baba-865908046714',
+    storyDesignVersionId: '8dcc55f0-b6e3-47cf-9a44-c8417b92d59d',
+    version: 1,
+  },
+  currentStoryDesign: {
+    createdAt: '2026-08-29T00:00:00.000Z',
+    createdBy: 'user',
+    logline: '年轻守灯人追查一艘不应存在的船。',
+    storyCore: null,
+    storyDesignVersionId: '8dcc55f0-b6e3-47cf-9a44-c8417b92d59d',
+    themeDirection: null,
+    title: '雾灯',
+    version: 1,
+  },
+  initializedAt: '2026-08-29T00:00:00.000Z',
+  mode: 'original',
+  narrativeProjectId: 'f14806ad-f17d-4384-ae18-312a6b537aa3',
+  projectId: project.projectId,
+  realizations: [],
+  sourceCanons: [],
+  sources: [],
+  targetCanon: {
+    canonScopeId: 'cb969976-ac8f-4ad3-a703-a9ddf94b7469',
+    kind: 'target',
+    label: '目标正典',
+  },
+};

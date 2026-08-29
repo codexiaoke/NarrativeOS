@@ -19,6 +19,8 @@ import {
 export interface DshAppFrameProps {
   sessionId?: string | undefined;
   sessionBlank?: boolean | undefined;
+  detailsAvailable?: boolean | undefined;
+  detailsOwnerId?: string | undefined;
   detailsOpen?: boolean | undefined;
   renderSidebar(props: AppFrameSidebarProps & { toggleSidebar(): void }): ReactNode;
   conversation: ReactNode;
@@ -72,12 +74,17 @@ export function DshAppFrame(props: DshAppFrameProps) {
   }, [props.detailsOpen]);
 
   const sessions = useMemo<AppFrameSessionState>(() => {
-    if (props.sessionId === undefined) return { current: undefined, byId: {} };
+    const ownerId = props.detailsOwnerId ?? props.sessionId;
+    if (ownerId === undefined) return { current: undefined, byId: {} };
+    const blank =
+      props.detailsAvailable === undefined
+        ? (props.sessionBlank ?? false)
+        : !props.detailsAvailable;
     return {
-      current: props.sessionId,
-      byId: { [props.sessionId]: { blank: props.sessionBlank ?? false } },
+      current: ownerId,
+      byId: { [ownerId]: { blank } },
     };
-  }, [props.sessionBlank, props.sessionId]);
+  }, [props.detailsAvailable, props.detailsOwnerId, props.sessionBlank, props.sessionId]);
 
   const useStore = <S,>(selector: (state: AppFrameLayoutState) => S): S => selector(panels);
   const useSessions = <S,>(selector: (state: AppFrameSessionState) => S): S => selector(sessions);

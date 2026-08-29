@@ -66,8 +66,16 @@ function CenterColumn(props: { children?: ReactNode }) {
 }
 
 /** Details column grid item; width 0 keeps the subtree mounted (never unmount on close). */
-function DetailsColumn(props: { children?: ReactNode }) {
-  return <div className={css.detailsCol}>{props.children}</div>;
+function DetailsColumn(props: { children?: ReactNode; hidden: boolean }) {
+  return (
+    <div
+      aria-hidden={props.hidden || undefined}
+      className={css.detailsCol}
+      {...(props.hidden ? { inert: true } : {})}
+    >
+      {props.children}
+    </div>
+  );
 }
 
 /**
@@ -251,7 +259,7 @@ export function AppFrame({ useStore, useSessions, actions, renderSlot }: AppFram
             is session-maybe; the strict details entry naturally renders
             empty while no session is current. */}
         <CenterColumn>{renderSlot('conversation', {})}</CenterColumn>
-        <DetailsColumn>{renderSlot('details', {})}</DetailsColumn>
+        <DetailsColumn hidden={cols.details === 0}>{renderSlot('details', {})}</DetailsColumn>
       </>
       <div className={css.overlayLayer} data-shell-overlay>
         {renderSlot('shell.overlay', {})}

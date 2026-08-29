@@ -1,0 +1,327 @@
+import type {
+  ArtifactListState,
+  ArtifactRecord,
+  NarrativeGetPlotPlanRequest,
+  NarrativeGetStructuredScriptRequest,
+  NarrativeGetWorldStateRequest,
+  NarrativeOverview,
+  PlotPlanSnapshot,
+  ProductionGetShotWorkspaceRequest,
+  ProductionGetStoryboardReleaseWorkspaceRequest,
+  ProductionGetStoryboardWorkspaceRequest,
+  ProjectSummary,
+  ScreenplayAgentWorkspace,
+  ShotWorkspace,
+  StoryboardReleaseWorkspace,
+  StoryboardWorkspace,
+  StoryDevelopmentWorkflow,
+  StructuredScriptCollection,
+  WorldStateSnapshot,
+} from '@narrativeos/contracts';
+
+export type ProjectSpaceModuleId =
+  'assets' | 'generation' | 'production' | 'script' | 'story' | 'storyboard';
+
+export type ProjectSpaceTabId =
+  | 'all-assets'
+  | 'audio-assets'
+  | 'board'
+  | 'characters'
+  | 'continuity'
+  | 'documents'
+  | 'episodes'
+  | 'generation-history'
+  | 'generation-results'
+  | 'generation-tasks'
+  | 'images'
+  | 'overview'
+  | 'pending'
+  | 'production-issues'
+  | 'progress'
+  | 'scenes'
+  | 'script-versions'
+  | 'shots'
+  | 'storyline'
+  | 'versions'
+  | 'world';
+
+export interface ProjectSpaceModuleDefinition {
+  readonly description: string;
+  readonly glyph: string;
+  readonly id: ProjectSpaceModuleId;
+  readonly label: string;
+  readonly tabs: readonly ProjectSpaceTabDefinition[];
+}
+
+export interface ProjectSpaceTabDefinition {
+  readonly id: ProjectSpaceTabId;
+  readonly label: string;
+}
+
+export const PROJECT_SPACE_MODULES: readonly ProjectSpaceModuleDefinition[] = [
+  {
+    description: '故事事实与结构',
+    glyph: '故',
+    id: 'story',
+    label: '故事',
+    tabs: [
+      { id: 'overview', label: '总览' },
+      { id: 'characters', label: '人物' },
+      { id: 'world', label: '世界' },
+      { id: 'storyline', label: '故事线' },
+    ],
+  },
+  {
+    description: '分集、场景与版本',
+    glyph: '剧',
+    id: 'script',
+    label: '剧本',
+    tabs: [
+      { id: 'episodes', label: '分集' },
+      { id: 'scenes', label: '场景' },
+      { id: 'script-versions', label: '版本' },
+    ],
+  },
+  {
+    description: '镜头、面板与连续性',
+    glyph: '镜',
+    id: 'storyboard',
+    label: '分镜',
+    tabs: [
+      { id: 'board', label: '分镜板' },
+      { id: 'shots', label: '镜头' },
+      { id: 'continuity', label: '连续性' },
+    ],
+  },
+  {
+    description: '任务、结果与历史',
+    glyph: '生',
+    id: 'generation',
+    label: '生成',
+    tabs: [
+      { id: 'generation-tasks', label: '任务' },
+      { id: 'generation-results', label: '结果' },
+      { id: 'generation-history', label: '历史' },
+    ],
+  },
+  {
+    description: '项目导入内容',
+    glyph: '素',
+    id: 'assets',
+    label: '素材',
+    tabs: [
+      { id: 'all-assets', label: '全部' },
+      { id: 'images', label: '图片' },
+      { id: 'audio-assets', label: '音频' },
+      { id: 'documents', label: '文档' },
+    ],
+  },
+  {
+    description: '进度、确认与问题',
+    glyph: '制',
+    id: 'production',
+    label: '制作',
+    tabs: [
+      { id: 'progress', label: '进度' },
+      { id: 'pending', label: '待确认' },
+      { id: 'production-issues', label: '问题' },
+      { id: 'versions', label: '版本' },
+    ],
+  },
+] as const;
+
+export interface ProjectSpaceBridge {
+  readonly artifacts: {
+    list(projectId: string, state?: ArtifactListState): Promise<readonly ArtifactRecord[]>;
+  };
+  readonly narrative: {
+    getOverview(projectId: string): Promise<NarrativeOverview | null>;
+    getPlotPlan(input: NarrativeGetPlotPlanRequest['payload']): Promise<PlotPlanSnapshot>;
+    getScreenplayAgentWorkspace(
+      projectId: string,
+      episodeContractId?: string | null,
+    ): Promise<ScreenplayAgentWorkspace>;
+    getStoryWorkflow(projectId: string): Promise<StoryDevelopmentWorkflow>;
+    getStructuredScript(
+      input: NarrativeGetStructuredScriptRequest['payload'],
+    ): Promise<StructuredScriptCollection>;
+    getWorldState(input: NarrativeGetWorldStateRequest['payload']): Promise<WorldStateSnapshot>;
+  };
+  readonly production: {
+    getShotWorkspace(input: ProductionGetShotWorkspaceRequest['payload']): Promise<ShotWorkspace>;
+    getStoryboardReleaseWorkspace(
+      input: ProductionGetStoryboardReleaseWorkspaceRequest['payload'],
+    ): Promise<StoryboardReleaseWorkspace>;
+    getStoryboardWorkspace(
+      input: ProductionGetStoryboardWorkspaceRequest['payload'],
+    ): Promise<StoryboardWorkspace>;
+  };
+}
+
+export type ProjectSpaceViewData =
+  | { readonly kind: 'artifacts'; readonly items: readonly ArtifactRecord[] }
+  | { readonly kind: 'generation'; readonly workspace: ScreenplayAgentWorkspace }
+  | { readonly kind: 'overview'; readonly overview: NarrativeOverview | null }
+  | { readonly kind: 'plot'; readonly snapshot: PlotPlanSnapshot }
+  | { readonly kind: 'productionIssues'; readonly workspace: StoryboardReleaseWorkspace }
+  | {
+      readonly kind: 'projectVersions';
+      readonly overview: NarrativeOverview | null;
+      readonly plot: PlotPlanSnapshot;
+      readonly scripts: StructuredScriptCollection;
+    }
+  | { readonly kind: 'scripts'; readonly collection: StructuredScriptCollection }
+  | { readonly kind: 'shots'; readonly workspace: ShotWorkspace }
+  | { readonly kind: 'storyboard'; readonly workspace: StoryboardWorkspace }
+  | { readonly kind: 'storyboardRelease'; readonly workspace: StoryboardReleaseWorkspace }
+  | { readonly kind: 'workflow'; readonly workflow: StoryDevelopmentWorkflow }
+  | { readonly kind: 'world'; readonly snapshot: WorldStateSnapshot | null };
+
+const LATEST_WORLD_ORDINAL = 2_147_483_647;
+
+export function getProjectSpaceModule(
+  moduleId: ProjectSpaceModuleId,
+): ProjectSpaceModuleDefinition {
+  const module = PROJECT_SPACE_MODULES.find((candidate) => candidate.id === moduleId);
+  if (module !== undefined) return module;
+  const fallback = PROJECT_SPACE_MODULES.find((candidate) => candidate.id === 'story');
+  if (fallback === undefined) throw new Error('Project space must define its Story module.');
+  return fallback;
+}
+
+export function getDefaultProjectSpaceTab(moduleId: ProjectSpaceModuleId): ProjectSpaceTabId {
+  const first = getProjectSpaceModule(moduleId).tabs[0];
+  return first?.id ?? 'overview';
+}
+
+export async function loadProjectSpaceView(input: {
+  readonly bridge: ProjectSpaceBridge;
+  readonly moduleId: ProjectSpaceModuleId;
+  readonly project: ProjectSummary;
+  readonly tabId: ProjectSpaceTabId;
+}): Promise<ProjectSpaceViewData> {
+  const { bridge, moduleId, project, tabId } = input;
+
+  if (moduleId === 'story') {
+    if (tabId === 'overview') {
+      return { kind: 'overview', overview: await bridge.narrative.getOverview(project.projectId) };
+    }
+    if (tabId === 'characters' || tabId === 'world') {
+      const overview = await bridge.narrative.getOverview(project.projectId);
+      if (overview === null) return { kind: 'world', snapshot: null };
+      const baseline = overview.currentStoryBaseline;
+      return {
+        kind: 'world',
+        snapshot: await bridge.narrative.getWorldState({
+          branchId: baseline.mainBranchId,
+          canonScopeId: baseline.canonScopeId,
+          entityIds: [],
+          projectId: project.projectId,
+          realityFrameId: baseline.mainRealityFrameId,
+          reviewScope: 'accepted',
+          storyBaselineId: baseline.storyBaselineId,
+          worldOrdinal: LATEST_WORLD_ORDINAL,
+        }),
+      };
+    }
+    return { kind: 'plot', snapshot: await getCurrentPlot(bridge, project.projectId) };
+  }
+
+  if (moduleId === 'script') {
+    if (tabId === 'script-versions') {
+      return { kind: 'scripts', collection: await getScripts(bridge, project.projectId) };
+    }
+    return { kind: 'plot', snapshot: await getCurrentPlot(bridge, project.projectId) };
+  }
+
+  if (moduleId === 'storyboard') {
+    if (tabId === 'shots') {
+      return {
+        kind: 'shots',
+        workspace: await bridge.production.getShotWorkspace({
+          projectId: project.projectId,
+          scriptSceneId: null,
+        }),
+      };
+    }
+    if (tabId === 'continuity') {
+      return {
+        kind: 'storyboardRelease',
+        workspace: await getStoryboardReleaseWorkspace(bridge, project.projectId),
+      };
+    }
+    return {
+      kind: 'storyboard',
+      workspace: await bridge.production.getStoryboardWorkspace({
+        projectId: project.projectId,
+        scriptSceneId: null,
+      }),
+    };
+  }
+
+  if (moduleId === 'generation') {
+    return {
+      kind: 'generation',
+      workspace: await bridge.narrative.getScreenplayAgentWorkspace(project.projectId, null),
+    };
+  }
+
+  if (moduleId === 'assets') {
+    return {
+      kind: 'artifacts',
+      items: await bridge.artifacts.list(project.projectId, 'active'),
+    };
+  }
+
+  if (tabId === 'progress') {
+    return {
+      kind: 'workflow',
+      workflow: await bridge.narrative.getStoryWorkflow(project.projectId),
+    };
+  }
+  if (tabId === 'pending') {
+    return {
+      kind: 'generation',
+      workspace: await bridge.narrative.getScreenplayAgentWorkspace(project.projectId, null),
+    };
+  }
+  if (tabId === 'production-issues') {
+    return {
+      kind: 'productionIssues',
+      workspace: await getStoryboardReleaseWorkspace(bridge, project.projectId),
+    };
+  }
+
+  const [overview, plot, scripts] = await Promise.all([
+    bridge.narrative.getOverview(project.projectId),
+    getCurrentPlot(bridge, project.projectId),
+    getScripts(bridge, project.projectId),
+  ]);
+  return { kind: 'projectVersions', overview, plot, scripts };
+}
+
+function getCurrentPlot(bridge: ProjectSpaceBridge, projectId: string): Promise<PlotPlanSnapshot> {
+  return bridge.narrative.getPlotPlan({ plotPlanVersionId: null, projectId });
+}
+
+function getScripts(
+  bridge: ProjectSpaceBridge,
+  projectId: string,
+): Promise<StructuredScriptCollection> {
+  return bridge.narrative.getStructuredScript({
+    narrativeRealizationId: null,
+    projectId,
+    structuredScriptVersionId: null,
+  });
+}
+
+function getStoryboardReleaseWorkspace(
+  bridge: ProjectSpaceBridge,
+  projectId: string,
+): Promise<StoryboardReleaseWorkspace> {
+  return bridge.production.getStoryboardReleaseWorkspace({
+    projectId,
+    scriptSceneId: null,
+    storyboardReleaseId: null,
+  });
+}
