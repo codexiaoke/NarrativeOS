@@ -675,7 +675,12 @@ describe('NarrativeOS preload project bridge', () => {
     });
 
     await expect(bridge.dsh.status()).resolves.toMatchObject({ availability: 'ready' });
-    await expect(bridge.dsh.startSession({ sessionId })).resolves.toEqual({ sessionId });
+    await expect(
+      bridge.dsh.startSession({
+        projectId: 'b899d28e-e9e5-4cb8-b45e-458944fa12f2',
+        sessionId,
+      }),
+    ).resolves.toEqual({ sessionId });
     await expect(bridge.dsh.listStoredSessions()).resolves.toMatchObject({
       sessions: [{ sessionId, title: '雨夜重逢' }],
     });

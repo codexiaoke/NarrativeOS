@@ -205,6 +205,9 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
             : initialProjectId,
         );
         if (initialProjectId !== null) {
+          void bridge.dsh
+            .startSession({ projectId: initialProjectId, sessionId: initialSession.id })
+            .catch((error: unknown) => setRuntimeError(errorMessage(error)));
           setSessions((current) =>
             current.map((session) => {
               if (
@@ -246,14 +249,18 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
         const catalog = await bridge.dsh.listStoredSessions();
         const latest = catalog.sessions[0];
         if (latest === undefined) {
-          await bridge.dsh.startSession({ sessionId: initialSession.id });
+          await bridge.dsh.startSession({
+            projectId: readSessionProjectBinding(window.localStorage, initialSession.id),
+            sessionId: initialSession.id,
+          });
           const models = await bridge.dsh.listModels({ sessionId: initialSession.id });
           if (!cancelled && sequence === sessionLoadSequence.current) setModelCatalog(models);
           return;
         }
+        const latestProjectId = readSessionProjectBinding(window.localStorage, latest.sessionId);
         const [stored] = await Promise.all([
           bridge.dsh.loadStoredSession({ sessionId: latest.sessionId }),
-          bridge.dsh.startSession({ sessionId: latest.sessionId }),
+          bridge.dsh.startSession({ projectId: latestProjectId, sessionId: latest.sessionId }),
         ]);
         const models = await bridge.dsh.listModels({ sessionId: latest.sessionId });
         if (cancelled || sequence !== sessionLoadSequence.current) return;
@@ -277,7 +284,10 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
         if (cancelled || sequence !== sessionLoadSequence.current) return;
         setRuntimeError(errorMessage(error));
         try {
-          await bridge.dsh.startSession({ sessionId: initialSession.id });
+          await bridge.dsh.startSession({
+            projectId: readSessionProjectBinding(window.localStorage, initialSession.id),
+            sessionId: initialSession.id,
+          });
           const models = await bridge.dsh.listModels({ sessionId: initialSession.id });
           if (!cancelled && sequence === sessionLoadSequence.current) setModelCatalog(models);
         } catch (fallbackError: unknown) {
@@ -325,7 +335,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
     setDraft('');
     setRuntimeError(null);
     void bridge.dsh
-      .startSession({ sessionId: session.id })
+      .startSession({ projectId: session.projectId, sessionId: session.id })
       .then(() => bridge.dsh.listModels({ sessionId: session.id }))
       .then(setModelCatalog)
       .catch((error: unknown) => {
@@ -352,7 +362,10 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
               );
               return restored;
             });
-      void Promise.all([bridge.dsh.startSession({ sessionId }), stored])
+      void Promise.all([
+        bridge.dsh.startSession({ projectId: summary.projectId, sessionId }),
+        stored,
+      ])
         .then(() => bridge.dsh.listModels({ sessionId }))
         .then((models) => {
           if (sequence === sessionLoadSequence.current) setModelCatalog(models);
@@ -367,6 +380,15 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const openProject = useCallback(
     (projectId: string | null) => {
       setSelectedProjectId(projectId);
+      if (
+        selectedSession !== undefined &&
+        selectedSession.blank &&
+        selectedSession.messages.length === 0
+      ) {
+        void bridge.dsh
+          .startSession({ projectId, sessionId: selectedSession.id })
+          .catch((error: unknown) => setRuntimeError(errorMessage(error)));
+      }
       setSessions((current) =>
         current.map((session) => {
           if (session.id !== selectedSessionId || !session.blank || session.messages.length > 0) {
@@ -377,7 +399,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
         }),
       );
     },
-    [selectedSessionId],
+    [bridge, selectedSession, selectedSessionId],
   );
 
   const openSession = useCallback(
@@ -467,9 +489,13 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       })),
     );
 
-    const action = text.startsWith('/')
-      ? bridge.dsh.executeCommand({ line: text, sessionId }).then(() => null)
-      : bridge.dsh.sendMessage({ sessionId, text });
+    const action = bridge.dsh
+      .startSession({ projectId: selectedSession.projectId, sessionId })
+      .then(() =>
+        text.startsWith('/')
+          ? bridge.dsh.executeCommand({ line: text, sessionId }).then(() => null)
+          : bridge.dsh.sendMessage({ sessionId, text }),
+      );
     void action
       .then((accepted) => {
         if (accepted === null) {

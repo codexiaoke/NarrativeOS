@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.29.0",
     "@narrativeos/contracts": "workspace:*",
     "@narrativeos/diagnostics": "workspace:*",
     "@narrativeos/dsh-webui": "workspace:*",

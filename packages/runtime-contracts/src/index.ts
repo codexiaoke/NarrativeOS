@@ -155,7 +155,10 @@ const runtimeSessionIdSchema = z
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/u);
 
 export const runtimeStartSessionInputSchema = z
-  .object({ sessionId: runtimeSessionIdSchema.optional() })
+  .object({
+    projectId: z.uuid().nullable().optional(),
+    sessionId: runtimeSessionIdSchema.optional(),
+  })
   .strict();
 
 export const runtimeSendMessageInputSchema = z

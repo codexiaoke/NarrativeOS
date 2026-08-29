@@ -139,12 +139,14 @@ import { createElectronSecretEncryption } from './electron-secret-encryption';
 import { registerDshIpc } from './dsh-ipc';
 import { startKernel, type KernelRuntime } from './kernel-runtime';
 import { installSecurityPolicies } from './security';
+import { NarrativeToolGateway } from './narrative-tool-gateway';
 
 const logger = createConsoleLogger('desktop-main');
 let disposeIpc: (() => void) | undefined;
 let disposeDshIpc: (() => void) | undefined;
 let kernelRuntime: KernelRuntime | undefined;
 let dshRuntime: DshRuntimeAdapter | undefined;
+let narrativeToolGateway: NarrativeToolGateway | undefined;
 
 app.setPath('userData', resolveUserDataRoot());
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
@@ -163,6 +165,8 @@ if (!hasSingleInstanceLock) {
       const aiProviderService = new AiProviderService(credentialBroker);
       kernelRuntime = startKernel(logger, resolveWorkspaceRoot());
       disposeIpc = registerDesktopIpc(kernelRuntime.client, logger, aiProviderService);
+      narrativeToolGateway = new NarrativeToolGateway(kernelRuntime.client, logger);
+      await narrativeToolGateway.start();
       dshRuntime = new DshRuntimeAdapter({
         credentialRef: DEEPSEEK_CREDENTIAL_REF,
         credentialResolver: credentialBroker,
@@ -170,9 +174,10 @@ if (!hasSingleInstanceLock) {
         deepSeekBaseUrl: DEEPSEEK_API_BASE_URL,
         resourceRoot: resolveDshResourceRoot(),
         sourceRoot: resolveDshSourceRoot(),
+        toolBindingProvider: narrativeToolGateway,
         workspaceRoot: resolveWorkspaceRoot(),
       });
-      disposeDshIpc = registerDshIpc(dshRuntime);
+      disposeDshIpc = registerDshIpc(dshRuntime, kernelRuntime.client);
 
       if (process.env.NARRATIVEOS_SMOKE_TEST === '1') {
         await runSmokeTest(kernelRuntime);
@@ -2308,6 +2313,8 @@ function shutdown(): void {
   disposeDshIpc = undefined;
   void dshRuntime?.close();
   dshRuntime = undefined;
+  void narrativeToolGateway?.close();
+  narrativeToolGateway = undefined;
   disposeIpc?.();
   disposeIpc = undefined;
   kernelRuntime?.stop();

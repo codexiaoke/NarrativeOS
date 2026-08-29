@@ -77,6 +77,22 @@
       completionDelivery: wakeup
     goals: {}
 
+- id: narrativeos-kernel-tools
+  name: '@deepseek-ai/dsh-mcp-client'
+  config:
+    transport: streamable-http
+    serverName: narrativeos
+    url: !!js process.env.NARRATIVEOS_KERNEL_TOOL_URL
+    headers:
+      Authorization: !!js process.env.NARRATIVEOS_KERNEL_TOOL_AUTHORIZATION
+    toolCallTimeoutMs: 15000
+    failOnStartupError: true
+    reconnect:
+      enabled: true
+      initialDelayMs: 250
+      maxDelayMs: 4000
+      maxAttempts: 5
+
 - id: llm-deepseek
   name: '@deepseek-ai/dsh-llm-deepseek'
   config:

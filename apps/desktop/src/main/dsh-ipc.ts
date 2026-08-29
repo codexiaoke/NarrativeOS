@@ -1,5 +1,9 @@
+import { randomUUID } from 'node:crypto';
+
 import { BrowserWindow, ipcMain } from 'electron';
 
+import { createProjectOpenRequest, projectOpenResponseSchema } from '@narrativeos/contracts';
+import type { KernelClient } from '@narrativeos/kernel-client';
 import type { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
 import {
   DSH_RUNTIME_CANCEL_CHANNEL,
@@ -21,11 +25,17 @@ import {
 } from '@narrativeos/runtime-contracts';
 
 /** Registers the narrow Renderer-to-DSH bridge; no generic IPC or child-process access is exposed. */
-export function registerDshIpc(runtime: DshRuntimeAdapter): () => void {
+export function registerDshIpc(runtime: DshRuntimeAdapter, kernel: KernelClient): () => void {
   ipcMain.handle(DSH_RUNTIME_STATUS_CHANNEL, async () => runtime.status());
-  ipcMain.handle(DSH_RUNTIME_START_SESSION_CHANNEL, (_event, input: unknown) => {
+  ipcMain.handle(DSH_RUNTIME_START_SESSION_CHANNEL, async (_event, input: unknown) => {
     const parsed = runtimeStartSessionInputSchema.parse(input);
-    return { sessionId: runtime.startSession(parsed.sessionId) };
+    if (parsed.projectId !== undefined && parsed.projectId !== null) {
+      const response = projectOpenResponseSchema.parse(
+        await kernel.request(createProjectOpenRequest(randomUUID(), parsed.projectId)),
+      );
+      if (!response.ok) throw new Error('选择的项目不存在或当前不可用。');
+    }
+    return { sessionId: runtime.startSession(parsed.sessionId, parsed.projectId) };
   });
   ipcMain.handle(DSH_RUNTIME_LIST_STORED_SESSIONS_CHANNEL, async () => {
     return runtime.listStoredSessions();

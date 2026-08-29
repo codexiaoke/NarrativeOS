@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { KernelClient } from '@narrativeos/kernel-client';
 import type { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
 import {
   DSH_RUNTIME_EVENT_CHANNEL,
@@ -10,6 +11,7 @@ import {
   DSH_RUNTIME_SEND_MESSAGE_CHANNEL,
   DSH_RUNTIME_START_SESSION_CHANNEL,
 } from '@narrativeos/runtime-contracts';
+import { PROTOCOL_VERSION } from '@narrativeos/contracts';
 
 import { registerDshIpc } from './dsh-ipc';
 
@@ -32,6 +34,8 @@ vi.mock('electron', () => ({
 }));
 
 describe('registerDshIpc', () => {
+  const projectId = 'b899d28e-e9e5-4cb8-b45e-458944fa12f2';
+
   beforeEach(() => {
     electron.handlers.clear();
     electron.removeHandler.mockReset();
@@ -43,6 +47,7 @@ describe('registerDshIpc', () => {
       current?: (event: { readonly type: 'runtime.closed'; readonly message: string }) => void;
     } = {};
     const removeListener = vi.fn();
+    const startSession = vi.fn(() => 'story-1');
     const runtime = {
       onEvent: vi.fn((listener) => {
         listenerHolder.current = listener;
@@ -62,14 +67,83 @@ describe('registerDshIpc', () => {
         messageId: 'message-1',
         runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
       })),
-      startSession: vi.fn(() => 'story-1'),
+      startSession,
       status: vi.fn(),
     } as unknown as DshRuntimeAdapter;
 
-    const dispose = registerDshIpc(runtime);
+    const kernelRequest = vi.fn(
+      async (request: { readonly requestId: string }): Promise<unknown> => ({
+        ok: true,
+        operation: 'project.open',
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: {
+          createdAt: '2026-08-29T06:00:00.000Z',
+          creationSource: 'blank',
+          deliveryClassification: {
+            aspectRatio: '16:9',
+            contentFormTermId: 'nos.delivery.form.short_drama',
+            createdAt: '2026-08-29T06:00:00.000Z',
+            createdBy: 'user',
+            deliveryClassificationVersionId: '919eb22c-63d6-4dca-a86f-fb1543f80fc8',
+            language: 'zh-CN',
+            primaryPlatform: 'douyin',
+            privacy: 'cloud-allowed',
+            projectId,
+            provenance: 'user-confirmed',
+            quality: 'standard',
+            reason: '测试项目范围。',
+            reviewStatus: 'accepted',
+            rights: 'original',
+            structure: {
+              kind: 'series',
+              targetEpisodeCount: 8,
+              targetEpisodeDurationSeconds: 120,
+            },
+            version: 1,
+            vocabularyReleaseId: 'nos.core.creative:v1',
+          },
+          formatVersion: 1,
+          name: '雾灯',
+          projectId,
+          status: 'active',
+        },
+      }),
+    );
+    const kernel = { request: kernelRequest } as unknown as KernelClient;
+
+    const dispose = registerDshIpc(runtime, kernel);
     await expect(async () =>
       electron.handlers.get(DSH_RUNTIME_START_SESSION_CHANNEL)?.({}, { sessionId: '../escape' }),
     ).rejects.toThrow();
+    await expect(
+      electron.handlers.get(DSH_RUNTIME_START_SESSION_CHANNEL)?.(
+        {},
+        { projectId, sessionId: 'story-1' },
+      ),
+    ).resolves.toEqual({ sessionId: 'story-1' });
+    expect(startSession).toHaveBeenCalledWith('story-1', projectId);
+    expect(kernelRequest).toHaveBeenCalledOnce();
+    startSession.mockClear();
+    kernelRequest.mockImplementationOnce(async (request) => ({
+      error: {
+        code: 'NOT_FOUND',
+        message: 'Project not found.',
+        retryable: false,
+        traceId: '68e7e450-eed5-4c17-a8b4-fbd78840fc29',
+      },
+      ok: false,
+      operation: 'project.open',
+      protocolVersion: PROTOCOL_VERSION,
+      requestId: request.requestId,
+    }));
+    await expect(
+      electron.handlers.get(DSH_RUNTIME_START_SESSION_CHANNEL)?.(
+        {},
+        { projectId: '7687ac19-87bd-49e8-b35f-07ce71aef655', sessionId: 'story-missing' },
+      ),
+    ).rejects.toThrow(/不存在/u);
+    expect(startSession).not.toHaveBeenCalled();
     await expect(
       electron.handlers.get(DSH_RUNTIME_SEND_MESSAGE_CHANNEL)?.(
         {},

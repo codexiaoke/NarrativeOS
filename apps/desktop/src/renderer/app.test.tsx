@@ -7,6 +7,7 @@ import type { AiProviderCatalog, ProjectSummary } from '@narrativeos/contracts';
 import type {
   RuntimeEvent,
   RuntimeSendMessageInput,
+  RuntimeStartSessionInput,
   RuntimeStoredConversation,
 } from '@narrativeos/runtime-contracts';
 
@@ -147,7 +148,7 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
           provider: input.provider,
           reasoningEffort: input.reasoningEffort,
         })),
-        startSession: vi.fn(async (input?: { readonly sessionId?: string }) => ({
+        startSession: vi.fn(async (input?: RuntimeStartSessionInput) => ({
           sessionId: input?.sessionId ?? 'story-test',
         })),
         status: vi.fn(async () => ({
@@ -498,7 +499,10 @@ describe('App', () => {
     expect(screen.getByText('子 Agent 工具')).toBeTruthy();
     expect(screen.getByText('工作流 · 双版本冲突')).toBeTruthy();
     expect(screen.getByText('两人在最后一班车前错身。')).toBeTruthy();
-    expect(runtime.bridge.dsh.startSession).toHaveBeenCalledWith({ sessionId });
+    expect(runtime.bridge.dsh.startSession).toHaveBeenCalledWith({
+      projectId: projects[1]?.projectId,
+      sessionId,
+    });
     expect(runtime.bridge.dsh.loadStoredSession).toHaveBeenCalledWith({ sessionId });
 
     const input = screen.getByRole('textbox', { name: '描述你想创作的内容' });
