@@ -1,6 +1,6 @@
 # TASK-0105 AI story candidate loop
 
-状态：In Progress
+状态：Done
 
 ## 1. Goal
 
@@ -57,15 +57,15 @@ Kernel 已拥有 Creative Brief 与 Story Core 的 Agent Run、锁定上下文�
 
 ## 7. Acceptance criteria
 
-- [ ] Given 一个绑定云端允许项目的 DSH 会话，When 用户明确要求开始或修改当前创作阶段，Then 主 Agent 调用 `workflow.start_current_stage` 并返回已启动的受限子 Agent Run。
-- [ ] Given 尚未初始化的原创项目，When 首次启动，Then 系统以项目名和未经改写的用户输入确定性初始化 Narrative，且不会伪造 Source Canon。
-- [ ] Given 当前阶段为 `creative_brief` 或 `story_core`，When 子 Agent 完成唯一 output tool，Then Kernel 保存可恢复的 pending Candidate，正式分类/StoryDesign/StoryBaseline 在采用前保持不变。
-- [ ] Given pending 且 actionable 的候选，When 用户在右侧点击采用，Then 只调用既有 Adopt Command，并刷新正式项目投影；拒绝则不改变正式内容。
-- [ ] Given stale、closed、failed 或 running 状态，Then UI 不允许错误采用，并给出可理解的中文状态或下一步。
-- [ ] Given Agent 请求取消、Runtime 关闭、未知 Provider、无凭据、输出工具未调用或非法输出，Then 返回稳定失败并且不创建正式版本。
-- [ ] Given 无项目绑定、`local-only` 项目或当前阶段不在首版范围，Then Proposal Tool 明确拒绝且不启动云端子 Agent。
-- [ ] 主对话、项目查询工具、子 Agent output tool 都没有文件、Shell、任意 SQL、任意网络或通用 IPC 能力。
-- [ ] 既有项目查询、会话持久化、右栏 follow/manual/pinned 与项目切换行为保持兼容。
+- [x] Given 一个绑定云端允许项目的 DSH 会话，When 用户明确要求开始或修改当前创作阶段，Then 主 Agent 调用 `workflow.start_current_stage` 并返回已启动的受限子 Agent Run。
+- [x] Given 尚未初始化的原创项目，When 首次启动，Then 系统以项目名和未经改写的用户输入确定性初始化 Narrative，且不会伪造 Source Canon。
+- [x] Given 当前阶段为 `creative_brief` 或 `story_core`，When 子 Agent 完成唯一 output tool，Then Kernel 保存可恢复的 pending Candidate，正式分类/StoryDesign/StoryBaseline 在采用前保持不变。
+- [x] Given pending 且 actionable 的候选，When 用户在右侧点击采用，Then 只调用既有 Adopt Command，并刷新正式项目投影；拒绝则不改变正式内容。
+- [x] Given stale、closed、failed 或 running 状态，Then UI 不允许错误采用，并给出可理解的中文状态或下一步。
+- [x] Given Agent 请求取消、Runtime 关闭、未知 Provider、无凭据、输出工具未调用或非法输出，Then 返回稳定失败并且不创建正式版本。
+- [x] Given 无项目绑定、`local-only` 项目或当前阶段不在首版范围，Then Proposal Tool 明确拒绝且不启动云端子 Agent。
+- [x] 主对话、项目查询工具、子 Agent output tool 都没有文件、Shell、任意 SQL、任意网络或通用 IPC 能力。
+- [x] 既有项目查询、会话持久化、右栏 follow/manual/pinned 与项目切换行为保持兼容。
 
 ## 8. Allowed changes
 
@@ -98,9 +98,9 @@ None。其他故事阶段和统一实时项目事件由后续 Task Spec 处理�
 
 ## 13. Completion evidence
 
-- 修改摘要：待完成。
-- 验收映射：待完成。
-- 执行的验证及结果：待完成。
-- 未执行验证和原因：待完成。
-- 已知限制：待完成。
-- Commit：待完成。
+- 修改摘要：新增 Kernel 拥有的当前故事阶段编排命令、Electron Main 到隔离 DSH 子 Agent 的运行时桥接、项目范围 `workflow.start_current_stage` 工具，以及右侧“待确认”候选评审界面；子 Agent 只拥有本轮唯一 MCP 输出能力，候选必须由用户明确采用或放弃，内部 `rationale` 不进入 C 端界面。
+- 验收映射：空白原创项目由 Kernel 确定性初始化；`creative_brief`/`story_core` 使用既有 Start/Adopt/Reject Command；正式版本在采用前保持不变；running/failed/stale/closed 状态与跨项目切换均禁止错误动作；取消、超时、缺少凭据、未知 Provider、缺少/非法/迟到输出均有回归测试；DSH 事件参数不再作为结构化输出回退，只接受 MCP capability 捕获的规范输出。
+- 执行的验证及结果：`pnpm check` 通过（107 个测试文件、449 个测试，格式、Lint、全工作区 TypeScript 检查全部通过）；`pnpm package` 通过；`pnpm smoke` 通过并出现 `smoke.ready`；独立架构复核无 P0/P1；真实 Electron 在“普通用户入口验收”项目完成“主对话启动 → 右侧 pending → 采用前正式故事 v3 不变 → 明确采纳 → 正式故事 v4 → 重启”，重启后会话与 v4 均恢复；未绑定项目的旧会话返回 `PROJECT_REQUIRED`，验证了跨项目误写保护。
+- 未执行验证和原因：None。
+- 已知限制：首版只覆盖 `creative_brief` 与 `story_core`；运行中状态目前使用有界轮询而非统一实时事件流；该入口当前只使用已配置的 DeepSeek 云端 Provider。
+- Commit：`1218de9`（`feat(ai): add reviewed story candidate workflow`）。
