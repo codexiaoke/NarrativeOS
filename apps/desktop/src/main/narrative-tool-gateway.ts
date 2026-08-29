@@ -1,26 +1,47 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import {
-  createNarrativeGetOverviewRequest,
-  createNarrativeGetWorldStateRequest,
-  createProjectOpenRequest,
-  narrativeGetOverviewResponseSchema,
-  narrativeGetWorldStateResponseSchema,
-  projectOpenResponseSchema,
-  type CharacterNarrativeProfile,
-  type StoryEntityVersion,
-} from '@narrativeos/contracts';
 import type { Logger } from '@narrativeos/diagnostics';
 import type { KernelClient } from '@narrativeos/kernel-client';
+import { z } from 'zod';
+
+import { ProjectAgentQueryService, ProjectAgentToolError } from './project-agent-query-service';
 
 const LOOPBACK_HOST = '127.0.0.1';
 const MCP_PATH = '/mcp';
 const CAPABILITY_LIFETIME_MILLISECONDS = 24 * 60 * 60 * 1_000;
-const MAX_CHARACTER_RESULTS = 50;
+const MAX_SEARCH_RESULTS = 50;
+const MAX_SOURCE_RESULTS = 50;
+
+const searchKindSchema = z.enum([
+  'character',
+  'concept',
+  'event',
+  'location',
+  'organization',
+  'prop',
+  'world_rule',
+]);
+const narrativeSearchArgumentsSchema = z.object({
+  kinds: z.array(searchKindSchema).max(7).optional(),
+  limit: z.number().int().min(1).max(MAX_SEARCH_RESULTS).default(20),
+  query: z.string().trim().min(1).max(120),
+});
+const narrativeGetEntityArgumentsSchema = z.object({ entityId: z.uuid() });
+const plotGetPlanArgumentsSchema = z.object({
+  episodeNumber: z.number().int().min(1).max(1_000).optional(),
+});
+const scriptGetEpisodeArgumentsSchema = z.object({
+  episodeNumber: z.number().int().min(1).max(1_000),
+});
+const scriptGetSceneArgumentsSchema = z.object({ sceneId: z.uuid() });
+const projectListSourcesArgumentsSchema = z.object({
+  limit: z.number().int().min(1).max(MAX_SOURCE_RESULTS).default(20),
+  state: z.enum(['active', 'all', 'trashed']).default('active'),
+});
 
 interface ProjectCapability {
   readonly expiresAt: number;
@@ -36,27 +57,6 @@ export interface ProjectToolBinding {
 
 export interface ProjectToolBindingProvider {
   issue(projectId: string | null): ProjectToolBinding;
-}
-
-interface CharacterListItem {
-  readonly aliases: readonly string[];
-  readonly arcDirection: string | null;
-  readonly characterId: string;
-  readonly description: string;
-  readonly externalGoal: string | null;
-  readonly internalNeed: string | null;
-  readonly name: string;
-  readonly storyFunction: string | null;
-}
-
-interface CharacterListResult {
-  readonly contractVersion: 1;
-  readonly initialized: boolean;
-  readonly items: readonly CharacterListItem[];
-  readonly narrativeTitle: string | null;
-  readonly projectName: string;
-  readonly total: number;
-  readonly truncated: boolean;
 }
 
 /**
@@ -174,101 +174,93 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
 
   #createMcpServer(projectId: string | null): McpServer {
     const server = new McpServer(
-      { name: 'narrativeos-kernel-tools', version: '1.0.0' },
+      { name: 'narrativeos-kernel-tools', version: '1.1.0' },
       { capabilities: { tools: {} } },
+    );
+    const queries = new ProjectAgentQueryService(this.#kernel, projectId);
+
+    server.registerTool(
+      'project.get_overview',
+      {
+        description:
+          '读取当前项目的正式概览、故事核心、内容数量和创作进度。用户询问项目是什么、当前做到哪一步、已有多少内容或下一步做什么时优先调用。',
+        inputSchema: {},
+      },
+      async () => runTool(() => queries.getProjectOverview()),
+    );
+    server.registerTool(
+      'project.list_sources',
+      {
+        description:
+          '列出当前项目已登记的原始素材和导入文件元数据，不读取文件路径或文件正文。用户询问导入了什么、有哪些小说、剧本或参考素材时调用。',
+        inputSchema: projectListSourcesArgumentsSchema.shape,
+      },
+      async (arguments_) => runTool(() => queries.listSources(arguments_)),
     );
     server.registerTool(
       'narrative.list_characters',
       {
         description:
-          '读取当前 NarrativeOS 项目的正式人物列表。用户询问当前项目的人物、角色或角色设定时必须先调用此工具；不要根据聊天记录猜测。',
+          '读取当前项目的正式人物列表。用户询问当前项目的人物、角色或角色设定时调用；不要根据聊天记录猜测。',
         inputSchema: {},
       },
-      async () => {
-        try {
-          const result = await this.#listCharacters(projectId);
-          return {
-            content: [{ type: 'text' as const, text: JSON.stringify(result) }],
-            structuredContent: { ...result },
-          };
-        } catch (error) {
-          const failure = toToolFailure(error);
-          return {
-            content: [{ type: 'text' as const, text: JSON.stringify(failure) }],
-            isError: true,
-          };
-        }
+      async () => runTool(() => queries.listCharacters()),
+    );
+    server.registerTool(
+      'narrative.search',
+      {
+        description:
+          '在当前项目正式世界模型中搜索人物、地点、组织、道具、概念、世界规则和故事事件。需要寻找对象或事实时先搜索，再按需读取详情。',
+        inputSchema: narrativeSearchArgumentsSchema.shape,
       },
+      async (arguments_) => runTool(() => queries.searchNarrative(arguments_)),
+    );
+    server.registerTool(
+      'narrative.get_entity',
+      {
+        description:
+          '按 narrative.search 返回的稳定 entityId 读取一个正式故事实体的详情及相关事件。不能用名称代替 ID。',
+        inputSchema: narrativeGetEntityArgumentsSchema.shape,
+      },
+      async ({ entityId }) => runTool(() => queries.getEntity(entityId)),
+    );
+    server.registerTool(
+      'plot.get_plan',
+      {
+        description:
+          '读取正式剧情规划。省略 episodeNumber 时返回分集摘要；指定集数时展开该集的场景契约、Treatment 和 Beat。用户询问大纲、分集、场景规划或节奏时调用。',
+        inputSchema: plotGetPlanArgumentsSchema.shape,
+      },
+      async ({ episodeNumber }) => runTool(() => queries.getPlotPlan(episodeNumber)),
+    );
+    server.registerTool(
+      'script.get_episode',
+      {
+        description:
+          '按集数读取正式分集剧本摘要和各场动作、对白概况。用户询问某一集写了什么、有哪些场或是否已有剧本时调用。',
+        inputSchema: scriptGetEpisodeArgumentsSchema.shape,
+      },
+      async ({ episodeNumber }) => runTool(() => queries.getScriptEpisode(episodeNumber)),
+    );
+    server.registerTool(
+      'script.get_scene',
+      {
+        description:
+          '按 scriptSceneId 或 sceneContractId 读取一场正式剧本的动作、对白、表演节拍和互动。sceneId 必须来自剧情或剧本工具。',
+        inputSchema: scriptGetSceneArgumentsSchema.shape,
+      },
+      async ({ sceneId }) => runTool(() => queries.getScriptScene(sceneId)),
+    );
+    server.registerTool(
+      'workflow.get_status',
+      {
+        description:
+          '读取当前项目八步故事创作工作流的正式状态、阻塞条件和下一可执行阶段。用户需要继续创作或判断缺什么时调用。',
+        inputSchema: {},
+      },
+      async () => runTool(() => queries.getWorkflowStatus()),
     );
     return server;
-  }
-
-  async #listCharacters(projectId: string | null): Promise<CharacterListResult> {
-    if (projectId === null) {
-      throw new ToolGatewayError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
-    }
-    const projectResponse = projectOpenResponseSchema.parse(
-      await this.#kernel.request(createProjectOpenRequest(randomUUID(), projectId)),
-    );
-    if (!projectResponse.ok) {
-      throw new ToolGatewayError(projectResponse.error.code, projectResponse.error.message);
-    }
-    if (projectResponse.result.deliveryClassification.privacy === 'local-only') {
-      throw new ToolGatewayError(
-        'PROJECT_DATA_CLOUD_RESTRICTED',
-        '当前项目是仅本地模式，不能把人物内容发送给云端模型。',
-      );
-    }
-
-    const overviewResponse = narrativeGetOverviewResponseSchema.parse(
-      await this.#kernel.request(createNarrativeGetOverviewRequest(randomUUID(), projectId)),
-    );
-    if (!overviewResponse.ok) {
-      throw new ToolGatewayError(overviewResponse.error.code, overviewResponse.error.message);
-    }
-    const overview = overviewResponse.result;
-    if (overview === null) {
-      return {
-        contractVersion: 1,
-        initialized: false,
-        items: [],
-        narrativeTitle: null,
-        projectName: projectResponse.result.name,
-        total: 0,
-        truncated: false,
-      };
-    }
-
-    const baseline = overview.currentStoryBaseline;
-    const worldResponse = narrativeGetWorldStateResponseSchema.parse(
-      await this.#kernel.request(
-        createNarrativeGetWorldStateRequest(randomUUID(), {
-          branchId: baseline.mainBranchId,
-          canonScopeId: overview.targetCanon.canonScopeId,
-          entityIds: [],
-          projectId,
-          realityFrameId: baseline.mainRealityFrameId,
-          reviewScope: 'accepted',
-          storyBaselineId: baseline.storyBaselineId,
-          worldOrdinal: 0,
-        }),
-      ),
-    );
-    if (!worldResponse.ok) {
-      throw new ToolGatewayError(worldResponse.error.code, worldResponse.error.message);
-    }
-    const characters = worldResponse.result.entities
-      .filter((entity) => entity.entityTypeId === 'nos.core.character')
-      .toSorted(compareCharacters);
-    return {
-      contractVersion: 1,
-      initialized: true,
-      items: characters.slice(0, MAX_CHARACTER_RESULTS).map(toCharacterListItem),
-      narrativeTitle: overview.currentStoryDesign.title,
-      projectName: projectResponse.result.name,
-      total: characters.length,
-      truncated: characters.length > MAX_CHARACTER_RESULTS,
-    };
   }
 
   #pruneExpiredCapabilities(): void {
@@ -279,37 +271,20 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
   }
 }
 
-class ToolGatewayError extends Error {
-  public constructor(
-    public readonly code: string,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'ToolGatewayError';
+async function runTool<T extends Record<string, unknown>>(operation: () => Promise<T>) {
+  try {
+    const result = await operation();
+    return {
+      content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+      structuredContent: result,
+    };
+  } catch (error) {
+    const failure = toToolFailure(error);
+    return {
+      content: [{ type: 'text' as const, text: JSON.stringify(failure) }],
+      isError: true,
+    };
   }
-}
-
-function compareCharacters(left: StoryEntityVersion, right: StoryEntityVersion): number {
-  const byName = left.displayName.localeCompare(right.displayName, 'zh-CN');
-  return byName === 0 ? left.storyEntityId.localeCompare(right.storyEntityId) : byName;
-}
-
-function toCharacterListItem(entity: StoryEntityVersion): CharacterListItem {
-  const profile = characterProfile(entity);
-  return {
-    aliases: entity.aliases,
-    arcDirection: profile?.arcDirection ?? null,
-    characterId: entity.storyEntityId,
-    description: entity.description,
-    externalGoal: profile?.externalGoal ?? null,
-    internalNeed: profile?.internalNeed ?? null,
-    name: entity.displayName,
-    storyFunction: profile?.storyFunction ?? null,
-  };
-}
-
-function characterProfile(entity: StoryEntityVersion): CharacterNarrativeProfile | null {
-  return entity.narrativeProfile?.profileKind === 'character' ? entity.narrativeProfile : null;
 }
 
 function toToolFailure(error: unknown): {
@@ -317,12 +292,12 @@ function toToolFailure(error: unknown): {
   readonly message: string;
   readonly retryable: boolean;
 } {
-  if (error instanceof ToolGatewayError) {
+  if (error instanceof ProjectAgentToolError) {
     return { code: error.code, message: error.message, retryable: false };
   }
   return {
     code: 'TOOL_GATEWAY_FAILED',
-    message: '读取项目人物失败，请稍后重试。',
+    message: '读取项目数据失败，请稍后重试。',
     retryable: true,
   };
 }

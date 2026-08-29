@@ -2,12 +2,18 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import {
+  ARTIFACT_LIST_OPERATION,
+  NARRATIVE_GET_PLOT_PLAN_OPERATION,
   NARRATIVE_GET_OVERVIEW_OPERATION,
+  NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
+  NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
   NARRATIVE_GET_WORLD_STATE_OPERATION,
   PROJECT_OPEN_OPERATION,
   PROTOCOL_VERSION,
+  STORY_DEVELOPMENT_WORKFLOW_DEFINITION_RELEASE_ID,
   type NarrativeOverview,
   type ProjectDetails,
+  type StoryDevelopmentWorkflow,
   type WorldStateSnapshot,
 } from '@narrativeos/contracts';
 import type {
@@ -51,7 +57,22 @@ describe('NarrativeToolGateway', () => {
     const client = await connect(binding);
 
     const catalog = await client.listTools();
-    expect(catalog.tools.map((tool) => tool.name)).toContain('narrative.list_characters');
+    expect(catalog.tools.map((tool) => tool.name).toSorted()).toEqual(
+      [
+        'narrative.get_entity',
+        'narrative.list_characters',
+        'narrative.search',
+        'plot.get_plan',
+        'project.get_overview',
+        'project.list_sources',
+        'script.get_episode',
+        'script.get_scene',
+        'workflow.get_status',
+      ].toSorted(),
+    );
+    expect(JSON.stringify(catalog.tools.map((tool) => tool.inputSchema))).not.toContain(
+      'projectId',
+    );
 
     const result = await client.callTool({ arguments: {}, name: 'narrative.list_characters' });
     expect(result.isError).not.toBe(true);
@@ -73,6 +94,110 @@ describe('NarrativeToolGateway', () => {
       NARRATIVE_GET_OVERVIEW_OPERATION,
       NARRATIVE_GET_WORLD_STATE_OPERATION,
     ]);
+    expect(
+      request.mock.calls.map(([input]) => requestWorldOrdinal(input)).filter(isNumber),
+    ).toEqual([2_147_483_647]);
+  });
+
+  it('searches entities and loads details without accepting a project argument', async () => {
+    const request = kernelRequest();
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    const search = await client.callTool({
+      arguments: { kinds: ['location'], limit: 10, query: '旧港' },
+      name: 'narrative.search',
+    });
+    expect(search.isError).not.toBe(true);
+    expect(search.structuredContent).toMatchObject({
+      items: [
+        {
+          entityId: '83b8f769-d3f7-48fe-a627-70bb87ea49b2',
+          kind: 'location',
+          name: '旧港',
+        },
+      ],
+      total: 1,
+    });
+
+    const entity = await client.callTool({
+      arguments: { entityId: '735a49c2-fd8a-4648-b73d-5ce119086d95' },
+      name: 'narrative.get_entity',
+    });
+    expect(entity.isError).not.toBe(true);
+    expect(entity.structuredContent).toMatchObject({
+      entity: { kind: 'character', name: '林舟' },
+      projectName: '星海计划',
+    });
+    expect(
+      request.mock.calls.flatMap(([input]) =>
+        input.operation === NARRATIVE_GET_WORLD_STATE_OPERATION ? [requestProjectId(input)] : [],
+      ),
+    ).toEqual([PROJECT_ID, PROJECT_ID]);
+  });
+
+  it('rejects malformed tool arguments before querying the Kernel', async () => {
+    const request = kernelRequest();
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    const result = await client.callTool({
+      arguments: { limit: 51, projectId: 'forged', query: '港口' },
+      name: 'narrative.search',
+    });
+
+    expect(result.isError).toBe(true);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('composes a bounded overview and workflow status from Kernel queries', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    const overview = await client.callTool({ arguments: {}, name: 'project.get_overview' });
+    expect(overview.isError).not.toBe(true);
+    expect(overview.structuredContent).toMatchObject({
+      content: {
+        entities: 2,
+        entityKinds: { characters: 1, locations: 1 },
+        events: 0,
+        plotEpisodes: 0,
+        scriptVersions: 0,
+      },
+      narrative: { title: '逆风之海' },
+      workflow: { activeStageId: 'creative_brief', progress: { completed: 0, total: 8 } },
+    });
+
+    const workflowResult = await client.callTool({
+      arguments: {},
+      name: 'workflow.get_status',
+    });
+    expect(workflowResult.structuredContent).toMatchObject({
+      workflow: { activeStageLabel: '创作设定', status: 'active' },
+    });
+  });
+
+  it('returns explicit empty plot, script and source states', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    const plot = await client.callTool({ arguments: {}, name: 'plot.get_plan' });
+    expect(plot.structuredContent).toMatchObject({ state: 'plot_not_initialized' });
+
+    const script = await client.callTool({
+      arguments: { episodeNumber: 1 },
+      name: 'script.get_episode',
+    });
+    expect(script.isError).toBe(true);
+    expect(toolText(script)).toContain('EPISODE_NOT_FOUND');
+
+    const sources = await client.callTool({ arguments: {}, name: 'project.list_sources' });
+    expect(sources.structuredContent).toMatchObject({
+      artifacts: [],
+      documents: [],
+      returnedArtifacts: 0,
+      totalDocuments: 0,
+    });
   });
 
   it('rejects requests without the session capability', async () => {
@@ -161,6 +286,36 @@ function toolText(result: Awaited<ReturnType<Client['callTool']>>): string {
   return first.type === 'text' && typeof first.text === 'string' ? first.text : '';
 }
 
+function requestProjectId(request: InternalKernelRequest): string | null {
+  const payload: unknown = request.payload;
+  if (
+    typeof payload === 'object' &&
+    payload !== null &&
+    'projectId' in payload &&
+    typeof payload.projectId === 'string'
+  ) {
+    return payload.projectId;
+  }
+  return null;
+}
+
+function requestWorldOrdinal(request: InternalKernelRequest): number | null {
+  const payload: unknown = request.payload;
+  if (
+    typeof payload === 'object' &&
+    payload !== null &&
+    'worldOrdinal' in payload &&
+    typeof payload.worldOrdinal === 'number'
+  ) {
+    return payload.worldOrdinal;
+  }
+  return null;
+}
+
+function isNumber(value: number | null): value is number {
+  return value !== null;
+}
+
 function kernelRequest(
   privacy: 'cloud-allowed' | 'local-only' = 'cloud-allowed',
   overview: NarrativeOverview | null = narrativeOverview,
@@ -191,6 +346,42 @@ function kernelRequest(
         protocolVersion: PROTOCOL_VERSION,
         requestId: request.requestId,
         result: worldState,
+      };
+    }
+    if (request.operation === NARRATIVE_GET_PLOT_PLAN_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: { currentVersion: null, projectId: PROJECT_ID, state: 'not_initialized' },
+      };
+    }
+    if (request.operation === NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: { items: [], projectId: PROJECT_ID, state: 'empty' },
+      };
+    }
+    if (request.operation === NARRATIVE_GET_STORY_WORKFLOW_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: storyWorkflow,
+      };
+    }
+    if (request.operation === ARTIFACT_LIST_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: { items: [] },
       };
     }
     throw new Error(`Unexpected Kernel operation: ${request.operation}`);
@@ -271,6 +462,38 @@ const narrativeOverview: NarrativeOverview = {
   sourceCanons: [],
   sources: [],
   targetCanon: { canonScopeId: CANON_SCOPE_ID, kind: 'target', label: '目标正典' },
+};
+
+const workflowStageIds: readonly StoryDevelopmentWorkflow['activeStageId'][] = [
+  'creative_brief',
+  'story_core',
+  'world_building',
+  'storyline',
+  'plot_structure',
+  'scene_planning',
+  'validation',
+  'script_handoff',
+];
+
+const storyWorkflow: StoryDevelopmentWorkflow = {
+  activeStageId: 'creative_brief',
+  definitionReleaseId: STORY_DEVELOPMENT_WORKFLOW_DEFINITION_RELEASE_ID,
+  progress: { completed: 0, stale: 0, total: 8 },
+  projectId: PROJECT_ID,
+  stages: workflowStageIds.map((stageId, index) => ({
+    completion: null,
+    description: `创作阶段 ${String(index + 1)}`,
+    isActive: index === 0,
+    label: index === 0 ? '创作设定' : `阶段 ${String(index + 1)}`,
+    readiness: index === 0 ? 'ready' : 'blocked',
+    requirements: [],
+    stageId,
+    staleReason: null,
+  })),
+  status: 'active',
+  updatedAt: null,
+  version: 0,
+  workflowRunId: null,
 };
 
 const worldState: WorldStateSnapshot = {
