@@ -43,6 +43,7 @@ const SESSION_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/u;
 const STRUCTURED_AGENT_REASONING_EFFORT: RuntimeReasoningEffort = 'off';
 const DEFAULT_AGENT_RUN_TIMEOUT_MILLISECONDS = 170_000;
 const DEFAULT_AGENT_OUTPUT_GRACE_MILLISECONDS = 250;
+const MAX_AGENT_OUTPUT_CORRECTION_PROMPTS = 2;
 const PROVIDER_API_KEY_ENV = 'NARRATIVEOS_DSH_PROVIDER_API_KEY';
 
 export const MAIN_AGENT_SYSTEM_PROMPT =
@@ -112,6 +113,7 @@ interface AgentExecutionSlot {
   readonly runId: string;
   readonly sessionId: string;
   client: DshJsonRpcClient | undefined;
+  correctionPromptCount: number;
   idleObserved: boolean;
   idleTimer: ReturnType<typeof setTimeout> | undefined;
   outputRejected: boolean;
@@ -386,6 +388,7 @@ export class DshRuntimeAdapter {
       calls: new Set(),
       client: undefined,
       completion,
+      correctionPromptCount: 0,
       expectedToolName: request.payload.outputTool.name,
       idleObserved: false,
       idleTimer: undefined,
@@ -567,6 +570,26 @@ export class DshRuntimeAdapter {
     slot.idleTimer = setTimeout(() => {
       slot.idleTimer = undefined;
       const output = slot.toolBinding?.readAgentOutput();
+      if (
+        output === undefined &&
+        slot.outputRejected &&
+        slot.correctionPromptCount < MAX_AGENT_OUTPUT_CORRECTION_PROMPTS &&
+        slot.client !== undefined
+      ) {
+        slot.correctionPromptCount += 1;
+        slot.idleObserved = false;
+        void slot.client
+          .prompt(
+            slot.sessionId,
+            `上一轮结构化候选被校验拒绝，并且尚未提交修正。现在依据刚收到的校验错误修正全部问题，重新调用 ${slot.expectedToolName} 提交一份完整快照。不要解释计划，也不要停在“我会重试”；本轮必须以工具成功接收候选结束。`,
+          )
+          .catch((error: unknown) => {
+            if (slot.settled) return;
+            this.#reportAgentRuntimeFailure(slot.runId, 'agent-output-correction', error);
+            settleAgentExecution(slot, agentRuntimeError(slot.requestId, 'AGENT_RUNTIME_FAILED'));
+          });
+        return;
+      }
       settleAgentExecution(
         slot,
         output === undefined

@@ -573,6 +573,33 @@ test('allows the structured Agent to correct a rejected output tool call', async
   }
 });
 
+test('prompts the structured Agent to resubmit when it stops after a rejected output', async () => {
+  let outputReads = 0;
+  const fixture = await createStructuredAgentFixture(
+    correctionPromptRuntimeSource,
+    { agentOutputGraceMilliseconds: 10 },
+    () => {
+      outputReads += 1;
+      return outputReads >= 3 ? { title: '自动追问后的规范输出' } : undefined;
+    },
+  );
+  try {
+    const response = await fixture.runtime.handleAgentRuntimeRequest(
+      structuredAgentRequest(
+        '50000000-0000-4000-8000-000000000022',
+        '50000000-0000-4000-8000-000000000023',
+      ),
+    );
+
+    expect(response).toMatchObject({
+      ok: true,
+      result: { output: { title: '自动追问后的规范输出' }, stopReason: 'completed' },
+    });
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('keeps waiting when corrected output follows reordered idle without running status', async () => {
   let firstReadAt: number | undefined;
   const fixture = await createStructuredAgentFixture(
@@ -758,6 +785,18 @@ const correctedOutputWithoutRunningRuntimeSource = structuredRuntimeSource(`
   setTimeout(() => notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-2' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'accepted' }] }] } } } }), 150);
 `);
 
+const correctionPromptRuntimeSource = structuredRuntimeSource(`
+  notify('session.status', { sessionId, status: 'running' });
+  if (promptCount === 1) {
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-1', name: 'submit_candidate', arguments: '{}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-1' }, content: [{ type: 'tool-result', isError: true, content: [{ type: 'text', text: 'schema invalid' }] }] } } } });
+  } else {
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-2', name: 'submit_candidate', arguments: '{"title":"自动追问后的规范输出"}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-2' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'accepted' }] }] } } } });
+  }
+  notify('session.status', { sessionId, status: 'idle' });
+`);
+
 const hangingOutputRuntimeSource = structuredRuntimeSource(`
   notify('session.status', { sessionId, status: 'running' });
 `);
@@ -776,6 +815,7 @@ function structuredRuntimeSource(promptEvents: string, cancelEvents = ''): strin
   return String.raw`
 const readline = require('node:readline');
 let activeSessionId = '';
+let promptCount = 0;
 const send = (value) => process.stdout.write(JSON.stringify(value) + '\n');
 const notify = (method, params) => send({ jsonrpc: '2.0', method, params });
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
@@ -787,6 +827,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (frame.method === 'session/prompt') {
     const sessionId = frame.params.sessionId;
     activeSessionId = sessionId;
+    promptCount += 1;
     send({ id: frame.id, jsonrpc: '2.0', result: { messageId: 'message-1' } });
     ${promptEvents}
     return;
