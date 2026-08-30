@@ -1182,9 +1182,11 @@ describe('ProjectSpacePanel', () => {
       '本次候选没有通过完整性检查，请回到对话中重试；项目正式内容没有变化。',
     );
     expect(screen.queryByText('AGENT_OUTPUT_REJECTED')).toBeNull();
+    expect(screen.queryByRole('button', { name: '切换模型' })).toBeNull();
   });
 
   it('explains exhausted model credit with a safe recovery action', async () => {
+    const onOpenModelSettings = vi.fn();
     const failedWorldBuildingWorkspace: StoryStageAgentWorkspace = {
       ...runningWorldBuildingWorkspace,
       activeRun: {
@@ -1205,6 +1207,7 @@ describe('ProjectSpacePanel', () => {
         })}
         focusRequest={focusRequest('production', 'pending', { label: '检查余额不足提示' })}
         onClose={() => {}}
+        onOpenModelSettings={onOpenModelSettings}
         project={project}
       />,
     );
@@ -1214,6 +1217,9 @@ describe('ProjectSpacePanel', () => {
     );
     expect(screen.queryByText('AI_CREDIT_EXHAUSTED')).toBeNull();
     expect(screen.queryByText('Insufficient Balance')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '切换模型' }));
+    expect(onOpenModelSettings).toHaveBeenCalledOnce();
   });
 
   it('isolates an in-flight candidate review when the active project changes', async () => {

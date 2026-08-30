@@ -101,6 +101,7 @@
 .moduleMenuItem:focus-visible,
 .tab:focus-visible,
 .focusNotice button:focus-visible,
+.runStateAction:focus-visible,
 .candidateActions button:focus-visible,
 .errorState button:focus-visible {
   outline: none;
@@ -481,6 +482,19 @@
 .runState[data-status='failed'] {
   border-color: var(--nos-sys-color-status-danger-border);
   background: var(--nos-sys-color-status-danger-soft);
+}
+
+.runStateAction {
+  width: fit-content;
+  height: var(--nos-control-height-sm);
+  margin-top: var(--nos-space-1);
+  padding: 0 var(--nos-space-3);
+  border: 1px solid var(--nos-sys-color-status-danger-border);
+  border-radius: var(--nos-radius-sm);
+  color: var(--nos-sys-color-status-danger);
+  background: var(--nos-sys-color-surface-base);
+  cursor: pointer;
+  font: var(--nos-font-ui-label);
 }
 
 .candidateCard {

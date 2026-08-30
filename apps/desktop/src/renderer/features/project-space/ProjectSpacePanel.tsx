@@ -51,6 +51,7 @@ export interface ProjectSpacePanelProps {
   readonly contentRevision?: number;
   readonly focusRequest?: ProjectSpaceFocusRequest | null;
   readonly onClose: () => void;
+  readonly onOpenModelSettings?: () => void;
   readonly project: ProjectSummary;
   readonly topInset?: number;
 }
@@ -87,6 +88,7 @@ export function ProjectSpacePanel({
   contentRevision = 0,
   focusRequest = null,
   onClose,
+  onOpenModelSettings,
   project,
   topInset = 0,
 }: ProjectSpacePanelProps) {
@@ -534,6 +536,7 @@ export function ProjectSpacePanel({
             <ProjectSpaceContent
               data={viewState.data}
               focusTargetKey={activeFocus?.target?.key}
+              onOpenModelSettings={onOpenModelSettings}
               onReviewCandidate={reviewCandidate}
               reviewInProgress={candidateReview !== null}
               reviewingCandidateId={
@@ -598,6 +601,7 @@ function StoryboardScenePicker({
 function ProjectSpaceContent({
   data,
   focusTargetKey,
+  onOpenModelSettings,
   onReviewCandidate,
   reviewInProgress,
   reviewingCandidateId,
@@ -605,6 +609,7 @@ function ProjectSpaceContent({
 }: {
   readonly data: ProjectSpaceViewData;
   readonly focusTargetKey?: string | undefined;
+  readonly onOpenModelSettings?: (() => void) | undefined;
   readonly onReviewCandidate: (
     kind: CandidateKind,
     action: CandidateAction,
@@ -727,6 +732,7 @@ function ProjectSpaceContent({
       <PendingCandidatesContent
         creativeBrief={data.creativeBrief}
         directing={data.directing}
+        onOpenModelSettings={onOpenModelSettings}
         onReviewCandidate={onReviewCandidate}
         plot={data.plot}
         plotStructure={data.plotStructure}
@@ -1792,6 +1798,7 @@ function TruncationNotice({ shown, total }: { readonly shown: number; readonly t
 function PendingCandidatesContent({
   creativeBrief,
   directing,
+  onOpenModelSettings,
   onReviewCandidate,
   plot,
   plotStructure,
@@ -1808,6 +1815,7 @@ function PendingCandidatesContent({
 }: {
   readonly creativeBrief: CreativeBriefAgentWorkspace;
   readonly directing: SceneDirectingAgentProjectWorkspace;
+  readonly onOpenModelSettings?: (() => void) | undefined;
   readonly onReviewCandidate: (
     kind: CandidateKind,
     action: CandidateAction,
@@ -1863,7 +1871,11 @@ function PendingCandidatesContent({
         <strong>AI 候选不会自动覆盖项目正式内容</strong>
         <span>先查看内容，再明确采纳或放弃。采纳后才会写入项目事实。</span>
       </div>
-      <CandidateRunState label="创作设定" workspace={creativeBrief} />
+      <CandidateRunState
+        label="创作设定"
+        onOpenModelSettings={onOpenModelSettings}
+        workspace={creativeBrief}
+      />
       {briefCandidate?.status === 'pending' && (
         <CandidateReviewCard
           candidateId={briefCandidate.candidateId}
@@ -1881,7 +1893,11 @@ function PendingCandidatesContent({
           title={briefCandidate.content.creativeSetting?.workingTitle ?? '待确认的创作方向'}
         />
       )}
-      <CandidateRunState label="故事核心" workspace={storyCore} />
+      <CandidateRunState
+        label="故事核心"
+        onOpenModelSettings={onOpenModelSettings}
+        workspace={storyCore}
+      />
       {coreCandidate?.status === 'pending' && (
         <CandidateReviewCard
           candidateId={coreCandidate.candidateId}
@@ -1902,7 +1918,11 @@ function PendingCandidatesContent({
           title={coreCandidate.content.title}
         />
       )}
-      <CandidateRunState label="人物与世界" workspace={worldBuilding} />
+      <CandidateRunState
+        label="人物与世界"
+        onOpenModelSettings={onOpenModelSettings}
+        workspace={worldBuilding}
+      />
       {worldCandidate?.status === 'pending' &&
         worldCandidate.content.stageId === 'world_building' && (
           <CandidateReviewCard
@@ -1923,7 +1943,11 @@ function PendingCandidatesContent({
             title="人物、地点与世界规则"
           />
         )}
-      <CandidateRunState label="故事线" workspace={storyline} />
+      <CandidateRunState
+        label="故事线"
+        onOpenModelSettings={onOpenModelSettings}
+        workspace={storyline}
+      />
       {storylineCandidate?.status === 'pending' &&
         storylineCandidate.content.stageId === 'storyline' && (
           <CandidateReviewCard
@@ -1949,7 +1973,11 @@ function PendingCandidatesContent({
             title="事件因果与人物推进"
           />
         )}
-      <CandidateRunState label="剧情结构" workspace={plotStructure} />
+      <CandidateRunState
+        label="剧情结构"
+        onOpenModelSettings={onOpenModelSettings}
+        workspace={plotStructure}
+      />
       {plotCandidate?.status === 'pending' && (
         <StoryPlotCandidateCard
           candidate={plotCandidate}
@@ -1962,7 +1990,11 @@ function PendingCandidatesContent({
           worldSnapshot={worldSnapshot}
         />
       )}
-      <CandidateRunState label="场景规划" workspace={scenePlanning} />
+      <CandidateRunState
+        label="场景规划"
+        onOpenModelSettings={onOpenModelSettings}
+        workspace={scenePlanning}
+      />
       {sceneCandidate?.status === 'pending' &&
         sceneCandidate.content.stageId === 'scene_planning' && (
           <StoryPlotCandidateCard
@@ -1976,7 +2008,11 @@ function PendingCandidatesContent({
             worldSnapshot={worldSnapshot}
           />
         )}
-      <CandidateRunState label="分集剧本" workspace={screenplay} />
+      <CandidateRunState
+        label="分集剧本"
+        onOpenModelSettings={onOpenModelSettings}
+        workspace={screenplay}
+      />
       {screenplayCandidate?.status === 'pending' && (
         <ScreenplayCandidateCard
           candidate={screenplayCandidate}
@@ -2007,6 +2043,7 @@ function PendingCandidatesContent({
           >
             <CandidateRunState
               label={workspace.scene?.heading ?? '场面导演'}
+              onOpenModelSettings={onOpenModelSettings}
               workspace={workspace}
             />
             {candidate?.status === 'pending' && (
@@ -2047,6 +2084,7 @@ function PendingCandidatesContent({
           >
             <CandidateRunState
               label={`${workspace.scene?.heading ?? '场景'}镜头`}
+              onOpenModelSettings={onOpenModelSettings}
               workspace={workspace}
             />
             {candidate?.status === 'pending' && (
@@ -2087,6 +2125,7 @@ function PendingCandidatesContent({
           >
             <CandidateRunState
               label={`${workspace.scene?.heading ?? '场景'}分镜板`}
+              onOpenModelSettings={onOpenModelSettings}
               workspace={workspace}
             />
             {candidate?.status === 'pending' && (
@@ -3385,9 +3424,11 @@ function ScreenplayCandidateCard({
 
 function CandidateRunState({
   label,
+  onOpenModelSettings,
   workspace,
 }: {
   readonly label: string;
+  readonly onOpenModelSettings?: (() => void) | undefined;
   readonly workspace:
     | CreativeBriefAgentWorkspace
     | ScreenplayAgentWorkspace
@@ -3412,11 +3453,18 @@ function CandidateRunState({
     );
   }
   if (run.status === 'failed' || run.status === 'interrupted') {
+    const canSwitchModel =
+      run.errorCode === 'AI_CREDIT_EXHAUSTED' && onOpenModelSettings !== undefined;
     return (
       <div className={css.runState} data-status="failed" role="alert">
         <div>
           <strong>{label}生成失败</strong>
           <small>{agentRunFailureMessage(run.errorCode)}</small>
+          {canSwitchModel && (
+            <button className={css.runStateAction} onClick={onOpenModelSettings} type="button">
+              切换模型
+            </button>
+          )}
         </div>
       </div>
     );

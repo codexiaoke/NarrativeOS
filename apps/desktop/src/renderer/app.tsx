@@ -769,6 +769,10 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
               bridge={bridge}
               focusRequest={projectSpaceFocusRequest}
               onClose={() => setProjectSpaceOpen(false)}
+              onOpenModelSettings={() => {
+                setSettingsSection('models');
+                setSettingsOpen(true);
+              }}
               project={selectedProject}
               topInset={isMacOS ? 20 : 0}
             />
