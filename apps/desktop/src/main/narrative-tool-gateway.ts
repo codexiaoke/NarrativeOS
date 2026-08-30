@@ -20,7 +20,8 @@ import type { AgentRuntimeExecuteRequest } from '@narrativeos/contracts/internal
 import type { Logger } from '@narrativeos/diagnostics';
 import type { KernelClient } from '@narrativeos/kernel-client';
 import type { RuntimeModelSelection } from '@narrativeos/runtime-contracts';
-import Ajv, { type ErrorObject, type ValidateFunction } from 'ajv';
+import { type ErrorObject, type ValidateFunction } from 'ajv';
+import Ajv2020 from 'ajv/dist/2020.js';
 import { z } from 'zod';
 
 import { ProjectAgentQueryService, ProjectAgentToolError } from './project-agent-query-service';
@@ -33,7 +34,7 @@ const MCP_PATH = '/mcp';
 const CAPABILITY_LIFETIME_MILLISECONDS = 24 * 60 * 60 * 1_000;
 const MAX_SEARCH_RESULTS = 50;
 const MAX_SOURCE_RESULTS = 50;
-const agentOutputAjv = new Ajv({ allErrors: true, strict: false, validateFormats: false });
+const agentOutputAjv = new Ajv2020({ allErrors: true, strict: false, validateFormats: false });
 
 const searchKindSchema = z.enum([
   'character',

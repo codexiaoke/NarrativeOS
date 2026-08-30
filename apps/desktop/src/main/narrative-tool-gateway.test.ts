@@ -32,6 +32,7 @@ import {
   PRODUCTION_GET_STORYBOARD_WORKSPACE_OPERATION,
   PRODUCTION_PREPARE_SCENE_MEDIA_HANDOFF_OPERATION,
   PROTOCOL_VERSION,
+  plotStructureStageProposalSchema,
   STORY_DEVELOPMENT_WORKFLOW_DEFINITION_RELEASE_ID,
   type NarrativeOverview,
   type ProjectDetails,
@@ -49,12 +50,14 @@ import {
   type WorldStateSnapshot,
 } from '@narrativeos/contracts';
 import type {
+  AgentRuntimeExecuteRequest,
   InternalKernelRequest,
   InternalKernelResponse,
 } from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
 import type { KernelClient } from '@narrativeos/kernel-client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 
 import { NarrativeToolGateway, type ProjectToolBinding } from './narrative-tool-gateway';
 
@@ -110,6 +113,24 @@ afterEach(async () => {
 });
 
 describe('NarrativeToolGateway', () => {
+  it('compiles the complete draft 2020-12 plot structure output contract', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const parameters = z.toJSONSchema(
+      plotStructureStageProposalSchema,
+    ) as AgentRuntimeExecuteRequest['payload']['outputTool']['parameters'];
+
+    const binding = gateway.issueAgent({
+      description: '提交剧情结构候选。',
+      label: '剧情结构候选',
+      name: 'submit_story_plot_stage_proposal',
+      parameters,
+    });
+
+    expect(parameters.$schema).toBe('https://json-schema.org/draft/2020-12/schema');
+    expect(binding.readAgentOutput?.()).toBeUndefined();
+    binding.release();
+  });
+
   it('exposes exactly one schema-bound output tool for an isolated Agent capability', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({
