@@ -6,6 +6,8 @@ NarrativeOS 是一款本地优先、AI 原生的叙事内容生产操作系统�
 
 项目的详细定位、技术盘点与进度判断见 [`docs/project-analysis-2026-08-30.md`](docs/project-analysis-2026-08-30.md)。
 
+最新 C 端真实验收已通过 Electron 界面创建 3 集项目，并将故事推进到 `5/8`；当前因已配置的 DeepSeek API 账户余额不足暂停在场景规划。已完成路径、修复记录与恢复测试步骤见 [`docs/c-end-e2e-acceptance-2026-08-31.md`](docs/c-end-e2e-acceptance-2026-08-31.md)。
+
 ## 当前能力
 
 当前代码已经支持：
@@ -144,12 +146,13 @@ MCP 网关测试需要监听本机回环地址；受限沙箱环境可能因禁�
 ## 项目文档
 
 - [`docs/project-analysis-2026-08-30.md`](docs/project-analysis-2026-08-30.md)：当前产品、技术架构、进度、风险与下一步建议；
+- [`docs/c-end-e2e-acceptance-2026-08-31.md`](docs/c-end-e2e-acceptance-2026-08-31.md)：真实 Electron C 端全链路验收、修复记录与当前阻断；
 - [`prototypes/README.md`](prototypes/README.md)：静态 UI 原型说明；
 - [`prototypes/narrative-workbench/index.html`](prototypes/narrative-workbench/index.html)：叙事工作台视觉原型。
 
 ## 当前优先级
 
-1. 保持 README、项目分析和后续架构决策与代码同步；
-2. 修复全量测试中的异步超时抖动，恢复稳定的默认质量门禁；
+1. 恢复可用模型后，从当前 `5/8` 项目继续走完故事、完整分集剧本、导演和分镜的 C 端真实验收；
+2. 让所有结构化创作子 Agent 与设置中心的多 Provider 能力保持一致，完善远端备用模型和本地模型切换；
 3. 打通“正式分镜 → ComfyUI → 输出 Artifact → Candidate → 人工采用”的真实图片生成闭环；
 4. 再扩展视频、音频、时间线、成片导出和发行增长能力。
