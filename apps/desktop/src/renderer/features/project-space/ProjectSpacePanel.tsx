@@ -178,10 +178,12 @@ export function ProjectSpacePanel({
   }, [activeFocus, viewState]);
 
   useEffect(() => {
-    const followedUpdate =
-      interactionMode === 'follow' && contentRevision !== lastFollowRevision.current;
+    const contentChanged = contentRevision !== lastFollowRevision.current;
+    const followedUpdate = interactionMode === 'follow' && contentChanged;
+    const pendingCandidateUpdate =
+      moduleId === 'production' && tabId === 'pending' && contentChanged;
     lastFollowRevision.current = contentRevision;
-    if (followedUpdate) cache.current.delete(viewKey);
+    if (followedUpdate || pendingCandidateUpdate) cache.current.delete(viewKey);
     const sequence = ++loadSequence.current;
     const cached = cache.current.get(viewKey);
     if (cached !== undefined) {

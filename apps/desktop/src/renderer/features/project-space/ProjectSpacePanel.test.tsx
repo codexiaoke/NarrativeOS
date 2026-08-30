@@ -725,6 +725,52 @@ describe('ProjectSpacePanel', () => {
     expect(getPlotPlan).not.toHaveBeenCalled();
   });
 
+  it('refreshes a manually opened Pending view when a revised candidate arrives', async () => {
+    let currentStorylineWorkspace = storylineCandidateWorkspace;
+    const getStoryStageAgentWorkspace = vi.fn(async (_projectId, stageId) =>
+      stageId === 'world_building' ? emptyWorldBuildingWorkspace : currentStorylineWorkspace,
+    );
+    const runtime = projectSpaceBridge({
+      getCreativeBriefAgentWorkspace: async () => emptyCreativeBriefWorkspace,
+      getOverview: async () => narrativeOverview,
+      getScreenplayAgentWorkspace: async () => emptyScreenplayWorkspace,
+      getStoryAgentWorkspace: async () => emptyStoryCoreWorkspace,
+      getStoryStageAgentWorkspace,
+      getWorldState: async () => storylineWorldState,
+    });
+    const { rerender } = render(
+      <ProjectSpacePanel bridge={runtime} onClose={() => {}} project={project} />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+    selectModule('制作');
+    fireEvent.click(screen.getByRole('button', { name: '待确认' }));
+    expect(
+      await screen.findByText(storylineCandidateWorkspace.latestCandidate?.content.summary ?? ''),
+    ).toBeTruthy();
+
+    const revisedSummary = '已完成中文校正的第二批故事线候选。';
+    const latestCandidate = currentStorylineWorkspace.latestCandidate;
+    if (latestCandidate === null) throw new Error('Storyline candidate fixture is missing.');
+    currentStorylineWorkspace = {
+      ...currentStorylineWorkspace,
+      latestCandidate: {
+        ...latestCandidate,
+        content: { ...latestCandidate.content, summary: revisedSummary },
+      },
+    };
+    rerender(
+      <ProjectSpacePanel
+        bridge={runtime}
+        contentRevision={1}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByText(revisedSummary)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '待确认' })).toBeTruthy();
+  });
+
   it('lets a user review every later story candidate without exposing model rationale', async () => {
     const rejectStoryStageAgentCandidate = vi.fn(async (input) =>
       input.stageId === 'world_building' ? emptyWorldBuildingWorkspace : emptyStorylineWorkspace,
@@ -1045,7 +1091,7 @@ describe('ProjectSpacePanel', () => {
   });
 });
 
-function selectModule(label: '分镜' | '故事' | '剧本' | '生成'): void {
+function selectModule(label: '分镜' | '故事' | '剧本' | '生成' | '制作'): void {
   fireEvent.click(screen.getByLabelText('切换项目空间模块'));
   fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${label}`, 'u') }));
 }
