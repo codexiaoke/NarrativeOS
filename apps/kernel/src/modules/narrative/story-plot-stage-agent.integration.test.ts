@@ -67,6 +67,42 @@ describe('plot and scene planning stage agents', () => {
     const database = new Database(databasePath);
     try {
       database.exec(`
+        DROP TABLE production_scene_media_generation_handoff_commands;
+        DROP TABLE production_scene_media_generation_handoff_versions;
+        DROP TABLE production_scene_media_generation_handoff_heads;
+        DROP TABLE production_scene_media_generation_handoff_audit_log;
+        DROP TABLE production_scene_media_generation_handoff_outbox;
+        DELETE FROM schema_migrations
+          WHERE migration_id = '0048_project_scene_media_generation_handoff';
+        DROP TABLE production_storyboard_panel_agent_adoption_panels;
+        DROP TABLE production_storyboard_panel_agent_adoptions;
+        DROP TABLE production_storyboard_panel_agent_review_commands;
+        DROP TABLE production_storyboard_panel_agent_candidates;
+        DROP TABLE production_storyboard_panel_agent_attempts;
+        DROP TABLE production_storyboard_panel_agent_runs;
+        DROP TABLE production_storyboard_panel_agent_audit_log;
+        DROP TABLE production_storyboard_panel_agent_outbox;
+        DELETE FROM schema_migrations
+          WHERE migration_id = '0047_project_storyboard_panel_agent';
+        DROP TABLE production_scene_shot_agent_adoption_plans;
+        DROP TABLE production_scene_shot_agent_adoptions;
+        DROP TABLE production_scene_shot_agent_review_commands;
+        DROP TABLE production_scene_shot_agent_candidates;
+        DROP TABLE production_scene_shot_agent_attempts;
+        DROP TABLE production_scene_shot_agent_runs;
+        DROP TABLE production_scene_shot_agent_audit_log;
+        DROP TABLE production_scene_shot_agent_outbox;
+        DELETE FROM schema_migrations
+          WHERE migration_id = '0046_project_scene_shot_agent';
+        DROP TABLE production_scene_directing_agent_adoptions;
+        DROP TABLE production_scene_directing_agent_review_commands;
+        DROP TABLE production_scene_directing_agent_candidates;
+        DROP TABLE production_scene_directing_agent_attempts;
+        DROP TABLE production_scene_directing_agent_runs;
+        DROP TABLE production_scene_directing_agent_audit_log;
+        DROP TABLE production_scene_directing_agent_outbox;
+        DELETE FROM schema_migrations
+          WHERE migration_id = '0045_project_scene_directing_agent';
         DELETE FROM schema_migrations
           WHERE migration_id = '0044_project_legacy_scene_planning_candidate_cleanup';
         DELETE FROM schema_migrations
