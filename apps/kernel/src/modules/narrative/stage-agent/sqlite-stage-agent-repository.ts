@@ -24,7 +24,7 @@ interface RunRow {
   readonly errorCode: string | null;
   readonly modelId: string;
   readonly promptTemplateVersionId: string;
-  readonly providerId: 'deepseek' | 'loopback_openai';
+  readonly providerId: string;
   readonly runId: string;
   readonly stageId: ExecutableStoryStageAgentStageId;
   readonly status: string;
@@ -75,7 +75,7 @@ export interface StageAgentPreparedRun {
   readonly promptHash: string;
   readonly promptTemplateVersionId: string;
   readonly providerBaseUrl: string;
-  readonly providerId: 'deepseek' | 'loopback_openai';
+  readonly providerId: string;
   readonly realityFrameId: string;
   readonly runId: string;
   readonly stageId: ExecutableStoryStageAgentStageId;
@@ -89,7 +89,7 @@ export interface StageAgentExecutionRecord {
   readonly credentialRef: string | null;
   readonly modelId: string;
   readonly providerBaseUrl: string;
-  readonly providerId: 'deepseek' | 'loopback_openai';
+  readonly providerId: string;
   readonly runId: string;
   readonly stageId: ExecutableStoryStageAgentStageId;
   readonly systemPrompt: string;

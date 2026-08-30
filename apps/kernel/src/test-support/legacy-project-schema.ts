@@ -1,6 +1,11 @@
 import type Database from 'better-sqlite3';
 
 function dropSceneTreatmentSchema(database: Database.Database): void {
+  database
+    .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0049_project_agent_provider_profile_ids'",
+    )
+    .run();
   const mediaHandoffPresent = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'production_scene_media_generation_handoff_heads'",

@@ -2,8 +2,10 @@ import { z } from 'zod';
 
 import {
   DEEPSEEK_PROVIDER_ID,
+  LOOPBACK_OPENAI_PROVIDER_ID,
   aiProviderBaseUrlSchema,
   aiProviderCredentialRefSchema,
+  aiProviderProfileIdSchema,
 } from './ai-provider';
 import { creativeDecisionProposalSchema, creativeDecisionSchema } from './creative-decision';
 import {
@@ -101,10 +103,34 @@ export const deepSeekStoryAgentProviderSchema = z
   })
   .strict();
 
-export const storyAgentProviderSchema = z.discriminatedUnion('providerId', [
+export const apiKeyStoryAgentProviderSchema = z
+  .object({
+    baseUrl: aiProviderBaseUrlSchema,
+    credentialRef: aiProviderCredentialRefSchema,
+    dataOutboundApproved: z.literal(true),
+    modelId: z.string().trim().min(1).max(120),
+    providerId: aiProviderProfileIdSchema,
+  })
+  .strict()
+  .superRefine((provider, context) => {
+    if (
+      provider.providerId === 'loopback_openai' ||
+      provider.providerId === LOOPBACK_OPENAI_PROVIDER_ID
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'The reserved loopback Provider ID cannot use API-key authentication.',
+        path: ['providerId'],
+      });
+    }
+  });
+
+export const storyAgentProviderSchema = z.union([
   loopbackOpenAiProviderSchema,
-  deepSeekStoryAgentProviderSchema,
+  apiKeyStoryAgentProviderSchema,
 ]);
+
+export const storyAgentProviderIdSchema = aiProviderProfileIdSchema;
 
 export const storyCoreCandidateContentSchema = z
   .object({
@@ -128,7 +154,7 @@ export const storyAgentRunSchema = z
     createdAt: z.iso.datetime(),
     errorCode: z.string().min(1).max(80).nullable(),
     modelId: z.string().min(1).max(120),
-    providerId: z.enum(['deepseek', 'loopback_openai']),
+    providerId: storyAgentProviderIdSchema,
     promptTemplateVersionId: z.string().min(1).max(120),
     runId: z.uuid(),
     status: storyAgentRunStatusSchema,
@@ -258,7 +284,16 @@ export const narrativeRejectStoryAgentCandidateResponseSchema = responseSchema(
 
 export type LoopbackOpenAiProvider = z.infer<typeof loopbackOpenAiProviderSchema>;
 export type DeepSeekStoryAgentProvider = z.infer<typeof deepSeekStoryAgentProviderSchema>;
+export type ApiKeyStoryAgentProvider = z.infer<typeof apiKeyStoryAgentProviderSchema>;
 export type StoryAgentProvider = z.infer<typeof storyAgentProviderSchema>;
+
+export function storyAgentProviderCredentialRef(provider: StoryAgentProvider): string | null {
+  return 'credentialRef' in provider ? provider.credentialRef : null;
+}
+
+export function storyAgentProviderUsesOutboundData(provider: StoryAgentProvider): boolean {
+  return 'credentialRef' in provider;
+}
 export type StoryAgentCandidate = z.infer<typeof storyAgentCandidateSchema>;
 export type StoryAgentCandidateHistoryEntry = z.infer<typeof storyAgentCandidateHistoryEntrySchema>;
 export type StoryAgentMessage = z.infer<typeof storyAgentMessageSchema>;

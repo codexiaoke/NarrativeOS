@@ -67,6 +67,8 @@ describe('plot and scene planning stage agents', () => {
     const database = new Database(databasePath);
     try {
       database.exec(`
+        DELETE FROM schema_migrations
+          WHERE migration_id = '0049_project_agent_provider_profile_ids';
         DROP TABLE production_scene_media_generation_handoff_commands;
         DROP TABLE production_scene_media_generation_handoff_versions;
         DROP TABLE production_scene_media_generation_handoff_heads;

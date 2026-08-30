@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
-  DEEPSEEK_CREDENTIAL_REF,
+  storyAgentProviderCredentialRef,
+  storyAgentProviderUsesOutboundData,
   type ExecutableStoryStageAgentStageId,
   type NarrativeAdoptStoryStageAgentCandidateRequest,
   type NarrativeCancelStoryStageAgentRunRequest,
@@ -74,7 +75,7 @@ export class StoryStageAgentService {
     await this.options.workflows.assertAgentStage(input.projectId, input.stageId);
     await this.#reconcile(input.projectId);
     const overview = await this.#requireOverview(input.projectId);
-    if (input.provider.providerId === 'deepseek') {
+    if (storyAgentProviderUsesOutboundData(input.provider)) {
       const project = await this.options.projectPolicy.openProject(input.projectId);
       if (project.deliveryClassification.privacy === 'local-only') {
         throw new NarrativeError(
@@ -143,10 +144,9 @@ export class StoryStageAgentService {
         contextContent: compilation.contextContent,
         contextHash: compilation.contextHash,
         contextSnapshotId: ids.contextSnapshotId,
-        credentialRef:
-          input.provider.providerId === 'deepseek' ? input.provider.credentialRef : null,
+        credentialRef: storyAgentProviderCredentialRef(input.provider),
         createdAt,
-        dataOutboundApproved: input.provider.providerId === 'deepseek',
+        dataOutboundApproved: storyAgentProviderUsesOutboundData(input.provider),
         idempotencyKey: input.idempotencyKey,
         instruction: input.instruction,
         intentHash,
@@ -317,12 +317,12 @@ export class StoryStageAgentService {
           payload: {
             model: {
               authentication:
-                execution.providerId === 'deepseek'
-                  ? {
+                execution.credentialRef === null
+                  ? { kind: 'none' }
+                  : {
                       credentialRef: requireCredentialRef(execution.credentialRef),
                       kind: 'credential_ref',
-                    }
-                  : { kind: 'none' },
+                    },
               baseUrl: execution.providerBaseUrl,
               id: execution.modelId,
               providerId: execution.providerId,
@@ -598,7 +598,6 @@ function validationIssuePaths(error: unknown): readonly string[] {
 }
 
 function requireCredentialRef(value: string | null): string {
-  if (value === null || value !== DEEPSEEK_CREDENTIAL_REF)
-    throw new StageAgentExecutionError('CREDENTIAL_REF_MISSING');
+  if (value === null) throw new StageAgentExecutionError('CREDENTIAL_REF_MISSING');
   return value;
 }

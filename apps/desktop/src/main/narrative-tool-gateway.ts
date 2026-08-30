@@ -683,7 +683,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               credentialRef: profile.authentication.credentialRef,
               dataOutboundApproved: true as const,
               modelId: capability.modelSelection.modelId,
-              providerId: 'deepseek' as const,
+              providerId: profile.id,
             }
           : profile === undefined
             ? {

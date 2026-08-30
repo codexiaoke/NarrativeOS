@@ -278,7 +278,76 @@ describe('Story Architect Agent lifecycle', () => {
     await service.close();
   });
 
-  it('blocks DeepSeek when the project privacy policy is local-only', async () => {
+  it('persists an arbitrary API-key Profile ID and credential reference end to end', async () => {
+    const runtime = new DeferredAgentRuntime();
+    const { projectId, service, workspaceRoot } = await createProjectService(runtime);
+    const initialized = await service.handle(
+      createNarrativeInitializeRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        logline: '守塔人必须在风暴前修复最后一盏灯。',
+        mode: 'original',
+        projectId,
+        title: '最后的灯塔',
+      }),
+    );
+    expect(initialized?.ok).toBe(true);
+    await enterStoryCore(service, projectId);
+    const credentialRef = 'nos.credential.ai-provider.openai-main';
+    const started = await service.handle(
+      createNarrativeStartStoryAgentRunRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        instruction: '强化人物选择。',
+        projectId,
+        provider: {
+          baseUrl: 'https://api.openai.com/v1',
+          credentialRef,
+          dataOutboundApproved: true,
+          modelId: 'gpt-test',
+          providerId: 'openai-main',
+        },
+      }),
+    );
+    expect(started?.ok).toBe(true);
+    await vi.waitFor(() => expect(runtime.ready).toBe(true));
+    expect(runtime.request?.payload.model).toEqual({
+      authentication: { credentialRef, kind: 'credential_ref' },
+      baseUrl: 'https://api.openai.com/v1',
+      id: 'gpt-test',
+      providerId: 'openai-main',
+    });
+
+    const database = new Database(
+      path.join(workspaceRoot, 'projects', `${projectId}.nosproj`, 'project.sqlite'),
+      { readonly: true },
+    );
+    try {
+      expect(
+        database
+          .prepare(
+            `SELECT provider_kind AS providerKind, credential_ref AS credentialRef,
+              data_outbound_approved AS dataOutboundApproved FROM agent_runs`,
+          )
+          .get(),
+      ).toEqual({
+        credentialRef,
+        dataOutboundApproved: 1,
+        providerKind: 'openai-main',
+      });
+    } finally {
+      database.close();
+    }
+    runtime.complete(
+      storyCoreOutput({
+        logline: '守塔人必须在亲情和船队之间做出选择。',
+        rationale: '强化选择。',
+        themeDirection: '责任',
+        title: '风暴守望者',
+      }),
+    );
+    await service.close();
+  });
+
+  it('blocks every API-key Provider when the project privacy policy is local-only', async () => {
     const runtime = new DeferredAgentRuntime();
     const { projectId, service } = await createProjectService(runtime, 'local-only');
     await service.handle(
@@ -297,11 +366,11 @@ describe('Story Architect Agent lifecycle', () => {
         instruction: '强化人物选择。',
         projectId,
         provider: {
-          baseUrl: DEEPSEEK_API_BASE_URL,
-          credentialRef: DEEPSEEK_CREDENTIAL_REF,
+          baseUrl: 'https://api.openai.com/v1',
+          credentialRef: 'nos.credential.ai-provider.openai-main',
           dataOutboundApproved: true,
-          modelId: 'deepseek-v4-flash',
-          providerId: 'deepseek',
+          modelId: 'gpt-test',
+          providerId: 'openai-main',
         },
       }),
     );

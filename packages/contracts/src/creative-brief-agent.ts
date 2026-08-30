@@ -14,6 +14,7 @@ import {
 import {
   storyAgentCandidateStatusSchema,
   storyCandidateReviewReadinessSchema,
+  storyAgentProviderIdSchema,
   storyAgentProviderSchema,
   storyAgentRunStatusSchema,
 } from './story-agent';
@@ -119,7 +120,7 @@ export const creativeBriefAgentRunSchema = z
     errorCode: z.string().min(1).max(80).nullable(),
     modelId: z.string().min(1).max(120),
     promptTemplateVersionId: z.string().min(1).max(160),
-    providerId: z.enum(['deepseek', 'loopback_openai']),
+    providerId: storyAgentProviderIdSchema,
     runId: z.uuid(),
     status: storyAgentRunStatusSchema,
     targetCanonScopeId: z.uuid(),

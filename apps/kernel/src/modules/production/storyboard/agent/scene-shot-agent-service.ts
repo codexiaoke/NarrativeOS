@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
-  DEEPSEEK_CREDENTIAL_REF,
   sceneShotAgentAdoptionResultSchema,
   sceneShotAgentProjectWorkspaceSchema,
   sceneShotAgentWorkspaceSchema,
+  storyAgentProviderCredentialRef,
+  storyAgentProviderUsesOutboundData,
   type ProductionAdoptSceneShotAgentCandidateRequest,
   type ProductionCancelSceneShotAgentRunRequest,
   type ProductionRejectSceneShotAgentCandidateRequest,
@@ -67,7 +68,7 @@ export class SceneShotAgentService {
     input: ProductionStartSceneShotAgentRunRequest['payload'],
   ): Promise<SceneShotAgentWorkspace> {
     await this.#reconcile(input.projectId);
-    if (input.provider.providerId === 'deepseek') {
+    if (storyAgentProviderUsesOutboundData(input.provider)) {
       const project = await this.options.projectPolicy.openProject(input.projectId);
       if (project.deliveryClassification.privacy === 'local-only') {
         throw new ProductionShotError(
@@ -105,9 +106,8 @@ export class SceneShotAgentService {
         contextJson: compilation.contextJson,
         contextSnapshotId: randomUUID(),
         createdAt: new Date().toISOString(),
-        credentialRef:
-          input.provider.providerId === 'deepseek' ? input.provider.credentialRef : null,
-        dataOutboundApproved: input.provider.providerId === 'deepseek',
+        credentialRef: storyAgentProviderCredentialRef(input.provider),
+        dataOutboundApproved: storyAgentProviderUsesOutboundData(input.provider),
         idempotencyKey: input.idempotencyKey,
         intentHash,
         modelId: input.provider.modelId,
@@ -251,12 +251,12 @@ export class SceneShotAgentService {
           payload: {
             model: {
               authentication:
-                execution.providerId === 'deepseek'
-                  ? {
+                execution.credentialRef === null
+                  ? { kind: 'none' }
+                  : {
                       credentialRef: requireCredential(execution.credentialRef),
                       kind: 'credential_ref',
-                    }
-                  : { kind: 'none' },
+                    },
               baseUrl: execution.providerBaseUrl,
               id: execution.modelId,
               providerId: execution.providerId,
@@ -362,9 +362,7 @@ function sameUpstream(left: ShotUpstreamSnapshot, right: ShotUpstreamSnapshot): 
 }
 
 function requireCredential(value: string | null): string {
-  if (value !== DEEPSEEK_CREDENTIAL_REF) {
-    throw new SceneShotExecutionError('CREDENTIAL_REF_MISSING');
-  }
+  if (value === null) throw new SceneShotExecutionError('CREDENTIAL_REF_MISSING');
   return value;
 }
 

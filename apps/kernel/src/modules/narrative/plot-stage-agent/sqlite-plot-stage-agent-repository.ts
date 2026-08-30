@@ -32,7 +32,7 @@ export interface PlotStagePreparedRun {
   readonly promptHash: string;
   readonly promptTemplateVersionId: string;
   readonly providerBaseUrl: string;
-  readonly providerId: 'deepseek' | 'loopback_openai';
+  readonly providerId: string;
   readonly runId: string;
   readonly stageId: ExecutableStoryPlotStageId;
   readonly systemPrompt: string;
@@ -46,7 +46,7 @@ export interface PlotStageExecutionRecord {
   readonly modelId: string;
   readonly outputContractVersionId: string;
   readonly providerBaseUrl: string;
-  readonly providerId: 'deepseek' | 'loopback_openai';
+  readonly providerId: string;
   readonly stageId: ExecutableStoryPlotStageId;
   readonly systemPrompt: string;
   readonly userPrompt: string;

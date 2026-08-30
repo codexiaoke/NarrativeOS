@@ -137,6 +137,50 @@ describe('Workspace/Project persistence', () => {
     }
   });
 
+  it('uses generic Provider Profile ID constraints on every structured Agent run table', async () => {
+    const workspaceRoot = await createTemporaryWorkspace();
+    const service = await createWorkspaceProjectService({ logger, workspaceRoot });
+    const created = await service.createProject(projectInput('Provider Profile 迁移'));
+    await service.close();
+    const database = new Database(
+      path.join(workspaceRoot, 'projects', `${created.projectId}.nosproj`, 'project.sqlite'),
+      { readonly: true },
+    );
+    try {
+      const tableNames = [
+        'agent_runs',
+        'narrative_stage_agent_runs',
+        'narrative_plot_stage_agent_runs',
+        'narrative_screenplay_agent_runs',
+        'narrative_screenplay_generation_batches',
+        'production_scene_directing_agent_runs',
+        'production_scene_shot_agent_runs',
+        'production_storyboard_panel_agent_runs',
+      ];
+      const schemas = database
+        .prepare(
+          `SELECT name, sql FROM sqlite_master
+          WHERE type = 'table' AND name IN (${tableNames.map(() => '?').join(', ')})`,
+        )
+        .all(...tableNames) as readonly { readonly name: string; readonly sql: string }[];
+
+      expect(schemas).toHaveLength(tableNames.length);
+      for (const schema of schemas) {
+        expect(schema.sql, schema.name).toContain('length(provider_kind) BETWEEN 1 AND 80');
+        expect(schema.sql, schema.name).not.toMatch(/provider_kind\s+IN/iu);
+      }
+      expect(
+        database
+          .prepare('SELECT 1 FROM schema_migrations WHERE migration_id = ?')
+          .get('0049_project_agent_provider_profile_ids'),
+      ).toBeDefined();
+      expect(database.pragma('foreign_key_check')).toEqual([]);
+      expect(database.pragma('integrity_check', { simple: true })).toBe('ok');
+    } finally {
+      database.close();
+    }
+  });
+
   it('rejects a reused idempotency key when the normalized intent differs', async () => {
     const workspaceRoot = await createTemporaryWorkspace();
     const idempotencyKey = randomUUID();

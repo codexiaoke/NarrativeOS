@@ -85,6 +85,34 @@ const OPENAI_SETTINGS: TextModelSettings = {
   revision: 2,
   selection: { modelId: 'gpt-test', providerId: 'openai-main', reasoningEffort: 'xhigh' },
 };
+const LOOPBACK_SETTINGS: TextModelSettings = {
+  profiles: [
+    {
+      authentication: { kind: 'none' },
+      baseUrl: 'http://127.0.0.1:11434/v1',
+      displayName: '本地模型',
+      id: 'loopback-openai',
+      maxImageBytes: 20 * 1_024 * 1_024,
+      models: [
+        {
+          contextWindow: 32_768,
+          description: '本地测试模型',
+          id: 'qwen-test',
+          input: ['text'],
+          maxOutputTokens: 8_192,
+          name: 'Qwen Test',
+          reasoningEfforts: ['off'],
+        },
+      ],
+      protocol: 'openai-completions',
+      requestTimeoutMs: 120_000,
+      source: 'custom',
+    },
+  ],
+  revision: 1,
+  selection: { modelId: 'qwen-test', providerId: 'loopback-openai', reasoningEffort: 'off' },
+  updatedAt: '2026-08-29T00:00:00.000Z',
+};
 
 test('routes ordinary creator language without teaching users internal tools', () => {
   const shotRequest = '第一集第一场别切太碎，先用一个长镜头跟着他进档案室。';
@@ -386,7 +414,7 @@ test('executes a Kernel structured Agent run with a non-DeepSeek Provider', asyn
           },
           baseUrl: 'https://api.openai.com/v1',
           id: 'gpt-test',
-          providerId: 'deepseek',
+          providerId: 'openai-main',
         },
         outputTool: {
           description: '提交候选',
@@ -417,6 +445,125 @@ test('executes a Kernel structured Agent run with a non-DeepSeek Provider', asyn
       expect.objectContaining({ name: 'submit_candidate' }),
     );
     expect(projectTools.issue).not.toHaveBeenCalled();
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+test('rejects a structured Agent model snapshot whose Profile ID does not match', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-agent-profile-mismatch-'));
+  const resources = join(root, 'resources');
+  await mkdir(resources, { recursive: true });
+  await writeFile(join(resources, 'agent-runtime.yml'), fakeRuntimeSource);
+  const projectTools = toolBindingProvider(() => {}, { title: 'must not run' });
+  const credentialResolver = { resolve: vi.fn(async () => 'sk-agent-test-only') };
+  const runtime = new DshRuntimeAdapter({
+    credentialResolver,
+    dataRoot: join(root, 'sessions'),
+    environment: {
+      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: process.execPath,
+      PATH: process.env.PATH,
+    },
+    modelConfigurationProvider: modelConfigurationProvider(OPENAI_SETTINGS),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: projectTools,
+    workspaceRoot: root,
+  });
+  try {
+    const response = await runtime.handleAgentRuntimeRequest({
+      operation: 'agent-runtime.execute',
+      payload: {
+        model: {
+          authentication: {
+            credentialRef: 'nos.credential.ai-provider.openai-main',
+            kind: 'credential_ref',
+          },
+          baseUrl: 'https://api.openai.com/v1',
+          id: 'gpt-test',
+          providerId: 'deepseek-official',
+        },
+        outputTool: {
+          description: '提交候选',
+          label: '候选',
+          name: 'submit_candidate',
+          parameters: {
+            additionalProperties: false,
+            properties: { title: { type: 'string' } },
+            required: ['title'],
+            type: 'object',
+          },
+        },
+        runId: '35555555-5555-4555-8555-555555555555',
+        systemPrompt: '只调用输出工具。',
+        userPrompt: '生成候选。',
+      },
+      requestId: '45555555-5555-4555-8555-555555555555',
+    });
+
+    expect(response).toMatchObject({ error: { code: 'AGENT_RUNTIME_FAILED' }, ok: false });
+    expect(credentialResolver.resolve).not.toHaveBeenCalled();
+    expect(projectTools.issueAgent).not.toHaveBeenCalled();
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+test('resolves the persisted legacy loopback Provider ID to the current loopback Profile', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-agent-loopback-alias-'));
+  const resources = join(root, 'resources');
+  await mkdir(resources, { recursive: true });
+  await writeFile(join(resources, 'agent-runtime.yml'), fakeRuntimeSource);
+  const projectTools = toolBindingProvider(() => {}, { title: 'loopback candidate' });
+  const credentialResolver = { resolve: vi.fn(async () => 'must-not-be-read') };
+  const runtime = new DshRuntimeAdapter({
+    credentialResolver,
+    dataRoot: join(root, 'sessions'),
+    environment: {
+      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: process.execPath,
+      PATH: process.env.PATH,
+    },
+    modelConfigurationProvider: modelConfigurationProvider(LOOPBACK_SETTINGS),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: projectTools,
+    workspaceRoot: root,
+  });
+  try {
+    const response = await runtime.handleAgentRuntimeRequest({
+      operation: 'agent-runtime.execute',
+      payload: {
+        model: {
+          authentication: { kind: 'none' },
+          baseUrl: 'http://127.0.0.1:11434/v1',
+          id: 'qwen-test',
+          providerId: 'loopback_openai',
+        },
+        outputTool: {
+          description: '提交候选',
+          label: '候选',
+          name: 'submit_candidate',
+          parameters: {
+            additionalProperties: false,
+            properties: { title: { type: 'string' } },
+            required: ['title'],
+            type: 'object',
+          },
+        },
+        runId: '36666666-6666-4666-8666-666666666666',
+        systemPrompt: '只调用输出工具。',
+        userPrompt: '生成候选。',
+      },
+      requestId: '46666666-6666-4666-8666-666666666666',
+    });
+
+    expect(response).toMatchObject({
+      ok: true,
+      result: { output: { title: 'loopback candidate' }, stopReason: 'completed' },
+    });
+    expect(credentialResolver.resolve).not.toHaveBeenCalled();
   } finally {
     await runtime.close();
     await rm(root, { force: true, recursive: true });
@@ -725,7 +872,7 @@ function structuredAgentRequest(runId: string, requestId: string): AgentRuntimeE
         },
         baseUrl: 'https://api.deepseek.com',
         id: 'deepseek-v4-pro',
-        providerId: 'deepseek',
+        providerId: 'deepseek-official',
       },
       outputTool: {
         description: '提交候选',

@@ -67,6 +67,89 @@ describe('Story Agent provider contracts', () => {
     });
     expect(request.payload.provider.providerId).toBe('loopback_openai');
   });
+
+  it('accepts any authenticated API-key Profile snapshot with explicit outbound approval', () => {
+    const request = createNarrativeStartStoryAgentRunRequest(id(), {
+      idempotencyKey: id(),
+      instruction: '生成故事核心候选。',
+      projectId: id(),
+      provider: {
+        baseUrl: 'https://api.openai.com/v1',
+        credentialRef: 'nos.credential.ai-provider.openai-main',
+        dataOutboundApproved: true,
+        modelId: 'gpt-test',
+        providerId: 'openai-main',
+      },
+    });
+
+    expect(request.payload.provider).toMatchObject({
+      providerId: 'openai-main',
+      credentialRef: 'nos.credential.ai-provider.openai-main',
+    });
+  });
+
+  it('rejects API-key Profiles without credentials or outbound approval', () => {
+    const request = createNarrativeStartStoryAgentRunRequest(id(), {
+      idempotencyKey: id(),
+      instruction: '生成故事核心候选。',
+      projectId: id(),
+      provider: {
+        baseUrl: 'https://api.openai.com/v1',
+        credentialRef: 'nos.credential.ai-provider.openai-main',
+        dataOutboundApproved: true,
+        modelId: 'gpt-test',
+        providerId: 'openai-main',
+      },
+    });
+    const provider = request.payload.provider;
+
+    expect(
+      narrativeStartStoryAgentRunRequestSchema.safeParse({
+        ...request,
+        payload: { ...request.payload, provider: { ...provider, dataOutboundApproved: false } },
+      }).success,
+    ).toBe(false);
+    const withoutCredential = {
+      baseUrl: provider.baseUrl,
+      dataOutboundApproved: true,
+      modelId: provider.modelId,
+      providerId: provider.providerId,
+    };
+    expect(
+      narrativeStartStoryAgentRunRequestSchema.safeParse({
+        ...request,
+        payload: { ...request.payload, provider: withoutCredential },
+      }).success,
+    ).toBe(false);
+  });
+
+  it.each(['loopback_openai', 'loopback-openai'])(
+    'does not let an API-key Profile impersonate the reserved loopback Provider %s',
+    (providerId) => {
+      const request = createNarrativeStartStoryAgentRunRequest(id(), {
+        idempotencyKey: id(),
+        instruction: '生成故事核心候选。',
+        projectId: id(),
+        provider: {
+          baseUrl: 'https://api.openai.com/v1',
+          credentialRef: 'nos.credential.ai-provider.openai-main',
+          dataOutboundApproved: true,
+          modelId: 'gpt-test',
+          providerId: 'openai-main',
+        },
+      });
+
+      expect(
+        narrativeStartStoryAgentRunRequestSchema.safeParse({
+          ...request,
+          payload: {
+            ...request.payload,
+            provider: { ...request.payload.provider, providerId },
+          },
+        }).success,
+      ).toBe(false);
+    },
+  );
 });
 
 function id(): string {

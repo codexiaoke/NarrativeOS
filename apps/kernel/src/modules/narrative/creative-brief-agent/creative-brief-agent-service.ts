@@ -7,6 +7,8 @@ import {
 import {
   CORE_CREATIVE_VOCABULARY_RELEASE_ID,
   creativeBriefAgentWorkspaceSchema,
+  storyAgentProviderCredentialRef,
+  storyAgentProviderUsesOutboundData,
   type CreativeBriefAgentWorkspace,
   type CreativeBriefCandidateContent,
   type DeliveryClassificationVersion,
@@ -73,7 +75,7 @@ export class CreativeBriefAgentService {
       this.options.narrative.getClassificationSnapshotData(input.projectId),
     ]);
     if (
-      input.provider.providerId === 'deepseek' &&
+      storyAgentProviderUsesOutboundData(input.provider) &&
       project.deliveryClassification.privacy === 'local-only'
     ) {
       throw new NarrativeError(
@@ -134,10 +136,9 @@ export class CreativeBriefAgentService {
         contextHash: compilation.contextHash,
         contextPolicyVersionId: CREATIVE_BRIEF_CONTEXT_POLICY_VERSION_ID,
         contextSnapshotId: ids.contextSnapshotId,
-        credentialRef:
-          input.provider.providerId === 'deepseek' ? input.provider.credentialRef : null,
+        credentialRef: storyAgentProviderCredentialRef(input.provider),
         createdAt,
-        dataOutboundApproved: input.provider.providerId === 'deepseek',
+        dataOutboundApproved: storyAgentProviderUsesOutboundData(input.provider),
         idempotencyKey: input.idempotencyKey,
         instruction: input.instruction,
         intentHash,
@@ -307,12 +308,12 @@ export class CreativeBriefAgentService {
         payload: {
           model: {
             authentication:
-              execution.providerId === 'deepseek'
-                ? {
+              execution.credentialRef === null
+                ? { kind: 'none' }
+                : {
                     credentialRef: requireCredentialRef(execution.credentialRef),
                     kind: 'credential_ref',
-                  }
-                : { kind: 'none' },
+                  },
             baseUrl: execution.providerBaseUrl,
             id: execution.modelId,
             providerId: execution.providerId,

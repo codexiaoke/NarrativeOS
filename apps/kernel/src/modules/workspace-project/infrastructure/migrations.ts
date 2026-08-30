@@ -47,8 +47,10 @@ import { SCENE_DIRECTING_AGENT_MIGRATION_SQL } from './scene-directing-agent-mig
 import { SCENE_SHOT_AGENT_MIGRATION_SQL } from './scene-shot-agent-migration';
 import { STORYBOARD_PANEL_AGENT_MIGRATION_SQL } from './storyboard-panel-agent-migration';
 import { SCENE_MEDIA_GENERATION_HANDOFF_MIGRATION_SQL } from './scene-media-generation-handoff-migration';
+import { AGENT_PROVIDER_PROFILE_IDS_MIGRATION_SQL } from './agent-provider-profile-ids-migration';
 
 interface SqlMigration {
+  readonly disableForeignKeys?: boolean;
   readonly id: string;
   readonly sql: string;
 }
@@ -1380,6 +1382,11 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0048_project_scene_media_generation_handoff',
     sql: SCENE_MEDIA_GENERATION_HANDOFF_MIGRATION_SQL,
   },
+  {
+    disableForeignKeys: true,
+    id: '0049_project_agent_provider_profile_ids',
+    sql: AGENT_PROVIDER_PROFILE_IDS_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -1444,6 +1451,8 @@ export const PROJECT_SCENE_SHOT_AGENT_MIGRATION_ID = '0046_project_scene_shot_ag
 export const PROJECT_STORYBOARD_PANEL_AGENT_MIGRATION_ID = '0047_project_storyboard_panel_agent';
 export const PROJECT_SCENE_MEDIA_GENERATION_HANDOFF_MIGRATION_ID =
   '0048_project_scene_media_generation_handoff';
+export const PROJECT_AGENT_PROVIDER_PROFILE_IDS_MIGRATION_ID =
+  '0049_project_agent_provider_profile_ids';
 
 export function findFirstPendingProjectMigrationId(
   database: Database.Database,
@@ -1508,10 +1517,41 @@ function applyMigrations(database: Database.Database, migrations: readonly SqlMi
       continue;
     }
 
-    database.transaction(() => {
+    const apply = database.transaction(() => {
       database.exec(migration.sql);
+
+      if (migration.disableForeignKeys === true) {
+        const foreignKeyViolations = database.pragma('foreign_key_check') as readonly unknown[];
+        if (foreignKeyViolations.length > 0) {
+          throw new Error(`Migration ${migration.id} introduced foreign-key violations.`);
+        }
+
+        const integrityResult = database.pragma('integrity_check', { simple: true });
+        if (integrityResult !== 'ok') {
+          throw new Error(`Migration ${migration.id} failed the SQLite integrity check.`);
+        }
+      }
+
       recordMigration.run(migration.id, checksum, new Date().toISOString());
-    })();
+    });
+
+    if (migration.disableForeignKeys !== true) {
+      apply();
+      continue;
+    }
+
+    const foreignKeysWereEnabled = database.pragma('foreign_keys', { simple: true }) === 1;
+    if (foreignKeysWereEnabled) {
+      database.pragma('foreign_keys = OFF');
+    }
+
+    try {
+      apply();
+    } finally {
+      if (foreignKeysWereEnabled) {
+        database.pragma('foreign_keys = ON');
+      }
+    }
   }
 }
 

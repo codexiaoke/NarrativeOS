@@ -1,17 +1,17 @@
 import { z } from 'zod';
 
+import { aiProviderProfileIdSchema } from './ai-provider';
 import { requestIdSchema } from './protocol';
 
 export const AGENT_RUNTIME_EXECUTE_OPERATION = 'agent-runtime.execute' as const;
 export const AGENT_RUNTIME_CANCEL_OPERATION = 'agent-runtime.cancel' as const;
 
 const jsonSchemaSchema = z.record(z.string().min(1).max(120), z.json());
-const agentModelProviderSchema = z.enum(['deepseek', 'loopback_openai']);
 const agentModelSchema = z
   .object({
     baseUrl: z.url().max(500),
     id: z.string().min(1).max(120),
-    providerId: agentModelProviderSchema,
+    providerId: aiProviderProfileIdSchema,
   })
   .strict();
 const credentialReferenceSchema = z.discriminatedUnion('kind', [

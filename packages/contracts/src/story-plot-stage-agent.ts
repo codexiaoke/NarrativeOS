@@ -17,6 +17,7 @@ import {
 import {
   storyAgentCandidateStatusSchema,
   storyCandidateReviewReadinessSchema,
+  storyAgentProviderIdSchema,
   storyAgentProviderSchema,
   storyAgentRunStatusSchema,
 } from './story-agent';
@@ -315,7 +316,7 @@ export const storyPlotStageAgentRunSchema = z
     createdAt: z.iso.datetime(),
     errorCode: z.string().min(1).max(80).nullable(),
     modelId: z.string().min(1).max(120),
-    providerId: z.enum(['deepseek', 'loopback_openai']),
+    providerId: storyAgentProviderIdSchema,
     promptTemplateVersionId: z.string().min(1).max(160),
     runId: z.uuid(),
     stageId: executableStoryPlotStageIdSchema,

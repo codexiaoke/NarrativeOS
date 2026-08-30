@@ -13,6 +13,7 @@ import {
   type AgentRuntimeResponse,
 } from '@narrativeos/contracts/internal';
 import {
+  LOOPBACK_OPENAI_PROVIDER_ID,
   textModelSettingsSchema,
   type AiProviderProfile,
   type TextModelSettings,
@@ -37,10 +38,7 @@ import {
   type DshNotification,
 } from './json-rpc-client.ts';
 import { presentCreatorText } from './creator-text-presentation.ts';
-import {
-  isAiCreditExhaustedRuntimeError,
-  presentRuntimeError,
-} from './presentable-error.ts';
+import { isAiCreditExhaustedRuntimeError, presentRuntimeError } from './presentable-error.ts';
 import { DshSessionCatalogReader } from './session-catalog.ts';
 
 const SESSION_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/u;
@@ -554,11 +552,7 @@ export class DshRuntimeAdapter {
         const turnError = asRecord(reason.error);
         const turnErrorMessage =
           typeof turnError?.message === 'string' ? turnError.message : 'Agent turn failed.';
-        this.#reportAgentRuntimeFailure(
-          slot.runId,
-          'agent-turn',
-          turnErrorMessage,
-        );
+        this.#reportAgentRuntimeFailure(slot.runId, 'agent-turn', turnErrorMessage);
         settleAgentExecution(
           slot,
           agentRuntimeError(slot.requestId, agentRuntimeErrorCode(turnErrorMessage)),
@@ -1137,6 +1131,9 @@ function resolveAgentRuntimeModel(
       .filter(
         (model) =>
           model.id === requested.id &&
+          (profile.id === requested.providerId ||
+            (requested.providerId === 'loopback_openai' &&
+              profile.id === LOOPBACK_OPENAI_PROVIDER_ID)) &&
           profile.baseUrl === requested.baseUrl &&
           authenticationMatches(profile, requested.authentication),
       )
@@ -1212,9 +1209,7 @@ function agentRuntimeError(requestId: string, code: string): AgentRuntimeExecute
 }
 
 function agentRuntimeErrorCode(error: unknown): string {
-  return isAiCreditExhaustedRuntimeError(error)
-    ? 'AI_CREDIT_EXHAUSTED'
-    : 'AGENT_RUNTIME_FAILED';
+  return isAiCreditExhaustedRuntimeError(error) ? 'AI_CREDIT_EXHAUSTED' : 'AGENT_RUNTIME_FAILED';
 }
 
 function sanitizeAgentRuntimeDiagnostic(message: string): string {

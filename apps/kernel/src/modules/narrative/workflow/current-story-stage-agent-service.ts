@@ -1,13 +1,14 @@
-import type {
-  CurrentStoryStageAgentRunResult,
-  NarrativeOverview,
-  NarrativeStartCurrentStoryStageAgentRunRequest,
-  NarrativeStartStoryPlotStageAgentRunRequest,
-  NarrativeStartStoryStageAgentRunRequest,
-  PlotPlanSnapshot,
-  StoryAgentProvider,
-  StoryDevelopmentWorkflow,
-  StoryWorkflowStageId,
+import {
+  storyAgentProviderUsesOutboundData,
+  type CurrentStoryStageAgentRunResult,
+  type NarrativeOverview,
+  type NarrativeStartCurrentStoryStageAgentRunRequest,
+  type NarrativeStartStoryPlotStageAgentRunRequest,
+  type NarrativeStartStoryStageAgentRunRequest,
+  type PlotPlanSnapshot,
+  type StoryAgentProvider,
+  type StoryDevelopmentWorkflow,
+  type StoryWorkflowStageId,
 } from '@narrativeos/contracts';
 
 import { NarrativeError } from '../domain/narrative';
@@ -84,7 +85,7 @@ export class CurrentStoryStageAgentService {
   ): Promise<CurrentStoryStageAgentRunResult> {
     const project = await this.options.projectPolicy.openProject(input.projectId);
     if (
-      input.provider.providerId === 'deepseek' &&
+      storyAgentProviderUsesOutboundData(input.provider) &&
       project.deliveryClassification.privacy === 'local-only'
     ) {
       throw new NarrativeError(

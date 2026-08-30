@@ -35,7 +35,7 @@ export interface ScreenplayPreparedRun {
   readonly promptHash: string;
   readonly promptTemplateVersionId: string;
   readonly providerBaseUrl: string;
-  readonly providerId: 'deepseek' | 'loopback_openai';
+  readonly providerId: string;
   readonly runId: string;
   readonly systemPrompt: string;
   readonly toolPolicyVersionId: string;
@@ -50,7 +50,7 @@ export interface ScreenplayExecutionRecord {
   readonly episodeContractId: string;
   readonly modelId: string;
   readonly providerBaseUrl: string;
-  readonly providerId: 'deepseek' | 'loopback_openai';
+  readonly providerId: string;
   readonly systemPrompt: string;
   readonly userPrompt: string;
 }
@@ -94,7 +94,7 @@ export interface ScreenplayBatchExecutionRecord {
   readonly instruction: string;
   readonly modelId: string;
   readonly providerBaseUrl: string;
-  readonly providerId: 'deepseek' | 'loopback_openai';
+  readonly providerId: string;
 }
 
 interface CandidateRow {
@@ -579,7 +579,7 @@ export class SqliteScreenplayAgentRepository {
     readonly intentHash: string;
     readonly modelId: string;
     readonly providerBaseUrl: string;
-    readonly providerId: 'deepseek' | 'loopback_openai';
+    readonly providerId: string;
   }): void {
     this.database.transaction(() => {
       this.database

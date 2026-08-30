@@ -636,7 +636,7 @@ describe('NarrativeToolGateway', () => {
         baseUrl: 'https://api.openai.com/v1',
         credentialRef: 'nos.credential.ai-provider.openai-main',
         modelId: 'gpt-test',
-        providerId: 'deepseek',
+        providerId: 'openai-main',
       },
     });
   });

@@ -33,7 +33,7 @@ export interface PreparedSceneShotRun {
   readonly promptHash: string;
   readonly promptTemplateVersionId: string;
   readonly providerBaseUrl: string;
-  readonly providerId: 'deepseek' | 'loopback_openai';
+  readonly providerId: string;
   readonly runId: string;
   readonly scriptSceneId: string;
   readonly scriptSceneVersion: number;
@@ -47,7 +47,7 @@ export interface SceneShotExecutionRecord {
   readonly credentialRef: string | null;
   readonly modelId: string;
   readonly providerBaseUrl: string;
-  readonly providerId: 'deepseek' | 'loopback_openai';
+  readonly providerId: string;
   readonly runId: string;
   readonly systemPrompt: string;
   readonly userPrompt: string;
@@ -63,7 +63,7 @@ interface RunRow {
   readonly errorCode: string | null;
   readonly modelId: string;
   readonly promptTemplateVersionId: string;
-  readonly providerId: 'deepseek' | 'loopback_openai';
+  readonly providerId: string;
   readonly runId: string;
   readonly scriptSceneId: string;
   readonly scriptSceneVersion: number;

@@ -5,6 +5,8 @@ import {
   agentRuntimeExecuteRequestSchema,
 } from '@narrativeos/contracts/internal';
 import {
+  storyAgentProviderCredentialRef,
+  storyAgentProviderUsesOutboundData,
   type CreativeBriefAgentWorkspace,
   type NarrativeAdoptStoryAgentCandidateRequest,
   type NarrativeCancelStoryAgentRunRequest,
@@ -69,7 +71,7 @@ export class StoryAgentService {
     await this.options.workflows.assertAgentStage(input.projectId, 'story_core');
     await this.#reconcile(input.projectId);
     const overview = await this.#requireOverview(input.projectId);
-    if (input.provider.providerId === 'deepseek') {
+    if (storyAgentProviderUsesOutboundData(input.provider)) {
       const project = await this.options.projectPolicy.openProject(input.projectId);
       if (project.deliveryClassification.privacy === 'local-only') {
         throw new NarrativeError(
@@ -143,10 +145,9 @@ export class StoryAgentService {
         contextHash: compilation.contextHash,
         contextPolicyVersionId: STORY_ARCHITECT_CONTEXT_POLICY_VERSION_ID,
         contextSnapshotId: ids.contextSnapshotId,
-        credentialRef:
-          input.provider.providerId === 'deepseek' ? input.provider.credentialRef : null,
+        credentialRef: storyAgentProviderCredentialRef(input.provider),
         createdAt,
-        dataOutboundApproved: input.provider.providerId === 'deepseek',
+        dataOutboundApproved: storyAgentProviderUsesOutboundData(input.provider),
         idempotencyKey: input.idempotencyKey,
         instruction: input.instruction,
         intentHash,
@@ -281,12 +282,12 @@ export class StoryAgentService {
         payload: {
           model: {
             authentication:
-              execution.providerId === 'deepseek'
-                ? {
+              execution.credentialRef === null
+                ? { kind: 'none' }
+                : {
                     credentialRef: requireCredentialRef(execution.credentialRef),
                     kind: 'credential_ref',
-                  }
-                : { kind: 'none' },
+                  },
             baseUrl: execution.providerBaseUrl,
             id: execution.modelId,
             providerId: execution.providerId,

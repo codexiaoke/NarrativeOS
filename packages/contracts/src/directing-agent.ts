@@ -23,6 +23,7 @@ import {
 } from './protocol';
 import {
   storyAgentCandidateStatusSchema,
+  storyAgentProviderIdSchema,
   storyAgentProviderSchema,
   storyAgentRunStatusSchema,
 } from './story-agent';
@@ -82,7 +83,7 @@ export const sceneDirectingAgentRunSchema = z
     errorCode: boundedText(80).nullable(),
     modelId: boundedText(120),
     promptTemplateVersionId: boundedText(160),
-    providerId: z.enum(['deepseek', 'loopback_openai']),
+    providerId: storyAgentProviderIdSchema,
     runId: stableIdSchema,
     sceneRef: z
       .object({ scriptSceneId: stableIdSchema, version: z.number().int().min(1) })

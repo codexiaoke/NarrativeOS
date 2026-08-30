@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
-  DEEPSEEK_CREDENTIAL_REF,
   storyboardPanelAgentAdoptionResultSchema,
   storyboardPanelAgentProjectWorkspaceSchema,
   storyboardPanelAgentWorkspaceSchema,
+  storyAgentProviderCredentialRef,
+  storyAgentProviderUsesOutboundData,
   type ProductionAdoptStoryboardPanelAgentCandidateRequest,
   type ProductionCancelStoryboardPanelAgentRunRequest,
   type ProductionRejectStoryboardPanelAgentCandidateRequest,
@@ -68,7 +69,7 @@ export class StoryboardPanelAgentService {
     input: ProductionStartStoryboardPanelAgentRunRequest['payload'],
   ): Promise<StoryboardPanelAgentWorkspace> {
     await this.#reconcile(input.projectId);
-    if (input.provider.providerId === 'deepseek') {
+    if (storyAgentProviderUsesOutboundData(input.provider)) {
       const project = await this.options.projectPolicy.openProject(input.projectId);
       if (project.deliveryClassification.privacy === 'local-only') {
         throw new ProductionStoryboardError(
@@ -105,9 +106,8 @@ export class StoryboardPanelAgentService {
         contextJson: compilation.contextJson,
         contextSnapshotId: randomUUID(),
         createdAt: new Date().toISOString(),
-        credentialRef:
-          input.provider.providerId === 'deepseek' ? input.provider.credentialRef : null,
-        dataOutboundApproved: input.provider.providerId === 'deepseek',
+        credentialRef: storyAgentProviderCredentialRef(input.provider),
+        dataOutboundApproved: storyAgentProviderUsesOutboundData(input.provider),
         idempotencyKey: input.idempotencyKey,
         intentHash,
         modelId: input.provider.modelId,
@@ -260,12 +260,12 @@ export class StoryboardPanelAgentService {
           payload: {
             model: {
               authentication:
-                execution.providerId === 'deepseek'
-                  ? {
+                execution.credentialRef === null
+                  ? { kind: 'none' }
+                  : {
                       credentialRef: requireCredential(execution.credentialRef),
                       kind: 'credential_ref',
-                    }
-                  : { kind: 'none' },
+                    },
               baseUrl: execution.providerBaseUrl,
               id: execution.modelId,
               providerId: execution.providerId,
@@ -395,9 +395,7 @@ function canonical(value: unknown): unknown {
 }
 
 function requireCredential(value: string | null): string {
-  if (value !== DEEPSEEK_CREDENTIAL_REF) {
-    throw new StoryboardPanelExecutionError('CREDENTIAL_REF_MISSING');
-  }
+  if (value === null) throw new StoryboardPanelExecutionError('CREDENTIAL_REF_MISSING');
   return value;
 }
 

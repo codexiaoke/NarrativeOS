@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
-  DEEPSEEK_CREDENTIAL_REF,
   plotPlanDraftSchema,
+  storyAgentProviderCredentialRef,
+  storyAgentProviderUsesOutboundData,
   storyPlotStageProposalSchema,
   type ExecutableStoryPlotStageId,
   type DeliveryClassificationSelection,
@@ -89,7 +90,7 @@ export class StoryPlotStageAgentService {
     if (overview === null)
       throw new NarrativeError('DEPENDENCY_ERROR', 'Narrative is not initialized.');
     assertIntentMatchesStage(input.stageId, input.intent);
-    if (input.provider.providerId === 'deepseek') {
+    if (storyAgentProviderUsesOutboundData(input.provider)) {
       if (project.deliveryClassification.privacy === 'local-only')
         throw new NarrativeError('DEPENDENCY_ERROR', 'Project does not allow cloud Providers.');
     }
@@ -147,10 +148,9 @@ export class StoryPlotStageAgentService {
         contextHash: compilation.contextHash,
         contextJson: compilation.contextJson,
         contextSnapshotId: randomUUID(),
-        credentialRef:
-          input.provider.providerId === 'deepseek' ? input.provider.credentialRef : null,
+        credentialRef: storyAgentProviderCredentialRef(input.provider),
         createdAt: new Date().toISOString(),
-        dataOutboundApproved: input.provider.providerId === 'deepseek',
+        dataOutboundApproved: storyAgentProviderUsesOutboundData(input.provider),
         idempotencyKey: input.idempotencyKey,
         instruction: input.instruction,
         intentHash,
@@ -369,12 +369,12 @@ export class StoryPlotStageAgentService {
           payload: {
             model: {
               authentication:
-                execution.providerId === 'deepseek'
-                  ? {
+                execution.credentialRef === null
+                  ? { kind: 'none' }
+                  : {
                       credentialRef: requireCredential(execution.credentialRef),
                       kind: 'credential_ref',
-                    }
-                  : { kind: 'none' },
+                    },
               baseUrl: execution.providerBaseUrl,
               id: execution.modelId,
               providerId: execution.providerId,
@@ -581,7 +581,7 @@ function hash(value: string): string {
 }
 
 function requireCredential(value: string | null): string {
-  if (value !== DEEPSEEK_CREDENTIAL_REF) throw new AgentFailure('CREDENTIAL_REF_MISSING');
+  if (value === null) throw new AgentFailure('CREDENTIAL_REF_MISSING');
   return value;
 }
 
