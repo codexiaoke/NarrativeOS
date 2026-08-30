@@ -25,7 +25,6 @@ import {
   storyAgentCandidateStatusSchema,
   storyAgentProviderSchema,
   storyAgentRunStatusSchema,
-  storyCandidateReviewReadinessSchema,
 } from './story-agent';
 
 export const PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_OPERATION =
@@ -107,13 +106,30 @@ export const sceneDirectingAgentCandidateSchema = z
   })
   .strict();
 
+export const sceneDirectingCandidateStaleReasonSchema = z.enum([
+  'directing_baseline_changed',
+  'scene_changed',
+  'upstream_changed',
+]);
+export const sceneDirectingCandidateReviewReadinessSchema = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('actionable') }).strict(),
+  z.object({ state: z.literal('closed') }).strict(),
+  z.object({ state: z.literal('none') }).strict(),
+  z
+    .object({
+      reason: sceneDirectingCandidateStaleReasonSchema,
+      state: z.literal('stale'),
+    })
+    .strict(),
+]);
+
 export const sceneDirectingAgentWorkspaceSchema = z
   .object({
     activeRun: sceneDirectingAgentRunSchema.nullable(),
     candidateHistory: z.array(sceneDirectingAgentCandidateSchema).max(20),
     latestCandidate: sceneDirectingAgentCandidateSchema.nullable(),
     projectId: projectIdSchema,
-    reviewReadiness: storyCandidateReviewReadinessSchema,
+    reviewReadiness: sceneDirectingCandidateReviewReadinessSchema,
     scene: directingSceneOptionSchema.nullable(),
   })
   .strict();
@@ -214,6 +230,12 @@ export type SceneDirectingAgentProposal = z.infer<typeof sceneDirectingAgentProp
 export type SceneDirectingAgentRun = z.infer<typeof sceneDirectingAgentRunSchema>;
 export type SceneDirectingAgentCandidate = z.infer<typeof sceneDirectingAgentCandidateSchema>;
 export type SceneDirectingAgentWorkspace = z.infer<typeof sceneDirectingAgentWorkspaceSchema>;
+export type SceneDirectingCandidateStaleReason = z.infer<
+  typeof sceneDirectingCandidateStaleReasonSchema
+>;
+export type SceneDirectingCandidateReviewReadiness = z.infer<
+  typeof sceneDirectingCandidateReviewReadinessSchema
+>;
 export type SceneDirectingAgentAdoptionResult = z.infer<
   typeof sceneDirectingAgentAdoptionResultSchema
 >;
