@@ -4,7 +4,9 @@ import type { SceneDirectingAgentContextSource } from '../application/directing-
 import { ProductionDirectingError } from '../domain/directing-plans';
 import type { SceneDirectingReferenceContext } from './scene-directing-model-output';
 
-const MAX_CONTEXT_CHARACTERS = 180_000;
+// The runtime accepts at most 60k characters per prompt. Leave room for the
+// creator request, XML boundaries and future prompt-version guidance.
+const MAX_CONTEXT_CHARACTERS = 48_000;
 const MAX_ENTITIES = 100;
 const MAX_TECHNIQUES = 120;
 const MAX_RULES = 40;
