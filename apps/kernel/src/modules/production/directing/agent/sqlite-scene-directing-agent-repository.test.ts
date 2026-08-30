@@ -85,6 +85,7 @@ describe('SqliteSceneDirectingAgentRepository', () => {
       latestCandidate: { candidateId, status: 'pending' },
       reviewReadiness: { state: 'actionable' },
     });
+    expect(review.listSceneIdsWithReviewActivity(50)).toEqual([fixture.sceneId]);
     const rejectKey = randomUUID();
     const rejection = {
       auditId: randomUUID(),
@@ -99,6 +100,7 @@ describe('SqliteSceneDirectingAgentRepository', () => {
       latestCandidate: { status: 'rejected' },
       reviewReadiness: { state: 'closed' },
     });
+    expect(review.listSceneIdsWithReviewActivity(50)).toEqual([]);
     await review.close();
 
     const database = new Database(fixture.databasePath, { readonly: true });

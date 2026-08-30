@@ -31,6 +31,8 @@ export const PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_OPERATION =
   'production.startSceneDirectingAgentRun' as const;
 export const PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_OPERATION =
   'production.getSceneDirectingAgentWorkspace' as const;
+export const PRODUCTION_LIST_SCENE_DIRECTING_AGENT_WORKSPACES_OPERATION =
+  'production.listSceneDirectingAgentWorkspaces' as const;
 export const PRODUCTION_CANCEL_SCENE_DIRECTING_AGENT_RUN_OPERATION =
   'production.cancelSceneDirectingAgentRun' as const;
 export const PRODUCTION_ADOPT_SCENE_DIRECTING_AGENT_CANDIDATE_OPERATION =
@@ -42,6 +44,8 @@ export const PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_CHANNEL =
   'narrativeos:production:start-scene-directing-agent-run' as const;
 export const PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_CHANNEL =
   'narrativeos:production:get-scene-directing-agent-workspace' as const;
+export const PRODUCTION_LIST_SCENE_DIRECTING_AGENT_WORKSPACES_CHANNEL =
+  'narrativeos:production:list-scene-directing-agent-workspaces' as const;
 export const PRODUCTION_CANCEL_SCENE_DIRECTING_AGENT_RUN_CHANNEL =
   'narrativeos:production:cancel-scene-directing-agent-run' as const;
 export const PRODUCTION_ADOPT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL =
@@ -133,6 +137,13 @@ export const sceneDirectingAgentWorkspaceSchema = z
     scene: directingSceneOptionSchema.nullable(),
   })
   .strict();
+export const sceneDirectingAgentProjectWorkspaceSchema = z
+  .object({
+    items: z.array(sceneDirectingAgentWorkspaceSchema).max(100),
+    projectId: projectIdSchema,
+    truncated: z.boolean(),
+  })
+  .strict();
 
 export const sceneDirectingAgentAdoptionResultSchema = z
   .object({
@@ -192,6 +203,10 @@ export const productionGetSceneDirectingAgentWorkspaceRequestSchema = requestSch
   PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_OPERATION,
   { projectId: projectIdSchema, scriptSceneId: stableIdSchema },
 );
+export const productionListSceneDirectingAgentWorkspacesRequestSchema = requestSchema(
+  PRODUCTION_LIST_SCENE_DIRECTING_AGENT_WORKSPACES_OPERATION,
+  { limit: z.number().int().min(1).max(100), projectId: projectIdSchema },
+);
 export const productionCancelSceneDirectingAgentRunRequestSchema = requestSchema(
   PRODUCTION_CANCEL_SCENE_DIRECTING_AGENT_RUN_OPERATION,
   { projectId: projectIdSchema, runId: stableIdSchema },
@@ -213,6 +228,10 @@ export const productionGetSceneDirectingAgentWorkspaceResponseSchema = responseS
   PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_OPERATION,
   sceneDirectingAgentWorkspaceSchema,
 );
+export const productionListSceneDirectingAgentWorkspacesResponseSchema = responseSchema(
+  PRODUCTION_LIST_SCENE_DIRECTING_AGENT_WORKSPACES_OPERATION,
+  sceneDirectingAgentProjectWorkspaceSchema,
+);
 export const productionCancelSceneDirectingAgentRunResponseSchema = responseSchema(
   PRODUCTION_CANCEL_SCENE_DIRECTING_AGENT_RUN_OPERATION,
   sceneDirectingAgentWorkspaceSchema,
@@ -230,6 +249,9 @@ export type SceneDirectingAgentProposal = z.infer<typeof sceneDirectingAgentProp
 export type SceneDirectingAgentRun = z.infer<typeof sceneDirectingAgentRunSchema>;
 export type SceneDirectingAgentCandidate = z.infer<typeof sceneDirectingAgentCandidateSchema>;
 export type SceneDirectingAgentWorkspace = z.infer<typeof sceneDirectingAgentWorkspaceSchema>;
+export type SceneDirectingAgentProjectWorkspace = z.infer<
+  typeof sceneDirectingAgentProjectWorkspaceSchema
+>;
 export type SceneDirectingCandidateStaleReason = z.infer<
   typeof sceneDirectingCandidateStaleReasonSchema
 >;
@@ -245,6 +267,9 @@ export type ProductionStartSceneDirectingAgentRunRequest = z.infer<
 export type ProductionGetSceneDirectingAgentWorkspaceRequest = z.infer<
   typeof productionGetSceneDirectingAgentWorkspaceRequestSchema
 >;
+export type ProductionListSceneDirectingAgentWorkspacesRequest = z.infer<
+  typeof productionListSceneDirectingAgentWorkspacesRequestSchema
+>;
 export type ProductionCancelSceneDirectingAgentRunRequest = z.infer<
   typeof productionCancelSceneDirectingAgentRunRequestSchema
 >;
@@ -258,6 +283,7 @@ export type ProductionRejectSceneDirectingAgentCandidateRequest = z.infer<
 export type SceneDirectingAgentResponse =
   | z.infer<typeof productionStartSceneDirectingAgentRunResponseSchema>
   | z.infer<typeof productionGetSceneDirectingAgentWorkspaceResponseSchema>
+  | z.infer<typeof productionListSceneDirectingAgentWorkspacesResponseSchema>
   | z.infer<typeof productionCancelSceneDirectingAgentRunResponseSchema>
   | z.infer<typeof productionAdoptSceneDirectingAgentCandidateResponseSchema>
   | z.infer<typeof productionRejectSceneDirectingAgentCandidateResponseSchema>;
@@ -282,6 +308,18 @@ export function createProductionGetSceneDirectingAgentWorkspaceRequest(
 ): ProductionGetSceneDirectingAgentWorkspaceRequest {
   return productionGetSceneDirectingAgentWorkspaceRequestSchema.parse({
     operation: PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_OPERATION,
+    payload,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createProductionListSceneDirectingAgentWorkspacesRequest(
+  requestId: string,
+  payload: ProductionListSceneDirectingAgentWorkspacesRequest['payload'],
+): ProductionListSceneDirectingAgentWorkspacesRequest {
+  return productionListSceneDirectingAgentWorkspacesRequestSchema.parse({
+    operation: PRODUCTION_LIST_SCENE_DIRECTING_AGENT_WORKSPACES_OPERATION,
     payload,
     protocolVersion: PROTOCOL_VERSION,
     requestId,
@@ -334,6 +372,8 @@ export function createSceneDirectingAgentErrorResponse(
       productionStartSceneDirectingAgentRunResponseSchema,
     [PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_OPERATION]:
       productionGetSceneDirectingAgentWorkspaceResponseSchema,
+    [PRODUCTION_LIST_SCENE_DIRECTING_AGENT_WORKSPACES_OPERATION]:
+      productionListSceneDirectingAgentWorkspacesResponseSchema,
     [PRODUCTION_CANCEL_SCENE_DIRECTING_AGENT_RUN_OPERATION]:
       productionCancelSceneDirectingAgentRunResponseSchema,
     [PRODUCTION_ADOPT_SCENE_DIRECTING_AGENT_CANDIDATE_OPERATION]:

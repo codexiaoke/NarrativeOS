@@ -72,6 +72,11 @@ describe('SceneDirectingAgentService', () => {
       reviewReadiness: { state: 'actionable' },
       scene: { heading: '内景 灯塔档案室 夜' },
     });
+    await expect(service.listProjectWorkspaces(fixture.projectId, 50)).resolves.toMatchObject({
+      items: [{ latestCandidate: { status: 'pending' } }],
+      projectId: fixture.projectId,
+      truncated: false,
+    });
     expect(runtime.requests).toHaveLength(1);
     expect(runtime.requests[0]?.payload.userPrompt).toContain(creatorRequest);
     expect(creatorRequest).not.toMatch(/workflow|必须调用|JSON|UUID|工具/u);
@@ -94,6 +99,10 @@ describe('SceneDirectingAgentService', () => {
     expect(rejected).toMatchObject({
       latestCandidate: { status: 'rejected' },
       reviewReadiness: { state: 'closed' },
+    });
+    await expect(restarted.listProjectWorkspaces(fixture.projectId, 50)).resolves.toMatchObject({
+      items: [],
+      truncated: false,
     });
     await restarted.close();
     await fixture.projects.close();

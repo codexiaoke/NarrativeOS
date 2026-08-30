@@ -246,6 +246,7 @@ import {
   PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL,
   PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_CHANNEL,
   PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_CHANNEL,
+  PRODUCTION_LIST_SCENE_DIRECTING_AGENT_WORKSPACES_CHANNEL,
   PRODUCTION_CANCEL_SCENE_DIRECTING_AGENT_RUN_CHANNEL,
   PRODUCTION_ADOPT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL,
   PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL,
@@ -304,6 +305,8 @@ import {
   productionStartSceneDirectingAgentRunResponseSchema,
   productionGetSceneDirectingAgentWorkspaceRequestSchema,
   productionGetSceneDirectingAgentWorkspaceResponseSchema,
+  productionListSceneDirectingAgentWorkspacesRequestSchema,
+  productionListSceneDirectingAgentWorkspacesResponseSchema,
   productionCancelSceneDirectingAgentRunRequestSchema,
   productionCancelSceneDirectingAgentRunResponseSchema,
   productionAdoptSceneDirectingAgentCandidateRequestSchema,
@@ -434,6 +437,7 @@ import {
   type ProductionAdoptSceneDirectingAgentCandidateRequest,
   type ProductionRejectSceneDirectingAgentCandidateRequest,
   type SceneDirectingAgentAdoptionResult,
+  type SceneDirectingAgentProjectWorkspace,
   type SceneDirectingAgentWorkspace,
   type SceneDramaticAnalysisVersion,
   type StagingPlanVersion,
@@ -842,6 +846,10 @@ export interface NarrativeOSBridge {
       projectId: string,
       scriptSceneId: string,
     ): Promise<SceneDirectingAgentWorkspace>;
+    listSceneDirectingAgentWorkspaces(
+      projectId: string,
+      limit?: number,
+    ): Promise<SceneDirectingAgentProjectWorkspace>;
     cancelSceneDirectingAgentRun(
       input: ProductionCancelSceneDirectingAgentRunRequest['payload'],
     ): Promise<SceneDirectingAgentWorkspace>;
@@ -2174,6 +2182,20 @@ const bridge: NarrativeOSBridge = Object.freeze({
       });
       const response = productionGetSceneDirectingAgentWorkspaceResponseSchema.parse(
         await ipcRenderer.invoke(PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    listSceneDirectingAgentWorkspaces: async (
+      projectId: string,
+      limit = 50,
+    ): Promise<SceneDirectingAgentProjectWorkspace> => {
+      const payload = productionListSceneDirectingAgentWorkspacesRequestSchema.shape.payload.parse({
+        limit,
+        projectId,
+      });
+      const response = productionListSceneDirectingAgentWorkspacesResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_LIST_SCENE_DIRECTING_AGENT_WORKSPACES_CHANNEL, payload),
       );
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;

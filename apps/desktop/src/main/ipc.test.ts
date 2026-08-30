@@ -15,6 +15,7 @@ import {
   PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL,
   PRODUCTION_SAVE_VISUAL_BIBLE_CHANNEL,
   PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL,
+  PRODUCTION_LIST_SCENE_DIRECTING_AGENT_WORKSPACES_CHANNEL,
   PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_CHANNEL,
   PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL,
   PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL,
@@ -232,6 +233,42 @@ describe('desktop project IPC', () => {
       operation: 'production.startSceneDirectingAgentRun',
     });
     expect(request).not.toHaveBeenCalled();
+    dispose();
+    expect(electron.handlers.size).toBe(0);
+  });
+
+  it('lists the current project scene-directing activity through a bounded query', async () => {
+    const request = vi.fn(async (kernelRequest: InternalKernelRequest) => ({
+      ok: true as const,
+      operation: 'production.listSceneDirectingAgentWorkspaces' as const,
+      protocolVersion: PROTOCOL_VERSION,
+      requestId: kernelRequest.requestId,
+      result: {
+        items: [],
+        projectId: project.projectId,
+        truncated: false,
+      },
+    }));
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+
+    const response = await getHandler(PRODUCTION_LIST_SCENE_DIRECTING_AGENT_WORKSPACES_CHANNEL)(
+      undefined,
+      { limit: 50, projectId: project.projectId },
+    );
+
+    expect(response).toMatchObject({
+      ok: true,
+      operation: 'production.listSceneDirectingAgentWorkspaces',
+      result: { items: [], projectId: project.projectId, truncated: false },
+    });
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: 'production.listSceneDirectingAgentWorkspaces',
+        payload: { limit: 50, projectId: project.projectId },
+        protocolVersion: PROTOCOL_VERSION,
+      }),
+      { timeoutMilliseconds: 30_000 },
+    );
     dispose();
     expect(electron.handlers.size).toBe(0);
   });

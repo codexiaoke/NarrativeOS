@@ -203,6 +203,36 @@ export class SqliteSceneDirectingAgentRepository {
     });
   }
 
+  public listSceneIdsWithReviewActivity(limit: number): readonly string[] {
+    const rows = this.database
+      .prepare(
+        `SELECT run.script_scene_id AS scriptSceneId
+        FROM production_scene_directing_agent_runs run
+        WHERE run.project_id = ?
+          AND run.run_id = (
+            SELECT latest.run_id
+            FROM production_scene_directing_agent_runs latest
+            WHERE latest.project_id = run.project_id
+              AND latest.script_scene_id = run.script_scene_id
+            ORDER BY latest.created_at DESC, latest.run_id DESC
+            LIMIT 1
+          )
+          AND (
+            run.status IN ('prepared', 'running', 'failed', 'interrupted')
+            OR EXISTS (
+              SELECT 1 FROM production_scene_directing_agent_candidates candidate
+              WHERE candidate.project_id = run.project_id
+                AND candidate.run_id = run.run_id
+                AND candidate.status = 'pending'
+            )
+          )
+        ORDER BY run.created_at DESC, run.run_id DESC
+        LIMIT ?`,
+      )
+      .all(this.projectId, limit) as readonly { readonly scriptSceneId: string }[];
+    return rows.map(({ scriptSceneId }) => scriptSceneId);
+  }
+
   public getCandidate(candidateId: string): SceneDirectingAgentCandidate {
     const row = this.database
       .prepare(

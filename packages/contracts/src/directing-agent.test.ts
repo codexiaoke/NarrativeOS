@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   createProductionStartSceneDirectingAgentRunRequest,
+  createProductionListSceneDirectingAgentWorkspacesRequest,
   productionStartSceneDirectingAgentRunRequestSchema,
+  sceneDirectingAgentProjectWorkspaceSchema,
   sceneDirectingAgentProposalSchema,
 } from './directing-agent';
 import { kernelRequestSchema } from './kernel-protocol';
@@ -45,6 +47,23 @@ describe('Scene directing agent contracts', () => {
     expect(proposal.analysis).not.toHaveProperty('sceneDramaticAnalysisId');
     expect(proposal.staging).not.toHaveProperty('stagingPlanId');
     expect(proposal.coverage).not.toHaveProperty('coveragePlanId');
+  });
+
+  it('defines a bounded project workspace query for persisted scene activity', () => {
+    const request = createProductionListSceneDirectingAgentWorkspacesRequest(id(20), {
+      limit: 50,
+      projectId: id(3),
+    });
+
+    expect(request.operation).toBe('production.listSceneDirectingAgentWorkspaces');
+    expect(kernelRequestSchema.parse(request)).toEqual(request);
+    expect(
+      sceneDirectingAgentProjectWorkspaceSchema.parse({
+        items: [],
+        projectId: id(3),
+        truncated: false,
+      }),
+    ).toMatchObject({ items: [], truncated: false });
   });
 
   it('rejects free-form model and workflow fields', () => {

@@ -282,6 +282,8 @@ import {
   PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_OPERATION,
   PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_CHANNEL,
   PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_OPERATION,
+  PRODUCTION_LIST_SCENE_DIRECTING_AGENT_WORKSPACES_CHANNEL,
+  PRODUCTION_LIST_SCENE_DIRECTING_AGENT_WORKSPACES_OPERATION,
   PRODUCTION_CANCEL_SCENE_DIRECTING_AGENT_RUN_CHANNEL,
   PRODUCTION_CANCEL_SCENE_DIRECTING_AGENT_RUN_OPERATION,
   PRODUCTION_ADOPT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL,
@@ -345,6 +347,7 @@ import {
   createProductionGetDirectingWorkspaceRequest,
   createProductionStartSceneDirectingAgentRunRequest,
   createProductionGetSceneDirectingAgentWorkspaceRequest,
+  createProductionListSceneDirectingAgentWorkspacesRequest,
   createProductionCancelSceneDirectingAgentRunRequest,
   createProductionAdoptSceneDirectingAgentCandidateRequest,
   createProductionRejectSceneDirectingAgentCandidateRequest,
@@ -414,6 +417,8 @@ import {
   productionStartSceneDirectingAgentRunResponseSchema,
   productionGetSceneDirectingAgentWorkspaceRequestSchema,
   productionGetSceneDirectingAgentWorkspaceResponseSchema,
+  productionListSceneDirectingAgentWorkspacesRequestSchema,
+  productionListSceneDirectingAgentWorkspacesResponseSchema,
   productionCancelSceneDirectingAgentRunRequestSchema,
   productionCancelSceneDirectingAgentRunResponseSchema,
   productionAdoptSceneDirectingAgentCandidateRequestSchema,
@@ -1207,6 +1212,19 @@ export function registerDesktopIpc(
     operation: PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_OPERATION,
     requestSchema: productionGetSceneDirectingAgentWorkspaceRequestSchema,
     responseSchema: productionGetSceneDirectingAgentWorkspaceResponseSchema,
+  });
+  registerSceneDirectingAgentHandler({
+    channel: PRODUCTION_LIST_SCENE_DIRECTING_AGENT_WORKSPACES_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionListSceneDirectingAgentWorkspacesRequest(
+        requestId,
+        productionListSceneDirectingAgentWorkspacesRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_LIST_SCENE_DIRECTING_AGENT_WORKSPACES_OPERATION,
+    requestSchema: productionListSceneDirectingAgentWorkspacesRequestSchema,
+    responseSchema: productionListSceneDirectingAgentWorkspacesResponseSchema,
   });
   registerSceneDirectingAgentHandler({
     channel: PRODUCTION_CANCEL_SCENE_DIRECTING_AGENT_RUN_CHANNEL,
@@ -2356,6 +2374,7 @@ export function registerDesktopIpc(
     ipcMain.removeHandler(PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_LIST_SCENE_DIRECTING_AGENT_WORKSPACES_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_CANCEL_SCENE_DIRECTING_AGENT_RUN_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_ADOPT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL);
@@ -2427,18 +2446,21 @@ function registerSceneDirectingAgentHandler(options: {
   readonly operation:
     | typeof PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_OPERATION
     | typeof PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_OPERATION
+    | typeof PRODUCTION_LIST_SCENE_DIRECTING_AGENT_WORKSPACES_OPERATION
     | typeof PRODUCTION_CANCEL_SCENE_DIRECTING_AGENT_RUN_OPERATION
     | typeof PRODUCTION_ADOPT_SCENE_DIRECTING_AGENT_CANDIDATE_OPERATION
     | typeof PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_OPERATION;
   readonly requestSchema:
     | typeof productionStartSceneDirectingAgentRunRequestSchema
     | typeof productionGetSceneDirectingAgentWorkspaceRequestSchema
+    | typeof productionListSceneDirectingAgentWorkspacesRequestSchema
     | typeof productionCancelSceneDirectingAgentRunRequestSchema
     | typeof productionAdoptSceneDirectingAgentCandidateRequestSchema
     | typeof productionRejectSceneDirectingAgentCandidateRequestSchema;
   readonly responseSchema:
     | typeof productionStartSceneDirectingAgentRunResponseSchema
     | typeof productionGetSceneDirectingAgentWorkspaceResponseSchema
+    | typeof productionListSceneDirectingAgentWorkspacesResponseSchema
     | typeof productionCancelSceneDirectingAgentRunResponseSchema
     | typeof productionAdoptSceneDirectingAgentCandidateResponseSchema
     | typeof productionRejectSceneDirectingAgentCandidateResponseSchema;

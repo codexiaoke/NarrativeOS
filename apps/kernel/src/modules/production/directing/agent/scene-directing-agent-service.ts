@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import {
   DEEPSEEK_CREDENTIAL_REF,
+  sceneDirectingAgentProjectWorkspaceSchema,
   sceneDirectingAgentWorkspaceSchema,
   type DirectingUpstreamSnapshot,
   type ProductionAdoptSceneDirectingAgentCandidateRequest,
@@ -11,6 +12,7 @@ import {
   type SceneDirectingAgentAdoptionResult,
   type SceneDirectingAgentCandidate,
   type SceneDirectingAgentWorkspace,
+  type SceneDirectingAgentProjectWorkspace,
   type SceneDirectingCandidateReviewReadiness,
 } from '@narrativeos/contracts';
 import {
@@ -160,6 +162,25 @@ export class SceneDirectingAgentService {
       ...stored,
       reviewReadiness: reviewReadiness(stored.latestCandidate, formal.upstream, formal, scene),
       scene: scene?.scene ?? null,
+    });
+  }
+
+  public async listProjectWorkspaces(
+    projectId: string,
+    limit: number,
+  ): Promise<SceneDirectingAgentProjectWorkspace> {
+    await this.#reconcile(projectId);
+    const sceneIds = await this.#withRepository(projectId, (repository) =>
+      repository.listSceneIdsWithReviewActivity(limit + 1),
+    );
+    const items: SceneDirectingAgentWorkspace[] = [];
+    for (const scriptSceneId of sceneIds.slice(0, limit)) {
+      items.push(await this.getWorkspace(projectId, scriptSceneId));
+    }
+    return sceneDirectingAgentProjectWorkspaceSchema.parse({
+      items,
+      projectId,
+      truncated: sceneIds.length > limit,
     });
   }
 

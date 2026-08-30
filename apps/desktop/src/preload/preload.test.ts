@@ -44,6 +44,7 @@ import {
   PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL,
   PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_CHANNEL,
   PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_CHANNEL,
+  PRODUCTION_LIST_SCENE_DIRECTING_AGENT_WORKSPACES_CHANNEL,
   PRODUCTION_CANCEL_SCENE_DIRECTING_AGENT_RUN_CHANNEL,
   PRODUCTION_ADOPT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL,
   PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL,
@@ -956,6 +957,13 @@ describe('NarrativeOS preload project bridge', () => {
         [PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL]:
           'production.rejectSceneDirectingAgentCandidate',
       } as const;
+      if (channel === PRODUCTION_LIST_SCENE_DIRECTING_AGENT_WORKSPACES_CHANNEL) {
+        return successResponse('production.listSceneDirectingAgentWorkspaces', {
+          items: [workspace],
+          projectId: project.projectId,
+          truncated: false,
+        });
+      }
       const operation = operationByChannel[channel as keyof typeof operationByChannel];
       if (operation !== undefined) return successResponse(operation, workspace);
       if (channel === PRODUCTION_ADOPT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL) {
@@ -993,6 +1001,13 @@ describe('NarrativeOS preload project bridge', () => {
       bridge.production.getSceneDirectingAgentWorkspace(project.projectId, scriptSceneId),
     ).resolves.toEqual(workspace);
     await expect(
+      bridge.production.listSceneDirectingAgentWorkspaces(project.projectId),
+    ).resolves.toEqual({
+      items: [workspace],
+      projectId: project.projectId,
+      truncated: false,
+    });
+    await expect(
       bridge.production.cancelSceneDirectingAgentRun({ projectId: project.projectId, runId }),
     ).resolves.toEqual(workspace);
     await expect(
@@ -1017,6 +1032,10 @@ describe('NarrativeOS preload project bridge', () => {
     expect(electron.invoke).toHaveBeenCalledWith(
       PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_CHANNEL,
       { projectId: project.projectId, scriptSceneId },
+    );
+    expect(electron.invoke).toHaveBeenCalledWith(
+      PRODUCTION_LIST_SCENE_DIRECTING_AGENT_WORKSPACES_CHANNEL,
+      { limit: 50, projectId: project.projectId },
     );
     expect(electron.invoke).toHaveBeenCalledWith(
       PRODUCTION_ADOPT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL,

@@ -96,6 +96,7 @@ import {
   PRODUCTION_GET_DIRECTING_WORKSPACE_OPERATION,
   PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_OPERATION,
   PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_OPERATION,
+  PRODUCTION_LIST_SCENE_DIRECTING_AGENT_WORKSPACES_OPERATION,
   PRODUCTION_CANCEL_SCENE_DIRECTING_AGENT_RUN_OPERATION,
   PRODUCTION_ADOPT_SCENE_DIRECTING_AGENT_CANDIDATE_OPERATION,
   PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_OPERATION,
@@ -216,6 +217,7 @@ import {
   productionGetDirectingWorkspaceRequestSchema,
   productionStartSceneDirectingAgentRunRequestSchema,
   productionGetSceneDirectingAgentWorkspaceRequestSchema,
+  productionListSceneDirectingAgentWorkspacesRequestSchema,
   productionCancelSceneDirectingAgentRunRequestSchema,
   productionAdoptSceneDirectingAgentCandidateRequestSchema,
   productionRejectSceneDirectingAgentCandidateRequestSchema,
@@ -919,6 +921,11 @@ export async function createKernelService(options: {
     const input =
       productionGetSceneDirectingAgentWorkspaceRequestSchema.shape.payload.parse(payload);
     return sceneDirectingAgents.getWorkspace(input.projectId, input.scriptSceneId);
+  });
+  queryBus.register(PRODUCTION_LIST_SCENE_DIRECTING_AGENT_WORKSPACES_OPERATION, async (payload) => {
+    const input =
+      productionListSceneDirectingAgentWorkspacesRequestSchema.shape.payload.parse(payload);
+    return sceneDirectingAgents.listProjectWorkspaces(input.projectId, input.limit);
   });
   commandBus.register(PRODUCTION_CANCEL_SCENE_DIRECTING_AGENT_RUN_OPERATION, async (payload) => {
     return sceneDirectingAgents.cancel(
