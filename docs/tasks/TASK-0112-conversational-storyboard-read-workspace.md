@@ -1,6 +1,6 @@
 # TASK-0112 自然对话分镜查询与专业分镜工作台
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -38,16 +38,16 @@ Kernel 已拥有 Directing、ShotPlan/ShotSequence、Storyboard Panel/Timing、C
 
 ## 6. Acceptance criteria
 
-- [ ] “第一场现在拆了哪些镜头”可返回正式镜头顺序和用户可读摘要；
-- [ ] “这个项目的分镜做到哪了”可返回 Shot/Panel/Timing/Continuity/Release 进度与阻塞；
-- [ ] 工具 Schema 不含项目、场景、镜头、面板、序列或发布 UUID；
-- [ ] 分镜板显示镜号、面板类型、动作状态、构图、相对帧与规划图状态；
-- [ ] 镜头页显示用途、景别/机位、表演、时长、剪辑/声音、连续性和生成规格；
-- [ ] 连续性页显示 pass/warning/fail/unknown、前后状态、原因、建议、预演和发布状态；
-- [ ] 空/blocked/stale 状态给出明确下一步，不显示技术 ID 或原始错误对象；
-- [ ] 长镜头/面板/报告内容有界且右侧独立滚动；
-- [ ] 测试提示词使用普通创作者表达，不使用“必须调用工具”的指导性文案；
-- [ ] 受影响测试、全量检查、打包、Smoke 和真实打包 Electron 验收通过。
+- [x] “第一场现在拆了哪些镜头”可返回正式镜头顺序和用户可读摘要；
+- [x] “这个项目的分镜做到哪了”可返回 Shot/Panel/Timing/Continuity/Release 进度与阻塞；
+- [x] 工具 Schema 不含项目、场景、镜头、面板、序列或发布 UUID；
+- [x] 分镜板显示镜号、面板类型、动作状态、构图、相对帧与规划图状态；
+- [x] 镜头页显示用途、景别/机位、表演、时长、剪辑/声音、连续性和生成规格；
+- [x] 连续性页显示 pass/warning/fail/unknown、前后状态、原因、建议、预演和发布状态；
+- [x] 空/blocked/stale 状态给出明确下一步，不显示技术 ID 或原始错误对象；
+- [x] 长镜头/面板/报告内容有界且右侧独立滚动；
+- [x] 测试提示词使用普通创作者表达，不使用“必须调用工具”的指导性文案；
+- [x] 受影响测试、全量检查、打包、Smoke 和真实打包 Electron 验收通过。
 
 ## 7. Allowed changes
 
@@ -79,4 +79,9 @@ Kernel 已拥有 Directing、ShotPlan/ShotSequence、Storyboard Panel/Timing、C
 
 ## 11. Completion evidence
 
-待完成后填写。
+- Desktop Main 注册项目绑定的 `storyboard.get_status` 与 `storyboard.get_scene` 只读工具，按自然场次解析正式 Script Scene，并返回有界、无 UUID、无 rationale 的创作者摘要；自然提示覆盖“这个项目的分镜做到哪了”“第一场现在拆了哪些镜头”“分镜还缺什么”。
+- 右侧项目空间的“分镜”模块完成场景范围选择，以及“分镜板 / 镜头 / 连续性”三种可点选视图；同一场景选择会传入 Shot、Storyboard 与 Release 三个正式 Query，用户手动切换不消耗 AI Token。
+- UI 展示正式 Panel/Timing、ShotPlan、Continuity、Animatic 与 StoryboardRelease；空、阻塞、过期和内部 Kernel 问题统一翻译为创作者语言，不展示内部 ID 或英语领域术语。
+- 针对性回归：3 个测试文件、54 项测试通过；`pnpm check`：107 个测试文件、492 项测试通过，同时通过格式、Lint 与全仓类型检查。
+- `pnpm package` 与 `pnpm smoke` 通过；Smoke 结果为 `status: ready`、Protocol v39，并覆盖 2 个 Shot、6 个 Panel、Timing、Continuity、Animatic 与 Storyboard Release。
+- 真实打包 Electron 验收通过：重启应用后项目/对话仍在；从项目列表打开 `DeepSeek 推理验收`，切换到分镜，自动选中第一场正式剧本；依次点击分镜板、镜头、连续性，场景绑定保持一致，界面无 `Script Scene`、`Shot Sequence` 或 `Panel/Timing` 泄漏。
