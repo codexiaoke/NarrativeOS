@@ -288,7 +288,7 @@ function requirementsFor(
         'plot_structure.plan',
         'hard',
         '发布剧情结构',
-        '需要一版正式 Plot Plan。',
+        '需要一版正式剧情规划。',
         facts.plotPlanVersionId !== null,
       ),
     );
@@ -298,7 +298,7 @@ function requirementsFor(
         'scene_planning.scenes',
         'hard',
         '为每一集建立场景',
-        '每一集至少需要一个场景契约，不能把空分集交给剧本阶段。',
+        '每一集至少需要一个完整场景，不能把空分集交给剧本阶段。',
         facts.episodeCount > 0 && facts.episodesWithScenesCount === facts.episodeCount,
       ),
     );
@@ -306,8 +306,8 @@ function requirementsFor(
       requirement(
         'scene_planning.beats',
         'hard',
-        '为每个场景建立节拍',
-        '每个场景至少需要一个节拍契约。',
+        '为每个场景设计场内节拍',
+        '每个场景至少需要一个场内节拍。',
         facts.sceneCount > 0 && facts.scenesWithBeatsCount === facts.sceneCount,
       ),
     );

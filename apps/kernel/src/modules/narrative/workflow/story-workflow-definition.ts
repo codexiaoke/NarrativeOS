@@ -33,7 +33,7 @@ export const STORY_WORKFLOW_STAGE_DEFINITIONS: readonly StoryWorkflowStageDefini
     stageId: 'plot_structure',
   },
   {
-    description: '把剧情结构拆成场景契约和节拍契约，为剧本提供约束。',
+    description: '把剧情结构拆成完整场景和场内节拍，为后续剧本写作提供清晰依据。',
     label: '场景规划',
     stageId: 'scene_planning',
   },

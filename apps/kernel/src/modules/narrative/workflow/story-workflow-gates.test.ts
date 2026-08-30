@@ -228,6 +228,12 @@ describe('story workflow gates', () => {
     const stage = workflow.stages.find(({ stageId }) => stageId === 'scene_planning');
 
     expect(stage?.readiness).toBe('blocked');
+    expect(stage?.description).toBe(
+      '把剧情结构拆成完整场景和场内节拍，为后续剧本写作提供清晰依据。',
+    );
+    expect(stage?.requirements.map(({ message }) => message).join('\n')).not.toMatch(
+      /场景契约|节拍契约|Plot Plan/u,
+    );
     expect(
       stage?.requirements.map(({ requirementId, satisfied }) => [requirementId, satisfied]),
     ).toEqual(

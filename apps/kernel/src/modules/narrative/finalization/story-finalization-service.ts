@@ -101,7 +101,7 @@ export class StoryFinalizationService {
       findings.push(
         withStoryValidationRemediation({
           code: 'PLOT_MISSING_SCENES',
-          message: 'Plot Plan 缺少场景契约。',
+          message: '剧情规划缺少完整场景。',
           ownerId: plot.currentVersion.plotPlanVersionId,
           ownerKind: 'plot_plan',
           severity: 'hard',
@@ -112,7 +112,7 @@ export class StoryFinalizationService {
       findings.push(
         withStoryValidationRemediation({
           code: 'PLOT_MISSING_BEATS',
-          message: 'Plot Plan 缺少节拍契约。',
+          message: '剧情规划缺少场内节拍。',
           ownerId: plot.currentVersion.plotPlanVersionId,
           ownerKind: 'plot_plan',
           severity: 'hard',
