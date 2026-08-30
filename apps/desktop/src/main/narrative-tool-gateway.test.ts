@@ -21,12 +21,16 @@ import {
   NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_OPERATION,
   PROJECT_OPEN_OPERATION,
   PRODUCTION_GET_SHOT_WORKSPACE_OPERATION,
+  PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_OPERATION,
+  PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_OPERATION,
+  PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_OPERATION,
   PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_OPERATION,
   PRODUCTION_GET_STORYBOARD_WORKSPACE_OPERATION,
   PROTOCOL_VERSION,
   STORY_DEVELOPMENT_WORKFLOW_DEFINITION_RELEASE_ID,
   type NarrativeOverview,
   type ProjectDetails,
+  type SceneDirectingAgentWorkspace,
   type ScreenplayAgentWorkspace,
   type StoryDevelopmentWorkflow,
   type StoryFinalizationWorkspace,
@@ -144,6 +148,9 @@ describe('NarrativeToolGateway', () => {
         'narrative.get_entity',
         'narrative.list_characters',
         'narrative.search',
+        'directing.get_scene',
+        'directing.review_scene_candidate',
+        'directing.start_scene_design',
         'plot.get_plan',
         'project.get_overview',
         'project.list_sources',
@@ -642,6 +649,103 @@ describe('NarrativeToolGateway', () => {
     ]);
   });
 
+  it('starts scene directing from an ordinary creator request without exposing Kernel IDs', async () => {
+    const request = directingRequest();
+    const gateway = await startGateway(request);
+    const client = await connect(
+      gateway.issue(PROJECT_ID, {
+        modelId: 'deepseek-v4-pro',
+        provider: 'deepseek-official',
+        reasoningEffort: 'max',
+      }),
+    );
+
+    const result = await client.callTool({
+      arguments: {
+        episodeNumber: 1,
+        instruction: '第一集第一场我想拍得更克制，先用雾笛和背影压住，别马上给船票特写。',
+        sceneNumber: 1,
+      },
+      name: 'directing.start_scene_design',
+    });
+
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      candidate: null,
+      message: '第 1 集第 1 场的导演方案已经开始设计，完成后会出现在右侧待确认。',
+      scene: { episodeNumber: 1, heading: '内·旧灯塔一层·夜', sceneNumber: 1 },
+      status: 'prepared',
+    });
+    expect(JSON.stringify(result.structuredContent)).not.toMatch(
+      /candidateId|projectId|rationale|runId|scriptSceneId|VersionId/u,
+    );
+    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
+      NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
+      PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_OPERATION,
+    ]);
+    const startRequest = request.mock.calls
+      .map(([input]) => input)
+      .find((input) => input.operation === PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_OPERATION);
+    expect(startRequest?.payload).toMatchObject({
+      instruction: '第一集第一场我想拍得更克制，先用雾笛和背影压住，别马上给船票特写。',
+      provider: { modelId: 'deepseek-v4-pro', providerId: 'deepseek' },
+      scriptSceneId: SCRIPT_SCENE_ID,
+    });
+  });
+
+  it('lets the creator discard one scene-directing candidate using ordinary scene numbers', async () => {
+    const request = directingRequest('actionable');
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    const result = await client.callTool({
+      arguments: { decision: 'reject', episodeNumber: 1, sceneNumber: 1 },
+      name: 'directing.review_scene_candidate',
+    });
+
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toEqual({
+      contractVersion: 1,
+      message: '已放弃第 1 集第 1 场的这个导演方案。',
+      scene: {
+        episodeNumber: 1,
+        episodeTitle: '雾灯',
+        heading: '内·旧灯塔一层·夜',
+        sceneNumber: 1,
+      },
+      status: 'rejected',
+    });
+    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
+      NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
+      PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_OPERATION,
+      PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_OPERATION,
+    ]);
+    expect(JSON.stringify(result.structuredContent)).not.toMatch(
+      /candidateId|projectId|rationale|scriptSceneId|VersionId/u,
+    );
+  });
+
+  it('refuses to adopt an outdated scene-directing candidate', async () => {
+    const request = directingRequest('stale');
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    const result = await client.callTool({
+      arguments: { decision: 'adopt', episodeNumber: 1, sceneNumber: 1 },
+      name: 'directing.review_scene_candidate',
+    });
+
+    expect(result.isError).toBe(true);
+    expect(toolText(result)).toContain('DIRECTING_CANDIDATE_STALE');
+    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
+      NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
+      PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_OPERATION,
+    ]);
+  });
+
   it('explains a missing episode without starting a screenplay run', async () => {
     const request = screenplayRequest();
     const gateway = await startGateway(request);
@@ -1079,6 +1183,53 @@ function screenplayRequest(readiness: 'actionable' | 'none' | 'stale' = 'none') 
     }
     throw new Error(`Unexpected Kernel operation: ${request.operation}`);
   });
+}
+
+function directingRequest(readiness: 'actionable' | 'none' | 'stale' = 'none') {
+  return vi.fn(async (request: InternalKernelRequest): Promise<InternalKernelResponse> => {
+    if (request.operation === NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION) {
+      return screenplayWorkspaceSuccess(request, screenplayOverviewWorkspace);
+    }
+    if (request.operation === NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: { items: [structuredScriptVersion], projectId: PROJECT_ID, state: 'ready' },
+      };
+    }
+    if (request.operation === PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_OPERATION) {
+      return sceneDirectingWorkspaceSuccess(request, directingEmptyWorkspace);
+    }
+    if (request.operation === PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_OPERATION) {
+      return sceneDirectingWorkspaceSuccess(request, directingCandidateWorkspace(readiness));
+    }
+    if (request.operation === PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_OPERATION) {
+      return sceneDirectingWorkspaceSuccess(request, directingRejectedWorkspace);
+    }
+    throw new Error(`Unexpected Kernel operation: ${request.operation}`);
+  });
+}
+
+function sceneDirectingWorkspaceSuccess(
+  request: InternalKernelRequest,
+  workspace: SceneDirectingAgentWorkspace,
+): InternalKernelResponse {
+  if (
+    request.operation !== PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_OPERATION &&
+    request.operation !== PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_OPERATION &&
+    request.operation !== PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_OPERATION
+  ) {
+    throw new Error('Expected scene-directing workspace operation.');
+  }
+  return {
+    ok: true,
+    operation: request.operation,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId: request.requestId,
+    result: workspace,
+  };
 }
 
 function screenplayWorkspaceSuccess(
@@ -1703,6 +1854,156 @@ const structuredScriptVersion: StructuredScriptVersion = {
   structuredScriptVersionId: SCRIPT_VERSION_ID,
   title: screenplayDraft.title,
   version: 1,
+};
+
+const directingUpstream = {
+  cinematicVocabularyReleaseId: 'nos.cinematic.core:v1',
+  deliveryBriefReleaseId: '990c8de6-65e5-4610-972e-ee5f8836e53f',
+  directingKnowledgeBindingVersionId: '71456aa9-2a14-4f7e-ae42-a75419a8c858',
+  directingRulePackReleaseId: 'nos.directing.foundation:v1',
+  scriptReleaseId: 'ef6e3d97-c9f6-4d1a-9c24-d01c3b7cd3ab',
+  visualBibleReleaseId: 'ef64a4ec-4204-4bba-beeb-a234db3507bc',
+};
+
+const directingProposal: NonNullable<SceneDirectingAgentWorkspace['latestCandidate']>['content'] = {
+  analysis: {
+    audienceInformation: [],
+    beatAnalyses: [
+      {
+        audienceIntent: 'hide' as const,
+        conflict: '林舟想确认船票来历，却不愿先暴露自己的恐惧。',
+        objective: '让林舟确认船票是有人故意留下的。',
+        performanceActions: ['林舟先听楼上的动静，再把船票移到灯下。'],
+        scriptBeatId: SCRIPT_BEAT_ID,
+        strategy: '先让声音和人物反应建立压力，再让证据进入画面。',
+        subtext: '林舟已经猜到这张船票和父亲有关。',
+        turningPoint: '林舟发现船票背面有父亲惯用的记号。',
+      },
+    ],
+    conflict: '追查真相和掩饰恐惧同时发生。',
+    exitState: '林舟决定独自上楼确认来人。',
+    mustPreserve: ['楼上的木板声必须发生在林舟看清记号之后。'],
+    objective: '让旧船票成为主动追查的触发点，同时保留幽灵船的未知。',
+    pointOfViewCharacterIds: ['735a49c2-fd8a-4648-b73d-5ce119086d95'],
+    prohibitedEarlyDisclosurePropositionIds: [],
+    requiredDialogueLineIds: [DIALOGUE_LINE_ID],
+    valueShift: { from: '试探', to: '确认有人引导他继续调查' },
+  },
+  approach: '保持静观机位，让雾笛、背影和停顿先于船票细节出现。',
+  coverage: {
+    coverageUnits: [
+      {
+        alternativeStrategy: '空间不足时改为林舟肩后中景。',
+        continuityProtections: ['axis', 'eyeline'],
+        coverageType: 'master' as const,
+        coverageUnitId: 'dc972d98-5f20-40e2-bc17-af37a58eeaa4',
+        coveredActionBlockIds: [SCRIPT_ACTION_ID],
+        coveredDialogueLineIds: [DIALOGUE_LINE_ID],
+        coveredScriptBeatIds: [SCRIPT_BEAT_ID],
+        performanceActions: ['保留拿起船票前的停顿。'],
+        purpose: '保护雾笛、发现船票和楼上异响三个连续动作。',
+        required: true,
+      },
+    ],
+    editorialRiskNotes: ['不能在林舟确认四周无人前切到船票特写。'],
+  },
+  openQuestions: ['楼上异响是否需要伴随一瞬间的灯光变化？'],
+  profile: null,
+  staging: {
+    movements: [
+      {
+        description: '林舟从铁门边走到旧桌前，始终没有完全背对楼梯。',
+        fromAnchorId: 'c77fd188-07c9-4dd9-8791-2821a57ea228',
+        interactionEntityId: SCENE_CONTRACT_ID,
+        movementId: 'd85a9575-e6f4-4210-b6b3-e6ee1cbd706f',
+        order: 0,
+        scriptActionBlockId: SCRIPT_ACTION_ID,
+        scriptBeatId: SCRIPT_BEAT_ID,
+        storyEntityId: '735a49c2-fd8a-4648-b73d-5ce119086d95',
+        toAnchorId: '89428657-28c1-4c04-8073-ff678dc54142',
+      },
+    ],
+    participants: [
+      {
+        entryAnchorId: 'c77fd188-07c9-4dd9-8791-2821a57ea228',
+        exitAnchorId: '89428657-28c1-4c04-8073-ff678dc54142',
+        finalFacing: 'camera_left' as const,
+        initialEyelineTargetEntityId: SCENE_CONTRACT_ID,
+        initialFacing: 'scene_front' as const,
+        storyEntityId: '735a49c2-fd8a-4648-b73d-5ce119086d95',
+      },
+    ],
+    spatialAnchors: [
+      {
+        anchorKind: 'zone' as const,
+        label: '铁门边',
+        spatialAnchorId: 'c77fd188-07c9-4dd9-8791-2821a57ea228',
+        storyEntityId: null,
+      },
+      {
+        anchorKind: 'prop_position' as const,
+        label: '旧桌',
+        spatialAnchorId: '89428657-28c1-4c04-8073-ff678dc54142',
+        storyEntityId: SCENE_CONTRACT_ID,
+      },
+    ],
+    spatialAxis: '铁门、旧桌和楼梯形成三角关系，林舟始终守住通向出口的方向。',
+  },
+  summary: '用雾笛、背影和停顿把真相压在画外。',
+};
+
+const directingScene = {
+  actionBlockIds: [SCRIPT_ACTION_ID],
+  dialogueLineIds: [DIALOGUE_LINE_ID],
+  heading: '内·旧灯塔一层·夜',
+  order: 0,
+  propositionIds: [],
+  scriptBeatIds: [SCRIPT_BEAT_ID],
+  scriptSceneId: SCRIPT_SCENE_ID,
+  storyEntityIds: ['735a49c2-fd8a-4648-b73d-5ce119086d95'],
+  version: 1,
+};
+
+const directingCandidate: NonNullable<SceneDirectingAgentWorkspace['latestCandidate']> = {
+  baseCoveragePlanVersionId: null,
+  baseDirectingProfileVersionId: null,
+  baseSceneDramaticAnalysisVersionId: null,
+  baseStagingPlanVersionId: null,
+  candidateId: '8aa35352-f982-4dd8-acce-0e48f69229dd',
+  content: directingProposal,
+  createdAt: NOW,
+  runId: '29506523-3b6f-4a32-b096-c9dc27a60fbe',
+  sceneRef: { scriptSceneId: SCRIPT_SCENE_ID, version: 1 },
+  status: 'pending' as const,
+  upstream: directingUpstream,
+};
+
+const directingEmptyWorkspace: SceneDirectingAgentWorkspace = {
+  activeRun: null,
+  candidateHistory: [],
+  latestCandidate: null,
+  projectId: PROJECT_ID,
+  reviewReadiness: { state: 'none' },
+  scene: directingScene,
+};
+
+function directingCandidateWorkspace(
+  readiness: 'actionable' | 'none' | 'stale',
+): SceneDirectingAgentWorkspace {
+  return {
+    ...directingEmptyWorkspace,
+    candidateHistory: [directingCandidate],
+    latestCandidate: directingCandidate,
+    reviewReadiness:
+      readiness === 'stale' ? { reason: 'scene_changed', state: 'stale' } : { state: readiness },
+  };
+}
+
+const directingRejectedWorkspace: SceneDirectingAgentWorkspace = {
+  ...directingEmptyWorkspace,
+  candidateHistory: [{ ...directingCandidate, status: 'rejected' }],
+  latestCandidate: { ...directingCandidate, status: 'rejected' },
+  reviewReadiness: { state: 'closed' },
 };
 
 const screenplayEpisodes: ScreenplayAgentWorkspace['episodes'] = [

@@ -13,6 +13,9 @@ const PROJECT_TOOL_NAMES = [
   'plot.get_plan',
   'script.get_episode',
   'script.get_scene',
+  'directing.get_scene',
+  'directing.start_scene_design',
+  'directing.review_scene_candidate',
   'workflow.get_status',
   'workflow.start_current_stage',
 ] as const;
@@ -142,6 +145,23 @@ export function projectSpaceFocusFromTool(
       target: { label: '场景' },
     };
   }
+  if (
+    toolName === 'directing.get_scene' ||
+    toolName === 'directing.start_scene_design' ||
+    toolName === 'directing.review_scene_candidate'
+  ) {
+    const scene = ordinarySceneInput(event.input);
+    if (scene === null) return null;
+    const target = {
+      label:
+        scene.episodeNumber === null
+          ? `第 ${String(scene.sceneNumber)} 场`
+          : `第 ${String(scene.episodeNumber)} 集第 ${String(scene.sceneNumber)} 场`,
+    };
+    return toolName === 'directing.get_scene'
+      ? { ...base, moduleId: 'storyboard', tabId: 'board', target }
+      : { ...base, moduleId: 'production', tabId: 'pending', target };
+  }
   if (toolName === 'workflow.get_status') {
     return {
       ...base,
@@ -214,6 +234,23 @@ function episodeNumberInput(input: Readonly<Record<string, unknown>> | undefined
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 1_000
     ? value
     : null;
+}
+
+function ordinarySceneInput(
+  input: Readonly<Record<string, unknown>> | undefined,
+): { readonly episodeNumber: number | null; readonly sceneNumber: number } | null {
+  const sceneNumber = input?.sceneNumber;
+  if (
+    typeof sceneNumber !== 'number' ||
+    !Number.isInteger(sceneNumber) ||
+    sceneNumber < 1 ||
+    sceneNumber > 10_000
+  ) {
+    return null;
+  }
+  const episodeNumber = optionalEpisodeNumber(input);
+  if (episodeNumber === false) return null;
+  return { episodeNumber, sceneNumber };
 }
 
 function uuidInput(

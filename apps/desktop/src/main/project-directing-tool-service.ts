@@ -1,0 +1,291 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+  createNarrativeGetScreenplayAgentWorkspaceRequest,
+  createNarrativeGetStructuredScriptRequest,
+  createProductionAdoptSceneDirectingAgentCandidateRequest,
+  createProductionGetSceneDirectingAgentWorkspaceRequest,
+  createProductionRejectSceneDirectingAgentCandidateRequest,
+  createProductionStartSceneDirectingAgentRunRequest,
+  narrativeGetScreenplayAgentWorkspaceResponseSchema,
+  narrativeGetStructuredScriptResponseSchema,
+  productionAdoptSceneDirectingAgentCandidateResponseSchema,
+  productionGetSceneDirectingAgentWorkspaceResponseSchema,
+  productionRejectSceneDirectingAgentCandidateResponseSchema,
+  productionStartSceneDirectingAgentRunResponseSchema,
+  type ScreenplayAgentWorkspace,
+  type SceneDirectingAgentWorkspace,
+  type StoryAgentProvider,
+  type StructuredScriptCollection,
+} from '@narrativeos/contracts';
+import type { KernelClient } from '@narrativeos/kernel-client';
+
+import { ProjectAgentToolError } from './project-agent-query-service';
+
+export interface OrdinarySceneLocator {
+  readonly episodeNumber?: number | undefined;
+  readonly sceneNumber: number;
+}
+
+type ReviewDecision = 'adopt' | 'reject';
+
+interface ResolvedScene {
+  readonly episodeNumber: number;
+  readonly episodeTitle: string;
+  readonly heading: string;
+  readonly sceneNumber: number;
+  readonly scriptSceneId: string;
+}
+
+/**
+ * Resolves creator-facing episode and scene numbers to Kernel-owned directing commands.
+ * Stable IDs stay inside Main and every write is still validated by the Production Kernel.
+ */
+export class ProjectDirectingToolService {
+  readonly #kernel: KernelClient;
+  readonly #projectId: string | null;
+
+  public constructor(kernel: KernelClient, projectId: string | null) {
+    this.#kernel = kernel;
+    this.#projectId = projectId;
+  }
+
+  public async getScene(locator: OrdinarySceneLocator) {
+    const scene = await this.#resolveScene(locator);
+    const workspace = await this.#loadWorkspace(scene.scriptSceneId);
+    return compactWorkspace(scene, workspace);
+  }
+
+  public async startScene(
+    locator: OrdinarySceneLocator,
+    instruction: string,
+    provider: StoryAgentProvider,
+  ) {
+    const projectId = this.#requireProjectId();
+    const scene = await this.#resolveScene(locator);
+    const response = productionStartSceneDirectingAgentRunResponseSchema.parse(
+      await this.#kernel.request(
+        createProductionStartSceneDirectingAgentRunRequest(randomUUID(), {
+          idempotencyKey: randomUUID(),
+          instruction,
+          projectId,
+          provider,
+          scriptSceneId: scene.scriptSceneId,
+        }),
+      ),
+    );
+    if (!response.ok) throw kernelFailure(response.error);
+    return {
+      ...compactWorkspace(scene, response.result),
+      message: `${sceneLabel(scene)}的导演方案已经开始设计，完成后会出现在右侧待确认。`,
+      status: response.result.activeRun?.status ?? 'prepared',
+    };
+  }
+
+  public async reviewScene(locator: OrdinarySceneLocator, decision: ReviewDecision) {
+    const projectId = this.#requireProjectId();
+    const scene = await this.#resolveScene(locator);
+    const workspace = await this.#loadWorkspace(scene.scriptSceneId);
+    const candidate = workspace.latestCandidate;
+    if (candidate === null || candidate.status !== 'pending') {
+      throw new ProjectAgentToolError(
+        'DIRECTING_CANDIDATE_NOT_FOUND',
+        `${sceneLabel(scene)}当前没有待确认的导演方案。`,
+      );
+    }
+    if (decision === 'adopt' && workspace.reviewReadiness.state !== 'actionable') {
+      throw new ProjectAgentToolError(
+        workspace.reviewReadiness.state === 'stale'
+          ? 'DIRECTING_CANDIDATE_STALE'
+          : 'DIRECTING_CANDIDATE_NOT_READY',
+        workspace.reviewReadiness.state === 'stale'
+          ? `${sceneLabel(scene)}所依据的剧本或上游设定已经变化，请重新生成后再采用。`
+          : `${sceneLabel(scene)}的导演方案还没有准备好，请等待生成完成。`,
+      );
+    }
+
+    if (decision === 'adopt') {
+      const response = productionAdoptSceneDirectingAgentCandidateResponseSchema.parse(
+        await this.#kernel.request(
+          createProductionAdoptSceneDirectingAgentCandidateRequest(randomUUID(), {
+            candidateId: candidate.candidateId,
+            idempotencyKey: randomUUID(),
+            projectId,
+          }),
+        ),
+      );
+      if (!response.ok) throw kernelFailure(response.error);
+      return {
+        contractVersion: 1,
+        message: `${sceneLabel(scene)}的这个版本已经采用，正式导演方案已更新。`,
+        scene: publicScene(scene),
+        status: 'adopted',
+      };
+    }
+
+    const response = productionRejectSceneDirectingAgentCandidateResponseSchema.parse(
+      await this.#kernel.request(
+        createProductionRejectSceneDirectingAgentCandidateRequest(randomUUID(), {
+          candidateId: candidate.candidateId,
+          idempotencyKey: randomUUID(),
+          projectId,
+        }),
+      ),
+    );
+    if (!response.ok) throw kernelFailure(response.error);
+    return {
+      contractVersion: 1,
+      message: `已放弃${sceneLabel(scene)}的这个导演方案。`,
+      scene: publicScene(scene),
+      status: 'rejected',
+    };
+  }
+
+  async #resolveScene(locator: OrdinarySceneLocator): Promise<ResolvedScene> {
+    const [screenplay, scripts] = await Promise.all([
+      this.#loadScreenplayWorkspace(),
+      this.#loadScripts(),
+    ]);
+    if (screenplay.episodes.length === 0 || scripts.items.length === 0) {
+      throw new ProjectAgentToolError(
+        'SCRIPT_NOT_READY',
+        '当前项目还没有可用于导演设计的正式剧本，请先完成并采用分集剧本。',
+      );
+    }
+    const scriptScenes = scripts.items
+      .toSorted((left, right) => right.version - left.version)
+      .flatMap((script) => script.scenes.map((scene) => ({ scene, script })))
+      .filter(
+        (candidate, index, items) =>
+          items.findIndex(
+            (other) => other.scene.sceneContractId === candidate.scene.sceneContractId,
+          ) === index,
+      );
+    const episodes = screenplay.episodes.toSorted(
+      (left, right) => left.episodeNumber - right.episodeNumber,
+    );
+    const selectedEpisodes =
+      locator.episodeNumber === undefined
+        ? episodes
+        : episodes.filter((episode) => episode.episodeNumber === locator.episodeNumber);
+    if (selectedEpisodes.length === 0) {
+      throw new ProjectAgentToolError(
+        'EPISODE_NOT_FOUND',
+        `当前剧情规划中没有第 ${String(locator.episodeNumber)} 集。`,
+      );
+    }
+    const ordered = selectedEpisodes.flatMap((episode) =>
+      episode.sceneContractIds.flatMap((sceneContractId, index) => {
+        const match = scriptScenes.find(
+          (candidate) => candidate.scene.sceneContractId === sceneContractId,
+        );
+        return match === undefined
+          ? []
+          : [
+              {
+                episodeNumber: episode.episodeNumber,
+                episodeTitle: episode.title,
+                heading: match.scene.heading,
+                sceneNumber: index + 1,
+                scriptSceneId: match.scene.scriptSceneId,
+              },
+            ];
+      }),
+    );
+    const selected = ordered[locator.sceneNumber - 1];
+    if (selected === undefined) {
+      const scope =
+        locator.episodeNumber === undefined
+          ? '当前正式剧本'
+          : `第 ${String(locator.episodeNumber)} 集`;
+      throw new ProjectAgentToolError(
+        'SCRIPT_SCENE_NOT_FOUND',
+        `${scope}没有第 ${String(locator.sceneNumber)} 场。`,
+      );
+    }
+    return selected;
+  }
+
+  async #loadScreenplayWorkspace(): Promise<ScreenplayAgentWorkspace> {
+    const response = narrativeGetScreenplayAgentWorkspaceResponseSchema.parse(
+      await this.#kernel.request(
+        createNarrativeGetScreenplayAgentWorkspaceRequest(randomUUID(), {
+          episodeContractId: null,
+          projectId: this.#requireProjectId(),
+        }),
+      ),
+    );
+    if (!response.ok) throw kernelFailure(response.error);
+    return response.result;
+  }
+
+  async #loadScripts(): Promise<StructuredScriptCollection> {
+    const response = narrativeGetStructuredScriptResponseSchema.parse(
+      await this.#kernel.request(
+        createNarrativeGetStructuredScriptRequest(randomUUID(), {
+          narrativeRealizationId: null,
+          projectId: this.#requireProjectId(),
+          structuredScriptVersionId: null,
+        }),
+      ),
+    );
+    if (!response.ok) throw kernelFailure(response.error);
+    return response.result;
+  }
+
+  async #loadWorkspace(scriptSceneId: string): Promise<SceneDirectingAgentWorkspace> {
+    const response = productionGetSceneDirectingAgentWorkspaceResponseSchema.parse(
+      await this.#kernel.request(
+        createProductionGetSceneDirectingAgentWorkspaceRequest(randomUUID(), {
+          projectId: this.#requireProjectId(),
+          scriptSceneId,
+        }),
+      ),
+    );
+    if (!response.ok) throw kernelFailure(response.error);
+    return response.result;
+  }
+
+  #requireProjectId(): string {
+    if (this.#projectId === null) {
+      throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
+    }
+    return this.#projectId;
+  }
+}
+
+function compactWorkspace(scene: ResolvedScene, workspace: SceneDirectingAgentWorkspace) {
+  const candidate = workspace.latestCandidate;
+  return {
+    candidate:
+      candidate?.status === 'pending'
+        ? {
+            approach: candidate.content.approach,
+            openQuestions: candidate.content.openQuestions,
+            status: candidate.status,
+            summary: candidate.content.summary,
+          }
+        : null,
+    contractVersion: 1,
+    reviewState: workspace.reviewReadiness.state,
+    scene: publicScene(scene),
+    status: workspace.activeRun?.status ?? candidate?.status ?? 'idle',
+  };
+}
+
+function publicScene(scene: ResolvedScene) {
+  return {
+    episodeNumber: scene.episodeNumber,
+    episodeTitle: scene.episodeTitle,
+    heading: scene.heading,
+    sceneNumber: scene.sceneNumber,
+  };
+}
+
+function sceneLabel(scene: ResolvedScene): string {
+  return `第 ${String(scene.episodeNumber)} 集第 ${String(scene.sceneNumber)} 场`;
+}
+
+function kernelFailure(error: { readonly code: string; readonly message: string }) {
+  return new ProjectAgentToolError(error.code, error.message);
+}

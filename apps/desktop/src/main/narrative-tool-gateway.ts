@@ -21,6 +21,7 @@ import type { RuntimeModelSelection } from '@narrativeos/runtime-contracts';
 import { z } from 'zod';
 
 import { ProjectAgentQueryService, ProjectAgentToolError } from './project-agent-query-service';
+import { ProjectDirectingToolService } from './project-directing-tool-service';
 import { ProjectScreenplayToolService } from './project-screenplay-tool-service';
 import { ProjectStoryWorkflowToolService } from './project-story-workflow-tool-service';
 
@@ -62,6 +63,16 @@ const screenplayStartRemainingArgumentsSchema = z.object({
 const screenplayReviewEpisodeArgumentsSchema = z.object({
   decision: z.enum(['adopt', 'reject']),
   episodeNumber: z.number().int().min(1).max(1_000),
+});
+const directingSceneArgumentsSchema = z.object({
+  episodeNumber: z.number().int().min(1).max(1_000).optional(),
+  sceneNumber: z.number().int().min(1).max(10_000),
+});
+const directingStartSceneArgumentsSchema = directingSceneArgumentsSchema.extend({
+  instruction: z.string().trim().min(1).max(4_000),
+});
+const directingReviewSceneArgumentsSchema = directingSceneArgumentsSchema.extend({
+  decision: z.enum(['adopt', 'reject']),
 });
 const storyboardGetSceneArgumentsSchema = z.object({
   episodeNumber: z.number().int().min(1).max(1_000).optional(),
@@ -281,6 +292,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       { capabilities: { tools: {} } },
     );
     const queries = new ProjectAgentQueryService(this.#kernel, capability.projectId);
+    const directing = new ProjectDirectingToolService(this.#kernel, capability.projectId);
     const screenplay = new ProjectScreenplayToolService(this.#kernel, capability.projectId);
     const workflow = new ProjectStoryWorkflowToolService(this.#kernel, capability.projectId);
 
@@ -364,6 +376,42 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         inputSchema: {},
       },
       async () => runTool(() => queries.getStoryboardStatus()),
+    );
+    server.registerTool(
+      'directing.get_scene',
+      {
+        description:
+          '读取某一场当前的导演设计候选状态。使用普通集数和场次，不需要任何内部 ID。用户询问这一场准备怎么拍、候选是否完成或有哪些待确认导演想法时调用。',
+        inputSchema: directingSceneArgumentsSchema.shape,
+      },
+      async ({ episodeNumber, sceneNumber }) =>
+        runTool(() => directing.getScene({ episodeNumber, sceneNumber })),
+    );
+    server.registerTool(
+      'directing.start_scene_design',
+      {
+        description:
+          '仅当用户明确要求设计、调整或重做某一场的导演表达时调用。按普通集数和场次启动受限导演子 Agent，结果只进入右侧待确认，不会自动写入正式方案。',
+        inputSchema: directingStartSceneArgumentsSchema.shape,
+      },
+      async ({ episodeNumber, instruction, sceneNumber }) =>
+        runTool(async () =>
+          directing.startScene(
+            { episodeNumber, sceneNumber },
+            instruction,
+            await this.#resolveStoryAgentProvider(capability),
+          ),
+        ),
+    );
+    server.registerTool(
+      'directing.review_scene_candidate',
+      {
+        description:
+          '仅当用户明确表示采用或放弃某一场当前待确认的导演方案时调用。使用普通集数和场次定位候选，并由 Kernel 复核；不能因为生成完成而自动采用。',
+        inputSchema: directingReviewSceneArgumentsSchema.shape,
+      },
+      async ({ decision, episodeNumber, sceneNumber }) =>
+        runTool(() => directing.reviewScene({ episodeNumber, sceneNumber }, decision)),
     );
     server.registerTool(
       'storyboard.get_scene',

@@ -16,6 +16,27 @@ describe('projectSpaceFocusFromTool', () => {
     ['plot.get_plan', undefined, 'script', 'episodes', '分集规划'],
     ['script.get_episode', { episodeNumber: 2 }, 'script', 'episodes', '第 2 集'],
     ['script.get_scene', { sceneId: ENTITY_ID }, 'script', 'scenes', '场景'],
+    [
+      'directing.get_scene',
+      { episodeNumber: 1, sceneNumber: 2 },
+      'storyboard',
+      'board',
+      '第 1 集第 2 场',
+    ],
+    [
+      'directing.start_scene_design',
+      { episodeNumber: 1, instruction: '这一场拍得更克制。', sceneNumber: 2 },
+      'production',
+      'pending',
+      '第 1 集第 2 场',
+    ],
+    [
+      'directing.review_scene_candidate',
+      { decision: 'adopt', sceneNumber: 3 },
+      'production',
+      'pending',
+      '第 3 场',
+    ],
     ['workflow.get_status', undefined, 'production', 'progress', '创作进度'],
     [
       'workflow.start_current_stage',
