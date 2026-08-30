@@ -128,14 +128,23 @@ export class SqliteStoryAgentRepository {
     this.database
       .prepare(
         `UPDATE agent_runs SET status = 'interrupted', error_code = 'KERNEL_RESTARTED',
-          completed_at = ? WHERE project_id = ? AND status IN ('prepared', 'running')`,
+          completed_at = ? WHERE project_id = ? AND status IN ('prepared', 'running')
+          AND NOT EXISTS (
+            SELECT 1 FROM narrative_creative_brief_agent_runs brief
+            WHERE brief.run_id = agent_runs.run_id
+          )`,
       )
       .run(completedAt, this.projectId);
     this.database
       .prepare(
         `UPDATE agent_attempts SET status = 'failed', error_code = 'KERNEL_RESTARTED',
           completed_at = ? WHERE status = 'running' AND run_id IN (
-            SELECT run_id FROM agent_runs WHERE project_id = ? AND status = 'interrupted'
+            SELECT run.run_id FROM agent_runs run
+            WHERE run.project_id = ? AND run.status = 'interrupted'
+              AND NOT EXISTS (
+                SELECT 1 FROM narrative_creative_brief_agent_runs brief
+                WHERE brief.run_id = run.run_id
+              )
           )`,
       )
       .run(completedAt, this.projectId);
@@ -151,7 +160,12 @@ export class SqliteStoryAgentRepository {
           provider_kind AS providerId, model_id AS modelId,
           status, attempt_count AS attemptCount,
           error_code AS errorCode, created_at AS createdAt, completed_at AS completedAt
-        FROM agent_runs WHERE project_id = ? ORDER BY created_at DESC, run_id DESC LIMIT 1`,
+        FROM agent_runs run WHERE run.project_id = ?
+          AND NOT EXISTS (
+            SELECT 1 FROM narrative_creative_brief_agent_runs brief
+            WHERE brief.run_id = run.run_id
+          )
+        ORDER BY run.created_at DESC, run.run_id DESC LIMIT 1`,
       )
       .get(this.projectId) as RunRow | undefined;
     const candidate = this.database
@@ -331,8 +345,12 @@ export class SqliteStoryAgentRepository {
   public replayStart(idempotencyKey: string, intentHash: string): StoryAgentWorkspace | undefined {
     const row = this.database
       .prepare(
-        `SELECT intent_hash AS intentHash FROM agent_runs
-        WHERE project_id = ? AND idempotency_key = ?`,
+        `SELECT run.intent_hash AS intentHash FROM agent_runs run
+        WHERE run.project_id = ? AND run.idempotency_key = ?
+          AND NOT EXISTS (
+            SELECT 1 FROM narrative_creative_brief_agent_runs brief
+            WHERE brief.run_id = run.run_id
+          )`,
       )
       .get(this.projectId, idempotencyKey) as { readonly intentHash: string } | undefined;
     if (row === undefined) return undefined;
@@ -355,7 +373,11 @@ export class SqliteStoryAgentRepository {
       const changed = this.database
         .prepare(
           `UPDATE agent_runs SET status = 'running', attempt_count = attempt_count + 1
-          WHERE run_id = ? AND project_id = ? AND status = 'prepared'`,
+          WHERE run_id = ? AND project_id = ? AND status = 'prepared'
+            AND NOT EXISTS (
+              SELECT 1 FROM narrative_creative_brief_agent_runs brief
+              WHERE brief.run_id = agent_runs.run_id
+            )`,
         )
         .run(runId, this.projectId).changes;
       if (changed !== 1) throw new NarrativeError('CONFLICT', 'Story Agent run is not prepared.');
@@ -374,7 +396,11 @@ export class SqliteStoryAgentRepository {
             p.system_prompt AS systemPrompt, p.user_prompt AS userPrompt
           FROM agent_runs r JOIN agent_compiled_prompts p
             ON p.compiled_prompt_id = r.compiled_prompt_id
-          WHERE r.run_id = ? AND r.project_id = ?`,
+          WHERE r.run_id = ? AND r.project_id = ?
+            AND NOT EXISTS (
+              SELECT 1 FROM narrative_creative_brief_agent_runs brief
+              WHERE brief.run_id = r.run_id
+            )`,
         )
         .get(runId, this.projectId) as StoryAgentExecutionRecord | undefined;
       if (row === undefined)
@@ -399,7 +425,11 @@ export class SqliteStoryAgentRepository {
       const changed = this.database
         .prepare(
           `UPDATE agent_runs SET status = 'reviewable', completed_at = ?
-          WHERE run_id = ? AND project_id = ? AND status = 'running'`,
+          WHERE run_id = ? AND project_id = ? AND status = 'running'
+            AND NOT EXISTS (
+              SELECT 1 FROM narrative_creative_brief_agent_runs brief
+              WHERE brief.run_id = agent_runs.run_id
+            )`,
         )
         .run(input.completedAt, input.runId, this.projectId).changes;
       if (changed !== 1)
@@ -455,7 +485,11 @@ export class SqliteStoryAgentRepository {
       this.database
         .prepare(
           `UPDATE agent_runs SET status = 'failed', error_code = ?, completed_at = ?
-          WHERE run_id = ? AND project_id = ? AND status = 'running'`,
+          WHERE run_id = ? AND project_id = ? AND status = 'running'
+            AND NOT EXISTS (
+              SELECT 1 FROM narrative_creative_brief_agent_runs brief
+              WHERE brief.run_id = agent_runs.run_id
+            )`,
         )
         .run(errorCode, completedAt, runId, this.projectId);
       this.database
@@ -471,15 +505,21 @@ export class SqliteStoryAgentRepository {
     const changed = this.database
       .prepare(
         `UPDATE agent_runs SET status = 'cancelled', error_code = NULL, completed_at = ?
-        WHERE run_id = ? AND project_id = ? AND status IN ('prepared', 'running')`,
+        WHERE run_id = ? AND project_id = ? AND status IN ('prepared', 'running')
+          AND NOT EXISTS (
+            SELECT 1 FROM narrative_creative_brief_agent_runs brief
+            WHERE brief.run_id = agent_runs.run_id
+          )`,
       )
       .run(completedAt, runId, this.projectId).changes;
-    this.database
-      .prepare(
-        `UPDATE agent_attempts SET status = 'cancelled', completed_at = ?
-        WHERE run_id = ? AND status = 'running'`,
-      )
-      .run(completedAt, runId);
+    if (changed === 1) {
+      this.database
+        .prepare(
+          `UPDATE agent_attempts SET status = 'cancelled', completed_at = ?
+          WHERE run_id = ? AND status = 'running'`,
+        )
+        .run(completedAt, runId);
+    }
     return changed === 1;
   }
 

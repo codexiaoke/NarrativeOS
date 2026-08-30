@@ -9,6 +9,7 @@ import {
   createNarrativeCancelCreativeBriefAgentRunRequest,
   createNarrativeCompleteStoryWorkflowStageRequest,
   createNarrativeGetCreativeBriefAgentWorkspaceRequest,
+  createNarrativeGetStoryAgentWorkspaceRequest,
   createNarrativeGetStoryWorkflowRequest,
   createNarrativeInitializeRequest,
   createNarrativeStartCreativeBriefAgentRunRequest,
@@ -47,6 +48,59 @@ afterEach(async () => {
 });
 
 describe('Creative Brief Agent lifecycle', () => {
+  it('keeps a running Creative Brief Agent isolated from Story Agent startup reconciliation', async () => {
+    const runtime = new DeferredAgentRuntime();
+    const { projectId, service } = await createProjectService(runtime);
+    const initialized = await service.handle(
+      createNarrativeInitializeRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        logline: '灯塔值守员在台风前收到一段失真的旧广播。',
+        mode: 'original',
+        projectId,
+        title: '旧广播',
+      }),
+    );
+    expect(initialized?.ok).toBe(true);
+
+    const started = await service.handle(
+      createNarrativeStartCreativeBriefAgentRunRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        instruction: '先生成一份可审阅的创作设定。',
+        projectId,
+        provider: {
+          baseUrl: 'http://127.0.0.1:11434/v1',
+          modelId: 'local-brief-model',
+          providerId: 'loopback_openai',
+        },
+      }),
+    );
+    expect(started?.ok).toBe(true);
+    await vi.waitFor(() => expect(runtime.ready).toBe(true));
+
+    const storyWorkspace = await service.handle(
+      createNarrativeGetStoryAgentWorkspaceRequest(randomUUID(), projectId),
+    );
+    if (
+      storyWorkspace?.ok !== true ||
+      storyWorkspace.operation !== 'narrative.getStoryAgentWorkspace'
+    ) {
+      throw new Error('Story Agent workspace query failed.');
+    }
+    expect(storyWorkspace.result.activeRun).toBeNull();
+
+    const creativeWorkspace = await service.handle(
+      createNarrativeGetCreativeBriefAgentWorkspaceRequest(randomUUID(), projectId),
+    );
+    if (
+      creativeWorkspace?.ok !== true ||
+      creativeWorkspace.operation !== 'narrative.getCreativeBriefAgentWorkspace'
+    ) {
+      throw new Error('Creative Brief Agent workspace query failed.');
+    }
+    expect(creativeWorkspace.result.activeRun?.status).toBe('running');
+    await service.close();
+  });
+
   it('creates a review candidate and adopts it through Narrative Classification', async () => {
     const runtime = new DeferredAgentRuntime();
     const { projectId, service } = await createProjectService(runtime);
