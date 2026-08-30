@@ -14,6 +14,7 @@ import type {
   ScreenplayAgentWorkspace,
   ShotWorkspace,
   StoryAgentWorkspace,
+  StoryCoreCandidateContent,
   StoryDevelopmentWorkflow,
   StoryPlotStageAgentWorkspace,
   StoryStageAgentWorkspace,
@@ -1767,6 +1768,7 @@ function PendingCandidatesContent({
           openQuestions={coreCandidate.content.openQuestions}
           readiness={storyCore.reviewReadiness.state}
           reviewDisabled={reviewInProgress}
+          reviewDocument={<StoryCoreReviewDocument content={coreCandidate.content} />}
           reviewing={reviewingCandidateId === coreCandidate.candidateId}
           status={coreCandidate.status}
           summary={coreCandidate.content.logline}
@@ -2253,6 +2255,130 @@ function CreativeBriefReviewDocument({
         )}
         {decisions.length > 0 && (
           <CandidateDocumentSection title="待决定的创作方向">
+            <div className={css.candidateDecisions}>
+              {decisions.map((decision) => (
+                <article key={decision.question}>
+                  <h5>{decision.question}</h5>
+                  <p>{decision.context}</p>
+                  <ul>
+                    {decision.options.map((option) => (
+                      <li key={option.optionId}>
+                        <strong>
+                          {option.label}
+                          {option.optionId === decision.recommendedOptionId ? '（推荐）' : ''}
+                        </strong>
+                        <span>{option.description}</span>
+                        <small>影响：{option.impact}</small>
+                      </li>
+                    ))}
+                  </ul>
+                  <p>
+                    <strong>推荐理由</strong>
+                    {decision.recommendationReason}
+                  </p>
+                </article>
+              ))}
+            </div>
+          </CandidateDocumentSection>
+        )}
+      </div>
+    </details>
+  );
+}
+
+function StoryCoreReviewDocument({ content }: { readonly content: StoryCoreCandidateContent }) {
+  const storyCore = content.storyCore;
+  if (storyCore === undefined) return null;
+  const decisions = content.decisionProposals ?? [];
+  return (
+    <details className={css.candidateDocument} open>
+      <summary>完整故事核心</summary>
+      <div className={css.candidateDocumentBody}>
+        <CandidateDocumentSection title="核心前提">
+          <p>{storyCore.premise}</p>
+          <p>
+            <strong>主题方向</strong>
+            {content.themeDirection}
+          </p>
+          <p>
+            <strong>戏剧问题</strong>
+            {storyCore.dramaticQuestion}
+          </p>
+        </CandidateDocumentSection>
+        <CandidateDocumentSection title="主角驱动力">
+          <p>
+            <strong>故事角色</strong>
+            {storyCore.protagonistDrive.role}
+          </p>
+          <p>
+            <strong>外在目标</strong>
+            {storyCore.protagonistDrive.externalGoal}
+          </p>
+          <p>
+            <strong>内在需要</strong>
+            {storyCore.protagonistDrive.innerNeed}
+          </p>
+        </CandidateDocumentSection>
+        <CandidateDocumentSection title="核心冲突">
+          <p>
+            <strong>两难选择</strong>
+            {storyCore.centralConflict.dilemma}
+          </p>
+          <p>
+            <strong>阻力</strong>
+            {storyCore.centralConflict.opposition}
+          </p>
+        </CandidateDocumentSection>
+        <CandidateDocumentSection title="失败代价">
+          <p>
+            <strong>个人</strong>
+            {storyCore.stakes.personal}
+          </p>
+          <p>
+            <strong>关系</strong>
+            {storyCore.stakes.relational}
+          </p>
+          <p>
+            <strong>更广影响</strong>
+            {storyCore.stakes.wider}
+          </p>
+        </CandidateDocumentSection>
+        <CandidateDocumentSection title="主题论证">
+          <p>
+            <strong>作品立场</strong>
+            {storyCore.thematicArgument.position}
+          </p>
+          <p>
+            <strong>反方立场</strong>
+            {storyCore.thematicArgument.counterPosition}
+          </p>
+          <p>
+            <strong>人物转变</strong>
+            {storyCore.thematicArgument.transformation}
+          </p>
+        </CandidateDocumentSection>
+        <CandidateDocumentSection title="故事引擎">
+          <p>
+            <strong>反复机制</strong>
+            {storyCore.storyEngine.recurringMechanism}
+          </p>
+          <p>
+            <strong>升级方式</strong>
+            {storyCore.storyEngine.escalationPattern}
+          </p>
+        </CandidateDocumentSection>
+        <CandidateDocumentSection title="情感承诺">
+          <p>
+            <strong>观众体验</strong>
+            {storyCore.emotionalPromise.audienceExperience}
+          </p>
+          <p>
+            <strong>结局方向</strong>
+            {storyCore.emotionalPromise.endingDirection}
+          </p>
+        </CandidateDocumentSection>
+        {decisions.length > 0 && (
+          <CandidateDocumentSection title="待决定的故事方向">
             <div className={css.candidateDecisions}>
               {decisions.map((decision) => (
                 <article key={decision.question}>

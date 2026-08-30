@@ -619,6 +619,15 @@ describe('ProjectSpacePanel', () => {
 
     expect(await screen.findByRole('heading', { name: '待确认' })).toBeTruthy();
     expect(await screen.findByText('雨夜站台')).toBeTruthy();
+    expect(screen.getByText('完整故事核心')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '主角驱动力' })).toBeTruthy();
+    expect(screen.getByText('在封站前找到失联的妹妹。')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '失败代价' })).toBeTruthy();
+    expect(screen.getByText('错失解释误会与重新相认的最后机会。')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '故事引擎' })).toBeTruthy();
+    expect(screen.getByText('每一条站内线索都缩小范围，也让末班车时间更近。')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '情感承诺' })).toBeTruthy();
+    expect(screen.getByText('以姐妹彼此认出、愿意重新开始收束。')).toBeTruthy();
     expect(screen.queryByText('这段 rationale 不应该显示')).toBeNull();
     const adoptButton = screen.getByRole('button', { name: '采纳并写入' });
     fireEvent.click(adoptButton);
@@ -1764,6 +1773,37 @@ const storyCandidateWorkspace: StoryAgentWorkspace = {
       logline: '姐妹在雨夜车站错身，却都以为对方已经离世。',
       openQuestions: ['最终由谁先认出对方？'],
       rationale: '这段 rationale 不应该显示',
+      storyCore: {
+        centralConflict: {
+          dilemma: '追查妹妹会让她错过自己唯一的离城列车。',
+          opposition: '暴雨、封站倒计时和彼此错认共同阻碍相认。',
+        },
+        dramaticQuestion: '姐妹能否在封站前认出彼此？',
+        emotionalPromise: {
+          audienceExperience: '在倒计时悬念中体验克制的亲情修复。',
+          endingDirection: '以姐妹彼此认出、愿意重新开始收束。',
+        },
+        premise: '一对失散姐妹在暴雨封站前循着旧物寻找彼此，却数次擦肩而过。',
+        protagonistDrive: {
+          externalGoal: '在封站前找到失联的妹妹。',
+          innerNeed: '放下对当年离别的自责，主动说出真相。',
+          role: '带着旧车票回乡的姐姐。',
+        },
+        stakes: {
+          personal: '她会再次独自离开，并确认自己永远失去了妹妹。',
+          relational: '错失解释误会与重新相认的最后机会。',
+          wider: '末班车停运后，两人会被暴雨隔在不同城市。',
+        },
+        storyEngine: {
+          escalationPattern: '每一条站内线索都缩小范围，也让末班车时间更近。',
+          recurringMechanism: '姐妹根据旧物和广播留言追索对方，却因信息差不断错身。',
+        },
+        thematicArgument: {
+          counterPosition: '错过太久的关系已经没有重来的资格。',
+          position: '承认错过并主动靠近，仍可能让关系重新开始。',
+          transformation: '姐姐从等待妹妹先原谅，转为先承担自己的离开。',
+        },
+      },
       themeDirection: '错过与和解',
       title: '雨夜站台',
     },
