@@ -13,5 +13,9 @@ describe('world-building output tool', () => {
     expect(properties.decisionProposals.maxItems).toBe(2);
     expect(properties.openQuestions.maxItems).toBe(5);
     expect(properties.rationale.maxLength).toBe(320);
+    expect(WORLD_BUILDING_OUTPUT_TOOL.description).toContain('at most 4 new entities');
+    expect(WORLD_BUILDING_OUTPUT_TOOL.description).toContain(
+      'only entities included in this batch or existing entities',
+    );
   });
 });

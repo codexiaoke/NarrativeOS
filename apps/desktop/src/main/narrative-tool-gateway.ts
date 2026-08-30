@@ -588,7 +588,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'workflow.start_current_stage',
       {
         description:
-          '当用户明确要求生成、修改或继续当前作品时，启动当前故事阶段的受限创作子 Agent。它只生成右侧待确认候选，不会自动采纳或写入正式故事；不要为只读问题调用。',
+          '当用户明确要求生成、修改或继续当前作品时，启动当前故事阶段的受限创作子 Agent。它只生成右侧待确认候选，不会自动采纳或写入正式故事；不要为只读问题调用。人物与世界阶段的单个候选最多新建 4 个、修订 4 个实体；更多对象必须在每批由用户采纳后继续下一批，不能让子 Agent 引用尚未建档的实体。',
         inputSchema: workflowStartCurrentStageArgumentsSchema.shape,
       },
       async ({ instruction }) => runTool(() => this.#startCurrentStage(capability, instruction)),

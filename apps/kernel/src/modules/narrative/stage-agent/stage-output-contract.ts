@@ -205,7 +205,7 @@ const proposedEntityProperties = {
 
 export const WORLD_BUILDING_OUTPUT_TOOL = {
   description:
-    'Submit a reviewable batch of ontology-typed entities and facts. This never writes Story Bible facts until the user adopts it.',
+    'Submit one self-contained review batch with at most 4 new entities and 4 entity revisions. Assertions may reference only entities included in this batch or existing entities from context. This never writes Story Bible facts until the user adopts it.',
   label: '提交人物与世界候选',
   name: 'submit_world_building_proposal',
   parameters: {
