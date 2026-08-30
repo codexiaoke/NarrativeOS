@@ -6,7 +6,7 @@ NarrativeOS 是一款本地优先、AI 原生的叙事内容生产操作系统�
 
 项目的详细定位、技术盘点与进度判断见 [`docs/project-analysis-2026-08-30.md`](docs/project-analysis-2026-08-30.md)。
 
-最新 C 端真实验收已通过 Electron 界面创建 3 集项目，并将故事推进到 `5/8`；当前因已配置的 DeepSeek API 账户余额不足暂停在场景规划。已完成路径、修复记录与恢复测试步骤见 [`docs/c-end-e2e-acceptance-2026-08-31.md`](docs/c-end-e2e-acceptance-2026-08-31.md)。
+最新 C 端真实验收已通过 Electron 界面创建 3 集项目，并将故事推进到 `5/8`；当前因唯一已配置的 DeepSeek API 账户余额不足暂停在场景规划。故事、剧本、导演、镜头和分镜结构化 Agent 已支持使用设置中心当前选中的任意 API-key Provider Profile，恢复测试只需补充当前余额或配置一个可用的备用 Profile。已完成路径、修复记录与恢复步骤见 [`docs/c-end-e2e-acceptance-2026-08-31.md`](docs/c-end-e2e-acceptance-2026-08-31.md)。
 
 ## 当前能力
 
@@ -19,7 +19,7 @@ NarrativeOS 是一款本地优先、AI 原生的叙事内容生产操作系统�
 - 由用户明确采用候选，保留正式版本、依赖关系、过期检测和审计记录；
 - 管理结构化剧本、对白流、视觉设定、导演知识、镜头、分镜、连续性、Animatic 和 Storyboard Release；
 - 从正式分镜编译图片/视频生成所需的规格，并保存生成准备历史；
-- 配置本地或远端文本模型 Provider，使用系统安全存储保存 API Key。
+- 配置本地或远端文本模型 Provider，使用系统安全存储保存 API Key，并让主对话与全部结构化创作 Agent 共用当前选中的 Profile。
 
 当前最重要的边界：系统可以准备媒体生成规格，但**尚未通过正式业务链路调用 ComfyUI 或云端媒体 Provider 生成真实图片和视频**。
 
@@ -153,6 +153,6 @@ MCP 网关测试需要监听本机回环地址；受限沙箱环境可能因禁�
 ## 当前优先级
 
 1. 恢复可用模型后，从当前 `5/8` 项目继续走完故事、完整分集剧本、导演和分镜的 C 端真实验收；
-2. 让所有结构化创作子 Agent 与设置中心的多 Provider 能力保持一致，完善远端备用模型和本地模型切换；
+2. 用真实备用云端 Profile 和本地 OpenAI-compatible 服务分别回归模型切换、隐私门禁与失败恢复；
 3. 打通“正式分镜 → ComfyUI → 输出 Artifact → Candidate → 人工采用”的真实图片生成闭环；
 4. 再扩展视频、音频、时间线、成片导出和发行增长能力。
