@@ -8,6 +8,7 @@ import type {
   NarrativeOverview,
   ProjectSummary,
   SceneDirectingAgentProjectWorkspace,
+  SceneShotAgentProjectWorkspace,
   ScreenplayAgentWorkspace,
   ShotWorkspace,
   StoryAgentWorkspace,
@@ -678,6 +679,45 @@ describe('ProjectSpacePanel', () => {
     );
   });
 
+  it('shows a scene shot candidate in Pending and lets the creator discard it', async () => {
+    const workspace = sceneShotWorkspace.items[0];
+    if (workspace === undefined) throw new Error('Missing scene shot fixture.');
+    const rejectSceneShotAgentCandidate = vi.fn(async () => workspace);
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getCreativeBriefAgentWorkspace: async () => emptyCreativeBriefWorkspace,
+          getScreenplayAgentWorkspace: async () => emptyScreenplayWorkspace,
+          getStoryAgentWorkspace: async () => emptyStoryCoreWorkspace,
+          listSceneShotAgentWorkspaces: async () => sceneShotWorkspace,
+          rejectSceneShotAgentCandidate,
+        })}
+        focusRequest={focusRequest('production', 'pending', {
+          label: '看看第一场的镜头方案',
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: '内景·旧灯塔档案室·雾夜' })).toBeTruthy();
+    expect(screen.getByText('一个长镜头跟着顾鸣进入档案室，停在被改写的柜门前。')).toBeTruthy();
+    expect(screen.getByText('镜头 1 · 连续交代入场、空间和目标 · 视频 · 240 帧')).toBeTruthy();
+    expect(screen.getByText('推门后要不要让海风声立刻消失？')).toBeTruthy();
+    expect(screen.queryByText(SHOT_CANDIDATE_ID)).toBeNull();
+    expect(screen.queryByText('内部模型推理不应该显示')).toBeNull();
+
+    fireEvent.click(reviewButton('内景·旧灯塔档案室·雾夜', '放弃'));
+    await waitFor(() => expect(rejectSceneShotAgentCandidate).toHaveBeenCalledOnce());
+    expect(rejectSceneShotAgentCandidate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        candidateId: SHOT_CANDIDATE_ID,
+        idempotencyKey: expect.any(String),
+        projectId: project.projectId,
+      }),
+    );
+  });
+
   it('keeps already adopted work out of the user pending list', async () => {
     const adoptedCandidate = storyCandidateWorkspace.latestCandidate;
     if (adoptedCandidate === null) throw new Error('Story candidate fixture is missing.');
@@ -822,6 +862,9 @@ function projectSpaceBridge(overrides: {
   readonly listSceneDirectingAgentWorkspaces?: NonNullable<
     ProjectSpaceBridge['production']['listSceneDirectingAgentWorkspaces']
   >;
+  readonly listSceneShotAgentWorkspaces?: NonNullable<
+    ProjectSpaceBridge['production']['listSceneShotAgentWorkspaces']
+  >;
   readonly rejectScreenplayAgentCandidate?: NonNullable<
     ProjectSpaceBridge['narrative']['rejectScreenplayAgentCandidate']
   >;
@@ -833,6 +876,9 @@ function projectSpaceBridge(overrides: {
   >;
   readonly rejectSceneDirectingAgentCandidate?: NonNullable<
     ProjectSpaceBridge['production']['rejectSceneDirectingAgentCandidate']
+  >;
+  readonly rejectSceneShotAgentCandidate?: NonNullable<
+    ProjectSpaceBridge['production']['rejectSceneShotAgentCandidate']
   >;
 }): ProjectSpaceBridge {
   const unsupported = async (): Promise<never> => {
@@ -896,9 +942,15 @@ function projectSpaceBridge(overrides: {
       listSceneDirectingAgentWorkspaces:
         overrides.listSceneDirectingAgentWorkspaces ??
         (async (projectId) => ({ items: [], projectId, truncated: false })),
+      listSceneShotAgentWorkspaces:
+        overrides.listSceneShotAgentWorkspaces ??
+        (async (projectId) => ({ items: [], projectId, truncated: false })),
       ...(overrides.rejectSceneDirectingAgentCandidate === undefined
         ? {}
         : { rejectSceneDirectingAgentCandidate: overrides.rejectSceneDirectingAgentCandidate }),
+      ...(overrides.rejectSceneShotAgentCandidate === undefined
+        ? {}
+        : { rejectSceneShotAgentCandidate: overrides.rejectSceneShotAgentCandidate }),
     },
   };
 }
@@ -1148,6 +1200,7 @@ const EPISODE_CONTRACT_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30503';
 const SCRIPT_SCENE_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30504';
 const SCRIPT_BEAT_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30505';
 const DIRECTING_CANDIDATE_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30701';
+const SHOT_CANDIDATE_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30801';
 
 const sceneDirectingWorkspace: SceneDirectingAgentProjectWorkspace = {
   items: [
@@ -1277,6 +1330,39 @@ const sceneDirectingWorkspace: SceneDirectingAgentProjectWorkspace = {
   projectId: project.projectId,
   truncated: false,
 };
+
+const sceneShotWorkspace = {
+  items: [
+    {
+      activeRun: null,
+      candidateHistory: [],
+      latestCandidate: {
+        candidateId: SHOT_CANDIDATE_ID,
+        content: {
+          openQuestions: ['推门后要不要让海风声立刻消失？'],
+          rationale: '内部模型推理不应该显示',
+          shots: [
+            {
+              capabilityRequirement: { targetMedia: 'video' },
+              purpose: '连续交代入场、空间和目标',
+              timing: { targetDurationFrames: 240 },
+            },
+          ],
+          summary: '一个长镜头跟着顾鸣进入档案室，停在被改写的柜门前。',
+        },
+        status: 'pending',
+      },
+      projectId: project.projectId,
+      reviewReadiness: { state: 'actionable' },
+      scene: {
+        heading: '内景·旧灯塔档案室·雾夜',
+        scriptSceneId: SCRIPT_SCENE_ID,
+      },
+    },
+  ],
+  projectId: project.projectId,
+  truncated: false,
+} as unknown as SceneShotAgentProjectWorkspace;
 
 const sceneCandidateWorkspace: StoryPlotStageAgentWorkspace = {
   ...emptyScenePlanningWorkspace,

@@ -7,6 +7,8 @@ import type {
   ProjectSummary,
   SceneDirectingAgentProjectWorkspace,
   SceneDirectingAgentWorkspace,
+  SceneShotAgentProjectWorkspace,
+  SceneShotAgentWorkspace,
   ScreenplayAgentWorkspace,
   ShotWorkspace,
   StoryAgentWorkspace,
@@ -49,6 +51,7 @@ type CandidateKind =
   | 'plot-structure'
   | 'scene-planning'
   | 'scene-directing'
+  | 'scene-shots'
   | 'screenplay'
   | 'story-core'
   | 'storyline'
@@ -313,6 +316,16 @@ export function ProjectSpacePanel({
         } else {
           const reject = bridge.production.rejectSceneDirectingAgentCandidate;
           if (reject === undefined) throw new Error('当前桌面版本不支持放弃场面导演方案。');
+          await reject(input);
+        }
+      } else if (kind === 'scene-shots') {
+        if (action === 'adopt') {
+          const adopt = bridge.production.adoptSceneShotAgentCandidate;
+          if (adopt === undefined) throw new Error('当前桌面版本不支持采纳分镜方案。');
+          await adopt(input);
+        } else {
+          const reject = bridge.production.rejectSceneShotAgentCandidate;
+          if (reject === undefined) throw new Error('当前桌面版本不支持放弃分镜方案。');
           await reject(input);
         }
       } else if (action === 'adopt') {
@@ -680,6 +693,7 @@ function ProjectSpaceContent({
         reviewingCandidateId={reviewingCandidateId}
         scenePlanning={data.scenePlanning}
         screenplay={data.screenplay}
+        shotDesign={data.shotDesign}
         storyCore={data.storyCore}
         storyline={data.storyline}
         worldBuilding={data.worldBuilding}
@@ -1635,6 +1649,7 @@ function PendingCandidatesContent({
   reviewingCandidateId,
   scenePlanning,
   screenplay,
+  shotDesign,
   storyCore,
   storyline,
   worldBuilding,
@@ -1651,6 +1666,7 @@ function PendingCandidatesContent({
   readonly reviewingCandidateId: string | null;
   readonly scenePlanning: StoryPlotStageAgentWorkspace;
   readonly screenplay: ScreenplayAgentWorkspace;
+  readonly shotDesign: SceneShotAgentProjectWorkspace;
   readonly storyCore: StoryAgentWorkspace;
   readonly storyline: StoryStageAgentWorkspace;
   readonly worldBuilding: StoryStageAgentWorkspace;
@@ -1679,7 +1695,8 @@ function PendingCandidatesContent({
     scenePlanning.activeRun === null &&
     screenplay.activeRun === null &&
     !hasScreenplayWork &&
-    directing.items.length === 0
+    directing.items.length === 0 &&
+    shotDesign.items.length === 0
   ) {
     return <EmptyState description="在中间对话中让 AI 开始创作，生成的候选会集中出现在这里。" />;
   }
@@ -1847,6 +1864,46 @@ function PendingCandidatesContent({
           </div>
         );
       })}
+      {shotDesign.items.map((workspace) => {
+        const candidate = workspace.latestCandidate;
+        return (
+          <div
+            className={css.stack}
+            key={
+              workspace.scene?.scriptSceneId ??
+              candidate?.candidateId ??
+              workspace.activeRun?.runId ??
+              workspace.projectId
+            }
+          >
+            <CandidateRunState
+              label={`${workspace.scene?.heading ?? '场景'}分镜`}
+              workspace={workspace}
+            />
+            {candidate?.status === 'pending' && (
+              <CandidateReviewCard
+                candidateId={candidate.candidateId}
+                details={candidate.content.shots
+                  .slice(0, 8)
+                  .map(
+                    (shot, index) =>
+                      `镜头 ${String(index + 1)} · ${shot.purpose} · ${formatTargetMedia(shot.capabilityRequirement.targetMedia)} · ${String(shot.timing.targetDurationFrames)} 帧`,
+                  )}
+                eyebrow="分镜候选"
+                kind="scene-shots"
+                onReviewCandidate={onReviewCandidate}
+                openQuestions={candidate.content.openQuestions}
+                readiness={workspace.reviewReadiness.state}
+                reviewDisabled={reviewInProgress}
+                reviewing={reviewingCandidateId === candidate.candidateId}
+                status={candidate.status}
+                summary={candidate.content.summary}
+                title={workspace.scene?.heading ?? '待确认的整场分镜'}
+              />
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -1993,6 +2050,7 @@ function CandidateRunState({
     | CreativeBriefAgentWorkspace
     | ScreenplayAgentWorkspace
     | SceneDirectingAgentWorkspace
+    | SceneShotAgentWorkspace
     | StoryAgentWorkspace
     | StoryPlotStageAgentWorkspace
     | StoryStageAgentWorkspace;
@@ -2111,6 +2169,7 @@ function hasActiveCandidateRun(data: Extract<ProjectSpaceViewData, { readonly ki
     data.scenePlanning.activeRun,
     data.screenplay.activeRun,
     ...data.directing.items.map((workspace) => workspace.activeRun),
+    ...data.shotDesign.items.map((workspace) => workspace.activeRun),
   ].some((run) => run?.status === 'prepared' || run?.status === 'running');
   return (
     hasActiveRun ||
@@ -2118,6 +2177,12 @@ function hasActiveCandidateRun(data: Extract<ProjectSpaceViewData, { readonly ki
       (entry) => entry.status === 'queued' || entry.status === 'running',
     ) === true
   );
+}
+
+function formatTargetMedia(targetMedia: 'still_image' | 'storyboard_image' | 'video'): string {
+  if (targetMedia === 'video') return '视频';
+  if (targetMedia === 'still_image') return '静帧';
+  return '分镜图';
 }
 
 function candidateReviewLabel(

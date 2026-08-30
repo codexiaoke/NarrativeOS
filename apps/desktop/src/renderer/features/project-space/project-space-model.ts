@@ -22,10 +22,15 @@ import type {
   ProductionGetStoryboardReleaseWorkspaceRequest,
   ProductionGetStoryboardWorkspaceRequest,
   ProductionAdoptSceneDirectingAgentCandidateRequest,
+  ProductionAdoptSceneShotAgentCandidateRequest,
   ProductionRejectSceneDirectingAgentCandidateRequest,
+  ProductionRejectSceneShotAgentCandidateRequest,
   ProjectSummary,
   SceneDirectingAgentAdoptionResult,
   SceneDirectingAgentProjectWorkspace,
+  SceneShotAgentAdoptionResult,
+  SceneShotAgentProjectWorkspace,
+  SceneShotAgentWorkspace,
   ScreenplayAgentAdoptionResult,
   ScreenplayAgentWorkspace,
   ShotWorkspace,
@@ -220,6 +225,9 @@ export interface ProjectSpaceBridge {
     adoptSceneDirectingAgentCandidate?(
       input: ProductionAdoptSceneDirectingAgentCandidateRequest['payload'],
     ): Promise<SceneDirectingAgentAdoptionResult>;
+    adoptSceneShotAgentCandidate?(
+      input: ProductionAdoptSceneShotAgentCandidateRequest['payload'],
+    ): Promise<SceneShotAgentAdoptionResult>;
     getVisualBible?(
       input: ProductionGetVisualBibleRequest['payload'],
     ): Promise<VisualBibleWorkspace>;
@@ -234,9 +242,16 @@ export interface ProjectSpaceBridge {
       projectId: string,
       limit?: number,
     ): Promise<SceneDirectingAgentProjectWorkspace>;
+    listSceneShotAgentWorkspaces?(
+      projectId: string,
+      limit?: number,
+    ): Promise<SceneShotAgentProjectWorkspace>;
     rejectSceneDirectingAgentCandidate?(
       input: ProductionRejectSceneDirectingAgentCandidateRequest['payload'],
     ): Promise<SceneDirectingAgentProjectWorkspace['items'][number]>;
+    rejectSceneShotAgentCandidate?(
+      input: ProductionRejectSceneShotAgentCandidateRequest['payload'],
+    ): Promise<SceneShotAgentWorkspace>;
   };
 }
 
@@ -268,6 +283,7 @@ export type ProjectSpaceViewData =
       readonly plotStructure: StoryPlotStageAgentWorkspace;
       readonly scenePlanning: StoryPlotStageAgentWorkspace;
       readonly screenplay: ScreenplayAgentWorkspace;
+      readonly shotDesign: SceneShotAgentProjectWorkspace;
       readonly storyCore: StoryAgentWorkspace;
       readonly storyline: StoryStageAgentWorkspace;
       readonly worldBuilding: StoryStageAgentWorkspace;
@@ -459,6 +475,7 @@ export async function loadProjectSpaceView(input: {
     const getStoryStage = bridge.narrative.getStoryStageAgentWorkspace;
     const getStoryPlotStage = bridge.narrative.getStoryPlotStageAgentWorkspace;
     const listDirecting = bridge.production.listSceneDirectingAgentWorkspaces;
+    const listShotDesign = bridge.production.listSceneShotAgentWorkspaces;
     if (
       getCreativeBrief === undefined ||
       getStoryCore === undefined ||
@@ -477,6 +494,7 @@ export async function loadProjectSpaceView(input: {
       scenePlanning,
       screenplay,
       directing,
+      shotDesign,
     ] = await Promise.all([
       getCreativeBrief(project.projectId),
       getStoryCore(project.projectId),
@@ -486,6 +504,8 @@ export async function loadProjectSpaceView(input: {
       getStoryPlotStage(project.projectId, 'scene_planning'),
       bridge.narrative.getScreenplayAgentWorkspace(project.projectId, null),
       listDirecting(project.projectId),
+      listShotDesign?.(project.projectId) ??
+        Promise.resolve({ items: [], projectId: project.projectId, truncated: false }),
     ]);
     return {
       creativeBrief,
@@ -494,6 +514,7 @@ export async function loadProjectSpaceView(input: {
       plotStructure,
       scenePlanning,
       screenplay,
+      shotDesign,
       storyCore,
       storyline,
       worldBuilding,
