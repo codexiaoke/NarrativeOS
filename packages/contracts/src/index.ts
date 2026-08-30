@@ -60,6 +60,7 @@ export * from './creative-brief-agent';
 export * from './directing-knowledge';
 export * from './directing-plans';
 export * from './directing-agent';
+export * from './media-generation-handoff';
 export {
   createKernelErrorResponse,
   kernelRequestSchema,
