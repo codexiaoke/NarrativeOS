@@ -106,6 +106,12 @@ import {
   PRODUCTION_CANCEL_SCENE_SHOT_AGENT_RUN_OPERATION,
   PRODUCTION_ADOPT_SCENE_SHOT_AGENT_CANDIDATE_OPERATION,
   PRODUCTION_REJECT_SCENE_SHOT_AGENT_CANDIDATE_OPERATION,
+  PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_OPERATION,
+  PRODUCTION_GET_STORYBOARD_PANEL_AGENT_WORKSPACE_OPERATION,
+  PRODUCTION_LIST_STORYBOARD_PANEL_AGENT_WORKSPACES_OPERATION,
+  PRODUCTION_CANCEL_STORYBOARD_PANEL_AGENT_RUN_OPERATION,
+  PRODUCTION_ADOPT_STORYBOARD_PANEL_AGENT_CANDIDATE_OPERATION,
+  PRODUCTION_REJECT_STORYBOARD_PANEL_AGENT_CANDIDATE_OPERATION,
   PRODUCTION_CREATE_SHOT_PLAN_OPERATION,
   PRODUCTION_CREATE_SHOT_SEQUENCE_OPERATION,
   PRODUCTION_REORDER_SHOT_SEQUENCE_OPERATION,
@@ -233,6 +239,12 @@ import {
   productionCancelSceneShotAgentRunRequestSchema,
   productionAdoptSceneShotAgentCandidateRequestSchema,
   productionRejectSceneShotAgentCandidateRequestSchema,
+  productionStartStoryboardPanelAgentRunRequestSchema,
+  productionGetStoryboardPanelAgentWorkspaceRequestSchema,
+  productionListStoryboardPanelAgentWorkspacesRequestSchema,
+  productionCancelStoryboardPanelAgentRunRequestSchema,
+  productionAdoptStoryboardPanelAgentCandidateRequestSchema,
+  productionRejectStoryboardPanelAgentCandidateRequestSchema,
   productionCreateShotPlanRequestSchema,
   productionCreateShotSequenceRequestSchema,
   productionReorderShotSequenceRequestSchema,
@@ -309,6 +321,7 @@ import {
   createSceneShotAgentService,
   createShotContractsService,
   createStoryboardPanelsService,
+  createStoryboardPanelAgentService,
   createStoryboardReleaseService,
   createVisualBibleService,
   createVisualClassificationService,
@@ -521,6 +534,13 @@ export async function createKernelService(options: {
     logger: options.logger,
     projectScopes: workspaceProjects,
     shots: shotContracts,
+  });
+  const storyboardPanelAgents = createStoryboardPanelAgentService({
+    logger: options.logger,
+    panels: storyboardPanels,
+    projectPolicy: workspaceProjects,
+    projectScopes: workspaceProjects,
+    runtime: options.agentRuntime ?? unavailableAgentRuntime,
   });
   const storyboardRelease = createStoryboardReleaseService({
     artifacts,
@@ -1042,6 +1062,45 @@ export async function createKernelService(options: {
       productionGetStoryboardWorkspaceRequestSchema.shape.payload.parse(payload),
     );
   });
+  commandBus.register(PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_OPERATION, async (payload) => {
+    return storyboardPanelAgents.start(
+      productionStartStoryboardPanelAgentRunRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(PRODUCTION_GET_STORYBOARD_PANEL_AGENT_WORKSPACE_OPERATION, async (payload) => {
+    const input =
+      productionGetStoryboardPanelAgentWorkspaceRequestSchema.shape.payload.parse(payload);
+    return storyboardPanelAgents.getWorkspace(input.projectId, input.scriptSceneId);
+  });
+  queryBus.register(
+    PRODUCTION_LIST_STORYBOARD_PANEL_AGENT_WORKSPACES_OPERATION,
+    async (payload) => {
+      const input =
+        productionListStoryboardPanelAgentWorkspacesRequestSchema.shape.payload.parse(payload);
+      return storyboardPanelAgents.listProjectWorkspaces(input.projectId, input.limit);
+    },
+  );
+  commandBus.register(PRODUCTION_CANCEL_STORYBOARD_PANEL_AGENT_RUN_OPERATION, async (payload) => {
+    return storyboardPanelAgents.cancel(
+      productionCancelStoryboardPanelAgentRunRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(
+    PRODUCTION_ADOPT_STORYBOARD_PANEL_AGENT_CANDIDATE_OPERATION,
+    async (payload) => {
+      return storyboardPanelAgents.adopt(
+        productionAdoptStoryboardPanelAgentCandidateRequestSchema.shape.payload.parse(payload),
+      );
+    },
+  );
+  commandBus.register(
+    PRODUCTION_REJECT_STORYBOARD_PANEL_AGENT_CANDIDATE_OPERATION,
+    async (payload) => {
+      return storyboardPanelAgents.reject(
+        productionRejectStoryboardPanelAgentCandidateRequestSchema.shape.payload.parse(payload),
+      );
+    },
+  );
   commandBus.register(PRODUCTION_EVALUATE_STORYBOARD_CONTINUITY_OPERATION, async (payload) => {
     return storyboardRelease.evaluate(
       productionEvaluateStoryboardContinuityRequestSchema.shape.payload.parse(payload),
@@ -1159,6 +1218,7 @@ export async function createKernelService(options: {
 
   return {
     close: async () => {
+      await storyboardPanelAgents.close();
       await sceneShotAgents.close();
       await sceneDirectingAgents.close();
       await screenplayAgents.close();
@@ -1319,6 +1379,10 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === PRODUCTION_CANCEL_SCENE_SHOT_AGENT_RUN_OPERATION ||
     operation === PRODUCTION_ADOPT_SCENE_SHOT_AGENT_CANDIDATE_OPERATION ||
     operation === PRODUCTION_REJECT_SCENE_SHOT_AGENT_CANDIDATE_OPERATION ||
+    operation === PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_OPERATION ||
+    operation === PRODUCTION_CANCEL_STORYBOARD_PANEL_AGENT_RUN_OPERATION ||
+    operation === PRODUCTION_ADOPT_STORYBOARD_PANEL_AGENT_CANDIDATE_OPERATION ||
+    operation === PRODUCTION_REJECT_STORYBOARD_PANEL_AGENT_CANDIDATE_OPERATION ||
     operation === PRODUCTION_CREATE_SHOT_PLAN_OPERATION ||
     operation === PRODUCTION_CREATE_SHOT_SEQUENCE_OPERATION ||
     operation === PRODUCTION_REORDER_SHOT_SEQUENCE_OPERATION ||
