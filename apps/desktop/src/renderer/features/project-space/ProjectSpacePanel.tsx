@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type {
   ArtifactRecord,
   CreativeBriefAgentWorkspace,
+  CreativeBriefCandidateContent,
   PlotPlanSnapshot,
   ProjectSummary,
   SceneDirectingAgentProjectWorkspace,
@@ -1745,6 +1746,7 @@ function PendingCandidatesContent({
           openQuestions={briefCandidate.content.openQuestions}
           readiness={creativeBrief.reviewReadiness.state}
           reviewDisabled={reviewInProgress}
+          reviewDocument={<CreativeBriefReviewDocument content={briefCandidate.content} />}
           reviewing={reviewingCandidateId === briefCandidate.candidateId}
           status={briefCandidate.status}
           summary={briefCandidate.content.summary}
@@ -2152,6 +2154,171 @@ function CandidateRunState({
   return null;
 }
 
+function CreativeBriefReviewDocument({
+  content,
+}: {
+  readonly content: CreativeBriefCandidateContent;
+}) {
+  const setting = content.creativeSetting;
+  if (setting === undefined) return null;
+  const analysis = content.briefAnalysis;
+  const decisions = content.decisionProposals ?? [];
+  return (
+    <details className={css.candidateDocument} open>
+      <summary>完整创作设定</summary>
+      <div className={css.candidateDocumentBody}>
+        <CandidateDocumentSection title="一句话故事">
+          <p>{setting.logline}</p>
+        </CandidateDocumentSection>
+        <CandidateDocumentSection title="故事概览">
+          <p>{setting.storyOverview}</p>
+        </CandidateDocumentSection>
+        <CandidateDocumentSection title="背景与世界">
+          <p>
+            <strong>时间与地点</strong>
+            {setting.backgroundAndWorld.timeAndPlace}
+          </p>
+          <p>
+            <strong>世界前提</strong>
+            {setting.backgroundAndWorld.worldPremise}
+          </p>
+          <CandidateDocumentList
+            label="世界规则"
+            values={setting.backgroundAndWorld.governingRules}
+          />
+        </CandidateDocumentSection>
+        <CandidateDocumentSection title="故事引擎">
+          <p>
+            <strong>主角焦点</strong>
+            {setting.storyEngine.protagonistFocus}
+          </p>
+          <p>
+            <strong>核心冲突</strong>
+            {setting.storyEngine.centralConflict}
+          </p>
+          <p>
+            <strong>失败代价</strong>
+            {setting.storyEngine.stakes}
+          </p>
+          <p>
+            <strong>故事方向</strong>
+            {setting.storyEngine.direction}
+          </p>
+        </CandidateDocumentSection>
+        <CandidateDocumentSection title="主题与情感">
+          <p>
+            <strong>中心主题</strong>
+            {setting.thematicDesign.centralTheme}
+          </p>
+          <p>
+            <strong>戏剧问题</strong>
+            {setting.thematicDesign.dramaticQuestion}
+          </p>
+          <p>
+            <strong>情感体验</strong>
+            {setting.thematicDesign.emotionalExperience}
+          </p>
+        </CandidateDocumentSection>
+        <CandidateDocumentSection title="表达方式">
+          <p>
+            <strong>基调与风格</strong>
+            {setting.creativeExpression.toneAndStyle}
+          </p>
+          <p>
+            <strong>节奏</strong>
+            {setting.creativeExpression.pacing}
+          </p>
+          <p>
+            <strong>叙事视角</strong>
+            {setting.creativeExpression.pointOfView}
+          </p>
+        </CandidateDocumentSection>
+        {analysis !== undefined && (
+          <CandidateDocumentSection title="创作边界">
+            <p>
+              <strong>目标体验</strong>
+              {analysis.desiredExperience}
+            </p>
+            {analysis.audienceDescription !== null && (
+              <p>
+                <strong>目标观众</strong>
+                {analysis.audienceDescription}
+              </p>
+            )}
+            <CandidateDocumentList label="创作优先级" values={analysis.creativePriorities} />
+            <CandidateDocumentList label="必须保留" values={analysis.mustKeep} />
+            <CandidateDocumentList label="需要避免" values={analysis.avoid} />
+            <CandidateDocumentList label="制作约束" values={analysis.productionConstraints} />
+          </CandidateDocumentSection>
+        )}
+        {decisions.length > 0 && (
+          <CandidateDocumentSection title="待决定的创作方向">
+            <div className={css.candidateDecisions}>
+              {decisions.map((decision) => (
+                <article key={decision.question}>
+                  <h5>{decision.question}</h5>
+                  <p>{decision.context}</p>
+                  <ul>
+                    {decision.options.map((option) => (
+                      <li key={option.optionId}>
+                        <strong>
+                          {option.label}
+                          {option.optionId === decision.recommendedOptionId ? '（推荐）' : ''}
+                        </strong>
+                        <span>{option.description}</span>
+                        <small>影响：{option.impact}</small>
+                      </li>
+                    ))}
+                  </ul>
+                  <p>
+                    <strong>推荐理由</strong>
+                    {decision.recommendationReason}
+                  </p>
+                </article>
+              ))}
+            </div>
+          </CandidateDocumentSection>
+        )}
+      </div>
+    </details>
+  );
+}
+
+function CandidateDocumentSection({
+  children,
+  title,
+}: {
+  readonly children: ReactNode;
+  readonly title: string;
+}) {
+  return (
+    <section>
+      <h4>{title}</h4>
+      {children}
+    </section>
+  );
+}
+
+function CandidateDocumentList({
+  label,
+  values,
+}: {
+  readonly label: string;
+  readonly values: readonly string[];
+}) {
+  if (values.length === 0) return null;
+  return (
+    <div className={css.candidateDocumentList}>
+      <strong>{label}</strong>
+      <ul>
+        {values.map((value) => (
+          <li key={value}>{value}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function CandidateReviewCard({
   candidateId,
   details,
@@ -2161,6 +2328,7 @@ function CandidateReviewCard({
   openQuestions,
   readiness,
   reviewDisabled,
+  reviewDocument,
   reviewing,
   status,
   summary,
@@ -2178,6 +2346,7 @@ function CandidateReviewCard({
   readonly openQuestions: readonly string[];
   readonly readiness: CreativeBriefAgentWorkspace['reviewReadiness']['state'];
   readonly reviewDisabled: boolean;
+  readonly reviewDocument?: ReactNode;
   readonly reviewing: boolean;
   readonly status: 'adopted' | 'pending' | 'rejected';
   readonly summary: string;
@@ -2199,6 +2368,7 @@ function CandidateReviewCard({
           {detail}
         </p>
       ))}
+      {reviewDocument}
       {openQuestions.length > 0 && (
         <div className={css.openQuestions}>
           <strong>还需要你决定</strong>

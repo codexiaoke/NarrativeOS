@@ -555,6 +555,38 @@ describe('ProjectSpacePanel', () => {
     await waitFor(() => expect(getPlotPlan).toHaveBeenCalledOnce());
   });
 
+  it('shows the complete creative setting and decisions before adoption', async () => {
+    const runtime = projectSpaceBridge({
+      getCreativeBriefAgentWorkspace: async () => creativeBriefCandidateWorkspace,
+      getScreenplayAgentWorkspace: async () => emptyScreenplayWorkspace,
+      getStoryAgentWorkspace: async () => emptyStoryCoreWorkspace,
+    });
+    const { rerender } = render(
+      <ProjectSpacePanel bridge={runtime} onClose={() => {}} project={project} />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+
+    rerender(
+      <ProjectSpacePanel
+        bridge={runtime}
+        focusRequest={focusRequest('production', 'pending', { label: '待确认的 AI 候选' })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: '最后一班渡船' })).toBeTruthy();
+    expect(screen.getByText('完整创作设定')).toBeTruthy();
+    expect(screen.getByText('故事概览')).toBeTruthy();
+    expect(
+      screen.getByText('林夏在父亲遗物中发现录音，与维修工周屿沿三处场景追索真相。'),
+    ).toBeTruthy();
+    expect(screen.getByText('世界规则')).toBeTruthy();
+    expect(screen.getByText('林夏最后是否乘船离开？')).toBeTruthy();
+    expect(screen.getByText('乘船离开（推荐）')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '采纳并写入' })).toBeTruthy();
+  });
+
   it('shows a story candidate in Pending and writes it only after explicit adoption', async () => {
     const adoption = deferred<{
       readonly narrative: NarrativeOverview;
@@ -1114,6 +1146,90 @@ const emptyCreativeBriefWorkspace: CreativeBriefAgentWorkspace = {
   messages: [],
   researchDossier: null,
   reviewReadiness: { state: 'none' },
+};
+
+const creativeBriefCandidateWorkspace: CreativeBriefAgentWorkspace = {
+  ...emptyCreativeBriefWorkspace,
+  latestCandidate: {
+    baseClassificationVersionId: null,
+    candidateId: '20000000-0000-4000-8000-000000000001',
+    content: {
+      briefAnalysis: {
+        audienceDescription: '喜欢现实悬疑与亲情题材的短视频观众',
+        avoid: ['不把录音解释为灵异现象'],
+        creativePriorities: ['停航倒计时', '父女和解'],
+        desiredExperience: '先紧张追索，再获得温暖但克制的情感释放。',
+        mustKeep: ['三集九十秒', '渡口、维修棚、旧灯塔'],
+        productionConstraints: ['主要角色不超过三人'],
+        researchQuestions: [],
+      },
+      creativeSetting: {
+        backgroundAndWorld: {
+          governingRules: ['台风来临后渡船必须停航', '录音来自现实存储介质'],
+          timeAndPlace: '当代东南沿海离岛，台风登陆前一夜。',
+          worldPremise: '小岛依靠每日最后一班渡船与外界相连。',
+        },
+        creativeExpression: {
+          pacing: '每集以新录音开局，以更危险的线索收尾。',
+          pointOfView: '紧贴林夏的限制视角。',
+          toneAndStyle: '现实、克制，悬疑压力中保留亲情温度。',
+        },
+        logline: '林夏必须在停航前循着父亲录音找到失踪孩子。',
+        storyEngine: {
+          centralConflict: '救人倒计时与林夏逃避父亲往事的内心阻力同时升级。',
+          direction: '从录音碎片追到旧灯塔，在救人行动中完成父女告别。',
+          protagonistFocus: '回乡处理遗物的年轻快递员林夏。',
+          stakes: '失败会让孩子失去获救窗口，林夏也会永远误解父亲。',
+        },
+        storyOverview: '林夏在父亲遗物中发现录音，与维修工周屿沿三处场景追索真相。',
+        thematicDesign: {
+          centralTheme: '迟到的爱仍能抵达。',
+          dramaticQuestion: '林夏能否在失去之前听懂父亲未说出口的话。',
+          emotionalExperience: '从猜疑、紧迫走向理解与释怀。',
+        },
+        workingTitle: '最后一班渡船',
+      },
+      decisionProposals: [
+        {
+          allowCustom: true,
+          context: '结局方向会改变第三集的情感余韵。',
+          options: [
+            {
+              description: '救出孩子后乘末班船离岛。',
+              impact: '完成感更强。',
+              label: '乘船离开',
+              optionId: 'leave',
+            },
+            {
+              description: '救出孩子后留在岛上。',
+              impact: '回归意味更强。',
+              label: '选择留下',
+              optionId: 'stay',
+            },
+          ],
+          question: '林夏最后是否乘船离开？',
+          recommendationReason: '乘船离开能兑现片名并形成清晰动作收束。',
+          recommendedOptionId: 'leave',
+        },
+      ],
+      openQuestions: [],
+      rationale: '围绕用户指定的低成本现实悬疑方向展开。',
+      selection: {
+        primaryGenreTermId: 'nos.narrative.genre.suspense',
+        secondaryGenreTermIds: ['nos.narrative.genre.family'],
+        settingTermIds: ['nos.narrative.setting.rural'],
+        storyEraTermId: 'nos.narrative.era.contemporary',
+        toneTermIds: ['nos.narrative.tone.restrained'],
+        worldModeTermId: 'nos.narrative.world.real_world',
+      },
+      summary: '三集现实悬疑亲情动态漫的完整创作设定。',
+    },
+    createdAt: NOW,
+    runId: '20000000-0000-4000-8000-000000000002',
+    status: 'pending',
+    targetCanonScopeId: CANON_SCOPE_ID,
+  },
+  reviewReadiness: { state: 'actionable' },
 };
 
 const emptyScreenplayWorkspace: ScreenplayAgentWorkspace = {
