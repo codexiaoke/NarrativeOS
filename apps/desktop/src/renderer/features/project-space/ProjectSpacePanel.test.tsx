@@ -1099,6 +1099,37 @@ describe('ProjectSpacePanel', () => {
     expect(getStoryStageAgentWorkspace.mock.calls.length).toBeGreaterThanOrEqual(4);
   });
 
+  it('explains failed generation without exposing an internal error code', async () => {
+    const failedWorldBuildingWorkspace: StoryStageAgentWorkspace = {
+      ...runningWorldBuildingWorkspace,
+      activeRun: {
+        ...runningWorldBuildingWorkspace.activeRun!,
+        completedAt: NOW,
+        errorCode: 'AGENT_OUTPUT_REJECTED',
+        status: 'failed',
+      },
+    };
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getCreativeBriefAgentWorkspace: async () => emptyCreativeBriefWorkspace,
+          getScreenplayAgentWorkspace: async () => emptyScreenplayWorkspace,
+          getStoryAgentWorkspace: async () => emptyStoryCoreWorkspace,
+          getStoryStageAgentWorkspace: async (_projectId, stageId) =>
+            stageId === 'world_building' ? failedWorldBuildingWorkspace : emptyStorylineWorkspace,
+        })}
+        focusRequest={focusRequest('production', 'pending', { label: '检查生成失败提示' })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      '本次候选没有通过完整性检查，请回到对话中重试；项目正式内容没有变化。',
+    );
+    expect(screen.queryByText('AGENT_OUTPUT_REJECTED')).toBeNull();
+  });
+
   it('isolates an in-flight candidate review when the active project changes', async () => {
     const adoption = deferred<{
       readonly narrative: NarrativeOverview;

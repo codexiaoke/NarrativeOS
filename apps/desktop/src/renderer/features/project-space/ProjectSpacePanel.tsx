@@ -3078,12 +3078,27 @@ function CandidateRunState({
       <div className={css.runState} data-status="failed" role="alert">
         <div>
           <strong>{label}生成失败</strong>
-          <small>{run.errorCode ?? '请回到对话中重试。'}</small>
+          <small>{agentRunFailureMessage(run.errorCode)}</small>
         </div>
       </div>
     );
   }
   return null;
+}
+
+function agentRunFailureMessage(errorCode: string | null): string {
+  switch (errorCode) {
+    case 'AGENT_RUNTIME_TIMEOUT':
+      return '生成等待时间过长，请回到对话中重试；项目正式内容没有变化。';
+    case 'AGENT_OUTPUT_MISSING':
+    case 'AGENT_OUTPUT_REJECTED':
+      return '本次候选没有通过完整性检查，请回到对话中重试；项目正式内容没有变化。';
+    case 'KERNEL_RESTARTED':
+    case 'KERNEL_RESTARTED_DURING_PROVIDER_CALL':
+      return '应用重启中断了本次生成，请回到对话中重新开始；项目正式内容没有变化。';
+    default:
+      return '本次生成未完成，请回到对话中重试；项目正式内容没有变化。';
+  }
 }
 
 function CreativeBriefReviewDocument({
