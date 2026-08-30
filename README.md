@@ -1,58 +1,155 @@
 # NarrativeOS
 
-NarrativeOS 是一款本地优先、AI 原生的叙事内容生产与增长操作系统。产品完整目标范围见 [`NarrativeOS_完整RPD.md`](NarrativeOS_完整RPD.md)。
+NarrativeOS 是一款本地优先、AI 原生的叙事内容生产操作系统，目标是把故事设计、剧本、导演设计、分镜、媒体生产、交付和后续增长放进同一个可追溯项目中。
 
-当前已建立 AI Coding 治理、工程规范，以及基于 Electron Forge、Vite、React 和 TypeScript 的桌面端基础架构。
+> 当前阶段：**Alpha**。故事、剧本、导演与分镜的核心纵向链路已经落地；真实图片/视频生成、成片交付和增长闭环仍在建设中。
 
-## 文档入口
+项目的详细定位、技术盘点与进度判断见 [`docs/project-analysis-2026-08-30.md`](docs/project-analysis-2026-08-30.md)。
 
-- 开发与 AI 代理入口：[`AGENTS.md`](AGENTS.md)
-- 文档导航：[`docs/INDEX.md`](docs/INDEX.md)
-- AI 开发政策：[`docs/ai/ai-development-policy.md`](docs/ai/ai-development-policy.md)
-- 完成标准：[`docs/ai/definition-of-done.md`](docs/ai/definition-of-done.md)
-- 工程规范：[`docs/standards/README.md`](docs/standards/README.md)
-- 架构决策：[`docs/adr/README.md`](docs/adr/README.md)
-- 系统架构：[`docs/architecture/system-overview.md`](docs/architecture/system-overview.md)
-- UI 风格原型：[`prototypes/narrative-workbench/index.html`](prototypes/narrative-workbench/index.html)
+## 当前能力
 
-## 代码结构
+当前代码已经支持：
+
+- 创建本地项目，并确认内容形态、平台、语言、画幅、时长/集数、质量、隐私和权利状态；
+- 使用与项目绑定的持久 AI 对话驱动创作；
+- 按“创作设定 → 故事核心 → 人物与世界 → 故事线 → 剧情结构 → 场景规划 → 验证锁定 → 剧本交接”八阶段开发故事；
+- 生成和审核故事、分集剧本、场面导演、镜头设计与分镜板候选；
+- 由用户明确采用候选，保留正式版本、依赖关系、过期检测和审计记录；
+- 管理结构化剧本、对白流、视觉设定、导演知识、镜头、分镜、连续性、Animatic 和 Storyboard Release；
+- 从正式分镜编译图片/视频生成所需的规格，并保存生成准备历史；
+- 配置本地或远端文本模型 Provider，使用系统安全存储保存 API Key。
+
+当前最重要的边界：系统可以准备媒体生成规格，但**尚未通过正式业务链路调用 ComfyUI 或云端媒体 Provider 生成真实图片和视频**。
+
+## 核心工作流
+
+```text
+创建本地项目
+  → 项目绑定的 AI 对话
+  → 八阶段故事开发与人工确认
+  → 分集剧本生成、审核与采用
+  → 场面导演设计
+  → 镜头设计
+  → 分镜板、节奏、连续性与发布
+  → 图片/视频生成规格
+  → [待建设：真实生成、素材采用、后期与交付]
+```
+
+AI 输出默认只是 Proposal 或 Candidate，不会直接覆盖正式项目数据。手工 UI 和 AI 工具最终调用同一套 Kernel 领域命令。
+
+## 架构
+
+NarrativeOS 采用安全 Electron 桌面壳、独立 Production Kernel 和隔离 AI Runtime 的本地优先架构：
+
+```text
+React Renderer
+  ↓ 具名白名单 API
+Electron Preload
+  ↓ 运行时校验 IPC
+Electron Main
+  ├─ 窗口、安全策略、凭据与进程监督
+  ├─ DSH Headless Runtime
+  └─ KernelClient
+       ↓ Electron Utility Process
+Production Kernel
+  ├─ CommandBus / QueryBus
+  ├─ Workspace & Project
+  ├─ Narrative
+  ├─ Production
+  ├─ Artifact / Execution / Library
+  └─ SQLite + Artifact Store
+```
+
+项目数据保存在 `projects/<projectId>.nosproj/` 中。每个项目拥有独立的 `project.sqlite`、清单、Artifact 对象区和迁移记录；聊天记录、模型输出和外部执行状态都不是项目事实真源。
+
+## 技术栈
+
+- TypeScript 6、Node.js 22；
+- Electron 43、Electron Forge、Vite 8；
+- React 19、CSS Modules；
+- Zod 4 跨进程运行时契约；
+- SQLite、`better-sqlite3`、Kysely；
+- DSH Headless JSON-RPC Runtime；
+- Model Context Protocol（MCP）受限项目工具；
+- pnpm workspace、Prettier、ESLint、Vitest、Testing Library。
+
+## 仓库结构
 
 ```text
 apps/
-  desktop/          Electron Main、Preload、React Renderer
-  kernel/           独立 Production Kernel 进程入口
+  desktop/             Electron Main、Preload、React Renderer
+  kernel/              Production Kernel、领域逻辑与持久化
+
 packages/
-  contracts/        版本化跨进程 Schema 与类型
-  kernel-client/    请求关联、超时与 Kernel 退出处理
-  command-bus/      Kernel 内查询分发
-  diagnostics/      安全结构化日志
-  ui/               无业务含义的 React UI 原语
+  contracts/           Zod Schema、跨进程协议和共享类型
+  kernel-client/       Main 到 Kernel 的请求关联、超时和退出处理
+  command-bus/         Kernel 内 Command / Query 分发
+  diagnostics/         脱敏结构化日志
+  runtime-contracts/   AI 会话与运行时契约
+  runtime-dsh/         DSH Headless Runtime 适配器
+  dsh-webui/           对话、设置、侧边栏和工作区组件
+  ui/                  通用 UI 原语与设计令牌
+
+resources/dsh/         DSH 配置、模型目录与本机构建产物位置
+prototypes/            不进入生产构建的静态交互原型
 ```
 
-不为未来功能预建空包。新模块必须满足 [`dependency-rules.md`](docs/architecture/dependency-rules.md) 的职责、调用者和公开入口门槛。
+Kernel 当前包含 `workspace-project`、`narrative`、`production`、`artifact`、`execution` 和 `library` 六个主要模块。
 
 ## 本地开发
 
-需要 Node.js 22.12+ 与 pnpm 11.22.0。
+需要：
+
+- Node.js 22.12 或更高版本；
+- pnpm 11.22.0。
+
+安装并启动桌面开发环境：
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Renderer 开发服务固定监听 `localhost:43123`；如端口被占用，启动会直接失败，不会自动切换到其他端口。
+Renderer 开发服务固定监听 `localhost:43123`。如果端口已被占用，启动会直接失败，不会自动切换端口。
 
-常用质量命令：
+### DSH Runtime
+
+AI 对话需要可用的 DSH Runtime。开发环境可使用以下任一来源：
+
+- `resources/dsh/bin/<platform>-<arch>/` 中的平台构建产物；
+- `NARRATIVEOS_DSH_RUNTIME_EXECUTABLE` 指向的可执行文件；
+- `NARRATIVEOS_DSH_SOURCE_ROOT` 指向的本地 DeepSeek Harness 源码。
+
+检查或构建本机 Runtime：
 
 ```bash
-pnpm check     # 格式、Lint、类型和测试
-pnpm package   # 构建并打包当前平台 Electron 应用
-pnpm smoke     # 无窗口执行 Main → Kernel 健康检查
+pnpm dsh:ensure
+pnpm dsh:build
 ```
 
-## 当前状态
+`dsh:build` 需要本地 DeepSeek Harness 源码；如果仓库的 `third_party/deepseek-harness` 不存在，请设置 `NARRATIVEOS_DSH_SOURCE_ROOT`。
 
-- 产品目标态 RPD：已完成；
-- AI 开发与代码规范：已建立；
-- 系统架构：基础进程模型与依赖边界已建立；
-- 桌面端工程：基础纵向切片已搭建，业务模块尚未开始。
+启动后在设置中心配置本地 OpenAI-compatible 服务，或配置受支持的远端模型 Provider。API Key 由 Electron `safeStorage` 加密保存，不会回显到 Renderer。
+
+## 验证与打包
+
+```bash
+pnpm check     # Prettier、ESLint、TypeScript 和 Vitest
+pnpm package   # 构建并打包当前平台 Electron 应用
+pnpm smoke     # 打包后无窗口执行 Main → Kernel 健康检查
+```
+
+MCP 网关测试需要监听本机回环地址；受限沙箱环境可能因禁止绑定 `127.0.0.1` 而产生 `EPERM`，应在允许本机回环监听的环境中复核。
+
+## 项目文档
+
+- [`docs/project-analysis-2026-08-30.md`](docs/project-analysis-2026-08-30.md)：当前产品、技术架构、进度、风险与下一步建议；
+- [`prototypes/README.md`](prototypes/README.md)：静态 UI 原型说明；
+- [`prototypes/narrative-workbench/index.html`](prototypes/narrative-workbench/index.html)：叙事工作台视觉原型。
+
+## 当前优先级
+
+1. 保持 README、项目分析和后续架构决策与代码同步；
+2. 修复全量测试中的异步超时抖动，恢复稳定的默认质量门禁；
+3. 打通“正式分镜 → ComfyUI → 输出 Artifact → Candidate → 人工采用”的真实图片生成闭环；
+4. 再扩展视频、音频、时间线、成片导出和发行增长能力。
