@@ -1,0 +1,379 @@
+import { createHash, randomUUID } from 'node:crypto';
+
+import {
+  DEEPSEEK_CREDENTIAL_REF,
+  sceneShotAgentAdoptionResultSchema,
+  sceneShotAgentProjectWorkspaceSchema,
+  sceneShotAgentWorkspaceSchema,
+  type ProductionAdoptSceneShotAgentCandidateRequest,
+  type ProductionCancelSceneShotAgentRunRequest,
+  type ProductionRejectSceneShotAgentCandidateRequest,
+  type ProductionStartSceneShotAgentRunRequest,
+  type SceneShotAgentAdoptionResult,
+  type SceneShotAgentCandidate,
+  type SceneShotAgentProjectWorkspace,
+  type SceneShotAgentWorkspace,
+  type SceneShotCandidateReviewReadiness,
+  type ShotUpstreamSnapshot,
+  type ShotWorkspace,
+} from '@narrativeos/contracts';
+import {
+  AGENT_RUNTIME_EXECUTE_OPERATION,
+  agentRuntimeExecuteRequestSchema,
+} from '@narrativeos/contracts/internal';
+import type { Logger } from '@narrativeos/diagnostics';
+import { ZodError } from 'zod';
+
+import type { AgentRuntimePort } from '../../../../platform/agent-runtime/agent-runtime-port';
+import type { ProjectScopeResolver } from '../../directing/application/ports';
+import type { ShotContractsService } from '../application/shot-contracts-service';
+import { ProductionShotError } from '../domain/shot-contracts';
+import { compileSceneShotContext } from './scene-shot-context-compiler';
+import {
+  compileSceneShotModelOutput,
+  createSceneShotOutputParameters,
+  sceneShotModelOutputSchema,
+  type SceneShotReferenceContext,
+} from './scene-shot-model-output';
+import { SqliteSceneShotAgentRepository } from './sqlite-scene-shot-agent-repository';
+
+const AGENT_PRESET_VERSION = 'nos.agent.scene-shot-designer:v1';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v1';
+const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-shot-designer:v1';
+const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-shot-candidate:v1';
+const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
+
+export class SceneShotAgentService {
+  readonly #reconciledProjects = new Set<string>();
+  readonly #tasks = new Map<string, Promise<void>>();
+
+  public constructor(
+    private readonly options: {
+      readonly logger: Logger;
+      readonly projectPolicy: {
+        openProject(projectId: string): Promise<{
+          readonly deliveryClassification: {
+            readonly privacy: 'cloud-allowed' | 'hybrid' | 'local-only';
+          };
+        }>;
+      };
+      readonly projectScopes: ProjectScopeResolver;
+      readonly runtime: AgentRuntimePort;
+      readonly shots: ShotContractsService;
+    },
+  ) {}
+
+  public async start(
+    input: ProductionStartSceneShotAgentRunRequest['payload'],
+  ): Promise<SceneShotAgentWorkspace> {
+    await this.#reconcile(input.projectId);
+    if (input.provider.providerId === 'deepseek') {
+      const project = await this.options.projectPolicy.openProject(input.projectId);
+      if (project.deliveryClassification.privacy === 'local-only') {
+        throw new ProductionShotError(
+          'DEPENDENCY_ERROR',
+          'Project privacy policy does not allow cloud Providers.',
+        );
+      }
+    }
+    const source = await this.options.shots.getSceneShotAgentContext(
+      input.projectId,
+      input.scriptSceneId,
+    );
+    const baseShotSequenceVersionId =
+      source.currentShotWorkspace.currentSequence?.shotSequenceVersionId ?? null;
+    const intentHash = hash(
+      JSON.stringify({
+        baseShotSequenceVersionId,
+        instruction: input.instruction,
+        provider: input.provider,
+        sceneRef: source.directing.scene.scene,
+        upstream: source.upstream,
+      }),
+    );
+    const replay = await this.#withRepository(input.projectId, (repository) =>
+      repository.replayStart(input.idempotencyKey, intentHash),
+    );
+    if (replay) return this.getWorkspace(input.projectId, input.scriptSceneId);
+    const compilation = compileSceneShotContext({ instruction: input.instruction, source });
+    const runId = randomUUID();
+    await this.#withRepository(input.projectId, (repository) =>
+      repository.prepareRun({
+        agentPresetVersionId: AGENT_PRESET_VERSION,
+        baseShotSequenceVersionId,
+        contextHash: compilation.contextHash,
+        contextJson: compilation.contextJson,
+        contextSnapshotId: randomUUID(),
+        createdAt: new Date().toISOString(),
+        credentialRef:
+          input.provider.providerId === 'deepseek' ? input.provider.credentialRef : null,
+        dataOutboundApproved: input.provider.providerId === 'deepseek',
+        idempotencyKey: input.idempotencyKey,
+        intentHash,
+        modelId: input.provider.modelId,
+        outputContractVersionId: OUTPUT_CONTRACT_VERSION,
+        promptHash: hash(`${compilation.systemPrompt}\n${compilation.userPrompt}`),
+        promptTemplateVersionId: PROMPT_TEMPLATE_VERSION,
+        providerBaseUrl: input.provider.baseUrl,
+        providerId: input.provider.providerId,
+        runId,
+        scriptSceneId: source.directing.scene.scene.scriptSceneId,
+        scriptSceneVersion: source.directing.scene.scene.version,
+        systemPrompt: compilation.systemPrompt,
+        toolPolicyVersionId: TOOL_POLICY_VERSION,
+        upstream: source.upstream,
+        userPrompt: compilation.userPrompt,
+      }),
+    );
+    const task = this.#execute(input.projectId, runId, compilation.references).finally(() =>
+      this.#tasks.delete(runId),
+    );
+    this.#tasks.set(runId, task);
+    this.options.logger.info('production.scene-shot-agent-run-prepared', {
+      projectId: input.projectId,
+      runId,
+      scriptSceneId: input.scriptSceneId,
+    });
+    return this.getWorkspace(input.projectId, input.scriptSceneId);
+  }
+
+  public async getWorkspace(
+    projectId: string,
+    scriptSceneId: string,
+  ): Promise<SceneShotAgentWorkspace> {
+    await this.#reconcile(projectId);
+    const [stored, formal] = await Promise.all([
+      this.#withRepository(projectId, (repository) => repository.getWorkspace(scriptSceneId)),
+      this.options.shots.getWorkspace({ projectId, scriptSceneId }),
+    ]);
+    return sceneShotAgentWorkspaceSchema.parse({
+      ...stored,
+      reviewReadiness: reviewReadiness(stored.latestCandidate, formal),
+    });
+  }
+
+  public async listProjectWorkspaces(
+    projectId: string,
+    limit: number,
+  ): Promise<SceneShotAgentProjectWorkspace> {
+    await this.#reconcile(projectId);
+    const sceneIds = await this.#withRepository(projectId, (repository) =>
+      repository.listSceneIdsWithReviewActivity(limit + 1),
+    );
+    const items: SceneShotAgentWorkspace[] = [];
+    for (const scriptSceneId of sceneIds.slice(0, limit)) {
+      items.push(await this.getWorkspace(projectId, scriptSceneId));
+    }
+    return sceneShotAgentProjectWorkspaceSchema.parse({
+      items,
+      projectId,
+      truncated: sceneIds.length > limit,
+    });
+  }
+
+  public async cancel(
+    input: ProductionCancelSceneShotAgentRunRequest['payload'],
+  ): Promise<SceneShotAgentWorkspace> {
+    await this.#reconcile(input.projectId);
+    const scriptSceneId = await this.#withRepository(input.projectId, (repository) =>
+      repository.getRunSceneId(input.runId),
+    );
+    const cancelled = await this.#withRepository(input.projectId, (repository) =>
+      repository.cancelRun(input.runId, new Date().toISOString()),
+    );
+    if (!cancelled) {
+      throw new ProductionShotError('CONFLICT', 'Scene Shot Agent run is not active.');
+    }
+    await this.options.runtime.cancel(input.runId);
+    return this.getWorkspace(input.projectId, scriptSceneId);
+  }
+
+  public async reject(
+    input: ProductionRejectSceneShotAgentCandidateRequest['payload'],
+  ): Promise<SceneShotAgentWorkspace> {
+    await this.#reconcile(input.projectId);
+    const candidate = await this.#withRepository(input.projectId, (repository) =>
+      repository.getCandidate(input.candidateId),
+    );
+    await this.#withRepository(input.projectId, (repository) =>
+      repository.rejectCandidate({
+        auditId: randomUUID(),
+        candidateId: input.candidateId,
+        eventId: randomUUID(),
+        idempotencyKey: input.idempotencyKey,
+        occurredAt: new Date().toISOString(),
+      }),
+    );
+    return this.getWorkspace(input.projectId, candidate.sceneRef.scriptSceneId);
+  }
+
+  public async adopt(
+    input: ProductionAdoptSceneShotAgentCandidateRequest['payload'],
+  ): Promise<SceneShotAgentAdoptionResult> {
+    await this.#reconcile(input.projectId);
+    const candidate = await this.#withRepository(input.projectId, (repository) =>
+      repository.getCandidate(input.candidateId),
+    );
+    const versions = await this.options.shots.adoptSceneShotCandidate({
+      candidate,
+      idempotencyKey: input.idempotencyKey,
+      projectId: input.projectId,
+    });
+    return sceneShotAgentAdoptionResultSchema.parse({
+      ...versions,
+      workspace: await this.getWorkspace(input.projectId, candidate.sceneRef.scriptSceneId),
+    });
+  }
+
+  public async close(): Promise<void> {
+    for (const runId of this.#tasks.keys()) await this.options.runtime.cancel(runId);
+    await Promise.allSettled(this.#tasks.values());
+  }
+
+  async #execute(
+    projectId: string,
+    runId: string,
+    references: SceneShotReferenceContext,
+  ): Promise<void> {
+    const attemptId = randomUUID();
+    try {
+      const execution = await this.#withRepository(projectId, (repository) =>
+        repository.startAttempt(
+          attemptId,
+          runId,
+          RUNTIME_ADAPTER_VERSION,
+          new Date().toISOString(),
+        ),
+      );
+      const response = await this.options.runtime.execute(
+        agentRuntimeExecuteRequestSchema.parse({
+          operation: AGENT_RUNTIME_EXECUTE_OPERATION,
+          payload: {
+            model: {
+              authentication:
+                execution.providerId === 'deepseek'
+                  ? {
+                      credentialRef: requireCredential(execution.credentialRef),
+                      kind: 'credential_ref',
+                    }
+                  : { kind: 'none' },
+              baseUrl: execution.providerBaseUrl,
+              id: execution.modelId,
+              providerId: execution.providerId,
+            },
+            outputTool: {
+              description: 'Submit one grounded, reviewable full-scene Shot sequence candidate.',
+              label: '提交场景分镜候选',
+              name: 'submit_scene_shot_candidate',
+              parameters: createSceneShotOutputParameters(),
+            },
+            runId,
+            systemPrompt: execution.systemPrompt,
+            userPrompt: execution.userPrompt,
+          },
+          requestId: randomUUID(),
+        }),
+      );
+      if (!response.ok) throw new SceneShotExecutionError(response.error.code);
+      if (response.result.stopReason === 'aborted') return;
+      let content;
+      try {
+        const output = sceneShotModelOutputSchema.parse(response.result.output);
+        content = compileSceneShotModelOutput(output, references);
+      } catch (error) {
+        if (error instanceof ZodError) {
+          throw new SceneShotExecutionError('MODEL_OUTPUT_SCHEMA_INVALID');
+        }
+        if (error instanceof ProductionShotError) {
+          throw new SceneShotExecutionError('MODEL_OUTPUT_GROUNDING_INVALID');
+        }
+        throw error;
+      }
+      await this.#withRepository(projectId, (repository) =>
+        repository.completeRun({
+          attemptId,
+          auditId: randomUUID(),
+          candidateId: randomUUID(),
+          completedAt: new Date().toISOString(),
+          content,
+          eventId: randomUUID(),
+          runId,
+        }),
+      );
+    } catch (error) {
+      const errorCode = error instanceof SceneShotExecutionError ? error.code : 'AGENT_RUN_FAILED';
+      await this.#withRepository(projectId, (repository) =>
+        repository.failRun(runId, attemptId, errorCode, new Date().toISOString()),
+      ).catch(() => undefined);
+      this.options.logger.error('production.scene-shot-agent-run-failed', {
+        errorCode,
+        projectId,
+        runId,
+      });
+    }
+  }
+
+  async #reconcile(projectId: string): Promise<void> {
+    if (this.#reconciledProjects.has(projectId)) return;
+    await this.#withRepository(projectId, (repository) =>
+      repository.interruptActiveRuns(new Date().toISOString()),
+    );
+    this.#reconciledProjects.add(projectId);
+  }
+
+  async #withRepository<T>(
+    projectId: string,
+    action: (repository: SqliteSceneShotAgentRepository) => T | Promise<T>,
+  ): Promise<T> {
+    const scope = await this.options.projectScopes.resolveProjectScope(projectId);
+    const repository = SqliteSceneShotAgentRepository.open(scope);
+    try {
+      return await action(repository);
+    } finally {
+      await repository.close();
+    }
+  }
+}
+
+function reviewReadiness(
+  candidate: SceneShotAgentCandidate | null,
+  formal: ShotWorkspace,
+): SceneShotCandidateReviewReadiness {
+  if (candidate === null) return { state: 'none' };
+  if (candidate.status !== 'pending') return { state: 'closed' };
+  if (formal.upstream === null || !sameUpstream(candidate.upstream, formal.upstream)) {
+    return { reason: 'upstream_changed', state: 'stale' };
+  }
+  if (formal.sceneRef === null || formal.sceneRef.version !== candidate.sceneRef.version) {
+    return { reason: 'scene_changed', state: 'stale' };
+  }
+  if (
+    (formal.currentSequence?.shotSequenceVersionId ?? null) !== candidate.baseShotSequenceVersionId
+  ) {
+    return { reason: 'shot_baseline_changed', state: 'stale' };
+  }
+  return { state: 'actionable' };
+}
+
+function sameUpstream(left: ShotUpstreamSnapshot, right: ShotUpstreamSnapshot): boolean {
+  return Object.entries(left).every(
+    ([key, value]) => right[key as keyof ShotUpstreamSnapshot] === value,
+  );
+}
+
+function requireCredential(value: string | null): string {
+  if (value !== DEEPSEEK_CREDENTIAL_REF) {
+    throw new SceneShotExecutionError('CREDENTIAL_REF_MISSING');
+  }
+  return value;
+}
+
+function hash(value: string): string {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+class SceneShotExecutionError extends Error {
+  public constructor(public readonly code: string) {
+    super('Scene Shot Agent execution failed.');
+  }
+}

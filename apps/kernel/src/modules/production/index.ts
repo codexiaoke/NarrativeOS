@@ -12,6 +12,7 @@ import type { DirectingKnowledgeLibraryService } from '../library';
 import { SceneDirectingAgentService } from './directing/agent/scene-directing-agent-service';
 import { DirectingPlansService } from './directing/application/directing-plans-service';
 import { ShotContractsService } from './storyboard/application/shot-contracts-service';
+import { SceneShotAgentService } from './storyboard/agent/scene-shot-agent-service';
 import { StoryboardPanelsService } from './storyboard/application/storyboard-panels-service';
 import { StoryboardReleaseService } from './storyboard/application/storyboard-release-service';
 import type { ProjectScopeResolver } from './visual-development/application/ports';
@@ -90,6 +91,24 @@ export function createShotContractsService(options: {
 }
 
 export type { ShotContractsService } from './storyboard/application/shot-contracts-service';
+
+export function createSceneShotAgentService(options: {
+  readonly logger: Logger;
+  readonly projectPolicy: {
+    openProject(projectId: string): Promise<{
+      readonly deliveryClassification: {
+        readonly privacy: 'cloud-allowed' | 'hybrid' | 'local-only';
+      };
+    }>;
+  };
+  readonly projectScopes: ProjectScopeResolver;
+  readonly runtime: AgentRuntimePort;
+  readonly shots: ShotContractsService;
+}): SceneShotAgentService {
+  return new SceneShotAgentService(options);
+}
+
+export type { SceneShotAgentService } from './storyboard/agent/scene-shot-agent-service';
 
 export function createStoryboardPanelsService(options: {
   readonly artifacts: ArtifactService;
