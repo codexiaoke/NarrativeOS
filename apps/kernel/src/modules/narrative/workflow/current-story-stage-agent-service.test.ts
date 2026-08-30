@@ -3,6 +3,7 @@ import {
   DEEPSEEK_CREDENTIAL_REF,
   STORY_DEVELOPMENT_WORKFLOW_DEFINITION_RELEASE_ID,
   type NarrativeOverview,
+  type PlotPlanSnapshot,
   type StoryDevelopmentWorkflow,
 } from '@narrativeos/contracts';
 import { describe, expect, it, vi } from 'vitest';
@@ -12,6 +13,7 @@ import { CurrentStoryStageAgentService } from './current-story-stage-agent-servi
 const PROJECT_ID = '10000000-0000-4000-8000-000000000001';
 const RUN_ID = '10000000-0000-4000-8000-000000000002';
 const IDEMPOTENCY_KEY = '10000000-0000-4000-8000-000000000003';
+const SECOND_EPISODE_ID = '10000000-0000-4000-8000-000000000004';
 const provider = {
   baseUrl: DEEPSEEK_API_BASE_URL,
   credentialRef: DEEPSEEK_CREDENTIAL_REF,
@@ -105,6 +107,50 @@ describe('CurrentStoryStageAgentService', () => {
       stageId,
       status: 'started',
     });
+  });
+
+  it('resolves an ordinary episode number into the focused scene-planning intent', async () => {
+    const dependencies = createDependencies('scene_planning', {} as NarrativeOverview);
+    const service = new CurrentStoryStageAgentService(dependencies);
+
+    await service.start({
+      episodeNumber: 2,
+      idempotencyKey: IDEMPOTENCY_KEY,
+      instruction: '继续完成第二集的下一场。',
+      projectId: PROJECT_ID,
+      provider,
+    });
+
+    expect(dependencies.plots.get).toHaveBeenCalledWith({
+      plotPlanVersionId: null,
+      projectId: PROJECT_ID,
+    });
+    expect(dependencies.storyPlotStageAgents.start).toHaveBeenCalledWith({
+      idempotencyKey: IDEMPOTENCY_KEY,
+      instruction: '继续完成第二集的下一场。',
+      intent: { episodeContractId: SECOND_EPISODE_ID, kind: 'plan_episode_scene' },
+      projectId: PROJECT_ID,
+      provider,
+      stageId: 'scene_planning',
+    });
+  });
+
+  it('rejects an episode number outside the active scene-planning stage', async () => {
+    const dependencies = createDependencies('story_core', {} as NarrativeOverview);
+    const service = new CurrentStoryStageAgentService(dependencies);
+
+    await expect(
+      service.start({
+        episodeNumber: 2,
+        idempotencyKey: IDEMPOTENCY_KEY,
+        instruction: '继续第二集。',
+        projectId: PROJECT_ID,
+        provider,
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+
+    expect(dependencies.plots.get).not.toHaveBeenCalled();
+    expect(dependencies.storyAgents.start).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -217,6 +263,16 @@ function createDependencies(
     narrative: {
       getOverview: vi.fn(async () => overview),
       initialize: vi.fn(async () => overview ?? ({} as NarrativeOverview)),
+    },
+    plots: {
+      get: vi.fn(
+        async () =>
+          ({
+            currentVersion: {
+              episodeContracts: [{ episodeContractId: SECOND_EPISODE_ID, episodeNumber: 2 }],
+            },
+          }) as PlotPlanSnapshot,
+      ),
     },
     projectPolicy: {
       openProject: vi.fn(async () => ({

@@ -4,6 +4,7 @@ import type {
   NarrativeStartCurrentStoryStageAgentRunRequest,
   NarrativeStartStoryPlotStageAgentRunRequest,
   NarrativeStartStoryStageAgentRunRequest,
+  PlotPlanSnapshot,
   StoryAgentProvider,
   StoryDevelopmentWorkflow,
   StoryWorkflowStageId,
@@ -52,6 +53,13 @@ interface ProjectPolicy {
   }>;
 }
 
+interface PlotPort {
+  get(input: {
+    readonly plotPlanVersionId: string | null;
+    readonly projectId: string;
+  }): Promise<PlotPlanSnapshot>;
+}
+
 interface WorkflowPort {
   get(projectId: string): Promise<StoryDevelopmentWorkflow>;
 }
@@ -62,6 +70,7 @@ export class CurrentStoryStageAgentService {
     private readonly options: {
       readonly creativeBriefAgents: CandidateAgent;
       readonly narrative: NarrativePort;
+      readonly plots: PlotPort;
       readonly projectPolicy: ProjectPolicy;
       readonly storyAgents: CandidateAgent;
       readonly storyPlotStageAgents: StoryPlotStageCandidateAgent;
@@ -90,6 +99,9 @@ export class CurrentStoryStageAgentService {
         'VALIDATION_ERROR',
         `The active “${stageLabel(stageId)}” stage is not available through conversational generation yet.`,
       );
+    }
+    if (input.episodeNumber !== undefined && stageId !== 'scene_planning') {
+      throw new NarrativeError('VALIDATION_ERROR', '只有场景规划阶段可以指定要继续创作的集数。');
     }
 
     const overview = await this.options.narrative.getOverview(input.projectId);
@@ -124,11 +136,36 @@ export class CurrentStoryStageAgentService {
       });
       return startedResult(stageId, workspace.activeRun?.runId ?? null);
     }
+    const intent =
+      stageId === 'scene_planning' && input.episodeNumber !== undefined
+        ? {
+            episodeContractId: await this.#resolveEpisodeContractId(
+              input.projectId,
+              input.episodeNumber,
+            ),
+            kind: 'plan_episode_scene' as const,
+          }
+        : undefined;
     const workspace = await this.options.storyPlotStageAgents.start({
       ...startInput,
+      ...(intent === undefined ? {} : { intent }),
       stageId,
     });
     return startedResult(stageId, workspace.activeRun?.runId ?? null);
+  }
+
+  async #resolveEpisodeContractId(projectId: string, episodeNumber: number): Promise<string> {
+    const plot = await this.options.plots.get({ plotPlanVersionId: null, projectId });
+    const episode = plot.currentVersion?.episodeContracts.find(
+      (candidate) => candidate.episodeNumber === episodeNumber,
+    );
+    if (episode === undefined) {
+      throw new NarrativeError(
+        'VALIDATION_ERROR',
+        `当前剧情规划中没有第 ${String(episodeNumber)} 集。`,
+      );
+    }
+    return episode.episodeContractId;
   }
 }
 

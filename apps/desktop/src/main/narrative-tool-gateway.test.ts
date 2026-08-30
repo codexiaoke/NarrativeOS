@@ -274,6 +274,7 @@ describe('NarrativeToolGateway', () => {
         'storyboard.start_scene_shots',
         'workflow.confirm_current_stage',
         'workflow.get_status',
+        'workflow.plan_episode_scene',
         'workflow.prepare_script_handoff',
         'workflow.start_current_stage',
         'workflow.validate_story',
@@ -430,6 +431,27 @@ describe('NarrativeToolGateway', () => {
       instruction: '把这个雨夜车站片段发展成一部悬疑短剧。',
       provider: { modelId: 'deepseek-v4-pro', providerId: 'deepseek' },
     });
+  });
+
+  it('passes an ordinary episode number through the focused scene-planning entry point', async () => {
+    const request = kernelRequest();
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    const result = await client.callTool({
+      arguments: { episodeNumber: 2, instruction: '继续完成第二集的下一场。' },
+      name: 'workflow.plan_episode_scene',
+    });
+
+    expect(result.isError).not.toBe(true);
+    const startRequest = request.mock.calls
+      .map(([input]) => input)
+      .find((input) => input.operation === NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION);
+    expect(startRequest?.payload).toMatchObject({
+      episodeNumber: 2,
+      instruction: '继续完成第二集的下一场。',
+    });
+    expect(startRequest?.payload).not.toHaveProperty('episodeContractId');
   });
 
   it('confirms the current version and enters the next step from an ordinary user decision', async () => {

@@ -113,6 +113,7 @@ test('routes ordinary creator language without teaching users internal tools', (
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须在同一回合真正发出匹配的项目工具调用');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('没有真实工具调用与返回时，不得声称任务已启动');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得复述任何 UUID、内部 ID 字段、工具名');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须使用专门的按集场景规划能力并传普通集数');
 });
 
 function modelConfigurationProvider(settings: TextModelSettings = TEST_SETTINGS) {

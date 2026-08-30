@@ -1012,6 +1012,22 @@ describe('App', () => {
         type: 'tool.completed',
       });
       runtime.emit({
+        callId: 'focused-scene-tool-call',
+        input: { episodeNumber: 2, instruction: '继续下一场。' },
+        runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
+        sessionId,
+        toolName: 'mcp__narrativeos__workflow_plan_episode_scene_a9b2d9b20c63',
+        type: 'tool.started',
+      });
+      runtime.emit({
+        callId: 'focused-scene-tool-call',
+        failed: false,
+        output: '{"status":"started"}',
+        runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
+        sessionId,
+        type: 'tool.completed',
+      });
+      runtime.emit({
         runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
         sessionId,
         type: 'run.completed',
@@ -1024,6 +1040,7 @@ describe('App', () => {
     expect(card?.textContent).not.toContain('episodeContractId');
     expect(card?.textContent).not.toContain('1c2d3e4f');
     expect(card?.textContent).not.toContain('runId');
+    expect(screen.getByText('生成分集场景规划')).toBeTruthy();
   });
 
   it('restores the latest durable DSH conversation on startup', async () => {

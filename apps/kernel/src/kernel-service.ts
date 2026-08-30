@@ -446,6 +446,7 @@ export async function createKernelService(options: {
   const currentStoryStageAgents = createCurrentStoryStageAgentService({
     creativeBriefAgents,
     narrative,
+    plots: narrativePlot,
     projectPolicy: workspaceProjects,
     storyAgents,
     storyPlotStageAgents,

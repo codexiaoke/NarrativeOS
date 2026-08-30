@@ -192,6 +192,7 @@ export const narrativeCompleteStoryWorkflowStageRequestSchema = requestSchema(
 export const narrativeStartCurrentStoryStageAgentRunRequestSchema = requestSchema(
   NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION,
   {
+    episodeNumber: z.number().int().min(1).max(1_000).optional(),
     idempotencyKey: idempotencyKeySchema,
     instruction: z.string().trim().min(1).max(4_000),
     projectId: projectIdSchema,

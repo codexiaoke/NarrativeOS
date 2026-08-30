@@ -39,9 +39,36 @@ describe('projectCompletedPlotStageConversation', () => {
         sceneContractId: scene.sceneContractId,
       })),
       sceneContracts,
+      sceneTreatments: sceneContracts.map((scene, index) => ({
+        atmosphere: `atmosphere-${index}`,
+        dramaticAction: `dramatic-action-${index}`,
+        elements: [
+          {
+            kind: 'action',
+            referencedStoryEventIds: [],
+            sceneTreatmentElementId: id(index + 40),
+            text: index < 2 ? `OLD_TREATMENT_SENTINEL_${index}` : `recent-action-${index}`,
+          },
+        ],
+        exitHook: `exit-${index}`,
+        heading: `treatment-${index}`,
+        participants: [
+          {
+            characterId: id(90),
+            exitChange: '继续行动',
+            hiddenGoal: '不愿承认害怕',
+            tactic: '先观察再决定',
+            visibleGoal: '找到线索',
+          },
+        ],
+        sceneContractId: scene.sceneContractId,
+        sceneTreatmentId: id(index + 50),
+        turn: `turn-${index}`,
+      })),
     } as unknown as Parameters<typeof projectPlotPlanContext>[1];
 
-    expect(projectPlotPlanContext('scene_planning', plan)).toMatchObject({
+    const projected = projectPlotPlanContext('scene_planning', plan);
+    expect(projected).toMatchObject({
       priorSceneIndex: [{ title: 'scene-0' }, { title: 'scene-1' }],
       recentBeatContracts: [
         { sceneContractId: id(3) },
@@ -50,6 +77,8 @@ describe('projectCompletedPlotStageConversation', () => {
       ],
       recentSceneContracts: [{ title: 'scene-2' }, { title: 'scene-3' }, { title: 'scene-4' }],
     });
+    expect(JSON.stringify(projected)).not.toContain('OLD_TREATMENT_SENTINEL');
+    expect(JSON.stringify(projected)).toContain('recent-action-4');
   });
 
   it.each(['plot_structure', 'scene_planning'] as const)(
@@ -288,6 +317,98 @@ describe('projectCompletedPlotStageConversation', () => {
     expect(compilation.systemPrompt).toContain(
       'SceneTreatment 与 element 的技术 ID 若不确定可用简短临时标识',
     );
+  });
+
+  it('keeps the generic scene-planning prompt below the runtime contract limit', () => {
+    const scenes = Array.from({ length: 4 }, (_, index) => ({
+      discourseRange: { endOrdinal: index + 1, startOrdinal: index },
+      hook: `hook-${index}`,
+      sceneContractId: id(index + 200),
+      title: `scene-${index}`,
+      worldRange: { endOrdinal: index + 1, startOrdinal: index },
+    }));
+    const treatments = scenes.map((scene, sceneIndex) => ({
+      atmosphere: '风'.repeat(1_000),
+      dramaticAction: '动作'.repeat(2_000),
+      elements: Array.from({ length: 100 }, (_, elementIndex) => ({
+        kind: 'action' as const,
+        referencedStoryEventIds: [],
+        sceneTreatmentElementId: id(300 + sceneIndex * 100 + elementIndex),
+        text:
+          sceneIndex === 0
+            ? `GENERIC_OLD_TREATMENT_SENTINEL_${'旧'.repeat(3_000)}`
+            : `recent-${sceneIndex}-${elementIndex}-${'新'.repeat(3_000)}`,
+      })),
+      exitHook: '离场'.repeat(1_000),
+      heading: `treatment-${sceneIndex}`,
+      participants: [],
+      sceneContractId: scene.sceneContractId,
+      sceneTreatmentId: id(800 + sceneIndex),
+      turn: '转折'.repeat(1_000),
+    }));
+    const compilation = compilePlotStageContext({
+      deliveryClassification: {
+        contentFormTermId: 'nos.delivery.form.series',
+        structure: {
+          kind: 'series',
+          targetEpisodeCount: 8,
+          targetEpisodeDurationSeconds: 90,
+        },
+      },
+      instruction: '继续规划下一场。'.repeat(200),
+      ontology: { sentinel: 'GENERIC_FULL_ONTOLOGY_SENTINEL'.repeat(2_000) },
+      overview: {
+        currentStoryBaseline: { storyBaselineId: id(900) },
+        currentStoryDesign: { logline: '追查旧案。', title: '雾灯' },
+        targetCanon: {},
+      },
+      plot: {
+        currentVersion: {
+          beatContracts: [],
+          episodeContracts: [],
+          sceneContracts: scenes,
+          sceneTreatments: treatments,
+        },
+      },
+      stageId: 'scene_planning',
+      workspace: {
+        candidateHistory: [],
+        latestCandidate: null,
+        messages: [],
+        reviewReadiness: { state: 'empty' },
+      },
+      world: {
+        assertions: [{ scalarValue: 'GENERIC_FULL_ASSERTION_SENTINEL'.repeat(2_000) }],
+        conflicts: [],
+        entities: Array.from({ length: 30 }, (_, index) => ({
+          description: '人物描述'.repeat(2_000),
+          displayName: `人物-${index}`,
+          entityTypeId: 'nos.core.character',
+          narrativeProfile: {
+            externalGoal: '找到真相'.repeat(2_000),
+            profileKind: 'character',
+          },
+          storyEntityId: id(1_000 + index),
+        })),
+        events: Array.from({ length: 30 }, (_, index) => ({
+          action: '采取行动'.repeat(2_000),
+          eventType: 'move',
+          locationEntityId: null,
+          objective: '找到线索'.repeat(2_000),
+          outcome: '继续前进'.repeat(2_000),
+          participants: [],
+          storyEventId: id(1_100 + index),
+          title: `事件-${index}`,
+          turn: '改变方向'.repeat(2_000),
+        })),
+      },
+    } as unknown as Parameters<typeof compilePlotStageContext>[0]);
+
+    expect(compilation.userPrompt.length).toBeLessThan(60_000);
+    expect(compilation.contextJson).not.toContain('GENERIC_OLD_TREATMENT_SENTINEL');
+    expect(compilation.contextJson).not.toContain('GENERIC_FULL_ONTOLOGY_SENTINEL');
+    expect(compilation.contextJson).not.toContain('GENERIC_FULL_ASSERTION_SENTINEL');
+    expect(compilation.contextJson).toContain('recent-3-99');
   });
 });
 

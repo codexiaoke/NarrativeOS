@@ -49,7 +49,7 @@ export function compilePlotStageContext(input: {
       targetCanon: input.overview.targetCanon,
       title: input.overview.currentStoryDesign.title,
     },
-    ontology: input.ontology,
+    ontology: input.stageId === 'scene_planning' ? undefined : input.ontology,
     previousCandidate:
       input.workspace.reviewReadiness.state === 'actionable'
         ? (input.workspace.latestCandidate?.content ?? null)
@@ -64,7 +64,10 @@ export function compilePlotStageContext(input: {
       input.stageId === 'scene_planning'
         ? []
         : projectCompletedPlotStageConversation(input.workspace.messages),
-    world: projectWorldContext(input.stageId, input.world),
+    world:
+      input.stageId === 'scene_planning'
+        ? projectFocusedWorldIndex(input.world)
+        : projectWorldContext(input.stageId, input.world),
   });
   const systemPrompt = systemPromptFor(input.stageId);
   return {
@@ -205,6 +208,10 @@ export function projectEpisodeScenePlanningContext(
   const targetScenes = plan.sceneContracts.filter((scene) =>
     targetSceneIds.has(scene.sceneContractId),
   );
+  const recentTargetScenes = targetScenes.slice(-3);
+  const recentTargetSceneIds = new Set(
+    recentTargetScenes.slice(-2).map((scene) => scene.sceneContractId),
+  );
   return {
     adjacentEpisodes: [episodes[targetIndex - 1], episodes[targetIndex + 1]]
       .filter((episode) => episode !== undefined)
@@ -232,10 +239,10 @@ export function projectEpisodeScenePlanningContext(
       title: thread.title,
     })),
     targetEpisode: projectEpisodeSummary(target),
-    targetSceneContracts: targetScenes.slice(-3),
-    targetSceneTreatments: plan.sceneTreatments.filter((treatment) =>
-      targetSceneIds.has(treatment.sceneContractId),
-    ),
+    targetSceneContracts: recentTargetScenes,
+    targetSceneTreatments: plan.sceneTreatments
+      .filter((treatment) => recentTargetSceneIds.has(treatment.sceneContractId))
+      .map(projectSceneTreatmentContext),
     themeStatement: plan.themeStatement,
   };
 }
@@ -253,23 +260,23 @@ function projectPreviousEpisodeCandidate(workspace: StoryPlotStageAgentWorkspace
 
 function projectFocusedWorldIndex(world: WorldStateSnapshot): unknown {
   return {
-    entities: world.entities.slice(0, 40).map((entity) => ({
-      description: entity.description,
+    entities: world.entities.slice(0, 16).map((entity) => ({
+      description: clipContextText(entity.description, 300),
       displayName: entity.displayName,
       entityTypeId: entity.entityTypeId,
-      narrativeProfile: compactNarrativeProfile(entity.narrativeProfile),
+      narrativeProfile: compactContextValue(compactNarrativeProfile(entity.narrativeProfile)),
       storyEntityId: entity.storyEntityId,
     })),
-    events: world.events.slice(-20).map((event) => ({
-      action: event.action,
+    events: world.events.slice(-12).map((event) => ({
+      action: event.action === null ? null : clipContextText(event.action, 300),
       eventType: event.eventType,
       locationEntityId: event.locationEntityId,
-      objective: event.objective,
-      outcome: event.outcome,
+      objective: event.objective === null ? null : clipContextText(event.objective, 300),
+      outcome: event.outcome === null ? null : clipContextText(event.outcome, 300),
       participants: event.participants,
       storyEventId: event.storyEventId,
       title: event.title,
-      turn: event.turn,
+      turn: event.turn === null ? null : clipContextText(event.turn, 300),
     })),
   };
 }
@@ -311,8 +318,16 @@ export function projectPlotPlanContext(
   );
   const recentSceneContracts = orderedScenes.slice(-3);
   const recentSceneIds = new Set(recentSceneContracts.map((scene) => scene.sceneContractId));
+  const recentTreatmentSceneIds = new Set(
+    recentSceneContracts.slice(-2).map((scene) => scene.sceneContractId),
+  );
   const sceneTreatments = plan.sceneTreatments ?? [];
-  const structure = { ...plan, beatContracts: undefined, sceneContracts: undefined };
+  const structure = {
+    ...plan,
+    beatContracts: undefined,
+    sceneContracts: undefined,
+    sceneTreatments: undefined,
+  };
   return {
     ...structure,
     priorSceneIndex: orderedScenes.slice(0, -3).map((scene) => ({
@@ -329,10 +344,66 @@ export function projectPlotPlanContext(
       recentSceneIds.has(beat.sceneContractId),
     ),
     recentSceneContracts,
-    recentSceneTreatments: sceneTreatments.filter((treatment) =>
-      recentSceneIds.has(treatment.sceneContractId),
-    ),
+    recentSceneTreatments: sceneTreatments
+      .filter((treatment) => recentTreatmentSceneIds.has(treatment.sceneContractId))
+      .map(projectSceneTreatmentContext),
   };
+}
+
+function projectSceneTreatmentContext(
+  treatment: NonNullable<PlotPlanSnapshot['currentVersion']>['sceneTreatments'][number],
+): unknown {
+  return {
+    atmosphere: clipContextText(treatment.atmosphere, 400),
+    dramaticAction: clipContextText(treatment.dramaticAction, 800),
+    elements: treatment.elements.slice(-8).map((element) =>
+      element.kind === 'action'
+        ? {
+            kind: element.kind,
+            referencedStoryEventIds: element.referencedStoryEventIds,
+            sceneTreatmentElementId: element.sceneTreatmentElementId,
+            text: clipContextText(element.text, 350),
+          }
+        : {
+            addresseeCharacterIds: element.addresseeCharacterIds,
+            kind: element.kind,
+            preservation: element.preservation,
+            purpose: element.purpose,
+            referencedStoryEventIds: element.referencedStoryEventIds,
+            sceneTreatmentElementId: element.sceneTreatmentElementId,
+            speakerCharacterId: element.speakerCharacterId,
+            subtext: clipContextText(element.subtext, 200),
+            text: clipContextText(element.text, 350),
+          },
+    ),
+    exitHook: clipContextText(treatment.exitHook, 400),
+    heading: treatment.heading,
+    participants: treatment.participants.slice(0, 8).map((participant) => ({
+      characterId: participant.characterId,
+      exitChange: clipContextText(participant.exitChange, 250),
+      hiddenGoal: clipContextText(participant.hiddenGoal, 250),
+      tactic: clipContextText(participant.tactic, 250),
+      visibleGoal: clipContextText(participant.visibleGoal, 250),
+    })),
+    sceneContractId: treatment.sceneContractId,
+    sceneTreatmentId: treatment.sceneTreatmentId,
+    turn: clipContextText(treatment.turn, 400),
+  };
+}
+
+function clipContextText(value: string, maximum: number): string {
+  return value.length <= maximum ? value : `${value.slice(0, maximum - 1)}…`;
+}
+
+function compactContextValue(value: unknown): unknown {
+  if (typeof value === 'string') return clipContextText(value, 120);
+  if (Array.isArray(value)) return value.slice(0, 4).map(compactContextValue);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([, child]) => child !== undefined)
+      .map(([key, child]) => [key, compactContextValue(child)]),
+  );
 }
 
 export function projectWorldContext(

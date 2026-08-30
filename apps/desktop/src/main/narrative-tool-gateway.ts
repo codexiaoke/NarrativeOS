@@ -90,6 +90,10 @@ const projectListSourcesArgumentsSchema = z.object({
 const workflowStartCurrentStageArgumentsSchema = z.object({
   instruction: z.string().trim().min(1).max(4_000),
 });
+const workflowPlanEpisodeSceneArgumentsSchema = z.object({
+  episodeNumber: z.number().int().min(1).max(1_000),
+  instruction: z.string().trim().min(1).max(4_000),
+});
 const workflowUserConfirmationArgumentsSchema = z.object({
   reason: z.string().trim().min(1).max(500),
 });
@@ -589,10 +593,20 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'workflow.start_current_stage',
       {
         description:
-          '当用户明确要求生成、修改或继续当前作品时，启动当前故事阶段的受限创作子 Agent。它只生成右侧待确认候选，不会自动采纳或写入正式故事；不要为只读问题调用。人物与世界阶段单批最多新建 4 个、修订 4 个实体；故事线阶段单批合计最多 6 个新增或修订事件。更大范围必须按时间顺序分批，并在每批由用户采纳后再启动下一批；不要把超过单批上限的要求原样转给子 Agent。',
+          '当用户明确要求生成、修改或继续当前作品时，启动当前故事阶段的受限创作子 Agent。它只生成右侧待确认候选，不会自动采纳或写入正式故事；不要为只读问题调用。用户要求规划某一集的具体下一场时，必须改用 workflow.plan_episode_scene。人物与世界阶段单批最多新建 4 个、修订 4 个实体；故事线阶段单批合计最多 6 个新增或修订事件。更大范围必须按时间顺序分批，并在每批由用户采纳后再启动下一批；不要把超过单批上限的要求原样转给子 Agent。',
         inputSchema: workflowStartCurrentStageArgumentsSchema.shape,
       },
       async ({ instruction }) => runTool(() => this.#startCurrentStage(capability, instruction)),
+    );
+    server.registerTool(
+      'workflow.plan_episode_scene',
+      {
+        description:
+          '用户要求继续某一集的第一场、下一场或具体场景规划时使用。只接收普通集数和自然语言要求，为该集生成一场有界候选并放入右侧待确认；不会自动采纳，也不会把其他集的完整内容塞进本轮上下文。',
+        inputSchema: workflowPlanEpisodeSceneArgumentsSchema.shape,
+      },
+      async ({ episodeNumber, instruction }) =>
+        runTool(() => this.#startCurrentStage(capability, instruction, episodeNumber)),
     );
     server.registerTool(
       'workflow.confirm_current_stage',
@@ -624,7 +638,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     return server;
   }
 
-  async #startCurrentStage(capability: ProjectCapability, instruction: string) {
+  async #startCurrentStage(
+    capability: ProjectCapability,
+    instruction: string,
+    episodeNumber?: number,
+  ) {
     if (capability.projectId === null) {
       throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
     }
@@ -632,6 +650,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     const response = narrativeStartCurrentStoryStageAgentRunResponseSchema.parse(
       await this.#kernel.request(
         createNarrativeStartCurrentStoryStageAgentRunRequest(randomUUID(), {
+          ...(episodeNumber === undefined ? {} : { episodeNumber }),
           idempotencyKey: randomUUID(),
           instruction,
           projectId: capability.projectId,

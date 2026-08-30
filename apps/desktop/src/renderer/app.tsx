@@ -1532,6 +1532,7 @@ function toolLabel(name: string): string {
   if (name === 'workflow') return '工作流工具';
   if (isNarrativeProjectTool(name)) {
     if (name.includes('workflow_get_status')) return '检查创作进度';
+    if (name.includes('workflow_plan_episode_scene')) return '生成分集场景规划';
     if (name.includes('workflow_start_current_stage')) return '生成创作候选';
     if (/(?:get|list|read|status)/u.test(name)) return '读取项目内容';
     if (/(?:adopt|confirm|publish|update)/u.test(name)) return '更新正式作品';

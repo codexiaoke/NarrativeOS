@@ -75,6 +75,7 @@ describe('story workflow contracts', () => {
         stageId: 'creative_brief',
       }),
       createNarrativeStartCurrentStoryStageAgentRunRequest(requestId, {
+        episodeNumber: 2,
         idempotencyKey,
         instruction: '把雨夜车站发展为悬疑短剧。',
         projectId,
