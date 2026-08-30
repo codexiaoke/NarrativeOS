@@ -12,6 +12,21 @@ import {
   type StoryboardTimingPlanVersion,
 } from '@narrativeos/contracts';
 
+export type ProductionMediaGenerationErrorCode =
+  'CONFLICT' | 'DEPENDENCY_ERROR' | 'INTERNAL_ERROR' | 'NOT_FOUND' | 'VALIDATION_ERROR';
+
+export class ProductionMediaGenerationError extends Error {
+  public constructor(
+    public readonly code: ProductionMediaGenerationErrorCode,
+    message: string,
+    public readonly retryable = false,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = 'ProductionMediaGenerationError';
+  }
+}
+
 type ShotPlanSource = Omit<
   Pick<
     ShotPlanVersion,
@@ -261,6 +276,20 @@ export function compileSceneMediaGenerationHandoff(
     parentVersionId: input.parent?.generationHandoffVersionId ?? null,
     reason: input.reason,
     version: (input.parent?.version ?? 0) + 1,
+  });
+}
+
+export function sceneMediaHandoffIntentFingerprint(input: {
+  readonly expectedCurrentHandoffVersionId: string | null;
+  readonly projectId: string;
+  readonly reason: string;
+  readonly scriptSceneId: string;
+}): string {
+  return sha256({
+    expectedCurrentHandoffVersionId: input.expectedCurrentHandoffVersionId,
+    projectId: input.projectId,
+    reason: input.reason.trim(),
+    scriptSceneId: input.scriptSceneId,
   });
 }
 

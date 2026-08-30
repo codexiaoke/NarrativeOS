@@ -181,6 +181,12 @@ import {
 } from './project';
 import { type ProtocolError, protocolErrorSchema } from './protocol';
 import {
+  productionGetSceneMediaHandoffRequestSchema,
+  productionGetSceneMediaHandoffResponseSchema,
+  productionPrepareSceneMediaHandoffRequestSchema,
+  productionPrepareSceneMediaHandoffResponseSchema,
+} from './media-generation-handoff';
+import {
   productionCreateShotPlanRequestSchema,
   productionCreateShotPlanResponseSchema,
   productionCreateShotSequenceRequestSchema,
@@ -450,6 +456,8 @@ export const kernelRequestSchema = z.union([
   productionPublishStoryboardReleaseRequestSchema,
   productionRevokeStoryboardReleaseRequestSchema,
   productionGetStoryboardReleaseWorkspaceRequestSchema,
+  productionPrepareSceneMediaHandoffRequestSchema,
+  productionGetSceneMediaHandoffRequestSchema,
   executionImportWorkflowCandidateRequestSchema,
   executionValidateWorkflowCandidateRequestSchema,
   executionReviewWorkflowDependencyRequestSchema,
@@ -585,6 +593,8 @@ export const kernelResponseSchema = z.union([
   productionPublishStoryboardReleaseResponseSchema,
   productionRevokeStoryboardReleaseResponseSchema,
   productionGetStoryboardReleaseWorkspaceResponseSchema,
+  productionPrepareSceneMediaHandoffResponseSchema,
+  productionGetSceneMediaHandoffResponseSchema,
   executionImportWorkflowCandidateResponseSchema,
   executionValidateWorkflowCandidateResponseSchema,
   executionReviewWorkflowDependencyResponseSchema,

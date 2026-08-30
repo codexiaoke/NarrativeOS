@@ -1,6 +1,25 @@
 import type Database from 'better-sqlite3';
 
 function dropSceneTreatmentSchema(database: Database.Database): void {
+  const mediaHandoffPresent = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'production_scene_media_generation_handoff_heads'",
+    )
+    .get();
+  if (mediaHandoffPresent !== undefined) {
+    database.exec(`
+      DROP TABLE production_scene_media_generation_handoff_outbox;
+      DROP TABLE production_scene_media_generation_handoff_audit_log;
+      DROP TABLE production_scene_media_generation_handoff_commands;
+      DROP TABLE production_scene_media_generation_handoff_versions;
+      DROP TABLE production_scene_media_generation_handoff_heads;
+    `);
+  }
+  database
+    .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0048_project_scene_media_generation_handoff'",
+    )
+    .run();
   const storyboardPanelAgentPresent = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'production_storyboard_panel_agent_runs'",

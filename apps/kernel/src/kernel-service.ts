@@ -128,6 +128,8 @@ import {
   PRODUCTION_PUBLISH_STORYBOARD_RELEASE_OPERATION,
   PRODUCTION_REVOKE_STORYBOARD_RELEASE_OPERATION,
   PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_OPERATION,
+  PRODUCTION_PREPARE_SCENE_MEDIA_HANDOFF_OPERATION,
+  PRODUCTION_GET_SCENE_MEDIA_HANDOFF_OPERATION,
   LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_OPERATION,
   PROJECT_BIND_DIRECTING_KNOWLEDGE_OPERATION,
   PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_OPERATION,
@@ -261,6 +263,8 @@ import {
   productionPublishStoryboardReleaseRequestSchema,
   productionRevokeStoryboardReleaseRequestSchema,
   productionGetStoryboardReleaseWorkspaceRequestSchema,
+  productionPrepareSceneMediaHandoffRequestSchema,
+  productionGetSceneMediaHandoffRequestSchema,
   libraryGetDirectingKnowledgeCatalogRequestSchema,
   projectBindDirectingKnowledgeRequestSchema,
   projectRollbackDirectingKnowledgeRequestSchema,
@@ -315,6 +319,7 @@ import {
   ProductionDirectingError,
   ProductionShotError,
   ProductionStoryboardError,
+  ProductionMediaGenerationError,
   ProductionVisualError,
   createDirectingPlansService,
   createSceneDirectingAgentService,
@@ -323,6 +328,7 @@ import {
   createStoryboardPanelsService,
   createStoryboardPanelAgentService,
   createStoryboardReleaseService,
+  createSceneMediaGenerationHandoffService,
   createVisualBibleService,
   createVisualClassificationService,
 } from './modules/production';
@@ -547,6 +553,14 @@ export async function createKernelService(options: {
     logger: options.logger,
     panels: storyboardPanels,
     projectScopes: workspaceProjects,
+    shots: shotContracts,
+  });
+  const sceneMediaGenerationHandoffs = createSceneMediaGenerationHandoffService({
+    logger: options.logger,
+    panels: storyboardPanels,
+    projectPolicy: workspaceProjects,
+    projectScopes: workspaceProjects,
+    releases: storyboardRelease,
     shots: shotContracts,
   });
 
@@ -1131,6 +1145,16 @@ export async function createKernelService(options: {
       productionGetStoryboardReleaseWorkspaceRequestSchema.shape.payload.parse(payload),
     );
   });
+  commandBus.register(PRODUCTION_PREPARE_SCENE_MEDIA_HANDOFF_OPERATION, async (payload) => {
+    return sceneMediaGenerationHandoffs.prepare(
+      productionPrepareSceneMediaHandoffRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(PRODUCTION_GET_SCENE_MEDIA_HANDOFF_OPERATION, async (payload) => {
+    return sceneMediaGenerationHandoffs.getWorkspace(
+      productionGetSceneMediaHandoffRequestSchema.shape.payload.parse(payload),
+    );
+  });
   commandBus.register(EXECUTION_IMPORT_WORKFLOW_CANDIDATE_OPERATION, async (payload) => {
     return workflowCatalog.importCandidate(
       executionImportWorkflowCandidateRequestSchema.shape.payload.parse(payload),
@@ -1290,6 +1314,7 @@ function mapProtocolError(error: unknown, traceId: string): ProtocolError {
     error instanceof ProductionDirectingError ||
     error instanceof ProductionShotError ||
     error instanceof ProductionStoryboardError ||
+    error instanceof ProductionMediaGenerationError ||
     error instanceof ProductionVisualError ||
     error instanceof DirectingKnowledgeError ||
     error instanceof WorkflowCatalogError
@@ -1396,6 +1421,7 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === PRODUCTION_CREATE_ANIMATIC_TIMELINE_OPERATION ||
     operation === PRODUCTION_PUBLISH_STORYBOARD_RELEASE_OPERATION ||
     operation === PRODUCTION_REVOKE_STORYBOARD_RELEASE_OPERATION ||
+    operation === PRODUCTION_PREPARE_SCENE_MEDIA_HANDOFF_OPERATION ||
     operation === PROJECT_BIND_DIRECTING_KNOWLEDGE_OPERATION ||
     operation === PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_OPERATION ||
     operation === EXECUTION_IMPORT_WORKFLOW_CANDIDATE_OPERATION ||

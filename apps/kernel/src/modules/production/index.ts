@@ -19,11 +19,39 @@ import { StoryboardReleaseService } from './storyboard/application/storyboard-re
 import type { ProjectScopeResolver } from './visual-development/application/ports';
 import { VisualClassificationService } from './visual-development/application/visual-classification-service';
 import { VisualBibleService } from './visual-development/application/visual-bible-service';
+import { SceneMediaGenerationHandoffService } from './media-generation/application/scene-media-generation-handoff-service';
 
 export { ProductionVisualError } from './visual-development/domain/visual-classification';
 export { ProductionDirectingError } from './directing/domain/directing-plans';
 export { ProductionShotError } from './storyboard/domain/shot-contracts';
 export { ProductionStoryboardError } from './storyboard/domain/storyboard-panels';
+export { ProductionMediaGenerationError } from './media-generation/domain/scene-media-generation-handoff';
+
+export function createSceneMediaGenerationHandoffService(options: {
+  readonly logger: Logger;
+  readonly panels: StoryboardPanelsService;
+  readonly projectPolicy: {
+    openProject(projectId: string): Promise<{
+      readonly deliveryClassification: import('@narrativeos/contracts').DeliveryClassificationVersion;
+    }>;
+  };
+  readonly projectScopes: ProjectScopeResolver;
+  readonly releases: StoryboardReleaseService;
+  readonly shots: ShotContractsService;
+}): SceneMediaGenerationHandoffService {
+  return new SceneMediaGenerationHandoffService({
+    clock: { now: () => new Date().toISOString() },
+    idGenerator: { generate: randomUUID },
+    logger: options.logger,
+    panels: options.panels,
+    projectPolicy: options.projectPolicy,
+    projectScopes: options.projectScopes,
+    releases: options.releases,
+    shots: options.shots,
+  });
+}
+
+export type { SceneMediaGenerationHandoffService } from './media-generation/application/scene-media-generation-handoff-service';
 
 export function createDirectingPlansService(options: {
   readonly deliveryBriefs: DeliveryBriefService;

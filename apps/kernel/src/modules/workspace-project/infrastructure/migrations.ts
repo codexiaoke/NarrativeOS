@@ -46,6 +46,7 @@ import { LEGACY_SCENE_PLANNING_CANDIDATE_CLEANUP_MIGRATION_SQL } from './legacy-
 import { SCENE_DIRECTING_AGENT_MIGRATION_SQL } from './scene-directing-agent-migration';
 import { SCENE_SHOT_AGENT_MIGRATION_SQL } from './scene-shot-agent-migration';
 import { STORYBOARD_PANEL_AGENT_MIGRATION_SQL } from './storyboard-panel-agent-migration';
+import { SCENE_MEDIA_GENERATION_HANDOFF_MIGRATION_SQL } from './scene-media-generation-handoff-migration';
 
 interface SqlMigration {
   readonly id: string;
@@ -1375,6 +1376,10 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0047_project_storyboard_panel_agent',
     sql: STORYBOARD_PANEL_AGENT_MIGRATION_SQL,
   },
+  {
+    id: '0048_project_scene_media_generation_handoff',
+    sql: SCENE_MEDIA_GENERATION_HANDOFF_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -1437,6 +1442,8 @@ export const PROJECT_LEGACY_SCENE_PLANNING_CANDIDATE_CLEANUP_MIGRATION_ID =
 export const PROJECT_SCENE_DIRECTING_AGENT_MIGRATION_ID = '0045_project_scene_directing_agent';
 export const PROJECT_SCENE_SHOT_AGENT_MIGRATION_ID = '0046_project_scene_shot_agent';
 export const PROJECT_STORYBOARD_PANEL_AGENT_MIGRATION_ID = '0047_project_storyboard_panel_agent';
+export const PROJECT_SCENE_MEDIA_GENERATION_HANDOFF_MIGRATION_ID =
+  '0048_project_scene_media_generation_handoff';
 
 export function findFirstPendingProjectMigrationId(
   database: Database.Database,
