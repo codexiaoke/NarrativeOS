@@ -1,0 +1,383 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+  sceneShotAgentProposalSchema,
+  type SceneShotAgentProposal,
+  type ShotPlanDraft,
+  type ShotUpstreamSnapshot,
+} from '@narrativeos/contracts';
+import { z } from 'zod';
+
+import { ProductionShotError } from '../domain/shot-contracts';
+
+const text = (maximum: number) => z.string().trim().min(1).max(maximum);
+const index = z.number().int().min(0).max(9_999);
+const uniqueIndices = (maximum: number) =>
+  z
+    .array(index)
+    .max(maximum)
+    .refine((values) => new Set(values).size === values.length, 'Indices must be unique.');
+
+const attentionTargetSchema = z.discriminatedUnion('kind', [
+  z.object({ index, kind: z.literal('proposition') }).strict(),
+  z.object({ index, kind: z.literal('spatial_anchor') }).strict(),
+  z.object({ index, kind: z.literal('subject') }).strict(),
+]);
+
+const eyelineSchema = z
+  .object({
+    fromSubjectIndex: index,
+    target: z.discriminatedUnion('kind', [
+      z.object({ index, kind: z.literal('spatial_anchor') }).strict(),
+      z.object({ index, kind: z.literal('subject') }).strict(),
+    ]),
+  })
+  .strict();
+
+const continuitySchema = z
+  .object({
+    dimension: z.enum([
+      'action',
+      'camera',
+      'eyeline',
+      'lighting',
+      'look',
+      'prop',
+      'screen_direction',
+      'sound',
+      'spatial',
+      'story_state',
+    ]),
+    entryState: text(500),
+    exitState: text(500),
+    note: text(500),
+    transition: z.enum(['maintain', 'must_change', 'unconstrained']),
+  })
+  .strict();
+
+const shotSchema = z
+  .object({
+    alternativeCoverageBoundary: text(1_000),
+    attentionTargets: z.array(attentionTargetSchema).min(1).max(20),
+    camera: z
+      .object({
+        angleTechniqueIndex: index.nullable(),
+        axisStrategy: z.enum(['cross_with_deviation', 'neutral', 'preserve']),
+        cameraHeight: z.enum(['aerial', 'eye_level', 'high', 'low', 'overhead', 'unknown']),
+        compositionTechniqueIndices: uniqueIndices(10),
+        depthOfFieldIntent: text(500),
+        focusTarget: attentionTargetSchema,
+        lensIntent: text(500),
+        movementTechniqueIndices: uniqueIndices(10),
+        scaleIndex: index,
+        screenDirection: z.enum(['left_to_right', 'neutral', 'right_to_left', 'unknown']),
+      })
+      .strict(),
+    continuity: z.array(continuitySchema).min(1).max(20),
+    controlCapabilities: z
+      .array(
+        z.enum([
+          'camera_path',
+          'character_reference',
+          'depth',
+          'end_frame',
+          'layout',
+          'location_reference',
+          'pose',
+          'start_frame',
+        ]),
+      )
+      .max(8)
+      .refine((values) => new Set(values).size === values.length),
+    coverageUnitIndices: uniqueIndices(100).min(1),
+    directorRationale: text(1_000),
+    editorial: z
+      .object({
+        cutInMotivation: text(500),
+        cutOutMotivation: text(500),
+        rhythmRole: z.enum(['acceleration', 'breath', 'emphasis', 'establish', 'transition']),
+        transitionIn: z.enum(['cut', 'dissolve', 'fade', 'match_cut', 'none', 'wipe']),
+        transitionOut: z.enum(['cut', 'dissolve', 'fade', 'match_cut', 'none', 'wipe']),
+      })
+      .strict(),
+    emotionalTarget: text(1_000),
+    eyelines: z.array(eyelineSchema).max(20),
+    explorationDirections: z.array(text(500)).max(10),
+    handleInFrames: z.number().int().min(0).max(10_000),
+    handleOutFrames: z.number().int().min(0).max(10_000),
+    maximumDurationFrames: z.number().int().min(1).max(1_000_000),
+    minimumDurationFrames: z.number().int().min(1).max(1_000_000),
+    performanceActions: z.array(text(500)).max(20),
+    propositionIndices: uniqueIndices(100),
+    purpose: text(1_000),
+    sound: z
+      .object({
+        ambienceIntent: text(500),
+        audiblePerspective: z.enum(['objective', 'subjective', 'transitioning']),
+        postLapFrames: z.number().int().min(0).max(100_000),
+        preLapFrames: z.number().int().min(0).max(100_000),
+        silenceRequired: z.boolean(),
+        soundIntents: z.array(text(500)).max(20),
+      })
+      .strict(),
+    spatialAnchorIndices: uniqueIndices(100),
+    subjectIndices: uniqueIndices(50).min(1),
+    targetDurationFrames: z.number().int().min(1).max(1_000_000),
+    targetMedia: z.enum(['storyboard_image', 'still_image', 'video']),
+  })
+  .strict()
+  .refine(
+    (value) =>
+      value.minimumDurationFrames <= value.targetDurationFrames &&
+      value.targetDurationFrames <= value.maximumDurationFrames,
+    'Shot duration must satisfy min <= target <= max.',
+  );
+
+export const sceneShotModelOutputSchema = z
+  .object({
+    openQuestions: z.array(text(500)).max(10),
+    shots: z.array(shotSchema).min(1).max(80),
+    summary: text(500),
+  })
+  .strict();
+
+export type SceneShotModelOutput = z.infer<typeof sceneShotModelOutputSchema>;
+
+export interface SceneShotCoverageReference {
+  readonly actionBlockIds: readonly string[];
+  readonly coverageUnitId: string;
+  readonly dialogueLineIds: readonly string[];
+  readonly required: boolean;
+  readonly scriptBeatIds: readonly string[];
+}
+
+export interface SceneShotSubjectReference {
+  readonly lookBindingVersionId: string | null;
+  readonly storyEntityId: string;
+  readonly visualLookVersionId: string;
+}
+
+export interface SceneShotReferenceContext {
+  readonly baseShotSequenceVersionId: string | null;
+  readonly cinematicConceptIds: readonly string[];
+  readonly coverageUnits: readonly SceneShotCoverageReference[];
+  readonly frameRate: ShotPlanDraft['timing']['frameRate'];
+  readonly heightPixels: number;
+  readonly privacy: 'cloud_allowed' | 'local_only';
+  readonly propositionIds: readonly string[];
+  readonly scaleConceptIds: readonly string[];
+  readonly sceneRef: ShotPlanDraft['scriptSceneRef'];
+  readonly spatialAnchorIds: readonly string[];
+  readonly subjects: readonly SceneShotSubjectReference[];
+  readonly upstream: ShotUpstreamSnapshot;
+  readonly widthPixels: number;
+}
+
+export function compileSceneShotModelOutput(
+  output: SceneShotModelOutput,
+  references: SceneShotReferenceContext,
+): SceneShotAgentProposal {
+  assertRequiredCoverage(output, references.coverageUnits);
+  const shots = output.shots.map((shot) => compileShot(shot, references));
+  return sceneShotAgentProposalSchema.parse({
+    openQuestions: output.openQuestions,
+    sequence: shots.map((shot) => ({
+      shotId: shot.shotId,
+      targetDurationFrames: shot.timing.targetDurationFrames,
+      transitionIn: shot.editorial.transitionIn,
+      transitionOut: shot.editorial.transitionOut,
+    })),
+    shots,
+    summary: output.summary,
+  });
+}
+
+export function createSceneShotOutputParameters(): Readonly<Record<string, unknown>> {
+  return constrain(z.toJSONSchema(sceneShotModelOutputSchema)) as Readonly<Record<string, unknown>>;
+}
+
+function compileShot(
+  output: SceneShotModelOutput['shots'][number],
+  references: SceneShotReferenceContext,
+): ShotPlanDraft {
+  const coverage = output.coverageUnitIndices.map((selected) =>
+    at(references.coverageUnits, selected, '覆盖单元'),
+  );
+  const subjects = output.subjectIndices.map((selected) =>
+    at(references.subjects, selected, '人物或主体'),
+  );
+  const lockedReferenceIds = unique(
+    subjects.flatMap((subject) => [
+      subject.visualLookVersionId,
+      ...(subject.lookBindingVersionId === null ? [] : [subject.lookBindingVersionId]),
+    ]),
+  );
+  const shotId = randomUUID();
+  return {
+    alternativeCoverageBoundary: output.alternativeCoverageBoundary,
+    anchors: {
+      coverageUnitIds: coverage.map((unit) => unit.coverageUnitId),
+      scriptActionBlockIds: unique(coverage.flatMap((unit) => unit.actionBlockIds)),
+      scriptBeatIds: unique(coverage.flatMap((unit) => unit.scriptBeatIds)),
+      scriptDialogueLineIds: unique(coverage.flatMap((unit) => unit.dialogueLineIds)),
+    },
+    attentionTargets: output.attentionTargets.map((target) =>
+      compileAttentionTarget(target, references),
+    ),
+    baseSequenceVersionId: references.baseShotSequenceVersionId,
+    camera: {
+      angleConceptId:
+        output.camera.angleTechniqueIndex === null
+          ? null
+          : at(references.cinematicConceptIds, output.camera.angleTechniqueIndex, '机位技法'),
+      axisStrategy: output.camera.axisStrategy,
+      cameraHeight: output.camera.cameraHeight,
+      compositionConceptIds: output.camera.compositionTechniqueIndices.map((selected) =>
+        at(references.cinematicConceptIds, selected, '构图技法'),
+      ),
+      depthOfFieldIntent: output.camera.depthOfFieldIntent,
+      focusTarget: compileAttentionTarget(output.camera.focusTarget, references),
+      lensIntent: output.camera.lensIntent,
+      movementConceptIds: output.camera.movementTechniqueIndices.map((selected) =>
+        at(references.cinematicConceptIds, selected, '运动技法'),
+      ),
+      scaleConceptId: at(references.scaleConceptIds, output.camera.scaleIndex, '景别'),
+      screenDirection: output.camera.screenDirection,
+    },
+    capabilityRequirement: {
+      cancellation: 'preferred',
+      controlCapabilities: output.controlCapabilities,
+      heightPixels: references.heightPixels,
+      maximumReferenceCount: Math.min(100, Math.max(4, lockedReferenceIds.length)),
+      privacy: references.privacy,
+      targetMedia: output.targetMedia,
+      widthPixels: references.widthPixels,
+    },
+    continuityIntents: output.continuity,
+    directorRationale: output.directorRationale,
+    emotionalTarget: output.emotionalTarget,
+    editorial: output.editorial,
+    expectedCurrentVersionId: null,
+    eyelines: output.eyelines.map((eyeline) => ({
+      fromStoryEntityId: at(references.subjects, eyeline.fromSubjectIndex, '视线发出主体')
+        .storyEntityId,
+      targetSpatialAnchorId:
+        eyeline.target.kind === 'spatial_anchor'
+          ? at(references.spatialAnchorIds, eyeline.target.index, '视线空间目标')
+          : null,
+      targetStoryEntityId:
+        eyeline.target.kind === 'subject'
+          ? at(references.subjects, eyeline.target.index, '视线人物目标').storyEntityId
+          : null,
+    })),
+    fallbackPolicy: {
+      allowedDegradations: ['candidate_count', 'quality', 'resolution'],
+      neverChangeDimensions: ['story', 'look', 'continuity'],
+      note: '资源不足时只降低候选数量、画质或分辨率，不改变故事、装造与连续性。',
+    },
+    lockSet: {
+      lockedDimensions: ['story', 'look', 'continuity'],
+      lockedReferenceIds,
+    },
+    mustCommunicatePropositionIds: output.propositionIndices.map((selected) =>
+      at(references.propositionIds, selected, '故事命题'),
+    ),
+    performanceActions: output.performanceActions,
+    purpose: output.purpose,
+    reviewState: 'approved',
+    scriptSceneRef: references.sceneRef,
+    shotId,
+    sound: {
+      ...output.sound,
+      dialogueLineIds: unique(coverage.flatMap((unit) => unit.dialogueLineIds)),
+    },
+    spatialAnchorIds: output.spatialAnchorIndices.map((selected) =>
+      at(references.spatialAnchorIds, selected, '空间位置'),
+    ),
+    subjectBindings: subjects.map((subject, position) => ({
+      ...subject,
+      role: position === 0 ? ('primary' as const) : ('secondary' as const),
+    })),
+    timing: {
+      frameRate: references.frameRate,
+      handleInFrames: output.handleInFrames,
+      handleOutFrames: output.handleOutFrames,
+      maximumDurationFrames: output.maximumDurationFrames,
+      minimumDurationFrames: output.minimumDurationFrames,
+      targetDurationFrames: output.targetDurationFrames,
+    },
+    upstream: references.upstream,
+    variationPolicy: {
+      allowedDimensions: ['camera', 'composition', 'lighting', 'sound', 'timing'],
+      candidateCount: 1,
+      explorationDirections: output.explorationDirections,
+      forbiddenDimensions: ['story', 'look', 'continuity'],
+    },
+  };
+}
+
+function compileAttentionTarget(
+  target: z.infer<typeof attentionTargetSchema>,
+  references: SceneShotReferenceContext,
+): ShotPlanDraft['attentionTargets'][number] {
+  if (target.kind === 'subject') {
+    return {
+      targetId: at(references.subjects, target.index, '注意主体').storyEntityId,
+      targetKind: 'story_entity',
+    };
+  }
+  return {
+    targetId:
+      target.kind === 'spatial_anchor'
+        ? at(references.spatialAnchorIds, target.index, '注意空间位置')
+        : at(references.propositionIds, target.index, '注意故事命题'),
+    targetKind: target.kind,
+  };
+}
+
+function assertRequiredCoverage(
+  output: SceneShotModelOutput,
+  coverageUnits: readonly SceneShotCoverageReference[],
+): void {
+  const selected = new Set(output.shots.flatMap((shot) => shot.coverageUnitIndices));
+  const missing = coverageUnits.findIndex(
+    (unit, position) => unit.required && !selected.has(position),
+  );
+  if (missing >= 0) {
+    throw new ProductionShotError(
+      'VALIDATION_ERROR',
+      'Scene Shot output does not cover every required directing unit.',
+    );
+  }
+}
+
+function at<T>(values: readonly T[], selected: number, label: string): T {
+  const value = values[selected];
+  if (value === undefined) {
+    throw new ProductionShotError(
+      'VALIDATION_ERROR',
+      `Scene Shot output references an unknown ${label} index.`,
+    );
+  }
+  return value;
+}
+
+function unique(values: readonly string[]): string[] {
+  return [...new Set(values)];
+}
+
+function constrain(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(constrain);
+  if (typeof value !== 'object' || value === null) return value;
+  const source = value as Readonly<Record<string, unknown>>;
+  const result = Object.fromEntries(
+    Object.entries(source).map(([name, item]) => [name, constrain(item)]),
+  );
+  if (source.type === 'string' && source.const === undefined && source.enum === undefined) {
+    result.maxLength = Math.min(typeof source.maxLength === 'number' ? source.maxLength : 500, 500);
+  }
+  if (source.type === 'array') {
+    result.maxItems = Math.min(typeof source.maxItems === 'number' ? source.maxItems : 24, 24);
+  }
+  return result;
+}

@@ -1060,7 +1060,11 @@ function createService(fixture: Awaited<ReturnType<typeof createFixture>>): Shot
         }),
     },
     directingKnowledge: { getCatalog: () => fixture.library.getCatalog() },
-    directingPlans: { getWorkspace: () => Promise.resolve(fixture.directingWorkspace) },
+    directingPlans: {
+      getSceneDirectingAgentContext: () =>
+        Promise.reject(new Error('Not used in Shot contract integration tests.')),
+      getWorkspace: () => Promise.resolve(fixture.directingWorkspace),
+    },
     idGenerator: { generate: randomUUID },
     logger,
     projectScopes: fixture.projects,

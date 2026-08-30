@@ -1,4 +1,5 @@
 import type {
+  DirectingKnowledgeCatalog,
   DeliveryBriefRelease,
   DirectingSceneWorkspace,
   DirectingWorkspace,
@@ -45,6 +46,14 @@ import {
   type ShotPersistenceIds,
 } from '../infrastructure/sqlite-shot-contracts-repository';
 import type { DirectingPlansReader } from './ports';
+
+export interface SceneShotAgentContextSource {
+  readonly currentShotWorkspace: ShotWorkspace;
+  readonly delivery: DeliveryBriefRelease;
+  readonly directing: Awaited<ReturnType<DirectingPlansReader['getSceneDirectingAgentContext']>>;
+  readonly directingKnowledge: DirectingKnowledgeCatalog;
+  readonly upstream: ShotUpstreamSnapshot;
+}
 
 interface ResolvedShotUpstream {
   readonly delivery: DeliveryBriefRelease;
@@ -447,6 +456,34 @@ export class ShotContractsService {
     } finally {
       await repository.close();
     }
+  }
+
+  public async getSceneShotAgentContext(
+    projectId: string,
+    scriptSceneId: string,
+  ): Promise<SceneShotAgentContextSource> {
+    const [resolved, directing, currentShotWorkspace] = await Promise.all([
+      this.#resolve(projectId, scriptSceneId),
+      this.options.directingPlans.getSceneDirectingAgentContext(projectId, scriptSceneId),
+      this.getWorkspace({ projectId, scriptSceneId }),
+    ]);
+    if (
+      directing.scene.scene.scriptSceneId !== resolved.scene.scene.scriptSceneId ||
+      directing.scene.scene.version !== resolved.scene.scene.version ||
+      !sameDirectingUpstream(directing.upstream, resolved.snapshot)
+    ) {
+      throw new ProductionShotError(
+        'CONFLICT',
+        'Scene directing context changed while preparing the Shot Agent context.',
+      );
+    }
+    return {
+      currentShotWorkspace,
+      delivery: resolved.delivery,
+      directing,
+      directingKnowledge: this.options.directingKnowledge.getCatalog(),
+      upstream: resolved.snapshot,
+    };
   }
 
   async #resolve(projectId: string, scriptSceneId: string): Promise<ResolvedShotUpstream> {
@@ -867,6 +904,15 @@ function existingItemDraft(
 }
 
 function sameUpstream(left: ShotUpstreamSnapshot, right: ShotUpstreamSnapshot): boolean {
+  return Object.entries(left).every(
+    ([key, value]) => right[key as keyof ShotUpstreamSnapshot] === value,
+  );
+}
+
+function sameDirectingUpstream(
+  left: SceneShotAgentContextSource['directing']['upstream'],
+  right: ShotUpstreamSnapshot,
+): boolean {
   return Object.entries(left).every(
     ([key, value]) => right[key as keyof ShotUpstreamSnapshot] === value,
   );
