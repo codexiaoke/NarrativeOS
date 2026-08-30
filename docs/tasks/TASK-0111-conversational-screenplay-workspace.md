@@ -1,6 +1,6 @@
 # TASK-0111 自然对话分集剧本与连续对白工作台
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -39,16 +39,16 @@ Kernel 已拥有耐久 Screenplay Agent、逐集 Candidate、Generation Batch、
 
 ## 6. Acceptance criteria
 
-- [ ] “先把第一集写出来，动作和对白克制一点”可以启动第 1 集 Screenplay Agent；
-- [ ] “把剩下已经规划好的分集继续写完”可以启动剩余分集批次；
-- [ ] “这版第一集可以采用”只采用当前第 1 集的有效待确认 Candidate；
-- [ ] 没有交接、集数不存在、正在生成、无待确认候选或候选过期时返回清楚中文错误且不写入；
-- [ ] 工具输入 Schema 不含项目、分集合同、候选或版本 UUID；
-- [ ] 分集页显示每集 planned/generating/reviewable/draft/failed 的用户文案；
-- [ ] 场景页显示正式剧本的动作、人物对白、情绪/表达、停顿/反应和打断/重叠；
-- [ ] UI、工具结果不显示 UUID、rationale、原始 JSON 或完整模型上下文；
-- [ ] 测试提示词使用普通创作者表达，不使用“必须调用某工具”的指导性文案；
-- [ ] 全量检查、打包、Smoke 和真实打包 Electron 完成。
+- [x] “先把第一集写出来，动作和对白克制一点”可以启动第 1 集 Screenplay Agent；
+- [x] “把剩下已经规划好的分集继续写完”可以启动剩余分集批次；
+- [x] “这版第一集可以采用”只采用当前第 1 集的有效待确认 Candidate；
+- [x] 没有交接、集数不存在、正在生成、无待确认候选或候选过期时返回清楚中文错误且不写入；
+- [x] 工具输入 Schema 不含项目、分集合同、候选或版本 UUID；
+- [x] 分集页显示每集 planned/generating/reviewable/draft/failed 的用户文案；
+- [x] 场景页显示正式剧本的动作、人物对白、情绪/表达、停顿/反应和打断/重叠；
+- [x] UI、工具结果不显示 UUID、rationale、原始 JSON 或完整模型上下文；
+- [x] 测试提示词使用普通创作者表达，不使用“必须调用某工具”的指导性文案；
+- [x] 全量检查、打包、Smoke 和真实打包 Electron 完成。
 
 ## 7. Allowed changes
 
@@ -80,4 +80,10 @@ Kernel 已拥有耐久 Screenplay Agent、逐集 Candidate、Generation Batch、
 
 ## 11. Completion evidence
 
-待完成后填写。
+- 实现提交：`9634cd8 feat(desktop): orchestrate screenplay drafts through chat`、`b38eedb feat(desktop): present formal screenplay workspace`；
+- Gateway 回归：22 项通过，覆盖自然集数解析、单集/剩余分集启动、采用/放弃、无效状态、过期候选与内部 ID 隐藏；
+- 项目空间 Model/Component：25 项通过，覆盖全部分集状态、正式动作/对白/表演节拍/互动、空状态与有界展示；
+- 全量检查：`pnpm check` 通过，共 107 个测试文件、485 项测试；
+- 桌面验证：`pnpm package`、`pnpm smoke` 通过，Smoke Protocol v39；
+- 真实打包 Electron 验收：重启后项目和会话仍在；在“DeepSeek 推理验收”项目中切换“剧本 → 分集/场景”，确认正式草稿、待规划状态、动作、对白、情绪、表达、停顿与制作提示可读且长内容可滚动；
+- 真实用户提示验收：输入“先把第一集写出来，动作和对白都克制一点，别急着解释幽灵船。”；当前 Workspace 未配置 DeepSeek 凭据，应用立即打开完整 Provider 设置，而非静默失败；关闭设置后原始输入仍被保留，可在补齐凭据后直接继续。
