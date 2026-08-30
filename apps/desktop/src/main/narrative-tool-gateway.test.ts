@@ -24,6 +24,7 @@ import {
   PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_OPERATION,
   PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_OPERATION,
   PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_OPERATION,
+  PRODUCTION_START_SCENE_SHOT_AGENT_RUN_OPERATION,
   PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_OPERATION,
   PRODUCTION_GET_STORYBOARD_WORKSPACE_OPERATION,
   PROTOCOL_VERSION,
@@ -31,6 +32,7 @@ import {
   type NarrativeOverview,
   type ProjectDetails,
   type SceneDirectingAgentWorkspace,
+  type SceneShotAgentWorkspace,
   type ScreenplayAgentWorkspace,
   type StoryDevelopmentWorkflow,
   type StoryFinalizationWorkspace,
@@ -160,7 +162,10 @@ describe('NarrativeToolGateway', () => {
         'script.start_episode_draft',
         'script.start_remaining_drafts',
         'storyboard.get_scene',
+        'storyboard.get_shot_candidate',
         'storyboard.get_status',
+        'storyboard.review_scene_shot_candidate',
+        'storyboard.start_scene_shots',
         'workflow.confirm_current_stage',
         'workflow.get_status',
         'workflow.prepare_script_handoff',
@@ -694,6 +699,39 @@ describe('NarrativeToolGateway', () => {
     });
   });
 
+  it('starts full-scene Shot design from an ordinary creator request', async () => {
+    const request = directingRequest();
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+    const instruction = '第一集第一场别切太碎，先用一个长镜头跟着他进档案室。';
+    expect(instruction).not.toMatch(/workflow|必须调用|JSON|UUID|工具/iu);
+
+    const result = await client.callTool({
+      arguments: { episodeNumber: 1, instruction, sceneNumber: 1 },
+      name: 'storyboard.start_scene_shots',
+    });
+
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      candidate: null,
+      message: '第 1 集第 1 场的分镜已经开始设计，完成后会出现在右侧待确认。',
+      scene: { episodeNumber: 1, heading: '内·旧灯塔一层·夜', sceneNumber: 1 },
+      status: 'prepared',
+    });
+    expect(JSON.stringify(result.structuredContent)).not.toMatch(
+      /candidateId|projectId|rationale|runId|scriptSceneId|VersionId/u,
+    );
+    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
+      NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
+      PRODUCTION_START_SCENE_SHOT_AGENT_RUN_OPERATION,
+    ]);
+    const startRequest = request.mock.calls
+      .map(([input]) => input)
+      .find((input) => input.operation === PRODUCTION_START_SCENE_SHOT_AGENT_RUN_OPERATION);
+    expect(startRequest?.payload).toMatchObject({ instruction, scriptSceneId: SCRIPT_SCENE_ID });
+  });
+
   it('lets the creator discard one scene-directing candidate using ordinary scene numbers', async () => {
     const request = directingRequest('actionable');
     const gateway = await startGateway(request);
@@ -1208,8 +1246,27 @@ function directingRequest(readiness: 'actionable' | 'none' | 'stale' = 'none') {
     if (request.operation === PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_OPERATION) {
       return sceneDirectingWorkspaceSuccess(request, directingRejectedWorkspace);
     }
+    if (request.operation === PRODUCTION_START_SCENE_SHOT_AGENT_RUN_OPERATION) {
+      return sceneShotWorkspaceSuccess(request, shotEmptyWorkspace);
+    }
     throw new Error(`Unexpected Kernel operation: ${request.operation}`);
   });
+}
+
+function sceneShotWorkspaceSuccess(
+  request: InternalKernelRequest,
+  workspace: SceneShotAgentWorkspace,
+): InternalKernelResponse {
+  if (request.operation !== PRODUCTION_START_SCENE_SHOT_AGENT_RUN_OPERATION) {
+    throw new Error('Expected scene-shot workspace operation.');
+  }
+  return {
+    ok: true,
+    operation: request.operation,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId: request.requestId,
+    result: workspace,
+  };
 }
 
 function sceneDirectingWorkspaceSuccess(
@@ -1979,6 +2036,15 @@ const directingCandidate: NonNullable<SceneDirectingAgentWorkspace['latestCandid
 };
 
 const directingEmptyWorkspace: SceneDirectingAgentWorkspace = {
+  activeRun: null,
+  candidateHistory: [],
+  latestCandidate: null,
+  projectId: PROJECT_ID,
+  reviewReadiness: { state: 'none' },
+  scene: directingScene,
+};
+
+const shotEmptyWorkspace: SceneShotAgentWorkspace = {
   activeRun: null,
   candidateHistory: [],
   latestCandidate: null,

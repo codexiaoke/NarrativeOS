@@ -7,14 +7,23 @@ import {
   createProductionGetSceneDirectingAgentWorkspaceRequest,
   createProductionRejectSceneDirectingAgentCandidateRequest,
   createProductionStartSceneDirectingAgentRunRequest,
+  createProductionAdoptSceneShotAgentCandidateRequest,
+  createProductionGetSceneShotAgentWorkspaceRequest,
+  createProductionRejectSceneShotAgentCandidateRequest,
+  createProductionStartSceneShotAgentRunRequest,
   narrativeGetScreenplayAgentWorkspaceResponseSchema,
   narrativeGetStructuredScriptResponseSchema,
   productionAdoptSceneDirectingAgentCandidateResponseSchema,
   productionGetSceneDirectingAgentWorkspaceResponseSchema,
   productionRejectSceneDirectingAgentCandidateResponseSchema,
   productionStartSceneDirectingAgentRunResponseSchema,
+  productionAdoptSceneShotAgentCandidateResponseSchema,
+  productionGetSceneShotAgentWorkspaceResponseSchema,
+  productionRejectSceneShotAgentCandidateResponseSchema,
+  productionStartSceneShotAgentRunResponseSchema,
   type ScreenplayAgentWorkspace,
   type SceneDirectingAgentWorkspace,
+  type SceneShotAgentWorkspace,
   type StoryAgentProvider,
   type StructuredScriptCollection,
 } from '@narrativeos/contracts';
@@ -141,6 +150,96 @@ export class ProjectDirectingToolService {
     };
   }
 
+  public async getSceneShots(locator: OrdinarySceneLocator) {
+    const scene = await this.#resolveScene(locator);
+    const workspace = await this.#loadShotWorkspace(scene.scriptSceneId);
+    return compactShotWorkspace(scene, workspace);
+  }
+
+  public async startSceneShots(
+    locator: OrdinarySceneLocator,
+    instruction: string,
+    provider: StoryAgentProvider,
+  ) {
+    const projectId = this.#requireProjectId();
+    const scene = await this.#resolveScene(locator);
+    const response = productionStartSceneShotAgentRunResponseSchema.parse(
+      await this.#kernel.request(
+        createProductionStartSceneShotAgentRunRequest(randomUUID(), {
+          idempotencyKey: randomUUID(),
+          instruction,
+          projectId,
+          provider,
+          scriptSceneId: scene.scriptSceneId,
+        }),
+      ),
+    );
+    if (!response.ok) throw kernelFailure(response.error);
+    return {
+      ...compactShotWorkspace(scene, response.result),
+      message: `${sceneLabel(scene)}的分镜已经开始设计，完成后会出现在右侧待确认。`,
+      status: response.result.activeRun?.status ?? 'prepared',
+    };
+  }
+
+  public async reviewSceneShots(locator: OrdinarySceneLocator, decision: ReviewDecision) {
+    const projectId = this.#requireProjectId();
+    const scene = await this.#resolveScene(locator);
+    const workspace = await this.#loadShotWorkspace(scene.scriptSceneId);
+    const candidate = workspace.latestCandidate;
+    if (candidate === null || candidate.status !== 'pending') {
+      throw new ProjectAgentToolError(
+        'SHOT_CANDIDATE_NOT_FOUND',
+        `${sceneLabel(scene)}当前没有待确认的分镜方案。`,
+      );
+    }
+    if (decision === 'adopt' && workspace.reviewReadiness.state !== 'actionable') {
+      throw new ProjectAgentToolError(
+        workspace.reviewReadiness.state === 'stale'
+          ? 'SHOT_CANDIDATE_STALE'
+          : 'SHOT_CANDIDATE_NOT_READY',
+        workspace.reviewReadiness.state === 'stale'
+          ? `${sceneLabel(scene)}所依据的剧本、导演方案或镜头顺序已经变化，请重新生成。`
+          : `${sceneLabel(scene)}的分镜方案还没有准备好，请等待生成完成。`,
+      );
+    }
+    if (decision === 'adopt') {
+      const response = productionAdoptSceneShotAgentCandidateResponseSchema.parse(
+        await this.#kernel.request(
+          createProductionAdoptSceneShotAgentCandidateRequest(randomUUID(), {
+            candidateId: candidate.candidateId,
+            idempotencyKey: randomUUID(),
+            projectId,
+          }),
+        ),
+      );
+      if (!response.ok) throw kernelFailure(response.error);
+      return {
+        contractVersion: 1,
+        message: `${sceneLabel(scene)}的这版分镜已经采用，正式镜头顺序已更新。`,
+        scene: publicScene(scene),
+        shotCount: response.result.plans.length,
+        status: 'adopted',
+      };
+    }
+    const response = productionRejectSceneShotAgentCandidateResponseSchema.parse(
+      await this.#kernel.request(
+        createProductionRejectSceneShotAgentCandidateRequest(randomUUID(), {
+          candidateId: candidate.candidateId,
+          idempotencyKey: randomUUID(),
+          projectId,
+        }),
+      ),
+    );
+    if (!response.ok) throw kernelFailure(response.error);
+    return {
+      contractVersion: 1,
+      message: `已放弃${sceneLabel(scene)}的这版分镜。`,
+      scene: publicScene(scene),
+      status: 'rejected',
+    };
+  }
+
   async #resolveScene(locator: OrdinarySceneLocator): Promise<ResolvedScene> {
     const [screenplay, scripts] = await Promise.all([
       this.#loadScreenplayWorkspace(),
@@ -246,6 +345,19 @@ export class ProjectDirectingToolService {
     return response.result;
   }
 
+  async #loadShotWorkspace(scriptSceneId: string): Promise<SceneShotAgentWorkspace> {
+    const response = productionGetSceneShotAgentWorkspaceResponseSchema.parse(
+      await this.#kernel.request(
+        createProductionGetSceneShotAgentWorkspaceRequest(randomUUID(), {
+          projectId: this.#requireProjectId(),
+          scriptSceneId,
+        }),
+      ),
+    );
+    if (!response.ok) throw kernelFailure(response.error);
+    return response.result;
+  }
+
   #requireProjectId(): string {
     if (this.#projectId === null) {
       throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
@@ -262,6 +374,31 @@ function compactWorkspace(scene: ResolvedScene, workspace: SceneDirectingAgentWo
         ? {
             approach: candidate.content.approach,
             openQuestions: candidate.content.openQuestions,
+            status: candidate.status,
+            summary: candidate.content.summary,
+          }
+        : null,
+    contractVersion: 1,
+    reviewState: workspace.reviewReadiness.state,
+    scene: publicScene(scene),
+    status: workspace.activeRun?.status ?? candidate?.status ?? 'idle',
+  };
+}
+
+function compactShotWorkspace(scene: ResolvedScene, workspace: SceneShotAgentWorkspace) {
+  const candidate = workspace.latestCandidate;
+  return {
+    candidate:
+      candidate?.status === 'pending'
+        ? {
+            openQuestions: candidate.content.openQuestions,
+            shotCount: candidate.content.shots.length,
+            shots: candidate.content.shots.map((shot, position) => ({
+              durationFrames: shot.timing.targetDurationFrames,
+              number: position + 1,
+              purpose: shot.purpose,
+              targetMedia: shot.capabilityRequirement.targetMedia,
+            })),
             status: candidate.status,
             summary: candidate.content.summary,
           }

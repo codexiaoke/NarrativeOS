@@ -288,7 +288,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
 
   #createProjectMcpServer(capability: ProjectCapability): McpServer {
     const server = new McpServer(
-      { name: 'narrativeos-kernel-tools', version: '1.2.0' },
+      { name: 'narrativeos-kernel-tools', version: '1.3.0' },
       { capabilities: { tools: {} } },
     );
     const queries = new ProjectAgentQueryService(this.#kernel, capability.projectId);
@@ -422,6 +422,42 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       },
       async ({ episodeNumber, sceneNumber }) =>
         runTool(() => queries.getStoryboardScene({ episodeNumber, sceneNumber })),
+    );
+    server.registerTool(
+      'storyboard.get_shot_candidate',
+      {
+        description:
+          '读取某一场当前正在生成或等待确认的分镜候选。使用普通集数和场次；用户询问刚才的镜头方案、候选完成没有或想先看看分镜时调用。',
+        inputSchema: directingSceneArgumentsSchema.shape,
+      },
+      async ({ episodeNumber, sceneNumber }) =>
+        runTool(() => directing.getSceneShots({ episodeNumber, sceneNumber })),
+    );
+    server.registerTool(
+      'storyboard.start_scene_shots',
+      {
+        description:
+          '当用户用自然语言提出某一场想怎么拍、希望几个镜头、节奏或视角时调用。按普通集数和场次启动分镜子 Agent；结果只进入右侧待确认，不自动改正式分镜。',
+        inputSchema: directingStartSceneArgumentsSchema.shape,
+      },
+      async ({ episodeNumber, instruction, sceneNumber }) =>
+        runTool(async () =>
+          directing.startSceneShots(
+            { episodeNumber, sceneNumber },
+            instruction,
+            await this.#resolveStoryAgentProvider(capability),
+          ),
+        ),
+    );
+    server.registerTool(
+      'storyboard.review_scene_shot_candidate',
+      {
+        description:
+          '仅当用户明确表示采用或放弃某一场当前待确认的分镜方案时调用。使用普通集数和场次定位，由 Kernel 复核并一次性更新全部正式镜头。',
+        inputSchema: directingReviewSceneArgumentsSchema.shape,
+      },
+      async ({ decision, episodeNumber, sceneNumber }) =>
+        runTool(() => directing.reviewSceneShots({ episodeNumber, sceneNumber }, decision)),
     );
     server.registerTool(
       'script.start_episode_draft',
