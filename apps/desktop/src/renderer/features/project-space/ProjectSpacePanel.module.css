@@ -752,6 +752,159 @@
   font: var(--nos-font-ui-caption);
 }
 
+.scriptEpisode {
+  display: grid;
+  gap: var(--nos-space-3);
+}
+
+.scriptEpisode + .scriptEpisode {
+  margin-top: var(--nos-space-3);
+  padding-top: var(--nos-space-4);
+  border-top: 1px solid var(--nos-sys-color-border-default);
+}
+
+.scriptEpisodeHeader {
+  display: grid;
+  gap: var(--nos-space-1);
+}
+
+.scriptEpisodeHeader > span,
+.scriptSceneHeader > span,
+.scriptAction > span,
+.scriptPerformance > span {
+  color: var(--nos-sys-color-text-accent);
+  font: var(--nos-font-ui-micro);
+  letter-spacing: var(--nos-letter-spacing-wide);
+}
+
+.scriptEpisodeHeader h3,
+.scriptSceneHeader h4 {
+  margin: 0;
+  color: var(--nos-sys-color-text-primary);
+  font-weight: var(--nos-font-weight-medium);
+  line-height: var(--nos-line-height-heading);
+}
+
+.scriptEpisodeHeader h3 {
+  font: var(--nos-font-ui-title);
+}
+
+.scriptEpisodeHeader small,
+.scriptDialogue small,
+.scriptPerformance small {
+  color: var(--nos-sys-color-text-muted);
+  font: var(--nos-font-ui-caption);
+  line-height: var(--nos-line-height-body);
+}
+
+.scriptScene {
+  padding: var(--nos-space-4);
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  border-radius: var(--nos-radius-lg);
+  background: var(--nos-sys-color-surface-base);
+}
+
+.scriptScene[data-ai-focused] {
+  border-color: var(--nos-sys-color-border-ai);
+  background: var(--nos-sys-color-surface-ai-soft);
+  box-shadow: inset 3px 0 0 var(--nos-sys-color-text-ai);
+}
+
+.scriptSceneHeader {
+  display: grid;
+  gap: var(--nos-space-1);
+}
+
+.scriptSceneHeader h4 {
+  font: var(--nos-font-ui-subtitle);
+}
+
+.scriptSceneSummary,
+.scriptBoundary,
+.scriptProductionNote,
+.scriptAction p,
+.scriptDialogue p,
+.scriptPerformance p,
+.truncationNotice {
+  margin: var(--nos-space-2) 0 0;
+  font: var(--nos-font-ui-body);
+  line-height: var(--nos-line-height-body);
+  white-space: pre-wrap;
+}
+
+.scriptSceneSummary,
+.scriptAction p,
+.scriptDialogue p,
+.scriptPerformance p {
+  color: var(--nos-sys-color-text-secondary);
+}
+
+.scriptBoundary,
+.scriptProductionNote,
+.truncationNotice {
+  color: var(--nos-sys-color-text-muted);
+  font: var(--nos-font-ui-caption);
+}
+
+.scriptProductionNote {
+  padding-top: var(--nos-space-2);
+  border-top: 1px dashed var(--nos-sys-color-border-subtle);
+}
+
+.scriptFlow {
+  display: grid;
+  gap: var(--nos-space-2);
+  margin-top: var(--nos-space-3);
+}
+
+.scriptAction,
+.scriptDialogue,
+.scriptPerformance {
+  padding: var(--nos-space-3);
+  border-radius: var(--nos-radius-md);
+  background: var(--nos-sys-color-surface-raised);
+}
+
+.scriptDialogue {
+  border-left: 2px solid var(--nos-sys-color-action-primary);
+}
+
+.scriptPerformance {
+  border: 1px dashed var(--nos-sys-color-border-default);
+  background: transparent;
+}
+
+.scriptSpeaker {
+  display: flex;
+  align-items: baseline;
+  gap: var(--nos-space-2);
+}
+
+.scriptSpeaker strong {
+  color: var(--nos-sys-color-text-primary);
+  font: var(--nos-font-ui-label);
+  font-weight: var(--nos-font-weight-medium);
+}
+
+.scriptSpeaker span,
+.scriptInteraction {
+  color: var(--nos-sys-color-text-creative);
+  font: var(--nos-font-ui-micro);
+}
+
+.scriptDialogue small,
+.scriptPerformance small,
+.scriptInteraction {
+  display: block;
+  margin-top: var(--nos-space-2);
+}
+
+.scriptInteraction {
+  padding: var(--nos-space-1) var(--nos-space-2);
+  border-radius: var(--nos-radius-sm);
+  background: var(--nos-sys-color-creative-branch-soft);
+}
+
 .progressCopy {
   display: flex;
   align-items: baseline;

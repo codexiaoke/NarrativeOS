@@ -11,6 +11,7 @@ import type {
   StoryPlotStageAgentWorkspace,
   StoryStageAgentWorkspace,
   StructuredScriptCollection,
+  StructuredScriptVersion,
   VisualBibleWorkspace,
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
@@ -535,6 +536,25 @@ function ProjectSpaceContent({
   if (data.kind === 'plot') {
     return <PlotContent focusTargetKey={focusTargetKey} snapshot={data.snapshot} tabId={tabId} />;
   }
+  if (data.kind === 'scriptEpisodes') {
+    return (
+      <ScriptEpisodesContent
+        focusTargetKey={focusTargetKey}
+        plot={data.plot}
+        workspace={data.workspace}
+      />
+    );
+  }
+  if (data.kind === 'scriptScenes') {
+    return (
+      <ScriptScenesContent
+        collection={data.collection}
+        focusTargetKey={focusTargetKey}
+        snapshot={data.snapshot}
+        workspace={data.workspace}
+      />
+    );
+  }
   if (data.kind === 'scripts') return <ScriptVersions collection={data.collection} />;
 
   if (data.kind === 'storyboard') {
@@ -959,6 +979,287 @@ function ScriptVersions({ collection }: { readonly collection: StructuredScriptC
           </ContentCard>
         ))}
     </div>
+  );
+}
+
+function ScriptEpisodesContent({
+  focusTargetKey,
+  plot,
+  workspace,
+}: {
+  readonly focusTargetKey?: string | undefined;
+  readonly plot: PlotPlanSnapshot;
+  readonly workspace: ScreenplayAgentWorkspace;
+}) {
+  const plotEpisodes = plot.currentVersion?.episodeContracts ?? [];
+  const plotByNumber = new Map(plotEpisodes.map((episode) => [episode.episodeNumber, episode]));
+  const episodes =
+    workspace.episodes.length > 0
+      ? workspace.episodes.map((episode) => {
+          const contract = plotByNumber.get(episode.episodeNumber);
+          return {
+            endingHook: contract?.endingHook ?? '',
+            episodeNumber: episode.episodeNumber,
+            key: episode.episodeContractId,
+            logline: contract?.logline ?? '',
+            sceneCount: episode.sceneContractIds.length,
+            state: episode.state,
+            title: episode.title,
+          };
+        })
+      : plotEpisodes.map((episode) => ({
+          endingHook: episode.endingHook,
+          episodeNumber: episode.episodeNumber,
+          key: episode.episodeContractId,
+          logline: episode.logline,
+          sceneCount: episode.sceneContractIds.length,
+          state: 'planned' as const,
+          title: episode.title,
+        }));
+  if (episodes.length === 0) {
+    return <EmptyState description="先在对话中完善故事和分集规划，之后就可以逐集写剧本。" />;
+  }
+  const ordered = episodes.toSorted((left, right) => left.episodeNumber - right.episodeNumber);
+  return (
+    <div className={css.stack}>
+      <MetricGrid
+        items={[
+          { label: '分集', value: String(ordered.length) },
+          {
+            label: '待确认',
+            value: String(ordered.filter(({ state }) => state === 'reviewable').length),
+          },
+          {
+            label: '正式草稿',
+            value: String(ordered.filter(({ state }) => state === 'draft').length),
+          },
+        ]}
+      />
+      {ordered.slice(0, 100).map((episode) => (
+        <ContentCard
+          eyebrow={`第 ${String(episode.episodeNumber)} 集 · ${screenplayEpisodeStateLabel(episode.state)}`}
+          focusKey={`episode:${String(episode.episodeNumber)}`}
+          focused={focusTargetKey === `episode:${String(episode.episodeNumber)}`}
+          key={episode.key}
+          title={episode.title}
+        >
+          {episode.logline !== '' && <p>{episode.logline}</p>}
+          <div className={css.inlineStats}>
+            <span>{episode.sceneCount} 场</span>
+            <span>{screenplayEpisodeStateHint(episode.state)}</span>
+          </div>
+          {episode.endingHook !== '' && (
+            <p className={css.secondaryText}>结尾钩子：{episode.endingHook}</p>
+          )}
+        </ContentCard>
+      ))}
+      {ordered.length > 100 && <TruncationNotice shown={100} total={ordered.length} />}
+    </div>
+  );
+}
+
+function ScriptScenesContent({
+  collection,
+  focusTargetKey,
+  snapshot,
+  workspace,
+}: {
+  readonly collection: StructuredScriptCollection;
+  readonly focusTargetKey?: string | undefined;
+  readonly snapshot: WorldStateSnapshot | null;
+  readonly workspace: ScreenplayAgentWorkspace;
+}) {
+  const scriptsById = new Map(
+    collection.items.map((script) => [script.structuredScriptVersionId, script]),
+  );
+  const selected = workspace.episodes
+    .toSorted((left, right) => left.episodeNumber - right.episodeNumber)
+    .flatMap((episode) => {
+      const script =
+        episode.structuredScriptVersionId === null
+          ? undefined
+          : scriptsById.get(episode.structuredScriptVersionId);
+      return script === undefined ? [] : [{ episodeNumber: episode.episodeNumber, script }];
+    });
+  const selectedIds = new Set(selected.map(({ script }) => script.structuredScriptVersionId));
+  const fallback = collection.items
+    .filter((script) => !selectedIds.has(script.structuredScriptVersionId))
+    .toSorted((left, right) => right.createdAt.localeCompare(left.createdAt))
+    .map((script) => ({ episodeNumber: null, script }));
+  const scripts = selected.length > 0 ? selected : fallback;
+  if (scripts.length === 0) {
+    return <EmptyState description="正式分集剧本采用后，场景、动作和对白会在这里按顺序展开。" />;
+  }
+  const characterNames = new Map(
+    (snapshot?.entities ?? [])
+      .filter((entity) => entity.entityTypeId === 'nos.core.character')
+      .map((entity) => [entity.storyEntityId, entity.displayName]),
+  );
+  const visibleScripts = scripts.slice(0, 24);
+  return (
+    <div className={css.stack}>
+      <MetricGrid
+        items={[
+          { label: '正式分集', value: String(scripts.length) },
+          {
+            label: '场景',
+            value: String(scripts.reduce((total, { script }) => total + script.scenes.length, 0)),
+          },
+          {
+            label: '对白',
+            value: String(
+              scripts.reduce((total, { script }) => total + script.dialogueLines.length, 0),
+            ),
+          },
+        ]}
+      />
+      {visibleScripts.map(({ episodeNumber, script }) => (
+        <section className={css.scriptEpisode} key={script.structuredScriptVersionId}>
+          <header className={css.scriptEpisodeHeader}>
+            <span>{episodeNumber === null ? '正式剧本' : `第 ${String(episodeNumber)} 集`}</span>
+            <h3>{script.title}</h3>
+            <small>
+              {script.scenes.length} 场 · {script.dialogueLines.length} 句对白 · 草稿 v
+              {script.version}
+            </small>
+          </header>
+          {script.scenes
+            .toSorted((left, right) => left.order - right.order)
+            .slice(0, 40)
+            .map((scene, index) => (
+              <ScriptSceneCard
+                characterNames={characterNames}
+                focusTargetKey={focusTargetKey}
+                key={scene.scriptSceneId}
+                sceneIndex={index}
+                script={script}
+                scriptSceneId={scene.scriptSceneId}
+              />
+            ))}
+          {script.scenes.length > 40 && (
+            <TruncationNotice shown={40} total={script.scenes.length} />
+          )}
+        </section>
+      ))}
+      {scripts.length > 24 && <TruncationNotice shown={24} total={scripts.length} />}
+    </div>
+  );
+}
+
+function ScriptSceneCard({
+  characterNames,
+  focusTargetKey,
+  sceneIndex,
+  script,
+  scriptSceneId,
+}: {
+  readonly characterNames: ReadonlyMap<string, string>;
+  readonly focusTargetKey?: string | undefined;
+  readonly sceneIndex: number;
+  readonly script: StructuredScriptVersion;
+  readonly scriptSceneId: string;
+}) {
+  const scene = script.scenes.find((candidate) => candidate.scriptSceneId === scriptSceneId);
+  if (scene === undefined) return null;
+  const beatIds = script.scriptBeats
+    .filter((beat) => beat.scriptSceneId === scriptSceneId)
+    .toSorted((left, right) => left.order - right.order)
+    .map((beat) => beat.scriptBeatId);
+  const beatOrder = new Map(beatIds.map((beatId, index) => [beatId, index]));
+  const elements = [
+    ...script.actionBlocks.map((item) => ({ kind: 'action' as const, item })),
+    ...script.dialogueLines.map((item) => ({ kind: 'dialogue' as const, item })),
+    ...script.performanceBeats.map((item) => ({ kind: 'performance' as const, item })),
+  ]
+    .filter(({ item }) => beatOrder.has(item.scriptBeatId))
+    .toSorted((left, right) => {
+      const beatDifference =
+        (beatOrder.get(left.item.scriptBeatId) ?? Number.MAX_SAFE_INTEGER) -
+        (beatOrder.get(right.item.scriptBeatId) ?? Number.MAX_SAFE_INTEGER);
+      return beatDifference === 0 ? left.item.order - right.item.order : beatDifference;
+    });
+  return (
+    <article
+      className={css.scriptScene}
+      data-ai-focused={focusTargetKey === `scene:${scene.sceneContractId}` ? '' : undefined}
+      data-project-focus-key={`scene:${scene.sceneContractId}`}
+    >
+      <header className={css.scriptSceneHeader}>
+        <span>场景 {sceneIndex + 1}</span>
+        <h4>{scene.heading}</h4>
+      </header>
+      <p className={css.scriptSceneSummary}>{scene.summary}</p>
+      {scene.entryText !== '' && <p className={css.scriptBoundary}>入场：{scene.entryText}</p>}
+      <div className={css.scriptFlow}>
+        {elements.slice(0, 240).map((element) => {
+          if (element.kind === 'action') {
+            return (
+              <div className={css.scriptAction} key={element.item.scriptActionBlockId}>
+                <span>动作</span>
+                <p>{element.item.text}</p>
+              </div>
+            );
+          }
+          if (element.kind === 'dialogue') {
+            const interactions = script.dialogueInteractions.filter(
+              (interaction) => interaction.entrantDialogueLineId === element.item.dialogueLineId,
+            );
+            const presentation = speechPresentationLabel(element.item.speechPresentationIntent);
+            return (
+              <div className={css.scriptDialogue} key={element.item.dialogueLineId}>
+                <div className={css.scriptSpeaker}>
+                  <strong>
+                    {characterNames.get(element.item.speakerCharacterId) ?? '未命名人物'}
+                  </strong>
+                  {presentation !== '' && <span>{presentation}</span>}
+                </div>
+                <p>{element.item.text}</p>
+                <small>
+                  情绪：{element.item.emotionalIntent} · 表达：{element.item.deliveryIntent}
+                  {element.item.targetDurationMilliseconds === null
+                    ? ''
+                    : ` · 约 ${formatMilliseconds(element.item.targetDurationMilliseconds)}`}
+                </small>
+                {interactions.map((interaction) => (
+                  <span className={css.scriptInteraction} key={interaction.dialogueInteractionId}>
+                    {dialogueInteractionLabel(interaction.interactionIntent)}：{interaction.reason}
+                  </span>
+                ))}
+              </div>
+            );
+          }
+          const performers = element.item.characterIds
+            .map((characterId) => characterNames.get(characterId))
+            .filter((name): name is string => name !== undefined);
+          return (
+            <div className={css.scriptPerformance} key={element.item.scriptPerformanceBeatId}>
+              <span>{performanceBeatLabel(element.item.kind)}</span>
+              <p>{element.item.note}</p>
+              <small>
+                {performers.length > 0 ? `${performers.join('、')} · ` : ''}
+                {performanceDurationLabel(element.item.durationIntent)}
+              </small>
+            </div>
+          );
+        })}
+        {elements.length === 0 && (
+          <p className={css.scriptBoundary}>这一场还没有正式动作或对白。</p>
+        )}
+        {elements.length > 240 && <TruncationNotice shown={240} total={elements.length} />}
+      </div>
+      {scene.exitText !== '' && <p className={css.scriptBoundary}>离场：{scene.exitText}</p>}
+      {scene.productionNotes !== '' && (
+        <p className={css.scriptProductionNote}>制作提示：{scene.productionNotes}</p>
+      )}
+    </article>
+  );
+}
+
+function TruncationNotice({ shown, total }: { readonly shown: number; readonly total: number }) {
+  return (
+    <p className={css.truncationNotice}>
+      内容较多，当前显示前 {shown} 项，共 {total} 项。
+    </p>
   );
 }
 
@@ -1766,6 +2067,82 @@ function plotThreadKindLabel(kind: string): string {
     secondary: '副线',
   };
   return labels[kind] ?? '故事线';
+}
+
+function screenplayEpisodeStateLabel(
+  state: ScreenplayAgentWorkspace['episodes'][number]['state'],
+): string {
+  return {
+    draft: '正式草稿',
+    failed: '生成失败',
+    generating: '正在生成',
+    planned: '待写剧本',
+    reviewable: '待确认',
+    unplanned: '剧情待规划',
+  }[state];
+}
+
+function screenplayEpisodeStateHint(
+  state: ScreenplayAgentWorkspace['episodes'][number]['state'],
+): string {
+  return {
+    draft: '已写入项目正式内容',
+    failed: '可在对话中调整要求后重试',
+    generating: '完成后进入待确认',
+    planned: '可在对话中让 AI 开始写',
+    reviewable: '请在待确认中审阅',
+    unplanned: '先补全这一集的剧情规划',
+  }[state];
+}
+
+function speechPresentationLabel(
+  intent: StructuredScriptVersion['dialogueLines'][number]['speechPresentationIntent'],
+): string {
+  return {
+    off_screen: '画外',
+    on_screen: '',
+    unspecified: '',
+    voice_over: '旁白',
+  }[intent];
+}
+
+function performanceBeatLabel(
+  kind: StructuredScriptVersion['performanceBeats'][number]['kind'],
+): string {
+  return {
+    breath: '呼吸',
+    hesitation: '迟疑',
+    nonverbal_vocalization: '非语言声音',
+    pause: '停顿',
+    reaction: '反应',
+    silence: '沉默',
+  }[kind];
+}
+
+function performanceDurationLabel(
+  intent: StructuredScriptVersion['performanceBeats'][number]['durationIntent'],
+): string {
+  if (intent.kind === 'milliseconds') return `约 ${formatMilliseconds(intent.preferred)}`;
+  if (intent.kind === 'qualitative') {
+    return { long: '长', medium: '中等', short: '短' }[intent.value];
+  }
+  return '时长由表演决定';
+}
+
+function dialogueInteractionLabel(
+  intent: StructuredScriptVersion['dialogueInteractions'][number]['interactionIntent'],
+): string {
+  return {
+    chorus: '齐声',
+    interruption: '打断',
+    neutral_overlap: '重叠对白',
+  }[intent];
+}
+
+function formatMilliseconds(milliseconds: number): string {
+  if (milliseconds < 1_000) return `${milliseconds} 毫秒`;
+  const seconds = milliseconds / 1_000;
+  return `${seconds % 1 === 0 ? String(seconds) : seconds.toFixed(1)} 秒`;
 }
 
 function readinessLabel(readiness: string): string {

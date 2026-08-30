@@ -11,6 +11,8 @@ import type {
   StoryAgentWorkspace,
   StoryPlotStageAgentWorkspace,
   StoryStageAgentWorkspace,
+  StructuredScriptCollection,
+  StructuredScriptVersion,
   VisualBibleWorkspace,
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
@@ -39,6 +41,8 @@ const STORY_DESIGN_VERSION_ID = '8dcc55f0-b6e3-47cf-9a44-c8417b92d59d';
 const MAIN_BRANCH_ID = '2bfd24c9-7ef8-4865-9a25-41959c614077';
 const MAIN_REALITY_FRAME_ID = '087312ae-50cb-4a91-b9a4-cfa6f60e15a4';
 const CHARACTER_ID = '735a49c2-fd8a-4648-b73d-5ce119086d95';
+const SECOND_CHARACTER_ID = '2d88d667-8169-4d83-aa24-fec6f5e985cd';
+const FORMAL_SCRIPT_VERSION_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30601';
 const STORY_CANDIDATE_ID = '610f7b9a-b1b4-4d0e-9af6-e4817c2374da';
 const NOW = '2026-08-29T00:00:00.000Z';
 
@@ -72,7 +76,7 @@ describe('ProjectSpacePanel', () => {
     ).toBeTruthy();
     selectModule('剧本');
     expect(await screen.findByRole('heading', { name: '分集' })).toBeTruthy();
-    expect(screen.getByText('当前项目还没有正式剧情规划。')).toBeTruthy();
+    expect(screen.getByText('先在对话中完善故事和分集规划，之后就可以逐集写剧本。')).toBeTruthy();
 
     selectModule('故事');
     expect(await screen.findByRole('heading', { name: '总览' })).toBeTruthy();
@@ -82,12 +86,87 @@ describe('ProjectSpacePanel', () => {
 
     selectModule('剧本');
     expect(screen.getByRole('heading', { name: '分集' })).toBeTruthy();
-    expect(screen.getByText('当前项目还没有正式剧情规划。')).toBeTruthy();
+    expect(screen.getByText('先在对话中完善故事和分集规划，之后就可以逐集写剧本。')).toBeTruthy();
     await act(async () => refresh.resolve(null));
 
     expect(screen.getByRole('heading', { name: '分集' })).toBeTruthy();
     expect(screen.queryByRole('status', { name: '正在载入项目内容' })).toBeNull();
     expect(getPlotPlan).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows episode progress and the adopted script as actions, dialogue and performance', async () => {
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getOverview: async () => narrativeOverview,
+          getScreenplayAgentWorkspace: async () => formalScreenplayWorkspace,
+          getStructuredScript: async () => formalScriptCollection,
+          getWorldState: async () => scriptWorldState,
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+
+    selectModule('剧本');
+    expect(await screen.findByRole('heading', { name: '分集' })).toBeTruthy();
+    expect(screen.getByText('第 1 集 · 正式草稿')).toBeTruthy();
+    expect(screen.getByText('已写入项目正式内容')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '场景' }));
+    expect(await screen.findByRole('heading', { name: '场景' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: '外景·旧车站站台·夜' })).toBeTruthy();
+    expect(screen.getByText('末班车驶入站台，雨水沿车窗向后飞去。')).toBeTruthy();
+    expect(screen.getByText('林舟')).toBeTruthy();
+    expect(screen.getByText('沈叔')).toBeTruthy();
+    expect(screen.getByText('姐，是你吗？')).toBeTruthy();
+    expect(screen.getByText(/情绪：迟疑与期待 · 表达：隔着人潮/u)).toBeTruthy();
+    expect(screen.getByText('停顿')).toBeTruthy();
+    expect(screen.getByText('打断：沈叔不想让她继续喊出那个名字。')).toBeTruthy();
+    expect(screen.queryByText('不应向普通用户展示的推理过程')).toBeNull();
+    expect(screen.queryByText(FORMAL_SCRIPT_VERSION_ID)).toBeNull();
+  });
+
+  it('translates every screenplay episode state into a creator-facing next step', async () => {
+    const states: ScreenplayAgentWorkspace['episodes'][number]['state'][] = [
+      'unplanned',
+      'planned',
+      'generating',
+      'reviewable',
+      'draft',
+      'failed',
+    ];
+    const workspace: ScreenplayAgentWorkspace = {
+      ...emptyScreenplayWorkspace,
+      episodes: states.map((state, index) => ({
+        episodeContractId: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+        episodeNumber: index + 1,
+        narrativeRealizationId: null,
+        sceneContractIds: [],
+        seasonNumber: 1,
+        state,
+        structuredScriptVersionId: null,
+        title: `分集 ${String(index + 1)}`,
+      })),
+    };
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({ getScreenplayAgentWorkspace: async () => workspace })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+
+    selectModule('剧本');
+    await screen.findByText(/剧情待规划/u);
+    for (const label of ['剧情待规划', '待写剧本', '正在生成', '待确认', '正式草稿', '生成失败']) {
+      expect(screen.getAllByText(new RegExp(label, 'u')).length).toBeGreaterThan(0);
+    }
+    expect(screen.getByText('先补全这一集的剧情规划')).toBeTruthy();
+    expect(screen.getByText('完成后进入待确认')).toBeTruthy();
+    expect(screen.getByText('请在待确认中审阅')).toBeTruthy();
   });
 
   it('retries a failed project query', async () => {
@@ -588,6 +667,7 @@ function projectSpaceBridge(overrides: {
   readonly getOverview?: ProjectSpaceBridge['narrative']['getOverview'];
   readonly getPlotPlan?: ProjectSpaceBridge['narrative']['getPlotPlan'];
   readonly getScreenplayAgentWorkspace?: ProjectSpaceBridge['narrative']['getScreenplayAgentWorkspace'];
+  readonly getStructuredScript?: ProjectSpaceBridge['narrative']['getStructuredScript'];
   readonly getStoryAgentWorkspace?: NonNullable<
     ProjectSpaceBridge['narrative']['getStoryAgentWorkspace']
   >;
@@ -629,7 +709,8 @@ function projectSpaceBridge(overrides: {
           projectId: input.projectId,
           state: 'not_initialized',
         })),
-      getScreenplayAgentWorkspace: overrides.getScreenplayAgentWorkspace ?? unsupported,
+      getScreenplayAgentWorkspace:
+        overrides.getScreenplayAgentWorkspace ?? (async () => emptyScreenplayWorkspace),
       ...(overrides.getStoryAgentWorkspace === undefined
         ? {}
         : { getStoryAgentWorkspace: overrides.getStoryAgentWorkspace }),
@@ -642,7 +723,9 @@ function projectSpaceBridge(overrides: {
         (async (_projectId, stageId) =>
           stageId === 'world_building' ? emptyWorldBuildingWorkspace : emptyStorylineWorkspace),
       getStoryWorkflow: unsupported,
-      getStructuredScript: unsupported,
+      getStructuredScript:
+        overrides.getStructuredScript ??
+        (async () => ({ items: [], projectId: project.projectId, state: 'empty' })),
       getWorldState: overrides.getWorldState ?? unsupported,
       ...(overrides.rejectScreenplayAgentCandidate === undefined
         ? {}
@@ -1137,6 +1220,191 @@ const worldState: WorldStateSnapshot = {
   ],
   events: [],
   inverseRelations: [],
+};
+
+const scriptWorldState: WorldStateSnapshot = {
+  ...worldState,
+  entities: [
+    ...worldState.entities,
+    {
+      aliases: [],
+      canonScopeId: CANON_SCOPE_ID,
+      createdAt: NOW,
+      createdBy: 'user',
+      description: '在旧车站守了三十年的站务员。',
+      displayName: '沈叔',
+      entityTypeId: 'nos.core.character',
+      narrativeProfile: null,
+      storyEntityId: SECOND_CHARACTER_ID,
+      storyEntityVersionId: '2d88d667-8169-4d83-aa24-fec6f5e985ce',
+      version: 1,
+    },
+  ],
+};
+
+const FORMAL_REALIZATION_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30602';
+const FORMAL_ACTION_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30603';
+const FORMAL_DIALOGUE_LINE_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30604';
+const FORMAL_SECOND_DIALOGUE_LINE_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30605';
+const FORMAL_PERFORMANCE_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30606';
+const FORMAL_INTERACTION_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30607';
+
+const formalScriptVersion: StructuredScriptVersion = {
+  actionBlocks: [
+    {
+      createdAt: NOW,
+      createdBy: 'user',
+      order: 0,
+      referencedStoryEventIds: [],
+      scriptActionBlockId: FORMAL_ACTION_ID,
+      scriptBeatId: SCRIPT_BEAT_ID,
+      text: '末班车驶入站台，雨水沿车窗向后飞去。',
+      version: 1,
+    },
+  ],
+  branchId: MAIN_BRANCH_ID,
+  canonScopeId: CANON_SCOPE_ID,
+  contentHash: 'e'.repeat(64),
+  createdAt: NOW,
+  createdBy: 'user',
+  dialogueInteractions: [
+    {
+      anchorDialogueLineId: FORMAL_DIALOGUE_LINE_ID,
+      createdAt: NOW,
+      createdBy: 'user',
+      dialogueInteractionId: FORMAL_INTERACTION_ID,
+      entrantDialogueLineId: FORMAL_SECOND_DIALOGUE_LINE_ID,
+      interactionIntent: 'interruption',
+      overlapIntent: { kind: 'qualitative', value: 'brief' },
+      reason: '沈叔不想让她继续喊出那个名字。',
+      timingRelation: 'overlap',
+      version: 1,
+    },
+  ],
+  dialogueLines: [
+    {
+      communicatedPropositionIds: [],
+      continuationOfDialogueLineId: null,
+      createdAt: NOW,
+      createdBy: 'user',
+      deliveryIntent: '隔着人潮，几乎不敢确认。',
+      dialogueLineId: FORMAL_DIALOGUE_LINE_ID,
+      emotionalIntent: '迟疑与期待',
+      isVoiceOver: false,
+      language: 'zh-CN',
+      order: 1,
+      referencedStoryEventIds: [],
+      scriptBeatId: SCRIPT_BEAT_ID,
+      speakerCharacterId: CHARACTER_ID,
+      speechPresentationIntent: 'on_screen',
+      targetDurationMilliseconds: 1_800,
+      text: '姐，是你吗？',
+      version: 1,
+    },
+    {
+      communicatedPropositionIds: [],
+      continuationOfDialogueLineId: null,
+      createdAt: NOW,
+      createdBy: 'user',
+      deliveryIntent: '抢在她第二次喊之前。',
+      dialogueLineId: FORMAL_SECOND_DIALOGUE_LINE_ID,
+      emotionalIntent: '警惕',
+      isVoiceOver: false,
+      language: 'zh-CN',
+      order: 2,
+      referencedStoryEventIds: [],
+      scriptBeatId: SCRIPT_BEAT_ID,
+      speakerCharacterId: SECOND_CHARACTER_ID,
+      speechPresentationIntent: 'on_screen',
+      targetDurationMilliseconds: 900,
+      text: '别喊。',
+      version: 1,
+    },
+  ],
+  language: 'zh-CN',
+  narrativeRealizationId: FORMAL_REALIZATION_ID,
+  performanceBeats: [
+    {
+      actionBlockId: FORMAL_ACTION_ID,
+      audibility: 'inaudible',
+      characterIds: [CHARACTER_ID],
+      createdAt: NOW,
+      createdBy: 'user',
+      durationIntent: { kind: 'qualitative', value: 'short' },
+      kind: 'pause',
+      note: '她盯着车门关闭，没有立刻追上去。',
+      order: 3,
+      scriptBeatId: SCRIPT_BEAT_ID,
+      scriptPerformanceBeatId: FORMAL_PERFORMANCE_ID,
+      version: 1,
+    },
+  ],
+  plotPlanVersionId: 'f07c3c61-169d-4e6d-80db-55a7bff30608',
+  projectId: project.projectId,
+  realityFrameId: MAIN_REALITY_FRAME_ID,
+  reason: '采用第一集雨夜车站剧本。',
+  reviewStatus: 'draft',
+  scenes: [
+    {
+      createdAt: NOW,
+      createdBy: 'user',
+      entryText: '雨声盖住远处广播。',
+      exitText: '列车驶离，站台恢复安静。',
+      heading: '外景·旧车站站台·夜',
+      order: 0,
+      productionNotes: '对白克制，雨声不要压住短句。',
+      sceneContractId: SCENE_CONTRACT_ID,
+      scriptSceneId: SCRIPT_SCENE_ID,
+      summary: '林舟在人潮里认出姐姐，却被沈叔打断。',
+      version: 1,
+    },
+  ],
+  scriptBeats: [
+    {
+      beatContractId: 'f07c3c61-169d-4e6d-80db-55a7bff30609',
+      createdAt: NOW,
+      createdBy: 'user',
+      order: 0,
+      realizationSummary: '错身之后，林舟第一次喊出姐姐。',
+      scriptBeatId: SCRIPT_BEAT_ID,
+      scriptSceneId: SCRIPT_SCENE_ID,
+      version: 1,
+    },
+  ],
+  scriptChangeSet: {
+    actor: 'user',
+    createdAt: NOW,
+    fromStructuredScriptVersionId: null,
+    reason: '采用第一集雨夜车站剧本。',
+    scriptChangeSetId: 'f07c3c61-169d-4e6d-80db-55a7bff30610',
+    toStructuredScriptVersionId: FORMAL_SCRIPT_VERSION_ID,
+  },
+  storyBaseline: worldState.baseline,
+  structuredScriptVersionId: FORMAL_SCRIPT_VERSION_ID,
+  title: '雨夜重逢',
+  version: 1,
+};
+
+const formalScriptCollection: StructuredScriptCollection = {
+  items: [formalScriptVersion],
+  projectId: project.projectId,
+  state: 'ready',
+};
+
+const formalScreenplayWorkspace: ScreenplayAgentWorkspace = {
+  ...emptyScreenplayWorkspace,
+  episodes: [
+    {
+      episodeContractId: EPISODE_CONTRACT_ID,
+      episodeNumber: 1,
+      narrativeRealizationId: FORMAL_REALIZATION_ID,
+      sceneContractIds: [SCENE_CONTRACT_ID],
+      seasonNumber: 1,
+      state: 'draft',
+      structuredScriptVersionId: FORMAL_SCRIPT_VERSION_ID,
+      title: '雨夜重逢',
+    },
+  ],
 };
 
 const visualBibleWorkspace: VisualBibleWorkspace = {

@@ -32,7 +32,6 @@ describe('project-space-model', () => {
     readonly tabId: ProjectSpaceTabId;
   }>([
     { moduleId: 'story', query: 'getOverview', tabId: 'overview' },
-    { moduleId: 'script', query: 'getPlotPlan', tabId: 'episodes' },
     { moduleId: 'storyboard', query: 'getStoryboardWorkspace', tabId: 'board' },
     { moduleId: 'generation', query: 'getScreenplayAgentWorkspace', tabId: 'generation-tasks' },
     { moduleId: 'assets', query: 'list', tabId: 'all-assets' },
@@ -55,6 +54,77 @@ describe('project-space-model', () => {
       ).toBe(1);
     },
   );
+
+  it('loads the plot contract and screenplay state together for the episode workspace', async () => {
+    const base = rejectingBridge();
+    const getPlotPlan = vi.fn(async () => ({
+      currentVersion: null,
+      projectId: project.projectId,
+      state: 'not_initialized' as const,
+    }));
+    const getScreenplayAgentWorkspace = vi.fn(async () => emptyScreenplayWorkspace);
+    const view = await loadProjectSpaceView({
+      bridge: {
+        ...base.bridge,
+        narrative: { ...base.bridge.narrative, getPlotPlan, getScreenplayAgentWorkspace },
+      },
+      moduleId: 'script',
+      project,
+      tabId: 'episodes',
+    });
+
+    expect(view.kind).toBe('scriptEpisodes');
+    expect(getPlotPlan).toHaveBeenCalledOnce();
+    expect(getScreenplayAgentWorkspace).toHaveBeenCalledWith(project.projectId, null);
+  });
+
+  it('loads formal scripts, episode bindings and character names for the scene workspace', async () => {
+    const base = rejectingBridge().bridge;
+    const getOverview = vi.fn(async () => overviewWithDistinctCanons);
+    const getStructuredScript = vi.fn(async () => ({
+      items: [],
+      projectId: project.projectId,
+      state: 'empty' as const,
+    }));
+    const getScreenplayAgentWorkspace = vi.fn(async () => emptyScreenplayWorkspace);
+    const getWorldState = vi.fn<ProjectSpaceBridge['narrative']['getWorldState']>(
+      async (): Promise<never> => {
+        throw new Error('getWorldState');
+      },
+    );
+
+    await expect(
+      loadProjectSpaceView({
+        bridge: {
+          ...base,
+          narrative: {
+            ...base.narrative,
+            getOverview,
+            getScreenplayAgentWorkspace,
+            getStructuredScript,
+            getWorldState,
+          },
+        },
+        moduleId: 'script',
+        project,
+        tabId: 'scenes',
+      }),
+    ).rejects.toThrow('getWorldState');
+
+    expect(getOverview).toHaveBeenCalledWith(project.projectId);
+    expect(getStructuredScript).toHaveBeenCalledWith({
+      narrativeRealizationId: null,
+      projectId: project.projectId,
+      structuredScriptVersionId: null,
+    });
+    expect(getScreenplayAgentWorkspace).toHaveBeenCalledWith(project.projectId, null);
+    expect(getWorldState).toHaveBeenCalledWith(
+      expect.objectContaining({
+        canonScopeId: overviewWithDistinctCanons.currentStoryBaseline.canonScopeId,
+        storyBaselineId: overviewWithDistinctCanons.currentStoryBaseline.storyBaselineId,
+      }),
+    );
+  });
 
   it('queries world state with the Story Baseline canon instead of the target canon', async () => {
     const getWorldState = vi.fn<ProjectSpaceBridge['narrative']['getWorldState']>(

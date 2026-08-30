@@ -231,6 +231,17 @@ export type ProjectSpaceViewData =
   | { readonly kind: 'overview'; readonly overview: NarrativeOverview | null }
   | { readonly kind: 'plot'; readonly snapshot: PlotPlanSnapshot }
   | {
+      readonly kind: 'scriptEpisodes';
+      readonly plot: PlotPlanSnapshot;
+      readonly workspace: ScreenplayAgentWorkspace;
+    }
+  | {
+      readonly collection: StructuredScriptCollection;
+      readonly kind: 'scriptScenes';
+      readonly snapshot: WorldStateSnapshot | null;
+      readonly workspace: ScreenplayAgentWorkspace;
+    }
+  | {
       readonly creativeBrief: CreativeBriefAgentWorkspace;
       readonly kind: 'pending';
       readonly plotStructure: StoryPlotStageAgentWorkspace;
@@ -327,7 +338,25 @@ export async function loadProjectSpaceView(input: {
     if (tabId === 'script-versions') {
       return { kind: 'scripts', collection: await getScripts(bridge, project.projectId) };
     }
-    return { kind: 'plot', snapshot: await getCurrentPlot(bridge, project.projectId) };
+    if (tabId === 'episodes') {
+      const [plot, workspace] = await Promise.all([
+        getCurrentPlot(bridge, project.projectId),
+        bridge.narrative.getScreenplayAgentWorkspace(project.projectId, null),
+      ]);
+      return { kind: 'scriptEpisodes', plot, workspace };
+    }
+    const [collection, overview, workspace] = await Promise.all([
+      getScripts(bridge, project.projectId),
+      bridge.narrative.getOverview(project.projectId),
+      bridge.narrative.getScreenplayAgentWorkspace(project.projectId, null),
+    ]);
+    return {
+      collection,
+      kind: 'scriptScenes',
+      snapshot:
+        overview === null ? null : await getCurrentWorldState(bridge, project.projectId, overview),
+      workspace,
+    };
   }
 
   if (moduleId === 'storyboard') {
@@ -443,6 +472,24 @@ function getScripts(
     narrativeRealizationId: null,
     projectId,
     structuredScriptVersionId: null,
+  });
+}
+
+function getCurrentWorldState(
+  bridge: ProjectSpaceBridge,
+  projectId: string,
+  overview: NarrativeOverview,
+): Promise<WorldStateSnapshot> {
+  const baseline = overview.currentStoryBaseline;
+  return bridge.narrative.getWorldState({
+    branchId: baseline.mainBranchId,
+    canonScopeId: baseline.canonScopeId,
+    entityIds: [],
+    projectId,
+    realityFrameId: baseline.mainRealityFrameId,
+    reviewScope: 'accepted',
+    storyBaselineId: baseline.storyBaselineId,
+    worldOrdinal: LATEST_WORLD_ORDINAL,
   });
 }
 
