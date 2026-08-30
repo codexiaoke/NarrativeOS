@@ -7,6 +7,7 @@ import type {
   CreativeBriefAgentWorkspace,
   NarrativeOverview,
   ProjectSummary,
+  SceneDirectingAgentProjectWorkspace,
   ScreenplayAgentWorkspace,
   ShotWorkspace,
   StoryAgentWorkspace,
@@ -635,6 +636,48 @@ describe('ProjectSpacePanel', () => {
     );
   });
 
+  it('shows a scene directing candidate in Pending and lets the creator discard it', async () => {
+    const rejectSceneDirectingAgentCandidate = vi.fn(async () =>
+      sceneDirectingWorkspace.items[0] === undefined
+        ? Promise.reject(new Error('Missing scene directing fixture.'))
+        : sceneDirectingWorkspace.items[0],
+    );
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getCreativeBriefAgentWorkspace: async () => emptyCreativeBriefWorkspace,
+          getScreenplayAgentWorkspace: async () => emptyScreenplayWorkspace,
+          getStoryAgentWorkspace: async () => emptyStoryCoreWorkspace,
+          listSceneDirectingAgentWorkspaces: async () => sceneDirectingWorkspace,
+          rejectSceneDirectingAgentCandidate,
+        })}
+        focusRequest={focusRequest('production', 'pending', {
+          label: '看看第一场的拍法',
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: '内景·旧灯塔档案室·雾夜' })).toBeTruthy();
+    expect(screen.getByText('先跟着顾鸣观察，不急着切船票特写。')).toBeTruthy();
+    expect(screen.getByText('场景目标：确认档案确实被人动过。')).toBeTruthy();
+    expect(screen.getByText('人物走位 1 处 · 覆盖设计 1 组')).toBeTruthy();
+    expect(screen.getByText('要不要保留雾笛盖住最后半句对白？')).toBeTruthy();
+    expect(screen.queryByText(DIRECTING_CANDIDATE_ID)).toBeNull();
+    expect(screen.queryByText(/rationale/iu)).toBeNull();
+
+    fireEvent.click(reviewButton('内景·旧灯塔档案室·雾夜', '放弃'));
+    await waitFor(() => expect(rejectSceneDirectingAgentCandidate).toHaveBeenCalledOnce());
+    expect(rejectSceneDirectingAgentCandidate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        candidateId: DIRECTING_CANDIDATE_ID,
+        idempotencyKey: expect.any(String),
+        projectId: project.projectId,
+      }),
+    );
+  });
+
   it('keeps already adopted work out of the user pending list', async () => {
     const adoptedCandidate = storyCandidateWorkspace.latestCandidate;
     if (adoptedCandidate === null) throw new Error('Story candidate fixture is missing.');
@@ -749,6 +792,9 @@ function reviewButton(title: string, action: '放弃' | '采纳并写入'): HTML
 }
 
 function projectSpaceBridge(overrides: {
+  readonly adoptSceneDirectingAgentCandidate?: NonNullable<
+    ProjectSpaceBridge['production']['adoptSceneDirectingAgentCandidate']
+  >;
   readonly adoptStoryAgentCandidate?: NonNullable<
     ProjectSpaceBridge['narrative']['adoptStoryAgentCandidate']
   >;
@@ -773,6 +819,9 @@ function projectSpaceBridge(overrides: {
   >;
   readonly getVisualBible?: NonNullable<ProjectSpaceBridge['production']['getVisualBible']>;
   readonly getWorldState?: ProjectSpaceBridge['narrative']['getWorldState'];
+  readonly listSceneDirectingAgentWorkspaces?: NonNullable<
+    ProjectSpaceBridge['production']['listSceneDirectingAgentWorkspaces']
+  >;
   readonly rejectScreenplayAgentCandidate?: NonNullable<
     ProjectSpaceBridge['narrative']['rejectScreenplayAgentCandidate']
   >;
@@ -781,6 +830,9 @@ function projectSpaceBridge(overrides: {
   >;
   readonly rejectStoryStageAgentCandidate?: NonNullable<
     ProjectSpaceBridge['narrative']['rejectStoryStageAgentCandidate']
+  >;
+  readonly rejectSceneDirectingAgentCandidate?: NonNullable<
+    ProjectSpaceBridge['production']['rejectSceneDirectingAgentCandidate']
   >;
 }): ProjectSpaceBridge {
   const unsupported = async (): Promise<never> => {
@@ -832,12 +884,21 @@ function projectSpaceBridge(overrides: {
         : { rejectStoryStageAgentCandidate: overrides.rejectStoryStageAgentCandidate }),
     },
     production: {
+      ...(overrides.adoptSceneDirectingAgentCandidate === undefined
+        ? {}
+        : { adoptSceneDirectingAgentCandidate: overrides.adoptSceneDirectingAgentCandidate }),
       ...(overrides.getVisualBible === undefined
         ? {}
         : { getVisualBible: overrides.getVisualBible }),
       getShotWorkspace: overrides.getShotWorkspace ?? unsupported,
       getStoryboardReleaseWorkspace: overrides.getStoryboardReleaseWorkspace ?? unsupported,
       getStoryboardWorkspace: overrides.getStoryboardWorkspace ?? unsupported,
+      listSceneDirectingAgentWorkspaces:
+        overrides.listSceneDirectingAgentWorkspaces ??
+        (async (projectId) => ({ items: [], projectId, truncated: false })),
+      ...(overrides.rejectSceneDirectingAgentCandidate === undefined
+        ? {}
+        : { rejectSceneDirectingAgentCandidate: overrides.rejectSceneDirectingAgentCandidate }),
     },
   };
 }
@@ -1086,6 +1147,136 @@ const SCENE_CONTRACT_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30403';
 const EPISODE_CONTRACT_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30503';
 const SCRIPT_SCENE_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30504';
 const SCRIPT_BEAT_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30505';
+const DIRECTING_CANDIDATE_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30701';
+
+const sceneDirectingWorkspace: SceneDirectingAgentProjectWorkspace = {
+  items: [
+    {
+      activeRun: null,
+      candidateHistory: [],
+      latestCandidate: {
+        baseCoveragePlanVersionId: null,
+        baseDirectingProfileVersionId: null,
+        baseSceneDramaticAnalysisVersionId: null,
+        baseStagingPlanVersionId: null,
+        candidateId: DIRECTING_CANDIDATE_ID,
+        content: {
+          analysis: {
+            audienceInformation: [],
+            beatAnalyses: [
+              {
+                audienceIntent: 'anticipate',
+                conflict: '顾鸣逼近真相，沈叔试图维持沉默。',
+                objective: '让沈叔露出他知道档案被改过。',
+                performanceActions: ['停顿', '遮住日期'],
+                scriptBeatId: SCRIPT_BEAT_ID,
+                strategy: '先让动作露出破绽，再让对白追上。',
+                subtext: '沈叔害怕的不是档案，而是档案背后的人。',
+                turningPoint: '沈叔下意识挡住被重写的日期。',
+              },
+            ],
+            conflict: '追问真相与保护旧秘密正面冲突。',
+            exitState: '顾鸣确认沈叔在隐瞒。',
+            mustPreserve: ['被改写的日期必须先被观众看见。'],
+            objective: '确认档案确实被人动过。',
+            pointOfViewCharacterIds: [CHARACTER_ID],
+            prohibitedEarlyDisclosurePropositionIds: [],
+            requiredDialogueLineIds: [],
+            valueShift: { from: '怀疑', to: '确认有人隐瞒' },
+          },
+          approach: '先跟着顾鸣观察，不急着切船票特写。',
+          coverage: {
+            coverageUnits: [
+              {
+                alternativeStrategy: null,
+                continuityProtections: ['axis', 'eyeline'],
+                coverageType: 'master',
+                coverageUnitId: 'f07c3c61-169d-4e6d-80db-55a7bff30702',
+                coveredActionBlockIds: [],
+                coveredDialogueLineIds: [],
+                coveredScriptBeatIds: [SCRIPT_BEAT_ID],
+                performanceActions: ['保留遮挡日期前的半拍迟疑。'],
+                purpose: '在连续空间里保护追问和遮挡。',
+                required: true,
+              },
+            ],
+            editorialRiskNotes: ['不要过早用特写解释船票来源。'],
+          },
+          openQuestions: ['要不要保留雾笛盖住最后半句对白？'],
+          profile: null,
+          staging: {
+            movements: [
+              {
+                description: '沈叔从桌边挪到档案柜前，挡住被改写的日期。',
+                fromAnchorId: 'f07c3c61-169d-4e6d-80db-55a7bff30703',
+                interactionEntityId: null,
+                movementId: 'f07c3c61-169d-4e6d-80db-55a7bff30705',
+                order: 1,
+                scriptActionBlockId: null,
+                scriptBeatId: SCRIPT_BEAT_ID,
+                storyEntityId: CHARACTER_ID,
+                toAnchorId: 'f07c3c61-169d-4e6d-80db-55a7bff30704',
+              },
+            ],
+            participants: [
+              {
+                entryAnchorId: 'f07c3c61-169d-4e6d-80db-55a7bff30703',
+                exitAnchorId: 'f07c3c61-169d-4e6d-80db-55a7bff30704',
+                finalFacing: 'camera_left',
+                initialEyelineTargetEntityId: null,
+                initialFacing: 'scene_front',
+                storyEntityId: CHARACTER_ID,
+              },
+            ],
+            spatialAnchors: [
+              {
+                anchorKind: 'entry',
+                label: '档案桌边',
+                spatialAnchorId: 'f07c3c61-169d-4e6d-80db-55a7bff30703',
+                storyEntityId: null,
+              },
+              {
+                anchorKind: 'zone',
+                label: '档案柜前',
+                spatialAnchorId: 'f07c3c61-169d-4e6d-80db-55a7bff30704',
+                storyEntityId: null,
+              },
+            ],
+            spatialAxis: '以档案桌和档案柜连线为主轴。',
+          },
+          summary: '用遮挡、停顿和雾笛把秘密压在动作下面。',
+        },
+        createdAt: NOW,
+        runId: 'f07c3c61-169d-4e6d-80db-55a7bff30706',
+        sceneRef: { scriptSceneId: SCRIPT_SCENE_ID, version: 1 },
+        status: 'pending',
+        upstream: {
+          cinematicVocabularyReleaseId: 'nos.cinematic.core:v1',
+          deliveryBriefReleaseId: 'f07c3c61-169d-4e6d-80db-55a7bff30707',
+          directingKnowledgeBindingVersionId: 'f07c3c61-169d-4e6d-80db-55a7bff30708',
+          directingRulePackReleaseId: 'nos.directing.foundation:v1',
+          scriptReleaseId: 'f07c3c61-169d-4e6d-80db-55a7bff30709',
+          visualBibleReleaseId: 'f07c3c61-169d-4e6d-80db-55a7bff30710',
+        },
+      },
+      projectId: project.projectId,
+      reviewReadiness: { state: 'actionable' },
+      scene: {
+        actionBlockIds: [],
+        dialogueLineIds: [],
+        heading: '内景·旧灯塔档案室·雾夜',
+        order: 1,
+        propositionIds: [],
+        scriptBeatIds: [SCRIPT_BEAT_ID],
+        scriptSceneId: SCRIPT_SCENE_ID,
+        storyEntityIds: [CHARACTER_ID],
+        version: 1,
+      },
+    },
+  ],
+  projectId: project.projectId,
+  truncated: false,
+};
 
 const sceneCandidateWorkspace: StoryPlotStageAgentWorkspace = {
   ...emptyScenePlanningWorkspace,

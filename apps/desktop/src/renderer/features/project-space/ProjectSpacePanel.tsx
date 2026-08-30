@@ -5,6 +5,8 @@ import type {
   CreativeBriefAgentWorkspace,
   PlotPlanSnapshot,
   ProjectSummary,
+  SceneDirectingAgentProjectWorkspace,
+  SceneDirectingAgentWorkspace,
   ScreenplayAgentWorkspace,
   ShotWorkspace,
   StoryAgentWorkspace,
@@ -46,6 +48,7 @@ type CandidateKind =
   | 'creative-brief'
   | 'plot-structure'
   | 'scene-planning'
+  | 'scene-directing'
   | 'screenplay'
   | 'story-core'
   | 'storyline'
@@ -301,6 +304,16 @@ export function ProjectSpacePanel({
           const reject = bridge.narrative.rejectStoryPlotStageAgentCandidate;
           if (reject === undefined) throw new Error('当前桌面版本不支持放弃剧情规划。');
           await reject({ ...input, stageId });
+        }
+      } else if (kind === 'scene-directing') {
+        if (action === 'adopt') {
+          const adopt = bridge.production.adoptSceneDirectingAgentCandidate;
+          if (adopt === undefined) throw new Error('当前桌面版本不支持采纳场面导演方案。');
+          await adopt(input);
+        } else {
+          const reject = bridge.production.rejectSceneDirectingAgentCandidate;
+          if (reject === undefined) throw new Error('当前桌面版本不支持放弃场面导演方案。');
+          await reject(input);
         }
       } else if (action === 'adopt') {
         const adopt = bridge.narrative.adoptScreenplayAgentCandidate;
@@ -660,6 +673,7 @@ function ProjectSpaceContent({
     return (
       <PendingCandidatesContent
         creativeBrief={data.creativeBrief}
+        directing={data.directing}
         onReviewCandidate={onReviewCandidate}
         plotStructure={data.plotStructure}
         reviewInProgress={reviewInProgress}
@@ -1614,6 +1628,7 @@ function TruncationNotice({ shown, total }: { readonly shown: number; readonly t
 
 function PendingCandidatesContent({
   creativeBrief,
+  directing,
   onReviewCandidate,
   plotStructure,
   reviewInProgress,
@@ -1625,6 +1640,7 @@ function PendingCandidatesContent({
   worldBuilding,
 }: {
   readonly creativeBrief: CreativeBriefAgentWorkspace;
+  readonly directing: SceneDirectingAgentProjectWorkspace;
   readonly onReviewCandidate: (
     kind: CandidateKind,
     action: CandidateAction,
@@ -1662,7 +1678,8 @@ function PendingCandidatesContent({
     plotStructure.activeRun === null &&
     scenePlanning.activeRun === null &&
     screenplay.activeRun === null &&
-    !hasScreenplayWork
+    !hasScreenplayWork &&
+    directing.items.length === 0
   ) {
     return <EmptyState description="在中间对话中让 AI 开始创作，生成的候选会集中出现在这里。" />;
   }
@@ -1670,7 +1687,7 @@ function PendingCandidatesContent({
   return (
     <div className={css.stack}>
       <div className={css.reviewNotice}>
-        <strong>AI 候选不会自动覆盖正式故事</strong>
+        <strong>AI 候选不会自动覆盖项目正式内容</strong>
         <span>先查看内容，再明确采纳或放弃。采纳后才会写入项目事实。</span>
       </div>
       <CandidateRunState label="创作设定" workspace={creativeBrief} />
@@ -1790,6 +1807,46 @@ function PendingCandidatesContent({
           <GenerationContent tabId="pending" workspace={screenplay} />
         </div>
       )}
+      {directing.items.map((workspace) => {
+        const candidate = workspace.latestCandidate;
+        return (
+          <div
+            className={css.stack}
+            key={
+              workspace.scene?.scriptSceneId ??
+              candidate?.candidateId ??
+              workspace.activeRun?.runId ??
+              workspace.projectId
+            }
+          >
+            <CandidateRunState
+              label={workspace.scene?.heading ?? '场面导演'}
+              workspace={workspace}
+            />
+            {candidate?.status === 'pending' && (
+              <CandidateReviewCard
+                candidateId={candidate.candidateId}
+                details={[
+                  candidate.content.approach,
+                  `场景目标：${candidate.content.analysis.objective}`,
+                  `人物走位 ${candidate.content.staging.movements.length} 处 · 覆盖设计 ${candidate.content.coverage.coverageUnits.length} 组`,
+                  ...candidate.content.coverage.editorialRiskNotes.slice(0, 2),
+                ]}
+                eyebrow="场面导演候选"
+                kind="scene-directing"
+                onReviewCandidate={onReviewCandidate}
+                openQuestions={candidate.content.openQuestions}
+                readiness={workspace.reviewReadiness.state}
+                reviewDisabled={reviewInProgress}
+                reviewing={reviewingCandidateId === candidate.candidateId}
+                status={candidate.status}
+                summary={candidate.content.summary}
+                title={workspace.scene?.heading ?? '待确认的场面导演方案'}
+              />
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -1935,6 +1992,7 @@ function CandidateRunState({
   readonly workspace:
     | CreativeBriefAgentWorkspace
     | ScreenplayAgentWorkspace
+    | SceneDirectingAgentWorkspace
     | StoryAgentWorkspace
     | StoryPlotStageAgentWorkspace
     | StoryStageAgentWorkspace;
@@ -2052,6 +2110,7 @@ function hasActiveCandidateRun(data: Extract<ProjectSpaceViewData, { readonly ki
     data.plotStructure.activeRun,
     data.scenePlanning.activeRun,
     data.screenplay.activeRun,
+    ...data.directing.items.map((workspace) => workspace.activeRun),
   ].some((run) => run?.status === 'prepared' || run?.status === 'running');
   return (
     hasActiveRun ||

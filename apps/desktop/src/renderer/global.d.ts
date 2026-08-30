@@ -122,6 +122,13 @@ import type {
   ProductionCreateSceneDramaticAnalysisRequest,
   ProductionCreateStagingPlanRequest,
   ProductionGetDirectingWorkspaceRequest,
+  ProductionStartSceneDirectingAgentRunRequest,
+  ProductionCancelSceneDirectingAgentRunRequest,
+  ProductionAdoptSceneDirectingAgentCandidateRequest,
+  ProductionRejectSceneDirectingAgentCandidateRequest,
+  SceneDirectingAgentAdoptionResult,
+  SceneDirectingAgentProjectWorkspace,
+  SceneDirectingAgentWorkspace,
   SceneDramaticAnalysisVersion,
   StagingPlanVersion,
   ProductionCreateShotPlanRequest,
@@ -407,6 +414,12 @@ declare global {
         ): Promise<DeliveryBriefRelease>;
       };
       readonly production: {
+        adoptSceneDirectingAgentCandidate(
+          input: ProductionAdoptSceneDirectingAgentCandidateRequest['payload'],
+        ): Promise<SceneDirectingAgentAdoptionResult>;
+        cancelSceneDirectingAgentRun(
+          input: ProductionCancelSceneDirectingAgentRunRequest['payload'],
+        ): Promise<SceneDirectingAgentWorkspace>;
         createCoveragePlan(
           input: ProductionCreateCoveragePlanRequest['payload'],
         ): Promise<CoveragePlanVersion>;
@@ -468,6 +481,14 @@ declare global {
         getDirectingWorkspace(
           input: ProductionGetDirectingWorkspaceRequest['payload'],
         ): Promise<DirectingWorkspace>;
+        getSceneDirectingAgentWorkspace(
+          projectId: string,
+          scriptSceneId: string,
+        ): Promise<SceneDirectingAgentWorkspace>;
+        listSceneDirectingAgentWorkspaces(
+          projectId: string,
+          limit?: number,
+        ): Promise<SceneDirectingAgentProjectWorkspace>;
         getVisualBible(
           input: ProductionGetVisualBibleRequest['payload'],
         ): Promise<VisualBibleWorkspace>;
@@ -486,6 +507,12 @@ declare global {
         saveVisualBible(
           input: ProductionSaveVisualBibleRequest['payload'],
         ): Promise<VisualBibleVersion>;
+        startSceneDirectingAgentRun(
+          input: ProductionStartSceneDirectingAgentRunRequest['payload'],
+        ): Promise<SceneDirectingAgentWorkspace>;
+        rejectSceneDirectingAgentCandidate(
+          input: ProductionRejectSceneDirectingAgentCandidateRequest['payload'],
+        ): Promise<SceneDirectingAgentWorkspace>;
       };
       readonly system: {
         getHealth(): Promise<SystemHealthResult>;

@@ -244,6 +244,11 @@ describe('project-space-model', () => {
         stageId === 'plot_structure' ? emptyPlotStructureWorkspace : emptyScenePlanningWorkspace,
     );
     const getScreenplayAgentWorkspace = vi.fn(async () => emptyScreenplayWorkspace);
+    const listSceneDirectingAgentWorkspaces = vi.fn(async () => ({
+      items: [],
+      projectId: project.projectId,
+      truncated: false,
+    }));
     const bridge: ProjectSpaceBridge = {
       ...base,
       narrative: {
@@ -253,6 +258,10 @@ describe('project-space-model', () => {
         getStoryAgentWorkspace,
         getStoryPlotStageAgentWorkspace,
         getStoryStageAgentWorkspace,
+      },
+      production: {
+        ...base.production,
+        listSceneDirectingAgentWorkspaces,
       },
     };
 
@@ -275,6 +284,7 @@ describe('project-space-model', () => {
       'scene_planning',
     ]);
     expect(getScreenplayAgentWorkspace).toHaveBeenCalledWith(project.projectId, null);
+    expect(listSceneDirectingAgentWorkspaces).toHaveBeenCalledWith(project.projectId);
   });
 });
 

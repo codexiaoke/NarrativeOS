@@ -21,7 +21,11 @@ import type {
   ProductionGetShotWorkspaceRequest,
   ProductionGetStoryboardReleaseWorkspaceRequest,
   ProductionGetStoryboardWorkspaceRequest,
+  ProductionAdoptSceneDirectingAgentCandidateRequest,
+  ProductionRejectSceneDirectingAgentCandidateRequest,
   ProjectSummary,
+  SceneDirectingAgentAdoptionResult,
+  SceneDirectingAgentProjectWorkspace,
   ScreenplayAgentAdoptionResult,
   ScreenplayAgentWorkspace,
   ShotWorkspace,
@@ -213,6 +217,9 @@ export interface ProjectSpaceBridge {
     ): Promise<StoryStageAgentWorkspace>;
   };
   readonly production: {
+    adoptSceneDirectingAgentCandidate?(
+      input: ProductionAdoptSceneDirectingAgentCandidateRequest['payload'],
+    ): Promise<SceneDirectingAgentAdoptionResult>;
     getVisualBible?(
       input: ProductionGetVisualBibleRequest['payload'],
     ): Promise<VisualBibleWorkspace>;
@@ -223,6 +230,13 @@ export interface ProjectSpaceBridge {
     getStoryboardWorkspace(
       input: ProductionGetStoryboardWorkspaceRequest['payload'],
     ): Promise<StoryboardWorkspace>;
+    listSceneDirectingAgentWorkspaces?(
+      projectId: string,
+      limit?: number,
+    ): Promise<SceneDirectingAgentProjectWorkspace>;
+    rejectSceneDirectingAgentCandidate?(
+      input: ProductionRejectSceneDirectingAgentCandidateRequest['payload'],
+    ): Promise<SceneDirectingAgentProjectWorkspace['items'][number]>;
   };
 }
 
@@ -249,6 +263,7 @@ export type ProjectSpaceViewData =
     }
   | {
       readonly creativeBrief: CreativeBriefAgentWorkspace;
+      readonly directing: SceneDirectingAgentProjectWorkspace;
       readonly kind: 'pending';
       readonly plotStructure: StoryPlotStageAgentWorkspace;
       readonly scenePlanning: StoryPlotStageAgentWorkspace;
@@ -443,11 +458,13 @@ export async function loadProjectSpaceView(input: {
     const getStoryCore = bridge.narrative.getStoryAgentWorkspace;
     const getStoryStage = bridge.narrative.getStoryStageAgentWorkspace;
     const getStoryPlotStage = bridge.narrative.getStoryPlotStageAgentWorkspace;
+    const listDirecting = bridge.production.listSceneDirectingAgentWorkspaces;
     if (
       getCreativeBrief === undefined ||
       getStoryCore === undefined ||
       getStoryStage === undefined ||
-      getStoryPlotStage === undefined
+      getStoryPlotStage === undefined ||
+      listDirecting === undefined
     ) {
       throw new Error('当前桌面版本不支持 AI 候选审阅。');
     }
@@ -459,6 +476,7 @@ export async function loadProjectSpaceView(input: {
       plotStructure,
       scenePlanning,
       screenplay,
+      directing,
     ] = await Promise.all([
       getCreativeBrief(project.projectId),
       getStoryCore(project.projectId),
@@ -467,9 +485,11 @@ export async function loadProjectSpaceView(input: {
       getStoryPlotStage(project.projectId, 'plot_structure'),
       getStoryPlotStage(project.projectId, 'scene_planning'),
       bridge.narrative.getScreenplayAgentWorkspace(project.projectId, null),
+      listDirecting(project.projectId),
     ]);
     return {
       creativeBrief,
+      directing,
       kind: 'pending',
       plotStructure,
       scenePlanning,
