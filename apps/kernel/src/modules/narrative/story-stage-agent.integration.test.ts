@@ -432,6 +432,22 @@ describe('World and storyline stage agents', () => {
       }),
     );
 
+    const afterStoryline = await service.handle(
+      createNarrativeGetStoryWorkflowRequest(randomUUID(), projectId),
+    );
+    if (
+      afterStoryline?.ok !== true ||
+      afterStoryline.operation !== 'narrative.getStoryDevelopmentWorkflow'
+    ) {
+      throw new Error('Workflow query after Storyline adoption failed.');
+    }
+    expect(
+      afterStoryline.result.stages.find(({ stageId }) => stageId === 'world_building'),
+    ).toMatchObject({ readiness: 'complete' });
+    expect(
+      afterStoryline.result.stages.find(({ stageId }) => stageId === 'storyline'),
+    ).toMatchObject({ isActive: true, readiness: 'ready' });
+
     const database = new Database(
       path.join(workspaceRoot, 'projects', `${projectId}.nosproj`, 'project.sqlite'),
       { readonly: true },

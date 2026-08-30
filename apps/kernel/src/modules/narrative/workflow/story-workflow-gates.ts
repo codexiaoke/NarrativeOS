@@ -89,7 +89,7 @@ export function outputFor(
       : stageId === 'story_core'
         ? [facts.storyDesignVersionId, facts.storyCoreContentHash]
         : stageId === 'world_building'
-          ? [...facts.entityVersionIds, ...facts.assertionIds]
+          ? [...facts.entityVersionIds, ...facts.worldBuildingAssertionIds]
           : stageId === 'storyline'
             ? [...facts.eventVersionIds]
             : stageId === 'plot_structure' || stageId === 'scene_planning'

@@ -41,6 +41,7 @@ function facts() {
     validationReportVersionId: 'validation-v1',
     validationReportContentHash: 'validation-hash-v1',
     validationReportPassingAndCurrent: true,
+    worldBuildingAssertionIds: ['assertion-1'],
     scriptHandoffVersionId: 'handoff-v1',
     scriptHandoffContentHash: 'handoff-hash-v1',
     scriptHandoffIsCurrent: true,
@@ -103,6 +104,39 @@ describe('story workflow gates', () => {
     expect(workflow.stages[1]?.readiness).toBe('stale');
     expect(workflow.stages.slice(2).every(({ readiness }) => readiness === 'stale')).toBe(true);
     expect(workflow.progress).toEqual({ completed: 1, stale: 7, total: 8 });
+  });
+
+  it('does not invalidate World Building when Storyline adds its own assertions', () => {
+    const state = completeState();
+    const workflow = composeStoryWorkflow(projectId, {
+      ...state,
+      facts: {
+        ...state.facts,
+        assertionIds: [...state.facts.assertionIds, 'event-effect', 'event-cause'],
+        eventVersionIds: [...state.facts.eventVersionIds, 'event-v2'],
+      },
+      completions: new Map([...state.completions].filter(([stageId]) => stageId !== 'storyline')),
+      run: state.run === null ? null : { ...state.run, activeStageId: 'storyline' },
+    });
+
+    expect(workflow.stages[2]?.readiness).toBe('complete');
+    expect(workflow.stages[3]?.readiness).toBe('ready');
+    expect(() => assertStageCanComplete(workflow, 'storyline')).not.toThrow();
+  });
+
+  it('still invalidates World Building when a world-owned assertion changes', () => {
+    const state = completeState();
+    const workflow = composeStoryWorkflow(projectId, {
+      ...state,
+      facts: {
+        ...state.facts,
+        assertionIds: [...state.facts.assertionIds, 'world-relation-2'],
+        worldBuildingAssertionIds: [...state.facts.worldBuildingAssertionIds, 'world-relation-2'],
+      },
+    });
+
+    expect(workflow.stages[2]?.readiness).toBe('stale');
+    expect(workflow.stages.slice(3).every(({ readiness }) => readiness === 'stale')).toBe(true);
   });
 
   it('requires a target classification and makes the workflow stale when it changes', () => {

@@ -60,6 +60,7 @@ export interface StoryWorkflowFacts {
   readonly validationReportVersionId: string | null;
   readonly validationReportContentHash: string | null;
   readonly validationReportPassingAndCurrent: boolean;
+  readonly worldBuildingAssertionIds: readonly string[];
   readonly scriptHandoffVersionId: string | null;
   readonly scriptHandoffContentHash: string | null;
   readonly scriptHandoffIsCurrent: boolean;
@@ -297,6 +298,7 @@ export class SqliteStoryWorkflowRepository {
         validationReportVersionId: null,
         validationReportContentHash: null,
         validationReportPassingAndCurrent: false,
+        worldBuildingAssertionIds: [],
         scriptHandoffVersionId: null,
         scriptHandoffContentHash: null,
         scriptHandoffIsCurrent: false,
@@ -327,15 +329,34 @@ export class SqliteStoryWorkflowRepository {
       .all(narrative.storyBaselineId) as readonly { readonly id: string }[];
     const assertionIds = this.database
       .prepare(
-        `SELECT baseline.assertion_id AS id, assertion.predicate_kind AS predicateKind
+        `SELECT baseline.assertion_id AS id,
+          assertion.assertion_kind AS assertionKind,
+          assertion.object_kind AS objectKind,
+          assertion.predicate_definition_id AS predicateDefinitionId,
+          assertion.predicate_kind AS predicateKind,
+          assertion.subject_kind AS subjectKind
         FROM story_baseline_assertions baseline
         JOIN story_assertions assertion ON assertion.assertion_id = baseline.assertion_id
         WHERE baseline.story_baseline_id = ? ORDER BY baseline.assertion_id`,
       )
       .all(narrative.storyBaselineId) as readonly {
+      readonly assertionKind: string;
       readonly id: string;
+      readonly objectKind: string | null;
+      readonly predicateDefinitionId: string;
       readonly predicateKind: 'field' | 'relation';
+      readonly subjectKind: string;
     }[];
+    const worldBuildingAssertions = assertionIds.filter(
+      ({ assertionKind, objectKind, predicateDefinitionId, predicateKind, subjectKind }) =>
+        assertionKind !== 'event_effect' &&
+        !(
+          predicateKind === 'relation' &&
+          predicateDefinitionId === 'nos.rel.causes' &&
+          subjectKind === 'event' &&
+          objectKind === 'event'
+        ),
+    );
     const plot = this.database
       .prepare(
         `SELECT plan.current_plot_plan_version_id AS plotPlanVersionId,
@@ -433,7 +454,7 @@ export class SqliteStoryWorkflowRepository {
             entityTypeId === 'nos.core.character' && hasNarrativeProfile === 1,
         )
         .map(({ storyEntityVersionId }) => storyEntityVersionId),
-      relationAssertionIds: assertionIds
+      relationAssertionIds: worldBuildingAssertions
         .filter(({ predicateKind }) => predicateKind === 'relation')
         .map(({ id }) => id),
       logline: narrative.logline,
@@ -456,6 +477,7 @@ export class SqliteStoryWorkflowRepository {
       validationReportVersionId: finalization?.validationReportVersionId ?? null,
       validationReportContentHash: finalization?.validationReportContentHash ?? null,
       validationReportPassingAndCurrent: finalization?.validationReportPassingAndCurrent === 1,
+      worldBuildingAssertionIds: worldBuildingAssertions.map(({ id }) => id),
       scriptHandoffVersionId: finalization?.scriptHandoffVersionId ?? null,
       scriptHandoffContentHash: finalization?.scriptHandoffContentHash ?? null,
       scriptHandoffIsCurrent: finalization?.scriptHandoffIsCurrent === 1,
