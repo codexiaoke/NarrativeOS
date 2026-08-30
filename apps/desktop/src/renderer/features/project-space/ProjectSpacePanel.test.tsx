@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   CreativeBriefAgentWorkspace,
   NarrativeOverview,
+  PlotPlanSnapshot,
   ProjectSummary,
   SceneDirectingAgentProjectWorkspace,
   SceneShotAgentProjectWorkspace,
@@ -820,6 +821,55 @@ describe('ProjectSpacePanel', () => {
     expect(screen.queryByText(COMPLETE_PLOT_SCENE_ID)).toBeNull();
     expect(screen.queryByText(COMPLETE_PLOT_BEAT_ID)).toBeNull();
     expect(screen.queryByText(COMPLETE_PLOT_PROPOSITION_ID)).toBeNull();
+    expect(screen.queryByText(EXISTING_EVENT_ID)).toBeNull();
+  });
+
+  it('shows complete scene planning in readable names before adoption', async () => {
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getCreativeBriefAgentWorkspace: async () => emptyCreativeBriefWorkspace,
+          getOverview: async () => narrativeOverview,
+          getPlotPlan: async () => acceptedCompletePlotSnapshot,
+          getScreenplayAgentWorkspace: async () => emptyScreenplayWorkspace,
+          getStoryAgentWorkspace: async () => emptyStoryCoreWorkspace,
+          getStoryPlotStageAgentWorkspace: async (_projectId, stageId) =>
+            stageId === 'plot_structure' ? emptyPlotStructureWorkspace : sceneCandidateWorkspace,
+          getWorldState: async () => storylineWorldState,
+        })}
+        focusRequest={focusRequest('production', 'pending', {
+          label: '审阅完整场景规划',
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: '场景、节拍与对白意图' })).toBeTruthy();
+    expect(screen.getByText('完整场景规划')).toBeTruthy();
+    expect(screen.getByText('第一集雨夜车站重逢段落')).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { name: '第 1 集 · 雨夜错身 · 末班车到站（修改）' }),
+    ).toBeTruthy();
+    expect(screen.getByText('修改现有场景')).toBeTruthy();
+    expect(screen.getByText('雨夜车站 · 视角：林舟')).toBeTruthy();
+    expect(screen.getByText('雨夜追认')).toBeTruthy();
+    expect(screen.getByText('湿透的旧照片')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '末班车到站 · 节拍 2（新增）' })).toBeTruthy();
+    expect(screen.getByText('背影的停顿证明昵称命中了共同记忆。')).toBeTruthy();
+    expect(screen.getByText('场景细化：外景·雨夜车站站台·夜')).toBeTruthy();
+    expect(screen.getByText(/采纳后将替换该场景现有细化.*不会并存两份/u)).toBeTruthy();
+    expect(screen.getByText('林舟护住旧照片，逆着下车人流冲向出口。')).toBeTruthy();
+    expect(screen.getByText('小雨！是你吗？')).toBeTruthy();
+    expect(screen.getByText('潜台词：她害怕认错，也更怕再次错过。')).toBeTruthy();
+    expect(screen.getByText('站台错身 · 节拍 1')).toBeTruthy();
+    expect(screen.getByText('无，当前范围已经完成')).toBeTruthy();
+    expect(screen.queryByText('不应向普通用户展示的推理过程')).toBeNull();
+    expect(screen.queryByText(SCENE_CONTRACT_ID)).toBeNull();
+    expect(screen.queryByText(SCENE_PLAN_BEAT_ID)).toBeNull();
+    expect(screen.queryByText(SCENE_PLAN_TREATMENT_ID)).toBeNull();
+    expect(screen.queryByText(COMPLETE_PLOT_THREAD_ID)).toBeNull();
+    expect(screen.queryByText(COMPLETE_PLOT_OBLIGATION_ID)).toBeNull();
     expect(screen.queryByText(EXISTING_EVENT_ID)).toBeNull();
   });
 
@@ -1720,6 +1770,8 @@ const COMPLETE_PLOT_OBLIGATION_ID = 'f07c3c61-169d-4e6d-80db-55a7bff31003';
 const COMPLETE_PLOT_ARC_ID = 'f07c3c61-169d-4e6d-80db-55a7bff31004';
 const COMPLETE_PLOT_SCENE_ID = 'f07c3c61-169d-4e6d-80db-55a7bff31005';
 const COMPLETE_PLOT_BEAT_ID = 'f07c3c61-169d-4e6d-80db-55a7bff31006';
+const COMPLETE_PLOT_TREATMENT_ID = 'f07c3c61-169d-4e6d-80db-55a7bff31008';
+const COMPLETE_PLOT_TREATMENT_ELEMENT_ID = 'f07c3c61-169d-4e6d-80db-55a7bff31009';
 const COMPLETE_PLOT_PROPOSITION_ID = 'f07c3c61-169d-4e6d-80db-55a7bff31012';
 
 const completePlotCandidateWorkspace: StoryPlotStageAgentWorkspace = {
@@ -1903,7 +1955,7 @@ const completePlotCandidateWorkspace: StoryPlotStageAgentWorkspace = {
                 preservation: 'preserve_exact',
                 purpose: 'probe',
                 referencedStoryEventIds: [EXISTING_EVENT_ID],
-                sceneTreatmentElementId: 'f07c3c61-169d-4e6d-80db-55a7bff31009',
+                sceneTreatmentElementId: COMPLETE_PLOT_TREATMENT_ELEMENT_ID,
                 speakerCharacterId: CHARACTER_ID,
                 subtext: '她害怕认错，也更怕再次错过。',
                 text: '小雨！是你吗？',
@@ -1921,7 +1973,7 @@ const completePlotCandidateWorkspace: StoryPlotStageAgentWorkspace = {
               },
             ],
             sceneContractId: COMPLETE_PLOT_SCENE_ID,
-            sceneTreatmentId: 'f07c3c61-169d-4e6d-80db-55a7bff31008',
+            sceneTreatmentId: COMPLETE_PLOT_TREATMENT_ID,
             turn: '背影停顿证明她听懂了昵称。',
           },
         ],
@@ -1938,6 +1990,18 @@ const completePlotCandidateWorkspace: StoryPlotStageAgentWorkspace = {
   },
   reviewReadiness: { state: 'actionable' },
 };
+
+const acceptedCompletePlotSnapshot = (() => {
+  const content = completePlotCandidateWorkspace.latestCandidate?.content;
+  if (content === undefined || content.stageId !== 'plot_structure' || !('plan' in content)) {
+    throw new Error('Complete plot fixture is missing.');
+  }
+  return {
+    currentVersion: content.plan,
+    projectId: project.projectId,
+    state: 'ready',
+  } as unknown as PlotPlanSnapshot;
+})();
 
 const plotCandidateWorkspace: StoryPlotStageAgentWorkspace = {
   ...emptyPlotStructureWorkspace,
@@ -1981,6 +2045,10 @@ const plotCandidateWorkspace: StoryPlotStageAgentWorkspace = {
 };
 
 const SCENE_CONTRACT_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30403';
+const SCENE_PLAN_BEAT_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30404';
+const SCENE_PLAN_TREATMENT_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30405';
+const SCENE_PLAN_ACTION_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30406';
+const SCENE_PLAN_DIALOGUE_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30407';
 const EPISODE_CONTRACT_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30503';
 const SCRIPT_SCENE_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30504';
 const SCRIPT_BEAT_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30505';
@@ -2189,32 +2257,80 @@ const sceneCandidateWorkspace: StoryPlotStageAgentWorkspace = {
     candidateId: 'f07c3c61-169d-4e6d-80db-55a7bff30401',
     content: {
       changeSet: {
-        beatContractUpserts: [],
-        removedBeatContractIds: [],
+        beatContractUpserts: [
+          {
+            action: '林舟逆着关门人流追向站台出口。',
+            beatContractId: SCENE_PLAN_BEAT_ID,
+            goal: '确认熟悉背影是否听懂童年昵称。',
+            informationChange: '背影的停顿证明昵称命中了共同记忆。',
+            order: 1,
+            reaction: '背影停顿半拍，却被人流重新隔开。',
+            sceneContractId: COMPLETE_PLOT_SCENE_ID,
+          },
+        ],
+        removedBeatContractIds: [COMPLETE_PLOT_BEAT_ID],
         removedSceneContractIds: [],
         removedSceneTreatmentIds: [],
         sceneContractUpserts: [
           {
-            advancesObligationIds: [],
+            advancesObligationIds: [COMPLETE_PLOT_OBLIGATION_ID],
             closesObligationIds: [],
             discourseStartOrdinal: 1,
-            episodeContractId: EPISODE_CONTRACT_ID,
+            episodeContractId: COMPLETE_PLOT_EPISODE_ID,
             exitState: '妹妹确信刚才的人就是姐姐。',
             goal: '让姐妹第一次看见对方。',
             hook: '广播里突然响起她们童年的昵称。',
-            locationStoryEntityId: null,
+            locationStoryEntityId: LOCATION_ID,
             obstacle: '拥挤人潮遮挡视线。',
-            plotThreadIds: ['f07c3c61-169d-4e6d-80db-55a7bff30404'],
+            plotThreadIds: [COMPLETE_PLOT_THREAD_ID],
             povCharacterId: CHARACTER_ID,
             presentCharacterIds: [CHARACTER_ID],
             requiredActions: ['姐姐下车', '妹妹追上去'],
-            sceneContractId: SCENE_CONTRACT_ID,
+            sceneContractId: COMPLETE_PLOT_SCENE_ID,
             title: '末班车到站',
             turn: '姐姐听见昵称却选择继续离开。',
             worldStartOrdinal: 1,
           },
         ],
-        sceneTreatmentUpserts: [],
+        sceneTreatmentUpserts: [
+          {
+            atmosphere: '雨声、刹车声与关门提示音不断叠高。',
+            dramaticAction: '林舟逆行追赶，背影在出口前停顿又离开。',
+            elements: [
+              {
+                kind: 'action',
+                referencedStoryEventIds: [EXISTING_EVENT_ID],
+                sceneTreatmentElementId: SCENE_PLAN_ACTION_ID,
+                text: '林舟护住旧照片，逆着下车人流冲向出口。',
+              },
+              {
+                addresseeCharacterIds: [],
+                kind: 'dialogue',
+                preservation: 'preserve_exact',
+                purpose: 'probe',
+                referencedStoryEventIds: [EXISTING_EVENT_ID],
+                sceneTreatmentElementId: SCENE_PLAN_DIALOGUE_ID,
+                speakerCharacterId: CHARACTER_ID,
+                subtext: '她害怕认错，也更怕再次错过。',
+                text: '小雨！是你吗？',
+              },
+            ],
+            exitHook: '背影消失，只留下被雨打湿的旧照片。',
+            heading: '外景·雨夜车站站台·夜',
+            participants: [
+              {
+                characterId: CHARACTER_ID,
+                exitChange: '从犹豫转为继续追查。',
+                hiddenGoal: '确认自己没有被妹妹彻底遗忘。',
+                tactic: '用童年昵称逼背影回头。',
+                visibleGoal: '确认背影身份。',
+              },
+            ],
+            sceneContractId: COMPLETE_PLOT_SCENE_ID,
+            sceneTreatmentId: SCENE_PLAN_TREATMENT_ID,
+            turn: '背影停顿证明她听懂了昵称。',
+          },
+        ],
       },
       coverage: {
         nextScope: null,
@@ -2296,7 +2412,7 @@ const screenplayCandidateWorkspace: ScreenplayAgentWorkspace = {
             heading: '外景·旧车站站台·夜',
             order: 1,
             productionNotes: '',
-            sceneContractId: SCENE_CONTRACT_ID,
+            sceneContractId: COMPLETE_PLOT_SCENE_ID,
             scriptSceneId: SCRIPT_SCENE_ID,
             summary: '姐妹在人潮中短暂看见对方。',
           },

@@ -305,6 +305,7 @@ export type ProjectSpaceViewData =
       readonly creativeBrief: CreativeBriefAgentWorkspace;
       readonly directing: SceneDirectingAgentProjectWorkspace;
       readonly kind: 'pending';
+      readonly plot: PlotPlanSnapshot;
       readonly plotStructure: StoryPlotStageAgentWorkspace;
       readonly scenePlanning: StoryPlotStageAgentWorkspace;
       readonly screenplay: ScreenplayAgentWorkspace;
@@ -540,6 +541,7 @@ export async function loadProjectSpaceView(input: {
       shotDesign,
       storyboardPanels,
       worldSnapshot,
+      plot,
     ] = await Promise.all([
       getCreativeBrief(project.projectId),
       getStoryCore(project.projectId),
@@ -554,11 +556,13 @@ export async function loadProjectSpaceView(input: {
       listStoryboardPanels?.(project.projectId) ??
         Promise.resolve({ items: [], projectId: project.projectId, truncated: false }),
       getPendingWorldState(bridge, project.projectId),
+      getCurrentPlot(bridge, project.projectId),
     ]);
     return {
       creativeBrief,
       directing,
       kind: 'pending',
+      plot,
       plotStructure,
       scenePlanning,
       screenplay,

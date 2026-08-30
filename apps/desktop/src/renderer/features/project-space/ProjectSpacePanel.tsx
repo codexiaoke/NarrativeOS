@@ -728,6 +728,7 @@ function ProjectSpaceContent({
         creativeBrief={data.creativeBrief}
         directing={data.directing}
         onReviewCandidate={onReviewCandidate}
+        plot={data.plot}
         plotStructure={data.plotStructure}
         reviewInProgress={reviewInProgress}
         reviewingCandidateId={reviewingCandidateId}
@@ -1792,6 +1793,7 @@ function PendingCandidatesContent({
   creativeBrief,
   directing,
   onReviewCandidate,
+  plot,
   plotStructure,
   reviewInProgress,
   reviewingCandidateId,
@@ -1811,6 +1813,7 @@ function PendingCandidatesContent({
     action: CandidateAction,
     candidateId: string,
   ) => Promise<void>;
+  readonly plot: PlotPlanSnapshot;
   readonly plotStructure: StoryPlotStageAgentWorkspace;
   readonly reviewInProgress: boolean;
   readonly reviewingCandidateId: string | null;
@@ -1955,6 +1958,7 @@ function PendingCandidatesContent({
           readiness={plotStructure.reviewReadiness.state}
           reviewDisabled={reviewInProgress}
           reviewing={reviewingCandidateId === plotCandidate.candidateId}
+          plot={plot}
           worldSnapshot={worldSnapshot}
         />
       )}
@@ -1968,6 +1972,7 @@ function PendingCandidatesContent({
             readiness={scenePlanning.reviewReadiness.state}
             reviewDisabled={reviewInProgress}
             reviewing={reviewingCandidateId === sceneCandidate.candidateId}
+            plot={plot}
             worldSnapshot={worldSnapshot}
           />
         )}
@@ -2119,6 +2124,7 @@ function StoryPlotCandidateCard({
   candidate,
   kind,
   onReviewCandidate,
+  plot,
   readiness,
   reviewDisabled,
   reviewing,
@@ -2131,6 +2137,7 @@ function StoryPlotCandidateCard({
     action: CandidateAction,
     candidateId: string,
   ) => Promise<void>;
+  readonly plot: PlotPlanSnapshot;
   readonly readiness: StoryPlotStageAgentWorkspace['reviewReadiness']['state'];
   readonly reviewDisabled: boolean;
   readonly reviewing: boolean;
@@ -2151,6 +2158,13 @@ function StoryPlotCandidateCard({
         openQuestions={proposal.openQuestions}
         readiness={readiness}
         reviewDisabled={reviewDisabled}
+        reviewDocument={
+          <ScenePlanningReviewDocument
+            plot={plot}
+            proposal={proposal}
+            worldSnapshot={worldSnapshot}
+          />
+        }
         reviewing={reviewing}
         status={candidate.status}
         summary={proposal.summary}
@@ -2234,6 +2248,319 @@ function EpisodeExpansionReviewDocument({
               ))}
           </div>
         </CandidateDocumentSection>
+      </div>
+    </details>
+  );
+}
+
+type ScenePlanningProposal = Extract<
+  NonNullable<StoryPlotStageAgentWorkspace['latestCandidate']>['content'],
+  { readonly stageId: 'scene_planning' }
+>;
+
+function ScenePlanningReviewDocument({
+  plot,
+  proposal,
+  worldSnapshot,
+}: {
+  readonly plot: PlotPlanSnapshot;
+  readonly proposal: ScenePlanningProposal;
+  readonly worldSnapshot: WorldStateSnapshot | null;
+}) {
+  const plan = plot.currentVersion;
+  const entityNames = new Map(
+    (worldSnapshot?.entities ?? []).map((entity) => [entity.storyEntityId, entity.displayName]),
+  );
+  const eventNames = new Map(
+    (worldSnapshot?.events ?? []).map((event) => [event.storyEventId, event.title]),
+  );
+  const episodeNames = new Map(
+    (plan?.episodeContracts ?? []).map((episode) => [
+      episode.episodeContractId,
+      `第 ${String(episode.episodeNumber)} 集 · ${episode.title}`,
+    ]),
+  );
+  const threadNames = new Map(
+    (plan?.plotThreads ?? []).map((thread) => [thread.plotThreadId, thread.title]),
+  );
+  const obligationNames = new Map(
+    (plan?.dramaticObligations ?? []).map((obligation) => [
+      obligation.dramaticObligationId,
+      obligation.title,
+    ]),
+  );
+  const existingScenes = new Map(
+    (plan?.sceneContracts ?? []).map((scene) => [scene.sceneContractId, scene]),
+  );
+  const sceneNames = new Map([...existingScenes].map(([sceneId, scene]) => [sceneId, scene.title]));
+  const originalEpisodeByScene = new Map<string, string>();
+  for (const episode of plan?.episodeContracts ?? []) {
+    for (const sceneId of episode.sceneContractIds) {
+      originalEpisodeByScene.set(sceneId, episode.episodeContractId);
+    }
+  }
+  proposal.changeSet.sceneContractUpserts.forEach((scene) =>
+    sceneNames.set(scene.sceneContractId, scene.title),
+  );
+  const existingBeats = new Map(
+    (plan?.beatContracts ?? []).map((beat) => [beat.beatContractId, beat]),
+  );
+  const beatNames = new Map(
+    [...existingBeats].map(([beatId, beat]) => [
+      beatId,
+      `${existingScenes.get(beat.sceneContractId)?.title ?? '未识别的正式场景'} · 节拍 ${String(beat.order + 1)}`,
+    ]),
+  );
+  const existingTreatmentsByScene = new Map(
+    (plan?.sceneTreatments ?? []).map((treatment) => [treatment.sceneContractId, treatment]),
+  );
+  const treatmentNames = new Map(
+    (plan?.sceneTreatments ?? []).map((treatment) => [
+      treatment.sceneTreatmentId,
+      treatment.heading,
+    ]),
+  );
+  const removedSceneNames = proposal.changeSet.removedSceneContractIds.map((sceneId) => {
+    const title = existingScenes.get(sceneId)?.title ?? '未识别的正式场景';
+    const beatCount = [...existingBeats.values()].filter(
+      (beat) => beat.sceneContractId === sceneId,
+    ).length;
+    const treatmentCount = (plan?.sceneTreatments ?? []).filter(
+      (treatment) => treatment.sceneContractId === sceneId,
+    ).length;
+    return `${title}（同时移除：${String(beatCount)} 个节拍、${String(treatmentCount)} 份场景细化）`;
+  });
+
+  return (
+    <details className={css.candidateDocument} open>
+      <summary>完整场景规划</summary>
+      <div className={css.candidateDocumentBody}>
+        <CandidateDocumentSection title="覆盖范围">
+          <p>
+            <strong>本次规划</strong>
+            {proposal.coverage.scope}
+          </p>
+          <p>
+            <strong>完成状态</strong>
+            {proposal.coverage.status === 'complete' ? '当前范围已完成' : '当前范围仍在推进'}
+          </p>
+          <p>
+            <strong>下一步范围</strong>
+            {proposal.coverage.nextScope ??
+              (proposal.coverage.status === 'complete'
+                ? '无，当前范围已经完成'
+                : '尚未指定下一范围')}
+          </p>
+        </CandidateDocumentSection>
+
+        <CandidateDocumentSection
+          title={`场景契约（${String(proposal.changeSet.sceneContractUpserts.length)}）`}
+        >
+          {proposal.changeSet.sceneContractUpserts.length === 0 ? (
+            <p>本次不新增或修改场景契约。</p>
+          ) : (
+            <div className={css.candidateDecisions}>
+              {proposal.changeSet.sceneContractUpserts.map((scene) => (
+                <article key={scene.sceneContractId}>
+                  <h5>
+                    {episodeNames.get(scene.episodeContractId) ?? '未识别的分集'} · {scene.title}（
+                    {existingScenes.has(scene.sceneContractId) ? '修改' : '新增'}）
+                  </h5>
+                  <p>
+                    <strong>变更类型</strong>
+                    {existingScenes.has(scene.sceneContractId) ? '修改现有场景' : '新增场景'}
+                  </p>
+                  {existingScenes.has(scene.sceneContractId) && (
+                    <p>
+                      <strong>分集归属</strong>
+                      {episodeNames.get(originalEpisodeByScene.get(scene.sceneContractId) ?? '') ??
+                        '原分集未识别'}{' '}
+                      → {episodeNames.get(scene.episodeContractId) ?? '未识别的分集'}
+                    </p>
+                  )}
+                  <p>
+                    <strong>地点与视角</strong>
+                    {plotOptionalName(scene.locationStoryEntityId, entityNames, '未指定固定地点')} ·
+                    视角：{entityNames.get(scene.povCharacterId) ?? '未识别的人物'}
+                  </p>
+                  <p>
+                    <strong>在场人物</strong>
+                    {plotNames(scene.presentCharacterIds, entityNames, '未识别的人物').join('、')}
+                  </p>
+                  <p>
+                    <strong>故事线</strong>
+                    {plotNames(scene.plotThreadIds, threadNames, '未识别的故事线').join('、')}
+                  </p>
+                  <p>
+                    <strong>时间位置</strong>故事时间 #{String(scene.worldStartOrdinal)} · 叙事时间
+                    #{String(scene.discourseStartOrdinal)}
+                  </p>
+                  <p>
+                    <strong>目标</strong>
+                    {scene.goal}
+                  </p>
+                  <p>
+                    <strong>障碍</strong>
+                    {scene.obstacle}
+                  </p>
+                  <p>
+                    <strong>转折</strong>
+                    {scene.turn}
+                  </p>
+                  <p>
+                    <strong>结尾钩子</strong>
+                    {scene.hook}
+                  </p>
+                  <p>
+                    <strong>离场状态</strong>
+                    {scene.exitState}
+                  </p>
+                  <CandidateDocumentList label="必须发生的动作" values={scene.requiredActions} />
+                  <p>
+                    <strong>推进的戏剧承诺</strong>
+                    {plotNames(
+                      scene.advancesObligationIds,
+                      obligationNames,
+                      '未识别的戏剧承诺',
+                    ).join('、') || '无'}
+                  </p>
+                  <p>
+                    <strong>兑现的戏剧承诺</strong>
+                    {plotNames(scene.closesObligationIds, obligationNames, '未识别的戏剧承诺').join(
+                      '、',
+                    ) || '无'}
+                  </p>
+                </article>
+              ))}
+            </div>
+          )}
+        </CandidateDocumentSection>
+
+        <CandidateDocumentSection
+          title={`节拍契约（${String(proposal.changeSet.beatContractUpserts.length)}）`}
+        >
+          {proposal.changeSet.beatContractUpserts.length === 0 ? (
+            <p>本次不新增或修改节拍契约。</p>
+          ) : (
+            <div className={css.candidateDecisions}>
+              {proposal.changeSet.beatContractUpserts
+                .toSorted((left, right) =>
+                  left.sceneContractId === right.sceneContractId
+                    ? left.order - right.order
+                    : (sceneNames.get(left.sceneContractId) ?? '').localeCompare(
+                        sceneNames.get(right.sceneContractId) ?? '',
+                        'zh-CN',
+                      ),
+                )
+                .map((beat) => (
+                  <article key={beat.beatContractId}>
+                    <h5>
+                      {sceneNames.get(beat.sceneContractId) ?? '未识别的正式场景'} · 节拍{' '}
+                      {String(beat.order + 1)}（
+                      {existingBeats.has(beat.beatContractId) ? '修改' : '新增'}）
+                    </h5>
+                    <p>
+                      <strong>变更类型</strong>
+                      {existingBeats.has(beat.beatContractId) ? '修改现有节拍' : '新增节拍'}
+                    </p>
+                    {existingBeats.has(beat.beatContractId) && (
+                      <p>
+                        <strong>场景归属</strong>
+                        {existingScenes.get(
+                          existingBeats.get(beat.beatContractId)?.sceneContractId ?? '',
+                        )?.title ?? '原场景未识别'}{' '}
+                        → {sceneNames.get(beat.sceneContractId) ?? '未识别的正式场景'}
+                      </p>
+                    )}
+                    <p>
+                      <strong>目标</strong>
+                      {beat.goal}
+                    </p>
+                    <p>
+                      <strong>行动</strong>
+                      {beat.action}
+                    </p>
+                    <p>
+                      <strong>反应</strong>
+                      {beat.reaction}
+                    </p>
+                    <p>
+                      <strong>信息变化</strong>
+                      {beat.informationChange}
+                    </p>
+                  </article>
+                ))}
+            </div>
+          )}
+        </CandidateDocumentSection>
+
+        <CandidateDocumentSection
+          title={`可写作场景细化（${String(proposal.changeSet.sceneTreatmentUpserts.length)}）`}
+        >
+          {proposal.changeSet.sceneTreatmentUpserts.length === 0 ? (
+            <p>本次没有提供可直接写作的场景细化。</p>
+          ) : (
+            <div className={css.candidateDecisions}>
+              {proposal.changeSet.sceneTreatmentUpserts.map((treatment) => (
+                <article key={treatment.sceneTreatmentId}>
+                  <h5>
+                    {sceneNames.get(treatment.sceneContractId) ?? '未识别的正式场景'}（
+                    {existingTreatmentsByScene.has(treatment.sceneContractId)
+                      ? '替换细化'
+                      : '新增细化'}
+                    ）
+                  </h5>
+                  {existingTreatmentsByScene.has(treatment.sceneContractId) && (
+                    <p>
+                      <strong>覆盖提醒</strong>
+                      采纳后将替换该场景现有细化“
+                      {existingTreatmentsByScene.get(treatment.sceneContractId)?.heading ??
+                        '未识别的正式场景细化'}
+                      ”，不会并存两份。
+                    </p>
+                  )}
+                  <PlotSceneTreatmentDocument
+                    entityNames={entityNames}
+                    eventNames={eventNames}
+                    treatment={treatment}
+                  />
+                </article>
+              ))}
+            </div>
+          )}
+        </CandidateDocumentSection>
+
+        <CandidateDocumentSection title="移除内容">
+          {removedSceneNames.length === 0 &&
+          proposal.changeSet.removedBeatContractIds.length === 0 &&
+          proposal.changeSet.removedSceneTreatmentIds.length === 0 ? (
+            <p>本次不移除现有场景、节拍或场景细化。</p>
+          ) : (
+            <>
+              <CandidateDocumentList label="移除场景" values={removedSceneNames} />
+              <CandidateDocumentList
+                label="移除节拍"
+                values={plotNames(
+                  proposal.changeSet.removedBeatContractIds,
+                  beatNames,
+                  '未识别的正式节拍',
+                )}
+              />
+              <CandidateDocumentList
+                label="移除场景细化"
+                values={plotNames(
+                  proposal.changeSet.removedSceneTreatmentIds,
+                  treatmentNames,
+                  '未识别的正式场景细化',
+                )}
+              />
+            </>
+          )}
+        </CandidateDocumentSection>
+        <CandidateDecisionDocument
+          decisions={proposal.decisionProposals ?? []}
+          title="待决定的场景方向"
+        />
       </div>
     </details>
   );
