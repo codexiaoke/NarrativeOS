@@ -90,12 +90,12 @@
 
 真实请求连续使用 `deepseek-chat`、DeepSeek V4 Pro 和新建轻量对话重试，供应商均返回余额不足。新对话已经排除了“长聊天历史导致单次请求过大”这一变量。
 
-设置中心当前只有一个已配置的 DeepSeek Profile。模型目录可以添加其他 Provider，但当前没有其他凭据；本机也未安装或运行 Ollama、LM Studio 等本地 OpenAI-compatible 服务。因此不能在不新增有效模型能力的前提下继续真实 AI 生成。
+设置中心当前只有一个已配置的 DeepSeek Profile。本机也未安装或运行 Ollama、LM Studio 等本地 OpenAI-compatible 服务。设置中心虽然能添加其他云端 Provider，但结构化创作子 Agent 的远端 Provider 兼容仍需继续完善，因此不能把一个未经验证的新云端 Profile 当作当前链路的可靠备用方案。
 
 需要满足以下任一条件后继续：
 
 - 为当前 DeepSeek API 账户补充可用余额；或
-- 在设置中心配置一个可用的受支持模型 Provider；或
+- 配置另一个可用的 DeepSeek Profile；或
 - 启动可用的本地 OpenAI-compatible 模型服务并设为默认。
 
 ## 持久化回归
