@@ -11,6 +11,7 @@ import {
   createProjectCreateRequest,
   createProjectListRequest,
   createProjectOpenRequest,
+  createProductionGetSceneDirectingAgentWorkspaceRequest,
   createSystemHealthRequest,
   type DeliveryClassificationSelection,
 } from '@narrativeos/contracts';
@@ -84,6 +85,17 @@ describe('KernelService', () => {
         deliveryClassification: { ...deliveryClassification, version: 1 },
         projectId,
       },
+    });
+    const directingWorkspace = await service.handle(
+      createProductionGetSceneDirectingAgentWorkspaceRequest(randomUUID(), {
+        projectId: projectId ?? randomUUID(),
+        scriptSceneId: randomUUID(),
+      }),
+    );
+    expect(directingWorkspace).toMatchObject({
+      ok: true,
+      operation: 'production.getSceneDirectingAgentWorkspace',
+      result: { latestCandidate: null, reviewReadiness: { state: 'none' }, scene: null },
     });
     await service.close();
   });

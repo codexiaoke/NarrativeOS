@@ -5,6 +5,7 @@ import {
   productionStartSceneDirectingAgentRunRequestSchema,
   sceneDirectingAgentProposalSchema,
 } from './directing-agent';
+import { kernelRequestSchema } from './kernel-protocol';
 import { PROTOCOL_VERSION } from './protocol';
 
 const id = (suffix: number): string =>
@@ -26,6 +27,7 @@ describe('Scene directing agent contracts', () => {
 
     expect(request.protocolVersion).toBe(PROTOCOL_VERSION);
     expect(request.operation).toBe('production.startSceneDirectingAgentRun');
+    expect(kernelRequestSchema.parse(request)).toEqual(request);
     expect(() =>
       productionStartSceneDirectingAgentRunRequestSchema.parse({
         ...request,

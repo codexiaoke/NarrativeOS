@@ -2,12 +2,14 @@ import { randomUUID } from 'node:crypto';
 
 import type { Logger } from '@narrativeos/diagnostics';
 
+import type { AgentRuntimePort } from '../../platform/agent-runtime/agent-runtime-port';
 import type { ScriptReleaseService } from '../narrative';
 import type { StructuredScriptService, TemporalNarrativeGraphService } from '../narrative';
 import type { ArtifactService } from '../artifact';
 import type { DeliveryBriefService } from '../workspace-project';
 import type { DirectingKnowledgeBindingService } from '../workspace-project';
 import type { DirectingKnowledgeLibraryService } from '../library';
+import { SceneDirectingAgentService } from './directing/agent/scene-directing-agent-service';
 import { DirectingPlansService } from './directing/application/directing-plans-service';
 import { ShotContractsService } from './storyboard/application/shot-contracts-service';
 import { StoryboardPanelsService } from './storyboard/application/storyboard-panels-service';
@@ -48,6 +50,24 @@ export function createDirectingPlansService(options: {
 }
 
 export type { DirectingPlansService } from './directing/application/directing-plans-service';
+
+export function createSceneDirectingAgentService(options: {
+  readonly directingPlans: DirectingPlansService;
+  readonly logger: Logger;
+  readonly projectPolicy: {
+    openProject(projectId: string): Promise<{
+      readonly deliveryClassification: {
+        readonly privacy: 'cloud-allowed' | 'hybrid' | 'local-only';
+      };
+    }>;
+  };
+  readonly projectScopes: ProjectScopeResolver;
+  readonly runtime: AgentRuntimePort;
+}): SceneDirectingAgentService {
+  return new SceneDirectingAgentService(options);
+}
+
+export type { SceneDirectingAgentService } from './directing/agent/scene-directing-agent-service';
 
 export function createShotContractsService(options: {
   readonly deliveryBriefs: DeliveryBriefService;
