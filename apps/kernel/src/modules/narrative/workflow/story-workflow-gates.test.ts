@@ -19,6 +19,8 @@ function facts() {
     beatCount: 4,
     characterEntityVersionIds: ['character-v1'],
     entityVersionIds: ['character-v1', 'location-v1'],
+    episodeCount: 2,
+    episodesWithScenesCount: 2,
     eventVersionIds: ['event-v1'],
     locationEntityVersionIds: ['location-v1'],
     profiledCharacterEntityVersionIds: ['character-v1'],
@@ -30,6 +32,8 @@ function facts() {
     plotSceneFingerprint: 'scene-fingerprint-v1',
     plotStructureFingerprint: 'structure-fingerprint-v1',
     sceneCount: 2,
+    scenesWithBeatsCount: 2,
+    scenesWithTreatmentsCount: 2,
     storyBaselineId: 'baseline-v1',
     storyCoreContentHash: 'story-core-hash-v1',
     storyDesignVersionId: 'design-v1',
@@ -204,6 +208,36 @@ describe('story workflow gates', () => {
     expect(workflow.stages[2]?.readiness).toBe('blocked');
     expect(() => assertStageCanActivate(workflow, 'world_building')).not.toThrow();
     expect(() => assertStageCanActivate(workflow, 'storyline')).toThrow('完成“人物与世界”');
+  });
+
+  it('blocks Scene Planning until every episode and scene is ready for screenplay', () => {
+    const state = completeState();
+    const workflow = composeStoryWorkflow(projectId, {
+      ...state,
+      completions: new Map(
+        [...state.completions].filter(([stageId]) => stageId !== 'scene_planning'),
+      ),
+      facts: {
+        ...state.facts,
+        episodesWithScenesCount: 1,
+        scenesWithBeatsCount: 1,
+        scenesWithTreatmentsCount: 0,
+      },
+      run: state.run === null ? null : { ...state.run, activeStageId: 'scene_planning' },
+    });
+    const stage = workflow.stages.find(({ stageId }) => stageId === 'scene_planning');
+
+    expect(stage?.readiness).toBe('blocked');
+    expect(
+      stage?.requirements.map(({ requirementId, satisfied }) => [requirementId, satisfied]),
+    ).toEqual(
+      expect.arrayContaining([
+        ['nos.workflow.story.scene_planning.scenes', false],
+        ['nos.workflow.story.scene_planning.beats', false],
+        ['nos.workflow.story.scene_planning.treatments', false],
+      ]),
+    );
+    expect(() => assertStageCanComplete(workflow, 'scene_planning')).toThrow('为每一集建立场景');
   });
 
   it('blocks validation and handoff until their immutable artifacts match current inputs', () => {

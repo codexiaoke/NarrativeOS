@@ -38,6 +38,8 @@ export interface StoryWorkflowFacts {
   readonly beatCount: number;
   readonly characterEntityVersionIds: readonly string[];
   readonly entityVersionIds: readonly string[];
+  readonly episodeCount: number;
+  readonly episodesWithScenesCount: number;
   readonly eventVersionIds: readonly string[];
   readonly locationEntityVersionIds: readonly string[];
   readonly profiledCharacterEntityVersionIds: readonly string[];
@@ -49,6 +51,8 @@ export interface StoryWorkflowFacts {
   readonly plotSceneFingerprint: string | null;
   readonly plotStructureFingerprint: string | null;
   readonly sceneCount: number;
+  readonly scenesWithBeatsCount: number;
+  readonly scenesWithTreatmentsCount: number;
   readonly storyBaselineId: string | null;
   readonly storyCoreContentHash: string | null;
   readonly storyDesignVersionId: string | null;
@@ -276,6 +280,8 @@ export class SqliteStoryWorkflowRepository {
         beatCount: 0,
         characterEntityVersionIds: [],
         entityVersionIds: [],
+        episodeCount: 0,
+        episodesWithScenesCount: 0,
         eventVersionIds: [],
         locationEntityVersionIds: [],
         profiledCharacterEntityVersionIds: [],
@@ -287,6 +293,8 @@ export class SqliteStoryWorkflowRepository {
         plotSceneFingerprint: null,
         plotStructureFingerprint: null,
         sceneCount: 0,
+        scenesWithBeatsCount: 0,
+        scenesWithTreatmentsCount: 0,
         storyBaselineId: null,
         storyCoreContentHash: null,
         storyDesignVersionId: null,
@@ -362,10 +370,19 @@ export class SqliteStoryWorkflowRepository {
         `SELECT plan.current_plot_plan_version_id AS plotPlanVersionId,
           version.scene_content_hash AS plotSceneFingerprint,
           version.structure_content_hash AS plotStructureFingerprint,
+          (SELECT COUNT(*) FROM narrative_episode_contracts episode
+            WHERE episode.plot_plan_version_id = plan.current_plot_plan_version_id) AS episodeCount,
+          (SELECT COUNT(*) FROM narrative_episode_contracts episode
+            WHERE episode.plot_plan_version_id = plan.current_plot_plan_version_id
+              AND json_array_length(episode.scene_contract_ids_json) > 0) AS episodesWithScenesCount,
           (SELECT COUNT(*) FROM narrative_scene_contracts scene
             WHERE scene.plot_plan_version_id = plan.current_plot_plan_version_id) AS sceneCount,
           (SELECT COUNT(*) FROM narrative_beat_contracts beat
-            WHERE beat.plot_plan_version_id = plan.current_plot_plan_version_id) AS beatCount
+            WHERE beat.plot_plan_version_id = plan.current_plot_plan_version_id) AS beatCount,
+          (SELECT COUNT(DISTINCT beat.scene_contract_id) FROM narrative_beat_contracts beat
+            WHERE beat.plot_plan_version_id = plan.current_plot_plan_version_id) AS scenesWithBeatsCount,
+          (SELECT COUNT(DISTINCT treatment.scene_contract_id) FROM narrative_scene_treatments treatment
+            WHERE treatment.plot_plan_version_id = plan.current_plot_plan_version_id) AS scenesWithTreatmentsCount
         FROM narrative_plot_plans plan
         LEFT JOIN narrative_plot_plan_versions version
           ON version.plot_plan_version_id = plan.current_plot_plan_version_id
@@ -376,10 +393,14 @@ export class SqliteStoryWorkflowRepository {
       .get(this.projectId) as
       | {
           readonly beatCount: number;
+          readonly episodeCount: number;
+          readonly episodesWithScenesCount: number;
           readonly plotPlanVersionId: string | null;
           readonly plotSceneFingerprint: string | null;
           readonly plotStructureFingerprint: string | null;
           readonly sceneCount: number;
+          readonly scenesWithBeatsCount: number;
+          readonly scenesWithTreatmentsCount: number;
         }
       | undefined;
     const finalization = this.database
@@ -444,6 +465,8 @@ export class SqliteStoryWorkflowRepository {
         .filter(({ entityTypeId }) => entityTypeId === 'nos.core.character')
         .map(({ storyEntityVersionId }) => storyEntityVersionId),
       entityVersionIds: entities.map(({ storyEntityVersionId }) => storyEntityVersionId),
+      episodeCount: plot?.episodeCount ?? 0,
+      episodesWithScenesCount: plot?.episodesWithScenesCount ?? 0,
       eventVersionIds: eventVersionIds.map(({ id }) => id),
       locationEntityVersionIds: entities
         .filter(({ entityTypeId }) => entityTypeId === 'nos.core.location')
@@ -464,6 +487,8 @@ export class SqliteStoryWorkflowRepository {
       plotSceneFingerprint: plot?.plotSceneFingerprint ?? null,
       plotStructureFingerprint: plot?.plotStructureFingerprint ?? null,
       sceneCount: plot?.sceneCount ?? 0,
+      scenesWithBeatsCount: plot?.scenesWithBeatsCount ?? 0,
+      scenesWithTreatmentsCount: plot?.scenesWithTreatmentsCount ?? 0,
       storyBaselineId: narrative.storyBaselineId,
       storyCoreContentHash,
       storyDesignVersionId: narrative.storyDesignVersionId,

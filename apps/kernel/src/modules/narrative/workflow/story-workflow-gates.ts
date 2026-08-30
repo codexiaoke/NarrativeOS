@@ -297,18 +297,27 @@ function requirementsFor(
       requirement(
         'scene_planning.scenes',
         'hard',
-        '建立场景契约',
-        'Plot Plan 至少需要一个场景契约。',
-        facts.sceneCount > 0,
+        '为每一集建立场景',
+        '每一集至少需要一个场景契约，不能把空分集交给剧本阶段。',
+        facts.episodeCount > 0 && facts.episodesWithScenesCount === facts.episodeCount,
       ),
     );
     requirements.push(
       requirement(
         'scene_planning.beats',
         'hard',
-        '建立节拍契约',
-        'Plot Plan 至少需要一个节拍契约。',
-        facts.beatCount > 0,
+        '为每个场景建立节拍',
+        '每个场景至少需要一个节拍契约。',
+        facts.sceneCount > 0 && facts.scenesWithBeatsCount === facts.sceneCount,
+      ),
+    );
+    requirements.push(
+      requirement(
+        'scene_planning.treatments',
+        'hard',
+        '为每个场景完成可写作细化',
+        '每个场景都需要动作、对白意图与离场钩子等完整场景细化。',
+        facts.sceneCount > 0 && facts.scenesWithTreatmentsCount === facts.sceneCount,
       ),
     );
   } else if (stageId === 'validation') {
