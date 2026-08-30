@@ -9,6 +9,8 @@ import type {
   ProductionCreateSceneDramaticAnalysisRequest,
   ProductionCreateStagingPlanRequest,
   ProductionGetDirectingWorkspaceRequest,
+  SceneDirectingAgentCandidate,
+  SceneDirectingAgentAdoptionResult,
   SceneDramaticAnalysisVersion,
   ScriptRelease,
   StagingPlanVersion,
@@ -389,6 +391,185 @@ export class DirectingPlansService {
     }
   }
 
+  public async adoptSceneDirectingCandidate(input: {
+    readonly candidate: SceneDirectingAgentCandidate;
+    readonly idempotencyKey: string;
+    readonly projectId: string;
+  }): Promise<Omit<SceneDirectingAgentAdoptionResult, 'workspace'>> {
+    const { candidate } = input;
+    const repository = await this.#open(input.projectId);
+    try {
+      const replay = repository.replaySceneDirectingAdoption(
+        candidate.candidateId,
+        input.idempotencyKey,
+      );
+      if (replay !== undefined) return replay;
+      const upstream = await this.#resolveUpstream(input.projectId);
+      const scene = sceneOption(upstream.script, candidate.sceneRef.scriptSceneId);
+      if (
+        candidate.status !== 'pending' ||
+        scene.version !== candidate.sceneRef.version ||
+        !sameUpstream(candidate.upstream, upstream.snapshot)
+      ) {
+        throw new ProductionDirectingError(
+          'CONFLICT',
+          'Scene directing candidate no longer matches the released scene inputs.',
+        );
+      }
+      const currentProfile = repository.getCurrentProfile();
+      const currentAnalysis = repository.getCurrentAnalysis(scene.scriptSceneId);
+      const currentStaging = repository.getCurrentStaging(scene.scriptSceneId);
+      const currentCoverage = repository.getCurrentCoverage(scene.scriptSceneId);
+      if (
+        (currentProfile?.directingProfileVersionId ?? null) !==
+          candidate.baseDirectingProfileVersionId ||
+        (currentAnalysis?.sceneDramaticAnalysisVersionId ?? null) !==
+          candidate.baseSceneDramaticAnalysisVersionId ||
+        (currentStaging?.stagingPlanVersionId ?? null) !== candidate.baseStagingPlanVersionId ||
+        (currentCoverage?.coveragePlanVersionId ?? null) !== candidate.baseCoveragePlanVersionId
+      ) {
+        const concurrentReplay = repository.replaySceneDirectingAdoption(
+          candidate.candidateId,
+          input.idempotencyKey,
+        );
+        if (concurrentReplay !== undefined) return concurrentReplay;
+        throw new ProductionDirectingError(
+          'CONFLICT',
+          'Scene directing candidate is stale because the directing baseline changed.',
+        );
+      }
+      const createdAt = this.options.clock.now();
+      const reason = `采用导演候选：${candidate.content.summary}`.slice(0, 500);
+      const profileContent = candidate.content.profile;
+      if (profileContent === null && currentProfile === null) {
+        throw new ProductionDirectingError(
+          'DEPENDENCY_ERROR',
+          'The first scene directing candidate must establish a Directing Profile.',
+        );
+      }
+      let profile = currentProfile;
+      if (profileContent !== null) {
+        this.#validateConcepts(profileContent.allowedTechniqueConceptIds);
+        this.#validateConcepts(profileContent.forbiddenTechniqueConceptIds);
+        await this.#requireEntities(
+          input.projectId,
+          upstream.scriptRelease,
+          profileContent.pointOfViewCharacterIds,
+        );
+        profile = buildDirectingProfileVersion({
+          createdAt,
+          current: currentProfile,
+          draft: {
+            ...profileContent,
+            directingProfileId:
+              currentProfile?.directingProfileId ?? this.options.idGenerator.generate(),
+            expectedCurrentVersionId: currentProfile?.directingProfileVersionId ?? null,
+          },
+          ids: this.#buildIds(),
+          projectId: input.projectId,
+          reason,
+          upstream: upstream.snapshot,
+        });
+      }
+      if (profile === null) {
+        throw new ProductionDirectingError('INTERNAL_ERROR', 'Directing Profile was not resolved.');
+      }
+      validateAnalysisAnchors(candidate.content.analysis, scene);
+      await this.#requireEntities(
+        input.projectId,
+        upstream.scriptRelease,
+        candidate.content.analysis.pointOfViewCharacterIds,
+      );
+      const analysis = buildSceneDramaticAnalysisVersion({
+        createdAt,
+        current: currentAnalysis,
+        draft: {
+          ...candidate.content.analysis,
+          directingProfileVersionId: profile.directingProfileVersionId,
+          expectedCurrentVersionId: currentAnalysis?.sceneDramaticAnalysisVersionId ?? null,
+          sceneDramaticAnalysisId:
+            currentAnalysis?.sceneDramaticAnalysisId ?? this.options.idGenerator.generate(),
+          sceneRef: candidate.sceneRef,
+        },
+        ids: this.#buildIds(),
+        projectId: input.projectId,
+        reason,
+        scriptReleaseId: upstream.scriptRelease.scriptReleaseId,
+      });
+      validateStagingAnchors(candidate.content.staging, scene);
+      const stagingEntityIds = [
+        ...candidate.content.staging.participants.map((item) => item.storyEntityId),
+        ...candidate.content.staging.movements.flatMap((item) => [
+          item.storyEntityId,
+          ...(item.interactionEntityId === null ? [] : [item.interactionEntityId]),
+        ]),
+      ];
+      await this.#requireEntities(input.projectId, upstream.scriptRelease, stagingEntityIds);
+      const releasedLooks = new Set(upstream.visualBible.looks.map((look) => look.storyEntityId));
+      if (stagingEntityIds.some((entityId) => !releasedLooks.has(entityId))) {
+        throw new ProductionDirectingError(
+          'VALIDATION_ERROR',
+          'Staging subject must have a Look in the released Visual Bible.',
+        );
+      }
+      const staging = buildStagingPlanVersion({
+        createdAt,
+        current: currentStaging,
+        draft: {
+          ...candidate.content.staging,
+          expectedCurrentVersionId: currentStaging?.stagingPlanVersionId ?? null,
+          sceneDramaticAnalysisVersionId: analysis.sceneDramaticAnalysisVersionId,
+          stagingPlanId: currentStaging?.stagingPlanId ?? this.options.idGenerator.generate(),
+        },
+        ids: this.#buildIds(),
+        projectId: input.projectId,
+        reason,
+        scriptReleaseId: upstream.scriptRelease.scriptReleaseId,
+        scriptSceneId: scene.scriptSceneId,
+        visualBibleReleaseId: upstream.snapshot.visualBibleReleaseId,
+      });
+      const coverageDraft = {
+        ...candidate.content.coverage,
+        coveragePlanId: currentCoverage?.coveragePlanId ?? this.options.idGenerator.generate(),
+        expectedCurrentVersionId: currentCoverage?.coveragePlanVersionId ?? null,
+        sceneDramaticAnalysisVersionId: analysis.sceneDramaticAnalysisVersionId,
+        stagingPlanVersionId: staging.stagingPlanVersionId,
+      };
+      validateCoverage(coverageDraft, analysis, staging, scene);
+      const coverage = buildCoveragePlanVersion({
+        createdAt,
+        current: currentCoverage,
+        draft: coverageDraft,
+        ids: this.#buildIds(),
+        projectId: input.projectId,
+        reason,
+        scriptReleaseId: upstream.scriptRelease.scriptReleaseId,
+        scriptSceneId: scene.scriptSceneId,
+      });
+      const versions = { analysis, coverage, profile, staging };
+      return repository.adoptSceneDirectingCandidate({
+        candidateId: candidate.candidateId,
+        completedAt: createdAt,
+        idempotencyKey: input.idempotencyKey,
+        ids: {
+          adoptionId: this.options.idGenerator.generate(),
+          auditId: this.options.idGenerator.generate(),
+          eventId: this.options.idGenerator.generate(),
+          planEntries: [
+            this.#adoptionPersistenceIds(profile),
+            this.#adoptionPersistenceIds(analysis),
+            this.#adoptionPersistenceIds(staging),
+            this.#adoptionPersistenceIds(coverage),
+          ],
+        },
+        persistProfile: profileContent !== null,
+        versions,
+      });
+    } finally {
+      await repository.close();
+    }
+  }
+
   async #resolveUpstream(projectId: string): Promise<ResolvedUpstream> {
     const resolved = await this.#tryResolveUpstream(projectId);
     if (resolved === null) {
@@ -550,6 +731,13 @@ export class DirectingPlansService {
     };
   }
 
+  #adoptionPersistenceIds(version: DirectingPlanVersion) {
+    return {
+      ...this.#persistenceIds(version),
+      idempotencyKey: this.options.idGenerator.generate(),
+    };
+  }
+
   #once<T extends DirectingPlanVersion>(
     operation: DirectingPlanOperation,
     input: DirectingPlanIntent,
@@ -600,7 +788,13 @@ function sceneOption(script: StructuredScriptVersion, scriptSceneId: string): Di
 }
 
 function validateAnalysisAnchors(
-  draft: ProductionCreateSceneDramaticAnalysisRequest['payload']['draft'],
+  draft: Pick<
+    ProductionCreateSceneDramaticAnalysisRequest['payload']['draft'],
+    | 'audienceInformation'
+    | 'beatAnalyses'
+    | 'prohibitedEarlyDisclosurePropositionIds'
+    | 'requiredDialogueLineIds'
+  >,
   scene: DirectingSceneOption,
 ): void {
   assertSameSet(
@@ -624,7 +818,7 @@ function validateAnalysisAnchors(
 }
 
 function validateStagingAnchors(
-  draft: ProductionCreateStagingPlanRequest['payload']['draft'],
+  draft: Pick<ProductionCreateStagingPlanRequest['payload']['draft'], 'movements'>,
   scene: DirectingSceneOption,
 ): void {
   assertSubset(
