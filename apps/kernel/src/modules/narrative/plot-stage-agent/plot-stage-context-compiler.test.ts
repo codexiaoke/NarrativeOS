@@ -275,6 +275,19 @@ describe('projectCompletedPlotStageConversation', () => {
     expect(compilation.contextJson).not.toContain('FULL_ASSERTION_SENTINEL');
     expect(compilation.contextJson).not.toContain('secretOntologySentinel');
     expect(compilation.systemPrompt).toContain('只规划锁定上下文 scenePlanning.targetEpisode');
+    expect(compilation.systemPrompt).toContain('该场最多 2 个 Beat');
+    expect(compilation.systemPrompt).toContain(
+      'sceneContractUpserts 每项只允许 advancesObligationIds',
+    );
+    expect(compilation.systemPrompt).toContain(
+      'forbiddenStoryEventIds、nextPreconditions、disclosureContract、productionNotes、realizationConstraints 是只读正式上下文',
+    );
+    expect(compilation.systemPrompt).toContain(
+      'beatContractUpserts 每项只允许 action、beatContractId、goal、informationChange、order、reaction、sceneContractId',
+    );
+    expect(compilation.systemPrompt).toContain(
+      'SceneTreatment 与 element 的技术 ID 若不确定可用简短临时标识',
+    );
   });
 });
 
