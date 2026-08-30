@@ -109,6 +109,9 @@ test('routes ordinary creator language without teaching users internal tools', (
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不擅自调用外部图片或视频服务');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('由你把自然表达路由到合适能力');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('右侧待确认');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得以“我先读取”');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须在同一回合真正发出匹配的项目工具调用');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('没有真实工具调用与返回时，不得声称任务已启动');
 });
 
 function modelConfigurationProvider(settings: TextModelSettings = TEST_SETTINGS) {
