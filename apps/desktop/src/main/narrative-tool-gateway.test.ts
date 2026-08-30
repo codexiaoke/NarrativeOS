@@ -4,25 +4,33 @@ import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import {
   ARTIFACT_LIST_OPERATION,
   NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION,
+  NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_OPERATION,
   NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION,
   NARRATIVE_CREATE_SCRIPT_HANDOFF_OPERATION,
   NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_OPERATION,
   NARRATIVE_GET_PLOT_PLAN_OPERATION,
+  NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
   NARRATIVE_GET_OVERVIEW_OPERATION,
   NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
   NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
   NARRATIVE_GET_WORLD_STATE_OPERATION,
   NARRATIVE_RUN_STORY_VALIDATION_OPERATION,
+  NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION,
   NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION,
+  NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION,
+  NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_OPERATION,
   PROJECT_OPEN_OPERATION,
   PROTOCOL_VERSION,
   STORY_DEVELOPMENT_WORKFLOW_DEFINITION_RELEASE_ID,
   type NarrativeOverview,
   type ProjectDetails,
+  type ScreenplayAgentWorkspace,
   type StoryDevelopmentWorkflow,
   type StoryFinalizationWorkspace,
   type StoryValidationReportVersion,
   type TextModelSettings,
+  type StructuredScriptDraft,
+  type StructuredScriptVersion,
   type WorldStateSnapshot,
 } from '@narrativeos/contracts';
 import type {
@@ -47,6 +55,23 @@ const VALIDATION_REPORT_VERSION_ID = 'a96c6949-cf93-4f07-809c-bf6df42fc7bb';
 const SCRIPT_HANDOFF_ID = 'ce29ea2e-e5ec-42e6-8bf9-66581664c98a';
 const SCRIPT_HANDOFF_VERSION_ID = '1956cb42-2cb7-47f4-85b7-14b5d91ac330';
 const CREATIVE_BRIEF_RUN_ID = '2cc37f60-971b-4e8c-883d-5923068d633a';
+const EPISODE_CONTRACT_ID = '45540d50-dc6e-48ba-936c-08137626cc9b';
+const SECOND_EPISODE_CONTRACT_ID = 'f2de6164-2ee2-4ec8-8e2d-8aa06a4b56b3';
+const NARRATIVE_REALIZATION_ID = '1783f972-92c8-4d7c-80b8-3df8e9a514b1';
+const SCRIPT_VERSION_ID = 'ad51f30b-5015-4e51-90a4-432177d6fca5';
+const SCREENPLAY_RUN_ID = '39533434-0663-49e4-acfa-14917b570f2f';
+const SCREENPLAY_CANDIDATE_ID = '70466a95-9056-4696-bea3-7ad3fbe59bd8';
+const SCREENPLAY_CONTEXT_ID = '609cfc60-0e45-48fa-a9e1-10034efbcdb1';
+const SCREENPLAY_BATCH_ID = 'b5c1173e-e780-45bf-af21-c5aafaf8fd9e';
+const SCREENPLAY_ENTRY_ID = '9b17de93-5006-4dbb-9373-d59501fd84ba';
+const SCRIPT_SCENE_ID = 'ebfa15ad-f3db-4889-b322-f48b5195e9a1';
+const SCENE_CONTRACT_ID = 'ad00c995-6697-4942-a4b0-7ecafdb5b8e6';
+const SCRIPT_BEAT_ID = '239941c7-d74a-493b-abf0-9fdadd4aefc8';
+const BEAT_CONTRACT_ID = '38906266-284a-44bc-baf3-80c33c22fe28';
+const SCRIPT_ACTION_ID = 'b4efaf9c-a163-497e-98be-dce20eb85a2c';
+const DIALOGUE_LINE_ID = '7b8a50e3-8d91-45e2-848a-74792b34f88b';
+const PERFORMANCE_BEAT_ID = '570e94da-527f-4d80-a065-2a675614630a';
+const SCRIPT_CHANGE_SET_ID = 'f63a91fd-1f96-49cf-99d4-9aa19ee47080';
 const NOW = '2026-08-29T06:00:00.000Z';
 
 const logger: Logger = {
@@ -121,6 +146,9 @@ describe('NarrativeToolGateway', () => {
         'project.list_sources',
         'script.get_episode',
         'script.get_scene',
+        'script.review_episode_candidate',
+        'script.start_episode_draft',
+        'script.start_remaining_drafts',
         'workflow.confirm_current_stage',
         'workflow.get_status',
         'workflow.prepare_script_handoff',
@@ -132,7 +160,7 @@ describe('NarrativeToolGateway', () => {
       'projectId',
     );
     expect(JSON.stringify(catalog.tools.map((tool) => tool.inputSchema))).not.toMatch(
-      /storyBaselineId|plotPlanVersionId|validationReportVersionId/u,
+      /storyBaselineId|plotPlanVersionId|validationReportVersionId|projectId|episodeContractId|candidateId|structuredScriptVersionId/u,
     );
 
     const result = await client.callTool({ arguments: {}, name: 'narrative.list_characters' });
@@ -468,6 +496,165 @@ describe('NarrativeToolGateway', () => {
     });
   });
 
+  it('starts one screenplay episode from an ordinary creator request and hides Kernel IDs', async () => {
+    const request = screenplayRequest();
+    const gateway = await startGateway(request);
+    const client = await connect(
+      gateway.issue(PROJECT_ID, {
+        modelId: 'deepseek-v4-pro',
+        provider: 'deepseek-official',
+        reasoningEffort: 'max',
+      }),
+    );
+
+    const result = await client.callTool({
+      arguments: {
+        episodeNumber: 1,
+        instruction: '先把第一集写出来，动作和对白都克制一点，别急着解释幽灵船。',
+      },
+      name: 'script.start_episode_draft',
+    });
+
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toEqual({
+      contractVersion: 1,
+      episode: { episodeNumber: 1, state: 'generating', title: '雾灯' },
+      message: '第 1 集“雾灯”已经开始写作，完成后会出现在右侧待确认。',
+      status: 'running',
+    });
+    expect(JSON.stringify(result.structuredContent)).not.toMatch(
+      /candidateId|episodeContractId|runId|rationale|structuredScriptVersionId/u,
+    );
+    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
+      NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION,
+    ]);
+    const startRequest = request.mock.calls
+      .map(([input]) => input)
+      .find((input) => input.operation === NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION);
+    expect(startRequest?.payload).toMatchObject({
+      episodeContractId: EPISODE_CONTRACT_ID,
+      instruction: '先把第一集写出来，动作和对白都克制一点，别急着解释幽灵船。',
+      provider: { modelId: 'deepseek-v4-pro', providerId: 'deepseek' },
+    });
+  });
+
+  it('starts the durable remaining-episode batch from a natural continuation request', async () => {
+    const request = screenplayRequest();
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    const result = await client.callTool({
+      arguments: { instruction: '把剩下已经规划好的分集继续写完，保持人物说话习惯。' },
+      name: 'script.start_remaining_drafts',
+    });
+
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      episodeCount: 1,
+      progress: { failed: 0, queued: 1, reviewable: 0, running: 0 },
+      status: 'running',
+    });
+    const batchRequest = request.mock.calls
+      .map(([input]) => input)
+      .find((input) => input.operation === NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_OPERATION);
+    expect(batchRequest?.payload).toMatchObject({
+      episodeContractIds: [],
+      instruction: '把剩下已经规划好的分集继续写完，保持人物说话习惯。',
+    });
+  });
+
+  it('adopts only the requested episode pending candidate after an explicit user decision', async () => {
+    const request = screenplayRequest('actionable');
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    const result = await client.callTool({
+      arguments: { decision: 'adopt', episodeNumber: 1 },
+      name: 'script.review_episode_candidate',
+    });
+
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toEqual({
+      contractVersion: 1,
+      episode: { episodeNumber: 1, state: 'draft', title: '雾灯', version: 1 },
+      message: '第 1 集“雾灯”已经采用并成为正式剧本草稿。',
+      status: 'adopted',
+    });
+    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
+      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
+      NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_OPERATION,
+    ]);
+    const adoption = request.mock.calls
+      .map(([input]) => input)
+      .find((input) => input.operation === NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_OPERATION);
+    expect(adoption?.payload).toMatchObject({ candidateId: SCREENPLAY_CANDIDATE_ID });
+    expect(JSON.stringify(result.structuredContent)).not.toMatch(
+      /candidateId|rationale|VersionId/u,
+    );
+  });
+
+  it('rejects a stale screenplay candidate instead of writing an outdated draft', async () => {
+    const request = screenplayRequest('stale');
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    const result = await client.callTool({
+      arguments: { decision: 'adopt', episodeNumber: 1 },
+      name: 'script.review_episode_candidate',
+    });
+
+    expect(result.isError).toBe(true);
+    expect(toolText(result)).toContain('SCREENPLAY_CANDIDATE_STALE');
+    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
+      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
+    ]);
+  });
+
+  it('lets the creator discard one screenplay candidate without changing the formal draft', async () => {
+    const request = screenplayRequest('actionable');
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    const result = await client.callTool({
+      arguments: { decision: 'reject', episodeNumber: 1 },
+      name: 'script.review_episode_candidate',
+    });
+
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toEqual({
+      contractVersion: 1,
+      episode: { episodeNumber: 1, state: 'reviewable', title: '雾灯' },
+      message: '已放弃第 1 集“雾灯”的这个候选版本。',
+      status: 'rejected',
+    });
+    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
+      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
+      NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION,
+    ]);
+  });
+
+  it('explains a missing episode without starting a screenplay run', async () => {
+    const request = screenplayRequest();
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    const result = await client.callTool({
+      arguments: { episodeNumber: 9, instruction: '把第九集写出来。' },
+      name: 'script.start_episode_draft',
+    });
+
+    expect(result.isError).toBe(true);
+    expect(toolText(result)).toContain('EPISODE_NOT_FOUND');
+    expect(toolText(result)).toContain('当前剧情规划里没有第 9 集');
+    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
+    ]);
+  });
+
   it('returns explicit empty plot, script and source states', async () => {
     const gateway = await startGateway(kernelRequest());
     const client = await connect(gateway.issue(PROJECT_ID));
@@ -698,6 +885,60 @@ function kernelRequest(
     }
     throw new Error(`Unexpected Kernel operation: ${request.operation}`);
   });
+}
+
+function screenplayRequest(readiness: 'actionable' | 'none' | 'stale' = 'none') {
+  return vi.fn(async (request: InternalKernelRequest): Promise<InternalKernelResponse> => {
+    if (request.operation === NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION) {
+      const payload = request.payload as { readonly episodeContractId: string | null };
+      return screenplayWorkspaceSuccess(
+        request,
+        payload.episodeContractId === null
+          ? screenplayOverviewWorkspace
+          : screenplayCandidateWorkspace(readiness),
+      );
+    }
+    if (request.operation === NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION) {
+      return screenplayWorkspaceSuccess(request, screenplayRunningWorkspace);
+    }
+    if (request.operation === NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_OPERATION) {
+      return screenplayWorkspaceSuccess(request, screenplayBatchWorkspace);
+    }
+    if (request.operation === NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: { script: structuredScriptVersion, workspace: screenplayAdoptedWorkspace },
+      };
+    }
+    if (request.operation === NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION) {
+      return screenplayWorkspaceSuccess(request, screenplayRejectedWorkspace);
+    }
+    throw new Error(`Unexpected Kernel operation: ${request.operation}`);
+  });
+}
+
+function screenplayWorkspaceSuccess(
+  request: InternalKernelRequest,
+  workspace: ScreenplayAgentWorkspace,
+): InternalKernelResponse {
+  if (
+    request.operation !== NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION &&
+    request.operation !== NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION &&
+    request.operation !== NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_OPERATION &&
+    request.operation !== NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION
+  ) {
+    throw new Error('Expected screenplay workspace operation.');
+  }
+  return {
+    ok: true,
+    operation: request.operation,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId: request.requestId,
+    result: workspace,
+  };
 }
 
 function confirmStageRequest() {
@@ -1176,4 +1417,268 @@ const worldState: WorldStateSnapshot = {
   ],
   events: [],
   inverseRelations: [],
+};
+
+const screenplayDraft: StructuredScriptDraft = {
+  actionBlocks: [
+    {
+      order: 0,
+      referencedStoryEventIds: [],
+      scriptActionBlockId: SCRIPT_ACTION_ID,
+      scriptBeatId: SCRIPT_BEAT_ID,
+      text: '林舟推开灯塔铁门，先听见雾笛，再看见桌上的湿船票。',
+    },
+  ],
+  dialogueInteractions: [],
+  dialogueLines: [
+    {
+      communicatedPropositionIds: [],
+      continuationOfDialogueLineId: null,
+      deliveryIntent: '压低声音，不惊动楼上的人。',
+      dialogueLineId: DIALOGUE_LINE_ID,
+      emotionalIntent: '试探中藏着恐惧。',
+      isVoiceOver: false,
+      language: 'zh-CN',
+      order: 1,
+      referencedStoryEventIds: [],
+      scriptBeatId: SCRIPT_BEAT_ID,
+      speakerCharacterId: '735a49c2-fd8a-4648-b73d-5ce119086d95',
+      speechPresentationIntent: 'on_screen',
+      targetDurationMilliseconds: 2_000,
+      text: '谁把船票放在这里？',
+    },
+  ],
+  language: 'zh-CN',
+  performanceBeats: [
+    {
+      actionBlockId: SCRIPT_ACTION_ID,
+      audibility: 'audible',
+      characterIds: ['735a49c2-fd8a-4648-b73d-5ce119086d95'],
+      durationIntent: { kind: 'qualitative', value: 'short' },
+      kind: 'breath',
+      note: '问完后短促地吸一口气。',
+      order: 2,
+      scriptBeatId: SCRIPT_BEAT_ID,
+      scriptPerformanceBeatId: PERFORMANCE_BEAT_ID,
+    },
+  ],
+  scenes: [
+    {
+      entryText: '雾笛声先进入画面。',
+      exitText: '楼上传来一声木板轻响。',
+      heading: '内·旧灯塔一层·夜',
+      order: 0,
+      productionNotes: '保持低照度和克制表演。',
+      sceneContractId: SCENE_CONTRACT_ID,
+      scriptSceneId: SCRIPT_SCENE_ID,
+      summary: '林舟发现不该出现的旧船票。',
+    },
+  ],
+  scriptBeats: [
+    {
+      beatContractId: BEAT_CONTRACT_ID,
+      order: 0,
+      realizationSummary: '船票让林舟第一次怀疑父亲仍在传递信息。',
+      scriptBeatId: SCRIPT_BEAT_ID,
+      scriptSceneId: SCRIPT_SCENE_ID,
+    },
+  ],
+  title: '第1集 雾灯',
+};
+
+const structuredScriptVersion: StructuredScriptVersion = {
+  actionBlocks: screenplayDraft.actionBlocks.map((item) => ({
+    ...item,
+    createdAt: NOW,
+    createdBy: 'user',
+    version: 1,
+  })),
+  branchId: MAIN_BRANCH_ID,
+  canonScopeId: CANON_SCOPE_ID,
+  contentHash: 'd'.repeat(64),
+  createdAt: NOW,
+  createdBy: 'user',
+  dialogueInteractions: [],
+  dialogueLines: screenplayDraft.dialogueLines.map((item) => ({
+    ...item,
+    createdAt: NOW,
+    createdBy: 'user',
+    version: 1,
+  })),
+  language: 'zh-CN',
+  narrativeRealizationId: NARRATIVE_REALIZATION_ID,
+  performanceBeats: screenplayDraft.performanceBeats.map((item) => ({
+    ...item,
+    createdAt: NOW,
+    createdBy: 'user',
+    version: 1,
+  })),
+  plotPlanVersionId: PLOT_PLAN_VERSION_ID,
+  projectId: PROJECT_ID,
+  realityFrameId: MAIN_REALITY_FRAME_ID,
+  reason: '采用第 1 集候选。',
+  reviewStatus: 'draft',
+  scenes: screenplayDraft.scenes.map((item) => ({
+    ...item,
+    createdAt: NOW,
+    createdBy: 'user',
+    version: 1,
+  })),
+  scriptBeats: screenplayDraft.scriptBeats.map((item) => ({
+    ...item,
+    createdAt: NOW,
+    createdBy: 'user',
+    version: 1,
+  })),
+  scriptChangeSet: {
+    actor: 'user',
+    createdAt: NOW,
+    fromStructuredScriptVersionId: null,
+    reason: '采用第 1 集候选。',
+    scriptChangeSetId: SCRIPT_CHANGE_SET_ID,
+    toStructuredScriptVersionId: SCRIPT_VERSION_ID,
+  },
+  storyBaseline: worldState.baseline,
+  structuredScriptVersionId: SCRIPT_VERSION_ID,
+  title: screenplayDraft.title,
+  version: 1,
+};
+
+const screenplayEpisodes: ScreenplayAgentWorkspace['episodes'] = [
+  {
+    episodeContractId: EPISODE_CONTRACT_ID,
+    episodeNumber: 1,
+    narrativeRealizationId: NARRATIVE_REALIZATION_ID,
+    sceneContractIds: [SCENE_CONTRACT_ID],
+    seasonNumber: 1,
+    state: 'planned',
+    structuredScriptVersionId: null,
+    title: '雾灯',
+  },
+  {
+    episodeContractId: SECOND_EPISODE_CONTRACT_ID,
+    episodeNumber: 2,
+    narrativeRealizationId: null,
+    sceneContractIds: [],
+    seasonNumber: 1,
+    state: 'planned',
+    structuredScriptVersionId: null,
+    title: '无名船票',
+  },
+];
+
+const screenplayRun: NonNullable<ScreenplayAgentWorkspace['activeRun']> = {
+  agentPresetVersionId: 'nos.screenplay-agent:v1',
+  attemptCount: 1,
+  basePlotPlanVersionId: PLOT_PLAN_VERSION_ID,
+  baseScriptHandoffVersionId: SCRIPT_HANDOFF_VERSION_ID,
+  baseStoryBaselineId: STORY_BASELINE_ID,
+  baseStructuredScriptVersionId: null,
+  completedAt: null,
+  contextSnapshotId: SCREENPLAY_CONTEXT_ID,
+  createdAt: NOW,
+  episodeContractId: EPISODE_CONTRACT_ID,
+  errorCode: null,
+  modelId: 'deepseek-v4-pro',
+  promptTemplateVersionId: 'nos.screenplay-prompt:v1',
+  providerId: 'deepseek',
+  runId: SCREENPLAY_RUN_ID,
+  status: 'running',
+};
+
+const screenplayCandidate: NonNullable<ScreenplayAgentWorkspace['latestCandidate']> = {
+  candidateId: SCREENPLAY_CANDIDATE_ID,
+  content: {
+    coverage: {
+      nextScope: null,
+      sceneContractIds: [SCENE_CONTRACT_ID],
+      status: 'complete',
+    },
+    rationale: '让线索先落到动作和停顿里，避免角色直接解释谜底。',
+    script: screenplayDraft,
+    summary: '林舟在灯塔发现一张不该出现的旧船票。',
+  },
+  createdAt: NOW,
+  episodeContractId: EPISODE_CONTRACT_ID,
+  runId: SCREENPLAY_RUN_ID,
+  status: 'pending',
+};
+
+const screenplayOverviewWorkspace: ScreenplayAgentWorkspace = {
+  activeRun: null,
+  candidateHistory: [],
+  episodeContractId: null,
+  episodes: screenplayEpisodes,
+  generationBatch: null,
+  latestCandidate: null,
+  messages: [],
+  projectId: PROJECT_ID,
+  reviewReadiness: { state: 'none' },
+};
+
+const screenplayRunningWorkspace: ScreenplayAgentWorkspace = {
+  ...screenplayOverviewWorkspace,
+  activeRun: screenplayRun,
+  episodeContractId: EPISODE_CONTRACT_ID,
+  episodes: screenplayEpisodes.map((episode) =>
+    episode.episodeNumber === 1 ? { ...episode, state: 'generating' } : episode,
+  ),
+};
+
+const screenplayBatchWorkspace: ScreenplayAgentWorkspace = {
+  ...screenplayOverviewWorkspace,
+  generationBatch: {
+    batchId: SCREENPLAY_BATCH_ID,
+    completedAt: null,
+    createdAt: NOW,
+    entries: [
+      {
+        attemptCount: 0,
+        candidateId: null,
+        entryId: SCREENPLAY_ENTRY_ID,
+        episodeContractId: SECOND_EPISODE_CONTRACT_ID,
+        errorCode: null,
+        runId: null,
+        status: 'queued',
+      },
+    ],
+    status: 'running',
+  },
+};
+
+function screenplayCandidateWorkspace(
+  readiness: 'actionable' | 'none' | 'stale',
+): ScreenplayAgentWorkspace {
+  return {
+    ...screenplayOverviewWorkspace,
+    activeRun: { ...screenplayRun, completedAt: NOW, status: 'reviewable' },
+    candidateHistory: [{ candidate: screenplayCandidate, instruction: null, revision: 1 }],
+    episodeContractId: EPISODE_CONTRACT_ID,
+    episodes: screenplayEpisodes.map((episode) =>
+      episode.episodeNumber === 1 ? { ...episode, state: 'reviewable' } : episode,
+    ),
+    latestCandidate: screenplayCandidate,
+    reviewReadiness:
+      readiness === 'stale'
+        ? { reason: 'base_story_changed', state: 'stale' }
+        : { state: readiness },
+  };
+}
+
+const screenplayAdoptedWorkspace: ScreenplayAgentWorkspace = {
+  ...screenplayCandidateWorkspace('actionable'),
+  activeRun: { ...screenplayRun, completedAt: NOW, status: 'reviewable' },
+  episodes: screenplayEpisodes.map((episode) =>
+    episode.episodeNumber === 1
+      ? { ...episode, state: 'draft', structuredScriptVersionId: SCRIPT_VERSION_ID }
+      : episode,
+  ),
+  latestCandidate: { ...screenplayCandidate, status: 'adopted' },
+  reviewReadiness: { state: 'closed' },
+};
+
+const screenplayRejectedWorkspace: ScreenplayAgentWorkspace = {
+  ...screenplayCandidateWorkspace('actionable'),
+  latestCandidate: { ...screenplayCandidate, status: 'rejected' },
+  reviewReadiness: { state: 'closed' },
 };

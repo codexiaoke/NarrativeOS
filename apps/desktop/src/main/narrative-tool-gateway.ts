@@ -11,6 +11,7 @@ import {
   DEEPSEEK_CREDENTIAL_REF,
   createNarrativeStartCurrentStoryStageAgentRunRequest,
   narrativeStartCurrentStoryStageAgentRunResponseSchema,
+  type StoryAgentProvider,
   type TextModelSettings,
 } from '@narrativeos/contracts';
 import type { AgentRuntimeExecuteRequest } from '@narrativeos/contracts/internal';
@@ -20,6 +21,7 @@ import type { RuntimeModelSelection } from '@narrativeos/runtime-contracts';
 import { z } from 'zod';
 
 import { ProjectAgentQueryService, ProjectAgentToolError } from './project-agent-query-service';
+import { ProjectScreenplayToolService } from './project-screenplay-tool-service';
 import { ProjectStoryWorkflowToolService } from './project-story-workflow-tool-service';
 
 const LOOPBACK_HOST = '127.0.0.1';
@@ -50,6 +52,17 @@ const scriptGetEpisodeArgumentsSchema = z.object({
   episodeNumber: z.number().int().min(1).max(1_000),
 });
 const scriptGetSceneArgumentsSchema = z.object({ sceneId: z.uuid() });
+const screenplayStartEpisodeArgumentsSchema = z.object({
+  episodeNumber: z.number().int().min(1).max(1_000),
+  instruction: z.string().trim().min(1).max(4_000),
+});
+const screenplayStartRemainingArgumentsSchema = z.object({
+  instruction: z.string().trim().min(1).max(4_000),
+});
+const screenplayReviewEpisodeArgumentsSchema = z.object({
+  decision: z.enum(['adopt', 'reject']),
+  episodeNumber: z.number().int().min(1).max(1_000),
+});
 const projectListSourcesArgumentsSchema = z.object({
   limit: z.number().int().min(1).max(MAX_SOURCE_RESULTS).default(20),
   state: z.enum(['active', 'all', 'trashed']).default('active'),
@@ -264,6 +277,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       { capabilities: { tools: {} } },
     );
     const queries = new ProjectAgentQueryService(this.#kernel, capability.projectId);
+    const screenplay = new ProjectScreenplayToolService(this.#kernel, capability.projectId);
     const workflow = new ProjectStoryWorkflowToolService(this.#kernel, capability.projectId);
 
     server.registerTool(
@@ -339,6 +353,44 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       async ({ sceneId }) => runTool(() => queries.getScriptScene(sceneId)),
     );
     server.registerTool(
+      'script.start_episode_draft',
+      {
+        description:
+          '仅当用户明确要求写、重写或继续某一集正式分集剧本时调用。按普通集数启动受限 Screenplay Agent，生成结果只会进入右侧待确认，不会自动采用。',
+        inputSchema: screenplayStartEpisodeArgumentsSchema.shape,
+      },
+      async ({ episodeNumber, instruction }) =>
+        runTool(async () =>
+          screenplay.startEpisode(
+            episodeNumber,
+            instruction,
+            await this.#resolveStoryAgentProvider(capability),
+          ),
+        ),
+    );
+    server.registerTool(
+      'script.start_remaining_drafts',
+      {
+        description:
+          '仅当用户明确要求继续写完剩余已规划分集时调用。它启动耐久分集批次，每集仍独立进入待确认，不会自动采用。',
+        inputSchema: screenplayStartRemainingArgumentsSchema.shape,
+      },
+      async ({ instruction }) =>
+        runTool(async () =>
+          screenplay.startRemaining(instruction, await this.#resolveStoryAgentProvider(capability)),
+        ),
+    );
+    server.registerTool(
+      'script.review_episode_candidate',
+      {
+        description:
+          '仅当用户明确说要采用或放弃某一集当前待确认剧本时调用。按集数找到有效候选并交给 Kernel 复核；不能因为候选生成完成而自动采用。',
+        inputSchema: screenplayReviewEpisodeArgumentsSchema.shape,
+      },
+      async ({ decision, episodeNumber }) =>
+        runTool(() => screenplay.reviewEpisode(episodeNumber, decision)),
+    );
+    server.registerTool(
       'workflow.get_status',
       {
         description:
@@ -390,6 +442,24 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     if (capability.projectId === null) {
       throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
     }
+    const provider = await this.#resolveStoryAgentProvider(capability);
+    const response = narrativeStartCurrentStoryStageAgentRunResponseSchema.parse(
+      await this.#kernel.request(
+        createNarrativeStartCurrentStoryStageAgentRunRequest(randomUUID(), {
+          idempotencyKey: randomUUID(),
+          instruction,
+          projectId: capability.projectId,
+          provider,
+        }),
+      ),
+    );
+    if (!response.ok) {
+      throw new ProjectAgentToolError(response.error.code, response.error.message);
+    }
+    return response.result;
+  }
+
+  async #resolveStoryAgentProvider(capability: ProjectCapability): Promise<StoryAgentProvider> {
     const settings = await this.#modelConfigurationProvider?.get();
     const profile = settings?.profiles.find(
       (candidate) => candidate.id === capability.modelSelection.provider,
@@ -425,20 +495,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         '远端结构化子 Agent 需要配置 API Key Profile。',
       );
     }
-    const response = narrativeStartCurrentStoryStageAgentRunResponseSchema.parse(
-      await this.#kernel.request(
-        createNarrativeStartCurrentStoryStageAgentRunRequest(randomUUID(), {
-          idempotencyKey: randomUUID(),
-          instruction,
-          projectId: capability.projectId,
-          provider,
-        }),
-      ),
-    );
-    if (!response.ok) {
-      throw new ProjectAgentToolError(response.error.code, response.error.message);
-    }
-    return response.result;
+    return provider;
   }
 
   #createAgentOutputMcpServer(capability: AgentOutputCapability): McpProtocolServer {
