@@ -312,6 +312,7 @@ export type ProjectSpaceViewData =
       readonly storyboardPanels: StoryboardPanelAgentProjectWorkspace;
       readonly storyCore: StoryAgentWorkspace;
       readonly storyline: StoryStageAgentWorkspace;
+      readonly worldSnapshot: WorldStateSnapshot | null;
       readonly worldBuilding: StoryStageAgentWorkspace;
     }
   | { readonly kind: 'productionIssues'; readonly workspace: StoryboardReleaseWorkspace }
@@ -538,6 +539,7 @@ export async function loadProjectSpaceView(input: {
       directing,
       shotDesign,
       storyboardPanels,
+      worldSnapshot,
     ] = await Promise.all([
       getCreativeBrief(project.projectId),
       getStoryCore(project.projectId),
@@ -551,6 +553,7 @@ export async function loadProjectSpaceView(input: {
         Promise.resolve({ items: [], projectId: project.projectId, truncated: false }),
       listStoryboardPanels?.(project.projectId) ??
         Promise.resolve({ items: [], projectId: project.projectId, truncated: false }),
+      getPendingWorldState(bridge, project.projectId),
     ]);
     return {
       creativeBrief,
@@ -563,6 +566,7 @@ export async function loadProjectSpaceView(input: {
       storyboardPanels,
       storyCore,
       storyline,
+      worldSnapshot,
       worldBuilding,
     };
   }
@@ -612,6 +616,14 @@ function getCurrentWorldState(
     storyBaselineId: baseline.storyBaselineId,
     worldOrdinal: LATEST_WORLD_ORDINAL,
   });
+}
+
+async function getPendingWorldState(
+  bridge: ProjectSpaceBridge,
+  projectId: string,
+): Promise<WorldStateSnapshot | null> {
+  const overview = await bridge.narrative.getOverview(projectId);
+  return overview === null ? null : getCurrentWorldState(bridge, projectId, overview);
 }
 
 function getStoryboardReleaseWorkspace(

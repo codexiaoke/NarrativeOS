@@ -20,6 +20,7 @@ import type {
   StoryEntityNarrativeProfile,
   StoryPlotStageAgentWorkspace,
   StoryStageAgentWorkspace,
+  StorylineProposal,
   StoryboardReleaseWorkspace,
   StoryboardPanelAgentProjectWorkspace,
   StoryboardPanelAgentWorkspace,
@@ -730,6 +731,7 @@ function ProjectSpaceContent({
         storyboardPanels={data.storyboardPanels}
         storyCore={data.storyCore}
         storyline={data.storyline}
+        worldSnapshot={data.worldSnapshot}
         worldBuilding={data.worldBuilding}
       />
     );
@@ -1687,6 +1689,7 @@ function PendingCandidatesContent({
   storyboardPanels,
   storyCore,
   storyline,
+  worldSnapshot,
   worldBuilding,
 }: {
   readonly creativeBrief: CreativeBriefAgentWorkspace;
@@ -1705,6 +1708,7 @@ function PendingCandidatesContent({
   readonly storyboardPanels: StoryboardPanelAgentProjectWorkspace;
   readonly storyCore: StoryAgentWorkspace;
   readonly storyline: StoryStageAgentWorkspace;
+  readonly worldSnapshot: WorldStateSnapshot | null;
   readonly worldBuilding: StoryStageAgentWorkspace;
 }) {
   const briefCandidate = creativeBrief.latestCandidate;
@@ -1818,6 +1822,12 @@ function PendingCandidatesContent({
             openQuestions={storylineCandidate.content.openQuestions}
             readiness={storyline.reviewReadiness.state}
             reviewDisabled={reviewInProgress}
+            reviewDocument={
+              <StorylineReviewDocument
+                content={storylineCandidate.content}
+                worldSnapshot={worldSnapshot}
+              />
+            }
             reviewing={reviewingCandidateId === storylineCandidate.candidateId}
             status={storylineCandidate.status}
             summary={storylineCandidate.content.summary}
@@ -2455,6 +2465,295 @@ function WorldBuildingReviewDocument({ content }: { readonly content: WorldBuild
       </div>
     </details>
   );
+}
+
+function StorylineReviewDocument({
+  content,
+  worldSnapshot,
+}: {
+  readonly content: StorylineProposal;
+  readonly worldSnapshot: WorldStateSnapshot | null;
+}) {
+  const entityNames = new Map(
+    (worldSnapshot?.entities ?? []).map((entity) => [entity.storyEntityId, entity.displayName]),
+  );
+  const eventNames = new Map(
+    (worldSnapshot?.events ?? []).map((event) => [`existing:${event.storyEventId}`, event.title]),
+  );
+  for (const event of content.events) {
+    eventNames.set(`proposed:${event.proposedEventKey}`, event.title);
+  }
+  const assertionLabels = new Map(
+    (worldSnapshot?.assertions ?? []).map((assertion) => [
+      assertion.assertionId,
+      acceptedAssertionLabel(assertion, entityNames, eventNames),
+    ]),
+  );
+  const decisions = content.decisionProposals ?? [];
+  return (
+    <details className={css.candidateDocument} open>
+      <summary>完整故事线</summary>
+      <div className={css.candidateDocumentBody}>
+        {content.events.length > 0 && (
+          <CandidateDocumentSection title={`新增故事事件（${String(content.events.length)}）`}>
+            <div className={css.candidateDecisions}>
+              {content.events.map((event) => (
+                <StorylineEventDocument
+                  assertionLabels={assertionLabels}
+                  entityNames={entityNames}
+                  event={event}
+                  eventNames={eventNames}
+                  key={event.proposedEventKey}
+                />
+              ))}
+            </div>
+          </CandidateDocumentSection>
+        )}
+        {content.eventRevisions.length > 0 && (
+          <CandidateDocumentSection
+            title={`修订故事事件（${String(content.eventRevisions.length)}）`}
+          >
+            <div className={css.candidateDecisions}>
+              {content.eventRevisions.map((event) => (
+                <StorylineEventDocument
+                  assertionLabels={assertionLabels}
+                  entityNames={entityNames}
+                  event={event}
+                  eventNames={eventNames}
+                  key={event.storyEventId}
+                  revised
+                />
+              ))}
+            </div>
+          </CandidateDocumentSection>
+        )}
+        <CandidateDecisionDocument decisions={decisions} title="待决定的故事线方向" />
+      </div>
+    </details>
+  );
+}
+
+type StorylineEventCandidate =
+  StorylineProposal['events'][number] | StorylineProposal['eventRevisions'][number];
+
+function StorylineEventDocument({
+  assertionLabels,
+  entityNames,
+  event,
+  eventNames,
+  revised = false,
+}: {
+  readonly assertionLabels: ReadonlyMap<string, string>;
+  readonly entityNames: ReadonlyMap<string, string>;
+  readonly event: StorylineEventCandidate;
+  readonly eventNames: ReadonlyMap<string, string>;
+  readonly revised?: boolean;
+}) {
+  return (
+    <article>
+      <h5>
+        {event.title} · {storyEventTypeLabel(event.eventType)}
+        {revised ? '（修订）' : ''}
+      </h5>
+      <p>
+        <strong>触发</strong>
+        {event.trigger}
+      </p>
+      <p>
+        <strong>行动</strong>
+        {event.action}
+      </p>
+      <p>
+        <strong>目标</strong>
+        {event.objective}
+      </p>
+      <p>
+        <strong>转折</strong>
+        {event.turn}
+      </p>
+      <p>
+        <strong>结果</strong>
+        {event.outcome}
+      </p>
+      <p>
+        <strong>地点</strong>
+        {event.location === null
+          ? '未指定固定地点'
+          : (entityNames.get(event.location.storyEntityId) ?? '未识别的正式地点')}
+      </p>
+      <p>
+        <strong>故事时间</strong>
+        {narrativeTimeRangeLabel(event.worldRange)}
+      </p>
+      <p>
+        <strong>叙事呈现时间</strong>
+        {event.discourseRange === null
+          ? '与故事时间一致'
+          : narrativeTimeRangeLabel(event.discourseRange)}
+      </p>
+      <p>
+        <strong>设定依据</strong>
+        {event.evidenceNote}
+      </p>
+      <StorylineReferenceList
+        emptyLabel="故事起点（无前置事件）"
+        label="因果前置"
+        values={event.causalPredecessors.map((predecessor) =>
+          storyEventRefLabel(predecessor, eventNames),
+        )}
+      />
+      <StorylineReferenceList
+        emptyLabel="无明确参与者"
+        label="参与者"
+        values={event.participants.map(
+          (participant) =>
+            `${entityNames.get(participant.storyEntityId) ?? '未识别的正式人物'}（${storyEventRoleLabel(participant.role)}）`,
+        )}
+      />
+      <StorylineStateDeltaDocument
+        assertionLabels={assertionLabels}
+        deltas={event.stateDeltas}
+        entityNames={entityNames}
+      />
+    </article>
+  );
+}
+
+function StorylineReferenceList({
+  emptyLabel,
+  label,
+  values,
+}: {
+  readonly emptyLabel: string;
+  readonly label: string;
+  readonly values: readonly string[];
+}) {
+  return (
+    <div>
+      <strong>{label}</strong>
+      {values.length === 0 ? (
+        <p>{emptyLabel}</p>
+      ) : (
+        <ul>
+          {values.map((value, index) => (
+            <li key={`${value}:${String(index)}`}>{value}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function StorylineStateDeltaDocument({
+  assertionLabels,
+  deltas,
+  entityNames,
+}: {
+  readonly assertionLabels: ReadonlyMap<string, string>;
+  readonly deltas: StorylineEventCandidate['stateDeltas'];
+  readonly entityNames: ReadonlyMap<string, string>;
+}) {
+  return (
+    <div>
+      <strong>状态变化</strong>
+      {deltas.length === 0 ? (
+        <p>无正式状态变化</p>
+      ) : (
+        <ul>
+          {deltas.map((delta, index) => {
+            if (delta.kind === 'end_fact') {
+              return (
+                <li key={`end:${delta.assertionId}:${String(index)}`}>
+                  结束“{assertionLabels.get(delta.assertionId) ?? '一条既有正式事实'}” · 从故事时间
+                  #{String(delta.endWorldOrdinal)} 起
+                </li>
+              );
+            }
+            const subject = entityNames.get(delta.subject.storyEntityId) ?? '未识别的正式对象';
+            const object =
+              delta.predicateKind === 'relation'
+                ? (entityNames.get(delta.object.storyEntityId) ?? '未识别的正式对象')
+                : storyScalarLabel(delta.value);
+            return (
+              <li key={`assert:${delta.predicateDefinitionId}:${String(index)}`}>
+                {subject} · {storyPredicateLabel(delta.predicateDefinitionId)} · {object} · 故事时间
+                {narrativeTimeRangeLabel(delta.worldRange)}
+                {delta.discourseRange === null
+                  ? ' · 叙事时间与故事时间一致'
+                  : ` · 叙事时间${narrativeTimeRangeLabel(delta.discourseRange)}`}
+                {delta.supersedesAssertionId === null ? '' : ' · 替换一条既有正式事实'}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function storyEventRefLabel(
+  ref: StorylineEventCandidate['causalPredecessors'][number],
+  eventNames: ReadonlyMap<string, string>,
+): string {
+  return ref.kind === 'proposed'
+    ? (eventNames.get(`proposed:${ref.proposedEventKey}`) ?? '本候选中的新事件')
+    : (eventNames.get(`existing:${ref.storyEventId}`) ?? '既有正式事件');
+}
+
+function acceptedAssertionLabel(
+  assertion: WorldStateSnapshot['assertions'][number],
+  entityNames: ReadonlyMap<string, string>,
+  eventNames: ReadonlyMap<string, string>,
+): string {
+  const subject = storyNodeRefLabel(assertion.subject, entityNames, eventNames);
+  const object =
+    assertion.predicateKind === 'relation'
+      ? storyNodeRefLabel(assertion.object, entityNames, eventNames)
+      : storyScalarLabel(assertion.scalarValue);
+  return `${subject} · ${storyPredicateLabel(assertion.predicateDefinitionId)} · ${object}`;
+}
+
+function storyNodeRefLabel(
+  ref: WorldStateSnapshot['assertions'][number]['subject'],
+  entityNames: ReadonlyMap<string, string>,
+  eventNames: ReadonlyMap<string, string>,
+): string {
+  return ref.kind === 'entity'
+    ? (entityNames.get(ref.storyEntityId) ?? '未识别的正式对象')
+    : (eventNames.get(`existing:${ref.storyEventId}`) ?? '既有正式事件');
+}
+
+function storyEventTypeLabel(eventType: StorylineEventCandidate['eventType']): string {
+  const labels: Readonly<Record<StorylineEventCandidate['eventType'], string>> = {
+    action: '行动',
+    decision: '决定',
+    death: '死亡',
+    deception: '欺骗',
+    discovery: '发现',
+    injury: '受伤',
+    movement: '移动',
+    relationship_change: '关系变化',
+    revelation: '揭示',
+    rule_effect: '规则作用',
+    transfer: '交接',
+  };
+  return labels[eventType];
+}
+
+function storyEventRoleLabel(
+  role: StorylineEventCandidate['participants'][number]['role'],
+): string {
+  const labels: Readonly<Record<StorylineEventCandidate['participants'][number]['role'], string>> =
+    {
+      actor: '行动者',
+      affected: '受影响者',
+      beneficiary: '受益者',
+      instigator: '发起者',
+      observer: '观察者',
+      recipient: '接收者',
+      target: '目标对象',
+    };
+  return labels[role];
 }
 
 type WorldEntityCandidate =

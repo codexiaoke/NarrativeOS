@@ -49,6 +49,10 @@ const MAIN_BRANCH_ID = '2bfd24c9-7ef8-4865-9a25-41959c614077';
 const MAIN_REALITY_FRAME_ID = '087312ae-50cb-4a91-b9a4-cfa6f60e15a4';
 const CHARACTER_ID = '735a49c2-fd8a-4648-b73d-5ce119086d95';
 const SECOND_CHARACTER_ID = '2d88d667-8169-4d83-aa24-fec6f5e985cd';
+const LOCATION_ID = 'b1da4438-caf4-4f30-bad7-f4e1581ab950';
+const EXISTING_EVENT_ID = '42907af8-8e07-4c95-9962-f5896015c453';
+const EXISTING_EVENT_VERSION_ID = 'b342b3cb-0922-488c-80a2-94b3a8201a0d';
+const EXISTING_ASSERTION_ID = '90f30cbe-9eb7-4ad8-98ca-df8ab2419b32';
 const FORMAL_SCRIPT_VERSION_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30601';
 const STORY_CANDIDATE_ID = '610f7b9a-b1b4-4d0e-9af6-e4817c2374da';
 const MEDIA_GENERATION_HANDOFF_ID = '740af6d7-2ccd-4bcf-96db-e923a577bc48';
@@ -698,12 +702,14 @@ describe('ProjectSpacePanel', () => {
     const rejectScreenplayAgentCandidate = vi.fn(async () => emptyScreenplayWorkspace);
     const runtime = projectSpaceBridge({
       getCreativeBriefAgentWorkspace: async () => emptyCreativeBriefWorkspace,
+      getOverview: async () => narrativeOverview,
       getScreenplayAgentWorkspace: async () => screenplayCandidateWorkspace,
       getStoryAgentWorkspace: async () => emptyStoryCoreWorkspace,
       getStoryPlotStageAgentWorkspace: async (_projectId, stageId) =>
         stageId === 'plot_structure' ? plotCandidateWorkspace : sceneCandidateWorkspace,
       getStoryStageAgentWorkspace: async (_projectId, stageId) =>
         stageId === 'world_building' ? worldCandidateWorkspace : storylineCandidateWorkspace,
+      getWorldState: async () => storylineWorldState,
       rejectScreenplayAgentCandidate,
       rejectStoryPlotStageAgentCandidate,
       rejectStoryStageAgentCandidate,
@@ -733,8 +739,19 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByRole('heading', { name: '新增关系与事实（1）' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: '林雨 · 位于 · 雨夜车站' })).toBeTruthy();
     expect(screen.getByText('#0 起')).toBeTruthy();
+    expect(screen.getByText('完整故事线')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '雨夜错身 · 移动' })).toBeTruthy();
+    expect(screen.getByText('让姐妹第一次进入同一空间。')).toBeTruthy();
+    expect(screen.getByText('末班车进站')).toBeTruthy();
+    expect(screen.getAllByText('林舟（行动者）')).toHaveLength(2);
+    expect(screen.getAllByText('雨夜车站').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/林舟 · 位于 · 雨夜车站/u)).toHaveLength(2);
+    expect(screen.getByRole('heading', { name: '末班车进站（校正） · 移动（修订）' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '谁先确认身份？' })).toBeTruthy();
     expect(screen.getByText('1 场 · 1 句对白 · 1 段动作')).toBeTruthy();
     expect(screen.queryByText('不应向普通用户展示的推理过程')).toBeNull();
+    expect(screen.queryByText(EXISTING_EVENT_ID)).toBeNull();
+    expect(screen.queryByText(EXISTING_EVENT_VERSION_ID)).toBeNull();
 
     fireEvent.click(reviewButton('人物、地点与世界规则', '放弃'));
     await waitFor(() => expect(rejectStoryStageAgentCandidate).toHaveBeenCalledTimes(1));
@@ -1448,20 +1465,72 @@ const storylineCandidateWorkspace: StoryStageAgentWorkspace = {
   latestCandidate: {
     candidateId: 'f07c3c61-169d-4e6d-80db-55a7bff30201',
     content: {
-      eventRevisions: [],
-      events: [
+      decisionProposals: [
         {
-          action: '两人在同一列末班车的两侧下车，又在人潮中错过。',
+          allowCustom: true,
+          context: '确认身份的先后会改变这一段的情感主动权。',
+          options: [
+            {
+              description: '让林舟先认出对方并主动追上。',
+              impact: '林舟承担行动推进。',
+              label: '林舟先确认',
+              optionId: 'lin_first',
+            },
+          ],
+          question: '谁先确认身份？',
+          recommendationReason: '让主角主动追上更能兑现寻找目标。',
+          recommendedOptionId: 'lin_first',
+        },
+      ],
+      eventRevisions: [
+        {
+          action: '末班车在暴雨中驶入站台，两人分别从相邻车门下车。',
           causalPredecessors: [],
           discourseRange: null,
           eventType: 'movement',
+          evidenceNote: '校正正式事件的下车方向，避免空间穿帮。',
+          expectedStoryEventVersionId: EXISTING_EVENT_VERSION_ID,
+          location: { storyEntityId: LOCATION_ID },
+          objective: '建立两人即将错身的空间关系。',
+          outcome: '两人进入同一站台区域。',
+          participants: [{ role: 'actor', storyEntityId: CHARACTER_ID }],
+          stateDeltas: [],
+          storyEventId: EXISTING_EVENT_ID,
+          title: '末班车进站（校正）',
+          trigger: '末班车到达旧车站。',
+          turn: '暴雨遮住相邻车门的视线。',
+          worldRange: { endOrdinal: 1, startOrdinal: 0 },
+        },
+      ],
+      events: [
+        {
+          action: '两人在同一列末班车的两侧下车，又在人潮中错过。',
+          causalPredecessors: [{ kind: 'existing', storyEventId: EXISTING_EVENT_ID }],
+          discourseRange: null,
+          eventType: 'movement',
           evidenceNote: '来自用户描述的雨夜车站重逢。',
-          location: null,
+          location: { storyEntityId: LOCATION_ID },
           objective: '让姐妹第一次进入同一空间。',
           outcome: '她们只看见一个似曾相识的背影。',
-          participants: [],
+          participants: [{ role: 'actor', storyEntityId: CHARACTER_ID }],
           proposedEventKey: 'missed_reunion',
-          stateDeltas: [],
+          stateDeltas: [
+            {
+              discourseRange: null,
+              kind: 'assert_fact',
+              object: { storyEntityId: LOCATION_ID },
+              predicateDefinitionId: 'nos.rel.located_at',
+              predicateKind: 'relation',
+              subject: { storyEntityId: CHARACTER_ID },
+              supersedesAssertionId: null,
+              worldRange: { endOrdinal: null, startOrdinal: 2 },
+            },
+            {
+              assertionId: EXISTING_ASSERTION_ID,
+              endWorldOrdinal: 2,
+              kind: 'end_fact',
+            },
+          ],
           title: '雨夜错身',
           trigger: '末班车同时到站。',
           turn: '姐姐听见童年昵称却没有回头。',
@@ -1983,6 +2052,88 @@ const worldState: WorldStateSnapshot = {
   ],
   events: [],
   inverseRelations: [],
+};
+
+const storylineWorldState: WorldStateSnapshot = {
+  ...worldState,
+  assertions: [
+    {
+      assertionId: EXISTING_ASSERTION_ID,
+      assertionKind: 'author_decision',
+      branchId: MAIN_BRANCH_ID,
+      canonScopeId: CANON_SCOPE_ID,
+      confidence: 1,
+      createdAt: NOW,
+      createdBy: 'user',
+      discourseRange: null,
+      endedAtWorldOrdinal: null,
+      evidence: [
+        {
+          evidenceId: '15621dcf-0d8b-4f4e-b42e-2b14a6c95522',
+          kind: 'author_decision',
+          note: '林舟随末班车抵达旧车站。',
+        },
+      ],
+      object: { kind: 'entity', storyEntityId: LOCATION_ID },
+      ontologyReleaseId: 'core:narrative:v1',
+      predicateDefinitionId: 'nos.rel.located_at',
+      predicateKind: 'relation',
+      realityFrameId: MAIN_REALITY_FRAME_ID,
+      reviewStatus: 'accepted',
+      subject: { kind: 'entity', storyEntityId: CHARACTER_ID },
+      supersedesAssertionId: null,
+      worldRange: { endOrdinal: null, startOrdinal: 0 },
+    },
+  ],
+  entities: [
+    ...worldState.entities,
+    {
+      aliases: ['旧车站'],
+      canonScopeId: CANON_SCOPE_ID,
+      createdAt: NOW,
+      createdBy: 'user',
+      description: '暴雨中的海边末班车站。',
+      displayName: '雨夜车站',
+      entityTypeId: 'nos.core.location',
+      narrativeProfile: null,
+      storyEntityId: LOCATION_ID,
+      storyEntityVersionId: 'a898ea08-a4b6-41cb-8496-fe2569697835',
+      version: 1,
+    },
+  ],
+  events: [
+    {
+      action: '末班车驶入暴雨中的旧站台。',
+      branchId: MAIN_BRANCH_ID,
+      causalPredecessorEventIds: [],
+      canonScopeId: CANON_SCOPE_ID,
+      createdAt: NOW,
+      createdBy: 'user',
+      discourseRange: null,
+      eventType: 'movement',
+      evidence: [
+        {
+          evidenceId: '47b8b511-0d25-45f8-8416-b7d08c244f21',
+          kind: 'author_decision',
+          note: '末班车到站是错身事件的因果起点。',
+        },
+      ],
+      locationEntityId: LOCATION_ID,
+      objective: '把主要人物带入同一空间。',
+      outcome: '两人抵达旧车站。',
+      participants: [{ role: 'actor', storyEntityId: CHARACTER_ID }],
+      realityFrameId: MAIN_REALITY_FRAME_ID,
+      reviewStatus: 'accepted',
+      stateDeltas: [],
+      storyEventId: EXISTING_EVENT_ID,
+      storyEventVersionId: EXISTING_EVENT_VERSION_ID,
+      title: '末班车进站',
+      trigger: '列车进入末班运行时段。',
+      turn: '暴雨遮住站台视线。',
+      version: 1,
+      worldRange: { endOrdinal: 1, startOrdinal: 0 },
+    },
+  ],
 };
 
 const scriptWorldState: WorldStateSnapshot = {

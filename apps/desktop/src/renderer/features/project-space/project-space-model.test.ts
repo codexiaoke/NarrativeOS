@@ -254,6 +254,7 @@ describe('project-space-model', () => {
 
   it('loads every reviewable story workspace into the user pending view', async () => {
     const base = rejectingBridge().bridge;
+    const getOverview = vi.fn(async () => null);
     const getCreativeBriefAgentWorkspace = vi.fn(async () => emptyCreativeBriefWorkspace);
     const getStoryAgentWorkspace = vi.fn(async () => emptyStoryCoreWorkspace);
     const getStoryStageAgentWorkspace = vi.fn(
@@ -280,6 +281,7 @@ describe('project-space-model', () => {
       narrative: {
         ...base.narrative,
         getCreativeBriefAgentWorkspace,
+        getOverview,
         getScreenplayAgentWorkspace,
         getStoryAgentWorkspace,
         getStoryPlotStageAgentWorkspace,
@@ -300,7 +302,9 @@ describe('project-space-model', () => {
     });
 
     expect(view.kind).toBe('pending');
+    if (view.kind === 'pending') expect(view.worldSnapshot).toBeNull();
     expect(getCreativeBriefAgentWorkspace).toHaveBeenCalledWith(project.projectId);
+    expect(getOverview).toHaveBeenCalledWith(project.projectId);
     expect(getStoryAgentWorkspace).toHaveBeenCalledWith(project.projectId);
     expect(getStoryStageAgentWorkspace.mock.calls.map((call) => call[1])).toEqual([
       'world_building',
