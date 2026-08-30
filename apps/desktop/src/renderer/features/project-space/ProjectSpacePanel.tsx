@@ -646,6 +646,9 @@ function ProjectSpaceContent({
     if (data.snapshot === null) {
       return <EmptyState description="故事尚未建立人物与世界内容。" />;
     }
+    if (tabId === 'storyline') {
+      return <StorylineContent focusTargetKey={focusTargetKey} snapshot={data.snapshot} />;
+    }
     return <WorldContent focusTargetKey={focusTargetKey} snapshot={data.snapshot} tabId={tabId} />;
   }
 
@@ -1278,6 +1281,135 @@ function WorldContent({
   );
 }
 
+function StorylineContent({
+  focusTargetKey,
+  snapshot,
+}: {
+  readonly focusTargetKey?: string | undefined;
+  readonly snapshot: WorldStateSnapshot;
+}) {
+  const entityNames = new Map(
+    snapshot.entities.map((entity) => [entity.storyEntityId, entity.displayName]),
+  );
+  const eventNames = new Map(snapshot.events.map((event) => [event.storyEventId, event.title]));
+  const acceptedEventNames = new Map(
+    [...eventNames].map(([eventId, title]) => [`existing:${eventId}`, title]),
+  );
+  const assertionLabels = new Map(
+    snapshot.assertions.map((assertion) => [
+      assertion.assertionId,
+      acceptedAssertionLabel(assertion, entityNames, acceptedEventNames),
+    ]),
+  );
+  const events = snapshot.events.toSorted(
+    (left, right) =>
+      left.worldRange.startOrdinal - right.worldRange.startOrdinal ||
+      left.title.localeCompare(right.title, 'zh-CN'),
+  );
+  if (events.length === 0) {
+    return <EmptyState description="当前项目还没有正式故事事件。" />;
+  }
+  return (
+    <div className={css.stack}>
+      <MetricGrid
+        items={[
+          { label: '正式事件', value: String(events.length) },
+          {
+            label: '因果连接',
+            value: String(
+              events.reduce((count, event) => count + event.causalPredecessorEventIds.length, 0),
+            ),
+          },
+          {
+            label: '状态变化',
+            value: String(events.reduce((count, event) => count + event.stateDeltas.length, 0)),
+          },
+        ]}
+      />
+      {events.map((event, index) => (
+        <ContentCard
+          eyebrow={`事件 ${String(index + 1)} · ${storyEventTypeLabel(event.eventType)}`}
+          focusKey={`event:${event.storyEventId}`}
+          focused={focusTargetKey === `event:${event.storyEventId}`}
+          key={event.storyEventId}
+          title={event.title}
+        >
+          <p>
+            <strong>触发</strong>
+            {event.trigger ?? '未填写'}
+          </p>
+          <p>
+            <strong>行动</strong>
+            {event.action ?? '未填写'}
+          </p>
+          <p>
+            <strong>目标</strong>
+            {event.objective ?? '未填写'}
+          </p>
+          <p>
+            <strong>转折</strong>
+            {event.turn ?? '未填写'}
+          </p>
+          <p>
+            <strong>结果</strong>
+            {event.outcome ?? '未填写'}
+          </p>
+          <p>
+            <strong>地点</strong>
+            {event.locationEntityId === null
+              ? '未指定固定地点'
+              : (entityNames.get(event.locationEntityId) ?? '未识别的正式地点')}
+          </p>
+          <p>
+            <strong>故事时间</strong>
+            {narrativeTimeRangeLabel(event.worldRange)}
+          </p>
+          <p>
+            <strong>叙事呈现时间</strong>
+            {event.discourseRange === null
+              ? '与故事时间一致'
+              : narrativeTimeRangeLabel(event.discourseRange)}
+          </p>
+          <StorylineReferenceList
+            emptyLabel="故事起点（无前置事件）"
+            label="因果前置"
+            values={event.causalPredecessorEventIds.map(
+              (eventId) => eventNames.get(eventId) ?? '未识别的正式事件',
+            )}
+          />
+          <StorylineReferenceList
+            emptyLabel="无明确参与者"
+            label="参与者"
+            values={event.participants.map(
+              (participant) =>
+                `${entityNames.get(participant.storyEntityId) ?? '未识别的正式人物'}（${storyEventRoleLabel(participant.role)}）`,
+            )}
+          />
+          <StorylineReferenceList
+            emptyLabel="没有单独的设定依据"
+            label="设定依据"
+            values={event.evidence.map((evidence) =>
+              evidence.kind === 'author_decision'
+                ? evidence.note
+                : `来源片段：${evidence.locatorLabel}`,
+            )}
+          />
+          <StorylineReferenceList
+            emptyLabel="无正式状态变化"
+            label="状态变化"
+            values={event.stateDeltas.map((delta) => {
+              const assertion = assertionLabels.get(delta.assertionId) ?? '一条正式事实';
+              return delta.kind === 'assert_fact'
+                ? `建立“${assertion}”`
+                : `结束“${assertion}” · 从故事时间 #${String(delta.endWorldOrdinal)} 起`;
+            })}
+          />
+        </ContentCard>
+      ))}
+    </div>
+  );
+}
+
 function PlotContent({
   focusTargetKey,
   snapshot,
@@ -1289,29 +1421,6 @@ function PlotContent({
 }) {
   const plan = snapshot.currentVersion;
   if (plan === null) return <EmptyState description="当前项目还没有正式剧情规划。" />;
-  if (tabId === 'storyline') {
-    return (
-      <div className={css.stack}>
-        <MetricGrid
-          items={[
-            { label: '故事线', value: String(plan.plotThreads.length) },
-            { label: '戏剧义务', value: String(plan.dramaticObligations.length) },
-            { label: '人物弧', value: String(plan.arcContracts.length) },
-          ]}
-        />
-        {plan.plotThreads.map((thread) => (
-          <ContentCard
-            eyebrow={plotThreadKindLabel(thread.kind)}
-            key={thread.plotThreadId}
-            title={thread.title}
-          >
-            <p>{thread.goal}</p>
-            <p className={css.secondaryText}>{thread.conflict}</p>
-          </ContentCard>
-        ))}
-      </div>
-    );
-  }
   if (tabId === 'scenes') {
     const orderedSceneIds = plan.episodeContracts.flatMap((episode) => episode.sceneContractIds);
     const sceneOrder = new Map(orderedSceneIds.map((id, index) => [id, index]));
@@ -3714,17 +3823,6 @@ function entityTypeLabel(type: string): string {
     'nos.core.world_rule': '世界规则',
   };
   return labels[type] ?? '故事对象';
-}
-
-function plotThreadKindLabel(kind: string): string {
-  const labels: Readonly<Record<string, string>> = {
-    antagonist: '对抗线',
-    mystery: '悬念线',
-    primary: '主线',
-    relationship: '关系线',
-    secondary: '副线',
-  };
-  return labels[kind] ?? '故事线';
 }
 
 function screenplayEpisodeStateLabel(

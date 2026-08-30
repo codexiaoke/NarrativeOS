@@ -690,6 +690,41 @@ describe('ProjectSpacePanel', () => {
     await act(async () => adoption.resolve(adoptedResult));
   });
 
+  it('shows accepted Story Events as the formal Storyline without exposing internal ids', async () => {
+    const getPlotPlan = vi.fn(async (input: { readonly projectId: string }) => ({
+      currentVersion: null,
+      projectId: input.projectId,
+      state: 'not_initialized' as const,
+    }));
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getOverview: async () => narrativeOverview,
+          getPlotPlan,
+          getWorldState: async () => storylineWorldState,
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+
+    fireEvent.click(screen.getByRole('button', { name: '故事线' }));
+
+    expect(await screen.findByRole('heading', { name: '末班车进站' })).toBeTruthy();
+    expect(screen.getByText('正式事件')).toBeTruthy();
+    expect(screen.getByText('末班车驶入暴雨中的旧站台。')).toBeTruthy();
+    expect(screen.getByText('把主要人物带入同一空间。')).toBeTruthy();
+    expect(screen.getByText('林舟（行动者）')).toBeTruthy();
+    expect(screen.getByText('雨夜车站')).toBeTruthy();
+    expect(screen.getByText('末班车到站是错身事件的因果起点。')).toBeTruthy();
+    expect(screen.getByText('故事起点（无前置事件）')).toBeTruthy();
+    expect(screen.getByText('无正式状态变化')).toBeTruthy();
+    expect(screen.queryByText(EXISTING_EVENT_ID)).toBeNull();
+    expect(screen.queryByText(EXISTING_EVENT_VERSION_ID)).toBeNull();
+    expect(getPlotPlan).not.toHaveBeenCalled();
+  });
+
   it('lets a user review every later story candidate without exposing model rationale', async () => {
     const rejectStoryStageAgentCandidate = vi.fn(async (input) =>
       input.stageId === 'world_building' ? emptyWorldBuildingWorkspace : emptyStorylineWorkspace,

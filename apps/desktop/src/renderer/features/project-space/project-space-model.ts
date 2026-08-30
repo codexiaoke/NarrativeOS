@@ -374,7 +374,7 @@ export async function loadProjectSpaceView(input: {
     if (tabId === 'overview') {
       return { kind: 'overview', overview: await bridge.narrative.getOverview(project.projectId) };
     }
-    if (tabId === 'characters' || tabId === 'world') {
+    if (tabId === 'characters' || tabId === 'world' || tabId === 'storyline') {
       const overview = await bridge.narrative.getOverview(project.projectId);
       if (overview === null) {
         return tabId === 'characters'

@@ -215,6 +215,44 @@ describe('project-space-model', () => {
     );
   });
 
+  it('loads accepted Story Events instead of a future Plot Plan for the Storyline tab', async () => {
+    const getWorldState = vi.fn<ProjectSpaceBridge['narrative']['getWorldState']>(
+      async (): Promise<never> => {
+        throw new Error('getWorldState');
+      },
+    );
+    const getPlotPlan = vi.fn(async () => ({
+      currentVersion: null,
+      projectId: project.projectId,
+      state: 'not_initialized' as const,
+    }));
+    const base = rejectingBridge().bridge;
+
+    await expect(
+      loadProjectSpaceView({
+        bridge: {
+          ...base,
+          narrative: {
+            ...base.narrative,
+            getOverview: async () => overviewWithDistinctCanons,
+            getPlotPlan,
+            getWorldState,
+          },
+        },
+        moduleId: 'story',
+        project,
+        tabId: 'storyline',
+      }),
+    ).rejects.toThrow('getWorldState');
+
+    expect(getWorldState).toHaveBeenCalledWith(
+      expect.objectContaining({
+        storyBaselineId: overviewWithDistinctCanons.currentStoryBaseline.storyBaselineId,
+      }),
+    );
+    expect(getPlotPlan).not.toHaveBeenCalled();
+  });
+
   it('loads narrative character truth and the current production look workspace together', async () => {
     const getWorldState = vi.fn<ProjectSpaceBridge['narrative']['getWorldState']>(
       async (): Promise<never> => {
