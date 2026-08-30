@@ -723,7 +723,16 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByRole('heading', { name: '扩展作品分集' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: '场景、节拍与对白意图' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: '第 1 集 · 雨夜重逢' })).toBeTruthy();
-    expect(screen.getByText('新增 1 项 · 修订 0 项 · 关系与事实 0 项')).toBeTruthy();
+    expect(screen.getByText('新增 2 项 · 修订 0 项 · 关系与事实 1 项')).toBeTruthy();
+    expect(screen.getByText('完整人物与世界')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '林雨 · 人物' })).toBeTruthy();
+    expect(screen.getByText('在末班车离开前找到失散的妹妹。')).toBeTruthy();
+    expect(screen.getByText('父亲的旧相机')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '雨夜车站 · 地点' })).toBeTruthy();
+    expect(screen.getByText('站台尽头只允许一条通往旧候车室的通道。')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '新增关系与事实（1）' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '林雨 · 位于 · 雨夜车站' })).toBeTruthy();
+    expect(screen.getByText('#0 起')).toBeTruthy();
     expect(screen.getByText('1 场 · 1 句对白 · 1 段动作')).toBeTruthy();
     expect(screen.queryByText('不应向普通用户展示的推理过程')).toBeNull();
 
@@ -1339,7 +1348,17 @@ const worldCandidateWorkspace: StoryStageAgentWorkspace = {
   latestCandidate: {
     candidateId: 'f07c3c61-169d-4e6d-80db-55a7bff30101',
     content: {
-      assertions: [],
+      assertions: [
+        {
+          discourseRange: null,
+          object: { kind: 'proposed', proposedEntityKey: 'rain_station' },
+          predicateDefinitionId: 'nos.rel.located_at',
+          predicateKind: 'relation',
+          subject: { kind: 'proposed', proposedEntityKey: 'lin_yu' },
+          supersedesAssertionId: null,
+          worldRange: { endOrdinal: null, startOrdinal: 0 },
+        },
+      ],
       assertionEnds: [],
       entities: [
         {
@@ -1347,8 +1366,48 @@ const worldCandidateWorkspace: StoryStageAgentWorkspace = {
           description: '离家二十年、在雨夜回到旧车站的摄影师。',
           displayName: '林雨',
           entityTypeId: 'nos.core.character',
-          narrativeProfile: null,
+          narrativeProfile: {
+            appearance: {
+              everydayStyle: '深色防水外套配旧相机包。',
+              hairAndMakeup: '短发被雨打湿，不做精致妆面。',
+              identityMarkers: ['父亲的旧相机'],
+              stablePhysicalTraits: ['左手虎口有旧疤'],
+              states: [
+                {
+                  continuityRequirements: ['外套从肩部开始逐渐湿透'],
+                  description: '进入暴雨后的湿透状态。',
+                  forbiddenElements: ['湿痕不能在后续镜头突然消失'],
+                  label: '雨中寻找',
+                  stateKey: 'searching_in_rain',
+                  trigger: '林雨离开候车室进入站台暴雨。',
+                },
+              ],
+            },
+            arcDirection: '从等待妹妹先原谅，到主动承认当年的离开。',
+            centralConflict: '越接近妹妹，越害怕真相证明自己来得太迟。',
+            externalGoal: '在末班车离开前找到失散的妹妹。',
+            internalNeed: '承认自己当年离开造成的伤害。',
+            personalityTraits: ['克制', '敏锐'],
+            profileKind: 'character',
+            secrets: ['她一直保留妹妹寄出的最后一张车票'],
+            speechStyle: '句子短，习惯先观察再回答。',
+            storyFunction: '推动雨夜寻找并承担和解选择的主角。',
+          },
           proposedEntityKey: 'lin_yu',
+        },
+        {
+          aliases: ['旧车站'],
+          description: '暴雨中即将停运的老式海边车站。',
+          displayName: '雨夜车站',
+          entityTypeId: 'nos.core.location',
+          narrativeProfile: {
+            atmosphere: '雨声、旧广播和昏黄灯管构成封闭压迫感。',
+            dramaticFunction: '让姐妹在有限路线里数次擦肩并最终相认。',
+            profileKind: 'location',
+            socialMeaning: '一座见证离开与归来的公共记忆空间。',
+            spatialRules: ['站台尽头只允许一条通往旧候车室的通道。'],
+          },
+          proposedEntityKey: 'rain_station',
         },
       ],
       entityRevisions: [],

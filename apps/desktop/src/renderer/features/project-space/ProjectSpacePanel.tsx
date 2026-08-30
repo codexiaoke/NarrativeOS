@@ -4,6 +4,7 @@ import type {
   ArtifactRecord,
   CreativeBriefAgentWorkspace,
   CreativeBriefCandidateContent,
+  CreativeDecisionProposal,
   PlotPlanSnapshot,
   ProjectSummary,
   SceneDirectingAgentProjectWorkspace,
@@ -16,6 +17,7 @@ import type {
   StoryAgentWorkspace,
   StoryCoreCandidateContent,
   StoryDevelopmentWorkflow,
+  StoryEntityNarrativeProfile,
   StoryPlotStageAgentWorkspace,
   StoryStageAgentWorkspace,
   StoryboardReleaseWorkspace,
@@ -26,6 +28,7 @@ import type {
   StructuredScriptVersion,
   VisualBibleWorkspace,
   WorldStateSnapshot,
+  WorldBuildingProposal,
 } from '@narrativeos/contracts';
 
 import {
@@ -1794,6 +1797,7 @@ function PendingCandidatesContent({
             openQuestions={worldCandidate.content.openQuestions}
             readiness={worldBuilding.reviewReadiness.state}
             reviewDisabled={reviewInProgress}
+            reviewDocument={<WorldBuildingReviewDocument content={worldCandidate.content} />}
             reviewing={reviewingCandidateId === worldCandidate.candidateId}
             status={worldCandidate.status}
             summary={worldCandidate.content.summary}
@@ -2258,34 +2262,7 @@ function CreativeBriefReviewDocument({
             <CandidateDocumentList label="制作约束" values={analysis.productionConstraints} />
           </CandidateDocumentSection>
         )}
-        {decisions.length > 0 && (
-          <CandidateDocumentSection title="待决定的创作方向">
-            <div className={css.candidateDecisions}>
-              {decisions.map((decision) => (
-                <article key={decision.question}>
-                  <h5>{decision.question}</h5>
-                  <p>{decision.context}</p>
-                  <ul>
-                    {decision.options.map((option) => (
-                      <li key={option.optionId}>
-                        <strong>
-                          {option.label}
-                          {option.optionId === decision.recommendedOptionId ? '（推荐）' : ''}
-                        </strong>
-                        <span>{option.description}</span>
-                        <small>影响：{option.impact}</small>
-                      </li>
-                    ))}
-                  </ul>
-                  <p>
-                    <strong>推荐理由</strong>
-                    {decision.recommendationReason}
-                  </p>
-                </article>
-              ))}
-            </div>
-          </CandidateDocumentSection>
-        )}
+        <CandidateDecisionDocument decisions={decisions} title="待决定的创作方向" />
       </div>
     </details>
   );
@@ -2382,36 +2359,370 @@ function StoryCoreReviewDocument({ content }: { readonly content: StoryCoreCandi
             {storyCore.emotionalPromise.endingDirection}
           </p>
         </CandidateDocumentSection>
-        {decisions.length > 0 && (
-          <CandidateDocumentSection title="待决定的故事方向">
+        <CandidateDecisionDocument decisions={decisions} title="待决定的故事方向" />
+      </div>
+    </details>
+  );
+}
+
+function WorldBuildingReviewDocument({ content }: { readonly content: WorldBuildingProposal }) {
+  const entityNames = new Map<string, string>();
+  for (const entity of content.entities) {
+    entityNames.set(`proposed:${entity.proposedEntityKey}`, entity.displayName);
+  }
+  for (const entity of content.entityRevisions) {
+    entityNames.set(`existing:${entity.storyEntityId}`, entity.displayName);
+  }
+  const decisions = content.decisionProposals ?? [];
+  return (
+    <details className={css.candidateDocument} open>
+      <summary>完整人物与世界</summary>
+      <div className={css.candidateDocumentBody}>
+        {content.entities.length > 0 && (
+          <CandidateDocumentSection
+            title={`新增人物与世界对象（${String(content.entities.length)}）`}
+          >
             <div className={css.candidateDecisions}>
-              {decisions.map((decision) => (
-                <article key={decision.question}>
-                  <h5>{decision.question}</h5>
-                  <p>{decision.context}</p>
-                  <ul>
-                    {decision.options.map((option) => (
-                      <li key={option.optionId}>
-                        <strong>
-                          {option.label}
-                          {option.optionId === decision.recommendedOptionId ? '（推荐）' : ''}
-                        </strong>
-                        <span>{option.description}</span>
-                        <small>影响：{option.impact}</small>
-                      </li>
-                    ))}
-                  </ul>
-                  <p>
-                    <strong>推荐理由</strong>
-                    {decision.recommendationReason}
-                  </p>
-                </article>
+              {content.entities.map((entity) => (
+                <WorldEntityDocument entity={entity} key={entity.proposedEntityKey} />
               ))}
             </div>
           </CandidateDocumentSection>
         )}
+        {content.entityRevisions.length > 0 && (
+          <CandidateDocumentSection
+            title={`修订人物与世界对象（${String(content.entityRevisions.length)}）`}
+          >
+            <div className={css.candidateDecisions}>
+              {content.entityRevisions.map((entity) => (
+                <WorldEntityDocument entity={entity} key={entity.storyEntityId} revised />
+              ))}
+            </div>
+          </CandidateDocumentSection>
+        )}
+        {content.assertions.length > 0 && (
+          <CandidateDocumentSection
+            title={`新增关系与事实（${String(content.assertions.length)}）`}
+          >
+            <div className={css.candidateDecisions}>
+              {content.assertions.map((assertion, index) => {
+                const subject = worldEntityRefLabel(assertion.subject, entityNames);
+                const object =
+                  assertion.predicateKind === 'relation'
+                    ? worldEntityRefLabel(assertion.object, entityNames)
+                    : storyScalarLabel(assertion.value);
+                return (
+                  <article
+                    key={`${assertion.predicateDefinitionId}:${subject}:${object}:${String(index)}`}
+                  >
+                    <h5>
+                      {subject} · {storyPredicateLabel(assertion.predicateDefinitionId)} · {object}
+                    </h5>
+                    <p>
+                      <strong>故事时间</strong>
+                      {narrativeTimeRangeLabel(assertion.worldRange)}
+                    </p>
+                    {assertion.discourseRange !== null && (
+                      <p>
+                        <strong>叙事呈现时间</strong>
+                        {narrativeTimeRangeLabel(assertion.discourseRange)}
+                      </p>
+                    )}
+                    {assertion.supersedesAssertionId !== null && (
+                      <p>
+                        <strong>变更方式</strong>
+                        替换一条现有正式事实
+                      </p>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          </CandidateDocumentSection>
+        )}
+        {content.assertionEnds.length > 0 && (
+          <CandidateDocumentSection title={`结束旧事实（${String(content.assertionEnds.length)}）`}>
+            <ul>
+              {content.assertionEnds.map((assertionEnd) => (
+                <li key={assertionEnd.assertionId}>
+                  一条现有正式事实将在故事时间 #{String(assertionEnd.endWorldOrdinal)} 结束
+                </li>
+              ))}
+            </ul>
+          </CandidateDocumentSection>
+        )}
+        <CandidateDecisionDocument decisions={decisions} title="待决定的人物与世界方向" />
       </div>
     </details>
+  );
+}
+
+type WorldEntityCandidate =
+  WorldBuildingProposal['entities'][number] | WorldBuildingProposal['entityRevisions'][number];
+
+function WorldEntityDocument({
+  entity,
+  revised = false,
+}: {
+  readonly entity: WorldEntityCandidate;
+  readonly revised?: boolean;
+}) {
+  return (
+    <article>
+      <h5>
+        {entity.displayName} · {storyEntityTypeLabel(entity.entityTypeId)}
+        {revised ? '（修订）' : ''}
+      </h5>
+      <p>{entity.description}</p>
+      <CandidateDocumentList label="别名" values={entity.aliases} />
+      {entity.narrativeProfile === null ? (
+        <p>
+          <strong>详细档案</strong>
+          本候选尚未提供可审阅的叙事档案
+        </p>
+      ) : (
+        <WorldEntityProfileDocument profile={entity.narrativeProfile} />
+      )}
+    </article>
+  );
+}
+
+function WorldEntityProfileDocument({
+  profile,
+}: {
+  readonly profile: StoryEntityNarrativeProfile;
+}) {
+  if (profile.profileKind === 'character') {
+    return (
+      <>
+        <p>
+          <strong>故事功能</strong>
+          {profile.storyFunction}
+        </p>
+        <p>
+          <strong>外在目标</strong>
+          {profile.externalGoal}
+        </p>
+        <p>
+          <strong>内在需要</strong>
+          {profile.internalNeed}
+        </p>
+        <p>
+          <strong>核心矛盾</strong>
+          {profile.centralConflict}
+        </p>
+        <p>
+          <strong>人物弧光</strong>
+          {profile.arcDirection}
+        </p>
+        <p>
+          <strong>说话方式</strong>
+          {profile.speechStyle}
+        </p>
+        <CandidateDocumentList label="性格特征" values={profile.personalityTraits} />
+        <CandidateDocumentList label="秘密" values={profile.secrets} />
+        <p>
+          <strong>日常造型</strong>
+          {profile.appearance.everydayStyle}
+        </p>
+        <p>
+          <strong>发型与妆造</strong>
+          {profile.appearance.hairAndMakeup}
+        </p>
+        <CandidateDocumentList
+          label="稳定外形特征"
+          values={profile.appearance.stablePhysicalTraits}
+        />
+        <CandidateDocumentList label="辨识标记" values={profile.appearance.identityMarkers} />
+        {profile.appearance.states.length > 0 && (
+          <div className={css.candidateDecisions}>
+            {profile.appearance.states.map((state) => (
+              <article key={state.stateKey}>
+                <h5>状态：{state.label}</h5>
+                <p>{state.description}</p>
+                <p>
+                  <strong>触发条件</strong>
+                  {state.trigger}
+                </p>
+                <CandidateDocumentList label="连续性要求" values={state.continuityRequirements} />
+                <CandidateDocumentList label="禁止变化" values={state.forbiddenElements} />
+              </article>
+            ))}
+          </div>
+        )}
+      </>
+    );
+  }
+  if (profile.profileKind === 'location') {
+    return (
+      <>
+        <p>
+          <strong>戏剧功能</strong>
+          {profile.dramaticFunction}
+        </p>
+        <p>
+          <strong>空间氛围</strong>
+          {profile.atmosphere}
+        </p>
+        <p>
+          <strong>社会含义</strong>
+          {profile.socialMeaning}
+        </p>
+        <CandidateDocumentList label="空间规则" values={profile.spatialRules} />
+      </>
+    );
+  }
+  if (profile.profileKind === 'prop') {
+    return (
+      <>
+        <p>
+          <strong>戏剧功能</strong>
+          {profile.dramaticFunction}
+        </p>
+        <p>
+          <strong>意义</strong>
+          {profile.significance}
+        </p>
+        <CandidateDocumentList label="连续性要求" values={profile.continuityRequirements} />
+      </>
+    );
+  }
+  if (profile.profileKind === 'world_rule') {
+    return (
+      <>
+        <p>
+          <strong>约束</strong>
+          {profile.constraint}
+        </p>
+        <CandidateDocumentList label="后果" values={profile.consequences} />
+        <CandidateDocumentList label="例外" values={profile.exceptions} />
+      </>
+    );
+  }
+  if (profile.profileKind === 'organization') {
+    return (
+      <>
+        <p>
+          <strong>戏剧功能</strong>
+          {profile.dramaticFunction}
+        </p>
+        <p>
+          <strong>公开目标</strong>
+          {profile.publicGoal}
+        </p>
+        <p>
+          <strong>隐藏目标</strong>
+          {profile.hiddenGoal}
+        </p>
+        <CandidateDocumentList label="价值观" values={profile.values} />
+        <CandidateDocumentList label="成员规则" values={profile.membershipRules} />
+      </>
+    );
+  }
+  return (
+    <>
+      <p>
+        <strong>定义</strong>
+        {profile.definition}
+      </p>
+      <p>
+        <strong>戏剧功能</strong>
+        {profile.dramaticFunction}
+      </p>
+    </>
+  );
+}
+
+function worldEntityRefLabel(
+  ref: WorldBuildingProposal['assertions'][number]['subject'],
+  names: ReadonlyMap<string, string>,
+): string {
+  if (ref.kind === 'proposed') {
+    return names.get(`proposed:${ref.proposedEntityKey}`) ?? '本候选中的新对象';
+  }
+  return names.get(`existing:${ref.storyEntityId}`) ?? '现有正式对象';
+}
+
+function storyScalarLabel(
+  value: Extract<
+    WorldBuildingProposal['assertions'][number],
+    { readonly predicateKind: 'field' }
+  >['value'],
+): string {
+  if (value.kind === 'boolean') return value.value ? '是' : '否';
+  return String(value.value);
+}
+
+function narrativeTimeRangeLabel(
+  range: WorldBuildingProposal['assertions'][number]['worldRange'],
+): string {
+  return range.endOrdinal === null
+    ? `#${String(range.startOrdinal)} 起`
+    : `#${String(range.startOrdinal)}–#${String(range.endOrdinal - 1)}`;
+}
+
+function storyEntityTypeLabel(entityTypeId: WorldEntityCandidate['entityTypeId']): string {
+  const labels: Readonly<Record<WorldEntityCandidate['entityTypeId'], string>> = {
+    'nos.core.character': '人物',
+    'nos.core.concept': '概念',
+    'nos.core.location': '地点',
+    'nos.core.organization': '组织',
+    'nos.core.prop': '道具',
+    'nos.core.world_rule': '世界规则',
+  };
+  return labels[entityTypeId];
+}
+
+function storyPredicateLabel(predicateDefinitionId: string): string {
+  const labels: Readonly<Record<string, string>> = {
+    'nos.field.character.name': '姓名',
+    'nos.field.character.role_function': '故事功能',
+    'nos.rel.causes': '导致',
+    'nos.rel.contains': '包含',
+    'nos.rel.located_at': '位于',
+    'nos.rel.related_to': '相关',
+  };
+  return (
+    labels[predicateDefinitionId] ??
+    predicateDefinitionId.replace(/^nos\.(?:field|rel)\./u, '').replaceAll(/[._]/gu, ' · ')
+  );
+}
+
+function CandidateDecisionDocument({
+  decisions,
+  title,
+}: {
+  readonly decisions: readonly CreativeDecisionProposal[];
+  readonly title: string;
+}) {
+  if (decisions.length === 0) return null;
+  return (
+    <CandidateDocumentSection title={title}>
+      <div className={css.candidateDecisions}>
+        {decisions.map((decision) => (
+          <article key={decision.question}>
+            <h5>{decision.question}</h5>
+            <p>{decision.context}</p>
+            <ul>
+              {decision.options.map((option) => (
+                <li key={option.optionId}>
+                  <strong>
+                    {option.label}
+                    {option.optionId === decision.recommendedOptionId ? '（推荐）' : ''}
+                  </strong>
+                  <span>{option.description}</span>
+                  <small>影响：{option.impact}</small>
+                </li>
+              ))}
+            </ul>
+            <p>
+              <strong>推荐理由</strong>
+              {decision.recommendationReason}
+            </p>
+          </article>
+        ))}
+      </div>
+    </CandidateDocumentSection>
   );
 }
 
