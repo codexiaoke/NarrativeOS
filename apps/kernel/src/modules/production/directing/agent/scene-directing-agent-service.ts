@@ -1,0 +1,384 @@
+import { createHash, randomUUID } from 'node:crypto';
+
+import {
+  DEEPSEEK_CREDENTIAL_REF,
+  sceneDirectingAgentWorkspaceSchema,
+  type DirectingUpstreamSnapshot,
+  type ProductionAdoptSceneDirectingAgentCandidateRequest,
+  type ProductionCancelSceneDirectingAgentRunRequest,
+  type ProductionRejectSceneDirectingAgentCandidateRequest,
+  type ProductionStartSceneDirectingAgentRunRequest,
+  type SceneDirectingAgentAdoptionResult,
+  type SceneDirectingAgentCandidate,
+  type SceneDirectingAgentWorkspace,
+  type SceneDirectingCandidateReviewReadiness,
+} from '@narrativeos/contracts';
+import {
+  AGENT_RUNTIME_EXECUTE_OPERATION,
+  agentRuntimeExecuteRequestSchema,
+} from '@narrativeos/contracts/internal';
+import type { Logger } from '@narrativeos/diagnostics';
+import { ZodError } from 'zod';
+
+import type { AgentRuntimePort } from '../../../../platform/agent-runtime/agent-runtime-port';
+import type { ProjectScopeResolver } from '../application/ports';
+import type { DirectingPlansService } from '../application/directing-plans-service';
+import { ProductionDirectingError } from '../domain/directing-plans';
+import { compileSceneDirectingContext } from './scene-directing-context-compiler';
+import {
+  compileSceneDirectingModelOutput,
+  createSceneDirectingOutputParameters,
+  sceneDirectingModelOutputSchema,
+  type SceneDirectingReferenceContext,
+} from './scene-directing-model-output';
+import { SqliteSceneDirectingAgentRepository } from './sqlite-scene-directing-agent-repository';
+
+const AGENT_PRESET_VERSION = 'nos.agent.scene-director:v1';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-director:v1';
+const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-director:v1';
+const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-directing-candidate:v1';
+const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
+
+export class SceneDirectingAgentService {
+  readonly #reconciledProjects = new Set<string>();
+  readonly #tasks = new Map<string, Promise<void>>();
+
+  public constructor(
+    private readonly options: {
+      readonly directingPlans: DirectingPlansService;
+      readonly logger: Logger;
+      readonly projectPolicy: {
+        openProject(projectId: string): Promise<{
+          readonly deliveryClassification: {
+            readonly privacy: 'cloud-allowed' | 'hybrid' | 'local-only';
+          };
+        }>;
+      };
+      readonly projectScopes: ProjectScopeResolver;
+      readonly runtime: AgentRuntimePort;
+    },
+  ) {}
+
+  public async start(
+    input: ProductionStartSceneDirectingAgentRunRequest['payload'],
+  ): Promise<SceneDirectingAgentWorkspace> {
+    await this.#reconcile(input.projectId);
+    if (input.provider.providerId === 'deepseek') {
+      const project = await this.options.projectPolicy.openProject(input.projectId);
+      if (project.deliveryClassification.privacy === 'local-only') {
+        throw new ProductionDirectingError(
+          'DEPENDENCY_ERROR',
+          'Project privacy policy does not allow cloud Providers.',
+        );
+      }
+    }
+    const source = await this.options.directingPlans.getSceneDirectingAgentContext(
+      input.projectId,
+      input.scriptSceneId,
+    );
+    const intentHash = hash(
+      JSON.stringify({
+        baseCoveragePlanVersionId: source.scene.coveragePlan?.coveragePlanVersionId ?? null,
+        baseDirectingProfileVersionId: source.currentProfile?.directingProfileVersionId ?? null,
+        baseSceneDramaticAnalysisVersionId:
+          source.scene.dramaticAnalysis?.sceneDramaticAnalysisVersionId ?? null,
+        baseStagingPlanVersionId: source.scene.stagingPlan?.stagingPlanVersionId ?? null,
+        instruction: input.instruction,
+        provider: input.provider,
+        sceneRef: {
+          scriptSceneId: source.scene.scene.scriptSceneId,
+          version: source.scene.scene.version,
+        },
+        upstream: source.upstream,
+      }),
+    );
+    const replay = await this.#withRepository(input.projectId, (repository) =>
+      repository.replayStart(input.idempotencyKey, intentHash),
+    );
+    if (replay) return this.getWorkspace(input.projectId, input.scriptSceneId);
+    const compilation = compileSceneDirectingContext({
+      instruction: input.instruction,
+      source,
+    });
+    const runId = randomUUID();
+    const createdAt = new Date().toISOString();
+    await this.#withRepository(input.projectId, (repository) =>
+      repository.prepareRun({
+        agentPresetVersionId: AGENT_PRESET_VERSION,
+        baseCoveragePlanVersionId: source.scene.coveragePlan?.coveragePlanVersionId ?? null,
+        baseDirectingProfileVersionId: source.currentProfile?.directingProfileVersionId ?? null,
+        baseSceneDramaticAnalysisVersionId:
+          source.scene.dramaticAnalysis?.sceneDramaticAnalysisVersionId ?? null,
+        baseStagingPlanVersionId: source.scene.stagingPlan?.stagingPlanVersionId ?? null,
+        contextHash: compilation.contextHash,
+        contextJson: compilation.contextJson,
+        contextSnapshotId: randomUUID(),
+        createdAt,
+        credentialRef:
+          input.provider.providerId === 'deepseek' ? input.provider.credentialRef : null,
+        dataOutboundApproved: input.provider.providerId === 'deepseek',
+        idempotencyKey: input.idempotencyKey,
+        intentHash,
+        modelId: input.provider.modelId,
+        outputContractVersionId: OUTPUT_CONTRACT_VERSION,
+        promptHash: hash(`${compilation.systemPrompt}\n${compilation.userPrompt}`),
+        promptTemplateVersionId: PROMPT_TEMPLATE_VERSION,
+        providerBaseUrl: input.provider.baseUrl,
+        providerId: input.provider.providerId,
+        runId,
+        scriptSceneId: source.scene.scene.scriptSceneId,
+        scriptSceneVersion: source.scene.scene.version,
+        systemPrompt: compilation.systemPrompt,
+        toolPolicyVersionId: TOOL_POLICY_VERSION,
+        upstream: source.upstream,
+        userPrompt: compilation.userPrompt,
+      }),
+    );
+    const task = this.#execute(input.projectId, runId, compilation.references).finally(() =>
+      this.#tasks.delete(runId),
+    );
+    this.#tasks.set(runId, task);
+    this.options.logger.info('production.scene-directing-agent-run-prepared', {
+      projectId: input.projectId,
+      runId,
+      scriptSceneId: input.scriptSceneId,
+    });
+    return this.getWorkspace(input.projectId, input.scriptSceneId);
+  }
+
+  public async getWorkspace(
+    projectId: string,
+    scriptSceneId: string,
+  ): Promise<SceneDirectingAgentWorkspace> {
+    await this.#reconcile(projectId);
+    const [stored, formal] = await Promise.all([
+      this.#withRepository(projectId, (repository) => repository.getWorkspace(scriptSceneId)),
+      this.options.directingPlans.getWorkspace({ projectId, scriptSceneId }),
+    ]);
+    const scene = formal.scenes[0] ?? null;
+    return sceneDirectingAgentWorkspaceSchema.parse({
+      ...stored,
+      reviewReadiness: reviewReadiness(stored.latestCandidate, formal.upstream, formal, scene),
+      scene: scene?.scene ?? null,
+    });
+  }
+
+  public async cancel(
+    input: ProductionCancelSceneDirectingAgentRunRequest['payload'],
+  ): Promise<SceneDirectingAgentWorkspace> {
+    await this.#reconcile(input.projectId);
+    const scriptSceneId = await this.#withRepository(input.projectId, (repository) =>
+      repository.getRunSceneId(input.runId),
+    );
+    const cancelled = await this.#withRepository(input.projectId, (repository) =>
+      repository.cancelRun(input.runId, new Date().toISOString()),
+    );
+    if (!cancelled) {
+      throw new ProductionDirectingError('CONFLICT', 'Scene directing agent run is not active.');
+    }
+    await this.options.runtime.cancel(input.runId);
+    return this.getWorkspace(input.projectId, scriptSceneId);
+  }
+
+  public async reject(
+    input: ProductionRejectSceneDirectingAgentCandidateRequest['payload'],
+  ): Promise<SceneDirectingAgentWorkspace> {
+    await this.#reconcile(input.projectId);
+    const candidate = await this.#withRepository(input.projectId, (repository) =>
+      repository.getCandidate(input.candidateId),
+    );
+    await this.#withRepository(input.projectId, (repository) =>
+      repository.rejectCandidate({
+        auditId: randomUUID(),
+        candidateId: input.candidateId,
+        eventId: randomUUID(),
+        idempotencyKey: input.idempotencyKey,
+        occurredAt: new Date().toISOString(),
+      }),
+    );
+    return this.getWorkspace(input.projectId, candidate.sceneRef.scriptSceneId);
+  }
+
+  public async adopt(
+    input: ProductionAdoptSceneDirectingAgentCandidateRequest['payload'],
+  ): Promise<SceneDirectingAgentAdoptionResult> {
+    await this.#reconcile(input.projectId);
+    const candidate = await this.#withRepository(input.projectId, (repository) =>
+      repository.getCandidate(input.candidateId),
+    );
+    const result = await this.options.directingPlans.adoptSceneDirectingCandidate({
+      candidate,
+      idempotencyKey: input.idempotencyKey,
+      projectId: input.projectId,
+    });
+    return {
+      ...result,
+      workspace: await this.getWorkspace(input.projectId, candidate.sceneRef.scriptSceneId),
+    };
+  }
+
+  public async close(): Promise<void> {
+    for (const runId of this.#tasks.keys()) await this.options.runtime.cancel(runId);
+    await Promise.allSettled(this.#tasks.values());
+  }
+
+  async #execute(
+    projectId: string,
+    runId: string,
+    references: SceneDirectingReferenceContext,
+  ): Promise<void> {
+    const attemptId = randomUUID();
+    try {
+      const execution = await this.#withRepository(projectId, (repository) =>
+        repository.startAttempt(
+          attemptId,
+          runId,
+          RUNTIME_ADAPTER_VERSION,
+          new Date().toISOString(),
+        ),
+      );
+      const response = await this.options.runtime.execute(
+        agentRuntimeExecuteRequestSchema.parse({
+          operation: AGENT_RUNTIME_EXECUTE_OPERATION,
+          payload: {
+            model: {
+              authentication:
+                execution.providerId === 'deepseek'
+                  ? {
+                      credentialRef: requireCredential(execution.credentialRef),
+                      kind: 'credential_ref',
+                    }
+                  : { kind: 'none' },
+              baseUrl: execution.providerBaseUrl,
+              id: execution.modelId,
+              providerId: execution.providerId,
+            },
+            outputTool: {
+              description: 'Submit one grounded, reviewable scene directing candidate.',
+              label: '提交场面导演候选',
+              name: 'submit_scene_directing_candidate',
+              parameters: createSceneDirectingOutputParameters(),
+            },
+            runId,
+            systemPrompt: execution.systemPrompt,
+            userPrompt: execution.userPrompt,
+          },
+          requestId: randomUUID(),
+        }),
+      );
+      if (!response.ok) throw new SceneDirectingExecutionError(response.error.code);
+      if (response.result.stopReason === 'aborted') return;
+      let content;
+      try {
+        const output = sceneDirectingModelOutputSchema.parse(response.result.output);
+        content = compileSceneDirectingModelOutput(output, references);
+      } catch (error) {
+        if (error instanceof ZodError) {
+          throw new SceneDirectingExecutionError('MODEL_OUTPUT_SCHEMA_INVALID');
+        }
+        if (error instanceof ProductionDirectingError) {
+          throw new SceneDirectingExecutionError('MODEL_OUTPUT_GROUNDING_INVALID');
+        }
+        throw error;
+      }
+      await this.#withRepository(projectId, (repository) =>
+        repository.completeRun({
+          attemptId,
+          auditId: randomUUID(),
+          candidateId: randomUUID(),
+          completedAt: new Date().toISOString(),
+          content,
+          eventId: randomUUID(),
+          runId,
+        }),
+      );
+    } catch (error) {
+      const errorCode =
+        error instanceof SceneDirectingExecutionError ? error.code : 'AGENT_RUN_FAILED';
+      await this.#withRepository(projectId, (repository) =>
+        repository.failRun(runId, attemptId, errorCode, new Date().toISOString()),
+      ).catch(() => undefined);
+      this.options.logger.error('production.scene-directing-agent-run-failed', {
+        errorCode,
+        projectId,
+        runId,
+      });
+    }
+  }
+
+  async #reconcile(projectId: string): Promise<void> {
+    if (this.#reconciledProjects.has(projectId)) return;
+    await this.#withRepository(projectId, (repository) =>
+      repository.interruptActiveRuns(new Date().toISOString()),
+    );
+    this.#reconciledProjects.add(projectId);
+  }
+
+  async #withRepository<T>(
+    projectId: string,
+    action: (repository: SqliteSceneDirectingAgentRepository) => T | Promise<T>,
+  ): Promise<T> {
+    const scope = await this.options.projectScopes.resolveProjectScope(projectId);
+    const repository = SqliteSceneDirectingAgentRepository.open(scope);
+    try {
+      return await action(repository);
+    } finally {
+      await repository.close();
+    }
+  }
+}
+
+function reviewReadiness(
+  candidate: SceneDirectingAgentCandidate | null,
+  currentUpstream: DirectingUpstreamSnapshot | null,
+  formal: Awaited<ReturnType<DirectingPlansService['getWorkspace']>>,
+  scene: Awaited<ReturnType<DirectingPlansService['getWorkspace']>>['scenes'][number] | null,
+): SceneDirectingCandidateReviewReadiness {
+  if (candidate === null) return { state: 'none' };
+  if (candidate.status !== 'pending') return { state: 'closed' };
+  if (currentUpstream === null || !sameUpstream(candidate.upstream, currentUpstream)) {
+    return { reason: 'upstream_changed', state: 'stale' };
+  }
+  if (scene === null || scene.scene.version !== candidate.sceneRef.version) {
+    return { reason: 'scene_changed', state: 'stale' };
+  }
+  if (
+    (formal.currentProfile?.directingProfileVersionId ?? null) !==
+      candidate.baseDirectingProfileVersionId ||
+    (scene.dramaticAnalysis?.sceneDramaticAnalysisVersionId ?? null) !==
+      candidate.baseSceneDramaticAnalysisVersionId ||
+    (scene.stagingPlan?.stagingPlanVersionId ?? null) !== candidate.baseStagingPlanVersionId ||
+    (scene.coveragePlan?.coveragePlanVersionId ?? null) !== candidate.baseCoveragePlanVersionId
+  ) {
+    return { reason: 'directing_baseline_changed', state: 'stale' };
+  }
+  return { state: 'actionable' };
+}
+
+function sameUpstream(left: DirectingUpstreamSnapshot, right: DirectingUpstreamSnapshot): boolean {
+  return (
+    left.cinematicVocabularyReleaseId === right.cinematicVocabularyReleaseId &&
+    left.deliveryBriefReleaseId === right.deliveryBriefReleaseId &&
+    left.directingKnowledgeBindingVersionId === right.directingKnowledgeBindingVersionId &&
+    left.directingRulePackReleaseId === right.directingRulePackReleaseId &&
+    left.scriptReleaseId === right.scriptReleaseId &&
+    left.visualBibleReleaseId === right.visualBibleReleaseId
+  );
+}
+
+function requireCredential(value: string | null): string {
+  if (value !== DEEPSEEK_CREDENTIAL_REF) {
+    throw new SceneDirectingExecutionError('CREDENTIAL_REF_MISSING');
+  }
+  return value;
+}
+
+function hash(value: string): string {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+class SceneDirectingExecutionError extends Error {
+  public constructor(public readonly code: string) {
+    super('Scene directing Agent execution failed.');
+  }
+}
