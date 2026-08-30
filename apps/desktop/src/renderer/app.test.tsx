@@ -983,6 +983,49 @@ describe('App', () => {
     ).toBeTruthy();
   });
 
+  it('hides NarrativeOS tool names and payloads from creator-facing activity cards', async () => {
+    const runtime = fakeBridge();
+    render(<App bridge={runtime.bridge} />);
+
+    const input = await screen.findByRole('textbox', { name: '描述你想创作的内容' });
+    fireEvent.change(input, { target: { value: '继续完成第二集第一场。' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledOnce());
+    const sessionId = runtime.bridge.dsh.sendMessage.mock.calls[0]?.[0].sessionId;
+    if (sessionId === undefined) throw new Error('Expected a session ID.');
+
+    act(() => {
+      runtime.emit({
+        callId: 'internal-tool-call',
+        input: { episodeContractId: '1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f' },
+        runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
+        sessionId,
+        toolName: 'mcp__narrativeos__workflow_get_status_a9b2d9b20c63',
+        type: 'tool.started',
+      });
+      runtime.emit({
+        callId: 'internal-tool-call',
+        failed: false,
+        output: '{"runId":"16062f06-5170-4507-b515-d6e93d53121b"}',
+        runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
+        sessionId,
+        type: 'tool.completed',
+      });
+      runtime.emit({
+        runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
+        sessionId,
+        type: 'run.completed',
+      });
+    });
+
+    const card = screen.getByText('检查创作进度').closest('[data-dsh-activity]');
+    expect(card).toBeTruthy();
+    expect(card?.textContent).not.toContain('mcp__narrativeos__');
+    expect(card?.textContent).not.toContain('episodeContractId');
+    expect(card?.textContent).not.toContain('1c2d3e4f');
+    expect(card?.textContent).not.toContain('runId');
+  });
+
   it('restores the latest durable DSH conversation on startup', async () => {
     const sessionId = 'story-restored';
     const runId = '870dc547-1cd8-42ae-87d2-08a6ed3c4257';

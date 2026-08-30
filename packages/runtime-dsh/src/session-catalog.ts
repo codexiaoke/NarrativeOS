@@ -12,6 +12,8 @@ import type {
   RuntimeStoredTurn,
 } from '@narrativeos/runtime-contracts';
 
+import { presentCreatorText } from './creator-text-presentation.ts';
+
 const MAX_STORED_SESSIONS = 200;
 const MAX_STORED_TURNS = 500;
 const SESSION_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/u;
@@ -171,20 +173,22 @@ export class DshSessionCatalogReader {
         }
         if (record.type === 'assistant/message') {
           const content = messageContent(data?.message);
-          if (content.reasoning !== '') {
+          const reasoning = presentCreatorText(content.reasoning);
+          const text = presentCreatorText(content.text);
+          if (reasoning !== '') {
             pushEvent(turn, {
               runId: turn.runId,
               sessionId: session.sessionId,
-              text: content.reasoning.slice(0, 1_000_000),
+              text: reasoning.slice(0, 1_000_000),
               type: 'reasoning.delta',
             });
           }
-          if (content.text !== '') {
-            turn.assistantText += content.text;
+          if (text !== '') {
+            turn.assistantText += text;
             pushEvent(turn, {
               runId: turn.runId,
               sessionId: session.sessionId,
-              text: content.text.slice(0, 1_000_000),
+              text: text.slice(0, 1_000_000),
               type: 'message.delta',
             });
           }

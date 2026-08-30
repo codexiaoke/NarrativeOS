@@ -96,7 +96,17 @@ test('lists and restores official DSH JSONL while excluding delegated sessions',
         type: 'tool-workflow/run-end',
       },
       {
-        data: { message: { content: [{ text: '两人在站台错身而过。', type: 'text' }] }, turn: 1 },
+        data: {
+          message: {
+            content: [
+              {
+                text: 'episodeContractId=`1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f`\n现在调用 plan_episode_scene。\n两人在站台错身而过。',
+                type: 'text',
+              },
+            ],
+          },
+          turn: 1,
+        },
         time: 211,
         type: 'assistant/message',
       },
@@ -130,6 +140,13 @@ test('lists and restores official DSH JSONL while excluding delegated sessions',
       ],
     );
     assert.match(conversation.turns[0]?.runId ?? '', /^[0-9a-f-]{36}$/u);
+    const restoredMessage = conversation.turns[0]?.events.find(
+      (event) => event.type === 'message.delta',
+    );
+    assert.equal(
+      restoredMessage?.type === 'message.delta' ? restoredMessage.text : undefined,
+      '两人在站台错身而过。',
+    );
     await assert.rejects(() => reader.load('../escape'), /sessionId/u);
     await assert.rejects(() => reader.load('child-session'), /未找到/u);
   } finally {

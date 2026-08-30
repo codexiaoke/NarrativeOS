@@ -899,10 +899,7 @@ function AssistantMessage({ message }: { readonly message: ConversationMessage }
         if (item.kind === 'tool') {
           return (
             <DshActivityCard
-              details={[
-                { label: 'Input', value: formatValue(item.input) },
-                { label: 'Output', value: item.output ?? '' },
-              ]}
+              details={toolDetails(item)}
               key={item.id}
               status={item.status}
               summary={activitySummary(item.status, '正在调用工具')}
@@ -1533,7 +1530,31 @@ function activitySummary(
 function toolLabel(name: string): string {
   if (name === 'subagent') return '子 Agent 工具';
   if (name === 'workflow') return '工作流工具';
+  if (isNarrativeProjectTool(name)) {
+    if (name.includes('workflow_get_status')) return '检查创作进度';
+    if (name.includes('workflow_start_current_stage')) return '生成创作候选';
+    if (/(?:get|list|read|status)/u.test(name)) return '读取项目内容';
+    if (/(?:adopt|confirm|publish|update)/u.test(name)) return '更新正式作品';
+    return '处理项目内容';
+  }
   return name;
+}
+
+function toolDetails(
+  item: AssistantToolItem,
+): readonly { readonly label: string; readonly value: string }[] {
+  if (isNarrativeProjectTool(item.name)) return [];
+  return [
+    { label: 'Input', value: formatValue(item.input) },
+    { label: 'Output', value: item.output ?? '' },
+  ];
+}
+
+function isNarrativeProjectTool(name: string): boolean {
+  return (
+    name.startsWith('mcp__narrativeos__') ||
+    /^(?:directing|narrative|plot|screenplay|shot|storyboard|workflow)\./u.test(name)
+  );
 }
 
 function errorMessage(error: unknown): string {
