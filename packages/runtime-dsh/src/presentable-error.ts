@@ -2,7 +2,7 @@ const GENERIC_RUNTIME_ERROR = '本地 AI 服务启动失败，请重试；如果
 
 export function isAiCreditExhaustedRuntimeError(error: unknown): boolean {
   const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
-  return /\b402\b|insufficient[ _-]*(?:balance|credit|quota)|payment[ _-]*required|billing[ _-]*(?:limit|quota)/iu.test(
+  return /\b402\b|insufficient[ _-]*(?:balance|credit|quota)|payment[ _-]*required|billing[ _-]*(?:limit|quota)|(?:余额|额度)(?:不足|耗尽|已用(?:尽|完))/iu.test(
     raw,
   );
 }

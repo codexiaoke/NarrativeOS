@@ -690,6 +690,26 @@ test('classifies provider balance failures without exposing the provider respons
   }
 });
 
+test('keeps the credit failure code after the runtime has presented the error in Chinese', async () => {
+  const fixture = await createStructuredAgentFixture(
+    presentedInsufficientBalanceRuntimeSource,
+    {},
+    null,
+  );
+  try {
+    const response = await fixture.runtime.handleAgentRuntimeRequest(
+      structuredAgentRequest(
+        '50000000-0000-4000-8000-000000000028',
+        '50000000-0000-4000-8000-000000000029',
+      ),
+    );
+
+    expect(response).toMatchObject({ error: { code: 'AI_CREDIT_EXHAUSTED' }, ok: false });
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('rejects a structured output tool failure without accepting its arguments', async () => {
   const fixture = await createStructuredAgentFixture(
     rejectedOutputRuntimeSource,
@@ -954,6 +974,11 @@ const missingOutputBlockRuntimeSource = structuredRuntimeSource(`
 const insufficientBalanceRuntimeSource = structuredRuntimeSource(`
   notify('session.status', { sessionId, status: 'running' });
   notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'error', error: { message: '402: {"message":"Insufficient Balance"}' } } } } });
+`);
+
+const presentedInsufficientBalanceRuntimeSource = structuredRuntimeSource(`
+  notify('session.status', { sessionId, status: 'running' });
+  notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'error', error: { message: '当前模型服务余额不足，请充值或切换模型后重试。' } } } } });
 `);
 
 const rejectedOutputRuntimeSource = structuredRuntimeSource(`

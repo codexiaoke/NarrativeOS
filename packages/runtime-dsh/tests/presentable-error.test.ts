@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { presentRuntimeError } from '../src/presentable-error.ts';
+import { isAiCreditExhaustedRuntimeError, presentRuntimeError } from '../src/presentable-error.ts';
 
 describe('presentRuntimeError', () => {
   it('turns runtime startup diagnostics into a concise user-facing message', () => {
@@ -28,6 +28,9 @@ describe('presentRuntimeError', () => {
         ),
       ),
     ).toBe('当前模型服务余额不足，请充值或切换模型后重试。');
+    expect(isAiCreditExhaustedRuntimeError('当前模型服务余额不足，请充值或切换模型后重试。')).toBe(
+      true,
+    );
   });
 
   it('keeps concise Chinese business errors and hides English internals', () => {
