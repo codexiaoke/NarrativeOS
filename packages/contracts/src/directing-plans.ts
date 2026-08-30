@@ -163,6 +163,28 @@ const directingProfileContentShape = {
   soundPrinciples: boundedTextList(20, 500),
   visualPrinciples: boundedTextList(20, 500),
 };
+export const directingProfileContentSchema = z
+  .object(directingProfileContentShape)
+  .strict()
+  .superRefine((profile, context) => {
+    if (
+      profile.narrativePov === 'single_character' &&
+      profile.pointOfViewCharacterIds.length !== 1
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Single-character POV requires exactly one character.',
+        path: ['pointOfViewCharacterIds'],
+      });
+    }
+    const forbidden = new Set(profile.forbiddenTechniqueConceptIds);
+    if (profile.allowedTechniqueConceptIds.some((conceptId) => forbidden.has(conceptId))) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Allowed and forbidden techniques must be disjoint.',
+      });
+    }
+  });
 export const directingProfileDraftSchema = z
   .object({
     ...directingProfileContentShape,
@@ -248,6 +270,15 @@ const sceneDramaticAnalysisContentShape = {
   requiredDialogueLineIds: uniqueIds(500),
   valueShift: z.object({ from: boundedText(300), to: boundedText(300) }).strict(),
 };
+export const sceneDramaticAnalysisContentSchema = z
+  .object(sceneDramaticAnalysisContentShape)
+  .strict()
+  .superRefine((analysis, context) => {
+    const beatIds = analysis.beatAnalyses.map((beat) => beat.scriptBeatId);
+    if (new Set(beatIds).size !== beatIds.length) {
+      context.addIssue({ code: 'custom', message: 'Beat analyses must be unique.' });
+    }
+  });
 export const sceneDramaticAnalysisDraftSchema = z
   .object({
     ...sceneDramaticAnalysisContentShape,
@@ -330,6 +361,12 @@ const stagingPlanContentShape = {
   spatialAnchors: z.array(stagingSpatialAnchorSchema).min(2).max(200),
   spatialAxis: boundedText(1_000),
 };
+export const stagingPlanContentSchema = z
+  .object(stagingPlanContentShape)
+  .strict()
+  .superRefine((plan, context) => {
+    validateStagingReferences(plan, context);
+  });
 export const stagingPlanDraftSchema = z
   .object({
     ...stagingPlanContentShape,
@@ -401,6 +438,15 @@ const coveragePlanContentShape = {
   coverageUnits: z.array(coverageUnitSchema).min(1).max(500),
   editorialRiskNotes: boundedTextList(30, 500),
 };
+export const coveragePlanContentSchema = z
+  .object(coveragePlanContentShape)
+  .strict()
+  .superRefine((plan, context) => {
+    const ids = plan.coverageUnits.map((unit) => unit.coverageUnitId);
+    if (new Set(ids).size !== ids.length) {
+      context.addIssue({ code: 'custom', message: 'Coverage unit IDs must be unique.' });
+    }
+  });
 export const coveragePlanDraftSchema = z
   .object({
     ...coveragePlanContentShape,
