@@ -5,6 +5,7 @@ import type {
   CreativeBriefAgentWorkspace,
   CreativeBriefCandidateContent,
   CreativeDecisionProposal,
+  PlotPlanDraft,
   PlotPlanSnapshot,
   ProjectSummary,
   SceneDirectingAgentProjectWorkspace,
@@ -1954,6 +1955,7 @@ function PendingCandidatesContent({
           readiness={plotStructure.reviewReadiness.state}
           reviewDisabled={reviewInProgress}
           reviewing={reviewingCandidateId === plotCandidate.candidateId}
+          worldSnapshot={worldSnapshot}
         />
       )}
       <CandidateRunState label="场景规划" workspace={scenePlanning} />
@@ -1966,6 +1968,7 @@ function PendingCandidatesContent({
             readiness={scenePlanning.reviewReadiness.state}
             reviewDisabled={reviewInProgress}
             reviewing={reviewingCandidateId === sceneCandidate.candidateId}
+            worldSnapshot={worldSnapshot}
           />
         )}
       <CandidateRunState label="分集剧本" workspace={screenplay} />
@@ -2119,6 +2122,7 @@ function StoryPlotCandidateCard({
   readiness,
   reviewDisabled,
   reviewing,
+  worldSnapshot,
 }: {
   readonly candidate: NonNullable<StoryPlotStageAgentWorkspace['latestCandidate']>;
   readonly kind: 'plot-structure' | 'scene-planning';
@@ -2130,6 +2134,7 @@ function StoryPlotCandidateCard({
   readonly readiness: StoryPlotStageAgentWorkspace['reviewReadiness']['state'];
   readonly reviewDisabled: boolean;
   readonly reviewing: boolean;
+  readonly worldSnapshot: WorldStateSnapshot | null;
 }) {
   const proposal = candidate.content;
   if (proposal.stageId === 'scene_planning') {
@@ -2168,6 +2173,9 @@ function StoryPlotCandidateCard({
         openQuestions={proposal.openQuestions}
         readiness={readiness}
         reviewDisabled={reviewDisabled}
+        reviewDocument={
+          <EpisodeExpansionReviewDocument episodes={proposal.changeSet.episodeContractUpserts} />
+        }
         reviewing={reviewing}
         status={candidate.status}
         summary={proposal.summary}
@@ -2189,12 +2197,804 @@ function StoryPlotCandidateCard({
       openQuestions={proposal.openQuestions}
       readiness={readiness}
       reviewDisabled={reviewDisabled}
+      reviewDocument={
+        <PlotStructureReviewDocument
+          decisions={proposal.decisionProposals ?? []}
+          plan={proposal.plan}
+          worldSnapshot={worldSnapshot}
+        />
+      }
       reviewing={reviewing}
       status={candidate.status}
       summary={proposal.summary}
       title="分集结构与剧情推进"
     />
   );
+}
+
+function EpisodeExpansionReviewDocument({
+  episodes,
+}: {
+  readonly episodes: readonly PlotPlanDraft['episodeContracts'][number][];
+}) {
+  return (
+    <details className={css.candidateDocument} open>
+      <summary>完整分集规划</summary>
+      <div className={css.candidateDocumentBody}>
+        <CandidateDocumentSection title={`本批分集（${String(episodes.length)}）`}>
+          <div className={css.candidateDecisions}>
+            {episodes
+              .toSorted(
+                (left, right) =>
+                  left.seasonNumber - right.seasonNumber ||
+                  left.episodeNumber - right.episodeNumber,
+              )
+              .map((episode) => (
+                <PlotEpisodeDocument episode={episode} key={episode.episodeContractId} />
+              ))}
+          </div>
+        </CandidateDocumentSection>
+      </div>
+    </details>
+  );
+}
+
+function PlotStructureReviewDocument({
+  decisions,
+  plan,
+  worldSnapshot,
+}: {
+  readonly decisions: readonly CreativeDecisionProposal[];
+  readonly plan: PlotPlanDraft;
+  readonly worldSnapshot: WorldStateSnapshot | null;
+}) {
+  const entityNames = new Map(
+    (worldSnapshot?.entities ?? []).map((entity) => [entity.storyEntityId, entity.displayName]),
+  );
+  const eventNames = new Map(
+    (worldSnapshot?.events ?? []).map((event) => [event.storyEventId, event.title]),
+  );
+  const acceptedEventNames = new Map(
+    [...eventNames].map(([eventId, title]) => [`existing:${eventId}`, title]),
+  );
+  const assertionLabels = new Map(
+    (worldSnapshot?.assertions ?? []).map((assertion) => [
+      assertion.assertionId,
+      acceptedAssertionLabel(assertion, entityNames, acceptedEventNames),
+    ]),
+  );
+  const sceneNames = new Map(
+    plan.sceneContracts.map((scene) => [scene.sceneContractId, scene.title]),
+  );
+  const threadNames = new Map(
+    plan.plotThreads.map((thread) => [thread.plotThreadId, thread.title]),
+  );
+  const obligationNames = new Map(
+    plan.dramaticObligations.map((obligation) => [
+      obligation.dramaticObligationId,
+      obligation.title,
+    ]),
+  );
+  const arcNames = new Map(
+    plan.arcContracts.map((arc) => [
+      arc.arcContractId,
+      plotArcSubjectLabel(arc.subject, entityNames, threadNames),
+    ]),
+  );
+  const episodeByScene = new Map<string, PlotPlanDraft['episodeContracts'][number]>();
+  for (const episode of plan.episodeContracts) {
+    for (const sceneId of episode.sceneContractIds) episodeByScene.set(sceneId, episode);
+  }
+  return (
+    <details className={css.candidateDocument} open>
+      <summary>完整剧情结构</summary>
+      <div className={css.candidateDocumentBody}>
+        <CandidateDocumentSection title="主题与总体设计">
+          <p>{plan.themeStatement}</p>
+          <p>
+            共 {String(plan.episodeContracts.length)} 集、{String(plan.plotThreads.length)}{' '}
+            条故事线、
+            {String(plan.dramaticObligations.length)} 项戏剧承诺、
+            {String(plan.sceneContracts.length)} 场、{String(plan.beatContracts.length)} 个节拍
+          </p>
+        </CandidateDocumentSection>
+
+        <CandidateDocumentSection title={`分集结构（${String(plan.episodeContracts.length)}）`}>
+          <div className={css.candidateDecisions}>
+            {plan.episodeContracts
+              .toSorted(
+                (left, right) =>
+                  left.seasonNumber - right.seasonNumber ||
+                  left.episodeNumber - right.episodeNumber,
+              )
+              .map((episode) => (
+                <PlotEpisodeDocument
+                  episode={episode}
+                  key={episode.episodeContractId}
+                  sceneNames={sceneNames}
+                />
+              ))}
+          </div>
+        </CandidateDocumentSection>
+
+        <CandidateDocumentSection title={`故事线（${String(plan.plotThreads.length)}）`}>
+          <div className={css.candidateDecisions}>
+            {plan.plotThreads.map((thread) => (
+              <article key={thread.plotThreadId}>
+                <h5>
+                  {thread.title} · {plotThreadKindLabel(thread.kind)} ·{' '}
+                  {plotThreadPhaseLabel(thread.phase)}
+                </h5>
+                <p>
+                  <strong>人物</strong>
+                  {plotNames(thread.participantCharacterIds, entityNames, '未识别的人物').join(
+                    '、',
+                  )}
+                </p>
+                <p>
+                  <strong>目标</strong>
+                  {thread.goal}
+                </p>
+                <p>
+                  <strong>冲突</strong>
+                  {thread.conflict}
+                </p>
+                <p>
+                  <strong>收束要求</strong>
+                  {thread.endingRequirement}
+                </p>
+                <p>
+                  <strong>场景范围</strong>
+                  {plotOptionalName(
+                    thread.startSceneContractId,
+                    sceneNames,
+                    '尚未指定起始场景',
+                  )} → {plotOptionalName(thread.endSceneContractId, sceneNames, '尚未指定结束场景')}
+                </p>
+                <CandidateDocumentList
+                  label="关联人物弧"
+                  values={plotNames(thread.arcContractIds, arcNames, '未识别的人物弧')}
+                />
+              </article>
+            ))}
+          </div>
+        </CandidateDocumentSection>
+
+        <CandidateDocumentSection
+          title={`伏笔、目标与戏剧承诺（${String(plan.dramaticObligations.length)}）`}
+        >
+          <div className={css.candidateDecisions}>
+            {plan.dramaticObligations.map((obligation) => (
+              <article key={obligation.dramaticObligationId}>
+                <h5>
+                  {obligation.title} · {plotObligationKindLabel(obligation.kind)} · 重要度{' '}
+                  {String(obligation.importance)}/5
+                </h5>
+                <p>
+                  <strong>所属故事线</strong>
+                  {threadNames.get(obligation.plotThreadId) ?? '未识别的故事线'}
+                </p>
+                <p>
+                  <strong>预期兑现</strong>
+                  {obligation.expectedPayoff}
+                </p>
+                <p>
+                  <strong>当前状态</strong>
+                  {plotObligationStateLabel(obligation.lifecycleState)}
+                </p>
+                <p>
+                  <strong>建立与兑现</strong>
+                  {sceneNames.get(obligation.setupSceneContractId) ?? '未识别的建立场景'} →{' '}
+                  {plotOptionalName(
+                    obligation.actualPayoffSceneContractId,
+                    sceneNames,
+                    '尚待后续兑现',
+                  )}
+                </p>
+                <p>
+                  <strong>计划兑现时段</strong>
+                  {plotTimeRangeLabel(obligation.payoffDiscourseRange)}
+                </p>
+              </article>
+            ))}
+          </div>
+        </CandidateDocumentSection>
+
+        {plan.arcContracts.length > 0 && (
+          <CandidateDocumentSection title={`人物与故事弧（${String(plan.arcContracts.length)}）`}>
+            <div className={css.candidateDecisions}>
+              {plan.arcContracts.map((arc) => (
+                <article key={arc.arcContractId}>
+                  <h5>{plotArcSubjectLabel(arc.subject, entityNames, threadNames)}</h5>
+                  <p>
+                    <strong>起点</strong>
+                    {arc.startState}
+                  </p>
+                  <p>
+                    <strong>欲望</strong>
+                    {arc.desire}
+                  </p>
+                  <p>
+                    <strong>内在需要</strong>
+                    {arc.need}
+                  </p>
+                  <p>
+                    <strong>主要障碍</strong>
+                    {arc.obstacle}
+                  </p>
+                  <p>
+                    <strong>关键选择</strong>
+                    {arc.criticalChoice}
+                  </p>
+                  <p>
+                    <strong>代价</strong>
+                    {arc.cost}
+                  </p>
+                  <p>
+                    <strong>终点</strong>
+                    {arc.endState}
+                  </p>
+                  <p>
+                    <strong>主题关系</strong>
+                    {arc.themeRelation}
+                  </p>
+                  <CandidateDocumentList label="转折点" values={arc.turningPoints} />
+                  <CandidateDocumentList
+                    label="必须承接的正式事件"
+                    values={plotNames(arc.requiredStoryEventIds, eventNames, '未识别的正式事件')}
+                  />
+                  <CandidateDocumentList
+                    label="禁止提前发生的正式事件"
+                    values={plotNames(arc.forbiddenStoryEventIds, eventNames, '未识别的正式事件')}
+                  />
+                  <CandidateDocumentList
+                    label="关联戏剧承诺"
+                    values={plotNames(arc.obligationIds, obligationNames, '未识别的戏剧承诺')}
+                  />
+                </article>
+              ))}
+            </div>
+          </CandidateDocumentSection>
+        )}
+
+        <CandidateDocumentSection title="高潮与结局约束">
+          <article>
+            <h5>
+              {entityNames.get(plan.climaxContract.protagonistCharacterId) ?? '未识别的主角'} ·{' '}
+              {threadNames.get(plan.climaxContract.primaryPlotThreadId) ?? '未识别的主线'}
+            </h5>
+            <p>
+              <strong>主题问题</strong>
+              {plan.climaxContract.themeQuestion}
+            </p>
+            <p>
+              <strong>对抗力量</strong>
+              {plan.climaxContract.opposingForce}
+            </p>
+            <p>
+              <strong>失败风险</strong>
+              {plan.climaxContract.failureRisk}
+            </p>
+            <p>
+              <strong>主动选择</strong>
+              {plan.climaxContract.activeChoice}
+            </p>
+            <p>
+              <strong>选择代价</strong>
+              {plan.climaxContract.cost}
+            </p>
+            <p>
+              <strong>余波</strong>
+              {plan.climaxContract.aftermath}
+            </p>
+            <p>
+              <strong>人物最终状态</strong>
+              {plan.climaxContract.finalCharacterState}
+            </p>
+            <CandidateDocumentList
+              label="高潮前置事件"
+              values={plotNames(
+                plan.climaxContract.predecessorStoryEventIds,
+                eventNames,
+                '未识别的正式事件',
+              )}
+            />
+            <CandidateDocumentList
+              label="高潮前必须建立"
+              values={plotNames(
+                plan.climaxContract.requiredSetupObligationIds,
+                obligationNames,
+                '未识别的戏剧承诺',
+              )}
+            />
+            <CandidateDocumentList
+              label="高潮必须兑现"
+              values={plotNames(
+                plan.climaxContract.mustResolveObligationIds,
+                obligationNames,
+                '未识别的戏剧承诺',
+              )}
+            />
+            <CandidateDocumentList
+              label="允许保留未解"
+              values={plotNames(
+                plan.climaxContract.allowedUnresolvedObligationIds,
+                obligationNames,
+                '未识别的戏剧承诺',
+              )}
+            />
+            <CandidateDocumentList
+              label="不可逆状态变化"
+              values={plan.climaxContract.irreversibleStateDeltaRequirements.map((requirement) =>
+                plotStateDeltaRequirementLabel(
+                  requirement,
+                  assertionLabels,
+                  entityNames,
+                  obligationNames,
+                ),
+              )}
+            />
+          </article>
+        </CandidateDocumentSection>
+
+        <CandidateDocumentSection title={`场景骨架（${String(plan.sceneContracts.length)}）`}>
+          <div className={css.candidateDecisions}>
+            {plan.sceneContracts
+              .toSorted(
+                (left, right) =>
+                  left.worldRange.startOrdinal - right.worldRange.startOrdinal ||
+                  left.discourseRange.startOrdinal - right.discourseRange.startOrdinal,
+              )
+              .map((scene) => {
+                const episode = episodeByScene.get(scene.sceneContractId);
+                const beats = plan.beatContracts
+                  .filter((beat) => beat.sceneContractId === scene.sceneContractId)
+                  .toSorted((left, right) => left.order - right.order);
+                const treatment = plan.sceneTreatments.find(
+                  (item) => item.sceneContractId === scene.sceneContractId,
+                );
+                return (
+                  <PlotSceneDocument
+                    assertionLabels={assertionLabels}
+                    beats={beats}
+                    entityNames={entityNames}
+                    episode={episode}
+                    eventNames={eventNames}
+                    key={scene.sceneContractId}
+                    obligationNames={obligationNames}
+                    scene={scene}
+                    threadNames={threadNames}
+                    treatment={treatment}
+                  />
+                );
+              })}
+          </div>
+        </CandidateDocumentSection>
+        <CandidateDecisionDocument decisions={decisions} title="待决定的剧情结构方向" />
+      </div>
+    </details>
+  );
+}
+
+function PlotEpisodeDocument({
+  episode,
+  sceneNames = new Map(),
+}: {
+  readonly episode: PlotPlanDraft['episodeContracts'][number];
+  readonly sceneNames?: ReadonlyMap<string, string>;
+}) {
+  return (
+    <article>
+      <h5>
+        第 {String(episode.episodeNumber)} 集 · {episode.title}
+      </h5>
+      <p>
+        <strong>规格</strong>第 {String(episode.seasonNumber)} 季 · 目标时长{' '}
+        {String(episode.targetDurationSeconds)} 秒
+      </p>
+      <p>
+        <strong>本集梗概</strong>
+        {episode.logline}
+      </p>
+      <p>
+        <strong>开场钩子</strong>
+        {episode.openingHook}
+      </p>
+      <p>
+        <strong>结尾钩子</strong>
+        {episode.endingHook}
+      </p>
+      <CandidateDocumentList
+        label="包含场景"
+        values={plotNames(episode.sceneContractIds, sceneNames, '待后续规划的场景')}
+      />
+    </article>
+  );
+}
+
+type PlotStateDeltaRequirement =
+  PlotPlanDraft['sceneContracts'][number]['stateDeltaRequirements'][number];
+
+function PlotSceneDocument({
+  assertionLabels,
+  beats,
+  entityNames,
+  episode,
+  eventNames,
+  obligationNames,
+  scene,
+  threadNames,
+  treatment,
+}: {
+  readonly assertionLabels: ReadonlyMap<string, string>;
+  readonly beats: readonly PlotPlanDraft['beatContracts'][number][];
+  readonly entityNames: ReadonlyMap<string, string>;
+  readonly episode: PlotPlanDraft['episodeContracts'][number] | undefined;
+  readonly eventNames: ReadonlyMap<string, string>;
+  readonly obligationNames: ReadonlyMap<string, string>;
+  readonly scene: PlotPlanDraft['sceneContracts'][number];
+  readonly threadNames: ReadonlyMap<string, string>;
+  readonly treatment: PlotPlanDraft['sceneTreatments'][number] | undefined;
+}) {
+  return (
+    <article>
+      <h5>
+        {episode === undefined ? '未归集场景' : `第 ${String(episode.episodeNumber)} 集`} ·{' '}
+        {scene.title}
+      </h5>
+      <p>
+        <strong>地点与视角</strong>
+        {plotOptionalName(scene.locationStoryEntityId, entityNames, '未指定固定地点')} · 视角：
+        {entityNames.get(scene.povCharacterId) ?? '未识别的人物'}
+      </p>
+      <p>
+        <strong>在场人物</strong>
+        {plotNames(scene.presentCharacterIds, entityNames, '未识别的人物').join('、')}
+      </p>
+      <p>
+        <strong>故事线</strong>
+        {plotNames(scene.plotThreadIds, threadNames, '未识别的故事线').join('、')}
+      </p>
+      <p>
+        <strong>时间</strong>故事时间 {plotTimeRangeLabel(scene.worldRange)} · 叙事时间{' '}
+        {plotTimeRangeLabel(scene.discourseRange)}
+      </p>
+      <p>
+        <strong>目标</strong>
+        {scene.goal}
+      </p>
+      <p>
+        <strong>障碍</strong>
+        {scene.obstacle}
+      </p>
+      <p>
+        <strong>转折</strong>
+        {scene.turn}
+      </p>
+      <p>
+        <strong>结尾钩子</strong>
+        {scene.hook}
+      </p>
+      <p>
+        <strong>离场状态</strong>
+        {scene.exitState}
+      </p>
+      <CandidateDocumentList label="前置条件" values={scene.preconditions} />
+      <CandidateDocumentList label="必须发生的动作" values={scene.requiredActions} />
+      <CandidateDocumentList label="必须做出的选择" values={scene.requiredChoices} />
+      <CandidateDocumentList label="交给下一场的条件" values={scene.nextPreconditions} />
+      <CandidateDocumentList label="实现约束" values={scene.realizationConstraints} />
+      <CandidateDocumentList
+        label="必须承接的正式事件"
+        values={plotNames(scene.requiredStoryEventIds, eventNames, '未识别的正式事件')}
+      />
+      <CandidateDocumentList
+        label="禁止提前发生的正式事件"
+        values={plotNames(scene.forbiddenStoryEventIds, eventNames, '未识别的正式事件')}
+      />
+      <CandidateDocumentList
+        label="推进的戏剧承诺"
+        values={plotNames(scene.advancesObligationIds, obligationNames, '未识别的戏剧承诺')}
+      />
+      <CandidateDocumentList
+        label="兑现的戏剧承诺"
+        values={plotNames(scene.closesObligationIds, obligationNames, '未识别的戏剧承诺')}
+      />
+      <CandidateDocumentList
+        label="状态变化要求"
+        values={scene.stateDeltaRequirements.map((requirement) =>
+          plotStateDeltaRequirementLabel(
+            requirement,
+            assertionLabels,
+            entityNames,
+            obligationNames,
+          ),
+        )}
+      />
+      <CandidateDocumentList
+        label="允许揭示"
+        values={scene.disclosureContract.allowedReveals.map(
+          (reveal) =>
+            `${plotDisclosureModeLabel(reveal.mode)} · 观众知情状态 ${plotDisclosureStateLabel(reveal.targetBeforeState)} → ${plotDisclosureStateLabel(reveal.targetAfterState)}`,
+        )}
+      />
+      {scene.disclosureContract.mustNotRevealPropositionIds.length > 0 && (
+        <p>
+          <strong>保密要求</strong>
+          本场有 {String(scene.disclosureContract.mustNotRevealPropositionIds.length)}{' '}
+          项关键信息不得提前揭示
+        </p>
+      )}
+      {scene.productionNotes !== '' && (
+        <p>
+          <strong>制作提示</strong>
+          {scene.productionNotes}
+        </p>
+      )}
+      {beats.length > 0 && (
+        <div>
+          <strong>节拍（{String(beats.length)}）</strong>
+          <ol>
+            {beats.map((beat) => (
+              <li key={beat.beatContractId}>
+                <strong>
+                  节拍 {String(beat.order + 1)}：{beat.goal}
+                </strong>
+                <span>行动：{beat.action}</span>
+                <span>反应：{beat.reaction}</span>
+                <span>信息变化：{beat.informationChange}</span>
+                {beat.referencedStoryEventIds.length > 0 && (
+                  <small>
+                    承接事件：
+                    {plotNames(beat.referencedStoryEventIds, eventNames, '未识别的正式事件').join(
+                      '、',
+                    )}
+                  </small>
+                )}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+      {treatment !== undefined && (
+        <PlotSceneTreatmentDocument
+          entityNames={entityNames}
+          eventNames={eventNames}
+          treatment={treatment}
+        />
+      )}
+    </article>
+  );
+}
+
+function PlotSceneTreatmentDocument({
+  entityNames,
+  eventNames,
+  treatment,
+}: {
+  readonly entityNames: ReadonlyMap<string, string>;
+  readonly eventNames: ReadonlyMap<string, string>;
+  readonly treatment: PlotPlanDraft['sceneTreatments'][number];
+}) {
+  return (
+    <div>
+      <strong>场景细化：{treatment.heading}</strong>
+      <p>氛围：{treatment.atmosphere}</p>
+      <p>戏剧动作：{treatment.dramaticAction}</p>
+      <p>转折：{treatment.turn}</p>
+      <p>离场钩子：{treatment.exitHook}</p>
+      <CandidateDocumentList
+        label="人物行动意图"
+        values={treatment.participants.map(
+          (participant) =>
+            `${entityNames.get(participant.characterId) ?? '未识别的人物'}：表面目标“${participant.visibleGoal}”；隐藏目标“${participant.hiddenGoal}”；策略“${participant.tactic}”；离场变化“${participant.exitChange}”`,
+        )}
+      />
+      <div>
+        <strong>动作与对白</strong>
+        <ol>
+          {treatment.elements.map((element) => (
+            <li key={element.sceneTreatmentElementId}>
+              {element.kind === 'action' ? (
+                <>
+                  <strong>动作</strong>
+                  <span>{element.text}</span>
+                </>
+              ) : (
+                <>
+                  <strong>
+                    {entityNames.get(element.speakerCharacterId) ?? '未识别的人物'} ·{' '}
+                    {plotDialoguePurposeLabel(element.purpose)}
+                  </strong>
+                  <span>{element.text}</span>
+                  {element.subtext !== '' && <small>潜台词：{element.subtext}</small>}
+                  <small>
+                    台词要求：
+                    {element.preservation === 'preserve_exact' ? '逐字保留' : '可按表演调整'}
+                    {element.addresseeCharacterIds.length === 0
+                      ? ''
+                      : ` · 对 ${plotNames(element.addresseeCharacterIds, entityNames, '未识别的人物').join('、')} 说`}
+                  </small>
+                </>
+              )}
+              {element.referencedStoryEventIds.length > 0 && (
+                <small>
+                  承接事件：
+                  {plotNames(element.referencedStoryEventIds, eventNames, '未识别的正式事件').join(
+                    '、',
+                  )}
+                </small>
+              )}
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
+  );
+}
+
+function plotNames(
+  ids: readonly string[],
+  names: ReadonlyMap<string, string>,
+  fallback: string,
+): string[] {
+  return ids.map((id) => names.get(id) ?? fallback);
+}
+
+function plotOptionalName(
+  id: string | null,
+  names: ReadonlyMap<string, string>,
+  fallback: string,
+): string {
+  return id === null ? fallback : (names.get(id) ?? fallback);
+}
+
+function plotArcSubjectLabel(
+  subject: PlotPlanDraft['arcContracts'][number]['subject'],
+  entityNames: ReadonlyMap<string, string>,
+  threadNames: ReadonlyMap<string, string>,
+): string {
+  return subject.kind === 'character'
+    ? `${entityNames.get(subject.characterId) ?? '未识别的人物'} · 人物弧`
+    : `${threadNames.get(subject.plotThreadId) ?? '未识别的故事线'} · 故事线弧`;
+}
+
+function plotStateDeltaRequirementLabel(
+  requirement: PlotStateDeltaRequirement,
+  assertionLabels: ReadonlyMap<string, string>,
+  entityNames: ReadonlyMap<string, string>,
+  obligationNames: ReadonlyMap<string, string>,
+): string {
+  if (requirement.kind === 'assertion_required') {
+    return assertionLabels.get(requirement.assertionId) ?? '必须建立一项指定的正式事实';
+  }
+  if (requirement.kind === 'epistemic_transition_required') {
+    return `${entityNames.get(requirement.holderCharacterId) ?? '未识别的人物'}对一项关键信息的认知：${plotEpistemicStanceLabel(requirement.fromStance)} → ${plotEpistemicStanceLabel(requirement.toStance)}`;
+  }
+  if (requirement.kind === 'disclosure_transition_required') {
+    return `观众对一项关键信息的知情状态：${plotDisclosureStateLabel(requirement.fromState)} → ${plotDisclosureStateLabel(requirement.toState)}`;
+  }
+  return `“${obligationNames.get(requirement.obligationId) ?? '一项戏剧承诺'}”：${plotObligationStateLabel(requirement.fromState)} → ${plotObligationStateLabel(requirement.toState)}`;
+}
+
+function plotTimeRangeLabel(range: {
+  readonly endOrdinal: number | null;
+  readonly startOrdinal: number;
+}) {
+  return range.endOrdinal === null
+    ? `#${String(range.startOrdinal)} 起`
+    : `#${String(range.startOrdinal)}–#${String(range.endOrdinal - 1)}`;
+}
+
+function plotThreadKindLabel(kind: PlotPlanDraft['plotThreads'][number]['kind']): string {
+  return kind === 'primary' ? '主线' : '副线';
+}
+
+function plotThreadPhaseLabel(phase: PlotPlanDraft['plotThreads'][number]['phase']): string {
+  const labels: Readonly<Record<PlotPlanDraft['plotThreads'][number]['phase'], string>> = {
+    climax: '高潮',
+    escalation: '升级',
+    resolution: '收束',
+    rising: '上升',
+    setup: '建立',
+  };
+  return labels[phase];
+}
+
+function plotObligationKindLabel(
+  kind: PlotPlanDraft['dramaticObligations'][number]['kind'],
+): string {
+  const labels: Readonly<Record<PlotPlanDraft['dramaticObligations'][number]['kind'], string>> = {
+    debt: '待偿还代价',
+    foreshadow: '伏笔',
+    goal: '目标',
+    promise: '叙事承诺',
+    question: '悬念问题',
+    setup: '前置铺垫',
+    threat: '威胁',
+  };
+  return labels[kind];
+}
+
+function plotObligationStateLabel(
+  state: PlotPlanDraft['dramaticObligations'][number]['lifecycleState'],
+): string {
+  const labels: Readonly<
+    Record<PlotPlanDraft['dramaticObligations'][number]['lifecycleState'], string>
+  > = {
+    advanced: '持续推进',
+    fulfilled: '已兑现',
+    intentionally_abandoned: '有意保留未解',
+    invalidated: '已失效',
+    opened: '已建立',
+  };
+  return labels[state];
+}
+
+function plotDisclosureModeLabel(
+  mode: PlotPlanDraft['sceneContracts'][number]['disclosureContract']['allowedReveals'][number]['mode'],
+): string {
+  const labels: Readonly<Record<typeof mode, string>> = {
+    action: '通过动作揭示',
+    dialogue: '通过对白揭示',
+    discovery: '通过发现揭示',
+    image: '通过画面揭示',
+    narration: '通过旁白揭示',
+  };
+  return labels[mode];
+}
+
+function plotDisclosureStateLabel(
+  state: PlotPlanDraft['sceneContracts'][number]['disclosureContract']['allowedReveals'][number]['targetAfterState'],
+): string {
+  const labels: Readonly<Record<typeof state, string>> = {
+    disconfirmed: '已证伪',
+    hidden: '未知',
+    hinted: '已有暗示',
+    partial: '部分知晓',
+    revealed: '明确知晓',
+  };
+  return labels[state];
+}
+
+function plotEpistemicStanceLabel(
+  stance: Extract<
+    PlotStateDeltaRequirement,
+    { readonly kind: 'epistemic_transition_required' }
+  >['fromStance'],
+): string {
+  if (stance === null) return '尚未形成判断';
+  const labels: Readonly<Record<Exclude<typeof stance, null>, string>> = {
+    believes: '相信',
+    denies: '否认',
+    forgotten: '已经遗忘',
+    knows: '明确知道',
+    misinformed: '被错误信息误导',
+    suspects: '有所怀疑',
+    unknown: '未知',
+  };
+  return labels[stance];
+}
+
+function plotDialoguePurposeLabel(
+  purpose: PlotPlanDraft['sceneTreatments'][number]['elements'][number] extends infer Element
+    ? Element extends { readonly kind: 'dialogue'; readonly purpose: infer Purpose }
+      ? Purpose
+      : never
+    : never,
+): string {
+  const labels = {
+    conceal: '隐瞒',
+    confront: '对峙',
+    coordinate: '协调',
+    deflect: '回避',
+    persuade: '说服',
+    probe: '试探',
+    reassure: '安抚',
+    reveal: '揭示',
+    threaten: '威胁',
+  } as const;
+  return labels[purpose];
 }
 
 function ScreenplayCandidateCard({

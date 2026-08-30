@@ -771,6 +771,58 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByRole('heading', { name: '待确认' })).toBeTruthy();
   });
 
+  it('shows the complete plot structure in readable names before adoption', async () => {
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getCreativeBriefAgentWorkspace: async () => emptyCreativeBriefWorkspace,
+          getOverview: async () => narrativeOverview,
+          getScreenplayAgentWorkspace: async () => emptyScreenplayWorkspace,
+          getStoryAgentWorkspace: async () => emptyStoryCoreWorkspace,
+          getStoryPlotStageAgentWorkspace: async (_projectId, stageId) =>
+            stageId === 'plot_structure'
+              ? completePlotCandidateWorkspace
+              : emptyScenePlanningWorkspace,
+          getWorldState: async () => storylineWorldState,
+        })}
+        focusRequest={focusRequest('production', 'pending', {
+          label: '审阅完整剧情结构',
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: '分集结构与剧情推进' })).toBeTruthy();
+    expect(screen.getByText('完整剧情结构')).toBeTruthy();
+    expect(screen.getAllByText('回家不是等待被认出，而是主动走向仍在乎的人。')).toHaveLength(2);
+    expect(screen.getByRole('heading', { name: '第 1 集 · 雨夜错身' })).toBeTruthy();
+    expect(screen.getByText('末班车冲进暴雨，两个相邻车门同时打开。')).toBeTruthy();
+    expect(screen.getByText('妹妹的旧照片落在林舟脚边，背面写着当天日期。')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '雨夜追认 · 主线 · 建立' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '林舟 · 人物弧' })).toBeTruthy();
+    expect(screen.getByText('从回避旧事转为主动追认。')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '湿透的旧照片 · 伏笔 · 重要度 5/5' })).toBeTruthy();
+    expect(screen.getByText('旧照片让林舟确认背影与妹妹有关。')).toBeTruthy();
+    expect(screen.getByText('回家是等待被认出，还是主动选择走向对方？')).toBeTruthy();
+    expect(screen.getByText('林舟放弃登车，转身冲回暴雨中的站台。')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '第 1 集 · 站台错身' })).toBeTruthy();
+    expect(screen.getByText('雨夜车站 · 视角：林舟')).toBeTruthy();
+    expect(screen.getByText('节拍 1：跟上熟悉的背影')).toBeTruthy();
+    expect(screen.getByText('行动：林舟逆着下车人流追向站台出口。')).toBeTruthy();
+    expect(screen.getByText('小雨！是你吗？')).toBeTruthy();
+    expect(screen.getByText('潜台词：她害怕认错，也更怕再次错过。')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '第一集是否只留下背影线索？' })).toBeTruthy();
+    expect(screen.getByText('第二集开头是否直接接续站台追逐？')).toBeTruthy();
+    expect(screen.queryByText('不应向普通用户展示的完整结构推理')).toBeNull();
+    expect(screen.queryByText('不应向普通用户展示的结构推理')).toBeNull();
+    expect(screen.queryByText(COMPLETE_PLOT_THREAD_ID)).toBeNull();
+    expect(screen.queryByText(COMPLETE_PLOT_SCENE_ID)).toBeNull();
+    expect(screen.queryByText(COMPLETE_PLOT_BEAT_ID)).toBeNull();
+    expect(screen.queryByText(COMPLETE_PLOT_PROPOSITION_ID)).toBeNull();
+    expect(screen.queryByText(EXISTING_EVENT_ID)).toBeNull();
+  });
+
   it('lets a user review every later story candidate without exposing model rationale', async () => {
     const rejectStoryStageAgentCandidate = vi.fn(async (input) =>
       input.stageId === 'world_building' ? emptyWorldBuildingWorkspace : emptyStorylineWorkspace,
@@ -1626,6 +1678,231 @@ const storylineCandidateWorkspace: StoryStageAgentWorkspace = {
     createdAt: NOW,
     runId: 'f07c3c61-169d-4e6d-80db-55a7bff30202',
     stageId: 'storyline',
+    status: 'pending',
+  },
+  reviewReadiness: { state: 'actionable' },
+};
+
+const COMPLETE_PLOT_EPISODE_ID = 'f07c3c61-169d-4e6d-80db-55a7bff31001';
+const COMPLETE_PLOT_THREAD_ID = 'f07c3c61-169d-4e6d-80db-55a7bff31002';
+const COMPLETE_PLOT_OBLIGATION_ID = 'f07c3c61-169d-4e6d-80db-55a7bff31003';
+const COMPLETE_PLOT_ARC_ID = 'f07c3c61-169d-4e6d-80db-55a7bff31004';
+const COMPLETE_PLOT_SCENE_ID = 'f07c3c61-169d-4e6d-80db-55a7bff31005';
+const COMPLETE_PLOT_BEAT_ID = 'f07c3c61-169d-4e6d-80db-55a7bff31006';
+const COMPLETE_PLOT_PROPOSITION_ID = 'f07c3c61-169d-4e6d-80db-55a7bff31012';
+
+const completePlotCandidateWorkspace: StoryPlotStageAgentWorkspace = {
+  ...emptyPlotStructureWorkspace,
+  latestCandidate: {
+    candidateId: 'f07c3c61-169d-4e6d-80db-55a7bff31010',
+    content: {
+      decisionProposals: [
+        {
+          allowCustom: true,
+          context: '结尾是否明确相认，会改变第一集钩子的悬念强度。',
+          options: [
+            {
+              description: '只让林舟看见熟悉背影，不立刻确认身份。',
+              impact: '保留下一集继续追认的动力。',
+              label: '保留背影悬念',
+              optionId: 'keep_silhouette',
+            },
+          ],
+          question: '第一集是否只留下背影线索？',
+          recommendationReason: '短剧首集需要一个明确但未完全解答的视觉钩子。',
+          recommendedOptionId: 'keep_silhouette',
+        },
+      ],
+      openQuestions: ['第二集开头是否直接接续站台追逐？'],
+      plan: {
+        arcContracts: [
+          {
+            arcContractId: COMPLETE_PLOT_ARC_ID,
+            cost: '必须承认自己曾主动放弃寻找。',
+            criticalChoice: '在末班车关门前转身追上背影。',
+            desire: '确认背影是不是失散的妹妹。',
+            endState: '从回避旧事转为主动追认。',
+            forbiddenStoryEventIds: [],
+            need: '承认重逢需要她先承担行动。',
+            obstacle: '暴雨、人群和即将关闭的站门。',
+            obligationIds: [COMPLETE_PLOT_OBLIGATION_ID],
+            requiredStoryEventIds: [EXISTING_EVENT_ID],
+            startState: '把归来解释成一次普通路过。',
+            subject: { characterId: CHARACTER_ID, kind: 'character' },
+            themeRelation: '主动追认使“回家是一种选择”落到行动上。',
+            turningPoints: ['听见童年昵称', '看见旧照片从背影口袋滑落'],
+          },
+        ],
+        beatContracts: [
+          {
+            action: '林舟逆着下车人流追向站台出口。',
+            beatContractId: COMPLETE_PLOT_BEAT_ID,
+            goal: '跟上熟悉的背影',
+            informationChange: '观众确认背影携带两人的旧照片。',
+            nextBeatContractId: null,
+            order: 0,
+            previousBeatContractId: null,
+            reaction: '背影听见昵称后停顿半拍，却没有回头。',
+            referencedStoryEventIds: [EXISTING_EVENT_ID],
+            sceneContractId: COMPLETE_PLOT_SCENE_ID,
+            stateDeltaRequirements: [],
+          },
+        ],
+        climaxContract: {
+          activeChoice: '林舟放弃登车，转身冲回暴雨中的站台。',
+          aftermath: '末班车驶离，她手中只剩妹妹掉落的旧照片。',
+          allowedUnresolvedObligationIds: [],
+          climaxContractId: 'f07c3c61-169d-4e6d-80db-55a7bff31007',
+          cost: '失去当晚离开旧城的机会。',
+          failureRisk: '一旦站门关闭，她可能再次与妹妹错过多年。',
+          finalCharacterState: '愿意留在旧城，主动完成这次寻找。',
+          irreversibleStateDeltaRequirements: [
+            {
+              fromState: 'opened',
+              kind: 'obligation_transition_required',
+              obligationId: COMPLETE_PLOT_OBLIGATION_ID,
+              toState: 'fulfilled',
+            },
+          ],
+          mustResolveObligationIds: [COMPLETE_PLOT_OBLIGATION_ID],
+          opposingForce: '关门倒计时、暴雨和拥挤人流。',
+          predecessorStoryEventIds: [EXISTING_EVENT_ID],
+          primaryPlotThreadId: COMPLETE_PLOT_THREAD_ID,
+          protagonistCharacterId: CHARACTER_ID,
+          requiredSetupObligationIds: [COMPLETE_PLOT_OBLIGATION_ID],
+          themeQuestion: '回家是等待被认出，还是主动选择走向对方？',
+        },
+        dramaticObligations: [
+          {
+            actualPayoffSceneContractId: COMPLETE_PLOT_SCENE_ID,
+            authorReason: '不应向普通用户展示的结构推理',
+            dramaticObligationId: COMPLETE_PLOT_OBLIGATION_ID,
+            expectedPayoff: '旧照片让林舟确认背影与妹妹有关。',
+            importance: 5,
+            kind: 'foreshadow',
+            lifecycleState: 'opened',
+            payoffDiscourseRange: { endOrdinal: 2, startOrdinal: 1 },
+            plotThreadId: COMPLETE_PLOT_THREAD_ID,
+            setupSceneContractId: COMPLETE_PLOT_SCENE_ID,
+            title: '湿透的旧照片',
+          },
+        ],
+        episodeContracts: [
+          {
+            endingHook: '妹妹的旧照片落在林舟脚边，背面写着当天日期。',
+            episodeContractId: COMPLETE_PLOT_EPISODE_ID,
+            episodeNumber: 1,
+            logline: '林舟在暴雨站台看见疑似失散妹妹的背影，并决定追上去。',
+            openingHook: '末班车冲进暴雨，两个相邻车门同时打开。',
+            sceneContractIds: [COMPLETE_PLOT_SCENE_ID],
+            seasonNumber: 1,
+            targetDurationSeconds: 90,
+            title: '雨夜错身',
+          },
+        ],
+        plotThreads: [
+          {
+            arcContractIds: [COMPLETE_PLOT_ARC_ID],
+            conflict: '林舟想确认身份，但背影始终被人流和暴雨遮断。',
+            endSceneContractId: COMPLETE_PLOT_SCENE_ID,
+            endingRequirement: '以旧照片建立妹妹确实到过站台的证据。',
+            goal: '在站门关闭前确认熟悉背影的身份。',
+            kind: 'primary',
+            participantCharacterIds: [CHARACTER_ID],
+            phase: 'setup',
+            plotThreadId: COMPLETE_PLOT_THREAD_ID,
+            startSceneContractId: COMPLETE_PLOT_SCENE_ID,
+            title: '雨夜追认',
+          },
+        ],
+        sceneContracts: [
+          {
+            advancesObligationIds: [COMPLETE_PLOT_OBLIGATION_ID],
+            closesObligationIds: [COMPLETE_PLOT_OBLIGATION_ID],
+            disclosureContract: {
+              allowedReveals: [
+                {
+                  mode: 'image',
+                  propositionId: COMPLETE_PLOT_PROPOSITION_ID,
+                  targetAfterState: 'hinted',
+                  targetBeforeState: 'hidden',
+                },
+              ],
+              mustNotRevealPropositionIds: ['f07c3c61-169d-4e6d-80db-55a7bff31013'],
+            },
+            discourseRange: { endOrdinal: 2, startOrdinal: 1 },
+            exitState: '林舟确认背影与妹妹有关，但仍未见到正脸。',
+            forbiddenStoryEventIds: [],
+            goal: '让林舟在站门关闭前追上熟悉背影。',
+            hook: '旧照片背面出现当天日期。',
+            locationStoryEntityId: LOCATION_ID,
+            nextPreconditions: ['林舟拿到旧照片并继续寻找照片主人。'],
+            obstacle: '暴雨、人流和快速关闭的站门。',
+            plotThreadIds: [COMPLETE_PLOT_THREAD_ID],
+            povCharacterId: CHARACTER_ID,
+            preconditions: ['末班车已抵达旧车站。'],
+            presentCharacterIds: [CHARACTER_ID],
+            productionNotes: '保持妹妹只以背影出现，不提前展示正脸。',
+            realizationConstraints: ['全场在同一站台完成。'],
+            requiredActions: ['林舟逆着人流追赶', '旧照片从背影口袋滑落'],
+            requiredChoices: ['林舟放弃上车，选择继续追赶'],
+            requiredStoryEventIds: [EXISTING_EVENT_ID],
+            sceneContractId: COMPLETE_PLOT_SCENE_ID,
+            stateDeltaRequirements: [
+              {
+                fromState: 'opened',
+                kind: 'obligation_transition_required',
+                obligationId: COMPLETE_PLOT_OBLIGATION_ID,
+                toState: 'fulfilled',
+              },
+            ],
+            title: '站台错身',
+            turn: '背影听见昵称停顿，却被关门人流重新隔开。',
+            worldRange: { endOrdinal: 2, startOrdinal: 1 },
+          },
+        ],
+        sceneTreatments: [
+          {
+            atmosphere: '雨声、刹车声和关门提示音不断叠高。',
+            dramaticAction: '林舟逆行追赶，背影在出口前停顿又离开。',
+            elements: [
+              {
+                addresseeCharacterIds: [],
+                kind: 'dialogue',
+                preservation: 'preserve_exact',
+                purpose: 'probe',
+                referencedStoryEventIds: [EXISTING_EVENT_ID],
+                sceneTreatmentElementId: 'f07c3c61-169d-4e6d-80db-55a7bff31009',
+                speakerCharacterId: CHARACTER_ID,
+                subtext: '她害怕认错，也更怕再次错过。',
+                text: '小雨！是你吗？',
+              },
+            ],
+            exitHook: '照片背面的当天日期进入画面。',
+            heading: '外景·雨夜车站站台·夜',
+            participants: [
+              {
+                characterId: CHARACTER_ID,
+                exitChange: '从犹豫转为继续追查。',
+                hiddenGoal: '确认自己并没有被妹妹彻底遗忘。',
+                tactic: '用童年昵称逼背影回头。',
+                visibleGoal: '确认背影身份。',
+              },
+            ],
+            sceneContractId: COMPLETE_PLOT_SCENE_ID,
+            sceneTreatmentId: 'f07c3c61-169d-4e6d-80db-55a7bff31008',
+            turn: '背影停顿证明她听懂了昵称。',
+          },
+        ],
+        themeStatement: '回家不是等待被认出，而是主动走向仍在乎的人。',
+      },
+      rationale: '不应向普通用户展示的完整结构推理',
+      stageId: 'plot_structure',
+      summary: '用雨夜错身、旧照片和关门倒计时建立第一集完整结构。',
+    },
+    createdAt: NOW,
+    runId: 'f07c3c61-169d-4e6d-80db-55a7bff31011',
+    stageId: 'plot_structure',
     status: 'pending',
   },
   reviewReadiness: { state: 'actionable' },
