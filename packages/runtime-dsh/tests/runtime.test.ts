@@ -543,7 +543,7 @@ test('keeps waiting when corrected output follows reordered idle without running
   let firstReadAt: number | undefined;
   const fixture = await createStructuredAgentFixture(
     correctedOutputWithoutRunningRuntimeSource,
-    { agentOutputGraceMilliseconds: 100 },
+    { agentOutputGraceMilliseconds: 50 },
     () => {
       firstReadAt ??= Date.now();
       return Date.now() - firstReadAt >= 120 ? { title: 'fixture output' } : undefined;

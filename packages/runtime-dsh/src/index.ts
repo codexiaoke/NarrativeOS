@@ -500,7 +500,16 @@ export class DshRuntimeAdapter {
       if (!slot.calls.has(result.callId)) return;
       const output = slot.toolBinding?.readAgentOutput();
       slot.calls.delete(result.callId);
-      if (result.failed || output === undefined) {
+      if (result.failed) {
+        slot.outputRejected = true;
+        // A tool rejection is new turn activity. An idle notification observed before
+        // the tool result belongs to the rejected attempt and must not settle the run
+        // while the model is consuming the validation feedback and preparing a retry.
+        slot.idleObserved = false;
+        clearAgentIdleTimer(slot);
+        return;
+      }
+      if (output === undefined) {
         slot.outputRejected = true;
         if (slot.idleObserved) {
           clearAgentIdleTimer(slot);
