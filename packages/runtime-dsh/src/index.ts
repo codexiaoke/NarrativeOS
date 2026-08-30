@@ -554,6 +554,11 @@ export class DshRuntimeAdapter {
           typeof turnError?.message === 'string' ? turnError.message : 'Agent turn failed.',
         );
         settleAgentExecution(slot, agentRuntimeError(slot.requestId, 'AGENT_RUNTIME_FAILED'));
+        return;
+      }
+      if (slot.outputRejected && slot.calls.size === 0) {
+        slot.idleObserved = true;
+        this.#scheduleMissingAgentOutput(slot);
       }
     }
   }
