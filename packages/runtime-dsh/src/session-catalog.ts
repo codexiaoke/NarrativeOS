@@ -13,6 +13,7 @@ import type {
 } from '@narrativeos/runtime-contracts';
 
 import { presentCreatorText } from './creator-text-presentation.ts';
+import { presentRuntimeError } from './presentable-error.ts';
 
 const MAX_STORED_SESSIONS = 200;
 const MAX_STORED_TURNS = 500;
@@ -298,7 +299,7 @@ export class DshSessionCatalogReader {
           if (reason?.kind === 'error') {
             const message = asRecord(reason.error)?.message;
             pushEvent(completed, {
-              message: typeof message === 'string' ? message.slice(0, 500) : 'DSH 回答执行失败。',
+              message: presentRuntimeError(message),
               runId: completed.runId,
               sessionId: session.sessionId,
               type: 'run.failed',

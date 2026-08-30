@@ -111,6 +111,26 @@ test('lists and restores official DSH JSONL while excluding delegated sessions',
         type: 'assistant/message',
       },
       { data: { reason: { kind: 'completed' }, turn: 1 }, time: 212, type: 'turn/end' },
+      { data: { turn: 2 }, time: 213, type: 'turn/start' },
+      {
+        data: { content: [{ text: '继续生成下一场', type: 'text' }] },
+        time: 214,
+        type: 'user/message',
+      },
+      {
+        data: {
+          reason: {
+            error: {
+              message:
+                '402: {"message":"Insufficient Balance","code":"invalid_request_error"}',
+            },
+            kind: 'error',
+          },
+          turn: 2,
+        },
+        time: 215,
+        type: 'turn/end',
+      },
     ]);
 
     const reader = new DshSessionCatalogReader(root);
@@ -147,6 +167,14 @@ test('lists and restores official DSH JSONL while excluding delegated sessions',
       restoredMessage?.type === 'message.delta' ? restoredMessage.text : undefined,
       '两人在站台错身而过。',
     );
+    const restoredFailure = conversation.turns[1]?.events.find(
+      (event) => event.type === 'run.failed',
+    );
+    assert.equal(
+      restoredFailure?.type === 'run.failed' ? restoredFailure.message : undefined,
+      '当前模型服务余额不足，请充值或切换模型后重试。',
+    );
+    assert.doesNotMatch(JSON.stringify(conversation), /Insufficient Balance|invalid_request_error/u);
     await assert.rejects(() => reader.load('../escape'), /sessionId/u);
     await assert.rejects(() => reader.load('child-session'), /未找到/u);
   } finally {
