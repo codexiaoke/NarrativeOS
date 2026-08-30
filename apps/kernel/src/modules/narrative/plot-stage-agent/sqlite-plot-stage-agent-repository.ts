@@ -42,6 +42,7 @@ export interface PlotStagePreparedRun {
 }
 
 export interface PlotStageExecutionRecord {
+  readonly basePlotPlanVersionId: string | null;
   readonly credentialRef: string | null;
   readonly modelId: string;
   readonly outputContractVersionId: string;
@@ -297,7 +298,8 @@ export class SqlitePlotStageAgentRepository {
       throw new NarrativeError('CONFLICT', 'Plot Stage Agent run is not prepared.');
     return this.database
       .prepare(
-        `SELECT stage_id AS stageId, provider_kind AS providerId,
+        `SELECT stage_id AS stageId, base_plot_plan_version_id AS basePlotPlanVersionId,
+        provider_kind AS providerId,
         provider_base_url AS providerBaseUrl, model_id AS modelId,
         credential_ref AS credentialRef, system_prompt AS systemPrompt, user_prompt AS userPrompt
         , output_contract_version_id AS outputContractVersionId

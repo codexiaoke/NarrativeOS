@@ -227,6 +227,7 @@ describe('projectCompletedPlotStageConversation', () => {
 
   it('focuses scene planning on one Episode and a compact world index', () => {
     const targetEpisodeId = id(150);
+    const priorSceneId = id(152);
     const compilation = compilePlotStageContext({
       deliveryClassification: {
         contentFormTermId: 'nos.delivery.form.series',
@@ -251,7 +252,7 @@ describe('projectCompletedPlotStageConversation', () => {
               episodeNumber: 1,
               logline: '第一集',
               openingHook: '第一集开场',
-              sceneContractIds: [],
+              sceneContractIds: [priorSceneId],
               seasonNumber: 1,
               targetDurationSeconds: 90,
               title: '旧日志',
@@ -269,7 +270,14 @@ describe('projectCompletedPlotStageConversation', () => {
             },
           ],
           plotThreads: [],
-          sceneContracts: [{ title: 'OTHER_EPISODE_SCENE_SENTINEL' }],
+          sceneContracts: [
+            {
+              discourseRange: { endOrdinal: 10, startOrdinal: 9 },
+              sceneContractId: priorSceneId,
+              title: 'OTHER_EPISODE_SCENE_SENTINEL',
+              worldRange: { endOrdinal: 5, startOrdinal: 4 },
+            },
+          ],
           sceneTreatments: [],
           themeStatement: '共同作证。',
         },
@@ -303,7 +311,17 @@ describe('projectCompletedPlotStageConversation', () => {
     expect(compilation.contextJson).not.toContain('FULL_CONVERSATION_SENTINEL');
     expect(compilation.contextJson).not.toContain('FULL_ASSERTION_SENTINEL');
     expect(compilation.contextJson).not.toContain('secretOntologySentinel');
+    expect(JSON.parse(compilation.contextJson)).toMatchObject({
+      scenePlanning: {
+        nextDiscourseStartOrdinal: 10,
+        nextWorldStartOrdinal: 5,
+        targetSceneContracts: [],
+      },
+    });
     expect(compilation.systemPrompt).toContain('只规划锁定上下文 scenePlanning.targetEpisode');
+    expect(compilation.systemPrompt).toContain(
+      '必须分别原样使用 scenePlanning.nextDiscourseStartOrdinal 与 scenePlanning.nextWorldStartOrdinal',
+    );
     expect(compilation.systemPrompt).toContain('该场最多 2 个 Beat');
     expect(compilation.systemPrompt).toContain('使用 4–6 个按发生顺序交错的 Action/Dialogue');
     expect(compilation.systemPrompt).toContain('不能超过 6 个');
@@ -320,6 +338,7 @@ describe('projectCompletedPlotStageConversation', () => {
     expect(compilation.systemPrompt).toContain(
       'SceneTreatment 与 element 的技术 ID 若不确定可用简短临时标识',
     );
+    expect(compilation.systemPrompt).toContain('禁止写字段名、ID');
   });
 
   it('keeps the generic scene-planning prompt below the runtime contract limit', () => {

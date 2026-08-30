@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest';
 
 import type { NarrativeError } from '../domain/narrative';
 import { applyEpisodeExpansionChangeSet } from './episode-plan-change-set';
-import { applyScenePlanningChangeSet } from './scene-plan-change-set';
+import {
+  applyScenePlanningChangeSet,
+  nextScenePlanningOrdinals,
+  normalizeScenePlanningProposalOrdinals,
+} from './scene-plan-change-set';
 
 describe('applyScenePlanningChangeSet', () => {
   it('merges bounded scene and beat upserts without changing locked structure', () => {
@@ -108,6 +112,99 @@ describe('applyScenePlanningChangeSet', () => {
     expect(merged.sceneTreatments).toEqual([replacement]);
   });
 
+  it('allocates global next ordinals for a new scene instead of trusting model values', () => {
+    const current = version();
+    const proposal = sceneProposal(
+      sceneUpsert(current, {
+        discourseStartOrdinal: 0,
+        sceneContractId: id(70),
+        title: '第二场',
+        worldStartOrdinal: 0,
+      }),
+    );
+
+    const normalized = normalizeScenePlanningProposalOrdinals(current, proposal);
+    const merged = applyScenePlanningChangeSet(current, proposal);
+
+    expect(normalized.changeSet.sceneContractUpserts[0]).toMatchObject({
+      discourseStartOrdinal: 2,
+      worldStartOrdinal: 2,
+    });
+    expect(merged.sceneContracts.find((scene) => scene.sceneContractId === id(70))).toMatchObject({
+      discourseRange: { endOrdinal: 3, startOrdinal: 2 },
+      worldRange: { endOrdinal: 3, startOrdinal: 2 },
+    });
+  });
+
+  it('preserves complete formal ranges when updating an existing scene', () => {
+    const current = version();
+    const formalScene = current.sceneContracts[0];
+    if (formalScene === undefined) throw new Error('Fixture scene is missing.');
+    const proposal = sceneProposal(
+      sceneUpsert(current, {
+        discourseStartOrdinal: 999,
+        title: '更新后的旧日志',
+        worldStartOrdinal: 999,
+      }),
+    );
+
+    const normalized = normalizeScenePlanningProposalOrdinals(current, proposal);
+    const merged = applyScenePlanningChangeSet(current, proposal);
+
+    expect(normalized.changeSet.sceneContractUpserts[0]).toMatchObject({
+      discourseStartOrdinal: formalScene.discourseRange.startOrdinal,
+      worldStartOrdinal: formalScene.worldRange.startOrdinal,
+    });
+    expect(merged.sceneContracts[0]).toMatchObject({
+      discourseRange: formalScene.discourseRange,
+      title: '更新后的旧日志',
+      worldRange: formalScene.worldRange,
+    });
+  });
+
+  it('reports exhausted ordinal axes without overflowing or falling back to zero', () => {
+    const current = version();
+    const worldExhausted = {
+      ...current,
+      sceneContracts: current.sceneContracts.map((scene) => ({
+        ...scene,
+        worldRange: { endOrdinal: null, startOrdinal: 2_147_483_647 },
+      })),
+    };
+
+    expect(nextScenePlanningOrdinals(worldExhausted)).toEqual({
+      nextDiscourseStartOrdinal: 2,
+      nextWorldStartOrdinal: null,
+    });
+    expect(() =>
+      normalizeScenePlanningProposalOrdinals(
+        worldExhausted,
+        sceneProposal(sceneUpsert(worldExhausted, { sceneContractId: id(70) })),
+      ),
+    ).toThrowError('Scene planning cannot allocate another world ordinal.');
+  });
+
+  it('uses the maximum legal ordinal once and closes its unit range with null', () => {
+    const current = version();
+    const almostExhausted = {
+      ...current,
+      sceneContracts: current.sceneContracts.map((scene) => ({
+        ...scene,
+        discourseRange: { endOrdinal: 2_147_483_647, startOrdinal: 2_147_483_646 },
+        worldRange: { endOrdinal: 2_147_483_647, startOrdinal: 2_147_483_646 },
+      })),
+    };
+    const merged = applyScenePlanningChangeSet(
+      almostExhausted,
+      sceneProposal(sceneUpsert(almostExhausted, { sceneContractId: id(70) })),
+    );
+
+    expect(merged.sceneContracts.find((scene) => scene.sceneContractId === id(70))).toMatchObject({
+      discourseRange: { endOrdinal: null, startOrdinal: 2_147_483_647 },
+      worldRange: { endOrdinal: null, startOrdinal: 2_147_483_647 },
+    });
+  });
+
   it('removes a scene and all of its beats from the composed draft', () => {
     const current = version();
     const proposal: Extract<StoryPlotStageProposal, { stageId: 'scene_planning' }> = {
@@ -131,6 +228,59 @@ describe('applyScenePlanningChangeSet', () => {
     );
   });
 });
+
+type ScenePlanningProposal = Extract<
+  StoryPlotStageProposal,
+  { readonly stageId: 'scene_planning' }
+>;
+type SceneContractUpsert = ScenePlanningProposal['changeSet']['sceneContractUpserts'][number];
+
+function sceneProposal(scene: SceneContractUpsert): ScenePlanningProposal {
+  return {
+    changeSet: {
+      beatContractUpserts: [],
+      removedBeatContractIds: [],
+      removedSceneContractIds: [],
+      removedSceneTreatmentIds: [],
+      sceneContractUpserts: [scene],
+      sceneTreatmentUpserts: [],
+    },
+    coverage: { nextScope: '继续规划。', scope: '当前场景。', status: 'in_progress' },
+    openQuestions: [],
+    rationale: '测试场景序号分配。',
+    stageId: 'scene_planning',
+    summary: '测试场景候选。',
+  };
+}
+
+function sceneUpsert(
+  current: PlotPlanVersion,
+  overrides: Partial<SceneContractUpsert> = {},
+): SceneContractUpsert {
+  const scene = current.sceneContracts[0];
+  const episode = current.episodeContracts[0];
+  if (scene === undefined || episode === undefined) throw new Error('Scene fixture is incomplete.');
+  return {
+    advancesObligationIds: scene.advancesObligationIds,
+    closesObligationIds: scene.closesObligationIds,
+    discourseStartOrdinal: scene.discourseRange.startOrdinal,
+    episodeContractId: episode.episodeContractId,
+    exitState: scene.exitState,
+    goal: scene.goal,
+    hook: scene.hook,
+    locationStoryEntityId: scene.locationStoryEntityId,
+    obstacle: scene.obstacle,
+    plotThreadIds: scene.plotThreadIds,
+    povCharacterId: scene.povCharacterId,
+    presentCharacterIds: scene.presentCharacterIds,
+    requiredActions: scene.requiredActions,
+    sceneContractId: scene.sceneContractId,
+    title: scene.title,
+    turn: scene.turn,
+    worldStartOrdinal: scene.worldRange.startOrdinal,
+    ...overrides,
+  };
+}
 
 describe('applyEpisodeExpansionChangeSet', () => {
   it('appends exactly the next bounded batch without changing existing plot content', () => {

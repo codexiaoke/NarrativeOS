@@ -36,7 +36,10 @@ import { applyEpisodeExpansionChangeSet } from './episode-plan-change-set';
 import { createPlotStageOutputParameters } from './plot-stage-output-parameters';
 import { normalizePlotStageModelOutput } from './plot-stage-output-normalizer';
 import { projectPlotStageDecisions } from './plot-stage-workspace-projection';
-import { applyScenePlanningChangeSet } from './scene-plan-change-set';
+import {
+  applyScenePlanningChangeSet,
+  normalizeScenePlanningProposalOrdinals,
+} from './scene-plan-change-set';
 import {
   SqlitePlotStageAgentRepository,
   type PlotStageAdoptionRecord,
@@ -405,7 +408,7 @@ export class StoryPlotStageAgentService {
       );
       if (!response.ok) throw new AgentFailure(response.error.code);
       if (response.result.stopReason === 'aborted') return;
-      const content = storyPlotStageProposalSchema.parse(
+      let content = storyPlotStageProposalSchema.parse(
         normalizePlotStageModelOutput(response.result.output, randomUUID),
       );
       if (content.stageId !== execution.stageId)
@@ -415,6 +418,16 @@ export class StoryPlotStageAgentService {
       }
       if (isEpisodeExpansion && !('proposalKind' in content)) {
         throw new NarrativeError('VALIDATION_ERROR', 'Episode expansion did not return a delta.');
+      }
+      if (content.stageId === 'scene_planning') {
+        const basePlot = await this.options.plots.get({
+          plotPlanVersionId: execution.basePlotPlanVersionId,
+          projectId,
+        });
+        content = normalizeScenePlanningProposalOrdinals(
+          requireCurrentPlotPlan(basePlot.currentVersion),
+          content,
+        );
       }
       await this.#repo(projectId, (repository) =>
         repository.completeRun({

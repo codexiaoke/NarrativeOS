@@ -12,14 +12,71 @@ type ScenePlanningProposal = Extract<
   { readonly stageId: 'scene_planning' }
 >;
 
+const MAX_SCENE_ORDINAL = 2_147_483_647;
+
+export interface NextScenePlanningOrdinals {
+  readonly nextDiscourseStartOrdinal: number | null;
+  readonly nextWorldStartOrdinal: number | null;
+}
+
+export function nextScenePlanningOrdinals(
+  current: Pick<PlotPlanVersion, 'sceneContracts'>,
+): NextScenePlanningOrdinals {
+  return {
+    nextDiscourseStartOrdinal: nextStartOrdinal(
+      current.sceneContracts.map((scene) => scene.discourseRange.startOrdinal),
+    ),
+    nextWorldStartOrdinal: nextStartOrdinal(
+      current.sceneContracts.map((scene) => scene.worldRange.startOrdinal),
+    ),
+  };
+}
+
+export function normalizeScenePlanningProposalOrdinals(
+  current: PlotPlanVersion,
+  proposal: ScenePlanningProposal,
+): ScenePlanningProposal {
+  const currentScenes = new Map(
+    current.sceneContracts.map((scene) => [scene.sceneContractId, scene]),
+  );
+  let { nextDiscourseStartOrdinal, nextWorldStartOrdinal } = nextScenePlanningOrdinals(current);
+
+  return {
+    ...proposal,
+    changeSet: {
+      ...proposal.changeSet,
+      sceneContractUpserts: proposal.changeSet.sceneContractUpserts.map((scene) => {
+        const previous = currentScenes.get(scene.sceneContractId);
+        if (previous !== undefined) {
+          return {
+            ...scene,
+            discourseStartOrdinal: previous.discourseRange.startOrdinal,
+            worldStartOrdinal: previous.worldRange.startOrdinal,
+          };
+        }
+        const discourseAllocation = allocateNextOrdinal(nextDiscourseStartOrdinal, 'discourse');
+        const worldAllocation = allocateNextOrdinal(nextWorldStartOrdinal, 'world');
+        nextDiscourseStartOrdinal = discourseAllocation.next;
+        nextWorldStartOrdinal = worldAllocation.next;
+        return {
+          ...scene,
+          discourseStartOrdinal: discourseAllocation.value,
+          worldStartOrdinal: worldAllocation.value,
+        };
+      }),
+    },
+  };
+}
+
 export function applyScenePlanningChangeSet(
   current: PlotPlanVersion,
   proposal: ScenePlanningProposal,
 ): PlotPlanDraft {
+  const normalizedProposal = normalizeScenePlanningProposalOrdinals(current, proposal);
   const draft = plotPlanDraftFromVersion(current);
-  const removedSceneIds = new Set(proposal.changeSet.removedSceneContractIds);
-  const removedBeatIds = new Set(proposal.changeSet.removedBeatContractIds);
-  const removedTreatmentIds = new Set(proposal.changeSet.removedSceneTreatmentIds);
+  const removedSceneIds = new Set(normalizedProposal.changeSet.removedSceneContractIds);
+  const removedBeatIds = new Set(normalizedProposal.changeSet.removedBeatContractIds);
+  const removedTreatmentIds = new Set(normalizedProposal.changeSet.removedSceneTreatmentIds);
   const episodes = new Map(
     draft.episodeContracts.map((episode) => [episode.episodeContractId, episode]),
   );
@@ -45,7 +102,7 @@ export function applyScenePlanningChangeSet(
       )
       .map((treatment) => [treatment.sceneContractId, treatment]),
   );
-  proposal.changeSet.sceneContractUpserts.forEach((scene) => {
+  normalizedProposal.changeSet.sceneContractUpserts.forEach((scene) => {
     const targetEpisode = episodes.get(scene.episodeContractId);
     if (targetEpisode === undefined) {
       throw new NarrativeError('VALIDATION_ERROR', 'Scene planning Episode is not in Plot Plan.');
@@ -69,7 +126,7 @@ export function applyScenePlanningChangeSet(
         allowedReveals: [],
         mustNotRevealPropositionIds: [],
       },
-      discourseRange: unitRange(scene.discourseStartOrdinal),
+      discourseRange: previous?.discourseRange ?? unitRange(scene.discourseStartOrdinal),
       exitState: scene.exitState,
       forbiddenStoryEventIds: previous?.forbiddenStoryEventIds ?? [],
       goal: scene.goal,
@@ -90,10 +147,10 @@ export function applyScenePlanningChangeSet(
       stateDeltaRequirements: previous?.stateDeltaRequirements ?? [],
       title: scene.title,
       turn: scene.turn,
-      worldRange: unitRange(scene.worldStartOrdinal),
+      worldRange: previous?.worldRange ?? unitRange(scene.worldStartOrdinal),
     });
   });
-  proposal.changeSet.beatContractUpserts.forEach((beat) => {
+  normalizedProposal.changeSet.beatContractUpserts.forEach((beat) => {
     const previous = beats.get(beat.beatContractId);
     beats.set(beat.beatContractId, {
       ...beat,
@@ -103,7 +160,7 @@ export function applyScenePlanningChangeSet(
       stateDeltaRequirements: previous?.stateDeltaRequirements ?? [],
     });
   });
-  proposal.changeSet.sceneTreatmentUpserts.forEach((treatment) => {
+  normalizedProposal.changeSet.sceneTreatmentUpserts.forEach((treatment) => {
     treatments.set(treatment.sceneContractId, treatment);
   });
   const normalizedBeats = normalizeBeatAnchors([...beats.values()]);
@@ -162,6 +219,27 @@ function unitRange(startOrdinal: number): {
   return {
     endOrdinal: startOrdinal === 2_147_483_647 ? null : startOrdinal + 1,
     startOrdinal,
+  };
+}
+
+function nextStartOrdinal(ordinals: readonly number[]): number | null {
+  const maximum = ordinals.reduce((current, ordinal) => Math.max(current, ordinal), -1);
+  return maximum >= MAX_SCENE_ORDINAL ? null : maximum + 1;
+}
+
+function allocateNextOrdinal(
+  next: number | null,
+  axis: 'discourse' | 'world',
+): { readonly next: number | null; readonly value: number } {
+  if (next === null) {
+    throw new NarrativeError(
+      'VALIDATION_ERROR',
+      `Scene planning cannot allocate another ${axis} ordinal.`,
+    );
+  }
+  return {
+    next: next === MAX_SCENE_ORDINAL ? null : next + 1,
+    value: next,
   };
 }
 

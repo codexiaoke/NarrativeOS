@@ -324,7 +324,7 @@ describe('plot and scene planning stage agents', () => {
           {
             advancesObligationIds: anchorScene.advancesObligationIds,
             closesObligationIds: anchorScene.closesObligationIds,
-            discourseStartOrdinal: anchorScene.discourseRange.startOrdinal,
+            discourseStartOrdinal: 999,
             episodeContractId: anchorEpisode.episodeContractId,
             exitState: anchorScene.exitState,
             goal: anchorScene.goal,
@@ -338,7 +338,7 @@ describe('plot and scene planning stage agents', () => {
             sceneContractId: anchorScene.sceneContractId,
             title: '风暴前的破坏痕迹',
             turn: anchorScene.turn,
-            worldStartOrdinal: anchorScene.worldRange.startOrdinal,
+            worldStartOrdinal: 999,
           },
         ],
         sceneTreatmentUpserts: [
@@ -376,6 +376,17 @@ describe('plot and scene planning stage agents', () => {
       summary: '灯塔场景细化',
     });
     const sceneCandidate = await waitCandidate(service, projectId, 'scene_planning');
+    const reviewableSceneWorkspace = await getPlotWorkspace(service, projectId, 'scene_planning');
+    expect(reviewableSceneWorkspace.latestCandidate?.content).toMatchObject({
+      changeSet: {
+        sceneContractUpserts: [
+          {
+            discourseStartOrdinal: anchorScene.discourseRange.startOrdinal,
+            worldStartOrdinal: anchorScene.worldRange.startOrdinal,
+          },
+        ],
+      },
+    });
     const adoptedScene = await service.handle(
       createNarrativeAdoptStoryPlotStageAgentCandidateRequest(randomUUID(), {
         candidateId: sceneCandidate,

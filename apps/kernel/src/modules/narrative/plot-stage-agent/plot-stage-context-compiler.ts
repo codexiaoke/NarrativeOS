@@ -12,6 +12,8 @@ import type {
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
 
+import { nextScenePlanningOrdinals } from './scene-plan-change-set';
+
 export interface PlotStageContextCompilation {
   readonly contextHash: string;
   readonly contextJson: string;
@@ -212,6 +214,7 @@ export function projectEpisodeScenePlanningContext(
   const recentTargetSceneIds = new Set(
     recentTargetScenes.slice(-2).map((scene) => scene.sceneContractId),
   );
+  const { nextDiscourseStartOrdinal, nextWorldStartOrdinal } = nextScenePlanningOrdinals(plan);
   return {
     adjacentEpisodes: [episodes[targetIndex - 1], episodes[targetIndex + 1]]
       .filter((episode) => episode !== undefined)
@@ -230,6 +233,8 @@ export function projectEpisodeScenePlanningContext(
       plotThreadId: obligation.plotThreadId,
       title: obligation.title,
     })),
+    nextDiscourseStartOrdinal,
+    nextWorldStartOrdinal,
     plotThreads: plan.plotThreads.slice(0, 6).map((thread) => ({
       conflict: thread.conflict,
       goal: thread.goal,
@@ -483,9 +488,10 @@ coverage 必须精确描述本批起止集数；达到 targetEpisodeCount 时 st
   if (intent?.kind === 'plan_episode_scene') {
     return `你是 NarrativeOS 的单集场景规划 Agent。你运行在 Production Kernel 管理的有界工作流节点中，只规划锁定上下文 scenePlanning.targetEpisode 的下一场。
 严格调用 submit_story_plot_stage_proposal，返回 stageId=scene_planning 的有界 ChangeSet。新增 SceneContract 的 episodeContractId 必须原样使用 targetEpisode.episodeContractId；每轮只新增 1 场、该场最多 2 个 Beat 和 1 个完整 SceneTreatment，不得规划其他集或返回完整 PlotPlan。
+新增 SceneContract 的 discourseStartOrdinal 与 worldStartOrdinal 必须分别原样使用 scenePlanning.nextDiscourseStartOrdinal 与 scenePlanning.nextWorldStartOrdinal；不得回退、复用或自行猜测序号。任一下一序号为 null 时不得新增场景，应在 openQuestions 说明序号空间已耗尽。修改 targetSceneContracts 中的既有场景时必须保留它原有的故事与叙事序号。
 sceneContractUpserts 每项只允许 advancesObligationIds、closesObligationIds、discourseStartOrdinal、exitState、goal、hook、episodeContractId、locationStoryEntityId、obstacle、plotThreadIds、povCharacterId、presentCharacterIds、requiredActions、sceneContractId、title、turn、worldStartOrdinal。targetSceneContracts 中的 forbiddenStoryEventIds、nextPreconditions、disclosureContract、productionNotes、realizationConstraints 是只读正式上下文，严禁复制进 sceneContractUpserts，也不得添加任何未列字段。
 beatContractUpserts 每项只允许 action、beatContractId、goal、informationChange、order、reaction、sceneContractId。sceneTreatmentUpserts 每项必须在同一层完整输出 atmosphere、dramaticAction、elements、exitHook、heading、participants、sceneContractId、sceneTreatmentId、turn；participant 只允许 characterId、exitChange、hiddenGoal、tactic、visibleGoal；Action 元素只允许 kind、referencedStoryEventIds、sceneTreatmentElementId、text；Dialogue 元素只允许再加 addresseeCharacterIds、preservation、purpose、speakerCharacterId、subtext。
-完整 SceneTreatment 使用 4–6 个按发生顺序交错的 Action/Dialogue elements，不能超过 6 个。每个 element 的 text 不超过 80 个汉字，Dialogue 的 subtext 不超过 60 个汉字；atmosphere 与 dramaticAction 各不超过 160 个汉字，summary 与 rationale 各不超过 120 个汉字。用具体、可拍的动作和自然对白完成场景，不要在多个字段里重复同一段说明。
+完整 SceneTreatment 使用 4–6 个按发生顺序交错的 Action/Dialogue elements，不能超过 6 个。每个 element 的 text 不超过 80 个汉字，Dialogue 的 subtext 不超过 60 个汉字；atmosphere 与 dramaticAction 各不超过 160 个汉字，summary 与 rationale 各不超过 120 个汉字。title、turn、hook 必须是面向创作者的具体内容，禁止写字段名、ID 或 episode-3-scene-1 一类内部占位符。用具体、可拍的动作和自然对白完成场景，不要在多个字段里重复同一段说明。
 新 Scene 与 Beat 必须使用合法 UUID。SceneTreatment 与 element 的技术 ID 若不确定可用简短临时标识，由 Kernel 分配；人物、地点、事件、主线、义务以及所有其他引用只能原样使用锁定上下文中的 UUID。缺少地点时 locationStoryEntityId 可以为 null，禁止虚构引用。新场必须在同一 ChangeSet 中同时提供至少 1 个 Beat 和完整 SceneTreatment；不修改既有内容时 removedBeatContractIds、removedSceneContractIds、removedSceneTreatmentIds 必须为空或省略。保持相邻分集钩子、剧情主线、人物弧和义务连续。输出只是待用户确认的候选，不得声称已写入正式计划。`;
   }
   const stageRule =
