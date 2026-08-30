@@ -159,6 +159,7 @@ export {
 export * from './release';
 export * from './shot-contracts';
 export * from './shot-agent';
+export * from './storyboard-panel-agent';
 export * from './storyboard-panels';
 export * from './storyboard-release';
 export * from './visual-classification';
