@@ -9,6 +9,7 @@ import type {
   ProjectSummary,
   SceneDirectingAgentProjectWorkspace,
   SceneShotAgentProjectWorkspace,
+  SceneMediaGenerationWorkspace,
   ScreenplayAgentWorkspace,
   ShotWorkspace,
   StoryAgentWorkspace,
@@ -50,6 +51,8 @@ const CHARACTER_ID = '735a49c2-fd8a-4648-b73d-5ce119086d95';
 const SECOND_CHARACTER_ID = '2d88d667-8169-4d83-aa24-fec6f5e985cd';
 const FORMAL_SCRIPT_VERSION_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30601';
 const STORY_CANDIDATE_ID = '610f7b9a-b1b4-4d0e-9af6-e4817c2374da';
+const MEDIA_GENERATION_HANDOFF_ID = '740af6d7-2ccd-4bcf-96db-e923a577bc48';
+const MEDIA_GENERATION_HANDOFF_VERSION_ID = '96158499-34f9-46a3-afec-8e2b3cf70cb3';
 const NOW = '2026-08-29T00:00:00.000Z';
 
 afterEach(() => {
@@ -220,6 +223,40 @@ describe('ProjectSpacePanel', () => {
       }),
     );
     expect(screen.getByText('内景·旧车站候车室·夜')).toBeTruthy();
+  });
+
+  it('shows scene generation readiness and handoff specifications without another AI request', async () => {
+    const getSceneMediaGenerationHandoff = vi.fn(async () => formalMediaGenerationWorkspace);
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getSceneMediaGenerationHandoff,
+          getStructuredScript: async () => formalScriptCollection,
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+
+    selectModule('生成');
+    expect(await screen.findByRole('heading', { name: '准备' })).toBeTruthy();
+    expect(getSceneMediaGenerationHandoff).toHaveBeenCalledWith({
+      projectId: project.projectId,
+      scriptSceneId: SCRIPT_SCENE_ID,
+    });
+    expect(screen.getByText('可生成')).toBeTruthy();
+    expect(
+      screen.getByText('正式分镜、节奏与连续性已锁定，可以选择外部图片或视频服务继续生成。'),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '规格' }));
+    expect(await screen.findByRole('heading', { name: '规格' })).toBeTruthy();
+    expect(screen.getByText('父亲的手册第一次进入画面')).toBeTruthy();
+    expect(screen.getByText('顾鸣把潮湿的手册推到灯下。')).toBeTruthy();
+    expect(screen.getByText(/1920 × 1080 · 允许云端生成/u)).toBeTruthy();
+    expect(screen.getByText('参考约束：人物形象、场景环境')).toBeTruthy();
+    expect(screen.queryByText(MEDIA_GENERATION_HANDOFF_VERSION_ID)).toBeNull();
   });
 
   it('translates every screenplay episode state into a creator-facing next step', async () => {
@@ -864,7 +901,7 @@ describe('ProjectSpacePanel', () => {
   });
 });
 
-function selectModule(label: '分镜' | '故事' | '剧本'): void {
+function selectModule(label: '分镜' | '故事' | '剧本' | '生成'): void {
   fireEvent.click(screen.getByLabelText('切换项目空间模块'));
   fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${label}`, 'u') }));
 }
@@ -905,6 +942,7 @@ function projectSpaceBridge(overrides: {
     ProjectSpaceBridge['narrative']['getStoryStageAgentWorkspace']
   >;
   readonly getVisualBible?: NonNullable<ProjectSpaceBridge['production']['getVisualBible']>;
+  readonly getSceneMediaGenerationHandoff?: ProjectSpaceBridge['production']['getSceneMediaGenerationHandoff'];
   readonly getWorldState?: ProjectSpaceBridge['narrative']['getWorldState'];
   readonly listSceneDirectingAgentWorkspaces?: NonNullable<
     ProjectSpaceBridge['production']['listSceneDirectingAgentWorkspaces']
@@ -992,6 +1030,7 @@ function projectSpaceBridge(overrides: {
       ...(overrides.getVisualBible === undefined
         ? {}
         : { getVisualBible: overrides.getVisualBible }),
+      getSceneMediaGenerationHandoff: overrides.getSceneMediaGenerationHandoff ?? unsupported,
       getShotWorkspace: overrides.getShotWorkspace ?? unsupported,
       getStoryboardReleaseWorkspace: overrides.getStoryboardReleaseWorkspace ?? unsupported,
       getStoryboardWorkspace: overrides.getStoryboardWorkspace ?? unsupported,
@@ -2236,6 +2275,73 @@ const formalStoryboardReleaseWorkspace = {
   scriptSceneRef: { scriptSceneId: SCRIPT_SCENE_ID, version: 1 },
   state: 'released',
 } as unknown as StoryboardReleaseWorkspace;
+
+const formalMediaGenerationHandoff = {
+  blockers: [],
+  compilerVersion: 'nos.scene-media-handoff.compiler:v1',
+  contentHash: 'a'.repeat(64),
+  createdAt: NOW,
+  createdBy: 'system',
+  generationHandoffId: MEDIA_GENERATION_HANDOFF_ID,
+  generationHandoffVersionId: MEDIA_GENERATION_HANDOFF_VERSION_ID,
+  parentVersionId: null,
+  projectId: project.projectId,
+  readiness: 'ready',
+  reason: '把第一场的关键画面和镜头视频准备好。',
+  scriptSceneRef: { scriptSceneId: SCRIPT_SCENE_ID, version: 1 },
+  units: [
+    {
+      capabilityRequirement: {
+        cancellation: 'preferred',
+        controlCapabilities: ['character_reference', 'location_reference'],
+        heightPixels: 1080,
+        maximumReferenceCount: 3,
+        privacy: 'cloud_allowed',
+        targetMedia: 'image',
+        widthPixels: 1920,
+      },
+      durationFrames: null,
+      frameRate: { denominator: 1, numerator: 24 },
+      intent: {
+        actionState: '顾鸣把潮湿的手册推到灯下。',
+        cameraIntent: '低机位缓慢推进，手册占据前景。',
+        caption: '父亲的手册第一次进入画面',
+        emotionalTarget: '克制地揭开第一层秘密。',
+        performanceActions: ['顾鸣先压住手册，再慢慢松开右手。'],
+        purpose: '让手册成为父亲缺席的视觉证据。',
+        soundIntents: ['雨声被灯塔厚墙压低。'],
+      },
+      kind: 'panel_image',
+      panelVersionIds: [STORYBOARD_PANEL_VERSION_ID],
+      referenceRequirement: {
+        lockedReferenceIds: [],
+        maximumReferenceCount: 3,
+        requiredKinds: ['character_look', 'environment'],
+      },
+      sequenceItemId: STORYBOARD_SEQUENCE_ITEM_ID,
+      shotPlanVersionId: STORYBOARD_SHOT_PLAN_VERSION_ID,
+      unitId: '3066a234-b25e-4a94-aa85-d4a9ea20dbdd',
+    },
+  ],
+  upstream: {
+    continuityReportVersionId: STORYBOARD_CONTINUITY_REPORT_ID,
+    deliveryClassificationVersionId: '87cc5d6a-98b1-4f55-81dc-055403ad97d4',
+    shotPlanVersionIds: [STORYBOARD_SHOT_PLAN_VERSION_ID],
+    shotSequenceVersionId: '6c80d742-ff21-46fd-a008-6c28e133ff7c',
+    storyboardPanelVersionIds: [STORYBOARD_PANEL_VERSION_ID],
+    timingPlanVersionId: STORYBOARD_TIMING_PLAN_VERSION_ID,
+  },
+  version: 1,
+};
+
+const formalMediaGenerationWorkspace = {
+  currentHandoff: formalMediaGenerationHandoff,
+  history: [formalMediaGenerationHandoff],
+  issues: [],
+  projectId: project.projectId,
+  scriptSceneRef: { scriptSceneId: SCRIPT_SCENE_ID, version: 1 },
+  state: 'ready',
+} as unknown as SceneMediaGenerationWorkspace;
 
 function deferred<T>(): {
   readonly promise: Promise<T>;

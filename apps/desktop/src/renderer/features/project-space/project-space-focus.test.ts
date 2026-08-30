@@ -84,6 +84,17 @@ describe('projectSpaceFocusFromTool', () => {
       'continuity',
       '第 1 集第 2 场连续性',
     ],
+    [
+      'generation.prepare_scene',
+      {
+        episodeNumber: 1,
+        instruction: '这场现在能出关键画面和视频了吗？还缺什么？',
+        sceneNumber: 2,
+      },
+      'generation',
+      'generation-tasks',
+      '第 1 集第 2 场生成准备',
+    ],
     ['workflow.get_status', undefined, 'production', 'progress', '创作进度'],
     [
       'workflow.start_current_stage',

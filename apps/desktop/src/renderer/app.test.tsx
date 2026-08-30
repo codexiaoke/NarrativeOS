@@ -243,6 +243,9 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
         }),
       },
       production: {
+        getSceneMediaGenerationHandoff: vi.fn(async () => {
+          throw new Error('Unexpected media generation query');
+        }),
         getShotWorkspace: vi.fn(async () => {
           throw new Error('Unexpected shot query');
         }),

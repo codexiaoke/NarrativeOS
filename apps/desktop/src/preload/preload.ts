@@ -278,6 +278,7 @@ import {
   PRODUCTION_PUBLISH_STORYBOARD_RELEASE_CHANNEL,
   PRODUCTION_REVOKE_STORYBOARD_RELEASE_CHANNEL,
   PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL,
+  PRODUCTION_GET_SCENE_MEDIA_HANDOFF_CHANNEL,
   SYSTEM_GET_HEALTH_CHANNEL,
   projectCreateRequestSchema,
   projectCreateResponseSchema,
@@ -381,6 +382,8 @@ import {
   productionRevokeStoryboardReleaseResponseSchema,
   productionGetStoryboardReleaseWorkspaceRequestSchema,
   productionGetStoryboardReleaseWorkspaceResponseSchema,
+  productionGetSceneMediaHandoffRequestSchema,
+  productionGetSceneMediaHandoffResponseSchema,
   libraryEvaluateDirectingRulesRequestSchema,
   libraryEvaluateDirectingRulesResponseSchema,
   libraryGetDirectingKnowledgeCatalogRequestSchema,
@@ -514,11 +517,13 @@ import {
   type ProductionPublishStoryboardReleaseRequest,
   type ProductionRevokeStoryboardReleaseRequest,
   type ProductionGetStoryboardReleaseWorkspaceRequest,
+  type ProductionGetSceneMediaHandoffRequest,
   type ContinuityEvaluationReport,
   type IntentionalContinuityDeviationVersion,
   type AnimaticTimelineVersion,
   type StoryboardRelease,
   type StoryboardReleaseWorkspace,
+  type SceneMediaGenerationWorkspace,
   type DirectingKnowledgeBindingCollection,
   type DirectingKnowledgeBindingVersion,
   type DirectingKnowledgeCatalog,
@@ -886,6 +891,9 @@ export interface NarrativeOSBridge {
     getStoryboardReleaseWorkspace(
       input: ProductionGetStoryboardReleaseWorkspaceRequest['payload'],
     ): Promise<StoryboardReleaseWorkspace>;
+    getSceneMediaGenerationHandoff(
+      input: ProductionGetSceneMediaHandoffRequest['payload'],
+    ): Promise<SceneMediaGenerationWorkspace>;
     getDirectingWorkspace(
       input: ProductionGetDirectingWorkspaceRequest['payload'],
     ): Promise<DirectingWorkspace>;
@@ -2236,6 +2244,16 @@ const bridge: NarrativeOSBridge = Object.freeze({
         productionGetStoryboardReleaseWorkspaceRequestSchema.shape.payload.parse(input);
       const response = productionGetStoryboardReleaseWorkspaceResponseSchema.parse(
         await ipcRenderer.invoke(PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getSceneMediaGenerationHandoff: async (
+      input: ProductionGetSceneMediaHandoffRequest['payload'],
+    ): Promise<SceneMediaGenerationWorkspace> => {
+      const payload = productionGetSceneMediaHandoffRequestSchema.shape.payload.parse(input);
+      const response = productionGetSceneMediaHandoffResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_GET_SCENE_MEDIA_HANDOFF_CHANNEL, payload),
       );
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;

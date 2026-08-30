@@ -16,6 +16,8 @@ const PROJECT_TOOL_NAMES = [
   'directing.get_scene',
   'directing.start_scene_design',
   'directing.review_scene_candidate',
+  'generation.get_scene_readiness',
+  'generation.prepare_scene',
   'storyboard.get_shot_candidate',
   'storyboard.get_panel_candidate',
   'storyboard.start_scene_shots',
@@ -181,6 +183,21 @@ export function projectSpaceFocusFromTool(
           scene.episodeNumber === null
             ? `第 ${String(scene.sceneNumber)} 场连续性`
             : `第 ${String(scene.episodeNumber)} 集第 ${String(scene.sceneNumber)} 场连续性`,
+      },
+    };
+  }
+  if (toolName === 'generation.get_scene_readiness' || toolName === 'generation.prepare_scene') {
+    const scene = ordinarySceneInput(event.input);
+    if (scene === null) return null;
+    return {
+      ...base,
+      moduleId: 'generation',
+      tabId: 'generation-tasks',
+      target: {
+        label:
+          scene.episodeNumber === null
+            ? `第 ${String(scene.sceneNumber)} 场生成准备`
+            : `第 ${String(scene.episodeNumber)} 集第 ${String(scene.sceneNumber)} 场生成准备`,
       },
     };
   }

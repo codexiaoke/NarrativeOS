@@ -33,7 +33,6 @@ describe('project-space-model', () => {
     readonly tabId: ProjectSpaceTabId;
   }>([
     { moduleId: 'story', query: 'getOverview', tabId: 'overview' },
-    { moduleId: 'generation', query: 'getScreenplayAgentWorkspace', tabId: 'generation-tasks' },
     { moduleId: 'assets', query: 'list', tabId: 'all-assets' },
     { moduleId: 'production', query: 'getStoryWorkflow', tabId: 'progress' },
   ])(
@@ -54,6 +53,28 @@ describe('project-space-model', () => {
       ).toBe(1);
     },
   );
+
+  it('binds generation readiness to the first formal script scene', async () => {
+    const runtime = rejectingBridge();
+    const getStructuredScript = vi.fn(async () => storyboardScripts);
+
+    await expect(
+      loadProjectSpaceView({
+        bridge: {
+          ...runtime.bridge,
+          narrative: { ...runtime.bridge.narrative, getStructuredScript },
+        },
+        moduleId: 'generation',
+        project,
+        tabId: 'generation-tasks',
+      }),
+    ).rejects.toThrow('getSceneMediaGenerationHandoff');
+
+    expect(runtime.queries.getSceneMediaGenerationHandoff).toHaveBeenCalledWith({
+      projectId: project.projectId,
+      scriptSceneId: STORYBOARD_SCRIPT_SCENE_ID,
+    });
+  });
 
   it.each<{
     readonly query: 'getShotWorkspace' | 'getStoryboardReleaseWorkspace' | 'getStoryboardWorkspace';
@@ -296,6 +317,7 @@ describe('project-space-model', () => {
 });
 
 type QueryName =
+  | 'getSceneMediaGenerationHandoff'
   | 'getOverview'
   | 'getPlotPlan'
   | 'getScreenplayAgentWorkspace'
@@ -310,6 +332,7 @@ function rejectingBridge(): {
   readonly queries: Readonly<Record<QueryName, ReturnType<typeof rejectingQuery>>>;
 } {
   const queries = {
+    getSceneMediaGenerationHandoff: rejectingQuery('getSceneMediaGenerationHandoff'),
     getOverview: rejectingQuery('getOverview'),
     getPlotPlan: rejectingQuery('getPlotPlan'),
     getScreenplayAgentWorkspace: rejectingQuery('getScreenplayAgentWorkspace'),
@@ -334,6 +357,7 @@ function rejectingBridge(): {
         getWorldState: unsupported,
       },
       production: {
+        getSceneMediaGenerationHandoff: queries.getSceneMediaGenerationHandoff,
         getShotWorkspace: queries.getShotWorkspace,
         getStoryboardReleaseWorkspace: queries.getStoryboardReleaseWorkspace,
         getStoryboardWorkspace: queries.getStoryboardWorkspace,

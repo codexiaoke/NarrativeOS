@@ -21,6 +21,7 @@ import {
   PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_CHANNEL,
   PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL,
   PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL,
+  PRODUCTION_GET_SCENE_MEDIA_HANDOFF_CHANNEL,
   PROTOCOL_VERSION,
   PROJECT_CREATE_CHANNEL,
   PROJECT_BIND_DIRECTING_KNOWLEDGE_CHANNEL,
@@ -416,6 +417,25 @@ describe('desktop project IPC', () => {
       error: { code: 'VALIDATION_ERROR' },
       ok: false,
       operation: 'production.getStoryboardReleaseWorkspace',
+    });
+    expect(request).not.toHaveBeenCalled();
+    dispose();
+    expect(electron.handlers.size).toBe(0);
+  });
+  it('rejects arbitrary media generation handoff fields before forwarding to the Kernel', async () => {
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+
+    const response = await getHandler(PRODUCTION_GET_SCENE_MEDIA_HANDOFF_CHANNEL)(undefined, {
+      projectId: project.projectId,
+      scriptSceneId: null,
+      sql: 'SELECT * FROM production_scene_media_generation_handoff_versions',
+    });
+
+    expect(response).toMatchObject({
+      error: { code: 'VALIDATION_ERROR' },
+      ok: false,
+      operation: 'production.getSceneMediaGenerationHandoff',
     });
     expect(request).not.toHaveBeenCalled();
     dispose();

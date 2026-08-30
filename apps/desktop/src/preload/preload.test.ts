@@ -59,6 +59,7 @@ import {
   PRODUCTION_GET_SHOT_WORKSPACE_CHANNEL,
   PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL,
   PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL,
+  PRODUCTION_GET_SCENE_MEDIA_HANDOFF_CHANNEL,
   type ArtifactRecord,
   type CreativeClassificationSnapshot,
   type DeliveryClassificationSelection,
@@ -1342,6 +1343,34 @@ describe('NarrativeOS preload project bridge', () => {
     expect(typeof bridge.production.createAnimaticTimeline).toBe('function');
     expect(typeof bridge.production.publishStoryboardRelease).toBe('function');
     expect(typeof bridge.production.revokeStoryboardRelease).toBe('function');
+    expect('invoke' in bridge.production).toBe(false);
+  });
+
+  it('exposes a schema-bound media generation readiness query', async () => {
+    electron.invoke.mockImplementation(async (channel: string) => {
+      if (channel === PRODUCTION_GET_SCENE_MEDIA_HANDOFF_CHANNEL) {
+        return successResponse('production.getSceneMediaGenerationHandoff', {
+          currentHandoff: null,
+          history: [],
+          issues: ['请选择一场已经完成正式分镜的戏。'],
+          projectId: project.projectId,
+          scriptSceneRef: null,
+          state: 'blocked',
+        });
+      }
+      throw new Error('Unexpected channel');
+    });
+
+    await expect(
+      bridge.production.getSceneMediaGenerationHandoff({
+        projectId: project.projectId,
+        scriptSceneId: null,
+      }),
+    ).resolves.toMatchObject({ state: 'blocked', currentHandoff: null });
+    expect(electron.invoke).toHaveBeenCalledWith(PRODUCTION_GET_SCENE_MEDIA_HANDOFF_CHANNEL, {
+      projectId: project.projectId,
+      scriptSceneId: null,
+    });
     expect('invoke' in bridge.production).toBe(false);
   });
 

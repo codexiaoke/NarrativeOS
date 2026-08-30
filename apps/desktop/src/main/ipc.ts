@@ -346,6 +346,8 @@ import {
   PRODUCTION_REVOKE_STORYBOARD_RELEASE_OPERATION,
   PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL,
   PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_OPERATION,
+  PRODUCTION_GET_SCENE_MEDIA_HANDOFF_CHANNEL,
+  PRODUCTION_GET_SCENE_MEDIA_HANDOFF_OPERATION,
   SYSTEM_GET_HEALTH_CHANNEL,
   createProjectCreateErrorResponse,
   createProjectCreateRequest,
@@ -409,6 +411,8 @@ import {
   createProductionRevokeStoryboardReleaseRequest,
   createProductionGetStoryboardReleaseWorkspaceRequest,
   createStoryboardReleaseErrorResponse,
+  createProductionGetSceneMediaHandoffRequest,
+  createSceneMediaHandoffErrorResponse,
   createDirectingKnowledgeErrorResponse,
   createLibraryEvaluateDirectingRulesRequest,
   createLibraryGetDirectingKnowledgeCatalogRequest,
@@ -519,6 +523,8 @@ import {
   productionRevokeStoryboardReleaseResponseSchema,
   productionGetStoryboardReleaseWorkspaceRequestSchema,
   productionGetStoryboardReleaseWorkspaceResponseSchema,
+  productionGetSceneMediaHandoffRequestSchema,
+  productionGetSceneMediaHandoffResponseSchema,
   libraryEvaluateDirectingRulesRequestSchema,
   libraryEvaluateDirectingRulesResponseSchema,
   libraryGetDirectingKnowledgeCatalogRequestSchema,
@@ -686,6 +692,8 @@ import {
   type StoryboardPanelsResponse,
   type StoryboardReleaseOperation,
   type StoryboardReleaseResponse,
+  type SceneMediaHandoffOperation,
+  type SceneMediaHandoffResponse,
   type StoryAgentResponse,
   type CreativeBriefAgentResponse,
   type StoryStageAgentResponse,
@@ -1693,6 +1701,19 @@ export function registerDesktopIpc(
     payloadSchema: productionGetStoryboardReleaseWorkspaceRequestSchema.shape.payload,
     responseSchema: productionGetStoryboardReleaseWorkspaceResponseSchema,
   });
+  registerSceneMediaHandoffHandler({
+    channel: PRODUCTION_GET_SCENE_MEDIA_HANDOFF_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionGetSceneMediaHandoffRequest(
+        requestId,
+        productionGetSceneMediaHandoffRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_GET_SCENE_MEDIA_HANDOFF_OPERATION,
+    payloadSchema: productionGetSceneMediaHandoffRequestSchema.shape.payload,
+    responseSchema: productionGetSceneMediaHandoffResponseSchema,
+  });
   registerVisualClassificationHandler({
     channel: PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL,
     createRequest: (requestId, payload) =>
@@ -2626,6 +2647,7 @@ export function registerDesktopIpc(
     ipcMain.removeHandler(PRODUCTION_PUBLISH_STORYBOARD_RELEASE_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_REVOKE_STORYBOARD_RELEASE_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_GET_SCENE_MEDIA_HANDOFF_CHANNEL);
     ipcMain.removeHandler(SYSTEM_GET_HEALTH_CHANNEL);
   };
 }
@@ -2941,6 +2963,42 @@ function registerStoryboardReleaseHandler(options: {
         const protocolError = mapProtocolError(error, requestId);
         logKernelFailure(options.logger, options.operation, protocolError, requestId);
         return createStoryboardReleaseErrorResponse(options.operation, requestId, protocolError);
+      }
+    },
+  );
+}
+
+function registerSceneMediaHandoffHandler(options: {
+  readonly channel: string;
+  readonly createRequest: (
+    requestId: string,
+    payload: unknown,
+  ) => Parameters<KernelClient['request']>[0];
+  readonly kernelClient: KernelClient;
+  readonly logger: Logger;
+  readonly operation: SceneMediaHandoffOperation;
+  readonly payloadSchema: { safeParse(payload: unknown): { readonly success: boolean } };
+  readonly responseSchema: { parse(response: unknown): SceneMediaHandoffResponse };
+}): void {
+  ipcMain.handle(
+    options.channel,
+    async (_event, payload: unknown): Promise<SceneMediaHandoffResponse> => {
+      const requestId = randomUUID();
+      if (!options.payloadSchema.safeParse(payload).success) {
+        return createSceneMediaHandoffErrorResponse(
+          options.operation,
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        return options.responseSchema.parse(
+          await options.kernelClient.request(options.createRequest(requestId, payload)),
+        );
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(options.logger, options.operation, protocolError, requestId);
+        return createSceneMediaHandoffErrorResponse(options.operation, requestId, protocolError);
       }
     },
   );

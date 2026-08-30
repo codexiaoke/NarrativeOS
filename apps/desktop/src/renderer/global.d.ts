@@ -168,11 +168,13 @@ import type {
   ProductionPublishStoryboardReleaseRequest,
   ProductionRevokeStoryboardReleaseRequest,
   ProductionGetStoryboardReleaseWorkspaceRequest,
+  ProductionGetSceneMediaHandoffRequest,
   ContinuityEvaluationReport,
   IntentionalContinuityDeviationVersion,
   AnimaticTimelineVersion,
   StoryboardRelease,
   StoryboardReleaseWorkspace,
+  SceneMediaGenerationWorkspace,
   DirectingKnowledgeBindingCollection,
   DirectingKnowledgeBindingVersion,
   DirectingKnowledgeCatalog,
@@ -492,6 +494,9 @@ declare global {
         getStoryboardReleaseWorkspace(
           input: ProductionGetStoryboardReleaseWorkspaceRequest['payload'],
         ): Promise<StoryboardReleaseWorkspace>;
+        getSceneMediaGenerationHandoff(
+          input: ProductionGetSceneMediaHandoffRequest['payload'],
+        ): Promise<SceneMediaGenerationWorkspace>;
         getDirectingWorkspace(
           input: ProductionGetDirectingWorkspaceRequest['payload'],
         ): Promise<DirectingWorkspace>;

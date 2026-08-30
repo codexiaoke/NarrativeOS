@@ -21,6 +21,7 @@ import type {
   ProductionGetShotWorkspaceRequest,
   ProductionGetStoryboardReleaseWorkspaceRequest,
   ProductionGetStoryboardWorkspaceRequest,
+  ProductionGetSceneMediaHandoffRequest,
   ProductionAdoptSceneDirectingAgentCandidateRequest,
   ProductionAdoptSceneShotAgentCandidateRequest,
   ProductionAdoptStoryboardPanelAgentCandidateRequest,
@@ -33,6 +34,7 @@ import type {
   SceneShotAgentAdoptionResult,
   SceneShotAgentProjectWorkspace,
   SceneShotAgentWorkspace,
+  SceneMediaGenerationWorkspace,
   ScreenplayAgentAdoptionResult,
   ScreenplayAgentWorkspace,
   ShotWorkspace,
@@ -133,13 +135,13 @@ export const PROJECT_SPACE_MODULES: readonly ProjectSpaceModuleDefinition[] = [
     ],
   },
   {
-    description: '任务、结果与历史',
+    description: '生成准备与交付规格',
     glyph: '生',
     id: 'generation',
     label: '生成',
     tabs: [
-      { id: 'generation-tasks', label: '任务' },
-      { id: 'generation-results', label: '结果' },
+      { id: 'generation-tasks', label: '准备' },
+      { id: 'generation-results', label: '规格' },
       { id: 'generation-history', label: '历史' },
     ],
   },
@@ -243,6 +245,9 @@ export interface ProjectSpaceBridge {
     getStoryboardReleaseWorkspace(
       input: ProductionGetStoryboardReleaseWorkspaceRequest['payload'],
     ): Promise<StoryboardReleaseWorkspace>;
+    getSceneMediaGenerationHandoff(
+      input: ProductionGetSceneMediaHandoffRequest['payload'],
+    ): Promise<SceneMediaGenerationWorkspace>;
     getStoryboardWorkspace(
       input: ProductionGetStoryboardWorkspaceRequest['payload'],
     ): Promise<StoryboardWorkspace>;
@@ -277,7 +282,12 @@ export type ProjectSpaceViewData =
       readonly snapshot: WorldStateSnapshot | null;
       readonly visualBible: VisualBibleWorkspace | null;
     }
-  | { readonly kind: 'generation'; readonly workspace: ScreenplayAgentWorkspace }
+  | {
+      readonly kind: 'generation';
+      readonly scenes: readonly ProjectSpaceStoryboardSceneOption[];
+      readonly selectedSceneId: string | null;
+      readonly workspace: SceneMediaGenerationWorkspace;
+    }
   | { readonly kind: 'overview'; readonly overview: NarrativeOverview | null }
   | { readonly kind: 'plot'; readonly snapshot: PlotPlanSnapshot }
   | {
@@ -466,9 +476,24 @@ export async function loadProjectSpaceView(input: {
   }
 
   if (moduleId === 'generation') {
+    const scripts = await bridge.narrative.getStructuredScript({
+      narrativeRealizationId: null,
+      projectId: project.projectId,
+      structuredScriptVersionId: null,
+    });
+    const scenes = storyboardSceneOptions(scripts);
+    const selectedSceneId =
+      scenes.find((scene) => scene.scriptSceneId === storyboardSceneId)?.scriptSceneId ??
+      scenes[0]?.scriptSceneId ??
+      null;
     return {
       kind: 'generation',
-      workspace: await bridge.narrative.getScreenplayAgentWorkspace(project.projectId, null),
+      scenes,
+      selectedSceneId,
+      workspace: await bridge.production.getSceneMediaGenerationHandoff({
+        projectId: project.projectId,
+        scriptSceneId: selectedSceneId,
+      }),
     };
   }
 

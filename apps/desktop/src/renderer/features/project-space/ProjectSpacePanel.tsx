@@ -9,6 +9,7 @@ import type {
   SceneDirectingAgentWorkspace,
   SceneShotAgentProjectWorkspace,
   SceneShotAgentWorkspace,
+  SceneMediaGenerationWorkspace,
   ScreenplayAgentWorkspace,
   ShotWorkspace,
   StoryAgentWorkspace,
@@ -108,13 +109,17 @@ export function ProjectSpacePanel({
   const module = getProjectSpaceModule(moduleId);
   const currentTab = module.tabs.find((tab) => tab.id === tabId) ?? module.tabs[0];
   const viewKey = `${project.projectId}:${moduleId}:${tabId}:${
-    moduleId === 'storyboard' ? (storyboardSceneId ?? 'auto') : 'project'
+    moduleId === 'storyboard' || moduleId === 'generation'
+      ? (storyboardSceneId ?? 'auto')
+      : 'project'
   }`;
 
   const applyFocus = useCallback(
     (request: ProjectSpaceFocusRequest): void => {
       const nextViewKey = `${project.projectId}:${request.moduleId}:${request.tabId}:${
-        request.moduleId === 'storyboard' ? (storyboardSceneId ?? 'auto') : 'project'
+        request.moduleId === 'storyboard' || request.moduleId === 'generation'
+          ? (storyboardSceneId ?? 'auto')
+          : 'project'
       }`;
       cache.current.delete(nextViewKey);
       setModuleId(request.moduleId);
@@ -535,9 +540,14 @@ function isStoryboardView(
   data: ProjectSpaceViewData,
 ): data is Extract<
   ProjectSpaceViewData,
-  { readonly kind: 'shots' | 'storyboard' | 'storyboardRelease' }
+  { readonly kind: 'generation' | 'shots' | 'storyboard' | 'storyboardRelease' }
 > {
-  return data.kind === 'shots' || data.kind === 'storyboard' || data.kind === 'storyboardRelease';
+  return (
+    data.kind === 'generation' ||
+    data.kind === 'shots' ||
+    data.kind === 'storyboard' ||
+    data.kind === 'storyboardRelease'
+  );
 }
 
 function StoryboardScenePicker({
@@ -546,7 +556,7 @@ function StoryboardScenePicker({
 }: {
   readonly data: Extract<
     ProjectSpaceViewData,
-    { readonly kind: 'shots' | 'storyboard' | 'storyboardRelease' }
+    { readonly kind: 'generation' | 'shots' | 'storyboard' | 'storyboardRelease' }
   >;
   readonly onSelect: (scriptSceneId: string) => void;
 }) {
@@ -692,7 +702,7 @@ function ProjectSpaceContent({
   }
 
   if (data.kind === 'generation') {
-    return <GenerationContent tabId={tabId} workspace={data.workspace} />;
+    return <MediaGenerationContent tabId={tabId} workspace={data.workspace} />;
   }
 
   if (data.kind === 'pending') {
@@ -1838,7 +1848,7 @@ function PendingCandidatesContent({
       {hasScreenplayWork && (
         <div className={css.pendingSection}>
           <span>剧本生成</span>
-          <GenerationContent tabId="pending" workspace={screenplay} />
+          <ScreenplayGenerationContent tabId="pending" workspace={screenplay} />
         </div>
       )}
       {directing.items.map((workspace) => {
@@ -2270,7 +2280,7 @@ function candidateReviewLabel(
   return '不可操作';
 }
 
-function GenerationContent({
+function ScreenplayGenerationContent({
   tabId,
   workspace,
 }: {
@@ -2332,6 +2342,148 @@ function GenerationContent({
         })
       )}
     </div>
+  );
+}
+
+function MediaGenerationContent({
+  tabId,
+  workspace,
+}: {
+  readonly tabId: ProjectSpaceTabId;
+  readonly workspace: SceneMediaGenerationWorkspace;
+}) {
+  const handoff = workspace.currentHandoff;
+  if (tabId === 'generation-history') {
+    if (workspace.history.length === 0) {
+      return <EmptyState description="这场戏还没有生成准备历史。" />;
+    }
+    return (
+      <div className={css.stack}>
+        {workspace.history.map((entry) => (
+          <ContentCard
+            eyebrow={`第 ${String(entry.version)} 版 · ${mediaReadinessLabel(entry.readiness)}`}
+            key={entry.generationHandoffVersionId}
+            title={entry.reason}
+          >
+            <p>
+              {entry.units.filter((unit) => unit.kind === 'panel_image').length} 张关键画面 ·{' '}
+              {entry.units.filter((unit) => unit.kind === 'shot_video').length} 段镜头视频
+            </p>
+          </ContentCard>
+        ))}
+      </div>
+    );
+  }
+  if (handoff === null) {
+    return (
+      <div className={css.stack}>
+        <EmptyState description="在中间告诉 AI 想准备哪一场的关键画面或镜头视频，这里会显示生成前还缺什么。" />
+        <IssueList issues={workspace.issues} />
+      </div>
+    );
+  }
+  const imageUnits = handoff.units.filter((unit) => unit.kind === 'panel_image');
+  const videoUnits = handoff.units.filter((unit) => unit.kind === 'shot_video');
+  if (tabId === 'generation-tasks') {
+    return (
+      <div className={css.stack}>
+        <MetricGrid
+          items={[
+            { label: '准备状态', value: mediaReadinessLabel(workspace.state) },
+            { label: '关键画面', value: String(imageUnits.length) },
+            { label: '镜头视频', value: String(videoUnits.length) },
+          ]}
+        />
+        <WorkspaceState state={workspace.state} />
+        <ContentCard eyebrow={`第 ${String(handoff.version)} 版`} title={handoff.reason}>
+          <p>
+            {handoff.readiness === 'ready'
+              ? '正式分镜、节奏与连续性已锁定，可以选择外部图片或视频服务继续生成。'
+              : '先解决下面的问题；系统不会把不完整或过期的分镜交给外部服务。'}
+          </p>
+        </ContentCard>
+        <IssueList issues={workspace.issues} />
+      </div>
+    );
+  }
+  return (
+    <div className={css.stack}>
+      <MetricGrid
+        items={[
+          { label: '关键画面', value: String(imageUnits.length) },
+          { label: '镜头视频', value: String(videoUnits.length) },
+          { label: '输出尺寸', value: generationOutputSize(handoff) },
+        ]}
+      />
+      {handoff.units.length === 0 ? (
+        <EmptyState description="当前还没有可交付的生成规格，请先处理“准备”中的问题。" />
+      ) : (
+        handoff.units.map((unit, index) => (
+          <ContentCard
+            eyebrow={`${unit.kind === 'panel_image' ? '关键画面' : '镜头视频'} ${String(index + 1)}`}
+            key={unit.unitId}
+            title={unit.intent.caption}
+          >
+            <p>{unit.intent.actionState}</p>
+            <p>{unit.intent.cameraIntent}</p>
+            <p>
+              {unit.capabilityRequirement.widthPixels} × {unit.capabilityRequirement.heightPixels}
+              {' · '}
+              {mediaPrivacyLabel(unit.capabilityRequirement.privacy)}
+              {unit.durationFrames === null
+                ? ''
+                : ` · ${String(generationFramesToSeconds(unit.durationFrames, unit.frameRate))} 秒`}
+            </p>
+            {unit.referenceRequirement.requiredKinds.length > 0 && (
+              <p>
+                参考约束：
+                {unit.referenceRequirement.requiredKinds.map(mediaReferenceLabel).join('、')}
+              </p>
+            )}
+          </ContentCard>
+        ))
+      )}
+    </div>
+  );
+}
+
+function mediaReadinessLabel(state: SceneMediaGenerationWorkspace['state']): string {
+  if (state === 'ready') return '可生成';
+  if (state === 'stale') return '需要更新';
+  if (state === 'blocked') return '还缺内容';
+  return '尚未准备';
+}
+
+function generationOutputSize(
+  handoff: NonNullable<SceneMediaGenerationWorkspace['currentHandoff']>,
+): string {
+  const requirement = handoff.units[0]?.capabilityRequirement;
+  return requirement === undefined
+    ? '—'
+    : `${String(requirement.widthPixels)} × ${String(requirement.heightPixels)}`;
+}
+
+function generationFramesToSeconds(
+  frames: number,
+  frameRate: { readonly denominator: number; readonly numerator: number },
+): number {
+  return Number(((frames * frameRate.denominator) / frameRate.numerator).toFixed(2));
+}
+
+function mediaPrivacyLabel(value: string): string {
+  if (value === 'local_only') return '仅限本地生成';
+  if (value === 'cloud_allowed') return '允许云端生成';
+  return '可按项目策略生成';
+}
+
+function mediaReferenceLabel(value: string): string {
+  return (
+    {
+      character_look: '人物形象',
+      environment: '场景环境',
+      object: '关键道具',
+      previous_frame: '前一画面',
+    }[value] ?? value
   );
 }
 
