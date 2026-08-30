@@ -564,8 +564,8 @@ const storylineStateDeltaSchema = {
 } as const;
 
 const eventCommonProperties = {
-  action: { maxLength: 2000, minLength: 1, type: 'string' },
-  causalPredecessors: { items: eventReferenceSchema, maxItems: 30, type: 'array' },
+  action: { maxLength: 400, minLength: 1, type: 'string' },
+  causalPredecessors: { items: eventReferenceSchema, maxItems: 8, type: 'array' },
   discourseRange: { anyOf: [rangeSchema, { type: 'null' }] },
   eventType: {
     enum: [
@@ -582,7 +582,7 @@ const eventCommonProperties = {
       'transfer',
     ],
   },
-  evidenceNote: { maxLength: 2000, minLength: 1, type: 'string' },
+  evidenceNote: { maxLength: 240, minLength: 1, type: 'string' },
   location: {
     anyOf: [
       {
@@ -594,8 +594,8 @@ const eventCommonProperties = {
       { type: 'null' },
     ],
   },
-  objective: { maxLength: 1000, minLength: 1, type: 'string' },
-  outcome: { maxLength: 2000, minLength: 1, type: 'string' },
+  objective: { maxLength: 240, minLength: 1, type: 'string' },
+  outcome: { maxLength: 400, minLength: 1, type: 'string' },
   participants: {
     items: {
       additionalProperties: false,
@@ -616,13 +616,13 @@ const eventCommonProperties = {
       required: ['storyEntityId', 'role'],
       type: 'object',
     },
-    maxItems: 30,
+    maxItems: 10,
     type: 'array',
   },
-  stateDeltas: { items: storylineStateDeltaSchema, maxItems: 60, type: 'array' },
-  title: { maxLength: 160, minLength: 1, type: 'string' },
-  trigger: { maxLength: 1000, minLength: 1, type: 'string' },
-  turn: { maxLength: 1000, minLength: 1, type: 'string' },
+  stateDeltas: { items: storylineStateDeltaSchema, maxItems: 10, type: 'array' },
+  title: { maxLength: 100, minLength: 1, type: 'string' },
+  trigger: { maxLength: 240, minLength: 1, type: 'string' },
+  turn: { maxLength: 240, minLength: 1, type: 'string' },
   worldRange: rangeSchema,
 } as const;
 
@@ -679,13 +679,13 @@ const storylineDecisionProposalsSchema = {
     ],
     type: 'object',
   },
-  maxItems: 6,
+  maxItems: 2,
   type: 'array',
 } as const;
 
 export const STORYLINE_OUTPUT_TOOL = {
   description:
-    'Submit an atomic, reviewable storyline ChangeSet with event details, revisions, direct causality, typed state deltas, decisions and open questions.',
+    'Immediately submit one chronological, self-contained review batch with at most 6 total new or revised events. For a longer storyline, submit only the earliest or next batch and wait for user adoption before continuing. Do not emit analysis or the full plan as text.',
   label: '提交故事线候选',
   name: 'submit_storyline_proposal',
   parameters: {
@@ -703,7 +703,7 @@ export const STORYLINE_OUTPUT_TOOL = {
           required: ['storyEventId', 'expectedStoryEventVersionId', ...eventCommonRequired],
           type: 'object',
         },
-        maxItems: 20,
+        maxItems: 6,
         type: 'array',
       },
       events: {
@@ -716,17 +716,17 @@ export const STORYLINE_OUTPUT_TOOL = {
           required: ['proposedEventKey', ...eventCommonRequired],
           type: 'object',
         },
-        maxItems: 20,
+        maxItems: 6,
         type: 'array',
       },
       openQuestions: {
         items: { maxLength: 500, minLength: 1, type: 'string' },
-        maxItems: 8,
+        maxItems: 4,
         type: 'array',
       },
-      rationale: { maxLength: 2000, minLength: 1, type: 'string' },
+      rationale: { maxLength: 400, minLength: 1, type: 'string' },
       stageId: { const: 'storyline' },
-      summary: { maxLength: 500, minLength: 1, type: 'string' },
+      summary: { maxLength: 320, minLength: 1, type: 'string' },
     },
     required: [
       'stageId',

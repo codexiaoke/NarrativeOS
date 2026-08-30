@@ -60,6 +60,8 @@ export function compileStageAgentContext(input: {
         ].join('\n')
       : [
           '每次提交一份可独立审阅、原子采纳的故事线 ChangeSet；它可以创建多个相互关联的新事件，也可以修订既有正式事件。',
+          '输出工具的硬上限是每个候选合计最多 6 个新增或修订事件。即使用户要求一次生成更多，也只能直接提交按世界时间最早的 1 批最多 6 个事件；在摘要中说明剩余批次，等用户采纳后再引用正式 StoryEventId 继续，绝不把完整长篇规划写成普通文本。',
+          '不要输出分析、计划、解释、Markdown 或裸 JSON；阅读上下文后立即调用唯一的 Proposal Tool。整个工具参数控制在 6500 个中文字符内，每个叙事字段只写 1 句、尽量不超过 70 字。',
           '每个事件都要写清目标、触发、行动或选择、转折与结果；这些是事件事实，不要扩写成完整场景或剧本对白。',
           '新事件必须使用稳定 proposedEventKey；修改已有事件必须放入 eventRevisions，并原样引用 StoryEventId 与当前 StoryEventVersionId，禁止重新创建同名事件。',
           '只引用上下文中存在的 StoryEntityId。人物、地点、组织、道具或世界规则不足时放入 openQuestions，提示用户先回到人物与世界补充，不得发明 UUID。',
@@ -68,7 +70,7 @@ export function compileStageAgentContext(input: {
           '事件造成的可验证世界变化必须用 stateDeltas 表达：新增事实使用 assert_fact，终止既有事实使用 end_fact；只能采用锁定 Ontology 中允许主体、客体和值类型的字段或关系。',
           '如果用户要求调整已经正式存在的事件，优先生成 Revision，并完整重述该事件当前应有的直接因果前驱和 StateDelta，不静默复制旧错误。',
           '当存在多个会明显改变主角选择、因果链、结局或主题表达的方向时，默认给出 2–4 个互斥 decisionProposals，并明确推荐项、理由和影响。普通信息缺口放入 openQuestions。',
-          '一次候选控制为 3–8 个高价值事件；如果用户只要求局部修改，只提交最小影响范围，不重写无关事件。',
+          '完整故事线通过多轮“最多 6 个事件的候选 → 用户审阅采纳 → 下一批”完成；如果用户只要求局部修改，只提交最小影响范围，不重写无关事件。',
         ].join('\n'),
   ].join('\n');
   const fixedPrompt = `${input.instruction}\n\n锁定上下文：\n${contextContent}`;
