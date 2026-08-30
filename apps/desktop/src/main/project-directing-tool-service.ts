@@ -16,7 +16,9 @@ import {
   createProductionRejectStoryboardPanelAgentCandidateRequest,
   createProductionStartStoryboardPanelAgentRunRequest,
   createProductionEvaluateStoryboardContinuityRequest,
+  createProductionGetSceneMediaHandoffRequest,
   createProductionGetStoryboardReleaseWorkspaceRequest,
+  createProductionPrepareSceneMediaHandoffRequest,
   narrativeGetScreenplayAgentWorkspaceResponseSchema,
   narrativeGetStructuredScriptResponseSchema,
   productionAdoptSceneDirectingAgentCandidateResponseSchema,
@@ -32,10 +34,14 @@ import {
   productionRejectStoryboardPanelAgentCandidateResponseSchema,
   productionStartStoryboardPanelAgentRunResponseSchema,
   productionEvaluateStoryboardContinuityResponseSchema,
+  productionGetSceneMediaHandoffResponseSchema,
   productionGetStoryboardReleaseWorkspaceResponseSchema,
+  productionPrepareSceneMediaHandoffResponseSchema,
   type ScreenplayAgentWorkspace,
   type SceneDirectingAgentWorkspace,
   type SceneShotAgentWorkspace,
+  type SceneMediaGenerationHandoff,
+  type SceneMediaGenerationWorkspace,
   type StoryboardPanelAgentWorkspace,
   type StoryAgentProvider,
   type StructuredScriptCollection,
@@ -384,6 +390,32 @@ export class ProjectDirectingToolService {
     };
   }
 
+  public async getSceneMediaGeneration(locator: OrdinarySceneLocator) {
+    const scene = await this.#resolveScene(locator);
+    const workspace = await this.#loadMediaGenerationWorkspace(scene.scriptSceneId);
+    return compactMediaGenerationWorkspace(scene, workspace);
+  }
+
+  public async prepareSceneMediaGeneration(locator: OrdinarySceneLocator, instruction: string) {
+    const projectId = this.#requireProjectId();
+    const scene = await this.#resolveScene(locator);
+    const workspace = await this.#loadMediaGenerationWorkspace(scene.scriptSceneId);
+    const response = productionPrepareSceneMediaHandoffResponseSchema.parse(
+      await this.#kernel.request(
+        createProductionPrepareSceneMediaHandoffRequest(randomUUID(), {
+          expectedCurrentHandoffVersionId:
+            workspace.currentHandoff?.generationHandoffVersionId ?? null,
+          idempotencyKey: randomUUID(),
+          projectId,
+          reason: instruction.slice(0, 500),
+          scriptSceneId: scene.scriptSceneId,
+        }),
+      ),
+    );
+    if (!response.ok) throw kernelFailure(response.error);
+    return compactMediaGenerationHandoff(scene, response.result);
+  }
+
   async #resolveScene(locator: OrdinarySceneLocator): Promise<ResolvedScene> {
     const [screenplay, scripts] = await Promise.all([
       this.#loadScreenplayWorkspace(),
@@ -529,6 +561,21 @@ export class ProjectDirectingToolService {
     return response.result;
   }
 
+  async #loadMediaGenerationWorkspace(
+    scriptSceneId: string,
+  ): Promise<SceneMediaGenerationWorkspace> {
+    const response = productionGetSceneMediaHandoffResponseSchema.parse(
+      await this.#kernel.request(
+        createProductionGetSceneMediaHandoffRequest(randomUUID(), {
+          projectId: this.#requireProjectId(),
+          scriptSceneId,
+        }),
+      ),
+    );
+    if (!response.ok) throw kernelFailure(response.error);
+    return response.result;
+  }
+
   #requireProjectId(): string {
     if (this.#projectId === null) {
       throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
@@ -604,6 +651,42 @@ function compactPanelWorkspace(scene: ResolvedScene, workspace: StoryboardPanelA
     reviewState: workspace.reviewReadiness.state,
     scene: publicScene(scene),
     status: workspace.activeRun?.status ?? candidate?.status ?? 'idle',
+  };
+}
+
+function compactMediaGenerationWorkspace(
+  scene: ResolvedScene,
+  workspace: SceneMediaGenerationWorkspace,
+) {
+  if (workspace.currentHandoff === null) {
+    return {
+      blockers: workspace.issues.slice(0, 12),
+      blockersTruncated: workspace.issues.length > 12,
+      contractVersion: 1,
+      counts: { keyImages: 0, videos: 0 },
+      message: `${sceneLabel(scene)}还没有整理生成所需的关键画面和镜头视频规格。`,
+      readiness: workspace.state,
+      scene: publicScene(scene),
+    };
+  }
+  return compactMediaGenerationHandoff(scene, workspace.currentHandoff);
+}
+
+function compactMediaGenerationHandoff(scene: ResolvedScene, handoff: SceneMediaGenerationHandoff) {
+  const blockers = handoff.blockers.map((blocker) => blocker.message);
+  const keyImages = handoff.units.filter((unit) => unit.kind === 'panel_image').length;
+  const videos = handoff.units.filter((unit) => unit.kind === 'shot_video').length;
+  return {
+    blockers: blockers.slice(0, 12),
+    blockersTruncated: blockers.length > 12,
+    contractVersion: 1,
+    counts: { keyImages, videos },
+    message:
+      handoff.readiness === 'ready'
+        ? `${sceneLabel(scene)}已经准备好 ${String(keyImages)} 张关键画面和 ${String(videos)} 段镜头视频的生成规格。`
+        : `${sceneLabel(scene)}还不能直接生成，先处理右侧列出的 ${String(blockers.length)} 个问题。`,
+    readiness: handoff.readiness,
+    scene: publicScene(scene),
   };
 }
 

@@ -21,6 +21,7 @@ import {
   NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_OPERATION,
   PROJECT_OPEN_OPERATION,
   PRODUCTION_EVALUATE_STORYBOARD_CONTINUITY_OPERATION,
+  PRODUCTION_GET_SCENE_MEDIA_HANDOFF_OPERATION,
   PRODUCTION_GET_SHOT_WORKSPACE_OPERATION,
   PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_OPERATION,
   PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_OPERATION,
@@ -29,6 +30,7 @@ import {
   PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_OPERATION,
   PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_OPERATION,
   PRODUCTION_GET_STORYBOARD_WORKSPACE_OPERATION,
+  PRODUCTION_PREPARE_SCENE_MEDIA_HANDOFF_OPERATION,
   PROTOCOL_VERSION,
   STORY_DEVELOPMENT_WORKFLOW_DEFINITION_RELEASE_ID,
   type NarrativeOverview,
@@ -86,6 +88,11 @@ const DIALOGUE_LINE_ID = '7b8a50e3-8d91-45e2-848a-74792b34f88b';
 const PERFORMANCE_BEAT_ID = '570e94da-527f-4d80-a065-2a675614630a';
 const SCRIPT_CHANGE_SET_ID = 'f63a91fd-1f96-49cf-99d4-9aa19ee47080';
 const NOW = '2026-08-29T06:00:00.000Z';
+const GENERATION_HANDOFF_ID = 'de708a41-53c2-4a8f-a037-47cc2c5db3ec';
+const GENERATION_HANDOFF_VERSION_ID = '9e58866f-d3bb-4f26-abf3-50dac71e6b0f';
+const DELIVERY_CLASSIFICATION_VERSION_ID = '4d63a52b-8630-421b-a2da-f951cf023730';
+const FORBIDDEN_USER_TEST_LANGUAGE =
+  /workflow|必须调用|请调用|JSON|UUID|工具|运行验证|验收|安全边界/iu;
 
 const logger: Logger = {
   error: vi.fn(),
@@ -157,6 +164,8 @@ describe('NarrativeToolGateway', () => {
         'directing.get_scene',
         'directing.review_scene_candidate',
         'directing.start_scene_design',
+        'generation.get_scene_readiness',
+        'generation.prepare_scene',
         'plot.get_plan',
         'project.get_overview',
         'project.list_sources',
@@ -712,7 +721,7 @@ describe('NarrativeToolGateway', () => {
     const gateway = await startGateway(request);
     const client = await connect(gateway.issue(PROJECT_ID));
     const instruction = '第一集第一场别切太碎，先用一个长镜头跟着他进档案室。';
-    expect(instruction).not.toMatch(/workflow|必须调用|JSON|UUID|工具/iu);
+    expect(instruction).not.toMatch(FORBIDDEN_USER_TEST_LANGUAGE);
 
     const result = await client.callTool({
       arguments: { episodeNumber: 1, instruction, sceneNumber: 1 },
@@ -745,7 +754,7 @@ describe('NarrativeToolGateway', () => {
     const gateway = await startGateway(request);
     const client = await connect(gateway.issue(PROJECT_ID));
     const instruction = '第一场先别切太碎，开门、发现档案被动过、看沈叔反应，各留一张关键画面。';
-    expect(instruction).not.toMatch(/workflow|必须调用|JSON|UUID|工具/iu);
+    expect(instruction).not.toMatch(FORBIDDEN_USER_TEST_LANGUAGE);
 
     const result = await client.callTool({
       arguments: { episodeNumber: 1, instruction, sceneNumber: 1 },
@@ -778,7 +787,7 @@ describe('NarrativeToolGateway', () => {
     const gateway = await startGateway(request);
     const client = await connect(gateway.issue(PROJECT_ID));
     const instruction = '这版可以，再帮我看看人物走位、视线和船票的位置有没有跳。';
-    expect(instruction).not.toMatch(/workflow|必须调用|JSON|UUID|工具/iu);
+    expect(instruction).not.toMatch(FORBIDDEN_USER_TEST_LANGUAGE);
 
     const result = await client.callTool({
       arguments: { episodeNumber: 1, instruction, sceneNumber: 1 },
@@ -813,6 +822,51 @@ describe('NarrativeToolGateway', () => {
       .map(([input]) => input)
       .find((input) => input.operation === PRODUCTION_EVALUATE_STORYBOARD_CONTINUITY_OPERATION);
     expect(evaluateRequest?.payload).toMatchObject({
+      reason: instruction,
+      scriptSceneId: SCRIPT_SCENE_ID,
+    });
+  });
+
+  it('prepares image and video handoff from an ordinary creator request', async () => {
+    const request = generationHandoffRequest();
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+    const instruction = '第一场现在能出关键画面和视频了吗？还缺什么就直接告诉我。';
+    expect(instruction).not.toMatch(FORBIDDEN_USER_TEST_LANGUAGE);
+
+    const result = await client.callTool({
+      arguments: { episodeNumber: 1, instruction, sceneNumber: 1 },
+      name: 'generation.prepare_scene',
+    });
+
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toEqual({
+      blockers: ['先完成这场戏的连续性检查。'],
+      blockersTruncated: false,
+      contractVersion: 1,
+      counts: { keyImages: 0, videos: 0 },
+      message: '第 1 集第 1 场还不能直接生成，先处理右侧列出的 1 个问题。',
+      readiness: 'blocked',
+      scene: {
+        episodeNumber: 1,
+        episodeTitle: '雾灯',
+        heading: '内·旧灯塔一层·夜',
+        sceneNumber: 1,
+      },
+    });
+    expect(JSON.stringify(result.structuredContent)).not.toMatch(
+      /contentHash|generationHandoff|projectId|scriptSceneId|VersionId/u,
+    );
+    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
+      NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
+      PRODUCTION_GET_SCENE_MEDIA_HANDOFF_OPERATION,
+      PRODUCTION_PREPARE_SCENE_MEDIA_HANDOFF_OPERATION,
+    ]);
+    const prepareRequest = request.mock.calls
+      .map(([input]) => input)
+      .find((input) => input.operation === PRODUCTION_PREPARE_SCENE_MEDIA_HANDOFF_OPERATION);
+    expect(prepareRequest?.payload).toMatchObject({
       reason: instruction,
       scriptSceneId: SCRIPT_SCENE_ID,
     });
@@ -1373,6 +1427,68 @@ function continuityRequest() {
         protocolVersion: PROTOCOL_VERSION,
         requestId: request.requestId,
         result: continuityReport,
+      };
+    }
+    return base(request);
+  });
+}
+
+function generationHandoffRequest() {
+  const base = directingRequest();
+  return vi.fn(async (request: InternalKernelRequest): Promise<InternalKernelResponse> => {
+    if (request.operation === PRODUCTION_GET_SCENE_MEDIA_HANDOFF_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: {
+          currentHandoff: null,
+          history: [],
+          issues: [],
+          projectId: PROJECT_ID,
+          scriptSceneRef: { scriptSceneId: SCRIPT_SCENE_ID, version: 1 },
+          state: 'empty',
+        },
+      };
+    }
+    if (request.operation === PRODUCTION_PREPARE_SCENE_MEDIA_HANDOFF_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: {
+          blockers: [
+            {
+              code: 'MISSING_CONTINUITY_REPORT',
+              message: '先完成这场戏的连续性检查。',
+              scope: 'continuity',
+              sequenceItemId: null,
+            },
+          ],
+          compilerVersion: 'nos.scene-media-handoff.compiler:v1',
+          contentHash: 'a'.repeat(64),
+          createdAt: NOW,
+          createdBy: 'system',
+          generationHandoffId: GENERATION_HANDOFF_ID,
+          generationHandoffVersionId: GENERATION_HANDOFF_VERSION_ID,
+          parentVersionId: null,
+          projectId: PROJECT_ID,
+          readiness: 'blocked',
+          reason: '第一场现在能出关键画面和视频了吗？还缺什么就直接告诉我。',
+          scriptSceneRef: { scriptSceneId: SCRIPT_SCENE_ID, version: 1 },
+          units: [],
+          upstream: {
+            continuityReportVersionId: null,
+            deliveryClassificationVersionId: DELIVERY_CLASSIFICATION_VERSION_ID,
+            shotPlanVersionIds: [],
+            shotSequenceVersionId: null,
+            storyboardPanelVersionIds: [],
+            timingPlanVersionId: null,
+          },
+          version: 1,
+        },
       };
     }
     return base(request);

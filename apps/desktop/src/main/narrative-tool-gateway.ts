@@ -506,6 +506,28 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         runTool(() => directing.checkSceneContinuity({ episodeNumber, sceneNumber }, instruction)),
     );
     server.registerTool(
+      'generation.get_scene_readiness',
+      {
+        description:
+          '读取某一场最近一次生成准备结果。用户追问这场戏目前能否出图或出视频、还缺什么、已经准备了多少关键画面和镜头视频时调用；使用普通集数和场次。',
+        inputSchema: directingSceneArgumentsSchema.shape,
+      },
+      async ({ episodeNumber, sceneNumber }) =>
+        runTool(() => directing.getSceneMediaGeneration({ episodeNumber, sceneNumber })),
+    );
+    server.registerTool(
+      'generation.prepare_scene',
+      {
+        description:
+          '当用户希望把某一场已采用的正式分镜整理成可交给图片或视频生成服务的规格，或者首次询问这场是否已经具备生成条件时调用。它会检查最新正式镜头、分镜板和连续性，只准备规格，不会调用外部生成服务。',
+        inputSchema: directingStartSceneArgumentsSchema.shape,
+      },
+      async ({ episodeNumber, instruction, sceneNumber }) =>
+        runTool(() =>
+          directing.prepareSceneMediaGeneration({ episodeNumber, sceneNumber }, instruction),
+        ),
+    );
+    server.registerTool(
       'script.start_episode_draft',
       {
         description:
