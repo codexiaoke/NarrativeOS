@@ -847,6 +847,10 @@ describe('ProjectSpacePanel', () => {
 
     expect(await screen.findByRole('heading', { name: '场景、节拍与对白意图' })).toBeTruthy();
     expect(screen.getByText('完整场景规划')).toBeTruthy();
+    expect(screen.getByText('为第一集新建 1 个场景、1 个节拍和完整场景细化。')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '场景设计（1）' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '场内节拍（1）' })).toBeTruthy();
+    expect(screen.queryByText(/SceneContract|BeatContract|SceneTreatment/u)).toBeNull();
     expect(screen.getByText('第一集雨夜车站重逢段落')).toBeTruthy();
     expect(
       screen.getByRole('heading', { name: '第 1 集 · 雨夜错身 · 末班车到站（修改）' }),
@@ -2340,7 +2344,7 @@ const sceneCandidateWorkspace: StoryPlotStageAgentWorkspace = {
       openQuestions: ['这次错身是否保留一句对白？'],
       rationale: '不应向普通用户展示的推理过程',
       stageId: 'scene_planning',
-      summary: '把雨夜错身拆成可直接写作的场景和转折。',
+      summary: '为第一集新建 SceneContract + BeatContract(1, order 0/0) + 完整 SceneTreatment。',
     },
     createdAt: NOW,
     runId: 'f07c3c61-169d-4e6d-80db-55a7bff30402',

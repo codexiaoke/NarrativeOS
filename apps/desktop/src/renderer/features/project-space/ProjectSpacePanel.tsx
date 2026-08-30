@@ -2167,7 +2167,7 @@ function StoryPlotCandidateCard({
         }
         reviewing={reviewing}
         status={candidate.status}
-        summary={proposal.summary}
+        summary={presentScenePlanningSummary(proposal.summary)}
         title="场景、节拍与对白意图"
       />
     );
@@ -2224,6 +2224,17 @@ function StoryPlotCandidateCard({
       title="分集结构与剧情推进"
     />
   );
+}
+
+function presentScenePlanningSummary(summary: string): string {
+  return summary
+    .replace(
+      /SceneContract\s*\+\s*BeatContract\((\d+),\s*order\s*([^)]+)\)\s*\+\s*完整\s*SceneTreatment/gu,
+      (_match, beatCount: string) => `1 个场景、${beatCount} 个节拍和完整场景细化`,
+    )
+    .replaceAll('SceneContract', '场景')
+    .replaceAll('BeatContract', '节拍')
+    .replaceAll('SceneTreatment', '场景细化');
 }
 
 function EpisodeExpansionReviewDocument({
@@ -2354,10 +2365,10 @@ function ScenePlanningReviewDocument({
         </CandidateDocumentSection>
 
         <CandidateDocumentSection
-          title={`场景契约（${String(proposal.changeSet.sceneContractUpserts.length)}）`}
+          title={`场景设计（${String(proposal.changeSet.sceneContractUpserts.length)}）`}
         >
           {proposal.changeSet.sceneContractUpserts.length === 0 ? (
-            <p>本次不新增或修改场景契约。</p>
+            <p>本次不新增或修改场景。</p>
           ) : (
             <div className={css.candidateDecisions}>
               {proposal.changeSet.sceneContractUpserts.map((scene) => (
@@ -2437,10 +2448,10 @@ function ScenePlanningReviewDocument({
         </CandidateDocumentSection>
 
         <CandidateDocumentSection
-          title={`节拍契约（${String(proposal.changeSet.beatContractUpserts.length)}）`}
+          title={`场内节拍（${String(proposal.changeSet.beatContractUpserts.length)}）`}
         >
           {proposal.changeSet.beatContractUpserts.length === 0 ? (
-            <p>本次不新增或修改节拍契约。</p>
+            <p>本次不新增或修改节拍。</p>
           ) : (
             <div className={css.candidateDecisions}>
               {proposal.changeSet.beatContractUpserts
@@ -2495,7 +2506,7 @@ function ScenePlanningReviewDocument({
         </CandidateDocumentSection>
 
         <CandidateDocumentSection
-          title={`可写作场景细化（${String(proposal.changeSet.sceneTreatmentUpserts.length)}）`}
+          title={`可直接写作的场景细化（${String(proposal.changeSet.sceneTreatmentUpserts.length)}）`}
         >
           {proposal.changeSet.sceneTreatmentUpserts.length === 0 ? (
             <p>本次没有提供可直接写作的场景细化。</p>
