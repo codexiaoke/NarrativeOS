@@ -6,10 +6,13 @@ import type {
   PlotPlanSnapshot,
   ProjectSummary,
   ScreenplayAgentWorkspace,
+  ShotWorkspace,
   StoryAgentWorkspace,
   StoryDevelopmentWorkflow,
   StoryPlotStageAgentWorkspace,
   StoryStageAgentWorkspace,
+  StoryboardReleaseWorkspace,
+  StoryboardWorkspace,
   StructuredScriptCollection,
   StructuredScriptVersion,
   VisualBibleWorkspace,
@@ -74,6 +77,7 @@ export function ProjectSpacePanel({
   const [tabId, setTabId] = useState<ProjectSpaceTabId>('overview');
   const [interactionMode, setInteractionMode] = useState<InteractionMode>('follow');
   const [moduleMenuOpen, setModuleMenuOpen] = useState(false);
+  const [storyboardSceneId, setStoryboardSceneId] = useState<string | null>(null);
   const [activeFocus, setActiveFocus] = useState<ProjectSpaceFocusRequest | null>(null);
   const [pendingFocus, setPendingFocus] = useState<ProjectSpaceFocusRequest | null>(null);
   const [reloadRevision, setReloadRevision] = useState(0);
@@ -94,11 +98,15 @@ export function ProjectSpacePanel({
   const content = useRef<HTMLElement | null>(null);
   const module = getProjectSpaceModule(moduleId);
   const currentTab = module.tabs.find((tab) => tab.id === tabId) ?? module.tabs[0];
-  const viewKey = `${project.projectId}:${moduleId}:${tabId}`;
+  const viewKey = `${project.projectId}:${moduleId}:${tabId}:${
+    moduleId === 'storyboard' ? (storyboardSceneId ?? 'auto') : 'project'
+  }`;
 
   const applyFocus = useCallback(
     (request: ProjectSpaceFocusRequest): void => {
-      const nextViewKey = `${project.projectId}:${request.moduleId}:${request.tabId}`;
+      const nextViewKey = `${project.projectId}:${request.moduleId}:${request.tabId}:${
+        request.moduleId === 'storyboard' ? (storyboardSceneId ?? 'auto') : 'project'
+      }`;
       cache.current.delete(nextViewKey);
       setModuleId(request.moduleId);
       setTabId(request.tabId);
@@ -106,7 +114,7 @@ export function ProjectSpacePanel({
       setPendingFocus(null);
       setReloadRevision((current) => current + 1);
     },
-    [project.projectId],
+    [project.projectId, storyboardSceneId],
   );
 
   useEffect(() => {
@@ -118,6 +126,7 @@ export function ProjectSpacePanel({
     setModuleId('story');
     setTabId('overview');
     setInteractionMode('follow');
+    setStoryboardSceneId(null);
     setActiveFocus(null);
     setPendingFocus(null);
     setReloadRevision((current) => current + 1);
@@ -161,7 +170,7 @@ export function ProjectSpacePanel({
     }
 
     setViewState({ status: 'loading', viewKey });
-    void loadProjectSpaceView({ bridge, moduleId, project, tabId })
+    void loadProjectSpaceView({ bridge, moduleId, project, storyboardSceneId, tabId })
       .then((data) => {
         if (sequence !== loadSequence.current) return;
         cache.current.set(viewKey, data);
@@ -175,7 +184,17 @@ export function ProjectSpacePanel({
     return () => {
       loadSequence.current += 1;
     };
-  }, [bridge, contentRevision, interactionMode, moduleId, project, reloadRevision, tabId, viewKey]);
+  }, [
+    bridge,
+    contentRevision,
+    interactionMode,
+    moduleId,
+    project,
+    reloadRevision,
+    storyboardSceneId,
+    tabId,
+    viewKey,
+  ]);
 
   useEffect(() => {
     if (
@@ -450,19 +469,66 @@ export function ProjectSpacePanel({
         ) : viewState.status === 'error' ? (
           <ErrorState message={viewState.message} onRetry={refresh} />
         ) : (
-          <ProjectSpaceContent
-            data={viewState.data}
-            focusTargetKey={activeFocus?.target?.key}
-            onReviewCandidate={reviewCandidate}
-            reviewInProgress={candidateReview !== null}
-            reviewingCandidateId={
-              candidateReview?.projectId === project.projectId ? candidateReview.candidateId : null
-            }
-            tabId={tabId}
-          />
+          <>
+            {isStoryboardView(viewState.data) && (
+              <StoryboardScenePicker data={viewState.data} onSelect={setStoryboardSceneId} />
+            )}
+            <ProjectSpaceContent
+              data={viewState.data}
+              focusTargetKey={activeFocus?.target?.key}
+              onReviewCandidate={reviewCandidate}
+              reviewInProgress={candidateReview !== null}
+              reviewingCandidateId={
+                candidateReview?.projectId === project.projectId
+                  ? candidateReview.candidateId
+                  : null
+              }
+              tabId={tabId}
+            />
+          </>
         )}
       </section>
     </aside>
+  );
+}
+
+function isStoryboardView(
+  data: ProjectSpaceViewData,
+): data is Extract<
+  ProjectSpaceViewData,
+  { readonly kind: 'shots' | 'storyboard' | 'storyboardRelease' }
+> {
+  return data.kind === 'shots' || data.kind === 'storyboard' || data.kind === 'storyboardRelease';
+}
+
+function StoryboardScenePicker({
+  data,
+  onSelect,
+}: {
+  readonly data: Extract<
+    ProjectSpaceViewData,
+    { readonly kind: 'shots' | 'storyboard' | 'storyboardRelease' }
+  >;
+  readonly onSelect: (scriptSceneId: string) => void;
+}) {
+  if (data.selectedSceneId === null) return null;
+  const selected = data.scenes.find((scene) => scene.scriptSceneId === data.selectedSceneId);
+  return (
+    <label className={css.storyboardScenePicker}>
+      <span>当前场景</span>
+      <select
+        aria-label="选择分镜场景"
+        onChange={(event) => onSelect(event.currentTarget.value)}
+        value={data.selectedSceneId}
+      >
+        {data.scenes.map((scene) => (
+          <option key={scene.scriptSceneId} value={scene.scriptSceneId}>
+            {scene.label}
+          </option>
+        ))}
+      </select>
+      {selected !== undefined && <small>{selected.heading}</small>}
+    </label>
   );
 }
 
@@ -558,40 +624,18 @@ function ProjectSpaceContent({
   if (data.kind === 'scripts') return <ScriptVersions collection={data.collection} />;
 
   if (data.kind === 'storyboard') {
-    const workspace = data.workspace;
-    return (
-      <div className={css.stack}>
-        <MetricGrid
-          items={[
-            { label: '面板', value: String(workspace.panelVersions.length) },
-            { label: '草稿', value: String(workspace.draftSessions.length) },
-            { label: '时间计划', value: String(workspace.timingPlanVersions.length) },
-          ]}
-        />
-        <WorkspaceState state={workspace.state} />
-        <IssueList issues={workspace.issues} />
-      </div>
-    );
+    return <StoryboardBoardContent workspace={data.workspace} />;
   }
 
   if (data.kind === 'shots') {
-    const workspace = data.workspace;
-    return (
-      <div className={css.stack}>
-        <MetricGrid
-          items={[
-            { label: '镜头方案', value: String(workspace.planVersions.length) },
-            { label: '镜头序列', value: String(workspace.sequenceVersions.length) },
-            { label: '就绪状态', value: readinessLabel(workspace.freshness.readiness) },
-          ]}
-        />
-        <WorkspaceState state={workspace.state} />
-        <IssueList issues={workspace.freshness.issues.map((issue) => issue.message)} />
-      </div>
-    );
+    return <StoryboardShotsContent workspace={data.workspace} />;
   }
 
-  if (data.kind === 'storyboardRelease' || data.kind === 'productionIssues') {
+  if (data.kind === 'storyboardRelease') {
+    return <StoryboardContinuityContent workspace={data.workspace} />;
+  }
+
+  if (data.kind === 'productionIssues') {
     const workspace = data.workspace;
     return (
       <div className={css.stack}>
@@ -654,6 +698,311 @@ function ProjectSpaceContent({
       </ContentCard>
     </div>
   );
+}
+
+function StoryboardBoardContent({ workspace }: { readonly workspace: StoryboardWorkspace }) {
+  const timing = workspace.currentTimingPlan;
+  const panelsByVersion = new Map(
+    workspace.panelVersions.map((panel) => [panel.panelVersionId, panel]),
+  );
+
+  return (
+    <div className={css.stack}>
+      <MetricGrid
+        items={[
+          { label: '画板', value: String(timing?.items.length ?? 0) },
+          { label: '分镜帧', value: String(workspace.panelVersions.length) },
+          {
+            label: '总时长',
+            value:
+              timing === null
+                ? '—'
+                : formatFrameDuration(timing.totalDurationFrames, timing.frameRate),
+          },
+        ]}
+      />
+      {workspace.state !== 'ready' && <WorkspaceState state={workspace.state} />}
+      {timing === null ? (
+        <StoryboardNextStep state={workspace.state} />
+      ) : (
+        <div className={css.storyboardSequence}>
+          {timing.items.slice(0, 80).map((item, index) => {
+            const panels = item.panelVersionIds.flatMap((panelVersionId) => {
+              const panel = panelsByVersion.get(panelVersionId);
+              return panel === undefined ? [] : [panel];
+            });
+            return (
+              <section className={css.storyboardBeat} key={item.sequenceItemId}>
+                <div className={css.storyboardBeatHeader}>
+                  <div>
+                    <span>镜头 {index + 1}</span>
+                    <strong>
+                      {formatFrameDuration(item.durationFrames, timing.frameRate)} · {panels.length}{' '}
+                      张画板
+                    </strong>
+                  </div>
+                  <small>
+                    {transitionLabel(item.transitionInFrames, item.transitionOutFrames)}
+                  </small>
+                </div>
+                <div className={css.storyboardPanelGrid}>
+                  {panels.map((panel) => (
+                    <article className={css.storyboardPanel} key={panel.panelVersionId}>
+                      <div className={css.panelPreview} data-kind={panel.kind}>
+                        <span>{panelKindLabel(panel.kind)}</span>
+                        <strong>
+                          {formatFrameDuration(panel.relativeFrame, timing.frameRate)}
+                        </strong>
+                      </div>
+                      <div className={css.panelCopy}>
+                        <strong>{panel.caption}</strong>
+                        <p>{panel.actionState}</p>
+                        <small>{panel.framing.cameraState}</small>
+                        <div className={css.inlineStats}>
+                          <span>{cinematicConceptLabel(panel.framing.scaleConceptId)}</span>
+                          {panel.framing.angleConceptId !== null && (
+                            <span>{cinematicConceptLabel(panel.framing.angleConceptId)}</span>
+                          )}
+                          <span>{panel.artifact === null ? '待绘制' : '已有画面'}</span>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+      {timing !== null && timing.items.length > 80 && (
+        <p className={css.truncationNotice}>这里只显示前 80 个镜头，缩小场景范围可查看其余内容。</p>
+      )}
+      <IssueList issues={workspace.issues} />
+    </div>
+  );
+}
+
+function StoryboardShotsContent({ workspace }: { readonly workspace: ShotWorkspace }) {
+  const sequence = workspace.currentSequence;
+  const plansByVersion = new Map(
+    workspace.planVersions.map((plan) => [plan.shotPlanVersionId, plan]),
+  );
+
+  return (
+    <div className={css.stack}>
+      <MetricGrid
+        items={[
+          { label: '镜头', value: String(sequence?.items.length ?? 0) },
+          {
+            label: '总时长',
+            value:
+              sequence === null
+                ? '—'
+                : formatFrameDuration(sequence.totalDurationFrames, sequence.frameRate),
+          },
+          { label: '生成准备', value: readinessLabel(workspace.freshness.readiness) },
+        ]}
+      />
+      {workspace.state !== 'ready' && <WorkspaceState state={workspace.state} />}
+      {sequence === null ? (
+        <StoryboardNextStep state={workspace.state} />
+      ) : (
+        <div className={css.storyboardSequence}>
+          {sequence.items.slice(0, 80).map((item) => {
+            const plan = plansByVersion.get(item.shotPlanVersionId);
+            if (plan === undefined) return null;
+            return (
+              <article className={css.shotCard} key={item.sequenceItemId}>
+                <div className={css.shotHeader}>
+                  <div>
+                    <span>{item.productionCode}</span>
+                    <h3>{plan.purpose}</h3>
+                  </div>
+                  <span data-state={plan.reviewState}>{shotReviewLabel(plan.reviewState)}</span>
+                </div>
+                <p className={css.shotEmotionalTarget}>{plan.emotionalTarget}</p>
+                <div className={css.inlineStats}>
+                  <span>{cinematicConceptLabel(plan.camera.scaleConceptId)}</span>
+                  <span>{cameraHeightLabel(plan.camera.cameraHeight)}</span>
+                  <span>{cameraMovementLabel(plan.camera.movementConceptIds)}</span>
+                  <span>{formatFrameDuration(item.targetDurationFrames, sequence.frameRate)}</span>
+                  <span>{mediaTargetLabel(plan.capabilityRequirement.targetMedia)}</span>
+                </div>
+                <div className={css.shotSections}>
+                  <ShotDetail title="表演与动作" values={plan.performanceActions} />
+                  <ShotDetail
+                    title="摄影设计"
+                    values={[
+                      plan.camera.lensIntent,
+                      plan.camera.depthOfFieldIntent,
+                      screenDirectionLabel(plan.camera.screenDirection),
+                    ]}
+                  />
+                  <ShotDetail
+                    title="声音与剪辑"
+                    values={[
+                      plan.sound.ambienceIntent,
+                      ...plan.sound.soundIntents,
+                      `${rhythmRoleLabel(plan.editorial.rhythmRole)} · ${shotTransitionLabel(plan.editorial.transitionOut)}`,
+                    ]}
+                  />
+                  <ShotDetail
+                    title="生成规格"
+                    values={[
+                      `${plan.capabilityRequirement.widthPixels} × ${plan.capabilityRequirement.heightPixels}`,
+                      controlCapabilitiesLabel(plan.capabilityRequirement.controlCapabilities),
+                      privacyLabel(plan.capabilityRequirement.privacy),
+                    ]}
+                  />
+                </div>
+                {plan.continuityIntents.length > 0 && (
+                  <div className={css.continuitySummary}>
+                    <strong>连续性约束</strong>
+                    {plan.continuityIntents.slice(0, 6).map((intent) => (
+                      <p key={`${intent.dimension}:${intent.note}`}>
+                        {continuityDimensionLabel(intent.dimension)}：{intent.note}
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+      {sequence !== null && sequence.items.length > 80 && (
+        <p className={css.truncationNotice}>这里只显示前 80 个镜头，缩小场景范围可查看其余内容。</p>
+      )}
+      <IssueList issues={workspace.freshness.issues.map((issue) => issue.message)} />
+    </div>
+  );
+}
+
+function ShotDetail({
+  title,
+  values,
+}: {
+  readonly title: string;
+  readonly values: readonly string[];
+}) {
+  const visible = values.filter((value) => value.trim().length > 0);
+  if (visible.length === 0) return null;
+  return (
+    <section className={css.shotDetail}>
+      <strong>{title}</strong>
+      {visible.slice(0, 6).map((value) => (
+        <p key={value}>{value}</p>
+      ))}
+    </section>
+  );
+}
+
+function StoryboardContinuityContent({
+  workspace,
+}: {
+  readonly workspace: StoryboardReleaseWorkspace;
+}) {
+  const report =
+    workspace.currentContinuityReportVersionId === null
+      ? null
+      : (workspace.continuityReports.find(
+          (candidate) =>
+            candidate.continuityReportVersionId === workspace.currentContinuityReportVersionId,
+        ) ?? null);
+  const animatic =
+    workspace.currentAnimaticTimelineVersionId === null
+      ? null
+      : (workspace.animaticTimelineVersions.find(
+          (candidate) =>
+            candidate.animaticTimelineVersionId === workspace.currentAnimaticTimelineVersionId,
+        ) ?? null);
+  const release =
+    workspace.currentReleaseId === null
+      ? null
+      : (workspace.releases.find(
+          (candidate) => candidate.storyboardReleaseId === workspace.currentReleaseId,
+        ) ?? null);
+
+  return (
+    <div className={css.stack}>
+      <MetricGrid
+        items={[
+          {
+            label: '连续性',
+            value: report === null ? '未检查' : continuityResultLabel(report.overallResult),
+          },
+          {
+            label: '预演',
+            value:
+              animatic === null
+                ? '未建立'
+                : formatFrameDuration(animatic.totalDurationFrames, animatic.frameRate),
+          },
+          {
+            label: '发布',
+            value: release === null ? '未发布' : releaseLifecycleLabel(release.lifecycle),
+          },
+        ]}
+      />
+      {workspace.state !== 'ready' && workspace.state !== 'released' && (
+        <WorkspaceState state={workspace.state} />
+      )}
+      {report === null ? (
+        <StoryboardNextStep state={workspace.state} />
+      ) : report.items.length === 0 ? (
+        <ContentCard eyebrow="连续性检查" title="没有发现跨镜头连续性问题">
+          <p>当前镜头的动作、视线、空间、服化道与声音状态可以继续进入预演。</p>
+        </ContentCard>
+      ) : (
+        <div className={css.continuityList}>
+          {report.items.slice(0, 80).map((item, index) => (
+            <article
+              className={css.continuityItem}
+              data-outcome={item.outcome}
+              key={`${item.continuityEdgeId}:${item.dimension}`}
+            >
+              <div>
+                <span>{continuityResultLabel(item.outcome)}</span>
+                <strong>{continuityDimensionLabel(item.dimension)}</strong>
+              </div>
+              <p>{item.message}</p>
+              {(item.fromValue !== null || item.toValue !== null) && (
+                <small>
+                  镜头 {index + 1}：{item.fromValue ?? '未声明'} → {item.toValue ?? '未声明'}
+                </small>
+              )}
+              {item.suggestion !== null && <em>{item.suggestion}</em>}
+            </article>
+          ))}
+        </div>
+      )}
+      {animatic !== null && (
+        <ContentCard
+          eyebrow="动态预演"
+          title={`v${animatic.version} · ${animatic.panelClips.length} 段画板`}
+        >
+          <p>{animatic.scratchCues.length} 条对白、环境和声音提示已进入时间线。</p>
+        </ContentCard>
+      )}
+      {release !== null && (
+        <ContentCard eyebrow="分镜发布" title={`第 ${release.releaseSequence} 次发布`}>
+          <p>{release.changeSummary}</p>
+          <p className={css.secondaryText}>{release.compatibilityDeclaration}</p>
+        </ContentCard>
+      )}
+      <IssueList issues={workspace.issues} />
+    </div>
+  );
+}
+
+function StoryboardNextStep({ state }: { readonly state: string }) {
+  const description =
+    state === 'blocked'
+      ? '先在对话中完成正式剧本和场景，再让 AI 为具体场景设计镜头。'
+      : state === 'stale'
+        ? '剧本或镜头已经变化，请在对话中让 AI 重新检查并更新这部分分镜。'
+        : '在对话中说“把第一场拆成镜头”，AI 的方案确认后会完整出现在这里。';
+  return <EmptyState description={description} />;
 }
 
 function CharactersContent({
@@ -1856,15 +2205,50 @@ function WorkspaceState({ state }: { readonly state: string }) {
 }
 
 function IssueList({ issues }: { readonly issues: readonly string[] }) {
-  if (issues.length === 0) return null;
+  const visibleIssues = [...new Set(issues.map(creatorIssueLabel))];
+  if (visibleIssues.length === 0) return null;
   return (
     <div className={css.issueList}>
       <strong>需要关注</strong>
-      {issues.slice(0, 12).map((issue) => (
+      {visibleIssues.slice(0, 12).map((issue) => (
         <p key={issue}>{issue}</p>
       ))}
     </div>
   );
+}
+
+function creatorIssueLabel(issue: string): string {
+  const labels: Readonly<Record<string, string>> = {
+    'A fresh and ready current Shot Sequence is required.':
+      '当前场景还没有可用且与最新剧本一致的镜头顺序。',
+    'Animatic preview Artifact is invalid or has changed.': '动态预演的预览文件不可用或已经变化。',
+    'Animatic requires the current formal Timing Plan.':
+      '请先确认并提交当前场景最新的节奏计划，再建立动态预演。',
+    'Current directing, delivery and visual releases are required.':
+      '当前场景还缺少已确认的导演方案、交付规格或人物与场景视觉设定。',
+    'Current formal Storyboard and Shot Sequence are required.':
+      '当前场景还缺少已确认的分镜面板或镜头顺序。',
+    'Formal Storyboard Panels are incomplete.': '当前场景的正式分镜面板还不完整。',
+    'Select a released Script Scene.': '请选择一个已经发布剧本的场景。',
+    'Select one Scene to assess freshness.': '请选择一个场景来检查分镜是否需要更新。',
+    'Storyboard Draft is based on a stale Shot Sequence.':
+      '当前分镜草稿基于旧的镜头顺序，需要更新后再继续。',
+    'Storyboard Release does not belong to the selected Scene.': '这份分镜发布记录不属于当前场景。',
+    'Storyboard Release requires current passing Continuity and Animatic versions.':
+      '请先完成并通过最新的连续性检查和动态预演，再发布分镜。',
+    'Animatic 缺失或已过期。': '动态预演缺失或已过期。',
+    '当前 Timing 基于旧的镜头顺序。': '当前节奏计划基于旧的镜头顺序。',
+    '请先提交正式 Storyboard Panel/Timing。': '请先确认并提交这一场的分镜面板和节奏计划。',
+    '请选择一个已提交正式 Panel/Timing 的场景。':
+      '请选择一个已经提交正式分镜面板和节奏计划的场景。',
+  };
+  if (/^Panel .+ 的规划图摘要不匹配。$/u.test(issue)) {
+    return '有一张分镜面板的规划图已经变化，请重新确认。';
+  }
+  if (/^Panel .+ 的规划图当前不可用。$/u.test(issue)) {
+    return '有一张分镜面板的规划图当前不可用。';
+  }
+  return labels[issue] ?? issue;
 }
 
 function MetricGrid({
@@ -2143,6 +2527,181 @@ function formatMilliseconds(milliseconds: number): string {
   if (milliseconds < 1_000) return `${milliseconds} 毫秒`;
   const seconds = milliseconds / 1_000;
   return `${seconds % 1 === 0 ? String(seconds) : seconds.toFixed(1)} 秒`;
+}
+
+function formatFrameDuration(
+  frames: number,
+  frameRate: { readonly denominator: number; readonly numerator: number },
+): string {
+  const seconds = (frames * frameRate.denominator) / frameRate.numerator;
+  return `${seconds % 1 === 0 ? String(seconds) : seconds.toFixed(1)} 秒`;
+}
+
+function cinematicConceptLabel(value: string): string {
+  const key = value.split('.').at(-1) ?? '';
+  const labels: Readonly<Record<string, string>> = {
+    close_up: '特写',
+    dutch_angle: '倾斜角',
+    eye_level: '平视',
+    extreme_close_up: '大特写',
+    full_shot: '全身镜头',
+    handheld: '手持',
+    high_angle: '俯拍',
+    insert: '插入镜头',
+    long_shot: '远景',
+    low_angle: '仰拍',
+    medium_close_up: '中近景',
+    medium_shot: '中景',
+    over_the_shoulder: '过肩',
+    pan: '摇镜',
+    push_in: '推进',
+    static: '固定机位',
+    symmetrical: '对称构图',
+    tracking: '跟拍',
+    two_shot: '双人镜头',
+    wide_shot: '大全景',
+  };
+  return labels[key] ?? '未标注摄影概念';
+}
+
+function panelKindLabel(value: StoryboardWorkspace['panelVersions'][number]['kind']): string {
+  return {
+    camera_key: '摄影机关键帧',
+    end: '结束画面',
+    key_action: '关键动作',
+    start: '起始画面',
+    transition: '转场画面',
+  }[value];
+}
+
+function transitionLabel(transitionInFrames: number, transitionOutFrames: number): string {
+  if (transitionInFrames === 0 && transitionOutFrames === 0) return '直接剪辑';
+  return `入场 ${transitionInFrames} 帧 · 出场 ${transitionOutFrames} 帧`;
+}
+
+function shotReviewLabel(value: ShotWorkspace['planVersions'][number]['reviewState']): string {
+  return { approved: '已确认', draft: '草稿', in_review: '待确认' }[value];
+}
+
+function cameraHeightLabel(value: ShotWorkspace['planVersions'][number]['camera']['cameraHeight']) {
+  return {
+    aerial: '航拍高度',
+    eye_level: '平视',
+    high: '高机位',
+    low: '低机位',
+    overhead: '顶视',
+    unknown: '机位待确认',
+  }[value];
+}
+
+function cameraMovementLabel(
+  values: ShotWorkspace['planVersions'][number]['camera']['movementConceptIds'],
+): string {
+  return values.length === 0
+    ? '固定机位'
+    : values.slice(0, 2).map(cinematicConceptLabel).join(' · ');
+}
+
+function screenDirectionLabel(
+  value: ShotWorkspace['planVersions'][number]['camera']['screenDirection'],
+): string {
+  return {
+    left_to_right: '画面方向：从左向右',
+    neutral: '画面方向：中性',
+    right_to_left: '画面方向：从右向左',
+    unknown: '画面方向待确认',
+  }[value];
+}
+
+function rhythmRoleLabel(
+  value: ShotWorkspace['planVersions'][number]['editorial']['rhythmRole'],
+): string {
+  return {
+    acceleration: '加速节奏',
+    breath: '呼吸留白',
+    emphasis: '重点强调',
+    establish: '建立场景',
+    transition: '承接过渡',
+  }[value];
+}
+
+function shotTransitionLabel(
+  value: ShotWorkspace['planVersions'][number]['editorial']['transitionOut'],
+): string {
+  return {
+    cut: '直接切换',
+    dissolve: '叠化',
+    fade: '淡出',
+    match_cut: '匹配剪辑',
+    none: '镜头内结束',
+    wipe: '划变',
+  }[value];
+}
+
+function controlCapabilitiesLabel(
+  values: ShotWorkspace['planVersions'][number]['capabilityRequirement']['controlCapabilities'],
+): string {
+  const labels: Readonly<Record<(typeof values)[number], string>> = {
+    camera_path: '摄影机路径',
+    character_reference: '人物参考',
+    depth: '深度控制',
+    end_frame: '结束帧',
+    layout: '构图布局',
+    location_reference: '场景参考',
+    pose: '姿势控制',
+    start_frame: '起始帧',
+  };
+  if (values.length === 0) return '无需额外生成控制';
+  return `生成控制：${values.map((value) => labels[value]).join('、')}`;
+}
+
+function mediaTargetLabel(
+  value: ShotWorkspace['planVersions'][number]['capabilityRequirement']['targetMedia'],
+): string {
+  return { still_image: '静帧图片', storyboard_image: '分镜图', video: '视频镜头' }[value];
+}
+
+function privacyLabel(
+  value: ShotWorkspace['planVersions'][number]['capabilityRequirement']['privacy'],
+): string {
+  return value === 'local_only' ? '仅限本地生成' : '允许云端生成';
+}
+
+function continuityDimensionLabel(
+  value: ShotWorkspace['planVersions'][number]['continuityIntents'][number]['dimension'],
+): string {
+  return {
+    action: '动作',
+    camera: '摄影机',
+    eyeline: '视线',
+    lighting: '光线',
+    look: '人物装造',
+    prop: '道具',
+    screen_direction: '画面方向',
+    sound: '声音',
+    spatial: '空间',
+    story_state: '故事状态',
+  }[value];
+}
+
+function continuityResultLabel(
+  value:
+    | StoryboardReleaseWorkspace['continuityReports'][number]['overallResult']
+    | StoryboardReleaseWorkspace['continuityReports'][number]['items'][number]['outcome'],
+): string {
+  return {
+    fail: '不通过',
+    intentional_deviation: '有意偏离',
+    pass: '通过',
+    unknown: '待确认',
+    warning: '需注意',
+  }[value];
+}
+
+function releaseLifecycleLabel(
+  value: StoryboardReleaseWorkspace['releases'][number]['lifecycle'],
+): string {
+  return { released: '已发布', revoked: '已撤回', superseded: '已被新版替代' }[value];
 }
 
 function readinessLabel(readiness: string): string {

@@ -9,6 +9,9 @@ import {
   createNarrativeGetStoryWorkflowRequest,
   createNarrativeGetStructuredScriptRequest,
   createNarrativeGetWorldStateRequest,
+  createProductionGetShotWorkspaceRequest,
+  createProductionGetStoryboardReleaseWorkspaceRequest,
+  createProductionGetStoryboardWorkspaceRequest,
   createProjectOpenRequest,
   narrativeGetOverviewResponseSchema,
   narrativeGetPlotPlanResponseSchema,
@@ -16,14 +19,20 @@ import {
   narrativeGetStoryWorkflowResponseSchema,
   narrativeGetStructuredScriptResponseSchema,
   narrativeGetWorldStateResponseSchema,
+  productionGetShotWorkspaceResponseSchema,
+  productionGetStoryboardReleaseWorkspaceResponseSchema,
+  productionGetStoryboardWorkspaceResponseSchema,
   projectOpenResponseSchema,
   type CharacterNarrativeProfile,
   type NarrativeOverview,
   type PlotPlanSnapshot,
   type ProjectDetails,
+  type ShotWorkspace,
   type StoryDevelopmentWorkflow,
   type StoryEntityVersion,
   type StoryEventVersion,
+  type StoryboardReleaseWorkspace,
+  type StoryboardWorkspace,
   type StructuredScriptCollection,
   type StructuredScriptVersion,
   type WorldStateSnapshot,
@@ -37,6 +46,10 @@ const MAX_EPISODE_SUMMARIES = 30;
 const MAX_PLOT_SCENES = 12;
 const MAX_SCENE_ELEMENTS = 60;
 const MAX_SCRIPT_SCENE_SUMMARIES = 24;
+const MAX_STORYBOARD_ISSUES = 20;
+const MAX_STORYBOARD_PANELS = 120;
+const MAX_STORYBOARD_REPORT_ITEMS = 40;
+const MAX_STORYBOARD_SHOTS = 40;
 
 export type NarrativeSearchKind =
   'character' | 'concept' | 'event' | 'location' | 'organization' | 'prop' | 'world_rule';
@@ -50,6 +63,11 @@ export interface NarrativeSearchArguments {
 export interface ProjectListSourcesArguments {
   readonly limit: number;
   readonly state: 'active' | 'all' | 'trashed';
+}
+
+export interface StoryboardSceneArguments {
+  readonly episodeNumber?: number | undefined;
+  readonly sceneNumber: number;
 }
 
 interface CharacterListItem {
@@ -542,6 +560,77 @@ export class ProjectAgentQueryService {
     };
   }
 
+  public async getStoryboardStatus() {
+    const context = await this.#loadProjectContext();
+    const [shots, panels, release] = await Promise.all([
+      this.#loadShotWorkspace(null),
+      this.#loadStoryboardWorkspace(null),
+      this.#loadStoryboardReleaseWorkspace(null),
+    ]);
+    const issues = compactStoryboardIssues([
+      ...shots.freshness.issues.map((issue) => issue.message),
+      ...panels.issues,
+      ...release.issues,
+    ]);
+    return {
+      contractVersion: 1,
+      counts: {
+        animatics: release.animaticTimelineVersions.length,
+        continuityReports: release.continuityReports.length,
+        openDrafts: panels.draftSessions.filter((draft) => draft.state === 'open').length,
+        panels: panels.panelVersions.length,
+        releases: release.releases.length,
+        shotPlans: shots.planVersions.length,
+        shotSequences: shots.sequenceVersions.length,
+        timingPlans: panels.timingPlanVersions.length,
+      },
+      issues,
+      issuesTruncated:
+        shots.freshness.issues.length + panels.issues.length + release.issues.length >
+        MAX_STORYBOARD_ISSUES,
+      nextStep: storyboardNextStep(shots, panels, release),
+      projectName: context.project.name,
+      stages: {
+        continuity: storyboardReleaseStateLabel(release.state),
+        panels: storyboardWorkspaceStateLabel(panels.state),
+        shots: shotWorkspaceStateLabel(shots.state),
+      },
+      state: storyboardOverallState(shots, panels, release),
+    };
+  }
+
+  public async getStoryboardScene(arguments_: StoryboardSceneArguments) {
+    const context = await this.#loadProjectContext();
+    const scene = await this.#resolveScriptScene(arguments_);
+    const [shots, panels, release] = await Promise.all([
+      this.#loadShotWorkspace(scene.scriptSceneId),
+      this.#loadStoryboardWorkspace(scene.scriptSceneId),
+      this.#loadStoryboardReleaseWorkspace(scene.scriptSceneId),
+    ]);
+    return {
+      contractVersion: 1,
+      continuity: compactContinuity(release),
+      episode: {
+        episodeNumber: scene.episodeNumber,
+        sceneNumber: scene.sceneNumber,
+        title: scene.episodeTitle,
+      },
+      issues: compactStoryboardIssues([
+        ...shots.freshness.issues.map((issue) => issue.message),
+        ...panels.issues,
+        ...release.issues,
+      ]),
+      panels: compactPanels(panels),
+      projectName: context.project.name,
+      scene: {
+        heading: scene.heading,
+        summary: clipText(scene.summary, 800),
+      },
+      shots: compactShots(shots),
+      state: storyboardOverallState(shots, panels, release),
+    };
+  }
+
   async #loadProjectContext(): Promise<ProjectContext> {
     if (this.#projectId === null) {
       throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
@@ -629,6 +718,124 @@ export class ProjectAgentQueryService {
     );
     if (!response.ok) throw kernelFailure(response.error);
     return response.result;
+  }
+
+  async #loadShotWorkspace(scriptSceneId: string | null): Promise<ShotWorkspace> {
+    if (this.#projectId === null) {
+      throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
+    }
+    const response = productionGetShotWorkspaceResponseSchema.parse(
+      await this.#kernel.request(
+        createProductionGetShotWorkspaceRequest(randomUUID(), {
+          projectId: this.#projectId,
+          scriptSceneId,
+        }),
+      ),
+    );
+    if (!response.ok) throw kernelFailure(response.error);
+    return response.result;
+  }
+
+  async #loadStoryboardWorkspace(scriptSceneId: string | null): Promise<StoryboardWorkspace> {
+    if (this.#projectId === null) {
+      throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
+    }
+    const response = productionGetStoryboardWorkspaceResponseSchema.parse(
+      await this.#kernel.request(
+        createProductionGetStoryboardWorkspaceRequest(randomUUID(), {
+          projectId: this.#projectId,
+          scriptSceneId,
+        }),
+      ),
+    );
+    if (!response.ok) throw kernelFailure(response.error);
+    return response.result;
+  }
+
+  async #loadStoryboardReleaseWorkspace(
+    scriptSceneId: string | null,
+  ): Promise<StoryboardReleaseWorkspace> {
+    if (this.#projectId === null) {
+      throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
+    }
+    const response = productionGetStoryboardReleaseWorkspaceResponseSchema.parse(
+      await this.#kernel.request(
+        createProductionGetStoryboardReleaseWorkspaceRequest(randomUUID(), {
+          projectId: this.#projectId,
+          scriptSceneId,
+          storyboardReleaseId: null,
+        }),
+      ),
+    );
+    if (!response.ok) throw kernelFailure(response.error);
+    return response.result;
+  }
+
+  async #resolveScriptScene(arguments_: StoryboardSceneArguments) {
+    const [plot, scripts] = await Promise.all([
+      this.#loadPlotPlan(),
+      this.#loadStructuredScripts(),
+    ]);
+    const currentPlot = plot.currentVersion;
+    if (currentPlot === null || scripts.items.length === 0) {
+      throw new ProjectAgentToolError(
+        'SCRIPT_NOT_READY',
+        '当前项目还没有可用于分镜的正式剧本，请先完成并采用分集剧本。',
+      );
+    }
+    const scriptScenes = scripts.items
+      .toSorted((left, right) => right.version - left.version)
+      .flatMap((script) => script.scenes.map((scene) => ({ scene, script })))
+      .filter(
+        (candidate, index, items) =>
+          items.findIndex(
+            (other) => other.scene.sceneContractId === candidate.scene.sceneContractId,
+          ) === index,
+      );
+    const episodes = currentPlot.episodeContracts.toSorted(
+      (left, right) => left.episodeNumber - right.episodeNumber,
+    );
+    const selectedEpisodes =
+      arguments_.episodeNumber === undefined
+        ? episodes
+        : episodes.filter((episode) => episode.episodeNumber === arguments_.episodeNumber);
+    if (selectedEpisodes.length === 0) {
+      throw new ProjectAgentToolError(
+        'EPISODE_NOT_FOUND',
+        `当前剧情规划中没有第 ${String(arguments_.episodeNumber)} 集。`,
+      );
+    }
+    const ordered = selectedEpisodes.flatMap((episode) =>
+      episode.sceneContractIds.flatMap((sceneContractId, index) => {
+        const match = scriptScenes.find(
+          (candidate) => candidate.scene.sceneContractId === sceneContractId,
+        );
+        return match === undefined
+          ? []
+          : [
+              {
+                episodeNumber: episode.episodeNumber,
+                episodeTitle: episode.title,
+                heading: match.scene.heading,
+                sceneNumber: index + 1,
+                scriptSceneId: match.scene.scriptSceneId,
+                summary: match.scene.summary,
+              },
+            ];
+      }),
+    );
+    const selected = ordered[arguments_.sceneNumber - 1];
+    if (selected === undefined) {
+      const scope =
+        arguments_.episodeNumber === undefined
+          ? '当前正式剧本'
+          : `第 ${String(arguments_.episodeNumber)} 集`;
+      throw new ProjectAgentToolError(
+        'SCRIPT_SCENE_NOT_FOUND',
+        `${scope}没有第 ${String(arguments_.sceneNumber)} 场。`,
+      );
+    }
+    return selected;
   }
 
   async #loadEntityNames(overview: NarrativeOverview): Promise<ReadonlyMap<string, string>> {
@@ -956,4 +1163,485 @@ function expandScriptScene(
 
 function clipText(text: string, maximum: number) {
   return text.length <= maximum ? text : `${text.slice(0, maximum - 1)}…`;
+}
+
+function compactStoryboardIssues(issues: readonly string[]) {
+  return [...new Set(issues.map((issue) => clipText(creatorStoryboardIssue(issue), 500)))].slice(
+    0,
+    MAX_STORYBOARD_ISSUES,
+  );
+}
+
+function creatorStoryboardIssue(issue: string): string {
+  const labels: Readonly<Record<string, string>> = {
+    'A fresh and ready current Shot Sequence is required.':
+      '当前场景还没有可用且与最新剧本一致的镜头顺序。',
+    'Animatic preview Artifact is invalid or has changed.': '动态预演的预览文件不可用或已经变化。',
+    'Animatic requires the current formal Timing Plan.':
+      '请先确认并提交当前场景最新的节奏计划，再建立动态预演。',
+    'Current directing, delivery and visual releases are required.':
+      '当前场景还缺少已确认的导演方案、交付规格或人物与场景视觉设定。',
+    'Current formal Storyboard and Shot Sequence are required.':
+      '当前场景还缺少已确认的分镜面板或镜头顺序。',
+    'Formal Storyboard Panels are incomplete.': '当前场景的正式分镜面板还不完整。',
+    'Select a released Script Scene.': '请选择一个已经发布剧本的场景。',
+    'Select one Scene to assess freshness.': '请选择一个场景来检查分镜是否需要更新。',
+    'Storyboard Draft is based on a stale Shot Sequence.':
+      '当前分镜草稿基于旧的镜头顺序，需要更新后再继续。',
+    'Storyboard Release does not belong to the selected Scene.': '这份分镜发布记录不属于当前场景。',
+    'Storyboard Release requires current passing Continuity and Animatic versions.':
+      '请先完成并通过最新的连续性检查和动态预演，再发布分镜。',
+    'Animatic 缺失或已过期。': '动态预演缺失或已过期。',
+    '当前 Timing 基于旧的镜头顺序。': '当前节奏计划基于旧的镜头顺序。',
+    '请先提交正式 Storyboard Panel/Timing。': '请先确认并提交这一场的分镜面板和节奏计划。',
+    '请选择一个已提交正式 Panel/Timing 的场景。':
+      '请选择一个已经提交正式分镜面板和节奏计划的场景。',
+  };
+  if (/^Panel .+ 的规划图摘要不匹配。$/u.test(issue)) {
+    return '有一张分镜面板的规划图已经变化，请重新确认。';
+  }
+  if (/^Panel .+ 的规划图当前不可用。$/u.test(issue)) {
+    return '有一张分镜面板的规划图当前不可用。';
+  }
+  return labels[issue] ?? issue;
+}
+
+function storyboardOverallState(
+  shots: ShotWorkspace,
+  panels: StoryboardWorkspace,
+  release: StoryboardReleaseWorkspace,
+) {
+  if (release.state === 'released') return 'released';
+  if (shots.state === 'stale' || panels.state === 'stale' || release.state === 'stale') {
+    return 'stale';
+  }
+  if (shots.state === 'blocked' || panels.state === 'blocked' || release.state === 'blocked') {
+    return 'blocked';
+  }
+  if (release.state === 'ready') return 'ready_to_release';
+  if (panels.state === 'ready') return 'panels_ready';
+  if (shots.state === 'ready') return 'shots_ready';
+  return 'empty';
+}
+
+function storyboardNextStep(
+  shots: ShotWorkspace,
+  panels: StoryboardWorkspace,
+  release: StoryboardReleaseWorkspace,
+) {
+  const state = storyboardOverallState(shots, panels, release);
+  return {
+    blocked: '先处理上游剧本、视觉设定或导演方案中的阻塞项。',
+    empty: '先完成并发布剧本，再为第一场建立镜头方案。',
+    panels_ready: '分镜面板已经提交，可以检查连续性并建立预演。',
+    ready_to_release: '连续性和预演已就绪，可以确认发布分镜。',
+    released: '正式分镜已经发布，可以交给图片与视频生成。',
+    shots_ready: '镜头顺序已经就绪，下一步补充分镜面板和节奏。',
+    stale: '上游内容已经变化，请先复核并更新受影响的分镜。',
+  }[state];
+}
+
+function shotWorkspaceStateLabel(state: ShotWorkspace['state']) {
+  return {
+    blocked: '镜头规划受阻',
+    empty: '尚未拆镜头',
+    ready: '镜头顺序已就绪',
+    stale: '镜头需要复核',
+  }[state];
+}
+
+function storyboardWorkspaceStateLabel(state: StoryboardWorkspace['state']) {
+  return {
+    blocked: '分镜面板受阻',
+    empty: '尚未建立面板',
+    ready: '分镜面板已提交',
+    stale: '分镜面板需要复核',
+  }[state];
+}
+
+function storyboardReleaseStateLabel(state: StoryboardReleaseWorkspace['state']) {
+  return {
+    blocked: '连续性检查受阻',
+    empty: '尚未检查连续性',
+    ready: '可以发布',
+    released: '正式分镜已发布',
+    stale: '连续性结果需要复核',
+  }[state];
+}
+
+function compactShots(workspace: ShotWorkspace) {
+  const sequence = workspace.currentSequence;
+  const planById = new Map(
+    workspace.planVersions.map((plan) => [plan.shotPlanVersionId, plan] as const),
+  );
+  const items = sequence?.items ?? [];
+  const shots = items.slice(0, MAX_STORYBOARD_SHOTS).flatMap((item) => {
+    const plan = planById.get(item.shotPlanVersionId);
+    if (plan === undefined) return [];
+    return [
+      {
+        camera: {
+          angle: cinematicConceptLabel(plan.camera.angleConceptId),
+          axis: axisStrategyLabel(plan.camera.axisStrategy),
+          composition: plan.camera.compositionConceptIds.map(cinematicConceptLabel),
+          focus: attentionKindLabel(plan.camera.focusTarget.targetKind),
+          height: cameraHeightLabel(plan.camera.cameraHeight),
+          lensIntent: clipText(plan.camera.lensIntent, 300),
+          movement: plan.camera.movementConceptIds.map(cinematicConceptLabel),
+          scale: cinematicConceptLabel(plan.camera.scaleConceptId),
+          screenDirection: screenDirectionLabel(plan.camera.screenDirection),
+        },
+        continuity: plan.continuityIntents.slice(0, 12).map((intent) => ({
+          dimension: continuityDimensionLabel(intent.dimension),
+          entry: intent.entryState,
+          exit: intent.exitState,
+          note: clipText(intent.note, 300),
+          transition: continuityTransitionLabel(intent.transition),
+        })),
+        dialogueLineCount: plan.sound.dialogueLineIds.length,
+        editorial: {
+          cutIn: clipText(plan.editorial.cutInMotivation, 300),
+          cutOut: clipText(plan.editorial.cutOutMotivation, 300),
+          rhythm: rhythmRoleLabel(plan.editorial.rhythmRole),
+          transitionIn: transitionLabel(plan.editorial.transitionIn),
+          transitionOut: transitionLabel(plan.editorial.transitionOut),
+        },
+        emotionalTarget: clipText(plan.emotionalTarget, 500),
+        generation: {
+          controls: plan.capabilityRequirement.controlCapabilities.map(controlCapabilityLabel),
+          media: targetMediaLabel(plan.capabilityRequirement.targetMedia),
+          referenceLimit: plan.capabilityRequirement.maximumReferenceCount,
+          resolution: `${String(plan.capabilityRequirement.widthPixels)} × ${String(plan.capabilityRequirement.heightPixels)}`,
+        },
+        performanceActions: plan.performanceActions
+          .slice(0, 10)
+          .map((action) => clipText(action, 300)),
+        productionCode: item.productionCode,
+        purpose: clipText(plan.purpose, 600),
+        review: shotReviewLabel(plan.reviewState),
+        sound: {
+          ambience: clipText(plan.sound.ambienceIntent, 300),
+          perspective: audiblePerspectiveLabel(plan.sound.audiblePerspective),
+          silenceRequired: plan.sound.silenceRequired,
+          soundIntents: plan.sound.soundIntents.slice(0, 8).map((intent) => clipText(intent, 300)),
+        },
+        timing: {
+          maximumSeconds: framesToSeconds(plan.timing.maximumDurationFrames, plan.timing.frameRate),
+          minimumSeconds: framesToSeconds(plan.timing.minimumDurationFrames, plan.timing.frameRate),
+          targetSeconds: framesToSeconds(
+            item.targetDurationFrames,
+            sequence?.frameRate ?? plan.timing.frameRate,
+          ),
+        },
+      },
+    ];
+  });
+  return {
+    count: items.length,
+    frameRate:
+      sequence === null
+        ? null
+        : `${String(sequence.frameRate.numerator)}/${String(sequence.frameRate.denominator)} fps`,
+    items: shots,
+    state: shotWorkspaceStateLabel(workspace.state),
+    totalDurationSeconds:
+      sequence === null ? null : framesToSeconds(sequence.totalDurationFrames, sequence.frameRate),
+    truncated: items.length > MAX_STORYBOARD_SHOTS,
+  };
+}
+
+function compactPanels(workspace: StoryboardWorkspace) {
+  const timing = workspace.currentTimingPlan;
+  const panelById = new Map(
+    workspace.panelVersions.map((panel) => [panel.panelVersionId, panel] as const),
+  );
+  let returned = 0;
+  const shots = (timing?.items ?? []).flatMap((item, index) => {
+    const remaining = MAX_STORYBOARD_PANELS - returned;
+    if (remaining <= 0) return [];
+    const selected = item.panelVersionIds.slice(0, remaining).flatMap((panelVersionId) => {
+      const panel = panelById.get(panelVersionId);
+      if (panel === undefined) return [];
+      return [
+        {
+          action: clipText(panel.actionState, 500),
+          camera: clipText(panel.framing.cameraState, 400),
+          caption: clipText(panel.caption, 400),
+          composition: panel.framing.compositionConceptIds.map(cinematicConceptLabel),
+          frame: panel.relativeFrame,
+          hasPlanningImage: panel.artifact !== null,
+          imageSource: panel.artifact?.source ?? null,
+          kind: panelKindLabel(panel.kind),
+          scale: cinematicConceptLabel(panel.framing.scaleConceptId),
+          seconds: framesToSeconds(
+            panel.relativeFrame,
+            timing?.frameRate ?? { denominator: 1, numerator: 24 },
+          ),
+        },
+      ];
+    });
+    returned += selected.length;
+    return [
+      {
+        durationSeconds: framesToSeconds(
+          item.durationFrames,
+          timing?.frameRate ?? { denominator: 1, numerator: 24 },
+        ),
+        panelCount: item.panelVersionIds.length,
+        panels: selected,
+        shotNumber: index + 1,
+        transitionInSeconds: framesToSeconds(
+          item.transitionInFrames,
+          timing?.frameRate ?? { denominator: 1, numerator: 24 },
+        ),
+        transitionOutSeconds: framesToSeconds(
+          item.transitionOutFrames,
+          timing?.frameRate ?? { denominator: 1, numerator: 24 },
+        ),
+      },
+    ];
+  });
+  const totalPanels =
+    timing?.items.reduce((total, item) => total + item.panelVersionIds.length, 0) ?? 0;
+  return {
+    openDraft: workspace.currentDraft?.state === 'open',
+    shots,
+    state: storyboardWorkspaceStateLabel(workspace.state),
+    totalPanels,
+    totalSeconds:
+      timing === null ? null : framesToSeconds(timing.totalDurationFrames, timing.frameRate),
+    truncated: totalPanels > returned,
+  };
+}
+
+function compactContinuity(workspace: StoryboardReleaseWorkspace) {
+  const report = workspace.continuityReports.find(
+    (candidate) =>
+      candidate.continuityReportVersionId === workspace.currentContinuityReportVersionId,
+  );
+  const animatic = workspace.animaticTimelineVersions.find(
+    (candidate) =>
+      candidate.animaticTimelineVersionId === workspace.currentAnimaticTimelineVersionId,
+  );
+  const release = workspace.releases.find(
+    (candidate) => candidate.storyboardReleaseId === workspace.currentReleaseId,
+  );
+  const items = report?.items ?? [];
+  return {
+    animatic:
+      animatic === undefined
+        ? null
+        : {
+            clipCount: animatic.panelClips.length,
+            cueCount: animatic.scratchCues.length,
+            durationSeconds: framesToSeconds(animatic.totalDurationFrames, animatic.frameRate),
+            hasPreview: animatic.previewArtifact !== null,
+            version: animatic.version,
+          },
+    items: items.slice(0, MAX_STORYBOARD_REPORT_ITEMS).map((item) => ({
+      dimension: continuityDimensionLabel(item.dimension),
+      from: item.fromValue,
+      message: clipText(item.message, 500),
+      outcome: continuityOutcomeLabel(item.outcome),
+      suggestion: item.suggestion === null ? null : clipText(item.suggestion, 500),
+      to: item.toValue,
+    })),
+    release:
+      release === undefined
+        ? null
+        : {
+            changeSummary: clipText(release.changeSummary, 500),
+            lifecycle: storyboardLifecycleLabel(release.lifecycle),
+            releaseSequence: release.releaseSequence,
+          },
+    result: report === undefined ? null : continuityOverallLabel(report.overallResult),
+    state: storyboardReleaseStateLabel(workspace.state),
+    truncated: items.length > MAX_STORYBOARD_REPORT_ITEMS,
+  };
+}
+
+function framesToSeconds(
+  frames: number,
+  frameRate: { readonly denominator: number; readonly numerator: number },
+) {
+  return Number(((frames * frameRate.denominator) / frameRate.numerator).toFixed(2));
+}
+
+function cinematicConceptLabel(value: string | null) {
+  if (value === null) return null;
+  const key = value.split('.').at(-1) ?? value;
+  return (
+    (
+      {
+        close_up: '特写',
+        dutch_angle: '倾斜角',
+        eye_level: '平视',
+        extreme_close_up: '大特写',
+        full_shot: '全身镜头',
+        handheld: '手持',
+        high_angle: '俯拍',
+        insert: '插入镜头',
+        long_shot: '远景',
+        low_angle: '仰拍',
+        medium_close_up: '中近景',
+        medium_shot: '中景',
+        over_the_shoulder: '过肩',
+        pan: '摇镜',
+        push_in: '推进',
+        static: '固定机位',
+        symmetrical: '对称构图',
+        tracking: '跟拍',
+        two_shot: '双人镜头',
+        wide_shot: '大全景',
+      } as Record<string, string>
+    )[key] ?? key.replaceAll('_', ' ')
+  );
+}
+
+function panelKindLabel(value: StoryboardWorkspace['panelVersions'][number]['kind']) {
+  return {
+    camera_key: '摄影机关键帧',
+    end: '结束画面',
+    key_action: '关键动作',
+    start: '起始画面',
+    transition: '转场画面',
+  }[value];
+}
+
+function shotReviewLabel(value: ShotWorkspace['planVersions'][number]['reviewState']) {
+  return { approved: '已确认', draft: '草稿', in_review: '待确认' }[value];
+}
+
+function continuityDimensionLabel(
+  value: ShotWorkspace['planVersions'][number]['continuityIntents'][number]['dimension'],
+) {
+  return {
+    action: '动作',
+    camera: '摄影机',
+    eyeline: '视线',
+    lighting: '光线',
+    look: '人物装造',
+    prop: '道具',
+    screen_direction: '画面方向',
+    sound: '声音',
+    spatial: '空间',
+    story_state: '故事状态',
+  }[value];
+}
+
+function continuityTransitionLabel(
+  value: ShotWorkspace['planVersions'][number]['continuityIntents'][number]['transition'],
+) {
+  return {
+    maintain: '保持',
+    must_change: '必须变化',
+    unconstrained: '不限制',
+    unknown: '待确认',
+  }[value];
+}
+
+function continuityOutcomeLabel(
+  value: StoryboardReleaseWorkspace['continuityReports'][number]['items'][number]['outcome'],
+) {
+  return {
+    fail: '不通过',
+    intentional_deviation: '有意偏离',
+    pass: '通过',
+    unknown: '待确认',
+    warning: '需注意',
+  }[value];
+}
+
+function continuityOverallLabel(
+  value: StoryboardReleaseWorkspace['continuityReports'][number]['overallResult'],
+) {
+  return { fail: '不通过', pass: '通过', unknown: '待确认', warning: '需注意' }[value];
+}
+
+function storyboardLifecycleLabel(
+  value: StoryboardReleaseWorkspace['releases'][number]['lifecycle'],
+) {
+  return { released: '已发布', revoked: '已撤回', superseded: '已被新版替代' }[value];
+}
+
+function axisStrategyLabel(value: ShotWorkspace['planVersions'][number]['camera']['axisStrategy']) {
+  return { cross_with_deviation: '有意越轴', neutral: '中性', preserve: '保持轴线' }[value];
+}
+
+function attentionKindLabel(
+  value: ShotWorkspace['planVersions'][number]['camera']['focusTarget']['targetKind'],
+) {
+  return { proposition: '叙事信息', spatial_anchor: '空间位置', story_entity: '人物或物件' }[value];
+}
+
+function cameraHeightLabel(value: ShotWorkspace['planVersions'][number]['camera']['cameraHeight']) {
+  return {
+    aerial: '航拍高度',
+    eye_level: '平视',
+    high: '高机位',
+    low: '低机位',
+    overhead: '顶视',
+    unknown: '待确认',
+  }[value];
+}
+
+function screenDirectionLabel(
+  value: ShotWorkspace['planVersions'][number]['camera']['screenDirection'],
+) {
+  return {
+    left_to_right: '从左向右',
+    neutral: '中性',
+    right_to_left: '从右向左',
+    unknown: '待确认',
+  }[value];
+}
+
+function rhythmRoleLabel(value: ShotWorkspace['planVersions'][number]['editorial']['rhythmRole']) {
+  return {
+    acceleration: '加速',
+    breath: '留白',
+    emphasis: '强调',
+    establish: '建立',
+    transition: '过渡',
+  }[value];
+}
+
+function transitionLabel(
+  value: ShotWorkspace['planVersions'][number]['editorial']['transitionIn'],
+) {
+  return {
+    cut: '切',
+    dissolve: '叠化',
+    fade: '淡入淡出',
+    match_cut: '匹配剪辑',
+    none: '无',
+    wipe: '划变',
+  }[value];
+}
+
+function controlCapabilityLabel(
+  value: ShotWorkspace['planVersions'][number]['capabilityRequirement']['controlCapabilities'][number],
+) {
+  return {
+    camera_path: '摄影机路径',
+    character_reference: '人物参考',
+    depth: '深度控制',
+    end_frame: '结束帧',
+    layout: '构图布局',
+    location_reference: '场景参考',
+    pose: '姿势控制',
+    start_frame: '起始帧',
+  }[value];
+}
+
+function targetMediaLabel(
+  value: ShotWorkspace['planVersions'][number]['capabilityRequirement']['targetMedia'],
+) {
+  return { still_image: '静帧图片', storyboard_image: '分镜图', video: '视频镜头' }[value];
+}
+
+function audiblePerspectiveLabel(
+  value: ShotWorkspace['planVersions'][number]['sound']['audiblePerspective'],
+) {
+  return { objective: '客观听觉', subjective: '主观听觉', transitioning: '听觉过渡' }[value];
 }

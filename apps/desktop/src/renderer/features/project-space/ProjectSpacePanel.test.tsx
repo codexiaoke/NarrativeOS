@@ -8,9 +8,12 @@ import type {
   NarrativeOverview,
   ProjectSummary,
   ScreenplayAgentWorkspace,
+  ShotWorkspace,
   StoryAgentWorkspace,
   StoryPlotStageAgentWorkspace,
   StoryStageAgentWorkspace,
+  StoryboardReleaseWorkspace,
+  StoryboardWorkspace,
   StructuredScriptCollection,
   StructuredScriptVersion,
   VisualBibleWorkspace,
@@ -126,6 +129,94 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByText('打断：沈叔不想让她继续喊出那个名字。')).toBeTruthy();
     expect(screen.queryByText('不应向普通用户展示的推理过程')).toBeNull();
     expect(screen.queryByText(FORMAL_SCRIPT_VERSION_ID)).toBeNull();
+  });
+
+  it('presents formal storyboard panels, shot contracts and continuity in creator language', async () => {
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getShotWorkspace: async () => formalShotWorkspace,
+          getStoryboardReleaseWorkspace: async () => formalStoryboardReleaseWorkspace,
+          getStoryboardWorkspace: async () => ({
+            ...formalStoryboardWorkspace,
+            issues: [
+              'A fresh and ready current Shot Sequence is required.',
+              'Current directing, delivery and visual releases are required.',
+            ],
+          }),
+          getStructuredScript: async () => formalScriptCollection,
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+
+    selectModule('分镜');
+    expect(await screen.findByRole('heading', { name: '分镜板' })).toBeTruthy();
+    expect(
+      (screen.getByRole('combobox', { name: '选择分镜场景' }) as HTMLSelectElement).value,
+    ).toBe(SCRIPT_SCENE_ID);
+    expect(screen.getByText('雨夜重逢 · 第 1 场')).toBeTruthy();
+    expect(screen.getByText('当前场景还没有可用且与最新剧本一致的镜头顺序。')).toBeTruthy();
+    expect(
+      screen.getByText('当前场景还缺少已确认的导演方案、交付规格或人物与场景视觉设定。'),
+    ).toBeTruthy();
+    expect(screen.queryByText('A fresh and ready current Shot Sequence is required.')).toBeNull();
+    expect(
+      screen.queryByText('Current directing, delivery and visual releases are required.'),
+    ).toBeNull();
+    expect(screen.getByText('父亲的手册第一次进入画面')).toBeTruthy();
+    expect(screen.getByText('顾鸣把潮湿的手册推到灯下。')).toBeTruthy();
+    expect(screen.getByText('低机位缓慢推进，手册占据前景。')).toBeTruthy();
+    expect(screen.getByText('已有画面')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '镜头' }));
+    expect(await screen.findByRole('heading', { name: '镜头' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '让手册成为父亲缺席的视觉证据' })).toBeTruthy();
+    expect(screen.getByText('克制地揭开第一层秘密，不急于解释幽灵船。')).toBeTruthy();
+    expect(screen.getByText('生成控制：人物参考、场景参考、起始帧')).toBeTruthy();
+    expect(screen.getByText('人物装造：顾鸣右袖保持湿透并卷到手肘。')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '连续性' }));
+    expect(await screen.findByRole('heading', { name: '连续性' })).toBeTruthy();
+    expect(screen.getByText('右袖在相邻镜头中从卷起变成放下。')).toBeTruthy();
+    expect(screen.getByText('保持右袖卷到手肘，除非对白明确触发变化。')).toBeTruthy();
+    expect(screen.getByText('第 1 次发布')).toBeTruthy();
+    expect(screen.queryByText(STORYBOARD_PANEL_VERSION_ID)).toBeNull();
+  });
+
+  it('lets a creator switch storyboard scenes without asking AI again', async () => {
+    const getStoryboardWorkspace = vi.fn(async () => formalStoryboardWorkspace);
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getStoryboardWorkspace,
+          getStructuredScript: async () => storyboardScriptCollectionWithTwoScenes,
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+
+    selectModule('分镜');
+    const selector = await screen.findByRole('combobox', { name: '选择分镜场景' });
+    expect((selector as HTMLSelectElement).value).toBe(SCRIPT_SCENE_ID);
+    expect(getStoryboardWorkspace).toHaveBeenLastCalledWith({
+      projectId: project.projectId,
+      scriptSceneId: SCRIPT_SCENE_ID,
+    });
+
+    fireEvent.change(selector, { target: { value: SECOND_STORYBOARD_SCRIPT_SCENE_ID } });
+
+    await waitFor(() =>
+      expect(getStoryboardWorkspace).toHaveBeenLastCalledWith({
+        projectId: project.projectId,
+        scriptSceneId: SECOND_STORYBOARD_SCRIPT_SCENE_ID,
+      }),
+    );
+    expect(screen.getByText('内景·旧车站候车室·夜')).toBeTruthy();
   });
 
   it('translates every screenplay episode state into a creator-facing next step', async () => {
@@ -646,7 +737,7 @@ describe('ProjectSpacePanel', () => {
   });
 });
 
-function selectModule(label: '故事' | '剧本'): void {
+function selectModule(label: '分镜' | '故事' | '剧本'): void {
   fireEvent.click(screen.getByLabelText('切换项目空间模块'));
   fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${label}`, 'u') }));
 }
@@ -667,6 +758,9 @@ function projectSpaceBridge(overrides: {
   readonly getOverview?: ProjectSpaceBridge['narrative']['getOverview'];
   readonly getPlotPlan?: ProjectSpaceBridge['narrative']['getPlotPlan'];
   readonly getScreenplayAgentWorkspace?: ProjectSpaceBridge['narrative']['getScreenplayAgentWorkspace'];
+  readonly getShotWorkspace?: ProjectSpaceBridge['production']['getShotWorkspace'];
+  readonly getStoryboardReleaseWorkspace?: ProjectSpaceBridge['production']['getStoryboardReleaseWorkspace'];
+  readonly getStoryboardWorkspace?: ProjectSpaceBridge['production']['getStoryboardWorkspace'];
   readonly getStructuredScript?: ProjectSpaceBridge['narrative']['getStructuredScript'];
   readonly getStoryAgentWorkspace?: NonNullable<
     ProjectSpaceBridge['narrative']['getStoryAgentWorkspace']
@@ -741,9 +835,9 @@ function projectSpaceBridge(overrides: {
       ...(overrides.getVisualBible === undefined
         ? {}
         : { getVisualBible: overrides.getVisualBible }),
-      getShotWorkspace: unsupported,
-      getStoryboardReleaseWorkspace: unsupported,
-      getStoryboardWorkspace: unsupported,
+      getShotWorkspace: overrides.getShotWorkspace ?? unsupported,
+      getStoryboardReleaseWorkspace: overrides.getStoryboardReleaseWorkspace ?? unsupported,
+      getStoryboardWorkspace: overrides.getStoryboardWorkspace ?? unsupported,
     },
   };
 }
@@ -1391,6 +1485,33 @@ const formalScriptCollection: StructuredScriptCollection = {
   state: 'ready',
 };
 
+const SECOND_STORYBOARD_SCRIPT_SCENE_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30611';
+const FIRST_FORMAL_SCRIPT_SCENE = firstItem(formalScriptVersion.scenes);
+const storyboardScriptCollectionWithTwoScenes: StructuredScriptCollection = {
+  ...formalScriptCollection,
+  items: [
+    {
+      ...formalScriptVersion,
+      scenes: [
+        ...formalScriptVersion.scenes,
+        {
+          ...FIRST_FORMAL_SCRIPT_SCENE,
+          heading: '内景·旧车站候车室·夜',
+          order: 1,
+          scriptSceneId: SECOND_STORYBOARD_SCRIPT_SCENE_ID,
+          summary: '林舟在候车室里发现姐姐留下的湿伞。',
+        },
+      ],
+    },
+  ],
+};
+
+function firstItem<T>(items: readonly T[]): T {
+  const item = items[0];
+  if (item === undefined) throw new Error('Expected test fixture item.');
+  return item;
+}
+
 const formalScreenplayWorkspace: ScreenplayAgentWorkspace = {
   ...emptyScreenplayWorkspace,
   episodes: [
@@ -1556,6 +1677,192 @@ const visualBibleWorkspace: VisualBibleWorkspace = {
     },
   ],
 };
+
+const STORYBOARD_SHOT_PLAN_VERSION_ID = '50000000-0000-4000-8000-000000000001';
+const STORYBOARD_SEQUENCE_ITEM_ID = '50000000-0000-4000-8000-000000000002';
+const STORYBOARD_PANEL_VERSION_ID = '50000000-0000-4000-8000-000000000003';
+const STORYBOARD_TIMING_PLAN_VERSION_ID = '50000000-0000-4000-8000-000000000004';
+const STORYBOARD_CONTINUITY_REPORT_ID = '50000000-0000-4000-8000-000000000005';
+const STORYBOARD_ANIMATIC_ID = '50000000-0000-4000-8000-000000000006';
+const STORYBOARD_RELEASE_ID = '50000000-0000-4000-8000-000000000007';
+
+const formalStoryboardWorkspace = {
+  checkpoints: [],
+  currentDraft: null,
+  currentTimingPlan: {
+    frameRate: { denominator: 1, numerator: 24 },
+    items: [
+      {
+        durationFrames: 72,
+        panelVersionIds: [STORYBOARD_PANEL_VERSION_ID],
+        recordEndFrameExclusive: 72,
+        recordStartFrame: 0,
+        sequenceItemId: STORYBOARD_SEQUENCE_ITEM_ID,
+        shotPlanVersionId: STORYBOARD_SHOT_PLAN_VERSION_ID,
+        transitionInFrames: 0,
+        transitionOutFrames: 0,
+      },
+    ],
+    timingPlanVersionId: STORYBOARD_TIMING_PLAN_VERSION_ID,
+    totalDurationFrames: 72,
+  },
+  draftSessions: [],
+  issues: [],
+  panelVersions: [
+    {
+      actionState: '顾鸣把潮湿的手册推到灯下。',
+      artifact: {
+        artifactId: '50000000-0000-4000-8000-000000000008',
+        mediaType: 'image/png',
+        sha256: 'f'.repeat(64),
+        source: 'hand_drawn',
+      },
+      caption: '父亲的手册第一次进入画面',
+      framing: {
+        angleConceptId: 'nos.cinema.camera.angle.low_angle',
+        cameraState: '低机位缓慢推进，手册占据前景。',
+        compositionConceptIds: [],
+        scaleConceptId: 'nos.cinema.camera.shot_scale.close_up',
+      },
+      kind: 'key_action',
+      panelVersionId: STORYBOARD_PANEL_VERSION_ID,
+      relativeFrame: 24,
+    },
+  ],
+  projectId: project.projectId,
+  scriptSceneRef: { scriptSceneId: SCRIPT_SCENE_ID, version: 1 },
+  state: 'ready',
+  timingPlanVersions: [],
+} as unknown as StoryboardWorkspace;
+
+const formalShotWorkspace = {
+  currentSequence: {
+    frameRate: { denominator: 1, numerator: 24 },
+    items: [
+      {
+        ordinal: 0,
+        productionCode: 'SH001',
+        sequenceItemId: STORYBOARD_SEQUENCE_ITEM_ID,
+        shotPlanVersionId: STORYBOARD_SHOT_PLAN_VERSION_ID,
+        targetDurationFrames: 72,
+        transitionIn: 'cut',
+        transitionOut: 'cut',
+      },
+    ],
+    totalDurationFrames: 72,
+  },
+  freshness: {
+    assessedAt: NOW,
+    issues: [],
+    readiness: 'ready',
+    ruleVersion: 'nos.shot-contract.validation:v1',
+  },
+  planVersions: [
+    {
+      camera: {
+        angleConceptId: 'nos.cinema.camera.angle.low_angle',
+        axisStrategy: 'preserve',
+        cameraHeight: 'low',
+        compositionConceptIds: [],
+        depthOfFieldIntent: '手册清晰，人物保持轻微虚焦。',
+        focusTarget: {
+          targetId: '50000000-0000-4000-8000-000000000009',
+          targetKind: 'story_entity',
+        },
+        lensIntent: '50mm，避免夸张透视。',
+        movementConceptIds: ['nos.cinema.camera.movement.push_in'],
+        scaleConceptId: 'nos.cinema.camera.shot_scale.close_up',
+        screenDirection: 'left_to_right',
+      },
+      capabilityRequirement: {
+        cancellation: 'preferred',
+        controlCapabilities: ['character_reference', 'location_reference', 'start_frame'],
+        heightPixels: 1080,
+        maximumReferenceCount: 3,
+        privacy: 'cloud_allowed',
+        targetMedia: 'video',
+        widthPixels: 1920,
+      },
+      continuityIntents: [
+        {
+          dimension: 'look',
+          entryState: '右袖卷到手肘',
+          exitState: '右袖卷到手肘',
+          note: '顾鸣右袖保持湿透并卷到手肘。',
+          transition: 'maintain',
+        },
+      ],
+      editorial: {
+        cutInMotivation: '手册进入灯光。',
+        cutOutMotivation: '顾鸣抬眼。',
+        rhythmRole: 'emphasis',
+        transitionIn: 'cut',
+        transitionOut: 'cut',
+      },
+      emotionalTarget: '克制地揭开第一层秘密，不急于解释幽灵船。',
+      performanceActions: ['顾鸣先压住手册，再慢慢松开右手。'],
+      purpose: '让手册成为父亲缺席的视觉证据',
+      reviewState: 'approved',
+      shotPlanVersionId: STORYBOARD_SHOT_PLAN_VERSION_ID,
+      sound: {
+        ambienceIntent: '雨声被灯塔厚墙压低。',
+        soundIntents: ['纸页与木桌摩擦声'],
+      },
+    },
+  ],
+  projectId: project.projectId,
+  sceneRef: { scriptSceneId: SCRIPT_SCENE_ID, version: 1 },
+  sequenceVersions: [],
+  state: 'ready',
+  upstream: null,
+} as unknown as ShotWorkspace;
+
+const formalStoryboardReleaseWorkspace = {
+  animaticTimelineVersions: [
+    {
+      animaticTimelineVersionId: STORYBOARD_ANIMATIC_ID,
+      frameRate: { denominator: 1, numerator: 24 },
+      panelClips: [{ panelVersionId: STORYBOARD_PANEL_VERSION_ID }],
+      scratchCues: [{ kind: 'ambience', label: '雨声' }],
+      totalDurationFrames: 72,
+      version: 1,
+    },
+  ],
+  continuityReports: [
+    {
+      continuityReportVersionId: STORYBOARD_CONTINUITY_REPORT_ID,
+      items: [
+        {
+          continuityEdgeId: '50000000-0000-4000-8000-000000000010',
+          dimension: 'look',
+          fromValue: '右袖卷到手肘',
+          message: '右袖在相邻镜头中从卷起变成放下。',
+          outcome: 'warning',
+          suggestion: '保持右袖卷到手肘，除非对白明确触发变化。',
+          toValue: '右袖放下',
+        },
+      ],
+      overallResult: 'warning',
+    },
+  ],
+  currentAnimaticTimelineVersionId: STORYBOARD_ANIMATIC_ID,
+  currentContinuityReportVersionId: STORYBOARD_CONTINUITY_REPORT_ID,
+  currentReleaseId: STORYBOARD_RELEASE_ID,
+  intentionalDeviations: [],
+  issues: [],
+  projectId: project.projectId,
+  releases: [
+    {
+      changeSummary: '确认第一场手册镜头与人物右袖连续性。',
+      compatibilityDeclaration: '可以交给图像和视频生成服务。',
+      lifecycle: 'released',
+      releaseSequence: 1,
+      storyboardReleaseId: STORYBOARD_RELEASE_ID,
+    },
+  ],
+  scriptSceneRef: { scriptSceneId: SCRIPT_SCENE_ID, version: 1 },
+  state: 'released',
+} as unknown as StoryboardReleaseWorkspace;
 
 function deferred<T>(): {
   readonly promise: Promise<T>;

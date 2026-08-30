@@ -8,6 +8,7 @@ import type {
   StoryAgentWorkspace,
   StoryPlotStageAgentWorkspace,
   StoryStageAgentWorkspace,
+  StructuredScriptCollection,
 } from '@narrativeos/contracts';
 
 import {
@@ -32,7 +33,6 @@ describe('project-space-model', () => {
     readonly tabId: ProjectSpaceTabId;
   }>([
     { moduleId: 'story', query: 'getOverview', tabId: 'overview' },
-    { moduleId: 'storyboard', query: 'getStoryboardWorkspace', tabId: 'board' },
     { moduleId: 'generation', query: 'getScreenplayAgentWorkspace', tabId: 'generation-tasks' },
     { moduleId: 'assets', query: 'list', tabId: 'all-assets' },
     { moduleId: 'production', query: 'getStoryWorkflow', tabId: 'progress' },
@@ -54,6 +54,42 @@ describe('project-space-model', () => {
       ).toBe(1);
     },
   );
+
+  it.each<{
+    readonly query: 'getShotWorkspace' | 'getStoryboardReleaseWorkspace' | 'getStoryboardWorkspace';
+    readonly tabId: 'board' | 'continuity' | 'shots';
+  }>([
+    { query: 'getStoryboardWorkspace', tabId: 'board' },
+    { query: 'getShotWorkspace', tabId: 'shots' },
+    { query: 'getStoryboardReleaseWorkspace', tabId: 'continuity' },
+  ])('binds storyboard/$tabId to the first formal script scene', async ({ query, tabId }) => {
+    const runtime = rejectingBridge();
+    const getStructuredScript = vi.fn(async () => storyboardScripts);
+
+    await expect(
+      loadProjectSpaceView({
+        bridge: {
+          ...runtime.bridge,
+          narrative: { ...runtime.bridge.narrative, getStructuredScript },
+        },
+        moduleId: 'storyboard',
+        project,
+        tabId,
+      }),
+    ).rejects.toThrow(query);
+
+    expect(getStructuredScript).toHaveBeenCalledWith({
+      narrativeRealizationId: null,
+      projectId: project.projectId,
+      structuredScriptVersionId: null,
+    });
+    expect(runtime.queries[query]).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: project.projectId,
+        scriptSceneId: STORYBOARD_SCRIPT_SCENE_ID,
+      }),
+    );
+  });
 
   it('loads the plot contract and screenplay state together for the episode workspace', async () => {
     const base = rejectingBridge();
@@ -246,7 +282,9 @@ type QueryName =
   | 'getOverview'
   | 'getPlotPlan'
   | 'getScreenplayAgentWorkspace'
+  | 'getShotWorkspace'
   | 'getStoryWorkflow'
+  | 'getStoryboardReleaseWorkspace'
   | 'getStoryboardWorkspace'
   | 'list';
 
@@ -258,7 +296,9 @@ function rejectingBridge(): {
     getOverview: rejectingQuery('getOverview'),
     getPlotPlan: rejectingQuery('getPlotPlan'),
     getScreenplayAgentWorkspace: rejectingQuery('getScreenplayAgentWorkspace'),
+    getShotWorkspace: rejectingQuery('getShotWorkspace'),
     getStoryWorkflow: rejectingQuery('getStoryWorkflow'),
+    getStoryboardReleaseWorkspace: rejectingQuery('getStoryboardReleaseWorkspace'),
     getStoryboardWorkspace: rejectingQuery('getStoryboardWorkspace'),
     list: rejectingQuery('list'),
   };
@@ -277,14 +317,34 @@ function rejectingBridge(): {
         getWorldState: unsupported,
       },
       production: {
-        getShotWorkspace: unsupported,
-        getStoryboardReleaseWorkspace: unsupported,
+        getShotWorkspace: queries.getShotWorkspace,
+        getStoryboardReleaseWorkspace: queries.getStoryboardReleaseWorkspace,
         getStoryboardWorkspace: queries.getStoryboardWorkspace,
       },
     },
     queries,
   };
 }
+
+const STORYBOARD_SCRIPT_SCENE_ID = '02f159d2-58d9-4a44-afb1-54fc69326b02';
+const storyboardScripts = {
+  items: [
+    {
+      narrativeRealizationId: '51b73894-f421-44b2-9dd1-66ba3743545c',
+      scenes: [
+        {
+          heading: '内景·旧灯塔值班室·夜',
+          order: 0,
+          scriptSceneId: STORYBOARD_SCRIPT_SCENE_ID,
+        },
+      ],
+      title: '第 1 集：回港',
+      version: 2,
+    },
+  ],
+  projectId: project.projectId,
+  state: 'ready',
+} as StructuredScriptCollection;
 
 function rejectingQuery(name: QueryName) {
   return vi.fn(async (): Promise<never> => {

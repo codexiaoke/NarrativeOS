@@ -20,6 +20,9 @@ import {
   NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION,
   NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_OPERATION,
   PROJECT_OPEN_OPERATION,
+  PRODUCTION_GET_SHOT_WORKSPACE_OPERATION,
+  PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_OPERATION,
+  PRODUCTION_GET_STORYBOARD_WORKSPACE_OPERATION,
   PROTOCOL_VERSION,
   STORY_DEVELOPMENT_WORKFLOW_DEFINITION_RELEASE_ID,
   type NarrativeOverview,
@@ -149,6 +152,8 @@ describe('NarrativeToolGateway', () => {
         'script.review_episode_candidate',
         'script.start_episode_draft',
         'script.start_remaining_drafts',
+        'storyboard.get_scene',
+        'storyboard.get_status',
         'workflow.confirm_current_stage',
         'workflow.get_status',
         'workflow.prepare_script_handoff',
@@ -160,7 +165,7 @@ describe('NarrativeToolGateway', () => {
       'projectId',
     );
     expect(JSON.stringify(catalog.tools.map((tool) => tool.inputSchema))).not.toMatch(
-      /storyBaselineId|plotPlanVersionId|validationReportVersionId|projectId|episodeContractId|candidateId|structuredScriptVersionId/u,
+      /storyBaselineId|plotPlanVersionId|validationReportVersionId|projectId|episodeContractId|candidateId|structuredScriptVersionId|scriptSceneId|shotId|panelId|sequenceId|releaseId/u,
     );
 
     const result = await client.callTool({ arguments: {}, name: 'narrative.list_characters' });
@@ -678,6 +683,88 @@ describe('NarrativeToolGateway', () => {
     });
   });
 
+  it('answers “这个项目的分镜做到哪了” with a bounded user-facing status', async () => {
+    const request = kernelRequest();
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    const result = await client.callTool({ arguments: {}, name: 'storyboard.get_status' });
+
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toEqual({
+      contractVersion: 1,
+      counts: {
+        animatics: 0,
+        continuityReports: 0,
+        openDrafts: 0,
+        panels: 0,
+        releases: 0,
+        shotPlans: 0,
+        shotSequences: 0,
+        timingPlans: 0,
+      },
+      issues: [],
+      issuesTruncated: false,
+      nextStep: '先完成并发布剧本，再为第一场建立镜头方案。',
+      projectName: '星海计划',
+      stages: {
+        continuity: '尚未检查连续性',
+        panels: '尚未建立面板',
+        shots: '尚未拆镜头',
+      },
+      state: 'empty',
+    });
+    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      PROJECT_OPEN_OPERATION,
+      NARRATIVE_GET_OVERVIEW_OPERATION,
+      PRODUCTION_GET_SHOT_WORKSPACE_OPERATION,
+      PRODUCTION_GET_STORYBOARD_WORKSPACE_OPERATION,
+      PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_OPERATION,
+    ]);
+  });
+
+  it('keeps internal storyboard terminology out of “分镜还缺什么”', async () => {
+    const gateway = await startGateway(
+      kernelRequest('cloud-allowed', narrativeOverview, {
+        panels: [
+          'A fresh and ready current Shot Sequence is required.',
+          '请先提交正式 Storyboard Panel/Timing。',
+        ],
+        release: ['请选择一个已提交正式 Panel/Timing 的场景。'],
+        shots: ['Select a released Script Scene.'],
+      }),
+    );
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    const result = await client.callTool({ arguments: {}, name: 'storyboard.get_status' });
+
+    expect(result.structuredContent).toMatchObject({
+      issues: [
+        '请选择一个已经发布剧本的场景。',
+        '当前场景还没有可用且与最新剧本一致的镜头顺序。',
+        '请先确认并提交这一场的分镜面板和节奏计划。',
+        '请选择一个已经提交正式分镜面板和节奏计划的场景。',
+      ],
+    });
+    expect(JSON.stringify(result.structuredContent)).not.toMatch(
+      /Script Scene|Shot Sequence|Panel|Timing/u,
+    );
+  });
+
+  it('explains why “第一场现在拆了哪些镜头” cannot run before a formal script exists', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    const result = await client.callTool({
+      arguments: { sceneNumber: 1 },
+      name: 'storyboard.get_scene',
+    });
+
+    expect(result.isError).toBe(true);
+    expect(toolText(result)).toContain('SCRIPT_NOT_READY');
+    expect(toolText(result)).toContain('请先完成并采用分集剧本');
+  });
+
   it('rejects requests without the session capability', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issue(PROJECT_ID);
@@ -802,6 +889,11 @@ function isNumber(value: number | null): value is number {
 function kernelRequest(
   privacy: 'cloud-allowed' | 'local-only' = 'cloud-allowed',
   overview: NarrativeOverview | null = narrativeOverview,
+  storyboardIssues: {
+    readonly panels: readonly string[];
+    readonly release: readonly string[];
+    readonly shots: readonly string[];
+  } = { panels: [], release: [], shots: [] },
 ) {
   return vi.fn(async (request: InternalKernelRequest): Promise<InternalKernelResponse> => {
     if (request.operation === PROJECT_OPEN_OPERATION) {
@@ -881,6 +973,75 @@ function kernelRequest(
         protocolVersion: PROTOCOL_VERSION,
         requestId: request.requestId,
         result: { items: [] },
+      };
+    }
+    if (request.operation === PRODUCTION_GET_SHOT_WORKSPACE_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: {
+          currentSequence: null,
+          freshness: {
+            assessedAt: NOW,
+            issues: storyboardIssues.shots.map((message) => ({
+              code: 'CONTRACT_INCOMPLETE' as const,
+              fieldPath: 'scriptSceneId',
+              message,
+              severity: 'error' as const,
+            })),
+            readiness: 'unknown',
+            ruleVersion: 'nos.shot-contract.validation:v1',
+          },
+          planVersions: [],
+          projectId: PROJECT_ID,
+          sceneRef: null,
+          sequenceVersions: [],
+          state: 'empty',
+          upstream: null,
+        },
+      };
+    }
+    if (request.operation === PRODUCTION_GET_STORYBOARD_WORKSPACE_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: {
+          checkpoints: [],
+          currentDraft: null,
+          currentTimingPlan: null,
+          draftSessions: [],
+          issues: [...storyboardIssues.panels],
+          panelVersions: [],
+          projectId: PROJECT_ID,
+          scriptSceneRef: null,
+          state: 'empty',
+          timingPlanVersions: [],
+        },
+      };
+    }
+    if (request.operation === PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: {
+          animaticTimelineVersions: [],
+          continuityReports: [],
+          currentAnimaticTimelineVersionId: null,
+          currentContinuityReportVersionId: null,
+          currentReleaseId: null,
+          intentionalDeviations: [],
+          issues: [...storyboardIssues.release],
+          projectId: PROJECT_ID,
+          releases: [],
+          scriptSceneRef: null,
+          state: 'empty',
+        },
       };
     }
     throw new Error(`Unexpected Kernel operation: ${request.operation}`);

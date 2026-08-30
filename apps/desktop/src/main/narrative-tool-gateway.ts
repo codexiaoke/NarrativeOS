@@ -63,6 +63,10 @@ const screenplayReviewEpisodeArgumentsSchema = z.object({
   decision: z.enum(['adopt', 'reject']),
   episodeNumber: z.number().int().min(1).max(1_000),
 });
+const storyboardGetSceneArgumentsSchema = z.object({
+  episodeNumber: z.number().int().min(1).max(1_000).optional(),
+  sceneNumber: z.number().int().min(1).max(10_000),
+});
 const projectListSourcesArgumentsSchema = z.object({
   limit: z.number().int().min(1).max(MAX_SOURCE_RESULTS).default(20),
   state: z.enum(['active', 'all', 'trashed']).default('active'),
@@ -351,6 +355,25 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         inputSchema: scriptGetSceneArgumentsSchema.shape,
       },
       async ({ sceneId }) => runTool(() => queries.getScriptScene(sceneId)),
+    );
+    server.registerTool(
+      'storyboard.get_status',
+      {
+        description:
+          '读取当前项目正式分镜的整体进度、镜头/面板/连续性/预演/发布数量、阻塞和下一步。用户询问分镜做到哪了、还缺什么或是否能进入生成时调用。',
+        inputSchema: {},
+      },
+      async () => runTool(() => queries.getStoryboardStatus()),
+    );
+    server.registerTool(
+      'storyboard.get_scene',
+      {
+        description:
+          '按普通集数和场次读取一场正式分镜。episodeNumber 可省略，此时 sceneNumber 表示全剧正式场景顺序；指定 episodeNumber 时 sceneNumber 表示该集内场次。返回镜头顺序、摄影/表演/声音/生成规格、关键面板、连续性与发布状态。',
+        inputSchema: storyboardGetSceneArgumentsSchema.shape,
+      },
+      async ({ episodeNumber, sceneNumber }) =>
+        runTool(() => queries.getStoryboardScene({ episodeNumber, sceneNumber })),
     );
     server.registerTool(
       'script.start_episode_draft',

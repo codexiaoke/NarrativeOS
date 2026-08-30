@@ -77,6 +77,12 @@ export interface ProjectSpaceTabDefinition {
   readonly label: string;
 }
 
+export interface ProjectSpaceStoryboardSceneOption {
+  readonly heading: string;
+  readonly label: string;
+  readonly scriptSceneId: string;
+}
+
 export const PROJECT_SPACE_MODULES: readonly ProjectSpaceModuleDefinition[] = [
   {
     description: '故事事实与结构',
@@ -259,9 +265,24 @@ export type ProjectSpaceViewData =
       readonly scripts: StructuredScriptCollection;
     }
   | { readonly kind: 'scripts'; readonly collection: StructuredScriptCollection }
-  | { readonly kind: 'shots'; readonly workspace: ShotWorkspace }
-  | { readonly kind: 'storyboard'; readonly workspace: StoryboardWorkspace }
-  | { readonly kind: 'storyboardRelease'; readonly workspace: StoryboardReleaseWorkspace }
+  | {
+      readonly kind: 'shots';
+      readonly scenes: readonly ProjectSpaceStoryboardSceneOption[];
+      readonly selectedSceneId: string | null;
+      readonly workspace: ShotWorkspace;
+    }
+  | {
+      readonly kind: 'storyboard';
+      readonly scenes: readonly ProjectSpaceStoryboardSceneOption[];
+      readonly selectedSceneId: string | null;
+      readonly workspace: StoryboardWorkspace;
+    }
+  | {
+      readonly kind: 'storyboardRelease';
+      readonly scenes: readonly ProjectSpaceStoryboardSceneOption[];
+      readonly selectedSceneId: string | null;
+      readonly workspace: StoryboardReleaseWorkspace;
+    }
   | { readonly kind: 'workflow'; readonly workflow: StoryDevelopmentWorkflow }
   | { readonly kind: 'world'; readonly snapshot: WorldStateSnapshot | null };
 
@@ -286,9 +307,10 @@ export async function loadProjectSpaceView(input: {
   readonly bridge: ProjectSpaceBridge;
   readonly moduleId: ProjectSpaceModuleId;
   readonly project: ProjectSummary;
+  readonly storyboardSceneId?: string | null;
   readonly tabId: ProjectSpaceTabId;
 }): Promise<ProjectSpaceViewData> {
-  const { bridge, moduleId, project, tabId } = input;
+  const { bridge, moduleId, project, storyboardSceneId = null, tabId } = input;
 
   if (moduleId === 'story') {
     if (tabId === 'overview') {
@@ -360,26 +382,38 @@ export async function loadProjectSpaceView(input: {
   }
 
   if (moduleId === 'storyboard') {
+    const scripts = await getScripts(bridge, project.projectId);
+    const scenes = storyboardSceneOptions(scripts);
+    const selectedSceneId =
+      scenes.find((scene) => scene.scriptSceneId === storyboardSceneId)?.scriptSceneId ??
+      scenes[0]?.scriptSceneId ??
+      null;
     if (tabId === 'shots') {
       return {
         kind: 'shots',
+        scenes,
+        selectedSceneId,
         workspace: await bridge.production.getShotWorkspace({
           projectId: project.projectId,
-          scriptSceneId: null,
+          scriptSceneId: selectedSceneId,
         }),
       };
     }
     if (tabId === 'continuity') {
       return {
         kind: 'storyboardRelease',
-        workspace: await getStoryboardReleaseWorkspace(bridge, project.projectId),
+        scenes,
+        selectedSceneId,
+        workspace: await getStoryboardReleaseWorkspace(bridge, project.projectId, selectedSceneId),
       };
     }
     return {
       kind: 'storyboard',
+      scenes,
+      selectedSceneId,
       workspace: await bridge.production.getStoryboardWorkspace({
         projectId: project.projectId,
-        scriptSceneId: null,
+        scriptSceneId: selectedSceneId,
       }),
     };
   }
@@ -496,10 +530,33 @@ function getCurrentWorldState(
 function getStoryboardReleaseWorkspace(
   bridge: ProjectSpaceBridge,
   projectId: string,
+  scriptSceneId: string | null = null,
 ): Promise<StoryboardReleaseWorkspace> {
   return bridge.production.getStoryboardReleaseWorkspace({
     projectId,
-    scriptSceneId: null,
+    scriptSceneId,
     storyboardReleaseId: null,
   });
+}
+
+function storyboardSceneOptions(
+  collection: StructuredScriptCollection,
+): readonly ProjectSpaceStoryboardSceneOption[] {
+  const latestScripts = collection.items
+    .toSorted((left, right) => right.version - left.version)
+    .filter(
+      (script, index, scripts) =>
+        scripts.findIndex(
+          (candidate) => candidate.narrativeRealizationId === script.narrativeRealizationId,
+        ) === index,
+    );
+  return latestScripts.flatMap((script) =>
+    script.scenes
+      .toSorted((left, right) => left.order - right.order)
+      .map((scene, index) => ({
+        heading: scene.heading,
+        label: `${script.title} · 第 ${String(index + 1)} 场`,
+        scriptSceneId: scene.scriptSceneId,
+      })),
+  );
 }
