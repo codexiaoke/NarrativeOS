@@ -445,7 +445,7 @@ test('uses the MCP-validated Agent output when the DSH event contains malformed 
   }
 });
 
-test('rejects a matching call when the DSH result omits its tool-result block', async () => {
+test('uses MCP-captured output when the DSH result omits its tool-result block', async () => {
   const fixture = await createStructuredAgentFixture(missingOutputBlockRuntimeSource, {
     agentOutputGraceMilliseconds: 10,
   });
@@ -454,6 +454,29 @@ test('rejects a matching call when the DSH result omits its tool-result block', 
       structuredAgentRequest(
         '50000000-0000-4000-8000-000000000003',
         '50000000-0000-4000-8000-000000000004',
+      ),
+    );
+
+    expect(response).toMatchObject({
+      ok: true,
+      result: { output: { title: 'fixture output' }, stopReason: 'completed' },
+    });
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('reports missing output after idle when the MCP capability captured nothing', async () => {
+  const fixture = await createStructuredAgentFixture(
+    missingOutputBlockRuntimeSource,
+    { agentOutputGraceMilliseconds: 10 },
+    null,
+  );
+  try {
+    const response = await fixture.runtime.handleAgentRuntimeRequest(
+      structuredAgentRequest(
+        '50000000-0000-4000-8000-000000000016',
+        '50000000-0000-4000-8000-000000000017',
       ),
     );
 

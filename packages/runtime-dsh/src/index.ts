@@ -497,12 +497,7 @@ export class DshRuntimeAdapter {
         slot,
         result.failed || output === undefined
           ? agentRuntimeError(slot.requestId, 'AGENT_OUTPUT_REJECTED')
-          : agentRuntimeExecuteResponseSchema.parse({
-              ok: true,
-              operation: AGENT_RUNTIME_EXECUTE_OPERATION,
-              requestId: slot.requestId,
-              result: { output, stopReason: 'completed' },
-            }),
+          : completedAgentRuntimeResponse(slot.requestId, output),
       );
       return;
     }
@@ -518,7 +513,13 @@ export class DshRuntimeAdapter {
     if (slot.idleTimer !== undefined || slot.settled) return;
     slot.idleTimer = setTimeout(() => {
       slot.idleTimer = undefined;
-      settleAgentExecution(slot, agentRuntimeError(slot.requestId, 'AGENT_OUTPUT_MISSING'));
+      const output = slot.toolBinding?.readAgentOutput();
+      settleAgentExecution(
+        slot,
+        output === undefined
+          ? agentRuntimeError(slot.requestId, 'AGENT_OUTPUT_MISSING')
+          : completedAgentRuntimeResponse(slot.requestId, output),
+      );
     }, this.#options.agentOutputGraceMilliseconds ?? DEFAULT_AGENT_OUTPUT_GRACE_MILLISECONDS);
     slot.idleTimer.unref();
   }
@@ -1107,6 +1108,18 @@ function agentRuntimeError(requestId: string, code: string): AgentRuntimeExecute
     ok: false,
     operation: AGENT_RUNTIME_EXECUTE_OPERATION,
     requestId,
+  });
+}
+
+function completedAgentRuntimeResponse(
+  requestId: string,
+  output: Readonly<Record<string, unknown>>,
+): AgentRuntimeExecuteResponse {
+  return agentRuntimeExecuteResponseSchema.parse({
+    ok: true,
+    operation: AGENT_RUNTIME_EXECUTE_OPERATION,
+    requestId,
+    result: { output, stopReason: 'completed' },
   });
 }
 
