@@ -6,6 +6,7 @@ import {
   type ProductionSubmitStoryboardDraftRequest,
   type ShotPlanVersion,
   type ShotSequenceVersion,
+  type StoryboardPanelAgentCandidate,
   type StoryboardDraftContent,
   type StoryboardDraftSession,
   type StoryboardSubmitResult,
@@ -19,9 +20,11 @@ import type { Clock, IdGenerator, ProjectScopeResolver } from '../../directing/a
 import {
   advanceStoryboardDraft,
   buildInitialStoryboardDraft,
+  buildStoryboardPanelAdoption,
   buildStoryboardSubmission,
   ProductionStoryboardError,
   storyboardIntentFingerprint,
+  type StoryboardPanelAdoptionVersions,
   type StoryboardVersionIds,
 } from '../domain/storyboard-panels';
 import { SqliteStoryboardPanelsRepository } from '../infrastructure/sqlite-storyboard-panels-repository';
@@ -42,6 +45,13 @@ export class StoryboardPanelsService {
     {
       readonly fingerprint: string;
       readonly task: Promise<StoryboardDraftSession | StoryboardSubmitResult>;
+    }
+  >();
+  readonly #panelAgentAdoptions = new Map<
+    string,
+    {
+      readonly candidateId: string;
+      readonly task: Promise<StoryboardPanelAdoptionVersions>;
     }
   >();
 
@@ -207,6 +217,125 @@ export class StoryboardPanelsService {
         await repository.close();
       }
     }) as Promise<StoryboardSubmitResult>;
+  }
+
+  public adoptStoryboardPanelAgentCandidate(input: {
+    readonly candidate: StoryboardPanelAgentCandidate;
+    readonly idempotencyKey: string;
+    readonly projectId: string;
+  }): Promise<StoryboardPanelAdoptionVersions> {
+    const key = `${input.projectId}:adoptStoryboardPanelAgentCandidate:${input.idempotencyKey}`;
+    const running = this.#panelAgentAdoptions.get(key);
+    if (running !== undefined) {
+      if (running.candidateId !== input.candidate.candidateId) {
+        throw new ProductionStoryboardError(
+          'CONFLICT',
+          'Idempotency key was reused for another Storyboard Panel candidate.',
+        );
+      }
+      return running.task;
+    }
+    const task = this.#adoptStoryboardPanelAgentCandidate(input).finally(() =>
+      this.#panelAgentAdoptions.delete(key),
+    );
+    this.#panelAgentAdoptions.set(key, {
+      candidateId: input.candidate.candidateId,
+      task,
+    });
+    return task;
+  }
+
+  async #adoptStoryboardPanelAgentCandidate(input: {
+    readonly candidate: StoryboardPanelAgentCandidate;
+    readonly idempotencyKey: string;
+    readonly projectId: string;
+  }): Promise<StoryboardPanelAdoptionVersions> {
+    const repository = await this.#open(input.projectId);
+    try {
+      const replay = repository.replayStoryboardPanelAgentAdoption(
+        input.candidate.candidateId,
+        input.idempotencyKey,
+      );
+      if (replay !== undefined) return replay;
+      const { plans, sequence } = await this.#resolveCurrent(
+        input.projectId,
+        input.candidate.sceneRef.scriptSceneId,
+      );
+      const currentTiming = repository.getCurrentTiming(input.candidate.sceneRef.scriptSceneId);
+      const lockedPlanIds = [...new Set(sequence.items.map((item) => item.shotPlanVersionId))];
+      if (
+        input.candidate.status !== 'pending' ||
+        input.candidate.sceneRef.scriptSceneId !== sequence.scriptSceneRef.scriptSceneId ||
+        input.candidate.sceneRef.version !== sequence.scriptSceneRef.version ||
+        input.candidate.upstream.shotSequenceVersionId !== sequence.shotSequenceVersionId ||
+        input.candidate.upstream.baseTimingPlanVersionId !==
+          (currentTiming?.timingPlanVersionId ?? null) ||
+        !sameValues(input.candidate.upstream.shotPlanVersionIds, lockedPlanIds) ||
+        plans.some((plan) => !sameValue(plan.upstream, input.candidate.upstream.shotUpstream))
+      ) {
+        throw new ProductionStoryboardError(
+          'CONFLICT',
+          'Storyboard Panel candidate is stale or no longer pending review.',
+        );
+      }
+      const artifacts = await this.#validateContent(
+        input.projectId,
+        input.candidate.content,
+        sequence,
+        plans,
+      );
+      const currentPanels = new Map(
+        input.candidate.content.panels.flatMap((panel) => {
+          const current = repository.getCurrentPanel(panel.panelId);
+          return current === null ? [] : [[panel.panelId, current] as const];
+        }),
+      );
+      const panelIds = new Map(
+        input.candidate.content.panels.map((panel) => [panel.panelId, this.#versionIds()]),
+      );
+      const createdAt = this.options.clock.now();
+      const versions = buildStoryboardPanelAdoption({
+        artifacts,
+        content: input.candidate.content,
+        createdAt,
+        currentPanels,
+        currentTiming,
+        panelIds,
+        projectId: input.projectId,
+        reason: '采纳分镜板候选。',
+        sequence,
+        timingIds: {
+          ...this.#versionIds(),
+          timingPlanId: currentTiming?.timingPlanId ?? this.#id(),
+        },
+      });
+      const changedVersions = [
+        ...versions.panelVersions.filter(
+          (panel) => currentPanels.get(panel.panelId)?.panelVersionId !== panel.panelVersionId,
+        ),
+        versions.timingPlanVersion,
+      ];
+      return repository.adoptStoryboardPanelAgentCandidate({
+        candidateId: input.candidate.candidateId,
+        completedAt: createdAt,
+        idempotencyKey: input.idempotencyKey,
+        ids: {
+          adoptionId: this.#id(),
+          auditId: this.#id(),
+          eventId: this.#id(),
+          versions: changedVersions.map((version) => ({
+            impactItemIds: Array.from({ length: version.impactAssessment.items.length }, () =>
+              this.#id(),
+            ),
+            versionId:
+              'panelVersionId' in version ? version.panelVersionId : version.timingPlanVersionId,
+          })),
+        },
+        versions,
+      });
+    } finally {
+      await repository.close();
+    }
   }
 
   public async getWorkspace(
@@ -507,6 +636,14 @@ function assertSubset(actual: readonly string[], expected: readonly string[], la
   if (actual.some((value) => !expected.includes(value))) {
     invalid(`Panel references an unknown ${label} anchor.`);
   }
+}
+
+function sameValues(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
+function sameValue(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
 }
 
 function currentPanelsOnly(panelVersions: readonly StoryboardWorkspace['panelVersions'][number][]) {

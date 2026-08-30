@@ -52,6 +52,11 @@ export interface StoryboardDraftIds {
   readonly panelIds: ReadonlyMap<string, string>;
 }
 
+export interface StoryboardPanelAdoptionVersions {
+  readonly panelVersions: readonly StoryboardPanelVersion[];
+  readonly timingPlanVersion: StoryboardTimingPlanVersion;
+}
+
 export function storyboardIntentFingerprint(
   operation: StoryboardOperation,
   payload: StoryboardIntent,
@@ -243,8 +248,50 @@ export function buildStoryboardSubmission(input: {
   if (input.draft.draftRevision !== input.expectedRevision) {
     conflict('Storyboard Draft changed concurrently.');
   }
+  const versions = buildStoryboardPanelAdoption({
+    artifacts: input.artifacts,
+    content: input.draft.currentCheckpoint.content,
+    createdAt: input.createdAt,
+    currentPanels: input.currentPanels,
+    currentTiming: input.currentTiming,
+    panelIds: input.panelIds,
+    projectId: input.projectId,
+    reason: input.reason,
+    sequence: input.sequence,
+    timingIds: input.timingIds,
+  });
+  const submittedDraft = storyboardDraftSessionSchema.parse({
+    ...input.draft,
+    state: 'submitted',
+    submittedAt: input.createdAt,
+    updatedAt: input.createdAt,
+  });
+  return storyboardSubmitResultSchema.parse({
+    draft: submittedDraft,
+    ...versions,
+  });
+}
+
+export function buildStoryboardPanelAdoption(input: {
+  readonly artifacts: ReadonlyMap<
+    string,
+    {
+      readonly mediaType: 'image/gif' | 'image/jpeg' | 'image/png' | 'image/webp';
+      readonly sha256: string;
+    }
+  >;
+  readonly content: StoryboardDraftContent;
+  readonly createdAt: string;
+  readonly currentPanels: ReadonlyMap<string, StoryboardPanelVersion>;
+  readonly currentTiming: StoryboardTimingPlanVersion | null;
+  readonly panelIds: ReadonlyMap<string, StoryboardVersionIds>;
+  readonly projectId: string;
+  readonly reason: string;
+  readonly sequence: ShotSequenceVersion;
+  readonly timingIds: StoryboardVersionIds & { readonly timingPlanId: string };
+}): StoryboardPanelAdoptionVersions {
   const reason = normalizedReason(input.reason);
-  const panelVersions = input.draft.currentCheckpoint.content.panels.map((panel) => {
+  const panelVersions = input.content.panels.map((panel) => {
     const current = input.currentPanels.get(panel.panelId) ?? null;
     if ((current?.panelVersionId ?? null) !== panel.expectedCurrentVersionId) {
       conflict('Storyboard Panel changed concurrently.');
@@ -309,7 +356,7 @@ export function buildStoryboardSubmission(input: {
   });
   const panelVersionsById = new Map(panelVersions.map((panel) => [panel.panelId, panel]));
   let recordStartFrame = 0;
-  const timingItems = input.draft.currentCheckpoint.content.timingItems.map((item) => {
+  const timingItems = input.content.timingItems.map((item) => {
     const durationFrames = item.durationFrames;
     const result = {
       durationFrames,
@@ -363,17 +410,10 @@ export function buildStoryboardSubmission(input: {
     timingPlanVersionId: input.timingIds.versionId,
     version: (input.currentTiming?.version ?? 0) + 1,
   });
-  const submittedDraft = storyboardDraftSessionSchema.parse({
-    ...input.draft,
-    state: 'submitted',
-    submittedAt: input.createdAt,
-    updatedAt: input.createdAt,
-  });
-  return storyboardSubmitResultSchema.parse({
-    draft: submittedDraft,
+  return {
     panelVersions,
     timingPlanVersion,
-  });
+  };
 }
 
 function checkpointOf(

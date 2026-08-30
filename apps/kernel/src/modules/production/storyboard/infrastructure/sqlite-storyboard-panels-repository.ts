@@ -15,7 +15,11 @@ import {
 import Database from 'better-sqlite3';
 
 import type { ProjectScope } from '../../directing/application/ports';
-import { ProductionStoryboardError, type StoryboardOperation } from '../domain/storyboard-panels';
+import {
+  ProductionStoryboardError,
+  type StoryboardOperation,
+  type StoryboardPanelAdoptionVersions,
+} from '../domain/storyboard-panels';
 
 export type StoryboardCommandResult = StoryboardDraftSession | StoryboardSubmitResult;
 
@@ -25,6 +29,13 @@ export interface StoryboardVersionPersistenceIds {
 }
 
 export interface StoryboardCommandPersistenceIds {
+  readonly auditId: string;
+  readonly eventId: string;
+  readonly versions: readonly StoryboardVersionPersistenceIds[];
+}
+
+export interface StoryboardPanelAgentAdoptionPersistenceIds {
+  readonly adoptionId: string;
   readonly auditId: string;
   readonly eventId: string;
   readonly versions: readonly StoryboardVersionPersistenceIds[];
@@ -442,6 +453,199 @@ export class SqliteStoryboardPanelsRepository {
       );
       return input.result;
     });
+  }
+
+  public adoptStoryboardPanelAgentCandidate(input: {
+    readonly candidateId: string;
+    readonly completedAt: string;
+    readonly idempotencyKey: string;
+    readonly ids: StoryboardPanelAgentAdoptionPersistenceIds;
+    readonly versions: StoryboardPanelAdoptionVersions;
+  }): StoryboardPanelAdoptionVersions {
+    input.versions.panelVersions.forEach((panel) => this.#assertProject(panel.projectId));
+    this.#assertProject(input.versions.timingPlanVersion.projectId);
+    return this.#write(() => {
+      const replay = this.replayStoryboardPanelAgentAdoption(
+        input.candidateId,
+        input.idempotencyKey,
+      );
+      if (replay !== undefined) return replay;
+      const candidate = this.database
+        .prepare(
+          `SELECT candidate.status, run.script_scene_id AS scriptSceneId
+          FROM production_storyboard_panel_agent_candidates candidate
+          JOIN production_storyboard_panel_agent_runs run ON run.run_id = candidate.run_id
+          WHERE candidate.project_id = ? AND candidate.candidate_id = ?`,
+        )
+        .get(this.projectId, input.candidateId) as
+        { readonly scriptSceneId: string; readonly status: string } | undefined;
+      if (candidate === undefined) {
+        throw new ProductionStoryboardError(
+          'NOT_FOUND',
+          'Storyboard Panel candidate was not found.',
+        );
+      }
+      if (
+        candidate.status !== 'pending' ||
+        candidate.scriptSceneId !== input.versions.timingPlanVersion.scriptSceneRef.scriptSceneId
+      ) {
+        throw new ProductionStoryboardError(
+          'CONFLICT',
+          'Storyboard Panel candidate is stale or no longer pending review.',
+        );
+      }
+      const currentSequence = this.database
+        .prepare(
+          `SELECT current_sequence_version_id AS versionId
+          FROM production_shot_sequences WHERE project_id = ? AND script_scene_id = ?`,
+        )
+        .get(this.projectId, candidate.scriptSceneId) as
+        { readonly versionId: string | null } | undefined;
+      if (currentSequence?.versionId !== input.versions.timingPlanVersion.shotSequenceVersionId) {
+        throw new ProductionStoryboardError(
+          'CONFLICT',
+          'Shot Sequence changed after the Storyboard Panel candidate was generated.',
+        );
+      }
+
+      const newPanels = input.versions.panelVersions.filter(
+        (panel) =>
+          this.database
+            .prepare(
+              'SELECT 1 FROM production_storyboard_panel_versions WHERE panel_version_id = ?',
+            )
+            .get(panel.panelVersionId) === undefined,
+      );
+      for (const panel of newPanels) this.#insertPanel(panel);
+      this.#insertTiming(input.versions.timingPlanVersion);
+      const changedVersions = [...newPanels, input.versions.timingPlanVersion];
+      if (changedVersions.length !== input.ids.versions.length) {
+        throw new ProductionStoryboardError(
+          'INTERNAL_ERROR',
+          'Storyboard Panel adoption persistence IDs are incomplete.',
+        );
+      }
+      changedVersions.forEach((version, index) => {
+        const ids = input.ids.versions[index];
+        if (ids === undefined) {
+          throw new ProductionStoryboardError(
+            'INTERNAL_ERROR',
+            'Storyboard Panel adoption persistence IDs are incomplete.',
+          );
+        }
+        this.#insertChangeImpact(version, ids);
+      });
+      this.database
+        .prepare(
+          `INSERT INTO production_storyboard_panel_agent_review_commands (
+            idempotency_key, project_id, candidate_id, operation, created_at
+          ) VALUES (?, ?, ?, 'adopt', ?)`,
+        )
+        .run(input.idempotencyKey, this.projectId, input.candidateId, input.completedAt);
+      this.database
+        .prepare(
+          `INSERT INTO production_storyboard_panel_agent_adoptions (
+            adoption_id, candidate_id, project_id, idempotency_key,
+            result_timing_plan_version_id, created_at, completed_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.ids.adoptionId,
+          input.candidateId,
+          this.projectId,
+          input.idempotencyKey,
+          input.versions.timingPlanVersion.timingPlanVersionId,
+          input.completedAt,
+          input.completedAt,
+        );
+      const insertPanelReceipt = this.database.prepare(
+        `INSERT INTO production_storyboard_panel_agent_adoption_panels
+          (adoption_id, panel_version_id, ordinal) VALUES (?, ?, ?)`,
+      );
+      input.versions.panelVersions.forEach((panel, ordinal) =>
+        insertPanelReceipt.run(input.ids.adoptionId, panel.panelVersionId, ordinal),
+      );
+      const updated = this.database
+        .prepare(
+          `UPDATE production_storyboard_panel_agent_candidates
+          SET status = 'adopted', reviewed_at = ?
+          WHERE project_id = ? AND candidate_id = ? AND status = 'pending'`,
+        )
+        .run(input.completedAt, this.projectId, input.candidateId);
+      if (updated.changes !== 1) {
+        throw new ProductionStoryboardError(
+          'CONFLICT',
+          'Storyboard Panel candidate changed concurrently.',
+        );
+      }
+      const payloadJson = JSON.stringify({
+        candidateId: input.candidateId,
+        panelVersionIds: input.versions.panelVersions.map((panel) => panel.panelVersionId),
+        timingPlanVersionId: input.versions.timingPlanVersion.timingPlanVersionId,
+      });
+      this.database
+        .prepare(
+          `INSERT INTO production_storyboard_panel_agent_audit_log
+            (audit_id, project_id, event_type, occurred_at, payload_json)
+          VALUES (?, ?, 'StoryboardPanelCandidateAdopted', ?, ?)`,
+        )
+        .run(input.ids.auditId, this.projectId, input.completedAt, payloadJson);
+      this.database
+        .prepare(
+          `INSERT INTO production_storyboard_panel_agent_outbox
+            (event_id, project_id, event_type, occurred_at, payload_json, published_at)
+          VALUES (?, ?, 'StoryboardPanelCandidateAdopted', ?, ?, NULL)`,
+        )
+        .run(input.ids.eventId, this.projectId, input.completedAt, payloadJson);
+      return input.versions;
+    });
+  }
+
+  public replayStoryboardPanelAgentAdoption(
+    candidateId: string,
+    idempotencyKey: string,
+  ): StoryboardPanelAdoptionVersions | undefined {
+    const command = this.database
+      .prepare(
+        `SELECT candidate_id AS candidateId, operation
+        FROM production_storyboard_panel_agent_review_commands
+        WHERE project_id = ? AND idempotency_key = ?`,
+      )
+      .get(this.projectId, idempotencyKey) as
+      { readonly candidateId: string; readonly operation: string } | undefined;
+    if (command === undefined) return undefined;
+    if (command.candidateId !== candidateId || command.operation !== 'adopt') {
+      throw new ProductionStoryboardError(
+        'CONFLICT',
+        'Idempotency key was reused for another Storyboard Panel review.',
+      );
+    }
+    const adoption = this.database
+      .prepare(
+        `SELECT adoption_id AS adoptionId,
+          result_timing_plan_version_id AS timingPlanVersionId
+        FROM production_storyboard_panel_agent_adoptions
+        WHERE project_id = ? AND candidate_id = ? AND idempotency_key = ?`,
+      )
+      .get(this.projectId, candidateId, idempotencyKey) as
+      { readonly adoptionId: string; readonly timingPlanVersionId: string } | undefined;
+    if (adoption === undefined) {
+      throw new ProductionStoryboardError(
+        'INTERNAL_ERROR',
+        'Storyboard Panel adoption receipt is incomplete.',
+      );
+    }
+    const panels = this.database
+      .prepare(
+        `SELECT panel_version_id AS versionId
+        FROM production_storyboard_panel_agent_adoption_panels
+        WHERE adoption_id = ? ORDER BY ordinal ASC`,
+      )
+      .all(adoption.adoptionId) as readonly { readonly versionId: string }[];
+    return {
+      panelVersions: panels.map((panel) => this.getPanelVersion(panel.versionId)),
+      timingPlanVersion: this.getTimingVersion(adoption.timingPlanVersionId),
+    };
   }
 
   #draftRow(where: string, ...parameters: readonly unknown[]): DraftRow | undefined {

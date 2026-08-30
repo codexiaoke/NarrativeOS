@@ -24,6 +24,7 @@ import {
 } from '../../../test-support/legacy-project-schema';
 import { ShotContractsService } from './application/shot-contracts-service';
 import { SqliteSceneShotAgentRepository } from './agent/sqlite-scene-shot-agent-repository';
+import { SqliteStoryboardPanelAgentRepository } from './agent/sqlite-storyboard-panel-agent-repository';
 import { StoryboardPanelsService } from './application/storyboard-panels-service';
 import { StoryboardReleaseService } from './application/storyboard-release-service';
 import { buildIntentionalDeviation } from './domain/storyboard-release';
@@ -534,6 +535,125 @@ describe('Production Storyboard Panel and Timing', () => {
       expect(count(database, 'production_storyboard_commands')).toBe(6);
       expect(count(database, 'production_storyboard_audit_log')).toBe(6);
       expect(count(database, 'production_storyboard_outbox')).toBe(6);
+      expect(database.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      database.close();
+    }
+    await fixture.library.close();
+    await fixture.projects.close();
+  });
+
+  it('atomically adopts a naturally requested Storyboard Panel candidate and replays it', async () => {
+    const fixture = await createFixture();
+    const shots = createService(fixture);
+    const { planA, planB, sequence } = await createShotSequenceFixture(fixture, shots);
+    const service = createStoryboardService(fixture, shots);
+    const draft = await service.createDraft({
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '先看看第一场的关键画面怎么排。',
+      scriptSceneId: fixture.ids.scene,
+    });
+    const creatorRequest = '第一场给我画一版分镜草图，人物发现线索时多留一个反应画面。';
+    expect(creatorRequest).not.toMatch(/workflow|必须调用|JSON|UUID|工具/iu);
+    const scope = await fixture.projects.resolveProjectScope(fixture.projectId);
+    const agent = SqliteStoryboardPanelAgentRepository.open(scope);
+    const runId = randomUUID();
+    const attemptId = randomUUID();
+    const candidateId = randomUUID();
+    agent.prepareRun({
+      agentPresetVersionId: 'nos.agent.storyboard-panel-designer:v1',
+      contextHash: 'a'.repeat(64),
+      contextJson: JSON.stringify({ creatorRequest }),
+      contextSnapshotId: randomUUID(),
+      createdAt: new Date().toISOString(),
+      credentialRef: null,
+      dataOutboundApproved: false,
+      idempotencyKey: randomUUID(),
+      intentHash: 'b'.repeat(64),
+      modelId: 'local-panel-designer',
+      outputContractVersionId: 'nos.output.storyboard-panel-candidate:v1',
+      promptHash: 'c'.repeat(64),
+      promptTemplateVersionId: 'nos.prompt.storyboard-panel-designer:v1',
+      providerBaseUrl: 'http://127.0.0.1:11434/v1',
+      providerId: 'loopback_openai',
+      runId,
+      scriptSceneId: fixture.ids.scene,
+      scriptSceneVersion: 1,
+      systemPrompt: '把已确认的镜头整理成可审阅的分镜板候选。',
+      toolPolicyVersionId: 'nos.tool-policy.storyboard-panel-designer:v1',
+      upstream: {
+        baseTimingPlanVersionId: null,
+        shotPlanVersionIds: [planA.shotPlanVersionId, planB.shotPlanVersionId],
+        shotSequenceVersionId: sequence.shotSequenceVersionId,
+        shotUpstream: fixture.shotUpstream,
+      },
+      userPrompt: creatorRequest,
+    });
+    agent.startAttempt(attemptId, runId, 'nos.runtime.dsh-subagent:v1', new Date().toISOString());
+    agent.completeRun({
+      attemptId,
+      auditId: randomUUID(),
+      candidateId,
+      completedAt: new Date().toISOString(),
+      eventId: randomUUID(),
+      proposal: {
+        content: {
+          ...draft.currentCheckpoint.content,
+          panels: draft.currentCheckpoint.content.panels.map((panel, index) => ({
+            ...panel,
+            actionState:
+              index === 0
+                ? '顾鸣推门后停住，目光落在被翻动的档案上。'
+                : '沈叔察觉顾鸣停步，抬眼观察他的反应。',
+            caption: index === 0 ? '发现档案异样。' : '沈叔捕捉到顾鸣的迟疑。',
+          })),
+        },
+        openQuestions: ['发现线索后要不要让环境声短暂抽空？'],
+        summary: '先建立空间，再用人物反应保护线索被发现的瞬间。',
+      },
+      runId,
+    });
+    const candidate = agent.getCandidate(candidateId);
+    await agent.close();
+
+    const idempotencyKey = randomUUID();
+    const [adopted, replay] = await Promise.all([
+      service.adoptStoryboardPanelAgentCandidate({
+        candidate,
+        idempotencyKey,
+        projectId: fixture.projectId,
+      }),
+      service.adoptStoryboardPanelAgentCandidate({
+        candidate,
+        idempotencyKey,
+        projectId: fixture.projectId,
+      }),
+    ]);
+    expect(replay).toEqual(adopted);
+    expect(adopted.panelVersions).toHaveLength(2);
+    expect(adopted.timingPlanVersion).toMatchObject({
+      shotSequenceVersionId: sequence.shotSequenceVersionId,
+      version: 1,
+    });
+    const workspace = await service.getWorkspace({
+      projectId: fixture.projectId,
+      scriptSceneId: fixture.ids.scene,
+    });
+    expect(workspace).toMatchObject({
+      currentTimingPlan: {
+        timingPlanVersionId: adopted.timingPlanVersion.timingPlanVersionId,
+      },
+      state: 'ready',
+    });
+
+    const database = new Database(fixture.databasePath, { readonly: true });
+    try {
+      expect(count(database, 'production_storyboard_panel_versions')).toBe(2);
+      expect(count(database, 'production_storyboard_timing_plan_versions')).toBe(1);
+      expect(count(database, 'production_storyboard_panel_agent_adoptions')).toBe(1);
+      expect(count(database, 'production_storyboard_panel_agent_adoption_panels')).toBe(2);
+      expect(count(database, 'production_storyboard_panel_agent_review_commands')).toBe(1);
       expect(database.pragma('foreign_key_check')).toEqual([]);
     } finally {
       database.close();
