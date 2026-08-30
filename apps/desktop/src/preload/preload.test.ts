@@ -48,6 +48,12 @@ import {
   PRODUCTION_CANCEL_SCENE_DIRECTING_AGENT_RUN_CHANNEL,
   PRODUCTION_ADOPT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL,
   PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL,
+  PRODUCTION_START_SCENE_SHOT_AGENT_RUN_CHANNEL,
+  PRODUCTION_GET_SCENE_SHOT_AGENT_WORKSPACE_CHANNEL,
+  PRODUCTION_LIST_SCENE_SHOT_AGENT_WORKSPACES_CHANNEL,
+  PRODUCTION_CANCEL_SCENE_SHOT_AGENT_RUN_CHANNEL,
+  PRODUCTION_ADOPT_SCENE_SHOT_AGENT_CANDIDATE_CHANNEL,
+  PRODUCTION_REJECT_SCENE_SHOT_AGENT_CANDIDATE_CHANNEL,
   PRODUCTION_GET_SHOT_WORKSPACE_CHANNEL,
   PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL,
   PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL,
@@ -1059,6 +1065,105 @@ describe('NarrativeOS preload project bridge', () => {
       }),
     ).rejects.toBeDefined();
     expect(electron.invoke).not.toHaveBeenCalled();
+  });
+
+  it('exposes typed scene-shot agent lifecycle capabilities', async () => {
+    const scriptSceneId = '892c18d4-6055-48c9-8b9c-30b8dad10852';
+    const candidateId = '8aa35352-f982-4dd8-acce-0e48f69229dd';
+    const runId = '29506523-3b6f-4a32-b096-c9dc27a60fbe';
+    const workspace = {
+      activeRun: null,
+      candidateHistory: [],
+      latestCandidate: null,
+      projectId: project.projectId,
+      reviewReadiness: { state: 'none' as const },
+      scene: null,
+    };
+    electron.invoke.mockImplementation(async (channel: string) => {
+      const operationByChannel = {
+        [PRODUCTION_START_SCENE_SHOT_AGENT_RUN_CHANNEL]: 'production.startSceneShotAgentRun',
+        [PRODUCTION_GET_SCENE_SHOT_AGENT_WORKSPACE_CHANNEL]:
+          'production.getSceneShotAgentWorkspace',
+        [PRODUCTION_CANCEL_SCENE_SHOT_AGENT_RUN_CHANNEL]: 'production.cancelSceneShotAgentRun',
+        [PRODUCTION_REJECT_SCENE_SHOT_AGENT_CANDIDATE_CHANNEL]:
+          'production.rejectSceneShotAgentCandidate',
+      } as const;
+      if (channel === PRODUCTION_LIST_SCENE_SHOT_AGENT_WORKSPACES_CHANNEL) {
+        return successResponse('production.listSceneShotAgentWorkspaces', {
+          items: [workspace],
+          projectId: project.projectId,
+          truncated: false,
+        });
+      }
+      const operation = operationByChannel[channel as keyof typeof operationByChannel];
+      if (operation !== undefined) return successResponse(operation, workspace);
+      if (channel === PRODUCTION_ADOPT_SCENE_SHOT_AGENT_CANDIDATE_CHANNEL) {
+        return {
+          error: {
+            code: 'CONFLICT',
+            message: '这版分镜已经被处理过了。',
+            retryable: false,
+            traceId: requestId,
+          },
+          ok: false,
+          operation: 'production.adoptSceneShotAgentCandidate',
+          protocolVersion: PROTOCOL_VERSION,
+          requestId,
+        };
+      }
+      throw new Error('Unexpected channel');
+    });
+    const startInput = {
+      idempotencyKey,
+      instruction: '第一集第一场别切太碎，先用一个长镜头跟着他进档案室。',
+      projectId: project.projectId,
+      provider: {
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        modelId: 'local-shot-designer',
+        providerId: 'loopback_openai' as const,
+      },
+      scriptSceneId,
+    };
+    expect(startInput.instruction).not.toMatch(/workflow|必须调用|JSON|UUID|工具/iu);
+
+    await expect(bridge.production.startSceneShotAgentRun(startInput)).resolves.toEqual(workspace);
+    await expect(
+      bridge.production.getSceneShotAgentWorkspace(project.projectId, scriptSceneId),
+    ).resolves.toEqual(workspace);
+    await expect(
+      bridge.production.listSceneShotAgentWorkspaces(project.projectId),
+    ).resolves.toEqual({
+      items: [workspace],
+      projectId: project.projectId,
+      truncated: false,
+    });
+    await expect(
+      bridge.production.cancelSceneShotAgentRun({ projectId: project.projectId, runId }),
+    ).resolves.toEqual(workspace);
+    await expect(
+      bridge.production.rejectSceneShotAgentCandidate({
+        candidateId,
+        idempotencyKey,
+        projectId: project.projectId,
+      }),
+    ).resolves.toEqual(workspace);
+    await expect(
+      bridge.production.adoptSceneShotAgentCandidate({
+        candidateId,
+        idempotencyKey,
+        projectId: project.projectId,
+      }),
+    ).rejects.toThrow('CONFLICT: 这版分镜已经被处理过了。');
+
+    expect(electron.invoke).toHaveBeenCalledWith(
+      PRODUCTION_START_SCENE_SHOT_AGENT_RUN_CHANNEL,
+      startInput,
+    );
+    expect(electron.invoke).toHaveBeenCalledWith(
+      PRODUCTION_LIST_SCENE_SHOT_AGENT_WORKSPACES_CHANNEL,
+      { limit: 50, projectId: project.projectId },
+    );
+    expect('invoke' in bridge.production).toBe(false);
   });
 
   it('exposes only named Shot contract capabilities', async () => {

@@ -290,6 +290,18 @@ import {
   PRODUCTION_ADOPT_SCENE_DIRECTING_AGENT_CANDIDATE_OPERATION,
   PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL,
   PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_OPERATION,
+  PRODUCTION_START_SCENE_SHOT_AGENT_RUN_CHANNEL,
+  PRODUCTION_START_SCENE_SHOT_AGENT_RUN_OPERATION,
+  PRODUCTION_GET_SCENE_SHOT_AGENT_WORKSPACE_CHANNEL,
+  PRODUCTION_GET_SCENE_SHOT_AGENT_WORKSPACE_OPERATION,
+  PRODUCTION_LIST_SCENE_SHOT_AGENT_WORKSPACES_CHANNEL,
+  PRODUCTION_LIST_SCENE_SHOT_AGENT_WORKSPACES_OPERATION,
+  PRODUCTION_CANCEL_SCENE_SHOT_AGENT_RUN_CHANNEL,
+  PRODUCTION_CANCEL_SCENE_SHOT_AGENT_RUN_OPERATION,
+  PRODUCTION_ADOPT_SCENE_SHOT_AGENT_CANDIDATE_CHANNEL,
+  PRODUCTION_ADOPT_SCENE_SHOT_AGENT_CANDIDATE_OPERATION,
+  PRODUCTION_REJECT_SCENE_SHOT_AGENT_CANDIDATE_CHANNEL,
+  PRODUCTION_REJECT_SCENE_SHOT_AGENT_CANDIDATE_OPERATION,
   PRODUCTION_CREATE_SHOT_PLAN_CHANNEL,
   PRODUCTION_CREATE_SHOT_PLAN_OPERATION,
   PRODUCTION_CREATE_SHOT_SEQUENCE_CHANNEL,
@@ -352,6 +364,13 @@ import {
   createProductionAdoptSceneDirectingAgentCandidateRequest,
   createProductionRejectSceneDirectingAgentCandidateRequest,
   createSceneDirectingAgentErrorResponse,
+  createProductionStartSceneShotAgentRunRequest,
+  createProductionGetSceneShotAgentWorkspaceRequest,
+  createProductionListSceneShotAgentWorkspacesRequest,
+  createProductionCancelSceneShotAgentRunRequest,
+  createProductionAdoptSceneShotAgentCandidateRequest,
+  createProductionRejectSceneShotAgentCandidateRequest,
+  createSceneShotAgentErrorResponse,
   createProductionCreateShotPlanRequest,
   createProductionCreateShotSequenceRequest,
   createProductionReorderShotSequenceRequest,
@@ -425,6 +444,18 @@ import {
   productionAdoptSceneDirectingAgentCandidateResponseSchema,
   productionRejectSceneDirectingAgentCandidateRequestSchema,
   productionRejectSceneDirectingAgentCandidateResponseSchema,
+  productionStartSceneShotAgentRunRequestSchema,
+  productionStartSceneShotAgentRunResponseSchema,
+  productionGetSceneShotAgentWorkspaceRequestSchema,
+  productionGetSceneShotAgentWorkspaceResponseSchema,
+  productionListSceneShotAgentWorkspacesRequestSchema,
+  productionListSceneShotAgentWorkspacesResponseSchema,
+  productionCancelSceneShotAgentRunRequestSchema,
+  productionCancelSceneShotAgentRunResponseSchema,
+  productionAdoptSceneShotAgentCandidateRequestSchema,
+  productionAdoptSceneShotAgentCandidateResponseSchema,
+  productionRejectSceneShotAgentCandidateRequestSchema,
+  productionRejectSceneShotAgentCandidateResponseSchema,
   productionCreateShotPlanRequestSchema,
   productionCreateShotPlanResponseSchema,
   productionCreateShotSequenceRequestSchema,
@@ -616,6 +647,7 @@ import {
   type DirectingPlansOperation,
   type DirectingPlansResponse,
   type SceneDirectingAgentResponse,
+  type SceneShotAgentResponse,
   type ShotContractsOperation,
   type ShotContractsResponse,
   type StoryboardPanelsOperation,
@@ -1264,6 +1296,84 @@ export function registerDesktopIpc(
     operation: PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_OPERATION,
     requestSchema: productionRejectSceneDirectingAgentCandidateRequestSchema,
     responseSchema: productionRejectSceneDirectingAgentCandidateResponseSchema,
+  });
+  registerSceneShotAgentHandler({
+    channel: PRODUCTION_START_SCENE_SHOT_AGENT_RUN_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionStartSceneShotAgentRunRequest(
+        requestId,
+        productionStartSceneShotAgentRunRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_START_SCENE_SHOT_AGENT_RUN_OPERATION,
+    requestSchema: productionStartSceneShotAgentRunRequestSchema,
+    responseSchema: productionStartSceneShotAgentRunResponseSchema,
+  });
+  registerSceneShotAgentHandler({
+    channel: PRODUCTION_GET_SCENE_SHOT_AGENT_WORKSPACE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionGetSceneShotAgentWorkspaceRequest(
+        requestId,
+        productionGetSceneShotAgentWorkspaceRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_GET_SCENE_SHOT_AGENT_WORKSPACE_OPERATION,
+    requestSchema: productionGetSceneShotAgentWorkspaceRequestSchema,
+    responseSchema: productionGetSceneShotAgentWorkspaceResponseSchema,
+  });
+  registerSceneShotAgentHandler({
+    channel: PRODUCTION_LIST_SCENE_SHOT_AGENT_WORKSPACES_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionListSceneShotAgentWorkspacesRequest(
+        requestId,
+        productionListSceneShotAgentWorkspacesRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_LIST_SCENE_SHOT_AGENT_WORKSPACES_OPERATION,
+    requestSchema: productionListSceneShotAgentWorkspacesRequestSchema,
+    responseSchema: productionListSceneShotAgentWorkspacesResponseSchema,
+  });
+  registerSceneShotAgentHandler({
+    channel: PRODUCTION_CANCEL_SCENE_SHOT_AGENT_RUN_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionCancelSceneShotAgentRunRequest(
+        requestId,
+        productionCancelSceneShotAgentRunRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_CANCEL_SCENE_SHOT_AGENT_RUN_OPERATION,
+    requestSchema: productionCancelSceneShotAgentRunRequestSchema,
+    responseSchema: productionCancelSceneShotAgentRunResponseSchema,
+  });
+  registerSceneShotAgentHandler({
+    channel: PRODUCTION_ADOPT_SCENE_SHOT_AGENT_CANDIDATE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionAdoptSceneShotAgentCandidateRequest(
+        requestId,
+        productionAdoptSceneShotAgentCandidateRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_ADOPT_SCENE_SHOT_AGENT_CANDIDATE_OPERATION,
+    requestSchema: productionAdoptSceneShotAgentCandidateRequestSchema,
+    responseSchema: productionAdoptSceneShotAgentCandidateResponseSchema,
+  });
+  registerSceneShotAgentHandler({
+    channel: PRODUCTION_REJECT_SCENE_SHOT_AGENT_CANDIDATE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionRejectSceneShotAgentCandidateRequest(
+        requestId,
+        productionRejectSceneShotAgentCandidateRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_REJECT_SCENE_SHOT_AGENT_CANDIDATE_OPERATION,
+    requestSchema: productionRejectSceneShotAgentCandidateRequestSchema,
+    responseSchema: productionRejectSceneShotAgentCandidateResponseSchema,
   });
   registerShotContractsHandler({
     channel: PRODUCTION_CREATE_SHOT_PLAN_CHANNEL,
@@ -2378,6 +2488,12 @@ export function registerDesktopIpc(
     ipcMain.removeHandler(PRODUCTION_CANCEL_SCENE_DIRECTING_AGENT_RUN_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_ADOPT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_START_SCENE_SHOT_AGENT_RUN_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_GET_SCENE_SHOT_AGENT_WORKSPACE_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_LIST_SCENE_SHOT_AGENT_WORKSPACES_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_CANCEL_SCENE_SHOT_AGENT_RUN_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_ADOPT_SCENE_SHOT_AGENT_CANDIDATE_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_REJECT_SCENE_SHOT_AGENT_CANDIDATE_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_CREATE_SHOT_PLAN_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_CREATE_SHOT_SEQUENCE_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_REORDER_SHOT_SEQUENCE_CHANNEL);
@@ -2487,6 +2603,63 @@ function registerSceneDirectingAgentHandler(options: {
         const protocolError = mapProtocolError(error, requestId);
         logKernelFailure(options.logger, options.operation, protocolError, requestId);
         return createSceneDirectingAgentErrorResponse(options.operation, requestId, protocolError);
+      }
+    },
+  );
+}
+
+function registerSceneShotAgentHandler(options: {
+  readonly channel: string;
+  readonly createRequest: (
+    requestId: string,
+    payload: unknown,
+  ) => Parameters<KernelClient['request']>[0];
+  readonly kernelClient: KernelClient;
+  readonly logger: Logger;
+  readonly operation:
+    | typeof PRODUCTION_START_SCENE_SHOT_AGENT_RUN_OPERATION
+    | typeof PRODUCTION_GET_SCENE_SHOT_AGENT_WORKSPACE_OPERATION
+    | typeof PRODUCTION_LIST_SCENE_SHOT_AGENT_WORKSPACES_OPERATION
+    | typeof PRODUCTION_CANCEL_SCENE_SHOT_AGENT_RUN_OPERATION
+    | typeof PRODUCTION_ADOPT_SCENE_SHOT_AGENT_CANDIDATE_OPERATION
+    | typeof PRODUCTION_REJECT_SCENE_SHOT_AGENT_CANDIDATE_OPERATION;
+  readonly requestSchema:
+    | typeof productionStartSceneShotAgentRunRequestSchema
+    | typeof productionGetSceneShotAgentWorkspaceRequestSchema
+    | typeof productionListSceneShotAgentWorkspacesRequestSchema
+    | typeof productionCancelSceneShotAgentRunRequestSchema
+    | typeof productionAdoptSceneShotAgentCandidateRequestSchema
+    | typeof productionRejectSceneShotAgentCandidateRequestSchema;
+  readonly responseSchema:
+    | typeof productionStartSceneShotAgentRunResponseSchema
+    | typeof productionGetSceneShotAgentWorkspaceResponseSchema
+    | typeof productionListSceneShotAgentWorkspacesResponseSchema
+    | typeof productionCancelSceneShotAgentRunResponseSchema
+    | typeof productionAdoptSceneShotAgentCandidateResponseSchema
+    | typeof productionRejectSceneShotAgentCandidateResponseSchema;
+}): void {
+  ipcMain.handle(
+    options.channel,
+    async (_event, payload: unknown): Promise<SceneShotAgentResponse> => {
+      const requestId = randomUUID();
+      const parsedPayload = options.requestSchema.shape.payload.safeParse(payload);
+      if (!parsedPayload.success) {
+        return createSceneShotAgentErrorResponse(
+          options.operation,
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await options.kernelClient.request(
+          options.createRequest(requestId, parsedPayload.data),
+          { timeoutMilliseconds: 30_000 },
+        );
+        return options.responseSchema.parse(response) as SceneShotAgentResponse;
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(options.logger, options.operation, protocolError, requestId);
+        return createSceneShotAgentErrorResponse(options.operation, requestId, protocolError);
       }
     },
   );
