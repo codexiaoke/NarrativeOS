@@ -9,6 +9,7 @@ import type {
   ProductionMergeShotsRequest,
   ProductionReorderShotSequenceRequest,
   ProductionSplitShotRequest,
+  SceneShotAgentCandidate,
   ShotPlanDraft,
   ShotPlanVersion,
   ShotSequenceDraft,
@@ -42,6 +43,7 @@ import {
 } from '../domain/shot-contracts';
 import {
   SqliteShotContractsRepository,
+  type SceneShotAdoptionVersions,
   type ShotCommandResult,
   type ShotPersistenceIds,
 } from '../infrastructure/sqlite-shot-contracts-repository';
@@ -67,6 +69,10 @@ export class ShotContractsService {
   readonly #inFlight = new Map<
     string,
     { readonly fingerprint: string; readonly task: Promise<ShotCommandResult> }
+  >();
+  readonly #sceneShotAdoptions = new Map<
+    string,
+    { readonly candidateId: string; readonly task: Promise<SceneShotAdoptionVersions> }
   >();
 
   public constructor(
@@ -484,6 +490,124 @@ export class ShotContractsService {
       directingKnowledge: this.options.directingKnowledge.getCatalog(),
       upstream: resolved.snapshot,
     };
+  }
+
+  public adoptSceneShotCandidate(input: {
+    readonly candidate: SceneShotAgentCandidate;
+    readonly idempotencyKey: string;
+    readonly projectId: string;
+  }): Promise<SceneShotAdoptionVersions> {
+    const key = `${input.projectId}:adoptSceneShotCandidate:${input.idempotencyKey}`;
+    const running = this.#sceneShotAdoptions.get(key);
+    if (running !== undefined) {
+      if (running.candidateId !== input.candidate.candidateId) {
+        throw new ProductionShotError(
+          'CONFLICT',
+          'Idempotency key was reused for another Scene Shot candidate.',
+        );
+      }
+      return running.task;
+    }
+    const task = this.#adoptSceneShotCandidate(input).finally(() =>
+      this.#sceneShotAdoptions.delete(key),
+    );
+    this.#sceneShotAdoptions.set(key, {
+      candidateId: input.candidate.candidateId,
+      task,
+    });
+    return task;
+  }
+
+  async #adoptSceneShotCandidate(input: {
+    readonly candidate: SceneShotAgentCandidate;
+    readonly idempotencyKey: string;
+    readonly projectId: string;
+  }): Promise<SceneShotAdoptionVersions> {
+    const repository = await this.#open(input.projectId);
+    try {
+      const replay = repository.replaySceneShotAdoption(
+        input.candidate.candidateId,
+        input.idempotencyKey,
+      );
+      if (replay !== undefined) return replay;
+      const upstream = await this.#resolve(input.projectId, input.candidate.sceneRef.scriptSceneId);
+      if (
+        input.candidate.status !== 'pending' ||
+        input.candidate.sceneRef.scriptSceneId !== upstream.scene.scene.scriptSceneId ||
+        input.candidate.sceneRef.version !== upstream.scene.scene.version ||
+        !sameUpstream(input.candidate.upstream, upstream.snapshot)
+      ) {
+        conflict('Scene Shot candidate is stale or no longer pending review.');
+      }
+      const currentSequence = repository.getCurrentSequence(input.candidate.sceneRef.scriptSceneId);
+      if (
+        (currentSequence?.shotSequenceVersionId ?? null) !==
+        input.candidate.baseShotSequenceVersionId
+      ) {
+        conflict('Shot Sequence changed after the candidate was generated.');
+      }
+      const createdAt = this.options.clock.now();
+      const reason = '采纳场景分镜候选。';
+      const plans = input.candidate.content.shots.map((draft) => {
+        this.#validatePlan(draft, upstream);
+        return buildShotPlanVersion({
+          createdAt,
+          current: null,
+          draft,
+          ids: this.#versionIds(),
+          lineage: { kind: 'original', sourceShotIds: [] },
+          projectId: input.projectId,
+          reason,
+        });
+      });
+      const plansByShotId = new Map(plans.map((plan) => [plan.shotId, plan]));
+      const sequenceDraft: ShotSequenceDraft = {
+        expectedCurrentVersionId: currentSequence?.shotSequenceVersionId ?? null,
+        items: input.candidate.content.sequence.map((item) => {
+          const plan = plansByShotId.get(item.shotId);
+          if (plan === undefined) {
+            throw new ProductionShotError(
+              'INTERNAL_ERROR',
+              'Scene Shot candidate sequence references an unresolved plan.',
+            );
+          }
+          return {
+            existingSequenceItemId: null,
+            shotPlanVersionId: plan.shotPlanVersionId,
+            targetDurationFrames: item.targetDurationFrames,
+            transitionIn: item.transitionIn,
+            transitionOut: item.transitionOut,
+          };
+        }),
+        scriptSceneRef: input.candidate.sceneRef,
+        shotSequenceId: currentSequence?.shotSequenceId ?? this.options.idGenerator.generate(),
+      };
+      this.#validateSequence(sequenceDraft, plans, upstream);
+      const sequence = buildShotSequenceVersion({
+        createdAt,
+        current: currentSequence,
+        draft: sequenceDraft,
+        frameRate: upstream.delivery.deliverySpecification.frameRate,
+        ids: this.#sequenceIds(sequenceDraft.items.length),
+        projectId: input.projectId,
+        reason,
+      });
+      return repository.adoptSceneShotCandidate({
+        candidateId: input.candidate.candidateId,
+        completedAt: createdAt,
+        idempotencyKey: input.idempotencyKey,
+        ids: {
+          adoptionId: this.options.idGenerator.generate(),
+          auditId: this.options.idGenerator.generate(),
+          eventId: this.options.idGenerator.generate(),
+          planEntries: plans.map((plan) => this.#persistenceIds(plan)),
+          sequenceEntry: this.#persistenceIds(sequence),
+        },
+        versions: { plans, sequence },
+      });
+    } finally {
+      await repository.close();
+    }
   }
 
   async #resolve(projectId: string, scriptSceneId: string): Promise<ResolvedShotUpstream> {

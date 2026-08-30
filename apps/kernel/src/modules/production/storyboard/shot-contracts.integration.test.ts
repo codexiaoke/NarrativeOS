@@ -23,6 +23,7 @@ import {
   dropStoryboardReleaseSchema,
 } from '../../../test-support/legacy-project-schema';
 import { ShotContractsService } from './application/shot-contracts-service';
+import { SqliteSceneShotAgentRepository } from './agent/sqlite-scene-shot-agent-repository';
 import { StoryboardPanelsService } from './application/storyboard-panels-service';
 import { StoryboardReleaseService } from './application/storyboard-release-service';
 import { buildIntentionalDeviation } from './domain/storyboard-release';
@@ -247,6 +248,100 @@ describe('Production Shot contracts', () => {
       }),
     ).rejects.toMatchObject({ code: 'CONFLICT' });
 
+    await fixture.library.close();
+    await fixture.projects.close();
+  });
+
+  it('atomically adopts a naturally requested full-scene Shot candidate', async () => {
+    const fixture = await createFixture();
+    const service = createService(fixture);
+    const scope = await fixture.projects.resolveProjectScope(fixture.projectId);
+    const agent = SqliteSceneShotAgentRepository.open(scope);
+    const runId = randomUUID();
+    const instruction = '第一集第一场别切太碎，先用一个长镜头跟着他进档案室。';
+    expect(instruction).not.toMatch(/workflow|必须调用|JSON|UUID|工具/iu);
+    const contextJson = JSON.stringify({ scene: '第一集第一场' });
+    agent.prepareRun({
+      agentPresetVersionId: 'nos.agent.scene-shot-designer:v1',
+      baseShotSequenceVersionId: null,
+      contextHash: 'a'.repeat(64),
+      contextJson,
+      contextSnapshotId: randomUUID(),
+      createdAt: new Date().toISOString(),
+      credentialRef: null,
+      dataOutboundApproved: false,
+      idempotencyKey: randomUUID(),
+      intentHash: 'b'.repeat(64),
+      modelId: 'local-shot-designer',
+      outputContractVersionId: 'nos.output.scene-shot-candidate:v1',
+      promptHash: 'c'.repeat(64),
+      promptTemplateVersionId: 'nos.prompt.scene-shot-designer:v1',
+      providerBaseUrl: 'http://127.0.0.1:11434/v1',
+      providerId: 'loopback_openai',
+      runId,
+      scriptSceneId: fixture.ids.scene,
+      scriptSceneVersion: 1,
+      systemPrompt: '形成可供创作者审阅的场景镜头候选。',
+      toolPolicyVersionId: 'nos.tool-policy.scene-shot-designer:v1',
+      upstream: fixture.shotUpstream,
+      userPrompt: instruction,
+    });
+    const attemptId = randomUUID();
+    agent.startAttempt(attemptId, runId, 'nos.runtime.dsh-subagent:v1', new Date().toISOString());
+    const candidateId = randomUUID();
+    const draft = createDraft(fixture, randomUUID());
+    agent.completeRun({
+      attemptId,
+      auditId: randomUUID(),
+      candidateId,
+      completedAt: new Date().toISOString(),
+      content: {
+        openQuestions: [],
+        sequence: [
+          {
+            shotId: draft.shotId,
+            targetDurationFrames: draft.timing.targetDurationFrames,
+            transitionIn: draft.editorial.transitionIn,
+            transitionOut: draft.editorial.transitionOut,
+          },
+        ],
+        shots: [draft],
+        summary: '以一个连续镜头完成入场、空间建立和信息确认。',
+      },
+      eventId: randomUUID(),
+      runId,
+    });
+    const candidate = agent.getCandidate(candidateId);
+    await agent.close();
+
+    const idempotencyKey = randomUUID();
+    const [adopted, replay] = await Promise.all([
+      service.adoptSceneShotCandidate({ candidate, idempotencyKey, projectId: fixture.projectId }),
+      service.adoptSceneShotCandidate({ candidate, idempotencyKey, projectId: fixture.projectId }),
+    ]);
+    expect(replay).toEqual(adopted);
+    expect(adopted.plans).toHaveLength(1);
+    expect(adopted.sequence).toMatchObject({ version: 1 });
+
+    const workspace = await service.getWorkspace({
+      projectId: fixture.projectId,
+      scriptSceneId: fixture.ids.scene,
+    });
+    expect(workspace.currentSequence?.shotSequenceVersionId).toBe(
+      adopted.sequence.shotSequenceVersionId,
+    );
+    const database = new Database(fixture.databasePath, { readonly: true });
+    try {
+      expect(count(database, 'production_shot_plan_versions')).toBe(1);
+      expect(count(database, 'production_shot_sequence_versions')).toBe(1);
+      expect(count(database, 'production_scene_shot_agent_adoptions')).toBe(1);
+      expect(count(database, 'production_scene_shot_agent_adoption_plans')).toBe(1);
+      expect(count(database, 'production_scene_shot_agent_review_commands')).toBe(1);
+      expect(count(database, 'production_scene_shot_agent_audit_log')).toBe(2);
+      expect(database.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      database.close();
+    }
     await fixture.library.close();
     await fixture.projects.close();
   });

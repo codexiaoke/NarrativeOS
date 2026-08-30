@@ -22,6 +22,19 @@ export interface ShotPersistenceIds {
   readonly targetVersionId: string;
 }
 
+export interface SceneShotAdoptionVersions {
+  readonly plans: readonly ShotPlanVersion[];
+  readonly sequence: ShotSequenceVersion;
+}
+
+export interface SceneShotAdoptionPersistenceIds {
+  readonly adoptionId: string;
+  readonly auditId: string;
+  readonly eventId: string;
+  readonly planEntries: readonly ShotPersistenceIds[];
+  readonly sequenceEntry: ShotPersistenceIds;
+}
+
 interface ReceiptRow {
   readonly intentFingerprint: string;
   readonly operation: ShotOperation;
@@ -225,6 +238,175 @@ export class SqliteShotContractsRepository {
         error instanceof Error ? { cause: error } : undefined,
       );
     }
+  }
+
+  public adoptSceneShotCandidate(input: {
+    readonly candidateId: string;
+    readonly completedAt: string;
+    readonly idempotencyKey: string;
+    readonly ids: SceneShotAdoptionPersistenceIds;
+    readonly versions: SceneShotAdoptionVersions;
+  }): SceneShotAdoptionVersions {
+    input.versions.plans.forEach((plan) => assertProject(this.projectId, plan));
+    assertProject(this.projectId, input.versions.sequence);
+    try {
+      return this.database.transaction(() => {
+        const replay = this.replaySceneShotAdoption(input.candidateId, input.idempotencyKey);
+        if (replay !== undefined) return replay;
+        const candidate = this.database
+          .prepare(
+            `SELECT status FROM production_scene_shot_agent_candidates
+            WHERE candidate_id = ? AND project_id = ?`,
+          )
+          .get(input.candidateId, this.projectId) as { readonly status: string } | undefined;
+        if (candidate === undefined) {
+          throw new ProductionShotError('NOT_FOUND', 'Scene Shot candidate was not found.');
+        }
+        if (candidate.status !== 'pending') {
+          throw new ProductionShotError(
+            'CONFLICT',
+            'Scene Shot candidate is no longer pending review.',
+          );
+        }
+        if (input.ids.planEntries.length !== input.versions.plans.length) {
+          throw new ProductionShotError(
+            'INTERNAL_ERROR',
+            'Scene Shot adoption persistence IDs are incomplete.',
+          );
+        }
+        input.versions.plans.forEach((plan, position) => {
+          const ids = input.ids.planEntries[position];
+          if (ids === undefined) {
+            throw new ProductionShotError(
+              'INTERNAL_ERROR',
+              'Scene Shot adoption persistence IDs are incomplete.',
+            );
+          }
+          this.#insertPlan(plan);
+          this.#insertChangeImpactAndEvents(plan, ids, 'createShotPlan');
+        });
+        this.#insertSequence(input.versions.sequence);
+        this.#insertChangeImpactAndEvents(
+          input.versions.sequence,
+          input.ids.sequenceEntry,
+          'createShotSequence',
+        );
+        this.database
+          .prepare(
+            `INSERT INTO production_scene_shot_agent_review_commands
+              (idempotency_key, project_id, candidate_id, operation, created_at)
+            VALUES (?, ?, ?, 'adopt', ?)`,
+          )
+          .run(input.idempotencyKey, this.projectId, input.candidateId, input.completedAt);
+        this.database
+          .prepare(
+            `INSERT INTO production_scene_shot_agent_adoptions (
+              adoption_id, candidate_id, project_id, idempotency_key,
+              result_shot_sequence_version_id, created_at, completed_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            input.ids.adoptionId,
+            input.candidateId,
+            this.projectId,
+            input.idempotencyKey,
+            input.versions.sequence.shotSequenceVersionId,
+            input.completedAt,
+            input.completedAt,
+          );
+        const insertPlan = this.database.prepare(
+          `INSERT INTO production_scene_shot_agent_adoption_plans
+            (adoption_id, shot_plan_version_id, ordinal) VALUES (?, ?, ?)`,
+        );
+        input.versions.plans.forEach((plan, ordinal) =>
+          insertPlan.run(input.ids.adoptionId, plan.shotPlanVersionId, ordinal),
+        );
+        const updated = this.database
+          .prepare(
+            `UPDATE production_scene_shot_agent_candidates
+            SET status = 'adopted', reviewed_at = ?
+            WHERE candidate_id = ? AND project_id = ? AND status = 'pending'`,
+          )
+          .run(input.completedAt, input.candidateId, this.projectId);
+        if (updated.changes !== 1) {
+          throw new ProductionShotError('CONFLICT', 'Scene Shot candidate changed concurrently.');
+        }
+        const payloadJson = JSON.stringify({
+          candidateId: input.candidateId,
+          shotPlanVersionIds: input.versions.plans.map((plan) => plan.shotPlanVersionId),
+          shotSequenceVersionId: input.versions.sequence.shotSequenceVersionId,
+        });
+        this.database
+          .prepare(
+            `INSERT INTO production_scene_shot_agent_audit_log
+              (audit_id, project_id, event_type, occurred_at, payload_json)
+            VALUES (?, ?, 'SceneShotCandidateAdopted', ?, ?)`,
+          )
+          .run(input.ids.auditId, this.projectId, input.completedAt, payloadJson);
+        this.database
+          .prepare(
+            `INSERT INTO production_scene_shot_agent_outbox
+              (event_id, project_id, event_type, occurred_at, payload_json, published_at)
+            VALUES (?, ?, 'SceneShotCandidateAdopted', ?, ?, NULL)`,
+          )
+          .run(input.ids.eventId, this.projectId, input.completedAt, payloadJson);
+        return input.versions;
+      })();
+    } catch (error) {
+      if (error instanceof ProductionShotError) throw error;
+      throw new ProductionShotError(
+        'INTERNAL_ERROR',
+        'Scene Shot candidate could not be adopted.',
+        false,
+        error instanceof Error ? { cause: error } : undefined,
+      );
+    }
+  }
+
+  public replaySceneShotAdoption(
+    candidateId: string,
+    idempotencyKey: string,
+  ): SceneShotAdoptionVersions | undefined {
+    const command = this.database
+      .prepare(
+        `SELECT candidate_id AS candidateId, operation
+        FROM production_scene_shot_agent_review_commands
+        WHERE project_id = ? AND idempotency_key = ?`,
+      )
+      .get(this.projectId, idempotencyKey) as
+      { readonly candidateId: string; readonly operation: string } | undefined;
+    if (command === undefined) return undefined;
+    if (command.candidateId !== candidateId || command.operation !== 'adopt') {
+      throw new ProductionShotError(
+        'CONFLICT',
+        'Idempotency key was reused for another Scene Shot review.',
+      );
+    }
+    const adoption = this.database
+      .prepare(
+        `SELECT result_shot_sequence_version_id AS sequenceVersionId
+        FROM production_scene_shot_agent_adoptions
+        WHERE project_id = ? AND candidate_id = ? AND idempotency_key = ?`,
+      )
+      .get(this.projectId, candidateId, idempotencyKey) as
+      { readonly sequenceVersionId: string } | undefined;
+    if (adoption === undefined) {
+      throw new ProductionShotError('INTERNAL_ERROR', 'Scene Shot adoption receipt is incomplete.');
+    }
+    const rows = this.database
+      .prepare(
+        `SELECT plan.shot_plan_version_id AS versionId
+        FROM production_scene_shot_agent_adoption_plans plan
+        JOIN production_scene_shot_agent_adoptions adoption
+          ON adoption.adoption_id = plan.adoption_id
+        WHERE adoption.project_id = ? AND adoption.candidate_id = ?
+        ORDER BY plan.ordinal ASC`,
+      )
+      .all(this.projectId, candidateId) as readonly { readonly versionId: string }[];
+    return {
+      plans: rows.map((row) => this.getPlanVersion(row.versionId)),
+      sequence: this.getSequenceVersion(adoption.sequenceVersionId),
+    };
   }
 
   #insertPlan(plan: ShotPlanVersion): void {
