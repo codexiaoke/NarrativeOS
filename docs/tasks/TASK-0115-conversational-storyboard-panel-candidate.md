@@ -1,6 +1,6 @@
 # TASK-0115 自然对话分镜板候选与生成前检查
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -36,18 +36,18 @@
 
 ## 5. Acceptance criteria
 
-- [ ] “给第一场画一版分镜草图，动作转折多留两张”能启动分镜板子 Agent，并说明完成后进入待确认；
-- [ ] Run 与 Candidate 可恢复，应用重启后右侧仍能看到运行、失败或待确认状态；
-- [ ] 候选覆盖正式镜头顺序中的每个 occurrence，Panel 帧位置合法且同一镜头严格递增；
-- [ ] 每个 Panel 具有画面类型、动作状态、构图/景别、字幕、剧本锚点与生成前用途；
-- [ ] 模型不能提交 UUID、Artifact、正式 Panel/Timing 版本或命令字段；
-- [ ] “这版第一场的分镜可以”只采用当前 actionable Candidate，并原子创建正式 Panel 与 Timing；
-- [ ] “第一场这版分镜不要了”只放弃候选，不改变正式分镜版本；
-- [ ] 上游或镜头基线变化、无候选、候选过期、并发采用和非法输出返回清楚中文且不部分写入；
-- [ ] 右侧待确认可读候选并采纳/放弃，正式分镜板只在采用后更新；
-- [ ] 连续性检查基于采用后的正式 Panel/Timing 和 Shot 版本，不基于聊天或候选；
-- [ ] 所有用户输入测试使用普通创作者表达，不包含工具名、阶段名、JSON、UUID 或系统指令；
-- [ ] Contract、真实 SQLite、Agent Adapter、Gateway、Component、全量检查、打包、Smoke 与真实打包 Electron 验收通过。
+- [x] “给第一场画一版分镜草图，动作转折多留两张”能启动分镜板子 Agent，并说明完成后进入待确认；
+- [x] Run 与 Candidate 可恢复，应用重启后右侧仍能看到运行、失败或待确认状态；
+- [x] 候选覆盖正式镜头顺序中的每个 occurrence，Panel 帧位置合法且同一镜头严格递增；
+- [x] 每个 Panel 具有画面类型、动作状态、构图/景别、字幕、剧本锚点与生成前用途；
+- [x] 模型不能提交 UUID、Artifact、正式 Panel/Timing 版本或命令字段；
+- [x] “这版第一场的分镜可以”只采用当前 actionable Candidate，并原子创建正式 Panel 与 Timing；
+- [x] “第一场这版分镜不要了”只放弃候选，不改变正式分镜版本；
+- [x] 上游或镜头基线变化、无候选、候选过期、并发采用和非法输出返回清楚中文且不部分写入；
+- [x] 右侧待确认可读候选并采纳/放弃，正式分镜板只在采用后更新；
+- [x] 连续性检查基于采用后的正式 Panel/Timing 和 Shot 版本，不基于聊天或候选；
+- [x] 所有用户输入测试使用普通创作者表达，不包含工具名、阶段名、JSON、UUID 或系统指令；
+- [x] Contract、真实 SQLite、Agent Adapter、Gateway、Component、全量检查、打包、Smoke 与真实打包 Electron 验收通过。
 
 ## 6. Allowed changes
 
@@ -67,4 +67,6 @@
 
 ## 8. Completion evidence
 
-待完成后填写。
+- 已完成分镜板候选的契约、持久化、受限执行、完整镜头覆盖、Panel/Timing 原子采用和连续性检查。
+- 自然创作提示贯穿启动、采用、放弃和连续性检查；测试拒绝把工具调用或结构化协议写进用户提示。
+- `pnpm check`、`pnpm package`、`pnpm smoke` 通过，并在打包 Electron 中验证“分镜板 / 镜头 / 连续性”切换与重启恢复。

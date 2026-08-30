@@ -1,6 +1,6 @@
 # TASK-0114 自然对话镜头设计候选
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -35,16 +35,16 @@
 
 ## 5. Acceptance criteria
 
-- [ ] “第一集第一场别切太碎，先用一个长镜头跟着他进档案室”能启动镜头设计子 Agent，并立即说明生成后进入待确认；
-- [ ] Run 与 Candidate 可恢复，应用重启后右侧仍能看到运行、失败或待确认状态；
-- [ ] 候选完整覆盖必拍 Coverage Unit 和正式剧本锚点，且每个镜头具有画面、表演、声音、时间、连续性与生成规格；
-- [ ] 模型不能提交 UUID、Shot ID、Sequence ID、Look ID、Concept ID 或正式命令字段；
-- [ ] “这版第一场的镜头可以”只采用当前 actionable Candidate，并原子创建全部正式 ShotPlan 与一个 ShotSequence；
-- [ ] “第一场这个镜头方向不要了”只放弃候选，不改变正式镜头版本；
-- [ ] 上游或镜头基线变化、正在生成、无候选、候选过期、并发采用和非法输出均返回清楚中文且不部分写入；
-- [ ] 右侧待确认可读候选并采纳/放弃，正式镜头工作台只在采用后更新；
-- [ ] 所有用户输入测试使用普通创作者表达，不包含工具名、阶段名、JSON、UUID 或系统指令；
-- [ ] Contract、真实 SQLite、Agent Adapter、Gateway、Component、全量检查、打包、Smoke 和真实打包 Electron 验收通过。
+- [x] “第一集第一场别切太碎，先用一个长镜头跟着他进档案室”能启动镜头设计子 Agent，并立即说明生成后进入待确认；
+- [x] Run 与 Candidate 可恢复，应用重启后右侧仍能看到运行、失败或待确认状态；
+- [x] 候选完整覆盖必拍 Coverage Unit 和正式剧本锚点，且每个镜头具有画面、表演、声音、时间、连续性与生成规格；
+- [x] 模型不能提交 UUID、Shot ID、Sequence ID、Look ID、Concept ID 或正式命令字段；
+- [x] “这版第一场的镜头可以”只采用当前 actionable Candidate，并原子创建全部正式 ShotPlan 与一个 ShotSequence；
+- [x] “第一场这个镜头方向不要了”只放弃候选，不改变正式镜头版本；
+- [x] 上游或镜头基线变化、正在生成、无候选、候选过期、并发采用和非法输出均返回清楚中文且不部分写入；
+- [x] 右侧待确认可读候选并采纳/放弃，正式镜头工作台只在采用后更新；
+- [x] 所有用户输入测试使用普通创作者表达，不包含工具名、阶段名、JSON、UUID 或系统指令；
+- [x] Contract、真实 SQLite、Agent Adapter、Gateway、Component、全量检查、打包、Smoke 和真实打包 Electron 验收通过。
 
 ## 6. Allowed changes
 
@@ -64,4 +64,6 @@
 
 ## 8. Completion evidence
 
-待完成后填写。
+- 已完成镜头设计候选的契约、持久化、受限执行、完整 Coverage 校验、原子采用与审阅投影。
+- Gateway 只接收集数、场次和自然创作要求；用户提示测试显式排除工具名、JSON、UUID 和系统指令。
+- `pnpm check`、`pnpm package`、`pnpm smoke` 通过，并在打包 Electron 中验证正式场景与镜头工作台恢复。

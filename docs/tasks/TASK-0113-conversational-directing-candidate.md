@@ -1,6 +1,6 @@
 # TASK-0113 自然对话导演与场面调度候选
 
-状态：In Progress
+状态：Completed
 
 ## 1. Goal
 
@@ -41,16 +41,16 @@ Kernel 已拥有正式 DirectingProfile、SceneDramaticAnalysis、StagingPlan �
 
 ## 6. Acceptance criteria
 
-- [ ] “第一场我想拍得克制一点，先别解释幽灵船”可启动第 1 场导演子 Agent，并立即返回“生成后进入待确认”；
-- [ ] 子 Agent 输出形成耐久 pending Candidate，应用重启后仍可查看；
-- [ ] Candidate 包含拍摄思路、视点、节奏/声音原则、场景目标/冲突/价值转变、逐节拍策略、人物位置/移动和覆盖单元；
-- [ ] 模型不能提交 UUID、Cinematic Concept ID 或任意正式命令字段；Kernel 负责受控解析与稳定引用；
-- [ ] “这版第一场的拍法可以”只采用当前第 1 场 actionable Candidate，并原子创建四类正式导演版本；
-- [ ] “这个方向不要了”可放弃候选且不改变任何正式 Directing 版本；
-- [ ] 上游变化、正在生成、无候选、候选过期、并发采用和非法输出均返回清楚中文且不部分写入；
-- [ ] 右侧待确认可阅读候选、采用、放弃；正式分镜工作台只在采用后显示导演方案已就绪；
-- [ ] 测试提示词使用普通创作者表达，不使用“必须调用工具”“返回 JSON/UUID”等指导性提示；
-- [ ] 契约、真实 SQLite 集成、Gateway、Component、全量检查、打包、Smoke 和真实打包 Electron 验收通过。
+- [x] “第一场我想拍得克制一点，先别解释幽灵船”可启动第 1 场导演子 Agent，并立即返回“生成后进入待确认”；
+- [x] 子 Agent 输出形成耐久 pending Candidate，应用重启后仍可查看；
+- [x] Candidate 包含拍摄思路、视点、节奏/声音原则、场景目标/冲突/价值转变、逐节拍策略、人物位置/移动和覆盖单元；
+- [x] 模型不能提交 UUID、Cinematic Concept ID 或任意正式命令字段；Kernel 负责受控解析与稳定引用；
+- [x] “这版第一场的拍法可以”只采用当前第 1 场 actionable Candidate，并原子创建四类正式导演版本；
+- [x] “这个方向不要了”可放弃候选且不改变任何正式 Directing 版本；
+- [x] 上游变化、正在生成、无候选、候选过期、并发采用和非法输出均返回清楚中文且不部分写入；
+- [x] 右侧待确认可阅读候选、采用、放弃；正式分镜工作台只在采用后显示导演方案已就绪；
+- [x] 测试提示词使用普通创作者表达，不使用“必须调用工具”“返回 JSON/UUID”等指导性提示；
+- [x] 契约、真实 SQLite 集成、Gateway、Component、全量检查、打包、Smoke 和真实打包 Electron 验收通过。
 
 ## 7. Allowed changes
 
@@ -87,4 +87,6 @@ Kernel 已拥有正式 DirectingProfile、SceneDramaticAnalysis、StagingPlan �
 
 ## 11. Completion evidence
 
-待完成后填写。
+- 已完成导演候选的契约、Kernel 持久化与原子采用、受限子 Agent、自然语言工具、Preload 和右侧待确认/正式投影。
+- 自然创作者提示覆盖启动、采用与放弃；测试显式拒绝工具名、JSON、UUID 和验收指令进入用户提示。
+- `pnpm check`、`pnpm package`、`pnpm smoke` 通过，并在打包 Electron 中完成项目切换、候选审阅和正式状态恢复检查。
