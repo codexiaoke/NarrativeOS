@@ -42,6 +42,11 @@ import {
   PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL,
   PRODUCTION_GET_VISUAL_BIBLE_CHANNEL,
   PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL,
+  PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_CHANNEL,
+  PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_CHANNEL,
+  PRODUCTION_CANCEL_SCENE_DIRECTING_AGENT_RUN_CHANNEL,
+  PRODUCTION_ADOPT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL,
+  PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL,
   PRODUCTION_GET_SHOT_WORKSPACE_CHANNEL,
   PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL,
   PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL,
@@ -926,6 +931,115 @@ describe('NarrativeOS preload project bridge', () => {
     expect(typeof bridge.production.createStagingPlan).toBe('function');
     expect(typeof bridge.production.createCoveragePlan).toBe('function');
     expect('invoke' in bridge.production).toBe(false);
+  });
+
+  it('exposes typed scene-directing agent lifecycle capabilities', async () => {
+    const scriptSceneId = '892c18d4-6055-48c9-8b9c-30b8dad10852';
+    const candidateId = '8aa35352-f982-4dd8-acce-0e48f69229dd';
+    const runId = '29506523-3b6f-4a32-b096-c9dc27a60fbe';
+    const workspace = {
+      activeRun: null,
+      candidateHistory: [],
+      latestCandidate: null,
+      projectId: project.projectId,
+      reviewReadiness: { state: 'none' as const },
+      scene: null,
+    };
+    electron.invoke.mockImplementation(async (channel: string) => {
+      const operationByChannel = {
+        [PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_CHANNEL]:
+          'production.startSceneDirectingAgentRun',
+        [PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_CHANNEL]:
+          'production.getSceneDirectingAgentWorkspace',
+        [PRODUCTION_CANCEL_SCENE_DIRECTING_AGENT_RUN_CHANNEL]:
+          'production.cancelSceneDirectingAgentRun',
+        [PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL]:
+          'production.rejectSceneDirectingAgentCandidate',
+      } as const;
+      const operation = operationByChannel[channel as keyof typeof operationByChannel];
+      if (operation !== undefined) return successResponse(operation, workspace);
+      if (channel === PRODUCTION_ADOPT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL) {
+        return {
+          error: {
+            code: 'CONFLICT',
+            message: '这个方案已经被处理过了。',
+            retryable: false,
+            traceId: requestId,
+          },
+          ok: false,
+          operation: 'production.adoptSceneDirectingAgentCandidate',
+          protocolVersion: PROTOCOL_VERSION,
+          requestId,
+        };
+      }
+      throw new Error('Unexpected channel');
+    });
+    const startInput = {
+      idempotencyKey,
+      instruction: '这一场我想拍得再克制一点，先别解释海上的船影。',
+      projectId: project.projectId,
+      provider: {
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        modelId: 'local-director',
+        providerId: 'loopback_openai' as const,
+      },
+      scriptSceneId,
+    };
+
+    await expect(bridge.production.startSceneDirectingAgentRun(startInput)).resolves.toEqual(
+      workspace,
+    );
+    await expect(
+      bridge.production.getSceneDirectingAgentWorkspace(project.projectId, scriptSceneId),
+    ).resolves.toEqual(workspace);
+    await expect(
+      bridge.production.cancelSceneDirectingAgentRun({ projectId: project.projectId, runId }),
+    ).resolves.toEqual(workspace);
+    await expect(
+      bridge.production.rejectSceneDirectingAgentCandidate({
+        candidateId,
+        idempotencyKey,
+        projectId: project.projectId,
+      }),
+    ).resolves.toEqual(workspace);
+    await expect(
+      bridge.production.adoptSceneDirectingAgentCandidate({
+        candidateId,
+        idempotencyKey,
+        projectId: project.projectId,
+      }),
+    ).rejects.toThrow('CONFLICT: 这个方案已经被处理过了。');
+
+    expect(electron.invoke).toHaveBeenCalledWith(
+      PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_CHANNEL,
+      startInput,
+    );
+    expect(electron.invoke).toHaveBeenCalledWith(
+      PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_CHANNEL,
+      { projectId: project.projectId, scriptSceneId },
+    );
+    expect(electron.invoke).toHaveBeenCalledWith(
+      PRODUCTION_ADOPT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL,
+      { candidateId, idempotencyKey, projectId: project.projectId },
+    );
+    expect('invoke' in bridge.production).toBe(false);
+  });
+
+  it('rejects malformed scene-directing input before it reaches IPC', async () => {
+    await expect(
+      bridge.production.startSceneDirectingAgentRun({
+        idempotencyKey,
+        instruction: '   ',
+        projectId: project.projectId,
+        provider: {
+          baseUrl: 'http://127.0.0.1:11434/v1',
+          modelId: 'local-director',
+          providerId: 'loopback_openai',
+        },
+        scriptSceneId: 'not-a-scene-id',
+      }),
+    ).rejects.toBeDefined();
+    expect(electron.invoke).not.toHaveBeenCalled();
   });
 
   it('exposes only named Shot contract capabilities', async () => {

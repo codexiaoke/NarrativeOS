@@ -15,6 +15,7 @@ import {
   PRODUCTION_SET_VISUAL_CLASSIFICATION_CHANNEL,
   PRODUCTION_SAVE_VISUAL_BIBLE_CHANNEL,
   PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL,
+  PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_CHANNEL,
   PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL,
   PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL,
   PROTOCOL_VERSION,
@@ -148,6 +149,87 @@ describe('desktop project IPC', () => {
       error: { code: 'VALIDATION_ERROR' },
       ok: false,
       operation: 'production.getDirectingWorkspace',
+    });
+    expect(request).not.toHaveBeenCalled();
+    dispose();
+    expect(electron.handlers.size).toBe(0);
+  });
+
+  it('forwards a natural scene-directing request through the typed Kernel protocol', async () => {
+    const scriptSceneId = '892c18d4-6055-48c9-8b9c-30b8dad10852';
+    const request = vi.fn(async (kernelRequest: InternalKernelRequest) => ({
+      ok: true as const,
+      operation: 'production.startSceneDirectingAgentRun' as const,
+      protocolVersion: PROTOCOL_VERSION,
+      requestId: kernelRequest.requestId,
+      result: {
+        activeRun: null,
+        candidateHistory: [],
+        latestCandidate: null,
+        projectId: project.projectId,
+        reviewReadiness: { state: 'none' as const },
+        scene: null,
+      },
+    }));
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+    const payload = {
+      idempotencyKey: randomUUID(),
+      instruction: '这一场我想拍得再克制一点，先别解释海上的船影。',
+      projectId: project.projectId,
+      provider: {
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        modelId: 'local-director',
+        providerId: 'loopback_openai' as const,
+      },
+      scriptSceneId,
+    };
+
+    const response = await getHandler(PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_CHANNEL)(
+      undefined,
+      payload,
+    );
+
+    expect(response).toMatchObject({
+      ok: true,
+      operation: 'production.startSceneDirectingAgentRun',
+      result: { projectId: project.projectId, reviewReadiness: { state: 'none' } },
+    });
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: 'production.startSceneDirectingAgentRun',
+        payload,
+        protocolVersion: PROTOCOL_VERSION,
+      }),
+      { timeoutMilliseconds: 30_000 },
+    );
+    dispose();
+    expect(electron.handlers.size).toBe(0);
+  });
+
+  it('rejects untyped scene-directing agent input before forwarding to the Kernel', async () => {
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+
+    const response = await getHandler(PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_CHANNEL)(
+      undefined,
+      {
+        idempotencyKey: randomUUID(),
+        instruction: '这一场想更安静一点。',
+        projectId: project.projectId,
+        provider: {
+          baseUrl: 'http://127.0.0.1:11434/v1',
+          modelId: 'local-director',
+          providerId: 'loopback_openai',
+        },
+        scriptSceneId: randomUUID(),
+        shell: 'open -a Calculator',
+      },
+    );
+
+    expect(response).toMatchObject({
+      error: { code: 'VALIDATION_ERROR' },
+      ok: false,
+      operation: 'production.startSceneDirectingAgentRun',
     });
     expect(request).not.toHaveBeenCalled();
     dispose();

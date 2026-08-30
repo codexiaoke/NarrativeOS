@@ -9,6 +9,7 @@ import type {
   ProjectSummary,
   TextModelSettings,
 } from '@narrativeos/contracts';
+import { PROTOCOL_VERSION } from '@narrativeos/contracts';
 import type {
   RuntimeEvent,
   RuntimeSendMessageInput,
@@ -257,7 +258,7 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
       },
       system: {
         getHealth: vi.fn(async () => ({
-          protocolVersion: 39 as const,
+          protocolVersion: PROTOCOL_VERSION,
           service: 'production-kernel' as const,
           startedAt: '2026-08-29T00:00:00.000Z',
           status: 'ready' as const,
@@ -635,7 +636,7 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: '关于' }));
     expect(screen.getByRole('heading', { name: '关于 NarrativeOS' })).toBeTruthy();
     expect(screen.getByText('Production Kernel')).toBeTruthy();
-    expect(screen.getByText('v39')).toBeTruthy();
+    expect(screen.getByText(`v${PROTOCOL_VERSION}`)).toBeTruthy();
 
     fireEvent.keyDown(screen.getByRole('dialog', { name: '设置' }), { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: '设置' })).toBeNull();

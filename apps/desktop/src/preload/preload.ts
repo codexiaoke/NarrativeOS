@@ -244,6 +244,11 @@ import {
   PRODUCTION_CREATE_SCENE_DRAMATIC_ANALYSIS_CHANNEL,
   PRODUCTION_CREATE_STAGING_PLAN_CHANNEL,
   PRODUCTION_GET_DIRECTING_WORKSPACE_CHANNEL,
+  PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_CHANNEL,
+  PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_CHANNEL,
+  PRODUCTION_CANCEL_SCENE_DIRECTING_AGENT_RUN_CHANNEL,
+  PRODUCTION_ADOPT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL,
+  PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL,
   PRODUCTION_CREATE_SHOT_PLAN_CHANNEL,
   PRODUCTION_CREATE_SHOT_SEQUENCE_CHANNEL,
   PRODUCTION_REORDER_SHOT_SEQUENCE_CHANNEL,
@@ -295,6 +300,16 @@ import {
   productionCreateStagingPlanResponseSchema,
   productionGetDirectingWorkspaceRequestSchema,
   productionGetDirectingWorkspaceResponseSchema,
+  productionStartSceneDirectingAgentRunRequestSchema,
+  productionStartSceneDirectingAgentRunResponseSchema,
+  productionGetSceneDirectingAgentWorkspaceRequestSchema,
+  productionGetSceneDirectingAgentWorkspaceResponseSchema,
+  productionCancelSceneDirectingAgentRunRequestSchema,
+  productionCancelSceneDirectingAgentRunResponseSchema,
+  productionAdoptSceneDirectingAgentCandidateRequestSchema,
+  productionAdoptSceneDirectingAgentCandidateResponseSchema,
+  productionRejectSceneDirectingAgentCandidateRequestSchema,
+  productionRejectSceneDirectingAgentCandidateResponseSchema,
   productionCreateShotPlanRequestSchema,
   productionCreateShotPlanResponseSchema,
   productionCreateShotSequenceRequestSchema,
@@ -414,6 +429,12 @@ import {
   type ProductionCreateSceneDramaticAnalysisRequest,
   type ProductionCreateStagingPlanRequest,
   type ProductionGetDirectingWorkspaceRequest,
+  type ProductionStartSceneDirectingAgentRunRequest,
+  type ProductionCancelSceneDirectingAgentRunRequest,
+  type ProductionAdoptSceneDirectingAgentCandidateRequest,
+  type ProductionRejectSceneDirectingAgentCandidateRequest,
+  type SceneDirectingAgentAdoptionResult,
+  type SceneDirectingAgentWorkspace,
   type SceneDramaticAnalysisVersion,
   type StagingPlanVersion,
   type ProductionCreateShotPlanRequest,
@@ -814,6 +835,22 @@ export interface NarrativeOSBridge {
     getDirectingWorkspace(
       input: ProductionGetDirectingWorkspaceRequest['payload'],
     ): Promise<DirectingWorkspace>;
+    startSceneDirectingAgentRun(
+      input: ProductionStartSceneDirectingAgentRunRequest['payload'],
+    ): Promise<SceneDirectingAgentWorkspace>;
+    getSceneDirectingAgentWorkspace(
+      projectId: string,
+      scriptSceneId: string,
+    ): Promise<SceneDirectingAgentWorkspace>;
+    cancelSceneDirectingAgentRun(
+      input: ProductionCancelSceneDirectingAgentRunRequest['payload'],
+    ): Promise<SceneDirectingAgentWorkspace>;
+    adoptSceneDirectingAgentCandidate(
+      input: ProductionAdoptSceneDirectingAgentCandidateRequest['payload'],
+    ): Promise<SceneDirectingAgentAdoptionResult>;
+    rejectSceneDirectingAgentCandidate(
+      input: ProductionRejectSceneDirectingAgentCandidateRequest['payload'],
+    ): Promise<SceneDirectingAgentWorkspace>;
     getVisualBible(
       input: ProductionGetVisualBibleRequest['payload'],
     ): Promise<VisualBibleWorkspace>;
@@ -2114,6 +2151,66 @@ const bridge: NarrativeOSBridge = Object.freeze({
         payload,
       );
       const response = productionGetDirectingWorkspaceResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    startSceneDirectingAgentRun: async (
+      input: ProductionStartSceneDirectingAgentRunRequest['payload'],
+    ): Promise<SceneDirectingAgentWorkspace> => {
+      const payload = productionStartSceneDirectingAgentRunRequestSchema.shape.payload.parse(input);
+      const response = productionStartSceneDirectingAgentRunResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getSceneDirectingAgentWorkspace: async (
+      projectId: string,
+      scriptSceneId: string,
+    ): Promise<SceneDirectingAgentWorkspace> => {
+      const payload = productionGetSceneDirectingAgentWorkspaceRequestSchema.shape.payload.parse({
+        projectId,
+        scriptSceneId,
+      });
+      const response = productionGetSceneDirectingAgentWorkspaceResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    cancelSceneDirectingAgentRun: async (
+      input: ProductionCancelSceneDirectingAgentRunRequest['payload'],
+    ): Promise<SceneDirectingAgentWorkspace> => {
+      const payload =
+        productionCancelSceneDirectingAgentRunRequestSchema.shape.payload.parse(input);
+      const response = productionCancelSceneDirectingAgentRunResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_CANCEL_SCENE_DIRECTING_AGENT_RUN_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    adoptSceneDirectingAgentCandidate: async (
+      input: ProductionAdoptSceneDirectingAgentCandidateRequest['payload'],
+    ): Promise<SceneDirectingAgentAdoptionResult> => {
+      const payload =
+        productionAdoptSceneDirectingAgentCandidateRequestSchema.shape.payload.parse(input);
+      const response = productionAdoptSceneDirectingAgentCandidateResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_ADOPT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    rejectSceneDirectingAgentCandidate: async (
+      input: ProductionRejectSceneDirectingAgentCandidateRequest['payload'],
+    ): Promise<SceneDirectingAgentWorkspace> => {
+      const payload =
+        productionRejectSceneDirectingAgentCandidateRequestSchema.shape.payload.parse(input);
+      const response = productionRejectSceneDirectingAgentCandidateResponseSchema.parse(
+        await ipcRenderer.invoke(
+          PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_CHANNEL,
+          payload,
+        ),
+      );
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },
