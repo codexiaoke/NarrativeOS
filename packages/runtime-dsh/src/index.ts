@@ -107,7 +107,9 @@ interface AgentExecutionSlot {
   readonly runId: string;
   readonly sessionId: string;
   client: DshJsonRpcClient | undefined;
+  idleObserved: boolean;
   idleTimer: ReturnType<typeof setTimeout> | undefined;
+  outputRejected: boolean;
   settled: boolean;
   toolBinding: RuntimeAgentToolBinding | undefined;
 }
@@ -380,7 +382,9 @@ export class DshRuntimeAdapter {
       client: undefined,
       completion,
       expectedToolName: request.payload.outputTool.name,
+      idleObserved: false,
       idleTimer: undefined,
+      outputRejected: false,
       requestId: request.requestId,
       resolve: resolveCompletion,
       runId: request.payload.runId,
@@ -467,10 +471,11 @@ export class DshRuntimeAdapter {
     if (notification.params.sessionId !== slot.sessionId) return;
     if (notification.method === 'session.status') {
       if (notification.params.status === 'idle') {
+        slot.idleObserved = true;
         this.#scheduleMissingAgentOutput(slot);
-      } else if (notification.params.status === 'running' && slot.idleTimer !== undefined) {
-        clearTimeout(slot.idleTimer);
-        slot.idleTimer = undefined;
+      } else if (notification.params.status === 'running') {
+        slot.idleObserved = false;
+        clearAgentIdleTimer(slot);
       }
       return;
     }
@@ -485,6 +490,7 @@ export class DshRuntimeAdapter {
         toolNameMatches(data.name, slot.expectedToolName)
       ) {
         slot.calls.add(data.callId);
+        clearAgentIdleTimer(slot);
       }
       return;
     }
@@ -493,12 +499,16 @@ export class DshRuntimeAdapter {
       if (result === undefined) return;
       if (!slot.calls.has(result.callId)) return;
       const output = slot.toolBinding?.readAgentOutput();
-      settleAgentExecution(
-        slot,
-        result.failed || output === undefined
-          ? agentRuntimeError(slot.requestId, 'AGENT_OUTPUT_REJECTED')
-          : completedAgentRuntimeResponse(slot.requestId, output),
-      );
+      slot.calls.delete(result.callId);
+      if (result.failed || output === undefined) {
+        slot.outputRejected = true;
+        if (slot.idleObserved) {
+          clearAgentIdleTimer(slot);
+          this.#scheduleMissingAgentOutput(slot);
+        }
+        return;
+      }
+      settleAgentExecution(slot, completedAgentRuntimeResponse(slot.requestId, output));
       return;
     }
     if (event.type === 'turn/end') {
@@ -517,7 +527,10 @@ export class DshRuntimeAdapter {
       settleAgentExecution(
         slot,
         output === undefined
-          ? agentRuntimeError(slot.requestId, 'AGENT_OUTPUT_MISSING')
+          ? agentRuntimeError(
+              slot.requestId,
+              slot.outputRejected ? 'AGENT_OUTPUT_REJECTED' : 'AGENT_OUTPUT_MISSING',
+            )
           : completedAgentRuntimeResponse(slot.requestId, output),
       );
     }, this.#options.agentOutputGraceMilliseconds ?? DEFAULT_AGENT_OUTPUT_GRACE_MILLISECONDS);
@@ -1129,11 +1142,14 @@ function settleAgentExecution(
 ): void {
   if (slot.settled) return;
   slot.settled = true;
-  if (slot.idleTimer !== undefined) {
-    clearTimeout(slot.idleTimer);
-    slot.idleTimer = undefined;
-  }
+  clearAgentIdleTimer(slot);
   slot.resolve(agentRuntimeExecuteResponseSchema.parse(response));
+}
+
+function clearAgentIdleTimer(slot: AgentExecutionSlot): void {
+  if (slot.idleTimer === undefined) return;
+  clearTimeout(slot.idleTimer);
+  slot.idleTimer = undefined;
 }
 
 function toolNameMatches(actual: string, expected: string): boolean {

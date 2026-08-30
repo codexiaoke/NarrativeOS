@@ -173,7 +173,10 @@ test('compiles an explicit custom Anthropic protocol and non-reasoning model', (
 
 function toolBindingProvider(
   release = () => {},
-  agentOutput: Readonly<Record<string, unknown>> | null = { title: 'off' },
+  agentOutput:
+    | Readonly<Record<string, unknown>>
+    | (() => Readonly<Record<string, unknown>> | undefined)
+    | null = { title: 'off' },
 ) {
   const binding = () => ({
     authorization: 'Bearer test_capability_token_12345678901234567890',
@@ -185,7 +188,8 @@ function toolBindingProvider(
     issue: vi.fn(binding),
     issueAgent: vi.fn(() => ({
       ...binding(),
-      readAgentOutput: () => agentOutput ?? undefined,
+      readAgentOutput: () =>
+        typeof agentOutput === 'function' ? agentOutput() : (agentOutput ?? undefined),
     })),
   };
 }
@@ -487,7 +491,13 @@ test('reports missing output after idle when the MCP capability captured nothing
 });
 
 test('rejects a structured output tool failure without accepting its arguments', async () => {
-  const fixture = await createStructuredAgentFixture(rejectedOutputRuntimeSource);
+  const fixture = await createStructuredAgentFixture(
+    rejectedOutputRuntimeSource,
+    {
+      agentOutputGraceMilliseconds: 10,
+    },
+    null,
+  );
   try {
     const response = await fixture.runtime.handleAgentRuntimeRequest(
       structuredAgentRequest(
@@ -497,6 +507,60 @@ test('rejects a structured output tool failure without accepting its arguments',
     );
 
     expect(response).toMatchObject({ error: { code: 'AGENT_OUTPUT_REJECTED' }, ok: false });
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('allows the structured Agent to correct a rejected output tool call', async () => {
+  let firstReadAt: number | undefined;
+  const fixture = await createStructuredAgentFixture(
+    correctedOutputRuntimeSource,
+    { agentOutputGraceMilliseconds: 100 },
+    () => {
+      firstReadAt ??= Date.now();
+      return Date.now() - firstReadAt >= 120 ? { title: 'fixture output' } : undefined;
+    },
+  );
+  try {
+    const response = await fixture.runtime.handleAgentRuntimeRequest(
+      structuredAgentRequest(
+        '50000000-0000-4000-8000-000000000018',
+        '50000000-0000-4000-8000-000000000019',
+      ),
+    );
+
+    expect(response).toMatchObject({
+      ok: true,
+      result: { output: { title: 'fixture output' }, stopReason: 'completed' },
+    });
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('keeps waiting when corrected output follows reordered idle without running status', async () => {
+  let firstReadAt: number | undefined;
+  const fixture = await createStructuredAgentFixture(
+    correctedOutputWithoutRunningRuntimeSource,
+    { agentOutputGraceMilliseconds: 100 },
+    () => {
+      firstReadAt ??= Date.now();
+      return Date.now() - firstReadAt >= 120 ? { title: 'fixture output' } : undefined;
+    },
+  );
+  try {
+    const response = await fixture.runtime.handleAgentRuntimeRequest(
+      structuredAgentRequest(
+        '50000000-0000-4000-8000-000000000020',
+        '50000000-0000-4000-8000-000000000021',
+      ),
+    );
+
+    expect(response).toMatchObject({
+      ok: true,
+      result: { output: { title: 'fixture output' }, stopReason: 'completed' },
+    });
   } finally {
     await fixture.close();
   }
@@ -581,7 +645,10 @@ async function createStructuredAgentFixture(
     readonly agentOutputGraceMilliseconds?: number;
     readonly agentRunTimeoutMilliseconds?: number;
   } = {},
-  agentOutput: Readonly<Record<string, unknown>> | null = { title: 'fixture output' },
+  agentOutput:
+    | Readonly<Record<string, unknown>>
+    | (() => Readonly<Record<string, unknown>> | undefined)
+    | null = { title: 'fixture output' },
 ) {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-agent-state-'));
   const resources = join(root, 'resources');
@@ -633,6 +700,28 @@ const missingOutputBlockRuntimeSource = structuredRuntimeSource(`
 const rejectedOutputRuntimeSource = structuredRuntimeSource(`
   notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-1', name: 'submit_candidate', arguments: '{"title":"不应采用"}' } } });
   notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-1' }, content: [{ type: 'tool-result', isError: true, content: [{ type: 'text', text: 'rejected' }] }] } } } });
+  notify('session.status', { sessionId, status: 'idle' });
+`);
+
+const correctedOutputRuntimeSource = structuredRuntimeSource(`
+  notify('session.status', { sessionId, status: 'running' });
+  notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-1', name: 'submit_candidate', arguments: '{}' } } });
+  notify('session.status', { sessionId, status: 'idle' });
+  setTimeout(() => notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-1' }, content: [{ type: 'tool-result', isError: true, content: [{ type: 'text', text: 'schema invalid' }] }] } } } }), 20);
+  setTimeout(() => notify('session.status', { sessionId, status: 'running' }), 110);
+  setTimeout(() => {
+  notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-2', name: 'submit_candidate', arguments: '{"title":"fixture output"}' } } });
+  }, 140);
+  setTimeout(() => notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-2' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'accepted' }] }] } } } }), 150);
+`);
+
+const correctedOutputWithoutRunningRuntimeSource = structuredRuntimeSource(`
+  notify('session.status', { sessionId, status: 'running' });
+  notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-1', name: 'submit_candidate', arguments: '{}' } } });
+  notify('session.status', { sessionId, status: 'idle' });
+  setTimeout(() => notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-1' }, content: [{ type: 'tool-result', isError: true, content: [{ type: 'text', text: 'schema invalid' }] }] } } } }), 20);
+  setTimeout(() => notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-2', name: 'submit_candidate', arguments: '{}' } } }), 110);
+  setTimeout(() => notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-2' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'accepted' }] }] } } } }), 150);
 `);
 
 const hangingOutputRuntimeSource = structuredRuntimeSource(`

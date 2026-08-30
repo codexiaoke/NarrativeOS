@@ -132,6 +132,12 @@ describe('NarrativeToolGateway', () => {
       name: 'submit_candidate',
       title: '创作候选',
     });
+    const invalid = await client.callTool({ arguments: {}, name: 'submit_candidate' });
+    expect(invalid.isError).toBe(true);
+    expect(invalid.content).toEqual([
+      expect.objectContaining({ text: expect.stringContaining('OUTPUT_SCHEMA_INVALID') }),
+    ]);
+    expect(binding.readAgentOutput?.()).toBeUndefined();
     const accepted = await client.callTool({
       arguments: { title: '雨夜站台' },
       name: 'submit_candidate',

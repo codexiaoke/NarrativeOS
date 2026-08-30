@@ -18,6 +18,7 @@ import type { AgentRuntimeExecuteRequest } from '@narrativeos/contracts/internal
 import type { Logger } from '@narrativeos/diagnostics';
 import type { KernelClient } from '@narrativeos/kernel-client';
 import type { RuntimeModelSelection } from '@narrativeos/runtime-contracts';
+import Ajv, { type ErrorObject, type ValidateFunction } from 'ajv';
 import { z } from 'zod';
 
 import { ProjectAgentQueryService, ProjectAgentToolError } from './project-agent-query-service';
@@ -30,6 +31,7 @@ const MCP_PATH = '/mcp';
 const CAPABILITY_LIFETIME_MILLISECONDS = 24 * 60 * 60 * 1_000;
 const MAX_SEARCH_RESULTS = 50;
 const MAX_SOURCE_RESULTS = 50;
+const agentOutputAjv = new Ajv({ allErrors: true, strict: false, validateFormats: false });
 
 const searchKindSchema = z.enum([
   'character',
@@ -104,6 +106,7 @@ interface AgentOutputCapability {
   readonly expiresAt: number;
   readonly kind: 'agent-output';
   readonly outputTool: AgentRuntimeExecuteRequest['payload']['outputTool'];
+  readonly validateOutput: ValidateFunction<Readonly<Record<string, unknown>>>;
 }
 
 type ToolCapability = AgentOutputCapability | ProjectCapability;
@@ -208,6 +211,9 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       expiresAt: Date.now() + CAPABILITY_LIFETIME_MILLISECONDS,
       kind: 'agent-output',
       outputTool,
+      validateOutput: agentOutputAjv.compile<Readonly<Record<string, unknown>>>(
+        outputTool.parameters,
+      ),
     });
     return {
       ...binding,
@@ -702,6 +708,17 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         };
       }
       const output = request.params.arguments ?? {};
+      if (!capability.validateOutput(output)) {
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(agentOutputValidationFailure(capability.validateOutput.errors)),
+            },
+          ],
+          isError: true,
+        };
+      }
       capability.capture.submitted = true;
       capability.capture.output = structuredClone(output);
       return {
@@ -718,6 +735,29 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       if (capability.expiresAt <= now) this.#capabilities.delete(token);
     }
   }
+}
+
+function agentOutputValidationFailure(errors: ErrorObject[] | null | undefined): {
+  readonly code: 'OUTPUT_SCHEMA_INVALID';
+  readonly issues: readonly {
+    readonly keyword: string;
+    readonly message: string;
+    readonly path: string;
+  }[];
+  readonly message: string;
+  readonly retryable: true;
+} {
+  return {
+    code: 'OUTPUT_SCHEMA_INVALID',
+    issues: (errors ?? []).slice(0, 16).map((error) => ({
+      keyword: error.keyword,
+      message: error.message ?? 'does not match the required schema',
+      path: error.instancePath === '' ? '$' : `$${error.instancePath}`,
+    })),
+    message:
+      'The candidate is incomplete or invalid. Correct every listed issue, then call the same output tool again with one complete snapshot.',
+    retryable: true,
+  };
 }
 
 function isLoopbackProvider(baseUrl: string): boolean {

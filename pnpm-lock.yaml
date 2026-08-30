@@ -74,6 +74,9 @@ importers:
       '@narrativeos/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
       react:
         specifier: 19.2.8
         version: 19.2.8
