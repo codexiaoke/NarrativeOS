@@ -18,6 +18,7 @@ import {
   PRODUCTION_LIST_SCENE_DIRECTING_AGENT_WORKSPACES_CHANNEL,
   PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_CHANNEL,
   PRODUCTION_START_SCENE_SHOT_AGENT_RUN_CHANNEL,
+  PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_CHANNEL,
   PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL,
   PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL,
   PROTOCOL_VERSION,
@@ -317,6 +318,58 @@ describe('desktop project IPC', () => {
     expect(request).toHaveBeenCalledWith(
       expect.objectContaining({
         operation: 'production.startSceneShotAgentRun',
+        payload,
+        protocolVersion: PROTOCOL_VERSION,
+      }),
+      { timeoutMilliseconds: 30_000 },
+    );
+    dispose();
+    expect(electron.handlers.size).toBe(0);
+  });
+
+  it('forwards an ordinary storyboard-panel request through the typed Kernel protocol', async () => {
+    const scriptSceneId = '892c18d4-6055-48c9-8b9c-30b8dad10852';
+    const request = vi.fn(async (kernelRequest: InternalKernelRequest) => ({
+      ok: true as const,
+      operation: 'production.startStoryboardPanelAgentRun' as const,
+      protocolVersion: PROTOCOL_VERSION,
+      requestId: kernelRequest.requestId,
+      result: {
+        activeRun: null,
+        candidateHistory: [],
+        latestCandidate: null,
+        projectId: project.projectId,
+        reviewReadiness: { state: 'none' as const },
+        scene: null,
+      },
+    }));
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+    const payload = {
+      idempotencyKey: randomUUID(),
+      instruction: '第一场先别切太碎，开门和发现档案被动过，各留一张关键画面。',
+      projectId: project.projectId,
+      provider: {
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        modelId: 'local-panel-designer',
+        providerId: 'loopback_openai' as const,
+      },
+      scriptSceneId,
+    };
+    expect(payload.instruction).not.toMatch(/workflow|必须调用|JSON|UUID|工具/iu);
+
+    const response = await getHandler(PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_CHANNEL)(
+      undefined,
+      payload,
+    );
+
+    expect(response).toMatchObject({
+      ok: true,
+      operation: 'production.startStoryboardPanelAgentRun',
+      result: { projectId: project.projectId, reviewReadiness: { state: 'none' } },
+    });
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: 'production.startStoryboardPanelAgentRun',
         payload,
         protocolVersion: PROTOCOL_VERSION,
       }),

@@ -256,6 +256,12 @@ import {
   PRODUCTION_CANCEL_SCENE_SHOT_AGENT_RUN_CHANNEL,
   PRODUCTION_ADOPT_SCENE_SHOT_AGENT_CANDIDATE_CHANNEL,
   PRODUCTION_REJECT_SCENE_SHOT_AGENT_CANDIDATE_CHANNEL,
+  PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_CHANNEL,
+  PRODUCTION_GET_STORYBOARD_PANEL_AGENT_WORKSPACE_CHANNEL,
+  PRODUCTION_LIST_STORYBOARD_PANEL_AGENT_WORKSPACES_CHANNEL,
+  PRODUCTION_CANCEL_STORYBOARD_PANEL_AGENT_RUN_CHANNEL,
+  PRODUCTION_ADOPT_STORYBOARD_PANEL_AGENT_CANDIDATE_CHANNEL,
+  PRODUCTION_REJECT_STORYBOARD_PANEL_AGENT_CANDIDATE_CHANNEL,
   PRODUCTION_CREATE_SHOT_PLAN_CHANNEL,
   PRODUCTION_CREATE_SHOT_SEQUENCE_CHANNEL,
   PRODUCTION_REORDER_SHOT_SEQUENCE_CHANNEL,
@@ -331,6 +337,18 @@ import {
   productionAdoptSceneShotAgentCandidateResponseSchema,
   productionRejectSceneShotAgentCandidateRequestSchema,
   productionRejectSceneShotAgentCandidateResponseSchema,
+  productionStartStoryboardPanelAgentRunRequestSchema,
+  productionStartStoryboardPanelAgentRunResponseSchema,
+  productionGetStoryboardPanelAgentWorkspaceRequestSchema,
+  productionGetStoryboardPanelAgentWorkspaceResponseSchema,
+  productionListStoryboardPanelAgentWorkspacesRequestSchema,
+  productionListStoryboardPanelAgentWorkspacesResponseSchema,
+  productionCancelStoryboardPanelAgentRunRequestSchema,
+  productionCancelStoryboardPanelAgentRunResponseSchema,
+  productionAdoptStoryboardPanelAgentCandidateRequestSchema,
+  productionAdoptStoryboardPanelAgentCandidateResponseSchema,
+  productionRejectStoryboardPanelAgentCandidateRequestSchema,
+  productionRejectStoryboardPanelAgentCandidateResponseSchema,
   productionCreateShotPlanRequestSchema,
   productionCreateShotPlanResponseSchema,
   productionCreateShotSequenceRequestSchema,
@@ -464,6 +482,13 @@ import {
   type SceneShotAgentAdoptionResult,
   type SceneShotAgentProjectWorkspace,
   type SceneShotAgentWorkspace,
+  type ProductionStartStoryboardPanelAgentRunRequest,
+  type ProductionCancelStoryboardPanelAgentRunRequest,
+  type ProductionAdoptStoryboardPanelAgentCandidateRequest,
+  type ProductionRejectStoryboardPanelAgentCandidateRequest,
+  type StoryboardPanelAgentAdoptionResult,
+  type StoryboardPanelAgentProjectWorkspace,
+  type StoryboardPanelAgentWorkspace,
   type SceneDramaticAnalysisVersion,
   type StagingPlanVersion,
   type ProductionCreateShotPlanRequest,
@@ -904,6 +929,26 @@ export interface NarrativeOSBridge {
     rejectSceneShotAgentCandidate(
       input: ProductionRejectSceneShotAgentCandidateRequest['payload'],
     ): Promise<SceneShotAgentWorkspace>;
+    startStoryboardPanelAgentRun(
+      input: ProductionStartStoryboardPanelAgentRunRequest['payload'],
+    ): Promise<StoryboardPanelAgentWorkspace>;
+    getStoryboardPanelAgentWorkspace(
+      projectId: string,
+      scriptSceneId: string,
+    ): Promise<StoryboardPanelAgentWorkspace>;
+    listStoryboardPanelAgentWorkspaces(
+      projectId: string,
+      limit?: number,
+    ): Promise<StoryboardPanelAgentProjectWorkspace>;
+    cancelStoryboardPanelAgentRun(
+      input: ProductionCancelStoryboardPanelAgentRunRequest['payload'],
+    ): Promise<StoryboardPanelAgentWorkspace>;
+    adoptStoryboardPanelAgentCandidate(
+      input: ProductionAdoptStoryboardPanelAgentCandidateRequest['payload'],
+    ): Promise<StoryboardPanelAgentAdoptionResult>;
+    rejectStoryboardPanelAgentCandidate(
+      input: ProductionRejectStoryboardPanelAgentCandidateRequest['payload'],
+    ): Promise<StoryboardPanelAgentWorkspace>;
     getVisualBible(
       input: ProductionGetVisualBibleRequest['payload'],
     ): Promise<VisualBibleWorkspace>;
@@ -2347,6 +2392,89 @@ const bridge: NarrativeOSBridge = Object.freeze({
         productionRejectSceneShotAgentCandidateRequestSchema.shape.payload.parse(input);
       const response = productionRejectSceneShotAgentCandidateResponseSchema.parse(
         await ipcRenderer.invoke(PRODUCTION_REJECT_SCENE_SHOT_AGENT_CANDIDATE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    startStoryboardPanelAgentRun: async (
+      input: ProductionStartStoryboardPanelAgentRunRequest['payload'],
+    ): Promise<StoryboardPanelAgentWorkspace> => {
+      const payload =
+        productionStartStoryboardPanelAgentRunRequestSchema.shape.payload.parse(input);
+      const response = productionStartStoryboardPanelAgentRunResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getStoryboardPanelAgentWorkspace: async (
+      projectId: string,
+      scriptSceneId: string,
+    ): Promise<StoryboardPanelAgentWorkspace> => {
+      const payload = productionGetStoryboardPanelAgentWorkspaceRequestSchema.shape.payload.parse({
+        projectId,
+        scriptSceneId,
+      });
+      const response = productionGetStoryboardPanelAgentWorkspaceResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_GET_STORYBOARD_PANEL_AGENT_WORKSPACE_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    listStoryboardPanelAgentWorkspaces: async (
+      projectId: string,
+      limit = 50,
+    ): Promise<StoryboardPanelAgentProjectWorkspace> => {
+      const payload = productionListStoryboardPanelAgentWorkspacesRequestSchema.shape.payload.parse(
+        {
+          limit,
+          projectId,
+        },
+      );
+      const response = productionListStoryboardPanelAgentWorkspacesResponseSchema.parse(
+        await ipcRenderer.invoke(
+          PRODUCTION_LIST_STORYBOARD_PANEL_AGENT_WORKSPACES_CHANNEL,
+          payload,
+        ),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    cancelStoryboardPanelAgentRun: async (
+      input: ProductionCancelStoryboardPanelAgentRunRequest['payload'],
+    ): Promise<StoryboardPanelAgentWorkspace> => {
+      const payload =
+        productionCancelStoryboardPanelAgentRunRequestSchema.shape.payload.parse(input);
+      const response = productionCancelStoryboardPanelAgentRunResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_CANCEL_STORYBOARD_PANEL_AGENT_RUN_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    adoptStoryboardPanelAgentCandidate: async (
+      input: ProductionAdoptStoryboardPanelAgentCandidateRequest['payload'],
+    ): Promise<StoryboardPanelAgentAdoptionResult> => {
+      const payload =
+        productionAdoptStoryboardPanelAgentCandidateRequestSchema.shape.payload.parse(input);
+      const response = productionAdoptStoryboardPanelAgentCandidateResponseSchema.parse(
+        await ipcRenderer.invoke(
+          PRODUCTION_ADOPT_STORYBOARD_PANEL_AGENT_CANDIDATE_CHANNEL,
+          payload,
+        ),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    rejectStoryboardPanelAgentCandidate: async (
+      input: ProductionRejectStoryboardPanelAgentCandidateRequest['payload'],
+    ): Promise<StoryboardPanelAgentWorkspace> => {
+      const payload =
+        productionRejectStoryboardPanelAgentCandidateRequestSchema.shape.payload.parse(input);
+      const response = productionRejectStoryboardPanelAgentCandidateResponseSchema.parse(
+        await ipcRenderer.invoke(
+          PRODUCTION_REJECT_STORYBOARD_PANEL_AGENT_CANDIDATE_CHANNEL,
+          payload,
+        ),
       );
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;

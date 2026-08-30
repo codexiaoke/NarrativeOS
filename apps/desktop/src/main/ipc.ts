@@ -302,6 +302,18 @@ import {
   PRODUCTION_ADOPT_SCENE_SHOT_AGENT_CANDIDATE_OPERATION,
   PRODUCTION_REJECT_SCENE_SHOT_AGENT_CANDIDATE_CHANNEL,
   PRODUCTION_REJECT_SCENE_SHOT_AGENT_CANDIDATE_OPERATION,
+  PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_CHANNEL,
+  PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_OPERATION,
+  PRODUCTION_GET_STORYBOARD_PANEL_AGENT_WORKSPACE_CHANNEL,
+  PRODUCTION_GET_STORYBOARD_PANEL_AGENT_WORKSPACE_OPERATION,
+  PRODUCTION_LIST_STORYBOARD_PANEL_AGENT_WORKSPACES_CHANNEL,
+  PRODUCTION_LIST_STORYBOARD_PANEL_AGENT_WORKSPACES_OPERATION,
+  PRODUCTION_CANCEL_STORYBOARD_PANEL_AGENT_RUN_CHANNEL,
+  PRODUCTION_CANCEL_STORYBOARD_PANEL_AGENT_RUN_OPERATION,
+  PRODUCTION_ADOPT_STORYBOARD_PANEL_AGENT_CANDIDATE_CHANNEL,
+  PRODUCTION_ADOPT_STORYBOARD_PANEL_AGENT_CANDIDATE_OPERATION,
+  PRODUCTION_REJECT_STORYBOARD_PANEL_AGENT_CANDIDATE_CHANNEL,
+  PRODUCTION_REJECT_STORYBOARD_PANEL_AGENT_CANDIDATE_OPERATION,
   PRODUCTION_CREATE_SHOT_PLAN_CHANNEL,
   PRODUCTION_CREATE_SHOT_PLAN_OPERATION,
   PRODUCTION_CREATE_SHOT_SEQUENCE_CHANNEL,
@@ -371,6 +383,13 @@ import {
   createProductionAdoptSceneShotAgentCandidateRequest,
   createProductionRejectSceneShotAgentCandidateRequest,
   createSceneShotAgentErrorResponse,
+  createProductionStartStoryboardPanelAgentRunRequest,
+  createProductionGetStoryboardPanelAgentWorkspaceRequest,
+  createProductionListStoryboardPanelAgentWorkspacesRequest,
+  createProductionCancelStoryboardPanelAgentRunRequest,
+  createProductionAdoptStoryboardPanelAgentCandidateRequest,
+  createProductionRejectStoryboardPanelAgentCandidateRequest,
+  createStoryboardPanelAgentErrorResponse,
   createProductionCreateShotPlanRequest,
   createProductionCreateShotSequenceRequest,
   createProductionReorderShotSequenceRequest,
@@ -456,6 +475,18 @@ import {
   productionAdoptSceneShotAgentCandidateResponseSchema,
   productionRejectSceneShotAgentCandidateRequestSchema,
   productionRejectSceneShotAgentCandidateResponseSchema,
+  productionStartStoryboardPanelAgentRunRequestSchema,
+  productionStartStoryboardPanelAgentRunResponseSchema,
+  productionGetStoryboardPanelAgentWorkspaceRequestSchema,
+  productionGetStoryboardPanelAgentWorkspaceResponseSchema,
+  productionListStoryboardPanelAgentWorkspacesRequestSchema,
+  productionListStoryboardPanelAgentWorkspacesResponseSchema,
+  productionCancelStoryboardPanelAgentRunRequestSchema,
+  productionCancelStoryboardPanelAgentRunResponseSchema,
+  productionAdoptStoryboardPanelAgentCandidateRequestSchema,
+  productionAdoptStoryboardPanelAgentCandidateResponseSchema,
+  productionRejectStoryboardPanelAgentCandidateRequestSchema,
+  productionRejectStoryboardPanelAgentCandidateResponseSchema,
   productionCreateShotPlanRequestSchema,
   productionCreateShotPlanResponseSchema,
   productionCreateShotSequenceRequestSchema,
@@ -648,6 +679,7 @@ import {
   type DirectingPlansResponse,
   type SceneDirectingAgentResponse,
   type SceneShotAgentResponse,
+  type StoryboardPanelAgentResponse,
   type ShotContractsOperation,
   type ShotContractsResponse,
   type StoryboardPanelsOperation,
@@ -1374,6 +1406,84 @@ export function registerDesktopIpc(
     operation: PRODUCTION_REJECT_SCENE_SHOT_AGENT_CANDIDATE_OPERATION,
     requestSchema: productionRejectSceneShotAgentCandidateRequestSchema,
     responseSchema: productionRejectSceneShotAgentCandidateResponseSchema,
+  });
+  registerStoryboardPanelAgentHandler({
+    channel: PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionStartStoryboardPanelAgentRunRequest(
+        requestId,
+        productionStartStoryboardPanelAgentRunRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_OPERATION,
+    requestSchema: productionStartStoryboardPanelAgentRunRequestSchema,
+    responseSchema: productionStartStoryboardPanelAgentRunResponseSchema,
+  });
+  registerStoryboardPanelAgentHandler({
+    channel: PRODUCTION_GET_STORYBOARD_PANEL_AGENT_WORKSPACE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionGetStoryboardPanelAgentWorkspaceRequest(
+        requestId,
+        productionGetStoryboardPanelAgentWorkspaceRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_GET_STORYBOARD_PANEL_AGENT_WORKSPACE_OPERATION,
+    requestSchema: productionGetStoryboardPanelAgentWorkspaceRequestSchema,
+    responseSchema: productionGetStoryboardPanelAgentWorkspaceResponseSchema,
+  });
+  registerStoryboardPanelAgentHandler({
+    channel: PRODUCTION_LIST_STORYBOARD_PANEL_AGENT_WORKSPACES_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionListStoryboardPanelAgentWorkspacesRequest(
+        requestId,
+        productionListStoryboardPanelAgentWorkspacesRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_LIST_STORYBOARD_PANEL_AGENT_WORKSPACES_OPERATION,
+    requestSchema: productionListStoryboardPanelAgentWorkspacesRequestSchema,
+    responseSchema: productionListStoryboardPanelAgentWorkspacesResponseSchema,
+  });
+  registerStoryboardPanelAgentHandler({
+    channel: PRODUCTION_CANCEL_STORYBOARD_PANEL_AGENT_RUN_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionCancelStoryboardPanelAgentRunRequest(
+        requestId,
+        productionCancelStoryboardPanelAgentRunRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_CANCEL_STORYBOARD_PANEL_AGENT_RUN_OPERATION,
+    requestSchema: productionCancelStoryboardPanelAgentRunRequestSchema,
+    responseSchema: productionCancelStoryboardPanelAgentRunResponseSchema,
+  });
+  registerStoryboardPanelAgentHandler({
+    channel: PRODUCTION_ADOPT_STORYBOARD_PANEL_AGENT_CANDIDATE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionAdoptStoryboardPanelAgentCandidateRequest(
+        requestId,
+        productionAdoptStoryboardPanelAgentCandidateRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_ADOPT_STORYBOARD_PANEL_AGENT_CANDIDATE_OPERATION,
+    requestSchema: productionAdoptStoryboardPanelAgentCandidateRequestSchema,
+    responseSchema: productionAdoptStoryboardPanelAgentCandidateResponseSchema,
+  });
+  registerStoryboardPanelAgentHandler({
+    channel: PRODUCTION_REJECT_STORYBOARD_PANEL_AGENT_CANDIDATE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionRejectStoryboardPanelAgentCandidateRequest(
+        requestId,
+        productionRejectStoryboardPanelAgentCandidateRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_REJECT_STORYBOARD_PANEL_AGENT_CANDIDATE_OPERATION,
+    requestSchema: productionRejectStoryboardPanelAgentCandidateRequestSchema,
+    responseSchema: productionRejectStoryboardPanelAgentCandidateResponseSchema,
   });
   registerShotContractsHandler({
     channel: PRODUCTION_CREATE_SHOT_PLAN_CHANNEL,
@@ -2494,6 +2604,12 @@ export function registerDesktopIpc(
     ipcMain.removeHandler(PRODUCTION_CANCEL_SCENE_SHOT_AGENT_RUN_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_ADOPT_SCENE_SHOT_AGENT_CANDIDATE_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_REJECT_SCENE_SHOT_AGENT_CANDIDATE_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_GET_STORYBOARD_PANEL_AGENT_WORKSPACE_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_LIST_STORYBOARD_PANEL_AGENT_WORKSPACES_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_CANCEL_STORYBOARD_PANEL_AGENT_RUN_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_ADOPT_STORYBOARD_PANEL_AGENT_CANDIDATE_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_REJECT_STORYBOARD_PANEL_AGENT_CANDIDATE_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_CREATE_SHOT_PLAN_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_CREATE_SHOT_SEQUENCE_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_REORDER_SHOT_SEQUENCE_CHANNEL);
@@ -2660,6 +2776,63 @@ function registerSceneShotAgentHandler(options: {
         const protocolError = mapProtocolError(error, requestId);
         logKernelFailure(options.logger, options.operation, protocolError, requestId);
         return createSceneShotAgentErrorResponse(options.operation, requestId, protocolError);
+      }
+    },
+  );
+}
+
+function registerStoryboardPanelAgentHandler(options: {
+  readonly channel: string;
+  readonly createRequest: (
+    requestId: string,
+    payload: unknown,
+  ) => Parameters<KernelClient['request']>[0];
+  readonly kernelClient: KernelClient;
+  readonly logger: Logger;
+  readonly operation:
+    | typeof PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_OPERATION
+    | typeof PRODUCTION_GET_STORYBOARD_PANEL_AGENT_WORKSPACE_OPERATION
+    | typeof PRODUCTION_LIST_STORYBOARD_PANEL_AGENT_WORKSPACES_OPERATION
+    | typeof PRODUCTION_CANCEL_STORYBOARD_PANEL_AGENT_RUN_OPERATION
+    | typeof PRODUCTION_ADOPT_STORYBOARD_PANEL_AGENT_CANDIDATE_OPERATION
+    | typeof PRODUCTION_REJECT_STORYBOARD_PANEL_AGENT_CANDIDATE_OPERATION;
+  readonly requestSchema:
+    | typeof productionStartStoryboardPanelAgentRunRequestSchema
+    | typeof productionGetStoryboardPanelAgentWorkspaceRequestSchema
+    | typeof productionListStoryboardPanelAgentWorkspacesRequestSchema
+    | typeof productionCancelStoryboardPanelAgentRunRequestSchema
+    | typeof productionAdoptStoryboardPanelAgentCandidateRequestSchema
+    | typeof productionRejectStoryboardPanelAgentCandidateRequestSchema;
+  readonly responseSchema:
+    | typeof productionStartStoryboardPanelAgentRunResponseSchema
+    | typeof productionGetStoryboardPanelAgentWorkspaceResponseSchema
+    | typeof productionListStoryboardPanelAgentWorkspacesResponseSchema
+    | typeof productionCancelStoryboardPanelAgentRunResponseSchema
+    | typeof productionAdoptStoryboardPanelAgentCandidateResponseSchema
+    | typeof productionRejectStoryboardPanelAgentCandidateResponseSchema;
+}): void {
+  ipcMain.handle(
+    options.channel,
+    async (_event, payload: unknown): Promise<StoryboardPanelAgentResponse> => {
+      const requestId = randomUUID();
+      const parsedPayload = options.requestSchema.shape.payload.safeParse(payload);
+      if (!parsedPayload.success) {
+        return createStoryboardPanelAgentErrorResponse(
+          options.operation,
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await options.kernelClient.request(
+          options.createRequest(requestId, parsedPayload.data),
+          { timeoutMilliseconds: 30_000 },
+        );
+        return options.responseSchema.parse(response) as StoryboardPanelAgentResponse;
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(options.logger, options.operation, protocolError, requestId);
+        return createStoryboardPanelAgentErrorResponse(options.operation, requestId, protocolError);
       }
     },
   );

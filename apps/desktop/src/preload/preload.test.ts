@@ -54,6 +54,8 @@ import {
   PRODUCTION_CANCEL_SCENE_SHOT_AGENT_RUN_CHANNEL,
   PRODUCTION_ADOPT_SCENE_SHOT_AGENT_CANDIDATE_CHANNEL,
   PRODUCTION_REJECT_SCENE_SHOT_AGENT_CANDIDATE_CHANNEL,
+  PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_CHANNEL,
+  PRODUCTION_LIST_STORYBOARD_PANEL_AGENT_WORKSPACES_CHANNEL,
   PRODUCTION_GET_SHOT_WORKSPACE_CHANNEL,
   PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL,
   PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL,
@@ -1164,6 +1166,58 @@ describe('NarrativeOS preload project bridge', () => {
       { limit: 50, projectId: project.projectId },
     );
     expect('invoke' in bridge.production).toBe(false);
+  });
+
+  it('exposes storyboard-panel generation using ordinary creator language', async () => {
+    const scriptSceneId = '892c18d4-6055-48c9-8b9c-30b8dad10852';
+    const workspace = {
+      activeRun: null,
+      candidateHistory: [],
+      latestCandidate: null,
+      projectId: project.projectId,
+      reviewReadiness: { state: 'none' as const },
+      scene: null,
+    };
+    electron.invoke.mockImplementation(async (channel: string) => {
+      if (channel === PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_CHANNEL) {
+        return successResponse('production.startStoryboardPanelAgentRun', workspace);
+      }
+      if (channel === PRODUCTION_LIST_STORYBOARD_PANEL_AGENT_WORKSPACES_CHANNEL) {
+        return successResponse('production.listStoryboardPanelAgentWorkspaces', {
+          items: [workspace],
+          projectId: project.projectId,
+          truncated: false,
+        });
+      }
+      throw new Error('Unexpected channel');
+    });
+    const startInput = {
+      idempotencyKey,
+      instruction: '第一场先别切太碎，开门和发现档案被动过，各留一张关键画面。',
+      projectId: project.projectId,
+      provider: {
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        modelId: 'local-panel-designer',
+        providerId: 'loopback_openai' as const,
+      },
+      scriptSceneId,
+    };
+    expect(startInput.instruction).not.toMatch(/workflow|必须调用|JSON|UUID|工具/iu);
+
+    await expect(bridge.production.startStoryboardPanelAgentRun(startInput)).resolves.toEqual(
+      workspace,
+    );
+    await expect(
+      bridge.production.listStoryboardPanelAgentWorkspaces(project.projectId),
+    ).resolves.toEqual({
+      items: [workspace],
+      projectId: project.projectId,
+      truncated: false,
+    });
+    expect(electron.invoke).toHaveBeenCalledWith(
+      PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_CHANNEL,
+      startInput,
+    );
   });
 
   it('exposes only named Shot contract capabilities', async () => {
