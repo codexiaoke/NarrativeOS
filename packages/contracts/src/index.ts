@@ -158,6 +158,7 @@ export {
 } from './system-health';
 export * from './release';
 export * from './shot-contracts';
+export * from './shot-agent';
 export * from './storyboard-panels';
 export * from './storyboard-release';
 export * from './visual-classification';
