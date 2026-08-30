@@ -1,0 +1,191 @@
+import { randomUUID } from 'node:crypto';
+
+import { describe, expect, it } from 'vitest';
+
+import type {
+  ShotPlanVersion,
+  ShotSequenceVersion,
+  StoryboardPanelVersion,
+} from '@narrativeos/contracts';
+
+import type { StoryboardPanelAgentContextSource } from '../application/storyboard-panels-service';
+import { compileStoryboardPanelContext } from './storyboard-panel-context-compiler';
+import {
+  compileStoryboardPanelModelOutput,
+  storyboardPanelModelOutputSchema,
+  type StoryboardPanelReferenceContext,
+} from './storyboard-panel-model-output';
+
+describe('storyboard Panel model output', () => {
+  it('grounds ordinary creator language into artifact-free Panel and Timing drafts', () => {
+    const creatorRequest = '给第一场画一版分镜草图，动作转折多留两张。';
+    expect(creatorRequest).not.toMatch(/workflow|必须调用|JSON|UUID|工具/iu);
+    const references = createReferences();
+    const output = storyboardPanelModelOutputSchema.parse({
+      openQuestions: ['柜门打开前要不要多留一张手停住的画面？'],
+      shots: [
+        {
+          panels: [
+            {
+              actionState: '顾鸣刚推开档案室门。',
+              cameraState: '中景跟拍，门框压住画面左侧。',
+              caption: '顾鸣进入档案室。',
+              kind: 'start',
+              relativeFrame: 0,
+            },
+            {
+              actionState: '顾鸣的手停在被改写的柜门前。',
+              cameraState: '保持同一轴线，柜门编号成为视觉中心。',
+              caption: '他发现编号被人改过。',
+              kind: 'key_action',
+              relativeFrame: 120,
+            },
+          ],
+          shotIndex: 0,
+        },
+      ],
+      summary: '用入场和停手两张关键画面保留长镜头里的动作转折。',
+    });
+
+    const proposal = compileStoryboardPanelModelOutput(output, references);
+
+    expect(proposal.content.panels).toHaveLength(2);
+    expect(proposal.content.panels).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ artifact: null, relativeFrame: 0 }),
+        expect.objectContaining({ artifact: null, relativeFrame: 120 }),
+      ]),
+    );
+    expect(proposal.content.timingItems).toEqual([
+      expect.objectContaining({ durationFrames: 240, panelIds: expect.any(Array) }),
+    ]);
+    expect(proposal.content.panels[0]?.anchors.scriptBeatIds).toEqual([
+      references.plans[0]?.plan.anchors.scriptBeatIds[0],
+    ]);
+  });
+
+  it('rejects missing Shot coverage and frames outside the occurrence', () => {
+    const references = createReferences();
+    expect(() =>
+      compileStoryboardPanelModelOutput(
+        {
+          openQuestions: [],
+          shots: [],
+          summary: '缺少镜头。',
+        },
+        references,
+      ),
+    ).toThrow(/every locked Shot Plan/u);
+    expect(() =>
+      compileStoryboardPanelModelOutput(
+        {
+          openQuestions: [],
+          shots: [
+            {
+              panels: [
+                {
+                  actionState: '超出镜头时长。',
+                  cameraState: '固定机位。',
+                  caption: '非法帧。',
+                  kind: 'end',
+                  relativeFrame: 240,
+                },
+              ],
+              shotIndex: 0,
+            },
+          ],
+          summary: '非法帧。',
+        },
+        references,
+      ),
+    ).toThrow(/inside the Shot duration/u);
+  });
+
+  it('compiles a bounded context without leaking formal identifiers to the model', () => {
+    const references = createReferences();
+    const source: StoryboardPanelAgentContextSource = {
+      currentPanels: [],
+      currentTiming: null,
+      plans: references.plans.map((item) => item.plan),
+      sequence: references.sequence,
+    };
+    const compiled = compileStoryboardPanelContext({
+      instruction: '这场的动作转折多留两张，别把长镜头切碎。',
+      source,
+    });
+
+    expect(compiled.contextJson).not.toMatch(
+      /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/iu,
+    );
+    expect(compiled.userPrompt).toContain('这场的动作转折多留两张，别把长镜头切碎。');
+    expect(compiled.upstream.shotSequenceVersionId).toBe(references.sequence.shotSequenceVersionId);
+  });
+});
+
+function createReferences(): StoryboardPanelReferenceContext {
+  const shotPlanVersionId = randomUUID();
+  const scriptSceneId = randomUUID();
+  const upstream = {
+    cinematicVocabularyReleaseId: 'nos.cinematic:v1',
+    coveragePlanVersionId: randomUUID(),
+    deliveryBriefReleaseId: randomUUID(),
+    directingKnowledgeBindingVersionId: randomUUID(),
+    directingProfileVersionId: randomUUID(),
+    directingRulePackReleaseId: 'nos.directing-rules:v1',
+    sceneDramaticAnalysisVersionId: randomUUID(),
+    scriptReleaseId: randomUUID(),
+    stagingPlanVersionId: randomUUID(),
+    visualBibleReleaseId: randomUUID(),
+  };
+  const plan = {
+    anchors: {
+      scriptActionBlockIds: [randomUUID()],
+      scriptBeatIds: [randomUUID()],
+      scriptDialogueLineIds: [],
+    },
+    camera: {
+      angleConceptId: null,
+      cameraHeight: 'eye_level',
+      compositionConceptIds: ['nos.cinema.composition.attention_target'],
+      depthOfFieldIntent: '人物清晰，档案柜逐渐进入可辨认范围。',
+      lensIntent: '中等焦段跟拍。',
+      scaleConceptId: 'nos.cinema.camera.shot_scale.medium',
+      screenDirection: 'left_to_right',
+    },
+    continuityIntents: [],
+    emotionalTarget: '跟随人物进入未知空间。',
+    performanceActions: ['推门后放慢脚步。'],
+    purpose: '连续交代入场、空间和目标。',
+    shotId: randomUUID(),
+    shotPlanVersionId,
+    sound: {
+      ambienceIntent: '门外海风逐渐被室内嗡鸣取代。',
+      soundIntents: ['脚步逐渐清晰。'],
+    },
+    upstream,
+  } as unknown as ShotPlanVersion;
+  const sequence = {
+    items: [
+      {
+        sequenceItemId: randomUUID(),
+        shotPlanVersionId,
+        targetDurationFrames: 240,
+        transitionInFrames: 0,
+        transitionOutFrames: 0,
+      },
+    ],
+    scriptSceneRef: { scriptSceneId, version: 1 },
+    shotSequenceVersionId: randomUUID(),
+  } as unknown as ShotSequenceVersion;
+  return {
+    currentTiming: null,
+    plans: [
+      {
+        currentPanels: [] as StoryboardPanelVersion[],
+        maximumRelativeFrameExclusive: 240,
+        plan,
+      },
+    ],
+    sequence,
+  };
+}

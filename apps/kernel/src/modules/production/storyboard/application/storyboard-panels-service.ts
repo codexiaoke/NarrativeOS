@@ -9,6 +9,8 @@ import {
   type StoryboardDraftContent,
   type StoryboardDraftSession,
   type StoryboardSubmitResult,
+  type StoryboardPanelVersion,
+  type StoryboardTimingPlanVersion,
   type StoryboardWorkspace,
 } from '@narrativeos/contracts';
 import type { Logger } from '@narrativeos/diagnostics';
@@ -26,6 +28,13 @@ import { SqliteStoryboardPanelsRepository } from '../infrastructure/sqlite-story
 import type { ShotContractsReader, StoryboardArtifactReader } from './ports';
 
 const IMAGE_MEDIA_TYPES = new Set(['image/gif', 'image/jpeg', 'image/png', 'image/webp']);
+
+export interface StoryboardPanelAgentContextSource {
+  readonly currentPanels: readonly StoryboardPanelVersion[];
+  readonly currentTiming: StoryboardTimingPlanVersion | null;
+  readonly plans: readonly ShotPlanVersion[];
+  readonly sequence: ShotSequenceVersion;
+}
 
 export class StoryboardPanelsService {
   readonly #inFlight = new Map<
@@ -285,6 +294,24 @@ export class StoryboardPanelsService {
                   : 'ready',
         timingPlanVersions,
       });
+    } finally {
+      await repository.close();
+    }
+  }
+
+  public async getStoryboardPanelAgentContext(
+    projectId: string,
+    scriptSceneId: string,
+  ): Promise<StoryboardPanelAgentContextSource> {
+    const repository = await this.#open(projectId);
+    try {
+      const { plans, sequence } = await this.#resolveCurrent(projectId, scriptSceneId);
+      return {
+        currentPanels: repository.listCurrentPanels(scriptSceneId),
+        currentTiming: repository.getCurrentTiming(scriptSceneId),
+        plans,
+        sequence,
+      };
     } finally {
       await repository.close();
     }
