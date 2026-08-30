@@ -15,6 +15,8 @@ import {
   createProductionGetStoryboardPanelAgentWorkspaceRequest,
   createProductionRejectStoryboardPanelAgentCandidateRequest,
   createProductionStartStoryboardPanelAgentRunRequest,
+  createProductionEvaluateStoryboardContinuityRequest,
+  createProductionGetStoryboardReleaseWorkspaceRequest,
   narrativeGetScreenplayAgentWorkspaceResponseSchema,
   narrativeGetStructuredScriptResponseSchema,
   productionAdoptSceneDirectingAgentCandidateResponseSchema,
@@ -29,6 +31,8 @@ import {
   productionGetStoryboardPanelAgentWorkspaceResponseSchema,
   productionRejectStoryboardPanelAgentCandidateResponseSchema,
   productionStartStoryboardPanelAgentRunResponseSchema,
+  productionEvaluateStoryboardContinuityResponseSchema,
+  productionGetStoryboardReleaseWorkspaceResponseSchema,
   type ScreenplayAgentWorkspace,
   type SceneDirectingAgentWorkspace,
   type SceneShotAgentWorkspace,
@@ -339,6 +343,47 @@ export class ProjectDirectingToolService {
     };
   }
 
+  public async checkSceneContinuity(locator: OrdinarySceneLocator, instruction: string) {
+    const projectId = this.#requireProjectId();
+    const scene = await this.#resolveScene(locator);
+    const workspace = await this.#loadReleaseWorkspace(scene.scriptSceneId);
+    const response = productionEvaluateStoryboardContinuityResponseSchema.parse(
+      await this.#kernel.request(
+        createProductionEvaluateStoryboardContinuityRequest(randomUUID(), {
+          expectedCurrentReportVersionId: workspace.currentContinuityReportVersionId,
+          idempotencyKey: randomUUID(),
+          projectId,
+          reason: instruction.slice(0, 500),
+          scriptSceneId: scene.scriptSceneId,
+        }),
+      ),
+    );
+    if (!response.ok) throw kernelFailure(response.error);
+    const report = response.result;
+    const issues = report.items.filter((item) => item.outcome !== 'pass');
+    return {
+      contractVersion: 1,
+      counts: {
+        failed: report.items.filter((item) => item.outcome === 'fail').length,
+        passed: report.items.filter((item) => item.outcome === 'pass').length,
+        pending: report.items.filter((item) => item.outcome === 'unknown').length,
+        warnings: report.items.filter(
+          (item) => item.outcome === 'warning' || item.outcome === 'intentional_deviation',
+        ).length,
+      },
+      issues: issues.slice(0, 12).map((item) => ({
+        dimension: continuityDimensionLabel(item.dimension),
+        message: item.message,
+        outcome: continuityOutcomeLabel(item.outcome),
+        suggestion: item.suggestion,
+      })),
+      issuesTruncated: issues.length > 12,
+      message: `${sceneLabel(scene)}的正式分镜连续性检查完成：${continuityOverallLabel(report.overallResult)}。`,
+      result: continuityOverallLabel(report.overallResult),
+      scene: publicScene(scene),
+    };
+  }
+
   async #resolveScene(locator: OrdinarySceneLocator): Promise<ResolvedScene> {
     const [screenplay, scripts] = await Promise.all([
       this.#loadScreenplayWorkspace(),
@@ -470,6 +515,20 @@ export class ProjectDirectingToolService {
     return response.result;
   }
 
+  async #loadReleaseWorkspace(scriptSceneId: string) {
+    const response = productionGetStoryboardReleaseWorkspaceResponseSchema.parse(
+      await this.#kernel.request(
+        createProductionGetStoryboardReleaseWorkspaceRequest(randomUUID(), {
+          projectId: this.#requireProjectId(),
+          scriptSceneId,
+          storyboardReleaseId: null,
+        }),
+      ),
+    );
+    if (!response.ok) throw kernelFailure(response.error);
+    return response.result;
+  }
+
   #requireProjectId(): string {
     if (this.#projectId === null) {
       throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
@@ -555,6 +614,54 @@ function publicScene(scene: ResolvedScene) {
     heading: scene.heading,
     sceneNumber: scene.sceneNumber,
   };
+}
+
+function continuityDimensionLabel(
+  dimension:
+    | 'action'
+    | 'camera'
+    | 'eyeline'
+    | 'lighting'
+    | 'look'
+    | 'prop'
+    | 'screen_direction'
+    | 'sound'
+    | 'spatial'
+    | 'story_state',
+): string {
+  return {
+    action: '动作',
+    camera: '摄影机',
+    eyeline: '视线',
+    lighting: '光线',
+    look: '人物装造',
+    prop: '道具',
+    screen_direction: '画面方向',
+    sound: '声音',
+    spatial: '空间',
+    story_state: '故事状态',
+  }[dimension];
+}
+
+function continuityOutcomeLabel(
+  outcome: 'fail' | 'intentional_deviation' | 'pass' | 'unknown' | 'warning',
+): string {
+  return {
+    fail: '不通过',
+    intentional_deviation: '创作性偏离',
+    pass: '通过',
+    unknown: '待确认',
+    warning: '需要注意',
+  }[outcome];
+}
+
+function continuityOverallLabel(result: 'fail' | 'pass' | 'unknown' | 'warning'): string {
+  return {
+    fail: '不通过',
+    pass: '通过',
+    unknown: '待确认',
+    warning: '需要注意',
+  }[result];
 }
 
 function sceneLabel(scene: ResolvedScene): string {

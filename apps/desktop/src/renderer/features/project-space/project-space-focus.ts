@@ -22,6 +22,7 @@ const PROJECT_TOOL_NAMES = [
   'storyboard.start_scene_board',
   'storyboard.review_scene_shot_candidate',
   'storyboard.review_scene_board_candidate',
+  'storyboard.check_scene_continuity',
   'workflow.get_status',
   'workflow.start_current_stage',
 ] as const;
@@ -167,6 +168,21 @@ export function projectSpaceFocusFromTool(
     return toolName === 'directing.get_scene'
       ? { ...base, moduleId: 'storyboard', tabId: 'board', target }
       : { ...base, moduleId: 'production', tabId: 'pending', target };
+  }
+  if (toolName === 'storyboard.check_scene_continuity') {
+    const scene = ordinarySceneInput(event.input);
+    if (scene === null) return null;
+    return {
+      ...base,
+      moduleId: 'storyboard',
+      tabId: 'continuity',
+      target: {
+        label:
+          scene.episodeNumber === null
+            ? `第 ${String(scene.sceneNumber)} 场连续性`
+            : `第 ${String(scene.episodeNumber)} 集第 ${String(scene.sceneNumber)} 场连续性`,
+      },
+    };
   }
   if (
     toolName === 'storyboard.get_shot_candidate' ||

@@ -73,6 +73,17 @@ describe('projectSpaceFocusFromTool', () => {
       'pending',
       '第 1 集第 2 场分镜板',
     ],
+    [
+      'storyboard.check_scene_continuity',
+      {
+        episodeNumber: 1,
+        instruction: '看看人物走位、视线和道具位置有没有跳。',
+        sceneNumber: 2,
+      },
+      'storyboard',
+      'continuity',
+      '第 1 集第 2 场连续性',
+    ],
     ['workflow.get_status', undefined, 'production', 'progress', '创作进度'],
     [
       'workflow.start_current_stage',

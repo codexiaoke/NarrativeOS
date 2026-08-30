@@ -89,12 +89,18 @@ const OPENAI_SETTINGS: TextModelSettings = {
 test('routes ordinary creator language without teaching users internal tools', () => {
   const shotRequest = '第一集第一场别切太碎，先用一个长镜头跟着他进档案室。';
   const boardRequest = '开门、发现档案被动过、看沈叔反应，这三个时刻各留一张关键画面。';
+  const continuityRequest = '这版可以，再帮我看看人物走位、视线和船票的位置有没有跳。';
 
   expect(shotRequest).not.toMatch(/workflow|必须调用|JSON|UUID|工具/iu);
   expect(boardRequest).not.toMatch(/workflow|必须调用|JSON|UUID|工具/iu);
+  expect(continuityRequest).not.toMatch(/workflow|必须调用|JSON|UUID|工具/iu);
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('镜头数量、景别、机位、运动、时长或剪辑节奏');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('分镜草图、关键画面、动作转折画面或画板密度');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得把它错路由成镜头顺序设计');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
+    '人物装造、动作、视线、道具、光线、画面方向或声音是否跳变',
+  );
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('只检查已采用的正式分镜');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('由你把自然表达路由到合适能力');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('右侧待确认');
 });

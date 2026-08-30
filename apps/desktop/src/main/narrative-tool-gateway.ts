@@ -496,6 +496,16 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         runTool(() => directing.reviewSceneBoard({ episodeNumber, sceneNumber }, decision)),
     );
     server.registerTool(
+      'storyboard.check_scene_continuity',
+      {
+        description:
+          '当用户要求检查某一场已采用的正式分镜板是否有人物装造、动作、视线、道具、光线、画面方向或声音跳变时调用。只检查 Kernel 中已采用的正式内容，不检查聊天或待确认候选。',
+        inputSchema: directingStartSceneArgumentsSchema.shape,
+      },
+      async ({ episodeNumber, instruction, sceneNumber }) =>
+        runTool(() => directing.checkSceneContinuity({ episodeNumber, sceneNumber }, instruction)),
+    );
+    server.registerTool(
       'script.start_episode_draft',
       {
         description:

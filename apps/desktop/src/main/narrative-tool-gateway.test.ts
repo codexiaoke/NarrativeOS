@@ -20,6 +20,7 @@ import {
   NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION,
   NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_OPERATION,
   PROJECT_OPEN_OPERATION,
+  PRODUCTION_EVALUATE_STORYBOARD_CONTINUITY_OPERATION,
   PRODUCTION_GET_SHOT_WORKSPACE_OPERATION,
   PRODUCTION_GET_SCENE_DIRECTING_AGENT_WORKSPACE_OPERATION,
   PRODUCTION_REJECT_SCENE_DIRECTING_AGENT_CANDIDATE_OPERATION,
@@ -34,6 +35,7 @@ import {
   type ProjectDetails,
   type SceneDirectingAgentWorkspace,
   type SceneShotAgentWorkspace,
+  type ContinuityEvaluationReport,
   type StoryboardPanelAgentWorkspace,
   type ScreenplayAgentWorkspace,
   type StoryDevelopmentWorkflow,
@@ -164,6 +166,7 @@ describe('NarrativeToolGateway', () => {
         'script.start_episode_draft',
         'script.start_remaining_drafts',
         'storyboard.get_scene',
+        'storyboard.check_scene_continuity',
         'storyboard.get_panel_candidate',
         'storyboard.get_shot_candidate',
         'storyboard.get_status',
@@ -770,6 +773,51 @@ describe('NarrativeToolGateway', () => {
     expect(startRequest?.payload).toMatchObject({ instruction, scriptSceneId: SCRIPT_SCENE_ID });
   });
 
+  it('checks adopted storyboard continuity from an ordinary creator request', async () => {
+    const request = continuityRequest();
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+    const instruction = '这版可以，再帮我看看人物走位、视线和船票的位置有没有跳。';
+    expect(instruction).not.toMatch(/workflow|必须调用|JSON|UUID|工具/iu);
+
+    const result = await client.callTool({
+      arguments: { episodeNumber: 1, instruction, sceneNumber: 1 },
+      name: 'storyboard.check_scene_continuity',
+    });
+
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toEqual({
+      contractVersion: 1,
+      counts: { failed: 0, passed: 0, pending: 0, warnings: 0 },
+      issues: [],
+      issuesTruncated: false,
+      message: '第 1 集第 1 场的正式分镜连续性检查完成：通过。',
+      result: '通过',
+      scene: {
+        episodeNumber: 1,
+        episodeTitle: '雾灯',
+        heading: '内·旧灯塔一层·夜',
+        sceneNumber: 1,
+      },
+    });
+    expect(JSON.stringify(result.structuredContent)).not.toMatch(
+      /projectId|reportVersionId|scriptSceneId|shotSequenceVersionId|timingPlanVersionId/u,
+    );
+    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
+      NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
+      PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_OPERATION,
+      PRODUCTION_EVALUATE_STORYBOARD_CONTINUITY_OPERATION,
+    ]);
+    const evaluateRequest = request.mock.calls
+      .map(([input]) => input)
+      .find((input) => input.operation === PRODUCTION_EVALUATE_STORYBOARD_CONTINUITY_OPERATION);
+    expect(evaluateRequest?.payload).toMatchObject({
+      reason: instruction,
+      scriptSceneId: SCRIPT_SCENE_ID,
+    });
+  });
+
   it('lets the creator discard one scene-directing candidate using ordinary scene numbers', async () => {
     const request = directingRequest('actionable');
     const gateway = await startGateway(request);
@@ -1291,6 +1339,43 @@ function directingRequest(readiness: 'actionable' | 'none' | 'stale' = 'none') {
       return storyboardPanelWorkspaceSuccess(request, panelEmptyWorkspace);
     }
     throw new Error(`Unexpected Kernel operation: ${request.operation}`);
+  });
+}
+
+function continuityRequest() {
+  const base = directingRequest();
+  return vi.fn(async (request: InternalKernelRequest): Promise<InternalKernelResponse> => {
+    if (request.operation === PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: {
+          animaticTimelineVersions: [],
+          continuityReports: [],
+          currentAnimaticTimelineVersionId: null,
+          currentContinuityReportVersionId: null,
+          currentReleaseId: null,
+          intentionalDeviations: [],
+          issues: [],
+          projectId: PROJECT_ID,
+          releases: [],
+          scriptSceneRef: { scriptSceneId: SCRIPT_SCENE_ID, version: 1 },
+          state: 'ready',
+        },
+      };
+    }
+    if (request.operation === PRODUCTION_EVALUATE_STORYBOARD_CONTINUITY_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: continuityReport,
+      };
+    }
+    return base(request);
   });
 }
 
@@ -2117,6 +2202,53 @@ const panelEmptyWorkspace: StoryboardPanelAgentWorkspace = {
   projectId: PROJECT_ID,
   reviewReadiness: { state: 'none' },
   scene: directingScene,
+};
+
+const continuityReport: ContinuityEvaluationReport = {
+  changeSet: {
+    changeSetId: '906bbccf-f3c9-4fc5-9b41-f9b38415d001',
+    changedFieldIds: ['overallResult', 'items'],
+    createdAt: NOW,
+    fromVersionId: null,
+    reason: '检查正式分镜连续性。',
+    targetId: '906bbccf-f3c9-4fc5-9b41-f9b38415d002',
+    targetKind: 'continuity_report',
+    toVersionId: '906bbccf-f3c9-4fc5-9b41-f9b38415d003',
+  },
+  contentHash: 'e'.repeat(64),
+  continuityEdges: [],
+  continuityObligations: [],
+  continuityReportId: '906bbccf-f3c9-4fc5-9b41-f9b38415d002',
+  continuityReportVersionId: '906bbccf-f3c9-4fc5-9b41-f9b38415d003',
+  continuityStates: [],
+  createdAt: NOW,
+  createdBy: 'system',
+  evaluationRunId: '906bbccf-f3c9-4fc5-9b41-f9b38415d004',
+  impactAssessment: {
+    changeSetId: '906bbccf-f3c9-4fc5-9b41-f9b38415d001',
+    createdAt: NOW,
+    impactAssessmentId: '906bbccf-f3c9-4fc5-9b41-f9b38415d005',
+    items: [
+      {
+        area: 'timeline',
+        reason: '连续性报告将作为生成前门禁。',
+        requiresReview: false,
+        severity: 'advisory',
+      },
+    ],
+    ruleVersion: 'nos.storyboard.release-impact:v1',
+  },
+  intentionalDeviationVersionIds: [],
+  items: [],
+  overallResult: 'pass',
+  parentVersionId: null,
+  projectId: PROJECT_ID,
+  reason: '检查人物走位、视线和道具位置。',
+  ruleVersion: 'nos.storyboard.continuity.pre-generation:v1',
+  scriptSceneRef: { scriptSceneId: SCRIPT_SCENE_ID, version: 1 },
+  shotSequenceVersionId: '906bbccf-f3c9-4fc5-9b41-f9b38415d006',
+  timingPlanVersionId: '906bbccf-f3c9-4fc5-9b41-f9b38415d007',
+  version: 1,
 };
 
 function directingCandidateWorkspace(
