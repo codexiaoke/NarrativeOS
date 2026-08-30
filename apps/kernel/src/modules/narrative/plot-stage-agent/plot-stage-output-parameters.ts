@@ -22,7 +22,7 @@ const SCENE_ARRAY_LIMITS: Readonly<Record<string, number>> = {
   addresseeCharacterIds: 16,
   beatContractUpserts: 2,
   decisionProposals: 3,
-  elements: 16,
+  elements: 6,
   openQuestions: 3,
   options: 3,
   participants: 16,
@@ -55,7 +55,7 @@ export function createPlotStageOutputParameters(
       ? { arrayLimits: EPISODE_ARRAY_LIMITS, defaultArrayMaximum: 4, stringMaximum: 600 }
       : stageId === 'plot_structure'
         ? { arrayLimits: PLOT_ARRAY_LIMITS, defaultArrayMaximum: 8, stringMaximum: 300 }
-        : { arrayLimits: SCENE_ARRAY_LIMITS, defaultArrayMaximum: 4, stringMaximum: 500 },
+        : { arrayLimits: SCENE_ARRAY_LIMITS, defaultArrayMaximum: 4, stringMaximum: 320 },
   ) as Record<string, unknown>;
   return isEpisodeExpansion
     ? simplifyEpisodeExpansionTransportSchema(constrained)

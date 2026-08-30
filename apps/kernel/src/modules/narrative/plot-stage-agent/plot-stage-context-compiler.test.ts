@@ -305,6 +305,9 @@ describe('projectCompletedPlotStageConversation', () => {
     expect(compilation.contextJson).not.toContain('secretOntologySentinel');
     expect(compilation.systemPrompt).toContain('只规划锁定上下文 scenePlanning.targetEpisode');
     expect(compilation.systemPrompt).toContain('该场最多 2 个 Beat');
+    expect(compilation.systemPrompt).toContain('使用 4–6 个按发生顺序交错的 Action/Dialogue');
+    expect(compilation.systemPrompt).toContain('不能超过 6 个');
+    expect(compilation.systemPrompt).toContain('text 不超过 80 个汉字');
     expect(compilation.systemPrompt).toContain(
       'sceneContractUpserts 每项只允许 advancesObligationIds',
     );

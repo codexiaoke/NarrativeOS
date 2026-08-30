@@ -19,8 +19,10 @@ describe('createPlotStageOutputParameters', () => {
     const treatment = property(sceneChanges, 'sceneTreatmentUpserts').items as Readonly<
       Record<string, unknown>
     >;
-    expect(property(treatment, 'elements').maxItems).toBe(16);
+    expect(property(treatment, 'elements').maxItems).toBe(6);
     expect(property(treatment, 'participants').maxItems).toBe(16);
+    expect(property(treatment, 'dramaticAction').maxLength).toBe(320);
+    expect(property(scene, 'summary').maxLength).toBe(320);
     expect(treatment.required).not.toContain('elements');
     expect(treatment.required).not.toContain('exitHook');
     expect(treatment.required).not.toContain('participants');
