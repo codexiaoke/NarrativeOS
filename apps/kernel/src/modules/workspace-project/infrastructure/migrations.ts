@@ -45,6 +45,7 @@ import { LEGACY_PLOT_STAGE_CANDIDATE_CLEANUP_MIGRATION_SQL } from './legacy-plot
 import { LEGACY_SCENE_PLANNING_CANDIDATE_CLEANUP_MIGRATION_SQL } from './legacy-scene-planning-candidate-cleanup-migration';
 import { SCENE_DIRECTING_AGENT_MIGRATION_SQL } from './scene-directing-agent-migration';
 import { SCENE_SHOT_AGENT_MIGRATION_SQL } from './scene-shot-agent-migration';
+import { STORYBOARD_PANEL_AGENT_MIGRATION_SQL } from './storyboard-panel-agent-migration';
 
 interface SqlMigration {
   readonly id: string;
@@ -1370,6 +1371,10 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0046_project_scene_shot_agent',
     sql: SCENE_SHOT_AGENT_MIGRATION_SQL,
   },
+  {
+    id: '0047_project_storyboard_panel_agent',
+    sql: STORYBOARD_PANEL_AGENT_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -1431,6 +1436,7 @@ export const PROJECT_LEGACY_SCENE_PLANNING_CANDIDATE_CLEANUP_MIGRATION_ID =
   '0044_project_legacy_scene_planning_candidate_cleanup';
 export const PROJECT_SCENE_DIRECTING_AGENT_MIGRATION_ID = '0045_project_scene_directing_agent';
 export const PROJECT_SCENE_SHOT_AGENT_MIGRATION_ID = '0046_project_scene_shot_agent';
+export const PROJECT_STORYBOARD_PANEL_AGENT_MIGRATION_ID = '0047_project_storyboard_panel_agent';
 
 export function findFirstPendingProjectMigrationId(
   database: Database.Database,
