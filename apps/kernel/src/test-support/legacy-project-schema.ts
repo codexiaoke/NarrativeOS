@@ -1,6 +1,27 @@
 import type Database from 'better-sqlite3';
 
 function dropSceneTreatmentSchema(database: Database.Database): void {
+  const sceneDirectingAgentPresent = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'production_scene_directing_agent_runs'",
+    )
+    .get();
+  if (sceneDirectingAgentPresent !== undefined) {
+    database.exec(`
+      DROP TABLE production_scene_directing_agent_outbox;
+      DROP TABLE production_scene_directing_agent_audit_log;
+      DROP TABLE production_scene_directing_agent_review_commands;
+      DROP TABLE production_scene_directing_agent_adoptions;
+      DROP TABLE production_scene_directing_agent_candidates;
+      DROP TABLE production_scene_directing_agent_attempts;
+      DROP TABLE production_scene_directing_agent_runs;
+    `);
+  }
+  database
+    .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0045_project_scene_directing_agent'",
+    )
+    .run();
   database
     .prepare(
       "DELETE FROM schema_migrations WHERE migration_id = '0044_project_legacy_scene_planning_candidate_cleanup'",
