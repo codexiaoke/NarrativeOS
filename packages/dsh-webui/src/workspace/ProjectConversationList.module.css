@@ -42,6 +42,34 @@
   font: var(--nos-font-ui-caption);
 }
 
+.emptyState {
+  display: grid;
+  gap: var(--nos-space-1);
+}
+
+.create {
+  width: fit-content;
+  padding: 0 var(--nos-space-3);
+  margin: 0 var(--nos-space-3);
+  border: 1px solid var(--nos-sys-color-border-default);
+  border-radius: var(--nos-radius-full);
+  color: var(--nos-sys-color-text-accent);
+  background: transparent;
+  font: var(--nos-font-ui-caption);
+  line-height: 26px;
+  cursor: pointer;
+}
+
+.create:hover {
+  border-color: var(--nos-sys-color-border-focus);
+  background: var(--nos-sys-color-surface-hover);
+}
+
+.create:focus-visible {
+  outline: none;
+  box-shadow: var(--nos-shadow-focus);
+}
+
 .errorState {
   display: flex;
   align-items: flex-start;

@@ -5,6 +5,7 @@ import clsx from 'clsx';
 import {
   IconCloseFill14,
   IconFolderOpen16,
+  IconPlusOutline16,
   IconSearchOutline16,
   StateDot,
 } from '../primitives/index.ts';
@@ -39,6 +40,7 @@ export interface ProjectConversationListProps {
   expandSidebar(): void;
   onOpenProject(projectId: string | null): void;
   onOpenSession(sessionId: string, projectId: string | null): void;
+  onRequestCreate(): void;
   onRetryProjects(): void;
 }
 
@@ -55,6 +57,7 @@ export function ProjectConversationList({
   expandSidebar,
   onOpenProject,
   onOpenSession,
+  onRequestCreate,
   onRetryProjects,
 }: ProjectConversationListProps) {
   const [searchExpanded, setSearchExpanded] = useState(false);
@@ -179,6 +182,17 @@ export function ProjectConversationList({
             )}
           </div>
         </div>
+        <div className={clsx(css.headerActions, searchExpanded && css.headerActionsHidden)}>
+          <button
+            aria-label="新建项目"
+            className={css.iconButton}
+            onClick={onRequestCreate}
+            title="新建项目"
+            type="button"
+          >
+            <IconPlusOutline16 size={14} />
+          </button>
+        </div>
       </div>
       <ListViewport>
         <div aria-label="项目树" className={adapterCss.tree}>
@@ -194,7 +208,14 @@ export function ProjectConversationList({
               </button>
             </div>
           )}
-          {projectStatus === 'ready' && projects.length === 0 && <ListStatus>暂无项目</ListStatus>}
+          {projectStatus === 'ready' && projects.length === 0 && (
+            <div className={adapterCss.emptyState}>
+              <ListStatus>暂无项目</ListStatus>
+              <button className={adapterCss.create} onClick={onRequestCreate} type="button">
+                创建第一个项目
+              </button>
+            </div>
+          )}
           {projectStatus === 'ready' &&
             groupedContent.groups.length > 0 &&
             groupedContent.groups.map(({ conversations: projectConversations, project }) => {

@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   AiProviderCatalog,
   AiProviderProfile,
+  ProjectCreateRequest,
+  ProjectDetails,
   ProjectSummary,
   TextModelSettings,
 } from '@narrativeos/contracts';
@@ -18,7 +20,10 @@ import type {
 } from '@narrativeos/runtime-contracts';
 
 import { App } from './app';
-import { writeSessionProjectBinding } from './features/sidebar/session-project-bindings';
+import {
+  readSessionProjectBinding,
+  writeSessionProjectBinding,
+} from './features/sidebar/session-project-bindings';
 
 class ResizeObserverStub {
   observe(): void {}
@@ -134,6 +139,38 @@ const projects: readonly ProjectSummary[] = [
     status: 'active',
   },
 ];
+
+const createdProject: ProjectDetails = {
+  createdAt: '2026-08-31T12:00:00.000Z',
+  creationSource: 'blank',
+  deliveryClassification: {
+    aspectRatio: '9:16',
+    contentFormTermId: 'nos.delivery.form.dynamic_comic',
+    createdAt: '2026-08-31T12:00:00.000Z',
+    createdBy: 'user',
+    deliveryClassificationVersionId: '9257c839-ce96-4b77-8bd7-f3eb140168a4',
+    language: 'zh-CN',
+    primaryPlatform: 'douyin',
+    privacy: 'cloud-allowed',
+    projectId: '16269d68-024a-4af5-822a-f6fb365895ff',
+    provenance: 'user-confirmed',
+    quality: 'standard',
+    reason: '创建项目时确认的生产基线。',
+    reviewStatus: 'accepted',
+    rights: 'original',
+    structure: {
+      kind: 'series',
+      targetEpisodeCount: 3,
+      targetEpisodeDurationSeconds: 90,
+    },
+    version: 1,
+    vocabularyReleaseId: 'nos.core.creative:v1',
+  },
+  formatVersion: 1,
+  name: 'C 端验收项目',
+  projectId: '16269d68-024a-4af5-822a-f6fb365895ff',
+  status: 'active',
+};
 
 function fakeBridge(stored?: RuntimeStoredConversation) {
   let listener: ((event: RuntimeEvent) => void) | undefined;
@@ -265,6 +302,10 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
         }),
       },
       projects: {
+        create: vi.fn(async (input: ProjectCreateRequest['payload']) => {
+          void input;
+          return createdProject;
+        }),
         list: vi.fn(async () => projects),
       },
       system: {
@@ -356,6 +397,7 @@ describe('App', () => {
     expect(screen.getByText('把片段或场景交给我')).toBeTruthy();
     expect(screen.getByRole('textbox', { name: '描述你想创作的内容' })).toBeTruthy();
     expect(screen.getByRole('navigation', { name: '项目与对话' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '新建项目' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '打开对话：新对话' })).toBeTruthy();
     expect(document.querySelector('[data-window-drag-region]')).toBeTruthy();
     expect(screen.queryByText('登录')).toBeNull();
@@ -372,13 +414,18 @@ describe('App', () => {
       name: '打开对话：新对话',
     });
     expect(firstProjectConversation.getAttribute('aria-current')).toBe('page');
+    const startSessionCallsBeforeProjectBrowse = runtime.bridge.dsh.startSession.mock.calls.length;
     fireEvent.click(secondProject);
-    const secondProjectConversation = within(
-      screen.getByRole('region', { name: '项目：雨夜车站' }),
-    ).getByRole('button', {
-      name: '打开对话：新对话',
-    });
-    expect(secondProjectConversation.getAttribute('aria-current')).toBe('page');
+    expect(secondProject.getAttribute('aria-current')).toBe('page');
+    expect(firstProjectConversation.getAttribute('aria-current')).toBe('page');
+    expect(
+      within(screen.getByRole('region', { name: '项目：雨夜车站' })).queryByRole('button', {
+        name: '打开对话：新对话',
+      }),
+    ).toBeNull();
+    expect(runtime.bridge.dsh.startSession).toHaveBeenCalledTimes(
+      startSessionCallsBeforeProjectBrowse,
+    );
     expect(screen.queryByText('首页')).toBeNull();
     expect(screen.queryByText('最近创作')).toBeNull();
     expect(screen.queryByText('扩展分集')).toBeNull();
@@ -393,7 +440,16 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
 
     fireEvent.click(screen.getByRole('button', { name: '新建对话' }));
-    expect(screen.getAllByRole('button', { name: '打开对话：新对话' })).toHaveLength(1);
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole('region', { name: '项目：雨夜车站' })).getByRole('button', {
+          name: '打开对话：新对话',
+        }),
+      ).toBeTruthy();
+    });
+    expect(runtime.bridge.dsh.startSession).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: projects[1]?.projectId }),
+    );
 
     fireEvent.click(screen.getByRole('button', { name: '收起侧栏' }));
     await waitFor(() => {
@@ -401,6 +457,112 @@ describe('App', () => {
       expect(screen.queryByRole('button', { name: '打开对话：新对话' })).toBeNull();
       expect(screen.getByRole('button', { name: '搜索对话' })).toBeTruthy();
     });
+  });
+
+  it('creates a usable project from the sidebar and starts a fresh bound conversation', async () => {
+    const runtime = fakeBridge();
+    render(<App bridge={runtime.bridge} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '新建项目' }));
+    expect(screen.getByRole('dialog', { name: /新建项目/ })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('项目名称'), {
+      target: { value: 'C 端验收项目' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }));
+    fireEvent.change(screen.getByLabelText('目标集数'), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText('单集时长（秒）'), { target: { value: '75' } });
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }));
+    expect((screen.getByLabelText('隐私策略') as HTMLSelectElement).value).toBe('cloud-allowed');
+    fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
+
+    await waitFor(() => {
+      expect(runtime.bridge.projects.create).toHaveBeenCalledTimes(1);
+    });
+    expect(runtime.bridge.projects.create).toHaveBeenCalledWith({
+      creationSource: 'blank',
+      deliveryClassification: {
+        aspectRatio: '9:16',
+        contentFormTermId: 'nos.delivery.form.dynamic_comic',
+        language: 'zh-CN',
+        primaryPlatform: 'douyin',
+        privacy: 'cloud-allowed',
+        quality: 'standard',
+        rights: 'original',
+        structure: {
+          kind: 'series',
+          targetEpisodeCount: 3,
+          targetEpisodeDurationSeconds: 75,
+        },
+      },
+      idempotencyKey: expect.any(String),
+      name: 'C 端验收项目',
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /新建项目/ })).toBeNull();
+      expect(screen.getByRole('button', { name: '打开项目：C 端验收项目' })).toBeTruthy();
+      expect(
+        within(screen.getByRole('region', { name: '项目：C 端验收项目' })).getByRole('button', {
+          name: '打开对话：新对话',
+        }),
+      ).toBeTruthy();
+    });
+    expect(runtime.bridge.dsh.startSession).toHaveBeenCalledWith({
+      projectId: createdProject.projectId,
+      sessionId: expect.stringMatching(/^story-/),
+    });
+  });
+
+  it('keeps creation input after failure and reuses its idempotency key on retry', async () => {
+    const runtime = fakeBridge();
+    runtime.bridge.projects.create
+      .mockRejectedValueOnce(new Error('项目服务暂时不可用'))
+      .mockResolvedValueOnce(createdProject);
+    render(<App bridge={runtime.bridge} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '新建项目' }));
+    fireEvent.change(screen.getByLabelText('项目名称'), { target: { value: '重试项目' } });
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }));
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }));
+    fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain('项目服务暂时不可用');
+    expect(screen.getByText('重试项目')).toBeTruthy();
+    const firstKey = runtime.bridge.projects.create.mock.calls[0]?.[0].idempotencyKey;
+    fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
+
+    await waitFor(() => {
+      expect(runtime.bridge.projects.create).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole('dialog', { name: /新建项目/ })).toBeNull();
+    });
+    expect(runtime.bridge.projects.create.mock.calls[1]?.[0].idempotencyKey).toBe(firstKey);
+  });
+
+  it('does not expose or persist a new conversation when runtime session start fails', async () => {
+    const runtime = fakeBridge();
+    render(<App bridge={runtime.bridge} />);
+    await boundSessionId(runtime, projects[0]?.projectId);
+    const originalConversation = within(
+      screen.getByRole('region', { name: '项目：雾灯' }),
+    ).getByRole('button', { name: '打开对话：新对话' });
+
+    fireEvent.click(screen.getByRole('button', { name: '打开项目：雨夜车站' }));
+    runtime.bridge.dsh.startSession.mockRejectedValueOnce(new Error('切换会话失败'));
+    fireEvent.click(screen.getByRole('button', { name: '新建对话' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('切换会话失败')).toBeTruthy();
+    });
+    expect(originalConversation.getAttribute('aria-current')).toBe('page');
+    expect(
+      within(screen.getByRole('region', { name: '项目：雨夜车站' })).queryByRole('button', {
+        name: '打开对话：新对话',
+      }),
+    ).toBeNull();
+    const failedSessionId = runtime.bridge.dsh.startSession.mock.calls.at(-1)?.[0]?.sessionId;
+    expect(failedSessionId).toBeDefined();
+    expect(
+      readSessionProjectBinding(window.localStorage, failedSessionId ?? 'missing-session'),
+    ).toBeNull();
   });
 
   it('allows retrying the real project list after a load failure', async () => {

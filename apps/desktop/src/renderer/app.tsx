@@ -21,6 +21,8 @@ import type {
   AiProviderCredentialStatus,
   AiProviderDiscoverModelsRequest,
   AiProviderDiscoveredModels,
+  ProjectCreateRequest,
+  ProjectDetails,
   ProjectSummary,
   SystemHealthResult,
   TextModelConfiguration,
@@ -41,6 +43,10 @@ import {
   NarrativeSettingsCenter,
   type SettingsSectionId,
 } from './features/settings/NarrativeSettingsCenter';
+import {
+  CreateProjectDialog,
+  type ProjectCreationDraft,
+} from './features/projects/CreateProjectDialog';
 import { ProjectSpacePanel } from './features/project-space/ProjectSpacePanel';
 import {
   projectSpaceFocusFromTool,
@@ -75,6 +81,7 @@ interface AppBridge extends ProjectSpaceBridge {
   };
   readonly dsh: DshRuntimeBridge;
   readonly projects: {
+    create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;
     list(): Promise<readonly ProjectSummary[]>;
   };
   readonly system: {
@@ -186,6 +193,12 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const [selectedSessionId, setSelectedSessionId] = useState(initialSession.id);
   const [projectList, setProjectList] = useState<ProjectListState>({ status: 'loading' });
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [createProjectOpen, setCreateProjectOpen] = useState(false);
+  const [projectCreating, setProjectCreating] = useState(false);
+  const [projectCreateError, setProjectCreateError] = useState<string | null>(null);
+  const [projectCreateIdempotencyKey, setProjectCreateIdempotencyKey] = useState<string | null>(
+    null,
+  );
   const [draft, setDraft] = useState('');
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus | null>(null);
   const [modelCatalog, setModelCatalog] = useState<RuntimeModelCatalog | null>(null);
@@ -237,20 +250,23 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
         if (initialProjectId !== null) {
           void bridge.dsh
             .startSession({ projectId: initialProjectId, sessionId: initialSession.id })
+            .then(() => {
+              if (sequence !== projectLoadSequence.current) return;
+              setSessions((current) =>
+                current.map((session) => {
+                  if (
+                    session.id !== initialSession.id ||
+                    !session.blank ||
+                    session.projectId !== null
+                  ) {
+                    return session;
+                  }
+                  writeSessionProjectBinding(window.localStorage, session.id, initialProjectId);
+                  return { ...session, projectId: initialProjectId };
+                }),
+              );
+            })
             .catch((error: unknown) => setRuntimeError(errorMessage(error)));
-          setSessions((current) =>
-            current.map((session) => {
-              if (
-                session.id !== initialSession.id ||
-                !session.blank ||
-                session.projectId !== null
-              ) {
-                return session;
-              }
-              writeSessionProjectBinding(window.localStorage, session.id, initialProjectId);
-              return { ...session, projectId: initialProjectId };
-            }),
-          );
         }
       })
       .catch((error: unknown) => {
@@ -309,6 +325,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           ),
         );
         setSelectedSessionId(restored.id);
+        setSelectedProjectId(restored.projectId);
         setModelCatalog(models);
       } catch (error: unknown) {
         if (cancelled || sequence !== sessionLoadSequence.current) return;
@@ -405,98 +422,133 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
     [bridge],
   );
 
+  const createAndSelectSession = useCallback(
+    async (projectId: string | null): Promise<boolean> => {
+      const sequence = ++sessionLoadSequence.current;
+      const session = newSession(projectId);
+      setRuntimeError(null);
+      try {
+        await bridge.dsh.startSession({ projectId: session.projectId, sessionId: session.id });
+      } catch (error: unknown) {
+        if (sequence === sessionLoadSequence.current) setRuntimeError(errorMessage(error));
+        return false;
+      }
+      if (sequence !== sessionLoadSequence.current) return false;
+
+      writeSessionProjectBinding(window.localStorage, session.id, projectId);
+      setSessions((current) => [session, ...current.filter((item) => !item.blank)]);
+      setSelectedSessionId(session.id);
+      setSelectedProjectId(projectId);
+      if (projectId !== null) setProjectSpaceOpen(true);
+      setDraft('');
+
+      try {
+        const models = await bridge.dsh.listModels({ sessionId: session.id });
+        if (sequence === sessionLoadSequence.current) setModelCatalog(models);
+      } catch (error: unknown) {
+        if (sequence === sessionLoadSequence.current) setRuntimeError(errorMessage(error));
+      }
+      return true;
+    },
+    [bridge],
+  );
+
   const startSession = useCallback(() => {
-    sessionLoadSequence.current += 1;
-    const session = newSession(selectedProjectId);
-    writeSessionProjectBinding(window.localStorage, session.id, selectedProjectId);
-    setSessions((current) => [session, ...current.filter((item) => !item.blank)]);
-    setSelectedSessionId(session.id);
-    setDraft('');
-    setRuntimeError(null);
-    void bridge.dsh
-      .startSession({ projectId: session.projectId, sessionId: session.id })
-      .then(() => bridge.dsh.listModels({ sessionId: session.id }))
-      .then(setModelCatalog)
-      .catch((error: unknown) => {
-        setRuntimeError(errorMessage(error));
-      });
-  }, [bridge, selectedProjectId]);
+    void createAndSelectSession(selectedProjectId);
+  }, [createAndSelectSession, selectedProjectId]);
 
   const selectSession = useCallback(
-    (sessionId: string) => {
+    async (sessionId: string): Promise<void> => {
       const summary = sessions.find((session) => session.id === sessionId);
       if (summary === undefined) return;
       const sequence = ++sessionLoadSequence.current;
-      setSelectedSessionId(sessionId);
       setRuntimeError(null);
       const stored = summary.hydrated
         ? Promise.resolve(summary)
         : bridge.dsh
             .loadStoredSession({ sessionId })
-            .then((stored) => restoreConversation(stored, summary.projectId))
-            .then((restored) => {
-              if (sequence !== sessionLoadSequence.current) return restored;
-              setSessions((current) =>
-                current.map((session) => (session.id === restored.id ? restored : session)),
-              );
-              return restored;
-            });
-      void Promise.all([
-        bridge.dsh.startSession({ projectId: summary.projectId, sessionId }),
-        stored,
-      ])
-        .then(() => bridge.dsh.listModels({ sessionId }))
-        .then((models) => {
+            .then((conversation) => restoreConversation(conversation, summary.projectId));
+      try {
+        const restored = await stored;
+        await bridge.dsh.startSession({ projectId: summary.projectId, sessionId });
+        if (sequence !== sessionLoadSequence.current) return;
+        setSessions((current) =>
+          current.map((session) => (session.id === restored.id ? restored : session)),
+        );
+        setSelectedSessionId(sessionId);
+        setSelectedProjectId(summary.projectId);
+        if (summary.projectId !== null) setProjectSpaceOpen(true);
+        try {
+          const models = await bridge.dsh.listModels({ sessionId });
           if (sequence === sessionLoadSequence.current) setModelCatalog(models);
-        })
-        .catch((error: unknown) => {
+        } catch (error: unknown) {
           if (sequence === sessionLoadSequence.current) setRuntimeError(errorMessage(error));
-        });
+        }
+      } catch (error: unknown) {
+        if (sequence === sessionLoadSequence.current) setRuntimeError(errorMessage(error));
+      }
     },
     [bridge, sessions],
   );
 
-  const openProject = useCallback(
-    (projectId: string | null) => {
-      setSelectedProjectId(projectId);
-      if (projectId !== null) setProjectSpaceOpen(true);
-      if (
-        selectedSession !== undefined &&
-        selectedSession.blank &&
-        selectedSession.messages.length === 0
-      ) {
-        void bridge.dsh
-          .startSession({ projectId, sessionId: selectedSession.id })
-          .catch((error: unknown) => setRuntimeError(errorMessage(error)));
-      }
-      setSessions((current) =>
-        current.map((session) => {
-          if (session.id !== selectedSessionId || !session.blank || session.messages.length > 0) {
-            return session;
-          }
-          writeSessionProjectBinding(window.localStorage, session.id, projectId);
-          return { ...session, projectId };
-        }),
-      );
-    },
-    [bridge, selectedSession, selectedSessionId],
-  );
+  const openProject = useCallback((projectId: string | null) => {
+    setSelectedProjectId(projectId);
+    if (projectId !== null) setProjectSpaceOpen(true);
+  }, []);
 
   const openSession = useCallback(
-    (sessionId: string, projectId: string | null) => {
-      setSelectedProjectId(projectId);
-      if (projectId !== null) setProjectSpaceOpen(true);
-      setSessions((current) =>
-        current.map((session) =>
-          session.id === sessionId && session.projectId !== projectId
-            ? { ...session, projectId }
-            : session,
-        ),
-      );
-      writeSessionProjectBinding(window.localStorage, sessionId, projectId);
-      selectSession(sessionId);
+    (sessionId: string) => {
+      void selectSession(sessionId);
     },
     [selectSession],
+  );
+
+  const requestCreateProject = useCallback(() => {
+    setProjectCreateIdempotencyKey(crypto.randomUUID());
+    setProjectCreateError(null);
+    setCreateProjectOpen(true);
+  }, []);
+
+  const cancelCreateProject = useCallback(() => {
+    if (projectCreating) return;
+    setCreateProjectOpen(false);
+    setProjectCreateError(null);
+    setProjectCreateIdempotencyKey(null);
+  }, [projectCreating]);
+
+  const createProject = useCallback(
+    (draft: ProjectCreationDraft) => {
+      if (projectCreating || projectCreateIdempotencyKey === null) return;
+      setProjectCreating(true);
+      setProjectCreateError(null);
+      void bridge.projects
+        .create({ ...draft, idempotencyKey: projectCreateIdempotencyKey })
+        .then((details) => {
+          projectLoadSequence.current += 1;
+          const summary = projectSummaryFromDetails(details);
+          setProjectList((current) => ({
+            items: [
+              summary,
+              ...(current.status === 'ready'
+                ? current.items.filter((item) => item.projectId !== details.projectId)
+                : []),
+            ],
+            status: 'ready',
+          }));
+          setSelectedProjectId(details.projectId);
+          setProjectSpaceOpen(true);
+          setCreateProjectOpen(false);
+          setProjectCreateIdempotencyKey(null);
+          void createAndSelectSession(details.projectId);
+        })
+        .catch((error: unknown) => {
+          setProjectCreateError(errorMessage(error));
+        })
+        .finally(() => {
+          setProjectCreating(false);
+        });
+    },
+    [bridge, createAndSelectSession, projectCreateIdempotencyKey, projectCreating],
   );
 
   const selectModel = useCallback(
@@ -750,6 +802,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
                     }
                     onOpenProject={openProject}
                     onOpenSession={openSession}
+                    onRequestCreate={requestCreateProject}
                     onRetryProjects={retryProjects}
                     projectError={projectList.status === 'error' ? projectList.message : null}
                     projectStatus={projectList.status}
@@ -798,6 +851,14 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           </svg>
           <span>项目空间</span>
         </button>
+      )}
+      {createProjectOpen && (
+        <CreateProjectDialog
+          creating={projectCreating}
+          error={projectCreateError}
+          onCancel={cancelCreateProject}
+          onCreate={createProject}
+        />
       )}
       <NarrativeSettingsCenter
         activeSection={settingsSection}
@@ -929,6 +990,16 @@ function newSession(projectId: string | null): CreativeSession {
     projectId,
     title: '新对话',
     updatedAt: Date.now(),
+  };
+}
+
+function projectSummaryFromDetails(details: ProjectDetails): ProjectSummary {
+  return {
+    createdAt: details.createdAt,
+    formatVersion: details.formatVersion,
+    name: details.name,
+    projectId: details.projectId,
+    status: details.status,
   };
 }
 
