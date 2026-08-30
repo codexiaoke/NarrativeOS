@@ -243,6 +243,37 @@ test('creates stable sessions and rejects invalid external session ids', () => {
   );
 });
 
+test('reports a redacted phase diagnostic when a structured Agent cannot start', async () => {
+  const root = join(tmpdir(), 'narrativeos-dsh-agent-diagnostic');
+  const onAgentRuntimeFailure = vi.fn();
+  const runtime = new DshRuntimeAdapter({
+    credentialResolver: { resolve: async () => 'sk-test-only' },
+    dataRoot: join(root, 'sessions'),
+    modelConfigurationProvider: {
+      get: async () => Promise.reject(new Error('settings failed apiKey=secret-value')),
+    },
+    onAgentRuntimeFailure,
+    resourceRoot: join(root, 'resources'),
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: toolBindingProvider(),
+    workspaceRoot: root,
+  });
+
+  const response = await runtime.handleAgentRuntimeRequest(
+    structuredAgentRequest(
+      '50000000-0000-4000-8000-000000000020',
+      '50000000-0000-4000-8000-000000000021',
+    ),
+  );
+
+  expect(response).toMatchObject({ error: { code: 'AGENT_RUNTIME_FAILED' }, ok: false });
+  expect(onAgentRuntimeFailure).toHaveBeenCalledWith({
+    message: 'settings failed apiKey=[redacted]',
+    phase: 'model-settings',
+    runId: '50000000-0000-4000-8000-000000000020',
+  });
+});
+
 test('switches to a non-DeepSeek Provider and projects DSH reasoning, tool, subagent, and workflow events', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-events-'));
   const resources = join(root, 'resources');

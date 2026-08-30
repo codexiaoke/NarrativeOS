@@ -191,6 +191,8 @@ if (!hasSingleInstanceLock) {
         credentialResolver: credentialBroker,
         dataRoot: path.join(app.getPath('userData'), 'dsh', 'sessions'),
         modelConfigurationProvider,
+        onAgentRuntimeFailure: ({ message, phase, runId }) =>
+          logger.error('dsh.agent-runtime-failed', { message, phase, runId }),
         resourceRoot: dshResourceRoot,
         sourceRoot: resolveDshSourceRoot(),
         toolBindingProvider: narrativeToolGateway,

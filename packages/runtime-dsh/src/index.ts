@@ -81,6 +81,11 @@ export interface DshRuntimeOptions {
   readonly dataRoot: string;
   readonly environment?: NodeJS.ProcessEnv;
   readonly modelConfigurationProvider: RuntimeModelConfigurationProvider;
+  readonly onAgentRuntimeFailure?: (failure: {
+    readonly message: string;
+    readonly phase: string;
+    readonly runId: string;
+  }) => void;
   readonly resourceRoot: string;
   readonly sourceRoot: string;
   readonly toolBindingProvider: RuntimeProjectToolBindingProvider;
@@ -399,11 +404,15 @@ export class DshRuntimeAdapter {
       void slot.client?.cancel(slot.sessionId).catch(() => {});
     }, this.#options.agentRunTimeoutMilliseconds ?? DEFAULT_AGENT_RUN_TIMEOUT_MILLISECONDS);
     timeout.unref();
+    let phase = 'model-settings';
     try {
       const settings = await this.#modelSettings();
+      phase = 'model-selection';
       const configured = resolveAgentRuntimeModel(settings, request.payload.model);
+      phase = 'credential';
       const apiKey = await this.#resolveCredential(configured.profile);
       if (slot.settled) return await slot.completion;
+      phase = 'output-tool';
       const binding = validateToolBinding(
         this.#options.toolBindingProvider.issueAgent(request.payload.outputTool),
       );
@@ -418,6 +427,7 @@ export class DshRuntimeAdapter {
           ? STRUCTURED_AGENT_REASONING_EFFORT
           : (configured.model.reasoningEfforts[0] ?? 'off'),
       };
+      phase = 'launch-spec';
       const launch = await this.#resolveLaunchSpec(configured.profile, selection, apiKey, binding, {
         configName: 'agent-runtime.yml',
         sessionRoot: join(this.#options.dataRoot, '..', 'agent-runs'),
@@ -431,16 +441,20 @@ export class DshRuntimeAdapter {
           this.#handleAgentNotification(slot, notification),
         );
         slot.client = client;
+        phase = 'initialize';
         await client.initialize({
           cwd: this.#options.workspaceRoot,
           model: selection.modelId,
           provider: runtimeProviderRoute(configured.profile),
         });
         if (slot.settled) return await slot.completion;
+        phase = 'prompt';
         await client.prompt(slot.sessionId, request.payload.userPrompt);
+        phase = 'agent-turn';
       }
       return await slot.completion;
-    } catch {
+    } catch (error) {
+      this.#reportAgentRuntimeFailure(slot.runId, phase, error);
       settleAgentExecution(slot, agentRuntimeError(slot.requestId, 'AGENT_RUNTIME_FAILED'));
       return await slot.completion;
     } finally {
@@ -465,6 +479,13 @@ export class DshRuntimeAdapter {
   #handleAgentNotification(slot: AgentExecutionSlot, notification: DshNotification): void {
     if (slot.settled) return;
     if (notification.method === 'runtime.closed') {
+      this.#reportAgentRuntimeFailure(
+        slot.runId,
+        'runtime-closed',
+        typeof notification.params.message === 'string'
+          ? notification.params.message
+          : 'DSH Runtime closed unexpectedly.',
+      );
       settleAgentExecution(slot, agentRuntimeError(slot.requestId, 'AGENT_RUNTIME_CLOSED'));
       return;
     }
@@ -523,9 +544,22 @@ export class DshRuntimeAdapter {
     if (event.type === 'turn/end') {
       const reason = asRecord(data.reason);
       if (reason?.kind === 'error') {
+        const turnError = asRecord(reason.error);
+        this.#reportAgentRuntimeFailure(
+          slot.runId,
+          'agent-turn',
+          typeof turnError?.message === 'string' ? turnError.message : 'Agent turn failed.',
+        );
         settleAgentExecution(slot, agentRuntimeError(slot.requestId, 'AGENT_RUNTIME_FAILED'));
       }
     }
+  }
+
+  #reportAgentRuntimeFailure(runId: string, phase: string, error: unknown): void {
+    const message = sanitizeAgentRuntimeDiagnostic(
+      error instanceof Error ? error.message : String(error),
+    );
+    this.#options.onAgentRuntimeFailure?.({ message, phase, runId });
   }
 
   #scheduleMissingAgentOutput(slot: AgentExecutionSlot): void {
@@ -1131,6 +1165,13 @@ function agentRuntimeError(requestId: string, code: string): AgentRuntimeExecute
     operation: AGENT_RUNTIME_EXECUTE_OPERATION,
     requestId,
   });
+}
+
+function sanitizeAgentRuntimeDiagnostic(message: string): string {
+  return message
+    .replaceAll(/Bearer\s+[A-Za-z0-9._~-]+/giu, 'Bearer [redacted]')
+    .replaceAll(/(api[_-]?key|authorization)\s*[:=]\s*[^\s,;]+/giu, '$1=[redacted]')
+    .slice(0, 2_000);
 }
 
 function completedAgentRuntimeResponse(
