@@ -730,7 +730,11 @@ function ModelSettings({
       >
         <div className={css.statusRow}>
           <StatusChip positive={status?.configured === true}>
-            {status?.configured === true ? '可用' : '缺少凭据'}
+            {status?.secureStorageAvailable === false
+              ? '安全存储不可用'
+              : status?.configured === true
+                ? '可用'
+                : '缺少凭据'}
           </StatusChip>
           <span className={css.mutedValue}>{draft.protocol}</span>
         </div>
@@ -771,6 +775,11 @@ function ModelSettings({
 
         {draft.authentication.kind === 'api-key' && (
           <div className={css.credentialPanel}>
+            {status?.secureStorageAvailable === false && (
+              <p className={css.error} role="alert">
+                系统钥匙串当前不可用。请使用已正确签名的应用，并检查钥匙串授权后重试。
+              </p>
+            )}
             <div className={css.fieldRow}>
               <label className={css.field} htmlFor="settings-provider-api-key">
                 <span>API Key（只写，不会回显）</span>
@@ -1428,7 +1437,11 @@ function formatTime(value: string): string {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : '设置操作失败。';
+  if (!(error instanceof Error)) return '设置操作失败。';
+  if (error.message.includes('Secure credential storage is unavailable.')) {
+    return '系统钥匙串当前不可用。请使用已正确签名的应用，并检查钥匙串授权后重试。';
+  }
+  return error.message;
 }
 
 function commandErrorMessage(error: unknown): string {

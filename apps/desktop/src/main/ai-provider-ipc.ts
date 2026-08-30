@@ -38,6 +38,7 @@ import type { Logger } from '@narrativeos/diagnostics';
 import { KernelClientError, type KernelClient } from '@narrativeos/kernel-client';
 
 import { AiProviderConnectionError, type AiProviderService } from './ai-provider-service';
+import { CredentialBrokerError } from './credential-broker';
 
 export function registerAiProviderIpc(
   service: AiProviderService,
@@ -290,6 +291,15 @@ function requestError(traceId: string, error: unknown): ProtocolError {
       code: 'NOT_FOUND',
       message: 'The AI Provider Profile was not found.',
       retryable: false,
+      traceId,
+    };
+  }
+  if (error instanceof CredentialBrokerError) {
+    return {
+      code: 'DEPENDENCY_ERROR',
+      details: { reason: error.code.toLowerCase() },
+      message: 'Secure credential storage is unavailable.',
+      retryable: error.code === 'CREDENTIAL_STORAGE_UNAVAILABLE',
       traceId,
     };
   }

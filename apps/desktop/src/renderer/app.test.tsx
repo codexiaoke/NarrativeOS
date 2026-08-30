@@ -84,6 +84,14 @@ const unconfiguredCatalog: AiProviderCatalog = {
   profiles: catalog.profiles.map((profile) => ({ ...profile, configured: false })),
 };
 
+const unavailableCredentialCatalog: AiProviderCatalog = {
+  ...unconfiguredCatalog,
+  profiles: unconfiguredCatalog.profiles.map((profile) => ({
+    ...profile,
+    secureStorageAvailable: false,
+  })),
+};
+
 const modelCatalog = {
   models: [
     {
@@ -775,6 +783,42 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Agent 与工具' }));
     expect(await screen.findByText('当前 DSH Runtime 未开放会话命令列表。')).toBeTruthy();
     expect(screen.getByText('并行工作流')).toBeTruthy();
+  });
+
+  it('explains unavailable system credential storage in user-facing language', async () => {
+    const runtime = fakeBridge();
+    runtime.bridge.aiProviders.getCatalog.mockResolvedValue(unavailableCredentialCatalog);
+    render(<App bridge={runtime.bridge} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    fireEvent.click(screen.getByRole('button', { name: '模型' }));
+
+    expect(await screen.findByText('安全存储不可用')).toBeTruthy();
+    expect(
+      screen.getByText('系统钥匙串当前不可用。请使用已正确签名的应用，并检查钥匙串授权后重试。'),
+    ).toBeTruthy();
+  });
+
+  it('localizes credential storage failures returned by the desktop bridge', async () => {
+    const runtime = fakeBridge();
+    runtime.bridge.aiProviders.getCatalog.mockResolvedValue(unconfiguredCatalog);
+    runtime.bridge.aiProviders.saveCredential.mockRejectedValue(
+      new Error('DEPENDENCY_ERROR: Secure credential storage is unavailable.'),
+    );
+    render(<App bridge={runtime.bridge} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    fireEvent.click(screen.getByRole('button', { name: '模型' }));
+    fireEvent.change(await screen.findByLabelText(/API Key/u), {
+      target: { value: 'sk-replacement-key' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存凭据' }));
+
+    expect(
+      await screen.findByText(
+        '系统钥匙串当前不可用。请使用已正确签名的应用，并检查钥匙串授权后重试。',
+      ),
+    ).toBeTruthy();
   });
 
   it('restores the latest durable DSH conversation on startup', async () => {

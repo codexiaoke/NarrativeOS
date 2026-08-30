@@ -26,6 +26,10 @@ try {
   }
 
   if (exitCode === 0) {
+    exitCode = await verifyMacOsSignature(desktopRoot);
+  }
+
+  if (exitCode === 0) {
     exitCode = await run(resolvePackagedExecutable(desktopRoot), [], desktopRoot, {
       NARRATIVEOS_SMOKE_TEST: '1',
       NARRATIVEOS_SMOKE_WORKSPACE_ROOT: workspaceRoot,
@@ -37,6 +41,25 @@ try {
   }
 } finally {
   await rm(workspaceRoot, { force: true, recursive: true });
+}
+
+function resolvePackagedApplication(desktopRoot) {
+  const buildArchitecture = process.env.npm_config_arch ?? process.arch;
+  return path.join(
+    desktopRoot,
+    'out',
+    `NarrativeOS-${process.platform}-${buildArchitecture}`,
+    'NarrativeOS.app',
+  );
+}
+
+async function verifyMacOsSignature(desktopRoot) {
+  if (process.platform !== 'darwin') return 0;
+  return run(
+    '/usr/bin/codesign',
+    ['--verify', '--deep', '--strict', resolvePackagedApplication(desktopRoot)],
+    desktopRoot,
+  );
 }
 
 function resolvePackagedExecutable(desktopRoot) {

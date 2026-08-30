@@ -5,6 +5,21 @@ import { FusesPlugin } from '@electron-forge/plugin-fuses';
 import { VitePlugin } from '@electron-forge/plugin-vite';
 import type { ForgeConfig } from '@electron-forge/shared-types';
 
+const macOsSigningIdentity = process.env.NARRATIVEOS_MACOS_SIGN_IDENTITY?.trim();
+const macOsSigning =
+  process.platform !== 'darwin'
+    ? {}
+    : {
+        osxSign:
+          macOsSigningIdentity === undefined || macOsSigningIdentity === ''
+            ? {
+                identity: '-',
+                identityValidation: false,
+                optionsForFile: () => ({ hardenedRuntime: false, timestamp: 'none' }),
+              }
+            : { identity: macOsSigningIdentity },
+      };
+
 const config: ForgeConfig = {
   makers: [new MakerZIP({}, ['darwin', 'linux', 'win32'])],
   packagerConfig: {
@@ -14,6 +29,7 @@ const config: ForgeConfig = {
     extraResource: ['../../resources/dsh'],
     executableName: 'NarrativeOS',
     name: 'NarrativeOS',
+    ...macOsSigning,
     ...(process.env.NARRATIVEOS_ELECTRON_ZIP_DIR === undefined
       ? {}
       : { electronZipDir: process.env.NARRATIVEOS_ELECTRON_ZIP_DIR }),

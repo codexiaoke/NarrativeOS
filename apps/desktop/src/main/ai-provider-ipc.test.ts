@@ -16,7 +16,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerAiProviderIpc } from './ai-provider-ipc';
 import { AiProviderService } from './ai-provider-service';
-import type { CredentialBroker } from './credential-broker';
+import { CredentialBrokerError, type CredentialBroker } from './credential-broker';
 
 type IpcHandler = (event: unknown, payload: unknown) => Promise<unknown>;
 
@@ -107,6 +107,32 @@ describe('AI Provider IPC', () => {
 
     expect(response).toMatchObject({ error: { code: 'VALIDATION_ERROR' }, ok: false });
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it('reports unavailable secure storage without exposing credential details', async () => {
+    const save = vi.fn(async () => {
+      throw new CredentialBrokerError('CREDENTIAL_STORAGE_UNAVAILABLE');
+    });
+    registerAiProviderIpc(
+      new AiProviderService(credentialBroker({ save }), []),
+      kernelClient().client,
+    );
+
+    const response = await getHandler(AI_PROVIDER_SAVE_CREDENTIAL_CHANNEL)(undefined, {
+      apiKey: 'sk-private-test-value',
+      profileId: PROFILE.id,
+    });
+
+    expect(response).toMatchObject({
+      error: {
+        code: 'DEPENDENCY_ERROR',
+        details: { reason: 'credential_storage_unavailable' },
+        message: 'Secure credential storage is unavailable.',
+        retryable: true,
+      },
+      ok: false,
+    });
+    expect(JSON.stringify(response)).not.toContain('sk-private-test-value');
   });
 
   it('registers every named Provider operation without a generic IPC entry point', () => {
