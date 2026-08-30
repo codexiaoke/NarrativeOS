@@ -15,6 +15,7 @@ import type {
   StoryPlotStageAgentWorkspace,
   StoryStageAgentWorkspace,
   StoryboardReleaseWorkspace,
+  StoryboardPanelAgentProjectWorkspace,
   StoryboardWorkspace,
   StructuredScriptCollection,
   StructuredScriptVersion,
@@ -700,18 +701,61 @@ describe('ProjectSpacePanel', () => {
       />,
     );
 
-    expect(await screen.findByRole('heading', { name: '内景·旧灯塔档案室·雾夜' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { name: '内景·旧灯塔档案室·雾夜 · 镜头方案' }),
+    ).toBeTruthy();
     expect(screen.getByText('一个长镜头跟着顾鸣进入档案室，停在被改写的柜门前。')).toBeTruthy();
     expect(screen.getByText('镜头 1 · 连续交代入场、空间和目标 · 视频 · 240 帧')).toBeTruthy();
     expect(screen.getByText('推门后要不要让海风声立刻消失？')).toBeTruthy();
     expect(screen.queryByText(SHOT_CANDIDATE_ID)).toBeNull();
     expect(screen.queryByText('内部模型推理不应该显示')).toBeNull();
 
-    fireEvent.click(reviewButton('内景·旧灯塔档案室·雾夜', '放弃'));
+    fireEvent.click(reviewButton('内景·旧灯塔档案室·雾夜 · 镜头方案', '放弃'));
     await waitFor(() => expect(rejectSceneShotAgentCandidate).toHaveBeenCalledOnce());
     expect(rejectSceneShotAgentCandidate).toHaveBeenCalledWith(
       expect.objectContaining({
         candidateId: SHOT_CANDIDATE_ID,
+        idempotencyKey: expect.any(String),
+        projectId: project.projectId,
+      }),
+    );
+  });
+
+  it('shows key storyboard frames in Pending and lets the creator discard them', async () => {
+    const workspace = storyboardPanelWorkspace.items[0];
+    if (workspace === undefined) throw new Error('Missing storyboard panel fixture.');
+    const rejectStoryboardPanelAgentCandidate = vi.fn(async () => workspace);
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getCreativeBriefAgentWorkspace: async () => emptyCreativeBriefWorkspace,
+          getScreenplayAgentWorkspace: async () => emptyScreenplayWorkspace,
+          getStoryAgentWorkspace: async () => emptyStoryCoreWorkspace,
+          listStoryboardPanelAgentWorkspaces: async () => storyboardPanelWorkspace,
+          rejectStoryboardPanelAgentCandidate,
+        })}
+        focusRequest={focusRequest('production', 'pending', {
+          label: '看看开门和发现线索的关键画面',
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: '内景·旧灯塔档案室·雾夜 · 关键画面' }),
+    ).toBeTruthy();
+    expect(screen.getByText('用三张画面保留开门、发现线索和沈叔躲闪的反应。')).toBeTruthy();
+    expect(screen.getByText('画格 1 · 起始 · 第 0 帧 · 顾鸣推开档案室的门')).toBeTruthy();
+    expect(screen.getByText('沈叔的反应要不要单独留一格？')).toBeTruthy();
+    expect(screen.queryByText(STORYBOARD_PANEL_CANDIDATE_ID)).toBeNull();
+    expect(screen.queryByText(/rationale/iu)).toBeNull();
+
+    fireEvent.click(reviewButton('内景·旧灯塔档案室·雾夜 · 关键画面', '放弃'));
+    await waitFor(() => expect(rejectStoryboardPanelAgentCandidate).toHaveBeenCalledOnce());
+    expect(rejectStoryboardPanelAgentCandidate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        candidateId: STORYBOARD_PANEL_CANDIDATE_ID,
         idempotencyKey: expect.any(String),
         projectId: project.projectId,
       }),
@@ -835,6 +879,9 @@ function projectSpaceBridge(overrides: {
   readonly adoptSceneDirectingAgentCandidate?: NonNullable<
     ProjectSpaceBridge['production']['adoptSceneDirectingAgentCandidate']
   >;
+  readonly adoptStoryboardPanelAgentCandidate?: NonNullable<
+    ProjectSpaceBridge['production']['adoptStoryboardPanelAgentCandidate']
+  >;
   readonly adoptStoryAgentCandidate?: NonNullable<
     ProjectSpaceBridge['narrative']['adoptStoryAgentCandidate']
   >;
@@ -865,6 +912,9 @@ function projectSpaceBridge(overrides: {
   readonly listSceneShotAgentWorkspaces?: NonNullable<
     ProjectSpaceBridge['production']['listSceneShotAgentWorkspaces']
   >;
+  readonly listStoryboardPanelAgentWorkspaces?: NonNullable<
+    ProjectSpaceBridge['production']['listStoryboardPanelAgentWorkspaces']
+  >;
   readonly rejectScreenplayAgentCandidate?: NonNullable<
     ProjectSpaceBridge['narrative']['rejectScreenplayAgentCandidate']
   >;
@@ -879,6 +929,9 @@ function projectSpaceBridge(overrides: {
   >;
   readonly rejectSceneShotAgentCandidate?: NonNullable<
     ProjectSpaceBridge['production']['rejectSceneShotAgentCandidate']
+  >;
+  readonly rejectStoryboardPanelAgentCandidate?: NonNullable<
+    ProjectSpaceBridge['production']['rejectStoryboardPanelAgentCandidate']
   >;
 }): ProjectSpaceBridge {
   const unsupported = async (): Promise<never> => {
@@ -933,6 +986,9 @@ function projectSpaceBridge(overrides: {
       ...(overrides.adoptSceneDirectingAgentCandidate === undefined
         ? {}
         : { adoptSceneDirectingAgentCandidate: overrides.adoptSceneDirectingAgentCandidate }),
+      ...(overrides.adoptStoryboardPanelAgentCandidate === undefined
+        ? {}
+        : { adoptStoryboardPanelAgentCandidate: overrides.adoptStoryboardPanelAgentCandidate }),
       ...(overrides.getVisualBible === undefined
         ? {}
         : { getVisualBible: overrides.getVisualBible }),
@@ -945,12 +1001,18 @@ function projectSpaceBridge(overrides: {
       listSceneShotAgentWorkspaces:
         overrides.listSceneShotAgentWorkspaces ??
         (async (projectId) => ({ items: [], projectId, truncated: false })),
+      listStoryboardPanelAgentWorkspaces:
+        overrides.listStoryboardPanelAgentWorkspaces ??
+        (async (projectId) => ({ items: [], projectId, truncated: false })),
       ...(overrides.rejectSceneDirectingAgentCandidate === undefined
         ? {}
         : { rejectSceneDirectingAgentCandidate: overrides.rejectSceneDirectingAgentCandidate }),
       ...(overrides.rejectSceneShotAgentCandidate === undefined
         ? {}
         : { rejectSceneShotAgentCandidate: overrides.rejectSceneShotAgentCandidate }),
+      ...(overrides.rejectStoryboardPanelAgentCandidate === undefined
+        ? {}
+        : { rejectStoryboardPanelAgentCandidate: overrides.rejectStoryboardPanelAgentCandidate }),
     },
   };
 }
@@ -1201,6 +1263,7 @@ const SCRIPT_SCENE_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30504';
 const SCRIPT_BEAT_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30505';
 const DIRECTING_CANDIDATE_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30701';
 const SHOT_CANDIDATE_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30801';
+const STORYBOARD_PANEL_CANDIDATE_ID = 'f07c3c61-169d-4e6d-80db-55a7bff30901';
 
 const sceneDirectingWorkspace: SceneDirectingAgentProjectWorkspace = {
   items: [
@@ -1363,6 +1426,39 @@ const sceneShotWorkspace = {
   projectId: project.projectId,
   truncated: false,
 } as unknown as SceneShotAgentProjectWorkspace;
+
+const storyboardPanelWorkspace = {
+  items: [
+    {
+      activeRun: null,
+      candidateHistory: [],
+      latestCandidate: {
+        candidateId: STORYBOARD_PANEL_CANDIDATE_ID,
+        content: {
+          panels: [
+            {
+              caption: '顾鸣推开档案室的门',
+              kind: 'start',
+              relativeFrame: 0,
+            },
+          ],
+          timingItems: [{}],
+        },
+        openQuestions: ['沈叔的反应要不要单独留一格？'],
+        status: 'pending',
+        summary: '用三张画面保留开门、发现线索和沈叔躲闪的反应。',
+      },
+      projectId: project.projectId,
+      reviewReadiness: { state: 'actionable' },
+      scene: {
+        heading: '内景·旧灯塔档案室·雾夜',
+        scriptSceneId: SCRIPT_SCENE_ID,
+      },
+    },
+  ],
+  projectId: project.projectId,
+  truncated: false,
+} as unknown as StoryboardPanelAgentProjectWorkspace;
 
 const sceneCandidateWorkspace: StoryPlotStageAgentWorkspace = {
   ...emptyScenePlanningWorkspace,

@@ -129,6 +129,20 @@ import type {
   SceneDirectingAgentAdoptionResult,
   SceneDirectingAgentProjectWorkspace,
   SceneDirectingAgentWorkspace,
+  ProductionStartSceneShotAgentRunRequest,
+  ProductionCancelSceneShotAgentRunRequest,
+  ProductionAdoptSceneShotAgentCandidateRequest,
+  ProductionRejectSceneShotAgentCandidateRequest,
+  SceneShotAgentAdoptionResult,
+  SceneShotAgentProjectWorkspace,
+  SceneShotAgentWorkspace,
+  ProductionStartStoryboardPanelAgentRunRequest,
+  ProductionCancelStoryboardPanelAgentRunRequest,
+  ProductionAdoptStoryboardPanelAgentCandidateRequest,
+  ProductionRejectStoryboardPanelAgentCandidateRequest,
+  StoryboardPanelAgentAdoptionResult,
+  StoryboardPanelAgentProjectWorkspace,
+  StoryboardPanelAgentWorkspace,
   SceneDramaticAnalysisVersion,
   StagingPlanVersion,
   ProductionCreateShotPlanRequest,
@@ -513,6 +527,46 @@ declare global {
         rejectSceneDirectingAgentCandidate(
           input: ProductionRejectSceneDirectingAgentCandidateRequest['payload'],
         ): Promise<SceneDirectingAgentWorkspace>;
+        startSceneShotAgentRun(
+          input: ProductionStartSceneShotAgentRunRequest['payload'],
+        ): Promise<SceneShotAgentWorkspace>;
+        getSceneShotAgentWorkspace(
+          projectId: string,
+          scriptSceneId: string,
+        ): Promise<SceneShotAgentWorkspace>;
+        listSceneShotAgentWorkspaces(
+          projectId: string,
+          limit?: number,
+        ): Promise<SceneShotAgentProjectWorkspace>;
+        cancelSceneShotAgentRun(
+          input: ProductionCancelSceneShotAgentRunRequest['payload'],
+        ): Promise<SceneShotAgentWorkspace>;
+        adoptSceneShotAgentCandidate(
+          input: ProductionAdoptSceneShotAgentCandidateRequest['payload'],
+        ): Promise<SceneShotAgentAdoptionResult>;
+        rejectSceneShotAgentCandidate(
+          input: ProductionRejectSceneShotAgentCandidateRequest['payload'],
+        ): Promise<SceneShotAgentWorkspace>;
+        startStoryboardPanelAgentRun(
+          input: ProductionStartStoryboardPanelAgentRunRequest['payload'],
+        ): Promise<StoryboardPanelAgentWorkspace>;
+        getStoryboardPanelAgentWorkspace(
+          projectId: string,
+          scriptSceneId: string,
+        ): Promise<StoryboardPanelAgentWorkspace>;
+        listStoryboardPanelAgentWorkspaces(
+          projectId: string,
+          limit?: number,
+        ): Promise<StoryboardPanelAgentProjectWorkspace>;
+        cancelStoryboardPanelAgentRun(
+          input: ProductionCancelStoryboardPanelAgentRunRequest['payload'],
+        ): Promise<StoryboardPanelAgentWorkspace>;
+        adoptStoryboardPanelAgentCandidate(
+          input: ProductionAdoptStoryboardPanelAgentCandidateRequest['payload'],
+        ): Promise<StoryboardPanelAgentAdoptionResult>;
+        rejectStoryboardPanelAgentCandidate(
+          input: ProductionRejectStoryboardPanelAgentCandidateRequest['payload'],
+        ): Promise<StoryboardPanelAgentWorkspace>;
       };
       readonly system: {
         getHealth(): Promise<SystemHealthResult>;

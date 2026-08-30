@@ -249,6 +249,11 @@ describe('project-space-model', () => {
       projectId: project.projectId,
       truncated: false,
     }));
+    const listStoryboardPanelAgentWorkspaces = vi.fn(async () => ({
+      items: [],
+      projectId: project.projectId,
+      truncated: false,
+    }));
     const bridge: ProjectSpaceBridge = {
       ...base,
       narrative: {
@@ -262,6 +267,7 @@ describe('project-space-model', () => {
       production: {
         ...base.production,
         listSceneDirectingAgentWorkspaces,
+        listStoryboardPanelAgentWorkspaces,
       },
     };
 
@@ -285,6 +291,7 @@ describe('project-space-model', () => {
     ]);
     expect(getScreenplayAgentWorkspace).toHaveBeenCalledWith(project.projectId, null);
     expect(listSceneDirectingAgentWorkspaces).toHaveBeenCalledWith(project.projectId);
+    expect(listStoryboardPanelAgentWorkspaces).toHaveBeenCalledWith(project.projectId);
   });
 });
 
