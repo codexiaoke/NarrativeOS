@@ -17,8 +17,11 @@ const PROJECT_TOOL_NAMES = [
   'directing.start_scene_design',
   'directing.review_scene_candidate',
   'storyboard.get_shot_candidate',
+  'storyboard.get_panel_candidate',
   'storyboard.start_scene_shots',
+  'storyboard.start_scene_board',
   'storyboard.review_scene_shot_candidate',
+  'storyboard.review_scene_board_candidate',
   'workflow.get_status',
   'workflow.start_current_stage',
 ] as const;
@@ -168,15 +171,22 @@ export function projectSpaceFocusFromTool(
   if (
     toolName === 'storyboard.get_shot_candidate' ||
     toolName === 'storyboard.start_scene_shots' ||
-    toolName === 'storyboard.review_scene_shot_candidate'
+    toolName === 'storyboard.review_scene_shot_candidate' ||
+    toolName === 'storyboard.get_panel_candidate' ||
+    toolName === 'storyboard.start_scene_board' ||
+    toolName === 'storyboard.review_scene_board_candidate'
   ) {
     const scene = ordinarySceneInput(event.input);
     if (scene === null) return null;
+    const isPanelTool =
+      toolName === 'storyboard.get_panel_candidate' ||
+      toolName === 'storyboard.start_scene_board' ||
+      toolName === 'storyboard.review_scene_board_candidate';
     const target = {
       label:
         scene.episodeNumber === null
-          ? `第 ${String(scene.sceneNumber)} 场分镜`
-          : `第 ${String(scene.episodeNumber)} 集第 ${String(scene.sceneNumber)} 场分镜`,
+          ? `第 ${String(scene.sceneNumber)} 场${isPanelTool ? '分镜板' : '镜头'}`
+          : `第 ${String(scene.episodeNumber)} 集第 ${String(scene.sceneNumber)} 场${isPanelTool ? '分镜板' : '镜头'}`,
     };
     return { ...base, moduleId: 'production', tabId: 'pending', target };
   }
