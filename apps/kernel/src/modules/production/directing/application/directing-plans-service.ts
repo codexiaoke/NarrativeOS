@@ -1,6 +1,8 @@
 import type {
   CoveragePlanVersion,
   DirectingProfileVersion,
+  DirectingKnowledgeCatalog,
+  DirectingSceneWorkspace,
   DirectingSceneOption,
   DirectingUpstreamSnapshot,
   DirectingWorkspace,
@@ -16,6 +18,7 @@ import type {
   StagingPlanVersion,
   StructuredScriptVersion,
   VisualBibleVersion,
+  WorldStateSnapshot,
 } from '@narrativeos/contracts';
 import {
   coveragePlanVersionSchema,
@@ -57,6 +60,16 @@ interface ResolvedUpstream {
   readonly scriptRelease: ScriptRelease;
   readonly snapshot: DirectingUpstreamSnapshot;
   readonly visualBible: VisualBibleVersion;
+}
+
+export interface SceneDirectingAgentContextSource {
+  readonly catalog: DirectingKnowledgeCatalog;
+  readonly currentProfile: DirectingProfileVersion | null;
+  readonly scene: DirectingSceneWorkspace;
+  readonly script: StructuredScriptVersion;
+  readonly upstream: DirectingUpstreamSnapshot;
+  readonly visualBible: VisualBibleVersion;
+  readonly world: WorldStateSnapshot;
 }
 
 type DirectingPlanIntent =
@@ -565,6 +578,56 @@ export class DirectingPlansService {
         persistProfile: profileContent !== null,
         versions,
       });
+    } finally {
+      await repository.close();
+    }
+  }
+
+  public async getSceneDirectingAgentContext(
+    projectId: string,
+    scriptSceneId: string,
+  ): Promise<SceneDirectingAgentContextSource> {
+    const upstream = await this.#resolveUpstream(projectId);
+    const repository = await this.#open(projectId);
+    try {
+      const scene = sceneOption(upstream.script, scriptSceneId);
+      const world = await this.options.worldState.getWorldState({
+        branchId: upstream.scriptRelease.branchId,
+        canonScopeId: upstream.scriptRelease.canonScopeId,
+        entityIds: [],
+        projectId,
+        realityFrameId: upstream.scriptRelease.realityFrameId,
+        reviewScope: 'accepted',
+        storyBaselineId: upstream.scriptRelease.storyBaselineId,
+        worldOrdinal: 2_147_483_647,
+      });
+      const assessedAt = this.options.clock.now();
+      const profile = repository.getCurrentProfile();
+      const analysis = repository.getCurrentAnalysis(scriptSceneId);
+      const staging = repository.getCurrentStaging(scriptSceneId);
+      const coverage = repository.getCurrentCoverage(scriptSceneId);
+      return {
+        catalog: this.options.directingKnowledge.getCatalog(),
+        currentProfile: profile,
+        scene: {
+          coveragePlan: coverage,
+          dramaticAnalysis: analysis,
+          freshness: sceneFreshness({
+            analysis,
+            assessedAt,
+            coverage,
+            profile,
+            staging,
+            upstream: upstream.snapshot,
+          }),
+          scene,
+          stagingPlan: staging,
+        },
+        script: upstream.script,
+        upstream: upstream.snapshot,
+        visualBible: upstream.visualBible,
+        world,
+      };
     } finally {
       await repository.close();
     }

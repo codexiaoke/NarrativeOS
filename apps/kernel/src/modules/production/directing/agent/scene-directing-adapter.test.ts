@@ -1,0 +1,324 @@
+import { randomUUID } from 'node:crypto';
+
+import { describe, expect, it } from 'vitest';
+
+import type { SceneDirectingAgentContextSource } from '../application/directing-plans-service';
+import { compileSceneDirectingContext } from './scene-directing-context-compiler';
+import {
+  compileSceneDirectingModelOutput,
+  createSceneDirectingOutputParameters,
+  sceneDirectingModelOutputSchema,
+} from './scene-directing-model-output';
+
+describe('Scene directing structured adapter', () => {
+  it('compiles a bounded ID-free context from a natural creator request', () => {
+    const fixture = sourceFixture();
+    const compiled = compileSceneDirectingContext({
+      instruction: '第一场我想拍得再克制一点，先别解释海上的船影。',
+      source: fixture.source,
+    });
+
+    expect(compiled.userPrompt).toContain('第一场我想拍得再克制一点');
+    expect(compiled.contextJson).toContain('顾鸣');
+    expect(compiled.contextJson).toContain('他把被改写的档案推到灯下。');
+    expect(compiled.references).toMatchObject({
+      actionBlockIds: [fixture.actionId],
+      dialogueLineIds: [fixture.dialogueId],
+      scriptBeatIds: [fixture.beatId],
+      storyEntityIds: [fixture.characterId],
+    });
+    expect(compiled.contextJson).not.toMatch(
+      /[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/iu,
+    );
+  });
+
+  it('resolves controlled indices while the model schema exposes no UUID fields', () => {
+    const fixture = sourceFixture();
+    const compiled = compileSceneDirectingContext({
+      instruction: '让顾鸣别急着说话，先看看沈叔的反应。',
+      source: fixture.source,
+    });
+    const output = modelOutput();
+    const proposal = compileSceneDirectingModelOutput(
+      sceneDirectingModelOutputSchema.parse(output),
+      compiled.references,
+    );
+
+    expect(proposal).toMatchObject({
+      analysis: {
+        beatAnalyses: [{ scriptBeatId: fixture.beatId }],
+        pointOfViewCharacterIds: [fixture.characterId],
+        requiredDialogueLineIds: [fixture.dialogueId],
+      },
+      coverage: {
+        coverageUnits: [
+          {
+            coveredActionBlockIds: [fixture.actionId],
+            coveredDialogueLineIds: [fixture.dialogueId],
+            coveredScriptBeatIds: [fixture.beatId],
+          },
+        ],
+      },
+    });
+    const parameters = createSceneDirectingOutputParameters();
+    const parameterKeys = collectObjectKeys(parameters);
+    expect(JSON.stringify(parameters).toLowerCase()).not.toContain('uuid');
+    expect(parameterKeys.filter((key) => /ids?$/u.test(key))).toEqual([]);
+    expect(() =>
+      compileSceneDirectingModelOutput(
+        sceneDirectingModelOutputSchema.parse({
+          ...output,
+          analysis: { ...output.analysis, requiredDialogueLineIndices: [9] },
+        }),
+        compiled.references,
+      ),
+    ).toThrowError(expect.objectContaining({ code: 'VALIDATION_ERROR' }));
+  });
+});
+
+function collectObjectKeys(value: unknown): readonly string[] {
+  if (Array.isArray(value)) {
+    return value.flatMap(collectObjectKeys);
+  }
+  if (value === null || typeof value !== 'object') {
+    return [];
+  }
+  return Object.entries(value).flatMap(([key, nested]) => [key, ...collectObjectKeys(nested)]);
+}
+
+function sourceFixture() {
+  const actionId = randomUUID();
+  const beatId = randomUUID();
+  const characterId = randomUUID();
+  const dialogueId = randomUUID();
+  const propositionId = randomUUID();
+  const sceneId = randomUUID();
+  const upstream = {
+    cinematicVocabularyReleaseId: 'nos.cinematic:v1',
+    deliveryBriefReleaseId: randomUUID(),
+    directingKnowledgeBindingVersionId: randomUUID(),
+    directingRulePackReleaseId: 'nos.directing-rules:v1',
+    scriptReleaseId: randomUUID(),
+    visualBibleReleaseId: randomUUID(),
+  };
+  const source = {
+    catalog: {
+      rulePackReleases: [
+        {
+          releaseId: upstream.directingRulePackReleaseId,
+          rules: [
+            {
+              finding: {
+                explanation: '角色关系发生转折时，应保护反应与视线连续性。',
+                severity: 'warning',
+                suggestion: '至少保留一个反应覆盖单元。',
+              },
+              title: '保护转折反应',
+            },
+          ],
+        },
+      ],
+      vocabularyRelease: {
+        concepts: [
+          {
+            conceptId: 'nos.cinema.camera.static_observer',
+            definition: '通过稳定机位让观众主动观察人物关系。',
+            deprecated: false,
+            prefLabels: [{ locale: 'zh-CN', value: '静观机位' }],
+            schemeId: 'nos.cinema.scheme.camera',
+          },
+        ],
+      },
+    },
+    currentProfile: null,
+    scene: {
+      coveragePlan: null,
+      dramaticAnalysis: null,
+      freshness: { assessedAt: new Date().toISOString(), freshness: 'unknown', reasons: [] },
+      scene: {
+        actionBlockIds: [actionId],
+        dialogueLineIds: [dialogueId],
+        heading: '内景 灯塔档案室 夜',
+        order: 0,
+        propositionIds: [propositionId],
+        scriptBeatIds: [beatId],
+        scriptSceneId: sceneId,
+        storyEntityIds: [characterId],
+        version: 1,
+      },
+      stagingPlan: null,
+    },
+    script: {
+      actionBlocks: [
+        {
+          order: 0,
+          scriptActionBlockId: actionId,
+          scriptBeatId: beatId,
+          text: '他把被改写的档案推到灯下。',
+        },
+      ],
+      dialogueLines: [
+        {
+          communicatedPropositionIds: [propositionId],
+          deliveryIntent: '压低声音，不把判断说满。',
+          dialogueLineId: dialogueId,
+          emotionalIntent: '试探沈叔是否害怕。',
+          order: 1,
+          scriptBeatId: beatId,
+          speakerCharacterId: characterId,
+          text: '这一页是谁重新写过？',
+        },
+      ],
+      scenes: [
+        {
+          entryText: '海风从破窗灌进来。',
+          exitText: '沈叔移开了手。',
+          heading: '内景 灯塔档案室 夜',
+          order: 0,
+          productionNotes: '不要使用解释性闪回。',
+          scriptSceneId: sceneId,
+          summary: '顾鸣用一页被改写的档案试探沈叔。',
+        },
+      ],
+      scriptBeats: [
+        {
+          order: 0,
+          realizationSummary: '顾鸣拿出证据，沈叔下意识遮挡日期。',
+          scriptBeatId: beatId,
+          scriptSceneId: sceneId,
+        },
+      ],
+    },
+    upstream,
+    visualBible: {
+      looks: [
+        {
+          designIntent: '衣料被海风和盐雾磨旧。',
+          kind: 'character',
+          label: '顾鸣·调查状态',
+          negativeConstraints: ['不要穿现代潮牌。'],
+          silhouette: '瘦长风衣和微微前倾的肩线。',
+          storyEntityId: characterId,
+        },
+      ],
+      styleBible: {
+        compositionPrinciples: ['人物与档案桌之间保留负空间。'],
+        lightingPrinciples: ['只用旧灯塔暖光与窗外冷光。'],
+        negativeConstraints: ['不要高饱和霓虹。'],
+        palette: [{ hex: '#263746', name: '海雾蓝', usage: '夜景环境' }],
+      },
+    },
+    world: {
+      entities: [
+        {
+          description: '追查父亲旧事故的年轻灯塔守望员。',
+          displayName: '顾鸣',
+          entityTypeId: 'nos.core.character',
+          narrativeProfile: null,
+          storyEntityId: characterId,
+        },
+      ],
+    },
+  } as unknown as SceneDirectingAgentContextSource;
+  return { actionId, beatId, characterId, dialogueId, source };
+}
+
+function modelOutput() {
+  return {
+    analysis: {
+      audienceInformation: [
+        { intent: 'hide' as const, note: '只确认有人改过。', propositionIndex: 0 },
+      ],
+      beatAnalyses: [
+        {
+          audienceIntent: 'anticipate' as const,
+          beatIndex: 0,
+          conflict: '顾鸣逼近，沈叔回避。',
+          objective: '让遮挡动作暴露沈叔的恐惧。',
+          performanceActions: ['看一眼日期再看沈叔'],
+          strategy: '先动作，后对白。',
+          subtext: '两个人都知道这一页不正常。',
+          turningPoint: '沈叔伸手挡住日期。',
+        },
+      ],
+      conflict: '求真与沉默冲突。',
+      exitState: '顾鸣确认沈叔知情。',
+      mustPreserve: ['先看到遮挡，再听到回答。'],
+      objective: '确认档案被改过。',
+      pointOfViewEntityIndices: [0],
+      prohibitedEarlyDisclosurePropositionIndices: [0],
+      requiredDialogueLineIndices: [0],
+      valueShift: { from: '怀疑', to: '确认隐瞒' },
+    },
+    approach: '稳定观察顾鸣的动作，用沈叔迟到的反应制造压力。',
+    coverage: {
+      coverageUnits: [
+        {
+          actionBlockIndices: [0],
+          alternativeStrategy: null,
+          continuityProtections: ['axis', 'eyeline'] as const,
+          coverageType: 'master' as const,
+          dialogueLineIndices: [0],
+          performanceActions: ['保留遮挡前的迟疑'],
+          purpose: '保护证据、遮挡和回答的完整顺序。',
+          required: true,
+          scriptBeatIndices: [0],
+        },
+      ],
+      editorialRiskNotes: ['过早切特写会泄露转折。'],
+    },
+    openQuestions: ['海风是否在遮挡时停一下？'],
+    profile: {
+      allowedTechniqueIndices: [0],
+      audienceRelationship: 'intimate' as const,
+      continuityStrategy: 'classical' as const,
+      forbiddenTechniqueIndices: [],
+      narrativePov: 'single_character' as const,
+      performancePrinciples: ['情绪先从回避动作出现。'],
+      pointOfViewEntityIndices: [0],
+      rhythmStrategy: '前慢后紧。',
+      soundPrinciples: ['海风维持压力。'],
+      visualPrinciples: ['保留负空间。'],
+    },
+    staging: {
+      movements: [
+        {
+          actionBlockIndex: 0,
+          beatIndex: 0,
+          description: '顾鸣从窗边走到档案桌。',
+          fromAnchorKey: 'window',
+          interactionEntityIndex: null,
+          order: 0,
+          storyEntityIndex: 0,
+          toAnchorKey: 'archive_table',
+        },
+      ],
+      participants: [
+        {
+          entryAnchorKey: 'window',
+          exitAnchorKey: 'archive_table',
+          finalFacing: 'camera_left' as const,
+          initialEyelineTargetEntityIndex: null,
+          initialFacing: 'scene_front' as const,
+          storyEntityIndex: 0,
+        },
+      ],
+      spatialAnchors: [
+        {
+          anchorKey: 'window',
+          anchorKind: 'entry' as const,
+          label: '旧窗边',
+          storyEntityIndex: null,
+        },
+        {
+          anchorKey: 'archive_table',
+          anchorKind: 'prop_position' as const,
+          label: '档案桌',
+          storyEntityIndex: null,
+        },
+      ],
+      spatialAxis: '旧窗到档案桌形成主轴。',
+    },
+    summary: '用遮挡动作和海风停顿压住真相。',
+  };
+}
