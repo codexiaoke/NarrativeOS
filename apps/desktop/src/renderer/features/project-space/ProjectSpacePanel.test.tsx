@@ -1184,6 +1184,38 @@ describe('ProjectSpacePanel', () => {
     expect(screen.queryByText('AGENT_OUTPUT_REJECTED')).toBeNull();
   });
 
+  it('explains exhausted model credit with a safe recovery action', async () => {
+    const failedWorldBuildingWorkspace: StoryStageAgentWorkspace = {
+      ...runningWorldBuildingWorkspace,
+      activeRun: {
+        ...runningWorldBuildingWorkspace.activeRun!,
+        completedAt: NOW,
+        errorCode: 'AI_CREDIT_EXHAUSTED',
+        status: 'failed',
+      },
+    };
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getCreativeBriefAgentWorkspace: async () => emptyCreativeBriefWorkspace,
+          getScreenplayAgentWorkspace: async () => emptyScreenplayWorkspace,
+          getStoryAgentWorkspace: async () => emptyStoryCoreWorkspace,
+          getStoryStageAgentWorkspace: async (_projectId, stageId) =>
+            stageId === 'world_building' ? failedWorldBuildingWorkspace : emptyStorylineWorkspace,
+        })}
+        focusRequest={focusRequest('production', 'pending', { label: '检查余额不足提示' })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      '当前模型服务余额不足，请充值或在模型设置中切换到可用模型后重试；项目正式内容没有变化。',
+    );
+    expect(screen.queryByText('AI_CREDIT_EXHAUSTED')).toBeNull();
+    expect(screen.queryByText('Insufficient Balance')).toBeNull();
+  });
+
   it('isolates an in-flight candidate review when the active project changes', async () => {
     const adoption = deferred<{
       readonly narrative: NarrativeOverview;

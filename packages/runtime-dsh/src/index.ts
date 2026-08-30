@@ -37,7 +37,10 @@ import {
   type DshNotification,
 } from './json-rpc-client.ts';
 import { presentCreatorText } from './creator-text-presentation.ts';
-import { presentRuntimeError } from './presentable-error.ts';
+import {
+  isAiCreditExhaustedRuntimeError,
+  presentRuntimeError,
+} from './presentable-error.ts';
 import { DshSessionCatalogReader } from './session-catalog.ts';
 
 const SESSION_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/u;
@@ -459,7 +462,7 @@ export class DshRuntimeAdapter {
       return await slot.completion;
     } catch (error) {
       this.#reportAgentRuntimeFailure(slot.runId, phase, error);
-      settleAgentExecution(slot, agentRuntimeError(slot.requestId, 'AGENT_RUNTIME_FAILED'));
+      settleAgentExecution(slot, agentRuntimeError(slot.requestId, agentRuntimeErrorCode(error)));
       return await slot.completion;
     } finally {
       clearTimeout(timeout);
@@ -549,12 +552,17 @@ export class DshRuntimeAdapter {
       const reason = asRecord(data.reason);
       if (reason?.kind === 'error') {
         const turnError = asRecord(reason.error);
+        const turnErrorMessage =
+          typeof turnError?.message === 'string' ? turnError.message : 'Agent turn failed.';
         this.#reportAgentRuntimeFailure(
           slot.runId,
           'agent-turn',
-          typeof turnError?.message === 'string' ? turnError.message : 'Agent turn failed.',
+          turnErrorMessage,
         );
-        settleAgentExecution(slot, agentRuntimeError(slot.requestId, 'AGENT_RUNTIME_FAILED'));
+        settleAgentExecution(
+          slot,
+          agentRuntimeError(slot.requestId, agentRuntimeErrorCode(turnErrorMessage)),
+        );
         return;
       }
       if (slot.outputRejected && slot.calls.size === 0) {
@@ -592,7 +600,10 @@ export class DshRuntimeAdapter {
           .catch((error: unknown) => {
             if (slot.settled) return;
             this.#reportAgentRuntimeFailure(slot.runId, 'agent-output-correction', error);
-            settleAgentExecution(slot, agentRuntimeError(slot.requestId, 'AGENT_RUNTIME_FAILED'));
+            settleAgentExecution(
+              slot,
+              agentRuntimeError(slot.requestId, agentRuntimeErrorCode(error)),
+            );
           });
         return;
       }
@@ -1198,6 +1209,12 @@ function agentRuntimeError(requestId: string, code: string): AgentRuntimeExecute
     operation: AGENT_RUNTIME_EXECUTE_OPERATION,
     requestId,
   });
+}
+
+function agentRuntimeErrorCode(error: unknown): string {
+  return isAiCreditExhaustedRuntimeError(error)
+    ? 'AI_CREDIT_EXHAUSTED'
+    : 'AGENT_RUNTIME_FAILED';
 }
 
 function sanitizeAgentRuntimeDiagnostic(message: string): string {

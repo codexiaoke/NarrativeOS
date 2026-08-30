@@ -20,6 +20,16 @@ describe('presentRuntimeError', () => {
     );
   });
 
+  it('turns provider balance failures into an actionable message', () => {
+    expect(
+      presentRuntimeError(
+        new Error(
+          '402: {"message":"Insufficient Balance","type":"unknown_error","code":"invalid_request_error"}',
+        ),
+      ),
+    ).toBe('当前模型服务余额不足，请充值或切换模型后重试。');
+  });
+
   it('keeps concise Chinese business errors and hides English internals', () => {
     expect(presentRuntimeError(new Error('当前回答仍在生成，请稍后再发送。'))).toBe(
       '当前回答仍在生成，请稍后再发送。',

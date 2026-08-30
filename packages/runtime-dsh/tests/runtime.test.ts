@@ -526,6 +526,23 @@ test('reports missing output after idle when the MCP capability captured nothing
   }
 });
 
+test('classifies provider balance failures without exposing the provider response', async () => {
+  const fixture = await createStructuredAgentFixture(insufficientBalanceRuntimeSource, {}, null);
+  try {
+    const response = await fixture.runtime.handleAgentRuntimeRequest(
+      structuredAgentRequest(
+        '50000000-0000-4000-8000-000000000026',
+        '50000000-0000-4000-8000-000000000027',
+      ),
+    );
+
+    expect(response).toMatchObject({ error: { code: 'AI_CREDIT_EXHAUSTED' }, ok: false });
+    expect(JSON.stringify(response)).not.toContain('Insufficient Balance');
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('rejects a structured output tool failure without accepting its arguments', async () => {
   const fixture = await createStructuredAgentFixture(
     rejectedOutputRuntimeSource,
@@ -785,6 +802,11 @@ const missingOutputBlockRuntimeSource = structuredRuntimeSource(`
   notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-1', name: 'submit_candidate', arguments: '{"title":"无确认块"}' } } });
   notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-1' }, content: [{ type: 'text', text: 'not a tool result' }] } } } });
   notify('session.status', { sessionId, status: 'idle' });
+`);
+
+const insufficientBalanceRuntimeSource = structuredRuntimeSource(`
+  notify('session.status', { sessionId, status: 'running' });
+  notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'error', error: { message: '402: {"message":"Insufficient Balance"}' } } } } });
 `);
 
 const rejectedOutputRuntimeSource = structuredRuntimeSource(`

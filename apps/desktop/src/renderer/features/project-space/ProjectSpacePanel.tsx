@@ -3426,6 +3426,8 @@ function CandidateRunState({
 
 function agentRunFailureMessage(errorCode: string | null): string {
   switch (errorCode) {
+    case 'AI_CREDIT_EXHAUSTED':
+      return '当前模型服务余额不足，请充值或在模型设置中切换到可用模型后重试；项目正式内容没有变化。';
     case 'AGENT_RUNTIME_TIMEOUT':
       return '生成等待时间过长，请回到对话中重试；项目正式内容没有变化。';
     case 'AGENT_OUTPUT_MISSING':
