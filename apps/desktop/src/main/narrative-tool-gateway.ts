@@ -11,6 +11,8 @@ import {
   DEEPSEEK_CREDENTIAL_REF,
   createNarrativeStartCurrentStoryStageAgentRunRequest,
   narrativeStartCurrentStoryStageAgentRunResponseSchema,
+  storylineProposalSchema,
+  worldBuildingProposalSchema,
   type StoryAgentProvider,
   type TextModelSettings,
 } from '@narrativeos/contracts';
@@ -106,6 +108,7 @@ interface AgentOutputCapability {
   readonly expiresAt: number;
   readonly kind: 'agent-output';
   readonly outputTool: AgentRuntimeExecuteRequest['payload']['outputTool'];
+  readonly semanticOutputSchema: z.ZodType | undefined;
   readonly validateOutput: ValidateFunction<Readonly<Record<string, unknown>>>;
 }
 
@@ -211,6 +214,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       expiresAt: Date.now() + CAPABILITY_LIFETIME_MILLISECONDS,
       kind: 'agent-output',
       outputTool,
+      semanticOutputSchema: semanticAgentOutputSchema(outputTool.name),
       validateOutput: agentOutputAjv.compile<Readonly<Record<string, unknown>>>(
         outputTool.parameters,
       ),
@@ -713,17 +717,41 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           content: [
             {
               type: 'text',
-              text: JSON.stringify(agentOutputValidationFailure(capability.validateOutput.errors)),
+              text: JSON.stringify(
+                agentOutputValidationFailure(ajvOutputIssues(capability.validateOutput.errors)),
+              ),
+            },
+          ],
+          isError: true,
+        };
+      }
+      const semanticResult = capability.semanticOutputSchema?.safeParse(output);
+      if (semanticResult !== undefined && !semanticResult.success) {
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(
+                agentOutputValidationFailure(
+                  semanticResult.error.issues.slice(0, 16).map((issue) => ({
+                    keyword: issue.code,
+                    message: issue.message,
+                    path: issue.path.length === 0 ? '$' : `$.${issue.path.map(String).join('.')}`,
+                  })),
+                ),
+              ),
             },
           ],
           isError: true,
         };
       }
       capability.capture.submitted = true;
-      capability.capture.output = structuredClone(output);
+      capability.capture.output = structuredClone(
+        (semanticResult?.data ?? output) as Readonly<Record<string, unknown>>,
+      );
       return {
         content: [{ type: 'text', text: JSON.stringify({ accepted: true }) }],
-        structuredContent: output,
+        structuredContent: capability.capture.output,
       };
     });
     return server;
@@ -737,7 +765,23 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
   }
 }
 
-function agentOutputValidationFailure(errors: ErrorObject[] | null | undefined): {
+interface AgentOutputValidationIssue {
+  readonly keyword: string;
+  readonly message: string;
+  readonly path: string;
+}
+
+function ajvOutputIssues(
+  errors: ErrorObject[] | null | undefined,
+): readonly AgentOutputValidationIssue[] {
+  return (errors ?? []).slice(0, 16).map((error) => ({
+    keyword: error.keyword,
+    message: error.message ?? 'does not match the required schema',
+    path: error.instancePath === '' ? '$' : `$${error.instancePath}`,
+  }));
+}
+
+function agentOutputValidationFailure(issues: readonly AgentOutputValidationIssue[]): {
   readonly code: 'OUTPUT_SCHEMA_INVALID';
   readonly issues: readonly {
     readonly keyword: string;
@@ -749,15 +793,17 @@ function agentOutputValidationFailure(errors: ErrorObject[] | null | undefined):
 } {
   return {
     code: 'OUTPUT_SCHEMA_INVALID',
-    issues: (errors ?? []).slice(0, 16).map((error) => ({
-      keyword: error.keyword,
-      message: error.message ?? 'does not match the required schema',
-      path: error.instancePath === '' ? '$' : `$${error.instancePath}`,
-    })),
+    issues,
     message:
       'The candidate is incomplete or invalid. Correct every listed issue, then call the same output tool again with one complete snapshot.',
     retryable: true,
   };
+}
+
+function semanticAgentOutputSchema(name: string): z.ZodType | undefined {
+  if (name === 'submit_world_building_proposal') return worldBuildingProposalSchema;
+  if (name === 'submit_storyline_proposal') return storylineProposalSchema;
+  return undefined;
 }
 
 function isLoopbackProvider(baseUrl: string): boolean {

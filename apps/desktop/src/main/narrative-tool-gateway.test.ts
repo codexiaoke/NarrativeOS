@@ -155,6 +155,68 @@ describe('NarrativeToolGateway', () => {
     expect(denied.isError).toBe(true);
   });
 
+  it('returns world-building semantic errors to the Agent before capturing output', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issueAgent({
+      description: '提交人物与世界候选。',
+      label: '人物与世界候选',
+      name: 'submit_world_building_proposal',
+      parameters: { type: 'object' },
+    });
+    const client = await connect(binding);
+    const entity = {
+      aliases: [],
+      description: '贯穿故事的现实时间压力。',
+      displayName: '末班船倒计时',
+      entityTypeId: 'nos.core.concept',
+      narrativeProfile: {
+        definition: '风暴前最后一个可控转移窗口。',
+        dramaticFunction: '持续压缩人物的判断时间。',
+        profileKind: 'concept',
+      },
+      proposedEntityKey: 'last_ferry_countdown',
+    };
+    const candidate = {
+      assertionEnds: [],
+      assertions: [
+        {
+          discourseRange: null,
+          object: { kind: 'proposed', proposedEntityKey: 'missing_lighthouse' },
+          predicateDefinitionId: 'nos.rel.story.related_to',
+          predicateKind: 'relation',
+          subject: { kind: 'proposed', proposedEntityKey: 'last_ferry_countdown' },
+          supersedesAssertionId: null,
+          worldRange: { endOrdinal: null, startOrdinal: 0 },
+        },
+      ],
+      decisionProposals: [],
+      entities: [entity],
+      entityRevisions: [],
+      openQuestions: [],
+      rationale: '只建立本批可独立审阅的正式概念。',
+      stageId: 'world_building',
+      summary: '建立末班船倒计时概念。',
+    };
+
+    const invalid = await client.callTool({
+      arguments: candidate,
+      name: 'submit_world_building_proposal',
+    });
+
+    expect(invalid.isError).toBe(true);
+    expect(toolText(invalid)).toContain('Assertion references an unknown proposed entity.');
+    expect(binding.readAgentOutput?.()).toBeUndefined();
+
+    const corrected = { ...candidate, assertions: [] };
+    const accepted = await client.callTool({
+      arguments: corrected,
+      name: 'submit_world_building_proposal',
+    });
+
+    expect(accepted.isError).not.toBe(true);
+    expect(binding.readAgentOutput?.()).toEqual(corrected);
+  });
+
   it('serves the bound project characters through the official MCP transport', async () => {
     const request = kernelRequest();
     const gateway = await startGateway(request);
