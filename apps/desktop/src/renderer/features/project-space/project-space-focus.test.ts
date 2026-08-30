@@ -37,6 +37,24 @@ describe('projectSpaceFocusFromTool', () => {
       'pending',
       '第 3 场',
     ],
+    [
+      'storyboard.start_scene_shots',
+      {
+        episodeNumber: 1,
+        instruction: '这场别切太碎，先跟着他走进档案室。',
+        sceneNumber: 2,
+      },
+      'production',
+      'pending',
+      '第 1 集第 2 场分镜',
+    ],
+    [
+      'storyboard.get_shot_candidate',
+      { episodeNumber: 1, sceneNumber: 2 },
+      'production',
+      'pending',
+      '第 1 集第 2 场分镜',
+    ],
     ['workflow.get_status', undefined, 'production', 'progress', '创作进度'],
     [
       'workflow.start_current_stage',

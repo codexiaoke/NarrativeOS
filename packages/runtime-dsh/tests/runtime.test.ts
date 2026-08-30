@@ -7,7 +7,7 @@ import type { AiProviderProfile, TextModelSettings } from '@narrativeos/contract
 import type { RuntimeEvent } from '@narrativeos/runtime-contracts';
 import type { AgentRuntimeExecuteRequest } from '@narrativeos/contracts/internal';
 
-import { compilePiAiProviders, DshRuntimeAdapter } from '../src/index.ts';
+import { compilePiAiProviders, DshRuntimeAdapter, MAIN_AGENT_SYSTEM_PROMPT } from '../src/index.ts';
 
 const PROJECT_ID = '11111111-1111-4111-8111-111111111111';
 const TEST_SETTINGS: TextModelSettings = {
@@ -85,6 +85,15 @@ const OPENAI_SETTINGS: TextModelSettings = {
   revision: 2,
   selection: { modelId: 'gpt-test', providerId: 'openai-main', reasoningEffort: 'xhigh' },
 };
+
+test('routes ordinary creator language without teaching users internal tools', () => {
+  const creatorRequest = '第一集第一场别切太碎，先用一个长镜头跟着他进档案室。';
+
+  expect(creatorRequest).not.toMatch(/workflow|必须调用|JSON|UUID|工具/iu);
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('明确讨论镜头数量、景别、机位、运动、时长或剪辑节奏');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('由你把自然表达路由到合适能力');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('右侧待确认');
+});
 
 function modelConfigurationProvider(settings: TextModelSettings = TEST_SETTINGS) {
   return { get: vi.fn(async () => settings) };
