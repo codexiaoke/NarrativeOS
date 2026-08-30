@@ -11,6 +11,10 @@ import {
   createProductionGetSceneShotAgentWorkspaceRequest,
   createProductionRejectSceneShotAgentCandidateRequest,
   createProductionStartSceneShotAgentRunRequest,
+  createProductionAdoptStoryboardPanelAgentCandidateRequest,
+  createProductionGetStoryboardPanelAgentWorkspaceRequest,
+  createProductionRejectStoryboardPanelAgentCandidateRequest,
+  createProductionStartStoryboardPanelAgentRunRequest,
   narrativeGetScreenplayAgentWorkspaceResponseSchema,
   narrativeGetStructuredScriptResponseSchema,
   productionAdoptSceneDirectingAgentCandidateResponseSchema,
@@ -21,9 +25,14 @@ import {
   productionGetSceneShotAgentWorkspaceResponseSchema,
   productionRejectSceneShotAgentCandidateResponseSchema,
   productionStartSceneShotAgentRunResponseSchema,
+  productionAdoptStoryboardPanelAgentCandidateResponseSchema,
+  productionGetStoryboardPanelAgentWorkspaceResponseSchema,
+  productionRejectStoryboardPanelAgentCandidateResponseSchema,
+  productionStartStoryboardPanelAgentRunResponseSchema,
   type ScreenplayAgentWorkspace,
   type SceneDirectingAgentWorkspace,
   type SceneShotAgentWorkspace,
+  type StoryboardPanelAgentWorkspace,
   type StoryAgentProvider,
   type StructuredScriptCollection,
 } from '@narrativeos/contracts';
@@ -240,6 +249,96 @@ export class ProjectDirectingToolService {
     };
   }
 
+  public async getSceneBoard(locator: OrdinarySceneLocator) {
+    const scene = await this.#resolveScene(locator);
+    const workspace = await this.#loadPanelWorkspace(scene.scriptSceneId);
+    return compactPanelWorkspace(scene, workspace);
+  }
+
+  public async startSceneBoard(
+    locator: OrdinarySceneLocator,
+    instruction: string,
+    provider: StoryAgentProvider,
+  ) {
+    const projectId = this.#requireProjectId();
+    const scene = await this.#resolveScene(locator);
+    const response = productionStartStoryboardPanelAgentRunResponseSchema.parse(
+      await this.#kernel.request(
+        createProductionStartStoryboardPanelAgentRunRequest(randomUUID(), {
+          idempotencyKey: randomUUID(),
+          instruction,
+          projectId,
+          provider,
+          scriptSceneId: scene.scriptSceneId,
+        }),
+      ),
+    );
+    if (!response.ok) throw kernelFailure(response.error);
+    return {
+      ...compactPanelWorkspace(scene, response.result),
+      message: `${sceneLabel(scene)}的关键画面已经开始整理，完成后会出现在右侧待确认。`,
+      status: response.result.activeRun?.status ?? 'prepared',
+    };
+  }
+
+  public async reviewSceneBoard(locator: OrdinarySceneLocator, decision: ReviewDecision) {
+    const projectId = this.#requireProjectId();
+    const scene = await this.#resolveScene(locator);
+    const workspace = await this.#loadPanelWorkspace(scene.scriptSceneId);
+    const candidate = workspace.latestCandidate;
+    if (candidate === null || candidate.status !== 'pending') {
+      throw new ProjectAgentToolError(
+        'STORYBOARD_PANEL_CANDIDATE_NOT_FOUND',
+        `${sceneLabel(scene)}当前没有待确认的分镜板方案。`,
+      );
+    }
+    if (decision === 'adopt' && workspace.reviewReadiness.state !== 'actionable') {
+      throw new ProjectAgentToolError(
+        workspace.reviewReadiness.state === 'stale'
+          ? 'STORYBOARD_PANEL_CANDIDATE_STALE'
+          : 'STORYBOARD_PANEL_CANDIDATE_NOT_READY',
+        workspace.reviewReadiness.state === 'stale'
+          ? `${sceneLabel(scene)}所依据的镜头顺序或分镜板已经变化，请重新生成。`
+          : `${sceneLabel(scene)}的分镜板方案还没有准备好，请等待生成完成。`,
+      );
+    }
+    if (decision === 'adopt') {
+      const response = productionAdoptStoryboardPanelAgentCandidateResponseSchema.parse(
+        await this.#kernel.request(
+          createProductionAdoptStoryboardPanelAgentCandidateRequest(randomUUID(), {
+            candidateId: candidate.candidateId,
+            idempotencyKey: randomUUID(),
+            projectId,
+          }),
+        ),
+      );
+      if (!response.ok) throw kernelFailure(response.error);
+      return {
+        contractVersion: 1,
+        message: `${sceneLabel(scene)}的这版关键画面已经采用，正式分镜板与节奏已更新。`,
+        panelCount: response.result.panelVersions.length,
+        scene: publicScene(scene),
+        status: 'adopted',
+      };
+    }
+    const response = productionRejectStoryboardPanelAgentCandidateResponseSchema.parse(
+      await this.#kernel.request(
+        createProductionRejectStoryboardPanelAgentCandidateRequest(randomUUID(), {
+          candidateId: candidate.candidateId,
+          idempotencyKey: randomUUID(),
+          projectId,
+        }),
+      ),
+    );
+    if (!response.ok) throw kernelFailure(response.error);
+    return {
+      contractVersion: 1,
+      message: `已放弃${sceneLabel(scene)}的这版分镜板。`,
+      scene: publicScene(scene),
+      status: 'rejected',
+    };
+  }
+
   async #resolveScene(locator: OrdinarySceneLocator): Promise<ResolvedScene> {
     const [screenplay, scripts] = await Promise.all([
       this.#loadScreenplayWorkspace(),
@@ -358,6 +457,19 @@ export class ProjectDirectingToolService {
     return response.result;
   }
 
+  async #loadPanelWorkspace(scriptSceneId: string): Promise<StoryboardPanelAgentWorkspace> {
+    const response = productionGetStoryboardPanelAgentWorkspaceResponseSchema.parse(
+      await this.#kernel.request(
+        createProductionGetStoryboardPanelAgentWorkspaceRequest(randomUUID(), {
+          projectId: this.#requireProjectId(),
+          scriptSceneId,
+        }),
+      ),
+    );
+    if (!response.ok) throw kernelFailure(response.error);
+    return response.result;
+  }
+
   #requireProjectId(): string {
     if (this.#projectId === null) {
       throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
@@ -401,6 +513,32 @@ function compactShotWorkspace(scene: ResolvedScene, workspace: SceneShotAgentWor
             })),
             status: candidate.status,
             summary: candidate.content.summary,
+          }
+        : null,
+    contractVersion: 1,
+    reviewState: workspace.reviewReadiness.state,
+    scene: publicScene(scene),
+    status: workspace.activeRun?.status ?? candidate?.status ?? 'idle',
+  };
+}
+
+function compactPanelWorkspace(scene: ResolvedScene, workspace: StoryboardPanelAgentWorkspace) {
+  const candidate = workspace.latestCandidate;
+  return {
+    candidate:
+      candidate?.status === 'pending'
+        ? {
+            openQuestions: candidate.openQuestions,
+            panelCount: candidate.content.panels.length,
+            panels: candidate.content.panels.map((panel, position) => ({
+              actionState: panel.actionState,
+              caption: panel.caption,
+              kind: panel.kind,
+              number: position + 1,
+              relativeFrame: panel.relativeFrame,
+            })),
+            status: candidate.status,
+            summary: candidate.summary,
           }
         : null,
     contractVersion: 1,

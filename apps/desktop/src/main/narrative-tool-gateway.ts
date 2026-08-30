@@ -460,6 +460,42 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         runTool(() => directing.reviewSceneShots({ episodeNumber, sceneNumber }, decision)),
     );
     server.registerTool(
+      'storyboard.get_panel_candidate',
+      {
+        description:
+          '读取某一场正在生成或等待确认的关键画面方案。用户询问刚才那版分镜草图、关键画面是否完成或想先看看画板时调用；使用普通集数和场次。',
+        inputSchema: directingSceneArgumentsSchema.shape,
+      },
+      async ({ episodeNumber, sceneNumber }) =>
+        runTool(() => directing.getSceneBoard({ episodeNumber, sceneNumber })),
+    );
+    server.registerTool(
+      'storyboard.start_scene_board',
+      {
+        description:
+          '当用户在已有正式镜头顺序上，希望安排分镜草图、关键画面、动作转折画面或画板密度时调用。按普通集数和场次启动分镜板子 Agent；结果只进入右侧待确认，不自动改正式分镜板。',
+        inputSchema: directingStartSceneArgumentsSchema.shape,
+      },
+      async ({ episodeNumber, instruction, sceneNumber }) =>
+        runTool(async () =>
+          directing.startSceneBoard(
+            { episodeNumber, sceneNumber },
+            instruction,
+            await this.#resolveStoryAgentProvider(capability),
+          ),
+        ),
+    );
+    server.registerTool(
+      'storyboard.review_scene_board_candidate',
+      {
+        description:
+          '仅当用户明确表示采用或放弃某一场当前待确认的分镜板或关键画面方案时调用。使用普通集数和场次定位，由 Kernel 复核并一次性更新正式 Panel 与 Timing。',
+        inputSchema: directingReviewSceneArgumentsSchema.shape,
+      },
+      async ({ decision, episodeNumber, sceneNumber }) =>
+        runTool(() => directing.reviewSceneBoard({ episodeNumber, sceneNumber }, decision)),
+    );
+    server.registerTool(
       'script.start_episode_draft',
       {
         description:
