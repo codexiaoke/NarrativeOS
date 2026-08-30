@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import type { DeliveryClassificationVersion } from '@narrativeos/contracts';
 import type { Logger } from '@narrativeos/diagnostics';
 
 import type { AgentRuntimePort } from '../../platform/agent-runtime/agent-runtime-port';
@@ -32,7 +33,7 @@ export function createSceneMediaGenerationHandoffService(options: {
   readonly panels: StoryboardPanelsService;
   readonly projectPolicy: {
     openProject(projectId: string): Promise<{
-      readonly deliveryClassification: import('@narrativeos/contracts').DeliveryClassificationVersion;
+      readonly deliveryClassification: DeliveryClassificationVersion;
     }>;
   };
   readonly projectScopes: ProjectScopeResolver;
