@@ -364,6 +364,48 @@ describe('ProjectSpacePanel', () => {
     await waitFor(() => expect(getOverview).toHaveBeenCalledTimes(3));
   });
 
+  it('reloads Pending when returning after a background candidate completed', async () => {
+    const finalWorkspace: StoryAgentWorkspace = {
+      ...storyCandidateWorkspace,
+      latestCandidate:
+        storyCandidateWorkspace.latestCandidate === null
+          ? null
+          : {
+              ...storyCandidateWorkspace.latestCandidate,
+              content: {
+                ...storyCandidateWorkspace.latestCandidate.content,
+                title: '雨夜站台·最终校正版',
+              },
+            },
+    };
+    const getStoryAgentWorkspace = vi
+      .fn<(projectId: string) => Promise<StoryAgentWorkspace>>()
+      .mockResolvedValueOnce(storyCandidateWorkspace)
+      .mockResolvedValue(finalWorkspace);
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getCreativeBriefAgentWorkspace: async () => emptyCreativeBriefWorkspace,
+          getScreenplayAgentWorkspace: async () => emptyScreenplayWorkspace,
+          getStoryAgentWorkspace,
+        })}
+        focusRequest={focusRequest('production', 'pending', {
+          label: '待确认的 AI 候选',
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: '雨夜站台' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '进度' }));
+    await screen.findByRole('heading', { name: '进度' });
+    fireEvent.click(screen.getByRole('button', { name: '待确认' }));
+
+    expect(await screen.findByRole('heading', { name: '雨夜站台·最终校正版' })).toBeTruthy();
+    expect(getStoryAgentWorkspace).toHaveBeenCalledTimes(2);
+  });
+
   it('follows a structured AI focus and highlights the matching project object', async () => {
     const getOverview = vi.fn(async () => narrativeOverview);
     const getWorldState = vi.fn(async () => worldState);

@@ -238,6 +238,11 @@ export function ProjectSpacePanel({
   };
 
   const selectTab = (nextTabId: ProjectSpaceTabId): void => {
+    if (moduleId === 'production' && nextTabId === 'pending') {
+      cache.current.delete(
+        projectSpaceViewKey(project.projectId, moduleId, nextTabId, storyboardSceneId),
+      );
+    }
     setTabId(nextTabId);
     setActiveFocus(null);
     setInteractionMode((current) => (current === 'pinned' ? current : 'manual'));
@@ -2563,6 +2568,19 @@ function storyboardPanelKindLabel(
     start: '起始',
     transition: '转折',
   }[kind];
+}
+
+function projectSpaceViewKey(
+  projectId: string,
+  moduleId: ProjectSpaceModuleId,
+  tabId: ProjectSpaceTabId,
+  storyboardSceneId: string | null,
+): string {
+  return `${projectId}:${moduleId}:${tabId}:${
+    moduleId === 'storyboard' || moduleId === 'generation'
+      ? (storyboardSceneId ?? 'auto')
+      : 'project'
+  }`;
 }
 
 function candidateReviewLabel(
