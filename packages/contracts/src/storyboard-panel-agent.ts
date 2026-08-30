@@ -84,16 +84,24 @@ export const storyboardPanelAgentRunSchema = z
   })
   .strict();
 
+export const storyboardPanelAgentProposalSchema = z
+  .object({
+    content: storyboardDraftContentSchema,
+    openQuestions: z.array(boundedText(500)).max(10),
+    summary: boundedText(500),
+  })
+  .strict();
+
 export const storyboardPanelAgentCandidateSchema = z
   .object({
     candidateId: stableIdSchema,
-    content: storyboardDraftContentSchema,
+    content: storyboardPanelAgentProposalSchema.shape.content,
     createdAt: z.iso.datetime(),
-    openQuestions: z.array(boundedText(500)).max(10),
+    openQuestions: storyboardPanelAgentProposalSchema.shape.openQuestions,
     runId: stableIdSchema,
     sceneRef: directingScriptSceneRefSchema,
     status: storyAgentCandidateStatusSchema,
-    summary: boundedText(500),
+    summary: storyboardPanelAgentProposalSchema.shape.summary,
     upstream: storyboardPanelAgentUpstreamSchema,
   })
   .strict()
@@ -246,6 +254,7 @@ export const productionRejectStoryboardPanelAgentCandidateResponseSchema = respo
 
 export type StoryboardPanelAgentUpstream = z.infer<typeof storyboardPanelAgentUpstreamSchema>;
 export type StoryboardPanelAgentRun = z.infer<typeof storyboardPanelAgentRunSchema>;
+export type StoryboardPanelAgentProposal = z.infer<typeof storyboardPanelAgentProposalSchema>;
 export type StoryboardPanelAgentCandidate = z.infer<typeof storyboardPanelAgentCandidateSchema>;
 export type StoryboardPanelAgentWorkspace = z.infer<typeof storyboardPanelAgentWorkspaceSchema>;
 export type StoryboardPanelAgentProjectWorkspace = z.infer<
