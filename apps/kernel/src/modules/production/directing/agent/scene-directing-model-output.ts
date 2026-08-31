@@ -349,13 +349,10 @@ export function compileSceneDirectingModelOutput(
   return sceneDirectingAgentProposalSchema.parse(proposal);
 }
 
-export function createSceneDirectingOutputParameters(
-  references: SceneDirectingReferenceContext,
-): Readonly<Record<string, unknown>> {
-  return bindReferenceBounds(
-    constrain(z.toJSONSchema(sceneDirectingModelOutputSchema)),
-    references,
-  ) as Readonly<Record<string, unknown>>;
+export function createSceneDirectingOutputParameters(): Readonly<Record<string, unknown>> {
+  return constrain(z.toJSONSchema(sceneDirectingModelOutputSchema)) as Readonly<
+    Record<string, unknown>
+  >;
 }
 
 function at(values: readonly string[], selected: number, label: string): string {
@@ -378,99 +375,6 @@ function requireAnchor(anchors: ReadonlyMap<string, string>, anchorKey: string):
     );
   }
   return anchorId;
-}
-
-function bindReferenceBounds(value: unknown, references: SceneDirectingReferenceContext): unknown {
-  const fieldBounds = new Map<string, number>([
-    ['actionBlockIndex', references.actionBlockIds.length],
-    ['actionBlockIndices', references.actionBlockIds.length],
-    ['allowedTechniqueIndices', references.cinematicConceptIds.length],
-    ['beatIndex', references.scriptBeatIds.length],
-    ['dialogueLineIndices', references.dialogueLineIds.length],
-    ['forbiddenTechniqueIndices', references.cinematicConceptIds.length],
-    ['initialEyelineTargetEntityIndex', references.storyEntityIds.length],
-    ['interactionEntityIndex', references.storyEntityIds.length],
-    ['pointOfViewEntityIndices', references.storyEntityIds.length],
-    ['prohibitedEarlyDisclosurePropositionIndices', references.propositionIds.length],
-    ['propositionIndex', references.propositionIds.length],
-    ['requiredDialogueLineIndices', references.dialogueLineIds.length],
-    ['scriptBeatIndices', references.scriptBeatIds.length],
-    ['storyEntityIndex', references.storyEntityIds.length],
-  ]);
-  const arrayFields = new Set([
-    'actionBlockIndices',
-    'allowedTechniqueIndices',
-    'dialogueLineIndices',
-    'forbiddenTechniqueIndices',
-    'pointOfViewEntityIndices',
-    'prohibitedEarlyDisclosurePropositionIndices',
-    'requiredDialogueLineIndices',
-    'scriptBeatIndices',
-  ]);
-  return visitOutputSchema(value, fieldBounds, arrayFields, references.propositionIds.length);
-}
-
-function visitOutputSchema(
-  value: unknown,
-  fieldBounds: ReadonlyMap<string, number>,
-  arrayFields: ReadonlySet<string>,
-  propositionCount: number,
-): unknown {
-  if (Array.isArray(value)) {
-    return value.map((item) => visitOutputSchema(item, fieldBounds, arrayFields, propositionCount));
-  }
-  if (!isRecord(value)) return value;
-  const result: Record<string, unknown> = Object.fromEntries(
-    Object.entries(value).map(([name, item]) => [
-      name,
-      visitOutputSchema(item, fieldBounds, arrayFields, propositionCount),
-    ]),
-  );
-  const properties = result.properties;
-  if (!isRecord(properties)) return result;
-  for (const [fieldName, bound] of fieldBounds) {
-    const property = properties[fieldName];
-    if (property === undefined) continue;
-    properties[fieldName] = bindIndexProperty(property, bound, arrayFields.has(fieldName));
-  }
-  const audienceInformation = properties.audienceInformation;
-  if (audienceInformation !== undefined) {
-    properties.audienceInformation = bindArrayMaximum(audienceInformation, propositionCount);
-  }
-  return result;
-}
-
-function bindIndexProperty(value: unknown, count: number, isArray: boolean): unknown {
-  if (count === 0) {
-    // Express an empty referenced collection through maxItems: 0. The contradictory
-    // integer range 0..-1 is valid JSON Schema, but some OpenAI-compatible providers
-    // reject the entire output tool instead of invoking it.
-    return isArray ? bindArrayMaximum(value, 0) : value;
-  }
-  const bounded = bindIntegerMaximum(value, count - 1);
-  return isArray ? bindArrayMaximum(bounded, count) : bounded;
-}
-
-function bindIntegerMaximum(value: unknown, maximum: number): unknown {
-  if (Array.isArray(value)) return value.map((item) => bindIntegerMaximum(item, maximum));
-  if (!isRecord(value)) return value;
-  const result: Record<string, unknown> = Object.fromEntries(
-    Object.entries(value).map(([name, item]) => [name, bindIntegerMaximum(item, maximum)]),
-  );
-  if (value.type === 'integer') result.maximum = maximum;
-  return result;
-}
-
-function bindArrayMaximum(value: unknown, maximum: number): unknown {
-  if (!isRecord(value)) return value;
-  return {
-    ...value,
-    maxItems: Math.min(typeof value.maxItems === 'number' ? value.maxItems : maximum, maximum),
-  };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function constrain(value: unknown): unknown {

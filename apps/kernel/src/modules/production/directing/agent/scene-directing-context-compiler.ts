@@ -137,6 +137,18 @@ export function compileSceneDirectingContext(input: {
       suggestion: limit(rule.finding.suggestion, 800),
       title: rule.title,
     })),
+    indexPolicy: {
+      base: 0,
+      maximumInclusive: {
+        actionBlockIndex: lastIndex(actions.length),
+        beatIndex: lastIndex(beats.length),
+        cinematicTechniqueIndex: lastIndex(techniques.length),
+        dialogueLineIndex: lastIndex(dialogues.length),
+        propositionIndex: lastIndex(propositionIds.length),
+        storyEntityIndex: lastIndex(entities.length),
+      },
+      nullMaximumMeansNoReference: true,
+    },
     entities: entities.map((entity, position) => {
       const look = visualBible.looks.find(
         (candidate) => candidate.storyEntityId === entity.storyEntityId,
@@ -247,6 +259,10 @@ function compareScriptElements(
       requireIndex(beatIndex, right.scriptBeatId, '剧本元素所属节拍');
     return beatDifference || left.order - right.order;
   };
+}
+
+function lastIndex(length: number): number | null {
+  return length === 0 ? null : length - 1;
 }
 
 function requireIndex(map: ReadonlyMap<string, number>, id: string, label: string): number {
