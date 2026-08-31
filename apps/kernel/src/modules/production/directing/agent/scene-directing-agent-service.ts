@@ -278,7 +278,7 @@ export class SceneDirectingAgentService {
               description: 'Submit one grounded, reviewable scene directing candidate.',
               label: '提交场面导演候选',
               name: 'submit_scene_directing_candidate',
-              parameters: createSceneDirectingOutputParameters(),
+              parameters: createSceneDirectingOutputParameters(references),
             },
             runId,
             systemPrompt: execution.systemPrompt,

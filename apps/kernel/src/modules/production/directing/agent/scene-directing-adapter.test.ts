@@ -65,7 +65,7 @@ describe('Scene directing structured adapter', () => {
         ],
       },
     });
-    const parameters = createSceneDirectingOutputParameters();
+    const parameters = createSceneDirectingOutputParameters(compiled.references);
     const parameterKeys = collectObjectKeys(parameters);
     expect(JSON.stringify(parameters).toLowerCase()).not.toContain('uuid');
     expect(parameterKeys.filter((key) => /ids?$/u.test(key))).toEqual([]);
@@ -103,6 +103,32 @@ describe('Scene directing structured adapter', () => {
     expect(compiled.contextJson).toContain('"propositionIndex":null');
     expect(compiled.contextJson).toContain('"nullMaximumMeansNoReference":true');
   });
+
+  it('binds output reference indices to the current scene context', () => {
+    const parameters = createSceneDirectingOutputParameters({
+      actionBlockIds: ['action-0'],
+      cinematicConceptIds: ['technique-0'],
+      dialogueLineIds: ['dialogue-0', 'dialogue-1'],
+      propositionIds: [],
+      scriptBeatIds: ['beat-0'],
+      storyEntityIds: ['entity-0'],
+    });
+
+    expect(findPropertySchema(parameters, 'audienceInformation')).toMatchObject({ maxItems: 0 });
+    expect(
+      findPropertySchema(parameters, 'prohibitedEarlyDisclosurePropositionIndices'),
+    ).toMatchObject({ maxItems: 0 });
+    expect(findIntegerMaximum(findPropertySchema(parameters, 'propositionIndex'))).not.toContain(
+      -1,
+    );
+    expect(findPropertySchema(parameters, 'requiredDialogueLineIndices')).toMatchObject({
+      maxItems: 2,
+    });
+    expect(
+      findIntegerMaximum(findPropertySchema(parameters, 'requiredDialogueLineIndices')),
+    ).toContain(1);
+    expect(findIntegerMaximum(findPropertySchema(parameters, 'beatIndex'))).toContain(0);
+  });
 });
 
 function collectObjectKeys(value: unknown): readonly string[] {
@@ -113,6 +139,40 @@ function collectObjectKeys(value: unknown): readonly string[] {
     return [];
   }
   return Object.entries(value).flatMap(([key, nested]) => [key, ...collectObjectKeys(nested)]);
+}
+
+function findPropertySchema(value: unknown, propertyName: string): Record<string, unknown> {
+  if (value === null || typeof value !== 'object') {
+    throw new Error(`Missing JSON Schema property: ${propertyName}`);
+  }
+  if (!Array.isArray(value)) {
+    const record = value as Readonly<Record<string, unknown>>;
+    const properties = record.properties;
+    if (properties !== null && typeof properties === 'object' && !Array.isArray(properties)) {
+      const property = (properties as Readonly<Record<string, unknown>>)[propertyName];
+      if (property !== null && typeof property === 'object' && !Array.isArray(property)) {
+        return property as Record<string, unknown>;
+      }
+    }
+  }
+  for (const nested of Array.isArray(value) ? value : Object.values(value)) {
+    try {
+      return findPropertySchema(nested, propertyName);
+    } catch {
+      // Continue searching the next JSON Schema branch.
+    }
+  }
+  throw new Error(`Missing JSON Schema property: ${propertyName}`);
+}
+
+function findIntegerMaximum(value: unknown): readonly number[] {
+  if (value === null || typeof value !== 'object') return [];
+  if (Array.isArray(value)) return value.flatMap(findIntegerMaximum);
+  const record = value as Readonly<Record<string, unknown>>;
+  return [
+    ...(record.type === 'integer' && typeof record.maximum === 'number' ? [record.maximum] : []),
+    ...Object.values(record).flatMap(findIntegerMaximum),
+  ];
 }
 
 function sourceFixture() {
