@@ -36,6 +36,11 @@ const pointOfViewProfileShapeSchema = z
   .passthrough();
 const directingProcessLanguagePattern =
   /上一版|重(?:新)?生成|仅修正|修正过程|修改过程|用户反馈|指令执行|如约|供审阅|展示完整候选|previous version|regenerat(?:e|ed|ion)|user feedback/iu;
+const directingMalformedLanguagePattern =
+  /转头转向|置顶替代|身体不运转开|提通(?:旧)?收录机|番案|执意立走|立走/iu;
+const directingAudioAsVisualPattern =
+  /(?:声音|音频|音轨|对白|广播)(?:内容|碎片|本体)?[^，。；\n]{0,12}(?:画面)?可读|碎片声(?:音|源)(?:本体)?[^，。；\n]{0,12}(?:拍清)?可读/iu;
+const directingWholeFilmPattern = /全片/u;
 export type SceneDirectingStagingContinuityValue = z.infer<typeof stagingContinuityShapeSchema>;
 
 export interface SceneDirectingStagingContinuityIssue {
@@ -60,7 +65,12 @@ export interface SceneDirectingPointOfViewConsistencyIssue {
 }
 
 export interface SceneDirectingProcessLanguageValue {
+  readonly analysis?: unknown;
   readonly approach?: string | undefined;
+  readonly coverage?: unknown;
+  readonly openQuestions?: unknown;
+  readonly profile?: unknown;
+  readonly staging?: unknown;
   readonly summary?: string | undefined;
 }
 
@@ -82,8 +92,45 @@ export function sceneDirectingProcessLanguageIssues(
         path: [field],
       });
     }
+    if (value !== undefined && directingWholeFilmPattern.test(value)) {
+      issues.push({
+        message: 'Scene-level summary and approach must describe the current scene, not 全片.',
+        path: [field],
+      });
+    }
   }
+  visitStringFields(output, [], (value, path) => {
+    if (directingMalformedLanguagePattern.test(value)) {
+      issues.push({
+        message: 'Final directing content contains malformed or non-executable wording.',
+        path,
+      });
+    }
+    if (directingAudioAsVisualPattern.test(value)) {
+      issues.push({
+        message: 'Audio must be described as audible, not visually readable.',
+        path,
+      });
+    }
+  });
   return issues;
+}
+
+function visitStringFields(
+  value: unknown,
+  path: readonly (number | string)[],
+  visit: (text: string, path: readonly (number | string)[]) => void,
+): void {
+  if (typeof value === 'string') {
+    visit(value, path);
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => visitStringFields(item, [...path, index], visit));
+    return;
+  }
+  if (value === null || typeof value !== 'object') return;
+  Object.entries(value).forEach(([key, item]) => visitStringFields(item, [...path, key], visit));
 }
 
 export function sceneDirectingPointOfViewConsistencyIssues(

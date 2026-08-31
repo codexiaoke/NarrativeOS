@@ -102,6 +102,69 @@ describe('scene directing semantic output', () => {
       );
     }
   });
+
+  it('rejects whole-film wording in a scene-level approach', () => {
+    const result = sceneDirectingSemanticOutputSchema.safeParse({
+      ...candidate('workbench'),
+      approach: '全片按林夏单人物视点推进。',
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            message: 'Scene-level summary and approach must describe the current scene, not 全片.',
+            path: ['approach'],
+          }),
+        ]),
+      );
+    }
+  });
+
+  it('rejects malformed wording anywhere in final directing content', () => {
+    const value = candidate('workbench');
+    const result = sceneDirectingSemanticOutputSchema.safeParse({
+      ...value,
+      analysis: {
+        ...value.analysis,
+        exitState: '林夏只转头转向望向灯塔。',
+      },
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            message: 'Final directing content contains malformed or non-executable wording.',
+            path: ['analysis', 'exitState'],
+          }),
+        ]),
+      );
+    }
+  });
+
+  it('rejects audio described as visually readable', () => {
+    const result = sceneDirectingSemanticOutputSchema.safeParse({
+      ...candidate('workbench'),
+      coverage: {
+        coverageUnits: [{ purpose: '把碎片声音本体直接拍清可读。' }],
+      },
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            message: 'Audio must be described as audible, not visually readable.',
+            path: ['coverage', 'coverageUnits', 0, 'purpose'],
+          }),
+        ]),
+      );
+    }
+  });
 });
 
 function candidate(exitAnchorKey: string) {

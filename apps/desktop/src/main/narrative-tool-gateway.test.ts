@@ -348,6 +348,41 @@ describe('NarrativeToolGateway', () => {
     expect(binding.readAgentOutput?.()).toBeDefined();
   });
 
+  it('returns unusable directing prose errors before capturing Agent output', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issueAgent({
+      description: '提交场面导演候选。',
+      label: '场面导演候选',
+      name: 'submit_scene_directing_candidate',
+      parameters: { type: 'object' },
+    });
+    const client = await connect(binding);
+    const staging = {
+      movements: [],
+      participants: [
+        { entryAnchorKey: 'workbench', exitAnchorKey: 'workbench', storyEntityIndex: 0 },
+      ],
+      spatialAnchors: [{ anchorKey: 'workbench' }],
+    };
+
+    const invalid = await client.callTool({
+      arguments: {
+        analysis: { exitState: '林夏只转头转向望向灯塔。', pointOfViewEntityIndices: [0] },
+        approach: '全片保持单人物视点。',
+        coverage: { coverageUnits: [{ purpose: '把碎片声音本体直接拍清可读。' }] },
+        staging,
+      },
+      name: 'submit_scene_directing_candidate',
+    });
+    expect(invalid.isError).toBe(true);
+    expect(invalid.content).toEqual([
+      expect.objectContaining({
+        text: expect.stringContaining('Audio must be described as audible'),
+      }),
+    ]);
+    expect(binding.readAgentOutput?.()).toBeUndefined();
+  });
+
   it('returns world-building semantic errors to the Agent before capturing output', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({
