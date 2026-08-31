@@ -8,6 +8,8 @@ import type {
   StoryAgentWorkspace,
   StoryPlotStageAgentWorkspace,
   StoryStageAgentWorkspace,
+  StoryKnowledgeProjectHead,
+  StoryKnowledgeSnapshot,
   StructuredScriptCollection,
 } from '@narrativeos/contracts';
 
@@ -24,6 +26,27 @@ const project: ProjectSummary = {
   name: '雾灯',
   projectId: 'b899d28e-e9e5-4cb8-b45e-458944fa12f2',
   status: 'active',
+};
+const knowledgeHead: StoryKnowledgeProjectHead = {
+  branchId: '2bfd24c9-7ef8-4865-9a25-41959c614077',
+  currentRevision: {
+    branchId: '2bfd24c9-7ef8-4865-9a25-41959c614077',
+    createdAt: '2026-08-29T00:00:00.000Z',
+    ontologyPackageId: 'nos.story-knowledge.core@1',
+    parentRevisionId: null,
+    projectId: project.projectId,
+    revisionId: '5e513641-4cca-4e5b-baba-865908046714',
+    sequence: 1,
+    status: 'draft',
+  },
+};
+const emptyKnowledgeSnapshot: StoryKnowledgeSnapshot = {
+  events: [],
+  facts: [],
+  nodes: [],
+  relationships: [],
+  revision: knowledgeHead.currentRevision,
+  worldOrdinal: 2_147_483_647,
 };
 
 describe('project-space-model', () => {
@@ -183,42 +206,37 @@ describe('project-space-model', () => {
     );
   });
 
-  it('queries world state with the Story Baseline canon instead of the target canon', async () => {
-    const getWorldState = vi.fn<ProjectSpaceBridge['narrative']['getWorldState']>(
+  it('initializes the v2 branch and queries its exact Canon Revision for Story tabs', async () => {
+    const initializeProject = vi.fn(async () => knowledgeHead);
+    const getSnapshot = vi.fn<ProjectSpaceBridge['storyKnowledge']['getSnapshot']>(
       async (): Promise<never> => {
-        throw new Error('getWorldState');
+        throw new Error('getKnowledgeSnapshot');
       },
     );
     const bridge = rejectingBridge().bridge;
-    const narrative: ProjectSpaceBridge['narrative'] = {
-      ...bridge.narrative,
-      getOverview: async () => overviewWithDistinctCanons,
-      getWorldState,
-    };
 
     await expect(
       loadProjectSpaceView({
-        bridge: { ...bridge, narrative },
+        bridge: { ...bridge, storyKnowledge: { getSnapshot, initializeProject } },
         moduleId: 'story',
         project,
         tabId: 'characters',
       }),
-    ).rejects.toThrow('getWorldState');
+    ).rejects.toThrow('getKnowledgeSnapshot');
 
-    expect(getWorldState).toHaveBeenCalledWith(
-      expect.objectContaining({
-        canonScopeId: overviewWithDistinctCanons.currentStoryBaseline.canonScopeId,
-      }),
-    );
-    expect(getWorldState.mock.calls[0]?.[0].canonScopeId).not.toBe(
-      overviewWithDistinctCanons.targetCanon.canonScopeId,
-    );
+    expect(initializeProject).toHaveBeenCalledWith(project.projectId);
+    expect(getSnapshot).toHaveBeenCalledWith({
+      branchId: knowledgeHead.branchId,
+      projectId: project.projectId,
+      revisionId: knowledgeHead.currentRevision.revisionId,
+      worldOrdinal: 2_147_483_647,
+    });
   });
 
-  it('loads accepted Story Events instead of a future Plot Plan for the Storyline tab', async () => {
-    const getWorldState = vi.fn<ProjectSpaceBridge['narrative']['getWorldState']>(
+  it('loads Storyline from the v2 event graph instead of a future Plot Plan', async () => {
+    const getSnapshot = vi.fn<ProjectSpaceBridge['storyKnowledge']['getSnapshot']>(
       async (): Promise<never> => {
-        throw new Error('getWorldState');
+        throw new Error('getKnowledgeSnapshot');
       },
     );
     const getPlotPlan = vi.fn(async () => ({
@@ -234,36 +252,28 @@ describe('project-space-model', () => {
           ...base,
           narrative: {
             ...base.narrative,
-            getOverview: async () => overviewWithDistinctCanons,
             getPlotPlan,
-            getWorldState,
           },
+          storyKnowledge: { getSnapshot, initializeProject: async () => knowledgeHead },
         },
         moduleId: 'story',
         project,
         tabId: 'storyline',
       }),
-    ).rejects.toThrow('getWorldState');
+    ).rejects.toThrow('getKnowledgeSnapshot');
 
-    expect(getWorldState).toHaveBeenCalledWith(
-      expect.objectContaining({
-        storyBaselineId: overviewWithDistinctCanons.currentStoryBaseline.storyBaselineId,
-      }),
-    );
+    expect(getSnapshot).toHaveBeenCalledOnce();
     expect(getPlotPlan).not.toHaveBeenCalled();
   });
 
-  it('loads narrative character truth and the current production look workspace together', async () => {
-    const getWorldState = vi.fn<ProjectSpaceBridge['narrative']['getWorldState']>(
-      async (): Promise<never> => {
-        throw new Error('character sources unavailable');
-      },
-    );
+  it('loads v2 character truth without consulting legacy world state or production looks', async () => {
+    const getWorldState = vi.fn<ProjectSpaceBridge['narrative']['getWorldState']>();
     const getVisualBible = vi.fn<NonNullable<ProjectSpaceBridge['production']['getVisualBible']>>(
       async (): Promise<never> => {
-        throw new Error('character sources unavailable');
+        throw new Error('legacy visual query');
       },
     );
+    const getSnapshot = vi.fn(async () => emptyKnowledgeSnapshot);
     const base = rejectingBridge().bridge;
     const bridge: ProjectSpaceBridge = {
       ...base,
@@ -276,18 +286,16 @@ describe('project-space-model', () => {
         ...base.production,
         getVisualBible,
       },
+      storyKnowledge: { getSnapshot, initializeProject: async () => knowledgeHead },
     };
 
     await expect(
       loadProjectSpaceView({ bridge, moduleId: 'story', project, tabId: 'characters' }),
-    ).rejects.toThrow('character sources unavailable');
+    ).resolves.toEqual({ kind: 'storyKnowledge', snapshot: emptyKnowledgeSnapshot });
 
-    expect(getWorldState).toHaveBeenCalledOnce();
-    expect(getVisualBible).toHaveBeenCalledWith({
-      projectId: project.projectId,
-      visualBibleReleaseId: null,
-      visualBibleVersionId: null,
-    });
+    expect(getSnapshot).toHaveBeenCalledOnce();
+    expect(getWorldState).not.toHaveBeenCalled();
+    expect(getVisualBible).not.toHaveBeenCalled();
   });
 
   it('loads every reviewable story workspace into the user pending view', async () => {
@@ -419,6 +427,7 @@ describe('project-space-model', () => {
 });
 
 type QueryName =
+  | 'getKnowledgeSnapshot'
   | 'getSceneMediaGenerationHandoff'
   | 'getOverview'
   | 'getPlotPlan'
@@ -434,6 +443,7 @@ function rejectingBridge(): {
   readonly queries: Readonly<Record<QueryName, ReturnType<typeof rejectingQuery>>>;
 } {
   const queries = {
+    getKnowledgeSnapshot: rejectingQuery('getKnowledgeSnapshot'),
     getSceneMediaGenerationHandoff: rejectingQuery('getSceneMediaGenerationHandoff'),
     getOverview: rejectingQuery('getOverview'),
     getPlotPlan: rejectingQuery('getPlotPlan'),
@@ -463,6 +473,12 @@ function rejectingBridge(): {
         getShotWorkspace: queries.getShotWorkspace,
         getStoryboardReleaseWorkspace: queries.getStoryboardReleaseWorkspace,
         getStoryboardWorkspace: queries.getStoryboardWorkspace,
+      },
+      storyKnowledge: {
+        getSnapshot: queries.getKnowledgeSnapshot,
+        initializeProject: async (): Promise<never> => {
+          throw new Error('initializeStoryKnowledge');
+        },
       },
     },
     queries,

@@ -19,6 +19,8 @@ import type {
   StoryCoreCandidateContent,
   StoryDevelopmentWorkflow,
   StoryEntityNarrativeProfile,
+  StoryKnowledgeFactValue,
+  StoryKnowledgeSnapshot,
   StoryPlotStageAgentWorkspace,
   StoryStageAgentWorkspace,
   StorylineProposal,
@@ -670,6 +672,16 @@ function ProjectSpaceContent({
     );
   }
 
+  if (data.kind === 'storyKnowledge') {
+    return (
+      <StoryKnowledgeContent
+        focusTargetKey={focusTargetKey}
+        snapshot={data.snapshot}
+        tabId={tabId}
+      />
+    );
+  }
+
   if (data.kind === 'plot') {
     return <PlotContent focusTargetKey={focusTargetKey} snapshot={data.snapshot} tabId={tabId} />;
   }
@@ -1082,6 +1094,261 @@ function StoryboardNextStep({ state }: { readonly state: string }) {
         ? '剧本或镜头已经变化，请在对话中让 AI 重新检查并更新这部分分镜。'
         : '在对话中说“把第一场拆成镜头”，AI 的方案确认后会完整出现在这里。';
   return <EmptyState description={description} />;
+}
+
+function StoryKnowledgeContent({
+  focusTargetKey,
+  snapshot,
+  tabId,
+}: {
+  readonly focusTargetKey?: string | undefined;
+  readonly snapshot: StoryKnowledgeSnapshot;
+  readonly tabId: ProjectSpaceTabId;
+}) {
+  const nodeNames = new Map(snapshot.nodes.map((node) => [node.nodeId, node.displayName]));
+  const subjectNames = new Map([
+    ...nodeNames,
+    ...snapshot.relationships.map(
+      (relationship) => [relationship.relationshipId, relationship.displayName] as const,
+    ),
+  ]);
+  const characters = snapshot.nodes.filter((node) => node.nodeTypeKey === 'nos.core.character');
+  const worldNodes = snapshot.nodes.filter((node) => node.nodeTypeKey !== 'nos.core.character');
+
+  if (tabId === 'characters') {
+    if (characters.length === 0) {
+      return (
+        <EmptyState description="当前项目还没有正式人物。让 AI 创建或修改人物后会立即出现在这里。" />
+      );
+    }
+    return (
+      <div className={css.stack}>
+        <StoryKnowledgeMetrics snapshot={snapshot} />
+        {characters.map((character) => {
+          const relationships = snapshot.relationships.filter((relationship) =>
+            relationship.participants.some(
+              (participant) => participant.nodeId === character.nodeId,
+            ),
+          );
+          const facts = snapshot.facts.filter((fact) => fact.subjectNodeId === character.nodeId);
+          return (
+            <ContentCard
+              eyebrow="人物知识节点 · AI 可修改"
+              focusKey={`entity:${character.nodeId}`}
+              focused={focusTargetKey === `entity:${character.nodeId}`}
+              key={character.nodeId}
+              title={character.displayName}
+            >
+              {character.description !== '' && <p>{character.description}</p>}
+              <StorylineReferenceList
+                emptyLabel="尚未建立人物关系"
+                label="人物关系"
+                values={relationships.map((relationship) =>
+                  relationshipParticipantLabel(relationship, character.nodeId, nodeNames),
+                )}
+              />
+              <StorylineReferenceList
+                emptyLabel="尚未建立时间事实"
+                label="当前事实"
+                values={facts.map((fact) => knowledgeFactLabel(fact.predicateKey, fact.value))}
+              />
+            </ContentCard>
+          );
+        })}
+      </div>
+    );
+  }
+
+  if (tabId === 'storyline') {
+    const events = snapshot.events.toSorted(
+      (left, right) =>
+        left.worldRange.startOrdinal - right.worldRange.startOrdinal ||
+        left.title.localeCompare(right.title, 'zh-CN'),
+    );
+    const eventNames = new Map(events.map((event) => [event.eventId, event.title]));
+    if (events.length === 0) {
+      return (
+        <EmptyState description="当前项目还没有正式故事事件。让 AI 继续发展故事线即可建立因果链。" />
+      );
+    }
+    return (
+      <div className={css.stack}>
+        <StoryKnowledgeMetrics snapshot={snapshot} />
+        {events.map((event, index) => (
+          <ContentCard
+            eyebrow={`事件 ${String(index + 1)} · ${ontologyLabel(event.eventTypeKey)}`}
+            focusKey={`event:${event.eventId}`}
+            focused={focusTargetKey === `event:${event.eventId}`}
+            key={event.eventId}
+            title={event.title}
+          >
+            {event.summary !== '' && <p>{event.summary}</p>}
+            <p>
+              <strong>故事时间</strong>
+              {knowledgeTimeRangeLabel(event.worldRange)}
+            </p>
+            <p>
+              <strong>地点</strong>
+              {event.locationNodeId === null
+                ? '未指定固定地点'
+                : (nodeNames.get(event.locationNodeId) ?? '未识别的地点')}
+            </p>
+            <StorylineReferenceList
+              emptyLabel="故事起点（无前置事件）"
+              label="因果前置"
+              values={event.causalPredecessorIds.map(
+                (eventId) => eventNames.get(eventId) ?? '未识别的正式事件',
+              )}
+            />
+            <StorylineReferenceList
+              emptyLabel="无明确参与者"
+              label="参与者"
+              values={event.participants.map(
+                (participant) =>
+                  `${nodeNames.get(participant.nodeId) ?? '未识别节点'}（${ontologyLabel(participant.roleKey)}）`,
+              )}
+            />
+            <StorylineReferenceList
+              emptyLabel="没有单独的设定依据"
+              label="证据"
+              values={event.evidence.map((evidence) =>
+                evidence.kind === 'author_decision'
+                  ? evidence.note
+                  : `来源：${evidence.locatorLabel}`,
+              )}
+            />
+          </ContentCard>
+        ))}
+      </div>
+    );
+  }
+
+  if (
+    worldNodes.length === 0 &&
+    snapshot.relationships.length === 0 &&
+    snapshot.facts.length === 0
+  ) {
+    return (
+      <EmptyState description="当前项目还没有正式世界内容。让 AI 补充地点、道具、组织或世界规则。" />
+    );
+  }
+  return (
+    <div className={css.stack}>
+      <StoryKnowledgeMetrics snapshot={snapshot} />
+      {worldNodes.map((node) => (
+        <ContentCard
+          eyebrow={`${ontologyLabel(node.nodeTypeKey)} · AI 可修改`}
+          focusKey={`entity:${node.nodeId}`}
+          focused={focusTargetKey === `entity:${node.nodeId}`}
+          key={node.nodeId}
+          title={node.displayName}
+        >
+          {node.description !== '' && <p>{node.description}</p>}
+        </ContentCard>
+      ))}
+      {snapshot.relationships.map((relationship) => (
+        <ContentCard
+          eyebrow={ontologyLabel(relationship.relationshipTypeKey)}
+          key={relationship.relationshipId}
+          title={relationship.displayName}
+        >
+          {relationship.description !== '' && <p>{relationship.description}</p>}
+          <StorylineReferenceList
+            emptyLabel="没有参与节点"
+            label="关系参与者"
+            values={relationship.participants.map(
+              (participant) =>
+                `${nodeNames.get(participant.nodeId) ?? '未识别节点'}（${ontologyLabel(participant.roleKey)}）`,
+            )}
+          />
+        </ContentCard>
+      ))}
+      {snapshot.facts.map((fact) => (
+        <ContentCard
+          eyebrow="时间事实"
+          key={fact.factId}
+          title={subjectNames.get(fact.subjectNodeId) ?? '未识别主体'}
+        >
+          <p>{knowledgeFactLabel(fact.predicateKey, fact.value)}</p>
+          <p className={css.secondaryText}>
+            {knowledgeTimeRangeLabel({
+              endOrdinal: fact.effectiveEndOrdinal,
+              startOrdinal: fact.worldRange.startOrdinal,
+            })}
+          </p>
+        </ContentCard>
+      ))}
+    </div>
+  );
+}
+
+function StoryKnowledgeMetrics({ snapshot }: { readonly snapshot: StoryKnowledgeSnapshot }) {
+  return (
+    <MetricGrid
+      items={[
+        { label: '知识节点', value: String(snapshot.nodes.length) },
+        { label: '第一类关系', value: String(snapshot.relationships.length) },
+        { label: '因果事件', value: String(snapshot.events.length) },
+        { label: '时间事实', value: String(snapshot.facts.length) },
+        { label: '知识版本', value: `r${String(snapshot.revision.sequence)}` },
+      ]}
+    />
+  );
+}
+
+function relationshipParticipantLabel(
+  relationship: StoryKnowledgeSnapshot['relationships'][number],
+  subjectNodeId: string,
+  nodeNames: ReadonlyMap<string, string>,
+): string {
+  const others = relationship.participants
+    .filter((participant) => participant.nodeId !== subjectNodeId)
+    .map(
+      (participant) =>
+        `${nodeNames.get(participant.nodeId) ?? '未识别节点'}（${ontologyLabel(participant.roleKey)}）`,
+    );
+  return `${relationship.displayName}：${others.join('、') || '仅当前人物'}`;
+}
+
+function knowledgeFactLabel(predicateKey: string, value: StoryKnowledgeFactValue): string {
+  const renderedValue =
+    value.kind === 'node_ref'
+      ? `节点 ${value.nodeId}`
+      : value.kind === 'boolean'
+        ? value.value
+          ? '是'
+          : '否'
+        : String(value.value);
+  return `${ontologyLabel(predicateKey)}：${renderedValue}`;
+}
+
+function knowledgeTimeRangeLabel(range: {
+  readonly endOrdinal: number | null;
+  readonly startOrdinal: number;
+}): string {
+  return range.endOrdinal === null
+    ? `#${String(range.startOrdinal)} 起持续有效`
+    : `#${String(range.startOrdinal)}–#${String(range.endOrdinal)}`;
+}
+
+function ontologyLabel(key: string): string {
+  const labels: Readonly<Record<string, string>> = {
+    'nos.core.character': '人物',
+    'nos.core.concept': '概念',
+    'nos.core.location': '地点',
+    'nos.core.organization': '组织',
+    'nos.core.prop': '道具',
+    'nos.core.world_rule': '世界规则',
+    'nos.event.relationship_change': '关系变化',
+    'nos.predicate.character.goal': '人物目标',
+    'nos.predicate.relationship.status': '关系状态',
+    'nos.relationship.kinship.parent_child': '亲子关系',
+    'nos.role.event.actor': '行动者',
+    'nos.role.event.affected': '受影响者',
+    'nos.role.kinship.parent': '父母',
+    'nos.role.kinship.child': '子女',
+  };
+  return labels[key] ?? key.split('.').at(-1)?.replaceAll('_', ' ') ?? key;
 }
 
 function CharactersContent({

@@ -16,6 +16,7 @@ import type {
   StoryAgentWorkspace,
   StoryPlotStageAgentWorkspace,
   StoryStageAgentWorkspace,
+  StoryKnowledgeSnapshot,
   StoryboardReleaseWorkspace,
   StoryboardPanelAgentProjectWorkspace,
   StoryboardWorkspace,
@@ -413,9 +414,8 @@ describe('ProjectSpacePanel', () => {
 
   it('follows a structured AI focus and highlights the matching project object', async () => {
     const getOverview = vi.fn(async () => narrativeOverview);
-    const getWorldState = vi.fn(async () => worldState);
-    const getVisualBible = vi.fn(async () => visualBibleWorkspace);
-    const runtime = projectSpaceBridge({ getOverview, getVisualBible, getWorldState });
+    const getStoryKnowledgeSnapshot = vi.fn(async () => storyKnowledgeSnapshot);
+    const runtime = projectSpaceBridge({ getOverview, getStoryKnowledgeSnapshot });
     const { rerender } = render(
       <ProjectSpacePanel
         bridge={runtime}
@@ -440,33 +440,23 @@ describe('ProjectSpacePanel', () => {
 
     expect(await screen.findByRole('heading', { name: '人物' })).toBeTruthy();
     expect(await screen.findByText('林舟')).toBeTruthy();
-    expect(screen.getByText('故事功能：追查旧事故并迫使港口共同作证的主角。')).toBeTruthy();
-    expect(screen.getByText('句子短，回避直说自己的恐惧。')).toBeTruthy();
-    expect(screen.getByText('常穿褪色海员夹克和旧皮靴。')).toBeTruthy();
-    expect(screen.getByText('风暴受伤')).toBeTruthy();
-    expect(screen.getByText('林舟基础造型')).toBeTruthy();
-    expect(screen.getByText('服装：深蓝长外套；磨损皮靴')).toBeTruthy();
-    expect(screen.getByText('1 个场景绑定')).toBeTruthy();
+    expect(screen.getByText('寻找失落记忆的航海家。')).toBeTruthy();
+    expect(screen.getByText('父子关系：父亲（父母）')).toBeTruthy();
+    expect(screen.getByText('人物目标：查明父亲失踪的真相')).toBeTruthy();
+    expect(screen.getByText('知识版本')).toBeTruthy();
     expect(screen.getByText('AI 正在查看 人物顾鸣')).toBeTruthy();
     expect(screen.getByText('林舟').closest('article')?.dataset.aiFocused).toBe('true');
-    expect(getWorldState).toHaveBeenCalledOnce();
-    expect(getVisualBible).toHaveBeenCalledWith({
-      projectId: project.projectId,
-      visualBibleReleaseId: null,
-      visualBibleVersionId: null,
-    });
+    expect(getStoryKnowledgeSnapshot).toHaveBeenCalledOnce();
   });
 
-  it('keeps the narrative character dossier visible before production looks exist', async () => {
+  it('keeps the AI-editable character knowledge visible without production looks', async () => {
     const getOverview = vi.fn(async () => narrativeOverview);
-    const getWorldState = vi.fn(async () => worldState);
-    const getVisualBible = vi.fn(async () => ({
-      ...visualBibleWorkspace,
-      currentVersionId: null,
-      state: 'blocked' as const,
-      versions: [],
-    }));
-    const runtime = projectSpaceBridge({ getOverview, getVisualBible, getWorldState });
+    const getVisualBible = vi.fn(async () => visualBibleWorkspace);
+    const runtime = projectSpaceBridge({
+      getOverview,
+      getStoryKnowledgeSnapshot: async () => storyKnowledgeSnapshot,
+      getVisualBible,
+    });
     render(
       <ProjectSpacePanel
         bridge={runtime}
@@ -477,10 +467,10 @@ describe('ProjectSpacePanel', () => {
     );
 
     expect(await screen.findByRole('heading', { name: '人物' })).toBeTruthy();
-    expect(await screen.findByText('故事功能：追查旧事故并迫使港口共同作证的主角。')).toBeTruthy();
-    expect(screen.getByText('常穿褪色海员夹克和旧皮靴。')).toBeTruthy();
-    expect(screen.getByText('还没有确认的制作造型。')).toBeTruthy();
-    expect(screen.queryByText('林舟基础造型')).toBeNull();
+    expect(await screen.findByText('寻找失落记忆的航海家。')).toBeTruthy();
+    expect(screen.getAllByText('人物知识节点 · AI 可修改')).toHaveLength(2);
+    expect(screen.getAllByText('当前事实')).toHaveLength(2);
+    expect(getVisualBible).not.toHaveBeenCalled();
   });
 
   it('does not replay a consumed focus after switching projects and returning', async () => {
@@ -535,8 +525,8 @@ describe('ProjectSpacePanel', () => {
 
   it('holds an AI focus while browsing manually and applies it only after user action', async () => {
     const getOverview = vi.fn(async () => narrativeOverview);
-    const getWorldState = vi.fn(async () => worldState);
-    const runtime = projectSpaceBridge({ getOverview, getWorldState });
+    const getStoryKnowledgeSnapshot = vi.fn(async () => storyKnowledgeSnapshot);
+    const runtime = projectSpaceBridge({ getOverview, getStoryKnowledgeSnapshot });
     const { rerender } = render(
       <ProjectSpacePanel bridge={runtime} onClose={() => {}} project={project} />,
     );
@@ -555,11 +545,11 @@ describe('ProjectSpacePanel', () => {
 
     expect(screen.getByRole('heading', { name: '分集' })).toBeTruthy();
     expect(screen.getByText('AI 已定位到 人物列表')).toBeTruthy();
-    expect(getWorldState).not.toHaveBeenCalled();
+    expect(getStoryKnowledgeSnapshot).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: '查看' }));
     expect(await screen.findByRole('heading', { name: '人物' })).toBeTruthy();
-    await waitFor(() => expect(getWorldState).toHaveBeenCalledOnce());
+    await waitFor(() => expect(getStoryKnowledgeSnapshot).toHaveBeenCalledOnce());
     expect(screen.getByText('跟随 AI')).toBeTruthy();
   });
 
@@ -702,7 +692,7 @@ describe('ProjectSpacePanel', () => {
         bridge={projectSpaceBridge({
           getOverview: async () => narrativeOverview,
           getPlotPlan,
-          getWorldState: async () => storylineWorldState,
+          getStoryKnowledgeSnapshot: async () => storyKnowledgeSnapshot,
         })}
         onClose={() => {}}
         project={project}
@@ -713,17 +703,37 @@ describe('ProjectSpacePanel', () => {
     fireEvent.click(screen.getByRole('button', { name: '故事线' }));
 
     expect(await screen.findByRole('heading', { name: '末班车进站' })).toBeTruthy();
-    expect(screen.getByText('正式事件')).toBeTruthy();
+    expect(screen.getByText('因果事件')).toBeTruthy();
     expect(screen.getByText('末班车驶入暴雨中的旧站台。')).toBeTruthy();
-    expect(screen.getByText('把主要人物带入同一空间。')).toBeTruthy();
     expect(screen.getByText('林舟（行动者）')).toBeTruthy();
     expect(screen.getByText('雨夜车站')).toBeTruthy();
     expect(screen.getByText('末班车到站是错身事件的因果起点。')).toBeTruthy();
     expect(screen.getByText('故事起点（无前置事件）')).toBeTruthy();
-    expect(screen.getByText('无正式状态变化')).toBeTruthy();
     expect(screen.queryByText(EXISTING_EVENT_ID)).toBeNull();
     expect(screen.queryByText(EXISTING_EVENT_VERSION_ID)).toBeNull();
     expect(getPlotPlan).not.toHaveBeenCalled();
+  });
+
+  it('shows v2 world nodes, first-class relationships, and temporal facts together', async () => {
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getOverview: async () => narrativeOverview,
+          getStoryKnowledgeSnapshot: async () => storyKnowledgeSnapshot,
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+
+    fireEvent.click(screen.getByRole('button', { name: '世界' }));
+
+    expect(await screen.findByRole('heading', { name: '雨夜车站' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '父子关系' })).toBeTruthy();
+    expect(screen.getByText('第一类关系')).toBeTruthy();
+    expect(screen.getByText('人物目标：查明父亲失踪的真相')).toBeTruthy();
+    expect(screen.getByText('#0 起持续有效')).toBeTruthy();
   });
 
   it('refreshes a manually opened Pending view when a revised candidate arrives', async () => {
@@ -1435,6 +1445,8 @@ function projectSpaceBridge(overrides: {
   readonly getVisualBible?: NonNullable<ProjectSpaceBridge['production']['getVisualBible']>;
   readonly getSceneMediaGenerationHandoff?: ProjectSpaceBridge['production']['getSceneMediaGenerationHandoff'];
   readonly getWorldState?: ProjectSpaceBridge['narrative']['getWorldState'];
+  readonly getStoryKnowledgeSnapshot?: ProjectSpaceBridge['storyKnowledge']['getSnapshot'];
+  readonly initializeStoryKnowledge?: ProjectSpaceBridge['storyKnowledge']['initializeProject'];
   readonly listSceneDirectingAgentWorkspaces?: NonNullable<
     ProjectSpaceBridge['production']['listSceneDirectingAgentWorkspaces']
   >;
@@ -1543,6 +1555,42 @@ function projectSpaceBridge(overrides: {
       ...(overrides.rejectStoryboardPanelAgentCandidate === undefined
         ? {}
         : { rejectStoryboardPanelAgentCandidate: overrides.rejectStoryboardPanelAgentCandidate }),
+    },
+    storyKnowledge: {
+      getSnapshot:
+        overrides.getStoryKnowledgeSnapshot ??
+        (async (input) => ({
+          events: [],
+          facts: [],
+          nodes: [],
+          relationships: [],
+          revision: {
+            branchId: input.branchId,
+            createdAt: NOW,
+            ontologyPackageId: 'nos.story-knowledge.core@1',
+            parentRevisionId: null,
+            projectId: input.projectId,
+            revisionId: STORY_DESIGN_VERSION_ID,
+            sequence: 1,
+            status: 'draft',
+          },
+          worldOrdinal: input.worldOrdinal,
+        })),
+      initializeProject:
+        overrides.initializeStoryKnowledge ??
+        (async (projectId) => ({
+          branchId: MAIN_BRANCH_ID,
+          currentRevision: {
+            branchId: MAIN_BRANCH_ID,
+            createdAt: NOW,
+            ontologyPackageId: 'nos.story-knowledge.core@1',
+            parentRevisionId: null,
+            projectId,
+            revisionId: STORY_DESIGN_VERSION_ID,
+            sequence: 1,
+            status: 'draft',
+          },
+        })),
     },
   };
 }
@@ -2985,6 +3033,113 @@ const storylineWorldState: WorldStateSnapshot = {
       worldRange: { endOrdinal: 1, startOrdinal: 0 },
     },
   ],
+};
+
+const storyKnowledgeSnapshot: StoryKnowledgeSnapshot = {
+  events: [
+    {
+      causalPredecessorIds: [],
+      createdRevisionId: STORY_DESIGN_VERSION_ID,
+      discourseRange: null,
+      eventId: EXISTING_EVENT_ID,
+      eventRevisionId: EXISTING_EVENT_VERSION_ID,
+      eventTypeKey: 'nos.event.movement',
+      evidence: [
+        {
+          createdRevisionId: STORY_DESIGN_VERSION_ID,
+          evidenceId: '47b8b511-0d25-45f8-8416-b7d08c244f21',
+          kind: 'author_decision',
+          note: '末班车到站是错身事件的因果起点。',
+        },
+      ],
+      evidenceIds: ['47b8b511-0d25-45f8-8416-b7d08c244f21'],
+      locationNodeId: LOCATION_ID,
+      participants: [{ nodeId: CHARACTER_ID, ordinal: 0, roleKey: 'nos.role.event.actor' }],
+      summary: '末班车驶入暴雨中的旧站台。',
+      title: '末班车进站',
+      version: 1,
+      worldRange: { endOrdinal: 1, startOrdinal: 0 },
+    },
+  ],
+  facts: [
+    {
+      assertedRevisionId: STORY_DESIGN_VERSION_ID,
+      assertionKind: 'author_decision',
+      confidence: 1,
+      discourseRange: null,
+      effectiveEndOrdinal: null,
+      evidence: [
+        {
+          createdRevisionId: STORY_DESIGN_VERSION_ID,
+          evidenceId: '15621dcf-0d8b-4f4e-b42e-2b14a6c95522',
+          kind: 'author_decision',
+          note: '确认主角在开篇的明确目标。',
+        },
+      ],
+      evidenceIds: ['15621dcf-0d8b-4f4e-b42e-2b14a6c95522'],
+      factId: EXISTING_ASSERTION_ID,
+      predicateKey: 'nos.predicate.character.goal',
+      reviewStatus: 'accepted',
+      subjectNodeId: CHARACTER_ID,
+      value: { kind: 'string', value: '查明父亲失踪的真相' },
+      worldRange: { endOrdinal: null, startOrdinal: 0 },
+    },
+  ],
+  nodes: [
+    {
+      createdRevisionId: STORY_DESIGN_VERSION_ID,
+      description: '寻找失落记忆的航海家。',
+      displayName: '林舟',
+      nodeId: CHARACTER_ID,
+      nodeRevisionId: '631357c8-3a45-435a-8752-f49897d44021',
+      nodeTypeKey: 'nos.core.character',
+      version: 1,
+    },
+    {
+      createdRevisionId: STORY_DESIGN_VERSION_ID,
+      description: '林舟失踪多年的父亲。',
+      displayName: '父亲',
+      nodeId: SECOND_CHARACTER_ID,
+      nodeRevisionId: '2d88d667-8169-4d83-aa24-fec6f5e985ce',
+      nodeTypeKey: 'nos.core.character',
+      version: 1,
+    },
+    {
+      createdRevisionId: STORY_DESIGN_VERSION_ID,
+      description: '暴雨中的海边末班车站。',
+      displayName: '雨夜车站',
+      nodeId: LOCATION_ID,
+      nodeRevisionId: 'a898ea08-a4b6-41cb-8496-fe2569697835',
+      nodeTypeKey: 'nos.core.location',
+      version: 1,
+    },
+  ],
+  relationships: [
+    {
+      createdRevisionId: STORY_DESIGN_VERSION_ID,
+      description: '失踪让父子关系长期冻结。',
+      displayName: '父子关系',
+      participants: [
+        { nodeId: SECOND_CHARACTER_ID, ordinal: 0, roleKey: 'nos.role.kinship.parent' },
+        { nodeId: CHARACTER_ID, ordinal: 1, roleKey: 'nos.role.kinship.child' },
+      ],
+      relationshipId: '61dda6a4-0503-470f-a7c5-f6bf9b702291',
+      relationshipNodeRevisionId: 'e219c848-d5a0-42d8-85a0-6fe77bde9379',
+      relationshipTypeKey: 'nos.relationship.kinship.parent_child',
+      version: 1,
+    },
+  ],
+  revision: {
+    branchId: MAIN_BRANCH_ID,
+    createdAt: NOW,
+    ontologyPackageId: 'nos.story-knowledge.core@1',
+    parentRevisionId: STORY_BASELINE_ID,
+    projectId: project.projectId,
+    revisionId: STORY_DESIGN_VERSION_ID,
+    sequence: 2,
+    status: 'draft',
+  },
+  worldOrdinal: 2_147_483_647,
 };
 
 const scriptWorldState: WorldStateSnapshot = {

@@ -308,6 +308,47 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
         }),
         list: vi.fn(async () => projects),
       },
+      storyKnowledge: {
+        commitChangeSet: vi.fn(async () => {
+          throw new Error('Unexpected Story Knowledge write');
+        }),
+        getSnapshot: vi.fn(
+          async (input: {
+            readonly branchId: string;
+            readonly projectId: string;
+            readonly worldOrdinal: number;
+          }) => ({
+            events: [],
+            facts: [],
+            nodes: [],
+            relationships: [],
+            revision: {
+              branchId: input.branchId,
+              createdAt: '2026-08-29T00:00:00.000Z',
+              ontologyPackageId: 'nos.story-knowledge.core@1' as const,
+              parentRevisionId: null,
+              projectId: input.projectId,
+              revisionId: '5e513641-4cca-4e5b-baba-865908046714',
+              sequence: 1,
+              status: 'draft' as const,
+            },
+            worldOrdinal: input.worldOrdinal,
+          }),
+        ),
+        initializeProject: vi.fn(async (projectId: string) => ({
+          branchId: '2bfd24c9-7ef8-4865-9a25-41959c614077',
+          currentRevision: {
+            branchId: '2bfd24c9-7ef8-4865-9a25-41959c614077',
+            createdAt: '2026-08-29T00:00:00.000Z',
+            ontologyPackageId: 'nos.story-knowledge.core@1' as const,
+            parentRevisionId: null,
+            projectId,
+            revisionId: '5e513641-4cca-4e5b-baba-865908046714',
+            sequence: 1,
+            status: 'draft' as const,
+          },
+        })),
+      },
       system: {
         getHealth: vi.fn(async () => ({
           protocolVersion: PROTOCOL_VERSION,

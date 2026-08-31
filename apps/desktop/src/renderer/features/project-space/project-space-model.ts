@@ -49,6 +49,9 @@ import type {
   StoryAgentWorkspace,
   StoryStageAgentAdoptionResult,
   StoryStageAgentWorkspace,
+  StoryKnowledgeGetSnapshotRequest,
+  StoryKnowledgeProjectHead,
+  StoryKnowledgeSnapshot,
   StructuredScriptCollection,
   VisualBibleWorkspace,
   WorldStateSnapshot,
@@ -273,6 +276,12 @@ export interface ProjectSpaceBridge {
       input: ProductionRejectStoryboardPanelAgentCandidateRequest['payload'],
     ): Promise<StoryboardPanelAgentWorkspace>;
   };
+  readonly storyKnowledge: {
+    getSnapshot(
+      input: StoryKnowledgeGetSnapshotRequest['payload'],
+    ): Promise<StoryKnowledgeSnapshot>;
+    initializeProject(projectId: string): Promise<StoryKnowledgeProjectHead>;
+  };
 }
 
 export type ProjectSpaceViewData =
@@ -325,6 +334,7 @@ export type ProjectSpaceViewData =
       readonly scripts: StructuredScriptCollection;
     }
   | { readonly kind: 'scripts'; readonly collection: StructuredScriptCollection }
+  | { readonly kind: 'storyKnowledge'; readonly snapshot: StoryKnowledgeSnapshot }
   | {
       readonly kind: 'shots';
       readonly scenes: readonly ProjectSpaceStoryboardSceneOption[];
@@ -377,40 +387,15 @@ export async function loadProjectSpaceView(input: {
       return { kind: 'overview', overview: await bridge.narrative.getOverview(project.projectId) };
     }
     if (tabId === 'characters' || tabId === 'world' || tabId === 'storyline') {
-      const overview = await bridge.narrative.getOverview(project.projectId);
-      if (overview === null) {
-        return tabId === 'characters'
-          ? { kind: 'characters', snapshot: null, visualBible: null }
-          : { kind: 'world', snapshot: null };
-      }
-      const baseline = overview.currentStoryBaseline;
-      const worldState = bridge.narrative.getWorldState({
-        branchId: baseline.mainBranchId,
-        canonScopeId: baseline.canonScopeId,
-        entityIds: [],
-        projectId: project.projectId,
-        realityFrameId: baseline.mainRealityFrameId,
-        reviewScope: 'accepted',
-        storyBaselineId: baseline.storyBaselineId,
-        worldOrdinal: LATEST_WORLD_ORDINAL,
-      });
-      if (tabId === 'characters') {
-        const getVisualBible = bridge.production.getVisualBible;
-        const [snapshot, visualBible] = await Promise.all([
-          worldState,
-          getVisualBible === undefined
-            ? Promise.resolve(null)
-            : getVisualBible({
-                projectId: project.projectId,
-                visualBibleReleaseId: null,
-                visualBibleVersionId: null,
-              }),
-        ]);
-        return { kind: 'characters', snapshot, visualBible };
-      }
+      const head = await bridge.storyKnowledge.initializeProject(project.projectId);
       return {
-        kind: 'world',
-        snapshot: await worldState,
+        kind: 'storyKnowledge',
+        snapshot: await bridge.storyKnowledge.getSnapshot({
+          branchId: head.branchId,
+          projectId: project.projectId,
+          revisionId: head.currentRevision.revisionId,
+          worldOrdinal: LATEST_WORLD_ORDINAL,
+        }),
       };
     }
     return { kind: 'plot', snapshot: await getCurrentPlot(bridge, project.projectId) };
