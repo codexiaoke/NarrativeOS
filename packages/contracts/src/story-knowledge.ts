@@ -298,6 +298,13 @@ export const storyKnowledgeCommitResultSchema = z
   })
   .strict();
 
+export const storyKnowledgeProjectHeadSchema = z
+  .object({
+    branchId: z.uuid(),
+    currentRevision: storyKnowledgeCanonRevisionSchema,
+  })
+  .strict();
+
 export const storyKnowledgeSnapshotSchema = z
   .object({
     events: z.array(storyKnowledgeEventSchema).max(5_000),
@@ -321,6 +328,7 @@ export type StoryKnowledgeFactInput = z.infer<typeof storyKnowledgeFactInputSche
 export type StoryKnowledgeFactValue = z.infer<typeof storyKnowledgeFactValueSchema>;
 export type StoryKnowledgeNode = z.infer<typeof storyKnowledgeNodeSchema>;
 export type StoryKnowledgeNodeInput = z.infer<typeof storyKnowledgeNodeInputSchema>;
+export type StoryKnowledgeProjectHead = z.infer<typeof storyKnowledgeProjectHeadSchema>;
 export type StoryKnowledgeRelationship = z.infer<typeof storyKnowledgeRelationshipSchema>;
 export type StoryKnowledgeRelationshipInput = z.infer<typeof storyKnowledgeRelationshipInputSchema>;
 export type StoryKnowledgeSnapshot = z.infer<typeof storyKnowledgeSnapshotSchema>;
