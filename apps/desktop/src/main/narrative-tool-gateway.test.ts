@@ -182,6 +182,37 @@ describe('NarrativeToolGateway', () => {
     expect(denied.isError).toBe(true);
   });
 
+  it('accepts an exact single-key output-tool envelope from compatible model providers', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issueAgent({
+      description: '提交创作候选。',
+      label: '创作候选',
+      name: 'submit_candidate',
+      parameters: {
+        additionalProperties: false,
+        properties: { title: { type: 'string' } },
+        required: ['title'],
+        type: 'object',
+      },
+    });
+    const client = await connect(binding);
+
+    const mismatched = await client.callTool({
+      arguments: { another_tool: { title: '不得解包' } },
+      name: 'submit_candidate',
+    });
+    expect(mismatched.isError).toBe(true);
+    expect(binding.readAgentOutput?.()).toBeUndefined();
+
+    const accepted = await client.callTool({
+      arguments: { submit_candidate: { title: '雨夜站台' } },
+      name: 'submit_candidate',
+    });
+    expect(accepted.isError).not.toBe(true);
+    expect(accepted.structuredContent).toEqual({ title: '雨夜站台' });
+    expect(binding.readAgentOutput?.()).toEqual({ title: '雨夜站台' });
+  });
+
   it('returns scene staging continuity errors before capturing Agent output', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({

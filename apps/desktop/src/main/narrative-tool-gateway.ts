@@ -751,7 +751,10 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           isError: true,
         };
       }
-      const output = request.params.arguments ?? {};
+      const output = normalizeAgentOutputArguments(
+        request.params.arguments ?? {},
+        capability.outputTool.name,
+      );
       if (!capability.validateOutput(output)) {
         return {
           content: [
@@ -845,6 +848,18 @@ function semanticAgentOutputSchema(name: string): z.ZodType | undefined {
   if (name === 'submit_storyline_proposal') return storylineProposalSchema;
   if (name === 'submit_scene_directing_candidate') return sceneDirectingSemanticOutputSchema;
   return undefined;
+}
+
+function normalizeAgentOutputArguments(
+  output: Readonly<Record<string, unknown>>,
+  toolName: string,
+): Readonly<Record<string, unknown>> {
+  const keys = Object.keys(output);
+  if (keys.length !== 1 || keys[0] !== toolName) return output;
+  const nested = output[toolName];
+  return typeof nested === 'object' && nested !== null && !Array.isArray(nested)
+    ? (nested as Readonly<Record<string, unknown>>)
+    : output;
 }
 
 function isLoopbackProvider(baseUrl: string): boolean {
