@@ -285,9 +285,17 @@ describe('projectCompletedPlotStageConversation', () => {
       stageId: 'scene_planning',
       workspace: {
         candidateHistory: [],
-        latestCandidate: null,
+        latestCandidate: {
+          content: {
+            changeSet: { sceneContractUpserts: [{ title: 'PREVIOUS_CANDIDATE_SENTINEL' }] },
+            coverage: { nextScope: null, scope: '上一候选', status: 'complete' },
+            rationale: '只修订明确问题。',
+            stageId: 'scene_planning',
+            summary: '上一份待审场景。',
+          },
+        },
         messages: [{ content: 'FULL_CONVERSATION_SENTINEL' }],
-        reviewReadiness: { state: 'none' },
+        reviewReadiness: { state: 'actionable' },
       },
       world: {
         assertions: [{ scalarValue: 'FULL_ASSERTION_SENTINEL' }],
@@ -307,6 +315,7 @@ describe('projectCompletedPlotStageConversation', () => {
 
     expect(compilation.contextJson).toContain(targetEpisodeId);
     expect(compilation.contextJson).toContain('顾鸣');
+    expect(compilation.contextJson).toContain('PREVIOUS_CANDIDATE_SENTINEL');
     expect(compilation.contextJson).not.toContain('OTHER_EPISODE_SCENE_SENTINEL');
     expect(compilation.contextJson).not.toContain('FULL_CONVERSATION_SENTINEL');
     expect(compilation.contextJson).not.toContain('FULL_ASSERTION_SENTINEL');
@@ -322,6 +331,10 @@ describe('projectCompletedPlotStageConversation', () => {
     expect(compilation.systemPrompt).toContain(
       '必须分别原样使用 scenePlanning.nextDiscourseStartOrdinal 与 scenePlanning.nextWorldStartOrdinal',
     );
+    expect(compilation.systemPrompt).toContain(
+      '必须以 previousCandidate 为底稿完整重发修订后的 ChangeSet',
+    );
+    expect(compilation.systemPrompt).toContain('不要在工具调用前输出分析、计划或解释');
     expect(compilation.systemPrompt).toContain('该场最多 2 个 Beat');
     expect(compilation.systemPrompt).toContain('使用 4–6 个按发生顺序交错的 Action/Dialogue');
     expect(compilation.systemPrompt).toContain('不能超过 6 个');
