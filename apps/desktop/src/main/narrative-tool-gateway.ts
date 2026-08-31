@@ -376,7 +376,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'narrative.apply_story_knowledge_patch',
       {
         description:
-          '根据用户自然语言要求，直接把人物、地点、道具、世界规则、人物关系、事件和时间事实作为一个可追溯的 AI Canon Revision 原子写入。先调用 get_story_knowledge；更新已有内容时复制其稳定 ID，只填写需要变化的字段；新内容使用简短小写 ref，服务端生成全部 UUID。patchKey 对一次用户修改必须唯一，重试同一修改时保持不变。事实不可原地改写：用 endFacts 结束旧事实，再新增事实；event_effect 事实必须提供 causedByEventRef。此操作版本化且可继续修改，不要求用户手工编辑节点。',
+          '根据用户自然语言要求，直接把人物、地点、道具、世界规则、人物关系、事件和时间事实作为一个可追溯的 AI Canon Revision 原子写入。先调用 get_story_knowledge；更新已有内容时复制其稳定 ID，只填写需要变化的字段；新内容使用简短小写 ref，服务端生成全部 UUID。patchKey 对一次用户修改必须唯一，重试同一修改时保持不变。事实不可原地改写：用 endFacts 结束旧事实，再新增事实；event_effect 事实必须提供 causedByEventRef。此操作版本化且可继续修改，不要求用户手工编辑节点。用户要求继续或自动修复已阻塞的一条龙时不要先调用本工具，应让 autonomous story 编排自行选择修复阶段。',
         inputSchema: storyKnowledgePatchArgumentsSchema.shape,
       },
       async (arguments_) => runTool(() => storyKnowledge.applyPatch(arguments_)),
@@ -645,7 +645,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'workflow.start_autonomous_story',
       {
         description:
-          '仅当用户明确要求“一条龙完成”“自动完成”“不要逐步确认”或同等授权时调用，并且一次请求只调用一次。它会耐久地自动完成创作设定、故事核心、人物与世界、故事线、剧情结构、场景规划、故事检查和剧本交接；每个候选仍经过硬门禁，通过后自动采用，无法安全解决时才停下并说明原因。调用后不要再拆成 start_current_stage 和 confirm_current_stage 循环。',
+          '仅当用户明确要求“一条龙完成”“自动完成”“继续一条龙”“自动修复当前阻塞后继续”“不要逐步确认”或同等授权时调用，并且一次请求只调用一次。最近一次一条龙已阻塞时，本工具会创建新的耐久运行并从正式内容继续，自行选择需要重跑的修复阶段；不要先调用手动阶段或故事知识补丁。它会自动完成创作设定、故事核心、人物与世界、故事线、剧情结构、场景规划、故事检查和剧本交接；每个候选仍经过硬门禁，通过后自动采用，无法安全解决时才停下并说明原因。当前范围只到剧本交接，不代表分集剧本、导演、镜头或分镜已经完成。调用后不要再拆成 start_current_stage 和 confirm_current_stage 循环。',
         inputSchema: workflowStartAutonomousStoryArgumentsSchema.shape,
       },
       async ({ instruction }) =>
@@ -663,7 +663,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'workflow.get_autonomous_story_status',
       {
         description:
-          '读取最近一次一条龙故事创作的真实持久化进度、当前步骤、阻塞或失败原因。用户询问刚才是否还在做、做到哪一步、为什么停下或是否完成时调用；无需让用户提供任务 ID。',
+          '读取最近一次一条龙故事创作的真实持久化进度、当前步骤、阻塞或失败原因。用户只询问刚才是否还在做、做到哪一步、为什么停下或是否完成时调用；无需让用户提供任务 ID。若用户明确要求继续、重试或自动修复后完成，则直接调用 start_autonomous_story，不要只读取状态。',
         inputSchema: {},
       },
       async () => runTool(() => autonomousStory.getStatus()),
@@ -681,7 +681,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'workflow.start_current_stage',
       {
         description:
-          '当用户明确要求生成、修改或继续当前作品时，启动当前故事阶段的受限创作子 Agent。它只生成右侧待确认候选，不会自动采纳或写入正式故事；不要为只读问题调用。用户要求规划某一集的具体下一场时，必须改用 workflow.plan_episode_scene。人物与世界阶段单批最多新建 4 个、修订 4 个实体；故事线阶段单批合计最多 6 个新增或修订事件。更大范围必须按时间顺序分批，并在每批由用户采纳后再启动下一批；不要把超过单批上限的要求原样转给子 Agent。',
+          '当用户明确要求生成、修改或继续当前作品，并且没有授权一条龙自动完成时，启动当前故事阶段的受限创作子 Agent。它只生成右侧待确认候选，不会自动采纳或写入正式故事；不要为只读问题调用。用户要求继续、重试或自动修复已阻塞的一条龙时必须改用 workflow.start_autonomous_story。用户要求规划某一集的具体下一场时，必须改用 workflow.plan_episode_scene。人物与世界阶段单批最多新建 4 个、修订 4 个实体；故事线阶段单批合计最多 6 个新增或修订事件。更大范围必须按时间顺序分批，并在每批由用户采纳后再启动下一批；不要把超过单批上限的要求原样转给子 Agent。',
         inputSchema: workflowStartCurrentStageArgumentsSchema.shape,
       },
       async ({ instruction }) => runTool(() => this.#startCurrentStage(capability, instruction)),

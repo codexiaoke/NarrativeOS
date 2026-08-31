@@ -145,6 +145,12 @@ test('routes ordinary creator language without teaching users internal tools', (
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('这条消息本身就是对其所述项目与范围的明确采用授权');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得要求用户再回复授权句');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('优先且只调用一次 workflow.start_autonomous_story');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('继续一条龙');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('自动修复当前阻塞后继续');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得先启动手动阶段');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('只有用户是在询问状态或停止原因');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('只负责故事到剧本交接');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得声称它已经完成分集剧本、导演、镜头或分镜');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('workflow.get_autonomous_story_status');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('workflow.cancel_autonomous_story');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('自主连续推进');

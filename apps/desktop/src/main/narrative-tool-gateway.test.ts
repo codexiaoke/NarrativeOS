@@ -521,6 +521,15 @@ describe('NarrativeToolGateway', () => {
     expect(JSON.stringify(catalog.tools.map((tool) => tool.inputSchema))).not.toMatch(
       /storyBaselineId|plotPlanVersionId|validationReportVersionId|projectId|episodeContractId|candidateId|structuredScriptVersionId|scriptSceneId|shotId|panelId|sequenceId|releaseId/u,
     );
+    const autonomousDescription = catalog.tools.find(
+      (tool) => tool.name === 'workflow.start_autonomous_story',
+    )?.description;
+    expect(autonomousDescription).toContain('继续一条龙');
+    expect(autonomousDescription).toContain('自动修复当前阻塞后继续');
+    expect(autonomousDescription).toContain('只到剧本交接');
+    expect(
+      catalog.tools.find((tool) => tool.name === 'workflow.start_current_stage')?.description,
+    ).toContain('已阻塞的一条龙时必须改用 workflow.start_autonomous_story');
 
     const result = await client.callTool({ arguments: {}, name: 'narrative.list_characters' });
     expect(result.isError).not.toBe(true);
