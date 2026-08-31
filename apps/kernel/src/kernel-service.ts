@@ -72,6 +72,9 @@ import {
   NARRATIVE_START_AUTONOMOUS_STORY_CREATION_OPERATION,
   NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_OPERATION,
   NARRATIVE_CANCEL_AUTONOMOUS_STORY_CREATION_OPERATION,
+  PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION,
+  PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_OPERATION,
+  PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_OPERATION,
   NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION,
   NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
   NARRATIVE_CANCEL_SCREENPLAY_AGENT_RUN_OPERATION,
@@ -213,6 +216,9 @@ import {
   narrativeStartAutonomousStoryCreationRequestSchema,
   narrativeGetAutonomousStoryCreationRequestSchema,
   narrativeCancelAutonomousStoryCreationRequestSchema,
+  productionStartAutonomousSceneCreationRequestSchema,
+  productionGetAutonomousSceneCreationRequestSchema,
+  productionCancelAutonomousSceneCreationRequestSchema,
   narrativeStartScreenplayAgentRunRequestSchema,
   narrativeGetScreenplayAgentWorkspaceRequestSchema,
   narrativeCancelScreenplayAgentRunRequestSchema,
@@ -341,6 +347,7 @@ import {
   createShotContractsService,
   createStoryboardPanelsService,
   createStoryboardPanelAgentService,
+  createAutonomousSceneCreationService,
   createStoryboardReleaseService,
   createSceneMediaGenerationHandoffService,
   createVisualBibleService,
@@ -574,6 +581,13 @@ export async function createKernelService(options: {
     projectPolicy: workspaceProjects,
     projectScopes: workspaceProjects,
     runtime: options.agentRuntime ?? unavailableAgentRuntime,
+  });
+  const autonomousSceneCreation = createAutonomousSceneCreationService({
+    directing: sceneDirectingAgents,
+    logger: options.logger,
+    panels: storyboardPanelAgents,
+    projectScopes: workspaceProjects,
+    shots: sceneShotAgents,
   });
   const storyboardRelease = createStoryboardReleaseService({
     artifacts,
@@ -930,6 +944,21 @@ export async function createKernelService(options: {
   commandBus.register(NARRATIVE_CANCEL_AUTONOMOUS_STORY_CREATION_OPERATION, async (payload) => {
     return autonomousStoryCreation.cancel(
       narrativeCancelAutonomousStoryCreationRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION, async (payload) => {
+    return autonomousSceneCreation.start(
+      productionStartAutonomousSceneCreationRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_OPERATION, async (payload) => {
+    return autonomousSceneCreation.get(
+      productionGetAutonomousSceneCreationRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_OPERATION, async (payload) => {
+    return autonomousSceneCreation.cancel(
+      productionCancelAutonomousSceneCreationRequestSchema.shape.payload.parse(payload),
     );
   });
   commandBus.register(NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION, async (payload) => {
@@ -1296,13 +1325,18 @@ export async function createKernelService(options: {
     }),
   );
 
-  await autonomousStoryCreation.recover(
-    (await workspaceProjects.listProjectScopesForMaintenance()).map(({ projectId }) => projectId),
+  const maintenanceProjectIds = (await workspaceProjects.listProjectScopesForMaintenance()).map(
+    ({ projectId }) => projectId,
   );
+  await Promise.all([
+    autonomousStoryCreation.recover(maintenanceProjectIds),
+    autonomousSceneCreation.recover(maintenanceProjectIds),
+  ]);
 
   return {
     close: async () => {
       await autonomousStoryCreation.close();
+      await autonomousSceneCreation.close();
       await storyboardPanelAgents.close();
       await sceneShotAgents.close();
       await sceneDirectingAgents.close();
@@ -1446,6 +1480,8 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === NARRATIVE_CREATE_SCRIPT_HANDOFF_OPERATION ||
     operation === NARRATIVE_START_AUTONOMOUS_STORY_CREATION_OPERATION ||
     operation === NARRATIVE_CANCEL_AUTONOMOUS_STORY_CREATION_OPERATION ||
+    operation === PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION ||
+    operation === PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_OPERATION ||
     operation === NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION ||
     operation === NARRATIVE_CANCEL_SCREENPLAY_AGENT_RUN_OPERATION ||
     operation === NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_OPERATION ||

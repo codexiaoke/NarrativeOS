@@ -6,6 +6,7 @@ import {
   createProductionGetAutonomousSceneCreationRequest,
   createProductionStartAutonomousSceneCreationRequest,
 } from './autonomous-production-creation';
+import { kernelRequestSchema } from './kernel-protocol';
 
 let nextId = 1;
 const randomUUID = (): string => `00000000-0000-4000-8000-${String(nextId++).padStart(12, '0')}`;
@@ -40,6 +41,9 @@ describe('autonomous scene production contracts', () => {
     expect(start.operation).toBe('production.startAutonomousSceneCreation');
     expect(get.payload).toEqual({ projectId, runId: null, scriptSceneId });
     expect(cancel.operation).toBe('production.cancelAutonomousSceneCreation');
+    expect(
+      [start, get, cancel].every((request) => kernelRequestSchema.safeParse(request).success),
+    ).toBe(true);
   });
 
   it('keeps progress, terminal state and gate details internally consistent', () => {

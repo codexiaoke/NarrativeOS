@@ -16,6 +16,9 @@ import {
   createProjectOpenRequest,
   createProductionGetSceneDirectingAgentWorkspaceRequest,
   createProductionGetSceneShotAgentWorkspaceRequest,
+  createProductionStartAutonomousSceneCreationRequest,
+  createProductionGetAutonomousSceneCreationRequest,
+  createProductionCancelAutonomousSceneCreationRequest,
   createSystemHealthRequest,
   type DeliveryClassificationSelection,
 } from '@narrativeos/contracts';
@@ -230,6 +233,76 @@ describe('KernelService', () => {
     ).resolves.toMatchObject({
       ok: true,
       operation: 'narrative.cancelAutonomousStoryCreation',
+      result: { projectId, runId, status: 'cancelled' },
+    });
+    await service.close();
+  });
+
+  it('routes the durable autonomous scene production lifecycle through Kernel', async () => {
+    const service = await createService();
+    const created = await service.handle(
+      createProjectCreateRequest(randomUUID(), {
+        creationSource: 'blank',
+        deliveryClassification: { ...deliveryClassification, privacy: 'cloud-allowed' },
+        idempotencyKey: randomUUID(),
+        name: '一键制作场景',
+      }),
+    );
+    const projectId =
+      created?.ok === true && created.operation === 'project.create'
+        ? created.result.projectId
+        : randomUUID();
+    const scriptSceneId = randomUUID();
+    const started = await service.handle(
+      createProductionStartAutonomousSceneCreationRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        instruction: '保持故事事实，一次完成导演、镜头与完整分镜板。',
+        projectId,
+        provider: {
+          baseUrl: DEEPSEEK_API_BASE_URL,
+          credentialRef: DEEPSEEK_CREDENTIAL_REF,
+          dataOutboundApproved: true,
+          modelId: 'deepseek-v4-pro',
+          providerId: 'deepseek',
+        },
+        scriptSceneId,
+        target: 'storyboard_formal',
+      }),
+    );
+    expect(started).toMatchObject({
+      ok: true,
+      operation: 'production.startAutonomousSceneCreation',
+      result: { authorization: 'user_scoped_auto_adopt', projectId, status: 'running' },
+    });
+    const runId =
+      started?.ok === true && started.operation === 'production.startAutonomousSceneCreation'
+        ? started.result.runId
+        : randomUUID();
+
+    await expect(
+      service.handle(
+        createProductionGetAutonomousSceneCreationRequest(randomUUID(), {
+          projectId,
+          runId,
+          scriptSceneId,
+        }),
+      ),
+    ).resolves.toMatchObject({
+      ok: true,
+      operation: 'production.getAutonomousSceneCreation',
+      result: { projectId, runId, scriptSceneId },
+    });
+    await expect(
+      service.handle(
+        createProductionCancelAutonomousSceneCreationRequest(randomUUID(), {
+          idempotencyKey: randomUUID(),
+          projectId,
+          runId,
+        }),
+      ),
+    ).resolves.toMatchObject({
+      ok: true,
+      operation: 'production.cancelAutonomousSceneCreation',
       result: { projectId, runId, status: 'cancelled' },
     });
     await service.close();

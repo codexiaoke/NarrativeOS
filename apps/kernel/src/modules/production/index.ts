@@ -21,6 +21,7 @@ import type { ProjectScopeResolver } from './visual-development/application/port
 import { VisualClassificationService } from './visual-development/application/visual-classification-service';
 import { VisualBibleService } from './visual-development/application/visual-bible-service';
 import { SceneMediaGenerationHandoffService } from './media-generation/application/scene-media-generation-handoff-service';
+import { AutonomousSceneCreationService } from './autonomous-creation/autonomous-scene-creation-service';
 
 export { ProductionVisualError } from './visual-development/domain/visual-classification';
 export { ProductionDirectingError } from './directing/domain/directing-plans';
@@ -175,6 +176,18 @@ export function createStoryboardPanelAgentService(options: {
 }
 
 export type { StoryboardPanelAgentService } from './storyboard/agent/storyboard-panel-agent-service';
+
+export function createAutonomousSceneCreationService(options: {
+  readonly directing: SceneDirectingAgentService;
+  readonly logger: Logger;
+  readonly panels: StoryboardPanelAgentService;
+  readonly projectScopes: ProjectScopeResolver;
+  readonly shots: SceneShotAgentService;
+}): AutonomousSceneCreationService {
+  return new AutonomousSceneCreationService(options);
+}
+
+export type { AutonomousSceneCreationService } from './autonomous-creation/autonomous-scene-creation-service';
 
 export function createStoryboardReleaseService(options: {
   readonly artifacts: ArtifactService;
