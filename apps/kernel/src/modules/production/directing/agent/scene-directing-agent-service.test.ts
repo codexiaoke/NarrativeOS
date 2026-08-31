@@ -80,6 +80,9 @@ describe('SceneDirectingAgentService', () => {
     });
     expect(runtime.requests).toHaveLength(1);
     expect(runtime.requests[0]?.payload.userPrompt).toContain(creatorRequest);
+    expect(
+      schemaTypes(propertySchema(runtime.requests[0]?.payload.outputTool.parameters, 'profile')),
+    ).not.toContain('null');
     expect(creatorRequest).not.toMatch(/workflow|必须调用|JSON|UUID|工具/u);
     await service.close();
 
@@ -123,6 +126,37 @@ describe('SceneDirectingAgentService', () => {
       },
       scriptSceneId: fixture.sceneId,
     });
+    const failed = await waitForWorkspace(
+      service,
+      fixture.projectId,
+      fixture.sceneId,
+      (item) => item.activeRun?.status === 'failed',
+    );
+    expect(failed).toMatchObject({
+      activeRun: { errorCode: 'MODEL_OUTPUT_SCHEMA_INVALID', status: 'failed' },
+      latestCandidate: null,
+      reviewReadiness: { state: 'none' },
+    });
+    await service.close();
+    await fixture.projects.close();
+  });
+
+  it('requires a complete directing profile when no formal profile exists', async () => {
+    const fixture = await createFixture();
+    const output = modelOutput();
+    const service = createService(fixture, new FakeRuntime({ ...output, profile: null }));
+    await service.start({
+      idempotencyKey: randomUUID(),
+      instruction: '给第一场建立完整导演风格并完成场面导演设计。',
+      projectId: fixture.projectId,
+      provider: {
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        modelId: 'local-scene-director',
+        providerId: 'loopback_openai',
+      },
+      scriptSceneId: fixture.sceneId,
+    });
+
     const failed = await waitForWorkspace(
       service,
       fixture.projectId,
@@ -479,4 +513,38 @@ function modelOutput(): SceneDirectingModelOutput {
     },
     summary: '用停顿、遮挡和海风把真相压在画外。',
   };
+}
+
+function propertySchema(value: unknown, propertyName: string): Readonly<Record<string, unknown>> {
+  if (value === null || typeof value !== 'object') {
+    throw new Error(`Missing JSON Schema property: ${propertyName}`);
+  }
+  if (!Array.isArray(value)) {
+    const record = value as Readonly<Record<string, unknown>>;
+    const properties = record.properties;
+    if (properties !== null && typeof properties === 'object' && !Array.isArray(properties)) {
+      const property = (properties as Readonly<Record<string, unknown>>)[propertyName];
+      if (property !== null && typeof property === 'object' && !Array.isArray(property)) {
+        return property as Readonly<Record<string, unknown>>;
+      }
+    }
+  }
+  for (const nested of Array.isArray(value) ? value : Object.values(value)) {
+    try {
+      return propertySchema(nested, propertyName);
+    } catch {
+      // Continue searching the next branch.
+    }
+  }
+  throw new Error(`Missing JSON Schema property: ${propertyName}`);
+}
+
+function schemaTypes(value: unknown): readonly string[] {
+  if (value === null || typeof value !== 'object') return [];
+  if (Array.isArray(value)) return value.flatMap(schemaTypes);
+  const record = value as Readonly<Record<string, unknown>>;
+  return [
+    ...(typeof record.type === 'string' ? [record.type] : []),
+    ...Object.values(record).flatMap(schemaTypes),
+  ];
 }

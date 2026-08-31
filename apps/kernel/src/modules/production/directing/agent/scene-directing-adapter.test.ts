@@ -22,9 +22,11 @@ describe('Scene directing structured adapter', () => {
     expect(compiled.systemPrompt).toContain('所有 index 都从 0 开始');
     expect(compiled.systemPrompt).toContain('引用它的数组必须为 []');
     expect(compiled.systemPrompt).toContain('只能逐字引用已声明的 anchorKey');
+    expect(compiled.systemPrompt).toContain('required 为 true 时 profile 必须是完整对象');
     expect(compiled.contextJson).toContain('顾鸣');
     expect(compiled.contextJson).toContain('他把被改写的档案推到灯下。');
     expect(compiled.contextJson).toContain('"indexPolicy":{"base":0');
+    expect(compiled.contextJson).toContain('"profilePolicy":{"required":true');
     expect(compiled.contextJson).toContain('"propositionIndex":0');
     expect(compiled.references).toMatchObject({
       actionBlockIds: [fixture.actionId],
@@ -105,13 +107,16 @@ describe('Scene directing structured adapter', () => {
   });
 
   it('binds output reference indices to the current scene context', () => {
-    const parameters = createSceneDirectingOutputParameters({
+    const references = {
       actionBlockIds: ['action-0'],
       cinematicConceptIds: ['technique-0'],
       dialogueLineIds: ['dialogue-0', 'dialogue-1'],
       propositionIds: [],
       scriptBeatIds: ['beat-0'],
       storyEntityIds: ['entity-0'],
+    };
+    const parameters = createSceneDirectingOutputParameters(references, {
+      profileRequired: true,
     });
 
     expect(findPropertySchema(parameters, 'audienceInformation')).toMatchObject({ maxItems: 0 });
@@ -128,6 +133,15 @@ describe('Scene directing structured adapter', () => {
       findIntegerMaximum(findPropertySchema(parameters, 'requiredDialogueLineIndices')),
     ).toContain(1);
     expect(findIntegerMaximum(findPropertySchema(parameters, 'beatIndex'))).toContain(0);
+    expect(findSchemaTypes(findPropertySchema(parameters, 'profile'))).not.toContain('null');
+    expect(
+      findSchemaTypes(
+        findPropertySchema(
+          createSceneDirectingOutputParameters(references, { profileRequired: false }),
+          'profile',
+        ),
+      ),
+    ).toContain('null');
   });
 });
 
@@ -172,6 +186,16 @@ function findIntegerMaximum(value: unknown): readonly number[] {
   return [
     ...(record.type === 'integer' && typeof record.maximum === 'number' ? [record.maximum] : []),
     ...Object.values(record).flatMap(findIntegerMaximum),
+  ];
+}
+
+function findSchemaTypes(value: unknown): readonly string[] {
+  if (value === null || typeof value !== 'object') return [];
+  if (Array.isArray(value)) return value.flatMap(findSchemaTypes);
+  const record = value as Readonly<Record<string, unknown>>;
+  return [
+    ...(typeof record.type === 'string' ? [record.type] : []),
+    ...Object.values(record).flatMap(findSchemaTypes),
   ];
 }
 

@@ -351,11 +351,15 @@ export function compileSceneDirectingModelOutput(
 
 export function createSceneDirectingOutputParameters(
   references: SceneDirectingReferenceContext,
+  options: { readonly profileRequired?: boolean } = {},
 ): Readonly<Record<string, unknown>> {
-  return bindReferenceBounds(
+  const bounded = bindReferenceBounds(
     constrain(z.toJSONSchema(sceneDirectingModelOutputSchema)),
     references,
-  ) as Readonly<Record<string, unknown>>;
+  );
+  return (options.profileRequired === true ? requireProfileObject(bounded) : bounded) as Readonly<
+    Record<string, unknown>
+  >;
 }
 
 function at(values: readonly string[], selected: number, label: string): string {
@@ -408,6 +412,18 @@ function bindReferenceBounds(value: unknown, references: SceneDirectingReference
     'scriptBeatIndices',
   ]);
   return visitOutputSchema(value, fieldBounds, arrayFields, references.propositionIds.length);
+}
+
+function requireProfileObject(value: unknown): unknown {
+  if (!isRecord(value) || !isRecord(value.properties)) return value;
+  const profile = value.properties.profile;
+  if (!isRecord(profile) || !Array.isArray(profile.anyOf)) return value;
+  const objectBranch = profile.anyOf.find((branch) => isRecord(branch) && branch.type === 'object');
+  if (objectBranch === undefined) return value;
+  return {
+    ...value,
+    properties: { ...value.properties, profile: objectBranch },
+  };
 }
 
 function visitOutputSchema(

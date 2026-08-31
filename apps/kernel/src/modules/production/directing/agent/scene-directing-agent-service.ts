@@ -37,9 +37,9 @@ import {
 import { SqliteSceneDirectingAgentRepository } from './sqlite-scene-directing-agent-repository';
 
 const AGENT_PRESET_VERSION = 'nos.agent.scene-director:v1';
-const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-director:v1';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-director:v2';
 const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-director:v1';
-const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-directing-candidate:v1';
+const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-directing-candidate:v2';
 const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
 
 export class SceneDirectingAgentService {
@@ -136,9 +136,12 @@ export class SceneDirectingAgentService {
         userPrompt: compilation.userPrompt,
       }),
     );
-    const task = this.#execute(input.projectId, runId, compilation.references).finally(() =>
-      this.#tasks.delete(runId),
-    );
+    const task = this.#execute(
+      input.projectId,
+      runId,
+      compilation.references,
+      source.currentProfile === null,
+    ).finally(() => this.#tasks.delete(runId));
     this.#tasks.set(runId, task);
     this.options.logger.info('production.scene-directing-agent-run-prepared', {
       projectId: input.projectId,
@@ -247,6 +250,7 @@ export class SceneDirectingAgentService {
     projectId: string,
     runId: string,
     references: SceneDirectingReferenceContext,
+    profileRequired: boolean,
   ): Promise<void> {
     const attemptId = randomUUID();
     try {
@@ -278,7 +282,7 @@ export class SceneDirectingAgentService {
               description: 'Submit one grounded, reviewable scene directing candidate.',
               label: '提交场面导演候选',
               name: 'submit_scene_directing_candidate',
-              parameters: createSceneDirectingOutputParameters(references),
+              parameters: createSceneDirectingOutputParameters(references, { profileRequired }),
             },
             runId,
             systemPrompt: execution.systemPrompt,
@@ -292,6 +296,15 @@ export class SceneDirectingAgentService {
       let content;
       try {
         const output = sceneDirectingModelOutputSchema.parse(response.result.output);
+        if (profileRequired && output.profile === null) {
+          throw new ZodError([
+            {
+              code: 'custom',
+              message: 'A first directing candidate must include a complete profile.',
+              path: ['profile'],
+            },
+          ]);
+        }
         content = compileSceneDirectingModelOutput(output, references);
       } catch (error) {
         if (error instanceof ZodError) {
