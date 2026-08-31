@@ -8,6 +8,8 @@ NarrativeOS 是一款本地优先、AI 原生的叙事内容生产操作系统�
 
 关于减少逐场操作、实现“一次生成完整可编辑草稿”的 Toonflow 与同类产品深度调研，以及 NarrativeOS 持久化编排器、工作草稿分支和选择性重跑方案，见 [`docs/one-click-pipeline-research-2026-08-31.md`](docs/one-click-pipeline-research-2026-08-31.md)。
 
+关于人物关系、本体、时态故事知识图谱、角色认知、七类连续性账及其与一条龙编排的结合方案，见 [`docs/story-knowledge-graph-plan-2026-08-31.md`](docs/story-knowledge-graph-plan-2026-08-31.md)。
+
 最新 C 端真实验收已通过 Electron 界面创建 3 集项目，完成故事工作流 `8/8`、剧本交接以及 3 集共 5 场正式剧本；当前正在逐项打磨第 1 集第 1 场的可用导演方案，镜头与分镜尚未完成。续测期间已修复结构化候选可靠性、导演语义门禁、模型子菜单裁切以及会话模型与思考强度持久化；`DeepSeek V4 Flash · 深度思考` 已通过真实界面切换和完整进程重启恢复验收。最终仍需走完全部导演、镜头、分镜、连续性与进程重启验收。实时进度、修复记录和剩余门禁见 [`docs/c-end-e2e-acceptance-2026-08-31.md`](docs/c-end-e2e-acceptance-2026-08-31.md)。
 
 ## 当前能力
@@ -17,6 +19,7 @@ NarrativeOS 是一款本地优先、AI 原生的叙事内容生产操作系统�
 - 创建本地项目，并确认内容形态、平台、语言、画幅、时长/集数、质量、隐私和权利状态；
 - 使用与项目绑定的持久 AI 对话驱动创作；
 - 按“创作设定 → 故事核心 → 人物与世界 → 故事线 → 剧情结构 → 场景规划 → 验证锁定 → 剧本交接”八阶段开发故事；
+- 用版本化时态故事图管理人物、地点、组织、道具、世界规则、事件、关系和证据，并分别记录角色认知与观众披露；
 - 生成和审核故事、分集剧本、场面导演、镜头设计与分镜板候选；
 - 由用户明确采用候选，保留正式版本、依赖关系、过期检测和审计记录；
 - 管理结构化剧本、对白流、视觉设定、导演知识、镜头、分镜、连续性、Animatic 和 Storyboard Release；
@@ -150,12 +153,14 @@ MCP 网关测试需要监听本机回环地址；受限沙箱环境可能因禁�
 - [`docs/project-analysis-2026-08-30.md`](docs/project-analysis-2026-08-30.md)：当前产品、技术架构、进度、风险与下一步建议；
 - [`docs/c-end-e2e-acceptance-2026-08-31.md`](docs/c-end-e2e-acceptance-2026-08-31.md)：真实 Electron C 端全链路验收、修复记录与当前进度；
 - [`docs/one-click-pipeline-research-2026-08-31.md`](docs/one-click-pipeline-research-2026-08-31.md)：Toonflow、同类产品与一条龙可编辑创作流水线的深度调研和实施方案；
+- [`docs/story-knowledge-graph-plan-2026-08-31.md`](docs/story-knowledge-graph-plan-2026-08-31.md)：人物关系、本体、时态故事图、认知账、七类连续性和 Pipeline 接入方案；
 - [`prototypes/README.md`](prototypes/README.md)：静态 UI 原型说明；
 - [`prototypes/narrative-workbench/index.html`](prototypes/narrative-workbench/index.html)：叙事工作台视觉原型。
 
 ## 当前优先级
 
-1. 完成当前 5 场正式剧本的导演、镜头、分镜板、连续性和生成准备，并做最终进程重启回归；
-2. 用备用云端 Profile 和本地 OpenAI-compatible 服务回归隐私门禁与失败恢复；
-3. 打通“正式分镜 → ComfyUI → 输出 Artifact → Candidate → 人工采用”的真实图片生成闭环；
-4. 再扩展视频、音频、时间线、成片导出和发行增长能力。
+1. 把现有 Story Graph、Ontology、角色认知和观众披露整合为 C 端可见的 Story Knowledge Center；
+2. 补齐受控人物关系词表、关系弧状态、七类连续性账和知识图影响分析；
+3. 建立固定 Story Baseline 的持久化一条龙编排器，再完成当前 5 场正式剧本的导演、镜头、分镜和进程重启回归；
+4. 打通“正式分镜 → ComfyUI → 输出 Artifact → Candidate → 人工采用”的真实图片生成闭环；
+5. 再扩展视频、音频、时间线、成片导出和发行增长能力。
