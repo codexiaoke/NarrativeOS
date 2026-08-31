@@ -34,6 +34,8 @@ describe('Scene directing structured adapter', () => {
     expect(compiled.systemPrompt).toContain('不得把它们倒灌成本场潜台词');
     expect(compiled.systemPrompt).toContain('不得把尚未出现的完整话语写成已知或预期目标');
     expect(compiled.systemPrompt).toContain('已确认来源时不得又写成毫无方向');
+    expect(compiled.systemPrompt).toContain('同一声音或动作的次数、时点、是否成句');
+    expect(compiled.systemPrompt).toContain('不得在一处写“成句”而另一处写“不成句”');
     expect(compiled.systemPrompt).toContain('不得写成反复发生');
     expect(compiled.systemPrompt).toContain('不得把单场覆盖写成“全片”');
     expect(compiled.systemPrompt).toContain('不得用斜杠或括号并列未决替代物');
