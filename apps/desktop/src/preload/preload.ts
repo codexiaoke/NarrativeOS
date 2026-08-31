@@ -55,6 +55,9 @@ import {
   NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL,
   NARRATIVE_GET_STORY_WORKFLOW_CHANNEL,
   NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_CHANNEL,
+  PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_CHANNEL,
+  PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_CHANNEL,
+  PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_CHANNEL,
   NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_CHANNEL,
   NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_CHANNEL,
   NARRATIVE_START_STORY_STAGE_AGENT_RUN_CHANNEL,
@@ -184,6 +187,12 @@ import {
   narrativeGetStoryWorkflowResponseSchema,
   narrativeGetAutonomousStoryCreationRequestSchema,
   narrativeGetAutonomousStoryCreationResponseSchema,
+  productionStartAutonomousSceneCreationRequestSchema,
+  productionStartAutonomousSceneCreationResponseSchema,
+  productionGetAutonomousSceneCreationRequestSchema,
+  productionGetAutonomousSceneCreationResponseSchema,
+  productionCancelAutonomousSceneCreationRequestSchema,
+  productionCancelAutonomousSceneCreationResponseSchema,
   narrativeActivateStoryWorkflowStageRequestSchema,
   narrativeActivateStoryWorkflowStageResponseSchema,
   narrativeCompleteStoryWorkflowStageRequestSchema,
@@ -495,6 +504,10 @@ import {
   type SceneDirectingAgentAdoptionResult,
   type SceneDirectingAgentProjectWorkspace,
   type SceneDirectingAgentWorkspace,
+  type AutonomousSceneCreationRun,
+  type ProductionStartAutonomousSceneCreationRequest,
+  type ProductionGetAutonomousSceneCreationRequest,
+  type ProductionCancelAutonomousSceneCreationRequest,
   type ProductionStartSceneShotAgentRunRequest,
   type ProductionCancelSceneShotAgentRunRequest,
   type ProductionAdoptSceneShotAgentCandidateRequest,
@@ -865,6 +878,15 @@ export interface NarrativeOSBridge {
     ): Promise<DeliveryBriefRelease>;
   };
   readonly production: {
+    startAutonomousSceneCreation(
+      input: ProductionStartAutonomousSceneCreationRequest['payload'],
+    ): Promise<AutonomousSceneCreationRun>;
+    getAutonomousSceneCreation(
+      input: ProductionGetAutonomousSceneCreationRequest['payload'],
+    ): Promise<AutonomousSceneCreationRun>;
+    cancelAutonomousSceneCreation(
+      input: ProductionCancelAutonomousSceneCreationRequest['payload'],
+    ): Promise<AutonomousSceneCreationRun>;
     createCoveragePlan(
       input: ProductionCreateCoveragePlanRequest['payload'],
     ): Promise<CoveragePlanVersion>;
@@ -2110,6 +2132,38 @@ const bridge: NarrativeOSBridge = Object.freeze({
     },
   }),
   production: Object.freeze({
+    startAutonomousSceneCreation: async (
+      input: ProductionStartAutonomousSceneCreationRequest['payload'],
+    ): Promise<AutonomousSceneCreationRun> => {
+      const payload =
+        productionStartAutonomousSceneCreationRequestSchema.shape.payload.parse(input);
+      const response = productionStartAutonomousSceneCreationResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getAutonomousSceneCreation: async (
+      input: ProductionGetAutonomousSceneCreationRequest['payload'],
+    ): Promise<AutonomousSceneCreationRun> => {
+      const payload = productionGetAutonomousSceneCreationRequestSchema.shape.payload.parse(input);
+      const response = productionGetAutonomousSceneCreationResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    cancelAutonomousSceneCreation: async (
+      input: ProductionCancelAutonomousSceneCreationRequest['payload'],
+    ): Promise<AutonomousSceneCreationRun> => {
+      const payload =
+        productionCancelAutonomousSceneCreationRequestSchema.shape.payload.parse(input);
+      const response = productionCancelAutonomousSceneCreationResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
     createCoveragePlan: async (
       input: ProductionCreateCoveragePlanRequest['payload'],
     ): Promise<CoveragePlanVersion> => {

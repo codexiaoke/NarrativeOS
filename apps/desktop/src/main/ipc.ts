@@ -93,6 +93,12 @@ import {
   createCreativeBriefAgentErrorResponse,
   createNarrativeGetAutonomousStoryCreationErrorResponse,
   createNarrativeGetAutonomousStoryCreationRequest,
+  createProductionStartAutonomousSceneCreationErrorResponse,
+  createProductionStartAutonomousSceneCreationRequest,
+  createProductionGetAutonomousSceneCreationErrorResponse,
+  createProductionGetAutonomousSceneCreationRequest,
+  createProductionCancelAutonomousSceneCreationErrorResponse,
+  createProductionCancelAutonomousSceneCreationRequest,
   createStoryWorkflowErrorResponse,
   createNarrativeGetStoryWorkflowRequest,
   createNarrativeActivateStoryWorkflowStageRequest,
@@ -206,6 +212,12 @@ import {
   NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
   NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_CHANNEL,
   NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_OPERATION,
+  PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_CHANNEL,
+  PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION,
+  PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_CHANNEL,
+  PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_OPERATION,
+  PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_CHANNEL,
+  PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_OPERATION,
   NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_CHANNEL,
   NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION,
   NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_CHANNEL,
@@ -698,6 +710,15 @@ import {
   type NarrativeGraphResponse,
   type StoryKnowledgeOperation,
   type StoryKnowledgeResponse,
+  productionStartAutonomousSceneCreationRequestSchema,
+  productionStartAutonomousSceneCreationResponseSchema,
+  productionGetAutonomousSceneCreationRequestSchema,
+  productionGetAutonomousSceneCreationResponseSchema,
+  productionCancelAutonomousSceneCreationRequestSchema,
+  productionCancelAutonomousSceneCreationResponseSchema,
+  type ProductionStartAutonomousSceneCreationResponse,
+  type ProductionGetAutonomousSceneCreationResponse,
+  type ProductionCancelAutonomousSceneCreationResponse,
   type NarrativeCognitionResponse,
   type NarrativePlotResponse,
   type NarrativeStructuredScriptResponse,
@@ -2384,6 +2405,96 @@ export function registerDesktopIpc(
       }
     },
   );
+  ipcMain.handle(
+    PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_CHANNEL,
+    async (_event, payload: unknown): Promise<ProductionStartAutonomousSceneCreationResponse> => {
+      const requestId = randomUUID();
+      const parsedPayload =
+        productionStartAutonomousSceneCreationRequestSchema.shape.payload.safeParse(payload);
+      if (!parsedPayload.success) {
+        return createProductionStartAutonomousSceneCreationErrorResponse(
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await kernelClient.request(
+          createProductionStartAutonomousSceneCreationRequest(requestId, parsedPayload.data),
+          { timeoutMilliseconds: 30_000 },
+        );
+        return productionStartAutonomousSceneCreationResponseSchema.parse(response);
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(
+          logger,
+          PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION,
+          protocolError,
+          requestId,
+        );
+        return createProductionStartAutonomousSceneCreationErrorResponse(requestId, protocolError);
+      }
+    },
+  );
+  ipcMain.handle(
+    PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_CHANNEL,
+    async (_event, payload: unknown): Promise<ProductionGetAutonomousSceneCreationResponse> => {
+      const requestId = randomUUID();
+      const parsedPayload =
+        productionGetAutonomousSceneCreationRequestSchema.shape.payload.safeParse(payload);
+      if (!parsedPayload.success) {
+        return createProductionGetAutonomousSceneCreationErrorResponse(
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await kernelClient.request(
+          createProductionGetAutonomousSceneCreationRequest(requestId, parsedPayload.data),
+          { timeoutMilliseconds: 30_000 },
+        );
+        return productionGetAutonomousSceneCreationResponseSchema.parse(response);
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(
+          logger,
+          PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_OPERATION,
+          protocolError,
+          requestId,
+        );
+        return createProductionGetAutonomousSceneCreationErrorResponse(requestId, protocolError);
+      }
+    },
+  );
+  ipcMain.handle(
+    PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_CHANNEL,
+    async (_event, payload: unknown): Promise<ProductionCancelAutonomousSceneCreationResponse> => {
+      const requestId = randomUUID();
+      const parsedPayload =
+        productionCancelAutonomousSceneCreationRequestSchema.shape.payload.safeParse(payload);
+      if (!parsedPayload.success) {
+        return createProductionCancelAutonomousSceneCreationErrorResponse(
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await kernelClient.request(
+          createProductionCancelAutonomousSceneCreationRequest(requestId, parsedPayload.data),
+          { timeoutMilliseconds: 30_000 },
+        );
+        return productionCancelAutonomousSceneCreationResponseSchema.parse(response);
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(
+          logger,
+          PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_OPERATION,
+          protocolError,
+          requestId,
+        );
+        return createProductionCancelAutonomousSceneCreationErrorResponse(requestId, protocolError);
+      }
+    },
+  );
   registerStoryWorkflowHandler({
     channel: NARRATIVE_GET_STORY_WORKFLOW_CHANNEL,
     createRequest: (requestId, payload) =>
@@ -2664,6 +2775,9 @@ export function registerDesktopIpc(
     ipcMain.removeHandler(NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_GET_STORY_WORKFLOW_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_CHANNEL);

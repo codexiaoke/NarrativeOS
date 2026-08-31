@@ -20,6 +20,9 @@ import {
   PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_CHANNEL,
   PRODUCTION_START_SCENE_SHOT_AGENT_RUN_CHANNEL,
   PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_CHANNEL,
+  PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_CHANNEL,
+  PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_CHANNEL,
+  PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_CHANNEL,
   PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL,
   PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL,
   PRODUCTION_GET_SCENE_MEDIA_HANDOFF_CHANNEL,
@@ -95,6 +98,101 @@ beforeEach(() => {
 });
 
 describe('desktop project IPC', () => {
+  it('forwards the autonomous scene production lifecycle through typed IPC', async () => {
+    const scriptSceneId = randomUUID();
+    const runId = randomUUID();
+    const baseRun = {
+      activeStageId: 'directing' as const,
+      authorization: 'user_scoped_auto_adopt' as const,
+      blocked: null,
+      childRunId: null,
+      completedAt: null,
+      completedStageIds: [],
+      createdAt: '2026-09-01T00:00:00.000Z',
+      failure: null,
+      policy: 'auto_adopt_with_gates' as const,
+      progress: { completed: 0, total: 3 as const },
+      projectId: project.projectId,
+      resumeCount: 0,
+      runId,
+      scriptSceneId,
+      stageAttempt: 0,
+      status: 'running' as const,
+      target: 'storyboard_formal' as const,
+      updatedAt: '2026-09-01T00:00:01.000Z',
+      version: 2,
+    };
+    const request = vi.fn(async (kernelRequest: InternalKernelRequest) => {
+      const cancelled = kernelRequest.operation === 'production.cancelAutonomousSceneCreation';
+      return {
+        ok: true as const,
+        operation: kernelRequest.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: kernelRequest.requestId,
+        result: cancelled
+          ? {
+              ...baseRun,
+              activeStageId: null,
+              completedAt: '2026-09-01T00:00:02.000Z',
+              status: 'cancelled' as const,
+              version: 3,
+            }
+          : baseRun,
+      } as InternalKernelResponse;
+    });
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+    const provider = {
+      baseUrl: 'http://127.0.0.1:11434/v1',
+      modelId: 'local-director',
+      providerId: 'loopback_openai' as const,
+    };
+
+    await expect(
+      getHandler(PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_CHANNEL)(undefined, {
+        idempotencyKey: randomUUID(),
+        instruction: '一次完成当前场的导演、镜头和分镜板。',
+        projectId: project.projectId,
+        provider,
+        scriptSceneId,
+        target: 'storyboard_formal',
+      }),
+    ).resolves.toMatchObject({
+      ok: true,
+      operation: 'production.startAutonomousSceneCreation',
+      result: { runId, status: 'running' },
+    });
+    await expect(
+      getHandler(PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_CHANNEL)(undefined, {
+        projectId: project.projectId,
+        runId,
+        scriptSceneId,
+      }),
+    ).resolves.toMatchObject({ ok: true, result: { runId } });
+    await expect(
+      getHandler(PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_CHANNEL)(undefined, {
+        idempotencyKey: randomUUID(),
+        projectId: project.projectId,
+        runId,
+      }),
+    ).resolves.toMatchObject({ ok: true, result: { runId, status: 'cancelled' } });
+    expect(request).toHaveBeenCalledTimes(3);
+
+    await expect(
+      getHandler(PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_CHANNEL)(undefined, {
+        databasePath: '/private/project.sqlite',
+        idempotencyKey: randomUUID(),
+        instruction: '伪造路径。',
+        projectId: project.projectId,
+        provider,
+        scriptSceneId,
+        target: 'storyboard_formal',
+      }),
+    ).resolves.toMatchObject({ error: { code: 'VALIDATION_ERROR' }, ok: false });
+    expect(request).toHaveBeenCalledTimes(3);
+    dispose();
+    expect(electron.handlers.size).toBe(0);
+  });
+
   it('forwards the latest autonomous story run through a pathless query', async () => {
     const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
     request.mockImplementation(

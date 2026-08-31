@@ -135,6 +135,10 @@ import type {
   SceneDirectingAgentAdoptionResult,
   SceneDirectingAgentProjectWorkspace,
   SceneDirectingAgentWorkspace,
+  AutonomousSceneCreationRun,
+  ProductionStartAutonomousSceneCreationRequest,
+  ProductionGetAutonomousSceneCreationRequest,
+  ProductionCancelAutonomousSceneCreationRequest,
   ProductionStartSceneShotAgentRunRequest,
   ProductionCancelSceneShotAgentRunRequest,
   ProductionAdoptSceneShotAgentCandidateRequest,
@@ -444,6 +448,15 @@ declare global {
         ): Promise<DeliveryBriefRelease>;
       };
       readonly production: {
+        startAutonomousSceneCreation(
+          input: ProductionStartAutonomousSceneCreationRequest['payload'],
+        ): Promise<AutonomousSceneCreationRun>;
+        getAutonomousSceneCreation(
+          input: ProductionGetAutonomousSceneCreationRequest['payload'],
+        ): Promise<AutonomousSceneCreationRun>;
+        cancelAutonomousSceneCreation(
+          input: ProductionCancelAutonomousSceneCreationRequest['payload'],
+        ): Promise<AutonomousSceneCreationRun>;
         adoptSceneDirectingAgentCandidate(
           input: ProductionAdoptSceneDirectingAgentCandidateRequest['payload'],
         ): Promise<SceneDirectingAgentAdoptionResult>;

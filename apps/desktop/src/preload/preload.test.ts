@@ -56,6 +56,9 @@ import {
   PRODUCTION_ADOPT_SCENE_SHOT_AGENT_CANDIDATE_CHANNEL,
   PRODUCTION_REJECT_SCENE_SHOT_AGENT_CANDIDATE_CHANNEL,
   PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_CHANNEL,
+  PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_CHANNEL,
+  PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_CHANNEL,
+  PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_CHANNEL,
   PRODUCTION_LIST_STORYBOARD_PANEL_AGENT_WORKSPACES_CHANNEL,
   PRODUCTION_GET_SHOT_WORKSPACE_CHANNEL,
   PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL,
@@ -484,6 +487,92 @@ beforeEach(async () => {
 });
 
 describe('NarrativeOS preload project bridge', () => {
+  it('exposes only typed autonomous scene production controls', async () => {
+    const scriptSceneId = '892c18d4-6055-48c9-8b9c-30b8dad10852';
+    const runId = '7e759418-c208-4910-9544-46dbedda1498';
+    const run = {
+      activeStageId: 'directing' as const,
+      authorization: 'user_scoped_auto_adopt' as const,
+      blocked: null,
+      childRunId: null,
+      completedAt: null,
+      completedStageIds: [],
+      createdAt: '2026-09-01T00:00:00.000Z',
+      failure: null,
+      policy: 'auto_adopt_with_gates' as const,
+      progress: { completed: 0, total: 3 as const },
+      projectId: project.projectId,
+      resumeCount: 0,
+      runId,
+      scriptSceneId,
+      stageAttempt: 0,
+      status: 'running' as const,
+      target: 'storyboard_formal' as const,
+      updatedAt: '2026-09-01T00:00:01.000Z',
+      version: 2,
+    };
+    electron.invoke.mockImplementation(async (channel: string) => {
+      if (channel === PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_CHANNEL) {
+        return successResponse('production.startAutonomousSceneCreation', run);
+      }
+      if (channel === PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_CHANNEL) {
+        return successResponse('production.getAutonomousSceneCreation', run);
+      }
+      if (channel === PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_CHANNEL) {
+        return successResponse('production.cancelAutonomousSceneCreation', {
+          ...run,
+          activeStageId: null,
+          completedAt: '2026-09-01T00:00:02.000Z',
+          status: 'cancelled',
+          version: 3,
+        });
+      }
+      throw new Error('Unexpected channel');
+    });
+    const startInput = {
+      idempotencyKey,
+      instruction: '一次完成当前场的导演、镜头和分镜板。',
+      projectId: project.projectId,
+      provider: {
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        modelId: 'local-director',
+        providerId: 'loopback_openai' as const,
+      },
+      scriptSceneId,
+      target: 'storyboard_formal' as const,
+    };
+
+    await expect(bridge.production.startAutonomousSceneCreation(startInput)).resolves.toEqual(run);
+    await expect(
+      bridge.production.getAutonomousSceneCreation({
+        projectId: project.projectId,
+        runId,
+        scriptSceneId,
+      }),
+    ).resolves.toEqual(run);
+    await expect(
+      bridge.production.cancelAutonomousSceneCreation({
+        idempotencyKey,
+        projectId: project.projectId,
+        runId,
+      }),
+    ).resolves.toMatchObject({ runId, status: 'cancelled' });
+    expect(electron.invoke.mock.calls.map(([channel]) => channel)).toEqual([
+      PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_CHANNEL,
+      PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_CHANNEL,
+      PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_CHANNEL,
+    ]);
+    electron.invoke.mockClear();
+    await expect(
+      bridge.production.startAutonomousSceneCreation({
+        ...startInput,
+        databasePath: '/private/project.sqlite',
+      } as never),
+    ).rejects.toThrow();
+    expect(electron.invoke).not.toHaveBeenCalled();
+    expect('invoke' in bridge.production).toBe(false);
+  });
+
   it('returns the latest autonomous run and treats an untouched project as empty', async () => {
     const run = {
       activeStageId: 'story_core',
