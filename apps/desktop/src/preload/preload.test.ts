@@ -16,6 +16,7 @@ import {
   FOUNDATION_DIRECTING_RULE_PACK_V1_RELEASE_ID,
   NARRATIVE_CREATE_STORY_ENTITY_CHANNEL,
   NARRATIVE_GET_ONTOLOGY_CHANNEL,
+  NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_CHANNEL,
   NARRATIVE_GET_OVERVIEW_CHANNEL,
   NARRATIVE_GET_SCRIPT_RELEASES_CHANNEL,
   NARRATIVE_GET_DIALOGUE_FLOW_CHANNEL,
@@ -483,6 +484,56 @@ beforeEach(async () => {
 });
 
 describe('NarrativeOS preload project bridge', () => {
+  it('returns the latest autonomous run and treats an untouched project as empty', async () => {
+    const run = {
+      activeStageId: 'story_core',
+      authorization: 'user_scoped_auto_adopt',
+      blocked: null,
+      childRunId: null,
+      completedAt: null,
+      completedStageIds: ['creative_brief'],
+      createdAt: '2026-08-31T15:00:00.000Z',
+      failure: null,
+      policy: 'auto_adopt_with_gates',
+      progress: { completed: 1, total: 8 },
+      projectId: project.projectId,
+      resumeCount: 0,
+      runId: '55555555-5555-4555-8555-555555555555',
+      stageAttempt: 0,
+      status: 'running',
+      target: 'story_handoff',
+      updatedAt: '2026-08-31T15:01:00.000Z',
+      version: 3,
+    } as const;
+    electron.invoke.mockResolvedValueOnce(
+      successResponse('narrative.getAutonomousStoryCreation', run),
+    );
+
+    await expect(bridge.narrative.getAutonomousStoryCreation(project.projectId)).resolves.toEqual(
+      run,
+    );
+    expect(electron.invoke).toHaveBeenCalledWith(NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_CHANNEL, {
+      projectId: project.projectId,
+      runId: null,
+    });
+
+    electron.invoke.mockResolvedValueOnce({
+      error: {
+        code: 'NOT_FOUND',
+        message: 'Autonomous story creation run was not found.',
+        retryable: false,
+        traceId: requestId,
+      },
+      ok: false,
+      operation: 'narrative.getAutonomousStoryCreation',
+      protocolVersion: PROTOCOL_VERSION,
+      requestId,
+    });
+    await expect(
+      bridge.narrative.getAutonomousStoryCreation(project.projectId),
+    ).resolves.toBeNull();
+  });
+
   it('exposes only typed Story Knowledge initialization, commit, and snapshot capabilities', async () => {
     const branchId = '2bfd24c9-7ef8-4865-9a25-41959c614077';
     const rootRevisionId = '5e513641-4cca-4e5b-baba-865908046714';

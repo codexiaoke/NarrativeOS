@@ -47,6 +47,7 @@ import type {
   NarrativeRejectStoryAgentCandidateRequest,
   NarrativeActivateStoryWorkflowStageRequest,
   NarrativeCompleteStoryWorkflowStageRequest,
+  AutonomousStoryCreationRun,
   StoryDevelopmentWorkflow,
   StoryAgentWorkspace,
   NarrativeStartCreativeBriefAgentRunRequest,
@@ -348,6 +349,7 @@ declare global {
         rejectCreativeBriefAgentCandidate(
           input: NarrativeRejectCreativeBriefAgentCandidateRequest['payload'],
         ): Promise<CreativeBriefAgentWorkspace>;
+        getAutonomousStoryCreation(projectId: string): Promise<AutonomousStoryCreationRun | null>;
         getStoryWorkflow(projectId: string): Promise<StoryDevelopmentWorkflow>;
         activateStoryWorkflowStage(
           input: NarrativeActivateStoryWorkflowStageRequest['payload'],

@@ -2,6 +2,7 @@ import {
   ARTIFACT_IMPORT_CHANNEL,
   ARTIFACT_SELECT_FILE_CHANNEL,
   NARRATIVE_GET_ONTOLOGY_CHANNEL,
+  NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_CHANNEL,
   NARRATIVE_GET_OVERVIEW_CHANNEL,
   NARRATIVE_CREATE_STORY_ENTITY_CHANNEL,
   NARRATIVE_PUBLISH_PLOT_PLAN_CHANNEL,
@@ -94,6 +95,66 @@ beforeEach(() => {
 });
 
 describe('desktop project IPC', () => {
+  it('forwards the latest autonomous story run through a pathless query', async () => {
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    request.mockImplementation(
+      async (kernelRequest) =>
+        ({
+          ok: true,
+          operation: 'narrative.getAutonomousStoryCreation',
+          protocolVersion: PROTOCOL_VERSION,
+          requestId: kernelRequest.requestId,
+          result: {
+            activeStageId: 'story_core',
+            authorization: 'user_scoped_auto_adopt',
+            blocked: null,
+            childRunId: null,
+            completedAt: null,
+            completedStageIds: ['creative_brief'],
+            createdAt: '2026-08-31T15:00:00.000Z',
+            failure: null,
+            policy: 'auto_adopt_with_gates',
+            progress: { completed: 1, total: 8 },
+            projectId: project.projectId,
+            resumeCount: 0,
+            runId: '55555555-5555-4555-8555-555555555555',
+            stageAttempt: 0,
+            status: 'running',
+            target: 'story_handoff',
+            updatedAt: '2026-08-31T15:01:00.000Z',
+            version: 3,
+          },
+        }) as InternalKernelResponse,
+    );
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+
+    const response = await getHandler(NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_CHANNEL)(undefined, {
+      projectId: project.projectId,
+      runId: null,
+    });
+    expect(response).toMatchObject({
+      ok: true,
+      operation: 'narrative.getAutonomousStoryCreation',
+      result: { activeStageId: 'story_core', status: 'running' },
+    });
+    expect(request).toHaveBeenCalledWith({
+      operation: 'narrative.getAutonomousStoryCreation',
+      payload: { projectId: project.projectId, runId: null },
+      protocolVersion: PROTOCOL_VERSION,
+      requestId: expect.any(String),
+    });
+
+    request.mockClear();
+    const rejected = await getHandler(NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_CHANNEL)(undefined, {
+      databasePath: '/private/project.sqlite',
+      projectId: project.projectId,
+      runId: null,
+    });
+    expect(rejected).toMatchObject({ error: { code: 'VALIDATION_ERROR' }, ok: false });
+    expect(request).not.toHaveBeenCalled();
+    dispose();
+  });
+
   it('rejects arbitrary directing-rule payloads before forwarding to the Kernel', async () => {
     const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
     const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);

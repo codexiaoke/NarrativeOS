@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 
 import type {
   ArtifactRecord,
+  AutonomousStoryCreationRun,
   CreativeBriefAgentWorkspace,
   CreativeBriefCandidateContent,
   CreativeDecisionProposal,
@@ -230,6 +231,24 @@ export function ProjectSpacePanel({
       viewState.status !== 'ready' ||
       viewState.data.kind !== 'pending' ||
       !hasActiveCandidateRun(viewState.data)
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      cache.current.delete(viewKey);
+      setReloadRevision((current) => current + 1);
+    }, 1_500);
+    return () => window.clearInterval(timer);
+  }, [moduleId, tabId, viewKey, viewState]);
+
+  useEffect(() => {
+    if (
+      moduleId !== 'production' ||
+      tabId !== 'progress' ||
+      viewState.status !== 'ready' ||
+      viewState.data.kind !== 'workflow' ||
+      (viewState.data.autonomousRun?.status !== 'queued' &&
+        viewState.data.autonomousRun?.status !== 'running')
     ) {
       return;
     }
@@ -765,7 +784,9 @@ function ProjectSpaceContent({
   }
 
   if (data.kind === 'artifacts') return <ArtifactContent items={data.items} tabId={tabId} />;
-  if (data.kind === 'workflow') return <WorkflowContent workflow={data.workflow} />;
+  if (data.kind === 'workflow') {
+    return <WorkflowContent autonomousRun={data.autonomousRun} workflow={data.workflow} />;
+  }
 
   return (
     <div className={css.stack}>
@@ -5852,25 +5873,41 @@ function ArtifactContent({
   );
 }
 
-function WorkflowContent({ workflow }: { readonly workflow: StoryDevelopmentWorkflow }) {
+function WorkflowContent({
+  autonomousRun,
+  workflow,
+}: {
+  readonly autonomousRun: AutonomousStoryCreationRun | null;
+  readonly workflow: StoryDevelopmentWorkflow;
+}) {
+  const progress =
+    autonomousRun?.status === 'queued' ||
+    autonomousRun?.status === 'running' ||
+    autonomousRun?.status === 'blocked'
+      ? autonomousRun.progress
+      : workflow.progress;
+  const runSummary = autonomousRunSummary(autonomousRun, workflow);
   return (
     <div className={css.stack}>
       <div className={css.progressCard}>
         <div className={css.progressCopy}>
           <span>整体进度</span>
           <strong>
-            {workflow.progress.completed}/{workflow.progress.total}
+            {progress.completed}/{progress.total}
           </strong>
         </div>
         <div className={css.progressTrack}>
-          <span
-            style={{ width: `${(workflow.progress.completed / workflow.progress.total) * 100}%` }}
-          />
+          <span style={{ width: `${(progress.completed / progress.total) * 100}%` }} />
         </div>
       </div>
+      {runSummary === null ? null : (
+        <ContentCard eyebrow="一条龙创作" title={runSummary.title}>
+          <p>{runSummary.description}</p>
+        </ContentCard>
+      )}
       {workflow.stages.map((stage, index) => (
         <ContentCard
-          eyebrow={`步骤 ${index + 1} · ${readinessLabel(stage.readiness)}`}
+          eyebrow={`步骤 ${index + 1} · ${workflowStageStatusLabel(stage, index, workflow, autonomousRun)}`}
           key={stage.stageId}
           title={stage.label}
         >
@@ -5879,6 +5916,59 @@ function WorkflowContent({ workflow }: { readonly workflow: StoryDevelopmentWork
       ))}
     </div>
   );
+}
+
+function autonomousRunSummary(
+  run: AutonomousStoryCreationRun | null,
+  workflow: StoryDevelopmentWorkflow,
+): { readonly description: string; readonly title: string } | null {
+  if (run === null) return null;
+  const currentStage = workflow.stages.find(({ stageId }) => stageId === run.activeStageId);
+  const currentStep = currentStage?.label ?? '收尾';
+  if (run.status === 'queued') {
+    return { description: `即将从“${currentStep}”开始。`, title: 'AI 已接手，等待开始' };
+  }
+  if (run.status === 'running') {
+    return {
+      description: `当前正在完成“${currentStep}”；通过质量门后会自动继续，不需要逐步确认。`,
+      title: 'AI 正在自动创作',
+    };
+  }
+  if (run.status === 'blocked') {
+    return {
+      description: run.blocked?.message ?? 'AI 自动修复后仍有内容无法通过质量门。',
+      title: 'AI 未能自动解决，需处理',
+    };
+  }
+  if (run.status === 'completed') {
+    return { description: '故事内容已经通过检查并交接给剧本阶段。', title: '故事阶段已完成' };
+  }
+  if (run.status === 'cancelled') {
+    return { description: '已保留取消前写入的正式内容。', title: '自动创作已取消' };
+  }
+  return {
+    description: run.failure?.message ?? '本次自动创作没有完成，可以在对话中让 AI 重试。',
+    title: '自动创作未完成',
+  };
+}
+
+function workflowStageStatusLabel(
+  stage: StoryDevelopmentWorkflow['stages'][number],
+  index: number,
+  workflow: StoryDevelopmentWorkflow,
+  run: AutonomousStoryCreationRun | null,
+): string {
+  if (stage.readiness === 'complete') return '完成';
+  if (run?.activeStageId === stage.stageId) {
+    if (run.status === 'queued' || run.status === 'running') return '自动创作中';
+    if (run.status === 'blocked') return '需要处理';
+    if (run.status === 'failed') return '未完成';
+  }
+  const activeIndex = workflow.stages.findIndex(
+    ({ stageId }) => stageId === workflow.activeStageId,
+  );
+  if (stage.readiness === 'blocked' && activeIndex >= 0 && index > activeIndex) return '等待';
+  return readinessLabel(stage.readiness);
 }
 
 function WorkspaceState({ state }: { readonly state: string }) {

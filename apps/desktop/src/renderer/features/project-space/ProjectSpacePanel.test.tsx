@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type {
+  AutonomousStoryCreationRun,
   CreativeBriefAgentWorkspace,
   NarrativeOverview,
   PlotPlanSnapshot,
@@ -14,6 +15,7 @@ import type {
   ScreenplayAgentWorkspace,
   ShotWorkspace,
   StoryAgentWorkspace,
+  StoryDevelopmentWorkflow,
   StoryPlotStageAgentWorkspace,
   StoryStageAgentWorkspace,
   StoryKnowledgeSnapshot,
@@ -1285,6 +1287,74 @@ describe('ProjectSpacePanel', () => {
     expect(getStoryStageAgentWorkspace.mock.calls.length).toBeGreaterThanOrEqual(4);
   });
 
+  it('refreshes one-click progress until the autonomous run reaches a terminal state', async () => {
+    vi.useFakeTimers();
+    const getStoryWorkflow = vi
+      .fn<() => Promise<StoryDevelopmentWorkflow>>()
+      .mockResolvedValueOnce(storyWorkflowFixture(0, 'creative_brief'))
+      .mockResolvedValue(storyWorkflowFixture(8, 'script_handoff'));
+    const getAutonomousStoryCreation = vi
+      .fn<() => Promise<AutonomousStoryCreationRun | null>>()
+      .mockResolvedValueOnce(autonomousStoryRunFixture('running', 0, 'creative_brief'))
+      .mockResolvedValue(autonomousStoryRunFixture('completed', 8, null));
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({ getAutonomousStoryCreation, getStoryWorkflow })}
+        focusRequest={focusRequest('production', 'progress', { label: '查看一条龙创作进度' })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await act(async () => Promise.resolve());
+    await act(async () => Promise.resolve());
+
+    expect(screen.getByText('0/8')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'AI 正在自动创作' })).toBeTruthy();
+    expect(screen.getAllByText(/· 等待$/u).length).toBeGreaterThan(0);
+
+    await act(async () => vi.advanceTimersByTimeAsync(1_500));
+    await act(async () => Promise.resolve());
+
+    expect(screen.getByText('8/8')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '故事阶段已完成' })).toBeTruthy();
+    expect(getStoryWorkflow).toHaveBeenCalledTimes(2);
+    expect(getAutonomousStoryCreation).toHaveBeenCalledTimes(2);
+
+    await act(async () => vi.advanceTimersByTimeAsync(3_000));
+    expect(getStoryWorkflow).toHaveBeenCalledTimes(2);
+    expect(getAutonomousStoryCreation).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops refreshing one-click progress after the user leaves the progress page', async () => {
+    vi.useFakeTimers();
+    const getStoryWorkflow = vi.fn(async () => storyWorkflowFixture(0, 'creative_brief'));
+    const getAutonomousStoryCreation = vi.fn(async () =>
+      autonomousStoryRunFixture('running', 0, 'creative_brief'),
+    );
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({ getAutonomousStoryCreation, getStoryWorkflow })}
+        focusRequest={focusRequest('production', 'progress', { label: '查看一条龙创作进度' })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await act(async () => Promise.resolve());
+    await act(async () => Promise.resolve());
+
+    expect(getStoryWorkflow).toHaveBeenCalledTimes(1);
+    expect(getAutonomousStoryCreation).toHaveBeenCalledTimes(1);
+
+    selectModule('故事');
+    await act(async () => Promise.resolve());
+    await act(async () => Promise.resolve());
+    expect(screen.getByRole('heading', { name: '总览' })).toBeTruthy();
+    await act(async () => vi.advanceTimersByTimeAsync(3_000));
+
+    expect(getStoryWorkflow).toHaveBeenCalledTimes(1);
+    expect(getAutonomousStoryCreation).toHaveBeenCalledTimes(1);
+  });
+
   it('explains failed generation without exposing an internal error code', async () => {
     const failedWorldBuildingWorkspace: StoryStageAgentWorkspace = {
       ...runningWorldBuildingWorkspace,
@@ -1426,6 +1496,7 @@ function projectSpaceBridge(overrides: {
   readonly getCreativeBriefAgentWorkspace?: NonNullable<
     ProjectSpaceBridge['narrative']['getCreativeBriefAgentWorkspace']
   >;
+  readonly getAutonomousStoryCreation?: ProjectSpaceBridge['narrative']['getAutonomousStoryCreation'];
   readonly getOverview?: ProjectSpaceBridge['narrative']['getOverview'];
   readonly getPlotPlan?: ProjectSpaceBridge['narrative']['getPlotPlan'];
   readonly getScreenplayAgentWorkspace?: ProjectSpaceBridge['narrative']['getScreenplayAgentWorkspace'];
@@ -1442,6 +1513,7 @@ function projectSpaceBridge(overrides: {
   readonly getStoryStageAgentWorkspace?: NonNullable<
     ProjectSpaceBridge['narrative']['getStoryStageAgentWorkspace']
   >;
+  readonly getStoryWorkflow?: ProjectSpaceBridge['narrative']['getStoryWorkflow'];
   readonly getVisualBible?: NonNullable<ProjectSpaceBridge['production']['getVisualBible']>;
   readonly getSceneMediaGenerationHandoff?: ProjectSpaceBridge['production']['getSceneMediaGenerationHandoff'];
   readonly getWorldState?: ProjectSpaceBridge['narrative']['getWorldState'];
@@ -1487,6 +1559,7 @@ function projectSpaceBridge(overrides: {
       ...(overrides.getCreativeBriefAgentWorkspace === undefined
         ? {}
         : { getCreativeBriefAgentWorkspace: overrides.getCreativeBriefAgentWorkspace }),
+      getAutonomousStoryCreation: overrides.getAutonomousStoryCreation ?? (async () => null),
       getOverview: overrides.getOverview ?? (async () => null),
       getPlotPlan:
         overrides.getPlotPlan ??
@@ -1508,7 +1581,7 @@ function projectSpaceBridge(overrides: {
         overrides.getStoryStageAgentWorkspace ??
         (async (_projectId, stageId) =>
           stageId === 'world_building' ? emptyWorldBuildingWorkspace : emptyStorylineWorkspace),
-      getStoryWorkflow: unsupported,
+      getStoryWorkflow: overrides.getStoryWorkflow ?? unsupported,
       getStructuredScript:
         overrides.getStructuredScript ??
         (async () => ({ items: [], projectId: project.projectId, state: 'empty' })),
@@ -1611,6 +1684,70 @@ function focusRequest(
     tabId,
     target,
     toolName: 'test.project.focus',
+  };
+}
+
+const STORY_WORKFLOW_STAGES = [
+  { label: '创作设定', stageId: 'creative_brief' },
+  { label: '故事核心', stageId: 'story_core' },
+  { label: '人物与世界', stageId: 'world_building' },
+  { label: '故事线', stageId: 'storyline' },
+  { label: '剧情结构', stageId: 'plot_structure' },
+  { label: '场景规划', stageId: 'scene_planning' },
+  { label: '一致性检查', stageId: 'validation' },
+  { label: '剧本交接', stageId: 'script_handoff' },
+] as const;
+
+function storyWorkflowFixture(
+  completed: number,
+  activeStageId: StoryDevelopmentWorkflow['activeStageId'],
+): StoryDevelopmentWorkflow {
+  return {
+    activeStageId,
+    definitionReleaseId: 'nos.workflow.story-development:v1',
+    progress: { completed, stale: 0, total: 8 },
+    projectId: project.projectId,
+    stages: STORY_WORKFLOW_STAGES.map(({ label, stageId }, index) => ({
+      completion: null,
+      description: `${label}的正式内容。`,
+      isActive: completed < 8 && stageId === activeStageId,
+      label,
+      readiness: index < completed ? 'complete' : stageId === activeStageId ? 'ready' : 'blocked',
+      requirements: [],
+      stageId,
+      staleReason: null,
+    })),
+    status: completed === 8 ? 'complete' : 'active',
+    updatedAt: NOW,
+    version: completed + 1,
+    workflowRunId: 'f07c3c61-169d-4e6d-80db-550000000099',
+  };
+}
+
+function autonomousStoryRunFixture(
+  status: 'completed' | 'running',
+  completed: number,
+  activeStageId: AutonomousStoryCreationRun['activeStageId'],
+): AutonomousStoryCreationRun {
+  return {
+    activeStageId,
+    authorization: 'user_scoped_auto_adopt',
+    blocked: null,
+    childRunId: null,
+    completedAt: status === 'completed' ? NOW : null,
+    completedStageIds: STORY_WORKFLOW_STAGES.slice(0, completed).map(({ stageId }) => stageId),
+    createdAt: NOW,
+    failure: null,
+    policy: 'auto_adopt_with_gates',
+    progress: { completed, total: 8 },
+    projectId: project.projectId,
+    resumeCount: 0,
+    runId: 'f07c3c61-169d-4e6d-80db-550000000098',
+    stageAttempt: 0,
+    status,
+    target: 'story_handoff',
+    updatedAt: NOW,
+    version: completed + 1,
   };
 }
 

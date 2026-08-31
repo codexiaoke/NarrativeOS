@@ -5,6 +5,7 @@ import type {
   NarrativeOverview,
   ProjectSummary,
   ScreenplayAgentWorkspace,
+  StoryDevelopmentWorkflow,
   StoryAgentWorkspace,
   StoryPlotStageAgentWorkspace,
   StoryStageAgentWorkspace,
@@ -57,7 +58,6 @@ describe('project-space-model', () => {
   }>([
     { moduleId: 'story', query: 'getOverview', tabId: 'overview' },
     { moduleId: 'assets', query: 'list', tabId: 'all-assets' },
-    { moduleId: 'production', query: 'getStoryWorkflow', tabId: 'progress' },
   ])(
     'routes $moduleId/$tabId to only its local $query query',
     async ({ moduleId, query, tabId }) => {
@@ -76,6 +76,41 @@ describe('project-space-model', () => {
       ).toBe(1);
     },
   );
+
+  it('loads formal workflow progress together with the latest autonomous run', async () => {
+    const runtime = rejectingBridge();
+    const workflow: StoryDevelopmentWorkflow = {
+      activeStageId: 'creative_brief',
+      definitionReleaseId: 'nos.workflow.story-development:v1',
+      progress: { completed: 0, stale: 0, total: 8 },
+      projectId: project.projectId,
+      stages: [],
+      status: 'active',
+      updatedAt: null,
+      version: 0,
+      workflowRunId: null,
+    };
+    const getStoryWorkflow = vi.fn(async () => workflow);
+    const getAutonomousStoryCreation = vi.fn(async () => null);
+
+    await expect(
+      loadProjectSpaceView({
+        bridge: {
+          ...runtime.bridge,
+          narrative: {
+            ...runtime.bridge.narrative,
+            getAutonomousStoryCreation,
+            getStoryWorkflow,
+          },
+        },
+        moduleId: 'production',
+        project,
+        tabId: 'progress',
+      }),
+    ).resolves.toEqual({ autonomousRun: null, kind: 'workflow', workflow });
+    expect(getStoryWorkflow).toHaveBeenCalledWith(project.projectId);
+    expect(getAutonomousStoryCreation).toHaveBeenCalledWith(project.projectId);
+  });
 
   it('binds generation readiness to the first formal script scene', async () => {
     const runtime = rejectingBridge();
@@ -428,6 +463,7 @@ describe('project-space-model', () => {
 
 type QueryName =
   | 'getKnowledgeSnapshot'
+  | 'getAutonomousStoryCreation'
   | 'getSceneMediaGenerationHandoff'
   | 'getOverview'
   | 'getPlotPlan'
@@ -443,6 +479,7 @@ function rejectingBridge(): {
   readonly queries: Readonly<Record<QueryName, ReturnType<typeof rejectingQuery>>>;
 } {
   const queries = {
+    getAutonomousStoryCreation: rejectingQuery('getAutonomousStoryCreation'),
     getKnowledgeSnapshot: rejectingQuery('getKnowledgeSnapshot'),
     getSceneMediaGenerationHandoff: rejectingQuery('getSceneMediaGenerationHandoff'),
     getOverview: rejectingQuery('getOverview'),
@@ -461,6 +498,7 @@ function rejectingBridge(): {
     bridge: {
       artifacts: { list: queries.list },
       narrative: {
+        getAutonomousStoryCreation: queries.getAutonomousStoryCreation,
         getOverview: queries.getOverview,
         getPlotPlan: queries.getPlotPlan,
         getScreenplayAgentWorkspace: queries.getScreenplayAgentWorkspace,

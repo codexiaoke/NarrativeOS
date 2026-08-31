@@ -91,6 +91,8 @@ import {
   createNarrativeAdoptCreativeBriefAgentCandidateRequest,
   createNarrativeRejectCreativeBriefAgentCandidateRequest,
   createCreativeBriefAgentErrorResponse,
+  createNarrativeGetAutonomousStoryCreationErrorResponse,
+  createNarrativeGetAutonomousStoryCreationRequest,
   createStoryWorkflowErrorResponse,
   createNarrativeGetStoryWorkflowRequest,
   createNarrativeActivateStoryWorkflowStageRequest,
@@ -202,6 +204,8 @@ import {
   NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_OPERATION,
   NARRATIVE_GET_STORY_WORKFLOW_CHANNEL,
   NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
+  NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_CHANNEL,
+  NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_OPERATION,
   NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_CHANNEL,
   NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION,
   NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_CHANNEL,
@@ -624,6 +628,8 @@ import {
   narrativeAdoptCreativeBriefAgentCandidateResponseSchema,
   narrativeRejectCreativeBriefAgentCandidateRequestSchema,
   narrativeRejectCreativeBriefAgentCandidateResponseSchema,
+  narrativeGetAutonomousStoryCreationRequestSchema,
+  narrativeGetAutonomousStoryCreationResponseSchema,
   narrativeGetStoryWorkflowRequestSchema,
   narrativeGetStoryWorkflowResponseSchema,
   narrativeActivateStoryWorkflowStageRequestSchema,
@@ -684,6 +690,7 @@ import {
   type ProjectListResponse,
   type ProjectOpenResponse,
   type ProtocolError,
+  type NarrativeGetAutonomousStoryCreationResponse,
   type StoryWorkflowResponse,
   type SystemHealthResponse,
   type NarrativeResponse,
@@ -2348,6 +2355,35 @@ export function registerDesktopIpc(
     requestSchema: narrativeCreateScriptHandoffRequestSchema,
     responseSchema: narrativeCreateScriptHandoffResponseSchema,
   });
+  ipcMain.handle(
+    NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_CHANNEL,
+    async (_event, payload: unknown): Promise<NarrativeGetAutonomousStoryCreationResponse> => {
+      const requestId = randomUUID();
+      const parsedPayload =
+        narrativeGetAutonomousStoryCreationRequestSchema.shape.payload.safeParse(payload);
+      if (!parsedPayload.success) {
+        return createNarrativeGetAutonomousStoryCreationErrorResponse(
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await kernelClient.request(
+          createNarrativeGetAutonomousStoryCreationRequest(requestId, parsedPayload.data),
+        );
+        return narrativeGetAutonomousStoryCreationResponseSchema.parse(response);
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(
+          logger,
+          NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_OPERATION,
+          protocolError,
+          requestId,
+        );
+        return createNarrativeGetAutonomousStoryCreationErrorResponse(requestId, protocolError);
+      }
+    },
+  );
   registerStoryWorkflowHandler({
     channel: NARRATIVE_GET_STORY_WORKFLOW_CHANNEL,
     createRequest: (requestId, payload) =>
@@ -2627,6 +2663,7 @@ export function registerDesktopIpc(
     ipcMain.removeHandler(NARRATIVE_CANCEL_CREATIVE_BRIEF_AGENT_RUN_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL);
+    ipcMain.removeHandler(NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_GET_STORY_WORKFLOW_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_CHANNEL);

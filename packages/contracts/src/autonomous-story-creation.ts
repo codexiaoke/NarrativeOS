@@ -19,6 +19,9 @@ export const NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_OPERATION =
 export const NARRATIVE_CANCEL_AUTONOMOUS_STORY_CREATION_OPERATION =
   'narrative.cancelAutonomousStoryCreation' as const;
 
+export const NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_CHANNEL =
+  'narrativeos:narrative:get-autonomous-story-creation' as const;
+
 export const autonomousStoryCreationRunStatusSchema = z.enum([
   'queued',
   'running',
@@ -208,6 +211,19 @@ export function createNarrativeCancelAutonomousStoryCreationRequest(
   return narrativeCancelAutonomousStoryCreationRequestSchema.parse({
     operation: NARRATIVE_CANCEL_AUTONOMOUS_STORY_CREATION_OPERATION,
     payload,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createNarrativeGetAutonomousStoryCreationErrorResponse(
+  requestId: string,
+  error: ProtocolError,
+) {
+  return narrativeGetAutonomousStoryCreationResponseSchema.parse({
+    error: protocolErrorSchema.parse(error),
+    ok: false,
+    operation: NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_OPERATION,
     protocolVersion: PROTOCOL_VERSION,
     requestId,
   });

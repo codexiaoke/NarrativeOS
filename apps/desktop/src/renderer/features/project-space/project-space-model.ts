@@ -1,6 +1,7 @@
 import type {
   ArtifactListState,
   ArtifactRecord,
+  AutonomousStoryCreationRun,
   CreativeBriefAgentWorkspace,
   NarrativeAdoptCreativeBriefAgentCandidateRequest,
   NarrativeAdoptScreenplayAgentCandidateRequest,
@@ -195,6 +196,7 @@ export interface ProjectSpaceBridge {
       input: NarrativeAdoptStoryStageAgentCandidateRequest['payload'],
     ): Promise<StoryStageAgentAdoptionResult>;
     getCreativeBriefAgentWorkspace?(projectId: string): Promise<CreativeBriefAgentWorkspace>;
+    getAutonomousStoryCreation?(projectId: string): Promise<AutonomousStoryCreationRun | null>;
     getOverview(projectId: string): Promise<NarrativeOverview | null>;
     getPlotPlan(input: NarrativeGetPlotPlanRequest['payload']): Promise<PlotPlanSnapshot>;
     getScreenplayAgentWorkspace(
@@ -353,7 +355,11 @@ export type ProjectSpaceViewData =
       readonly selectedSceneId: string | null;
       readonly workspace: StoryboardReleaseWorkspace;
     }
-  | { readonly kind: 'workflow'; readonly workflow: StoryDevelopmentWorkflow }
+  | {
+      readonly autonomousRun: AutonomousStoryCreationRun | null;
+      readonly kind: 'workflow';
+      readonly workflow: StoryDevelopmentWorkflow;
+    }
   | { readonly kind: 'world'; readonly snapshot: WorldStateSnapshot | null };
 
 const LATEST_WORLD_ORDINAL = 2_147_483_647;
@@ -493,9 +499,14 @@ export async function loadProjectSpaceView(input: {
   }
 
   if (tabId === 'progress') {
+    const [workflow, autonomousRun] = await Promise.all([
+      bridge.narrative.getStoryWorkflow(project.projectId),
+      bridge.narrative.getAutonomousStoryCreation?.(project.projectId) ?? Promise.resolve(null),
+    ]);
     return {
+      autonomousRun,
       kind: 'workflow',
-      workflow: await bridge.narrative.getStoryWorkflow(project.projectId),
+      workflow,
     };
   }
   if (tabId === 'pending') {

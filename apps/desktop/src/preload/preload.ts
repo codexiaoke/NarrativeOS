@@ -54,6 +54,7 @@ import {
   NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL,
   NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL,
   NARRATIVE_GET_STORY_WORKFLOW_CHANNEL,
+  NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_CHANNEL,
   NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_CHANNEL,
   NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_CHANNEL,
   NARRATIVE_START_STORY_STAGE_AGENT_RUN_CHANNEL,
@@ -181,6 +182,8 @@ import {
   narrativeRejectCreativeBriefAgentCandidateResponseSchema,
   narrativeGetStoryWorkflowRequestSchema,
   narrativeGetStoryWorkflowResponseSchema,
+  narrativeGetAutonomousStoryCreationRequestSchema,
+  narrativeGetAutonomousStoryCreationResponseSchema,
   narrativeActivateStoryWorkflowStageRequestSchema,
   narrativeActivateStoryWorkflowStageResponseSchema,
   narrativeCompleteStoryWorkflowStageRequestSchema,
@@ -559,6 +562,7 @@ import {
   type NarrativeActivateStoryWorkflowStageRequest,
   type NarrativeCompleteStoryWorkflowStageRequest,
   type StoryDevelopmentWorkflow,
+  type AutonomousStoryCreationRun,
   type NarrativeStartStoryStageAgentRunRequest,
   type NarrativeCancelStoryStageAgentRunRequest,
   type NarrativeAdoptStoryStageAgentCandidateRequest,
@@ -766,6 +770,7 @@ export interface NarrativeOSBridge {
     rejectCreativeBriefAgentCandidate(
       input: NarrativeRejectCreativeBriefAgentCandidateRequest['payload'],
     ): Promise<CreativeBriefAgentWorkspace>;
+    getAutonomousStoryCreation(projectId: string): Promise<AutonomousStoryCreationRun | null>;
     getStoryWorkflow(projectId: string): Promise<StoryDevelopmentWorkflow>;
     activateStoryWorkflowStage(
       input: NarrativeActivateStoryWorkflowStageRequest['payload'],
@@ -1720,6 +1725,22 @@ const bridge: NarrativeOSBridge = Object.freeze({
         await ipcRenderer.invoke(NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL, payload),
       );
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getAutonomousStoryCreation: async (
+      projectId: string,
+    ): Promise<AutonomousStoryCreationRun | null> => {
+      const payload = narrativeGetAutonomousStoryCreationRequestSchema.shape.payload.parse({
+        projectId,
+        runId: null,
+      });
+      const response = narrativeGetAutonomousStoryCreationResponseSchema.parse(
+        await ipcRenderer.invoke(NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_CHANNEL, payload),
+      );
+      if (!response.ok) {
+        if (response.error.code === 'NOT_FOUND') return null;
+        throw new Error(`${response.error.code}: ${response.error.message}`);
+      }
       return response.result;
     },
     getStoryWorkflow: async (projectId: string): Promise<StoryDevelopmentWorkflow> => {
