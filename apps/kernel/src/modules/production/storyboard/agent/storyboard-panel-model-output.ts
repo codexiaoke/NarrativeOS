@@ -27,7 +27,7 @@ const panelSchema = z
 
 const shotPanelsSchema = z
   .object({
-    panels: z.array(panelSchema).min(1).max(24),
+    panels: z.array(panelSchema).min(2).max(24),
     shotIndex: index,
   })
   .strict();
@@ -111,6 +111,7 @@ export function compileStoryboardPanelModelOutput(
         shotPlanVersionId: reference.plan.shotPlanVersionId,
       };
     });
+    assertVisualCoverage(shotOutput, reference, references.sequence.frameRate);
     panelsByPlan.set(
       reference.plan.shotPlanVersionId,
       compiled.map((panel) => panel.panelId),
@@ -149,6 +150,56 @@ export function compileStoryboardPanelModelOutput(
     openQuestions: output.openQuestions,
     summary: output.summary,
   });
+}
+
+export function minimumStoryboardPanelCount(
+  durationFrames: number,
+  frameRate: ShotSequenceVersion['frameRate'],
+): number {
+  const durationSeconds =
+    (durationFrames * frameRate.denominator) / Math.max(1, frameRate.numerator);
+  if (durationSeconds <= 2) return 2;
+  return Math.min(24, Math.max(3, Math.ceil(durationSeconds / 4)));
+}
+
+function assertVisualCoverage(
+  shotOutput: StoryboardPanelModelOutput['shots'][number],
+  reference: StoryboardPanelPlanReference,
+  frameRate: ShotSequenceVersion['frameRate'],
+): void {
+  const requiredCount = minimumStoryboardPanelCount(
+    reference.maximumRelativeFrameExclusive,
+    frameRate,
+  );
+  if (shotOutput.panels.length < requiredCount) {
+    throw new ProductionStoryboardError(
+      'VALIDATION_ERROR',
+      `Storyboard Shot index ${String(shotOutput.shotIndex)} requires at least ${String(requiredCount)} Panels for ${String(reference.maximumRelativeFrameExclusive)} frames; received ${String(shotOutput.panels.length)}.`,
+    );
+  }
+  const first = at(shotOutput.panels, 0, 'Panel');
+  const last = at(shotOutput.panels, shotOutput.panels.length - 1, 'Panel');
+  if (first.kind !== 'start' || first.relativeFrame !== 0) {
+    throw new ProductionStoryboardError(
+      'VALIDATION_ERROR',
+      `Storyboard Shot index ${String(shotOutput.shotIndex)} must start with a start Panel at frame 0.`,
+    );
+  }
+  const requiredEndFrame = reference.maximumRelativeFrameExclusive - 1;
+  if (last.kind !== 'end' || last.relativeFrame !== requiredEndFrame) {
+    throw new ProductionStoryboardError(
+      'VALIDATION_ERROR',
+      `Storyboard Shot index ${String(shotOutput.shotIndex)} must end with an end Panel at frame ${String(requiredEndFrame)}.`,
+    );
+  }
+  if (
+    shotOutput.panels.slice(1, -1).some((panel) => panel.kind === 'start' || panel.kind === 'end')
+  ) {
+    throw new ProductionStoryboardError(
+      'VALIDATION_ERROR',
+      `Storyboard Shot index ${String(shotOutput.shotIndex)} interior Panels must be camera_key, key_action, or transition.`,
+    );
+  }
 }
 
 export function createStoryboardPanelOutputParameters(): Readonly<Record<string, unknown>> {

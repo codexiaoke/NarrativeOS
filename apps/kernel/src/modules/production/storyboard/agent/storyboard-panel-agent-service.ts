@@ -44,9 +44,9 @@ import {
 import { SqliteStoryboardPanelAgentRepository } from './sqlite-storyboard-panel-agent-repository';
 
 const AGENT_PRESET_VERSION = 'nos.agent.storyboard-panel-designer:v1';
-const PROMPT_TEMPLATE_VERSION = 'nos.prompt.storyboard-panel-designer:v1';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.storyboard-panel-designer:v2';
 const TOOL_POLICY_VERSION = 'nos.tool-policy.storyboard-panel-designer:v1';
-const OUTPUT_CONTRACT_VERSION = 'nos.output.storyboard-panel-candidate:v1';
+const OUTPUT_CONTRACT_VERSION = 'nos.output.storyboard-panel-candidate:v2';
 const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
 
 export class StoryboardPanelAgentService {

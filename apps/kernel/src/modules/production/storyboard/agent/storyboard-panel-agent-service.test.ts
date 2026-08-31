@@ -291,7 +291,7 @@ function modelOutput() {
             cameraState: '同一机位收紧景别，让两人的视线落在同一画面。',
             caption: '沈叔的迟疑暴露出来。',
             kind: 'end',
-            relativeFrame: 192,
+            relativeFrame: 239,
           },
         ],
         shotIndex: 0,

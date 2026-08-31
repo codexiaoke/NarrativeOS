@@ -40,6 +40,13 @@ describe('storyboard Panel model output', () => {
               kind: 'key_action',
               relativeFrame: 120,
             },
+            {
+              actionState: '顾鸣收回手，抬眼确认门外没有跟随者。',
+              cameraState: '同轴线收紧景别，以顾鸣的反应结束镜头。',
+              caption: '顾鸣确认异样并收住动作。',
+              kind: 'end',
+              relativeFrame: 239,
+            },
           ],
           shotIndex: 0,
         },
@@ -49,11 +56,12 @@ describe('storyboard Panel model output', () => {
 
     const proposal = compileStoryboardPanelModelOutput(output, references);
 
-    expect(proposal.content.panels).toHaveLength(2);
+    expect(proposal.content.panels).toHaveLength(3);
     expect(proposal.content.panels).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ artifact: null, relativeFrame: 0 }),
         expect.objectContaining({ artifact: null, relativeFrame: 120 }),
+        expect.objectContaining({ artifact: null, relativeFrame: 239 }),
       ]),
     );
     expect(proposal.content.timingItems).toEqual([
@@ -101,6 +109,44 @@ describe('storyboard Panel model output', () => {
     ).toThrow(/must be greater than -1 and below 240/u);
   });
 
+  it('rejects sparse or unclosed Shot coverage before it can become formal', () => {
+    const references = createReferences();
+    expect(() =>
+      compileStoryboardPanelModelOutput(
+        {
+          openQuestions: [],
+          shots: [
+            {
+              panels: [panelOutput('start', 0), panelOutput('end', 239)],
+              shotIndex: 0,
+            },
+          ],
+          summary: '只有起止两张，无法覆盖长镜头的过程变化。',
+        },
+        references,
+      ),
+    ).toThrow(/requires at least 3 Panels/u);
+    expect(() =>
+      compileStoryboardPanelModelOutput(
+        {
+          openQuestions: [],
+          shots: [
+            {
+              panels: [
+                panelOutput('start', 0),
+                panelOutput('key_action', 120),
+                panelOutput('end', 220),
+              ],
+              shotIndex: 0,
+            },
+          ],
+          summary: '末板没有落在镜头最后一帧。',
+        },
+        references,
+      ),
+    ).toThrow(/must end with an end Panel at frame 239/u);
+  });
+
   it('compiles a bounded context without leaking formal identifiers to the model', () => {
     const references = createReferences();
     const source: StoryboardPanelAgentContextSource = {
@@ -119,8 +165,29 @@ describe('storyboard Panel model output', () => {
     );
     expect(compiled.userPrompt).toContain('这场的动作转折多留两张，别把长镜头切碎。');
     expect(compiled.upstream.shotSequenceVersionId).toBe(references.sequence.shotSequenceVersionId);
+    expect(JSON.parse(compiled.contextJson).shots[0]).toMatchObject({
+      requiredEndFrame: 239,
+      requiredPanelCount: 3,
+      requiredStartFrame: 0,
+    });
+    expect(compiled.systemPrompt).toContain(
+      '不能因 creator_request 要求少改或保持旧板而省略完整覆盖',
+    );
   });
 });
+
+function panelOutput(
+  kind: 'camera_key' | 'end' | 'key_action' | 'start' | 'transition',
+  relativeFrame: number,
+) {
+  return {
+    actionState: '人物动作状态清晰可判定。',
+    cameraState: '保持既定轴线和构图关系。',
+    caption: '关键画面。',
+    kind,
+    relativeFrame,
+  };
+}
 
 function createReferences(): StoryboardPanelReferenceContext {
   const shotPlanVersionId = randomUUID();
@@ -165,6 +232,7 @@ function createReferences(): StoryboardPanelReferenceContext {
     upstream,
   } as unknown as ShotPlanVersion;
   const sequence = {
+    frameRate: { denominator: 1, numerator: 30 },
     items: [
       {
         sequenceItemId: randomUUID(),
