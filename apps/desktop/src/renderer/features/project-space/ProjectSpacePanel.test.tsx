@@ -1325,6 +1325,24 @@ describe('ProjectSpacePanel', () => {
     expect(getAutonomousStoryCreation).toHaveBeenCalledTimes(2);
   });
 
+  it('shows a completed stage as repairing while the autonomous run revisits it', async () => {
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getAutonomousStoryCreation: async () =>
+            autonomousStoryRunFixture('running', 6, 'world_building'),
+          getStoryWorkflow: async () => storyWorkflowFixture(6, 'validation'),
+        })}
+        focusRequest={focusRequest('production', 'progress', { label: '查看一条龙创作进度' })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByText('步骤 3 · 自动修复中')).toBeTruthy();
+    expect(screen.getByText('步骤 8 · 等待')).toBeTruthy();
+  });
+
   it('stops refreshing one-click progress after the user leaves the progress page', async () => {
     vi.useFakeTimers();
     const getStoryWorkflow = vi.fn(async () => storyWorkflowFixture(0, 'creative_brief'));

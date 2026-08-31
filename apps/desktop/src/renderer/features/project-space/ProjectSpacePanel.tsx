@@ -5958,12 +5958,14 @@ function workflowStageStatusLabel(
   workflow: StoryDevelopmentWorkflow,
   run: AutonomousStoryCreationRun | null,
 ): string {
-  if (stage.readiness === 'complete') return '完成';
   if (run?.activeStageId === stage.stageId) {
-    if (run.status === 'queued' || run.status === 'running') return '自动创作中';
+    if (run.status === 'queued' || run.status === 'running') {
+      return stage.readiness === 'complete' ? '自动修复中' : '自动创作中';
+    }
     if (run.status === 'blocked') return '需要处理';
     if (run.status === 'failed') return '未完成';
   }
+  if (stage.readiness === 'complete') return '完成';
   const activeIndex = workflow.stages.findIndex(
     ({ stageId }) => stageId === workflow.activeStageId,
   );
