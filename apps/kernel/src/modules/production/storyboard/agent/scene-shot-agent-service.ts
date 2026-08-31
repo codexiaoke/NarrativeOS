@@ -43,9 +43,9 @@ import {
 import { SqliteSceneShotAgentRepository } from './sqlite-scene-shot-agent-repository';
 
 const AGENT_PRESET_VERSION = 'nos.agent.scene-shot-designer:v1';
-const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v1';
+const PROMPT_TEMPLATE_VERSION = 'nos.prompt.scene-shot-designer:v2';
 const TOOL_POLICY_VERSION = 'nos.tool-policy.scene-shot-designer:v1';
-const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-shot-candidate:v1';
+const OUTPUT_CONTRACT_VERSION = 'nos.output.scene-shot-candidate:v2';
 const RUNTIME_ADAPTER_VERSION = 'nos.runtime.dsh-subagent:v1';
 
 export class SceneShotAgentService {
@@ -269,7 +269,7 @@ export class SceneShotAgentService {
                 },
                 outputTool: {
                   description:
-                    'Submit one grounded, reviewable full Shot proposal or compact Shot revision.',
+                    'Submit one grounded, reviewable full Shot proposal or boundary-based compact Shot revision.',
                   label: '提交场景分镜候选',
                   name: 'submit_scene_shot_candidate',
                   parameters: createSceneShotOutputParameters(),

@@ -57,32 +57,59 @@ const continuitySchema = z
   })
   .strict();
 
-const continuityRevisionSchema = z
-  .object({
-    dimension: continuitySchema.shape.dimension,
-    entryState: text(240),
-    exitState: text(240),
-    transition: continuitySchema.shape.transition,
-  })
-  .strict();
+const boundaryContinuityChangeSchema = z.discriminatedUnion('transition', [
+  z
+    .object({
+      dimension: continuitySchema.shape.dimension,
+      state: text(240),
+      transition: z.literal('maintain'),
+    })
+    .strict(),
+  z
+    .object({
+      afterState: text(240),
+      beforeState: text(240),
+      dimension: continuitySchema.shape.dimension,
+      transition: z.literal('must_change'),
+    })
+    .strict(),
+]);
 
-const shotRevisionSchema = z
+const boundaryRevisionSchema = z
   .object({
-    continuity: z
-      .array(continuityRevisionSchema)
+    afterShotIndex: index,
+    dimensions: z
+      .array(boundaryContinuityChangeSchema)
+      .min(1)
       .max(10)
       .refine(
         (items) => new Set(items.map((item) => item.dimension)).size === items.length,
-        'Continuity dimensions must be unique within one Shot change.',
+        'Continuity dimensions must be unique within one boundary change.',
       ),
-    shotIndex: index,
-    targetDurationFrames: z.number().int().min(1).max(1_000_000).nullable(),
   })
-  .strict()
+  .strict();
+
+const sceneBoundaryStateSchema = z
+  .object({
+    dimension: continuitySchema.shape.dimension,
+    state: text(240),
+  })
+  .strict();
+
+const sceneBoundaryStatesSchema = z
+  .array(sceneBoundaryStateSchema)
+  .max(10)
   .refine(
-    (value) => value.targetDurationFrames !== null || value.continuity.length > 0,
-    'A Shot change must update timing or continuity.',
+    (items) => new Set(items.map((item) => item.dimension)).size === items.length,
+    'Scene boundary continuity dimensions must be unique.',
   );
+
+const shotRevisionSchema = z
+  .object({
+    shotIndex: index,
+    targetDurationFrames: z.number().int().min(1).max(1_000_000),
+  })
+  .strict();
 
 const shotSchema = z
   .object({
@@ -102,7 +129,6 @@ const shotSchema = z
         screenDirection: z.enum(['left_to_right', 'neutral', 'right_to_left', 'unknown']),
       })
       .strict(),
-    continuity: z.array(continuitySchema).min(1).max(20),
     controlCapabilities: z
       .array(
         z.enum([
@@ -164,8 +190,17 @@ const shotSchema = z
 
 export const sceneShotModelOutputSchema = z
   .object({
+    boundaries: z
+      .array(boundaryRevisionSchema)
+      .max(80)
+      .refine(
+        (items) => new Set(items.map((item) => item.afterShotIndex)).size === items.length,
+        'Boundary change indices must be unique.',
+      ),
     openQuestions: z.array(text(500)).max(10),
     proposalKind: z.enum(['full', 'revision']),
+    sceneEndStates: sceneBoundaryStatesSchema,
+    sceneStartStates: sceneBoundaryStatesSchema,
     shotChanges: z
       .array(shotRevisionSchema)
       .max(80)
@@ -184,16 +219,21 @@ export const sceneShotModelOutputSchema = z
     ) {
       context.addIssue({
         code: 'custom',
-        message: 'A full proposal requires Shots and cannot contain incremental changes.',
+        message: 'A full proposal requires Shots and cannot contain incremental timing changes.',
       });
     }
     if (
       value.proposalKind === 'revision' &&
-      (value.shotChanges.length === 0 || value.shots.length > 0)
+      (value.shots.length > 0 ||
+        (value.shotChanges.length === 0 &&
+          value.boundaries.length === 0 &&
+          value.sceneStartStates.length === 0 &&
+          value.sceneEndStates.length === 0))
     ) {
       context.addIssue({
         code: 'custom',
-        message: 'A revision proposal requires Shot changes and cannot repeat full Shots.',
+        message:
+          'A revision proposal requires timing or boundary changes and cannot repeat full Shots.',
       });
     }
   });
@@ -246,7 +286,10 @@ export function compileSceneShotModelOutput(
     return compileRevision(output, references);
   }
   assertRequiredCoverage(output, references.coverageUnits);
-  const shots = output.shots.map((shot) => compileShot(shot, references));
+  const continuityByShot = compileFullContinuity(output, references.requiredContinuityDimensions);
+  const shots = output.shots.map((shot, shotIndex) =>
+    compileShot(shot, references, at(continuityByShot, shotIndex, '镜头连续性')),
+  );
   const proposal = sceneShotAgentProposalSchema.parse({
     openQuestions: output.openQuestions,
     sequence: shots.map((shot) => ({
@@ -264,6 +307,87 @@ export function compileSceneShotModelOutput(
   return proposal;
 }
 
+function compileFullContinuity(
+  output: SceneShotModelOutput,
+  requiredDimensions: SceneShotReferenceContext['requiredContinuityDimensions'],
+): readonly ShotPlanDraft['continuityIntents'][] {
+  const shotCount = output.shots.length;
+  assertCanonicalBoundaries(output.boundaries, shotCount);
+  const start = new Map(
+    output.sceneStartStates.map((item) => [item.dimension, item.state] as const),
+  );
+  const end = new Map(output.sceneEndStates.map((item) => [item.dimension, item.state] as const));
+  const boundaries = new Map(
+    output.boundaries.map((boundary) => [boundary.afterShotIndex, boundary] as const),
+  );
+  const dimensions = [
+    ...new Set([
+      ...start.keys(),
+      ...end.keys(),
+      ...output.boundaries.flatMap((boundary) => boundary.dimensions.map((item) => item.dimension)),
+    ]),
+  ].sort();
+  const missingRequested = requiredDimensions.filter(
+    (dimension) => !dimensions.includes(dimension),
+  );
+  if (missingRequested.length > 0) {
+    throw new ProductionShotError(
+      'VALIDATION_ERROR',
+      `Full Shot proposal is missing creator-requested continuity dimensions: ${missingRequested.join(', ')}.`,
+    );
+  }
+  if (dimensions.length === 0) {
+    throw new ProductionShotError(
+      'VALIDATION_ERROR',
+      'Full Shot proposal requires at least one continuity dimension.',
+    );
+  }
+  for (const dimension of dimensions) {
+    if (!start.has(dimension) || !end.has(dimension)) {
+      throw new ProductionShotError(
+        'VALIDATION_ERROR',
+        `Full Shot proposal must declare ${dimension} in both sceneStartStates and sceneEndStates.`,
+      );
+    }
+    for (let afterShotIndex = 0; afterShotIndex < shotCount - 1; afterShotIndex += 1) {
+      const boundary = boundaries.get(afterShotIndex);
+      if (!boundary?.dimensions.some((item) => item.dimension === dimension)) {
+        throw new ProductionShotError(
+          'VALIDATION_ERROR',
+          `Full Shot boundary ${String(afterShotIndex)}→${String(afterShotIndex + 1)} is missing continuity dimension ${dimension}.`,
+        );
+      }
+    }
+  }
+  return output.shots.map((_, shotIndex) =>
+    dimensions.map((dimension) => {
+      const previousBoundary = boundaries.get(shotIndex - 1);
+      const nextBoundary = boundaries.get(shotIndex);
+      const previousChange = previousBoundary?.dimensions.find(
+        (item) => item.dimension === dimension,
+      );
+      const nextChange = nextBoundary?.dimensions.find((item) => item.dimension === dimension);
+      const entryState =
+        shotIndex === 0
+          ? requiredMapValue(start, dimension, '场景起点连续性')
+          : compileBoundaryStates(requiredValue(previousChange, '前一切点连续性'), shotIndex - 1)
+              .afterState;
+      const exitState =
+        shotIndex === shotCount - 1
+          ? requiredMapValue(end, dimension, '场景终点连续性')
+          : compileBoundaryStates(requiredValue(nextChange, '后一切点连续性'), shotIndex)
+              .beforeState;
+      return {
+        dimension,
+        entryState,
+        exitState,
+        note: limitText(`AI 场景连续性 ${dimension}：${entryState} → ${exitState}`, 500),
+        transition: nextChange?.transition ?? 'maintain',
+      };
+    }),
+  );
+}
+
 function compileRevision(
   output: SceneShotModelOutput,
   references: SceneShotReferenceContext,
@@ -274,50 +398,121 @@ function compileRevision(
       'Scene Shot revision requires an existing current Shot sequence.',
     );
   }
-  const changes = new Map(output.shotChanges.map((change) => [change.shotIndex, change] as const));
-  const shots = output.shotChanges.map((change) => {
-    const current = at(references.currentShots ?? [], change.shotIndex, '现有镜头');
-    const revisedContinuity = new Map(
-      change.continuity.map((item) => [item.dimension, compileContinuityRevision(item)] as const),
-    );
-    const continuityIntents = [
-      ...current.plan.continuityIntents.map(
-        (item) => revisedContinuity.get(item.dimension) ?? item,
+  const currentShots = references.currentShots;
+  const timingChanges = new Map(
+    output.shotChanges.map((change) => [change.shotIndex, change.targetDurationFrames] as const),
+  );
+  for (const change of output.shotChanges) {
+    at(currentShots, change.shotIndex, '现有镜头');
+  }
+  assertBoundaryIndices(output.boundaries, currentShots.length);
+  const continuityByShot = currentShots.map(
+    (current) =>
+      new Map(
+        current.plan.continuityIntents.map((intent) => [intent.dimension, { ...intent }] as const),
       ),
-      ...change.continuity
-        .filter(
-          (item) =>
-            !current.plan.continuityIntents.some(
-              (currentItem) => currentItem.dimension === item.dimension,
-            ),
-        )
-        .map(compileContinuityRevision),
-    ];
-    const targetDurationFrames =
-      change.targetDurationFrames ?? current.sequenceItem.targetDurationFrames;
-    return draftFromPlan(current.plan, {
-      baseSequenceVersionId: references.baseShotSequenceVersionId,
-      continuityIntents,
-      timing: {
-        ...current.plan.timing,
-        maximumDurationFrames: Math.max(
-          current.plan.timing.maximumDurationFrames,
-          targetDurationFrames,
+  );
+  const changedShotIndices = new Set(
+    output.shotChanges.flatMap((change) => {
+      const current = at(currentShots, change.shotIndex, '现有镜头');
+      return change.targetDurationFrames === current.sequenceItem.targetDurationFrames
+        ? []
+        : [change.shotIndex];
+    }),
+  );
+  for (const boundary of output.boundaries) {
+    const rightIndex = boundary.afterShotIndex + 1;
+    at(currentShots, boundary.afterShotIndex, '切点前镜头');
+    at(currentShots, rightIndex, '切点后镜头');
+    const leftContinuity = at(continuityByShot, boundary.afterShotIndex, '切点前连续性');
+    const rightContinuity = at(continuityByShot, rightIndex, '切点后连续性');
+    for (const change of boundary.dimensions) {
+      const states = compileBoundaryStates(change, boundary.afterShotIndex);
+      const leftCurrent = leftContinuity.get(change.dimension);
+      leftContinuity.set(change.dimension, {
+        dimension: change.dimension,
+        entryState: leftCurrent?.entryState ?? states.beforeState,
+        exitState: states.beforeState,
+        note: limitText(
+          `AI 切点修改 ${String(boundary.afterShotIndex)}→${String(rightIndex)} ${change.dimension}：${states.beforeState} → ${states.afterState}`,
+          500,
         ),
-        minimumDurationFrames: Math.min(
-          current.plan.timing.minimumDurationFrames,
-          targetDurationFrames,
-        ),
-        targetDurationFrames,
-      },
+        transition: change.transition,
+      });
+      const rightCurrent = rightContinuity.get(change.dimension);
+      rightContinuity.set(change.dimension, {
+        dimension: change.dimension,
+        entryState: states.afterState,
+        exitState: rightCurrent?.exitState ?? states.afterState,
+        note:
+          rightCurrent?.note ??
+          limitText(
+            `AI 切点承接 ${String(boundary.afterShotIndex)}→${String(rightIndex)} ${change.dimension}：${states.afterState}`,
+            500,
+          ),
+        transition:
+          rightCurrent === undefined || rightCurrent.transition === 'unknown'
+            ? 'maintain'
+            : rightCurrent.transition,
+      });
+    }
+  }
+  if (output.sceneStartStates.length > 0) {
+    applySceneBoundaryStates({
+      boundary: 'entry',
+      changes: output.sceneStartStates,
+      continuity: at(continuityByShot, 0, '首镜连续性'),
     });
-  });
+  }
+  const lastShotIndex = currentShots.length - 1;
+  if (output.sceneEndStates.length > 0) {
+    applySceneBoundaryStates({
+      boundary: 'exit',
+      changes: output.sceneEndStates,
+      continuity: at(continuityByShot, lastShotIndex, '末镜连续性'),
+    });
+  }
+  for (const [shotIndex, current] of currentShots.entries()) {
+    const revised = [...at(continuityByShot, shotIndex, '镜头连续性').values()];
+    if (!sameContinuity(current.plan.continuityIntents, revised)) {
+      changedShotIndices.add(shotIndex);
+    }
+  }
+  if (changedShotIndices.size === 0) {
+    throw new ProductionShotError(
+      'VALIDATION_ERROR',
+      'Scene Shot revision does not contain any actual timing or continuity change.',
+    );
+  }
+  const shots = [...changedShotIndices]
+    .sort((left, right) => left - right)
+    .map((shotIndex) => {
+      const current = at(currentShots, shotIndex, '现有镜头');
+      const targetDurationFrames =
+        timingChanges.get(shotIndex) ?? current.sequenceItem.targetDurationFrames;
+      return draftFromPlan(current.plan, {
+        baseSequenceVersionId: references.baseShotSequenceVersionId,
+        continuityIntents: [...at(continuityByShot, shotIndex, '镜头连续性').values()],
+        timing: {
+          ...current.plan.timing,
+          maximumDurationFrames: Math.max(
+            current.plan.timing.maximumDurationFrames,
+            targetDurationFrames,
+          ),
+          minimumDurationFrames: Math.min(
+            current.plan.timing.minimumDurationFrames,
+            targetDurationFrames,
+          ),
+          targetDurationFrames,
+        },
+      });
+    });
   const proposal = sceneShotAgentProposalSchema.parse({
     openQuestions: output.openQuestions,
-    sequence: references.currentShots.map((current, shotIndex) => ({
+    sequence: currentShots.map((current, shotIndex) => ({
       shotId: current.plan.shotId,
       targetDurationFrames:
-        changes.get(shotIndex)?.targetDurationFrames ?? current.sequenceItem.targetDurationFrames,
+        timingChanges.get(shotIndex) ?? current.sequenceItem.targetDurationFrames,
       transitionIn: current.sequenceItem.transitionIn,
       transitionOut: current.sequenceItem.transitionOut,
     })),
@@ -326,7 +521,7 @@ function compileRevision(
   });
   assertRequestedTotalDuration(proposal.sequence, references.requestedTotalDurationFrames);
   const revisedByShotId = new Map(shots.map((shot) => [shot.shotId, shot] as const));
-  const finalShots = references.currentShots.map(
+  const finalShots = currentShots.map(
     (current) => revisedByShotId.get(current.plan.shotId) ?? current.plan,
   );
   assertRequestedContinuity(finalShots, references.requiredContinuityDimensions);
@@ -334,16 +529,46 @@ function compileRevision(
   return proposal;
 }
 
-function compileContinuityRevision(
-  item: z.infer<typeof continuityRevisionSchema>,
-): ShotPlanDraft['continuityIntents'][number] {
-  return {
-    ...item,
-    note: limitText(
-      `AI 增量修改 ${item.dimension} 连续性：${item.entryState} → ${item.exitState}`,
-      500,
-    ),
-  };
+function applySceneBoundaryStates(input: {
+  readonly boundary: 'entry' | 'exit';
+  readonly changes: SceneShotModelOutput['sceneStartStates'];
+  readonly continuity: Map<
+    ShotPlanDraft['continuityIntents'][number]['dimension'],
+    ShotPlanDraft['continuityIntents'][number]
+  >;
+}): void {
+  for (const change of input.changes) {
+    const current = input.continuity.get(change.dimension);
+    input.continuity.set(change.dimension, {
+      dimension: change.dimension,
+      entryState: input.boundary === 'entry' ? change.state : (current?.entryState ?? change.state),
+      exitState: input.boundary === 'exit' ? change.state : (current?.exitState ?? change.state),
+      note: limitText(
+        `AI 场景${input.boundary === 'entry' ? '起点' : '终点'}修改 ${change.dimension}：${change.state}`,
+        500,
+      ),
+      transition:
+        current === undefined || current.transition === 'unknown' ? 'maintain' : current.transition,
+    });
+  }
+}
+
+function compileBoundaryStates(
+  change: z.infer<typeof boundaryContinuityChangeSchema>,
+  afterShotIndex: number,
+): { readonly afterState: string; readonly beforeState: string } {
+  if (change.transition === 'maintain') {
+    return { afterState: change.state, beforeState: change.state };
+  }
+  if (
+    normalizeContinuityState(change.beforeState) === normalizeContinuityState(change.afterState)
+  ) {
+    throw new ProductionShotError(
+      'VALIDATION_ERROR',
+      `Shot boundary ${String(afterShotIndex)}→${String(afterShotIndex + 1)} ${change.dimension} declares must_change but both states are equal.`,
+    );
+  }
+  return { afterState: change.afterState, beforeState: change.beforeState };
 }
 
 export function createSceneShotOutputParameters(): Readonly<Record<string, unknown>> {
@@ -353,6 +578,7 @@ export function createSceneShotOutputParameters(): Readonly<Record<string, unkno
 function compileShot(
   output: SceneShotModelOutput['shots'][number],
   references: SceneShotReferenceContext,
+  continuityIntents: ShotPlanDraft['continuityIntents'],
 ): ShotPlanDraft {
   const coverage = output.coverageUnitIndices.map((selected) =>
     at(references.coverageUnits, selected, '覆盖单元'),
@@ -407,7 +633,7 @@ function compileShot(
       targetMedia: output.targetMedia,
       widthPixels: references.widthPixels,
     },
-    continuityIntents: output.continuity,
+    continuityIntents,
     directorRationale: output.directorRationale,
     emotionalTarget: output.emotionalTarget,
     editorial: output.editorial,
@@ -536,6 +762,38 @@ function assertRequestedContinuity(
   }
 }
 
+function assertBoundaryIndices(
+  boundaries: SceneShotModelOutput['boundaries'],
+  shotCount: number,
+): void {
+  for (const boundary of boundaries) {
+    if (boundary.afterShotIndex >= shotCount - 1) {
+      throw new ProductionShotError(
+        'VALIDATION_ERROR',
+        `Scene Shot output references unknown boundary ${String(boundary.afterShotIndex)}→${String(boundary.afterShotIndex + 1)}; valid afterShotIndex values are 0 through ${String(shotCount - 2)}.`,
+      );
+    }
+  }
+}
+
+function assertCanonicalBoundaries(
+  boundaries: SceneShotModelOutput['boundaries'],
+  shotCount: number,
+): void {
+  assertBoundaryIndices(boundaries, shotCount);
+  const byIndex = new Map(
+    boundaries.map((boundary) => [boundary.afterShotIndex, boundary] as const),
+  );
+  for (let afterShotIndex = 0; afterShotIndex < shotCount - 1; afterShotIndex += 1) {
+    if (!byIndex.has(afterShotIndex)) {
+      throw new ProductionShotError(
+        'VALIDATION_ERROR',
+        `Full Shot proposal is missing canonical boundary ${String(afterShotIndex)}→${String(afterShotIndex + 1)}.`,
+      );
+    }
+  }
+}
+
 function assertContinuityChainReady(
   shots: readonly { readonly continuityIntents: ShotPlanDraft['continuityIntents'] }[],
 ): void {
@@ -559,11 +817,15 @@ function assertContinuityChainReady(
         continue;
       }
       const equal = normalizeContinuityState(fromValue) === normalizeContinuityState(toValue);
-      if (fromIntent?.transition === 'must_change' || toIntent?.transition === 'must_change') {
+      if (fromIntent?.transition === 'must_change') {
         if (equal) issues.push(`${edge} declares must_change but both states are equal`);
         continue;
       }
-      if (fromIntent?.transition === 'unconstrained' && toIntent?.transition === 'unconstrained') {
+      if (fromIntent?.transition === 'unconstrained') {
+        continue;
+      }
+      if (fromIntent?.transition === 'unknown') {
+        issues.push(`${edge} has an unknown outgoing transition`);
         continue;
       }
       if (!equal) issues.push(`${edge} must use an exactly matching boundary state`);
@@ -581,6 +843,28 @@ function normalizeContinuityState(value: string): string {
   return value.trim().replaceAll(/\s+/gu, ' ').toLocaleLowerCase();
 }
 
+function sameContinuity(
+  left: ShotPlanDraft['continuityIntents'],
+  right: ShotPlanDraft['continuityIntents'],
+): boolean {
+  if (left.length !== right.length) return false;
+  const rightByDimension = new Map(right.map((intent) => [intent.dimension, intent] as const));
+  return left.every((intent) => {
+    const other = rightByDimension.get(intent.dimension);
+    return (
+      other !== undefined &&
+      intent.transition === other.transition &&
+      sameContinuityState(intent.entryState, other.entryState) &&
+      sameContinuityState(intent.exitState, other.exitState)
+    );
+  });
+}
+
+function sameContinuityState(left: string | null, right: string | null): boolean {
+  if (left === null || right === null) return left === right;
+  return normalizeContinuityState(left) === normalizeContinuityState(right);
+}
+
 function limitText(value: string, maximum: number): string {
   return value.length <= maximum ? value : `${value.slice(0, maximum - 1)}…`;
 }
@@ -592,6 +876,21 @@ function at<T>(values: readonly T[], selected: number, label: string): T {
       'VALIDATION_ERROR',
       `Scene Shot output references unknown ${label} index ${String(selected)}; valid indices are 0 through ${String(values.length - 1)}.`,
     );
+  }
+  return value;
+}
+
+function requiredMapValue<K, V>(values: ReadonlyMap<K, V>, key: K, label: string): V {
+  const value = values.get(key);
+  if (value === undefined) {
+    throw new ProductionShotError('VALIDATION_ERROR', `${label}缺少必需值。`);
+  }
+  return value;
+}
+
+function requiredValue<T>(value: T | undefined, label: string): T {
+  if (value === undefined) {
+    throw new ProductionShotError('VALIDATION_ERROR', `${label}缺少必需值。`);
   }
   return value;
 }

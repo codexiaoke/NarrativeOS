@@ -6,6 +6,7 @@ import { buildShotPlanVersion } from '../domain/shot-contracts';
 import {
   compileSceneShotModelOutput,
   sceneShotModelOutputSchema,
+  type SceneShotModelOutput,
   type SceneShotReferenceContext,
 } from './scene-shot-model-output';
 
@@ -67,32 +68,18 @@ describe('scene Shot model output', () => {
     );
   });
 
-  it('rejects adjacent maintain states that do not match exactly', () => {
+  it('rejects a full boundary that declares must_change with equal states', () => {
     const references = createReferences();
-    const output = createOutput();
-    const first = output.shots[0]!;
-    output.shots = [
+    const output = createTwoShotOutput();
+    output.boundaries = [
       {
-        ...first,
-        continuity: [
+        afterShotIndex: 0,
+        dimensions: [
           {
+            afterState: '人物位于过道中部。',
+            beforeState: '人物位于过道中部。',
             dimension: 'spatial',
-            entryState: '人物站在门外。',
-            exitState: '人物走到过道中央。',
-            note: '保持空间连续。',
-            transition: 'maintain',
-          },
-        ],
-      },
-      {
-        ...first,
-        continuity: [
-          {
-            dimension: 'spatial',
-            entryState: '人物已经站在档案柜前。',
-            exitState: '人物停在档案柜前。',
-            note: '保持空间连续。',
-            transition: 'maintain',
+            transition: 'must_change',
           },
         ],
       },
@@ -103,12 +90,242 @@ describe('scene Shot model output', () => {
     ).toThrowError(
       expect.objectContaining({
         code: 'VALIDATION_ERROR',
-        message: expect.stringContaining('0→1 spatial'),
+        message: expect.stringContaining('must_change'),
       }),
     );
   });
 
-  it('merges a compact revision onto the current Shot without repeating unchanged fields', () => {
+  it('expands a full boundary chain into per-Shot entry, exit and outgoing contracts', () => {
+    const references = createReferences();
+    const output = createOutput();
+    const template = output.shots[0]!;
+    output.shots = [{ ...template }, { ...template }, { ...template }];
+    output.boundaries = [
+      {
+        afterShotIndex: 0,
+        dimensions: [
+          {
+            dimension: 'spatial',
+            state: '人物位于过道中部。',
+            transition: 'maintain',
+          },
+        ],
+      },
+      {
+        afterShotIndex: 1,
+        dimensions: [
+          {
+            afterState: '人物进入档案柜后的暗室。',
+            beforeState: '人物停在档案柜前。',
+            dimension: 'spatial',
+            transition: 'must_change',
+          },
+        ],
+      },
+    ];
+    output.sceneEndStates = [{ dimension: 'spatial', state: '人物停在暗室中央。' }];
+
+    const proposal = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse(output),
+      references,
+    );
+
+    expect(proposal.shots[0]?.continuityIntents[0]).toMatchObject({
+      entryState: '顾鸣站在档案室门外。',
+      exitState: '人物位于过道中部。',
+      transition: 'maintain',
+    });
+    expect(proposal.shots[1]?.continuityIntents[0]).toMatchObject({
+      entryState: '人物位于过道中部。',
+      exitState: '人物停在档案柜前。',
+      transition: 'must_change',
+    });
+    expect(proposal.shots[2]?.continuityIntents[0]).toMatchObject({
+      entryState: '人物进入档案柜后的暗室。',
+      exitState: '人物停在暗室中央。',
+    });
+  });
+
+  it('expands one boundary revision deterministically into both adjacent Shots', () => {
+    const references = createReferences();
+    const output = createTwoShotOutput();
+    const initial = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse(output),
+      references,
+    );
+    makeCurrent(references, initial.shots);
+    references.requiredContinuityDimensions = ['spatial', 'lighting'];
+
+    const proposal = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse({
+        boundaries: [
+          {
+            afterShotIndex: 0,
+            dimensions: [
+              { dimension: 'spatial', state: '人物位于过道中央。', transition: 'maintain' },
+              {
+                afterState: '室内暖灯成为主光。',
+                beforeState: '门外冷光仍是主光。',
+                dimension: 'lighting',
+                transition: 'must_change',
+              },
+            ],
+          },
+        ],
+        openQuestions: [],
+        proposalKind: 'revision',
+        sceneEndStates: [],
+        sceneStartStates: [],
+        shotChanges: [],
+        shots: [],
+        summary: '只提交一次切点状态，由内核展开到相邻镜头。',
+      }),
+      references,
+    );
+
+    expect(proposal.shots).toHaveLength(2);
+    const byShotId = new Map(proposal.shots.map((shot) => [shot.shotId, shot] as const));
+    const left = byShotId.get(references.currentShots?.[0]?.plan.shotId ?? '');
+    const right = byShotId.get(references.currentShots?.[1]?.plan.shotId ?? '');
+    expect(left?.continuityIntents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          dimension: 'spatial',
+          exitState: '人物位于过道中央。',
+          transition: 'maintain',
+        }),
+        expect.objectContaining({
+          dimension: 'lighting',
+          exitState: '门外冷光仍是主光。',
+          transition: 'must_change',
+        }),
+      ]),
+    );
+    expect(right?.continuityIntents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          dimension: 'spatial',
+          entryState: '人物位于过道中央。',
+        }),
+        expect.objectContaining({
+          dimension: 'lighting',
+          entryState: '室内暖灯成为主光。',
+        }),
+      ]),
+    );
+  });
+
+  it('allows a timing-only revision without resubmitting valid boundaries', () => {
+    const references = createReferences();
+    const initial = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse(createTwoShotOutput()),
+      references,
+    );
+    makeCurrent(references, initial.shots);
+    references.requiredContinuityDimensions = ['spatial'];
+
+    const proposal = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse({
+        boundaries: [],
+        openQuestions: [],
+        proposalKind: 'revision',
+        sceneEndStates: [],
+        sceneStartStates: [],
+        shotChanges: [{ shotIndex: 0, targetDurationFrames: 300 }],
+        shots: [],
+        summary: '只调整第一镜时长。',
+      }),
+      references,
+    );
+
+    expect(proposal.shots).toHaveLength(1);
+    expect(proposal.shots[0]).toMatchObject({
+      shotId: references.currentShots?.[0]?.plan.shotId,
+      timing: { targetDurationFrames: 300 },
+    });
+  });
+
+  it('rejects a no-op boundary and endpoint revision', () => {
+    const references = createReferences();
+    const initial = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse(createTwoShotOutput()),
+      references,
+    );
+    makeCurrent(references, initial.shots);
+
+    expect(() =>
+      compileSceneShotModelOutput(
+        sceneShotModelOutputSchema.parse({
+          boundaries: [
+            {
+              afterShotIndex: 0,
+              dimensions: [
+                {
+                  dimension: 'spatial',
+                  state: '人物位于过道中部。',
+                  transition: 'maintain',
+                },
+              ],
+            },
+          ],
+          openQuestions: [],
+          proposalKind: 'revision',
+          sceneEndStates: [{ dimension: 'spatial', state: '顾鸣停在目标档案柜前。' }],
+          sceneStartStates: [{ dimension: 'spatial', state: '顾鸣站在档案室门外。' }],
+          shotChanges: [],
+          shots: [],
+          summary: '重复提交现有状态。',
+        }),
+        references,
+      ),
+    ).toThrowError(
+      expect.objectContaining({
+        code: 'VALIDATION_ERROR',
+        message: expect.stringContaining('does not contain any actual'),
+      }),
+    );
+  });
+
+  it('rejects a boundary revision that omits a requested dimension', () => {
+    const references = createReferences();
+    const output = createTwoShotOutput();
+    const initial = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse(output),
+      references,
+    );
+    makeCurrent(references, initial.shots);
+    references.requiredContinuityDimensions = ['spatial', 'lighting'];
+
+    expect(() =>
+      compileSceneShotModelOutput(
+        sceneShotModelOutputSchema.parse({
+          boundaries: [
+            {
+              afterShotIndex: 0,
+              dimensions: [
+                { dimension: 'spatial', state: '人物停在档案柜前。', transition: 'maintain' },
+              ],
+            },
+          ],
+          openQuestions: [],
+          proposalKind: 'revision',
+          sceneEndStates: [],
+          sceneStartStates: [],
+          shotChanges: [],
+          shots: [],
+          summary: '漏掉灯光维度。',
+        }),
+        references,
+      ),
+    ).toThrowError(
+      expect.objectContaining({
+        code: 'VALIDATION_ERROR',
+        message: expect.stringContaining('lighting'),
+      }),
+    );
+  });
+
+  it('merges a compact timing revision without repeating unchanged Shot fields', () => {
     const references = createReferences();
     const initial = compileSceneShotModelOutput(
       sceneShotModelOutputSchema.parse(createOutput()),
@@ -130,7 +347,7 @@ describe('scene Shot model output', () => {
       reason: '建立镜头。',
     });
     references.baseShotSequenceVersionId = randomUUID();
-    references.requiredContinuityDimensions = ['spatial', 'lighting'];
+    references.requiredContinuityDimensions = ['spatial'];
     references.currentShots = [
       {
         plan: current,
@@ -148,18 +365,13 @@ describe('scene Shot model output', () => {
 
     const proposal = compileSceneShotModelOutput(
       sceneShotModelOutputSchema.parse({
+        boundaries: [],
         openQuestions: [],
         proposalKind: 'revision',
+        sceneEndStates: [],
+        sceneStartStates: [],
         shotChanges: [
           {
-            continuity: [
-              {
-                dimension: 'lighting',
-                entryState: '门外冷光从人物右后方进入。',
-                exitState: '室内顶灯成为主光，冷光只留轮廓。',
-                transition: 'must_change',
-              },
-            ],
             shotIndex: 0,
             targetDurationFrames: 300,
           },
@@ -182,13 +394,7 @@ describe('scene Shot model output', () => {
       timing: { targetDurationFrames: 300 },
     });
     expect(proposal.shots[0]?.continuityIntents).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ dimension: 'spatial' }),
-        expect.objectContaining({
-          dimension: 'lighting',
-          exitState: '室内顶灯成为主光，冷光只留轮廓。',
-        }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ dimension: 'spatial' })]),
     );
   });
 
@@ -233,9 +439,12 @@ describe('scene Shot model output', () => {
     expect(() =>
       compileSceneShotModelOutput(
         sceneShotModelOutputSchema.parse({
+          boundaries: [],
           openQuestions: [],
           proposalKind: 'revision',
-          shotChanges: [{ continuity: [], shotIndex: 0, targetDurationFrames: 280 }],
+          sceneEndStates: [],
+          sceneStartStates: [],
+          shotChanges: [{ shotIndex: 0, targetDurationFrames: 280 }],
           shots: [],
           summary: '调整总时长。',
         }),
@@ -256,9 +465,12 @@ describe('scene Shot model output', () => {
     expect(() =>
       compileSceneShotModelOutput(
         sceneShotModelOutputSchema.parse({
+          boundaries: [],
           openQuestions: [],
           proposalKind: 'revision',
-          shotChanges: [{ continuity: [], shotIndex: 3, targetDurationFrames: 120 }],
+          sceneEndStates: [],
+          sceneStartStates: [],
+          shotChanges: [{ shotIndex: 3, targetDurationFrames: 120 }],
           shots: [],
           summary: '修改不存在的镜头。',
         }),
@@ -267,6 +479,41 @@ describe('scene Shot model output', () => {
     ).toThrowError(expect.objectContaining({ code: 'VALIDATION_ERROR' }));
   });
 });
+
+function makeCurrent(
+  references: Mutable<SceneShotReferenceContext>,
+  drafts: ReturnType<typeof compileSceneShotModelOutput>['shots'],
+): void {
+  const projectId = randomUUID();
+  references.baseShotSequenceVersionId = randomUUID();
+  references.currentShots = drafts.map((draft, ordinal) => {
+    const plan = buildShotPlanVersion({
+      createdAt: '2026-09-01T00:00:00.000Z',
+      current: null,
+      draft,
+      ids: {
+        changeSetId: randomUUID(),
+        impactAssessmentId: randomUUID(),
+        versionId: randomUUID(),
+      },
+      lineage: { kind: 'original', sourceShotIds: [] },
+      projectId,
+      reason: '建立镜头。',
+    });
+    return {
+      plan,
+      sequenceItem: {
+        ordinal,
+        productionCode: `SH${String(ordinal + 1).padStart(3, '0')}`,
+        sequenceItemId: randomUUID(),
+        shotPlanVersionId: plan.shotPlanVersionId,
+        targetDurationFrames: draft.timing.targetDurationFrames,
+        transitionIn: draft.editorial.transitionIn,
+        transitionOut: draft.editorial.transitionOut,
+      },
+    };
+  });
+}
 
 function createReferences(): Mutable<SceneShotReferenceContext> {
   return {
@@ -314,10 +561,29 @@ function createReferences(): Mutable<SceneShotReferenceContext> {
   };
 }
 
-function createOutput() {
+function createTwoShotOutput(): SceneShotModelOutput {
+  const output = createOutput();
+  const template = output.shots[0];
+  if (template === undefined) throw new Error('Expected a full Shot template.');
   return {
+    ...output,
+    boundaries: [
+      {
+        afterShotIndex: 0,
+        dimensions: [{ dimension: 'spatial', state: '人物位于过道中部。', transition: 'maintain' }],
+      },
+    ],
+    shots: [{ ...template }, { ...template }],
+  };
+}
+
+function createOutput(): SceneShotModelOutput {
+  return {
+    boundaries: [],
     openQuestions: ['推门后是否让门外的海风声立刻消失？'],
     proposalKind: 'full',
+    sceneEndStates: [{ dimension: 'spatial', state: '顾鸣停在目标档案柜前。' }],
+    sceneStartStates: [{ dimension: 'spatial', state: '顾鸣站在档案室门外。' }],
     shotChanges: [],
     shots: [
       {
@@ -335,15 +601,6 @@ function createOutput() {
           scaleIndex: 0,
           screenDirection: 'left_to_right',
         },
-        continuity: [
-          {
-            dimension: 'spatial',
-            entryState: '顾鸣站在档案室门外。',
-            exitState: '顾鸣停在目标档案柜前。',
-            note: '连续交代门、过道和档案柜的位置。',
-            transition: 'must_change',
-          },
-        ],
         controlCapabilities: ['camera_path', 'character_reference', 'location_reference'],
         coverageUnitIndices: [0],
         directorRationale: '连续移动让空间探索与人物犹疑保持在同一股压力里。',

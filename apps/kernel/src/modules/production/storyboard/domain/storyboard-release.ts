@@ -129,7 +129,7 @@ export function buildContinuityReport(input: {
       const toIntent = toIntents.get(dimension);
       const key = obligationKey(from.sequenceItemId, to.sequenceItemId, dimension);
       const previous = currentKeys.get(key);
-      const constraint = resolveConstraint(fromIntent?.transition, toIntent?.transition);
+      const constraint = resolveContinuityConstraint(fromIntent?.transition);
       const allowIntentionalDeviation =
         constraint === 'must_equal' || constraint === 'must_be_compatible';
       const obligation = {
@@ -627,21 +627,19 @@ function obligationKey(from: string, to: string, dimension: string): string {
   return `${from}:${to}:${dimension}`;
 }
 
-function resolveConstraint(
+export function resolveContinuityConstraint(
   from: ShotPlanVersion['continuityIntents'][number]['transition'] | undefined,
-  to: ShotPlanVersion['continuityIntents'][number]['transition'] | undefined,
 ) {
-  if (from === 'must_change' || to === 'must_change') return 'must_change' as const;
-  if (from === 'unknown' || to === 'unknown' || from === undefined || to === undefined) {
+  if (from === 'must_change') return 'must_change' as const;
+  if (from === 'unknown' || from === undefined) {
     return 'must_be_compatible' as const;
   }
-  if (from === 'unconstrained' && to === 'unconstrained') return 'unconstrained' as const;
-  if (from === 'unconstrained' || to === 'unconstrained') return 'must_be_compatible' as const;
+  if (from === 'unconstrained') return 'unconstrained' as const;
   return 'must_equal' as const;
 }
 
 function evaluateConstraint(
-  constraint: ReturnType<typeof resolveConstraint>,
+  constraint: ReturnType<typeof resolveContinuityConstraint>,
   from: string | null,
   to: string | null,
 ) {
@@ -653,7 +651,7 @@ function evaluateConstraint(
 }
 
 function continuityReason(
-  constraint: ReturnType<typeof resolveConstraint>,
+  constraint: ReturnType<typeof resolveContinuityConstraint>,
   fromNote: string | undefined,
   toNote: string | undefined,
 ): string {
