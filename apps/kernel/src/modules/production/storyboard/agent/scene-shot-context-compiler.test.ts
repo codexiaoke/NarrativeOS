@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  extractRequestedContinuityDimensions,
   extractRequestedTotalDurationFrames,
   resolveSceneTargetDurationFrames,
 } from './scene-shot-context-compiler';
@@ -64,5 +65,14 @@ describe('Scene Shot requested duration', () => {
         },
       }),
     ).toBe(2_250);
+  });
+
+  it('extracts only explicitly requested continuity dimensions', () => {
+    expect(
+      extractRequestedContinuityDimensions(
+        '每镜补齐 action、prop、spatial、screen_direction、sound、lighting 六类连续性。',
+      ),
+    ).toEqual(['action', 'prop', 'spatial', 'screen_direction', 'sound', 'lighting']);
+    expect(extractRequestedContinuityDimensions('保持现有连续性。')).toEqual([]);
   });
 });

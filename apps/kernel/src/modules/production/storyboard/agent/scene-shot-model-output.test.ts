@@ -54,6 +54,19 @@ describe('scene Shot model output', () => {
     ).toThrowError(expect.objectContaining({ code: 'VALIDATION_ERROR' }));
   });
 
+  it('rejects a candidate that omits a creator-requested continuity dimension', () => {
+    const references = createReferences();
+    references.requiredContinuityDimensions = ['spatial', 'prop'];
+    expect(() =>
+      compileSceneShotModelOutput(sceneShotModelOutputSchema.parse(createOutput()), references),
+    ).toThrowError(
+      expect.objectContaining({
+        code: 'VALIDATION_ERROR',
+        message: expect.stringContaining('prop'),
+      }),
+    );
+  });
+
   it('merges a compact revision onto the current Shot without repeating unchanged fields', () => {
     const references = createReferences();
     const initial = compileSceneShotModelOutput(
@@ -76,6 +89,7 @@ describe('scene Shot model output', () => {
       reason: '建立镜头。',
     });
     references.baseShotSequenceVersionId = randomUUID();
+    references.requiredContinuityDimensions = ['spatial', 'lighting'];
     references.currentShots = [
       {
         plan: current,
@@ -231,6 +245,7 @@ function createReferences(): Mutable<SceneShotReferenceContext> {
     heightPixels: 1080,
     privacy: 'local_only',
     propositionIds: [randomUUID()],
+    requiredContinuityDimensions: [],
     requestedTotalDurationFrames: null,
     scaleConceptIds: ['nos.cinema.camera.shot_scale.wide'],
     sceneRef: { scriptSceneId: randomUUID(), version: 1 },

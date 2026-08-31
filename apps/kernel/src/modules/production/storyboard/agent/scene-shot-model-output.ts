@@ -228,6 +228,7 @@ export interface SceneShotReferenceContext {
   readonly heightPixels: number;
   readonly privacy: 'cloud_allowed' | 'local_only';
   readonly propositionIds: readonly string[];
+  readonly requiredContinuityDimensions: readonly ShotPlanDraft['continuityIntents'][number]['dimension'][];
   readonly requestedTotalDurationFrames: number | null;
   readonly scaleConceptIds: readonly string[];
   readonly sceneRef: ShotPlanDraft['scriptSceneRef'];
@@ -258,6 +259,7 @@ export function compileSceneShotModelOutput(
     summary: output.summary,
   });
   assertRequestedTotalDuration(proposal.sequence, references.requestedTotalDurationFrames);
+  assertRequestedContinuity(proposal.shots, references.requiredContinuityDimensions);
   return proposal;
 }
 
@@ -322,6 +324,13 @@ function compileRevision(
     summary: output.summary,
   });
   assertRequestedTotalDuration(proposal.sequence, references.requestedTotalDurationFrames);
+  const revisedByShotId = new Map(shots.map((shot) => [shot.shotId, shot] as const));
+  assertRequestedContinuity(
+    references.currentShots.map(
+      (current) => revisedByShotId.get(current.plan.shotId) ?? current.plan,
+    ),
+    references.requiredContinuityDimensions,
+  );
   return proposal;
 }
 
@@ -507,6 +516,23 @@ function assertRequestedTotalDuration(
       'VALIDATION_ERROR',
       `Shot sequence totals ${String(actual)} frames, but the creator requested exactly ${String(requestedTotalDurationFrames)} frames. Revise targetDurationFrames so the sequence sum is ${String(requestedTotalDurationFrames)}.`,
     );
+  }
+}
+
+function assertRequestedContinuity(
+  shots: readonly { readonly continuityIntents: ShotPlanDraft['continuityIntents'] }[],
+  requiredDimensions: SceneShotReferenceContext['requiredContinuityDimensions'],
+): void {
+  if (requiredDimensions.length === 0) return;
+  for (const [shotIndex, shot] of shots.entries()) {
+    const present = new Set(shot.continuityIntents.map((item) => item.dimension));
+    const missing = requiredDimensions.filter((dimension) => !present.has(dimension));
+    if (missing.length > 0) {
+      throw new ProductionShotError(
+        'VALIDATION_ERROR',
+        `Shot index ${String(shotIndex)} is missing creator-requested continuity dimensions: ${missing.join(', ')}. Add each missing dimension with explicit entryState and exitState.`,
+      );
+    }
   }
 }
 

@@ -107,6 +107,7 @@ export function compileSceneShotContext(input: {
     privacy:
       delivery.deliveryClassification.privacy === 'local-only' ? 'local_only' : 'cloud_allowed',
     propositionIds,
+    requiredContinuityDimensions: extractRequestedContinuityDimensions(input.instruction),
     requestedTotalDurationFrames: resolveSceneTargetDurationFrames({
       frameRate: delivery.deliverySpecification.frameRate,
       instruction: input.instruction,
@@ -153,6 +154,7 @@ export function compileSceneShotContext(input: {
       widthPixels: delivery.deliverySpecification.widthPixels,
     },
     requestedTotalDurationFrames: references.requestedTotalDurationFrames,
+    requiredContinuityDimensions: references.requiredContinuityDimensions,
     directing: {
       approach: directing.currentProfile?.visualPrinciples ?? [],
       conflict: scene.dramaticAnalysis?.conflict ?? null,
@@ -373,6 +375,28 @@ export function resolveSceneTargetDurationFrames(input: {
     if (Number.isSafeInteger(frames) && frames > 0) return frames;
   }
   return extractRequestedTotalDurationFrames(input.instruction, input.frameRate);
+}
+
+export function extractRequestedContinuityDimensions(
+  instruction: string,
+): SceneShotReferenceContext['requiredContinuityDimensions'] {
+  const dimensions = [
+    'action',
+    'prop',
+    'spatial',
+    'screen_direction',
+    'sound',
+    'lighting',
+    'camera',
+    'eyeline',
+    'look',
+    'story_state',
+  ] as const;
+  return dimensions.filter((dimension) =>
+    new RegExp(`(^|[^a-z_])${dimension.replaceAll('_', '[_ ]')}([^a-z_]|$)`, 'iu').test(
+      instruction,
+    ),
+  );
 }
 
 function resolveSubjects(
