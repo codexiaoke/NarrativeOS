@@ -6,7 +6,7 @@ NarrativeOS 是一款本地优先、AI 原生的叙事内容生产操作系统�
 
 项目的详细定位、技术盘点与进度判断见 [`docs/project-analysis-2026-08-30.md`](docs/project-analysis-2026-08-30.md)。
 
-最新 C 端真实验收已通过 Electron 界面创建 3 集项目，并将故事推进到 `5/8`；当前因唯一已配置的 DeepSeek API 账户余额不足暂停在场景规划。故事、剧本、导演、镜头和分镜结构化 Agent 已支持使用设置中心当前选中的任意 API-key Provider Profile，恢复测试只需补充当前余额或配置一个可用的备用 Profile。已完成路径、修复记录与恢复步骤见 [`docs/c-end-e2e-acceptance-2026-08-31.md`](docs/c-end-e2e-acceptance-2026-08-31.md)。
+最新 C 端真实验收已通过 Electron 界面创建 3 集项目，完成故事工作流 `8/8`、剧本交接以及 3 集共 5 场正式剧本；当前正在逐项打磨第 1 集第 1 场的可用导演方案，镜头与分镜尚未完成。续测期间已修复结构化候选可靠性、导演语义门禁以及会话模型与思考强度的冷重启持久化；最终仍需走完全部导演、镜头、分镜、连续性与进程重启验收。实时进度、修复记录和剩余门禁见 [`docs/c-end-e2e-acceptance-2026-08-31.md`](docs/c-end-e2e-acceptance-2026-08-31.md)。
 
 ## 当前能力
 
@@ -146,13 +146,13 @@ MCP 网关测试需要监听本机回环地址；受限沙箱环境可能因禁�
 ## 项目文档
 
 - [`docs/project-analysis-2026-08-30.md`](docs/project-analysis-2026-08-30.md)：当前产品、技术架构、进度、风险与下一步建议；
-- [`docs/c-end-e2e-acceptance-2026-08-31.md`](docs/c-end-e2e-acceptance-2026-08-31.md)：真实 Electron C 端全链路验收、修复记录与当前阻断；
+- [`docs/c-end-e2e-acceptance-2026-08-31.md`](docs/c-end-e2e-acceptance-2026-08-31.md)：真实 Electron C 端全链路验收、修复记录与当前进度；
 - [`prototypes/README.md`](prototypes/README.md)：静态 UI 原型说明；
 - [`prototypes/narrative-workbench/index.html`](prototypes/narrative-workbench/index.html)：叙事工作台视觉原型。
 
 ## 当前优先级
 
-1. 恢复可用模型后，从当前 `5/8` 项目继续走完故事、完整分集剧本、导演和分镜的 C 端真实验收；
-2. 用真实备用云端 Profile 和本地 OpenAI-compatible 服务分别回归模型切换、隐私门禁与失败恢复；
+1. 完成当前 5 场正式剧本的导演、镜头、分镜板、连续性和生成准备，并做最终进程重启回归；
+2. 完成会话模型与思考强度的真实界面“切换 → 重启 → 恢复”验收，再用备用云端 Profile 和本地 OpenAI-compatible 服务回归隐私门禁与失败恢复；
 3. 打通“正式分镜 → ComfyUI → 输出 Artifact → Candidate → 人工采用”的真实图片生成闭环；
 4. 再扩展视频、音频、时间线、成片导出和发行增长能力。
