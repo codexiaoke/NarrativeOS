@@ -26,6 +26,8 @@ describe('Scene directing structured adapter', () => {
     expect(compiled.systemPrompt).toContain('只有视线、朝向或手部动作变化而身体不移位时');
     expect(compiled.systemPrompt).toContain('不得提及上一版、重生成、修正过程');
     expect(compiled.systemPrompt).toContain('不得把后续场景才揭示');
+    expect(compiled.systemPrompt).toContain('不得自行添加“全片唯一”“全片禁止”等跨场景约束');
+    expect(compiled.systemPrompt).toContain('不得捏造 scene_context 未提供的人物外观');
     expect(compiled.contextJson).toContain('顾鸣');
     expect(compiled.contextJson).toContain('他把被改写的档案推到灯下。');
     expect(compiled.contextJson).toContain('"indexPolicy":{"base":0');
