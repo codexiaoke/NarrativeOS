@@ -48,6 +48,8 @@ import { SCENE_SHOT_AGENT_MIGRATION_SQL } from './scene-shot-agent-migration';
 import { STORYBOARD_PANEL_AGENT_MIGRATION_SQL } from './storyboard-panel-agent-migration';
 import { SCENE_MEDIA_GENERATION_HANDOFF_MIGRATION_SQL } from './scene-media-generation-handoff-migration';
 import { AGENT_PROVIDER_PROFILE_IDS_MIGRATION_SQL } from './agent-provider-profile-ids-migration';
+import { STORY_KNOWLEDGE_MIGRATION_SQL } from './story-knowledge-migration';
+import { createCoreStoryKnowledgeOntologySeedSql } from '../../story-knowledge/domain/core-story-ontology';
 
 interface SqlMigration {
   readonly disableForeignKeys?: boolean;
@@ -1387,6 +1389,10 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0049_project_agent_provider_profile_ids',
     sql: AGENT_PROVIDER_PROFILE_IDS_MIGRATION_SQL,
   },
+  {
+    id: '0050_project_story_knowledge_kernel',
+    sql: `${STORY_KNOWLEDGE_MIGRATION_SQL}\n${createCoreStoryKnowledgeOntologySeedSql()}`,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -1453,6 +1459,7 @@ export const PROJECT_SCENE_MEDIA_GENERATION_HANDOFF_MIGRATION_ID =
   '0048_project_scene_media_generation_handoff';
 export const PROJECT_AGENT_PROVIDER_PROFILE_IDS_MIGRATION_ID =
   '0049_project_agent_provider_profile_ids';
+export const PROJECT_STORY_KNOWLEDGE_MIGRATION_ID = '0050_project_story_knowledge_kernel';
 
 export function findFirstPendingProjectMigrationId(
   database: Database.Database,

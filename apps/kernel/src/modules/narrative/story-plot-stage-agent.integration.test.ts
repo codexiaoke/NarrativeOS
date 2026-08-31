@@ -34,6 +34,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createKernelService, type KernelService } from '../../kernel-service';
 import type { AgentRuntimePort } from '../../platform/agent-runtime/agent-runtime-port';
 import { confirmTargetNarrativeClassification } from '../../test-support/narrative-classification';
+import { dropStoryKnowledgeSchema } from '../../test-support/legacy-project-schema';
 import { seedCompleteStoryCore } from '../../test-support/story-core';
 
 const cleanupPaths: string[] = [];
@@ -66,6 +67,7 @@ describe('plot and scene planning stage agents', () => {
     );
     const database = new Database(databasePath);
     try {
+      dropStoryKnowledgeSchema(database);
       database.exec(`
         DELETE FROM schema_migrations
           WHERE migration_id = '0049_project_agent_provider_profile_ids';

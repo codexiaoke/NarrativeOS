@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 
 function dropSceneTreatmentSchema(database: Database.Database): void {
+  dropStoryKnowledgeSchema(database);
   database
     .prepare(
       "DELETE FROM schema_migrations WHERE migration_id = '0049_project_agent_provider_profile_ids'",
@@ -142,6 +143,48 @@ function dropSceneTreatmentSchema(database: Database.Database): void {
   if (present !== undefined) database.exec('DROP TABLE narrative_scene_treatments;');
   database
     .prepare("DELETE FROM schema_migrations WHERE migration_id = '0039_project_scene_treatments'")
+    .run();
+}
+
+export function dropStoryKnowledgeSchema(database: Database.Database): void {
+  const present = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'story_knowledge_ontology_packages'",
+    )
+    .get();
+  if (present !== undefined) {
+    database.exec(`
+      DROP TABLE IF EXISTS story_knowledge_event_effects;
+      DROP TABLE IF EXISTS story_knowledge_evidence_links;
+      DROP TABLE IF EXISTS story_knowledge_fact_terminations;
+      DROP TABLE IF EXISTS story_knowledge_facts;
+      DROP TABLE IF EXISTS story_knowledge_event_causes;
+      DROP TABLE IF EXISTS story_knowledge_event_participants;
+      DROP TABLE IF EXISTS story_knowledge_event_revisions;
+      DROP TABLE IF EXISTS story_knowledge_events;
+      DROP TABLE IF EXISTS story_knowledge_evidence;
+      DROP TABLE IF EXISTS story_knowledge_relationship_participants;
+      DROP TABLE IF EXISTS story_knowledge_relationships;
+      DROP TABLE IF EXISTS story_knowledge_node_revisions;
+      DROP TABLE IF EXISTS story_knowledge_nodes;
+      DROP TABLE IF EXISTS story_knowledge_change_sets;
+      DROP TABLE IF EXISTS story_knowledge_project_heads;
+      DROP TABLE IF EXISTS story_knowledge_canon_revisions;
+      DROP TABLE IF EXISTS story_knowledge_branches;
+      DROP TABLE IF EXISTS story_knowledge_ontology_predicate_object_types;
+      DROP TABLE IF EXISTS story_knowledge_ontology_predicates;
+      DROP TABLE IF EXISTS story_knowledge_ontology_relationship_role_node_types;
+      DROP TABLE IF EXISTS story_knowledge_ontology_relationship_roles;
+      DROP TABLE IF EXISTS story_knowledge_ontology_relationship_types;
+      DROP TABLE IF EXISTS story_knowledge_ontology_event_types;
+      DROP TABLE IF EXISTS story_knowledge_ontology_node_types;
+      DROP TABLE IF EXISTS story_knowledge_ontology_packages;
+    `);
+  }
+  database
+    .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0050_project_story_knowledge_kernel'",
+    )
     .run();
 }
 
