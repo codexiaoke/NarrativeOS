@@ -277,10 +277,14 @@ export class DshRuntimeAdapter {
     const slot = this.#requiredSession(sessionId);
     const active = slot.active;
     if (active === undefined) return;
+    slot.active = undefined;
     try {
       await slot.client?.cancel(slot.sessionId);
+    } catch {
+      // Some DSH builds do not expose session/cancel. Closing that client is the
+      // portable cancellation fallback and a later message will create a fresh one.
+      await this.#disposeClient(slot).catch(() => undefined);
     } finally {
-      slot.active = undefined;
       this.#emit({ runId: active.runId, sessionId: slot.sessionId, type: 'run.cancelled' });
     }
   }

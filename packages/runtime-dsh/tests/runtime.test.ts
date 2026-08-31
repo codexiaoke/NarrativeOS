@@ -390,6 +390,51 @@ test('switches to a non-DeepSeek Provider and projects DSH reasoning, tool, suba
   }
 });
 
+test('falls back to closing the DSH client when chat cancellation is unsupported', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-cancel-fallback-'));
+  const resources = join(root, 'resources');
+  await mkdir(resources, { recursive: true });
+  await writeFile(join(resources, 'cordis.yml'), unsupportedChatCancelRuntimeSource);
+  const releaseToolBinding = vi.fn();
+  const projectTools = toolBindingProvider(releaseToolBinding);
+  const runtime = new DshRuntimeAdapter({
+    credentialResolver: { resolve: async () => 'sk-test-only' },
+    dataRoot: join(root, 'sessions'),
+    environment: {
+      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: process.execPath,
+      PATH: process.env.PATH,
+    },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: projectTools,
+    workspaceRoot: root,
+  });
+  try {
+    const sessionId = runtime.startSession('story-cancel-fallback', PROJECT_ID);
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+
+    const first = await runtime.sendMessage(sessionId, '开始一个长任务');
+    await expect(runtime.cancel(sessionId)).resolves.toBeUndefined();
+
+    expect(events).toContainEqual(
+      expect.objectContaining({ runId: first.runId, type: 'run.cancelled' }),
+    );
+    expect(events).not.toContainEqual(expect.objectContaining({ type: 'run.failed' }));
+    expect(events).not.toContainEqual(expect.objectContaining({ type: 'runtime.closed' }));
+
+    await expect(runtime.sendMessage(sessionId, '重新开始')).resolves.toMatchObject({
+      messageId: 'message-1',
+    });
+    expect(projectTools.issue).toHaveBeenCalledTimes(2);
+  } finally {
+    await runtime.close();
+    expect(releaseToolBinding).toHaveBeenCalledTimes(2);
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
 test('restores a session model selection across cold starts and falls back when it expires', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-model-selection-'));
   const resources = join(root, 'resources');
@@ -1268,7 +1313,19 @@ const cancelWithLateOutputRuntimeSource = structuredRuntimeSource(
 `,
 );
 
-function structuredRuntimeSource(promptEvents: string, cancelEvents = ''): string {
+const unsupportedChatCancelRuntimeSource = structuredRuntimeSource(
+  `
+  notify('session.status', { sessionId, status: 'running' });
+`,
+  '',
+  `send({ id: frame.id, jsonrpc: '2.0', error: { code: -32601, message: 'unknown DeepSeek Harness SDK runtime method: session/cancel' } });`,
+);
+
+function structuredRuntimeSource(
+  promptEvents: string,
+  cancelEvents = '',
+  cancelResponse = `send({ id: frame.id, jsonrpc: '2.0', result: null });`,
+): string {
   return String.raw`
 const readline = require('node:readline');
 let activeSessionId = '';
@@ -1291,7 +1348,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   }
   if (frame.method === 'session/cancel') {
     ${cancelEvents}
-    send({ id: frame.id, jsonrpc: '2.0', result: null });
+    ${cancelResponse}
     return;
   }
   if (frame.method === 'shutdown') {
