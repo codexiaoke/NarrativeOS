@@ -441,6 +441,12 @@ function visitOutputSchema(
 }
 
 function bindIndexProperty(value: unknown, count: number, isArray: boolean): unknown {
+  if (count === 0) {
+    // Express an empty referenced collection through maxItems: 0. The contradictory
+    // integer range 0..-1 is valid JSON Schema, but some OpenAI-compatible providers
+    // reject the entire output tool instead of invoking it.
+    return isArray ? bindArrayMaximum(value, 0) : value;
+  }
   const bounded = bindIntegerMaximum(value, count - 1);
   return isArray ? bindArrayMaximum(bounded, count) : bounded;
 }

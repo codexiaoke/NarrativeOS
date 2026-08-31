@@ -92,7 +92,9 @@ describe('Scene directing structured adapter', () => {
     expect(
       findPropertySchema(parameters, 'prohibitedEarlyDisclosurePropositionIndices'),
     ).toMatchObject({ maxItems: 0 });
-    expect(findIntegerMaximum(findPropertySchema(parameters, 'propositionIndex'))).toContain(-1);
+    expect(findIntegerMaximum(findPropertySchema(parameters, 'propositionIndex'))).not.toContain(
+      -1,
+    );
     expect(findPropertySchema(parameters, 'requiredDialogueLineIndices')).toMatchObject({
       maxItems: 2,
     });
