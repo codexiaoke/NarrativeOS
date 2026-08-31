@@ -1014,6 +1014,9 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByText('场景目标：确认档案确实被人动过。')).toBeTruthy();
     expect(screen.getByText('人物走位 1 处 · 覆盖设计 1 组')).toBeTruthy();
     expect(screen.getByText('完整导演方案')).toBeTruthy();
+    expect(screen.getByText('主体起止与朝向')).toBeTruthy();
+    expect(screen.queryByText('人物起止与朝向')).toBeNull();
+    expect(screen.getByText(/朝向不限定/u)).toBeTruthy();
     expect(screen.getByText('让观众提前预感')).toBeTruthy();
     expect(screen.getByText('沈叔从桌边挪到档案柜前，挡住被改写的日期。')).toBeTruthy();
     expect(screen.getByText('要不要保留雾笛盖住最后半句对白？')).toBeTruthy();
@@ -2296,7 +2299,7 @@ const sceneDirectingWorkspace: SceneDirectingAgentProjectWorkspace = {
                 exitAnchorId: 'f07c3c61-169d-4e6d-80db-55a7bff30704',
                 finalFacing: 'camera_left',
                 initialEyelineTargetEntityId: null,
-                initialFacing: 'scene_front',
+                initialFacing: 'unknown',
                 storyEntityId: CHARACTER_ID,
               },
             ],

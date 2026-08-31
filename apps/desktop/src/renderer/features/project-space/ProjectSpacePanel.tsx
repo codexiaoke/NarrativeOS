@@ -4777,7 +4777,7 @@ function SceneDirectingReviewDocument({
             )}
           />
           <CandidateDocumentList
-            label="人物起止与朝向"
+            label="主体起止与朝向"
             values={content.staging.participants.map(
               (participant) =>
                 `${entityLabel(participant.storyEntityId, entityNames)}：${anchorNames.get(participant.entryAnchorId) ?? '未命名入口'} → ${anchorNames.get(participant.exitAnchorId) ?? '未命名出口'}；${stagingFacingLabel(participant.initialFacing)} → ${stagingFacingLabel(participant.finalFacing)}`,
@@ -5217,7 +5217,7 @@ function stagingFacingLabel(
     camera_right: '朝镜头右侧',
     scene_back: '朝场景后方',
     scene_front: '朝场景前方',
-    unknown: '朝向待确认',
+    unknown: '朝向不限定',
   }[value];
 }
 
