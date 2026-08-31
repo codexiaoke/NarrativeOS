@@ -573,6 +573,29 @@ describe('NarrativeOS preload project bridge', () => {
     expect('invoke' in bridge.production).toBe(false);
   });
 
+  it('treats a missing autonomous scene production run as an untouched scene', async () => {
+    electron.invoke.mockResolvedValue({
+      error: {
+        code: 'NOT_FOUND',
+        message: 'Autonomous scene creation run was not found.',
+        retryable: false,
+        traceId: requestId,
+      },
+      ok: false,
+      operation: 'production.getAutonomousSceneCreation',
+      protocolVersion: PROTOCOL_VERSION,
+      requestId,
+    });
+
+    await expect(
+      bridge.production.getAutonomousSceneCreation({
+        projectId: project.projectId,
+        runId: null,
+        scriptSceneId: '892c18d4-6055-48c9-8b9c-30b8dad10852',
+      }),
+    ).resolves.toBeNull();
+  });
+
   it('returns the latest autonomous run and treats an untouched project as empty', async () => {
     const run = {
       activeStageId: 'story_core',

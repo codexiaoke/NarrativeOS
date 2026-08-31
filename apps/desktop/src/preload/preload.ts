@@ -883,7 +883,7 @@ export interface NarrativeOSBridge {
     ): Promise<AutonomousSceneCreationRun>;
     getAutonomousSceneCreation(
       input: ProductionGetAutonomousSceneCreationRequest['payload'],
-    ): Promise<AutonomousSceneCreationRun>;
+    ): Promise<AutonomousSceneCreationRun | null>;
     cancelAutonomousSceneCreation(
       input: ProductionCancelAutonomousSceneCreationRequest['payload'],
     ): Promise<AutonomousSceneCreationRun>;
@@ -2145,11 +2145,12 @@ const bridge: NarrativeOSBridge = Object.freeze({
     },
     getAutonomousSceneCreation: async (
       input: ProductionGetAutonomousSceneCreationRequest['payload'],
-    ): Promise<AutonomousSceneCreationRun> => {
+    ): Promise<AutonomousSceneCreationRun | null> => {
       const payload = productionGetAutonomousSceneCreationRequestSchema.shape.payload.parse(input);
       const response = productionGetAutonomousSceneCreationResponseSchema.parse(
         await ipcRenderer.invoke(PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_CHANNEL, payload),
       );
+      if (!response.ok && response.error.code === 'NOT_FOUND') return null;
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },

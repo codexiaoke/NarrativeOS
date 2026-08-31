@@ -453,7 +453,7 @@ declare global {
         ): Promise<AutonomousSceneCreationRun>;
         getAutonomousSceneCreation(
           input: ProductionGetAutonomousSceneCreationRequest['payload'],
-        ): Promise<AutonomousSceneCreationRun>;
+        ): Promise<AutonomousSceneCreationRun | null>;
         cancelAutonomousSceneCreation(
           input: ProductionCancelAutonomousSceneCreationRequest['payload'],
         ): Promise<AutonomousSceneCreationRun>;
