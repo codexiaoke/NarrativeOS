@@ -256,6 +256,16 @@ export function plotPlanContentHash(value: unknown): string {
     .digest('hex');
 }
 
+export function currentPlotPlanDiscourseOrdinal(
+  version: Pick<PlotPlanVersion, 'sceneContracts'>,
+): number {
+  return version.sceneContracts.reduce(
+    (latest, scene) =>
+      Math.max(latest, scene.discourseRange.endOrdinal ?? scene.discourseRange.startOrdinal),
+    0,
+  );
+}
+
 export function analyzePlotPlan(
   version: PlotPlanVersion,
   discourseOrdinal: number,

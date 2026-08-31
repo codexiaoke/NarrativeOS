@@ -134,8 +134,12 @@ export class ProjectStoryWorkflowToolService {
     const softFindings = report.result.findings.filter(({ severity }) => severity === 'soft');
     return {
       contractVersion: 1,
-      findings: report.result.findings.map((finding) => ({
+      findings: report.result.findings.map((finding, index) => ({
+        code: finding.code,
+        findingId: `${report.result.validationReportVersionId}:finding:${String(index + 1)}`,
         message: finding.message,
+        ownerId: finding.ownerId,
+        ownerKind: finding.ownerKind,
         repair: finding.remediation.instruction,
         repairArea: stageLabel(finding.remediation.stageId),
         severity: finding.severity === 'hard' ? '必须修复' : '建议复核',
@@ -150,6 +154,8 @@ export class ProjectStoryWorkflowToolService {
       projectName,
       softIssueCount: softFindings.length,
       status: report.result.status,
+      validationReportId: report.result.validationReportId,
+      validationReportVersionId: report.result.validationReportVersionId,
     };
   }
 

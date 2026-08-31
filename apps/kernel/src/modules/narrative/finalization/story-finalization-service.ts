@@ -15,6 +15,7 @@ import type { NarrativeService } from '../application/narrative-service';
 import type { ProjectScopeResolver } from '../application/ports';
 import type { TemporalNarrativeGraphService } from '../application/temporal-graph-service';
 import { NarrativeError } from '../domain/narrative';
+import { currentPlotPlanDiscourseOrdinal } from '../domain/plot-plan';
 import type { StoryWorkflowService } from '../workflow/story-workflow-service';
 import {
   SqliteStoryFinalizationRepository,
@@ -72,7 +73,7 @@ export class StoryFinalizationService {
         worldOrdinal: 2_147_483_647,
       }),
       this.options.plots.analyze({
-        discourseOrdinal: 2_147_483_647,
+        discourseOrdinal: currentPlotPlanDiscourseOrdinal(plot.currentVersion),
         plotPlanVersionId: input.expectedPlotPlanVersionId,
         projectId: input.projectId,
       }),

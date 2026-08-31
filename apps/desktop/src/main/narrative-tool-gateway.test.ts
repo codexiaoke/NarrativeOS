@@ -500,6 +500,10 @@ describe('NarrativeToolGateway', () => {
     expect(result.structuredContent).toMatchObject({
       findings: [
         {
+          code: 'PLOT_MISSING_BEATS',
+          findingId: `${VALIDATION_REPORT_VERSION_ID}:finding:1`,
+          ownerId: PLOT_PLAN_VERSION_ID,
+          ownerKind: 'plot_plan',
           repair: '回到场景规划，补齐顾鸣发现旧船票后的行动节拍。',
           repairArea: '场景规划',
           severity: '必须修复',
@@ -507,6 +511,8 @@ describe('NarrativeToolGateway', () => {
       ],
       hardIssueCount: 1,
       status: 'blocked',
+      validationReportId: VALIDATION_REPORT_ID,
+      validationReportVersionId: VALIDATION_REPORT_VERSION_ID,
     });
     const validation = request.mock.calls
       .map(([input]) => input)

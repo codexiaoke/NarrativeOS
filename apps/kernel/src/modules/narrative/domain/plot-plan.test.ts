@@ -1,7 +1,12 @@
 import type { PlotPlanDraft, PlotPlanVersion } from '@narrativeos/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { analyzePlotPlan, plotPlanContentHash, validatePlotPlanDraft } from './plot-plan';
+import {
+  analyzePlotPlan,
+  currentPlotPlanDiscourseOrdinal,
+  plotPlanContentHash,
+  validatePlotPlanDraft,
+} from './plot-plan';
 
 const id = (suffix: number): string =>
   `10000000-0000-4000-8000-${suffix.toString().padStart(12, '0')}`;
@@ -83,6 +88,17 @@ describe('Plot Plan domain policy', () => {
     expect(analyzePlotPlan(makeVersion(fulfilledPlan), 100).obligations[0]?.dueStatus).toBe(
       'resolved',
     );
+  });
+
+  it('derives the validation cursor from the latest planned scene instead of infinity', () => {
+    const version = makeVersion(makePlan());
+    const discourseOrdinal = currentPlotPlanDiscourseOrdinal(version);
+
+    expect(discourseOrdinal).toBe(20);
+    expect(analyzePlotPlan(version, discourseOrdinal)).toMatchObject({
+      diagnostics: [],
+      obligations: [{ dueStatus: 'pending' }],
+    });
   });
 
   it('rejects Scene Treatment dialogue bound to a character outside the scene', () => {

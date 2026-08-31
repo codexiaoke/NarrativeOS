@@ -43,6 +43,7 @@ const MAX_CHARACTER_RESULTS = 50;
 const LATEST_WORLD_ORDINAL = 2_147_483_647;
 const MAX_BEATS_PER_SCENE = 8;
 const MAX_EPISODE_SUMMARIES = 30;
+const MAX_OBLIGATION_SUMMARIES = 30;
 const MAX_PLOT_SCENES = 12;
 const MAX_SCENE_ELEMENTS = 60;
 const MAX_SCRIPT_SCENE_SUMMARIES = 24;
@@ -370,9 +371,37 @@ export class ProjectAgentQueryService {
         .toSorted((left, right) => left.episodeNumber - right.episodeNumber)
         .slice(0, MAX_EPISODE_SUMMARIES)
         .map(toEpisodeSummary);
+      const obligations = version.dramaticObligations
+        .slice(0, MAX_OBLIGATION_SUMMARIES)
+        .map((obligation) => ({
+          actualPayoffSceneContractId: obligation.actualPayoffSceneContractId,
+          advancingSceneContractIds: version.sceneContracts
+            .filter((scene) =>
+              scene.advancesObligationIds.includes(obligation.dramaticObligationId),
+            )
+            .map((scene) => scene.sceneContractId),
+          closingSceneContractIds: version.sceneContracts
+            .filter((scene) => scene.closesObligationIds.includes(obligation.dramaticObligationId))
+            .map((scene) => scene.sceneContractId),
+          dramaticObligationId: obligation.dramaticObligationId,
+          expectedPayoff: obligation.expectedPayoff,
+          importance: obligation.importance,
+          kind: obligation.kind,
+          lifecycleState: obligation.lifecycleState,
+          payoffDiscourseRange: obligation.payoffDiscourseRange,
+          setupSceneContractId: obligation.setupSceneContractId,
+          title: obligation.title,
+        }));
       return {
         contractVersion: 1,
+        dramaticObligations: obligations,
+        dramaticObligationsTruncated: version.dramaticObligations.length > MAX_OBLIGATION_SUMMARIES,
         episodes,
+        latestDiscourseOrdinal: version.sceneContracts.reduce(
+          (latest, scene) =>
+            Math.max(latest, scene.discourseRange.endOrdinal ?? scene.discourseRange.startOrdinal),
+          0,
+        ),
         plotPlanVersionId: version.plotPlanVersionId,
         projectName: context.project.name,
         state: 'ready',
