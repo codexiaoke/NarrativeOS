@@ -34,9 +34,14 @@ describe('Scene directing structured adapter', () => {
     expect(compiled.systemPrompt).toContain('不得把它们倒灌成本场潜台词');
     expect(compiled.systemPrompt).toContain('不得把尚未出现的完整话语写成已知或预期目标');
     expect(compiled.systemPrompt).toContain('已确认来源时不得又写成毫无方向');
+    expect(compiled.systemPrompt).toContain('不得写成反复发生');
+    expect(compiled.systemPrompt).toContain('不得把单场覆盖写成“全片”');
     expect(compiled.systemPrompt).toContain('不得用斜杠或括号并列未决替代物');
     expect(compiled.systemPrompt).toContain('不得擅自补成从衣袋、工具箱');
+    expect(compiled.systemPrompt).toContain('不得把多件道具或人物站位与道具位置合成一个锚点');
+    expect(compiled.systemPrompt).toContain('远方视线落点使用 zone');
     expect(compiled.systemPrompt).toContain('participant.initialFacing 和 finalFacing 必须相同');
+    expect(compiled.systemPrompt).toContain('不得把场末动作排到场中信息确认之前');
     expect(compiled.systemPrompt).toContain('不得用人物中景代替证据画面');
     expect(compiled.systemPrompt).toContain('音频碎片只能写“听清、可辨”');
     expect(compiled.contextJson).toContain('顾鸣');
