@@ -22,7 +22,7 @@ import Database from 'better-sqlite3';
 
 import type { StoryKnowledgeProjectScope } from '../application/ports';
 import { StoryKnowledgeError } from '../domain/story-knowledge-error';
-import { PROJECT_STORY_KNOWLEDGE_MIGRATION_ID } from '../../workspace-project/infrastructure/migrations';
+import { PROJECT_STORY_KNOWLEDGE_VERSIONED_LINKS_MIGRATION_ID } from '../../workspace-project/infrastructure/migrations';
 
 interface CommitMetadata {
   readonly createdAt: string;
@@ -153,7 +153,7 @@ export class SqliteStoryKnowledgeRepository {
     database.pragma('foreign_keys = ON');
     const migrated = database
       .prepare('SELECT 1 AS present FROM schema_migrations WHERE migration_id = ?')
-      .get(PROJECT_STORY_KNOWLEDGE_MIGRATION_ID);
+      .get(PROJECT_STORY_KNOWLEDGE_VERSIONED_LINKS_MIGRATION_ID);
     if (migrated === undefined) {
       database.close();
       throw new StoryKnowledgeError('INTERNAL_ERROR', 'Story Knowledge schema is unavailable.');
@@ -375,25 +375,42 @@ export class SqliteStoryKnowledgeRepository {
       newNodeTypes.set(relationship.relationshipId, RELATIONSHIP_NODE_TYPE_KEY);
     }
 
-    this.#assertIdsAbsent('story_knowledge_nodes', 'node_id', [...newNodeTypes.keys()]);
+    this.#assertUniqueInputIds(
+      [
+        ...input.nodes.map((node) => node.nodeId),
+        ...input.relationships.map((relationship) => relationship.relationshipId),
+      ],
+      'Knowledge Node',
+    );
+    this.#assertUniqueInputIds(
+      input.events.map((event) => event.eventId),
+      'Story Event',
+    );
+    for (const node of input.nodes) {
+      if (node.nodeTypeKey === RELATIONSHIP_NODE_TYPE_KEY) {
+        throw new StoryKnowledgeError(
+          'VALIDATION_ERROR',
+          'Relationship nodes must be changed through the Relationship collection.',
+        );
+      }
+      this.#validateNodeIdentity(node.nodeId, node.nodeTypeKey, head);
+    }
+    for (const relationship of input.relationships) {
+      this.#validateNodeIdentity(relationship.relationshipId, RELATIONSHIP_NODE_TYPE_KEY, head);
+      this.#validateRelationshipIdentity(relationship, head);
+    }
+    for (const event of input.events) {
+      this.#validateEventIdentity(event.eventId, head);
+    }
+
     this.#assertIdsAbsent('story_knowledge_node_revisions', 'node_revision_id', [
       ...input.nodes.map((node) => node.nodeRevisionId),
       ...input.relationships.map((relationship) => relationship.relationshipNodeRevisionId),
     ]);
     this.#assertIdsAbsent(
-      'story_knowledge_relationships',
-      'relationship_id',
-      input.relationships.map((relationship) => relationship.relationshipId),
-    );
-    this.#assertIdsAbsent(
       'story_knowledge_evidence',
       'evidence_id',
       input.evidence.map((evidence) => evidence.evidenceId),
-    );
-    this.#assertIdsAbsent(
-      'story_knowledge_events',
-      'event_id',
-      input.events.map((event) => event.eventId),
     );
     this.#assertIdsAbsent(
       'story_knowledge_event_revisions',
@@ -692,14 +709,15 @@ export class SqliteStoryKnowledgeRepository {
 
     for (const event of input.events) {
       if (event.eventTypeKey !== 'nos.event.relationship_change') continue;
-      const changesRelationship = input.effects.some((effect) => {
-        if (effect.eventId !== event.eventId) return false;
-        const fact = newFacts.get(effect.factId) ?? this.#readFactInput(effect.factId, head);
-        return (
-          fact !== undefined &&
-          this.#resolveNodeType(fact.subjectNodeId, newNodeTypes) === RELATIONSHIP_NODE_TYPE_KEY
-        );
-      });
+      const changesRelationship =
+        input.effects.some((effect) => {
+          if (effect.eventId !== event.eventId) return false;
+          const fact = newFacts.get(effect.factId) ?? this.#readFactInput(effect.factId, head);
+          return (
+            fact !== undefined &&
+            this.#resolveNodeType(fact.subjectNodeId, newNodeTypes) === RELATIONSHIP_NODE_TYPE_KEY
+          );
+        }) || this.#eventHasRelationshipEffect(event.eventId, head);
       if (!changesRelationship) {
         throw new StoryKnowledgeError(
           'VALIDATION_ERROR',
@@ -711,7 +729,7 @@ export class SqliteStoryKnowledgeRepository {
 
   #validateCausalGraph(input: StoryKnowledgeChangeSetInput, head: HeadRow): void {
     const newEventIds = new Set(input.events.map((event) => event.eventId));
-    const predecessors = new Map<string, readonly string[]>();
+    const predecessors = this.#readCausalGraph(head);
     for (const event of input.events) {
       if (event.causalPredecessorIds.includes(event.eventId)) {
         throw new StoryKnowledgeError('VALIDATION_ERROR', 'An Event cannot cause itself.');
@@ -721,10 +739,7 @@ export class SqliteStoryKnowledgeRepository {
           throw new StoryKnowledgeError('VALIDATION_ERROR', 'Causal predecessor was not found.');
         }
       }
-      predecessors.set(
-        event.eventId,
-        event.causalPredecessorIds.filter((eventId) => newEventIds.has(eventId)),
-      );
+      predecessors.set(event.eventId, event.causalPredecessorIds);
     }
 
     const visiting = new Set<string>();
@@ -739,7 +754,7 @@ export class SqliteStoryKnowledgeRepository {
       visiting.delete(eventId);
       visited.add(eventId);
     };
-    for (const eventId of newEventIds) visit(eventId);
+    for (const eventId of predecessors.keys()) visit(eventId);
   }
 
   #validateFactOverlaps(input: StoryKnowledgeChangeSetInput, head: HeadRow): void {
@@ -868,6 +883,12 @@ export class SqliteStoryKnowledgeRepository {
 
   #writeRelationships(input: StoryKnowledgeChangeSetInput, revisionId: string): void {
     for (const relationship of input.relationships) {
+      const existing = this.database
+        .prepare(
+          `SELECT relationship_type_key AS relationshipTypeKey
+           FROM story_knowledge_relationships WHERE relationship_id = ?`,
+        )
+        .get(relationship.relationshipId) as { readonly relationshipTypeKey: string } | undefined;
       this.#insertNode(
         relationship.relationshipId,
         relationship.relationshipNodeRevisionId,
@@ -876,30 +897,32 @@ export class SqliteStoryKnowledgeRepository {
         relationship.description,
         revisionId,
       );
-      this.database
-        .prepare(
-          `INSERT INTO story_knowledge_relationships
-            (relationship_id, relationship_type_key, ontology_package_id, created_revision_id)
-           VALUES (?, ?, ?, ?)`,
-        )
-        .run(
-          relationship.relationshipId,
-          relationship.relationshipTypeKey,
-          CORE_STORY_KNOWLEDGE_ONTOLOGY_PACKAGE_ID,
-          revisionId,
-        );
+      if (existing === undefined) {
+        this.database
+          .prepare(
+            `INSERT INTO story_knowledge_relationships
+              (relationship_id, relationship_type_key, ontology_package_id, created_revision_id)
+             VALUES (?, ?, ?, ?)`,
+          )
+          .run(
+            relationship.relationshipId,
+            relationship.relationshipTypeKey,
+            CORE_STORY_KNOWLEDGE_ONTOLOGY_PACKAGE_ID,
+            revisionId,
+          );
+      }
       const insertParticipant = this.database.prepare(
         `INSERT INTO story_knowledge_relationship_participants
-          (relationship_id, node_id, role_key, ordinal, created_revision_id)
+          (relationship_node_revision_id, relationship_id, node_id, role_key, ordinal)
          VALUES (?, ?, ?, ?, ?)`,
       );
       for (const participant of relationship.participants) {
         insertParticipant.run(
+          relationship.relationshipNodeRevisionId,
           relationship.relationshipId,
           participant.nodeId,
           participant.roleKey,
           participant.ordinal,
-          revisionId,
         );
       }
     }
@@ -913,48 +936,67 @@ export class SqliteStoryKnowledgeRepository {
     description: string,
     revisionId: string,
   ): void {
-    this.database
-      .prepare(
-        `INSERT INTO story_knowledge_nodes
-          (node_id, project_id, node_type_key, ontology_package_id, created_revision_id)
-         VALUES (?, ?, ?, ?, ?)`,
-      )
-      .run(
-        nodeId,
-        this.projectId,
-        nodeTypeKey,
-        CORE_STORY_KNOWLEDGE_ONTOLOGY_PACKAGE_ID,
-        revisionId,
-      );
+    const existing = this.database
+      .prepare('SELECT node_type_key AS nodeTypeKey FROM story_knowledge_nodes WHERE node_id = ?')
+      .get(nodeId) as { readonly nodeTypeKey: string } | undefined;
+    if (existing === undefined) {
+      this.database
+        .prepare(
+          `INSERT INTO story_knowledge_nodes
+            (node_id, project_id, node_type_key, ontology_package_id, created_revision_id)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(
+          nodeId,
+          this.projectId,
+          nodeTypeKey,
+          CORE_STORY_KNOWLEDGE_ONTOLOGY_PACKAGE_ID,
+          revisionId,
+        );
+    } else if (existing.nodeTypeKey !== nodeTypeKey) {
+      throw new StoryKnowledgeError('VALIDATION_ERROR', 'Knowledge Node type cannot be changed.');
+    }
+    const nextVersion = this.#nextVersion('story_knowledge_node_revisions', 'node_id', nodeId);
     this.database
       .prepare(
         `INSERT INTO story_knowledge_node_revisions
           (node_revision_id, node_id, revision_id, version, display_name, description)
-         VALUES (?, ?, ?, 1, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?)`,
       )
-      .run(nodeRevisionId, nodeId, revisionId, displayName, description);
+      .run(nodeRevisionId, nodeId, revisionId, nextVersion, displayName, description);
   }
 
   #writeEvents(input: StoryKnowledgeChangeSetInput, revisionId: string): void {
     for (const event of input.events) {
-      this.database
-        .prepare(
-          `INSERT INTO story_knowledge_events (event_id, project_id, created_revision_id)
-           VALUES (?, ?, ?)`,
-        )
-        .run(event.eventId, this.projectId, revisionId);
+      const existing = this.database
+        .prepare('SELECT 1 AS present FROM story_knowledge_events WHERE event_id = ?')
+        .get(event.eventId);
+      if (existing === undefined) {
+        this.database
+          .prepare(
+            `INSERT INTO story_knowledge_events (event_id, project_id, created_revision_id)
+             VALUES (?, ?, ?)`,
+          )
+          .run(event.eventId, this.projectId, revisionId);
+      }
+      const nextVersion = this.#nextVersion(
+        'story_knowledge_event_revisions',
+        'event_id',
+        event.eventId,
+      );
       this.database
         .prepare(
           `INSERT INTO story_knowledge_event_revisions
             (event_revision_id, event_id, revision_id, version, event_type_key,
              ontology_package_id, title, summary, location_node_id, world_start_ordinal,
              world_end_ordinal, discourse_start_ordinal, discourse_end_ordinal)
-           VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           event.eventRevisionId,
           event.eventId,
           revisionId,
+          nextVersion,
           event.eventTypeKey,
           CORE_STORY_KNOWLEDGE_ONTOLOGY_PACKAGE_ID,
           event.title,
@@ -1054,15 +1096,21 @@ export class SqliteStoryKnowledgeRepository {
   }
 
   #writeEvidenceLinks(input: StoryKnowledgeChangeSetInput): void {
-    const insert = this.database.prepare(
-      `INSERT OR IGNORE INTO story_knowledge_evidence_links
-        (evidence_id, owner_kind, owner_id) VALUES (?, ?, ?)`,
+    const insertEventEvidence = this.database.prepare(
+      `INSERT OR IGNORE INTO story_knowledge_event_revision_evidence
+        (event_revision_id, evidence_id) VALUES (?, ?)`,
+    );
+    const insertFactEvidence = this.database.prepare(
+      `INSERT OR IGNORE INTO story_knowledge_fact_evidence
+        (fact_id, evidence_id) VALUES (?, ?)`,
     );
     for (const event of input.events) {
-      for (const evidenceId of event.evidenceIds) insert.run(evidenceId, 'event', event.eventId);
+      for (const evidenceId of event.evidenceIds) {
+        insertEventEvidence.run(event.eventRevisionId, evidenceId);
+      }
     }
     for (const fact of input.facts) {
-      for (const evidenceId of fact.evidenceIds) insert.run(evidenceId, 'fact', fact.factId);
+      for (const evidenceId of fact.evidenceIds) insertFactEvidence.run(fact.factId, evidenceId);
     }
   }
 
@@ -1123,9 +1171,9 @@ export class SqliteStoryKnowledgeRepository {
         .prepare(
           `SELECT node_id AS nodeId, ordinal, role_key AS roleKey
            FROM story_knowledge_relationship_participants
-           WHERE relationship_id = ? ORDER BY ordinal`,
+           WHERE relationship_node_revision_id = ? ORDER BY ordinal`,
         )
-        .all(row.relationshipId) as readonly ParticipantRow[];
+        .all(node.nodeRevisionId) as readonly ParticipantRow[];
       return {
         createdRevisionId: node.createdRevisionId,
         description: node.description,
@@ -1192,7 +1240,7 @@ export class SqliteStoryKnowledgeRepository {
            ORDER BY predecessor_event_id`,
         )
         .all(row.eventRevisionId) as readonly { readonly predecessorEventId: string }[];
-      const evidence = this.#readEvidence('event', row.eventId);
+      const evidence = this.#readEventEvidence(row.eventRevisionId);
       return {
         causalPredecessorIds: causes.map((cause) => cause.predecessorEventId),
         createdRevisionId: row.createdRevisionId,
@@ -1225,7 +1273,7 @@ export class SqliteStoryKnowledgeRepository {
       return row.worldStartOrdinal <= worldOrdinal && (end === null || worldOrdinal < end);
     }) as readonly FactSnapshotRow[];
     return rows.map((row) => {
-      const evidence = this.#readEvidence('fact', row.factId);
+      const evidence = this.#readFactEvidence(row.factId);
       const visibleTermination =
         row.terminationSequence !== null && row.terminationSequence <= sequence
           ? row.terminationEndOrdinal
@@ -1279,17 +1327,31 @@ export class SqliteStoryKnowledgeRepository {
       .all(this.projectId, head.branchId, head.sequence) as readonly FactSnapshotRow[];
   }
 
-  #readEvidence(ownerKind: 'event' | 'fact', ownerId: string): readonly StoryKnowledgeEvidence[] {
+  #readEventEvidence(eventRevisionId: string): readonly StoryKnowledgeEvidence[] {
     const rows = this.database
       .prepare(
         `SELECT e.evidence_id AS evidenceId, e.kind, e.note,
            e.artifact_revision_id AS artifactRevisionId, e.content_hash AS contentHash,
            e.locator_label AS locatorLabel, e.created_revision_id AS createdRevisionId
-         FROM story_knowledge_evidence_links link
+         FROM story_knowledge_event_revision_evidence link
          JOIN story_knowledge_evidence e ON e.evidence_id = link.evidence_id
-         WHERE link.owner_kind = ? AND link.owner_id = ? ORDER BY e.evidence_id`,
+         WHERE link.event_revision_id = ? ORDER BY e.evidence_id`,
       )
-      .all(ownerKind, ownerId) as readonly EvidenceRow[];
+      .all(eventRevisionId) as readonly EvidenceRow[];
+    return rows.map(mapEvidence);
+  }
+
+  #readFactEvidence(factId: string): readonly StoryKnowledgeEvidence[] {
+    const rows = this.database
+      .prepare(
+        `SELECT e.evidence_id AS evidenceId, e.kind, e.note,
+           e.artifact_revision_id AS artifactRevisionId, e.content_hash AS contentHash,
+           e.locator_label AS locatorLabel, e.created_revision_id AS createdRevisionId
+         FROM story_knowledge_fact_evidence link
+         JOIN story_knowledge_evidence e ON e.evidence_id = link.evidence_id
+         WHERE link.fact_id = ? ORDER BY e.evidence_id`,
+      )
+      .all(factId) as readonly EvidenceRow[];
     return rows.map(mapEvidence);
   }
 
@@ -1297,7 +1359,7 @@ export class SqliteStoryKnowledgeRepository {
     const row = this.#readVisibleFacts(head).find((fact) => fact.factId === factId) as
       FactSnapshotRow | undefined;
     if (row === undefined) return undefined;
-    const evidence = this.#readEvidence('fact', row.factId);
+    const evidence = this.#readFactEvidence(row.factId);
     return {
       assertionKind: row.assertionKind,
       confidence: row.confidence,
@@ -1393,6 +1455,170 @@ export class SqliteStoryKnowledgeRepository {
     };
   }
 
+  #validateNodeIdentity(nodeId: string, nodeTypeKey: string, head: HeadRow): void {
+    const row = this.database
+      .prepare(
+        `SELECT node.project_id AS projectId, node.node_type_key AS nodeTypeKey,
+           created.branch_id AS branchId, created.sequence
+         FROM story_knowledge_nodes node
+         JOIN story_knowledge_canon_revisions created
+           ON created.revision_id = node.created_revision_id
+         WHERE node.node_id = ?`,
+      )
+      .get(nodeId) as
+      | {
+          readonly branchId: string;
+          readonly nodeTypeKey: string;
+          readonly projectId: string;
+          readonly sequence: number;
+        }
+      | undefined;
+    if (row === undefined) return;
+    if (
+      row.projectId !== this.projectId ||
+      row.branchId !== head.branchId ||
+      row.sequence > head.sequence
+    ) {
+      throw new StoryKnowledgeError(
+        'CONFLICT',
+        'Knowledge Node is not visible from the base Canon Revision.',
+      );
+    }
+    if (row.nodeTypeKey !== nodeTypeKey) {
+      throw new StoryKnowledgeError('VALIDATION_ERROR', 'Knowledge Node type cannot be changed.');
+    }
+  }
+
+  #validateRelationshipIdentity(
+    relationship: StoryKnowledgeChangeSetInput['relationships'][number],
+    head: HeadRow,
+  ): void {
+    const row = this.database
+      .prepare(
+        `SELECT relationship.relationship_type_key AS relationshipTypeKey,
+           created.branch_id AS branchId, created.sequence
+         FROM story_knowledge_relationships relationship
+         JOIN story_knowledge_canon_revisions created
+           ON created.revision_id = relationship.created_revision_id
+         WHERE relationship.relationship_id = ?`,
+      )
+      .get(relationship.relationshipId) as
+      | {
+          readonly branchId: string;
+          readonly relationshipTypeKey: string;
+          readonly sequence: number;
+        }
+      | undefined;
+    if (row === undefined) {
+      const occupied = this.database
+        .prepare('SELECT 1 AS present FROM story_knowledge_nodes WHERE node_id = ?')
+        .get(relationship.relationshipId);
+      if (occupied !== undefined) {
+        throw new StoryKnowledgeError(
+          'CONFLICT',
+          'Knowledge Node ID is already used by a non-Relationship node.',
+        );
+      }
+      return;
+    }
+    if (row.branchId !== head.branchId || row.sequence > head.sequence) {
+      throw new StoryKnowledgeError(
+        'CONFLICT',
+        'Relationship is not visible from the base Canon Revision.',
+      );
+    }
+    if (row.relationshipTypeKey !== relationship.relationshipTypeKey) {
+      throw new StoryKnowledgeError('VALIDATION_ERROR', 'Relationship type cannot be changed.');
+    }
+  }
+
+  #validateEventIdentity(eventId: string, head: HeadRow): void {
+    const row = this.database
+      .prepare(
+        `SELECT event.project_id AS projectId, created.branch_id AS branchId, created.sequence
+         FROM story_knowledge_events event
+         JOIN story_knowledge_canon_revisions created
+           ON created.revision_id = event.created_revision_id
+         WHERE event.event_id = ?`,
+      )
+      .get(eventId) as
+      | { readonly branchId: string; readonly projectId: string; readonly sequence: number }
+      | undefined;
+    if (row === undefined) return;
+    if (
+      row.projectId !== this.projectId ||
+      row.branchId !== head.branchId ||
+      row.sequence > head.sequence
+    ) {
+      throw new StoryKnowledgeError(
+        'CONFLICT',
+        'Story Event is not visible from the base Canon Revision.',
+      );
+    }
+  }
+
+  #readCausalGraph(head: HeadRow): Map<string, readonly string[]> {
+    const rows = this.database
+      .prepare(
+        `SELECT event.event_id AS eventId, cause.predecessor_event_id AS predecessorEventId
+         FROM story_knowledge_events event
+         JOIN story_knowledge_canon_revisions created
+           ON created.revision_id = event.created_revision_id
+         JOIN story_knowledge_event_revisions event_revision
+           ON event_revision.event_id = event.event_id
+         JOIN story_knowledge_canon_revisions revised
+           ON revised.revision_id = event_revision.revision_id
+         LEFT JOIN story_knowledge_event_causes cause
+           ON cause.event_revision_id = event_revision.event_revision_id
+         WHERE event.project_id = ? AND created.branch_id = ? AND created.sequence <= ?
+           AND revised.branch_id = ? AND revised.sequence = (
+             SELECT MAX(candidate.sequence)
+             FROM story_knowledge_event_revisions candidate_revision
+             JOIN story_knowledge_canon_revisions candidate
+               ON candidate.revision_id = candidate_revision.revision_id
+             WHERE candidate_revision.event_id = event.event_id
+               AND candidate.branch_id = ? AND candidate.sequence <= ?
+           )
+         ORDER BY event.event_id, cause.predecessor_event_id`,
+      )
+      .all(
+        this.projectId,
+        head.branchId,
+        head.sequence,
+        head.branchId,
+        head.branchId,
+        head.sequence,
+      ) as readonly {
+      readonly eventId: string;
+      readonly predecessorEventId: string | null;
+    }[];
+    const graph = new Map<string, string[]>();
+    for (const row of rows) {
+      const eventPredecessors = graph.get(row.eventId) ?? [];
+      if (row.predecessorEventId !== null) eventPredecessors.push(row.predecessorEventId);
+      graph.set(row.eventId, eventPredecessors);
+    }
+    return graph;
+  }
+
+  #eventHasRelationshipEffect(eventId: string, head: HeadRow): boolean {
+    return (
+      this.database
+        .prepare(
+          `SELECT 1 AS present
+           FROM story_knowledge_event_effects effect
+           JOIN story_knowledge_facts fact ON fact.fact_id = effect.fact_id
+           JOIN story_knowledge_nodes subject ON subject.node_id = fact.subject_node_id
+           JOIN story_knowledge_canon_revisions created
+             ON created.revision_id = effect.created_revision_id
+           WHERE effect.event_id = ? AND subject.node_type_key = ?
+             AND created.branch_id = ? AND created.sequence <= ?
+           LIMIT 1`,
+        )
+        .get(eventId, RELATIONSHIP_NODE_TYPE_KEY, head.branchId, head.sequence) !== undefined
+    );
+  }
+
   #resolveNodeType(nodeId: string, newNodeTypes: ReadonlyMap<string, string>): string {
     const created = newNodeTypes.get(nodeId);
     if (created !== undefined) return created;
@@ -1478,6 +1704,29 @@ export class SqliteStoryKnowledgeRepository {
       }
       uniqueIds.add(id);
     }
+  }
+
+  #assertUniqueInputIds(ids: readonly string[], label: string): void {
+    if (new Set(ids).size !== ids.length) {
+      throw new StoryKnowledgeError(
+        'VALIDATION_ERROR',
+        `${label} can be changed only once per ChangeSet.`,
+      );
+    }
+  }
+
+  #nextVersion(table: string, identityColumn: string, identityId: string): number {
+    const allowed = new Set([
+      'story_knowledge_event_revisions:event_id',
+      'story_knowledge_node_revisions:node_id',
+    ]);
+    if (!allowed.has(`${table}:${identityColumn}`)) {
+      throw new StoryKnowledgeError('INTERNAL_ERROR', 'Unsafe version lookup.');
+    }
+    const row = this.database
+      .prepare(`SELECT MAX(version) AS maximum FROM ${table} WHERE ${identityColumn} = ?`)
+      .get(identityId) as { readonly maximum: number | null };
+    return (row.maximum ?? 0) + 1;
   }
 
   #mapError(error: unknown, fallback: string): Error {

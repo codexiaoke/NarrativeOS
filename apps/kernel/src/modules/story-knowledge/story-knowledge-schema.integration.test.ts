@@ -19,7 +19,10 @@ import {
   CORE_STORY_KNOWLEDGE_ONTOLOGY,
   coreStoryKnowledgeOntologyContentHash,
 } from './domain/core-story-ontology';
-import { PROJECT_STORY_KNOWLEDGE_MIGRATION_ID } from '../workspace-project/infrastructure/migrations';
+import {
+  PROJECT_STORY_KNOWLEDGE_MIGRATION_ID,
+  PROJECT_STORY_KNOWLEDGE_VERSIONED_LINKS_MIGRATION_ID,
+} from '../workspace-project/infrastructure/migrations';
 
 const cleanupPaths: string[] = [];
 const logger = { error: () => undefined, info: () => undefined, warn: () => undefined };
@@ -75,6 +78,11 @@ describe('Story Knowledge schema', () => {
         database
           .prepare('SELECT 1 AS present FROM schema_migrations WHERE migration_id = ?')
           .get(PROJECT_STORY_KNOWLEDGE_MIGRATION_ID),
+      ).toEqual({ present: 1 });
+      expect(
+        database
+          .prepare('SELECT 1 AS present FROM schema_migrations WHERE migration_id = ?')
+          .get(PROJECT_STORY_KNOWLEDGE_VERSIONED_LINKS_MIGRATION_ID),
       ).toEqual({ present: 1 });
       expect(
         database
@@ -303,6 +311,221 @@ describe('Story Knowledge schema', () => {
     }
 
     expect(workspaceRoot).toContain('narrativeos-story-knowledge-');
+  });
+
+  it('version-controls AI edits without changing historical snapshots', async () => {
+    const { projectId, projectRoot } = await createProject('Story Knowledge AI 版本化修改');
+    const storyKnowledge = new StoryKnowledgeService({
+      resolveProjectScope: async () => ({ projectId, projectRoot }),
+    });
+    const head = await storyKnowledge.initializeProject(projectId);
+    const initial = relationshipChangeSet(
+      projectId,
+      head.branchId,
+      head.currentRevision.revisionId,
+    );
+    const firstCommit = await storyKnowledge.commitChangeSet(initial);
+    const father = initial.nodes[0];
+    const son = initial.nodes[1];
+    const relationship = initial.relationships[0];
+    const relationshipEvent = initial.events[0];
+    const originalEvidence = initial.evidence[0];
+    if (
+      father === undefined ||
+      son === undefined ||
+      relationship === undefined ||
+      relationshipEvent === undefined ||
+      originalEvidence === undefined
+    ) {
+      throw new Error('Versioned edit fixture is incomplete.');
+    }
+
+    const predecessorEventId = randomUUID();
+    const replacementEvidenceId = randomUUID();
+    const edit = {
+      baseRevisionId: firstCommit.revision.revisionId,
+      branchId: head.branchId,
+      changeSetId: randomUUID(),
+      editIntentId: randomUUID(),
+      effects: [],
+      events: [
+        {
+          causalPredecessorIds: [],
+          discourseRange: { endOrdinal: 1, startOrdinal: 0 },
+          eventId: predecessorEventId,
+          eventRevisionId: randomUUID(),
+          eventTypeKey: 'nos.event.decision',
+          evidenceIds: [originalEvidence.evidenceId],
+          locationNodeId: null,
+          participants: [{ nodeId: father.nodeId, ordinal: 0, roleKey: 'nos.role.event.actor' }],
+          summary: '父亲决定主动说出旧房间的秘密。',
+          title: '父亲决定坦白',
+          worldRange: { endOrdinal: 6, startOrdinal: 5 },
+        },
+        {
+          ...relationshipEvent,
+          causalPredecessorIds: [predecessorEventId],
+          eventRevisionId: randomUUID(),
+          evidenceIds: [replacementEvidenceId],
+          participants: [
+            { nodeId: son.nodeId, ordinal: 0, roleKey: 'nos.role.event.affected' },
+            { nodeId: father.nodeId, ordinal: 1, roleKey: 'nos.role.event.actor' },
+          ],
+          summary: '父亲坦白，儿子第一次理解他的回避。',
+          title: '父子完成第一次坦白',
+        },
+      ],
+      evidence: [
+        {
+          evidenceId: replacementEvidenceId,
+          kind: 'author_decision' as const,
+          note: 'AI 根据用户要求强化了人物动机与因果链。',
+        },
+      ],
+      facts: [],
+      idempotencyKey: randomUUID(),
+      intent: '让父亲更主动，并强化坦白事件的因果关系。',
+      nodes: [
+        {
+          ...father,
+          description: '曾长期回避真相，如今决定主动修复父子关系。',
+          displayName: '主动坦白的父亲',
+          nodeRevisionId: randomUUID(),
+        },
+      ],
+      origin: 'ai' as const,
+      projectId,
+      reason: '验证 AI 对稳定人物、关系和事件的版本化修改。',
+      relationships: [
+        {
+          ...relationship,
+          description: '血缘不变，父子开始形成克制但真实的合作。',
+          displayName: '开始修复的父子关系',
+          participants: [
+            { nodeId: son.nodeId, ordinal: 0, roleKey: 'nos.role.kinship.child' },
+            { nodeId: father.nodeId, ordinal: 1, roleKey: 'nos.role.kinship.parent' },
+          ],
+          relationshipNodeRevisionId: randomUUID(),
+        },
+      ],
+    };
+
+    const secondCommit = await storyKnowledge.commitChangeSet(edit);
+    expect(secondCommit.revision).toMatchObject({
+      parentRevisionId: firstCommit.revision.revisionId,
+      sequence: 3,
+    });
+
+    const historical = await storyKnowledge.getSnapshot({
+      branchId: head.branchId,
+      projectId,
+      revisionId: firstCommit.revision.revisionId,
+      worldOrdinal: 10,
+    });
+    expect(historical.nodes.find((node) => node.nodeId === father.nodeId)).toMatchObject({
+      displayName: '父亲',
+      version: 1,
+    });
+    expect(historical.relationships[0]).toMatchObject({
+      displayName: '父子关系',
+      participants: [
+        { nodeId: father.nodeId, roleKey: 'nos.role.kinship.parent' },
+        { nodeId: son.nodeId, roleKey: 'nos.role.kinship.child' },
+      ],
+      version: 1,
+    });
+    expect(historical.events[0]).toMatchObject({
+      causalPredecessorIds: [],
+      evidence: [{ note: '关系弧硬节点。' }],
+      title: '父子第一次坦白',
+      version: 1,
+    });
+
+    const afterRestart = new StoryKnowledgeService({
+      resolveProjectScope: async () => ({ projectId, projectRoot }),
+    });
+    const current = await afterRestart.getSnapshot({
+      branchId: head.branchId,
+      projectId,
+      worldOrdinal: 10,
+    });
+    expect(current.nodes.find((node) => node.nodeId === father.nodeId)).toMatchObject({
+      displayName: '主动坦白的父亲',
+      version: 2,
+    });
+    expect(current.relationships[0]).toMatchObject({
+      displayName: '开始修复的父子关系',
+      participants: [
+        { nodeId: son.nodeId, roleKey: 'nos.role.kinship.child' },
+        { nodeId: father.nodeId, roleKey: 'nos.role.kinship.parent' },
+      ],
+      version: 2,
+    });
+    expect(
+      current.events.find((event) => event.eventId === relationshipEvent.eventId),
+    ).toMatchObject({
+      causalPredecessorIds: [predecessorEventId],
+      evidence: [{ note: 'AI 根据用户要求强化了人物动机与因果链。' }],
+      title: '父子完成第一次坦白',
+      version: 2,
+    });
+    await expect(afterRestart.commitChangeSet(edit)).resolves.toEqual(secondCommit);
+
+    await expect(
+      afterRestart.commitChangeSet({
+        ...edit,
+        baseRevisionId: secondCommit.revision.revisionId,
+        changeSetId: randomUUID(),
+        events: [],
+        evidence: [],
+        idempotencyKey: randomUUID(),
+        nodes: [
+          {
+            ...father,
+            nodeRevisionId: randomUUID(),
+            nodeTypeKey: 'nos.core.location',
+          },
+        ],
+        relationships: [],
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+
+    const database = new Database(path.join(projectRoot, 'project.sqlite'), { readonly: true });
+    try {
+      expect(
+        database
+          .prepare(
+            `SELECT
+              (SELECT count(*) FROM story_knowledge_canon_revisions) AS revisions,
+              (SELECT count(*) FROM story_knowledge_change_sets) AS changeSets,
+              (SELECT count(*) FROM story_knowledge_nodes) AS nodes,
+              (SELECT count(*) FROM story_knowledge_node_revisions) AS nodeRevisions,
+              (SELECT count(*) FROM story_knowledge_relationship_participants)
+                AS relationshipParticipants,
+              (SELECT count(*) FROM story_knowledge_events) AS events,
+              (SELECT count(*) FROM story_knowledge_event_revisions) AS eventRevisions,
+              (SELECT count(*) FROM story_knowledge_event_participants) AS eventParticipants,
+              (SELECT count(*) FROM story_knowledge_event_causes) AS eventCauses,
+              (SELECT count(*) FROM story_knowledge_event_revision_evidence) AS eventEvidence`,
+          )
+          .get(),
+      ).toEqual({
+        changeSets: 2,
+        eventCauses: 1,
+        eventEvidence: 3,
+        eventParticipants: 5,
+        eventRevisions: 3,
+        events: 2,
+        nodeRevisions: 5,
+        nodes: 3,
+        relationshipParticipants: 4,
+        revisions: 3,
+      });
+      expect(database.pragma('foreign_key_check')).toEqual([]);
+      expect(database.pragma('integrity_check', { simple: true })).toBe('ok');
+    } finally {
+      database.close();
+    }
   });
 });
 

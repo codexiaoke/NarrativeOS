@@ -155,6 +155,8 @@ export function dropStoryKnowledgeSchema(database: Database.Database): void {
   if (present !== undefined) {
     database.exec(`
       DROP TABLE IF EXISTS story_knowledge_event_effects;
+      DROP TABLE IF EXISTS story_knowledge_event_revision_evidence;
+      DROP TABLE IF EXISTS story_knowledge_fact_evidence;
       DROP TABLE IF EXISTS story_knowledge_evidence_links;
       DROP TABLE IF EXISTS story_knowledge_fact_terminations;
       DROP TABLE IF EXISTS story_knowledge_facts;
@@ -181,6 +183,11 @@ export function dropStoryKnowledgeSchema(database: Database.Database): void {
       DROP TABLE IF EXISTS story_knowledge_ontology_packages;
     `);
   }
+  database
+    .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0051_project_story_knowledge_versioned_links'",
+    )
+    .run();
   database
     .prepare(
       "DELETE FROM schema_migrations WHERE migration_id = '0050_project_story_knowledge_kernel'",
