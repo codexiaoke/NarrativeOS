@@ -13,7 +13,10 @@ import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { migrateProjectDatabase } from '../../workspace-project/infrastructure/migrations';
-import { AutonomousStoryCreationService } from './autonomous-story-creation-service';
+import {
+  AutonomousStoryCreationService,
+  requireCurrentWorkflowRef,
+} from './autonomous-story-creation-service';
 
 const roots: string[] = [];
 const STAGES: readonly StoryWorkflowStageId[] = [
@@ -32,6 +35,59 @@ afterEach(async () => {
 });
 
 describe('AutonomousStoryCreationService', () => {
+  it('never takes an immutable input reference from a stale downstream completion', () => {
+    const currentPlotPlanVersionId = randomUUID();
+    const stalePlotPlanVersionId = randomUUID();
+    const workflow: StoryDevelopmentWorkflow = {
+      activeStageId: 'validation',
+      definitionReleaseId: 'nos.workflow.story-development:v1',
+      progress: { completed: 1, stale: 1, total: 8 },
+      projectId: randomUUID(),
+      stages: STAGES.map((stageId) => {
+        const isCurrentScenePlan = stageId === 'scene_planning';
+        const isStaleValidation = stageId === 'validation';
+        const stageCompletion =
+          isCurrentScenePlan || isStaleValidation ? completion(stageId, 1) : null;
+        return {
+          completion:
+            stageCompletion === null
+              ? null
+              : {
+                  ...stageCompletion,
+                  output: {
+                    ...stageCompletion.output,
+                    refs: [
+                      {
+                        kind: 'plot_plan_version' as const,
+                        refId: isCurrentScenePlan
+                          ? currentPlotPlanVersionId
+                          : stalePlotPlanVersionId,
+                      },
+                    ],
+                  },
+                },
+          description: stageId,
+          isActive: stageId === 'validation',
+          label: stageId,
+          readiness: isCurrentScenePlan
+            ? ('complete' as const)
+            : isStaleValidation
+              ? ('stale' as const)
+              : ('blocked' as const),
+          requirements: [],
+          stageId,
+          staleReason: isStaleValidation ? '正式资产已经变化。' : null,
+        };
+      }),
+      status: 'active',
+      updatedAt: '2026-08-31T16:00:00.000Z',
+      version: 9,
+      workflowRunId: randomUUID(),
+    };
+
+    expect(requireCurrentWorkflowRef(workflow, 'plot_plan_version')).toBe(currentPlotPlanVersionId);
+  });
+
   it('auto-adopts six generated stages, validates, and creates a durable script handoff', async () => {
     const scope = await createScope();
     const fixture = createFixture(scope, 0);
@@ -108,7 +164,7 @@ describe('AutonomousStoryCreationService', () => {
     const startGate = new Promise<void>((resolve) => {
       releaseStart = resolve;
     });
-    const fixture = createFixture(scope, 0, startGate);
+    const fixture = createFixture(scope, 0, { startGate });
     const started = await fixture.service.start(startInput(scope.projectId));
     await vi.waitFor(() => expect(fixture.startCurrentStage).toHaveBeenCalledOnce());
 
@@ -124,12 +180,49 @@ describe('AutonomousStoryCreationService', () => {
     expect(fixture.adoptCandidate).not.toHaveBeenCalled();
     await fixture.service.close();
   });
+
+  it('stabilizes ref-only lineage refreshes before running validation', async () => {
+    const scope = await createScope();
+    const fixture = createFixture(scope, 0, { lineageRefreshesAtValidation: 2 });
+    const started = await fixture.service.start(startInput(scope.projectId));
+
+    const completed = await waitForStatus(fixture.service, scope.projectId, started.runId, [
+      'completed',
+    ]);
+
+    expect(completed.status).toBe('completed');
+    expect(fixture.runValidation).toHaveBeenCalledOnce();
+    expect(fixture.refreshAutomatedLineage).toHaveBeenCalled();
+    await fixture.service.close();
+  });
+
+  it('rewinds to the earliest semantic stale stage before continuing finalization', async () => {
+    const scope = await createScope();
+    const fixture = createFixture(scope, 0, { injectSemanticDriftAtValidation: true });
+    const started = await fixture.service.start(startInput(scope.projectId));
+
+    const completed = await waitForStatus(fixture.service, scope.projectId, started.runId, [
+      'completed',
+    ]);
+
+    expect(completed.status).toBe('completed');
+    expect(fixture.startCurrentStage).toHaveBeenCalledTimes(8);
+    expect(fixture.activate).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: scope.projectId, stageId: 'plot_structure' }),
+    );
+    expect(fixture.runValidation).toHaveBeenCalledOnce();
+    await fixture.service.close();
+  });
 });
 
 function createFixture(
   scope: { readonly projectId: string; readonly projectRoot: string },
   validationBlocksBeforePass: number,
-  startGate: Promise<void> = Promise.resolve(),
+  options: {
+    readonly injectSemanticDriftAtValidation?: boolean;
+    readonly lineageRefreshesAtValidation?: number;
+    readonly startGate?: Promise<void>;
+  } = {},
 ) {
   const workflowCompletions = new Map<StoryWorkflowStageId, StoryWorkflowStageCompletion>();
   let activeStageId: StoryWorkflowStageId = 'creative_brief';
@@ -147,6 +240,8 @@ function createFixture(
   let currentHandoff: Record<string, unknown> | null = null;
   let repairStartIndex: number | null = null;
   let validationAttempt = 0;
+  let pendingLineageRefreshes = options.lineageRefreshesAtValidation ?? 0;
+  let semanticDriftInjected = false;
 
   const workflow = (): StoryDevelopmentWorkflow => {
     const completed = [...workflowCompletions.keys()].filter(
@@ -198,7 +293,7 @@ function createFixture(
     return workflow();
   });
   const startCurrentStage = vi.fn(async (input: { readonly instruction: string }) => {
-    await startGate;
+    await (options.startGate ?? Promise.resolve());
     if (input.instruction.length === 0) throw new Error('instruction missing');
     const runId = randomUUID();
     candidates.set(activeStageId, { candidateId: randomUUID(), runId, status: 'pending' });
@@ -250,6 +345,9 @@ function createFixture(
   });
   const cancel = vi.fn(async () => ({}));
   const runValidation = vi.fn(async () => {
+    if (pendingLineageRefreshes > 0) {
+      throw new Error('Validation started before immutable lineage stabilized.');
+    }
     validationAttempt += 1;
     const blocked = validationAttempt <= validationBlocksBeforePass;
     currentReport = {
@@ -277,6 +375,24 @@ function createFixture(
       status: 'ready',
     };
     return currentHandoff;
+  });
+  const refreshAutomatedLineage = vi.fn(async () => {
+    if (
+      activeStageId === 'validation' &&
+      options.injectSemanticDriftAtValidation === true &&
+      !semanticDriftInjected
+    ) {
+      semanticDriftInjected = true;
+      for (const staleStageId of STAGES.slice(STAGES.indexOf('plot_structure'))) {
+        staleStages.add(staleStageId);
+      }
+      return workflow();
+    }
+    if (activeStageId === 'validation' && pendingLineageRefreshes > 0) {
+      pendingLineageRefreshes -= 1;
+      workflowVersion += 1;
+    }
+    return workflow();
   });
   const service = new AutonomousStoryCreationService({
     creativeBriefs: {
@@ -315,12 +431,19 @@ function createFixture(
       cancel,
       getWorkspace: async (_projectId: string, stageId: StoryWorkflowStageId) => workspace(stageId),
     } as never,
-    workflows: { activate, completeAutomated, get: async () => workflow() } as never,
+    workflows: {
+      activate,
+      completeAutomated,
+      get: async () => workflow(),
+      refreshAutomatedLineage,
+    } as never,
   });
   return {
+    activate,
     adoptCandidate,
     createHandoff,
     runValidation,
+    refreshAutomatedLineage,
     service,
     startCurrentStage,
     workflowCompletions,

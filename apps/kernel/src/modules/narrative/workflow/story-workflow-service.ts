@@ -20,6 +20,7 @@ import {
   assertStageCanComplete,
   composeStoryWorkflow,
   outputFor,
+  storyWorkflowOutputRefsEqual,
 } from './story-workflow-gates';
 
 export class StoryWorkflowService {
@@ -81,6 +82,55 @@ export class StoryWorkflowService {
     input: NarrativeCompleteStoryWorkflowStageRequest['payload'],
   ): Promise<StoryDevelopmentWorkflow> {
     return this.#complete(input, 'automation');
+  }
+
+  public refreshAutomatedLineage(input: {
+    readonly expectedWorkflowVersion: number;
+    readonly idempotencyKey: string;
+    readonly projectId: string;
+    readonly reason: string;
+  }): Promise<StoryDevelopmentWorkflow> {
+    return this.#withRepository(input.projectId, (repository) => {
+      const state = repository.read();
+      const workflow = composeStoryWorkflow(input.projectId, state);
+      const stage = workflow.stages.find((candidate) => {
+        const completion = candidate.completion;
+        if (
+          completion === null ||
+          candidate.readiness !== 'stale' ||
+          candidate.requirements.some(({ kind, satisfied }) => kind === 'hard' && !satisfied)
+        ) {
+          return false;
+        }
+        const currentOutput = outputFor(candidate.stageId, state.facts);
+        return (
+          completion.output.fingerprint === currentOutput.fingerprint &&
+          !storyWorkflowOutputRefsEqual(completion.output.refs, currentOutput.refs)
+        );
+      });
+      if (stage === undefined) return workflow;
+      const output = outputFor(stage.stageId, state.facts);
+      repository.refreshCompletion({
+        expectedVersion: input.expectedWorkflowVersion,
+        idempotencyKey: input.idempotencyKey,
+        ids: { ...mutationIds(), completionId: randomUUID() },
+        intentHash: storyWorkflowIntentHash({
+          operation: 'refresh_lineage',
+          reason: input.reason,
+          stageId: stage.stageId,
+        }),
+        output,
+        reason: input.reason,
+        stageId: stage.stageId,
+      });
+      const result = composeStoryWorkflow(input.projectId, repository.read());
+      this.options.logger.info('narrative.story-workflow-lineage-refreshed', {
+        projectId: input.projectId,
+        stageId: stage.stageId,
+        version: result.version,
+      });
+      return result;
+    });
   }
 
   #complete(

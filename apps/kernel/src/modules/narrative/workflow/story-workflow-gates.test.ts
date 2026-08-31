@@ -284,4 +284,24 @@ describe('story workflow gates', () => {
     expect(workflow.stages[6]?.readiness).toBe('stale');
     expect(workflow.stages[7]?.readiness).toBe('stale');
   });
+
+  it('keeps structure current but refreshes exact scene lineage after a version-only rotation', () => {
+    const state = completeState();
+    const workflow = composeStoryWorkflow(projectId, {
+      ...state,
+      facts: { ...state.facts, plotPlanVersionId: 'plot-v2' },
+      run: state.run === null ? null : { ...state.run, activeStageId: 'scene_planning' },
+    });
+
+    expect(workflow.stages[4]?.readiness).toBe('complete');
+    expect(workflow.stages[5]?.readiness).toBe('stale');
+    expect(workflow.stages[5]?.staleReason).toContain('正式资产已经变化');
+    expect(workflow.stages.slice(6).every(({ readiness }) => readiness === 'stale')).toBe(true);
+    expect(
+      workflow.stages[5]?.requirements.find(({ requirementId }) =>
+        requirementId.endsWith('.previous'),
+      )?.satisfied,
+    ).toBe(true);
+    expect(() => assertStageCanComplete(workflow, 'scene_planning')).not.toThrow();
+  });
 });

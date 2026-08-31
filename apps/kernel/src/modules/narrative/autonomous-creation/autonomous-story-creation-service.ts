@@ -67,7 +67,10 @@ export class AutonomousStoryCreationService {
       readonly projectScopes: ProjectScopeResolver;
       readonly storyCore: Pick<StoryAgentService, 'adopt' | 'cancel' | 'getWorkspace'>;
       readonly storyStages: Pick<StoryStageAgentService, 'adopt' | 'cancel' | 'getWorkspace'>;
-      readonly workflows: Pick<StoryWorkflowService, 'activate' | 'completeAutomated' | 'get'>;
+      readonly workflows: Pick<
+        StoryWorkflowService,
+        'activate' | 'completeAutomated' | 'get' | 'refreshAutomatedLineage'
+      >;
       readonly now?: (() => string) | undefined;
       readonly pause?: ((milliseconds: number, signal: AbortSignal) => Promise<void>) | undefined;
     },
@@ -256,6 +259,31 @@ export class AutonomousStoryCreationService {
             stageId: remediationStageId,
           });
         }
+      }
+      const lineageVersion = workflow.version;
+      workflow = await this.options.workflows.refreshAutomatedLineage({
+        expectedWorkflowVersion: workflow.version,
+        idempotencyKey: deterministicUuid(runId, `lineage-refresh:${String(workflow.version)}`),
+        projectId,
+        reason: '同步正式资产的最新不可变版本引用，避免沿用旧版故事或剧情规划。',
+      });
+      if (workflow.version !== lineageVersion) continue;
+      const nextStage = workflow.stages.find(({ readiness }) => readiness !== 'complete');
+      if (
+        nextStage !== undefined &&
+        STORY_STAGES.indexOf(workflow.activeStageId) > STORY_STAGES.indexOf(nextStage.stageId)
+      ) {
+        await this.#cancelChild(execution).catch(() => undefined);
+        await this.options.workflows.activate({
+          expectedWorkflowVersion: workflow.version,
+          idempotencyKey: deterministicUuid(
+            runId,
+            `lineage-repair:${String(workflow.version)}:${nextStage.stageId}:activate`,
+          ),
+          projectId,
+          stageId: nextStage.stageId,
+        });
+        continue;
       }
       const completedStageIds = workflow.stages
         .filter(({ readiness }) => readiness === 'complete')
@@ -552,8 +580,8 @@ export class AutonomousStoryCreationService {
         : await this.options.finalization.runValidation({
             expectedCurrentValidationReportVersionId:
               workspace.currentReport?.validationReportVersionId ?? null,
-            expectedPlotPlanVersionId: requireWorkflowRef(workflow, 'plot_plan_version'),
-            expectedStoryBaselineId: requireWorkflowRef(workflow, 'story_baseline'),
+            expectedPlotPlanVersionId: requireCurrentWorkflowRef(workflow, 'plot_plan_version'),
+            expectedStoryBaselineId: requireCurrentWorkflowRef(workflow, 'story_baseline'),
             idempotencyKey: deterministicUuid(
               execution.run.runId,
               `validation:repair:${String(execution.validationRepairCycle)}:run:${String(workflow.version)}`,
@@ -626,15 +654,15 @@ export class AutonomousStoryCreationService {
       await this.options.finalization.createHandoff({
         expectedCurrentScriptHandoffVersionId:
           workspace.currentHandoff?.scriptHandoffVersionId ?? null,
-        expectedPlotPlanVersionId: requireWorkflowRef(workflow, 'plot_plan_version'),
-        expectedStoryBaselineId: requireWorkflowRef(workflow, 'story_baseline'),
+        expectedPlotPlanVersionId: requireCurrentWorkflowRef(workflow, 'plot_plan_version'),
+        expectedStoryBaselineId: requireCurrentWorkflowRef(workflow, 'story_baseline'),
         idempotencyKey: deterministicUuid(
           execution.run.runId,
           `script_handoff:repair:${String(execution.validationRepairCycle)}:create:${String(workflow.version)}`,
         ),
         projectId: execution.run.projectId,
         reason: '用户已授权一条龙创作，锁定通过检查的故事与剧情规划供剧本生成使用。',
-        validationReportVersionId: requireWorkflowRef(workflow, 'validation_report_version'),
+        validationReportVersionId: requireCurrentWorkflowRef(workflow, 'validation_report_version'),
       });
       await this.#assertActive(execution.run.projectId, execution.run.runId, signal);
     }
@@ -794,11 +822,12 @@ function earliestGenerativeRemediationStage(
   );
 }
 
-function requireWorkflowRef(
+export function requireCurrentWorkflowRef(
   workflow: StoryDevelopmentWorkflow,
   kind: 'plot_plan_version' | 'story_baseline' | 'validation_report_version',
 ): string {
   for (const stage of workflow.stages.toReversed()) {
+    if (stage.readiness !== 'complete') continue;
     const ref = stage.completion?.output.refs.find((candidate) => candidate.kind === kind);
     if (ref !== undefined) return ref.refId;
   }

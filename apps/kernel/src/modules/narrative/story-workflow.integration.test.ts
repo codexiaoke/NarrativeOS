@@ -17,6 +17,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createKernelService } from '../../kernel-service';
 import { confirmTargetNarrativeClassification } from '../../test-support/narrative-classification';
 import { seedCompleteStoryCore } from '../../test-support/story-core';
+import {
+  SqliteStoryWorkflowRepository,
+  storyWorkflowIntentHash,
+} from './workflow/sqlite-story-workflow-repository';
 
 const cleanupPaths: string[] = [];
 const logger = { error: () => undefined, info: () => undefined, warn: () => undefined };
@@ -209,5 +213,132 @@ describe('guided story development workflow', () => {
     );
     expect(response).toMatchObject({ error: { code: 'VALIDATION_ERROR' }, ok: false });
     await service.close();
+  });
+
+  it('refreshes an adopted immutable reference idempotently without moving the active stage', async () => {
+    const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-story-workflow-'));
+    cleanupPaths.push(workspaceRoot);
+    const service = await createKernelService({ logger, workspaceRoot });
+    const created = await service.handle(
+      createProjectCreateRequest(randomUUID(), {
+        creationSource: 'blank',
+        deliveryClassification,
+        idempotencyKey: randomUUID(),
+        name: '工作流血缘刷新',
+      }),
+    );
+    if (created?.ok !== true || created.operation !== 'project.create') {
+      throw new Error('Project creation failed.');
+    }
+    const projectId = created.result.projectId;
+    const projectRoot = path.join(workspaceRoot, 'projects', `${projectId}.nosproj`);
+    const repository = await SqliteStoryWorkflowRepository.open({ projectId, projectRoot });
+    const workflowRunId = randomUUID();
+    const oldPlotPlanVersionId = randomUUID();
+    const newPlotPlanVersionId = randomUUID();
+    const fingerprint = 'a'.repeat(64);
+    const mutationIds = () => ({
+      auditId: randomUUID(),
+      eventId: randomUUID(),
+      occurredAt: new Date().toISOString(),
+      workflowRunId,
+    });
+
+    try {
+      repository.activate({
+        expectedVersion: 0,
+        idempotencyKey: randomUUID(),
+        ids: mutationIds(),
+        intentHash: storyWorkflowIntentHash({ operation: 'activate', stageId: 'plot_structure' }),
+        stageId: 'plot_structure',
+      });
+      repository.complete({
+        completedBy: 'automation',
+        expectedVersion: 1,
+        idempotencyKey: randomUUID(),
+        ids: { ...mutationIds(), completionId: randomUUID() },
+        intentHash: storyWorkflowIntentHash({ operation: 'complete', stageId: 'plot_structure' }),
+        output: {
+          fingerprint,
+          metrics: { scenes: 3 },
+          refs: [{ kind: 'plot_plan_version', refId: oldPlotPlanVersionId }],
+        },
+        reason: '正式剧情结构已经采用。',
+        stageId: 'plot_structure',
+      });
+      repository.activate({
+        expectedVersion: 2,
+        idempotencyKey: randomUUID(),
+        ids: mutationIds(),
+        intentHash: storyWorkflowIntentHash({ operation: 'activate', stageId: 'validation' }),
+        stageId: 'validation',
+      });
+
+      const idempotencyKey = randomUUID();
+      const intentHash = storyWorkflowIntentHash({
+        operation: 'refresh_lineage',
+        stageId: 'plot_structure',
+      });
+      const refresh = {
+        expectedVersion: 3,
+        idempotencyKey,
+        ids: { ...mutationIds(), completionId: randomUUID() },
+        intentHash,
+        output: {
+          fingerprint,
+          metrics: { scenes: 3 },
+          refs: [{ kind: 'plot_plan_version' as const, refId: newPlotPlanVersionId }],
+        },
+        reason: '语义内容未变，仅同步新的不可变剧情版本引用。',
+        stageId: 'plot_structure' as const,
+      };
+      repository.refreshCompletion(refresh);
+      repository.refreshCompletion(refresh);
+
+      const state = repository.read();
+      expect(state.run).toMatchObject({ activeStageId: 'validation', version: 4, workflowRunId });
+      expect(state.completions.get('plot_structure')).toMatchObject({
+        completedBy: 'automation',
+        output: {
+          fingerprint,
+          refs: [{ kind: 'plot_plan_version', refId: newPlotPlanVersionId }],
+        },
+        workflowVersion: 4,
+      });
+      expect(() =>
+        repository.refreshCompletion({
+          ...refresh,
+          intentHash: storyWorkflowIntentHash({ operation: 'different' }),
+        }),
+      ).toThrow('idempotency key was reused');
+      expect(() =>
+        repository.refreshCompletion({
+          ...refresh,
+          expectedVersion: 3,
+          idempotencyKey: randomUUID(),
+          ids: { ...mutationIds(), completionId: randomUUID() },
+        }),
+      ).toThrow('version changed');
+
+      const database = new Database(path.join(projectRoot, 'project.sqlite'), { readonly: true });
+      try {
+        expect(
+          database
+            .prepare(
+              `SELECT
+                (SELECT COUNT(*) FROM narrative_story_workflow_stage_completions) AS completions,
+                (SELECT COUNT(*) FROM narrative_story_workflow_commands) AS commands,
+                (SELECT COUNT(*) FROM narrative_story_workflow_audit_log) AS audits`,
+            )
+            .get(),
+        ).toEqual({ audits: 4, commands: 4, completions: 2 });
+        expect(database.pragma('integrity_check')).toEqual([{ integrity_check: 'ok' }]);
+      } finally {
+        database.close();
+      }
+    } finally {
+      await repository.close();
+      await service.close();
+    }
   });
 });

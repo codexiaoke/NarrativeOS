@@ -126,20 +126,22 @@ export class SqliteStoryWorkflowRepository {
     readonly ids: StoryWorkflowMutationIds;
     readonly stageId: StoryWorkflowStageId;
   }): void {
-    this.database.transaction(() => {
-      if (this.#replay(input.idempotencyKey, input.intentHash)) return;
-      const run = this.#assertVersion(input.expectedVersion);
-      const version = input.expectedVersion + 1;
-      this.#upsertRun(run, input.ids.workflowRunId, input.stageId, version, input.ids.occurredAt);
-      this.#recordCommand(
-        input.idempotencyKey,
-        input.intentHash,
-        'activate',
-        version,
-        input.ids.occurredAt,
-      );
-      this.#recordEvent(input.ids, 'StoryWorkflowStageActivated', input.stageId, version);
-    })();
+    this.database
+      .transaction(() => {
+        if (this.#replay(input.idempotencyKey, input.intentHash)) return;
+        const run = this.#assertVersion(input.expectedVersion);
+        const version = input.expectedVersion + 1;
+        this.#upsertRun(run, input.ids.workflowRunId, input.stageId, version, input.ids.occurredAt);
+        this.#recordCommand(
+          input.idempotencyKey,
+          input.intentHash,
+          'activate',
+          version,
+          input.ids.occurredAt,
+        );
+        this.#recordEvent(input.ids, 'StoryWorkflowStageActivated', input.stageId, version);
+      })
+      .immediate();
   }
 
   public complete(input: {
@@ -152,46 +154,102 @@ export class SqliteStoryWorkflowRepository {
     readonly reason: string;
     readonly stageId: StoryWorkflowStageId;
   }): void {
-    this.database.transaction(() => {
-      if (this.#replay(input.idempotencyKey, input.intentHash)) return;
-      const run = this.#assertVersion(input.expectedVersion);
-      const activeStageId = run?.activeStageId ?? 'creative_brief';
-      if (activeStageId !== input.stageId) {
-        throw new NarrativeError(
-          'CONFLICT',
-          'Only the active story workflow stage can be completed.',
-        );
-      }
-      const version = input.expectedVersion + 1;
-      this.#upsertRun(run, input.ids.workflowRunId, input.stageId, version, input.ids.occurredAt);
-      this.database
-        .prepare(
-          `INSERT INTO narrative_story_workflow_stage_completions (
+    this.database
+      .transaction(() => {
+        if (this.#replay(input.idempotencyKey, input.intentHash)) return;
+        const run = this.#assertVersion(input.expectedVersion);
+        const activeStageId = run?.activeStageId ?? 'creative_brief';
+        if (activeStageId !== input.stageId) {
+          throw new NarrativeError(
+            'CONFLICT',
+            'Only the active story workflow stage can be completed.',
+          );
+        }
+        const version = input.expectedVersion + 1;
+        this.#upsertRun(run, input.ids.workflowRunId, input.stageId, version, input.ids.occurredAt);
+        this.database
+          .prepare(
+            `INSERT INTO narrative_story_workflow_stage_completions (
             completion_id, workflow_run_id, stage_id, workflow_version, completed_by,
             reason, output_fingerprint, output_refs_json, output_metrics_json, completed_at
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          input.ids.completionId,
-          run?.workflowRunId ?? input.ids.workflowRunId,
-          input.stageId,
+          )
+          .run(
+            input.ids.completionId,
+            run?.workflowRunId ?? input.ids.workflowRunId,
+            input.stageId,
+            version,
+            input.completedBy,
+            input.reason,
+            input.output.fingerprint,
+            JSON.stringify(input.output.refs),
+            JSON.stringify(input.output.metrics),
+            input.ids.occurredAt,
+          );
+        this.#recordCommand(
+          input.idempotencyKey,
+          input.intentHash,
+          'complete',
           version,
-          input.completedBy,
-          input.reason,
-          input.output.fingerprint,
-          JSON.stringify(input.output.refs),
-          JSON.stringify(input.output.metrics),
           input.ids.occurredAt,
         );
-      this.#recordCommand(
-        input.idempotencyKey,
-        input.intentHash,
-        'complete',
-        version,
-        input.ids.occurredAt,
-      );
-      this.#recordEvent(input.ids, 'StoryWorkflowStageCompleted', input.stageId, version);
-    })();
+        this.#recordEvent(input.ids, 'StoryWorkflowStageCompleted', input.stageId, version);
+      })
+      .immediate();
+  }
+
+  public refreshCompletion(input: {
+    readonly expectedVersion: number;
+    readonly idempotencyKey: string;
+    readonly ids: StoryWorkflowMutationIds & { readonly completionId: string };
+    readonly intentHash: string;
+    readonly output: StoryWorkflowOutputSnapshot;
+    readonly reason: string;
+    readonly stageId: StoryWorkflowStageId;
+  }): void {
+    this.database
+      .transaction(() => {
+        if (this.#replay(input.idempotencyKey, input.intentHash)) return;
+        const run = this.#assertVersion(input.expectedVersion);
+        if (run === null || !this.#readCompletions().has(input.stageId)) {
+          throw new NarrativeError('CONFLICT', 'Story workflow completion is unavailable.');
+        }
+        const version = input.expectedVersion + 1;
+        this.#upsertRun(
+          run,
+          input.ids.workflowRunId,
+          run.activeStageId,
+          version,
+          input.ids.occurredAt,
+        );
+        this.database
+          .prepare(
+            `INSERT INTO narrative_story_workflow_stage_completions (
+            completion_id, workflow_run_id, stage_id, workflow_version, completed_by,
+            reason, output_fingerprint, output_refs_json, output_metrics_json, completed_at
+          ) VALUES (?, ?, ?, ?, 'automation', ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            input.ids.completionId,
+            run.workflowRunId,
+            input.stageId,
+            version,
+            input.reason,
+            input.output.fingerprint,
+            JSON.stringify(input.output.refs),
+            JSON.stringify(input.output.metrics),
+            input.ids.occurredAt,
+          );
+        this.#recordCommand(
+          input.idempotencyKey,
+          input.intentHash,
+          'complete',
+          version,
+          input.ids.occurredAt,
+        );
+        this.#recordEvent(input.ids, 'StoryWorkflowStageCompleted', input.stageId, version);
+      })
+      .immediate();
   }
 
   #readRun(): WorkflowRunRow | null {
@@ -562,13 +620,16 @@ export class SqliteStoryWorkflowRepository {
         );
       return;
     }
-    this.database
+    const result = this.database
       .prepare(
         `UPDATE narrative_story_workflow_runs
         SET active_stage_id = ?, version = ?, updated_at = ?
         WHERE workflow_run_id = ? AND project_id = ? AND version = ?`,
       )
       .run(activeStageId, version, occurredAt, run.workflowRunId, this.projectId, run.version);
+    if (result.changes !== 1) {
+      throw new NarrativeError('CONFLICT', 'Story workflow version changed. Refresh and retry.');
+    }
   }
 
   #recordCommand(

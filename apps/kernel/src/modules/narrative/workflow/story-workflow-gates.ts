@@ -33,7 +33,8 @@ export function composeStoryWorkflow(
             (requirement) => !requirement.requirementId.endsWith('.previous'),
           );
     const ownOutputChanged =
-      completion !== null && completion.output.fingerprint !== output.fingerprint;
+      completion !== null &&
+      !storyWorkflowOutputsEqual(definition.stageId, completion.output, output);
     const isStale = completion !== null && (ownOutputChanged || upstreamIsStale);
     const readiness = hasBlockingRequirement
       ? 'blocked'
@@ -145,6 +146,33 @@ export function outputFor(
     },
     refs,
   };
+}
+
+export function storyWorkflowOutputRefsEqual(
+  left: StoryWorkflowOutputSnapshot['refs'],
+  right: StoryWorkflowOutputSnapshot['refs'],
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((ref, index) => ref.kind === right[index]?.kind && ref.refId === right[index]?.refId)
+  );
+}
+
+export function storyWorkflowOutputsEqual(
+  stageId: StoryWorkflowStageId,
+  left: StoryWorkflowOutputSnapshot,
+  right: StoryWorkflowOutputSnapshot,
+): boolean {
+  return (
+    left.fingerprint === right.fingerprint &&
+    (!stageTracksExactImmutableRefs(stageId) || storyWorkflowOutputRefsEqual(left.refs, right.refs))
+  );
+}
+
+function stageTracksExactImmutableRefs(stageId: StoryWorkflowStageId): boolean {
+  // These stages own a slice inside a larger immutable aggregate. A downstream write can rotate
+  // the aggregate id without changing the slice; their semantic fingerprint remains authoritative.
+  return !['world_building', 'storyline', 'plot_structure'].includes(stageId);
 }
 
 function requirementsFor(
@@ -369,7 +397,10 @@ function completionsAreCurrentThrough(
 ): boolean {
   return STORY_WORKFLOW_STAGE_DEFINITIONS.slice(0, finalIndex + 1).every(({ stageId }) => {
     const completion = state.completions.get(stageId);
-    return completion?.output.fingerprint === outputFor(stageId, state.facts).fingerprint;
+    return (
+      completion !== undefined &&
+      storyWorkflowOutputsEqual(stageId, completion.output, outputFor(stageId, state.facts))
+    );
   });
 }
 
