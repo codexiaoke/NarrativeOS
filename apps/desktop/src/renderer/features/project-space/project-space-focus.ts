@@ -13,6 +13,9 @@ const PROJECT_TOOL_NAMES = [
   'plot.get_plan',
   'script.get_episode',
   'script.get_scene',
+  'script.review_episode_candidate',
+  'script.start_episode_draft',
+  'script.start_remaining_drafts',
   'directing.get_scene',
   'directing.start_scene_design',
   'directing.review_scene_candidate',
@@ -152,6 +155,27 @@ export function projectSpaceFocusFromTool(
       // The gateway intentionally accepts either a Script Scene id or a Scene Contract id
       // under the same argument. The input alone cannot prove which card key is safe to use.
       target: { label: '场景' },
+    };
+  }
+  if (toolName === 'script.start_episode_draft' || toolName === 'script.review_episode_candidate') {
+    const episodeNumber = episodeNumberInput(event.input);
+    if (episodeNumber === null) return null;
+    return {
+      ...base,
+      moduleId: 'production',
+      tabId: 'pending',
+      target: {
+        key: `episode:${String(episodeNumber)}`,
+        label: `第 ${String(episodeNumber)} 集分集剧本`,
+      },
+    };
+  }
+  if (toolName === 'script.start_remaining_drafts') {
+    return {
+      ...base,
+      moduleId: 'production',
+      tabId: 'pending',
+      target: { label: '批量分集剧本' },
     };
   }
   if (

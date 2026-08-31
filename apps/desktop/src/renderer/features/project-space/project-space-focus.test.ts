@@ -17,6 +17,27 @@ describe('projectSpaceFocusFromTool', () => {
     ['script.get_episode', { episodeNumber: 2 }, 'script', 'episodes', '第 2 集'],
     ['script.get_scene', { sceneId: ENTITY_ID }, 'script', 'scenes', '场景'],
     [
+      'script.start_episode_draft',
+      { episodeNumber: 2, instruction: '继续写第二集。' },
+      'production',
+      'pending',
+      '第 2 集分集剧本',
+    ],
+    [
+      'script.review_episode_candidate',
+      { decision: 'adopt', episodeNumber: 2 },
+      'production',
+      'pending',
+      '第 2 集分集剧本',
+    ],
+    [
+      'script.start_remaining_drafts',
+      { instruction: '继续写完剩余分集。' },
+      'production',
+      'pending',
+      '批量分集剧本',
+    ],
+    [
       'directing.get_scene',
       { episodeNumber: 1, sceneNumber: 2 },
       'storyboard',
@@ -181,6 +202,12 @@ describe('projectSpaceFocusFromTool', () => {
     ).toBeNull();
     expect(
       projectSpaceFocusFromTool(PROJECT_ID, toolEvent('script.get_episode', { episodeNumber: 0 })),
+    ).toBeNull();
+    expect(
+      projectSpaceFocusFromTool(
+        PROJECT_ID,
+        toolEvent('script.start_episode_draft', { episodeNumber: '2' }),
+      ),
     ).toBeNull();
     expect(
       projectSpaceFocusFromTool(

@@ -308,7 +308,7 @@ export type ProjectSpaceViewData =
       readonly plot: PlotPlanSnapshot;
       readonly plotStructure: StoryPlotStageAgentWorkspace;
       readonly scenePlanning: StoryPlotStageAgentWorkspace;
-      readonly screenplay: ScreenplayAgentWorkspace;
+      readonly screenplays: readonly ScreenplayAgentWorkspace[];
       readonly shotDesign: SceneShotAgentProjectWorkspace;
       readonly storyboardPanels: StoryboardPanelAgentProjectWorkspace;
       readonly storyCore: StoryAgentWorkspace;
@@ -536,7 +536,7 @@ export async function loadProjectSpaceView(input: {
       storyline,
       plotStructure,
       scenePlanning,
-      screenplay,
+      screenplays,
       directing,
       shotDesign,
       storyboardPanels,
@@ -549,7 +549,7 @@ export async function loadProjectSpaceView(input: {
       getStoryStage(project.projectId, 'storyline'),
       getStoryPlotStage(project.projectId, 'plot_structure'),
       getStoryPlotStage(project.projectId, 'scene_planning'),
-      bridge.narrative.getScreenplayAgentWorkspace(project.projectId, null),
+      getPendingScreenplayWorkspaces(bridge, project.projectId),
       listDirecting(project.projectId),
       listShotDesign?.(project.projectId) ??
         Promise.resolve({ items: [], projectId: project.projectId, truncated: false }),
@@ -565,7 +565,7 @@ export async function loadProjectSpaceView(input: {
       plot,
       plotStructure,
       scenePlanning,
-      screenplay,
+      screenplays,
       shotDesign,
       storyboardPanels,
       storyCore,
@@ -587,6 +587,27 @@ export async function loadProjectSpaceView(input: {
     getScripts(bridge, project.projectId),
   ]);
   return { kind: 'projectVersions', overview, plot, scripts };
+}
+
+async function getPendingScreenplayWorkspaces(
+  bridge: ProjectSpaceBridge,
+  projectId: string,
+): Promise<readonly ScreenplayAgentWorkspace[]> {
+  const overview = await bridge.narrative.getScreenplayAgentWorkspace(projectId, null);
+  const reviewableEpisodeIds = overview.episodes
+    .filter(
+      (episode) =>
+        episode.state === 'failed' ||
+        episode.state === 'generating' ||
+        episode.state === 'reviewable',
+    )
+    .map((episode) => episode.episodeContractId);
+  if (reviewableEpisodeIds.length === 0) return [overview];
+  return Promise.all(
+    reviewableEpisodeIds.map((episodeContractId) =>
+      bridge.narrative.getScreenplayAgentWorkspace(projectId, episodeContractId),
+    ),
+  );
 }
 
 function getCurrentPlot(bridge: ProjectSpaceBridge, projectId: string): Promise<PlotPlanSnapshot> {

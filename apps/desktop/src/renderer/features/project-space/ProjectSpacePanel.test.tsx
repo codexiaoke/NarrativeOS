@@ -905,7 +905,10 @@ describe('ProjectSpacePanel', () => {
     render(
       <ProjectSpacePanel
         bridge={runtime}
-        focusRequest={focusRequest('production', 'pending', { label: '检查 AI 的创作结果' })}
+        focusRequest={focusRequest('production', 'pending', {
+          key: 'episode:1',
+          label: '检查第 1 集剧本',
+        })}
         onClose={() => {}}
         project={project}
       />,
@@ -943,6 +946,11 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByText('“姐，是你吗？”')).toBeTruthy();
     expect(screen.getByText(/林舟（画内）/u)).toBeTruthy();
     expect(screen.getByText(/隔着人潮，几乎不敢确认。 · 情绪：迟疑与期待/u)).toBeTruthy();
+    expect(
+      document
+        .querySelector('[data-project-focus-key="episode:1"]')
+        ?.getAttribute('data-ai-focused'),
+    ).toBe('');
     expect(screen.queryByText('不应向普通用户展示的推理过程')).toBeNull();
     expect(screen.queryByText(EXISTING_EVENT_ID)).toBeNull();
     expect(screen.queryByText(EXISTING_EVENT_VERSION_ID)).toBeNull();

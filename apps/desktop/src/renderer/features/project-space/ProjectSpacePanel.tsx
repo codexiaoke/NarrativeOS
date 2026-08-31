@@ -732,6 +732,7 @@ function ProjectSpaceContent({
       <PendingCandidatesContent
         creativeBrief={data.creativeBrief}
         directing={data.directing}
+        focusTargetKey={focusTargetKey}
         onOpenModelSettings={onOpenModelSettings}
         onReviewCandidate={onReviewCandidate}
         plot={data.plot}
@@ -739,7 +740,7 @@ function ProjectSpaceContent({
         reviewInProgress={reviewInProgress}
         reviewingCandidateId={reviewingCandidateId}
         scenePlanning={data.scenePlanning}
-        screenplay={data.screenplay}
+        screenplays={data.screenplays}
         shotDesign={data.shotDesign}
         storyboardPanels={data.storyboardPanels}
         storyCore={data.storyCore}
@@ -1798,6 +1799,7 @@ function TruncationNotice({ shown, total }: { readonly shown: number; readonly t
 function PendingCandidatesContent({
   creativeBrief,
   directing,
+  focusTargetKey,
   onOpenModelSettings,
   onReviewCandidate,
   plot,
@@ -1805,7 +1807,7 @@ function PendingCandidatesContent({
   reviewInProgress,
   reviewingCandidateId,
   scenePlanning,
-  screenplay,
+  screenplays,
   shotDesign,
   storyboardPanels,
   storyCore,
@@ -1815,6 +1817,7 @@ function PendingCandidatesContent({
 }: {
   readonly creativeBrief: CreativeBriefAgentWorkspace;
   readonly directing: SceneDirectingAgentProjectWorkspace;
+  readonly focusTargetKey?: string | undefined;
   readonly onOpenModelSettings?: (() => void) | undefined;
   readonly onReviewCandidate: (
     kind: CandidateKind,
@@ -1826,7 +1829,7 @@ function PendingCandidatesContent({
   readonly reviewInProgress: boolean;
   readonly reviewingCandidateId: string | null;
   readonly scenePlanning: StoryPlotStageAgentWorkspace;
-  readonly screenplay: ScreenplayAgentWorkspace;
+  readonly screenplays: readonly ScreenplayAgentWorkspace[];
   readonly shotDesign: SceneShotAgentProjectWorkspace;
   readonly storyboardPanels: StoryboardPanelAgentProjectWorkspace;
   readonly storyCore: StoryAgentWorkspace;
@@ -1840,8 +1843,15 @@ function PendingCandidatesContent({
   const storylineCandidate = storyline.latestCandidate;
   const plotCandidate = plotStructure.latestCandidate;
   const sceneCandidate = scenePlanning.latestCandidate;
-  const screenplayCandidate = screenplay.latestCandidate;
-  const hasScreenplayWork = screenplay.generationBatch !== null;
+  const screenplayGenerationWorkspace = screenplays.find(
+    (workspace) => workspace.generationBatch !== null,
+  );
+  const hasVisibleScreenplayWork = screenplays.some(
+    (workspace) =>
+      workspace.latestCandidate?.status === 'pending' ||
+      workspace.generationBatch !== null ||
+      (workspace.activeRun !== null && workspace.activeRun.status !== 'reviewable'),
+  );
   if (
     briefCandidate?.status !== 'pending' &&
     coreCandidate?.status !== 'pending' &&
@@ -1849,15 +1859,13 @@ function PendingCandidatesContent({
     storylineCandidate?.status !== 'pending' &&
     plotCandidate?.status !== 'pending' &&
     sceneCandidate?.status !== 'pending' &&
-    screenplayCandidate?.status !== 'pending' &&
     creativeBrief.activeRun === null &&
     storyCore.activeRun === null &&
     worldBuilding.activeRun === null &&
     storyline.activeRun === null &&
     plotStructure.activeRun === null &&
     scenePlanning.activeRun === null &&
-    screenplay.activeRun === null &&
-    !hasScreenplayWork &&
+    !hasVisibleScreenplayWork &&
     directing.items.length === 0 &&
     shotDesign.items.length === 0 &&
     storyboardPanels.items.length === 0
@@ -2008,26 +2016,52 @@ function PendingCandidatesContent({
             worldSnapshot={worldSnapshot}
           />
         )}
-      <CandidateRunState
-        label="分集剧本"
-        onOpenModelSettings={onOpenModelSettings}
-        workspace={screenplay}
-      />
-      {screenplayCandidate?.status === 'pending' && (
-        <ScreenplayCandidateCard
-          candidate={screenplayCandidate}
-          episodes={screenplay.episodes}
-          onReviewCandidate={onReviewCandidate}
-          readiness={screenplay.reviewReadiness.state}
-          reviewDisabled={reviewInProgress}
-          reviewing={reviewingCandidateId === screenplayCandidate.candidateId}
-          worldSnapshot={worldSnapshot}
-        />
-      )}
-      {hasScreenplayWork && (
+      {screenplays.map((workspace) => {
+        const candidate = workspace.latestCandidate;
+        const episode = workspace.episodes.find(
+          (item) => item.episodeContractId === workspace.episodeContractId,
+        );
+        const focusKey =
+          episode === undefined ? undefined : `episode:${String(episode.episodeNumber)}`;
+        return (
+          <div
+            className={css.stack}
+            data-ai-focused={focusKey !== undefined && focusTargetKey === focusKey ? '' : undefined}
+            data-project-focus-key={focusKey}
+            key={
+              workspace.episodeContractId ??
+              candidate?.candidateId ??
+              workspace.activeRun?.runId ??
+              'screenplay-overview'
+            }
+          >
+            <CandidateRunState
+              label={
+                episode === undefined
+                  ? '分集剧本'
+                  : `第 ${String(episode.episodeNumber)} 集分集剧本`
+              }
+              onOpenModelSettings={onOpenModelSettings}
+              workspace={workspace}
+            />
+            {candidate?.status === 'pending' && (
+              <ScreenplayCandidateCard
+                candidate={candidate}
+                episodes={workspace.episodes}
+                onReviewCandidate={onReviewCandidate}
+                readiness={workspace.reviewReadiness.state}
+                reviewDisabled={reviewInProgress}
+                reviewing={reviewingCandidateId === candidate.candidateId}
+                worldSnapshot={worldSnapshot}
+              />
+            )}
+          </div>
+        );
+      })}
+      {screenplayGenerationWorkspace !== undefined && (
         <div className={css.pendingSection}>
           <span>剧本生成</span>
-          <ScreenplayGenerationContent tabId="pending" workspace={screenplay} />
+          <ScreenplayGenerationContent tabId="pending" workspace={screenplayGenerationWorkspace} />
         </div>
       )}
       {directing.items.map((workspace) => {
@@ -4688,16 +4722,19 @@ function hasActiveCandidateRun(data: Extract<ProjectSpaceViewData, { readonly ki
     data.storyline.activeRun,
     data.plotStructure.activeRun,
     data.scenePlanning.activeRun,
-    data.screenplay.activeRun,
+    ...data.screenplays.map((workspace) => workspace.activeRun),
     ...data.directing.items.map((workspace) => workspace.activeRun),
     ...data.shotDesign.items.map((workspace) => workspace.activeRun),
     ...data.storyboardPanels.items.map((workspace) => workspace.activeRun),
   ].some((run) => run?.status === 'prepared' || run?.status === 'running');
   return (
     hasActiveRun ||
-    data.screenplay.generationBatch?.entries.some(
-      (entry) => entry.status === 'queued' || entry.status === 'running',
-    ) === true
+    data.screenplays.some(
+      (workspace) =>
+        workspace.generationBatch?.entries.some(
+          (entry) => entry.status === 'queued' || entry.status === 'running',
+        ) === true,
+    )
   );
 }
 

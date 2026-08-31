@@ -303,7 +303,37 @@ describe('project-space-model', () => {
       async (_projectId: string, stageId: 'plot_structure' | 'scene_planning') =>
         stageId === 'plot_structure' ? emptyPlotStructureWorkspace : emptyScenePlanningWorkspace,
     );
-    const getScreenplayAgentWorkspace = vi.fn(async () => emptyScreenplayWorkspace);
+    const firstEpisodeContractId = '11111111-1111-4111-8111-111111111111';
+    const secondEpisodeContractId = '22222222-2222-4222-8222-222222222222';
+    const screenplayEpisodes: ScreenplayAgentWorkspace['episodes'] = [
+      {
+        episodeContractId: firstEpisodeContractId,
+        episodeNumber: 1,
+        narrativeRealizationId: null,
+        sceneContractIds: [],
+        seasonNumber: 1,
+        state: 'draft',
+        structuredScriptVersionId: '33333333-3333-4333-8333-333333333333',
+        title: '雾灯',
+      },
+      {
+        episodeContractId: secondEpisodeContractId,
+        episodeNumber: 2,
+        narrativeRealizationId: null,
+        sceneContractIds: [],
+        seasonNumber: 1,
+        state: 'reviewable',
+        structuredScriptVersionId: null,
+        title: '回声',
+      },
+    ];
+    const getScreenplayAgentWorkspace = vi.fn<
+      ProjectSpaceBridge['narrative']['getScreenplayAgentWorkspace']
+    >(async (_projectId, episodeContractId) => ({
+      ...emptyScreenplayWorkspace,
+      episodeContractId: episodeContractId ?? null,
+      episodes: screenplayEpisodes,
+    }));
     const getPlotPlan = vi.fn(async () => ({
       currentVersion: null,
       projectId: project.projectId,
@@ -349,6 +379,8 @@ describe('project-space-model', () => {
     if (view.kind === 'pending') {
       expect(view.worldSnapshot).toBeNull();
       expect(view.plot.state).toBe('not_initialized');
+      expect(view.screenplays).toHaveLength(1);
+      expect(view.screenplays[0]?.episodeContractId).toBe(secondEpisodeContractId);
     }
     expect(getCreativeBriefAgentWorkspace).toHaveBeenCalledWith(project.projectId);
     expect(getOverview).toHaveBeenCalledWith(project.projectId);
@@ -365,7 +397,10 @@ describe('project-space-model', () => {
       'plot_structure',
       'scene_planning',
     ]);
-    expect(getScreenplayAgentWorkspace).toHaveBeenCalledWith(project.projectId, null);
+    expect(getScreenplayAgentWorkspace.mock.calls).toEqual([
+      [project.projectId, null],
+      [project.projectId, secondEpisodeContractId],
+    ]);
     expect(listSceneDirectingAgentWorkspaces).toHaveBeenCalledWith(project.projectId);
     expect(listStoryboardPanelAgentWorkspaces).toHaveBeenCalledWith(project.projectId);
   });
