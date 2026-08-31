@@ -103,6 +103,11 @@ describe('stage context compiler', () => {
     expect(serialized).not.toContain('evidence');
     expect(serialized).not.toContain('createdAt');
     expect(serialized).not.toContain('长审计备注');
+    expect(
+      compactWorldStateContext(worldState as WorldStateSnapshot, {
+        includeNarrativeProfiles: false,
+      }).entities[0],
+    ).not.toHaveProperty('narrativeProfile');
   });
 
   it('keeps retry identifiers and deltas without replaying the previous candidate prose', () => {

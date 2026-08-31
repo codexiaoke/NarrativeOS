@@ -26,15 +26,19 @@ export function compileStageAgentContext(input: {
 }) {
   const preset = stageAgentPreset(input.stageId);
   const context = {
-    currentStoryDesign: input.overview.currentStoryDesign,
+    currentStoryDesign: clipLongStrings(input.overview.currentStoryDesign),
     recentCandidates: compactRecentCandidateContext(input.candidateHistory),
     lockedStoryBaseline: input.overview.currentStoryBaseline,
-    ontology: input.ontology,
-    plotPlan: input.plot.currentVersion,
+    ontology: compactOntologyContext(input.ontology),
+    plotPlan: compactPlotPlanContext(input.plot.currentVersion),
     stageId: input.stageId,
-    targetCanon: input.overview.targetCanon,
+    targetCanon: clipLongStrings(input.overview.targetCanon),
     previousCandidate: compactPreviousCandidateContext(input.previousCandidate),
-    worldState: compactWorldStateContext(input.worldState),
+    worldState: clipLongStrings(
+      compactWorldStateContext(input.worldState, {
+        includeNarrativeProfiles: input.stageId === 'world_building',
+      }),
+    ),
   };
   const contextContent = JSON.stringify(context);
   const systemPrompt = [
@@ -168,7 +172,107 @@ export function compactPreviousCandidateContext(candidate: StoryStageAgentPropos
   });
 }
 
-export function compactWorldStateContext(worldState: WorldStateSnapshot) {
+export function compactOntologyContext(ontology: NarrativeOntologySnapshot) {
+  if (ontology.state !== 'ready') return ontology;
+  return {
+    fields: ontology.release.fields.map((field) => ({
+      cardinality: field.cardinality,
+      fieldId: field.fieldId,
+      label: field.label,
+      ownerTypeId: field.ownerTypeId,
+      required: field.required,
+      valueKind: field.valueKind,
+    })),
+    ontologyReleaseId: ontology.release.ontologyReleaseId,
+    relations: ontology.release.relations.map((relation) => ({
+      cardinality: relation.cardinality,
+      conflictStrategy: relation.conflictStrategy,
+      direction: relation.direction,
+      domainTypeIds: relation.domainTypeIds,
+      inverseRelationId: relation.inverseRelationId,
+      label: relation.label,
+      rangeTypeIds: relation.rangeTypeIds,
+      relationId: relation.relationId,
+      temporal: relation.temporal,
+    })),
+    state: ontology.state,
+    types: ontology.release.types.map((type) => ({
+      baseTypeId: type.baseTypeId,
+      label: type.label,
+      typeId: type.typeId,
+    })),
+  };
+}
+
+export function compactPlotPlanContext(plotPlan: PlotPlanSnapshot['currentVersion']) {
+  if (plotPlan === null) return null;
+  return clipLongStrings({
+    arcContracts: plotPlan.arcContracts.map((arc) => ({
+      arcContractId: arc.arcContractId,
+      criticalChoice: arc.criticalChoice,
+      desire: arc.desire,
+      endState: arc.endState,
+      need: arc.need,
+      obstacle: arc.obstacle,
+      requiredStoryEventIds: arc.requiredStoryEventIds,
+      subject: arc.subject,
+    })),
+    climaxContract: {
+      activeChoice: plotPlan.climaxContract.activeChoice,
+      climaxContractId: plotPlan.climaxContract.climaxContractId,
+      finalCharacterState: plotPlan.climaxContract.finalCharacterState,
+      predecessorStoryEventIds: plotPlan.climaxContract.predecessorStoryEventIds,
+      protagonistCharacterId: plotPlan.climaxContract.protagonistCharacterId,
+      themeQuestion: plotPlan.climaxContract.themeQuestion,
+    },
+    dramaticObligations: plotPlan.dramaticObligations.map((obligation) => ({
+      dramaticObligationId: obligation.dramaticObligationId,
+      expectedPayoff: obligation.expectedPayoff,
+      importance: obligation.importance,
+      kind: obligation.kind,
+      lifecycleState: obligation.lifecycleState,
+      title: obligation.title,
+    })),
+    episodeContracts: plotPlan.episodeContracts.map((episode) => ({
+      endingHook: episode.endingHook,
+      episodeNumber: episode.episodeNumber,
+      logline: episode.logline,
+      openingHook: episode.openingHook,
+      sceneContractIds: episode.sceneContractIds,
+      targetDurationSeconds: episode.targetDurationSeconds,
+      title: episode.title,
+    })),
+    plotPlanVersionId: plotPlan.plotPlanVersionId,
+    plotThreads: plotPlan.plotThreads.map((thread) => ({
+      conflict: thread.conflict,
+      endingRequirement: thread.endingRequirement,
+      goal: thread.goal,
+      kind: thread.kind,
+      participantCharacterIds: thread.participantCharacterIds,
+      plotThreadId: thread.plotThreadId,
+      title: thread.title,
+    })),
+    sceneContracts: plotPlan.sceneContracts.map((scene) => ({
+      discourseRange: scene.discourseRange,
+      goal: scene.goal,
+      hook: scene.hook,
+      locationStoryEntityId: scene.locationStoryEntityId,
+      presentCharacterIds: scene.presentCharacterIds,
+      requiredStoryEventIds: scene.requiredStoryEventIds,
+      sceneContractId: scene.sceneContractId,
+      title: scene.title,
+      worldRange: scene.worldRange,
+    })),
+    themeStatement: plotPlan.themeStatement,
+    version: plotPlan.version,
+  });
+}
+
+export function compactWorldStateContext(
+  worldState: WorldStateSnapshot,
+  options: { readonly includeNarrativeProfiles?: boolean } = {},
+) {
+  const includeNarrativeProfiles = options.includeNarrativeProfiles ?? true;
   return {
     assertions: worldState.assertions.map((assertion) => {
       const common = {
@@ -191,7 +295,7 @@ export function compactWorldStateContext(worldState: WorldStateSnapshot) {
       description: entity.description,
       displayName: entity.displayName,
       entityTypeId: entity.entityTypeId,
-      narrativeProfile: entity.narrativeProfile,
+      ...(includeNarrativeProfiles ? { narrativeProfile: entity.narrativeProfile } : {}),
       storyEntityId: entity.storyEntityId,
       storyEntityVersionId: entity.storyEntityVersionId,
       version: entity.version,
