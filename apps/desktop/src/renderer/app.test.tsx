@@ -1116,11 +1116,26 @@ describe('App', () => {
             },
             {
               callId: 'call-1',
+              input: { focus: '冲突' },
+              runId,
+              sessionId,
+              toolName: 'subagent',
+              type: 'tool.started',
+            },
+            {
+              callId: 'call-1',
               failed: false,
               output: '冲突已确认',
               runId,
               sessionId,
               type: 'tool.completed',
+            },
+            {
+              name: '双版本冲突',
+              runId,
+              sessionId,
+              type: 'workflow.started',
+              workflowRunId: 'workflow-1',
             },
             {
               name: '双版本冲突',
@@ -1184,8 +1199,8 @@ describe('App', () => {
     ).toBeTruthy();
     expect(screen.getByText('写一个雨夜车站重逢场景')).toBeTruthy();
     expect(screen.getByText('先确认人物冲突。')).toBeTruthy();
-    expect(screen.getByText('子 Agent 工具')).toBeTruthy();
-    expect(screen.getByText('工作流 · 双版本冲突')).toBeTruthy();
+    expect(screen.getAllByText('子 Agent 工具')).toHaveLength(1);
+    expect(screen.getAllByText('工作流 · 双版本冲突')).toHaveLength(1);
     expect(screen.getByText('两人在最后一班车前错身。')).toBeTruthy();
     expect(runtime.bridge.dsh.startSession).toHaveBeenCalledWith({
       projectId: projects[1]?.projectId,
@@ -1321,10 +1336,31 @@ describe('App', () => {
         type: 'tool.started',
       });
       runtime.emit({
+        callId: 'call-1',
+        input: { description: '分析核心冲突' },
+        runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
+        sessionId: sessionId ?? 'story-test',
+        toolName: 'subagent',
+        type: 'tool.started',
+      });
+      runtime.emit({
         childSessionId: 'child-1',
         runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
         sessionId: sessionId ?? 'story-test',
         type: 'subagent.started',
+      });
+      runtime.emit({
+        childSessionId: 'child-1',
+        runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
+        sessionId: sessionId ?? 'story-test',
+        type: 'subagent.started',
+      });
+      runtime.emit({
+        name: '雨夜车站双版本',
+        runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
+        sessionId: sessionId ?? 'story-test',
+        type: 'workflow.started',
+        workflowRunId: 'workflow-1',
       });
       runtime.emit({
         name: '雨夜车站双版本',
@@ -1392,8 +1428,8 @@ describe('App', () => {
     expect(screen.getByText('我们先确定这场等待会改变什么。')).toBeTruthy();
     expect(screen.getByText('Think')).toBeTruthy();
     expect(screen.getByText('先检查人物动机与冲突是否成立。')).toBeTruthy();
-    expect(screen.getByText('子 Agent 工具')).toBeTruthy();
-    expect(screen.getByText('子 Agent')).toBeTruthy();
+    expect(screen.getAllByText('子 Agent 工具')).toHaveLength(1);
+    expect(screen.getAllByText('子 Agent')).toHaveLength(1);
     const workflowTitle = screen.getByText('工作流 · 雨夜车站双版本');
     expect(workflowTitle).toBeTruthy();
     expect(workflowTitle.closest('[data-dsh-activity]')?.textContent).not.toContain('已完成');

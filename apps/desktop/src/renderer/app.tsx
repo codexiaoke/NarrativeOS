@@ -1118,6 +1118,14 @@ function updatePendingAssistant(
   });
 }
 
+function appendAssistantItemOnce(
+  items: readonly AssistantItem[] | undefined,
+  item: AssistantItem,
+): readonly AssistantItem[] {
+  const current = items ?? [];
+  return current.some((candidate) => candidate.id === item.id) ? current : [...current, item];
+}
+
 function handleRuntimeEvent(
   event: RuntimeEvent,
   setSessions: React.Dispatch<React.SetStateAction<readonly CreativeSession[]>>,
@@ -1158,17 +1166,14 @@ function handleRuntimeEvent(
     setSessions((current) =>
       updatePendingAssistant(current, event.sessionId, (message) => ({
         ...message,
-        items: [
-          ...(message.items ?? []),
-          {
-            callId: event.callId,
-            id: `tool-${event.callId}`,
-            ...(event.input === undefined ? {} : { input: event.input }),
-            kind: 'tool',
-            name: event.toolName,
-            status: 'running',
-          },
-        ],
+        items: appendAssistantItemOnce(message.items, {
+          callId: event.callId,
+          id: `tool-${event.callId}`,
+          ...(event.input === undefined ? {} : { input: event.input }),
+          kind: 'tool',
+          name: event.toolName,
+          status: 'running',
+        }),
         runId: event.runId,
       })),
     );
@@ -1196,17 +1201,14 @@ function handleRuntimeEvent(
     setSessions((current) =>
       updatePendingAssistant(current, event.sessionId, (message) => ({
         ...message,
-        items: [
-          ...(message.items ?? []),
-          {
-            agents: [],
-            id: `workflow-${event.workflowRunId}`,
-            kind: 'workflow',
-            name: event.name,
-            status: 'running',
-            workflowRunId: event.workflowRunId,
-          },
-        ],
+        items: appendAssistantItemOnce(message.items, {
+          agents: [],
+          id: `workflow-${event.workflowRunId}`,
+          kind: 'workflow',
+          name: event.name,
+          status: 'running',
+          workflowRunId: event.workflowRunId,
+        }),
         runId: event.runId,
       })),
     );
@@ -1266,15 +1268,12 @@ function handleRuntimeEvent(
     setSessions((current) =>
       updatePendingAssistant(current, event.sessionId, (message) => ({
         ...message,
-        items: [
-          ...(message.items ?? []),
-          {
-            childSessionId: event.childSessionId,
-            id: `subagent-${event.childSessionId}`,
-            kind: 'subagent',
-            status: 'running',
-          },
-        ],
+        items: appendAssistantItemOnce(message.items, {
+          childSessionId: event.childSessionId,
+          id: `subagent-${event.childSessionId}`,
+          kind: 'subagent',
+          status: 'running',
+        }),
         runId: event.runId,
       })),
     );
@@ -1363,17 +1362,14 @@ function projectAssistantEvent(
   if (event.type === 'tool.started') {
     return {
       ...message,
-      items: [
-        ...(message.items ?? []),
-        {
-          callId: event.callId,
-          id: `tool-${event.callId}`,
-          ...(event.input === undefined ? {} : { input: event.input }),
-          kind: 'tool',
-          name: event.toolName,
-          status: 'running',
-        },
-      ],
+      items: appendAssistantItemOnce(message.items, {
+        callId: event.callId,
+        id: `tool-${event.callId}`,
+        ...(event.input === undefined ? {} : { input: event.input }),
+        kind: 'tool',
+        name: event.toolName,
+        status: 'running',
+      }),
       runId: event.runId,
     };
   }
@@ -1395,17 +1391,14 @@ function projectAssistantEvent(
   if (event.type === 'workflow.started') {
     return {
       ...message,
-      items: [
-        ...(message.items ?? []),
-        {
-          agents: [],
-          id: `workflow-${event.workflowRunId}`,
-          kind: 'workflow',
-          name: event.name,
-          status: 'running',
-          workflowRunId: event.workflowRunId,
-        },
-      ],
+      items: appendAssistantItemOnce(message.items, {
+        agents: [],
+        id: `workflow-${event.workflowRunId}`,
+        kind: 'workflow',
+        name: event.name,
+        status: 'running',
+        workflowRunId: event.workflowRunId,
+      }),
       runId: event.runId,
     };
   }
@@ -1456,15 +1449,12 @@ function projectAssistantEvent(
   if (event.type === 'subagent.started') {
     return {
       ...message,
-      items: [
-        ...(message.items ?? []),
-        {
-          childSessionId: event.childSessionId,
-          id: `subagent-${event.childSessionId}`,
-          kind: 'subagent',
-          status: 'running',
-        },
-      ],
+      items: appendAssistantItemOnce(message.items, {
+        childSessionId: event.childSessionId,
+        id: `subagent-${event.childSessionId}`,
+        kind: 'subagent',
+        status: 'running',
+      }),
       runId: event.runId,
     };
   }
