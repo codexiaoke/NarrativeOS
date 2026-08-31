@@ -7,6 +7,7 @@ import type {
   StoryFinalizationWorkspace,
   StoryValidationFinding,
   StoryValidationReportVersion,
+  WorldStateSnapshot,
 } from '@narrativeos/contracts';
 import type { Logger } from '@narrativeos/diagnostics';
 
@@ -80,7 +81,7 @@ export class StoryFinalizationService {
     ]);
 
     const findings: StoryValidationFinding[] = [
-      ...world.conflicts.map((conflict) => ({
+      ...blockingStoryGraphConflicts(world.conflicts).map((conflict) => ({
         code: 'STORY_GRAPH_CONFLICT' as const,
         message: `故事图存在未消解冲突：${conflict.predicateDefinitionId}。`,
         ownerId: conflict.assertionIds[0] ?? null,
@@ -170,6 +171,12 @@ export class StoryFinalizationService {
       await repository.close();
     }
   }
+}
+
+export function blockingStoryGraphConflicts(
+  conflicts: WorldStateSnapshot['conflicts'],
+): WorldStateSnapshot['conflicts'] {
+  return conflicts.filter(({ conflictStrategy }) => conflictStrategy !== 'allow_conflict_set');
 }
 
 function mutationIds(): FinalizationMutationIds {
