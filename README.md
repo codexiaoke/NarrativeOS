@@ -159,8 +159,8 @@ MCP 网关测试需要监听本机回环地址；受限沙箱环境可能因禁�
 
 ## 当前优先级
 
-1. 把现有 Story Graph、Ontology、角色认知和观众披露整合为 C 端可见的 Story Knowledge Center；
-2. 补齐受控人物关系词表、关系弧状态、七类连续性账和知识图影响分析；
-3. 建立固定 Story Baseline 的持久化一条龙编排器，再完成当前 5 场正式剧本的导演、镜头、分镜和进程重启回归；
+1. 以 Clean Break 重建 Story Knowledge Kernel，统一人物、关系、事件、状态、认知、七账和确定性约束，不建设旧 Schema 兼容层或双写路径；
+2. 用新的 Story Knowledge Workbench 完成知识图编辑、冲突处理、Canon Diff 和影响预览；
+3. 建立 Artifact 事实依赖 DAG 与固定 Canon Revision 的持久化一条龙编排器，再完成全场景导演、镜头、分镜和重启恢复验收；
 4. 打通“正式分镜 → ComfyUI → 输出 Artifact → Candidate → 人工采用”的真实图片生成闭环；
 5. 再扩展视频、音频、时间线、成片导出和发行增长能力。
