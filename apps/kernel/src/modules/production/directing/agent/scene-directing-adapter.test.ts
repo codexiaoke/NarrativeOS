@@ -23,6 +23,7 @@ describe('Scene directing structured adapter', () => {
     expect(compiled.systemPrompt).toContain('引用它的数组必须为 []');
     expect(compiled.systemPrompt).toContain('只能逐字引用已声明的 anchorKey');
     expect(compiled.systemPrompt).toContain('required 为 true 时 profile 必须是完整对象');
+    expect(compiled.systemPrompt).toContain('只有视线、朝向或手部动作变化而身体不移位时');
     expect(compiled.contextJson).toContain('顾鸣');
     expect(compiled.contextJson).toContain('他把被改写的档案推到灯下。');
     expect(compiled.contextJson).toContain('"indexPolicy":{"base":0');
@@ -142,6 +143,32 @@ describe('Scene directing structured adapter', () => {
         ),
       ),
     ).toContain('null');
+  });
+
+  it('rejects a staging chain whose participant endpoint contradicts its movements', () => {
+    const output = modelOutput();
+    const result = sceneDirectingModelOutputSchema.safeParse({
+      ...output,
+      staging: {
+        ...output.staging,
+        participants: output.staging.participants.map((participant) => ({
+          ...participant,
+          exitAnchorKey: 'window',
+        })),
+      },
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            message: 'The last movement must end at the participant exit anchor.',
+            path: ['staging', 'participants', 0, 'exitAnchorKey'],
+          }),
+        ]),
+      );
+    }
   });
 });
 
