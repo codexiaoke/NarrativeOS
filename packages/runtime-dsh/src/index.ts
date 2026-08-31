@@ -706,10 +706,7 @@ export class DshRuntimeAdapter {
     }
   }
 
-  async #cancelClient(
-    slot: SessionSlot,
-    client: DshJsonRpcClient | undefined,
-  ): Promise<void> {
+  async #cancelClient(slot: SessionSlot, client: DshJsonRpcClient | undefined): Promise<void> {
     try {
       await client?.cancel(slot.sessionId);
     } catch {
