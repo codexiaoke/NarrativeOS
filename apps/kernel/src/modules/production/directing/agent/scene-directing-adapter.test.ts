@@ -28,6 +28,8 @@ describe('Scene directing structured adapter', () => {
     expect(compiled.systemPrompt).toContain('不得把后续场景才揭示');
     expect(compiled.systemPrompt).toContain('不得自行添加“全片唯一”“全片禁止”等跨场景约束');
     expect(compiled.systemPrompt).toContain('不得捏造 scene_context 未提供的人物外观');
+    expect(compiled.systemPrompt).toContain('表示剧本场景开场时主体已经所在的位置');
+    expect(compiled.systemPrompt).toContain('不得擅自增加从门口进入的 movement');
     expect(compiled.contextJson).toContain('顾鸣');
     expect(compiled.contextJson).toContain('他把被改写的档案推到灯下。');
     expect(compiled.contextJson).toContain('"indexPolicy":{"base":0');
