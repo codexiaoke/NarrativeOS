@@ -58,7 +58,7 @@ export class StoryKnowledgeService {
   public async getSnapshot(input: {
     readonly branchId: string;
     readonly projectId: string;
-    readonly revisionId?: string;
+    readonly revisionId?: string | undefined;
     readonly worldOrdinal: number;
   }): Promise<StoryKnowledgeSnapshot> {
     const scope = await this.projectScopes.resolveProjectScope(input.projectId);

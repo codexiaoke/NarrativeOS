@@ -77,6 +77,9 @@ import {
   NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_OPERATION,
   NARRATIVE_CANCEL_SCREENPLAY_GENERATION_BATCH_OPERATION,
   NARRATIVE_RETRY_SCREENPLAY_GENERATION_ENTRY_OPERATION,
+  STORY_KNOWLEDGE_COMMIT_CHANGE_SET_OPERATION,
+  STORY_KNOWLEDGE_GET_SNAPSHOT_OPERATION,
+  STORY_KNOWLEDGE_INITIALIZE_OPERATION,
   PROJECT_CREATE_OPERATION,
   PROJECT_LIST_OPERATION,
   PROJECT_OPEN_OPERATION,
@@ -212,6 +215,9 @@ import {
   narrativeStartScreenplayGenerationBatchRequestSchema,
   narrativeCancelScreenplayGenerationBatchRequestSchema,
   narrativeRetryScreenplayGenerationEntryRequestSchema,
+  storyKnowledgeCommitChangeSetRequestSchema,
+  storyKnowledgeGetSnapshotRequestSchema,
+  storyKnowledgeInitializeRequestSchema,
   projectCreateRequestSchema,
   projectListRequestSchema,
   projectOpenRequestSchema,
@@ -313,6 +319,7 @@ import {
   createCreativeBriefAgentService,
   createCreativeBriefResearchService,
 } from './modules/narrative';
+import { StoryKnowledgeError, StoryKnowledgeService } from './modules/story-knowledge';
 import type { AgentRuntimePort } from './platform/agent-runtime/agent-runtime-port';
 import type { ResearchRuntimePort } from './platform/research-runtime/research-runtime-port';
 import {
@@ -353,6 +360,7 @@ export async function createKernelService(options: {
     logger: options.logger,
     workspaceRoot: options.workspaceRoot,
   });
+  const storyKnowledge = new StoryKnowledgeService(workspaceProjects);
   const artifacts = await createArtifactService({
     logger: options.logger,
     projectScopes: workspaceProjects,
@@ -650,6 +658,20 @@ export async function createKernelService(options: {
   queryBus.register(NARRATIVE_GET_WORLD_STATE_OPERATION, async (payload) => {
     return narrativeGraph.getWorldState(
       narrativeGetWorldStateRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(STORY_KNOWLEDGE_INITIALIZE_OPERATION, async (payload) => {
+    const input = storyKnowledgeInitializeRequestSchema.shape.payload.parse(payload);
+    return storyKnowledge.initializeProject(input.projectId);
+  });
+  commandBus.register(STORY_KNOWLEDGE_COMMIT_CHANGE_SET_OPERATION, async (payload) => {
+    return storyKnowledge.commitChangeSet(
+      storyKnowledgeCommitChangeSetRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(STORY_KNOWLEDGE_GET_SNAPSHOT_OPERATION, async (payload) => {
+    return storyKnowledge.getSnapshot(
+      storyKnowledgeGetSnapshotRequestSchema.shape.payload.parse(payload),
     );
   });
   commandBus.register(NARRATIVE_CREATE_PROPOSITION_OPERATION, async (payload) => {
@@ -1308,6 +1330,14 @@ async function handleRequest(
 }
 
 function mapProtocolError(error: unknown, traceId: string): ProtocolError {
+  if (error instanceof StoryKnowledgeError) {
+    return {
+      code: error.code,
+      message: error.message,
+      retryable: false,
+      traceId,
+    };
+  }
   if (
     error instanceof WorkspaceProjectError ||
     error instanceof ArtifactError ||
@@ -1350,6 +1380,8 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === NARRATIVE_RECORD_STORY_EVENT_OPERATION ||
     operation === NARRATIVE_ASSERT_STORY_FACT_OPERATION ||
     operation === NARRATIVE_END_STORY_ASSERTION_OPERATION ||
+    operation === STORY_KNOWLEDGE_INITIALIZE_OPERATION ||
+    operation === STORY_KNOWLEDGE_COMMIT_CHANGE_SET_OPERATION ||
     operation === NARRATIVE_CREATE_PROPOSITION_OPERATION ||
     operation === NARRATIVE_SET_CHARACTER_EPISTEMIC_STATE_OPERATION ||
     operation === NARRATIVE_SET_AUDIENCE_DISCLOSURE_STATE_OPERATION ||

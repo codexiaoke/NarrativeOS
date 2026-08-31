@@ -338,7 +338,7 @@ export class SqliteStoryKnowledgeRepository {
   public getSnapshot(input: {
     readonly branchId: string;
     readonly projectId: string;
-    readonly revisionId?: string;
+    readonly revisionId?: string | undefined;
     readonly worldOrdinal: number;
   }): Promise<StoryKnowledgeSnapshot> {
     if (input.projectId !== this.projectId) {

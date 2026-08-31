@@ -134,6 +134,14 @@ import {
   narrativeRecordStoryEventResponseSchema,
 } from './narrative-graph';
 import {
+  storyKnowledgeCommitChangeSetRequestSchema,
+  storyKnowledgeCommitChangeSetResponseSchema,
+  storyKnowledgeGetSnapshotRequestSchema,
+  storyKnowledgeGetSnapshotResponseSchema,
+  storyKnowledgeInitializeRequestSchema,
+  storyKnowledgeInitializeResponseSchema,
+} from './story-knowledge';
+import {
   narrativeGetOntologyRequestSchema,
   narrativeGetOntologyResponseSchema,
 } from './narrative-ontology';
@@ -351,6 +359,9 @@ export const kernelRequestSchema = z.union([
   narrativeAssertStoryFactRequestSchema,
   narrativeEndStoryAssertionRequestSchema,
   narrativeGetWorldStateRequestSchema,
+  storyKnowledgeInitializeRequestSchema,
+  storyKnowledgeCommitChangeSetRequestSchema,
+  storyKnowledgeGetSnapshotRequestSchema,
   narrativeCreatePropositionRequestSchema,
   narrativeSetCharacterEpistemicStateRequestSchema,
   narrativeSetAudienceDisclosureStateRequestSchema,
@@ -488,6 +499,9 @@ export const kernelResponseSchema = z.union([
   narrativeAssertStoryFactResponseSchema,
   narrativeEndStoryAssertionResponseSchema,
   narrativeGetWorldStateResponseSchema,
+  storyKnowledgeInitializeResponseSchema,
+  storyKnowledgeCommitChangeSetResponseSchema,
+  storyKnowledgeGetSnapshotResponseSchema,
   narrativeCreatePropositionResponseSchema,
   narrativeSetCharacterEpistemicStateResponseSchema,
   narrativeSetAudienceDisclosureStateResponseSchema,

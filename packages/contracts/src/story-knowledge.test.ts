@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { storyKnowledgeChangeSetInputSchema } from './story-knowledge';
+import { kernelRequestSchema, kernelResponseSchema } from './kernel-protocol';
+import { PROTOCOL_VERSION } from './protocol';
+import {
+  CORE_STORY_KNOWLEDGE_ONTOLOGY_PACKAGE_ID,
+  createStoryKnowledgeCommitChangeSetRequest,
+  createStoryKnowledgeGetSnapshotRequest,
+  createStoryKnowledgeInitializeRequest,
+  storyKnowledgeChangeSetInputSchema,
+} from './story-knowledge';
 
 const id = (suffix: number) => `123e4567-e89b-42d3-a456-${String(suffix).padStart(12, '0')}`;
 
@@ -39,6 +47,46 @@ describe('Story Knowledge contracts', () => {
         ],
       }).success,
     ).toBe(false);
+  });
+
+  it('publishes initialize, commit, and snapshot through the versioned Kernel protocol', () => {
+    const projectId = id(16);
+    const initialize = createStoryKnowledgeInitializeRequest(id(30), projectId);
+    const commit = createStoryKnowledgeCommitChangeSetRequest(
+      id(31),
+      storyKnowledgeChangeSetInputSchema.parse(validChangeSet()),
+    );
+    const snapshot = createStoryKnowledgeGetSnapshotRequest(id(32), {
+      branchId: id(2),
+      projectId,
+      revisionId: id(33),
+      worldOrdinal: 10,
+    });
+
+    expect(kernelRequestSchema.parse(initialize)).toEqual(initialize);
+    expect(kernelRequestSchema.parse(commit)).toEqual(commit);
+    expect(kernelRequestSchema.parse(snapshot)).toEqual(snapshot);
+    expect(
+      kernelResponseSchema.parse({
+        ok: true,
+        operation: 'storyKnowledge.initialize',
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: id(30),
+        result: {
+          branchId: id(2),
+          currentRevision: {
+            branchId: id(2),
+            createdAt: '2026-08-31T10:00:00.000Z',
+            ontologyPackageId: CORE_STORY_KNOWLEDGE_ONTOLOGY_PACKAGE_ID,
+            parentRevisionId: null,
+            projectId,
+            revisionId: id(1),
+            sequence: 1,
+            status: 'draft',
+          },
+        },
+      }),
+    ).toMatchObject({ ok: true, operation: 'storyKnowledge.initialize' });
   });
 });
 

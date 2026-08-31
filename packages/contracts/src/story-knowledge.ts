@@ -1,9 +1,26 @@
 import { z } from 'zod';
 
-import { idempotencyKeySchema } from './protocol';
+import {
+  PROTOCOL_VERSION,
+  idempotencyKeySchema,
+  protocolErrorSchema,
+  protocolVersionSchema,
+  requestIdSchema,
+} from './protocol';
 import { projectIdSchema } from './project';
 
 export const CORE_STORY_KNOWLEDGE_ONTOLOGY_PACKAGE_ID = 'nos.story-knowledge.core@1' as const;
+
+export const STORY_KNOWLEDGE_INITIALIZE_OPERATION = 'storyKnowledge.initialize' as const;
+export const STORY_KNOWLEDGE_COMMIT_CHANGE_SET_OPERATION =
+  'storyKnowledge.commitChangeSet' as const;
+export const STORY_KNOWLEDGE_GET_SNAPSHOT_OPERATION = 'storyKnowledge.getSnapshot' as const;
+
+export const STORY_KNOWLEDGE_INITIALIZE_CHANNEL = 'narrativeos:story-knowledge:initialize' as const;
+export const STORY_KNOWLEDGE_COMMIT_CHANGE_SET_CHANNEL =
+  'narrativeos:story-knowledge:commit-change-set' as const;
+export const STORY_KNOWLEDGE_GET_SNAPSHOT_CHANNEL =
+  'narrativeos:story-knowledge:get-snapshot' as const;
 
 export const storyKnowledgeOntologyTermKeySchema = z
   .string()
@@ -316,6 +333,73 @@ export const storyKnowledgeSnapshotSchema = z
   })
   .strict();
 
+function requestSchema<T extends string, P extends z.ZodType>(operation: T, payload: P) {
+  return z
+    .object({
+      operation: z.literal(operation),
+      payload,
+      protocolVersion: protocolVersionSchema,
+      requestId: requestIdSchema,
+    })
+    .strict();
+}
+
+function responseSchema<T extends string, R extends z.ZodType>(operation: T, result: R) {
+  return z.discriminatedUnion('ok', [
+    z
+      .object({
+        ok: z.literal(true),
+        operation: z.literal(operation),
+        protocolVersion: protocolVersionSchema,
+        requestId: requestIdSchema,
+        result,
+      })
+      .strict(),
+    z
+      .object({
+        error: protocolErrorSchema,
+        ok: z.literal(false),
+        operation: z.literal(operation),
+        protocolVersion: protocolVersionSchema,
+        requestId: requestIdSchema,
+      })
+      .strict(),
+  ]);
+}
+
+export const storyKnowledgeInitializeRequestSchema = requestSchema(
+  STORY_KNOWLEDGE_INITIALIZE_OPERATION,
+  z.object({ projectId: projectIdSchema }).strict(),
+);
+export const storyKnowledgeCommitChangeSetRequestSchema = requestSchema(
+  STORY_KNOWLEDGE_COMMIT_CHANGE_SET_OPERATION,
+  storyKnowledgeChangeSetInputSchema,
+);
+export const storyKnowledgeGetSnapshotRequestSchema = requestSchema(
+  STORY_KNOWLEDGE_GET_SNAPSHOT_OPERATION,
+  z
+    .object({
+      branchId: z.uuid(),
+      projectId: projectIdSchema,
+      revisionId: z.uuid().optional(),
+      worldOrdinal: z.number().int().min(0).max(2_147_483_647),
+    })
+    .strict(),
+);
+
+export const storyKnowledgeInitializeResponseSchema = responseSchema(
+  STORY_KNOWLEDGE_INITIALIZE_OPERATION,
+  storyKnowledgeProjectHeadSchema,
+);
+export const storyKnowledgeCommitChangeSetResponseSchema = responseSchema(
+  STORY_KNOWLEDGE_COMMIT_CHANGE_SET_OPERATION,
+  storyKnowledgeCommitResultSchema,
+);
+export const storyKnowledgeGetSnapshotResponseSchema = responseSchema(
+  STORY_KNOWLEDGE_GET_SNAPSHOT_OPERATION,
+  storyKnowledgeSnapshotSchema,
+);
+
 export type StoryKnowledgeCanonRevision = z.infer<typeof storyKnowledgeCanonRevisionSchema>;
 export type StoryKnowledgeChangeSetInput = z.infer<typeof storyKnowledgeChangeSetInputSchema>;
 export type StoryKnowledgeChangeSummary = z.infer<typeof storyKnowledgeChangeSummarySchema>;
@@ -332,3 +416,50 @@ export type StoryKnowledgeProjectHead = z.infer<typeof storyKnowledgeProjectHead
 export type StoryKnowledgeRelationship = z.infer<typeof storyKnowledgeRelationshipSchema>;
 export type StoryKnowledgeRelationshipInput = z.infer<typeof storyKnowledgeRelationshipInputSchema>;
 export type StoryKnowledgeSnapshot = z.infer<typeof storyKnowledgeSnapshotSchema>;
+export type StoryKnowledgeInitializeRequest = z.infer<typeof storyKnowledgeInitializeRequestSchema>;
+export type StoryKnowledgeCommitChangeSetRequest = z.infer<
+  typeof storyKnowledgeCommitChangeSetRequestSchema
+>;
+export type StoryKnowledgeGetSnapshotRequest = z.infer<
+  typeof storyKnowledgeGetSnapshotRequestSchema
+>;
+export type StoryKnowledgeResponse =
+  | z.infer<typeof storyKnowledgeInitializeResponseSchema>
+  | z.infer<typeof storyKnowledgeCommitChangeSetResponseSchema>
+  | z.infer<typeof storyKnowledgeGetSnapshotResponseSchema>;
+
+export function createStoryKnowledgeInitializeRequest(
+  requestId: string,
+  projectId: string,
+): StoryKnowledgeInitializeRequest {
+  return storyKnowledgeInitializeRequestSchema.parse({
+    operation: STORY_KNOWLEDGE_INITIALIZE_OPERATION,
+    payload: { projectId },
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createStoryKnowledgeCommitChangeSetRequest(
+  requestId: string,
+  payload: StoryKnowledgeCommitChangeSetRequest['payload'],
+): StoryKnowledgeCommitChangeSetRequest {
+  return storyKnowledgeCommitChangeSetRequestSchema.parse({
+    operation: STORY_KNOWLEDGE_COMMIT_CHANGE_SET_OPERATION,
+    payload,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createStoryKnowledgeGetSnapshotRequest(
+  requestId: string,
+  payload: StoryKnowledgeGetSnapshotRequest['payload'],
+): StoryKnowledgeGetSnapshotRequest {
+  return storyKnowledgeGetSnapshotRequestSchema.parse({
+    operation: STORY_KNOWLEDGE_GET_SNAPSHOT_OPERATION,
+    payload,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}

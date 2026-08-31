@@ -5,6 +5,9 @@ import path from 'node:path';
 
 import {
   createProjectCreateRequest,
+  createStoryKnowledgeCommitChangeSetRequest,
+  createStoryKnowledgeGetSnapshotRequest,
+  createStoryKnowledgeInitializeRequest,
   type DeliveryClassificationSelection,
 } from '@narrativeos/contracts';
 import Database from 'better-sqlite3';
@@ -106,6 +109,68 @@ describe('Story Knowledge schema', () => {
       });
     } finally {
       database.close();
+      await service.close();
+    }
+  });
+
+  it('routes initialize, atomic commit, and temporal snapshot through the public Kernel protocol', async () => {
+    const { projectId, workspaceRoot } = await createProject('Story Knowledge 公共协议');
+    const service = await createKernelService({ logger, workspaceRoot });
+    try {
+      const initialized = await service.handle(
+        createStoryKnowledgeInitializeRequest(randomUUID(), projectId),
+      );
+      if (initialized?.ok !== true || initialized.operation !== 'storyKnowledge.initialize') {
+        throw new Error('Story Knowledge initialization did not succeed.');
+      }
+
+      const changeSet = nodeOnlyChangeSet(
+        projectId,
+        initialized.result.branchId,
+        initialized.result.currentRevision.revisionId,
+      );
+      const committed = await service.handle(
+        createStoryKnowledgeCommitChangeSetRequest(randomUUID(), changeSet),
+      );
+      if (committed?.ok !== true || committed.operation !== 'storyKnowledge.commitChangeSet') {
+        throw new Error('Story Knowledge commit did not succeed.');
+      }
+      expect(committed.result.revision).toMatchObject({ sequence: 2, status: 'draft' });
+
+      await expect(
+        service.handle(
+          createStoryKnowledgeGetSnapshotRequest(randomUUID(), {
+            branchId: initialized.result.branchId,
+            projectId,
+            worldOrdinal: 0,
+          }),
+        ),
+      ).resolves.toMatchObject({
+        ok: true,
+        operation: 'storyKnowledge.getSnapshot',
+        result: {
+          nodes: [{ displayName: '后来者' }],
+          revision: { revisionId: committed.result.revision.revisionId },
+        },
+      });
+
+      await expect(
+        service.handle(
+          createStoryKnowledgeCommitChangeSetRequest(
+            randomUUID(),
+            nodeOnlyChangeSet(
+              projectId,
+              initialized.result.branchId,
+              initialized.result.currentRevision.revisionId,
+            ),
+          ),
+        ),
+      ).resolves.toMatchObject({
+        error: { code: 'CONFLICT', retryable: false },
+        ok: false,
+        operation: 'storyKnowledge.commitChangeSet',
+      });
+    } finally {
       await service.close();
     }
   });
