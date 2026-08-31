@@ -33,7 +33,7 @@ export function compileStageAgentContext(input: {
     plotPlan: input.plot.currentVersion,
     stageId: input.stageId,
     targetCanon: input.overview.targetCanon,
-    previousCandidate: input.previousCandidate,
+    previousCandidate: compactPreviousCandidateContext(input.previousCandidate),
     worldState: compactWorldStateContext(input.worldState),
   };
   const contextContent = JSON.stringify(context);
@@ -114,6 +114,60 @@ export function compactRecentCandidateContext(
   }));
 }
 
+export function compactPreviousCandidateContext(candidate: StoryStageAgentProposal | null) {
+  if (candidate === null) return null;
+  const common = {
+    openQuestions: candidate.openQuestions,
+    rationale: candidate.rationale,
+    stageId: candidate.stageId,
+    summary: candidate.summary,
+  };
+  if (candidate.stageId === 'world_building') {
+    return clipLongStrings({
+      ...common,
+      assertionEnds: candidate.assertionEnds,
+      assertions: candidate.assertions,
+      entities: candidate.entities.map((entity) => ({
+        displayName: entity.displayName,
+        entityTypeId: entity.entityTypeId,
+        proposedEntityKey: entity.proposedEntityKey,
+      })),
+      entityRevisions: candidate.entityRevisions.map((revision) => ({
+        displayName: revision.displayName,
+        entityTypeId: revision.entityTypeId,
+        expectedStoryEntityVersionId: revision.expectedStoryEntityVersionId,
+        storyEntityId: revision.storyEntityId,
+      })),
+    });
+  }
+  return clipLongStrings({
+    ...common,
+    eventRevisions: candidate.eventRevisions.map((event) => ({
+      causalPredecessors: event.causalPredecessors,
+      discourseRange: event.discourseRange,
+      eventType: event.eventType,
+      expectedStoryEventVersionId: event.expectedStoryEventVersionId,
+      location: event.location,
+      participants: event.participants,
+      stateDeltas: event.stateDeltas,
+      storyEventId: event.storyEventId,
+      title: event.title,
+      worldRange: event.worldRange,
+    })),
+    events: candidate.events.map((event) => ({
+      causalPredecessors: event.causalPredecessors,
+      discourseRange: event.discourseRange,
+      eventType: event.eventType,
+      location: event.location,
+      participants: event.participants,
+      proposedEventKey: event.proposedEventKey,
+      stateDeltas: event.stateDeltas,
+      title: event.title,
+      worldRange: event.worldRange,
+    })),
+  });
+}
+
 export function compactWorldStateContext(worldState: WorldStateSnapshot) {
   return {
     assertions: worldState.assertions.map((assertion) => {
@@ -178,6 +232,15 @@ function fitConversation(
     length += separatorLength + formatted.length;
   }
   return selected.reverse().join('\n\n');
+}
+
+function clipLongStrings(value: unknown): unknown {
+  if (typeof value === 'string') return value.length <= 240 ? value : `${value.slice(0, 239)}…`;
+  if (Array.isArray(value)) return value.map(clipLongStrings);
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => [key, clipLongStrings(entry)]),
+  );
 }
 
 function hash(value: string): string {

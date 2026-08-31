@@ -1,7 +1,11 @@
-import type { WorldStateSnapshot } from '@narrativeos/contracts';
+import type { StoryStageAgentProposal, WorldStateSnapshot } from '@narrativeos/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { compactRecentCandidateContext, compactWorldStateContext } from './stage-context-compiler';
+import {
+  compactPreviousCandidateContext,
+  compactRecentCandidateContext,
+  compactWorldStateContext,
+} from './stage-context-compiler';
 
 describe('stage context compiler', () => {
   it('keeps review history compact instead of replaying complete candidate payloads', () => {
@@ -99,5 +103,49 @@ describe('stage context compiler', () => {
     expect(serialized).not.toContain('evidence');
     expect(serialized).not.toContain('createdAt');
     expect(serialized).not.toContain('长审计备注');
+  });
+
+  it('keeps retry identifiers and deltas without replaying the previous candidate prose', () => {
+    const longProse = '不应再次塞进提示词的事件散文'.repeat(500);
+    const candidate = {
+      eventRevisions: [],
+      events: [
+        {
+          action: longProse,
+          causalPredecessors: [],
+          discourseRange: null,
+          eventType: 'action',
+          evidenceNote: longProse,
+          location: null,
+          objective: longProse,
+          outcome: longProse,
+          participants: [],
+          proposedEventKey: 'repair_storyline',
+          stateDeltas: [
+            {
+              assertionId: '00000000-0000-4000-8000-000000000010',
+              endWorldOrdinal: 7,
+              kind: 'end_fact',
+            },
+          ],
+          title: '收敛故事线',
+          trigger: longProse,
+          turn: longProse,
+          worldRange: { endOrdinal: 7, startOrdinal: 6 },
+        },
+      ],
+      openQuestions: [],
+      rationale: '只保留修复依据。',
+      stageId: 'storyline',
+      summary: '收敛重复事实。',
+    } as StoryStageAgentProposal;
+
+    const compact = compactPreviousCandidateContext(candidate);
+    const serialized = JSON.stringify(compact);
+
+    expect(serialized).toContain('repair_storyline');
+    expect(serialized).toContain('00000000-0000-4000-8000-000000000010');
+    expect(serialized).not.toContain(longProse);
+    expect(serialized.length).toBeLessThan(JSON.stringify(candidate).length / 4);
   });
 });
