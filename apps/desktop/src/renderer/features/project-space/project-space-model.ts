@@ -1,6 +1,7 @@
 import type {
   ArtifactListState,
   ArtifactRecord,
+  AutonomousSceneCreationRun,
   AutonomousStoryCreationRun,
   CreativeBriefAgentWorkspace,
   NarrativeAdoptCreativeBriefAgentCandidateRequest,
@@ -26,9 +27,12 @@ import type {
   ProductionAdoptSceneDirectingAgentCandidateRequest,
   ProductionAdoptSceneShotAgentCandidateRequest,
   ProductionAdoptStoryboardPanelAgentCandidateRequest,
+  ProductionCancelAutonomousSceneCreationRequest,
+  ProductionGetAutonomousSceneCreationRequest,
   ProductionRejectSceneDirectingAgentCandidateRequest,
   ProductionRejectSceneShotAgentCandidateRequest,
   ProductionRejectStoryboardPanelAgentCandidateRequest,
+  ProductionStartAutonomousSceneCreationRequest,
   ProjectSummary,
   SceneDirectingAgentAdoptionResult,
   SceneDirectingAgentProjectWorkspace,
@@ -50,10 +54,12 @@ import type {
   StoryAgentWorkspace,
   StoryStageAgentAdoptionResult,
   StoryStageAgentWorkspace,
+  StoryAgentProvider,
   StoryKnowledgeGetSnapshotRequest,
   StoryKnowledgeProjectHead,
   StoryKnowledgeSnapshot,
   StructuredScriptCollection,
+  TextModelSettings,
   VisualBibleWorkspace,
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
@@ -176,6 +182,9 @@ export const PROJECT_SPACE_MODULES: readonly ProjectSpaceModuleDefinition[] = [
 ] as const;
 
 export interface ProjectSpaceBridge {
+  readonly aiProviders: {
+    getTextModelSettings(): Promise<TextModelSettings>;
+  };
   readonly artifacts: {
     list(projectId: string, state?: ArtifactListState): Promise<readonly ArtifactRecord[]>;
   };
@@ -234,6 +243,9 @@ export interface ProjectSpaceBridge {
     ): Promise<StoryStageAgentWorkspace>;
   };
   readonly production: {
+    cancelAutonomousSceneCreation(
+      input: ProductionCancelAutonomousSceneCreationRequest['payload'],
+    ): Promise<AutonomousSceneCreationRun>;
     adoptSceneDirectingAgentCandidate?(
       input: ProductionAdoptSceneDirectingAgentCandidateRequest['payload'],
     ): Promise<SceneDirectingAgentAdoptionResult>;
@@ -256,6 +268,9 @@ export interface ProjectSpaceBridge {
     getStoryboardWorkspace(
       input: ProductionGetStoryboardWorkspaceRequest['payload'],
     ): Promise<StoryboardWorkspace>;
+    getAutonomousSceneCreation(
+      input: ProductionGetAutonomousSceneCreationRequest['payload'],
+    ): Promise<AutonomousSceneCreationRun | null>;
     listSceneDirectingAgentWorkspaces?(
       projectId: string,
       limit?: number,
@@ -277,6 +292,9 @@ export interface ProjectSpaceBridge {
     rejectStoryboardPanelAgentCandidate?(
       input: ProductionRejectStoryboardPanelAgentCandidateRequest['payload'],
     ): Promise<StoryboardPanelAgentWorkspace>;
+    startAutonomousSceneCreation(
+      input: ProductionStartAutonomousSceneCreationRequest['payload'],
+    ): Promise<AutonomousSceneCreationRun>;
   };
   readonly storyKnowledge: {
     getSnapshot(
@@ -344,6 +362,7 @@ export type ProjectSpaceViewData =
       readonly workspace: ShotWorkspace;
     }
   | {
+      readonly autonomousRun: AutonomousSceneCreationRun | null;
       readonly kind: 'storyboard';
       readonly scenes: readonly ProjectSpaceStoryboardSceneOption[];
       readonly selectedSceneId: string | null;
@@ -377,6 +396,37 @@ export function getProjectSpaceModule(
 export function getDefaultProjectSpaceTab(moduleId: ProjectSpaceModuleId): ProjectSpaceTabId {
   const first = getProjectSpaceModule(moduleId).tabs[0];
   return first?.id ?? 'overview';
+}
+
+export function resolveProjectSpaceStoryAgentProvider(
+  settings: TextModelSettings,
+): StoryAgentProvider {
+  const profile = settings.profiles.find(
+    (candidate) => candidate.id === settings.selection.providerId,
+  );
+  if (
+    profile === undefined ||
+    !profile.models.some((model) => model.id === settings.selection.modelId)
+  ) {
+    throw new Error('当前选择的模型已失效，请在模型设置中重新选择。');
+  }
+  if (profile.authentication.kind === 'api-key') {
+    return {
+      baseUrl: profile.baseUrl,
+      credentialRef: profile.authentication.credentialRef,
+      dataOutboundApproved: true,
+      modelId: settings.selection.modelId,
+      providerId: profile.id,
+    };
+  }
+  if (isLoopbackHttpUrl(profile.baseUrl)) {
+    return {
+      baseUrl: profile.baseUrl,
+      modelId: settings.selection.modelId,
+      providerId: 'loopback_openai',
+    };
+  }
+  throw new Error('当前远程模型还没有配置 API Key，请先完成模型设置。');
 }
 
 export async function loadProjectSpaceView(input: {
@@ -458,14 +508,25 @@ export async function loadProjectSpaceView(input: {
         workspace: await getStoryboardReleaseWorkspace(bridge, project.projectId, selectedSceneId),
       };
     }
-    return {
-      kind: 'storyboard',
-      scenes,
-      selectedSceneId,
-      workspace: await bridge.production.getStoryboardWorkspace({
+    const [workspace, autonomousRun] = await Promise.all([
+      bridge.production.getStoryboardWorkspace({
         projectId: project.projectId,
         scriptSceneId: selectedSceneId,
       }),
+      selectedSceneId === null
+        ? Promise.resolve(null)
+        : bridge.production.getAutonomousSceneCreation({
+            projectId: project.projectId,
+            runId: null,
+            scriptSceneId: selectedSceneId,
+          }),
+    ]);
+    return {
+      autonomousRun,
+      kind: 'storyboard',
+      scenes,
+      selectedSceneId,
+      workspace,
     };
   }
 
@@ -587,6 +648,11 @@ export async function loadProjectSpaceView(input: {
     getScripts(bridge, project.projectId),
   ]);
   return { kind: 'projectVersions', overview, plot, scripts };
+}
+
+function isLoopbackHttpUrl(value: string): boolean {
+  const url = new URL(value);
+  return url.protocol === 'http:' && ['127.0.0.1', '::1', 'localhost'].includes(url.hostname);
 }
 
 async function getPendingScreenplayWorkspaces(

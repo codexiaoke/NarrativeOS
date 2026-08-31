@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type {
   AutonomousStoryCreationRun,
+  AutonomousSceneCreationRun,
   CreativeBriefAgentWorkspace,
   NarrativeOverview,
   PlotPlanSnapshot,
@@ -24,6 +25,7 @@ import type {
   StoryboardWorkspace,
   StructuredScriptCollection,
   StructuredScriptVersion,
+  TextModelSettings,
   VisualBibleWorkspace,
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
@@ -62,6 +64,42 @@ const STORY_CANDIDATE_ID = '610f7b9a-b1b4-4d0e-9af6-e4817c2374da';
 const MEDIA_GENERATION_HANDOFF_ID = '740af6d7-2ccd-4bcf-96db-e923a577bc48';
 const MEDIA_GENERATION_HANDOFF_VERSION_ID = '96158499-34f9-46a3-afec-8e2b3cf70cb3';
 const NOW = '2026-08-29T00:00:00.000Z';
+const productionTextModelSettings: TextModelSettings = {
+  profiles: [
+    {
+      authentication: {
+        credentialRef: 'nos.credential.ai-provider.deepseek',
+        kind: 'api-key',
+      },
+      baseUrl: 'https://api.deepseek.com',
+      catalogProviderId: 'deepseek',
+      displayName: 'DeepSeek',
+      id: 'deepseek',
+      maxImageBytes: 20 * 1_024 * 1_024,
+      models: [
+        {
+          contextWindow: 131_072,
+          description: '创作模型',
+          id: 'deepseek-chat',
+          input: ['text'],
+          maxOutputTokens: 8_192,
+          name: 'DeepSeek Chat',
+          reasoningEfforts: ['off'],
+        },
+      ],
+      protocol: 'dsh-catalog',
+      requestTimeoutMs: 120_000,
+      source: 'dsh-catalog',
+    },
+  ],
+  revision: 1,
+  selection: {
+    modelId: 'deepseek-chat',
+    providerId: 'deepseek',
+    reasoningEffort: 'off',
+  },
+  updatedAt: NOW,
+};
 
 afterEach(() => {
   cleanup();
@@ -201,10 +239,12 @@ describe('ProjectSpacePanel', () => {
   });
 
   it('lets a creator switch storyboard scenes without asking AI again', async () => {
+    const getAutonomousSceneCreation = vi.fn(async () => null);
     const getStoryboardWorkspace = vi.fn(async () => formalStoryboardWorkspace);
     render(
       <ProjectSpacePanel
         bridge={projectSpaceBridge({
+          getAutonomousSceneCreation,
           getStoryboardWorkspace,
           getStructuredScript: async () => storyboardScriptCollectionWithTwoScenes,
         })}
@@ -231,6 +271,162 @@ describe('ProjectSpacePanel', () => {
       }),
     );
     expect(screen.getByText('内景·旧车站候车室·夜')).toBeTruthy();
+    expect(getAutonomousSceneCreation).toHaveBeenLastCalledWith({
+      projectId: project.projectId,
+      runId: null,
+      scriptSceneId: SECOND_STORYBOARD_SCRIPT_SCENE_ID,
+    });
+  });
+
+  it('starts one-click scene production with the selected model and scene', async () => {
+    const running = autonomousSceneRunFixture('running', 0, 'directing');
+    const getAutonomousSceneCreation = vi
+      .fn<ProjectSpaceBridge['production']['getAutonomousSceneCreation']>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(running);
+    const getTextModelSettings = vi.fn(async () => productionTextModelSettings);
+    const startAutonomousSceneCreation = vi.fn(async () => running);
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getAutonomousSceneCreation,
+          getStoryboardWorkspace: async () => formalStoryboardWorkspace,
+          getStructuredScript: async () => formalScriptCollection,
+          getTextModelSettings,
+          startAutonomousSceneCreation,
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+
+    selectModule('分镜');
+    const start = await screen.findByRole('button', { name: 'AI 一键完成本场分镜' });
+    fireEvent.click(start);
+    fireEvent.click(start);
+
+    await waitFor(() => expect(startAutonomousSceneCreation).toHaveBeenCalledOnce());
+    expect(getTextModelSettings).toHaveBeenCalledOnce();
+    expect(startAutonomousSceneCreation).toHaveBeenCalledWith({
+      idempotencyKey: expect.any(String),
+      instruction: expect.stringContaining('场面导演、完整镜头序列与完整分镜板'),
+      projectId: project.projectId,
+      provider: {
+        baseUrl: 'https://api.deepseek.com',
+        credentialRef: 'nos.credential.ai-provider.deepseek',
+        dataOutboundApproved: true,
+        modelId: 'deepseek-chat',
+        providerId: 'deepseek',
+      },
+      scriptSceneId: SCRIPT_SCENE_ID,
+      target: 'storyboard_formal',
+    });
+    expect(await screen.findByRole('heading', { name: '正在制作：场面导演' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '停止场面导演' })).toBeTruthy();
+  });
+
+  it('polls one-click scene production until the formal storyboard is complete', async () => {
+    vi.useFakeTimers();
+    const getAutonomousSceneCreation = vi
+      .fn<ProjectSpaceBridge['production']['getAutonomousSceneCreation']>()
+      .mockResolvedValueOnce(autonomousSceneRunFixture('running', 1, 'shots'))
+      .mockResolvedValue(autonomousSceneRunFixture('completed', 3, null));
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getAutonomousSceneCreation,
+          getStoryboardWorkspace: async () => formalStoryboardWorkspace,
+          getStructuredScript: async () => formalScriptCollection,
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await act(async () => Promise.resolve());
+    selectModule('分镜');
+    await act(async () => Promise.resolve());
+    await act(async () => Promise.resolve());
+
+    expect(screen.getByRole('heading', { name: '正在制作：镜头设计' })).toBeTruthy();
+    expect(screen.getByText('1/3')).toBeTruthy();
+    await act(async () => vi.advanceTimersByTimeAsync(1_500));
+    await act(async () => Promise.resolve());
+
+    expect(screen.getByRole('heading', { name: '本场正式分镜已完成' })).toBeTruthy();
+    expect(screen.getByText('3/3')).toBeTruthy();
+    expect(getAutonomousSceneCreation).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(3_000));
+    expect(getAutonomousSceneCreation).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets the creator stop an active one-click scene production run', async () => {
+    const running = autonomousSceneRunFixture('running', 0, 'directing');
+    const cancelled = autonomousSceneRunFixture('cancelled', 0, null);
+    const getAutonomousSceneCreation = vi
+      .fn<ProjectSpaceBridge['production']['getAutonomousSceneCreation']>()
+      .mockResolvedValueOnce(running)
+      .mockResolvedValue(cancelled);
+    const cancelAutonomousSceneCreation = vi.fn(async () => cancelled);
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          cancelAutonomousSceneCreation,
+          getAutonomousSceneCreation,
+          getStoryboardWorkspace: async () => formalStoryboardWorkspace,
+          getStructuredScript: async () => formalScriptCollection,
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+
+    selectModule('分镜');
+    const stop = await screen.findByRole('button', { name: '停止场面导演' });
+    fireEvent.click(stop);
+    fireEvent.click(stop);
+
+    await waitFor(() => expect(cancelAutonomousSceneCreation).toHaveBeenCalledOnce());
+    expect(cancelAutonomousSceneCreation).toHaveBeenCalledWith({
+      idempotencyKey: expect.any(String),
+      projectId: project.projectId,
+      runId: running.runId,
+    });
+    expect(await screen.findByRole('heading', { name: '本次制作已停止' })).toBeTruthy();
+  });
+
+  it('explains exhausted model credit without exposing the production error code', async () => {
+    const onOpenModelSettings = vi.fn();
+    const blocked: AutonomousSceneCreationRun = {
+      ...autonomousSceneRunFixture('running', 0, 'directing'),
+      blocked: {
+        code: 'AI_CREDIT_EXHAUSTED',
+        message: 'Internal upstream balance diagnostic.',
+        stageId: 'directing',
+      },
+      status: 'blocked',
+    };
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getAutonomousSceneCreation: async () => blocked,
+          getStoryboardWorkspace: async () => formalStoryboardWorkspace,
+          getStructuredScript: async () => formalScriptCollection,
+        })}
+        onClose={() => {}}
+        onOpenModelSettings={onOpenModelSettings}
+        project={project}
+      />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+
+    selectModule('分镜');
+    expect(await screen.findByRole('heading', { name: 'AI 需要处理后再继续' })).toBeTruthy();
+    expect(screen.getByText(/当前模型额度不足/u)).toBeTruthy();
+    expect(screen.queryByText(/AI_CREDIT_EXHAUSTED|Internal upstream/u)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '切换模型' }));
+    expect(onOpenModelSettings).toHaveBeenCalledOnce();
   });
 
   it('shows scene generation readiness and handoff specifications without another AI request', async () => {
@@ -1591,6 +1787,7 @@ function candidateStableId(value: number): string {
 }
 
 function projectSpaceBridge(overrides: {
+  readonly cancelAutonomousSceneCreation?: ProjectSpaceBridge['production']['cancelAutonomousSceneCreation'];
   readonly adoptSceneDirectingAgentCandidate?: NonNullable<
     ProjectSpaceBridge['production']['adoptSceneDirectingAgentCandidate']
   >;
@@ -1604,6 +1801,7 @@ function projectSpaceBridge(overrides: {
     ProjectSpaceBridge['narrative']['getCreativeBriefAgentWorkspace']
   >;
   readonly getAutonomousStoryCreation?: ProjectSpaceBridge['narrative']['getAutonomousStoryCreation'];
+  readonly getAutonomousSceneCreation?: ProjectSpaceBridge['production']['getAutonomousSceneCreation'];
   readonly getOverview?: ProjectSpaceBridge['narrative']['getOverview'];
   readonly getPlotPlan?: ProjectSpaceBridge['narrative']['getPlotPlan'];
   readonly getScreenplayAgentWorkspace?: ProjectSpaceBridge['narrative']['getScreenplayAgentWorkspace'];
@@ -1621,6 +1819,7 @@ function projectSpaceBridge(overrides: {
     ProjectSpaceBridge['narrative']['getStoryStageAgentWorkspace']
   >;
   readonly getStoryWorkflow?: ProjectSpaceBridge['narrative']['getStoryWorkflow'];
+  readonly getTextModelSettings?: ProjectSpaceBridge['aiProviders']['getTextModelSettings'];
   readonly getVisualBible?: NonNullable<ProjectSpaceBridge['production']['getVisualBible']>;
   readonly getSceneMediaGenerationHandoff?: ProjectSpaceBridge['production']['getSceneMediaGenerationHandoff'];
   readonly getWorldState?: ProjectSpaceBridge['narrative']['getWorldState'];
@@ -1653,11 +1852,16 @@ function projectSpaceBridge(overrides: {
   readonly rejectStoryboardPanelAgentCandidate?: NonNullable<
     ProjectSpaceBridge['production']['rejectStoryboardPanelAgentCandidate']
   >;
+  readonly startAutonomousSceneCreation?: ProjectSpaceBridge['production']['startAutonomousSceneCreation'];
 }): ProjectSpaceBridge {
   const unsupported = async (): Promise<never> => {
     throw new Error('Unexpected project-space query');
   };
   return {
+    aiProviders: {
+      getTextModelSettings:
+        overrides.getTextModelSettings ?? (async () => productionTextModelSettings),
+    },
     artifacts: { list: async () => [] },
     narrative: {
       ...(overrides.adoptStoryAgentCandidate === undefined
@@ -1704,6 +1908,7 @@ function projectSpaceBridge(overrides: {
         : { rejectStoryStageAgentCandidate: overrides.rejectStoryStageAgentCandidate }),
     },
     production: {
+      cancelAutonomousSceneCreation: overrides.cancelAutonomousSceneCreation ?? unsupported,
       ...(overrides.adoptSceneDirectingAgentCandidate === undefined
         ? {}
         : { adoptSceneDirectingAgentCandidate: overrides.adoptSceneDirectingAgentCandidate }),
@@ -1714,6 +1919,7 @@ function projectSpaceBridge(overrides: {
         ? {}
         : { getVisualBible: overrides.getVisualBible }),
       getSceneMediaGenerationHandoff: overrides.getSceneMediaGenerationHandoff ?? unsupported,
+      getAutonomousSceneCreation: overrides.getAutonomousSceneCreation ?? (async () => null),
       getShotWorkspace: overrides.getShotWorkspace ?? unsupported,
       getStoryboardReleaseWorkspace: overrides.getStoryboardReleaseWorkspace ?? unsupported,
       getStoryboardWorkspace: overrides.getStoryboardWorkspace ?? unsupported,
@@ -1735,6 +1941,7 @@ function projectSpaceBridge(overrides: {
       ...(overrides.rejectStoryboardPanelAgentCandidate === undefined
         ? {}
         : { rejectStoryboardPanelAgentCandidate: overrides.rejectStoryboardPanelAgentCandidate }),
+      startAutonomousSceneCreation: overrides.startAutonomousSceneCreation ?? unsupported,
     },
     storyKnowledge: {
       getSnapshot:
@@ -1853,6 +2060,37 @@ function autonomousStoryRunFixture(
     stageAttempt: 0,
     status,
     target: 'story_handoff',
+    updatedAt: NOW,
+    version: completed + 1,
+  };
+}
+
+function autonomousSceneRunFixture(
+  status: 'cancelled' | 'completed' | 'running',
+  completed: number,
+  activeStageId: AutonomousSceneCreationRun['activeStageId'],
+  scriptSceneId = SCRIPT_SCENE_ID,
+): AutonomousSceneCreationRun {
+  const stageIds = ['directing', 'shots', 'storyboard_panels'] as const;
+  const terminal = status === 'cancelled' || status === 'completed';
+  return {
+    activeStageId,
+    authorization: 'user_scoped_auto_adopt',
+    blocked: null,
+    childRunId: null,
+    completedAt: terminal ? NOW : null,
+    completedStageIds: stageIds.slice(0, completed),
+    createdAt: NOW,
+    failure: null,
+    policy: 'auto_adopt_with_gates',
+    progress: { completed, total: 3 },
+    projectId: project.projectId,
+    resumeCount: 0,
+    runId: '4ed729cb-6fe5-4210-b890-2ec4ac0fc267',
+    scriptSceneId,
+    stageAttempt: 0,
+    status,
+    target: 'storyboard_formal',
     updatedAt: NOW,
     version: completed + 1,
   };

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 
 import type {
   ArtifactRecord,
+  AutonomousSceneCreationRun,
   AutonomousStoryCreationRun,
   CreativeBriefAgentWorkspace,
   CreativeBriefCandidateContent,
@@ -41,6 +42,7 @@ import {
   getProjectSpaceModule,
   loadProjectSpaceView,
   PROJECT_SPACE_MODULES,
+  resolveProjectSpaceStoryAgentProvider,
   type ProjectSpaceBridge,
   type ProjectSpaceModuleId,
   type ProjectSpaceTabId,
@@ -80,6 +82,17 @@ type CandidateReviewError = {
   readonly message: string;
   readonly projectId: string;
 };
+type AutonomousSceneAction = {
+  readonly kind: 'cancel' | 'start';
+  readonly viewKey: string;
+};
+type AutonomousSceneError = {
+  readonly message: string;
+  readonly viewKey: string;
+};
+
+const AUTONOMOUS_SCENE_CREATION_INSTRUCTION =
+  '保持正式故事、人物和剧本事实，自动完成当前场的场面导演、完整镜头序列与完整分镜板；每一步通过硬门后直接采用。';
 
 type ViewState =
   | { readonly status: 'loading'; readonly viewKey: string }
@@ -105,6 +118,12 @@ export function ProjectSpacePanel({
   const [reloadRevision, setReloadRevision] = useState(0);
   const [candidateReview, setCandidateReview] = useState<CandidateReview | null>(null);
   const [reviewError, setReviewError] = useState<CandidateReviewError | null>(null);
+  const [autonomousSceneAction, setAutonomousSceneAction] = useState<AutonomousSceneAction | null>(
+    null,
+  );
+  const [autonomousSceneError, setAutonomousSceneError] = useState<AutonomousSceneError | null>(
+    null,
+  );
   const [viewState, setViewState] = useState<ViewState>({
     status: 'loading',
     viewKey: '',
@@ -112,6 +131,8 @@ export function ProjectSpacePanel({
   const loadSequence = useRef(0);
   const cache = useRef(new Map<string, ProjectSpaceViewData>());
   const reviewingCandidateRef = useRef<string | null>(null);
+  const autonomousSceneActionsRef = useRef(new Set<string>());
+  const activeViewKey = useRef('');
   const activeProjectId = useRef(project.projectId);
   const lastFollowRevision = useRef(contentRevision);
   const lastSeenFocusRequestByProject = useRef(new Map<string, string>());
@@ -125,6 +146,10 @@ export function ProjectSpacePanel({
       ? (storyboardSceneId ?? 'auto')
       : 'project'
   }`;
+
+  useEffect(() => {
+    activeViewKey.current = viewKey;
+  }, [viewKey]);
 
   const applyFocus = useCallback(
     (request: ProjectSpaceFocusRequest): void => {
@@ -149,6 +174,8 @@ export function ProjectSpacePanel({
     previousProjectId.current = project.projectId;
     cache.current.clear();
     setReviewError(null);
+    setAutonomousSceneAction(null);
+    setAutonomousSceneError(null);
     setModuleId('story');
     setTabId('overview');
     setInteractionMode('follow');
@@ -243,6 +270,24 @@ export function ProjectSpacePanel({
 
   useEffect(() => {
     if (
+      moduleId !== 'storyboard' ||
+      tabId !== 'board' ||
+      viewState.status !== 'ready' ||
+      viewState.data.kind !== 'storyboard' ||
+      (viewState.data.autonomousRun?.status !== 'queued' &&
+        viewState.data.autonomousRun?.status !== 'running')
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      cache.current.delete(viewKey);
+      setReloadRevision((current) => current + 1);
+    }, 1_500);
+    return () => window.clearInterval(timer);
+  }, [moduleId, tabId, viewKey, viewState]);
+
+  useEffect(() => {
+    if (
       moduleId !== 'production' ||
       tabId !== 'progress' ||
       viewState.status !== 'ready' ||
@@ -292,6 +337,77 @@ export function ProjectSpacePanel({
     }
     cache.current.delete(viewKey);
     setReloadRevision((current) => current + 1);
+  };
+
+  const startAutonomousSceneProduction = async (scriptSceneId: string): Promise<void> => {
+    const actionViewKey = viewKey;
+    if (autonomousSceneActionsRef.current.has(actionViewKey)) return;
+    autonomousSceneActionsRef.current.add(actionViewKey);
+    setAutonomousSceneAction({ kind: 'start', viewKey: actionViewKey });
+    setAutonomousSceneError(null);
+    try {
+      const settings = await bridge.aiProviders.getTextModelSettings();
+      const provider = resolveProjectSpaceStoryAgentProvider(settings);
+      await bridge.production.startAutonomousSceneCreation({
+        idempotencyKey: crypto.randomUUID(),
+        instruction: AUTONOMOUS_SCENE_CREATION_INSTRUCTION,
+        projectId: project.projectId,
+        provider,
+        scriptSceneId,
+        target: 'storyboard_formal',
+      });
+      cache.current.delete(actionViewKey);
+      if (activeViewKey.current === actionViewKey) {
+        setReloadRevision((current) => current + 1);
+      }
+    } catch (error) {
+      if (activeViewKey.current === actionViewKey) {
+        setAutonomousSceneError({
+          message: autonomousSceneCommandErrorMessage(error),
+          viewKey: actionViewKey,
+        });
+      }
+    } finally {
+      autonomousSceneActionsRef.current.delete(actionViewKey);
+      if (activeViewKey.current === actionViewKey) {
+        setAutonomousSceneAction((current) =>
+          current?.viewKey === actionViewKey ? null : current,
+        );
+      }
+    }
+  };
+
+  const cancelAutonomousSceneProduction = async (runId: string): Promise<void> => {
+    const actionViewKey = viewKey;
+    if (autonomousSceneActionsRef.current.has(actionViewKey)) return;
+    autonomousSceneActionsRef.current.add(actionViewKey);
+    setAutonomousSceneAction({ kind: 'cancel', viewKey: actionViewKey });
+    setAutonomousSceneError(null);
+    try {
+      await bridge.production.cancelAutonomousSceneCreation({
+        idempotencyKey: crypto.randomUUID(),
+        projectId: project.projectId,
+        runId,
+      });
+      cache.current.delete(actionViewKey);
+      if (activeViewKey.current === actionViewKey) {
+        setReloadRevision((current) => current + 1);
+      }
+    } catch (error) {
+      if (activeViewKey.current === actionViewKey) {
+        setAutonomousSceneError({
+          message: autonomousSceneCommandErrorMessage(error),
+          viewKey: actionViewKey,
+        });
+      }
+    } finally {
+      autonomousSceneActionsRef.current.delete(actionViewKey);
+      if (activeViewKey.current === actionViewKey) {
+        setAutonomousSceneAction((current) =>
+          current?.viewKey === actionViewKey ? null : current,
+        );
+      }
+    }
   };
 
   const reviewCandidate = async (
@@ -554,6 +670,21 @@ export function ProjectSpacePanel({
             {isStoryboardView(viewState.data) && (
               <StoryboardScenePicker data={viewState.data} onSelect={setStoryboardSceneId} />
             )}
+            {viewState.data.kind === 'storyboard' && viewState.data.selectedSceneId !== null && (
+              <AutonomousSceneProductionControl
+                action={
+                  autonomousSceneAction?.viewKey === viewKey ? autonomousSceneAction.kind : null
+                }
+                error={
+                  autonomousSceneError?.viewKey === viewKey ? autonomousSceneError.message : null
+                }
+                onCancel={cancelAutonomousSceneProduction}
+                onOpenModelSettings={onOpenModelSettings}
+                onStart={startAutonomousSceneProduction}
+                run={viewState.data.autonomousRun}
+                scriptSceneId={viewState.data.selectedSceneId}
+              />
+            )}
             <ProjectSpaceContent
               data={viewState.data}
               focusTargetKey={activeFocus?.target?.key}
@@ -616,6 +747,86 @@ function StoryboardScenePicker({
       </select>
       {selected !== undefined && <small>{selected.heading}</small>}
     </label>
+  );
+}
+
+function AutonomousSceneProductionControl({
+  action,
+  error,
+  onCancel,
+  onOpenModelSettings,
+  onStart,
+  run,
+  scriptSceneId,
+}: {
+  readonly action: 'cancel' | 'start' | null;
+  readonly error: string | null;
+  readonly onCancel: (runId: string) => Promise<void>;
+  readonly onOpenModelSettings?: (() => void) | undefined;
+  readonly onStart: (scriptSceneId: string) => Promise<void>;
+  readonly run: AutonomousSceneCreationRun | null;
+  readonly scriptSceneId: string;
+}) {
+  const active = run?.status === 'queued' || run?.status === 'running';
+  const completed = run?.progress.completed ?? 0;
+  const status = run?.status ?? 'idle';
+  const stageLabel = autonomousSceneStageLabel(run?.activeStageId ?? null);
+  const title = autonomousSceneRunTitle(run);
+  const message = autonomousSceneRunMessage(run);
+  const showModelSettings =
+    onOpenModelSettings !== undefined && autonomousSceneNeedsModelSettings(run, error);
+
+  return (
+    <article aria-live="polite" className={css.autonomousSceneControl} data-status={status}>
+      <div className={css.autonomousSceneHeader}>
+        <div>
+          <span>AI 一键制作本场</span>
+          <h3>{title}</h3>
+        </div>
+        <strong>{completed}/3</strong>
+      </div>
+      <p>{message}</p>
+      <div aria-label={`制作进度 ${String(completed)}/3`} className={css.progressTrack}>
+        <span style={{ width: `${String((completed / 3) * 100)}%` }} />
+      </div>
+      <div className={css.autonomousSceneStages}>
+        {(['directing', 'shots', 'storyboard_panels'] as const).map((stageId, index) => (
+          <span data-state={autonomousSceneStageState(run, stageId, index)} key={stageId}>
+            {autonomousSceneStageLabel(stageId)}
+          </span>
+        ))}
+      </div>
+      {error !== null && (
+        <div className={css.autonomousSceneError} role="alert">
+          {error}
+        </div>
+      )}
+      <div className={css.autonomousSceneActions}>
+        {showModelSettings && (
+          <button onClick={onOpenModelSettings} type="button">
+            切换模型
+          </button>
+        )}
+        {active && run !== null ? (
+          <button disabled={action !== null} onClick={() => void onCancel(run.runId)} type="button">
+            {action === 'cancel' ? '正在停止…' : `停止${stageLabel}`}
+          </button>
+        ) : (
+          <button
+            data-primary
+            disabled={action !== null}
+            onClick={() => void onStart(scriptSceneId)}
+            type="button"
+          >
+            {action === 'start'
+              ? '正在启动…'
+              : run === null
+                ? 'AI 一键完成本场分镜'
+                : 'AI 重新制作本场'}
+          </button>
+        )}
+      </div>
+    </article>
   );
 }
 
@@ -6217,6 +6428,92 @@ function focusLabel(request: ProjectSpaceFocusRequest): string {
   const module = getProjectSpaceModule(request.moduleId);
   const tab = module.tabs.find((candidate) => candidate.id === request.tabId);
   return `${module.label} · ${tab?.label ?? module.label}`;
+}
+
+function autonomousSceneStageLabel(stageId: AutonomousSceneCreationRun['activeStageId']): string {
+  if (stageId === 'directing') return '场面导演';
+  if (stageId === 'shots') return '镜头设计';
+  if (stageId === 'storyboard_panels') return '完整分镜板';
+  return '本场制作';
+}
+
+function autonomousSceneStageState(
+  run: AutonomousSceneCreationRun | null,
+  stageId: NonNullable<AutonomousSceneCreationRun['activeStageId']>,
+  index: number,
+): 'complete' | 'current' | 'waiting' {
+  if (run?.completedStageIds.includes(stageId) === true || run?.status === 'completed') {
+    return 'complete';
+  }
+  if (run?.activeStageId === stageId && (run.status === 'queued' || run.status === 'running')) {
+    return 'current';
+  }
+  if (run !== null && index < run.progress.completed) return 'complete';
+  return 'waiting';
+}
+
+function autonomousSceneRunTitle(run: AutonomousSceneCreationRun | null): string {
+  if (run === null) return '从剧本直接得到可用分镜';
+  if (run.status === 'queued') return '正在准备本场制作';
+  if (run.status === 'running') return `正在制作：${autonomousSceneStageLabel(run.activeStageId)}`;
+  if (run.status === 'completed') return '本场正式分镜已完成';
+  if (run.status === 'cancelled') return '本次制作已停止';
+  if (run.status === 'blocked') return 'AI 需要处理后再继续';
+  return 'AI 未能完成本场制作';
+}
+
+function autonomousSceneRunMessage(run: AutonomousSceneCreationRun | null): string {
+  if (run === null) {
+    return '点击一次，AI 会依次完成场面导演、完整镜头和完整分镜板；每一步通过硬门后自动写入正式内容。';
+  }
+  if (run.status === 'queued' || run.status === 'running') {
+    return `正在自动完成${autonomousSceneStageLabel(run.activeStageId)}。你可以离开当前页面，任务会继续运行。`;
+  }
+  if (run.status === 'completed') {
+    return '场面导演、镜头和分镜板均已通过检查并写入正式内容；需要调整时可以让 AI 重新制作。';
+  }
+  if (run.status === 'cancelled') return '正式内容保留在停止前最后一次通过硬门的版本。';
+  const code = run.blocked?.code ?? run.failure?.code ?? '';
+  if (/CREDIT|BALANCE|QUOTA/iu.test(code)) {
+    return '当前模型额度不足，正式内容没有被破坏。切换可用模型或补充额度后即可重新制作。';
+  }
+  if (/MODEL|PROVIDER|CREDENTIAL|AUTH/iu.test(code)) {
+    return '当前模型配置不可用，正式内容没有被破坏。请切换或重新配置模型后再试。';
+  }
+  if (/DEPENDENCY|NOT_FOUND|VALIDATION/iu.test(code)) {
+    return '当前场景还缺少可用的正式剧本或上游制作内容。补齐后即可重新制作。';
+  }
+  if (code === 'STAGE_RETRY_LIMIT') {
+    return 'AI 已自动重试多次，但当前步骤仍未通过硬门。正式内容保持不变，可以调整上游内容后重新制作。';
+  }
+  return '本次自动制作没有得到可采用的结果，正式内容保持不变。你可以重新制作或切换模型。';
+}
+
+function autonomousSceneNeedsModelSettings(
+  run: AutonomousSceneCreationRun | null,
+  error: string | null,
+): boolean {
+  const code = run?.blocked?.code ?? run?.failure?.code ?? '';
+  return (
+    /CREDIT|BALANCE|QUOTA|MODEL|PROVIDER|CREDENTIAL|AUTH/iu.test(code) ||
+    (error !== null && /额度|模型|API Key/iu.test(error))
+  );
+}
+
+function autonomousSceneCommandErrorMessage(error: unknown): string {
+  const message = errorMessage(error);
+  if (/CREDIT|BALANCE|QUOTA|insufficient balance|额度/iu.test(message)) {
+    return '当前模型额度不足。切换可用模型或补充额度后即可重新制作。';
+  }
+  if (/MODEL|PROVIDER|CREDENTIAL|AUTH|API Key|模型/iu.test(message)) {
+    return message.startsWith('当前')
+      ? message
+      : '当前模型配置不可用，请切换或重新配置模型后再试。';
+  }
+  if (/DEPENDENCY_ERROR|NOT_FOUND|VALIDATION_ERROR/iu.test(message)) {
+    return '当前场景还缺少可用的正式剧本或上游制作内容，请补齐后再试。';
+  }
+  return '当前无法启动本场制作，请稍后重试；正式内容没有变化。';
 }
 
 function errorMessage(error: unknown): string {

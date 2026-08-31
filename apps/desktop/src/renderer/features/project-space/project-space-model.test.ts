@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type {
+  AutonomousSceneCreationRun,
   CreativeBriefAgentWorkspace,
   NarrativeOverview,
   ProjectSummary,
@@ -11,11 +12,14 @@ import type {
   StoryStageAgentWorkspace,
   StoryKnowledgeProjectHead,
   StoryKnowledgeSnapshot,
+  StoryboardWorkspace,
   StructuredScriptCollection,
+  TextModelSettings,
 } from '@narrativeos/contracts';
 
 import {
   loadProjectSpaceView,
+  resolveProjectSpaceStoryAgentProvider,
   type ProjectSpaceBridge,
   type ProjectSpaceModuleId,
   type ProjectSpaceTabId,
@@ -121,6 +125,10 @@ describe('project-space-model', () => {
         bridge: {
           ...runtime.bridge,
           narrative: { ...runtime.bridge.narrative, getStructuredScript },
+          production: {
+            ...runtime.bridge.production,
+            getAutonomousSceneCreation: async () => null,
+          },
         },
         moduleId: 'generation',
         project,
@@ -168,6 +176,120 @@ describe('project-space-model', () => {
         scriptSceneId: STORYBOARD_SCRIPT_SCENE_ID,
       }),
     );
+  });
+
+  it('loads the latest autonomous run with the selected storyboard scene', async () => {
+    const base = rejectingBridge().bridge;
+    const workspace = {} as StoryboardWorkspace;
+    const getAutonomousSceneCreation = vi.fn(async () => autonomousSceneRun);
+    const getStoryboardWorkspace = vi.fn(async () => workspace);
+
+    await expect(
+      loadProjectSpaceView({
+        bridge: {
+          ...base,
+          narrative: { ...base.narrative, getStructuredScript: async () => storyboardScripts },
+          production: {
+            ...base.production,
+            getAutonomousSceneCreation,
+            getStoryboardWorkspace,
+          },
+        },
+        moduleId: 'storyboard',
+        project,
+        tabId: 'board',
+      }),
+    ).resolves.toMatchObject({
+      autonomousRun: autonomousSceneRun,
+      kind: 'storyboard',
+      selectedSceneId: STORYBOARD_SCRIPT_SCENE_ID,
+      workspace,
+    });
+    expect(getAutonomousSceneCreation).toHaveBeenCalledWith({
+      projectId: project.projectId,
+      runId: null,
+      scriptSceneId: STORYBOARD_SCRIPT_SCENE_ID,
+    });
+  });
+
+  it('does not query autonomous production when the script has no scenes', async () => {
+    const base = rejectingBridge().bridge;
+    const getAutonomousSceneCreation = vi.fn(async () => autonomousSceneRun);
+
+    const view = await loadProjectSpaceView({
+      bridge: {
+        ...base,
+        narrative: {
+          ...base.narrative,
+          getStructuredScript: async () => ({
+            items: [],
+            projectId: project.projectId,
+            state: 'empty',
+          }),
+        },
+        production: {
+          ...base.production,
+          getAutonomousSceneCreation,
+          getStoryboardWorkspace: async () => ({}) as StoryboardWorkspace,
+        },
+      },
+      moduleId: 'storyboard',
+      project,
+      tabId: 'board',
+    });
+
+    expect(view).toMatchObject({ autonomousRun: null, kind: 'storyboard', selectedSceneId: null });
+    expect(getAutonomousSceneCreation).not.toHaveBeenCalled();
+  });
+
+  it('maps the selected API-key model into an autonomous production provider', () => {
+    expect(resolveProjectSpaceStoryAgentProvider(apiKeyModelSettings)).toEqual({
+      baseUrl: 'https://api.deepseek.com',
+      credentialRef: 'nos.credential.ai-provider.deepseek',
+      dataOutboundApproved: true,
+      modelId: 'deepseek-chat',
+      providerId: 'deepseek',
+    });
+  });
+
+  it('maps unauthenticated loopback profiles to the reserved agent provider id', () => {
+    expect(
+      resolveProjectSpaceStoryAgentProvider({
+        ...apiKeyModelSettings,
+        profiles: [
+          {
+            ...apiKeyModelSettings.profiles[0]!,
+            authentication: { kind: 'none' },
+            baseUrl: 'http://127.0.0.1:11434/v1',
+            id: 'loopback-openai',
+            source: 'custom',
+          },
+        ],
+        selection: {
+          ...apiKeyModelSettings.selection,
+          providerId: 'loopback-openai',
+        },
+      }),
+    ).toEqual({
+      baseUrl: 'http://127.0.0.1:11434/v1',
+      modelId: 'deepseek-chat',
+      providerId: 'loopback_openai',
+    });
+  });
+
+  it('rejects unauthenticated remote profiles instead of inventing credentials', () => {
+    expect(() =>
+      resolveProjectSpaceStoryAgentProvider({
+        ...apiKeyModelSettings,
+        profiles: [
+          {
+            ...apiKeyModelSettings.profiles[0]!,
+            authentication: { kind: 'none' },
+            source: 'custom',
+          },
+        ],
+      }),
+    ).toThrow('还没有配置 API Key');
   });
 
   it('loads the plot contract and screenplay state together for the episode workspace', async () => {
@@ -463,6 +585,7 @@ describe('project-space-model', () => {
 
 type QueryName =
   | 'getKnowledgeSnapshot'
+  | 'getAutonomousSceneCreation'
   | 'getAutonomousStoryCreation'
   | 'getSceneMediaGenerationHandoff'
   | 'getOverview'
@@ -479,6 +602,7 @@ function rejectingBridge(): {
   readonly queries: Readonly<Record<QueryName, ReturnType<typeof rejectingQuery>>>;
 } {
   const queries = {
+    getAutonomousSceneCreation: rejectingQuery('getAutonomousSceneCreation'),
     getAutonomousStoryCreation: rejectingQuery('getAutonomousStoryCreation'),
     getKnowledgeSnapshot: rejectingQuery('getKnowledgeSnapshot'),
     getSceneMediaGenerationHandoff: rejectingQuery('getSceneMediaGenerationHandoff'),
@@ -496,6 +620,7 @@ function rejectingBridge(): {
   };
   return {
     bridge: {
+      aiProviders: { getTextModelSettings: unsupported },
       artifacts: { list: queries.list },
       narrative: {
         getAutonomousStoryCreation: queries.getAutonomousStoryCreation,
@@ -507,10 +632,13 @@ function rejectingBridge(): {
         getWorldState: unsupported,
       },
       production: {
+        cancelAutonomousSceneCreation: unsupported,
+        getAutonomousSceneCreation: queries.getAutonomousSceneCreation,
         getSceneMediaGenerationHandoff: queries.getSceneMediaGenerationHandoff,
         getShotWorkspace: queries.getShotWorkspace,
         getStoryboardReleaseWorkspace: queries.getStoryboardReleaseWorkspace,
         getStoryboardWorkspace: queries.getStoryboardWorkspace,
+        startAutonomousSceneCreation: unsupported,
       },
       storyKnowledge: {
         getSnapshot: queries.getKnowledgeSnapshot,
@@ -542,6 +670,65 @@ const storyboardScripts = {
   projectId: project.projectId,
   state: 'ready',
 } as StructuredScriptCollection;
+
+const autonomousSceneRun: AutonomousSceneCreationRun = {
+  activeStageId: 'shots',
+  authorization: 'user_scoped_auto_adopt',
+  blocked: null,
+  childRunId: null,
+  completedAt: null,
+  completedStageIds: ['directing'],
+  createdAt: '2026-09-01T00:00:00.000Z',
+  failure: null,
+  policy: 'auto_adopt_with_gates',
+  progress: { completed: 1, total: 3 },
+  projectId: project.projectId,
+  resumeCount: 0,
+  runId: '66cb61ea-3304-4dfd-9f57-a8ad6f333e47',
+  scriptSceneId: STORYBOARD_SCRIPT_SCENE_ID,
+  stageAttempt: 0,
+  status: 'running',
+  target: 'storyboard_formal',
+  updatedAt: '2026-09-01T00:00:01.000Z',
+  version: 2,
+};
+
+const apiKeyModelSettings: TextModelSettings = {
+  profiles: [
+    {
+      authentication: {
+        credentialRef: 'nos.credential.ai-provider.deepseek',
+        kind: 'api-key',
+      },
+      baseUrl: 'https://api.deepseek.com',
+      catalogProviderId: 'deepseek',
+      displayName: 'DeepSeek',
+      id: 'deepseek',
+      maxImageBytes: 20 * 1_024 * 1_024,
+      models: [
+        {
+          contextWindow: 64_000,
+          description: '创作模型',
+          id: 'deepseek-chat',
+          input: ['text'],
+          maxOutputTokens: 8_192,
+          name: 'DeepSeek Chat',
+          reasoningEfforts: ['off'],
+        },
+      ],
+      protocol: 'dsh-catalog',
+      requestTimeoutMs: 120_000,
+      source: 'dsh-catalog',
+    },
+  ],
+  revision: 1,
+  selection: {
+    modelId: 'deepseek-chat',
+    providerId: 'deepseek',
+    reasoningEffort: 'off',
+  },
+  updatedAt: '2026-09-01T00:00:00.000Z',
+};
 
 function rejectingQuery(name: QueryName) {
   return vi.fn(async (): Promise<never> => {

@@ -288,6 +288,10 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
         }),
       },
       production: {
+        cancelAutonomousSceneCreation: vi.fn(async () => {
+          throw new Error('Unexpected autonomous production command');
+        }),
+        getAutonomousSceneCreation: vi.fn(async () => null),
         getSceneMediaGenerationHandoff: vi.fn(async () => {
           throw new Error('Unexpected media generation query');
         }),
@@ -299,6 +303,9 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
         }),
         getStoryboardWorkspace: vi.fn(async () => {
           throw new Error('Unexpected storyboard query');
+        }),
+        startAutonomousSceneCreation: vi.fn(async () => {
+          throw new Error('Unexpected autonomous production command');
         }),
       },
       projects: {
