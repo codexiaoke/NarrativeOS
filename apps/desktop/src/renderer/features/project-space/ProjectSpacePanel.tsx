@@ -2021,6 +2021,7 @@ function PendingCandidatesContent({
           readiness={screenplay.reviewReadiness.state}
           reviewDisabled={reviewInProgress}
           reviewing={reviewingCandidateId === screenplayCandidate.candidateId}
+          worldSnapshot={worldSnapshot}
         />
       )}
       {hasScreenplayWork && (
@@ -3381,6 +3382,7 @@ function ScreenplayCandidateCard({
   readiness,
   reviewDisabled,
   reviewing,
+  worldSnapshot,
 }: {
   readonly candidate: NonNullable<ScreenplayAgentWorkspace['latestCandidate']>;
   readonly episodes: ScreenplayAgentWorkspace['episodes'];
@@ -3392,6 +3394,7 @@ function ScreenplayCandidateCard({
   readonly readiness: ScreenplayAgentWorkspace['reviewReadiness']['state'];
   readonly reviewDisabled: boolean;
   readonly reviewing: boolean;
+  readonly worldSnapshot: WorldStateSnapshot | null;
 }) {
   const episode = episodes.find(
     (candidateEpisode) => candidateEpisode.episodeContractId === candidate.episodeContractId,
@@ -3412,6 +3415,7 @@ function ScreenplayCandidateCard({
       openQuestions={[]}
       readiness={readiness}
       reviewDisabled={reviewDisabled}
+      reviewDocument={<ScreenplayReviewDocument script={script} worldSnapshot={worldSnapshot} />}
       reviewing={reviewing}
       status={candidate.status}
       summary={candidate.content.summary}
@@ -3420,6 +3424,227 @@ function ScreenplayCandidateCard({
       }
     />
   );
+}
+
+function ScreenplayReviewDocument({
+  script,
+  worldSnapshot,
+}: {
+  readonly script: NonNullable<ScreenplayAgentWorkspace['latestCandidate']>['content']['script'];
+  readonly worldSnapshot: WorldStateSnapshot | null;
+}) {
+  const entityNames = new Map(
+    (worldSnapshot?.entities ?? []).map((entity) => [entity.storyEntityId, entity.displayName]),
+  );
+  const beatsByScene = new Map<string, typeof script.scriptBeats>();
+  script.scriptBeats.forEach((beat) => {
+    beatsByScene.set(beat.scriptSceneId, [...(beatsByScene.get(beat.scriptSceneId) ?? []), beat]);
+  });
+
+  return (
+    <details className={css.candidateDocument} open>
+      <summary>完整分集剧本</summary>
+      <div className={css.candidateDocumentBody}>
+        {script.scenes
+          .toSorted((left, right) => left.order - right.order)
+          .map((scene, sceneIndex) => {
+            const beats = (beatsByScene.get(scene.scriptSceneId) ?? []).toSorted(
+              (left, right) => left.order - right.order,
+            );
+            return (
+              <CandidateDocumentSection
+                key={scene.scriptSceneId}
+                title={`第 ${String(sceneIndex + 1)} 场 · ${scene.heading}`}
+              >
+                <p>
+                  <strong>场景梗概</strong>
+                  {scene.summary}
+                </p>
+                {scene.entryText.length > 0 && (
+                  <p>
+                    <strong>入场</strong>
+                    {scene.entryText}
+                  </p>
+                )}
+                <div className={css.candidateDecisions}>
+                  {beats.map((beat, beatIndex) => (
+                    <article key={beat.scriptBeatId}>
+                      <h5>节拍 {String(beatIndex + 1)}</h5>
+                      <p>{beat.realizationSummary}</p>
+                      <ScreenplayBeatElements
+                        beatId={beat.scriptBeatId}
+                        entityNames={entityNames}
+                        script={script}
+                      />
+                    </article>
+                  ))}
+                </div>
+                {scene.exitText.length > 0 && (
+                  <p>
+                    <strong>离场</strong>
+                    {scene.exitText}
+                  </p>
+                )}
+                {scene.productionNotes.length > 0 && (
+                  <p>
+                    <strong>制作提示</strong>
+                    {scene.productionNotes}
+                  </p>
+                )}
+              </CandidateDocumentSection>
+            );
+          })}
+        {script.dialogueInteractions.length > 0 && (
+          <CandidateDocumentSection title="对白互动">
+            <ul>
+              {script.dialogueInteractions.map((interaction) => (
+                <li key={interaction.dialogueInteractionId}>
+                  <strong>
+                    {candidateDialogueInteractionLabel(interaction.interactionIntent)}
+                  </strong>
+                  <span>{interaction.reason}</span>
+                  <small>{dialogueTimingLabel(interaction.timingRelation)}</small>
+                </li>
+              ))}
+            </ul>
+          </CandidateDocumentSection>
+        )}
+      </div>
+    </details>
+  );
+}
+
+function ScreenplayBeatElements({
+  beatId,
+  entityNames,
+  script,
+}: {
+  readonly beatId: string;
+  readonly entityNames: ReadonlyMap<string, string>;
+  readonly script: NonNullable<ScreenplayAgentWorkspace['latestCandidate']>['content']['script'];
+}) {
+  const elements = [
+    ...script.actionBlocks
+      .filter((action) => action.scriptBeatId === beatId)
+      .map((action) => ({ item: action, kind: 'action' as const, order: action.order })),
+    ...script.dialogueLines
+      .filter((line) => line.scriptBeatId === beatId)
+      .map((line) => ({ item: line, kind: 'dialogue' as const, order: line.order })),
+    ...script.performanceBeats
+      .filter((performance) => performance.scriptBeatId === beatId)
+      .map((performance) => ({
+        item: performance,
+        kind: 'performance' as const,
+        order: performance.order,
+      })),
+  ].toSorted((left, right) => left.order - right.order || left.kind.localeCompare(right.kind));
+
+  if (elements.length === 0) return <p>这一节拍还没有可审阅的动作、对白或表演。</p>;
+  return (
+    <ul>
+      {elements.map((element) => {
+        if (element.kind === 'action') {
+          return (
+            <li key={element.item.scriptActionBlockId}>
+              <strong>动作</strong>
+              <span>{element.item.text}</span>
+            </li>
+          );
+        }
+        if (element.kind === 'dialogue') {
+          const duration = element.item.targetDurationMilliseconds;
+          return (
+            <li key={element.item.dialogueLineId}>
+              <strong>
+                {entityNames.get(element.item.speakerCharacterId) ?? '未识别的人物'}（
+                {candidateSpeechPresentationLabel(element.item.speechPresentationIntent)}）
+              </strong>
+              <span>“{element.item.text}”</span>
+              <small>
+                {element.item.deliveryIntent} · 情绪：{element.item.emotionalIntent}
+                {duration === null ? '' : ` · 预计 ${(duration / 1_000).toFixed(1)} 秒`}
+              </small>
+            </li>
+          );
+        }
+        const performers = element.item.characterIds
+          .map((characterId) => entityNames.get(characterId) ?? '未识别的人物')
+          .join('、');
+        return (
+          <li key={element.item.scriptPerformanceBeatId}>
+            <strong>
+              {performers.length === 0 ? '表演' : performers} ·{' '}
+              {candidatePerformanceBeatLabel(element.item.kind)}
+            </strong>
+            <span>{element.item.note}</span>
+            <small>{candidatePerformanceDurationLabel(element.item.durationIntent)}</small>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function candidateSpeechPresentationLabel(
+  value: NonNullable<
+    ScreenplayAgentWorkspace['latestCandidate']
+  >['content']['script']['dialogueLines'][number]['speechPresentationIntent'],
+): string {
+  return {
+    off_screen: '画外',
+    on_screen: '画内',
+    unspecified: '声音位置未指定',
+    voice_over: '旁白',
+  }[value];
+}
+
+function candidatePerformanceBeatLabel(
+  value: NonNullable<
+    ScreenplayAgentWorkspace['latestCandidate']
+  >['content']['script']['performanceBeats'][number]['kind'],
+): string {
+  return {
+    breath: '呼吸',
+    hesitation: '迟疑',
+    nonverbal_vocalization: '非语言发声',
+    pause: '停顿',
+    reaction: '反应',
+    silence: '静默',
+  }[value];
+}
+
+function candidatePerformanceDurationLabel(
+  value: NonNullable<
+    ScreenplayAgentWorkspace['latestCandidate']
+  >['content']['script']['performanceBeats'][number]['durationIntent'],
+): string {
+  if (value.kind === 'milliseconds') {
+    return `时长 ${(value.minimum / 1_000).toFixed(1)}–${(value.maximum / 1_000).toFixed(1)} 秒，建议 ${(value.preferred / 1_000).toFixed(1)} 秒`;
+  }
+  if (value.kind === 'qualitative') {
+    return { long: '较长停留', medium: '中等停留', short: '短暂停留' }[value.value];
+  }
+  return '时长未指定';
+}
+
+function candidateDialogueInteractionLabel(
+  value: NonNullable<
+    ScreenplayAgentWorkspace['latestCandidate']
+  >['content']['script']['dialogueInteractions'][number]['interactionIntent'],
+): string {
+  return {
+    chorus: '齐声',
+    interruption: '打断',
+    neutral_overlap: '自然重叠',
+  }[value];
+}
+
+function dialogueTimingLabel(
+  value: NonNullable<
+    ScreenplayAgentWorkspace['latestCandidate']
+  >['content']['script']['dialogueInteractions'][number]['timingRelation'],
+): string {
+  return value === 'overlap' ? '对白发生重叠' : '对白同时开始';
 }
 
 function CandidateRunState({

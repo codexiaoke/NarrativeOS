@@ -936,6 +936,13 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByRole('heading', { name: '末班车进站（校正） · 移动（修订）' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: '谁先确认身份？' })).toBeTruthy();
     expect(screen.getByText('1 场 · 1 句对白 · 1 段动作')).toBeTruthy();
+    expect(screen.getByText('完整分集剧本')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '第 1 场 · 外景·旧车站站台·夜' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '节拍 1' })).toBeTruthy();
+    expect(screen.getByText('末班车驶入站台，雨水沿车窗向后飞去。')).toBeTruthy();
+    expect(screen.getByText('“姐，是你吗？”')).toBeTruthy();
+    expect(screen.getByText(/林舟（画内）/u)).toBeTruthy();
+    expect(screen.getByText(/隔着人潮，几乎不敢确认。 · 情绪：迟疑与期待/u)).toBeTruthy();
     expect(screen.queryByText('不应向普通用户展示的推理过程')).toBeNull();
     expect(screen.queryByText(EXISTING_EVENT_ID)).toBeNull();
     expect(screen.queryByText(EXISTING_EVENT_VERSION_ID)).toBeNull();
