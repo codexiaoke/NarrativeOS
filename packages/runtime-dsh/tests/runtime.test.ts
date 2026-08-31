@@ -700,6 +700,33 @@ test('prompts the structured Agent to submit when its first turn makes no output
   }
 });
 
+test('allows several bounded recovery turns for a large structured candidate', async () => {
+  let outputReads = 0;
+  const fixture = await createStructuredAgentFixture(
+    severalMissingCallsThenRecoveryRuntimeSource,
+    { agentOutputGraceMilliseconds: 10 },
+    () => {
+      outputReads += 1;
+      return outputReads >= 4 ? { title: '多轮补全后的结构化候选' } : undefined;
+    },
+  );
+  try {
+    const response = await fixture.runtime.handleAgentRuntimeRequest(
+      structuredAgentRequest(
+        '50000000-0000-4000-8000-000000000036',
+        '50000000-0000-4000-8000-000000000037',
+      ),
+    );
+
+    expect(response).toMatchObject({
+      ok: true,
+      result: { output: { title: '多轮补全后的结构化候选' }, stopReason: 'completed' },
+    });
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('bounds recovery prompts when the structured Agent never submits output', async () => {
   const fixture = await createStructuredAgentFixture(
     neverSubmitsOutputRuntimeSource,
@@ -1047,6 +1074,15 @@ const missingCallThenRecoveryRuntimeSource = structuredRuntimeSource(`
   } else {
     notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-2', name: 'submit_candidate', arguments: '{"title":"补交后的结构化候选"}' } } });
     notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-2' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'accepted' }] }] } } } });
+  }
+  notify('session.status', { sessionId, status: 'idle' });
+`);
+
+const severalMissingCallsThenRecoveryRuntimeSource = structuredRuntimeSource(`
+  notify('session.status', { sessionId, status: 'running' });
+  if (promptCount >= 4) {
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-4', name: 'submit_candidate', arguments: '{"title":"多轮补全后的结构化候选"}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-4' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'accepted' }] }] } } } });
   }
   notify('session.status', { sessionId, status: 'idle' });
 `);
