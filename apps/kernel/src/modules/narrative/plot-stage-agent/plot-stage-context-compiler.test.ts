@@ -351,6 +351,10 @@ describe('projectCompletedPlotStageConversation', () => {
     expect(compilation.systemPrompt).toContain(
       'SceneTreatment 与 element 的技术 ID 若不确定可用简短临时标识',
     );
+    expect(compilation.systemPrompt).toContain(
+      'Dialogue 的 speakerCharacterId 和全部 addresseeCharacterIds 都必须是该 SceneContract.presentCharacterIds 中的在场人物',
+    );
+    expect(compilation.systemPrompt).toContain('录音中的声音不得伪装成 Dialogue');
     expect(compilation.systemPrompt).toContain('禁止写字段名、ID');
   });
 
@@ -444,6 +448,7 @@ describe('projectCompletedPlotStageConversation', () => {
     expect(compilation.contextJson).not.toContain('GENERIC_FULL_ONTOLOGY_SENTINEL');
     expect(compilation.contextJson).not.toContain('GENERIC_FULL_ASSERTION_SENTINEL');
     expect(compilation.contextJson).toContain('recent-3-99');
+    expect(compilation.systemPrompt).toContain('录音中的声音不得伪装成 Dialogue');
   });
 });
 

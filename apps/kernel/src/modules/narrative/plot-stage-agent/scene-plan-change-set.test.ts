@@ -5,6 +5,7 @@ import type { NarrativeError } from '../domain/narrative';
 import { applyEpisodeExpansionChangeSet } from './episode-plan-change-set';
 import {
   applyScenePlanningChangeSet,
+  applyValidatedScenePlanningChangeSet,
   nextScenePlanningOrdinals,
   normalizeScenePlanningProposalOrdinals,
 } from './scene-plan-change-set';
@@ -110,6 +111,98 @@ describe('applyScenePlanningChangeSet', () => {
     );
 
     expect(merged.sceneTreatments).toEqual([replacement]);
+  });
+
+  it.each([
+    {
+      addresseeCharacterIds: [id(6)],
+      expected: 'Scene Treatment speaker reference is invalid.',
+      speakerCharacterId: id(99),
+      subject: 'speaker',
+    },
+    {
+      addresseeCharacterIds: [id(99)],
+      expected: 'Scene Treatment addressee reference is invalid.',
+      speakerCharacterId: id(6),
+      subject: 'addressee',
+    },
+  ])('rejects a Dialogue $subject outside the scene participants before review', (fixture) => {
+    const current = version();
+    const proposedTreatment = treatment(id(60), '内景 · 旧船舱 · 夜');
+    const proposal: ScenePlanningProposal = {
+      changeSet: {
+        beatContractUpserts: [],
+        removedBeatContractIds: [],
+        removedSceneContractIds: [],
+        removedSceneTreatmentIds: [],
+        sceneContractUpserts: [],
+        sceneTreatmentUpserts: [
+          {
+            ...proposedTreatment,
+            elements: [
+              {
+                addresseeCharacterIds: fixture.addresseeCharacterIds,
+                kind: 'dialogue',
+                preservation: 'preserve_exact',
+                purpose: 'reveal',
+                referencedStoryEventIds: [],
+                sceneTreatmentElementId: id(62),
+                speakerCharacterId: fixture.speakerCharacterId,
+                subtext: '父亲的录音提醒顾鸣别再独自冒险。',
+                text: '路上慢点，到了给爸回个电话。',
+              },
+            ],
+          },
+        ],
+      },
+      coverage: { nextScope: null, scope: '旧船舱场景', status: 'complete' },
+      openQuestions: [],
+      rationale: '验证场景人物引用。',
+      stageId: 'scene_planning',
+      summary: '旧船舱场景',
+    };
+
+    expect(() => applyValidatedScenePlanningChangeSet(current, proposal)).toThrowError(
+      fixture.expected,
+    );
+  });
+
+  it('accepts an offscreen recording represented as Action instead of Dialogue', () => {
+    const current = version();
+    const proposedTreatment = treatment(id(60), '内景 · 旧船舱 · 夜');
+    const proposal: ScenePlanningProposal = {
+      changeSet: {
+        beatContractUpserts: [],
+        removedBeatContractIds: [],
+        removedSceneContractIds: [],
+        removedSceneTreatmentIds: [],
+        sceneContractUpserts: [],
+        sceneTreatmentUpserts: [
+          {
+            ...proposedTreatment,
+            elements: [
+              {
+                kind: 'action',
+                referencedStoryEventIds: [],
+                sceneTreatmentElementId: id(62),
+                text: '旧收录机响起父亲录音：“路上慢点，到了给爸回个电话。”',
+              },
+            ],
+          },
+        ],
+      },
+      coverage: { nextScope: null, scope: '旧船舱场景', status: 'complete' },
+      openQuestions: [],
+      rationale: '以动作承载不在场人物的录音。',
+      stageId: 'scene_planning',
+      summary: '旧船舱场景',
+    };
+
+    expect(
+      applyValidatedScenePlanningChangeSet(current, proposal).sceneTreatments[0],
+    ).toMatchObject({
+      elements: [{ kind: 'action' }],
+    });
   });
 
   it('allocates global next ordinals for a new scene instead of trusting model values', () => {

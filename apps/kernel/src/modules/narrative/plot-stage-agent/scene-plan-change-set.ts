@@ -6,6 +6,7 @@ import {
 } from '@narrativeos/contracts';
 
 import { NarrativeError } from '../domain/narrative';
+import { validatePlotPlanDraft } from '../domain/plot-plan';
 
 type ScenePlanningProposal = Extract<
   StoryPlotStageProposal,
@@ -188,6 +189,15 @@ export function applyScenePlanningChangeSet(
     );
   }
   return result.data;
+}
+
+export function applyValidatedScenePlanningChangeSet(
+  current: PlotPlanVersion,
+  proposal: ScenePlanningProposal,
+): PlotPlanDraft {
+  const draft = applyScenePlanningChangeSet(current, proposal);
+  validatePlotPlanDraft(draft, current);
+  return draft;
 }
 
 function normalizeBeatAnchors(

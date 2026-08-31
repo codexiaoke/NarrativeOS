@@ -37,7 +37,7 @@ import { createPlotStageOutputParameters } from './plot-stage-output-parameters'
 import { normalizePlotStageModelOutput } from './plot-stage-output-normalizer';
 import { projectPlotStageDecisions } from './plot-stage-workspace-projection';
 import {
-  applyScenePlanningChangeSet,
+  applyValidatedScenePlanningChangeSet,
   normalizeScenePlanningProposalOrdinals,
 } from './scene-plan-change-set';
 import {
@@ -56,7 +56,7 @@ const presets = {
   },
   scene_planning: {
     agent: 'nos.agent.scene-planner:v1',
-    prompt: 'nos.prompt.scene-planner:v2',
+    prompt: 'nos.prompt.scene-planner:v3',
   },
 } as const;
 
@@ -275,7 +275,7 @@ export class StoryPlotStageAgentService {
     try {
       proposedPlan =
         candidate.content.stageId === 'scene_planning'
-          ? applyScenePlanningChangeSet(
+          ? applyValidatedScenePlanningChangeSet(
               requireCurrentPlotPlan(current.currentVersion),
               candidate.content,
             )
@@ -424,10 +424,9 @@ export class StoryPlotStageAgentService {
           plotPlanVersionId: execution.basePlotPlanVersionId,
           projectId,
         });
-        content = normalizeScenePlanningProposalOrdinals(
-          requireCurrentPlotPlan(basePlot.currentVersion),
-          content,
-        );
+        const currentPlan = requireCurrentPlotPlan(basePlot.currentVersion);
+        content = normalizeScenePlanningProposalOrdinals(currentPlan, content);
+        applyValidatedScenePlanningChangeSet(currentPlan, content);
       }
       await this.#repo(projectId, (repository) =>
         repository.completeRun({
@@ -443,11 +442,7 @@ export class StoryPlotStageAgentService {
       );
     } catch (error) {
       await this.#repo(projectId, (repository) =>
-        repository.failRun(
-          runId,
-          error instanceof AgentFailure ? error.code : 'AGENT_RUN_FAILED',
-          new Date().toISOString(),
-        ),
+        repository.failRun(runId, plotStageExecutionFailureCode(error), new Date().toISOString()),
       ).catch(() => undefined);
       this.options.logger.error('narrative.story-plot-stage-agent-run-failed', {
         diagnostic: proposalFailureDiagnostic(error) ?? null,
@@ -463,7 +458,7 @@ export class StoryPlotStageAgentService {
     current: Awaited<ReturnType<NarrativePlotService['get']>>['currentVersion'],
     candidate: PlotStageCandidateRecord,
     adoption: PlotStageAdoptionRecord,
-    plan: ReturnType<typeof applyScenePlanningChangeSet>,
+    plan: ReturnType<typeof applyValidatedScenePlanningChangeSet>,
   ) {
     const baseline = overview.currentStoryBaseline;
     return this.options.plots.publish({
@@ -516,6 +511,15 @@ function proposalFailureDiagnostic(error: unknown): string | undefined {
   }
   if (error instanceof NarrativeError) return `${error.code}: ${error.message}`.slice(0, 2_000);
   return undefined;
+}
+
+function plotStageExecutionFailureCode(error: unknown): string {
+  if (error instanceof AgentFailure) return error.code;
+  if (error instanceof z.ZodError) return 'AGENT_OUTPUT_REJECTED';
+  if (error instanceof NarrativeError && error.code === 'VALIDATION_ERROR') {
+    return 'AGENT_OUTPUT_REJECTED';
+  }
+  return 'AGENT_RUN_FAILED';
 }
 
 function requireCurrentPlotPlan(

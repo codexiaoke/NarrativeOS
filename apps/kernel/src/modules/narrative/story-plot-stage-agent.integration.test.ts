@@ -295,8 +295,6 @@ describe('plot and scene planning stage agents', () => {
     );
     if (activated?.ok !== true) throw new Error('Scene activation failed.');
 
-    await start(service, projectId, 'scene_planning');
-    await vi.waitFor(() => expect(runtime.ready).toBe(true));
     const anchorScene = revisedPlan.sceneContracts[0];
     const anchorBeat = revisedPlan.beatContracts[0];
     const anchorEpisode = revisedPlan.episodeContracts[0];
@@ -304,7 +302,7 @@ describe('plot and scene planning stage agents', () => {
     if (anchorScene === undefined || anchorBeat === undefined || anchorEpisode === undefined)
       throw new Error('Anchor is missing.');
     if (anchorCharacterId === undefined) throw new Error('Anchor character is missing.');
-    runtime.complete({
+    const validSceneProposal = {
       changeSet: {
         beatContractUpserts: [
           {
@@ -374,7 +372,48 @@ describe('plot and scene planning stage agents', () => {
       rationale: '细化场景行动和信息变化，不改变结构语义。',
       stageId: 'scene_planning',
       summary: '灯塔场景细化',
+    };
+    const validTreatment = validSceneProposal.changeSet.sceneTreatmentUpserts[0];
+    if (validTreatment === undefined) throw new Error('Treatment is missing.');
+
+    await start(service, projectId, 'scene_planning');
+    await vi.waitFor(() => expect(runtime.ready).toBe(true));
+    runtime.complete({
+      ...validSceneProposal,
+      changeSet: {
+        ...validSceneProposal.changeSet,
+        sceneTreatmentUpserts: [
+          {
+            ...validTreatment,
+            elements: [
+              {
+                addresseeCharacterIds: [anchorCharacterId],
+                kind: 'dialogue',
+                preservation: 'preserve_exact',
+                purpose: 'reveal',
+                referencedStoryEventIds: [],
+                sceneTreatmentElementId: randomUUID(),
+                speakerCharacterId: randomUUID(),
+                subtext: '不在场的父亲通过旧录音表达关心。',
+                text: '风大，路上慢点。到了，给爸回个电话。',
+              },
+            ],
+          },
+        ],
+      },
     });
+    await vi.waitFor(async () => {
+      const failedWorkspace = await getPlotWorkspace(service, projectId, 'scene_planning');
+      expect(failedWorkspace.activeRun).toMatchObject({
+        errorCode: 'AGENT_OUTPUT_REJECTED',
+        status: 'failed',
+      });
+      expect(failedWorkspace.latestCandidate).toBeNull();
+    });
+
+    await start(service, projectId, 'scene_planning');
+    await vi.waitFor(() => expect(runtime.ready).toBe(true));
+    runtime.complete(validSceneProposal);
     const sceneCandidate = await waitCandidate(service, projectId, 'scene_planning');
     const reviewableSceneWorkspace = await getPlotWorkspace(service, projectId, 'scene_planning');
     expect(reviewableSceneWorkspace.latestCandidate?.content).toMatchObject({
