@@ -4,11 +4,13 @@ import {
   sceneShotAgentProposalSchema,
   type SceneShotAgentProposal,
   type ShotPlanDraft,
+  type ShotPlanVersion,
+  type ShotSequenceItem,
   type ShotUpstreamSnapshot,
 } from '@narrativeos/contracts';
 import { z } from 'zod';
 
-import { ProductionShotError } from '../domain/shot-contracts';
+import { draftFromPlan, ProductionShotError } from '../domain/shot-contracts';
 
 const text = (maximum: number) => z.string().trim().min(1).max(maximum);
 const index = z.number().int().min(0).max(9_999);
@@ -54,6 +56,33 @@ const continuitySchema = z
     transition: z.enum(['maintain', 'must_change', 'unconstrained']),
   })
   .strict();
+
+const continuityRevisionSchema = z
+  .object({
+    dimension: continuitySchema.shape.dimension,
+    entryState: text(240),
+    exitState: text(240),
+    transition: continuitySchema.shape.transition,
+  })
+  .strict();
+
+const shotRevisionSchema = z
+  .object({
+    continuity: z
+      .array(continuityRevisionSchema)
+      .max(10)
+      .refine(
+        (items) => new Set(items.map((item) => item.dimension)).size === items.length,
+        'Continuity dimensions must be unique within one Shot change.',
+      ),
+    shotIndex: index,
+    targetDurationFrames: z.number().int().min(1).max(1_000_000).nullable(),
+  })
+  .strict()
+  .refine(
+    (value) => value.targetDurationFrames !== null || value.continuity.length > 0,
+    'A Shot change must update timing or continuity.',
+  );
 
 const shotSchema = z
   .object({
@@ -136,10 +165,38 @@ const shotSchema = z
 export const sceneShotModelOutputSchema = z
   .object({
     openQuestions: z.array(text(500)).max(10),
-    shots: z.array(shotSchema).min(1).max(80),
+    proposalKind: z.enum(['full', 'revision']),
+    shotChanges: z
+      .array(shotRevisionSchema)
+      .max(80)
+      .refine(
+        (items) => new Set(items.map((item) => item.shotIndex)).size === items.length,
+        'Shot change indices must be unique.',
+      ),
+    shots: z.array(shotSchema).max(80),
     summary: text(500),
   })
-  .strict();
+  .strict()
+  .superRefine((value, context) => {
+    if (
+      value.proposalKind === 'full' &&
+      (value.shots.length === 0 || value.shotChanges.length > 0)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'A full proposal requires Shots and cannot contain incremental changes.',
+      });
+    }
+    if (
+      value.proposalKind === 'revision' &&
+      (value.shotChanges.length === 0 || value.shots.length > 0)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'A revision proposal requires Shot changes and cannot repeat full Shots.',
+      });
+    }
+  });
 
 export type SceneShotModelOutput = z.infer<typeof sceneShotModelOutputSchema>;
 
@@ -157,10 +214,16 @@ export interface SceneShotSubjectReference {
   readonly visualLookVersionId: string;
 }
 
+export interface SceneShotCurrentReference {
+  readonly plan: ShotPlanVersion;
+  readonly sequenceItem: ShotSequenceItem;
+}
+
 export interface SceneShotReferenceContext {
   readonly baseShotSequenceVersionId: string | null;
   readonly cinematicConceptIds: readonly string[];
   readonly coverageUnits: readonly SceneShotCoverageReference[];
+  readonly currentShots: readonly SceneShotCurrentReference[] | null;
   readonly frameRate: ShotPlanDraft['timing']['frameRate'];
   readonly heightPixels: number;
   readonly privacy: 'cloud_allowed' | 'local_only';
@@ -177,6 +240,9 @@ export function compileSceneShotModelOutput(
   output: SceneShotModelOutput,
   references: SceneShotReferenceContext,
 ): SceneShotAgentProposal {
+  if (output.proposalKind === 'revision') {
+    return compileRevision(output, references);
+  }
   assertRequiredCoverage(output, references.coverageUnits);
   const shots = output.shots.map((shot) => compileShot(shot, references));
   return sceneShotAgentProposalSchema.parse({
@@ -190,6 +256,80 @@ export function compileSceneShotModelOutput(
     shots,
     summary: output.summary,
   });
+}
+
+function compileRevision(
+  output: SceneShotModelOutput,
+  references: SceneShotReferenceContext,
+): SceneShotAgentProposal {
+  if (references.currentShots === null || references.baseShotSequenceVersionId === null) {
+    throw new ProductionShotError(
+      'VALIDATION_ERROR',
+      'Scene Shot revision requires an existing current Shot sequence.',
+    );
+  }
+  const changes = new Map(output.shotChanges.map((change) => [change.shotIndex, change] as const));
+  const shots = output.shotChanges.map((change) => {
+    const current = at(references.currentShots ?? [], change.shotIndex, '现有镜头');
+    const revisedContinuity = new Map(
+      change.continuity.map((item) => [item.dimension, compileContinuityRevision(item)] as const),
+    );
+    const continuityIntents = [
+      ...current.plan.continuityIntents.map(
+        (item) => revisedContinuity.get(item.dimension) ?? item,
+      ),
+      ...change.continuity
+        .filter(
+          (item) =>
+            !current.plan.continuityIntents.some(
+              (currentItem) => currentItem.dimension === item.dimension,
+            ),
+        )
+        .map(compileContinuityRevision),
+    ];
+    const targetDurationFrames =
+      change.targetDurationFrames ?? current.sequenceItem.targetDurationFrames;
+    return draftFromPlan(current.plan, {
+      baseSequenceVersionId: references.baseShotSequenceVersionId,
+      continuityIntents,
+      timing: {
+        ...current.plan.timing,
+        maximumDurationFrames: Math.max(
+          current.plan.timing.maximumDurationFrames,
+          targetDurationFrames,
+        ),
+        minimumDurationFrames: Math.min(
+          current.plan.timing.minimumDurationFrames,
+          targetDurationFrames,
+        ),
+        targetDurationFrames,
+      },
+    });
+  });
+  return sceneShotAgentProposalSchema.parse({
+    openQuestions: output.openQuestions,
+    sequence: references.currentShots.map((current, shotIndex) => ({
+      shotId: current.plan.shotId,
+      targetDurationFrames:
+        changes.get(shotIndex)?.targetDurationFrames ?? current.sequenceItem.targetDurationFrames,
+      transitionIn: current.sequenceItem.transitionIn,
+      transitionOut: current.sequenceItem.transitionOut,
+    })),
+    shots,
+    summary: output.summary,
+  });
+}
+
+function compileContinuityRevision(
+  item: z.infer<typeof continuityRevisionSchema>,
+): ShotPlanDraft['continuityIntents'][number] {
+  return {
+    ...item,
+    note: limitText(
+      `AI 增量修改 ${item.dimension} 连续性：${item.entryState} → ${item.exitState}`,
+      500,
+    ),
+  };
 }
 
 export function createSceneShotOutputParameters(): Readonly<Record<string, unknown>> {
@@ -349,6 +489,10 @@ function assertRequiredCoverage(
       `Scene Shot output omitted required coverage-unit index ${String(missing)}.`,
     );
   }
+}
+
+function limitText(value: string, maximum: number): string {
+  return value.length <= maximum ? value : `${value.slice(0, maximum - 1)}…`;
 }
 
 function at<T>(values: readonly T[], selected: number, label: string): T {

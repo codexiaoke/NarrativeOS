@@ -27,6 +27,7 @@ import { SqliteSceneShotAgentRepository } from './agent/sqlite-scene-shot-agent-
 import { SqliteStoryboardPanelAgentRepository } from './agent/sqlite-storyboard-panel-agent-repository';
 import { StoryboardPanelsService } from './application/storyboard-panels-service';
 import { StoryboardReleaseService } from './application/storyboard-release-service';
+import { draftFromPlan } from './domain/shot-contracts';
 import { buildIntentionalDeviation } from './domain/storyboard-release';
 
 const cleanupPaths: string[] = [];
@@ -339,6 +340,150 @@ describe('Production Shot contracts', () => {
       expect(count(database, 'production_scene_shot_agent_adoption_plans')).toBe(1);
       expect(count(database, 'production_scene_shot_agent_review_commands')).toBe(1);
       expect(count(database, 'production_scene_shot_agent_audit_log')).toBe(2);
+      expect(database.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      database.close();
+    }
+    await fixture.library.close();
+    await fixture.projects.close();
+  });
+
+  it('atomically adopts a compact Shot revision while preserving stable identities', async () => {
+    const fixture = await createFixture();
+    const service = createService(fixture);
+    const originalPlan = await service.createPlan({
+      draft: createDraft(fixture, fixture.ids.shotA),
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '建立待修改镜头。',
+    });
+    const untouchedPlan = await service.createPlan({
+      draft: createDraft(fixture, fixture.ids.shotB),
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '建立不改动镜头。',
+    });
+    const originalSequence = await service.createSequence({
+      draft: {
+        expectedCurrentVersionId: null,
+        items: [originalPlan, untouchedPlan].map((plan) => ({
+          existingSequenceItemId: null,
+          shotPlanVersionId: plan.shotPlanVersionId,
+          targetDurationFrames: plan.timing.targetDurationFrames,
+          transitionIn: 'cut',
+          transitionOut: 'cut',
+        })),
+        scriptSceneRef: originalPlan.scriptSceneRef,
+        shotSequenceId: fixture.ids.sequence,
+      },
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '建立待修改序列。',
+    });
+    const revisedDraft = draftFromPlan(originalPlan, {
+      baseSequenceVersionId: originalSequence.shotSequenceVersionId,
+      continuityIntents: [
+        ...originalPlan.continuityIntents,
+        {
+          dimension: 'lighting',
+          entryState: '走廊冷光留在人物右后侧。',
+          exitState: '室内顶灯成为主光，冷光只留轮廓。',
+          note: 'AI 增量补齐灯光连续性。',
+          transition: 'must_change',
+        },
+      ],
+      timing: {
+        ...originalPlan.timing,
+        maximumDurationFrames: 180,
+        targetDurationFrames: 150,
+      },
+    });
+    const scope = await fixture.projects.resolveProjectScope(fixture.projectId);
+    const agent = SqliteSceneShotAgentRepository.open(scope);
+    const runId = randomUUID();
+    agent.prepareRun({
+      agentPresetVersionId: 'nos.agent.scene-shot-designer:v1',
+      baseShotSequenceVersionId: originalSequence.shotSequenceVersionId,
+      contextHash: 'a'.repeat(64),
+      contextJson: JSON.stringify({ currentShots: [{ index: 0 }] }),
+      contextSnapshotId: randomUUID(),
+      createdAt: new Date().toISOString(),
+      credentialRef: null,
+      dataOutboundApproved: false,
+      idempotencyKey: randomUUID(),
+      intentHash: 'b'.repeat(64),
+      modelId: 'local-shot-designer',
+      outputContractVersionId: 'nos.output.scene-shot-candidate:v1',
+      promptHash: 'c'.repeat(64),
+      promptTemplateVersionId: 'nos.prompt.scene-shot-designer:v1',
+      providerBaseUrl: 'http://127.0.0.1:11434/v1',
+      providerId: 'loopback_openai',
+      runId,
+      scriptSceneId: fixture.ids.scene,
+      scriptSceneVersion: 1,
+      systemPrompt: '只提交现有镜头的增量修改。',
+      toolPolicyVersionId: 'nos.tool-policy.scene-shot-designer:v1',
+      upstream: fixture.shotUpstream,
+      userPrompt: '把镜头调整为五秒并补齐灯光连续性。',
+    });
+    const attemptId = randomUUID();
+    agent.startAttempt(attemptId, runId, 'nos.runtime.dsh-subagent:v1', new Date().toISOString());
+    const candidateId = randomUUID();
+    agent.completeRun({
+      attemptId,
+      auditId: randomUUID(),
+      candidateId,
+      completedAt: new Date().toISOString(),
+      content: {
+        openQuestions: [],
+        sequence: [
+          {
+            shotId: originalPlan.shotId,
+            targetDurationFrames: 150,
+            transitionIn: 'cut',
+            transitionOut: 'cut',
+          },
+          {
+            shotId: untouchedPlan.shotId,
+            targetDurationFrames: untouchedPlan.timing.targetDurationFrames,
+            transitionIn: 'cut',
+            transitionOut: 'cut',
+          },
+        ],
+        shots: [revisedDraft],
+        summary: '只调整时长与灯光连续性。',
+      },
+      eventId: randomUUID(),
+      runId,
+    });
+    const candidate = agent.getCandidate(candidateId);
+    await agent.close();
+
+    const adopted = await service.adoptSceneShotCandidate({
+      candidate,
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+    });
+
+    expect(adopted.plans).toHaveLength(1);
+    expect(adopted.plans[0]).toMatchObject({
+      parentVersionId: originalPlan.shotPlanVersionId,
+      shotId: originalPlan.shotId,
+      version: 2,
+    });
+    expect(adopted.sequence).toMatchObject({
+      parentVersionId: originalSequence.shotSequenceVersionId,
+      totalDurationFrames: 150 + untouchedPlan.timing.targetDurationFrames,
+      version: 2,
+    });
+    expect(adopted.sequence.items.map((item) => item.sequenceItemId)).toEqual(
+      originalSequence.items.map((item) => item.sequenceItemId),
+    );
+    expect(adopted.sequence.items[1]?.shotPlanVersionId).toBe(untouchedPlan.shotPlanVersionId);
+    const database = new Database(fixture.databasePath, { readonly: true });
+    try {
+      expect(count(database, 'production_shot_plan_versions')).toBe(3);
+      expect(count(database, 'production_shot_sequence_versions')).toBe(2);
       expect(database.pragma('foreign_key_check')).toEqual([]);
     } finally {
       database.close();

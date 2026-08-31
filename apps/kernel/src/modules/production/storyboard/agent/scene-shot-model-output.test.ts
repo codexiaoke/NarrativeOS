@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { describe, expect, it } from 'vitest';
 
+import { buildShotPlanVersion } from '../domain/shot-contracts';
 import {
   compileSceneShotModelOutput,
   sceneShotModelOutputSchema,
@@ -52,6 +53,107 @@ describe('scene Shot model output', () => {
       compileSceneShotModelOutput(sceneShotModelOutputSchema.parse(createOutput()), references),
     ).toThrowError(expect.objectContaining({ code: 'VALIDATION_ERROR' }));
   });
+
+  it('merges a compact revision onto the current Shot without repeating unchanged fields', () => {
+    const references = createReferences();
+    const initial = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse(createOutput()),
+      references,
+    );
+    const draft = initial.shots[0];
+    if (draft === undefined) throw new Error('Expected an initial Shot draft.');
+    const current = buildShotPlanVersion({
+      createdAt: '2026-09-01T00:00:00.000Z',
+      current: null,
+      draft,
+      ids: {
+        changeSetId: randomUUID(),
+        impactAssessmentId: randomUUID(),
+        versionId: randomUUID(),
+      },
+      lineage: { kind: 'original', sourceShotIds: [] },
+      projectId: randomUUID(),
+      reason: '建立镜头。',
+    });
+    references.baseShotSequenceVersionId = randomUUID();
+    references.currentShots = [
+      {
+        plan: current,
+        sequenceItem: {
+          ordinal: 0,
+          productionCode: 'SH001',
+          sequenceItemId: randomUUID(),
+          shotPlanVersionId: current.shotPlanVersionId,
+          targetDurationFrames: 240,
+          transitionIn: 'cut',
+          transitionOut: 'cut',
+        },
+      },
+    ];
+
+    const proposal = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse({
+        openQuestions: [],
+        proposalKind: 'revision',
+        shotChanges: [
+          {
+            continuity: [
+              {
+                dimension: 'lighting',
+                entryState: '门外冷光从人物右后方进入。',
+                exitState: '室内顶灯成为主光，冷光只留轮廓。',
+                transition: 'must_change',
+              },
+            ],
+            shotIndex: 0,
+            targetDurationFrames: 300,
+          },
+        ],
+        shots: [],
+        summary: '只调整时长与灯光连续性。',
+      }),
+      references,
+    );
+
+    expect(proposal.sequence).toEqual([
+      expect.objectContaining({ shotId: current.shotId, targetDurationFrames: 300 }),
+    ]);
+    expect(proposal.shots).toHaveLength(1);
+    expect(proposal.shots[0]).toMatchObject({
+      camera: current.camera,
+      expectedCurrentVersionId: current.shotPlanVersionId,
+      purpose: current.purpose,
+      shotId: current.shotId,
+      timing: { targetDurationFrames: 300 },
+    });
+    expect(proposal.shots[0]?.continuityIntents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ dimension: 'spatial' }),
+        expect.objectContaining({
+          dimension: 'lighting',
+          exitState: '室内顶灯成为主光，冷光只留轮廓。',
+        }),
+      ]),
+    );
+  });
+
+  it('rejects a revision that references an unknown current Shot index', () => {
+    const references = createReferences();
+    references.baseShotSequenceVersionId = randomUUID();
+    references.currentShots = [];
+    expect(() =>
+      compileSceneShotModelOutput(
+        sceneShotModelOutputSchema.parse({
+          openQuestions: [],
+          proposalKind: 'revision',
+          shotChanges: [{ continuity: [], shotIndex: 3, targetDurationFrames: 120 }],
+          shots: [],
+          summary: '修改不存在的镜头。',
+        }),
+        references,
+      ),
+    ).toThrowError(expect.objectContaining({ code: 'VALIDATION_ERROR' }));
+  });
 });
 
 function createReferences(): Mutable<SceneShotReferenceContext> {
@@ -67,6 +169,7 @@ function createReferences(): Mutable<SceneShotReferenceContext> {
         scriptBeatIds: [randomUUID()],
       },
     ],
+    currentShots: null,
     frameRate: { denominator: 1, numerator: 24 },
     heightPixels: 1080,
     privacy: 'local_only',
@@ -100,6 +203,8 @@ function createReferences(): Mutable<SceneShotReferenceContext> {
 function createOutput() {
   return {
     openQuestions: ['推门后是否让门外的海风声立刻消失？'],
+    proposalKind: 'full',
+    shotChanges: [],
     shots: [
       {
         alternativeCoverageBoundary: '如果空间无法连续调度，只在顾鸣发现档案柜时切一次。',

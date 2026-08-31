@@ -548,14 +548,32 @@ export class ShotContractsService {
       }
       const createdAt = this.options.clock.now();
       const reason = '采纳场景分镜候选。';
+      const currentPlansByShotId = new Map<string, ShotPlanVersion>();
+      const currentItemsByShotId = new Map<
+        string,
+        NonNullable<typeof currentSequence>['items'][number]
+      >();
+      for (const item of currentSequence?.items ?? []) {
+        const plan = repository.getPlanVersion(item.shotPlanVersionId);
+        currentPlansByShotId.set(plan.shotId, plan);
+        currentItemsByShotId.set(plan.shotId, item);
+      }
       const plans = input.candidate.content.shots.map((draft) => {
         this.#validatePlan(draft, upstream);
+        const current = currentPlansByShotId.get(draft.shotId) ?? null;
+        if (
+          (draft.expectedCurrentVersionId === null && current !== null) ||
+          (draft.expectedCurrentVersionId !== null &&
+            current?.shotPlanVersionId !== draft.expectedCurrentVersionId)
+        ) {
+          conflict('Shot Plan changed after the candidate was generated.');
+        }
         return buildShotPlanVersion({
           createdAt,
-          current: null,
+          current,
           draft,
           ids: this.#versionIds(),
-          lineage: { kind: 'original', sourceShotIds: [] },
+          lineage: current?.lineage ?? { kind: 'original', sourceShotIds: [] },
           projectId: input.projectId,
           reason,
         });
@@ -564,7 +582,7 @@ export class ShotContractsService {
       const sequenceDraft: ShotSequenceDraft = {
         expectedCurrentVersionId: currentSequence?.shotSequenceVersionId ?? null,
         items: input.candidate.content.sequence.map((item) => {
-          const plan = plansByShotId.get(item.shotId);
+          const plan = plansByShotId.get(item.shotId) ?? currentPlansByShotId.get(item.shotId);
           if (plan === undefined) {
             throw new ProductionShotError(
               'INTERNAL_ERROR',
@@ -572,7 +590,7 @@ export class ShotContractsService {
             );
           }
           return {
-            existingSequenceItemId: null,
+            existingSequenceItemId: currentItemsByShotId.get(item.shotId)?.sequenceItemId ?? null,
             shotPlanVersionId: plan.shotPlanVersionId,
             targetDurationFrames: item.targetDurationFrames,
             transitionIn: item.transitionIn,
@@ -582,7 +600,17 @@ export class ShotContractsService {
         scriptSceneRef: input.candidate.sceneRef,
         shotSequenceId: currentSequence?.shotSequenceId ?? this.options.idGenerator.generate(),
       };
-      this.#validateSequence(sequenceDraft, plans, upstream);
+      const sequencePlans = input.candidate.content.sequence.map((item) => {
+        const plan = plansByShotId.get(item.shotId) ?? currentPlansByShotId.get(item.shotId);
+        if (plan === undefined) {
+          throw new ProductionShotError(
+            'INTERNAL_ERROR',
+            'Scene Shot candidate sequence references an unresolved plan.',
+          );
+        }
+        return plan;
+      });
+      this.#validateSequence(sequenceDraft, sequencePlans, upstream);
       const sequence = buildShotSequenceVersion({
         createdAt,
         current: currentSequence,

@@ -78,8 +78,7 @@ export const sceneShotAgentProposalSchema = z
     }
     if (
       new Set(sequenceShotIds).size !== sequenceShotIds.length ||
-      sequenceShotIds.length !== shotIds.length ||
-      sequenceShotIds.some((shotId) => !shotIds.includes(shotId))
+      shotIds.some((shotId) => !sequenceShotIds.includes(shotId))
     ) {
       context.addIssue({
         code: 'custom',
@@ -139,10 +138,22 @@ export const sceneShotAgentCandidateSchema = z
   .strict()
   .superRefine((candidate, context) => {
     const upstream = JSON.stringify(candidate.upstream);
+    const proposedShotIds = candidate.content.shots.map((shot) => shot.shotId);
+    const sequenceShotIds = candidate.content.sequence.map((item) => item.shotId);
+    if (
+      candidate.baseShotSequenceVersionId === null &&
+      (proposedShotIds.length !== sequenceShotIds.length ||
+        sequenceShotIds.some((shotId) => !proposedShotIds.includes(shotId)))
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'An initial candidate sequence cannot reference existing Shots.',
+      });
+    }
     for (const shot of candidate.content.shots) {
       if (
         shot.baseSequenceVersionId !== candidate.baseShotSequenceVersionId ||
-        shot.expectedCurrentVersionId !== null ||
+        (candidate.baseShotSequenceVersionId === null && shot.expectedCurrentVersionId !== null) ||
         shot.scriptSceneRef.scriptSceneId !== candidate.sceneRef.scriptSceneId ||
         shot.scriptSceneRef.version !== candidate.sceneRef.version ||
         JSON.stringify(shot.upstream) !== upstream

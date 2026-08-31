@@ -269,7 +269,7 @@ export class SceneShotAgentService {
                 },
                 outputTool: {
                   description:
-                    'Submit one grounded, reviewable full-scene Shot sequence candidate.',
+                    'Submit one grounded, reviewable full Shot proposal or compact Shot revision.',
                   label: '提交场景分镜候选',
                   name: 'submit_scene_shot_candidate',
                   parameters: createSceneShotOutputParameters(),
