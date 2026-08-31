@@ -145,6 +145,32 @@ describe('SqliteAutonomousStoryCreationRepository', () => {
     ).not.toThrow();
     database.close();
   });
+
+  it('rejects duplicate stage identifiers when completing a run', async () => {
+    const scope = await createScope();
+    const repository = await SqliteAutonomousStoryCreationRepository.open(scope);
+    const execution = repository.startOrReplay({
+      createdAt: '2026-08-31T15:00:00.000Z',
+      idempotencyKey: randomUUID(),
+      instruction: '完成故事。',
+      intentHash: 'd'.repeat(64),
+      provider: {
+        baseUrl: 'http://127.0.0.1:43124/v1',
+        modelId: 'local-story-model',
+        providerId: 'loopback_openai',
+      },
+      runId: randomUUID(),
+    });
+    expect(() =>
+      repository.complete({
+        completedStageIds: Array.from({ length: 8 }, () => 'creative_brief' as const),
+        expectedVersion: execution.run.version,
+        occurredAt: '2026-08-31T15:00:01.000Z',
+        runId: execution.run.runId,
+      }),
+    ).toThrow(/every story stage/u);
+    await repository.close();
+  });
 });
 
 async function createScope() {

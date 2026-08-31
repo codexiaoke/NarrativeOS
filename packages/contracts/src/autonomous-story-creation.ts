@@ -91,6 +91,13 @@ export const autonomousStoryCreationRunSchema = z
         path: ['progress', 'completed'],
       });
     }
+    if (new Set(run.completedStageIds).size !== run.completedStageIds.length) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Completed story stages must be unique.',
+        path: ['completedStageIds'],
+      });
+    }
     if (run.status === 'completed' && run.completedStageIds.length !== 8) {
       context.addIssue({
         code: 'custom',

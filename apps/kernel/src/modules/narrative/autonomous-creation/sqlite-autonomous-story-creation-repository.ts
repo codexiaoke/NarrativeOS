@@ -16,6 +16,16 @@ import { NarrativeError } from '../domain/narrative';
 
 const MIGRATION_ID = '0052_project_autonomous_story_creation';
 const MAX_STAGE_ATTEMPTS = 3;
+const STORY_STAGES: readonly StoryWorkflowStageId[] = [
+  'creative_brief',
+  'story_core',
+  'world_building',
+  'storyline',
+  'plot_structure',
+  'scene_planning',
+  'validation',
+  'script_handoff',
+];
 
 interface AutonomousRunRow {
   readonly activeStageId: StoryWorkflowStageId | null;
@@ -312,7 +322,7 @@ export class SqliteAutonomousStoryCreationRepository {
     readonly occurredAt: string;
     readonly runId: string;
   }): AutonomousStoryCreationExecution {
-    if (input.completedStageIds.length !== 8) {
+    if (!sameStages(input.completedStageIds, STORY_STAGES)) {
       throw new NarrativeError(
         'VALIDATION_ERROR',
         'Autonomous creation cannot complete before every story stage.',
@@ -636,4 +646,11 @@ function assertChanged(changes: number): void {
   if (changes !== 1) {
     throw new NarrativeError('CONFLICT', 'Autonomous creation run changed concurrently.');
   }
+}
+
+function sameStages(
+  left: readonly StoryWorkflowStageId[],
+  right: readonly StoryWorkflowStageId[],
+): boolean {
+  return left.length === right.length && left.every((stageId, index) => stageId === right[index]);
 }
