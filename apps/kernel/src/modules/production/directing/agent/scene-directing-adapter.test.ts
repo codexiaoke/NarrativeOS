@@ -170,6 +170,27 @@ describe('Scene directing structured adapter', () => {
       );
     }
   });
+
+  it('rejects a single-character profile that contradicts the analysis POV', () => {
+    const output = modelOutput();
+    const result = sceneDirectingModelOutputSchema.safeParse({
+      ...output,
+      analysis: { ...output.analysis, pointOfViewEntityIndices: [0, 1] },
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            message:
+              'Single-character profile requires analysis to use the same exactly-one POV entity.',
+            path: ['analysis', 'pointOfViewEntityIndices'],
+          }),
+        ]),
+      );
+    }
+  });
 });
 
 function collectObjectKeys(value: unknown): readonly string[] {

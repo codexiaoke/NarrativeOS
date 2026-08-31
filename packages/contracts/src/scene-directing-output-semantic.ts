@@ -25,11 +25,66 @@ const stagingContinuityShapeSchema = z
   })
   .passthrough();
 
+const pointOfViewAnalysisShapeSchema = z
+  .object({ pointOfViewEntityIndices: z.array(z.number().int()) })
+  .passthrough();
+const pointOfViewProfileShapeSchema = z
+  .object({
+    narrativePov: z.string(),
+    pointOfViewEntityIndices: z.array(z.number().int()),
+  })
+  .passthrough();
 export type SceneDirectingStagingContinuityValue = z.infer<typeof stagingContinuityShapeSchema>;
 
 export interface SceneDirectingStagingContinuityIssue {
   readonly message: string;
   readonly path: readonly (number | string)[];
+}
+
+export interface SceneDirectingPointOfViewConsistencyValue {
+  readonly analysis?: { readonly pointOfViewEntityIndices: readonly number[] } | undefined;
+  readonly profile?:
+    | {
+        readonly narrativePov: string;
+        readonly pointOfViewEntityIndices: readonly number[];
+      }
+    | null
+    | undefined;
+}
+
+export interface SceneDirectingPointOfViewConsistencyIssue {
+  readonly message: string;
+  readonly path: readonly (number | string)[];
+}
+
+export function sceneDirectingPointOfViewConsistencyIssues(
+  output: SceneDirectingPointOfViewConsistencyValue,
+): readonly SceneDirectingPointOfViewConsistencyIssue[] {
+  const profile = output.profile;
+  if (profile?.narrativePov !== 'single_character') return [];
+
+  const issues: SceneDirectingPointOfViewConsistencyIssue[] = [];
+  if (profile.pointOfViewEntityIndices.length !== 1) {
+    issues.push({
+      message: 'Single-character POV requires exactly one profile POV entity.',
+      path: ['profile', 'pointOfViewEntityIndices'],
+    });
+  }
+
+  const analysisPointOfView = output.analysis?.pointOfViewEntityIndices;
+  if (
+    analysisPointOfView !== undefined &&
+    (analysisPointOfView.length !== 1 ||
+      (profile.pointOfViewEntityIndices.length === 1 &&
+        analysisPointOfView[0] !== profile.pointOfViewEntityIndices[0]))
+  ) {
+    issues.push({
+      message: 'Single-character profile requires analysis to use the same exactly-one POV entity.',
+      path: ['analysis', 'pointOfViewEntityIndices'],
+    });
+  }
+
+  return issues;
 }
 
 export function sceneDirectingStagingContinuityIssues(
@@ -145,5 +200,14 @@ const sceneDirectingStagingSemanticSchema = stagingContinuityShapeSchema.superRe
 );
 
 export const sceneDirectingSemanticOutputSchema = z
-  .object({ staging: sceneDirectingStagingSemanticSchema })
-  .passthrough();
+  .object({
+    analysis: pointOfViewAnalysisShapeSchema.optional(),
+    profile: pointOfViewProfileShapeSchema.nullable().optional(),
+    staging: sceneDirectingStagingSemanticSchema,
+  })
+  .passthrough()
+  .superRefine((output, context) => {
+    for (const issue of sceneDirectingPointOfViewConsistencyIssues(output)) {
+      context.addIssue({ code: 'custom', message: issue.message, path: [...issue.path] });
+    }
+  });

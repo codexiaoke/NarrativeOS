@@ -4,7 +4,10 @@ import {
   sceneDirectingAgentProposalSchema,
   type SceneDirectingAgentProposal,
 } from '@narrativeos/contracts';
-import { sceneDirectingStagingContinuityIssues } from '@narrativeos/contracts/internal';
+import {
+  sceneDirectingPointOfViewConsistencyIssues,
+  sceneDirectingStagingContinuityIssues,
+} from '@narrativeos/contracts/internal';
 import { z } from 'zod';
 
 import { ProductionDirectingError } from '../domain/directing-plans';
@@ -209,7 +212,12 @@ export const sceneDirectingModelOutputSchema = z
     staging: stagingSchema,
     summary: text(500),
   })
-  .strict();
+  .strict()
+  .superRefine((output, context) => {
+    for (const issue of sceneDirectingPointOfViewConsistencyIssues(output)) {
+      context.addIssue({ code: 'custom', message: issue.message, path: [...issue.path] });
+    }
+  });
 
 export type SceneDirectingModelOutput = z.infer<typeof sceneDirectingModelOutputSchema>;
 
