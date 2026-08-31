@@ -16,6 +16,7 @@ import type {
   DirectingPlansService,
   SceneDirectingAgentContextSource,
 } from '../application/directing-plans-service';
+import type { SceneDirectingModelOutput } from './scene-directing-model-output';
 import { SceneDirectingAgentService } from './scene-directing-agent-service';
 
 const cleanupPaths: string[] = [];
@@ -130,6 +131,46 @@ describe('SceneDirectingAgentService', () => {
     );
     expect(failed).toMatchObject({
       activeRun: { errorCode: 'MODEL_OUTPUT_SCHEMA_INVALID', status: 'failed' },
+      latestCandidate: null,
+      reviewReadiness: { state: 'none' },
+    });
+    await service.close();
+    await fixture.projects.close();
+  });
+
+  it('rejects an out-of-range model reference as a grounding failure', async () => {
+    const fixture = await createFixture();
+    const output = modelOutput();
+    const service = createService(
+      fixture,
+      new FakeRuntime({
+        ...output,
+        analysis: {
+          ...output.analysis,
+          prohibitedEarlyDisclosurePropositionIndices: [1],
+        },
+      }),
+    );
+    await service.start({
+      idempotencyKey: randomUUID(),
+      instruction: '隐藏没有被本场正式剧本声明的信息。',
+      projectId: fixture.projectId,
+      provider: {
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        modelId: 'local-scene-director',
+        providerId: 'loopback_openai',
+      },
+      scriptSceneId: fixture.sceneId,
+    });
+
+    const failed = await waitForWorkspace(
+      service,
+      fixture.projectId,
+      fixture.sceneId,
+      (item) => item.activeRun?.status === 'failed',
+    );
+    expect(failed).toMatchObject({
+      activeRun: { errorCode: 'MODEL_OUTPUT_GROUNDING_INVALID', status: 'failed' },
       latestCandidate: null,
       reviewReadiness: { state: 'none' },
     });
@@ -347,7 +388,7 @@ async function waitForWorkspace(
   throw new Error('Scene directing workspace did not reach the expected state.');
 }
 
-function modelOutput(): RuntimeOutput {
+function modelOutput(): SceneDirectingModelOutput {
   return {
     analysis: {
       audienceInformation: [{ intent: 'hide', note: '只确认有人改过。', propositionIndex: 0 }],

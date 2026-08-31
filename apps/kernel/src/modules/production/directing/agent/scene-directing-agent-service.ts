@@ -278,7 +278,7 @@ export class SceneDirectingAgentService {
               description: 'Submit one grounded, reviewable scene directing candidate.',
               label: '提交场面导演候选',
               name: 'submit_scene_directing_candidate',
-              parameters: createSceneDirectingOutputParameters(),
+              parameters: createSceneDirectingOutputParameters(references),
             },
             runId,
             systemPrompt: execution.systemPrompt,
@@ -298,6 +298,17 @@ export class SceneDirectingAgentService {
           throw new SceneDirectingExecutionError('MODEL_OUTPUT_SCHEMA_INVALID');
         }
         if (error instanceof ProductionDirectingError) {
+          this.options.logger.warn('production.scene-directing-agent-output-grounding-rejected', {
+            actionBlockCount: references.actionBlockIds.length,
+            cinematicConceptCount: references.cinematicConceptIds.length,
+            dialogueLineCount: references.dialogueLineIds.length,
+            message: error.message,
+            projectId,
+            propositionCount: references.propositionIds.length,
+            runId,
+            scriptBeatCount: references.scriptBeatIds.length,
+            storyEntityCount: references.storyEntityIds.length,
+          });
           throw new SceneDirectingExecutionError('MODEL_OUTPUT_GROUNDING_INVALID');
         }
         throw error;
