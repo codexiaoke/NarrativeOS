@@ -24,6 +24,8 @@ describe('Scene directing structured adapter', () => {
     expect(compiled.systemPrompt).toContain('只能逐字引用已声明的 anchorKey');
     expect(compiled.systemPrompt).toContain('required 为 true 时 profile 必须是完整对象');
     expect(compiled.systemPrompt).toContain('只有视线、朝向或手部动作变化而身体不移位时');
+    expect(compiled.systemPrompt).toContain('不得提及上一版、重生成、修正过程');
+    expect(compiled.systemPrompt).toContain('不得把后续场景才揭示');
     expect(compiled.contextJson).toContain('顾鸣');
     expect(compiled.contextJson).toContain('他把被改写的档案推到灯下。');
     expect(compiled.contextJson).toContain('"indexPolicy":{"base":0');
