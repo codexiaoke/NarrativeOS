@@ -6,6 +6,8 @@ NarrativeOS 是一款本地优先、AI 原生的叙事内容生产操作系统�
 
 项目的详细定位、技术盘点与进度判断见 [`docs/project-analysis-2026-08-30.md`](docs/project-analysis-2026-08-30.md)。
 
+关于减少逐场操作、实现“一次生成完整可编辑草稿”的 Toonflow 与同类产品深度调研，以及 NarrativeOS 持久化编排器、工作草稿分支和选择性重跑方案，见 [`docs/one-click-pipeline-research-2026-08-31.md`](docs/one-click-pipeline-research-2026-08-31.md)。
+
 最新 C 端真实验收已通过 Electron 界面创建 3 集项目，完成故事工作流 `8/8`、剧本交接以及 3 集共 5 场正式剧本；当前正在逐项打磨第 1 集第 1 场的可用导演方案，镜头与分镜尚未完成。续测期间已修复结构化候选可靠性、导演语义门禁、模型子菜单裁切以及会话模型与思考强度持久化；`DeepSeek V4 Flash · 深度思考` 已通过真实界面切换和完整进程重启恢复验收。最终仍需走完全部导演、镜头、分镜、连续性与进程重启验收。实时进度、修复记录和剩余门禁见 [`docs/c-end-e2e-acceptance-2026-08-31.md`](docs/c-end-e2e-acceptance-2026-08-31.md)。
 
 ## 当前能力
@@ -147,6 +149,7 @@ MCP 网关测试需要监听本机回环地址；受限沙箱环境可能因禁�
 
 - [`docs/project-analysis-2026-08-30.md`](docs/project-analysis-2026-08-30.md)：当前产品、技术架构、进度、风险与下一步建议；
 - [`docs/c-end-e2e-acceptance-2026-08-31.md`](docs/c-end-e2e-acceptance-2026-08-31.md)：真实 Electron C 端全链路验收、修复记录与当前进度；
+- [`docs/one-click-pipeline-research-2026-08-31.md`](docs/one-click-pipeline-research-2026-08-31.md)：Toonflow、同类产品与一条龙可编辑创作流水线的深度调研和实施方案；
 - [`prototypes/README.md`](prototypes/README.md)：静态 UI 原型说明；
 - [`prototypes/narrative-workbench/index.html`](prototypes/narrative-workbench/index.html)：叙事工作台视觉原型。
 
