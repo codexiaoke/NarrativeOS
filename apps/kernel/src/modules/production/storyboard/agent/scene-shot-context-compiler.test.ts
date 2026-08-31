@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { extractRequestedTotalDurationFrames } from './scene-shot-context-compiler';
+import {
+  extractRequestedTotalDurationFrames,
+  resolveSceneTargetDurationFrames,
+} from './scene-shot-context-compiler';
 
 describe('Scene Shot requested duration', () => {
   it('prefers an explicit total frame count over the accompanying seconds', () => {
@@ -46,5 +49,20 @@ describe('Scene Shot requested duration', () => {
         numerator: 30,
       }),
     ).toBeNull();
+  });
+
+  it('uses the released episode duration for a one-scene screenplay', () => {
+    expect(
+      resolveSceneTargetDurationFrames({
+        frameRate: { denominator: 1, numerator: 30 },
+        instruction: '逐镜参考：SH001=220帧，SH002=240帧。',
+        sceneCount: 1,
+        structure: {
+          kind: 'series',
+          targetEpisodeCount: 3,
+          targetEpisodeDurationSeconds: 75,
+        },
+      }),
+    ).toBe(2_250);
   });
 });

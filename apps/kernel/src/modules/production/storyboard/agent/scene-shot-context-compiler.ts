@@ -107,10 +107,12 @@ export function compileSceneShotContext(input: {
     privacy:
       delivery.deliveryClassification.privacy === 'local-only' ? 'local_only' : 'cloud_allowed',
     propositionIds,
-    requestedTotalDurationFrames: extractRequestedTotalDurationFrames(
-      input.instruction,
-      delivery.deliverySpecification.frameRate,
-    ),
+    requestedTotalDurationFrames: resolveSceneTargetDurationFrames({
+      frameRate: delivery.deliverySpecification.frameRate,
+      instruction: input.instruction,
+      sceneCount: script.scenes.length,
+      structure: delivery.deliveryClassification.structure,
+    }),
     scaleConceptIds: scaleConcepts.map((concept) => concept.conceptId),
     sceneRef: {
       scriptSceneId: scene.scene.scriptSceneId,
@@ -354,6 +356,23 @@ export function extractRequestedTotalDurationFrames(
   if (!Number.isFinite(seconds) || seconds <= 0) return null;
   const frames = Math.round((seconds * frameRate.numerator) / frameRate.denominator);
   return Number.isSafeInteger(frames) && frames > 0 ? frames : null;
+}
+
+export function resolveSceneTargetDurationFrames(input: {
+  readonly frameRate: { readonly denominator: number; readonly numerator: number };
+  readonly instruction: string;
+  readonly sceneCount: number;
+  readonly structure: SceneShotAgentContextSource['delivery']['deliveryClassification']['structure'];
+}): number | null {
+  if (input.sceneCount === 1) {
+    const seconds =
+      input.structure.kind === 'single'
+        ? input.structure.targetDurationSeconds
+        : input.structure.targetEpisodeDurationSeconds;
+    const frames = Math.round((seconds * input.frameRate.numerator) / input.frameRate.denominator);
+    if (Number.isSafeInteger(frames) && frames > 0) return frames;
+  }
+  return extractRequestedTotalDurationFrames(input.instruction, input.frameRate);
 }
 
 function resolveSubjects(
