@@ -77,6 +77,9 @@ import {
   NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_CHANNEL,
   NARRATIVE_CANCEL_SCREENPLAY_GENERATION_BATCH_CHANNEL,
   NARRATIVE_RETRY_SCREENPLAY_GENERATION_ENTRY_CHANNEL,
+  STORY_KNOWLEDGE_COMMIT_CHANGE_SET_CHANNEL,
+  STORY_KNOWLEDGE_GET_SNAPSHOT_CHANNEL,
+  STORY_KNOWLEDGE_INITIALIZE_CHANNEL,
   artifactImportIpcPayloadSchema,
   artifactImportResponseSchema,
   artifactListRequestSchema,
@@ -394,6 +397,12 @@ import {
   projectGetDirectingKnowledgeBindingResponseSchema,
   projectRollbackDirectingKnowledgeRequestSchema,
   projectRollbackDirectingKnowledgeResponseSchema,
+  storyKnowledgeCommitChangeSetRequestSchema,
+  storyKnowledgeCommitChangeSetResponseSchema,
+  storyKnowledgeGetSnapshotRequestSchema,
+  storyKnowledgeGetSnapshotResponseSchema,
+  storyKnowledgeInitializeRequestSchema,
+  storyKnowledgeInitializeResponseSchema,
   systemHealthResponseSchema,
   type ArtifactListState,
   type ArtifactRecord,
@@ -436,6 +445,11 @@ import {
   type ProjectSummary,
   type SystemHealthResult,
   type StoryFactMutationResult,
+  type StoryKnowledgeChangeSetInput,
+  type StoryKnowledgeCommitResult,
+  type StoryKnowledgeGetSnapshotRequest,
+  type StoryKnowledgeProjectHead,
+  type StoryKnowledgeSnapshot,
   type AudienceDisclosureSnapshot,
   type CharacterKnowledgeSnapshot,
   type CognitionMutationResult,
@@ -823,6 +837,13 @@ export interface NarrativeOSBridge {
     createScriptHandoff(
       input: NarrativeCreateScriptHandoffRequest['payload'],
     ): Promise<ScriptHandoffVersion>;
+  };
+  readonly storyKnowledge: {
+    commitChangeSet(input: StoryKnowledgeChangeSetInput): Promise<StoryKnowledgeCommitResult>;
+    getSnapshot(
+      input: StoryKnowledgeGetSnapshotRequest['payload'],
+    ): Promise<StoryKnowledgeSnapshot>;
+    initializeProject(projectId: string): Promise<StoryKnowledgeProjectHead>;
   };
   readonly projects: {
     create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;
@@ -1961,6 +1982,36 @@ const bridge: NarrativeOSBridge = Object.freeze({
       const payload = narrativeCreateScriptHandoffRequestSchema.shape.payload.parse(input);
       const response = narrativeCreateScriptHandoffResponseSchema.parse(
         await ipcRenderer.invoke(NARRATIVE_CREATE_SCRIPT_HANDOFF_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+  }),
+  storyKnowledge: Object.freeze({
+    commitChangeSet: async (
+      input: StoryKnowledgeChangeSetInput,
+    ): Promise<StoryKnowledgeCommitResult> => {
+      const payload = storyKnowledgeCommitChangeSetRequestSchema.shape.payload.parse(input);
+      const response = storyKnowledgeCommitChangeSetResponseSchema.parse(
+        await ipcRenderer.invoke(STORY_KNOWLEDGE_COMMIT_CHANGE_SET_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getSnapshot: async (
+      input: StoryKnowledgeGetSnapshotRequest['payload'],
+    ): Promise<StoryKnowledgeSnapshot> => {
+      const payload = storyKnowledgeGetSnapshotRequestSchema.shape.payload.parse(input);
+      const response = storyKnowledgeGetSnapshotResponseSchema.parse(
+        await ipcRenderer.invoke(STORY_KNOWLEDGE_GET_SNAPSHOT_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    initializeProject: async (projectId: string): Promise<StoryKnowledgeProjectHead> => {
+      const payload = storyKnowledgeInitializeRequestSchema.shape.payload.parse({ projectId });
+      const response = storyKnowledgeInitializeResponseSchema.parse(
+        await ipcRenderer.invoke(STORY_KNOWLEDGE_INITIALIZE_CHANNEL, payload),
       );
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;

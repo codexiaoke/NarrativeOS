@@ -48,6 +48,10 @@ import {
   createNarrativeGetCharacterKnowledgeRequest,
   createNarrativeGetWorldStateRequest,
   createNarrativeGraphErrorResponse,
+  createStoryKnowledgeCommitChangeSetRequest,
+  createStoryKnowledgeErrorResponse,
+  createStoryKnowledgeGetSnapshotRequest,
+  createStoryKnowledgeInitializeRequest,
   createNarrativeGetOntologyErrorResponse,
   createNarrativeGetOntologyRequest,
   createNarrativeGetOverviewRequest,
@@ -136,6 +140,12 @@ import {
   NARRATIVE_GET_PLOT_PLAN_OPERATION,
   NARRATIVE_GET_WORLD_STATE_CHANNEL,
   NARRATIVE_GET_WORLD_STATE_OPERATION,
+  STORY_KNOWLEDGE_COMMIT_CHANGE_SET_CHANNEL,
+  STORY_KNOWLEDGE_COMMIT_CHANGE_SET_OPERATION,
+  STORY_KNOWLEDGE_GET_SNAPSHOT_CHANNEL,
+  STORY_KNOWLEDGE_GET_SNAPSHOT_OPERATION,
+  STORY_KNOWLEDGE_INITIALIZE_CHANNEL,
+  STORY_KNOWLEDGE_INITIALIZE_OPERATION,
   NARRATIVE_INITIALIZE_CHANNEL,
   NARRATIVE_INITIALIZE_OPERATION,
   NARRATIVE_ANALYZE_PLOT_PLAN_CHANNEL,
@@ -555,6 +565,12 @@ import {
   narrativeGetPlotPlanResponseSchema,
   narrativeGetWorldStateRequestSchema,
   narrativeGetWorldStateResponseSchema,
+  storyKnowledgeCommitChangeSetRequestSchema,
+  storyKnowledgeCommitChangeSetResponseSchema,
+  storyKnowledgeGetSnapshotRequestSchema,
+  storyKnowledgeGetSnapshotResponseSchema,
+  storyKnowledgeInitializeRequestSchema,
+  storyKnowledgeInitializeResponseSchema,
   narrativeInitializeRequestSchema,
   narrativeInitializeResponseSchema,
   narrativeAnalyzePlotPlanRequestSchema,
@@ -673,6 +689,8 @@ import {
   type NarrativeResponse,
   type NarrativeGetOntologyResponse,
   type NarrativeGraphResponse,
+  type StoryKnowledgeOperation,
+  type StoryKnowledgeResponse,
   type NarrativeCognitionResponse,
   type NarrativePlotResponse,
   type NarrativeStructuredScriptResponse,
@@ -821,6 +839,45 @@ export function registerDesktopIpc(
     operation: NARRATIVE_GET_WORLD_STATE_OPERATION,
     payloadSchema: narrativeGetWorldStateRequestSchema.shape.payload,
     responseSchema: narrativeGetWorldStateResponseSchema,
+  });
+  registerStoryKnowledgeHandler({
+    channel: STORY_KNOWLEDGE_INITIALIZE_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createStoryKnowledgeInitializeRequest(
+        requestId,
+        storyKnowledgeInitializeRequestSchema.shape.payload.parse(payload).projectId,
+      ),
+    kernelClient,
+    logger,
+    operation: STORY_KNOWLEDGE_INITIALIZE_OPERATION,
+    requestSchema: storyKnowledgeInitializeRequestSchema,
+    responseSchema: storyKnowledgeInitializeResponseSchema,
+  });
+  registerStoryKnowledgeHandler({
+    channel: STORY_KNOWLEDGE_COMMIT_CHANGE_SET_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createStoryKnowledgeCommitChangeSetRequest(
+        requestId,
+        storyKnowledgeCommitChangeSetRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: STORY_KNOWLEDGE_COMMIT_CHANGE_SET_OPERATION,
+    requestSchema: storyKnowledgeCommitChangeSetRequestSchema,
+    responseSchema: storyKnowledgeCommitChangeSetResponseSchema,
+  });
+  registerStoryKnowledgeHandler({
+    channel: STORY_KNOWLEDGE_GET_SNAPSHOT_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createStoryKnowledgeGetSnapshotRequest(
+        requestId,
+        storyKnowledgeGetSnapshotRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: STORY_KNOWLEDGE_GET_SNAPSHOT_OPERATION,
+    requestSchema: storyKnowledgeGetSnapshotRequestSchema,
+    responseSchema: storyKnowledgeGetSnapshotResponseSchema,
   });
   registerNarrativeCognitionHandler({
     channel: NARRATIVE_CREATE_PROPOSITION_CHANNEL,
@@ -2539,6 +2596,9 @@ export function registerDesktopIpc(
     ipcMain.removeHandler(NARRATIVE_GET_ONTOLOGY_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_GET_OVERVIEW_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_GET_WORLD_STATE_CHANNEL);
+    ipcMain.removeHandler(STORY_KNOWLEDGE_COMMIT_CHANGE_SET_CHANNEL);
+    ipcMain.removeHandler(STORY_KNOWLEDGE_GET_SNAPSHOT_CHANNEL);
+    ipcMain.removeHandler(STORY_KNOWLEDGE_INITIALIZE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_INITIALIZE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_ANALYZE_PLOT_PLAN_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_GET_PLOT_PLAN_CHANNEL);
@@ -3324,6 +3384,50 @@ function registerNarrativeGraphHandler(options: {
         const protocolError = mapProtocolError(error, requestId);
         logKernelFailure(options.logger, options.operation, protocolError, requestId);
         return createNarrativeGraphErrorResponse(options.operation, requestId, protocolError);
+      }
+    },
+  );
+}
+
+function registerStoryKnowledgeHandler(options: {
+  readonly channel: string;
+  readonly createRequest: (
+    requestId: string,
+    payload: unknown,
+  ) => Parameters<KernelClient['request']>[0];
+  readonly kernelClient: KernelClient;
+  readonly logger: Logger;
+  readonly operation: StoryKnowledgeOperation;
+  readonly requestSchema:
+    | typeof storyKnowledgeInitializeRequestSchema
+    | typeof storyKnowledgeCommitChangeSetRequestSchema
+    | typeof storyKnowledgeGetSnapshotRequestSchema;
+  readonly responseSchema:
+    | typeof storyKnowledgeInitializeResponseSchema
+    | typeof storyKnowledgeCommitChangeSetResponseSchema
+    | typeof storyKnowledgeGetSnapshotResponseSchema;
+}): void {
+  ipcMain.handle(
+    options.channel,
+    async (_event, payload: unknown): Promise<StoryKnowledgeResponse> => {
+      const requestId = randomUUID();
+      const parsedPayload = options.requestSchema.shape.payload.safeParse(payload);
+      if (!parsedPayload.success) {
+        return createStoryKnowledgeErrorResponse(
+          options.operation,
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await options.kernelClient.request(
+          options.createRequest(requestId, parsedPayload.data),
+        );
+        return options.responseSchema.parse(response) as StoryKnowledgeResponse;
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(options.logger, options.operation, protocolError, requestId);
+        return createStoryKnowledgeErrorResponse(options.operation, requestId, protocolError);
       }
     },
   );

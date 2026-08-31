@@ -60,6 +60,9 @@ import {
   PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL,
   PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL,
   PRODUCTION_GET_SCENE_MEDIA_HANDOFF_CHANNEL,
+  STORY_KNOWLEDGE_COMMIT_CHANGE_SET_CHANNEL,
+  STORY_KNOWLEDGE_GET_SNAPSHOT_CHANNEL,
+  STORY_KNOWLEDGE_INITIALIZE_CHANNEL,
   type ArtifactRecord,
   type CreativeClassificationSnapshot,
   type DeliveryClassificationSelection,
@@ -70,6 +73,7 @@ import {
   type ProjectDetails,
   type ProjectSummary,
   type StoryFactMutationResult,
+  type StoryKnowledgeChangeSetInput,
   type WorldStateSnapshot,
   type VisualClassificationVersion,
 } from '@narrativeos/contracts';
@@ -479,6 +483,119 @@ beforeEach(async () => {
 });
 
 describe('NarrativeOS preload project bridge', () => {
+  it('exposes only typed Story Knowledge initialization, commit, and snapshot capabilities', async () => {
+    const branchId = '2bfd24c9-7ef8-4865-9a25-41959c614077';
+    const rootRevisionId = '5e513641-4cca-4e5b-baba-865908046714';
+    const committedRevisionId = '8dcc55f0-b6e3-47cf-9a44-c8417b92d59d';
+    const nodeId = '087312ae-50cb-4a91-b9a4-cfa6f60e15a4';
+    const nodeRevisionId = '919eb22c-63d6-4dca-a86f-fb1543f80fc8';
+    const rootRevision = {
+      branchId,
+      createdAt: '2026-08-23T10:00:00.000Z',
+      ontologyPackageId: 'nos.story-knowledge.core@1',
+      parentRevisionId: null,
+      projectId: project.projectId,
+      revisionId: rootRevisionId,
+      sequence: 1,
+      status: 'draft',
+    } as const;
+    const changeSet: StoryKnowledgeChangeSetInput = {
+      baseRevisionId: rootRevisionId,
+      branchId,
+      changeSetId: '8ca9b51b-e1ec-4b75-b493-88d918c12d34',
+      editIntentId: '1a0bd96f-734e-49d0-a935-3f4f1f377b86',
+      effects: [],
+      events: [],
+      evidence: [],
+      facts: [],
+      idempotencyKey,
+      intent: '新增人物。',
+      nodes: [
+        {
+          description: '守着旧房间的父亲。',
+          displayName: '父亲',
+          nodeId,
+          nodeRevisionId,
+          nodeTypeKey: 'nos.core.character',
+        },
+      ],
+      origin: 'ai',
+      projectId: project.projectId,
+      reason: '建立人物。',
+      relationships: [],
+    };
+    const committedRevision = {
+      ...rootRevision,
+      parentRevisionId: rootRevisionId,
+      revisionId: committedRevisionId,
+      sequence: 2,
+    };
+    const commitResult = {
+      changeSetId: changeSet.changeSetId,
+      changed: {
+        effectIds: [],
+        eventIds: [],
+        evidenceIds: [],
+        factIds: [],
+        nodeIds: [nodeId],
+        relationshipIds: [],
+      },
+      revision: committedRevision,
+    };
+    const snapshot = {
+      events: [],
+      facts: [],
+      nodes: [
+        {
+          ...changeSet.nodes[0],
+          createdRevisionId: committedRevisionId,
+          version: 1,
+        },
+      ],
+      relationships: [],
+      revision: committedRevision,
+      worldOrdinal: 10,
+    };
+    electron.invoke.mockImplementation(async (channel: string) => {
+      if (channel === STORY_KNOWLEDGE_INITIALIZE_CHANNEL)
+        return successResponse('storyKnowledge.initialize', {
+          branchId,
+          currentRevision: rootRevision,
+        });
+      if (channel === STORY_KNOWLEDGE_COMMIT_CHANGE_SET_CHANNEL)
+        return successResponse('storyKnowledge.commitChangeSet', commitResult);
+      if (channel === STORY_KNOWLEDGE_GET_SNAPSHOT_CHANNEL)
+        return successResponse('storyKnowledge.getSnapshot', snapshot);
+      throw new Error('Unexpected channel');
+    });
+
+    await expect(bridge.storyKnowledge.initializeProject(project.projectId)).resolves.toEqual({
+      branchId,
+      currentRevision: rootRevision,
+    });
+    await expect(bridge.storyKnowledge.commitChangeSet(changeSet)).resolves.toEqual(commitResult);
+    await expect(
+      bridge.storyKnowledge.getSnapshot({
+        branchId,
+        projectId: project.projectId,
+        worldOrdinal: 10,
+      }),
+    ).resolves.toEqual(snapshot);
+    expect(electron.invoke).toHaveBeenNthCalledWith(1, STORY_KNOWLEDGE_INITIALIZE_CHANNEL, {
+      projectId: project.projectId,
+    });
+    expect(electron.invoke).toHaveBeenNthCalledWith(
+      2,
+      STORY_KNOWLEDGE_COMMIT_CHANGE_SET_CHANNEL,
+      changeSet,
+    );
+    expect(electron.invoke).toHaveBeenNthCalledWith(3, STORY_KNOWLEDGE_GET_SNAPSHOT_CHANNEL, {
+      branchId,
+      projectId: project.projectId,
+      worldOrdinal: 10,
+    });
+  });
+
   it('exposes only named Creative Brief Agent lifecycle capabilities', async () => {
     const workspace = {
       activeRun: null,

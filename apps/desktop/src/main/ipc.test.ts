@@ -27,6 +27,7 @@ import {
   PROJECT_BIND_DIRECTING_KNOWLEDGE_CHANNEL,
   PROJECT_PUBLISH_DELIVERY_BRIEF_CHANNEL,
   PROJECT_LIST_CHANNEL,
+  STORY_KNOWLEDGE_COMMIT_CHANGE_SET_CHANNEL,
   type ArtifactRecord,
   type DeliveryClassificationSelection,
   type ProjectSummary,
@@ -754,6 +755,71 @@ describe('desktop project IPC', () => {
       protocolVersion: PROTOCOL_VERSION,
       requestId: expect.any(String),
     });
+  });
+
+  it('validates and forwards only a typed Story Knowledge ChangeSet', async () => {
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    request.mockImplementation(async (kernelRequest) => ({
+      error: {
+        code: 'CONFLICT',
+        message: 'Canon Revision changed during commit.',
+        retryable: false,
+        traceId: kernelRequest.requestId,
+      },
+      ok: false,
+      operation: 'storyKnowledge.commitChangeSet',
+      protocolVersion: PROTOCOL_VERSION,
+      requestId: kernelRequest.requestId,
+    }));
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+    const payload = {
+      baseRevisionId: randomUUID(),
+      branchId: randomUUID(),
+      changeSetId: randomUUID(),
+      editIntentId: randomUUID(),
+      effects: [],
+      events: [],
+      evidence: [],
+      facts: [],
+      idempotencyKey: randomUUID(),
+      intent: '新增人物。',
+      nodes: [
+        {
+          description: '守着旧房间的父亲。',
+          displayName: '父亲',
+          nodeId: randomUUID(),
+          nodeRevisionId: randomUUID(),
+          nodeTypeKey: 'nos.core.character',
+        },
+      ],
+      origin: 'ai',
+      projectId: project.projectId,
+      reason: '建立人物。',
+      relationships: [],
+    } as const;
+
+    const response = await getHandler(STORY_KNOWLEDGE_COMMIT_CHANGE_SET_CHANNEL)(
+      undefined,
+      payload,
+    );
+
+    expect(response).toMatchObject({ error: { code: 'CONFLICT' }, ok: false });
+    expect(request).toHaveBeenCalledWith({
+      operation: 'storyKnowledge.commitChangeSet',
+      payload,
+      protocolVersion: PROTOCOL_VERSION,
+      requestId: expect.any(String),
+    });
+
+    request.mockClear();
+    const rejected = await getHandler(STORY_KNOWLEDGE_COMMIT_CHANGE_SET_CHANNEL)(undefined, {
+      ...payload,
+      databasePath: '/private/project.sqlite',
+    });
+    expect(rejected).toMatchObject({ error: { code: 'VALIDATION_ERROR' }, ok: false });
+    expect(request).not.toHaveBeenCalled();
+    dispose();
+    expect(electron.handlers.size).toBe(0);
   });
 
   it('rejects unknown Story Graph fields before forwarding to the Kernel', async () => {

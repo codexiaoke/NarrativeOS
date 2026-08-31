@@ -6,6 +6,7 @@ import {
   protocolErrorSchema,
   protocolVersionSchema,
   requestIdSchema,
+  type ProtocolError,
 } from './protocol';
 import { projectIdSchema } from './project';
 
@@ -427,6 +428,10 @@ export type StoryKnowledgeResponse =
   | z.infer<typeof storyKnowledgeInitializeResponseSchema>
   | z.infer<typeof storyKnowledgeCommitChangeSetResponseSchema>
   | z.infer<typeof storyKnowledgeGetSnapshotResponseSchema>;
+export type StoryKnowledgeOperation =
+  | typeof STORY_KNOWLEDGE_INITIALIZE_OPERATION
+  | typeof STORY_KNOWLEDGE_COMMIT_CHANGE_SET_OPERATION
+  | typeof STORY_KNOWLEDGE_GET_SNAPSHOT_OPERATION;
 
 export function createStoryKnowledgeInitializeRequest(
   requestId: string,
@@ -462,4 +467,23 @@ export function createStoryKnowledgeGetSnapshotRequest(
     protocolVersion: PROTOCOL_VERSION,
     requestId,
   });
+}
+
+export function createStoryKnowledgeErrorResponse(
+  operation: StoryKnowledgeOperation,
+  requestId: string,
+  error: ProtocolError,
+): StoryKnowledgeResponse {
+  const schemas = {
+    [STORY_KNOWLEDGE_COMMIT_CHANGE_SET_OPERATION]: storyKnowledgeCommitChangeSetResponseSchema,
+    [STORY_KNOWLEDGE_GET_SNAPSHOT_OPERATION]: storyKnowledgeGetSnapshotResponseSchema,
+    [STORY_KNOWLEDGE_INITIALIZE_OPERATION]: storyKnowledgeInitializeResponseSchema,
+  } as const;
+  return schemas[operation].parse({
+    error,
+    ok: false,
+    operation,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  }) as StoryKnowledgeResponse;
 }

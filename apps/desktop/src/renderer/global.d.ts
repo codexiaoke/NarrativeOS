@@ -90,6 +90,11 @@ import type {
   ProjectSummary,
   SystemHealthResult,
   StoryFactMutationResult,
+  StoryKnowledgeChangeSetInput,
+  StoryKnowledgeCommitResult,
+  StoryKnowledgeGetSnapshotRequest,
+  StoryKnowledgeProjectHead,
+  StoryKnowledgeSnapshot,
   WorldStateSnapshot,
   PlotPlanAnalysis,
   PlotPlanSnapshot,
@@ -414,6 +419,13 @@ declare global {
         createScriptHandoff(
           input: NarrativeCreateScriptHandoffRequest['payload'],
         ): Promise<ScriptHandoffVersion>;
+      };
+      readonly storyKnowledge: {
+        commitChangeSet(input: StoryKnowledgeChangeSetInput): Promise<StoryKnowledgeCommitResult>;
+        getSnapshot(
+          input: StoryKnowledgeGetSnapshotRequest['payload'],
+        ): Promise<StoryKnowledgeSnapshot>;
+        initializeProject(projectId: string): Promise<StoryKnowledgeProjectHead>;
       };
       readonly projects: {
         create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;
