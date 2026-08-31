@@ -1229,6 +1229,67 @@ describe('ProjectSpacePanel', () => {
     );
   });
 
+  it('renders every production candidate without duplicate React keys', async () => {
+    const panelWorkspace = firstItem(storyboardPanelWorkspace.items);
+    const panelCandidate = panelWorkspace.latestCandidate;
+    if (panelCandidate === null) throw new Error('Missing storyboard panel candidate fixture.');
+    const repeatedConceptLabelsWorkspace = {
+      ...storyboardPanelWorkspace,
+      items: [
+        {
+          ...panelWorkspace,
+          latestCandidate: {
+            ...panelCandidate,
+            content: {
+              ...panelCandidate.content,
+              panels: panelCandidate.content.panels.map((panel, index) =>
+                index === 0
+                  ? {
+                      ...panel,
+                      framing: {
+                        ...panel.framing,
+                        compositionConceptIds: ['nos.unknown.first', 'nos.unknown.second'],
+                      },
+                    }
+                  : panel,
+              ),
+            },
+          },
+        },
+      ],
+    } as unknown as StoryboardPanelAgentProjectWorkspace;
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getCreativeBriefAgentWorkspace: async () => emptyCreativeBriefWorkspace,
+          getScreenplayAgentWorkspace: async () => emptyScreenplayWorkspace,
+          getStoryAgentWorkspace: async () => emptyStoryCoreWorkspace,
+          listSceneDirectingAgentWorkspaces: async () => sceneDirectingWorkspace,
+          listSceneShotAgentWorkspaces: async () => sceneShotWorkspace,
+          listStoryboardPanelAgentWorkspaces: async () => repeatedConceptLabelsWorkspace,
+        })}
+        focusRequest={focusRequest('production', 'pending', {
+          label: '检查同一场景的全部制作候选',
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: '内景·旧灯塔档案室·雾夜' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '内景·旧灯塔档案室·雾夜 · 镜头方案' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '内景·旧灯塔档案室·雾夜 · 关键画面' })).toBeTruthy();
+    expect(screen.getAllByText('未标注摄影概念')).toHaveLength(2);
+
+    const duplicateKeyWarnings = consoleError.mock.calls.filter((call) =>
+      call.some((value) => String(value).includes('same key')),
+    );
+    consoleError.mockRestore();
+    expect(duplicateKeyWarnings).toEqual([]);
+  });
+
   it('keeps already adopted work out of the user pending list', async () => {
     const adoptedCandidate = storyCandidateWorkspace.latestCandidate;
     if (adoptedCandidate === null) throw new Error('Story candidate fixture is missing.');

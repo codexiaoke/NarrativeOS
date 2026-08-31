@@ -2363,12 +2363,12 @@ function PendingCandidatesContent({
             className={css.stack}
             data-ai-focused={focusKey !== undefined && focusTargetKey === focusKey ? '' : undefined}
             data-project-focus-key={focusKey}
-            key={
+            key={`directing:${
               workspace.scene?.scriptSceneId ??
               candidate?.candidateId ??
               workspace.activeRun?.runId ??
               workspace.projectId
-            }
+            }`}
           >
             <CandidateRunState
               label={workspace.scene?.heading ?? '场面导演'}
@@ -2413,12 +2413,12 @@ function PendingCandidatesContent({
             className={css.stack}
             data-ai-focused={focusKey !== undefined && focusTargetKey === focusKey ? '' : undefined}
             data-project-focus-key={focusKey}
-            key={
+            key={`shots:${
               workspace.scene?.scriptSceneId ??
               candidate?.candidateId ??
               workspace.activeRun?.runId ??
               workspace.projectId
-            }
+            }`}
           >
             <CandidateRunState
               label={`${workspace.scene?.heading ?? '场景'}镜头`}
@@ -2461,12 +2461,12 @@ function PendingCandidatesContent({
             className={css.stack}
             data-ai-focused={focusKey !== undefined && focusTargetKey === focusKey ? '' : undefined}
             data-project-focus-key={focusKey}
-            key={
+            key={`panels:${
               workspace.scene?.scriptSceneId ??
               candidate?.candidateId ??
               workspace.activeRun?.runId ??
               workspace.projectId
-            }
+            }`}
           >
             <CandidateRunState
               label={`${workspace.scene?.heading ?? '场景'}分镜板`}
@@ -4934,8 +4934,8 @@ function CandidateDocumentList({
     <div className={css.candidateDocumentList}>
       <strong>{label}</strong>
       <ul>
-        {values.map((value) => (
-          <li key={value}>{value}</li>
+        {values.map((value, index) => (
+          <li key={`${String(index)}:${value}`}>{value}</li>
         ))}
       </ul>
     </div>
