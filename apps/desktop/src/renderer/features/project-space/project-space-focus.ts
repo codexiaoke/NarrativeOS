@@ -8,6 +8,8 @@ const PROJECT_TOOL_NAMES = [
   'project.get_overview',
   'project.list_sources',
   'narrative.list_characters',
+  'narrative.get_story_knowledge',
+  'narrative.apply_story_knowledge_patch',
   'narrative.search',
   'narrative.get_entity',
   'plot.get_plan',
@@ -93,6 +95,24 @@ export function projectSpaceFocusFromTool(
       moduleId: 'story',
       tabId: 'characters',
       target: { label: '人物列表' },
+    };
+  }
+  if (toolName === 'narrative.get_story_knowledge') {
+    return {
+      ...base,
+      moduleId: 'story',
+      tabId: 'overview',
+      target: { label: '故事知识' },
+    };
+  }
+  if (toolName === 'narrative.apply_story_knowledge_patch') {
+    const tabId = storyKnowledgePatchTab(event.input);
+    if (tabId === null) return null;
+    return {
+      ...base,
+      moduleId: 'story',
+      tabId,
+      target: { label: 'AI 故事修改' },
     };
   }
   if (toolName === 'narrative.search') {
@@ -321,6 +341,42 @@ function parseNarrativeSearch(
     return { query, tabId: 'storyline' };
   }
   return { query, tabId: 'world' };
+}
+
+function storyKnowledgePatchTab(
+  input: Readonly<Record<string, unknown>> | undefined,
+): 'characters' | 'storyline' | 'world' | null {
+  if (input === undefined) return null;
+  const nodes = optionalPatchArray(input.nodes);
+  const relationships = optionalPatchArray(input.relationships);
+  const events = optionalPatchArray(input.events);
+  const facts = optionalPatchArray(input.facts);
+  const endFacts = optionalPatchArray(input.endFacts);
+  if (
+    nodes === null ||
+    relationships === null ||
+    events === null ||
+    facts === null ||
+    endFacts === null
+  ) {
+    return null;
+  }
+  if (events.length > 0 || facts.length > 0 || endFacts.length > 0) return 'storyline';
+  if (relationships.length > 0) return 'characters';
+  if (nodes.length === 0) return null;
+  return nodes.every(
+    (node) =>
+      typeof node === 'object' &&
+      node !== null &&
+      'nodeTypeKey' in node &&
+      node.nodeTypeKey === 'nos.core.character',
+  )
+    ? 'characters'
+    : 'world';
+}
+
+function optionalPatchArray(value: unknown): readonly unknown[] | null {
+  return value === undefined ? [] : Array.isArray(value) ? value : null;
 }
 
 function optionalEpisodeNumber(

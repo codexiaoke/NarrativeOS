@@ -31,6 +31,11 @@ import { ProjectAgentQueryService, ProjectAgentToolError } from './project-agent
 import { ProjectDirectingToolService } from './project-directing-tool-service';
 import { ProjectProductionPreparationService } from './project-production-preparation-service';
 import { ProjectScreenplayToolService } from './project-screenplay-tool-service';
+import {
+  ProjectStoryKnowledgeToolService,
+  storyKnowledgeGetArgumentsSchema,
+  storyKnowledgePatchArgumentsSchema,
+} from './project-story-knowledge-tool-service';
 import { ProjectStoryWorkflowToolService } from './project-story-workflow-tool-service';
 
 const LOOPBACK_HOST = '127.0.0.1';
@@ -320,6 +325,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       capability.projectId,
     );
     const screenplay = new ProjectScreenplayToolService(this.#kernel, capability.projectId);
+    const storyKnowledge = new ProjectStoryKnowledgeToolService(this.#kernel, capability.projectId);
     const workflow = new ProjectStoryWorkflowToolService(this.#kernel, capability.projectId);
 
     server.registerTool(
@@ -348,6 +354,24 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         inputSchema: {},
       },
       async () => runTool(() => queries.listCharacters()),
+    );
+    server.registerTool(
+      'narrative.get_story_knowledge',
+      {
+        description:
+          '读取当前项目 SQLite 唯一真源中的人物、地点、道具、世界规则、人物关系、时间事实、故事事件、证据和 Canon Revision。创建或修改这些正式内容前必须先调用，并把返回的 baseRevisionId 原样交给 apply_story_knowledge_patch；默认读取故事时间末端的当前状态，也可指定 worldOrdinal 回看某一时刻。',
+        inputSchema: storyKnowledgeGetArgumentsSchema.shape,
+      },
+      async (arguments_) => runTool(() => storyKnowledge.getSnapshot(arguments_)),
+    );
+    server.registerTool(
+      'narrative.apply_story_knowledge_patch',
+      {
+        description:
+          '根据用户自然语言要求，直接把人物、地点、道具、世界规则、人物关系、事件和时间事实作为一个可追溯的 AI Canon Revision 原子写入。先调用 get_story_knowledge；更新已有内容时复制其稳定 ID，只填写需要变化的字段；新内容使用简短小写 ref，服务端生成全部 UUID。patchKey 对一次用户修改必须唯一，重试同一修改时保持不变。事实不可原地改写：用 endFacts 结束旧事实，再新增事实；event_effect 事实必须提供 causedByEventRef。此操作版本化且可继续修改，不要求用户手工编辑节点。',
+        inputSchema: storyKnowledgePatchArgumentsSchema.shape,
+      },
+      async (arguments_) => runTool(() => storyKnowledge.applyPatch(arguments_)),
     );
     server.registerTool(
       'narrative.search',

@@ -34,6 +34,12 @@ import {
   PROTOCOL_VERSION,
   plotStructureStageProposalSchema,
   STORY_DEVELOPMENT_WORKFLOW_DEFINITION_RELEASE_ID,
+  STORY_KNOWLEDGE_COMMIT_CHANGE_SET_OPERATION,
+  STORY_KNOWLEDGE_GET_SNAPSHOT_OPERATION,
+  STORY_KNOWLEDGE_INITIALIZE_OPERATION,
+  CORE_STORY_KNOWLEDGE_ONTOLOGY_PACKAGE_ID,
+  storyKnowledgeCommitChangeSetRequestSchema,
+  storyKnowledgeGetSnapshotRequestSchema,
   type NarrativeOverview,
   type PlotPlanVersion,
   type ProjectDetails,
@@ -97,6 +103,17 @@ const PLOT_THREAD_ID = '62ef0b7e-c36e-49f9-935d-c49fb51e973c';
 const DRAMATIC_OBLIGATION_ID = '68c71ca2-d62f-4db0-8f0a-a172f5155423';
 const CLIMAX_CONTRACT_ID = '707e2357-70f2-44a5-8a58-87f7aa5f8637';
 const NOW = '2026-08-29T06:00:00.000Z';
+const KNOWLEDGE_ROOT_REVISION_ID = '547aa50c-6bd7-4ce4-bfa5-d08e867e6ad0';
+const KNOWLEDGE_SECOND_REVISION_ID = '454b7598-e54f-4958-81c8-1f88a65171d0';
+const KNOWLEDGE_FATHER_ID = '89158d43-4cc4-4c1f-bca6-7fb465607574';
+const KNOWLEDGE_FATHER_REVISION_ID = '8a4b1933-5d07-45dc-93c6-3d23ec1563ae';
+const KNOWLEDGE_SON_ID = '7aa0b37a-55bc-4b5e-a0aa-b43ce3a53c94';
+const KNOWLEDGE_SON_REVISION_ID = '65f2e820-e674-4207-80b0-37d225d4311a';
+const KNOWLEDGE_RELATIONSHIP_ID = '904d56c5-bd42-48ff-9ba9-0177052e9ed2';
+const KNOWLEDGE_RELATIONSHIP_REVISION_ID = 'e8ad8ac6-6a7f-41b1-b1ea-104b07e0b626';
+const KNOWLEDGE_EVENT_ID = '847cf06d-3977-4895-b044-955000499f58';
+const KNOWLEDGE_EVENT_REVISION_ID = '8e6fe14a-3f49-473b-92dc-65f2232f8fc6';
+const KNOWLEDGE_EVIDENCE_ID = 'be0c5476-9a22-4dfd-88ab-6fc03c918fe9';
 const GENERATION_HANDOFF_ID = 'de708a41-53c2-4a8f-a037-47cc2c5db3ec';
 const GENERATION_HANDOFF_VERSION_ID = '9e58866f-d3bb-4f26-abf3-50dac71e6b0f';
 const DELIVERY_CLASSIFICATION_VERSION_ID = '4d63a52b-8630-421b-a2da-f951cf023730';
@@ -455,6 +472,8 @@ describe('NarrativeToolGateway', () => {
     expect(catalog.tools.map((tool) => tool.name).toSorted()).toEqual(
       [
         'narrative.get_entity',
+        'narrative.get_story_knowledge',
+        'narrative.apply_story_knowledge_patch',
         'narrative.list_characters',
         'narrative.search',
         'directing.get_scene',
@@ -526,6 +545,215 @@ describe('NarrativeToolGateway', () => {
     expect(
       request.mock.calls.map(([input]) => requestWorldOrdinal(input)).filter(isNumber),
     ).toEqual([2_147_483_647]);
+  });
+
+  it('lets the Agent read a Canon Revision and apply one server-owned atomic knowledge patch', async () => {
+    const request = storyKnowledgeRequest();
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    const read = await client.callTool({
+      arguments: {},
+      name: 'narrative.get_story_knowledge',
+    });
+    expect(read.isError).not.toBe(true);
+    expect(read.structuredContent).toMatchObject({
+      baseRevisionId: KNOWLEDGE_ROOT_REVISION_ID,
+      ontology: {
+        nodeTypeKeys: expect.arrayContaining([
+          'nos.core.character',
+          'nos.core.location',
+          'nos.core.obligation',
+        ]),
+        ontologyPackageId: CORE_STORY_KNOWLEDGE_ONTOLOGY_PACKAGE_ID,
+      },
+      snapshot: {
+        revision: { revisionId: KNOWLEDGE_ROOT_REVISION_ID },
+      },
+    });
+    const readSnapshot = (read.structuredContent as { snapshot: { nodes: unknown[] } }).snapshot;
+    expect(readSnapshot.nodes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ displayName: '父亲', nodeId: KNOWLEDGE_FATHER_ID }),
+      ]),
+    );
+    expect(
+      JSON.stringify((read.structuredContent as { ontology: unknown }).ontology),
+    ).not.toContain('nos.core.dramatic_obligation');
+
+    const applied = await client.callTool({
+      arguments: {
+        baseRevisionId: KNOWLEDGE_ROOT_REVISION_ID,
+        events: [
+          {
+            eventTypeKey: 'nos.event.movement',
+            locationRef: 'warehouse',
+            participants: [{ nodeRef: 'father', roleKey: 'nos.role.event.actor' }],
+            ref: 'father_moves',
+            summary: '父亲主动走进仓库。',
+            title: '父亲进入仓库',
+            worldRange: { endOrdinal: 11, startOrdinal: 10 },
+          },
+        ],
+        facts: [
+          {
+            assertionKind: 'event_effect',
+            causedByEventRef: 'father_moves',
+            predicateKey: 'nos.predicate.character.location',
+            ref: 'father_location',
+            subjectRef: 'father',
+            value: { kind: 'node_ref', nodeRef: 'warehouse' },
+            worldRange: { endOrdinal: null, startOrdinal: 10 },
+          },
+        ],
+        intent: '让父亲主动进入仓库。',
+        nodes: [
+          {
+            displayName: '主动行动的父亲',
+            nodeId: KNOWLEDGE_FATHER_ID,
+            ref: 'father',
+          },
+          {
+            description: '存放旧家具和信件的仓库。',
+            displayName: '旧仓库',
+            nodeTypeKey: 'nos.core.location',
+            ref: 'warehouse',
+          },
+        ],
+        patchKey: 'father-moves-v1',
+        reason: '响应用户对父亲行动性的修改要求。',
+      },
+      name: 'narrative.apply_story_knowledge_patch',
+    });
+
+    expect(applied.isError).not.toBe(true);
+    expect(applied.structuredContent).toMatchObject({
+      message: expect.stringContaining('原子 Canon Revision'),
+      refs: expect.arrayContaining([
+        { kind: 'node', ref: 'father', stableId: KNOWLEDGE_FATHER_ID },
+        { kind: 'node', ref: 'warehouse', stableId: expect.any(String) },
+        { kind: 'event', ref: 'father_moves', stableId: expect.any(String) },
+        { kind: 'fact', ref: 'father_location', stableId: expect.any(String) },
+      ]),
+      revision: { revisionId: KNOWLEDGE_SECOND_REVISION_ID, sequence: 2 },
+    });
+
+    const rawCommitRequest = request.mock.calls
+      .map(([input]) => input)
+      .find((input) => input.operation === STORY_KNOWLEDGE_COMMIT_CHANGE_SET_OPERATION);
+    const commitRequest = storyKnowledgeCommitChangeSetRequestSchema.parse(rawCommitRequest);
+    const location = commitRequest.payload.nodes.find((node) => node.displayName === '旧仓库');
+    const event = commitRequest.payload.events[0];
+    const fact = commitRequest.payload.facts[0];
+    expect(commitRequest.payload).toMatchObject({
+      baseRevisionId: KNOWLEDGE_ROOT_REVISION_ID,
+      branchId: MAIN_BRANCH_ID,
+      origin: 'ai',
+      projectId: PROJECT_ID,
+    });
+    expect(commitRequest.payload.nodes[0]).toMatchObject({
+      description: '守着旧房间的父亲。',
+      displayName: '主动行动的父亲',
+      nodeId: KNOWLEDGE_FATHER_ID,
+      nodeTypeKey: 'nos.core.character',
+    });
+    expect(location?.nodeId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+    );
+    expect(event).toMatchObject({
+      evidenceIds: [commitRequest.payload.evidence[0]?.evidenceId],
+      locationNodeId: location?.nodeId,
+      participants: [{ nodeId: KNOWLEDGE_FATHER_ID, ordinal: 0 }],
+    });
+    expect(fact).toMatchObject({
+      assertionKind: 'event_effect',
+      subjectNodeId: KNOWLEDGE_FATHER_ID,
+      value: { kind: 'node_ref', nodeId: location?.nodeId },
+    });
+    expect(commitRequest.payload.effects).toMatchObject([
+      { eventId: event?.eventId, factId: fact?.factId, kind: 'assert_fact' },
+    ]);
+    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      STORY_KNOWLEDGE_INITIALIZE_OPERATION,
+      STORY_KNOWLEDGE_GET_SNAPSHOT_OPERATION,
+      STORY_KNOWLEDGE_INITIALIZE_OPERATION,
+      STORY_KNOWLEDGE_GET_SNAPSHOT_OPERATION,
+      STORY_KNOWLEDGE_COMMIT_CHANGE_SET_OPERATION,
+    ]);
+  });
+
+  it('merges partial AI edits into stable relationships and events without erasing fields', async () => {
+    const request = storyKnowledgeRequest();
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    const result = await client.callTool({
+      arguments: {
+        baseRevisionId: KNOWLEDGE_ROOT_REVISION_ID,
+        events: [
+          {
+            eventId: KNOWLEDGE_EVENT_ID,
+            ref: 'confession',
+            title: '父子完成第一次坦白',
+          },
+        ],
+        intent: '强化父子关系和坦白事件，但保留原有参与者与时间。',
+        patchKey: 'strengthen-confession-v1',
+        reason: '用户希望减少手工操作，由 AI 直接完成局部修改。',
+        relationships: [
+          {
+            displayName: '开始修复的父子关系',
+            ref: 'father_son',
+            relationshipId: KNOWLEDGE_RELATIONSHIP_ID,
+          },
+        ],
+      },
+      name: 'narrative.apply_story_knowledge_patch',
+    });
+
+    expect(result.isError).not.toBe(true);
+    const rawCommitRequest = request.mock.calls
+      .map(([input]) => input)
+      .find((input) => input.operation === STORY_KNOWLEDGE_COMMIT_CHANGE_SET_OPERATION);
+    const commitRequest = storyKnowledgeCommitChangeSetRequestSchema.parse(rawCommitRequest);
+    expect(commitRequest.payload.relationships).toMatchObject([
+      {
+        description: '关系紧张，但仍关心彼此。',
+        displayName: '开始修复的父子关系',
+        participants: [
+          { nodeId: KNOWLEDGE_FATHER_ID, roleKey: 'nos.role.kinship.parent' },
+          { nodeId: KNOWLEDGE_SON_ID, roleKey: 'nos.role.kinship.child' },
+        ],
+        relationshipId: KNOWLEDGE_RELATIONSHIP_ID,
+        relationshipTypeKey: 'nos.relationship.kinship.parent_child',
+      },
+    ]);
+    expect(commitRequest.payload.events).toMatchObject([
+      {
+        causalPredecessorIds: [],
+        discourseRange: { endOrdinal: 2, startOrdinal: 1 },
+        eventId: KNOWLEDGE_EVENT_ID,
+        eventTypeKey: 'nos.event.relationship_change',
+        locationNodeId: null,
+        participants: [
+          { nodeId: KNOWLEDGE_FATHER_ID, roleKey: 'nos.role.event.actor' },
+          { nodeId: KNOWLEDGE_SON_ID, roleKey: 'nos.role.event.affected' },
+        ],
+        summary: '父亲第一次向儿子坦白。',
+        title: '父子完成第一次坦白',
+        worldRange: { endOrdinal: 11, startOrdinal: 10 },
+      },
+    ]);
+    expect(commitRequest.payload.events[0]?.evidenceIds).toEqual([
+      KNOWLEDGE_EVIDENCE_ID,
+      commitRequest.payload.evidence[0]?.evidenceId,
+    ]);
+    expect(commitRequest.payload.evidence).toMatchObject([
+      {
+        kind: 'author_decision',
+        note: '用户希望减少手工操作，由 AI 直接完成局部修改。',
+      },
+    ]);
   });
 
   it('searches entities and loads details without accepting a project argument', async () => {
@@ -1546,6 +1774,153 @@ function requestWorldOrdinal(request: InternalKernelRequest): number | null {
 
 function isNumber(value: number | null): value is number {
   return value !== null;
+}
+
+function storyKnowledgeRequest() {
+  return vi.fn(async (request: InternalKernelRequest): Promise<InternalKernelResponse> => {
+    if (request.operation === STORY_KNOWLEDGE_INITIALIZE_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: {
+          branchId: MAIN_BRANCH_ID,
+          currentRevision: storyKnowledgeRevision(KNOWLEDGE_ROOT_REVISION_ID, null, 1),
+        },
+      };
+    }
+    if (request.operation === STORY_KNOWLEDGE_GET_SNAPSHOT_OPERATION) {
+      const parsed = storyKnowledgeGetSnapshotRequestSchema.parse(request);
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: {
+          events: [
+            {
+              causalPredecessorIds: [],
+              createdRevisionId: KNOWLEDGE_ROOT_REVISION_ID,
+              discourseRange: { endOrdinal: 2, startOrdinal: 1 },
+              eventId: KNOWLEDGE_EVENT_ID,
+              eventRevisionId: KNOWLEDGE_EVENT_REVISION_ID,
+              eventTypeKey: 'nos.event.relationship_change',
+              evidence: [
+                {
+                  createdRevisionId: KNOWLEDGE_ROOT_REVISION_ID,
+                  evidenceId: KNOWLEDGE_EVIDENCE_ID,
+                  kind: 'author_decision',
+                  note: '建立父子和解事件。',
+                },
+              ],
+              evidenceIds: [KNOWLEDGE_EVIDENCE_ID],
+              locationNodeId: null,
+              participants: [
+                { nodeId: KNOWLEDGE_FATHER_ID, ordinal: 0, roleKey: 'nos.role.event.actor' },
+                { nodeId: KNOWLEDGE_SON_ID, ordinal: 1, roleKey: 'nos.role.event.affected' },
+              ],
+              summary: '父亲第一次向儿子坦白。',
+              title: '父子坦白',
+              version: 1,
+              worldRange: { endOrdinal: 11, startOrdinal: 10 },
+            },
+          ],
+          facts: [],
+          nodes: [
+            {
+              createdRevisionId: KNOWLEDGE_ROOT_REVISION_ID,
+              description: '守着旧房间的父亲。',
+              displayName: '父亲',
+              nodeId: KNOWLEDGE_FATHER_ID,
+              nodeRevisionId: KNOWLEDGE_FATHER_REVISION_ID,
+              nodeTypeKey: 'nos.core.character',
+              version: 1,
+            },
+            {
+              createdRevisionId: KNOWLEDGE_ROOT_REVISION_ID,
+              description: '试图理解父亲的儿子。',
+              displayName: '儿子',
+              nodeId: KNOWLEDGE_SON_ID,
+              nodeRevisionId: KNOWLEDGE_SON_REVISION_ID,
+              nodeTypeKey: 'nos.core.character',
+              version: 1,
+            },
+          ],
+          relationships: [
+            {
+              createdRevisionId: KNOWLEDGE_ROOT_REVISION_ID,
+              description: '关系紧张，但仍关心彼此。',
+              displayName: '父子关系',
+              participants: [
+                {
+                  nodeId: KNOWLEDGE_FATHER_ID,
+                  ordinal: 0,
+                  roleKey: 'nos.role.kinship.parent',
+                },
+                {
+                  nodeId: KNOWLEDGE_SON_ID,
+                  ordinal: 1,
+                  roleKey: 'nos.role.kinship.child',
+                },
+              ],
+              relationshipId: KNOWLEDGE_RELATIONSHIP_ID,
+              relationshipNodeRevisionId: KNOWLEDGE_RELATIONSHIP_REVISION_ID,
+              relationshipTypeKey: 'nos.relationship.kinship.parent_child',
+              version: 1,
+            },
+          ],
+          revision: storyKnowledgeRevision(KNOWLEDGE_ROOT_REVISION_ID, null, 1),
+          worldOrdinal: parsed.payload.worldOrdinal,
+        },
+      };
+    }
+    if (request.operation === STORY_KNOWLEDGE_COMMIT_CHANGE_SET_OPERATION) {
+      const parsed = storyKnowledgeCommitChangeSetRequestSchema.parse(request);
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: {
+          changeSetId: parsed.payload.changeSetId,
+          changed: {
+            effectIds: parsed.payload.effects.map((effect) => effect.effectId),
+            eventIds: parsed.payload.events.map((event) => event.eventId),
+            evidenceIds: parsed.payload.evidence.map((evidence) => evidence.evidenceId),
+            factIds: parsed.payload.facts.map((fact) => fact.factId),
+            nodeIds: parsed.payload.nodes.map((node) => node.nodeId),
+            relationshipIds: parsed.payload.relationships.map(
+              (relationship) => relationship.relationshipId,
+            ),
+          },
+          revision: storyKnowledgeRevision(
+            KNOWLEDGE_SECOND_REVISION_ID,
+            KNOWLEDGE_ROOT_REVISION_ID,
+            2,
+          ),
+        },
+      };
+    }
+    throw new Error(`Unexpected Kernel operation: ${request.operation}`);
+  });
+}
+
+function storyKnowledgeRevision(
+  revisionId: string,
+  parentRevisionId: string | null,
+  sequence: number,
+) {
+  return {
+    branchId: MAIN_BRANCH_ID,
+    createdAt: NOW,
+    ontologyPackageId: CORE_STORY_KNOWLEDGE_ONTOLOGY_PACKAGE_ID,
+    parentRevisionId,
+    projectId: PROJECT_ID,
+    revisionId,
+    sequence,
+    status: 'draft' as const,
+  };
 }
 
 function kernelRequest(

@@ -13,6 +13,7 @@ describe('projectSpaceFocusFromTool', () => {
     ['project.get_overview', undefined, 'story', 'overview', undefined],
     ['project.list_sources', { state: 'active' }, 'assets', 'all-assets', '项目素材'],
     ['narrative.list_characters', undefined, 'story', 'characters', '人物列表'],
+    ['narrative.get_story_knowledge', undefined, 'story', 'overview', '故事知识'],
     ['plot.get_plan', undefined, 'script', 'episodes', '分集规划'],
     ['script.get_episode', { episodeNumber: 2 }, 'script', 'episodes', '第 2 集'],
     ['script.get_scene', { sceneId: ENTITY_ID }, 'script', 'scenes', '场景'],
@@ -156,6 +157,33 @@ describe('projectSpaceFocusFromTool', () => {
     ).toMatchObject({ tabId: 'world' });
   });
 
+  it('opens the story view changed by an AI knowledge patch', () => {
+    expect(
+      projectSpaceFocusFromTool(
+        PROJECT_ID,
+        toolEvent('narrative.apply_story_knowledge_patch', {
+          events: [{ ref: 'father_moves' }],
+        }),
+      ),
+    ).toMatchObject({ moduleId: 'story', tabId: 'storyline', target: { label: 'AI 故事修改' } });
+    expect(
+      projectSpaceFocusFromTool(
+        PROJECT_ID,
+        toolEvent('narrative.apply_story_knowledge_patch', {
+          relationships: [{ ref: 'father_son' }],
+        }),
+      ),
+    ).toMatchObject({ moduleId: 'story', tabId: 'characters' });
+    expect(
+      projectSpaceFocusFromTool(
+        PROJECT_ID,
+        toolEvent('narrative.apply_story_knowledge_patch', {
+          nodes: [{ nodeTypeKey: 'nos.core.location', ref: 'warehouse' }],
+        }),
+      ),
+    ).toMatchObject({ moduleId: 'story', tabId: 'world' });
+  });
+
   it('normalizes the namespaced DSH tool name emitted by the real desktop runtime', () => {
     expect(
       projectSpaceFocusFromTool(
@@ -166,6 +194,18 @@ describe('projectSpaceFocusFromTool', () => {
       moduleId: 'story',
       tabId: 'characters',
       toolName: 'narrative.list_characters',
+    });
+    expect(
+      projectSpaceFocusFromTool(
+        PROJECT_ID,
+        toolEvent('mcp__narrativeos__narrative_apply_story_knowledge_patch_2ebbf1d6f66a', {
+          facts: [{ ref: 'father_location' }],
+        }),
+      ),
+    ).toMatchObject({
+      moduleId: 'story',
+      tabId: 'storyline',
+      toolName: 'narrative.apply_story_knowledge_patch',
     });
   });
 
@@ -228,6 +268,12 @@ describe('projectSpaceFocusFromTool', () => {
       projectSpaceFocusFromTool(
         PROJECT_ID,
         toolEvent('mcp__narrativeos__narrative_list_characters_not-a-hash', undefined),
+      ),
+    ).toBeNull();
+    expect(
+      projectSpaceFocusFromTool(
+        PROJECT_ID,
+        toolEvent('narrative.apply_story_knowledge_patch', { events: 'not-an-array' }),
       ),
     ).toBeNull();
     expect(
