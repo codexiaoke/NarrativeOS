@@ -1343,6 +1343,34 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByText('步骤 8 · 等待')).toBeTruthy();
   });
 
+  it('explains an exhausted autonomous repair without exposing internal diagnostics', async () => {
+    const blockedRun: AutonomousStoryCreationRun = {
+      ...autonomousStoryRunFixture('running', 6, 'validation'),
+      blocked: {
+        code: 'VALIDATION_REPAIR_LIMIT_REACHED',
+        message:
+          'AI 已自动修复 2 轮，但校验仍未通过：Finding STORY_GRAPH_CONFLICT at story_graph:0c1599dd-4ff5-479f-ae9d-c555dcc82c37 for nos.rel.possesses.',
+        remediationStageId: 'world_building',
+      },
+      status: 'blocked',
+    };
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getAutonomousStoryCreation: async () => blockedRun,
+          getStoryWorkflow: async () => storyWorkflowFixture(6, 'validation'),
+        })}
+        focusRequest={focusRequest('production', 'progress', { label: '查看一条龙创作进度' })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'AI 未能自动解决，需处理' })).toBeTruthy();
+    expect(screen.getByText(/故事中的关系或时间事实仍未通过检查/u)).toBeTruthy();
+    expect(screen.queryByText(/STORY_GRAPH_CONFLICT|story_graph:|nos\.rel/u)).toBeNull();
+  });
+
   it('stops refreshing one-click progress after the user leaves the progress page', async () => {
     vi.useFakeTimers();
     const getStoryWorkflow = vi.fn(async () => storyWorkflowFixture(0, 'creative_brief'));

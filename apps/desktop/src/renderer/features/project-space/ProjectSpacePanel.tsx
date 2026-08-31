@@ -5936,7 +5936,7 @@ function autonomousRunSummary(
   }
   if (run.status === 'blocked') {
     return {
-      description: run.blocked?.message ?? 'AI 自动修复后仍有内容无法通过质量门。',
+      description: autonomousBlockerDescription(run),
       title: 'AI 未能自动解决，需处理',
     };
   }
@@ -5950,6 +5950,23 @@ function autonomousRunSummary(
     description: run.failure?.message ?? '本次自动创作没有完成，可以在对话中让 AI 重试。',
     title: '自动创作未完成',
   };
+}
+
+function autonomousBlockerDescription(run: AutonomousStoryCreationRun): string {
+  const blocker = run.blocked;
+  if (blocker === null) return 'AI 自动修复后仍有内容无法通过质量门。';
+  if (blocker.code === 'VALIDATION_REPAIR_LIMIT_REACHED') {
+    return 'AI 已尝试自动修复，但故事中的关系或时间事实仍未通过检查。正式内容已经保留，可以继续让 AI 自动整理。';
+  }
+  if (blocker.code === 'STORY_GRAPH_CONFLICT') {
+    return '故事中的人物、道具或因果关系存在冲突，需要 AI 重新整理后再继续。';
+  }
+  if (
+    /(?:[A-Z][A-Z0-9_]{2,}|nos\.|story_graph:|[0-9a-f]{8}-[0-9a-f-]{27,})/iu.test(blocker.message)
+  ) {
+    return '当前内容没有通过自动检查，正式内容已经保留，可以继续让 AI 处理。';
+  }
+  return blocker.message;
 }
 
 function workflowStageStatusLabel(
