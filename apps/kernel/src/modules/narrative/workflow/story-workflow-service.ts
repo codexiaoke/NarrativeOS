@@ -74,6 +74,19 @@ export class StoryWorkflowService {
   public complete(
     input: NarrativeCompleteStoryWorkflowStageRequest['payload'],
   ): Promise<StoryDevelopmentWorkflow> {
+    return this.#complete(input, 'user');
+  }
+
+  public completeAutomated(
+    input: NarrativeCompleteStoryWorkflowStageRequest['payload'],
+  ): Promise<StoryDevelopmentWorkflow> {
+    return this.#complete(input, 'automation');
+  }
+
+  #complete(
+    input: NarrativeCompleteStoryWorkflowStageRequest['payload'],
+    completedBy: 'automation' | 'user',
+  ): Promise<StoryDevelopmentWorkflow> {
     return this.#withRepository(input.projectId, (repository) => {
       const state = repository.read();
       const workflow = composeStoryWorkflow(input.projectId, state);
@@ -88,11 +101,13 @@ export class StoryWorkflowService {
         );
       }
       repository.complete({
+        completedBy,
         expectedVersion: input.expectedWorkflowVersion,
         idempotencyKey: input.idempotencyKey,
         ids: { ...mutationIds(), completionId: randomUUID() },
         intentHash: storyWorkflowIntentHash({
           operation: 'complete',
+          completedBy,
           reason: input.reason,
           stageId: input.stageId,
         }),

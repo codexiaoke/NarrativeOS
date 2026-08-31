@@ -147,6 +147,22 @@ function dropSceneTreatmentSchema(database: Database.Database): void {
 }
 
 export function dropStoryKnowledgeSchema(database: Database.Database): void {
+  const autonomousCreationPresent = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_autonomous_story_creation_runs'",
+    )
+    .get();
+  if (autonomousCreationPresent !== undefined) {
+    database.exec(`
+      DROP TABLE narrative_autonomous_story_creation_events;
+      DROP TABLE narrative_autonomous_story_creation_runs;
+    `);
+  }
+  database
+    .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0052_project_autonomous_story_creation'",
+    )
+    .run();
   const present = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'story_knowledge_ontology_packages'",

@@ -82,7 +82,7 @@ export const storyWorkflowOutputSnapshotSchema = z
 export const storyWorkflowStageCompletionSchema = z
   .object({
     completedAt: z.iso.datetime(),
-    completedBy: z.literal('user'),
+    completedBy: z.enum(['automation', 'user']),
     completionId: z.uuid(),
     output: storyWorkflowOutputSnapshotSchema,
     reason: z.string().trim().min(1).max(500),

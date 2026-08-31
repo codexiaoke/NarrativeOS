@@ -54,6 +54,7 @@ export {
 } from './artifact';
 export * from './classification-vocabulary';
 export * from './ai-provider';
+export * from './autonomous-story-creation';
 export * from './creative-classification';
 export * from './creative-decision';
 export * from './creative-brief-agent';

@@ -6,6 +6,14 @@ import {
   aiProviderSetTextModelSettingsRequestSchema,
   aiProviderSetTextModelSettingsResponseSchema,
 } from './ai-provider';
+import {
+  narrativeCancelAutonomousStoryCreationRequestSchema,
+  narrativeCancelAutonomousStoryCreationResponseSchema,
+  narrativeGetAutonomousStoryCreationRequestSchema,
+  narrativeGetAutonomousStoryCreationResponseSchema,
+  narrativeStartAutonomousStoryCreationRequestSchema,
+  narrativeStartAutonomousStoryCreationResponseSchema,
+} from './autonomous-story-creation';
 
 import {
   artifactListRequestSchema,
@@ -394,6 +402,9 @@ export const kernelRequestSchema = z.union([
   narrativeActivateStoryWorkflowStageRequestSchema,
   narrativeCompleteStoryWorkflowStageRequestSchema,
   narrativeStartCurrentStoryStageAgentRunRequestSchema,
+  narrativeStartAutonomousStoryCreationRequestSchema,
+  narrativeGetAutonomousStoryCreationRequestSchema,
+  narrativeCancelAutonomousStoryCreationRequestSchema,
   narrativeStartStoryStageAgentRunRequestSchema,
   narrativeGetStoryStageAgentWorkspaceRequestSchema,
   narrativeCancelStoryStageAgentRunRequestSchema,
@@ -534,6 +545,9 @@ export const kernelResponseSchema = z.union([
   narrativeActivateStoryWorkflowStageResponseSchema,
   narrativeCompleteStoryWorkflowStageResponseSchema,
   narrativeStartCurrentStoryStageAgentRunResponseSchema,
+  narrativeStartAutonomousStoryCreationResponseSchema,
+  narrativeGetAutonomousStoryCreationResponseSchema,
+  narrativeCancelAutonomousStoryCreationResponseSchema,
   narrativeStartStoryStageAgentRunResponseSchema,
   narrativeGetStoryStageAgentWorkspaceResponseSchema,
   narrativeCancelStoryStageAgentRunResponseSchema,

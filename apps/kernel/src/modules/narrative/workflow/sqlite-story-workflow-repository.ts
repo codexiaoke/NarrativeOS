@@ -23,6 +23,7 @@ interface WorkflowRunRow {
 }
 
 interface CompletionRow {
+  readonly completedBy: 'automation' | 'user';
   readonly completedAt: string;
   readonly completionId: string;
   readonly outputFingerprint: string;
@@ -142,6 +143,7 @@ export class SqliteStoryWorkflowRepository {
   }
 
   public complete(input: {
+    readonly completedBy: 'automation' | 'user';
     readonly expectedVersion: number;
     readonly idempotencyKey: string;
     readonly intentHash: string;
@@ -167,13 +169,14 @@ export class SqliteStoryWorkflowRepository {
           `INSERT INTO narrative_story_workflow_stage_completions (
             completion_id, workflow_run_id, stage_id, workflow_version, completed_by,
             reason, output_fingerprint, output_refs_json, output_metrics_json, completed_at
-          ) VALUES (?, ?, ?, ?, 'user', ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           input.ids.completionId,
           run?.workflowRunId ?? input.ids.workflowRunId,
           input.stageId,
           version,
+          input.completedBy,
           input.reason,
           input.output.fingerprint,
           JSON.stringify(input.output.refs),
@@ -207,6 +210,7 @@ export class SqliteStoryWorkflowRepository {
     const rows = this.database
       .prepare(
         `SELECT completion_id AS completionId, stage_id AS stageId,
+          completed_by AS completedBy,
           workflow_version AS workflowVersion, reason,
           output_fingerprint AS outputFingerprint, output_refs_json AS outputRefsJson,
           output_metrics_json AS outputMetricsJson, completed_at AS completedAt
@@ -226,7 +230,7 @@ export class SqliteStoryWorkflowRepository {
         row.stageId,
         storyWorkflowStageCompletionSchema.parse({
           completedAt: row.completedAt,
-          completedBy: 'user',
+          completedBy: row.completedBy,
           completionId: row.completionId,
           output: {
             fingerprint: row.outputFingerprint,
