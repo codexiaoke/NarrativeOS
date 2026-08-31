@@ -142,6 +142,10 @@ test('routes ordinary creator language without teaching users internal tools', (
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('没有真实工具调用与返回时，不得声称任务已启动');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得复述任何 UUID、内部 ID 字段、工具名');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须使用专门的按集场景规划能力并传普通集数');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('这条消息本身就是对其所述项目与范围的明确采用授权');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得要求用户再回复授权句');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('自主连续推进');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('绝不因生成完成而自动采用');
 });
 
 function modelConfigurationProvider(settings: TextModelSettings = TEST_SETTINGS) {
