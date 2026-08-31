@@ -242,6 +242,49 @@ describe('project-space-model', () => {
     expect(getAutonomousSceneCreation).not.toHaveBeenCalled();
   });
 
+  it('shows a formal scene only once when multiple script releases reference it', async () => {
+    const base = rejectingBridge().bridge;
+    const original = storyboardScripts.items[0]!;
+    const collection: StructuredScriptCollection = {
+      ...storyboardScripts,
+      items: [
+        {
+          ...original,
+          narrativeRealizationId: 'f1c42c98-e183-4e1a-9ded-6cc9669eb897',
+          title: '最新制作总剧本',
+          version: 3,
+        },
+        original,
+      ],
+    };
+
+    const view = await loadProjectSpaceView({
+      bridge: {
+        ...base,
+        narrative: { ...base.narrative, getStructuredScript: async () => collection },
+        production: {
+          ...base.production,
+          getAutonomousSceneCreation: async () => null,
+          getStoryboardWorkspace: async () => ({}) as StoryboardWorkspace,
+        },
+      },
+      moduleId: 'storyboard',
+      project,
+      tabId: 'board',
+    });
+
+    expect(view.kind).toBe('storyboard');
+    if (view.kind === 'storyboard') {
+      expect(view.scenes).toEqual([
+        {
+          heading: '内景·旧灯塔值班室·夜',
+          label: '最新制作总剧本 · 第 1 场',
+          scriptSceneId: STORYBOARD_SCRIPT_SCENE_ID,
+        },
+      ]);
+    }
+  });
+
   it('maps the selected API-key model into an autonomous production provider', () => {
     expect(resolveProjectSpaceStoryAgentProvider(apiKeyModelSettings)).toEqual({
       baseUrl: 'https://api.deepseek.com',

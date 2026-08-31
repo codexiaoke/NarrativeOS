@@ -740,7 +740,7 @@ function storyboardSceneOptions(
           (candidate) => candidate.narrativeRealizationId === script.narrativeRealizationId,
         ) === index,
     );
-  return latestScripts.flatMap((script) =>
+  const scenes = latestScripts.flatMap((script) =>
     script.scenes
       .toSorted((left, right) => left.order - right.order)
       .map((scene, index) => ({
@@ -748,5 +748,9 @@ function storyboardSceneOptions(
         label: `${script.title} · 第 ${String(index + 1)} 场`,
         scriptSceneId: scene.scriptSceneId,
       })),
+  );
+  return scenes.filter(
+    (scene, index) =>
+      scenes.findIndex((candidate) => candidate.scriptSceneId === scene.scriptSceneId) === index,
   );
 }
