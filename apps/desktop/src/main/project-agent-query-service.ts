@@ -1205,7 +1205,8 @@ function expandScriptScene(
       scriptBeatId: beat.scriptBeatId,
     })),
     beatsTruncated: beats.length > MAX_SCRIPT_BEATS_PER_SCENE,
-    dialogueCount: script.dialogueLines.filter((line) => sceneBeatIds.has(line.scriptBeatId)).length,
+    dialogueCount: script.dialogueLines.filter((line) => sceneBeatIds.has(line.scriptBeatId))
+      .length,
     dialogueInteractions,
     dialogueInteractionsTruncated:
       script.dialogueInteractions.filter(

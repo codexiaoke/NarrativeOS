@@ -121,8 +121,7 @@ test('lists and restores official DSH JSONL while excluding delegated sessions',
         data: {
           reason: {
             error: {
-              message:
-                '402: {"message":"Insufficient Balance","code":"invalid_request_error"}',
+              message: '402: {"message":"Insufficient Balance","code":"invalid_request_error"}',
             },
             kind: 'error',
           },
@@ -174,7 +173,10 @@ test('lists and restores official DSH JSONL while excluding delegated sessions',
       restoredFailure?.type === 'run.failed' ? restoredFailure.message : undefined,
       '当前模型服务余额不足，请充值或切换模型后重试。',
     );
-    assert.doesNotMatch(JSON.stringify(conversation), /Insufficient Balance|invalid_request_error/u);
+    assert.doesNotMatch(
+      JSON.stringify(conversation),
+      /Insufficient Balance|invalid_request_error/u,
+    );
     await assert.rejects(() => reader.load('../escape'), /sessionId/u);
     await assert.rejects(() => reader.load('child-session'), /未找到/u);
   } finally {
