@@ -30,7 +30,10 @@ const PROJECT_TOOL_NAMES = [
   'storyboard.review_scene_shot_candidate',
   'storyboard.review_scene_board_candidate',
   'storyboard.check_scene_continuity',
+  'workflow.cancel_autonomous_story',
+  'workflow.get_autonomous_story_status',
   'workflow.get_status',
+  'workflow.start_autonomous_story',
   'workflow.start_current_stage',
 ] as const;
 
@@ -272,6 +275,21 @@ export function projectSpaceFocusFromTool(
       moduleId: 'production',
       tabId: 'progress',
       target: { label: '创作进度' },
+    };
+  }
+  if (
+    toolName === 'workflow.start_autonomous_story' ||
+    toolName === 'workflow.get_autonomous_story_status' ||
+    toolName === 'workflow.cancel_autonomous_story'
+  ) {
+    return {
+      ...base,
+      moduleId: 'production',
+      tabId: 'progress',
+      target: {
+        label:
+          toolName === 'workflow.cancel_autonomous_story' ? '一条龙创作已停止' : '一条龙创作进度',
+      },
     };
   }
   if (toolName === 'workflow.start_current_stage') {

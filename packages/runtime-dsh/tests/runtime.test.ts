@@ -144,6 +144,9 @@ test('routes ordinary creator language without teaching users internal tools', (
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须使用专门的按集场景规划能力并传普通集数');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('这条消息本身就是对其所述项目与范围的明确采用授权');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得要求用户再回复授权句');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('优先且只调用一次 workflow.start_autonomous_story');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('workflow.get_autonomous_story_status');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('workflow.cancel_autonomous_story');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('自主连续推进');
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('绝不因生成完成而自动采用');
 });

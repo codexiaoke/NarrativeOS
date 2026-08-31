@@ -1525,6 +1525,9 @@ function toolLabel(name: string): string {
   if (name === 'subagent') return '子 Agent 工具';
   if (name === 'workflow') return '工作流工具';
   if (isNarrativeProjectTool(name)) {
+    if (name.includes('workflow_start_autonomous_story')) return '启动一条龙创作';
+    if (name.includes('workflow_get_autonomous_story_status')) return '查看一条龙进度';
+    if (name.includes('workflow_cancel_autonomous_story')) return '停止一条龙创作';
     if (name.includes('workflow_get_status')) return '检查创作进度';
     if (name.includes('workflow_plan_episode_scene')) return '生成分集场景规划';
     if (name.includes('workflow_start_current_stage')) return '生成创作候选';

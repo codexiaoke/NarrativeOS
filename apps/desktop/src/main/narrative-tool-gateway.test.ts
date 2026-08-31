@@ -3,6 +3,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import {
   ARTIFACT_LIST_OPERATION,
+  NARRATIVE_CANCEL_AUTONOMOUS_STORY_CREATION_OPERATION,
   NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION,
   NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_OPERATION,
   NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION,
@@ -11,12 +12,14 @@ import {
   NARRATIVE_GET_PLOT_PLAN_OPERATION,
   NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
   NARRATIVE_GET_OVERVIEW_OPERATION,
+  NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_OPERATION,
   NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
   NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
   NARRATIVE_GET_WORLD_STATE_OPERATION,
   NARRATIVE_RUN_STORY_VALIDATION_OPERATION,
   NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION,
   NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION,
+  NARRATIVE_START_AUTONOMOUS_STORY_CREATION_OPERATION,
   NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION,
   NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_OPERATION,
   PROJECT_OPEN_OPERATION,
@@ -41,6 +44,7 @@ import {
   storyKnowledgeCommitChangeSetRequestSchema,
   storyKnowledgeGetSnapshotRequestSchema,
   type NarrativeOverview,
+  type AutonomousStoryCreationRun,
   type PlotPlanVersion,
   type ProjectDetails,
   type SceneDirectingAgentWorkspace,
@@ -80,6 +84,7 @@ const VALIDATION_REPORT_VERSION_ID = 'a96c6949-cf93-4f07-809c-bf6df42fc7bb';
 const SCRIPT_HANDOFF_ID = 'ce29ea2e-e5ec-42e6-8bf9-66581664c98a';
 const SCRIPT_HANDOFF_VERSION_ID = '1956cb42-2cb7-47f4-85b7-14b5d91ac330';
 const CREATIVE_BRIEF_RUN_ID = '2cc37f60-971b-4e8c-883d-5923068d633a';
+const AUTONOMOUS_STORY_RUN_ID = '102f4e65-ff35-4f51-a2ee-47f974b52326';
 const EPISODE_CONTRACT_ID = '45540d50-dc6e-48ba-936c-08137626cc9b';
 const SECOND_EPISODE_CONTRACT_ID = 'f2de6164-2ee2-4ec8-8e2d-8aa06a4b56b3';
 const NARRATIVE_REALIZATION_ID = '1783f972-92c8-4d7c-80b8-3df8e9a514b1';
@@ -500,10 +505,13 @@ describe('NarrativeToolGateway', () => {
         'storyboard.start_scene_board',
         'storyboard.start_scene_shots',
         'workflow.confirm_current_stage',
+        'workflow.cancel_autonomous_story',
+        'workflow.get_autonomous_story_status',
         'workflow.get_status',
         'workflow.plan_episode_scene',
         'workflow.prepare_script_handoff',
         'workflow.start_current_stage',
+        'workflow.start_autonomous_story',
         'workflow.validate_story',
       ].toSorted(),
     );
@@ -866,6 +874,59 @@ describe('NarrativeToolGateway', () => {
     expect(startRequest?.payload).toMatchObject({
       instruction: '把这个雨夜车站片段发展成一部悬疑短剧。',
       provider: { modelId: 'deepseek-v4-pro', providerId: 'deepseek' },
+    });
+  });
+
+  it('starts, reads and cancels one-click story creation without exposing internal identifiers', async () => {
+    const request = kernelRequest('cloud-allowed', null);
+    const gateway = await startGateway(request);
+    const client = await connect(
+      gateway.issue(PROJECT_ID, {
+        modelId: 'deepseek-v4-pro',
+        provider: 'deepseek-official',
+        reasoningEffort: 'max',
+      }),
+    );
+
+    const started = await client.callTool({
+      arguments: { instruction: '一条龙完成这个悬疑短剧，不需要逐步确认。' },
+      name: 'workflow.start_autonomous_story',
+    });
+    expect(started.isError).not.toBe(true);
+    expect(started.structuredContent).toMatchObject({
+      currentStep: '创作设定',
+      progress: { completed: 0, total: 8 },
+      status: 'running',
+    });
+    expect(started.structuredContent).not.toHaveProperty('projectId');
+    expect(started.structuredContent).not.toHaveProperty('runId');
+
+    const status = await client.callTool({
+      arguments: {},
+      name: 'workflow.get_autonomous_story_status',
+    });
+    expect(status.structuredContent).toMatchObject({ currentStep: '创作设定', status: 'running' });
+
+    const cancelled = await client.callTool({
+      arguments: {},
+      name: 'workflow.cancel_autonomous_story',
+    });
+    expect(cancelled.structuredContent).toMatchObject({
+      message: expect.stringContaining('已经停止'),
+      status: 'cancelled',
+    });
+    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      NARRATIVE_START_AUTONOMOUS_STORY_CREATION_OPERATION,
+      NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_OPERATION,
+      NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_OPERATION,
+      NARRATIVE_CANCEL_AUTONOMOUS_STORY_CREATION_OPERATION,
+    ]);
+    const startRequest = request.mock.calls[0]?.[0];
+    expect(startRequest?.payload).toMatchObject({
+      instruction: '一条龙完成这个悬疑短剧，不需要逐步确认。',
+      projectId: PROJECT_ID,
+      provider: { modelId: 'deepseek-v4-pro', providerId: 'deepseek' },
+      target: 'story_handoff',
     });
   });
 
@@ -1680,6 +1741,21 @@ describe('NarrativeToolGateway', () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
+  it('does not start one-click creation without a project-bound capability', async () => {
+    const request = kernelRequest();
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(null));
+
+    const result = await client.callTool({
+      arguments: { instruction: '一条龙完成故事。' },
+      name: 'workflow.start_autonomous_story',
+    });
+
+    expect(result.isError).toBe(true);
+    expect(toolText(result)).toContain('PROJECT_REQUIRED');
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it('returns an explicit empty result when the project narrative is not initialized', async () => {
     const gateway = await startGateway(kernelRequest('cloud-allowed', null));
 
@@ -2003,6 +2079,33 @@ function kernelRequest(
         },
       };
     }
+    if (request.operation === NARRATIVE_START_AUTONOMOUS_STORY_CREATION_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: autonomousStoryRun('running'),
+      };
+    }
+    if (request.operation === NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: autonomousStoryRun('running'),
+      };
+    }
+    if (request.operation === NARRATIVE_CANCEL_AUTONOMOUS_STORY_CREATION_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: autonomousStoryRun('cancelled'),
+      };
+    }
     if (request.operation === ARTIFACT_LIST_OPERATION) {
       return {
         ok: true,
@@ -2083,6 +2186,31 @@ function kernelRequest(
     }
     throw new Error(`Unexpected Kernel operation: ${request.operation}`);
   });
+}
+
+function autonomousStoryRun(
+  status: AutonomousStoryCreationRun['status'],
+): AutonomousStoryCreationRun {
+  return {
+    activeStageId: 'creative_brief',
+    authorization: 'user_scoped_auto_adopt',
+    blocked: null,
+    childRunId: null,
+    completedAt: status === 'cancelled' ? NOW : null,
+    completedStageIds: [],
+    createdAt: NOW,
+    failure: null,
+    policy: 'auto_adopt_with_gates',
+    progress: { completed: 0, total: 8 },
+    projectId: PROJECT_ID,
+    resumeCount: 0,
+    runId: AUTONOMOUS_STORY_RUN_ID,
+    stageAttempt: 1,
+    status,
+    target: 'story_handoff',
+    updatedAt: NOW,
+    version: status === 'cancelled' ? 2 : 1,
+  };
 }
 
 function screenplayRequest(readiness: 'actionable' | 'none' | 'stale' = 'none') {

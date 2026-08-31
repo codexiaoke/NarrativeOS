@@ -28,6 +28,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import { z } from 'zod';
 
 import { ProjectAgentQueryService, ProjectAgentToolError } from './project-agent-query-service';
+import { ProjectAutonomousStoryToolService } from './project-autonomous-story-tool-service';
 import { ProjectDirectingToolService } from './project-directing-tool-service';
 import { ProjectProductionPreparationService } from './project-production-preparation-service';
 import { ProjectScreenplayToolService } from './project-screenplay-tool-service';
@@ -100,6 +101,9 @@ const projectListSourcesArgumentsSchema = z.object({
   state: z.enum(['active', 'all', 'trashed']).default('active'),
 });
 const workflowStartCurrentStageArgumentsSchema = z.object({
+  instruction: z.string().trim().min(1).max(4_000),
+});
+const workflowStartAutonomousStoryArgumentsSchema = z.object({
   instruction: z.string().trim().min(1).max(4_000),
 });
 const workflowPlanEpisodeSceneArgumentsSchema = z.object({
@@ -319,6 +323,10 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       { capabilities: { tools: {} } },
     );
     const queries = new ProjectAgentQueryService(this.#kernel, capability.projectId);
+    const autonomousStory = new ProjectAutonomousStoryToolService(
+      this.#kernel,
+      capability.projectId,
+    );
     const directing = new ProjectDirectingToolService(this.#kernel, capability.projectId);
     const productionPreparation = new ProjectProductionPreparationService(
       this.#kernel,
@@ -632,6 +640,42 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         inputSchema: {},
       },
       async () => runTool(() => queries.getWorkflowStatus()),
+    );
+    server.registerTool(
+      'workflow.start_autonomous_story',
+      {
+        description:
+          '仅当用户明确要求“一条龙完成”“自动完成”“不要逐步确认”或同等授权时调用，并且一次请求只调用一次。它会耐久地自动完成创作设定、故事核心、人物与世界、故事线、剧情结构、场景规划、故事检查和剧本交接；每个候选仍经过硬门禁，通过后自动采用，无法安全解决时才停下并说明原因。调用后不要再拆成 start_current_stage 和 confirm_current_stage 循环。',
+        inputSchema: workflowStartAutonomousStoryArgumentsSchema.shape,
+      },
+      async ({ instruction }) =>
+        runTool(async () => {
+          if (capability.projectId === null) {
+            throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
+          }
+          return autonomousStory.start(
+            instruction,
+            await this.#resolveStoryAgentProvider(capability),
+          );
+        }),
+    );
+    server.registerTool(
+      'workflow.get_autonomous_story_status',
+      {
+        description:
+          '读取最近一次一条龙故事创作的真实持久化进度、当前步骤、阻塞或失败原因。用户询问刚才是否还在做、做到哪一步、为什么停下或是否完成时调用；无需让用户提供任务 ID。',
+        inputSchema: {},
+      },
+      async () => runTool(() => autonomousStory.getStatus()),
+    );
+    server.registerTool(
+      'workflow.cancel_autonomous_story',
+      {
+        description:
+          '仅当用户明确要求停止或取消最近的一条龙故事创作时调用。它会停止当前子任务并保留此前已经通过门禁的正式内容；无需让用户提供任务 ID。',
+        inputSchema: {},
+      },
+      async () => runTool(() => autonomousStory.cancel()),
     );
     server.registerTool(
       'workflow.start_current_stage',
