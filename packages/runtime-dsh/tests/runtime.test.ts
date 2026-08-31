@@ -422,7 +422,10 @@ test('falls back to closing the DSH client when chat cancellation is unsupported
     runtime.onEvent((event) => events.push(event));
 
     const first = await runtime.sendMessage(sessionId, '开始一个长任务');
-    await expect(runtime.cancel(sessionId)).resolves.toBeUndefined();
+    const cancellation = runtime.cancel(sessionId);
+    const restarted = runtime.sendMessage(sessionId, '重新开始');
+    await expect(cancellation).resolves.toBeUndefined();
+    await expect(restarted).resolves.toMatchObject({ messageId: 'message-1' });
 
     expect(events).toContainEqual(
       expect.objectContaining({ runId: first.runId, type: 'run.cancelled' }),
@@ -430,13 +433,64 @@ test('falls back to closing the DSH client when chat cancellation is unsupported
     expect(events).not.toContainEqual(expect.objectContaining({ type: 'run.failed' }));
     expect(events).not.toContainEqual(expect.objectContaining({ type: 'runtime.closed' }));
 
-    await expect(runtime.sendMessage(sessionId, '重新开始')).resolves.toMatchObject({
-      messageId: 'message-1',
-    });
+    const prematureRestart = runtime.sendMessage(sessionId, '当前回答还没停，不能抢跑');
+    const secondCancellation = runtime.cancel(sessionId);
+    await expect(prematureRestart).rejects.toThrow('当前回答仍在生成');
+    await expect(secondCancellation).resolves.toBeUndefined();
     expect(projectTools.issue).toHaveBeenCalledTimes(2);
   } finally {
     await runtime.close();
     expect(releaseToolBinding).toHaveBeenCalledTimes(2);
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+test('does not prompt or fail when chat is cancelled during runtime initialization', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-cancel-initialize-'));
+  const resources = join(root, 'resources');
+  await mkdir(resources, { recursive: true });
+  await writeFile(join(resources, 'cordis.yml'), unsupportedChatCancelRuntimeSource);
+  let releaseSettings: (() => void) | undefined;
+  const settingsReady = new Promise<void>((resolve) => {
+    releaseSettings = resolve;
+  });
+  const runtime = new DshRuntimeAdapter({
+    credentialResolver: { resolve: async () => 'sk-test-only' },
+    dataRoot: join(root, 'sessions'),
+    environment: {
+      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: process.execPath,
+      PATH: process.env.PATH,
+    },
+    modelConfigurationProvider: {
+      get: vi.fn(async () => {
+        await settingsReady;
+        return TEST_SETTINGS;
+      }),
+    },
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: toolBindingProvider(),
+    workspaceRoot: root,
+  });
+  try {
+    const sessionId = runtime.startSession('story-cancel-initialize', PROJECT_ID);
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+
+    const sending = runtime.sendMessage(sessionId, '初始化时就停止');
+    await expect(runtime.cancel(sessionId)).resolves.toBeUndefined();
+    releaseSettings?.();
+    const accepted = await sending;
+    const cancelled = events.find((event) => event.type === 'run.cancelled');
+
+    expect(cancelled).toMatchObject({ runId: accepted.runId, type: 'run.cancelled' });
+    expect(events).not.toContainEqual(
+      expect.objectContaining({ status: 'running', type: 'session.status' }),
+    );
+    expect(events).not.toContainEqual(expect.objectContaining({ type: 'run.failed' }));
+  } finally {
+    releaseSettings?.();
+    await runtime.close();
     await rm(root, { force: true, recursive: true });
   }
 });
@@ -1324,7 +1378,7 @@ const unsupportedChatCancelRuntimeSource = structuredRuntimeSource(
   notify('session.status', { sessionId, status: 'running' });
 `,
   '',
-  `send({ id: frame.id, jsonrpc: '2.0', error: { code: -32601, message: 'unknown DeepSeek Harness SDK runtime method: session/cancel' } });`,
+  `setTimeout(() => send({ id: frame.id, jsonrpc: '2.0', error: { code: -32601, message: 'unknown DeepSeek Harness SDK runtime method: session/cancel' } }), 40);`,
 );
 
 function structuredRuntimeSource(

@@ -107,6 +107,7 @@ export interface DshRuntimeOptions {
 interface SessionSlot {
   readonly sessionId: string;
   client: DshJsonRpcClient | undefined;
+  cancelling: Promise<void> | undefined;
   initialized: Promise<void> | undefined;
   active: { readonly runId: string; pendingText: string; failed: boolean } | undefined;
   configurationRevision: number | undefined;
@@ -233,6 +234,7 @@ export class DshRuntimeAdapter {
     if (existing === undefined) {
       this.#sessions.set(validated, {
         active: undefined,
+        cancelling: undefined,
         client: undefined,
         configurationRevision: undefined,
         initialized: undefined,
@@ -256,6 +258,7 @@ export class DshRuntimeAdapter {
 
   public async sendMessage(sessionId: string, textInput: string): Promise<RuntimeMessageAccepted> {
     const slot = this.#requiredSession(sessionId);
+    while (slot.cancelling !== undefined) await slot.cancelling;
     const text = textInput.trim();
     if (text.length === 0) throw new Error('消息内容不能为空。');
     if (slot.active !== undefined) throw new Error('当前回答仍在生成，请稍后再发送。');
@@ -263,9 +266,11 @@ export class DshRuntimeAdapter {
     slot.active = { failed: false, pendingText: '', runId };
     try {
       await this.#ensureClient(slot);
+      if (slot.active?.runId !== runId) return cancelledMessageAcceptance(runId);
       const messageId = await requiredClient(slot).prompt(slot.sessionId, text);
       return { messageId, runId };
     } catch (error) {
+      if (slot.active?.runId !== runId) return cancelledMessageAcceptance(runId);
       const message = presentRuntimeError(error);
       slot.active = undefined;
       this.#emit({ message, runId, sessionId: slot.sessionId, type: 'run.failed' });
@@ -275,17 +280,21 @@ export class DshRuntimeAdapter {
 
   public async cancel(sessionId: string): Promise<void> {
     const slot = this.#requiredSession(sessionId);
+    if (slot.cancelling !== undefined) {
+      await slot.cancelling;
+      return;
+    }
     const active = slot.active;
     if (active === undefined) return;
     slot.active = undefined;
+    const client = slot.client;
+    const cancellation = this.#cancelClient(slot, client);
+    slot.cancelling = cancellation;
+    this.#emit({ runId: active.runId, sessionId: slot.sessionId, type: 'run.cancelled' });
     try {
-      await slot.client?.cancel(slot.sessionId);
-    } catch {
-      // Some DSH builds do not expose session/cancel. Closing that client is the
-      // portable cancellation fallback and a later message will create a fresh one.
-      await this.#disposeClient(slot).catch(() => undefined);
+      await cancellation;
     } finally {
-      this.#emit({ runId: active.runId, sessionId: slot.sessionId, type: 'run.cancelled' });
+      if (slot.cancelling === cancellation) slot.cancelling = undefined;
     }
   }
 
@@ -303,6 +312,7 @@ export class DshRuntimeAdapter {
     selection: RuntimeModelSelection,
   ): Promise<RuntimeModelSelection> {
     const slot = this.#requiredSession(sessionId);
+    while (slot.cancelling !== undefined) await slot.cancelling;
     if (slot.active !== undefined) throw new Error('回答生成期间不能切换模型。');
     await this.#hydrateSelection(slot);
     const settings = await this.#modelSettings();
@@ -638,6 +648,7 @@ export class DshRuntimeAdapter {
   }
 
   async #ensureClient(slot: SessionSlot): Promise<void> {
+    while (slot.cancelling !== undefined) await slot.cancelling;
     const configured = await this.#resolveSessionRuntimeModel(slot);
     if (
       slot.initialized !== undefined &&
@@ -692,6 +703,23 @@ export class DshRuntimeAdapter {
       await client?.close();
     } finally {
       binding?.release();
+    }
+  }
+
+  async #cancelClient(
+    slot: SessionSlot,
+    client: DshJsonRpcClient | undefined,
+  ): Promise<void> {
+    try {
+      await client?.cancel(slot.sessionId);
+    } catch {
+      // Some DSH builds do not expose session/cancel. Closing that exact client is
+      // the portable fallback; a later message waits for this and creates a fresh one.
+      if (slot.client === client) {
+        await this.#disposeClient(slot).catch(() => undefined);
+      } else {
+        await client?.close().catch(() => undefined);
+      }
     }
   }
 
@@ -1290,6 +1318,10 @@ function toolNameMatches(actual: string, expected: string): boolean {
 function requiredClient(slot: SessionSlot): DshJsonRpcClient {
   if (slot.client === undefined) throw new Error('DSH Runtime 未初始化。');
   return slot.client;
+}
+
+function cancelledMessageAcceptance(runId: string): RuntimeMessageAccepted {
+  return { messageId: `cancelled-${runId}`, runId };
 }
 
 function messageText(value: unknown): string {
