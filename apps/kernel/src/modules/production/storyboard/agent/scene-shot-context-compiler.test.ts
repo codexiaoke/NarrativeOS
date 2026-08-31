@@ -10,6 +10,12 @@ describe('Scene Shot requested duration', () => {
         numerator: 30,
       }),
     ).toBe(2_250);
+    expect(
+      extractRequestedTotalDurationFrames(
+        '时长目标（硬性）：合计必须精确等于2250帧。当前各镜合计2080帧，差170帧。',
+        { denominator: 1, numerator: 30 },
+      ),
+    ).toBe(2_250);
   });
 
   it('converts an explicit seconds request with the released frame rate', () => {

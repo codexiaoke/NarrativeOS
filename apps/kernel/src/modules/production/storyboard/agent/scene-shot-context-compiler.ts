@@ -323,14 +323,28 @@ export function extractRequestedTotalDurationFrames(
   frameRate: { readonly denominator: number; readonly numerator: number },
 ): number | null {
   const normalized = instruction.replaceAll(',', '');
-  const durationCue = /总时长|总计|合计|本场|全场|精确|收敛|调整|时长/u;
-  const requested = (pattern: RegExp): string | undefined =>
-    [...normalized.matchAll(pattern)]
-      .filter((match) => {
-        const index = match.index ?? 0;
-        return durationCue.test(normalized.slice(Math.max(0, index - 60), index));
-      })
-      .at(-1)?.[1];
+  const requested = (pattern: RegExp): string | undefined => {
+    const candidates = [...normalized.matchAll(pattern)].map((match, ordinal) => {
+      const index = match.index ?? 0;
+      const prefix = normalized.slice(Math.max(0, index - 100), index);
+      const strongTarget = /目标|硬性|必须|精确|等于|做到|收敛到|调整为|合计\s*[=:：]/u.test(
+        prefix,
+      );
+      const totalCue = /总时长|总计|合计|本场|全场|时长/u.test(prefix);
+      const deltaOrBaseline = /当前|原有|已有|只有|现为|差|增加|减少|补足|不足/u.test(
+        prefix.slice(-30),
+      );
+      return {
+        ordinal,
+        score: (strongTarget ? 6 : 0) + (totalCue ? 2 : 0) - (deltaOrBaseline ? 10 : 0),
+        value: match[1],
+      };
+    });
+    const best = candidates.sort(
+      (left, right) => right.score - left.score || right.ordinal - left.ordinal,
+    )[0];
+    return best !== undefined && best.score > 0 ? best.value : undefined;
+  };
   const explicitFrames = requested(/(\d{1,9})\s*帧/gu);
   if (explicitFrames !== undefined) {
     const value = Number(explicitFrames);
