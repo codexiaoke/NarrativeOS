@@ -26,6 +26,7 @@ import { StoryFinalizationService } from './finalization/story-finalization-serv
 import { ScreenplayAgentService } from './screenplay-agent/screenplay-agent-service';
 import { CreativeBriefAgentService } from './creative-brief-agent/creative-brief-agent-service';
 import { CreativeBriefResearchService } from './creative-brief-research/creative-brief-research-service';
+import { AutonomousStoryCreationService } from './autonomous-creation/autonomous-story-creation-service';
 import type { ResearchRuntimePort } from '../../platform/research-runtime/research-runtime-port';
 
 export { NarrativeError } from './domain/narrative';
@@ -184,6 +185,12 @@ export function createCurrentStoryStageAgentService(
   return new CurrentStoryStageAgentService(options);
 }
 
+export function createAutonomousStoryCreationService(
+  options: ConstructorParameters<typeof AutonomousStoryCreationService>[0],
+): AutonomousStoryCreationService {
+  return new AutonomousStoryCreationService(options);
+}
+
 export function createStoryFinalizationService(options: {
   readonly logger: Logger;
   readonly narrative: NarrativeService;
@@ -229,6 +236,7 @@ export type { StoryStageAgentService } from './stage-agent/story-stage-agent-ser
 export type { StoryPlotStageAgentService } from './plot-stage-agent/story-plot-stage-agent-service';
 export type { StoryWorkflowService } from './workflow/story-workflow-service';
 export type { CurrentStoryStageAgentService } from './workflow/current-story-stage-agent-service';
+export type { AutonomousStoryCreationService } from './autonomous-creation/autonomous-story-creation-service';
 export type { StoryFinalizationService } from './finalization/story-finalization-service';
 export type { ScreenplayAgentService } from './screenplay-agent/screenplay-agent-service';
 export type { CreativeBriefAgentService } from './creative-brief-agent/creative-brief-agent-service';

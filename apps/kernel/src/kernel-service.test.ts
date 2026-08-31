@@ -6,7 +6,10 @@ import path from 'node:path';
 import {
   DEEPSEEK_API_BASE_URL,
   DEEPSEEK_CREDENTIAL_REF,
+  createNarrativeCancelAutonomousStoryCreationRequest,
+  createNarrativeGetAutonomousStoryCreationRequest,
   createNarrativeGetOverviewRequest,
+  createNarrativeStartAutonomousStoryCreationRequest,
   createNarrativeStartCurrentStoryStageAgentRunRequest,
   createProjectCreateRequest,
   createProjectListRequest,
@@ -163,6 +166,72 @@ describe('KernelService', () => {
     await expect(
       service.handle(createNarrativeGetOverviewRequest(randomUUID(), projectId)),
     ).resolves.toMatchObject({ ok: true, result: null });
+    await service.close();
+  });
+
+  it('routes the durable autonomous story lifecycle through Kernel', async () => {
+    const service = await createService();
+    const created = await service.handle(
+      createProjectCreateRequest(randomUUID(), {
+        creationSource: 'blank',
+        deliveryClassification: { ...deliveryClassification, privacy: 'cloud-allowed' },
+        idempotencyKey: randomUUID(),
+        name: '一条龙故事',
+      }),
+    );
+    const projectId =
+      created?.ok === true && created.operation === 'project.create'
+        ? created.result.projectId
+        : randomUUID();
+    const provider = {
+      baseUrl: DEEPSEEK_API_BASE_URL,
+      credentialRef: DEEPSEEK_CREDENTIAL_REF,
+      dataOutboundApproved: true,
+      modelId: 'deepseek-v4-pro',
+      providerId: 'deepseek',
+    } as const;
+
+    const started = await service.handle(
+      createNarrativeStartAutonomousStoryCreationRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        instruction: '自动完成故事并交接给剧本阶段。',
+        projectId,
+        provider,
+        target: 'story_handoff',
+      }),
+    );
+    expect(started).toMatchObject({
+      ok: true,
+      operation: 'narrative.startAutonomousStoryCreation',
+      result: { authorization: 'user_scoped_auto_adopt', projectId, status: 'running' },
+    });
+    const runId =
+      started?.ok === true && started.operation === 'narrative.startAutonomousStoryCreation'
+        ? started.result.runId
+        : randomUUID();
+
+    await expect(
+      service.handle(
+        createNarrativeGetAutonomousStoryCreationRequest(randomUUID(), { projectId, runId }),
+      ),
+    ).resolves.toMatchObject({
+      ok: true,
+      operation: 'narrative.getAutonomousStoryCreation',
+      result: { projectId, runId },
+    });
+    await expect(
+      service.handle(
+        createNarrativeCancelAutonomousStoryCreationRequest(randomUUID(), {
+          idempotencyKey: randomUUID(),
+          projectId,
+          runId,
+        }),
+      ),
+    ).resolves.toMatchObject({
+      ok: true,
+      operation: 'narrative.cancelAutonomousStoryCreation',
+      result: { projectId, runId, status: 'cancelled' },
+    });
     await service.close();
   });
 

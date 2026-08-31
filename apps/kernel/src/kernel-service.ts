@@ -69,6 +69,9 @@ import {
   NARRATIVE_RUN_STORY_VALIDATION_OPERATION,
   NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_OPERATION,
   NARRATIVE_CREATE_SCRIPT_HANDOFF_OPERATION,
+  NARRATIVE_START_AUTONOMOUS_STORY_CREATION_OPERATION,
+  NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_OPERATION,
+  NARRATIVE_CANCEL_AUTONOMOUS_STORY_CREATION_OPERATION,
   NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION,
   NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
   NARRATIVE_CANCEL_SCREENPLAY_AGENT_RUN_OPERATION,
@@ -207,6 +210,9 @@ import {
   narrativeRunStoryValidationRequestSchema,
   narrativeGetStoryFinalizationWorkspaceRequestSchema,
   narrativeCreateScriptHandoffRequestSchema,
+  narrativeStartAutonomousStoryCreationRequestSchema,
+  narrativeGetAutonomousStoryCreationRequestSchema,
+  narrativeCancelAutonomousStoryCreationRequestSchema,
   narrativeStartScreenplayAgentRunRequestSchema,
   narrativeGetScreenplayAgentWorkspaceRequestSchema,
   narrativeCancelScreenplayAgentRunRequestSchema,
@@ -314,6 +320,7 @@ import {
   createStoryPlotStageAgentService,
   createStoryWorkflowService,
   createCurrentStoryStageAgentService,
+  createAutonomousStoryCreationService,
   createStoryFinalizationService,
   createScreenplayAgentService,
   createCreativeBriefAgentService,
@@ -468,6 +475,17 @@ export async function createKernelService(options: {
     projectScopes: workspaceProjects,
     workflows: storyWorkflows,
     worldState: narrativeGraph,
+  });
+  const autonomousStoryCreation = createAutonomousStoryCreationService({
+    creativeBriefs: creativeBriefAgents,
+    currentStages: currentStoryStageAgents,
+    finalization: storyFinalization,
+    logger: options.logger,
+    plotStages: storyPlotStageAgents,
+    projectScopes: workspaceProjects,
+    storyCore: storyAgents,
+    storyStages: storyStageAgents,
+    workflows: storyWorkflows,
   });
   const structuredScript = createStructuredScriptService({
     logger: options.logger,
@@ -899,6 +917,21 @@ export async function createKernelService(options: {
       narrativeCreateScriptHandoffRequestSchema.shape.payload.parse(payload),
     );
   });
+  commandBus.register(NARRATIVE_START_AUTONOMOUS_STORY_CREATION_OPERATION, async (payload) => {
+    return autonomousStoryCreation.start(
+      narrativeStartAutonomousStoryCreationRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_OPERATION, async (payload) => {
+    return autonomousStoryCreation.get(
+      narrativeGetAutonomousStoryCreationRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(NARRATIVE_CANCEL_AUTONOMOUS_STORY_CREATION_OPERATION, async (payload) => {
+    return autonomousStoryCreation.cancel(
+      narrativeCancelAutonomousStoryCreationRequestSchema.shape.payload.parse(payload),
+    );
+  });
   commandBus.register(NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION, async (payload) => {
     return screenplayAgents.start(
       narrativeStartScreenplayAgentRunRequestSchema.shape.payload.parse(payload),
@@ -1263,8 +1296,13 @@ export async function createKernelService(options: {
     }),
   );
 
+  await autonomousStoryCreation.recover(
+    (await workspaceProjects.listProjectScopesForMaintenance()).map(({ projectId }) => projectId),
+  );
+
   return {
     close: async () => {
+      await autonomousStoryCreation.close();
       await storyboardPanelAgents.close();
       await sceneShotAgents.close();
       await sceneDirectingAgents.close();
@@ -1406,6 +1444,8 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === NARRATIVE_REJECT_STORY_PLOT_STAGE_AGENT_CANDIDATE_OPERATION ||
     operation === NARRATIVE_RUN_STORY_VALIDATION_OPERATION ||
     operation === NARRATIVE_CREATE_SCRIPT_HANDOFF_OPERATION ||
+    operation === NARRATIVE_START_AUTONOMOUS_STORY_CREATION_OPERATION ||
+    operation === NARRATIVE_CANCEL_AUTONOMOUS_STORY_CREATION_OPERATION ||
     operation === NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION ||
     operation === NARRATIVE_CANCEL_SCREENPLAY_AGENT_RUN_OPERATION ||
     operation === NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_OPERATION ||
