@@ -185,14 +185,14 @@ export function projectSpaceFocusFromTool(
   ) {
     const scene = ordinarySceneInput(event.input);
     if (scene === null) return null;
-    const target = {
-      label:
-        scene.episodeNumber === null
-          ? `第 ${String(scene.sceneNumber)} 场`
-          : `第 ${String(scene.episodeNumber)} 集第 ${String(scene.sceneNumber)} 场`,
-    };
+    const target = productionSceneTarget(scene, '', 'directing');
     return toolName === 'directing.get_scene'
-      ? { ...base, moduleId: 'storyboard', tabId: 'board', target }
+      ? {
+          ...base,
+          moduleId: 'storyboard',
+          tabId: 'board',
+          target: { label: target.label },
+        }
       : { ...base, moduleId: 'production', tabId: 'pending', target };
   }
   if (toolName === 'storyboard.check_scene_continuity') {
@@ -239,12 +239,11 @@ export function projectSpaceFocusFromTool(
       toolName === 'storyboard.get_panel_candidate' ||
       toolName === 'storyboard.start_scene_board' ||
       toolName === 'storyboard.review_scene_board_candidate';
-    const target = {
-      label:
-        scene.episodeNumber === null
-          ? `第 ${String(scene.sceneNumber)} 场${isPanelTool ? '分镜板' : '镜头'}`
-          : `第 ${String(scene.episodeNumber)} 集第 ${String(scene.sceneNumber)} 场${isPanelTool ? '分镜板' : '镜头'}`,
-    };
+    const target = productionSceneTarget(
+      scene,
+      isPanelTool ? '分镜板' : '镜头',
+      isPanelTool ? 'panels' : 'shots',
+    );
     return { ...base, moduleId: 'production', tabId: 'pending', target };
   }
   if (toolName === 'workflow.get_status') {
@@ -264,6 +263,23 @@ export function projectSpaceFocusFromTool(
     };
   }
   return null;
+}
+
+function productionSceneTarget(
+  scene: { readonly episodeNumber: number | null; readonly sceneNumber: number },
+  suffix: string,
+  kind: 'directing' | 'panels' | 'shots',
+): ProjectSpaceFocusTarget {
+  const label =
+    scene.episodeNumber === null
+      ? `第 ${String(scene.sceneNumber)} 场${suffix}`
+      : `第 ${String(scene.episodeNumber)} 集第 ${String(scene.sceneNumber)} 场${suffix}`;
+  return scene.episodeNumber === null
+    ? { label }
+    : {
+        key: `production:${kind}:${String(scene.episodeNumber)}:${String(scene.sceneNumber)}`,
+        label,
+      };
 }
 
 function canonicalProjectToolName(toolName: string): ProjectToolName | null {

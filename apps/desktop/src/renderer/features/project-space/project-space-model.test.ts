@@ -339,6 +339,11 @@ describe('project-space-model', () => {
       projectId: project.projectId,
       state: 'not_initialized' as const,
     }));
+    const getStructuredScript = vi.fn(async () => ({
+      items: [],
+      projectId: project.projectId,
+      state: 'empty' as const,
+    }));
     const listSceneDirectingAgentWorkspaces = vi.fn(async () => ({
       items: [],
       projectId: project.projectId,
@@ -357,6 +362,7 @@ describe('project-space-model', () => {
         getOverview,
         getPlotPlan,
         getScreenplayAgentWorkspace,
+        getStructuredScript,
         getStoryAgentWorkspace,
         getStoryPlotStageAgentWorkspace,
         getStoryStageAgentWorkspace,
@@ -379,6 +385,7 @@ describe('project-space-model', () => {
     if (view.kind === 'pending') {
       expect(view.worldSnapshot).toBeNull();
       expect(view.plot.state).toBe('not_initialized');
+      expect(view.scripts.state).toBe('empty');
       expect(view.screenplays).toHaveLength(1);
       expect(view.screenplays[0]?.episodeContractId).toBe(secondEpisodeContractId);
     }
@@ -387,6 +394,11 @@ describe('project-space-model', () => {
     expect(getPlotPlan).toHaveBeenCalledWith({
       plotPlanVersionId: null,
       projectId: project.projectId,
+    });
+    expect(getStructuredScript).toHaveBeenCalledWith({
+      narrativeRealizationId: null,
+      projectId: project.projectId,
+      structuredScriptVersionId: null,
     });
     expect(getStoryAgentWorkspace).toHaveBeenCalledWith(project.projectId);
     expect(getStoryStageAgentWorkspace.mock.calls.map((call) => call[1])).toEqual([

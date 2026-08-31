@@ -182,6 +182,36 @@ describe('projectSpaceFocusFromTool', () => {
     ).toBe('episode:8');
   });
 
+  it('creates exact Pending focus keys for director, shot, and panel candidates', () => {
+    expect(
+      projectSpaceFocusFromTool(
+        PROJECT_ID,
+        toolEvent('directing.start_scene_design', { episodeNumber: 2, sceneNumber: 3 }),
+      )?.target?.key,
+    ).toBe('production:directing:2:3');
+    expect(
+      projectSpaceFocusFromTool(
+        PROJECT_ID,
+        toolEvent('storyboard.start_scene_shots', { episodeNumber: 2, sceneNumber: 3 }),
+      )?.target?.key,
+    ).toBe('production:shots:2:3');
+    expect(
+      projectSpaceFocusFromTool(
+        PROJECT_ID,
+        toolEvent('storyboard.start_scene_board', { episodeNumber: 2, sceneNumber: 3 }),
+      )?.target?.key,
+    ).toBe('production:panels:2:3');
+  });
+
+  it('does not attach a Pending-only key when opening an adopted directing scene', () => {
+    expect(
+      projectSpaceFocusFromTool(
+        PROJECT_ID,
+        toolEvent('directing.get_scene', { episodeNumber: 2, sceneNumber: 3 }),
+      )?.target,
+    ).toEqual({ label: '第 2 集第 3 场' });
+  });
+
   it('opens the scene collection without claiming which kind of scene id was supplied', () => {
     expect(
       projectSpaceFocusFromTool(PROJECT_ID, toolEvent('script.get_scene', { sceneId: ENTITY_ID })),

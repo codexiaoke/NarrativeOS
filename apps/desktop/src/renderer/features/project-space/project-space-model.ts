@@ -309,6 +309,7 @@ export type ProjectSpaceViewData =
       readonly plotStructure: StoryPlotStageAgentWorkspace;
       readonly scenePlanning: StoryPlotStageAgentWorkspace;
       readonly screenplays: readonly ScreenplayAgentWorkspace[];
+      readonly scripts: StructuredScriptCollection;
       readonly shotDesign: SceneShotAgentProjectWorkspace;
       readonly storyboardPanels: StoryboardPanelAgentProjectWorkspace;
       readonly storyCore: StoryAgentWorkspace;
@@ -537,6 +538,7 @@ export async function loadProjectSpaceView(input: {
       plotStructure,
       scenePlanning,
       screenplays,
+      scripts,
       directing,
       shotDesign,
       storyboardPanels,
@@ -550,6 +552,7 @@ export async function loadProjectSpaceView(input: {
       getStoryPlotStage(project.projectId, 'plot_structure'),
       getStoryPlotStage(project.projectId, 'scene_planning'),
       getPendingScreenplayWorkspaces(bridge, project.projectId),
+      getScripts(bridge, project.projectId),
       listDirecting(project.projectId),
       listShotDesign?.(project.projectId) ??
         Promise.resolve({ items: [], projectId: project.projectId, truncated: false }),
@@ -566,6 +569,7 @@ export async function loadProjectSpaceView(input: {
       plotStructure,
       scenePlanning,
       screenplays,
+      scripts,
       shotDesign,
       storyboardPanels,
       storyCore,

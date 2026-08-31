@@ -1010,9 +1010,12 @@ describe('ProjectSpacePanel', () => {
     );
 
     expect(await screen.findByRole('heading', { name: '内景·旧灯塔档案室·雾夜' })).toBeTruthy();
-    expect(screen.getByText('先跟着顾鸣观察，不急着切船票特写。')).toBeTruthy();
+    expect(screen.getAllByText('先跟着顾鸣观察，不急着切船票特写。')).toHaveLength(2);
     expect(screen.getByText('场景目标：确认档案确实被人动过。')).toBeTruthy();
     expect(screen.getByText('人物走位 1 处 · 覆盖设计 1 组')).toBeTruthy();
+    expect(screen.getByText('完整导演方案')).toBeTruthy();
+    expect(screen.getByText('让观众提前预感')).toBeTruthy();
+    expect(screen.getByText('沈叔从桌边挪到档案柜前，挡住被改写的日期。')).toBeTruthy();
     expect(screen.getByText('要不要保留雾笛盖住最后半句对白？')).toBeTruthy();
     expect(screen.queryByText(DIRECTING_CANDIDATE_ID)).toBeNull();
     expect(screen.queryByText(/rationale/iu)).toBeNull();
@@ -1026,6 +1029,103 @@ describe('ProjectSpacePanel', () => {
         projectId: project.projectId,
       }),
     );
+  });
+
+  it('highlights the requested first scene in the correct episode', async () => {
+    const plotVersion = acceptedCompletePlotSnapshot.currentVersion;
+    const directingItem = firstItem(sceneDirectingWorkspace.items);
+    const directingScene = directingItem.scene;
+    if (plotVersion === null || directingScene === null) {
+      throw new Error('Cross-episode focus fixtures are missing.');
+    }
+    const secondSceneContractId = candidateStableId(60_001);
+    const secondScriptSceneId = candidateStableId(60_002);
+    const firstEpisode = firstItem(plotVersion.episodeContracts);
+    const crossEpisodePlot: PlotPlanSnapshot = {
+      ...acceptedCompletePlotSnapshot,
+      currentVersion: {
+        ...plotVersion,
+        episodeContracts: [
+          { ...firstEpisode, episodeNumber: 1, sceneContractIds: [SCENE_CONTRACT_ID] },
+          {
+            ...firstEpisode,
+            episodeContractId: candidateStableId(60_003),
+            episodeNumber: 2,
+            sceneContractIds: [secondSceneContractId],
+            title: '第二集',
+          },
+        ],
+      },
+    };
+    const crossEpisodeScripts: StructuredScriptCollection = {
+      ...formalScriptCollection,
+      items: [
+        {
+          ...formalScriptVersion,
+          scenes: [
+            { ...FIRST_FORMAL_SCRIPT_SCENE, order: 0 },
+            {
+              ...FIRST_FORMAL_SCRIPT_SCENE,
+              heading: '第二集第一场正式剧本',
+              order: 1,
+              sceneContractId: secondSceneContractId,
+              scriptSceneId: secondScriptSceneId,
+            },
+          ],
+        },
+      ],
+    };
+    const directing: SceneDirectingAgentProjectWorkspace = {
+      ...sceneDirectingWorkspace,
+      items: [
+        {
+          ...directingItem,
+          scene: {
+            ...directingScene,
+            heading: '第一集第一场',
+            order: 0,
+            scriptSceneId: SCRIPT_SCENE_ID,
+          },
+        },
+        {
+          ...directingItem,
+          scene: {
+            ...directingScene,
+            heading: '第二集第一场',
+            order: 0,
+            scriptSceneId: secondScriptSceneId,
+          },
+        },
+      ],
+    };
+
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getCreativeBriefAgentWorkspace: async () => emptyCreativeBriefWorkspace,
+          getPlotPlan: async () => crossEpisodePlot,
+          getScreenplayAgentWorkspace: async () => emptyScreenplayWorkspace,
+          getStoryAgentWorkspace: async () => emptyStoryCoreWorkspace,
+          getStructuredScript: async () => crossEpisodeScripts,
+          listSceneDirectingAgentWorkspaces: async () => directing,
+        })}
+        focusRequest={focusRequest('production', 'pending', {
+          key: 'production:directing:2:1',
+          label: '第 2 集第 1 场',
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    const firstScene = await screen.findByRole('heading', { name: '第一集第一场' });
+    const secondScene = screen.getByRole('heading', { name: '第二集第一场' });
+    const firstWrapper = firstScene.closest('[data-project-focus-key]');
+    const secondWrapper = secondScene.closest('[data-project-focus-key]');
+    expect(firstWrapper?.getAttribute('data-project-focus-key')).toBe('production:directing:1:1');
+    expect(firstWrapper?.getAttribute('data-ai-focused')).toBeNull();
+    expect(secondWrapper?.getAttribute('data-project-focus-key')).toBe('production:directing:2:1');
+    expect(secondWrapper?.getAttribute('data-ai-focused')).toBe('');
   });
 
   it('shows a scene shot candidate in Pending and lets the creator discard it', async () => {
@@ -1054,6 +1154,8 @@ describe('ProjectSpacePanel', () => {
     ).toBeTruthy();
     expect(screen.getByText('一个长镜头跟着顾鸣进入档案室，停在被改写的柜门前。')).toBeTruthy();
     expect(screen.getByText('镜头 1 · 连续交代入场、空间和目标 · 视频 · 240 帧')).toBeTruthy();
+    expect(screen.getByText('完整镜头方案（9 个镜头）')).toBeTruthy();
+    expect(screen.getByText('镜头 9 · 补充镜头 9 · 视频 · 96 帧')).toBeTruthy();
     expect(screen.getByText('推门后要不要让海风声立刻消失？')).toBeTruthy();
     expect(screen.queryByText(SHOT_CANDIDATE_ID)).toBeNull();
     expect(screen.queryByText('内部模型推理不应该显示')).toBeNull();
@@ -1095,6 +1197,8 @@ describe('ProjectSpacePanel', () => {
     ).toBeTruthy();
     expect(screen.getByText('用三张画面保留开门、发现线索和沈叔躲闪的反应。')).toBeTruthy();
     expect(screen.getByText('画格 1 · 起始 · 第 0 帧 · 顾鸣推开档案室的门')).toBeTruthy();
+    expect(screen.getByText('完整分镜板（9 个画格）')).toBeTruthy();
+    expect(screen.getByText('画格 9 · 关键动作 · 第 192 帧 · 第九格仍可完整审阅')).toBeTruthy();
     expect(screen.getByText('沈叔的反应要不要单独留一格？')).toBeTruthy();
     expect(screen.queryByText(STORYBOARD_PANEL_CANDIDATE_ID)).toBeNull();
     expect(screen.queryByText(/rationale/iu)).toBeNull();
@@ -1290,6 +1394,10 @@ function reviewButton(title: string, action: '放弃' | '采纳并写入'): HTML
   const card = screen.getByRole('heading', { name: title }).closest('article');
   if (card === null) throw new Error(`Candidate card not found: ${title}`);
   return within(card).getByRole('button', { name: action });
+}
+
+function candidateStableId(value: number): string {
+  return `f07c3c61-169d-4e6d-80db-${value.toString().padStart(12, '0')}`;
 }
 
 function projectSpaceBridge(overrides: {
@@ -2242,38 +2350,197 @@ const sceneDirectingWorkspace: SceneDirectingAgentProjectWorkspace = {
   truncated: false,
 };
 
+const directingUpstream = {
+  cinematicVocabularyReleaseId: 'nos.cinematic.core:v1',
+  coveragePlanVersionId: candidateStableId(30_001),
+  deliveryBriefReleaseId: candidateStableId(30_002),
+  directingKnowledgeBindingVersionId: candidateStableId(30_003),
+  directingProfileVersionId: candidateStableId(30_004),
+  directingRulePackReleaseId: 'nos.directing.foundation:v1',
+  sceneDramaticAnalysisVersionId: candidateStableId(30_005),
+  scriptReleaseId: candidateStableId(30_006),
+  stagingPlanVersionId: candidateStableId(30_007),
+  visualBibleReleaseId: candidateStableId(30_008),
+} as const;
+
+const candidateShotPlans = Array.from({ length: 9 }, (_, index) => {
+  const ordinal = index + 1;
+  const shotId = candidateStableId(31_000 + ordinal);
+  return {
+    alternativeCoverageBoundary: '不得用解释性插入镜头替代人物的连续动作。',
+    anchors: {
+      coverageUnitIds: [candidateStableId(32_000 + ordinal)],
+      scriptActionBlockIds: [],
+      scriptBeatIds: [SCRIPT_BEAT_ID],
+      scriptDialogueLineIds: [],
+    },
+    attentionTargets: [{ targetId: CHARACTER_ID, targetKind: 'story_entity' }],
+    baseSequenceVersionId: null,
+    camera: {
+      angleConceptId: null,
+      axisStrategy: 'preserve',
+      cameraHeight: 'eye_level',
+      compositionConceptIds: [],
+      depthOfFieldIntent: '人物和档案柜保持在同一叙事焦点内。',
+      focusTarget: { targetId: CHARACTER_ID, targetKind: 'story_entity' },
+      lensIntent: '使用自然透视，不夸张空间纵深。',
+      movementConceptIds: ['nos.cinema.camera.movement.tracking'],
+      scaleConceptId: 'nos.cinema.camera.shot_scale.medium_shot',
+      screenDirection: 'left_to_right',
+    },
+    capabilityRequirement: {
+      cancellation: 'preferred',
+      controlCapabilities: ['character_reference', 'location_reference'],
+      heightPixels: 1920,
+      maximumReferenceCount: 4,
+      privacy: 'local_only',
+      targetMedia: 'video',
+      widthPixels: 1080,
+    },
+    continuityIntents: [
+      {
+        dimension: 'screen_direction',
+        entryState: '顾鸣从画面左侧进入。',
+        exitState: '顾鸣停在画面右侧档案柜前。',
+        note: '保持人物从左向右的行动方向。',
+        transition: 'maintain',
+      },
+    ],
+    directorRationale: '用连续观察代替抢先解释，让观众与顾鸣同时发现异常。',
+    editorial: {
+      cutInMotivation: '门被推开，空间第一次显露。',
+      cutOutMotivation: '人物停在被改写的日期前。',
+      rhythmRole: ordinal === 1 ? 'establish' : 'emphasis',
+      transitionIn: 'cut',
+      transitionOut: 'cut',
+    },
+    emotionalTarget:
+      ordinal === 1 ? '从警觉推进到确认异常。' : `补足第 ${String(ordinal)} 个情绪落点。`,
+    expectedCurrentVersionId: null,
+    eyelines: [],
+    fallbackPolicy: {
+      allowedDegradations: ['candidate_count'],
+      neverChangeDimensions: ['story', 'continuity'],
+      note: '可以减少生成候选数量，但不能改变故事动作和连续性。',
+    },
+    lockSet: {
+      lockedDimensions: ['story', 'continuity'],
+      lockedReferenceIds: [CHARACTER_ID],
+    },
+    mustCommunicatePropositionIds: [],
+    performanceActions: ['推门后先观察，再走向档案柜。'],
+    purpose: ordinal === 1 ? '连续交代入场、空间和目标' : `补充镜头 ${String(ordinal)}`,
+    reviewState: 'approved',
+    scriptSceneRef: { scriptSceneId: SCRIPT_SCENE_ID, version: 1 },
+    shotId,
+    sound: {
+      ambienceIntent: '海风与雾笛保持远处层次。',
+      audiblePerspective: 'objective',
+      dialogueLineIds: [],
+      postLapFrames: 0,
+      preLapFrames: 0,
+      silenceRequired: false,
+      soundIntents: ['门轴声与湿鞋落地声清晰可辨。'],
+    },
+    spatialAnchorIds: [],
+    subjectBindings: [
+      {
+        lookBindingVersionId: null,
+        role: 'primary',
+        storyEntityId: CHARACTER_ID,
+        visualLookVersionId: candidateStableId(33_000 + ordinal),
+      },
+    ],
+    timing: {
+      frameRate: { denominator: 1, numerator: 24 },
+      handleInFrames: 0,
+      handleOutFrames: 0,
+      maximumDurationFrames: ordinal === 1 ? 300 : 120,
+      minimumDurationFrames: 48,
+      targetDurationFrames: ordinal === 1 ? 240 : 96,
+    },
+    upstream: directingUpstream,
+    variationPolicy: {
+      allowedDimensions: ['camera'],
+      candidateCount: 1,
+      explorationDirections: ['只允许微调机位距离。'],
+      forbiddenDimensions: ['story', 'continuity'],
+    },
+  } as const;
+});
+
 const sceneShotWorkspace = {
   items: [
     {
       activeRun: null,
       candidateHistory: [],
       latestCandidate: {
+        baseShotSequenceVersionId: null,
         candidateId: SHOT_CANDIDATE_ID,
         content: {
           openQuestions: ['推门后要不要让海风声立刻消失？'],
-          rationale: '内部模型推理不应该显示',
-          shots: [
-            {
-              capabilityRequirement: { targetMedia: 'video' },
-              purpose: '连续交代入场、空间和目标',
-              timing: { targetDurationFrames: 240 },
-            },
-          ],
+          sequence: candidateShotPlans.map((shot) => ({
+            shotId: shot.shotId,
+            targetDurationFrames: shot.timing.targetDurationFrames,
+            transitionIn: 'cut',
+            transitionOut: 'cut',
+          })),
+          shots: candidateShotPlans,
           summary: '一个长镜头跟着顾鸣进入档案室，停在被改写的柜门前。',
         },
+        createdAt: NOW,
+        runId: candidateStableId(34_001),
+        sceneRef: { scriptSceneId: SCRIPT_SCENE_ID, version: 1 },
         status: 'pending',
+        upstream: directingUpstream,
       },
       projectId: project.projectId,
       reviewReadiness: { state: 'actionable' },
       scene: {
+        actionBlockIds: [],
+        dialogueLineIds: [],
         heading: '内景·旧灯塔档案室·雾夜',
+        order: 0,
+        propositionIds: [],
+        scriptBeatIds: [SCRIPT_BEAT_ID],
         scriptSceneId: SCRIPT_SCENE_ID,
+        storyEntityIds: [CHARACTER_ID],
+        version: 1,
       },
     },
   ],
   projectId: project.projectId,
   truncated: false,
 } as unknown as SceneShotAgentProjectWorkspace;
+
+const candidatePanels = Array.from({ length: 9 }, (_, index) => ({
+  actionState: index === 0 ? '顾鸣推开档案室的门。' : `第 ${String(index + 1)} 个动作状态。`,
+  anchors: {
+    scriptActionBlockIds: [],
+    scriptBeatIds: [SCRIPT_BEAT_ID],
+    scriptDialogueLineIds: [],
+    soundIntentOrdinals: [],
+  },
+  artifact: null,
+  caption:
+    index === 0
+      ? '顾鸣推开档案室的门'
+      : index === 8
+        ? '第九格仍可完整审阅'
+        : `第 ${String(index + 1)} 格关键动作`,
+  expectedCurrentVersionId: null,
+  framing: {
+    angleConceptId: null,
+    cameraState: '保持人物行动方向与档案柜空间关系。',
+    compositionConceptIds: [],
+    scaleConceptId: 'nos.cinema.camera.shot_scale.medium_shot',
+  },
+  kind: index === 0 ? 'start' : 'key_action',
+  panelId: candidateStableId(35_000 + index),
+  relativeFrame: index * 24,
+  shotId: candidateShotPlans[0]?.shotId ?? candidateStableId(31_001),
+  shotPlanVersionId: candidateStableId(36_001),
+}));
 
 const storyboardPanelWorkspace = {
   items: [
@@ -2283,24 +2550,43 @@ const storyboardPanelWorkspace = {
       latestCandidate: {
         candidateId: STORYBOARD_PANEL_CANDIDATE_ID,
         content: {
-          panels: [
+          panels: candidatePanels,
+          timingItems: [
             {
-              caption: '顾鸣推开档案室的门',
-              kind: 'start',
-              relativeFrame: 0,
+              durationFrames: 216,
+              panelIds: candidatePanels.map((panel) => panel.panelId),
+              sequenceItemId: candidateStableId(37_001),
+              shotPlanVersionId: candidateStableId(36_001),
+              transitionInFrames: 0,
+              transitionOutFrames: 0,
             },
           ],
-          timingItems: [{}],
         },
+        createdAt: NOW,
         openQuestions: ['沈叔的反应要不要单独留一格？'],
+        runId: candidateStableId(38_001),
+        sceneRef: { scriptSceneId: SCRIPT_SCENE_ID, version: 1 },
         status: 'pending',
         summary: '用三张画面保留开门、发现线索和沈叔躲闪的反应。',
+        upstream: {
+          baseTimingPlanVersionId: null,
+          shotPlanVersionIds: [candidateStableId(36_001)],
+          shotSequenceVersionId: candidateStableId(39_001),
+          shotUpstream: directingUpstream,
+        },
       },
       projectId: project.projectId,
       reviewReadiness: { state: 'actionable' },
       scene: {
+        actionBlockIds: [],
+        dialogueLineIds: [],
         heading: '内景·旧灯塔档案室·雾夜',
+        order: 0,
+        propositionIds: [],
+        scriptBeatIds: [SCRIPT_BEAT_ID],
         scriptSceneId: SCRIPT_SCENE_ID,
+        storyEntityIds: [CHARACTER_ID],
+        version: 1,
       },
     },
   ],

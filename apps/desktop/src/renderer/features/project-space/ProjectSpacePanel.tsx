@@ -741,6 +741,7 @@ function ProjectSpaceContent({
         reviewingCandidateId={reviewingCandidateId}
         scenePlanning={data.scenePlanning}
         screenplays={data.screenplays}
+        scripts={data.scripts}
         shotDesign={data.shotDesign}
         storyboardPanels={data.storyboardPanels}
         storyCore={data.storyCore}
@@ -1808,6 +1809,7 @@ function PendingCandidatesContent({
   reviewingCandidateId,
   scenePlanning,
   screenplays,
+  scripts,
   shotDesign,
   storyboardPanels,
   storyCore,
@@ -1830,6 +1832,7 @@ function PendingCandidatesContent({
   readonly reviewingCandidateId: string | null;
   readonly scenePlanning: StoryPlotStageAgentWorkspace;
   readonly screenplays: readonly ScreenplayAgentWorkspace[];
+  readonly scripts: StructuredScriptCollection;
   readonly shotDesign: SceneShotAgentProjectWorkspace;
   readonly storyboardPanels: StoryboardPanelAgentProjectWorkspace;
   readonly storyCore: StoryAgentWorkspace;
@@ -2066,9 +2069,12 @@ function PendingCandidatesContent({
       )}
       {directing.items.map((workspace) => {
         const candidate = workspace.latestCandidate;
+        const focusKey = productionCandidateFocusKey('directing', plot, scripts, workspace.scene);
         return (
           <div
             className={css.stack}
+            data-ai-focused={focusKey !== undefined && focusTargetKey === focusKey ? '' : undefined}
+            data-project-focus-key={focusKey}
             key={
               workspace.scene?.scriptSceneId ??
               candidate?.candidateId ??
@@ -2096,6 +2102,12 @@ function PendingCandidatesContent({
                 openQuestions={candidate.content.openQuestions}
                 readiness={workspace.reviewReadiness.state}
                 reviewDisabled={reviewInProgress}
+                reviewDocument={
+                  <SceneDirectingReviewDocument
+                    content={candidate.content}
+                    worldSnapshot={worldSnapshot}
+                  />
+                }
                 reviewing={reviewingCandidateId === candidate.candidateId}
                 status={candidate.status}
                 summary={candidate.content.summary}
@@ -2107,9 +2119,12 @@ function PendingCandidatesContent({
       })}
       {shotDesign.items.map((workspace) => {
         const candidate = workspace.latestCandidate;
+        const focusKey = productionCandidateFocusKey('shots', plot, scripts, workspace.scene);
         return (
           <div
             className={css.stack}
+            data-ai-focused={focusKey !== undefined && focusTargetKey === focusKey ? '' : undefined}
+            data-project-focus-key={focusKey}
             key={
               workspace.scene?.scriptSceneId ??
               candidate?.candidateId ??
@@ -2125,18 +2140,22 @@ function PendingCandidatesContent({
             {candidate?.status === 'pending' && (
               <CandidateReviewCard
                 candidateId={candidate.candidateId}
-                details={candidate.content.shots
-                  .slice(0, 8)
-                  .map(
-                    (shot, index) =>
-                      `镜头 ${String(index + 1)} · ${shot.purpose} · ${formatTargetMedia(shot.capabilityRequirement.targetMedia)} · ${String(shot.timing.targetDurationFrames)} 帧`,
-                  )}
+                details={candidate.content.shots.map(
+                  (shot, index) =>
+                    `镜头 ${String(index + 1)} · ${shot.purpose} · ${formatTargetMedia(shot.capabilityRequirement.targetMedia)} · ${String(shot.timing.targetDurationFrames)} 帧`,
+                )}
                 eyebrow="镜头方案候选"
                 kind="scene-shots"
                 onReviewCandidate={onReviewCandidate}
                 openQuestions={candidate.content.openQuestions}
                 readiness={workspace.reviewReadiness.state}
                 reviewDisabled={reviewInProgress}
+                reviewDocument={
+                  <SceneShotReviewDocument
+                    content={candidate.content}
+                    worldSnapshot={worldSnapshot}
+                  />
+                }
                 reviewing={reviewingCandidateId === candidate.candidateId}
                 status={candidate.status}
                 summary={candidate.content.summary}
@@ -2148,9 +2167,12 @@ function PendingCandidatesContent({
       })}
       {storyboardPanels.items.map((workspace) => {
         const candidate = workspace.latestCandidate;
+        const focusKey = productionCandidateFocusKey('panels', plot, scripts, workspace.scene);
         return (
           <div
             className={css.stack}
+            data-ai-focused={focusKey !== undefined && focusTargetKey === focusKey ? '' : undefined}
+            data-project-focus-key={focusKey}
             key={
               workspace.scene?.scriptSceneId ??
               candidate?.candidateId ??
@@ -2168,12 +2190,10 @@ function PendingCandidatesContent({
                 candidateId={candidate.candidateId}
                 details={[
                   `共 ${String(candidate.content.panels.length)} 个关键画面 · ${String(candidate.content.timingItems.length)} 段节奏`,
-                  ...candidate.content.panels
-                    .slice(0, 8)
-                    .map(
-                      (panel, index) =>
-                        `画格 ${String(index + 1)} · ${storyboardPanelKindLabel(panel.kind)} · 第 ${String(panel.relativeFrame)} 帧 · ${panel.caption}`,
-                    ),
+                  ...candidate.content.panels.map(
+                    (panel, index) =>
+                      `画格 ${String(index + 1)} · ${storyboardPanelKindLabel(panel.kind)} · 第 ${String(panel.relativeFrame)} 帧 · ${panel.caption}`,
+                  ),
                 ]}
                 eyebrow="分镜板候选"
                 kind="storyboard-panels"
@@ -2181,6 +2201,7 @@ function PendingCandidatesContent({
                 openQuestions={candidate.openQuestions}
                 readiness={workspace.reviewReadiness.state}
                 reviewDisabled={reviewInProgress}
+                reviewDocument={<StoryboardPanelReviewDocument content={candidate.content} />}
                 reviewing={reviewingCandidateId === candidate.candidateId}
                 status={candidate.status}
                 summary={candidate.summary}
@@ -4633,6 +4654,407 @@ function CandidateDocumentList({
   );
 }
 
+type SceneDirectingCandidateContent = NonNullable<
+  SceneDirectingAgentWorkspace['latestCandidate']
+>['content'];
+type SceneShotCandidateContent = NonNullable<SceneShotAgentWorkspace['latestCandidate']>['content'];
+type StoryboardPanelCandidateContent = NonNullable<
+  StoryboardPanelAgentWorkspace['latestCandidate']
+>['content'];
+
+function SceneDirectingReviewDocument({
+  content,
+  worldSnapshot,
+}: {
+  readonly content: SceneDirectingCandidateContent;
+  readonly worldSnapshot: WorldStateSnapshot | null;
+}) {
+  const entityNames = storyEntityNames(worldSnapshot);
+  const anchorNames = new Map(
+    content.staging.spatialAnchors.map((anchor) => [anchor.spatialAnchorId, anchor.label]),
+  );
+  return (
+    <details className={css.candidateDocument} open>
+      <summary>完整导演方案</summary>
+      <div className={css.candidateDocumentBody}>
+        <CandidateDocumentSection title="场景戏剧分析">
+          <p>
+            <strong>导演方法</strong>
+            {content.approach}
+          </p>
+          <p>
+            <strong>场景目标</strong>
+            {content.analysis.objective}
+          </p>
+          <p>
+            <strong>冲突</strong>
+            {content.analysis.conflict}
+          </p>
+          <p>
+            <strong>价值变化</strong>
+            {content.analysis.valueShift.from} → {content.analysis.valueShift.to}
+          </p>
+          <p>
+            <strong>离场状态</strong>
+            {content.analysis.exitState}
+          </p>
+          <CandidateDocumentList label="必须保留" values={content.analysis.mustPreserve} />
+          <CandidateDocumentList
+            label="视点人物"
+            values={content.analysis.pointOfViewCharacterIds.map((id) =>
+              entityLabel(id, entityNames),
+            )}
+          />
+          <p>
+            <strong>正式对白保护</strong>
+            必须保留 {String(content.analysis.requiredDialogueLineIds.length)} 句；禁止提前披露{' '}
+            {String(content.analysis.prohibitedEarlyDisclosurePropositionIds.length)} 项。
+          </p>
+        </CandidateDocumentSection>
+
+        <CandidateDocumentSection
+          title={`逐节拍表演设计（${String(content.analysis.beatAnalyses.length)}）`}
+        >
+          <div className={css.candidateDecisions}>
+            {content.analysis.beatAnalyses.map((beat, index) => (
+              <article key={beat.scriptBeatId}>
+                <h5>节拍 {String(index + 1)}</h5>
+                <p>
+                  <strong>目标与冲突</strong>
+                  {beat.objective}；{beat.conflict}
+                </p>
+                <p>
+                  <strong>策略</strong>
+                  {beat.strategy}
+                </p>
+                <p>
+                  <strong>潜台词</strong>
+                  {beat.subtext}
+                </p>
+                <p>
+                  <strong>观众认知</strong>
+                  {audienceIntentLabel(beat.audienceIntent)}
+                </p>
+                <p>
+                  <strong>转折</strong>
+                  {beat.turningPoint}
+                </p>
+                <CandidateDocumentList label="表演动作" values={beat.performanceActions} />
+              </article>
+            ))}
+          </div>
+        </CandidateDocumentSection>
+
+        <CandidateDocumentSection title="观众信息控制">
+          {content.analysis.audienceInformation.length === 0 ? (
+            <p>没有额外的信息披露安排。</p>
+          ) : (
+            <div className={css.candidateDecisions}>
+              {content.analysis.audienceInformation.map((item, index) => (
+                <article key={`${item.propositionId}:${String(index)}`}>
+                  <h5>信息安排 {String(index + 1)}</h5>
+                  <p>
+                    <strong>{audienceIntentLabel(item.intent)}</strong>
+                    {item.note}
+                  </p>
+                </article>
+              ))}
+            </div>
+          )}
+        </CandidateDocumentSection>
+
+        <CandidateDocumentSection
+          title={`空间调度（${String(content.staging.movements.length)} 处移动）`}
+        >
+          <p>
+            <strong>空间轴线</strong>
+            {content.staging.spatialAxis}
+          </p>
+          <CandidateDocumentList
+            label="空间锚点"
+            values={content.staging.spatialAnchors.map(
+              (anchor) => `${anchor.label} · ${stagingAnchorLabel(anchor.anchorKind)}`,
+            )}
+          />
+          <CandidateDocumentList
+            label="人物起止与朝向"
+            values={content.staging.participants.map(
+              (participant) =>
+                `${entityLabel(participant.storyEntityId, entityNames)}：${anchorNames.get(participant.entryAnchorId) ?? '未命名入口'} → ${anchorNames.get(participant.exitAnchorId) ?? '未命名出口'}；${stagingFacingLabel(participant.initialFacing)} → ${stagingFacingLabel(participant.finalFacing)}`,
+            )}
+          />
+          <div className={css.candidateDecisions}>
+            {content.staging.movements.map((movement, index) => (
+              <article key={movement.movementId}>
+                <h5>
+                  移动 {String(index + 1)} · {entityLabel(movement.storyEntityId, entityNames)}
+                </h5>
+                <p>{movement.description}</p>
+                <small>
+                  {anchorNames.get(movement.fromAnchorId) ?? '未命名起点'} →{' '}
+                  {anchorNames.get(movement.toAnchorId) ?? '未命名终点'}
+                </small>
+              </article>
+            ))}
+          </div>
+        </CandidateDocumentSection>
+
+        <CandidateDocumentSection
+          title={`镜头覆盖设计（${String(content.coverage.coverageUnits.length)}）`}
+        >
+          <div className={css.candidateDecisions}>
+            {content.coverage.coverageUnits.map((unit, index) => (
+              <article key={unit.coverageUnitId}>
+                <h5>
+                  覆盖 {String(index + 1)} · {coverageTypeLabel(unit.coverageType)} ·{' '}
+                  {unit.required ? '必拍' : '可选'}
+                </h5>
+                <p>{unit.purpose}</p>
+                <CandidateDocumentList label="表演保护" values={unit.performanceActions} />
+                <CandidateDocumentList
+                  label="连续性保护"
+                  values={unit.continuityProtections.map(coverageProtectionLabel)}
+                />
+                {unit.alternativeStrategy !== null && (
+                  <p>
+                    <strong>替代方案</strong>
+                    {unit.alternativeStrategy}
+                  </p>
+                )}
+              </article>
+            ))}
+          </div>
+          <CandidateDocumentList label="剪辑风险" values={content.coverage.editorialRiskNotes} />
+        </CandidateDocumentSection>
+
+        {content.profile !== null && (
+          <CandidateDocumentSection title="本场导演风格">
+            <p>
+              <strong>叙事视点</strong>
+              {directingPovLabel(content.profile.narrativePov)} ·{' '}
+              {audienceRelationshipLabel(content.profile.audienceRelationship)} ·{' '}
+              {continuityStrategyLabel(content.profile.continuityStrategy)}
+            </p>
+            <p>
+              <strong>节奏策略</strong>
+              {content.profile.rhythmStrategy}
+            </p>
+            <CandidateDocumentList label="视觉原则" values={content.profile.visualPrinciples} />
+            <CandidateDocumentList
+              label="表演原则"
+              values={content.profile.performancePrinciples}
+            />
+            <CandidateDocumentList label="声音原则" values={content.profile.soundPrinciples} />
+          </CandidateDocumentSection>
+        )}
+      </div>
+    </details>
+  );
+}
+
+function SceneShotReviewDocument({
+  content,
+  worldSnapshot,
+}: {
+  readonly content: SceneShotCandidateContent;
+  readonly worldSnapshot: WorldStateSnapshot | null;
+}) {
+  const entityNames = storyEntityNames(worldSnapshot);
+  const shots = new Map(content.shots.map((shot) => [shot.shotId, shot]));
+  return (
+    <details className={css.candidateDocument} open>
+      <summary>完整镜头方案（{String(content.shots.length)} 个镜头）</summary>
+      <div className={css.candidateDocumentBody}>
+        <CandidateDocumentSection title="镜头顺序与完整设计">
+          <div className={css.candidateDecisions}>
+            {content.sequence.map((item, index) => {
+              const shot = shots.get(item.shotId);
+              if (shot === undefined) return null;
+              return (
+                <article key={item.shotId}>
+                  <h5>
+                    镜头 {String(index + 1)} · {cinematicConceptLabel(shot.camera.scaleConceptId)} ·{' '}
+                    {formatFrameDuration(item.targetDurationFrames, shot.timing.frameRate)}
+                  </h5>
+                  <p>
+                    <strong>叙事目的</strong>
+                    {shot.purpose}
+                  </p>
+                  <p>
+                    <strong>情绪目标</strong>
+                    {shot.emotionalTarget}
+                  </p>
+                  <p>
+                    <strong>导演依据</strong>
+                    {shot.directorRationale}
+                  </p>
+                  <p>
+                    <strong>摄影机</strong>
+                    {cameraHeightLabel(shot.camera.cameraHeight)}；
+                    {shot.camera.angleConceptId === null
+                      ? '中性角度'
+                      : cinematicConceptLabel(shot.camera.angleConceptId)}
+                    ；{cameraMovementLabel(shot.camera.movementConceptIds)}；
+                    {screenDirectionLabel(shot.camera.screenDirection)}
+                  </p>
+                  <p>
+                    <strong>镜头与焦点</strong>
+                    {shot.camera.lensIntent}；{shot.camera.depthOfFieldIntent}
+                  </p>
+                  <CandidateDocumentList label="表演与动作" values={shot.performanceActions} />
+                  <CandidateDocumentList
+                    label="画面主体"
+                    values={shot.subjectBindings.map(
+                      (subject) =>
+                        `${entityLabel(subject.storyEntityId, entityNames)} · ${shotSubjectRoleLabel(subject.role)}`,
+                    )}
+                  />
+                  <p>
+                    <strong>声音</strong>
+                    {shot.sound.ambienceIntent}；
+                    {audiblePerspectiveLabel(shot.sound.audiblePerspective)}
+                    {shot.sound.silenceRequired ? '；必须静默' : ''}
+                  </p>
+                  <CandidateDocumentList label="声音意图" values={shot.sound.soundIntents} />
+                  <p>
+                    <strong>剪辑</strong>
+                    {rhythmRoleLabel(shot.editorial.rhythmRole)}；
+                    {shotTransitionLabel(item.transitionIn)}入，
+                    {shotTransitionLabel(item.transitionOut)}出。切入：
+                    {shot.editorial.cutInMotivation}
+                    ；切出：{shot.editorial.cutOutMotivation}
+                  </p>
+                  <div className={css.candidateDocumentList}>
+                    <strong>连续性约束</strong>
+                    {shot.continuityIntents.length === 0 ? (
+                      <p>没有额外连续性约束。</p>
+                    ) : (
+                      <ul>
+                        {shot.continuityIntents.map((intent, intentIndex) => (
+                          <li key={`${intent.dimension}:${String(intentIndex)}`}>
+                            {continuityDimensionLabel(intent.dimension)} ·{' '}
+                            {continuityTransitionLabel(intent.transition)}：{intent.note}
+                            {intent.entryState === null ? '' : `；入场 ${intent.entryState}`}
+                            {intent.exitState === null ? '' : `；离场 ${intent.exitState}`}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                  <p>
+                    <strong>时长范围</strong>
+                    {String(shot.timing.minimumDurationFrames)}–
+                    {String(shot.timing.maximumDurationFrames)} 帧，目标{' '}
+                    {String(shot.timing.targetDurationFrames)} 帧
+                  </p>
+                  <p>
+                    <strong>生成规格</strong>
+                    {formatTargetMedia(shot.capabilityRequirement.targetMedia)} ·{' '}
+                    {String(shot.capabilityRequirement.widthPixels)} ×{' '}
+                    {String(shot.capabilityRequirement.heightPixels)} ·{' '}
+                    {controlCapabilitiesLabel(shot.capabilityRequirement.controlCapabilities)} ·{' '}
+                    {privacyLabel(shot.capabilityRequirement.privacy)}
+                  </p>
+                  <p>
+                    <strong>替代覆盖边界</strong>
+                    {shot.alternativeCoverageBoundary}
+                  </p>
+                  <CandidateDocumentList
+                    label="允许探索"
+                    values={shot.variationPolicy.explorationDirections}
+                  />
+                  <p>
+                    <strong>降级策略</strong>
+                    {shot.fallbackPolicy.note}
+                  </p>
+                </article>
+              );
+            })}
+          </div>
+        </CandidateDocumentSection>
+      </div>
+    </details>
+  );
+}
+
+function StoryboardPanelReviewDocument({
+  content,
+}: {
+  readonly content: StoryboardPanelCandidateContent;
+}) {
+  const panelsById = new Map(content.panels.map((panel) => [panel.panelId, panel]));
+  return (
+    <details className={css.candidateDocument} open>
+      <summary>完整分镜板（{String(content.panels.length)} 个画格）</summary>
+      <div className={css.candidateDocumentBody}>
+        <CandidateDocumentSection title={`节奏安排（${String(content.timingItems.length)}）`}>
+          <div className={css.candidateDecisions}>
+            {content.timingItems.map((item, index) => (
+              <article key={item.sequenceItemId}>
+                <h5>镜头段 {String(index + 1)}</h5>
+                <p>
+                  <strong>节奏</strong>共 {String(item.durationFrames)} 帧 · 入转场{' '}
+                  {String(item.transitionInFrames)} 帧 · 出转场 {String(item.transitionOutFrames)}{' '}
+                  帧
+                </p>
+                <CandidateDocumentList
+                  label="包含画格"
+                  values={item.panelIds.map((panelId) => {
+                    const panel = panelsById.get(panelId);
+                    return panel === undefined
+                      ? '未识别的画格'
+                      : `${storyboardPanelKindLabel(panel.kind)} · 第 ${String(panel.relativeFrame)} 帧 · ${panel.caption}`;
+                  })}
+                />
+              </article>
+            ))}
+          </div>
+        </CandidateDocumentSection>
+        <CandidateDocumentSection title={`逐格画面（${String(content.panels.length)}）`}>
+          <div className={css.candidateDecisions}>
+            {content.panels.map((panel, index) => (
+              <article key={panel.panelId}>
+                <h5>
+                  画格 {String(index + 1)} · {storyboardPanelKindLabel(panel.kind)} · 第{' '}
+                  {String(panel.relativeFrame)} 帧
+                </h5>
+                <p>
+                  <strong>画面说明</strong>
+                  {panel.caption}
+                </p>
+                <p>
+                  <strong>动作状态</strong>
+                  {panel.actionState}
+                </p>
+                <p>
+                  <strong>构图与机位</strong>
+                  {cinematicConceptLabel(panel.framing.scaleConceptId)}；
+                  {panel.framing.angleConceptId === null
+                    ? '中性角度'
+                    : cinematicConceptLabel(panel.framing.angleConceptId)}
+                  ；{panel.framing.cameraState}
+                </p>
+                <CandidateDocumentList
+                  label="构图原则"
+                  values={panel.framing.compositionConceptIds.map(cinematicConceptLabel)}
+                />
+                <p>
+                  <strong>剧本锚点</strong>
+                  节拍 {String(panel.anchors.scriptBeatIds.length)} 项 · 动作{' '}
+                  {String(panel.anchors.scriptActionBlockIds.length)} 项 · 对白{' '}
+                  {String(panel.anchors.scriptDialogueLineIds.length)} 项 · 声音{' '}
+                  {String(panel.anchors.soundIntentOrdinals.length)} 项
+                </p>
+                <small>{panel.artifact === null ? '尚未绘制正式画面' : '已经绑定正式画面'}</small>
+              </article>
+            ))}
+          </div>
+        </CandidateDocumentSection>
+      </div>
+    </details>
+  );
+}
+
 function CandidateReviewCard({
   candidateId,
   details,
@@ -4686,7 +5108,7 @@ function CandidateReviewCard({
       {openQuestions.length > 0 && (
         <div className={css.openQuestions}>
           <strong>还需要你决定</strong>
-          {openQuestions.slice(0, 4).map((question) => (
+          {openQuestions.map((question) => (
             <span key={question}>{question}</span>
           ))}
         </div>
@@ -4736,6 +5158,151 @@ function hasActiveCandidateRun(data: Extract<ProjectSpaceViewData, { readonly ki
         ) === true,
     )
   );
+}
+
+function productionCandidateFocusKey(
+  kind: 'directing' | 'panels' | 'shots',
+  plot: PlotPlanSnapshot,
+  scripts: StructuredScriptCollection,
+  scene: { readonly scriptSceneId: string } | null,
+): string | undefined {
+  const plan = plot.currentVersion;
+  if (plan === null || scene === null) return undefined;
+  const formalScene = scripts.items
+    .flatMap((script) => script.scenes)
+    .find((item) => item.scriptSceneId === scene.scriptSceneId);
+  if (formalScene === undefined) return undefined;
+  const episode = plan.episodeContracts.find((item) =>
+    item.sceneContractIds.includes(formalScene.sceneContractId),
+  );
+  if (episode === undefined) return undefined;
+  const sceneIndex = episode.sceneContractIds.indexOf(formalScene.sceneContractId);
+  if (sceneIndex < 0) return undefined;
+  return `production:${kind}:${String(episode.episodeNumber)}:${String(sceneIndex + 1)}`;
+}
+
+function storyEntityNames(snapshot: WorldStateSnapshot | null): ReadonlyMap<string, string> {
+  return new Map(
+    (snapshot?.entities ?? []).map((entity) => [entity.storyEntityId, entity.displayName]),
+  );
+}
+
+function entityLabel(id: string, names: ReadonlyMap<string, string>): string {
+  return names.get(id) ?? '未识别的故事对象';
+}
+
+function audienceIntentLabel(
+  value: SceneDirectingCandidateContent['analysis']['beatAnalyses'][number]['audienceIntent'],
+): string {
+  return {
+    anticipate: '让观众提前预感',
+    hide: '暂时隐藏',
+    misunderstand: '让观众暂时误判',
+    understand: '让观众明确理解',
+  }[value];
+}
+
+function stagingAnchorLabel(
+  value: SceneDirectingCandidateContent['staging']['spatialAnchors'][number]['anchorKind'],
+): string {
+  return { entry: '入口', exit: '出口', prop_position: '道具位置', zone: '活动区域' }[value];
+}
+
+function stagingFacingLabel(
+  value: SceneDirectingCandidateContent['staging']['participants'][number]['initialFacing'],
+): string {
+  return {
+    camera: '面向镜头',
+    camera_left: '朝镜头左侧',
+    camera_right: '朝镜头右侧',
+    scene_back: '朝场景后方',
+    scene_front: '朝场景前方',
+    unknown: '朝向待确认',
+  }[value];
+}
+
+function coverageTypeLabel(
+  value: SceneDirectingCandidateContent['coverage']['coverageUnits'][number]['coverageType'],
+): string {
+  return {
+    insert: '插入镜头',
+    master: '主镜头',
+    other: '其他覆盖',
+    pov: '主观镜头',
+    reaction: '反应镜头',
+    single: '单人镜头',
+    two_shot: '双人镜头',
+  }[value];
+}
+
+function coverageProtectionLabel(
+  value: SceneDirectingCandidateContent['coverage']['coverageUnits'][number]['continuityProtections'][number],
+): string {
+  return {
+    action: '动作衔接',
+    axis: '轴线',
+    eyeline: '视线',
+    look: '造型',
+    screen_direction: '画面方向',
+    sound: '声音',
+    spatial: '空间',
+  }[value];
+}
+
+function directingPovLabel(
+  value: NonNullable<SceneDirectingCandidateContent['profile']>['narrativePov'],
+): string {
+  return {
+    multiple_character: '多人物视点',
+    objective: '客观观察视点',
+    omniscient: '全知视点',
+    single_character: '单人物视点',
+  }[value];
+}
+
+function audienceRelationshipLabel(
+  value: NonNullable<SceneDirectingCandidateContent['profile']>['audienceRelationship'],
+): string {
+  return {
+    intimate: '亲密贴近',
+    observational: '观察关系',
+    participatory: '参与关系',
+    subjective: '主观体验',
+  }[value];
+}
+
+function continuityStrategyLabel(
+  value: NonNullable<SceneDirectingCandidateContent['profile']>['continuityStrategy'],
+): string {
+  return {
+    classical: '经典连续性',
+    discontinuous: '非连续表达',
+    expressive: '表现性连续',
+    mixed: '混合策略',
+  }[value];
+}
+
+function shotSubjectRoleLabel(
+  value: SceneShotCandidateContent['shots'][number]['subjectBindings'][number]['role'],
+): string {
+  return { background: '背景主体', primary: '主要主体', secondary: '次要主体' }[value];
+}
+
+function audiblePerspectiveLabel(
+  value: SceneShotCandidateContent['shots'][number]['sound']['audiblePerspective'],
+): string {
+  return { objective: '客观听感', subjective: '主观听感', transitioning: '听感过渡' }[value];
+}
+
+function continuityTransitionLabel(
+  value: SceneShotCandidateContent['shots'][number]['continuityIntents'][number]['transition'],
+): string {
+  return {
+    maintain: '保持',
+    must_change: '必须变化',
+    unconstrained: '不限制',
+    unknown: '待确认',
+  }[value];
 }
 
 function formatTargetMedia(targetMedia: 'still_image' | 'storyboard_image' | 'video'): string {
