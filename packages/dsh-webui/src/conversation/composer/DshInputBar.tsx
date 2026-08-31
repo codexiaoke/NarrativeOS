@@ -29,6 +29,7 @@ import {
 import { DshCommandMenu, filteredCommandCount } from './DshCommandMenu.tsx';
 import { DshComposerAddMenu } from './DshComposerAddMenu.tsx';
 import type { DshComposerAddMenuGroup } from './DshComposerAddMenu.tsx';
+import { resolveModelSubmenuSide } from './model-menu-placement.ts';
 
 export interface DshInputBarProps {
   value: string;
@@ -72,6 +73,17 @@ const DEFAULT_GEOMETRY = {
   '--dsh-composer-side-clearance': '16px',
   '--dsh-composer-text-max-height': '336px',
 } as CSSProperties;
+
+const HORIZONTAL_CLIPPING_OVERFLOWS = new Set(['auto', 'clip', 'hidden', 'scroll']);
+
+function findHorizontalClippingAncestor(element: HTMLElement | null): HTMLElement | null {
+  let ancestor = element?.parentElement ?? null;
+  while (ancestor !== null && ancestor !== document.body) {
+    if (HORIZONTAL_CLIPPING_OVERFLOWS.has(getComputedStyle(ancestor).overflowX)) return ancestor;
+    ancestor = ancestor.parentElement;
+  }
+  return null;
+}
 
 /**
  * NarrativeOS event adapter for the copied DSH InputBar presentation.
@@ -532,6 +544,7 @@ export function DshModelSelect({
   const [submenuSide, setSubmenuSide] = useState<'left' | 'right'>('left');
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const primaryRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const modelRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const effortRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -557,12 +570,27 @@ export function DshModelSelect({
   useEffect(() => {
     if (!open) return;
     const placeSubmenu = (): void => {
-      const triggerRight = triggerRef.current?.getBoundingClientRect().right ?? window.innerWidth;
-      setSubmenuSide(window.innerWidth - triggerRight >= 246 ? 'right' : 'left');
+      const menuRect = menuRef.current?.getBoundingClientRect();
+      if (menuRect === undefined) return;
+      const clippingRect = findHorizontalClippingAncestor(rootRef.current)?.getBoundingClientRect();
+      setSubmenuSide(
+        resolveModelSubmenuSide({
+          boundaryLeft: Math.max(0, clippingRect?.left ?? 0),
+          boundaryRight: Math.min(window.innerWidth, clippingRect?.right ?? window.innerWidth),
+          gap: 6,
+          menuLeft: menuRect.left,
+          menuRight: menuRect.right,
+          submenuWidth: 224,
+        }),
+      );
     };
     placeSubmenu();
+    const clippingAncestor = findHorizontalClippingAncestor(rootRef.current);
+    const observer = clippingAncestor === null ? undefined : new ResizeObserver(placeSubmenu);
+    if (clippingAncestor !== null) observer?.observe(clippingAncestor);
     window.addEventListener('resize', placeSubmenu);
     return () => {
+      observer?.disconnect();
       window.removeEventListener('resize', placeSubmenu);
     };
   }, [open]);
@@ -673,7 +701,13 @@ export function DshModelSelect({
         />
       </button>
       {open && (
-        <div aria-label={ariaLabel} className={css.modelMenu} id={`${id}-menu`} role="menu">
+        <div
+          aria-label={ariaLabel}
+          className={css.modelMenu}
+          id={`${id}-menu`}
+          ref={menuRef}
+          role="menu"
+        >
           <button
             aria-label={`模型：${selected?.name ?? '选择模型'}`}
             aria-controls={`${id}-models`}

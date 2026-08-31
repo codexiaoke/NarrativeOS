@@ -1195,13 +1195,44 @@ describe('App', () => {
       expect(input).not.toHaveProperty('disabled', true);
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '选择模型和思考强度' }));
+    const modelTrigger = screen.getByRole('button', { name: '选择模型和思考强度' });
+    const composerCard = modelTrigger.closest<HTMLElement>('[data-composer-card]');
+    expect(composerCard).not.toBeNull();
+    if (composerCard === null) return;
+    composerCard.style.overflowX = 'hidden';
+    const testRect = (left: number, right: number): DOMRect => ({
+      bottom: 100,
+      height: 100,
+      left,
+      right,
+      top: 0,
+      width: right - left,
+      x: left,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      if (this === composerCard) return testRect(250, 850);
+      if (
+        this instanceof HTMLElement &&
+        this.getAttribute('aria-label') === '选择模型和思考强度' &&
+        this.getAttribute('role') === 'menu'
+      )
+        return testRect(500, 768);
+      return testRect(0, 0);
+    });
+
+    fireEvent.click(modelTrigger);
     const modelMenuItem = screen.getByRole('menuitem', {
       name: '模型：DeepSeek V4 Flash',
     });
     modelMenuItem.focus();
     fireEvent.keyDown(modelMenuItem, { key: 'ArrowRight' });
-    expect(screen.getByRole('menu', { name: '选择模型' })).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByRole('menu', { name: '选择模型' }).dataset.side).toBe('left');
+    });
     fireEvent.keyDown(screen.getByRole('menuitemradio', { name: /DeepSeek V4 Flash/u }), {
       key: 'ArrowLeft',
     });
