@@ -673,6 +673,75 @@ test('reports missing output after idle when the MCP capability captured nothing
   }
 });
 
+test('prompts the structured Agent to submit when its first turn makes no output call', async () => {
+  let outputReads = 0;
+  const fixture = await createStructuredAgentFixture(
+    missingCallThenRecoveryRuntimeSource,
+    { agentOutputGraceMilliseconds: 10 },
+    () => {
+      outputReads += 1;
+      return outputReads >= 2 ? { title: '补交后的结构化候选' } : undefined;
+    },
+  );
+  try {
+    const response = await fixture.runtime.handleAgentRuntimeRequest(
+      structuredAgentRequest(
+        '50000000-0000-4000-8000-000000000030',
+        '50000000-0000-4000-8000-000000000031',
+      ),
+    );
+
+    expect(response).toMatchObject({
+      ok: true,
+      result: { output: { title: '补交后的结构化候选' }, stopReason: 'completed' },
+    });
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('bounds recovery prompts when the structured Agent never submits output', async () => {
+  const fixture = await createStructuredAgentFixture(
+    neverSubmitsOutputRuntimeSource,
+    {
+      agentOutputGraceMilliseconds: 10,
+      agentRunTimeoutMilliseconds: 1_000,
+    },
+    null,
+  );
+  try {
+    const response = await fixture.runtime.handleAgentRuntimeRequest(
+      structuredAgentRequest(
+        '50000000-0000-4000-8000-000000000032',
+        '50000000-0000-4000-8000-000000000033',
+      ),
+    );
+
+    expect(response).toMatchObject({ error: { code: 'AGENT_OUTPUT_MISSING' }, ok: false });
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('adds a mandatory structured output completion contract to the isolated Agent', async () => {
+  const fixture = await createStructuredAgentFixture(structuredOutputContractRuntimeSource);
+  try {
+    const response = await fixture.runtime.handleAgentRuntimeRequest(
+      structuredAgentRequest(
+        '50000000-0000-4000-8000-000000000034',
+        '50000000-0000-4000-8000-000000000035',
+      ),
+    );
+
+    expect(response).toMatchObject({
+      ok: true,
+      result: { output: { title: 'fixture output' }, stopReason: 'completed' },
+    });
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('classifies provider balance failures without exposing the provider response', async () => {
   const fixture = await createStructuredAgentFixture(insufficientBalanceRuntimeSource, {}, null);
   try {
@@ -968,6 +1037,32 @@ const malformedEventArgumentsRuntimeSource = structuredRuntimeSource(`
 const missingOutputBlockRuntimeSource = structuredRuntimeSource(`
   notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-1', name: 'submit_candidate', arguments: '{"title":"无确认块"}' } } });
   notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-1' }, content: [{ type: 'text', text: 'not a tool result' }] } } } });
+  notify('session.status', { sessionId, status: 'idle' });
+`);
+
+const missingCallThenRecoveryRuntimeSource = structuredRuntimeSource(`
+  notify('session.status', { sessionId, status: 'running' });
+  if (promptCount === 1) {
+    notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'max-tokens' } } } });
+  } else {
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-2', name: 'submit_candidate', arguments: '{"title":"补交后的结构化候选"}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-2' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'accepted' }] }] } } } });
+  }
+  notify('session.status', { sessionId, status: 'idle' });
+`);
+
+const neverSubmitsOutputRuntimeSource = structuredRuntimeSource(`
+  notify('session.status', { sessionId, status: 'running' });
+  notify('session.status', { sessionId, status: 'idle' });
+`);
+
+const structuredOutputContractRuntimeSource = structuredRuntimeSource(`
+  notify('session.status', { sessionId, status: 'running' });
+  const contract = process.env.DSH_SYSTEM_PROMPT ?? '';
+  if (contract.includes('<structured_output_contract>') && contract.includes('submit_candidate')) {
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-1', name: 'submit_candidate', arguments: '{"title":"fixture output"}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-1' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'accepted' }] }] } } } });
+  }
   notify('session.status', { sessionId, status: 'idle' });
 `);
 

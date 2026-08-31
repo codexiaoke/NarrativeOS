@@ -436,7 +436,10 @@ export class DshRuntimeAdapter {
       const launch = await this.#resolveLaunchSpec(configured.profile, selection, apiKey, binding, {
         configName: 'agent-runtime.yml',
         sessionRoot: join(this.#options.dataRoot, '..', 'agent-runs'),
-        systemPrompt: request.payload.systemPrompt,
+        systemPrompt: structuredAgentSystemPrompt(
+          request.payload.systemPrompt,
+          request.payload.outputTool.name,
+        ),
       });
       if (launch === undefined) {
         settleAgentExecution(slot, agentRuntimeError(slot.requestId, 'AGENT_RUNTIME_UNAVAILABLE'));
@@ -580,25 +583,22 @@ export class DshRuntimeAdapter {
       const output = slot.toolBinding?.readAgentOutput();
       if (
         output === undefined &&
-        slot.outputRejected &&
         slot.correctionPromptCount < MAX_AGENT_OUTPUT_CORRECTION_PROMPTS &&
         slot.client !== undefined
       ) {
         slot.correctionPromptCount += 1;
         slot.idleObserved = false;
-        void slot.client
-          .prompt(
-            slot.sessionId,
-            `上一轮结构化候选被校验拒绝，并且尚未提交修正。现在依据刚收到的校验错误修正全部问题，重新调用 ${slot.expectedToolName} 提交一份完整快照。不要解释计划，也不要停在“我会重试”；本轮必须以工具成功接收候选结束。`,
-          )
-          .catch((error: unknown) => {
-            if (slot.settled) return;
-            this.#reportAgentRuntimeFailure(slot.runId, 'agent-output-correction', error);
-            settleAgentExecution(
-              slot,
-              agentRuntimeError(slot.requestId, agentRuntimeErrorCode(error)),
-            );
-          });
+        const recoveryPrompt = slot.outputRejected
+          ? `上一轮结构化候选被校验拒绝，并且尚未提交修正。现在依据刚收到的校验错误修正全部问题，重新调用 ${slot.expectedToolName} 提交一份精炼、完整的快照。不要解释计划，也不要停在“我会重试”；本轮必须以工具成功接收候选结束。`
+          : `上一轮没有通过 ${slot.expectedToolName} 成功提交结构化候选。不要重新分析、复述方案或输出裸 JSON；立即依据现有上下文构造一份精炼但字段完整的快照并调用 ${slot.expectedToolName}。严格遵循工具 Schema 与上下文索引约束，空引用列表必须保持为空。本轮必须以工具成功接收候选结束。`;
+        void slot.client.prompt(slot.sessionId, recoveryPrompt).catch((error: unknown) => {
+          if (slot.settled) return;
+          this.#reportAgentRuntimeFailure(slot.runId, 'agent-output-correction', error);
+          settleAgentExecution(
+            slot,
+            agentRuntimeError(slot.requestId, agentRuntimeErrorCode(error)),
+          );
+        });
         return;
       }
       settleAgentExecution(
@@ -994,6 +994,10 @@ export class DshRuntimeAdapter {
   #emit(event: RuntimeEvent): void {
     for (const listener of this.#listeners) listener(event);
   }
+}
+
+function structuredAgentSystemPrompt(systemPrompt: string, outputToolName: string): string {
+  return `${systemPrompt.trim()}\n\n<structured_output_contract>\n你正在执行隔离的结构化生成任务。唯一有效的完成方式是调用 ${outputToolName}，并让工具成功接收一份完整候选。不要在工具调用前输出计划、分析、解释或裸 JSON；文本回答不算完成。请直接在内部完成必要思考，尽快调用工具，并让内容精炼但字段完整，以适应输出预算。若工具返回校验错误，依据反馈修正后重新提交完整快照；工具成功前不得结束回合。\n</structured_output_contract>`;
 }
 
 function runtimeEnvironment(
