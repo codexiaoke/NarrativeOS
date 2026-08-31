@@ -2,11 +2,20 @@ import { describe, expect, it } from 'vitest';
 
 import type {
   NarrativeOntologySnapshot,
+  StoryAssertion,
   StoryStageAgentProposal,
+  StorylineProposal,
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
 
-import { worldProposalOntologyIssues } from './stage-proposal-ontology-validator';
+import {
+  normalizeStorylineFactEndings,
+  storylineProposalOntologyIssues,
+  worldProposalOntologyIssues,
+} from './stage-proposal-ontology-validator';
+
+const ASSERTION_ID = '123e4567-e89b-42d3-a456-426614174010';
+const UNKNOWN_ASSERTION_ID = '123e4567-e89b-42d3-a456-426614174099';
 
 describe('worldProposalOntologyIssues', () => {
   it('rejects a relation whose subject is outside the ontology domain before adoption', () => {
@@ -25,6 +34,87 @@ describe('worldProposalOntologyIssues', () => {
         entities: [],
       } as unknown as WorldStateSnapshot),
     ).toEqual([]);
+  });
+});
+
+describe('normalizeStorylineFactEndings', () => {
+  it('moves a fact ending after the assertion start instead of adopting a zero-length fact', () => {
+    const result = normalizeStorylineFactEndings(
+      storylineProposal([{ assertionId: ASSERTION_ID, endWorldOrdinal: 6, kind: 'end_fact' }]),
+      [storyAssertion()],
+    );
+
+    expect(result.proposal.events[0]?.stateDeltas).toEqual([
+      { assertionId: ASSERTION_ID, endWorldOrdinal: 7, kind: 'end_fact' },
+    ]);
+    expect(result.repairs).toEqual([
+      expect.objectContaining({
+        assertionId: ASSERTION_ID,
+        fromEndWorldOrdinal: 6,
+        kind: 'adjusted_end_ordinal',
+        toEndWorldOrdinal: 7,
+      }),
+    ]);
+  });
+
+  it('drops an ending that resolves to the fact termination already stored in SQLite', () => {
+    const result = normalizeStorylineFactEndings(
+      storylineProposal([{ assertionId: ASSERTION_ID, endWorldOrdinal: 6, kind: 'end_fact' }]),
+      [storyAssertion({ endedAtWorldOrdinal: 7 })],
+    );
+
+    expect(result.proposal.events[0]?.stateDeltas).toEqual([]);
+    expect(result.repairs).toEqual([
+      expect.objectContaining({
+        assertionId: ASSERTION_ID,
+        kind: 'dropped_redundant_end',
+        reason: 'already_ended',
+      }),
+    ]);
+  });
+
+  it('drops a second ending of the same assertion in one proposal', () => {
+    const result = normalizeStorylineFactEndings(
+      storylineProposal([
+        { assertionId: ASSERTION_ID, endWorldOrdinal: 7, kind: 'end_fact' },
+        { assertionId: ASSERTION_ID, endWorldOrdinal: 8, kind: 'end_fact' },
+      ]),
+      [storyAssertion()],
+    );
+
+    expect(result.proposal.events[0]?.stateDeltas).toEqual([
+      { assertionId: ASSERTION_ID, endWorldOrdinal: 7, kind: 'end_fact' },
+    ]);
+    expect(result.repairs).toEqual([
+      expect.objectContaining({
+        kind: 'dropped_redundant_end',
+        reason: 'duplicate_in_proposal',
+      }),
+    ]);
+  });
+});
+
+describe('storylineProposalOntologyIssues', () => {
+  it('validates historical fact references against the complete baseline, not only final state', () => {
+    const proposal = storylineProposal([
+      { assertionId: ASSERTION_ID, endWorldOrdinal: 7, kind: 'end_fact' },
+    ]);
+
+    expect(
+      storylineProposalOntologyIssues(proposal, ontology(), worldState(), [storyAssertion()]),
+    ).toEqual([]);
+  });
+
+  it('keeps an unknown fact ending visible as an actionable ontology issue', () => {
+    const proposal = storylineProposal([
+      { assertionId: UNKNOWN_ASSERTION_ID, endWorldOrdinal: 7, kind: 'end_fact' },
+    ]);
+    const normalized = normalizeStorylineFactEndings(proposal, []);
+
+    expect(normalized.proposal).toEqual(proposal);
+    expect(
+      storylineProposalOntologyIssues(normalized.proposal, ontology(), worldState(), []),
+    ).toContain('第 1 个事件的第 1 个变化终止了不存在的事实。');
   });
 });
 
@@ -101,6 +191,73 @@ function ontology(): NarrativeOntologySnapshot {
     },
     state: 'ready',
   } as unknown as NarrativeOntologySnapshot;
+}
+
+function storylineProposal(
+  stateDeltas: StorylineProposal['events'][number]['stateDeltas'],
+): StorylineProposal {
+  return {
+    decisionProposals: [],
+    eventRevisions: [],
+    events: [
+      {
+        action: '终止重复事实。',
+        causalPredecessors: [],
+        discourseRange: null,
+        eventType: 'revelation',
+        evidenceNote: '故事事实修复。',
+        location: null,
+        objective: '保持事实唯一。',
+        outcome: '重复事实终止。',
+        participants: [],
+        proposedEventKey: 'repair_fact',
+        stateDeltas,
+        title: '修复事实',
+        trigger: '发现重复事实。',
+        turn: '事实恢复一致。',
+        worldRange: { endOrdinal: null, startOrdinal: 6 },
+      },
+    ],
+    openQuestions: [],
+    rationale: '以最小变更恢复一致性。',
+    stageId: 'storyline',
+    summary: '修复重复事实。',
+  };
+}
+
+function storyAssertion(
+  overrides: Partial<Pick<StoryAssertion, 'endedAtWorldOrdinal' | 'worldRange'>> = {},
+): StoryAssertion {
+  return {
+    assertionId: ASSERTION_ID,
+    assertionKind: 'author_decision',
+    branchId: '123e4567-e89b-42d3-a456-426614174020',
+    canonScopeId: '123e4567-e89b-42d3-a456-426614174021',
+    confidence: 1,
+    createdAt: '2026-09-01T00:00:00.000Z',
+    createdBy: 'user',
+    discourseRange: null,
+    endedAtWorldOrdinal: null,
+    evidence: [],
+    object: { kind: 'entity', storyEntityId: '123e4567-e89b-42d3-a456-426614174022' },
+    ontologyReleaseId: 'core:narrative:v1',
+    predicateDefinitionId: 'nos.rel.possesses',
+    predicateKind: 'relation',
+    realityFrameId: '123e4567-e89b-42d3-a456-426614174023',
+    reviewStatus: 'accepted',
+    subject: { kind: 'entity', storyEntityId: '123e4567-e89b-42d3-a456-426614174024' },
+    supersedesAssertionId: null,
+    worldRange: { endOrdinal: null, startOrdinal: 6 },
+    ...overrides,
+  } as StoryAssertion;
+}
+
+function worldState(): WorldStateSnapshot {
+  return {
+    assertions: [],
+    entities: [],
+    events: [],
+  } as unknown as WorldStateSnapshot;
 }
 
 function typeDefinition(typeId: string, canonicalKey: string) {

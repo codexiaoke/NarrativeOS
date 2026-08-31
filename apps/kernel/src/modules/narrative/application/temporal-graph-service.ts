@@ -6,6 +6,7 @@ import type {
   NarrativeEndStoryAssertionRequest,
   NarrativeGetWorldStateRequest,
   NarrativeRecordStoryEventRequest,
+  StoryAssertion,
   StoryFactMutationResult,
   StoryGraphBaseline,
   StorylineProposal,
@@ -66,6 +67,19 @@ export class TemporalNarrativeGraphService {
     const repository = await SqliteTemporalGraphRepository.open(scope);
     try {
       return repository.getWorldState(input);
+    } finally {
+      await repository.close();
+    }
+  }
+
+  public async getBaselineAssertions(input: {
+    readonly projectId: string;
+    readonly storyBaselineId: string;
+  }): Promise<readonly StoryAssertion[]> {
+    const scope = await this.options.projectScopes.resolveProjectScope(input.projectId);
+    const repository = await SqliteTemporalGraphRepository.open(scope);
+    try {
+      return repository.getBaselineAssertions(input.storyBaselineId);
     } finally {
       await repository.close();
     }

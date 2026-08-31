@@ -1236,6 +1236,11 @@ export class SqliteTemporalGraphRepository {
     });
   }
 
+  public getBaselineAssertions(storyBaselineId: string): readonly StoryAssertion[] {
+    this.#readBaseline(storyBaselineId);
+    return this.#readAssertions(storyBaselineId);
+  }
+
   #writeAssertion(input: InternalAssertionInput, ids: GraphMutationIds): void {
     this.#assertGraphCoordinates(
       ids.storyBaselineId,

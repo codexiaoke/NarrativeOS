@@ -1,8 +1,130 @@
 import type {
   NarrativeOntologySnapshot,
+  StoryAssertion,
   StoryStageAgentProposal,
+  StorylineProposal,
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
+
+export interface StorylineFactEndingRepair {
+  readonly assertionId: string;
+  readonly eventIndex: number;
+  readonly fromEndWorldOrdinal: number;
+  readonly kind: 'adjusted_end_ordinal' | 'dropped_redundant_end';
+  readonly reason: 'already_ended' | 'bounded_fact' | 'duplicate_in_proposal' | 'minimum_duration';
+  readonly toEndWorldOrdinal: number | null;
+}
+
+export function normalizeStorylineFactEndings(
+  proposal: StorylineProposal,
+  baselineAssertions: readonly StoryAssertion[],
+): {
+  readonly proposal: StorylineProposal;
+  readonly repairs: readonly StorylineFactEndingRepair[];
+} {
+  const assertions = new Map(
+    baselineAssertions.map((assertion) => [assertion.assertionId, assertion]),
+  );
+  const plannedEndings = new Set<string>();
+  const repairs: StorylineFactEndingRepair[] = [];
+  let eventIndex = 0;
+  const normalizeEvent = <
+    T extends StorylineProposal['events'][number] | StorylineProposal['eventRevisions'][number],
+  >(
+    event: T,
+  ): T => {
+    const currentEventIndex = eventIndex++;
+    const stateDeltas: StorylineProposal['events'][number]['stateDeltas'][number][] = [];
+    for (const delta of event.stateDeltas) {
+      if (delta.kind !== 'end_fact') {
+        stateDeltas.push(delta);
+        continue;
+      }
+      const assertion = assertions.get(delta.assertionId);
+      if (assertion === undefined) {
+        stateDeltas.push(delta);
+        continue;
+      }
+      const eventOutcomeOrdinal = event.worldRange.endOrdinal ?? event.worldRange.startOrdinal;
+      const minimumEndWorldOrdinal = Math.max(
+        assertion.worldRange.startOrdinal + 1,
+        eventOutcomeOrdinal,
+      );
+      if (minimumEndWorldOrdinal > 2_147_483_647) {
+        stateDeltas.push(delta);
+        continue;
+      }
+      const normalizedEndWorldOrdinal = Math.max(delta.endWorldOrdinal, minimumEndWorldOrdinal);
+
+      if (
+        assertion.endedAtWorldOrdinal !== null &&
+        normalizedEndWorldOrdinal >= assertion.endedAtWorldOrdinal
+      ) {
+        repairs.push({
+          assertionId: delta.assertionId,
+          eventIndex: currentEventIndex,
+          fromEndWorldOrdinal: delta.endWorldOrdinal,
+          kind: 'dropped_redundant_end',
+          reason: 'already_ended',
+          toEndWorldOrdinal: null,
+        });
+        continue;
+      }
+      if (
+        assertion.worldRange.endOrdinal !== null &&
+        normalizedEndWorldOrdinal >= assertion.worldRange.endOrdinal
+      ) {
+        repairs.push({
+          assertionId: delta.assertionId,
+          eventIndex: currentEventIndex,
+          fromEndWorldOrdinal: delta.endWorldOrdinal,
+          kind: 'dropped_redundant_end',
+          reason: 'bounded_fact',
+          toEndWorldOrdinal: null,
+        });
+        continue;
+      }
+      if (plannedEndings.has(delta.assertionId)) {
+        repairs.push({
+          assertionId: delta.assertionId,
+          eventIndex: currentEventIndex,
+          fromEndWorldOrdinal: delta.endWorldOrdinal,
+          kind: 'dropped_redundant_end',
+          reason: 'duplicate_in_proposal',
+          toEndWorldOrdinal: null,
+        });
+        continue;
+      }
+      plannedEndings.add(delta.assertionId);
+      if (normalizedEndWorldOrdinal !== delta.endWorldOrdinal) {
+        repairs.push({
+          assertionId: delta.assertionId,
+          eventIndex: currentEventIndex,
+          fromEndWorldOrdinal: delta.endWorldOrdinal,
+          kind: 'adjusted_end_ordinal',
+          reason: 'minimum_duration',
+          toEndWorldOrdinal: normalizedEndWorldOrdinal,
+        });
+      }
+      stateDeltas.push({ ...delta, endWorldOrdinal: normalizedEndWorldOrdinal });
+    }
+    return {
+      ...event,
+      stateDeltas,
+    } as T;
+  };
+
+  const events = proposal.events.map((event) => normalizeEvent(event));
+  const eventRevisions = proposal.eventRevisions.map((event) => normalizeEvent(event));
+  return {
+    proposal: {
+      ...proposal,
+      eventRevisions,
+      events,
+    },
+    repairs,
+  };
+}
 
 export function worldProposalOntologyIssues(
   proposal: StoryStageAgentProposal,
@@ -129,6 +251,7 @@ export function storylineProposalOntologyIssues(
   proposal: StoryStageAgentProposal,
   ontology: NarrativeOntologySnapshot,
   worldState: WorldStateSnapshot,
+  baselineAssertions: readonly StoryAssertion[] = worldState.assertions,
 ): readonly string[] {
   if (proposal.stageId !== 'storyline') return [];
   if (ontology.state !== 'ready') return ['故事线本体尚未就绪。'];
@@ -137,7 +260,7 @@ export function storylineProposalOntologyIssues(
   );
   const events = new Map(worldState.events.map((event) => [event.storyEventId, event]));
   const assertions = new Map(
-    worldState.assertions.map((assertion) => [assertion.assertionId, assertion]),
+    baselineAssertions.map((assertion) => [assertion.assertionId, assertion]),
   );
   const fields = new Map(
     ontology.release.fields.map((definition) => [definition.fieldId, definition]),
@@ -176,10 +299,18 @@ export function storylineProposalOntologyIssues(
     }
     for (const [deltaIndex, delta] of event.stateDeltas.entries()) {
       if (delta.kind === 'end_fact') {
-        if (!assertions.has(delta.assertionId)) {
+        const assertion = assertions.get(delta.assertionId);
+        if (assertion === undefined) {
           issues.push(
             `第 ${eventIndex + 1} 个事件的第 ${deltaIndex + 1} 个变化终止了不存在的事实。`,
           );
+        } else if (
+          delta.endWorldOrdinal <= assertion.worldRange.startOrdinal ||
+          (assertion.worldRange.endOrdinal !== null &&
+            delta.endWorldOrdinal > assertion.worldRange.endOrdinal) ||
+          assertion.endedAtWorldOrdinal !== null
+        ) {
+          issues.push(`第 ${eventIndex + 1} 个事件的第 ${deltaIndex + 1} 个事实终止时间无效。`);
         }
         continue;
       }

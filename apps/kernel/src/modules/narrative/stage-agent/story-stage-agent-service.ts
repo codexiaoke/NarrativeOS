@@ -36,6 +36,7 @@ import {
 } from './stage-agent-preset';
 import { outputToolFor, validateStageProposal } from './stage-output-contract';
 import {
+  normalizeStorylineFactEndings,
   storylineProposalOntologyIssues,
   worldProposalOntologyIssues,
 } from './stage-proposal-ontology-validator';
@@ -258,7 +259,14 @@ export class StoryStageAgentService {
     const candidate = await this.#withRepository(input.projectId, (repository) =>
       repository.getCandidate(input.candidateId, input.stageId),
     );
-    await this.#assertProposalMatchesOntology(input.projectId, overview, candidate.content);
+    const adoptionCandidate = {
+      ...candidate,
+      content: await this.#normalizeAndAssertProposalMatchesOntology(
+        input.projectId,
+        overview,
+        candidate.content,
+      ),
+    };
     if (
       replay === undefined &&
       candidate.baseStoryBaselineId !== overview.currentStoryBaseline.storyBaselineId
@@ -273,14 +281,19 @@ export class StoryStageAgentService {
       (await this.#withRepository(input.projectId, (repository) =>
         repository.beginAdoption({
           adoptionId: randomUUID(),
-          candidate,
+          candidate: adoptionCandidate,
           createdAt: new Date().toISOString(),
           idempotencyKey: input.idempotencyKey,
           steps: [],
         }),
       ));
     if (adoption.status !== 'completed') {
-      adoption = await this.#executeAdoption(input.projectId, overview, candidate, adoption);
+      adoption = await this.#executeAdoption(
+        input.projectId,
+        overview,
+        adoptionCandidate,
+        adoption,
+      );
     }
     if (adoption.finalStoryBaselineId === null) {
       throw new NarrativeError(
@@ -347,14 +360,7 @@ export class StoryStageAgentService {
         );
       }
       const overview = await this.#requireOverview(projectId);
-      try {
-        await this.#assertProposalMatchesOntology(projectId, overview, content);
-      } catch (error) {
-        if (error instanceof NarrativeError && error.code === 'VALIDATION_ERROR') {
-          throw new StageAgentExecutionError('MODEL_OUTPUT_ONTOLOGY_INVALID');
-        }
-        throw error;
-      }
+      content = await this.#normalizeAndAssertProposalMatchesOntology(projectId, overview, content);
       await this.#withRepository(projectId, (repository) =>
         repository.completeRun({
           assistantMessage: formatAssistantMessage(content),
@@ -477,13 +483,13 @@ export class StoryStageAgentService {
     );
   }
 
-  async #assertProposalMatchesOntology(
+  async #normalizeAndAssertProposalMatchesOntology(
     projectId: string,
     overview: NarrativeOverview,
     proposal: StoryStageAgentProposal,
-  ): Promise<void> {
+  ): Promise<StoryStageAgentProposal> {
     const baseline = overview.currentStoryBaseline;
-    const [ontology, worldState] = await Promise.all([
+    const [ontology, worldState, allBaselineAssertions] = await Promise.all([
       this.options.narrative.getOntology(projectId),
       this.options.worldState.getWorldState({
         branchId: baseline.mainBranchId,
@@ -495,17 +501,43 @@ export class StoryStageAgentService {
         storyBaselineId: baseline.storyBaselineId,
         worldOrdinal: 2_147_483_647,
       }),
+      this.options.worldState.getBaselineAssertions({
+        projectId,
+        storyBaselineId: baseline.storyBaselineId,
+      }),
     ]);
-    const issues =
-      proposal.stageId === 'world_building'
-        ? worldProposalOntologyIssues(proposal, ontology, worldState)
-        : storylineProposalOntologyIssues(proposal, ontology, worldState);
-    if (issues.length > 0) {
-      throw new NarrativeError(
-        'VALIDATION_ERROR',
-        `当前候选不符合锁定本体：${issues[0]} 请让 AI 重新生成。`,
-      );
+    const baselineAssertions = allBaselineAssertions.filter(
+      (assertion) =>
+        assertion.branchId === baseline.mainBranchId &&
+        assertion.canonScopeId === baseline.canonScopeId &&
+        assertion.realityFrameId === baseline.mainRealityFrameId &&
+        assertion.reviewStatus === 'accepted',
+    );
+    const normalization =
+      proposal.stageId === 'storyline'
+        ? normalizeStorylineFactEndings(proposal, baselineAssertions)
+        : { proposal, repairs: [] };
+    if (normalization.repairs.length > 0) {
+      this.options.logger.info('narrative.storyline-proposal-normalized', {
+        projectId,
+        repairCount: normalization.repairs.length,
+        repairKinds: normalization.repairs.map(({ kind, reason }) => `${kind}:${reason}`).join(','),
+      });
     }
+    const normalizedProposal = normalization.proposal;
+    const issues =
+      normalizedProposal.stageId === 'world_building'
+        ? worldProposalOntologyIssues(normalizedProposal, ontology, worldState)
+        : storylineProposalOntologyIssues(
+            normalizedProposal,
+            ontology,
+            worldState,
+            baselineAssertions,
+          );
+    if (issues.length > 0) {
+      throw new StageAgentExecutionError('MODEL_OUTPUT_ONTOLOGY_INVALID', issues.slice(0, 20));
+    }
+    return normalizedProposal;
   }
 
   async #reconcile(projectId: string): Promise<void> {
