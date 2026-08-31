@@ -182,6 +182,55 @@ describe('NarrativeToolGateway', () => {
     expect(denied.isError).toBe(true);
   });
 
+  it('returns scene staging continuity errors before capturing Agent output', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issueAgent({
+      description: '提交场面导演候选。',
+      label: '场面导演候选',
+      name: 'submit_scene_directing_candidate',
+      parameters: { type: 'object' },
+    });
+    const client = await connect(binding);
+    const staging = {
+      movements: [
+        {
+          fromAnchorKey: 'door',
+          order: 0,
+          storyEntityIndex: 0,
+          toAnchorKey: 'workbench',
+        },
+      ],
+      participants: [{ entryAnchorKey: 'door', exitAnchorKey: 'door', storyEntityIndex: 0 }],
+      spatialAnchors: [{ anchorKey: 'door' }, { anchorKey: 'workbench' }],
+    };
+
+    const invalid = await client.callTool({
+      arguments: { staging },
+      name: 'submit_scene_directing_candidate',
+    });
+    expect(invalid.isError).toBe(true);
+    expect(invalid.content).toEqual([
+      expect.objectContaining({
+        text: expect.stringContaining('The last movement must end at the participant exit anchor.'),
+      }),
+    ]);
+    expect(binding.readAgentOutput?.()).toBeUndefined();
+
+    const accepted = await client.callTool({
+      arguments: {
+        staging: {
+          ...staging,
+          participants: [
+            { entryAnchorKey: 'door', exitAnchorKey: 'workbench', storyEntityIndex: 0 },
+          ],
+        },
+      },
+      name: 'submit_scene_directing_candidate',
+    });
+    expect(accepted.isError).not.toBe(true);
+    expect(binding.readAgentOutput?.()).toBeDefined();
+  });
+
   it('returns world-building semantic errors to the Agent before capturing output', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({

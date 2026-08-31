@@ -1,0 +1,149 @@
+import { z } from 'zod';
+
+const stagingContinuityShapeSchema = z
+  .object({
+    movements: z.array(
+      z
+        .object({
+          fromAnchorKey: z.string(),
+          order: z.number().int(),
+          storyEntityIndex: z.number().int(),
+          toAnchorKey: z.string(),
+        })
+        .passthrough(),
+    ),
+    participants: z.array(
+      z
+        .object({
+          entryAnchorKey: z.string(),
+          exitAnchorKey: z.string(),
+          storyEntityIndex: z.number().int(),
+        })
+        .passthrough(),
+    ),
+    spatialAnchors: z.array(z.object({ anchorKey: z.string() }).passthrough()),
+  })
+  .passthrough();
+
+export type SceneDirectingStagingContinuityValue = z.infer<typeof stagingContinuityShapeSchema>;
+
+export interface SceneDirectingStagingContinuityIssue {
+  readonly message: string;
+  readonly path: readonly (number | string)[];
+}
+
+export function sceneDirectingStagingContinuityIssues(
+  staging: SceneDirectingStagingContinuityValue,
+): readonly SceneDirectingStagingContinuityIssue[] {
+  const issues: SceneDirectingStagingContinuityIssue[] = [];
+  const anchors = new Set(staging.spatialAnchors.map((anchor) => anchor.anchorKey));
+  const participantPositions = new Map<number, number>();
+  const movementsByEntity = new Map<
+    number,
+    Array<{ readonly index: number; readonly movement: (typeof staging.movements)[number] }>
+  >();
+
+  staging.participants.forEach((participant, participantIndex) => {
+    if (participantPositions.has(participant.storyEntityIndex)) {
+      issues.push({
+        message: 'Staging participants must be unique by story entity.',
+        path: ['participants', participantIndex, 'storyEntityIndex'],
+      });
+    } else {
+      participantPositions.set(participant.storyEntityIndex, participantIndex);
+    }
+    for (const [field, anchorKey] of [
+      ['entryAnchorKey', participant.entryAnchorKey],
+      ['exitAnchorKey', participant.exitAnchorKey],
+    ] as const) {
+      if (!anchors.has(anchorKey)) {
+        issues.push({
+          message: 'Participant anchors must be declared in spatialAnchors.',
+          path: ['participants', participantIndex, field],
+        });
+      }
+    }
+  });
+
+  staging.movements.forEach((movement, movementIndex) => {
+    for (const [field, anchorKey] of [
+      ['fromAnchorKey', movement.fromAnchorKey],
+      ['toAnchorKey', movement.toAnchorKey],
+    ] as const) {
+      if (!anchors.has(anchorKey)) {
+        issues.push({
+          message: 'Movement anchors must be declared in spatialAnchors.',
+          path: ['movements', movementIndex, field],
+        });
+      }
+    }
+    if (!participantPositions.has(movement.storyEntityIndex)) {
+      issues.push({
+        message: 'Every moving story entity must be declared as a participant.',
+        path: ['movements', movementIndex, 'storyEntityIndex'],
+      });
+    }
+    const movements = movementsByEntity.get(movement.storyEntityIndex) ?? [];
+    movements.push({ index: movementIndex, movement });
+    movementsByEntity.set(movement.storyEntityIndex, movements);
+  });
+
+  staging.participants.forEach((participant, participantIndex) => {
+    const movements = [...(movementsByEntity.get(participant.storyEntityIndex) ?? [])].sort(
+      (left, right) => left.movement.order - right.movement.order || left.index - right.index,
+    );
+    if (movements.length === 0) {
+      if (participant.entryAnchorKey !== participant.exitAnchorKey) {
+        issues.push({
+          message: 'A stationary participant must have the same entry and exit anchor.',
+          path: ['participants', participantIndex, 'exitAnchorKey'],
+        });
+      }
+      return;
+    }
+    const first = movements[0];
+    const last = movements.at(-1);
+    if (first?.movement.fromAnchorKey !== participant.entryAnchorKey) {
+      issues.push({
+        message: 'The first movement must start at the participant entry anchor.',
+        path: ['movements', first?.index ?? 0, 'fromAnchorKey'],
+      });
+    }
+    for (let movementIndex = 1; movementIndex < movements.length; movementIndex += 1) {
+      const previous = movements[movementIndex - 1];
+      const current = movements[movementIndex];
+      if (previous?.movement.toAnchorKey !== current?.movement.fromAnchorKey) {
+        issues.push({
+          message: 'A participant movement must start where its previous movement ended.',
+          path: ['movements', current?.index ?? 0, 'fromAnchorKey'],
+        });
+      }
+      if (previous?.movement.order === current?.movement.order) {
+        issues.push({
+          message: 'A participant movement sequence must use distinct order values.',
+          path: ['movements', current?.index ?? 0, 'order'],
+        });
+      }
+    }
+    if (last?.movement.toAnchorKey !== participant.exitAnchorKey) {
+      issues.push({
+        message: 'The last movement must end at the participant exit anchor.',
+        path: ['participants', participantIndex, 'exitAnchorKey'],
+      });
+    }
+  });
+
+  return issues;
+}
+
+const sceneDirectingStagingSemanticSchema = stagingContinuityShapeSchema.superRefine(
+  (staging, context) => {
+    for (const issue of sceneDirectingStagingContinuityIssues(staging)) {
+      context.addIssue({ code: 'custom', message: issue.message, path: [...issue.path] });
+    }
+  },
+);
+
+export const sceneDirectingSemanticOutputSchema = z
+  .object({ staging: sceneDirectingStagingSemanticSchema })
+  .passthrough();

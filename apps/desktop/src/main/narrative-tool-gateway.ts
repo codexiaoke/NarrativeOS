@@ -16,7 +16,10 @@ import {
   type StoryAgentProvider,
   type TextModelSettings,
 } from '@narrativeos/contracts';
-import type { AgentRuntimeExecuteRequest } from '@narrativeos/contracts/internal';
+import {
+  sceneDirectingSemanticOutputSchema,
+  type AgentRuntimeExecuteRequest,
+} from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
 import type { KernelClient } from '@narrativeos/kernel-client';
 import type { RuntimeModelSelection } from '@narrativeos/runtime-contracts';
@@ -840,6 +843,7 @@ function agentOutputValidationFailure(issues: readonly AgentOutputValidationIssu
 function semanticAgentOutputSchema(name: string): z.ZodType | undefined {
   if (name === 'submit_world_building_proposal') return worldBuildingProposalSchema;
   if (name === 'submit_storyline_proposal') return storylineProposalSchema;
+  if (name === 'submit_scene_directing_candidate') return sceneDirectingSemanticOutputSchema;
   return undefined;
 }
 
