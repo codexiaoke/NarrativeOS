@@ -260,6 +260,7 @@ export function compileSceneShotModelOutput(
   });
   assertRequestedTotalDuration(proposal.sequence, references.requestedTotalDurationFrames);
   assertRequestedContinuity(proposal.shots, references.requiredContinuityDimensions);
+  assertContinuityChainReady(proposal.shots);
   return proposal;
 }
 
@@ -325,12 +326,11 @@ function compileRevision(
   });
   assertRequestedTotalDuration(proposal.sequence, references.requestedTotalDurationFrames);
   const revisedByShotId = new Map(shots.map((shot) => [shot.shotId, shot] as const));
-  assertRequestedContinuity(
-    references.currentShots.map(
-      (current) => revisedByShotId.get(current.plan.shotId) ?? current.plan,
-    ),
-    references.requiredContinuityDimensions,
+  const finalShots = references.currentShots.map(
+    (current) => revisedByShotId.get(current.plan.shotId) ?? current.plan,
   );
+  assertRequestedContinuity(finalShots, references.requiredContinuityDimensions);
+  assertContinuityChainReady(finalShots);
   return proposal;
 }
 
@@ -534,6 +534,51 @@ function assertRequestedContinuity(
       );
     }
   }
+}
+
+function assertContinuityChainReady(
+  shots: readonly { readonly continuityIntents: ShotPlanDraft['continuityIntents'] }[],
+): void {
+  const issues: string[] = [];
+  for (let index = 0; index < shots.length - 1; index += 1) {
+    const from = new Map(
+      shots[index]!.continuityIntents.map((intent) => [intent.dimension, intent] as const),
+    );
+    const to = new Map(
+      shots[index + 1]!.continuityIntents.map((intent) => [intent.dimension, intent] as const),
+    );
+    const dimensions = [...new Set([...from.keys(), ...to.keys()])].sort();
+    for (const dimension of dimensions) {
+      const fromIntent = from.get(dimension);
+      const toIntent = to.get(dimension);
+      const fromValue = fromIntent?.exitState ?? null;
+      const toValue = toIntent?.entryState ?? null;
+      const edge = `${String(index)}→${String(index + 1)} ${dimension}`;
+      if (fromValue === null || toValue === null) {
+        issues.push(`${edge} is missing an exit or entry state`);
+        continue;
+      }
+      const equal = normalizeContinuityState(fromValue) === normalizeContinuityState(toValue);
+      if (fromIntent?.transition === 'must_change' || toIntent?.transition === 'must_change') {
+        if (equal) issues.push(`${edge} declares must_change but both states are equal`);
+        continue;
+      }
+      if (fromIntent?.transition === 'unconstrained' && toIntent?.transition === 'unconstrained') {
+        continue;
+      }
+      if (!equal) issues.push(`${edge} must use an exactly matching boundary state`);
+    }
+  }
+  if (issues.length > 0) {
+    throw new ProductionShotError(
+      'VALIDATION_ERROR',
+      `Shot continuity chain is not ready (${String(issues.length)} issues): ${issues.slice(0, 8).join('; ')}. For stable continuity, copy the prior Shot exitState exactly into the next Shot entryState and use maintain; for a real change, use must_change with different states; never leave one side missing.`,
+    );
+  }
+}
+
+function normalizeContinuityState(value: string): string {
+  return value.trim().replaceAll(/\s+/gu, ' ').toLocaleLowerCase();
 }
 
 function limitText(value: string, maximum: number): string {

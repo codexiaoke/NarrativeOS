@@ -67,6 +67,47 @@ describe('scene Shot model output', () => {
     );
   });
 
+  it('rejects adjacent maintain states that do not match exactly', () => {
+    const references = createReferences();
+    const output = createOutput();
+    const first = output.shots[0]!;
+    output.shots = [
+      {
+        ...first,
+        continuity: [
+          {
+            dimension: 'spatial',
+            entryState: '人物站在门外。',
+            exitState: '人物走到过道中央。',
+            note: '保持空间连续。',
+            transition: 'maintain',
+          },
+        ],
+      },
+      {
+        ...first,
+        continuity: [
+          {
+            dimension: 'spatial',
+            entryState: '人物已经站在档案柜前。',
+            exitState: '人物停在档案柜前。',
+            note: '保持空间连续。',
+            transition: 'maintain',
+          },
+        ],
+      },
+    ];
+
+    expect(() =>
+      compileSceneShotModelOutput(sceneShotModelOutputSchema.parse(output), references),
+    ).toThrowError(
+      expect.objectContaining({
+        code: 'VALIDATION_ERROR',
+        message: expect.stringContaining('0→1 spatial'),
+      }),
+    );
+  });
+
   it('merges a compact revision onto the current Shot without repeating unchanged fields', () => {
     const references = createReferences();
     const initial = compileSceneShotModelOutput(
