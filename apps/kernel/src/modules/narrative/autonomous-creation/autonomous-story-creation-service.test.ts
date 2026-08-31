@@ -34,7 +34,7 @@ afterEach(async () => {
 describe('AutonomousStoryCreationService', () => {
   it('auto-adopts six generated stages, validates, and creates a durable script handoff', async () => {
     const scope = await createScope();
-    const fixture = createFixture(scope, false);
+    const fixture = createFixture(scope, 0);
     const started = await fixture.service.start(startInput(scope.projectId));
     expect(started.status).toBe('running');
 
@@ -58,9 +58,32 @@ describe('AutonomousStoryCreationService', () => {
     await fixture.service.close();
   });
 
-  it('stops at a deterministic validation blocker and exposes its repair stage', async () => {
+  it('repairs a deterministic validation blocker and completes without user intervention', async () => {
     const scope = await createScope();
-    const fixture = createFixture(scope, true);
+    const fixture = createFixture(scope, 1);
+    const started = await fixture.service.start(startInput(scope.projectId));
+    const completed = await waitForStatus(fixture.service, scope.projectId, started.runId, [
+      'completed',
+    ]);
+    expect(completed).toMatchObject({
+      activeStageId: null,
+      completedStageIds: STAGES,
+      status: 'completed',
+    });
+    expect(fixture.runValidation).toHaveBeenCalledTimes(2);
+    expect(fixture.startCurrentStage).toHaveBeenCalledTimes(10);
+    expect(
+      fixture.startCurrentStage.mock.calls.some(([input]) =>
+        input.instruction.includes('人物在同一时刻位于两个地点'),
+      ),
+    ).toBe(true);
+    expect(fixture.createHandoff).toHaveBeenCalledOnce();
+    await fixture.service.close();
+  });
+
+  it('blocks only after exhausting bounded validation self-repair', async () => {
+    const scope = await createScope();
+    const fixture = createFixture(scope, 3);
     const started = await fixture.service.start(startInput(scope.projectId));
     const blocked = await waitForStatus(fixture.service, scope.projectId, started.runId, [
       'blocked',
@@ -68,12 +91,13 @@ describe('AutonomousStoryCreationService', () => {
     expect(blocked).toMatchObject({
       activeStageId: 'validation',
       blocked: {
-        code: 'STORY_GRAPH_CONFLICT',
+        code: 'VALIDATION_REPAIR_LIMIT_REACHED',
         remediationStageId: 'world_building',
       },
       completedStageIds: STAGES.slice(0, 6),
       status: 'blocked',
     });
+    expect(fixture.runValidation).toHaveBeenCalledTimes(3);
     expect(fixture.createHandoff).not.toHaveBeenCalled();
     await fixture.service.close();
   });
@@ -84,7 +108,7 @@ describe('AutonomousStoryCreationService', () => {
     const startGate = new Promise<void>((resolve) => {
       releaseStart = resolve;
     });
-    const fixture = createFixture(scope, false, startGate);
+    const fixture = createFixture(scope, 0, startGate);
     const started = await fixture.service.start(startInput(scope.projectId));
     await vi.waitFor(() => expect(fixture.startCurrentStage).toHaveBeenCalledOnce());
 
@@ -104,7 +128,7 @@ describe('AutonomousStoryCreationService', () => {
 
 function createFixture(
   scope: { readonly projectId: string; readonly projectRoot: string },
-  blocked: boolean,
+  validationBlocksBeforePass: number,
   startGate: Promise<void> = Promise.resolve(),
 ) {
   const workflowCompletions = new Map<StoryWorkflowStageId, StoryWorkflowStageCompletion>();
@@ -118,46 +142,64 @@ function createFixture(
       status: 'adopted' | 'pending';
     }
   >();
+  const staleStages = new Set<StoryWorkflowStageId>();
   let currentReport: Record<string, unknown> | null = null;
   let currentHandoff: Record<string, unknown> | null = null;
+  let repairStartIndex: number | null = null;
+  let validationAttempt = 0;
 
-  const workflow = (): StoryDevelopmentWorkflow => ({
-    activeStageId,
-    definitionReleaseId: 'nos.workflow.story-development:v1',
-    progress: { completed: workflowCompletions.size, stale: 0, total: 8 },
-    projectId: scope.projectId,
-    stages: STAGES.map((stageId) => ({
-      completion: workflowCompletions.get(stageId) ?? null,
-      description: stageId,
-      isActive: stageId === activeStageId && workflowCompletions.size < 8,
-      label: stageId,
-      readiness: workflowCompletions.has(stageId)
-        ? ('complete' as const)
-        : stageId === activeStageId
-          ? ('ready' as const)
-          : ('blocked' as const),
-      requirements: [],
-      stageId,
-      staleReason: null,
-    })),
-    status: workflowCompletions.size === 8 ? 'complete' : 'active',
-    updatedAt: '2026-08-31T16:00:00.000Z',
-    version: workflowVersion,
-    workflowRunId: workflowVersion === 0 ? null : '11111111-1111-4111-8111-111111111111',
-  });
+  const workflow = (): StoryDevelopmentWorkflow => {
+    const completed = [...workflowCompletions.keys()].filter(
+      (stageId) => !staleStages.has(stageId),
+    ).length;
+    return {
+      activeStageId,
+      definitionReleaseId: 'nos.workflow.story-development:v1',
+      progress: { completed, stale: staleStages.size, total: 8 },
+      projectId: scope.projectId,
+      stages: STAGES.map((stageId) => ({
+        completion: workflowCompletions.get(stageId) ?? null,
+        description: stageId,
+        isActive: stageId === activeStageId && completed < 8,
+        label: stageId,
+        readiness: staleStages.has(stageId)
+          ? ('stale' as const)
+          : workflowCompletions.has(stageId)
+            ? ('complete' as const)
+            : stageId === activeStageId
+              ? ('ready' as const)
+              : ('blocked' as const),
+        requirements: [],
+        stageId,
+        staleReason: staleStages.has(stageId) ? '上游正式资产已经变化。' : null,
+      })),
+      status: completed === 8 ? 'complete' : 'active',
+      updatedAt: '2026-08-31T16:00:00.000Z',
+      version: workflowVersion,
+      workflowRunId: workflowVersion === 0 ? null : '11111111-1111-4111-8111-111111111111',
+    };
+  };
 
   const completeAutomated = vi.fn(async (input: { readonly stageId: StoryWorkflowStageId }) => {
     workflowVersion += 1;
+    staleStages.delete(input.stageId);
     workflowCompletions.set(input.stageId, completion(input.stageId, workflowVersion));
     return workflow();
   });
   const activate = vi.fn(async (input: { readonly stageId: StoryWorkflowStageId }) => {
+    const nextIndex = STAGES.indexOf(input.stageId);
+    if (nextIndex < STAGES.indexOf(activeStageId)) {
+      repairStartIndex = nextIndex;
+      currentReport = null;
+      currentHandoff = null;
+    }
     workflowVersion += 1;
     activeStageId = input.stageId;
     return workflow();
   });
-  const startCurrentStage = vi.fn(async () => {
+  const startCurrentStage = vi.fn(async (input: { readonly instruction: string }) => {
     await startGate;
+    if (input.instruction.length === 0) throw new Error('instruction missing');
     const runId = randomUUID();
     candidates.set(activeStageId, { candidateId: randomUUID(), runId, status: 'pending' });
     return {
@@ -192,15 +234,24 @@ function createFixture(
     };
   };
   const adoptCandidate = vi.fn(async (input: { readonly candidateId: string }) => {
-    const candidate = [...candidates.values()].find(
-      (candidateState) => candidateState.candidateId === input.candidateId,
+    const candidateEntry = [...candidates.entries()].find(
+      ([, candidateState]) => candidateState.candidateId === input.candidateId,
     );
-    if (candidate === undefined) throw new Error('candidate missing');
+    if (candidateEntry === undefined) throw new Error('candidate missing');
+    const [stageId, candidate] = candidateEntry;
     candidate.status = 'adopted';
+    if (repairStartIndex === STAGES.indexOf(stageId)) {
+      for (const staleStageId of STAGES.slice(repairStartIndex)) {
+        if (workflowCompletions.has(staleStageId)) staleStages.add(staleStageId);
+      }
+      repairStartIndex = null;
+    }
     return {};
   });
   const cancel = vi.fn(async () => ({}));
   const runValidation = vi.fn(async () => {
+    validationAttempt += 1;
+    const blocked = validationAttempt <= validationBlocksBeforePass;
     currentReport = {
       findings: blocked
         ? [
@@ -269,6 +320,7 @@ function createFixture(
   return {
     adoptCandidate,
     createHandoff,
+    runValidation,
     service,
     startCurrentStage,
     workflowCompletions,

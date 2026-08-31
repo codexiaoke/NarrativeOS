@@ -13,8 +13,9 @@ import Database from 'better-sqlite3';
 
 import type { ProjectScope } from '../application/ports';
 import { NarrativeError } from '../domain/narrative';
+import { MAX_AUTONOMOUS_VALIDATION_REPAIR_CYCLES } from './autonomous-story-creation-policy';
 
-const MIGRATION_ID = '0052_project_autonomous_story_creation';
+const MIGRATION_ID = '0053_project_autonomous_story_repair';
 const MAX_STAGE_ATTEMPTS = 3;
 const STORY_STAGES: readonly StoryWorkflowStageId[] = [
   'creative_brief',
@@ -52,6 +53,8 @@ interface AutonomousRunRow {
   readonly status: AutonomousStoryCreationRun['status'];
   readonly target: 'story_handoff';
   readonly updatedAt: string;
+  readonly validationRepairCycle: number;
+  readonly validationRepairReason: string | null;
   readonly version: number;
 }
 
@@ -59,6 +62,8 @@ export interface AutonomousStoryCreationExecution {
   readonly cancelRequested: boolean;
   readonly instruction: string;
   readonly provider: StoryAgentProvider;
+  readonly validationRepairCycle: number;
+  readonly validationRepairReason: string | null;
   readonly run: AutonomousStoryCreationRun;
 }
 
@@ -252,6 +257,68 @@ export class SqliteAutonomousStoryCreationRepository {
     })();
   }
 
+  public scheduleValidationRepair(input: {
+    readonly expectedVersion: number;
+    readonly occurredAt: string;
+    readonly reason: string;
+    readonly remediationStageId: StoryWorkflowStageId;
+    readonly runId: string;
+  }): AutonomousStoryCreationExecution {
+    return this.database.transaction(() => {
+      const row = this.#assertVersion(input.runId, input.expectedVersion);
+      assertMutable(row);
+      const remediationIndex = STORY_STAGES.indexOf(input.remediationStageId);
+      if (remediationIndex < 0 || remediationIndex >= STORY_STAGES.indexOf('validation')) {
+        throw new NarrativeError(
+          'VALIDATION_ERROR',
+          'Validation repair must return to a generative story stage.',
+        );
+      }
+      if (row.validationRepairCycle >= MAX_AUTONOMOUS_VALIDATION_REPAIR_CYCLES) {
+        throw new NarrativeError('CONFLICT', 'Autonomous validation repair limit reached.');
+      }
+      const completedStageIds = parseCompletedStageIds(row.completedStageIdsJson).filter(
+        (stageId) => STORY_STAGES.indexOf(stageId) < remediationIndex,
+      );
+      const repairCycle = row.validationRepairCycle + 1;
+      const nextVersion = row.version + 1;
+      const result = this.database
+        .prepare(
+          `UPDATE narrative_autonomous_story_creation_runs
+          SET status = 'running', active_stage_id = ?, child_run_id = NULL,
+            completed_stage_ids_json = ?, stage_attempt = 0,
+            validation_repair_cycle = ?, validation_repair_reason = ?,
+            block_code = NULL, block_message = NULL, remediation_stage_id = NULL,
+            failure_code = NULL, failure_message = NULL, version = ?, updated_at = ?
+          WHERE project_id = ? AND run_id = ? AND version = ?`,
+        )
+        .run(
+          input.remediationStageId,
+          JSON.stringify(completedStageIds),
+          repairCycle,
+          input.reason,
+          nextVersion,
+          input.occurredAt,
+          this.projectId,
+          input.runId,
+          input.expectedVersion,
+        );
+      assertChanged(result.changes);
+      this.#recordEvent({
+        eventType: 'StageStarted',
+        occurredAt: input.occurredAt,
+        payload: {
+          cause: 'validation_repair',
+          reason: input.reason,
+          repairCycle,
+        },
+        runId: input.runId,
+        stageId: input.remediationStageId,
+      });
+      return this.getExecution(input.runId);
+    })();
+  }
+
   public attachChildRun(input: {
     readonly childRunId: string;
     readonly expectedVersion: number;
@@ -272,7 +339,8 @@ export class SqliteAutonomousStoryCreationRepository {
       const result = this.database
         .prepare(
           `UPDATE narrative_autonomous_story_creation_runs
-          SET child_run_id = ?, stage_attempt = stage_attempt + 1, version = ?, updated_at = ?
+          SET child_run_id = ?, stage_attempt = stage_attempt + 1,
+            validation_repair_reason = NULL, version = ?, updated_at = ?
           WHERE project_id = ? AND run_id = ? AND version = ?`,
         )
         .run(
@@ -336,6 +404,7 @@ export class SqliteAutonomousStoryCreationRepository {
           `UPDATE narrative_autonomous_story_creation_runs
           SET status = 'completed', active_stage_id = NULL, child_run_id = NULL,
             completed_stage_ids_json = ?, stage_attempt = 0,
+            validation_repair_reason = NULL,
             block_code = NULL, block_message = NULL, remediation_stage_id = NULL,
             failure_code = NULL, failure_message = NULL,
             completed_at = ?, updated_at = ?, version = version + 1
@@ -429,6 +498,7 @@ export class SqliteAutonomousStoryCreationRepository {
           `UPDATE narrative_autonomous_story_creation_runs
           SET status = ?, child_run_id = NULL, block_code = ?, block_message = ?,
             remediation_stage_id = ?, failure_code = NULL, failure_message = NULL,
+            validation_repair_reason = NULL,
             updated_at = ?, version = version + 1
           WHERE project_id = ? AND run_id = ? AND version = ?`,
         )
@@ -476,6 +546,7 @@ export class SqliteAutonomousStoryCreationRepository {
           `UPDATE narrative_autonomous_story_creation_runs
           SET status = ?, child_run_id = NULL, block_code = NULL, block_message = NULL,
             remediation_stage_id = NULL, failure_code = ?, failure_message = ?,
+            validation_repair_reason = NULL,
             completed_at = ?, updated_at = ?, version = version + 1
           WHERE project_id = ? AND run_id = ? AND version = ?`,
         )
@@ -586,6 +657,8 @@ const RUN_SELECTION = `SELECT
   block_code AS blockCode, block_message AS blockMessage,
   failure_code AS failureCode, failure_message AS failureMessage,
   remediation_stage_id AS remediationStageId, cancel_requested AS cancelRequested,
+  validation_repair_cycle AS validationRepairCycle,
+  validation_repair_reason AS validationRepairReason,
   created_at AS createdAt, updated_at AS updatedAt, completed_at AS completedAt
 FROM narrative_autonomous_story_creation_runs`;
 
@@ -595,6 +668,8 @@ function mapExecution(row: AutonomousRunRow): AutonomousStoryCreationExecution {
     cancelRequested: row.cancelRequested === 1,
     instruction: row.instruction,
     provider: storyAgentProviderSchema.parse(JSON.parse(row.providerJson)),
+    validationRepairCycle: row.validationRepairCycle,
+    validationRepairReason: row.validationRepairReason,
     run: autonomousStoryCreationRunSchema.parse({
       activeStageId: row.activeStageId,
       authorization: row.authorization,

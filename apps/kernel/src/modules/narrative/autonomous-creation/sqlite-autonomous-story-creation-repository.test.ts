@@ -92,11 +92,54 @@ describe('SqliteAutonomousStoryCreationRepository', () => {
       status: 'running',
     });
 
+    const validation = repository.synchronizeWorkflow({
+      activeStageId: 'validation',
+      completedStageIds: [
+        'creative_brief',
+        'story_core',
+        'world_building',
+        'storyline',
+        'plot_structure',
+        'scene_planning',
+      ],
+      expectedVersion: attached.run.version,
+      occurredAt: '2026-08-31T15:00:05.000Z',
+      runId,
+    });
+    const repair = repository.scheduleValidationRepair({
+      expectedVersion: validation.run.version,
+      occurredAt: '2026-08-31T15:00:06.000Z',
+      reason: '修复人物时间事实。',
+      remediationStageId: 'world_building',
+      runId,
+    });
+    expect(repair).toMatchObject({
+      validationRepairCycle: 1,
+      validationRepairReason: '修复人物时间事实。',
+      run: {
+        activeStageId: 'world_building',
+        completedStageIds: ['creative_brief', 'story_core'],
+        stageAttempt: 0,
+      },
+    });
+    const repairedChild = repository.attachChildRun({
+      childRunId: randomUUID(),
+      expectedVersion: repair.run.version,
+      occurredAt: '2026-08-31T15:00:07.000Z',
+      runId,
+      stageId: 'world_building',
+    });
+    expect(repairedChild).toMatchObject({
+      validationRepairCycle: 1,
+      validationRepairReason: null,
+      run: { stageAttempt: 1 },
+    });
+
     const blocked = repository.block({
       code: 'STORY_GRAPH_CONFLICT',
-      expectedVersion: attached.run.version,
+      expectedVersion: repairedChild.run.version,
       message: '人物时间事实存在冲突。',
-      occurredAt: '2026-08-31T15:00:05.000Z',
+      occurredAt: '2026-08-31T15:00:08.000Z',
       remediationStageId: 'world_building',
       runId,
     });

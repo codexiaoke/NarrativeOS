@@ -6,6 +6,7 @@ import type {
   NarrativeGetAutonomousStoryCreationRequest,
   NarrativeStartAutonomousStoryCreationRequest,
   StoryDevelopmentWorkflow,
+  StoryValidationFinding,
   StoryWorkflowStageId,
 } from '@narrativeos/contracts';
 import type { Logger } from '@narrativeos/diagnostics';
@@ -23,6 +24,7 @@ import {
   SqliteAutonomousStoryCreationRepository,
   type AutonomousStoryCreationExecution,
 } from './sqlite-autonomous-story-creation-repository';
+import { MAX_AUTONOMOUS_VALIDATION_REPAIR_CYCLES } from './autonomous-story-creation-policy';
 
 const STORY_STAGES: readonly StoryWorkflowStageId[] = [
   'creative_brief',
@@ -234,7 +236,27 @@ export class AutonomousStoryCreationService {
         return;
       }
 
-      const workflow = await this.options.workflows.get(projectId);
+      let workflow = await this.options.workflows.get(projectId);
+      if (execution.validationRepairReason !== null) {
+        const remediationStageId = execution.run.activeStageId;
+        if (remediationStageId === null || !isGenerativeStage(remediationStageId)) {
+          throw new NarrativeError(
+            'INTERNAL_ERROR',
+            'Autonomous validation repair lost its generative remediation stage.',
+          );
+        }
+        if (workflow.activeStageId !== remediationStageId) {
+          workflow = await this.options.workflows.activate({
+            expectedWorkflowVersion: workflow.version,
+            idempotencyKey: deterministicUuid(
+              runId,
+              `validation-repair:${String(execution.validationRepairCycle)}:${remediationStageId}:activate`,
+            ),
+            projectId,
+            stageId: remediationStageId,
+          });
+        }
+      }
       const completedStageIds = workflow.stages
         .filter(({ readiness }) => readiness === 'complete')
         .map(({ stageId }) => stageId);
@@ -356,7 +378,7 @@ export class AutonomousStoryCreationService {
       );
       return;
     }
-    await this.#startChild(execution, stageId, null, signal);
+    await this.#startChild(execution, stageId, execution.validationRepairReason, signal);
   }
 
   async #retryOrBlock(
@@ -395,7 +417,10 @@ export class AutonomousStoryCreationService {
     const attempt = execution.run.stageAttempt + 1;
     const instruction = stageInstruction(execution.instruction, stageId, repairReason);
     const started = await this.options.currentStages.start({
-      idempotencyKey: deterministicUuid(execution.run.runId, `${stageId}:start:${String(attempt)}`),
+      idempotencyKey: deterministicUuid(
+        execution.run.runId,
+        `${stageId}:repair:${String(execution.validationRepairCycle)}:start:${String(attempt)}`,
+      ),
       instruction,
       projectId: execution.run.projectId,
       provider: execution.provider,
@@ -475,29 +500,43 @@ export class AutonomousStoryCreationService {
     workflow: StoryDevelopmentWorkflow,
     signal: AbortSignal,
   ): Promise<void> {
-    const stageId = workflow.activeStageId;
-    await this.#assertActive(workflow.projectId, runId, signal);
-    const completed = await this.options.workflows.completeAutomated({
-      expectedWorkflowVersion: workflow.version,
-      idempotencyKey: deterministicUuid(runId, `${stageId}:complete`),
-      projectId: workflow.projectId,
-      reason: '用户已一次授权 AI 自动采用；候选已写入正式版本并通过当前硬门禁。',
-      stageId,
-    });
+    const currentWorkflow = await this.options.workflows.get(workflow.projectId);
+    if (currentWorkflow.activeStageId !== workflow.activeStageId) {
+      throw new NarrativeError('CONFLICT', 'Story workflow stage changed before completion.');
+    }
+    const stageId = currentWorkflow.activeStageId;
+    const execution = await this.#assertActive(currentWorkflow.projectId, runId, signal);
+    const stage = currentWorkflow.stages.find((candidate) => candidate.stageId === stageId);
+    const completed =
+      stage?.readiness === 'complete'
+        ? currentWorkflow
+        : await this.options.workflows.completeAutomated({
+            expectedWorkflowVersion: currentWorkflow.version,
+            idempotencyKey: deterministicUuid(
+              runId,
+              `${stageId}:repair:${String(execution.validationRepairCycle)}:complete:${String(currentWorkflow.version)}`,
+            ),
+            projectId: currentWorkflow.projectId,
+            reason: '用户已一次授权 AI 自动采用；候选已写入正式版本并通过当前硬门禁。',
+            stageId,
+          });
     const currentIndex = STORY_STAGES.indexOf(stageId);
     const nextStageId = STORY_STAGES[currentIndex + 1];
     if (nextStageId === undefined) {
-      await this.#assertActive(workflow.projectId, runId, signal);
+      await this.#assertActive(currentWorkflow.projectId, runId, signal);
       return;
     }
-    await this.#assertActive(workflow.projectId, runId, signal);
+    await this.#assertActive(currentWorkflow.projectId, runId, signal);
     await this.options.workflows.activate({
       expectedWorkflowVersion: completed.version,
-      idempotencyKey: deterministicUuid(runId, `${nextStageId}:activate`),
-      projectId: workflow.projectId,
+      idempotencyKey: deterministicUuid(
+        runId,
+        `${nextStageId}:repair:${String(execution.validationRepairCycle)}:activate:${String(completed.version)}`,
+      ),
+      projectId: currentWorkflow.projectId,
       stageId: nextStageId,
     });
-    await this.#assertActive(workflow.projectId, runId, signal);
+    await this.#assertActive(currentWorkflow.projectId, runId, signal);
   }
 
   async #driveValidation(
@@ -505,7 +544,7 @@ export class AutonomousStoryCreationService {
     workflow: StoryDevelopmentWorkflow,
     signal: AbortSignal,
   ): Promise<void> {
-    await this.#assertActive(execution.run.projectId, execution.run.runId, signal);
+    execution = await this.#assertActive(execution.run.projectId, execution.run.runId, signal);
     const workspace = await this.options.finalization.getWorkspace(execution.run.projectId);
     const report =
       workspace.reportIsCurrent && workspace.currentReport !== null
@@ -515,21 +554,59 @@ export class AutonomousStoryCreationService {
               workspace.currentReport?.validationReportVersionId ?? null,
             expectedPlotPlanVersionId: requireWorkflowRef(workflow, 'plot_plan_version'),
             expectedStoryBaselineId: requireWorkflowRef(workflow, 'story_baseline'),
-            idempotencyKey: deterministicUuid(execution.run.runId, 'validation:run'),
+            idempotencyKey: deterministicUuid(
+              execution.run.runId,
+              `validation:repair:${String(execution.validationRepairCycle)}:run:${String(workflow.version)}`,
+            ),
             projectId: execution.run.projectId,
             reason: '一条龙流程进入正式剧本前执行确定性故事与连续性门禁。',
           });
     await this.#assertActive(execution.run.projectId, execution.run.runId, signal);
     if (report.status === 'blocked') {
       const hard = report.findings.filter(({ severity }) => severity === 'hard');
+      const remediationStageId = earliestGenerativeRemediationStage(hard);
+      const repairDetails = hard
+        .map(
+          ({ message, remediation }) =>
+            `${message}${remediation.instruction.trim().length > 0 ? ` 修复要求：${remediation.instruction}` : ''}`,
+        )
+        .join('；');
+      const repairReason = clip(
+        repairDetails.length > 0 ? repairDetails : '故事校验未通过，但没有返回可自动修复的硬诊断。',
+        2_000,
+      );
+      if (
+        remediationStageId !== null &&
+        execution.validationRepairCycle < MAX_AUTONOMOUS_VALIDATION_REPAIR_CYCLES
+      ) {
+        await this.#withRepository(execution.run.projectId, (repository) => {
+          const current = repository.getExecution(execution.run.runId);
+          return repository.scheduleValidationRepair({
+            expectedVersion: current.run.version,
+            occurredAt: this.#now(),
+            reason: repairReason,
+            remediationStageId,
+            runId: execution.run.runId,
+          });
+        });
+        return;
+      }
       await this.#withRepository(execution.run.projectId, (repository) => {
         const current = repository.getExecution(execution.run.runId);
         return repository.block({
-          code: hard[0]?.code ?? 'STORY_VALIDATION_BLOCKED',
+          code:
+            remediationStageId !== null
+              ? 'VALIDATION_REPAIR_LIMIT_REACHED'
+              : (hard[0]?.code ?? 'STORY_VALIDATION_BLOCKED'),
           expectedVersion: current.run.version,
-          message: clip(hard.map(({ message }) => message).join('；'), 500),
+          message: clip(
+            remediationStageId !== null
+              ? `AI 已自动修复 ${String(MAX_AUTONOMOUS_VALIDATION_REPAIR_CYCLES)} 轮，但校验仍未通过：${repairReason}`
+              : repairReason,
+            500,
+          ),
           occurredAt: this.#now(),
-          remediationStageId: hard[0]?.remediation.stageId ?? null,
+          remediationStageId,
           runId: execution.run.runId,
         });
       });
@@ -551,7 +628,10 @@ export class AutonomousStoryCreationService {
           workspace.currentHandoff?.scriptHandoffVersionId ?? null,
         expectedPlotPlanVersionId: requireWorkflowRef(workflow, 'plot_plan_version'),
         expectedStoryBaselineId: requireWorkflowRef(workflow, 'story_baseline'),
-        idempotencyKey: deterministicUuid(execution.run.runId, 'script_handoff:create'),
+        idempotencyKey: deterministicUuid(
+          execution.run.runId,
+          `script_handoff:repair:${String(execution.validationRepairCycle)}:create:${String(workflow.version)}`,
+        ),
         projectId: execution.run.projectId,
         reason: '用户已授权一条龙创作，锁定通过检查的故事与剧情规划供剧本生成使用。',
         validationReportVersionId: requireWorkflowRef(workflow, 'validation_report_version'),
@@ -699,6 +779,18 @@ function currentHardRequirementMessages(workflow: StoryDevelopmentWorkflow): rea
       .find(({ stageId }) => stageId === workflow.activeStageId)
       ?.requirements.filter(({ kind, satisfied }) => kind === 'hard' && !satisfied)
       .map(({ message }) => message) ?? []
+  );
+}
+
+function earliestGenerativeRemediationStage(
+  findings: readonly StoryValidationFinding[],
+): StoryWorkflowStageId | null {
+  return (
+    findings
+      .map(({ remediation }) => remediation.stageId)
+      .filter(isGenerativeStage)
+      .toSorted((left, right) => STORY_STAGES.indexOf(left) - STORY_STAGES.indexOf(right))[0] ??
+    null
   );
 }
 

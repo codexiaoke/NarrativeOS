@@ -147,6 +147,11 @@ function dropSceneTreatmentSchema(database: Database.Database): void {
 }
 
 export function dropStoryKnowledgeSchema(database: Database.Database): void {
+  database
+    .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0053_project_autonomous_story_repair'",
+    )
+    .run();
   const autonomousCreationPresent = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_autonomous_story_creation_runs'",
