@@ -34,6 +34,8 @@ const pointOfViewProfileShapeSchema = z
     pointOfViewEntityIndices: z.array(z.number().int()),
   })
   .passthrough();
+const directingProcessLanguagePattern =
+  /上一版|重(?:新)?生成|仅修正|修正过程|修改过程|用户反馈|指令执行|如约|供审阅|展示完整候选|previous version|regenerat(?:e|ed|ion)|user feedback/iu;
 export type SceneDirectingStagingContinuityValue = z.infer<typeof stagingContinuityShapeSchema>;
 
 export interface SceneDirectingStagingContinuityIssue {
@@ -55,6 +57,33 @@ export interface SceneDirectingPointOfViewConsistencyValue {
 export interface SceneDirectingPointOfViewConsistencyIssue {
   readonly message: string;
   readonly path: readonly (number | string)[];
+}
+
+export interface SceneDirectingProcessLanguageValue {
+  readonly approach?: string | undefined;
+  readonly summary?: string | undefined;
+}
+
+export interface SceneDirectingProcessLanguageIssue {
+  readonly message: string;
+  readonly path: readonly (number | string)[];
+}
+
+export function sceneDirectingProcessLanguageIssues(
+  output: SceneDirectingProcessLanguageValue,
+): readonly SceneDirectingProcessLanguageIssue[] {
+  const issues: SceneDirectingProcessLanguageIssue[] = [];
+  for (const field of ['summary', 'approach'] as const) {
+    const value = output[field];
+    if (value !== undefined && directingProcessLanguagePattern.test(value)) {
+      issues.push({
+        message:
+          'Final directing content must not mention candidate-generation or revision process.',
+        path: [field],
+      });
+    }
+  }
+  return issues;
 }
 
 export function sceneDirectingPointOfViewConsistencyIssues(
@@ -202,12 +231,17 @@ const sceneDirectingStagingSemanticSchema = stagingContinuityShapeSchema.superRe
 export const sceneDirectingSemanticOutputSchema = z
   .object({
     analysis: pointOfViewAnalysisShapeSchema.optional(),
+    approach: z.string().optional(),
     profile: pointOfViewProfileShapeSchema.nullable().optional(),
     staging: sceneDirectingStagingSemanticSchema,
+    summary: z.string().optional(),
   })
   .passthrough()
   .superRefine((output, context) => {
     for (const issue of sceneDirectingPointOfViewConsistencyIssues(output)) {
+      context.addIssue({ code: 'custom', message: issue.message, path: [...issue.path] });
+    }
+    for (const issue of sceneDirectingProcessLanguageIssues(output)) {
       context.addIssue({ code: 'custom', message: issue.message, path: [...issue.path] });
     }
   });

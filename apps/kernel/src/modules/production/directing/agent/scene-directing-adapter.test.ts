@@ -193,6 +193,27 @@ describe('Scene directing structured adapter', () => {
       );
     }
   });
+
+  it('rejects revision-process language from the final directing document', () => {
+    const output = modelOutput();
+    const result = sceneDirectingModelOutputSchema.safeParse({
+      ...output,
+      summary: '按用户反馈重生成上一版候选供审阅。',
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            message:
+              'Final directing content must not mention candidate-generation or revision process.',
+            path: ['summary'],
+          }),
+        ]),
+      );
+    }
+  });
 });
 
 function collectObjectKeys(value: unknown): readonly string[] {

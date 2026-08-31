@@ -82,11 +82,32 @@ describe('scene directing semantic output', () => {
       );
     }
   });
+
+  it('rejects revision-process language in final directing fields', () => {
+    const result = sceneDirectingSemanticOutputSchema.safeParse({
+      ...candidate('workbench'),
+      summary: '保留上一版结构，重生成完整候选供审阅。',
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            message:
+              'Final directing content must not mention candidate-generation or revision process.',
+            path: ['summary'],
+          }),
+        ]),
+      );
+    }
+  });
 });
 
 function candidate(exitAnchorKey: string) {
   return {
     analysis: { pointOfViewEntityIndices: [0] },
+    approach: '用工作台轴线保护对话与动作连续。',
     profile: { narrativePov: 'single_character', pointOfViewEntityIndices: [0] },
     staging: {
       movements: [
@@ -100,5 +121,6 @@ function candidate(exitAnchorKey: string) {
       participants: [{ entryAnchorKey: 'door', exitAnchorKey, storyEntityIndex: 0 }],
       spatialAnchors: [{ anchorKey: 'door' }, { anchorKey: 'workbench' }],
     },
+    summary: '人物先核实信号来源，再作出行动取舍。',
   };
 }

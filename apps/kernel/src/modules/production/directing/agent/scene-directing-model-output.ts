@@ -6,6 +6,7 @@ import {
 } from '@narrativeos/contracts';
 import {
   sceneDirectingPointOfViewConsistencyIssues,
+  sceneDirectingProcessLanguageIssues,
   sceneDirectingStagingContinuityIssues,
 } from '@narrativeos/contracts/internal';
 import { z } from 'zod';
@@ -215,6 +216,9 @@ export const sceneDirectingModelOutputSchema = z
   .strict()
   .superRefine((output, context) => {
     for (const issue of sceneDirectingPointOfViewConsistencyIssues(output)) {
+      context.addIssue({ code: 'custom', message: issue.message, path: [...issue.path] });
+    }
+    for (const issue of sceneDirectingProcessLanguageIssues(output)) {
       context.addIssue({ code: 'custom', message: issue.message, path: [...issue.path] });
     }
   });

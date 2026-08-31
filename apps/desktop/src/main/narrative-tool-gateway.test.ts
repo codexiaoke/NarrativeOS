@@ -278,6 +278,45 @@ describe('NarrativeToolGateway', () => {
     expect(binding.readAgentOutput?.()).toBeDefined();
   });
 
+  it('returns directing revision-process language errors before capturing Agent output', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issueAgent({
+      description: '提交场面导演候选。',
+      label: '场面导演候选',
+      name: 'submit_scene_directing_candidate',
+      parameters: { type: 'object' },
+    });
+    const client = await connect(binding);
+    const staging = {
+      movements: [],
+      participants: [
+        { entryAnchorKey: 'workbench', exitAnchorKey: 'workbench', storyEntityIndex: 0 },
+      ],
+      spatialAnchors: [{ anchorKey: 'workbench' }],
+    };
+
+    const invalid = await client.callTool({
+      arguments: { staging, summary: '保留上一版并重生成完整候选供审阅。' },
+      name: 'submit_scene_directing_candidate',
+    });
+    expect(invalid.isError).toBe(true);
+    expect(invalid.content).toEqual([
+      expect.objectContaining({
+        text: expect.stringContaining(
+          'Final directing content must not mention candidate-generation or revision process.',
+        ),
+      }),
+    ]);
+    expect(binding.readAgentOutput?.()).toBeUndefined();
+
+    const accepted = await client.callTool({
+      arguments: { staging, summary: '人物核实信号来源后决定先修设备。' },
+      name: 'submit_scene_directing_candidate',
+    });
+    expect(accepted.isError).not.toBe(true);
+    expect(binding.readAgentOutput?.()).toBeDefined();
+  });
+
   it('returns world-building semantic errors to the Agent before capturing output', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({
