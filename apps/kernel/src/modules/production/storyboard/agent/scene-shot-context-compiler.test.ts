@@ -16,6 +16,12 @@ describe('Scene Shot requested duration', () => {
         { denominator: 1, numerator: 30 },
       ),
     ).toBe(2_250);
+    expect(
+      extractRequestedTotalDurationFrames(
+        '时长硬性目标：9镜合计必须精确等于2250帧（30fps=75秒）。当前9镜基线帧数为210/240/150/290/210/150/270/270/290，合计2080帧；需在此基础上补足170帧差值，使合计达到2250帧。',
+        { denominator: 1, numerator: 30 },
+      ),
+    ).toBe(2_250);
   });
 
   it('converts an explicit seconds request with the released frame rate', () => {

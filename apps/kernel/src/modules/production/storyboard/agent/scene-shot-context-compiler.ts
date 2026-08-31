@@ -326,14 +326,12 @@ export function extractRequestedTotalDurationFrames(
   const requested = (pattern: RegExp): string | undefined => {
     const candidates = [...normalized.matchAll(pattern)].map((match, ordinal) => {
       const index = match.index ?? 0;
-      const prefix = normalized.slice(Math.max(0, index - 100), index);
+      const prefix = normalized.slice(Math.max(0, index - 60), index);
       const strongTarget = /目标|硬性|必须|精确|等于|做到|收敛到|调整为|合计\s*[=:：]/u.test(
         prefix,
       );
       const totalCue = /总时长|总计|合计|本场|全场|时长/u.test(prefix);
-      const deltaOrBaseline = /当前|原有|已有|只有|现为|差|增加|减少|补足|不足/u.test(
-        prefix.slice(-30),
-      );
+      const deltaOrBaseline = /当前|原有|已有|只有|现为|差|增加|减少|补足|不足/u.test(prefix);
       return {
         ordinal,
         score: (strongTarget ? 6 : 0) + (totalCue ? 2 : 0) - (deltaOrBaseline ? 10 : 0),
