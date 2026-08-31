@@ -35,6 +35,7 @@ import {
   plotStructureStageProposalSchema,
   STORY_DEVELOPMENT_WORKFLOW_DEFINITION_RELEASE_ID,
   type NarrativeOverview,
+  type PlotPlanVersion,
   type ProjectDetails,
   type SceneDirectingAgentWorkspace,
   type SceneShotAgentWorkspace,
@@ -90,6 +91,11 @@ const SCRIPT_ACTION_ID = 'b4efaf9c-a163-497e-98be-dce20eb85a2c';
 const DIALOGUE_LINE_ID = '7b8a50e3-8d91-45e2-848a-74792b34f88b';
 const PERFORMANCE_BEAT_ID = '570e94da-527f-4d80-a065-2a675614630a';
 const SCRIPT_CHANGE_SET_ID = 'f63a91fd-1f96-49cf-99d4-9aa19ee47080';
+const PLOT_PLAN_ID = '4bf61f3f-bbfc-43e8-b7e8-b07f3a1d1621';
+const PLOT_CHANGE_SET_ID = '51f8f405-aea0-4c3b-9040-5dd831ce3ffd';
+const PLOT_THREAD_ID = '62ef0b7e-c36e-49f9-935d-c49fb51e973c';
+const DRAMATIC_OBLIGATION_ID = '68c71ca2-d62f-4db0-8f0a-a172f5155423';
+const CLIMAX_CONTRACT_ID = '707e2357-70f2-44a5-8a58-87f7aa5f8637';
 const NOW = '2026-08-29T06:00:00.000Z';
 const GENERATION_HANDOFF_ID = 'de708a41-53c2-4a8f-a037-47cc2c5db3ec';
 const GENERATION_HANDOFF_VERSION_ID = '9e58866f-d3bb-4f26-abf3-50dac71e6b0f';
@@ -1082,6 +1088,61 @@ describe('NarrativeToolGateway', () => {
     });
   });
 
+  it('returns an adopted formal episode with its complete readable scene content', async () => {
+    const gateway = await startGateway(screenplayReadRequest());
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    const result = await client.callTool({
+      arguments: { episodeNumber: 1 },
+      name: 'script.get_episode',
+    });
+
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      message: '第 1 集已由创作者采用并写入项目正式内容。',
+      script: {
+        adoptionStatus: 'adopted',
+        scenes: [
+          {
+            actionBlockCount: 1,
+            beats: [
+              {
+                beatContractId: BEAT_CONTRACT_ID,
+                elementCount: 3,
+                realizationSummary: '船票让林舟第一次怀疑父亲仍在传递信息。',
+              },
+            ],
+            dialogueCount: 1,
+            dialogueInteractions: [],
+            elements: [
+              {
+                kind: 'action',
+                text: '林舟推开灯塔铁门，先听见雾笛，再看见桌上的湿船票。',
+              },
+              {
+                kind: 'dialogue',
+                speaker: { name: '林舟' },
+                speechPresentationIntent: 'on_screen',
+                targetDurationMilliseconds: 2_000,
+                text: '谁把船票放在这里？',
+              },
+              {
+                durationIntent: { kind: 'qualitative', value: 'short' },
+                kind: 'performance',
+                note: '问完后短促地吸一口气。',
+              },
+            ],
+            productionNotes: '保持低照度和克制表演。',
+          },
+        ],
+        status: 'formal_draft',
+        totalScenes: 1,
+      },
+      state: 'ready',
+    });
+    expect(JSON.stringify(result.structuredContent)).not.toContain('dialogueSample');
+  });
+
   it('answers “这个项目的分镜做到哪了” with a bounded user-facing status', async () => {
     const request = kernelRequest();
     const gateway = await startGateway(request);
@@ -1477,6 +1538,34 @@ function screenplayRequest(readiness: 'actionable' | 'none' | 'stale' = 'none') 
       return screenplayWorkspaceSuccess(request, screenplayRejectedWorkspace);
     }
     throw new Error(`Unexpected Kernel operation: ${request.operation}`);
+  });
+}
+
+function screenplayReadRequest() {
+  const base = kernelRequest();
+  return vi.fn(async (request: InternalKernelRequest): Promise<InternalKernelResponse> => {
+    if (request.operation === NARRATIVE_GET_PLOT_PLAN_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: { currentVersion: screenplayPlotPlan, projectId: PROJECT_ID, state: 'ready' },
+      };
+    }
+    if (request.operation === NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION) {
+      return screenplayWorkspaceSuccess(request, screenplayAdoptedWorkspace);
+    }
+    if (request.operation === NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: { items: [structuredScriptVersion], projectId: PROJECT_ID, state: 'ready' },
+      };
+    }
+    return base(request);
   });
 }
 
@@ -2162,6 +2251,163 @@ const worldState: WorldStateSnapshot = {
   events: [],
   inverseRelations: [],
 };
+
+const screenplayPlotPlan = {
+  arcContracts: [],
+  beatContracts: [
+    {
+      action: '林舟检查桌上的湿船票。',
+      beatContractId: BEAT_CONTRACT_ID,
+      createdAt: NOW,
+      createdBy: 'user',
+      goal: '确认船票是谁留下的。',
+      informationChange: '船票背面的记号指向父亲。',
+      nextBeatContractId: null,
+      order: 0,
+      previousBeatContractId: null,
+      reaction: '林舟压低声音询问楼上是否有人。',
+      referencedStoryEventIds: [],
+      sceneContractId: SCENE_CONTRACT_ID,
+      stateDeltaRequirements: [],
+      version: 1,
+    },
+  ],
+  branchId: MAIN_BRANCH_ID,
+  canonScopeId: CANON_SCOPE_ID,
+  climaxContract: {
+    activeChoice: '林舟选择公开父亲留下的证据。',
+    aftermath: '港口开始共同面对旧事故。',
+    allowedUnresolvedObligationIds: [],
+    climaxContractId: CLIMAX_CONTRACT_ID,
+    cost: '林舟必须承担真相带来的关系破裂。',
+    createdAt: NOW,
+    createdBy: 'user',
+    failureRisk: '证据被毁，旧事故继续被掩盖。',
+    finalCharacterState: '林舟接受同伴共同作证。',
+    irreversibleStateDeltaRequirements: [
+      {
+        fromState: 'opened',
+        kind: 'obligation_transition_required',
+        obligationId: DRAMATIC_OBLIGATION_ID,
+        toState: 'fulfilled',
+      },
+    ],
+    mustResolveObligationIds: [DRAMATIC_OBLIGATION_ID],
+    opposingForce: '试图继续掩盖事故的人。',
+    predecessorStoryEventIds: [],
+    primaryPlotThreadId: PLOT_THREAD_ID,
+    protagonistCharacterId: '735a49c2-fd8a-4648-b73d-5ce119086d95',
+    requiredSetupObligationIds: [DRAMATIC_OBLIGATION_ID],
+    themeQuestion: '公开真相是否值得个人代价？',
+    version: 1,
+  },
+  contentHash: '7'.repeat(64),
+  createdAt: NOW,
+  createdBy: 'user',
+  dramaticObligations: [
+    {
+      actualPayoffSceneContractId: SCENE_CONTRACT_ID,
+      authorReason: null,
+      createdAt: NOW,
+      createdBy: 'user',
+      dramaticObligationId: DRAMATIC_OBLIGATION_ID,
+      expectedPayoff: '船票背面的记号揭示父亲仍在传递线索。',
+      importance: 5,
+      kind: 'promise',
+      lifecycleState: 'fulfilled',
+      payoffDiscourseRange: { endOrdinal: 2, startOrdinal: 1 },
+      plotThreadId: PLOT_THREAD_ID,
+      setupSceneContractId: SCENE_CONTRACT_ID,
+      title: '父亲留下的线索',
+      version: 1,
+    },
+  ],
+  episodeContracts: [
+    {
+      createdAt: NOW,
+      createdBy: 'user',
+      endingHook: '楼上传来一声木板轻响。',
+      episodeContractId: EPISODE_CONTRACT_ID,
+      episodeNumber: 1,
+      logline: '林舟在旧灯塔发现一张不该出现的湿船票。',
+      openingHook: '雾笛声先进入空无一人的灯塔。',
+      sceneContractIds: [SCENE_CONTRACT_ID],
+      seasonNumber: 1,
+      targetDurationSeconds: 90,
+      title: '雾灯',
+      version: 1,
+    },
+  ],
+  ontologyReleaseId: 'core:narrative:v1',
+  plotChangeSet: {
+    actor: 'user',
+    createdAt: NOW,
+    fromPlotPlanVersionId: null,
+    plotChangeSetId: PLOT_CHANGE_SET_ID,
+    reason: '建立测试剧情规划。',
+    toPlotPlanVersionId: PLOT_PLAN_VERSION_ID,
+  },
+  plotPlanId: PLOT_PLAN_ID,
+  plotPlanVersionId: PLOT_PLAN_VERSION_ID,
+  plotThreads: [
+    {
+      arcContractIds: [],
+      conflict: '林舟必须在追查真相和保护自己之间选择。',
+      createdAt: NOW,
+      createdBy: 'user',
+      endSceneContractId: SCENE_CONTRACT_ID,
+      endingRequirement: '湿船票推动林舟继续调查。',
+      goal: '查明父亲失踪和幽灵船之间的关系。',
+      kind: 'primary',
+      participantCharacterIds: ['735a49c2-fd8a-4648-b73d-5ce119086d95'],
+      phase: 'setup',
+      plotThreadId: PLOT_THREAD_ID,
+      startSceneContractId: SCENE_CONTRACT_ID,
+      title: '雾灯线索',
+      version: 1,
+    },
+  ],
+  projectId: PROJECT_ID,
+  realityFrameId: MAIN_REALITY_FRAME_ID,
+  reason: '建立可用于剧本读取测试的正式剧情规划。',
+  reviewStatus: 'accepted',
+  sceneContracts: [
+    {
+      advancesObligationIds: [DRAMATIC_OBLIGATION_ID],
+      closesObligationIds: [DRAMATIC_OBLIGATION_ID],
+      createdAt: NOW,
+      createdBy: 'user',
+      disclosureContract: { allowedReveals: [], mustNotRevealPropositionIds: [] },
+      discourseRange: { endOrdinal: 2, startOrdinal: 1 },
+      exitState: '林舟决定继续追查父亲留下的线索。',
+      forbiddenStoryEventIds: [],
+      goal: '确认湿船票的来源。',
+      hook: '船票背面有父亲惯用的记号。',
+      locationStoryEntityId: '83b8f769-d3f7-48fe-a627-70bb87ea49b2',
+      nextPreconditions: ['林舟已经取得湿船票。'],
+      obstacle: '灯塔内可能还有未知的人。',
+      plotThreadIds: [PLOT_THREAD_ID],
+      povCharacterId: '735a49c2-fd8a-4648-b73d-5ce119086d95',
+      preconditions: ['林舟进入旧灯塔。'],
+      presentCharacterIds: ['735a49c2-fd8a-4648-b73d-5ce119086d95'],
+      productionNotes: '',
+      realizationConstraints: ['保持单一视角。'],
+      requiredActions: ['林舟检查湿船票。'],
+      requiredChoices: [],
+      requiredStoryEventIds: [],
+      sceneContractId: SCENE_CONTRACT_ID,
+      stateDeltaRequirements: [],
+      title: '检查湿船票',
+      turn: '船票背面的记号指向父亲。',
+      version: 1,
+      worldRange: { endOrdinal: 2, startOrdinal: 1 },
+    },
+  ],
+  sceneTreatments: [],
+  storyBaseline: worldState.baseline,
+  themeStatement: '公开真相需要承担代价。',
+  version: 1,
+} satisfies PlotPlanVersion;
 
 const screenplayDraft: StructuredScriptDraft = {
   actionBlocks: [

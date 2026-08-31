@@ -45,6 +45,8 @@ const MAX_BEATS_PER_SCENE = 8;
 const MAX_EPISODE_SUMMARIES = 30;
 const MAX_OBLIGATION_SUMMARIES = 30;
 const MAX_PLOT_SCENES = 12;
+const MAX_SCRIPT_BEATS_PER_SCENE = 60;
+const MAX_SCRIPT_DIALOGUE_INTERACTIONS_PER_SCENE = 60;
 const MAX_SCENE_ELEMENTS = 60;
 const MAX_SCRIPT_SCENE_SUMMARIES = 24;
 const MAX_STORYBOARD_ISSUES = 20;
@@ -538,20 +540,23 @@ export class ProjectAgentQueryService {
     return {
       contractVersion: 1,
       episode: toEpisodeSummary(episode),
+      message: `第 ${episodeNumber} 集已由创作者采用并写入项目正式内容。`,
       projectName: context.project.name,
       script: {
+        adoptionStatus: 'adopted',
         language: script.language,
         scenes: script.scenes
           .toSorted((left, right) => left.order - right.order)
           .slice(0, MAX_SCRIPT_SCENE_SUMMARIES)
-          .map((scene) => toScriptSceneSummary(script, scene.scriptSceneId, names)),
+          .map((scene) => expandScriptScene(script, scene.scriptSceneId, names)),
         scenesTruncated: script.scenes.length > MAX_SCRIPT_SCENE_SUMMARIES,
+        status: 'formal_draft',
         structuredScriptVersionId: script.structuredScriptVersionId,
         title: script.title,
         totalScenes: script.scenes.length,
         version: script.version,
       },
-      state: episodeState.state,
+      state: 'ready',
     };
   }
 
@@ -1082,42 +1087,6 @@ function scriptUnavailable(projectName: string, episodeNumber: number, state: st
   return { contractVersion: 1, episodeNumber, projectName, script: null, state };
 }
 
-function toScriptSceneSummary(
-  script: StructuredScriptVersion,
-  scriptSceneId: string,
-  names: ReadonlyMap<string, string>,
-) {
-  const scene = script.scenes.find((candidate) => candidate.scriptSceneId === scriptSceneId);
-  if (scene === undefined) {
-    throw new ProjectAgentToolError('SCRIPT_SCENE_NOT_FOUND', '剧本场景索引不一致。');
-  }
-  const beatIds = new Set(
-    script.scriptBeats
-      .filter((beat) => beat.scriptSceneId === scriptSceneId)
-      .map((beat) => beat.scriptBeatId),
-  );
-  const dialogue = script.dialogueLines.filter((line) => beatIds.has(line.scriptBeatId));
-  return {
-    actionBlockCount: script.actionBlocks.filter((action) => beatIds.has(action.scriptBeatId))
-      .length,
-    dialogueCount: dialogue.length,
-    dialogueSample: dialogue
-      .toSorted((left, right) => left.order - right.order)
-      .slice(0, 4)
-      .map((line) => ({
-        speaker: resolveEntityRef(line.speakerCharacterId, names),
-        text: clipText(line.text, 300),
-      })),
-    entryText: clipText(scene.entryText, 500),
-    exitText: clipText(scene.exitText, 500),
-    heading: scene.heading,
-    order: scene.order,
-    sceneContractId: scene.sceneContractId,
-    scriptSceneId: scene.scriptSceneId,
-    summary: clipText(scene.summary, 500),
-  };
-}
-
 function findScriptScene(scripts: StructuredScriptCollection, sceneId: string) {
   for (const script of scripts.items.toSorted((left, right) => right.version - left.version)) {
     const scene = script.scenes.find(
@@ -1140,32 +1109,41 @@ function expandScriptScene(
   const beats = script.scriptBeats
     .filter((beat) => beat.scriptSceneId === scriptSceneId)
     .toSorted((left, right) => left.order - right.order);
-  const elements = beats.flatMap((beat) => {
+  const includedBeats = beats.slice(0, MAX_SCRIPT_BEATS_PER_SCENE);
+  const elements = includedBeats.flatMap((beat) => {
     const actions = script.actionBlocks
       .filter((action) => action.scriptBeatId === beat.scriptBeatId)
       .map((action) => ({
         id: action.scriptActionBlockId,
         kind: 'action' as const,
         order: action.order,
+        referencedStoryEventIds: action.referencedStoryEventIds,
         text: clipText(action.text, 800),
       }));
     const dialogue = script.dialogueLines
       .filter((line) => line.scriptBeatId === beat.scriptBeatId)
       .map((line) => ({
+        communicatedPropositionIds: line.communicatedPropositionIds,
+        continuationOfDialogueLineId: line.continuationOfDialogueLineId,
         deliveryIntent: line.deliveryIntent,
         emotionalIntent: line.emotionalIntent,
         id: line.dialogueLineId,
+        isVoiceOver: line.isVoiceOver,
         kind: 'dialogue' as const,
         order: line.order,
+        referencedStoryEventIds: line.referencedStoryEventIds,
         speaker: resolveEntityRef(line.speakerCharacterId, names),
         speechPresentationIntent: line.speechPresentationIntent,
+        targetDurationMilliseconds: line.targetDurationMilliseconds,
         text: clipText(line.text, 800),
       }));
     const performance = script.performanceBeats
       .filter((item) => item.scriptBeatId === beat.scriptBeatId)
       .map((item) => ({
+        actionBlockId: item.actionBlockId,
         audibility: item.audibility,
         characters: item.characterIds.map((id) => resolveEntityRef(id, names)),
+        durationIntent: item.durationIntent,
         id: item.scriptPerformanceBeatId,
         kind: 'performance' as const,
         note: clipText(item.note, 500),
@@ -1176,7 +1154,65 @@ function expandScriptScene(
       .toSorted((left, right) => left.order - right.order)
       .map((item) => ({ ...item, beatOrder: beat.order }));
   });
+  const sceneBeatIds = new Set(beats.map((beat) => beat.scriptBeatId));
+  const dialogueById = new Map(
+    script.dialogueLines
+      .filter((line) => sceneBeatIds.has(line.scriptBeatId))
+      .map((line) => [line.dialogueLineId, line]),
+  );
+  const dialogueInteractions = script.dialogueInteractions
+    .filter(
+      (interaction) =>
+        dialogueById.has(interaction.anchorDialogueLineId) &&
+        dialogueById.has(interaction.entrantDialogueLineId),
+    )
+    .slice(0, MAX_SCRIPT_DIALOGUE_INTERACTIONS_PER_SCENE)
+    .map((interaction) => {
+      const anchor = dialogueById.get(interaction.anchorDialogueLineId);
+      const entrant = dialogueById.get(interaction.entrantDialogueLineId);
+      if (anchor === undefined || entrant === undefined) {
+        throw new ProjectAgentToolError('SCRIPT_SCENE_NOT_FOUND', '剧本对白互动索引不一致。');
+      }
+      return {
+        anchor: {
+          dialogueLineId: anchor.dialogueLineId,
+          speaker: resolveEntityRef(anchor.speakerCharacterId, names),
+          text: clipText(anchor.text, 500),
+        },
+        dialogueInteractionId: interaction.dialogueInteractionId,
+        entrant: {
+          dialogueLineId: entrant.dialogueLineId,
+          speaker: resolveEntityRef(entrant.speakerCharacterId, names),
+          text: clipText(entrant.text, 500),
+        },
+        interactionIntent: interaction.interactionIntent,
+        overlapIntent: interaction.overlapIntent,
+        reason: clipText(interaction.reason, 500),
+        timingRelation: interaction.timingRelation,
+      };
+    });
   return {
+    actionBlockCount: script.actionBlocks.filter((action) => sceneBeatIds.has(action.scriptBeatId))
+      .length,
+    beats: includedBeats.map((beat) => ({
+      beatContractId: beat.beatContractId,
+      elementCount:
+        script.actionBlocks.filter((item) => item.scriptBeatId === beat.scriptBeatId).length +
+        script.dialogueLines.filter((item) => item.scriptBeatId === beat.scriptBeatId).length +
+        script.performanceBeats.filter((item) => item.scriptBeatId === beat.scriptBeatId).length,
+      order: beat.order,
+      realizationSummary: beat.realizationSummary,
+      scriptBeatId: beat.scriptBeatId,
+    })),
+    beatsTruncated: beats.length > MAX_SCRIPT_BEATS_PER_SCENE,
+    dialogueCount: script.dialogueLines.filter((line) => sceneBeatIds.has(line.scriptBeatId)).length,
+    dialogueInteractions,
+    dialogueInteractionsTruncated:
+      script.dialogueInteractions.filter(
+        (interaction) =>
+          dialogueById.has(interaction.anchorDialogueLineId) &&
+          dialogueById.has(interaction.entrantDialogueLineId),
+      ).length > MAX_SCRIPT_DIALOGUE_INTERACTIONS_PER_SCENE,
     elements: elements.slice(0, MAX_SCENE_ELEMENTS),
     elementsTruncated: elements.length > MAX_SCENE_ELEMENTS,
     entryText: scene.entryText,

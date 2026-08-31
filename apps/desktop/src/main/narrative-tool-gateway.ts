@@ -369,7 +369,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'script.get_episode',
       {
         description:
-          '按集数读取正式分集剧本摘要和各场动作、对白概况。用户询问某一集写了什么、有哪些场或是否已有剧本时调用。',
+          '按集数读取创作者已经采用并写入项目的正式分集剧本草稿，返回各场完整节拍、顺序化动作/对白/表演、制作提示与对白互动。用户询问某一集写了什么、有哪些场、完整剧本或是否已有正式剧本时调用；返回 ready/adopted 表示已经采用，不是待确认候选。',
         inputSchema: scriptGetEpisodeArgumentsSchema.shape,
       },
       async ({ episodeNumber }) => runTool(() => queries.getScriptEpisode(episodeNumber)),
@@ -378,7 +378,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'script.get_scene',
       {
         description:
-          '按 scriptSceneId 或 sceneContractId 读取一场正式剧本的动作、对白、表演节拍和互动。sceneId 必须来自剧情或剧本工具。',
+          '按 scriptSceneId 或 sceneContractId 读取一场已采用正式剧本的节拍、顺序化动作/对白/表演、制作提示和对白互动。sceneId 必须来自剧情或剧本工具。',
         inputSchema: scriptGetSceneArgumentsSchema.shape,
       },
       async ({ sceneId }) => runTool(() => queries.getScriptScene(sceneId)),
