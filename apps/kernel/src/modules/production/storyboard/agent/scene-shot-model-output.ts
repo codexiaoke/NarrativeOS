@@ -228,6 +228,7 @@ export interface SceneShotReferenceContext {
   readonly heightPixels: number;
   readonly privacy: 'cloud_allowed' | 'local_only';
   readonly propositionIds: readonly string[];
+  readonly requestedTotalDurationFrames: number | null;
   readonly scaleConceptIds: readonly string[];
   readonly sceneRef: ShotPlanDraft['scriptSceneRef'];
   readonly spatialAnchorIds: readonly string[];
@@ -245,7 +246,7 @@ export function compileSceneShotModelOutput(
   }
   assertRequiredCoverage(output, references.coverageUnits);
   const shots = output.shots.map((shot) => compileShot(shot, references));
-  return sceneShotAgentProposalSchema.parse({
+  const proposal = sceneShotAgentProposalSchema.parse({
     openQuestions: output.openQuestions,
     sequence: shots.map((shot) => ({
       shotId: shot.shotId,
@@ -256,6 +257,8 @@ export function compileSceneShotModelOutput(
     shots,
     summary: output.summary,
   });
+  assertRequestedTotalDuration(proposal.sequence, references.requestedTotalDurationFrames);
+  return proposal;
 }
 
 function compileRevision(
@@ -306,7 +309,7 @@ function compileRevision(
       },
     });
   });
-  return sceneShotAgentProposalSchema.parse({
+  const proposal = sceneShotAgentProposalSchema.parse({
     openQuestions: output.openQuestions,
     sequence: references.currentShots.map((current, shotIndex) => ({
       shotId: current.plan.shotId,
@@ -318,6 +321,8 @@ function compileRevision(
     shots,
     summary: output.summary,
   });
+  assertRequestedTotalDuration(proposal.sequence, references.requestedTotalDurationFrames);
+  return proposal;
 }
 
 function compileContinuityRevision(
@@ -487,6 +492,20 @@ function assertRequiredCoverage(
     throw new ProductionShotError(
       'VALIDATION_ERROR',
       `Scene Shot output omitted required coverage-unit index ${String(missing)}.`,
+    );
+  }
+}
+
+function assertRequestedTotalDuration(
+  sequence: SceneShotAgentProposal['sequence'],
+  requestedTotalDurationFrames: number | null,
+): void {
+  if (requestedTotalDurationFrames === null) return;
+  const actual = sequence.reduce((sum, item) => sum + item.targetDurationFrames, 0);
+  if (actual !== requestedTotalDurationFrames) {
+    throw new ProductionShotError(
+      'VALIDATION_ERROR',
+      `Shot sequence totals ${String(actual)} frames, but the creator requested exactly ${String(requestedTotalDurationFrames)} frames. Revise targetDurationFrames so the sequence sum is ${String(requestedTotalDurationFrames)}.`,
     );
   }
 }

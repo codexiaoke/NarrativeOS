@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+
+import { extractRequestedTotalDurationFrames } from './scene-shot-context-compiler';
+
+describe('Scene Shot requested duration', () => {
+  it('prefers an explicit total frame count over the accompanying seconds', () => {
+    expect(
+      extractRequestedTotalDurationFrames('30fps 下总计 2250 帧（75 秒）', {
+        denominator: 1,
+        numerator: 30,
+      }),
+    ).toBe(2_250);
+  });
+
+  it('converts an explicit seconds request with the released frame rate', () => {
+    expect(
+      extractRequestedTotalDurationFrames('把本场精确收敛到 75 秒', {
+        denominator: 1,
+        numerator: 24,
+      }),
+    ).toBe(1_800);
+  });
+
+  it('does not invent a duration when the creator did not request one', () => {
+    expect(
+      extractRequestedTotalDurationFrames('保持九个镜头的节奏。', {
+        denominator: 1,
+        numerator: 30,
+      }),
+    ).toBeNull();
+    expect(
+      extractRequestedTotalDurationFrames('每个镜头至少保留 120 帧。', {
+        denominator: 1,
+        numerator: 30,
+      }),
+    ).toBeNull();
+  });
+});

@@ -137,6 +137,63 @@ describe('scene Shot model output', () => {
     );
   });
 
+  it('rejects model arithmetic that misses the creator requested total frame count', () => {
+    const references = createReferences();
+    const initial = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse(createOutput()),
+      references,
+    );
+    const draft = initial.shots[0];
+    if (draft === undefined) throw new Error('Expected an initial Shot draft.');
+    const current = buildShotPlanVersion({
+      createdAt: '2026-09-01T00:00:00.000Z',
+      current: null,
+      draft,
+      ids: {
+        changeSetId: randomUUID(),
+        impactAssessmentId: randomUUID(),
+        versionId: randomUUID(),
+      },
+      lineage: { kind: 'original', sourceShotIds: [] },
+      projectId: randomUUID(),
+      reason: '建立镜头。',
+    });
+    references.baseShotSequenceVersionId = randomUUID();
+    references.currentShots = [
+      {
+        plan: current,
+        sequenceItem: {
+          ordinal: 0,
+          productionCode: 'SH001',
+          sequenceItemId: randomUUID(),
+          shotPlanVersionId: current.shotPlanVersionId,
+          targetDurationFrames: 240,
+          transitionIn: 'cut',
+          transitionOut: 'cut',
+        },
+      },
+    ];
+    references.requestedTotalDurationFrames = 300;
+
+    expect(() =>
+      compileSceneShotModelOutput(
+        sceneShotModelOutputSchema.parse({
+          openQuestions: [],
+          proposalKind: 'revision',
+          shotChanges: [{ continuity: [], shotIndex: 0, targetDurationFrames: 280 }],
+          shots: [],
+          summary: '调整总时长。',
+        }),
+        references,
+      ),
+    ).toThrowError(
+      expect.objectContaining({
+        code: 'VALIDATION_ERROR',
+        message: expect.stringContaining('requested exactly 300 frames'),
+      }),
+    );
+  });
+
   it('rejects a revision that references an unknown current Shot index', () => {
     const references = createReferences();
     references.baseShotSequenceVersionId = randomUUID();
@@ -174,6 +231,7 @@ function createReferences(): Mutable<SceneShotReferenceContext> {
     heightPixels: 1080,
     privacy: 'local_only',
     propositionIds: [randomUUID()],
+    requestedTotalDurationFrames: null,
     scaleConceptIds: ['nos.cinema.camera.shot_scale.wide'],
     sceneRef: { scriptSceneId: randomUUID(), version: 1 },
     spatialAnchorIds: [randomUUID(), randomUUID()],

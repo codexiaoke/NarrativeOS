@@ -107,6 +107,10 @@ export function compileSceneShotContext(input: {
     privacy:
       delivery.deliveryClassification.privacy === 'local-only' ? 'local_only' : 'cloud_allowed',
     propositionIds,
+    requestedTotalDurationFrames: extractRequestedTotalDurationFrames(
+      input.instruction,
+      delivery.deliverySpecification.frameRate,
+    ),
     scaleConceptIds: scaleConcepts.map((concept) => concept.conceptId),
     sceneRef: {
       scriptSceneId: scene.scene.scriptSceneId,
@@ -146,6 +150,7 @@ export function compileSceneShotContext(input: {
       privacy: delivery.deliveryClassification.privacy,
       widthPixels: delivery.deliverySpecification.widthPixels,
     },
+    requestedTotalDurationFrames: references.requestedTotalDurationFrames,
     directing: {
       approach: directing.currentProfile?.visualPrinciples ?? [],
       conflict: scene.dramaticAnalysis?.conflict ?? null,
@@ -311,6 +316,32 @@ export function compileSceneShotContext(input: {
     systemPrompt,
     userPrompt,
   };
+}
+
+export function extractRequestedTotalDurationFrames(
+  instruction: string,
+  frameRate: { readonly denominator: number; readonly numerator: number },
+): number | null {
+  const normalized = instruction.replaceAll(',', '');
+  const durationCue = /总时长|总计|合计|本场|全场|精确|收敛|调整|时长/u;
+  const requested = (pattern: RegExp): string | undefined =>
+    [...normalized.matchAll(pattern)]
+      .filter((match) => {
+        const index = match.index ?? 0;
+        return durationCue.test(normalized.slice(Math.max(0, index - 60), index));
+      })
+      .at(-1)?.[1];
+  const explicitFrames = requested(/(\d{1,9})\s*帧/gu);
+  if (explicitFrames !== undefined) {
+    const value = Number(explicitFrames);
+    return Number.isSafeInteger(value) && value > 0 ? value : null;
+  }
+  const explicitSeconds = requested(/(\d{1,6}(?:\.\d{1,3})?)\s*秒/gu);
+  if (explicitSeconds === undefined) return null;
+  const seconds = Number(explicitSeconds);
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  const frames = Math.round((seconds * frameRate.numerator) / frameRate.denominator);
+  return Number.isSafeInteger(frames) && frames > 0 ? frames : null;
 }
 
 function resolveSubjects(
