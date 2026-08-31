@@ -52,6 +52,7 @@ import { STORY_KNOWLEDGE_MIGRATION_SQL } from './story-knowledge-migration';
 import { STORY_KNOWLEDGE_VERSIONED_LINKS_MIGRATION_SQL } from './story-knowledge-versioned-links-migration';
 import { AUTONOMOUS_STORY_CREATION_MIGRATION_SQL } from './autonomous-story-creation-migration';
 import { AUTONOMOUS_STORY_REPAIR_MIGRATION_SQL } from './autonomous-story-repair-migration';
+import { AUTONOMOUS_PRODUCTION_CREATION_MIGRATION_SQL } from './autonomous-production-creation-migration';
 import { createCoreStoryKnowledgeOntologySeedSql } from '../../story-knowledge/domain/core-story-ontology';
 
 interface SqlMigration {
@@ -1410,6 +1411,10 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0053_project_autonomous_story_repair',
     sql: AUTONOMOUS_STORY_REPAIR_MIGRATION_SQL,
   },
+  {
+    id: '0054_project_autonomous_scene_creation',
+    sql: AUTONOMOUS_PRODUCTION_CREATION_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -1482,6 +1487,8 @@ export const PROJECT_STORY_KNOWLEDGE_VERSIONED_LINKS_MIGRATION_ID =
 export const PROJECT_AUTONOMOUS_STORY_CREATION_MIGRATION_ID =
   '0052_project_autonomous_story_creation';
 export const PROJECT_AUTONOMOUS_STORY_REPAIR_MIGRATION_ID = '0053_project_autonomous_story_repair';
+export const PROJECT_AUTONOMOUS_SCENE_CREATION_MIGRATION_ID =
+  '0054_project_autonomous_scene_creation';
 
 export function findFirstPendingProjectMigrationId(
   database: Database.Database,

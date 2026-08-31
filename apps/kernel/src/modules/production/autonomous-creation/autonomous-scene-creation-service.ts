@@ -1,0 +1,653 @@
+import { createHash, randomUUID } from 'node:crypto';
+
+import type {
+  AutonomousSceneCreationRun,
+  AutonomousSceneCreationStageId,
+  ProductionCancelAutonomousSceneCreationRequest,
+  ProductionGetAutonomousSceneCreationRequest,
+  ProductionStartAutonomousSceneCreationRequest,
+  SceneDirectingAgentWorkspace,
+  SceneShotAgentWorkspace,
+  StoryboardPanelAgentWorkspace,
+} from '@narrativeos/contracts';
+import type { Logger } from '@narrativeos/diagnostics';
+
+import type { SceneDirectingAgentService } from '../directing/agent/scene-directing-agent-service';
+import type { ProjectScopeResolver } from '../directing/application/ports';
+import type { SceneShotAgentService } from '../storyboard/agent/scene-shot-agent-service';
+import type { StoryboardPanelAgentService } from '../storyboard/agent/storyboard-panel-agent-service';
+import { ProductionStoryboardError } from '../storyboard/domain/storyboard-panels';
+import {
+  SqliteAutonomousSceneCreationRepository,
+  type AutonomousSceneCreationExecution,
+} from './sqlite-autonomous-scene-creation-repository';
+
+const ACTIVE_CHILD_STATUSES = new Set(['prepared', 'running', 'reviewable']);
+const TERMINAL_RUN_STATUSES = new Set(['blocked', 'cancelled', 'completed', 'failed']);
+const MAX_STAGE_ATTEMPTS = 3;
+
+type StageWorkspace =
+  SceneDirectingAgentWorkspace | SceneShotAgentWorkspace | StoryboardPanelAgentWorkspace;
+
+export class AutonomousSceneCreationService {
+  readonly #controllers = new Map<string, AbortController>();
+  readonly #resumeLocks = new Map<string, Promise<AutonomousSceneCreationExecution>>();
+  readonly #tasks = new Map<string, Promise<void>>();
+  readonly #now: () => string;
+  readonly #pause: (milliseconds: number, signal: AbortSignal) => Promise<void>;
+
+  public constructor(
+    private readonly options: {
+      readonly directing: Pick<
+        SceneDirectingAgentService,
+        'adopt' | 'cancel' | 'getWorkspace' | 'reject' | 'start'
+      >;
+      readonly logger: Logger;
+      readonly panels: Pick<
+        StoryboardPanelAgentService,
+        'adopt' | 'cancel' | 'getWorkspace' | 'reject' | 'start'
+      >;
+      readonly projectScopes: ProjectScopeResolver;
+      readonly shots: Pick<
+        SceneShotAgentService,
+        'adopt' | 'cancel' | 'getWorkspace' | 'reject' | 'start'
+      >;
+      readonly now?: (() => string) | undefined;
+      readonly pause?: ((milliseconds: number, signal: AbortSignal) => Promise<void>) | undefined;
+    },
+  ) {
+    this.#now = options.now ?? (() => new Date().toISOString());
+    this.#pause = options.pause ?? abortablePause;
+  }
+
+  public async start(
+    input: ProductionStartAutonomousSceneCreationRequest['payload'],
+  ): Promise<AutonomousSceneCreationRun> {
+    const intentHash = createHash('sha256')
+      .update(
+        JSON.stringify({
+          instruction: input.instruction,
+          provider: input.provider,
+          scriptSceneId: input.scriptSceneId,
+          target: input.target,
+        }),
+      )
+      .digest('hex');
+    let execution = await this.#withRepository(input.projectId, (repository) =>
+      repository.startOrReplay({
+        createdAt: this.#now(),
+        idempotencyKey: input.idempotencyKey,
+        instruction: input.instruction,
+        intentHash,
+        provider: input.provider,
+        runId: randomUUID(),
+        scriptSceneId: input.scriptSceneId,
+      }),
+    );
+    execution = await this.#resumeAndKick(execution);
+    return execution.run;
+  }
+
+  public async get(
+    input: ProductionGetAutonomousSceneCreationRequest['payload'],
+  ): Promise<AutonomousSceneCreationRun> {
+    let execution = await this.#withRepository(input.projectId, (repository) =>
+      repository.getExecution(input.runId, input.scriptSceneId),
+    );
+    if (
+      (execution.run.status === 'queued' || execution.run.status === 'running') &&
+      !this.#tasks.has(execution.run.runId)
+    ) {
+      execution = await this.#resumeAndKick(execution);
+    }
+    return execution.run;
+  }
+
+  public async recover(projectIds: readonly string[]): Promise<void> {
+    await Promise.all(
+      projectIds.map(async (projectId) => {
+        try {
+          const executions = await this.#withRepository(projectId, (repository) =>
+            repository.listActiveExecutions(),
+          );
+          await Promise.all(executions.map((execution) => this.#resumeAndKick(execution)));
+        } catch {
+          this.options.logger.warn('production.autonomous-scene-creation-recovery-failed', {
+            projectId,
+          });
+        }
+      }),
+    );
+  }
+
+  public async cancel(
+    input: ProductionCancelAutonomousSceneCreationRequest['payload'],
+  ): Promise<AutonomousSceneCreationRun> {
+    let execution = await this.#withRepository(input.projectId, (repository) =>
+      repository.getExecutionByRunId(input.runId),
+    );
+    execution = await this.#withRepository(input.projectId, (repository) =>
+      repository.requestCancel({
+        idempotencyKey: input.idempotencyKey,
+        occurredAt: this.#now(),
+        runId: input.runId,
+        scriptSceneId: execution.run.scriptSceneId,
+      }),
+    );
+    this.#controllers.get(input.runId)?.abort();
+    await this.#cancelChild(execution).catch(() => undefined);
+    const task = this.#tasks.get(input.runId);
+    if (task !== undefined) await task;
+    execution = await this.#withRepository(input.projectId, (repository) =>
+      repository.getExecutionByRunId(input.runId),
+    );
+    if (execution.run.status !== 'cancelled') {
+      execution = await this.#withRepository(input.projectId, (repository) =>
+        repository.cancel({
+          expectedVersion: execution.run.version,
+          occurredAt: this.#now(),
+          runId: input.runId,
+          scriptSceneId: execution.run.scriptSceneId,
+        }),
+      );
+    }
+    return execution.run;
+  }
+
+  public async close(): Promise<void> {
+    for (const controller of this.#controllers.values()) controller.abort();
+    await Promise.allSettled(this.#tasks.values());
+  }
+
+  #kick(execution: AutonomousSceneCreationExecution): void {
+    if (this.#tasks.has(execution.run.runId)) return;
+    const controller = new AbortController();
+    this.#controllers.set(execution.run.runId, controller);
+    const task = this.#run(
+      execution.run.projectId,
+      execution.run.scriptSceneId,
+      execution.run.runId,
+      controller.signal,
+    )
+      .catch((error: unknown) => this.#recordUnexpectedFailure(execution, error, controller.signal))
+      .finally(() => {
+        this.#tasks.delete(execution.run.runId);
+        this.#controllers.delete(execution.run.runId);
+      });
+    this.#tasks.set(execution.run.runId, task);
+  }
+
+  #resumeAndKick(
+    seed: AutonomousSceneCreationExecution,
+  ): Promise<AutonomousSceneCreationExecution> {
+    const existing = this.#resumeLocks.get(seed.run.runId);
+    if (existing !== undefined) return existing;
+    const lock = (async () => {
+      let current = await this.#withRepository(seed.run.projectId, (repository) =>
+        repository.getExecution(seed.run.runId, seed.run.scriptSceneId),
+      );
+      if (current.run.status !== 'queued' && current.run.status !== 'running') return current;
+      if (current.cancelRequested) {
+        await this.#cancelChild(current).catch(() => undefined);
+        return this.#withRepository(seed.run.projectId, (repository) => {
+          const latest = repository.getExecution(seed.run.runId, seed.run.scriptSceneId);
+          return repository.cancel({
+            expectedVersion: latest.run.version,
+            occurredAt: this.#now(),
+            runId: latest.run.runId,
+            scriptSceneId: latest.run.scriptSceneId,
+          });
+        });
+      }
+      if (!this.#tasks.has(current.run.runId)) {
+        try {
+          current = await this.#withRepository(seed.run.projectId, (repository) =>
+            repository.markRunning({
+              expectedVersion: current.run.version,
+              occurredAt: this.#now(),
+              resumed: current.run.status === 'running',
+              runId: current.run.runId,
+              scriptSceneId: current.run.scriptSceneId,
+            }),
+          );
+        } catch (error) {
+          if (errorCode(error) !== 'CONFLICT') throw error;
+          current = await this.#withRepository(seed.run.projectId, (repository) =>
+            repository.getExecution(seed.run.runId, seed.run.scriptSceneId),
+          );
+        }
+        if (current.run.status === 'running' && !current.cancelRequested) this.#kick(current);
+      }
+      return current;
+    })().finally(() => this.#resumeLocks.delete(seed.run.runId));
+    this.#resumeLocks.set(seed.run.runId, lock);
+    return lock;
+  }
+
+  async #run(
+    projectId: string,
+    scriptSceneId: string,
+    runId: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    while (!signal.aborted) {
+      const execution = await this.#withRepository(projectId, (repository) =>
+        repository.getExecution(runId, scriptSceneId),
+      );
+      if (TERMINAL_RUN_STATUSES.has(execution.run.status)) return;
+      if (execution.cancelRequested) {
+        await this.#cancelChild(execution).catch(() => undefined);
+        await this.#withRepository(projectId, (repository) =>
+          repository.cancel({
+            expectedVersion: execution.run.version,
+            occurredAt: this.#now(),
+            runId,
+            scriptSceneId,
+          }),
+        );
+        return;
+      }
+      await this.#driveStage(execution, signal);
+    }
+  }
+
+  async #driveStage(
+    execution: AutonomousSceneCreationExecution,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const stageId = requireStage(execution.run.activeStageId);
+    if (execution.run.childRunId === null) {
+      await this.#startChild(execution, stageId, signal);
+      return;
+    }
+    const workspace = await this.#getWorkspace(
+      execution.run.projectId,
+      execution.run.scriptSceneId,
+      stageId,
+    );
+    const childRunId = execution.run.childRunId;
+    const candidate = workspace.candidateHistory.find((item) => item.runId === childRunId);
+    if (candidate !== undefined) {
+      if (candidate.status === 'adopted') {
+        await this.#completeStage(execution, stageId, signal);
+        return;
+      }
+      if (candidate.status === 'rejected') {
+        await this.#retryOrBlock(execution, '候选已被拒绝，重新生成当前阶段。', signal);
+        return;
+      }
+      if (workspace.latestCandidate?.candidateId !== candidate.candidateId) {
+        await this.#retryOrBlock(execution, '当前阶段候选已被更新版本取代。', signal);
+        return;
+      }
+      if (workspace.reviewReadiness.state === 'stale') {
+        await this.#rejectStage(execution.run.projectId, stageId, candidate.candidateId);
+        await this.#retryOrBlock(execution, '候选上游已变化，重新生成当前阶段。', signal);
+        return;
+      }
+      if (workspace.reviewReadiness.state === 'actionable') {
+        try {
+          await this.#adoptStage(execution, stageId, candidate.candidateId, signal);
+          await this.#completeStage(execution, stageId, signal);
+        } catch (error) {
+          const code = errorCode(error);
+          if (code === 'VALIDATION_ERROR') {
+            await this.#rejectStage(execution.run.projectId, stageId, candidate.candidateId).catch(
+              () => undefined,
+            );
+            await this.#retryOrBlock(execution, errorMessage(error), signal);
+            return;
+          }
+          if (code !== 'CONFLICT') throw error;
+          // Another command may have adopted the candidate or advanced/cancelled the
+          // parent run. Refresh on the next loop instead of turning success into a retry.
+        }
+        return;
+      }
+    }
+    const childRun = workspace.activeRun?.runId === childRunId ? workspace.activeRun : null;
+    if (childRun !== null && ACTIVE_CHILD_STATUSES.has(childRun.status)) {
+      await this.#pause(500, signal);
+      return;
+    }
+    if (childRun?.status === 'interrupted') {
+      await this.#retryOrBlock(execution, '子任务因应用重启中断，自动重试。', signal);
+      return;
+    }
+    const childError = childRun?.errorCode ?? 'CHILD_RUN_UNAVAILABLE';
+    await this.#block(
+      execution,
+      childError,
+      `“${stageLabel(stageId)}”未产生可采纳候选，请检查模型服务或制作前置条件。`,
+      signal,
+    );
+  }
+
+  async #startChild(
+    execution: AutonomousSceneCreationExecution,
+    stageId: AutonomousSceneCreationStageId,
+    signal: AbortSignal,
+  ): Promise<void> {
+    execution = await this.#assertActive(execution, signal);
+    let workspace: StageWorkspace;
+    try {
+      const input = {
+        idempotencyKey: deterministicUuid(
+          execution.run.runId,
+          `${stageId}:attempt:${String(execution.run.stageAttempt + 1)}:start`,
+        ),
+        instruction: stageInstruction(execution.instruction, stageId),
+        projectId: execution.run.projectId,
+        provider: execution.provider,
+        scriptSceneId: execution.run.scriptSceneId,
+      };
+      workspace =
+        stageId === 'directing'
+          ? await this.options.directing.start(input)
+          : stageId === 'shots'
+            ? await this.options.shots.start(input)
+            : await this.options.panels.start(input);
+    } catch (error) {
+      const code = errorCode(error);
+      if (code === 'DEPENDENCY_ERROR' || code === 'NOT_FOUND' || code === 'VALIDATION_ERROR') {
+        await this.#block(execution, code, errorMessage(error), signal);
+        return;
+      }
+      throw error;
+    }
+    const childRunId = workspace.activeRun?.runId;
+    if (childRunId === undefined) {
+      throw new ProductionStoryboardError(
+        'INTERNAL_ERROR',
+        'Production stage did not expose its child run.',
+      );
+    }
+    try {
+      execution = await this.#assertActive(execution, signal);
+    } catch (error) {
+      await this.#cancelStageChild(execution.run.projectId, stageId, childRunId).catch(
+        () => undefined,
+      );
+      throw error;
+    }
+    try {
+      await this.#withRepository(execution.run.projectId, (repository) =>
+        repository.attachChildRun({
+          childRunId,
+          expectedVersion: execution.run.version,
+          occurredAt: this.#now(),
+          runId: execution.run.runId,
+          scriptSceneId: execution.run.scriptSceneId,
+          stageId,
+        }),
+      );
+    } catch (error) {
+      await this.#cancelStageChild(execution.run.projectId, stageId, childRunId).catch(
+        () => undefined,
+      );
+      throw error;
+    }
+  }
+
+  #getWorkspace(
+    projectId: string,
+    scriptSceneId: string,
+    stageId: AutonomousSceneCreationStageId,
+  ): Promise<StageWorkspace> {
+    return stageId === 'directing'
+      ? this.options.directing.getWorkspace(projectId, scriptSceneId)
+      : stageId === 'shots'
+        ? this.options.shots.getWorkspace(projectId, scriptSceneId)
+        : this.options.panels.getWorkspace(projectId, scriptSceneId);
+  }
+
+  async #adoptStage(
+    execution: AutonomousSceneCreationExecution,
+    stageId: AutonomousSceneCreationStageId,
+    candidateId: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    execution = await this.#assertActive(execution, signal);
+    const input = {
+      candidateId,
+      idempotencyKey: deterministicUuid(execution.run.runId, `${stageId}:${candidateId}:adopt`),
+      projectId: execution.run.projectId,
+    };
+    if (stageId === 'directing') await this.options.directing.adopt(input);
+    else if (stageId === 'shots') await this.options.shots.adopt(input);
+    else await this.options.panels.adopt(input);
+    await this.#assertActive(execution, signal);
+  }
+
+  async #rejectStage(
+    projectId: string,
+    stageId: AutonomousSceneCreationStageId,
+    candidateId: string,
+  ): Promise<void> {
+    const input = { candidateId, idempotencyKey: randomUUID(), projectId };
+    if (stageId === 'directing') await this.options.directing.reject(input);
+    else if (stageId === 'shots') await this.options.shots.reject(input);
+    else await this.options.panels.reject(input);
+  }
+
+  async #completeStage(
+    execution: AutonomousSceneCreationExecution,
+    stageId: AutonomousSceneCreationStageId,
+    signal: AbortSignal,
+  ): Promise<AutonomousSceneCreationExecution> {
+    execution = await this.#assertActive(execution, signal);
+    return this.#withRepository(execution.run.projectId, (repository) =>
+      repository.completeStage({
+        expectedVersion: execution.run.version,
+        occurredAt: this.#now(),
+        runId: execution.run.runId,
+        scriptSceneId: execution.run.scriptSceneId,
+        stageId,
+      }),
+    );
+  }
+
+  async #retryOrBlock(
+    execution: AutonomousSceneCreationExecution,
+    reason: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    execution = await this.#assertActive(execution, signal);
+    if (execution.run.stageAttempt >= MAX_STAGE_ATTEMPTS) {
+      await this.#block(execution, 'STAGE_RETRY_LIMIT', reason, signal);
+      return;
+    }
+    await this.#withRepository(execution.run.projectId, (repository) =>
+      repository.retryStage({
+        expectedVersion: execution.run.version,
+        occurredAt: this.#now(),
+        reason,
+        runId: execution.run.runId,
+        scriptSceneId: execution.run.scriptSceneId,
+      }),
+    );
+  }
+
+  async #block(
+    execution: AutonomousSceneCreationExecution,
+    code: string,
+    message: string,
+    signal: AbortSignal,
+  ): Promise<AutonomousSceneCreationExecution> {
+    execution = await this.#assertActive(execution, signal);
+    return this.#withRepository(execution.run.projectId, (repository) =>
+      repository.block({
+        code: clip(code, 80),
+        expectedVersion: execution.run.version,
+        message: clip(message, 500),
+        occurredAt: this.#now(),
+        runId: execution.run.runId,
+        scriptSceneId: execution.run.scriptSceneId,
+      }),
+    );
+  }
+
+  async #cancelChild(execution: AutonomousSceneCreationExecution): Promise<void> {
+    const stageId = execution.run.activeStageId;
+    const childRunId = execution.run.childRunId;
+    if (stageId === null || childRunId === null) return;
+    await this.#cancelStageChild(execution.run.projectId, stageId, childRunId);
+  }
+
+  async #cancelStageChild(
+    projectId: string,
+    stageId: AutonomousSceneCreationStageId,
+    childRunId: string,
+  ): Promise<void> {
+    const input = { projectId, runId: childRunId };
+    if (stageId === 'directing') await this.options.directing.cancel(input);
+    else if (stageId === 'shots') await this.options.shots.cancel(input);
+    else await this.options.panels.cancel(input);
+  }
+
+  async #assertActive(
+    seed: AutonomousSceneCreationExecution,
+    signal: AbortSignal,
+  ): Promise<AutonomousSceneCreationExecution> {
+    if (signal.aborted) throw new AutonomousSceneCreationStoppedError();
+    const current = await this.#withRepository(seed.run.projectId, (repository) =>
+      repository.getExecution(seed.run.runId, seed.run.scriptSceneId),
+    );
+    if (
+      signal.aborted ||
+      current.cancelRequested ||
+      TERMINAL_RUN_STATUSES.has(current.run.status)
+    ) {
+      throw new AutonomousSceneCreationStoppedError();
+    }
+    return current;
+  }
+
+  async #recordUnexpectedFailure(
+    seed: AutonomousSceneCreationExecution,
+    error: unknown,
+    signal: AbortSignal,
+  ): Promise<void> {
+    if (signal.aborted || error instanceof AutonomousSceneCreationStoppedError) return;
+    try {
+      const current = await this.#withRepository(seed.run.projectId, (repository) =>
+        repository.getExecution(seed.run.runId, seed.run.scriptSceneId),
+      );
+      if (current.cancelRequested || TERMINAL_RUN_STATUSES.has(current.run.status)) return;
+      await this.#withRepository(seed.run.projectId, (repository) =>
+        repository.fail({
+          code: clip(errorCode(error), 80),
+          expectedVersion: current.run.version,
+          message: clip(errorMessage(error), 500),
+          occurredAt: this.#now(),
+          runId: current.run.runId,
+          scriptSceneId: current.run.scriptSceneId,
+        }),
+      );
+    } catch {
+      this.options.logger.error('production.autonomous-scene-creation-failure-recording-failed', {
+        projectId: seed.run.projectId,
+        runId: seed.run.runId,
+      });
+    }
+    this.options.logger.error('production.autonomous-scene-creation-failed', {
+      code: errorCode(error),
+      projectId: seed.run.projectId,
+      runId: seed.run.runId,
+    });
+  }
+
+  async #withRepository<T>(
+    projectId: string,
+    action: (repository: SqliteAutonomousSceneCreationRepository) => T | Promise<T>,
+  ): Promise<T> {
+    const repository = await SqliteAutonomousSceneCreationRepository.open(
+      await this.options.projectScopes.resolveProjectScope(projectId),
+    );
+    try {
+      return await action(repository);
+    } finally {
+      await repository.close();
+    }
+  }
+}
+
+class AutonomousSceneCreationStoppedError extends Error {
+  public constructor() {
+    super('Autonomous scene creation stopped.');
+    this.name = 'AutonomousSceneCreationStoppedError';
+  }
+}
+
+function requireStage(
+  stageId: AutonomousSceneCreationStageId | null,
+): AutonomousSceneCreationStageId {
+  if (stageId === null) {
+    throw new ProductionStoryboardError(
+      'INTERNAL_ERROR',
+      'Autonomous scene creation lost its active stage.',
+    );
+  }
+  return stageId;
+}
+
+function deterministicUuid(namespace: string, value: string): string {
+  const hash = createHash('sha256').update(`${namespace}:${value}`).digest('hex').slice(0, 32);
+  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20)}`;
+}
+
+function stageInstruction(original: string, stageId: AutonomousSceneCreationStageId): string {
+  const requirements = {
+    directing: '形成完整场面分析、走位和覆盖方案，不改变正式剧本事实。',
+    shots: '形成完整镜头序列，严格满足目标时长，并逐切点锁定全部连续性边界。',
+    storyboard_panels:
+      '形成完整分镜板；每镜满足 requiredPanelCount，必须包含0帧start、requiredEndFrame帧end和必要过程关键板。',
+  }[stageId];
+  return clip(
+    `这是用户已授权的一条龙制作。现在只完成“${stageLabel(stageId)}”的唯一完整候选；满足硬门后由系统自动采纳，不要提问，不要只给建议。${requirements} 原始要求：${original}`,
+    4_000,
+  );
+}
+
+function stageLabel(stageId: AutonomousSceneCreationStageId): string {
+  return { directing: '场面导演', shots: '镜头设计', storyboard_panels: '完整分镜板' }[stageId];
+}
+
+function errorCode(error: unknown): string {
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    typeof error.code === 'string'
+  ) {
+    return error.code;
+  }
+  return 'AUTONOMOUS_SCENE_CREATION_FAILED';
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : 'Autonomous scene creation failed unexpectedly.';
+}
+
+function clip(value: string, maximum: number): string {
+  const trimmed = value.trim();
+  return trimmed.length <= maximum ? trimmed : trimmed.slice(0, maximum);
+}
+
+function abortablePause(milliseconds: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timeout = setTimeout(resolve, milliseconds);
+    signal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timeout);
+        reject(new DOMException('Aborted', 'AbortError'));
+      },
+      { once: true },
+    );
+  });
+}

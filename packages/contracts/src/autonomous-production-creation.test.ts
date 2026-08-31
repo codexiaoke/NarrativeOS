@@ -86,5 +86,22 @@ describe('autonomous scene production contracts', () => {
         status: 'completed',
       }),
     ).toThrow(/every production stage/iu);
+    expect(() =>
+      autonomousSceneCreationRunSchema.parse({
+        ...base,
+        activeStageId: 'storyboard_panels',
+        childRunId: null,
+        completedStageIds: ['shots', 'directing'],
+        progress: { completed: 2, total: 3 },
+      }),
+    ).toThrow(/strict workflow prefix/iu);
+    expect(() =>
+      autonomousSceneCreationRunSchema.parse({
+        ...base,
+        childRunId: randomUUID(),
+        status: 'blocked',
+        blocked: { code: 'MODEL_UNAVAILABLE', message: '模型不可用。', stageId: 'shots' },
+      }),
+    ).toThrow(/only running production/iu);
   });
 });

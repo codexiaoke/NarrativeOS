@@ -76,6 +76,14 @@ export const autonomousSceneCreationRunSchema = z
   })
   .strict()
   .superRefine((run, context) => {
+    const stages = ['directing', 'shots', 'storyboard_panels'] as const;
+    if (!run.completedStageIds.every((stageId, index) => stages[index] === stageId)) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Completed production stages must be a strict workflow prefix.',
+        path: ['completedStageIds'],
+      });
+    }
     if ((run.status === 'blocked') !== (run.blocked !== null)) {
       context.addIssue({
         code: 'custom',
@@ -111,11 +119,37 @@ export const autonomousSceneCreationRunSchema = z
         path: ['completedStageIds'],
       });
     }
-    if (run.status === 'completed' && run.activeStageId !== null) {
+    const terminal =
+      run.status === 'cancelled' || run.status === 'completed' || run.status === 'failed';
+    if (terminal !== (run.completedAt !== null)) {
       context.addIssue({
         code: 'custom',
-        message: 'Completed runs cannot retain an active stage.',
+        message: 'Terminal run status must agree with completion time.',
+        path: ['completedAt'],
+      });
+    }
+    if (terminal && run.activeStageId !== null) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Terminal runs cannot retain an active stage.',
         path: ['activeStageId'],
+      });
+    }
+    if (!terminal) {
+      const expectedStage = stages[run.completedStageIds.length] ?? null;
+      if (run.activeStageId !== expectedStage) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Active production stage must follow the completed stage prefix.',
+          path: ['activeStageId'],
+        });
+      }
+    }
+    if (run.childRunId !== null && run.status !== 'running') {
+      context.addIssue({
+        code: 'custom',
+        message: 'Only running production can retain a child run.',
+        path: ['childRunId'],
       });
     }
   });
