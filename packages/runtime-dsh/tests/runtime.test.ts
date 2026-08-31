@@ -383,6 +383,90 @@ test('switches to a non-DeepSeek Provider and projects DSH reasoning, tool, suba
   }
 });
 
+test('restores a session model selection across cold starts and falls back when it expires', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-model-selection-'));
+  const resources = join(root, 'resources');
+  const dataRoot = join(root, 'dsh', 'sessions');
+  await mkdir(resources, { recursive: true });
+  await writeFile(join(resources, 'cordis.yml'), fakeRuntimeSource);
+
+  const createRuntime = (settings: TextModelSettings) => {
+    const projectTools = toolBindingProvider();
+    return {
+      projectTools,
+      runtime: new DshRuntimeAdapter({
+        credentialResolver: { resolve: async () => 'sk-test-only' },
+        dataRoot,
+        environment: {
+          NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: process.execPath,
+          PATH: process.env.PATH,
+        },
+        modelConfigurationProvider: modelConfigurationProvider(settings),
+        resourceRoot: resources,
+        sourceRoot: join(root, 'source'),
+        toolBindingProvider: projectTools,
+        workspaceRoot: root,
+      }),
+    };
+  };
+
+  const first = createRuntime(TEST_SETTINGS);
+  const second = createRuntime(TEST_SETTINGS);
+  const deepSeekProfile = TEST_SETTINGS.profiles.find(
+    (profile) => profile.id === 'deepseek-official',
+  );
+  if (deepSeekProfile === undefined) throw new Error('DeepSeek fixture is missing.');
+  const fallback = createRuntime({ ...TEST_SETTINGS, profiles: [deepSeekProfile] });
+  try {
+    const sessionId = first.runtime.startSession('story-persisted-model', PROJECT_ID);
+    await first.runtime.selectModel(sessionId, {
+      modelId: 'gpt-test',
+      provider: 'openai-main',
+      reasoningEffort: 'xhigh',
+    });
+    await first.runtime.close();
+
+    second.runtime.startSession(sessionId, PROJECT_ID);
+    expect((await second.runtime.listModels(sessionId)).selection).toEqual({
+      modelId: 'gpt-test',
+      provider: 'openai-main',
+      reasoningEffort: 'xhigh',
+    });
+    const events: RuntimeEvent[] = [];
+    const completed = new Promise<void>((resolve) => {
+      second.runtime.onEvent((event) => {
+        events.push(event);
+        if (event.type === 'run.completed') resolve();
+      });
+    });
+    await second.runtime.sendMessage(sessionId, '继续');
+    await completed;
+    expect(events).toContainEqual(
+      expect.objectContaining({ text: 'openai/gpt-test:xhigh:scoped', type: 'message.delta' }),
+    );
+    expect(second.projectTools.issue).toHaveBeenCalledWith(PROJECT_ID, {
+      modelId: 'gpt-test',
+      provider: 'openai-main',
+      reasoningEffort: 'xhigh',
+    });
+    await second.runtime.close();
+
+    fallback.runtime.startSession(sessionId, PROJECT_ID);
+    expect((await fallback.runtime.listModels(sessionId)).selection).toEqual({
+      modelId: 'deepseek-v4-flash',
+      provider: 'deepseek-official',
+      reasoningEffort: 'high',
+    });
+  } finally {
+    await Promise.allSettled([
+      first.runtime.close(),
+      second.runtime.close(),
+      fallback.runtime.close(),
+    ]);
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
 test('executes a Kernel structured Agent run with a non-DeepSeek Provider', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-agent-runtime-'));
   const resources = join(root, 'resources');

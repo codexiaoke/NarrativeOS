@@ -40,6 +40,7 @@ import {
 import { presentCreatorText } from './creator-text-presentation.ts';
 import { isAiCreditExhaustedRuntimeError, presentRuntimeError } from './presentable-error.ts';
 import { DshSessionCatalogReader } from './session-catalog.ts';
+import { DshSessionModelSelectionStore } from './session-model-selection-store.ts';
 
 const SESSION_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/u;
 const STRUCTURED_AGENT_REASONING_EFFORT: RuntimeReasoningEffort = 'off';
@@ -103,6 +104,7 @@ interface SessionSlot {
   configurationRevision: number | undefined;
   projectId: string | null;
   selection: RuntimeModelSelection | undefined;
+  selectionHydrated: Promise<void> | undefined;
   toolBinding: RuntimeProjectToolBinding | undefined;
 }
 
@@ -141,6 +143,7 @@ export class DshRuntimeAdapter {
   readonly #agentExecutions = new Map<string, AgentExecutionSlot>();
   readonly #catalog: DshSessionCatalogReader;
   readonly #listeners = new Set<(event: RuntimeEvent) => void>();
+  readonly #modelSelections: DshSessionModelSelectionStore;
   readonly #options: DshRuntimeOptions;
   readonly #sessions = new Map<string, SessionSlot>();
 
@@ -164,6 +167,7 @@ export class DshRuntimeAdapter {
     }
     this.#options = options;
     this.#catalog = new DshSessionCatalogReader(options.dataRoot);
+    this.#modelSelections = new DshSessionModelSelectionStore(options.dataRoot);
   }
 
   /** Lists durable DSH sessions without starting a model process. */
@@ -226,6 +230,7 @@ export class DshRuntimeAdapter {
         initialized: undefined,
         projectId: validateProjectId(projectId ?? null),
         selection: undefined,
+        selectionHydrated: undefined,
         sessionId: validated,
         toolBinding: undefined,
       });
@@ -274,6 +279,7 @@ export class DshRuntimeAdapter {
 
   public async listModels(sessionId: string): Promise<RuntimeModelCatalog> {
     const slot = this.#requiredSession(sessionId);
+    await this.#hydrateSelection(slot);
     const settings = await this.#modelSettings();
     const selection = resolveRuntimeSelection(settings, slot.selection);
     slot.selection = selection;
@@ -286,6 +292,7 @@ export class DshRuntimeAdapter {
   ): Promise<RuntimeModelSelection> {
     const slot = this.#requiredSession(sessionId);
     if (slot.active !== undefined) throw new Error('回答生成期间不能切换模型。');
+    await this.#hydrateSelection(slot);
     const settings = await this.#modelSettings();
     const model = runtimeModels(settings).find(
       (candidate) =>
@@ -294,15 +301,13 @@ export class DshRuntimeAdapter {
     if (model === undefined || !model.reasoningEfforts.includes(selection.reasoningEffort)) {
       throw new Error('选择的模型或思考强度不可用。');
     }
-    if (
+    const unchanged =
       slot.selection?.modelId === selection.modelId &&
       slot.selection.provider === selection.provider &&
-      slot.selection.reasoningEffort === selection.reasoningEffort
-    ) {
-      return slot.selection;
-    }
+      slot.selection.reasoningEffort === selection.reasoningEffort;
+    await this.#modelSelections.save(slot.sessionId, selection);
     slot.selection = selection;
-    await this.#disposeClient(slot);
+    if (!unchanged) await this.#disposeClient(slot);
     return slot.selection;
   }
 
@@ -975,10 +980,24 @@ export class DshRuntimeAdapter {
   }
 
   async #resolveSessionRuntimeModel(slot: SessionSlot): Promise<ResolvedRuntimeModel> {
+    await this.#hydrateSelection(slot);
     const settings = await this.#modelSettings();
     const selection = resolveRuntimeSelection(settings, slot.selection);
     slot.selection = selection;
     return resolveRuntimeModel(settings, selection);
+  }
+
+  async #hydrateSelection(slot: SessionSlot): Promise<void> {
+    slot.selectionHydrated ??= this.#modelSelections
+      .load(slot.sessionId)
+      .then((selection) => {
+        if (slot.selection === undefined) slot.selection = selection;
+      })
+      .catch((error: unknown) => {
+        slot.selectionHydrated = undefined;
+        throw error;
+      });
+    await slot.selectionHydrated;
   }
 
   async #resolveCredential(profile: AiProviderProfile): Promise<string | undefined> {
