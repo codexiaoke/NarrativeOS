@@ -212,14 +212,15 @@ export class SqliteStoryboardPanelsRepository {
   public listCurrentPanels(scriptSceneId: string): readonly StoryboardPanelVersion[] {
     const rows = this.database
       .prepare(
-        `SELECT identity.current_panel_version_id AS versionId
-        FROM production_storyboard_panels identity
-        JOIN production_storyboard_panel_versions panel
-          ON panel.panel_version_id = identity.current_panel_version_id
-        JOIN production_shot_plan_versions plan
-          ON plan.shot_plan_version_id = panel.shot_plan_version_id
-        WHERE identity.project_id = ? AND plan.script_scene_id = ?
-        ORDER BY panel.shot_plan_version_id, panel.relative_frame, panel.panel_id`,
+        `SELECT panel_ref.panel_version_id AS versionId
+        FROM production_storyboard_timing_plans timing
+        JOIN production_storyboard_timing_items timing_item
+          ON timing_item.timing_plan_version_id = timing.current_timing_plan_version_id
+        JOIN production_storyboard_timing_panel_refs panel_ref
+          ON panel_ref.timing_plan_version_id = timing_item.timing_plan_version_id
+          AND panel_ref.sequence_item_id = timing_item.sequence_item_id
+        WHERE timing.project_id = ? AND timing.script_scene_id = ?
+        ORDER BY timing_item.ordinal, panel_ref.ordinal`,
       )
       .all(this.projectId, scriptSceneId) as readonly { readonly versionId: string }[];
     return rows.map((row) => this.getPanelVersion(row.versionId));

@@ -688,6 +688,86 @@ describe('Production Storyboard Panel and Timing', () => {
     await fixture.projects.close();
   });
 
+  it('exposes only Panels referenced by the current formal Timing version', async () => {
+    const fixture = await createFixture();
+    const shots = createService(fixture);
+    await createShotSequenceFixture(fixture, shots);
+    const service = createStoryboardService(fixture, shots);
+    const firstDraft = await service.createDraft({
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '建立第一版正式分镜板。',
+      scriptSceneId: fixture.ids.scene,
+    });
+    const first = await service.submitDraft({
+      draftSessionId: firstDraft.draftSessionId,
+      expectedRevision: 0,
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '提交第一版正式分镜板。',
+    });
+    const replacementDraft = await service.createDraft({
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '用全新关键帧重建正式分镜板。',
+      scriptSceneId: fixture.ids.scene,
+    });
+    const replacementPanelIds = new Map(
+      replacementDraft.currentCheckpoint.content.panels.map((panel) => [
+        panel.panelId,
+        randomUUID(),
+      ]),
+    );
+    const replacementContent = {
+      panels: replacementDraft.currentCheckpoint.content.panels.map((panel) => ({
+        ...panel,
+        caption: `${panel.caption}（重建）`,
+        expectedCurrentVersionId: null,
+        panelId: required(replacementPanelIds.get(panel.panelId)),
+      })),
+      timingItems: replacementDraft.currentCheckpoint.content.timingItems.map((item) => ({
+        ...item,
+        panelIds: item.panelIds.map((panelId) => required(replacementPanelIds.get(panelId))),
+      })),
+    };
+    const saved = await service.saveDraft({
+      content: replacementContent,
+      draftSessionId: replacementDraft.draftSessionId,
+      expectedRevision: 0,
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+    });
+    const replacement = await service.submitDraft({
+      draftSessionId: saved.draftSessionId,
+      expectedRevision: 1,
+      idempotencyKey: randomUUID(),
+      projectId: fixture.projectId,
+      reason: '提交重建后的正式分镜板。',
+    });
+
+    const context = await service.getStoryboardPanelAgentContext(
+      fixture.projectId,
+      fixture.ids.scene,
+    );
+    expect(context.currentPanels.map((panel) => panel.panelId).sort()).toEqual(
+      replacement.panelVersions.map((panel) => panel.panelId).sort(),
+    );
+    expect(context.currentPanels.map((panel) => panel.panelId)).not.toEqual(
+      expect.arrayContaining(first.panelVersions.map((panel) => panel.panelId)),
+    );
+
+    const database = new Database(fixture.databasePath, { readonly: true });
+    try {
+      expect(count(database, 'production_storyboard_panel_versions')).toBe(4);
+      expect(count(database, 'production_storyboard_timing_plan_versions')).toBe(2);
+      expect(database.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      database.close();
+    }
+    await fixture.library.close();
+    await fixture.projects.close();
+  });
+
   it('atomically adopts a naturally requested Storyboard Panel candidate and replays it', async () => {
     const fixture = await createFixture();
     const shots = createService(fixture);
