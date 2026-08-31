@@ -92,12 +92,50 @@ describe('StoryboardPanelAgentService', () => {
     await service.close();
     await fixture.projects.close();
   });
+
+  it('automatically repairs a candidate that cannot be grounded on the first attempt', async () => {
+    const fixture = await createFixture();
+    const invalid = {
+      ...modelOutput(),
+      shots: [{ ...modelOutput().shots[0], shotIndex: 1 }],
+    };
+    const runtime = new FakeRuntime([invalid, modelOutput()]);
+    const service = createService(fixture, runtime);
+
+    await service.start({
+      idempotencyKey: randomUUID(),
+      instruction: '保持正式镜头不变，补齐关键画面。',
+      projectId: fixture.projectId,
+      provider: {
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        modelId: 'local-panel-designer',
+        providerId: 'loopback_openai',
+      },
+      scriptSceneId: fixture.sceneId,
+    });
+    const reviewable = await waitForWorkspace(
+      service,
+      fixture.projectId,
+      fixture.sceneId,
+      (workspace) => workspace.latestCandidate?.status === 'pending',
+    );
+
+    expect(reviewable.latestCandidate?.status).toBe('pending');
+    expect(runtime.requests).toHaveLength(2);
+    expect(runtime.requests[1]?.payload.userPrompt).toContain('expected 0 through 0, received 1');
+    await service.close();
+    await fixture.projects.close();
+  });
 });
 
 class FakeRuntime implements AgentRuntimePort {
   public readonly requests: AgentRuntimeExecuteRequest[] = [];
 
-  public constructor(private readonly output: RuntimeOutput) {}
+  readonly #outputs: readonly RuntimeOutput[];
+
+  public constructor(output: RuntimeOutput | readonly RuntimeOutput[]) {
+    this.#outputs = Array.isArray(output) ? output : [output];
+  }
 
   public cancel(): Promise<boolean> {
     return Promise.resolve(true);
@@ -105,11 +143,13 @@ class FakeRuntime implements AgentRuntimePort {
 
   public execute(request: AgentRuntimeExecuteRequest): Promise<AgentRuntimeExecuteResponse> {
     this.requests.push(request);
+    const output = this.#outputs[Math.min(this.requests.length - 1, this.#outputs.length - 1)];
+    if (output === undefined) throw new Error('Fake Runtime output is missing.');
     return Promise.resolve({
       ok: true,
       operation: 'agent-runtime.execute',
       requestId: request.requestId,
-      result: { output: this.output, stopReason: 'completed' },
+      result: { output, stopReason: 'completed' },
     });
   }
 }
@@ -226,7 +266,7 @@ async function waitForWorkspace(
   throw new Error('Storyboard Panel workspace did not reach the expected state.');
 }
 
-function modelOutput(): RuntimeOutput {
+function modelOutput() {
   return {
     openQuestions: ['发现档案被动过时，要不要把海风声完全抽掉？'],
     shots: [
@@ -258,5 +298,5 @@ function modelOutput(): RuntimeOutput {
       },
     ],
     summary: '保留入场、发现线索和人物反应三个关键时刻。',
-  };
+  } satisfies RuntimeOutput;
 }

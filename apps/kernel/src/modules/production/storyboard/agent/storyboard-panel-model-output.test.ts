@@ -75,7 +75,7 @@ describe('storyboard Panel model output', () => {
         },
         references,
       ),
-    ).toThrow(/every locked Shot Plan/u);
+    ).toThrow(/each locked Shot Plan index exactly once/u);
     expect(() =>
       compileStoryboardPanelModelOutput(
         {
@@ -98,7 +98,7 @@ describe('storyboard Panel model output', () => {
         },
         references,
       ),
-    ).toThrow(/inside the Shot duration/u);
+    ).toThrow(/must be greater than -1 and below 240/u);
   });
 
   it('compiles a bounded context without leaking formal identifiers to the model', () => {

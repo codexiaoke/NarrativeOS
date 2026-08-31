@@ -346,7 +346,7 @@ function assertRequiredCoverage(
   if (missing >= 0) {
     throw new ProductionShotError(
       'VALIDATION_ERROR',
-      'Scene Shot output does not cover every required directing unit.',
+      `Scene Shot output omitted required coverage-unit index ${String(missing)}.`,
     );
   }
 }
@@ -356,7 +356,7 @@ function at<T>(values: readonly T[], selected: number, label: string): T {
   if (value === undefined) {
     throw new ProductionShotError(
       'VALIDATION_ERROR',
-      `Scene Shot output references an unknown ${label} index.`,
+      `Scene Shot output references unknown ${label} index ${String(selected)}; valid indices are 0 through ${String(values.length - 1)}.`,
     );
   }
   return value;

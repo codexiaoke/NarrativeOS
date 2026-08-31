@@ -26,6 +26,10 @@ import type { Logger } from '@narrativeos/diagnostics';
 import { ZodError } from 'zod';
 
 import type { AgentRuntimePort } from '../../../../platform/agent-runtime/agent-runtime-port';
+import {
+  executeWithGroundingRepair,
+  zodValidationDetail,
+} from '../../../../platform/agent-runtime/grounded-output-repair';
 import type { ProjectScopeResolver } from '../../directing/application/ports';
 import type { ShotContractsService } from '../application/shot-contracts-service';
 import { ProductionShotError } from '../domain/shot-contracts';
@@ -245,50 +249,72 @@ export class SceneShotAgentService {
           new Date().toISOString(),
         ),
       );
-      const response = await this.options.runtime.execute(
-        agentRuntimeExecuteRequestSchema.parse({
-          operation: AGENT_RUNTIME_EXECUTE_OPERATION,
-          payload: {
-            model: {
-              authentication:
-                execution.credentialRef === null
-                  ? { kind: 'none' }
-                  : {
-                      credentialRef: requireCredential(execution.credentialRef),
-                      kind: 'credential_ref',
-                    },
-              baseUrl: execution.providerBaseUrl,
-              id: execution.modelId,
-              providerId: execution.providerId,
-            },
-            outputTool: {
-              description: 'Submit one grounded, reviewable full-scene Shot sequence candidate.',
-              label: '提交场景分镜候选',
-              name: 'submit_scene_shot_candidate',
-              parameters: createSceneShotOutputParameters(),
-            },
-            runId,
-            systemPrompt: execution.systemPrompt,
-            userPrompt: execution.userPrompt,
-          },
-          requestId: randomUUID(),
-        }),
-      );
-      if (!response.ok) throw new SceneShotExecutionError(response.error.code);
-      if (response.result.stopReason === 'aborted') return;
-      let content;
-      try {
-        const output = sceneShotModelOutputSchema.parse(response.result.output);
-        content = compileSceneShotModelOutput(output, references);
-      } catch (error) {
-        if (error instanceof ZodError) {
-          throw new SceneShotExecutionError('MODEL_OUTPUT_SCHEMA_INVALID');
-        }
-        if (error instanceof ProductionShotError) {
-          throw new SceneShotExecutionError('MODEL_OUTPUT_GROUNDING_INVALID');
-        }
-        throw error;
+      const grounded = await executeWithGroundingRepair({
+        execute: (userPrompt) =>
+          this.options.runtime.execute(
+            agentRuntimeExecuteRequestSchema.parse({
+              operation: AGENT_RUNTIME_EXECUTE_OPERATION,
+              payload: {
+                model: {
+                  authentication:
+                    execution.credentialRef === null
+                      ? { kind: 'none' }
+                      : {
+                          credentialRef: requireCredential(execution.credentialRef),
+                          kind: 'credential_ref',
+                        },
+                  baseUrl: execution.providerBaseUrl,
+                  id: execution.modelId,
+                  providerId: execution.providerId,
+                },
+                outputTool: {
+                  description:
+                    'Submit one grounded, reviewable full-scene Shot sequence candidate.',
+                  label: '提交场景分镜候选',
+                  name: 'submit_scene_shot_candidate',
+                  parameters: createSceneShotOutputParameters(),
+                },
+                runId,
+                systemPrompt: execution.systemPrompt,
+                userPrompt,
+              },
+              requestId: randomUUID(),
+            }),
+          ),
+        userPrompt: execution.userPrompt,
+        validate: (output) => {
+          try {
+            return {
+              ok: true as const,
+              value: compileSceneShotModelOutput(
+                sceneShotModelOutputSchema.parse(output),
+                references,
+              ),
+            };
+          } catch (error) {
+            if (error instanceof ZodError) {
+              return {
+                detail: zodValidationDetail(error),
+                errorCode: 'MODEL_OUTPUT_SCHEMA_INVALID',
+                ok: false as const,
+              };
+            }
+            if (error instanceof ProductionShotError) {
+              return {
+                detail: error.message,
+                errorCode: 'MODEL_OUTPUT_GROUNDING_INVALID',
+                ok: false as const,
+              };
+            }
+            throw error;
+          }
+        },
+      });
+      if (grounded.kind === 'aborted') return;
+      if (grounded.kind === 'failed') {
+        throw new SceneShotExecutionError(grounded.errorCode, grounded.detail);
       }
+      const content = grounded.value;
       await this.#withRepository(projectId, (repository) =>
         repository.completeRun({
           attemptId,
@@ -309,6 +335,9 @@ export class SceneShotAgentService {
         errorCode,
         projectId,
         runId,
+        ...(error instanceof SceneShotExecutionError && error.validationDetail !== undefined
+          ? { validationDetail: error.validationDetail }
+          : {}),
       });
     }
   }
@@ -371,7 +400,10 @@ function hash(value: string): string {
 }
 
 class SceneShotExecutionError extends Error {
-  public constructor(public readonly code: string) {
+  public constructor(
+    public readonly code: string,
+    public readonly validationDetail?: string,
+  ) {
     super('Scene Shot Agent execution failed.');
   }
 }

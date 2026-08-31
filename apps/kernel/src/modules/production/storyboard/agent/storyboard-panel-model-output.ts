@@ -66,7 +66,7 @@ export function compileStoryboardPanelModelOutput(
   ) {
     throw new ProductionStoryboardError(
       'VALIDATION_ERROR',
-      'Storyboard Panel output must cover every locked Shot Plan exactly once.',
+      `Storyboard Panel output must cover each locked Shot Plan index exactly once; expected 0 through ${String(references.plans.length - 1)}, received ${selected.map(String).join(', ')}.`,
     );
   }
   const panelsByPlan = new Map<string, string[]>();
@@ -80,7 +80,7 @@ export function compileStoryboardPanelModelOutput(
       ) {
         throw new ProductionStoryboardError(
           'VALIDATION_ERROR',
-          'Storyboard Panel frames must be strictly increasing inside the Shot duration.',
+          `Storyboard Panel frame ${String(panelOutput.relativeFrame)} for Shot index ${String(shotOutput.shotIndex)} must be greater than ${String(previousFrame)} and below ${String(reference.maximumRelativeFrameExclusive)}.`,
         );
       }
       previousFrame = panelOutput.relativeFrame;
@@ -162,7 +162,7 @@ function at<T>(values: readonly T[], selected: number, label: string): T {
   if (value === undefined) {
     throw new ProductionStoryboardError(
       'VALIDATION_ERROR',
-      `Storyboard Panel output references an unknown ${label} index.`,
+      `Storyboard Panel output references unknown ${label} index ${String(selected)}; valid indices are 0 through ${String(values.length - 1)}.`,
     );
   }
   return value;

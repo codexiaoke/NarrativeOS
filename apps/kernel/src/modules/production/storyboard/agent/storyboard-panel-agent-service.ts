@@ -24,6 +24,10 @@ import type { Logger } from '@narrativeos/diagnostics';
 import { ZodError } from 'zod';
 
 import type { AgentRuntimePort } from '../../../../platform/agent-runtime/agent-runtime-port';
+import {
+  executeWithGroundingRepair,
+  zodValidationDetail,
+} from '../../../../platform/agent-runtime/grounded-output-repair';
 import type { ProjectScopeResolver } from '../../directing/application/ports';
 import type {
   StoryboardPanelAgentContextSource,
@@ -254,50 +258,72 @@ export class StoryboardPanelAgentService {
           new Date().toISOString(),
         ),
       );
-      const response = await this.options.runtime.execute(
-        agentRuntimeExecuteRequestSchema.parse({
-          operation: AGENT_RUNTIME_EXECUTE_OPERATION,
-          payload: {
-            model: {
-              authentication:
-                execution.credentialRef === null
-                  ? { kind: 'none' }
-                  : {
-                      credentialRef: requireCredential(execution.credentialRef),
-                      kind: 'credential_ref',
-                    },
-              baseUrl: execution.providerBaseUrl,
-              id: execution.modelId,
-              providerId: execution.providerId,
-            },
-            outputTool: {
-              description: 'Submit one grounded, reviewable full-scene Storyboard Panel candidate.',
-              label: '提交分镜板候选',
-              name: 'submit_storyboard_panel_candidate',
-              parameters: createStoryboardPanelOutputParameters(),
-            },
-            runId,
-            systemPrompt: execution.systemPrompt,
-            userPrompt: execution.userPrompt,
-          },
-          requestId: randomUUID(),
-        }),
-      );
-      if (!response.ok) throw new StoryboardPanelExecutionError(response.error.code);
-      if (response.result.stopReason === 'aborted') return;
-      let proposal;
-      try {
-        const output = storyboardPanelModelOutputSchema.parse(response.result.output);
-        proposal = compileStoryboardPanelModelOutput(output, references);
-      } catch (error) {
-        if (error instanceof ZodError) {
-          throw new StoryboardPanelExecutionError('MODEL_OUTPUT_SCHEMA_INVALID');
-        }
-        if (error instanceof ProductionStoryboardError) {
-          throw new StoryboardPanelExecutionError('MODEL_OUTPUT_GROUNDING_INVALID');
-        }
-        throw error;
+      const grounded = await executeWithGroundingRepair({
+        execute: (userPrompt) =>
+          this.options.runtime.execute(
+            agentRuntimeExecuteRequestSchema.parse({
+              operation: AGENT_RUNTIME_EXECUTE_OPERATION,
+              payload: {
+                model: {
+                  authentication:
+                    execution.credentialRef === null
+                      ? { kind: 'none' }
+                      : {
+                          credentialRef: requireCredential(execution.credentialRef),
+                          kind: 'credential_ref',
+                        },
+                  baseUrl: execution.providerBaseUrl,
+                  id: execution.modelId,
+                  providerId: execution.providerId,
+                },
+                outputTool: {
+                  description:
+                    'Submit one grounded, reviewable full-scene Storyboard Panel candidate.',
+                  label: '提交分镜板候选',
+                  name: 'submit_storyboard_panel_candidate',
+                  parameters: createStoryboardPanelOutputParameters(),
+                },
+                runId,
+                systemPrompt: execution.systemPrompt,
+                userPrompt,
+              },
+              requestId: randomUUID(),
+            }),
+          ),
+        userPrompt: execution.userPrompt,
+        validate: (output) => {
+          try {
+            return {
+              ok: true as const,
+              value: compileStoryboardPanelModelOutput(
+                storyboardPanelModelOutputSchema.parse(output),
+                references,
+              ),
+            };
+          } catch (error) {
+            if (error instanceof ZodError) {
+              return {
+                detail: zodValidationDetail(error),
+                errorCode: 'MODEL_OUTPUT_SCHEMA_INVALID',
+                ok: false as const,
+              };
+            }
+            if (error instanceof ProductionStoryboardError) {
+              return {
+                detail: error.message,
+                errorCode: 'MODEL_OUTPUT_GROUNDING_INVALID',
+                ok: false as const,
+              };
+            }
+            throw error;
+          }
+        },
+      });
+      if (grounded.kind === 'aborted') return;
+      if (grounded.kind === 'failed') {
+        throw new StoryboardPanelExecutionError(grounded.errorCode, grounded.detail);
       }
+      const proposal = grounded.value;
       await this.#withRepository(projectId, (repository) =>
         repository.completeRun({
           attemptId,
@@ -319,6 +345,9 @@ export class StoryboardPanelAgentService {
         errorCode,
         projectId,
         runId,
+        ...(error instanceof StoryboardPanelExecutionError && error.validationDetail !== undefined
+          ? { validationDetail: error.validationDetail }
+          : {}),
       });
     }
   }
@@ -404,7 +433,10 @@ function hash(value: string): string {
 }
 
 class StoryboardPanelExecutionError extends Error {
-  public constructor(public readonly code: string) {
+  public constructor(
+    public readonly code: string,
+    public readonly validationDetail?: string,
+  ) {
     super('Storyboard Panel Agent execution failed.');
   }
 }

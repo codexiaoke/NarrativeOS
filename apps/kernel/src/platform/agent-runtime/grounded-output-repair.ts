@@ -1,0 +1,76 @@
+import type { AgentRuntimeExecuteResponse } from '@narrativeos/contracts/internal';
+
+const MAX_GROUNDED_OUTPUT_ATTEMPTS = 2;
+
+export type GroundedOutputValidation<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly detail: string; readonly errorCode: string; readonly ok: false };
+
+export type GroundedOutputExecution<T> =
+  | { readonly kind: 'aborted' }
+  | { readonly kind: 'completed'; readonly value: T }
+  | { readonly detail?: string; readonly errorCode: string; readonly kind: 'failed' };
+
+/**
+ * Gives a structured Agent one bounded chance to repair output that passed its tool Schema
+ * but could not be grounded against the Kernel-owned immutable context.
+ */
+export async function executeWithGroundingRepair<T>(options: {
+  readonly execute: (userPrompt: string) => Promise<AgentRuntimeExecuteResponse>;
+  readonly userPrompt: string;
+  readonly validate: (output: unknown) => GroundedOutputValidation<T>;
+}): Promise<GroundedOutputExecution<T>> {
+  let userPrompt = options.userPrompt;
+  let lastValidationFailure:
+    Extract<GroundedOutputValidation<T>, { readonly ok: false }> | undefined;
+
+  for (let attempt = 1; attempt <= MAX_GROUNDED_OUTPUT_ATTEMPTS; attempt += 1) {
+    const response = await options.execute(userPrompt);
+    if (!response.ok) return { errorCode: response.error.code, kind: 'failed' };
+    if (response.result.stopReason === 'aborted') return { kind: 'aborted' };
+
+    const validation = options.validate(response.result.output);
+    if (validation.ok) return { kind: 'completed', value: validation.value };
+    lastValidationFailure = validation;
+    if (attempt < MAX_GROUNDED_OUTPUT_ATTEMPTS) {
+      userPrompt = repairPrompt(options.userPrompt, validation.detail);
+    }
+  }
+
+  return lastValidationFailure === undefined
+    ? { errorCode: 'MODEL_OUTPUT_GROUNDING_INVALID', kind: 'failed' }
+    : {
+        detail: lastValidationFailure.detail,
+        errorCode: lastValidationFailure.errorCode,
+        kind: 'failed',
+      };
+}
+
+export function zodValidationDetail(error: {
+  readonly issues: readonly { readonly message: string; readonly path: readonly PropertyKey[] }[];
+}): string {
+  return error.issues
+    .slice(0, 8)
+    .map((issue) => `${issue.path.map(String).join('.') || 'root'}: ${issue.message}`)
+    .join('; ');
+}
+
+function repairPrompt(originalPrompt: string, detail: string): string {
+  return `${originalPrompt}
+
+<narrativeos_output_validation_feedback>
+上一版结构化候选未能绑定到当前正式上下文，因此尚未写入项目。请只修正下面的校验问题，并重新提交一份完整候选；不得解释、停下或要求用户确认：
+${sanitizeValidationDetail(detail)}
+</narrativeos_output_validation_feedback>`;
+}
+
+function sanitizeValidationDetail(value: string): string {
+  const printable = [...value]
+    .map((character) => (character.charCodeAt(0) < 32 ? ' ' : character))
+    .join('')
+    .replaceAll('<', '(')
+    .replaceAll('>', ')')
+    .replaceAll(/\s+/gu, ' ')
+    .trim();
+  return (printable || '请严格使用上下文中存在的整数索引并完整覆盖必需项。').slice(0, 1_000);
+}
