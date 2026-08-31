@@ -411,6 +411,16 @@ export function analyzeStructuredScript(
   };
 }
 
+/**
+ * Informational diagnostics describe useful downstream enrichment, but they do not make an
+ * otherwise valid script unsafe to release. Warnings remain release blockers.
+ */
+export function blockingStructuredScriptReleaseDiagnostics(
+  analysis: StructuredScriptAnalysis,
+): StructuredScriptAnalysis['diagnostics'] {
+  return analysis.diagnostics.filter((diagnostic) => diagnostic.severity === 'warning');
+}
+
 function ids<T>(items: readonly T[], select: (item: T) => string, label: string): Set<string> {
   const values = items.map(select);
   uniqueList(values, label);

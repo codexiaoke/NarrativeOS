@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import type { StructuredScriptDraft } from '@narrativeos/contracts';
 
-import { structuredScriptContentHash, validateContinuousDialogueDraft } from './structured-script';
+import {
+  blockingStructuredScriptReleaseDiagnostics,
+  structuredScriptContentHash,
+  validateContinuousDialogueDraft,
+} from './structured-script';
 
 const id = (suffix: number): string =>
   `28000000-0000-4000-8000-${suffix.toString().padStart(12, '0')}`;
@@ -75,6 +79,32 @@ describe('Structured Script domain', () => {
         performanceBeats: [{ ...script.performanceBeats[0]!, actionBlockId: id(99) }],
       }),
     ).toThrow('same Script Beat');
+  });
+
+  it('keeps informational diagnostics advisory while blocking release warnings', () => {
+    const analysis = {
+      diagnostics: [
+        {
+          code: 'SCRIPT_REACTION_WITHOUT_ACTION' as const,
+          message: 'Reaction beat has no same-Beat Action reference.',
+          ownerId: id(61),
+          ownerKind: 'performance_beat' as const,
+          severity: 'info' as const,
+        },
+        {
+          code: 'SCRIPT_BEAT_WITHOUT_ELEMENTS' as const,
+          message: 'Script Beat has no Action Block or Dialogue Line.',
+          ownerId: id(20),
+          ownerKind: 'script_beat' as const,
+          severity: 'warning' as const,
+        },
+      ],
+      plotPlanVersionId: id(70),
+      projectId: id(71),
+      structuredScriptVersionId: id(72),
+    };
+
+    expect(blockingStructuredScriptReleaseDiagnostics(analysis)).toEqual([analysis.diagnostics[1]]);
   });
 });
 

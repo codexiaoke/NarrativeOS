@@ -262,6 +262,7 @@ describe('NarrativeToolGateway', () => {
         'generation.get_scene_readiness',
         'generation.prepare_scene',
         'plot.get_plan',
+        'production.prepare_directing_prerequisites',
         'project.get_overview',
         'project.list_sources',
         'script.get_episode',

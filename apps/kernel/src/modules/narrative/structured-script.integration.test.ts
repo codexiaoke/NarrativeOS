@@ -293,11 +293,11 @@ describe('Structured Script persistence', () => {
       ],
       performanceBeats: [
         {
-          actionBlockId: scriptIds.action,
+          actionBlockId: null,
           audibility: 'audible',
           characterIds: [character.entityId],
           durationIntent: { kind: 'milliseconds', maximum: 800, minimum: 300, preferred: 500 },
-          kind: 'breath',
+          kind: 'reaction',
           note: '主角意识到判断成立。',
           order: 3,
           scriptBeatId: scriptIds.beat,
@@ -335,6 +335,25 @@ describe('Structured Script persistence', () => {
         fromStructuredScriptVersionId: savedV1.result.structuredScriptVersionId,
       },
       version: 2,
+    });
+    expect(
+      await service.handle(
+        createNarrativeAnalyzeStructuredScriptRequest(randomUUID(), {
+          projectId,
+          structuredScriptVersionId: savedV2.result.structuredScriptVersionId,
+        }),
+      ),
+    ).toMatchObject({
+      ok: true,
+      result: {
+        diagnostics: expect.arrayContaining([
+          expect.objectContaining({
+            code: 'SCRIPT_REACTION_WITHOUT_ACTION',
+            ownerId: scriptIds.performanceBeat,
+            severity: 'info',
+          }),
+        ]),
+      },
     });
 
     const stale = await service.handle(
@@ -770,6 +789,11 @@ describe('Structured Script persistence', () => {
         { ...requiredFirst(scriptV3.dialogueLines), communicatedPropositionIds: [] },
         requiredAt(scriptV3.dialogueLines, 1),
       ],
+      performanceBeats: scriptV3.performanceBeats.map((beat) => ({
+        ...beat,
+        durationIntent: { kind: 'milliseconds', maximum: 2_500, minimum: 1_500, preferred: 2_000 },
+        kind: 'silence',
+      })),
     };
     const savedV4 = await service.handle(
       createNarrativeSaveStructuredScriptRequest(randomUUID(), {

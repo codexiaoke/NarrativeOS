@@ -26,6 +26,7 @@ import { z } from 'zod';
 
 import { ProjectAgentQueryService, ProjectAgentToolError } from './project-agent-query-service';
 import { ProjectDirectingToolService } from './project-directing-tool-service';
+import { ProjectProductionPreparationService } from './project-production-preparation-service';
 import { ProjectScreenplayToolService } from './project-screenplay-tool-service';
 import { ProjectStoryWorkflowToolService } from './project-story-workflow-tool-service';
 
@@ -78,6 +79,9 @@ const directingStartSceneArgumentsSchema = directingSceneArgumentsSchema.extend(
 });
 const directingReviewSceneArgumentsSchema = directingSceneArgumentsSchema.extend({
   decision: z.enum(['adopt', 'reject']),
+});
+const productionPrepareDirectingArgumentsSchema = z.object({
+  confirmed: z.literal(true),
 });
 const storyboardGetSceneArgumentsSchema = z.object({
   episodeNumber: z.number().int().min(1).max(1_000).optional(),
@@ -308,6 +312,10 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     );
     const queries = new ProjectAgentQueryService(this.#kernel, capability.projectId);
     const directing = new ProjectDirectingToolService(this.#kernel, capability.projectId);
+    const productionPreparation = new ProjectProductionPreparationService(
+      this.#kernel,
+      capability.projectId,
+    );
     const screenplay = new ProjectScreenplayToolService(this.#kernel, capability.projectId);
     const workflow = new ProjectStoryWorkflowToolService(this.#kernel, capability.projectId);
 
@@ -391,6 +399,15 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         inputSchema: {},
       },
       async () => runTool(() => queries.getStoryboardStatus()),
+    );
+    server.registerTool(
+      'production.prepare_directing_prerequisites',
+      {
+        description:
+          '仅当用户明确确认进入导演制作阶段并同意发布制作资料时调用。它会把所有已采用分集原样组装成全季制作总剧本，并准备或复用交付简报、剧本发布、视觉分类、基于正式人物/场景的视觉圣经及导演知识绑定；这是会创建用户批准发布物的写操作，不能用于只读询问。confirmed 必须为 true。',
+        inputSchema: productionPrepareDirectingArgumentsSchema.shape,
+      },
+      async () => runTool(() => productionPreparation.prepare()),
     );
     server.registerTool(
       'directing.get_scene',

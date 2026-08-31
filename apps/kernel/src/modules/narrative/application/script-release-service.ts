@@ -26,7 +26,10 @@ import {
   scriptReleaseIntentFingerprint,
   scriptMemberVersionRefs,
 } from '../domain/script-release';
-import { buildDialogueFlowSnapshot } from '../domain/structured-script';
+import {
+  blockingStructuredScriptReleaseDiagnostics,
+  buildDialogueFlowSnapshot,
+} from '../domain/structured-script';
 import {
   SqliteScriptReleaseRepository,
   type ScriptReleaseMutationIds,
@@ -91,7 +94,7 @@ export class ScriptReleaseService {
             projectId: input.projectId,
             structuredScriptVersionId: script.structuredScriptVersionId,
           });
-          if (analysis.diagnostics.length > 0) {
+          if (blockingStructuredScriptReleaseDiagnostics(analysis).length > 0) {
             throw new NarrativeError(
               'CONFLICT',
               'Structured Script has unresolved release diagnostics.',
