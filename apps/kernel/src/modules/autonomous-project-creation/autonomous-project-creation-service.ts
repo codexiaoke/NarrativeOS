@@ -855,8 +855,18 @@ export class AutonomousProjectCreationService {
     scriptSceneId: string | null = null,
   ): Promise<void> {
     const code = errorCode(error);
-    if (code === 'CONFLICT') return;
-    if (code === 'DEPENDENCY_ERROR' || code === 'NOT_FOUND' || code === 'VALIDATION_ERROR') {
+    if (
+      code === 'CONFLICT' ||
+      code === 'DEPENDENCY_ERROR' ||
+      code === 'NOT_FOUND' ||
+      code === 'VALIDATION_ERROR'
+    ) {
+      if (code === 'CONFLICT') {
+        const latest = await this.#withRepository(execution.run.projectId, (repository) =>
+          repository.getExecution(execution.run.runId),
+        );
+        if (latest.run.version !== execution.run.version) return;
+      }
       await this.#block(
         execution,
         stageId,

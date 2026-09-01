@@ -149,6 +149,31 @@ describe('AutonomousProjectCreationService', () => {
     await service.close();
     await fixture.projects.close();
   }, 15_000);
+
+  it('blocks a storyboard foundation conflict instead of retrying without progress', async () => {
+    const fixture = await createFixture();
+    const fakes = createPipelineFakes(fixture.projectId);
+    fakes.foundationConflict.value = true;
+    const service = createService(fixture, fakes);
+
+    const started = await service.start({
+      idempotencyKey: randomUUID(),
+      instruction: '完成故事、剧本与全部正式分镜。',
+      projectId: fixture.projectId,
+      provider,
+      target: 'formal_storyboards',
+    });
+    const blocked = await waitForStatus(service, fixture.projectId, started.runId, 'blocked');
+
+    expect(blocked.blocked).toMatchObject({
+      code: 'CONFLICT',
+      message: 'Visual Bible is incomplete and cannot be released.',
+      stageId: 'storyboards',
+    });
+    expect(fakes.calls.foundationEnsures).toBe(1);
+    await service.close();
+    await fixture.projects.close();
+  }, 15_000);
 });
 
 function createPipelineFakes(projectId: string) {
@@ -165,7 +190,9 @@ function createPipelineFakes(projectId: string) {
   let storyRunId = randomUUID();
   const storyMode: { value: 'blocked' | 'completed' } = { value: 'completed' };
   const sceneContractFailureOnce = { value: false };
+  const foundationConflict = { value: false };
   const calls = {
+    foundationEnsures: 0,
     instructions: [] as string[],
     sceneStarts: [] as string[],
     screenplayAdoptions: 0,
@@ -313,13 +340,22 @@ function createPipelineFakes(projectId: string) {
   };
 
   const productionFoundation = {
-    ensure: async () => ({
-      deliveryBriefReleaseId: randomUUID(),
-      directingKnowledgeBindingVersionId: randomUUID(),
-      scriptReleaseId: randomUUID(),
-      visualBibleReleaseId: randomUUID(),
-      visualClassificationVersionId: randomUUID(),
-    }),
+    ensure: async () => {
+      calls.foundationEnsures += 1;
+      if (foundationConflict.value) {
+        throw new NarrativeError(
+          'CONFLICT',
+          'Visual Bible is incomplete and cannot be released.',
+        );
+      }
+      return {
+        deliveryBriefReleaseId: randomUUID(),
+        directingKnowledgeBindingVersionId: randomUUID(),
+        scriptReleaseId: randomUUID(),
+        visualBibleReleaseId: randomUUID(),
+        visualClassificationVersionId: randomUUID(),
+      };
+    },
   };
 
   const storyboards: Pick<StoryboardPanelsService, 'getWorkspace'> = {
@@ -342,6 +378,7 @@ function createPipelineFakes(projectId: string) {
 
   return {
     calls,
+    foundationConflict,
     sceneContractFailureOnce,
     sceneIds,
     scenes,
