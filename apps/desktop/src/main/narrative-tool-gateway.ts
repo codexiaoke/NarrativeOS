@@ -830,8 +830,8 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           isError: true,
         };
       }
-      const output = normalizeAgentOutputArguments(
-        request.params.arguments ?? {},
+      const output = repairDerivedAgentOutputFields(
+        normalizeAgentOutputArguments(request.params.arguments ?? {}, capability.outputTool.name),
         capability.outputTool.name,
       );
       if (!capability.validateOutput(output)) {
@@ -939,6 +939,43 @@ function normalizeAgentOutputArguments(
   return typeof nested === 'object' && nested !== null && !Array.isArray(nested)
     ? (nested as Readonly<Record<string, unknown>>)
     : output;
+}
+
+function repairDerivedAgentOutputFields(
+  output: Readonly<Record<string, unknown>>,
+  toolName: string,
+): Readonly<Record<string, unknown>> {
+  if (toolName !== 'submit_scene_directing_candidate') return output;
+  const staging = output.staging;
+  if (typeof staging !== 'object' || staging === null || Array.isArray(staging)) return output;
+  const stagingRecord = staging as Readonly<Record<string, unknown>>;
+  if (!Array.isArray(stagingRecord.movements) || !Array.isArray(stagingRecord.participants)) {
+    return output;
+  }
+  const repaired = structuredClone(output) as Record<string, unknown>;
+  const repairedStaging = repaired.staging as Record<string, unknown>;
+  const movements = repairedStaging.movements as Record<string, unknown>[];
+  const participants = repairedStaging.participants as Record<string, unknown>[];
+  for (const participant of participants) {
+    const storyEntityIndex = participant.storyEntityIndex;
+    if (typeof storyEntityIndex !== 'number') continue;
+    const subjectMovements = movements
+      .filter((movement) => movement.storyEntityIndex === storyEntityIndex)
+      .sort((left, right) =>
+        typeof left.order === 'number' && typeof right.order === 'number'
+          ? left.order - right.order
+          : 0,
+      );
+    const first = subjectMovements[0];
+    const last = subjectMovements.at(-1);
+    if (typeof first?.fromAnchorKey === 'string') {
+      participant.entryAnchorKey = first.fromAnchorKey;
+    }
+    if (typeof last?.toAnchorKey === 'string') {
+      participant.exitAnchorKey = last.toAnchorKey;
+    }
+  }
+  return repaired;
 }
 
 function isLoopbackProvider(baseUrl: string): boolean {

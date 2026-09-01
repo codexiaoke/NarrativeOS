@@ -236,7 +236,7 @@ describe('NarrativeToolGateway', () => {
     expect(binding.readAgentOutput?.()).toEqual({ title: '雨夜站台' });
   });
 
-  it('returns scene staging continuity errors before capturing Agent output', async () => {
+  it('repairs derived scene entry and exit anchors before capturing Agent output', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({
       description: '提交场面导演候选。',
@@ -258,31 +258,16 @@ describe('NarrativeToolGateway', () => {
       spatialAnchors: [{ anchorKey: 'door' }, { anchorKey: 'workbench' }],
     };
 
-    const invalid = await client.callTool({
+    const accepted = await client.callTool({
       arguments: { staging },
       name: 'submit_scene_directing_candidate',
     });
-    expect(invalid.isError).toBe(true);
-    expect(invalid.content).toEqual([
-      expect.objectContaining({
-        text: expect.stringContaining('The last movement must end at the participant exit anchor.'),
-      }),
-    ]);
-    expect(binding.readAgentOutput?.()).toBeUndefined();
-
-    const accepted = await client.callTool({
-      arguments: {
-        staging: {
-          ...staging,
-          participants: [
-            { entryAnchorKey: 'door', exitAnchorKey: 'workbench', storyEntityIndex: 0 },
-          ],
-        },
-      },
-      name: 'submit_scene_directing_candidate',
-    });
     expect(accepted.isError).not.toBe(true);
-    expect(binding.readAgentOutput?.()).toBeDefined();
+    expect(binding.readAgentOutput?.()).toMatchObject({
+      staging: {
+        participants: [{ entryAnchorKey: 'door', exitAnchorKey: 'workbench', storyEntityIndex: 0 }],
+      },
+    });
   });
 
   it('returns single-character POV consistency errors before capturing Agent output', async () => {
