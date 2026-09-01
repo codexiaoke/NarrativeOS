@@ -22,7 +22,6 @@ describe('normalizePlotStageModelOutput', () => {
             sceneTreatments: [],
             themeStatement: '误解会被真实行动纠正。',
           },
-          stageId: 'plot_structure',
         },
         rationale: '恢复错层快照。',
         summary: '错层但语义完整。',

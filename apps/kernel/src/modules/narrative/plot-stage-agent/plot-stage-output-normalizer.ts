@@ -34,7 +34,9 @@ export function normalizePlotStageModelOutput(input: unknown, createId: () => st
   }
   if (
     proposal !== undefined &&
-    (proposal.stageId === 'plot_structure' || objectValue(proposal.plan)?.stageId === 'plot_structure')
+    (proposal.stageId === 'plot_structure' ||
+      objectValue(proposal.plan)?.stageId === 'plot_structure' ||
+      (proposal.proposalKind === undefined && objectValue(proposal.plan) !== undefined))
   ) {
     return normalizePlotStructureProposal(proposal, createId);
   }
