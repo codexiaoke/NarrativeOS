@@ -607,11 +607,19 @@ export async function createKernelService(options: {
     projectScopes: workspaceProjects,
     runtime: options.agentRuntime ?? unavailableAgentRuntime,
   });
+  const storyboardRelease = createStoryboardReleaseService({
+    artifacts,
+    logger: options.logger,
+    panels: storyboardPanels,
+    projectScopes: workspaceProjects,
+    shots: shotContracts,
+  });
   const autonomousSceneCreation = createAutonomousSceneCreationService({
     directing: sceneDirectingAgents,
     logger: options.logger,
     panels: storyboardPanelAgents,
     projectScopes: workspaceProjects,
+    releases: storyboardRelease,
     shots: sceneShotAgents,
   });
   const autonomousProductionFoundation = createAutonomousProductionFoundationService({
@@ -632,13 +640,6 @@ export async function createKernelService(options: {
     scripts: structuredScript,
     stories: autonomousStoryCreation,
     storyboards: storyboardPanels,
-  });
-  const storyboardRelease = createStoryboardReleaseService({
-    artifacts,
-    logger: options.logger,
-    panels: storyboardPanels,
-    projectScopes: workspaceProjects,
-    shots: shotContracts,
   });
   const sceneMediaGenerationHandoffs = createSceneMediaGenerationHandoffService({
     logger: options.logger,

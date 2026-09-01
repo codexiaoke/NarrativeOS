@@ -16,6 +16,7 @@ import type { SceneDirectingAgentService } from '../directing/agent/scene-direct
 import type { ProjectScopeResolver } from '../directing/application/ports';
 import type { SceneShotAgentService } from '../storyboard/agent/scene-shot-agent-service';
 import type { StoryboardPanelAgentService } from '../storyboard/agent/storyboard-panel-agent-service';
+import type { StoryboardReleaseService } from '../storyboard/application/storyboard-release-service';
 import { ProductionStoryboardError } from '../storyboard/domain/storyboard-panels';
 import {
   SqliteAutonomousSceneCreationRepository,
@@ -50,6 +51,10 @@ export class AutonomousSceneCreationService {
         'adopt' | 'cancel' | 'getWorkspace' | 'reject' | 'start'
       >;
       readonly projectScopes: ProjectScopeResolver;
+      readonly releases: Pick<
+        StoryboardReleaseService,
+        'createAnimatic' | 'evaluate' | 'getWorkspace' | 'publish'
+      >;
       readonly shots: Pick<
         SceneShotAgentService,
         'adopt' | 'cancel' | 'getWorkspace' | 'reject' | 'start'
@@ -260,6 +265,10 @@ export class AutonomousSceneCreationService {
   ): Promise<void> {
     const stageId = requireStage(execution.run.activeStageId);
     if (execution.run.childRunId === null) {
+      if (stageId === 'storyboard_panels' && (await this.#hasFormalStoryboard(execution))) {
+        await this.#completeStageOrBlock(execution, stageId, signal);
+        return;
+      }
       await this.#startChild(execution, stageId, signal);
       return;
     }
@@ -272,7 +281,7 @@ export class AutonomousSceneCreationService {
     const candidate = workspace.candidateHistory.find((item) => item.runId === childRunId);
     if (candidate !== undefined) {
       if (candidate.status === 'adopted') {
-        await this.#completeStage(execution, stageId, signal);
+        await this.#completeStageOrBlock(execution, stageId, signal);
         return;
       }
       if (candidate.status === 'rejected') {
@@ -291,7 +300,6 @@ export class AutonomousSceneCreationService {
       if (workspace.reviewReadiness.state === 'actionable') {
         try {
           await this.#adoptStage(execution, stageId, candidate.candidateId, signal);
-          await this.#completeStage(execution, stageId, signal);
         } catch (error) {
           const code = errorCode(error);
           if (code === 'VALIDATION_ERROR') {
@@ -304,7 +312,9 @@ export class AutonomousSceneCreationService {
           if (code !== 'CONFLICT') throw error;
           // Another command may have adopted the candidate or advanced/cancelled the
           // parent run. Refresh on the next loop instead of turning success into a retry.
+          return;
         }
+        await this.#completeStageOrBlock(execution, stageId, signal);
         return;
       }
     }
@@ -439,6 +449,10 @@ export class AutonomousSceneCreationService {
     signal: AbortSignal,
   ): Promise<AutonomousSceneCreationExecution> {
     execution = await this.#assertActive(execution, signal);
+    if (stageId === 'storyboard_panels') {
+      await this.#finalizeStoryboardRelease(execution);
+      execution = await this.#assertActive(execution, signal);
+    }
     return this.#withRepository(execution.run.projectId, (repository) =>
       repository.completeStage({
         expectedVersion: execution.run.version,
@@ -448,6 +462,98 @@ export class AutonomousSceneCreationService {
         stageId,
       }),
     );
+  }
+
+  async #completeStageOrBlock(
+    execution: AutonomousSceneCreationExecution,
+    stageId: AutonomousSceneCreationStageId,
+    signal: AbortSignal,
+  ): Promise<void> {
+    try {
+      await this.#completeStage(execution, stageId, signal);
+    } catch (error) {
+      const code = errorCode(error);
+      if (code === 'DEPENDENCY_ERROR' || code === 'VALIDATION_ERROR') {
+        await this.#block(execution, code, errorMessage(error), signal);
+        return;
+      }
+      if (code !== 'CONFLICT') throw error;
+    }
+  }
+
+  async #hasFormalStoryboard(execution: AutonomousSceneCreationExecution): Promise<boolean> {
+    const workspace = await this.options.releases.getWorkspace({
+      projectId: execution.run.projectId,
+      scriptSceneId: execution.run.scriptSceneId,
+      storyboardReleaseId: null,
+    });
+    return workspace.scriptSceneRef !== null;
+  }
+
+  async #finalizeStoryboardRelease(execution: AutonomousSceneCreationExecution): Promise<void> {
+    let workspace = await this.options.releases.getWorkspace({
+      projectId: execution.run.projectId,
+      scriptSceneId: execution.run.scriptSceneId,
+      storyboardReleaseId: null,
+    });
+    if (workspace.state === 'released') return;
+
+    let report = workspace.continuityReports.find(
+      (item) => item.continuityReportVersionId === workspace.currentContinuityReportVersionId,
+    );
+    const reportIsStale = workspace.issues.some((issue) =>
+      issue.includes('连续性报告缺失或已过期'),
+    );
+    if (report === undefined || reportIsStale) {
+      report = await this.options.releases.evaluate({
+        expectedCurrentReportVersionId: workspace.currentContinuityReportVersionId,
+        idempotencyKey: deterministicUuid(execution.run.runId, 'storyboard-release:evaluate'),
+        projectId: execution.run.projectId,
+        reason: '一条龙制作自动执行正式分镜连续性验收。',
+        scriptSceneId: execution.run.scriptSceneId,
+      });
+    }
+    if (report.overallResult !== 'pass') {
+      throw new ProductionStoryboardError(
+        'VALIDATION_ERROR',
+        `正式分镜连续性验收未通过：${report.overallResult}。`,
+      );
+    }
+
+    let animatic = workspace.animaticTimelineVersions.find(
+      (item) => item.animaticTimelineVersionId === workspace.currentAnimaticTimelineVersionId,
+    );
+    if (animatic?.timingPlanVersionId !== report.timingPlanVersionId) {
+      animatic = await this.options.releases.createAnimatic({
+        draft: {
+          expectedCurrentVersionId: workspace.currentAnimaticTimelineVersionId,
+          previewArtifact: null,
+          scratchCues: [],
+          timingPlanVersionId: report.timingPlanVersionId,
+        },
+        idempotencyKey: deterministicUuid(execution.run.runId, 'storyboard-release:animatic'),
+        projectId: execution.run.projectId,
+        reason: '一条龙制作自动建立正式分镜节奏预演。',
+        scriptSceneId: execution.run.scriptSceneId,
+      });
+    }
+
+    workspace = await this.options.releases.getWorkspace({
+      projectId: execution.run.projectId,
+      scriptSceneId: execution.run.scriptSceneId,
+      storyboardReleaseId: null,
+    });
+    if (workspace.state === 'released') return;
+    await this.options.releases.publish({
+      animaticTimelineVersionId: animatic.animaticTimelineVersionId,
+      changeSummary: '一条龙制作完成场面导演、镜头、分镜板、连续性与节奏预演。',
+      compatibilityDeclaration:
+        '锁定当前正式剧本、视觉、导演、镜头与分镜版本；后续仍可由 AI 改版。',
+      continuityReportVersionId: report.continuityReportVersionId,
+      expectedCurrentReleaseId: workspace.currentReleaseId,
+      idempotencyKey: deterministicUuid(execution.run.runId, 'storyboard-release:publish'),
+      projectId: execution.run.projectId,
+    });
   }
 
   async #retryOrBlock(

@@ -210,6 +210,62 @@ describe('SqliteAutonomousSceneCreationRepository', () => {
     await fixture.projects.close();
   });
 
+  it('allows a release-only storyboard checkpoint to complete without another model child', async () => {
+    const fixture = await createFixture();
+    const repository = await SqliteAutonomousSceneCreationRepository.open(fixture.scope);
+    const sceneId = randomUUID();
+    const runId = randomUUID();
+    let execution = repository.startOrReplay({
+      createdAt: timestamp(0),
+      idempotencyKey: randomUUID(),
+      instruction: '复用正式分镜板并完成连续性发布。',
+      intentHash: 'd'.repeat(64),
+      provider,
+      runId,
+      scriptSceneId: sceneId,
+    });
+    execution = repository.markRunning({
+      expectedVersion: execution.run.version,
+      occurredAt: timestamp(1),
+      resumed: false,
+      runId,
+      scriptSceneId: sceneId,
+    });
+    for (const [index, stageId] of ['directing', 'shots'].entries()) {
+      execution = repository.attachChildRun({
+        childRunId: randomUUID(),
+        expectedVersion: execution.run.version,
+        occurredAt: timestamp(2 + index * 2),
+        runId,
+        scriptSceneId: sceneId,
+        stageId: stageId as 'directing' | 'shots',
+      });
+      execution = repository.completeStage({
+        expectedVersion: execution.run.version,
+        occurredAt: timestamp(3 + index * 2),
+        runId,
+        scriptSceneId: sceneId,
+        stageId: stageId as 'directing' | 'shots',
+      });
+    }
+
+    execution = repository.completeStage({
+      expectedVersion: execution.run.version,
+      occurredAt: timestamp(6),
+      runId,
+      scriptSceneId: sceneId,
+      stageId: 'storyboard_panels',
+    });
+
+    expect(execution.run).toMatchObject({
+      childRunId: null,
+      completedStageIds: ['directing', 'shots', 'storyboard_panels'],
+      status: 'completed',
+    });
+    await repository.close();
+    await fixture.projects.close();
+  });
+
   it('starts from the first missing formal production stage', async () => {
     const fixture = await createFixture();
     const directingReadySceneId = randomUUID();

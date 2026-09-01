@@ -394,7 +394,10 @@ export class SqliteAutonomousSceneCreationRepository {
     return this.database.transaction(() => {
       const row = this.#assertVersion(input.runId, input.scriptSceneId, input.expectedVersion);
       assertMutable(row);
-      if (row.activeStageId !== input.stageId || row.childRunId === null) {
+      if (
+        row.activeStageId !== input.stageId ||
+        (row.childRunId === null && input.stageId !== 'storyboard_panels')
+      ) {
         conflict('Autonomous scene creation stage changed.');
       }
       const completed = parseCompletedStageIds(row.completedStageIdsJson);

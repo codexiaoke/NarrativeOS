@@ -10,6 +10,7 @@ import { createWorkspaceProjectService } from '../../workspace-project';
 import type { SceneDirectingAgentService } from '../directing/agent/scene-directing-agent-service';
 import type { SceneShotAgentService } from '../storyboard/agent/scene-shot-agent-service';
 import type { StoryboardPanelAgentService } from '../storyboard/agent/storyboard-panel-agent-service';
+import type { StoryboardReleaseService } from '../storyboard/application/storyboard-release-service';
 import { ProductionStoryboardError } from '../storyboard/domain/storyboard-panels';
 import { AutonomousSceneCreationService } from './autonomous-scene-creation-service';
 
@@ -43,7 +44,8 @@ describe('AutonomousSceneCreationService', () => {
     const directing = new FakeStageAgent(fixture.projectId);
     const shots = new FakeStageAgent(fixture.projectId);
     const panels = new FakeStageAgent(fixture.projectId);
-    const service = createService(fixture, { directing, panels, shots });
+    const releases = new FakeReleaseWorkflow(() => panels.adoptCount > 0);
+    const service = createService(fixture, { directing, panels, shots }, releases);
     const sceneId = randomUUID();
     const started = await service.start({
       idempotencyKey: randomUUID(),
@@ -76,6 +78,9 @@ describe('AutonomousSceneCreationService', () => {
       status: 'completed',
     });
     expect([directing, shots, panels].map((agent) => agent.adoptCount)).toEqual([1, 1, 1]);
+    expect([releases.evaluateCount, releases.animaticCount, releases.publishCount]).toEqual([
+      1, 1, 1,
+    ]);
     expect(panels.latestInstruction).toContain('requiredPanelCount');
     await service.close();
     await fixture.projects.close();
@@ -338,6 +343,74 @@ class FakeStageAgent {
   }
 }
 
+class FakeReleaseWorkflow {
+  public animaticCount = 0;
+  public evaluateCount = 0;
+  public publishCount = 0;
+
+  #animatic: { animaticTimelineVersionId: string; timingPlanVersionId: string } | null = null;
+  #report: {
+    continuityReportVersionId: string;
+    overallResult: 'pass';
+    timingPlanVersionId: string;
+  } | null = null;
+  #releaseId: string | null = null;
+  #sceneId: string = randomUUID();
+
+  public constructor(private readonly isFormal: () => boolean) {}
+
+  public getWorkspace(input: { readonly scriptSceneId: string }): Promise<unknown> {
+    this.#sceneId = input.scriptSceneId;
+    const formal = this.isFormal();
+    const issues = !formal
+      ? ['请先提交正式 Storyboard Panel/Timing。']
+      : [
+          ...(this.#report === null ? ['连续性报告缺失或已过期。'] : []),
+          ...(this.#animatic === null ? ['Animatic 缺失或已过期。'] : []),
+        ];
+    return Promise.resolve({
+      animaticTimelineVersions: this.#animatic === null ? [] : [this.#animatic],
+      continuityReports: this.#report === null ? [] : [this.#report],
+      currentAnimaticTimelineVersionId: this.#animatic?.animaticTimelineVersionId ?? null,
+      currentContinuityReportVersionId: this.#report?.continuityReportVersionId ?? null,
+      currentReleaseId: this.#releaseId,
+      intentionalDeviations: [],
+      issues,
+      projectId: randomUUID(),
+      releases: [],
+      scriptSceneRef: formal ? { scriptSceneId: this.#sceneId, version: 1 } : null,
+      state: !formal ? 'empty' : this.#releaseId === null ? 'blocked' : 'released',
+    });
+  }
+
+  public evaluate(): Promise<unknown> {
+    this.evaluateCount += 1;
+    this.#report = {
+      continuityReportVersionId: randomUUID(),
+      overallResult: 'pass',
+      timingPlanVersionId: randomUUID(),
+    };
+    return Promise.resolve(this.#report);
+  }
+
+  public createAnimatic(input: {
+    readonly draft: { readonly timingPlanVersionId: string };
+  }): Promise<unknown> {
+    this.animaticCount += 1;
+    this.#animatic = {
+      animaticTimelineVersionId: randomUUID(),
+      timingPlanVersionId: input.draft.timingPlanVersionId,
+    };
+    return Promise.resolve(this.#animatic);
+  }
+
+  public publish(): Promise<unknown> {
+    this.publishCount += 1;
+    this.#releaseId = randomUUID();
+    return Promise.resolve({ storyboardReleaseId: this.#releaseId });
+  }
+}
+
 async function createFixture() {
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-auto-scene-service-'));
   cleanupPaths.push(workspaceRoot);
@@ -358,6 +431,7 @@ function createService(
     readonly panels: FakeStageAgent;
     readonly shots: FakeStageAgent;
   },
+  releases = new FakeReleaseWorkflow(() => agents.panels.adoptCount > 0),
 ) {
   return new AutonomousSceneCreationService({
     directing: agents.directing as unknown as Pick<
@@ -371,6 +445,10 @@ function createService(
     >,
     pause: () => new Promise((resolve) => setTimeout(resolve, 1)),
     projectScopes: fixture.projects,
+    releases: releases as unknown as Pick<
+      StoryboardReleaseService,
+      'createAnimatic' | 'evaluate' | 'getWorkspace' | 'publish'
+    >,
     shots: agents.shots as unknown as Pick<
       SceneShotAgentService,
       'adopt' | 'cancel' | 'getWorkspace' | 'reject' | 'start'

@@ -206,6 +206,7 @@ export function createAutonomousSceneCreationService(options: {
   readonly logger: Logger;
   readonly panels: StoryboardPanelAgentService;
   readonly projectScopes: ProjectScopeResolver;
+  readonly releases: StoryboardReleaseService;
   readonly shots: SceneShotAgentService;
 }): AutonomousSceneCreationService {
   return new AutonomousSceneCreationService(options);
