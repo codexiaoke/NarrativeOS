@@ -183,7 +183,7 @@ export class AutonomousProductionFoundationService implements AutonomousProducti
     classification: VisualClassificationVersion,
     script: ScriptRelease,
   ): Promise<VisualBibleRelease> {
-    let workspace = await this.options.visualBibles.get({
+    const workspace = await this.options.visualBibles.get({
       projectId: input.projectId,
       visualBibleReleaseId: null,
       visualBibleVersionId: null,
@@ -218,11 +218,6 @@ export class AutonomousProductionFoundationService implements AutonomousProducti
         reason: '一条龙创作建立可由 AI 继续修改的首版视觉圣经。',
         scriptReleaseId: script.scriptReleaseId,
         visualClassificationVersionId: classification.visualClassificationVersionId,
-      });
-      workspace = await this.options.visualBibles.get({
-        projectId: input.projectId,
-        visualBibleReleaseId: null,
-        visualBibleVersionId: null,
       });
       currentVersion = saved;
     }
