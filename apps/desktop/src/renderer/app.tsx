@@ -647,6 +647,18 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
         return { kind: 'command' as const };
       }
       if (projectId !== null && isExplicitAutonomousProjectCreationIntent(text)) {
+        const existing = await bridge.projects.getAutonomousCreation({ projectId, runId: null });
+        if (existing?.status === 'queued' || existing?.status === 'running') {
+          return { kind: 'autonomous-project' as const, run: existing };
+        }
+        if (existing?.status === 'blocked') {
+          const run = await bridge.projects.resumeAutonomousCreation({
+            idempotencyKey: crypto.randomUUID(),
+            projectId,
+            runId: existing.runId,
+          });
+          return { kind: 'autonomous-project' as const, run };
+        }
         if (modelCatalog === null) throw new Error('模型目录尚未加载完成，请稍后重试。');
         const settings = await bridge.aiProviders.getTextModelSettings();
         const provider = resolveProjectSpaceStoryAgentProvider(settings, {

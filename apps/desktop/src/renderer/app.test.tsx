@@ -9,6 +9,8 @@ import type {
   AutonomousProjectCreationRun,
   ProjectCreateRequest,
   ProjectDetails,
+  ProjectGetAutonomousCreationRequest,
+  ProjectResumeAutonomousCreationRequest,
   ProjectStartAutonomousCreationRequest,
   ProjectSummary,
   TextModelSettings,
@@ -342,9 +344,17 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
           void input;
           return createdProject;
         }),
-        getAutonomousCreation: vi.fn(async () => null),
+        getAutonomousCreation: vi.fn<
+          (
+            input: ProjectGetAutonomousCreationRequest['payload'],
+          ) => Promise<AutonomousProjectCreationRun | null>
+        >(async () => null),
         list: vi.fn(async () => projects),
-        resumeAutonomousCreation: vi.fn(async () => {
+        resumeAutonomousCreation: vi.fn<
+          (
+            input: ProjectResumeAutonomousCreationRequest['payload'],
+          ) => Promise<AutonomousProjectCreationRun>
+        >(async () => {
           throw new Error('Unexpected autonomous project command');
         }),
         startAutonomousCreation: vi.fn<
@@ -1024,6 +1034,10 @@ describe('App', () => {
         target: 'formal_storyboards',
       }),
     );
+    expect(runtime.bridge.projects.getAutonomousCreation).toHaveBeenCalledWith({
+      projectId: projects[0]?.projectId,
+      runId: null,
+    });
     expect(runtime.bridge.dsh.sendMessage).not.toHaveBeenCalled();
     expect(await screen.findByText(/一条龙创作已经启动：AI 会连续完成正式故事/u)).toBeTruthy();
   });
@@ -1076,6 +1090,41 @@ describe('App', () => {
     expect(
       screen.getByText('系统钥匙串当前不可用。请使用已正确签名的应用，并检查钥匙串授权后重试。'),
     ).toBeTruthy();
+  });
+
+  it('resumes a blocked one-click run instead of exposing a project conflict', async () => {
+    const runtime = fakeBridge();
+    const blocked: AutonomousProjectCreationRun = {
+      ...runningAutonomousProject,
+      activeStageId: 'story',
+      blocked: {
+        code: 'STORY_CHILD_BLOCKED',
+        episodeContractId: null,
+        message: '故事阶段需要继续处理。',
+        scriptSceneId: null,
+        stageId: 'story',
+      },
+      status: 'blocked',
+    };
+    runtime.bridge.projects.getAutonomousCreation.mockResolvedValue(blocked);
+    runtime.bridge.projects.resumeAutonomousCreation.mockResolvedValue(runningAutonomousProject);
+    render(<App bridge={runtime.bridge} />);
+    const input = await screen.findByRole('textbox', { name: '描述你想创作的内容' });
+
+    fireEvent.change(input, {
+      target: { value: '请继续一条龙完成故事、剧本和分镜，不要逐步确认。' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    await waitFor(() =>
+      expect(runtime.bridge.projects.resumeAutonomousCreation).toHaveBeenCalledWith({
+        idempotencyKey: expect.any(String),
+        projectId: projects[0]?.projectId,
+        runId: blocked.runId,
+      }),
+    );
+    expect(runtime.bridge.projects.startAutonomousCreation).not.toHaveBeenCalled();
+    expect(await screen.findByText(/一条龙创作已经启动/u)).toBeTruthy();
   });
 
   it('localizes credential storage failures returned by the desktop bridge', async () => {
