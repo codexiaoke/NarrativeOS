@@ -376,6 +376,7 @@ describe('NarrativeToolGateway', () => {
       arguments: {
         boundaries: [
           {
+            afterShotIndex: 0,
             dimensions: [
               {
                 dimension: 'axis',
@@ -398,6 +399,16 @@ describe('NarrativeToolGateway', () => {
               },
             ],
           },
+          {
+            afterShotIndex: 1,
+            dimensions: [
+              {
+                dimension: 'action',
+                state: '越界切点',
+                transition: 'maintain',
+              },
+            ],
+          },
         ],
         sceneEndStates: [
           { dimension: 'axis', state: '横轴' },
@@ -407,7 +418,7 @@ describe('NarrativeToolGateway', () => {
           { dimension: 'axis', state: '横轴' },
           { dimension: 'screen_direction', state: '从左向右' },
         ],
-        shots: [{ controlCapabilities: ['prop', 'layout'] }],
+        shots: [{ controlCapabilities: ['prop', 'layout'] }, { controlCapabilities: ['layout'] }],
       },
       name: 'submit_scene_shot_candidate',
     });
@@ -416,6 +427,7 @@ describe('NarrativeToolGateway', () => {
     expect(binding.readAgentOutput?.()).toEqual({
       boundaries: [
         {
+          afterShotIndex: 0,
           dimensions: [
             {
               afterState: '看向父亲',
@@ -433,7 +445,10 @@ describe('NarrativeToolGateway', () => {
       ],
       sceneEndStates: [{ dimension: 'screen_direction', state: '从左向右' }],
       sceneStartStates: [{ dimension: 'screen_direction', state: '从左向右' }],
-      shots: [{ controlCapabilities: ['layout'], coverageUnitIndices: [0] }],
+      shots: [
+        { controlCapabilities: ['layout'], coverageUnitIndices: [0] },
+        { controlCapabilities: ['layout'], coverageUnitIndices: [1] },
+      ],
     });
   });
 

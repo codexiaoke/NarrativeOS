@@ -1051,6 +1051,7 @@ function repairDerivedAgentOutputFields(
 
 function repairSceneShotBoundaryDimensions(output: Record<string, unknown>): void {
   if (Array.isArray(output.shots)) {
+    const shotCount = output.shots.length;
     output.shots.forEach((shot, shotIndex) => {
       if (typeof shot !== 'object' || shot === null || Array.isArray(shot)) return;
       const record = shot as Record<string, unknown>;
@@ -1058,6 +1059,16 @@ function repairSceneShotBoundaryDimensions(output: Record<string, unknown>): voi
         record.coverageUnitIndices = [shotIndex];
       }
     });
+    if (Array.isArray(output.boundaries)) {
+      for (let index = output.boundaries.length - 1; index >= 0; index -= 1) {
+        const boundary = output.boundaries[index];
+        if (typeof boundary !== 'object' || boundary === null || Array.isArray(boundary)) continue;
+        const afterShotIndex = (boundary as Record<string, unknown>).afterShotIndex;
+        if (typeof afterShotIndex === 'number' && afterShotIndex >= shotCount - 1) {
+          output.boundaries.splice(index, 1);
+        }
+      }
+    }
   }
   repairSceneShotDimensionList(output.sceneStartStates);
   repairSceneShotDimensionList(output.sceneEndStates);
