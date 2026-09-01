@@ -26,7 +26,10 @@ describe('Autonomous production foundation', () => {
   });
 
   it('creates editable looks for every available production subject', () => {
+    const scene = { heading: '内景·旧房间·日', order: 0, scriptSceneId: randomUUID(), version: 1 };
     const draft = buildAutomaticVisualBibleDraft(randomUUID(), {
+      currentVersionId: null,
+      scenes: [scene],
       subjects: [
         {
           displayName: '旧录音机',
@@ -47,6 +50,7 @@ describe('Autonomous production foundation', () => {
           subjectKind: 'location',
         },
       ],
+      versions: [],
     });
 
     expect(draft.looks.map((look) => look.kind)).toEqual(['character', 'location', 'prop']);
@@ -54,13 +58,26 @@ describe('Autonomous production foundation', () => {
     expect(draft.styleBible.negativeConstraints).toContain(
       '禁止无剧情依据的造型漂移、空间跳变和高频风格切换。',
     );
-    expect(draft.continuityGroups).toEqual([]);
-    expect(draft.lookBindings).toEqual([]);
+    expect(draft.continuityGroups).toHaveLength(3);
+    expect(
+      draft.continuityGroups.every(
+        (group) => group.sceneRefs[0]?.scriptSceneId === scene.scriptSceneId,
+      ),
+    ).toBe(true);
+    expect(draft.lookBindings).toHaveLength(3);
+    expect(
+      draft.lookBindings.every((binding) => binding.sceneRef.scriptSceneId === scene.scriptSceneId),
+    ).toBe(true);
   });
 
   it('refuses to publish an empty visual identity foundation', () => {
-    expect(() => buildAutomaticVisualBibleDraft(randomUUID(), { subjects: [] })).toThrow(
-      'Visual Bible requires at least one current Story Entity subject.',
-    );
+    expect(() =>
+      buildAutomaticVisualBibleDraft(randomUUID(), {
+        currentVersionId: null,
+        scenes: [{ heading: '内景', order: 0, scriptSceneId: randomUUID(), version: 1 }],
+        subjects: [],
+        versions: [],
+      }),
+    ).toThrow('Visual Bible requires at least one current Story Entity subject.');
   });
 });
