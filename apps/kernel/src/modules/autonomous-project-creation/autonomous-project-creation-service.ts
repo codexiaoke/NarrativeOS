@@ -19,6 +19,7 @@ import type { AutonomousStoryCreationService } from '../narrative/autonomous-cre
 import type { ScreenplayAgentService } from '../narrative/screenplay-agent/screenplay-agent-service';
 import type { AutonomousSceneCreationService } from '../production/autonomous-creation/autonomous-scene-creation-service';
 import type { StoryboardPanelsService } from '../production/storyboard/application/storyboard-panels-service';
+import type { AutonomousProductionFoundation } from './autonomous-production-foundation-service';
 import {
   SqliteAutonomousProjectCreationRepository,
   type AutonomousProjectCreationExecution,
@@ -38,6 +39,7 @@ export class AutonomousProjectCreationService {
   public constructor(
     private readonly options: {
       readonly logger: Logger;
+      readonly productionFoundation: AutonomousProductionFoundation;
       readonly projectScopes: ProjectScopeResolver;
       readonly scenes: Pick<AutonomousSceneCreationService, 'cancel' | 'get' | 'start'>;
       readonly screenplays: Pick<
@@ -646,6 +648,11 @@ export class AutonomousProjectCreationService {
         return;
       }
       try {
+        await this.options.productionFoundation.ensure({
+          idempotencyNamespace: execution.run.runId,
+          projectId: execution.run.projectId,
+          structuredScriptVersionId: requireScriptVersionId(next),
+        });
         const child = await this.options.scenes.start({
           idempotencyKey: deterministicUuid(
             execution.run.runId,

@@ -312,6 +312,16 @@ function createPipelineFakes(projectId: string) {
     },
   };
 
+  const productionFoundation = {
+    ensure: async () => ({
+      deliveryBriefReleaseId: randomUUID(),
+      directingKnowledgeBindingVersionId: randomUUID(),
+      scriptReleaseId: randomUUID(),
+      visualBibleReleaseId: randomUUID(),
+      visualClassificationVersionId: randomUUID(),
+    }),
+  };
+
   const storyboards: Pick<StoryboardPanelsService, 'getWorkspace'> = {
     getWorkspace: async (input) => {
       const formal = input.scriptSceneId !== null && formalSceneIds.has(input.scriptSceneId);
@@ -335,6 +345,7 @@ function createPipelineFakes(projectId: string) {
     sceneContractFailureOnce,
     sceneIds,
     scenes,
+    productionFoundation,
     screenplays,
     scripts,
     stories,
@@ -350,6 +361,7 @@ function createService(
   return new AutonomousProjectCreationService({
     logger,
     pause: () => Promise.resolve(),
+    productionFoundation: fakes.productionFoundation,
     projectScopes: fixture.projects,
     scenes: fakes.scenes,
     screenplays: fakes.screenplays,

@@ -351,7 +351,10 @@ import {
   createCreativeBriefResearchService,
 } from './modules/narrative';
 import { StoryKnowledgeError, StoryKnowledgeService } from './modules/story-knowledge';
-import { createAutonomousProjectCreationService } from './modules/autonomous-project-creation';
+import {
+  createAutonomousProductionFoundationService,
+  createAutonomousProjectCreationService,
+} from './modules/autonomous-project-creation';
 import type { AgentRuntimePort } from './platform/agent-runtime/agent-runtime-port';
 import type { ImageGenerationRuntimePort } from './platform/image-generation-runtime/image-generation-runtime-port';
 import type { ResearchRuntimePort } from './platform/research-runtime/research-runtime-port';
@@ -611,8 +614,18 @@ export async function createKernelService(options: {
     projectScopes: workspaceProjects,
     shots: sceneShotAgents,
   });
+  const autonomousProductionFoundation = createAutonomousProductionFoundationService({
+    deliveryBriefs,
+    directingBindings: directingKnowledgeBindings,
+    logger: options.logger,
+    projects: workspaceProjects,
+    scriptReleases,
+    visualBibles: visualBible,
+    visualClassifications: visualClassification,
+  });
   const autonomousProjectCreation = createAutonomousProjectCreationService({
     logger: options.logger,
+    productionFoundation: autonomousProductionFoundation,
     projectScopes: workspaceProjects,
     scenes: autonomousSceneCreation,
     screenplays: screenplayAgents,
