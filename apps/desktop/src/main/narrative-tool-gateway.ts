@@ -948,6 +948,7 @@ function repairDerivedAgentOutputFields(
   if (toolName !== 'submit_scene_directing_candidate') return output;
   const repaired = structuredClone(output) as Record<string, unknown>;
   repairMalformedSceneDirectingTopLevelFields(repaired);
+  repairRequiredDialogueCoverage(repaired);
   const staging = repaired.staging;
   if (typeof staging !== 'object' || staging === null || Array.isArray(staging)) return repaired;
   const stagingRecord = staging as Readonly<Record<string, unknown>>;
@@ -1023,6 +1024,68 @@ function repairMalformedSceneDirectingTopLevelFields(output: Record<string, unkn
   }
   if (!('openQuestions' in output)) output.openQuestions = [];
   if (!('profile' in output)) output.profile = null;
+}
+
+function repairRequiredDialogueCoverage(output: Record<string, unknown>): void {
+  const analysis = output.analysis;
+  const coverage = output.coverage;
+  if (
+    typeof analysis !== 'object' ||
+    analysis === null ||
+    Array.isArray(analysis) ||
+    typeof coverage !== 'object' ||
+    coverage === null ||
+    Array.isArray(coverage)
+  ) {
+    return;
+  }
+  const requiredDialogueLineIndices = (analysis as Record<string, unknown>)
+    .requiredDialogueLineIndices;
+  const coverageUnits = (coverage as Record<string, unknown>).coverageUnits;
+  if (!Array.isArray(requiredDialogueLineIndices) || !Array.isArray(coverageUnits)) return;
+  const requiredIndices = requiredDialogueLineIndices.filter(
+    (value): value is number => typeof value === 'number' && Number.isInteger(value),
+  );
+  const mutableUnits = coverageUnits.filter(
+    (value): value is Record<string, unknown> =>
+      typeof value === 'object' && value !== null && !Array.isArray(value),
+  );
+  if (requiredIndices.length === 0 || mutableUnits.length === 0) return;
+  const coveredIndices = new Set(
+    mutableUnits.flatMap((unit) =>
+      Array.isArray(unit.dialogueLineIndices)
+        ? unit.dialogueLineIndices.filter(
+            (value): value is number => typeof value === 'number' && Number.isInteger(value),
+          )
+        : [],
+    ),
+  );
+  for (const missingIndex of requiredIndices.filter((value) => !coveredIndices.has(value))) {
+    const target = [...mutableUnits].sort(
+      (left, right) =>
+        distanceToDialogueIndex(left.dialogueLineIndices, missingIndex) -
+        distanceToDialogueIndex(right.dialogueLineIndices, missingIndex),
+    )[0];
+    if (target === undefined) continue;
+    const dialogueLineIndices = Array.isArray(target.dialogueLineIndices)
+      ? target.dialogueLineIndices.filter(
+          (value): value is number => typeof value === 'number' && Number.isInteger(value),
+        )
+      : [];
+    target.dialogueLineIndices = [...new Set([...dialogueLineIndices, missingIndex])].sort(
+      (left, right) => left - right,
+    );
+    coveredIndices.add(missingIndex);
+  }
+}
+
+function distanceToDialogueIndex(value: unknown, target: number): number {
+  if (!Array.isArray(value) || value.length === 0) return Number.MAX_SAFE_INTEGER;
+  return Math.min(
+    ...value
+      .filter((entry): entry is number => typeof entry === 'number' && Number.isInteger(entry))
+      .map((entry) => Math.abs(entry - target)),
+  );
 }
 
 function isLoopbackProvider(baseUrl: string): boolean {

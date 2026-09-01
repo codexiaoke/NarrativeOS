@@ -266,6 +266,10 @@ describe('NarrativeToolGateway', () => {
 
     const accepted = await client.callTool({
       arguments: {
+        analysis: { pointOfViewEntityIndices: [0], requiredDialogueLineIndices: [0, 1] },
+        coverage: {
+          coverageUnits: [{ dialogueLineIndices: [0], required: true }],
+        },
         'openQuestions": ["人物动机是否充分？"]</arg_value>\n<arg_key>profile': 'null',
         staging,
       },
@@ -284,6 +288,7 @@ describe('NarrativeToolGateway', () => {
       storyEntityIndex: 0,
     });
     expect(binding.readAgentOutput?.()).toMatchObject({
+      coverage: { coverageUnits: [{ dialogueLineIndices: [0, 1] }] },
       openQuestions: ['人物动机是否充分？'],
       profile: null,
     });
