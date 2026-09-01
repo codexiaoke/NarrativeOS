@@ -36,6 +36,10 @@ import {
   NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_CHANNEL,
   PROTOCOL_VERSION,
   PROJECT_CREATE_CHANNEL,
+  PROJECT_START_AUTONOMOUS_CREATION_CHANNEL,
+  PROJECT_GET_AUTONOMOUS_CREATION_CHANNEL,
+  PROJECT_RESUME_AUTONOMOUS_CREATION_CHANNEL,
+  PROJECT_CANCEL_AUTONOMOUS_CREATION_CHANNEL,
   PROJECT_BIND_DIRECTING_KNOWLEDGE_CHANNEL,
   PROJECT_GET_DELIVERY_BRIEFS_CHANNEL,
   PROJECT_LIST_CHANNEL,
@@ -1872,6 +1876,97 @@ describe('NarrativeOS preload project bridge', () => {
       PROJECT_OPEN_CHANNEL,
     ]);
     expect('invoke' in bridge).toBe(false);
+  });
+
+  it('exposes the autonomous project creation lifecycle without internal paths or run lookup work', async () => {
+    const runId = '55555555-5555-4555-8555-555555555555';
+    const run = {
+      activeChild: null,
+      activeStageId: 'story',
+      authorization: 'user_scoped_auto_adopt',
+      blocked: null,
+      completedAt: null,
+      completedStageIds: [],
+      createdAt: '2026-09-01T01:00:00.000Z',
+      failure: null,
+      policy: 'auto_adopt_with_gates',
+      progress: {
+        episodes: { completed: 0, total: 0 },
+        scenes: { completed: 0, total: 0 },
+        stages: { completed: 0, total: 3 },
+      },
+      projectId: project.projectId,
+      resumeCount: 0,
+      runId,
+      status: 'running',
+      target: 'formal_storyboards',
+      updatedAt: '2026-09-01T01:00:01.000Z',
+      version: 2,
+    } as const;
+    electron.invoke.mockImplementation(async (channel: string) => {
+      if (channel === PROJECT_START_AUTONOMOUS_CREATION_CHANNEL) {
+        return successResponse('project.startAutonomousCreation', run);
+      }
+      if (channel === PROJECT_GET_AUTONOMOUS_CREATION_CHANNEL) {
+        return successResponse('project.getAutonomousCreation', run);
+      }
+      if (channel === PROJECT_RESUME_AUTONOMOUS_CREATION_CHANNEL) {
+        return successResponse('project.resumeAutonomousCreation', {
+          ...run,
+          resumeCount: 1,
+          version: 3,
+        });
+      }
+      if (channel === PROJECT_CANCEL_AUTONOMOUS_CREATION_CHANNEL) {
+        return successResponse('project.cancelAutonomousCreation', {
+          ...run,
+          activeStageId: null,
+          completedAt: '2026-09-01T01:00:02.000Z',
+          status: 'cancelled',
+          version: 4,
+        });
+      }
+      throw new Error('Unexpected channel');
+    });
+    const provider = {
+      baseUrl: 'http://127.0.0.1:11434/v1',
+      modelId: 'local-writer',
+      providerId: 'loopback_openai' as const,
+    };
+
+    await expect(
+      bridge.projects.startAutonomousCreation({
+        idempotencyKey,
+        instruction: '一条龙完成故事、逐集正式剧本和全部正式分镜。',
+        projectId: project.projectId,
+        provider,
+        target: 'formal_storyboards',
+      }),
+    ).resolves.toEqual(run);
+    await expect(
+      bridge.projects.getAutonomousCreation({ projectId: project.projectId, runId: null }),
+    ).resolves.toEqual(run);
+    await expect(
+      bridge.projects.resumeAutonomousCreation({
+        idempotencyKey,
+        projectId: project.projectId,
+        runId,
+      }),
+    ).resolves.toMatchObject({ resumeCount: 1, runId });
+    await expect(
+      bridge.projects.cancelAutonomousCreation({
+        idempotencyKey,
+        projectId: project.projectId,
+        runId,
+      }),
+    ).resolves.toMatchObject({ runId, status: 'cancelled' });
+    expect(electron.invoke.mock.calls.map(([channel]) => channel)).toEqual([
+      PROJECT_START_AUTONOMOUS_CREATION_CHANNEL,
+      PROJECT_GET_AUTONOMOUS_CREATION_CHANNEL,
+      PROJECT_RESUME_AUTONOMOUS_CREATION_CHANNEL,
+      PROJECT_CANCEL_AUTONOMOUS_CREATION_CHANNEL,
+    ]);
+    expect(JSON.stringify(electron.invoke.mock.calls)).not.toContain('databasePath');
   });
 
   it('exposes fixed Artifact capabilities without paths', async () => {

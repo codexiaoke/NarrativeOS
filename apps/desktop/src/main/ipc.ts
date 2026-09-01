@@ -44,6 +44,14 @@ import {
   createArtifactTrashRequest,
   createCreativeClassificationErrorResponse,
   createCreativeClassificationGetSnapshotRequest,
+  createProjectCancelAutonomousCreationErrorResponse,
+  createProjectCancelAutonomousCreationRequest,
+  createProjectGetAutonomousCreationErrorResponse,
+  createProjectGetAutonomousCreationRequest,
+  createProjectResumeAutonomousCreationErrorResponse,
+  createProjectResumeAutonomousCreationRequest,
+  createProjectStartAutonomousCreationErrorResponse,
+  createProjectStartAutonomousCreationRequest,
   createNarrativeErrorResponse,
   createNarrativeAssertStoryFactRequest,
   createNarrativeCognitionErrorResponse,
@@ -223,6 +231,14 @@ import {
   NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
   NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_CHANNEL,
   NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_OPERATION,
+  PROJECT_START_AUTONOMOUS_CREATION_CHANNEL,
+  PROJECT_START_AUTONOMOUS_CREATION_OPERATION,
+  PROJECT_GET_AUTONOMOUS_CREATION_CHANNEL,
+  PROJECT_GET_AUTONOMOUS_CREATION_OPERATION,
+  PROJECT_RESUME_AUTONOMOUS_CREATION_CHANNEL,
+  PROJECT_RESUME_AUTONOMOUS_CREATION_OPERATION,
+  PROJECT_CANCEL_AUTONOMOUS_CREATION_CHANNEL,
+  PROJECT_CANCEL_AUTONOMOUS_CREATION_OPERATION,
   PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_CHANNEL,
   PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION,
   PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_CHANNEL,
@@ -669,6 +685,14 @@ import {
   narrativeRejectCreativeBriefAgentCandidateResponseSchema,
   narrativeGetAutonomousStoryCreationRequestSchema,
   narrativeGetAutonomousStoryCreationResponseSchema,
+  projectStartAutonomousCreationRequestSchema,
+  projectStartAutonomousCreationResponseSchema,
+  projectGetAutonomousCreationRequestSchema,
+  projectGetAutonomousCreationResponseSchema,
+  projectResumeAutonomousCreationRequestSchema,
+  projectResumeAutonomousCreationResponseSchema,
+  projectCancelAutonomousCreationRequestSchema,
+  projectCancelAutonomousCreationResponseSchema,
   narrativeGetStoryWorkflowRequestSchema,
   narrativeGetStoryWorkflowResponseSchema,
   narrativeActivateStoryWorkflowStageRequestSchema,
@@ -731,6 +755,10 @@ import {
   type ProjectOpenResponse,
   type ProtocolError,
   type NarrativeGetAutonomousStoryCreationResponse,
+  type ProjectStartAutonomousCreationResponse,
+  type ProjectGetAutonomousCreationResponse,
+  type ProjectResumeAutonomousCreationResponse,
+  type ProjectCancelAutonomousCreationResponse,
   type StoryWorkflowResponse,
   type SystemHealthResponse,
   type NarrativeResponse,
@@ -2509,6 +2537,126 @@ export function registerDesktopIpc(
     },
   );
   ipcMain.handle(
+    PROJECT_START_AUTONOMOUS_CREATION_CHANNEL,
+    async (_event, payload: unknown): Promise<ProjectStartAutonomousCreationResponse> => {
+      const requestId = randomUUID();
+      const parsedPayload =
+        projectStartAutonomousCreationRequestSchema.shape.payload.safeParse(payload);
+      if (!parsedPayload.success) {
+        return createProjectStartAutonomousCreationErrorResponse(
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await kernelClient.request(
+          createProjectStartAutonomousCreationRequest(requestId, parsedPayload.data),
+          { timeoutMilliseconds: 30_000 },
+        );
+        return projectStartAutonomousCreationResponseSchema.parse(response);
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(
+          logger,
+          PROJECT_START_AUTONOMOUS_CREATION_OPERATION,
+          protocolError,
+          requestId,
+        );
+        return createProjectStartAutonomousCreationErrorResponse(requestId, protocolError);
+      }
+    },
+  );
+  ipcMain.handle(
+    PROJECT_GET_AUTONOMOUS_CREATION_CHANNEL,
+    async (_event, payload: unknown): Promise<ProjectGetAutonomousCreationResponse> => {
+      const requestId = randomUUID();
+      const parsedPayload =
+        projectGetAutonomousCreationRequestSchema.shape.payload.safeParse(payload);
+      if (!parsedPayload.success) {
+        return createProjectGetAutonomousCreationErrorResponse(
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await kernelClient.request(
+          createProjectGetAutonomousCreationRequest(requestId, parsedPayload.data),
+          { timeoutMilliseconds: 30_000 },
+        );
+        return projectGetAutonomousCreationResponseSchema.parse(response);
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(
+          logger,
+          PROJECT_GET_AUTONOMOUS_CREATION_OPERATION,
+          protocolError,
+          requestId,
+        );
+        return createProjectGetAutonomousCreationErrorResponse(requestId, protocolError);
+      }
+    },
+  );
+  ipcMain.handle(
+    PROJECT_RESUME_AUTONOMOUS_CREATION_CHANNEL,
+    async (_event, payload: unknown): Promise<ProjectResumeAutonomousCreationResponse> => {
+      const requestId = randomUUID();
+      const parsedPayload =
+        projectResumeAutonomousCreationRequestSchema.shape.payload.safeParse(payload);
+      if (!parsedPayload.success) {
+        return createProjectResumeAutonomousCreationErrorResponse(
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await kernelClient.request(
+          createProjectResumeAutonomousCreationRequest(requestId, parsedPayload.data),
+          { timeoutMilliseconds: 30_000 },
+        );
+        return projectResumeAutonomousCreationResponseSchema.parse(response);
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(
+          logger,
+          PROJECT_RESUME_AUTONOMOUS_CREATION_OPERATION,
+          protocolError,
+          requestId,
+        );
+        return createProjectResumeAutonomousCreationErrorResponse(requestId, protocolError);
+      }
+    },
+  );
+  ipcMain.handle(
+    PROJECT_CANCEL_AUTONOMOUS_CREATION_CHANNEL,
+    async (_event, payload: unknown): Promise<ProjectCancelAutonomousCreationResponse> => {
+      const requestId = randomUUID();
+      const parsedPayload =
+        projectCancelAutonomousCreationRequestSchema.shape.payload.safeParse(payload);
+      if (!parsedPayload.success) {
+        return createProjectCancelAutonomousCreationErrorResponse(
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        const response = await kernelClient.request(
+          createProjectCancelAutonomousCreationRequest(requestId, parsedPayload.data),
+          { timeoutMilliseconds: 30_000 },
+        );
+        return projectCancelAutonomousCreationResponseSchema.parse(response);
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(
+          logger,
+          PROJECT_CANCEL_AUTONOMOUS_CREATION_OPERATION,
+          protocolError,
+          requestId,
+        );
+        return createProjectCancelAutonomousCreationErrorResponse(requestId, protocolError);
+      }
+    },
+  );
+  ipcMain.handle(
     PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_CHANNEL,
     async (_event, payload: unknown): Promise<ProductionStartAutonomousSceneCreationResponse> => {
       const requestId = randomUUID();
@@ -2879,6 +3027,10 @@ export function registerDesktopIpc(
     ipcMain.removeHandler(NARRATIVE_ADOPT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_CHANNEL);
+    ipcMain.removeHandler(PROJECT_START_AUTONOMOUS_CREATION_CHANNEL);
+    ipcMain.removeHandler(PROJECT_GET_AUTONOMOUS_CREATION_CHANNEL);
+    ipcMain.removeHandler(PROJECT_RESUME_AUTONOMOUS_CREATION_CHANNEL);
+    ipcMain.removeHandler(PROJECT_CANCEL_AUTONOMOUS_CREATION_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_CHANNEL);

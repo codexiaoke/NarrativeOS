@@ -49,6 +49,11 @@ import type {
   NarrativeActivateStoryWorkflowStageRequest,
   NarrativeCompleteStoryWorkflowStageRequest,
   AutonomousStoryCreationRun,
+  AutonomousProjectCreationRun,
+  ProjectStartAutonomousCreationRequest,
+  ProjectGetAutonomousCreationRequest,
+  ProjectResumeAutonomousCreationRequest,
+  ProjectCancelAutonomousCreationRequest,
   StoryDevelopmentWorkflow,
   StoryAgentWorkspace,
   NarrativeStartCreativeBriefAgentRunRequest,
@@ -441,7 +446,13 @@ declare global {
         initializeProject(projectId: string): Promise<StoryKnowledgeProjectHead>;
       };
       readonly projects: {
+        cancelAutonomousCreation(
+          input: ProjectCancelAutonomousCreationRequest['payload'],
+        ): Promise<AutonomousProjectCreationRun>;
         create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;
+        getAutonomousCreation(
+          input: ProjectGetAutonomousCreationRequest['payload'],
+        ): Promise<AutonomousProjectCreationRun | null>;
         getDeliveryBriefs(
           input: ProjectGetDeliveryBriefsRequest['payload'],
         ): Promise<DeliveryBriefReleaseCollection>;
@@ -453,6 +464,12 @@ declare global {
         revokeDeliveryBrief(
           input: ProjectRevokeDeliveryBriefRequest['payload'],
         ): Promise<DeliveryBriefRelease>;
+        resumeAutonomousCreation(
+          input: ProjectResumeAutonomousCreationRequest['payload'],
+        ): Promise<AutonomousProjectCreationRun>;
+        startAutonomousCreation(
+          input: ProjectStartAutonomousCreationRequest['payload'],
+        ): Promise<AutonomousProjectCreationRun>;
       };
       readonly production: {
         startAutonomousSceneCreation(

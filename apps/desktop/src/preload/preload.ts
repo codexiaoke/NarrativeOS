@@ -56,6 +56,10 @@ import {
   NARRATIVE_REJECT_CREATIVE_BRIEF_AGENT_CANDIDATE_CHANNEL,
   NARRATIVE_GET_STORY_WORKFLOW_CHANNEL,
   NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_CHANNEL,
+  PROJECT_START_AUTONOMOUS_CREATION_CHANNEL,
+  PROJECT_GET_AUTONOMOUS_CREATION_CHANNEL,
+  PROJECT_RESUME_AUTONOMOUS_CREATION_CHANNEL,
+  PROJECT_CANCEL_AUTONOMOUS_CREATION_CHANNEL,
   PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_CHANNEL,
   PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_CHANNEL,
   PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_CHANNEL,
@@ -194,6 +198,14 @@ import {
   narrativeGetStoryWorkflowResponseSchema,
   narrativeGetAutonomousStoryCreationRequestSchema,
   narrativeGetAutonomousStoryCreationResponseSchema,
+  projectStartAutonomousCreationRequestSchema,
+  projectStartAutonomousCreationResponseSchema,
+  projectGetAutonomousCreationRequestSchema,
+  projectGetAutonomousCreationResponseSchema,
+  projectResumeAutonomousCreationRequestSchema,
+  projectResumeAutonomousCreationResponseSchema,
+  projectCancelAutonomousCreationRequestSchema,
+  projectCancelAutonomousCreationResponseSchema,
   productionStartAutonomousSceneCreationRequestSchema,
   productionStartAutonomousSceneCreationResponseSchema,
   productionGetAutonomousSceneCreationRequestSchema,
@@ -597,6 +609,11 @@ import {
   type NarrativeCompleteStoryWorkflowStageRequest,
   type StoryDevelopmentWorkflow,
   type AutonomousStoryCreationRun,
+  type AutonomousProjectCreationRun,
+  type ProjectStartAutonomousCreationRequest,
+  type ProjectGetAutonomousCreationRequest,
+  type ProjectResumeAutonomousCreationRequest,
+  type ProjectCancelAutonomousCreationRequest,
   type NarrativeStartStoryStageAgentRunRequest,
   type NarrativeCancelStoryStageAgentRunRequest,
   type NarrativeAdoptStoryStageAgentCandidateRequest,
@@ -886,7 +903,13 @@ export interface NarrativeOSBridge {
     initializeProject(projectId: string): Promise<StoryKnowledgeProjectHead>;
   };
   readonly projects: {
+    cancelAutonomousCreation(
+      input: ProjectCancelAutonomousCreationRequest['payload'],
+    ): Promise<AutonomousProjectCreationRun>;
     create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;
+    getAutonomousCreation(
+      input: ProjectGetAutonomousCreationRequest['payload'],
+    ): Promise<AutonomousProjectCreationRun | null>;
     getDeliveryBriefs(
       input: ProjectGetDeliveryBriefsRequest['payload'],
     ): Promise<DeliveryBriefReleaseCollection>;
@@ -898,6 +921,12 @@ export interface NarrativeOSBridge {
     revokeDeliveryBrief(
       input: ProjectRevokeDeliveryBriefRequest['payload'],
     ): Promise<DeliveryBriefRelease>;
+    resumeAutonomousCreation(
+      input: ProjectResumeAutonomousCreationRequest['payload'],
+    ): Promise<AutonomousProjectCreationRun>;
+    startAutonomousCreation(
+      input: ProjectStartAutonomousCreationRequest['payload'],
+    ): Promise<AutonomousProjectCreationRun>;
   };
   readonly production: {
     startAutonomousSceneCreation(
@@ -2111,6 +2140,18 @@ const bridge: NarrativeOSBridge = Object.freeze({
     },
   }),
   projects: Object.freeze({
+    cancelAutonomousCreation: async (
+      input: ProjectCancelAutonomousCreationRequest['payload'],
+    ): Promise<AutonomousProjectCreationRun> => {
+      const payload = projectCancelAutonomousCreationRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        PROJECT_CANCEL_AUTONOMOUS_CREATION_CHANNEL,
+        payload,
+      );
+      const response = projectCancelAutonomousCreationResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
     create: async (input: ProjectCreateRequest['payload']): Promise<ProjectDetails> => {
       const payload = projectCreateRequestSchema.shape.payload.parse(input);
       const rawResponse: unknown = await ipcRenderer.invoke(PROJECT_CREATE_CHANNEL, payload);
@@ -2120,6 +2161,21 @@ const bridge: NarrativeOSBridge = Object.freeze({
         throw new Error(`${response.error.code}: ${response.error.message}`);
       }
 
+      return response.result;
+    },
+    getAutonomousCreation: async (
+      input: ProjectGetAutonomousCreationRequest['payload'],
+    ): Promise<AutonomousProjectCreationRun | null> => {
+      const payload = projectGetAutonomousCreationRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        PROJECT_GET_AUTONOMOUS_CREATION_CHANNEL,
+        payload,
+      );
+      const response = projectGetAutonomousCreationResponseSchema.parse(rawResponse);
+      if (!response.ok) {
+        if (response.error.code === 'NOT_FOUND') return null;
+        throw new Error(`${response.error.code}: ${response.error.message}`);
+      }
       return response.result;
     },
     getDeliveryBriefs: async (
@@ -2177,6 +2233,30 @@ const bridge: NarrativeOSBridge = Object.freeze({
         payload,
       );
       const response = projectRevokeDeliveryBriefResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    resumeAutonomousCreation: async (
+      input: ProjectResumeAutonomousCreationRequest['payload'],
+    ): Promise<AutonomousProjectCreationRun> => {
+      const payload = projectResumeAutonomousCreationRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        PROJECT_RESUME_AUTONOMOUS_CREATION_CHANNEL,
+        payload,
+      );
+      const response = projectResumeAutonomousCreationResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    startAutonomousCreation: async (
+      input: ProjectStartAutonomousCreationRequest['payload'],
+    ): Promise<AutonomousProjectCreationRun> => {
+      const payload = projectStartAutonomousCreationRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        PROJECT_START_AUTONOMOUS_CREATION_CHANNEL,
+        payload,
+      );
+      const response = projectStartAutonomousCreationResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },

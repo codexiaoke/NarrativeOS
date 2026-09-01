@@ -33,6 +33,10 @@ import {
   PRODUCTION_GET_SCENE_MEDIA_HANDOFF_CHANNEL,
   PROTOCOL_VERSION,
   PROJECT_CREATE_CHANNEL,
+  PROJECT_START_AUTONOMOUS_CREATION_CHANNEL,
+  PROJECT_GET_AUTONOMOUS_CREATION_CHANNEL,
+  PROJECT_RESUME_AUTONOMOUS_CREATION_CHANNEL,
+  PROJECT_CANCEL_AUTONOMOUS_CREATION_CHANNEL,
   PROJECT_BIND_DIRECTING_KNOWLEDGE_CHANNEL,
   PROJECT_PUBLISH_DELIVERY_BRIEF_CHANNEL,
   PROJECT_LIST_CHANNEL,
@@ -103,6 +107,114 @@ beforeEach(() => {
 });
 
 describe('desktop project IPC', () => {
+  it('forwards the autonomous project creation lifecycle through typed IPC', async () => {
+    const runId = randomUUID();
+    const baseRun = {
+      activeChild: null,
+      activeStageId: 'story' as const,
+      authorization: 'user_scoped_auto_adopt' as const,
+      blocked: null,
+      completedAt: null,
+      completedStageIds: [],
+      createdAt: '2026-09-01T01:00:00.000Z',
+      failure: null,
+      policy: 'auto_adopt_with_gates' as const,
+      progress: {
+        episodes: { completed: 0, total: 0 },
+        scenes: { completed: 0, total: 0 },
+        stages: { completed: 0, total: 3 as const },
+      },
+      projectId: project.projectId,
+      resumeCount: 0,
+      runId,
+      status: 'running' as const,
+      target: 'formal_storyboards' as const,
+      updatedAt: '2026-09-01T01:00:01.000Z',
+      version: 2,
+    };
+    const request = vi.fn(async (kernelRequest: InternalKernelRequest) => {
+      const cancelled = kernelRequest.operation === 'project.cancelAutonomousCreation';
+      const resumed = kernelRequest.operation === 'project.resumeAutonomousCreation';
+      return {
+        ok: true as const,
+        operation: kernelRequest.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: kernelRequest.requestId,
+        result: cancelled
+          ? {
+              ...baseRun,
+              activeStageId: null,
+              completedAt: '2026-09-01T01:00:02.000Z',
+              status: 'cancelled' as const,
+              version: 4,
+            }
+          : resumed
+            ? { ...baseRun, resumeCount: 1, version: 3 }
+            : baseRun,
+      } as InternalKernelResponse;
+    });
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+    const provider = {
+      baseUrl: 'http://127.0.0.1:11434/v1',
+      modelId: 'local-writer',
+      providerId: 'loopback_openai' as const,
+    };
+
+    await expect(
+      getHandler(PROJECT_START_AUTONOMOUS_CREATION_CHANNEL)(undefined, {
+        idempotencyKey: randomUUID(),
+        instruction: '一条龙完成故事、逐集正式剧本和全部正式分镜。',
+        projectId: project.projectId,
+        provider,
+        target: 'formal_storyboards',
+      }),
+    ).resolves.toMatchObject({
+      ok: true,
+      operation: 'project.startAutonomousCreation',
+      result: { runId, status: 'running' },
+    });
+    await expect(
+      getHandler(PROJECT_GET_AUTONOMOUS_CREATION_CHANNEL)(undefined, {
+        projectId: project.projectId,
+        runId: null,
+      }),
+    ).resolves.toMatchObject({ ok: true, result: { runId } });
+    await expect(
+      getHandler(PROJECT_RESUME_AUTONOMOUS_CREATION_CHANNEL)(undefined, {
+        idempotencyKey: randomUUID(),
+        projectId: project.projectId,
+        runId,
+      }),
+    ).resolves.toMatchObject({ ok: true, result: { resumeCount: 1, runId } });
+    await expect(
+      getHandler(PROJECT_CANCEL_AUTONOMOUS_CREATION_CHANNEL)(undefined, {
+        idempotencyKey: randomUUID(),
+        projectId: project.projectId,
+        runId,
+      }),
+    ).resolves.toMatchObject({ ok: true, result: { runId, status: 'cancelled' } });
+    expect(request.mock.calls.map(([kernelRequest]) => kernelRequest.operation)).toEqual([
+      'project.startAutonomousCreation',
+      'project.getAutonomousCreation',
+      'project.resumeAutonomousCreation',
+      'project.cancelAutonomousCreation',
+    ]);
+
+    await expect(
+      getHandler(PROJECT_START_AUTONOMOUS_CREATION_CHANNEL)(undefined, {
+        databasePath: '/private/project.sqlite',
+        idempotencyKey: randomUUID(),
+        instruction: '伪造路径。',
+        projectId: project.projectId,
+        provider,
+        target: 'formal_storyboards',
+      }),
+    ).resolves.toMatchObject({ error: { code: 'VALIDATION_ERROR' }, ok: false });
+    expect(request).toHaveBeenCalledTimes(4);
+    dispose();
+    expect(electron.handlers.size).toBe(0);
+  });
+
   it('forwards the autonomous scene production lifecycle through typed IPC', async () => {
     const scriptSceneId = randomUUID();
     const runId = randomUUID();
