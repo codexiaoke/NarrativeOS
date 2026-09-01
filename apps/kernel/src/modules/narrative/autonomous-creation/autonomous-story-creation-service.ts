@@ -536,7 +536,11 @@ export class AutonomousStoryCreationService {
   ): Promise<void> {
     execution = await this.#assertActive(execution.run.projectId, execution.run.runId, signal);
     const attempt = execution.run.stageAttempt + 1;
-    const instruction = stageInstruction(execution.instruction, stageId, repairReason);
+    const instruction = buildAutonomousStageInstruction(
+      execution.instruction,
+      stageId,
+      repairReason,
+    );
     const started = await this.options.currentStages.start({
       idempotencyKey: deterministicUuid(
         execution.run.runId,
@@ -932,16 +936,36 @@ function deterministicUuid(namespace: string, value: string): string {
   return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20)}`;
 }
 
-function stageInstruction(
+export function buildAutonomousStageInstruction(
   original: string,
   stageId: StoryWorkflowStageId,
   repairReason: string | null,
 ): string {
-  const repair = repairReason === null ? '' : ` 上一版未通过门禁：${repairReason} 请直接修正。`;
+  const repair =
+    repairReason === null
+      ? ''
+      : ` 上一版未通过门禁：${repairReason} ${stageRepairDirective(stageId, repairReason)}`;
   return clip(
     `这是用户已授权的一条龙创作。完成“${stageLabel(stageId)}”的唯一完整候选并覆盖当前硬门禁；不要提问，不要只给建议。${repair} 原始要求：${original}`,
     4_000,
   );
+}
+
+function stageRepairDirective(stageId: StoryWorkflowStageId, repairReason: string): string {
+  if (repairReason.includes('MODEL_OUTPUT_SCHEMA_INVALID')) {
+    return '严格按输出工具字段类型提交完整对象；数组必须直接提交为数组，不能序列化成 JSON 字符串。';
+  }
+  if (repairReason.includes('MODEL_OUTPUT_ONTOLOGY_INVALID') && stageId === 'storyline') {
+    return [
+      '逐事件核对 title、objective、trigger、action、turn、outcome 中出现的每个正式人物名和别名，',
+      '把每个人都加入该事件 participants，并为其选择准确角色；不得只写在正文里而漏掉结构化参与者。',
+      '同时核对地点、直接前因、状态变化以及所有本体引用后再一次性提交完整候选。',
+    ].join('');
+  }
+  if (repairReason.includes('MODEL_OUTPUT_ONTOLOGY_INVALID') && stageId === 'world_building') {
+    return '逐条核对实体类型、关系定义、关系两端类型与事实时间范围，确保每个本体引用都存在且类型匹配后再提交。';
+  }
+  return '根据当前阶段硬门逐项核对后直接修正。';
 }
 
 function stageLabel(stageId: StoryWorkflowStageId): string {

@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { migrateProjectDatabase } from '../../workspace-project/infrastructure/migrations';
 import {
   AutonomousStoryCreationService,
+  buildAutonomousStageInstruction,
   requireCurrentWorkflowRef,
 } from './autonomous-story-creation-service';
 
@@ -35,6 +36,29 @@ afterEach(async () => {
 });
 
 describe('AutonomousStoryCreationService', () => {
+  it('turns a generic storyline ontology failure into an actionable repair instruction', () => {
+    const instruction = buildAutonomousStageInstruction(
+      '完成三集故事。',
+      'storyline',
+      'MODEL_OUTPUT_ONTOLOGY_INVALID',
+    );
+
+    expect(instruction).toContain('每个正式人物名和别名');
+    expect(instruction).toContain('加入该事件 participants');
+    expect(instruction).toContain('不得只写在正文里而漏掉结构化参与者');
+  });
+
+  it('tells the model not to stringify arrays after a schema failure', () => {
+    const instruction = buildAutonomousStageInstruction(
+      '完成人物与世界。',
+      'world_building',
+      'MODEL_OUTPUT_SCHEMA_INVALID',
+    );
+
+    expect(instruction).toContain('数组必须直接提交为数组');
+    expect(instruction).toContain('不能序列化成 JSON 字符串');
+  });
+
   it('never takes an immutable input reference from a stale downstream completion', () => {
     const currentPlotPlanVersionId = randomUUID();
     const stalePlotPlanVersionId = randomUUID();
