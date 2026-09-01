@@ -1050,11 +1050,14 @@ function repairDerivedAgentOutputFields(
 }
 
 function repairSceneShotBoundaryDimensions(output: Record<string, unknown>): void {
+  repairSceneShotDimensionList(output.sceneStartStates);
+  repairSceneShotDimensionList(output.sceneEndStates);
   if (!Array.isArray(output.boundaries)) return;
   for (const boundary of output.boundaries) {
     if (typeof boundary !== 'object' || boundary === null || Array.isArray(boundary)) continue;
     const dimensions = (boundary as Record<string, unknown>).dimensions;
     if (!Array.isArray(dimensions)) continue;
+    repairSceneShotDimensionList(dimensions);
     for (const dimension of dimensions) {
       if (typeof dimension !== 'object' || dimension === null || Array.isArray(dimension)) continue;
       const record = dimension as Record<string, unknown>;
@@ -1064,6 +1067,25 @@ function repairSceneShotBoundaryDimensions(output: Record<string, unknown>): voi
         delete record.beforeState;
         delete record.afterState;
       }
+    }
+  }
+}
+
+function repairSceneShotDimensionList(value: unknown): void {
+  if (!Array.isArray(value)) return;
+  const records = value.filter(
+    (item): item is Record<string, unknown> =>
+      typeof item === 'object' && item !== null && !Array.isArray(item),
+  );
+  const hasScreenDirection = records.some((record) => record.dimension === 'screen_direction');
+  for (let index = value.length - 1; index >= 0; index -= 1) {
+    const record = value[index];
+    if (typeof record !== 'object' || record === null || Array.isArray(record)) continue;
+    if ((record as Record<string, unknown>).dimension !== 'axis') continue;
+    if (hasScreenDirection) {
+      value.splice(index, 1);
+    } else {
+      (record as Record<string, unknown>).dimension = 'screen_direction';
     }
   }
 }

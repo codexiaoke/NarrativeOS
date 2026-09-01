@@ -362,6 +362,11 @@ describe('NarrativeToolGateway', () => {
           {
             dimensions: [
               {
+                dimension: 'axis',
+                state: '横轴',
+                transition: 'maintain',
+              },
+              {
                 afterState: '看向父亲',
                 beforeState: '看向房门',
                 dimension: 'eyeline',
@@ -371,12 +376,20 @@ describe('NarrativeToolGateway', () => {
               {
                 afterState: '多余的结束状态',
                 beforeState: '多余的开始状态',
-                dimension: 'camera',
-                state: '保持中景',
+                dimension: 'screen_direction',
+                state: '保持从左向右',
                 transition: 'maintain',
               },
             ],
           },
+        ],
+        sceneEndStates: [
+          { dimension: 'axis', state: '横轴' },
+          { dimension: 'screen_direction', state: '从左向右' },
+        ],
+        sceneStartStates: [
+          { dimension: 'axis', state: '横轴' },
+          { dimension: 'screen_direction', state: '从左向右' },
         ],
       },
       name: 'submit_scene_shot_candidate',
@@ -394,13 +407,15 @@ describe('NarrativeToolGateway', () => {
               transition: 'must_change',
             },
             {
-              dimension: 'camera',
-              state: '保持中景',
+              dimension: 'screen_direction',
+              state: '保持从左向右',
               transition: 'maintain',
             },
           ],
         },
       ],
+      sceneEndStates: [{ dimension: 'screen_direction', state: '从左向右' }],
+      sceneStartStates: [{ dimension: 'screen_direction', state: '从左向右' }],
     });
   });
 
