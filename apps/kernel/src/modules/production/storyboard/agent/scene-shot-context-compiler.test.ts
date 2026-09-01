@@ -1,12 +1,26 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  collectSceneShotSubjectEntityIds,
   extractRequestedContinuityDimensions,
   extractRequestedTotalDurationFrames,
   resolveSceneTargetDurationFrames,
 } from './scene-shot-context-compiler';
 
 describe('Scene Shot requested duration', () => {
+  it('includes unique spatial-anchor entities in the shot subject index', () => {
+    expect(
+      collectSceneShotSubjectEntityIds({
+        participants: [{ storyEntityId: 'character-a' }, { storyEntityId: 'character-b' }],
+        spatialAnchors: [
+          { storyEntityId: 'location-home' },
+          { storyEntityId: 'location-home' },
+          { storyEntityId: null },
+        ],
+      }),
+    ).toEqual(['character-a', 'character-b', 'location-home']);
+  });
+
   it('prefers an explicit total frame count over the accompanying seconds', () => {
     expect(
       extractRequestedTotalDurationFrames('30fps 下总计 2250 帧（75 秒）', {

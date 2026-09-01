@@ -444,29 +444,43 @@ function resolveSubjects(
 ): readonly SceneShotSubjectReference[] {
   const staging = source.directing.scene.stagingPlan;
   if (staging === null) return [];
-  return staging.participants.map((participant) => {
+  return collectSceneShotSubjectEntityIds(staging).map((storyEntityId) => {
     const binding = source.directing.visualBible.lookBindings.find(
       (candidate) =>
-        candidate.storyEntityId === participant.storyEntityId &&
+        candidate.storyEntityId === storyEntityId &&
         candidate.sceneRef.scriptSceneId === source.directing.scene.scene.scriptSceneId,
     );
     const look = source.directing.visualBible.looks.find(
       (candidate) =>
         candidate.visualLookVersionId === binding?.visualLookVersionId ||
-        (binding === undefined && candidate.storyEntityId === participant.storyEntityId),
+        (binding === undefined && candidate.storyEntityId === storyEntityId),
     );
     if (look === undefined) {
       throw new ProductionShotError(
         'DEPENDENCY_ERROR',
-        'Every staged Shot subject requires a released Visual Look.',
+        'Every staged Shot or spatial-anchor subject requires a released Visual Look.',
       );
     }
     return {
       lookBindingVersionId: binding?.lookBindingVersionId ?? null,
-      storyEntityId: participant.storyEntityId,
+      storyEntityId,
       visualLookVersionId: look.visualLookVersionId,
     };
   });
+}
+
+export function collectSceneShotSubjectEntityIds(staging: {
+  readonly participants: readonly { readonly storyEntityId: string }[];
+  readonly spatialAnchors: readonly { readonly storyEntityId: string | null }[];
+}): readonly string[] {
+  return [
+    ...new Set([
+      ...staging.participants.map((participant) => participant.storyEntityId),
+      ...staging.spatialAnchors.flatMap((anchor) =>
+        anchor.storyEntityId === null ? [] : [anchor.storyEntityId],
+      ),
+    ]),
+  ];
 }
 
 function compareScriptElements(
