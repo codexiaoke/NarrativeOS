@@ -49,6 +49,7 @@ import {
 import type { KernelClient } from '@narrativeos/kernel-client';
 
 import { ProjectAgentToolError } from './project-agent-query-service';
+import { AGENT_GENERATION_KERNEL_TIMEOUT_MILLISECONDS } from './tool-kernel-timeouts';
 
 export interface OrdinarySceneLocator {
   readonly episodeNumber?: number | undefined;
@@ -100,6 +101,7 @@ export class ProjectDirectingToolService {
           provider,
           scriptSceneId: scene.scriptSceneId,
         }),
+        { timeoutMilliseconds: AGENT_GENERATION_KERNEL_TIMEOUT_MILLISECONDS },
       ),
     );
     if (!response.ok) throw kernelFailure(response.error);
@@ -191,6 +193,7 @@ export class ProjectDirectingToolService {
           provider,
           scriptSceneId: scene.scriptSceneId,
         }),
+        { timeoutMilliseconds: AGENT_GENERATION_KERNEL_TIMEOUT_MILLISECONDS },
       ),
     );
     if (!response.ok) throw kernelFailure(response.error);
@@ -281,6 +284,7 @@ export class ProjectDirectingToolService {
           provider,
           scriptSceneId: scene.scriptSceneId,
         }),
+        { timeoutMilliseconds: AGENT_GENERATION_KERNEL_TIMEOUT_MILLISECONDS },
       ),
     );
     if (!response.ok) throw kernelFailure(response.error);

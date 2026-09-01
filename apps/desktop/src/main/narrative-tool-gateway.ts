@@ -38,6 +38,7 @@ import {
   storyKnowledgePatchArgumentsSchema,
 } from './project-story-knowledge-tool-service';
 import { ProjectStoryWorkflowToolService } from './project-story-workflow-tool-service';
+import { AGENT_GENERATION_KERNEL_TIMEOUT_MILLISECONDS } from './tool-kernel-timeouts';
 
 const LOOPBACK_HOST = '127.0.0.1';
 const MCP_PATH = '/mcp';
@@ -753,6 +754,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           projectId: capability.projectId,
           provider,
         }),
+        { timeoutMilliseconds: AGENT_GENERATION_KERNEL_TIMEOUT_MILLISECONDS },
       ),
     );
     if (!response.ok) {

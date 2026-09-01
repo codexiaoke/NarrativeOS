@@ -17,6 +17,7 @@ import {
 import type { KernelClient } from '@narrativeos/kernel-client';
 
 import { ProjectAgentToolError } from './project-agent-query-service';
+import { AGENT_GENERATION_KERNEL_TIMEOUT_MILLISECONDS } from './tool-kernel-timeouts';
 
 type ReviewDecision = 'adopt' | 'reject';
 
@@ -49,6 +50,7 @@ export class ProjectScreenplayToolService {
           projectId,
           provider,
         }),
+        { timeoutMilliseconds: AGENT_GENERATION_KERNEL_TIMEOUT_MILLISECONDS },
       ),
     );
     if (!response.ok) throw kernelFailure(response.error);
