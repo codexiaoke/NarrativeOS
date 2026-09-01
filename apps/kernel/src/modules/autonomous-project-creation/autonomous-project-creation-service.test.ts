@@ -21,6 +21,7 @@ import type { ScreenplayAgentService } from '../narrative/screenplay-agent/scree
 import type { AutonomousSceneCreationService } from '../production/autonomous-creation/autonomous-scene-creation-service';
 import type { StoryboardPanelsService } from '../production/storyboard/application/storyboard-panels-service';
 import { createWorkspaceProjectService } from '../workspace-project';
+import { NarrativeError } from '../narrative/domain/narrative';
 import { AutonomousProjectCreationService } from './autonomous-project-creation-service';
 
 const cleanupPaths: string[] = [];
@@ -125,6 +126,29 @@ describe('AutonomousProjectCreationService', () => {
     await service.close();
     await fixture.projects.close();
   }, 15_000);
+
+  it('returns to story planning when screenplay adoption exposes a missing scene participant', async () => {
+    const fixture = await createFixture();
+    const fakes = createPipelineFakes(fixture.projectId);
+    fakes.sceneContractFailureOnce.value = true;
+    const service = createService(fixture, fakes);
+
+    const started = await service.start({
+      idempotencyKey: randomUUID(),
+      instruction: '完成故事、剧本与全部正式分镜。',
+      projectId: fixture.projectId,
+      provider,
+      target: 'formal_storyboards',
+    });
+    const completed = await waitForStatus(service, fixture.projectId, started.runId, 'completed');
+
+    expect(completed.status).toBe('completed');
+    expect(fakes.calls.storyRepairs).toBe(1);
+    expect(fakes.calls.screenplayAdoptions).toBe(3);
+    expect(fakes.calls.screenplayBatchStarts).toBe(2);
+    await service.close();
+    await fixture.projects.close();
+  }, 15_000);
 });
 
 function createPipelineFakes(projectId: string) {
@@ -140,11 +164,13 @@ function createPipelineFakes(projectId: string) {
   let batchEpisodeIds: string[] = [];
   let storyRunId = randomUUID();
   const storyMode: { value: 'blocked' | 'completed' } = { value: 'completed' };
+  const sceneContractFailureOnce = { value: false };
   const calls = {
     instructions: [] as string[],
     sceneStarts: [] as string[],
     screenplayAdoptions: 0,
     screenplayBatchStarts: 0,
+    storyRepairs: 0,
     storyStarts: 0,
   };
 
@@ -186,12 +212,21 @@ function createPipelineFakes(projectId: string) {
     reviewReadiness: { state: 'none' },
   });
 
-  const stories: Pick<AutonomousStoryCreationService, 'cancel' | 'get' | 'start'> = {
+  const stories: Pick<
+    AutonomousStoryCreationService,
+    'cancel' | 'get' | 'repairFromDownstream' | 'start'
+  > = {
     cancel: async (input) => storyRun('cancelled', input.runId, projectId),
     get: async (input) =>
       storyMode.value === 'blocked'
         ? storyRun('blocked', input.runId ?? storyRunId, projectId)
         : storyRun('completed', input.runId ?? storyRunId, projectId),
+    repairFromDownstream: async (input) => {
+      calls.storyRepairs += 1;
+      calls.instructions.push(input.instruction);
+      storyRunId = randomUUID();
+      return storyRun('running', storyRunId, projectId);
+    },
     start: async (input) => {
       calls.storyStarts += 1;
       calls.instructions.push(input.instruction);
@@ -210,6 +245,13 @@ function createPipelineFakes(projectId: string) {
   > = {
     adopt: async (input) => {
       calls.screenplayAdoptions += 1;
+      if (sceneContractFailureOnce.value) {
+        sceneContractFailureOnce.value = false;
+        throw new NarrativeError(
+          'VALIDATION_ERROR',
+          'Dialogue speaker must be present in the mapped Scene Contract.',
+        );
+      }
       const episodeIndex = episodeIds.findIndex(
         (episodeId) => candidateByEpisode.get(episodeId) === input.candidateId,
       );
@@ -223,7 +265,11 @@ function createPipelineFakes(projectId: string) {
         workspace: workspace(),
       };
     },
-    cancelGenerationBatch: async () => workspace(),
+    cancelGenerationBatch: async () => {
+      batchId = null;
+      batchEpisodeIds = [];
+      return workspace();
+    },
     getWorkspace: async () => workspace(),
     retryGenerationEntry: async () => workspace(),
     startGenerationBatch: async (input) => {
@@ -284,6 +330,7 @@ function createPipelineFakes(projectId: string) {
 
   return {
     calls,
+    sceneContractFailureOnce,
     sceneIds,
     scenes,
     screenplays,

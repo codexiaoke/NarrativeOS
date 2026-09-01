@@ -49,7 +49,10 @@ export class AutonomousProjectCreationService {
         | 'startGenerationBatch'
       >;
       readonly scripts: Pick<StructuredScriptService, 'get'>;
-      readonly stories: Pick<AutonomousStoryCreationService, 'cancel' | 'get' | 'start'>;
+      readonly stories: Pick<
+        AutonomousStoryCreationService,
+        'cancel' | 'get' | 'repairFromDownstream' | 'start'
+      >;
       readonly storyboards: Pick<StoryboardPanelsService, 'getWorkspace'>;
       readonly now?: (() => string) | undefined;
       readonly pause?: ((milliseconds: number, signal: AbortSignal) => Promise<void>) | undefined;
@@ -373,28 +376,17 @@ export class AutonomousProjectCreationService {
       await this.#completeStage(execution, 'screenplays', signal);
       return;
     }
-    if (execution.run.activeChild === null) {
-      await this.#startOrResumeScreenplayBatch(execution, workspace, episodeItems, signal);
-      return;
-    }
-    if (execution.run.activeChild.kind !== 'screenplay_batch') {
-      throw new NarrativeError('INTERNAL_ERROR', 'Screenplay stage retained another child type.');
-    }
+    const pendingEpisodeIds = new Set(
+      episodeItems
+        .filter((item) => item.status !== 'completed')
+        .map((item) => item.episodeContractId),
+    );
     const batch = workspace.generationBatch;
-    if (batch === null || batch.batchId !== execution.run.activeChild.batchId) {
-      await this.#block(
-        execution,
-        'screenplays',
-        'SCREENPLAY_BATCH_UNAVAILABLE',
-        '分集剧本批次状态不可用，请继续后由系统重建缺失批次。',
-        null,
-        null,
-        signal,
-      );
-      return;
-    }
-    const reviewable = batch.entries.find(
-      (entry) => entry.status === 'reviewable' && entry.candidateId !== null,
+    const reviewable = batch?.entries.find(
+      (entry) =>
+        entry.status === 'reviewable' &&
+        entry.candidateId !== null &&
+        pendingEpisodeIds.has(entry.episodeContractId),
     );
     if (reviewable?.candidateId !== null && reviewable?.candidateId !== undefined) {
       try {
@@ -419,6 +411,16 @@ export class AutonomousProjectCreationService {
         );
       } catch (error) {
         if (errorCode(error) === 'CONFLICT') return;
+        if (requiresScenePlanningRepair(error)) {
+          await this.#startDownstreamStoryRepair(
+            execution,
+            batch?.batchId ?? null,
+            reviewable.candidateId,
+            errorMessage(error),
+            signal,
+          );
+          return;
+        }
         await this.#handleExpectedBlock(
           execution,
           'screenplays',
@@ -427,6 +429,25 @@ export class AutonomousProjectCreationService {
           reviewable.episodeContractId,
         );
       }
+      return;
+    }
+    if (execution.run.activeChild === null) {
+      await this.#startOrResumeScreenplayBatch(execution, workspace, episodeItems, signal);
+      return;
+    }
+    if (execution.run.activeChild.kind !== 'screenplay_batch') {
+      throw new NarrativeError('INTERNAL_ERROR', 'Screenplay stage retained another child type.');
+    }
+    if (batch === null || batch.batchId !== execution.run.activeChild.batchId) {
+      await this.#block(
+        execution,
+        'screenplays',
+        'SCREENPLAY_BATCH_UNAVAILABLE',
+        '分集剧本批次状态不可用，请继续后由系统重建缺失批次。',
+        null,
+        null,
+        signal,
+      );
       return;
     }
     const blockedEntry = batch.entries.find(
@@ -459,6 +480,44 @@ export class AutonomousProjectCreationService {
       null,
       null,
       signal,
+    );
+  }
+
+  async #startDownstreamStoryRepair(
+    execution: AutonomousProjectCreationExecution,
+    screenplayBatchId: string | null,
+    screenplayCandidateId: string,
+    reason: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    if (screenplayBatchId !== null) {
+      await this.options.screenplays
+        .cancelGenerationBatch({
+          batchId: screenplayBatchId,
+          projectId: execution.run.projectId,
+        })
+        .catch(() => undefined);
+    }
+    const child = await this.options.stories.repairFromDownstream({
+      idempotencyKey: deterministicUuid(
+        execution.run.runId,
+        `story:screenplay-repair:${screenplayCandidateId}`,
+      ),
+      instruction: storyInstruction(execution.instruction),
+      projectId: execution.run.projectId,
+      provider: execution.provider,
+      reason,
+      remediationStageId: 'scene_planning',
+    });
+    execution = await this.#assertActive(execution, signal);
+    await this.#withRepository(execution.run.projectId, (repository) =>
+      repository.rewindForStoryRepair({
+        childRunId: child.runId,
+        expectedVersion: execution.run.version,
+        occurredAt: this.#now(),
+        reason,
+        runId: execution.run.runId,
+      }),
     );
   }
 
@@ -984,6 +1043,15 @@ function errorMessage(error: unknown): string {
   return error instanceof Error
     ? error.message
     : 'Autonomous project creation failed unexpectedly.';
+}
+
+function requiresScenePlanningRepair(error: unknown): boolean {
+  if (errorCode(error) !== 'VALIDATION_ERROR') return false;
+  const message = errorMessage(error);
+  return (
+    message.includes('Dialogue speaker must be present in the mapped Scene Contract.') ||
+    message.includes('Performance Beat Character must be present in the mapped Scene Contract.')
+  );
 }
 
 function clip(value: string, maximum: number): string {

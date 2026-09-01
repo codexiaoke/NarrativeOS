@@ -137,6 +137,33 @@ describe('AutonomousStoryCreationService', () => {
     await fixture.service.close();
   });
 
+  it('reopens a completed workflow when a downstream screenplay exposes a scene-plan defect', async () => {
+    const scope = await createScope();
+    const fixture = createFixture(scope, 0, { initiallyComplete: true });
+
+    const started = await fixture.service.repairFromDownstream({
+      ...startInput(scope.projectId),
+      reason: 'Dialogue speaker must be present in the mapped Scene Contract.',
+      remediationStageId: 'scene_planning',
+    });
+    const completed = await waitForStatus(fixture.service, scope.projectId, started.runId, [
+      'completed',
+    ]);
+
+    expect(completed).toMatchObject({ completedStageIds: STAGES, status: 'completed' });
+    expect(fixture.startCurrentStage).toHaveBeenCalledOnce();
+    expect(fixture.startCurrentStage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        instruction: expect.stringContaining(
+          'Dialogue speaker must be present in the mapped Scene Contract.',
+        ),
+      }),
+    );
+    expect(fixture.runValidation).toHaveBeenCalledOnce();
+    expect(fixture.createHandoff).toHaveBeenCalledOnce();
+    await fixture.service.close();
+  });
+
   it('blocks only after exhausting bounded validation self-repair', async () => {
     const scope = await createScope();
     const fixture = createFixture(scope, 3);
@@ -219,6 +246,7 @@ function createFixture(
   scope: { readonly projectId: string; readonly projectRoot: string },
   validationBlocksBeforePass: number,
   options: {
+    readonly initiallyComplete?: boolean;
     readonly injectSemanticDriftAtValidation?: boolean;
     readonly lineageRefreshesAtValidation?: number;
     readonly startGate?: Promise<void>;
@@ -242,6 +270,23 @@ function createFixture(
   let validationAttempt = 0;
   let pendingLineageRefreshes = options.lineageRefreshesAtValidation ?? 0;
   let semanticDriftInjected = false;
+
+  if (options.initiallyComplete === true) {
+    STAGES.forEach((stageId, index) => {
+      workflowCompletions.set(stageId, completion(stageId, index + 1));
+    });
+    activeStageId = 'script_handoff';
+    workflowVersion = STAGES.length;
+    currentReport = {
+      findings: [],
+      status: 'passing',
+      validationReportVersionId: '66666666-6666-4666-8666-666666666666',
+    };
+    currentHandoff = {
+      scriptHandoffVersionId: '77777777-7777-4777-8777-777777777777',
+      status: 'ready',
+    };
+  }
 
   const workflow = (): StoryDevelopmentWorkflow => {
     const completed = [...workflowCompletions.keys()].filter(

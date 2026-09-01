@@ -412,6 +412,56 @@ export class SqliteAutonomousProjectCreationRepository {
     })();
   }
 
+  public rewindForStoryRepair(input: {
+    readonly childRunId: string;
+    readonly expectedVersion: number;
+    readonly occurredAt: string;
+    readonly reason: string;
+    readonly runId: string;
+  }): AutonomousProjectCreationExecution {
+    return this.database.transaction(() => {
+      const row = this.#assertVersion(input.runId, input.expectedVersion);
+      assertRunningStage(row, 'screenplays');
+      this.database
+        .prepare('DELETE FROM project_autonomous_creation_items WHERE run_id = ?')
+        .run(input.runId);
+      const result = this.database
+        .prepare(
+          `UPDATE project_autonomous_creation_runs
+          SET active_stage_id = 'story', completed_stage_ids_json = '[]',
+            child_kind = 'story', child_id = ?, child_episode_contract_id = NULL,
+            child_script_scene_id = NULL, child_structured_script_version_id = NULL,
+            total_episode_count = 0, completed_episode_count = 0,
+            total_scene_count = 0, completed_scene_count = 0,
+            block_code = NULL, block_message = NULL, block_stage_id = NULL,
+            block_episode_contract_id = NULL, block_script_scene_id = NULL,
+            failure_code = NULL, failure_message = NULL,
+            version = version + 1, updated_at = ?
+          WHERE project_id = ? AND run_id = ? AND version = ?`,
+        )
+        .run(
+          input.childRunId,
+          input.occurredAt,
+          this.projectId,
+          input.runId,
+          input.expectedVersion,
+        );
+      assertChanged(result.changes);
+      this.#recordEvent({
+        eventType: 'StageStarted',
+        occurredAt: input.occurredAt,
+        payload: {
+          cause: 'downstream_story_repair',
+          childRunId: input.childRunId,
+          reason: input.reason,
+        },
+        runId: input.runId,
+        stageId: 'story',
+      });
+      return this.getExecution(input.runId);
+    })();
+  }
+
   public clearChild(input: {
     readonly expectedVersion: number;
     readonly occurredAt: string;

@@ -105,6 +105,61 @@ export class AutonomousStoryCreationService {
     return execution.run;
   }
 
+  public async repairFromDownstream(input: {
+    readonly idempotencyKey: string;
+    readonly instruction: string;
+    readonly projectId: string;
+    readonly provider: NarrativeStartAutonomousStoryCreationRequest['payload']['provider'];
+    readonly reason: string;
+    readonly remediationStageId: StoryWorkflowStageId;
+  }): Promise<AutonomousStoryCreationRun> {
+    if (!isGenerativeStage(input.remediationStageId)) {
+      throw new NarrativeError(
+        'VALIDATION_ERROR',
+        'Downstream story repair must return to a generative story stage.',
+      );
+    }
+    const intentHash = createHash('sha256')
+      .update(
+        JSON.stringify({
+          instruction: input.instruction,
+          provider: input.provider,
+          reason: input.reason,
+          remediationStageId: input.remediationStageId,
+          target: 'story_handoff',
+        }),
+      )
+      .digest('hex');
+    let execution = await this.#withRepository(input.projectId, (repository) =>
+      repository.startOrReplay({
+        createdAt: this.#now(),
+        idempotencyKey: input.idempotencyKey,
+        instruction: input.instruction,
+        intentHash,
+        provider: input.provider,
+        runId: randomUUID(),
+      }),
+    );
+    if (
+      execution.validationRepairCycle === 0 &&
+      execution.run.status !== 'cancelled' &&
+      execution.run.status !== 'completed' &&
+      execution.run.status !== 'failed'
+    ) {
+      execution = await this.#withRepository(input.projectId, (repository) =>
+        repository.scheduleValidationRepair({
+          expectedVersion: execution.run.version,
+          occurredAt: this.#now(),
+          reason: clip(input.reason, 2_000),
+          remediationStageId: input.remediationStageId,
+          runId: execution.run.runId,
+        }),
+      );
+    }
+    execution = await this.#resumeAndKick(execution);
+    return execution.run;
+  }
+
   public async get(
     input: NarrativeGetAutonomousStoryCreationRequest['payload'],
   ): Promise<AutonomousStoryCreationRun> {
@@ -288,14 +343,20 @@ export class AutonomousStoryCreationService {
       const completedStageIds = workflow.stages
         .filter(({ readiness }) => readiness === 'complete')
         .map(({ stageId }) => stageId);
+      const completedWorkflowRepairIsRunning =
+        workflow.status === 'complete' &&
+        (execution.validationRepairReason !== null || execution.run.childRunId !== null);
+      const synchronizedActiveStageId =
+        workflow.status === 'complete' && !completedWorkflowRepairIsRunning
+          ? null
+          : workflow.activeStageId;
       if (
-        execution.run.activeStageId !==
-          (workflow.status === 'complete' ? null : workflow.activeStageId) ||
+        execution.run.activeStageId !== synchronizedActiveStageId ||
         !sameStages(execution.run.completedStageIds, completedStageIds)
       ) {
         execution = await this.#withRepository(projectId, (repository) =>
           repository.synchronizeWorkflow({
-            activeStageId: workflow.status === 'complete' ? null : workflow.activeStageId,
+            activeStageId: synchronizedActiveStageId,
             completedStageIds,
             expectedVersion: execution.run.version,
             occurredAt: this.#now(),
@@ -303,7 +364,7 @@ export class AutonomousStoryCreationService {
           }),
         );
       }
-      if (workflow.status === 'complete') {
+      if (workflow.status === 'complete' && !completedWorkflowRepairIsRunning) {
         await this.#withRepository(projectId, (repository) =>
           repository.complete({
             completedStageIds,
