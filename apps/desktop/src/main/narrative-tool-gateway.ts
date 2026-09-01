@@ -833,6 +833,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       const output = repairDerivedAgentOutputFields(
         normalizeAgentOutputArguments(request.params.arguments ?? {}, capability.outputTool.name),
         capability.outputTool.name,
+        capability.outputTool.parameters,
       );
       if (!capability.validateOutput(output)) {
         return {
@@ -944,20 +945,27 @@ function normalizeAgentOutputArguments(
 function repairDerivedAgentOutputFields(
   output: Readonly<Record<string, unknown>>,
   toolName: string,
+  outputSchema: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, unknown>> {
   if (toolName !== 'submit_scene_directing_candidate') return output;
   const repaired = structuredClone(output) as Record<string, unknown>;
   repairMalformedSceneDirectingTopLevelFields(repaired);
+  repairOutputToSchema(repaired, outputSchema);
   repairRequiredDialogueCoverage(repaired);
   const staging = repaired.staging;
   if (typeof staging !== 'object' || staging === null || Array.isArray(staging)) return repaired;
   const stagingRecord = staging as Readonly<Record<string, unknown>>;
-  if (!Array.isArray(stagingRecord.movements) || !Array.isArray(stagingRecord.participants)) {
+  if (
+    !Array.isArray(stagingRecord.movements) ||
+    !Array.isArray(stagingRecord.participants) ||
+    !Array.isArray(stagingRecord.spatialAnchors)
+  ) {
     return repaired;
   }
   const repairedStaging = repaired.staging as Record<string, unknown>;
   const movements = repairedStaging.movements as Record<string, unknown>[];
   const participants = repairedStaging.participants as Record<string, unknown>[];
+  const spatialAnchors = repairedStaging.spatialAnchors as Record<string, unknown>[];
   for (const movement of movements) {
     if (typeof movement.storyEntityIndex !== 'number') {
       const providedStoryEntityIndices = Array.isArray(movement.storyEntityIndex)
@@ -1006,7 +1014,68 @@ function repairDerivedAgentOutputFields(
       participant.exitAnchorKey = last.toAnchorKey;
     }
   }
+  const declaredAnchorKeys = new Set(
+    spatialAnchors.flatMap((anchor) =>
+      typeof anchor.anchorKey === 'string' ? [anchor.anchorKey] : [],
+    ),
+  );
+  for (const anchorKey of [
+    ...participants.flatMap((participant) => [
+      participant.entryAnchorKey,
+      participant.exitAnchorKey,
+    ]),
+    ...movements.flatMap((movement) => [movement.fromAnchorKey, movement.toAnchorKey]),
+  ]) {
+    if (typeof anchorKey !== 'string' || declaredAnchorKeys.has(anchorKey)) continue;
+    spatialAnchors.push({
+      anchorKey,
+      anchorKind: 'zone',
+      label: anchorKey,
+      storyEntityIndex: null,
+    });
+    declaredAnchorKeys.add(anchorKey);
+  }
   return repaired;
+}
+
+function repairOutputToSchema(value: unknown, schema: Readonly<Record<string, unknown>>): void {
+  if (Array.isArray(value)) {
+    if (
+      typeof schema.maxItems === 'number' &&
+      Number.isInteger(schema.maxItems) &&
+      value.length > schema.maxItems
+    ) {
+      value.splice(schema.maxItems);
+    }
+    if (typeof schema.items === 'object' && schema.items !== null && !Array.isArray(schema.items)) {
+      for (const item of value) {
+        repairOutputToSchema(item, schema.items as Readonly<Record<string, unknown>>);
+      }
+    }
+    return;
+  }
+  if (typeof value !== 'object' || value === null) return;
+  const properties = schema.properties;
+  if (typeof properties !== 'object' || properties === null || Array.isArray(properties)) return;
+  for (const [key, propertySchema] of Object.entries(properties)) {
+    if (!(key in value)) continue;
+    if (
+      typeof propertySchema === 'object' &&
+      propertySchema !== null &&
+      !Array.isArray(propertySchema)
+    ) {
+      const propertySchemaRecord = propertySchema as Readonly<Record<string, unknown>>;
+      const enumValues = propertySchemaRecord.enum;
+      if (
+        Array.isArray(enumValues) &&
+        enumValues.includes('unknown') &&
+        !enumValues.includes((value as Record<string, unknown>)[key])
+      ) {
+        (value as Record<string, unknown>)[key] = 'unknown';
+      }
+      repairOutputToSchema((value as Record<string, unknown>)[key], propertySchemaRecord);
+    }
+  }
 }
 
 function repairMalformedSceneDirectingTopLevelFields(output: Record<string, unknown>): void {

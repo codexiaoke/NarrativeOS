@@ -242,7 +242,32 @@ describe('NarrativeToolGateway', () => {
       description: '提交场面导演候选。',
       label: '场面导演候选',
       name: 'submit_scene_directing_candidate',
-      parameters: { type: 'object' },
+      parameters: {
+        properties: {
+          analysis: {
+            properties: { audienceInformation: { maxItems: 0, type: 'array' } },
+            type: 'object',
+          },
+          staging: {
+            properties: {
+              participants: {
+                items: {
+                  properties: {
+                    initialFacing: {
+                      enum: ['scene_front', 'unknown'],
+                      type: 'string',
+                    },
+                  },
+                  type: 'object',
+                },
+                type: 'array',
+              },
+            },
+            type: 'object',
+          },
+        },
+        type: 'object',
+      },
     });
     const client = await connect(binding);
     const staging = {
@@ -257,16 +282,27 @@ describe('NarrativeToolGateway', () => {
           fromAnchorKey: 'door',
           order: 1,
           storyEntityIndex: null,
-          toAnchorKey: 'workbench',
+          toAnchorKey: 'listening_zone',
         },
       ],
-      participants: [{ entryAnchorKey: 'door', exitAnchorKey: 'door', storyEntityIndex: 0 }],
+      participants: [
+        {
+          entryAnchorKey: 'door',
+          exitAnchorKey: 'door',
+          initialFacing: 'workbench',
+          storyEntityIndex: 0,
+        },
+      ],
       spatialAnchors: [{ anchorKey: 'door' }, { anchorKey: 'workbench' }],
     };
 
     const accepted = await client.callTool({
       arguments: {
-        analysis: { pointOfViewEntityIndices: [0], requiredDialogueLineIndices: [0, 1] },
+        analysis: {
+          audienceInformation: [{ intent: 'understand' }],
+          pointOfViewEntityIndices: [0],
+          requiredDialogueLineIndices: [0, 1],
+        },
         coverage: {
           coverageUnits: [{ dialogueLineIndices: [0], required: true }],
         },
@@ -278,7 +314,13 @@ describe('NarrativeToolGateway', () => {
     expect(accepted.isError).not.toBe(true);
     expect(binding.readAgentOutput?.()).toMatchObject({
       staging: {
-        participants: [{ entryAnchorKey: 'door', exitAnchorKey: 'workbench', storyEntityIndex: 0 }],
+        participants: [
+          {
+            entryAnchorKey: 'door',
+            exitAnchorKey: 'listening_zone',
+            storyEntityIndex: 0,
+          },
+        ],
       },
     });
     const captured = binding.readAgentOutput?.() as
@@ -286,11 +328,21 @@ describe('NarrativeToolGateway', () => {
     expect(captured?.staging.movements[1]).toMatchObject({
       fromAnchorKey: 'workbench',
       storyEntityIndex: 0,
+      toAnchorKey: 'listening_zone',
     });
     expect(binding.readAgentOutput?.()).toMatchObject({
+      analysis: { audienceInformation: [] },
       coverage: { coverageUnits: [{ dialogueLineIndices: [0, 1] }] },
       openQuestions: ['人物动机是否充分？'],
       profile: null,
+      staging: {
+        participants: [{ initialFacing: 'unknown' }],
+        spatialAnchors: [
+          { anchorKey: 'door' },
+          { anchorKey: 'workbench' },
+          { anchorKey: 'listening_zone' },
+        ],
+      },
     });
   });
 
