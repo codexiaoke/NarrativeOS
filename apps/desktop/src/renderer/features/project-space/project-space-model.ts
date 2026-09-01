@@ -441,14 +441,22 @@ export function getDefaultProjectSpaceTab(moduleId: ProjectSpaceModuleId): Proje
 
 export function resolveProjectSpaceStoryAgentProvider(
   settings: TextModelSettings,
+  selectionOverride?: {
+    readonly modelId: string;
+    readonly providerId: string;
+  },
 ): StoryAgentProvider {
-  const profile = settings.profiles.find(
-    (candidate) => candidate.id === settings.selection.providerId,
-  );
-  if (
-    profile === undefined ||
-    !profile.models.some((model) => model.id === settings.selection.modelId)
-  ) {
+  const selection = selectionOverride ?? settings.selection;
+  const profile =
+    settings.profiles.find(
+      (candidate) =>
+        candidate.id === selection.providerId &&
+        candidate.models.some((model) => model.id === selection.modelId),
+    ) ??
+    settings.profiles.find((candidate) =>
+      candidate.models.some((model) => model.id === selection.modelId),
+    );
+  if (profile === undefined) {
     throw new Error('当前选择的模型已失效，请在模型设置中重新选择。');
   }
   if (profile.authentication.kind === 'api-key') {
@@ -456,14 +464,14 @@ export function resolveProjectSpaceStoryAgentProvider(
       baseUrl: profile.baseUrl,
       credentialRef: profile.authentication.credentialRef,
       dataOutboundApproved: true,
-      modelId: settings.selection.modelId,
+      modelId: selection.modelId,
       providerId: profile.id,
     };
   }
   if (isLoopbackHttpUrl(profile.baseUrl)) {
     return {
       baseUrl: profile.baseUrl,
-      modelId: settings.selection.modelId,
+      modelId: selection.modelId,
       providerId: 'loopback_openai',
     };
   }

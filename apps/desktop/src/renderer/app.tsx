@@ -59,6 +59,7 @@ import {
   type ProjectSpaceFocusRequest,
 } from './features/project-space/project-space-focus';
 import type { ProjectSpaceBridge } from './features/project-space/project-space-model';
+import { resolveProjectSpaceStoryAgentProvider } from './features/project-space/project-space-model';
 import {
   readComposerSubmitShortcut,
   writeComposerSubmitShortcut,
@@ -639,16 +640,36 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       })),
     );
 
-    const action = bridge.dsh
-      .startSession({ projectId: selectedSession.projectId, sessionId })
-      .then(() =>
-        text.startsWith('/')
-          ? bridge.dsh.executeCommand({ line: text, sessionId }).then(() => null)
-          : bridge.dsh.sendMessage({ sessionId, text }),
-      );
+    const projectId = selectedSession.projectId;
+    const action = bridge.dsh.startSession({ projectId, sessionId }).then(async () => {
+      if (text.startsWith('/')) {
+        await bridge.dsh.executeCommand({ line: text, sessionId });
+        return { kind: 'command' as const };
+      }
+      if (projectId !== null && isExplicitAutonomousProjectCreationIntent(text)) {
+        if (modelCatalog === null) throw new Error('模型目录尚未加载完成，请稍后重试。');
+        const settings = await bridge.aiProviders.getTextModelSettings();
+        const provider = resolveProjectSpaceStoryAgentProvider(settings, {
+          modelId: modelCatalog.selection.modelId,
+          providerId: modelCatalog.selection.provider,
+        });
+        const run = await bridge.projects.startAutonomousCreation({
+          idempotencyKey: crypto.randomUUID(),
+          instruction: text,
+          projectId,
+          provider,
+          target: 'formal_storyboards',
+        });
+        return { kind: 'autonomous-project' as const, run };
+      }
+      return {
+        accepted: await bridge.dsh.sendMessage({ sessionId, text }),
+        kind: 'runtime' as const,
+      };
+    });
     void action
-      .then((accepted) => {
-        if (accepted === null) {
+      .then((result) => {
+        if (result.kind === 'command') {
           setRunningSessionId(null);
           setSessions((current) =>
             updatePendingAssistant(current, sessionId, (message) => ({
@@ -661,14 +682,36 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           );
           return;
         }
+        if (result.kind === 'autonomous-project') {
+          if (projectId === null) throw new Error('一条龙创作需要先选择项目。');
+          setRunningSessionId(null);
+          setProjectSpaceOpen(true);
+          setProjectSpaceFocusRequest(
+            autonomousProjectFocusRequest(
+              projectId,
+              sessionId,
+              'workflow.start_autonomous_creation',
+            ),
+          );
+          setSessions((current) =>
+            updatePendingAssistant(current, sessionId, (message) => ({
+              ...message,
+              completedAt: Date.now(),
+              status: 'complete',
+              items: [contentItem('text', autonomousProjectStartMessage(result.run))],
+              text: '',
+            })),
+          );
+          return;
+        }
         projectIdByRun.current.set(
-          projectSpaceRunKey({ runId: accepted.runId, sessionId }),
-          selectedSession.projectId,
+          projectSpaceRunKey({ runId: result.accepted.runId, sessionId }),
+          projectId,
         );
         setSessions((current) =>
           updatePendingAssistant(current, sessionId, (message) => ({
             ...message,
-            runId: accepted.runId,
+            runId: result.accepted.runId,
           })),
         );
       })
@@ -685,7 +728,15 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           })),
         );
       });
-  }, [bridge, credentialConfigured, draft, runningSessionId, runtimeStatus, selectedSession]);
+  }, [
+    bridge,
+    credentialConfigured,
+    draft,
+    modelCatalog,
+    runningSessionId,
+    runtimeStatus,
+    selectedSession,
+  ]);
 
   const stop = useCallback(() => {
     if (runningSessionId === null) return;
@@ -1571,6 +1622,56 @@ function isNarrativeProjectTool(name: string): boolean {
     name.startsWith('mcp__narrativeos__') ||
     /^(?:directing|narrative|plot|screenplay|shot|storyboard|workflow)\./u.test(name)
   );
+}
+
+function isExplicitAutonomousProjectCreationIntent(text: string): boolean {
+  const compact = text.replaceAll(/\s/gu, '');
+  if (
+    /(?:进度|状态|做到哪|为什么|原因|能否|能不能|是否|可以吗|怎么)(?:.*)(?:一条龙|全流程|全链路)/u.test(
+      compact,
+    )
+  ) {
+    return false;
+  }
+  const explicitlyAutonomous = /(?:一条龙|全流程|全链路|自动完成)/u.test(compact);
+  if (!explicitlyAutonomous) return false;
+  return (
+    /(?:请|直接|开始|启动|完成|生成|制作|创建|不要逐步|无需逐步|自动采用)/u.test(compact) ||
+    (compact.includes('故事') && compact.includes('剧本') && compact.includes('分镜'))
+  );
+}
+
+function autonomousProjectFocusRequest(
+  projectId: string,
+  sessionId: string,
+  toolName: 'workflow.start_autonomous_creation',
+): ProjectSpaceFocusRequest {
+  const callId = crypto.randomUUID();
+  const runId = crypto.randomUUID();
+  return {
+    callId,
+    moduleId: 'production',
+    projectId,
+    requestId: `${sessionId}:${runId}:${callId}`,
+    runId,
+    sessionId,
+    tabId: 'progress',
+    target: { label: '一条龙创作进度' },
+    toolName,
+  };
+}
+
+function autonomousProjectStartMessage(run: AutonomousProjectCreationRun): string {
+  if (run.status === 'queued' || run.status === 'running') {
+    return '一条龙创作已经启动：AI 会连续完成正式故事、全部剧本和每一场正式分镜，通过质量门后自动采用，不需要你逐步确认。进度和需要处理的问题会在右侧持续更新。';
+  }
+  if (run.status === 'completed') {
+    return '这个项目的正式故事、全部剧本和每一场正式分镜已经完成并通过质量门。';
+  }
+  if (run.status === 'blocked') {
+    return '一条龙创作已经保存到可恢复的检查点；右侧会说明当前需要处理的问题，已完成的正式内容不会丢失。';
+  }
+  return '这次一条龙创作没有完整启动，正式内容没有被破坏；请根据右侧提示切换模型或重试。';
 }
 
 function errorMessage(error: unknown): string {

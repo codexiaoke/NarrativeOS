@@ -6,8 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   AiProviderCatalog,
   AiProviderProfile,
+  AutonomousProjectCreationRun,
   ProjectCreateRequest,
   ProjectDetails,
+  ProjectStartAutonomousCreationRequest,
   ProjectSummary,
   TextModelSettings,
 } from '@narrativeos/contracts';
@@ -172,6 +174,30 @@ const createdProject: ProjectDetails = {
   status: 'active',
 };
 
+const runningAutonomousProject: AutonomousProjectCreationRun = {
+  activeChild: null,
+  activeStageId: 'story',
+  authorization: 'user_scoped_auto_adopt',
+  blocked: null,
+  completedAt: null,
+  completedStageIds: [],
+  createdAt: '2026-09-01T06:45:00.000Z',
+  failure: null,
+  policy: 'auto_adopt_with_gates',
+  progress: {
+    episodes: { completed: 0, total: 0 },
+    scenes: { completed: 0, total: 0 },
+    stages: { completed: 0, total: 3 },
+  },
+  projectId: projects[0]?.projectId ?? '',
+  resumeCount: 0,
+  runId: 'f07c3c61-169d-4e6d-80db-550000000097',
+  status: 'running',
+  target: 'formal_storyboards',
+  updatedAt: '2026-09-01T06:45:00.000Z',
+  version: 1,
+};
+
 function fakeBridge(stored?: RuntimeStoredConversation) {
   let listener: ((event: RuntimeEvent) => void) | undefined;
   return {
@@ -321,7 +347,11 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
         resumeAutonomousCreation: vi.fn(async () => {
           throw new Error('Unexpected autonomous project command');
         }),
-        startAutonomousCreation: vi.fn(async () => {
+        startAutonomousCreation: vi.fn<
+          (
+            input: ProjectStartAutonomousCreationRequest['payload'],
+          ) => Promise<AutonomousProjectCreationRun>
+        >(async () => {
           throw new Error('Unexpected autonomous project command');
         }),
       },
@@ -967,6 +997,35 @@ describe('App', () => {
         expect.objectContaining({ text: '用快捷键发送这一段' }),
       );
     });
+  });
+
+  it('routes an explicit one-click project request directly to the durable project workflow', async () => {
+    const runtime = fakeBridge();
+    runtime.bridge.projects.startAutonomousCreation.mockResolvedValue(runningAutonomousProject);
+    render(<App bridge={runtime.bridge} />);
+    const input = await screen.findByRole('textbox', { name: '描述你想创作的内容' });
+    const instruction = '请一条龙完成当前项目的正式故事、全部剧本和每一场正式分镜，不要逐步确认。';
+
+    fireEvent.change(input, { target: { value: instruction } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    await waitFor(() =>
+      expect(runtime.bridge.projects.startAutonomousCreation).toHaveBeenCalledWith({
+        idempotencyKey: expect.any(String),
+        instruction,
+        projectId: projects[0]?.projectId,
+        provider: {
+          baseUrl: 'https://api.deepseek.com',
+          credentialRef: 'nos.credential.ai-provider.deepseek',
+          dataOutboundApproved: true,
+          modelId: 'deepseek-v4-flash',
+          providerId: 'deepseek',
+        },
+        target: 'formal_storyboards',
+      }),
+    );
+    expect(runtime.bridge.dsh.sendMessage).not.toHaveBeenCalled();
+    expect(await screen.findByText(/一条龙创作已经启动：AI 会连续完成正式故事/u)).toBeTruthy();
   });
 
   it('opens the model settings directly when a message needs missing credentials', async () => {
