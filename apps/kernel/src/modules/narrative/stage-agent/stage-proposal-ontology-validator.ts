@@ -3,8 +3,109 @@ import type {
   StoryAssertion,
   StoryStageAgentProposal,
   StorylineProposal,
+  WorldBuildingProposal,
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
+
+export interface WorldAssertionRepair {
+  readonly assertionIndex: number;
+  readonly kind: 'dropped_invalid_assertion';
+  readonly predicateDefinitionId: string;
+  readonly reason:
+    | 'domain_mismatch'
+    | 'field_mismatch'
+    | 'range_mismatch'
+    | 'unknown_predicate'
+    | 'unknown_reference';
+}
+
+export function normalizeWorldProposalAssertions(
+  proposal: WorldBuildingProposal,
+  ontology: NarrativeOntologySnapshot,
+  worldState: WorldStateSnapshot,
+): {
+  readonly proposal: WorldBuildingProposal;
+  readonly repairs: readonly WorldAssertionRepair[];
+} {
+  if (ontology.state !== 'ready') return { proposal, repairs: [] };
+  const entityTypes = new Map(
+    worldState.entities.map((entity) => [entity.storyEntityId, entity.entityTypeId]),
+  );
+  const proposedTypes = new Map(
+    proposal.entities.map((entity) => [entity.proposedEntityKey, entity.entityTypeId]),
+  );
+  const typeParents = new Map(
+    ontology.release.types.map((definition) => [definition.typeId, definition.baseTypeId]),
+  );
+  const relations = new Map(
+    ontology.release.relations.map((definition) => [definition.relationId, definition]),
+  );
+  const fields = new Map(
+    ontology.release.fields.map((definition) => [definition.fieldId, definition]),
+  );
+  const repairs: WorldAssertionRepair[] = [];
+  const typeFor = (ref: WorldBuildingProposal['assertions'][number]['subject']) =>
+    ref.kind === 'proposed'
+      ? proposedTypes.get(ref.proposedEntityKey)
+      : entityTypes.get(ref.storyEntityId);
+  const isAllowed = (actual: string, allowed: readonly string[]): boolean => {
+    let current: string | null | undefined = actual;
+    while (current !== null && current !== undefined) {
+      if (allowed.includes(current)) return true;
+      current = typeParents.get(current);
+    }
+    return false;
+  };
+  const drop = (
+    assertionIndex: number,
+    predicateDefinitionId: string,
+    reason: WorldAssertionRepair['reason'],
+  ): false => {
+    repairs.push({
+      assertionIndex,
+      kind: 'dropped_invalid_assertion',
+      predicateDefinitionId,
+      reason,
+    });
+    return false;
+  };
+  const assertions = proposal.assertions.filter((assertion, assertionIndex) => {
+    const subjectType = typeFor(assertion.subject);
+    if (subjectType === undefined) {
+      return drop(assertionIndex, assertion.predicateDefinitionId, 'unknown_reference');
+    }
+    if (assertion.predicateKind === 'relation') {
+      const relation = relations.get(assertion.predicateDefinitionId);
+      if (relation === undefined) {
+        return drop(assertionIndex, assertion.predicateDefinitionId, 'unknown_predicate');
+      }
+      if (!isAllowed(subjectType, relation.domainTypeIds)) {
+        return drop(assertionIndex, assertion.predicateDefinitionId, 'domain_mismatch');
+      }
+      const objectType = typeFor(assertion.object);
+      if (objectType === undefined) {
+        return drop(assertionIndex, assertion.predicateDefinitionId, 'unknown_reference');
+      }
+      if (!isAllowed(objectType, relation.rangeTypeIds)) {
+        return drop(assertionIndex, assertion.predicateDefinitionId, 'range_mismatch');
+      }
+      return true;
+    }
+    const field = fields.get(assertion.predicateDefinitionId);
+    if (field === undefined) {
+      return drop(assertionIndex, assertion.predicateDefinitionId, 'unknown_predicate');
+    }
+    if (!isAllowed(subjectType, [field.ownerTypeId]) || field.valueKind !== assertion.value.kind) {
+      return drop(assertionIndex, assertion.predicateDefinitionId, 'field_mismatch');
+    }
+    return true;
+  });
+  return {
+    proposal:
+      assertions.length === proposal.assertions.length ? proposal : { ...proposal, assertions },
+    repairs,
+  };
+}
 
 export type StorylineStateDeltaRepair =
   | {
@@ -13,10 +114,7 @@ export type StorylineStateDeltaRepair =
       readonly fromEndWorldOrdinal: number;
       readonly kind: 'adjusted_end_ordinal' | 'dropped_redundant_end';
       readonly reason:
-        | 'already_ended'
-        | 'bounded_fact'
-        | 'duplicate_in_proposal'
-        | 'minimum_duration';
+        'already_ended' | 'bounded_fact' | 'duplicate_in_proposal' | 'minimum_duration';
       readonly toEndWorldOrdinal: number | null;
     }
   | {

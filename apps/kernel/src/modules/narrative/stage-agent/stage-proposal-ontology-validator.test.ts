@@ -9,6 +9,7 @@ import type {
 } from '@narrativeos/contracts';
 
 import {
+  normalizeWorldProposalAssertions,
   normalizeStorylineStateDeltas,
   storylineProposalOntologyIssues,
   worldProposalOntologyIssues,
@@ -30,6 +31,40 @@ describe('worldProposalOntologyIssues', () => {
   it('accepts a relation whose subject and object match the ontology', () => {
     expect(
       worldProposalOntologyIssues(proposal('nos.core.character'), ontology(), {
+        assertions: [],
+        entities: [],
+      } as unknown as WorldStateSnapshot),
+    ).toEqual([]);
+  });
+});
+
+describe('normalizeWorldProposalAssertions', () => {
+  it('keeps valid location entities while dropping only a relation with a wrong object type', () => {
+    const input = proposal('nos.core.character');
+    const baseAssertion = input.assertions[0];
+    if (baseAssertion === undefined) throw new Error('test assertion missing');
+    const invalidLocatedAt = {
+      ...baseAssertion,
+      object: { kind: 'proposed' as const, proposedEntityKey: 'subject' },
+    };
+    const result = normalizeWorldProposalAssertions(
+      { ...input, assertions: [baseAssertion, invalidLocatedAt] },
+      ontology(),
+      { assertions: [], entities: [] } as unknown as WorldStateSnapshot,
+    );
+
+    expect(result.proposal.entities).toEqual(input.entities);
+    expect(result.proposal.assertions).toEqual([baseAssertion]);
+    expect(result.repairs).toEqual([
+      {
+        assertionIndex: 1,
+        kind: 'dropped_invalid_assertion',
+        predicateDefinitionId: 'nos.rel.located_at',
+        reason: 'range_mismatch',
+      },
+    ]);
+    expect(
+      worldProposalOntologyIssues(result.proposal, ontology(), {
         assertions: [],
         entities: [],
       } as unknown as WorldStateSnapshot),
@@ -156,7 +191,7 @@ describe('storylineProposalOntologyIssues', () => {
 
 function proposal(
   subjectType: 'nos.core.character' | 'nos.core.location',
-): StoryStageAgentProposal {
+): Extract<StoryStageAgentProposal, { readonly stageId: 'world_building' }> {
   return {
     assertions: [
       {

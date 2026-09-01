@@ -36,6 +36,7 @@ import {
 } from './stage-agent-preset';
 import { outputToolFor, validateStageProposal } from './stage-output-contract';
 import {
+  normalizeWorldProposalAssertions,
   normalizeStorylineStateDeltas,
   storylineProposalOntologyIssues,
   worldProposalOntologyIssues,
@@ -516,7 +517,7 @@ export class StoryStageAgentService {
     const normalization =
       proposal.stageId === 'storyline'
         ? normalizeStorylineStateDeltas(proposal, baselineAssertions)
-        : { proposal, repairs: [] };
+        : normalizeWorldProposalAssertions(proposal, ontology, worldState);
     if (normalization.repairs.length > 0) {
       this.options.logger.info('narrative.storyline-proposal-normalized', {
         projectId,
