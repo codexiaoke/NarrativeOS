@@ -146,7 +146,7 @@ describe('scene Shot model output', () => {
     });
   });
 
-  it('repairs invalid coverage references and omitted declared boundary dimensions', () => {
+  it('repairs invalid coverage, scale references and omitted declared boundary dimensions', () => {
     const references = createReferences();
     references.coverageUnits.push({
       actionBlockIds: [randomUUID()],
@@ -156,6 +156,7 @@ describe('scene Shot model output', () => {
       scriptBeatIds: [randomUUID()],
     });
     const output = createOutput();
+    output.shots[0]!.camera.scaleIndex = 2;
     const template = output.shots[0]!;
     output.shots = [
       { ...template, coverageUnitIndices: [99] },
@@ -183,6 +184,7 @@ describe('scene Shot model output', () => {
     expect(proposal.shots[0]?.anchors.coverageUnitIds).toEqual([
       references.coverageUnits[0]?.coverageUnitId,
     ]);
+    expect(proposal.shots[0]?.camera.scaleConceptId).toBe(references.scaleConceptIds[0]);
     expect(proposal.shots[2]?.anchors.coverageUnitIds).toEqual([
       references.coverageUnits[1]?.coverageUnitId,
     ]);

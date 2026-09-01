@@ -327,10 +327,19 @@ function repairFullSceneShotOutput(
       references.coverageUnits.length,
       fallbackCoverageIndex,
     );
+    shot.camera.scaleIndex = repairRequiredReferenceIndex(
+      shot.camera.scaleIndex,
+      references.scaleConceptIds.length,
+    );
   }
   repairFullBoundaryDimensions(repaired);
   repairFullShotDuration(repaired.shots, references.requestedTotalDurationFrames);
   return repaired;
+}
+
+function repairRequiredReferenceIndex(index: number, referenceCount: number): number {
+  if (referenceCount === 0 || index < referenceCount) return index;
+  return referenceCount - 1;
 }
 
 function repairReferenceIndices(
