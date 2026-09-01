@@ -478,11 +478,17 @@ export class AutonomousStoryCreationService {
   ): Promise<void> {
     execution = await this.#assertActive(execution.run.projectId, execution.run.runId, signal);
     if (execution.run.stageAttempt >= 3) {
+      const blockCode = terminalStageBlockCode(reason);
       await this.#withRepository(execution.run.projectId, (repository) =>
         repository.block({
-          code: 'STAGE_RETRY_LIMIT_REACHED',
+          code: blockCode,
           expectedVersion: repository.getExecution(execution.run.runId).run.version,
-          message: clip(`“${stageLabel(stageId)}”连续三次未通过门禁：${reason}`, 500),
+          message: clip(
+            blockCode === 'STAGE_RETRY_LIMIT_REACHED'
+              ? `“${stageLabel(stageId)}”连续三次未通过门禁：${reason}`
+              : `“${stageLabel(stageId)}”连续三次执行失败：${reason}`,
+            500,
+          ),
           occurredAt: this.#now(),
           remediationStageId: stageId,
           runId: execution.run.runId,
@@ -928,6 +934,11 @@ function stageLabel(stageId: StoryWorkflowStageId): string {
 function clip(value: string, maxLength: number): string {
   const trimmed = value.trim();
   return trimmed.length <= maxLength ? trimmed : trimmed.slice(0, maxLength);
+}
+
+function terminalStageBlockCode(reason: string): string {
+  const normalized = reason.trim();
+  return /^[A-Z][A-Z0-9_]{2,79}$/u.test(normalized) ? normalized : 'STAGE_RETRY_LIMIT_REACHED';
 }
 
 function abortablePause(milliseconds: number, signal: AbortSignal): Promise<void> {
