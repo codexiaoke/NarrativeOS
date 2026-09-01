@@ -67,12 +67,30 @@ export function createPlotStageOutputParameters(
 function simplifyPlotStructureTransportSchema(
   schema: Record<string, unknown>,
 ): Readonly<Record<string, unknown>> {
+  const completePlanFields = [
+    'dramaticObligations',
+    'episodeContracts',
+    'plotThreads',
+    'sceneContracts',
+    'sceneTreatments',
+    'themeStatement',
+  ] as const;
   const relaxed = relaxUuidTransportIdentifiers(schema) as Record<string, unknown>;
   const plan = mutableProperty(relaxed, 'plan');
   const climax = mutableProperty(plan, 'climaxContract');
   relaxed.required = requiredWithout(relaxed, ['stageId']);
   plan.additionalProperties = true;
   plan.required = ['arcContracts', 'beatContracts', 'climaxContract'];
+  plan.anyOf = [
+    { required: completePlanFields },
+    {
+      properties: {
+        climaxContract: { required: completePlanFields, type: 'object' },
+      },
+      required: ['climaxContract'],
+      type: 'object',
+    },
+  ];
   climax.additionalProperties = true;
   return relaxed;
 }

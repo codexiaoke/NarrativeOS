@@ -23,6 +23,7 @@ describe('createPlotStageOutputParameters', () => {
       ['arcContracts', 'beatContracts', 'climaxContract'].toSorted(),
     );
     expect(property(plot, 'plan').additionalProperties).toBe(true);
+    expect(property(plot, 'plan').anyOf).toHaveLength(2);
     expect(property(property(plot, 'plan'), 'climaxContract').additionalProperties).toBe(true);
     expect(property(sceneChanges, 'sceneContractUpserts').maxItems).toBe(1);
     expect(property(sceneChanges, 'beatContractUpserts').maxItems).toBe(2);
