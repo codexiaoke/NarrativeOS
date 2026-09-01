@@ -58,6 +58,33 @@ export interface ArtifactImportOperation extends ArtifactImportIntent {
   readonly state: ArtifactImportState;
 }
 
+export interface GeneratedArtifactProvenance {
+  readonly modelId: string;
+  readonly promptHash: string;
+  readonly providerId: string;
+  readonly source: 'media_generation';
+  readonly sourceRef: string;
+}
+
+export interface GeneratedArtifactIntent {
+  readonly displayName: string;
+  readonly expectedByteSize: number;
+  readonly expectedMediaType: Extract<ArtifactMediaType, 'image/jpeg' | 'image/png' | 'image/webp'>;
+  readonly expectedSha256: string;
+  readonly provenance: GeneratedArtifactProvenance;
+}
+
+export interface ArtifactGeneratedOperation extends GeneratedArtifactIntent {
+  readonly artifactId: string | null;
+  readonly failureCode: string | null;
+  readonly idempotencyKey: string;
+  readonly intentFingerprint: string;
+  readonly operationId: string;
+  readonly projectId: string;
+  readonly stagingFileName: string;
+  readonly state: ArtifactImportState;
+}
+
 export function normalizeArtifactDisplayName(value: string): string {
   const normalized = value.trim();
 
@@ -104,6 +131,46 @@ export function artifactImportIntentFingerprint(intent: ArtifactImportIntent): s
   return JSON.stringify(normalizeArtifactImportIntent(intent));
 }
 
+export function normalizeGeneratedArtifactIntent(
+  intent: GeneratedArtifactIntent,
+): GeneratedArtifactIntent {
+  if (
+    !Number.isSafeInteger(intent.expectedByteSize) ||
+    intent.expectedByteSize < 1 ||
+    intent.expectedByteSize > MAX_ARTIFACT_BYTE_SIZE
+  ) {
+    throw new ArtifactError('VALIDATION_ERROR', 'Generated Artifact size is not supported.');
+  }
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(intent.expectedMediaType)) {
+    throw new ArtifactError('VALIDATION_ERROR', 'Generated Artifact media type is not supported.');
+  }
+  const expectedSha256 = intent.expectedSha256.toLowerCase();
+  if (!/^[a-f0-9]{64}$/u.test(expectedSha256)) {
+    throw new ArtifactError('VALIDATION_ERROR', 'Generated Artifact hash is invalid.');
+  }
+  const provenance = {
+    modelId: normalizeGeneratedIdentity(intent.provenance.modelId, 240),
+    promptHash: intent.provenance.promptHash.toLowerCase(),
+    providerId: normalizeGeneratedIdentity(intent.provenance.providerId, 120),
+    source: intent.provenance.source,
+    sourceRef: normalizeGeneratedIdentity(intent.provenance.sourceRef, 180),
+  } satisfies GeneratedArtifactProvenance;
+  if (provenance.source !== 'media_generation' || !/^[a-f0-9]{64}$/u.test(provenance.promptHash)) {
+    throw new ArtifactError('VALIDATION_ERROR', 'Generated Artifact provenance is invalid.');
+  }
+  return {
+    displayName: normalizeArtifactDisplayName(intent.displayName),
+    expectedByteSize: intent.expectedByteSize,
+    expectedMediaType: intent.expectedMediaType,
+    expectedSha256,
+    provenance,
+  };
+}
+
+export function artifactGeneratedIntentFingerprint(intent: GeneratedArtifactIntent): string {
+  return JSON.stringify(normalizeGeneratedArtifactIntent(intent));
+}
+
 export function projectArtifactStoreId(projectId: string): string {
   return `project:${projectId}`;
 }
@@ -135,4 +202,12 @@ export class ArtifactError extends Error {
     super(message, options);
     this.name = 'ArtifactError';
   }
+}
+
+function normalizeGeneratedIdentity(value: string, maximumLength: number): string {
+  const normalized = value.trim();
+  if (normalized.length === 0 || normalized.length > maximumLength) {
+    throw new ArtifactError('VALIDATION_ERROR', 'Generated Artifact provenance is invalid.');
+  }
+  return normalized;
 }

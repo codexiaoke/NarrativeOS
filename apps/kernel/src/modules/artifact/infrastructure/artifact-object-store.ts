@@ -6,6 +6,7 @@ import { TextDecoder } from 'node:util';
 
 import {
   ArtifactError,
+  type ArtifactGeneratedOperation,
   type ArtifactRecord,
   type ArtifactImportOperation,
   type ArtifactMediaType,
@@ -21,9 +22,38 @@ const TEXT_EXTENSIONS = new Map([
 ] as const);
 
 export class FilesystemArtifactObjectStore implements ArtifactObjectStore {
-  public async finalize(projectRoot: string, operation: ArtifactImportOperation): Promise<void> {
+  public async finalize(
+    projectRoot: string,
+    operation: ArtifactGeneratedOperation | ArtifactImportOperation,
+  ): Promise<void> {
     const stagingPath = await resolveStagingPath(projectRoot, operation.stagingFileName);
     await safeRemoveStaging(projectRoot, stagingPath);
+  }
+
+  public async ingestGenerated(
+    projectRoot: string,
+    operation: ArtifactGeneratedOperation,
+    bytes: Uint8Array,
+  ): Promise<IngestedArtifactObject> {
+    if (bytes.byteLength !== operation.expectedByteSize) {
+      throw new ArtifactError('CONFLICT', 'Generated media does not match the reserved size.');
+    }
+    const stagingPath = await resolveStagingPath(projectRoot, operation.stagingFileName);
+    try {
+      const existing = await describeExistingStaging(stagingPath, operation);
+      if (existing !== undefined) {
+        assertGeneratedMediaType(operation, existing);
+        return acceptStaging(projectRoot, stagingPath, existing);
+      }
+      await safeRemoveStaging(projectRoot, stagingPath);
+      const generated = await writeGeneratedStaging(stagingPath, operation, bytes);
+      return acceptStaging(projectRoot, stagingPath, generated);
+    } catch (error) {
+      if (!(error instanceof ArtifactError && error.code === 'DEPENDENCY_ERROR')) {
+        await safeRemoveStaging(projectRoot, stagingPath);
+      }
+      throw error;
+    }
   }
 
   public async ingest(
@@ -90,6 +120,25 @@ export class FilesystemArtifactObjectStore implements ArtifactObjectStore {
     }
   }
 
+  public async reconcileGenerated(
+    projectRoot: string,
+    operation: ArtifactGeneratedOperation,
+  ): Promise<IngestedArtifactObject | undefined> {
+    const stagingPath = await resolveStagingPath(projectRoot, operation.stagingFileName);
+    const existing = await describeExistingStaging(stagingPath, operation);
+    if (existing === undefined) {
+      await safeRemoveStaging(projectRoot, stagingPath);
+      return undefined;
+    }
+    try {
+      assertGeneratedMediaType(operation, existing);
+      return await acceptStaging(projectRoot, stagingPath, existing);
+    } catch {
+      await safeRemoveStaging(projectRoot, stagingPath);
+      return undefined;
+    }
+  }
+
   public async readVerifiedText(
     projectRoot: string,
     artifact: ArtifactRecord,
@@ -123,6 +172,58 @@ export class FilesystemArtifactObjectStore implements ArtifactObjectStore {
     } finally {
       await file.close();
     }
+  }
+}
+
+async function writeGeneratedStaging(
+  stagingPath: string,
+  operation: ArtifactGeneratedOperation,
+  bytes: Uint8Array,
+): Promise<IngestedArtifactObject> {
+  let destination: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    destination = await open(
+      stagingPath,
+      fileConstants.O_CREAT | fileConstants.O_EXCL | fileConstants.O_WRONLY,
+      0o600,
+    );
+    let offset = 0;
+    while (offset < bytes.byteLength) {
+      const result = await destination.write(bytes, offset, bytes.byteLength - offset, offset);
+      if (result.bytesWritten === 0) {
+        throw new ArtifactError('DEPENDENCY_ERROR', 'Generated media staging is incomplete.', true);
+      }
+      offset += result.bytesWritten;
+    }
+    await destination.sync();
+    await destination.close();
+    destination = undefined;
+    const generated = await describeFile(stagingPath, operation.displayName, bytes.byteLength);
+    assertGeneratedMediaType(operation, generated);
+    return generated;
+  } catch (error) {
+    throw error instanceof ArtifactError
+      ? error
+      : new ArtifactError('DEPENDENCY_ERROR', 'Generated media could not be staged.', true, {
+          cause: error,
+        });
+  } finally {
+    await destination?.close();
+  }
+}
+
+function assertGeneratedMediaType(
+  operation: ArtifactGeneratedOperation,
+  generated: IngestedArtifactObject,
+): void {
+  if (generated.mediaType !== operation.expectedMediaType) {
+    throw new ArtifactError(
+      'VALIDATION_ERROR',
+      'Generated media content does not match its declared type.',
+    );
+  }
+  if (generated.sha256 !== operation.expectedSha256) {
+    throw new ArtifactError('CONFLICT', 'Generated media does not match the reserved content.');
   }
 }
 
@@ -224,7 +325,7 @@ async function copyValidateAndAccept(
 
 async function describeExistingStaging(
   stagingPath: string,
-  operation: ArtifactImportOperation,
+  operation: ArtifactGeneratedOperation | ArtifactImportOperation,
 ): Promise<IngestedArtifactObject | undefined> {
   let stagingStat;
 
@@ -384,7 +485,14 @@ function finishTextValidation(decoder: TextDecoder | undefined): void {
 }
 
 async function resolveStagingPath(projectRoot: string, stagingFileName: string): Promise<string> {
-  if (stagingFileName.includes('/') || stagingFileName.includes('\\')) {
+  if (
+    stagingFileName.length === 0 ||
+    stagingFileName === '.' ||
+    stagingFileName === '..' ||
+    path.basename(stagingFileName) !== stagingFileName ||
+    stagingFileName.includes('/') ||
+    stagingFileName.includes('\\')
+  ) {
     throw new ArtifactError('DEPENDENCY_ERROR', 'Artifact staging reference is invalid.');
   }
 

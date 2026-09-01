@@ -1,10 +1,16 @@
+import { createHash } from 'node:crypto';
+
 import {
   ArtifactError,
+  artifactGeneratedIntentFingerprint,
   artifactImportIntentFingerprint,
+  normalizeGeneratedArtifactIntent,
   normalizeArtifactImportIntent,
   projectArtifactStoreId,
   toPublicArtifactRecord,
   type ArtifactListState,
+  type ArtifactMediaType,
+  type GeneratedArtifactProvenance,
   type PublicArtifactRecord,
   type TrustedFileGrant,
 } from '../domain/artifact';
@@ -30,6 +36,15 @@ export interface MutateArtifactInput {
   readonly artifactId: string;
   readonly idempotencyKey: string;
   readonly projectId: string;
+}
+
+export interface PersistGeneratedArtifactInput {
+  readonly bytes: Uint8Array;
+  readonly displayName: string;
+  readonly idempotencyKey: string;
+  readonly mediaType: Extract<ArtifactMediaType, 'image/jpeg' | 'image/png' | 'image/webp'>;
+  readonly projectId: string;
+  readonly provenance: GeneratedArtifactProvenance;
 }
 
 export class ArtifactService {
@@ -58,11 +73,22 @@ export class ArtifactService {
   }
 
   public importArtifact(input: ImportArtifactInput): Promise<PublicArtifactRecord> {
-    const key = `${input.projectId}:${input.idempotencyKey}`;
+    const key = `import:${input.projectId}:${input.idempotencyKey}`;
     const running = this.#inFlight.get(key);
     if (running !== undefined) return running;
 
     const task = this.#importArtifact(input).finally(() => this.#inFlight.delete(key));
+    this.#inFlight.set(key, task);
+    return task;
+  }
+
+  public persistGeneratedArtifact(
+    input: PersistGeneratedArtifactInput,
+  ): Promise<PublicArtifactRecord> {
+    const key = `generated:${input.projectId}:${input.idempotencyKey}`;
+    const running = this.#inFlight.get(key);
+    if (running !== undefined) return running;
+    const task = this.#persistGeneratedArtifact(input).finally(() => this.#inFlight.delete(key));
     this.#inFlight.set(key, task);
     return task;
   }
@@ -240,6 +266,100 @@ export class ArtifactService {
     }
   }
 
+  async #persistGeneratedArtifact(
+    input: PersistGeneratedArtifactInput,
+  ): Promise<PublicArtifactRecord> {
+    const intent = normalizeGeneratedArtifactIntent({
+      displayName: input.displayName,
+      expectedByteSize: input.bytes.byteLength,
+      expectedMediaType: input.mediaType,
+      expectedSha256: createHash('sha256').update(input.bytes).digest('hex'),
+      provenance: input.provenance,
+    });
+    const scope = await this.#projectScopes.resolveProjectScope(input.projectId);
+    const repository = await this.#repositories.open(scope);
+    const now = this.#clock.now();
+    const operationId = this.#idGenerator.generate();
+    let reservedOperationId: string | undefined;
+    try {
+      const operation = await repository.reserveGenerated({
+        createdAt: now,
+        displayName: intent.displayName,
+        expectedByteSize: intent.expectedByteSize,
+        expectedMediaType: intent.expectedMediaType,
+        expectedSha256: intent.expectedSha256,
+        idempotencyKey: input.idempotencyKey,
+        intentFingerprint: artifactGeneratedIntentFingerprint(intent),
+        modelId: intent.provenance.modelId,
+        operationId,
+        projectId: scope.projectId,
+        promptHash: intent.provenance.promptHash,
+        providerId: intent.provenance.providerId,
+        sourceKind: intent.provenance.source,
+        sourceRef: intent.provenance.sourceRef,
+        stagingFileName: `generated-${operationId}.part`,
+      });
+      reservedOperationId = operation.operationId;
+      if (operation.intentFingerprint !== artifactGeneratedIntentFingerprint(intent)) {
+        throw new ArtifactError(
+          'CONFLICT',
+          'Idempotency key was already used for different generated media.',
+        );
+      }
+      if (operation.state === 'succeeded' && operation.artifactId !== null) {
+        const artifact = await repository.findArtifact(operation.artifactId);
+        if (artifact === undefined) {
+          throw new ArtifactError('DEPENDENCY_ERROR', 'Generated Artifact record is missing.');
+        }
+        return toPublicArtifactRecord(artifact);
+      }
+      await repository.markGeneratedProcessing(operation.operationId, this.#clock.now());
+      const object = await this.#objectStore.ingestGenerated(
+        scope.projectRoot,
+        operation,
+        input.bytes,
+      );
+      const artifact = await repository.completeGenerated({
+        ...object,
+        artifactId: this.#idGenerator.generate(),
+        auditId: this.#idGenerator.generate(),
+        eventId: this.#idGenerator.generate(),
+        occurredAt: this.#clock.now(),
+        operationId: operation.operationId,
+        projectId: scope.projectId,
+        storeId: projectArtifactStoreId(scope.projectId),
+      });
+      try {
+        await this.#objectStore.finalize(scope.projectRoot, operation);
+      } catch {
+        this.#logger.error('artifact.generated-staging-cleanup-failed', {
+          operationId: operation.operationId,
+          projectId: scope.projectId,
+        });
+      }
+      this.#logger.info('artifact.generated', {
+        artifactId: artifact.artifactId,
+        projectId: scope.projectId,
+      });
+      return toPublicArtifactRecord(artifact);
+    } catch (error) {
+      if (reservedOperationId !== undefined) {
+        await repository.failGenerated(
+          reservedOperationId,
+          error instanceof ArtifactError ? `ARTIFACT_${error.code}` : 'ARTIFACT_GENERATION_FAILED',
+          this.#clock.now(),
+        );
+      }
+      throw error instanceof ArtifactError
+        ? error
+        : new ArtifactError('DEPENDENCY_ERROR', 'Generated media could not be stored.', true, {
+            cause: error,
+          });
+    } finally {
+      await repository.close();
+    }
+  }
+
   async #mutateArtifact(
     input: MutateArtifactInput,
     operation: 'restore' | 'trash',
@@ -298,6 +418,36 @@ export class ArtifactService {
         });
         await this.#objectStore.finalize(scope.projectRoot, operation);
         this.#logger.info('artifact.import-recovered', {
+          operationId: operation.operationId,
+          projectId: scope.projectId,
+        });
+      }
+      for (const operation of await repository.listGeneratedForMaintenance()) {
+        if (operation.state === 'succeeded') {
+          await this.#objectStore.finalize(scope.projectRoot, operation);
+          continue;
+        }
+        const object = await this.#objectStore.reconcileGenerated(scope.projectRoot, operation);
+        if (object === undefined) {
+          await repository.failGenerated(
+            operation.operationId,
+            'ARTIFACT_STAGING_INCOMPLETE',
+            this.#clock.now(),
+          );
+          continue;
+        }
+        await repository.completeGenerated({
+          ...object,
+          artifactId: this.#idGenerator.generate(),
+          auditId: this.#idGenerator.generate(),
+          eventId: this.#idGenerator.generate(),
+          occurredAt: this.#clock.now(),
+          operationId: operation.operationId,
+          projectId: scope.projectId,
+          storeId: projectArtifactStoreId(scope.projectId),
+        });
+        await this.#objectStore.finalize(scope.projectRoot, operation);
+        this.#logger.info('artifact.generated-recovered', {
           operationId: operation.operationId,
           projectId: scope.projectId,
         });

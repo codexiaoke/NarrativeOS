@@ -147,6 +147,19 @@ function dropSceneTreatmentSchema(database: Database.Database): void {
 }
 
 export function dropStoryKnowledgeSchema(database: Database.Database): void {
+  const generatedArtifactsPresent = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'artifact_generated_operations'",
+    )
+    .get();
+  if (generatedArtifactsPresent !== undefined) {
+    database.exec('DROP TABLE artifact_generated_operations;');
+  }
+  database
+    .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0055_project_generated_artifacts'",
+    )
+    .run();
   const autonomousProductionCreationPresent = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'production_autonomous_scene_creation_runs'",

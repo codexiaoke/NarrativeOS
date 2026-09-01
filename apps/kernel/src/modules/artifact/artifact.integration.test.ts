@@ -1,5 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -15,13 +25,18 @@ import { createInternalArtifactImportRequest } from '@narrativeos/contracts/inte
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createKernelService, type KernelService } from '../../kernel-service';
+import { createArtifactService } from './index';
+import { FilesystemArtifactObjectStore } from './infrastructure/artifact-object-store';
 import {
   dropCreativeClassificationSchema,
   dropNarrativeOntologySchema,
   dropScreenplayAgentSchema,
   restoreLegacyProjectSettingsSchema,
 } from '../../test-support/legacy-project-schema';
-import { artifactImportIntentFingerprint } from './domain/artifact';
+import {
+  artifactGeneratedIntentFingerprint,
+  artifactImportIntentFingerprint,
+} from './domain/artifact';
 
 const cleanupPaths: string[] = [];
 const logger = { error: () => undefined, info: () => undefined, warn: () => undefined };
@@ -43,6 +58,129 @@ afterEach(async () => {
 });
 
 describe('Artifact platform persistence', () => {
+  it('persists generated image bytes with provenance, replay and content deduplication', async () => {
+    const { projectId, service, workspaceRoot } = await createProjectService();
+    const projectRoot = await realpath(
+      path.join(workspaceRoot, 'projects', `${projectId}.nosproj`),
+    );
+    const generatedArtifacts = await createArtifactService({
+      logger,
+      projectScopes: {
+        listProjectScopesForMaintenance: () => Promise.resolve([{ projectId, projectRoot }]),
+        resolveProjectScope: (requestedProjectId) => {
+          if (requestedProjectId !== projectId) throw new Error('Project was not found.');
+          return Promise.resolve({ projectId, projectRoot });
+        },
+      },
+    });
+    const bytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    );
+    const idempotencyKey = randomUUID();
+    const promptHash = createHash('sha256').update('storyboard prompt').digest('hex');
+    const input = {
+      bytes,
+      displayName: '第1场-关键画面-01.png',
+      idempotencyKey,
+      mediaType: 'image/png' as const,
+      projectId,
+      provenance: {
+        modelId: 'gpt-image-2',
+        promptHash,
+        providerId: 'openai',
+        source: 'media_generation' as const,
+        sourceRef: randomUUID(),
+      },
+    };
+    const generated = await generatedArtifacts.persistGeneratedArtifact(input);
+    const replay = await generatedArtifacts.persistGeneratedArtifact(input);
+    const changedBytes = Buffer.from(bytes);
+    changedBytes[changedBytes.length - 1] = (changedBytes.at(-1) ?? 0) ^ 1;
+    await expect(
+      generatedArtifacts.persistGeneratedArtifact({ ...input, bytes: changedBytes }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    const deduplicated = await generatedArtifacts.persistGeneratedArtifact({
+      ...input,
+      idempotencyKey: randomUUID(),
+    });
+
+    expect(replay).toEqual(generated);
+    expect(deduplicated.artifactId).toBe(generated.artifactId);
+    expect(generated).toMatchObject({
+      byteSize: bytes.byteLength,
+      displayName: input.displayName,
+      mediaType: 'image/png',
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      state: 'active',
+    });
+
+    await expect(
+      generatedArtifacts.persistGeneratedArtifact({
+        ...input,
+        idempotencyKey: randomUUID(),
+        mediaType: 'image/jpeg',
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+
+    const database = new Database(projectDatabasePath(workspaceRoot, projectId), {
+      readonly: true,
+    });
+    try {
+      expect(
+        database
+          .prepare(
+            `SELECT
+              (SELECT count(*) FROM artifacts) AS artifacts,
+              (SELECT count(*) FROM artifact_generated_operations) AS generatedOperations,
+              (SELECT count(*) FROM artifact_generated_operations WHERE state = 'failed') AS failed,
+              (SELECT count(*) FROM artifact_audit_log WHERE event_type = 'ArtifactGenerated') AS generatedEvents`,
+          )
+          .get(),
+      ).toEqual({ artifacts: 1, failed: 1, generatedEvents: 2, generatedOperations: 3 });
+      const event = database
+        .prepare(
+          `SELECT payload_json AS payloadJson FROM artifact_audit_log
+          WHERE event_type = 'ArtifactGenerated' ORDER BY occurred_at LIMIT 1`,
+        )
+        .get() as { readonly payloadJson: string };
+      expect(JSON.parse(event.payloadJson)).toMatchObject({
+        modelId: 'gpt-image-2',
+        promptHash,
+        providerId: 'openai',
+        source: 'media_generation',
+      });
+      expect(() =>
+        database
+          .prepare(
+            `UPDATE artifact_generated_operations SET staging_file_name = '..'
+            WHERE idempotency_key = ?`,
+          )
+          .run(idempotencyKey),
+      ).toThrow();
+    } finally {
+      database.close();
+    }
+    await expect(
+      new FilesystemArtifactObjectStore().finalize(projectRoot, {
+        artifactId: null,
+        displayName: input.displayName,
+        expectedByteSize: bytes.byteLength,
+        expectedMediaType: 'image/png',
+        expectedSha256: generated.sha256,
+        failureCode: null,
+        idempotencyKey: randomUUID(),
+        intentFingerprint: 'unsafe-staging-test',
+        operationId: randomUUID(),
+        projectId,
+        provenance: input.provenance,
+        stagingFileName: '..',
+        state: 'pending',
+      }),
+    ).rejects.toMatchObject({ code: 'DEPENDENCY_ERROR' });
+    await service.close();
+  });
+
   it('imports, deduplicates, lists, trashes and restores a project Artifact', async () => {
     const { projectId, service, workspaceRoot } = await createProjectService();
     const sourcePath = path.join(workspaceRoot, 'source.md');
@@ -371,6 +509,107 @@ describe('Artifact platform persistence', () => {
     }
   });
 
+  it('recovers a complete generated image staging file after restart', async () => {
+    const { projectId, service, workspaceRoot } = await createProjectService();
+    await service.close();
+    const operationId = randomUUID();
+    const sourceRef = randomUUID();
+    const bytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    );
+    const expectedSha256 = createHash('sha256').update(bytes).digest('hex');
+    const promptHash = createHash('sha256').update('recover prompt').digest('hex');
+    const stagingFileName = `generated-${operationId}.part`;
+    const stagingPath = path.join(
+      workspaceRoot,
+      'projects',
+      `${projectId}.nosproj`,
+      'artifacts',
+      'staging',
+      stagingFileName,
+    );
+    await writeFile(stagingPath, bytes);
+    const intent = {
+      displayName: '恢复的关键画面.png',
+      expectedByteSize: bytes.byteLength,
+      expectedMediaType: 'image/png' as const,
+      expectedSha256,
+      provenance: {
+        modelId: 'gpt-image-2',
+        promptHash,
+        providerId: 'openai',
+        source: 'media_generation' as const,
+        sourceRef,
+      },
+    };
+    const database = new Database(projectDatabasePath(workspaceRoot, projectId));
+    try {
+      database
+        .prepare(
+          `INSERT INTO artifact_generated_operations (
+            operation_id, project_id, idempotency_key, intent_fingerprint,
+            source_kind, source_ref, provider_id, model_id, prompt_hash,
+            display_name, expected_byte_size, expected_media_type, expected_sha256,
+            staging_file_name, state, artifact_id, failure_code, created_at, updated_at
+          ) VALUES (
+            ?, ?, ?, ?, 'media_generation', ?, 'openai', 'gpt-image-2', ?,
+            ?, ?, 'image/png', ?, ?, 'processing', NULL, NULL, ?, ?
+          )`,
+        )
+        .run(
+          operationId,
+          projectId,
+          randomUUID(),
+          artifactGeneratedIntentFingerprint(intent),
+          sourceRef,
+          promptHash,
+          intent.displayName,
+          bytes.byteLength,
+          expectedSha256,
+          stagingFileName,
+          new Date().toISOString(),
+          new Date().toISOString(),
+        );
+    } finally {
+      database.close();
+    }
+
+    const restarted = await createKernelService({ logger, workspaceRoot });
+    const list = await restarted.handle(createArtifactListRequest(randomUUID(), projectId));
+    expect(list).toMatchObject({
+      ok: true,
+      result: {
+        items: [
+          {
+            displayName: intent.displayName,
+            mediaType: 'image/png',
+            sha256: expectedSha256,
+            state: 'active',
+          },
+        ],
+      },
+    });
+    await expect(stat(stagingPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    await restarted.close();
+
+    const recoveredDatabase = new Database(projectDatabasePath(workspaceRoot, projectId), {
+      readonly: true,
+    });
+    try {
+      expect(
+        recoveredDatabase
+          .prepare(
+            `SELECT state, artifact_id AS artifactId, failure_code AS failureCode
+            FROM artifact_generated_operations WHERE operation_id = ?`,
+          )
+          .get(operationId),
+      ).toMatchObject({ artifactId: expect.any(String), failureCode: null, state: 'succeeded' });
+    } finally {
+      recoveredDatabase.close();
+    }
+  });
+
   it('migrates a version 3 project with an external Artifact inventory backup', async () => {
     const { projectId, service, workspaceRoot } = await createProjectService();
     await service.close();
@@ -409,7 +648,8 @@ describe('Artifact platform persistence', () => {
           '0004_project_artifact_store',
           '0005_project_format_neutral_narrative',
           '0006_project_creative_classification',
-          '0007_project_delivery_classification'
+          '0007_project_delivery_classification',
+          '0055_project_generated_artifacts'
         );
       `);
     } finally {
