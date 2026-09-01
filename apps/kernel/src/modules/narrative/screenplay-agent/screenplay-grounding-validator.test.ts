@@ -189,4 +189,63 @@ describe('normalizeScreenplayProposalStructure', () => {
       speakerCharacterId: characterId,
     });
   });
+
+  it('canonicalizes a model interruption submitted as same-start into overlap timing', () => {
+    const sceneContractId = '20000000-0000-4000-8000-000000000001';
+    const beatContractId = '20000000-0000-4000-8000-000000000002';
+    const characterId = '20000000-0000-4000-8000-000000000003';
+    const dialogue = (lineKey: string, text: string) => ({
+      communicatedPropositionIds: [],
+      continuationOfLineKey: null,
+      deliveryIntent: '争辩',
+      emotionalIntent: '激动',
+      kind: 'dialogue' as const,
+      language: 'zh-CN',
+      lineKey,
+      referencedStoryEventIds: [],
+      speakerCharacterId: characterId,
+      speechPresentationIntent: 'on_screen' as const,
+      targetDurationMilliseconds: 2_000,
+      text,
+    });
+    const result = compileScreenplayModelOutput(
+      screenplayModelOutputSchema.parse({
+        interactions: [
+          {
+            anchorLineKey: 'dialogue_1',
+            entrantLineKey: 'dialogue_2',
+            interactionIntent: 'interruption',
+            overlapIntent: { kind: 'qualitative', value: 'brief' },
+            reason: '第二句打断第一句。',
+            timingRelation: 'same_start',
+          },
+        ],
+        language: 'zh-CN',
+        nextScope: null,
+        rationale: '保留模型的语义意图，由 Kernel 规范化结构字段。',
+        scenes: [
+          {
+            beats: [
+              {
+                beatContractId,
+                elements: [dialogue('dialogue_1', '你听我说。'), dialogue('dialogue_2', '我不听！')],
+                realizationSummary: '争执升级。',
+              },
+            ],
+            entryText: '',
+            exitText: '',
+            heading: '内景 客厅 日',
+            productionNotes: '',
+            sceneContractId,
+            summary: '人物发生争执。',
+          },
+        ],
+        status: 'complete',
+        summary: '打断关系测试',
+        title: '测试剧本',
+      }),
+    );
+
+    expect(result.script.dialogueInteractions[0]?.timingRelation).toBe('overlap');
+  });
 });

@@ -233,7 +233,10 @@ export function compileScreenplayModelOutput(
         interactionIntent: interaction.interactionIntent,
         overlapIntent: interaction.overlapIntent,
         reason: interaction.reason,
-        timingRelation: interaction.timingRelation,
+        timingRelation:
+          interaction.interactionIntent === 'interruption'
+            ? 'overlap'
+            : interaction.timingRelation,
       })),
       dialogueLines,
       language: output.language,
