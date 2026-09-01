@@ -5,6 +5,7 @@ import { withStoryValidationRemediation } from './story-validation-remediation';
 describe('story validation remediation', () => {
   it.each([
     ['STORY_GRAPH_CONFLICT', 'story_graph', 'world_building'],
+    ['EVENT_PARTICIPANT_MISSING', 'story_graph', 'storyline'],
     ['PLOT_MISSING_SCENES', 'plot_plan', 'scene_planning'],
     ['PLOT_MISSING_BEATS', 'plot_plan', 'scene_planning'],
     ['PLOT_BASELINE_MISMATCH', 'plot_plan', 'scene_planning'],

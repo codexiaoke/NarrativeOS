@@ -31,6 +31,7 @@ function remediationStageFor(
   finding: StoryValidationFindingSource,
 ): StoryValidationFinding['remediation']['stageId'] {
   if (finding.code === 'STORY_GRAPH_CONFLICT') return 'world_building';
+  if (finding.code === 'EVENT_PARTICIPANT_MISSING') return 'storyline';
   if (finding.code === 'PLOT_BASELINE_MISMATCH') return 'scene_planning';
   if (finding.code === 'PLOT_MISSING_SCENES' || finding.code === 'PLOT_MISSING_BEATS')
     return 'scene_planning';
@@ -43,6 +44,7 @@ function stageLabel(stageId: StoryValidationFinding['remediation']['stageId']): 
   return {
     plot_structure: '剧情结构修订',
     scene_planning: '场景规划修订',
+    storyline: '故事线修订',
     world_building: '人物与世界修订',
   }[stageId];
 }

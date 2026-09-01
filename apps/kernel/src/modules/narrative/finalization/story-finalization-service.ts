@@ -16,6 +16,7 @@ import type { NarrativeService } from '../application/narrative-service';
 import type { ProjectScopeResolver } from '../application/ports';
 import type { TemporalNarrativeGraphService } from '../application/temporal-graph-service';
 import { NarrativeError } from '../domain/narrative';
+import { missingMentionedCharacterParticipants } from '../domain/event-participant-consistency';
 import { currentPlotPlanDiscourseOrdinal } from '../domain/plot-plan';
 import type { StoryWorkflowService } from '../workflow/story-workflow-service';
 import {
@@ -88,6 +89,7 @@ export class StoryFinalizationService {
         ownerKind: 'story_graph' as const,
         severity: 'hard' as const,
       })),
+      ...missingEventParticipantFindings(world),
       ...analysis.diagnostics.map((diagnostic) => ({
         code: 'PLOT_DIAGNOSTIC' as const,
         message: diagnostic.message,
@@ -177,6 +179,23 @@ export function blockingStoryGraphConflicts(
   conflicts: WorldStateSnapshot['conflicts'],
 ): WorldStateSnapshot['conflicts'] {
   return conflicts.filter(({ conflictStrategy }) => conflictStrategy !== 'allow_conflict_set');
+}
+
+export function missingEventParticipantFindings(
+  world: WorldStateSnapshot,
+): readonly Omit<StoryValidationFinding, 'remediation'>[] {
+  const characters = world.entities.filter(
+    (entity) => entity.entityTypeId === 'nos.core.character',
+  );
+  return world.events.flatMap((event) =>
+    missingMentionedCharacterParticipants(event, characters).map((character) => ({
+      code: 'EVENT_PARTICIPANT_MISSING' as const,
+      message: `故事事件“${event.title}”明确提到人物“${character.displayName}”，但参与者未包含该人物。`,
+      ownerId: event.storyEventId,
+      ownerKind: 'story_graph' as const,
+      severity: 'hard' as const,
+    })),
+  );
 }
 
 function mutationIds(): FinalizationMutationIds {

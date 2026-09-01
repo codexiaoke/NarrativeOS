@@ -7,6 +7,8 @@ import type {
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
 
+import { missingMentionedCharacterParticipants } from '../domain/event-participant-consistency';
+
 export type WorldProposalRepair =
   | {
       readonly assertionIndex: number;
@@ -430,6 +432,9 @@ export function storylineProposalOntologyIssues(
   const entityTypes = new Map(
     worldState.entities.map((entity) => [entity.storyEntityId, entity.entityTypeId]),
   );
+  const characters = worldState.entities.filter(
+    (entity) => entity.entityTypeId === 'nos.core.character',
+  );
   const events = new Map(worldState.events.map((event) => [event.storyEventId, event]));
   const assertions = new Map(
     baselineAssertions.map((assertion) => [assertion.assertionId, assertion]),
@@ -463,6 +468,11 @@ export function storylineProposalOntologyIssues(
       if (!entityTypes.has(participant.storyEntityId)) {
         issues.push(`第 ${eventIndex + 1} 个事件引用了不存在的参与实体。`);
       }
+    }
+    for (const character of missingMentionedCharacterParticipants(event, characters)) {
+      issues.push(
+        `第 ${eventIndex + 1} 个事件正文提到人物“${character.displayName}”，但参与者未包含该人物。`,
+      );
     }
     for (const predecessor of event.causalPredecessors) {
       if (predecessor.kind === 'existing' && !events.has(predecessor.storyEventId)) {

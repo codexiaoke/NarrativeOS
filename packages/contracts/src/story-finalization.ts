@@ -29,6 +29,7 @@ export const storyValidationFindingSchema = z
   .object({
     code: z.enum([
       'STORY_GRAPH_CONFLICT',
+      'EVENT_PARTICIPANT_MISSING',
       'PLOT_DIAGNOSTIC',
       'PLOT_MISSING_SCENES',
       'PLOT_MISSING_BEATS',
@@ -40,7 +41,7 @@ export const storyValidationFindingSchema = z
     remediation: z
       .object({
         instruction: z.string().trim().min(1).max(4_000),
-        stageId: z.enum(['plot_structure', 'scene_planning', 'world_building']),
+        stageId: z.enum(['plot_structure', 'scene_planning', 'storyline', 'world_building']),
       })
       .strict(),
     severity: z.enum(['hard', 'soft']),

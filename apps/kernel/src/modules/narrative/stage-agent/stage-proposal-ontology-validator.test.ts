@@ -199,6 +199,45 @@ describe('normalizeStorylineStateDeltas', () => {
 });
 
 describe('storylineProposalOntologyIssues', () => {
+  it('rejects an event that names a formal character but omits that character from participants', () => {
+    const input = storylineProposal([]);
+    const event = input.events[0];
+    if (event === undefined) throw new Error('test event missing');
+    const fatherId = '123e4567-e89b-42d3-a456-426614174024';
+    const sonId = '123e4567-e89b-42d3-a456-426614174025';
+    const proposal: StorylineProposal = {
+      ...input,
+      events: [
+        {
+          ...event,
+          action: '陈明与父亲发生争执。',
+          participants: [{ role: 'actor', storyEntityId: fatherId }],
+        },
+      ],
+    };
+    const state = {
+      ...worldState(),
+      entities: [
+        {
+          aliases: ['父亲'],
+          displayName: '陈建国',
+          entityTypeId: 'nos.core.character',
+          storyEntityId: fatherId,
+        },
+        {
+          aliases: ['儿子'],
+          displayName: '陈明',
+          entityTypeId: 'nos.core.character',
+          storyEntityId: sonId,
+        },
+      ],
+    } as unknown as WorldStateSnapshot;
+
+    expect(storylineProposalOntologyIssues(proposal, ontology(), state)).toContain(
+      '第 1 个事件正文提到人物“陈明”，但参与者未包含该人物。',
+    );
+  });
+
   it('validates historical fact references against the complete baseline, not only final state', () => {
     const proposal = storylineProposal([
       { assertionId: ASSERTION_ID, endWorldOrdinal: 7, kind: 'end_fact' },
