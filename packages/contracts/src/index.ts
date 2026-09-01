@@ -66,6 +66,7 @@ export {
 export * from './classification-vocabulary';
 export * from './ai-provider';
 export * from './autonomous-production-creation';
+export * from './autonomous-project-creation';
 export * from './autonomous-story-creation';
 export * from './creative-classification';
 export * from './creative-decision';
