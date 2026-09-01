@@ -467,13 +467,16 @@ export function ProjectSpacePanel({
   };
 
   const resumeAutonomousProjectCreation = async (runId: string): Promise<void> => {
-    await executeAutonomousProjectAction('resume', () =>
-      bridge.projects.resumeAutonomousCreation({
+    await executeAutonomousProjectAction('resume', async () => {
+      const settings = await bridge.aiProviders.getTextModelSettings();
+      const provider = resolveProjectSpaceStoryAgentProvider(settings);
+      await bridge.projects.resumeAutonomousCreation({
         idempotencyKey: crypto.randomUUID(),
         projectId: project.projectId,
+        provider,
         runId,
-      }),
-    );
+      });
+    });
   };
 
   const cancelAutonomousProjectCreation = async (runId: string): Promise<void> => {

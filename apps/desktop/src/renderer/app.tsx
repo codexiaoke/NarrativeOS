@@ -457,12 +457,8 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       } catch (error: unknown) {
         setSessions((current) => current.filter((item) => item.id !== session.id));
         if (sequence === sessionLoadSequence.current) {
-          setSelectedSessionId((current) =>
-            current === session.id ? previousSessionId : current,
-          );
-          setSelectedProjectId((current) =>
-            current === projectId ? previousProjectId : current,
-          );
+          setSelectedSessionId((current) => (current === session.id ? previousSessionId : current));
+          setSelectedProjectId((current) => (current === projectId ? previousProjectId : current));
           setRuntimeError(errorMessage(error));
         }
         return false;
@@ -473,9 +469,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       }
 
       writeSessionProjectBinding(window.localStorage, session.id, projectId);
-      setSessions((current) =>
-        current.filter((item) => item.id === session.id || !item.blank),
-      );
+      setSessions((current) => current.filter((item) => item.id === session.id || !item.blank));
 
       try {
         const models = await bridge.dsh.listModels({ sessionId: session.id });
@@ -527,9 +521,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
         }
       } catch (error: unknown) {
         if (sequence === sessionLoadSequence.current) {
-          setSelectedSessionId((current) =>
-            current === sessionId ? previousSessionId : current,
-          );
+          setSelectedSessionId((current) => (current === sessionId ? previousSessionId : current));
           setSelectedProjectId((current) =>
             current === summary.projectId ? previousProjectId : current,
           );
@@ -704,9 +696,16 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           return { kind: 'autonomous-project' as const, run: existing };
         }
         if (existing?.status === 'blocked') {
+          if (modelCatalog === null) throw new Error('模型目录尚未加载完成，请稍后重试。');
+          const settings = await bridge.aiProviders.getTextModelSettings();
+          const provider = resolveProjectSpaceStoryAgentProvider(settings, {
+            modelId: modelCatalog.selection.modelId,
+            providerId: modelCatalog.selection.provider,
+          });
           const run = await bridge.projects.resumeAutonomousCreation({
             idempotencyKey: crypto.randomUUID(),
             projectId,
+            provider,
             runId: existing.runId,
           });
           return { kind: 'autonomous-project' as const, run };

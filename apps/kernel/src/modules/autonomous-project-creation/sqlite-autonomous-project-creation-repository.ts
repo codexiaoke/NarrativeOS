@@ -288,6 +288,7 @@ export class SqliteAutonomousProjectCreationRepository {
   public resume(input: {
     readonly idempotencyKey: string;
     readonly occurredAt: string;
+    readonly provider?: StoryAgentProvider;
     readonly runId: string;
   }): AutonomousProjectCreationExecution {
     return this.database.transaction(() => {
@@ -312,15 +313,29 @@ export class SqliteAutonomousProjectCreationRepository {
             child_structured_script_version_id = NULL, block_code = NULL,
             block_message = NULL, block_stage_id = NULL, block_episode_contract_id = NULL,
             block_script_scene_id = NULL, resume_idempotency_key = ?,
+            provider_json = COALESCE(?, provider_json),
             resume_count = resume_count + 1, version = version + 1, updated_at = ?
           WHERE project_id = ? AND run_id = ? AND version = ?`,
         )
-        .run(input.idempotencyKey, input.occurredAt, this.projectId, input.runId, row.version);
+        .run(
+          input.idempotencyKey,
+          input.provider === undefined ? null : JSON.stringify(input.provider),
+          input.occurredAt,
+          this.projectId,
+          input.runId,
+          row.version,
+        );
       assertChanged(result.changes);
       this.#recordEvent({
         eventType: 'RunResumed',
         occurredAt: input.occurredAt,
-        payload: { cause: 'user_retry_after_remediation' },
+        payload: {
+          cause: 'user_retry_after_remediation',
+          providerOverride:
+            input.provider === undefined
+              ? null
+              : { modelId: input.provider.modelId, providerId: input.provider.providerId },
+        },
         runId: input.runId,
         stageId: row.activeStageId,
       });

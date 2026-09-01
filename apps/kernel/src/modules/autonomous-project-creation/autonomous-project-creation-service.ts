@@ -107,6 +107,7 @@ export class AutonomousProjectCreationService {
       repository.resume({
         idempotencyKey: input.idempotencyKey,
         occurredAt: this.#now(),
+        ...(input.provider === undefined ? {} : { provider: input.provider }),
         runId: input.runId,
       }),
     );
@@ -501,7 +502,7 @@ export class AutonomousProjectCreationService {
     const child = await this.options.stories.repairFromDownstream({
       idempotencyKey: deterministicUuid(
         execution.run.runId,
-        `story:screenplay-repair:${screenplayCandidateId}`,
+        `story:screenplay-repair:${screenplayCandidateId}:resume:${String(execution.run.resumeCount)}`,
       ),
       instruction: storyInstruction(execution.instruction),
       projectId: execution.run.projectId,

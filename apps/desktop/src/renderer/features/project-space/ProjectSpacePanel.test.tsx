@@ -1949,6 +1949,13 @@ describe('ProjectSpacePanel', () => {
     expect(resumeAutonomousProjectCreation).toHaveBeenCalledWith({
       idempotencyKey: expect.any(String),
       projectId: project.projectId,
+      provider: {
+        baseUrl: 'https://api.deepseek.com',
+        credentialRef: 'nos.credential.ai-provider.deepseek',
+        dataOutboundApproved: true,
+        modelId: 'deepseek-chat',
+        providerId: 'deepseek',
+      },
       runId: blockedRun.runId,
     });
   });

@@ -257,7 +257,12 @@ export const projectCancelAutonomousCreationRequestSchema = requestSchema(
 );
 export const projectResumeAutonomousCreationRequestSchema = requestSchema(
   PROJECT_RESUME_AUTONOMOUS_CREATION_OPERATION,
-  { idempotencyKey: idempotencyKeySchema, projectId: projectIdSchema, runId: z.uuid() },
+  {
+    idempotencyKey: idempotencyKeySchema,
+    projectId: projectIdSchema,
+    provider: storyAgentProviderSchema.optional(),
+    runId: z.uuid(),
+  },
 );
 
 export const projectStartAutonomousCreationResponseSchema = responseSchema(

@@ -516,9 +516,11 @@ describe('App', () => {
     fireEvent.click(secondProject);
     await waitFor(() => {
       expect(
-        within(screen.getByRole('region', { name: '项目：雨夜车站' })).getByRole('button', {
-          name: '打开对话：新对话',
-        }).getAttribute('aria-current'),
+        within(screen.getByRole('region', { name: '项目：雨夜车站' }))
+          .getByRole('button', {
+            name: '打开对话：新对话',
+          })
+          .getAttribute('aria-current'),
       ).toBe('page');
     });
     expect(
@@ -1060,9 +1062,11 @@ describe('App', () => {
     fireEvent.click(await screen.findByRole('button', { name: '打开项目：雨夜车站' }));
     await waitFor(() => {
       expect(
-        within(screen.getByRole('region', { name: '项目：雨夜车站' })).getByRole('button', {
-          name: '打开对话：新对话',
-        }).getAttribute('aria-current'),
+        within(screen.getByRole('region', { name: '项目：雨夜车站' }))
+          .getByRole('button', {
+            name: '打开对话：新对话',
+          })
+          .getAttribute('aria-current'),
       ).toBe('page');
     });
     const input = screen.getByRole('textbox', { name: '描述你想创作的内容' });
@@ -1165,6 +1169,13 @@ describe('App', () => {
       expect(runtime.bridge.projects.resumeAutonomousCreation).toHaveBeenCalledWith({
         idempotencyKey: expect.any(String),
         projectId: projects[0]?.projectId,
+        provider: {
+          baseUrl: 'https://api.deepseek.com',
+          credentialRef: 'nos.credential.ai-provider.deepseek',
+          dataOutboundApproved: true,
+          modelId: 'deepseek-v4-flash',
+          providerId: 'deepseek',
+        },
         runId: blocked.runId,
       }),
     );

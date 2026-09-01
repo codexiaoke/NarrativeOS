@@ -237,9 +237,11 @@ describe('SqliteAutonomousProjectCreationRepository', () => {
       stageId: 'story',
     });
     const resumeKey = randomUUID();
+    const replacementProvider = { ...provider, modelId: 'qwen3-retry' };
     execution = repository.resume({
       idempotencyKey: resumeKey,
       occurredAt: timestamp(3),
+      provider: replacementProvider,
       runId: execution.run.runId,
     });
     expect(
@@ -249,7 +251,10 @@ describe('SqliteAutonomousProjectCreationRepository', () => {
         runId: execution.run.runId,
       }),
     ).toEqual(execution);
-    expect(execution.run).toMatchObject({ blocked: null, resumeCount: 1, status: 'queued' });
+    expect(execution).toMatchObject({
+      provider: replacementProvider,
+      run: { blocked: null, resumeCount: 1, status: 'queued' },
+    });
     execution = repository.markRunning({
       expectedVersion: execution.run.version,
       occurredAt: timestamp(5),
