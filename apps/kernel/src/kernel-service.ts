@@ -5,6 +5,7 @@ import {
   AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_OPERATION,
   ARTIFACT_IMPORT_OPERATION,
   ARTIFACT_LIST_OPERATION,
+  ARTIFACT_READ_IMAGE_PREVIEW_OPERATION,
   ARTIFACT_RESTORE_OPERATION,
   ARTIFACT_TRASH_OPERATION,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_OPERATION,
@@ -153,6 +154,7 @@ import {
   aiProviderGetTextModelSettingsRequestSchema,
   aiProviderSetTextModelSettingsRequestSchema,
   artifactListRequestSchema,
+  artifactReadImagePreviewRequestSchema,
   artifactRestoreRequestSchema,
   artifactTrashRequestSchema,
   creativeClassificationGetSnapshotRequestSchema,
@@ -665,6 +667,10 @@ export async function createKernelService(options: {
   queryBus.register(ARTIFACT_LIST_OPERATION, async (payload) => {
     const input = artifactListRequestSchema.shape.payload.parse(payload);
     return { items: await artifacts.listArtifacts(input.projectId, input.state, input.limit) };
+  });
+  queryBus.register(ARTIFACT_READ_IMAGE_PREVIEW_OPERATION, async (payload) => {
+    const input = artifactReadImagePreviewRequestSchema.shape.payload.parse(payload);
+    return artifacts.readImagePreview(input.projectId, input.artifactId);
   });
   commandBus.register(ARTIFACT_TRASH_OPERATION, async (payload) => {
     const input = artifactTrashRequestSchema.shape.payload.parse(payload);

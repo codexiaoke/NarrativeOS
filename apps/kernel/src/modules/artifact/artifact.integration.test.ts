@@ -16,6 +16,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import {
   createArtifactListRequest,
+  createArtifactReadImagePreviewRequest,
   createArtifactRestoreRequest,
   createArtifactTrashRequest,
   createProjectCreateRequest,
@@ -178,6 +179,94 @@ describe('Artifact platform persistence', () => {
         state: 'pending',
       }),
     ).rejects.toMatchObject({ code: 'DEPENDENCY_ERROR' });
+    await service.close();
+  });
+
+  it('returns only verified active image bytes for renderer previews', async () => {
+    const { projectId, service, workspaceRoot } = await createProjectService();
+    const projectRoot = await realpath(
+      path.join(workspaceRoot, 'projects', `${projectId}.nosproj`),
+    );
+    const artifacts = await createArtifactService({
+      logger,
+      projectScopes: {
+        listProjectScopesForMaintenance: () => Promise.resolve([{ projectId, projectRoot }]),
+        resolveProjectScope: (requestedProjectId) => {
+          if (requestedProjectId !== projectId) throw new Error('Project was not found.');
+          return Promise.resolve({ projectId, projectRoot });
+        },
+      },
+    });
+    const bytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    );
+    const generated = await artifacts.persistGeneratedArtifact({
+      bytes,
+      displayName: '分镜预览.png',
+      idempotencyKey: randomUUID(),
+      mediaType: 'image/png',
+      projectId,
+      provenance: {
+        modelId: 'gpt-image-2',
+        promptHash: createHash('sha256').update('preview prompt').digest('hex'),
+        providerId: 'openai',
+        source: 'media_generation',
+        sourceRef: randomUUID(),
+      },
+    });
+
+    await expect(artifacts.readImagePreview(projectId, generated.artifactId)).resolves.toEqual({
+      bytes,
+      mediaType: 'image/png',
+      sha256: generated.sha256,
+    });
+    const response = await service.handle(
+      createArtifactReadImagePreviewRequest(randomUUID(), {
+        artifactId: generated.artifactId,
+        projectId,
+      }),
+    );
+    expect(response).toMatchObject({
+      ok: true,
+      operation: 'artifact.readImagePreview',
+      result: { mediaType: 'image/png', sha256: generated.sha256 },
+    });
+    expect(JSON.stringify(response)).not.toContain(projectRoot);
+    expect(JSON.stringify(response)).not.toContain('relativePath');
+
+    await artifacts.trashArtifact({
+      artifactId: generated.artifactId,
+      idempotencyKey: randomUUID(),
+      projectId,
+    });
+    await expect(artifacts.readImagePreview(projectId, generated.artifactId)).rejects.toMatchObject(
+      {
+        code: 'CONFLICT',
+      },
+    );
+    await artifacts.restoreArtifact({
+      artifactId: generated.artifactId,
+      idempotencyKey: randomUUID(),
+      projectId,
+    });
+
+    const objectPath = path.join(
+      projectRoot,
+      'artifacts',
+      'objects',
+      'sha256',
+      generated.sha256.slice(0, 2),
+      generated.sha256,
+    );
+    const corrupted = Buffer.from(bytes);
+    corrupted[corrupted.length - 1] = (corrupted.at(-1) ?? 0) ^ 1;
+    await writeFile(objectPath, corrupted);
+    await expect(artifacts.readImagePreview(projectId, generated.artifactId)).rejects.toMatchObject(
+      {
+        code: 'DEPENDENCY_ERROR',
+      },
+    );
     await service.close();
   });
 

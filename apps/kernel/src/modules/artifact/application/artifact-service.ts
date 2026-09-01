@@ -47,6 +47,8 @@ export interface PersistGeneratedArtifactInput {
   readonly provenance: GeneratedArtifactProvenance;
 }
 
+const MAXIMUM_IMAGE_PREVIEW_BYTE_SIZE = 33_554_432;
+
 export class ArtifactService {
   readonly #clock: Clock;
   readonly #idGenerator: IdGenerator;
@@ -152,6 +154,50 @@ export class ArtifactService {
         });
       }
       return { artifact: toPublicArtifactRecord(artifact), text };
+    } finally {
+      await repository.close();
+    }
+  }
+
+  public async readImagePreview(
+    projectId: string,
+    artifactId: string,
+  ): Promise<{
+    readonly bytes: Uint8Array;
+    readonly mediaType: Extract<
+      ArtifactMediaType,
+      'image/gif' | 'image/jpeg' | 'image/png' | 'image/webp'
+    >;
+    readonly sha256: string;
+  }> {
+    const { repository, scope } = await this.#openProject(projectId);
+    try {
+      const artifact = await repository.findArtifact(artifactId);
+      if (artifact === undefined) {
+        throw new ArtifactError('NOT_FOUND', 'Artifact was not found.');
+      }
+      if (artifact.state !== 'active') {
+        throw new ArtifactError('CONFLICT', 'Artifact is not active.');
+      }
+      if (
+        !['image/gif', 'image/jpeg', 'image/png', 'image/webp'].includes(artifact.mediaType) ||
+        artifact.byteSize > MAXIMUM_IMAGE_PREVIEW_BYTE_SIZE
+      ) {
+        throw new ArtifactError('VALIDATION_ERROR', 'Artifact is not an eligible image preview.');
+      }
+      const mediaType = artifact.mediaType as Extract<
+        ArtifactMediaType,
+        'image/gif' | 'image/jpeg' | 'image/png' | 'image/webp'
+      >;
+      return {
+        bytes: await this.#objectStore.readVerifiedBytes(
+          scope.projectRoot,
+          artifact,
+          MAXIMUM_IMAGE_PREVIEW_BYTE_SIZE,
+        ),
+        mediaType,
+        sha256: artifact.sha256,
+      };
     } finally {
       await repository.close();
     }

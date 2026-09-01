@@ -8,6 +8,7 @@ import {
   AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_CHANNEL,
   ARTIFACT_IMPORT_CHANNEL,
   ARTIFACT_LIST_CHANNEL,
+  ARTIFACT_READ_IMAGE_PREVIEW_CHANNEL,
   ARTIFACT_RESTORE_CHANNEL,
   ARTIFACT_SELECT_FILE_CHANNEL,
   ARTIFACT_TRASH_CHANNEL,
@@ -1887,6 +1888,12 @@ describe('NarrativeOS preload project bridge', () => {
       }
       if (channel === ARTIFACT_LIST_CHANNEL)
         return successResponse('artifact.list', { items: [artifact] });
+      if (channel === ARTIFACT_READ_IMAGE_PREVIEW_CHANNEL)
+        return successResponse('artifact.readImagePreview', {
+          bytes: new Uint8Array([137, 80, 78, 71]),
+          mediaType: 'image/png',
+          sha256: 'b'.repeat(64),
+        });
       if (channel === ARTIFACT_IMPORT_CHANNEL) return successResponse('artifact.import', artifact);
       if (channel === ARTIFACT_TRASH_CHANNEL)
         return successResponse('artifact.trash', {
@@ -1902,6 +1909,9 @@ describe('NarrativeOS preload project bridge', () => {
     const grant = await bridge.artifacts.selectFile();
     expect(grant).not.toHaveProperty('sourcePath');
     await expect(bridge.artifacts.list(project.projectId)).resolves.toEqual([artifact]);
+    await expect(
+      bridge.artifacts.readImagePreview(project.projectId, artifact.artifactId),
+    ).resolves.toMatchObject({ mediaType: 'image/png', sha256: 'b'.repeat(64) });
     await expect(
       bridge.artifacts.import(project.projectId, grant?.grantId ?? '', idempotencyKey),
     ).resolves.toEqual(artifact);

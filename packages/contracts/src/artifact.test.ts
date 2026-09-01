@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import {
   PROTOCOL_VERSION,
   artifactImportIpcPayloadSchema,
+  artifactReadImagePreviewResponseSchema,
   artifactRecordSchema,
   createArtifactListRequest,
+  createArtifactReadImagePreviewRequest,
 } from './index';
 import { createInternalArtifactImportRequest } from './internal';
 
@@ -50,6 +52,50 @@ describe('Artifact contracts', () => {
       requestId,
     });
     expect(() => createArtifactListRequest(requestId, projectId, 'all', 101)).toThrow();
+  });
+
+  it('keeps image preview requests pathless and bounds binary responses', () => {
+    const artifactId = grantId;
+    expect(createArtifactReadImagePreviewRequest(requestId, { artifactId, projectId })).toEqual({
+      operation: 'artifact.readImagePreview',
+      payload: { artifactId, projectId },
+      protocolVersion: PROTOCOL_VERSION,
+      requestId,
+    });
+    expect(() =>
+      createArtifactReadImagePreviewRequest(requestId, {
+        artifactId,
+        projectId,
+        relativePath: 'artifacts/private.png',
+      } as never),
+    ).toThrow();
+    const response = artifactReadImagePreviewResponseSchema.parse({
+      ok: true,
+      operation: 'artifact.readImagePreview',
+      protocolVersion: PROTOCOL_VERSION,
+      requestId,
+      result: {
+        bytes: new Uint8Array([1, 2, 3]),
+        mediaType: 'image/png',
+        sha256: 'a'.repeat(64),
+      },
+    });
+    expect(response.ok).toBe(true);
+    if (!response.ok) throw new Error('Image preview response was unexpectedly rejected.');
+    expect(response.result).not.toHaveProperty('relativePath');
+    expect(
+      artifactReadImagePreviewResponseSchema.safeParse({
+        ok: true,
+        operation: 'artifact.readImagePreview',
+        protocolVersion: PROTOCOL_VERSION,
+        requestId,
+        result: {
+          bytes: [],
+          mediaType: 'text/plain',
+          sha256: 'a'.repeat(64),
+        },
+      }).success,
+    ).toBe(false);
   });
 
   it('isolates the trusted absolute path in the internal Kernel request', () => {

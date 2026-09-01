@@ -7,6 +7,7 @@ import type {
   TextModelConfiguration,
   TextModelSettings,
   ArtifactListState,
+  ArtifactImagePreview,
   ArtifactRecord,
   AudienceDisclosureSnapshot,
   CharacterKnowledgeSnapshot,
@@ -139,6 +140,11 @@ import type {
   ProductionStartAutonomousSceneCreationRequest,
   ProductionGetAutonomousSceneCreationRequest,
   ProductionCancelAutonomousSceneCreationRequest,
+  ProductionStartScenePanelImageGenerationRequest,
+  ProductionGetScenePanelImageGenerationRequest,
+  ProductionRetryScenePanelImageGenerationRequest,
+  ProductionCancelScenePanelImageGenerationRequest,
+  ScenePanelImageGenerationRun,
   ProductionStartSceneShotAgentRunRequest,
   ProductionCancelSceneShotAgentRunRequest,
   ProductionAdoptSceneShotAgentCandidateRequest,
@@ -221,6 +227,7 @@ declare global {
           idempotencyKey: string,
         ): Promise<ArtifactRecord>;
         list(projectId: string, state?: ArtifactListState): Promise<readonly ArtifactRecord[]>;
+        readImagePreview(projectId: string, artifactId: string): Promise<ArtifactImagePreview>;
         restore(
           projectId: string,
           artifactId: string,
@@ -457,6 +464,18 @@ declare global {
         cancelAutonomousSceneCreation(
           input: ProductionCancelAutonomousSceneCreationRequest['payload'],
         ): Promise<AutonomousSceneCreationRun>;
+        startScenePanelImageGeneration(
+          input: ProductionStartScenePanelImageGenerationRequest['payload'],
+        ): Promise<ScenePanelImageGenerationRun>;
+        getScenePanelImageGeneration(
+          input: ProductionGetScenePanelImageGenerationRequest['payload'],
+        ): Promise<ScenePanelImageGenerationRun>;
+        retryScenePanelImageGeneration(
+          input: ProductionRetryScenePanelImageGenerationRequest['payload'],
+        ): Promise<ScenePanelImageGenerationRun>;
+        cancelScenePanelImageGeneration(
+          input: ProductionCancelScenePanelImageGenerationRequest['payload'],
+        ): Promise<ScenePanelImageGenerationRun>;
         adoptSceneDirectingAgentCandidate(
           input: ProductionAdoptSceneDirectingAgentCandidateRequest['payload'],
         ): Promise<SceneDirectingAgentAdoptionResult>;

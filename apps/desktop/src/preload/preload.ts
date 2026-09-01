@@ -10,6 +10,7 @@ import {
   AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_CHANNEL,
   ARTIFACT_IMPORT_CHANNEL,
   ARTIFACT_LIST_CHANNEL,
+  ARTIFACT_READ_IMAGE_PREVIEW_CHANNEL,
   ARTIFACT_RESTORE_CHANNEL,
   ARTIFACT_SELECT_FILE_CHANNEL,
   ARTIFACT_TRASH_CHANNEL,
@@ -92,6 +93,8 @@ import {
   artifactImportResponseSchema,
   artifactListRequestSchema,
   artifactListResponseSchema,
+  artifactReadImagePreviewRequestSchema,
+  artifactReadImagePreviewResponseSchema,
   artifactRestoreRequestSchema,
   artifactRestoreResponseSchema,
   artifactSelectFileResponseSchema,
@@ -429,6 +432,7 @@ import {
   storyKnowledgeInitializeResponseSchema,
   systemHealthResponseSchema,
   type ArtifactListState,
+  type ArtifactImagePreview,
   type ArtifactRecord,
   type AiProviderCatalog,
   type CreativeClassificationSnapshot,
@@ -683,6 +687,7 @@ export interface NarrativeOSBridge {
   readonly artifacts: {
     import(projectId: string, fileGrantId: string, idempotencyKey: string): Promise<ArtifactRecord>;
     list(projectId: string, state?: ArtifactListState): Promise<readonly ArtifactRecord[]>;
+    readImagePreview(projectId: string, artifactId: string): Promise<ArtifactImagePreview>;
     restore(projectId: string, artifactId: string, idempotencyKey: string): Promise<ArtifactRecord>;
     selectFile(): Promise<FileGrant | undefined>;
     trash(projectId: string, artifactId: string, idempotencyKey: string): Promise<ArtifactRecord>;
@@ -1241,6 +1246,22 @@ const bridge: NarrativeOSBridge = Object.freeze({
       const response = artifactListResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result.items;
+    },
+    readImagePreview: async (
+      projectId: string,
+      artifactId: string,
+    ): Promise<ArtifactImagePreview> => {
+      const payload = artifactReadImagePreviewRequestSchema.shape.payload.parse({
+        artifactId,
+        projectId,
+      });
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        ARTIFACT_READ_IMAGE_PREVIEW_CHANNEL,
+        payload,
+      );
+      const response = artifactReadImagePreviewResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
     },
     restore: async (
       projectId: string,

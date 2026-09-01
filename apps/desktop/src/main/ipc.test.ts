@@ -1,5 +1,6 @@
 import {
   ARTIFACT_IMPORT_CHANNEL,
+  ARTIFACT_READ_IMAGE_PREVIEW_CHANNEL,
   ARTIFACT_SELECT_FILE_CHANNEL,
   NARRATIVE_GET_ONTOLOGY_CHANNEL,
   NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_CHANNEL,
@@ -1258,6 +1259,52 @@ describe('desktop project IPC', () => {
       dispose();
       await rm(temporaryRoot, { force: true, recursive: true });
     }
+  });
+
+  it('returns verified image preview bytes without accepting renderer paths', async () => {
+    const artifactId = '184893c1-81b6-4c46-8357-f4a1b70cfdca';
+    const bytes = new Uint8Array([137, 80, 78, 71]);
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    request.mockImplementation(
+      async (kernelRequest) =>
+        ({
+          ok: true,
+          operation: 'artifact.readImagePreview',
+          protocolVersion: PROTOCOL_VERSION,
+          requestId: kernelRequest.requestId,
+          result: { bytes, mediaType: 'image/png', sha256: 'a'.repeat(64) },
+        }) as InternalKernelResponse,
+    );
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+
+    await expect(
+      getHandler(ARTIFACT_READ_IMAGE_PREVIEW_CHANNEL)(undefined, {
+        artifactId,
+        projectId: project.projectId,
+      }),
+    ).resolves.toMatchObject({
+      ok: true,
+      operation: 'artifact.readImagePreview',
+      result: { bytes, mediaType: 'image/png' },
+    });
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: 'artifact.readImagePreview',
+        payload: { artifactId, projectId: project.projectId },
+      }),
+      { timeoutMilliseconds: 30_000 },
+    );
+
+    await expect(
+      getHandler(ARTIFACT_READ_IMAGE_PREVIEW_CHANNEL)(undefined, {
+        artifactId,
+        projectId: project.projectId,
+        relativePath: '/private/generated.png',
+      }),
+    ).resolves.toMatchObject({ error: { code: 'VALIDATION_ERROR' }, ok: false });
+    expect(request).toHaveBeenCalledTimes(1);
+    dispose();
+    expect(electron.handlers.size).toBe(0);
   });
 });
 

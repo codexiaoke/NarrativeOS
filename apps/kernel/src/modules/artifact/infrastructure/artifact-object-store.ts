@@ -151,6 +151,34 @@ export class FilesystemArtifactObjectStore implements ArtifactObjectStore {
     ) {
       throw new ArtifactError('VALIDATION_ERROR', 'Artifact is not an eligible text document.');
     }
+    const bytes = await readVerifiedArtifactBytes(projectRoot, artifact, maximumByteSize);
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch (error) {
+      throw new ArtifactError('VALIDATION_ERROR', 'Artifact text is not valid UTF-8.', false, {
+        cause: error,
+      });
+    }
+  }
+
+  public readVerifiedBytes(
+    projectRoot: string,
+    artifact: ArtifactRecord,
+    maximumByteSize: number,
+  ): Promise<Uint8Array> {
+    return readVerifiedArtifactBytes(projectRoot, artifact, maximumByteSize);
+  }
+}
+
+async function readVerifiedArtifactBytes(
+  projectRoot: string,
+  artifact: ArtifactRecord,
+  maximumByteSize: number,
+): Promise<Uint8Array> {
+  if (artifact.byteSize > maximumByteSize || artifact.state !== 'active') {
+    throw new ArtifactError('VALIDATION_ERROR', 'Artifact is not eligible for reading.');
+  }
+  try {
     const objectPath = resolveWithinProject(projectRoot, artifact.relativePath);
     const stat = await lstat(objectPath);
     if (stat.isSymbolicLink() || !stat.isFile() || stat.size !== artifact.byteSize) {
@@ -162,16 +190,16 @@ export class FilesystemArtifactObjectStore implements ArtifactObjectStore {
       if (createHash('sha256').update(bytes).digest('hex') !== artifact.sha256) {
         throw new ArtifactError('DEPENDENCY_ERROR', 'Artifact object integrity check failed.');
       }
-      try {
-        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-      } catch (error) {
-        throw new ArtifactError('VALIDATION_ERROR', 'Artifact text is not valid UTF-8.', false, {
-          cause: error,
-        });
-      }
+      return bytes;
     } finally {
       await file.close();
     }
+  } catch (error) {
+    throw error instanceof ArtifactError
+      ? error
+      : new ArtifactError('DEPENDENCY_ERROR', 'Artifact object integrity check failed.', false, {
+          cause: error,
+        });
   }
 }
 

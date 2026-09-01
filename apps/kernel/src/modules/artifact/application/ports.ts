@@ -52,6 +52,11 @@ export interface ArtifactObjectStore {
     artifact: ArtifactRecord,
     maximumByteSize: number,
   ): Promise<string>;
+  readVerifiedBytes(
+    projectRoot: string,
+    artifact: ArtifactRecord,
+    maximumByteSize: number,
+  ): Promise<Uint8Array>;
 }
 
 export interface ReserveArtifactImportInput {

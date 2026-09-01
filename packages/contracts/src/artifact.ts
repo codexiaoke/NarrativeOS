@@ -13,12 +13,15 @@ import {
 export const ARTIFACT_SELECT_FILE_OPERATION = 'artifact.selectFile' as const;
 export const ARTIFACT_IMPORT_OPERATION = 'artifact.import' as const;
 export const ARTIFACT_LIST_OPERATION = 'artifact.list' as const;
+export const ARTIFACT_READ_IMAGE_PREVIEW_OPERATION = 'artifact.readImagePreview' as const;
 export const ARTIFACT_TRASH_OPERATION = 'artifact.trash' as const;
 export const ARTIFACT_RESTORE_OPERATION = 'artifact.restore' as const;
 
 export const ARTIFACT_SELECT_FILE_CHANNEL = 'narrativeos:artifact:select-file' as const;
 export const ARTIFACT_IMPORT_CHANNEL = 'narrativeos:artifact:import' as const;
 export const ARTIFACT_LIST_CHANNEL = 'narrativeos:artifact:list' as const;
+export const ARTIFACT_READ_IMAGE_PREVIEW_CHANNEL =
+  'narrativeos:artifact:read-image-preview' as const;
 export const ARTIFACT_TRASH_CHANNEL = 'narrativeos:artifact:trash' as const;
 export const ARTIFACT_RESTORE_CHANNEL = 'narrativeos:artifact:restore' as const;
 
@@ -47,6 +50,12 @@ export const artifactMediaTypeSchema = z.enum([
 ]);
 export const artifactStateSchema = z.enum(['active', 'trashed']);
 export const artifactListStateSchema = z.enum(['active', 'all', 'trashed']);
+export const artifactImagePreviewMediaTypeSchema = artifactMediaTypeSchema.extract([
+  'image/gif',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+]);
 
 export const fileGrantSchema = z
   .object({
@@ -166,6 +175,51 @@ export const artifactListResponseSchema = z.discriminatedUnion('ok', [
     .strict(),
 ]);
 
+export const artifactReadImagePreviewRequestSchema = z
+  .object({
+    operation: z.literal(ARTIFACT_READ_IMAGE_PREVIEW_OPERATION),
+    payload: z
+      .object({
+        artifactId: artifactIdSchema,
+        projectId: projectIdSchema,
+      })
+      .strict(),
+    protocolVersion: protocolVersionSchema,
+    requestId: requestIdSchema,
+  })
+  .strict();
+
+export const artifactReadImagePreviewResultSchema = z
+  .object({
+    bytes: z.custom<Uint8Array>(
+      (value) =>
+        value instanceof Uint8Array && value.byteLength >= 1 && value.byteLength <= 33_554_432,
+      'Image preview bytes must be a non-empty Uint8Array no larger than 32 MiB.',
+    ),
+    mediaType: artifactImagePreviewMediaTypeSchema,
+    sha256: artifactSha256Schema,
+  })
+  .strict();
+
+export const artifactReadImagePreviewResponseSchema = z.discriminatedUnion('ok', [
+  z
+    .object({
+      ...responseBaseShape,
+      ok: z.literal(true),
+      operation: z.literal(ARTIFACT_READ_IMAGE_PREVIEW_OPERATION),
+      result: artifactReadImagePreviewResultSchema,
+    })
+    .strict(),
+  z
+    .object({
+      ...responseBaseShape,
+      error: protocolErrorSchema,
+      ok: z.literal(false),
+      operation: z.literal(ARTIFACT_READ_IMAGE_PREVIEW_OPERATION),
+    })
+    .strict(),
+]);
+
 function createArtifactMutationRequestSchema(operation: 'artifact.restore' | 'artifact.trash') {
   return z
     .object({
@@ -222,6 +276,11 @@ export type ArtifactImportIpcPayload = z.infer<typeof artifactImportIpcPayloadSc
 export type ArtifactImportResponse = z.infer<typeof artifactImportResponseSchema>;
 export type ArtifactListRequest = z.infer<typeof artifactListRequestSchema>;
 export type ArtifactListResponse = z.infer<typeof artifactListResponseSchema>;
+export type ArtifactReadImagePreviewRequest = z.infer<typeof artifactReadImagePreviewRequestSchema>;
+export type ArtifactReadImagePreviewResponse = z.infer<
+  typeof artifactReadImagePreviewResponseSchema
+>;
+export type ArtifactImagePreview = z.infer<typeof artifactReadImagePreviewResultSchema>;
 export type ArtifactRestoreRequest = z.infer<typeof artifactRestoreRequestSchema>;
 export type ArtifactRestoreResponse = z.infer<typeof artifactRestoreResponseSchema>;
 export type ArtifactSelectFileResponse = z.infer<typeof artifactSelectFileResponseSchema>;
@@ -255,6 +314,18 @@ export function createArtifactTrashRequest(
   });
 }
 
+export function createArtifactReadImagePreviewRequest(
+  requestId: string,
+  payload: ArtifactReadImagePreviewRequest['payload'],
+): ArtifactReadImagePreviewRequest {
+  return artifactReadImagePreviewRequestSchema.parse({
+    operation: ARTIFACT_READ_IMAGE_PREVIEW_OPERATION,
+    payload,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
 export function createArtifactRestoreRequest(
   requestId: string,
   payload: ArtifactRestoreRequest['payload'],
@@ -271,6 +342,7 @@ function createArtifactErrorResponse(
   operation:
     | typeof ARTIFACT_IMPORT_OPERATION
     | typeof ARTIFACT_LIST_OPERATION
+    | typeof ARTIFACT_READ_IMAGE_PREVIEW_OPERATION
     | typeof ARTIFACT_RESTORE_OPERATION
     | typeof ARTIFACT_SELECT_FILE_OPERATION
     | typeof ARTIFACT_TRASH_OPERATION,
@@ -323,6 +395,15 @@ export function createArtifactListErrorResponse(
 ): ArtifactListResponse {
   return artifactListResponseSchema.parse(
     createArtifactErrorResponse(ARTIFACT_LIST_OPERATION, requestId, error),
+  );
+}
+
+export function createArtifactReadImagePreviewErrorResponse(
+  requestId: string,
+  error: ProtocolError,
+): ArtifactReadImagePreviewResponse {
+  return artifactReadImagePreviewResponseSchema.parse(
+    createArtifactErrorResponse(ARTIFACT_READ_IMAGE_PREVIEW_OPERATION, requestId, error),
   );
 }
 

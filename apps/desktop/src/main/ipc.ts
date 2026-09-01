@@ -8,6 +8,8 @@ import {
   ARTIFACT_IMPORT_OPERATION,
   ARTIFACT_LIST_CHANNEL,
   ARTIFACT_LIST_OPERATION,
+  ARTIFACT_READ_IMAGE_PREVIEW_CHANNEL,
+  ARTIFACT_READ_IMAGE_PREVIEW_OPERATION,
   ARTIFACT_RESTORE_CHANNEL,
   ARTIFACT_RESTORE_OPERATION,
   ARTIFACT_SELECT_FILE_CHANNEL,
@@ -23,6 +25,8 @@ import {
   artifactImportResponseSchema,
   artifactListRequestSchema,
   artifactListResponseSchema,
+  artifactReadImagePreviewRequestSchema,
+  artifactReadImagePreviewResponseSchema,
   artifactRestoreRequestSchema,
   artifactRestoreResponseSchema,
   artifactTrashRequestSchema,
@@ -30,6 +34,8 @@ import {
   createArtifactImportErrorResponse,
   createArtifactListErrorResponse,
   createArtifactListRequest,
+  createArtifactReadImagePreviewErrorResponse,
+  createArtifactReadImagePreviewRequest,
   createArtifactRestoreErrorResponse,
   createArtifactRestoreRequest,
   createArtifactSelectFileErrorResponse,
@@ -716,6 +722,7 @@ import {
   type ProjectCreateResponse,
   type ArtifactImportResponse,
   type ArtifactListResponse,
+  type ArtifactReadImagePreviewResponse,
   type ArtifactRestoreResponse,
   type ArtifactSelectFileResponse,
   type ArtifactTrashResponse,
@@ -2081,6 +2088,27 @@ export function registerDesktopIpc(
       }
     },
   );
+  ipcMain.handle(
+    ARTIFACT_READ_IMAGE_PREVIEW_CHANNEL,
+    async (_event, payload: unknown): Promise<ArtifactReadImagePreviewResponse> => {
+      const requestId = randomUUID();
+      const parsedPayload = artifactReadImagePreviewRequestSchema.shape.payload.safeParse(payload);
+      if (!parsedPayload.success) {
+        return createArtifactReadImagePreviewErrorResponse(requestId, validationError(requestId));
+      }
+      try {
+        const response = await kernelClient.request(
+          createArtifactReadImagePreviewRequest(requestId, parsedPayload.data),
+          { timeoutMilliseconds: 30_000 },
+        );
+        return artifactReadImagePreviewResponseSchema.parse(response);
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(logger, ARTIFACT_READ_IMAGE_PREVIEW_OPERATION, protocolError, requestId);
+        return createArtifactReadImagePreviewErrorResponse(requestId, protocolError);
+      }
+    },
+  );
 
   registerArtifactMutationHandler({
     channel: ARTIFACT_TRASH_CHANNEL,
@@ -2805,6 +2833,7 @@ export function registerDesktopIpc(
     fileGrants.clear();
     ipcMain.removeHandler(ARTIFACT_IMPORT_CHANNEL);
     ipcMain.removeHandler(ARTIFACT_LIST_CHANNEL);
+    ipcMain.removeHandler(ARTIFACT_READ_IMAGE_PREVIEW_CHANNEL);
     ipcMain.removeHandler(ARTIFACT_RESTORE_CHANNEL);
     ipcMain.removeHandler(ARTIFACT_SELECT_FILE_CHANNEL);
     ipcMain.removeHandler(ARTIFACT_TRASH_CHANNEL);
