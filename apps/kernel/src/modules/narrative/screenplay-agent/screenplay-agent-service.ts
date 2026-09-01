@@ -626,6 +626,8 @@ export class ScreenplayAgentService {
           entryId: entry.entryId,
           episodeContractId: entry.episodeContractId,
           failureCode,
+          failureMessage: error instanceof Error ? error.message : String(error),
+          failureName: error instanceof Error ? error.name : typeof error,
           projectId,
         });
       }
