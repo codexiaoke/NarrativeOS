@@ -397,26 +397,33 @@ function repairFullShotDuration(
   shots: SceneShotModelOutput['shots'],
   requestedTotalDurationFrames: number | null,
 ): void {
-  if (requestedTotalDurationFrames === null) return;
-  const minimum = shots.reduce((sum, shot) => sum + shot.minimumDurationFrames, 0);
-  const maximum = shots.reduce((sum, shot) => sum + shot.maximumDurationFrames, 0);
-  if (requestedTotalDurationFrames < minimum || requestedTotalDurationFrames > maximum) return;
-  for (const shot of shots) {
-    shot.targetDurationFrames = Math.max(
-      shot.minimumDurationFrames,
-      Math.min(shot.maximumDurationFrames, shot.targetDurationFrames),
-    );
-  }
-  let remaining =
-    requestedTotalDurationFrames - shots.reduce((sum, shot) => sum + shot.targetDurationFrames, 0);
-  for (const shot of shots) {
-    if (remaining === 0) break;
-    const adjustment =
-      remaining > 0
-        ? Math.min(remaining, shot.maximumDurationFrames - shot.targetDurationFrames)
-        : Math.max(remaining, shot.minimumDurationFrames - shot.targetDurationFrames);
-    shot.targetDurationFrames += adjustment;
-    remaining -= adjustment;
+  if (
+    requestedTotalDurationFrames === null ||
+    shots.length === 0 ||
+    requestedTotalDurationFrames < shots.length
+  )
+    return;
+  const currentTotal = shots.reduce((sum, shot) => sum + shot.targetDurationFrames, 0);
+  if (currentTotal === requestedTotalDurationFrames) return;
+  let remainingFrames = requestedTotalDurationFrames;
+  let remainingWeight = currentTotal;
+  for (const [shotIndex, shot] of shots.entries()) {
+    const remainingShots = shots.length - shotIndex - 1;
+    const targetDurationFrames =
+      remainingShots === 0
+        ? remainingFrames
+        : Math.max(
+            1,
+            Math.min(
+              remainingFrames - remainingShots,
+              Math.round((remainingFrames * shot.targetDurationFrames) / remainingWeight),
+            ),
+          );
+    remainingFrames -= targetDurationFrames;
+    remainingWeight -= shot.targetDurationFrames;
+    shot.minimumDurationFrames = Math.min(shot.minimumDurationFrames, targetDurationFrames);
+    shot.maximumDurationFrames = Math.max(shot.maximumDurationFrames, targetDurationFrames);
+    shot.targetDurationFrames = targetDurationFrames;
   }
 }
 

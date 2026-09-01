@@ -195,17 +195,30 @@ describe('scene Shot model output', () => {
     );
   });
 
-  it('repairs feasible full-shot arithmetic to the requested total duration', () => {
+  it('repairs full-shot arithmetic and widens model bounds to the requested total duration', () => {
     const references = createReferences();
-    references.requestedTotalDurationFrames = 500;
+    references.requestedTotalDurationFrames = 600;
     const output = createTwoShotOutput();
+    output.shots.forEach((shot) => {
+      shot.maximumDurationFrames = 250;
+    });
 
     const proposal = compileSceneShotModelOutput(
       sceneShotModelOutputSchema.parse(output),
       references,
     );
 
-    expect(proposal.sequence.reduce((sum, item) => sum + item.targetDurationFrames, 0)).toBe(500);
+    expect(proposal.sequence.reduce((sum, item) => sum + item.targetDurationFrames, 0)).toBe(600);
+    expect(proposal.shots).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          timing: expect.objectContaining({
+            maximumDurationFrames: 300,
+            targetDurationFrames: 300,
+          }),
+        }),
+      ]),
+    );
   });
 
   it('expands one boundary revision deterministically into both adjacent Shots', () => {
