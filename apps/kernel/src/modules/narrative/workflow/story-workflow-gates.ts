@@ -276,9 +276,9 @@ function requirementsFor(
     requirements.push(
       requirement(
         'world_building.location',
-        'soft',
+        'hard',
         '建立主要地点',
-        '建议至少建立一个正式地点实体。',
+        '至少需要一个正式地点实体，故事事件不能用现实框架或其他实体冒充发生地点。',
         facts.locationEntityVersionIds.length > 0,
       ),
     );

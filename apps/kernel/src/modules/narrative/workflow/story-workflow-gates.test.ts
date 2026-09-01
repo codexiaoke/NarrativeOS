@@ -210,6 +210,32 @@ describe('story workflow gates', () => {
     expect(() => assertStageCanActivate(workflow, 'storyline')).toThrow('完成“人物与世界”');
   });
 
+  it('blocks World Building and every downstream stage when no formal location exists', () => {
+    const state = completeState();
+    const workflow = composeStoryWorkflow(projectId, {
+      ...state,
+      facts: {
+        ...state.facts,
+        entityVersionIds: state.facts.characterEntityVersionIds,
+        locationEntityVersionIds: [],
+      },
+      run: state.run === null ? null : { ...state.run, activeStageId: 'storyline' },
+    });
+    const worldBuilding = workflow.stages.find(({ stageId }) => stageId === 'world_building');
+
+    expect(worldBuilding?.readiness).toBe('blocked');
+    expect(worldBuilding?.requirements).toContainEqual(
+      expect.objectContaining({
+        kind: 'hard',
+        requirementId: 'world_building.location',
+        satisfied: false,
+      }),
+    );
+    expect(workflow.stages.slice(3).every(({ readiness }) => readiness === 'stale')).toBe(true);
+    expect(() => assertStageCanComplete(workflow, 'world_building')).toThrow('建立主要地点');
+    expect(() => assertStageCanActivate(workflow, 'storyline')).toThrow('完成“人物与世界”');
+  });
+
   it('blocks Scene Planning until every episode and scene is ready for screenplay', () => {
     const state = completeState();
     const workflow = composeStoryWorkflow(projectId, {
