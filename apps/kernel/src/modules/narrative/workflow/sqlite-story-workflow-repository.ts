@@ -275,14 +275,21 @@ export class SqliteStoryWorkflowRepository {
         FROM narrative_story_workflow_stage_completions completion
         WHERE workflow_run_id = (
           SELECT workflow_run_id FROM narrative_story_workflow_runs WHERE project_id = ?
-        ) AND workflow_version = (
+        ) AND completion.workflow_version > COALESCE((
+          SELECT MAX(CAST(json_extract(activation.payload_json, '$.workflowVersion') AS INTEGER))
+          FROM narrative_story_workflow_audit_log activation
+          WHERE activation.project_id = ?
+            AND activation.workflow_run_id = completion.workflow_run_id
+            AND activation.event_type = 'StoryWorkflowStageActivated'
+            AND json_extract(activation.payload_json, '$.stageId') = completion.stage_id
+        ), 0) AND workflow_version = (
           SELECT MAX(latest.workflow_version)
           FROM narrative_story_workflow_stage_completions latest
           WHERE latest.workflow_run_id = completion.workflow_run_id
             AND latest.stage_id = completion.stage_id
         )`,
       )
-      .all(this.projectId) as readonly CompletionRow[];
+      .all(this.projectId, this.projectId) as readonly CompletionRow[];
     return new Map(
       rows.map((row) => [
         row.stageId,

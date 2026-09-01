@@ -71,6 +71,19 @@ describe('AutonomousStoryCreationService', () => {
     expect(instruction).toContain('绝不能复制同一 ID');
   });
 
+  it('preserves literal user prohibitions and requires a concrete ending cost', () => {
+    const instruction = buildAutonomousStageInstruction(
+      '不要隐藏遗产、托付现金或巧合救场。',
+      'story_core',
+      null,
+    );
+
+    expect(instruction).toContain('不得改名、弱化或换中间人后重新引入');
+    expect(instruction).toContain('不可撤销的外部或关系损失');
+    expect(instruction).toContain('不能只写心理醒悟');
+    expect(instruction).toContain('不要隐藏遗产、托付现金或巧合救场');
+  });
+
   it('never takes an immutable input reference from a stale downstream completion', () => {
     const currentPlotPlanVersionId = randomUUID();
     const stalePlotPlanVersionId = randomUUID();
@@ -177,6 +190,32 @@ describe('AutonomousStoryCreationService', () => {
     );
     expect(fixture.runValidation).not.toHaveBeenCalled();
     expect(fixture.createHandoff).not.toHaveBeenCalled();
+    await fixture.service.close();
+  });
+
+  it('reopens and regenerates story core when the two-step story is already complete', async () => {
+    const scope = await createScope();
+    const fixture = createFixture(scope, 0, { initiallyComplete: true });
+    const started = await fixture.service.start({
+      ...startInput(scope.projectId),
+      instruction: '重写故事核心，不要用隐藏资金救场。',
+      target: 'story_core',
+    });
+
+    const completed = await waitForStatus(fixture.service, scope.projectId, started.runId, [
+      'completed',
+    ]);
+
+    expect(completed).toMatchObject({
+      completedStageIds: ['creative_brief', 'story_core'],
+      progress: { completed: 2, total: 2 },
+      status: 'completed',
+    });
+    expect(fixture.activate).toHaveBeenCalledWith(
+      expect.objectContaining({ stageId: 'story_core' }),
+    );
+    expect(fixture.startCurrentStage).toHaveBeenCalledOnce();
+    expect(fixture.adoptCandidate).toHaveBeenCalledOnce();
     await fixture.service.close();
   });
 
@@ -392,8 +431,11 @@ function createFixture(
   });
   const activate = vi.fn(async (input: { readonly stageId: StoryWorkflowStageId }) => {
     const nextIndex = STAGES.indexOf(input.stageId);
-    if (nextIndex < STAGES.indexOf(activeStageId)) {
+    if (workflowCompletions.has(input.stageId)) {
       repairStartIndex = nextIndex;
+      for (const staleStageId of STAGES.slice(nextIndex)) {
+        if (workflowCompletions.has(staleStageId)) staleStages.add(staleStageId);
+      }
       currentReport = null;
       currentHandoff = null;
     }

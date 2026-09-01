@@ -91,6 +91,7 @@ export class AutonomousStoryCreationService {
         }),
       )
       .digest('hex');
+    const proposedRunId = randomUUID();
     let execution = await this.#withRepository(input.projectId, (repository) =>
       repository.startOrReplay({
         createdAt: this.#now(),
@@ -98,10 +99,22 @@ export class AutonomousStoryCreationService {
         instruction: input.instruction,
         intentHash,
         provider: input.provider,
-        runId: randomUUID(),
+        runId: proposedRunId,
         target: input.target,
       }),
     );
+    if (execution.run.runId === proposedRunId && input.target === 'story_core') {
+      const workflow = await this.options.workflows.get(input.projectId);
+      const storyCore = workflow.stages.find(({ stageId }) => stageId === 'story_core');
+      if (storyCore?.readiness === 'complete') {
+        await this.options.workflows.activate({
+          expectedWorkflowVersion: workflow.version,
+          idempotencyKey: deterministicUuid(proposedRunId, 'story-core-revision:activate'),
+          projectId: input.projectId,
+          stageId: 'story_core',
+        });
+      }
+    }
     execution = await this.#resumeAndKick(execution);
     return execution.run;
   }
@@ -971,8 +984,12 @@ export function buildAutonomousStageInstruction(
     repairReason === null
       ? ''
       : ` 上一版未通过门禁：${repairReason} ${stageRepairDirective(stageId, repairReason)}`;
+  const storyCoreQualityGate =
+    stageId === 'story_core'
+      ? ' 提交前逐条审计原始要求：用户禁止的机制不得改名、弱化或换中间人后重新引入；一句话故事必须写出可见的期限或迫近压力、阻力与失败代价；结局代价必须包含不可撤销的外部或关系损失，不能只写心理醒悟、开放式出发或未来可能面对；故事引擎必须能在项目总时长内拍完，避免超量调查地点和线索。'
+      : '';
   return clip(
-    `这是用户已授权的一条龙创作。完成“${stageLabel(stageId)}”的唯一完整候选并覆盖当前硬门禁；不要提问，不要只给建议。${repair} 原始要求：${original}`,
+    `这是用户已授权的一条龙创作。完成“${stageLabel(stageId)}”的唯一完整候选并覆盖当前硬门禁；不要提问，不要只给建议。${storyCoreQualityGate}${repair} 原始要求：${original}`,
     4_000,
   );
 }

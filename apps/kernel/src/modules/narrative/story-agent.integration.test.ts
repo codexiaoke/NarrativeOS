@@ -246,6 +246,15 @@ describe('Story Architect Agent lifecycle', () => {
       id: 'deepseek-v4-flash',
       providerId: 'deepseek',
     });
+    expect(runtime.request?.payload.systemPrompt).toContain(
+      'never evade a forbidden device by renaming it',
+    );
+    expect(runtime.request?.payload.systemPrompt).toContain(
+      'entrusted cash, secret savings, windfalls and third-party funds',
+    );
+    expect(runtime.request?.payload.systemPrompt).toContain(
+      'concrete, irreversible external or relational gain, loss and cost',
+    );
 
     const database = new Database(
       path.join(workspaceRoot, 'projects', `${projectId}.nosproj`, 'project.sqlite'),
