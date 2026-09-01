@@ -236,7 +236,7 @@ describe('NarrativeToolGateway', () => {
     expect(binding.readAgentOutput?.()).toEqual({ title: '雨夜站台' });
   });
 
-  it('repairs derived scene entry and exit anchors before capturing Agent output', async () => {
+  it('repairs derived scene anchors and null movement participants before capture', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({
       description: '提交场面导演候选。',
@@ -251,6 +251,12 @@ describe('NarrativeToolGateway', () => {
           fromAnchorKey: 'door',
           order: 0,
           storyEntityIndex: 0,
+          toAnchorKey: 'workbench',
+        },
+        {
+          fromAnchorKey: 'workbench',
+          order: 1,
+          storyEntityIndex: null,
           toAnchorKey: 'workbench',
         },
       ],
@@ -268,6 +274,9 @@ describe('NarrativeToolGateway', () => {
         participants: [{ entryAnchorKey: 'door', exitAnchorKey: 'workbench', storyEntityIndex: 0 }],
       },
     });
+    const captured = binding.readAgentOutput?.() as
+      { readonly staging: { readonly movements: readonly Record<string, unknown>[] } } | undefined;
+    expect(captured?.staging.movements[1]).toMatchObject({ storyEntityIndex: 0 });
   });
 
   it('returns single-character POV consistency errors before capturing Agent output', async () => {

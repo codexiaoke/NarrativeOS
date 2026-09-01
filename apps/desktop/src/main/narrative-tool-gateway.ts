@@ -956,6 +956,20 @@ function repairDerivedAgentOutputFields(
   const repairedStaging = repaired.staging as Record<string, unknown>;
   const movements = repairedStaging.movements as Record<string, unknown>[];
   const participants = repairedStaging.participants as Record<string, unknown>[];
+  for (const movement of movements) {
+    if (movement.storyEntityIndex === null) {
+      const matchingParticipant = participants.find(
+        (participant) =>
+          participant.exitAnchorKey === movement.fromAnchorKey ||
+          participant.exitAnchorKey === movement.toAnchorKey,
+      );
+      const fallbackStoryEntityIndex =
+        matchingParticipant?.storyEntityIndex ?? participants[0]?.storyEntityIndex;
+      if (typeof fallbackStoryEntityIndex === 'number') {
+        movement.storyEntityIndex = fallbackStoryEntityIndex;
+      }
+    }
+  }
   for (const participant of participants) {
     const storyEntityIndex = participant.storyEntityIndex;
     if (typeof storyEntityIndex !== 'number') continue;
