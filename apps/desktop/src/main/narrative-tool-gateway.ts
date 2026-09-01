@@ -1143,6 +1143,25 @@ function repairOutputToSchema(value: unknown, schema: Readonly<Record<string, un
       !Array.isArray(propertySchema)
     ) {
       const propertySchemaRecord = propertySchema as Readonly<Record<string, unknown>>;
+      const currentValue = (value as Record<string, unknown>)[key];
+      if (typeof currentValue === 'string' && Array.isArray(propertySchemaRecord.anyOf)) {
+        try {
+          const parsed: unknown = JSON.parse(currentValue);
+          const acceptedTypes = propertySchemaRecord.anyOf.flatMap((option) =>
+            typeof option === 'object' && option !== null && !Array.isArray(option)
+              ? [(option as Record<string, unknown>).type]
+              : [],
+          );
+          if (
+            (parsed === null && acceptedTypes.includes('null')) ||
+            (typeof parsed === 'object' && parsed !== null && acceptedTypes.includes('object'))
+          ) {
+            (value as Record<string, unknown>)[key] = parsed;
+          }
+        } catch {
+          // Keep the original string so schema validation can report malformed JSON precisely.
+        }
+      }
       const enumValues = propertySchemaRecord.enum;
       if (
         Array.isArray(enumValues) &&

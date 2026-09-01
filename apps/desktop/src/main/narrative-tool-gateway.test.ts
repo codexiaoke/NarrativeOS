@@ -244,6 +244,9 @@ describe('NarrativeToolGateway', () => {
       name: 'submit_scene_directing_candidate',
       parameters: {
         properties: {
+          profile: {
+            anyOf: [{ type: 'object' }, { type: 'null' }],
+          },
           analysis: {
             properties: { audienceInformation: { maxItems: 0, type: 'array' } },
             type: 'object',
@@ -306,7 +309,7 @@ describe('NarrativeToolGateway', () => {
         coverage: {
           coverageUnits: [{ dialogueLineIndices: [0], required: true }],
         },
-        'openQuestions": ["人物动机是否充分？"]</arg_value>\n<arg_key>profile': 'null',
+        'openQuestions": ["人物动机是否充分？"]</arg_value>\n<arg_key>profile': '"null"',
         staging,
       },
       name: 'submit_scene_directing_candidate',
