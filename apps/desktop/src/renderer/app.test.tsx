@@ -1051,6 +1051,25 @@ describe('App', () => {
     expect(await screen.findByText(/一条龙创作已经启动：AI 会连续完成正式故事/u)).toBeTruthy();
   });
 
+  it('keeps a localized AI storyboard revision in the conversational tool workflow', async () => {
+    const runtime = fakeBridge();
+    render(<App bridge={runtime.bridge} />);
+    const input = await screen.findByRole('textbox', { name: '描述你想创作的内容' });
+    const instruction =
+      '第1场第14镜的新镜头已经采用。只从分镜板开始自动完成这次改版，然后自动检查连续性并发布，不要修改故事、剧本、导演和镜头，也不要逐步让我确认。';
+
+    fireEvent.change(input, { target: { value: instruction } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    await waitFor(() => {
+      expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ text: instruction }),
+      );
+    });
+    expect(runtime.bridge.projects.startAutonomousCreation).not.toHaveBeenCalled();
+    expect(runtime.bridge.projects.resumeAutonomousCreation).not.toHaveBeenCalled();
+  });
+
   it('routes creation to the newly opened project instead of the previously active conversation', async () => {
     const runtime = fakeBridge();
     runtime.bridge.projects.startAutonomousCreation.mockResolvedValue({

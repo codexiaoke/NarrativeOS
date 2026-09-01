@@ -1710,11 +1710,26 @@ function isExplicitAutonomousProjectCreationIntent(text: string): boolean {
   ) {
     return false;
   }
-  const explicitlyAutonomous = /(?:一条龙|全流程|全链路|自动完成)/u.test(compact);
+
+  const isLocalizedRevision =
+    /(?:第?\d+镜|第?\d+场|镜头|分镜板|关键画面|人物|角色|关系|事件|对白|结尾)/u.test(
+      compact,
+    ) && /(?:修改|调整|改版|重做|优化|继续完成)/u.test(compact);
+  const hasExplicitWholeProjectScope =
+    /(?:(?:整个|全|当前)项目|全部故事|全部剧本|全部分镜|每一场正式分镜|从故事.*分镜)/u.test(
+      compact,
+    );
+  if (isLocalizedRevision && !hasExplicitWholeProjectScope) return false;
+
+  const namesAllCoreStages =
+    compact.includes('故事') && compact.includes('剧本') && compact.includes('分镜');
+  const explicitlyAutonomous =
+    /(?:一条龙|全流程|全链路)/u.test(compact) ||
+    (/自动完成/u.test(compact) && (hasExplicitWholeProjectScope || namesAllCoreStages));
   if (!explicitlyAutonomous) return false;
   return (
     /(?:请|直接|开始|启动|完成|生成|制作|创建|不要逐步|无需逐步|自动采用)/u.test(compact) ||
-    (compact.includes('故事') && compact.includes('剧本') && compact.includes('分镜'))
+    namesAllCoreStages
   );
 }
 

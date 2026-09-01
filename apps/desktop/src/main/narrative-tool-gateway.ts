@@ -666,7 +666,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'workflow.start_autonomous_creation',
       {
         description:
-          '仅当用户明确要求“一条龙完成”“自动完成故事剧本分镜”“自动采用”“不要逐步确认”或同等授权时调用，并且一次请求只调用一次。它会建立耐久任务，依次完成正式故事、全部逐集正式剧本和每一场正式分镜；维护人物关系、事件因果、知识状态与连续性，通过确定性质量门后自动采用，无法安全解决时才停下。调用后不要再拆成故事、剧本、导演、镜头和分镜的逐步工具循环。若最近一次任务已阻塞且用户要求继续，改用 resume_autonomous_creation。',
+          '仅当用户明确要求对整个项目“一条龙完成”“自动完成故事剧本分镜”“自动采用”“不要逐步确认”或同等授权时调用，并且一次请求只调用一次。它会建立耐久任务，依次完成正式故事、全部逐集正式剧本和每一场正式分镜；维护人物关系、事件因果、知识状态与连续性，通过确定性质量门后自动采用，无法安全解决时才停下。调用后不要再拆成故事、剧本、导演、镜头和分镜的逐步工具循环。若用户是在修改现有某一场、某一镜或分镜板，即使说“自动完成”或“不要手工确认”，也不得调用本工具，必须改用 storyboard.autonomously_remake_scene。若最近一次任务已阻塞且用户要求继续，改用 resume_autonomous_creation。',
         inputSchema: workflowStartAutonomousCreationArgumentsSchema.shape,
       },
       async ({ instruction }) =>

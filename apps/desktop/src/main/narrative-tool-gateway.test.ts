@@ -713,6 +713,7 @@ describe('NarrativeToolGateway', () => {
     )?.description;
     expect(autonomousDescription).toContain('全部逐集正式剧本');
     expect(autonomousDescription).toContain('每一场正式分镜');
+    expect(autonomousDescription).toContain('storyboard.autonomously_remake_scene');
     expect(autonomousDescription).toContain('resume_autonomous_creation');
     expect(
       catalog.tools.find((tool) => tool.name === 'workflow.start_current_stage')?.description,
