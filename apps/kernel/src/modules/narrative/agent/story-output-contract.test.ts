@@ -21,6 +21,12 @@ describe('storyCoreInstructionQualityErrorCode', () => {
     ).toBe('STORY_CORE_CAUSALITY_CONSTRAINT_FAILED');
     expect(
       storyCoreInstructionQualityErrorCode(
+        storyCoreCandidate('她在家中收到消息，弟弟两周前已经病逝。'),
+        '不要巧合制造结局。',
+      ),
+    ).toBe('STORY_CORE_CAUSALITY_CONSTRAINT_FAILED');
+    expect(
+      storyCoreInstructionQualityErrorCode(
         storyCoreCandidate('老人拿出父亲托付的少量现金替姐弟还债。'),
         '不要隐藏遗产、托付现金或金钱救场。',
       ),
@@ -32,6 +38,12 @@ describe('storyCoreInstructionQualityErrorCode', () => {
       storyCoreInstructionQualityErrorCode(
         storyCoreCandidate('弟弟在电话中听见姐姐再次撒谎，主动拉黑她并退回最后一封信。'),
         '只用家中完成，不要巧合或隐藏遗产。',
+      ),
+    ).toBeNull();
+    expect(
+      storyCoreInstructionQualityErrorCode(
+        storyCoreCandidate('作为房东，她在家中决定免除最后一期房租。'),
+        '所有追查只用家中完成。',
       ),
     ).toBeNull();
   });

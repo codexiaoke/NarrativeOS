@@ -185,13 +185,17 @@ export function storyCoreInstructionQualityErrorCode(
 
   if (
     /(?:只用|仅用)(?:家中|家里|室内)/u.test(normalizedInstruction) &&
-    /(?:赶去|赶到|前往|房东|楼梯间|抵达.{0,12}地址|去往.{0,12}地址)/u.test(candidateText)
+    /(?:赶去|赶到|前往|楼梯间|找到房东|询问房东|房东家|房东处|抵达.{0,12}地址|去往.{0,12}地址)/u.test(
+      candidateText,
+    )
   ) {
     return 'STORY_CORE_SPATIAL_CONSTRAINT_FAILED';
   }
   if (
     /(?:不要|删除|不能|不得).{0,16}(?:巧合|偶然)/u.test(normalizedInstruction) &&
-    /(?:恰好|刚好|碰巧|不知去向|已在.{0,12}(?:前|之前)(?:搬走|离开|消失))/u.test(candidateText)
+    /(?:恰好|刚好|碰巧|不知去向|(?:已?在)?[^，。；]{0,12}(?:前|之前)(?:已经|已)?(?:搬走|离开|消失|去世|病逝|死亡))/u.test(
+      candidateText,
+    )
   ) {
     return 'STORY_CORE_CAUSALITY_CONSTRAINT_FAILED';
   }
