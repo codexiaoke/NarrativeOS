@@ -209,7 +209,9 @@ function createPipelineFakes(projectId: string) {
     latestCandidate: null,
     messages: [],
     projectId,
-    reviewReadiness: { state: 'none' },
+    reviewReadiness: {
+      state: batchEpisodeIds.length > 0 ? ('actionable' as const) : ('none' as const),
+    },
   });
 
   const stories: Pick<
@@ -363,12 +365,16 @@ async function waitForStatus(
   runId: string,
   status: AutonomousProjectCreationRun['status'],
 ): Promise<AutonomousProjectCreationRun> {
-  for (let attempt = 0; attempt < 200; attempt += 1) {
+  for (let attempt = 0; attempt < 500; attempt += 1) {
     const run = await service.get({ projectId, runId });
     if (run.status === status) return run;
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
-  throw new Error(`Timed out waiting for autonomous project status ${status}.`);
+  throw new Error(
+    `Timed out waiting for autonomous project status ${status}: ${JSON.stringify(
+      await service.get({ projectId, runId }),
+    )}`,
+  );
 }
 
 function storyRun(

@@ -139,7 +139,10 @@ describe('AutonomousStoryCreationService', () => {
 
   it('reopens a completed workflow when a downstream screenplay exposes a scene-plan defect', async () => {
     const scope = await createScope();
-    const fixture = createFixture(scope, 0, { initiallyComplete: true });
+    const fixture = createFixture(scope, 0, {
+      deterministicSceneRepair: true,
+      initiallyComplete: true,
+    });
 
     const started = await fixture.service.repairFromDownstream({
       ...startInput(scope.projectId),
@@ -151,14 +154,8 @@ describe('AutonomousStoryCreationService', () => {
     ]);
 
     expect(completed).toMatchObject({ completedStageIds: STAGES, status: 'completed' });
-    expect(fixture.startCurrentStage).toHaveBeenCalledOnce();
-    expect(fixture.startCurrentStage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        instruction: expect.stringContaining(
-          'Dialogue speaker must be present in the mapped Scene Contract.',
-        ),
-      }),
-    );
+    expect(fixture.repairSceneEventParticipants).toHaveBeenCalledOnce();
+    expect(fixture.startCurrentStage).not.toHaveBeenCalled();
     expect(fixture.runValidation).toHaveBeenCalledOnce();
     expect(fixture.createHandoff).toHaveBeenCalledOnce();
     await fixture.service.close();
@@ -246,6 +243,7 @@ function createFixture(
   scope: { readonly projectId: string; readonly projectRoot: string },
   validationBlocksBeforePass: number,
   options: {
+    readonly deterministicSceneRepair?: boolean;
     readonly initiallyComplete?: boolean;
     readonly injectSemanticDriftAtValidation?: boolean;
     readonly lineageRefreshesAtValidation?: number;
@@ -421,6 +419,23 @@ function createFixture(
     };
     return currentHandoff;
   });
+  const repairSceneEventParticipants = vi.fn(async () => {
+    if (options.deterministicSceneRepair !== true) {
+      return {
+        plotPlanVersionId: '33333333-3333-4333-8333-333333333333',
+        repaired: false,
+      };
+    }
+    for (const staleStageId of STAGES.slice(STAGES.indexOf('scene_planning'))) {
+      staleStages.add(staleStageId);
+    }
+    currentReport = null;
+    currentHandoff = null;
+    return {
+      plotPlanVersionId: '88888888-8888-4888-8888-888888888888',
+      repaired: true,
+    };
+  });
   const refreshAutomatedLineage = vi.fn(async () => {
     if (
       activeStageId === 'validation' &&
@@ -455,6 +470,7 @@ function createFixture(
         projectId: scope.projectId,
         reportIsCurrent: currentReport !== null,
       }),
+      repairSceneEventParticipants,
       runValidation,
     } as never,
     logger: { error: vi.fn(), info: vi.fn(), warn: vi.fn() },
@@ -489,6 +505,7 @@ function createFixture(
     createHandoff,
     runValidation,
     refreshAutomatedLineage,
+    repairSceneEventParticipants,
     service,
     startCurrentStage,
     workflowCompletions,

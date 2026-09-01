@@ -60,7 +60,7 @@ export class AutonomousStoryCreationService {
       readonly currentStages: Pick<CurrentStoryStageAgentService, 'start'>;
       readonly finalization: Pick<
         StoryFinalizationService,
-        'createHandoff' | 'getWorkspace' | 'runValidation'
+        'createHandoff' | 'getWorkspace' | 'repairSceneEventParticipants' | 'runValidation'
       >;
       readonly logger: Logger;
       readonly plotStages: Pick<StoryPlotStageAgentService, 'adopt' | 'cancel' | 'getWorkspace'>;
@@ -394,6 +394,32 @@ export class AutonomousStoryCreationService {
     const stageId = workflow.activeStageId;
     if (!isGenerativeStage(stageId)) {
       throw new NarrativeError('INTERNAL_ERROR', 'Expected a generative story stage.');
+    }
+    if (stageId === 'scene_planning' && execution.validationRepairReason !== null) {
+      const repair = await this.options.finalization.repairSceneEventParticipants({
+        idempotencyKey: deterministicUuid(
+          execution.run.runId,
+          `scene-event-participants:repair:${String(execution.validationRepairCycle)}`,
+        ),
+        projectId: execution.run.projectId,
+        reason: '自动补齐场景所引用正式事件的在场人物，并重新执行故事质量门。',
+      });
+      if (repair.repaired) {
+        execution = await this.#withRepository(execution.run.projectId, (repository) =>
+          repository.completeDeterministicRepair({
+            expectedVersion: repository.getExecution(execution.run.runId).run.version,
+            occurredAt: this.#now(),
+            runId: execution.run.runId,
+            stageId,
+          }),
+        );
+        await this.#advanceStage(
+          execution.run.runId,
+          await this.options.workflows.get(execution.run.projectId),
+          signal,
+        );
+        return;
+      }
     }
     const workspace = await this.#getWorkspace(execution.run.projectId, stageId);
     const childRunId = execution.run.childRunId;

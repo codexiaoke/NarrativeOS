@@ -389,7 +389,18 @@ export class AutonomousProjectCreationService {
         entry.candidateId !== null &&
         pendingEpisodeIds.has(entry.episodeContractId),
     );
-    if (reviewable?.candidateId !== null && reviewable?.candidateId !== undefined) {
+    const reviewWorkspace =
+      reviewable?.candidateId === null || reviewable?.candidateId === undefined
+        ? null
+        : await this.options.screenplays.getWorkspace(
+            execution.run.projectId,
+            reviewable.episodeContractId,
+          );
+    if (
+      reviewable?.candidateId !== null &&
+      reviewable?.candidateId !== undefined &&
+      reviewWorkspace?.reviewReadiness.state === 'actionable'
+    ) {
       try {
         const adoption = await this.options.screenplays.adopt({
           candidateId: reviewable.candidateId,

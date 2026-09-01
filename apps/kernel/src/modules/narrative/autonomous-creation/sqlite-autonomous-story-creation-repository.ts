@@ -363,6 +363,38 @@ export class SqliteAutonomousStoryCreationRepository {
     })();
   }
 
+  public completeDeterministicRepair(input: {
+    readonly expectedVersion: number;
+    readonly occurredAt: string;
+    readonly runId: string;
+    readonly stageId: StoryWorkflowStageId;
+  }): AutonomousStoryCreationExecution {
+    return this.database.transaction(() => {
+      const row = this.#assertVersion(input.runId, input.expectedVersion);
+      assertMutable(row);
+      if (row.activeStageId !== input.stageId || row.validationRepairReason === null) {
+        throw new NarrativeError('CONFLICT', 'Deterministic story repair is no longer active.');
+      }
+      const result = this.database
+        .prepare(
+          `UPDATE narrative_autonomous_story_creation_runs
+          SET validation_repair_reason = NULL, child_run_id = NULL, stage_attempt = 0,
+            version = version + 1, updated_at = ?
+          WHERE project_id = ? AND run_id = ? AND version = ?`,
+        )
+        .run(input.occurredAt, this.projectId, input.runId, input.expectedVersion);
+      assertChanged(result.changes);
+      this.#recordEvent({
+        eventType: 'StageStarted',
+        occurredAt: input.occurredAt,
+        payload: { cause: 'deterministic_repair_applied' },
+        runId: input.runId,
+        stageId: input.stageId,
+      });
+      return this.getExecution(input.runId);
+    })();
+  }
+
   public block(input: {
     readonly code: string;
     readonly expectedVersion: number;

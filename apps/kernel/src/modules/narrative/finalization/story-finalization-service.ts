@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type {
   NarrativeCreateScriptHandoffRequest,
   NarrativeRunStoryValidationRequest,
+  PlotPlanDraft,
   PlotPlanVersion,
   ScriptHandoffVersion,
   StoryFinalizationWorkspace,
@@ -149,6 +150,77 @@ export class StoryFinalizationService {
     return result;
   }
 
+  public async repairSceneEventParticipants(input: {
+    readonly idempotencyKey: string;
+    readonly projectId: string;
+    readonly reason: string;
+  }): Promise<{ readonly plotPlanVersionId: string; readonly repaired: boolean }> {
+    await this.options.workflows.assertAgentStage(input.projectId, 'scene_planning');
+    const overview = await this.options.narrative.getOverview(input.projectId);
+    const plot = await this.options.plots.get({
+      plotPlanVersionId: null,
+      projectId: input.projectId,
+    });
+    if (overview === null || plot.currentVersion === null) {
+      throw new NarrativeError(
+        'VALIDATION_ERROR',
+        'Story and Plot Plan must exist before deterministic scene repair.',
+      );
+    }
+    const current = plot.currentVersion;
+    const world = await this.options.worldState.getWorldState({
+      branchId: current.branchId,
+      canonScopeId: current.canonScopeId,
+      entityIds: [],
+      projectId: input.projectId,
+      realityFrameId: current.realityFrameId,
+      reviewScope: 'accepted',
+      storyBaselineId: current.storyBaseline.storyBaselineId,
+      worldOrdinal: 2_147_483_647,
+    });
+    const gaps = missingSceneEventParticipants(current, world);
+    if (gaps.length === 0) {
+      return { plotPlanVersionId: current.plotPlanVersionId, repaired: false };
+    }
+    const additions = new Map<string, Set<string>>();
+    for (const gap of gaps) {
+      const characterIds = additions.get(gap.sceneContractId) ?? new Set<string>();
+      characterIds.add(gap.characterId);
+      additions.set(gap.sceneContractId, characterIds);
+    }
+    const draft = plotPlanDraftFromVersion(current);
+    const plan: PlotPlanDraft = {
+      ...draft,
+      sceneContracts: draft.sceneContracts.map((scene) => ({
+        ...scene,
+        presentCharacterIds: [
+          ...scene.presentCharacterIds,
+          ...[...(additions.get(scene.sceneContractId) ?? [])]
+            .filter((characterId) => !scene.presentCharacterIds.includes(characterId))
+            .sort(),
+        ],
+      })),
+    };
+    const published = await this.options.plots.publish({
+      branchId: current.branchId,
+      canonScopeId: current.canonScopeId,
+      expectedCurrentPlotPlanVersionId: current.plotPlanVersionId,
+      idempotencyKey: input.idempotencyKey,
+      plan,
+      projectId: input.projectId,
+      realityFrameId: current.realityFrameId,
+      reason: input.reason,
+      storyBaselineId: overview.currentStoryBaseline.storyBaselineId,
+    });
+    this.options.logger.info('narrative.scene-event-participants-repaired', {
+      participantCount: gaps.length,
+      plotPlanVersionId: published.plotPlanVersionId,
+      projectId: input.projectId,
+      sceneCount: additions.size,
+    });
+    return { plotPlanVersionId: published.plotPlanVersionId, repaired: true };
+  }
+
   public async createHandoff(
     input: NarrativeCreateScriptHandoffRequest['payload'],
   ): Promise<ScriptHandoffVersion> {
@@ -204,6 +276,27 @@ export function missingSceneEventParticipantFindings(
   plot: PlotPlanVersion,
   world: WorldStateSnapshot,
 ): readonly Omit<StoryValidationFinding, 'remediation'>[] {
+  return missingSceneEventParticipants(plot, world).map(
+    ({ characterId, characterName, eventTitles, sceneContractId, sceneTitle }) => ({
+      code: 'PLOT_DIAGNOSTIC' as const,
+      message: `场景“${sceneTitle}”的剧情节拍引用事件“${eventTitles.join('、')}”，但事件参与人物“${characterName ?? characterId}”不在场景在场人物中。`,
+      ownerId: sceneContractId,
+      ownerKind: 'scene_contract' as const,
+      severity: 'hard' as const,
+    }),
+  );
+}
+
+export function missingSceneEventParticipants(
+  plot: PlotPlanVersion,
+  world: WorldStateSnapshot,
+): readonly {
+  readonly characterId: string;
+  readonly characterName: string | null;
+  readonly eventTitles: readonly string[];
+  readonly sceneContractId: string;
+  readonly sceneTitle: string;
+}[] {
   const characterNames = new Map(
     world.entities
       .filter((entity) => entity.entityTypeId === 'nos.core.character')
@@ -236,13 +329,37 @@ export function missingSceneEventParticipantFindings(
       }
     }
     return [...missingEventsByCharacter.entries()].map(([characterId, eventTitles]) => ({
-      code: 'PLOT_DIAGNOSTIC' as const,
-      message: `场景“${scene.title}”的剧情节拍引用事件“${eventTitles.join('、')}”，但事件参与人物“${characterNames.get(characterId) ?? characterId}”不在场景在场人物中。`,
-      ownerId: scene.sceneContractId,
-      ownerKind: 'scene_contract' as const,
-      severity: 'hard' as const,
+      characterId,
+      characterName: characterNames.get(characterId) ?? null,
+      eventTitles,
+      sceneContractId: scene.sceneContractId,
+      sceneTitle: scene.title,
     }));
   });
+}
+
+function plotPlanDraftFromVersion(current: PlotPlanVersion): PlotPlanDraft {
+  return {
+    arcContracts: current.arcContracts.map(stripVersionMetadata),
+    beatContracts: current.beatContracts.map(stripVersionMetadata),
+    climaxContract: stripVersionMetadata(current.climaxContract),
+    dramaticObligations: current.dramaticObligations.map(stripVersionMetadata),
+    episodeContracts: current.episodeContracts.map(stripVersionMetadata),
+    plotThreads: current.plotThreads.map(stripVersionMetadata),
+    sceneContracts: current.sceneContracts.map(stripVersionMetadata),
+    sceneTreatments: current.sceneTreatments.map(stripVersionMetadata),
+    themeStatement: current.themeStatement,
+  };
+}
+
+function stripVersionMetadata<
+  T extends { readonly createdAt: string; readonly createdBy: 'user'; readonly version: number },
+>(value: T): Omit<T, 'createdAt' | 'createdBy' | 'version'> {
+  const content: { -readonly [Key in keyof T]?: T[Key] } = { ...value };
+  delete content.createdAt;
+  delete content.createdBy;
+  delete content.version;
+  return content as Omit<T, 'createdAt' | 'createdBy' | 'version'>;
 }
 
 function mutationIds(): FinalizationMutationIds {
