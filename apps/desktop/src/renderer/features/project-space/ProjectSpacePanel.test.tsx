@@ -509,14 +509,16 @@ describe('ProjectSpacePanel', () => {
   });
 
   it('guides a creator to configure the image model and retry a blocked run', async () => {
+    vi.useFakeTimers();
     const blocked = scenePanelImageGenerationRunFixture('blocked', 'PROVIDER_NOT_CONFIGURED');
+    const getScenePanelImageGeneration = vi.fn(async () => blocked);
     const retryScenePanelImageGeneration = vi.fn(async () => blocked);
     const onOpenModelSettings = vi.fn();
     render(
       <ProjectSpacePanel
         bridge={projectSpaceBridge({
           getSceneMediaGenerationHandoff: async () => formalMediaGenerationWorkspace,
-          getScenePanelImageGeneration: async () => blocked,
+          getScenePanelImageGeneration,
           getStructuredScript: async () => formalScriptCollection,
           retryScenePanelImageGeneration,
         })}
@@ -525,16 +527,25 @@ describe('ProjectSpacePanel', () => {
         project={project}
       />,
     );
-    await screen.findByRole('heading', { name: '总览' });
+    await act(async () => Promise.resolve());
+    await act(async () => Promise.resolve());
+    expect(screen.getByRole('heading', { name: '总览' })).toBeTruthy();
 
     selectModule('生成');
-    expect(await screen.findByRole('heading', { name: '需要处理后继续' })).toBeTruthy();
+    await act(async () => Promise.resolve());
+    await act(async () => Promise.resolve());
+    expect(screen.getByRole('heading', { name: '需要处理后继续' })).toBeTruthy();
     expect(screen.getByText(/还没有可用的图片模型或凭证/u)).toBeTruthy();
     expect(screen.queryByText(/PROVIDER_NOT_CONFIGURED/u)).toBeNull();
+    const callsAfterLoad = getScenePanelImageGeneration.mock.calls.length;
+    await act(async () => vi.advanceTimersByTimeAsync(4_500));
+    expect(getScenePanelImageGeneration).toHaveBeenCalledTimes(callsAfterLoad);
+    expect(screen.getByRole('button', { name: '配置图片模型' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '配置图片模型' }));
     expect(onOpenModelSettings).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole('button', { name: '修复后继续生成' }));
-    await waitFor(() => expect(retryScenePanelImageGeneration).toHaveBeenCalledOnce());
+    await act(async () => Promise.resolve());
+    expect(retryScenePanelImageGeneration).toHaveBeenCalledOnce();
     expect(retryScenePanelImageGeneration).toHaveBeenCalledWith({
       idempotencyKey: expect.any(String),
       projectId: project.projectId,

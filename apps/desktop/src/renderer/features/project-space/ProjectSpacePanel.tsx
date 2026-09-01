@@ -310,7 +310,7 @@ export function ProjectSpacePanel({
       viewState.status !== 'ready' ||
       viewState.data.kind !== 'generation' ||
       ![viewState.data.imageRun?.status, viewState.data.outdatedImageRun?.status].some(
-        (status) => status === 'queued' || status === 'running' || status === 'blocked',
+        (status) => status === 'queued' || status === 'running',
       )
     ) {
       return;
