@@ -593,7 +593,10 @@ export class ScreenplayAgentService {
         });
         const workspace = await this.start({
           episodeContractId: entry.episodeContractId,
-          idempotencyKey: entry.entryId,
+          idempotencyKey: deterministicUuid(
+            entry.entryId,
+            `attempt:${String(entry.attemptCount + 1)}`,
+          ),
           instruction: entry.instruction,
           projectId,
           provider,
@@ -773,6 +776,14 @@ function episodeState(
 
 function hash(value: string): string {
   return createHash('sha256').update(value).digest('hex');
+}
+
+function deterministicUuid(namespace: string, value: string): string {
+  const valueHash = createHash('sha256')
+    .update(`${namespace}:${value}`)
+    .digest('hex')
+    .slice(0, 32);
+  return `${valueHash.slice(0, 8)}-${valueHash.slice(8, 12)}-5${valueHash.slice(13, 16)}-8${valueHash.slice(17, 20)}-${valueHash.slice(20)}`;
 }
 
 function requireCredential(value: string | null): string {

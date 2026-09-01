@@ -29,7 +29,10 @@ describe('SqliteScreenplayAgentRepository generation batches', () => {
       { entryId: secondEntryId, episodeContractId: id(22) },
     ]);
 
-    expect(repository.claimGenerationEntry(batchId, createdAt)?.entryId).toBe(firstEntryId);
+    expect(repository.claimGenerationEntry(batchId, createdAt)).toMatchObject({
+      attemptCount: 0,
+      entryId: firstEntryId,
+    });
     expect(repository.reconcileGenerationBatches('2026-08-27T08:01:00.000Z')).toEqual([batchId]);
     expect(repository.getGenerationBatch(batchId)).toMatchObject({
       entries: [

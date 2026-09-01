@@ -84,6 +84,7 @@ export interface ScreenplayEpisodeProjectionRecord {
 }
 
 export interface ScreenplayBatchExecutionRecord {
+  readonly attemptCount: number;
   readonly basePlotPlanVersionId: string;
   readonly baseScriptHandoffVersionId: string;
   readonly baseStoryBaselineId: string;
@@ -628,6 +629,7 @@ export class SqliteScreenplayAgentRepository {
       const row = this.database
         .prepare(
           `SELECT entry.entry_id AS entryId, entry.episode_contract_id AS episodeContractId,
+            entry.attempt_count AS attemptCount,
             batch.batch_id AS batchId,
             batch.base_script_handoff_version_id AS baseScriptHandoffVersionId,
             batch.base_story_baseline_id AS baseStoryBaselineId,
