@@ -15,6 +15,8 @@ import type {
   SceneShotAgentProjectWorkspace,
   SceneShotAgentWorkspace,
   SceneMediaGenerationWorkspace,
+  SceneMediaGenerationHandoff,
+  ScenePanelImageGenerationRun,
   ScreenplayAgentWorkspace,
   ShotWorkspace,
   StoryAgentWorkspace,
@@ -90,9 +92,18 @@ type AutonomousSceneError = {
   readonly message: string;
   readonly viewKey: string;
 };
+type SceneImageGenerationAction = {
+  readonly kind: 'cancel' | 'retry' | 'start';
+  readonly viewKey: string;
+};
+type SceneImageGenerationError = {
+  readonly message: string;
+  readonly viewKey: string;
+};
 
 const AUTONOMOUS_SCENE_CREATION_INSTRUCTION =
   '保持正式故事、人物和剧本事实，自动完成当前场的场面导演、完整镜头序列与完整分镜板；每一步通过硬门后直接采用。';
+const IMAGE_PREVIEW_PAGE_SIZE = 4;
 
 type ViewState =
   | { readonly status: 'loading'; readonly viewKey: string }
@@ -124,6 +135,10 @@ export function ProjectSpacePanel({
   const [autonomousSceneError, setAutonomousSceneError] = useState<AutonomousSceneError | null>(
     null,
   );
+  const [sceneImageGenerationAction, setSceneImageGenerationAction] =
+    useState<SceneImageGenerationAction | null>(null);
+  const [sceneImageGenerationError, setSceneImageGenerationError] =
+    useState<SceneImageGenerationError | null>(null);
   const [viewState, setViewState] = useState<ViewState>({
     status: 'loading',
     viewKey: '',
@@ -132,6 +147,7 @@ export function ProjectSpacePanel({
   const cache = useRef(new Map<string, ProjectSpaceViewData>());
   const reviewingCandidateRef = useRef<string | null>(null);
   const autonomousSceneActionsRef = useRef(new Set<string>());
+  const sceneImageGenerationActionsRef = useRef(new Set<string>());
   const activeViewKey = useRef('');
   const activeProjectId = useRef(project.projectId);
   const lastFollowRevision = useRef(contentRevision);
@@ -176,6 +192,8 @@ export function ProjectSpacePanel({
     setReviewError(null);
     setAutonomousSceneAction(null);
     setAutonomousSceneError(null);
+    setSceneImageGenerationAction(null);
+    setSceneImageGenerationError(null);
     setModuleId('story');
     setTabId('overview');
     setInteractionMode('follow');
@@ -285,6 +303,24 @@ export function ProjectSpacePanel({
     }, 1_500);
     return () => window.clearInterval(timer);
   }, [moduleId, tabId, viewKey, viewState]);
+
+  useEffect(() => {
+    if (
+      moduleId !== 'generation' ||
+      viewState.status !== 'ready' ||
+      viewState.data.kind !== 'generation' ||
+      ![viewState.data.imageRun?.status, viewState.data.outdatedImageRun?.status].some(
+        (status) => status === 'queued' || status === 'running' || status === 'blocked',
+      )
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      cache.current.delete(viewKey);
+      setReloadRevision((current) => current + 1);
+    }, 1_500);
+    return () => window.clearInterval(timer);
+  }, [moduleId, viewKey, viewState]);
 
   useEffect(() => {
     if (
@@ -408,6 +444,80 @@ export function ProjectSpacePanel({
         );
       }
     }
+  };
+
+  const executeSceneImageGenerationAction = async (
+    kind: SceneImageGenerationAction['kind'],
+    command: () => Promise<unknown>,
+  ): Promise<void> => {
+    const actionViewKey = viewKey;
+    if (sceneImageGenerationActionsRef.current.has(actionViewKey)) return;
+    sceneImageGenerationActionsRef.current.add(actionViewKey);
+    setSceneImageGenerationAction({ kind, viewKey: actionViewKey });
+    setSceneImageGenerationError(null);
+    try {
+      await command();
+      cache.current.delete(actionViewKey);
+      if (activeViewKey.current === actionViewKey) {
+        setReloadRevision((current) => current + 1);
+      }
+    } catch (error) {
+      if (activeViewKey.current === actionViewKey) {
+        setSceneImageGenerationError({
+          message: sceneImageGenerationCommandErrorMessage(error),
+          viewKey: actionViewKey,
+        });
+      }
+    } finally {
+      sceneImageGenerationActionsRef.current.delete(actionViewKey);
+      if (activeViewKey.current === actionViewKey) {
+        setSceneImageGenerationAction((current) =>
+          current?.viewKey === actionViewKey ? null : current,
+        );
+      }
+    }
+  };
+
+  const startSceneImageGeneration = async (
+    handoff: SceneMediaGenerationHandoff,
+    scriptSceneId: string,
+  ): Promise<void> => {
+    const start = bridge.production.startScenePanelImageGeneration;
+    if (start === undefined) {
+      setSceneImageGenerationError({ message: '当前桌面版本不支持生成分镜图片。', viewKey });
+      return;
+    }
+    await executeSceneImageGenerationAction('start', () =>
+      start({
+        generationHandoffContentHash: handoff.contentHash,
+        generationHandoffVersionId: handoff.generationHandoffVersionId,
+        idempotencyKey: crypto.randomUUID(),
+        projectId: project.projectId,
+        scriptSceneId,
+      }),
+    );
+  };
+
+  const retrySceneImageGeneration = async (runId: string): Promise<void> => {
+    const retry = bridge.production.retryScenePanelImageGeneration;
+    if (retry === undefined) {
+      setSceneImageGenerationError({ message: '当前桌面版本不支持重试分镜图片。', viewKey });
+      return;
+    }
+    await executeSceneImageGenerationAction('retry', () =>
+      retry({ idempotencyKey: crypto.randomUUID(), projectId: project.projectId, runId }),
+    );
+  };
+
+  const cancelSceneImageGeneration = async (runId: string): Promise<void> => {
+    const cancel = bridge.production.cancelScenePanelImageGeneration;
+    if (cancel === undefined) {
+      setSceneImageGenerationError({ message: '当前桌面版本不支持停止分镜图片生成。', viewKey });
+      return;
+    }
+    await executeSceneImageGenerationAction('cancel', () =>
+      cancel({ idempotencyKey: crypto.randomUUID(), projectId: project.projectId, runId }),
+    );
   };
 
   const reviewCandidate = async (
@@ -686,14 +796,29 @@ export function ProjectSpacePanel({
               />
             )}
             <ProjectSpaceContent
+              bridge={bridge}
               data={viewState.data}
               focusTargetKey={activeFocus?.target?.key}
               onOpenModelSettings={onOpenModelSettings}
+              onCancelSceneImageGeneration={cancelSceneImageGeneration}
+              onRetrySceneImageGeneration={retrySceneImageGeneration}
+              onStartSceneImageGeneration={startSceneImageGeneration}
               onReviewCandidate={reviewCandidate}
+              projectId={project.projectId}
               reviewInProgress={candidateReview !== null}
               reviewingCandidateId={
                 candidateReview?.projectId === project.projectId
                   ? candidateReview.candidateId
+                  : null
+              }
+              sceneImageGenerationAction={
+                sceneImageGenerationAction?.viewKey === viewKey
+                  ? sceneImageGenerationAction.kind
+                  : null
+              }
+              sceneImageGenerationError={
+                sceneImageGenerationError?.viewKey === viewKey
+                  ? sceneImageGenerationError.message
                   : null
               }
               tabId={tabId}
@@ -831,24 +956,41 @@ function AutonomousSceneProductionControl({
 }
 
 function ProjectSpaceContent({
+  bridge,
   data,
   focusTargetKey,
   onOpenModelSettings,
+  onCancelSceneImageGeneration,
+  onRetrySceneImageGeneration,
+  onStartSceneImageGeneration,
   onReviewCandidate,
+  projectId,
   reviewInProgress,
   reviewingCandidateId,
+  sceneImageGenerationAction,
+  sceneImageGenerationError,
   tabId,
 }: {
+  readonly bridge: ProjectSpaceBridge;
   readonly data: ProjectSpaceViewData;
   readonly focusTargetKey?: string | undefined;
   readonly onOpenModelSettings?: (() => void) | undefined;
+  readonly onCancelSceneImageGeneration: (runId: string) => Promise<void>;
+  readonly onRetrySceneImageGeneration: (runId: string) => Promise<void>;
+  readonly onStartSceneImageGeneration: (
+    handoff: SceneMediaGenerationHandoff,
+    scriptSceneId: string,
+  ) => Promise<void>;
   readonly onReviewCandidate: (
     kind: CandidateKind,
     action: CandidateAction,
     candidateId: string,
   ) => Promise<void>;
+  readonly projectId: string;
   readonly reviewInProgress: boolean;
   readonly reviewingCandidateId: string | null;
+  readonly sceneImageGenerationAction: SceneImageGenerationAction['kind'] | null;
+  readonly sceneImageGenerationError: string | null;
   readonly tabId: ProjectSpaceTabId;
 }) {
   if (data.kind === 'overview') {
@@ -937,7 +1079,9 @@ function ProjectSpaceContent({
   if (data.kind === 'scripts') return <ScriptVersions collection={data.collection} />;
 
   if (data.kind === 'storyboard') {
-    return <StoryboardBoardContent workspace={data.workspace} />;
+    return (
+      <StoryboardBoardContent bridge={bridge} projectId={projectId} workspace={data.workspace} />
+    );
   }
 
   if (data.kind === 'shots') {
@@ -966,7 +1110,23 @@ function ProjectSpaceContent({
   }
 
   if (data.kind === 'generation') {
-    return <MediaGenerationContent tabId={tabId} workspace={data.workspace} />;
+    return (
+      <MediaGenerationContent
+        action={sceneImageGenerationAction}
+        bridge={bridge}
+        error={sceneImageGenerationError}
+        imageRun={data.imageRun}
+        outdatedImageRun={data.outdatedImageRun}
+        onCancel={onCancelSceneImageGeneration}
+        onOpenModelSettings={onOpenModelSettings}
+        onRetry={onRetrySceneImageGeneration}
+        onStart={onStartSceneImageGeneration}
+        projectId={projectId}
+        selectedSceneId={data.selectedSceneId}
+        tabId={tabId}
+        workspace={data.workspace}
+      />
+    );
   }
 
   if (data.kind === 'pending') {
@@ -1023,7 +1183,15 @@ function ProjectSpaceContent({
   );
 }
 
-function StoryboardBoardContent({ workspace }: { readonly workspace: StoryboardWorkspace }) {
+function StoryboardBoardContent({
+  bridge,
+  projectId,
+  workspace,
+}: {
+  readonly bridge: ProjectSpaceBridge;
+  readonly projectId: string;
+  readonly workspace: StoryboardWorkspace;
+}) {
   const timing = workspace.currentTimingPlan;
   const panelsByVersion = new Map(
     workspace.panelVersions.map((panel) => [panel.panelVersionId, panel]),
@@ -1048,61 +1216,190 @@ function StoryboardBoardContent({ workspace }: { readonly workspace: StoryboardW
       {timing === null ? (
         <StoryboardNextStep state={workspace.state} />
       ) : (
-        <div className={css.storyboardSequence}>
-          {timing.items.slice(0, 80).map((item, index) => {
-            const panels = item.panelVersionIds.flatMap((panelVersionId) => {
-              const panel = panelsByVersion.get(panelVersionId);
-              return panel === undefined ? [] : [panel];
-            });
-            return (
-              <section className={css.storyboardBeat} key={item.sequenceItemId}>
-                <div className={css.storyboardBeatHeader}>
-                  <div>
-                    <span>镜头 {index + 1}</span>
-                    <strong>
-                      {formatFrameDuration(item.durationFrames, timing.frameRate)} · {panels.length}{' '}
-                      张画板
-                    </strong>
-                  </div>
-                  <small>
-                    {transitionLabel(item.transitionInFrames, item.transitionOutFrames)}
-                  </small>
-                </div>
-                <div className={css.storyboardPanelGrid}>
-                  {panels.map((panel) => (
-                    <article className={css.storyboardPanel} key={panel.panelVersionId}>
-                      <div className={css.panelPreview} data-kind={panel.kind}>
-                        <span>{panelKindLabel(panel.kind)}</span>
-                        <strong>
-                          {formatFrameDuration(panel.relativeFrame, timing.frameRate)}
-                        </strong>
-                      </div>
-                      <div className={css.panelCopy}>
-                        <strong>{panel.caption}</strong>
-                        <p>{panel.actionState}</p>
-                        <small>{panel.framing.cameraState}</small>
-                        <div className={css.inlineStats}>
-                          <span>{cinematicConceptLabel(panel.framing.scaleConceptId)}</span>
-                          {panel.framing.angleConceptId !== null && (
-                            <span>{cinematicConceptLabel(panel.framing.angleConceptId)}</span>
-                          )}
-                          <span>{panel.artifact === null ? '待绘制' : '已有画面'}</span>
-                        </div>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              </section>
-            );
-          })}
-        </div>
-      )}
-      {timing !== null && timing.items.length > 80 && (
-        <p className={css.truncationNotice}>这里只显示前 80 个镜头，缩小场景范围可查看其余内容。</p>
+        <StoryboardPanelPage
+          bridge={bridge}
+          key={timing.timingPlanVersionId}
+          panelsByVersion={panelsByVersion}
+          projectId={projectId}
+          timing={timing}
+        />
       )}
       <IssueList issues={workspace.issues} />
     </div>
   );
+}
+
+function StoryboardPanelPage({
+  bridge,
+  panelsByVersion,
+  projectId,
+  timing,
+}: {
+  readonly bridge: ProjectSpaceBridge;
+  readonly panelsByVersion: ReadonlyMap<string, StoryboardWorkspace['panelVersions'][number]>;
+  readonly projectId: string;
+  readonly timing: NonNullable<StoryboardWorkspace['currentTimingPlan']>;
+}) {
+  const [page, setPage] = useState(0);
+  const entries = timing.items.flatMap((item, itemIndex) =>
+    item.panelVersionIds.flatMap((panelVersionId) => {
+      const panel = panelsByVersion.get(panelVersionId);
+      return panel === undefined ? [] : [{ item, itemIndex, panel }];
+    }),
+  );
+  const pageCount = Math.max(1, Math.ceil(entries.length / IMAGE_PREVIEW_PAGE_SIZE));
+  const visiblePage = Math.min(page, pageCount - 1);
+  const start = visiblePage * IMAGE_PREVIEW_PAGE_SIZE;
+  const visibleEntries = entries.slice(start, start + IMAGE_PREVIEW_PAGE_SIZE);
+  const groups: Array<{
+    item: (typeof timing.items)[number];
+    itemIndex: number;
+    panels: StoryboardWorkspace['panelVersions'][number][];
+  }> = [];
+  for (const entry of visibleEntries) {
+    const previous = groups.at(-1);
+    if (previous?.item.sequenceItemId === entry.item.sequenceItemId) {
+      previous.panels.push(entry.panel);
+    } else {
+      groups.push({ item: entry.item, itemIndex: entry.itemIndex, panels: [entry.panel] });
+    }
+  }
+
+  if (entries.length === 0) {
+    return <EmptyState description="当前节奏计划还没有可显示的正式分镜画面。" />;
+  }
+  return (
+    <div className={css.storyboardSequence}>
+      {groups.map(({ item, itemIndex, panels }) => (
+        <section
+          className={css.storyboardBeat}
+          key={`${item.sequenceItemId}:${panels[0]?.panelVersionId ?? 'empty'}`}
+        >
+          <div className={css.storyboardBeatHeader}>
+            <div>
+              <span>镜头 {itemIndex + 1}</span>
+              <strong>
+                {formatFrameDuration(item.durationFrames, timing.frameRate)} ·{' '}
+                {item.panelVersionIds.length} 张画板
+              </strong>
+            </div>
+            <small>{transitionLabel(item.transitionInFrames, item.transitionOutFrames)}</small>
+          </div>
+          <div className={css.storyboardPanelGrid}>
+            {panels.map((panel) => (
+              <article className={css.storyboardPanel} key={panel.panelVersionId}>
+                <StoryboardPanelPreview
+                  bridge={bridge}
+                  panel={panel}
+                  projectId={projectId}
+                  timecode={formatFrameDuration(panel.relativeFrame, timing.frameRate)}
+                />
+                <div className={css.panelCopy}>
+                  <strong>{panel.caption}</strong>
+                  <p>{panel.actionState}</p>
+                  <small>{panel.framing.cameraState}</small>
+                  <div className={css.inlineStats}>
+                    <span>{cinematicConceptLabel(panel.framing.scaleConceptId)}</span>
+                    {panel.framing.angleConceptId !== null && (
+                      <span>{cinematicConceptLabel(panel.framing.angleConceptId)}</span>
+                    )}
+                    <span>{panel.artifact === null ? '待绘制' : '已有画面'}</span>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      ))}
+      <PreviewPagination
+        ariaLabel="分镜板分页"
+        onPageChange={setPage}
+        page={visiblePage}
+        pageCount={pageCount}
+      />
+    </div>
+  );
+}
+
+function StoryboardPanelPreview({
+  bridge,
+  panel,
+  projectId,
+  timecode,
+}: {
+  readonly bridge: ProjectSpaceBridge;
+  readonly panel: StoryboardWorkspace['panelVersions'][number];
+  readonly projectId: string;
+  readonly timecode: string;
+}) {
+  const preview = useVerifiedArtifactPreview({
+    artifactId: panel.artifact?.artifactId ?? null,
+    bridge,
+    expectedSha256: panel.artifact?.sha256 ?? null,
+    projectId,
+  });
+  return (
+    <div className={css.panelPreview} data-kind={panel.kind} data-preview-state={preview.status}>
+      {preview.url !== null && (
+        <img
+          alt={`分镜画面：${panel.caption}`}
+          className={css.panelPreviewImage}
+          src={preview.url}
+        />
+      )}
+      <span>{panelKindLabel(panel.kind)}</span>
+      <strong>{timecode}</strong>
+    </div>
+  );
+}
+
+type VerifiedArtifactPreviewState = {
+  readonly key: string;
+  readonly status: 'error' | 'ready';
+  readonly url: string | null;
+};
+
+function useVerifiedArtifactPreview(input: {
+  readonly artifactId: string | null;
+  readonly bridge: ProjectSpaceBridge;
+  readonly expectedSha256: string | null;
+  readonly projectId: string;
+}): { readonly status: 'error' | 'idle' | 'loading' | 'ready'; readonly url: string | null } {
+  const [loaded, setLoaded] = useState<VerifiedArtifactPreviewState | null>(null);
+  const readImagePreview = input.bridge.artifacts.readImagePreview;
+  const key = `${input.projectId}:${input.artifactId ?? 'none'}:${input.expectedSha256 ?? 'any'}`;
+
+  useEffect(() => {
+    if (input.artifactId === null || readImagePreview === undefined) return;
+    let disposed = false;
+    let objectUrl: string | null = null;
+    void readImagePreview(input.projectId, input.artifactId)
+      .then((result) => {
+        if (input.expectedSha256 !== null && result.sha256 !== input.expectedSha256) {
+          throw new Error('Image preview digest does not match the storyboard binding.');
+        }
+        const bytes = Uint8Array.from(result.bytes);
+        objectUrl = URL.createObjectURL(new Blob([bytes.buffer], { type: result.mediaType }));
+        if (disposed) {
+          URL.revokeObjectURL(objectUrl);
+          return;
+        }
+        setLoaded({ key, status: 'ready', url: objectUrl });
+      })
+      .catch(() => {
+        if (!disposed) setLoaded({ key, status: 'error', url: null });
+      });
+    return () => {
+      disposed = true;
+      if (objectUrl !== null) URL.revokeObjectURL(objectUrl);
+    };
+  }, [input.artifactId, input.expectedSha256, input.projectId, key, readImagePreview]);
+
+  if (input.artifactId === null || readImagePreview === undefined) {
+    return { status: 'idle', url: null };
+  }
+  if (loaded?.key !== key) return { status: 'loading', url: null };
+  return { status: loaded.status, url: loaded.url };
 }
 
 function StoryboardShotsContent({ workspace }: { readonly workspace: ShotWorkspace }) {
@@ -5912,9 +6209,31 @@ function ScreenplayGenerationContent({
 }
 
 function MediaGenerationContent({
+  action,
+  bridge,
+  error,
+  imageRun,
+  outdatedImageRun,
+  onCancel,
+  onOpenModelSettings,
+  onRetry,
+  onStart,
+  projectId,
+  selectedSceneId,
   tabId,
   workspace,
 }: {
+  readonly action: SceneImageGenerationAction['kind'] | null;
+  readonly bridge: ProjectSpaceBridge;
+  readonly error: string | null;
+  readonly imageRun: ScenePanelImageGenerationRun | null;
+  readonly outdatedImageRun: ScenePanelImageGenerationRun | null;
+  readonly onCancel: (runId: string) => Promise<void>;
+  readonly onOpenModelSettings?: (() => void) | undefined;
+  readonly onRetry: (runId: string) => Promise<void>;
+  readonly onStart: (handoff: SceneMediaGenerationHandoff, scriptSceneId: string) => Promise<void>;
+  readonly projectId: string;
+  readonly selectedSceneId: string | null;
   readonly tabId: ProjectSpaceTabId;
   readonly workspace: SceneMediaGenerationWorkspace;
 }) {
@@ -5949,7 +6268,6 @@ function MediaGenerationContent({
     );
   }
   const imageUnits = handoff.units.filter((unit) => unit.kind === 'panel_image');
-  const videoUnits = handoff.units.filter((unit) => unit.kind === 'shot_video');
   if (tabId === 'generation-tasks') {
     return (
       <div className={css.stack}>
@@ -5957,8 +6275,24 @@ function MediaGenerationContent({
           items={[
             { label: '准备状态', value: mediaReadinessLabel(workspace.state) },
             { label: '关键画面', value: String(imageUnits.length) },
-            { label: '镜头视频', value: String(videoUnits.length) },
+            {
+              label: '已生成',
+              value: `${String(imageRun?.progress.completed ?? 0)}/${String(imageUnits.length)}`,
+            },
           ]}
+        />
+        <SceneImageGenerationControl
+          action={action}
+          error={error}
+          handoff={handoff}
+          onCancel={onCancel}
+          onOpenModelSettings={onOpenModelSettings}
+          onRetry={onRetry}
+          onStart={onStart}
+          outdatedImageRun={outdatedImageRun}
+          run={imageRun}
+          scriptSceneId={selectedSceneId}
+          workspaceState={workspace.state}
         />
         <WorkspaceState state={workspace.state} />
         <ContentCard eyebrow={`第 ${String(handoff.version)} 版`} title={handoff.reason}>
@@ -5977,40 +6311,363 @@ function MediaGenerationContent({
       <MetricGrid
         items={[
           { label: '关键画面', value: String(imageUnits.length) },
-          { label: '镜头视频', value: String(videoUnits.length) },
+          {
+            label: '生成进度',
+            value: `${String(imageRun?.progress.completed ?? 0)}/${String(imageUnits.length)}`,
+          },
           { label: '输出尺寸', value: generationOutputSize(handoff) },
         ]}
       />
       {handoff.units.length === 0 ? (
         <EmptyState description="当前还没有可交付的生成规格，请先处理“准备”中的问题。" />
       ) : (
-        handoff.units.map((unit, index) => (
-          <ContentCard
-            eyebrow={`${unit.kind === 'panel_image' ? '关键画面' : '镜头视频'} ${String(index + 1)}`}
-            key={unit.unitId}
-            title={unit.intent.caption}
-          >
-            <p>{unit.intent.actionState}</p>
-            <p>{unit.intent.cameraIntent}</p>
-            <p>
-              {unit.capabilityRequirement.widthPixels} × {unit.capabilityRequirement.heightPixels}
-              {' · '}
-              {mediaPrivacyLabel(unit.capabilityRequirement.privacy)}
-              {unit.durationFrames === null
-                ? ''
-                : ` · ${String(generationFramesToSeconds(unit.durationFrames, unit.frameRate))} 秒`}
-            </p>
-            {unit.referenceRequirement.requiredKinds.length > 0 && (
-              <p>
-                参考约束：
-                {unit.referenceRequirement.requiredKinds.map(mediaReferenceLabel).join('、')}
-              </p>
-            )}
-          </ContentCard>
-        ))
+        <MediaGenerationResultPage
+          bridge={bridge}
+          handoff={handoff}
+          key={handoff.generationHandoffVersionId}
+          projectId={projectId}
+          run={imageRun}
+        />
       )}
     </div>
   );
+}
+
+function SceneImageGenerationControl({
+  action,
+  error,
+  handoff,
+  onCancel,
+  onOpenModelSettings,
+  onRetry,
+  onStart,
+  outdatedImageRun,
+  run,
+  scriptSceneId,
+  workspaceState,
+}: {
+  readonly action: SceneImageGenerationAction['kind'] | null;
+  readonly error: string | null;
+  readonly handoff: SceneMediaGenerationHandoff;
+  readonly onCancel: (runId: string) => Promise<void>;
+  readonly onOpenModelSettings?: (() => void) | undefined;
+  readonly onRetry: (runId: string) => Promise<void>;
+  readonly onStart: (handoff: SceneMediaGenerationHandoff, scriptSceneId: string) => Promise<void>;
+  readonly outdatedImageRun: ScenePanelImageGenerationRun | null;
+  readonly run: ScenePanelImageGenerationRun | null;
+  readonly scriptSceneId: string | null;
+  readonly workspaceState: SceneMediaGenerationWorkspace['state'];
+}) {
+  const active = run?.status === 'queued' || run?.status === 'running';
+  const outdatedActive =
+    outdatedImageRun?.status === 'queued' ||
+    outdatedImageRun?.status === 'running' ||
+    outdatedImageRun?.status === 'blocked';
+  const retryableState = run?.status === 'blocked' || run?.status === 'failed';
+  const imageCount = handoff.units.filter((unit) => unit.kind === 'panel_image').length;
+  const displayedRun = outdatedActive ? outdatedImageRun : run;
+  const completed = displayedRun?.progress.completed ?? 0;
+  const total = displayedRun?.progress.total ?? imageCount;
+  const canStart =
+    workspaceState === 'ready' &&
+    handoff.readiness === 'ready' &&
+    scriptSceneId !== null &&
+    imageCount > 0 &&
+    !outdatedActive;
+  const showModelSettings =
+    onOpenModelSettings !== undefined && sceneImageGenerationNeedsModelSettings(run, error);
+  return (
+    <article
+      aria-live="polite"
+      className={css.autonomousSceneControl}
+      data-status={outdatedActive ? 'blocked' : (run?.status ?? 'idle')}
+    >
+      <div className={css.autonomousSceneHeader}>
+        <div>
+          <span>{outdatedActive ? '旧版分镜任务' : 'AI 关键画面'}</span>
+          <h3>{outdatedActive ? '先停止旧版画面任务' : sceneImageGenerationTitle(run)}</h3>
+        </div>
+        <strong>
+          {completed}/{total}
+        </strong>
+      </div>
+      <p>
+        {outdatedActive
+          ? '这项任务属于已经更新前的分镜，不会绑定到当前版本；停止后才能为当前分镜重新生成。'
+          : sceneImageGenerationMessage(run, canStart)}
+      </p>
+      <div
+        aria-label={`图片生成进度 ${String(completed)}/${String(total)}`}
+        className={css.progressTrack}
+      >
+        <span style={{ width: `${String(total === 0 ? 0 : (completed / total) * 100)}%` }} />
+      </div>
+      <p>
+        {handoff.units.some(
+          (unit) =>
+            unit.kind === 'panel_image' && unit.capabilityRequirement.privacy === 'cloud_allowed',
+        )
+          ? '项目允许将本场画面提示发送给已配置的云端图片模型。'
+          : '本场画面只能交给本地图片模型处理。'}
+      </p>
+      {outdatedImageRun !== null && !outdatedActive && (
+        <p>上一次图片结果属于旧版分镜，系统没有把它套用到当前版本。</p>
+      )}
+      {error !== null && (
+        <div className={css.autonomousSceneError} role="alert">
+          {error}
+        </div>
+      )}
+      <div className={css.autonomousSceneActions}>
+        {showModelSettings && (
+          <button onClick={onOpenModelSettings} type="button">
+            配置图片模型
+          </button>
+        )}
+        {outdatedActive && outdatedImageRun !== null ? (
+          <button
+            data-primary
+            disabled={action !== null}
+            onClick={() => void onCancel(outdatedImageRun.runId)}
+            type="button"
+          >
+            {action === 'cancel' ? '正在停止…' : '停止旧任务'}
+          </button>
+        ) : active && run !== null ? (
+          <button disabled={action !== null} onClick={() => void onCancel(run.runId)} type="button">
+            {action === 'cancel' ? '正在停止…' : '停止生成'}
+          </button>
+        ) : retryableState && run !== null ? (
+          <button
+            data-primary
+            disabled={action !== null}
+            onClick={() => void onRetry(run.runId)}
+            type="button"
+          >
+            {action === 'retry' ? '正在重试…' : '修复后继续生成'}
+          </button>
+        ) : (
+          <button
+            data-primary
+            disabled={action !== null || !canStart}
+            onClick={() =>
+              scriptSceneId === null ? undefined : void onStart(handoff, scriptSceneId)
+            }
+            type="button"
+          >
+            {action === 'start'
+              ? '正在启动…'
+              : run?.status === 'completed'
+                ? '重新生成本场关键画面'
+                : 'AI 生成本场全部关键画面'}
+          </button>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function MediaGenerationResultPage({
+  bridge,
+  handoff,
+  projectId,
+  run,
+}: {
+  readonly bridge: ProjectSpaceBridge;
+  readonly handoff: SceneMediaGenerationHandoff;
+  readonly projectId: string;
+  readonly run: ScenePanelImageGenerationRun | null;
+}) {
+  const [page, setPage] = useState(0);
+  const pageCount = Math.max(1, Math.ceil(handoff.units.length / IMAGE_PREVIEW_PAGE_SIZE));
+  const visiblePage = Math.min(page, pageCount - 1);
+  const start = visiblePage * IMAGE_PREVIEW_PAGE_SIZE;
+  const units = handoff.units.slice(start, start + IMAGE_PREVIEW_PAGE_SIZE);
+
+  return (
+    <>
+      {units.map((unit, index) => (
+        <MediaGenerationUnitCard
+          bridge={bridge}
+          index={start + index}
+          key={unit.unitId}
+          projectId={projectId}
+          run={run}
+          unit={unit}
+        />
+      ))}
+      <PreviewPagination
+        ariaLabel="生成结果分页"
+        onPageChange={setPage}
+        page={visiblePage}
+        pageCount={pageCount}
+      />
+    </>
+  );
+}
+
+function PreviewPagination({
+  ariaLabel,
+  onPageChange,
+  page,
+  pageCount,
+}: {
+  readonly ariaLabel: string;
+  readonly onPageChange: (page: number) => void;
+  readonly page: number;
+  readonly pageCount: number;
+}) {
+  if (pageCount <= 1) return null;
+  return (
+    <nav aria-label={ariaLabel} className={css.previewPagination}>
+      <button disabled={page === 0} onClick={() => onPageChange(page - 1)} type="button">
+        上一页
+      </button>
+      <span>
+        第 {page + 1}/{pageCount} 页
+      </span>
+      <button disabled={page >= pageCount - 1} onClick={() => onPageChange(page + 1)} type="button">
+        下一页
+      </button>
+    </nav>
+  );
+}
+
+function MediaGenerationUnitCard({
+  bridge,
+  index,
+  projectId,
+  run,
+  unit,
+}: {
+  readonly bridge: ProjectSpaceBridge;
+  readonly index: number;
+  readonly projectId: string;
+  readonly run: ScenePanelImageGenerationRun | null;
+  readonly unit: SceneMediaGenerationHandoff['units'][number];
+}) {
+  const unitRun = run?.units.find((candidate) => candidate.unitId === unit.unitId) ?? null;
+  const preview = useVerifiedArtifactPreview({
+    artifactId: unitRun?.artifactId ?? null,
+    bridge,
+    expectedSha256: null,
+    projectId,
+  });
+  return (
+    <ContentCard
+      eyebrow={`${unit.kind === 'panel_image' ? '关键画面' : '镜头视频'} ${String(index + 1)} · ${sceneImageUnitStatusLabel(unitRun?.status ?? null)}`}
+      title={unit.intent.caption}
+    >
+      {unit.kind === 'panel_image' && (
+        <div className={css.mediaResultPreview} data-preview-state={preview.status}>
+          {preview.url === null ? (
+            <span>{sceneImageUnitPreviewLabel(unitRun, preview.status)}</span>
+          ) : (
+            <img alt={`生成画面：${unit.intent.caption}`} src={preview.url} />
+          )}
+        </div>
+      )}
+      <p>{unit.intent.actionState}</p>
+      <p>{unit.intent.cameraIntent}</p>
+      <p>
+        {unit.capabilityRequirement.widthPixels} × {unit.capabilityRequirement.heightPixels}
+        {' · '}
+        {mediaPrivacyLabel(unit.capabilityRequirement.privacy)}
+        {unit.durationFrames === null
+          ? ''
+          : ` · ${String(generationFramesToSeconds(unit.durationFrames, unit.frameRate))} 秒`}
+      </p>
+      {unit.referenceRequirement.requiredKinds.length > 0 && (
+        <p>
+          参考约束：{unit.referenceRequirement.requiredKinds.map(mediaReferenceLabel).join('、')}
+        </p>
+      )}
+      {unitRun?.failure !== null && unitRun?.failure !== undefined && (
+        <p>{sceneImageGenerationIssueMessage(unitRun.failure.code)}</p>
+      )}
+    </ContentCard>
+  );
+}
+
+function sceneImageGenerationTitle(run: ScenePanelImageGenerationRun | null): string {
+  if (run === null) return '让 AI 一次生成整场画面';
+  if (run.status === 'queued') return '画面任务已排队';
+  if (run.status === 'running') return '正在生成并写入正式分镜';
+  if (run.status === 'completed') return '本场关键画面已完成';
+  if (run.status === 'cancelled') return '本次图片生成已停止';
+  if (run.status === 'blocked') return '需要处理后继续';
+  return '本次图片生成未完成';
+}
+
+function sceneImageGenerationMessage(
+  run: ScenePanelImageGenerationRun | null,
+  canStart: boolean,
+): string {
+  if (run === null) {
+    return canStart
+      ? '点击一次，AI 会按镜头顺序逐张生成、校验、保存，并自动绑定到正式分镜。'
+      : '需要先让 AI 完成并锁定正式分镜、节奏和连续性。';
+  }
+  if (run.status === 'queued' || run.status === 'running') {
+    return '任务会在后台逐张处理；离开当前页面不会丢失进度。';
+  }
+  if (run.status === 'completed') return '所有图片均已校验并绑定，可在“结果”或“分镜板”中直接查看。';
+  if (run.status === 'cancelled') return '已完成的正式画面会保留，未开始的画面不会继续生成。';
+  return sceneImageGenerationIssueMessage(run.blocked?.code ?? run.failure?.code ?? '');
+}
+
+function sceneImageGenerationIssueMessage(code: string): string {
+  if (/PROVIDER_QUOTA|CREDIT|BALANCE|QUOTA/iu.test(code)) {
+    return '图片模型额度不足；已完成内容保持不变，补充额度后可以继续。';
+  }
+  if (/PROVIDER|MODEL|CREDENTIAL|AUTH/iu.test(code)) {
+    return '还没有可用的图片模型或凭证，请完成配置后继续。';
+  }
+  if (/NETWORK|TIMEOUT/iu.test(code)) return '图片服务暂时无法连接，可以稍后继续。';
+  if (/RETRY_LIMIT/iu.test(code))
+    return '连续尝试次数已达上限，请检查图片模型或调整上游分镜后重新开始。';
+  if (/RESTART|RESULT_UNKNOWN/iu.test(code)) {
+    return '上次退出时图片仍在生成，为避免重复扣费，请确认模型侧结果后再继续。';
+  }
+  if (/BIND|CONFLICT/iu.test(code)) return '生成期间分镜发生了变化，图片已保留但没有覆盖新版本。';
+  return '当前画面暂未完成，正式分镜与已经生成的图片都保持不变。';
+}
+
+function sceneImageGenerationNeedsModelSettings(
+  run: ScenePanelImageGenerationRun | null,
+  error: string | null,
+): boolean {
+  const code = run?.blocked?.code ?? run?.failure?.code ?? '';
+  return (
+    /PROVIDER|MODEL|CREDENTIAL|AUTH|CREDIT|BALANCE|QUOTA/iu.test(code) ||
+    (error !== null && /模型|凭证|API Key|额度/iu.test(error))
+  );
+}
+
+function sceneImageUnitStatusLabel(
+  status: ScenePanelImageGenerationRun['units'][number]['status'] | null,
+): string {
+  if (status === null) return '待生成';
+  return {
+    blocked: '等待处理',
+    cancelled: '已停止',
+    completed: '已完成',
+    failed: '未完成',
+    queued: '排队中',
+    running: '生成中',
+  }[status];
+}
+
+function sceneImageUnitPreviewLabel(
+  unit: ScenePanelImageGenerationRun['units'][number] | null,
+  previewStatus: 'error' | 'idle' | 'loading' | 'ready',
+): string {
+  if (previewStatus === 'loading') return '正在载入已生成画面…';
+  if (previewStatus === 'error') return '画面已保存，但暂时无法预览';
+  if (unit?.status === 'running') return 'AI 正在生成这张画面…';
+  if (unit?.status === 'blocked' || unit?.status === 'failed') return '这张画面需要处理后继续';
+  if (unit?.status === 'cancelled') return '这张画面未继续生成';
+  return '等待 AI 生成画面';
 }
 
 function mediaReadinessLabel(state: SceneMediaGenerationWorkspace['state']): string {
@@ -6514,6 +7171,26 @@ function autonomousSceneCommandErrorMessage(error: unknown): string {
     return '当前场景还缺少可用的正式剧本或上游制作内容，请补齐后再试。';
   }
   return '当前无法启动本场制作，请稍后重试；正式内容没有变化。';
+}
+
+function sceneImageGenerationCommandErrorMessage(error: unknown): string {
+  const message = errorMessage(error);
+  if (/PROVIDER_QUOTA|CREDIT|BALANCE|QUOTA|额度/iu.test(message)) {
+    return '图片模型额度不足。补充额度或切换图片模型后可以继续。';
+  }
+  if (/PROVIDER|MODEL|CREDENTIAL|AUTH|API Key|图片模型|模型/iu.test(message)) {
+    return '还没有可用的图片模型或凭证，请完成配置后继续。';
+  }
+  if (/NETWORK|TIMEOUT|KERNEL_TIMEOUT|KERNEL_UNAVAILABLE/iu.test(message)) {
+    return '图片服务暂时无法连接，请稍后再试；正式内容没有变化。';
+  }
+  if (/CONFLICT/iu.test(message)) {
+    return '当前分镜或生成任务已经变化，请刷新后继续。';
+  }
+  if (/DEPENDENCY_ERROR|NOT_FOUND|VALIDATION_ERROR/iu.test(message)) {
+    return '当前场景还缺少可用且最新的正式分镜，请先让 AI 补齐。';
+  }
+  return '当前无法执行图片生成操作，请刷新后重试；正式内容没有变化。';
 }
 
 function errorMessage(error: unknown): string {

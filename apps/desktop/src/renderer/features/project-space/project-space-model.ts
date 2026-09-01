@@ -1,5 +1,6 @@
 import type {
   ArtifactListState,
+  ArtifactImagePreview,
   ArtifactRecord,
   AutonomousSceneCreationRun,
   AutonomousStoryCreationRun,
@@ -33,6 +34,10 @@ import type {
   ProductionRejectSceneShotAgentCandidateRequest,
   ProductionRejectStoryboardPanelAgentCandidateRequest,
   ProductionStartAutonomousSceneCreationRequest,
+  ProductionStartScenePanelImageGenerationRequest,
+  ProductionGetScenePanelImageGenerationRequest,
+  ProductionRetryScenePanelImageGenerationRequest,
+  ProductionCancelScenePanelImageGenerationRequest,
   ProjectSummary,
   SceneDirectingAgentAdoptionResult,
   SceneDirectingAgentProjectWorkspace,
@@ -40,6 +45,7 @@ import type {
   SceneShotAgentProjectWorkspace,
   SceneShotAgentWorkspace,
   SceneMediaGenerationWorkspace,
+  ScenePanelImageGenerationRun,
   ScreenplayAgentAdoptionResult,
   ScreenplayAgentWorkspace,
   ShotWorkspace,
@@ -150,8 +156,8 @@ export const PROJECT_SPACE_MODULES: readonly ProjectSpaceModuleDefinition[] = [
     id: 'generation',
     label: '生成',
     tabs: [
-      { id: 'generation-tasks', label: '准备' },
-      { id: 'generation-results', label: '规格' },
+      { id: 'generation-tasks', label: '生成' },
+      { id: 'generation-results', label: '结果' },
       { id: 'generation-history', label: '历史' },
     ],
   },
@@ -187,6 +193,7 @@ export interface ProjectSpaceBridge {
   };
   readonly artifacts: {
     list(projectId: string, state?: ArtifactListState): Promise<readonly ArtifactRecord[]>;
+    readImagePreview?(projectId: string, artifactId: string): Promise<ArtifactImagePreview>;
   };
   readonly narrative: {
     adoptCreativeBriefAgentCandidate?(
@@ -295,6 +302,18 @@ export interface ProjectSpaceBridge {
     startAutonomousSceneCreation(
       input: ProductionStartAutonomousSceneCreationRequest['payload'],
     ): Promise<AutonomousSceneCreationRun>;
+    startScenePanelImageGeneration?(
+      input: ProductionStartScenePanelImageGenerationRequest['payload'],
+    ): Promise<ScenePanelImageGenerationRun>;
+    getScenePanelImageGeneration?(
+      input: ProductionGetScenePanelImageGenerationRequest['payload'],
+    ): Promise<ScenePanelImageGenerationRun>;
+    retryScenePanelImageGeneration?(
+      input: ProductionRetryScenePanelImageGenerationRequest['payload'],
+    ): Promise<ScenePanelImageGenerationRun>;
+    cancelScenePanelImageGeneration?(
+      input: ProductionCancelScenePanelImageGenerationRequest['payload'],
+    ): Promise<ScenePanelImageGenerationRun>;
   };
   readonly storyKnowledge: {
     getSnapshot(
@@ -313,6 +332,8 @@ export type ProjectSpaceViewData =
     }
   | {
       readonly kind: 'generation';
+      readonly imageRun: ScenePanelImageGenerationRun | null;
+      readonly outdatedImageRun: ScenePanelImageGenerationRun | null;
       readonly scenes: readonly ProjectSpaceStoryboardSceneOption[];
       readonly selectedSceneId: string | null;
       readonly workspace: SceneMediaGenerationWorkspace;
@@ -541,14 +562,27 @@ export async function loadProjectSpaceView(input: {
       scenes.find((scene) => scene.scriptSceneId === storyboardSceneId)?.scriptSceneId ??
       scenes[0]?.scriptSceneId ??
       null;
-    return {
-      kind: 'generation',
-      scenes,
-      selectedSceneId,
-      workspace: await bridge.production.getSceneMediaGenerationHandoff({
+    const [workspace, latestImageRun] = await Promise.all([
+      bridge.production.getSceneMediaGenerationHandoff({
         projectId: project.projectId,
         scriptSceneId: selectedSceneId,
       }),
+      getScenePanelImageGeneration(bridge, project.projectId, selectedSceneId),
+    ]);
+    const imageRunMatchesCurrentHandoff =
+      latestImageRun !== null &&
+      workspace.currentHandoff !== null &&
+      latestImageRun.generationHandoffVersionId ===
+        workspace.currentHandoff.generationHandoffVersionId &&
+      latestImageRun.generationHandoffContentHash === workspace.currentHandoff.contentHash;
+    return {
+      imageRun: imageRunMatchesCurrentHandoff ? latestImageRun : null,
+      kind: 'generation',
+      outdatedImageRun:
+        latestImageRun !== null && !imageRunMatchesCurrentHandoff ? latestImageRun : null,
+      scenes,
+      selectedSceneId,
+      workspace,
     };
   }
 
@@ -727,6 +761,21 @@ function getStoryboardReleaseWorkspace(
     scriptSceneId,
     storyboardReleaseId: null,
   });
+}
+
+async function getScenePanelImageGeneration(
+  bridge: ProjectSpaceBridge,
+  projectId: string,
+  scriptSceneId: string | null,
+): Promise<ScenePanelImageGenerationRun | null> {
+  const getRun = bridge.production.getScenePanelImageGeneration;
+  if (scriptSceneId === null || getRun === undefined) return null;
+  try {
+    return await getRun({ projectId, runId: null, scriptSceneId });
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('NOT_FOUND:')) return null;
+    throw error;
+  }
 }
 
 function storyboardSceneOptions(

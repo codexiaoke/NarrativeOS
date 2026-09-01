@@ -11,6 +11,7 @@ import type {
   PlotPlanSnapshot,
   ProjectSummary,
   SceneDirectingAgentProjectWorkspace,
+  ScenePanelImageGenerationRun,
   SceneShotAgentProjectWorkspace,
   SceneMediaGenerationWorkspace,
   ScreenplayAgentWorkspace,
@@ -103,6 +104,7 @@ const productionTextModelSettings: TextModelSettings = {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -444,7 +446,7 @@ describe('ProjectSpacePanel', () => {
     await screen.findByRole('heading', { name: '总览' });
 
     selectModule('生成');
-    expect(await screen.findByRole('heading', { name: '准备' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: '生成' })).toBeTruthy();
     expect(getSceneMediaGenerationHandoff).toHaveBeenCalledWith({
       projectId: project.projectId,
       scriptSceneId: SCRIPT_SCENE_ID,
@@ -454,13 +456,247 @@ describe('ProjectSpacePanel', () => {
       screen.getByText('正式分镜、节奏与连续性已锁定，可以选择外部图片或视频服务继续生成。'),
     ).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: '规格' }));
-    expect(await screen.findByRole('heading', { name: '规格' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '结果' }));
+    expect(await screen.findByRole('heading', { name: '结果' })).toBeTruthy();
     expect(screen.getByText('父亲的手册第一次进入画面')).toBeTruthy();
     expect(screen.getByText('顾鸣把潮湿的手册推到灯下。')).toBeTruthy();
     expect(screen.getByText(/1920 × 1080 · 允许云端生成/u)).toBeTruthy();
     expect(screen.getByText('参考约束：人物形象、场景环境')).toBeTruthy();
     expect(screen.queryByText(MEDIA_GENERATION_HANDOFF_VERSION_ID)).toBeNull();
+  });
+
+  it('starts the whole scene image run once and refreshes its durable progress', async () => {
+    const running = scenePanelImageGenerationRunFixture('running');
+    const getScenePanelImageGeneration = vi
+      .fn<NonNullable<ProjectSpaceBridge['production']['getScenePanelImageGeneration']>>()
+      .mockRejectedValueOnce(new Error('NOT_FOUND: no image run'))
+      .mockResolvedValue(running);
+    const startScenePanelImageGeneration = vi.fn(async () => running);
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getSceneMediaGenerationHandoff: async () => formalMediaGenerationWorkspace,
+          getScenePanelImageGeneration,
+          getStructuredScript: async () => formalScriptCollection,
+          startScenePanelImageGeneration,
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+
+    selectModule('生成');
+    const start = await screen.findByRole('button', { name: 'AI 生成本场全部关键画面' });
+    fireEvent.click(start);
+    fireEvent.click(start);
+
+    await waitFor(() => expect(startScenePanelImageGeneration).toHaveBeenCalledOnce());
+    expect(startScenePanelImageGeneration).toHaveBeenCalledWith({
+      generationHandoffContentHash: formalMediaGenerationHandoff.contentHash,
+      generationHandoffVersionId: formalMediaGenerationHandoff.generationHandoffVersionId,
+      idempotencyKey: expect.any(String),
+      projectId: project.projectId,
+      scriptSceneId: SCRIPT_SCENE_ID,
+    });
+    expect(await screen.findByRole('heading', { name: '正在生成并写入正式分镜' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '停止生成' })).toBeTruthy();
+    expect(getScenePanelImageGeneration).toHaveBeenLastCalledWith({
+      projectId: project.projectId,
+      runId: null,
+      scriptSceneId: SCRIPT_SCENE_ID,
+    });
+  });
+
+  it('guides a creator to configure the image model and retry a blocked run', async () => {
+    const blocked = scenePanelImageGenerationRunFixture('blocked', 'PROVIDER_NOT_CONFIGURED');
+    const retryScenePanelImageGeneration = vi.fn(async () => blocked);
+    const onOpenModelSettings = vi.fn();
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getSceneMediaGenerationHandoff: async () => formalMediaGenerationWorkspace,
+          getScenePanelImageGeneration: async () => blocked,
+          getStructuredScript: async () => formalScriptCollection,
+          retryScenePanelImageGeneration,
+        })}
+        onClose={() => {}}
+        onOpenModelSettings={onOpenModelSettings}
+        project={project}
+      />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+
+    selectModule('生成');
+    expect(await screen.findByRole('heading', { name: '需要处理后继续' })).toBeTruthy();
+    expect(screen.getByText(/还没有可用的图片模型或凭证/u)).toBeTruthy();
+    expect(screen.queryByText(/PROVIDER_NOT_CONFIGURED/u)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '配置图片模型' }));
+    expect(onOpenModelSettings).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('button', { name: '修复后继续生成' }));
+    await waitFor(() => expect(retryScenePanelImageGeneration).toHaveBeenCalledOnce());
+    expect(retryScenePanelImageGeneration).toHaveBeenCalledWith({
+      idempotencyKey: expect.any(String),
+      projectId: project.projectId,
+      runId: blocked.runId,
+    });
+  });
+
+  it('renders and releases a verified storyboard image preview', async () => {
+    const createObjectURL = vi.fn(() => 'blob:narrativeos-storyboard-preview');
+    const revokeObjectURL = vi.fn();
+    class TestUrl extends URL {}
+    Object.assign(TestUrl, { createObjectURL, revokeObjectURL });
+    vi.stubGlobal('URL', TestUrl);
+    const readImagePreview = vi.fn(async () => ({
+      bytes: new Uint8Array([137, 80, 78, 71]),
+      mediaType: 'image/png' as const,
+      sha256: 'f'.repeat(64),
+    }));
+    const view = render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getStoryboardWorkspace: async () => formalStoryboardWorkspace,
+          getStructuredScript: async () => formalScriptCollection,
+          readImagePreview,
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+
+    selectModule('分镜');
+    const image = await screen.findByRole('img', {
+      name: '分镜画面：父亲的手册第一次进入画面',
+    });
+    expect(image.getAttribute('src')).toBe('blob:narrativeos-storyboard-preview');
+    expect(readImagePreview).toHaveBeenCalledWith(
+      project.projectId,
+      '50000000-0000-4000-8000-000000000008',
+    );
+    expect(createObjectURL).toHaveBeenCalledOnce();
+
+    view.unmount();
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:narrativeos-storyboard-preview');
+  });
+
+  it('limits the storyboard board to four image previews at a time', async () => {
+    const basePanel = formalStoryboardWorkspace.panelVersions[0];
+    const baseTiming = formalStoryboardWorkspace.currentTimingPlan;
+    const baseItem = baseTiming?.items[0];
+    if (basePanel === undefined || baseTiming === null || baseItem === undefined) {
+      throw new Error('Storyboard fixture requires one timed panel.');
+    }
+    const panels = Array.from({ length: 5 }, (_, index) => ({
+      ...basePanel,
+      artifact:
+        basePanel.artifact === null
+          ? null
+          : {
+              ...basePanel.artifact,
+              artifactId: `60000000-0000-4000-8002-${String(index + 1).padStart(12, '0')}`,
+            },
+      panelVersionId: `60000000-0000-4000-8003-${String(index + 1).padStart(12, '0')}`,
+    }));
+    const workspace = {
+      ...formalStoryboardWorkspace,
+      currentTimingPlan: {
+        ...baseTiming,
+        items: panels.map((panel, index) => ({
+          ...baseItem,
+          panelVersionIds: [panel.panelVersionId],
+          sequenceItemId: `60000000-0000-4000-8004-${String(index + 1).padStart(12, '0')}`,
+        })),
+      },
+      panelVersions: panels,
+    } as unknown as StoryboardWorkspace;
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getStoryboardWorkspace: async () => workspace,
+          getStructuredScript: async () => formalScriptCollection,
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+
+    selectModule('分镜');
+    expect(await screen.findByText('第 1/2 页')).toBeTruthy();
+    expect(screen.getAllByText('父亲的手册第一次进入画面')).toHaveLength(4);
+
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    expect(await screen.findByText('第 2/2 页')).toBeTruthy();
+    expect(screen.getAllByText('父亲的手册第一次进入画面')).toHaveLength(1);
+  });
+
+  it('never treats an active image run from an older handoff as the current task', async () => {
+    const outdatedRun: ScenePanelImageGenerationRun = {
+      ...scenePanelImageGenerationRunFixture('running'),
+      generationHandoffContentHash: 'c'.repeat(64),
+      generationHandoffVersionId: '60000000-0000-4000-8000-000000000099',
+    };
+    const cancelScenePanelImageGeneration = vi.fn(async () => outdatedRun);
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          cancelScenePanelImageGeneration,
+          getSceneMediaGenerationHandoff: async () => formalMediaGenerationWorkspace,
+          getScenePanelImageGeneration: async () => outdatedRun,
+          getStructuredScript: async () => formalScriptCollection,
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+
+    selectModule('生成');
+    expect(await screen.findByRole('heading', { name: '先停止旧版画面任务' })).toBeTruthy();
+    expect(screen.getByText(/不会绑定到当前版本/u)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'AI 生成本场全部关键画面' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '停止旧任务' }));
+    await waitFor(() => expect(cancelScenePanelImageGeneration).toHaveBeenCalledOnce());
+    expect(cancelScenePanelImageGeneration).toHaveBeenCalledWith({
+      idempotencyKey: expect.any(String),
+      projectId: project.projectId,
+      runId: outdatedRun.runId,
+    });
+  });
+
+  it('paginates large generation handoffs before loading their image previews', async () => {
+    const firstUnit = formalMediaGenerationHandoff.units[0];
+    if (firstUnit === undefined) throw new Error('Media generation fixture requires one unit.');
+    const units = Array.from({ length: 5 }, (_, index) => ({
+      ...firstUnit,
+      unitId: `60000000-0000-4000-8001-${String(index + 1).padStart(12, '0')}`,
+    }));
+    const workspace = {
+      ...formalMediaGenerationWorkspace,
+      currentHandoff: { ...formalMediaGenerationHandoff, units },
+    } as unknown as SceneMediaGenerationWorkspace;
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getSceneMediaGenerationHandoff: async () => workspace,
+          getStructuredScript: async () => formalScriptCollection,
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+
+    selectModule('生成');
+    fireEvent.click(await screen.findByRole('button', { name: '结果' }));
+    expect(await screen.findByText('第 1/2 页')).toBeTruthy();
+    expect(screen.getAllByRole('heading', { name: '父亲的手册第一次进入画面' })).toHaveLength(4);
+
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    expect(await screen.findByText('第 2/2 页')).toBeTruthy();
+    expect(screen.getAllByRole('heading', { name: '父亲的手册第一次进入画面' })).toHaveLength(1);
   });
 
   it('translates every screenplay episode state into a creator-facing next step', async () => {
@@ -1787,6 +2023,7 @@ function candidateStableId(value: number): string {
 }
 
 function projectSpaceBridge(overrides: {
+  readonly cancelScenePanelImageGeneration?: ProjectSpaceBridge['production']['cancelScenePanelImageGeneration'];
   readonly cancelAutonomousSceneCreation?: ProjectSpaceBridge['production']['cancelAutonomousSceneCreation'];
   readonly adoptSceneDirectingAgentCandidate?: NonNullable<
     ProjectSpaceBridge['production']['adoptSceneDirectingAgentCandidate']
@@ -1822,6 +2059,7 @@ function projectSpaceBridge(overrides: {
   readonly getTextModelSettings?: ProjectSpaceBridge['aiProviders']['getTextModelSettings'];
   readonly getVisualBible?: NonNullable<ProjectSpaceBridge['production']['getVisualBible']>;
   readonly getSceneMediaGenerationHandoff?: ProjectSpaceBridge['production']['getSceneMediaGenerationHandoff'];
+  readonly getScenePanelImageGeneration?: ProjectSpaceBridge['production']['getScenePanelImageGeneration'];
   readonly getWorldState?: ProjectSpaceBridge['narrative']['getWorldState'];
   readonly getStoryKnowledgeSnapshot?: ProjectSpaceBridge['storyKnowledge']['getSnapshot'];
   readonly initializeStoryKnowledge?: ProjectSpaceBridge['storyKnowledge']['initializeProject'];
@@ -1834,6 +2072,7 @@ function projectSpaceBridge(overrides: {
   readonly listStoryboardPanelAgentWorkspaces?: NonNullable<
     ProjectSpaceBridge['production']['listStoryboardPanelAgentWorkspaces']
   >;
+  readonly readImagePreview?: ProjectSpaceBridge['artifacts']['readImagePreview'];
   readonly rejectScreenplayAgentCandidate?: NonNullable<
     ProjectSpaceBridge['narrative']['rejectScreenplayAgentCandidate']
   >;
@@ -1852,7 +2091,9 @@ function projectSpaceBridge(overrides: {
   readonly rejectStoryboardPanelAgentCandidate?: NonNullable<
     ProjectSpaceBridge['production']['rejectStoryboardPanelAgentCandidate']
   >;
+  readonly retryScenePanelImageGeneration?: ProjectSpaceBridge['production']['retryScenePanelImageGeneration'];
   readonly startAutonomousSceneCreation?: ProjectSpaceBridge['production']['startAutonomousSceneCreation'];
+  readonly startScenePanelImageGeneration?: ProjectSpaceBridge['production']['startScenePanelImageGeneration'];
 }): ProjectSpaceBridge {
   const unsupported = async (): Promise<never> => {
     throw new Error('Unexpected project-space query');
@@ -1862,7 +2103,12 @@ function projectSpaceBridge(overrides: {
       getTextModelSettings:
         overrides.getTextModelSettings ?? (async () => productionTextModelSettings),
     },
-    artifacts: { list: async () => [] },
+    artifacts: {
+      list: async () => [],
+      ...(overrides.readImagePreview === undefined
+        ? {}
+        : { readImagePreview: overrides.readImagePreview }),
+    },
     narrative: {
       ...(overrides.adoptStoryAgentCandidate === undefined
         ? {}
@@ -1908,6 +2154,9 @@ function projectSpaceBridge(overrides: {
         : { rejectStoryStageAgentCandidate: overrides.rejectStoryStageAgentCandidate }),
     },
     production: {
+      ...(overrides.cancelScenePanelImageGeneration === undefined
+        ? {}
+        : { cancelScenePanelImageGeneration: overrides.cancelScenePanelImageGeneration }),
       cancelAutonomousSceneCreation: overrides.cancelAutonomousSceneCreation ?? unsupported,
       ...(overrides.adoptSceneDirectingAgentCandidate === undefined
         ? {}
@@ -1919,6 +2168,9 @@ function projectSpaceBridge(overrides: {
         ? {}
         : { getVisualBible: overrides.getVisualBible }),
       getSceneMediaGenerationHandoff: overrides.getSceneMediaGenerationHandoff ?? unsupported,
+      ...(overrides.getScenePanelImageGeneration === undefined
+        ? {}
+        : { getScenePanelImageGeneration: overrides.getScenePanelImageGeneration }),
       getAutonomousSceneCreation: overrides.getAutonomousSceneCreation ?? (async () => null),
       getShotWorkspace: overrides.getShotWorkspace ?? unsupported,
       getStoryboardReleaseWorkspace: overrides.getStoryboardReleaseWorkspace ?? unsupported,
@@ -1941,7 +2193,13 @@ function projectSpaceBridge(overrides: {
       ...(overrides.rejectStoryboardPanelAgentCandidate === undefined
         ? {}
         : { rejectStoryboardPanelAgentCandidate: overrides.rejectStoryboardPanelAgentCandidate }),
+      ...(overrides.retryScenePanelImageGeneration === undefined
+        ? {}
+        : { retryScenePanelImageGeneration: overrides.retryScenePanelImageGeneration }),
       startAutonomousSceneCreation: overrides.startAutonomousSceneCreation ?? unsupported,
+      ...(overrides.startScenePanelImageGeneration === undefined
+        ? {}
+        : { startScenePanelImageGeneration: overrides.startScenePanelImageGeneration }),
     },
     storyKnowledge: {
       getSnapshot:
@@ -4238,6 +4496,52 @@ const formalMediaGenerationWorkspace = {
   scriptSceneRef: { scriptSceneId: SCRIPT_SCENE_ID, version: 1 },
   state: 'ready',
 } as unknown as SceneMediaGenerationWorkspace;
+
+function scenePanelImageGenerationRunFixture(
+  status: 'blocked' | 'completed' | 'running',
+  issueCode = 'PROVIDER_NOT_CONFIGURED',
+): ScenePanelImageGenerationRun {
+  const completed = status === 'completed';
+  const blocked = status === 'blocked';
+  const issue = {
+    code: issueCode,
+    message: 'Internal image provider diagnostic.',
+    retryable: true,
+  };
+  return {
+    activeUnitId: completed ? null : (formalMediaGenerationHandoff.units[0]?.unitId ?? null),
+    blocked: blocked ? issue : null,
+    completedAt: completed ? NOW : null,
+    createdAt: NOW,
+    currentTimingPlanVersionId: STORYBOARD_TIMING_PLAN_VERSION_ID,
+    failure: null,
+    generationHandoffContentHash: formalMediaGenerationHandoff.contentHash,
+    generationHandoffVersionId: formalMediaGenerationHandoff.generationHandoffVersionId,
+    progress: { completed: completed ? 1 : 0, total: 1 },
+    projectId: project.projectId,
+    resumeCount: 0,
+    runId: '60000000-0000-4000-8000-000000000001',
+    scriptSceneId: SCRIPT_SCENE_ID,
+    status,
+    units: [
+      {
+        artifactId: completed ? '60000000-0000-4000-8000-000000000002' : null,
+        boundPanelVersionId: completed ? '60000000-0000-4000-8000-000000000003' : null,
+        boundTimingPlanVersionId: completed ? '60000000-0000-4000-8000-000000000004' : null,
+        completedAt: completed ? NOW : null,
+        executionRequestId: '60000000-0000-4000-8000-000000000005',
+        failure: blocked ? issue : null,
+        originalPanelVersionId: STORYBOARD_PANEL_VERSION_ID,
+        promptHash: 'b'.repeat(64),
+        status,
+        unitId: formalMediaGenerationHandoff.units[0]?.unitId ?? '',
+        updatedAt: NOW,
+      },
+    ],
+    updatedAt: NOW,
+    version: 1,
+  };
+}
 
 function deferred<T>(): {
   readonly promise: Promise<T>;

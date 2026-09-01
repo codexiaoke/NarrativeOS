@@ -119,6 +119,9 @@ describe('project-space-model', () => {
   it('binds generation readiness to the first formal script scene', async () => {
     const runtime = rejectingBridge();
     const getStructuredScript = vi.fn(async () => storyboardScripts);
+    const getScenePanelImageGeneration = vi.fn(async (): Promise<never> => {
+      throw new Error('NOT_FOUND: no image run');
+    });
 
     await expect(
       loadProjectSpaceView({
@@ -128,6 +131,7 @@ describe('project-space-model', () => {
           production: {
             ...runtime.bridge.production,
             getAutonomousSceneCreation: async () => null,
+            getScenePanelImageGeneration,
           },
         },
         moduleId: 'generation',
@@ -138,6 +142,11 @@ describe('project-space-model', () => {
 
     expect(runtime.queries.getSceneMediaGenerationHandoff).toHaveBeenCalledWith({
       projectId: project.projectId,
+      scriptSceneId: STORYBOARD_SCRIPT_SCENE_ID,
+    });
+    expect(getScenePanelImageGeneration).toHaveBeenCalledWith({
+      projectId: project.projectId,
+      runId: null,
       scriptSceneId: STORYBOARD_SCRIPT_SCENE_ID,
     });
   });

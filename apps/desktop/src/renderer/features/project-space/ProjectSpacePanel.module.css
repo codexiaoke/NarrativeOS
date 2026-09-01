@@ -1248,8 +1248,11 @@
 }
 
 .panelPreview {
+  position: relative;
+  isolation: isolate;
   display: flex;
   min-height: 86px;
+  overflow: hidden;
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--nos-space-2);
@@ -1280,11 +1283,82 @@
 
 .panelPreview span,
 .panelPreview strong {
+  position: relative;
+  z-index: 1;
   font: var(--nos-font-ui-micro);
 }
 
 .panelPreview strong {
   font-weight: var(--nos-font-weight-medium);
+}
+
+.panelPreviewImage {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.panelPreview[data-preview-state='ready'] span,
+.panelPreview[data-preview-state='ready'] strong {
+  padding: var(--nos-space-1) var(--nos-space-2);
+  border-radius: var(--nos-radius-sm);
+  color: var(--nos-sys-color-text-primary);
+  background: var(--nos-sys-color-surface-overlay);
+}
+
+.mediaResultPreview {
+  display: grid;
+  min-height: 170px;
+  overflow: hidden;
+  place-items: center;
+  margin-bottom: var(--nos-space-3);
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  border-radius: var(--nos-radius-md);
+  color: var(--nos-sys-color-text-muted);
+  background: var(--nos-sys-color-surface-base);
+  font: var(--nos-font-ui-caption);
+}
+
+.mediaResultPreview img {
+  display: block;
+  width: 100%;
+  max-height: 360px;
+  object-fit: cover;
+}
+
+.mediaResultPreview[data-preview-state='error'] {
+  color: var(--nos-sys-color-status-warning);
+  border-color: var(--nos-sys-color-status-warning-border);
+  background: var(--nos-sys-color-status-warning-soft);
+}
+
+.previewPagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--nos-space-3);
+  padding: var(--nos-space-3) 0;
+  color: var(--nos-sys-color-text-secondary);
+  font: var(--nos-font-ui-caption);
+}
+
+.previewPagination button {
+  min-height: var(--nos-control-height-sm);
+  padding: 0 var(--nos-space-3);
+  border: 1px solid var(--nos-sys-color-border-default);
+  border-radius: var(--nos-radius-sm);
+  color: var(--nos-sys-color-text-secondary);
+  background: var(--nos-sys-color-surface-base);
+  cursor: pointer;
+  font: var(--nos-font-ui-label);
+}
+
+.previewPagination button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .panelCopy {
