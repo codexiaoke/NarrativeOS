@@ -254,7 +254,7 @@ describe('NarrativeToolGateway', () => {
           toAnchorKey: 'workbench',
         },
         {
-          fromAnchorKey: 'workbench',
+          fromAnchorKey: 'door',
           order: 1,
           storyEntityIndex: null,
           toAnchorKey: 'workbench',
@@ -276,7 +276,10 @@ describe('NarrativeToolGateway', () => {
     });
     const captured = binding.readAgentOutput?.() as
       { readonly staging: { readonly movements: readonly Record<string, unknown>[] } } | undefined;
-    expect(captured?.staging.movements[1]).toMatchObject({ storyEntityIndex: 0 });
+    expect(captured?.staging.movements[1]).toMatchObject({
+      fromAnchorKey: 'workbench',
+      storyEntityIndex: 0,
+    });
   });
 
   it('returns single-character POV consistency errors before capturing Agent output', async () => {

@@ -980,6 +980,13 @@ function repairDerivedAgentOutputFields(
           ? left.order - right.order
           : 0,
       );
+    for (let index = 1; index < subjectMovements.length; index += 1) {
+      const previous = subjectMovements[index - 1];
+      const current = subjectMovements[index];
+      if (typeof previous?.toAnchorKey === 'string' && current !== undefined) {
+        current.fromAnchorKey = previous.toAnchorKey;
+      }
+    }
     const first = subjectMovements[0];
     const last = subjectMovements.at(-1);
     if (typeof first?.fromAnchorKey === 'string') {
