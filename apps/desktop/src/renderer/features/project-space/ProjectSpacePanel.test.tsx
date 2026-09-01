@@ -999,6 +999,36 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByText('跟随 AI')).toBeTruthy();
   });
 
+  it('opens one-click progress automatically from manual browsing while respecting pinned views', async () => {
+    const running = autonomousProjectRunFixture('running', 0, 'story');
+    const runtime = projectSpaceBridge({
+      getAutonomousProjectCreation: async () => running,
+      getStoryWorkflow: async () => storyWorkflowFixture(0, 'creative_brief'),
+    });
+    const { rerender } = render(
+      <ProjectSpacePanel bridge={runtime} onClose={() => {}} project={project} />,
+    );
+    selectModule('剧本');
+    expect(await screen.findByRole('heading', { name: '分集' })).toBeTruthy();
+    const autonomousFocus = {
+      ...focusRequest('production', 'progress', { label: '一条龙创作进度' }),
+      toolName: 'workflow.start_autonomous_creation',
+    };
+
+    rerender(
+      <ProjectSpacePanel
+        bridge={runtime}
+        focusRequest={autonomousFocus}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: '正在完成：正式故事' })).toBeTruthy();
+    expect(screen.queryByText('AI 已定位到 一条龙创作进度')).toBeNull();
+    expect(screen.getByText('跟随 AI')).toBeTruthy();
+  });
+
   it('does not move a pinned view until the user explicitly resumes AI follow', async () => {
     const getOverview = vi.fn(async () => null);
     const getPlotPlan = vi.fn(async (input: { readonly projectId: string }) => ({

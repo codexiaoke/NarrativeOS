@@ -232,9 +232,19 @@ export function ProjectSpacePanel({
     lastSeenFocusRequestByProject.current.set(project.projectId, focusRequest.requestId);
     // This prop mirrors an external, schema-validated DSH event. Applying it is the
     // subscription boundary; the request id guard prevents render loops and replays.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (interactionMode === 'follow') applyFocus(focusRequest);
-    else setPendingFocus(focusRequest);
+    const forceAutonomousProgress =
+      interactionMode === 'manual' && isAutonomousProjectFocus(focusRequest.toolName);
+    if (interactionMode === 'follow' || forceAutonomousProgress) {
+      if (forceAutonomousProgress) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setInteractionMode('follow');
+      }
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      applyFocus(focusRequest);
+    } else {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setPendingFocus(focusRequest);
+    }
   }, [applyFocus, focusRequest, interactionMode, project.projectId]);
 
   useEffect(() => {
@@ -7414,6 +7424,13 @@ function autonomousProjectCommandErrorMessage(error: unknown): string {
     return '创作服务暂时无法连接，请稍后重试；正式内容没有变化。';
   }
   return '当前无法执行一条龙创作，请稍后重试；正式内容没有变化。';
+}
+
+function isAutonomousProjectFocus(toolName: string): boolean {
+  return (
+    toolName === 'workflow.start_autonomous_creation' ||
+    toolName === 'workflow.resume_autonomous_creation'
+  );
 }
 
 function progressCounterLabel(counter: {
