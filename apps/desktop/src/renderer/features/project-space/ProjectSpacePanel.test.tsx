@@ -1953,6 +1953,37 @@ describe('ProjectSpacePanel', () => {
     });
   });
 
+  it('explains repeated model timeouts and offers model switching instead of blaming story data', async () => {
+    const onOpenModelSettings = vi.fn();
+    const blockedRun: AutonomousProjectCreationRun = {
+      ...autonomousProjectRunFixture('blocked', 0, 'story'),
+      blocked: {
+        code: 'STAGE_RETRY_LIMIT_REACHED',
+        episodeContractId: null,
+        message: '“创作设定”连续三次未通过门禁：AGENT_RUNTIME_TIMEOUT',
+        scriptSceneId: null,
+        stageId: 'story',
+      },
+    };
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getAutonomousProjectCreation: async () => blockedRun,
+          getStoryWorkflow: async () => storyWorkflowFixture(0, 'creative_brief'),
+        })}
+        focusRequest={focusRequest('production', 'progress', { label: '查看一条龙创作进度' })}
+        onClose={() => {}}
+        onOpenModelSettings={onOpenModelSettings}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByText(/当前模型连续超时，没有生成可采用的内容/u)).toBeTruthy();
+    expect(screen.queryByText(/AGENT_RUNTIME_TIMEOUT|人物关系、事件因果/u)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '切换模型' }));
+    expect(onOpenModelSettings).toHaveBeenCalledOnce();
+  });
+
   it('cancels an active one-click project run without duplicating the command', async () => {
     const running = autonomousProjectRunFixture('running', 1, 'screenplays');
     const cancelAutonomousProjectCreation = vi.fn(async () => ({

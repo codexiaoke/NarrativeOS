@@ -7053,6 +7053,9 @@ function autonomousRunSummary(
 function autonomousBlockerDescription(run: AutonomousStoryCreationRun): string {
   const blocker = run.blocked;
   if (blocker === null) return 'AI 自动修复后仍有内容无法通过质量门。';
+  if (isModelTimeout(blocker.code, blocker.message)) {
+    return '当前模型连续超时，没有生成可采用的内容。请切换一个支持结构化创作的模型后继续。';
+  }
   if (blocker.code === 'VALIDATION_REPAIR_LIMIT_REACHED') {
     return 'AI 已尝试自动修复，但故事中的关系或时间事实仍未通过检查。正式内容已经保留，可以继续让 AI 自动整理。';
   }
@@ -7373,6 +7376,10 @@ function autonomousProjectRunMessage(run: AutonomousProjectCreationRun | null): 
 
 function autonomousProjectBlockerMessage(run: AutonomousProjectCreationRun): string {
   const code = run.blocked?.code ?? '';
+  const message = run.blocked?.message ?? '';
+  if (isModelTimeout(code, message)) {
+    return '当前模型连续超时，没有生成可采用的内容。已经完成的正式内容不会丢失，请切换一个支持结构化创作的模型后继续。';
+  }
   if (/CREDIT|BALANCE|QUOTA/iu.test(code)) {
     return '当前模型额度不足。已经完成的正式内容不会丢失，补充额度或切换可用模型后让 AI 继续即可。';
   }
@@ -7403,10 +7410,16 @@ function autonomousProjectNeedsModelSettings(
   error: string | null,
 ): boolean {
   const code = run?.blocked?.code ?? run?.failure?.code ?? '';
+  const message = run?.blocked?.message ?? run?.failure?.message ?? '';
   return (
-    /CREDIT|BALANCE|QUOTA|MODEL|PROVIDER|CREDENTIAL|AUTH/iu.test(code) ||
+    /CREDIT|BALANCE|QUOTA|MODEL|PROVIDER|CREDENTIAL|AUTH|TIMEOUT/iu.test(code) ||
+    /AGENT_RUNTIME_TIMEOUT|模型.*超时/iu.test(message) ||
     (error !== null && /额度|模型|API Key/iu.test(error))
   );
+}
+
+function isModelTimeout(code: string, message: string): boolean {
+  return /TIMEOUT/iu.test(code) || /AGENT_RUNTIME_TIMEOUT|模型.*超时/iu.test(message);
 }
 
 function autonomousProjectCommandErrorMessage(error: unknown): string {
