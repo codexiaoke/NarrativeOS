@@ -39,6 +39,7 @@ import {
 } from './screenplay-grounding-validator';
 import {
   compileScreenplayModelOutput,
+  normalizeScreenplayModelOutput,
   screenplayModelOutputSchema,
 } from './screenplay-model-output';
 import { createScreenplayOutputParameters } from './screenplay-output-parameters';
@@ -674,7 +675,11 @@ export class ScreenplayAgentService {
       const content = normalizeScreenplayProposalStructure(
         legacyProposal.success
           ? legacyProposal.data
-          : compileScreenplayModelOutput(screenplayModelOutputSchema.parse(response.result.output)),
+          : compileScreenplayModelOutput(
+              screenplayModelOutputSchema.parse(
+                normalizeScreenplayModelOutput(response.result.output),
+              ),
+            ),
       );
       const plot = await this.options.plots.get({
         plotPlanVersionId: execution.basePlotPlanVersionId,

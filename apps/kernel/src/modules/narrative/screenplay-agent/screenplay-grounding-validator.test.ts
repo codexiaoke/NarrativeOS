@@ -7,6 +7,7 @@ import {
 } from './screenplay-grounding-validator';
 import {
   compileScreenplayModelOutput,
+  normalizeScreenplayModelOutput,
   screenplayModelOutputSchema,
 } from './screenplay-model-output';
 
@@ -297,5 +298,51 @@ describe('normalizeScreenplayProposalStructure', () => {
       minimum: 2_000,
       preferred: 2_000,
     });
+  });
+
+  it('restores a complete screenplay tail emitted as a second scene', () => {
+    const normalized = normalizeScreenplayModelOutput({
+      interactions: [],
+      language: 'zh-CN',
+      nextScope: '',
+      rationale: '真实模型把顶层收尾字段放进了 scenes 数组。',
+      scenes: [
+        {
+          beats: [
+            {
+              beatContractId: '20000000-0000-4000-8000-000000000002',
+              elements: [
+                {
+                  kind: 'action',
+                  referencedStoryEventIds: [],
+                  text: '儿子推门进屋。',
+                },
+              ],
+              realizationSummary: '儿子发现异常。',
+            },
+          ],
+          entryText: '门被推开。',
+          exitText: '父子对视。',
+          heading: '内景 客厅 日',
+          productionNotes: '竖屏。',
+          sceneContractId: '20000000-0000-4000-8000-000000000001',
+          summary: '冲突开始。',
+        },
+        {
+          status: 'complete',
+          summary: '完整的一集剧本。',
+          title: '房间出租',
+        },
+      ],
+    });
+    const parsed = screenplayModelOutputSchema.parse(normalized);
+
+    expect(parsed).toMatchObject({
+      nextScope: null,
+      status: 'complete',
+      summary: '完整的一集剧本。',
+      title: '房间出租',
+    });
+    expect(parsed.scenes).toHaveLength(1);
   });
 });

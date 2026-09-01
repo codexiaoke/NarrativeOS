@@ -134,6 +134,33 @@ export const screenplayModelOutputSchema = z
 
 export type ScreenplayModelOutput = z.infer<typeof screenplayModelOutputSchema>;
 
+export function normalizeScreenplayModelOutput(input: unknown): unknown {
+  if (typeof input !== 'object' || input === null || !('scenes' in input)) return input;
+  const source = input as Readonly<Record<string, unknown>>;
+  if (!Array.isArray(source.scenes)) return input;
+  const tail = source.scenes.find(
+    (item): item is Readonly<Record<string, unknown>> =>
+      typeof item === 'object' &&
+      item !== null &&
+      !('beats' in item) &&
+      'status' in item &&
+      'summary' in item &&
+      'title' in item,
+  );
+  const nextScope =
+    typeof source.nextScope === 'string' && source.nextScope.trim().length === 0
+      ? null
+      : source.nextScope;
+  return {
+    ...source,
+    nextScope,
+    scenes: source.scenes.filter((scene) => scene !== tail),
+    status: source.status ?? tail?.status,
+    summary: source.summary ?? tail?.summary,
+    title: source.title ?? tail?.title,
+  };
+}
+
 export function compileScreenplayModelOutput(
   output: ScreenplayModelOutput,
 ): ScreenplayAgentProposal {

@@ -15,9 +15,70 @@ const ARRAY_LIMITS: Readonly<Record<string, number>> = {
 };
 
 export function createScreenplayOutputParameters(): Readonly<Record<string, unknown>> {
-  return constrain(z.toJSONSchema(screenplayModelOutputSchema), undefined) as Readonly<
-    Record<string, unknown>
+  const schema = constrain(z.toJSONSchema(screenplayModelOutputSchema), undefined) as Record<
+    string,
+    unknown
   >;
+  return simplifyScreenplayTransportSchema(schema);
+}
+
+function simplifyScreenplayTransportSchema(
+  schema: Record<string, unknown>,
+): Readonly<Record<string, unknown>> {
+  const properties = mutableObject(schema.properties, 'Screenplay properties');
+  const scenes = mutableObject(properties.scenes, 'Screenplay scenes');
+  const scene = mutableObject(scenes.items, 'Screenplay scene item');
+  const nextScope = mutableObject(properties.nextScope, 'Screenplay next scope');
+  const nextScopeVariants = nextScope.anyOf;
+  if (Array.isArray(nextScopeVariants)) {
+    const textVariant = nextScopeVariants.find(
+      (variant) =>
+        typeof variant === 'object' &&
+        variant !== null &&
+        (variant as Readonly<Record<string, unknown>>).type === 'string',
+    );
+    if (textVariant !== undefined) {
+      (textVariant as Record<string, unknown>).minLength = 0;
+    }
+  }
+  const tailFields = ['status', 'summary', 'title'] as const;
+  const tailProperties = Object.fromEntries(
+    tailFields.map((name) => [name, properties[name]]),
+  );
+  scenes.items = {
+    anyOf: [
+      scene,
+      {
+        additionalProperties: false,
+        properties: tailProperties,
+        required: tailFields,
+        type: 'object',
+      },
+    ],
+  };
+  schema.required = (Array.isArray(schema.required) ? schema.required : []).filter(
+    (name) => !tailFields.includes(String(name) as (typeof tailFields)[number]),
+  );
+  schema.anyOf = [
+    { required: tailFields },
+    {
+      properties: {
+        scenes: {
+          contains: { required: tailFields, type: 'object' },
+          minContains: 1,
+        },
+      },
+      required: ['scenes'],
+    },
+  ];
+  return schema;
+}
+
+function mutableObject(value: unknown, label: string): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error(`${label} must be an object.`);
+  }
+  return value as Record<string, unknown>;
 }
 
 function constrain(value: unknown, propertyName: string | undefined): unknown {
