@@ -20,13 +20,15 @@ interface PendingRequest {
   readonly timeout: ReturnType<typeof setTimeout>;
 }
 
+const AGENT_EXECUTION_TIMEOUT_MILLISECONDS = 610_000;
+
 export class ParentAgentRuntimeClient implements AgentRuntimePort {
   readonly #pending = new Map<string, PendingRequest>();
 
   public constructor(private readonly port: ParentPort) {}
 
   public execute(request: AgentRuntimeExecuteRequest): Promise<AgentRuntimeExecuteResponse> {
-    return this.#request(request, 180_000).then((response) => {
+    return this.#request(request, AGENT_EXECUTION_TIMEOUT_MILLISECONDS).then((response) => {
       if (response.operation !== request.operation)
         throw new Error('Agent Runtime response mismatch.');
       return response;

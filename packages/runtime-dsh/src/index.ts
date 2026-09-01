@@ -44,7 +44,10 @@ import { DshSessionModelSelectionStore } from './session-model-selection-store.t
 
 const SESSION_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/u;
 const STRUCTURED_AGENT_REASONING_EFFORT: RuntimeReasoningEffort = 'off';
-const DEFAULT_AGENT_RUN_TIMEOUT_MILLISECONDS = 170_000;
+// Structured production candidates can contain several thousand output tokens and may
+// need one or more schema-correction turns. The former 170-second wall clock routinely
+// cancelled a valid first submission while its correction turn was starting.
+const DEFAULT_AGENT_RUN_TIMEOUT_MILLISECONDS = 600_000;
 const DEFAULT_AGENT_OUTPUT_GRACE_MILLISECONDS = 250;
 const MAX_AGENT_OUTPUT_CORRECTION_PROMPTS = 4;
 const PROVIDER_API_KEY_ENV = 'NARRATIVEOS_DSH_PROVIDER_API_KEY';
