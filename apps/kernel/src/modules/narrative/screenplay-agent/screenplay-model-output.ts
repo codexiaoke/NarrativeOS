@@ -59,6 +59,7 @@ const performanceElement = z
       'reaction',
       'silence',
     ]),
+    targetDurationMilliseconds: z.number().int().min(0).max(120_000).nullable().optional(),
   })
   .strict();
 
@@ -119,6 +120,7 @@ export const screenplayModelOutputSchema = z
             productionNotes: optionalText(4_000),
             sceneContractId: id,
             summary: text(2_000),
+            title: optionalText(200).optional(),
           })
           .strict(),
       )
@@ -206,7 +208,16 @@ export function compileScreenplayModelOutput(
             actionBlockId: null,
             audibility: element.audibility,
             characterIds: element.characterIds,
-            durationIntent: element.durationIntent,
+            durationIntent:
+              element.targetDurationMilliseconds === undefined ||
+              element.targetDurationMilliseconds === null
+                ? element.durationIntent
+                : {
+                    kind: 'milliseconds',
+                    maximum: element.targetDurationMilliseconds,
+                    minimum: element.targetDurationMilliseconds,
+                    preferred: element.targetDurationMilliseconds,
+                  },
             kind: element.performanceKind,
             note: element.note,
             order,
@@ -219,7 +230,7 @@ export function compileScreenplayModelOutput(
   });
   return screenplayAgentProposalSchema.parse({
     coverage: {
-      nextScope: output.nextScope,
+      nextScope: normalizeNullableText(output.nextScope),
       sceneContractIds: output.scenes.map((scene) => scene.sceneContractId),
       status: output.status,
     },
@@ -252,6 +263,11 @@ export function compileScreenplayModelOutput(
 function requireLineId(ids: ReadonlyMap<string, string>, key: string): string {
   const value = ids.get(key);
   if (value === undefined) invalid('Dialogue relation references an unknown line key.');
+  return value;
+}
+
+function normalizeNullableText(value: string | null): string | null {
+  if (value === null || /^(?:null|none|无)$/iu.test(value.trim())) return null;
   return value;
 }
 

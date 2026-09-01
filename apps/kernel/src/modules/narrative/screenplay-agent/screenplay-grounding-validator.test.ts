@@ -248,4 +248,54 @@ describe('normalizeScreenplayProposalStructure', () => {
 
     expect(result.script.dialogueInteractions[0]?.timingRelation).toBe('overlap');
   });
+
+  it('canonicalizes redundant scene and performance fields from a real model turn', () => {
+    const result = compileScreenplayModelOutput(
+      screenplayModelOutputSchema.parse({
+        interactions: [],
+        language: 'zh-CN',
+        nextScope: 'null',
+        rationale: '模型提供完整剧本，同时附带可安全归一化的冗余展示字段。',
+        scenes: [
+          {
+            beats: [
+              {
+                beatContractId: '20000000-0000-4000-8000-000000000002',
+                elements: [
+                  {
+                    audibility: 'audible',
+                    characterIds: ['20000000-0000-4000-8000-000000000003'],
+                    durationIntent: { kind: 'qualitative', value: 'medium' },
+                    kind: 'performance',
+                    note: '父亲沉默不语。',
+                    performanceKind: 'pause',
+                    targetDurationMilliseconds: 2_000,
+                  },
+                ],
+                realizationSummary: '沉默拉长父子之间的距离。',
+              },
+            ],
+            entryText: '儿子推门进屋。',
+            exitText: '父亲仍然低着头。',
+            heading: '内景 客厅 日',
+            productionNotes: '竖屏近景。',
+            sceneContractId: '20000000-0000-4000-8000-000000000001',
+            summary: '父子开始对峙。',
+            title: '多余的场景展示标题',
+          },
+        ],
+        status: 'complete',
+        summary: '真实模型冗余字段回归',
+        title: '测试剧本',
+      }),
+    );
+
+    expect(result.coverage.nextScope).toBeNull();
+    expect(result.script.performanceBeats[0]?.durationIntent).toEqual({
+      kind: 'milliseconds',
+      maximum: 2_000,
+      minimum: 2_000,
+      preferred: 2_000,
+    });
+  });
 });
