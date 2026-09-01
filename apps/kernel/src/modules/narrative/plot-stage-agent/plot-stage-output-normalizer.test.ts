@@ -5,6 +5,39 @@ import { plotStructureStageProposalSchema } from '@narrativeos/contracts';
 import { normalizePlotStageModelOutput } from './plot-stage-output-normalizer';
 
 describe('normalizePlotStageModelOutput', () => {
+  it('restores a complete plan that the model nested under the climax object', () => {
+    const normalized = normalizePlotStageModelOutput(
+      {
+        openQuestions: [],
+        plan: {
+          arcContracts: [],
+          beatContracts: [],
+          climaxContract: {
+            climaxContractId: 'climax',
+            dramaticObligations: [],
+            episodeContracts: [],
+            plotThreads: [],
+            sceneContracts: [],
+            sceneTreatments: [],
+            themeStatement: '误解会被真实行动纠正。',
+          },
+          stageId: 'plot_structure',
+        },
+        rationale: '恢复错层快照。',
+        summary: '错层但语义完整。',
+      },
+      () => '90000000-0000-4000-8000-000000000001',
+    ) as {
+      plan: { climaxContract: Readonly<Record<string, unknown>>; themeStatement: string };
+      stageId: string;
+    };
+
+    expect(normalized.stageId).toBe('plot_structure');
+    expect(normalized.plan.themeStatement).toBe('误解会被真实行动纠正。');
+    expect(normalized.plan.climaxContract).not.toHaveProperty('dramaticObligations');
+    expect(normalized.plan.climaxContract).not.toHaveProperty('themeStatement');
+  });
+
   it('turns semantic plot-local keys into consistent system IDs and removes invented facts', () => {
     let nextId = 1;
     const normalized = normalizePlotStageModelOutput(

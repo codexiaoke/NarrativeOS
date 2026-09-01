@@ -67,7 +67,14 @@ export function createPlotStageOutputParameters(
 function simplifyPlotStructureTransportSchema(
   schema: Record<string, unknown>,
 ): Readonly<Record<string, unknown>> {
-  return relaxUuidTransportIdentifiers(schema) as Readonly<Record<string, unknown>>;
+  const relaxed = relaxUuidTransportIdentifiers(schema) as Record<string, unknown>;
+  const plan = mutableProperty(relaxed, 'plan');
+  const climax = mutableProperty(plan, 'climaxContract');
+  relaxed.required = requiredWithout(relaxed, ['stageId']);
+  plan.additionalProperties = true;
+  plan.required = ['arcContracts', 'beatContracts', 'climaxContract'];
+  climax.additionalProperties = true;
+  return relaxed;
 }
 
 function simplifyEpisodeExpansionTransportSchema(
@@ -141,6 +148,15 @@ function mutableObject(value: unknown, label: string): Record<string, unknown> {
     throw new Error(`${label} must be an object.`);
   }
   return value as Record<string, unknown>;
+}
+
+function requiredWithout(
+  schema: Readonly<Record<string, unknown>>,
+  excluded: readonly string[],
+): readonly unknown[] {
+  return (Array.isArray(schema.required) ? schema.required : []).filter(
+    (name) => !excluded.includes(String(name)),
+  );
 }
 
 function relaxUuidTransportIdentifiers(value: unknown): unknown {

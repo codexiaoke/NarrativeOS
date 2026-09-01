@@ -18,6 +18,12 @@ describe('createPlotStageOutputParameters', () => {
     >;
     expect(property(plotThread, 'plotThreadId')).not.toHaveProperty('format');
     expect(property(plotThread, 'plotThreadId')).not.toHaveProperty('pattern');
+    expect(plot.required).not.toContain('stageId');
+    expect((property(plot, 'plan').required as readonly string[]).toSorted()).toEqual(
+      ['arcContracts', 'beatContracts', 'climaxContract'].toSorted(),
+    );
+    expect(property(plot, 'plan').additionalProperties).toBe(true);
+    expect(property(property(plot, 'plan'), 'climaxContract').additionalProperties).toBe(true);
     expect(property(sceneChanges, 'sceneContractUpserts').maxItems).toBe(1);
     expect(property(sceneChanges, 'beatContractUpserts').maxItems).toBe(2);
     expect(property(sceneChanges, 'sceneTreatmentUpserts').maxItems).toBe(1);

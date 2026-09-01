@@ -32,7 +32,10 @@ export function normalizePlotStageModelOutput(input: unknown, createId: () => st
       },
     };
   }
-  if (proposal?.stageId === 'plot_structure') {
+  if (
+    proposal !== undefined &&
+    (proposal.stageId === 'plot_structure' || objectValue(proposal.plan)?.stageId === 'plot_structure')
+  ) {
     return normalizePlotStructureProposal(proposal, createId);
   }
   if (proposal === undefined || proposal.stageId !== 'scene_planning') return input;
@@ -93,8 +96,9 @@ function normalizePlotStructureProposal(
   proposal: Readonly<Record<string, unknown>>,
   createId: () => string,
 ): unknown {
-  const plan = objectValue(proposal.plan);
-  if (plan === undefined) return proposal;
+  const sourcePlan = objectValue(proposal.plan);
+  if (sourcePlan === undefined) return proposal;
+  const plan = restoreMisnestedPlotStructureFields(sourcePlan);
   const id = createPlotLocalIdMapper(createId);
   const plotThreads = arrayValue(plan.plotThreads).map((input, index) => {
     const item = objectValue(input) ?? {};
@@ -201,7 +205,23 @@ function normalizePlotStructureProposal(
       sceneContractIds: localIdList(item.sceneContractIds, 'scene', id),
     };
   });
-  const climaxInput = objectValue(plan.climaxContract) ?? {};
+  const climaxInput = pickObject(plan.climaxContract, [
+    'activeChoice',
+    'aftermath',
+    'allowedUnresolvedObligationIds',
+    'climaxContractId',
+    'cost',
+    'failureRisk',
+    'finalCharacterState',
+    'irreversibleStateDeltaRequirements',
+    'mustResolveObligationIds',
+    'opposingForce',
+    'predecessorStoryEventIds',
+    'primaryPlotThreadId',
+    'protagonistCharacterId',
+    'requiredSetupObligationIds',
+    'themeQuestion',
+  ]);
   const climaxRequirements = normalizeStateDeltaRequirements(
     climaxInput.irreversibleStateDeltaRequirements,
     id,
@@ -250,21 +270,92 @@ function normalizePlotStructureProposal(
   const treatments = arrayValue(plan.sceneTreatments).map((input, index) =>
     normalizePlotStructureTreatment(input, index, id),
   );
+  const definedSceneIds = new Set(
+    scenes.flatMap((scene) =>
+      typeof scene.sceneContractId === 'string' ? [scene.sceneContractId] : [],
+    ),
+  );
+  const primarySceneId = scenes[0]?.sceneContractId;
+  const availableSceneId = (value: unknown): string | null => {
+    if (typeof value === 'string' && definedSceneIds.has(value)) return value;
+    return typeof primarySceneId === 'string' ? primarySceneId : null;
+  };
+  const normalizedPlotThreads = plotThreads.map((thread) => ({
+    ...thread,
+    endSceneContractId:
+      thread.endSceneContractId === null ? null : availableSceneId(thread.endSceneContractId),
+    startSceneContractId:
+      thread.startSceneContractId === null ? null : availableSceneId(thread.startSceneContractId),
+  }));
+  const normalizedObligations = obligations.map((obligation) => ({
+    ...obligation,
+    actualPayoffSceneContractId:
+      obligation.actualPayoffSceneContractId === null
+        ? null
+        : availableSceneId(obligation.actualPayoffSceneContractId),
+    setupSceneContractId:
+      availableSceneId(obligation.setupSceneContractId) ?? obligation.setupSceneContractId,
+  }));
+  const normalizedBeats = beats.map((beat) => ({
+    ...beat,
+    sceneContractId: availableSceneId(beat.sceneContractId) ?? beat.sceneContractId,
+  }));
+  const normalizedEpisodes = episodes.map((episode) => {
+    const sceneContractIds = [...new Set(arrayValue(episode.sceneContractIds))].filter(
+      (value): value is string => typeof value === 'string' && definedSceneIds.has(value),
+    );
+    return {
+      ...episode,
+      sceneContractIds:
+        sceneContractIds.length > 0 || typeof primarySceneId !== 'string'
+          ? sceneContractIds
+          : [primarySceneId],
+    };
+  });
+  const normalizedTreatments = treatments.map((treatment) => ({
+    ...treatment,
+    sceneContractId: availableSceneId(treatment.sceneContractId) ?? treatment.sceneContractId,
+  }));
 
   return {
-    ...proposal,
+    ...(proposal.decisionProposals === undefined
+      ? {}
+      : { decisionProposals: proposal.decisionProposals }),
+    openQuestions: proposal.openQuestions,
     plan: {
-      ...plan,
       arcContracts: arcs,
-      beatContracts: beats,
+      beatContracts: normalizedBeats,
       climaxContract,
-      dramaticObligations: obligations,
-      episodeContracts: episodes,
-      plotThreads,
+      dramaticObligations: normalizedObligations,
+      episodeContracts: normalizedEpisodes,
+      plotThreads: normalizedPlotThreads,
       sceneContracts: scenes,
-      sceneTreatments: treatments,
+      sceneTreatments: normalizedTreatments,
+      themeStatement: plan.themeStatement,
     },
+    rationale: proposal.rationale,
+    stageId: 'plot_structure',
+    summary: proposal.summary,
   };
+}
+
+function restoreMisnestedPlotStructureFields(
+  plan: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+  const climax = objectValue(plan.climaxContract);
+  if (climax === undefined) return plan;
+  const restored = { ...plan };
+  for (const key of [
+    'dramaticObligations',
+    'episodeContracts',
+    'plotThreads',
+    'sceneContracts',
+    'sceneTreatments',
+    'themeStatement',
+  ] as const) {
+    if (!(key in restored) && key in climax) restored[key] = climax[key];
+  }
+  return restored;
 }
 
 type PlotLocalIdMapper = (namespace: string, value: unknown, fallback: string) => string;
