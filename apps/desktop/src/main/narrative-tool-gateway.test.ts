@@ -32,6 +32,7 @@ import {
   PRODUCTION_START_SCENE_DIRECTING_AGENT_RUN_OPERATION,
   PRODUCTION_START_SCENE_SHOT_AGENT_RUN_OPERATION,
   PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_OPERATION,
+  PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION,
   PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_OPERATION,
   PRODUCTION_GET_STORYBOARD_WORKSPACE_OPERATION,
   PRODUCTION_PREPARE_SCENE_MEDIA_HANDOFF_OPERATION,
@@ -86,6 +87,7 @@ const SCRIPT_HANDOFF_ID = 'ce29ea2e-e5ec-42e6-8bf9-66581664c98a';
 const SCRIPT_HANDOFF_VERSION_ID = '1956cb42-2cb7-47f4-85b7-14b5d91ac330';
 const CREATIVE_BRIEF_RUN_ID = '2cc37f60-971b-4e8c-883d-5923068d633a';
 const AUTONOMOUS_PROJECT_RUN_ID = '102f4e65-ff35-4f51-a2ee-47f974b52326';
+const AUTONOMOUS_SCENE_RUN_ID = '5d60e2c4-4fcf-4621-aec4-11928d518771';
 const EPISODE_CONTRACT_ID = '45540d50-dc6e-48ba-936c-08137626cc9b';
 const SECOND_EPISODE_CONTRACT_ID = 'f2de6164-2ee2-4ec8-8e2d-8aa06a4b56b3';
 const NARRATIVE_REALIZATION_ID = '1783f972-92c8-4d7c-80b8-3df8e9a514b1';
@@ -679,6 +681,7 @@ describe('NarrativeToolGateway', () => {
         'script.start_episode_draft',
         'script.start_remaining_drafts',
         'storyboard.get_scene',
+        'storyboard.autonomously_remake_scene',
         'storyboard.check_scene_continuity',
         'storyboard.get_panel_candidate',
         'storyboard.get_shot_candidate',
@@ -1617,6 +1620,51 @@ describe('NarrativeToolGateway', () => {
       .map(([input]) => input)
       .find((input) => input.operation === PRODUCTION_START_SCENE_SHOT_AGENT_RUN_OPERATION);
     expect(startRequest?.payload).toMatchObject({ instruction, scriptSceneId: SCRIPT_SCENE_ID });
+  });
+
+  it('hands an explicitly authorized AI scene edit to one durable auto-adopt pipeline', async () => {
+    const request = directingRequest();
+    const gateway = await startGateway(request);
+    const client = await connect(
+      gateway.issue(PROJECT_ID, {
+        modelId: 'mimo-v2.5-pro',
+        provider: 'openai-compatible',
+        reasoningEffort: 'medium',
+      }),
+    );
+    const instruction =
+      '只修改第14镜的克制收尾，保持14镜和60秒不变，并自动完成分镜、连续性、预演和发布，不要让我手工确认。';
+
+    const result = await client.callTool({
+      arguments: { episodeNumber: 1, instruction, restartFrom: 'shots', sceneNumber: 1 },
+      name: 'storyboard.autonomously_remake_scene',
+    });
+
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      currentStage: '镜头设计',
+      message: expect.stringContaining('不需要逐步确认'),
+      progress: { completed: 1, total: 3 },
+      scene: { episodeNumber: 1, heading: '内·旧灯塔一层·夜', sceneNumber: 1 },
+      status: 'running',
+    });
+    expect(JSON.stringify(result.structuredContent)).not.toMatch(
+      /candidateId|projectId|runId|scriptSceneId|VersionId/u,
+    );
+    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
+      NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
+      PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION,
+    ]);
+    const startRequest = request.mock.calls
+      .map(([input]) => input)
+      .find((input) => input.operation === PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION);
+    expect(startRequest?.payload).toMatchObject({
+      instruction,
+      provider: { modelId: 'mimo-v2.5-pro' },
+      restartFromStageId: 'shots',
+      scriptSceneId: SCRIPT_SCENE_ID,
+    });
   });
 
   it('starts key-frame board design from an ordinary creator request', async () => {
@@ -2581,6 +2629,35 @@ function directingRequest(readiness: 'actionable' | 'none' | 'stale' = 'none') {
     }
     if (request.operation === PRODUCTION_START_STORYBOARD_PANEL_AGENT_RUN_OPERATION) {
       return storyboardPanelWorkspaceSuccess(request, panelEmptyWorkspace);
+    }
+    if (request.operation === PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: {
+          activeStageId: 'shots',
+          authorization: 'user_scoped_auto_adopt',
+          blocked: null,
+          childRunId: null,
+          completedAt: null,
+          completedStageIds: ['directing'],
+          createdAt: NOW,
+          failure: null,
+          policy: 'auto_adopt_with_gates',
+          progress: { completed: 1, total: 3 },
+          projectId: PROJECT_ID,
+          resumeCount: 0,
+          runId: AUTONOMOUS_SCENE_RUN_ID,
+          scriptSceneId: SCRIPT_SCENE_ID,
+          stageAttempt: 0,
+          status: 'running',
+          target: 'storyboard_formal',
+          updatedAt: NOW,
+          version: 2,
+        },
+      };
     }
     throw new Error(`Unexpected Kernel operation: ${request.operation}`);
   });

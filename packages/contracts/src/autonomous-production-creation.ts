@@ -195,6 +195,7 @@ export const productionStartAutonomousSceneCreationRequestSchema = requestSchema
     instruction: z.string().trim().min(1).max(4_000),
     projectId: projectIdSchema,
     provider: storyAgentProviderSchema,
+    restartFromStageId: autonomousSceneCreationStageIdSchema.nullable().optional(),
     scriptSceneId: z.uuid(),
     target: z.literal('storyboard_formal'),
   },

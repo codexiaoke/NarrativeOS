@@ -313,6 +313,55 @@ describe('SqliteAutonomousSceneCreationRepository', () => {
     await repository.close();
     await fixture.projects.close();
   });
+
+  it('can deliberately restart from an AI-selected downstream stage', async () => {
+    const fixture = await createFixture();
+    const readySceneId = randomUUID();
+    const incompleteSceneId = randomUUID();
+    const database = new Database(fixture.databasePath);
+    try {
+      seedReadyDirecting(database, fixture.scope.projectId, readySceneId);
+      seedReadyShotSequence(database, fixture.scope.projectId, readySceneId);
+    } finally {
+      database.close();
+    }
+    const repository = await SqliteAutonomousSceneCreationRepository.open(fixture.scope);
+
+    const deliberateRestart = repository.startOrReplay({
+      createdAt: timestamp(0),
+      idempotencyKey: randomUUID(),
+      instruction: '只重做镜头与下游分镜板，然后自动重新发布。',
+      intentHash: '1'.repeat(64),
+      provider,
+      restartFromStageId: 'shots',
+      runId: randomUUID(),
+      scriptSceneId: readySceneId,
+    });
+    expect(deliberateRestart.run).toMatchObject({
+      activeStageId: 'shots',
+      completedStageIds: ['directing'],
+      status: 'queued',
+    });
+
+    const missingUpstreamWins = repository.startOrReplay({
+      createdAt: timestamp(1),
+      idempotencyKey: randomUUID(),
+      instruction: '只重做分镜板。',
+      intentHash: '2'.repeat(64),
+      provider,
+      restartFromStageId: 'storyboard_panels',
+      runId: randomUUID(),
+      scriptSceneId: incompleteSceneId,
+    });
+    expect(missingUpstreamWins.run).toMatchObject({
+      activeStageId: 'directing',
+      completedStageIds: [],
+      status: 'queued',
+    });
+
+    await repository.close();
+    await fixture.projects.close();
+  });
 });
 
 async function createFixture() {

@@ -24,6 +24,7 @@ describe('autonomous scene production contracts', () => {
         modelId: 'qwen3',
         providerId: 'loopback_openai',
       },
+      restartFromStageId: 'shots',
       scriptSceneId,
       target: 'storyboard_formal',
     });
@@ -39,6 +40,7 @@ describe('autonomous scene production contracts', () => {
     });
 
     expect(start.operation).toBe('production.startAutonomousSceneCreation');
+    expect(start.payload.restartFromStageId).toBe('shots');
     expect(get.payload).toEqual({ projectId, runId: null, scriptSceneId });
     expect(cancel.operation).toBe('production.cancelAutonomousSceneCreation');
     expect(

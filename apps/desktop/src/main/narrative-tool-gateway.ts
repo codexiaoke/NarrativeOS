@@ -87,6 +87,9 @@ const directingSceneArgumentsSchema = z.object({
 const directingStartSceneArgumentsSchema = directingSceneArgumentsSchema.extend({
   instruction: z.string().trim().min(1).max(4_000),
 });
+const storyboardAutonomousRemakeSceneArgumentsSchema = directingStartSceneArgumentsSchema.extend({
+  restartFrom: z.enum(['directing', 'shots', 'storyboard_panels']),
+});
 const directingReviewSceneArgumentsSchema = directingSceneArgumentsSchema.extend({
   decision: z.enum(['adopt', 'reject']),
 });
@@ -459,7 +462,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'directing.start_scene_design',
       {
         description:
-          '仅当用户明确要求设计、调整或重做某一场的导演表达时调用。按普通集数和场次启动受限导演子 Agent，结果只进入右侧待确认，不会自动写入正式方案。',
+          '仅当用户明确要求设计、调整或重做某一场的导演表达，并且希望先看候选、逐步确认时调用。按普通集数和场次启动受限导演子 Agent，结果只进入右侧待确认，不会自动写入正式方案。若用户授权 AI 自动完成、自动采用或不要手工操作，改用 storyboard.autonomously_remake_scene。',
         inputSchema: directingStartSceneArgumentsSchema.shape,
       },
       async ({ episodeNumber, instruction, sceneNumber }) =>
@@ -505,7 +508,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyboard.start_scene_shots',
       {
         description:
-          '当用户用自然语言提出某一场想怎么拍、希望几个镜头、节奏或视角时调用。按普通集数和场次启动分镜子 Agent；结果只进入右侧待确认，不自动改正式分镜。',
+          '当用户用自然语言提出某一场想怎么拍、希望几个镜头、节奏或视角，并且希望先看候选、逐步确认时调用。按普通集数和场次启动分镜子 Agent；结果只进入右侧待确认，不自动改正式分镜。若用户授权 AI 自动完成、自动采用或不要手工操作，改用 storyboard.autonomously_remake_scene。',
         inputSchema: directingStartSceneArgumentsSchema.shape,
       },
       async ({ episodeNumber, instruction, sceneNumber }) =>
@@ -514,6 +517,23 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             { episodeNumber, sceneNumber },
             instruction,
             await this.#resolveStoryAgentProvider(capability),
+          ),
+        ),
+    );
+    server.registerTool(
+      'storyboard.autonomously_remake_scene',
+      {
+        description:
+          '仅当用户明确授权 AI 自动修改或重做某一场、自动采用并且不要逐步确认/不要手工操作时调用，而且一次请求只调用一次。它会从 restartFrom 指定层开始交给 Kernel 耐久流程：修改导演表达用 directing，修改镜头数量、内容、表演、摄影或声音用 shots，只修改关键画面/分镜板用 storyboard_panels；随后自动补齐所有下游内容，通过质量门后自动采用，并重新检查连续性、建立节奏预演和正式发布。调用后不要再拆成 start/review/check 工具循环。',
+        inputSchema: storyboardAutonomousRemakeSceneArgumentsSchema.shape,
+      },
+      async ({ episodeNumber, instruction, restartFrom, sceneNumber }) =>
+        runTool(async () =>
+          directing.autonomouslyRemakeScene(
+            { episodeNumber, sceneNumber },
+            instruction,
+            await this.#resolveStoryAgentProvider(capability),
+            restartFrom,
           ),
         ),
     );
@@ -541,7 +561,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyboard.start_scene_board',
       {
         description:
-          '当用户在已有正式镜头顺序上，希望安排分镜草图、关键画面、动作转折画面或画板密度时调用。按普通集数和场次启动分镜板子 Agent；结果只进入右侧待确认，不自动改正式分镜板。',
+          '当用户在已有正式镜头顺序上，希望安排分镜草图、关键画面、动作转折画面或画板密度，并且希望先看候选、逐步确认时调用。按普通集数和场次启动分镜板子 Agent；结果只进入右侧待确认，不自动改正式分镜板。若用户授权 AI 自动完成、自动采用或不要手工操作，改用 storyboard.autonomously_remake_scene。',
         inputSchema: directingStartSceneArgumentsSchema.shape,
       },
       async ({ episodeNumber, instruction, sceneNumber }) =>

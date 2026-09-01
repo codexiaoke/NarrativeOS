@@ -244,10 +244,8 @@ export function ProjectSpacePanel({
         // eslint-disable-next-line react-hooks/set-state-in-effect
         setInteractionMode('follow');
       }
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       applyFocus(focusRequest);
     } else {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setPendingFocus(focusRequest);
     }
   }, [applyFocus, focusRequest, interactionMode, project.projectId]);
@@ -508,6 +506,7 @@ export function ProjectSpacePanel({
         instruction: AUTONOMOUS_SCENE_CREATION_INSTRUCTION,
         projectId: project.projectId,
         provider,
+        restartFromStageId: 'directing',
         scriptSceneId,
         target: 'storyboard_formal',
       });

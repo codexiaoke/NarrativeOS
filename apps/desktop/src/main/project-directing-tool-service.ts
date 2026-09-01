@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import {
+  createProductionStartAutonomousSceneCreationRequest,
   createNarrativeGetScreenplayAgentWorkspaceRequest,
   createNarrativeGetStructuredScriptRequest,
   createProductionAdoptSceneDirectingAgentCandidateRequest,
@@ -37,6 +38,8 @@ import {
   productionGetSceneMediaHandoffResponseSchema,
   productionGetStoryboardReleaseWorkspaceResponseSchema,
   productionPrepareSceneMediaHandoffResponseSchema,
+  productionStartAutonomousSceneCreationResponseSchema,
+  type AutonomousSceneCreationStageId,
   type ScreenplayAgentWorkspace,
   type SceneDirectingAgentWorkspace,
   type SceneShotAgentWorkspace,
@@ -109,6 +112,41 @@ export class ProjectDirectingToolService {
       ...compactWorkspace(scene, response.result),
       message: `${sceneLabel(scene)}的导演方案已经开始设计，完成后会出现在右侧待确认。`,
       status: response.result.activeRun?.status ?? 'prepared',
+    };
+  }
+
+  public async autonomouslyRemakeScene(
+    locator: OrdinarySceneLocator,
+    instruction: string,
+    provider: StoryAgentProvider,
+    restartFromStageId: AutonomousSceneCreationStageId,
+  ) {
+    const projectId = this.#requireProjectId();
+    const scene = await this.#resolveScene(locator);
+    const response = productionStartAutonomousSceneCreationResponseSchema.parse(
+      await this.#kernel.request(
+        createProductionStartAutonomousSceneCreationRequest(randomUUID(), {
+          idempotencyKey: randomUUID(),
+          instruction,
+          projectId,
+          provider,
+          restartFromStageId,
+          scriptSceneId: scene.scriptSceneId,
+          target: 'storyboard_formal',
+        }),
+      ),
+    );
+    if (!response.ok) throw kernelFailure(response.error);
+    return {
+      contractVersion: 1,
+      currentStage:
+        response.result.activeStageId === null
+          ? null
+          : autonomousSceneStageLabel(response.result.activeStageId),
+      message: `${sceneLabel(scene)}已交给一条龙改版流程；镜头、分镜板、连续性、预演和正式发布会按需自动更新，不需要逐步确认。`,
+      progress: response.result.progress,
+      scene: publicScene(scene),
+      status: response.result.status,
     };
   }
 
@@ -749,6 +787,14 @@ function continuityOverallLabel(result: 'fail' | 'pass' | 'unknown' | 'warning')
     unknown: '待确认',
     warning: '需要注意',
   }[result];
+}
+
+function autonomousSceneStageLabel(stageId: AutonomousSceneCreationStageId): string {
+  return {
+    directing: '场面导演',
+    shots: '镜头设计',
+    storyboard_panels: '完整分镜板与发布',
+  }[stageId];
 }
 
 function sceneLabel(scene: ResolvedScene): string {

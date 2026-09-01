@@ -99,6 +99,7 @@ export class SqliteAutonomousSceneCreationRepository {
     readonly instruction: string;
     readonly intentHash: string;
     readonly provider: StoryAgentProvider;
+    readonly restartFromStageId?: AutonomousSceneCreationStageId | null;
     readonly runId: string;
     readonly scriptSceneId: string;
   }): AutonomousSceneCreationExecution {
@@ -113,7 +114,10 @@ export class SqliteAutonomousSceneCreationRepository {
       if (this.#findActive(input.scriptSceneId) !== undefined) {
         conflict('An autonomous scene creation run is already active for this scene.');
       }
-      const checkpoint = this.#resolveExistingSceneCheckpoint(input.scriptSceneId);
+      const checkpoint = this.#resolveExistingSceneCheckpoint(
+        input.scriptSceneId,
+        input.restartFromStageId ?? null,
+      );
       const completedAt = checkpoint.status === 'completed' ? input.createdAt : null;
       this.database
         .prepare(
@@ -161,7 +165,10 @@ export class SqliteAutonomousSceneCreationRepository {
     })();
   }
 
-  #resolveExistingSceneCheckpoint(scriptSceneId: string): ExistingSceneCheckpoint {
+  #resolveExistingSceneCheckpoint(
+    scriptSceneId: string,
+    restartFromStageId: AutonomousSceneCreationStageId | null,
+  ): ExistingSceneCheckpoint {
     const directingPlanCount = this.database
       .prepare(
         `SELECT COUNT(DISTINCT plan_kind) AS count
@@ -172,7 +179,10 @@ export class SqliteAutonomousSceneCreationRepository {
       )
       .get(this.projectId, scriptSceneId) as { readonly count: number };
     if (directingPlanCount.count !== 3) {
-      return { activeStageId: 'directing', completedStageIds: [], status: 'queued' };
+      return forceRestartCheckpoint(
+        { activeStageId: 'directing', completedStageIds: [], status: 'queued' },
+        restartFromStageId,
+      );
     }
 
     const shotSequence = this.database
@@ -186,11 +196,14 @@ export class SqliteAutonomousSceneCreationRepository {
       )
       .get(this.projectId, scriptSceneId) as { readonly versionId: string } | undefined;
     if (shotSequence === undefined) {
-      return {
-        activeStageId: 'shots',
-        completedStageIds: ['directing'],
-        status: 'queued',
-      };
+      return forceRestartCheckpoint(
+        {
+          activeStageId: 'shots',
+          completedStageIds: ['directing'],
+          status: 'queued',
+        },
+        restartFromStageId,
+      );
     }
 
     const releasedStoryboard = this.database
@@ -205,18 +218,24 @@ export class SqliteAutonomousSceneCreationRepository {
       )
       .get(this.projectId, scriptSceneId, shotSequence.versionId);
     if (releasedStoryboard === undefined) {
-      return {
-        activeStageId: 'storyboard_panels',
-        completedStageIds: ['directing', 'shots'],
-        status: 'queued',
-      };
+      return forceRestartCheckpoint(
+        {
+          activeStageId: 'storyboard_panels',
+          completedStageIds: ['directing', 'shots'],
+          status: 'queued',
+        },
+        restartFromStageId,
+      );
     }
 
-    return {
-      activeStageId: null,
-      completedStageIds: ['directing', 'shots', 'storyboard_panels'],
-      status: 'completed',
-    };
+    return forceRestartCheckpoint(
+      {
+        activeStageId: null,
+        completedStageIds: ['directing', 'shots', 'storyboard_panels'],
+        status: 'completed',
+      },
+      restartFromStageId,
+    );
   }
 
   public getExecution(
@@ -708,6 +727,22 @@ const RUN_SELECTION = `SELECT
   failure_message AS failureMessage, cancel_requested AS cancelRequested,
   created_at AS createdAt, updated_at AS updatedAt, completed_at AS completedAt
 FROM production_autonomous_scene_creation_runs`;
+
+function forceRestartCheckpoint(
+  existing: ExistingSceneCheckpoint,
+  restartFromStageId: AutonomousSceneCreationStageId | null,
+): ExistingSceneCheckpoint {
+  if (restartFromStageId === null) return existing;
+  const requestedIndex = STAGES.indexOf(restartFromStageId);
+  const missingIndex =
+    existing.activeStageId === null ? STAGES.length : STAGES.indexOf(existing.activeStageId);
+  const startIndex = Math.min(requestedIndex, missingIndex);
+  return {
+    activeStageId: STAGES[startIndex] ?? null,
+    completedStageIds: STAGES.slice(0, startIndex),
+    status: 'queued',
+  };
+}
 
 function mapExecution(row: AutonomousSceneRunRow): AutonomousSceneCreationExecution {
   const completedStageIds = parseCompletedStageIds(row.completedStageIdsJson);

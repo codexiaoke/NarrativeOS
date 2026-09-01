@@ -322,6 +322,7 @@ describe('ProjectSpacePanel', () => {
         modelId: 'deepseek-chat',
         providerId: 'deepseek',
       },
+      restartFromStageId: 'directing',
       scriptSceneId: SCRIPT_SCENE_ID,
       target: 'storyboard_formal',
     });

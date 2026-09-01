@@ -75,6 +75,7 @@ export class AutonomousSceneCreationService {
         JSON.stringify({
           instruction: input.instruction,
           provider: input.provider,
+          restartFromStageId: input.restartFromStageId ?? null,
           scriptSceneId: input.scriptSceneId,
           target: input.target,
         }),
@@ -87,6 +88,7 @@ export class AutonomousSceneCreationService {
         instruction: input.instruction,
         intentHash,
         provider: input.provider,
+        restartFromStageId: input.restartFromStageId ?? null,
         runId: randomUUID(),
         scriptSceneId: input.scriptSceneId,
       }),
