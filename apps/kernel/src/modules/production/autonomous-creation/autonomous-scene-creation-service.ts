@@ -30,6 +30,7 @@ type StageWorkspace =
   SceneDirectingAgentWorkspace | SceneShotAgentWorkspace | StoryboardPanelAgentWorkspace;
 
 export class AutonomousSceneCreationService {
+  readonly #childCancellationTasks = new Map<string, Promise<void>>();
   readonly #controllers = new Map<string, AbortController>();
   readonly #resumeLocks = new Map<string, Promise<AutonomousSceneCreationExecution>>();
   readonly #tasks = new Map<string, Promise<void>>();
@@ -157,6 +158,7 @@ export class AutonomousSceneCreationService {
   public async close(): Promise<void> {
     for (const controller of this.#controllers.values()) controller.abort();
     await Promise.allSettled(this.#tasks.values());
+    this.#childCancellationTasks.clear();
   }
 
   #kick(execution: AutonomousSceneCreationExecution): void {
@@ -499,10 +501,24 @@ export class AutonomousSceneCreationService {
     stageId: AutonomousSceneCreationStageId,
     childRunId: string,
   ): Promise<void> {
+    const key = `${projectId}:${stageId}:${childRunId}`;
+    const existing = this.#childCancellationTasks.get(key);
+    if (existing !== undefined) return existing;
     const input = { projectId, runId: childRunId };
-    if (stageId === 'directing') await this.options.directing.cancel(input);
-    else if (stageId === 'shots') await this.options.shots.cancel(input);
-    else await this.options.panels.cancel(input);
+    const task = (
+      stageId === 'directing'
+        ? this.options.directing.cancel(input)
+        : stageId === 'shots'
+          ? this.options.shots.cancel(input)
+          : this.options.panels.cancel(input)
+    )
+      .then(() => undefined)
+      .catch((error: unknown) => {
+        this.#childCancellationTasks.delete(key);
+        throw error;
+      });
+    this.#childCancellationTasks.set(key, task);
+    return task;
   }
 
   async #assertActive(
