@@ -209,6 +209,54 @@ describe('SqliteAutonomousSceneCreationRepository', () => {
     await repository.close();
     await fixture.projects.close();
   });
+
+  it('starts from the first missing formal production stage', async () => {
+    const fixture = await createFixture();
+    const directingReadySceneId = randomUUID();
+    const shotsReadySceneId = randomUUID();
+    const database = new Database(fixture.databasePath);
+    try {
+      seedReadyDirecting(database, fixture.scope.projectId, directingReadySceneId);
+      seedReadyDirecting(database, fixture.scope.projectId, shotsReadySceneId);
+      seedReadyShotSequence(database, fixture.scope.projectId, shotsReadySceneId);
+    } finally {
+      database.close();
+    }
+    const repository = await SqliteAutonomousSceneCreationRepository.open(fixture.scope);
+
+    const directingCheckpoint = repository.startOrReplay({
+      createdAt: timestamp(0),
+      idempotencyKey: randomUUID(),
+      instruction: '从正式导演成果继续制作。',
+      intentHash: 'e'.repeat(64),
+      provider,
+      runId: randomUUID(),
+      scriptSceneId: directingReadySceneId,
+    });
+    expect(directingCheckpoint.run).toMatchObject({
+      activeStageId: 'shots',
+      completedStageIds: ['directing'],
+      status: 'queued',
+    });
+
+    const shotsCheckpoint = repository.startOrReplay({
+      createdAt: timestamp(1),
+      idempotencyKey: randomUUID(),
+      instruction: '从正式镜头成果继续制作。',
+      intentHash: 'f'.repeat(64),
+      provider,
+      runId: randomUUID(),
+      scriptSceneId: shotsReadySceneId,
+    });
+    expect(shotsCheckpoint.run).toMatchObject({
+      activeStageId: 'storyboard_panels',
+      completedStageIds: ['directing', 'shots'],
+      status: 'queued',
+    });
+
+    await repository.close();
+    await fixture.projects.close();
+  });
 });
 
 async function createFixture() {
@@ -236,4 +284,73 @@ function timestamp(offsetSeconds: number): string {
 function count(database: Database.Database, table: string): number {
   return (database.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get() as { count: number })
     .count;
+}
+
+function seedReadyDirecting(
+  database: Database.Database,
+  projectId: string,
+  scriptSceneId: string,
+): void {
+  database.transaction(() => {
+    for (const planKind of ['scene_dramatic_analysis', 'staging_plan', 'coverage_plan']) {
+      const planId = randomUUID();
+      const versionId = randomUUID();
+      database
+        .prepare(
+          `INSERT INTO production_directing_plan_identities
+            (plan_id, project_id, plan_kind, script_scene_id, current_version_id, created_at)
+          VALUES (?, ?, ?, ?, NULL, ?)`,
+        )
+        .run(planId, projectId, planKind, scriptSceneId, timestamp(0));
+      database
+        .prepare(
+          `INSERT INTO production_directing_plan_versions
+            (version_id, plan_id, project_id, plan_kind, version, parent_version_id,
+              script_scene_id, content_hash, snapshot_json, reason, created_by, created_at)
+          VALUES (?, ?, ?, ?, 1, NULL, ?, ?, '{}', '测试正式导演检查点', 'user', ?)`,
+        )
+        .run(versionId, planId, projectId, planKind, scriptSceneId, 'a'.repeat(64), timestamp(0));
+      database
+        .prepare(
+          `UPDATE production_directing_plan_identities
+          SET current_version_id = ? WHERE plan_id = ?`,
+        )
+        .run(versionId, planId);
+    }
+  })();
+}
+
+function seedReadyShotSequence(
+  database: Database.Database,
+  projectId: string,
+  scriptSceneId: string,
+): void {
+  database.transaction(() => {
+    const sequenceId = randomUUID();
+    const versionId = randomUUID();
+    database
+      .prepare(
+        `INSERT INTO production_shot_sequences
+          (shot_sequence_id, project_id, script_scene_id, current_sequence_version_id, created_at)
+        VALUES (?, ?, ?, NULL, ?)`,
+      )
+      .run(sequenceId, projectId, scriptSceneId, timestamp(0));
+    database
+      .prepare(
+        `INSERT INTO production_shot_sequence_versions
+          (shot_sequence_version_id, shot_sequence_id, project_id, script_scene_id, version,
+            parent_version_id, total_duration_frames, frame_rate_numerator,
+            frame_rate_denominator, readiness, content_hash, snapshot_json, reason,
+            created_by, created_at)
+        VALUES (?, ?, ?, ?, 1, NULL, 1800, 30, 1, 'ready', ?, '{}',
+          '测试正式镜头检查点', 'user', ?)`,
+      )
+      .run(versionId, sequenceId, projectId, scriptSceneId, 'b'.repeat(64), timestamp(0));
+    database
+      .prepare(
+        `UPDATE production_shot_sequences
+        SET current_sequence_version_id = ? WHERE shot_sequence_id = ?`,
+      )
+      .run(versionId, sequenceId);
+  })();
 }

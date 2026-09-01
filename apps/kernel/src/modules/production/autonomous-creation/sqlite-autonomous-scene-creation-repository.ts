@@ -50,6 +50,12 @@ interface AutonomousSceneRunRow {
   readonly version: number;
 }
 
+interface ExistingSceneCheckpoint {
+  readonly activeStageId: AutonomousSceneCreationStageId | null;
+  readonly completedStageIds: readonly AutonomousSceneCreationStageId[];
+  readonly status: 'completed' | 'queued';
+}
+
 export interface AutonomousSceneCreationExecution {
   readonly cancelRequested: boolean;
   readonly instruction: string;
@@ -107,6 +113,8 @@ export class SqliteAutonomousSceneCreationRepository {
       if (this.#findActive(input.scriptSceneId) !== undefined) {
         conflict('An autonomous scene creation run is already active for this scene.');
       }
+      const checkpoint = this.#resolveExistingSceneCheckpoint(input.scriptSceneId);
+      const completedAt = checkpoint.status === 'completed' ? input.createdAt : null;
       this.database
         .prepare(
           `INSERT INTO production_autonomous_scene_creation_runs (
@@ -118,8 +126,8 @@ export class SqliteAutonomousSceneCreationRepository {
             created_at, updated_at, completed_at
           ) VALUES (
             ?, ?, ?, 'storyboard_formal', 'auto_adopt_with_gates',
-            'user_scoped_auto_adopt', ?, ?, ?, ?, 'queued', 'directing', NULL,
-            '[]', 0, 0, 1, NULL, NULL, NULL, NULL, 0, NULL, ?, ?, NULL
+            'user_scoped_auto_adopt', ?, ?, ?, ?, ?, ?, NULL,
+            ?, 0, 0, 1, NULL, NULL, NULL, NULL, 0, NULL, ?, ?, ?
           )`,
         )
         .run(
@@ -130,19 +138,85 @@ export class SqliteAutonomousSceneCreationRepository {
           JSON.stringify(input.provider),
           input.idempotencyKey,
           input.intentHash,
+          checkpoint.status,
+          checkpoint.activeStageId,
+          JSON.stringify(checkpoint.completedStageIds),
           input.createdAt,
           input.createdAt,
+          completedAt,
         );
       this.#recordEvent({
         eventType: 'RunCreated',
         occurredAt: input.createdAt,
-        payload: { authorization: 'user_scoped_auto_adopt', target: 'storyboard_formal' },
+        payload: {
+          authorization: 'user_scoped_auto_adopt',
+          reusedFormalStageIds: checkpoint.completedStageIds,
+          target: 'storyboard_formal',
+        },
         runId: input.runId,
         scriptSceneId: input.scriptSceneId,
-        stageId: 'directing',
+        stageId: checkpoint.activeStageId ?? 'storyboard_panels',
       });
       return this.getExecution(input.runId, input.scriptSceneId);
     })();
+  }
+
+  #resolveExistingSceneCheckpoint(scriptSceneId: string): ExistingSceneCheckpoint {
+    const directingPlanCount = this.database
+      .prepare(
+        `SELECT COUNT(DISTINCT plan_kind) AS count
+        FROM production_directing_plan_identities
+        WHERE project_id = ? AND script_scene_id = ?
+          AND plan_kind IN ('scene_dramatic_analysis', 'staging_plan', 'coverage_plan')
+          AND current_version_id IS NOT NULL`,
+      )
+      .get(this.projectId, scriptSceneId) as { readonly count: number };
+    if (directingPlanCount.count !== 3) {
+      return { activeStageId: 'directing', completedStageIds: [], status: 'queued' };
+    }
+
+    const shotSequence = this.database
+      .prepare(
+        `SELECT sequence.current_sequence_version_id AS versionId
+        FROM production_shot_sequences AS sequence
+        JOIN production_shot_sequence_versions AS version
+          ON version.shot_sequence_version_id = sequence.current_sequence_version_id
+        WHERE sequence.project_id = ? AND sequence.script_scene_id = ?
+          AND version.readiness = 'ready'`,
+      )
+      .get(this.projectId, scriptSceneId) as { readonly versionId: string } | undefined;
+    if (shotSequence === undefined) {
+      return {
+        activeStageId: 'shots',
+        completedStageIds: ['directing'],
+        status: 'queued',
+      };
+    }
+
+    const releasedStoryboard = this.database
+      .prepare(
+        `SELECT 1
+        FROM production_storyboard_release_bindings AS binding
+        JOIN production_storyboard_releases AS release
+          ON release.storyboard_release_id = binding.current_storyboard_release_id
+        WHERE binding.project_id = ? AND binding.script_scene_id = ?
+          AND release.lifecycle = 'released'
+          AND release.shot_sequence_version_id = ?`,
+      )
+      .get(this.projectId, scriptSceneId, shotSequence.versionId);
+    if (releasedStoryboard === undefined) {
+      return {
+        activeStageId: 'storyboard_panels',
+        completedStageIds: ['directing', 'shots'],
+        status: 'queued',
+      };
+    }
+
+    return {
+      activeStageId: null,
+      completedStageIds: ['directing', 'shots', 'storyboard_panels'],
+      status: 'completed',
+    };
   }
 
   public getExecution(
