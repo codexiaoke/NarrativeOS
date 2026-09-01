@@ -23,6 +23,10 @@ import {
   PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_CHANNEL,
   PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_CHANNEL,
   PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_CHANNEL,
+  PRODUCTION_START_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
+  PRODUCTION_GET_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
+  PRODUCTION_RETRY_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
+  PRODUCTION_CANCEL_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
   PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL,
   PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_CHANNEL,
   PRODUCTION_GET_SCENE_MEDIA_HANDOFF_CHANNEL,
@@ -189,6 +193,138 @@ describe('desktop project IPC', () => {
       }),
     ).resolves.toMatchObject({ error: { code: 'VALIDATION_ERROR' }, ok: false });
     expect(request).toHaveBeenCalledTimes(3);
+    dispose();
+    expect(electron.handlers.size).toBe(0);
+  });
+
+  it('forwards the storyboard image generation lifecycle through typed IPC', async () => {
+    const runId = randomUUID();
+    const scriptSceneId = randomUUID();
+    const unitId = randomUUID();
+    const baseUnit = {
+      artifactId: null,
+      boundPanelVersionId: null,
+      boundTimingPlanVersionId: null,
+      completedAt: null,
+      executionRequestId: randomUUID(),
+      failure: null,
+      originalPanelVersionId: randomUUID(),
+      promptHash: 'a'.repeat(64),
+      status: 'running' as const,
+      unitId,
+      updatedAt: '2026-09-01T00:00:01.000Z',
+    };
+    const baseRun = {
+      activeUnitId: unitId,
+      blocked: null,
+      completedAt: null,
+      createdAt: '2026-09-01T00:00:00.000Z',
+      currentTimingPlanVersionId: randomUUID(),
+      failure: null,
+      generationHandoffContentHash: 'b'.repeat(64),
+      generationHandoffVersionId: randomUUID(),
+      progress: { completed: 0, total: 1 },
+      projectId: project.projectId,
+      resumeCount: 0,
+      runId,
+      scriptSceneId,
+      status: 'running' as const,
+      units: [baseUnit],
+      updatedAt: '2026-09-01T00:00:01.000Z',
+      version: 2,
+    };
+    const request = vi.fn(async (kernelRequest: InternalKernelRequest) => {
+      const cancelled = kernelRequest.operation === 'production.cancelScenePanelImageGeneration';
+      return {
+        ok: true as const,
+        operation: kernelRequest.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: kernelRequest.requestId,
+        result: cancelled
+          ? {
+              ...baseRun,
+              activeUnitId: null,
+              completedAt: '2026-09-01T00:00:02.000Z',
+              status: 'cancelled' as const,
+              units: [
+                {
+                  ...baseUnit,
+                  completedAt: '2026-09-01T00:00:02.000Z',
+                  status: 'cancelled' as const,
+                },
+              ],
+              version: 3,
+            }
+          : baseRun,
+      } as InternalKernelResponse;
+    });
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+    const generationHandoffVersionId = baseRun.generationHandoffVersionId;
+
+    await expect(
+      getHandler(PRODUCTION_START_SCENE_PANEL_IMAGE_GENERATION_CHANNEL)(undefined, {
+        generationHandoffContentHash: baseRun.generationHandoffContentHash,
+        generationHandoffVersionId,
+        idempotencyKey: randomUUID(),
+        projectId: project.projectId,
+        scriptSceneId,
+      }),
+    ).resolves.toMatchObject({
+      ok: true,
+      operation: 'production.startScenePanelImageGeneration',
+      result: { runId },
+    });
+    await expect(
+      getHandler(PRODUCTION_GET_SCENE_PANEL_IMAGE_GENERATION_CHANNEL)(undefined, {
+        projectId: project.projectId,
+        runId,
+        scriptSceneId,
+      }),
+    ).resolves.toMatchObject({
+      ok: true,
+      operation: 'production.getScenePanelImageGeneration',
+      result: { runId },
+    });
+    await expect(
+      getHandler(PRODUCTION_RETRY_SCENE_PANEL_IMAGE_GENERATION_CHANNEL)(undefined, {
+        idempotencyKey: randomUUID(),
+        projectId: project.projectId,
+        runId,
+      }),
+    ).resolves.toMatchObject({
+      ok: true,
+      operation: 'production.retryScenePanelImageGeneration',
+      result: { runId },
+    });
+    await expect(
+      getHandler(PRODUCTION_CANCEL_SCENE_PANEL_IMAGE_GENERATION_CHANNEL)(undefined, {
+        idempotencyKey: randomUUID(),
+        projectId: project.projectId,
+        runId,
+      }),
+    ).resolves.toMatchObject({
+      ok: true,
+      operation: 'production.cancelScenePanelImageGeneration',
+      result: { runId, status: 'cancelled' },
+    });
+    expect(request.mock.calls.map(([kernelRequest]) => kernelRequest.operation)).toEqual([
+      'production.startScenePanelImageGeneration',
+      'production.getScenePanelImageGeneration',
+      'production.retryScenePanelImageGeneration',
+      'production.cancelScenePanelImageGeneration',
+    ]);
+
+    await expect(
+      getHandler(PRODUCTION_START_SCENE_PANEL_IMAGE_GENERATION_CHANNEL)(undefined, {
+        databasePath: '/private/project.sqlite',
+        generationHandoffContentHash: baseRun.generationHandoffContentHash,
+        generationHandoffVersionId,
+        idempotencyKey: randomUUID(),
+        projectId: project.projectId,
+        scriptSceneId,
+      }),
+    ).resolves.toMatchObject({ error: { code: 'VALIDATION_ERROR' }, ok: false });
+    expect(request).toHaveBeenCalledTimes(4);
     dispose();
     expect(electron.handlers.size).toBe(0);
   });

@@ -59,6 +59,10 @@ import {
   PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_CHANNEL,
   PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_CHANNEL,
   PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_CHANNEL,
+  PRODUCTION_START_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
+  PRODUCTION_GET_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
+  PRODUCTION_RETRY_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
+  PRODUCTION_CANCEL_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
   PRODUCTION_LIST_STORYBOARD_PANEL_AGENT_WORKSPACES_CHANNEL,
   PRODUCTION_GET_SHOT_WORKSPACE_CHANNEL,
   PRODUCTION_GET_STORYBOARD_WORKSPACE_CHANNEL,
@@ -571,6 +575,119 @@ describe('NarrativeOS preload project bridge', () => {
     ).rejects.toThrow();
     expect(electron.invoke).not.toHaveBeenCalled();
     expect('invoke' in bridge.production).toBe(false);
+  });
+
+  it('exposes typed storyboard image generation controls', async () => {
+    const scriptSceneId = '892c18d4-6055-48c9-8b9c-30b8dad10852';
+    const runId = '7e759418-c208-4910-9544-46dbedda1498';
+    const unitId = '92306edf-28cf-42d6-b30e-41c45899586c';
+    const unit = {
+      artifactId: null,
+      boundPanelVersionId: null,
+      boundTimingPlanVersionId: null,
+      completedAt: null,
+      executionRequestId: 'd3b0e589-c6a9-4425-89e4-23316618fed6',
+      failure: null,
+      originalPanelVersionId: 'e63f9f6e-e65c-4aed-882c-a872b7419487',
+      promptHash: 'a'.repeat(64),
+      status: 'running' as const,
+      unitId,
+      updatedAt: '2026-09-01T00:00:01.000Z',
+    };
+    const run = {
+      activeUnitId: unitId,
+      blocked: null,
+      completedAt: null,
+      createdAt: '2026-09-01T00:00:00.000Z',
+      currentTimingPlanVersionId: '289058e1-c79e-4c9f-a430-f288c5ae5bea',
+      failure: null,
+      generationHandoffContentHash: 'b'.repeat(64),
+      generationHandoffVersionId: 'e7f75ba4-6732-485a-95af-9e14cc388cbc',
+      progress: { completed: 0, total: 1 },
+      projectId: project.projectId,
+      resumeCount: 0,
+      runId,
+      scriptSceneId,
+      status: 'running' as const,
+      units: [unit],
+      updatedAt: '2026-09-01T00:00:01.000Z',
+      version: 2,
+    };
+    electron.invoke.mockImplementation(async (channel: string) => {
+      if (channel === PRODUCTION_START_SCENE_PANEL_IMAGE_GENERATION_CHANNEL) {
+        return successResponse('production.startScenePanelImageGeneration', run);
+      }
+      if (channel === PRODUCTION_GET_SCENE_PANEL_IMAGE_GENERATION_CHANNEL) {
+        return successResponse('production.getScenePanelImageGeneration', run);
+      }
+      if (channel === PRODUCTION_RETRY_SCENE_PANEL_IMAGE_GENERATION_CHANNEL) {
+        return successResponse('production.retryScenePanelImageGeneration', run);
+      }
+      if (channel === PRODUCTION_CANCEL_SCENE_PANEL_IMAGE_GENERATION_CHANNEL) {
+        return successResponse('production.cancelScenePanelImageGeneration', {
+          ...run,
+          activeUnitId: null,
+          completedAt: '2026-09-01T00:00:02.000Z',
+          status: 'cancelled',
+          units: [
+            {
+              ...unit,
+              completedAt: '2026-09-01T00:00:02.000Z',
+              status: 'cancelled',
+            },
+          ],
+          version: 3,
+        });
+      }
+      throw new Error('Unexpected channel');
+    });
+    const startInput = {
+      generationHandoffContentHash: run.generationHandoffContentHash,
+      generationHandoffVersionId: run.generationHandoffVersionId,
+      idempotencyKey: 'a49d64e7-b00c-4f5d-b3c4-ac540b8faf0e',
+      projectId: project.projectId,
+      scriptSceneId,
+    };
+
+    await expect(bridge.production.startScenePanelImageGeneration(startInput)).resolves.toEqual(
+      run,
+    );
+    await expect(
+      bridge.production.getScenePanelImageGeneration({
+        projectId: project.projectId,
+        runId,
+        scriptSceneId,
+      }),
+    ).resolves.toEqual(run);
+    await expect(
+      bridge.production.retryScenePanelImageGeneration({
+        idempotencyKey: '744afed7-b711-472f-bb66-990acfab67ee',
+        projectId: project.projectId,
+        runId,
+      }),
+    ).resolves.toEqual(run);
+    await expect(
+      bridge.production.cancelScenePanelImageGeneration({
+        idempotencyKey: '856c4ae0-46fa-4bc8-8ae0-f101a5fa20ce',
+        projectId: project.projectId,
+        runId,
+      }),
+    ).resolves.toMatchObject({ runId, status: 'cancelled' });
+    expect(electron.invoke.mock.calls.map(([channel]) => channel)).toEqual([
+      PRODUCTION_START_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
+      PRODUCTION_GET_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
+      PRODUCTION_RETRY_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
+      PRODUCTION_CANCEL_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
+    ]);
+
+    electron.invoke.mockClear();
+    await expect(
+      bridge.production.startScenePanelImageGeneration({
+        ...startInput,
+        databasePath: '/private/project.sqlite',
+      } as never),
+    ).rejects.toThrow();
+    expect(electron.invoke).not.toHaveBeenCalled();
   });
 
   it('treats a missing autonomous scene production run as an untouched scene', async () => {

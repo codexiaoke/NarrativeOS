@@ -58,6 +58,10 @@ import {
   PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_CHANNEL,
   PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_CHANNEL,
   PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_CHANNEL,
+  PRODUCTION_START_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
+  PRODUCTION_GET_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
+  PRODUCTION_RETRY_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
+  PRODUCTION_CANCEL_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
   NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_CHANNEL,
   NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_CHANNEL,
   NARRATIVE_START_STORY_STAGE_AGENT_RUN_CHANNEL,
@@ -193,6 +197,14 @@ import {
   productionGetAutonomousSceneCreationResponseSchema,
   productionCancelAutonomousSceneCreationRequestSchema,
   productionCancelAutonomousSceneCreationResponseSchema,
+  productionStartScenePanelImageGenerationRequestSchema,
+  productionStartScenePanelImageGenerationResponseSchema,
+  productionGetScenePanelImageGenerationRequestSchema,
+  productionGetScenePanelImageGenerationResponseSchema,
+  productionRetryScenePanelImageGenerationRequestSchema,
+  productionRetryScenePanelImageGenerationResponseSchema,
+  productionCancelScenePanelImageGenerationRequestSchema,
+  productionCancelScenePanelImageGenerationResponseSchema,
   narrativeActivateStoryWorkflowStageRequestSchema,
   narrativeActivateStoryWorkflowStageResponseSchema,
   narrativeCompleteStoryWorkflowStageRequestSchema,
@@ -508,6 +520,11 @@ import {
   type ProductionStartAutonomousSceneCreationRequest,
   type ProductionGetAutonomousSceneCreationRequest,
   type ProductionCancelAutonomousSceneCreationRequest,
+  type ProductionStartScenePanelImageGenerationRequest,
+  type ProductionGetScenePanelImageGenerationRequest,
+  type ProductionRetryScenePanelImageGenerationRequest,
+  type ProductionCancelScenePanelImageGenerationRequest,
+  type ScenePanelImageGenerationRun,
   type ProductionStartSceneShotAgentRunRequest,
   type ProductionCancelSceneShotAgentRunRequest,
   type ProductionAdoptSceneShotAgentCandidateRequest,
@@ -887,6 +904,18 @@ export interface NarrativeOSBridge {
     cancelAutonomousSceneCreation(
       input: ProductionCancelAutonomousSceneCreationRequest['payload'],
     ): Promise<AutonomousSceneCreationRun>;
+    startScenePanelImageGeneration(
+      input: ProductionStartScenePanelImageGenerationRequest['payload'],
+    ): Promise<ScenePanelImageGenerationRun>;
+    getScenePanelImageGeneration(
+      input: ProductionGetScenePanelImageGenerationRequest['payload'],
+    ): Promise<ScenePanelImageGenerationRun>;
+    retryScenePanelImageGeneration(
+      input: ProductionRetryScenePanelImageGenerationRequest['payload'],
+    ): Promise<ScenePanelImageGenerationRun>;
+    cancelScenePanelImageGeneration(
+      input: ProductionCancelScenePanelImageGenerationRequest['payload'],
+    ): Promise<ScenePanelImageGenerationRun>;
     createCoveragePlan(
       input: ProductionCreateCoveragePlanRequest['payload'],
     ): Promise<CoveragePlanVersion>;
@@ -2161,6 +2190,50 @@ const bridge: NarrativeOSBridge = Object.freeze({
         productionCancelAutonomousSceneCreationRequestSchema.shape.payload.parse(input);
       const response = productionCancelAutonomousSceneCreationResponseSchema.parse(
         await ipcRenderer.invoke(PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    startScenePanelImageGeneration: async (
+      input: ProductionStartScenePanelImageGenerationRequest['payload'],
+    ): Promise<ScenePanelImageGenerationRun> => {
+      const payload =
+        productionStartScenePanelImageGenerationRequestSchema.shape.payload.parse(input);
+      const response = productionStartScenePanelImageGenerationResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_START_SCENE_PANEL_IMAGE_GENERATION_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getScenePanelImageGeneration: async (
+      input: ProductionGetScenePanelImageGenerationRequest['payload'],
+    ): Promise<ScenePanelImageGenerationRun> => {
+      const payload =
+        productionGetScenePanelImageGenerationRequestSchema.shape.payload.parse(input);
+      const response = productionGetScenePanelImageGenerationResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_GET_SCENE_PANEL_IMAGE_GENERATION_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    retryScenePanelImageGeneration: async (
+      input: ProductionRetryScenePanelImageGenerationRequest['payload'],
+    ): Promise<ScenePanelImageGenerationRun> => {
+      const payload =
+        productionRetryScenePanelImageGenerationRequestSchema.shape.payload.parse(input);
+      const response = productionRetryScenePanelImageGenerationResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_RETRY_SCENE_PANEL_IMAGE_GENERATION_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    cancelScenePanelImageGeneration: async (
+      input: ProductionCancelScenePanelImageGenerationRequest['payload'],
+    ): Promise<ScenePanelImageGenerationRun> => {
+      const payload =
+        productionCancelScenePanelImageGenerationRequestSchema.shape.payload.parse(input);
+      const response = productionCancelScenePanelImageGenerationResponseSchema.parse(
+        await ipcRenderer.invoke(PRODUCTION_CANCEL_SCENE_PANEL_IMAGE_GENERATION_CHANNEL, payload),
       );
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;

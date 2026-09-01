@@ -99,6 +99,11 @@ import {
   createProductionGetAutonomousSceneCreationRequest,
   createProductionCancelAutonomousSceneCreationErrorResponse,
   createProductionCancelAutonomousSceneCreationRequest,
+  createProductionCancelScenePanelImageGenerationRequest,
+  createProductionGetScenePanelImageGenerationRequest,
+  createProductionRetryScenePanelImageGenerationRequest,
+  createProductionStartScenePanelImageGenerationRequest,
+  createScenePanelImageGenerationErrorResponse,
   createStoryWorkflowErrorResponse,
   createNarrativeGetStoryWorkflowRequest,
   createNarrativeActivateStoryWorkflowStageRequest,
@@ -218,6 +223,14 @@ import {
   PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_OPERATION,
   PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_CHANNEL,
   PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_OPERATION,
+  PRODUCTION_CANCEL_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
+  PRODUCTION_CANCEL_SCENE_PANEL_IMAGE_GENERATION_OPERATION,
+  PRODUCTION_GET_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
+  PRODUCTION_GET_SCENE_PANEL_IMAGE_GENERATION_OPERATION,
+  PRODUCTION_RETRY_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
+  PRODUCTION_RETRY_SCENE_PANEL_IMAGE_GENERATION_OPERATION,
+  PRODUCTION_START_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
+  PRODUCTION_START_SCENE_PANEL_IMAGE_GENERATION_OPERATION,
   NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_CHANNEL,
   NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION,
   NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_CHANNEL,
@@ -551,6 +564,14 @@ import {
   productionGetStoryboardReleaseWorkspaceResponseSchema,
   productionGetSceneMediaHandoffRequestSchema,
   productionGetSceneMediaHandoffResponseSchema,
+  productionCancelScenePanelImageGenerationRequestSchema,
+  productionCancelScenePanelImageGenerationResponseSchema,
+  productionGetScenePanelImageGenerationRequestSchema,
+  productionGetScenePanelImageGenerationResponseSchema,
+  productionRetryScenePanelImageGenerationRequestSchema,
+  productionRetryScenePanelImageGenerationResponseSchema,
+  productionStartScenePanelImageGenerationRequestSchema,
+  productionStartScenePanelImageGenerationResponseSchema,
   libraryEvaluateDirectingRulesRequestSchema,
   libraryEvaluateDirectingRulesResponseSchema,
   libraryGetDirectingKnowledgeCatalogRequestSchema,
@@ -740,6 +761,8 @@ import {
   type StoryboardReleaseResponse,
   type SceneMediaHandoffOperation,
   type SceneMediaHandoffResponse,
+  type ScenePanelImageGenerationOperation,
+  type ScenePanelImageGenerationResponse,
   type StoryAgentResponse,
   type CreativeBriefAgentResponse,
   type StoryStageAgentResponse,
@@ -1799,6 +1822,58 @@ export function registerDesktopIpc(
     payloadSchema: productionGetSceneMediaHandoffRequestSchema.shape.payload,
     responseSchema: productionGetSceneMediaHandoffResponseSchema,
   });
+  registerScenePanelImageGenerationHandler({
+    channel: PRODUCTION_START_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionStartScenePanelImageGenerationRequest(
+        requestId,
+        productionStartScenePanelImageGenerationRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_START_SCENE_PANEL_IMAGE_GENERATION_OPERATION,
+    payloadSchema: productionStartScenePanelImageGenerationRequestSchema.shape.payload,
+    responseSchema: productionStartScenePanelImageGenerationResponseSchema,
+  });
+  registerScenePanelImageGenerationHandler({
+    channel: PRODUCTION_GET_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionGetScenePanelImageGenerationRequest(
+        requestId,
+        productionGetScenePanelImageGenerationRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_GET_SCENE_PANEL_IMAGE_GENERATION_OPERATION,
+    payloadSchema: productionGetScenePanelImageGenerationRequestSchema.shape.payload,
+    responseSchema: productionGetScenePanelImageGenerationResponseSchema,
+  });
+  registerScenePanelImageGenerationHandler({
+    channel: PRODUCTION_RETRY_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionRetryScenePanelImageGenerationRequest(
+        requestId,
+        productionRetryScenePanelImageGenerationRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_RETRY_SCENE_PANEL_IMAGE_GENERATION_OPERATION,
+    payloadSchema: productionRetryScenePanelImageGenerationRequestSchema.shape.payload,
+    responseSchema: productionRetryScenePanelImageGenerationResponseSchema,
+  });
+  registerScenePanelImageGenerationHandler({
+    channel: PRODUCTION_CANCEL_SCENE_PANEL_IMAGE_GENERATION_CHANNEL,
+    createRequest: (requestId, payload) =>
+      createProductionCancelScenePanelImageGenerationRequest(
+        requestId,
+        productionCancelScenePanelImageGenerationRequestSchema.shape.payload.parse(payload),
+      ),
+    kernelClient,
+    logger,
+    operation: PRODUCTION_CANCEL_SCENE_PANEL_IMAGE_GENERATION_OPERATION,
+    payloadSchema: productionCancelScenePanelImageGenerationRequestSchema.shape.payload,
+    responseSchema: productionCancelScenePanelImageGenerationResponseSchema,
+  });
   registerVisualClassificationHandler({
     channel: PRODUCTION_GET_VISUAL_CLASSIFICATION_CHANNEL,
     createRequest: (requestId, payload) =>
@@ -2778,6 +2853,10 @@ export function registerDesktopIpc(
     ipcMain.removeHandler(PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_GET_AUTONOMOUS_SCENE_CREATION_CHANNEL);
     ipcMain.removeHandler(PRODUCTION_CANCEL_AUTONOMOUS_SCENE_CREATION_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_START_SCENE_PANEL_IMAGE_GENERATION_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_GET_SCENE_PANEL_IMAGE_GENERATION_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_RETRY_SCENE_PANEL_IMAGE_GENERATION_CHANNEL);
+    ipcMain.removeHandler(PRODUCTION_CANCEL_SCENE_PANEL_IMAGE_GENERATION_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_GET_STORY_WORKFLOW_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_CHANNEL);
@@ -3210,6 +3289,48 @@ function registerSceneMediaHandoffHandler(options: {
         const protocolError = mapProtocolError(error, requestId);
         logKernelFailure(options.logger, options.operation, protocolError, requestId);
         return createSceneMediaHandoffErrorResponse(options.operation, requestId, protocolError);
+      }
+    },
+  );
+}
+
+function registerScenePanelImageGenerationHandler(options: {
+  readonly channel: string;
+  readonly createRequest: (
+    requestId: string,
+    payload: unknown,
+  ) => Parameters<KernelClient['request']>[0];
+  readonly kernelClient: KernelClient;
+  readonly logger: Logger;
+  readonly operation: ScenePanelImageGenerationOperation;
+  readonly payloadSchema: { safeParse(payload: unknown): { readonly success: boolean } };
+  readonly responseSchema: { parse(response: unknown): ScenePanelImageGenerationResponse };
+}): void {
+  ipcMain.handle(
+    options.channel,
+    async (_event, payload: unknown): Promise<ScenePanelImageGenerationResponse> => {
+      const requestId = randomUUID();
+      if (!options.payloadSchema.safeParse(payload).success) {
+        return createScenePanelImageGenerationErrorResponse(
+          options.operation,
+          requestId,
+          validationError(requestId),
+        );
+      }
+      try {
+        return options.responseSchema.parse(
+          await options.kernelClient.request(options.createRequest(requestId, payload), {
+            timeoutMilliseconds: 30_000,
+          }),
+        );
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(options.logger, options.operation, protocolError, requestId);
+        return createScenePanelImageGenerationErrorResponse(
+          options.operation,
+          requestId,
+          protocolError,
+        );
       }
     },
   );
