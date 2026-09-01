@@ -6,27 +6,39 @@ import type {
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
 
-export interface StorylineFactEndingRepair {
-  readonly assertionId: string;
-  readonly eventIndex: number;
-  readonly fromEndWorldOrdinal: number;
-  readonly kind: 'adjusted_end_ordinal' | 'dropped_redundant_end';
-  readonly reason: 'already_ended' | 'bounded_fact' | 'duplicate_in_proposal' | 'minimum_duration';
-  readonly toEndWorldOrdinal: number | null;
-}
+export type StorylineStateDeltaRepair =
+  | {
+      readonly assertionId: string;
+      readonly eventIndex: number;
+      readonly fromEndWorldOrdinal: number;
+      readonly kind: 'adjusted_end_ordinal' | 'dropped_redundant_end';
+      readonly reason:
+        | 'already_ended'
+        | 'bounded_fact'
+        | 'duplicate_in_proposal'
+        | 'minimum_duration';
+      readonly toEndWorldOrdinal: number | null;
+    }
+  | {
+      readonly eventIndex: number;
+      readonly fromStartWorldOrdinal: number;
+      readonly kind: 'adjusted_assertion_start';
+      readonly reason: 'event_outcome';
+      readonly toStartWorldOrdinal: number;
+    };
 
-export function normalizeStorylineFactEndings(
+export function normalizeStorylineStateDeltas(
   proposal: StorylineProposal,
   baselineAssertions: readonly StoryAssertion[],
 ): {
   readonly proposal: StorylineProposal;
-  readonly repairs: readonly StorylineFactEndingRepair[];
+  readonly repairs: readonly StorylineStateDeltaRepair[];
 } {
   const assertions = new Map(
     baselineAssertions.map((assertion) => [assertion.assertionId, assertion]),
   );
   const plannedEndings = new Set<string>();
-  const repairs: StorylineFactEndingRepair[] = [];
+  const repairs: StorylineStateDeltaRepair[] = [];
   let eventIndex = 0;
   const normalizeEvent = <
     T extends StorylineProposal['events'][number] | StorylineProposal['eventRevisions'][number],
@@ -36,6 +48,31 @@ export function normalizeStorylineFactEndings(
     const currentEventIndex = eventIndex++;
     const stateDeltas: StorylineProposal['events'][number]['stateDeltas'][number][] = [];
     for (const delta of event.stateDeltas) {
+      const eventOutcomeOrdinal = event.worldRange.endOrdinal ?? event.worldRange.startOrdinal;
+      if (delta.kind === 'assert_fact') {
+        if (delta.worldRange.startOrdinal >= eventOutcomeOrdinal) {
+          stateDeltas.push(delta);
+          continue;
+        }
+        repairs.push({
+          eventIndex: currentEventIndex,
+          fromStartWorldOrdinal: delta.worldRange.startOrdinal,
+          kind: 'adjusted_assertion_start',
+          reason: 'event_outcome',
+          toStartWorldOrdinal: eventOutcomeOrdinal,
+        });
+        stateDeltas.push({
+          ...delta,
+          worldRange: {
+            endOrdinal:
+              delta.worldRange.endOrdinal === null
+                ? null
+                : Math.max(delta.worldRange.endOrdinal, eventOutcomeOrdinal),
+            startOrdinal: eventOutcomeOrdinal,
+          },
+        });
+        continue;
+      }
       if (delta.kind !== 'end_fact') {
         stateDeltas.push(delta);
         continue;
@@ -45,7 +82,6 @@ export function normalizeStorylineFactEndings(
         stateDeltas.push(delta);
         continue;
       }
-      const eventOutcomeOrdinal = event.worldRange.endOrdinal ?? event.worldRange.startOrdinal;
       const minimumEndWorldOrdinal = Math.max(
         assertion.worldRange.startOrdinal + 1,
         eventOutcomeOrdinal,

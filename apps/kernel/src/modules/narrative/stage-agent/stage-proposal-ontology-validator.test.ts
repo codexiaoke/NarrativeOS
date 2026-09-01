@@ -9,7 +9,7 @@ import type {
 } from '@narrativeos/contracts';
 
 import {
-  normalizeStorylineFactEndings,
+  normalizeStorylineStateDeltas,
   storylineProposalOntologyIssues,
   worldProposalOntologyIssues,
 } from './stage-proposal-ontology-validator';
@@ -37,9 +37,45 @@ describe('worldProposalOntologyIssues', () => {
   });
 });
 
-describe('normalizeStorylineFactEndings', () => {
+describe('normalizeStorylineStateDeltas', () => {
+  it('moves an asserted fact to the event outcome instead of rejecting the model batch', () => {
+    const proposal = storylineProposal([
+      {
+        discourseRange: null,
+        kind: 'assert_fact',
+        predicateDefinitionId: 'nos.field.character.status',
+        predicateKind: 'field',
+        subject: { storyEntityId: '123e4567-e89b-42d3-a456-426614174024' },
+        supersedesAssertionId: null,
+        value: { kind: 'string', value: '释怀' },
+        worldRange: { endOrdinal: 8, startOrdinal: 5 },
+      },
+    ]);
+    const event = proposal.events[0];
+    if (event === undefined) throw new Error('test event missing');
+    const result = normalizeStorylineStateDeltas(
+      {
+        ...proposal,
+        events: [{ ...event, worldRange: { endOrdinal: 7, startOrdinal: 6 } }],
+      },
+      [],
+    );
+
+    expect(result.proposal.events[0]?.stateDeltas[0]).toMatchObject({
+      kind: 'assert_fact',
+      worldRange: { endOrdinal: 8, startOrdinal: 7 },
+    });
+    expect(result.repairs).toContainEqual({
+      eventIndex: 0,
+      fromStartWorldOrdinal: 5,
+      kind: 'adjusted_assertion_start',
+      reason: 'event_outcome',
+      toStartWorldOrdinal: 7,
+    });
+  });
+
   it('moves a fact ending after the assertion start instead of adopting a zero-length fact', () => {
-    const result = normalizeStorylineFactEndings(
+    const result = normalizeStorylineStateDeltas(
       storylineProposal([{ assertionId: ASSERTION_ID, endWorldOrdinal: 6, kind: 'end_fact' }]),
       [storyAssertion()],
     );
@@ -58,7 +94,7 @@ describe('normalizeStorylineFactEndings', () => {
   });
 
   it('drops an ending that resolves to the fact termination already stored in SQLite', () => {
-    const result = normalizeStorylineFactEndings(
+    const result = normalizeStorylineStateDeltas(
       storylineProposal([{ assertionId: ASSERTION_ID, endWorldOrdinal: 6, kind: 'end_fact' }]),
       [storyAssertion({ endedAtWorldOrdinal: 7 })],
     );
@@ -74,7 +110,7 @@ describe('normalizeStorylineFactEndings', () => {
   });
 
   it('drops a second ending of the same assertion in one proposal', () => {
-    const result = normalizeStorylineFactEndings(
+    const result = normalizeStorylineStateDeltas(
       storylineProposal([
         { assertionId: ASSERTION_ID, endWorldOrdinal: 7, kind: 'end_fact' },
         { assertionId: ASSERTION_ID, endWorldOrdinal: 8, kind: 'end_fact' },
@@ -109,7 +145,7 @@ describe('storylineProposalOntologyIssues', () => {
     const proposal = storylineProposal([
       { assertionId: UNKNOWN_ASSERTION_ID, endWorldOrdinal: 7, kind: 'end_fact' },
     ]);
-    const normalized = normalizeStorylineFactEndings(proposal, []);
+    const normalized = normalizeStorylineStateDeltas(proposal, []);
 
     expect(normalized.proposal).toEqual(proposal);
     expect(
