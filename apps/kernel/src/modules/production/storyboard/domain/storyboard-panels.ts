@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 
 import {
   storyboardDraftContentSchema,
@@ -512,7 +513,7 @@ function changes(
 ): readonly string[] {
   if (previous === null) return Object.keys(next).sort();
   return Object.keys(next)
-    .filter((key) => JSON.stringify(previous[key]) !== JSON.stringify(next[key]))
+    .filter((key) => !isDeepStrictEqual(previous[key], next[key]))
     .sort();
 }
 

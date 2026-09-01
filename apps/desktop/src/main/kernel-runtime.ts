@@ -5,10 +5,15 @@ import type { Logger } from '@narrativeos/diagnostics';
 import { KernelClient, type KernelTransport } from '@narrativeos/kernel-client';
 
 import { AgentRuntimeRouter, type AgentRuntimeHandler } from './agent-runtime-router';
+import {
+  ImageGenerationRuntimeRouter,
+  type ImageGenerationRuntimeHandler,
+} from './image-generation-runtime-router';
 
 export interface KernelRuntime {
   readonly client: KernelClient;
   setAgentRuntimeHandler(handler: AgentRuntimeHandler | undefined): void;
+  setImageGenerationRuntimeHandler(handler: ImageGenerationRuntimeHandler | undefined): void;
   stop(): void;
 }
 
@@ -28,10 +33,15 @@ export function startKernel(logger: Logger, workspaceRoot: string): KernelRuntim
   const transport = createTransport(child);
   const client = new KernelClient(transport);
   const agentRuntimeRouter = new AgentRuntimeRouter();
+  const imageGenerationRuntimeRouter = new ImageGenerationRuntimeRouter();
   let stopped = false;
 
   const handleInternalMessage = (message: unknown): void => {
-    void agentRuntimeRouter.handle(message).then((response) => {
+    void Promise.all([
+      agentRuntimeRouter.handle(message),
+      imageGenerationRuntimeRouter.handle(message),
+    ]).then((responses) => {
+      const response = responses.find((candidate) => candidate !== undefined);
       if (response !== undefined && !stopped) child.postMessage(response);
     });
   };
@@ -50,6 +60,7 @@ export function startKernel(logger: Logger, workspaceRoot: string): KernelRuntim
   return {
     client,
     setAgentRuntimeHandler: (handler) => agentRuntimeRouter.setHandler(handler),
+    setImageGenerationRuntimeHandler: (handler) => imageGenerationRuntimeRouter.setHandler(handler),
     stop: () => {
       if (stopped) {
         return;
@@ -57,6 +68,7 @@ export function startKernel(logger: Logger, workspaceRoot: string): KernelRuntim
 
       stopped = true;
       agentRuntimeRouter.setHandler(undefined);
+      imageGenerationRuntimeRouter.setHandler(undefined);
       child.removeListener('message', handleInternalMessage);
       client.close();
       child.kill();

@@ -41,6 +41,8 @@ export interface StoryboardPanelAgentAdoptionPersistenceIds {
   readonly versions: readonly StoryboardVersionPersistenceIds[];
 }
 
+export type GeneratedPanelAdoptionPersistenceIds = StoryboardPanelAgentAdoptionPersistenceIds;
+
 interface ReceiptRow {
   readonly intentFingerprint: string;
   readonly operation: StoryboardOperation;
@@ -602,6 +604,153 @@ export class SqliteStoryboardPanelsRepository {
     });
   }
 
+  public adoptGeneratedPanelArtifact(input: {
+    readonly artifactId: string;
+    readonly createdAt: string;
+    readonly expectedCurrentPanelVersionId: string;
+    readonly expectedCurrentTimingPlanVersionId: string;
+    readonly generationRunId: string | null;
+    readonly idempotencyKey: string;
+    readonly ids: GeneratedPanelAdoptionPersistenceIds;
+    readonly intentHash: string;
+    readonly unitId: string;
+    readonly versions: StoryboardPanelAdoptionVersions;
+  }): StoryboardPanelAdoptionVersions {
+    input.versions.panelVersions.forEach((panel) => this.#assertProject(panel.projectId));
+    this.#assertProject(input.versions.timingPlanVersion.projectId);
+    return this.#write(() => {
+      const replay = this.replayGeneratedPanelArtifact(input.idempotencyKey, input.intentHash);
+      if (replay !== undefined) return replay;
+      if (input.generationRunId !== null) {
+        const generationRun = this.database
+          .prepare(
+            `SELECT cancel_requested AS cancelRequested, status
+            FROM production_scene_panel_image_runs
+            WHERE project_id = ? AND run_id = ?`,
+          )
+          .get(this.projectId, input.generationRunId) as
+          { readonly cancelRequested: 0 | 1; readonly status: string } | undefined;
+        if (
+          generationRun === undefined ||
+          generationRun.cancelRequested === 1 ||
+          generationRun.status !== 'running'
+        ) {
+          throw new ProductionStoryboardError(
+            'CONFLICT',
+            'Image generation was cancelled before the generated Panel could be applied.',
+          );
+        }
+      }
+      const sourcePanel = this.getPanelVersion(input.expectedCurrentPanelVersionId);
+      const currentPanel = this.getCurrentPanel(sourcePanel.panelId);
+      const currentTiming = this.getCurrentTiming(
+        input.versions.timingPlanVersion.scriptSceneRef.scriptSceneId,
+      );
+      if (
+        currentPanel?.panelVersionId !== input.expectedCurrentPanelVersionId ||
+        currentTiming?.timingPlanVersionId !== input.expectedCurrentTimingPlanVersionId
+      ) {
+        throw new ProductionStoryboardError(
+          'CONFLICT',
+          'Storyboard changed before the generated image could be applied.',
+        );
+      }
+      const newPanels = input.versions.panelVersions.filter(
+        (panel) =>
+          this.database
+            .prepare(
+              'SELECT 1 FROM production_storyboard_panel_versions WHERE panel_version_id = ?',
+            )
+            .get(panel.panelVersionId) === undefined,
+      );
+      if (newPanels.length !== 1) {
+        throw new ProductionStoryboardError(
+          'INTERNAL_ERROR',
+          `Generated Panel adoption produced ${newPanels.length} new image versions instead of one.`,
+        );
+      }
+      const generatedPanel = newPanels[0]!;
+      if (generatedPanel.parentVersionId !== input.expectedCurrentPanelVersionId) {
+        throw new ProductionStoryboardError(
+          'INTERNAL_ERROR',
+          'Generated Panel adoption has an unexpected parent version.',
+        );
+      }
+      if (
+        generatedPanel.artifact?.artifactId !== input.artifactId ||
+        generatedPanel.artifact.source !== 'ai_generated'
+      ) {
+        throw new ProductionStoryboardError(
+          'INTERNAL_ERROR',
+          'Generated Panel adoption has an unexpected Artifact binding.',
+        );
+      }
+      for (const panel of newPanels) this.#insertPanel(panel);
+      this.#insertTiming(input.versions.timingPlanVersion);
+      const changedVersions = [...newPanels, input.versions.timingPlanVersion];
+      if (changedVersions.length !== input.ids.versions.length) {
+        throw new ProductionStoryboardError(
+          'INTERNAL_ERROR',
+          'Generated Panel persistence IDs are incomplete.',
+        );
+      }
+      changedVersions.forEach((version, index) => {
+        const ids = input.ids.versions[index];
+        if (ids === undefined) {
+          throw new ProductionStoryboardError(
+            'INTERNAL_ERROR',
+            'Generated Panel persistence IDs are incomplete.',
+          );
+        }
+        this.#insertChangeImpact(version, ids);
+      });
+      this.database
+        .prepare(
+          `INSERT INTO production_generated_panel_adoptions (
+            idempotency_key, project_id, generation_run_id, unit_id, intent_hash,
+            source_panel_version_id, artifact_id, result_panel_version_id,
+            result_timing_plan_version_id, result_json, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.idempotencyKey,
+          this.projectId,
+          input.generationRunId,
+          input.unitId,
+          input.intentHash,
+          input.expectedCurrentPanelVersionId,
+          input.artifactId,
+          generatedPanel.panelVersionId,
+          input.versions.timingPlanVersion.timingPlanVersionId,
+          JSON.stringify(input.versions),
+          input.createdAt,
+        );
+      return input.versions;
+    });
+  }
+
+  public replayGeneratedPanelArtifact(
+    idempotencyKey: string,
+    intentHash: string,
+  ): StoryboardPanelAdoptionVersions | undefined {
+    const row = this.database
+      .prepare(
+        `SELECT intent_hash AS intentHash, result_json AS resultJson
+        FROM production_generated_panel_adoptions
+        WHERE project_id = ? AND idempotency_key = ?`,
+      )
+      .get(this.projectId, idempotencyKey) as
+      { readonly intentHash: string; readonly resultJson: string } | undefined;
+    if (row === undefined) return undefined;
+    if (row.intentHash !== intentHash) {
+      throw new ProductionStoryboardError(
+        'CONFLICT',
+        'Generated Panel idempotency key was reused.',
+      );
+    }
+    return parsePanelAdoptionVersions(JSON.parse(row.resultJson));
+  }
+
   public replayStoryboardPanelAgentAdoption(
     candidateId: string,
     idempotencyKey: string,
@@ -1039,4 +1188,24 @@ function requireDraft(result: StoryboardCommandResult): StoryboardDraftSession {
 function requireSubmit(result: StoryboardCommandResult): StoryboardSubmitResult {
   if ('timingPlanVersion' in result) return result;
   throw new ProductionStoryboardError('INTERNAL_ERROR', 'Stored Storyboard result is invalid.');
+}
+
+function parsePanelAdoptionVersions(value: unknown): StoryboardPanelAdoptionVersions {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new ProductionStoryboardError(
+      'INTERNAL_ERROR',
+      'Stored generated Panel adoption is invalid.',
+    );
+  }
+  const record = value as Record<string, unknown>;
+  if (!Array.isArray(record.panelVersions)) {
+    throw new ProductionStoryboardError(
+      'INTERNAL_ERROR',
+      'Stored generated Panel adoption is invalid.',
+    );
+  }
+  return {
+    panelVersions: record.panelVersions.map((panel) => storyboardPanelVersionSchema.parse(panel)),
+    timingPlanVersion: storyboardTimingPlanVersionSchema.parse(record.timingPlanVersion),
+  };
 }

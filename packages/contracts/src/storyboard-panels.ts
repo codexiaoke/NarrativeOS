@@ -52,7 +52,11 @@ export const storyboardPanelKindSchema = z.enum([
   'start',
   'transition',
 ]);
-export const storyboardPanelArtifactSourceSchema = z.enum(['hand_drawn', 'imported']);
+export const storyboardPanelArtifactSourceSchema = z.enum([
+  'ai_generated',
+  'hand_drawn',
+  'imported',
+]);
 export const storyboardImageMediaTypeSchema = artifactMediaTypeSchema.extract([
   'image/gif',
   'image/jpeg',

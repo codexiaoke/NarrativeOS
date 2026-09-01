@@ -211,6 +211,16 @@ import {
   productionPrepareSceneMediaHandoffResponseSchema,
 } from './media-generation-handoff';
 import {
+  productionCancelScenePanelImageGenerationRequestSchema,
+  productionCancelScenePanelImageGenerationResponseSchema,
+  productionGetScenePanelImageGenerationRequestSchema,
+  productionGetScenePanelImageGenerationResponseSchema,
+  productionRetryScenePanelImageGenerationRequestSchema,
+  productionRetryScenePanelImageGenerationResponseSchema,
+  productionStartScenePanelImageGenerationRequestSchema,
+  productionStartScenePanelImageGenerationResponseSchema,
+} from './scene-panel-image-generation';
+import {
   productionCreateShotPlanRequestSchema,
   productionCreateShotPlanResponseSchema,
   productionCreateShotSequenceRequestSchema,
@@ -491,6 +501,10 @@ export const kernelRequestSchema = z.union([
   productionGetStoryboardReleaseWorkspaceRequestSchema,
   productionPrepareSceneMediaHandoffRequestSchema,
   productionGetSceneMediaHandoffRequestSchema,
+  productionStartScenePanelImageGenerationRequestSchema,
+  productionGetScenePanelImageGenerationRequestSchema,
+  productionRetryScenePanelImageGenerationRequestSchema,
+  productionCancelScenePanelImageGenerationRequestSchema,
   executionImportWorkflowCandidateRequestSchema,
   executionValidateWorkflowCandidateRequestSchema,
   executionReviewWorkflowDependencyRequestSchema,
@@ -637,6 +651,10 @@ export const kernelResponseSchema = z.union([
   productionGetStoryboardReleaseWorkspaceResponseSchema,
   productionPrepareSceneMediaHandoffResponseSchema,
   productionGetSceneMediaHandoffResponseSchema,
+  productionStartScenePanelImageGenerationResponseSchema,
+  productionGetScenePanelImageGenerationResponseSchema,
+  productionRetryScenePanelImageGenerationResponseSchema,
+  productionCancelScenePanelImageGenerationResponseSchema,
   executionImportWorkflowCandidateResponseSchema,
   executionValidateWorkflowCandidateResponseSchema,
   executionReviewWorkflowDependencyResponseSchema,

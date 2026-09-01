@@ -138,6 +138,7 @@ import { FileCredentialBroker } from './credential-broker';
 import { createElectronSecretEncryption } from './electron-secret-encryption';
 import { registerDshIpc } from './dsh-ipc';
 import { startKernel, type KernelRuntime } from './kernel-runtime';
+import { ImageGenerationRuntimeService } from './image-generation-runtime-service';
 import { installSecurityPolicies } from './security';
 import { NarrativeToolGateway } from './narrative-tool-gateway';
 
@@ -147,6 +148,7 @@ let disposeDshIpc: (() => void) | undefined;
 let kernelRuntime: KernelRuntime | undefined;
 let dshRuntime: DshRuntimeAdapter | undefined;
 let narrativeToolGateway: NarrativeToolGateway | undefined;
+let imageGenerationRuntime: ImageGenerationRuntimeService | undefined;
 
 app.setPath('userData', resolveUserDataRoot());
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
@@ -202,6 +204,13 @@ if (!hasSingleInstanceLock) {
         (request) =>
           dshRuntime?.handleAgentRuntimeRequest(request) ??
           Promise.reject(new Error('DSH Runtime is unavailable.')),
+      );
+      imageGenerationRuntime = new ImageGenerationRuntimeService(
+        aiProviderService,
+        modelConfigurationProvider,
+      );
+      kernelRuntime.setImageGenerationRuntimeHandler((request) =>
+        imageGenerationRuntime!.handle(request),
       );
       disposeDshIpc = registerDshIpc(dshRuntime, kernelRuntime.client);
 
@@ -2338,6 +2347,9 @@ function shutdown(): void {
   disposeDshIpc?.();
   disposeDshIpc = undefined;
   kernelRuntime?.setAgentRuntimeHandler(undefined);
+  kernelRuntime?.setImageGenerationRuntimeHandler(undefined);
+  imageGenerationRuntime?.close();
+  imageGenerationRuntime = undefined;
   void dshRuntime?.close();
   dshRuntime = undefined;
   void narrativeToolGateway?.close();

@@ -139,6 +139,10 @@ import {
   PRODUCTION_GET_STORYBOARD_RELEASE_WORKSPACE_OPERATION,
   PRODUCTION_PREPARE_SCENE_MEDIA_HANDOFF_OPERATION,
   PRODUCTION_GET_SCENE_MEDIA_HANDOFF_OPERATION,
+  PRODUCTION_START_SCENE_PANEL_IMAGE_GENERATION_OPERATION,
+  PRODUCTION_GET_SCENE_PANEL_IMAGE_GENERATION_OPERATION,
+  PRODUCTION_RETRY_SCENE_PANEL_IMAGE_GENERATION_OPERATION,
+  PRODUCTION_CANCEL_SCENE_PANEL_IMAGE_GENERATION_OPERATION,
   LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_OPERATION,
   PROJECT_BIND_DIRECTING_KNOWLEDGE_OPERATION,
   PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_OPERATION,
@@ -283,6 +287,10 @@ import {
   productionGetStoryboardReleaseWorkspaceRequestSchema,
   productionPrepareSceneMediaHandoffRequestSchema,
   productionGetSceneMediaHandoffRequestSchema,
+  productionStartScenePanelImageGenerationRequestSchema,
+  productionGetScenePanelImageGenerationRequestSchema,
+  productionRetryScenePanelImageGenerationRequestSchema,
+  productionCancelScenePanelImageGenerationRequestSchema,
   libraryGetDirectingKnowledgeCatalogRequestSchema,
   projectBindDirectingKnowledgeRequestSchema,
   projectRollbackDirectingKnowledgeRequestSchema,
@@ -334,6 +342,7 @@ import {
 } from './modules/narrative';
 import { StoryKnowledgeError, StoryKnowledgeService } from './modules/story-knowledge';
 import type { AgentRuntimePort } from './platform/agent-runtime/agent-runtime-port';
+import type { ImageGenerationRuntimePort } from './platform/image-generation-runtime/image-generation-runtime-port';
 import type { ResearchRuntimePort } from './platform/research-runtime/research-runtime-port';
 import {
   ProductionDirectingError,
@@ -350,6 +359,7 @@ import {
   createAutonomousSceneCreationService,
   createStoryboardReleaseService,
   createSceneMediaGenerationHandoffService,
+  createScenePanelImageGenerationService,
   createVisualBibleService,
   createVisualClassificationService,
 } from './modules/production';
@@ -362,6 +372,7 @@ export interface KernelService {
 
 export async function createKernelService(options: {
   readonly agentRuntime?: AgentRuntimePort;
+  readonly imageGenerationRuntime?: ImageGenerationRuntimePort;
   readonly logger: Logger;
   readonly researchRuntime?: ResearchRuntimePort;
   readonly startedAt?: string;
@@ -603,6 +614,14 @@ export async function createKernelService(options: {
     projectScopes: workspaceProjects,
     releases: storyboardRelease,
     shots: shotContracts,
+  });
+  const scenePanelImages = createScenePanelImageGenerationService({
+    artifacts,
+    handoffs: sceneMediaGenerationHandoffs,
+    logger: options.logger,
+    panels: storyboardPanels,
+    projectScopes: workspaceProjects,
+    runtime: options.imageGenerationRuntime ?? unavailableImageGenerationRuntime,
   });
 
   commandBus.register(PROJECT_CREATE_OPERATION, async (payload) => {
@@ -1240,6 +1259,26 @@ export async function createKernelService(options: {
       productionGetSceneMediaHandoffRequestSchema.shape.payload.parse(payload),
     );
   });
+  commandBus.register(PRODUCTION_START_SCENE_PANEL_IMAGE_GENERATION_OPERATION, async (payload) => {
+    return scenePanelImages.start(
+      productionStartScenePanelImageGenerationRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(PRODUCTION_GET_SCENE_PANEL_IMAGE_GENERATION_OPERATION, async (payload) => {
+    return scenePanelImages.get(
+      productionGetScenePanelImageGenerationRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(PRODUCTION_RETRY_SCENE_PANEL_IMAGE_GENERATION_OPERATION, async (payload) => {
+    return scenePanelImages.retry(
+      productionRetryScenePanelImageGenerationRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(PRODUCTION_CANCEL_SCENE_PANEL_IMAGE_GENERATION_OPERATION, async (payload) => {
+    return scenePanelImages.cancel(
+      productionCancelScenePanelImageGenerationRequestSchema.shape.payload.parse(payload),
+    );
+  });
   commandBus.register(EXECUTION_IMPORT_WORKFLOW_CANDIDATE_OPERATION, async (payload) => {
     return workflowCatalog.importCandidate(
       executionImportWorkflowCandidateRequestSchema.shape.payload.parse(payload),
@@ -1331,12 +1370,14 @@ export async function createKernelService(options: {
   await Promise.all([
     autonomousStoryCreation.recover(maintenanceProjectIds),
     autonomousSceneCreation.recover(maintenanceProjectIds),
+    scenePanelImages.recover(maintenanceProjectIds),
   ]);
 
   return {
     close: async () => {
       await autonomousStoryCreation.close();
       await autonomousSceneCreation.close();
+      await scenePanelImages.close();
       await storyboardPanelAgents.close();
       await sceneShotAgents.close();
       await sceneDirectingAgents.close();
@@ -1531,6 +1572,9 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === PRODUCTION_PUBLISH_STORYBOARD_RELEASE_OPERATION ||
     operation === PRODUCTION_REVOKE_STORYBOARD_RELEASE_OPERATION ||
     operation === PRODUCTION_PREPARE_SCENE_MEDIA_HANDOFF_OPERATION ||
+    operation === PRODUCTION_START_SCENE_PANEL_IMAGE_GENERATION_OPERATION ||
+    operation === PRODUCTION_RETRY_SCENE_PANEL_IMAGE_GENERATION_OPERATION ||
+    operation === PRODUCTION_CANCEL_SCENE_PANEL_IMAGE_GENERATION_OPERATION ||
     operation === PROJECT_BIND_DIRECTING_KNOWLEDGE_OPERATION ||
     operation === PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_OPERATION ||
     operation === EXECUTION_IMPORT_WORKFLOW_CANDIDATE_OPERATION ||
@@ -1545,6 +1589,20 @@ const unavailableAgentRuntime: AgentRuntimePort = {
   cancel: async () => false,
   execute: async (request) => ({
     error: { code: 'AGENT_RUNTIME_UNAVAILABLE', message: 'Agent Runtime is unavailable.' },
+    ok: false,
+    operation: request.operation,
+    requestId: request.requestId,
+  }),
+};
+
+const unavailableImageGenerationRuntime: ImageGenerationRuntimePort = {
+  cancel: async () => false,
+  generate: async (request) => ({
+    error: {
+      code: 'IMAGE_PROVIDER_NOT_CONFIGURED',
+      message: 'Image Generation Runtime is unavailable.',
+      retryable: true,
+    },
     ok: false,
     operation: request.operation,
     requestId: request.requestId,

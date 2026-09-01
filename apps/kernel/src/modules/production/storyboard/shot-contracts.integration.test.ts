@@ -15,7 +15,9 @@ import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createDirectingKnowledgeLibraryService } from '../../library';
+import { createArtifactService, type ArtifactService } from '../../artifact';
 import { createWorkspaceProjectService } from '../../workspace-project';
+import type { ImageGenerationRuntimePort } from '../../../platform/image-generation-runtime/image-generation-runtime-port';
 import {
   dropScreenplayAgentSchema,
   dropShotContractsSchema,
@@ -29,6 +31,9 @@ import { StoryboardPanelsService } from './application/storyboard-panels-service
 import { StoryboardReleaseService } from './application/storyboard-release-service';
 import { draftFromPlan } from './domain/shot-contracts';
 import { buildIntentionalDeviation } from './domain/storyboard-release';
+import { SceneMediaGenerationHandoffService } from '../media-generation/application/scene-media-generation-handoff-service';
+import { ScenePanelImageGenerationService } from '../media-generation/application/scene-panel-image-generation-service';
+import { SqliteScenePanelImageGenerationRepository } from '../media-generation/infrastructure/sqlite-scene-panel-image-generation-repository';
 
 const cleanupPaths: string[] = [];
 const logger = {
@@ -1017,6 +1022,461 @@ describe('Production Storyboard Panel and Timing', () => {
   });
 });
 
+describe('Production Scene Panel image generation', () => {
+  it('sequentially binds generated Artifacts as immutable Panel versions and safely replays', async () => {
+    const ready = await createReadyPanelImageFixture();
+    const before = await ready.panels.getWorkspace({
+      projectId: ready.fixture.projectId,
+      scriptSceneId: ready.fixture.ids.scene,
+    });
+    const sourcePanel = required(before.panelVersions[0]);
+    const sourceTiming = before.currentTimingPlan;
+    if (sourceTiming === null) throw new Error('Current Storyboard Timing is missing.');
+    const bytes = pngHeader(1536, 1024);
+    const artifact = await ready.artifacts.persistGeneratedArtifact({
+      bytes,
+      displayName: '第一场-AI分镜.png',
+      idempotencyKey: randomUUID(),
+      mediaType: 'image/png',
+      projectId: ready.fixture.projectId,
+      provenance: {
+        modelId: 'gpt-image-2',
+        promptHash: 'a'.repeat(64),
+        providerId: 'openai',
+        source: 'media_generation',
+        sourceRef: randomUUID(),
+      },
+    });
+    const input = {
+      artifactId: artifact.artifactId,
+      expectedArtifactSha256: artifact.sha256,
+      expectedCurrentPanelVersionId: sourcePanel.panelVersionId,
+      expectedCurrentTimingPlanVersionId: sourceTiming.timingPlanVersionId,
+      generationRunId: null,
+      idempotencyKey: randomUUID(),
+      projectId: ready.fixture.projectId,
+      scriptSceneId: ready.fixture.ids.scene,
+      unitId: randomUUID(),
+    };
+    const adopted = await ready.panels.bindGeneratedPanelArtifact(input);
+    const replay = await ready.panels.bindGeneratedPanelArtifact(input);
+
+    expect(replay).toEqual(adopted);
+    expect(adopted.panelVersion).toMatchObject({
+      artifact: {
+        artifactId: artifact.artifactId,
+        sha256: artifact.sha256,
+        source: 'ai_generated',
+      },
+      parentVersionId: sourcePanel.panelVersionId,
+      version: sourcePanel.version + 1,
+    });
+    expect(adopted.timingPlanVersion).toMatchObject({
+      parentVersionId: sourceTiming.timingPlanVersionId,
+      version: sourceTiming.version + 1,
+    });
+    const afterFirst = await ready.panels.getWorkspace({
+      projectId: ready.fixture.projectId,
+      scriptSceneId: ready.fixture.ids.scene,
+    });
+    const secondPanel = required(
+      afterFirst.panelVersions.find((panel) => panel.panelId !== adopted.panelVersion.panelId),
+    );
+    const afterFirstTiming = afterFirst.currentTimingPlan;
+    if (afterFirstTiming === null) throw new Error('Current Storyboard Timing is missing.');
+    const secondAdoption = await ready.panels.bindGeneratedPanelArtifact({
+      artifactId: artifact.artifactId,
+      expectedArtifactSha256: artifact.sha256,
+      expectedCurrentPanelVersionId: secondPanel.panelVersionId,
+      expectedCurrentTimingPlanVersionId: afterFirstTiming.timingPlanVersionId,
+      generationRunId: null,
+      idempotencyKey: randomUUID(),
+      projectId: ready.fixture.projectId,
+      scriptSceneId: ready.fixture.ids.scene,
+      unitId: randomUUID(),
+    });
+    expect(secondAdoption.panelVersion.parentVersionId).toBe(secondPanel.panelVersionId);
+    expect(secondAdoption.timingPlanVersion.parentVersionId).toBe(
+      afterFirstTiming.timingPlanVersionId,
+    );
+    await expect(
+      ready.panels.bindGeneratedPanelArtifact({
+        ...input,
+        idempotencyKey: randomUUID(),
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+
+    const database = new Database(ready.fixture.databasePath, { readonly: true });
+    try {
+      expect(count(database, 'production_storyboard_panel_versions')).toBe(4);
+      expect(count(database, 'production_storyboard_timing_plan_versions')).toBe(3);
+      expect(count(database, 'production_generated_panel_adoptions')).toBe(2);
+      expect(
+        database
+          .prepare(
+            `SELECT name FROM sqlite_master
+            WHERE sql LIKE '%production_storyboard_panel_versions_before_ai_images%'`,
+          )
+          .all(),
+      ).toEqual([]);
+      expect(database.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      database.close();
+    }
+    await closePanelImageFixture(ready);
+  });
+
+  it('runs every Panel image unit, persists bytes, and binds formal Panel/Timing versions', async () => {
+    const ready = await createReadyPanelImageFixture();
+    const requests: Parameters<ImageGenerationRuntimePort['generate']>[0][] = [];
+    const runtime: ImageGenerationRuntimePort = {
+      cancel: async () => false,
+      generate: async (request) => {
+        requests.push(request);
+        return imageSuccess(request, pngHeader(1536, 1024));
+      },
+    };
+    const service = createPanelImageService(ready, runtime);
+    const input = startPanelImageInput(ready);
+    const queued = await service.start(input);
+    const completed = await waitForImageRun(
+      service,
+      ready.fixture.projectId,
+      ready.fixture.ids.scene,
+      queued.runId,
+      'completed',
+    );
+
+    expect(completed.progress).toEqual({
+      completed: completed.units.length,
+      total: completed.units.length,
+    });
+    expect(requests).toHaveLength(completed.units.length);
+    expect(requests.every((request) => request.payload.privacy === 'local_only')).toBe(true);
+    expect(requests.every((request) => request.payload.prompt.includes('只呈现画面'))).toBe(true);
+    expect(completed.units.every((unit) => unit.artifactId !== null)).toBe(true);
+    const panelWorkspace = await ready.panels.getWorkspace({
+      projectId: ready.fixture.projectId,
+      scriptSceneId: ready.fixture.ids.scene,
+    });
+    const generatedPanels = panelWorkspace.panelVersions.filter(
+      (panel) => panel.artifact?.source === 'ai_generated',
+    );
+    expect(generatedPanels).toHaveLength(completed.units.length);
+    expect(
+      new Set(panelWorkspace.currentTimingPlan?.items.flatMap((item) => item.panelVersionIds)),
+    ).toEqual(new Set(generatedPanels.map((panel) => panel.panelVersionId)));
+
+    const database = new Database(ready.fixture.databasePath, { readonly: true });
+    try {
+      expect(count(database, 'production_scene_panel_image_runs')).toBe(1);
+      expect(count(database, 'production_scene_panel_image_units')).toBe(completed.units.length);
+      expect(count(database, 'production_generated_panel_adoptions')).toBe(completed.units.length);
+      expect(database.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      database.close();
+    }
+    await service.close();
+    await closePanelImageFixture(ready);
+  });
+
+  it('blocks on a missing image provider, retries, and replays after the Handoff becomes stale', async () => {
+    const ready = await createReadyPanelImageFixture();
+    let attempt = 0;
+    const runtime: ImageGenerationRuntimePort = {
+      cancel: async () => false,
+      generate: async (request) => {
+        attempt += 1;
+        if (attempt === 1) {
+          return {
+            error: {
+              code: 'IMAGE_PROVIDER_NOT_CONFIGURED',
+              message: '尚未配置图片模型。',
+              retryable: true,
+            },
+            ok: false,
+            operation: request.operation,
+            requestId: request.requestId,
+          };
+        }
+        return imageSuccess(request, pngHeader(1536, 1024));
+      },
+    };
+    const service = createPanelImageService(ready, runtime);
+    const input = startPanelImageInput(ready);
+    const queued = await service.start(input);
+    const blocked = await waitForImageRun(
+      service,
+      ready.fixture.projectId,
+      ready.fixture.ids.scene,
+      queued.runId,
+      'blocked',
+    );
+    expect(blocked.blocked).toMatchObject({ code: 'IMAGE_PROVIDER_NOT_CONFIGURED' });
+
+    await service.retry({
+      idempotencyKey: randomUUID(),
+      projectId: ready.fixture.projectId,
+      runId: blocked.runId,
+    });
+    const completed = await waitForImageRun(
+      service,
+      ready.fixture.projectId,
+      ready.fixture.ids.scene,
+      blocked.runId,
+      'completed',
+    );
+    await expect(service.start(input)).resolves.toEqual(completed);
+    expect(attempt).toBe(completed.units.length + 1);
+
+    await service.close();
+    await closePanelImageFixture(ready);
+  });
+
+  it('cancels an in-flight provider request without leaving a running SQLite job', async () => {
+    const ready = await createReadyPanelImageFixture();
+    let finish:
+      ((response: Awaited<ReturnType<ImageGenerationRuntimePort['generate']>>) => void) | null =
+      null;
+    let cancelledExecutionRequestId: string | null = null;
+    const runtime: ImageGenerationRuntimePort = {
+      cancel: async (executionRequestId) => {
+        cancelledExecutionRequestId = executionRequestId;
+        finish?.({
+          error: { code: 'CANCELLED', message: '已取消。', retryable: true },
+          ok: false,
+          operation: 'image-generation-runtime.generate',
+          requestId: randomUUID(),
+        });
+        return true;
+      },
+      generate: (request) =>
+        new Promise((resolve) => {
+          finish = (response) => resolve({ ...response, requestId: request.requestId });
+        }),
+    };
+    const service = createPanelImageService(ready, runtime);
+    const queued = await service.start(startPanelImageInput(ready));
+    await waitForImageRun(
+      service,
+      ready.fixture.projectId,
+      ready.fixture.ids.scene,
+      queued.runId,
+      'running',
+    );
+    const cancelled = await service.cancel({
+      idempotencyKey: randomUUID(),
+      projectId: ready.fixture.projectId,
+      runId: queued.runId,
+    });
+
+    expect(cancelled.status).toBe('cancelled');
+    expect(cancelledExecutionRequestId).toBe(cancelled.units[0]?.executionRequestId);
+    expect(cancelled.units.every((unit) => unit.status === 'cancelled')).toBe(true);
+    cancelledExecutionRequestId = null;
+    const secondQueued = await service.start(startPanelImageInput(ready));
+    const secondRunning = await waitForImageRun(
+      service,
+      ready.fixture.projectId,
+      ready.fixture.ids.scene,
+      secondQueued.runId,
+      'running',
+    );
+    await service.close();
+    const closedRun = await service.get({
+      projectId: ready.fixture.projectId,
+      runId: secondQueued.runId,
+      scriptSceneId: ready.fixture.ids.scene,
+    });
+    expect(closedRun.status).toBe('cancelled');
+    expect(cancelledExecutionRequestId).toBe(secondRunning.units[0]?.executionRequestId);
+    await closePanelImageFixture(ready);
+  });
+
+  it('fails durably at the retry limit instead of leaving an unreachable running job', async () => {
+    const ready = await createReadyPanelImageFixture();
+    let attempts = 0;
+    const runtime: ImageGenerationRuntimePort = {
+      cancel: async () => false,
+      generate: async (request) => {
+        attempts += 1;
+        return {
+          error: {
+            code: 'NETWORK_UNAVAILABLE',
+            message: '图片服务暂时不可用。',
+            retryable: true,
+          },
+          ok: false,
+          operation: request.operation,
+          requestId: request.requestId,
+        };
+      },
+    };
+    const service = createPanelImageService(ready, runtime);
+    const queued = await service.start(startPanelImageInput(ready));
+    let run = await waitForImageRun(
+      service,
+      ready.fixture.projectId,
+      ready.fixture.ids.scene,
+      queued.runId,
+      'blocked',
+    );
+    for (let nextAttempt = 2; nextAttempt <= 9; nextAttempt += 1) {
+      await service.retry({
+        idempotencyKey: randomUUID(),
+        projectId: ready.fixture.projectId,
+        runId: run.runId,
+      });
+      run = await waitForImageRun(
+        service,
+        ready.fixture.projectId,
+        ready.fixture.ids.scene,
+        run.runId,
+        'blocked',
+      );
+    }
+    await service.retry({
+      idempotencyKey: randomUUID(),
+      projectId: ready.fixture.projectId,
+      runId: run.runId,
+    });
+    const failed = await waitForImageRun(
+      service,
+      ready.fixture.projectId,
+      ready.fixture.ids.scene,
+      run.runId,
+      'failed',
+    );
+
+    expect(attempts).toBe(10);
+    expect(failed.failure).toMatchObject({
+      code: 'IMAGE_GENERATION_RETRY_LIMIT_REACHED',
+      retryable: false,
+    });
+    await expect(
+      service.retry({
+        idempotencyKey: randomUUID(),
+        projectId: ready.fixture.projectId,
+        runId: run.runId,
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    await service.close();
+    await closePanelImageFixture(ready);
+  });
+
+  it('does not bind a Panel when cancellation commits during Artifact persistence', async () => {
+    const ready = await createReadyPanelImageFixture();
+    let announcePersist: (() => void) | undefined;
+    let releasePersist: (() => void) | undefined;
+    const persistStarted = new Promise<void>((resolve) => {
+      announcePersist = resolve;
+    });
+    const persistGate = new Promise<void>((resolve) => {
+      releasePersist = resolve;
+    });
+    const delayedArtifacts = {
+      persistGeneratedArtifact: async (
+        input: Parameters<ArtifactService['persistGeneratedArtifact']>[0],
+      ) => {
+        announcePersist?.();
+        await persistGate;
+        return ready.artifacts.persistGeneratedArtifact(input);
+      },
+    } as unknown as ArtifactService;
+    const runtime: ImageGenerationRuntimePort = {
+      cancel: async () => true,
+      generate: async (request) => imageSuccess(request, pngHeader(1536, 1024)),
+    };
+    const service = createPanelImageService(ready, runtime, delayedArtifacts);
+    const queued = await service.start(startPanelImageInput(ready));
+    await persistStarted;
+    const cancellation = service.cancel({
+      idempotencyKey: randomUUID(),
+      projectId: ready.fixture.projectId,
+      runId: queued.runId,
+    });
+    await waitForCancelRequested(ready.fixture.databasePath, queued.runId);
+    releasePersist?.();
+    const cancelled = await cancellation;
+
+    expect(cancelled.status).toBe('cancelled');
+    const database = new Database(ready.fixture.databasePath, { readonly: true });
+    try {
+      expect(count(database, 'artifacts')).toBe(1);
+      expect(count(database, 'production_generated_panel_adoptions')).toBe(0);
+      expect(database.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      database.close();
+    }
+    await service.close();
+    await closePanelImageFixture(ready);
+  });
+
+  it('blocks an ambiguous in-flight provider result on restart instead of generating twice', async () => {
+    const ready = await createReadyPanelImageFixture();
+    const unit = required(
+      ready.handoff.units.find((candidate) => candidate.kind === 'panel_image'),
+    );
+    const timingPlanVersionId = ready.handoff.upstream.timingPlanVersionId;
+    if (timingPlanVersionId === null) throw new Error('Generation Handoff Timing is missing.');
+    const scope = await ready.fixture.projects.resolveProjectScope(ready.fixture.projectId);
+    const repository = SqliteScenePanelImageGenerationRepository.open(scope);
+    const created = repository.startOrReplay({
+      createdAt: '2026-09-01T00:00:00.000Z',
+      currentTimingPlanVersionId: timingPlanVersionId,
+      generationHandoffContentHash: ready.handoff.contentHash,
+      generationHandoffVersionId: ready.handoff.generationHandoffVersionId,
+      idempotencyKey: randomUUID(),
+      intentHash: 'b'.repeat(64),
+      runId: randomUUID(),
+      scriptSceneId: ready.fixture.ids.scene,
+      units: [
+        {
+          executionRequestId: randomUUID(),
+          originalPanelVersionId: required(unit.panelVersionIds[0]),
+          promptHash: 'c'.repeat(64),
+          promptText: '重启恢复测试图片提示词。',
+          unit,
+        },
+      ],
+    });
+    const running = repository.markRunning({
+      expectedVersion: created.run.version,
+      occurredAt: '2026-09-01T00:00:01.000Z',
+      resumed: false,
+      runId: created.run.runId,
+    });
+    repository.markUnitRunning({
+      occurredAt: '2026-09-01T00:00:02.000Z',
+      runId: running.run.runId,
+      unitId: unit.unitId,
+    });
+    await repository.close();
+    let providerCalls = 0;
+    const service = createPanelImageService(ready, {
+      cancel: async () => false,
+      generate: async (request) => {
+        providerCalls += 1;
+        return imageSuccess(request, pngHeader(1536, 1024));
+      },
+    });
+    await service.recover([ready.fixture.projectId]);
+    const recovered = await service.get({
+      projectId: ready.fixture.projectId,
+      runId: created.run.runId,
+      scriptSceneId: ready.fixture.ids.scene,
+    });
+
+    expect(providerCalls).toBe(0);
+    expect(recovered).toMatchObject({
+      blocked: { code: 'IMAGE_GENERATION_RESULT_UNKNOWN_AFTER_RESTART', retryable: true },
+      status: 'blocked',
+    });
+    await service.close();
+    await closePanelImageFixture(ready);
+  });
+});
+
 describe('Production Storyboard Continuity, Animatic and Release', () => {
   it('persists deviation-aware pre-generation evaluation, Animatic and Release lifecycle', async () => {
     const fixture = await createFixture();
@@ -1719,6 +2179,176 @@ function createDraft(
       forbiddenDimensions: ['story', 'look'],
     },
   };
+}
+
+async function createReadyPanelImageFixture() {
+  const fixture = await createFixture();
+  const shots = createService(fixture);
+  await createShotSequenceFixture(fixture, shots);
+  const artifacts = await createArtifactService({
+    logger,
+    projectScopes: fixture.projects,
+  });
+  const panels = new StoryboardPanelsService({
+    artifacts,
+    clock: { now: () => new Date().toISOString() },
+    idGenerator: { generate: randomUUID },
+    logger,
+    projectScopes: fixture.projects,
+    shots,
+  });
+  const draft = await panels.createDraft({
+    idempotencyKey: randomUUID(),
+    projectId: fixture.projectId,
+    reason: '建立图片生成测试分镜。',
+    scriptSceneId: fixture.ids.scene,
+  });
+  await panels.submitDraft({
+    draftSessionId: draft.draftSessionId,
+    expectedRevision: 0,
+    idempotencyKey: randomUUID(),
+    projectId: fixture.projectId,
+    reason: '提交图片生成测试分镜。',
+  });
+  const releases = createReleaseService(fixture, shots, panels);
+  const report = await releases.evaluate({
+    expectedCurrentReportVersionId: null,
+    idempotencyKey: randomUUID(),
+    projectId: fixture.projectId,
+    reason: '确认分镜连续性满足图片生成门禁。',
+    scriptSceneId: fixture.ids.scene,
+  });
+  expect(report.overallResult).toBe('pass');
+  const handoffs = new SceneMediaGenerationHandoffService({
+    clock: { now: () => new Date().toISOString() },
+    idGenerator: { generate: randomUUID },
+    logger,
+    panels,
+    projectPolicy: fixture.projects,
+    projectScopes: fixture.projects,
+    releases,
+    shots,
+  });
+  const handoff = await handoffs.prepare({
+    expectedCurrentHandoffVersionId: null,
+    idempotencyKey: randomUUID(),
+    projectId: fixture.projectId,
+    reason: '准备正式分镜图片生成。',
+    scriptSceneId: fixture.ids.scene,
+  });
+  expect(handoff.readiness).toBe('ready');
+  expect(handoff.units.some((unit) => unit.kind === 'panel_image')).toBe(true);
+  return { artifacts, fixture, handoff, handoffs, panels, releases, shots };
+}
+
+function createPanelImageService(
+  ready: Awaited<ReturnType<typeof createReadyPanelImageFixture>>,
+  runtime: ImageGenerationRuntimePort,
+  artifacts: ArtifactService = ready.artifacts,
+): ScenePanelImageGenerationService {
+  return new ScenePanelImageGenerationService({
+    artifacts,
+    clock: { now: () => new Date().toISOString() },
+    handoffs: ready.handoffs,
+    idGenerator: { generate: randomUUID },
+    logger,
+    panels: ready.panels,
+    projectScopes: ready.fixture.projects,
+    runtime,
+  });
+}
+
+function startPanelImageInput(ready: Awaited<ReturnType<typeof createReadyPanelImageFixture>>) {
+  return {
+    generationHandoffContentHash: ready.handoff.contentHash,
+    generationHandoffVersionId: ready.handoff.generationHandoffVersionId,
+    idempotencyKey: randomUUID(),
+    projectId: ready.fixture.projectId,
+    scriptSceneId: ready.fixture.ids.scene,
+  };
+}
+
+async function waitForImageRun(
+  service: ScenePanelImageGenerationService,
+  projectId: string,
+  scriptSceneId: string,
+  runId: string,
+  status: 'blocked' | 'cancelled' | 'completed' | 'failed' | 'running',
+) {
+  let lastStatus = 'missing';
+  let lastIssue: unknown = null;
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const run = await service.get({ projectId, runId, scriptSceneId });
+    if (run.status === status) return run;
+    lastStatus = run.status;
+    lastIssue = {
+      issue: run.blocked ?? run.failure,
+      progress: run.progress,
+      units: run.units.map((unit) => ({ status: unit.status, unitId: unit.unitId })),
+    };
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error(
+    `Image generation run did not reach ${status}; last=${lastStatus} ${JSON.stringify(lastIssue)}.`,
+  );
+}
+
+async function waitForCancelRequested(databasePath: string, runId: string): Promise<void> {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const database = new Database(databasePath, { readonly: true });
+    try {
+      const row = database
+        .prepare(
+          `SELECT cancel_requested AS cancelRequested
+          FROM production_scene_panel_image_runs WHERE run_id = ?`,
+        )
+        .get(runId) as { readonly cancelRequested: 0 | 1 } | undefined;
+      if (row?.cancelRequested === 1) return;
+    } finally {
+      database.close();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error('Image generation cancellation was not persisted.');
+}
+
+function imageSuccess(
+  request: Parameters<ImageGenerationRuntimePort['generate']>[0],
+  bytes: Uint8Array<ArrayBuffer>,
+): Awaited<ReturnType<ImageGenerationRuntimePort['generate']>> {
+  return {
+    ok: true,
+    operation: request.operation,
+    requestId: request.requestId,
+    result: {
+      bytes,
+      executionMode: 'local',
+      executionRequestId: request.payload.executionRequestId,
+      externalExecutionRef: `test:${request.payload.executionRequestId}`,
+      heightPixels: 1024,
+      mediaType: 'image/png',
+      modelId: request.payload.preferredModelId,
+      providerId: 'test-image-provider',
+      revisedPrompt: null,
+      widthPixels: 1536,
+    },
+  };
+}
+
+function pngHeader(width: number, height: number): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(24);
+  bytes.set([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(16, width);
+  view.setUint32(20, height);
+  return bytes;
+}
+
+async function closePanelImageFixture(
+  ready: Awaited<ReturnType<typeof createReadyPanelImageFixture>>,
+): Promise<void> {
+  await ready.fixture.library.close();
+  await ready.fixture.projects.close();
 }
 
 function required<T>(value: T | undefined): T {

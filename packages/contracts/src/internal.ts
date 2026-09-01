@@ -8,6 +8,7 @@ import {
 } from './artifact';
 import { kernelRequestSchema, kernelResponseSchema } from './kernel-protocol';
 export * from './agent-runtime';
+export * from './image-generation-runtime';
 export * from './research-runtime';
 export * from './scene-directing-output-semantic';
 import { PROTOCOL_VERSION, protocolVersionSchema, requestIdSchema } from './protocol';

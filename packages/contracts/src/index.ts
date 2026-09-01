@@ -63,6 +63,7 @@ export * from './directing-knowledge';
 export * from './directing-plans';
 export * from './directing-agent';
 export * from './media-generation-handoff';
+export * from './scene-panel-image-generation';
 export {
   createKernelErrorResponse,
   kernelRequestSchema,

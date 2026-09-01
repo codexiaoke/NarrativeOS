@@ -4,6 +4,7 @@ import type { DeliveryClassificationVersion } from '@narrativeos/contracts';
 import type { Logger } from '@narrativeos/diagnostics';
 
 import type { AgentRuntimePort } from '../../platform/agent-runtime/agent-runtime-port';
+import type { ImageGenerationRuntimePort } from '../../platform/image-generation-runtime/image-generation-runtime-port';
 import type { ScriptReleaseService } from '../narrative';
 import type { StructuredScriptService, TemporalNarrativeGraphService } from '../narrative';
 import type { ArtifactService } from '../artifact';
@@ -21,6 +22,7 @@ import type { ProjectScopeResolver } from './visual-development/application/port
 import { VisualClassificationService } from './visual-development/application/visual-classification-service';
 import { VisualBibleService } from './visual-development/application/visual-bible-service';
 import { SceneMediaGenerationHandoffService } from './media-generation/application/scene-media-generation-handoff-service';
+import { ScenePanelImageGenerationService } from './media-generation/application/scene-panel-image-generation-service';
 import { AutonomousSceneCreationService } from './autonomous-creation/autonomous-scene-creation-service';
 
 export { ProductionVisualError } from './visual-development/domain/visual-classification';
@@ -54,6 +56,28 @@ export function createSceneMediaGenerationHandoffService(options: {
 }
 
 export type { SceneMediaGenerationHandoffService } from './media-generation/application/scene-media-generation-handoff-service';
+
+export function createScenePanelImageGenerationService(options: {
+  readonly artifacts: ArtifactService;
+  readonly handoffs: SceneMediaGenerationHandoffService;
+  readonly logger: Logger;
+  readonly panels: StoryboardPanelsService;
+  readonly projectScopes: ProjectScopeResolver;
+  readonly runtime: ImageGenerationRuntimePort;
+}): ScenePanelImageGenerationService {
+  return new ScenePanelImageGenerationService({
+    artifacts: options.artifacts,
+    clock: { now: () => new Date().toISOString() },
+    handoffs: options.handoffs,
+    idGenerator: { generate: randomUUID },
+    logger: options.logger,
+    panels: options.panels,
+    projectScopes: options.projectScopes,
+    runtime: options.runtime,
+  });
+}
+
+export type { ScenePanelImageGenerationService } from './media-generation/application/scene-panel-image-generation-service';
 
 export function createDirectingPlansService(options: {
   readonly deliveryBriefs: DeliveryBriefService;

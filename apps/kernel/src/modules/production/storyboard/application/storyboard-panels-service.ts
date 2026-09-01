@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import {
   storyboardWorkspaceSchema,
   type ProductionCreateStoryboardDraftRequest,
@@ -39,6 +41,11 @@ export interface StoryboardPanelAgentContextSource {
   readonly sequence: ShotSequenceVersion;
 }
 
+export interface GeneratedPanelArtifactAdoption {
+  readonly panelVersion: StoryboardPanelVersion;
+  readonly timingPlanVersion: StoryboardTimingPlanVersion;
+}
+
 export class StoryboardPanelsService {
   readonly #inFlight = new Map<
     string,
@@ -53,6 +60,10 @@ export class StoryboardPanelsService {
       readonly candidateId: string;
       readonly task: Promise<StoryboardPanelAdoptionVersions>;
     }
+  >();
+  readonly #generatedPanelAdoptions = new Map<
+    string,
+    { readonly fingerprint: string; readonly task: Promise<GeneratedPanelArtifactAdoption> }
   >();
 
   public constructor(
@@ -243,6 +254,228 @@ export class StoryboardPanelsService {
       task,
     });
     return task;
+  }
+
+  public bindGeneratedPanelArtifact(input: {
+    readonly artifactId: string;
+    readonly expectedArtifactSha256: string;
+    readonly expectedCurrentPanelVersionId: string;
+    readonly expectedCurrentTimingPlanVersionId: string;
+    readonly generationRunId: string | null;
+    readonly idempotencyKey: string;
+    readonly projectId: string;
+    readonly scriptSceneId: string;
+    readonly unitId: string;
+  }): Promise<GeneratedPanelArtifactAdoption> {
+    const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex');
+    const key = `${input.projectId}:generated-panel:${input.idempotencyKey}`;
+    const running = this.#generatedPanelAdoptions.get(key);
+    if (running !== undefined) {
+      if (running.fingerprint !== fingerprint) {
+        return Promise.reject(
+          new ProductionStoryboardError(
+            'CONFLICT',
+            'Generated Panel idempotency key is already in use.',
+          ),
+        );
+      }
+      return running.task;
+    }
+    const task = this.#bindGeneratedPanelArtifact(input, fingerprint).finally(() =>
+      this.#generatedPanelAdoptions.delete(key),
+    );
+    this.#generatedPanelAdoptions.set(key, { fingerprint, task });
+    return task;
+  }
+
+  async #bindGeneratedPanelArtifact(
+    input: {
+      readonly artifactId: string;
+      readonly expectedArtifactSha256: string;
+      readonly expectedCurrentPanelVersionId: string;
+      readonly expectedCurrentTimingPlanVersionId: string;
+      readonly generationRunId: string | null;
+      readonly idempotencyKey: string;
+      readonly projectId: string;
+      readonly scriptSceneId: string;
+      readonly unitId: string;
+    },
+    fingerprint: string,
+  ): Promise<GeneratedPanelArtifactAdoption> {
+    const repository = await this.#open(input.projectId);
+    try {
+      const replay = repository.replayGeneratedPanelArtifact(input.idempotencyKey, fingerprint);
+      if (replay !== undefined) {
+        return generatedAdoptionResult(replay, input.expectedCurrentPanelVersionId);
+      }
+      const currentTiming = repository.getCurrentTiming(input.scriptSceneId);
+      if (currentTiming?.timingPlanVersionId !== input.expectedCurrentTimingPlanVersionId) {
+        throw new ProductionStoryboardError(
+          'CONFLICT',
+          'Storyboard Timing changed before the generated image was ready.',
+        );
+      }
+      const currentPanels = repository.listCurrentPanels(input.scriptSceneId);
+      const target = currentPanels.find(
+        (panel) => panel.panelVersionId === input.expectedCurrentPanelVersionId,
+      );
+      if (target === undefined) {
+        throw new ProductionStoryboardError(
+          'CONFLICT',
+          'The target Storyboard Panel changed before the generated image was ready.',
+        );
+      }
+      const artifact = await this.options.artifacts.resolveActiveArtifactRef(
+        input.projectId,
+        input.artifactId,
+      );
+      if (
+        artifact.sha256 !== input.expectedArtifactSha256 ||
+        !IMAGE_MEDIA_TYPES.has(artifact.mediaType)
+      ) {
+        throw new ProductionStoryboardError(
+          'VALIDATION_ERROR',
+          'Generated Panel Artifact is unavailable or has an unexpected digest.',
+        );
+      }
+      const { sequence } = await this.#resolveCurrent(input.projectId, input.scriptSceneId);
+      if (currentTiming.shotSequenceVersionId !== sequence.shotSequenceVersionId) {
+        throw new ProductionStoryboardError(
+          'CONFLICT',
+          'Shot Sequence changed before the generated image was ready.',
+        );
+      }
+      const panelsByVersion = new Map(
+        currentPanels.map((panel) => [panel.panelVersionId, panel] as const),
+      );
+      const content: StoryboardDraftContent = {
+        panels: currentPanels.map((panel) => ({
+          actionState: panel.actionState,
+          anchors: panel.anchors,
+          artifact:
+            panel.panelVersionId === input.expectedCurrentPanelVersionId
+              ? {
+                  artifactId: artifact.artifactId,
+                  expectedSha256: artifact.sha256,
+                  source: 'ai_generated' as const,
+                }
+              : panel.artifact === null
+                ? null
+                : {
+                    artifactId: panel.artifact.artifactId,
+                    expectedSha256: panel.artifact.sha256,
+                    source: panel.artifact.source,
+                  },
+          caption: panel.caption,
+          expectedCurrentVersionId: panel.panelVersionId,
+          framing: panel.framing,
+          kind: panel.kind,
+          panelId: panel.panelId,
+          relativeFrame: panel.relativeFrame,
+          shotId: panel.shotId,
+          shotPlanVersionId: panel.shotPlanVersionId,
+        })),
+        timingItems: currentTiming.items.map((item) => ({
+          durationFrames: item.durationFrames,
+          panelIds: item.panelVersionIds.map((panelVersionId) => {
+            const panel = panelsByVersion.get(panelVersionId);
+            if (panel === undefined) {
+              throw new ProductionStoryboardError(
+                'INTERNAL_ERROR',
+                'Current Storyboard Timing references an unavailable Panel.',
+              );
+            }
+            return panel.panelId;
+          }),
+          sequenceItemId: item.sequenceItemId,
+          shotPlanVersionId: item.shotPlanVersionId,
+          transitionInFrames: item.transitionInFrames,
+          transitionOutFrames: item.transitionOutFrames,
+        })),
+      };
+      const panelIds = new Map(
+        content.panels.map((panel) => [panel.panelId, this.#versionIds()] as const),
+      );
+      const resolvedArtifacts = new Map<string, ResolvedImageArtifact>([
+        [
+          artifact.artifactId,
+          {
+            mediaType: artifact.mediaType as ResolvedImageArtifact['mediaType'],
+            sha256: artifact.sha256,
+          },
+        ],
+      ]);
+      for (const panel of currentPanels) {
+        if (panel.artifact === null || resolvedArtifacts.has(panel.artifact.artifactId)) continue;
+        const existing = await this.options.artifacts.resolveActiveArtifactRef(
+          input.projectId,
+          panel.artifact.artifactId,
+        );
+        if (
+          existing.sha256 !== panel.artifact.sha256 ||
+          !IMAGE_MEDIA_TYPES.has(existing.mediaType)
+        ) {
+          throw new ProductionStoryboardError(
+            'CONFLICT',
+            'An existing Storyboard Panel image changed before the generated image was ready.',
+          );
+        }
+        resolvedArtifacts.set(existing.artifactId, {
+          mediaType: existing.mediaType as ResolvedImageArtifact['mediaType'],
+          sha256: existing.sha256,
+        });
+      }
+      const createdAt = this.options.clock.now();
+      const versions = buildStoryboardPanelAdoption({
+        artifacts: resolvedArtifacts,
+        content,
+        createdAt,
+        currentPanels: new Map(currentPanels.map((panel) => [panel.panelId, panel] as const)),
+        currentTiming,
+        panelIds,
+        projectId: input.projectId,
+        reason: 'AI 生成图片已通过校验并绑定到分镜。',
+        sequence,
+        timingIds: {
+          ...this.#versionIds(),
+          timingPlanId: currentTiming.timingPlanId,
+        },
+      });
+      const changedVersions = [
+        ...versions.panelVersions.filter(
+          (panel) =>
+            currentPanels.find((current) => current.panelId === panel.panelId)?.panelVersionId !==
+            panel.panelVersionId,
+        ),
+        versions.timingPlanVersion,
+      ];
+      const saved = repository.adoptGeneratedPanelArtifact({
+        artifactId: artifact.artifactId,
+        createdAt,
+        expectedCurrentPanelVersionId: input.expectedCurrentPanelVersionId,
+        expectedCurrentTimingPlanVersionId: input.expectedCurrentTimingPlanVersionId,
+        generationRunId: input.generationRunId,
+        idempotencyKey: input.idempotencyKey,
+        ids: {
+          adoptionId: this.#id(),
+          auditId: this.#id(),
+          eventId: this.#id(),
+          versions: changedVersions.map((version) => ({
+            impactItemIds: Array.from({ length: version.impactAssessment.items.length }, () =>
+              this.#id(),
+            ),
+            versionId:
+              'panelVersionId' in version ? version.panelVersionId : version.timingPlanVersionId,
+          })),
+        },
+        intentHash: fingerprint,
+        unitId: input.unitId,
+        versions,
+      });
+      return generatedAdoptionResult(saved, input.expectedCurrentPanelVersionId);
+    } finally {
+      await repository.close();
+    }
   }
 
   async #adoptStoryboardPanelAgentCandidate(input: {
@@ -679,4 +912,20 @@ function requireDraft(result: StoryboardDraftSession | StoryboardSubmitResult) {
 function requireSubmit(result: StoryboardDraftSession | StoryboardSubmitResult) {
   if ('timingPlanVersion' in result) return result;
   throw new ProductionStoryboardError('INTERNAL_ERROR', 'Stored Storyboard result is invalid.');
+}
+
+function generatedAdoptionResult(
+  versions: StoryboardPanelAdoptionVersions,
+  expectedParentVersionId: string,
+): GeneratedPanelArtifactAdoption {
+  const panelVersion = versions.panelVersions.find(
+    (panel) => panel.parentVersionId === expectedParentVersionId,
+  );
+  if (panelVersion === undefined || panelVersion.artifact?.source !== 'ai_generated') {
+    throw new ProductionStoryboardError(
+      'INTERNAL_ERROR',
+      'Generated Panel adoption receipt is incomplete.',
+    );
+  }
+  return { panelVersion, timingPlanVersion: versions.timingPlanVersion };
 }
