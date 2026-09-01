@@ -7,32 +7,60 @@ import type {
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
 
-export interface WorldAssertionRepair {
-  readonly assertionIndex: number;
-  readonly kind: 'dropped_invalid_assertion';
-  readonly predicateDefinitionId: string;
-  readonly reason:
-    | 'domain_mismatch'
-    | 'field_mismatch'
-    | 'range_mismatch'
-    | 'unknown_predicate'
-    | 'unknown_reference';
-}
+export type WorldProposalRepair =
+  | {
+      readonly assertionIndex: number;
+      readonly kind: 'dropped_invalid_assertion';
+      readonly predicateDefinitionId: string;
+      readonly reason:
+        | 'domain_mismatch'
+        | 'field_mismatch'
+        | 'range_mismatch'
+        | 'unknown_predicate'
+        | 'unknown_reference';
+    }
+  | {
+      readonly entityIndex: number;
+      readonly kind: 'dropped_duplicate_entity';
+      readonly proposedEntityKey: string;
+      readonly reason: 'duplicate_in_proposal' | 'matches_formal_entity';
+    };
 
-export function normalizeWorldProposalAssertions(
+export function normalizeWorldProposal(
   proposal: WorldBuildingProposal,
   ontology: NarrativeOntologySnapshot,
   worldState: WorldStateSnapshot,
 ): {
   readonly proposal: WorldBuildingProposal;
-  readonly repairs: readonly WorldAssertionRepair[];
+  readonly repairs: readonly WorldProposalRepair[];
 } {
   if (ontology.state !== 'ready') return { proposal, repairs: [] };
+  const repairs: WorldProposalRepair[] = [];
+  const knownEntityIdentities = new Set(
+    worldState.entities.map((entity) => entityIdentity(entity.entityTypeId, entity.displayName)),
+  );
+  const acceptedEntityIdentities = new Set(knownEntityIdentities);
+  const entities = proposal.entities.filter((entity, entityIndex) => {
+    const identity = entityIdentity(entity.entityTypeId, entity.displayName);
+    if (!acceptedEntityIdentities.has(identity)) {
+      acceptedEntityIdentities.add(identity);
+      return true;
+    }
+    repairs.push({
+      entityIndex,
+      kind: 'dropped_duplicate_entity',
+      proposedEntityKey: entity.proposedEntityKey,
+      reason: knownEntityIdentities.has(identity)
+        ? 'matches_formal_entity'
+        : 'duplicate_in_proposal',
+    });
+    return false;
+  });
   const entityTypes = new Map(
     worldState.entities.map((entity) => [entity.storyEntityId, entity.entityTypeId]),
   );
   const proposedTypes = new Map(
-    proposal.entities.map((entity) => [entity.proposedEntityKey, entity.entityTypeId]),
+    entities.map((entity) => [entity.proposedEntityKey, entity.entityTypeId]),
   );
   const typeParents = new Map(
     ontology.release.types.map((definition) => [definition.typeId, definition.baseTypeId]),
@@ -43,7 +71,6 @@ export function normalizeWorldProposalAssertions(
   const fields = new Map(
     ontology.release.fields.map((definition) => [definition.fieldId, definition]),
   );
-  const repairs: WorldAssertionRepair[] = [];
   const typeFor = (ref: WorldBuildingProposal['assertions'][number]['subject']) =>
     ref.kind === 'proposed'
       ? proposedTypes.get(ref.proposedEntityKey)
@@ -59,7 +86,7 @@ export function normalizeWorldProposalAssertions(
   const drop = (
     assertionIndex: number,
     predicateDefinitionId: string,
-    reason: WorldAssertionRepair['reason'],
+    reason: Extract<WorldProposalRepair, { kind: 'dropped_invalid_assertion' }>['reason'],
   ): false => {
     repairs.push({
       assertionIndex,
@@ -102,9 +129,20 @@ export function normalizeWorldProposalAssertions(
   });
   return {
     proposal:
-      assertions.length === proposal.assertions.length ? proposal : { ...proposal, assertions },
+      assertions.length === proposal.assertions.length &&
+      entities.length === proposal.entities.length
+        ? proposal
+        : { ...proposal, assertions, entities },
     repairs,
   };
+}
+
+function entityIdentity(entityTypeId: string, displayName: string): string {
+  return `${entityTypeId}:${displayName
+    .normalize('NFKC')
+    .trim()
+    .replace(/\s+/gu, ' ')
+    .toLocaleLowerCase('zh-CN')}`;
 }
 
 export type StorylineStateDeltaRepair =

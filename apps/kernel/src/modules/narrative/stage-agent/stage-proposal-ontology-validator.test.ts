@@ -9,7 +9,7 @@ import type {
 } from '@narrativeos/contracts';
 
 import {
-  normalizeWorldProposalAssertions,
+  normalizeWorldProposal,
   normalizeStorylineStateDeltas,
   storylineProposalOntologyIssues,
   worldProposalOntologyIssues,
@@ -38,7 +38,7 @@ describe('worldProposalOntologyIssues', () => {
   });
 });
 
-describe('normalizeWorldProposalAssertions', () => {
+describe('normalizeWorldProposal', () => {
   it('keeps valid location entities while dropping only a relation with a wrong object type', () => {
     const input = proposal('nos.core.character');
     const baseAssertion = input.assertions[0];
@@ -47,7 +47,7 @@ describe('normalizeWorldProposalAssertions', () => {
       ...baseAssertion,
       object: { kind: 'proposed' as const, proposedEntityKey: 'subject' },
     };
-    const result = normalizeWorldProposalAssertions(
+    const result = normalizeWorldProposal(
       { ...input, assertions: [baseAssertion, invalidLocatedAt] },
       ontology(),
       { assertions: [], entities: [] } as unknown as WorldStateSnapshot,
@@ -69,6 +69,39 @@ describe('normalizeWorldProposalAssertions', () => {
         entities: [],
       } as unknown as WorldStateSnapshot),
     ).toEqual([]);
+  });
+
+  it('drops duplicate formal identities and every assertion that treats them as new', () => {
+    const input = proposal('nos.core.character');
+    const duplicateCharacter = input.entities[0];
+    if (duplicateCharacter === undefined) throw new Error('test entity missing');
+    const result = normalizeWorldProposal(input, ontology(), {
+      assertions: [],
+      entities: [
+        {
+          displayName: ` ${duplicateCharacter.displayName} `,
+          entityTypeId: duplicateCharacter.entityTypeId,
+          storyEntityId: '123e4567-e89b-42d3-a456-426614174030',
+        },
+      ],
+    } as unknown as WorldStateSnapshot);
+
+    expect(result.proposal.entities).toEqual([input.entities[1]]);
+    expect(result.proposal.assertions).toEqual([]);
+    expect(result.repairs).toEqual([
+      {
+        entityIndex: 0,
+        kind: 'dropped_duplicate_entity',
+        proposedEntityKey: duplicateCharacter.proposedEntityKey,
+        reason: 'matches_formal_entity',
+      },
+      {
+        assertionIndex: 0,
+        kind: 'dropped_invalid_assertion',
+        predicateDefinitionId: 'nos.rel.located_at',
+        reason: 'unknown_reference',
+      },
+    ]);
   });
 });
 
