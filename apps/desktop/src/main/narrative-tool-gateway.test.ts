@@ -287,6 +287,12 @@ describe('NarrativeToolGateway', () => {
           storyEntityIndex: null,
           toAnchorKey: 'listening_zone',
         },
+        {
+          fromAnchorKey: 'listening_zone',
+          order: 2,
+          storyEntityIndex: 99,
+          toAnchorKey: 'piano',
+        },
       ],
       participants: [
         {
@@ -320,7 +326,7 @@ describe('NarrativeToolGateway', () => {
         participants: [
           {
             entryAnchorKey: 'door',
-            exitAnchorKey: 'listening_zone',
+            exitAnchorKey: 'piano',
             storyEntityIndex: 0,
           },
         ],
@@ -333,6 +339,11 @@ describe('NarrativeToolGateway', () => {
       storyEntityIndex: 0,
       toAnchorKey: 'listening_zone',
     });
+    expect(captured?.staging.movements[2]).toMatchObject({
+      fromAnchorKey: 'listening_zone',
+      storyEntityIndex: 0,
+      toAnchorKey: 'piano',
+    });
     expect(binding.readAgentOutput?.()).toMatchObject({
       analysis: { audienceInformation: [] },
       coverage: { coverageUnits: [{ dialogueLineIndices: [0, 1] }] },
@@ -343,6 +354,7 @@ describe('NarrativeToolGateway', () => {
         spatialAnchors: [
           { anchorKey: 'door' },
           { anchorKey: 'workbench' },
+          { anchorKey: 'piano' },
           { anchorKey: 'listening_zone' },
         ],
       },

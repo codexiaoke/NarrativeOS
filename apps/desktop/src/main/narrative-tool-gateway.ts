@@ -977,10 +977,21 @@ function repairDerivedAgentOutputFields(
   const movements = repairedStaging.movements as Record<string, unknown>[];
   const participants = repairedStaging.participants as Record<string, unknown>[];
   const spatialAnchors = repairedStaging.spatialAnchors as Record<string, unknown>[];
+  const participantStoryEntityIndices = new Set(
+    participants.flatMap((participant) =>
+      typeof participant.storyEntityIndex === 'number' ? [participant.storyEntityIndex] : [],
+    ),
+  );
   for (const movement of movements) {
-    if (typeof movement.storyEntityIndex !== 'number') {
+    if (
+      typeof movement.storyEntityIndex !== 'number' ||
+      !participantStoryEntityIndices.has(movement.storyEntityIndex)
+    ) {
       const providedStoryEntityIndices = Array.isArray(movement.storyEntityIndex)
-        ? movement.storyEntityIndex.filter((value): value is number => typeof value === 'number')
+        ? movement.storyEntityIndex.filter(
+            (value): value is number =>
+              typeof value === 'number' && participantStoryEntityIndices.has(value),
+          )
         : [];
       const matchingParticipant = participants.find(
         (participant) =>
