@@ -31,7 +31,7 @@ export class ProjectAutonomousCreationToolService {
           instruction,
           projectId: this.requireProjectId(),
           provider,
-          target: 'formal_storyboards',
+          target: 'formal_screenplays',
         }),
       ),
     );
@@ -54,7 +54,7 @@ export class ProjectAutonomousCreationToolService {
           progress: {
             episodes: { completed: 0, total: 0 },
             scenes: { completed: 0, total: 0 },
-            stages: { completed: 0, total: 3 },
+            stages: { completed: 0, total: 2 },
           },
           status: 'idle',
         };
@@ -148,7 +148,9 @@ function statusMessage(run: AutonomousProjectCreationRun, currentStage: string |
     return `一条龙创作正在${currentStage === null ? '继续' : `处理“${currentStage}”`}；通过质量门的内容会自动采用，不需要逐步确认。`;
   }
   if (run.status === 'completed') {
-    return '正式故事、全部逐集剧本和每一场正式分镜均已完成并通过质量门。';
+    return run.target === 'formal_screenplays'
+      ? '正式故事、人物关系和全部逐集正式剧本均已完成并通过质量门。'
+      : '正式故事、全部逐集剧本和每一场正式分镜均已完成并通过质量门。';
   }
   if (run.status === 'blocked') {
     return `${currentStage ?? '当前阶段'}需要处理一个问题后继续；已完成的正式内容不会丢失。`;

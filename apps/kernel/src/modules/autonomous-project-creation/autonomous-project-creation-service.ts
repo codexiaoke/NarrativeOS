@@ -85,6 +85,7 @@ export class AutonomousProjectCreationService {
         intentHash,
         provider: input.provider,
         runId: randomUUID(),
+        target: input.target,
       }),
     );
     execution = await this.#resumeAndKick(execution);

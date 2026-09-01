@@ -11,24 +11,53 @@ let uuidSequence = 1;
 const uuid = () => `00000000-0000-4000-8000-${String(uuidSequence++).padStart(12, '0')}`;
 
 describe('autonomous project creation contracts', () => {
-  it('creates a versioned request for the complete story-to-storyboard target', () => {
+  it('creates a versioned request for the story-and-screenplay target', () => {
     const request = createProjectStartAutonomousCreationRequest(uuid(), {
       idempotencyKey: uuid(),
-      instruction: '一条龙完成可拍故事、分集剧本和每一场正式分镜。',
+      instruction: '完成故事、人物关系和全部正式剧本。',
       projectId: uuid(),
       provider: {
         baseUrl: 'http://127.0.0.1:11434/v1',
         modelId: 'qwen3',
         providerId: 'loopback_openai',
       },
-      target: 'formal_storyboards',
+      target: 'formal_screenplays',
     });
 
     expect(request).toMatchObject({
       operation: 'project.startAutonomousCreation',
       protocolVersion: PROTOCOL_VERSION,
-      payload: { target: 'formal_storyboards' },
+      payload: { target: 'formal_screenplays' },
     });
+  });
+
+  it('accepts completed story and Screenplays without Storyboard progress', () => {
+    const run = autonomousProjectCreationRunSchema.parse({
+      activeChild: null,
+      activeStageId: null,
+      authorization: 'user_scoped_auto_adopt',
+      blocked: null,
+      completedAt: timestamp,
+      completedStageIds: ['story', 'screenplays'],
+      createdAt: timestamp,
+      failure: null,
+      policy: 'auto_adopt_with_gates',
+      progress: {
+        episodes: { completed: 2, total: 2 },
+        scenes: { completed: 0, total: 0 },
+        stages: { completed: 2, total: 2 },
+      },
+      projectId: uuid(),
+      resumeCount: 0,
+      runId: uuid(),
+      status: 'completed',
+      target: 'formal_screenplays',
+      updatedAt: timestamp,
+      version: 4,
+    });
+
+    expect(run.status).toBe('completed');
+    expect(run.progress.scenes).toEqual({ completed: 0, total: 0 });
   });
 
   it('accepts ordered cross-stage progress and a typed active scene child', () => {

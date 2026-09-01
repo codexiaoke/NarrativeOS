@@ -98,6 +98,39 @@ describe('AutonomousProjectCreationService', () => {
     await fixture.projects.close();
   }, 15_000);
 
+  it('stops after story, Characters and every formal Screenplay for the screenplay target', async () => {
+    const fixture = await createFixture();
+    const fakes = createPipelineFakes(fixture.projectId);
+    const service = createService(fixture, fakes);
+
+    const started = await service.start({
+      idempotencyKey: randomUUID(),
+      instruction: '完成故事、人物关系和全部正式剧本，暂不制作镜头与分镜。',
+      projectId: fixture.projectId,
+      provider,
+      target: 'formal_screenplays',
+    });
+    const completed = await waitForStatus(service, fixture.projectId, started.runId, 'completed');
+
+    expect(completed).toMatchObject({
+      completedStageIds: ['story', 'screenplays'],
+      progress: {
+        episodes: { completed: 2, total: 2 },
+        scenes: { completed: 0, total: 0 },
+        stages: { completed: 2, total: 2 },
+      },
+      status: 'completed',
+      target: 'formal_screenplays',
+    });
+    expect(fakes.calls.storyStarts).toBe(1);
+    expect(fakes.calls.screenplayAdoptions).toBe(2);
+    expect(fakes.calls.sceneStarts).toEqual([]);
+    expect(fakes.calls.foundationEnsures).toBe(0);
+
+    await service.close();
+    await fixture.projects.close();
+  }, 15_000);
+
   it('persists a child blocker and resumes the same parent without losing its scope', async () => {
     const fixture = await createFixture();
     const fakes = createPipelineFakes(fixture.projectId);
@@ -343,10 +376,7 @@ function createPipelineFakes(projectId: string) {
     ensure: async () => {
       calls.foundationEnsures += 1;
       if (foundationConflict.value) {
-        throw new NarrativeError(
-          'CONFLICT',
-          'Visual Bible is incomplete and cannot be released.',
-        );
+        throw new NarrativeError('CONFLICT', 'Visual Bible is incomplete and cannot be released.');
       }
       return {
         deliveryBriefReleaseId: randomUUID(),

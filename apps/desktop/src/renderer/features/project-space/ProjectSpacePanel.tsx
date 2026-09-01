@@ -117,7 +117,7 @@ type SceneImageGenerationError = {
 const AUTONOMOUS_SCENE_CREATION_INSTRUCTION =
   '保持正式故事、人物和剧本事实，自动完成当前场的场面导演、完整镜头序列与完整分镜板；每一步通过硬门后直接采用。';
 const AUTONOMOUS_PROJECT_CREATION_INSTRUCTION =
-  '从当前项目设定出发，一条龙完成可拍摄的正式故事、全部逐集正式剧本和每一场正式分镜；维护人物关系、事件因果、知识状态和连续性账本，每一步通过质量门后自动采用。';
+  '从当前项目设定出发，自动完成正式故事、人物关系和全部逐集正式剧本；维护人物关系、事件因果与知识状态，每一步通过质量门后自动采用。暂不制作导演、镜头和分镜。';
 const IMAGE_PREVIEW_PAGE_SIZE = 4;
 
 type ViewState =
@@ -273,7 +273,11 @@ export function ProjectSpacePanel({
       return;
     }
 
-    setViewState({ status: 'loading', viewKey });
+    setViewState((current) =>
+      current.viewKey === viewKey && current.status === 'ready'
+        ? current
+        : { status: 'loading', viewKey },
+    );
     void loadProjectSpaceView({ bridge, moduleId, project, storyboardSceneId, tabId })
       .then((data) => {
         if (sequence !== loadSequence.current) return;
@@ -464,7 +468,7 @@ export function ProjectSpacePanel({
         instruction: AUTONOMOUS_PROJECT_CREATION_INSTRUCTION,
         projectId: project.projectId,
         provider,
-        target: 'formal_storyboards',
+        target: 'formal_screenplays',
       });
     });
   };
@@ -1030,6 +1034,8 @@ function AutonomousProjectCreationControl({
   const active = run?.status === 'queued' || run?.status === 'running';
   const blocked = run?.status === 'blocked';
   const completed = run?.progress.stages.completed ?? 0;
+  const total = run?.progress.stages.total ?? 2;
+  const stages = autonomousProjectStages(run);
   const status = run?.status ?? 'idle';
   const showModelSettings =
     onOpenModelSettings !== undefined && autonomousProjectNeedsModelSettings(run, error);
@@ -1038,23 +1044,31 @@ function AutonomousProjectCreationControl({
     <article aria-live="polite" className={css.autonomousSceneControl} data-status={status}>
       <div className={css.autonomousSceneHeader}>
         <div>
-          <span>AI 一条龙创作</span>
+          <span>AI 故事与剧本</span>
           <h3>{autonomousProjectRunTitle(run)}</h3>
         </div>
-        <strong>{completed}/3</strong>
+        <strong>
+          {completed}/{total}
+        </strong>
       </div>
       <p>{autonomousProjectRunMessage(run)}</p>
-      {run !== null && (
+      {run !== null && run.target === 'formal_screenplays' && (
+        <p>正式剧本 {progressCounterLabel(run.progress.episodes)}</p>
+      )}
+      {run !== null && run.target === 'formal_storyboards' && (
         <p>
           正式剧本 {progressCounterLabel(run.progress.episodes)} · 正式分镜场景{' '}
           {progressCounterLabel(run.progress.scenes)}
         </p>
       )}
-      <div aria-label={`一条龙进度 ${String(completed)}/3`} className={css.progressTrack}>
-        <span style={{ width: `${String((completed / 3) * 100)}%` }} />
+      <div
+        aria-label={`故事与剧本进度 ${String(completed)}/${String(total)}`}
+        className={css.progressTrack}
+      >
+        <span style={{ width: `${String((completed / total) * 100)}%` }} />
       </div>
       <div className={css.autonomousSceneStages}>
-        {(['story', 'screenplays', 'storyboards'] as const).map((stageId, index) => (
+        {stages.map((stageId, index) => (
           <span data-state={autonomousProjectStageState(run, stageId, index)} key={stageId}>
             {autonomousProjectStageLabel(stageId)}
           </span>
@@ -1102,9 +1116,9 @@ function AutonomousProjectCreationControl({
           >
             {action === 'start'
               ? '正在启动…'
-              : run === null
-                ? 'AI 一键完成故事、剧本与分镜'
-                : '重新开始一条龙创作'}
+              : run === null || run.target === 'formal_screenplays'
+                ? 'AI 一键完成故事、人物与剧本'
+                : '开始新的故事与剧本任务'}
           </button>
         )}
       </div>
@@ -1393,7 +1407,13 @@ function ProjectSpaceContent({
 
   if (data.kind === 'artifacts') return <ArtifactContent items={data.items} tabId={tabId} />;
   if (data.kind === 'workflow') {
-    return <WorkflowContent autonomousRun={data.autonomousRun} workflow={data.workflow} />;
+    return (
+      <WorkflowContent
+        autonomousRun={data.autonomousRun}
+        projectRun={data.projectRun}
+        workflow={data.workflow}
+      />
+    );
   }
 
   return (
@@ -6980,9 +7000,11 @@ function ArtifactContent({
 
 function WorkflowContent({
   autonomousRun,
+  projectRun,
   workflow,
 }: {
   readonly autonomousRun: AutonomousStoryCreationRun | null;
+  readonly projectRun: AutonomousProjectCreationRun | null;
   readonly workflow: StoryDevelopmentWorkflow;
 }) {
   const progress =
@@ -6991,7 +7013,7 @@ function WorkflowContent({
     autonomousRun?.status === 'blocked'
       ? autonomousRun.progress
       : workflow.progress;
-  const runSummary = autonomousRunSummary(autonomousRun, workflow);
+  const screenplayState = projectScreenplayTimelineState(projectRun);
   return (
     <div className={css.stack}>
       <div className={css.progressCard}>
@@ -7005,56 +7027,41 @@ function WorkflowContent({
           <span style={{ width: `${(progress.completed / progress.total) * 100}%` }} />
         </div>
       </div>
-      {runSummary === null ? null : (
-        <ContentCard eyebrow="一条龙创作" title={runSummary.title}>
-          <p>{runSummary.description}</p>
-        </ContentCard>
-      )}
-      {workflow.stages.map((stage, index) => (
-        <ContentCard
-          eyebrow={`步骤 ${index + 1} · ${workflowStageStatusLabel(stage, index, workflow, autonomousRun)}`}
-          key={stage.stageId}
-          title={stage.label}
-        >
-          <p>{stage.description}</p>
-        </ContentCard>
-      ))}
+      <ol aria-label="故事、人物与剧本创作时间线" className={css.creationTimeline}>
+        {workflow.stages.map((stage, index) => {
+          const label = workflowStageStatusLabel(stage, index, workflow, autonomousRun);
+          const description =
+            autonomousRun?.status === 'blocked' && autonomousRun.activeStageId === stage.stageId
+              ? autonomousBlockerDescription(autonomousRun)
+              : stage.description;
+          return (
+            <li
+              className={css.creationTimelineItem}
+              data-state={timelineState(label)}
+              key={stage.stageId}
+            >
+              <span aria-hidden="true" className={css.creationTimelineMarker} />
+              <div className={css.creationTimelineContent}>
+                <small>
+                  步骤 {index + 1} · {label}
+                </small>
+                <strong>{stage.label}</strong>
+                <p>{description}</p>
+              </div>
+            </li>
+          );
+        })}
+        <li className={css.creationTimelineItem} data-state={screenplayState}>
+          <span aria-hidden="true" className={css.creationTimelineMarker} />
+          <div className={css.creationTimelineContent}>
+            <small>步骤 9 · {timelineStateLabel(screenplayState)}</small>
+            <strong>全部逐集正式剧本</strong>
+            <p>{projectScreenplayTimelineDescription(projectRun)}</p>
+          </div>
+        </li>
+      </ol>
     </div>
   );
-}
-
-function autonomousRunSummary(
-  run: AutonomousStoryCreationRun | null,
-  workflow: StoryDevelopmentWorkflow,
-): { readonly description: string; readonly title: string } | null {
-  if (run === null) return null;
-  const currentStage = workflow.stages.find(({ stageId }) => stageId === run.activeStageId);
-  const currentStep = currentStage?.label ?? '收尾';
-  if (run.status === 'queued') {
-    return { description: `即将从“${currentStep}”开始。`, title: 'AI 已接手，等待开始' };
-  }
-  if (run.status === 'running') {
-    return {
-      description: `当前正在完成“${currentStep}”；通过质量门后会自动继续，不需要逐步确认。`,
-      title: 'AI 正在自动创作',
-    };
-  }
-  if (run.status === 'blocked') {
-    return {
-      description: autonomousBlockerDescription(run),
-      title: 'AI 未能自动解决，需处理',
-    };
-  }
-  if (run.status === 'completed') {
-    return { description: '故事内容已经通过检查并交接给剧本阶段。', title: '故事阶段已完成' };
-  }
-  if (run.status === 'cancelled') {
-    return { description: '已保留取消前写入的正式内容。', title: '自动创作已取消' };
-  }
-  return {
-    description: run.failure?.message ?? '本次自动创作没有完成，可以在对话中让 AI 重试。',
-    title: '自动创作未完成',
-  };
 }
 
 function autonomousBlockerDescription(run: AutonomousStoryCreationRun): string {
@@ -7096,6 +7103,44 @@ function workflowStageStatusLabel(
   );
   if (stage.readiness === 'blocked' && activeIndex >= 0 && index > activeIndex) return '等待';
   return readinessLabel(stage.readiness);
+}
+
+type CreationTimelineState = 'complete' | 'current' | 'waiting';
+
+function timelineState(label: string): CreationTimelineState {
+  if (label === '完成') return 'complete';
+  if (label === '自动创作中' || label === '自动修复中' || label === '需要处理') {
+    return 'current';
+  }
+  return 'waiting';
+}
+
+function timelineStateLabel(state: CreationTimelineState): string {
+  if (state === 'complete') return '完成';
+  if (state === 'current') return '自动创作中';
+  return '等待';
+}
+
+function projectScreenplayTimelineState(
+  run: AutonomousProjectCreationRun | null,
+): CreationTimelineState {
+  if (run?.completedStageIds.includes('screenplays') === true || run?.status === 'completed') {
+    return 'complete';
+  }
+  if (
+    run?.activeStageId === 'screenplays' &&
+    (run.status === 'queued' || run.status === 'running' || run.status === 'blocked')
+  ) {
+    return 'current';
+  }
+  return 'waiting';
+}
+
+function projectScreenplayTimelineDescription(run: AutonomousProjectCreationRun | null): string {
+  if (run === null || run.progress.episodes.total === 0) {
+    return '故事与人物定稿后，AI 会按分集计划生成、检查并采用每一集正式剧本。';
+  }
+  return `已完成 ${String(run.progress.episodes.completed)} / ${String(run.progress.episodes.total)} 集；镜头与分镜不在本阶段生成。`;
 }
 
 function WorkspaceState({ state }: { readonly state: string }) {
@@ -7336,6 +7381,14 @@ function autonomousProjectStageLabel(
   return '全部内容';
 }
 
+function autonomousProjectStages(
+  run: AutonomousProjectCreationRun | null,
+): readonly NonNullable<AutonomousProjectCreationRun['activeStageId']>[] {
+  return run?.target === 'formal_storyboards'
+    ? ['story', 'screenplays', 'storyboards']
+    : ['story', 'screenplays'];
+}
+
 function autonomousProjectStageState(
   run: AutonomousProjectCreationRun | null,
   stageId: NonNullable<AutonomousProjectCreationRun['activeStageId']>,
@@ -7355,12 +7408,16 @@ function autonomousProjectStageState(
 }
 
 function autonomousProjectRunTitle(run: AutonomousProjectCreationRun | null): string {
-  if (run === null) return '从想法直接得到可拍的完整分镜';
-  if (run.status === 'queued') return '正在准备一条龙创作';
+  if (run === null) return '先完成故事、人物与正式剧本';
+  if (run.status === 'queued') return '正在准备故事与剧本创作';
   if (run.status === 'running') {
     return `正在完成：${autonomousProjectStageLabel(run.activeStageId)}`;
   }
-  if (run.status === 'completed') return '故事、剧本与正式分镜已完成';
+  if (run.status === 'completed') {
+    return run.target === 'formal_screenplays'
+      ? '故事、人物与正式剧本已完成'
+      : '故事、剧本与正式分镜已完成';
+  }
   if (run.status === 'cancelled') return '本次一条龙创作已停止';
   if (run.status === 'blocked') return 'AI 需要处理一个问题后继续';
   return '本次一条龙创作未完成';
@@ -7368,13 +7425,15 @@ function autonomousProjectRunTitle(run: AutonomousProjectCreationRun | null): st
 
 function autonomousProjectRunMessage(run: AutonomousProjectCreationRun | null): string {
   if (run === null) {
-    return '点击一次，AI 会依次完成正式故事、所有分集剧本和每一场正式分镜；人物关系、事件因果、知识状态和连续性会在后台自动检查。';
+    return '点击一次，AI 会依次完成正式故事、人物关系和所有分集剧本；人物、事件因果与知识状态会在后台自动检查。镜头和分镜稍后单独制作。';
   }
   if (run.status === 'queued' || run.status === 'running') {
     return `正在自动完成${autonomousProjectStageLabel(run.activeStageId)}。你可以离开这个页面，任务会继续运行；只有 AI 无法自行解决时才会停下来。`;
   }
   if (run.status === 'completed') {
-    return '三个阶段均已通过质量门并写入正式内容；后续仍可在对话中要求 AI 修改任意人物、故事、剧本或分镜节点。';
+    return run.target === 'formal_screenplays'
+      ? '故事与剧本已经通过质量门并写入正式内容；后续仍可在对话中要求 AI 修改任意故事、人物或剧本节点。'
+      : '三个阶段均已通过质量门并写入正式内容；后续仍可在对话中要求 AI 修改任意人物、故事、剧本或分镜节点。';
   }
   if (run.status === 'cancelled') return '停止前已经通过质量门的正式内容会继续保留。';
   if (run.status === 'blocked') return autonomousProjectBlockerMessage(run);

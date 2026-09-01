@@ -33,6 +33,10 @@ export const autonomousProjectCreationStageIdSchema = z.enum([
   'screenplays',
   'storyboards',
 ]);
+export const autonomousProjectCreationTargetSchema = z.enum([
+  'formal_screenplays',
+  'formal_storyboards',
+]);
 export const autonomousProjectCreationRunStatusSchema = z.enum([
   'queued',
   'running',
@@ -95,7 +99,10 @@ export const autonomousProjectCreationRunSchema = z
         episodes: progressCounterSchema,
         scenes: progressCounterSchema,
         stages: z
-          .object({ completed: z.number().int().min(0).max(3), total: z.literal(3) })
+          .object({
+            completed: z.number().int().min(0).max(3),
+            total: z.union([z.literal(2), z.literal(3)]),
+          })
           .strict(),
       })
       .strict(),
@@ -103,13 +110,16 @@ export const autonomousProjectCreationRunSchema = z
     resumeCount: z.number().int().min(0).max(100),
     runId: z.uuid(),
     status: autonomousProjectCreationRunStatusSchema,
-    target: z.literal('formal_storyboards'),
+    target: autonomousProjectCreationTargetSchema,
     updatedAt: z.iso.datetime(),
     version: z.number().int().min(1),
   })
   .strict()
   .superRefine((run, context) => {
-    const stages = ['story', 'screenplays', 'storyboards'] as const;
+    const stages =
+      run.target === 'formal_screenplays'
+        ? (['story', 'screenplays'] as const)
+        : (['story', 'screenplays', 'storyboards'] as const);
     const terminal = ['cancelled', 'completed', 'failed'].includes(run.status);
     if (!run.completedStageIds.every((stageId, index) => stages[index] === stageId)) {
       context.addIssue({
@@ -137,6 +147,13 @@ export const autonomousProjectCreationRunSchema = z
         code: 'custom',
         message: 'Stage progress must agree with completed stages.',
         path: ['progress', 'stages', 'completed'],
+      });
+    }
+    if (run.progress.stages.total !== stages.length) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Stage total must agree with the requested project target.',
+        path: ['progress', 'stages', 'total'],
       });
     }
     if (terminal !== (run.completedAt !== null)) {
@@ -201,6 +218,13 @@ export const autonomousProjectCreationRunSchema = z
         });
       }
     }
+    if (run.target === 'formal_screenplays' && run.activeChild?.kind === 'scene') {
+      context.addIssue({
+        code: 'custom',
+        message: 'Screenplay-only project creation cannot retain a Storyboard Scene child.',
+        path: ['activeChild'],
+      });
+    }
   });
 
 function requestSchema<T extends z.ZodRawShape, O extends string>(operation: O, payload: T) {
@@ -244,7 +268,7 @@ export const projectStartAutonomousCreationRequestSchema = requestSchema(
     instruction: z.string().trim().min(1).max(4_000),
     projectId: projectIdSchema,
     provider: storyAgentProviderSchema,
-    target: z.literal('formal_storyboards'),
+    target: autonomousProjectCreationTargetSchema,
   },
 );
 export const projectGetAutonomousCreationRequestSchema = requestSchema(

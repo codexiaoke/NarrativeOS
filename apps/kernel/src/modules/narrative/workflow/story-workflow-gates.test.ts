@@ -219,7 +219,7 @@ describe('story workflow gates', () => {
         entityVersionIds: state.facts.characterEntityVersionIds,
         locationEntityVersionIds: [],
       },
-      run: state.run === null ? null : { ...state.run, activeStageId: 'storyline' },
+      run: state.run === null ? null : { ...state.run, activeStageId: 'world_building' },
     });
     const worldBuilding = workflow.stages.find(({ stageId }) => stageId === 'world_building');
 
@@ -227,7 +227,7 @@ describe('story workflow gates', () => {
     expect(worldBuilding?.requirements).toContainEqual(
       expect.objectContaining({
         kind: 'hard',
-        requirementId: 'world_building.location',
+        requirementId: 'nos.workflow.story.world_building.location',
         satisfied: false,
       }),
     );

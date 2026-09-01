@@ -721,7 +721,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           instruction: text,
           projectId,
           provider,
-          target: 'formal_storyboards',
+          target: 'formal_screenplays',
         });
         return { kind: 'autonomous-project' as const, run };
       }
@@ -1712,24 +1712,25 @@ function isExplicitAutonomousProjectCreationIntent(text: string): boolean {
   }
 
   const isLocalizedRevision =
-    /(?:第?\d+镜|第?\d+场|镜头|分镜板|关键画面|人物|角色|关系|事件|对白|结尾)/u.test(
-      compact,
-    ) && /(?:修改|调整|改版|重做|优化|继续完成)/u.test(compact);
+    /(?:第?\d+镜|第?\d+场|镜头|分镜板|关键画面|人物|角色|关系|事件|对白|结尾)/u.test(compact) &&
+    /(?:修改|调整|改版|重做|优化|继续完成)/u.test(compact);
   const hasExplicitWholeProjectScope =
-    /(?:(?:整个|全|当前)项目|全部故事|全部剧本|全部分镜|每一场正式分镜|从故事.*分镜)/u.test(
+    /(?:(?:整个|全|当前)项目|全部故事|全部(?:分集)?剧本|所有(?:分集)?剧本|从故事.*(?:人物|剧本))/u.test(
       compact,
     );
   if (isLocalizedRevision && !hasExplicitWholeProjectScope) return false;
 
-  const namesAllCoreStages =
-    compact.includes('故事') && compact.includes('剧本') && compact.includes('分镜');
+  const namesCurrentCoreStages =
+    compact.includes('故事') && compact.includes('剧本') && /(?:人物|角色|关系)/u.test(compact);
   const explicitlyAutonomous =
-    /(?:一条龙|全流程|全链路)/u.test(compact) ||
-    (/自动完成/u.test(compact) && (hasExplicitWholeProjectScope || namesAllCoreStages));
+    /(?:一键(?:完成|生成|创作)?|一条龙|全流程|全链路)/u.test(compact) ||
+    (/自动完成/u.test(compact) && (hasExplicitWholeProjectScope || namesCurrentCoreStages)) ||
+    (/(?:不要|无需)逐步确认/u.test(compact) &&
+      (hasExplicitWholeProjectScope || namesCurrentCoreStages));
   if (!explicitlyAutonomous) return false;
   return (
     /(?:请|直接|开始|启动|完成|生成|制作|创建|不要逐步|无需逐步|自动采用)/u.test(compact) ||
-    namesAllCoreStages
+    namesCurrentCoreStages
   );
 }
 
@@ -1755,10 +1756,12 @@ function autonomousProjectFocusRequest(
 
 function autonomousProjectStartMessage(run: AutonomousProjectCreationRun): string {
   if (run.status === 'queued' || run.status === 'running') {
-    return '一条龙创作已经启动：AI 会连续完成正式故事、全部剧本和每一场正式分镜，通过质量门后自动采用，不需要你逐步确认。进度和需要处理的问题会在右侧持续更新。';
+    return '故事与剧本创作已经启动：AI 会连续完成正式故事、人物关系和全部逐集剧本，通过质量门后自动采用，不需要你逐步确认。镜头和分镜将在后续阶段单独制作。';
   }
   if (run.status === 'completed') {
-    return '这个项目的正式故事、全部剧本和每一场正式分镜已经完成并通过质量门。';
+    return run.target === 'formal_screenplays'
+      ? '这个项目的正式故事、人物关系和全部分集剧本已经完成并通过质量门。'
+      : '这个项目的正式故事、全部剧本和每一场正式分镜已经完成并通过质量门。';
   }
   if (run.status === 'blocked') {
     return '一条龙创作已经保存到可恢复的检查点；右侧会说明当前需要处理的问题，已完成的正式内容不会丢失。';

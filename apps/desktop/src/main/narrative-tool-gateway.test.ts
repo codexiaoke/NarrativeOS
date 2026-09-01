@@ -711,8 +711,9 @@ describe('NarrativeToolGateway', () => {
     const autonomousDescription = catalog.tools.find(
       (tool) => tool.name === 'workflow.start_autonomous_creation',
     )?.description;
+    expect(autonomousDescription).toContain('人物关系');
     expect(autonomousDescription).toContain('全部逐集正式剧本');
-    expect(autonomousDescription).toContain('每一场正式分镜');
+    expect(autonomousDescription).toContain('不会生成导演、镜头或分镜');
     expect(autonomousDescription).toContain('storyboard.autonomously_remake_scene');
     expect(autonomousDescription).toContain('resume_autonomous_creation');
     expect(
@@ -1092,7 +1093,7 @@ describe('NarrativeToolGateway', () => {
     expect(started.isError).not.toBe(true);
     expect(started.structuredContent).toMatchObject({
       currentStage: '正式故事',
-      progress: { stages: { completed: 0, total: 3 } },
+      progress: { stages: { completed: 0, total: 2 } },
       status: 'running',
     });
     expect(started.structuredContent).not.toHaveProperty('projectId');
@@ -1123,7 +1124,7 @@ describe('NarrativeToolGateway', () => {
       instruction: '一条龙完成这个悬疑短剧，不需要逐步确认。',
       projectId: PROJECT_ID,
       provider: { modelId: 'deepseek-v4-pro', providerId: 'deepseek' },
-      target: 'formal_storyboards',
+      target: 'formal_screenplays',
     });
   });
 
@@ -2529,13 +2530,13 @@ function autonomousProjectRun(
     progress: {
       episodes: { completed: 0, total: 0 },
       scenes: { completed: 0, total: 0 },
-      stages: { completed: 0, total: 3 },
+      stages: { completed: 0, total: 2 },
     },
     projectId: PROJECT_ID,
     resumeCount: 0,
     runId: AUTONOMOUS_PROJECT_RUN_ID,
     status,
-    target: 'formal_storyboards',
+    target: 'formal_screenplays',
     updatedAt: NOW,
     version: status === 'cancelled' ? 2 : 1,
   };

@@ -189,13 +189,13 @@ const runningAutonomousProject: AutonomousProjectCreationRun = {
   progress: {
     episodes: { completed: 0, total: 0 },
     scenes: { completed: 0, total: 0 },
-    stages: { completed: 0, total: 3 },
+    stages: { completed: 0, total: 2 },
   },
   projectId: projects[0]?.projectId ?? '',
   resumeCount: 0,
   runId: 'f07c3c61-169d-4e6d-80db-550000000097',
   status: 'running',
-  target: 'formal_storyboards',
+  target: 'formal_screenplays',
   updatedAt: '2026-09-01T06:45:00.000Z',
   version: 1,
 };
@@ -1023,7 +1023,7 @@ describe('App', () => {
     runtime.bridge.projects.startAutonomousCreation.mockResolvedValue(runningAutonomousProject);
     render(<App bridge={runtime.bridge} />);
     const input = await screen.findByRole('textbox', { name: '描述你想创作的内容' });
-    const instruction = '请一条龙完成当前项目的正式故事、全部剧本和每一场正式分镜，不要逐步确认。';
+    const instruction = '请一键完成当前项目的正式故事、人物关系和全部分集剧本，不要逐步确认。';
 
     fireEvent.change(input, { target: { value: instruction } });
     fireEvent.click(screen.getByRole('button', { name: '发送' }));
@@ -1040,7 +1040,7 @@ describe('App', () => {
           modelId: 'deepseek-v4-flash',
           providerId: 'deepseek',
         },
-        target: 'formal_storyboards',
+        target: 'formal_screenplays',
       }),
     );
     expect(runtime.bridge.projects.getAutonomousCreation).toHaveBeenCalledWith({
@@ -1048,7 +1048,7 @@ describe('App', () => {
       runId: null,
     });
     expect(runtime.bridge.dsh.sendMessage).not.toHaveBeenCalled();
-    expect(await screen.findByText(/一条龙创作已经启动：AI 会连续完成正式故事/u)).toBeTruthy();
+    expect(await screen.findByText(/故事与剧本创作已经启动/u)).toBeTruthy();
   });
 
   it('keeps a localized AI storyboard revision in the conversational tool workflow', async () => {
@@ -1090,7 +1090,7 @@ describe('App', () => {
     });
     const input = screen.getByRole('textbox', { name: '描述你想创作的内容' });
     await waitFor(() => expect(input).not.toHaveProperty('disabled', true));
-    const instruction = '请一条龙完成故事、剧本和全部分镜，不要逐步确认。';
+    const instruction = '请一键完成故事、人物关系和全部分集剧本，不要逐步确认。';
 
     fireEvent.change(input, { target: { value: instruction } });
     fireEvent.click(screen.getByRole('button', { name: '发送' }));
@@ -1100,7 +1100,7 @@ describe('App', () => {
         expect.objectContaining({
           instruction,
           projectId: projects[1]?.projectId,
-          target: 'formal_storyboards',
+          target: 'formal_screenplays',
         }),
       );
     });
@@ -1180,7 +1180,7 @@ describe('App', () => {
     const input = await screen.findByRole('textbox', { name: '描述你想创作的内容' });
 
     fireEvent.change(input, {
-      target: { value: '请继续一条龙完成故事、剧本和分镜，不要逐步确认。' },
+      target: { value: '请继续完成故事、人物关系和全部分集剧本，不要逐步确认。' },
     });
     fireEvent.click(screen.getByRole('button', { name: '发送' }));
 
@@ -1199,7 +1199,7 @@ describe('App', () => {
       }),
     );
     expect(runtime.bridge.projects.startAutonomousCreation).not.toHaveBeenCalled();
-    expect(await screen.findByText(/一条龙创作已经启动/u)).toBeTruthy();
+    expect(await screen.findByText(/故事与剧本创作已经启动/u)).toBeTruthy();
   });
 
   it('localizes credential storage failures returned by the desktop bridge', async () => {

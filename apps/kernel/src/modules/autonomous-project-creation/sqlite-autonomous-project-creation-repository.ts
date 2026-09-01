@@ -14,8 +14,13 @@ import Database from 'better-sqlite3';
 import type { ProjectScope } from '../narrative/application/ports';
 import { NarrativeError } from '../narrative/domain/narrative';
 
-const MIGRATION_ID = '0057_project_autonomous_creation';
-const STAGES: readonly AutonomousProjectCreationStageId[] = ['story', 'screenplays', 'storyboards'];
+const MIGRATION_ID = '0058_project_autonomous_screenplay_target';
+const SCREENPLAY_STAGES: readonly AutonomousProjectCreationStageId[] = ['story', 'screenplays'];
+const STORYBOARD_STAGES: readonly AutonomousProjectCreationStageId[] = [
+  'story',
+  'screenplays',
+  'storyboards',
+];
 
 export type AutonomousProjectCreationItemKind = 'episode' | 'scene';
 export type AutonomousProjectCreationItemStatus = 'blocked' | 'completed' | 'pending' | 'running';
@@ -70,7 +75,7 @@ interface RunRow {
   readonly resumeIdempotencyKey: string | null;
   readonly runId: string;
   readonly status: AutonomousProjectCreationRun['status'];
-  readonly target: 'formal_storyboards';
+  readonly target: AutonomousProjectCreationRun['target'];
   readonly totalEpisodeCount: number;
   readonly totalSceneCount: number;
   readonly updatedAt: string;
@@ -178,6 +183,7 @@ export class SqliteAutonomousProjectCreationRepository {
     readonly intentHash: string;
     readonly provider: StoryAgentProvider;
     readonly runId: string;
+    readonly target: AutonomousProjectCreationRun['target'];
   }): AutonomousProjectCreationExecution {
     return this.database.transaction(() => {
       const replay = this.#findByIdempotencyKey(input.idempotencyKey);
@@ -197,13 +203,14 @@ export class SqliteAutonomousProjectCreationRepository {
             idempotency_key, intent_hash, status, active_stage_id,
             completed_stage_ids_json, created_at, updated_at
           ) VALUES (
-            ?, ?, 'formal_storyboards', 'auto_adopt_with_gates',
+            ?, ?, ?, 'auto_adopt_with_gates',
             'user_scoped_auto_adopt', ?, ?, ?, ?, 'queued', 'story', '[]', ?, ?
           )`,
         )
         .run(
           input.runId,
           this.projectId,
+          input.target,
           input.instruction,
           JSON.stringify(input.provider),
           input.idempotencyKey,
@@ -214,7 +221,7 @@ export class SqliteAutonomousProjectCreationRepository {
       this.#recordEvent({
         eventType: 'RunCreated',
         occurredAt: input.createdAt,
-        payload: { authorization: 'user_scoped_auto_adopt', target: 'formal_storyboards' },
+        payload: { authorization: 'user_scoped_auto_adopt', target: input.target },
         runId: input.runId,
         stageId: 'story',
       });
@@ -589,7 +596,8 @@ export class SqliteAutonomousProjectCreationRepository {
       const row = this.#assertVersion(input.runId, input.expectedVersion);
       assertRunningStage(row, input.stageId);
       const completed = parseStageIds(row.completedStageIdsJson);
-      if (STAGES[completed.length] !== input.stageId) conflict('Project creation stage changed.');
+      const stages = stagesForTarget(row.target);
+      if (stages[completed.length] !== input.stageId) conflict('Project creation stage changed.');
       if (
         input.stageId === 'screenplays' &&
         (row.totalEpisodeCount === 0 || row.completedEpisodeCount !== row.totalEpisodeCount)
@@ -603,7 +611,7 @@ export class SqliteAutonomousProjectCreationRepository {
         conflict('Every script scene must have a formal storyboard before completion.');
       }
       const nextCompleted = [...completed, input.stageId];
-      const nextStage = STAGES[nextCompleted.length] ?? null;
+      const nextStage = stages[nextCompleted.length] ?? null;
       const completedAt = nextStage === null ? input.occurredAt : null;
       const status = nextStage === null ? 'completed' : 'running';
       const result = this.database
@@ -1123,7 +1131,10 @@ function mapRun(row: RunRow): AutonomousProjectCreationRun {
     progress: {
       episodes: { completed: row.completedEpisodeCount, total: row.totalEpisodeCount },
       scenes: { completed: row.completedSceneCount, total: row.totalSceneCount },
-      stages: { completed: parseStageIds(row.completedStageIdsJson).length, total: 3 },
+      stages: {
+        completed: parseStageIds(row.completedStageIdsJson).length,
+        total: stagesForTarget(row.target).length,
+      },
     },
     projectId: row.projectId,
     resumeCount: row.resumeCount,
@@ -1213,6 +1224,12 @@ function parseStageIds(value: string): readonly AutonomousProjectCreationStageId
     throw new NarrativeError('INTERNAL_ERROR', 'Project creation stage progress is invalid.');
   }
   return parsed as readonly AutonomousProjectCreationStageId[];
+}
+
+function stagesForTarget(
+  target: AutonomousProjectCreationRun['target'],
+): readonly AutonomousProjectCreationStageId[] {
+  return target === 'formal_screenplays' ? SCREENPLAY_STAGES : STORYBOARD_STAGES;
 }
 
 function assertMutable(row: RunRow): void {

@@ -422,6 +422,90 @@
   gap: var(--nos-space-3);
 }
 
+.creationTimeline {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.creationTimelineItem {
+  position: relative;
+  display: grid;
+  min-height: 88px;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: var(--nos-space-3);
+}
+
+.creationTimelineItem:not(:last-child)::before {
+  position: absolute;
+  top: 18px;
+  bottom: -2px;
+  left: 7px;
+  width: 2px;
+  background: var(--nos-sys-color-border-subtle);
+  content: '';
+}
+
+.creationTimelineMarker {
+  z-index: 1;
+  width: 14px;
+  height: 14px;
+  margin-top: 4px;
+  border: 2px solid var(--nos-sys-color-border-default);
+  border-radius: var(--nos-radius-full);
+  background: var(--nos-sys-color-surface-base);
+}
+
+.creationTimelineItem[data-state='current'] .creationTimelineMarker {
+  border-color: var(--nos-sys-color-border-ai);
+  background: var(--nos-sys-color-surface-ai-soft);
+  box-shadow: 0 0 0 3px var(--nos-sys-color-surface-ai-soft);
+}
+
+.creationTimelineItem[data-state='complete'] .creationTimelineMarker {
+  border-color: var(--nos-sys-color-status-success-border);
+  background: var(--nos-sys-color-status-success);
+}
+
+.creationTimelineContent {
+  min-width: 0;
+  padding: 0 0 var(--nos-space-4);
+  border-bottom: 1px solid var(--nos-sys-color-border-subtle);
+}
+
+.creationTimelineContent small,
+.creationTimelineContent strong,
+.creationTimelineContent p {
+  display: block;
+}
+
+.creationTimelineContent small {
+  color: var(--nos-sys-color-text-muted);
+  font: var(--nos-font-ui-micro);
+}
+
+.creationTimelineContent strong {
+  margin-top: var(--nos-space-1);
+  color: var(--nos-sys-color-text-primary);
+  font: var(--nos-font-ui-label);
+}
+
+.creationTimelineContent p {
+  margin: var(--nos-space-1) 0 0;
+  color: var(--nos-sys-color-text-secondary);
+  font: var(--nos-font-ui-caption);
+  line-height: var(--nos-line-height-body);
+}
+
+.creationTimelineItem[data-state='current'] .creationTimelineContent strong {
+  color: var(--nos-sys-color-text-ai);
+}
+
+.creationTimelineItem[data-state='complete'] .creationTimelineContent small {
+  color: var(--nos-sys-color-status-success);
+}
+
 .inlineError {
   margin-bottom: var(--nos-space-3);
   padding: var(--nos-space-3);
@@ -1121,7 +1205,7 @@
 
 .autonomousSceneStages {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
   gap: var(--nos-space-2);
   margin-top: var(--nos-space-3);
 }

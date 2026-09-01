@@ -140,7 +140,8 @@ describe('ProjectSpacePanel', () => {
     expect(await screen.findByRole('heading', { name: '总览' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '刷新当前内容' }));
     await waitFor(() => expect(getOverview).toHaveBeenCalledTimes(2));
-    expect(screen.getByRole('status', { name: '正在载入项目内容' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '总览' })).toBeTruthy();
+    expect(screen.queryByRole('status', { name: '正在载入项目内容' })).toBeNull();
 
     selectModule('剧本');
     expect(screen.getByRole('heading', { name: '分集' })).toBeTruthy();
@@ -1823,7 +1824,7 @@ describe('ProjectSpacePanel', () => {
     expect(getStoryStageAgentWorkspace.mock.calls.length).toBeGreaterThanOrEqual(4);
   });
 
-  it('starts one-click project creation with the selected model and formal storyboard target', async () => {
+  it('starts one-click story, people and screenplay creation with the selected model', async () => {
     const running = autonomousProjectRunFixture('running', 0, 'story');
     const getAutonomousProjectCreation = vi
       .fn<ProjectSpaceBridge['projects']['getAutonomousCreation']>()
@@ -1846,7 +1847,7 @@ describe('ProjectSpacePanel', () => {
     );
 
     const start = await screen.findByRole('button', {
-      name: 'AI 一键完成故事、剧本与分镜',
+      name: 'AI 一键完成故事、人物与剧本',
     });
     fireEvent.click(start);
     fireEvent.click(start);
@@ -1855,7 +1856,7 @@ describe('ProjectSpacePanel', () => {
     expect(getTextModelSettings).toHaveBeenCalledOnce();
     expect(startAutonomousProjectCreation).toHaveBeenCalledWith({
       idempotencyKey: expect.any(String),
-      instruction: expect.stringContaining('正式故事、全部逐集正式剧本和每一场正式分镜'),
+      instruction: expect.stringContaining('正式故事、人物关系和全部逐集正式剧本'),
       projectId: project.projectId,
       provider: {
         baseUrl: 'https://api.deepseek.com',
@@ -1864,18 +1865,18 @@ describe('ProjectSpacePanel', () => {
         modelId: 'deepseek-chat',
         providerId: 'deepseek',
       },
-      target: 'formal_storyboards',
+      target: 'formal_screenplays',
     });
     expect(await screen.findByRole('heading', { name: '正在完成：正式故事' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '停止一条龙创作' })).toBeTruthy();
   });
 
-  it('polls one-click project creation until every formal storyboard is complete', async () => {
+  it('polls one-click project creation until every formal screenplay is complete', async () => {
     vi.useFakeTimers();
     const getAutonomousProjectCreation = vi
       .fn<ProjectSpaceBridge['projects']['getAutonomousCreation']>()
-      .mockResolvedValueOnce(autonomousProjectRunFixture('running', 2, 'storyboards'))
-      .mockResolvedValue(autonomousProjectRunFixture('completed', 3, null));
+      .mockResolvedValueOnce(autonomousProjectRunFixture('running', 1, 'screenplays'))
+      .mockResolvedValue(autonomousProjectRunFixture('completed', 2, null));
     render(
       <ProjectSpacePanel
         bridge={projectSpaceBridge({
@@ -1890,13 +1891,13 @@ describe('ProjectSpacePanel', () => {
     await act(async () => Promise.resolve());
     await act(async () => Promise.resolve());
 
-    expect(screen.getByRole('heading', { name: '正在完成：逐场正式分镜' })).toBeTruthy();
-    expect(screen.getByText('2/3')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '正在完成：逐集正式剧本' })).toBeTruthy();
+    expect(screen.getByText('1/2')).toBeTruthy();
 
     await act(async () => vi.advanceTimersByTimeAsync(1_500));
     await act(async () => Promise.resolve());
 
-    expect(screen.getByRole('heading', { name: '故事、剧本与正式分镜已完成' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '故事、人物与正式剧本已完成' })).toBeTruthy();
     expect(getAutonomousProjectCreation).toHaveBeenCalledTimes(2);
     await act(async () => vi.advanceTimersByTimeAsync(3_000));
     expect(getAutonomousProjectCreation).toHaveBeenCalledTimes(2);
@@ -2046,14 +2047,15 @@ describe('ProjectSpacePanel', () => {
     await act(async () => Promise.resolve());
 
     expect(screen.getByText('0/8')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'AI 正在自动创作' })).toBeTruthy();
+    expect(screen.getByRole('list', { name: '故事、人物与剧本创作时间线' })).toBeTruthy();
+    expect(screen.getByText('步骤 1 · 自动创作中')).toBeTruthy();
     expect(screen.getAllByText(/· 等待$/u).length).toBeGreaterThan(0);
 
     await act(async () => vi.advanceTimersByTimeAsync(1_500));
     await act(async () => Promise.resolve());
 
     expect(screen.getByText('8/8')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: '故事阶段已完成' })).toBeTruthy();
+    expect(screen.getByText('步骤 8 · 完成')).toBeTruthy();
     expect(getStoryWorkflow).toHaveBeenCalledTimes(2);
     expect(getAutonomousStoryCreation).toHaveBeenCalledTimes(2);
 
@@ -2103,7 +2105,8 @@ describe('ProjectSpacePanel', () => {
       />,
     );
 
-    expect(await screen.findByRole('heading', { name: 'AI 未能自动解决，需处理' })).toBeTruthy();
+    expect(await screen.findByRole('list', { name: '故事、人物与剧本创作时间线' })).toBeTruthy();
+    expect(screen.getByText('步骤 7 · 需要处理')).toBeTruthy();
     expect(screen.getByText(/故事中的关系或时间事实仍未通过检查/u)).toBeTruthy();
     expect(screen.queryByText(/STORY_GRAPH_CONFLICT|story_graph:|nos\.rel/u)).toBeNull();
   });
@@ -2582,10 +2585,10 @@ function autonomousProjectRunFixture(
   completed: number,
   activeStageId: AutonomousProjectCreationRun['activeStageId'],
 ): AutonomousProjectCreationRun {
-  const stageIds = ['story', 'screenplays', 'storyboards'] as const;
+  const stageIds = ['story', 'screenplays'] as const;
   const terminal = status === 'completed';
   const episodes = completed >= 2 ? { completed: 3, total: 3 } : { completed: 0, total: 3 };
-  const scenes = completed >= 3 ? { completed: 6, total: 6 } : { completed: 0, total: 0 };
+  const scenes = { completed: 0, total: 0 };
   return {
     activeChild: null,
     activeStageId,
@@ -2608,13 +2611,13 @@ function autonomousProjectRunFixture(
     progress: {
       episodes,
       scenes,
-      stages: { completed, total: 3 },
+      stages: { completed, total: 2 },
     },
     projectId: project.projectId,
     resumeCount: 0,
     runId: 'f07c3c61-169d-4e6d-80db-550000000097',
     status,
-    target: 'formal_storyboards',
+    target: 'formal_screenplays',
     updatedAt: NOW,
     version: completed + 1,
   };

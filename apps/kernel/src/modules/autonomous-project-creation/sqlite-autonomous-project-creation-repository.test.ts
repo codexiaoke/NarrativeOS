@@ -51,6 +51,7 @@ describe('SqliteAutonomousProjectCreationRepository', () => {
       intentHash: 'a'.repeat(64),
       provider,
       runId,
+      target: 'formal_storyboards' as const,
     };
     const created = repository.startOrReplay(seed);
     expect(repository.startOrReplay(seed)).toEqual(created);
@@ -209,6 +210,67 @@ describe('SqliteAutonomousProjectCreationRepository', () => {
     await fixture.projects.close();
   });
 
+  it('completes a screenplay target without creating Storyboard Scene items', async () => {
+    const fixture = await createFixture();
+    const repository = await SqliteAutonomousProjectCreationRepository.open(fixture.scope);
+    const runId = randomUUID();
+    let execution = repository.startOrReplay({
+      createdAt: timestamp(0),
+      idempotencyKey: randomUUID(),
+      instruction: '先完成故事、人物和全部正式剧本。',
+      intentHash: 'c'.repeat(64),
+      provider,
+      runId,
+      target: 'formal_screenplays',
+    });
+    execution = repository.markRunning({
+      expectedVersion: execution.run.version,
+      occurredAt: timestamp(1),
+      resumed: false,
+      runId,
+    });
+    execution = repository.completeStage({
+      expectedVersion: execution.run.version,
+      occurredAt: timestamp(2),
+      runId,
+      stageId: 'story',
+    });
+    execution = repository.freezeEpisodeManifest({
+      episodes: [
+        {
+          episodeContractId: randomUUID(),
+          order: 0,
+          structuredScriptVersionId: randomUUID(),
+        },
+      ],
+      expectedVersion: execution.run.version,
+      occurredAt: timestamp(3),
+      runId,
+    });
+    execution = repository.completeStage({
+      expectedVersion: execution.run.version,
+      occurredAt: timestamp(4),
+      runId,
+      stageId: 'screenplays',
+    });
+
+    expect(execution.run).toMatchObject({
+      activeStageId: null,
+      completedStageIds: ['story', 'screenplays'],
+      progress: {
+        episodes: { completed: 1, total: 1 },
+        scenes: { completed: 0, total: 0 },
+        stages: { completed: 2, total: 2 },
+      },
+      status: 'completed',
+      target: 'formal_screenplays',
+    });
+    expect(execution.items).toHaveLength(1);
+    expect(execution.items.every((item) => item.kind === 'episode')).toBe(true);
+    await repository.close();
+    await fixture.projects.close();
+  });
+
   it('resumes only a blocked run and preserves completed work before cancellation', async () => {
     const fixture = await createFixture();
     const repository = await SqliteAutonomousProjectCreationRepository.open(fixture.scope);
@@ -219,6 +281,7 @@ describe('SqliteAutonomousProjectCreationRepository', () => {
       intentHash: 'b'.repeat(64),
       provider,
       runId: randomUUID(),
+      target: 'formal_storyboards',
     });
     execution = repository.markRunning({
       expectedVersion: execution.run.version,
