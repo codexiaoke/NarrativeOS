@@ -905,6 +905,14 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
             <ProjectSpacePanel
               bridge={bridge}
               focusRequest={projectSpaceFocusRequest}
+              {...(modelCatalog === null
+                ? {}
+                : {
+                    modelSelection: {
+                      modelId: modelCatalog.selection.modelId,
+                      providerId: modelCatalog.selection.provider,
+                    },
+                  })}
               onClose={() => setProjectSpaceOpen(false)}
               onOpenModelSettings={() => {
                 setSettingsSection('models');

@@ -58,6 +58,10 @@ export interface ProjectSpacePanelProps {
   readonly bridge: ProjectSpaceBridge;
   readonly contentRevision?: number;
   readonly focusRequest?: ProjectSpaceFocusRequest | null;
+  readonly modelSelection?: {
+    readonly modelId: string;
+    readonly providerId: string;
+  };
   readonly onClose: () => void;
   readonly onOpenModelSettings?: () => void;
   readonly project: ProjectSummary;
@@ -125,6 +129,7 @@ export function ProjectSpacePanel({
   bridge,
   contentRevision = 0,
   focusRequest = null,
+  modelSelection,
   onClose,
   onOpenModelSettings,
   project,
@@ -455,7 +460,7 @@ export function ProjectSpacePanel({
   const startAutonomousProjectCreation = async (): Promise<void> => {
     await executeAutonomousProjectAction('start', async () => {
       const settings = await bridge.aiProviders.getTextModelSettings();
-      const provider = resolveProjectSpaceStoryAgentProvider(settings);
+      const provider = resolveProjectSpaceStoryAgentProvider(settings, modelSelection);
       await bridge.projects.startAutonomousCreation({
         idempotencyKey: crypto.randomUUID(),
         instruction: AUTONOMOUS_PROJECT_CREATION_INSTRUCTION,
@@ -469,7 +474,7 @@ export function ProjectSpacePanel({
   const resumeAutonomousProjectCreation = async (runId: string): Promise<void> => {
     await executeAutonomousProjectAction('resume', async () => {
       const settings = await bridge.aiProviders.getTextModelSettings();
-      const provider = resolveProjectSpaceStoryAgentProvider(settings);
+      const provider = resolveProjectSpaceStoryAgentProvider(settings, modelSelection);
       await bridge.projects.resumeAutonomousCreation({
         idempotencyKey: crypto.randomUUID(),
         projectId: project.projectId,
