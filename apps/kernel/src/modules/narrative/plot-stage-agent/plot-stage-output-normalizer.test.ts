@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { plotStructureStageProposalSchema } from '@narrativeos/contracts';
 
+import { validatePlotPlanDraft } from '../domain/plot-plan';
 import { normalizePlotStageModelOutput } from './plot-stage-output-normalizer';
 
 describe('normalizePlotStageModelOutput', () => {
@@ -94,7 +95,12 @@ describe('normalizePlotStageModelOutput', () => {
             failureRisk: '关系继续破裂。',
             finalCharacterState: '父子愿意共同面对记忆。',
             irreversibleStateDeltaRequirements: [
-              { assertionId: 'invented-assertion', kind: 'assertion_required' },
+              {
+                fromState: 'opened',
+                kind: 'obligation_transition_required',
+                obligationId: 'recording-truth',
+                toState: 'fulfilled',
+              },
             ],
             mustResolveObligationIds: ['recording-truth'],
             opposingForce: '沉默与误解。',
@@ -189,13 +195,14 @@ describe('normalizePlotStageModelOutput', () => {
     const sceneId = parsed.plan.sceneContracts[0]?.sceneContractId;
     const obligationId = parsed.plan.dramaticObligations[0]?.dramaticObligationId;
 
+    expect(() => validatePlotPlanDraft(parsed.plan, null)).not.toThrow();
     expect(parsed.plan.climaxContract.primaryPlotThreadId).toBe(threadId);
     expect(parsed.plan.sceneContracts[0]?.plotThreadIds).toEqual([threadId]);
     expect(parsed.plan.episodeContracts[0]?.sceneContractIds).toEqual([sceneId]);
     expect(parsed.plan.sceneContracts[0]?.stateDeltaRequirements).toEqual([]);
     expect(parsed.plan.climaxContract.irreversibleStateDeltaRequirements).toEqual([
       {
-        fromState: 'opened',
+        fromState: 'advanced',
         kind: 'obligation_transition_required',
         obligationId,
         toState: 'fulfilled',

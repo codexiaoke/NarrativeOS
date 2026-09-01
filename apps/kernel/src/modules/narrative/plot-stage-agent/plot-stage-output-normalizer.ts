@@ -153,10 +153,13 @@ function normalizePlotStructureProposal(
     const item = objectValue(input) ?? {};
     const disclosure = objectValue(item.disclosureContract) ?? {};
     const presentCharacterIds = existingIdList(item.presentCharacterIds);
+    const advancesObligationIds = localIdList(item.advancesObligationIds, 'obligation', id);
     return {
       ...item,
-      advancesObligationIds: localIdList(item.advancesObligationIds, 'obligation', id),
-      closesObligationIds: localIdList(item.closesObligationIds, 'obligation', id),
+      advancesObligationIds,
+      closesObligationIds: localIdList(item.closesObligationIds, 'obligation', id).filter(
+        (obligationId) => !advancesObligationIds.includes(obligationId),
+      ),
       disclosureContract: {
         ...disclosure,
         allowedReveals: arrayValue(disclosure.allowedReveals).flatMap((input) => {
@@ -240,7 +243,7 @@ function normalizePlotStructureProposal(
         ? climaxRequirements
         : [
             {
-              fromState: 'opened',
+              fromState: 'advanced',
               kind: 'obligation_transition_required',
               obligationId: firstObligationId,
               toState: 'fulfilled',
@@ -296,10 +299,12 @@ function normalizePlotStructureProposal(
     setupSceneContractId:
       availableSceneId(obligation.setupSceneContractId) ?? obligation.setupSceneContractId,
   }));
-  const normalizedBeats = beats.map((beat) => ({
-    ...beat,
-    sceneContractId: availableSceneId(beat.sceneContractId) ?? beat.sceneContractId,
-  }));
+  const normalizedBeats = normalizeBeatSequences(
+    beats.map((beat) => ({
+      ...beat,
+      sceneContractId: availableSceneId(beat.sceneContractId) ?? beat.sceneContractId,
+    })),
+  );
   const normalizedEpisodes = episodes.map((episode) => {
     const sceneContractIds = [...new Set(arrayValue(episode.sceneContractIds))].filter(
       (value): value is string => typeof value === 'string' && definedSceneIds.has(value),
@@ -396,15 +401,68 @@ function normalizeStateDeltaRequirements(
       return propositionId === null ? [] : [{ ...item, propositionId }];
     }
     if (item?.kind === 'obligation_transition_required') {
+      const terminalStates = ['fulfilled', 'intentionally_abandoned', 'invalidated'] as const;
+      if (
+        terminalStates.includes(
+          item.fromState as (typeof terminalStates)[number],
+        ) && item.fromState !== item.toState
+      ) {
+        return [];
+      }
+      const fromState =
+        item.fromState === 'opened' &&
+        terminalStates.includes(item.toState as (typeof terminalStates)[number])
+          ? 'advanced'
+          : item.fromState;
+      const toState =
+        fromState === 'advanced' &&
+        !terminalStates.includes(item.toState as (typeof terminalStates)[number])
+          ? 'fulfilled'
+          : item.toState;
       return [
         {
           ...item,
+          fromState,
           obligationId: id('obligation', item.obligationId, 'obligation-1'),
+          toState,
         },
       ];
     }
     return [];
   });
+}
+
+function normalizeBeatSequences(
+  beats: readonly Readonly<Record<string, unknown>>[],
+): readonly Readonly<Record<string, unknown>>[] {
+  const byScene = new Map<
+    string,
+    { readonly beat: Readonly<Record<string, unknown>>; readonly sourceIndex: number }[]
+  >();
+  beats.forEach((beat, sourceIndex) => {
+    const sceneContractId = String(beat.sceneContractId ?? '');
+    byScene.set(sceneContractId, [
+      ...(byScene.get(sceneContractId) ?? []),
+      { beat, sourceIndex },
+    ]);
+  });
+  const normalized = new Map<number, Readonly<Record<string, unknown>>>();
+  for (const sequence of byScene.values()) {
+    sequence.sort((left, right) => {
+      const leftOrder = typeof left.beat.order === 'number' ? left.beat.order : left.sourceIndex;
+      const rightOrder = typeof right.beat.order === 'number' ? right.beat.order : right.sourceIndex;
+      return leftOrder - rightOrder || left.sourceIndex - right.sourceIndex;
+    });
+    sequence.forEach(({ beat, sourceIndex }, index) => {
+      normalized.set(sourceIndex, {
+        ...beat,
+        nextBeatContractId: sequence[index + 1]?.beat.beatContractId ?? null,
+        order: index,
+        previousBeatContractId: sequence[index - 1]?.beat.beatContractId ?? null,
+      });
+    });
+  }
+  return beats.map((beat, index) => normalized.get(index) ?? beat);
 }
 
 function normalizePlotStructureTreatment(
