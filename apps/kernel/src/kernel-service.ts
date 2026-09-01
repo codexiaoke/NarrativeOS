@@ -88,6 +88,10 @@ import {
   STORY_KNOWLEDGE_GET_SNAPSHOT_OPERATION,
   STORY_KNOWLEDGE_INITIALIZE_OPERATION,
   PROJECT_CREATE_OPERATION,
+  PROJECT_START_AUTONOMOUS_CREATION_OPERATION,
+  PROJECT_GET_AUTONOMOUS_CREATION_OPERATION,
+  PROJECT_RESUME_AUTONOMOUS_CREATION_OPERATION,
+  PROJECT_CANCEL_AUTONOMOUS_CREATION_OPERATION,
   PROJECT_LIST_OPERATION,
   PROJECT_OPEN_OPERATION,
   PROJECT_PUBLISH_DELIVERY_BRIEF_OPERATION,
@@ -237,6 +241,10 @@ import {
   storyKnowledgeGetSnapshotRequestSchema,
   storyKnowledgeInitializeRequestSchema,
   projectCreateRequestSchema,
+  projectStartAutonomousCreationRequestSchema,
+  projectGetAutonomousCreationRequestSchema,
+  projectResumeAutonomousCreationRequestSchema,
+  projectCancelAutonomousCreationRequestSchema,
   projectListRequestSchema,
   projectOpenRequestSchema,
   projectPublishDeliveryBriefRequestSchema,
@@ -343,6 +351,7 @@ import {
   createCreativeBriefResearchService,
 } from './modules/narrative';
 import { StoryKnowledgeError, StoryKnowledgeService } from './modules/story-knowledge';
+import { createAutonomousProjectCreationService } from './modules/autonomous-project-creation';
 import type { AgentRuntimePort } from './platform/agent-runtime/agent-runtime-port';
 import type { ImageGenerationRuntimePort } from './platform/image-generation-runtime/image-generation-runtime-port';
 import type { ResearchRuntimePort } from './platform/research-runtime/research-runtime-port';
@@ -602,6 +611,15 @@ export async function createKernelService(options: {
     projectScopes: workspaceProjects,
     shots: sceneShotAgents,
   });
+  const autonomousProjectCreation = createAutonomousProjectCreationService({
+    logger: options.logger,
+    projectScopes: workspaceProjects,
+    scenes: autonomousSceneCreation,
+    screenplays: screenplayAgents,
+    scripts: structuredScript,
+    stories: autonomousStoryCreation,
+    storyboards: storyboardPanels,
+  });
   const storyboardRelease = createStoryboardReleaseService({
     artifacts,
     logger: options.logger,
@@ -646,6 +664,26 @@ export async function createKernelService(options: {
   queryBus.register(PROJECT_OPEN_OPERATION, async (payload) => {
     const input = projectOpenRequestSchema.shape.payload.parse(payload);
     return workspaceProjects.openProject(input.projectId);
+  });
+  commandBus.register(PROJECT_START_AUTONOMOUS_CREATION_OPERATION, async (payload) => {
+    return autonomousProjectCreation.start(
+      projectStartAutonomousCreationRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(PROJECT_GET_AUTONOMOUS_CREATION_OPERATION, async (payload) => {
+    return autonomousProjectCreation.get(
+      projectGetAutonomousCreationRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(PROJECT_RESUME_AUTONOMOUS_CREATION_OPERATION, async (payload) => {
+    return autonomousProjectCreation.resume(
+      projectResumeAutonomousCreationRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(PROJECT_CANCEL_AUTONOMOUS_CREATION_OPERATION, async (payload) => {
+    return autonomousProjectCreation.cancel(
+      projectCancelAutonomousCreationRequestSchema.shape.payload.parse(payload),
+    );
   });
   commandBus.register(PROJECT_PUBLISH_DELIVERY_BRIEF_OPERATION, async (payload) => {
     return deliveryBriefs.publish(
@@ -1374,6 +1412,7 @@ export async function createKernelService(options: {
     ({ projectId }) => projectId,
   );
   await Promise.all([
+    autonomousProjectCreation.recover(maintenanceProjectIds),
     autonomousStoryCreation.recover(maintenanceProjectIds),
     autonomousSceneCreation.recover(maintenanceProjectIds),
     scenePanelImages.recover(maintenanceProjectIds),
@@ -1381,6 +1420,7 @@ export async function createKernelService(options: {
 
   return {
     close: async () => {
+      await autonomousProjectCreation.close();
       await autonomousStoryCreation.close();
       await autonomousSceneCreation.close();
       await scenePanelImages.close();
@@ -1525,6 +1565,9 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === NARRATIVE_REJECT_STORY_PLOT_STAGE_AGENT_CANDIDATE_OPERATION ||
     operation === NARRATIVE_RUN_STORY_VALIDATION_OPERATION ||
     operation === NARRATIVE_CREATE_SCRIPT_HANDOFF_OPERATION ||
+    operation === PROJECT_START_AUTONOMOUS_CREATION_OPERATION ||
+    operation === PROJECT_RESUME_AUTONOMOUS_CREATION_OPERATION ||
+    operation === PROJECT_CANCEL_AUTONOMOUS_CREATION_OPERATION ||
     operation === NARRATIVE_START_AUTONOMOUS_STORY_CREATION_OPERATION ||
     operation === NARRATIVE_CANCEL_AUTONOMOUS_STORY_CREATION_OPERATION ||
     operation === PRODUCTION_START_AUTONOMOUS_SCENE_CREATION_OPERATION ||

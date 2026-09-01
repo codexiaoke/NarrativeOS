@@ -22,6 +22,16 @@ import {
   productionStartAutonomousSceneCreationRequestSchema,
   productionStartAutonomousSceneCreationResponseSchema,
 } from './autonomous-production-creation';
+import {
+  projectCancelAutonomousCreationRequestSchema,
+  projectCancelAutonomousCreationResponseSchema,
+  projectGetAutonomousCreationRequestSchema,
+  projectGetAutonomousCreationResponseSchema,
+  projectResumeAutonomousCreationRequestSchema,
+  projectResumeAutonomousCreationResponseSchema,
+  projectStartAutonomousCreationRequestSchema,
+  projectStartAutonomousCreationResponseSchema,
+} from './autonomous-project-creation';
 
 import {
   artifactListRequestSchema,
@@ -426,6 +436,10 @@ export const kernelRequestSchema = z.union([
   narrativeStartAutonomousStoryCreationRequestSchema,
   narrativeGetAutonomousStoryCreationRequestSchema,
   narrativeCancelAutonomousStoryCreationRequestSchema,
+  projectStartAutonomousCreationRequestSchema,
+  projectGetAutonomousCreationRequestSchema,
+  projectResumeAutonomousCreationRequestSchema,
+  projectCancelAutonomousCreationRequestSchema,
   productionStartAutonomousSceneCreationRequestSchema,
   productionGetAutonomousSceneCreationRequestSchema,
   productionCancelAutonomousSceneCreationRequestSchema,
@@ -577,6 +591,10 @@ export const kernelResponseSchema = z.union([
   narrativeStartAutonomousStoryCreationResponseSchema,
   narrativeGetAutonomousStoryCreationResponseSchema,
   narrativeCancelAutonomousStoryCreationResponseSchema,
+  projectStartAutonomousCreationResponseSchema,
+  projectGetAutonomousCreationResponseSchema,
+  projectResumeAutonomousCreationResponseSchema,
+  projectCancelAutonomousCreationResponseSchema,
   productionStartAutonomousSceneCreationResponseSchema,
   productionGetAutonomousSceneCreationResponseSchema,
   productionCancelAutonomousSceneCreationResponseSchema,

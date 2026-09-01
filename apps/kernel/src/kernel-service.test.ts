@@ -12,6 +12,9 @@ import {
   createNarrativeStartAutonomousStoryCreationRequest,
   createNarrativeStartCurrentStoryStageAgentRunRequest,
   createProjectCreateRequest,
+  createProjectCancelAutonomousCreationRequest,
+  createProjectGetAutonomousCreationRequest,
+  createProjectStartAutonomousCreationRequest,
   createProjectListRequest,
   createProjectOpenRequest,
   createProductionGetSceneDirectingAgentWorkspaceRequest,
@@ -233,6 +236,72 @@ describe('KernelService', () => {
     ).resolves.toMatchObject({
       ok: true,
       operation: 'narrative.cancelAutonomousStoryCreation',
+      result: { projectId, runId, status: 'cancelled' },
+    });
+    await service.close();
+  });
+
+  it('routes the project-level story-to-storyboard lifecycle through Kernel', async () => {
+    const service = await createService();
+    const created = await service.handle(
+      createProjectCreateRequest(randomUUID(), {
+        creationSource: 'blank',
+        deliveryClassification: { ...deliveryClassification, privacy: 'cloud-allowed' },
+        idempotencyKey: randomUUID(),
+        name: '项目级一条龙',
+      }),
+    );
+    const projectId =
+      created?.ok === true && created.operation === 'project.create'
+        ? created.result.projectId
+        : randomUUID();
+    const started = await service.handle(
+      createProjectStartAutonomousCreationRequest(randomUUID(), {
+        idempotencyKey: randomUUID(),
+        instruction: '一次完成故事、正式剧本和全部正式分镜。',
+        projectId,
+        provider: {
+          baseUrl: DEEPSEEK_API_BASE_URL,
+          credentialRef: DEEPSEEK_CREDENTIAL_REF,
+          dataOutboundApproved: true,
+          modelId: 'deepseek-v4-pro',
+          providerId: 'deepseek',
+        },
+        target: 'formal_storyboards',
+      }),
+    );
+    expect(started).toMatchObject({
+      ok: true,
+      operation: 'project.startAutonomousCreation',
+      result: {
+        authorization: 'user_scoped_auto_adopt',
+        projectId,
+        status: 'running',
+        target: 'formal_storyboards',
+      },
+    });
+    const runId =
+      started?.ok === true && started.operation === 'project.startAutonomousCreation'
+        ? started.result.runId
+        : randomUUID();
+    await expect(
+      service.handle(createProjectGetAutonomousCreationRequest(randomUUID(), { projectId, runId })),
+    ).resolves.toMatchObject({
+      ok: true,
+      operation: 'project.getAutonomousCreation',
+      result: { projectId, runId },
+    });
+    await expect(
+      service.handle(
+        createProjectCancelAutonomousCreationRequest(randomUUID(), {
+          idempotencyKey: randomUUID(),
+          projectId,
+          runId,
+        }),
+      ),
+    ).resolves.toMatchObject({
+      ok: true,
+      operation: 'project.cancelAutonomousCreation',
       result: { projectId, runId, status: 'cancelled' },
     });
     await service.close();
