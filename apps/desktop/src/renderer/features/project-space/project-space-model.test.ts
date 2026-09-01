@@ -96,6 +96,7 @@ describe('project-space-model', () => {
     };
     const getStoryWorkflow = vi.fn(async () => workflow);
     const getAutonomousStoryCreation = vi.fn(async () => null);
+    const getAutonomousCreation = vi.fn(async () => null);
 
     await expect(
       loadProjectSpaceView({
@@ -106,14 +107,22 @@ describe('project-space-model', () => {
             getAutonomousStoryCreation,
             getStoryWorkflow,
           },
+          projects: {
+            ...runtime.bridge.projects,
+            getAutonomousCreation,
+          },
         },
         moduleId: 'production',
         project,
         tabId: 'progress',
       }),
-    ).resolves.toEqual({ autonomousRun: null, kind: 'workflow', workflow });
+    ).resolves.toEqual({ autonomousRun: null, kind: 'workflow', projectRun: null, workflow });
     expect(getStoryWorkflow).toHaveBeenCalledWith(project.projectId);
     expect(getAutonomousStoryCreation).toHaveBeenCalledWith(project.projectId);
+    expect(getAutonomousCreation).toHaveBeenCalledWith({
+      projectId: project.projectId,
+      runId: null,
+    });
   });
 
   it('binds generation readiness to the first formal script scene', async () => {
@@ -638,6 +647,7 @@ describe('project-space-model', () => {
 type QueryName =
   | 'getKnowledgeSnapshot'
   | 'getAutonomousSceneCreation'
+  | 'getAutonomousProjectCreation'
   | 'getAutonomousStoryCreation'
   | 'getSceneMediaGenerationHandoff'
   | 'getOverview'
@@ -655,6 +665,7 @@ function rejectingBridge(): {
 } {
   const queries = {
     getAutonomousSceneCreation: rejectingQuery('getAutonomousSceneCreation'),
+    getAutonomousProjectCreation: rejectingQuery('getAutonomousProjectCreation'),
     getAutonomousStoryCreation: rejectingQuery('getAutonomousStoryCreation'),
     getKnowledgeSnapshot: rejectingQuery('getKnowledgeSnapshot'),
     getSceneMediaGenerationHandoff: rejectingQuery('getSceneMediaGenerationHandoff'),
@@ -674,6 +685,12 @@ function rejectingBridge(): {
     bridge: {
       aiProviders: { getTextModelSettings: unsupported },
       artifacts: { list: queries.list },
+      projects: {
+        cancelAutonomousCreation: unsupported,
+        getAutonomousCreation: queries.getAutonomousProjectCreation,
+        resumeAutonomousCreation: unsupported,
+        startAutonomousCreation: unsupported,
+      },
       narrative: {
         getAutonomousStoryCreation: queries.getAutonomousStoryCreation,
         getOverview: queries.getOverview,

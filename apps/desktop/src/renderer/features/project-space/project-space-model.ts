@@ -2,6 +2,7 @@ import type {
   ArtifactListState,
   ArtifactImagePreview,
   ArtifactRecord,
+  AutonomousProjectCreationRun,
   AutonomousSceneCreationRun,
   AutonomousStoryCreationRun,
   CreativeBriefAgentWorkspace,
@@ -39,6 +40,10 @@ import type {
   ProductionRetryScenePanelImageGenerationRequest,
   ProductionCancelScenePanelImageGenerationRequest,
   ProjectSummary,
+  ProjectCancelAutonomousCreationRequest,
+  ProjectGetAutonomousCreationRequest,
+  ProjectResumeAutonomousCreationRequest,
+  ProjectStartAutonomousCreationRequest,
   SceneDirectingAgentAdoptionResult,
   SceneDirectingAgentProjectWorkspace,
   SceneShotAgentAdoptionResult,
@@ -194,6 +199,20 @@ export interface ProjectSpaceBridge {
   readonly artifacts: {
     list(projectId: string, state?: ArtifactListState): Promise<readonly ArtifactRecord[]>;
     readImagePreview?(projectId: string, artifactId: string): Promise<ArtifactImagePreview>;
+  };
+  readonly projects: {
+    cancelAutonomousCreation(
+      input: ProjectCancelAutonomousCreationRequest['payload'],
+    ): Promise<AutonomousProjectCreationRun>;
+    getAutonomousCreation(
+      input: ProjectGetAutonomousCreationRequest['payload'],
+    ): Promise<AutonomousProjectCreationRun | null>;
+    resumeAutonomousCreation(
+      input: ProjectResumeAutonomousCreationRequest['payload'],
+    ): Promise<AutonomousProjectCreationRun>;
+    startAutonomousCreation(
+      input: ProjectStartAutonomousCreationRequest['payload'],
+    ): Promise<AutonomousProjectCreationRun>;
   };
   readonly narrative: {
     adoptCreativeBriefAgentCandidate?(
@@ -398,6 +417,7 @@ export type ProjectSpaceViewData =
   | {
       readonly autonomousRun: AutonomousStoryCreationRun | null;
       readonly kind: 'workflow';
+      readonly projectRun: AutonomousProjectCreationRun | null;
       readonly workflow: StoryDevelopmentWorkflow;
     }
   | { readonly kind: 'world'; readonly snapshot: WorldStateSnapshot | null };
@@ -594,13 +614,15 @@ export async function loadProjectSpaceView(input: {
   }
 
   if (tabId === 'progress') {
-    const [workflow, autonomousRun] = await Promise.all([
+    const [workflow, autonomousRun, projectRun] = await Promise.all([
       bridge.narrative.getStoryWorkflow(project.projectId),
       bridge.narrative.getAutonomousStoryCreation?.(project.projectId) ?? Promise.resolve(null),
+      bridge.projects.getAutonomousCreation({ projectId: project.projectId, runId: null }),
     ]);
     return {
       autonomousRun,
       kind: 'workflow',
+      projectRun,
       workflow,
     };
   }

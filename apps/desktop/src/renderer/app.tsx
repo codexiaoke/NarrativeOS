@@ -21,8 +21,13 @@ import type {
   AiProviderCredentialStatus,
   AiProviderDiscoverModelsRequest,
   AiProviderDiscoveredModels,
+  AutonomousProjectCreationRun,
   ProjectCreateRequest,
+  ProjectCancelAutonomousCreationRequest,
   ProjectDetails,
+  ProjectGetAutonomousCreationRequest,
+  ProjectResumeAutonomousCreationRequest,
+  ProjectStartAutonomousCreationRequest,
   ProjectSummary,
   SystemHealthResult,
   TextModelConfiguration,
@@ -81,8 +86,20 @@ interface AppBridge extends ProjectSpaceBridge {
   };
   readonly dsh: DshRuntimeBridge;
   readonly projects: {
+    cancelAutonomousCreation(
+      input: ProjectCancelAutonomousCreationRequest['payload'],
+    ): Promise<AutonomousProjectCreationRun>;
     create(input: ProjectCreateRequest['payload']): Promise<ProjectDetails>;
+    getAutonomousCreation(
+      input: ProjectGetAutonomousCreationRequest['payload'],
+    ): Promise<AutonomousProjectCreationRun | null>;
     list(): Promise<readonly ProjectSummary[]>;
+    resumeAutonomousCreation(
+      input: ProjectResumeAutonomousCreationRequest['payload'],
+    ): Promise<AutonomousProjectCreationRun>;
+    startAutonomousCreation(
+      input: ProjectStartAutonomousCreationRequest['payload'],
+    ): Promise<AutonomousProjectCreationRun>;
   };
   readonly system: {
     getHealth(): Promise<SystemHealthResult>;

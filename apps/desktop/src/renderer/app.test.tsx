@@ -309,11 +309,21 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
         }),
       },
       projects: {
+        cancelAutonomousCreation: vi.fn(async () => {
+          throw new Error('Unexpected autonomous project command');
+        }),
         create: vi.fn(async (input: ProjectCreateRequest['payload']) => {
           void input;
           return createdProject;
         }),
+        getAutonomousCreation: vi.fn(async () => null),
         list: vi.fn(async () => projects),
+        resumeAutonomousCreation: vi.fn(async () => {
+          throw new Error('Unexpected autonomous project command');
+        }),
+        startAutonomousCreation: vi.fn(async () => {
+          throw new Error('Unexpected autonomous project command');
+        }),
       },
       storyKnowledge: {
         commitChangeSet: vi.fn(async () => {

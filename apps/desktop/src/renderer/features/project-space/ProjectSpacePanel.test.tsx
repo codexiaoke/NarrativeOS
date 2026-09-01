@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type {
+  AutonomousProjectCreationRun,
   AutonomousStoryCreationRun,
   AutonomousSceneCreationRun,
   CreativeBriefAgentWorkspace,
@@ -1791,6 +1792,169 @@ describe('ProjectSpacePanel', () => {
     expect(getStoryStageAgentWorkspace.mock.calls.length).toBeGreaterThanOrEqual(4);
   });
 
+  it('starts one-click project creation with the selected model and formal storyboard target', async () => {
+    const running = autonomousProjectRunFixture('running', 0, 'story');
+    const getAutonomousProjectCreation = vi
+      .fn<ProjectSpaceBridge['projects']['getAutonomousCreation']>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(running);
+    const getTextModelSettings = vi.fn(async () => productionTextModelSettings);
+    const startAutonomousProjectCreation = vi.fn(async () => running);
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getAutonomousProjectCreation,
+          getStoryWorkflow: async () => storyWorkflowFixture(0, 'creative_brief'),
+          getTextModelSettings,
+          startAutonomousProjectCreation,
+        })}
+        focusRequest={focusRequest('production', 'progress', { label: '查看一条龙创作进度' })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    const start = await screen.findByRole('button', {
+      name: 'AI 一键完成故事、剧本与分镜',
+    });
+    fireEvent.click(start);
+    fireEvent.click(start);
+
+    await waitFor(() => expect(startAutonomousProjectCreation).toHaveBeenCalledOnce());
+    expect(getTextModelSettings).toHaveBeenCalledOnce();
+    expect(startAutonomousProjectCreation).toHaveBeenCalledWith({
+      idempotencyKey: expect.any(String),
+      instruction: expect.stringContaining('正式故事、全部逐集正式剧本和每一场正式分镜'),
+      projectId: project.projectId,
+      provider: {
+        baseUrl: 'https://api.deepseek.com',
+        credentialRef: 'nos.credential.ai-provider.deepseek',
+        dataOutboundApproved: true,
+        modelId: 'deepseek-chat',
+        providerId: 'deepseek',
+      },
+      target: 'formal_storyboards',
+    });
+    expect(await screen.findByRole('heading', { name: '正在完成：正式故事' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '停止一条龙创作' })).toBeTruthy();
+  });
+
+  it('polls one-click project creation until every formal storyboard is complete', async () => {
+    vi.useFakeTimers();
+    const getAutonomousProjectCreation = vi
+      .fn<ProjectSpaceBridge['projects']['getAutonomousCreation']>()
+      .mockResolvedValueOnce(autonomousProjectRunFixture('running', 2, 'storyboards'))
+      .mockResolvedValue(autonomousProjectRunFixture('completed', 3, null));
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getAutonomousProjectCreation,
+          getStoryWorkflow: async () => storyWorkflowFixture(8, 'script_handoff'),
+        })}
+        focusRequest={focusRequest('production', 'progress', { label: '查看一条龙创作进度' })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await act(async () => Promise.resolve());
+    await act(async () => Promise.resolve());
+
+    expect(screen.getByRole('heading', { name: '正在完成：逐场正式分镜' })).toBeTruthy();
+    expect(screen.getByText('2/3')).toBeTruthy();
+
+    await act(async () => vi.advanceTimersByTimeAsync(1_500));
+    await act(async () => Promise.resolve());
+
+    expect(screen.getByRole('heading', { name: '故事、剧本与正式分镜已完成' })).toBeTruthy();
+    expect(getAutonomousProjectCreation).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(3_000));
+    expect(getAutonomousProjectCreation).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a blocked project run still, hides diagnostics, and resumes only on demand', async () => {
+    vi.useFakeTimers();
+    const blockedRun: AutonomousProjectCreationRun = {
+      ...autonomousProjectRunFixture('blocked', 1, 'screenplays'),
+      blocked: {
+        code: 'SCREENPLAY_CHILD_BLOCKED',
+        episodeContractId: 'f07c3c61-169d-4e6d-80db-550000000071',
+        message:
+          'DEPENDENCY_ERROR at episode f07c3c61-169d-4e6d-80db-550000000071: story_graph:nos.rel.possesses',
+        scriptSceneId: null,
+        stageId: 'screenplays',
+      },
+    };
+    const getAutonomousProjectCreation = vi.fn(async () => blockedRun);
+    const resumeAutonomousProjectCreation = vi.fn(async () =>
+      autonomousProjectRunFixture('running', 1, 'screenplays'),
+    );
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getAutonomousProjectCreation,
+          getStoryWorkflow: async () => storyWorkflowFixture(8, 'script_handoff'),
+          resumeAutonomousProjectCreation,
+        })}
+        focusRequest={focusRequest('production', 'progress', { label: '查看一条龙创作进度' })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await act(async () => Promise.resolve());
+    await act(async () => Promise.resolve());
+
+    expect(screen.getByRole('heading', { name: 'AI 需要处理一个问题后继续' })).toBeTruthy();
+    expect(screen.getByText(/有一集剧本还没有通过完整性或连续性检查/u)).toBeTruthy();
+    expect(screen.queryByText(/DEPENDENCY_ERROR|story_graph:|550000000071/u)).toBeNull();
+    await act(async () => vi.advanceTimersByTimeAsync(3_000));
+    expect(getAutonomousProjectCreation).toHaveBeenCalledTimes(1);
+
+    const resume = screen.getByRole('button', { name: '让 AI 继续处理' });
+    await act(async () => {
+      fireEvent.click(resume);
+      fireEvent.click(resume);
+      await Promise.resolve();
+    });
+    expect(resumeAutonomousProjectCreation).toHaveBeenCalledOnce();
+    expect(resumeAutonomousProjectCreation).toHaveBeenCalledWith({
+      idempotencyKey: expect.any(String),
+      projectId: project.projectId,
+      runId: blockedRun.runId,
+    });
+  });
+
+  it('cancels an active one-click project run without duplicating the command', async () => {
+    const running = autonomousProjectRunFixture('running', 1, 'screenplays');
+    const cancelAutonomousProjectCreation = vi.fn(async () => ({
+      ...running,
+      activeStageId: null,
+      completedAt: NOW,
+      status: 'cancelled' as const,
+    }));
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          cancelAutonomousProjectCreation,
+          getAutonomousProjectCreation: async () => running,
+          getStoryWorkflow: async () => storyWorkflowFixture(8, 'script_handoff'),
+        })}
+        focusRequest={focusRequest('production', 'progress', { label: '查看一条龙创作进度' })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    const cancel = await screen.findByRole('button', { name: '停止一条龙创作' });
+    fireEvent.click(cancel);
+    fireEvent.click(cancel);
+    await waitFor(() => expect(cancelAutonomousProjectCreation).toHaveBeenCalledOnce());
+    expect(cancelAutonomousProjectCreation).toHaveBeenCalledWith({
+      idempotencyKey: expect.any(String),
+      projectId: project.projectId,
+      runId: running.runId,
+    });
+  });
+
   it('refreshes one-click progress until the autonomous run reaches a terminal state', async () => {
     vi.useFakeTimers();
     const getStoryWorkflow = vi
@@ -2034,6 +2198,7 @@ function candidateStableId(value: number): string {
 }
 
 function projectSpaceBridge(overrides: {
+  readonly cancelAutonomousProjectCreation?: ProjectSpaceBridge['projects']['cancelAutonomousCreation'];
   readonly cancelScenePanelImageGeneration?: ProjectSpaceBridge['production']['cancelScenePanelImageGeneration'];
   readonly cancelAutonomousSceneCreation?: ProjectSpaceBridge['production']['cancelAutonomousSceneCreation'];
   readonly adoptSceneDirectingAgentCandidate?: NonNullable<
@@ -2049,6 +2214,7 @@ function projectSpaceBridge(overrides: {
     ProjectSpaceBridge['narrative']['getCreativeBriefAgentWorkspace']
   >;
   readonly getAutonomousStoryCreation?: ProjectSpaceBridge['narrative']['getAutonomousStoryCreation'];
+  readonly getAutonomousProjectCreation?: ProjectSpaceBridge['projects']['getAutonomousCreation'];
   readonly getAutonomousSceneCreation?: ProjectSpaceBridge['production']['getAutonomousSceneCreation'];
   readonly getOverview?: ProjectSpaceBridge['narrative']['getOverview'];
   readonly getPlotPlan?: ProjectSpaceBridge['narrative']['getPlotPlan'];
@@ -2103,6 +2269,8 @@ function projectSpaceBridge(overrides: {
     ProjectSpaceBridge['production']['rejectStoryboardPanelAgentCandidate']
   >;
   readonly retryScenePanelImageGeneration?: ProjectSpaceBridge['production']['retryScenePanelImageGeneration'];
+  readonly resumeAutonomousProjectCreation?: ProjectSpaceBridge['projects']['resumeAutonomousCreation'];
+  readonly startAutonomousProjectCreation?: ProjectSpaceBridge['projects']['startAutonomousCreation'];
   readonly startAutonomousSceneCreation?: ProjectSpaceBridge['production']['startAutonomousSceneCreation'];
   readonly startScenePanelImageGeneration?: ProjectSpaceBridge['production']['startScenePanelImageGeneration'];
 }): ProjectSpaceBridge {
@@ -2119,6 +2287,12 @@ function projectSpaceBridge(overrides: {
       ...(overrides.readImagePreview === undefined
         ? {}
         : { readImagePreview: overrides.readImagePreview }),
+    },
+    projects: {
+      cancelAutonomousCreation: overrides.cancelAutonomousProjectCreation ?? unsupported,
+      getAutonomousCreation: overrides.getAutonomousProjectCreation ?? (async () => null),
+      resumeAutonomousCreation: overrides.resumeAutonomousProjectCreation ?? unsupported,
+      startAutonomousCreation: overrides.startAutonomousProjectCreation ?? unsupported,
     },
     narrative: {
       ...(overrides.adoptStoryAgentCandidate === undefined
@@ -2329,6 +2503,49 @@ function autonomousStoryRunFixture(
     stageAttempt: 0,
     status,
     target: 'story_handoff',
+    updatedAt: NOW,
+    version: completed + 1,
+  };
+}
+
+function autonomousProjectRunFixture(
+  status: 'blocked' | 'completed' | 'running',
+  completed: number,
+  activeStageId: AutonomousProjectCreationRun['activeStageId'],
+): AutonomousProjectCreationRun {
+  const stageIds = ['story', 'screenplays', 'storyboards'] as const;
+  const terminal = status === 'completed';
+  const episodes = completed >= 2 ? { completed: 3, total: 3 } : { completed: 0, total: 3 };
+  const scenes = completed >= 3 ? { completed: 6, total: 6 } : { completed: 0, total: 0 };
+  return {
+    activeChild: null,
+    activeStageId,
+    authorization: 'user_scoped_auto_adopt',
+    blocked:
+      status === 'blocked'
+        ? {
+            code: 'STAGE_BLOCKED',
+            episodeContractId: null,
+            message: '当前阶段需要处理。',
+            scriptSceneId: null,
+            stageId: activeStageId ?? 'story',
+          }
+        : null,
+    completedAt: terminal ? NOW : null,
+    completedStageIds: stageIds.slice(0, completed),
+    createdAt: NOW,
+    failure: null,
+    policy: 'auto_adopt_with_gates',
+    progress: {
+      episodes,
+      scenes,
+      stages: { completed, total: 3 },
+    },
+    projectId: project.projectId,
+    resumeCount: 0,
+    runId: 'f07c3c61-169d-4e6d-80db-550000000097',
+    status,
+    target: 'formal_storyboards',
     updatedAt: NOW,
     version: completed + 1,
   };
