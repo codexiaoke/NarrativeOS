@@ -28,7 +28,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import { z } from 'zod';
 
 import { ProjectAgentQueryService, ProjectAgentToolError } from './project-agent-query-service';
-import { ProjectAutonomousStoryToolService } from './project-autonomous-story-tool-service';
+import { ProjectAutonomousCreationToolService } from './project-autonomous-creation-tool-service';
 import { ProjectDirectingToolService } from './project-directing-tool-service';
 import { ProjectProductionPreparationService } from './project-production-preparation-service';
 import { ProjectScreenplayToolService } from './project-screenplay-tool-service';
@@ -103,7 +103,7 @@ const projectListSourcesArgumentsSchema = z.object({
 const workflowStartCurrentStageArgumentsSchema = z.object({
   instruction: z.string().trim().min(1).max(4_000),
 });
-const workflowStartAutonomousStoryArgumentsSchema = z.object({
+const workflowStartAutonomousCreationArgumentsSchema = z.object({
   instruction: z.string().trim().min(1).max(4_000),
 });
 const workflowPlanEpisodeSceneArgumentsSchema = z.object({
@@ -319,11 +319,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
 
   #createProjectMcpServer(capability: ProjectCapability): McpServer {
     const server = new McpServer(
-      { name: 'narrativeos-kernel-tools', version: '1.3.0' },
+      { name: 'narrativeos-kernel-tools', version: '1.4.0' },
       { capabilities: { tools: {} } },
     );
     const queries = new ProjectAgentQueryService(this.#kernel, capability.projectId);
-    const autonomousStory = new ProjectAutonomousStoryToolService(
+    const autonomousCreation = new ProjectAutonomousCreationToolService(
       this.#kernel,
       capability.projectId,
     );
@@ -642,46 +642,55 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       async () => runTool(() => queries.getWorkflowStatus()),
     );
     server.registerTool(
-      'workflow.start_autonomous_story',
+      'workflow.start_autonomous_creation',
       {
         description:
-          '仅当用户明确要求“一条龙完成”“自动完成”“继续一条龙”“自动修复当前阻塞后继续”“不要逐步确认”或同等授权时调用，并且一次请求只调用一次。最近一次一条龙已阻塞时，本工具会创建新的耐久运行并从正式内容继续，自行选择需要重跑的修复阶段；不要先调用手动阶段或故事知识补丁。它会自动完成创作设定、故事核心、人物与世界、故事线、剧情结构、场景规划、故事检查和剧本交接；每个候选仍经过硬门禁，通过后自动采用，无法安全解决时才停下并说明原因。当前范围只到剧本交接，不代表分集剧本、导演、镜头或分镜已经完成。调用后不要再拆成 start_current_stage 和 confirm_current_stage 循环。',
-        inputSchema: workflowStartAutonomousStoryArgumentsSchema.shape,
+          '仅当用户明确要求“一条龙完成”“自动完成故事剧本分镜”“自动采用”“不要逐步确认”或同等授权时调用，并且一次请求只调用一次。它会建立耐久任务，依次完成正式故事、全部逐集正式剧本和每一场正式分镜；维护人物关系、事件因果、知识状态与连续性，通过确定性质量门后自动采用，无法安全解决时才停下。调用后不要再拆成故事、剧本、导演、镜头和分镜的逐步工具循环。若最近一次任务已阻塞且用户要求继续，改用 resume_autonomous_creation。',
+        inputSchema: workflowStartAutonomousCreationArgumentsSchema.shape,
       },
       async ({ instruction }) =>
         runTool(async () => {
           if (capability.projectId === null) {
             throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
           }
-          return autonomousStory.start(
+          return autonomousCreation.start(
             instruction,
             await this.#resolveStoryAgentProvider(capability),
           );
         }),
     );
     server.registerTool(
-      'workflow.get_autonomous_story_status',
+      'workflow.get_autonomous_creation_status',
       {
         description:
-          '读取最近一次一条龙故事创作的真实持久化进度、当前步骤、阻塞或失败原因。用户只询问刚才是否还在做、做到哪一步、为什么停下或是否完成时调用；无需让用户提供任务 ID。若用户明确要求继续、重试或自动修复后完成，则直接调用 start_autonomous_story，不要只读取状态。',
+          '读取最近一次故事→逐集剧本→逐场正式分镜一条龙任务的真实持久化进度、当前阶段、阻塞或失败原因；无需让用户提供任务 ID。只询问是否还在做、做到哪一步、为什么停下或是否完成时调用。',
         inputSchema: {},
       },
-      async () => runTool(() => autonomousStory.getStatus()),
+      async () => runTool(() => autonomousCreation.getStatus()),
     );
     server.registerTool(
-      'workflow.cancel_autonomous_story',
+      'workflow.resume_autonomous_creation',
       {
         description:
-          '仅当用户明确要求停止或取消最近的一条龙故事创作时调用。它会停止当前子任务并保留此前已经通过门禁的正式内容；无需让用户提供任务 ID。',
+          '最近的一条龙任务处于阻塞状态，并且用户明确要求继续、重试或让 AI 自动修复后继续时调用。它从持久化检查点恢复，只处理未完成部分；无需让用户提供任务 ID，也不要重新启动完整任务。',
         inputSchema: {},
       },
-      async () => runTool(() => autonomousStory.cancel()),
+      async () => runTool(() => autonomousCreation.resume()),
+    );
+    server.registerTool(
+      'workflow.cancel_autonomous_creation',
+      {
+        description:
+          '仅当用户明确要求停止或取消最近的故事→剧本→分镜一条龙任务时调用。它会停止当前子任务并保留此前已经通过质量门的正式内容；无需让用户提供任务 ID。',
+        inputSchema: {},
+      },
+      async () => runTool(() => autonomousCreation.cancel()),
     );
     server.registerTool(
       'workflow.start_current_stage',
       {
         description:
-          '当用户明确要求生成、修改或继续当前作品，并且没有授权一条龙自动完成时，启动当前故事阶段的受限创作子 Agent。它只生成右侧待确认候选，不会自动采纳或写入正式故事；不要为只读问题调用。用户要求继续、重试或自动修复已阻塞的一条龙时必须改用 workflow.start_autonomous_story。用户要求规划某一集的具体下一场时，必须改用 workflow.plan_episode_scene。人物与世界阶段单批最多新建 4 个、修订 4 个实体；故事线阶段单批合计最多 6 个新增或修订事件。更大范围必须按时间顺序分批，并在每批由用户采纳后再启动下一批；不要把超过单批上限的要求原样转给子 Agent。',
+          '当用户明确要求生成、修改或继续当前作品，并且没有授权一条龙自动完成时，启动当前故事阶段的受限创作子 Agent。它只生成右侧待确认候选，不会自动采纳或写入正式故事；不要为只读问题调用。用户要求继续、重试或自动修复已阻塞的一条龙时必须改用 workflow.resume_autonomous_creation。用户要求规划某一集的具体下一场时，必须改用 workflow.plan_episode_scene。人物与世界阶段单批最多新建 4 个、修订 4 个实体；故事线阶段单批合计最多 6 个新增或修订事件。更大范围必须按时间顺序分批，并在每批由用户采纳后再启动下一批；不要把超过单批上限的要求原样转给子 Agent。',
         inputSchema: workflowStartCurrentStageArgumentsSchema.shape,
       },
       async ({ instruction }) => runTool(() => this.#startCurrentStage(capability, instruction)),

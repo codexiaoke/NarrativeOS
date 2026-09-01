@@ -144,15 +144,18 @@ test('routes ordinary creator language without teaching users internal tools', (
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须使用专门的按集场景规划能力并传普通集数');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('这条消息本身就是对其所述项目与范围的明确采用授权');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得要求用户再回复授权句');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('优先且只调用一次 workflow.start_autonomous_story');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('继续一条龙');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('自动修复当前阻塞后继续');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('优先且只调用一次 workflow.start_autonomous_creation');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('用户要求继续、重试或自动修复后完成');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得先启动手动阶段');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('只有用户是在询问状态或停止原因');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('只负责故事到剧本交接');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得声称它已经完成分集剧本、导演、镜头或分镜');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('workflow.get_autonomous_story_status');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('workflow.cancel_autonomous_story');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('全部逐集正式剧本和每一场正式分镜');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('workflow.resume_autonomous_creation');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('workflow.get_autonomous_creation_status');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('workflow.cancel_autonomous_creation');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
+    '所有人物、故事知识、剧本、导演、镜头与分镜节点仍由 AI 修改',
+  );
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('正式分镜不等于图片或视频已经生成');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('自主连续推进');
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('绝不因生成完成而自动采用');
 });

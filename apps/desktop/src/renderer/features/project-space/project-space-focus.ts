@@ -30,10 +30,11 @@ const PROJECT_TOOL_NAMES = [
   'storyboard.review_scene_shot_candidate',
   'storyboard.review_scene_board_candidate',
   'storyboard.check_scene_continuity',
-  'workflow.cancel_autonomous_story',
-  'workflow.get_autonomous_story_status',
+  'workflow.cancel_autonomous_creation',
+  'workflow.get_autonomous_creation_status',
+  'workflow.resume_autonomous_creation',
   'workflow.get_status',
-  'workflow.start_autonomous_story',
+  'workflow.start_autonomous_creation',
   'workflow.start_current_stage',
 ] as const;
 
@@ -278,9 +279,10 @@ export function projectSpaceFocusFromTool(
     };
   }
   if (
-    toolName === 'workflow.start_autonomous_story' ||
-    toolName === 'workflow.get_autonomous_story_status' ||
-    toolName === 'workflow.cancel_autonomous_story'
+    toolName === 'workflow.start_autonomous_creation' ||
+    toolName === 'workflow.get_autonomous_creation_status' ||
+    toolName === 'workflow.resume_autonomous_creation' ||
+    toolName === 'workflow.cancel_autonomous_creation'
   ) {
     return {
       ...base,
@@ -288,7 +290,11 @@ export function projectSpaceFocusFromTool(
       tabId: 'progress',
       target: {
         label:
-          toolName === 'workflow.cancel_autonomous_story' ? '一条龙创作已停止' : '一条龙创作进度',
+          toolName === 'workflow.cancel_autonomous_creation'
+            ? '一条龙创作已停止'
+            : toolName === 'workflow.resume_autonomous_creation'
+              ? '一条龙创作继续运行'
+              : '一条龙创作进度',
       },
     };
   }

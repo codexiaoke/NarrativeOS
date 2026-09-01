@@ -1090,7 +1090,7 @@ describe('App', () => {
         input: { instruction: '一条龙完成故事。' },
         runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
         sessionId,
-        toolName: 'mcp__narrativeos__workflow_start_autonomous_story_a9b2d9b20c63',
+        toolName: 'mcp__narrativeos__workflow_start_autonomous_creation_a9b2d9b20c63',
         type: 'tool.started',
       });
       runtime.emit({

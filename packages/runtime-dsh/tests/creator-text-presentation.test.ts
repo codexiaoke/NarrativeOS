@@ -8,6 +8,8 @@ describe('presentCreatorText', () => {
       presentCreatorText(`我已取得第2集 episodeContractId：\`1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f\`。
 现在调用一次 plan_episode_scene。
 由于工具接口为 workflow_start_current_stage，我现在启动它。
+接着轮询 workflow_get_autonomous_creation_status。
+最后调用 workflow.cancel_autonomous_creation。
 
 第2集第一场已经开始生成，完成后会出现在右侧待确认。
 - 地点只在渡船维修棚。
