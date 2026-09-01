@@ -146,6 +146,66 @@ describe('scene Shot model output', () => {
     });
   });
 
+  it('repairs invalid coverage references and omitted declared boundary dimensions', () => {
+    const references = createReferences();
+    references.coverageUnits.push({
+      actionBlockIds: [randomUUID()],
+      coverageUnitId: randomUUID(),
+      dialogueLineIds: [],
+      required: true,
+      scriptBeatIds: [randomUUID()],
+    });
+    const output = createOutput();
+    const template = output.shots[0]!;
+    output.shots = [
+      { ...template, coverageUnitIndices: [99] },
+      { ...template, coverageUnitIndices: [0] },
+      { ...template, coverageUnitIndices: [99] },
+    ];
+    output.sceneStartStates.push({ dimension: 'camera', state: '稳定中景。' });
+    output.sceneEndStates.push({ dimension: 'camera', state: '稳定近景。' });
+    output.boundaries = [
+      {
+        afterShotIndex: 0,
+        dimensions: [{ dimension: 'spatial', state: '人物位于过道中部。', transition: 'maintain' }],
+      },
+      {
+        afterShotIndex: 1,
+        dimensions: [{ dimension: 'spatial', state: '人物位于档案柜前。', transition: 'maintain' }],
+      },
+    ];
+
+    const proposal = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse(output),
+      references,
+    );
+
+    expect(proposal.shots[0]?.anchors.coverageUnitIds).toEqual([
+      references.coverageUnits[0]?.coverageUnitId,
+    ]);
+    expect(proposal.shots[2]?.anchors.coverageUnitIds).toEqual([
+      references.coverageUnits[1]?.coverageUnitId,
+    ]);
+    expect(proposal.shots[1]?.continuityIntents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ dimension: 'camera', transition: 'maintain' }),
+      ]),
+    );
+  });
+
+  it('repairs feasible full-shot arithmetic to the requested total duration', () => {
+    const references = createReferences();
+    references.requestedTotalDurationFrames = 500;
+    const output = createTwoShotOutput();
+
+    const proposal = compileSceneShotModelOutput(
+      sceneShotModelOutputSchema.parse(output),
+      references,
+    );
+
+    expect(proposal.sequence.reduce((sum, item) => sum + item.targetDurationFrames, 0)).toBe(500);
+  });
+
   it('expands one boundary revision deterministically into both adjacent Shots', () => {
     const references = createReferences();
     const output = createTwoShotOutput();
