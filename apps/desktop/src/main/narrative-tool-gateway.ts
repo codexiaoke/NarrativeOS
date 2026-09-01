@@ -947,10 +947,21 @@ function repairDerivedAgentOutputFields(
   toolName: string,
   outputSchema: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, unknown>> {
-  if (toolName !== 'submit_scene_directing_candidate') return output;
+  if (
+    toolName !== 'submit_scene_directing_candidate' &&
+    toolName !== 'submit_scene_shot_candidate'
+  ) {
+    return output;
+  }
   const repaired = structuredClone(output) as Record<string, unknown>;
-  repairMalformedSceneDirectingTopLevelFields(repaired);
+  if (toolName === 'submit_scene_directing_candidate') {
+    repairMalformedSceneDirectingTopLevelFields(repaired);
+  }
   repairOutputToSchema(repaired, outputSchema);
+  if (toolName === 'submit_scene_shot_candidate') {
+    repairSceneShotBoundaryDimensions(repaired);
+    return repaired;
+  }
   repairRequiredDialogueCoverage(repaired);
   const staging = repaired.staging;
   if (typeof staging !== 'object' || staging === null || Array.isArray(staging)) return repaired;
@@ -1036,6 +1047,25 @@ function repairDerivedAgentOutputFields(
     declaredAnchorKeys.add(anchorKey);
   }
   return repaired;
+}
+
+function repairSceneShotBoundaryDimensions(output: Record<string, unknown>): void {
+  if (!Array.isArray(output.boundaries)) return;
+  for (const boundary of output.boundaries) {
+    if (typeof boundary !== 'object' || boundary === null || Array.isArray(boundary)) continue;
+    const dimensions = (boundary as Record<string, unknown>).dimensions;
+    if (!Array.isArray(dimensions)) continue;
+    for (const dimension of dimensions) {
+      if (typeof dimension !== 'object' || dimension === null || Array.isArray(dimension)) continue;
+      const record = dimension as Record<string, unknown>;
+      if (record.transition === 'must_change') {
+        delete record.state;
+      } else if (record.transition === 'maintain') {
+        delete record.beforeState;
+        delete record.afterState;
+      }
+    }
+  }
 }
 
 function repairOutputToSchema(value: unknown, schema: Readonly<Record<string, unknown>>): void {

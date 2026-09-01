@@ -346,6 +346,64 @@ describe('NarrativeToolGateway', () => {
     });
   });
 
+  it('repairs mutually exclusive scene shot boundary dimension fields', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issueAgent({
+      description: '提交镜头候选。',
+      label: '镜头候选',
+      name: 'submit_scene_shot_candidate',
+      parameters: { type: 'object' },
+    });
+    const client = await connect(binding);
+
+    const accepted = await client.callTool({
+      arguments: {
+        boundaries: [
+          {
+            dimensions: [
+              {
+                afterState: '看向父亲',
+                beforeState: '看向房门',
+                dimension: 'eyeline',
+                state: '多余的合并状态',
+                transition: 'must_change',
+              },
+              {
+                afterState: '多余的结束状态',
+                beforeState: '多余的开始状态',
+                dimension: 'camera',
+                state: '保持中景',
+                transition: 'maintain',
+              },
+            ],
+          },
+        ],
+      },
+      name: 'submit_scene_shot_candidate',
+    });
+
+    expect(accepted.isError).not.toBe(true);
+    expect(binding.readAgentOutput?.()).toEqual({
+      boundaries: [
+        {
+          dimensions: [
+            {
+              afterState: '看向父亲',
+              beforeState: '看向房门',
+              dimension: 'eyeline',
+              transition: 'must_change',
+            },
+            {
+              dimension: 'camera',
+              state: '保持中景',
+              transition: 'maintain',
+            },
+          ],
+        },
+      ],
+    });
+  });
+
   it('returns single-character POV consistency errors before capturing Agent output', async () => {
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({
