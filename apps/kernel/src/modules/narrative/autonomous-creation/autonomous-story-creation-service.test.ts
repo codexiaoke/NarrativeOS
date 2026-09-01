@@ -59,6 +59,18 @@ describe('AutonomousStoryCreationService', () => {
     expect(instruction).toContain('不能序列化成 JSON 字符串');
   });
 
+  it('turns a duplicate cross-episode scene into an explicit unique ownership repair', () => {
+    const instruction = buildAutonomousStageInstruction(
+      '完成三集剧情结构。',
+      'plot_structure',
+      'VALIDATION_ERROR: A Scene Contract can belong to only one Episode Contract.',
+    );
+
+    expect(instruction).toContain('跨集去重');
+    expect(instruction).toContain('必须且只能归属一个 Episode Contract');
+    expect(instruction).toContain('绝不能复制同一 ID');
+  });
+
   it('never takes an immutable input reference from a stale downstream completion', () => {
     const currentPlotPlanVersionId = randomUUID();
     const stalePlotPlanVersionId = randomUUID();

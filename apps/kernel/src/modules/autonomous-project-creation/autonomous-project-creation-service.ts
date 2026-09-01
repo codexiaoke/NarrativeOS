@@ -266,7 +266,7 @@ export class AutonomousProjectCreationService {
             execution.run.runId,
             `story:resume:${String(execution.run.resumeCount)}:start`,
           ),
-          instruction: storyInstruction(execution.instruction),
+          instruction: buildAutonomousProjectStoryInstruction(execution.instruction),
           projectId: execution.run.projectId,
           provider: execution.provider,
           target: 'story_handoff',
@@ -519,7 +519,7 @@ export class AutonomousProjectCreationService {
         execution.run.runId,
         `story:screenplay-repair:${screenplayCandidateId}:resume:${String(execution.run.resumeCount)}`,
       ),
-      instruction: storyInstruction(execution.instruction),
+      instruction: buildAutonomousProjectStoryInstruction(execution.instruction),
       projectId: execution.run.projectId,
       provider: execution.provider,
       reason,
@@ -1037,9 +1037,16 @@ function deterministicUuid(namespace: string, value: string): string {
   return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20)}`;
 }
 
-function storyInstruction(original: string): string {
+export function buildAutonomousProjectStoryInstruction(original: string): string {
   return clip(
-    `这是用户已授权的一条龙项目创作。完整完成故事核心、世界、人物关系、因果故事线、分集结构、场景计划、连续性校验和剧本交接；通过硬门后自动采用，不要停下来询问，不要只给建议。原始要求：${original}`,
+    [
+      '这是用户已授权的一条龙项目创作。完整完成故事核心、世界、人物关系、因果故事线、分集结构、场景计划、连续性校验和剧本交接；',
+      '通过硬门后自动采用，不要停下来询问，不要只给建议。',
+      '固定结构规则：输出字段必须保持原生类型，数组不能序列化成 JSON 字符串；',
+      '事件正文出现的每个正式人物都必须进入该事件 participants；',
+      '同一个 sceneContractId 只能出现在一个 Episode Contract 的 sceneContractIds 中，提交前必须跨分集去重。',
+      `原始要求：${original}`,
+    ].join(''),
     4_000,
   );
 }

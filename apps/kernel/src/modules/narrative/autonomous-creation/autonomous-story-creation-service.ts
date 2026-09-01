@@ -965,6 +965,12 @@ function stageRepairDirective(stageId: StoryWorkflowStageId, repairReason: strin
   if (repairReason.includes('MODEL_OUTPUT_ONTOLOGY_INVALID') && stageId === 'world_building') {
     return '逐条核对实体类型、关系定义、关系两端类型与事实时间范围，确保每个本体引用都存在且类型匹配后再提交。';
   }
+  if (
+    stageId === 'plot_structure' &&
+    repairReason.includes('Scene Contract can belong to only one Episode Contract')
+  ) {
+    return '逐集展开 sceneContractIds 并跨集去重：同一个 sceneContractId 必须且只能归属一个 Episode Contract；需要覆盖多集时为每集创建不同的 Scene Contract，绝不能复制同一 ID。';
+  }
   return '根据当前阶段硬门逐项核对后直接修正。';
 }
 

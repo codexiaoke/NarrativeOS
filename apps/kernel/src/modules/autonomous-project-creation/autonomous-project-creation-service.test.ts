@@ -22,7 +22,10 @@ import type { AutonomousSceneCreationService } from '../production/autonomous-cr
 import type { StoryboardPanelsService } from '../production/storyboard/application/storyboard-panels-service';
 import { createWorkspaceProjectService } from '../workspace-project';
 import { NarrativeError } from '../narrative/domain/narrative';
-import { AutonomousProjectCreationService } from './autonomous-project-creation-service';
+import {
+  AutonomousProjectCreationService,
+  buildAutonomousProjectStoryInstruction,
+} from './autonomous-project-creation-service';
 
 const cleanupPaths: string[] = [];
 const logger = { error: () => undefined, info: () => undefined, warn: () => undefined };
@@ -63,6 +66,14 @@ afterEach(async () => {
 });
 
 describe('AutonomousProjectCreationService', () => {
+  it('gives every story run the fixed cross-stage structure rules', () => {
+    const instruction = buildAutonomousProjectStoryInstruction('完成三集家庭故事。');
+
+    expect(instruction).toContain('数组不能序列化成 JSON 字符串');
+    expect(instruction).toContain('每个正式人物都必须进入该事件 participants');
+    expect(instruction).toContain('同一个 sceneContractId 只能出现在一个 Episode Contract');
+  });
+
   it('runs story, every episode screenplay, and every scene storyboard under one authorization', async () => {
     const fixture = await createFixture();
     const fakes = createPipelineFakes(fixture.projectId);
