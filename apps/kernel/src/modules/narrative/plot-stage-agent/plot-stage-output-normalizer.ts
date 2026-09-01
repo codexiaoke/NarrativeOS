@@ -32,6 +32,9 @@ export function normalizePlotStageModelOutput(input: unknown, createId: () => st
       },
     };
   }
+  if (proposal?.stageId === 'plot_structure') {
+    return normalizePlotStructureProposal(proposal, createId);
+  }
   if (proposal === undefined || proposal.stageId !== 'scene_planning') return input;
   const changeSet = objectValue(proposal.changeSet);
   if (changeSet === undefined) return input;
@@ -84,6 +87,308 @@ export function normalizePlotStageModelOutput(input: unknown, createId: () => st
       ),
     },
   };
+}
+
+function normalizePlotStructureProposal(
+  proposal: Readonly<Record<string, unknown>>,
+  createId: () => string,
+): unknown {
+  const plan = objectValue(proposal.plan);
+  if (plan === undefined) return proposal;
+  const id = createPlotLocalIdMapper(createId);
+  const plotThreads = arrayValue(plan.plotThreads).map((input, index) => {
+    const item = objectValue(input) ?? {};
+    return {
+      ...item,
+      arcContractIds: localIdList(item.arcContractIds, 'arc', id),
+      endSceneContractId: nullableLocalId(item.endSceneContractId, 'scene', id),
+      participantCharacterIds: existingIdList(item.participantCharacterIds),
+      plotThreadId: id('plot_thread', item.plotThreadId, `plot-thread-${index + 1}`),
+      startSceneContractId: nullableLocalId(item.startSceneContractId, 'scene', id),
+    };
+  });
+  const obligations = arrayValue(plan.dramaticObligations).map((input, index) => {
+    const item = objectValue(input) ?? {};
+    return {
+      ...item,
+      actualPayoffSceneContractId: nullableLocalId(
+        item.actualPayoffSceneContractId,
+        'scene',
+        id,
+      ),
+      dramaticObligationId: id(
+        'obligation',
+        item.dramaticObligationId,
+        `obligation-${index + 1}`,
+      ),
+      plotThreadId: id('plot_thread', item.plotThreadId, 'plot-thread-1'),
+      setupSceneContractId: id('scene', item.setupSceneContractId, 'scene-1'),
+    };
+  });
+  const arcs = arrayValue(plan.arcContracts).map((input, index) => {
+    const item = objectValue(input) ?? {};
+    const subject = objectValue(item.subject);
+    return {
+      ...item,
+      arcContractId: id('arc', item.arcContractId, `arc-${index + 1}`),
+      forbiddenStoryEventIds: existingIdList(item.forbiddenStoryEventIds),
+      obligationIds: localIdList(item.obligationIds, 'obligation', id),
+      requiredStoryEventIds: existingIdList(item.requiredStoryEventIds),
+      subject:
+        subject?.kind === 'plot_thread'
+          ? {
+              kind: 'plot_thread',
+              plotThreadId: id('plot_thread', subject.plotThreadId, 'plot-thread-1'),
+            }
+          : subject === undefined
+            ? item.subject
+            : { ...subject, characterId: existingId(subject.characterId) ?? subject.characterId },
+    };
+  });
+  const scenes = arrayValue(plan.sceneContracts).map((input, index) => {
+    const item = objectValue(input) ?? {};
+    const disclosure = objectValue(item.disclosureContract) ?? {};
+    const presentCharacterIds = existingIdList(item.presentCharacterIds);
+    return {
+      ...item,
+      advancesObligationIds: localIdList(item.advancesObligationIds, 'obligation', id),
+      closesObligationIds: localIdList(item.closesObligationIds, 'obligation', id),
+      disclosureContract: {
+        ...disclosure,
+        allowedReveals: arrayValue(disclosure.allowedReveals).flatMap((input) => {
+          const reveal = objectValue(input);
+          const propositionId = existingId(reveal?.propositionId);
+          return reveal === undefined || propositionId === null
+            ? []
+            : [{ ...reveal, propositionId }];
+        }),
+        mustNotRevealPropositionIds: existingIdList(disclosure.mustNotRevealPropositionIds),
+      },
+      forbiddenStoryEventIds: existingIdList(item.forbiddenStoryEventIds),
+      locationStoryEntityId: existingId(item.locationStoryEntityId),
+      plotThreadIds: localIdList(item.plotThreadIds, 'plot_thread', id),
+      povCharacterId:
+        existingId(item.povCharacterId) ?? presentCharacterIds[0] ?? item.povCharacterId,
+      presentCharacterIds,
+      requiredStoryEventIds: existingIdList(item.requiredStoryEventIds),
+      sceneContractId: id('scene', item.sceneContractId, `scene-${index + 1}`),
+      stateDeltaRequirements: normalizeStateDeltaRequirements(
+        item.stateDeltaRequirements,
+        id,
+      ),
+    };
+  });
+  const beats = arrayValue(plan.beatContracts).map((input, index) => {
+    const item = objectValue(input) ?? {};
+    return {
+      ...item,
+      beatContractId: id('beat', item.beatContractId, `beat-${index + 1}`),
+      nextBeatContractId: nullableLocalId(item.nextBeatContractId, 'beat', id),
+      previousBeatContractId: nullableLocalId(item.previousBeatContractId, 'beat', id),
+      referencedStoryEventIds: existingIdList(item.referencedStoryEventIds),
+      sceneContractId: id('scene', item.sceneContractId, 'scene-1'),
+      stateDeltaRequirements: normalizeStateDeltaRequirements(
+        item.stateDeltaRequirements,
+        id,
+      ),
+    };
+  });
+  const episodes = arrayValue(plan.episodeContracts).map((input, index) => {
+    const item = objectValue(input) ?? {};
+    return {
+      ...item,
+      episodeContractId: id('episode', item.episodeContractId, `episode-${index + 1}`),
+      sceneContractIds: localIdList(item.sceneContractIds, 'scene', id),
+    };
+  });
+  const climaxInput = objectValue(plan.climaxContract) ?? {};
+  const climaxRequirements = normalizeStateDeltaRequirements(
+    climaxInput.irreversibleStateDeltaRequirements,
+    id,
+  );
+  const firstObligationId = obligations[0]?.dramaticObligationId;
+  const climaxContract = {
+    ...climaxInput,
+    allowedUnresolvedObligationIds: localIdList(
+      climaxInput.allowedUnresolvedObligationIds,
+      'obligation',
+      id,
+    ),
+    climaxContractId: id('climax', climaxInput.climaxContractId, 'climax-1'),
+    irreversibleStateDeltaRequirements:
+      climaxRequirements.length > 0 || typeof firstObligationId !== 'string'
+        ? climaxRequirements
+        : [
+            {
+              fromState: 'opened',
+              kind: 'obligation_transition_required',
+              obligationId: firstObligationId,
+              toState: 'fulfilled',
+            },
+          ],
+    mustResolveObligationIds: localIdList(
+      climaxInput.mustResolveObligationIds,
+      'obligation',
+      id,
+    ),
+    predecessorStoryEventIds: existingIdList(climaxInput.predecessorStoryEventIds),
+    primaryPlotThreadId: id(
+      'plot_thread',
+      climaxInput.primaryPlotThreadId,
+      'plot-thread-1',
+    ),
+    protagonistCharacterId:
+      existingId(climaxInput.protagonistCharacterId) ??
+      existingIdList(plotThreads[0]?.participantCharacterIds)[0] ??
+      climaxInput.protagonistCharacterId,
+    requiredSetupObligationIds: localIdList(
+      climaxInput.requiredSetupObligationIds,
+      'obligation',
+      id,
+    ),
+  };
+  const treatments = arrayValue(plan.sceneTreatments).map((input, index) =>
+    normalizePlotStructureTreatment(input, index, id),
+  );
+
+  return {
+    ...proposal,
+    plan: {
+      ...plan,
+      arcContracts: arcs,
+      beatContracts: beats,
+      climaxContract,
+      dramaticObligations: obligations,
+      episodeContracts: episodes,
+      plotThreads,
+      sceneContracts: scenes,
+      sceneTreatments: treatments,
+    },
+  };
+}
+
+type PlotLocalIdMapper = (namespace: string, value: unknown, fallback: string) => string;
+
+function createPlotLocalIdMapper(createId: () => string): PlotLocalIdMapper {
+  const ids = new Map<string, string>();
+  return (namespace, value, fallback) => {
+    if (uuidSchema.safeParse(value).success) return value as string;
+    const localKey = typeof value === 'string' && value.trim() !== '' ? value.trim() : fallback;
+    const key = `${namespace}:${localKey}`;
+    const current = ids.get(key);
+    if (current !== undefined) return current;
+    const created = createId();
+    ids.set(key, created);
+    return created;
+  };
+}
+
+function normalizeStateDeltaRequirements(
+  value: unknown,
+  id: PlotLocalIdMapper,
+): readonly Readonly<Record<string, unknown>>[] {
+  return arrayValue(value).flatMap<Readonly<Record<string, unknown>>>((input) => {
+    const item = objectValue(input);
+    if (item?.kind === 'assertion_required') {
+      const assertionId = existingId(item.assertionId);
+      return assertionId === null ? [] : [{ assertionId, kind: item.kind }];
+    }
+    if (item?.kind === 'epistemic_transition_required') {
+      const holderCharacterId = existingId(item.holderCharacterId);
+      const propositionId = existingId(item.propositionId);
+      return holderCharacterId === null || propositionId === null
+        ? []
+        : [{ ...item, holderCharacterId, propositionId }];
+    }
+    if (item?.kind === 'disclosure_transition_required') {
+      const propositionId = existingId(item.propositionId);
+      return propositionId === null ? [] : [{ ...item, propositionId }];
+    }
+    if (item?.kind === 'obligation_transition_required') {
+      return [
+        {
+          ...item,
+          obligationId: id('obligation', item.obligationId, 'obligation-1'),
+        },
+      ];
+    }
+    return [];
+  });
+}
+
+function normalizePlotStructureTreatment(
+  input: unknown,
+  treatmentIndex: number,
+  id: PlotLocalIdMapper,
+): Readonly<Record<string, unknown>> {
+  const treatment = objectValue(input) ?? {};
+  return {
+    ...treatment,
+    elements: arrayValue(treatment.elements).map((input, elementIndex) => {
+      const element = objectValue(input) ?? {};
+      return element.kind === 'dialogue'
+        ? {
+            ...element,
+            addresseeCharacterIds: existingIdList(element.addresseeCharacterIds),
+            referencedStoryEventIds: existingIdList(element.referencedStoryEventIds),
+            sceneTreatmentElementId: id(
+              'treatment_element',
+              element.sceneTreatmentElementId,
+              `treatment-${treatmentIndex + 1}-element-${elementIndex + 1}`,
+            ),
+            speakerCharacterId: existingId(element.speakerCharacterId) ?? element.speakerCharacterId,
+          }
+        : {
+            ...element,
+            referencedStoryEventIds: existingIdList(element.referencedStoryEventIds),
+            sceneTreatmentElementId: id(
+              'treatment_element',
+              element.sceneTreatmentElementId,
+              `treatment-${treatmentIndex + 1}-element-${elementIndex + 1}`,
+            ),
+          };
+    }),
+    participants: arrayValue(treatment.participants).flatMap((input) => {
+      const participant = objectValue(input);
+      const characterId = existingId(participant?.characterId);
+      return participant === undefined || characterId === null
+        ? []
+        : [{ ...participant, characterId }];
+    }),
+    sceneContractId: id('scene', treatment.sceneContractId, 'scene-1'),
+    sceneTreatmentId: id(
+      'treatment',
+      treatment.sceneTreatmentId,
+      `treatment-${treatmentIndex + 1}`,
+    ),
+  };
+}
+
+function localIdList(
+  value: unknown,
+  namespace: string,
+  id: PlotLocalIdMapper,
+): readonly string[] {
+  return arrayValue(value).map((item, index) => id(namespace, item, `${namespace}-${index + 1}`));
+}
+
+function nullableLocalId(
+  value: unknown,
+  namespace: string,
+  id: PlotLocalIdMapper,
+): string | null {
+  return value === null || value === undefined ? null : id(namespace, value, `${namespace}-1`);
+}
+
+function existingId(value: unknown): string | null {
+  return uuidSchema.safeParse(value).success ? (value as string) : null;
+}
+
+function existingIdList(value: unknown): readonly string[] {
+  return arrayValue(value).flatMap((item) => {
+    const parsed = existingId(item);
+    return parsed === null ? [] : [parsed];
+  });
 }
 
 function restoreLiftedTreatmentFields(

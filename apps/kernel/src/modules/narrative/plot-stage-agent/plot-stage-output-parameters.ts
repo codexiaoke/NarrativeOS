@@ -9,7 +9,7 @@ import { z } from 'zod';
 
 const PLOT_ARRAY_LIMITS: Readonly<Record<string, number>> = {
   arcContracts: 3,
-  beatContracts: 1,
+  beatContracts: 6,
   decisionProposals: 4,
   dramaticObligations: 3,
   episodeContracts: 24,
@@ -61,7 +61,13 @@ export function createPlotStageOutputParameters(
     ? simplifyEpisodeExpansionTransportSchema(constrained)
     : stageId === 'scene_planning'
       ? simplifyScenePlanningTransportSchema(constrained)
-      : constrained;
+      : simplifyPlotStructureTransportSchema(constrained);
+}
+
+function simplifyPlotStructureTransportSchema(
+  schema: Record<string, unknown>,
+): Readonly<Record<string, unknown>> {
+  return relaxUuidTransportIdentifiers(schema) as Readonly<Record<string, unknown>>;
 }
 
 function simplifyEpisodeExpansionTransportSchema(
@@ -135,6 +141,24 @@ function mutableObject(value: unknown, label: string): Record<string, unknown> {
     throw new Error(`${label} must be an object.`);
   }
   return value as Record<string, unknown>;
+}
+
+function relaxUuidTransportIdentifiers(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((item) => relaxUuidTransportIdentifiers(item));
+  if (typeof value !== 'object' || value === null) return value;
+  const source = value as Readonly<Record<string, unknown>>;
+  if (source.type === 'string' && source.format === 'uuid') {
+    return {
+      description:
+        'Use an existing UUID from context for formal story data; for a new plot-local object, use a short semantic key and the system will assign its stable UUID.',
+      maxLength: 80,
+      minLength: 1,
+      type: 'string',
+    };
+  }
+  return Object.fromEntries(
+    Object.entries(source).map(([key, item]) => [key, relaxUuidTransportIdentifiers(item)]),
+  );
 }
 
 function constrainPlotSchema(

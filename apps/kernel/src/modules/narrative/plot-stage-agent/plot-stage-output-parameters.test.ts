@@ -10,9 +10,14 @@ describe('createPlotStageOutputParameters', () => {
     const sceneChanges = property(scene, 'changeSet');
 
     expect(plotPlan.maxItems).toBe(1);
-    expect(property(property(plot, 'plan'), 'beatContracts').maxItems).toBe(1);
+    expect(property(property(plot, 'plan'), 'beatContracts').maxItems).toBe(6);
     expect(property(property(plot, 'plan'), 'plotThreads').maxItems).toBe(2);
     expect(property(plot, 'decisionProposals').maxItems).toBe(4);
+    const plotThread = property(property(plot, 'plan'), 'plotThreads').items as Readonly<
+      Record<string, unknown>
+    >;
+    expect(property(plotThread, 'plotThreadId')).not.toHaveProperty('format');
+    expect(property(plotThread, 'plotThreadId')).not.toHaveProperty('pattern');
     expect(property(sceneChanges, 'sceneContractUpserts').maxItems).toBe(1);
     expect(property(sceneChanges, 'beatContractUpserts').maxItems).toBe(2);
     expect(property(sceneChanges, 'sceneTreatmentUpserts').maxItems).toBe(1);
