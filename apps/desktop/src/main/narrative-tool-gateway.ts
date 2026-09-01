@@ -946,25 +946,34 @@ function repairDerivedAgentOutputFields(
   toolName: string,
 ): Readonly<Record<string, unknown>> {
   if (toolName !== 'submit_scene_directing_candidate') return output;
-  const staging = output.staging;
-  if (typeof staging !== 'object' || staging === null || Array.isArray(staging)) return output;
+  const repaired = structuredClone(output) as Record<string, unknown>;
+  repairMalformedSceneDirectingTopLevelFields(repaired);
+  const staging = repaired.staging;
+  if (typeof staging !== 'object' || staging === null || Array.isArray(staging)) return repaired;
   const stagingRecord = staging as Readonly<Record<string, unknown>>;
   if (!Array.isArray(stagingRecord.movements) || !Array.isArray(stagingRecord.participants)) {
-    return output;
+    return repaired;
   }
-  const repaired = structuredClone(output) as Record<string, unknown>;
   const repairedStaging = repaired.staging as Record<string, unknown>;
   const movements = repairedStaging.movements as Record<string, unknown>[];
   const participants = repairedStaging.participants as Record<string, unknown>[];
   for (const movement of movements) {
-    if (movement.storyEntityIndex === null) {
+    if (typeof movement.storyEntityIndex !== 'number') {
+      const providedStoryEntityIndices = Array.isArray(movement.storyEntityIndex)
+        ? movement.storyEntityIndex.filter((value): value is number => typeof value === 'number')
+        : [];
       const matchingParticipant = participants.find(
         (participant) =>
-          participant.exitAnchorKey === movement.fromAnchorKey ||
-          participant.exitAnchorKey === movement.toAnchorKey,
+          typeof participant.storyEntityIndex === 'number' &&
+          (providedStoryEntityIndices.length === 0 ||
+            providedStoryEntityIndices.includes(participant.storyEntityIndex)) &&
+          (participant.exitAnchorKey === movement.fromAnchorKey ||
+            participant.exitAnchorKey === movement.toAnchorKey),
       );
       const fallbackStoryEntityIndex =
-        matchingParticipant?.storyEntityIndex ?? participants[0]?.storyEntityIndex;
+        matchingParticipant?.storyEntityIndex ??
+        providedStoryEntityIndices[0] ??
+        participants[0]?.storyEntityIndex;
       if (typeof fallbackStoryEntityIndex === 'number') {
         movement.storyEntityIndex = fallbackStoryEntityIndex;
       }
@@ -997,6 +1006,23 @@ function repairDerivedAgentOutputFields(
     }
   }
   return repaired;
+}
+
+function repairMalformedSceneDirectingTopLevelFields(output: Record<string, unknown>): void {
+  for (const key of Object.keys(output)) {
+    const match = /^openQuestions":\s*(.+)<\/arg_value>\s*<arg_key>profile$/su.exec(key);
+    if (match === null) continue;
+    try {
+      output.openQuestions = JSON.parse(match[1] ?? '[]') as unknown;
+      output.profile =
+        typeof output[key] === 'string' ? (JSON.parse(output[key]) as unknown) : output[key];
+      delete output[key];
+    } catch {
+      // Leave the malformed field intact so normal schema validation reports it precisely.
+    }
+  }
+  if (!('openQuestions' in output)) output.openQuestions = [];
+  if (!('profile' in output)) output.profile = null;
 }
 
 function isLoopbackProvider(baseUrl: string): boolean {

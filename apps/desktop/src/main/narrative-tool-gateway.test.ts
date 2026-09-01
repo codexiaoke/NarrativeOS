@@ -265,7 +265,10 @@ describe('NarrativeToolGateway', () => {
     };
 
     const accepted = await client.callTool({
-      arguments: { staging },
+      arguments: {
+        'openQuestions": ["人物动机是否充分？"]</arg_value>\n<arg_key>profile': 'null',
+        staging,
+      },
       name: 'submit_scene_directing_candidate',
     });
     expect(accepted.isError).not.toBe(true);
@@ -279,6 +282,10 @@ describe('NarrativeToolGateway', () => {
     expect(captured?.staging.movements[1]).toMatchObject({
       fromAnchorKey: 'workbench',
       storyEntityIndex: 0,
+    });
+    expect(binding.readAgentOutput?.()).toMatchObject({
+      openQuestions: ['人物动机是否充分？'],
+      profile: null,
     });
   });
 
