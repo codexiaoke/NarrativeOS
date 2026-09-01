@@ -15,6 +15,7 @@ import {
   type PlotPlanVersion,
   type ScreenplayAgentAdoptionResult,
   type ScreenplayAgentWorkspace,
+  type StoryCandidateStaleReason,
 } from '@narrativeos/contracts';
 import {
   AGENT_RUNTIME_EXECUTE_OPERATION,
@@ -43,7 +44,10 @@ import {
   screenplayModelOutputSchema,
 } from './screenplay-model-output';
 import { createScreenplayOutputParameters } from './screenplay-output-parameters';
-import { SqliteScreenplayAgentRepository } from './sqlite-screenplay-agent-repository';
+import {
+  SqliteScreenplayAgentRepository,
+  type ScreenplayCandidateRecord,
+} from './sqlite-screenplay-agent-repository';
 
 const AGENT_PRESET_VERSION = 'nos.agent.screenplay-author:v1';
 const PROMPT_TEMPLATE_VERSION = 'nos.prompt.screenplay-author:v1';
@@ -268,7 +272,7 @@ export class ScreenplayAgentService {
             })
             .then((collection) => collection.items[0] ?? null),
     ]);
-    const staleReason =
+    let staleReason: StoryCandidateStaleReason | null =
       finalization.currentHandoff?.scriptHandoffVersionId !==
         candidate.baseScriptHandoffVersionId || !finalization.handoffIsCurrent
         ? 'base_handoff_changed'
@@ -277,9 +281,24 @@ export class ScreenplayAgentService {
           : currentPlot?.plotPlanVersionId !== candidate.basePlotPlanVersionId
             ? 'base_plot_changed'
             : (currentScript?.structuredScriptVersionId ?? null) !==
-                candidate.baseStructuredScriptVersionId
+              candidate.baseStructuredScriptVersionId
               ? 'base_script_changed'
               : null;
+    if (
+      staleReason !== null &&
+      finalization.handoffIsCurrent &&
+      currentPlot !== null &&
+      overview !== null &&
+      (await this.#canRebaseCandidate({
+        candidate,
+        currentPlot,
+        currentStoryBaselineId: overview.currentStoryBaseline.storyBaselineId,
+        currentStructuredScriptVersionId: currentScript?.structuredScriptVersionId ?? null,
+        projectId,
+      }))
+    ) {
+      staleReason = null;
+    }
     return {
       ...projectedWorkspace,
       reviewReadiness: storyCandidateReviewReadiness(latest.status, staleReason),
@@ -464,22 +483,34 @@ export class ScreenplayAgentService {
             })
             .then((collection) => collection.items[0] ?? null),
     ]);
-    if (
-      replay === undefined &&
-      (overview?.currentStoryBaseline.storyBaselineId !== candidate.baseStoryBaselineId ||
-        finalization.currentHandoff?.scriptHandoffVersionId !==
-          candidate.baseScriptHandoffVersionId ||
-        !finalization.handoffIsCurrent ||
-        plot.currentVersion?.plotPlanVersionId !== candidate.basePlotPlanVersionId ||
-        (currentScript?.structuredScriptVersionId ?? null) !==
-          candidate.baseStructuredScriptVersionId)
-    ) {
-      throw new NarrativeError('CONFLICT', 'Screenplay candidate is stale.');
-    }
     if (overview === null || plot.currentVersion === null) {
       throw new NarrativeError('DEPENDENCY_ERROR', 'Current story inputs are unavailable.');
     }
-    requireEpisode(plot.currentVersion, candidate.episodeContractId);
+    const currentPlot = plot.currentVersion;
+    const currentStoryBaselineId = overview.currentStoryBaseline.storyBaselineId;
+    const currentStructuredScriptVersionId = currentScript?.structuredScriptVersionId ?? null;
+    const candidateIsCurrent =
+      currentStoryBaselineId === candidate.baseStoryBaselineId &&
+      finalization.currentHandoff?.scriptHandoffVersionId ===
+        candidate.baseScriptHandoffVersionId &&
+      finalization.handoffIsCurrent &&
+      currentPlot.plotPlanVersionId === candidate.basePlotPlanVersionId &&
+      currentStructuredScriptVersionId === candidate.baseStructuredScriptVersionId;
+    const candidateCanRebase =
+      replay === undefined &&
+      !candidateIsCurrent &&
+      finalization.handoffIsCurrent &&
+      (await this.#canRebaseCandidate({
+        candidate,
+        currentPlot,
+        currentStoryBaselineId,
+        currentStructuredScriptVersionId,
+        projectId: input.projectId,
+      }));
+    if (replay === undefined && !candidateIsCurrent && !candidateCanRebase) {
+      throw new NarrativeError('CONFLICT', 'Screenplay candidate is stale.');
+    }
+    requireEpisode(currentPlot, candidate.episodeContractId);
     const adoption =
       replay ??
       (await this.#repo(input.projectId, (repository) =>
@@ -503,17 +534,17 @@ export class ScreenplayAgentService {
           ).items[0] ?? null);
     if (script === null) {
       const savedScript = await this.options.scripts.save({
-        branchId: plot.currentVersion.branchId,
-        canonScopeId: plot.currentVersion.canonScopeId,
+        branchId: currentPlot.branchId,
+        canonScopeId: currentPlot.canonScopeId,
         expectedCurrentStructuredScriptVersionId: candidate.baseStructuredScriptVersionId,
         idempotencyKey: adoption.commandIdempotencyKey,
         narrativeRealizationId: currentScript?.narrativeRealizationId ?? null,
-        plotPlanVersionId: candidate.basePlotPlanVersionId,
+        plotPlanVersionId: currentPlot.plotPlanVersionId,
         projectId: input.projectId,
-        realityFrameId: plot.currentVersion.realityFrameId,
+        realityFrameId: currentPlot.realityFrameId,
         reason: `采用剧本候选：${candidate.content.summary}`,
         script: candidate.content.script,
-        storyBaselineId: candidate.baseStoryBaselineId,
+        storyBaselineId: currentStoryBaselineId,
       });
       await this.#repo(input.projectId, (repository) =>
         repository.bindEpisode({
@@ -531,12 +562,60 @@ export class ScreenplayAgentService {
           structuredScriptVersionId: savedScript.structuredScriptVersionId,
         }),
       );
+      if (candidateCanRebase) {
+        this.options.logger.info('narrative.screenplay-candidate-rebased', {
+          candidateId: candidate.candidateId,
+          fromPlotPlanVersionId: candidate.basePlotPlanVersionId,
+          projectId: input.projectId,
+          toPlotPlanVersionId: currentPlot.plotPlanVersionId,
+        });
+      }
       script = savedScript;
     }
     return {
       script,
       workspace: await this.getWorkspace(input.projectId, candidate.episodeContractId),
     };
+  }
+
+  async #canRebaseCandidate(input: {
+    readonly candidate: ScreenplayCandidateRecord;
+    readonly currentPlot: PlotPlanVersion;
+    readonly currentStoryBaselineId: string;
+    readonly currentStructuredScriptVersionId: string | null;
+    readonly projectId: string;
+  }): Promise<boolean> {
+    if (
+      input.candidate.baseStoryBaselineId !== input.currentStoryBaselineId ||
+      input.candidate.baseStructuredScriptVersionId !== input.currentStructuredScriptVersionId
+    ) {
+      return false;
+    }
+    const episode = input.currentPlot.episodeContracts.find(
+      (candidate) => candidate.episodeContractId === input.candidate.episodeContractId,
+    );
+    if (episode === undefined) return false;
+    try {
+      const world = await this.options.worldState.getWorldState({
+        branchId: input.currentPlot.branchId,
+        canonScopeId: input.currentPlot.canonScopeId,
+        entityIds: [],
+        projectId: input.projectId,
+        realityFrameId: input.currentPlot.realityFrameId,
+        reviewScope: 'accepted',
+        storyBaselineId: input.currentStoryBaselineId,
+        worldOrdinal: 2_147_483_647,
+      });
+      validateGroundedScreenplayProposal(
+        input.candidate.content,
+        input.currentPlot,
+        world,
+        episode,
+      );
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   public async close(): Promise<void> {
