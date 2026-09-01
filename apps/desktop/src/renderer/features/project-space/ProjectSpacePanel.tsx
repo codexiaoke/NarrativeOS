@@ -917,23 +917,28 @@ export function ProjectSpacePanel({
                 scriptSceneId={viewState.data.selectedSceneId}
               />
             )}
-            {viewState.data.kind === 'workflow' && (
-              <AutonomousProjectCreationControl
-                action={
-                  autonomousProjectAction?.viewKey === viewKey ? autonomousProjectAction.kind : null
-                }
-                error={
-                  autonomousProjectError?.viewKey === viewKey
-                    ? autonomousProjectError.message
-                    : null
-                }
-                onCancel={cancelAutonomousProjectCreation}
-                onOpenModelSettings={onOpenModelSettings}
-                onResume={resumeAutonomousProjectCreation}
-                onStart={startAutonomousProjectCreation}
-                run={viewState.data.projectRun}
-              />
-            )}
+            {viewState.data.kind === 'workflow' &&
+              (viewState.data.autonomousRun?.target === 'story_core' ? (
+                <AutonomousStoryCreationStatus run={viewState.data.autonomousRun} />
+              ) : (
+                <AutonomousProjectCreationControl
+                  action={
+                    autonomousProjectAction?.viewKey === viewKey
+                      ? autonomousProjectAction.kind
+                      : null
+                  }
+                  error={
+                    autonomousProjectError?.viewKey === viewKey
+                      ? autonomousProjectError.message
+                      : null
+                  }
+                  onCancel={cancelAutonomousProjectCreation}
+                  onOpenModelSettings={onOpenModelSettings}
+                  onResume={resumeAutonomousProjectCreation}
+                  onStart={startAutonomousProjectCreation}
+                  run={viewState.data.projectRun}
+                />
+              ))}
             <ProjectSpaceContent
               bridge={bridge}
               data={viewState.data}
@@ -1121,6 +1126,74 @@ function AutonomousProjectCreationControl({
                 : '开始新的故事与剧本任务'}
           </button>
         )}
+      </div>
+    </article>
+  );
+}
+
+function AutonomousStoryCreationStatus({ run }: { readonly run: AutonomousStoryCreationRun }) {
+  const active = run.status === 'queued' || run.status === 'running';
+  const title =
+    run.status === 'completed'
+      ? '故事核心已完成'
+      : run.status === 'cancelled'
+        ? '本次故事创作已停止'
+        : run.status === 'blocked'
+          ? 'AI 需要处理一个故事问题'
+          : run.status === 'failed'
+            ? '故事创作没有完成'
+            : run.activeStageId === 'story_core'
+              ? '正在完成：故事核心'
+              : '正在完成：创作设定';
+  const message =
+    run.status === 'completed'
+      ? '创作设定和故事核心均已通过质量门并自动采用，后续人物、事件与剧本尚未启动。'
+      : run.status === 'cancelled'
+        ? '已经采用的故事内容仍然保留，后续内容没有启动。'
+        : run.status === 'blocked'
+          ? autonomousBlockerDescription(run)
+          : run.status === 'failed'
+            ? '这次没有生成可采用的故事核心，可以让 AI 基于失败原因重新处理。'
+            : 'AI 会自动完成并采用这两步；通过故事核心后立即停止。';
+  const stages = ['creative_brief', 'story_core'] as const;
+
+  return (
+    <article aria-live="polite" className={css.autonomousSceneControl} data-status={run.status}>
+      <div className={css.autonomousSceneHeader}>
+        <div>
+          <span>AI 故事创作</span>
+          <h3>{title}</h3>
+        </div>
+        <strong>
+          {run.progress.completed}/{run.progress.total}
+        </strong>
+      </div>
+      <p>{message}</p>
+      <div
+        aria-label={`故事创作进度 ${String(run.progress.completed)}/${String(run.progress.total)}`}
+        className={css.progressTrack}
+      >
+        <span
+          style={{
+            width: `${String((run.progress.completed / run.progress.total) * 100)}%`,
+          }}
+        />
+      </div>
+      <div className={css.autonomousSceneStages}>
+        {stages.map((stageId, index) => {
+          const state = run.completedStageIds.includes(stageId)
+            ? 'complete'
+            : active && run.activeStageId === stageId
+              ? 'current'
+              : index < run.progress.completed
+                ? 'complete'
+                : 'pending';
+          return (
+            <span data-state={state} key={stageId}>
+              {stageId === 'creative_brief' ? '创作设定' : '故事核心'}
+            </span>
+          );
+        })}
       </div>
     </article>
   );
@@ -7514,6 +7587,8 @@ function isAutonomousProjectFocus(toolName: string): boolean {
   return (
     toolName === 'workflow.start_autonomous_creation' ||
     toolName === 'workflow.start_story_creation' ||
+    toolName === 'workflow.get_story_creation_status' ||
+    toolName === 'workflow.cancel_story_creation' ||
     toolName === 'workflow.resume_autonomous_creation'
   );
 }

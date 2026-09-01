@@ -16,6 +16,8 @@ import {
   NARRATIVE_GET_WORLD_STATE_OPERATION,
   NARRATIVE_RUN_STORY_VALIDATION_OPERATION,
   NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION,
+  NARRATIVE_CANCEL_AUTONOMOUS_STORY_CREATION_OPERATION,
+  NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_OPERATION,
   NARRATIVE_START_AUTONOMOUS_STORY_CREATION_OPERATION,
   NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION,
   NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION,
@@ -695,7 +697,9 @@ describe('NarrativeToolGateway', () => {
         'storyboard.start_scene_shots',
         'workflow.confirm_current_stage',
         'workflow.cancel_autonomous_creation',
+        'workflow.cancel_story_creation',
         'workflow.get_autonomous_creation_status',
+        'workflow.get_story_creation_status',
         'workflow.resume_autonomous_creation',
         'workflow.get_status',
         'workflow.plan_episode_scene',
@@ -725,6 +729,7 @@ describe('NarrativeToolGateway', () => {
     )?.description;
     expect(storyDescription).toContain('创作设定→故事核心');
     expect(storyDescription).toContain('不会继续生成人物、事件、分集、场景或剧本');
+    expect(storyDescription).toContain('同一回合不要轮询状态');
     expect(
       catalog.tools.find((tool) => tool.name === 'workflow.start_current_stage')?.description,
     ).toContain('已阻塞的一条龙时必须改用 workflow.resume_autonomous_creation');
@@ -1106,8 +1111,35 @@ describe('NarrativeToolGateway', () => {
       status: 'running',
       target: 'story_core',
     });
+    expect(result.structuredContent).not.toHaveProperty('runId');
+
+    const status = await client.callTool({
+      arguments: {},
+      name: 'workflow.get_story_creation_status',
+    });
+    expect(status.structuredContent).toMatchObject({
+      message: '正在整理创作设定。',
+      progress: { completed: 0, total: 2 },
+      status: 'running',
+      target: 'story_core',
+    });
+    expect(status.structuredContent).not.toHaveProperty('runId');
+
+    const cancelled = await client.callTool({
+      arguments: {},
+      name: 'workflow.cancel_story_creation',
+    });
+    expect(cancelled.structuredContent).toMatchObject({
+      message: '本次故事创作已停止，已经采用的内容仍然保留。',
+      status: 'cancelled',
+      target: 'story_core',
+    });
+    expect(cancelled.structuredContent).not.toHaveProperty('runId');
     expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
       NARRATIVE_START_AUTONOMOUS_STORY_CREATION_OPERATION,
+      NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_OPERATION,
+      NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_OPERATION,
+      NARRATIVE_CANCEL_AUTONOMOUS_STORY_CREATION_OPERATION,
     ]);
     expect(request.mock.calls[0]?.[0].payload).toMatchObject({
       instruction: '只完成故事构思和故事核心，自动采用后停止。',
@@ -2436,6 +2468,24 @@ function kernelRequest(
         result: autonomousStoryRun(),
       };
     }
+    if (request.operation === NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: autonomousStoryRun(),
+      };
+    }
+    if (request.operation === NARRATIVE_CANCEL_AUTONOMOUS_STORY_CREATION_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: autonomousStoryRun('cancelled'),
+      };
+    }
     if (request.operation === PROJECT_START_AUTONOMOUS_CREATION_OPERATION) {
       return {
         ok: true,
@@ -2593,13 +2643,16 @@ function autonomousProjectRun(
   };
 }
 
-function autonomousStoryRun(): AutonomousStoryCreationRun {
+function autonomousStoryRun(
+  status: 'cancelled' | 'running' = 'running',
+): AutonomousStoryCreationRun {
+  const terminal = status === 'cancelled';
   return {
-    activeStageId: 'creative_brief',
+    activeStageId: terminal ? null : 'creative_brief',
     authorization: 'user_scoped_auto_adopt',
     blocked: null,
     childRunId: null,
-    completedAt: null,
+    completedAt: terminal ? NOW : null,
     completedStageIds: [],
     createdAt: NOW,
     failure: null,
@@ -2609,10 +2662,10 @@ function autonomousStoryRun(): AutonomousStoryCreationRun {
     resumeCount: 0,
     runId: AUTONOMOUS_STORY_RUN_ID,
     stageAttempt: 0,
-    status: 'running',
+    status,
     target: 'story_core',
     updatedAt: NOW,
-    version: 1,
+    version: terminal ? 2 : 1,
   };
 }
 

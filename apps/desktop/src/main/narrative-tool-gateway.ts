@@ -9,12 +9,17 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import {
   DEEPSEEK_API_BASE_URL,
   DEEPSEEK_CREDENTIAL_REF,
+  createNarrativeCancelAutonomousStoryCreationRequest,
+  createNarrativeGetAutonomousStoryCreationRequest,
   createNarrativeStartAutonomousStoryCreationRequest,
   createNarrativeStartCurrentStoryStageAgentRunRequest,
+  narrativeCancelAutonomousStoryCreationResponseSchema,
+  narrativeGetAutonomousStoryCreationResponseSchema,
   narrativeStartAutonomousStoryCreationResponseSchema,
   narrativeStartCurrentStoryStageAgentRunResponseSchema,
   storylineProposalSchema,
   worldBuildingProposalSchema,
+  type AutonomousStoryCreationRun,
   type StoryAgentProvider,
   type TextModelSettings,
 } from '@narrativeos/contracts';
@@ -668,10 +673,28 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'workflow.start_story_creation',
       {
         description:
-          '当用户明确要求只完成故事、故事构思或故事核心，并且允许 AI 自动采用、不想逐步确认时调用。它只运行“创作设定→故事核心”两步耐久流程，通过故事核质量门后自动采用并停止；不会继续生成人物、事件、分集、场景或剧本。一次请求只调用一次。',
+          '当用户明确要求只完成故事、故事构思或故事核心，并且允许 AI 自动采用、不想逐步确认时调用。它只运行“创作设定→故事核心”两步耐久流程，通过故事核质量门后自动采用并停止；不会继续生成人物、事件、分集、场景或剧本。一次请求只调用一次；调用成功后立即简短告知已经启动，同一回合不要轮询状态、不要调用完整一条龙状态工具，也不要再启动手动阶段。右侧两步时间线会自动刷新。',
         inputSchema: workflowStartAutonomousCreationArgumentsSchema.shape,
       },
       async ({ instruction }) => runTool(() => this.#startStoryCreation(capability, instruction)),
+    );
+    server.registerTool(
+      'workflow.get_story_creation_status',
+      {
+        description:
+          '仅当用户在后续消息询问“只跑故事”任务是否完成、做到哪一步或为何停止时调用。读取最近一次“创作设定→故事核心”任务的真实持久化状态；不要在 start_story_creation 的同一回合轮询。不得用完整一条龙状态工具代替。',
+        inputSchema: {},
+      },
+      async () => runTool(() => this.#getStoryCreationStatus(capability)),
+    );
+    server.registerTool(
+      'workflow.cancel_story_creation',
+      {
+        description:
+          '仅当用户明确要求停止最近一次“只跑故事”任务时调用。停止当前故事子任务并保留此前已经自动采用的内容；不得用完整一条龙取消工具代替。',
+        inputSchema: {},
+      },
+      async () => runTool(() => this.#cancelStoryCreation(capability)),
     );
     server.registerTool(
       'workflow.start_autonomous_creation',
@@ -695,7 +718,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'workflow.get_autonomous_creation_status',
       {
         description:
-          '读取最近一次故事→逐集剧本→逐场正式分镜一条龙任务的真实持久化进度、当前阶段、阻塞或失败原因；无需让用户提供任务 ID。只询问是否还在做、做到哪一步、为什么停下或是否完成时调用。',
+          '只读取最近一次“故事、人物与逐集剧本”完整一条龙任务的真实持久化进度、当前阶段、阻塞或失败原因；无需让用户提供任务 ID。不得用于只完成创作设定与故事核心的任务，那种任务必须调用 get_story_creation_status。',
         inputSchema: {},
       },
       async () => runTool(() => autonomousCreation.getStatus()),
@@ -713,7 +736,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'workflow.cancel_autonomous_creation',
       {
         description:
-          '仅当用户明确要求停止或取消最近的故事→剧本→分镜一条龙任务时调用。它会停止当前子任务并保留此前已经通过质量门的正式内容；无需让用户提供任务 ID。',
+          '仅当用户明确要求停止或取消最近的“故事、人物与逐集剧本”完整一条龙任务时调用。它会停止当前子任务并保留此前已经通过质量门的正式内容；无需让用户提供任务 ID。不得用于只跑故事的任务，那种任务必须调用 cancel_story_creation。',
         inputSchema: {},
       },
       async () => runTool(() => autonomousCreation.cancel()),
@@ -816,10 +839,51 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       contractVersion: 1,
       message: '故事创作已启动，将在故事核心通过质量门并自动采用后停止。',
       progress: response.result.progress,
-      runId: response.result.runId,
       status: response.result.status,
       target: response.result.target,
     };
+  }
+
+  async #getStoryCreationStatus(capability: ProjectCapability) {
+    return storyCreationPresentation(await this.#readStoryCreation(capability));
+  }
+
+  async #cancelStoryCreation(capability: ProjectCapability) {
+    const current = await this.#readStoryCreation(capability);
+    if (['cancelled', 'completed', 'failed'].includes(current.status)) {
+      return storyCreationPresentation(current);
+    }
+    const response = narrativeCancelAutonomousStoryCreationResponseSchema.parse(
+      await this.#kernel.request(
+        createNarrativeCancelAutonomousStoryCreationRequest(randomUUID(), {
+          idempotencyKey: randomUUID(),
+          projectId: current.projectId,
+          runId: current.runId,
+        }),
+      ),
+    );
+    if (!response.ok) {
+      throw new ProjectAgentToolError(response.error.code, response.error.message);
+    }
+    return storyCreationPresentation(response.result);
+  }
+
+  async #readStoryCreation(capability: ProjectCapability) {
+    if (capability.projectId === null) {
+      throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
+    }
+    const response = narrativeGetAutonomousStoryCreationResponseSchema.parse(
+      await this.#kernel.request(
+        createNarrativeGetAutonomousStoryCreationRequest(randomUUID(), {
+          projectId: capability.projectId,
+          runId: null,
+        }),
+      ),
+    );
+    if (!response.ok) {
+      throw new ProjectAgentToolError(response.error.code, response.error.message);
+    }
+    return response.result;
   }
 
   async #resolveStoryAgentProvider(capability: ProjectCapability): Promise<StoryAgentProvider> {
@@ -1327,6 +1391,28 @@ function distanceToDialogueIndex(value: unknown, target: number): number {
 function isLoopbackProvider(baseUrl: string): boolean {
   const url = new URL(baseUrl);
   return url.protocol === 'http:' && ['127.0.0.1', '::1', 'localhost'].includes(url.hostname);
+}
+
+function storyCreationPresentation(run: AutonomousStoryCreationRun) {
+  const message =
+    run.status === 'completed'
+      ? '故事核心已经通过质量门并自动采用，任务已按约定停止。'
+      : run.status === 'cancelled'
+        ? '本次故事创作已停止，已经采用的内容仍然保留。'
+        : run.status === 'blocked'
+          ? (run.blocked?.message ?? '故事创作需要处理一个阻塞问题。')
+          : run.status === 'failed'
+            ? (run.failure?.message ?? '故事创作没有完成。')
+            : run.activeStageId === 'story_core'
+              ? '正在生成并校验故事核心。'
+              : '正在整理创作设定。';
+  return {
+    contractVersion: 1,
+    message,
+    progress: run.progress,
+    status: run.status,
+    target: run.target,
+  };
 }
 
 async function runTool<T extends Record<string, unknown>>(operation: () => Promise<T>) {

@@ -125,6 +125,8 @@ describe('projectSpaceFocusFromTool', () => {
       'progress',
       '故事创作进度',
     ],
+    ['workflow.get_story_creation_status', undefined, 'production', 'progress', '故事创作进度'],
+    ['workflow.cancel_story_creation', undefined, 'production', 'progress', '故事创作已停止'],
     [
       'workflow.start_autonomous_creation',
       { instruction: '一条龙完成故事、剧本和分镜，不要逐步确认。' },
@@ -253,6 +255,16 @@ describe('projectSpaceFocusFromTool', () => {
       moduleId: 'production',
       tabId: 'progress',
       toolName: 'workflow.start_story_creation',
+    });
+    expect(
+      projectSpaceFocusFromTool(
+        PROJECT_ID,
+        toolEvent('mcp__narrativeos__workflow_get_story_creation_status_2ebbf1d6f66a', undefined),
+      ),
+    ).toMatchObject({
+      moduleId: 'production',
+      tabId: 'progress',
+      toolName: 'workflow.get_story_creation_status',
     });
     expect(
       projectSpaceFocusFromTool(

@@ -2070,6 +2070,8 @@ describe('ProjectSpacePanel', () => {
         bridge={projectSpaceBridge({
           getAutonomousStoryCreation: async () =>
             autonomousStoryRunFixture('running', 1, 'story_core', 'story_core'),
+          getAutonomousProjectCreation: async () =>
+            autonomousProjectRunFixture('cancelled', 0, null),
           getStoryWorkflow: async () => storyWorkflowFixture(1, 'story_core'),
         })}
         focusRequest={focusRequest('production', 'progress', { label: '故事创作进度' })}
@@ -2078,7 +2080,11 @@ describe('ProjectSpacePanel', () => {
       />,
     );
 
-    expect(await screen.findByText('1/2')).toBeTruthy();
+    expect((await screen.findAllByText('1/2')).length).toBeGreaterThan(0);
+    expect(screen.getByText('AI 故事创作')).toBeTruthy();
+    expect(screen.getByText('正在完成：故事核心')).toBeTruthy();
+    expect(screen.queryByText('本次一条龙创作已停止')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'AI 一键完成故事、人物与剧本' })).toBeNull();
     const timeline = screen.getByRole('list', { name: '故事创作时间线' });
     expect(within(timeline).getByText('创作设定')).toBeTruthy();
     expect(within(timeline).getByText('故事核心')).toBeTruthy();
@@ -2607,12 +2613,12 @@ function autonomousStoryRunFixture(
 }
 
 function autonomousProjectRunFixture(
-  status: 'blocked' | 'completed' | 'running',
+  status: 'blocked' | 'cancelled' | 'completed' | 'running',
   completed: number,
   activeStageId: AutonomousProjectCreationRun['activeStageId'],
 ): AutonomousProjectCreationRun {
   const stageIds = ['story', 'screenplays'] as const;
-  const terminal = status === 'completed';
+  const terminal = status === 'cancelled' || status === 'completed';
   const episodes = completed >= 2 ? { completed: 3, total: 3 } : { completed: 0, total: 3 };
   const scenes = { completed: 0, total: 0 };
   return {
