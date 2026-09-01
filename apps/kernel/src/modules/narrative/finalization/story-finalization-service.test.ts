@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   blockingStoryGraphConflicts,
   missingEventParticipantFindings,
+  missingSceneEventParticipantFindings,
 } from './story-finalization-service';
 
 const SUBJECT = {
@@ -55,6 +56,68 @@ describe('missingEventParticipantFindings', () => {
         message: '故事事件“家庭争执”明确提到人物“陈明”，但参与者未包含该人物。',
         ownerId: '10000000-0000-4000-8000-000000000003',
         ownerKind: 'story_graph',
+        severity: 'hard',
+      },
+    ]);
+  });
+});
+
+describe('missingSceneEventParticipantFindings', () => {
+  it('blocks handoff when a beat event participant is absent from the mapped scene', () => {
+    const sonId = '10000000-0000-4000-8000-000000000002';
+    const restorerId = '10000000-0000-4000-8000-000000000004';
+    const eventId = '10000000-0000-4000-8000-000000000003';
+    const sceneId = '10000000-0000-4000-8000-000000000005';
+    const world = {
+      entities: [
+        {
+          aliases: [],
+          displayName: '陈明',
+          entityTypeId: 'nos.core.character',
+          storyEntityId: sonId,
+        },
+        {
+          aliases: [],
+          displayName: '小雅',
+          entityTypeId: 'nos.core.character',
+          storyEntityId: restorerId,
+        },
+      ],
+      events: [
+        {
+          participants: [
+            { storyEntityId: sonId },
+            { storyEntityId: restorerId },
+          ],
+          storyEventId: eventId,
+          title: '真相揭示',
+        },
+      ],
+    } as unknown as WorldStateSnapshot;
+    const plot = {
+      beatContracts: [
+        {
+          referencedStoryEventIds: [eventId],
+          sceneContractId: sceneId,
+        },
+      ],
+      sceneContracts: [
+        {
+          presentCharacterIds: [sonId],
+          requiredStoryEventIds: [],
+          sceneContractId: sceneId,
+          title: '家庭争执',
+        },
+      ],
+    } as unknown as Parameters<typeof missingSceneEventParticipantFindings>[0];
+
+    expect(missingSceneEventParticipantFindings(plot, world)).toEqual([
+      {
+        code: 'PLOT_DIAGNOSTIC',
+        message:
+          '场景“家庭争执”的剧情节拍引用事件“真相揭示”，但事件参与人物“小雅”不在场景在场人物中。',
+        ownerId: sceneId,
+        ownerKind: 'scene_contract',
         severity: 'hard',
       },
     ]);

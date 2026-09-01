@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type {
   NarrativeCreateScriptHandoffRequest,
   NarrativeRunStoryValidationRequest,
+  PlotPlanVersion,
   ScriptHandoffVersion,
   StoryFinalizationWorkspace,
   StoryValidationFinding,
@@ -90,6 +91,7 @@ export class StoryFinalizationService {
         severity: 'hard' as const,
       })),
       ...missingEventParticipantFindings(world),
+      ...missingSceneEventParticipantFindings(plot.currentVersion, world),
       ...analysis.diagnostics.map((diagnostic) => ({
         code: 'PLOT_DIAGNOSTIC' as const,
         message: diagnostic.message,
@@ -196,6 +198,51 @@ export function missingEventParticipantFindings(
       severity: 'hard' as const,
     })),
   );
+}
+
+export function missingSceneEventParticipantFindings(
+  plot: PlotPlanVersion,
+  world: WorldStateSnapshot,
+): readonly Omit<StoryValidationFinding, 'remediation'>[] {
+  const characterNames = new Map(
+    world.entities
+      .filter((entity) => entity.entityTypeId === 'nos.core.character')
+      .map((entity) => [entity.storyEntityId, entity.displayName] as const),
+  );
+  const events = new Map(world.events.map((event) => [event.storyEventId, event] as const));
+  return plot.sceneContracts.flatMap((scene) => {
+    const referencedEventIds = new Set([
+      ...scene.requiredStoryEventIds,
+      ...plot.beatContracts
+        .filter((beat) => beat.sceneContractId === scene.sceneContractId)
+        .flatMap((beat) => beat.referencedStoryEventIds),
+    ]);
+    const presentCharacterIds = new Set(scene.presentCharacterIds);
+    const missingEventsByCharacter = new Map<string, string[]>();
+    for (const eventId of referencedEventIds) {
+      const event = events.get(eventId);
+      if (event === undefined) continue;
+      for (const participant of event.participants) {
+        if (
+          !characterNames.has(participant.storyEntityId) ||
+          presentCharacterIds.has(participant.storyEntityId)
+        ) {
+          continue;
+        }
+        missingEventsByCharacter.set(participant.storyEntityId, [
+          ...(missingEventsByCharacter.get(participant.storyEntityId) ?? []),
+          event.title,
+        ]);
+      }
+    }
+    return [...missingEventsByCharacter.entries()].map(([characterId, eventTitles]) => ({
+      code: 'PLOT_DIAGNOSTIC' as const,
+      message: `场景“${scene.title}”的剧情节拍引用事件“${eventTitles.join('、')}”，但事件参与人物“${characterNames.get(characterId) ?? characterId}”不在场景在场人物中。`,
+      ownerId: scene.sceneContractId,
+      ownerKind: 'scene_contract' as const,
+      severity: 'hard' as const,
+    }));
+  });
 }
 
 function mutationIds(): FinalizationMutationIds {
