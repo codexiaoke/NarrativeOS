@@ -673,7 +673,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'workflow.start_story_creation',
       {
         description:
-          '当用户明确要求只完成、创建、重写、优化或修改故事/故事构思/当前故事核心，并且允许 AI 自动采用或不想逐步确认时调用。即使项目已经有故事核心，只要用户要求 AI 修改后自动采用，也必须调用本工具，不得改用手动候选或故事知识补丁。它只运行“创作设定→故事核心”两步耐久流程；已有创作设定会复用，只重新生成故事核心，通过质量门后自动采用并停止；不会继续生成人物、事件、分集、场景或剧本。一次请求只调用一次；调用成功后立即简短告知已经启动，同一回合不要轮询状态、不要调用完整一条龙状态工具，也不要再启动手动阶段。右侧两步时间线会自动刷新。',
+          '当用户明确要求只完成、创建、再改一版、重写、优化或修改故事/故事构思/当前故事核心，并且允许 AI 自动采用或不想逐步确认时调用。即使项目已经有故事核心，只要用户仍在使用修改动作表达，也必须视为新的修订任务并调用本工具；不得因为文字与上一条重复而改成查询状态，也不得改用手动候选或故事知识补丁。它只运行“创作设定→故事核心”两步耐久流程；已有创作设定会复用，只重新生成故事核心，通过质量门后自动采用并停止；不会继续生成人物、事件、分集、场景或剧本。一次请求只调用一次；调用成功后立即简短告知已经启动，同一回合不要轮询状态、不要调用完整一条龙状态工具，也不要再启动手动阶段。右侧两步时间线会自动刷新。',
         inputSchema: workflowStartAutonomousCreationArgumentsSchema.shape,
       },
       async ({ instruction }) => runTool(() => this.#startStoryCreation(capability, instruction)),
@@ -682,7 +682,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'workflow.get_story_creation_status',
       {
         description:
-          '仅当用户在后续消息询问“只跑故事”任务是否完成、做到哪一步或为何停止时调用。读取最近一次“创作设定→故事核心”任务的真实持久化状态；不要在 start_story_creation 的同一回合轮询。不得用完整一条龙状态工具代替。',
+          '仅当用户在后续消息纯粹询问“只跑故事”任务是否完成、做到哪一步或为何停止，并且没有要求再改、重写、优化或修改内容时调用。读取最近一次“创作设定→故事核心”任务的真实持久化状态；不要在 start_story_creation 的同一回合轮询。不得把重复出现的修改请求误当成状态查询，也不得用完整一条龙状态工具代替。',
         inputSchema: {},
       },
       async () => runTool(() => this.#getStoryCreationStatus(capability)),

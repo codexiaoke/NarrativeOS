@@ -147,6 +147,7 @@ test('routes ordinary creator language without teaching users internal tools', (
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('优先且只调用一次 workflow.start_autonomous_creation');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('start_story_creation 成功后立即用一句自然语言告知');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('重写、优化或修改故事');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('即使文字与上一条重复，也不得改成查询上次状态');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('即使已有故事核心也不得改用手动候选');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('故事核心修改后自动采用');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('同一回合不得轮询');
