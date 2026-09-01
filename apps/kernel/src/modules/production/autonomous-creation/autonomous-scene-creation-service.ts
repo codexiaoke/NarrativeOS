@@ -25,6 +25,7 @@ import {
 const ACTIVE_CHILD_STATUSES = new Set(['prepared', 'running', 'reviewable']);
 const TERMINAL_RUN_STATUSES = new Set(['blocked', 'cancelled', 'completed', 'failed']);
 const MAX_STAGE_ATTEMPTS = 3;
+const ACTIVE_CHILD_POLL_INTERVAL_MILLISECONDS = 2_000;
 
 type StageWorkspace =
   SceneDirectingAgentWorkspace | SceneShotAgentWorkspace | StoryboardPanelAgentWorkspace;
@@ -309,7 +310,7 @@ export class AutonomousSceneCreationService {
     }
     const childRun = workspace.activeRun?.runId === childRunId ? workspace.activeRun : null;
     if (childRun !== null && ACTIVE_CHILD_STATUSES.has(childRun.status)) {
-      await this.#pause(500, signal);
+      await this.#pause(ACTIVE_CHILD_POLL_INTERVAL_MILLISECONDS, signal);
       return;
     }
     if (childRun?.status === 'interrupted') {

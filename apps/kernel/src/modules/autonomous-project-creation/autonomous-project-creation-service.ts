@@ -28,6 +28,7 @@ import {
 
 const TERMINAL_STATUSES = new Set(['cancelled', 'completed', 'failed']);
 const ACTIVE_STATUSES = new Set(['queued', 'running']);
+const ACTIVE_CHILD_POLL_INTERVAL_MILLISECONDS = 2_000;
 
 export class AutonomousProjectCreationService {
   readonly #controllers = new Map<string, AbortController>();
@@ -296,7 +297,7 @@ export class AutonomousProjectCreationService {
       return;
     }
     if (child.status === 'queued' || child.status === 'running') {
-      await this.#pause(500, signal);
+      await this.#pause(ACTIVE_CHILD_POLL_INTERVAL_MILLISECONDS, signal);
       return;
     }
     const detail = child.blocked ??
@@ -483,7 +484,7 @@ export class AutonomousProjectCreationService {
       return;
     }
     if (batch.status === 'queued' || batch.status === 'running' || batch.status === 'completed') {
-      await this.#pause(500, signal);
+      await this.#pause(ACTIVE_CHILD_POLL_INTERVAL_MILLISECONDS, signal);
       return;
     }
     await this.#block(
@@ -728,7 +729,7 @@ export class AutonomousProjectCreationService {
       return;
     }
     if (child.status === 'queued' || child.status === 'running') {
-      await this.#pause(500, signal);
+      await this.#pause(ACTIVE_CHILD_POLL_INTERVAL_MILLISECONDS, signal);
       return;
     }
     const detail = child.blocked ??
