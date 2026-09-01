@@ -136,6 +136,28 @@ describe('normalizePlotStageModelOutput', () => {
               targetDurationSeconds: 60,
               title: '爸，你的房间租出去了',
             },
+            {
+              endingHook: '修复进度卡在第二段录像。',
+              episodeContractId: 'episode-two',
+              episodeNumber: 2,
+              logline: '儿子继续追查被锁住的房间。',
+              openingHook: '修复师带来一盒新发现的录像带。',
+              sceneContractIds: ['home-scene'],
+              seasonNumber: 1,
+              targetDurationSeconds: 60,
+              title: '第二段录像',
+            },
+            {
+              endingHook: '父子并肩听完告别。',
+              episodeContractId: 'episode-three',
+              episodeNumber: 3,
+              logline: '最后一段录像揭开父亲的真正计划。',
+              openingHook: '生日当天，房间里的投影机亮起。',
+              sceneContractIds: ['home-scene'],
+              seasonNumber: 1,
+              targetDurationSeconds: 60,
+              title: '第三段录像',
+            },
           ],
           plotThreads: [
             {
@@ -198,6 +220,8 @@ describe('normalizePlotStageModelOutput', () => {
     expect(parsed.plan.climaxContract.primaryPlotThreadId).toBe(threadId);
     expect(parsed.plan.sceneContracts[0]?.plotThreadIds).toEqual([threadId]);
     expect(parsed.plan.episodeContracts[0]?.sceneContractIds).toEqual([sceneId]);
+    expect(parsed.plan.episodeContracts[1]?.sceneContractIds).toEqual([]);
+    expect(parsed.plan.episodeContracts[2]?.sceneContractIds).toEqual([]);
     expect(parsed.plan.sceneContracts[0]?.stateDeltaRequirements).toEqual([]);
     expect(parsed.plan.climaxContract.irreversibleStateDeltaRequirements).toEqual([
       {

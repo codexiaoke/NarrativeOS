@@ -307,18 +307,37 @@ function normalizePlotStructureProposal(
       sceneContractId: availableSceneId(beat.sceneContractId) ?? beat.sceneContractId,
     })),
   );
+  const assignedSceneIds = new Set<string>();
   const normalizedEpisodes = episodes.map((episode) => {
     const sceneContractIds = [...new Set(arrayValue(episode.sceneContractIds))].filter(
-      (value): value is string => typeof value === 'string' && definedSceneIds.has(value),
+      (value): value is string => {
+        if (
+          typeof value !== 'string' ||
+          !definedSceneIds.has(value) ||
+          assignedSceneIds.has(value)
+        ) {
+          return false;
+        }
+        assignedSceneIds.add(value);
+        return true;
+      },
     );
     return {
       ...episode,
-      sceneContractIds:
-        sceneContractIds.length > 0 || typeof primarySceneId !== 'string'
-          ? sceneContractIds
-          : [primarySceneId],
+      sceneContractIds,
     };
   });
+  const unassignedSceneIds = scenes.flatMap((scene) =>
+    typeof scene.sceneContractId === 'string' && !assignedSceneIds.has(scene.sceneContractId)
+      ? [scene.sceneContractId]
+      : [],
+  );
+  if (unassignedSceneIds.length > 0 && normalizedEpisodes[0] !== undefined) {
+    normalizedEpisodes[0] = {
+      ...normalizedEpisodes[0],
+      sceneContractIds: [...normalizedEpisodes[0].sceneContractIds, ...unassignedSceneIds],
+    };
+  }
   const normalizedTreatments = treatments.map((treatment) => ({
     ...treatment,
     sceneContractId: availableSceneId(treatment.sceneContractId) ?? treatment.sceneContractId,
