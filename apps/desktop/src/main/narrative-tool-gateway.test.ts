@@ -352,7 +352,23 @@ describe('NarrativeToolGateway', () => {
       description: '提交镜头候选。',
       label: '镜头候选',
       name: 'submit_scene_shot_candidate',
-      parameters: { type: 'object' },
+      parameters: {
+        properties: {
+          shots: {
+            items: {
+              properties: {
+                controlCapabilities: {
+                  items: { enum: ['layout'], type: 'string' },
+                  type: 'array',
+                },
+              },
+              type: 'object',
+            },
+            type: 'array',
+          },
+        },
+        type: 'object',
+      },
     });
     const client = await connect(binding);
 
@@ -391,6 +407,7 @@ describe('NarrativeToolGateway', () => {
           { dimension: 'axis', state: '横轴' },
           { dimension: 'screen_direction', state: '从左向右' },
         ],
+        shots: [{ controlCapabilities: ['prop', 'layout'] }],
       },
       name: 'submit_scene_shot_candidate',
     });
@@ -416,6 +433,7 @@ describe('NarrativeToolGateway', () => {
       ],
       sceneEndStates: [{ dimension: 'screen_direction', state: '从左向右' }],
       sceneStartStates: [{ dimension: 'screen_direction', state: '从左向右' }],
+      shots: [{ controlCapabilities: ['layout'], coverageUnitIndices: [0] }],
     });
   });
 

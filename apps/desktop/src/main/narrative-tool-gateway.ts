@@ -1050,6 +1050,15 @@ function repairDerivedAgentOutputFields(
 }
 
 function repairSceneShotBoundaryDimensions(output: Record<string, unknown>): void {
+  if (Array.isArray(output.shots)) {
+    output.shots.forEach((shot, shotIndex) => {
+      if (typeof shot !== 'object' || shot === null || Array.isArray(shot)) return;
+      const record = shot as Record<string, unknown>;
+      if (!Array.isArray(record.coverageUnitIndices) || record.coverageUnitIndices.length === 0) {
+        record.coverageUnitIndices = [shotIndex];
+      }
+    });
+  }
   repairSceneShotDimensionList(output.sceneStartStates);
   repairSceneShotDimensionList(output.sceneEndStates);
   if (!Array.isArray(output.boundaries)) return;
@@ -1100,8 +1109,14 @@ function repairOutputToSchema(value: unknown, schema: Readonly<Record<string, un
       value.splice(schema.maxItems);
     }
     if (typeof schema.items === 'object' && schema.items !== null && !Array.isArray(schema.items)) {
+      const itemSchema = schema.items as Readonly<Record<string, unknown>>;
+      if (Array.isArray(itemSchema.enum)) {
+        for (let index = value.length - 1; index >= 0; index -= 1) {
+          if (!itemSchema.enum.includes(value[index])) value.splice(index, 1);
+        }
+      }
       for (const item of value) {
-        repairOutputToSchema(item, schema.items as Readonly<Record<string, unknown>>);
+        repairOutputToSchema(item, itemSchema);
       }
     }
     return;
