@@ -48,50 +48,90 @@ export function normalizePlotStageModelOutput(input: unknown, createId: () => st
     treatmentInputs.length === 1
       ? [restoreLiftedTreatmentFields(treatmentInputs[0], changeSet)]
       : treatmentInputs;
+  const sceneContractUpserts = arrayValue(changeSet.sceneContractUpserts).map((item) =>
+    pickObject(item, [
+      'advancesObligationIds',
+      'closesObligationIds',
+      'discourseStartOrdinal',
+      'episodeContractId',
+      'exitState',
+      'goal',
+      'hook',
+      'locationStoryEntityId',
+      'obstacle',
+      'plotThreadIds',
+      'povCharacterId',
+      'presentCharacterIds',
+      'requiredActions',
+      'sceneContractId',
+      'title',
+      'turn',
+      'worldStartOrdinal',
+    ]),
+  );
+  const onlyScene = sceneContractUpserts.length === 1 ? sceneContractUpserts[0] : undefined;
+  const onlySceneContractId = existingId(onlyScene?.sceneContractId);
+  let beatContractUpserts = arrayValue(changeSet.beatContractUpserts).map((item) =>
+    pickObject(item, [
+      'action',
+      'beatContractId',
+      'goal',
+      'informationChange',
+      'order',
+      'reaction',
+      'sceneContractId',
+    ]),
+  );
+  if (onlyScene !== undefined && onlySceneContractId !== null) {
+    beatContractUpserts =
+      beatContractUpserts.length > 0
+        ? beatContractUpserts.map((beat) => ({
+            ...beat,
+            sceneContractId: onlySceneContractId,
+          }))
+        : [minimumBeatForScene(onlyScene, onlySceneContractId, createId)];
+  }
+  const sceneTreatmentUpserts = normalizedTreatmentInputs.map((treatment) => {
+    const normalized = normalizeSceneTreatment(treatment, createId);
+    return onlySceneContractId === null
+      ? normalized
+      : { ...normalized, sceneContractId: onlySceneContractId };
+  });
 
   return {
     ...proposal,
     changeSet: {
-      beatContractUpserts: arrayValue(changeSet.beatContractUpserts).map((item) =>
-        pickObject(item, [
-          'action',
-          'beatContractId',
-          'goal',
-          'informationChange',
-          'order',
-          'reaction',
-          'sceneContractId',
-        ]),
-      ),
+      beatContractUpserts,
       removedBeatContractIds: arrayValue(changeSet.removedBeatContractIds),
       removedSceneContractIds: arrayValue(changeSet.removedSceneContractIds),
       removedSceneTreatmentIds: arrayValue(changeSet.removedSceneTreatmentIds),
-      sceneContractUpserts: arrayValue(changeSet.sceneContractUpserts).map((item) =>
-        pickObject(item, [
-          'advancesObligationIds',
-          'closesObligationIds',
-          'discourseStartOrdinal',
-          'episodeContractId',
-          'exitState',
-          'goal',
-          'hook',
-          'locationStoryEntityId',
-          'obstacle',
-          'plotThreadIds',
-          'povCharacterId',
-          'presentCharacterIds',
-          'requiredActions',
-          'sceneContractId',
-          'title',
-          'turn',
-          'worldStartOrdinal',
-        ]),
-      ),
-      sceneTreatmentUpserts: normalizedTreatmentInputs.map((treatment) =>
-        normalizeSceneTreatment(treatment, createId),
-      ),
+      sceneContractUpserts,
+      sceneTreatmentUpserts,
     },
   };
+}
+
+function minimumBeatForScene(
+  scene: Readonly<Record<string, unknown>>,
+  sceneContractId: string,
+  createId: () => string,
+): Readonly<Record<string, unknown>> {
+  const requiredAction = arrayValue(scene.requiredActions).find(
+    (value): value is string => typeof value === 'string' && value.trim() !== '',
+  );
+  return {
+    action: requiredAction ?? textValue(scene.turn, '人物以可拍的行动推进场景。'),
+    beatContractId: createId(),
+    goal: textValue(scene.goal, '推进当前场景目标。'),
+    informationChange: textValue(scene.turn, '当前场景的信息状态发生变化。'),
+    order: 0,
+    reaction: textValue(scene.exitState, '人物根据新信息做出反应。'),
+    sceneContractId,
+  };
+}
+
+function textValue(value: unknown, fallback: string): string {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : fallback;
 }
 
 function normalizePlotStructureProposal(

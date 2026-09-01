@@ -347,4 +347,72 @@ describe('normalizePlotStageModelOutput', () => {
       },
     });
   });
+
+  it('anchors a one-scene plan and supplies its minimum beat when the model omits one', () => {
+    let nextId = 1;
+    const sceneContractId = '10000000-0000-4000-8000-000000000001';
+    const normalized = normalizePlotStageModelOutput(
+      {
+        changeSet: {
+          beatContractUpserts: [],
+          sceneContractUpserts: [
+            {
+              advancesObligationIds: [],
+              closesObligationIds: [],
+              discourseStartOrdinal: 2,
+              episodeContractId: '20000000-0000-4000-8000-000000000001',
+              exitState: '周启开始怀疑自己的判断。',
+              goal: '追问父亲为什么让林夏进入房间。',
+              hook: '林夏手里露出一盒旧录像带。',
+              locationStoryEntityId: null,
+              obstacle: '周远拒绝解释。',
+              plotThreadIds: ['30000000-0000-4000-8000-000000000001'],
+              povCharacterId: '40000000-0000-4000-8000-000000000001',
+              presentCharacterIds: ['40000000-0000-4000-8000-000000000001'],
+              requiredActions: ['周启拦住准备离开的林夏。'],
+              sceneContractId,
+              title: '门口对质',
+              turn: '周启看见标有母亲姓名的录像带。',
+              worldStartOrdinal: 2,
+            },
+          ],
+          sceneTreatmentUpserts: [
+            {
+              atmosphere: '走廊寂静。',
+              dramaticAction: '周启拦住林夏追问。',
+              elements: [],
+              exitHook: '录像带从袋口滑出。',
+              heading: '内景·周家走廊·夜',
+              participants: [],
+              sceneContractId: '50000000-0000-4000-8000-000000000001',
+              sceneTreatmentId: 'treatment-two',
+              turn: '周启认出母亲的字迹。',
+            },
+          ],
+        },
+        coverage: { nextScope: '下一场', scope: '门口对质', status: 'in_progress' },
+        openQuestions: [],
+        rationale: '推进误会。',
+        stageId: 'scene_planning',
+        summary: '新增一场。',
+      },
+      () => `90000000-0000-4000-8000-${String(nextId++).padStart(12, '0')}`,
+    );
+
+    expect(normalized).toMatchObject({
+      changeSet: {
+        beatContractUpserts: [
+          {
+            action: '周启拦住准备离开的林夏。',
+            goal: '追问父亲为什么让林夏进入房间。',
+            informationChange: '周启看见标有母亲姓名的录像带。',
+            order: 0,
+            reaction: '周启开始怀疑自己的判断。',
+            sceneContractId,
+          },
+        ],
+        sceneTreatmentUpserts: [{ sceneContractId }],
+      },
+    });
+  });
 });
