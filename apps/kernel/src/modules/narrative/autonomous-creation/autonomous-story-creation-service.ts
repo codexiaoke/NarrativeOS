@@ -995,6 +995,15 @@ export function buildAutonomousStageInstruction(
 }
 
 function stageRepairDirective(stageId: StoryWorkflowStageId, repairReason: string): string {
+  if (stageId === 'story_core' && repairReason.includes('STORY_CORE_SPATIAL_CONSTRAINT_FAILED')) {
+    return '上一版让人物离开了用户限定空间。所有调查、对质与结局都必须留在用户指定地点内，不得赶往地址、房东处、楼梯间或其他新地点。';
+  }
+  if (stageId === 'story_core' && repairReason.includes('STORY_CORE_CAUSALITY_CONSTRAINT_FAILED')) {
+    return '上一版用碰巧搬走、刚好错过或突然失踪制造结局。删除时机巧合，让不可逆代价由主角的选择与对手的主动行动直接造成。';
+  }
+  if (stageId === 'story_core' && repairReason.includes('STORY_CORE_FINANCIAL_CONSTRAINT_FAILED')) {
+    return '上一版重新引入了用户禁止的隐藏资金。删除遗产、托付现金、秘密积蓄、意外之财和任何换名后的金钱救场。';
+  }
   if (repairReason.includes('MODEL_OUTPUT_SCHEMA_INVALID')) {
     return '严格按输出工具字段类型提交完整对象；数组必须直接提交为数组，不能序列化成 JSON 字符串。';
   }

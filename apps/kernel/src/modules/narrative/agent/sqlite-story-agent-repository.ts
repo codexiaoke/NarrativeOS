@@ -81,6 +81,7 @@ export interface StoryAgentPreparedRun {
 
 export interface StoryAgentExecutionRecord {
   readonly credentialRef: string | null;
+  readonly instruction: string;
   readonly modelId: string;
   readonly providerBaseUrl: string;
   readonly providerId: string;
@@ -393,9 +394,12 @@ export class SqliteStoryAgentRepository {
           `SELECT r.run_id AS runId, r.provider_kind AS providerId,
             r.provider_base_url AS providerBaseUrl, r.model_id AS modelId,
             r.credential_ref AS credentialRef,
-            p.system_prompt AS systemPrompt, p.user_prompt AS userPrompt
+            p.system_prompt AS systemPrompt, p.user_prompt AS userPrompt,
+            message.content AS instruction
           FROM agent_runs r JOIN agent_compiled_prompts p
             ON p.compiled_prompt_id = r.compiled_prompt_id
+          JOIN narrative_story_core_messages message
+            ON message.run_id = r.run_id AND message.role = 'user'
           WHERE r.run_id = ? AND r.project_id = ?
             AND NOT EXISTS (
               SELECT 1 FROM narrative_creative_brief_agent_runs brief

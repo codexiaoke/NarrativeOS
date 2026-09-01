@@ -35,7 +35,11 @@ import {
   STORY_CORE_OUTPUT_CONTRACT_VERSION_ID,
 } from './story-architect-preset';
 import { compileStoryArchitectContext } from './story-context-compiler';
-import { STORY_CORE_OUTPUT_TOOL, validateStoryCoreCandidate } from './story-output-contract';
+import {
+  STORY_CORE_OUTPUT_TOOL,
+  storyCoreInstructionQualityErrorCode,
+  validateStoryCoreCandidate,
+} from './story-output-contract';
 import { SqliteStoryAgentRepository } from './sqlite-story-agent-repository';
 import { projectStoryCoreDecisions } from './story-workspace-projection';
 
@@ -303,6 +307,8 @@ export class StoryAgentService {
       if (!response.ok) throw new StoryAgentExecutionError(response.error.code);
       if (response.result.stopReason === 'aborted') return;
       const content = validateStoryCoreCandidate(response.result.output);
+      const qualityErrorCode = storyCoreInstructionQualityErrorCode(content, execution.instruction);
+      if (qualityErrorCode !== null) throw new StoryAgentExecutionError(qualityErrorCode);
       await this.#withRepository(projectId, (repository) => {
         repository.completeRun({
           assistantMessage: formatAssistantMessage(content),
