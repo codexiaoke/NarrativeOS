@@ -150,6 +150,36 @@ describe('AutonomousStoryCreationService', () => {
     await fixture.service.close();
   });
 
+  it('stops after auto-adopting the two story-core stages', async () => {
+    const scope = await createScope();
+    const fixture = createFixture(scope, 0);
+    const started = await fixture.service.start({
+      ...startInput(scope.projectId),
+      target: 'story_core',
+    });
+
+    const completed = await waitForStatus(fixture.service, scope.projectId, started.runId, [
+      'completed',
+    ]);
+
+    expect(completed).toMatchObject({
+      activeStageId: null,
+      completedStageIds: ['creative_brief', 'story_core'],
+      progress: { completed: 2, total: 2 },
+      status: 'completed',
+      target: 'story_core',
+    });
+    expect(fixture.startCurrentStage).toHaveBeenCalledTimes(2);
+    expect(fixture.adoptCandidate).toHaveBeenCalledTimes(2);
+    expect(fixture.activate).toHaveBeenCalledOnce();
+    expect(fixture.activate).not.toHaveBeenCalledWith(
+      expect.objectContaining({ stageId: 'world_building' }),
+    );
+    expect(fixture.runValidation).not.toHaveBeenCalled();
+    expect(fixture.createHandoff).not.toHaveBeenCalled();
+    await fixture.service.close();
+  });
+
   it('repairs a deterministic validation blocker and completes without user intervention', async () => {
     const scope = await createScope();
     const fixture = createFixture(scope, 1);

@@ -15,7 +15,7 @@ import type { ProjectScope } from '../application/ports';
 import { NarrativeError } from '../domain/narrative';
 import { MAX_AUTONOMOUS_VALIDATION_REPAIR_CYCLES } from './autonomous-story-creation-policy';
 
-const MIGRATION_ID = '0053_project_autonomous_story_repair';
+const MIGRATION_ID = '0059_project_autonomous_story_target';
 const MAX_STAGE_ATTEMPTS = 3;
 const STORY_STAGES: readonly StoryWorkflowStageId[] = [
   'creative_brief',
@@ -51,7 +51,7 @@ interface AutonomousRunRow {
   readonly runId: string;
   readonly stageAttempt: number;
   readonly status: AutonomousStoryCreationRun['status'];
-  readonly target: 'story_handoff';
+  readonly target: AutonomousStoryCreationRun['target'];
   readonly updatedAt: string;
   readonly validationRepairCycle: number;
   readonly validationRepairReason: string | null;
@@ -103,6 +103,7 @@ export class SqliteAutonomousStoryCreationRepository {
     readonly intentHash: string;
     readonly provider: StoryAgentProvider;
     readonly runId: string;
+    readonly target: AutonomousStoryCreationRun['target'];
   }): AutonomousStoryCreationExecution {
     return this.database.transaction(() => {
       const replay = this.#findByIdempotencyKey(input.idempotencyKey);
@@ -146,10 +147,16 @@ export class SqliteAutonomousStoryCreationRepository {
           input.createdAt,
           input.createdAt,
         );
+      this.database
+        .prepare(
+          `INSERT INTO narrative_autonomous_story_creation_targets (run_id, target, created_at)
+          VALUES (?, ?, ?)`,
+        )
+        .run(input.runId, input.target, input.createdAt);
       this.#recordEvent({
         eventType: 'RunCreated',
         occurredAt: input.createdAt,
-        payload: { authorization: 'user_scoped_auto_adopt', target: 'story_handoff' },
+        payload: { authorization: 'user_scoped_auto_adopt', target: input.target },
         runId: input.runId,
         stageId: 'creative_brief',
       });
@@ -422,15 +429,15 @@ export class SqliteAutonomousStoryCreationRepository {
     readonly occurredAt: string;
     readonly runId: string;
   }): AutonomousStoryCreationExecution {
-    if (!sameStages(input.completedStageIds, STORY_STAGES)) {
-      throw new NarrativeError(
-        'VALIDATION_ERROR',
-        'Autonomous creation cannot complete before every story stage.',
-      );
-    }
     return this.database.transaction(() => {
       const row = this.#assertVersion(input.runId, input.expectedVersion);
       assertMutable(row);
+      if (!sameStages(input.completedStageIds, storyStagesForTarget(row.target))) {
+        throw new NarrativeError(
+          'VALIDATION_ERROR',
+          'Autonomous creation cannot complete before every requested story stage.',
+        );
+      }
       const result = this.database
         .prepare(
           `UPDATE narrative_autonomous_story_creation_runs
@@ -681,7 +688,13 @@ export class SqliteAutonomousStoryCreationRepository {
 }
 
 const RUN_SELECTION = `SELECT
-  run_id AS runId, project_id AS projectId, target, policy, authorization,
+  run_id AS runId, project_id AS projectId,
+  COALESCE(
+    (SELECT requested.target FROM narrative_autonomous_story_creation_targets AS requested
+      WHERE requested.run_id = narrative_autonomous_story_creation_runs.run_id),
+    target
+  ) AS target,
+  policy, authorization,
   instruction, provider_json AS providerJson, idempotency_key AS idempotencyKey,
   intent_hash AS intentHash, status, active_stage_id AS activeStageId,
   child_run_id AS childRunId, completed_stage_ids_json AS completedStageIdsJson,
@@ -722,7 +735,10 @@ function mapExecution(row: AutonomousRunRow): AutonomousStoryCreationExecution {
           ? { code: row.failureCode, message: row.failureMessage }
           : null,
       policy: row.policy,
-      progress: { completed: completedStageIds.length, total: 8 },
+      progress: {
+        completed: completedStageIds.length,
+        total: storyStagesForTarget(row.target).length,
+      },
       projectId: row.projectId,
       resumeCount: row.resumeCount,
       runId: row.runId,
@@ -737,6 +753,12 @@ function mapExecution(row: AutonomousRunRow): AutonomousStoryCreationExecution {
 
 function parseCompletedStageIds(value: string): readonly StoryWorkflowStageId[] {
   return storyWorkflowStageIdSchema.array().max(8).parse(JSON.parse(value));
+}
+
+function storyStagesForTarget(
+  target: AutonomousStoryCreationRun['target'],
+): readonly StoryWorkflowStageId[] {
+  return target === 'story_core' ? STORY_STAGES.slice(0, 2) : STORY_STAGES;
 }
 
 function assertMutable(row: AutonomousRunRow): void {

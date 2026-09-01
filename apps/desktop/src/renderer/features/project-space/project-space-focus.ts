@@ -35,6 +35,7 @@ const PROJECT_TOOL_NAMES = [
   'workflow.resume_autonomous_creation',
   'workflow.get_status',
   'workflow.start_autonomous_creation',
+  'workflow.start_story_creation',
   'workflow.start_current_stage',
 ] as const;
 
@@ -280,6 +281,7 @@ export function projectSpaceFocusFromTool(
   }
   if (
     toolName === 'workflow.start_autonomous_creation' ||
+    toolName === 'workflow.start_story_creation' ||
     toolName === 'workflow.get_autonomous_creation_status' ||
     toolName === 'workflow.resume_autonomous_creation' ||
     toolName === 'workflow.cancel_autonomous_creation'
@@ -290,11 +292,13 @@ export function projectSpaceFocusFromTool(
       tabId: 'progress',
       target: {
         label:
-          toolName === 'workflow.cancel_autonomous_creation'
-            ? '一条龙创作已停止'
-            : toolName === 'workflow.resume_autonomous_creation'
-              ? '一条龙创作继续运行'
-              : '一条龙创作进度',
+          toolName === 'workflow.start_story_creation'
+            ? '故事创作进度'
+            : toolName === 'workflow.cancel_autonomous_creation'
+              ? '一条龙创作已停止'
+              : toolName === 'workflow.resume_autonomous_creation'
+                ? '一条龙创作继续运行'
+                : '一条龙创作进度',
       },
     };
   }

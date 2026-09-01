@@ -99,6 +99,7 @@ export class AutonomousStoryCreationService {
         intentHash,
         provider: input.provider,
         runId: randomUUID(),
+        target: input.target,
       }),
     );
     execution = await this.#resumeAndKick(execution);
@@ -138,6 +139,7 @@ export class AutonomousStoryCreationService {
         intentHash,
         provider: input.provider,
         runId: randomUUID(),
+        target: 'story_handoff',
       }),
     );
     if (
@@ -323,6 +325,23 @@ export class AutonomousStoryCreationService {
         reason: '同步正式资产的最新不可变版本引用，避免沿用旧版故事或剧情规划。',
       });
       if (workflow.version !== lineageVersion) continue;
+      const targetStageIds = storyStagesForTarget(execution.run.target);
+      const targetIsComplete = targetStageIds.every(
+        (stageId) =>
+          workflow.stages.find((stage) => stage.stageId === stageId)?.readiness === 'complete',
+      );
+      if (targetIsComplete && execution.validationRepairReason === null) {
+        await this.#withRepository(projectId, (repository) => {
+          const current = repository.getExecution(runId);
+          return repository.complete({
+            completedStageIds: targetStageIds,
+            expectedVersion: current.run.version,
+            occurredAt: this.#now(),
+            runId,
+          });
+        });
+        return;
+      }
       const nextStage = workflow.stages.find(({ readiness }) => readiness !== 'complete');
       if (
         nextStage !== undefined &&
@@ -646,6 +665,7 @@ export class AutonomousStoryCreationService {
             stageId,
           });
     const currentIndex = STORY_STAGES.indexOf(stageId);
+    if (stageId === storyStagesForTarget(execution.run.target).at(-1)) return;
     const nextStageId = STORY_STAGES[currentIndex + 1];
     if (nextStageId === undefined) {
       await this.#assertActive(currentWorkflow.projectId, runId, signal);
@@ -896,6 +916,12 @@ function sameStages(
   right: readonly StoryWorkflowStageId[],
 ): boolean {
   return left.length === right.length && left.every((stageId, index) => stageId === right[index]);
+}
+
+function storyStagesForTarget(
+  target: AutonomousStoryCreationRun['target'],
+): readonly StoryWorkflowStageId[] {
+  return target === 'story_core' ? STORY_STAGES.slice(0, 2) : STORY_STAGES;
 }
 
 function currentHardRequirementMessages(workflow: StoryDevelopmentWorkflow): readonly string[] {

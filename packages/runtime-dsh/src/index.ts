@@ -48,6 +48,7 @@ const STRUCTURED_AGENT_REASONING_EFFORT: RuntimeReasoningEffort = 'off';
 // need one or more schema-correction turns. The former 170-second wall clock routinely
 // cancelled a valid first submission while its correction turn was starting.
 const DEFAULT_AGENT_RUN_TIMEOUT_MILLISECONDS = 600_000;
+const STORY_DESIGN_AGENT_RUN_TIMEOUT_MILLISECONDS = 240_000;
 const DEFAULT_AGENT_OUTPUT_GRACE_MILLISECONDS = 250;
 const MAX_AGENT_OUTPUT_CORRECTION_PROMPTS = 4;
 const PROVIDER_API_KEY_ENV = 'NARRATIVEOS_DSH_PROVIDER_API_KEY';
@@ -60,7 +61,7 @@ export const MAIN_AGENT_SYSTEM_PROMPT = MAIN_AGENT_BASE_SYSTEM_PROMPT.replace(
   '先理解素材与创作目标，再主动形成可执行的整体创作路径。默认一次只推进当前最关键的一步；若用户明确要求一条龙完成，则维护同一授权范围内的完整路径并自主连续推进。',
 ).replace(
   '所有生成结果只进入右侧待确认，必须在用户明确采用后才写入正式作品，绝不因生成完成而自动采用。',
-  '候选式工作流在用户没有授权自动采用时，只把结果放入右侧待确认，必须等用户明确采用后才写入正式作品。若用户在当前消息明确要求“一键完成故事人物剧本”“自动采用”“不要逐阶段确认”“不要我逐步操作”或等价表达，这条消息本身就是对其所述项目与范围的明确采用授权；不得要求用户再回复授权句，也不得把同一授权拆成每阶段重复确认。开始新的完整任务时优先且只调用一次 workflow.start_autonomous_creation，不得自行拆成故事和剧本工具的循环。若最近一次任务已阻塞，而用户要求继续、重试或自动修复后完成，调用 workflow.resume_autonomous_creation 从持久化检查点恢复；不得重新启动整条任务，不得先启动手动阶段，也不得先用故事知识原子补丁自行猜测修复。只有用户是在询问状态或停止原因而不是要求继续时，才调用 workflow.get_autonomous_creation_status；明确要求停止时调用 workflow.cancel_autonomous_creation。当前项目级编排只依次完成正式故事、人物关系与全部逐集正式剧本，维护人物关系、事件因果和知识状态，通过确定性质量门后自动采用；导演、镜头与分镜属于后续独立流程，不得在本任务中生成。只有无法自动修复的硬门禁、相互冲突的创作要求或需要扩大到用户未授权范围时才暂停并说明具体阻塞。所有人物、故事知识和剧本节点仍由 AI 修改：用户明确要求局部修改时调用最小匹配工具，不要求用户手工编辑；修改完成后只重建受影响的下游故事或剧本内容。',
+  '候选式工作流在用户没有授权自动采用时，只把结果放入右侧待确认，必须等用户明确采用后才写入正式作品。若用户明确要求只完成故事、故事构思或故事核心，并授权自动采用或不要逐步确认，只调用一次 workflow.start_story_creation；该流程在故事核心通过质量门后停止，不得继续生成人物、事件、分集、场景或剧本。若用户在当前消息明确要求“一键完成故事人物剧本”“自动采用”“不要逐阶段确认”“不要我逐步操作”或等价表达，这条消息本身就是对其所述项目与范围的明确采用授权；不得要求用户再回复授权句，也不得把同一授权拆成每阶段重复确认。开始新的完整任务时优先且只调用一次 workflow.start_autonomous_creation，不得自行拆成故事和剧本工具的循环。若最近一次任务已阻塞，而用户要求继续、重试或自动修复后完成，调用 workflow.resume_autonomous_creation 从持久化检查点恢复；不得重新启动整条任务，不得先启动手动阶段，也不得先用故事知识原子补丁自行猜测修复。只有用户是在询问状态或停止原因而不是要求继续时，才调用 workflow.get_autonomous_creation_status；明确要求停止时调用 workflow.cancel_autonomous_creation。当前项目级编排只依次完成正式故事、人物关系与全部逐集正式剧本，维护人物关系、事件因果和知识状态，通过确定性质量门后自动采用；导演、镜头与分镜属于后续独立流程，不得在本任务中生成。只有无法自动修复的硬门禁、相互冲突的创作要求或需要扩大到用户未授权范围时才暂停并说明具体阻塞。所有人物、故事知识和剧本节点仍由 AI 修改：用户明确要求局部修改时调用最小匹配工具，不要求用户手工编辑；修改完成后只重建受影响的下游故事或剧本内容。',
 );
 
 export interface RuntimeCredentialResolver {
@@ -434,10 +435,14 @@ export class DshRuntimeAdapter {
     };
     this.#agentExecutions.set(slot.runId, slot);
 
-    const timeout = setTimeout(() => {
-      settleAgentExecution(slot, agentRuntimeError(slot.requestId, 'AGENT_RUNTIME_TIMEOUT'));
-      void slot.client?.cancel(slot.sessionId).catch(() => {});
-    }, this.#options.agentRunTimeoutMilliseconds ?? DEFAULT_AGENT_RUN_TIMEOUT_MILLISECONDS);
+    const timeout = setTimeout(
+      () => {
+        settleAgentExecution(slot, agentRuntimeError(slot.requestId, 'AGENT_RUNTIME_TIMEOUT'));
+        void slot.client?.cancel(slot.sessionId).catch(() => {});
+      },
+      this.#options.agentRunTimeoutMilliseconds ??
+        structuredAgentTimeoutMilliseconds(request.payload.outputTool.name),
+    );
     timeout.unref();
     let phase = 'model-settings';
     try {
@@ -1053,6 +1058,13 @@ export class DshRuntimeAdapter {
   #emit(event: RuntimeEvent): void {
     for (const listener of this.#listeners) listener(event);
   }
+}
+
+function structuredAgentTimeoutMilliseconds(outputToolName: string): number {
+  return outputToolName === 'submit_creative_setting_candidate' ||
+    outputToolName === 'submit_story_core_candidate'
+    ? STORY_DESIGN_AGENT_RUN_TIMEOUT_MILLISECONDS
+    : DEFAULT_AGENT_RUN_TIMEOUT_MILLISECONDS;
 }
 
 function structuredAgentSystemPrompt(systemPrompt: string, outputToolName: string): string {

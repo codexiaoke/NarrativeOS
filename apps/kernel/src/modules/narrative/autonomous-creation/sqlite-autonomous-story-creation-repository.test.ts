@@ -32,6 +32,7 @@ describe('SqliteAutonomousStoryCreationRepository', () => {
         providerId: 'loopback_openai',
       },
       runId,
+      target: 'story_handoff',
     });
     expect(created.run).toMatchObject({
       activeStageId: 'creative_brief',
@@ -51,6 +52,7 @@ describe('SqliteAutonomousStoryCreationRepository', () => {
         intentHash: 'a'.repeat(64),
         provider: created.provider,
         runId: randomUUID(),
+        target: 'story_handoff',
       }).run.runId,
     ).toBe(runId);
     expect(() =>
@@ -61,6 +63,7 @@ describe('SqliteAutonomousStoryCreationRepository', () => {
         intentHash: 'b'.repeat(64),
         provider: created.provider,
         runId: randomUUID(),
+        target: 'story_handoff',
       }),
     ).toThrow(/idempotency key/u);
 
@@ -203,6 +206,7 @@ describe('SqliteAutonomousStoryCreationRepository', () => {
         providerId: 'loopback_openai',
       },
       runId: randomUUID(),
+      target: 'story_handoff',
     });
     expect(() =>
       repository.complete({
@@ -211,7 +215,44 @@ describe('SqliteAutonomousStoryCreationRepository', () => {
         occurredAt: '2026-08-31T15:00:01.000Z',
         runId: execution.run.runId,
       }),
-    ).toThrow(/every story stage/u);
+    ).toThrow(/every requested story stage/u);
+    await repository.close();
+  });
+
+  it('completes a story-core target after only the two story design stages', async () => {
+    const scope = await createScope();
+    const repository = await SqliteAutonomousStoryCreationRepository.open(scope);
+    const execution = repository.startOrReplay({
+      createdAt: '2026-09-02T00:00:00.000Z',
+      idempotencyKey: randomUUID(),
+      instruction: '只完成故事核心，通过后自动采用并停止。',
+      intentHash: 'e'.repeat(64),
+      provider: {
+        baseUrl: 'http://127.0.0.1:43124/v1',
+        modelId: 'mimo-v2.5-pro',
+        providerId: 'loopback_openai',
+      },
+      runId: randomUUID(),
+      target: 'story_core',
+    });
+
+    expect(execution.run).toMatchObject({
+      progress: { completed: 0, total: 2 },
+      target: 'story_core',
+    });
+    const completed = repository.complete({
+      completedStageIds: ['creative_brief', 'story_core'],
+      expectedVersion: execution.run.version,
+      occurredAt: '2026-09-02T00:00:01.000Z',
+      runId: execution.run.runId,
+    });
+    expect(completed.run).toMatchObject({
+      activeStageId: null,
+      completedStageIds: ['creative_brief', 'story_core'],
+      progress: { completed: 2, total: 2 },
+      status: 'completed',
+      target: 'story_core',
+    });
     await repository.close();
   });
 });

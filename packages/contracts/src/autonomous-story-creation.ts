@@ -30,6 +30,7 @@ export const autonomousStoryCreationRunStatusSchema = z.enum([
   'cancelled',
   'failed',
 ]);
+export const autonomousStoryCreationTargetSchema = z.enum(['story_core', 'story_handoff']);
 
 export const autonomousStoryCreationBlockSchema = z
   .object({
@@ -59,7 +60,7 @@ export const autonomousStoryCreationRunSchema = z
     progress: z
       .object({
         completed: z.number().int().min(0).max(8),
-        total: z.literal(8),
+        total: z.union([z.literal(2), z.literal(8)]),
       })
       .strict(),
     projectId: projectIdSchema,
@@ -67,12 +68,25 @@ export const autonomousStoryCreationRunSchema = z
     runId: z.uuid(),
     stageAttempt: z.number().int().min(0).max(3),
     status: autonomousStoryCreationRunStatusSchema,
-    target: z.literal('story_handoff'),
+    target: autonomousStoryCreationTargetSchema,
     updatedAt: z.iso.datetime(),
     version: z.number().int().min(1),
   })
   .strict()
   .superRefine((run, context) => {
+    const targetStages =
+      run.target === 'story_core'
+        ? (['creative_brief', 'story_core'] as const)
+        : ([
+            'creative_brief',
+            'story_core',
+            'world_building',
+            'storyline',
+            'plot_structure',
+            'scene_planning',
+            'validation',
+            'script_handoff',
+          ] as const);
     if ((run.status === 'blocked') !== (run.blocked !== null)) {
       context.addIssue({
         code: 'custom',
@@ -94,6 +108,20 @@ export const autonomousStoryCreationRunSchema = z
         path: ['progress', 'completed'],
       });
     }
+    if (run.progress.total !== targetStages.length) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Run progress total must agree with the requested story target.',
+        path: ['progress', 'total'],
+      });
+    }
+    if (!run.completedStageIds.every((stageId, index) => targetStages[index] === stageId)) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Completed story stages must be a strict target prefix.',
+        path: ['completedStageIds'],
+      });
+    }
     if (new Set(run.completedStageIds).size !== run.completedStageIds.length) {
       context.addIssue({
         code: 'custom',
@@ -101,7 +129,7 @@ export const autonomousStoryCreationRunSchema = z
         path: ['completedStageIds'],
       });
     }
-    if (run.status === 'completed' && run.completedStageIds.length !== 8) {
+    if (run.status === 'completed' && run.completedStageIds.length !== targetStages.length) {
       context.addIssue({
         code: 'custom',
         message: 'Completed runs must include every story stage.',
@@ -151,7 +179,7 @@ export const narrativeStartAutonomousStoryCreationRequestSchema = requestSchema(
     instruction: z.string().trim().min(1).max(4_000),
     projectId: projectIdSchema,
     provider: storyAgentProviderSchema,
-    target: z.literal('story_handoff'),
+    target: autonomousStoryCreationTargetSchema,
   },
 );
 export const narrativeGetAutonomousStoryCreationRequestSchema = requestSchema(

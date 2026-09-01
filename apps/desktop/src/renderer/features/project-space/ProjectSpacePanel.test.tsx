@@ -2064,6 +2064,28 @@ describe('ProjectSpacePanel', () => {
     expect(getAutonomousStoryCreation).toHaveBeenCalledTimes(2);
   });
 
+  it('shows only the two story-core steps for a story-only autonomous run', async () => {
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getAutonomousStoryCreation: async () =>
+            autonomousStoryRunFixture('running', 1, 'story_core', 'story_core'),
+          getStoryWorkflow: async () => storyWorkflowFixture(1, 'story_core'),
+        })}
+        focusRequest={focusRequest('production', 'progress', { label: '故事创作进度' })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByText('1/2')).toBeTruthy();
+    const timeline = screen.getByRole('list', { name: '故事创作时间线' });
+    expect(within(timeline).getByText('创作设定')).toBeTruthy();
+    expect(within(timeline).getByText('故事核心')).toBeTruthy();
+    expect(within(timeline).queryByText('人物与世界')).toBeNull();
+    expect(within(timeline).queryByText('剧本交接')).toBeNull();
+  });
+
   it('shows a completed stage as repairing while the autonomous run revisits it', async () => {
     render(
       <ProjectSpacePanel
@@ -2557,24 +2579,28 @@ function autonomousStoryRunFixture(
   status: 'completed' | 'running',
   completed: number,
   activeStageId: AutonomousStoryCreationRun['activeStageId'],
+  target: AutonomousStoryCreationRun['target'] = 'story_handoff',
 ): AutonomousStoryCreationRun {
+  const total = target === 'story_core' ? 2 : 8;
   return {
     activeStageId,
     authorization: 'user_scoped_auto_adopt',
     blocked: null,
     childRunId: null,
     completedAt: status === 'completed' ? NOW : null,
-    completedStageIds: STORY_WORKFLOW_STAGES.slice(0, completed).map(({ stageId }) => stageId),
+    completedStageIds: STORY_WORKFLOW_STAGES.slice(0, completed)
+      .filter((_, index) => index < total)
+      .map(({ stageId }) => stageId),
     createdAt: NOW,
     failure: null,
     policy: 'auto_adopt_with_gates',
-    progress: { completed, total: 8 },
+    progress: { completed, total },
     projectId: project.projectId,
     resumeCount: 0,
     runId: 'f07c3c61-169d-4e6d-80db-550000000098',
     stageAttempt: 0,
     status,
-    target: 'story_handoff',
+    target,
     updatedAt: NOW,
     version: completed + 1,
   };

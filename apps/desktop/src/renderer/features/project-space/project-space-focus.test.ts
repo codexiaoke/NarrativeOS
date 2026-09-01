@@ -119,6 +119,13 @@ describe('projectSpaceFocusFromTool', () => {
     ],
     ['workflow.get_status', undefined, 'production', 'progress', '创作进度'],
     [
+      'workflow.start_story_creation',
+      { instruction: '只完成故事核心，自动采用后停止。' },
+      'production',
+      'progress',
+      '故事创作进度',
+    ],
+    [
       'workflow.start_autonomous_creation',
       { instruction: '一条龙完成故事、剧本和分镜，不要逐步确认。' },
       'production',
@@ -234,6 +241,18 @@ describe('projectSpaceFocusFromTool', () => {
       moduleId: 'story',
       tabId: 'storyline',
       toolName: 'narrative.apply_story_knowledge_patch',
+    });
+    expect(
+      projectSpaceFocusFromTool(
+        PROJECT_ID,
+        toolEvent('mcp__narrativeos__workflow_start_story_creation_2ebbf1d6f66a', {
+          instruction: '只完成故事核心。',
+        }),
+      ),
+    ).toMatchObject({
+      moduleId: 'production',
+      tabId: 'progress',
+      toolName: 'workflow.start_story_creation',
     });
     expect(
       projectSpaceFocusFromTool(

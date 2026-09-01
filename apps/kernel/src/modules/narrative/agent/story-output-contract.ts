@@ -10,9 +10,9 @@ const generatedStoryCoreCandidateSchema = storyCoreCandidateContentSchema.extend
   storyCore: storyCoreDocumentSchema,
 });
 
-const boundedString = (maxLength: number) => ({
+const boundedString = (maxLength: number, minLength = 1) => ({
   maxLength,
-  minLength: 1,
+  minLength,
   type: 'string' as const,
 });
 
@@ -69,42 +69,42 @@ export const STORY_CORE_OUTPUT_TOOL = {
         maxItems: 2,
         type: 'array',
       },
-      logline: { maxLength: 500, minLength: 1, type: 'string' },
+      logline: { maxLength: 500, minLength: 24, type: 'string' },
       openQuestions: {
         items: boundedString(300),
         maxItems: 4,
         type: 'array',
       },
-      rationale: { maxLength: 600, minLength: 1, type: 'string' },
+      rationale: { maxLength: 600, minLength: 20, type: 'string' },
       storyCore: {
         additionalProperties: false,
         properties: {
           centralConflict: {
             additionalProperties: false,
             properties: {
-              dilemma: boundedString(1_200),
-              opposition: boundedString(1_200),
+              dilemma: boundedString(1_200, 24),
+              opposition: boundedString(1_200, 24),
             },
             required: ['opposition', 'dilemma'],
             type: 'object',
           },
-          dramaticQuestion: boundedString(800),
+          dramaticQuestion: boundedString(800, 16),
           emotionalPromise: {
             additionalProperties: false,
             properties: {
-              audienceExperience: boundedString(1_000),
-              endingDirection: boundedString(1_000),
+              audienceExperience: boundedString(1_000, 24),
+              endingDirection: boundedString(1_000, 24),
             },
             required: ['audienceExperience', 'endingDirection'],
             type: 'object',
           },
-          premise: boundedString(2_000),
+          premise: boundedString(2_000, 60),
           protagonistDrive: {
             additionalProperties: false,
             properties: {
-              externalGoal: boundedString(1_000),
-              innerNeed: boundedString(1_000),
-              role: boundedString(500),
+              externalGoal: boundedString(1_000, 20),
+              innerNeed: boundedString(1_000, 20),
+              role: boundedString(500, 8),
             },
             required: ['role', 'externalGoal', 'innerNeed'],
             type: 'object',
@@ -112,9 +112,9 @@ export const STORY_CORE_OUTPUT_TOOL = {
           stakes: {
             additionalProperties: false,
             properties: {
-              personal: boundedString(800),
-              relational: boundedString(800),
-              wider: boundedString(800),
+              personal: boundedString(800, 16),
+              relational: boundedString(800, 16),
+              wider: boundedString(800, 12),
             },
             required: ['personal', 'relational', 'wider'],
             type: 'object',
@@ -122,8 +122,8 @@ export const STORY_CORE_OUTPUT_TOOL = {
           storyEngine: {
             additionalProperties: false,
             properties: {
-              escalationPattern: boundedString(1_200),
-              recurringMechanism: boundedString(1_200),
+              escalationPattern: boundedString(1_200, 24),
+              recurringMechanism: boundedString(1_200, 24),
             },
             required: ['recurringMechanism', 'escalationPattern'],
             type: 'object',
@@ -131,9 +131,9 @@ export const STORY_CORE_OUTPUT_TOOL = {
           thematicArgument: {
             additionalProperties: false,
             properties: {
-              counterPosition: boundedString(800),
-              position: boundedString(800),
-              transformation: boundedString(1_000),
+              counterPosition: boundedString(800, 16),
+              position: boundedString(800, 16),
+              transformation: boundedString(1_000, 20),
             },
             required: ['position', 'counterPosition', 'transformation'],
             type: 'object',
@@ -152,7 +152,7 @@ export const STORY_CORE_OUTPUT_TOOL = {
         type: 'object',
       },
       themeDirection: { maxLength: 500, minLength: 1, type: 'string' },
-      title: { maxLength: 120, minLength: 1, type: 'string' },
+      title: { maxLength: 120, minLength: 2, type: 'string' },
     },
     required: [
       'title',

@@ -1671,6 +1671,7 @@ function toolLabel(name: string): string {
   if (name === 'workflow') return '工作流工具';
   if (isNarrativeProjectTool(name)) {
     if (name.includes('workflow_start_autonomous_creation')) return '启动一条龙创作';
+    if (name.includes('workflow_start_story_creation')) return '启动故事创作';
     if (name.includes('workflow_get_autonomous_creation_status')) return '查看一条龙进度';
     if (name.includes('workflow_resume_autonomous_creation')) return '继续一条龙创作';
     if (name.includes('workflow_cancel_autonomous_creation')) return '停止一条龙创作';

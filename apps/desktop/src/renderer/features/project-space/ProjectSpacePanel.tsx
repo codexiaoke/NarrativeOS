@@ -7007,12 +7007,10 @@ function WorkflowContent({
   readonly projectRun: AutonomousProjectCreationRun | null;
   readonly workflow: StoryDevelopmentWorkflow;
 }) {
-  const progress =
-    autonomousRun?.status === 'queued' ||
-    autonomousRun?.status === 'running' ||
-    autonomousRun?.status === 'blocked'
-      ? autonomousRun.progress
-      : workflow.progress;
+  const progress = autonomousRun?.progress ?? workflow.progress;
+  const visibleStoryStages =
+    autonomousRun?.target === 'story_core' ? workflow.stages.slice(0, 2) : workflow.stages;
+  const showScreenplays = autonomousRun?.target !== 'story_core';
   const screenplayState = projectScreenplayTimelineState(projectRun);
   return (
     <div className={css.stack}>
@@ -7027,8 +7025,13 @@ function WorkflowContent({
           <span style={{ width: `${(progress.completed / progress.total) * 100}%` }} />
         </div>
       </div>
-      <ol aria-label="故事、人物与剧本创作时间线" className={css.creationTimeline}>
-        {workflow.stages.map((stage, index) => {
+      <ol
+        aria-label={
+          autonomousRun?.target === 'story_core' ? '故事创作时间线' : '故事、人物与剧本创作时间线'
+        }
+        className={css.creationTimeline}
+      >
+        {visibleStoryStages.map((stage, index) => {
           const label = workflowStageStatusLabel(stage, index, workflow, autonomousRun);
           const description =
             autonomousRun?.status === 'blocked' && autonomousRun.activeStageId === stage.stageId
@@ -7051,14 +7054,16 @@ function WorkflowContent({
             </li>
           );
         })}
-        <li className={css.creationTimelineItem} data-state={screenplayState}>
-          <span aria-hidden="true" className={css.creationTimelineMarker} />
-          <div className={css.creationTimelineContent}>
-            <small>步骤 9 · {timelineStateLabel(screenplayState)}</small>
-            <strong>全部逐集正式剧本</strong>
-            <p>{projectScreenplayTimelineDescription(projectRun)}</p>
-          </div>
-        </li>
+        {showScreenplays && (
+          <li className={css.creationTimelineItem} data-state={screenplayState}>
+            <span aria-hidden="true" className={css.creationTimelineMarker} />
+            <div className={css.creationTimelineContent}>
+              <small>步骤 9 · {timelineStateLabel(screenplayState)}</small>
+              <strong>全部逐集正式剧本</strong>
+              <p>{projectScreenplayTimelineDescription(projectRun)}</p>
+            </div>
+          </li>
+        )}
       </ol>
     </div>
   );
@@ -7508,6 +7513,7 @@ function autonomousProjectCommandErrorMessage(error: unknown): string {
 function isAutonomousProjectFocus(toolName: string): boolean {
   return (
     toolName === 'workflow.start_autonomous_creation' ||
+    toolName === 'workflow.start_story_creation' ||
     toolName === 'workflow.resume_autonomous_creation'
   );
 }

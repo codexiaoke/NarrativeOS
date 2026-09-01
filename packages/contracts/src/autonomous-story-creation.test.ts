@@ -63,4 +63,29 @@ describe('autonomous story creation contracts', () => {
       }).success,
     ).toBe(true);
   });
+
+  it('accepts a completed story-core run with exactly the two requested stages', () => {
+    expect(
+      autonomousStoryCreationRunSchema.parse({
+        activeStageId: null,
+        authorization: 'user_scoped_auto_adopt',
+        blocked: null,
+        childRunId: null,
+        completedAt: '2026-08-31T15:02:00.000Z',
+        completedStageIds: ['creative_brief', 'story_core'],
+        createdAt: '2026-08-31T15:00:00.000Z',
+        failure: null,
+        policy: 'auto_adopt_with_gates',
+        progress: { completed: 2, total: 2 },
+        projectId: '44444444-4444-4444-8444-444444444444',
+        resumeCount: 0,
+        runId: '55555555-5555-4555-8555-555555555555',
+        stageAttempt: 0,
+        status: 'completed',
+        target: 'story_core',
+        updatedAt: '2026-08-31T15:02:00.000Z',
+        version: 3,
+      }).target,
+    ).toBe('story_core');
+  });
 });

@@ -9,7 +9,9 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import {
   DEEPSEEK_API_BASE_URL,
   DEEPSEEK_CREDENTIAL_REF,
+  createNarrativeStartAutonomousStoryCreationRequest,
   createNarrativeStartCurrentStoryStageAgentRunRequest,
+  narrativeStartAutonomousStoryCreationResponseSchema,
   narrativeStartCurrentStoryStageAgentRunResponseSchema,
   storylineProposalSchema,
   worldBuildingProposalSchema,
@@ -663,6 +665,15 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       async () => runTool(() => queries.getWorkflowStatus()),
     );
     server.registerTool(
+      'workflow.start_story_creation',
+      {
+        description:
+          '当用户明确要求只完成故事、故事构思或故事核心，并且允许 AI 自动采用、不想逐步确认时调用。它只运行“创作设定→故事核心”两步耐久流程，通过故事核质量门后自动采用并停止；不会继续生成人物、事件、分集、场景或剧本。一次请求只调用一次。',
+        inputSchema: workflowStartAutonomousCreationArgumentsSchema.shape,
+      },
+      async ({ instruction }) => runTool(() => this.#startStoryCreation(capability, instruction)),
+    );
+    server.registerTool(
       'workflow.start_autonomous_creation',
       {
         description:
@@ -781,6 +792,34 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       throw new ProjectAgentToolError(response.error.code, response.error.message);
     }
     return response.result;
+  }
+
+  async #startStoryCreation(capability: ProjectCapability, instruction: string) {
+    if (capability.projectId === null) {
+      throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
+    }
+    const response = narrativeStartAutonomousStoryCreationResponseSchema.parse(
+      await this.#kernel.request(
+        createNarrativeStartAutonomousStoryCreationRequest(randomUUID(), {
+          idempotencyKey: randomUUID(),
+          instruction,
+          projectId: capability.projectId,
+          provider: await this.#resolveStoryAgentProvider(capability),
+          target: 'story_core',
+        }),
+      ),
+    );
+    if (!response.ok) {
+      throw new ProjectAgentToolError(response.error.code, response.error.message);
+    }
+    return {
+      contractVersion: 1,
+      message: '故事创作已启动，将在故事核心通过质量门并自动采用后停止。',
+      progress: response.result.progress,
+      runId: response.result.runId,
+      status: response.result.status,
+      target: response.result.target,
+    };
   }
 
   async #resolveStoryAgentProvider(capability: ProjectCapability): Promise<StoryAgentProvider> {

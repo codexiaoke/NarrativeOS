@@ -375,7 +375,7 @@ function boundedConversation(
   const selected: { readonly content: string; readonly role: 'assistant' | 'user' }[] = [];
   let length = 0;
   for (const message of [...messages].reverse()) {
-    if (length + message.content.length > 12_000) break;
+    if (length + message.content.length > 4_000) break;
     selected.push({ content: message.content, role: message.role });
     length += message.content.length;
   }
