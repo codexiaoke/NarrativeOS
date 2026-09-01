@@ -514,15 +514,23 @@ describe('App', () => {
     expect(firstProjectConversation.getAttribute('aria-current')).toBe('page');
     const startSessionCallsBeforeProjectBrowse = runtime.bridge.dsh.startSession.mock.calls.length;
     fireEvent.click(secondProject);
-    expect(secondProject.getAttribute('aria-current')).toBe('page');
-    expect(firstProjectConversation.getAttribute('aria-current')).toBe('page');
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole('region', { name: '项目：雨夜车站' })).getByRole('button', {
+          name: '打开对话：新对话',
+        }).getAttribute('aria-current'),
+      ).toBe('page');
+    });
     expect(
-      within(screen.getByRole('region', { name: '项目：雨夜车站' })).queryByRole('button', {
+      within(screen.getByRole('region', { name: '项目：雾灯' })).queryByRole('button', {
         name: '打开对话：新对话',
       }),
     ).toBeNull();
     expect(runtime.bridge.dsh.startSession).toHaveBeenCalledTimes(
-      startSessionCallsBeforeProjectBrowse,
+      startSessionCallsBeforeProjectBrowse + 1,
+    );
+    expect(runtime.bridge.dsh.startSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({ projectId: projects[1]?.projectId }),
     );
     expect(screen.queryByText('首页')).toBeNull();
     expect(screen.queryByText('最近创作')).toBeNull();
@@ -635,7 +643,7 @@ describe('App', () => {
     expect(runtime.bridge.projects.create.mock.calls[1]?.[0].idempotencyKey).toBe(firstKey);
   });
 
-  it('does not expose or persist a new conversation when runtime session start fails', async () => {
+  it('keeps the prior project conversation when switching projects cannot start a session', async () => {
     const runtime = fakeBridge();
     render(<App bridge={runtime.bridge} />);
     await boundSessionId(runtime, projects[0]?.projectId);
@@ -643,9 +651,8 @@ describe('App', () => {
       screen.getByRole('region', { name: '项目：雾灯' }),
     ).getByRole('button', { name: '打开对话：新对话' });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开项目：雨夜车站' }));
     runtime.bridge.dsh.startSession.mockRejectedValueOnce(new Error('切换会话失败'));
-    fireEvent.click(screen.getByRole('button', { name: '新建对话' }));
+    fireEvent.click(screen.getByRole('button', { name: '打开项目：雨夜车站' }));
 
     await waitFor(() => {
       expect(screen.getByText('切换会话失败')).toBeTruthy();
@@ -1040,6 +1047,44 @@ describe('App', () => {
     });
     expect(runtime.bridge.dsh.sendMessage).not.toHaveBeenCalled();
     expect(await screen.findByText(/一条龙创作已经启动：AI 会连续完成正式故事/u)).toBeTruthy();
+  });
+
+  it('routes creation to the newly opened project instead of the previously active conversation', async () => {
+    const runtime = fakeBridge();
+    runtime.bridge.projects.startAutonomousCreation.mockResolvedValue({
+      ...runningAutonomousProject,
+      projectId: projects[1]?.projectId ?? '',
+    });
+    render(<App bridge={runtime.bridge} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '打开项目：雨夜车站' }));
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole('region', { name: '项目：雨夜车站' })).getByRole('button', {
+          name: '打开对话：新对话',
+        }).getAttribute('aria-current'),
+      ).toBe('page');
+    });
+    const input = screen.getByRole('textbox', { name: '描述你想创作的内容' });
+    await waitFor(() => expect(input).not.toHaveProperty('disabled', true));
+    const instruction = '请一条龙完成故事、剧本和全部分镜，不要逐步确认。';
+
+    fireEvent.change(input, { target: { value: instruction } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    await waitFor(() => {
+      expect(runtime.bridge.projects.startAutonomousCreation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          instruction,
+          projectId: projects[1]?.projectId,
+          target: 'formal_storyboards',
+        }),
+      );
+    });
+    expect(runtime.bridge.projects.getAutonomousCreation).toHaveBeenCalledWith({
+      projectId: projects[1]?.projectId,
+      runId: null,
+    });
   });
 
   it('opens the model settings directly when a message needs missing credentials', async () => {

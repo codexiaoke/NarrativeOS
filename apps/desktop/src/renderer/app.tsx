@@ -444,21 +444,38 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
     async (projectId: string | null): Promise<boolean> => {
       const sequence = ++sessionLoadSequence.current;
       const session = newSession(projectId);
+      const previousProjectId = selectedProjectId;
+      const previousSessionId = selectedSessionId;
       setRuntimeError(null);
-      try {
-        await bridge.dsh.startSession({ projectId: session.projectId, sessionId: session.id });
-      } catch (error: unknown) {
-        if (sequence === sessionLoadSequence.current) setRuntimeError(errorMessage(error));
-        return false;
-      }
-      if (sequence !== sessionLoadSequence.current) return false;
-
-      writeSessionProjectBinding(window.localStorage, session.id, projectId);
-      setSessions((current) => [session, ...current.filter((item) => !item.blank)]);
+      setSessions((current) => [session, ...current]);
       setSelectedSessionId(session.id);
       setSelectedProjectId(projectId);
       if (projectId !== null) setProjectSpaceOpen(true);
       setDraft('');
+      try {
+        await bridge.dsh.startSession({ projectId: session.projectId, sessionId: session.id });
+      } catch (error: unknown) {
+        setSessions((current) => current.filter((item) => item.id !== session.id));
+        if (sequence === sessionLoadSequence.current) {
+          setSelectedSessionId((current) =>
+            current === session.id ? previousSessionId : current,
+          );
+          setSelectedProjectId((current) =>
+            current === projectId ? previousProjectId : current,
+          );
+          setRuntimeError(errorMessage(error));
+        }
+        return false;
+      }
+      if (sequence !== sessionLoadSequence.current) {
+        setSessions((current) => current.filter((item) => item.id !== session.id));
+        return false;
+      }
+
+      writeSessionProjectBinding(window.localStorage, session.id, projectId);
+      setSessions((current) =>
+        current.filter((item) => item.id === session.id || !item.blank),
+      );
 
       try {
         const models = await bridge.dsh.listModels({ sessionId: session.id });
@@ -468,7 +485,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       }
       return true;
     },
-    [bridge],
+    [bridge, selectedProjectId, selectedSessionId],
   );
 
   const startSession = useCallback(() => {
@@ -480,7 +497,13 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       const summary = sessions.find((session) => session.id === sessionId);
       if (summary === undefined) return;
       const sequence = ++sessionLoadSequence.current;
+      const previousProjectId = selectedProjectId;
+      const previousSessionId = selectedSessionId;
       setRuntimeError(null);
+      setSelectedSessionId(sessionId);
+      setSelectedProjectId(summary.projectId);
+      if (summary.projectId !== null) setProjectSpaceOpen(true);
+      setDraft('');
       const stored = summary.hydrated
         ? Promise.resolve(summary)
         : bridge.dsh
@@ -503,16 +526,41 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           if (sequence === sessionLoadSequence.current) setRuntimeError(errorMessage(error));
         }
       } catch (error: unknown) {
-        if (sequence === sessionLoadSequence.current) setRuntimeError(errorMessage(error));
+        if (sequence === sessionLoadSequence.current) {
+          setSelectedSessionId((current) =>
+            current === sessionId ? previousSessionId : current,
+          );
+          setSelectedProjectId((current) =>
+            current === summary.projectId ? previousProjectId : current,
+          );
+          setRuntimeError(errorMessage(error));
+        }
       }
     },
-    [bridge, sessions],
+    [bridge, selectedProjectId, selectedSessionId, sessions],
   );
 
-  const openProject = useCallback((projectId: string | null) => {
-    setSelectedProjectId(projectId);
-    if (projectId !== null) setProjectSpaceOpen(true);
-  }, []);
+  const openProject = useCallback(
+    (projectId: string | null) => {
+      setSelectedProjectId(projectId);
+      if (projectId === null) return;
+      setProjectSpaceOpen(true);
+
+      const current = sessions.find((session) => session.id === selectedSessionId);
+      if (current?.projectId === projectId) return;
+
+      const projectSession = sessions
+        .filter((session) => session.projectId === projectId)
+        .toSorted((left, right) => right.updatedAt - left.updatedAt)[0];
+      if (projectSession === undefined) {
+        void createAndSelectSession(projectId);
+        return;
+      }
+
+      void selectSession(projectSession.id);
+    },
+    [createAndSelectSession, selectSession, selectedSessionId, sessions],
+  );
 
   const openSession = useCallback(
     (sessionId: string) => {
@@ -601,6 +649,10 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       !selectedSession.hydrated ||
       runningSessionId !== null
     ) {
+      return;
+    }
+    if (selectedSession.projectId !== selectedProjectId) {
+      setRuntimeError('项目正在切换，请稍后再发送。');
       return;
     }
     if (credentialConfigured !== true) {
@@ -747,6 +799,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
     modelCatalog,
     runningSessionId,
     runtimeStatus,
+    selectedProjectId,
     selectedSession,
   ]);
 
@@ -790,7 +843,11 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
         composer={
           <DshInputBar
             ariaLabel="描述你想创作的内容"
-            disabled={runtimeStatus?.availability !== 'ready' || selectedSessionLoading}
+            disabled={
+              runtimeStatus?.availability !== 'ready' ||
+              selectedSessionLoading ||
+              selectedSession?.projectId !== selectedProjectId
+            }
             footer={<ComposerFooter error={runtimeError} />}
             onChange={setDraft}
             onStop={stop}
@@ -823,6 +880,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       runtimeStatus,
       runningSessionId,
       selectModel,
+      selectedProjectId,
       selectedSession,
       selectedSessionLoading,
       stop,
