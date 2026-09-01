@@ -728,6 +728,9 @@ describe('NarrativeToolGateway', () => {
       (tool) => tool.name === 'workflow.start_story_creation',
     )?.description;
     expect(storyDescription).toContain('创作设定→故事核心');
+    expect(storyDescription).toContain('重写、优化或修改');
+    expect(storyDescription).toContain('已有创作设定会复用');
+    expect(storyDescription).toContain('不得改用手动候选或故事知识补丁');
     expect(storyDescription).toContain('不会继续生成人物、事件、分集、场景或剧本');
     expect(storyDescription).toContain('同一回合不要轮询状态');
     expect(

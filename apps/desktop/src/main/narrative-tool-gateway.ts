@@ -673,7 +673,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'workflow.start_story_creation',
       {
         description:
-          '当用户明确要求只完成故事、故事构思或故事核心，并且允许 AI 自动采用、不想逐步确认时调用。它只运行“创作设定→故事核心”两步耐久流程，通过故事核质量门后自动采用并停止；不会继续生成人物、事件、分集、场景或剧本。一次请求只调用一次；调用成功后立即简短告知已经启动，同一回合不要轮询状态、不要调用完整一条龙状态工具，也不要再启动手动阶段。右侧两步时间线会自动刷新。',
+          '当用户明确要求只完成、创建、重写、优化或修改故事/故事构思/当前故事核心，并且允许 AI 自动采用或不想逐步确认时调用。即使项目已经有故事核心，只要用户要求 AI 修改后自动采用，也必须调用本工具，不得改用手动候选或故事知识补丁。它只运行“创作设定→故事核心”两步耐久流程；已有创作设定会复用，只重新生成故事核心，通过质量门后自动采用并停止；不会继续生成人物、事件、分集、场景或剧本。一次请求只调用一次；调用成功后立即简短告知已经启动，同一回合不要轮询状态、不要调用完整一条龙状态工具，也不要再启动手动阶段。右侧两步时间线会自动刷新。',
         inputSchema: workflowStartAutonomousCreationArgumentsSchema.shape,
       },
       async ({ instruction }) => runTool(() => this.#startStoryCreation(capability, instruction)),
