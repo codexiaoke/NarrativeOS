@@ -626,6 +626,9 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           if (storylineDesign === null) {
             throw new ProjectAgentToolError('STORYLINE_DESIGN_REQUIRED', '请先完成正式故事线。');
           }
+          const storylineEvents = storylineDesign.content.events.filter(
+            (event) => event.episodeNumber === episodeNumber,
+          );
           const episode = overview.narrative.completeStory?.episodes.find(
             (candidate) => candidate.episodeNumber === episodeNumber,
           );
@@ -652,6 +655,21 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             contractVersion: 1,
             currentEpisode,
             episode,
+            episodeGate: {
+              dialogueCandidateEventKeys: storylineEvents
+                .filter((event) => event.participants.length >= 2)
+                .map((event) => event.eventKey),
+              hardRequirements: [
+                '每个正式故事线事件必须按顺序对应一个场景。',
+                '每场 elements 至少有一个 kind 为 action 的可见动作。',
+                '整集 elements 至少有一个 kind 明确为 dialogue 的可表演对白；旁白说明、动作或 performance 不计为对白。',
+                '提交前实际统计 dialogue 元素；若为 0，先补写自然、符合人物信息权限的对白再保存。',
+                '只写当前集，不创建下一集、导演、镜头或分镜。',
+              ],
+              minimumDialogueElements: 1,
+              requiredEventKeys: storylineEvents.map((event) => event.eventKey),
+              requiredSceneCount: storylineEvents.length,
+            },
             project: overview.project,
             story: {
               ending: overview.narrative.completeStory?.ending,
@@ -661,9 +679,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               title: overview.narrative.title,
             },
             storyline: {
-              events: storylineDesign.content.events.filter(
-                (event) => event.episodeNumber === episodeNumber,
-              ),
+              events: storylineEvents,
               previousEpisodeEnd:
                 storylineDesign.content.events
                   .filter((event) => event.episodeNumber < episodeNumber)
@@ -681,7 +697,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.save_episode',
       {
         description:
-          '仅在当前可见主 Agent 已加载 screenplay-writing 技能并调用一次 screenplay.get_context 后使用。按正式故事线事件顺序提交某一集完整可读、可表演的文学剧本；每个事件对应一个场景，每场包含可见动作，并使用正式 characterKey 标记对白和表演人物。一次原子写入现有正式剧情规划与结构化剧本，立即成为该集当前正式版本，不创建后台任务、子 Agent 或待确认候选。一轮最多调用两次；只保存用户要求的这一集，不创建下一集、导演、镜头或分镜。',
+          "仅在当前可见主 Agent 已加载 screenplay-writing 技能并调用一次 screenplay.get_context 后使用。按正式故事线事件顺序提交某一集完整可读、可表演的文学剧本；每个事件对应一个场景，每场包含可见动作，并使用正式 characterKey 标记对白和表演人物。硬门槛：提交前必须实际确认整集 elements 至少有一个 kind='dialogue' 的自然可表演对白，旁白说明、动作和 performance 不算对白。一次原子写入现有正式剧情规划与结构化剧本，立即成为该集当前正式版本，不创建后台任务、子 Agent 或待确认候选。一轮最多调用两次；只保存用户要求的这一集，不创建下一集、导演、镜头或分镜。",
         inputSchema: screenplaySaveEpisodeArgumentsSchema.shape,
       },
       async (arguments_) =>

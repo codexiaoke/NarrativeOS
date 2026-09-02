@@ -761,6 +761,7 @@ describe('NarrativeToolGateway', () => {
       (tool) => tool.name === 'screenplay.save_episode',
     )?.description;
     expect(screenplayDescription).toContain('screenplay-writing');
+    expect(screenplayDescription).toContain("kind='dialogue'");
     expect(screenplayDescription).toContain('不创建后台任务');
     expect(screenplayDescription).toContain('不创建下一集');
     expect(

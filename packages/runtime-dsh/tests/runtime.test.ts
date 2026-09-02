@@ -165,6 +165,8 @@ test('routes ordinary creator language without teaching users internal tools', (
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须先调用 skill 加载 screenplay-writing');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('只调用一次 screenplay.get_context');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('调用 screenplay.save_episode 一次');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('kind 必须恰好是 dialogue');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('统计为零时不得调用保存');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得调用旧 script.start_episode_draft');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不继续下一集、导演、镜头或分镜');
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('workflow.start_story_creation');
