@@ -107,6 +107,18 @@ describe('AutonomousStoryCreationService', () => {
     expect(instruction).toContain('债务违约作为不可逆外部损失');
   });
 
+  it('turns a resource-source failure into a cross-field consistency repair', () => {
+    const instruction = buildAutonomousStageInstruction(
+      '保留老周把部分房租转给弟弟的钩子。',
+      'story_core',
+      'STORY_CORE_RESOURCE_CONSTRAINT_FAILED',
+    );
+
+    expect(instruction).toContain('本应支付给小禾的部分房租转给小树');
+    expect(instruction).toContain('删除“老周用自己的工资、收入或积蓄另行寄钱”');
+    expect(instruction).toContain('逐字段统一 premise、opposition、stakes');
+  });
+
   it('never takes an immutable input reference from a stale downstream completion', () => {
     const currentPlotPlanVersionId = randomUUID();
     const stalePlotPlanVersionId = randomUUID();

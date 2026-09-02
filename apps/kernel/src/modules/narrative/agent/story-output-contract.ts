@@ -178,6 +178,7 @@ export type StoryCoreInstructionQualityErrorCode =
   | 'STORY_CORE_FINANCIAL_CONSTRAINT_FAILED'
   | 'STORY_CORE_LOGIC_CONSTRAINT_FAILED'
   | 'STORY_CORE_PERMANENCE_CONSTRAINT_FAILED'
+  | 'STORY_CORE_RESOURCE_CONSTRAINT_FAILED'
   | 'STORY_CORE_SPATIAL_CONSTRAINT_FAILED';
 
 export function storyCoreInstructionQualityErrorCode(
@@ -212,6 +213,16 @@ export function storyCoreInstructionQualityErrorCode(
     )
   ) {
     return 'STORY_CORE_FINANCIAL_CONSTRAINT_FAILED';
+  }
+  if (
+    /(?:部分|一半).{0,8}(?:房租|租金).{0,24}(?:转|寄|分付).{0,16}(?:弟弟|小树)/u.test(
+      normalizedInstruction,
+    ) &&
+    /老周.{0,40}(?:自己|自掏|个人).{0,12}(?:工资|积蓄|收入|钱款).{0,24}(?:寄|转|补贴).{0,12}(?:弟弟|小树)/u.test(
+      candidateText,
+    )
+  ) {
+    return 'STORY_CORE_RESOURCE_CONSTRAINT_FAILED';
   }
   const storyLogicErrorCode = explicitStoryLogicErrorCode(candidateText, normalizedInstruction);
   if (storyLogicErrorCode !== null) return storyLogicErrorCode;

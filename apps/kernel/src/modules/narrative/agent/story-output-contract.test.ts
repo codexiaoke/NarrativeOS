@@ -33,6 +33,15 @@ describe('storyCoreInstructionQualityErrorCode', () => {
     ).toBe('STORY_CORE_FINANCIAL_CONSTRAINT_FAILED');
   });
 
+  it('rejects replacing diverted rent with the tenant own wages in another field', () => {
+    expect(
+      storyCoreInstructionQualityErrorCode(
+        storyCoreCandidate('老周用自己的工资补贴寄给小树，却又被指控少交了一半房租。'),
+        '保留老周把部分房租转给与她断联的弟弟这一钩子。',
+      ),
+    ).toBe('STORY_CORE_RESOURCE_CONSTRAINT_FAILED');
+  });
+
   it('accepts a causally earned loss inside the locked location', () => {
     expect(
       storyCoreInstructionQualityErrorCode(
