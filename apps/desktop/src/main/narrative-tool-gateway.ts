@@ -722,13 +722,10 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             }
           }
           const result = {
-            characterDesign: compactCharacterContext(
-              characters.characterDesign.content,
-              episodeNumber,
-            ),
-            contractVersion: 1,
+            // DSH may prune very large tool results from the tail. Keep the complete
+            // save-ready draft first so a focused revision never loses its edit target.
             currentEpisode,
-            episode,
+            contractVersion: 1,
             episodeGate: {
               dialogueCandidateEventKeys: storylineEvents
                 .filter((event) => event.participants.length >= 2)
@@ -744,6 +741,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               requiredEventKeys: storylineEvents.map((event) => event.eventKey),
               requiredSceneCount: storylineEvents.length,
             },
+            episode,
+            characterDesign: compactCharacterContext(
+              characters.characterDesign.content,
+              episodeNumber,
+            ),
             project: overview.project,
             story: {
               ending: overview.narrative.completeStory?.ending,
