@@ -61,6 +61,8 @@ interface CarryForwardSource {
   readonly structuredScriptVersionId: string;
 }
 
+const SCREENPLAY_BRIDGE_CONTRACT_VERSION = 2;
+
 export class MainAgentScreenplayService {
   public constructor(
     private readonly options: {
@@ -269,7 +271,7 @@ export class MainAgentScreenplayService {
       canonScopeId: head.canonScopeId,
       expectedCurrentPlotPlanVersionId: current.currentVersion?.plotPlanVersionId ?? null,
       idempotencyKey: stableUuid(
-        `${projectId}:main-agent-screenplay-plot:${head.storylineDesignVersionId}:${head.storyBaselineId}`,
+        `${projectId}:main-agent-screenplay-plot:v${String(SCREENPLAY_BRIDGE_CONTRACT_VERSION)}:${head.storylineDesignVersionId}:${head.storyBaselineId}`,
       ),
       plan: buildBridgePlot(projectId, head),
       projectId,
@@ -1065,7 +1067,7 @@ function requireMappedId(
 
 function bridgeId(projectId: string, head: ScreenplayHead, suffix: string): string {
   return stableUuid(
-    `${projectId}:story:${head.storyBaselineId}:storyline:${head.storylineDesignVersionId}:${suffix}`,
+    `${projectId}:screenplay-bridge:v${String(SCREENPLAY_BRIDGE_CONTRACT_VERSION)}:story:${head.storyBaselineId}:storyline:${head.storylineDesignVersionId}:${suffix}`,
   );
 }
 
