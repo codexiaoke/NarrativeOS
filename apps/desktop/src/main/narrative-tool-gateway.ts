@@ -551,7 +551,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyline.revise_design',
       {
         description:
-          '仅修改已存在正式故事线中的事件字段。先读取正式故事线，只提交用户要求变化的 eventKey 与 updates；服务端合并整份版本后重新校验并原子保存。增加、删除、重排事件或整体重做时使用 storyline.save_design。本工具与完整保存共用本轮最多两次调用上限。',
+          '仅修改已存在正式故事线中的事件字段。先读取正式故事线，只提交用户要求变化的 eventKey 与 updates；当前字段与新要求不冲突时必须逐字保留，不能为了统一语气而概括、润色或改写。stateChanges 只提交要修改的 kind，服务端按 kind 更新或插入并保留其他状态变化；knowledgeChange 只提交变化的子字段。用户没有明确要求修改故事线总纲时绝不能提交 summary。服务端合并整份版本后重新校验并原子保存。增加、删除、跨集移动、重排事件或整体重做时使用 storyline.save_design。本工具与完整保存共用本轮最多两次调用上限。',
         inputSchema: storylineReviseDesignArgumentsSchema.shape,
       },
       async (arguments_) =>

@@ -165,6 +165,10 @@ test('routes ordinary creator language without teaching users internal tools', (
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得再拆成多次读取');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('故事线必须是可供剧本直接使用的单向因果脊柱');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('调用 storyline.revise_design');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
+    '用户没有明确要求修改故事线总纲或总结时绝不能提交 summary',
+  );
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('当前字段与用户新要求不冲突时必须逐字保留');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('停止在正式故事线边界');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须先调用 skill 加载 screenplay-writing');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('只调用一次 screenplay.get_context');

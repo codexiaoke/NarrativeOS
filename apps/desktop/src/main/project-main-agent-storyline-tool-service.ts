@@ -5,6 +5,8 @@ import {
   createNarrativeGetMainAgentStorylineDesignRequest,
   mainAgentStorylineDesignContentSchema,
   mainAgentStorylineEventSchema,
+  mainAgentStorylineKnowledgeChangeSchema,
+  mainAgentStorylineStateChangeSchema,
   narrativeCommitMainAgentStorylineDesignResponseSchema,
   narrativeGetMainAgentStorylineDesignResponseSchema,
   type MainAgentStorylineDesignContent,
@@ -52,10 +54,37 @@ export const storylineSaveDesignArgumentsSchema = z
   })
   .strict();
 
-const storylineEventUpdatesSchema = mainAgentStorylineEventSchema
-  .omit({ eventKey: true })
+const storylineKnowledgeChangeUpdatesSchema = mainAgentStorylineKnowledgeChangeSchema
   .partial()
-  .strict();
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, '故事事件信息变化修改不能为空。');
+const storylineEventUpdatesSchema = mainAgentStorylineEventSchema
+  .omit({
+    episodeNumber: true,
+    eventKey: true,
+    knowledgeChange: true,
+    sequenceInEpisode: true,
+    stateChanges: true,
+  })
+  .partial()
+  .extend({
+    knowledgeChange: storylineKnowledgeChangeUpdatesSchema.optional(),
+    stateChanges: z.array(mainAgentStorylineStateChangeSchema).min(1).max(8).optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    const seen = new Set<string>();
+    value.stateChanges?.forEach((change, index) => {
+      if (seen.has(change.kind)) {
+        context.addIssue({
+          code: 'custom',
+          message: '同一种故事状态变化只能修改一次。',
+          path: ['stateChanges', index, 'kind'],
+        });
+      }
+      seen.add(change.kind);
+    });
+  });
 const storylineEventRevisionSchema = z
   .object({
     eventKey: mainAgentStorylineEventSchema.shape.eventKey,
@@ -191,12 +220,36 @@ export function mergeStorylineDesignContent(
     }
   }
   return mainAgentStorylineDesignContentSchema.parse({
-    events: current.events.map((event) => ({
-      ...event,
-      ...(revisions.get(event.eventKey) ?? {}),
-    })),
+    events: current.events.map((event) => {
+      const updates = revisions.get(event.eventKey);
+      if (updates === undefined) return event;
+      return {
+        ...event,
+        ...updates,
+        knowledgeChange:
+          updates.knowledgeChange === undefined
+            ? event.knowledgeChange
+            : { ...event.knowledgeChange, ...updates.knowledgeChange },
+        stateChanges:
+          updates.stateChanges === undefined
+            ? event.stateChanges
+            : mergeStateChanges(event.stateChanges, updates.stateChanges),
+      };
+    }),
     summary: input.summary ?? current.summary,
   });
+}
+
+function mergeStateChanges(
+  current: MainAgentStorylineDesignContent['events'][number]['stateChanges'],
+  updates: MainAgentStorylineDesignContent['events'][number]['stateChanges'],
+) {
+  const updatesByKind = new Map(updates.map((change) => [change.kind, change]));
+  const currentKinds = new Set(current.map((change) => change.kind));
+  return [
+    ...current.map((change) => updatesByKind.get(change.kind) ?? change),
+    ...updates.filter((change) => !currentKinds.has(change.kind)),
+  ];
 }
 
 function stableUuid(value: string): string {

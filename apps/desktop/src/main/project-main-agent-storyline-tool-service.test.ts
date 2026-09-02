@@ -86,6 +86,100 @@ describe('mergeStorylineDesignContent', () => {
     expect(merged.events[1]?.participants).toEqual(current.events[1]?.participants);
   });
 
+  it('按 kind 合并状态变化并保留未提交的决定变化', () => {
+    const current = storyline();
+    current.events[1]!.stateChanges = [
+      {
+        after: '不再信任父亲。',
+        before: '仍愿意听父亲解释。',
+        kind: 'relationship',
+      },
+      ...current.events[1]!.stateChanges,
+    ];
+    const input = storylineReviseDesignArgumentsSchema.parse({
+      changeKey: 'revise-relationship-only',
+      events: [
+        {
+          eventKey: 'e1b',
+          updates: {
+            stateChanges: [
+              {
+                after: '明确不再信任父亲，但保持克制。',
+                before: '仍愿意听父亲解释。',
+                kind: 'relationship',
+              },
+            ],
+          },
+        },
+      ],
+      instruction: '只修改关系状态，保留人物决定。',
+    });
+
+    const merged = mergeStorylineDesignContent(current, input);
+
+    expect(merged.events[1]?.stateChanges).toEqual([
+      {
+        after: '明确不再信任父亲，但保持克制。',
+        before: '仍愿意听父亲解释。',
+        kind: 'relationship',
+      },
+      {
+        after: '决定继续核对。',
+        before: '仍在等待解释。',
+        kind: 'decision',
+      },
+    ]);
+  });
+
+  it('局部合并信息变化并保留未提交的信息边界', () => {
+    const current = storyline();
+    const input = storylineReviseDesignArgumentsSchema.parse({
+      changeKey: 'revise-audience-knowledge-only',
+      events: [
+        {
+          eventKey: 'e1b',
+          updates: { knowledgeChange: { audienceLearns: ['父亲的解释自相矛盾。'] } },
+        },
+      ],
+      instruction: '只更新观众获知的信息。',
+    });
+
+    const merged = mergeStorylineDesignContent(current, input);
+
+    expect(merged.events[1]?.knowledgeChange).toEqual({
+      ...current.events[1]?.knowledgeChange,
+      audienceLearns: ['父亲的解释自相矛盾。'],
+    });
+  });
+
+  it('拒绝重复修改同一种状态或用局部工具重排事件', () => {
+    expect(() =>
+      storylineReviseDesignArgumentsSchema.parse({
+        changeKey: 'duplicate-state-kind',
+        events: [
+          {
+            eventKey: 'e1b',
+            updates: {
+              stateChanges: [
+                { after: '第一版。', before: null, kind: 'relationship' },
+                { after: '第二版。', before: null, kind: 'relationship' },
+              ],
+            },
+          },
+        ],
+        instruction: '重复修改关系状态。',
+      }),
+    ).toThrow();
+
+    expect(() =>
+      storylineReviseDesignArgumentsSchema.parse({
+        changeKey: 'reorder-with-revision',
+        events: [{ eventKey: 'e1b', updates: { sequenceInEpisode: 1 } }],
+        instruction: '错误地重排事件。',
+      }),
+    ).toThrow();
+  });
+
   it('拒绝修改不存在或重复的事件键', () => {
     const missing = storylineReviseDesignArgumentsSchema.parse({
       changeKey: 'missing-event',

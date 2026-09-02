@@ -11,7 +11,7 @@ Complete the request inside the current visible main-agent session. Never spawn 
 2. Preserve the story truth, ending, episode count, established character motivations, per-episode knowledge, resources, and relationship direction. A storyline realizes those decisions as events; it does not silently rewrite them.
 3. Choose the smallest AI write:
    - If no formal storyline exists, or the user asks to add, remove, reorder, or comprehensively rebuild events, use `storyline.save_design` with the complete replacement.
-   - If the user only changes fields on existing events, use `storyline.revise_design` and submit only the changed event keys and fields. Do not repeat unchanged events.
+   - If the user only changes fields on existing events, use `storyline.revise_design` and submit only the changed event keys and fields. If a current field does not conflict with the new request, preserve its text byte-for-byte; do not summarize, polish, paraphrase, or resend it merely for stylistic consistency. For `stateChanges`, submit only the changed `kind`; the service upserts by `kind` and preserves the rest. For `knowledgeChange`, submit only the changed child fields. Never submit `summary` unless the user explicitly asks to change the storyline overview or summary. Do not repeat unchanged events.
      Copy the user's natural-language request into `instruction`. Use one short stable `changeKey`, reusing it only to retry the same rejected write.
 4. Build a causal spine, not a renamed episode outline:
    - Cover every project episode in order. Each episode needs at least two events that produce an observable state change, not two descriptions of the same beat.
