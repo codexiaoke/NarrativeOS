@@ -1,32 +1,58 @@
-- id: token-meter
-  name: '@deepseek-ai/dsh-token-meter'
+- id: timer
+  name: '@deepseek-ai/cordis-plugin-timer'
 
-- id: compaction-basic
-  name: '@deepseek-ai/dsh-compaction-basic'
+- id: llm
+  name: '@deepseek-ai/dsh-llm'
+
+- id: session
+  name: '@deepseek-ai/dsh-session'
+
+- id: session-title
+  name: '@deepseek-ai/dsh-session-title'
+
+- id: system-prompt
+  name: '@deepseek-ai/dsh-system-prompt'
   config:
-    thresholdRatio: 0.78
-    retainRatio: 0.18
-    maxTokens: 8192
-    compactionRetries: 1
+    includeHarnessIdentity: false
+    includeRuntimeContext: false
+    persona: !!js process.env.DSH_SYSTEM_PROMPT
+
+- id: tools
+  name: '@deepseek-ai/dsh-tools'
+
+- id: agent
+  name: '@deepseek-ai/dsh-agent'
+
+- id: llm-retry
+  name: '@deepseek-ai/dsh-llm-retry'
+
+- id: jobs
+  name: '@deepseek-ai/dsh-jobs-local'
+
+- id: invariants
+  name: '@deepseek-ai/dsh-invariants'
+
+- id: session-invariant
+  name: '@deepseek-ai/dsh-session/invariant'
+
+- id: agent-invariant
+  name: '@deepseek-ai/dsh-agent/invariant'
+
+- id: scope-invariant
+  name: '@deepseek-ai/dsh-scope/invariant'
+
+- id: agent-loop-invariant
+  name: '@deepseek-ai/dsh-agent-loop/invariant'
+
+- id: agent-loop
+  name: '@deepseek-ai/dsh-agent-loop'
+  config:
+    agents: []
 
 - id: sdk-jsonrpc-server
   name: '@deepseek-ai/dsh-sdk-jsonrpc-server'
   config:
     maxTokensAsSuccess: false
-
-- id: agent-core
-  name: '@deepseek-ai/dsh-agent-spine-demo'
-  config:
-    includeHarnessIdentity: false
-    includeRuntimeContext: false
-    persona: !!js process.env.DSH_SYSTEM_PROMPT
-    workspaceContext: false
-    skills:
-      enabled: false
-    toolBash: false
-    toolJobs:
-      completionDelivery: wakeup
-    goals: {}
 
 - id: narrativeos-output-tool
   name: '@deepseek-ai/dsh-mcp-client'

@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
-import { access, chmod, copyFile, mkdir, readdir } from 'node:fs/promises';
+import { access, chmod, copyFile, mkdir, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 
 const projectRoot = path.resolve(import.meta.dirname, '../..');
 const sourceRoot = await resolveSourceRoot(projectRoot);
+const sourcePnpm = await resolveSourcePnpm(sourceRoot);
 const sourceOutput = path.join(sourceRoot, 'dist-exe');
 const platform = process.platform === 'darwin' ? 'macos' : process.platform;
 
@@ -12,7 +13,7 @@ if (!['macos', 'linux'].includes(platform) || !['arm64', 'x64'].includes(process
 }
 
 const target = `node24-${platform}-${process.arch}`;
-const artifactPrefix = `dsh-jsonrpc-agent-pkg-${platform}-${process.arch}`;
+const artifactPrefix = `deepseek-harness-sdk-runtime-${platform}-${process.arch}`;
 const destination = path.join(
   projectRoot,
   'resources',
@@ -21,15 +22,15 @@ const destination = path.join(
   `${process.platform}-${process.arch}`,
 );
 
-await run('pnpm', ['install', '--frozen-lockfile'], sourceRoot);
+await run('corepack', [sourcePnpm, 'install', '--frozen-lockfile'], sourceRoot);
 await run(
   process.execPath,
   [path.join(projectRoot, 'scripts', 'dsh', 'generate-model-catalog.mjs')],
   projectRoot,
 );
 await run(
-  'pnpm',
-  ['exec', 'tsx', 'scripts/build-exe-for-python-sdk.ts', `--targets=${target}`],
+  'corepack',
+  [sourcePnpm, 'exec', 'tsx', 'scripts/build-exe-for-python-sdk.ts', `--targets=${target}`],
   sourceRoot,
 );
 
@@ -68,12 +69,27 @@ async function resolveSourceRoot(root) {
   );
 }
 
+async function resolveSourcePnpm(root) {
+  const manifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
+  if (
+    typeof manifest.packageManager !== 'string' ||
+    !/^pnpm@\d+\.\d+\.\d+$/u.test(manifest.packageManager)
+  ) {
+    throw new Error('DeepSeek Harness packageManager must pin an exact pnpm version.');
+  }
+  return manifest.packageManager;
+}
+
 function run(command, args, cwd) {
   console.log(`Running: ${command} ${args.join(' ')}`);
   return new Promise((resolvePromise, reject) => {
+    const environment = { ...process.env, CI: 'true' };
+    delete environment.npm_execpath;
+    delete environment.npm_node_execpath;
+    delete environment.npm_config_user_agent;
     const child = spawn(command, args, {
       cwd,
-      env: { ...process.env, CI: 'true' },
+      env: environment,
       stdio: 'inherit',
     });
     child.once('error', reject);

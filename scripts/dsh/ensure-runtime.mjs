@@ -3,7 +3,7 @@ import path from 'node:path';
 
 const projectRoot = path.resolve(import.meta.dirname, '../..');
 const platform = process.platform === 'darwin' ? 'macos' : process.platform;
-const artifactPrefix = `dsh-jsonrpc-agent-pkg-${platform}-${process.arch}`;
+const artifactPrefix = `deepseek-harness-sdk-runtime-${platform}-${process.arch}`;
 const runtimeRoot = path.join(
   projectRoot,
   'resources',

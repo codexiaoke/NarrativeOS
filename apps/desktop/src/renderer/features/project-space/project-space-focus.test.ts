@@ -11,6 +11,7 @@ const ENTITY_ID = '735a49c2-fd8a-4648-b73d-5ce119086d95';
 describe('projectSpaceFocusFromTool', () => {
   it.each([
     ['project.get_overview', undefined, 'story', 'overview', undefined],
+    ['story.save_core', { changeKey: 'story-v1' }, 'story', 'overview', '正式故事核心'],
     ['project.list_sources', { state: 'active' }, 'assets', 'all-assets', '项目素材'],
     ['narrative.list_characters', undefined, 'story', 'characters', '人物列表'],
     ['narrative.get_story_knowledge', undefined, 'story', 'overview', '故事知识'],

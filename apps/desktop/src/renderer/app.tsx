@@ -1667,9 +1667,11 @@ function activitySummary(
 }
 
 function toolLabel(name: string): string {
+  if (name === 'skill') return '加载创作技能';
   if (name === 'subagent') return '子 Agent 工具';
   if (name === 'workflow') return '工作流工具';
   if (isNarrativeProjectTool(name)) {
+    if (name === 'story.save_core' || name.includes('story_save_core')) return '保存正式故事';
     if (name.includes('workflow_start_autonomous_creation')) return '启动一条龙创作';
     if (name.includes('workflow_start_story_creation')) return '启动故事创作';
     if (name.includes('workflow_get_story_creation_status')) return '查看故事创作进度';
@@ -1690,6 +1692,10 @@ function toolLabel(name: string): string {
 function toolDetails(
   item: AssistantToolItem,
 ): readonly { readonly label: string; readonly value: string }[] {
+  if (item.name === 'skill') {
+    const skillName = item.input?.name;
+    return typeof skillName === 'string' ? [{ label: '技能', value: skillName }] : [];
+  }
   if (isNarrativeProjectTool(item.name)) return [];
   return [
     { label: 'Input', value: formatValue(item.input) },
@@ -1700,7 +1706,7 @@ function toolDetails(
 function isNarrativeProjectTool(name: string): boolean {
   return (
     name.startsWith('mcp__narrativeos__') ||
-    /^(?:directing|narrative|plot|screenplay|shot|storyboard|workflow)\./u.test(name)
+    /^(?:directing|narrative|plot|screenplay|shot|story|storyboard|workflow)\./u.test(name)
   );
 }
 

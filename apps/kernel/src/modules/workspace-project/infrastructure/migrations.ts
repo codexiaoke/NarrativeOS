@@ -58,6 +58,7 @@ import { SCENE_PANEL_IMAGE_GENERATION_MIGRATION_SQL } from './scene-panel-image-
 import { AUTONOMOUS_PROJECT_CREATION_MIGRATION_SQL } from './autonomous-project-creation-migration';
 import { AUTONOMOUS_PROJECT_SCREENPLAY_TARGET_MIGRATION_SQL } from './autonomous-project-screenplay-target-migration';
 import { AUTONOMOUS_STORY_TARGET_MIGRATION_SQL } from './autonomous-story-target-migration';
+import { MAIN_AGENT_STORY_MIGRATION_SQL } from './main-agent-story-migration';
 import { createCoreStoryKnowledgeOntologySeedSql } from '../../story-knowledge/domain/core-story-ontology';
 
 interface SqlMigration {
@@ -1443,6 +1444,10 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0059_project_autonomous_story_target',
     sql: AUTONOMOUS_STORY_TARGET_MIGRATION_SQL,
   },
+  {
+    id: '0060_project_main_agent_story',
+    sql: MAIN_AGENT_STORY_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -1524,6 +1529,7 @@ export const PROJECT_AUTONOMOUS_CREATION_MIGRATION_ID = '0057_project_autonomous
 export const PROJECT_AUTONOMOUS_SCREENPLAY_TARGET_MIGRATION_ID =
   '0058_project_autonomous_screenplay_target';
 export const PROJECT_AUTONOMOUS_STORY_TARGET_MIGRATION_ID = '0059_project_autonomous_story_target';
+export const PROJECT_MAIN_AGENT_STORY_MIGRATION_ID = '0060_project_main_agent_story';
 
 export function findFirstPendingProjectMigrationId(
   database: Database.Database,

@@ -19,6 +19,7 @@ import {
   NARRATIVE_ANALYZE_PLOT_PLAN_OPERATION,
   NARRATIVE_ANALYZE_STRUCTURED_SCRIPT_OPERATION,
   NARRATIVE_CREATE_PROPOSITION_OPERATION,
+  NARRATIVE_COMMIT_MAIN_AGENT_STORY_CORE_OPERATION,
   NARRATIVE_ASSERT_STORY_FACT_OPERATION,
   NARRATIVE_CREATE_STORY_ENTITY_OPERATION,
   NARRATIVE_END_STORY_ASSERTION_OPERATION,
@@ -41,6 +42,7 @@ import {
   NARRATIVE_REVOKE_SCRIPT_RELEASE_OPERATION,
   NARRATIVE_ASSESS_SCRIPT_RELEASE_IMPACT_OPERATION,
   NARRATIVE_SET_CLASSIFICATION_OPERATION,
+  narrativeCommitMainAgentStoryCoreRequestSchema,
   NARRATIVE_SET_AUDIENCE_DISCLOSURE_STATE_OPERATION,
   NARRATIVE_SET_CHARACTER_EPISTEMIC_STATE_OPERATION,
   NARRATIVE_START_STORY_AGENT_RUN_OPERATION,
@@ -338,6 +340,7 @@ import {
   createStructuredScriptService,
   createScriptReleaseService,
   createNarrativeService,
+  createMainAgentStoryService,
   createTemporalNarrativeGraphService,
   createStoryAgentService,
   createStoryStageAgentService,
@@ -425,6 +428,10 @@ export async function createKernelService(options: {
   });
   const narrative = createNarrativeService({
     artifacts,
+    logger: options.logger,
+    projectScopes: workspaceProjects,
+  });
+  const mainAgentStories = createMainAgentStoryService({
     logger: options.logger,
     projectScopes: workspaceProjects,
   });
@@ -735,6 +742,11 @@ export async function createKernelService(options: {
   commandBus.register(NARRATIVE_INITIALIZE_OPERATION, async (payload) => {
     const input = narrativeInitializeRequestSchema.shape.payload.parse(payload);
     return narrative.initialize(input);
+  });
+  commandBus.register(NARRATIVE_COMMIT_MAIN_AGENT_STORY_CORE_OPERATION, async (payload) => {
+    return mainAgentStories.commit(
+      narrativeCommitMainAgentStoryCoreRequestSchema.shape.payload.parse(payload),
+    );
   });
   queryBus.register(NARRATIVE_GET_OVERVIEW_OPERATION, async (payload) => {
     const input = narrativeGetOverviewRequestSchema.shape.payload.parse(payload);
@@ -1549,6 +1561,7 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === PROJECT_PUBLISH_DELIVERY_BRIEF_OPERATION ||
     operation === PROJECT_REVOKE_DELIVERY_BRIEF_OPERATION ||
     operation === NARRATIVE_INITIALIZE_OPERATION ||
+    operation === NARRATIVE_COMMIT_MAIN_AGENT_STORY_CORE_OPERATION ||
     operation === NARRATIVE_CREATE_STORY_ENTITY_OPERATION ||
     operation === NARRATIVE_RECORD_STORY_EVENT_OPERATION ||
     operation === NARRATIVE_ASSERT_STORY_FACT_OPERATION ||

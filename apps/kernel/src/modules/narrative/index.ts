@@ -28,6 +28,7 @@ import { CreativeBriefAgentService } from './creative-brief-agent/creative-brief
 import { CreativeBriefResearchService } from './creative-brief-research/creative-brief-research-service';
 import { AutonomousStoryCreationService } from './autonomous-creation/autonomous-story-creation-service';
 import type { ResearchRuntimePort } from '../../platform/research-runtime/research-runtime-port';
+import { MainAgentStoryService } from './main-agent-story/main-agent-story-service';
 
 export { NarrativeError } from './domain/narrative';
 
@@ -44,6 +45,13 @@ export function createNarrativeService(options: {
     projectScopes: options.projectScopes,
     repositories: new SqliteNarrativeRepositoryFactory(),
   });
+}
+
+export function createMainAgentStoryService(options: {
+  readonly logger: Logger;
+  readonly projectScopes: ProjectScopeResolver;
+}): MainAgentStoryService {
+  return new MainAgentStoryService(options);
 }
 
 export function createTemporalNarrativeGraphService(options: {

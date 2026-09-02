@@ -73,24 +73,6 @@
         {
           "contextWindow": 200000,
           "description": "Anthropic · anthropic-messages",
-          "id": "claude-opus-4-1",
-          "input": ["text", "image"],
-          "maxOutputTokens": 32000,
-          "name": "Claude Opus 4.1 (latest)",
-          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
-        },
-        {
-          "contextWindow": 200000,
-          "description": "Anthropic · anthropic-messages",
-          "id": "claude-opus-4-1-20250805",
-          "input": ["text", "image"],
-          "maxOutputTokens": 32000,
-          "name": "Claude Opus 4.1",
-          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
-        },
-        {
-          "contextWindow": 200000,
-          "description": "Anthropic · anthropic-messages",
           "id": "claude-opus-4-5",
           "input": ["text", "image"],
           "maxOutputTokens": 64000,
@@ -183,6 +165,168 @@
     },
     {
       "api": "openai-completions",
+      "baseUrl": "https://inference.baseten.co/v1",
+      "catalogProviderId": "baseten",
+      "displayName": "Baseten",
+      "models": [
+        {
+          "contextWindow": 1048576,
+          "description": "Baseten · openai-completions",
+          "id": "deepseek-ai/DeepSeek-V4-Flash-0731",
+          "input": ["text"],
+          "maxOutputTokens": 1048576,
+          "name": "Deepseek V4 Flash 0731",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 262144,
+          "description": "Baseten · openai-completions",
+          "id": "deepseek-ai/DeepSeek-V4-Pro",
+          "input": ["text"],
+          "maxOutputTokens": 262144,
+          "name": "Deepseek V4 Pro",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "Baseten · openai-completions",
+          "id": "deepseek-ai/DeepSeek-V4-Pro-0813",
+          "input": ["text"],
+          "maxOutputTokens": 262144,
+          "name": "Deepseek V4 Pro 0813",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        {
+          "contextWindow": 262000,
+          "description": "Baseten · openai-completions",
+          "id": "moonshotai/Kimi-K2.5",
+          "input": ["text", "image"],
+          "maxOutputTokens": 262000,
+          "name": "Kimi K2.5",
+          "reasoningEfforts": ["off", "high"]
+        },
+        {
+          "contextWindow": 262000,
+          "description": "Baseten · openai-completions",
+          "id": "moonshotai/Kimi-K2.6",
+          "input": ["text", "image"],
+          "maxOutputTokens": 262000,
+          "name": "Kimi K2.6",
+          "reasoningEfforts": ["off", "high"]
+        },
+        {
+          "contextWindow": 262000,
+          "description": "Baseten · openai-completions",
+          "id": "moonshotai/Kimi-K2.7-Code",
+          "input": ["text", "image"],
+          "maxOutputTokens": 262000,
+          "name": "Kimi K2.7 Code",
+          "reasoningEfforts": ["off", "high"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "Baseten · openai-completions",
+          "id": "moonshotai/Kimi-K3",
+          "input": ["text", "image"],
+          "maxOutputTokens": 262144,
+          "name": "Kimi K3",
+          "reasoningEfforts": ["off", "low", "high", "max"]
+        },
+        {
+          "contextWindow": 202800,
+          "description": "Baseten · openai-completions",
+          "id": "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B",
+          "input": ["text"],
+          "maxOutputTokens": 202800,
+          "name": "Nemotron Ultra",
+          "reasoningEfforts": ["off", "high"]
+        },
+        {
+          "contextWindow": 202800,
+          "description": "Baseten · openai-completions",
+          "id": "nvidia/Nemotron-120B-A12B",
+          "input": ["text"],
+          "maxOutputTokens": 202800,
+          "name": "Nemotron Super",
+          "reasoningEfforts": ["off", "high"]
+        },
+        {
+          "contextWindow": 128072,
+          "description": "Baseten · openai-completions",
+          "id": "openai/gpt-oss-120b",
+          "input": ["text"],
+          "maxOutputTokens": 128072,
+          "name": "OpenAI GPT 120B",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "Baseten · openai-completions",
+          "id": "thinkingmachines/inkling",
+          "input": ["text", "image"],
+          "maxOutputTokens": 32768,
+          "name": "Inkling",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "Baseten · openai-completions",
+          "id": "thinkingmachines/inkling-small",
+          "input": ["text", "image"],
+          "maxOutputTokens": 32768,
+          "name": "Inkling Small",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        {
+          "contextWindow": 200000,
+          "description": "Baseten · openai-completions",
+          "id": "zai-org/GLM-4.7",
+          "input": ["text"],
+          "maxOutputTokens": 200000,
+          "name": "GLM 4.7",
+          "reasoningEfforts": ["off", "high"]
+        },
+        {
+          "contextWindow": 202800,
+          "description": "Baseten · openai-completions",
+          "id": "zai-org/GLM-5",
+          "input": ["text"],
+          "maxOutputTokens": 202800,
+          "name": "GLM 5",
+          "reasoningEfforts": ["off", "high"]
+        },
+        {
+          "contextWindow": 202800,
+          "description": "Baseten · openai-completions",
+          "id": "zai-org/GLM-5.1",
+          "input": ["text"],
+          "maxOutputTokens": 202800,
+          "name": "GLM 5.1",
+          "reasoningEfforts": ["off", "high"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "Baseten · openai-completions",
+          "id": "zai-org/GLM-5.2",
+          "input": ["text"],
+          "maxOutputTokens": 262144,
+          "name": "GLM 5.2",
+          "reasoningEfforts": ["off", "high", "max"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "Baseten · openai-completions",
+          "id": "zai-org/GLM-5.2-Fast",
+          "input": ["text"],
+          "maxOutputTokens": 262144,
+          "name": "GLM 5.2 Fast",
+          "reasoningEfforts": ["off", "high", "max"]
+        }
+      ],
+      "requiresApiKey": true
+    },
+    {
+      "api": "openai-completions",
       "baseUrl": "https://api.cerebras.ai/v1",
       "catalogProviderId": "cerebras",
       "displayName": "Cerebras",
@@ -230,7 +374,7 @@
           "input": ["text"],
           "maxOutputTokens": 384000,
           "name": "DeepSeek V4 Flash",
-          "reasoningEfforts": ["off", "high", "max"]
+          "reasoningEfforts": ["off", "low", "high", "max"]
         },
         {
           "contextWindow": 1000000,
@@ -262,6 +406,15 @@
         {
           "contextWindow": 1000000,
           "description": "Fireworks AI · anthropic-messages",
+          "id": "accounts/fireworks/models/deepseek-v4-flash-0731",
+          "input": ["text"],
+          "maxOutputTokens": 384000,
+          "name": "DeepSeek V4 Flash 0731",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "Fireworks AI · anthropic-messages",
           "id": "accounts/fireworks/models/deepseek-v4-pro",
           "input": ["text"],
           "maxOutputTokens": 384000,
@@ -269,12 +422,12 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
-          "contextWindow": 202800,
+          "contextWindow": 1000000,
           "description": "Fireworks AI · anthropic-messages",
-          "id": "accounts/fireworks/models/glm-5p1",
+          "id": "accounts/fireworks/models/deepseek-v4-pro-0813",
           "input": ["text"],
-          "maxOutputTokens": 131072,
-          "name": "GLM 5.1",
+          "maxOutputTokens": 384000,
+          "name": "DeepSeek V4 Pro 0813",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -293,6 +446,15 @@
           "input": ["text"],
           "maxOutputTokens": 32768,
           "name": "GPT OSS 20B",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "Fireworks AI · anthropic-messages",
+          "id": "accounts/fireworks/models/inkling",
+          "input": ["text", "image"],
+          "maxOutputTokens": 1048576,
+          "name": "Inkling",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -332,6 +494,33 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
+          "contextWindow": 131072,
+          "description": "Fireworks AI · anthropic-messages",
+          "id": "accounts/fireworks/models/muse-glimmer-30b",
+          "input": ["text", "image"],
+          "maxOutputTokens": 131072,
+          "name": "Muse Glimmer 30B",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 262144,
+          "description": "Fireworks AI · anthropic-messages",
+          "id": "accounts/fireworks/models/nemotron-3-ultra-nvfp4",
+          "input": ["text"],
+          "maxOutputTokens": 128000,
+          "name": "Nemotron 3 Ultra 550B A55B",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 262144,
+          "description": "Fireworks AI · anthropic-messages",
+          "id": "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
+          "input": ["text"],
+          "maxOutputTokens": 262144,
+          "name": "Nemotron 3.5 Lightning 30B A3B",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
           "contextWindow": 262144,
           "description": "Fireworks AI · anthropic-messages",
           "id": "accounts/fireworks/models/qwen3p7-plus",
@@ -341,12 +530,12 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
-          "contextWindow": 202800,
+          "contextWindow": 262144,
           "description": "Fireworks AI · anthropic-messages",
-          "id": "accounts/fireworks/routers/glm-5p1-fast",
+          "id": "accounts/fireworks/models/qwen3p8-max",
           "input": ["text"],
           "maxOutputTokens": 131072,
-          "name": "GLM 5.1 Fast",
+          "name": "Qwen3.8 Max",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -386,6 +575,15 @@
           "reasoningEfforts": ["off", "low", "medium", "high", "max"]
         },
         {
+          "contextWindow": 1048576,
+          "description": "Fireworks AI · openai-completions",
+          "id": "accounts/fireworks/models/kimi-k3",
+          "input": ["text", "image"],
+          "maxOutputTokens": 131072,
+          "name": "Kimi K3",
+          "reasoningEfforts": ["low", "medium", "high", "max"]
+        },
+        {
           "contextWindow": 1048575,
           "description": "Fireworks AI · openai-completions",
           "id": "accounts/fireworks/routers/glm-5p2-fast",
@@ -393,6 +591,15 @@
           "maxOutputTokens": 131072,
           "name": "GLM 5.2 Fast",
           "reasoningEfforts": ["off", "low", "medium", "high", "max"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "Fireworks AI · openai-completions",
+          "id": "accounts/fireworks/routers/kimi-k3-fast",
+          "input": ["text", "image"],
+          "maxOutputTokens": 131072,
+          "name": "Kimi K3 Fast",
+          "reasoningEfforts": ["low", "medium", "high", "max"]
         }
       ],
       "requiresApiKey": true
@@ -420,24 +627,6 @@
           "maxOutputTokens": 65536,
           "name": "Deep Research Preview (Apr-21-2026)",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
-        },
-        {
-          "contextWindow": 1048576,
-          "description": "Google Gemini · google-generative-ai",
-          "id": "gemini-2.0-flash",
-          "input": ["text", "image"],
-          "maxOutputTokens": 8192,
-          "name": "Gemini 2.0 Flash",
-          "reasoningEfforts": ["off"]
-        },
-        {
-          "contextWindow": 1048576,
-          "description": "Google Gemini · google-generative-ai",
-          "id": "gemini-2.0-flash-lite",
-          "input": ["text", "image"],
-          "maxOutputTokens": 8192,
-          "name": "Gemini 2.0 Flash-Lite",
-          "reasoningEfforts": ["off"]
         },
         {
           "contextWindow": 131072,
@@ -483,15 +672,6 @@
           "maxOutputTokens": 65536,
           "name": "Gemini 3 Flash Preview",
           "reasoningEfforts": ["minimal", "low", "medium", "high"]
-        },
-        {
-          "contextWindow": 1048576,
-          "description": "Google Gemini · google-generative-ai",
-          "id": "gemini-3-pro-preview",
-          "input": ["text", "image"],
-          "maxOutputTokens": 65536,
-          "name": "Gemini 3 Pro Preview",
-          "reasoningEfforts": ["low", "high"]
         },
         {
           "contextWindow": 1048576,
@@ -577,6 +757,15 @@
         {
           "contextWindow": 1048576,
           "description": "Google Gemini · google-generative-ai",
+          "id": "gemini-3.7-flash",
+          "input": ["text", "image"],
+          "maxOutputTokens": 65536,
+          "name": "Gemini 3.7 Flash",
+          "reasoningEfforts": ["minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "Google Gemini · google-generative-ai",
           "id": "gemini-flash-latest",
           "input": ["text", "image"],
           "maxOutputTokens": 65536,
@@ -649,15 +838,6 @@
         {
           "contextWindow": 131072,
           "description": "Groq · openai-completions",
-          "id": "meta-llama/llama-4-scout-17b-16e-instruct",
-          "input": ["text", "image"],
-          "maxOutputTokens": 8192,
-          "name": "Llama 4 Scout 17B 16E",
-          "reasoningEfforts": ["off"]
-        },
-        {
-          "contextWindow": 131072,
-          "description": "Groq · openai-completions",
           "id": "openai/gpt-oss-120b",
           "input": ["text"],
           "maxOutputTokens": 65536,
@@ -685,10 +865,10 @@
         {
           "contextWindow": 131072,
           "description": "Groq · openai-completions",
-          "id": "qwen/qwen3-32b",
-          "input": ["text"],
-          "maxOutputTokens": 40960,
-          "name": "Qwen3-32B",
+          "id": "qwen/qwen3.6-27b",
+          "input": ["text", "image"],
+          "maxOutputTokens": 16384,
+          "name": "Qwen3.6 27B",
           "reasoningEfforts": ["off", "high"]
         }
       ],
@@ -746,6 +926,15 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
+          "contextWindow": 131072,
+          "description": "Hugging Face · openai-completions",
+          "id": "Qwen/Qwen2.5-Coder-32B-Instruct",
+          "input": ["text"],
+          "maxOutputTokens": 8192,
+          "name": "Qwen2.5-Coder-32B-Instruct",
+          "reasoningEfforts": ["off"]
+        },
+        {
           "contextWindow": 40960,
           "description": "Hugging Face · openai-completions",
           "id": "Qwen/Qwen3-235B-A22B",
@@ -757,10 +946,28 @@
         {
           "contextWindow": 262144,
           "description": "Hugging Face · openai-completions",
+          "id": "Qwen/Qwen3-235B-A22B-Instruct-2507",
+          "input": ["text"],
+          "maxOutputTokens": 16384,
+          "name": "Qwen3 235B-A22B Instruct 2507",
+          "reasoningEfforts": ["off"]
+        },
+        {
+          "contextWindow": 262144,
+          "description": "Hugging Face · openai-completions",
           "id": "Qwen/Qwen3-235B-A22B-Thinking-2507",
           "input": ["text"],
           "maxOutputTokens": 131072,
           "name": "Qwen3-235B-A22B-Thinking-2507",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 40960,
+          "description": "Hugging Face · openai-completions",
+          "id": "Qwen/Qwen3-30B-A3B",
+          "input": ["text"],
+          "maxOutputTokens": 16384,
+          "name": "Qwen3 30B A3B",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -926,6 +1133,33 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
+          "contextWindow": 64000,
+          "description": "Hugging Face · openai-completions",
+          "id": "deepseek-ai/DeepSeek-V3",
+          "input": ["text"],
+          "maxOutputTokens": 8192,
+          "name": "DeepSeek-V3",
+          "reasoningEfforts": ["off"]
+        },
+        {
+          "contextWindow": 163840,
+          "description": "Hugging Face · openai-completions",
+          "id": "deepseek-ai/DeepSeek-V3-0324",
+          "input": ["text"],
+          "maxOutputTokens": 163840,
+          "name": "DeepSeek V3 0324",
+          "reasoningEfforts": ["off"]
+        },
+        {
+          "contextWindow": 131072,
+          "description": "Hugging Face · openai-completions",
+          "id": "deepseek-ai/DeepSeek-V3.1",
+          "input": ["text"],
+          "maxOutputTokens": 8192,
+          "name": "DeepSeek-V3.1",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
           "contextWindow": 163840,
           "description": "Hugging Face · openai-completions",
           "id": "deepseek-ai/DeepSeek-V3.2",
@@ -942,6 +1176,15 @@
           "maxOutputTokens": 384000,
           "name": "DeepSeek V4 Flash",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "Hugging Face · openai-completions",
+          "id": "deepseek-ai/DeepSeek-V4-Flash-0731",
+          "input": ["text"],
+          "maxOutputTokens": 384000,
+          "name": "DeepSeek V4 Flash 0731",
+          "reasoningEfforts": ["high", "max"]
         },
         {
           "contextWindow": 1048576,
@@ -969,6 +1212,15 @@
           "maxOutputTokens": 32768,
           "name": "Gemma 4 31B IT",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 131072,
+          "description": "Hugging Face · openai-completions",
+          "id": "meta-llama/Llama-3.1-8B-Instruct",
+          "input": ["text"],
+          "maxOutputTokens": 4096,
+          "name": "Llama-3.1-8B-Instruct",
+          "reasoningEfforts": ["off"]
         },
         {
           "contextWindow": 131072,
@@ -1034,6 +1286,15 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
+          "contextWindow": 1000000,
+          "description": "Hugging Face · openai-completions",
+          "id": "moonshotai/Kimi-K3",
+          "input": ["text", "image"],
+          "maxOutputTokens": 131072,
+          "name": "Kimi K3",
+          "reasoningEfforts": ["low", "high", "max"]
+        },
+        {
           "contextWindow": 131072,
           "description": "Hugging Face · openai-completions",
           "id": "openai/gpt-oss-120b",
@@ -1068,6 +1329,33 @@
           "maxOutputTokens": 256000,
           "name": "Step 3.7 Flash",
           "reasoningEfforts": ["low", "medium", "high"]
+        },
+        {
+          "contextWindow": 262144,
+          "description": "Hugging Face · openai-completions",
+          "id": "tencent/Hy3",
+          "input": ["text"],
+          "maxOutputTokens": 64000,
+          "name": "Hy3",
+          "reasoningEfforts": ["off", "low", "high"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "Hugging Face · openai-completions",
+          "id": "thinkingmachines/Inkling",
+          "input": ["text", "image"],
+          "maxOutputTokens": 1048576,
+          "name": "Inkling",
+          "reasoningEfforts": ["low", "medium", "high"]
+        },
+        {
+          "contextWindow": 524288,
+          "description": "Hugging Face · openai-completions",
+          "id": "thinkingmachines/Inkling-Small",
+          "input": ["text", "image"],
+          "maxOutputTokens": 1048576,
+          "name": "Inkling Small",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
           "contextWindow": 131072,
@@ -1545,6 +1833,15 @@
           "maxOutputTokens": 128000,
           "name": "Pixtral Large (latest)",
           "reasoningEfforts": ["off"]
+        },
+        {
+          "contextWindow": 32000,
+          "description": "Mistral AI · mistral-conversations",
+          "id": "voxtral-small-latest",
+          "input": ["text"],
+          "maxOutputTokens": 32000,
+          "name": "Voxtral Small (latest)",
+          "reasoningEfforts": ["off"]
         }
       ],
       "requiresApiKey": true
@@ -1754,6 +2051,24 @@
       "displayName": "NVIDIA",
       "models": [
         {
+          "contextWindow": 131072,
+          "description": "NVIDIA · openai-completions",
+          "id": "google/gemma-3-12b-it",
+          "input": ["text", "image"],
+          "maxOutputTokens": 16384,
+          "name": "Gemma 3 12B IT",
+          "reasoningEfforts": ["off"]
+        },
+        {
+          "contextWindow": 131072,
+          "description": "NVIDIA · openai-completions",
+          "id": "google/gemma-3-4b-it",
+          "input": ["text", "image"],
+          "maxOutputTokens": 16384,
+          "name": "Gemma 3 4B IT",
+          "reasoningEfforts": ["off"]
+        },
+        {
           "contextWindow": 128000,
           "description": "NVIDIA · openai-completions",
           "id": "meta/llama-3.1-70b-instruct",
@@ -1808,13 +2123,13 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
-          "contextWindow": 128000,
+          "contextWindow": 65536,
           "description": "NVIDIA · openai-completions",
-          "id": "mistralai/mistral-small-4-119b-2603",
-          "input": ["text", "image"],
-          "maxOutputTokens": 8192,
-          "name": "mistral-small-4-119b-2603",
-          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+          "id": "mistralai/mistral-7b-instruct-v0.3",
+          "input": ["text"],
+          "maxOutputTokens": 65536,
+          "name": "Mistral-7B-Instruct-v0.3",
+          "reasoningEfforts": ["off"]
         },
         {
           "contextWindow": 262144,
@@ -1823,6 +2138,69 @@
           "input": ["text", "image"],
           "maxOutputTokens": 262144,
           "name": "Kimi K2.6",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 131072,
+          "description": "NVIDIA · openai-completions",
+          "id": "nvidia/cosmos-reason2-8b",
+          "input": ["text", "image"],
+          "maxOutputTokens": 16384,
+          "name": "Cosmos Reason2 8B",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 128000,
+          "description": "NVIDIA · openai-completions",
+          "id": "nvidia/llama-3.1-nemotron-70b-instruct",
+          "input": ["text"],
+          "maxOutputTokens": 8192,
+          "name": "Llama 3.1 Nemotron 70B Instruct",
+          "reasoningEfforts": ["off"]
+        },
+        {
+          "contextWindow": 131072,
+          "description": "NVIDIA · openai-completions",
+          "id": "nvidia/llama-3.1-nemotron-nano-8b-v1",
+          "input": ["text"],
+          "maxOutputTokens": 16384,
+          "name": "Llama 3.1 Nemotron Nano 8B v1",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 32768,
+          "description": "NVIDIA · openai-completions",
+          "id": "nvidia/llama-3.1-nemotron-nano-vl-8b-v1",
+          "input": ["text", "image"],
+          "maxOutputTokens": 16384,
+          "name": "Llama 3.1 Nemotron Nano VL 8B v1",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 128000,
+          "description": "NVIDIA · openai-completions",
+          "id": "nvidia/llama-3.1-nemotron-ultra-253b-v1",
+          "input": ["text"],
+          "maxOutputTokens": 16384,
+          "name": "Llama 3.1 Nemotron Ultra 253B",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 131072,
+          "description": "NVIDIA · openai-completions",
+          "id": "nvidia/llama-3.3-nemotron-super-49b-v1",
+          "input": ["text"],
+          "maxOutputTokens": 65536,
+          "name": "Llama 3.3 Nemotron Super 49B v1",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 131072,
+          "description": "NVIDIA · openai-completions",
+          "id": "nvidia/llama-3.3-nemotron-super-49b-v1.5",
+          "input": ["text"],
+          "maxOutputTokens": 65536,
+          "name": "Llama 3.3 Nemotron Super 49B v1.5",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -1862,6 +2240,24 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
+          "contextWindow": 262144,
+          "description": "NVIDIA · openai-completions",
+          "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "input": ["text"],
+          "maxOutputTokens": 262144,
+          "name": "Nemotron 3.5 Lightning 30B A3B",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 128000,
+          "description": "NVIDIA · openai-completions",
+          "id": "nvidia/nemotron-nano-12b-v2-vl",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "Nemotron Nano 12B v2 VL",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
           "contextWindow": 131072,
           "description": "NVIDIA · openai-completions",
           "id": "nvidia/nvidia-nemotron-nano-9b-v2",
@@ -1889,12 +2285,12 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
-          "contextWindow": 256000,
+          "contextWindow": 262144,
           "description": "NVIDIA · openai-completions",
-          "id": "stepfun-ai/step-3.5-flash",
+          "id": "poolside/laguna-xs-2.1",
           "input": ["text"],
           "maxOutputTokens": 16384,
-          "name": "Step 3.5 Flash",
+          "name": "Laguna XS 2.1",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -1904,6 +2300,15 @@
           "input": ["text", "image"],
           "maxOutputTokens": 16384,
           "name": "Step 3.7 Flash",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "NVIDIA · openai-completions",
+          "id": "thinkingmachines/inkling",
+          "input": ["text", "image"],
+          "maxOutputTokens": 16384,
+          "name": "Inkling",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -2296,15 +2701,6 @@
         {
           "contextWindow": 200000,
           "description": "OpenCode Zen · anthropic-messages",
-          "id": "claude-opus-4-1",
-          "input": ["text", "image"],
-          "maxOutputTokens": 32000,
-          "name": "Claude Opus 4.1",
-          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
-        },
-        {
-          "contextWindow": 200000,
-          "description": "OpenCode Zen · anthropic-messages",
           "id": "claude-opus-4-5",
           "input": ["text", "image"],
           "maxOutputTokens": 64000,
@@ -2447,6 +2843,15 @@
           "reasoningEfforts": ["minimal", "low", "medium", "high"]
         },
         {
+          "contextWindow": 1048576,
+          "description": "OpenCode Zen · google-generative-ai",
+          "id": "gemini-3.7-flash",
+          "input": ["text", "image"],
+          "maxOutputTokens": 65536,
+          "name": "Gemini 3.7 Flash",
+          "reasoningEfforts": ["minimal", "low", "medium", "high"]
+        },
+        {
           "contextWindow": 200000,
           "description": "OpenCode Zen · openai-completions",
           "id": "big-pickle",
@@ -2510,13 +2915,13 @@
           "reasoningEfforts": ["high", "max"]
         },
         {
-          "contextWindow": 256000,
+          "contextWindow": 190000,
           "description": "OpenCode Zen · openai-completions",
-          "id": "grok-build-0.1",
-          "input": ["text", "image"],
-          "maxOutputTokens": 256000,
-          "name": "Grok Build 0.1",
-          "reasoningEfforts": ["high"]
+          "id": "hy3-free",
+          "input": ["text"],
+          "maxOutputTokens": 64000,
+          "name": "Hy3 Free",
+          "reasoningEfforts": ["low", "medium", "high"]
         },
         {
           "contextWindow": 262144,
@@ -2546,21 +2951,21 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
+          "contextWindow": 1048576,
+          "description": "OpenCode Zen · openai-completions",
+          "id": "kimi-k3",
+          "input": ["text", "image"],
+          "maxOutputTokens": 131072,
+          "name": "Kimi K3",
+          "reasoningEfforts": ["max"]
+        },
+        {
           "contextWindow": 256000,
           "description": "OpenCode Zen · openai-completions",
           "id": "laguna-s-2.1-free",
           "input": ["text"],
           "maxOutputTokens": 32000,
           "name": "Laguna S 2.1 Free",
-          "reasoningEfforts": ["low", "medium", "high"]
-        },
-        {
-          "contextWindow": 262144,
-          "description": "OpenCode Zen · openai-completions",
-          "id": "ling-3.0-flash-free",
-          "input": ["text"],
-          "maxOutputTokens": 32768,
-          "name": "Ling-3.0-flash Free",
           "reasoningEfforts": ["low", "medium", "high"]
         },
         {
@@ -2609,13 +3014,13 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
-          "contextWindow": 256000,
+          "contextWindow": 262144,
           "description": "OpenCode Zen · openai-completions",
-          "id": "north-mini-code-free",
+          "id": "nemotron-3.5-lightning-free",
           "input": ["text"],
-          "maxOutputTokens": 64000,
-          "name": "North Mini Code Free",
-          "reasoningEfforts": ["off", "high"]
+          "maxOutputTokens": 262144,
+          "name": "Nemotron 3.5 Lightning Free",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
           "contextWindow": 400000,
@@ -2796,6 +3201,33 @@
           "maxOutputTokens": 500000,
           "name": "Grok 4.5",
           "reasoningEfforts": ["low", "medium", "high"]
+        },
+        {
+          "contextWindow": 500000,
+          "description": "OpenCode Zen · openai-responses",
+          "id": "grok-4.6",
+          "input": ["text", "image"],
+          "maxOutputTokens": 500000,
+          "name": "Grok 4.6",
+          "reasoningEfforts": ["low", "medium", "high", "xhigh"]
+        },
+        {
+          "contextWindow": 256000,
+          "description": "OpenCode Zen · openai-responses",
+          "id": "grok-build-0.1",
+          "input": ["text", "image"],
+          "maxOutputTokens": 256000,
+          "name": "Grok Build 0.1",
+          "reasoningEfforts": ["high"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "OpenCode Zen · openai-responses",
+          "id": "muse-spark-1.2",
+          "input": ["text", "image"],
+          "maxOutputTokens": 131072,
+          "name": "Muse Spark 1.2",
+          "reasoningEfforts": ["minimal", "low", "medium", "high", "xhigh"]
         }
       ],
       "requiresApiKey": true
@@ -2835,11 +3267,20 @@
         },
         {
           "contextWindow": 1000000,
+          "description": "OpenCode Go · anthropic-messages",
+          "id": "qwen3.8-max",
+          "input": ["text", "image"],
+          "maxOutputTokens": 131072,
+          "name": "Qwen3.8 Max",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1000000,
           "description": "OpenCode Go · openai-completions",
           "id": "deepseek-v4-flash",
           "input": ["text"],
           "maxOutputTokens": 384000,
-          "name": "DeepSeek V4 Flash",
+          "name": "DeepSeek V4 Flash (2x usage)",
           "reasoningEfforts": ["off", "high", "max"]
         },
         {
@@ -2848,7 +3289,7 @@
           "id": "deepseek-v4-pro",
           "input": ["text"],
           "maxOutputTokens": 384000,
-          "name": "DeepSeek V4 Pro",
+          "name": "DeepSeek V4 Pro (New)",
           "reasoningEfforts": ["off", "high", "max"]
         },
         {
@@ -2868,6 +3309,15 @@
           "maxOutputTokens": 131072,
           "name": "GLM-5.2",
           "reasoningEfforts": ["high", "max"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "OpenCode Go · openai-completions",
+          "id": "glm-5.3",
+          "input": ["text"],
+          "maxOutputTokens": 131072,
+          "name": "GLM-5.3",
+          "reasoningEfforts": ["low", "high", "max"]
         },
         {
           "contextWindow": 256000,
@@ -2902,7 +3352,7 @@
           "id": "kimi-k3",
           "input": ["text", "image"],
           "maxOutputTokens": 131072,
-          "name": "Kimi K3 (2x usage)",
+          "name": "Kimi K3",
           "reasoningEfforts": ["max"]
         },
         {
@@ -2940,6 +3390,15 @@
           "maxOutputTokens": 65536,
           "name": "Qwen3.6 Plus",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1050000,
+          "description": "OpenCode Go · openai-responses",
+          "id": "gpt-5.6-luna",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "GPT-5.6 Luna (2x usage)",
+          "reasoningEfforts": ["low", "medium", "high", "xhigh", "max"]
         },
         {
           "contextWindow": 500000,
@@ -3059,12 +3518,30 @@
           "reasoningEfforts": ["minimal", "low", "medium", "high", "xhigh", "max"]
         },
         {
+          "contextWindow": 1000000,
+          "description": "OpenRouter · openai-completions",
+          "id": "anthropic/claude-fable-5:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "Anthropic: Claude Fable 5 (batch)",
+          "reasoningEfforts": ["minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        {
           "contextWindow": 200000,
           "description": "OpenRouter · openai-completions",
           "id": "anthropic/claude-haiku-4.5",
           "input": ["text", "image"],
           "maxOutputTokens": 64000,
           "name": "Anthropic: Claude Haiku 4.5",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 200000,
+          "description": "OpenRouter · openai-completions",
+          "id": "anthropic/claude-haiku-4.5:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 64000,
+          "name": "Anthropic: Claude Haiku 4.5 (batch)",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -3088,10 +3565,28 @@
         {
           "contextWindow": 200000,
           "description": "OpenRouter · openai-completions",
+          "id": "anthropic/claude-opus-4.1:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 32000,
+          "name": "Anthropic: Claude Opus 4.1 (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 200000,
+          "description": "OpenRouter · openai-completions",
           "id": "anthropic/claude-opus-4.5",
           "input": ["text", "image"],
           "maxOutputTokens": 64000,
           "name": "Anthropic: Claude Opus 4.5",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 200000,
+          "description": "OpenRouter · openai-completions",
+          "id": "anthropic/claude-opus-4.5:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 64000,
+          "name": "Anthropic: Claude Opus 4.5 (batch)",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -3101,6 +3596,15 @@
           "input": ["text", "image"],
           "maxOutputTokens": 128000,
           "name": "Anthropic: Claude Opus 4.6",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "max"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "OpenRouter · openai-completions",
+          "id": "anthropic/claude-opus-4.6:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "Anthropic: Claude Opus 4.6 (batch)",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "max"]
         },
         {
@@ -3124,6 +3628,15 @@
         {
           "contextWindow": 1000000,
           "description": "OpenRouter · openai-completions",
+          "id": "anthropic/claude-opus-4.7:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "Anthropic: Claude Opus 4.7 (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "OpenRouter · openai-completions",
           "id": "anthropic/claude-opus-4.8",
           "input": ["text", "image"],
           "maxOutputTokens": 128000,
@@ -3142,6 +3655,15 @@
         {
           "contextWindow": 1000000,
           "description": "OpenRouter · openai-completions",
+          "id": "anthropic/claude-opus-4.8:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "Anthropic: Claude Opus 4.8 (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "OpenRouter · openai-completions",
           "id": "anthropic/claude-opus-5",
           "input": ["text", "image"],
           "maxOutputTokens": 128000,
@@ -3155,6 +3677,15 @@
           "input": ["text", "image"],
           "maxOutputTokens": 128000,
           "name": "Claude Opus 5 (Fast)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "OpenRouter · openai-completions",
+          "id": "anthropic/claude-opus-5:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "Claude Opus 5 (batch)",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
         },
         {
@@ -3178,6 +3709,15 @@
         {
           "contextWindow": 1000000,
           "description": "OpenRouter · openai-completions",
+          "id": "anthropic/claude-sonnet-4.5:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 64000,
+          "name": "Anthropic: Claude Sonnet 4.5 (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "OpenRouter · openai-completions",
           "id": "anthropic/claude-sonnet-4.6",
           "input": ["text", "image"],
           "maxOutputTokens": 128000,
@@ -3187,10 +3727,28 @@
         {
           "contextWindow": 1000000,
           "description": "OpenRouter · openai-completions",
+          "id": "anthropic/claude-sonnet-4.6:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "Anthropic: Claude Sonnet 4.6 (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "max"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "OpenRouter · openai-completions",
           "id": "anthropic/claude-sonnet-5",
           "input": ["text", "image"],
           "maxOutputTokens": 128000,
           "name": "Anthropic: Claude Sonnet 5",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "OpenRouter · openai-completions",
+          "id": "anthropic/claude-sonnet-5:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "Anthropic: Claude Sonnet 5 (batch)",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
         },
         {
@@ -3236,6 +3794,24 @@
           "input": ["text", "image"],
           "maxOutputTokens": 32768,
           "name": "ByteDance Seed: Seed 1.6 Flash",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 262144,
+          "description": "OpenRouter · openai-completions",
+          "id": "bytedance-seed/seed-2-1-turbo",
+          "input": ["text", "image"],
+          "maxOutputTokens": 262144,
+          "name": "ByteDance Seed: Seed 2.1 Turbo",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 262144,
+          "description": "OpenRouter · openai-completions",
+          "id": "bytedance-seed/seed-2.0-code",
+          "input": ["text", "image"],
+          "maxOutputTokens": 131072,
+          "name": "ByteDance Seed: Seed-2.0-Code",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -3329,7 +3905,7 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
-          "contextWindow": 131072,
+          "contextWindow": 163840,
           "description": "OpenRouter · openai-completions",
           "id": "deepseek/deepseek-v3.1-terminus",
           "input": ["text"],
@@ -3356,12 +3932,21 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
-          "contextWindow": 1048575,
+          "contextWindow": 1048576,
           "description": "OpenRouter · openai-completions",
           "id": "deepseek/deepseek-v4-flash",
           "input": ["text"],
-          "maxOutputTokens": 4096,
-          "name": "DeepSeek: DeepSeek V4 Flash",
+          "maxOutputTokens": 393216,
+          "name": "DeepSeek: DeepSeek V4 Flash 0423",
+          "reasoningEfforts": ["off", "high", "xhigh"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "OpenRouter · openai-completions",
+          "id": "deepseek/deepseek-v4-flash-0731",
+          "input": ["text"],
+          "maxOutputTokens": 393216,
+          "name": "DeepSeek: DeepSeek V4 Flash 0731",
           "reasoningEfforts": ["off", "high", "xhigh"]
         },
         {
@@ -3369,8 +3954,17 @@
           "description": "OpenRouter · openai-completions",
           "id": "deepseek/deepseek-v4-pro",
           "input": ["text"],
-          "maxOutputTokens": 384000,
+          "maxOutputTokens": 393216,
           "name": "DeepSeek: DeepSeek V4 Pro",
+          "reasoningEfforts": ["off", "high", "xhigh"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "OpenRouter · openai-completions",
+          "id": "deepseek/deepseek-v4-pro-0813",
+          "input": ["text"],
+          "maxOutputTokens": 384000,
+          "name": "DeepSeek: DeepSeek V4 Pro 0813",
           "reasoningEfforts": ["off", "high", "xhigh"]
         },
         {
@@ -3389,6 +3983,24 @@
           "input": ["text", "image"],
           "maxOutputTokens": 65535,
           "name": "Google: Gemini 2.5 Flash Lite",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "OpenRouter · openai-completions",
+          "id": "google/gemini-2.5-flash-lite:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 65535,
+          "name": "Google: Gemini 2.5 Flash Lite (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "OpenRouter · openai-completions",
+          "id": "google/gemini-2.5-flash:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 65535,
+          "name": "Google: Gemini 2.5 Flash (batch)",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -3421,10 +4033,28 @@
         {
           "contextWindow": 1048576,
           "description": "OpenRouter · openai-completions",
+          "id": "google/gemini-2.5-pro:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 65536,
+          "name": "Google: Gemini 2.5 Pro (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "OpenRouter · openai-completions",
           "id": "google/gemini-3-flash-preview",
           "input": ["text", "image"],
-          "maxOutputTokens": 65535,
+          "maxOutputTokens": 65536,
           "name": "Google: Gemini 3 Flash Preview",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "OpenRouter · openai-completions",
+          "id": "google/gemini-3-flash-preview:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 65536,
+          "name": "Google: Gemini 3 Flash Preview (batch)",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -3457,6 +4087,15 @@
         {
           "contextWindow": 1048576,
           "description": "OpenRouter · openai-completions",
+          "id": "google/gemini-3.1-flash-lite:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 65536,
+          "name": "Google: Gemini 3.1 Flash Lite (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "OpenRouter · openai-completions",
           "id": "google/gemini-3.1-pro-preview",
           "input": ["text", "image"],
           "maxOutputTokens": 65536,
@@ -3470,6 +4109,15 @@
           "input": ["text", "image"],
           "maxOutputTokens": 65536,
           "name": "Google: Gemini 3.1 Pro Preview Custom Tools",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "OpenRouter · openai-completions",
+          "id": "google/gemini-3.1-pro-preview:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 65536,
+          "name": "Google: Gemini 3.1 Pro Preview (batch)",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -3493,10 +4141,55 @@
         {
           "contextWindow": 1048576,
           "description": "OpenRouter · openai-completions",
+          "id": "google/gemini-3.5-flash-lite:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 65536,
+          "name": "Google: Gemini 3.5 Flash Lite (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "OpenRouter · openai-completions",
+          "id": "google/gemini-3.5-flash:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 65536,
+          "name": "Google: Gemini 3.5 Flash (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "OpenRouter · openai-completions",
           "id": "google/gemini-3.6-flash",
           "input": ["text", "image"],
           "maxOutputTokens": 65536,
           "name": "Google: Gemini 3.6 Flash",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "OpenRouter · openai-completions",
+          "id": "google/gemini-3.6-flash:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 65536,
+          "name": "Google: Gemini 3.6 Flash (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "OpenRouter · openai-completions",
+          "id": "google/gemini-3.7-flash",
+          "input": ["text", "image"],
+          "maxOutputTokens": 65536,
+          "name": "Google: Gemini 3.7 Flash",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "OpenRouter · openai-completions",
+          "id": "google/gemini-3.7-flash:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 65536,
+          "name": "Google: Gemini 3.7 Flash (batch)",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -3592,10 +4285,10 @@
         {
           "contextWindow": 262144,
           "description": "OpenRouter · openai-completions",
-          "id": "inclusionai/ling-3.0-flash:free",
+          "id": "inclusionai/ling-3.0-flash",
           "input": ["text"],
           "maxOutputTokens": 32768,
-          "name": "Ling-3.0-flash (free)",
+          "name": "Ling-3.0-flash",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -3635,6 +4328,15 @@
           "reasoningEfforts": ["off"]
         },
         {
+          "contextWindow": 128000,
+          "description": "OpenRouter · openai-completions",
+          "id": "liquid/lfm-2.5-2.6b:free",
+          "input": ["text"],
+          "maxOutputTokens": 8192,
+          "name": "LiquidAI: LFM2.5-2.6B (free)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
           "contextWindow": 1048756,
           "description": "OpenRouter · openai-completions",
           "id": "meituan/longcat-2.0",
@@ -3666,7 +4368,7 @@
           "description": "OpenRouter · openai-completions",
           "id": "meta-llama/llama-3.3-70b-instruct",
           "input": ["text"],
-          "maxOutputTokens": 128000,
+          "maxOutputTokens": 16384,
           "name": "Meta: Llama 3.3 70B Instruct",
           "reasoningEfforts": ["off"]
         },
@@ -3689,12 +4391,30 @@
           "reasoningEfforts": ["off"]
         },
         {
+          "contextWindow": 131072,
+          "description": "OpenRouter · openai-completions",
+          "id": "meta/muse-glimmer-30b",
+          "input": ["text", "image"],
+          "maxOutputTokens": 4096,
+          "name": "Meta: Muse Glimmer 30B",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
           "contextWindow": 1048576,
           "description": "OpenRouter · openai-completions",
           "id": "meta/muse-spark-1.1",
           "input": ["text", "image"],
           "maxOutputTokens": 4096,
           "name": "Meta: Muse Spark 1.1",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "OpenRouter · openai-completions",
+          "id": "meta/muse-spark-1.2",
+          "input": ["text", "image"],
+          "maxOutputTokens": 4096,
+          "name": "Meta: Muse Spark 1.2",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -3734,7 +4454,7 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
-          "contextWindow": 196608,
+          "contextWindow": 204800,
           "description": "OpenRouter · openai-completions",
           "id": "minimax/minimax-m2.7",
           "input": ["text"],
@@ -3752,21 +4472,21 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
+          "contextWindow": 524288,
+          "description": "OpenRouter · openai-completions",
+          "id": "minimax/minimax-m3:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 4096,
+          "name": "MiniMax: MiniMax M3 (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
           "contextWindow": 256000,
           "description": "OpenRouter · openai-completions",
           "id": "mistralai/codestral-2508",
           "input": ["text"],
           "maxOutputTokens": 4096,
           "name": "Mistral: Codestral 2508",
-          "reasoningEfforts": ["off"]
-        },
-        {
-          "contextWindow": 262144,
-          "description": "OpenRouter · openai-completions",
-          "id": "mistralai/devstral-2512",
-          "input": ["text"],
-          "maxOutputTokens": 4096,
-          "name": "Mistral: Devstral 2 2512",
           "reasoningEfforts": ["off"]
         },
         {
@@ -3878,11 +4598,11 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
-          "contextWindow": 131072,
+          "contextWindow": 256000,
           "description": "OpenRouter · openai-completions",
           "id": "mistralai/mistral-small-3.2-24b-instruct",
           "input": ["text", "image"],
-          "maxOutputTokens": 4096,
+          "maxOutputTokens": 16384,
           "name": "Mistral: Mistral Small 3.2 24B",
           "reasoningEfforts": ["off"]
         },
@@ -3956,6 +4676,15 @@
           "input": ["text", "image"],
           "maxOutputTokens": 262144,
           "name": "MoonshotAI: Kimi K2.7 Code",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 262144,
+          "description": "OpenRouter · openai-completions",
+          "id": "moonshotai/kimi-k2.7-code:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 4096,
+          "name": "MoonshotAI: Kimi K2.7 Code (batch)",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -4040,12 +4769,39 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
+          "contextWindow": 512288,
+          "description": "OpenRouter · openai-completions",
+          "id": "nvidia/nemotron-3-ultra-550b-a55b:batch",
+          "input": ["text"],
+          "maxOutputTokens": 4096,
+          "name": "NVIDIA: Nemotron 3 Ultra (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
           "contextWindow": 1000000,
           "description": "OpenRouter · openai-completions",
           "id": "nvidia/nemotron-3-ultra-550b-a55b:free",
           "input": ["text"],
           "maxOutputTokens": 65536,
           "name": "NVIDIA: Nemotron 3 Ultra (free)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 262144,
+          "description": "OpenRouter · openai-completions",
+          "id": "nvidia/nemotron-3.5-lightning",
+          "input": ["text"],
+          "maxOutputTokens": 262144,
+          "name": "NVIDIA: Nemotron 3.5 Lightning",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "OpenRouter · openai-completions",
+          "id": "nvidia/nemotron-3.5-lightning:free",
+          "input": ["text"],
+          "maxOutputTokens": 65536,
+          "name": "NVIDIA: Nemotron 3.5 Lightning (free)",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -4094,6 +4850,15 @@
           "reasoningEfforts": ["off"]
         },
         {
+          "contextWindow": 16385,
+          "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-3.5-turbo:batch",
+          "input": ["text"],
+          "maxOutputTokens": 4096,
+          "name": "OpenAI: GPT-3.5 Turbo (batch)",
+          "reasoningEfforts": ["off"]
+        },
+        {
           "contextWindow": 8191,
           "description": "OpenRouter · openai-completions",
           "id": "openai/gpt-4",
@@ -4121,6 +4886,15 @@
           "reasoningEfforts": ["off"]
         },
         {
+          "contextWindow": 128000,
+          "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-4-turbo:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 4096,
+          "name": "OpenAI: GPT-4 Turbo (batch)",
+          "reasoningEfforts": ["off"]
+        },
+        {
           "contextWindow": 1047576,
           "description": "OpenRouter · openai-completions",
           "id": "openai/gpt-4.1",
@@ -4141,10 +4915,37 @@
         {
           "contextWindow": 1047576,
           "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-4.1-mini:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 32768,
+          "name": "OpenAI: GPT-4.1 Mini (batch)",
+          "reasoningEfforts": ["off"]
+        },
+        {
+          "contextWindow": 1047576,
+          "description": "OpenRouter · openai-completions",
           "id": "openai/gpt-4.1-nano",
           "input": ["text", "image"],
           "maxOutputTokens": 32768,
           "name": "OpenAI: GPT-4.1 Nano",
+          "reasoningEfforts": ["off"]
+        },
+        {
+          "contextWindow": 1047576,
+          "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-4.1-nano:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 32768,
+          "name": "OpenAI: GPT-4.1 Nano (batch)",
+          "reasoningEfforts": ["off"]
+        },
+        {
+          "contextWindow": 1047576,
+          "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-4.1:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 32768,
+          "name": "OpenAI: GPT-4.1 (batch)",
           "reasoningEfforts": ["off"]
         },
         {
@@ -4202,6 +5003,24 @@
           "reasoningEfforts": ["off"]
         },
         {
+          "contextWindow": 128000,
+          "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-4o-mini:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 16384,
+          "name": "OpenAI: GPT-4o-mini (batch)",
+          "reasoningEfforts": ["off"]
+        },
+        {
+          "contextWindow": 128000,
+          "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-4o:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 16384,
+          "name": "OpenAI: GPT-4o (batch)",
+          "reasoningEfforts": ["off"]
+        },
+        {
           "contextWindow": 400000,
           "description": "OpenRouter · openai-completions",
           "id": "openai/gpt-5",
@@ -4213,10 +5032,10 @@
         {
           "contextWindow": 400000,
           "description": "OpenRouter · openai-completions",
-          "id": "openai/gpt-5-codex",
+          "id": "openai/gpt-5-codex:batch",
           "input": ["text", "image"],
           "maxOutputTokens": 128000,
-          "name": "OpenAI: GPT-5 Codex",
+          "name": "OpenAI: GPT-5 Codex (batch)",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -4231,10 +5050,28 @@
         {
           "contextWindow": 400000,
           "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-5-mini:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "OpenAI: GPT-5 Mini (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 400000,
+          "description": "OpenRouter · openai-completions",
           "id": "openai/gpt-5-nano",
           "input": ["text", "image"],
           "maxOutputTokens": 128000,
           "name": "OpenAI: GPT-5 Nano",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 400000,
+          "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-5-nano:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "OpenAI: GPT-5 Nano (batch)",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -4249,20 +5086,20 @@
         {
           "contextWindow": 400000,
           "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-5-pro:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "OpenAI: GPT-5 Pro (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 400000,
+          "description": "OpenRouter · openai-completions",
           "id": "openai/gpt-5.1",
           "input": ["text", "image"],
           "maxOutputTokens": 128000,
           "name": "OpenAI: GPT-5.1",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
-        },
-        {
-          "contextWindow": 128000,
-          "description": "OpenRouter · openai-completions",
-          "id": "openai/gpt-5.1-chat",
-          "input": ["text", "image"],
-          "maxOutputTokens": 16384,
-          "name": "OpenAI: GPT-5.1 Chat",
-          "reasoningEfforts": ["off"]
         },
         {
           "contextWindow": 400000,
@@ -4287,8 +5124,17 @@
           "description": "OpenRouter · openai-completions",
           "id": "openai/gpt-5.1-codex-mini",
           "input": ["text", "image"],
-          "maxOutputTokens": 100000,
+          "maxOutputTokens": 128000,
           "name": "OpenAI: GPT-5.1-Codex-Mini",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 400000,
+          "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-5.1:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "OpenAI: GPT-5.1 (batch)",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -4305,7 +5151,7 @@
           "description": "OpenRouter · openai-completions",
           "id": "openai/gpt-5.2-chat",
           "input": ["text", "image"],
-          "maxOutputTokens": 16384,
+          "maxOutputTokens": 32000,
           "name": "OpenAI: GPT-5.2 Chat",
           "reasoningEfforts": ["off"]
         },
@@ -4328,13 +5174,22 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh"]
         },
         {
-          "contextWindow": 128000,
+          "contextWindow": 400000,
           "description": "OpenRouter · openai-completions",
-          "id": "openai/gpt-5.3-chat",
+          "id": "openai/gpt-5.2-pro:batch",
           "input": ["text", "image"],
-          "maxOutputTokens": 16384,
-          "name": "OpenAI: GPT-5.3 Chat",
-          "reasoningEfforts": ["off"]
+          "maxOutputTokens": 128000,
+          "name": "OpenAI: GPT-5.2 Pro (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh"]
+        },
+        {
+          "contextWindow": 400000,
+          "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-5.2:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "OpenAI: GPT-5.2 (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh"]
         },
         {
           "contextWindow": 400000,
@@ -4366,10 +5221,28 @@
         {
           "contextWindow": 400000,
           "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-5.4-mini:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "OpenAI: GPT-5.4 Mini (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh"]
+        },
+        {
+          "contextWindow": 400000,
+          "description": "OpenRouter · openai-completions",
           "id": "openai/gpt-5.4-nano",
           "input": ["text", "image"],
           "maxOutputTokens": 128000,
           "name": "OpenAI: GPT-5.4 Nano",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh"]
+        },
+        {
+          "contextWindow": 400000,
+          "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-5.4-nano:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "OpenAI: GPT-5.4 Nano (batch)",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh"]
         },
         {
@@ -4379,6 +5252,24 @@
           "input": ["text", "image"],
           "maxOutputTokens": 128000,
           "name": "OpenAI: GPT-5.4 Pro",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh"]
+        },
+        {
+          "contextWindow": 1050000,
+          "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-5.4-pro:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "OpenAI: GPT-5.4 Pro (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh"]
+        },
+        {
+          "contextWindow": 1050000,
+          "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-5.4:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "OpenAI: GPT-5.4 (batch)",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh"]
         },
         {
@@ -4402,6 +5293,24 @@
         {
           "contextWindow": 1050000,
           "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-5.5-pro:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "OpenAI: GPT-5.5 Pro (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh"]
+        },
+        {
+          "contextWindow": 1050000,
+          "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-5.5:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "OpenAI: GPT-5.5 (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh"]
+        },
+        {
+          "contextWindow": 1050000,
+          "description": "OpenRouter · openai-completions",
           "id": "openai/gpt-5.6-luna",
           "input": ["text", "image"],
           "maxOutputTokens": 128000,
@@ -4415,6 +5324,24 @@
           "input": ["text", "image"],
           "maxOutputTokens": 128000,
           "name": "OpenAI: GPT-5.6 Luna Pro",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        {
+          "contextWindow": 1050000,
+          "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-5.6-luna-pro:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "OpenAI: GPT-5.6 Luna Pro (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        {
+          "contextWindow": 1050000,
+          "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-5.6-luna:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "OpenAI: GPT-5.6 Luna (batch)",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
         },
         {
@@ -4438,6 +5365,24 @@
         {
           "contextWindow": 1050000,
           "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-5.6-sol-pro:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "OpenAI: GPT-5.6 Sol Pro (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        {
+          "contextWindow": 1050000,
+          "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-5.6-sol:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "OpenAI: GPT-5.6 Sol (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        {
+          "contextWindow": 1050000,
+          "description": "OpenRouter · openai-completions",
           "id": "openai/gpt-5.6-terra",
           "input": ["text", "image"],
           "maxOutputTokens": 128000,
@@ -4452,6 +5397,33 @@
           "maxOutputTokens": 128000,
           "name": "OpenAI: GPT-5.6 Terra Pro",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        {
+          "contextWindow": 1050000,
+          "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-5.6-terra-pro:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "OpenAI: GPT-5.6 Terra Pro (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        {
+          "contextWindow": 1050000,
+          "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-5.6-terra:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "OpenAI: GPT-5.6 Terra (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        {
+          "contextWindow": 400000,
+          "description": "OpenRouter · openai-completions",
+          "id": "openai/gpt-5:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "OpenAI: GPT-5 (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
           "contextWindow": 128000,
@@ -4528,19 +5500,19 @@
         {
           "contextWindow": 200000,
           "description": "OpenRouter · openai-completions",
-          "id": "openai/o3",
+          "id": "openai/o1:batch",
           "input": ["text", "image"],
           "maxOutputTokens": 100000,
-          "name": "OpenAI: o3",
+          "name": "OpenAI: o1 (batch)",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
           "contextWindow": 200000,
           "description": "OpenRouter · openai-completions",
-          "id": "openai/o3-deep-research",
+          "id": "openai/o3",
           "input": ["text", "image"],
           "maxOutputTokens": 100000,
-          "name": "OpenAI: o3 Deep Research",
+          "name": "OpenAI: o3",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -4564,10 +5536,46 @@
         {
           "contextWindow": 200000,
           "description": "OpenRouter · openai-completions",
+          "id": "openai/o3-mini-high:batch",
+          "input": ["text"],
+          "maxOutputTokens": 100000,
+          "name": "OpenAI: o3 Mini High (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 200000,
+          "description": "OpenRouter · openai-completions",
+          "id": "openai/o3-mini:batch",
+          "input": ["text"],
+          "maxOutputTokens": 100000,
+          "name": "OpenAI: o3 Mini (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 200000,
+          "description": "OpenRouter · openai-completions",
           "id": "openai/o3-pro",
           "input": ["text", "image"],
           "maxOutputTokens": 100000,
           "name": "OpenAI: o3 Pro",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 200000,
+          "description": "OpenRouter · openai-completions",
+          "id": "openai/o3-pro:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 100000,
+          "name": "OpenAI: o3 Pro (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 200000,
+          "description": "OpenRouter · openai-completions",
+          "id": "openai/o3:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 100000,
+          "name": "OpenAI: o3 (batch)",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -4582,19 +5590,28 @@
         {
           "contextWindow": 200000,
           "description": "OpenRouter · openai-completions",
-          "id": "openai/o4-mini-deep-research",
+          "id": "openai/o4-mini-high",
           "input": ["text", "image"],
           "maxOutputTokens": 100000,
-          "name": "OpenAI: o4 Mini Deep Research",
+          "name": "OpenAI: o4 Mini High",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
           "contextWindow": 200000,
           "description": "OpenRouter · openai-completions",
-          "id": "openai/o4-mini-high",
+          "id": "openai/o4-mini-high:batch",
           "input": ["text", "image"],
           "maxOutputTokens": 100000,
-          "name": "OpenAI: o4 Mini High",
+          "name": "OpenAI: o4 Mini High (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 200000,
+          "description": "OpenRouter · openai-completions",
+          "id": "openai/o4-mini:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 100000,
+          "name": "OpenAI: o4 Mini (batch)",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -4631,24 +5648,6 @@
           "input": ["text"],
           "maxOutputTokens": 30000,
           "name": "OpenRouter: Fusion",
-          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
-        },
-        {
-          "contextWindow": 262144,
-          "description": "OpenRouter · openai-completions",
-          "id": "poolside/laguna-m.1",
-          "input": ["text"],
-          "maxOutputTokens": 32768,
-          "name": "Poolside: Laguna M.1",
-          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
-        },
-        {
-          "contextWindow": 262144,
-          "description": "OpenRouter · openai-completions",
-          "id": "poolside/laguna-m.1:free",
-          "input": ["text"],
-          "maxOutputTokens": 32768,
-          "name": "Poolside: Laguna M.1 (free)",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -4733,11 +5732,11 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
-          "contextWindow": 131072,
+          "contextWindow": 40960,
           "description": "OpenRouter · openai-completions",
           "id": "qwen/qwen3-14b",
           "input": ["text"],
-          "maxOutputTokens": 8192,
+          "maxOutputTokens": 16384,
           "name": "Qwen: Qwen3 14B",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
@@ -4764,25 +5763,25 @@
           "description": "OpenRouter · openai-completions",
           "id": "qwen/qwen3-235b-a22b-thinking-2507",
           "input": ["text"],
-          "maxOutputTokens": 32768,
+          "maxOutputTokens": 4096,
           "name": "Qwen: Qwen3 235B A22B Thinking 2507",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
-          "contextWindow": 131072,
+          "contextWindow": 40960,
           "description": "OpenRouter · openai-completions",
           "id": "qwen/qwen3-30b-a3b",
           "input": ["text"],
-          "maxOutputTokens": 8192,
+          "maxOutputTokens": 16384,
           "name": "Qwen: Qwen3 30B A3B",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
-          "contextWindow": 262144,
+          "contextWindow": 128000,
           "description": "OpenRouter · openai-completions",
           "id": "qwen/qwen3-30b-a3b-instruct-2507",
           "input": ["text"],
-          "maxOutputTokens": 4096,
+          "maxOutputTokens": 32000,
           "name": "Qwen: Qwen3 30B A3B Instruct 2507",
           "reasoningEfforts": ["off"]
         },
@@ -4823,11 +5822,11 @@
           "reasoningEfforts": ["off"]
         },
         {
-          "contextWindow": 160000,
+          "contextWindow": 262144,
           "description": "OpenRouter · openai-completions",
           "id": "qwen/qwen3-coder-30b-a3b-instruct",
           "input": ["text"],
-          "maxOutputTokens": 32768,
+          "maxOutputTokens": 262144,
           "name": "Qwen: Qwen3 Coder 30B A3B Instruct",
           "reasoningEfforts": ["off"]
         },
@@ -4863,7 +5862,7 @@
           "description": "OpenRouter · openai-completions",
           "id": "qwen/qwen3-max",
           "input": ["text"],
-          "maxOutputTokens": 32768,
+          "maxOutputTokens": 65536,
           "name": "Qwen: Qwen3 Max",
           "reasoningEfforts": ["off"]
         },
@@ -4872,7 +5871,7 @@
           "description": "OpenRouter · openai-completions",
           "id": "qwen/qwen3-max-thinking",
           "input": ["text"],
-          "maxOutputTokens": 32768,
+          "maxOutputTokens": 65536,
           "name": "Qwen: Qwen3 Max Thinking",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
@@ -4913,11 +5912,11 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
-          "contextWindow": 262144,
+          "contextWindow": 131072,
           "description": "OpenRouter · openai-completions",
           "id": "qwen/qwen3-vl-30b-a3b-instruct",
           "input": ["text", "image"],
-          "maxOutputTokens": 16384,
+          "maxOutputTokens": 32768,
           "name": "Qwen: Qwen3 VL 30B A3B Instruct",
           "reasoningEfforts": ["off"]
         },
@@ -4962,7 +5961,7 @@
           "description": "OpenRouter · openai-completions",
           "id": "qwen/qwen3.5-122b-a10b",
           "input": ["text", "image"],
-          "maxOutputTokens": 65536,
+          "maxOutputTokens": 81920,
           "name": "Qwen: Qwen3.5-122B-A10B",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
@@ -4989,7 +5988,7 @@
           "description": "OpenRouter · openai-completions",
           "id": "qwen/qwen3.5-397b-a17b",
           "input": ["text", "image"],
-          "maxOutputTokens": 65536,
+          "maxOutputTokens": 262144,
           "name": "Qwen: Qwen3.5 397B A17B",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
@@ -5030,11 +6029,11 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
-          "contextWindow": 131072,
+          "contextWindow": 262144,
           "description": "OpenRouter · openai-completions",
           "id": "qwen/qwen3.6-27b",
           "input": ["text", "image"],
-          "maxOutputTokens": 131072,
+          "maxOutputTokens": 262144,
           "name": "Qwen: Qwen3.6 27B",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
@@ -5077,9 +6076,18 @@
         {
           "contextWindow": 1000000,
           "description": "OpenRouter · openai-completions",
+          "id": "qwen/qwen3.7-flash",
+          "input": ["text", "image"],
+          "maxOutputTokens": 65536,
+          "name": "Qwen: Qwen3.7 Flash",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "OpenRouter · openai-completions",
           "id": "qwen/qwen3.7-max",
           "input": ["text"],
-          "maxOutputTokens": 65536,
+          "maxOutputTokens": 131072,
           "name": "Qwen: Qwen3.7 Max",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
@@ -5088,8 +6096,26 @@
           "description": "OpenRouter · openai-completions",
           "id": "qwen/qwen3.7-plus",
           "input": ["text", "image"],
-          "maxOutputTokens": 65536,
+          "maxOutputTokens": 131072,
           "name": "Qwen: Qwen3.7 Plus",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "OpenRouter · openai-completions",
+          "id": "qwen/qwen3.8-2.4t-a95b",
+          "input": ["text"],
+          "maxOutputTokens": 262144,
+          "name": "Qwen: Qwen3.8 2.4T A95B",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "OpenRouter · openai-completions",
+          "id": "qwen/qwen3.8-max",
+          "input": ["text", "image"],
+          "maxOutputTokens": 131072,
+          "name": "Qwen: Qwen3.8 Max",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -5117,6 +6143,15 @@
           "input": ["text", "image"],
           "maxOutputTokens": 128000,
           "name": "Sakana: Fugu Ultra",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 262144,
+          "description": "OpenRouter · openai-completions",
+          "id": "sakana/sakana-namazu",
+          "input": ["text", "image"],
+          "maxOutputTokens": 65536,
+          "name": "Sakana: Sakana Namazu",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -5165,11 +6200,11 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
-          "contextWindow": 32768,
+          "contextWindow": 1024000,
           "description": "OpenRouter · openai-completions",
           "id": "thedrummer/unslopnemo-12b",
           "input": ["text"],
-          "maxOutputTokens": 32768,
+          "maxOutputTokens": 1024000,
           "name": "TheDrummer: UnslopNemo 12B",
           "reasoningEfforts": ["off"]
         },
@@ -5178,17 +6213,44 @@
           "description": "OpenRouter · openai-completions",
           "id": "thinkingmachines/inkling",
           "input": ["text", "image"],
-          "maxOutputTokens": 4096,
+          "maxOutputTokens": 262144,
           "name": "Thinking Machines: Inkling",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
-          "contextWindow": 128000,
+          "contextWindow": 524288,
+          "description": "OpenRouter · openai-completions",
+          "id": "thinkingmachines/inkling-small",
+          "input": ["text", "image"],
+          "maxOutputTokens": 262144,
+          "name": "Thinking Machines: Inkling Small",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 524288,
+          "description": "OpenRouter · openai-completions",
+          "id": "thinkingmachines/inkling:batch",
+          "input": ["text", "image"],
+          "maxOutputTokens": 4096,
+          "name": "Thinking Machines: Inkling (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 131072,
           "description": "OpenRouter · openai-completions",
           "id": "upstage/solar-pro-3",
           "input": ["text"],
-          "maxOutputTokens": 4096,
+          "maxOutputTokens": 131072,
           "name": "Upstage: Solar Pro 3",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 524288,
+          "description": "OpenRouter · openai-completions",
+          "id": "upstage/solar-pro4",
+          "input": ["text"],
+          "maxOutputTokens": 131072,
+          "name": "Upstage: Solar Pro 4",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -5197,7 +6259,7 @@
           "id": "x-ai/grok-4.20",
           "input": ["text", "image"],
           "maxOutputTokens": 4096,
-          "name": "xAI: Grok 4.20",
+          "name": "SpaceXAI: Grok 4.20",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -5206,7 +6268,7 @@
           "id": "x-ai/grok-4.3",
           "input": ["text", "image"],
           "maxOutputTokens": 4096,
-          "name": "xAI: Grok 4.3",
+          "name": "SpaceXAI: Grok 4.3",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -5215,7 +6277,16 @@
           "id": "x-ai/grok-4.5",
           "input": ["text", "image"],
           "maxOutputTokens": 4096,
-          "name": "xAI: Grok 4.5",
+          "name": "SpaceXAI: Grok 4.5",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 500000,
+          "description": "OpenRouter · openai-completions",
+          "id": "x-ai/grok-4.6",
+          "input": ["text", "image"],
+          "maxOutputTokens": 4096,
+          "name": "SpaceXAI: Grok 4.6",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -5224,7 +6295,7 @@
           "id": "x-ai/grok-build-0.1",
           "input": ["text", "image"],
           "maxOutputTokens": 4096,
-          "name": "xAI: Grok Build 0.1",
+          "name": "SpaceXAI: Grok Build 0.1",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -5327,22 +6398,31 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
-          "contextWindow": 200000,
+          "contextWindow": 202752,
           "description": "OpenRouter · openai-completions",
           "id": "z-ai/glm-5.1",
           "input": ["text"],
-          "maxOutputTokens": 128000,
+          "maxOutputTokens": 131072,
           "name": "Z.ai: GLM 5.1",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
-          "contextWindow": 1048576,
+          "contextWindow": 262144,
           "description": "OpenRouter · openai-completions",
           "id": "z-ai/glm-5.2",
           "input": ["text"],
-          "maxOutputTokens": 131072,
+          "maxOutputTokens": 4096,
           "name": "Z.ai: GLM 5.2",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh"]
+        },
+        {
+          "contextWindow": 512000,
+          "description": "OpenRouter · openai-completions",
+          "id": "z-ai/glm-5.2:batch",
+          "input": ["text"],
+          "maxOutputTokens": 4096,
+          "name": "Z.ai: GLM 5.2 (batch)",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
           "contextWindow": 202752,
@@ -5388,6 +6468,15 @@
           "maxOutputTokens": 128000,
           "name": "Anthropic Claude Sonnet Latest",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "OpenRouter · openai-completions",
+          "id": "~deepseek/deepseek-v4-flash-latest",
+          "input": ["text"],
+          "maxOutputTokens": 4096,
+          "name": "DeepSeek V4 Flash Latest",
+          "reasoningEfforts": ["off", "high", "xhigh"]
         },
         {
           "contextWindow": 1048576,
@@ -5482,6 +6571,15 @@
         {
           "contextWindow": 1000000,
           "description": "Qwen Token Plan · openai-completions",
+          "id": "deepseek-v4-flash-0731",
+          "input": ["text"],
+          "maxOutputTokens": 384000,
+          "name": "DeepSeek V4 Flash 0731",
+          "reasoningEfforts": ["off", "high", "max"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "Qwen Token Plan · openai-completions",
           "id": "deepseek-v4-pro",
           "input": ["text"],
           "maxOutputTokens": 384000,
@@ -5495,7 +6593,7 @@
           "input": ["text"],
           "maxOutputTokens": 16384,
           "name": "GLM-5",
-          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+          "reasoningEfforts": ["off", "high", "max"]
         },
         {
           "contextWindow": 202752,
@@ -5504,7 +6602,7 @@
           "input": ["text"],
           "maxOutputTokens": 128000,
           "name": "GLM-5.1",
-          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+          "reasoningEfforts": ["off", "high", "max"]
         },
         {
           "contextWindow": 1000000,
@@ -5513,7 +6611,7 @@
           "input": ["text"],
           "maxOutputTokens": 131072,
           "name": "GLM-5.2",
-          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+          "reasoningEfforts": ["off", "high", "max"]
         },
         {
           "contextWindow": 262144,
@@ -5581,11 +6679,11 @@
         {
           "contextWindow": 1000000,
           "description": "Qwen Token Plan · openai-completions",
-          "id": "qwen3.8-max-preview",
+          "id": "qwen3.8-max",
           "input": ["text", "image"],
           "maxOutputTokens": 131072,
-          "name": "Qwen3.8 Max Preview",
-          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+          "name": "Qwen3.8 Max",
+          "reasoningEfforts": ["off", "low", "medium", "xhigh"]
         }
       ],
       "requiresApiKey": true
@@ -5626,6 +6724,15 @@
         {
           "contextWindow": 1000000,
           "description": "通义千问 Token Plan · openai-completions",
+          "id": "deepseek-v4-flash-0731",
+          "input": ["text"],
+          "maxOutputTokens": 384000,
+          "name": "DeepSeek V4 Flash 0731",
+          "reasoningEfforts": ["off", "high", "max"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "通义千问 Token Plan · openai-completions",
           "id": "deepseek-v4-pro",
           "input": ["text"],
           "maxOutputTokens": 384000,
@@ -5639,7 +6746,7 @@
           "input": ["text"],
           "maxOutputTokens": 16384,
           "name": "GLM-5",
-          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+          "reasoningEfforts": ["off", "high", "max"]
         },
         {
           "contextWindow": 202752,
@@ -5648,7 +6755,7 @@
           "input": ["text"],
           "maxOutputTokens": 128000,
           "name": "GLM-5.1",
-          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+          "reasoningEfforts": ["off", "high", "max"]
         },
         {
           "contextWindow": 1000000,
@@ -5657,7 +6764,7 @@
           "input": ["text"],
           "maxOutputTokens": 131072,
           "name": "GLM-5.2",
-          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+          "reasoningEfforts": ["off", "high", "max"]
         },
         {
           "contextWindow": 262144,
@@ -5725,11 +6832,83 @@
         {
           "contextWindow": 1000000,
           "description": "通义千问 Token Plan · openai-completions",
-          "id": "qwen3.8-max-preview",
+          "id": "qwen3.8-max",
           "input": ["text", "image"],
           "maxOutputTokens": 131072,
-          "name": "Qwen3.8 Max Preview",
+          "name": "Qwen3.8 Max",
+          "reasoningEfforts": ["off", "low", "medium", "xhigh"]
+        }
+      ],
+      "requiresApiKey": true
+    },
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+      "catalogProviderId": "qwen-token-plan-individual",
+      "displayName": "Qwen Token Plan Individual",
+      "models": [
+        {
+          "contextWindow": 1000000,
+          "description": "Qwen Token Plan Individual · openai-completions",
+          "id": "deepseek-v4-flash-0731",
+          "input": ["text"],
+          "maxOutputTokens": 384000,
+          "name": "DeepSeek V4 Flash 0731",
+          "reasoningEfforts": ["off", "high", "max"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "Qwen Token Plan Individual · openai-completions",
+          "id": "deepseek-v4-pro",
+          "input": ["text"],
+          "maxOutputTokens": 384000,
+          "name": "DeepSeek V4 Pro",
+          "reasoningEfforts": ["off", "high", "max"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "Qwen Token Plan Individual · openai-completions",
+          "id": "glm-5.2",
+          "input": ["text"],
+          "maxOutputTokens": 131072,
+          "name": "GLM-5.2",
+          "reasoningEfforts": ["off", "high", "max"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "Qwen Token Plan Individual · openai-completions",
+          "id": "qwen3.6-flash",
+          "input": ["text", "image"],
+          "maxOutputTokens": 65536,
+          "name": "Qwen3.6 Flash",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "Qwen Token Plan Individual · openai-completions",
+          "id": "qwen3.7-max",
+          "input": ["text"],
+          "maxOutputTokens": 131072,
+          "name": "Qwen3.7 Max",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "Qwen Token Plan Individual · openai-completions",
+          "id": "qwen3.7-plus",
+          "input": ["text", "image"],
+          "maxOutputTokens": 65536,
+          "name": "Qwen3.7 Plus",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "Qwen Token Plan Individual · openai-completions",
+          "id": "qwen3.8-max",
+          "input": ["text", "image"],
+          "maxOutputTokens": 131072,
+          "name": "Qwen3.8 Max",
+          "reasoningEfforts": ["off", "low", "medium", "xhigh"]
         }
       ],
       "requiresApiKey": true
@@ -5795,6 +6974,15 @@
           "reasoningEfforts": ["off"]
         },
         {
+          "contextWindow": 1000000,
+          "description": "Together AI · openai-completions",
+          "id": "deepseek-ai/DeepSeek-V4-Flash-0731",
+          "input": ["text"],
+          "maxOutputTokens": 384000,
+          "name": "DeepSeek V4 Flash 0731",
+          "reasoningEfforts": ["off", "high"]
+        },
+        {
           "contextWindow": 512000,
           "description": "Together AI · openai-completions",
           "id": "deepseek-ai/DeepSeek-V4-Pro",
@@ -5840,6 +7028,15 @@
           "reasoningEfforts": ["off", "high"]
         },
         {
+          "contextWindow": 1048576,
+          "description": "Together AI · openai-completions",
+          "id": "moonshotai/Kimi-K3",
+          "input": ["text", "image"],
+          "maxOutputTokens": 131072,
+          "name": "Kimi K3",
+          "reasoningEfforts": ["off", "high"]
+        },
+        {
           "contextWindow": 512300,
           "description": "Together AI · openai-completions",
           "id": "nvidia/nemotron-3-ultra-550b-a55b",
@@ -5876,7 +7073,7 @@
           "reasoningEfforts": ["off", "high"]
         },
         {
-          "contextWindow": 262144,
+          "contextWindow": 512000,
           "description": "Together AI · openai-completions",
           "id": "zai-org/GLM-5.2",
           "input": ["text"],
@@ -6094,6 +7291,15 @@
         {
           "contextWindow": 991000,
           "description": "Vercel AI Gateway · anthropic-messages",
+          "id": "alibaba/qwen3.7-flash",
+          "input": ["text", "image"],
+          "maxOutputTokens": 64000,
+          "name": "Qwen 3.7 Flash",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 991000,
+          "description": "Vercel AI Gateway · anthropic-messages",
           "id": "alibaba/qwen3.7-max",
           "input": ["text"],
           "maxOutputTokens": 64000,
@@ -6107,6 +7313,24 @@
           "input": ["text", "image"],
           "maxOutputTokens": 64000,
           "name": "Qwen 3.7 Plus",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 262144,
+          "description": "Vercel AI Gateway · anthropic-messages",
+          "id": "alibaba/qwen3.8-2.4t-a95b",
+          "input": ["text"],
+          "maxOutputTokens": 131072,
+          "name": "Qwen3.8 2.4T A95B",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "Vercel AI Gateway · anthropic-messages",
+          "id": "alibaba/qwen3.8-max",
+          "input": ["text", "image"],
+          "maxOutputTokens": 128000,
+          "name": "Qwen 3.8 Max",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -6179,15 +7403,6 @@
           "input": ["text", "image"],
           "maxOutputTokens": 8192,
           "name": "Claude Opus 4",
-          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
-        },
-        {
-          "contextWindow": 200000,
-          "description": "Vercel AI Gateway · anthropic-messages",
-          "id": "anthropic/claude-opus-4.1",
-          "input": ["text", "image"],
-          "maxOutputTokens": 32000,
-          "name": "Claude Opus 4.1",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -6386,7 +7601,7 @@
           "input": ["text"],
           "maxOutputTokens": 8000,
           "name": "DeepSeek V3.2 Thinking",
-          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+          "reasoningEfforts": ["off"]
         },
         {
           "contextWindow": 1000000,
@@ -6400,10 +7615,28 @@
         {
           "contextWindow": 1000000,
           "description": "Vercel AI Gateway · anthropic-messages",
-          "id": "deepseek/deepseek-v4-pro",
+          "id": "deepseek/deepseek-v4-flash-0731",
           "input": ["text"],
           "maxOutputTokens": 384000,
+          "name": "DeepSeek V4 Flash 0731",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1048600,
+          "description": "Vercel AI Gateway · anthropic-messages",
+          "id": "deepseek/deepseek-v4-pro",
+          "input": ["text"],
+          "maxOutputTokens": 1048600,
           "name": "DeepSeek V4 Pro",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "Vercel AI Gateway · anthropic-messages",
+          "id": "deepseek/deepseek-v4-pro-0813",
+          "input": ["text"],
+          "maxOutputTokens": 384000,
+          "name": "DeepSeek V4 Pro 0813",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -6440,15 +7673,6 @@
           "input": ["text", "image"],
           "maxOutputTokens": 65000,
           "name": "Gemini 3 Flash",
-          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
-        },
-        {
-          "contextWindow": 1000000,
-          "description": "Vercel AI Gateway · anthropic-messages",
-          "id": "google/gemini-3-pro-preview",
-          "input": ["text", "image"],
-          "maxOutputTokens": 64000,
-          "name": "Gemini 3 Pro Preview",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -6497,12 +7721,21 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
+          "contextWindow": 1000000,
+          "description": "Vercel AI Gateway · anthropic-messages",
+          "id": "google/gemini-3.7-flash",
+          "input": ["text", "image"],
+          "maxOutputTokens": 65536,
+          "name": "Gemini 3.7 Flash",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
           "contextWindow": 262144,
           "description": "Vercel AI Gateway · anthropic-messages",
           "id": "google/gemma-4-26b-a4b-it",
           "input": ["text", "image"],
           "maxOutputTokens": 131072,
-          "name": "Gemma 4 26B A4B IT",
+          "name": "Google Gemma 4 26B A4B",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -6535,9 +7768,9 @@
         {
           "contextWindow": 256000,
           "description": "Vercel AI Gateway · anthropic-messages",
-          "id": "inclusionai/ling-3.0-flash-free",
+          "id": "inclusionai/ling-3.0-flash",
           "input": ["text"],
-          "maxOutputTokens": 256000,
+          "maxOutputTokens": 32000,
           "name": "Ling 3.0 Flash",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
@@ -6554,7 +7787,7 @@
           "contextWindow": 256000,
           "description": "Vercel AI Gateway · anthropic-messages",
           "id": "kwaipilot/kat-coder-air-v2.5",
-          "input": ["text"],
+          "input": ["text", "image"],
           "maxOutputTokens": 80000,
           "name": "Kat Coder Air V2.5",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
@@ -6581,7 +7814,7 @@
           "contextWindow": 256000,
           "description": "Vercel AI Gateway · anthropic-messages",
           "id": "kwaipilot/kat-coder-pro-v2.5",
-          "input": ["text"],
+          "input": ["text", "image"],
           "maxOutputTokens": 80000,
           "name": "Kat Coder Pro V2.5",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
@@ -6632,12 +7865,39 @@
           "reasoningEfforts": ["off"]
         },
         {
+          "contextWindow": 131072,
+          "description": "Vercel AI Gateway · anthropic-messages",
+          "id": "meta/muse-glimmer-30b",
+          "input": ["text", "image"],
+          "maxOutputTokens": 131072,
+          "name": "Muse Glimmer 30B",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
           "contextWindow": 1048576,
           "description": "Vercel AI Gateway · anthropic-messages",
           "id": "meta/muse-spark-1.1",
           "input": ["text", "image"],
           "maxOutputTokens": 1048576,
           "name": "Muse Spark 1.1",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "Vercel AI Gateway · anthropic-messages",
+          "id": "meta/muse-spark-1.2",
+          "input": ["text", "image"],
+          "maxOutputTokens": 1048576,
+          "name": "Muse Spark 1.2",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1048576,
+          "description": "Vercel AI Gateway · anthropic-messages",
+          "id": "meta/muse-spark-1.2-contributor",
+          "input": ["text", "image"],
+          "maxOutputTokens": 1048576,
+          "name": "Muse Spark 1.2 Contributor",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -6691,7 +7951,7 @@
           "id": "minimax/minimax-m2.7",
           "input": ["text"],
           "maxOutputTokens": 131000,
-          "name": "MiniMax M2.7",
+          "name": "Minimax M2.7",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -6770,7 +8030,7 @@
           "contextWindow": 128000,
           "description": "Vercel AI Gateway · anthropic-messages",
           "id": "mistral/ministral-3b",
-          "input": ["text"],
+          "input": ["text", "image"],
           "maxOutputTokens": 4000,
           "name": "Ministral 3B",
           "reasoningEfforts": ["off"]
@@ -6779,7 +8039,7 @@
           "contextWindow": 128000,
           "description": "Vercel AI Gateway · anthropic-messages",
           "id": "mistral/ministral-8b",
-          "input": ["text"],
+          "input": ["text", "image"],
           "maxOutputTokens": 4000,
           "name": "Ministral 8B",
           "reasoningEfforts": ["off"]
@@ -6815,7 +8075,7 @@
           "contextWindow": 128000,
           "description": "Vercel AI Gateway · anthropic-messages",
           "id": "mistral/mistral-nemo",
-          "input": ["text"],
+          "input": ["text", "image"],
           "maxOutputTokens": 128000,
           "name": "Mistral Nemo 12B",
           "reasoningEfforts": ["off"]
@@ -6899,6 +8159,15 @@
           "input": ["text", "image"],
           "maxOutputTokens": 131072,
           "name": "Kimi K3",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "Vercel AI Gateway · anthropic-messages",
+          "id": "moonshotai/kimi-k3-fast",
+          "input": ["text", "image"],
+          "maxOutputTokens": 131072,
+          "name": "Kimi K3 Fast",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -7082,15 +8351,6 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
-          "contextWindow": 128000,
-          "description": "Vercel AI Gateway · anthropic-messages",
-          "id": "openai/gpt-5.1-instant",
-          "input": ["text", "image"],
-          "maxOutputTokens": 16384,
-          "name": "GPT-5.1 Instant",
-          "reasoningEfforts": ["off"]
-        },
-        {
           "contextWindow": 400000,
           "description": "Vercel AI Gateway · anthropic-messages",
           "id": "openai/gpt-5.1-thinking",
@@ -7125,15 +8385,6 @@
           "maxOutputTokens": 128000,
           "name": "GPT 5.2 ",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high", "xhigh"]
-        },
-        {
-          "contextWindow": 128000,
-          "description": "Vercel AI Gateway · anthropic-messages",
-          "id": "openai/gpt-5.3-chat",
-          "input": ["text", "image"],
-          "maxOutputTokens": 16384,
-          "name": "GPT-5.3 Chat",
-          "reasoningEfforts": ["off"]
         },
         {
           "contextWindow": 400000,
@@ -7334,10 +8585,19 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
+          "contextWindow": 256000,
+          "description": "Vercel AI Gateway · anthropic-messages",
+          "id": "sakana/namazu",
+          "input": ["text", "image"],
+          "maxOutputTokens": 256000,
+          "name": "Sakana Namazu",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
           "contextWindow": 262114,
           "description": "Vercel AI Gateway · anthropic-messages",
           "id": "stepfun/step-3.5-flash",
-          "input": ["text"],
+          "input": ["text", "image"],
           "maxOutputTokens": 262114,
           "name": "StepFun 3.5 Flash",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
@@ -7367,6 +8627,15 @@
           "input": ["text", "image"],
           "maxOutputTokens": 256000,
           "name": "Inkling",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "Vercel AI Gateway · anthropic-messages",
+          "id": "thinkingmachines/inkling-small",
+          "input": ["text", "image"],
+          "maxOutputTokens": 1000000,
+          "name": "Inkling Small",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -7457,6 +8726,15 @@
           "input": ["text", "image"],
           "maxOutputTokens": 500000,
           "name": "Grok 4.5",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 500000,
+          "description": "Vercel AI Gateway · anthropic-messages",
+          "id": "xai/grok-4.6",
+          "input": ["text"],
+          "maxOutputTokens": 500000,
+          "name": "Grok 4.6",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -7586,16 +8864,16 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
-          "contextWindow": 202000,
+          "contextWindow": 202800,
           "description": "Vercel AI Gateway · anthropic-messages",
           "id": "zai/glm-5.1",
           "input": ["text"],
-          "maxOutputTokens": 202000,
+          "maxOutputTokens": 64000,
           "name": "GLM 5.1",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
-          "contextWindow": 1040000,
+          "contextWindow": 1000000,
           "description": "Vercel AI Gateway · anthropic-messages",
           "id": "zai/glm-5.2",
           "input": ["text"],
@@ -7637,6 +8915,15 @@
           "input": ["text", "image"],
           "maxOutputTokens": 30000,
           "name": "Grok 4.3",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 500000,
+          "description": "xAI · openai-completions",
+          "id": "grok-4.6",
+          "input": ["text", "image"],
+          "maxOutputTokens": 500000,
+          "name": "Grok 4.6",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
@@ -7838,15 +9125,6 @@
       "displayName": "Z.AI",
       "models": [
         {
-          "contextWindow": 131072,
-          "description": "Z.AI · openai-completions",
-          "id": "glm-4.5-air",
-          "input": ["text"],
-          "maxOutputTokens": 98304,
-          "name": "GLM-4.5-Air",
-          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
-        },
-        {
           "contextWindow": 204800,
           "description": "Z.AI · openai-completions",
           "id": "glm-4.7",
@@ -7865,15 +9143,6 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
-          "contextWindow": 200000,
-          "description": "Z.AI · openai-completions",
-          "id": "glm-5.1",
-          "input": ["text"],
-          "maxOutputTokens": 131072,
-          "name": "GLM-5.1",
-          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
-        },
-        {
           "contextWindow": 1000000,
           "description": "Z.AI · openai-completions",
           "id": "glm-5.2",
@@ -7883,12 +9152,21 @@
           "reasoningEfforts": ["off", "low", "medium", "high", "max"]
         },
         {
-          "contextWindow": 200000,
+          "contextWindow": 1000000,
           "description": "Z.AI · openai-completions",
-          "id": "glm-5v-turbo",
-          "input": ["text", "image"],
+          "id": "glm-5.2-highspeed",
+          "input": ["text"],
           "maxOutputTokens": 131072,
-          "name": "GLM-5V-Turbo",
+          "name": "GLM-5.2 Highspeed",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "Z.AI · openai-completions",
+          "id": "glm-5.3",
+          "input": ["text"],
+          "maxOutputTokens": 131072,
+          "name": "GLM-5.3",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         }
       ],
@@ -7901,15 +9179,6 @@
       "displayName": "智谱 Coding",
       "models": [
         {
-          "contextWindow": 131072,
-          "description": "智谱 Coding · openai-completions",
-          "id": "glm-4.5-air",
-          "input": ["text"],
-          "maxOutputTokens": 98304,
-          "name": "GLM-4.5-Air",
-          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
-        },
-        {
           "contextWindow": 204800,
           "description": "智谱 Coding · openai-completions",
           "id": "glm-4.7",
@@ -7928,15 +9197,6 @@
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         },
         {
-          "contextWindow": 200000,
-          "description": "智谱 Coding · openai-completions",
-          "id": "glm-5.1",
-          "input": ["text"],
-          "maxOutputTokens": 131072,
-          "name": "GLM-5.1",
-          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
-        },
-        {
           "contextWindow": 1000000,
           "description": "智谱 Coding · openai-completions",
           "id": "glm-5.2",
@@ -7946,17 +9206,26 @@
           "reasoningEfforts": ["off", "low", "medium", "high", "max"]
         },
         {
-          "contextWindow": 200000,
+          "contextWindow": 1000000,
           "description": "智谱 Coding · openai-completions",
-          "id": "glm-5v-turbo",
-          "input": ["text", "image"],
+          "id": "glm-5.2-highspeed",
+          "input": ["text"],
           "maxOutputTokens": 131072,
-          "name": "GLM-5V-Turbo",
+          "name": "GLM-5.2 Highspeed",
+          "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
+        },
+        {
+          "contextWindow": 1000000,
+          "description": "智谱 Coding · openai-completions",
+          "id": "glm-5.3",
+          "input": ["text"],
+          "maxOutputTokens": 131072,
+          "name": "GLM-5.3",
           "reasoningEfforts": ["off", "minimal", "low", "medium", "high"]
         }
       ],
       "requiresApiKey": true
     }
   ],
-  "sourceVersion": "0.82.1"
+  "sourceVersion": "0.84.2"
 }

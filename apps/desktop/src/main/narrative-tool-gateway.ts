@@ -9,17 +9,10 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import {
   DEEPSEEK_API_BASE_URL,
   DEEPSEEK_CREDENTIAL_REF,
-  createNarrativeCancelAutonomousStoryCreationRequest,
-  createNarrativeGetAutonomousStoryCreationRequest,
-  createNarrativeStartAutonomousStoryCreationRequest,
   createNarrativeStartCurrentStoryStageAgentRunRequest,
-  narrativeCancelAutonomousStoryCreationResponseSchema,
-  narrativeGetAutonomousStoryCreationResponseSchema,
-  narrativeStartAutonomousStoryCreationResponseSchema,
   narrativeStartCurrentStoryStageAgentRunResponseSchema,
   storylineProposalSchema,
   worldBuildingProposalSchema,
-  type AutonomousStoryCreationRun,
   type StoryAgentProvider,
   type TextModelSettings,
 } from '@narrativeos/contracts';
@@ -35,6 +28,10 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import { z } from 'zod';
 
 import { ProjectAgentQueryService, ProjectAgentToolError } from './project-agent-query-service';
+import {
+  ProjectMainAgentStoryToolService,
+  storySaveCoreArgumentsSchema,
+} from './project-main-agent-story-tool-service';
 import { ProjectAutonomousCreationToolService } from './project-autonomous-creation-tool-service';
 import { ProjectDirectingToolService } from './project-directing-tool-service';
 import { ProjectProductionPreparationService } from './project-production-preparation-service';
@@ -344,6 +341,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       capability.projectId,
     );
     const screenplay = new ProjectScreenplayToolService(this.#kernel, capability.projectId);
+    const mainAgentStory = new ProjectMainAgentStoryToolService(
+      this.#kernel,
+      capability.projectId,
+      capability.modelSelection,
+    );
     const storyKnowledge = new ProjectStoryKnowledgeToolService(this.#kernel, capability.projectId);
     const workflow = new ProjectStoryWorkflowToolService(this.#kernel, capability.projectId);
 
@@ -355,6 +357,15 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         inputSchema: {},
       },
       async () => runTool(() => queries.getProjectOverview()),
+    );
+    server.registerTool(
+      'story.save_core',
+      {
+        description:
+          '仅在主 Agent 已加载 story-design 技能并读取当前项目后调用。把一个完整、通过校验的故事核心直接保存为正式版本；同一会话内完成，不启动子 Agent、后台任务或待确认候选。changeKey 对一次用户修改必须唯一，重试同一次修改时保持不变。只保存故事，不继续生成人物、分集、场景或剧本。',
+        inputSchema: storySaveCoreArgumentsSchema.shape,
+      },
+      async (arguments_) => runTool(() => mainAgentStory.saveCore(arguments_)),
     );
     server.registerTool(
       'project.list_sources',
@@ -670,33 +681,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       async () => runTool(() => queries.getWorkflowStatus()),
     );
     server.registerTool(
-      'workflow.start_story_creation',
-      {
-        description:
-          '当用户明确要求只完成、创建、再改一版、重写、优化或修改故事/故事构思/当前故事核心，并且允许 AI 自动采用或不想逐步确认时调用。即使项目已经有故事核心，只要用户仍在使用修改动作表达，也必须视为新的修订任务并调用本工具；不得因为文字与上一条重复而改成查询状态，也不得改用手动候选或故事知识补丁。它只运行“创作设定→故事核心”两步耐久流程；已有创作设定会复用，只重新生成故事核心，通过质量门后自动采用并停止；不会继续生成人物、事件、分集、场景或剧本。一次请求只调用一次；调用成功后立即简短告知已经启动，同一回合不要轮询状态、不要调用完整一条龙状态工具，也不要再启动手动阶段。右侧两步时间线会自动刷新。',
-        inputSchema: workflowStartAutonomousCreationArgumentsSchema.shape,
-      },
-      async ({ instruction }) => runTool(() => this.#startStoryCreation(capability, instruction)),
-    );
-    server.registerTool(
-      'workflow.get_story_creation_status',
-      {
-        description:
-          '仅当用户在后续消息纯粹询问“只跑故事”任务是否完成、做到哪一步或为何停止，并且没有要求再改、重写、优化或修改内容时调用。读取最近一次“创作设定→故事核心”任务的真实持久化状态；不要在 start_story_creation 的同一回合轮询。不得把重复出现的修改请求误当成状态查询，也不得用完整一条龙状态工具代替。',
-        inputSchema: {},
-      },
-      async () => runTool(() => this.#getStoryCreationStatus(capability)),
-    );
-    server.registerTool(
-      'workflow.cancel_story_creation',
-      {
-        description:
-          '仅当用户明确要求停止最近一次“只跑故事”任务时调用。停止当前故事子任务并保留此前已经自动采用的内容；不得用完整一条龙取消工具代替。',
-        inputSchema: {},
-      },
-      async () => runTool(() => this.#cancelStoryCreation(capability)),
-    );
-    server.registerTool(
       'workflow.start_autonomous_creation',
       {
         description:
@@ -809,75 +793,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           provider,
         }),
         { timeoutMilliseconds: AGENT_GENERATION_KERNEL_TIMEOUT_MILLISECONDS },
-      ),
-    );
-    if (!response.ok) {
-      throw new ProjectAgentToolError(response.error.code, response.error.message);
-    }
-    return response.result;
-  }
-
-  async #startStoryCreation(capability: ProjectCapability, instruction: string) {
-    if (capability.projectId === null) {
-      throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
-    }
-    const response = narrativeStartAutonomousStoryCreationResponseSchema.parse(
-      await this.#kernel.request(
-        createNarrativeStartAutonomousStoryCreationRequest(randomUUID(), {
-          idempotencyKey: randomUUID(),
-          instruction,
-          projectId: capability.projectId,
-          provider: await this.#resolveStoryAgentProvider(capability),
-          target: 'story_core',
-        }),
-      ),
-    );
-    if (!response.ok) {
-      throw new ProjectAgentToolError(response.error.code, response.error.message);
-    }
-    return {
-      contractVersion: 1,
-      message: '故事创作已启动，将在故事核心通过质量门并自动采用后停止。',
-      progress: response.result.progress,
-      status: response.result.status,
-      target: response.result.target,
-    };
-  }
-
-  async #getStoryCreationStatus(capability: ProjectCapability) {
-    return storyCreationPresentation(await this.#readStoryCreation(capability));
-  }
-
-  async #cancelStoryCreation(capability: ProjectCapability) {
-    const current = await this.#readStoryCreation(capability);
-    if (['cancelled', 'completed', 'failed'].includes(current.status)) {
-      return storyCreationPresentation(current);
-    }
-    const response = narrativeCancelAutonomousStoryCreationResponseSchema.parse(
-      await this.#kernel.request(
-        createNarrativeCancelAutonomousStoryCreationRequest(randomUUID(), {
-          idempotencyKey: randomUUID(),
-          projectId: current.projectId,
-          runId: current.runId,
-        }),
-      ),
-    );
-    if (!response.ok) {
-      throw new ProjectAgentToolError(response.error.code, response.error.message);
-    }
-    return storyCreationPresentation(response.result);
-  }
-
-  async #readStoryCreation(capability: ProjectCapability) {
-    if (capability.projectId === null) {
-      throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
-    }
-    const response = narrativeGetAutonomousStoryCreationResponseSchema.parse(
-      await this.#kernel.request(
-        createNarrativeGetAutonomousStoryCreationRequest(randomUUID(), {
-          projectId: capability.projectId,
-          runId: null,
-        }),
       ),
     );
     if (!response.ok) {
@@ -1391,28 +1306,6 @@ function distanceToDialogueIndex(value: unknown, target: number): number {
 function isLoopbackProvider(baseUrl: string): boolean {
   const url = new URL(baseUrl);
   return url.protocol === 'http:' && ['127.0.0.1', '::1', 'localhost'].includes(url.hostname);
-}
-
-function storyCreationPresentation(run: AutonomousStoryCreationRun) {
-  const message =
-    run.status === 'completed'
-      ? '故事核心已经通过质量门并自动采用，任务已按约定停止。'
-      : run.status === 'cancelled'
-        ? '本次故事创作已停止，已经采用的内容仍然保留。'
-        : run.status === 'blocked'
-          ? (run.blocked?.message ?? '故事创作需要处理一个阻塞问题。')
-          : run.status === 'failed'
-            ? (run.failure?.message ?? '故事创作没有完成。')
-            : run.activeStageId === 'story_core'
-              ? '正在生成并校验故事核心。'
-              : '正在整理创作设定。';
-  return {
-    contractVersion: 1,
-    message,
-    progress: run.progress,
-    status: run.status,
-    target: run.target,
-  };
 }
 
 async function runTool<T extends Record<string, unknown>>(operation: () => Promise<T>) {

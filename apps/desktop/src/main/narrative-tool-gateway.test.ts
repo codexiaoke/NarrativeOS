@@ -16,9 +16,7 @@ import {
   NARRATIVE_GET_WORLD_STATE_OPERATION,
   NARRATIVE_RUN_STORY_VALIDATION_OPERATION,
   NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION,
-  NARRATIVE_CANCEL_AUTONOMOUS_STORY_CREATION_OPERATION,
-  NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_OPERATION,
-  NARRATIVE_START_AUTONOMOUS_STORY_CREATION_OPERATION,
+  NARRATIVE_COMMIT_MAIN_AGENT_STORY_CORE_OPERATION,
   NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION,
   NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION,
   NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_OPERATION,
@@ -50,7 +48,6 @@ import {
   storyKnowledgeGetSnapshotRequestSchema,
   type NarrativeOverview,
   type AutonomousProjectCreationRun,
-  type AutonomousStoryCreationRun,
   type PlotPlanVersion,
   type ProjectDetails,
   type SceneDirectingAgentWorkspace,
@@ -90,7 +87,6 @@ const VALIDATION_REPORT_VERSION_ID = 'a96c6949-cf93-4f07-809c-bf6df42fc7bb';
 const SCRIPT_HANDOFF_ID = 'ce29ea2e-e5ec-42e6-8bf9-66581664c98a';
 const SCRIPT_HANDOFF_VERSION_ID = '1956cb42-2cb7-47f4-85b7-14b5d91ac330';
 const CREATIVE_BRIEF_RUN_ID = '2cc37f60-971b-4e8c-883d-5923068d633a';
-const AUTONOMOUS_STORY_RUN_ID = '5afb4d5c-8ba1-466d-a34f-86037752ae60';
 const AUTONOMOUS_PROJECT_RUN_ID = '102f4e65-ff35-4f51-a2ee-47f974b52326';
 const AUTONOMOUS_SCENE_RUN_ID = '5d60e2c4-4fcf-4621-aec4-11928d518771';
 const EPISODE_CONTRACT_ID = '45540d50-dc6e-48ba-936c-08137626cc9b';
@@ -680,6 +676,7 @@ describe('NarrativeToolGateway', () => {
         'production.prepare_directing_prerequisites',
         'project.get_overview',
         'project.list_sources',
+        'story.save_core',
         'script.get_episode',
         'script.get_scene',
         'script.review_episode_candidate',
@@ -697,15 +694,12 @@ describe('NarrativeToolGateway', () => {
         'storyboard.start_scene_shots',
         'workflow.confirm_current_stage',
         'workflow.cancel_autonomous_creation',
-        'workflow.cancel_story_creation',
         'workflow.get_autonomous_creation_status',
-        'workflow.get_story_creation_status',
         'workflow.resume_autonomous_creation',
         'workflow.get_status',
         'workflow.plan_episode_scene',
         'workflow.prepare_script_handoff',
         'workflow.start_current_stage',
-        'workflow.start_story_creation',
         'workflow.start_autonomous_creation',
         'workflow.validate_story',
       ].toSorted(),
@@ -725,15 +719,11 @@ describe('NarrativeToolGateway', () => {
     expect(autonomousDescription).toContain('storyboard.autonomously_remake_scene');
     expect(autonomousDescription).toContain('resume_autonomous_creation');
     const storyDescription = catalog.tools.find(
-      (tool) => tool.name === 'workflow.start_story_creation',
+      (tool) => tool.name === 'story.save_core',
     )?.description;
-    expect(storyDescription).toContain('创作设定→故事核心');
-    expect(storyDescription).toContain('重写、优化或修改');
-    expect(storyDescription).toContain('不得因为文字与上一条重复而改成查询状态');
-    expect(storyDescription).toContain('已有创作设定会复用');
-    expect(storyDescription).toContain('不得改用手动候选或故事知识补丁');
-    expect(storyDescription).toContain('不会继续生成人物、事件、分集、场景或剧本');
-    expect(storyDescription).toContain('同一回合不要轮询状态');
+    expect(storyDescription).toContain('story-design');
+    expect(storyDescription).toContain('不启动子 Agent');
+    expect(storyDescription).toContain('只保存故事');
     expect(
       catalog.tools.find((tool) => tool.name === 'workflow.start_current_stage')?.description,
     ).toContain('已阻塞的一条龙时必须改用 workflow.resume_autonomous_creation');
@@ -1093,7 +1083,7 @@ describe('NarrativeToolGateway', () => {
     });
   });
 
-  it('starts only the two-step story-core flow with the selected DSH model', async () => {
+  it('saves the formal story directly through the selected visible main-agent model', async () => {
     const request = kernelRequest('cloud-allowed', null);
     const gateway = await startGateway(request);
     const client = await connect(
@@ -1105,51 +1095,27 @@ describe('NarrativeToolGateway', () => {
     );
 
     const result = await client.callTool({
-      arguments: { instruction: '只完成故事构思和故事核心，自动采用后停止。' },
-      name: 'workflow.start_story_creation',
+      arguments: storySaveArguments(),
+      name: 'story.save_core',
     });
 
     expect(result.isError).not.toBe(true);
     expect(result.structuredContent).toMatchObject({
-      progress: { completed: 0, total: 2 },
-      status: 'running',
-      target: 'story_core',
+      message: '正式故事核心已经保存。',
+      skillName: 'story-design',
+      title: '最后一张底片',
+      version: 2,
     });
     expect(result.structuredContent).not.toHaveProperty('runId');
-
-    const status = await client.callTool({
-      arguments: {},
-      name: 'workflow.get_story_creation_status',
-    });
-    expect(status.structuredContent).toMatchObject({
-      message: '正在整理创作设定。',
-      progress: { completed: 0, total: 2 },
-      status: 'running',
-      target: 'story_core',
-    });
-    expect(status.structuredContent).not.toHaveProperty('runId');
-
-    const cancelled = await client.callTool({
-      arguments: {},
-      name: 'workflow.cancel_story_creation',
-    });
-    expect(cancelled.structuredContent).toMatchObject({
-      message: '本次故事创作已停止，已经采用的内容仍然保留。',
-      status: 'cancelled',
-      target: 'story_core',
-    });
-    expect(cancelled.structuredContent).not.toHaveProperty('runId');
     expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
-      NARRATIVE_START_AUTONOMOUS_STORY_CREATION_OPERATION,
-      NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_OPERATION,
-      NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_OPERATION,
-      NARRATIVE_CANCEL_AUTONOMOUS_STORY_CREATION_OPERATION,
+      NARRATIVE_COMMIT_MAIN_AGENT_STORY_CORE_OPERATION,
     ]);
     expect(request.mock.calls[0]?.[0].payload).toMatchObject({
-      instruction: '只完成故事构思和故事核心，自动采用后停止。',
+      instruction: '写一个父女在旧照相馆里追查失踪母亲真相的三集悬疑故事。',
+      modelId: 'mimo-v2.5-pro',
       projectId: PROJECT_ID,
-      provider: { modelId: 'mimo-v2.5-pro', providerId: 'deepseek' },
-      target: 'story_core',
+      providerId: 'deepseek-official',
+      skillName: 'story-design',
     });
   });
 
@@ -2383,6 +2349,50 @@ function storyKnowledgeRevision(
   };
 }
 
+function storySaveArguments() {
+  return {
+    changeKey: 'old-photo-studio-v1',
+    decisionProposals: [],
+    instruction: '写一个父女在旧照相馆里追查失踪母亲真相的三集悬疑故事。',
+    logline: '父女必须在旧照相馆拆除前，从最后一张底片中找出母亲失踪的真相。',
+    openQuestions: [],
+    rationale: '让底片线索同时推动悬疑和父女关系。',
+    storyCore: {
+      centralConflict: {
+        dilemma: '父亲必须在保护女儿与承认自己隐瞒真相之间选择。',
+        opposition: '家族隐瞒和即将拆除的现场持续阻止调查。',
+      },
+      dramaticQuestion: '父女能否在拆迁前查清母亲失踪的真相？',
+      emotionalPromise: {
+        audienceExperience: '观众在逐张显影的线索中经历家庭裂痕被揭开。',
+        endingDirection: '真相公开，照相馆消失，父女重新决定如何成为家人。',
+      },
+      premise: '三天后拆除的旧照相馆里，疏远父女通过母亲留下的底片追查失踪真相。',
+      protagonistDrive: {
+        externalGoal: '女儿要在拆迁前找齐底片证据。',
+        innerNeed: '她需要停止用愤怒替代哀伤。',
+        role: '离家多年、会冲洗旧底片的女儿。',
+      },
+      stakes: {
+        personal: '女儿会永远失去理解母亲的机会。',
+        relational: '父亲继续隐瞒就会彻底失去女儿。',
+        wider: '一名被错误指责的旧员工无法洗清嫌疑。',
+      },
+      storyEngine: {
+        escalationPattern: '每张底片推翻上一层解释并把嫌疑指向更亲近的人。',
+        recurringMechanism: '父女寻找、冲洗并比对一张底片，再进行一次关系对质。',
+      },
+      thematicArgument: {
+        counterPosition: '为了保护家人，沉默比真相安全。',
+        position: '家庭必须共同承担真相带来的痛苦。',
+        transformation: '女儿从定罪父亲转向要求共同承担，父亲从控制真相转向交出选择权。',
+      },
+    },
+    themeDirection: '真相与家庭责任。',
+    title: '最后一张底片',
+  };
+}
+
 function kernelRequest(
   privacy: 'cloud-allowed' | 'local-only' = 'cloud-allowed',
   overview: NarrativeOverview | null = narrativeOverview,
@@ -2409,6 +2419,23 @@ function kernelRequest(
         protocolVersion: PROTOCOL_VERSION,
         requestId: request.requestId,
         result: overview,
+      };
+    }
+    if (request.operation === NARRATIVE_COMMIT_MAIN_AGENT_STORY_CORE_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: {
+          committedAt: NOW,
+          logline: '父女必须在旧照相馆拆除前，从最后一张底片中找出母亲失踪的真相。',
+          skillName: 'story-design',
+          skillVersion: '1',
+          themeDirection: '真相与家庭责任。',
+          title: '最后一张底片',
+          version: 2,
+        },
       };
     }
     if (request.operation === NARRATIVE_GET_WORLD_STATE_OPERATION) {
@@ -2461,33 +2488,6 @@ function kernelRequest(
           stageId: 'creative_brief',
           status: 'started',
         },
-      };
-    }
-    if (request.operation === NARRATIVE_START_AUTONOMOUS_STORY_CREATION_OPERATION) {
-      return {
-        ok: true,
-        operation: request.operation,
-        protocolVersion: PROTOCOL_VERSION,
-        requestId: request.requestId,
-        result: autonomousStoryRun(),
-      };
-    }
-    if (request.operation === NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_OPERATION) {
-      return {
-        ok: true,
-        operation: request.operation,
-        protocolVersion: PROTOCOL_VERSION,
-        requestId: request.requestId,
-        result: autonomousStoryRun(),
-      };
-    }
-    if (request.operation === NARRATIVE_CANCEL_AUTONOMOUS_STORY_CREATION_OPERATION) {
-      return {
-        ok: true,
-        operation: request.operation,
-        protocolVersion: PROTOCOL_VERSION,
-        requestId: request.requestId,
-        result: autonomousStoryRun('cancelled'),
       };
     }
     if (request.operation === PROJECT_START_AUTONOMOUS_CREATION_OPERATION) {
@@ -2644,32 +2644,6 @@ function autonomousProjectRun(
     target: 'formal_screenplays',
     updatedAt: NOW,
     version: status === 'cancelled' ? 2 : 1,
-  };
-}
-
-function autonomousStoryRun(
-  status: 'cancelled' | 'running' = 'running',
-): AutonomousStoryCreationRun {
-  const terminal = status === 'cancelled';
-  return {
-    activeStageId: terminal ? null : 'creative_brief',
-    authorization: 'user_scoped_auto_adopt',
-    blocked: null,
-    childRunId: null,
-    completedAt: terminal ? NOW : null,
-    completedStageIds: [],
-    createdAt: NOW,
-    failure: null,
-    policy: 'auto_adopt_with_gates',
-    progress: { completed: 0, total: 2 },
-    projectId: PROJECT_ID,
-    resumeCount: 0,
-    runId: AUTONOMOUS_STORY_RUN_ID,
-    stageAttempt: 0,
-    status,
-    target: 'story_core',
-    updatedAt: NOW,
-    version: terminal ? 2 : 1,
   };
 }
 

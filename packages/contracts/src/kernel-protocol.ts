@@ -138,6 +138,10 @@ import {
   narrativeRegisterTargetRealizationResponseSchema,
 } from './narrative';
 import {
+  narrativeCommitMainAgentStoryCoreRequestSchema,
+  narrativeCommitMainAgentStoryCoreResponseSchema,
+} from './main-agent-story';
+import {
   narrativeCreatePropositionRequestSchema,
   narrativeCreatePropositionResponseSchema,
   narrativeGetAudienceDisclosureRequestSchema,
@@ -391,6 +395,7 @@ export const kernelRequestSchema = z.union([
   artifactTrashRequestSchema,
   artifactRestoreRequestSchema,
   narrativeInitializeRequestSchema,
+  narrativeCommitMainAgentStoryCoreRequestSchema,
   narrativeGetOverviewRequestSchema,
   narrativeGetOntologyRequestSchema,
   narrativeCreateStoryEntityRequestSchema,
@@ -546,6 +551,7 @@ export const kernelResponseSchema = z.union([
   artifactTrashResponseSchema,
   artifactRestoreResponseSchema,
   narrativeInitializeResponseSchema,
+  narrativeCommitMainAgentStoryCoreResponseSchema,
   narrativeGetOverviewResponseSchema,
   narrativeGetOntologyResponseSchema,
   narrativeCreateStoryEntityResponseSchema,
