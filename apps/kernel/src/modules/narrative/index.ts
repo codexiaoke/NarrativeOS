@@ -29,6 +29,7 @@ import { CreativeBriefResearchService } from './creative-brief-research/creative
 import { AutonomousStoryCreationService } from './autonomous-creation/autonomous-story-creation-service';
 import type { ResearchRuntimePort } from '../../platform/research-runtime/research-runtime-port';
 import { MainAgentStoryService } from './main-agent-story/main-agent-story-service';
+import { MainAgentCharacterService } from './main-agent-character/main-agent-character-service';
 
 export { NarrativeError } from './domain/narrative';
 
@@ -52,6 +53,13 @@ export function createMainAgentStoryService(options: {
   readonly projectScopes: ProjectScopeResolver;
 }): MainAgentStoryService {
   return new MainAgentStoryService(options);
+}
+
+export function createMainAgentCharacterService(options: {
+  readonly logger: Logger;
+  readonly projectScopes: ProjectScopeResolver;
+}): MainAgentCharacterService {
+  return new MainAgentCharacterService(options);
 }
 
 export function createTemporalNarrativeGraphService(options: {
