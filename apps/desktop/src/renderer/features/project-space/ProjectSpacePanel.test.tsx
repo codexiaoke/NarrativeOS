@@ -110,6 +110,44 @@ afterEach(() => {
 });
 
 describe('ProjectSpacePanel', () => {
+  it('shows every adopted story-core field in the formal overview', async () => {
+    const candidateContent = storyCandidateWorkspace.latestCandidate?.content;
+    const storyCore = candidateContent?.storyCore;
+    if (candidateContent === undefined || storyCore === undefined) {
+      throw new Error('Expected the story-core fixture to be complete.');
+    }
+    const getOverview = vi.fn(async (): Promise<NarrativeOverview> => ({
+      ...narrativeOverview,
+      currentStoryDesign: {
+        ...narrativeOverview.currentStoryDesign,
+        logline: candidateContent.logline,
+        storyCore,
+        themeDirection: candidateContent.themeDirection,
+        title: candidateContent.title,
+        version: 7,
+      },
+    }));
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({ getOverview })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByText('完整故事核心')).toBeTruthy();
+    expect(screen.getByText(/以下内容均已正式采用/u)).toBeTruthy();
+    expect(screen.getByText('带着旧车票回乡的姐姐。')).toBeTruthy();
+    expect(screen.getByText('在封站前找到失联的妹妹。')).toBeTruthy();
+    expect(screen.getByText('暴雨、封站倒计时和彼此错认共同阻碍相认。')).toBeTruthy();
+    expect(screen.getByText('错失解释误会与重新相认的最后机会。')).toBeTruthy();
+    expect(screen.getByText('姐妹根据旧物和广播留言追索对方，却因信息差不断错身。')).toBeTruthy();
+    expect(screen.getByText('以姐妹彼此认出、愿意重新开始收束。')).toBeTruthy();
+    expect(screen.getByText('错过与和解')).toBeTruthy();
+    expect(screen.getByText('姐姐从等待妹妹先原谅，转为先承担自己的离开。')).toBeTruthy();
+    expect(screen.getAllByText(/AI 可修改/u)).toHaveLength(8);
+  });
+
   it('keeps a cached destination visible when an older refresh resolves late', async () => {
     const refresh = deferred<NarrativeOverview | null>();
     const getOverview = vi

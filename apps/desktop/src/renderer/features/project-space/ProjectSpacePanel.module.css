@@ -422,6 +422,58 @@
   gap: var(--nos-space-3);
 }
 
+.storyOverviewNotice {
+  display: grid;
+  gap: var(--nos-space-1);
+  padding: var(--nos-space-3) var(--nos-space-4);
+  border: 1px solid var(--nos-sys-color-border-ai);
+  border-radius: var(--nos-radius-lg);
+  color: var(--nos-sys-color-text-secondary);
+  background: var(--nos-sys-color-surface-ai-soft);
+}
+
+.storyOverviewNotice strong {
+  color: var(--nos-sys-color-text-primary);
+  font: var(--nos-font-ui-label);
+  font-weight: var(--nos-font-weight-medium);
+}
+
+.storyOverviewNotice span {
+  font: var(--nos-font-ui-caption);
+  line-height: var(--nos-line-height-body);
+}
+
+.storyOverviewFields {
+  display: grid;
+  gap: var(--nos-space-3);
+  margin: var(--nos-space-3) 0 0;
+}
+
+.storyOverviewField {
+  display: grid;
+  gap: var(--nos-space-1);
+  margin: 0;
+}
+
+.storyOverviewField + .storyOverviewField {
+  padding-top: var(--nos-space-3);
+  border-top: 1px solid var(--nos-sys-color-border-subtle);
+}
+
+.storyOverviewField dt {
+  color: var(--nos-sys-color-text-muted);
+  font: var(--nos-font-ui-micro);
+  letter-spacing: var(--nos-letter-spacing-wide);
+}
+
+.storyOverviewField dd {
+  margin: 0;
+  color: var(--nos-sys-color-text-secondary);
+  font: var(--nos-font-ui-body);
+  line-height: var(--nos-line-height-body);
+  white-space: pre-wrap;
+}
+
 .creationTimeline {
   display: grid;
   margin: 0;

@@ -21,6 +21,7 @@ import type {
   ScreenplayAgentWorkspace,
   ShotWorkspace,
   StoryAgentWorkspace,
+  StoryCoreDocument,
   StoryCoreCandidateContent,
   StoryDevelopmentWorkflow,
   StoryEntityNarrativeProfile,
@@ -1331,17 +1332,24 @@ function ProjectSpaceContent({
             { label: '实现', value: String(data.overview.realizations.length) },
           ]}
         />
-        <ContentCard eyebrow="故事梗概" title={design.title}>
+        <ContentCard eyebrow="故事梗概 · AI 可修改" title={design.title}>
           <p>{design.logline}</p>
         </ContentCard>
         {design.storyCore !== null && (
           <>
-            <ContentCard eyebrow="核心前提" title="这个故事为何成立">
+            <div className={css.storyOverviewNotice}>
+              <strong>完整故事核心</strong>
+              <span>
+                以下内容均已正式采用；直接在对话中说想改哪一项，AI 会联动检查其余故事逻辑。
+              </span>
+            </div>
+            <ContentCard eyebrow="核心前提 · AI 可修改" title="这个故事为何成立">
               <p>{design.storyCore.premise}</p>
             </ContentCard>
-            <ContentCard eyebrow="核心冲突" title={design.storyCore.dramaticQuestion}>
-              <p>{design.storyCore.centralConflict.dilemma}</p>
-            </ContentCard>
+            <AdoptedStoryCoreCards
+              storyCore={design.storyCore}
+              themeDirection={design.themeDirection}
+            />
           </>
         )}
       </div>
@@ -1510,6 +1518,87 @@ function ProjectSpaceContent({
         <p>这里汇总项目当前故事、剧情和剧本版本，切换视图不会创建新版本。</p>
       </ContentCard>
     </div>
+  );
+}
+
+function AdoptedStoryCoreCards({
+  storyCore,
+  themeDirection,
+}: {
+  readonly storyCore: StoryCoreDocument;
+  readonly themeDirection: string | null;
+}) {
+  return (
+    <>
+      <ContentCard eyebrow="主角与目标 · AI 可修改" title={storyCore.protagonistDrive.role}>
+        <StoryOverviewFields
+          items={[
+            { label: '外在目标', value: storyCore.protagonistDrive.externalGoal },
+            { label: '内在需要', value: storyCore.protagonistDrive.innerNeed },
+          ]}
+        />
+      </ContentCard>
+      <ContentCard eyebrow="冲突与选择 · AI 可修改" title={storyCore.dramaticQuestion}>
+        <StoryOverviewFields
+          items={[
+            { label: '两难选择', value: storyCore.centralConflict.dilemma },
+            { label: '主要阻力', value: storyCore.centralConflict.opposition },
+          ]}
+        />
+      </ContentCard>
+      <ContentCard eyebrow="失败代价 · AI 可修改" title="如果主角失败，会真正失去什么">
+        <StoryOverviewFields
+          items={[
+            { label: '个人代价', value: storyCore.stakes.personal },
+            { label: '关系代价', value: storyCore.stakes.relational },
+            { label: '更广影响', value: storyCore.stakes.wider },
+          ]}
+        />
+      </ContentCard>
+      <ContentCard eyebrow="故事推进 · AI 可修改" title="故事如何持续制造变化">
+        <StoryOverviewFields
+          items={[
+            { label: '反复机制', value: storyCore.storyEngine.recurringMechanism },
+            { label: '升级方式', value: storyCore.storyEngine.escalationPattern },
+          ]}
+        />
+      </ContentCard>
+      <ContentCard eyebrow="情感与结局 · AI 可修改" title="观众最终获得什么体验">
+        <StoryOverviewFields
+          items={[
+            { label: '观众体验', value: storyCore.emotionalPromise.audienceExperience },
+            { label: '结局方向', value: storyCore.emotionalPromise.endingDirection },
+          ]}
+        />
+      </ContentCard>
+      <ContentCard eyebrow="主题论证 · AI 可修改" title="故事最终要证明什么">
+        <StoryOverviewFields
+          items={[
+            ...(themeDirection === null ? [] : [{ label: '主题方向', value: themeDirection }]),
+            { label: '作品立场', value: storyCore.thematicArgument.position },
+            { label: '反方立场', value: storyCore.thematicArgument.counterPosition },
+            { label: '人物转变', value: storyCore.thematicArgument.transformation },
+          ]}
+        />
+      </ContentCard>
+    </>
+  );
+}
+
+function StoryOverviewFields({
+  items,
+}: {
+  readonly items: readonly { readonly label: string; readonly value: string }[];
+}) {
+  return (
+    <dl className={css.storyOverviewFields}>
+      {items.map((item) => (
+        <div className={css.storyOverviewField} key={item.label}>
+          <dt>{item.label}</dt>
+          <dd>{item.value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
