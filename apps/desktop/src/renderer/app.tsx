@@ -1678,6 +1678,9 @@ function toolLabel(name: string): string {
   if (name === 'workflow') return '工作流工具';
   if (isNarrativeProjectTool(name)) {
     if (name === 'story.save_design' || name.includes('story_save_design')) return '保存完整故事';
+    if (name === 'characters.revise_design' || name.includes('characters_revise_design')) {
+      return '修改正式人物设计';
+    }
     if (name === 'characters.save_design' || name.includes('characters_save_design')) {
       return '保存完整人物设计';
     }

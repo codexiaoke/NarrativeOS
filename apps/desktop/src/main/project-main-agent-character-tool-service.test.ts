@@ -1,0 +1,202 @@
+import {
+  mainAgentCharacterDesignContentSchema,
+  type MainAgentCharacterDesignContent,
+} from '@narrativeos/contracts';
+import { describe, expect, it } from 'vitest';
+
+import { ProjectAgentToolError } from './project-agent-query-service';
+import {
+  characterReviseDesignArgumentsSchema,
+  mergeCharacterDesignContent,
+} from './project-main-agent-character-tool-service';
+
+describe('mergeCharacterDesignContent', () => {
+  it('只合并 AI 提交的人物、单集状态与关系变化', () => {
+    const current = characterDesign();
+    const revision = characterReviseDesignArgumentsSchema.parse({
+      changeKey: 'character-dialogue-v2',
+      characters: [
+        {
+          characterKey: 'daughter',
+          episodeStates: [
+            {
+              action: '先沉默，再拨通弟弟的电话。',
+              episodeNumber: 3,
+            },
+          ],
+          updates: { speechStyle: '只问事实，不替别人下结论。' },
+        },
+      ],
+      instruction: '让林遥说话更克制，同时纠正补偿债务方向。',
+      relationships: [
+        {
+          relationshipKey: 'daughter-father',
+          updates: {
+            fromCharacterKey: 'father',
+            fromWants: '要求对方承认并补偿欠下的损失。',
+            toCharacterKey: 'daughter',
+            toWants: '向被伤害的人完成补偿。',
+            type: 'debt',
+          },
+        },
+      ],
+    });
+
+    const merged = mergeCharacterDesignContent(current, revision);
+
+    expect(merged.characters[0]).toMatchObject({
+      name: '林遥',
+      speechStyle: '只问事实，不替别人下结论。',
+    });
+    expect(merged.characters[0]?.episodeStates[1]).toEqual(current.characters[0]?.episodeStates[1]);
+    expect(merged.characters[0]?.episodeStates[2]).toMatchObject({
+      action: '先沉默，再拨通弟弟的电话。',
+      episodeNumber: 3,
+      knownFacts: ['已确认第3层信息。'],
+    });
+    expect(merged.characters[1]).toEqual(current.characters[1]);
+    expect(merged.relationships[0]).toMatchObject({
+      fromCharacterKey: 'father',
+      relationshipKey: 'daughter-father',
+      toCharacterKey: 'daughter',
+      type: 'debt',
+    });
+    expect(merged.relationships[0]?.changes).toEqual(current.relationships[0]?.changes);
+    expect(merged.summary).toBe(current.summary);
+  });
+
+  it('拒绝修改不存在的人物、关系或分集状态', () => {
+    const current = characterDesign();
+    const missingCharacter = characterReviseDesignArgumentsSchema.parse({
+      changeKey: 'missing-character',
+      characters: [{ characterKey: 'stranger', updates: { speechStyle: '沉默。' } }],
+      instruction: '修改不存在的人物。',
+    });
+    expect(() => mergeCharacterDesignContent(current, missingCharacter)).toThrowError(
+      ProjectAgentToolError,
+    );
+
+    const missingRelationship = characterReviseDesignArgumentsSchema.parse({
+      changeKey: 'missing-relationship',
+      instruction: '修改不存在的关系。',
+      relationships: [{ relationshipKey: 'missing', updates: { finalState: '彻底断联。' } }],
+    });
+    expect(() => mergeCharacterDesignContent(current, missingRelationship)).toThrowError(
+      ProjectAgentToolError,
+    );
+
+    const missingEpisode = characterReviseDesignArgumentsSchema.parse({
+      changeKey: 'missing-episode',
+      characters: [
+        {
+          characterKey: 'daughter',
+          episodeStates: [{ action: '不应发生。', episodeNumber: 4 }],
+        },
+      ],
+      instruction: '修改不存在的分集状态。',
+    });
+    expect(() => mergeCharacterDesignContent(current, missingEpisode)).toThrowError(
+      ProjectAgentToolError,
+    );
+  });
+
+  it('拒绝重复修改同一人物、关系或分集状态', () => {
+    expect(() =>
+      characterReviseDesignArgumentsSchema.parse({
+        changeKey: 'duplicate-character',
+        characters: [
+          { characterKey: 'daughter', updates: { speechStyle: '先问证据。' } },
+          { characterKey: 'daughter', updates: { speechStyle: '再说感受。' } },
+        ],
+        instruction: '重复修改。',
+      }),
+    ).toThrow();
+    expect(() =>
+      characterReviseDesignArgumentsSchema.parse({
+        changeKey: 'duplicate-episode',
+        characters: [
+          {
+            characterKey: 'daughter',
+            episodeStates: [
+              { action: '第一版行动。', episodeNumber: 2 },
+              { action: '第二版行动。', episodeNumber: 2 },
+            ],
+          },
+        ],
+        instruction: '重复修改。',
+      }),
+    ).toThrow();
+  });
+});
+
+function characterDesign(): MainAgentCharacterDesignContent {
+  const character = (characterKey: string, name: string, role: 'opponent' | 'protagonist') => ({
+    aliases: [],
+    appearance: {
+      everydayStyle: '简洁实用的日常穿着。',
+      hairAndMakeup: '自然克制的日常状态。',
+      identityMarkers: ['随身携带旧照片'],
+      stablePhysicalTraits: ['长期睡眠不足的疲态'],
+    },
+    arcDirection: '从回避对质走向承担自己的选择。',
+    blindSpot: '把沉默当成不会伤害别人的保护。',
+    bottomLine: '不让无辜者继续承担错误。',
+    centralConflict: '追查真相会撕裂最想保住的关系。',
+    characterKey,
+    description: `${name}是家庭真相线的核心人物。`,
+    desire: '让自己对过去的解释成为唯一版本。',
+    episodeStates: [1, 2, 3].map((episodeNumber) => ({
+      action: `第${String(episodeNumber)}集采取一次不可撤回的查证行动。`,
+      consequence: `第${String(episodeNumber)}集结束后失去一种逃避空间。`,
+      episodeNumber,
+      knownFacts: [`已确认第${String(episodeNumber)}层信息。`],
+      mistakenBeliefs: episodeNumber === 3 ? [] : ['仍误判对方的真正动机。'],
+      relationshipPosition: `关系进入第${String(episodeNumber)}阶段。`,
+      resistance: '坚持旧叙述，拒绝暴露软弱。',
+      resources: ['已持有的线索', '个人记忆'],
+      trigger: '新证据推翻上一层解释。',
+    })),
+    externalGoal: '在时限前确认全部事实。',
+    fear: '害怕真相证明自己一直误解亲近的人。',
+    internalNeed: '学会区分理解动机与免除责任。',
+    limitations: ['时间有限', '无法独自验证全部记录'],
+    name,
+    personalityTraits: ['敏锐', '克制', '固执'],
+    prohibitedBehaviors: ['不能无证据地突然原谅'],
+    resources: ['查证能力', '旧记录'],
+    role,
+    secrets: ['曾私下保留一份没有交出的证据。'],
+    speechStyle: '短句，先问证据再谈感受。',
+    storyFunction: role === 'protagonist' ? '主动追查并作出最终选择。' : '用隐瞒制造持续阻力。',
+  });
+  return mainAgentCharacterDesignContentSchema.parse({
+    characters: [
+      character('daughter', '林遥', 'protagonist'),
+      character('father', '林正', 'opponent'),
+    ],
+    relationships: [
+      {
+        changes: [
+          {
+            after: '开始对质',
+            before: '彼此回避',
+            cause: '新证据出现',
+            episodeNumber: 1,
+          },
+        ],
+        coreTension: '主角要真相，对手害怕承担责任。',
+        finalState: '承认伤害后保持边界并开始诚实对话。',
+        fromCharacterKey: 'daughter',
+        fromWants: '要求对方完整说明旧事。',
+        label: '破裂的家庭关系',
+        relationshipKey: 'daughter-father',
+        startState: '多年疏远且互不信任。',
+        toCharacterKey: 'father',
+        toWants: '保住对方对家庭最后的记忆。',
+        type: 'opposition',
+        withheldTruth: ['对手曾默许错误指控。'],
+      },
+    ],
+    summary: '围绕真相知情权建立两人的对抗引擎。',
+  });
+}

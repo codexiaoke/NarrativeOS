@@ -63,6 +63,7 @@ import {
   type StructuredScriptDraft,
   type StructuredScriptVersion,
   type WorldStateSnapshot,
+  mainAgentCharacterDesignContentSchema,
 } from '@narrativeos/contracts';
 import type {
   AgentRuntimeExecuteRequest,
@@ -664,6 +665,7 @@ describe('NarrativeToolGateway', () => {
     expect(catalog.tools.map((tool) => tool.name).toSorted()).toEqual(
       [
         'characters.save_design',
+        'characters.revise_design',
         'narrative.get_entity',
         'narrative.get_story_knowledge',
         'narrative.apply_story_knowledge_patch',
@@ -732,12 +734,17 @@ describe('NarrativeToolGateway', () => {
     expect(characterDescription).toContain('character-design');
     expect(characterDescription).toContain('关系图谱');
     expect(characterDescription).toContain('不创建场景对白剧本');
+    const characterRevisionDescription = catalog.tools.find(
+      (tool) => tool.name === 'characters.revise_design',
+    )?.description;
+    expect(characterRevisionDescription).toContain('只提交用户要改的');
+    expect(characterRevisionDescription).toContain('characters.save_design');
     expect(
       catalog.tools.find((tool) => tool.name === 'workflow.start_current_stage')?.description,
     ).toContain('已阻塞的一条龙时必须改用 workflow.resume_autonomous_creation');
 
     const result = await client.callTool({ arguments: {}, name: 'narrative.list_characters' });
-    expect(result.isError).not.toBe(true);
+    expect(result.isError, toolText(result)).not.toBe(true);
     expect(result.structuredContent).toMatchObject({
       initialized: true,
       items: [
@@ -1173,6 +1180,107 @@ describe('NarrativeToolGateway', () => {
         ([input]) => input.operation === NARRATIVE_COMMIT_MAIN_AGENT_CHARACTER_DESIGN_OPERATION,
       ),
     ).toHaveLength(3);
+  });
+
+  it('merges a small AI character revision before committing a complete new version', async () => {
+    const baseRequest = kernelRequest('cloud-allowed');
+    const existing = characterSaveArguments();
+    const content = mainAgentCharacterDesignContentSchema.parse({
+      characters: existing.characters.map((character) => ({
+        ...character,
+        episodeStates: character.episodeStates.map((state, index) => ({
+          ...state,
+          episodeNumber: index + 1,
+        })),
+      })),
+      relationships: existing.relationships,
+      summary: existing.summary,
+    });
+    const request = vi.fn(async (input: InternalKernelRequest): Promise<InternalKernelResponse> => {
+      if (input.operation === NARRATIVE_GET_WORLD_STATE_OPERATION) {
+        return {
+          ok: true,
+          operation: input.operation,
+          protocolVersion: PROTOCOL_VERSION,
+          requestId: input.requestId,
+          result: {
+            ...worldState,
+            characterDesign: {
+              characterBindings: [
+                {
+                  characterKey: 'daughter',
+                  storyEntityId: '735a49c2-fd8a-4648-b73d-5ce119086d95',
+                },
+                {
+                  characterKey: 'father',
+                  storyEntityId: 'a40b9085-dcaf-4bb0-af29-aa16a93be1a8',
+                },
+              ],
+              committedAt: NOW,
+              content,
+              version: 1,
+            },
+          },
+        };
+      }
+      return baseRequest(input);
+    });
+    const gateway = await startGateway(request);
+    const client = await connect(
+      gateway.issue(PROJECT_ID, {
+        modelId: 'mimo-v2.5-pro',
+        provider: 'deepseek-official',
+        reasoningEffort: 'medium',
+      }),
+    );
+
+    const result = await client.callTool({
+      arguments: {
+        changeKey: 'character-speech-v2',
+        characters: [
+          {
+            characterKey: 'daughter',
+            episodeStates: [{ action: '先沉默，再只说“是我”。', episodeNumber: 3 }],
+            updates: { speechStyle: '只问事实，不替别人下结论。' },
+          },
+        ],
+        instruction: '只修改林遥的语言和第三集行动，其他人物和关系不变。',
+      },
+      name: 'characters.revise_design',
+    });
+
+    expect(result.isError, toolText(result)).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      characterCount: 2,
+      completionLevel: 'full_character_design',
+      relationshipCount: 1,
+    });
+    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      PROJECT_OPEN_OPERATION,
+      NARRATIVE_GET_OVERVIEW_OPERATION,
+      NARRATIVE_GET_WORLD_STATE_OPERATION,
+      NARRATIVE_COMMIT_MAIN_AGENT_CHARACTER_DESIGN_OPERATION,
+    ]);
+    const commit = request.mock.calls
+      .map(([input]) => input)
+      .find((input) => input.operation === NARRATIVE_COMMIT_MAIN_AGENT_CHARACTER_DESIGN_OPERATION);
+    expect(commit?.payload).toMatchObject({
+      content: {
+        characters: [
+          {
+            characterKey: 'daughter',
+            episodeStates: [{}, {}, { action: '先沉默，再只说“是我”。', episodeNumber: 3 }],
+            speechStyle: '只问事实，不替别人下结论。',
+          },
+          expect.objectContaining({ characterKey: 'father' }),
+        ],
+        relationships: content.relationships,
+        summary: content.summary,
+      },
+      instruction: '只修改林遥的语言和第三集行动，其他人物和关系不变。',
+      modelId: 'mimo-v2.5-pro',
+      providerId: 'deepseek-official',
+    });
   });
 
   it('infers mechanical story indexes before the formal commit', async () => {

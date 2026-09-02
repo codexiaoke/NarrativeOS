@@ -33,6 +33,7 @@ import {
   storySaveDesignArgumentsSchema,
 } from './project-main-agent-story-tool-service';
 import {
+  characterReviseDesignArgumentsSchema,
   characterSaveDesignArgumentsSchema,
   ProjectMainAgentCharacterToolService,
 } from './project-main-agent-character-tool-service';
@@ -364,6 +365,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       this.#kernel,
       capability.projectId,
       capability.modelSelection,
+      async () => (await queries.listCharacters()).characterDesign,
     );
     const storyKnowledge = new ProjectStoryKnowledgeToolService(this.#kernel, capability.projectId);
     const workflow = new ProjectStoryWorkflowToolService(this.#kernel, capability.projectId);
@@ -403,6 +405,25 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             );
           }
           return mainAgentCharacter.saveDesign(arguments_);
+        }),
+    );
+    server.registerTool(
+      'characters.revise_design',
+      {
+        description:
+          '仅用于修改已存在的完整人物设计。只提交用户要改的人物字段、某集状态或关系字段；服务端会与当前正式版本合并、重新校验完整人物包并原子保存新版本。不要复述没有变化的整份人物包。增删人物、增删关系或整体重做时使用 characters.save_design。本工具与完整保存共用本轮最多两次的调用上限。',
+        inputSchema: characterReviseDesignArgumentsSchema.shape,
+      },
+      async (arguments_) =>
+        runTool(() => {
+          capability.characterSaveAttempts += 1;
+          if (capability.characterSaveAttempts > 2) {
+            throw new ProjectAgentToolError(
+              'CHARACTER_SAVE_RETRY_LIMIT_REACHED',
+              '本轮人物设计已尝试保存两次。请停止重试并向用户说明未完成。',
+            );
+          }
+          return mainAgentCharacter.reviseDesign(arguments_);
         }),
     );
     server.registerTool(

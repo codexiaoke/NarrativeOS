@@ -9,6 +9,7 @@ const PROJECT_TOOL_NAMES = [
   'project.list_sources',
   'story.save_design',
   'characters.save_design',
+  'characters.revise_design',
   'narrative.list_characters',
   'narrative.get_story_knowledge',
   'narrative.apply_story_knowledge_patch',
@@ -106,7 +107,7 @@ export function projectSpaceFocusFromTool(
       target: { label: '完整故事设计' },
     };
   }
-  if (toolName === 'characters.save_design') {
+  if (toolName === 'characters.save_design' || toolName === 'characters.revise_design') {
     return {
       ...base,
       moduleId: 'story',

@@ -19,6 +19,13 @@ describe('projectSpaceFocusFromTool', () => {
       'characters',
       '完整人物设计',
     ],
+    [
+      'characters.revise_design',
+      { changeKey: 'characters-v2' },
+      'story',
+      'characters',
+      '完整人物设计',
+    ],
     ['project.list_sources', { state: 'active' }, 'assets', 'all-assets', '项目素材'],
     ['narrative.list_characters', undefined, 'story', 'characters', '人物列表'],
     ['narrative.get_story_knowledge', undefined, 'story', 'overview', '故事知识'],
