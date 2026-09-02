@@ -154,6 +154,7 @@ test('routes ordinary creator language without teaching users internal tools', (
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('调用 characters.save_design');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须调用 characters.revise_design');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('只提交变化部分');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得把房间、遗物等道具泛化成遗产');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('停止在人物设计边界');
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('workflow.start_story_creation');
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('workflow.get_story_creation_status');
