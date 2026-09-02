@@ -958,7 +958,7 @@ export class DshRuntimeAdapter {
       environment.NARRATIVEOS_DSH_RUNTIME_EXECUTABLE ?? environment.DSH_RUNTIME_EXECUTABLE;
     if (explicit !== undefined && (await exists(explicit))) {
       return {
-        args: [configPath],
+        args: dshProfileArguments(configPath),
         command: explicit,
         cwd: this.#options.workspaceRoot,
         env: runtimeEnvironment(
@@ -981,7 +981,7 @@ export class DshRuntimeAdapter {
     );
     if (await exists(executable)) {
       return {
-        args: [configPath],
+        args: dshProfileArguments(configPath),
         command: executable,
         cwd: this.#options.workspaceRoot,
         env: runtimeEnvironment(
@@ -1011,7 +1011,7 @@ export class DshRuntimeAdapter {
     );
     if (await exists(carrier)) {
       return {
-        args: [carrier, configPath],
+        args: [carrier, ...dshProfileArguments(configPath)],
         command: environment.NARRATIVEOS_DSH_RUNTIME_NODE ?? 'node',
         cwd: this.#options.workspaceRoot,
         env: runtimeEnvironment(
@@ -1112,6 +1112,7 @@ function runtimeEnvironment(
     if (source[name] !== undefined) environment[name] = source[name];
   }
   environment.DSH_CWD = options.workspaceRoot;
+  environment.DSH_HOME = join(options.dataRoot, '..');
   environment.DSH_DATA_ROOT = join(options.dataRoot, '..');
   environment.DSH_SESSION_ROOT = overrides.sessionRoot ?? options.dataRoot;
   environment.NARRATIVEOS_DSH_SKILL_ROOT = join(options.resourceRoot, 'skills');
@@ -1126,6 +1127,10 @@ function runtimeEnvironment(
   }
   if (apiKey !== undefined) environment[PROVIDER_API_KEY_ENV] = apiKey;
   return environment;
+}
+
+function dshProfileArguments(configPath: string): readonly string[] {
+  return ['--profile', 'sdk-minimal', '--patch', configPath];
 }
 
 export function compilePiAiProviders(

@@ -1,82 +1,44 @@
-- id: timer
-  name: '@deepseek-ai/cordis-plugin-timer'
-
-- id: llm
-  name: '@deepseek-ai/dsh-llm'
-
-- id: session
-  name: '@deepseek-ai/dsh-session'
-
-- id: session-title
-  name: '@deepseek-ai/dsh-session-title'
+# NarrativeOS isolated structured-output overlay for the shipped DSH sdk-minimal profile.
+# This legacy execution surface has no Skills, subagents, workflows, shell, or editor tools.
 
 - id: system-prompt
-  name: '@deepseek-ai/dsh-system-prompt'
   config:
     includeHarnessIdentity: false
     includeRuntimeContext: false
     persona: !!js process.env.DSH_SYSTEM_PROMPT
 
-- id: tools
-  name: '@deepseek-ai/dsh-tools'
-
-- id: agent
-  name: '@deepseek-ai/dsh-agent'
-
-- id: llm-retry
-  name: '@deepseek-ai/dsh-llm-retry'
-
-- id: jobs
-  name: '@deepseek-ai/dsh-jobs-local'
-
-- id: invariants
-  name: '@deepseek-ai/dsh-invariants'
-
-- id: session-invariant
-  name: '@deepseek-ai/dsh-session/invariant'
-
-- id: agent-invariant
-  name: '@deepseek-ai/dsh-agent/invariant'
-
-- id: scope-invariant
-  name: '@deepseek-ai/dsh-scope/invariant'
-
-- id: agent-loop-invariant
-  name: '@deepseek-ai/dsh-agent-loop/invariant'
-
-- id: agent-loop
-  name: '@deepseek-ai/dsh-agent-loop'
-  config:
-    agents: []
-
-- id: sdk-jsonrpc-server
-  name: '@deepseek-ai/dsh-sdk-jsonrpc-server'
-  config:
-    maxTokensAsSuccess: false
-
-- id: narrativeos-output-tool
-  name: '@deepseek-ai/dsh-mcp-client'
-  config:
-    transport: streamable-http
-    serverName: narrativeos
-    url: !!js process.env.NARRATIVEOS_KERNEL_TOOL_URL
-    headers:
-      Authorization: !!js process.env.NARRATIVEOS_KERNEL_TOOL_AUTHORIZATION
-    toolCallTimeoutMs: 15000
-    failOnStartupError: true
-    reconnect:
-      enabled: false
-
-- id: llm-pi-ai
-  name: '@deepseek-ai/dsh-llm-pi-ai'
-  config:
-    providers: !!js JSON.parse(process.env.NARRATIVEOS_DSH_PI_PROVIDERS_JSON ?? '{}')
-
 - id: sessions
-  name: '@deepseek-ai/dsh-session-persistence-jsonl'
   config:
-    root: !!js process.env.DSH_SESSION_ROOT ?? './.agent-sessions'
+    root: !!js process.env.DSH_SESSION_ROOT
     compression: none
 
-- id: session-checkpoints
-  name: '@deepseek-ai/dsh-session-checkpoint-policy'
+- id: llm-deepseek
+  disabled: true
+
+- id: persistent-bash
+  disabled: true
+
+- id: persistent-pwsh
+  disabled: true
+
+- id: str-replace-editor
+  disabled: true
+
+- insert:
+    - id: narrativeos-output-tool
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        transport: streamable-http
+        serverName: narrativeos
+        url: !!js process.env.NARRATIVEOS_KERNEL_TOOL_URL
+        headers:
+          Authorization: !!js process.env.NARRATIVEOS_KERNEL_TOOL_AUTHORIZATION
+        toolCallTimeoutMs: 15000
+        failOnStartupError: true
+        reconnect:
+          enabled: false
+
+    - id: llm-pi-ai
+      name: '@deepseek-ai/dsh-llm-pi-ai'
+      config:
+        providers: !!js JSON.parse(process.env.NARRATIVEOS_DSH_PI_PROVIDERS_JSON ?? '{}')

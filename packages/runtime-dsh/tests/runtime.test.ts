@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -317,16 +317,18 @@ test('reports a redacted phase diagnostic when a structured Agent cannot start',
 
 test('switches to a non-DeepSeek Provider and projects DSH reasoning, tool, subagent, and workflow events', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-events-'));
-  const resources = join(root, 'resources');
-  await mkdir(resources, { recursive: true });
-  await writeFile(join(resources, 'cordis.yml'), fakeRuntimeSource);
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    'cordis.yml',
+    fakeRuntimeSource,
+  );
   const releaseToolBinding = vi.fn();
   const projectTools = toolBindingProvider(releaseToolBinding);
   const runtime = new DshRuntimeAdapter({
     credentialResolver: { resolve: async () => 'sk-test-only' },
     dataRoot: join(root, 'sessions'),
     environment: {
-      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: process.execPath,
+      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable,
       PATH: process.env.PATH,
     },
     modelConfigurationProvider: modelConfigurationProvider(),
@@ -393,16 +395,18 @@ test('switches to a non-DeepSeek Provider and projects DSH reasoning, tool, suba
 
 test('falls back to closing the DSH client when chat cancellation is unsupported', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-cancel-fallback-'));
-  const resources = join(root, 'resources');
-  await mkdir(resources, { recursive: true });
-  await writeFile(join(resources, 'cordis.yml'), unsupportedChatCancelRuntimeSource);
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    'cordis.yml',
+    unsupportedChatCancelRuntimeSource,
+  );
   const releaseToolBinding = vi.fn();
   const projectTools = toolBindingProvider(releaseToolBinding);
   const runtime = new DshRuntimeAdapter({
     credentialResolver: { resolve: async () => 'sk-test-only' },
     dataRoot: join(root, 'sessions'),
     environment: {
-      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: process.execPath,
+      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable,
       PATH: process.env.PATH,
     },
     modelConfigurationProvider: modelConfigurationProvider(),
@@ -442,9 +446,11 @@ test('falls back to closing the DSH client when chat cancellation is unsupported
 
 test('does not prompt or fail when chat is cancelled during runtime initialization', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-cancel-initialize-'));
-  const resources = join(root, 'resources');
-  await mkdir(resources, { recursive: true });
-  await writeFile(join(resources, 'cordis.yml'), unsupportedChatCancelRuntimeSource);
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    'cordis.yml',
+    unsupportedChatCancelRuntimeSource,
+  );
   let releaseSettings: (() => void) | undefined;
   const settingsReady = new Promise<void>((resolve) => {
     releaseSettings = resolve;
@@ -453,7 +459,7 @@ test('does not prompt or fail when chat is cancelled during runtime initializati
     credentialResolver: { resolve: async () => 'sk-test-only' },
     dataRoot: join(root, 'sessions'),
     environment: {
-      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: process.execPath,
+      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable,
       PATH: process.env.PATH,
     },
     modelConfigurationProvider: {
@@ -492,10 +498,12 @@ test('does not prompt or fail when chat is cancelled during runtime initializati
 
 test('restores a session model selection across cold starts and falls back when it expires', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-model-selection-'));
-  const resources = join(root, 'resources');
   const dataRoot = join(root, 'dsh', 'sessions');
-  await mkdir(resources, { recursive: true });
-  await writeFile(join(resources, 'cordis.yml'), fakeRuntimeSource);
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    'cordis.yml',
+    fakeRuntimeSource,
+  );
 
   const createRuntime = (settings: TextModelSettings) => {
     const projectTools = toolBindingProvider();
@@ -505,7 +513,7 @@ test('restores a session model selection across cold starts and falls back when 
         credentialResolver: { resolve: async () => 'sk-test-only' },
         dataRoot,
         environment: {
-          NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: process.execPath,
+          NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable,
           PATH: process.env.PATH,
         },
         modelConfigurationProvider: modelConfigurationProvider(settings),
@@ -576,16 +584,18 @@ test('restores a session model selection across cold starts and falls back when 
 
 test('executes a Kernel structured Agent run with a non-DeepSeek Provider', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-agent-runtime-'));
-  const resources = join(root, 'resources');
-  await mkdir(resources, { recursive: true });
-  await writeFile(join(resources, 'agent-runtime.yml'), fakeRuntimeSource);
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    'agent-runtime.yml',
+    fakeRuntimeSource,
+  );
   const projectTools = toolBindingProvider(() => {}, { title: 'openai candidate' });
   const credentialResolver = { resolve: vi.fn(async () => 'sk-agent-test-only') };
   const runtime = new DshRuntimeAdapter({
     credentialResolver,
     dataRoot: join(root, 'sessions'),
     environment: {
-      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: process.execPath,
+      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable,
       PATH: process.env.PATH,
     },
     modelConfigurationProvider: modelConfigurationProvider(OPENAI_SETTINGS),
@@ -644,16 +654,18 @@ test('executes a Kernel structured Agent run with a non-DeepSeek Provider', asyn
 
 test('rejects a structured Agent model snapshot whose Profile ID does not match', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-agent-profile-mismatch-'));
-  const resources = join(root, 'resources');
-  await mkdir(resources, { recursive: true });
-  await writeFile(join(resources, 'agent-runtime.yml'), fakeRuntimeSource);
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    'agent-runtime.yml',
+    fakeRuntimeSource,
+  );
   const projectTools = toolBindingProvider(() => {}, { title: 'must not run' });
   const credentialResolver = { resolve: vi.fn(async () => 'sk-agent-test-only') };
   const runtime = new DshRuntimeAdapter({
     credentialResolver,
     dataRoot: join(root, 'sessions'),
     environment: {
-      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: process.execPath,
+      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable,
       PATH: process.env.PATH,
     },
     modelConfigurationProvider: modelConfigurationProvider(OPENAI_SETTINGS),
@@ -704,16 +716,18 @@ test('rejects a structured Agent model snapshot whose Profile ID does not match'
 
 test('resolves the persisted legacy loopback Provider ID to the current loopback Profile', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-agent-loopback-alias-'));
-  const resources = join(root, 'resources');
-  await mkdir(resources, { recursive: true });
-  await writeFile(join(resources, 'agent-runtime.yml'), fakeRuntimeSource);
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    'agent-runtime.yml',
+    fakeRuntimeSource,
+  );
   const projectTools = toolBindingProvider(() => {}, { title: 'loopback candidate' });
   const credentialResolver = { resolve: vi.fn(async () => 'must-not-be-read') };
   const runtime = new DshRuntimeAdapter({
     credentialResolver,
     dataRoot: join(root, 'sessions'),
     environment: {
-      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: process.execPath,
+      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable,
       PATH: process.env.PATH,
     },
     modelConfigurationProvider: modelConfigurationProvider(LOOPBACK_SETTINGS),
@@ -1212,16 +1226,14 @@ async function createStructuredAgentFixture(
     | null = { title: 'fixture output' },
 ) {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-agent-state-'));
-  const resources = join(root, 'resources');
-  await mkdir(resources, { recursive: true });
-  await writeFile(join(resources, 'agent-runtime.yml'), source);
+  const { executable, resources } = await installFakeDshRuntime(root, 'agent-runtime.yml', source);
   const projectTools = toolBindingProvider(() => {}, agentOutput);
   const runtime = new DshRuntimeAdapter({
     ...timing,
     credentialResolver: { resolve: async () => 'sk-agent-test-only' },
     dataRoot: join(root, 'sessions'),
     environment: {
-      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: process.execPath,
+      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable,
       PATH: process.env.PATH,
     },
     modelConfigurationProvider: modelConfigurationProvider(),
@@ -1238,6 +1250,28 @@ async function createStructuredAgentFixture(
     projectTools,
     runtime,
   };
+}
+
+async function installFakeDshRuntime(
+  root: string,
+  configFileName: 'agent-runtime.yml' | 'cordis.yml',
+  source: string,
+): Promise<{ readonly executable: string; readonly resources: string }> {
+  const resources = join(root, 'resources');
+  const executable = join(root, `fake-${configFileName}.cjs`);
+  const configPath = join(resources, configFileName);
+  await mkdir(resources, { recursive: true });
+  await writeFile(configPath, '[]\n');
+  await writeFile(
+    executable,
+    `#!/usr/bin/env node
+if (process.argv[2] !== '--profile' || process.argv[3] !== 'sdk-minimal' || process.argv[4] !== '--patch' || process.argv[5] !== ${JSON.stringify(configPath)}) {
+  throw new Error('Expected DSH sdk-minimal profile and patch arguments.');
+}
+${source}`,
+  );
+  await chmod(executable, 0o755);
+  return { executable, resources };
 }
 
 const reorderedOutputRuntimeSource = structuredRuntimeSource(`
