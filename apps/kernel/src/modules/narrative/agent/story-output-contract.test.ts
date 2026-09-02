@@ -85,7 +85,7 @@ describe('storyCoreInstructionQualityErrorCode', () => {
     expect(
       storyCoreInstructionQualityErrorCode(
         storyCoreCandidate(
-          '小禾是房屋唯一产权人；书面租约明确约定全部房租应付给小禾，老周未经授权分付，构成违约。小禾当场解除租约，老周主动签字结清并交还钥匙；她失去唯一稳定租客，两天后债务违约。弟弟拒绝通话只作为当下的关系结果。',
+          '房屋登记在小禾名下；书面租约明确约定全部房租应付给小禾，老周未经授权分付，构成违约。小禾当场解除租约，老周主动签字结清并交还钥匙；她失去唯一稳定租客，两天后债务违约。弟弟拒绝通话只作为当下的关系结果。',
         ),
         strictLogicInstruction(),
       ),
