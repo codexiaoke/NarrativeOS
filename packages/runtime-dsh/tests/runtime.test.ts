@@ -156,6 +156,7 @@ test('routes ordinary creator language without teaching users internal tools', (
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('调用 narrative.list_characters 读取现有人物设计');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('调用 characters.save_design');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须调用 characters.revise_design');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('绝不能提交 summary');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('只提交变化部分');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得把房间、遗物等道具泛化成遗产');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('停止在人物设计边界');
