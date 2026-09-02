@@ -31,6 +31,7 @@ import type { ResearchRuntimePort } from '../../platform/research-runtime/resear
 import { MainAgentStoryService } from './main-agent-story/main-agent-story-service';
 import { MainAgentCharacterService } from './main-agent-character/main-agent-character-service';
 import { MainAgentStorylineService } from './main-agent-storyline/main-agent-storyline-service';
+import { MainAgentScreenplayService } from './main-agent-screenplay/main-agent-screenplay-service';
 
 export { NarrativeError } from './domain/narrative';
 
@@ -68,6 +69,15 @@ export function createMainAgentStorylineService(options: {
   readonly projectScopes: ProjectScopeResolver;
 }): MainAgentStorylineService {
   return new MainAgentStorylineService(options);
+}
+
+export function createMainAgentScreenplayService(options: {
+  readonly logger: Logger;
+  readonly plots: NarrativePlotService;
+  readonly projectScopes: ProjectScopeResolver;
+  readonly scripts: StructuredScriptService;
+}): MainAgentScreenplayService {
+  return new MainAgentScreenplayService(options);
 }
 
 export function createTemporalNarrativeGraphService(options: {

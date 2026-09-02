@@ -11,15 +11,13 @@ import {
 describe('mergeStorylineDesignContent', () => {
   it('为 AI 省略的非集尾钩子补 null', () => {
     const [first, second] = storyline().events;
-    if (first === undefined || second === undefined) throw new Error('Test storyline is incomplete.');
+    if (first === undefined || second === undefined)
+      throw new Error('Test storyline is incomplete.');
     const input = storylineSaveDesignArgumentsSchema.parse({
       changeKey: 'create-storyline',
       episodes: [
         {
-          events: [
-            omitGeneratedFields(first, true),
-            omitGeneratedFields(second),
-          ],
+          events: [omitGeneratedFields(first, true), omitGeneratedFields(second)],
         },
       ],
       instruction: '创建正式故事线。',
@@ -32,7 +30,8 @@ describe('mergeStorylineDesignContent', () => {
 
   it('归一化 AI 误序列化的 episodes JSON 文本', () => {
     const [first, second] = storyline().events;
-    if (first === undefined || second === undefined) throw new Error('Test storyline is incomplete.');
+    if (first === undefined || second === undefined)
+      throw new Error('Test storyline is incomplete.');
     const input = storylineSaveDesignArgumentsSchema.parse({
       changeKey: 'create-serialized-storyline',
       episodes: JSON.stringify([
@@ -120,6 +119,8 @@ function omitGeneratedFields(
     sequenceInEpisode: _sequenceInEpisode,
     ...toolEvent
   } = event;
+  void _episodeNumber;
+  void _sequenceInEpisode;
   return omitEpisodeEndHook ? toolEvent : { ...toolEvent, episodeEndHook };
 }
 

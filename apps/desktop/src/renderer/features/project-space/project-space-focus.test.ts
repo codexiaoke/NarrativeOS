@@ -31,6 +31,8 @@ describe('projectSpaceFocusFromTool', () => {
     ['narrative.get_story_knowledge', undefined, 'story', 'overview', '故事知识'],
     ['plot.get_plan', undefined, 'script', 'episodes', '分集规划'],
     ['script.get_episode', { episodeNumber: 2 }, 'script', 'episodes', '第 2 集'],
+    ['screenplay.get_context', { episodeNumber: 2 }, 'script', 'episodes', '第 2 集'],
+    ['screenplay.save_episode', { episodeNumber: 2 }, 'script', 'episodes', '第 2 集'],
     ['script.get_scene', { sceneId: ENTITY_ID }, 'script', 'scenes', '场景'],
     [
       'script.start_episode_draft',

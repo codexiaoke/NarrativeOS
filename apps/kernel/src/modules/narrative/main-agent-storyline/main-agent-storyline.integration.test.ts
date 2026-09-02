@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import {
   createNarrativeCommitMainAgentCharacterDesignRequest,
+  createNarrativeCommitMainAgentScreenplayEpisodeRequest,
   createNarrativeCommitMainAgentStorylineDesignRequest,
   createNarrativeGetMainAgentStorylineDesignRequest,
   createNarrativeInitializeRequest,
@@ -13,6 +14,7 @@ import {
   type CompleteStoryDocument,
   type DeliveryClassificationSelection,
   type MainAgentCharacterDesignContent,
+  type MainAgentScreenplayEpisodeContent,
   type MainAgentStorylineDesignContent,
 } from '@narrativeos/contracts';
 import Database from 'better-sqlite3';
@@ -164,6 +166,38 @@ describe('main-agent storyline commit', () => {
       },
     });
 
+    const screenplayIdempotencyKey = randomUUID();
+    const screenplayRequest = createNarrativeCommitMainAgentScreenplayEpisodeRequest(randomUUID(), {
+      content: episodeOneScreenplay(),
+      idempotencyKey: screenplayIdempotencyKey,
+      instruction: '只把第一集写成可读、可表演的完整文学剧本。',
+      modelId: 'mimo-v2.5-pro',
+      projectId,
+      providerId: 'deepseek-official',
+      skillName: 'screenplay-writing',
+      skillVersion: '1',
+    });
+    const screenplayCommit = await service.handle(screenplayRequest);
+    expect(screenplayCommit).toMatchObject({
+      ok: true,
+      operation: 'narrative.commitMainAgentScreenplayEpisode',
+      result: {
+        completionLevel: 'formal_episode_script',
+        dialogueLineCount: 3,
+        episodeNumber: 1,
+        sceneCount: 3,
+        version: 1,
+      },
+    });
+    const screenplayReplay = await service.handle({
+      ...screenplayRequest,
+      requestId: randomUUID(),
+    });
+    expect(screenplayReplay).toMatchObject({
+      ok: true,
+      result: { episodeNumber: 1, version: 1 },
+    });
+
     const database = new Database(databasePath, { readonly: true });
     const knowledgeHead = database
       .prepare(
@@ -178,10 +212,21 @@ describe('main-agent storyline commit', () => {
             (SELECT count(*) FROM story_events) AS legacyEvents,
             (SELECT count(*) FROM story_knowledge_events) AS knowledgeEvents,
             (SELECT count(*) FROM narrative_storyline_design_versions) AS storylineVersions,
-            (SELECT count(*) FROM narrative_main_agent_storyline_commits) AS commits`,
+            (SELECT count(*) FROM narrative_main_agent_storyline_commits) AS commits,
+            (SELECT count(*) FROM narrative_episode_contracts) AS episodeContracts,
+            (SELECT count(*) FROM narrative_screenplay_episode_bindings) AS episodeBindings,
+            (SELECT count(*) FROM narrative_structured_script_versions) AS scriptVersions`,
         )
         .get(),
-    ).toEqual({ commits: 2, knowledgeEvents: 9, legacyEvents: 0, storylineVersions: 2 });
+    ).toEqual({
+      commits: 2,
+      episodeBindings: 1,
+      episodeContracts: 3,
+      knowledgeEvents: 9,
+      legacyEvents: 0,
+      scriptVersions: 1,
+      storylineVersions: 2,
+    });
     database.close();
 
     const knowledge = await service.handle(
@@ -394,5 +439,35 @@ function storyline(): MainAgentStorylineDesignContent {
       }),
     ),
     summary: '九个正式事件把三集查证、信息差、选择和关系代价连接为单向因果链。',
+  };
+}
+
+function episodeOneScreenplay(): MainAgentScreenplayEpisodeContent {
+  return {
+    episodeNumber: 1,
+    scenes: ['e1a', 'e1b', 'e1c'].map((storylineEventKey, index) => ({
+      elements: [
+        {
+          kind: 'action' as const,
+          text: `林遥把第${String(index + 1)}份记录放到灯箱上，逐项核对编号。`,
+        },
+        {
+          characterKey: index === 1 ? 'father' : 'daughter',
+          deliveryIntent: '短句，不解释多余背景。',
+          emotionalIntent: '压住情绪，只追问眼前证据。',
+          kind: 'dialogue' as const,
+          presentation: 'on_screen' as const,
+          targetDurationMilliseconds: null,
+          text: index === 1 ? '别再翻了。' : '这个编号，对不上。',
+        },
+      ],
+      entryText: '灯箱亮起，纸面细节进入可见范围。',
+      exitText: '新矛盾被固定，下一次核验已无法回避。',
+      heading: `内景·照相馆暗房·日·第${String(index + 1)}场`,
+      productionNotes: '保持动作清楚、对白克制。',
+      storylineEventKey,
+      summary: `林遥通过第${String(index + 1)}层核验推进事实并承受关系压力。`,
+    })),
+    title: '第1层证据',
   };
 }

@@ -681,6 +681,8 @@ describe('NarrativeToolGateway', () => {
         'production.prepare_directing_prerequisites',
         'project.get_overview',
         'project.list_sources',
+        'screenplay.get_context',
+        'screenplay.save_episode',
         'story.save_design',
         'storyline.save_design',
         'storyline.revise_design',
@@ -752,6 +754,15 @@ describe('NarrativeToolGateway', () => {
     expect(
       catalog.tools.find((tool) => tool.name === 'storyline.get_context')?.description,
     ).toContain('不要再分别调用');
+    expect(
+      catalog.tools.find((tool) => tool.name === 'screenplay.get_context')?.description,
+    ).toContain('一次读取');
+    const screenplayDescription = catalog.tools.find(
+      (tool) => tool.name === 'screenplay.save_episode',
+    )?.description;
+    expect(screenplayDescription).toContain('screenplay-writing');
+    expect(screenplayDescription).toContain('不创建后台任务');
+    expect(screenplayDescription).toContain('不创建下一集');
     expect(
       catalog.tools.find((tool) => tool.name === 'workflow.start_current_stage')?.description,
     ).toContain('已阻塞的一条龙时必须改用 workflow.resume_autonomous_creation');

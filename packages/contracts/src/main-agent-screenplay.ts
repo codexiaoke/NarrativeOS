@@ -1,0 +1,155 @@
+import { z } from 'zod';
+
+import { aiProviderProfileIdSchema, textModelIdSchema } from './ai-provider';
+import { characterDesignKeySchema } from './main-agent-character';
+import { storylineEventKeySchema } from './main-agent-storyline';
+import { projectIdSchema } from './project';
+import {
+  PROTOCOL_VERSION,
+  idempotencyKeySchema,
+  protocolErrorSchema,
+  protocolVersionSchema,
+  requestIdSchema,
+} from './protocol';
+
+export const NARRATIVE_COMMIT_MAIN_AGENT_SCREENPLAY_EPISODE_OPERATION =
+  'narrative.commitMainAgentScreenplayEpisode' as const;
+
+export const mainAgentScreenplaySkillNameSchema = z.literal('screenplay-writing');
+const screenplayText = (maximum: number) => z.string().trim().min(1).max(maximum);
+
+export const mainAgentScreenplayElementSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('action'),
+      text: screenplayText(8_000),
+    })
+    .strict(),
+  z
+    .object({
+      characterKey: characterDesignKeySchema,
+      deliveryIntent: screenplayText(500),
+      emotionalIntent: screenplayText(500),
+      kind: z.literal('dialogue'),
+      presentation: z
+        .enum(['off_screen', 'on_screen', 'voice_over'])
+        .optional()
+        .default('on_screen'),
+      targetDurationMilliseconds: z.number().int().min(100).max(120_000).nullable().default(null),
+      text: screenplayText(2_000),
+    })
+    .strict(),
+  z
+    .object({
+      audibility: z.enum(['audible', 'inaudible', 'unspecified']).default('unspecified'),
+      characterKeys: z.array(characterDesignKeySchema).max(20),
+      duration: z.enum(['short', 'medium', 'long']).default('short'),
+      kind: z.literal('performance'),
+      note: screenplayText(1_000),
+      performanceKind: z.enum([
+        'breath',
+        'hesitation',
+        'nonverbal_vocalization',
+        'pause',
+        'reaction',
+        'silence',
+      ]),
+    })
+    .strict(),
+]);
+
+export const mainAgentScreenplaySceneSchema = z
+  .object({
+    elements: z.array(mainAgentScreenplayElementSchema).min(1).max(60),
+    entryText: z.string().trim().max(4_000).default(''),
+    exitText: z.string().trim().max(4_000).default(''),
+    heading: screenplayText(200),
+    productionNotes: z.string().trim().max(4_000).default(''),
+    storylineEventKey: storylineEventKeySchema,
+    summary: screenplayText(2_000),
+  })
+  .strict();
+
+export const mainAgentScreenplayEpisodeContentSchema = z
+  .object({
+    episodeNumber: z.number().int().min(1).max(1_000),
+    scenes: z.array(mainAgentScreenplaySceneSchema).min(1).max(100),
+    title: screenplayText(120),
+  })
+  .strict();
+
+export const mainAgentScreenplayCommitResultSchema = z
+  .object({
+    actionBlockCount: z.number().int().min(0),
+    committedAt: z.iso.datetime(),
+    completionLevel: z.literal('formal_episode_script'),
+    dialogueLineCount: z.number().int().min(0),
+    episodeNumber: z.number().int().min(1).max(1_000),
+    performanceBeatCount: z.number().int().min(0),
+    sceneCount: z.number().int().min(1).max(100),
+    skillName: mainAgentScreenplaySkillNameSchema,
+    skillVersion: z.string().trim().min(1).max(80),
+    version: z.number().int().min(1),
+  })
+  .strict();
+
+export const narrativeCommitMainAgentScreenplayEpisodeRequestSchema = z
+  .object({
+    operation: z.literal(NARRATIVE_COMMIT_MAIN_AGENT_SCREENPLAY_EPISODE_OPERATION),
+    payload: z
+      .object({
+        content: mainAgentScreenplayEpisodeContentSchema,
+        idempotencyKey: idempotencyKeySchema,
+        instruction: z.string().trim().min(1).max(4_000),
+        modelId: textModelIdSchema,
+        projectId: projectIdSchema,
+        providerId: aiProviderProfileIdSchema,
+        skillName: mainAgentScreenplaySkillNameSchema,
+        skillVersion: z.string().trim().min(1).max(80),
+      })
+      .strict(),
+    protocolVersion: protocolVersionSchema,
+    requestId: requestIdSchema,
+  })
+  .strict();
+
+export const narrativeCommitMainAgentScreenplayEpisodeResponseSchema = z.discriminatedUnion('ok', [
+  z
+    .object({
+      ok: z.literal(true),
+      operation: z.literal(NARRATIVE_COMMIT_MAIN_AGENT_SCREENPLAY_EPISODE_OPERATION),
+      protocolVersion: protocolVersionSchema,
+      requestId: requestIdSchema,
+      result: mainAgentScreenplayCommitResultSchema,
+    })
+    .strict(),
+  z
+    .object({
+      error: protocolErrorSchema,
+      ok: z.literal(false),
+      operation: z.literal(NARRATIVE_COMMIT_MAIN_AGENT_SCREENPLAY_EPISODE_OPERATION),
+      protocolVersion: protocolVersionSchema,
+      requestId: requestIdSchema,
+    })
+    .strict(),
+]);
+
+export type MainAgentScreenplayEpisodeContent = z.infer<
+  typeof mainAgentScreenplayEpisodeContentSchema
+>;
+export type MainAgentScreenplayCommitResult = z.infer<typeof mainAgentScreenplayCommitResultSchema>;
+export type NarrativeCommitMainAgentScreenplayEpisodeRequest = z.infer<
+  typeof narrativeCommitMainAgentScreenplayEpisodeRequestSchema
+>;
+
+export function createNarrativeCommitMainAgentScreenplayEpisodeRequest(
+  requestId: string,
+  payload: NarrativeCommitMainAgentScreenplayEpisodeRequest['payload'],
+): NarrativeCommitMainAgentScreenplayEpisodeRequest {
+  return narrativeCommitMainAgentScreenplayEpisodeRequestSchema.parse({
+    operation: NARRATIVE_COMMIT_MAIN_AGENT_SCREENPLAY_EPISODE_OPERATION,
+    payload,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}

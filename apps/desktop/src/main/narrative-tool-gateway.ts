@@ -13,6 +13,7 @@ import {
   narrativeStartCurrentStoryStageAgentRunResponseSchema,
   storylineProposalSchema,
   worldBuildingProposalSchema,
+  type MainAgentCharacterDesignContent,
   type StoryAgentProvider,
   type TextModelSettings,
 } from '@narrativeos/contracts';
@@ -42,6 +43,10 @@ import {
   storylineReviseDesignArgumentsSchema,
   storylineSaveDesignArgumentsSchema,
 } from './project-main-agent-storyline-tool-service';
+import {
+  ProjectMainAgentScreenplayToolService,
+  screenplaySaveEpisodeArgumentsSchema,
+} from './project-main-agent-screenplay-tool-service';
 import { ProjectAutonomousCreationToolService } from './project-autonomous-creation-tool-service';
 import { ProjectDirectingToolService } from './project-directing-tool-service';
 import { ProjectProductionPreparationService } from './project-production-preparation-service';
@@ -138,6 +143,7 @@ interface ProjectCapability {
   readonly kind: 'project';
   readonly modelSelection: RuntimeModelSelection;
   readonly projectId: string | null;
+  screenplaySaveAttempts: number;
   storylineSaveAttempts: number;
 }
 
@@ -242,6 +248,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       kind: 'project',
       modelSelection: selection,
       projectId,
+      screenplaySaveAttempts: 0,
       storylineSaveAttempts: 0,
     };
     const binding = this.#issueCapability(capability);
@@ -249,6 +256,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       ...binding,
       beginTurn: () => {
         capability.characterSaveAttempts = 0;
+        capability.screenplaySaveAttempts = 0;
         capability.storylineSaveAttempts = 0;
       },
     };
@@ -376,6 +384,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       async () => (await queries.listCharacters()).characterDesign,
     );
     const mainAgentStoryline = new ProjectMainAgentStorylineToolService(
+      this.#kernel,
+      capability.projectId,
+      capability.modelSelection,
+    );
+    const mainAgentScreenplay = new ProjectMainAgentScreenplayToolService(
       this.#kernel,
       capability.projectId,
       capability.modelSelection,
@@ -589,6 +602,99 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         inputSchema: scriptGetEpisodeArgumentsSchema.shape,
       },
       async ({ episodeNumber }) => runTool(() => queries.getScriptEpisode(episodeNumber)),
+    );
+    server.registerTool(
+      'screenplay.get_context',
+      {
+        description:
+          '一次读取当前可见主 Agent 写作或修改某一集完整文学剧本所需的精简上下文：项目时长、正式故事真相与结局、该集大纲、人物状态、关系、该集正式故事线事件，以及现有正式分集剧本。剧本任务只调用这一个读取工具。',
+        inputSchema: scriptGetEpisodeArgumentsSchema.shape,
+      },
+      async ({ episodeNumber }) =>
+        runTool(async () => {
+          const [overview, characters, storylineDesign] = await Promise.all([
+            queries.getProjectOverview(),
+            queries.listCharacters(),
+            mainAgentStoryline.getDesign(),
+          ]);
+          if (overview.narrative === null || characters.characterDesign === null) {
+            throw new ProjectAgentToolError(
+              'SCREENPLAY_PREREQUISITES_REQUIRED',
+              '请先完成正式故事和人物设计。',
+            );
+          }
+          if (storylineDesign === null) {
+            throw new ProjectAgentToolError('STORYLINE_DESIGN_REQUIRED', '请先完成正式故事线。');
+          }
+          const episode = overview.narrative.completeStory?.episodes.find(
+            (candidate) => candidate.episodeNumber === episodeNumber,
+          );
+          if (episode === undefined) {
+            throw new ProjectAgentToolError(
+              'EPISODE_NOT_FOUND',
+              `正式故事中没有第 ${String(episodeNumber)} 集。`,
+            );
+          }
+          let currentEpisode: unknown = null;
+          try {
+            const existing = await queries.getScriptEpisode(episodeNumber);
+            currentEpisode = existing.state === 'ready' ? stripInternalIds(existing.script) : null;
+          } catch (error) {
+            if (!(error instanceof ProjectAgentToolError) || error.code !== 'EPISODE_NOT_FOUND') {
+              throw error;
+            }
+          }
+          return {
+            characterDesign: compactCharacterContext(
+              characters.characterDesign.content,
+              episodeNumber,
+            ),
+            contractVersion: 1,
+            currentEpisode,
+            episode,
+            project: overview.project,
+            story: {
+              ending: overview.narrative.completeStory?.ending,
+              logline: overview.narrative.logline,
+              storyTruth: overview.narrative.completeStory?.causalSpine.storyTruth,
+              themeDirection: overview.narrative.themeDirection,
+              title: overview.narrative.title,
+            },
+            storyline: {
+              events: storylineDesign.content.events.filter(
+                (event) => event.episodeNumber === episodeNumber,
+              ),
+              previousEpisodeEnd:
+                storylineDesign.content.events
+                  .filter((event) => event.episodeNumber < episodeNumber)
+                  .sort(
+                    (left, right) =>
+                      right.episodeNumber - left.episodeNumber ||
+                      right.sequenceInEpisode - left.sequenceInEpisode,
+                  )[0] ?? null,
+              summary: storylineDesign.content.summary,
+            },
+          };
+        }),
+    );
+    server.registerTool(
+      'screenplay.save_episode',
+      {
+        description:
+          '仅在当前可见主 Agent 已加载 screenplay-writing 技能并调用一次 screenplay.get_context 后使用。按正式故事线事件顺序提交某一集完整可读、可表演的文学剧本；每个事件对应一个场景，每场包含可见动作，并使用正式 characterKey 标记对白和表演人物。一次原子写入现有正式剧情规划与结构化剧本，立即成为该集当前正式版本，不创建后台任务、子 Agent 或待确认候选。一轮最多调用两次；只保存用户要求的这一集，不创建下一集、导演、镜头或分镜。',
+        inputSchema: screenplaySaveEpisodeArgumentsSchema.shape,
+      },
+      async (arguments_) =>
+        runTool(() => {
+          capability.screenplaySaveAttempts += 1;
+          if (capability.screenplaySaveAttempts > 2) {
+            throw new ProjectAgentToolError(
+              'SCREENPLAY_SAVE_RETRY_LIMIT_REACHED',
+              '本轮分集剧本已尝试保存两次。请停止重试并向用户说明未完成。',
+            );
+          }
+          return mainAgentScreenplay.saveEpisode(arguments_);
+        }),
     );
     server.registerTool(
       'script.get_scene',
@@ -1451,6 +1557,31 @@ function distanceToDialogueIndex(value: unknown, target: number): number {
     ...value
       .filter((entry): entry is number => typeof entry === 'number' && Number.isInteger(entry))
       .map((entry) => Math.abs(entry - target)),
+  );
+}
+
+function compactCharacterContext(
+  design: MainAgentCharacterDesignContent,
+  episodeNumber: number,
+): MainAgentCharacterDesignContent {
+  return {
+    ...design,
+    characters: design.characters.map((character) => ({
+      ...character,
+      episodeStates: character.episodeStates.filter(
+        (state) => state.episodeNumber === episodeNumber,
+      ),
+    })),
+  };
+}
+
+function stripInternalIds(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripInternalIds);
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([key]) => !/(?:^|[A-Z_])(?:id|ids)$/iu.test(key))
+      .map(([key, entry]) => [key, stripInternalIds(entry)]),
   );
 }
 

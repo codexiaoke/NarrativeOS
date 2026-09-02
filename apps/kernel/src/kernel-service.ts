@@ -20,6 +20,7 @@ import {
   NARRATIVE_ANALYZE_STRUCTURED_SCRIPT_OPERATION,
   NARRATIVE_CREATE_PROPOSITION_OPERATION,
   NARRATIVE_COMMIT_MAIN_AGENT_CHARACTER_DESIGN_OPERATION,
+  NARRATIVE_COMMIT_MAIN_AGENT_SCREENPLAY_EPISODE_OPERATION,
   NARRATIVE_COMMIT_MAIN_AGENT_STORYLINE_DESIGN_OPERATION,
   NARRATIVE_GET_MAIN_AGENT_STORYLINE_DESIGN_OPERATION,
   NARRATIVE_COMMIT_MAIN_AGENT_STORY_CORE_OPERATION,
@@ -47,6 +48,7 @@ import {
   NARRATIVE_SET_CLASSIFICATION_OPERATION,
   narrativeCommitMainAgentStoryCoreRequestSchema,
   narrativeCommitMainAgentCharacterDesignRequestSchema,
+  narrativeCommitMainAgentScreenplayEpisodeRequestSchema,
   narrativeCommitMainAgentStorylineDesignRequestSchema,
   narrativeGetMainAgentStorylineDesignRequestSchema,
   NARRATIVE_SET_AUDIENCE_DISCLOSURE_STATE_OPERATION,
@@ -347,6 +349,7 @@ import {
   createScriptReleaseService,
   createNarrativeService,
   createMainAgentCharacterService,
+  createMainAgentScreenplayService,
   createMainAgentStorylineService,
   createMainAgentStoryService,
   createTemporalNarrativeGraphService,
@@ -545,6 +548,12 @@ export async function createKernelService(options: {
   const structuredScript = createStructuredScriptService({
     logger: options.logger,
     projectScopes: workspaceProjects,
+  });
+  const mainAgentScreenplays = createMainAgentScreenplayService({
+    logger: options.logger,
+    plots: narrativePlot,
+    projectScopes: workspaceProjects,
+    scripts: structuredScript,
   });
   const screenplayAgents = createScreenplayAgentService({
     finalization: storyFinalization,
@@ -772,6 +781,11 @@ export async function createKernelService(options: {
   commandBus.register(NARRATIVE_COMMIT_MAIN_AGENT_STORYLINE_DESIGN_OPERATION, async (payload) => {
     return mainAgentStorylines.commit(
       narrativeCommitMainAgentStorylineDesignRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(NARRATIVE_COMMIT_MAIN_AGENT_SCREENPLAY_EPISODE_OPERATION, async (payload) => {
+    return mainAgentScreenplays.commit(
+      narrativeCommitMainAgentScreenplayEpisodeRequestSchema.shape.payload.parse(payload),
     );
   });
   queryBus.register(NARRATIVE_GET_MAIN_AGENT_STORYLINE_DESIGN_OPERATION, async (payload) => {
@@ -1592,6 +1606,7 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === PROJECT_REVOKE_DELIVERY_BRIEF_OPERATION ||
     operation === NARRATIVE_INITIALIZE_OPERATION ||
     operation === NARRATIVE_COMMIT_MAIN_AGENT_CHARACTER_DESIGN_OPERATION ||
+    operation === NARRATIVE_COMMIT_MAIN_AGENT_SCREENPLAY_EPISODE_OPERATION ||
     operation === NARRATIVE_COMMIT_MAIN_AGENT_STORYLINE_DESIGN_OPERATION ||
     operation === NARRATIVE_COMMIT_MAIN_AGENT_STORY_CORE_OPERATION ||
     operation === NARRATIVE_CREATE_STORY_ENTITY_OPERATION ||

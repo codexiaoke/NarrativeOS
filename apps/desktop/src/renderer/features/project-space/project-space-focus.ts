@@ -17,6 +17,8 @@ const PROJECT_TOOL_NAMES = [
   'narrative.get_entity',
   'plot.get_plan',
   'script.get_episode',
+  'screenplay.get_context',
+  'screenplay.save_episode',
   'script.get_scene',
   'script.review_episode_candidate',
   'script.start_episode_draft',
@@ -178,7 +180,11 @@ export function projectSpaceFocusFromTool(
           }),
     };
   }
-  if (toolName === 'script.get_episode') {
+  if (
+    toolName === 'script.get_episode' ||
+    toolName === 'screenplay.get_context' ||
+    toolName === 'screenplay.save_episode'
+  ) {
     const episodeNumber = episodeNumberInput(event.input);
     if (episodeNumber === null) return null;
     return {

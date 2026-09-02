@@ -162,6 +162,11 @@ test('routes ordinary creator language without teaching users internal tools', (
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('故事线必须是可供剧本直接使用的单向因果脊柱');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('调用 storyline.revise_design');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('停止在正式故事线边界');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须先调用 skill 加载 screenplay-writing');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('只调用一次 screenplay.get_context');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('调用 screenplay.save_episode 一次');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得调用旧 script.start_episode_draft');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不继续下一集、导演、镜头或分镜');
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('workflow.start_story_creation');
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('workflow.get_story_creation_status');
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('复杂分析任务可拆给子 Agent');

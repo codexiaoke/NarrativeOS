@@ -152,6 +152,10 @@ import {
   narrativeGetMainAgentStorylineDesignResponseSchema,
 } from './main-agent-storyline';
 import {
+  narrativeCommitMainAgentScreenplayEpisodeRequestSchema,
+  narrativeCommitMainAgentScreenplayEpisodeResponseSchema,
+} from './main-agent-screenplay';
+import {
   narrativeCreatePropositionRequestSchema,
   narrativeCreatePropositionResponseSchema,
   narrativeGetAudienceDisclosureRequestSchema,
@@ -409,6 +413,7 @@ export const kernelRequestSchema = z.union([
   narrativeCommitMainAgentCharacterDesignRequestSchema,
   narrativeCommitMainAgentStorylineDesignRequestSchema,
   narrativeGetMainAgentStorylineDesignRequestSchema,
+  narrativeCommitMainAgentScreenplayEpisodeRequestSchema,
   narrativeGetOverviewRequestSchema,
   narrativeGetOntologyRequestSchema,
   narrativeCreateStoryEntityRequestSchema,
@@ -568,6 +573,7 @@ export const kernelResponseSchema = z.union([
   narrativeCommitMainAgentCharacterDesignResponseSchema,
   narrativeCommitMainAgentStorylineDesignResponseSchema,
   narrativeGetMainAgentStorylineDesignResponseSchema,
+  narrativeCommitMainAgentScreenplayEpisodeResponseSchema,
   narrativeGetOverviewResponseSchema,
   narrativeGetOntologyResponseSchema,
   narrativeCreateStoryEntityResponseSchema,
