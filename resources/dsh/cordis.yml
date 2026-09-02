@@ -12,6 +12,14 @@
     root: !!js process.env.DSH_SESSION_ROOT
     compression: none
 
+# MiMo exposes a 1M-token window, so the harness default 80% pressure threshold
+# would replay large creative tool payloads for many turns before compacting.
+- id: compaction-basic
+  config:
+    thresholdRatio: 0.05
+    retainTokens: 8000
+    maxTokens: 1200
+
 - id: llm-deepseek
   disabled: true
 
