@@ -274,10 +274,12 @@ function explicitStoryLogicErrorCode(
       normalizedInstruction,
     );
   const claimsPermanentContactLoss =
-    /(?:永远|永久|最后|唯一).{0,24}(?:联系|和解|机会|通道|可能|知道.{0,8}下落)/u.test(
+    /(?:永远|永久|最后|唯一)[^，。；！？—]{0,24}(?:联系|和解|机会|通道|可能|知道[^，。；！？—]{0,8}下落)/u.test(
       candidateText,
     ) ||
-    /(?:联系|和解|机会|通道).{0,24}(?:永远|永久|最后|唯一)/u.test(candidateText);
+    /(?:联系|和解|机会|通道)[^，。；！？—]{0,24}(?:永远|永久|最后|唯一)/u.test(
+      candidateText,
+    );
 
   if (forbidsTemporaryContactAsPermanent && claimsPermanentContactLoss) {
     return 'STORY_CORE_PERMANENCE_CONSTRAINT_FAILED';
