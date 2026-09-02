@@ -676,7 +676,7 @@ describe('NarrativeToolGateway', () => {
         'production.prepare_directing_prerequisites',
         'project.get_overview',
         'project.list_sources',
-        'story.save_core',
+        'story.save_design',
         'script.get_episode',
         'script.get_scene',
         'script.review_episode_candidate',
@@ -719,11 +719,11 @@ describe('NarrativeToolGateway', () => {
     expect(autonomousDescription).toContain('storyboard.autonomously_remake_scene');
     expect(autonomousDescription).toContain('resume_autonomous_creation');
     const storyDescription = catalog.tools.find(
-      (tool) => tool.name === 'story.save_core',
+      (tool) => tool.name === 'story.save_design',
     )?.description;
     expect(storyDescription).toContain('story-design');
     expect(storyDescription).toContain('不启动子 Agent');
-    expect(storyDescription).toContain('只保存故事');
+    expect(storyDescription).toContain('全剧故事设计');
     expect(
       catalog.tools.find((tool) => tool.name === 'workflow.start_current_stage')?.description,
     ).toContain('已阻塞的一条龙时必须改用 workflow.resume_autonomous_creation');
@@ -1096,12 +1096,14 @@ describe('NarrativeToolGateway', () => {
 
     const result = await client.callTool({
       arguments: storySaveArguments(),
-      name: 'story.save_core',
+      name: 'story.save_design',
     });
 
     expect(result.isError).not.toBe(true);
     expect(result.structuredContent).toMatchObject({
-      message: '正式故事核心已经保存。',
+      completionLevel: 'full_story_design',
+      episodeCount: 3,
+      message: '完整故事设计已经保存。',
       skillName: 'story-design',
       title: '最后一张底片',
       version: 2,
@@ -2352,6 +2354,56 @@ function storyKnowledgeRevision(
 function storySaveArguments() {
   return {
     changeKey: 'old-photo-studio-v1',
+    completeStory: {
+      causalSpine: {
+        causalChain: [
+          {
+            cause: '母亲在照相馆交接现场拍下完整的账本证据。',
+            effect: '家族长辈以女儿的安全要挟父亲隐瞒照片和账本。',
+          },
+          {
+            cause: '父亲因恐惧选择沉默，并默认旧员工承担嫌疑。',
+            effect: '女儿误解父亲直接伤害母亲，愤怒离开家庭多年。',
+          },
+          {
+            cause: '封存的最后一卷底片在拆迁倒计时前重新出现。',
+            effect: '父女必须补齐证据、公开真相，并分别承担自己的代价。',
+          },
+        ],
+        setupPayoffs: [
+          {
+            introducedInEpisode: 1,
+            payoff: '第三集划痕与账本编号重合，形成完整证据。',
+            payoffEpisode: 3,
+            setup: '第一集底片边缘出现三道重复划痕。',
+          },
+        ],
+        storyTruth:
+          '母亲发现家族长辈挪用公款后主动带走部分证据，父亲没有伤害她，却因恐惧选择沉默并让旧员工背负嫌疑。母亲离开是为了保存证据和保护年幼女儿；最后一张底片留下了账本编号、拍摄时间和她对整件事的完整说明。',
+      },
+      ending: {
+        centralQuestionAnswer:
+          '父女在拆迁前还原母亲主动离开的真实原因，用完整证据洗清旧员工的嫌疑，并公开父亲当年选择沉默所造成的伤害。',
+        cost: '父亲失去家族支持，照相馆也无法保住。',
+        finalState: '照相馆被拆除，证据完成备份，父女带着母亲影像离开。',
+        protagonistChoice: '女儿选择公开证据，同时拒绝替父亲粉饰当年的沉默。',
+        relationshipOutcome: '父女没有立刻恢复亲密，但建立了不再隐瞒的新关系。',
+      },
+      episodes: [1, 2, 3].map((episodeNumber) => ({
+        closingHook: `第${String(episodeNumber)}集以新证据或最终选择结束。`,
+        complication: `第${String(episodeNumber)}集调查触动家族利益并遭到阻止。`,
+        decision: `女儿依据第${String(episodeNumber)}集的新证据作出不可撤销的决定。`,
+        episodeGoal: `完成第${String(episodeNumber)}阶段的底片调查。`,
+        episodeNumber,
+        openingHook: `第${String(episodeNumber)}集开场出现新的底片异常。`,
+        revelation: `第${String(episodeNumber)}集证据改变了女儿对父亲的判断。`,
+        stateChange: `第${String(episodeNumber)}集把调查和父女关系推进到阶段${String(episodeNumber)}。`,
+        synopsis: `女儿围绕第${String(episodeNumber)}阶段目标调查底片，父亲和家族阻止她继续。新证据改变了她的判断，她据此作出选择，使调查信息和父女关系都发生实际变化。`,
+        title: `第${String(episodeNumber)}张底片`,
+      })),
+      synopsis:
+        '离家多年的女儿回到即将拆除的旧照相馆，在父亲封死的暗房里找到母亲失踪当天留下的底片。逐张显影后，她发现母亲拍下家族长辈挪用公款的证据，父亲虽然没有伤害母亲，却因恐惧选择沉默并让旧员工背负嫌疑。面对家族以保住照相馆为条件的交换，女儿选择公开证据，父亲也承认责任。照相馆最终拆除，父女没有立刻和好，却建立了不再隐瞒的新关系。',
+    },
     decisionProposals: [],
     instruction: '写一个父女在旧照相馆里追查失踪母亲真相的三集悬疑故事。',
     logline: '父女必须在旧照相馆拆除前，从最后一张底片中找出母亲失踪的真相。',
@@ -2429,9 +2481,11 @@ function kernelRequest(
         requestId: request.requestId,
         result: {
           committedAt: NOW,
+          completionLevel: 'full_story_design',
+          episodeCount: 3,
           logline: '父女必须在旧照相馆拆除前，从最后一张底片中找出母亲失踪的真相。',
           skillName: 'story-design',
-          skillVersion: '1',
+          skillVersion: '2',
           themeDirection: '真相与家庭责任。',
           title: '最后一张底片',
           version: 2,
@@ -3145,6 +3199,7 @@ const narrativeOverview: NarrativeOverview = {
     version: 1,
   },
   currentStoryDesign: {
+    completeStory: null,
     createdAt: NOW,
     createdBy: 'user',
     logline: '失忆的航海家寻找真相。',

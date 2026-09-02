@@ -1,6 +1,7 @@
 import path from 'node:path';
 
 import {
+  completeStoryDocumentSchema,
   CORE_CREATIVE_VOCABULARY_RELEASE_ID,
   CORE_NARRATIVE_ONTOLOGY_RELEASE_ID,
   creativeVocabularyReleaseSchema,
@@ -48,6 +49,7 @@ interface OverviewRow {
   readonly baselineCreatedAt: string;
   readonly baselineVersion: number;
   readonly createdAt: string;
+  readonly completeStoryJson: string | null;
   readonly designCreatedAt: string;
   readonly designVersion: number;
   readonly logline: string;
@@ -1224,6 +1226,10 @@ class SqliteNarrativeRepository implements NarrativeRepository {
         version: row.baselineVersion,
       },
       currentStoryDesign: {
+        completeStory:
+          row.completeStoryJson === null
+            ? null
+            : completeStoryDocumentSchema.parse(JSON.parse(row.completeStoryJson) as unknown),
         createdAt: row.designCreatedAt,
         createdBy: 'user',
         logline: row.logline,
@@ -1269,6 +1275,7 @@ class SqliteNarrativeRepository implements NarrativeRepository {
           d.story_design_version_id AS storyDesignVersionId, d.title, d.logline,
           d.theme_direction AS themeDirection,
           d.story_core_json AS storyCoreJson,
+          d.complete_story_json AS completeStoryJson,
           d.version AS designVersion,
           d.created_at AS designCreatedAt,
           b.story_baseline_id AS storyBaselineId, b.canon_scope_id AS baselineCanonScopeId,

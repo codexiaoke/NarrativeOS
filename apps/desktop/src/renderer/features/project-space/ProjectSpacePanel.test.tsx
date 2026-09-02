@@ -7,6 +7,7 @@ import type {
   AutonomousProjectCreationRun,
   AutonomousStoryCreationRun,
   AutonomousSceneCreationRun,
+  CompleteStoryDocument,
   CreativeBriefAgentWorkspace,
   NarrativeOverview,
   PlotPlanSnapshot,
@@ -103,6 +104,73 @@ const productionTextModelSettings: TextModelSettings = {
   updatedAt: NOW,
 };
 
+const completeStoryDocument: CompleteStoryDocument = {
+  causalSpine: {
+    causalChain: [
+      { cause: '林夏出租父亲空置的房间。', effect: '退休邮递员周明远成为租客。' },
+      { cause: '林夏发现周明远每月少交一部分房租。', effect: '她开始追查缺少的钱。' },
+      { cause: '她找到弟弟签收的汇款单。', effect: '姐弟被迫面对四年的断联。' },
+    ],
+    setupPayoffs: [
+      {
+        introducedInEpisode: 1,
+        payoff: '汇款存根证明周明远一直替父亲完成没有完成的约定。',
+        payoffEpisode: 3,
+        setup: '周明远每月都把一个牛皮纸信封带出门。',
+      },
+    ],
+    storyTruth:
+      '父亲生前请老同事周明远在自己不在后继续照看姐弟，周明远租下房间只是为了用房租名义维持弟弟的生活费。',
+  },
+  ending: {
+    centralQuestionAnswer: '林夏确认老人没有欺骗她，并主动联系弟弟说出父亲留下的真实安排。',
+    cost: '她承认自己四年前用沉默逃避了家庭责任。',
+    finalState: '空房仍租给周明远，但汇款改由姐弟共同决定。',
+    protagonistChoice: '林夏放下报警的念头，邀请弟弟回家把账和旧事一次说清。',
+    relationshipOutcome: '姐弟恢复联系，也把周明远当作父亲旧约的见证人。',
+  },
+  episodes: [
+    {
+      closingHook: '林夏看见收款人竟是四年没联系的弟弟。',
+      complication: '周明远拒绝解释少交房租的去向。',
+      decision: '林夏决定跟踪周明远。',
+      episodeGoal: '确认租客是否在故意拖欠房租。',
+      episodeNumber: 1,
+      openingHook: '林夏清点房租时发现每月都少了同一个数目。',
+      revelation: '老人把差额装进牛皮纸信封寄了出去。',
+      stateChange: '林夏从信任租客变为怀疑，并锁定一条汇款线索。',
+      synopsis: '林夏发现房租连续短缺，跟踪老人到邮局，意外看见弟弟的名字。',
+      title: '少掉的房租',
+    },
+    {
+      closingHook: '弟弟发来一句：这是爸答应我的钱。',
+      complication: '弟弟拒接电话，周明远仍不肯透露父亲的约定。',
+      decision: '林夏不再逼问老人，转而核对父亲留下的旧账本。',
+      episodeGoal: '查清老人和弟弟为何共同隐瞒汇款。',
+      episodeNumber: 2,
+      openingHook: '林夏拿着汇款单当面质问周明远。',
+      revelation: '汇款从父亲去世后的第一个月就开始了。',
+      stateChange: '林夏从怀疑老人牟利转为意识到父亲曾安排一项长期约定。',
+      synopsis: '林夏质问老人未果，从旧账本中找到父亲持续资助弟弟的记录。',
+      title: '父亲的旧账',
+    },
+    {
+      closingHook: '三个人重新坐进父亲的房间，第一次共同决定这个家的下一笔钱。',
+      complication: '弟弟认为姐姐早已放弃这个家，不愿回来。',
+      decision: '林夏先承认自己的逃避，再邀请弟弟共同处理父亲留下的约定。',
+      episodeGoal: '让姐弟面对断联真相并决定约定是否继续。',
+      episodeNumber: 3,
+      openingHook: '林夏按照账本地址找到弟弟工作的修车铺。',
+      revelation: '周明远租房并汇款，是父亲临终前托付的最后一件事。',
+      stateChange: '姐弟从互相责怪转为共同承担家庭责任，老人也不再独自守约。',
+      synopsis: '林夏找到弟弟，三人说清四年的误会，把秘密汇款改成公开的家庭决定。',
+      title: '把话说完',
+    },
+  ],
+  synopsis:
+    '父亲去世后，林夏把他的房间租给退休邮递员周明远，却发现老人每月把一部分房租寄给断联四年的弟弟。她从怀疑租客，到追出父亲生前未说出口的照看约定，最终选择面对自己的逃避，让三个人共同结束秘密汇款。',
+};
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -135,7 +203,7 @@ describe('ProjectSpacePanel', () => {
       />,
     );
 
-    expect(await screen.findByText('完整故事核心')).toBeTruthy();
+    expect(await screen.findAllByText('故事核心')).toHaveLength(2);
     expect(screen.getByText(/以下内容均已正式采用/u)).toBeTruthy();
     expect(screen.getByText('带着旧车票回乡的姐姐。')).toBeTruthy();
     expect(screen.getByText('在封站前找到失联的妹妹。')).toBeTruthy();
@@ -146,6 +214,38 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByText('错过与和解')).toBeTruthy();
     expect(screen.getByText('姐姐从等待妹妹先原谅，转为先承担自己的离开。')).toBeTruthy();
     expect(screen.getAllByText(/AI 可修改/u)).toHaveLength(8);
+  });
+
+  it('shows the complete story truth, ending, and every episode in the formal overview', async () => {
+    const getOverview = vi.fn(async (): Promise<NarrativeOverview> => ({
+      ...narrativeOverview,
+      currentStoryDesign: {
+        ...narrativeOverview.currentStoryDesign,
+        completeStory: completeStoryDocument,
+        storyCore: storyCandidateWorkspace.latestCandidate?.content.storyCore ?? null,
+        version: 8,
+      },
+    }));
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({ getOverview })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByText('全剧故事设计')).toBeTruthy();
+    expect(screen.getByText('3 集完整故事')).toBeTruthy();
+    expect(screen.getByText(completeStoryDocument.synopsis)).toBeTruthy();
+    expect(screen.getByText(completeStoryDocument.causalSpine.storyTruth)).toBeTruthy();
+    expect(screen.getByText('核心问题已经得到回答')).toBeTruthy();
+    expect(screen.getByText(completeStoryDocument.ending.centralQuestionAnswer)).toBeTruthy();
+    for (const episode of completeStoryDocument.episodes) {
+      expect(screen.getByText(episode.title)).toBeTruthy();
+      expect(screen.getByText(episode.stateChange)).toBeTruthy();
+    }
+    expect(screen.getByText('逐集故事大纲')).toBeTruthy();
+    expect(screen.getByText(/伏笔与回收/u)).toBeTruthy();
   });
 
   it('keeps a cached destination visible when an older refresh resolves late', async () => {
@@ -2736,6 +2836,7 @@ const narrativeOverview: NarrativeOverview = {
     version: 1,
   },
   currentStoryDesign: {
+    completeStory: null,
     createdAt: NOW,
     createdBy: 'user',
     logline: '年轻守灯人追查一艘不应存在的船。',

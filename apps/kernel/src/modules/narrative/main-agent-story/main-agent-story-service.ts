@@ -2,23 +2,23 @@ import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 import {
+  completeStoryDocumentSchema,
   mainAgentStoryCommitResultSchema,
+  mainAgentStoryDesignContentSchema,
   storyCoreDocumentSchema,
   type MainAgentStoryCommitResult,
+  type MainAgentStoryDesignContent,
   type NarrativeCommitMainAgentStoryCoreRequest,
-  type StoryCoreCandidateContent,
 } from '@narrativeos/contracts';
 import type { Logger } from '@narrativeos/diagnostics';
 import Database from 'better-sqlite3';
 
 import type { ProjectScopeResolver } from '../application/ports';
-import {
-  validateStoryCoreCandidate,
-  storyCoreInstructionQualityErrorCode,
-} from '../agent/story-output-contract';
+import { storyCoreInstructionQualityErrorCode } from '../agent/story-output-contract';
 import { NarrativeError } from '../domain/narrative';
+import { completeStoryQualityError } from './complete-story-quality';
 
-const MIGRATION_ID = '0060_project_main_agent_story';
+const MIGRATION_ID = '0061_project_complete_story_design';
 
 interface StoryHeadRow {
   readonly canonScopeId: string;
@@ -32,6 +32,11 @@ interface StoryHeadRow {
 interface CommitReceiptRow {
   readonly inputHash: string;
   readonly resultJson: string;
+}
+
+interface DeliveryTargetRow {
+  readonly structureKind: 'series' | 'single';
+  readonly targetEpisodeCount: number | null;
 }
 
 export class MainAgentStoryService {
@@ -64,6 +69,32 @@ export class MainAgentStoryService {
       ) {
         throw new NarrativeError('DEPENDENCY_ERROR', '主 Agent 故事存储尚未就绪。');
       }
+      const deliveryTarget = database
+        .prepare(
+          `SELECT v.structure_kind AS structureKind,
+            v.target_episode_count AS targetEpisodeCount
+          FROM delivery_classification_bindings b
+          JOIN delivery_classification_versions v
+            ON v.delivery_classification_version_id = b.current_delivery_classification_version_id
+          WHERE b.project_id = ?`,
+        )
+        .get(input.projectId) as DeliveryTargetRow | undefined;
+      if (deliveryTarget === undefined) {
+        throw new NarrativeError('DEPENDENCY_ERROR', '项目体量设置不存在。');
+      }
+      const expectedEpisodeCount =
+        deliveryTarget.structureKind === 'series' ? deliveryTarget.targetEpisodeCount : 1;
+      if (expectedEpisodeCount === null) {
+        throw new NarrativeError('DEPENDENCY_ERROR', '项目集数设置不完整。');
+      }
+      const completeStoryError = completeStoryQualityError(
+        content,
+        input.instruction,
+        expectedEpisodeCount,
+      );
+      if (completeStoryError !== null) {
+        throw new NarrativeError('VALIDATION_ERROR', completeStoryError);
+      }
       const result = commitStory(database, input, content);
       this.options.logger.info('narrative.main-agent-story-committed', {
         projectId: input.projectId,
@@ -82,11 +113,11 @@ export class MainAgentStoryService {
   }
 }
 
-function validateContent(value: unknown): StoryCoreCandidateContent {
+function validateContent(value: unknown): MainAgentStoryDesignContent {
   try {
-    return validateStoryCoreCandidate(value);
+    return mainAgentStoryDesignContentSchema.parse(value);
   } catch (error) {
-    throw new NarrativeError('VALIDATION_ERROR', '故事核心不完整，请补全后重试。', false, {
+    throw new NarrativeError('VALIDATION_ERROR', '完整故事设计不完整，请补全后重试。', false, {
       cause: error,
     });
   }
@@ -95,7 +126,7 @@ function validateContent(value: unknown): StoryCoreCandidateContent {
 function commitStory(
   database: Database.Database,
   input: NarrativeCommitMainAgentStoryCoreRequest['payload'],
-  content: StoryCoreCandidateContent,
+  content: MainAgentStoryDesignContent,
 ): MainAgentStoryCommitResult {
   const inputHash = createHash('sha256')
     .update(
@@ -165,8 +196,8 @@ function commitStory(
       .prepare(
         `INSERT INTO story_design_versions (
           story_design_version_id, narrative_project_id, version, title, logline,
-          theme_direction, story_core_json, created_by, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'user', ?)`,
+          theme_direction, story_core_json, complete_story_json, created_by, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'user', ?)`,
       )
       .run(
         storyDesignVersionId,
@@ -176,6 +207,7 @@ function commitStory(
         content.logline,
         content.themeDirection,
         JSON.stringify(storyCoreDocumentSchema.parse(content.storyCore)),
+        JSON.stringify(completeStoryDocumentSchema.parse(content.completeStory)),
         committedAt,
       );
     database
@@ -234,6 +266,8 @@ function commitStory(
 
     const result = mainAgentStoryCommitResultSchema.parse({
       committedAt,
+      completionLevel: 'full_story_design',
+      episodeCount: content.completeStory.episodes.length,
       logline: content.logline,
       skillName: input.skillName,
       skillVersion: input.skillVersion,

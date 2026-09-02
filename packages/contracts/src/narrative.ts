@@ -102,8 +102,69 @@ export const storyCoreDocumentSchema = z
   })
   .strict();
 
+export const completeStoryEpisodeSchema = z
+  .object({
+    closingHook: z.string().trim().min(8).max(800),
+    complication: z.string().trim().min(12).max(1_200),
+    decision: z.string().trim().min(12).max(1_200),
+    episodeGoal: z.string().trim().min(12).max(1_000),
+    episodeNumber: z.number().int().min(1).max(1_000),
+    openingHook: z.string().trim().min(8).max(800),
+    revelation: z.string().trim().min(12).max(1_200),
+    stateChange: z.string().trim().min(12).max(1_200),
+    synopsis: z.string().trim().min(60).max(3_000),
+    title: narrativeTitleSchema,
+  })
+  .strict();
+
+export const completeStoryDocumentSchema = z
+  .object({
+    causalSpine: z
+      .object({
+        causalChain: z
+          .array(
+            z
+              .object({
+                cause: z.string().trim().min(12).max(800),
+                effect: z.string().trim().min(12).max(800),
+              })
+              .strict(),
+          )
+          .min(3)
+          .max(16),
+        setupPayoffs: z
+          .array(
+            z
+              .object({
+                introducedInEpisode: z.number().int().min(1).max(1_000),
+                payoff: z.string().trim().min(8).max(800),
+                payoffEpisode: z.number().int().min(1).max(1_000),
+                setup: z.string().trim().min(8).max(800),
+              })
+              .strict(),
+          )
+          .min(1)
+          .max(24),
+        storyTruth: z.string().trim().min(80).max(3_000),
+      })
+      .strict(),
+    ending: z
+      .object({
+        centralQuestionAnswer: z.string().trim().min(40).max(2_000),
+        cost: z.string().trim().min(12).max(1_000),
+        finalState: z.string().trim().min(20).max(1_500),
+        protagonistChoice: z.string().trim().min(20).max(1_500),
+        relationshipOutcome: z.string().trim().min(20).max(1_500),
+      })
+      .strict(),
+    episodes: z.array(completeStoryEpisodeSchema).min(1).max(1_000),
+    synopsis: z.string().trim().min(120).max(8_000),
+  })
+  .strict();
+
 export const storyDesignVersionSchema = z
   .object({
+    completeStory: completeStoryDocumentSchema.nullable().default(null),
     createdAt: z.iso.datetime(),
     createdBy: z.literal('user'),
     logline: narrativeLoglineSchema,
@@ -268,6 +329,8 @@ export const narrativeRegisterTargetRealizationResponseSchema = responseSchema(
 export type NarrativeOverview = z.infer<typeof narrativeOverviewSchema>;
 export type NarrativeMode = z.infer<typeof narrativeModeSchema>;
 export type StoryCoreDocument = z.infer<typeof storyCoreDocumentSchema>;
+export type CompleteStoryDocument = z.infer<typeof completeStoryDocumentSchema>;
+export type CompleteStoryEpisode = z.infer<typeof completeStoryEpisodeSchema>;
 export type NarrativeInitializeRequest = z.infer<typeof narrativeInitializeRequestSchema>;
 export type NarrativeGetOverviewRequest = z.infer<typeof narrativeGetOverviewRequestSchema>;
 export type NarrativeRegisterSourceDocumentRequest = z.infer<

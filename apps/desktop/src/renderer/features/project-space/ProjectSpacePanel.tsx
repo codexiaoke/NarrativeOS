@@ -8,6 +8,7 @@ import type {
   CreativeBriefAgentWorkspace,
   CreativeBriefCandidateContent,
   CreativeDecisionProposal,
+  CompleteStoryDocument,
   PlotPlanDraft,
   PlotPlanSnapshot,
   ProjectSummary,
@@ -1328,8 +1329,14 @@ function ProjectSpaceContent({
         <MetricGrid
           items={[
             { label: '故事版本', value: `v${design.version}` },
-            { label: '来源', value: String(data.overview.sources.length) },
-            { label: '实现', value: String(data.overview.realizations.length) },
+            {
+              label: '故事范围',
+              value:
+                design.completeStory === null
+                  ? '故事核心'
+                  : `${String(design.completeStory.episodes.length)} 集完整故事`,
+            },
+            { label: '完成度', value: design.completeStory === null ? '故事核' : '全剧设计' },
           ]}
         />
         <ContentCard eyebrow="故事梗概 · AI 可修改" title={design.title}>
@@ -1338,7 +1345,7 @@ function ProjectSpaceContent({
         {design.storyCore !== null && (
           <>
             <div className={css.storyOverviewNotice}>
-              <strong>完整故事核心</strong>
+              <strong>{design.completeStory === null ? '故事核心' : '全剧故事设计'}</strong>
               <span>
                 以下内容均已正式采用；直接在对话中说想改哪一项，AI 会联动检查其余故事逻辑。
               </span>
@@ -1346,6 +1353,9 @@ function ProjectSpaceContent({
             <ContentCard eyebrow="核心前提 · AI 可修改" title="这个故事为何成立">
               <p>{design.storyCore.premise}</p>
             </ContentCard>
+            {design.completeStory !== null && (
+              <AdoptedCompleteStoryCards completeStory={design.completeStory} />
+            )}
             <AdoptedStoryCoreCards
               storyCore={design.storyCore}
               themeDirection={design.themeDirection}
@@ -1518,6 +1528,72 @@ function ProjectSpaceContent({
         <p>这里汇总项目当前故事、剧情和剧本版本，切换视图不会创建新版本。</p>
       </ContentCard>
     </div>
+  );
+}
+
+function AdoptedCompleteStoryCards({
+  completeStory,
+}: {
+  readonly completeStory: CompleteStoryDocument;
+}) {
+  return (
+    <>
+      <ContentCard eyebrow="完整故事 · AI 可修改" title="从开端到结局">
+        <p>{completeStory.synopsis}</p>
+      </ContentCard>
+      <ContentCard eyebrow="真相与因果 · AI 可修改" title="故事实际发生了什么">
+        <p>{completeStory.causalSpine.storyTruth}</p>
+        <StoryOverviewFields
+          items={completeStory.causalSpine.causalChain.map((link, index) => ({
+            label: `因果 ${String(index + 1)}`,
+            value: `${link.cause} → ${link.effect}`,
+          }))}
+        />
+      </ContentCard>
+      <ContentCard eyebrow="结局锁定 · AI 可修改" title="核心问题已经得到回答">
+        <StoryOverviewFields
+          items={[
+            { label: '最终答案', value: completeStory.ending.centralQuestionAnswer },
+            { label: '主角选择', value: completeStory.ending.protagonistChoice },
+            { label: '付出代价', value: completeStory.ending.cost },
+            { label: '关系结果', value: completeStory.ending.relationshipOutcome },
+            { label: '最终状态', value: completeStory.ending.finalState },
+          ]}
+        />
+      </ContentCard>
+      <div className={css.storyOverviewNotice}>
+        <strong>逐集故事大纲</strong>
+        <span>每一集都必须产生新的决定、关系、资源或信息状态。</span>
+      </div>
+      {completeStory.episodes.map((episode) => (
+        <ContentCard
+          eyebrow={`第 ${String(episode.episodeNumber)} 集 · AI 可修改`}
+          key={episode.episodeNumber}
+          title={episode.title}
+        >
+          <p>{episode.synopsis}</p>
+          <StoryOverviewFields
+            items={[
+              { label: '开场钩子', value: episode.openingHook },
+              { label: '本集目标', value: episode.episodeGoal },
+              { label: '现实阻力', value: episode.complication },
+              { label: '新揭示', value: episode.revelation },
+              { label: '人物决定', value: episode.decision },
+              { label: '状态变化', value: episode.stateChange },
+              { label: '结尾钩子', value: episode.closingHook },
+            ]}
+          />
+        </ContentCard>
+      ))}
+      <ContentCard eyebrow="伏笔与回收 · AI 可修改" title="重要信息何时出现、何时兑现">
+        <StoryOverviewFields
+          items={completeStory.causalSpine.setupPayoffs.map((item, index) => ({
+            label: `伏笔 ${String(index + 1)} · 第 ${String(item.introducedInEpisode)}→${String(item.payoffEpisode)} 集`,
+            value: `${item.setup} → ${item.payoff}`,
+          }))}
+        />
+      </ContentCard>
+    </>
   );
 }
 

@@ -65,7 +65,7 @@ const LEGACY_MAIN_AGENT_SYSTEM_PROMPT = MAIN_AGENT_BASE_SYSTEM_PROMPT.replace(
 );
 
 const MAIN_ONLY_STORY_ROUTE =
-  '故事创建、重写、优化或修改全部由当前可见主 Agent 在同一会话内完成。收到这类请求时，必须先调用 skill 并加载 story-design，再调用 project.get_overview 读取正式现状，随后依据用户自然语言要求形成一个完整故事核心并调用 story.save_core 直接保存；若确定性校验拒绝，按错误信息修正后最多重试一次。不得调用任何故事子 Agent、候选生成、后台工作流、轮询或采用工具，也不得要求用户使用内部术语或再次授权。保存成功后，用自然语言说明新故事的名称、核心冲突与变化；只完成故事，不继续生成人物、分集、场景、剧本、镜头或分镜。';
+  '故事创建、重写、优化或修改全部由当前可见主 Agent 在同一会话内完成。收到这类请求时，必须先调用 skill 并加载 story-design，再调用 project.get_overview 读取正式现状与项目集数，随后依据用户自然语言要求形成故事核心、完整因果真相、明确结局和逐集故事大纲，并调用 story.save_design 一次原子保存；若确定性校验拒绝，按错误信息修正后最多重试一次。不得调用任何故事子 Agent、候选生成、后台工作流、轮询或采用工具，也不得要求用户使用内部术语或再次授权。保存成功后，用自然语言准确说明全剧故事设计已经完成，并概括真相、结局和各集变化；停止在故事设计边界，不继续创建人物档案、分场对白剧本、导演、镜头或分镜。';
 
 export const MAIN_AGENT_SYSTEM_PROMPT = LEGACY_MAIN_AGENT_SYSTEM_PROMPT.replace(
   /候选式工作流[\s\S]*?修改完成后只重建受影响的下游故事或剧本内容。/u,

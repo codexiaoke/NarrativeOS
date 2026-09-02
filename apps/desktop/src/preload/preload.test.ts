@@ -196,6 +196,7 @@ const narrativeOverview: NarrativeOverview = {
     version: 1,
   },
   currentStoryDesign: {
+    completeStory: null,
     createdAt: '2026-08-23T10:00:00.000Z',
     createdBy: 'user',
     logline: '失忆的航海家寻找真相。',

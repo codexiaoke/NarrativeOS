@@ -30,7 +30,7 @@ import { z } from 'zod';
 import { ProjectAgentQueryService, ProjectAgentToolError } from './project-agent-query-service';
 import {
   ProjectMainAgentStoryToolService,
-  storySaveCoreArgumentsSchema,
+  storySaveDesignArgumentsSchema,
 } from './project-main-agent-story-tool-service';
 import { ProjectAutonomousCreationToolService } from './project-autonomous-creation-tool-service';
 import { ProjectDirectingToolService } from './project-directing-tool-service';
@@ -359,13 +359,13 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       async () => runTool(() => queries.getProjectOverview()),
     );
     server.registerTool(
-      'story.save_core',
+      'story.save_design',
       {
         description:
-          '仅在主 Agent 已加载 story-design 技能并读取当前项目后调用。把一个完整、通过校验的故事核心直接保存为正式版本；同一会话内完成，不启动子 Agent、后台任务或待确认候选。changeKey 对一次用户修改必须唯一，重试同一次修改时保持不变。只保存故事，不继续生成人物、分集、场景或剧本。',
-        inputSchema: storySaveCoreArgumentsSchema.shape,
+          '仅在主 Agent 已加载 story-design 技能并读取当前项目后调用。把故事核心、完整因果真相、明确结局和与项目体量完全一致的逐集故事大纲一次原子保存为正式版本；同一会话内完成，不启动子 Agent、后台任务或待确认候选。changeKey 对一次用户修改必须唯一，重试同一次修改时保持不变。这里只完成全剧故事设计，不创建人物档案、场景或对白剧本。',
+        inputSchema: storySaveDesignArgumentsSchema.shape,
       },
-      async (arguments_) => runTool(() => mainAgentStory.saveCore(arguments_)),
+      async (arguments_) => runTool(() => mainAgentStory.saveDesign(arguments_)),
     );
     server.registerTool(
       'project.list_sources',

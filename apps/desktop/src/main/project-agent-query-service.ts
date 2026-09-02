@@ -146,6 +146,7 @@ export class ProjectAgentQueryService {
       initialized: true,
       narrative: {
         baselineVersion: context.overview.currentStoryBaseline.version,
+        completeStory: context.overview.currentStoryDesign.completeStory,
         logline: context.overview.currentStoryDesign.logline,
         mode: context.overview.mode,
         storyCore: context.overview.currentStoryDesign.storyCore,

@@ -817,6 +817,7 @@ const overviewWithDistinctCanons: NarrativeOverview = {
     version: 1,
   },
   currentStoryDesign: {
+    completeStory: null,
     createdAt: '2026-08-29T00:00:00.000Z',
     createdBy: 'user',
     logline: '年轻守灯人追查一艘不应存在的船。',

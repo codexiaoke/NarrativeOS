@@ -2,8 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import {
   createNarrativeCommitMainAgentStoryCoreRequest,
+  mainAgentStoryDesignContentSchema,
   narrativeCommitMainAgentStoryCoreResponseSchema,
-  storyCoreCandidateContentSchema,
 } from '@narrativeos/contracts';
 import type { KernelClient } from '@narrativeos/kernel-client';
 import type { RuntimeModelSelection } from '@narrativeos/runtime-contracts';
@@ -18,7 +18,7 @@ const storyChangeKeySchema = z
   .max(64)
   .regex(/^[a-z][a-z0-9._-]*$/u);
 
-export const storySaveCoreArgumentsSchema = storyCoreCandidateContentSchema
+export const storySaveDesignArgumentsSchema = mainAgentStoryDesignContentSchema
   .extend({
     changeKey: storyChangeKeySchema,
     instruction: z.string().trim().min(1).max(4_000),
@@ -32,7 +32,7 @@ export class ProjectMainAgentStoryToolService {
     private readonly modelSelection: RuntimeModelSelection,
   ) {}
 
-  public async saveCore(input: z.infer<typeof storySaveCoreArgumentsSchema>) {
+  public async saveDesign(input: z.infer<typeof storySaveDesignArgumentsSchema>) {
     if (this.projectId === null) {
       throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
     }
@@ -47,7 +47,7 @@ export class ProjectMainAgentStoryToolService {
           projectId: this.projectId,
           providerId: this.modelSelection.provider,
           skillName: 'story-design',
-          skillVersion: '1',
+          skillVersion: '2',
         }),
       ),
     );
@@ -55,8 +55,8 @@ export class ProjectMainAgentStoryToolService {
       throw new ProjectAgentToolError(response.error.code, response.error.message);
     }
     return {
-      contractVersion: 1,
-      message: '正式故事核心已经保存。',
+      contractVersion: 2,
+      message: '完整故事设计已经保存。',
       ...response.result,
     };
   }

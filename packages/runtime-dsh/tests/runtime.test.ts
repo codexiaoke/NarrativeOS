@@ -143,10 +143,11 @@ test('routes ordinary creator language without teaching users internal tools', (
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须使用专门的按集场景规划能力并传普通集数');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须先调用 skill 并加载 story-design');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('再调用 project.get_overview');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('调用 story.save_core 直接保存');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('调用 story.save_design 一次原子保存');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('完整因果真相、明确结局和逐集故事大纲');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('同一会话内完成');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不创建子 Agent');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('只完成故事');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('停止在故事设计边界');
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('workflow.start_story_creation');
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('workflow.get_story_creation_status');
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('复杂分析任务可拆给子 Agent');
