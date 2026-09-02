@@ -12,14 +12,6 @@
     root: !!js process.env.DSH_SESSION_ROOT
     compression: none
 
-# MiMo exposes a 1M-token window, so the harness default 80% pressure threshold
-# would replay large creative tool payloads for many turns before compacting.
-- id: compaction-basic
-  config:
-    thresholdRatio: 0.05
-    retainTokens: 8000
-    maxTokens: 1200
-
 - id: llm-deepseek
   disabled: true
 
@@ -33,6 +25,23 @@
   disabled: true
 
 - insert:
+    - id: token-meter
+      name: '@deepseek-ai/dsh-token-meter'
+
+    - id: compaction-tool-result-pruner
+      name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+      config:
+        thresholdChars: 8192
+
+    # MiMo exposes a 1M-token window, so the harness default 80% pressure threshold
+    # would replay large creative tool payloads for many turns before compacting.
+    - id: compaction-basic
+      name: '@deepseek-ai/dsh-compaction-basic'
+      config:
+        thresholdRatio: 0.05
+        retainTokens: 8000
+        maxTokens: 4000
+
     - id: skill
       name: '@deepseek-ai/dsh-skill'
 
