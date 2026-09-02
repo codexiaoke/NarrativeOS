@@ -32,6 +32,14 @@ describe('mergeCharacterDesignContent', () => {
       relationships: [
         {
           relationshipKey: 'daughter-father',
+          changes: [
+            {
+              after: '克制地要求事实',
+              before: '仍保持表面客气',
+              cause: '发现关键证据',
+              episodeNumber: 2,
+            },
+          ],
           updates: {
             fromCharacterKey: 'father',
             fromWants: '要求对方承认并补偿欠下的损失。',
@@ -62,7 +70,16 @@ describe('mergeCharacterDesignContent', () => {
       toCharacterKey: 'daughter',
       type: 'debt',
     });
-    expect(merged.relationships[0]?.changes).toEqual(current.relationships[0]?.changes);
+    expect(merged.relationships[0]?.changes).toEqual([
+      current.relationships[0]?.changes[0],
+      {
+        after: '克制地要求事实',
+        before: '仍保持表面客气',
+        cause: '发现关键证据',
+        episodeNumber: 2,
+      },
+      current.relationships[0]?.changes[2],
+    ]);
     expect(merged.summary).toBe(current.summary);
   });
 
@@ -100,6 +117,27 @@ describe('mergeCharacterDesignContent', () => {
     expect(() => mergeCharacterDesignContent(current, missingEpisode)).toThrowError(
       ProjectAgentToolError,
     );
+
+    const missingRelationshipEpisode = characterReviseDesignArgumentsSchema.parse({
+      changeKey: 'missing-relationship-episode',
+      instruction: '修改不存在的关系分集变化。',
+      relationships: [
+        {
+          changes: [
+            {
+              after: '不应发生。',
+              before: '不应发生。',
+              cause: '不应发生。',
+              episodeNumber: 4,
+            },
+          ],
+          relationshipKey: 'daughter-father',
+        },
+      ],
+    });
+    expect(() => mergeCharacterDesignContent(current, missingRelationshipEpisode)).toThrowError(
+      ProjectAgentToolError,
+    );
   });
 
   it('拒绝重复修改同一人物、关系或分集状态', () => {
@@ -111,6 +149,31 @@ describe('mergeCharacterDesignContent', () => {
           { characterKey: 'daughter', updates: { speechStyle: '再说感受。' } },
         ],
         instruction: '重复修改。',
+      }),
+    ).toThrow();
+    expect(() =>
+      characterReviseDesignArgumentsSchema.parse({
+        changeKey: 'duplicate-relationship-episode',
+        instruction: '重复修改关系分集变化。',
+        relationships: [
+          {
+            changes: [
+              {
+                after: '第一版结果。',
+                before: '原状态。',
+                cause: '第一版原因。',
+                episodeNumber: 2,
+              },
+              {
+                after: '第二版结果。',
+                before: '原状态。',
+                cause: '第二版原因。',
+                episodeNumber: 2,
+              },
+            ],
+            relationshipKey: 'daughter-father',
+          },
+        ],
       }),
     ).toThrow();
     expect(() =>
@@ -187,6 +250,18 @@ function characterDesign(): MainAgentCharacterDesignContent {
             before: '彼此回避',
             cause: '新证据出现',
             episodeNumber: 1,
+          },
+          {
+            after: '关系进入克制对质。',
+            before: '开始对质',
+            cause: '关键证据出现',
+            episodeNumber: 2,
+          },
+          {
+            after: '明确边界后开始诚实对话。',
+            before: '关系进入克制对质。',
+            cause: '全部事实公开',
+            episodeNumber: 3,
           },
         ],
         coreTension: '主角要真相，对手害怕承担责任。',

@@ -78,7 +78,15 @@ const relationshipRevisionSchema = z
   .refine(
     (value) => value.changes !== undefined || Object.keys(value.updates).length > 0,
     '关系修改不能为空。',
-  );
+  )
+  .superRefine((value, context) => {
+    if (value.changes === undefined) return;
+    addDuplicateKeyIssues(
+      value.changes.map((change) => `episode:${String(change.episodeNumber)}`),
+      'changes',
+      context,
+    );
+  });
 
 export const characterReviseDesignArgumentsSchema = z
   .object({
@@ -246,13 +254,25 @@ export function mergeCharacterDesignContent(
     }),
     relationships: current.relationships.map((relationship) => {
       const revision = relationshipRevisions.get(relationship.relationshipKey);
-      return revision === undefined
-        ? relationship
-        : {
-            ...relationship,
-            ...revision.updates,
-            changes: revision.changes ?? relationship.changes,
-          };
+      if (revision === undefined) return relationship;
+      const changeRevisions = new Map(
+        (revision.changes ?? []).map((change) => [change.episodeNumber, change]),
+      );
+      for (const episodeNumber of changeRevisions.keys()) {
+        if (!relationship.changes.some((change) => change.episodeNumber === episodeNumber)) {
+          throw new ProjectAgentToolError(
+            'RELATIONSHIP_EPISODE_NOT_FOUND',
+            `关系 ${relationship.relationshipKey} 没有第 ${String(episodeNumber)} 集变化。`,
+          );
+        }
+      }
+      return {
+        ...relationship,
+        ...revision.updates,
+        changes: relationship.changes.map(
+          (change) => changeRevisions.get(change.episodeNumber) ?? change,
+        ),
+      };
     }),
     summary: input.summary ?? current.summary,
   });
