@@ -225,13 +225,16 @@ function toolBindingProvider(
     | (() => Readonly<Record<string, unknown>> | undefined)
     | null = { title: 'off' },
 ) {
+  const beginTurn = vi.fn();
   const binding = () => ({
     authorization: 'Bearer test_capability_token_12345678901234567890',
+    beginTurn,
     expiresAt: Date.now() + 60_000,
     release,
     url: 'http://127.0.0.1:43199/mcp',
   });
   return {
+    beginTurn,
     issue: vi.fn(binding),
     issueAgent: vi.fn(() => ({
       ...binding(),
@@ -365,6 +368,8 @@ test('switches to a non-DeepSeek Provider and projects DSH reasoning, tool, suba
     });
     await runtime.sendMessage(sessionId, '开始');
     await completed;
+
+    expect(projectTools.beginTurn).toHaveBeenCalledOnce();
 
     expect(events).toEqual(
       expect.arrayContaining([

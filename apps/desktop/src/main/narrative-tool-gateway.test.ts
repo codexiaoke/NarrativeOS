@@ -1129,6 +1129,52 @@ describe('NarrativeToolGateway', () => {
     });
   });
 
+  it('limits character saves to one correction per visible user turn', async () => {
+    const request = kernelRequest('cloud-allowed', null);
+    const gateway = await startGateway(request);
+    const binding = gateway.issue(PROJECT_ID, {
+      modelId: 'mimo-v2.5-pro',
+      provider: 'deepseek-official',
+      reasoningEffort: 'high',
+    });
+    binding.beginTurn?.();
+    const client = await connect(binding);
+    const arguments_ = characterSaveArguments();
+
+    const first = await client.callTool({ arguments: arguments_, name: 'characters.save_design' });
+    const correction = await client.callTool({
+      arguments: arguments_,
+      name: 'characters.save_design',
+    });
+    const forbiddenThird = await client.callTool({
+      arguments: arguments_,
+      name: 'characters.save_design',
+    });
+
+    expect(first.isError).not.toBe(true);
+    expect(correction.isError).not.toBe(true);
+    expect(forbiddenThird.isError).toBe(true);
+    expect(forbiddenThird.content).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          text: expect.stringContaining('CHARACTER_SAVE_RETRY_LIMIT_REACHED'),
+        }),
+      ]),
+    );
+
+    binding.beginTurn?.();
+    const nextTurn = await client.callTool({
+      arguments: { ...arguments_, changeKey: 'character-v2' },
+      name: 'characters.save_design',
+    });
+    expect(nextTurn.isError).not.toBe(true);
+    expect(
+      request.mock.calls.filter(
+        ([input]) => input.operation === NARRATIVE_COMMIT_MAIN_AGENT_CHARACTER_DESIGN_OPERATION,
+      ),
+    ).toHaveLength(3);
+  });
+
   it('infers mechanical story indexes before the formal commit', async () => {
     const request = kernelRequest('cloud-allowed', null);
     const gateway = await startGateway(request);
@@ -2389,6 +2435,79 @@ function storyKnowledgeRevision(
     revisionId,
     sequence,
     status: 'draft' as const,
+  };
+}
+
+function characterSaveArguments() {
+  const character = (characterKey: string, name: string, role: 'opponent' | 'protagonist') => ({
+    aliases: [],
+    appearance: {
+      everydayStyle: '简洁、实用的日常穿着。',
+      hairAndMakeup: '自然克制的日常状态。',
+      identityMarkers: ['随身携带旧照片'],
+      stablePhysicalTraits: ['长期睡眠不足的疲态'],
+    },
+    arcDirection: '从回避对质走向承担自己的选择。',
+    blindSpot: '把沉默当成不会伤害别人的保护。',
+    bottomLine: '不让无辜者继续承担错误。',
+    centralConflict: '追查真相会擕裂最想保住的关系。',
+    characterKey,
+    description: `${name}是家庭真相线的核心人物。`,
+    desire: '让自己对过去的解释成为唯一版本。',
+    episodeStates: [1, 2, 3].map((episodeNumber) => ({
+      action: `第${String(episodeNumber)}集采取一次不可撤回的查证行动。`,
+      consequence: `第${String(episodeNumber)}集结束后失去一种逃避空间。`,
+      knownFacts: [`已确认第${String(episodeNumber)}层信息。`],
+      mistakenBeliefs: episodeNumber === 3 ? [] : ['仍误判对方的真正动机。'],
+      relationshipPosition: `关系进入第${String(episodeNumber)}阶段。`,
+      resistance: '坚持旧叙述，拒绝暴露软弱。',
+      resources: ['已持有的线索', '个人记忆'],
+      trigger: '新证据推翻上一层解释。',
+    })),
+    externalGoal: '在时限前确认全部事实。',
+    fear: '害怕真相证明自己一直误解亲近的人。',
+    internalNeed: '学会区分理解动机与免除责任。',
+    limitations: ['时间有限', '无法独自验证全部记录'],
+    name,
+    personalityTraits: ['敏锐', '克制', '固执'],
+    prohibitedBehaviors: ['不能无证据地突然原谅'],
+    resources: ['查证能力', '旧记录'],
+    role,
+    secrets: ['曾私下保留一份没有交出的证据。'],
+    speechStyle: '短句，先问证据再谈感受。',
+    storyFunction: role === 'protagonist' ? '主动追查并作出最终选择。' : '用隐瞒制造持续阻力。',
+  });
+  return {
+    changeKey: 'character-v1',
+    characters: [
+      character('daughter', '林遥', 'protagonist'),
+      character('father', '林正', 'opponent'),
+    ],
+    instruction: '根据正式故事完成人物和关系设计。',
+    relationships: [
+      {
+        changes: [
+          {
+            after: '开始对质',
+            before: '彼此回避',
+            cause: '新证据出现',
+            episodeNumber: 1,
+          },
+        ],
+        coreTension: '主角要真相，对手害怕承担责任。',
+        finalState: '承认伤害后保持边界并开始诚实对话。',
+        fromCharacterKey: 'daughter',
+        fromWants: '要求对方完整说明旧事。',
+        label: '破裂的家庭关系',
+        relationshipKey: 'daughter-father',
+        startState: '多年疏远且互不信任。',
+        toCharacterKey: 'father',
+        toWants: '保住对方对家庭最后的记忆。',
+        type: 'opposition' as const,
+        withheldTruth: ['对手曾默许错误指控。'],
+      },
+    ],
+    summary: '围绕真相知情权建立两人的对抗引擎。',
   };
 }
 

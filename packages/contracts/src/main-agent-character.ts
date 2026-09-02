@@ -68,7 +68,9 @@ export const mainAgentCharacterDesignItemSchema = z
     role: z.enum(['protagonist', 'opponent', 'pressure', 'supporting', 'mentor']),
     secrets: z.array(z.string().trim().min(1).max(500)).max(12),
     speechStyle: characterTextSchema,
-    storyFunction: characterTextSchema,
+    storyFunction: characterTextSchema.describe(
+      '必填。用一句话说明该人物在故事中推动什么，不得省略。',
+    ),
   })
   .strict();
 
@@ -86,25 +88,31 @@ export const mainAgentCharacterRelationshipSchema = z
     changes: z.array(mainAgentCharacterRelationshipChangeSchema).min(1).max(24),
     coreTension: characterTextSchema,
     finalState: characterTextSchema,
-    fromCharacterKey: characterDesignKeySchema,
+    fromCharacterKey: characterDesignKeySchema.describe(
+      '必须存在于 characters。方向角色为 parent/manager/protector/provider/creditor/trustor；debt 中 creditor 是被欠债方。',
+    ),
     fromWants: characterTextSchema,
     label: z.string().trim().min(1).max(120),
     relationshipKey: characterDesignKeySchema,
     startState: characterTextSchema,
-    toCharacterKey: characterDesignKeySchema,
+    toCharacterKey: characterDesignKeySchema.describe(
+      '必须存在于 characters。方向角色为 child/report/protected/dependent/debtor/trustee；debt 中 debtor 是欠债方。',
+    ),
     toWants: characterTextSchema,
-    type: z.enum([
-      'alliance',
-      'debt',
-      'dependency',
-      'opposition',
-      'parent_child',
-      'protection',
-      'reporting',
-      'sibling',
-      'spouse',
-      'trust',
-    ]),
+    type: z
+      .enum([
+        'alliance',
+        'debt',
+        'dependency',
+        'opposition',
+        'parent_child',
+        'protection',
+        'reporting',
+        'sibling',
+        'spouse',
+        'trust',
+      ])
+      .describe('精确关系类型。debt 的 from 必须是被欠债的 creditor，to 必须是欠债的 debtor。'),
     withheldTruth: z.array(z.string().trim().min(1).max(500)).max(8),
   })
   .strict();

@@ -127,6 +127,7 @@ const workflowUserConfirmationArgumentsSchema = z.object({
 });
 
 interface ProjectCapability {
+  characterSaveAttempts: number;
   readonly expiresAt: number;
   readonly kind: 'project';
   readonly modelSelection: RuntimeModelSelection;
@@ -151,6 +152,7 @@ export interface ProjectToolBinding {
   readonly authorization: string;
   readonly expiresAt: number;
   readonly url: string;
+  beginTurn?(): void;
   release(): void;
 }
 
@@ -227,12 +229,20 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       reasoningEffort: 'high',
     },
   ): ProjectToolBinding {
-    return this.#issueCapability({
+    const capability: ProjectCapability = {
+      characterSaveAttempts: 0,
       expiresAt: Date.now() + CAPABILITY_LIFETIME_MILLISECONDS,
       kind: 'project',
       modelSelection: selection,
       projectId,
-    });
+    };
+    const binding = this.#issueCapability(capability);
+    return {
+      ...binding,
+      beginTurn: () => {
+        capability.characterSaveAttempts = 0;
+      },
+    };
   }
 
   public issueAgent(
@@ -380,10 +390,20 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'characters.save_design',
       {
         description:
-          '仅在当前可见主 Agent 已加载 character-design 技能，并读取正式故事和现有人物后调用。把全部核心人物、完整人物档案、逐集认知与行动状态、人物关系及关系变化一次原子保存到 SQLite 正式版本和关系图谱。每个人物的 episodeStates 按数组顺序自动补齐集号；不得启动子 Agent、后台工作流或待确认候选。这里只完成人物设计，不创建场景对白剧本、导演、镜头或分镜。',
+          '仅在当前可见主 Agent 已加载 character-design 技能，并读取正式故事和现有人物后调用。把全部核心人物、完整人物档案、逐集认知与行动状态、人物关系及关系变化一次原子保存到 SQLite 正式版本和关系图谱。首次调用前必须检查每个人物都有 storyFunction，且所有关系端点都存在于 characters；debt 的 from 是被欠债的 creditor，to 是欠债的 debtor。每个人物的 episodeStates 按数组顺序自动补齐集号。一轮对话最多调用两次，第二次仍失败必须停止；不得启动子 Agent、后台工作流或待确认候选。这里只完成人物设计，不创建场景对白剧本、导演、镜头或分镜。',
         inputSchema: characterSaveDesignArgumentsSchema.shape,
       },
-      async (arguments_) => runTool(() => mainAgentCharacter.saveDesign(arguments_)),
+      async (arguments_) =>
+        runTool(() => {
+          capability.characterSaveAttempts += 1;
+          if (capability.characterSaveAttempts > 2) {
+            throw new ProjectAgentToolError(
+              'CHARACTER_SAVE_RETRY_LIMIT_REACHED',
+              '本轮人物设计已尝试保存两次。请停止重试并向用户说明未完成。',
+            );
+          }
+          return mainAgentCharacter.saveDesign(arguments_);
+        }),
     );
     server.registerTool(
       'project.list_sources',
