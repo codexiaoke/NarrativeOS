@@ -61,6 +61,7 @@ import { AUTONOMOUS_STORY_TARGET_MIGRATION_SQL } from './autonomous-story-target
 import { MAIN_AGENT_STORY_MIGRATION_SQL } from './main-agent-story-migration';
 import { COMPLETE_STORY_DESIGN_MIGRATION_SQL } from './complete-story-design-migration';
 import { MAIN_AGENT_CHARACTER_MIGRATION_SQL } from './main-agent-character-migration';
+import { MAIN_AGENT_STORYLINE_MIGRATION_SQL } from './main-agent-storyline-migration';
 import { createCoreStoryKnowledgeOntologySeedSql } from '../../story-knowledge/domain/core-story-ontology';
 
 interface SqlMigration {
@@ -1458,6 +1459,10 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0062_project_main_agent_character',
     sql: MAIN_AGENT_CHARACTER_MIGRATION_SQL,
   },
+  {
+    id: '0063_project_main_agent_storyline',
+    sql: MAIN_AGENT_STORYLINE_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -1542,6 +1547,7 @@ export const PROJECT_AUTONOMOUS_STORY_TARGET_MIGRATION_ID = '0059_project_autono
 export const PROJECT_MAIN_AGENT_STORY_MIGRATION_ID = '0060_project_main_agent_story';
 export const PROJECT_COMPLETE_STORY_DESIGN_MIGRATION_ID = '0061_project_complete_story_design';
 export const PROJECT_MAIN_AGENT_CHARACTER_MIGRATION_ID = '0062_project_main_agent_character';
+export const PROJECT_MAIN_AGENT_STORYLINE_MIGRATION_ID = '0063_project_main_agent_storyline';
 
 export function findFirstPendingProjectMigrationId(
   database: Database.Database,

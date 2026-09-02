@@ -1246,6 +1246,23 @@ export class SqliteStoryKnowledgeRepository {
          JOIN story_knowledge_canon_revisions revised ON revised.revision_id = er.revision_id
          WHERE e.project_id = ? AND created.branch_id = ? AND created.sequence <= ?
            AND er.world_start_ordinal <= ?
+           AND (
+             NOT EXISTS (
+               SELECT 1 FROM narrative_storyline_event_members any_storyline
+               WHERE any_storyline.event_id = e.event_id
+             )
+             OR EXISTS (
+               SELECT 1
+               FROM narrative_storyline_design_bindings storyline_binding
+               JOIN narrative_projects storyline_project
+                 ON storyline_project.narrative_project_id = storyline_binding.narrative_project_id
+               JOIN narrative_storyline_event_members current_storyline
+                 ON current_storyline.storyline_design_version_id =
+                   storyline_binding.current_storyline_design_version_id
+               WHERE storyline_project.project_id = e.project_id
+                 AND current_storyline.event_id = e.event_id
+             )
+           )
            AND revised.branch_id = ? AND revised.sequence = (
              SELECT MAX(candidate.sequence)
              FROM story_knowledge_event_revisions candidate_revision

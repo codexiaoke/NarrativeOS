@@ -30,6 +30,7 @@ import { AutonomousStoryCreationService } from './autonomous-creation/autonomous
 import type { ResearchRuntimePort } from '../../platform/research-runtime/research-runtime-port';
 import { MainAgentStoryService } from './main-agent-story/main-agent-story-service';
 import { MainAgentCharacterService } from './main-agent-character/main-agent-character-service';
+import { MainAgentStorylineService } from './main-agent-storyline/main-agent-storyline-service';
 
 export { NarrativeError } from './domain/narrative';
 
@@ -60,6 +61,13 @@ export function createMainAgentCharacterService(options: {
   readonly projectScopes: ProjectScopeResolver;
 }): MainAgentCharacterService {
   return new MainAgentCharacterService(options);
+}
+
+export function createMainAgentStorylineService(options: {
+  readonly logger: Logger;
+  readonly projectScopes: ProjectScopeResolver;
+}): MainAgentStorylineService {
+  return new MainAgentStorylineService(options);
 }
 
 export function createTemporalNarrativeGraphService(options: {
