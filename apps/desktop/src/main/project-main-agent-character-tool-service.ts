@@ -258,20 +258,13 @@ export function mergeCharacterDesignContent(
       const changeRevisions = new Map(
         (revision.changes ?? []).map((change) => [change.episodeNumber, change]),
       );
-      for (const episodeNumber of changeRevisions.keys()) {
-        if (!relationship.changes.some((change) => change.episodeNumber === episodeNumber)) {
-          throw new ProjectAgentToolError(
-            'RELATIONSHIP_EPISODE_NOT_FOUND',
-            `关系 ${relationship.relationshipKey} 没有第 ${String(episodeNumber)} 集变化。`,
-          );
-        }
-      }
       return {
         ...relationship,
         ...revision.updates,
-        changes: relationship.changes.map(
-          (change) => changeRevisions.get(change.episodeNumber) ?? change,
-        ),
+        changes: [
+          ...relationship.changes.filter((change) => !changeRevisions.has(change.episodeNumber)),
+          ...changeRevisions.values(),
+        ].sort((left, right) => left.episodeNumber - right.episodeNumber),
       };
     }),
     summary: input.summary ?? current.summary,

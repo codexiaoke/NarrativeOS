@@ -117,27 +117,41 @@ describe('mergeCharacterDesignContent', () => {
     expect(() => mergeCharacterDesignContent(current, missingEpisode)).toThrowError(
       ProjectAgentToolError,
     );
+  });
 
-    const missingRelationshipEpisode = characterReviseDesignArgumentsSchema.parse({
-      changeKey: 'missing-relationship-episode',
-      instruction: '修改不存在的关系分集变化。',
+  it('允许按集号补回关系变化并保持时间顺序', () => {
+    const current = characterDesign();
+    current.relationships[0]!.changes = [current.relationships[0]!.changes[1]!];
+    const revision = characterReviseDesignArgumentsSchema.parse({
+      changeKey: 'restore-relationship-episodes',
+      instruction: '补回第1集和第3集关系变化。',
       relationships: [
         {
           changes: [
             {
-              after: '不应发生。',
-              before: '不应发生。',
-              cause: '不应发生。',
-              episodeNumber: 4,
+              after: '开始对质',
+              before: '彼此回避',
+              cause: '新证据出现',
+              episodeNumber: 1,
+            },
+            {
+              after: '明确边界后开始诚实对话。',
+              before: '关系进入克制对质。',
+              cause: '全部事实公开',
+              episodeNumber: 3,
             },
           ],
           relationshipKey: 'daughter-father',
         },
       ],
     });
-    expect(() => mergeCharacterDesignContent(current, missingRelationshipEpisode)).toThrowError(
-      ProjectAgentToolError,
-    );
+
+    const merged = mergeCharacterDesignContent(current, revision);
+
+    expect(merged.relationships[0]?.changes.map((change) => change.episodeNumber)).toEqual([
+      1, 2, 3,
+    ]);
+    expect(merged.relationships[0]?.changes[1]).toEqual(current.relationships[0]?.changes[0]);
   });
 
   it('拒绝重复修改同一人物、关系或分集状态', () => {
