@@ -84,16 +84,27 @@ describe('AutonomousStoryCreationService', () => {
     expect(instruction).toContain('不要隐藏遗产、托付现金或巧合救场');
   });
 
-  it('turns a story logic failure into an actionable rights and consequence repair', () => {
+  it('turns a story authority failure into a targeted rights-chain repair', () => {
     const instruction = buildAutonomousStageInstruction(
       '明确产权、租约、两天期限和不可逆外部损失。',
       'story_core',
-      'STORY_CORE_LOGIC_CONSTRAINT_FAILED',
+      'STORY_CORE_AUTHORITY_CONSTRAINT_FAILED',
     );
 
-    expect(instruction).toContain('房屋归属、租约约定、房租应付对象及分付权限');
-    expect(instruction).toContain('两天期限落实为具体外部后果');
-    expect(instruction).toContain('不得再用挂断、拒绝、拉黑');
+    expect(instruction).toContain('房屋归谁、租约如何约定房租收款人');
+    expect(instruction).toContain('未经授权且构成违约');
+  });
+
+  it('turns a false permanence failure into an exact deletion directive', () => {
+    const instruction = buildAutonomousStageInstruction(
+      '不能把一次拒绝写成永久失联。',
+      'story_core',
+      'STORY_CORE_PERMANENCE_CONSTRAINT_FAILED',
+    );
+
+    expect(instruction).toContain('删除所有用“永远、永久、最后、唯一”');
+    expect(instruction).toContain('弟弟拒绝联系只能是当下关系结果');
+    expect(instruction).toContain('债务违约作为不可逆外部损失');
   });
 
   it('never takes an immutable input reference from a stale downstream completion', () => {

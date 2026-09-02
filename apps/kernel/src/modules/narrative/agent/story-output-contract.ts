@@ -172,9 +172,12 @@ export function validateStoryCoreCandidate(value: unknown): StoryCoreCandidateCo
 }
 
 export type StoryCoreInstructionQualityErrorCode =
+  | 'STORY_CORE_AUTHORITY_CONSTRAINT_FAILED'
   | 'STORY_CORE_CAUSALITY_CONSTRAINT_FAILED'
+  | 'STORY_CORE_DEADLINE_CONSTRAINT_FAILED'
   | 'STORY_CORE_FINANCIAL_CONSTRAINT_FAILED'
   | 'STORY_CORE_LOGIC_CONSTRAINT_FAILED'
+  | 'STORY_CORE_PERMANENCE_CONSTRAINT_FAILED'
   | 'STORY_CORE_SPATIAL_CONSTRAINT_FAILED';
 
 export function storyCoreInstructionQualityErrorCode(
@@ -210,21 +213,15 @@ export function storyCoreInstructionQualityErrorCode(
   ) {
     return 'STORY_CORE_FINANCIAL_CONSTRAINT_FAILED';
   }
-  if (
-    !satisfiesExplicitStoryLogicRequirements(
-      candidateText,
-      normalizedInstruction,
-    )
-  ) {
-    return 'STORY_CORE_LOGIC_CONSTRAINT_FAILED';
-  }
+  const storyLogicErrorCode = explicitStoryLogicErrorCode(candidateText, normalizedInstruction);
+  if (storyLogicErrorCode !== null) return storyLogicErrorCode;
   return null;
 }
 
-function satisfiesExplicitStoryLogicRequirements(
+function explicitStoryLogicErrorCode(
   candidateText: string,
   normalizedInstruction: string,
-): boolean {
+): StoryCoreInstructionQualityErrorCode | null {
   const requiresRightsChain =
     /(?:房屋所有权|产权|房屋归谁)/u.test(normalizedInstruction) &&
     /(?:租约|租赁合同)/u.test(normalizedInstruction) &&
@@ -251,7 +248,7 @@ function satisfiesExplicitStoryLogicRequirements(
     );
 
   if (requiresRightsChain && !(resolvesOwnership && resolvesLeasePayee && resolvesTransferAuthority)) {
-    return false;
+    return 'STORY_CORE_AUTHORITY_CONSTRAINT_FAILED';
   }
 
   const requiresDeadlineConsequence =
@@ -262,7 +259,9 @@ function satisfiesExplicitStoryLogicRequirements(
       candidateText,
     );
 
-  if (requiresDeadlineConsequence && !hasDeadlineConsequence) return false;
+  if (requiresDeadlineConsequence && !hasDeadlineConsequence) {
+    return 'STORY_CORE_DEADLINE_CONSTRAINT_FAILED';
+  }
 
   const forbidsTemporaryContactAsPermanent =
     /(?:不能|不得).{0,60}(?:挂断|拉黑|一次拒绝).{0,60}(?:永远|永久|最后机会|不可逆)/u.test(
@@ -277,5 +276,8 @@ function satisfiesExplicitStoryLogicRequirements(
     ) ||
     /(?:联系|和解|机会|通道).{0,24}(?:永远|永久|最后|唯一)/u.test(candidateText);
 
-  return !(forbidsTemporaryContactAsPermanent && claimsPermanentContactLoss);
+  if (forbidsTemporaryContactAsPermanent && claimsPermanentContactLoss) {
+    return 'STORY_CORE_PERMANENCE_CONSTRAINT_FAILED';
+  }
+  return null;
 }

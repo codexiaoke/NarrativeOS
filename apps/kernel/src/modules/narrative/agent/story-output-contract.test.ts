@@ -56,7 +56,7 @@ describe('storyCoreInstructionQualityErrorCode', () => {
         ),
         strictLogicInstruction(),
       ),
-    ).toBe('STORY_CORE_LOGIC_CONSTRAINT_FAILED');
+    ).toBe('STORY_CORE_AUTHORITY_CONSTRAINT_FAILED');
   });
 
   it('rejects a deadline without a verifiable external consequence', () => {
@@ -67,7 +67,7 @@ describe('storyCoreInstructionQualityErrorCode', () => {
         ),
         strictLogicInstruction(),
       ),
-    ).toBe('STORY_CORE_LOGIC_CONSTRAINT_FAILED');
+    ).toBe('STORY_CORE_DEADLINE_CONSTRAINT_FAILED');
   });
 
   it('rejects a temporary contact failure dressed up as permanent loss', () => {
@@ -78,7 +78,7 @@ describe('storyCoreInstructionQualityErrorCode', () => {
         ),
         strictLogicInstruction(),
       ),
-    ).toBe('STORY_CORE_LOGIC_CONSTRAINT_FAILED');
+    ).toBe('STORY_CORE_PERMANENCE_CONSTRAINT_FAILED');
   });
 
   it('accepts an explicit rights chain and an enacted external deadline loss', () => {
