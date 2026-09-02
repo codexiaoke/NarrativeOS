@@ -30,7 +30,7 @@ describe('storylineDesignQualityError', () => {
         {
           ...design,
           events: design.events.map((event) =>
-            event.episodeNumber === 2
+            event.episodeNumber >= 2
               ? {
                   ...event,
                   stateChanges: event.stateChanges.map((change) => ({
@@ -44,7 +44,7 @@ describe('storylineDesignQualityError', () => {
         characters(),
         3,
       ),
-    ).toContain('人物决定');
+    ).toBe('第 2 集必须改变至少一个人物决定；第 3 集必须改变至少一个人物决定。');
     expect(
       storylineDesignQualityError(
         {

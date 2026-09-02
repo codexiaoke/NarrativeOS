@@ -15,6 +15,7 @@ export function storylineDesignQualityError(
   const keys = new Set<string>();
   const ordered = content.events.toSorted(compareEvents);
   const orderByKey = new Map<string, number>();
+  const episodeErrors: string[] = [];
 
   for (const [index, event] of ordered.entries()) {
     if (keys.has(event.eventKey)) return '故事事件稳定键不能重复。';
@@ -44,7 +45,7 @@ export function storylineDesignQualityError(
         event.stateChanges.some((change) => change.kind === 'decision'),
       )
     ) {
-      return `第 ${String(episodeNumber)} 集必须改变至少一个人物决定。`;
+      episodeErrors.push(`第 ${String(episodeNumber)} 集必须改变至少一个人物决定`);
     }
     if (
       protagonistKey !== undefined &&
@@ -55,9 +56,11 @@ export function storylineDesignQualityError(
         ),
       )
     ) {
-      return `第 ${String(episodeNumber)} 集必须包含主角主动行动。`;
+      episodeErrors.push(`第 ${String(episodeNumber)} 集必须包含主角主动行动`);
     }
   }
+
+  if (episodeErrors.length > 0) return `${episodeErrors.join('；')}。`;
 
   const outOfRange = ordered.find(
     (event) => event.episodeNumber < 1 || event.episodeNumber > expectedEpisodeCount,
