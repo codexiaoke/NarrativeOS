@@ -1064,7 +1064,9 @@ function requireMappedId(
 }
 
 function bridgeId(projectId: string, head: ScreenplayHead, suffix: string): string {
-  return stableUuid(`${projectId}:storyline:${head.storylineDesignVersionId}:${suffix}`);
+  return stableUuid(
+    `${projectId}:story:${head.storyBaselineId}:storyline:${head.storylineDesignVersionId}:${suffix}`,
+  );
 }
 
 function requireCharacterId(head: ScreenplayHead, characterKey: string): string {

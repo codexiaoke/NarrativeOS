@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   createNarrativeCommitMainAgentCharacterDesignRequest,
   createNarrativeCommitMainAgentScreenplayEpisodeRequest,
+  createNarrativeCommitMainAgentStoryCoreRequest,
   createNarrativeCommitMainAgentStorylineDesignRequest,
   createNarrativeGetMainAgentStorylineDesignRequest,
   createNarrativeInitializeRequest,
@@ -15,6 +16,7 @@ import {
   type DeliveryClassificationSelection,
   type MainAgentCharacterDesignContent,
   type MainAgentScreenplayEpisodeDraft,
+  type MainAgentStoryDesignContent,
   type MainAgentStorylineDesignContent,
 } from '@narrativeos/contracts';
 import Database from 'better-sqlite3';
@@ -335,9 +337,131 @@ describe('main-agent storyline commit', () => {
         .get(),
     ).toBe(3);
     carriedDatabase.close();
+
+    const currentStory = completeStory();
+    const revisedCompleteStory: CompleteStoryDocument = {
+      ...currentStory,
+      episodes: currentStory.episodes.map((episode) =>
+        episode.episodeNumber === 2
+          ? {
+              ...episode,
+              openingHook: '林遥将底片袋日期与登记本对照，确认第二层证据。',
+            }
+          : episode,
+      ),
+    };
+    const storyCommit = await service.handle(
+      createNarrativeCommitMainAgentStoryCoreRequest(randomUUID(), {
+        content: storyDesign(revisedCompleteStory),
+        idempotencyKey: randomUUID(),
+        instruction: '只修改第二集开场钩子。',
+        modelId: 'mimo-v2.5-pro',
+        projectId,
+        providerId: 'deepseek-official',
+        skillName: 'story-design',
+        skillVersion: '2',
+      }),
+    );
+    expect(storyCommit).toMatchObject({ ok: true, result: { version: 2 } });
+
+    const resyncedEpisodeTwo = await service.handle(
+      createNarrativeCommitMainAgentScreenplayEpisodeRequest(randomUUID(), {
+        content: episodeTwoScreenplay(),
+        idempotencyKey: randomUUID(),
+        instruction: '将第二集原样同步到新故事版本。',
+        modelId: 'mimo-v2.5-pro',
+        projectId,
+        providerId: 'deepseek-official',
+        skillName: 'screenplay-writing',
+        skillVersion: '1',
+      }),
+    );
+    expect(resyncedEpisodeTwo).toMatchObject({
+      ok: true,
+      result: { episodeNumber: 2, version: 1 },
+    });
+
+    const storyRevisionDatabase = new Database(databasePath, { readonly: true });
+    const revisedPlotPlanVersionId = storyRevisionDatabase
+      .prepare('SELECT current_plot_plan_version_id FROM narrative_plot_plans')
+      .pluck()
+      .get() as string;
+    expect(revisedPlotPlanVersionId).not.toBe(currentPlotPlanVersionId);
+    expect(
+      storyRevisionDatabase
+        .prepare(
+          `SELECT episode.episode_number AS episodeNumber,
+            version.version,
+            version.plot_plan_version_id AS plotPlanVersionId
+          FROM narrative_episode_contracts episode
+          JOIN narrative_screenplay_episode_bindings binding
+            ON binding.project_id = ?
+            AND binding.episode_contract_id = episode.episode_contract_id
+          JOIN narrative_structured_scripts script
+            ON script.narrative_realization_id = binding.narrative_realization_id
+          JOIN narrative_structured_script_versions version
+            ON version.structured_script_version_id = script.current_structured_script_version_id
+          WHERE episode.plot_plan_version_id = ?
+          ORDER BY episode.episode_number`,
+        )
+        .all(projectId, revisedPlotPlanVersionId),
+    ).toEqual([
+      { episodeNumber: 1, plotPlanVersionId: revisedPlotPlanVersionId, version: 3 },
+      { episodeNumber: 2, plotPlanVersionId: revisedPlotPlanVersionId, version: 1 },
+    ]);
+    expect(
+      storyRevisionDatabase
+        .prepare('SELECT count(*) FROM narrative_structured_script_versions')
+        .pluck()
+        .get(),
+    ).toBe(5);
+    storyRevisionDatabase.close();
     await service.close();
   });
 });
+
+function storyDesign(completeStory: CompleteStoryDocument): MainAgentStoryDesignContent {
+  return {
+    completeStory,
+    decisionProposals: [],
+    logline: '女儿在旧照相馆拆除前核对最后一卷底片。',
+    openQuestions: [],
+    rationale: '保留既有故事，只修正第二集开场钩子。',
+    storyCore: {
+      centralConflict: {
+        dilemma: '女儿必须在保留家庭幻象与公开证据之间选择。',
+        opposition: '父亲坚持旧叙述并限制女儿接触原始记录。',
+      },
+      dramaticQuestion: '女儿能否在拆除前还原底片编号被改写的真相？',
+      emotionalPromise: {
+        audienceExperience: '观众跟随逐层核验，看见家庭误解如何被事实拆解。',
+        endingDirection: '证据公开，父女不立刻和解，但建立清晰边界。',
+      },
+      premise: '照相馆拆除前，女儿通过底片和账本追查被改写的记录。',
+      protagonistDrive: {
+        externalGoal: '在拆除前核对全部原始记录。',
+        innerNeed: '学会区分理解动机与免除责任。',
+        role: '会冲洗旧底片的女儿。',
+      },
+      stakes: {
+        personal: '女儿可能永远失去理解过去的机会。',
+        relational: '父亲继续隐瞒会彻底失去女儿的信任。',
+        wider: '被错误指责的人无法恢复名誉。',
+      },
+      storyEngine: {
+        escalationPattern: '每层原始记录都推翻上一层解释。',
+        recurringMechanism: '女儿核对一份底片或账本，随即进行一次关系对质。',
+      },
+      thematicArgument: {
+        counterPosition: '为了保护家人，沉默比真相更安全。',
+        position: '理解动机不等于免除伤害责任。',
+        transformation: '女儿从定罪转向要求承担，父亲从控制证据转向交出选择权。',
+      },
+    },
+    themeDirection: '真相、责任与家庭边界。',
+    title: '最后一卷底片',
+  };
+}
 
 function completeStory(): CompleteStoryDocument {
   return {
