@@ -7,6 +7,7 @@ import {
   storyKnowledgeCommitResultSchema,
   storyKnowledgeProjectHeadSchema,
   storyKnowledgeSnapshotSchema,
+  mainAgentCharacterDesignSnapshotSchema,
   type StoryKnowledgeCanonRevision,
   type StoryKnowledgeChangeSetInput,
   type StoryKnowledgeChangeSummary,
@@ -136,6 +137,13 @@ interface EvidenceRow {
   readonly kind: StoryKnowledgeEvidenceInput['kind'];
   readonly locatorLabel: string | null;
   readonly note: string | null;
+}
+
+interface CharacterDesignRow {
+  readonly characterDesignVersionId: string;
+  readonly committedAt: string;
+  readonly contentJson: string;
+  readonly version: number;
 }
 
 const RELATIONSHIP_NODE_TYPE_KEY = 'nos.core.relationship';
@@ -359,6 +367,8 @@ export class SqliteStoryKnowledgeRepository {
     const facts = this.#readFacts(input.branchId, revision.sequence, input.worldOrdinal);
     return Promise.resolve(
       storyKnowledgeSnapshotSchema.parse({
+        characterDesign:
+          revision.revisionId === head.currentRevisionId ? this.#readCharacterDesign() : null,
         events,
         facts,
         nodes: nodes.filter((node) => node.nodeTypeKey !== RELATIONSHIP_NODE_TYPE_KEY),
@@ -367,6 +377,36 @@ export class SqliteStoryKnowledgeRepository {
         worldOrdinal: input.worldOrdinal,
       }),
     );
+  }
+
+  #readCharacterDesign() {
+    const row = this.database
+      .prepare(
+        `SELECT version.character_design_version_id AS characterDesignVersionId,
+          version.version, version.content_json AS contentJson,
+          version.created_at AS committedAt
+        FROM narrative_character_design_bindings binding
+        JOIN narrative_projects project
+          ON project.narrative_project_id = binding.narrative_project_id
+        JOIN narrative_character_design_versions version
+          ON version.character_design_version_id = binding.current_character_design_version_id
+        WHERE project.project_id = ?`,
+      )
+      .get(this.projectId) as CharacterDesignRow | undefined;
+    if (row === undefined) return null;
+    const bindings = this.database
+      .prepare(
+        `SELECT character_key AS characterKey, story_entity_id AS storyEntityId
+        FROM narrative_character_design_members
+        WHERE character_design_version_id = ? ORDER BY character_key`,
+      )
+      .all(row.characterDesignVersionId);
+    return mainAgentCharacterDesignSnapshotSchema.parse({
+      characterBindings: bindings,
+      committedAt: row.committedAt,
+      content: JSON.parse(row.contentJson),
+      version: row.version,
+    });
   }
 
   #validateChangeSet(input: StoryKnowledgeChangeSetInput, head: HeadRow): void {

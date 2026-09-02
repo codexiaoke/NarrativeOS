@@ -9,6 +9,7 @@ import type {
   CreativeBriefCandidateContent,
   CreativeDecisionProposal,
   CompleteStoryDocument,
+  MainAgentCharacterDesignSnapshot,
   PlotPlanDraft,
   PlotPlanSnapshot,
   ProjectSummary,
@@ -2147,6 +2148,9 @@ function StoryKnowledgeContent({
     }
     return (
       <div className={css.stack}>
+        {snapshot.characterDesign !== null && snapshot.characterDesign !== undefined && (
+          <FormalCharacterDesignContent design={snapshot.characterDesign} />
+        )}
         <StoryKnowledgeMetrics snapshot={snapshot} />
         {characters.map((character) => {
           const relationships = snapshot.relationships.filter((relationship) =>
@@ -2303,6 +2307,112 @@ function StoryKnowledgeContent({
         </ContentCard>
       ))}
     </div>
+  );
+}
+
+function FormalCharacterDesignContent({
+  design,
+}: {
+  readonly design: MainAgentCharacterDesignSnapshot;
+}) {
+  const names = new Map(
+    design.content.characters.map((character) => [character.characterKey, character.name]),
+  );
+  const roleLabels = {
+    mentor: '导师',
+    opponent: '对手',
+    pressure: '压力角色',
+    protagonist: '主角',
+    supporting: '重要配角',
+  } as const;
+  return (
+    <>
+      <div className={css.storyOverviewNotice}>
+        <strong>完整人物设计 · 第 {design.version} 版</strong>
+        <span>以下人物档案、逐集状态和关系变化均为正式内容，可直接在对话中让 AI 修改。</span>
+      </div>
+      <ContentCard eyebrow="人物设计总纲 · AI 可修改" title="人物共同支撑的戏剧引擎">
+        <p>{design.content.summary}</p>
+      </ContentCard>
+      {design.content.characters.map((character) => (
+        <ContentCard
+          eyebrow={`${roleLabels[character.role]} · 完整档案 · AI 可修改`}
+          key={character.characterKey}
+          title={character.name}
+        >
+          <p>{character.description}</p>
+          <div className={css.characterSection}>
+            <strong>目标、需要与人物弧</strong>
+            <p>故事功能：{character.storyFunction}</p>
+            <p>外在目标：{character.externalGoal}</p>
+            <p>内在需要：{character.internalNeed}</p>
+            <p>中心冲突：{character.centralConflict}</p>
+            <p>人物弧：{character.arcDirection}</p>
+          </div>
+          <div className={css.characterSection}>
+            <strong>人物内核</strong>
+            <p>欲望：{character.desire}</p>
+            <p>恐惧：{character.fear}</p>
+            <p>盲点：{character.blindSpot}</p>
+            <p>底线：{character.bottomLine}</p>
+            <p>资源：{character.resources.join('；')}</p>
+            <p>限制：{character.limitations.join('；')}</p>
+            <p>不可失真：{character.prohibitedBehaviors.join('；')}</p>
+          </div>
+          <div className={css.characterSection}>
+            <strong>语言与稳定辨识</strong>
+            <p>{character.speechStyle}</p>
+            <p>日常状态：{character.appearance.everydayStyle}</p>
+            <div className={css.inlineStats}>
+              {[...character.personalityTraits, ...character.appearance.identityMarkers].map(
+                (marker) => (
+                  <span key={marker}>{marker}</span>
+                ),
+              )}
+            </div>
+          </div>
+          <div className={css.characterSection}>
+            <strong>逐集认知、关系与行动状态</strong>
+            {character.episodeStates.map((state) => (
+              <div className={css.characterState} key={state.episodeNumber}>
+                <strong>第 {state.episodeNumber} 集</strong>
+                <span>{state.relationshipPosition}</span>
+                <p>触发：{state.trigger}</p>
+                <p>抵抗：{state.resistance}</p>
+                <p>行动：{state.action}</p>
+                <p>后果：{state.consequence}</p>
+                <small>已知：{state.knownFacts.join('；')}</small>
+                {state.mistakenBeliefs.length > 0 && (
+                  <small>误判：{state.mistakenBeliefs.join('；')}</small>
+                )}
+              </div>
+            ))}
+          </div>
+        </ContentCard>
+      ))}
+      <ContentCard eyebrow="正式关系图谱 · AI 可修改" title="人物关系与逐集变化">
+        {design.content.relationships.map((relationship) => (
+          <div className={css.characterSection} key={relationship.relationshipKey}>
+            <strong>
+              {names.get(relationship.fromCharacterKey) ?? relationship.fromCharacterKey} ↔{' '}
+              {names.get(relationship.toCharacterKey) ?? relationship.toCharacterKey}：
+              {relationship.label}
+            </strong>
+            <p>起点：{relationship.startState}</p>
+            <p>核心张力：{relationship.coreTension}</p>
+            <p>
+              双方诉求：{relationship.fromWants} / {relationship.toWants}
+            </p>
+            <p>终点：{relationship.finalState}</p>
+            {relationship.changes.map((change) => (
+              <p className={css.secondaryText} key={change.episodeNumber}>
+                第 {change.episodeNumber} 集：{change.before} → {change.after}（{change.cause}）
+              </p>
+            ))}
+          </div>
+        ))}
+      </ContentCard>
+    </>
   );
 }
 

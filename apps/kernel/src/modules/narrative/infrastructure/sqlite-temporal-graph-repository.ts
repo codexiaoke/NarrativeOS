@@ -6,6 +6,7 @@ import {
   storyEventVersionSchema,
   storyFactMutationResultSchema,
   storyGraphBaselineSchema,
+  mainAgentCharacterDesignSnapshotSchema,
   worldStateSnapshotSchema,
   type NarrativeAssertStoryFactRequest,
   type NarrativeCreateStoryEntityRequest,
@@ -164,6 +165,12 @@ interface EvidenceRow {
   readonly note: string | null;
   readonly ownerId: string;
   readonly sourceDocumentVersionId: string | null;
+}
+interface CharacterDesignRow {
+  readonly characterDesignVersionId: string;
+  readonly committedAt: string;
+  readonly contentJson: string;
+  readonly version: number;
 }
 
 export class SqliteTemporalGraphRepository {
@@ -1220,6 +1227,7 @@ export class SqliteTemporalGraphRepository {
     return worldStateSnapshotSchema.parse({
       assertions,
       baseline,
+      characterDesign: this.#readCharacterDesign(),
       conflicts: this.#conflicts(assertions),
       cursor: {
         branchId: input.branchId,
@@ -1820,6 +1828,36 @@ export class SqliteTemporalGraphRepository {
         version: row.version,
       }),
     );
+  }
+
+  #readCharacterDesign() {
+    const row = this.#database
+      .prepare(
+        `SELECT version.character_design_version_id AS characterDesignVersionId,
+          version.version, version.content_json AS contentJson,
+          version.created_at AS committedAt
+        FROM narrative_character_design_bindings binding
+        JOIN narrative_projects project
+          ON project.narrative_project_id = binding.narrative_project_id
+        JOIN narrative_character_design_versions version
+          ON version.character_design_version_id = binding.current_character_design_version_id
+        WHERE project.project_id = ?`,
+      )
+      .get(this.#projectId) as CharacterDesignRow | undefined;
+    if (row === undefined) return null;
+    const bindings = this.#database
+      .prepare(
+        `SELECT character_key AS characterKey, story_entity_id AS storyEntityId
+        FROM narrative_character_design_members
+        WHERE character_design_version_id = ? ORDER BY character_key`,
+      )
+      .all(row.characterDesignVersionId);
+    return mainAgentCharacterDesignSnapshotSchema.parse({
+      characterBindings: bindings,
+      committedAt: row.committedAt,
+      content: JSON.parse(row.contentJson),
+      version: row.version,
+    });
   }
 
   #readEvents(storyBaselineId: string): readonly StoryEventVersion[] {

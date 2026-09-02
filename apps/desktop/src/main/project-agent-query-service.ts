@@ -213,6 +213,7 @@ export class ProjectAgentQueryService {
     const context = await this.#loadProjectContext();
     if (context.overview === null) {
       return {
+        characterDesign: null,
         contractVersion: 1,
         initialized: false,
         items: [] as CharacterListItem[],
@@ -228,6 +229,7 @@ export class ProjectAgentQueryService {
       .filter((entity) => entity.entityTypeId === 'nos.core.character')
       .toSorted(compareEntities);
     return {
+      characterDesign: world.characterDesign ?? null,
       contractVersion: 1,
       initialized: true,
       items: characters.slice(0, MAX_CHARACTER_RESULTS).map(toCharacterListItem),

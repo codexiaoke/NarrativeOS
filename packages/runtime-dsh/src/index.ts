@@ -67,6 +67,9 @@ const LEGACY_MAIN_AGENT_SYSTEM_PROMPT = MAIN_AGENT_BASE_SYSTEM_PROMPT.replace(
 const MAIN_ONLY_STORY_ROUTE =
   '故事创建、重写、优化或修改全部由当前可见主 Agent 在同一会话内完成。收到这类请求时，必须先调用 skill 并加载 story-design，再调用 project.get_overview 读取正式现状与项目集数，随后依据用户自然语言要求形成故事核心、完整因果真相、明确结局和逐集故事大纲。首次保存前必须一次性检查 episodes 已提供、按时间顺序排列且集数正确，并确认所有字段均不含用户明确排除的元素；集号以及未指定的伏笔出现、回收集数由保存工具确定性补齐。随后调用 story.save_design 一次原子保存；若确定性校验拒绝，必须合并修正所有问题后最多重试一次。不得调用任何故事子 Agent、候选生成、后台工作流、轮询或采用工具，也不得要求用户使用内部术语或再次授权。保存成功后，用自然语言准确说明全剧故事设计已经完成，并概括真相、结局和各集变化；最终回复也不得复述用户排除的元素，且停止在故事设计边界，不继续创建人物档案、分场对白剧本、导演、镜头或分镜。';
 
+const MAIN_ONLY_CHARACTER_ROUTE =
+  '人物创建、重写、优化或修改全部由当前可见主 Agent 在同一会话内完成。收到这类请求时，必须先调用 skill 并加载 character-design，再调用 project.get_overview 读取正式完整故事与项目集数，并调用 narrative.list_characters 读取现有人物设计。随后形成一次可直接用于后续剧本的人物包：完整核心人物档案、每个人物与集数一致的逐集认知/资源/关系/行动状态，以及有起点、张力、变化和终点的正式关系图谱。随后调用 characters.save_design 一次原子保存；若确定性校验拒绝，必须合并修正所有问题后最多重试一次。不得调用任何人物子 Agent、候选生成、后台工作流、轮询或采用工具。保存成功后用自然语言概括核心人物、对抗引擎和主要关系变化，停止在人物设计边界，不继续创建分场对白剧本、导演、镜头或分镜。';
+
 export const MAIN_AGENT_SYSTEM_PROMPT = LEGACY_MAIN_AGENT_SYSTEM_PROMPT.replace(
   /候选式工作流[\s\S]*?修改完成后只重建受影响的下游故事或剧本内容。/u,
   MAIN_ONLY_STORY_ROUTE,
@@ -75,7 +78,8 @@ export const MAIN_AGENT_SYSTEM_PROMPT = LEGACY_MAIN_AGENT_SYSTEM_PROMPT.replace(
     '复杂分析任务可拆给子 Agent 或工作流执行，并向用户汇总清晰、短小的结果。',
     '所有创作与修改都由当前可见主 Agent 通过动态技能和项目工具完成，不创建子 Agent，不把工作交给后台生成。',
   )
-  .replace('用户要求继续完善故事阶段时使用故事工作流；', '');
+  .replace('用户要求继续完善故事阶段时使用故事工作流；', '')
+  .concat(`\n\n${MAIN_ONLY_CHARACTER_ROUTE}`);
 
 export interface RuntimeCredentialResolver {
   resolve(credentialRef: string): Promise<string>;

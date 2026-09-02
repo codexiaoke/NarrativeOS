@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { ontologyDefinitionIdSchema } from './narrative-ontology';
 import { projectIdSchema } from './project';
+import { mainAgentCharacterDesignSnapshotSchema } from './main-agent-character';
 import {
   PROTOCOL_VERSION,
   idempotencyKeySchema,
@@ -385,6 +386,7 @@ export const worldStateSnapshotSchema = z
   .object({
     assertions: z.array(storyAssertionSchema).max(1_000),
     baseline: storyGraphBaselineSchema,
+    characterDesign: mainAgentCharacterDesignSnapshotSchema.nullable().optional(),
     conflicts: z.array(worldStateConflictSchema).max(200),
     cursor: z
       .object({

@@ -1059,6 +1059,30 @@ describe('ProjectSpacePanel', () => {
     expect(getVisualBible).not.toHaveBeenCalled();
   });
 
+  it('shows the complete AI-authored character package from the v2 knowledge snapshot', async () => {
+    const getWorldState = vi.fn();
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getStoryKnowledgeSnapshot: async () => ({
+            ...storyKnowledgeSnapshot,
+            characterDesign: characterDesignSnapshot,
+          }),
+          getWorldState,
+        })}
+        focusRequest={focusRequest('story', 'characters', { label: '完整人物设计' })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByText('完整人物设计 · 第 1 版')).toBeTruthy();
+    expect(screen.getByText('外在目标：在末班车前找到父亲。')).toBeTruthy();
+    expect(screen.getByText('欲望：为父亲的失踪找到确定答案。')).toBeTruthy();
+    expect(screen.getByText('第 1 集：彼此回避 → 开始对质（父亲留下的车票出现）')).toBeTruthy();
+    expect(getWorldState).not.toHaveBeenCalled();
+  });
+
   it('does not replay a consumed focus after switching projects and returning', async () => {
     const getOverview = vi.fn(async () => null);
     const getPlotPlan = vi.fn(async (input: { readonly projectId: string }) => ({
@@ -4351,6 +4375,84 @@ const storyKnowledgeSnapshot: StoryKnowledgeSnapshot = {
     status: 'draft',
   },
   worldOrdinal: 2_147_483_647,
+};
+
+const characterDesignSnapshot: NonNullable<StoryKnowledgeSnapshot['characterDesign']> = {
+  characterBindings: [
+    { characterKey: 'son', storyEntityId: CHARACTER_ID },
+    { characterKey: 'father', storyEntityId: SECOND_CHARACTER_ID },
+  ],
+  committedAt: NOW,
+  content: {
+    characters: [
+      {
+        aliases: [],
+        appearance: {
+          everydayStyle: '被雨浸透的旧风衣。',
+          hairAndMakeup: '湿发贴额，面容疲惫。',
+          identityMarkers: ['旧指南针'],
+          stablePhysicalTraits: ['右眉骨旧伤'],
+        },
+        arcDirection: '从追求唯一答案走向接受父亲的复杂选择。',
+        blindSpot: '把父亲的沉默全部理解成抛弃。',
+        bottomLine: '不用无辜者换取真相。',
+        centralConflict: '找到真相也可能失去维持多年的恨意。',
+        characterKey: 'son',
+        description: '寻找失落记忆的航海家。',
+        desire: '为父亲的失踪找到确定答案。',
+        episodeStates: [
+          {
+            action: '留在站台核对旧车票。',
+            consequence: '无法再相信父亲是主动离开。',
+            episodeNumber: 1,
+            knownFacts: ['车票日期与官方记录不符。'],
+            mistakenBeliefs: ['父亲从未试图回来。'],
+            relationshipPosition: '从定罪转为强制对质。',
+            resistance: '拒绝听站务员解释。',
+            resources: ['旧车票', '站务档案'],
+            trigger: '父亲留下的车票出现。',
+          },
+        ],
+        externalGoal: '在末班车前找到父亲。',
+        fear: '害怕父亲确实主动抛弃自己。',
+        internalNeed: '学会用事实更新对亲密关系的判断。',
+        limitations: ['只有一小时', '记忆不完整'],
+        name: '林舟',
+        personalityTraits: ['克制', '执拗'],
+        prohibitedBehaviors: ['不能在无证据时突然原谅'],
+        resources: ['航海经验', '旧站档案'],
+        role: 'protagonist',
+        secrets: ['曾收到父亲没有寄出的信。'],
+        speechStyle: '短句，先问时间和证据。',
+        storyFunction: '主动追查父亲失踪真相。',
+      },
+    ],
+    relationships: [
+      {
+        changes: [
+          {
+            after: '开始对质',
+            before: '彼此回避',
+            cause: '父亲留下的车票出现',
+            episodeNumber: 1,
+          },
+        ],
+        coreTension: '儿子要答案，父亲要阻止他重蹈自己的选择。',
+        finalState: '确认彼此选择后重新对话。',
+        fromCharacterKey: 'father',
+        fromWants: '保护儿子不再追查。',
+        label: '冻结的父子关系',
+        relationshipKey: 'father-son',
+        startState: '彼此回避',
+        toCharacterKey: 'son',
+        toWants: '逼父亲说出全部真相。',
+        type: 'parent_child',
+        withheldTruth: ['父亲曾试图回来。'],
+      },
+    ],
+    summary: '父子围绕失踪真相形成深层对抗。',
+  },
+  version: 1,
 };
 
 const scriptWorldState: WorldStateSnapshot = {

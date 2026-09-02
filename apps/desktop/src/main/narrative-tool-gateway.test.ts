@@ -17,6 +17,7 @@ import {
   NARRATIVE_RUN_STORY_VALIDATION_OPERATION,
   NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION,
   NARRATIVE_COMMIT_MAIN_AGENT_STORY_CORE_OPERATION,
+  NARRATIVE_COMMIT_MAIN_AGENT_CHARACTER_DESIGN_OPERATION,
   NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION,
   NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION,
   NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_OPERATION,
@@ -662,6 +663,7 @@ describe('NarrativeToolGateway', () => {
     const catalog = await client.listTools();
     expect(catalog.tools.map((tool) => tool.name).toSorted()).toEqual(
       [
+        'characters.save_design',
         'narrative.get_entity',
         'narrative.get_story_knowledge',
         'narrative.apply_story_knowledge_patch',
@@ -724,6 +726,12 @@ describe('NarrativeToolGateway', () => {
     expect(storyDescription).toContain('story-design');
     expect(storyDescription).toContain('不启动子 Agent');
     expect(storyDescription).toContain('全剧故事设计');
+    const characterDescription = catalog.tools.find(
+      (tool) => tool.name === 'characters.save_design',
+    )?.description;
+    expect(characterDescription).toContain('character-design');
+    expect(characterDescription).toContain('关系图谱');
+    expect(characterDescription).toContain('不创建场景对白剧本');
     expect(
       catalog.tools.find((tool) => tool.name === 'workflow.start_current_stage')?.description,
     ).toContain('已阻塞的一条龙时必须改用 workflow.resume_autonomous_creation');
@@ -2550,6 +2558,23 @@ function kernelRequest(
           themeDirection: '真相与家庭责任。',
           title: '最后一张底片',
           version: 2,
+        },
+      };
+    }
+    if (request.operation === NARRATIVE_COMMIT_MAIN_AGENT_CHARACTER_DESIGN_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: {
+          characterCount: 2,
+          committedAt: NOW,
+          completionLevel: 'full_character_design',
+          relationshipCount: 1,
+          skillName: 'character-design',
+          skillVersion: '1',
+          version: 1,
         },
       };
     }

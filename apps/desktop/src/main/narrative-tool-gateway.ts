@@ -32,6 +32,10 @@ import {
   ProjectMainAgentStoryToolService,
   storySaveDesignArgumentsSchema,
 } from './project-main-agent-story-tool-service';
+import {
+  characterSaveDesignArgumentsSchema,
+  ProjectMainAgentCharacterToolService,
+} from './project-main-agent-character-tool-service';
 import { ProjectAutonomousCreationToolService } from './project-autonomous-creation-tool-service';
 import { ProjectDirectingToolService } from './project-directing-tool-service';
 import { ProjectProductionPreparationService } from './project-production-preparation-service';
@@ -346,6 +350,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       capability.projectId,
       capability.modelSelection,
     );
+    const mainAgentCharacter = new ProjectMainAgentCharacterToolService(
+      this.#kernel,
+      capability.projectId,
+      capability.modelSelection,
+    );
     const storyKnowledge = new ProjectStoryKnowledgeToolService(this.#kernel, capability.projectId);
     const workflow = new ProjectStoryWorkflowToolService(this.#kernel, capability.projectId);
 
@@ -366,6 +375,15 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         inputSchema: storySaveDesignArgumentsSchema.shape,
       },
       async (arguments_) => runTool(() => mainAgentStory.saveDesign(arguments_)),
+    );
+    server.registerTool(
+      'characters.save_design',
+      {
+        description:
+          '仅在当前可见主 Agent 已加载 character-design 技能，并读取正式故事和现有人物后调用。把全部核心人物、完整人物档案、逐集认知与行动状态、人物关系及关系变化一次原子保存到 SQLite 正式版本和关系图谱。每个人物的 episodeStates 按数组顺序自动补齐集号；不得启动子 Agent、后台工作流或待确认候选。这里只完成人物设计，不创建场景对白剧本、导演、镜头或分镜。',
+        inputSchema: characterSaveDesignArgumentsSchema.shape,
+      },
+      async (arguments_) => runTool(() => mainAgentCharacter.saveDesign(arguments_)),
     );
     server.registerTool(
       'project.list_sources',

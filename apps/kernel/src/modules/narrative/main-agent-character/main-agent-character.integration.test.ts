@@ -5,8 +5,10 @@ import path from 'node:path';
 
 import {
   createNarrativeCommitMainAgentCharacterDesignRequest,
+  createNarrativeGetWorldStateRequest,
   createNarrativeInitializeRequest,
   createProjectCreateRequest,
+  createStoryKnowledgeGetSnapshotRequest,
   type CompleteStoryDocument,
   type DeliveryClassificationSelection,
   type MainAgentCharacterDesignContent,
@@ -107,6 +109,89 @@ describe('main-agent character commit', () => {
       result: committed?.ok === true ? committed.result : undefined,
     });
 
+    const coordinateDatabase = new Database(databasePath, { readonly: true });
+    const graphCoordinates = coordinateDatabase
+      .prepare(
+        `SELECT project.target_canon_scope_id AS canonScopeId,
+          project.main_branch_id AS branchId,
+          project.current_story_baseline_id AS storyBaselineId,
+          baseline.main_reality_frame_id AS realityFrameId
+        FROM narrative_projects project
+        JOIN story_baselines baseline
+          ON baseline.story_baseline_id = project.current_story_baseline_id`,
+      )
+      .get() as {
+      readonly branchId: string;
+      readonly canonScopeId: string;
+      readonly realityFrameId: string;
+      readonly storyBaselineId: string;
+    };
+    coordinateDatabase.close();
+    const world = await service.handle(
+      createNarrativeGetWorldStateRequest(randomUUID(), {
+        ...graphCoordinates,
+        entityIds: [],
+        projectId,
+        reviewScope: 'accepted',
+        worldOrdinal: 2_147_483_647,
+      }),
+    );
+    expect(world).toMatchObject({
+      ok: true,
+      operation: 'narrative.getWorldStateAt',
+      result: {
+        characterDesign: {
+          content: { summary: content.summary },
+          version: 1,
+        },
+        entities: expect.arrayContaining([
+          expect.objectContaining({ displayName: '林遥' }),
+          expect.objectContaining({ displayName: '林正' }),
+        ]),
+      },
+    });
+
+    const knowledgeCoordinates = new Database(databasePath, { readonly: true });
+    const knowledgeHead = knowledgeCoordinates
+      .prepare(
+        `SELECT branch_id AS branchId FROM story_knowledge_project_heads
+        WHERE project_id = ? AND is_default = 1`,
+      )
+      .get(projectId) as { readonly branchId: string };
+    knowledgeCoordinates.close();
+    const knowledge = await service.handle(
+      createStoryKnowledgeGetSnapshotRequest(randomUUID(), {
+        branchId: knowledgeHead.branchId,
+        projectId,
+        worldOrdinal: 2_147_483_647,
+      }),
+    );
+    expect(knowledge).toMatchObject({
+      ok: true,
+      operation: 'storyKnowledge.getSnapshot',
+      result: {
+        characterDesign: {
+          content: { summary: content.summary },
+          version: 1,
+        },
+        facts: [
+          expect.objectContaining({
+            value: { kind: 'string', value: content.relationships[0]!.finalState },
+          }),
+        ],
+        nodes: expect.arrayContaining([
+          expect.objectContaining({ displayName: '林遥', nodeTypeKey: 'nos.core.character' }),
+          expect.objectContaining({ displayName: '林正', nodeTypeKey: 'nos.core.character' }),
+        ]),
+        relationships: [
+          expect.objectContaining({
+            displayName: '破裂的父女关系',
+            relationshipTypeKey: 'nos.relationship.kinship.parent_child',
+          }),
+        ],
+      },
+    });
+
     const database = new Database(databasePath, { readonly: true });
     try {
       expect(
@@ -117,10 +202,20 @@ describe('main-agent character commit', () => {
               (SELECT count(*) FROM narrative_main_agent_character_commits) AS commits,
               (SELECT count(*) FROM narrative_character_design_versions) AS designs,
               (SELECT count(*) FROM narrative_character_design_members) AS members,
-              (SELECT count(*) FROM narrative_character_relationship_members) AS relationships`,
+              (SELECT count(*) FROM narrative_character_relationship_members) AS relationships,
+              (SELECT count(*) FROM story_knowledge_change_sets) AS knowledgeChangeSets,
+              (SELECT count(*) FROM story_knowledge_relationships) AS knowledgeRelationships`,
           )
           .get(),
-      ).toEqual({ agentRuns: 0, commits: 1, designs: 1, members: 2, relationships: 1 });
+      ).toEqual({
+        agentRuns: 0,
+        commits: 1,
+        designs: 1,
+        knowledgeChangeSets: 1,
+        knowledgeRelationships: 1,
+        members: 2,
+        relationships: 1,
+      });
       expect(
         database
           .prepare(
@@ -237,14 +332,14 @@ function characterDesign(): MainAgentCharacterDesignContent {
         changes: [{ after: '开始对质', before: '彼此回避', cause: '旧底片显影', episodeNumber: 1 }],
         coreTension: '女儿需要真相，父亲害怕承担责任。',
         finalState: '承认伤害后保持边界，并开始诚实对话。',
-        fromCharacterKey: 'daughter',
-        fromWants: '要求父亲完整说明旧事。',
+        fromCharacterKey: 'father',
+        fromWants: '保住女儿对家庭最后的记忆。',
         label: '破裂的父女关系',
         relationshipKey: 'daughter-father',
         startState: '多年疏远且互不信任。',
-        toCharacterKey: 'father',
-        toWants: '保住女儿对家庭最后的记忆。',
-        type: 'kinship',
+        toCharacterKey: 'daughter',
+        toWants: '要求父亲完整说明旧事。',
+        type: 'parent_child',
         withheldTruth: ['父亲曾默许错误指控。'],
       },
     ],

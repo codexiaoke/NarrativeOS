@@ -12,6 +12,13 @@ describe('projectSpaceFocusFromTool', () => {
   it.each([
     ['project.get_overview', undefined, 'story', 'overview', undefined],
     ['story.save_design', { changeKey: 'story-v2' }, 'story', 'overview', '完整故事设计'],
+    [
+      'characters.save_design',
+      { changeKey: 'characters-v1' },
+      'story',
+      'characters',
+      '完整人物设计',
+    ],
     ['project.list_sources', { state: 'active' }, 'assets', 'all-assets', '项目素材'],
     ['narrative.list_characters', undefined, 'story', 'characters', '人物列表'],
     ['narrative.get_story_knowledge', undefined, 'story', 'overview', '故事知识'],

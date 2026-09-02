@@ -9,6 +9,7 @@ import {
   type ProtocolError,
 } from './protocol';
 import { projectIdSchema } from './project';
+import { mainAgentCharacterDesignSnapshotSchema } from './main-agent-character';
 
 export const CORE_STORY_KNOWLEDGE_ONTOLOGY_PACKAGE_ID = 'nos.story-knowledge.core@1' as const;
 
@@ -325,6 +326,7 @@ export const storyKnowledgeProjectHeadSchema = z
 
 export const storyKnowledgeSnapshotSchema = z
   .object({
+    characterDesign: mainAgentCharacterDesignSnapshotSchema.nullable().optional(),
     events: z.array(storyKnowledgeEventSchema).max(5_000),
     facts: z.array(storyKnowledgeFactSchema).max(10_000),
     nodes: z.array(storyKnowledgeNodeSchema).max(5_000),

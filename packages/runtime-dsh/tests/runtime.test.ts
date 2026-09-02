@@ -149,6 +149,10 @@ test('routes ordinary creator language without teaching users internal tools', (
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('同一会话内完成');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不创建子 Agent');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('停止在故事设计边界');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须先调用 skill 并加载 character-design');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('调用 narrative.list_characters 读取现有人物设计');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('调用 characters.save_design 一次原子保存');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('停止在人物设计边界');
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('workflow.start_story_creation');
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('workflow.get_story_creation_status');
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('复杂分析任务可拆给子 Agent');

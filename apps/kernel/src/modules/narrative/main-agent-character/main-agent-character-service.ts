@@ -17,6 +17,7 @@ import { NarrativeError } from '../domain/narrative';
 import { characterDesignQualityError } from './character-design-quality';
 
 const MIGRATION_ID = '0062_project_main_agent_character';
+const STORY_KNOWLEDGE_ONTOLOGY_PACKAGE_ID = 'nos.story-knowledge.core@1';
 
 interface CharacterHeadRow {
   readonly canonScopeId: string;
@@ -317,6 +318,8 @@ function commitCharacterDesign(
         .run(characterDesignVersionId, relationship.relationshipKey, assertionId);
     }
 
+    commitStoryKnowledge(database, input, content, entityIds, inputHash, committedAt);
+
     database
       .prepare(
         `INSERT INTO narrative_character_design_bindings (
@@ -522,4 +525,359 @@ function requireEntityId(ids: ReadonlyMap<string, string>, key: string): string 
   const id = ids.get(key);
   if (id === undefined) throw new NarrativeError('VALIDATION_ERROR', `人物 ${key} 不存在。`);
   return id;
+}
+
+interface StoryKnowledgeHeadRow {
+  readonly branchId: string;
+  readonly currentRevisionId: string;
+  readonly sequence: number;
+}
+
+function commitStoryKnowledge(
+  database: Database.Database,
+  input: NarrativeCommitMainAgentCharacterDesignRequest['payload'],
+  content: MainAgentCharacterDesignContent,
+  entityIds: ReadonlyMap<string, string>,
+  inputHash: string,
+  committedAt: string,
+): void {
+  const head = ensureStoryKnowledgeHead(database, input.projectId, committedAt);
+  const revisionId = randomUUID();
+  const changeSetId = randomUUID();
+  database
+    .prepare(
+      `INSERT INTO story_knowledge_canon_revisions (
+        revision_id, project_id, branch_id, parent_revision_id, sequence,
+        status, ontology_package_id, created_at
+      ) VALUES (?, ?, ?, ?, ?, 'draft', ?, ?)`,
+    )
+    .run(
+      revisionId,
+      input.projectId,
+      head.branchId,
+      head.currentRevisionId,
+      head.sequence + 1,
+      STORY_KNOWLEDGE_ONTOLOGY_PACKAGE_ID,
+      committedAt,
+    );
+
+  const changedNodeIds: string[] = [];
+  const changedRelationshipIds: string[] = [];
+  const changedFactIds: string[] = [];
+  for (const character of content.characters) {
+    const nodeId = requireEntityId(entityIds, character.characterKey);
+    insertKnowledgeNodeVersion(
+      database,
+      input.projectId,
+      revisionId,
+      nodeId,
+      'nos.core.character',
+      character.name,
+      character.description,
+    );
+    changedNodeIds.push(nodeId);
+  }
+
+  for (const relationship of content.relationships) {
+    const relationshipId = stableUuid(
+      `${input.projectId}:character-relationship:${relationship.relationshipKey}`,
+    );
+    const relationshipNodeRevisionId = randomUUID();
+    insertKnowledgeNodeVersion(
+      database,
+      input.projectId,
+      revisionId,
+      relationshipId,
+      'nos.core.relationship',
+      relationship.label,
+      `${relationship.coreTension}\n起点：${relationship.startState}\n终点：${relationship.finalState}`,
+      relationshipNodeRevisionId,
+    );
+    const graphType = relationshipGraphType(relationship.type);
+    const existingRelationship = database
+      .prepare(
+        'SELECT relationship_type_key AS relationshipTypeKey FROM story_knowledge_relationships WHERE relationship_id = ?',
+      )
+      .get(relationshipId) as { readonly relationshipTypeKey: string } | undefined;
+    if (existingRelationship === undefined) {
+      database
+        .prepare(
+          `INSERT INTO story_knowledge_relationships (
+            relationship_id, relationship_type_key, ontology_package_id, created_revision_id
+          ) VALUES (?, ?, ?, ?)`,
+        )
+        .run(relationshipId, graphType.typeKey, STORY_KNOWLEDGE_ONTOLOGY_PACKAGE_ID, revisionId);
+    } else if (existingRelationship.relationshipTypeKey !== graphType.typeKey) {
+      throw new NarrativeError('VALIDATION_ERROR', `关系“${relationship.label}”不能改变图谱类型。`);
+    }
+    const insertParticipant = database.prepare(
+      `INSERT INTO story_knowledge_relationship_participants (
+        relationship_node_revision_id, relationship_id, node_id, role_key, ordinal
+      ) VALUES (?, ?, ?, ?, ?)`,
+    );
+    insertParticipant.run(
+      relationshipNodeRevisionId,
+      relationshipId,
+      requireEntityId(entityIds, relationship.fromCharacterKey),
+      graphType.fromRole,
+      0,
+    );
+    insertParticipant.run(
+      relationshipNodeRevisionId,
+      relationshipId,
+      requireEntityId(entityIds, relationship.toCharacterKey),
+      graphType.toRole,
+      1,
+    );
+    terminateCurrentRelationshipStatus(database, relationshipId, revisionId);
+    const timeline = [
+      {
+        endOrdinal: relationship.changes[0]?.episodeNumber ?? null,
+        startOrdinal: 0,
+        value: relationship.startState,
+      },
+      ...relationship.changes.map((change, index) => ({
+        endOrdinal: relationship.changes[index + 1]?.episodeNumber ?? null,
+        startOrdinal: change.episodeNumber,
+        value: index === relationship.changes.length - 1 ? relationship.finalState : change.after,
+      })),
+    ];
+    for (const state of timeline) {
+      if (state.endOrdinal !== null && state.endOrdinal <= state.startOrdinal) continue;
+      const factId = randomUUID();
+      database
+        .prepare(
+          `INSERT INTO story_knowledge_facts (
+            fact_id, project_id, subject_node_id, predicate_key, ontology_package_id,
+            value_kind, boolean_value, decimal_value, integer_value, string_value,
+            object_node_id, world_start_ordinal, world_end_ordinal,
+            discourse_start_ordinal, discourse_end_ordinal, assertion_kind,
+            review_status, confidence, asserted_revision_id
+          ) VALUES (?, ?, ?, 'nos.predicate.relationship.status', ?, 'string',
+            NULL, NULL, NULL, ?, NULL, ?, ?, NULL, NULL,
+            'author_decision', 'accepted', 1, ?)`,
+        )
+        .run(
+          factId,
+          input.projectId,
+          relationshipId,
+          STORY_KNOWLEDGE_ONTOLOGY_PACKAGE_ID,
+          state.value,
+          state.startOrdinal,
+          state.endOrdinal,
+          revisionId,
+        );
+      changedFactIds.push(factId);
+    }
+    changedRelationshipIds.push(relationshipId);
+  }
+
+  const summary = {
+    effectIds: [],
+    eventIds: [],
+    evidenceIds: [],
+    factIds: changedFactIds,
+    nodeIds: changedNodeIds,
+    relationshipIds: changedRelationshipIds,
+  };
+  database
+    .prepare(
+      `INSERT INTO story_knowledge_change_sets (
+        change_set_id, project_id, branch_id, base_revision_id, result_revision_id,
+        edit_intent_id, idempotency_key, intent_fingerprint, intent_text, origin,
+        reason, change_summary_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ai', ?, ?, ?)`,
+    )
+    .run(
+      changeSetId,
+      input.projectId,
+      head.branchId,
+      head.currentRevisionId,
+      revisionId,
+      randomUUID(),
+      stableUuid(`${input.idempotencyKey}:story-knowledge`),
+      inputHash,
+      input.instruction,
+      '主 Agent 完整人物设计同步到知识图谱',
+      JSON.stringify(summary),
+      committedAt,
+    );
+  const updated = database
+    .prepare(
+      `UPDATE story_knowledge_project_heads SET current_revision_id = ?, updated_at = ?
+      WHERE project_id = ? AND branch_id = ? AND current_revision_id = ?`,
+    )
+    .run(revisionId, committedAt, input.projectId, head.branchId, head.currentRevisionId).changes;
+  if (updated !== 1) throw new NarrativeError('CONFLICT', '知识图谱在人物保存期间发生变化。');
+}
+
+function ensureStoryKnowledgeHead(
+  database: Database.Database,
+  projectId: string,
+  committedAt: string,
+): StoryKnowledgeHeadRow {
+  const existing = database
+    .prepare(
+      `SELECT head.branch_id AS branchId, head.current_revision_id AS currentRevisionId,
+        revision.sequence
+      FROM story_knowledge_project_heads head
+      JOIN story_knowledge_canon_revisions revision
+        ON revision.revision_id = head.current_revision_id
+      WHERE head.project_id = ? AND head.is_default = 1`,
+    )
+    .get(projectId) as StoryKnowledgeHeadRow | undefined;
+  if (existing !== undefined) return existing;
+  const branchId = randomUUID();
+  const revisionId = randomUUID();
+  database
+    .prepare(
+      `INSERT INTO story_knowledge_branches (
+        branch_id, project_id, parent_branch_id, label, created_at
+      ) VALUES (?, ?, NULL, '工作草稿', ?)`,
+    )
+    .run(branchId, projectId, committedAt);
+  database
+    .prepare(
+      `INSERT INTO story_knowledge_canon_revisions (
+        revision_id, project_id, branch_id, parent_revision_id, sequence,
+        status, ontology_package_id, created_at
+      ) VALUES (?, ?, ?, NULL, 1, 'draft', ?, ?)`,
+    )
+    .run(revisionId, projectId, branchId, STORY_KNOWLEDGE_ONTOLOGY_PACKAGE_ID, committedAt);
+  database
+    .prepare(
+      `INSERT INTO story_knowledge_project_heads (
+        project_id, branch_id, current_revision_id, is_default, updated_at
+      ) VALUES (?, ?, ?, 1, ?)`,
+    )
+    .run(projectId, branchId, revisionId, committedAt);
+  return { branchId, currentRevisionId: revisionId, sequence: 1 };
+}
+
+function insertKnowledgeNodeVersion(
+  database: Database.Database,
+  projectId: string,
+  revisionId: string,
+  nodeId: string,
+  nodeTypeKey: 'nos.core.character' | 'nos.core.relationship',
+  displayName: string,
+  description: string,
+  nodeRevisionId = randomUUID(),
+): void {
+  const existing = database
+    .prepare('SELECT node_type_key AS nodeTypeKey FROM story_knowledge_nodes WHERE node_id = ?')
+    .get(nodeId) as { readonly nodeTypeKey: string } | undefined;
+  if (existing === undefined) {
+    database
+      .prepare(
+        `INSERT INTO story_knowledge_nodes (
+          node_id, project_id, node_type_key, ontology_package_id, created_revision_id
+        ) VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(nodeId, projectId, nodeTypeKey, STORY_KNOWLEDGE_ONTOLOGY_PACKAGE_ID, revisionId);
+  } else if (existing.nodeTypeKey !== nodeTypeKey) {
+    throw new NarrativeError('VALIDATION_ERROR', '知识图谱节点类型不能改变。');
+  }
+  const version = (
+    database
+      .prepare(
+        'SELECT COALESCE(MAX(version), 0) + 1 AS version FROM story_knowledge_node_revisions WHERE node_id = ?',
+      )
+      .get(nodeId) as { readonly version: number }
+  ).version;
+  database
+    .prepare(
+      `INSERT INTO story_knowledge_node_revisions (
+        node_revision_id, node_id, revision_id, version, display_name, description
+      ) VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+    .run(nodeRevisionId, nodeId, revisionId, version, displayName, description);
+}
+
+function terminateCurrentRelationshipStatus(
+  database: Database.Database,
+  relationshipId: string,
+  revisionId: string,
+): void {
+  const facts = database
+    .prepare(
+      `SELECT fact.fact_id AS factId, fact.world_start_ordinal AS startOrdinal
+      FROM story_knowledge_facts fact
+      LEFT JOIN story_knowledge_fact_terminations termination
+        ON termination.fact_id = fact.fact_id
+      WHERE fact.subject_node_id = ?
+        AND fact.predicate_key = 'nos.predicate.relationship.status'
+        AND termination.fact_id IS NULL`,
+    )
+    .all(relationshipId) as readonly { readonly factId: string; readonly startOrdinal: number }[];
+  const insert = database.prepare(
+    `INSERT INTO story_knowledge_fact_terminations (
+      termination_id, fact_id, end_world_ordinal, created_revision_id
+    ) VALUES (?, ?, ?, ?)`,
+  );
+  for (const fact of facts) insert.run(randomUUID(), fact.factId, fact.startOrdinal, revisionId);
+}
+
+function relationshipGraphType(
+  type: MainAgentCharacterDesignContent['relationships'][number]['type'],
+) {
+  const pair = (typeKey: string, fromRole: string, toRole = fromRole) => ({
+    fromRole,
+    toRole,
+    typeKey,
+  });
+  switch (type) {
+    case 'alliance':
+      return pair('nos.relationship.social.alliance', 'nos.role.social.party');
+    case 'debt':
+      return pair(
+        'nos.relationship.debt.obligation',
+        'nos.role.debt.creditor',
+        'nos.role.debt.debtor',
+      );
+    case 'dependency':
+      return pair(
+        'nos.relationship.dependency.material',
+        'nos.role.dependency.provider',
+        'nos.role.dependency.dependent',
+      );
+    case 'opposition':
+      return pair('nos.relationship.social.opposition', 'nos.role.social.party');
+    case 'parent_child':
+      return pair(
+        'nos.relationship.kinship.parent_child',
+        'nos.role.kinship.parent',
+        'nos.role.kinship.child',
+      );
+    case 'protection':
+      return pair(
+        'nos.relationship.care.protection',
+        'nos.role.care.protector',
+        'nos.role.care.protected',
+      );
+    case 'reporting':
+      return pair(
+        'nos.relationship.institution.reporting',
+        'nos.role.institution.manager',
+        'nos.role.institution.report',
+      );
+    case 'sibling':
+      return pair('nos.relationship.kinship.sibling', 'nos.role.kinship.sibling');
+    case 'spouse':
+      return pair('nos.relationship.kinship.spouse', 'nos.role.kinship.spouse');
+    case 'trust':
+      return pair(
+        'nos.relationship.trust.interpersonal',
+        'nos.role.trust.trustor',
+        'nos.role.trust.trustee',
+      );
+  }
+}
+
+function stableUuid(value: string): string {
+  const bytes = createHash('sha256').update(value).digest().subarray(0, 16);
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x50;
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
