@@ -13,12 +13,12 @@ Complete the request inside the current visible main-agent session. Never spawn 
 4. Include a concrete title, logline, theme direction, concise rationale, `decisionProposals: []`, `openQuestions: []`, and every required `storyCore` field. Then complete `completeStory` as the formal full-story source:
    - `synopsis` tells the actual beginning, escalation, truth, choice, cost, and ending instead of promising a future answer.
    - `causalSpine.storyTruth` directly states what happened and why. `causalChain` contains at least three cause-to-effect links. `setupPayoffs` records where each important setup appears and where it is paid off.
-   - `episodes` has exactly the project target episode count, numbered consecutively from 1. Every episode has a visible opening hook, goal, complication, revelation, decision, distinct state change, closing hook, and causal synopsis. Splitting one paragraph into several episodes is invalid.
+   - `episodes` has exactly the project target episode count in chronological order. The save tool assigns episode numbers from the array order. Every episode has a visible opening hook, goal, complication, revelation, decision, distinct state change, closing hook, and causal synopsis. Splitting one paragraph into several episodes is invalid.
    - `ending` explicitly answers the central question and locks the protagonist's choice, cost, relationship outcome, and final state. The key truth cannot remain open.
    - Obey every user exclusion literally. Do not mention a forbidden element even to say the story avoids it.
 5. Before the first tool call, run one silent preflight over the whole argument object:
    - `completeStory.episodes` exists and has the exact project count.
-   - Every `setupPayoffs` item explicitly contains numeric `introducedInEpisode` and `payoffEpisode`.
+   - Add `introducedInEpisode` and `payoffEpisode` when the placement matters. If omitted, the save tool safely treats the setup as introduced in the first episode and paid off in the last.
    - Every episode contains all required fields and a causal synopsis; concise Chinese is valid, so do not pad it with repeated sentences.
    - Search all submitted fields, including rationale and `storyCore`, for every user-excluded word or element and remove it.
 6. Call `story.save_design` once. If deterministic validation rejects it, correct every reported issue together and retry at most once with the same `changeKey`.

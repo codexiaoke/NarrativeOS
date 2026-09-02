@@ -1121,6 +1121,39 @@ describe('NarrativeToolGateway', () => {
     });
   });
 
+  it('infers mechanical story indexes before the formal commit', async () => {
+    const request = kernelRequest('cloud-allowed', null);
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    const result = await client.callTool({
+      arguments: storySaveArgumentsWithoutMechanicalIndexes(),
+      name: 'story.save_design',
+    });
+
+    expect(result.isError).not.toBe(true);
+    const commit = request.mock.calls
+      .map(([input]) => input)
+      .find(
+        (
+          input,
+        ): input is Extract<
+          InternalKernelRequest,
+          { readonly operation: typeof NARRATIVE_COMMIT_MAIN_AGENT_STORY_CORE_OPERATION }
+        > => input.operation === NARRATIVE_COMMIT_MAIN_AGENT_STORY_CORE_OPERATION,
+      );
+    if (commit === undefined) {
+      throw new Error('Expected a main-agent story commit.');
+    }
+    expect(
+      commit.payload.content.completeStory.episodes.map((episode) => episode.episodeNumber),
+    ).toEqual([1, 2, 3]);
+    expect(commit.payload.content.completeStory.causalSpine.setupPayoffs[0]).toMatchObject({
+      introducedInEpisode: 1,
+      payoffEpisode: 3,
+    });
+  });
+
   it('starts, reads and cancels one-click project creation without exposing internal identifiers', async () => {
     const request = kernelRequest('cloud-allowed', null);
     const gateway = await startGateway(request);
@@ -2442,6 +2475,34 @@ function storySaveArguments() {
     },
     themeDirection: '真相与家庭责任。',
     title: '最后一张底片',
+  };
+}
+
+function storySaveArgumentsWithoutMechanicalIndexes() {
+  const arguments_ = storySaveArguments();
+  return {
+    ...arguments_,
+    completeStory: {
+      ...arguments_.completeStory,
+      causalSpine: {
+        ...arguments_.completeStory.causalSpine,
+        setupPayoffs: arguments_.completeStory.causalSpine.setupPayoffs.map((item) => ({
+          payoff: item.payoff,
+          setup: item.setup,
+        })),
+      },
+      episodes: arguments_.completeStory.episodes.map((episode) => ({
+        closingHook: episode.closingHook,
+        complication: episode.complication,
+        decision: episode.decision,
+        episodeGoal: episode.episodeGoal,
+        openingHook: episode.openingHook,
+        revelation: episode.revelation,
+        stateChange: episode.stateChange,
+        synopsis: episode.synopsis,
+        title: episode.title,
+      })),
+    },
   };
 }
 

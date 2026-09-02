@@ -1,9 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
+  completeStoryDocumentSchema,
+  completeStoryEpisodeSchema,
   createNarrativeCommitMainAgentStoryCoreRequest,
   mainAgentStoryDesignContentSchema,
   narrativeCommitMainAgentStoryCoreResponseSchema,
+  type MainAgentStoryDesignContent,
 } from '@narrativeos/contracts';
 import type { KernelClient } from '@narrativeos/kernel-client';
 import type { RuntimeModelSelection } from '@narrativeos/runtime-contracts';
@@ -18,9 +21,39 @@ const storyChangeKeySchema = z
   .max(64)
   .regex(/^[a-z][a-z0-9._-]*$/u);
 
+const storyToolSetupPayoffSchema =
+  completeStoryDocumentSchema.shape.causalSpine.shape.setupPayoffs.element
+    .extend({
+      introducedInEpisode:
+        completeStoryDocumentSchema.shape.causalSpine.shape.setupPayoffs.element.shape.introducedInEpisode.optional(),
+      payoffEpisode:
+        completeStoryDocumentSchema.shape.causalSpine.shape.setupPayoffs.element.shape.payoffEpisode.optional(),
+    })
+    .strict();
+const storyToolCompleteStorySchema = completeStoryDocumentSchema
+  .extend({
+    causalSpine: completeStoryDocumentSchema.shape.causalSpine
+      .extend({
+        setupPayoffs: z.array(storyToolSetupPayoffSchema).min(1).max(24),
+      })
+      .strict(),
+    episodes: z
+      .array(
+        completeStoryEpisodeSchema
+          .extend({
+            episodeNumber: completeStoryEpisodeSchema.shape.episodeNumber.optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(1_000),
+  })
+  .strict();
+
 export const storySaveDesignArgumentsSchema = mainAgentStoryDesignContentSchema
   .extend({
     changeKey: storyChangeKeySchema,
+    completeStory: storyToolCompleteStorySchema,
     instruction: z.string().trim().min(1).max(4_000),
   })
   .strict();
@@ -36,7 +69,8 @@ export class ProjectMainAgentStoryToolService {
     if (this.projectId === null) {
       throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
     }
-    const { changeKey, instruction, ...content } = input;
+    const { changeKey, instruction, ...contentInput } = input;
+    const content = normalizeStoryDesignContent(contentInput);
     const response = narrativeCommitMainAgentStoryCoreResponseSchema.parse(
       await this.kernel.request(
         createNarrativeCommitMainAgentStoryCoreRequest(randomUUID(), {
@@ -60,6 +94,30 @@ export class ProjectMainAgentStoryToolService {
       ...response.result,
     };
   }
+}
+
+function normalizeStoryDesignContent(
+  input: Omit<z.infer<typeof storySaveDesignArgumentsSchema>, 'changeKey' | 'instruction'>,
+): MainAgentStoryDesignContent {
+  const episodeCount = input.completeStory.episodes.length;
+  return mainAgentStoryDesignContentSchema.parse({
+    ...input,
+    completeStory: {
+      ...input.completeStory,
+      causalSpine: {
+        ...input.completeStory.causalSpine,
+        setupPayoffs: input.completeStory.causalSpine.setupPayoffs.map((item) => ({
+          ...item,
+          introducedInEpisode: item.introducedInEpisode ?? 1,
+          payoffEpisode: item.payoffEpisode ?? episodeCount,
+        })),
+      },
+      episodes: input.completeStory.episodes.map((episode, index) => ({
+        ...episode,
+        episodeNumber: index + 1,
+      })),
+    },
+  });
 }
 
 function stableUuid(value: string): string {
