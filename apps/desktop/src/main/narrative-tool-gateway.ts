@@ -14,6 +14,7 @@ import {
   storylineProposalSchema,
   worldBuildingProposalSchema,
   type MainAgentCharacterDesignContent,
+  type MainAgentScreenplayEpisodeDraft,
   type StoryAgentProvider,
   type TextModelSettings,
 } from '@narrativeos/contracts';
@@ -45,6 +46,7 @@ import {
   storylineSaveDesignArgumentsSchema,
 } from './project-main-agent-storyline-tool-service';
 import {
+  screenplayReviseEpisodeArgumentsSchema,
   ProjectMainAgentScreenplayToolService,
   screenplaySaveEpisodeArgumentsSchema,
 } from './project-main-agent-screenplay-tool-service';
@@ -145,6 +147,10 @@ interface ProjectCapability {
   readonly kind: 'project';
   readonly modelSelection: RuntimeModelSelection;
   readonly projectId: string | null;
+  screenplayContext: {
+    readonly editableContent: MainAgentScreenplayEpisodeDraft | null;
+    readonly episodeNumber: number;
+  } | null;
   screenplaySaveAttempts: number;
   storySaveAttempts: number;
   storylineSaveAttempts: number;
@@ -251,6 +257,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       kind: 'project',
       modelSelection: selection,
       projectId,
+      screenplayContext: null,
       screenplaySaveAttempts: 0,
       storySaveAttempts: 0,
       storylineSaveAttempts: 0,
@@ -260,6 +267,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       ...binding,
       beginTurn: () => {
         capability.characterSaveAttempts = 0;
+        capability.screenplayContext = null;
         capability.screenplaySaveAttempts = 0;
         capability.storySaveAttempts = 0;
         capability.storylineSaveAttempts = 0;
@@ -636,7 +644,16 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           '按集数读取创作者已经采用并写入项目的正式分集剧本草稿，返回各场完整节拍、顺序化动作/对白/表演、制作提示与对白互动。用户询问某一集写了什么、有哪些场、完整剧本或是否已有正式剧本时调用；返回 ready/adopted 表示已经采用，不是待确认候选。',
         inputSchema: scriptGetEpisodeArgumentsSchema.shape,
       },
-      async ({ episodeNumber }) => runTool(() => queries.getScriptEpisode(episodeNumber)),
+      async ({ episodeNumber }) =>
+        runTool(() => {
+          if (capability.screenplayContext !== null) {
+            throw new ProjectAgentToolError(
+              'SCREENPLAY_CONTEXT_ALREADY_LOADED',
+              '本轮已经通过 screenplay.get_context 返回完整可编辑底稿；不要重复读取剧本，请直接修改或保存。',
+            );
+          }
+          return queries.getScriptEpisode(episodeNumber);
+        }),
     );
     server.registerTool(
       'screenplay.get_context',
@@ -647,6 +664,12 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       },
       async ({ episodeNumber }) =>
         runTool(async () => {
+          if (capability.screenplayContext !== null) {
+            throw new ProjectAgentToolError(
+              'SCREENPLAY_CONTEXT_ALREADY_LOADED',
+              `本轮已经读取第 ${String(capability.screenplayContext.episodeNumber)} 集剧本上下文；不得重复读取。`,
+            );
+          }
           const [overview, characters, storylineDesign] = await Promise.all([
             queries.getProjectOverview(),
             queries.listCharacters(),
@@ -673,7 +696,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               `正式故事中没有第 ${String(episodeNumber)} 集。`,
             );
           }
-          let currentEpisode: unknown = null;
+          let currentEpisode: ReturnType<typeof createEditableScreenplayEpisode> | null = null;
           try {
             const existing = await queries.getFormalScriptEpisodeVersion(episodeNumber);
             currentEpisode =
@@ -698,7 +721,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               );
             }
           }
-          return {
+          const result = {
             characterDesign: compactCharacterContext(
               characters.characterDesign.content,
               episodeNumber,
@@ -742,13 +765,56 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               summary: storylineDesign.content.summary,
             },
           };
+          capability.screenplayContext = {
+            editableContent: currentEpisode?.editableContent ?? null,
+            episodeNumber,
+          };
+          return result;
+        }),
+    );
+    server.registerTool(
+      'screenplay.revise_episode',
+      {
+        description:
+          '只修改已经存在的某一集正式剧本。必须先调用一次 screenplay.get_context，然后按 storylineEventKey 指定变化场景；elements 中 elementNumber 是 currentEpisode.editableContent 对应场景内从 1 开始的位置，expectedText 必须逐字复制当前动作/对白 text 或表演 note，只在 updates 提交用户要求变化的字段。服务端会在缓存的完整底稿上确定性合并并保留其他场景、元素、对白文字、顺序和数量，再原子保存新正式版本。增删、重排场景或元素、整集重写时使用 screenplay.save_episode。与完整保存共用本轮最多两次调用上限。',
+        inputSchema: screenplayReviseEpisodeArgumentsSchema.shape,
+      },
+      async (arguments_) =>
+        runTool(() => {
+          capability.screenplaySaveAttempts += 1;
+          if (capability.screenplaySaveAttempts > 2) {
+            throw new ProjectAgentToolError(
+              'SCREENPLAY_SAVE_RETRY_LIMIT_REACHED',
+              '本轮分集剧本已尝试保存两次。请停止重试并向用户说明未完成。',
+            );
+          }
+          const context = capability.screenplayContext;
+          if (context === null) {
+            throw new ProjectAgentToolError(
+              'SCREENPLAY_CONTEXT_REQUIRED',
+              '请先调用一次 screenplay.get_context 读取本轮正式剧本底稿。',
+            );
+          }
+          if (context.episodeNumber !== arguments_.episodeNumber) {
+            throw new ProjectAgentToolError(
+              'SCREENPLAY_EPISODE_MISMATCH',
+              `本轮读取的是第 ${String(context.episodeNumber)} 集，不能修改第 ${String(arguments_.episodeNumber)} 集。`,
+            );
+          }
+          if (context.editableContent === null) {
+            throw new ProjectAgentToolError(
+              'SCREENPLAY_EPISODE_REQUIRED',
+              '当前集还没有正式剧本，请使用 screenplay.save_episode 创建完整剧本。',
+            );
+          }
+          return mainAgentScreenplay.reviseEpisode(context.editableContent, arguments_);
         }),
     );
     server.registerTool(
       'screenplay.save_episode',
       {
         description:
-          "仅在当前可见主 Agent 已加载 screenplay-writing 技能并调用一次 screenplay.get_context 后使用。按正式故事线事件顺序提交某一集完整可读、可表演的文学剧本；修改时以 currentEpisode.editableContent 为可直接重提的完整底稿。每个事件对应一个场景，每场包含可见动作，并使用正式 characterKey 标记对白和表演人物。标题由正式故事自动继承，不接收也不得提交 title 或 version。硬门槛：提交前必须实际确认整集 elements 至少有一个 kind='dialogue' 的自然可表演对白，旁白说明、动作和 performance 不算对白。一次原子写入现有正式剧情规划与结构化剧本，立即成为该集当前正式版本，不创建后台任务、子 Agent 或待确认候选。一轮最多调用两次；只保存用户要求的这一集，不创建下一集、导演、镜头或分镜。",
+          "仅在当前可见主 Agent 已加载 screenplay-writing 技能并调用一次 screenplay.get_context 后使用。用于首次创建、增删或重排场景/元素、整体重写；已有剧本的普通字段局部修改必须使用 screenplay.revise_episode，不能重提整集。按正式故事线事件顺序提交某一集完整可读、可表演的文学剧本。每个事件对应一个场景，每场包含可见动作，并使用正式 characterKey 标记对白和表演人物。标题由正式故事自动继承，不接收也不得提交 title 或 version。硬门槛：提交前必须实际确认整集 elements 至少有一个 kind='dialogue' 的自然可表演对白，旁白说明、动作和 performance 不算对白。一次原子写入现有正式剧情规划与结构化剧本，立即成为该集当前正式版本，不创建后台任务、子 Agent 或待确认候选。一轮最多调用两次；只保存用户要求的这一集，不创建下一集、导演、镜头或分镜。",
         inputSchema: screenplaySaveEpisodeArgumentsSchema.shape,
       },
       async (arguments_) =>
@@ -770,7 +836,16 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           '按 scriptSceneId 或 sceneContractId 读取一场已采用正式剧本的节拍、顺序化动作/对白/表演、制作提示和对白互动。sceneId 必须来自剧情或剧本工具。',
         inputSchema: scriptGetSceneArgumentsSchema.shape,
       },
-      async ({ sceneId }) => runTool(() => queries.getScriptScene(sceneId)),
+      async ({ sceneId }) =>
+        runTool(() => {
+          if (capability.screenplayContext !== null) {
+            throw new ProjectAgentToolError(
+              'SCREENPLAY_CONTEXT_ALREADY_LOADED',
+              '本轮 screenplay.get_context 已返回全部场景的完整可编辑元素；不要逐场重复读取。',
+            );
+          }
+          return queries.getScriptScene(sceneId);
+        }),
     );
     server.registerTool(
       'storyboard.get_status',
@@ -1627,17 +1702,32 @@ function distanceToDialogueIndex(value: unknown, target: number): number {
   );
 }
 
-function compactCharacterContext(
-  design: MainAgentCharacterDesignContent,
-  episodeNumber: number,
-): MainAgentCharacterDesignContent {
+function compactCharacterContext(design: MainAgentCharacterDesignContent, episodeNumber: number) {
   return {
-    ...design,
     characters: design.characters.map((character) => ({
-      ...character,
-      episodeStates: character.episodeStates.filter(
-        (state) => state.episodeNumber === episodeNumber,
-      ),
+      bottomLine: character.bottomLine,
+      centralConflict: character.centralConflict,
+      characterKey: character.characterKey,
+      episodeState:
+        character.episodeStates.find((state) => state.episodeNumber === episodeNumber) ?? null,
+      externalGoal: character.externalGoal,
+      name: character.name,
+      prohibitedBehaviors: character.prohibitedBehaviors,
+      role: character.role,
+      secrets: character.secrets,
+      speechStyle: character.speechStyle,
+      storyFunction: character.storyFunction,
+    })),
+    relationships: design.relationships.map((relationship) => ({
+      coreTension: relationship.coreTension,
+      episodeChange:
+        relationship.changes.find((change) => change.episodeNumber === episodeNumber) ?? null,
+      fromCharacterKey: relationship.fromCharacterKey,
+      label: relationship.label,
+      relationshipKey: relationship.relationshipKey,
+      toCharacterKey: relationship.toCharacterKey,
+      type: relationship.type,
+      withheldTruth: relationship.withheldTruth,
     })),
   };
 }

@@ -716,6 +716,7 @@ describe('NarrativeToolGateway', () => {
         'project.get_overview',
         'project.list_sources',
         'screenplay.get_context',
+        'screenplay.revise_episode',
         'screenplay.save_episode',
         'story.revise_design',
         'story.save_design',
@@ -805,6 +806,12 @@ describe('NarrativeToolGateway', () => {
     expect(screenplayDescription).toContain('标题由正式故事自动继承');
     expect(screenplayDescription).toContain('不创建后台任务');
     expect(screenplayDescription).toContain('不创建下一集');
+    const screenplayRevisionDescription = catalog.tools.find(
+      (tool) => tool.name === 'screenplay.revise_episode',
+    )?.description;
+    expect(screenplayRevisionDescription).toContain('只修改已经存在');
+    expect(screenplayRevisionDescription).toContain('elementNumber');
+    expect(screenplayRevisionDescription).toContain('保留其他场景、元素、对白文字');
     const screenplaySaveSchema = catalog.tools.find(
       (tool) => tool.name === 'screenplay.save_episode',
     )?.inputSchema;
