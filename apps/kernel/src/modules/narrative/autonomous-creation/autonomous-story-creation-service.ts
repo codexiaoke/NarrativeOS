@@ -986,7 +986,7 @@ export function buildAutonomousStageInstruction(
       : ` 上一版未通过门禁：${repairReason} ${stageRepairDirective(stageId, repairReason)}`;
   const storyCoreQualityGate =
     stageId === 'story_core'
-      ? ' 提交前逐条审计原始要求：用户禁止的机制不得改名、弱化或换中间人后重新引入；一句话故事必须写出可见的期限或迫近压力、阻力与失败代价；结局代价必须包含不可撤销的外部或关系损失，不能只写心理醒悟、开放式出发或未来可能面对；故事引擎必须能在项目总时长内拍完，避免超量调查地点和线索。'
+      ? ' 提交前逐条审计原始要求：用户禁止的机制不得改名、弱化或换中间人后重新引入；一句话故事必须写出可见的期限或迫近压力、阻力与失败代价；用户要求交代产权、租约、支付对象或行动权限时，必须在故事正文逐项给出确定答案，不能只复述问题；期限必须兑现为可验证的外部后果；结局代价必须包含不可撤销的外部或关系损失，而且必须由人物选择和对手主动回应直接造成；不能把挂断、拉黑、一次拒绝或失去联系方式夸大为永久结果，也不能只写心理醒悟、开放式出发或未来可能面对；故事引擎必须能在项目总时长内拍完，避免超量调查地点和线索。'
       : '';
   return clip(
     `这是用户已授权的一条龙创作。完成“${stageLabel(stageId)}”的唯一完整候选并覆盖当前硬门禁；不要提问，不要只给建议。${storyCoreQualityGate}${repair} 原始要求：${original}`,
@@ -1003,6 +1003,9 @@ function stageRepairDirective(stageId: StoryWorkflowStageId, repairReason: strin
   }
   if (stageId === 'story_core' && repairReason.includes('STORY_CORE_FINANCIAL_CONSTRAINT_FAILED')) {
     return '上一版重新引入了用户禁止的隐藏资金。删除遗产、托付现金、秘密积蓄、意外之财和任何换名后的金钱救场。';
+  }
+  if (stageId === 'story_core' && repairReason.includes('STORY_CORE_LOGIC_CONSTRAINT_FAILED')) {
+    return '上一版没有同时锁定权利链、期限兑现和不可逆因果。正文必须明确房屋归属、租约约定、房租应付对象及分付权限；把两天期限落实为具体外部后果；让主角的当场选择与对手的主动回应直接造成新的外部损失。不得再用挂断、拒绝、拉黑、失去地址或联系通道冒充永久结局。';
   }
   if (repairReason.includes('MODEL_OUTPUT_SCHEMA_INVALID')) {
     return '严格按输出工具字段类型提交完整对象；数组必须直接提交为数组，不能序列化成 JSON 字符串。';

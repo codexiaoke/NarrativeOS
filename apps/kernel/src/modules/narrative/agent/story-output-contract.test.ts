@@ -47,7 +47,55 @@ describe('storyCoreInstructionQualityErrorCode', () => {
       ),
     ).toBeNull();
   });
+
+  it('rejects an unresolved rent authority chain when the user explicitly locks it', () => {
+    expect(
+      storyCoreInstructionQualityErrorCode(
+        storyCoreCandidate(
+          '小禾当场解约，老周交还钥匙，永久切断她得知弟弟下落的唯一通道。',
+        ),
+        strictLogicInstruction(),
+      ),
+    ).toBe('STORY_CORE_LOGIC_CONSTRAINT_FAILED');
+  });
+
+  it('rejects a deadline without a verifiable external consequence', () => {
+    expect(
+      storyCoreInstructionQualityErrorCode(
+        storyCoreCandidate(
+          '小禾是房屋唯一产权人；租约明确约定全部房租应付给小禾，老周未经授权分付，构成违约。两天内她必须弄清真相。',
+        ),
+        strictLogicInstruction(),
+      ),
+    ).toBe('STORY_CORE_LOGIC_CONSTRAINT_FAILED');
+  });
+
+  it('rejects a temporary contact failure dressed up as permanent loss', () => {
+    expect(
+      storyCoreInstructionQualityErrorCode(
+        storyCoreCandidate(
+          '小禾是房屋唯一产权人；租约明确约定全部房租应付给小禾，老周未经授权分付，构成违约。两天后债务将逾期。老周挂断电话，令她永久失去与弟弟联系的唯一机会。',
+        ),
+        strictLogicInstruction(),
+      ),
+    ).toBe('STORY_CORE_LOGIC_CONSTRAINT_FAILED');
+  });
+
+  it('accepts an explicit rights chain and an enacted external deadline loss', () => {
+    expect(
+      storyCoreInstructionQualityErrorCode(
+        storyCoreCandidate(
+          '小禾是房屋唯一产权人；书面租约明确约定全部房租应付给小禾，老周未经授权分付，构成违约。小禾当场解除租约，老周主动签字结清并交还钥匙；她失去唯一稳定租客，两天后债务违约。弟弟拒绝通话只作为当下的关系结果。',
+        ),
+        strictLogicInstruction(),
+      ),
+    ).toBeNull();
+  });
 });
+
+function strictLogicInstruction(): string {
+  return '明确房屋所有权、租约、房租应付对象及老周有无分付权限；两天期限必须对应可验证外部后果。不能把挂断电话、拉黑或一次拒绝夸大成永远失去机会。';
+}
 
 function storyCoreCandidate(endingDirection: string): StoryCoreCandidateContent {
   return {

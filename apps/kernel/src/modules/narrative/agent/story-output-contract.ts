@@ -174,6 +174,7 @@ export function validateStoryCoreCandidate(value: unknown): StoryCoreCandidateCo
 export type StoryCoreInstructionQualityErrorCode =
   | 'STORY_CORE_CAUSALITY_CONSTRAINT_FAILED'
   | 'STORY_CORE_FINANCIAL_CONSTRAINT_FAILED'
+  | 'STORY_CORE_LOGIC_CONSTRAINT_FAILED'
   | 'STORY_CORE_SPATIAL_CONSTRAINT_FAILED';
 
 export function storyCoreInstructionQualityErrorCode(
@@ -209,5 +210,72 @@ export function storyCoreInstructionQualityErrorCode(
   ) {
     return 'STORY_CORE_FINANCIAL_CONSTRAINT_FAILED';
   }
+  if (
+    !satisfiesExplicitStoryLogicRequirements(
+      candidateText,
+      normalizedInstruction,
+    )
+  ) {
+    return 'STORY_CORE_LOGIC_CONSTRAINT_FAILED';
+  }
   return null;
+}
+
+function satisfiesExplicitStoryLogicRequirements(
+  candidateText: string,
+  normalizedInstruction: string,
+): boolean {
+  const requiresRightsChain =
+    /(?:房屋所有权|产权|房屋归谁)/u.test(normalizedInstruction) &&
+    /(?:租约|租赁合同)/u.test(normalizedInstruction) &&
+    /(?:应付对象|支付对象|分付权限|有无权限|是否有权|无权分付)/u.test(
+      normalizedInstruction,
+    );
+  const resolvesOwnership =
+    /(?:小禾|小树|弟弟|姐弟|兄妹).{0,12}(?:是|为|拥有|继承|共有|共同持有).{0,12}(?:房屋|房子|产权).{0,8}(?:所有人|产权人|共有人)?/u.test(
+      candidateText,
+    ) ||
+    /(?:房屋|房子|产权).{0,12}(?:归|属于|由).{0,12}(?:小禾|小树|弟弟|姐弟|兄妹)/u.test(
+      candidateText,
+    );
+  const resolvesLeasePayee =
+    /(?:租约|租赁合同).{0,30}(?:约定|写明|明确|规定).{0,30}(?:房租|租金).{0,20}(?:应付|支付|交给|付给)/u.test(
+      candidateText,
+    );
+  const resolvesTransferAuthority =
+    /老周.{0,40}(?:有权|无权|没有权|未经授权|擅自|构成违约|违反租约)/u.test(
+      candidateText,
+    ) ||
+    /(?:分付|转给|寄给).{0,24}(?:有权|无权|没有授权|未经授权|构成违约|违反租约)/u.test(
+      candidateText,
+    );
+
+  if (requiresRightsChain && !(resolvesOwnership && resolvesLeasePayee && resolvesTransferAuthority)) {
+    return false;
+  }
+
+  const requiresDeadlineConsequence =
+    /两天.{0,24}(?:可验证|外部后果|债务违约)/u.test(normalizedInstruction) ||
+    /(?:可验证|外部后果|债务违约).{0,24}两天/u.test(normalizedInstruction);
+  const hasDeadlineConsequence =
+    /两天(?:内|后|期限届满|到期).{0,48}(?:债务|贷款|租金|房租|租约|合同|信用|账户|房屋|工作|收入).{0,30}(?:违约|逾期|解除|终止|失去|冻结|停供|收回|罚息|作废)/u.test(
+      candidateText,
+    );
+
+  if (requiresDeadlineConsequence && !hasDeadlineConsequence) return false;
+
+  const forbidsTemporaryContactAsPermanent =
+    /(?:不能|不得).{0,60}(?:挂断|拉黑|一次拒绝).{0,60}(?:永远|永久|最后机会|不可逆)/u.test(
+      normalizedInstruction,
+    ) ||
+    /(?:挂断|拉黑|一次拒绝).{0,60}(?:不能|不得).{0,60}(?:永远|永久|不可逆)/u.test(
+      normalizedInstruction,
+    );
+  const claimsPermanentContactLoss =
+    /(?:永远|永久|最后|唯一).{0,24}(?:联系|和解|机会|通道|可能|知道.{0,8}下落)/u.test(
+      candidateText,
+    ) ||
+    /(?:联系|和解|机会|通道).{0,24}(?:永远|永久|最后|唯一)/u.test(candidateText);
+
+  return !(forbidsTemporaryContactAsPermanent && claimsPermanentContactLoss);
 }

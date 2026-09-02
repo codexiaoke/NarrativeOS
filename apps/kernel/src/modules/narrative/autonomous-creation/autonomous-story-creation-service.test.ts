@@ -84,6 +84,18 @@ describe('AutonomousStoryCreationService', () => {
     expect(instruction).toContain('不要隐藏遗产、托付现金或巧合救场');
   });
 
+  it('turns a story logic failure into an actionable rights and consequence repair', () => {
+    const instruction = buildAutonomousStageInstruction(
+      '明确产权、租约、两天期限和不可逆外部损失。',
+      'story_core',
+      'STORY_CORE_LOGIC_CONSTRAINT_FAILED',
+    );
+
+    expect(instruction).toContain('房屋归属、租约约定、房租应付对象及分付权限');
+    expect(instruction).toContain('两天期限落实为具体外部后果');
+    expect(instruction).toContain('不得再用挂断、拒绝、拉黑');
+  });
+
   it('never takes an immutable input reference from a stale downstream completion', () => {
     const currentPlotPlanVersionId = randomUUID();
     const stalePlotPlanVersionId = randomUUID();
