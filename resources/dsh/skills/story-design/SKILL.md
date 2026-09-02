@@ -16,7 +16,12 @@ Complete the request inside the current visible main-agent session. Never spawn 
    - `episodes` has exactly the project target episode count, numbered consecutively from 1. Every episode has a visible opening hook, goal, complication, revelation, decision, distinct state change, closing hook, and causal synopsis. Splitting one paragraph into several episodes is invalid.
    - `ending` explicitly answers the central question and locks the protagonist's choice, cost, relationship outcome, and final state. The key truth cannot remain open.
    - Obey every user exclusion literally. Do not mention a forbidden element even to say the story avoids it.
-5. Call `story.save_design` once. If deterministic validation rejects it, correct the reported issue and retry at most once with the same `changeKey`.
-6. After a successful save, accurately say that the full-story design is complete, then summarize the title, truth, ending, and one sentence per episode in natural Chinese. Stop before character dossiers, scene breakdowns, dialogue scripts, directing, shots, or storyboards.
+5. Before the first tool call, run one silent preflight over the whole argument object:
+   - `completeStory.episodes` exists and has the exact project count.
+   - Every `setupPayoffs` item explicitly contains numeric `introducedInEpisode` and `payoffEpisode`.
+   - Every episode contains all required fields and a causal synopsis; concise Chinese is valid, so do not pad it with repeated sentences.
+   - Search all submitted fields, including rationale and `storyCore`, for every user-excluded word or element and remove it.
+6. Call `story.save_design` once. If deterministic validation rejects it, correct every reported issue together and retry at most once with the same `changeKey`.
+7. After a successful save, accurately say that the full-story design is complete, then summarize the title, truth, ending, and one sentence per episode in natural Chinese. The final response must not repeat excluded words even to claim compliance. Stop before character dossiers, scene breakdowns, dialogue scripts, directing, shots, or storyboards.
 
 Do not expose tool names, IDs, JSON, schema fields, or internal validation codes in the user-facing answer.

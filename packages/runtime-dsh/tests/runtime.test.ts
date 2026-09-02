@@ -144,6 +144,7 @@ test('routes ordinary creator language without teaching users internal tools', (
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须先调用 skill 并加载 story-design');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('再调用 project.get_overview');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('调用 story.save_design 一次原子保存');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('最终回复也不得复述用户排除的元素');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('完整因果真相、明确结局和逐集故事大纲');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('同一会话内完成');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不创建子 Agent');

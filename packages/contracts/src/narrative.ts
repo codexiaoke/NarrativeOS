@@ -104,18 +104,29 @@ export const storyCoreDocumentSchema = z
 
 export const completeStoryEpisodeSchema = z
   .object({
-    closingHook: z.string().trim().min(8).max(800),
-    complication: z.string().trim().min(12).max(1_200),
-    decision: z.string().trim().min(12).max(1_200),
-    episodeGoal: z.string().trim().min(12).max(1_000),
-    episodeNumber: z.number().int().min(1).max(1_000),
-    openingHook: z.string().trim().min(8).max(800),
-    revelation: z.string().trim().min(12).max(1_200),
-    stateChange: z.string().trim().min(12).max(1_200),
-    synopsis: z.string().trim().min(60).max(3_000),
-    title: narrativeTitleSchema,
+    closingHook: z.string().trim().min(4).max(800).describe('本集结束时推动下一集的具体钩子。'),
+    complication: z.string().trim().min(6).max(1_200).describe('阻碍本集目标的现实困难。'),
+    decision: z.string().trim().min(6).max(1_200).describe('人物基于本集新信息作出的决定。'),
+    episodeGoal: z.string().trim().min(6).max(1_000).describe('本集必须解决或推进的目标。'),
+    episodeNumber: z.number().int().min(1).max(1_000).describe('从 1 开始连续编号。'),
+    openingHook: z.string().trim().min(4).max(800).describe('本集开场立刻可见的事件或疑问。'),
+    revelation: z.string().trim().min(6).max(1_200).describe('本集新增并改变判断的信息。'),
+    stateChange: z
+      .string()
+      .trim()
+      .min(6)
+      .max(1_200)
+      .describe('本集结束后发生的决定、关系、资源或信息状态变化，不得与其他集重复。'),
+    synopsis: z
+      .string()
+      .trim()
+      .min(30)
+      .max(3_000)
+      .describe('包含目标、阻力、揭示、决定和结果的本集完整因果梗概。'),
+    title: narrativeTitleSchema.describe('本集标题。'),
   })
-  .strict();
+  .strict()
+  .describe('一集完整故事大纲；completeStory.episodes 必须提供且集数与项目设置完全一致。');
 
 export const completeStoryDocumentSchema = z
   .object({
@@ -125,8 +136,8 @@ export const completeStoryDocumentSchema = z
           .array(
             z
               .object({
-                cause: z.string().trim().min(12).max(800),
-                effect: z.string().trim().min(12).max(800),
+                cause: z.string().trim().min(6).max(800).describe('已发生的明确原因。'),
+                effect: z.string().trim().min(6).max(800).describe('由该原因直接产生的结果。'),
               })
               .strict(),
           )
@@ -136,31 +147,71 @@ export const completeStoryDocumentSchema = z
           .array(
             z
               .object({
-                introducedInEpisode: z.number().int().min(1).max(1_000),
-                payoff: z.string().trim().min(8).max(800),
-                payoffEpisode: z.number().int().min(1).max(1_000),
-                setup: z.string().trim().min(8).max(800),
+                introducedInEpisode: z
+                  .number()
+                  .int()
+                  .min(1)
+                  .max(1_000)
+                  .describe('伏笔首次出现的集数，必填。'),
+                payoff: z.string().trim().min(4).max(800).describe('伏笔兑现后的具体结果。'),
+                payoffEpisode: z
+                  .number()
+                  .int()
+                  .min(1)
+                  .max(1_000)
+                  .describe('伏笔完成回收的集数，必填且不能早于出现集。'),
+                setup: z.string().trim().min(4).max(800).describe('观众实际看到或听到的伏笔。'),
               })
               .strict(),
           )
           .min(1)
           .max(24),
-        storyTruth: z.string().trim().min(80).max(3_000),
+        storyTruth: z
+          .string()
+          .trim()
+          .min(40)
+          .max(3_000)
+          .describe('直接陈述全剧真实发生了什么以及为什么，不能只保留悬念。'),
       })
       .strict(),
     ending: z
       .object({
-        centralQuestionAnswer: z.string().trim().min(40).max(2_000),
-        cost: z.string().trim().min(12).max(1_000),
-        finalState: z.string().trim().min(20).max(1_500),
-        protagonistChoice: z.string().trim().min(20).max(1_500),
-        relationshipOutcome: z.string().trim().min(20).max(1_500),
+        centralQuestionAnswer: z
+          .string()
+          .trim()
+          .min(20)
+          .max(2_000)
+          .describe('对故事核心问题的明确答案，不能是疑问或开放状态。'),
+        cost: z.string().trim().min(6).max(1_000).describe('主角为最终选择实际付出的代价。'),
+        finalState: z.string().trim().min(10).max(1_500).describe('故事结束时的具体新状态。'),
+        protagonistChoice: z
+          .string()
+          .trim()
+          .min(10)
+          .max(1_500)
+          .describe('主角在结局主动作出的不可回避选择。'),
+        relationshipOutcome: z
+          .string()
+          .trim()
+          .min(10)
+          .max(1_500)
+          .describe('主要人物关系在结局的明确结果。'),
       })
       .strict(),
-    episodes: z.array(completeStoryEpisodeSchema).min(1).max(1_000),
-    synopsis: z.string().trim().min(120).max(8_000),
+    episodes: z
+      .array(completeStoryEpisodeSchema)
+      .min(1)
+      .max(1_000)
+      .describe('必填。按 episodeNumber 从 1 连续排列，数量必须等于项目目标集数。'),
+    synopsis: z
+      .string()
+      .trim()
+      .min(80)
+      .max(8_000)
+      .describe('从开端写到真相、选择、代价和明确结局的全剧梗概。'),
   })
-  .strict();
+  .strict()
+  .describe('正式完整故事设计；首次提交前必须补齐所有字段并移除用户明确排除的元素。');
 
 export const storyDesignVersionSchema = z
   .object({
