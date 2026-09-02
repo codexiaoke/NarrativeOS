@@ -717,6 +717,7 @@ describe('NarrativeToolGateway', () => {
         'project.list_sources',
         'screenplay.get_context',
         'screenplay.save_episode',
+        'story.revise_design',
         'story.save_design',
         'storyline.save_design',
         'storyline.revise_design',
@@ -768,6 +769,11 @@ describe('NarrativeToolGateway', () => {
     expect(storyDescription).toContain('story-design');
     expect(storyDescription).toContain('不启动子 Agent');
     expect(storyDescription).toContain('全剧故事设计');
+    const storyRevisionDescription = catalog.tools.find(
+      (tool) => tool.name === 'story.revise_design',
+    )?.description;
+    expect(storyRevisionDescription).toContain('只提交用户要改的');
+    expect(storyRevisionDescription).toContain('不要复述未变化的整份 completeStory');
     const characterDescription = catalog.tools.find(
       (tool) => tool.name === 'characters.save_design',
     )?.description;
@@ -1197,6 +1203,92 @@ describe('NarrativeToolGateway', () => {
       projectId: PROJECT_ID,
       providerId: 'deepseek-official',
       skillName: 'story-design',
+    });
+  });
+
+  it('revises one episode story field without retransmitting or changing the rest', async () => {
+    const original = storySaveArguments();
+    const overview: NarrativeOverview = {
+      ...narrativeOverview,
+      currentStoryDesign: {
+        ...narrativeOverview.currentStoryDesign,
+        completeStory: original.completeStory,
+        logline: original.logline,
+        storyCore: original.storyCore,
+        themeDirection: original.themeDirection,
+        title: original.title,
+      },
+    };
+    const request = kernelRequest('cloud-allowed', overview);
+    const gateway = await startGateway(request);
+    const client = await connect(
+      gateway.issue(PROJECT_ID, {
+        modelId: 'mimo-v2.5-pro',
+        provider: 'deepseek-official',
+        reasoningEffort: 'high',
+      }),
+    );
+
+    const result = await client.callTool({
+      arguments: {
+        changeKey: 'episode-2-hook-address-fix',
+        instruction: '只修改第二集开场钩子，其他故事内容不变。',
+        updates: {
+          completeStory: {
+            episodes: [
+              {
+                episodeNumber: 2,
+                updates: {
+                  openingHook: '林遥把信封地址与手机记下的城市名对照，确认收件人。',
+                },
+              },
+            ],
+          },
+        },
+      },
+      name: 'story.revise_design',
+    });
+
+    expect(result.isError, toolText(result)).not.toBe(true);
+    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      PROJECT_OPEN_OPERATION,
+      NARRATIVE_GET_OVERVIEW_OPERATION,
+      NARRATIVE_COMMIT_MAIN_AGENT_STORY_CORE_OPERATION,
+    ]);
+    const commit = request.mock.calls
+      .map(([input]) => input)
+      .find(
+        (
+          input,
+        ): input is Extract<
+          InternalKernelRequest,
+          { readonly operation: typeof NARRATIVE_COMMIT_MAIN_AGENT_STORY_CORE_OPERATION }
+        > => input.operation === NARRATIVE_COMMIT_MAIN_AGENT_STORY_CORE_OPERATION,
+      );
+    if (commit === undefined) throw new Error('Expected a revised story commit.');
+    expect(commit.payload.content.completeStory.episodes).toEqual([
+      original.completeStory.episodes[0],
+      {
+        ...original.completeStory.episodes[1],
+        openingHook: '林遥把信封地址与手机记下的城市名对照，确认收件人。',
+      },
+      original.completeStory.episodes[2],
+    ]);
+    expect(commit.payload.content).toMatchObject({
+      completeStory: {
+        causalSpine: original.completeStory.causalSpine,
+        ending: original.completeStory.ending,
+        synopsis: original.completeStory.synopsis,
+      },
+      logline: original.logline,
+      storyCore: original.storyCore,
+      themeDirection: original.themeDirection,
+      title: original.title,
+    });
+    expect(commit.payload).toMatchObject({
+      instruction: '只修改第二集开场钩子，其他故事内容不变。',
+      modelId: 'mimo-v2.5-pro',
+      providerId: 'deepseek-official',
     });
   });
 

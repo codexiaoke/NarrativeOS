@@ -7,6 +7,7 @@ import {
   mainAgentStoryDesignContentSchema,
   narrativeCommitMainAgentStoryCoreResponseSchema,
   type MainAgentStoryDesignContent,
+  type NarrativeOverview,
 } from '@narrativeos/contracts';
 import type { KernelClient } from '@narrativeos/kernel-client';
 import type { RuntimeModelSelection } from '@narrativeos/runtime-contracts';
@@ -58,11 +59,94 @@ export const storySaveDesignArgumentsSchema = mainAgentStoryDesignContentSchema
   })
   .strict();
 
+const storyCoreUpdatesSchema = mainAgentStoryDesignContentSchema.shape.storyCore
+  .partial()
+  .extend({
+    centralConflict: mainAgentStoryDesignContentSchema.shape.storyCore.shape.centralConflict
+      .partial()
+      .optional(),
+    emotionalPromise: mainAgentStoryDesignContentSchema.shape.storyCore.shape.emotionalPromise
+      .partial()
+      .optional(),
+    protagonistDrive: mainAgentStoryDesignContentSchema.shape.storyCore.shape.protagonistDrive
+      .partial()
+      .optional(),
+    stakes: mainAgentStoryDesignContentSchema.shape.storyCore.shape.stakes.partial().optional(),
+    storyEngine: mainAgentStoryDesignContentSchema.shape.storyCore.shape.storyEngine
+      .partial()
+      .optional(),
+    thematicArgument: mainAgentStoryDesignContentSchema.shape.storyCore.shape.thematicArgument
+      .partial()
+      .optional(),
+  })
+  .strict();
+const storyEpisodeUpdatesSchema = completeStoryEpisodeSchema
+  .omit({ episodeNumber: true })
+  .partial()
+  .strict();
+const storyEpisodeRevisionSchema = z
+  .object({
+    episodeNumber: completeStoryEpisodeSchema.shape.episodeNumber,
+    updates: storyEpisodeUpdatesSchema,
+  })
+  .strict()
+  .refine((value) => Object.keys(value.updates).length > 0, '分集修改不能为空。');
+const completeStoryUpdatesSchema = z
+  .object({
+    causalSpine: z
+      .object({
+        causalChain: completeStoryDocumentSchema.shape.causalSpine.shape.causalChain.optional(),
+        setupPayoffs: completeStoryDocumentSchema.shape.causalSpine.shape.setupPayoffs.optional(),
+        storyTruth: completeStoryDocumentSchema.shape.causalSpine.shape.storyTruth.optional(),
+      })
+      .strict()
+      .optional(),
+    ending: completeStoryDocumentSchema.shape.ending.partial().strict().optional(),
+    episodes: z.array(storyEpisodeRevisionSchema).max(1_000).default([]),
+    synopsis: completeStoryDocumentSchema.shape.synopsis.optional(),
+  })
+  .strict();
+const storyRevisionUpdatesSchema = z
+  .object({
+    completeStory: completeStoryUpdatesSchema.optional(),
+    logline: mainAgentStoryDesignContentSchema.shape.logline.optional(),
+    rationale: mainAgentStoryDesignContentSchema.shape.rationale.optional(),
+    storyCore: storyCoreUpdatesSchema.optional(),
+    themeDirection: mainAgentStoryDesignContentSchema.shape.themeDirection.optional(),
+    title: mainAgentStoryDesignContentSchema.shape.title.optional(),
+  })
+  .strict();
+
+export const storyReviseDesignArgumentsSchema = z
+  .object({
+    changeKey: storyChangeKeySchema,
+    instruction: z.string().trim().min(1).max(4_000),
+    updates: storyRevisionUpdatesSchema,
+  })
+  .strict()
+  .refine((value) => Object.keys(value.updates).length > 0, '请至少修改一项故事内容。')
+  .superRefine((value, context) => {
+    const seen = new Set<number>();
+    for (const [index, episode] of (value.updates.completeStory?.episodes ?? []).entries()) {
+      if (seen.has(episode.episodeNumber)) {
+        context.addIssue({
+          code: 'custom',
+          message: `第 ${String(episode.episodeNumber)} 集修改重复。`,
+          path: ['updates', 'completeStory', 'episodes', index],
+        });
+      }
+      seen.add(episode.episodeNumber);
+    }
+  });
+
 export class ProjectMainAgentStoryToolService {
   public constructor(
     private readonly kernel: KernelClient,
     private readonly projectId: string | null,
     private readonly modelSelection: RuntimeModelSelection,
+    private readonly loadCurrentDesign: () => Promise<
+      NarrativeOverview['currentStoryDesign'] | null
+    >,
   ) {}
 
   public async saveDesign(input: z.infer<typeof storySaveDesignArgumentsSchema>) {
@@ -71,6 +155,41 @@ export class ProjectMainAgentStoryToolService {
     }
     const { changeKey, instruction, ...contentInput } = input;
     const content = normalizeStoryDesignContent(contentInput);
+    return this.#commit(content, changeKey, instruction);
+  }
+
+  public async reviseDesign(input: z.infer<typeof storyReviseDesignArgumentsSchema>) {
+    if (this.projectId === null) {
+      throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
+    }
+    const current = await this.loadCurrentDesign();
+    if (
+      current === null ||
+      current.completeStory === null ||
+      current.storyCore === null ||
+      current.themeDirection === null
+    ) {
+      throw new ProjectAgentToolError(
+        'STORY_DESIGN_REQUIRED',
+        '当前项目还没有完整故事设计，请先创建故事。',
+      );
+    }
+    const content = mergeStoryDesignContent(
+      {
+        ...current,
+        completeStory: current.completeStory,
+        storyCore: current.storyCore,
+        themeDirection: current.themeDirection,
+      },
+      input,
+    );
+    return this.#commit(content, input.changeKey, input.instruction);
+  }
+
+  async #commit(content: MainAgentStoryDesignContent, changeKey: string, instruction: string) {
+    if (this.projectId === null) {
+      throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
+    }
     const response = narrativeCommitMainAgentStoryCoreResponseSchema.parse(
       await this.kernel.request(
         createNarrativeCommitMainAgentStoryCoreRequest(randomUUID(), {
@@ -94,6 +213,73 @@ export class ProjectMainAgentStoryToolService {
       ...response.result,
     };
   }
+}
+
+export function mergeStoryDesignContent(
+  current: NarrativeOverview['currentStoryDesign'] & {
+    readonly completeStory: NonNullable<NarrativeOverview['currentStoryDesign']['completeStory']>;
+    readonly storyCore: NonNullable<NarrativeOverview['currentStoryDesign']['storyCore']>;
+    readonly themeDirection: string;
+  },
+  input: z.infer<typeof storyReviseDesignArgumentsSchema>,
+): MainAgentStoryDesignContent {
+  const updates = input.updates;
+  const storyUpdates = updates.completeStory;
+  const episodeUpdates = new Map(
+    (storyUpdates?.episodes ?? []).map((episode) => [episode.episodeNumber, episode.updates]),
+  );
+  for (const episodeNumber of episodeUpdates.keys()) {
+    if (
+      !current.completeStory.episodes.some((episode) => episode.episodeNumber === episodeNumber)
+    ) {
+      throw new ProjectAgentToolError(
+        'STORY_EPISODE_NOT_FOUND',
+        `当前故事中不存在第 ${String(episodeNumber)} 集。`,
+      );
+    }
+  }
+  return mainAgentStoryDesignContentSchema.parse({
+    completeStory: {
+      ...current.completeStory,
+      ...(storyUpdates?.synopsis === undefined ? {} : { synopsis: storyUpdates.synopsis }),
+      causalSpine: {
+        ...current.completeStory.causalSpine,
+        ...(storyUpdates?.causalSpine ?? {}),
+      },
+      ending: {
+        ...current.completeStory.ending,
+        ...(storyUpdates?.ending ?? {}),
+      },
+      episodes: current.completeStory.episodes.map((episode) => ({
+        ...episode,
+        ...(episodeUpdates.get(episode.episodeNumber) ?? {}),
+      })),
+    },
+    decisionProposals: [],
+    logline: updates.logline ?? current.logline,
+    openQuestions: [],
+    rationale: updates.rationale ?? input.instruction,
+    storyCore: mergeStoryCore(current.storyCore, updates.storyCore),
+    themeDirection: updates.themeDirection ?? current.themeDirection,
+    title: updates.title ?? current.title,
+  });
+}
+
+function mergeStoryCore(
+  current: NonNullable<NarrativeOverview['currentStoryDesign']['storyCore']>,
+  updates: z.infer<typeof storyCoreUpdatesSchema> | undefined,
+) {
+  if (updates === undefined) return current;
+  return {
+    ...current,
+    ...updates,
+    centralConflict: { ...current.centralConflict, ...updates.centralConflict },
+    emotionalPromise: { ...current.emotionalPromise, ...updates.emotionalPromise },
+    protagonistDrive: { ...current.protagonistDrive, ...updates.protagonistDrive },
+    stakes: { ...current.stakes, ...updates.stakes },
+    storyEngine: { ...current.storyEngine, ...updates.storyEngine },
+    thematicArgument: { ...current.thematicArgument, ...updates.thematicArgument },
+  };
 }
 
 function normalizeStoryDesignContent(

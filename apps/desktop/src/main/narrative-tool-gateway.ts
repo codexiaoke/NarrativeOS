@@ -31,6 +31,7 @@ import { z } from 'zod';
 import { ProjectAgentQueryService, ProjectAgentToolError } from './project-agent-query-service';
 import {
   ProjectMainAgentStoryToolService,
+  storyReviseDesignArgumentsSchema,
   storySaveDesignArgumentsSchema,
 } from './project-main-agent-story-tool-service';
 import {
@@ -145,6 +146,7 @@ interface ProjectCapability {
   readonly modelSelection: RuntimeModelSelection;
   readonly projectId: string | null;
   screenplaySaveAttempts: number;
+  storySaveAttempts: number;
   storylineSaveAttempts: number;
 }
 
@@ -250,6 +252,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       modelSelection: selection,
       projectId,
       screenplaySaveAttempts: 0,
+      storySaveAttempts: 0,
       storylineSaveAttempts: 0,
     };
     const binding = this.#issueCapability(capability);
@@ -258,6 +261,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       beginTurn: () => {
         capability.characterSaveAttempts = 0;
         capability.screenplaySaveAttempts = 0;
+        capability.storySaveAttempts = 0;
         capability.storylineSaveAttempts = 0;
       },
     };
@@ -377,6 +381,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       this.#kernel,
       capability.projectId,
       capability.modelSelection,
+      async () => queries.getCurrentStoryDesign(),
     );
     const mainAgentCharacter = new ProjectMainAgentCharacterToolService(
       this.#kernel,
@@ -413,7 +418,36 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           '仅在主 Agent 已加载 story-design 技能并读取当前项目后调用。把故事核心、完整因果真相、明确结局和与项目体量完全一致的逐集故事大纲一次原子保存为正式版本。首次调用前必须自检：completeStory.episodes 已提供、按时间顺序排列且集数正确；提交的任何字段都不含用户明确排除的元素。工具会按数组顺序补齐集号；伏笔没有填写出现或回收集数时，分别按首集和末集补齐。同一会话内完成，不启动子 Agent、后台任务或待确认候选。changeKey 对一次用户修改必须唯一，重试同一次修改时保持不变。这里只完成全剧故事设计，不创建人物档案、场景或对白剧本。',
         inputSchema: storySaveDesignArgumentsSchema.shape,
       },
-      async (arguments_) => runTool(() => mainAgentStory.saveDesign(arguments_)),
+      async (arguments_) =>
+        runTool(() => {
+          capability.storySaveAttempts += 1;
+          if (capability.storySaveAttempts > 2) {
+            throw new ProjectAgentToolError(
+              'STORY_SAVE_RETRY_LIMIT_REACHED',
+              '本轮故事设计已尝试保存两次。请停止重试并向用户说明未完成。',
+            );
+          }
+          return mainAgentStory.saveDesign(arguments_);
+        }),
+    );
+    server.registerTool(
+      'story.revise_design',
+      {
+        description:
+          '仅用于修改已存在的完整故事设计。只提交用户要改的故事核心、因果真相、结局或某一集字段；服务端会读取当前正式版本、确定性合并并重新校验整份故事。不要复述未变化的整份 completeStory，也不要把对象序列化成字符串。整体新建或重做时使用 story.save_design。本工具与完整保存共用本轮最多两次调用上限。',
+        inputSchema: storyReviseDesignArgumentsSchema.shape,
+      },
+      async (arguments_) =>
+        runTool(() => {
+          capability.storySaveAttempts += 1;
+          if (capability.storySaveAttempts > 2) {
+            throw new ProjectAgentToolError(
+              'STORY_SAVE_RETRY_LIMIT_REACHED',
+              '本轮故事设计已尝试保存两次。请停止重试并向用户说明未完成。',
+            );
+          }
+          return mainAgentStory.reviseDesign(arguments_);
+        }),
     );
     server.registerTool(
       'characters.save_design',

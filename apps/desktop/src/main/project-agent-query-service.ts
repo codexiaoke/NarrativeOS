@@ -169,6 +169,11 @@ export class ProjectAgentQueryService {
     };
   }
 
+  public async getCurrentStoryDesign() {
+    const context = await this.#loadProjectContext();
+    return context.overview?.currentStoryDesign ?? null;
+  }
+
   public async listSources(arguments_: ProjectListSourcesArguments) {
     const context = await this.#loadProjectContext();
     const response = artifactListResponseSchema.parse(
