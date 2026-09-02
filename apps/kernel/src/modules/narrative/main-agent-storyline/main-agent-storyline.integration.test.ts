@@ -14,7 +14,7 @@ import {
   type CompleteStoryDocument,
   type DeliveryClassificationSelection,
   type MainAgentCharacterDesignContent,
-  type MainAgentScreenplayEpisodeContent,
+  type MainAgentScreenplayEpisodeDraft,
   type MainAgentStorylineDesignContent,
 } from '@narrativeos/contracts';
 import Database from 'better-sqlite3';
@@ -227,6 +227,14 @@ describe('main-agent storyline commit', () => {
       scriptVersions: 1,
       storylineVersions: 2,
     });
+    expect(
+      database
+        .prepare(
+          'SELECT title FROM narrative_structured_script_versions ORDER BY version DESC LIMIT 1',
+        )
+        .pluck()
+        .get(),
+    ).toBe('第 1 集《第1层证据》');
     database.close();
 
     const knowledge = await service.handle(
@@ -442,7 +450,7 @@ function storyline(): MainAgentStorylineDesignContent {
   };
 }
 
-function episodeOneScreenplay(): MainAgentScreenplayEpisodeContent {
+function episodeOneScreenplay(): MainAgentScreenplayEpisodeDraft {
   return {
     episodeNumber: 1,
     scenes: ['e1a', 'e1b', 'e1c'].map((storylineEventKey, index) => ({
@@ -468,6 +476,5 @@ function episodeOneScreenplay(): MainAgentScreenplayEpisodeContent {
       storylineEventKey,
       summary: `林遥通过第${String(index + 1)}层核验推进事实并承受关系压力。`,
     })),
-    title: '第1层证据',
   };
 }

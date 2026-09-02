@@ -76,6 +76,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import { NarrativeToolGateway, type ProjectToolBinding } from './narrative-tool-gateway';
+import { createEditableScreenplayEpisode } from './project-main-agent-screenplay-context';
 
 const PROJECT_ID = '9b3cb9a1-bac2-4508-950a-e17868aa5543';
 const CANON_SCOPE_ID = '9f0973b2-2c37-4d37-b5fc-b76fdc358a9f';
@@ -147,6 +148,39 @@ afterEach(async () => {
 });
 
 describe('NarrativeToolGateway', () => {
+  it('reconstructs an existing formal script as save-ready main-agent content', () => {
+    const result = createEditableScreenplayEpisode({
+      characterBindings: [
+        {
+          characterKey: 'sailor',
+          storyEntityId: '735a49c2-fd8a-4648-b73d-5ce119086d95',
+        },
+      ],
+      episodeNumber: 1,
+      formalTitle: '雾灯',
+      script: structuredScriptVersion,
+      storylineEventKeys: ['e1a'],
+    });
+
+    expect(result).toMatchObject({
+      editableContent: {
+        episodeNumber: 1,
+        scenes: [
+          {
+            elements: [
+              { kind: 'action' },
+              { characterKey: 'sailor', kind: 'dialogue' },
+              { characterKeys: ['sailor'], duration: 'short', kind: 'performance' },
+            ],
+            storylineEventKey: 'e1a',
+          },
+        ],
+      },
+      formalTitle: '雾灯',
+      version: 1,
+    });
+  });
+
   it('compiles the complete draft 2020-12 plot structure output contract', async () => {
     const gateway = await startGateway(kernelRequest());
     const parameters = z.toJSONSchema(
@@ -762,8 +796,13 @@ describe('NarrativeToolGateway', () => {
     )?.description;
     expect(screenplayDescription).toContain('screenplay-writing');
     expect(screenplayDescription).toContain("kind='dialogue'");
+    expect(screenplayDescription).toContain('标题由正式故事自动继承');
     expect(screenplayDescription).toContain('不创建后台任务');
     expect(screenplayDescription).toContain('不创建下一集');
+    const screenplaySaveSchema = catalog.tools.find(
+      (tool) => tool.name === 'screenplay.save_episode',
+    )?.inputSchema;
+    expect(JSON.stringify(screenplaySaveSchema)).not.toContain('title');
     expect(
       catalog.tools.find((tool) => tool.name === 'workflow.start_current_stage')?.description,
     ).toContain('已阻塞的一条龙时必须改用 workflow.resume_autonomous_creation');

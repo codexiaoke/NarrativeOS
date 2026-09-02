@@ -5,6 +5,7 @@ import {
   completeStoryDocumentSchema,
   mainAgentCharacterDesignContentSchema,
   mainAgentScreenplayCommitResultSchema,
+  mainAgentScreenplayEpisodeDraftSchema,
   mainAgentScreenplayEpisodeContentSchema,
   mainAgentStorylineDesignContentSchema,
   plotPlanDraftSchema,
@@ -59,9 +60,22 @@ export class MainAgentScreenplayService {
   public async commit(
     input: NarrativeCommitMainAgentScreenplayEpisodeRequest['payload'],
   ): Promise<MainAgentScreenplayCommitResult> {
-    const content = mainAgentScreenplayEpisodeContentSchema.parse(input.content);
+    const draft = mainAgentScreenplayEpisodeDraftSchema.parse(input.content);
     try {
       const head = await this.#readHead(input.projectId);
+      const storyEpisode = head.completeStory.episodes.find(
+        (episode) => episode.episodeNumber === draft.episodeNumber,
+      );
+      if (storyEpisode === undefined) {
+        throw new NarrativeError(
+          'VALIDATION_ERROR',
+          `正式故事中没有第 ${String(draft.episodeNumber)} 集。`,
+        );
+      }
+      const content = mainAgentScreenplayEpisodeContentSchema.parse({
+        ...draft,
+        title: storyEpisode.title,
+      });
       validateEpisodeContent(content, head);
       const plot = await this.#ensurePlot(input.projectId, head);
       const episode = plot.episodeContracts.find(
@@ -118,7 +132,7 @@ export class MainAgentScreenplayService {
       return result;
     } catch (error) {
       this.options.logger.error('narrative.main-agent-screenplay-episode-failed', {
-        episodeNumber: content.episodeNumber,
+        episodeNumber: draft.episodeNumber,
         message: error instanceof Error ? error.message : String(error),
         projectId: input.projectId,
       });
@@ -346,12 +360,6 @@ function validateEpisodeContent(
     throw new NarrativeError(
       'VALIDATION_ERROR',
       `正式故事中没有第 ${String(content.episodeNumber)} 集。`,
-    );
-  }
-  if (content.title !== storyEpisode.title) {
-    throw new NarrativeError(
-      'VALIDATION_ERROR',
-      `剧本标题必须沿用正式故事中的《${storyEpisode.title}》。`,
     );
   }
   const events = episodeEvents(head.storyline, content.episodeNumber);

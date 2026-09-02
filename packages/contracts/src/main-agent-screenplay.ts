@@ -78,6 +78,10 @@ export const mainAgentScreenplayEpisodeContentSchema = z
   })
   .strict();
 
+export const mainAgentScreenplayEpisodeDraftSchema = mainAgentScreenplayEpisodeContentSchema
+  .omit({ title: true })
+  .strict();
+
 export const mainAgentScreenplayCommitResultSchema = z
   .object({
     actionBlockCount: z.number().int().min(0),
@@ -98,7 +102,7 @@ export const narrativeCommitMainAgentScreenplayEpisodeRequestSchema = z
     operation: z.literal(NARRATIVE_COMMIT_MAIN_AGENT_SCREENPLAY_EPISODE_OPERATION),
     payload: z
       .object({
-        content: mainAgentScreenplayEpisodeContentSchema,
+        content: mainAgentScreenplayEpisodeDraftSchema,
         idempotencyKey: idempotencyKeySchema,
         instruction: z.string().trim().min(1).max(4_000),
         modelId: textModelIdSchema,
@@ -137,6 +141,7 @@ export const narrativeCommitMainAgentScreenplayEpisodeResponseSchema = z.discrim
 export type MainAgentScreenplayEpisodeContent = z.infer<
   typeof mainAgentScreenplayEpisodeContentSchema
 >;
+export type MainAgentScreenplayEpisodeDraft = z.infer<typeof mainAgentScreenplayEpisodeDraftSchema>;
 export type MainAgentScreenplayCommitResult = z.infer<typeof mainAgentScreenplayCommitResultSchema>;
 export type NarrativeCommitMainAgentScreenplayEpisodeRequest = z.infer<
   typeof narrativeCommitMainAgentScreenplayEpisodeRequestSchema

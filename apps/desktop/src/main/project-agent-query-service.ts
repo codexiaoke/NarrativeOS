@@ -563,6 +563,46 @@ export class ProjectAgentQueryService {
     };
   }
 
+  public async getFormalScriptEpisodeVersion(
+    episodeNumber: number,
+  ): Promise<StructuredScriptVersion | null> {
+    const context = await this.#loadProjectContext();
+    if (context.overview === null) {
+      throw new ProjectAgentToolError('NARRATIVE_NOT_INITIALIZED', '当前项目还没有建立故事内容。');
+    }
+    const plot = await this.#loadPlotPlan();
+    const episode = plot.currentVersion?.episodeContracts.find(
+      (candidate) => candidate.episodeNumber === episodeNumber,
+    );
+    if (episode === undefined) {
+      throw new ProjectAgentToolError(
+        'EPISODE_NOT_FOUND',
+        `当前剧情规划中没有第 ${String(episodeNumber)} 集。`,
+      );
+    }
+    const workspaceResponse = narrativeGetScreenplayAgentWorkspaceResponseSchema.parse(
+      await this.#kernel.request(
+        createNarrativeGetScreenplayAgentWorkspaceRequest(randomUUID(), {
+          episodeContractId: episode.episodeContractId,
+          projectId: context.project.projectId,
+        }),
+      ),
+    );
+    if (!workspaceResponse.ok) throw kernelFailure(workspaceResponse.error);
+    const episodeState = workspaceResponse.result.episodes.find(
+      (candidate) => candidate.episodeContractId === episode.episodeContractId,
+    );
+    if (episodeState === undefined || episodeState.structuredScriptVersionId === null) return null;
+    const scripts = await this.#loadStructuredScripts(episodeState.structuredScriptVersionId);
+    const script = scripts.items.find(
+      (candidate) => candidate.structuredScriptVersionId === episodeState.structuredScriptVersionId,
+    );
+    if (script === undefined) {
+      throw new ProjectAgentToolError('SCRIPT_VERSION_NOT_FOUND', '分集记录指向的剧本版本不存在。');
+    }
+    return script;
+  }
+
   public async getScriptScene(sceneId: string) {
     const context = await this.#loadProjectContext();
     const overview = requireNarrative(context.overview);

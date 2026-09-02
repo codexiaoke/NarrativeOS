@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import {
   createNarrativeCommitMainAgentScreenplayEpisodeRequest,
-  mainAgentScreenplayEpisodeContentSchema,
+  mainAgentScreenplayEpisodeDraftSchema,
   mainAgentScreenplaySceneSchema,
   narrativeCommitMainAgentScreenplayEpisodeResponseSchema,
 } from '@narrativeos/contracts';
@@ -22,13 +22,12 @@ const screenplayChangeKeySchema = z
 export const screenplaySaveEpisodeArgumentsSchema = z
   .object({
     changeKey: screenplayChangeKeySchema,
-    episodeNumber: mainAgentScreenplayEpisodeContentSchema.shape.episodeNumber,
+    episodeNumber: mainAgentScreenplayEpisodeDraftSchema.shape.episodeNumber,
     instruction: z.string().trim().min(1).max(4_000),
     scenes: z.preprocess(
       parseSerializedJson,
       z.array(mainAgentScreenplaySceneSchema).min(1).max(100),
     ),
-    title: mainAgentScreenplayEpisodeContentSchema.shape.title,
   })
   .strict();
 
@@ -41,10 +40,9 @@ export class ProjectMainAgentScreenplayToolService {
 
   public async saveEpisode(input: z.infer<typeof screenplaySaveEpisodeArgumentsSchema>) {
     const projectId = this.#requireProject();
-    const content = mainAgentScreenplayEpisodeContentSchema.parse({
+    const content = mainAgentScreenplayEpisodeDraftSchema.parse({
       episodeNumber: input.episodeNumber,
       scenes: input.scenes,
-      title: input.title,
     });
     const response = narrativeCommitMainAgentScreenplayEpisodeResponseSchema.parse(
       await this.kernel.request(

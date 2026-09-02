@@ -47,6 +47,7 @@ import {
   ProjectMainAgentScreenplayToolService,
   screenplaySaveEpisodeArgumentsSchema,
 } from './project-main-agent-screenplay-tool-service';
+import { createEditableScreenplayEpisode } from './project-main-agent-screenplay-context';
 import { ProjectAutonomousCreationToolService } from './project-autonomous-creation-tool-service';
 import { ProjectDirectingToolService } from './project-directing-tool-service';
 import { ProjectProductionPreparationService } from './project-production-preparation-service';
@@ -607,7 +608,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.get_context',
       {
         description:
-          '一次读取当前可见主 Agent 写作或修改某一集完整文学剧本所需的精简上下文：项目时长、正式故事真相与结局、该集大纲、人物状态、关系、该集正式故事线事件，以及现有正式分集剧本。剧本任务只调用这一个读取工具。',
+          '一次读取当前可见主 Agent 写作或修改某一集完整文学剧本所需的精简上下文：项目时长、正式故事真相与结局、该集大纲、人物状态、关系、该集正式故事线事件，以及现有正式分集剧本。已有剧本通过 currentEpisode.editableContent 返回可直接修改并重新保存的完整底稿；剧本任务只调用这一个读取工具。',
         inputSchema: scriptGetEpisodeArgumentsSchema.shape,
       },
       async ({ episodeNumber }) =>
@@ -626,9 +627,9 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           if (storylineDesign === null) {
             throw new ProjectAgentToolError('STORYLINE_DESIGN_REQUIRED', '请先完成正式故事线。');
           }
-          const storylineEvents = storylineDesign.content.events.filter(
-            (event) => event.episodeNumber === episodeNumber,
-          );
+          const storylineEvents = storylineDesign.content.events
+            .filter((event) => event.episodeNumber === episodeNumber)
+            .toSorted((left, right) => left.sequenceInEpisode - right.sequenceInEpisode);
           const episode = overview.narrative.completeStory?.episodes.find(
             (candidate) => candidate.episodeNumber === episodeNumber,
           );
@@ -640,11 +641,27 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           }
           let currentEpisode: unknown = null;
           try {
-            const existing = await queries.getScriptEpisode(episodeNumber);
-            currentEpisode = existing.state === 'ready' ? stripInternalIds(existing.script) : null;
+            const existing = await queries.getFormalScriptEpisodeVersion(episodeNumber);
+            currentEpisode =
+              existing === null
+                ? null
+                : createEditableScreenplayEpisode({
+                    characterBindings: characters.characterDesign.characterBindings,
+                    episodeNumber,
+                    formalTitle: episode.title,
+                    script: existing,
+                    storylineEventKeys: storylineEvents.map((event) => event.eventKey),
+                  });
           } catch (error) {
-            if (!(error instanceof ProjectAgentToolError) || error.code !== 'EPISODE_NOT_FOUND') {
-              throw error;
+            if (error instanceof ProjectAgentToolError) {
+              if (error.code !== 'EPISODE_NOT_FOUND') throw error;
+            } else {
+              throw new ProjectAgentToolError(
+                'SCREENPLAY_CONTEXT_INVALID',
+                error instanceof Error
+                  ? `现有正式剧本无法作为可编辑版本读取：${error.message}`
+                  : '现有正式剧本无法作为可编辑版本读取。',
+              );
             }
           }
           return {
@@ -697,7 +714,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.save_episode',
       {
         description:
-          "仅在当前可见主 Agent 已加载 screenplay-writing 技能并调用一次 screenplay.get_context 后使用。按正式故事线事件顺序提交某一集完整可读、可表演的文学剧本；每个事件对应一个场景，每场包含可见动作，并使用正式 characterKey 标记对白和表演人物。硬门槛：提交前必须实际确认整集 elements 至少有一个 kind='dialogue' 的自然可表演对白，旁白说明、动作和 performance 不算对白。一次原子写入现有正式剧情规划与结构化剧本，立即成为该集当前正式版本，不创建后台任务、子 Agent 或待确认候选。一轮最多调用两次；只保存用户要求的这一集，不创建下一集、导演、镜头或分镜。",
+          "仅在当前可见主 Agent 已加载 screenplay-writing 技能并调用一次 screenplay.get_context 后使用。按正式故事线事件顺序提交某一集完整可读、可表演的文学剧本；修改时以 currentEpisode.editableContent 为可直接重提的完整底稿。每个事件对应一个场景，每场包含可见动作，并使用正式 characterKey 标记对白和表演人物。标题由正式故事自动继承，不接收也不得提交 title 或 version。硬门槛：提交前必须实际确认整集 elements 至少有一个 kind='dialogue' 的自然可表演对白，旁白说明、动作和 performance 不算对白。一次原子写入现有正式剧情规划与结构化剧本，立即成为该集当前正式版本，不创建后台任务、子 Agent 或待确认候选。一轮最多调用两次；只保存用户要求的这一集，不创建下一集、导演、镜头或分镜。",
         inputSchema: screenplaySaveEpisodeArgumentsSchema.shape,
       },
       async (arguments_) =>
@@ -1589,16 +1606,6 @@ function compactCharacterContext(
       ),
     })),
   };
-}
-
-function stripInternalIds(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(stripInternalIds);
-  if (typeof value !== 'object' || value === null) return value;
-  return Object.fromEntries(
-    Object.entries(value)
-      .filter(([key]) => !/(?:^|[A-Z_])(?:id|ids)$/iu.test(key))
-      .map(([key, entry]) => [key, stripInternalIds(entry)]),
-  );
 }
 
 function isLoopbackProvider(baseUrl: string): boolean {
