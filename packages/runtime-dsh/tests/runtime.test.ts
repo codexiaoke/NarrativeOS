@@ -156,6 +156,11 @@ test('routes ordinary creator language without teaching users internal tools', (
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('只提交变化部分');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得把房间、遗物等道具泛化成遗产');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('停止在人物设计边界');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须先调用 skill 加载 storyline-design');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('narrative.list_storyline');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('故事线必须是可供剧本直接使用的单向因果脊柱');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('调用 storyline.revise_design');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('停止在正式故事线边界');
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('workflow.start_story_creation');
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('workflow.get_story_creation_status');
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('复杂分析任务可拆给子 Agent');

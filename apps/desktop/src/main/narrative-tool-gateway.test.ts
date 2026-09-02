@@ -670,6 +670,7 @@ describe('NarrativeToolGateway', () => {
         'narrative.get_story_knowledge',
         'narrative.apply_story_knowledge_patch',
         'narrative.list_characters',
+        'narrative.list_storyline',
         'narrative.search',
         'directing.get_scene',
         'directing.review_scene_candidate',
@@ -681,6 +682,8 @@ describe('NarrativeToolGateway', () => {
         'project.get_overview',
         'project.list_sources',
         'story.save_design',
+        'storyline.save_design',
+        'storyline.revise_design',
         'script.get_episode',
         'script.get_scene',
         'script.review_episode_candidate',
@@ -739,6 +742,12 @@ describe('NarrativeToolGateway', () => {
     )?.description;
     expect(characterRevisionDescription).toContain('只提交用户要改的');
     expect(characterRevisionDescription).toContain('characters.save_design');
+    const storylineDescription = catalog.tools.find(
+      (tool) => tool.name === 'storyline.save_design',
+    )?.description;
+    expect(storylineDescription).toContain('storyline-design');
+    expect(storylineDescription).toContain('因果链');
+    expect(storylineDescription).toContain('不创建分场');
     expect(
       catalog.tools.find((tool) => tool.name === 'workflow.start_current_stage')?.description,
     ).toContain('已阻塞的一条龙时必须改用 workflow.resume_autonomous_creation');

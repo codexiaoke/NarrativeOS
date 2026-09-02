@@ -37,6 +37,11 @@ import {
   characterSaveDesignArgumentsSchema,
   ProjectMainAgentCharacterToolService,
 } from './project-main-agent-character-tool-service';
+import {
+  ProjectMainAgentStorylineToolService,
+  storylineReviseDesignArgumentsSchema,
+  storylineSaveDesignArgumentsSchema,
+} from './project-main-agent-storyline-tool-service';
 import { ProjectAutonomousCreationToolService } from './project-autonomous-creation-tool-service';
 import { ProjectDirectingToolService } from './project-directing-tool-service';
 import { ProjectProductionPreparationService } from './project-production-preparation-service';
@@ -133,6 +138,7 @@ interface ProjectCapability {
   readonly kind: 'project';
   readonly modelSelection: RuntimeModelSelection;
   readonly projectId: string | null;
+  storylineSaveAttempts: number;
 }
 
 interface AgentOutputCapability {
@@ -236,12 +242,14 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       kind: 'project',
       modelSelection: selection,
       projectId,
+      storylineSaveAttempts: 0,
     };
     const binding = this.#issueCapability(capability);
     return {
       ...binding,
       beginTurn: () => {
         capability.characterSaveAttempts = 0;
+        capability.storylineSaveAttempts = 0;
       },
     };
   }
@@ -367,6 +375,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       capability.modelSelection,
       async () => (await queries.listCharacters()).characterDesign,
     );
+    const mainAgentStoryline = new ProjectMainAgentStorylineToolService(
+      this.#kernel,
+      capability.projectId,
+      capability.modelSelection,
+    );
     const storyKnowledge = new ProjectStoryKnowledgeToolService(this.#kernel, capability.projectId);
     const workflow = new ProjectStoryWorkflowToolService(this.#kernel, capability.projectId);
 
@@ -424,6 +437,53 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             );
           }
           return mainAgentCharacter.reviseDesign(arguments_);
+        }),
+    );
+    server.registerTool(
+      'narrative.list_storyline',
+      {
+        description:
+          '读取当前项目的正式故事线版本：按集事件、直接前因、参与人物、状态变化、信息揭示与隐瞒边界。创建或修改故事线前必须调用；没有正式故事线时返回 null。',
+        inputSchema: {},
+      },
+      async () => runTool(() => mainAgentStoryline.listDesign()),
+    );
+    server.registerTool(
+      'storyline.save_design',
+      {
+        description:
+          '仅在当前可见主 Agent 已加载 storyline-design 技能，并读取正式故事、人物和现有故事线后调用。把全剧按集事件、单向因果链、人物参与、状态变化和信息权限一次原子保存为正式故事线与知识图谱。episodes 数组顺序自动成为集号，每集 events 数组顺序自动成为事件顺序；每集至少两个事件，最后一个事件必须填写 episodeEndHook，其他事件必须为 null。每集必须改变人物决定并包含主角主动行动；除全剧第一个事件外，每个事件都要引用更早的直接前因。一轮最多调用两次。这里只完成故事线，不创建分场、对白剧本、导演、镜头或分镜。',
+        inputSchema: storylineSaveDesignArgumentsSchema.shape,
+      },
+      async (arguments_) =>
+        runTool(() => {
+          capability.storylineSaveAttempts += 1;
+          if (capability.storylineSaveAttempts > 2) {
+            throw new ProjectAgentToolError(
+              'STORYLINE_SAVE_RETRY_LIMIT_REACHED',
+              '本轮故事线已尝试保存两次。请停止重试并向用户说明未完成。',
+            );
+          }
+          return mainAgentStoryline.saveDesign(arguments_);
+        }),
+    );
+    server.registerTool(
+      'storyline.revise_design',
+      {
+        description:
+          '仅修改已存在正式故事线中的事件字段。先读取正式故事线，只提交用户要求变化的 eventKey 与 updates；服务端合并整份版本后重新校验并原子保存。增加、删除、重排事件或整体重做时使用 storyline.save_design。本工具与完整保存共用本轮最多两次调用上限。',
+        inputSchema: storylineReviseDesignArgumentsSchema.shape,
+      },
+      async (arguments_) =>
+        runTool(() => {
+          capability.storylineSaveAttempts += 1;
+          if (capability.storylineSaveAttempts > 2) {
+            throw new ProjectAgentToolError(
+              'STORYLINE_SAVE_RETRY_LIMIT_REACHED',
+              '本轮故事线已尝试保存两次。请停止重试并向用户说明未完成。',
+            );
+          }
+          return mainAgentStoryline.reviseDesign(arguments_);
         }),
     );
     server.registerTool(

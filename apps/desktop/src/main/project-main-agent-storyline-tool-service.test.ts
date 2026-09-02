@@ -1,0 +1,98 @@
+import type { MainAgentStorylineDesignContent } from '@narrativeos/contracts';
+import { describe, expect, it } from 'vitest';
+
+import { ProjectAgentToolError } from './project-agent-query-service';
+import {
+  mergeStorylineDesignContent,
+  storylineReviseDesignArgumentsSchema,
+} from './project-main-agent-storyline-tool-service';
+
+describe('mergeStorylineDesignContent', () => {
+  it('只合并 AI 指定的故事事件字段', () => {
+    const current = storyline();
+    const input = storylineReviseDesignArgumentsSchema.parse({
+      changeKey: 'tighten-second-turn',
+      events: [
+        {
+          eventKey: 'e1b',
+          updates: {
+            outcome: '林遥决定当晚核对原始编号，不再接受口头解释。',
+            turn: '父亲说出的日期与底片袋标注冲突。',
+          },
+        },
+      ],
+      instruction: '把第二个事件改成更明确的不可逆选择。',
+    });
+
+    const merged = mergeStorylineDesignContent(current, input);
+
+    expect(merged.events[0]).toEqual(current.events[0]);
+    expect(merged.events[1]).toMatchObject({
+      eventKey: 'e1b',
+      outcome: '林遥决定当晚核对原始编号，不再接受口头解释。',
+      turn: '父亲说出的日期与底片袋标注冲突。',
+    });
+    expect(merged.events[1]?.participants).toEqual(current.events[1]?.participants);
+  });
+
+  it('拒绝修改不存在或重复的事件键', () => {
+    const missing = storylineReviseDesignArgumentsSchema.parse({
+      changeKey: 'missing-event',
+      events: [{ eventKey: 'missing', updates: { stakes: '不存在。' } }],
+      instruction: '修改不存在的事件。',
+    });
+    expect(() => mergeStorylineDesignContent(storyline(), missing)).toThrowError(
+      ProjectAgentToolError,
+    );
+
+    expect(() =>
+      storylineReviseDesignArgumentsSchema.parse({
+        changeKey: 'duplicate-event',
+        events: [
+          { eventKey: 'e1a', updates: { stakes: '第一版。' } },
+          { eventKey: 'e1a', updates: { stakes: '第二版。' } },
+        ],
+        instruction: '重复修改。',
+      }),
+    ).toThrow();
+  });
+});
+
+function storyline(): MainAgentStorylineDesignContent {
+  return {
+    events: [1, 2].map((sequenceInEpisode) => ({
+      action: `执行第${String(sequenceInEpisode)}次查证。`,
+      episodeEndHook: sequenceInEpisode === 2 ? '编号背面出现父亲签名。' : null,
+      episodeNumber: 1,
+      eventKey: sequenceInEpisode === 1 ? 'e1a' : 'e1b',
+      eventType: sequenceInEpisode === 1 ? 'discovery' : 'decision',
+      knowledgeChange: {
+        audienceLearns: ['底片编号被改写。'],
+        characterUpdates: [
+          { characterKey: 'daughter', discardsBeliefs: [], learns: ['编号被改写。'] },
+        ],
+        withheld: [],
+      },
+      objective: '确认编号来源。',
+      outcome: `第${String(sequenceInEpisode)}层事实得到确认。`,
+      participants: [
+        { characterKey: 'daughter', role: 'actor' },
+        { characterKey: 'father', role: 'affected' },
+      ],
+      predecessorEventKeys: sequenceInEpisode === 1 ? [] : ['e1a'],
+      sequenceInEpisode,
+      stakes: '判断错误会让证据失效。',
+      stateChanges: [
+        {
+          after: '决定继续核对。',
+          before: sequenceInEpisode === 1 ? null : '仍在等待解释。',
+          kind: 'decision',
+        },
+      ],
+      title: `第${String(sequenceInEpisode)}个事件`,
+      trigger: '新证据出现。',
+      turn: '原解释被证据推翻。',
+    })),
+    summary: '两项查证事件形成第一集因果链。',
+  };
+}
