@@ -18,13 +18,14 @@ describe('mergeCharacterDesignContent', () => {
       characters: [
         {
           characterKey: 'daughter',
-          episodeStates: [
-            {
-              action: '先沉默，再拨通弟弟的电话。',
-              episodeNumber: 3,
-            },
-          ],
           updates: { speechStyle: '只问事实，不替别人下结论。' },
+        },
+      ],
+      episodeStates: [
+        {
+          characterKey: 'daughter',
+          episodeNumber: 3,
+          updates: { action: '先沉默，再拨通弟弟的电话。' },
         },
       ],
       instruction: '让林遥说话更克制，同时纠正补偿债务方向。',
@@ -87,10 +88,11 @@ describe('mergeCharacterDesignContent', () => {
 
     const missingEpisode = characterReviseDesignArgumentsSchema.parse({
       changeKey: 'missing-episode',
-      characters: [
+      episodeStates: [
         {
           characterKey: 'daughter',
-          episodeStates: [{ action: '不应发生。', episodeNumber: 4 }],
+          episodeNumber: 4,
+          updates: { action: '不应发生。' },
         },
       ],
       instruction: '修改不存在的分集状态。',
@@ -114,13 +116,16 @@ describe('mergeCharacterDesignContent', () => {
     expect(() =>
       characterReviseDesignArgumentsSchema.parse({
         changeKey: 'duplicate-episode',
-        characters: [
+        episodeStates: [
           {
             characterKey: 'daughter',
-            episodeStates: [
-              { action: '第一版行动。', episodeNumber: 2 },
-              { action: '第二版行动。', episodeNumber: 2 },
-            ],
+            episodeNumber: 2,
+            updates: { action: '第一版行动。' },
+          },
+          {
+            characterKey: 'daughter',
+            episodeNumber: 2,
+            updates: { action: '第二版行动。' },
           },
         ],
         instruction: '重复修改。',

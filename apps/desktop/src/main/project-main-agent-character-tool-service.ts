@@ -45,20 +45,24 @@ const characterDesignUpdatesSchema = mainAgentCharacterDesignContentSchema.shape
   .partial()
   .strict();
 const characterEpisodeStateUpdatesSchema = mainAgentCharacterEpisodeStateSchema
+  .omit({ episodeNumber: true })
   .partial()
-  .extend({ episodeNumber: mainAgentCharacterEpisodeStateSchema.shape.episodeNumber })
   .strict();
 const characterRevisionSchema = z
   .object({
     characterKey: characterChangeKeySchema,
-    episodeStates: z.array(characterEpisodeStateUpdatesSchema).max(1_000).default([]),
     updates: characterDesignUpdatesSchema.default({}),
   })
   .strict()
-  .refine(
-    (value) => value.episodeStates.length > 0 || Object.keys(value.updates).length > 0,
-    '人物修改不能为空。',
-  );
+  .refine((value) => Object.keys(value.updates).length > 0, '人物修改不能为空。');
+const characterEpisodeStateRevisionSchema = z
+  .object({
+    characterKey: characterChangeKeySchema,
+    episodeNumber: mainAgentCharacterEpisodeStateSchema.shape.episodeNumber,
+    updates: characterEpisodeStateUpdatesSchema,
+  })
+  .strict()
+  .refine((value) => Object.keys(value.updates).length > 0, '分集状态修改不能为空。');
 const relationshipUpdatesSchema = mainAgentCharacterDesignContentSchema.shape.relationships.element
   .omit({ changes: true, relationshipKey: true })
   .partial()
@@ -79,15 +83,31 @@ const relationshipRevisionSchema = z
 export const characterReviseDesignArgumentsSchema = z
   .object({
     changeKey: characterChangeKeySchema,
-    characters: z.array(characterRevisionSchema).max(12).default([]),
+    characters: z
+      .array(characterRevisionSchema)
+      .max(12)
+      .default([])
+      .describe('只修改人物档案字段。必须是数组；逐集状态不放在这里。'),
+    episodeStates: z
+      .array(characterEpisodeStateRevisionSchema)
+      .max(1_000)
+      .default([])
+      .describe('只修改某人物某一集的认知、资源、关系或行动状态。必须是数组。'),
     instruction: z.string().trim().min(1).max(4_000),
-    relationships: z.array(relationshipRevisionSchema).max(48).default([]),
+    relationships: z
+      .array(relationshipRevisionSchema)
+      .max(48)
+      .default([])
+      .describe('只修改已存在的人物关系。必须是数组。'),
     summary: z.string().trim().min(1).max(2_000).optional(),
   })
   .strict()
   .refine(
     (value) =>
-      value.characters.length > 0 || value.relationships.length > 0 || value.summary !== undefined,
+      value.characters.length > 0 ||
+      value.episodeStates.length > 0 ||
+      value.relationships.length > 0 ||
+      value.summary !== undefined,
     '请至少修改一项人物或关系内容。',
   )
   .superRefine((value, context) => {
@@ -101,13 +121,13 @@ export const characterReviseDesignArgumentsSchema = z
       'relationships',
       context,
     );
-    value.characters.forEach((character, characterIndex) => {
-      addDuplicateKeyIssues(
-        character.episodeStates.map((state) => state.episodeNumber),
-        ['characters', characterIndex, 'episodeStates'],
-        context,
-      );
-    });
+    addDuplicateKeyIssues(
+      value.episodeStates.map(
+        (state) => `${state.characterKey}:episode:${String(state.episodeNumber)}`,
+      ),
+      'episodeStates',
+      context,
+    );
   });
 
 export class ProjectMainAgentCharacterToolService {
@@ -176,7 +196,16 @@ export function mergeCharacterDesignContent(
   input: z.infer<typeof characterReviseDesignArgumentsSchema>,
 ): MainAgentCharacterDesignContent {
   const characterRevisions = new Map(input.characters.map((item) => [item.characterKey, item]));
-  for (const key of characterRevisions.keys()) {
+  const episodeStateRevisions = new Map<
+    string,
+    Map<number, (typeof input.episodeStates)[number]>
+  >();
+  for (const state of input.episodeStates) {
+    const states = episodeStateRevisions.get(state.characterKey) ?? new Map();
+    states.set(state.episodeNumber, state);
+    episodeStateRevisions.set(state.characterKey, states);
+  }
+  for (const key of new Set([...characterRevisions.keys(), ...episodeStateRevisions.keys()])) {
     if (!current.characters.some((character) => character.characterKey === key)) {
       throw new ProjectAgentToolError('CHARACTER_NOT_FOUND', `当前人物设计中不存在人物 ${key}。`);
     }
@@ -196,10 +225,8 @@ export function mergeCharacterDesignContent(
   return mainAgentCharacterDesignContentSchema.parse({
     characters: current.characters.map((character) => {
       const revision = characterRevisions.get(character.characterKey);
-      if (revision === undefined) return character;
-      const states = new Map(
-        revision.episodeStates.map((state) => [state.episodeNumber, state] as const),
-      );
+      const states = episodeStateRevisions.get(character.characterKey) ?? new Map();
+      if (revision === undefined && states.size === 0) return character;
       for (const episodeNumber of states.keys()) {
         if (!character.episodeStates.some((state) => state.episodeNumber === episodeNumber)) {
           throw new ProjectAgentToolError(
@@ -210,10 +237,10 @@ export function mergeCharacterDesignContent(
       }
       return {
         ...character,
-        ...revision.updates,
+        ...(revision?.updates ?? {}),
         episodeStates: character.episodeStates.map((state) => ({
           ...state,
-          ...states.get(state.episodeNumber),
+          ...(states.get(state.episodeNumber)?.updates ?? {}),
         })),
       };
     }),

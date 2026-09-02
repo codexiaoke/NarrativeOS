@@ -1240,8 +1240,14 @@ describe('NarrativeToolGateway', () => {
         characters: [
           {
             characterKey: 'daughter',
-            episodeStates: [{ action: '先沉默，再只说“是我”。', episodeNumber: 3 }],
             updates: { speechStyle: '只问事实，不替别人下结论。' },
+          },
+        ],
+        episodeStates: [
+          {
+            characterKey: 'daughter',
+            episodeNumber: 3,
+            updates: { action: '先沉默，再只说“是我”。' },
           },
         ],
         instruction: '只修改林遥的语言和第三集行动，其他人物和关系不变。',
