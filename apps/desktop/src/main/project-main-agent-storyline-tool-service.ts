@@ -28,22 +28,24 @@ const storylineToolEventSchema = mainAgentStorylineEventSchema
     episodeEndHook: mainAgentStorylineEventSchema.shape.episodeEndHook.optional().default(null),
   })
   .strict();
+const storylineToolEpisodesSchema = z
+  .array(
+    z
+      .object({
+        events: z.array(storylineToolEventSchema).min(2).max(100),
+      })
+      .strict(),
+  )
+  .min(1)
+  .max(1_000);
 
 export const storylineSaveDesignArgumentsSchema = z
   .object({
     changeKey: storylineChangeKeySchema,
     episodes: z
-      .array(
-        z
-          .object({
-            events: z.array(storylineToolEventSchema).min(2).max(100),
-          })
-          .strict(),
-      )
-      .min(1)
-      .max(1_000)
+      .preprocess(parseSerializedJson, storylineToolEpisodesSchema)
       .describe(
-        '必须直接提交 JSON 数组，不能把数组序列化成字符串。非集尾事件省略 episodeEndHook 即可，服务端会自动补为 null；只有每集最后一个事件填写非空钩子。',
+        '优先直接提交 JSON 数组；如果模型误将数组序列化成合法 JSON 文本，服务端会自动归一化。非集尾事件省略 episodeEndHook 即可，服务端会自动补为 null；只有每集最后一个事件填写非空钩子。',
       ),
     instruction: z.string().trim().min(1).max(4_000),
     summary: z.string().trim().min(1).max(2_000),
@@ -203,4 +205,13 @@ function stableUuid(value: string): string {
   bytes[8] = (bytes[8]! & 0x3f) | 0x80;
   const hex = bytes.toString('hex');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function parseSerializedJson(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    return value;
+  }
 }

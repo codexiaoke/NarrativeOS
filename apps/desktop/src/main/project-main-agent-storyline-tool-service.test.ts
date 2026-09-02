@@ -30,6 +30,36 @@ describe('mergeStorylineDesignContent', () => {
     expect(input.episodes[0]?.events[1]?.episodeEndHook).toBe('编号背面出现父亲签名。');
   });
 
+  it('归一化 AI 误序列化的 episodes JSON 文本', () => {
+    const [first, second] = storyline().events;
+    if (first === undefined || second === undefined) throw new Error('Test storyline is incomplete.');
+    const input = storylineSaveDesignArgumentsSchema.parse({
+      changeKey: 'create-serialized-storyline',
+      episodes: JSON.stringify([
+        {
+          events: [omitGeneratedFields(first, true), omitGeneratedFields(second)],
+        },
+      ]),
+      instruction: '创建正式故事线。',
+      summary: '两项查证事件形成第一集因果链。',
+    });
+
+    expect(Array.isArray(input.episodes)).toBe(true);
+    expect(input.episodes[0]?.events[0]?.episodeEndHook).toBeNull();
+    expect(input.episodes[0]?.events[1]?.eventKey).toBe('e1b');
+  });
+
+  it('拒绝无法解析的 episodes 文本', () => {
+    expect(() =>
+      storylineSaveDesignArgumentsSchema.parse({
+        changeKey: 'reject-invalid-json',
+        episodes: '[not-json]',
+        instruction: '创建正式故事线。',
+        summary: '故事线。',
+      }),
+    ).toThrow();
+  });
+
   it('只合并 AI 指定的故事事件字段', () => {
     const current = storyline();
     const input = storylineReviseDesignArgumentsSchema.parse({
