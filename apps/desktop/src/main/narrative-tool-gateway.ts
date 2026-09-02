@@ -449,6 +449,38 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       async () => runTool(() => mainAgentStoryline.listDesign()),
     );
     server.registerTool(
+      'storyline.get_context',
+      {
+        description:
+          '一次读取创建或修改正式故事线所需的精简上下文：项目体量、完整正式故事、完整人物设计与当前正式故事线。故事线任务只调用这一个读取工具，不要再分别调用项目概览、人物列表或故事线列表。',
+        inputSchema: {},
+      },
+      async () =>
+        runTool(async () => {
+          const [overview, characters, storylineDesign] = await Promise.all([
+            queries.getProjectOverview(),
+            queries.listCharacters(),
+            mainAgentStoryline.getDesign(),
+          ]);
+          return {
+            characterDesign: characters.characterDesign,
+            contractVersion: 1,
+            project: overview.project,
+            story:
+              overview.narrative === null
+                ? null
+                : {
+                    completeStory: overview.narrative.completeStory,
+                    logline: overview.narrative.logline,
+                    storyCore: overview.narrative.storyCore,
+                    themeDirection: overview.narrative.themeDirection,
+                    title: overview.narrative.title,
+                  },
+            storylineDesign,
+          };
+        }),
+    );
+    server.registerTool(
       'storyline.save_design',
       {
         description:

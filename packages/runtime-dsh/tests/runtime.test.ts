@@ -157,7 +157,8 @@ test('routes ordinary creator language without teaching users internal tools', (
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得把房间、遗物等道具泛化成遗产');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('停止在人物设计边界');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须先调用 skill 加载 storyline-design');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('narrative.list_storyline');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('只调用一次 storyline.get_context');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得再拆成多次读取');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('故事线必须是可供剧本直接使用的单向因果脊柱');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('调用 storyline.revise_design');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('停止在正式故事线边界');

@@ -7,7 +7,7 @@ description: Create or revise the current project's formal event-level storyline
 
 Complete the request inside the current visible main-agent session. Never spawn another agent, start a background workflow, create a pending candidate, poll, or ask the user to translate the request into internal terms.
 
-1. Call `project.get_overview`, `narrative.list_characters`, and `narrative.list_storyline`. Treat the formal story, latest character package, and latest storyline as the only source of truth. If the story or character package is missing, stop and explain that concrete prerequisite; do not invent it inside the storyline write.
+1. Call `storyline.get_context` exactly once. It returns the project structure, formal story, latest complete character package, and latest storyline together. Do not call `project.get_overview`, `narrative.list_characters`, or `narrative.list_storyline` separately in a storyline task. Treat the combined result as the only source of truth. If the story or character package is missing, stop and explain that concrete prerequisite; do not invent it inside the storyline write.
 2. Preserve the story truth, ending, episode count, established character motivations, per-episode knowledge, resources, and relationship direction. A storyline realizes those decisions as events; it does not silently rewrite them.
 3. Choose the smallest AI write:
    - If no formal storyline exists, or the user asks to add, remove, reorder, or comprehensively rebuild events, use `storyline.save_design` with the complete replacement.

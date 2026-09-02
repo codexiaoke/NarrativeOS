@@ -684,6 +684,7 @@ describe('NarrativeToolGateway', () => {
         'story.save_design',
         'storyline.save_design',
         'storyline.revise_design',
+        'storyline.get_context',
         'script.get_episode',
         'script.get_scene',
         'script.review_episode_candidate',
@@ -748,6 +749,9 @@ describe('NarrativeToolGateway', () => {
     expect(storylineDescription).toContain('storyline-design');
     expect(storylineDescription).toContain('因果链');
     expect(storylineDescription).toContain('不创建分场');
+    expect(
+      catalog.tools.find((tool) => tool.name === 'storyline.get_context')?.description,
+    ).toContain('不要再分别调用');
     expect(
       catalog.tools.find((tool) => tool.name === 'workflow.start_current_stage')?.description,
     ).toContain('已阻塞的一条龙时必须改用 workflow.resume_autonomous_creation');
