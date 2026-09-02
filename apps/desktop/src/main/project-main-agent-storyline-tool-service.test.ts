@@ -5,9 +5,31 @@ import { ProjectAgentToolError } from './project-agent-query-service';
 import {
   mergeStorylineDesignContent,
   storylineReviseDesignArgumentsSchema,
+  storylineSaveDesignArgumentsSchema,
 } from './project-main-agent-storyline-tool-service';
 
 describe('mergeStorylineDesignContent', () => {
+  it('为 AI 省略的非集尾钩子补 null', () => {
+    const [first, second] = storyline().events;
+    if (first === undefined || second === undefined) throw new Error('Test storyline is incomplete.');
+    const input = storylineSaveDesignArgumentsSchema.parse({
+      changeKey: 'create-storyline',
+      episodes: [
+        {
+          events: [
+            omitGeneratedFields(first, true),
+            omitGeneratedFields(second),
+          ],
+        },
+      ],
+      instruction: '创建正式故事线。',
+      summary: '两项查证事件形成第一集因果链。',
+    });
+
+    expect(input.episodes[0]?.events[0]?.episodeEndHook).toBeNull();
+    expect(input.episodes[0]?.events[1]?.episodeEndHook).toBe('编号背面出现父亲签名。');
+  });
+
   it('只合并 AI 指定的故事事件字段', () => {
     const current = storyline();
     const input = storylineReviseDesignArgumentsSchema.parse({
@@ -57,6 +79,19 @@ describe('mergeStorylineDesignContent', () => {
     ).toThrow();
   });
 });
+
+function omitGeneratedFields(
+  event: MainAgentStorylineDesignContent['events'][number],
+  omitEpisodeEndHook = false,
+) {
+  const {
+    episodeEndHook,
+    episodeNumber: _episodeNumber,
+    sequenceInEpisode: _sequenceInEpisode,
+    ...toolEvent
+  } = event;
+  return omitEpisodeEndHook ? toolEvent : { ...toolEvent, episodeEndHook };
+}
 
 function storyline(): MainAgentStorylineDesignContent {
   return {

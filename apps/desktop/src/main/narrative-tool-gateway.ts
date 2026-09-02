@@ -484,7 +484,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyline.save_design',
       {
         description:
-          '仅在当前可见主 Agent 已加载 storyline-design 技能，并读取正式故事、人物和现有故事线后调用。把全剧按集事件、单向因果链、人物参与、状态变化和信息权限一次原子保存为正式故事线与知识图谱。episodes 数组顺序自动成为集号，每集 events 数组顺序自动成为事件顺序；每集至少两个事件，最后一个事件必须填写 episodeEndHook，其他事件必须为 null。每集必须改变人物决定并包含主角主动行动；除全剧第一个事件外，每个事件都要引用更早的直接前因。一轮最多调用两次。这里只完成故事线，不创建分场、对白剧本、导演、镜头或分镜。',
+          '仅在当前可见主 Agent 已加载 storyline-design 技能，并读取正式故事、人物和现有故事线后调用。把全剧按集事件、单向因果链、人物参与、状态变化和信息权限一次原子保存为正式故事线与知识图谱。episodes 必须直接提交数组，绝不能序列化成字符串；数组顺序自动成为集号，每集 events 顺序自动成为事件顺序。每集至少两个事件，只有最后一个事件填写 episodeEndHook，其他事件省略该字段，由服务端自动补 null。每集必须改变人物决定并包含主角主动行动；除全剧第一个事件外，每个事件都要引用更早的直接前因。一轮最多调用两次。这里只完成故事线，不创建分场、对白剧本、导演、镜头或分镜。',
         inputSchema: storylineSaveDesignArgumentsSchema.shape,
       },
       async (arguments_) =>

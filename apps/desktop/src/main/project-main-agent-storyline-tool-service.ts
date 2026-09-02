@@ -24,6 +24,9 @@ const storylineChangeKeySchema = z
   .regex(/^[a-z][a-z0-9._-]*$/u);
 const storylineToolEventSchema = mainAgentStorylineEventSchema
   .omit({ episodeNumber: true, sequenceInEpisode: true })
+  .extend({
+    episodeEndHook: mainAgentStorylineEventSchema.shape.episodeEndHook.optional().default(null),
+  })
   .strict();
 
 export const storylineSaveDesignArgumentsSchema = z
@@ -38,7 +41,10 @@ export const storylineSaveDesignArgumentsSchema = z
           .strict(),
       )
       .min(1)
-      .max(1_000),
+      .max(1_000)
+      .describe(
+        '必须直接提交 JSON 数组，不能把数组序列化成字符串。非集尾事件省略 episodeEndHook 即可，服务端会自动补为 null；只有每集最后一个事件填写非空钩子。',
+      ),
     instruction: z.string().trim().min(1).max(4_000),
     summary: z.string().trim().min(1).max(2_000),
   })
