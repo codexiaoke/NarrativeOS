@@ -256,6 +256,85 @@ describe('main-agent storyline commit', () => {
         expect.objectContaining({ roleKey: 'nos.role.event.actor' }),
       ]),
     });
+
+    const thirdDesign: MainAgentStorylineDesignContent = {
+      ...secondDesign,
+      events: secondDesign.events.map((event) =>
+        event.eventKey === 'e2a'
+          ? {
+              ...event,
+              action: '林遥将暗房登记本与底片袋上的日期逐项对齐。',
+              trigger: '林遥发现登记本夹页留有与底片袋相同的日期。',
+            }
+          : event,
+      ),
+      summary: '第三版只修正第二集的首个核验动作。',
+    };
+    const thirdCommit = await service.handle(
+      createNarrativeCommitMainAgentStorylineDesignRequest(randomUUID(), {
+        content: thirdDesign,
+        idempotencyKey: randomUUID(),
+        instruction: '只修正第二集的首个核验动作。',
+        modelId: 'mimo-v2.5-pro',
+        projectId,
+        providerId: 'deepseek-official',
+        skillName: 'storyline-design',
+        skillVersion: '1',
+      }),
+    );
+    expect(thirdCommit).toMatchObject({ ok: true, result: { version: 3 } });
+
+    const episodeTwoCommit = await service.handle(
+      createNarrativeCommitMainAgentScreenplayEpisodeRequest(randomUUID(), {
+        content: episodeTwoScreenplay(),
+        idempotencyKey: randomUUID(),
+        instruction: '只把第二集写成完整剧本。',
+        modelId: 'mimo-v2.5-pro',
+        projectId,
+        providerId: 'deepseek-official',
+        skillName: 'screenplay-writing',
+        skillVersion: '1',
+      }),
+    );
+    expect(episodeTwoCommit).toMatchObject({
+      ok: true,
+      result: { episodeNumber: 2, version: 1 },
+    });
+
+    const carriedDatabase = new Database(databasePath, { readonly: true });
+    const currentPlotPlanVersionId = carriedDatabase
+      .prepare('SELECT current_plot_plan_version_id FROM narrative_plot_plans')
+      .pluck()
+      .get() as string;
+    expect(
+      carriedDatabase
+        .prepare(
+          `SELECT episode.episode_number AS episodeNumber,
+            version.version,
+            version.plot_plan_version_id AS plotPlanVersionId
+          FROM narrative_episode_contracts episode
+          JOIN narrative_screenplay_episode_bindings binding
+            ON binding.project_id = ?
+            AND binding.episode_contract_id = episode.episode_contract_id
+          JOIN narrative_structured_scripts script
+            ON script.narrative_realization_id = binding.narrative_realization_id
+          JOIN narrative_structured_script_versions version
+            ON version.structured_script_version_id = script.current_structured_script_version_id
+          WHERE episode.plot_plan_version_id = ?
+          ORDER BY episode.episode_number`,
+        )
+        .all(projectId, currentPlotPlanVersionId),
+    ).toEqual([
+      { episodeNumber: 1, plotPlanVersionId: currentPlotPlanVersionId, version: 2 },
+      { episodeNumber: 2, plotPlanVersionId: currentPlotPlanVersionId, version: 1 },
+    ]);
+    expect(
+      carriedDatabase
+        .prepare('SELECT count(*) FROM narrative_structured_script_versions')
+        .pluck()
+        .get(),
+    ).toBe(3);
+    carriedDatabase.close();
     await service.close();
   });
 });
@@ -475,6 +554,38 @@ function episodeOneScreenplay(): MainAgentScreenplayEpisodeDraft {
       productionNotes: '保持动作清楚、对白克制。',
       storylineEventKey,
       summary: `林遥通过第${String(index + 1)}层核验推进事实并承受关系压力。`,
+    })),
+  };
+}
+
+function episodeTwoScreenplay(): MainAgentScreenplayEpisodeDraft {
+  return {
+    episodeNumber: 2,
+    scenes: ['e2a', 'e2c'].map((storylineEventKey, index) => ({
+      elements: [
+        {
+          kind: 'action' as const,
+          text:
+            index === 0
+              ? '林遥把登记本和底片袋并排放在灯箱上，逐项对齐日期。'
+              : '林遥将核验结果拍照留存，当面要求公开交叉验证。',
+        },
+        {
+          characterKey: index === 0 ? 'daughter' : 'father',
+          deliveryIntent: '短句，只回应眼前证据。',
+          emotionalIntent: '克制但不退让。',
+          kind: 'dialogue' as const,
+          presentation: 'on_screen' as const,
+          targetDurationMilliseconds: null,
+          text: index === 0 ? '这两个日期，对上了。' : '你非要让所有人都看见？',
+        },
+      ],
+      entryText: '灯箱上的两份记录同时进入视线。',
+      exitText: '核验结果被保存，无法再被单独收回。',
+      heading: `内景·照相馆暗房·日·第${String(index + 1)}场`,
+      productionNotes: '保持证据动作和人物反应清楚。',
+      storylineEventKey,
+      summary: `第二集第${String(index + 1)}个事件推进核验与公开冲突。`,
     })),
   };
 }

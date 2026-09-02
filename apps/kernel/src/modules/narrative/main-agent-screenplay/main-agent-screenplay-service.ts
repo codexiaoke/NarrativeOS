@@ -18,6 +18,7 @@ import {
   type PlotPlanDraft,
   type PlotPlanVersion,
   type StructuredScriptDraft,
+  type StructuredScriptVersion,
 } from '@narrativeos/contracts';
 import type { Logger } from '@narrativeos/diagnostics';
 import Database from 'better-sqlite3';
@@ -45,6 +46,19 @@ interface ScreenplayHead {
 interface ScriptSaveTarget {
   readonly expectedCurrentStructuredScriptVersionId: string | null;
   readonly narrativeRealizationId: string | null;
+}
+
+interface CompatibleEpisodeMapping {
+  readonly beatContractIds: ReadonlyMap<string, string>;
+  readonly currentEpisodeContractId: string;
+  readonly episodeNumber: number;
+  readonly previousEpisodeContractId: string;
+  readonly sceneContractIds: ReadonlyMap<string, string>;
+}
+
+interface CarryForwardSource {
+  readonly narrativeRealizationId: string;
+  readonly structuredScriptVersionId: string;
 }
 
 export class MainAgentScreenplayService {
@@ -246,9 +260,11 @@ export class MainAgentScreenplayService {
       current.currentVersion !== null &&
       isCurrentBridge(current.currentVersion, projectId, head)
     ) {
+      const previous = await this.#readPreviousPlot(projectId, current.currentVersion);
+      await this.#carryForwardCompatibleEpisodes(projectId, previous, current.currentVersion);
       return current.currentVersion;
     }
-    return this.options.plots.publish({
+    const published = await this.options.plots.publish({
       branchId: head.branchId,
       canonScopeId: head.canonScopeId,
       expectedCurrentPlotPlanVersionId: current.currentVersion?.plotPlanVersionId ?? null,
@@ -261,6 +277,153 @@ export class MainAgentScreenplayService {
       reason: '由正式故事线建立主 Agent 分集剧本契约。',
       storyBaselineId: head.storyBaselineId,
     });
+    await this.#carryForwardCompatibleEpisodes(projectId, current.currentVersion, published);
+    return published;
+  }
+
+  async #readPreviousPlot(
+    projectId: string,
+    current: PlotPlanVersion,
+  ): Promise<PlotPlanVersion | null> {
+    const scope = await this.options.projectScopes.resolveProjectScope(projectId);
+    const database = new Database(path.join(scope.projectRoot, 'project.sqlite'), {
+      readonly: true,
+    });
+    try {
+      const previousId = database
+        .prepare(
+          `SELECT from_plot_plan_version_id
+          FROM narrative_plot_change_sets WHERE to_plot_plan_version_id = ?`,
+        )
+        .pluck()
+        .get(current.plotPlanVersionId) as string | null | undefined;
+      if (previousId === null || previousId === undefined) return null;
+      return (await this.options.plots.get({ plotPlanVersionId: previousId, projectId }))
+        .currentVersion;
+    } finally {
+      database.close();
+    }
+  }
+
+  async #carryForwardCompatibleEpisodes(
+    projectId: string,
+    previous: PlotPlanVersion | null,
+    current: PlotPlanVersion,
+  ): Promise<void> {
+    if (previous === null || previous.plotPlanVersionId === current.plotPlanVersionId) return;
+    for (const episode of current.episodeContracts) {
+      const mapping = compatibleEpisodeMapping(previous, current, episode.episodeNumber);
+      if (mapping === null) continue;
+      const source = await this.#readCarryForwardSource(projectId, mapping);
+      if (source === null) continue;
+      const collection = await this.options.scripts.get({
+        narrativeRealizationId: source.narrativeRealizationId,
+        projectId,
+        structuredScriptVersionId: null,
+      });
+      const script = collection.items[0];
+      if (script === undefined) continue;
+      const carried = await this.options.scripts.save({
+        branchId: current.branchId,
+        canonScopeId: current.canonScopeId,
+        expectedCurrentStructuredScriptVersionId: source.structuredScriptVersionId,
+        idempotencyKey: stableUuid(
+          `${projectId}:screenplay-carry:${script.structuredScriptVersionId}:${current.plotPlanVersionId}`,
+        ),
+        narrativeRealizationId: source.narrativeRealizationId,
+        plotPlanVersionId: current.plotPlanVersionId,
+        projectId,
+        realityFrameId: current.realityFrameId,
+        reason: `故事线本次修改未影响第 ${String(mapping.episodeNumber)} 集，自动沿用已确认的正式剧本。`,
+        script: remapScriptToCurrentPlot(script, mapping),
+        storyBaselineId: current.storyBaseline.storyBaselineId,
+      });
+      await this.#moveEpisodeBinding(
+        projectId,
+        mapping,
+        source.narrativeRealizationId,
+        carried.createdAt,
+      );
+      this.options.logger.info('narrative.main-agent-screenplay-episode-carried-forward', {
+        episodeNumber: mapping.episodeNumber,
+        fromPlotPlanVersionId: previous.plotPlanVersionId,
+        projectId,
+        toPlotPlanVersionId: current.plotPlanVersionId,
+      });
+    }
+  }
+
+  async #readCarryForwardSource(
+    projectId: string,
+    mapping: CompatibleEpisodeMapping,
+  ): Promise<CarryForwardSource | null> {
+    const scope = await this.options.projectScopes.resolveProjectScope(projectId);
+    const database = new Database(path.join(scope.projectRoot, 'project.sqlite'), {
+      readonly: true,
+    });
+    try {
+      const currentBinding = database
+        .prepare(
+          `SELECT 1 FROM narrative_screenplay_episode_bindings
+          WHERE project_id = ? AND episode_contract_id = ?`,
+        )
+        .get(projectId, mapping.currentEpisodeContractId);
+      if (currentBinding !== undefined) return null;
+      return (
+        (database
+          .prepare(
+            `SELECT binding.narrative_realization_id AS narrativeRealizationId,
+              script.current_structured_script_version_id AS structuredScriptVersionId
+            FROM narrative_screenplay_episode_bindings binding
+            JOIN narrative_structured_scripts script
+              ON script.narrative_realization_id = binding.narrative_realization_id
+            WHERE binding.project_id = ? AND binding.episode_contract_id = ?`,
+          )
+          .get(projectId, mapping.previousEpisodeContractId) as CarryForwardSource | undefined) ??
+        null
+      );
+    } finally {
+      database.close();
+    }
+  }
+
+  async #moveEpisodeBinding(
+    projectId: string,
+    mapping: CompatibleEpisodeMapping,
+    narrativeRealizationId: string,
+    at: string,
+  ): Promise<void> {
+    const scope = await this.options.projectScopes.resolveProjectScope(projectId);
+    const database = new Database(path.join(scope.projectRoot, 'project.sqlite'));
+    database.pragma('foreign_keys = ON');
+    database.pragma('journal_mode = WAL');
+    database.pragma('busy_timeout = 5000');
+    try {
+      const moved = database
+        .prepare(
+          `UPDATE narrative_screenplay_episode_bindings
+          SET episode_contract_id = ?, updated_at = ?
+          WHERE project_id = ? AND episode_contract_id = ? AND narrative_realization_id = ?
+            AND NOT EXISTS (
+              SELECT 1 FROM narrative_screenplay_episode_bindings current
+              WHERE current.project_id = ? AND current.episode_contract_id = ?
+            )`,
+        )
+        .run(
+          mapping.currentEpisodeContractId,
+          at,
+          projectId,
+          mapping.previousEpisodeContractId,
+          narrativeRealizationId,
+          projectId,
+          mapping.currentEpisodeContractId,
+        );
+      if (moved.changes !== 1) {
+        throw new NarrativeError('CONFLICT', '分集剧本绑定已被并发修改，请重试。');
+      }
+    } finally {
+      database.close();
+    }
   }
 
   async #readScriptTarget(
@@ -707,6 +870,197 @@ function compareStorylineEvents(
     left.sequenceInEpisode - right.sequenceInEpisode ||
     left.eventKey.localeCompare(right.eventKey)
   );
+}
+
+function compatibleEpisodeMapping(
+  previous: PlotPlanVersion,
+  current: PlotPlanVersion,
+  episodeNumber: number,
+): CompatibleEpisodeMapping | null {
+  const previousEpisode = previous.episodeContracts.find(
+    (episode) => episode.episodeNumber === episodeNumber,
+  );
+  const currentEpisode = current.episodeContracts.find(
+    (episode) => episode.episodeNumber === episodeNumber,
+  );
+  if (previousEpisode === undefined || currentEpisode === undefined) return null;
+  if (
+    JSON.stringify(episodeSemantics(previousEpisode)) !==
+      JSON.stringify(episodeSemantics(currentEpisode)) ||
+    previousEpisode.sceneContractIds.length !== currentEpisode.sceneContractIds.length
+  ) {
+    return null;
+  }
+  const sceneContractIds = new Map<string, string>();
+  const beatContractIds = new Map<string, string>();
+  for (const [index, previousSceneId] of previousEpisode.sceneContractIds.entries()) {
+    const currentSceneId = currentEpisode.sceneContractIds[index];
+    const previousScene = previous.sceneContracts.find(
+      (scene) => scene.sceneContractId === previousSceneId,
+    );
+    const currentScene = current.sceneContracts.find(
+      (scene) => scene.sceneContractId === currentSceneId,
+    );
+    if (
+      currentSceneId === undefined ||
+      previousScene === undefined ||
+      currentScene === undefined ||
+      JSON.stringify(sceneSemantics(previousScene)) !== JSON.stringify(sceneSemantics(currentScene))
+    ) {
+      return null;
+    }
+    sceneContractIds.set(previousSceneId, currentSceneId);
+    const previousBeats = previous.beatContracts
+      .filter((beat) => beat.sceneContractId === previousSceneId)
+      .sort((left, right) => left.order - right.order);
+    const currentBeats = current.beatContracts
+      .filter((beat) => beat.sceneContractId === currentSceneId)
+      .sort((left, right) => left.order - right.order);
+    if (previousBeats.length !== currentBeats.length) return null;
+    for (const [beatIndex, previousBeat] of previousBeats.entries()) {
+      const currentBeat = currentBeats[beatIndex];
+      if (
+        currentBeat === undefined ||
+        JSON.stringify(beatSemantics(previousBeat)) !== JSON.stringify(beatSemantics(currentBeat))
+      ) {
+        return null;
+      }
+      beatContractIds.set(previousBeat.beatContractId, currentBeat.beatContractId);
+    }
+  }
+  return {
+    beatContractIds,
+    currentEpisodeContractId: currentEpisode.episodeContractId,
+    episodeNumber,
+    previousEpisodeContractId: previousEpisode.episodeContractId,
+    sceneContractIds,
+  };
+}
+
+function episodeSemantics(episode: PlotPlanVersion['episodeContracts'][number]) {
+  return {
+    endingHook: episode.endingHook,
+    episodeNumber: episode.episodeNumber,
+    logline: episode.logline,
+    openingHook: episode.openingHook,
+    seasonNumber: episode.seasonNumber,
+    targetDurationSeconds: episode.targetDurationSeconds,
+    title: episode.title,
+  };
+}
+
+function sceneSemantics(scene: PlotPlanVersion['sceneContracts'][number]) {
+  return {
+    disclosureContract: scene.disclosureContract,
+    exitState: scene.exitState,
+    goal: scene.goal,
+    hook: scene.hook,
+    locationStoryEntityId: scene.locationStoryEntityId,
+    nextPreconditions: scene.nextPreconditions,
+    obstacle: scene.obstacle,
+    preconditions: scene.preconditions,
+    presentCharacterIds: scene.presentCharacterIds,
+    productionNotes: scene.productionNotes,
+    requiredActions: scene.requiredActions,
+    requiredChoices: scene.requiredChoices,
+    realizationConstraints: scene.realizationConstraints,
+    stateDeltaRequirements: scene.stateDeltaRequirements,
+    title: scene.title,
+    turn: scene.turn,
+  };
+}
+
+function beatSemantics(beat: PlotPlanVersion['beatContracts'][number]) {
+  return {
+    action: beat.action,
+    goal: beat.goal,
+    informationChange: beat.informationChange,
+    order: beat.order,
+    reaction: beat.reaction,
+    stateDeltaRequirements: beat.stateDeltaRequirements,
+  };
+}
+
+function remapScriptToCurrentPlot(
+  source: StructuredScriptVersion,
+  mapping: CompatibleEpisodeMapping,
+): StructuredScriptDraft {
+  return structuredScriptDraftSchema.parse({
+    actionBlocks: source.actionBlocks.map((item) => ({
+      order: item.order,
+      referencedStoryEventIds: item.referencedStoryEventIds,
+      scriptActionBlockId: item.scriptActionBlockId,
+      scriptBeatId: item.scriptBeatId,
+      text: item.text,
+    })),
+    dialogueInteractions: source.dialogueInteractions.map((item) => ({
+      anchorDialogueLineId: item.anchorDialogueLineId,
+      dialogueInteractionId: item.dialogueInteractionId,
+      entrantDialogueLineId: item.entrantDialogueLineId,
+      interactionIntent: item.interactionIntent,
+      overlapIntent: item.overlapIntent,
+      reason: item.reason,
+      timingRelation: item.timingRelation,
+    })),
+    dialogueLines: source.dialogueLines.map((item) => ({
+      communicatedPropositionIds: item.communicatedPropositionIds,
+      continuationOfDialogueLineId: item.continuationOfDialogueLineId,
+      deliveryIntent: item.deliveryIntent,
+      dialogueLineId: item.dialogueLineId,
+      emotionalIntent: item.emotionalIntent,
+      isVoiceOver: item.isVoiceOver,
+      language: item.language,
+      order: item.order,
+      referencedStoryEventIds: item.referencedStoryEventIds,
+      scriptBeatId: item.scriptBeatId,
+      speakerCharacterId: item.speakerCharacterId,
+      speechPresentationIntent: item.speechPresentationIntent,
+      targetDurationMilliseconds: item.targetDurationMilliseconds,
+      text: item.text,
+    })),
+    language: source.language,
+    performanceBeats: source.performanceBeats.map((item) => ({
+      actionBlockId: item.actionBlockId,
+      audibility: item.audibility,
+      characterIds: item.characterIds,
+      durationIntent: item.durationIntent,
+      kind: item.kind,
+      note: item.note,
+      order: item.order,
+      scriptBeatId: item.scriptBeatId,
+      scriptPerformanceBeatId: item.scriptPerformanceBeatId,
+    })),
+    scenes: source.scenes.map((item) => ({
+      entryText: item.entryText,
+      exitText: item.exitText,
+      heading: item.heading,
+      order: item.order,
+      productionNotes: item.productionNotes,
+      sceneContractId: requireMappedId(mapping.sceneContractIds, item.sceneContractId, '场景'),
+      scriptSceneId: item.scriptSceneId,
+      summary: item.summary,
+    })),
+    scriptBeats: source.scriptBeats.map((item) => ({
+      beatContractId: requireMappedId(mapping.beatContractIds, item.beatContractId, '节拍'),
+      order: item.order,
+      realizationSummary: item.realizationSummary,
+      scriptBeatId: item.scriptBeatId,
+      scriptSceneId: item.scriptSceneId,
+    })),
+    title: source.title,
+  });
+}
+
+function requireMappedId(
+  ids: ReadonlyMap<string, string>,
+  sourceId: string,
+  label: string,
+): string {
+  const targetId = ids.get(sourceId);
+  if (targetId === undefined) {
+    throw new NarrativeError('CONFLICT', `无法将旧${label}映射到当前故事线。`);
+  }
+  return targetId;
 }
 
 function bridgeId(projectId: string, head: ScreenplayHead, suffix: string): string {
