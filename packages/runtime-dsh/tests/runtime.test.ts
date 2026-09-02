@@ -422,6 +422,53 @@ test('switches to a non-DeepSeek Provider and projects DSH reasoning, tool, suba
   }
 });
 
+test('completes a visible chat from turn/end when the runtime omits idle status', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-turn-end-'));
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    'cordis.yml',
+    turnEndWithoutIdleRuntimeSource,
+  );
+  const runtime = new DshRuntimeAdapter({
+    credentialResolver: { resolve: async () => 'sk-test-only' },
+    dataRoot: join(root, 'sessions'),
+    environment: {
+      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable,
+      PATH: process.env.PATH,
+    },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: toolBindingProvider(),
+    workspaceRoot: root,
+  });
+  try {
+    const sessionId = runtime.startSession('story-turn-end', PROJECT_ID);
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+
+    const first = await runtime.sendMessage(sessionId, '第一轮');
+    await vi.waitFor(() => {
+      expect(events).toContainEqual(
+        expect.objectContaining({ runId: first.runId, type: 'run.completed' }),
+      );
+    });
+    expect(events).toContainEqual(
+      expect.objectContaining({ text: '保存完成。', type: 'message.completed' }),
+    );
+
+    const second = await runtime.sendMessage(sessionId, '第二轮');
+    await vi.waitFor(() => {
+      expect(events).toContainEqual(
+        expect.objectContaining({ runId: second.runId, type: 'run.completed' }),
+      );
+    });
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
 test('falls back to closing the DSH client when chat cancellation is unsupported', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-cancel-fallback-'));
   const { executable, resources } = await installFakeDshRuntime(
@@ -1523,3 +1570,9 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   }
 });
 `;
+
+const turnEndWithoutIdleRuntimeSource = structuredRuntimeSource(`
+  notify('session.status', { sessionId, status: 'running' });
+  notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '保存完成。' }] } } } });
+  notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
+`);

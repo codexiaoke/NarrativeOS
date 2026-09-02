@@ -940,11 +940,19 @@ export class DshRuntimeAdapter {
     }
     if (event.type === 'turn/end') {
       const reason = asRecord(data.reason);
-      if (reason?.kind !== 'error') return;
-      active.failed = true;
-      const error = asRecord(reason.error);
-      const message = presentRuntimeError(error?.message);
-      this.#emit({ message, runId: active.runId, sessionId: slot.sessionId, type: 'run.failed' });
+      if (active.pendingText !== '') {
+        this.#emitCreatorMessage(slot, active, active.pendingText);
+        active.pendingText = '';
+      }
+      slot.active = undefined;
+      if (reason?.kind === 'error') {
+        active.failed = true;
+        const error = asRecord(reason.error);
+        const message = presentRuntimeError(error?.message);
+        this.#emit({ message, runId: active.runId, sessionId: slot.sessionId, type: 'run.failed' });
+        return;
+      }
+      this.#emit({ runId: active.runId, sessionId: slot.sessionId, type: 'run.completed' });
     }
   }
 
