@@ -35,7 +35,18 @@ test('lists and restores official DSH JSONL while excluding delegated sessions',
       { data: { title: '雨夜重逢' }, time: 201, type: 'session/title' },
       { data: { turn: 1 }, time: 202, type: 'turn/start' },
       {
-        data: { content: [{ text: '写一个雨夜重逢场景', type: 'text' }] },
+        data: {
+          content: [{ text: '写一个雨夜重逢场景', type: 'text' }],
+          source: { kind: 'user' },
+        },
+        time: 203,
+        type: 'user/message',
+      },
+      {
+        data: {
+          content: [{ text: '<system-reminder>加载动态技能</system-reminder>', type: 'text' }],
+          source: { kind: 'skill-catalog' },
+        },
         time: 203,
         type: 'user/message',
       },
@@ -143,6 +154,7 @@ test('lists and restores official DSH JSONL while excluding delegated sessions',
 
     const conversation = runtimeStoredConversationSchema.parse(await reader.load('story-main'));
     assert.equal(conversation.turns[0]?.prompt, '写一个雨夜重逢场景');
+    assert.doesNotMatch(conversation.turns[0]?.prompt ?? '', /system-reminder/u);
     assert.deepEqual(
       conversation.turns[0]?.events.map(({ type }) => type),
       [

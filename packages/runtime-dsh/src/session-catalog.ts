@@ -166,6 +166,7 @@ export class DshSessionCatalogReader {
         session.turns.set(turnNumber, turn);
 
         if (record.type === 'user/message') {
+          if (!isDisplayUserMessage(data)) continue;
           turn.prompt = messageContent(data).text.slice(0, 200_000);
           if (session.title === '新创作' && turn.prompt !== '') {
             session.title = titleFrom(turn.prompt);
@@ -384,6 +385,11 @@ function messageContent(value: unknown): { readonly reasoning: string; readonly 
     if (record.type === 'text') text += record.text;
   }
   return { reasoning, text };
+}
+
+function isDisplayUserMessage(data: Readonly<Record<string, unknown>> | undefined): boolean {
+  const source = asRecord(data?.source);
+  return source === undefined || source.kind === 'user';
 }
 
 function toolArguments(value: unknown): Readonly<Record<string, unknown>> | undefined {
