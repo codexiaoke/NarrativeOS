@@ -50,6 +50,7 @@ const STRUCTURED_AGENT_REASONING_EFFORT: RuntimeReasoningEffort = 'off';
 const DEFAULT_AGENT_RUN_TIMEOUT_MILLISECONDS = 600_000;
 const STORY_DESIGN_AGENT_RUN_TIMEOUT_MILLISECONDS = 240_000;
 const DEFAULT_AGENT_OUTPUT_GRACE_MILLISECONDS = 250;
+const VISIBLE_CHAT_IDLE_GRACE_MILLISECONDS = 250;
 const MAX_AGENT_OUTPUT_CORRECTION_PROMPTS = 4;
 const PROVIDER_API_KEY_ENV = 'NARRATIVEOS_DSH_PROVIDER_API_KEY';
 
@@ -113,6 +114,7 @@ interface SessionSlot {
   readonly sessionId: string;
   client: DshJsonRpcClient | undefined;
   cancelling: Promise<void> | undefined;
+  idleTimer: ReturnType<typeof setTimeout> | undefined;
   initialized: Promise<void> | undefined;
   active: { readonly runId: string; pendingText: string; failed: boolean } | undefined;
   configurationRevision: number | undefined;
@@ -242,6 +244,7 @@ export class DshRuntimeAdapter {
         cancelling: undefined,
         client: undefined,
         configurationRevision: undefined,
+        idleTimer: undefined,
         initialized: undefined,
         projectId: validateProjectId(projectId ?? null),
         selection: undefined,
@@ -292,6 +295,7 @@ export class DshRuntimeAdapter {
     }
     const active = slot.active;
     if (active === undefined) return;
+    clearVisibleChatIdleTimer(slot);
     slot.active = undefined;
     const client = slot.client;
     const cancellation = this.#cancelClient(slot, client);
@@ -710,6 +714,7 @@ export class DshRuntimeAdapter {
     const client = slot.client;
     const binding = slot.toolBinding;
     slot.client = undefined;
+    clearVisibleChatIdleTimer(slot);
     slot.initialized = undefined;
     slot.toolBinding = undefined;
     try {
@@ -741,6 +746,7 @@ export class DshRuntimeAdapter {
       slot.toolBinding = undefined;
       const message = presentRuntimeError(notification.params.message);
       const active = slot.active;
+      clearVisibleChatIdleTimer(slot);
       slot.active = undefined;
       this.#emit({ message, type: 'runtime.closed' });
       if (active !== undefined) {
@@ -789,17 +795,14 @@ export class DshRuntimeAdapter {
     if (notification.method === 'session.status') {
       const status = notification.params.status;
       if (status !== 'idle' && status !== 'running') return;
+      if (status === 'running') clearVisibleChatIdleTimer(slot);
       if (status === 'idle' && active !== undefined && active.pendingText !== '') {
         this.#emitCreatorMessage(slot, active, active.pendingText);
         active.pendingText = '';
       }
       this.#emit({ sessionId: slot.sessionId, status, type: 'session.status' });
       if (status === 'idle' && slot.active !== undefined) {
-        const active = slot.active;
-        slot.active = undefined;
-        if (!active.failed) {
-          this.#emit({ runId: active.runId, sessionId: slot.sessionId, type: 'run.completed' });
-        }
+        this.#scheduleVisibleChatIdleCompletion(slot);
       }
       return;
     }
@@ -807,6 +810,11 @@ export class DshRuntimeAdapter {
     const event = asRecord(notification.params.event);
     const data = asRecord(event?.data);
     if (typeof event?.type !== 'string' || data === undefined || active === undefined) return;
+
+    if (event.type !== 'turn/end' && slot.idleTimer !== undefined) {
+      clearVisibleChatIdleTimer(slot);
+      this.#emit({ sessionId: slot.sessionId, status: 'running', type: 'session.status' });
+    }
 
     if (event.type === 'assistant/chunk') {
       const chunk = asRecord(data.chunk);
@@ -918,6 +926,7 @@ export class DshRuntimeAdapter {
     }
     if (event.type === 'turn/end') {
       const reason = asRecord(data.reason);
+      clearVisibleChatIdleTimer(slot);
       if (active.pendingText !== '') {
         this.#emitCreatorMessage(slot, active, active.pendingText);
         active.pendingText = '';
@@ -932,6 +941,20 @@ export class DshRuntimeAdapter {
       }
       this.#emit({ runId: active.runId, sessionId: slot.sessionId, type: 'run.completed' });
     }
+  }
+
+  #scheduleVisibleChatIdleCompletion(slot: SessionSlot): void {
+    if (slot.idleTimer !== undefined || slot.active === undefined) return;
+    const active = slot.active;
+    slot.idleTimer = setTimeout(() => {
+      slot.idleTimer = undefined;
+      if (slot.active?.runId !== active.runId) return;
+      slot.active = undefined;
+      if (!active.failed) {
+        this.#emit({ runId: active.runId, sessionId: slot.sessionId, type: 'run.completed' });
+      }
+    }, VISIBLE_CHAT_IDLE_GRACE_MILLISECONDS);
+    slot.idleTimer.unref();
   }
 
   #emitCreatorMessage(
@@ -1336,6 +1359,12 @@ function settleAgentExecution(
 }
 
 function clearAgentIdleTimer(slot: AgentExecutionSlot): void {
+  if (slot.idleTimer === undefined) return;
+  clearTimeout(slot.idleTimer);
+  slot.idleTimer = undefined;
+}
+
+function clearVisibleChatIdleTimer(slot: SessionSlot): void {
   if (slot.idleTimer === undefined) return;
   clearTimeout(slot.idleTimer);
   slot.idleTimer = undefined;

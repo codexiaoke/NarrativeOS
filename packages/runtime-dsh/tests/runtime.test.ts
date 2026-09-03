@@ -467,6 +467,61 @@ test('completes a visible chat from turn/end when the runtime omits idle status'
   }
 });
 
+test('keeps a visible chat active across a transient idle during dynamic skill activation', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-transient-idle-'));
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    'cordis.yml',
+    transientIdleDuringSkillActivationRuntimeSource,
+  );
+  const runtime = new DshRuntimeAdapter({
+    credentialResolver: { resolve: async () => 'sk-test-only' },
+    dataRoot: join(root, 'sessions'),
+    environment: {
+      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable,
+      PATH: process.env.PATH,
+    },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: toolBindingProvider(),
+    workspaceRoot: root,
+  });
+  try {
+    const sessionId = runtime.startSession('story-transient-idle', PROJECT_ID);
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+
+    const accepted = await runtime.sendMessage(sessionId, '创建故事');
+    await vi.waitFor(() => {
+      expect(events).toContainEqual(
+        expect.objectContaining({ runId: accepted.runId, text: '正式故事已保存。' }),
+      );
+      expect(events).toContainEqual(
+        expect.objectContaining({ runId: accepted.runId, type: 'run.completed' }),
+      );
+    });
+
+    const completionIndex = events.findIndex(
+      (event) => event.type === 'run.completed' && event.runId === accepted.runId,
+    );
+    const messageIndex = events.findIndex(
+      (event) =>
+        event.type === 'message.completed' &&
+        event.runId === accepted.runId &&
+        event.text === '正式故事已保存。',
+    );
+    expect(messageIndex).toBeGreaterThan(-1);
+    expect(completionIndex).toBeGreaterThan(messageIndex);
+    expect(events).toContainEqual(
+      expect.objectContaining({ callId: 'story-write', type: 'tool.completed' }),
+    );
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
 test('falls back to closing the DSH client when chat cancellation is unsupported', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-cancel-fallback-'));
   const { executable, resources } = await installFakeDshRuntime(
@@ -1573,4 +1628,17 @@ const turnEndWithoutIdleRuntimeSource = structuredRuntimeSource(`
   notify('session.status', { sessionId, status: 'running' });
   notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '保存完成。' }] } } } });
   notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
+`);
+
+const transientIdleDuringSkillActivationRuntimeSource = structuredRuntimeSource(`
+  notify('session.status', { sessionId, status: 'running' });
+  notify('session.event', { sessionId, event: { type: 'assistant/chunk', data: { chunk: { type: 'reasoning-delta', text: '选择原创故事技能' } } } });
+  notify('session.status', { sessionId, status: 'idle' });
+  setTimeout(() => {
+    notify('session.status', { sessionId, status: 'running' });
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'story-write', name: 'story.write', arguments: '{}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'story-write' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'saved' }] }] } } } });
+    notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '正式故事已保存。' }] } } } });
+    notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
+  }, 20);
 `);
