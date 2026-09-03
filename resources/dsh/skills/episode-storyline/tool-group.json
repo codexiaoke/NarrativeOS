@@ -1,0 +1,5 @@
+{
+  "name": "episode-storyline",
+  "version": 1,
+  "tools": ["storyline.get_context", "storyline.save_design", "storyline.revise_design"]
+}

@@ -716,6 +716,7 @@ describe('NarrativeToolGateway', () => {
         'screenplay.get_context',
         'screenplay.revise_episode',
         'screenplay.save_episode',
+        'skill.activate',
         'story.revise_design',
         'story.save_design',
         'storyline.save_design',
@@ -735,7 +736,7 @@ describe('NarrativeToolGateway', () => {
         'storyboard.start_scene_shots',
       ].toSorted(),
     );
-    expect(catalog.tools).toHaveLength(37);
+    expect(catalog.tools).toHaveLength(38);
     expect(catalog.tools.map((tool) => tool.name).join('\n')).not.toMatch(
       /^(?:script\.(?:start_|review_episode_candidate)|workflow\.)/mu,
     );
@@ -748,7 +749,7 @@ describe('NarrativeToolGateway', () => {
     const storyDescription = catalog.tools.find(
       (tool) => tool.name === 'story.save_design',
     )?.description;
-    expect(storyDescription).toContain('story-design');
+    expect(storyDescription).toContain('original-series-development');
     expect(storyDescription).toContain('不启动子 Agent');
     expect(storyDescription).toContain('全剧故事设计');
     const storyRevisionDescription = catalog.tools.find(
@@ -759,7 +760,7 @@ describe('NarrativeToolGateway', () => {
     const characterDescription = catalog.tools.find(
       (tool) => tool.name === 'characters.save_design',
     )?.description;
-    expect(characterDescription).toContain('character-design');
+    expect(characterDescription).toContain('character-refinement');
     expect(characterDescription).toContain('关系图谱');
     expect(characterDescription).toContain('不创建场景对白剧本');
     const characterRevisionDescription = catalog.tools.find(
@@ -770,7 +771,7 @@ describe('NarrativeToolGateway', () => {
     const storylineDescription = catalog.tools.find(
       (tool) => tool.name === 'storyline.save_design',
     )?.description;
-    expect(storylineDescription).toContain('storyline-design');
+    expect(storylineDescription).toContain('episode-storyline');
     expect(storylineDescription).toContain('因果链');
     expect(storylineDescription).toContain('不创建分场');
     expect(
@@ -836,6 +837,64 @@ describe('NarrativeToolGateway', () => {
     expect(
       request.mock.calls.map(([input]) => requestWorldOrdinal(input)).filter(isNumber),
     ).toEqual([2_147_483_647]);
+  });
+
+  it('resets each turn to skill activation and enforces the active skill whitelist', async () => {
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issue(PROJECT_ID);
+    const client = await connect(binding);
+
+    binding.beginTurn?.();
+    expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(['skill.activate']);
+
+    const blockedBeforeActivation = await client.callTool({
+      arguments: {},
+      name: 'story.save_design',
+    });
+    expect(blockedBeforeActivation.isError).toBe(true);
+    expect(toolText(blockedBeforeActivation)).toContain('disabled');
+
+    const activated = await client.callTool({
+      arguments: { name: 'original-series-development' },
+      name: 'skill.activate',
+    });
+    expect(activated.isError).not.toBe(true);
+    expect(activated.structuredContent).toEqual({
+      activated: 'original-series-development',
+      tools: ['project.get_overview', 'story.save_design', 'story.revise_design'],
+    });
+    expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
+      [
+        'project.get_overview',
+        'skill.activate',
+        'story.revise_design',
+        'story.save_design',
+      ].toSorted(),
+    );
+
+    const blockedByStorySkill = await client.callTool({
+      arguments: {},
+      name: 'narrative.list_characters',
+    });
+    expect(blockedByStorySkill.isError).toBe(true);
+    expect(toolText(blockedByStorySkill)).toContain('disabled');
+
+    await client.callTool({
+      arguments: { name: 'character-refinement' },
+      name: 'skill.activate',
+    });
+    expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
+      [
+        'characters.revise_design',
+        'characters.save_design',
+        'narrative.list_characters',
+        'project.get_overview',
+        'skill.activate',
+      ].toSorted(),
+    );
+
+    binding.beginTurn?.();
+    expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(['skill.activate']);
   });
 
   it('lets the Agent read a Canon Revision and apply one server-owned atomic knowledge patch', async () => {
@@ -1251,6 +1310,10 @@ describe('NarrativeToolGateway', () => {
     });
     binding.beginTurn?.();
     const client = await connect(binding);
+    await client.callTool({
+      arguments: { name: 'character-refinement' },
+      name: 'skill.activate',
+    });
     const arguments_ = characterSaveArguments();
 
     const first = await client.callTool({ arguments: arguments_, name: 'characters.save_design' });
@@ -1275,6 +1338,10 @@ describe('NarrativeToolGateway', () => {
     );
 
     binding.beginTurn?.();
+    await client.callTool({
+      arguments: { name: 'character-refinement' },
+      name: 'skill.activate',
+    });
     const nextTurn = await client.callTool({
       arguments: { ...arguments_, changeKey: 'character-v2' },
       name: 'characters.save_design',

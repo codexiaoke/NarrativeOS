@@ -1,0 +1,10 @@
+{
+  "name": "character-refinement",
+  "version": 1,
+  "tools": [
+    "project.get_overview",
+    "narrative.list_characters",
+    "characters.save_design",
+    "characters.revise_design"
+  ]
+}

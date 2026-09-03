@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer, type RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Server as McpProtocolServer } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -23,6 +23,11 @@ import {
 import type { Logger } from '@narrativeos/diagnostics';
 import type { KernelClient } from '@narrativeos/kernel-client';
 import type { RuntimeModelSelection } from '@narrativeos/runtime-contracts';
+import {
+  NARRATIVE_SKILL_NAMES,
+  narrativeSkillToolNames,
+  type NarrativeSkillName,
+} from '@narrativeos/runtime-dsh';
 import { type ErrorObject, type ValidateFunction } from 'ajv';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { z } from 'zod';
@@ -113,8 +118,12 @@ const projectListSourcesArgumentsSchema = z.object({
   limit: z.number().int().min(1).max(MAX_SOURCE_RESULTS).default(20),
   state: z.enum(['active', 'all', 'trashed']).default('active'),
 });
+const narrativeSkillActivationArgumentsSchema = z.object({
+  name: z.enum(NARRATIVE_SKILL_NAMES),
+});
 
 interface ProjectCapability {
+  activeSkill: NarrativeSkillName | null | undefined;
   characterSaveAttempts: number;
   readonly expiresAt: number;
   readonly kind: 'project';
@@ -128,6 +137,12 @@ interface ProjectCapability {
   screenplaySaveAttempts: number;
   storySaveAttempts: number;
   storylineSaveAttempts: number;
+  readonly toolScopeRefreshers: Set<() => void>;
+}
+
+interface ProjectMcpServerSession {
+  disposeToolScope(): void;
+  readonly server: McpServer;
 }
 
 interface AgentOutputCapability {
@@ -226,6 +241,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     },
   ): ProjectToolBinding {
     const capability: ProjectCapability = {
+      activeSkill: undefined,
       characterSaveAttempts: 0,
       expiresAt: Date.now() + CAPABILITY_LIFETIME_MILLISECONDS,
       kind: 'project',
@@ -235,16 +251,19 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       screenplaySaveAttempts: 0,
       storySaveAttempts: 0,
       storylineSaveAttempts: 0,
+      toolScopeRefreshers: new Set(),
     };
     const binding = this.#issueCapability(capability);
     return {
       ...binding,
       beginTurn: () => {
+        capability.activeSkill = null;
         capability.characterSaveAttempts = 0;
         capability.screenplayContext = null;
         capability.screenplaySaveAttempts = 0;
         capability.storySaveAttempts = 0;
         capability.storylineSaveAttempts = 0;
+        for (const refresh of capability.toolScopeRefreshers) refresh();
       },
     };
   }
@@ -318,12 +337,17 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       return;
     }
 
-    const mcp =
+    const mcpSession =
       capability.kind === 'project'
         ? this.#createProjectMcpServer(capability)
-        : this.#createAgentOutputMcpServer(capability);
+        : {
+            disposeToolScope: () => undefined,
+            server: this.#createAgentOutputMcpServer(capability),
+          };
+    const mcp = mcpSession.server;
     const transport = new StreamableHTTPServerTransport({});
     response.on('close', () => {
+      mcpSession.disposeToolScope();
       void transport.close();
       void mcp.close();
     });
@@ -343,11 +367,37 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     return capability;
   }
 
-  #createProjectMcpServer(capability: ProjectCapability): McpServer {
+  #createProjectMcpServer(capability: ProjectCapability): ProjectMcpServerSession {
     const server = new McpServer(
-      { name: 'narrativeos-kernel-tools', version: '1.4.0' },
+      { name: 'narrativeos-kernel-tools', version: '2.0.0' },
       { capabilities: { tools: {} } },
     );
+    server.registerTool(
+      'skill.activate',
+      {
+        description:
+          '在当前回合加载完动态 Skill 后立即调用，仅开放该 Skill 声明的 NarrativeOS 工具组。切换 Skill 会原子替换工具白名单。',
+        inputSchema: narrativeSkillActivationArgumentsSchema.shape,
+      },
+      async ({ name }) => {
+        capability.activeSkill = name;
+        for (const refresh of capability.toolScopeRefreshers) refresh();
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({ activated: name, tools: [...narrativeSkillToolNames(name)] }),
+            },
+          ],
+          structuredContent: {
+            activated: name,
+            tools: [...narrativeSkillToolNames(name)],
+          },
+        };
+      },
+    );
+    const registeredTools = new Map<string, RegisteredTool>();
+    captureProjectToolRegistrations(server, registeredTools);
     const queries = new ProjectAgentQueryService(this.#kernel, capability.projectId);
     const directing = new ProjectDirectingToolService(this.#kernel, capability.projectId);
     const productionPreparation = new ProjectProductionPreparationService(
@@ -391,7 +441,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'story.save_design',
       {
         description:
-          '仅在主 Agent 已加载 story-design 技能并读取当前项目后调用。把故事核心、完整因果真相、明确结局和与项目体量完全一致的逐集故事大纲一次原子保存为正式版本。首次调用前必须自检：completeStory.episodes 已提供、按时间顺序排列且集数正确；提交的任何字段都不含用户明确排除的元素。工具会按数组顺序补齐集号；伏笔没有填写出现或回收集数时，分别按首集和末集补齐。同一会话内完成，不启动子 Agent、后台任务或待确认候选。changeKey 对一次用户修改必须唯一，重试同一次修改时保持不变。这里只完成全剧故事设计，不创建人物档案、场景或对白剧本。',
+          '仅在主 Agent 已加载 original-series-development 技能并读取当前项目后调用。把故事核心、完整因果真相、明确结局和与项目体量完全一致的逐集故事大纲一次原子保存为正式版本。首次调用前必须自检：completeStory.episodes 已提供、按时间顺序排列且集数正确；提交的任何字段都不含用户明确排除的元素。工具会按数组顺序补齐集号；伏笔没有填写出现或回收集数时，分别按首集和末集补齐。同一会话内完成，不启动子 Agent、后台任务或待确认候选。changeKey 对一次用户修改必须唯一，重试同一次修改时保持不变。这里只完成全剧故事设计，不创建人物档案、场景或对白剧本。',
         inputSchema: storySaveDesignArgumentsSchema.shape,
       },
       async (arguments_) =>
@@ -429,7 +479,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'characters.save_design',
       {
         description:
-          '仅在当前可见主 Agent 已加载 character-design 技能，并读取正式故事和现有人物后调用。把全部核心人物、完整人物档案、逐集认知与行动状态、人物关系及关系变化一次原子保存到 SQLite 正式版本和关系图谱。首次调用前必须检查每个人物都有 storyFunction，且所有关系端点都存在于 characters；debt 的 from 是被欠债的 creditor，to 是欠债的 debtor。每个人物的 episodeStates 按数组顺序自动补齐集号。一轮对话最多调用两次，第二次仍失败必须停止；不得启动子 Agent、后台工作流或待确认候选。这里只完成人物设计，不创建场景对白剧本、导演、镜头或分镜。',
+          '仅在当前可见主 Agent 已加载 character-refinement 技能，并读取正式故事和现有人物后调用。把全部核心人物、完整人物档案、逐集认知与行动状态、人物关系及关系变化一次原子保存到 SQLite 正式版本和关系图谱。首次调用前必须检查每个人物都有 storyFunction，且所有关系端点都存在于 characters；debt 的 from 是被欠债的 creditor，to 是欠债的 debtor。每个人物的 episodeStates 按数组顺序自动补齐集号。一轮对话最多调用两次，第二次仍失败必须停止；不得启动子 Agent、后台工作流或待确认候选。这里只完成人物设计，不创建场景对白剧本、导演、镜头或分镜。',
         inputSchema: characterSaveDesignArgumentsSchema.shape,
       },
       async (arguments_) =>
@@ -508,7 +558,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyline.save_design',
       {
         description:
-          '仅在当前可见主 Agent 已加载 storyline-design 技能，并读取正式故事、人物和现有故事线后调用。把全剧按集事件、单向因果链、人物参与、状态变化和信息权限一次原子保存为正式故事线与知识图谱。episodes 必须直接提交数组，绝不能序列化成字符串；数组顺序自动成为集号，每集 events 顺序自动成为事件顺序。每集至少两个事件，只有最后一个事件填写 episodeEndHook，其他事件省略该字段，由服务端自动补 null。每集必须改变人物决定并包含主角主动行动；除全剧第一个事件外，每个事件都要引用更早的直接前因。一轮最多调用两次。这里只完成故事线，不创建分场、对白剧本、导演、镜头或分镜。',
+          '仅在当前可见主 Agent 已加载 episode-storyline 技能，并读取正式故事、人物和现有故事线后调用。把全剧按集事件、单向因果链、人物参与、状态变化和信息权限一次原子保存为正式故事线与知识图谱。episodes 必须直接提交数组，绝不能序列化成字符串；数组顺序自动成为集号，每集 events 顺序自动成为事件顺序。每集至少两个事件，只有最后一个事件填写 episodeEndHook，其他事件省略该字段，由服务端自动补 null。每集必须改变人物决定并包含主角主动行动；除全剧第一个事件外，每个事件都要引用更早的直接前因。一轮最多调用两次。这里只完成故事线，不创建分场、对白剧本、导演、镜头或分镜。',
         inputSchema: storylineSaveDesignArgumentsSchema.shape,
       },
       async (arguments_) =>
@@ -1007,7 +1057,14 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           directing.prepareSceneMediaGeneration({ episodeNumber, sceneNumber }, instruction),
         ),
     );
-    return server;
+    assertSkillToolsRegistered(registeredTools);
+    const refreshToolScope = () => applyProjectToolScope(capability, registeredTools);
+    capability.toolScopeRefreshers.add(refreshToolScope);
+    refreshToolScope();
+    return {
+      disposeToolScope: () => capability.toolScopeRefreshers.delete(refreshToolScope),
+      server,
+    };
   }
 
   async #resolveStoryAgentProvider(capability: ProjectCapability): Promise<StoryAgentProvider> {
@@ -1545,6 +1602,54 @@ function compactCharacterContext(design: MainAgentCharacterDesignContent, episod
 function isLoopbackProvider(baseUrl: string): boolean {
   const url = new URL(baseUrl);
   return url.protocol === 'http:' && ['127.0.0.1', '::1', 'localhost'].includes(url.hostname);
+}
+
+function captureProjectToolRegistrations(
+  server: McpServer,
+  registeredTools: Map<string, RegisteredTool>,
+): void {
+  const originalRegisterTool = server.registerTool.bind(server);
+  server.registerTool = ((...arguments_: unknown[]) => {
+    const name = arguments_[0];
+    if (typeof name !== 'string') {
+      throw new Error('NarrativeOS project tool name must be a string.');
+    }
+    const registeredTool = Reflect.apply(
+      originalRegisterTool,
+      server,
+      arguments_,
+    ) as RegisteredTool;
+    registeredTools.set(name, registeredTool);
+    return registeredTool;
+  }) as typeof server.registerTool;
+}
+
+function assertSkillToolsRegistered(registeredTools: ReadonlyMap<string, RegisteredTool>): void {
+  for (const skillName of NARRATIVE_SKILL_NAMES) {
+    for (const toolName of narrativeSkillToolNames(skillName)) {
+      if (!registeredTools.has(toolName)) {
+        throw new Error(`NarrativeOS skill ${skillName} references unknown tool ${toolName}.`);
+      }
+    }
+  }
+}
+
+function applyProjectToolScope(
+  capability: ProjectCapability,
+  registeredTools: ReadonlyMap<string, RegisteredTool>,
+): void {
+  const allowedTools =
+    capability.activeSkill === undefined
+      ? undefined
+      : capability.activeSkill === null
+        ? new Set<string>()
+        : narrativeSkillToolNames(capability.activeSkill);
+  for (const [toolName, registeredTool] of registeredTools) {
+    const shouldEnable = allowedTools === undefined || allowedTools.has(toolName);
+    if (registeredTool.enabled === shouldEnable) continue;
+    if (shouldEnable) registeredTool.enable();
+    else registeredTool.disable();
+  }
 }
 
 async function runTool<T extends Record<string, unknown>>(operation: () => Promise<T>) {

@@ -1,0 +1,5 @@
+{
+  "name": "screenplay-writing",
+  "version": 1,
+  "tools": ["screenplay.get_context", "screenplay.save_episode", "screenplay.revise_episode"]
+}
