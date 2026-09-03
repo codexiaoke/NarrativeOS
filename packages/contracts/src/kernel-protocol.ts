@@ -50,6 +50,16 @@ import {
   narrativeSetClassificationResponseSchema,
 } from './creative-classification';
 import {
+  creativeDocumentCheckStoryContinuityRequestSchema,
+  creativeDocumentCheckStoryContinuityResponseSchema,
+  creativeDocumentGetSeriesContextRequestSchema,
+  creativeDocumentGetSeriesContextResponseSchema,
+  creativeDocumentPatchStoryRequestSchema,
+  creativeDocumentPatchStoryResponseSchema,
+  creativeDocumentWriteStoryRequestSchema,
+  creativeDocumentWriteStoryResponseSchema,
+} from './creative-documents';
+import {
   narrativeAdoptCreativeBriefAgentCandidateRequestSchema,
   narrativeAdoptCreativeBriefAgentCandidateResponseSchema,
   narrativeCancelCreativeBriefAgentRunRequestSchema,
@@ -408,6 +418,10 @@ export const kernelRequestSchema = z.union([
   artifactReadImagePreviewRequestSchema,
   artifactTrashRequestSchema,
   artifactRestoreRequestSchema,
+  creativeDocumentGetSeriesContextRequestSchema,
+  creativeDocumentWriteStoryRequestSchema,
+  creativeDocumentPatchStoryRequestSchema,
+  creativeDocumentCheckStoryContinuityRequestSchema,
   narrativeInitializeRequestSchema,
   narrativeCommitMainAgentStoryCoreRequestSchema,
   narrativeCommitMainAgentCharacterDesignRequestSchema,
@@ -568,6 +582,10 @@ export const kernelResponseSchema = z.union([
   artifactReadImagePreviewResponseSchema,
   artifactTrashResponseSchema,
   artifactRestoreResponseSchema,
+  creativeDocumentGetSeriesContextResponseSchema,
+  creativeDocumentWriteStoryResponseSchema,
+  creativeDocumentPatchStoryResponseSchema,
+  creativeDocumentCheckStoryContinuityResponseSchema,
   narrativeInitializeResponseSchema,
   narrativeCommitMainAgentStoryCoreResponseSchema,
   narrativeCommitMainAgentCharacterDesignResponseSchema,

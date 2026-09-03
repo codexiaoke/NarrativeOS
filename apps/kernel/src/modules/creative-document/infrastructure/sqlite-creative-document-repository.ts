@@ -7,6 +7,7 @@ import {
   canonicalJson,
   type CreativeDocument,
   type CreativeDocumentAuthorType,
+  type CreativeDocumentCommittedEvent,
   type CreativeDocumentDependency,
   type CreativeDocumentType,
   type CreativeDocumentVersion,
@@ -56,7 +57,9 @@ interface DependencyRow {
 
 interface CommitRow {
   readonly documentId: string;
+  readonly eventId: string;
   readonly inputHash: string;
+  readonly occurredAt: string;
   readonly versionId: string;
 }
 
@@ -154,9 +157,11 @@ class SqliteCreativeDocumentRepository implements CreativeDocumentRepository {
   ): CommitCreativeDocumentResult {
     const priorCommit = this.database
       .prepare(
-        `SELECT input_hash AS inputHash, document_id AS documentId, version_id AS versionId
-        FROM creative_document_commits
-        WHERE project_id = ? AND idempotency_key = ?`,
+        `SELECT c.input_hash AS inputHash, c.document_id AS documentId,
+          c.version_id AS versionId, o.event_id AS eventId, o.occurred_at AS occurredAt
+        FROM creative_document_commits c
+        JOIN creative_document_outbox o ON o.version_id = c.version_id
+        WHERE c.project_id = ? AND c.idempotency_key = ?`,
       )
       .get(input.projectId, input.idempotencyKey) as CommitRow | undefined;
     if (priorCommit !== undefined) {
@@ -168,6 +173,12 @@ class SqliteCreativeDocumentRepository implements CreativeDocumentRepository {
       }
       return {
         document: this.requireDocument(priorCommit.documentId, priorCommit.versionId),
+        event: this.committedEvent(
+          priorCommit.documentId,
+          priorCommit.versionId,
+          priorCommit.eventId,
+          priorCommit.occurredAt,
+        ),
         replayed: true,
       };
     }
@@ -306,7 +317,31 @@ class SqliteCreativeDocumentRepository implements CreativeDocumentRepository {
         }),
         input.createdAt,
       );
-    return { document: this.requireDocument(documentId, input.versionId), replayed: false };
+    return {
+      document: this.requireDocument(documentId, input.versionId),
+      event: this.committedEvent(documentId, input.versionId, input.eventId, input.createdAt),
+      replayed: false,
+    };
+  }
+
+  private committedEvent(
+    documentId: string,
+    versionId: string,
+    eventId: string,
+    occurredAt: string,
+  ): CreativeDocumentCommittedEvent {
+    const document = this.requireDocument(documentId, versionId);
+    return {
+      documentId,
+      documentKey: document.documentKey,
+      documentType: document.documentType,
+      eventId,
+      eventType: 'creative-document.committed',
+      occurredAt,
+      projectId: this.projectId,
+      versionId,
+      versionNumber: document.current.versionNumber,
+    };
   }
 
   private validateDependencies(dependencies: readonly CreativeDocumentDependency[]): void {

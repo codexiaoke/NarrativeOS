@@ -3,6 +3,8 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import {
   ARTIFACT_LIST_OPERATION,
+  CREATIVE_DOCUMENT_CHECK_STORY_CONTINUITY_OPERATION,
+  CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION,
   NARRATIVE_GET_PLOT_PLAN_OPERATION,
   NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
   NARRATIVE_GET_OVERVIEW_OPERATION,
@@ -698,6 +700,7 @@ describe('NarrativeToolGateway', () => {
       [
         'characters.save_design',
         'characters.revise_design',
+        'continuity.check',
         'narrative.get_entity',
         'narrative.get_story_knowledge',
         'narrative.apply_story_knowledge_patch',
@@ -716,9 +719,12 @@ describe('NarrativeToolGateway', () => {
         'screenplay.get_context',
         'screenplay.revise_episode',
         'screenplay.save_episode',
+        'series.read_context',
         'skill.activate',
+        'story.patch',
         'story.revise_design',
         'story.save_design',
+        'story.write',
         'storyline.save_design',
         'storyline.revise_design',
         'storyline.get_context',
@@ -736,7 +742,7 @@ describe('NarrativeToolGateway', () => {
         'storyboard.start_scene_shots',
       ].toSorted(),
     );
-    expect(catalog.tools).toHaveLength(38);
+    expect(catalog.tools).toHaveLength(42);
     expect(catalog.tools.map((tool) => tool.name).join('\n')).not.toMatch(
       /^(?:script\.(?:start_|review_episode_candidate)|workflow\.)/mu,
     );
@@ -861,16 +867,27 @@ describe('NarrativeToolGateway', () => {
     expect(activated.isError).not.toBe(true);
     expect(activated.structuredContent).toEqual({
       activated: 'original-series-development',
-      tools: ['project.get_overview', 'story.save_design', 'story.revise_design'],
+      tools: ['series.read_context', 'story.write', 'story.patch', 'continuity.check'],
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
       [
-        'project.get_overview',
+        'continuity.check',
+        'series.read_context',
         'skill.activate',
-        'story.revise_design',
-        'story.save_design',
+        'story.patch',
+        'story.write',
       ].toSorted(),
     );
+    const context = await client.callTool({ arguments: {}, name: 'series.read_context' });
+    expect(context.structuredContent).toMatchObject({
+      project: { projectId: PROJECT_ID },
+      story: null,
+    });
+    const continuity = await client.callTool({ arguments: {}, name: 'continuity.check' });
+    expect(continuity.structuredContent).toMatchObject({
+      issues: [{ code: 'STORY_DOCUMENT_MISSING' }],
+      valid: false,
+    });
 
     const blockedByStorySkill = await client.callTool({
       arguments: {},
@@ -2441,6 +2458,43 @@ function kernelRequest(
         protocolVersion: PROTOCOL_VERSION,
         requestId: request.requestId,
         result: overview,
+      };
+    }
+    if (request.operation === CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION) {
+      const project = projectDetails(privacy);
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: {
+          project: {
+            name: project.name,
+            projectId: project.projectId,
+            structure: project.deliveryClassification.structure,
+          },
+          story: null,
+        },
+      };
+    }
+    if (request.operation === CREATIVE_DOCUMENT_CHECK_STORY_CONTINUITY_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: {
+          checkedVersionId: null,
+          issues: [
+            {
+              code: 'STORY_DOCUMENT_MISSING',
+              message: '正式故事文档尚未创建。',
+              path: 'story',
+              severity: 'error',
+            },
+          ],
+          valid: false,
+        },
       };
     }
     if (request.operation === NARRATIVE_COMMIT_MAIN_AGENT_STORY_CORE_OPERATION) {

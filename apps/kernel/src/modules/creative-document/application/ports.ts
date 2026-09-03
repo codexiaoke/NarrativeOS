@@ -1,6 +1,7 @@
 import type {
   CreativeDocument,
   CreativeDocumentAuthorType,
+  CreativeDocumentCommittedEvent,
   CreativeDocumentDependency,
   CreativeDocumentType,
   CreativeDocumentVersion,
@@ -41,6 +42,7 @@ export interface CommitCreativeDocumentRecordInput {
 
 export interface CommitCreativeDocumentResult {
   readonly document: CreativeDocument;
+  readonly event: CreativeDocumentCommittedEvent;
   readonly replayed: boolean;
 }
 

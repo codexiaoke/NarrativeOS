@@ -34,6 +34,11 @@ import { z } from 'zod';
 
 import { ProjectAgentQueryService, ProjectAgentToolError } from './project-agent-query-service';
 import {
+  ProjectCreativeDocumentToolService,
+  storyPatchArgumentsSchema,
+  storyWriteArgumentsSchema,
+} from './project-creative-document-tool-service';
+import {
   ProjectMainAgentStoryToolService,
   storyReviseDesignArgumentsSchema,
   storySaveDesignArgumentsSchema,
@@ -410,6 +415,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       capability.modelSelection,
       async () => queries.getCurrentStoryDesign(),
     );
+    const creativeDocuments = new ProjectCreativeDocumentToolService(
+      this.#kernel,
+      capability.projectId,
+      capability.modelSelection,
+    );
     const mainAgentCharacter = new ProjectMainAgentCharacterToolService(
       this.#kernel,
       capability.projectId,
@@ -427,6 +437,43 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       capability.modelSelection,
     );
     const storyKnowledge = new ProjectStoryKnowledgeToolService(this.#kernel, capability.projectId);
+
+    server.registerTool(
+      'series.read_context',
+      {
+        description:
+          '读取项目结构与最新正式故事文档。编写、修改或检查故事前先调用一次；返回的版本标识是后续乐观锁写入的依据。',
+        inputSchema: {},
+      },
+      async () => runTool(() => creativeDocuments.readSeriesContext()),
+    );
+    server.registerTool(
+      'story.write',
+      {
+        description:
+          '首次创建正式故事，或在用户明确要求结构性重建时，提交一份完整故事文档。必须使用刚读取的当前版本，成功后返回不可变版本与正式提交事件。',
+        inputSchema: storyWriteArgumentsSchema.shape,
+      },
+      async (arguments_) => runTool(() => creativeDocuments.writeStory(arguments_)),
+    );
+    server.registerTool(
+      'story.patch',
+      {
+        description:
+          '只修改现有正式故事的指定字段或指定集。必须提交刚读取的文档与版本标识；服务端合并未变内容、重新验证整份故事，并生成新的正式提交事件。',
+        inputSchema: storyPatchArgumentsSchema.shape,
+      },
+      async (arguments_) => runTool(() => creativeDocuments.patchStory(arguments_)),
+    );
+    server.registerTool(
+      'continuity.check',
+      {
+        description:
+          '对最新正式故事执行确定性连续性检查：项目集数、集号顺序与伏笔回收范围。只返回有正式文档证据的问题，不在聊天中猜测。',
+        inputSchema: {},
+      },
+      async () => runTool(() => creativeDocuments.checkStoryContinuity()),
+    );
 
     server.registerTool(
       'project.get_overview',

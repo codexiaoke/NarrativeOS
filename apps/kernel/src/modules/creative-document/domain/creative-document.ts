@@ -52,10 +52,30 @@ export interface CreativeDocument {
   readonly updatedAt: string;
 }
 
+export interface CreativeDocumentCommittedEvent {
+  readonly documentId: string;
+  readonly documentKey: string;
+  readonly documentType: CreativeDocumentType;
+  readonly eventId: string;
+  readonly eventType: 'creative-document.committed';
+  readonly occurredAt: string;
+  readonly projectId: string;
+  readonly versionId: string;
+  readonly versionNumber: number;
+}
+
+export interface CreativeDocumentCommit {
+  readonly document: CreativeDocument;
+  readonly event: CreativeDocumentCommittedEvent;
+  readonly replayed: boolean;
+}
+
 export type CreativeDocumentErrorCode =
   'CONFLICT' | 'DEPENDENCY_ERROR' | 'INTERNAL_ERROR' | 'NOT_FOUND' | 'VALIDATION_ERROR';
 
 export class CreativeDocumentError extends Error {
+  public readonly retryable = false;
+
   public constructor(
     public readonly code: CreativeDocumentErrorCode,
     message: string,

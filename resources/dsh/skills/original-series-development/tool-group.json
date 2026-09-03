@@ -1,5 +1,5 @@
 {
   "name": "original-series-development",
   "version": 1,
-  "tools": ["project.get_overview", "story.save_design", "story.revise_design"]
+  "tools": ["series.read_context", "story.write", "story.patch", "continuity.check"]
 }

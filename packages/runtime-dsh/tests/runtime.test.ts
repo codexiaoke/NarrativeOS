@@ -379,7 +379,7 @@ test('switches to a non-DeepSeek Provider and projects DSH reasoning, tool, suba
     await runtime.sendMessage(sessionId, '开始');
     await completed;
 
-    expect(projectTools.beginTurn).toHaveBeenCalledTimes(2);
+    expect(projectTools.beginTurn).toHaveBeenCalledTimes(3);
 
     expect(events).toEqual(
       expect.arrayContaining([

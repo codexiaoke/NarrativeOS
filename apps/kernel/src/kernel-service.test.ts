@@ -6,6 +6,8 @@ import path from 'node:path';
 import {
   DEEPSEEK_API_BASE_URL,
   DEEPSEEK_CREDENTIAL_REF,
+  createCreativeDocumentCheckStoryContinuityRequest,
+  createCreativeDocumentGetSeriesContextRequest,
   createNarrativeCancelAutonomousStoryCreationRequest,
   createNarrativeGetAutonomousStoryCreationRequest,
   createNarrativeGetOverviewRequest,
@@ -76,6 +78,30 @@ describe('KernelService', () => {
         ? createResponse.result.projectId
         : undefined;
     expect(projectId).toBeDefined();
+
+    const seriesContext = await service.handle(
+      createCreativeDocumentGetSeriesContextRequest(randomUUID(), {
+        projectId: projectId ?? randomUUID(),
+      }),
+    );
+    expect(seriesContext).toMatchObject({
+      ok: true,
+      operation: 'creativeDocument.getSeriesContext',
+      result: {
+        project: { name: '长夜项目', projectId, structure: deliveryClassification.structure },
+        story: null,
+      },
+    });
+    const continuity = await service.handle(
+      createCreativeDocumentCheckStoryContinuityRequest(randomUUID(), {
+        projectId: projectId ?? randomUUID(),
+      }),
+    );
+    expect(continuity).toMatchObject({
+      ok: true,
+      operation: 'creativeDocument.checkStoryContinuity',
+      result: { issues: [{ code: 'STORY_DOCUMENT_MISSING' }], valid: false },
+    });
 
     const listResponse = await service.handle(createProjectListRequest(randomUUID()));
     expect(listResponse).toMatchObject({

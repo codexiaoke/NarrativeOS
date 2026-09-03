@@ -1,13 +1,17 @@
 import { randomUUID } from 'node:crypto';
 
+import type { ProjectDetails } from '@narrativeos/contracts';
+
 import { CreativeDocumentService } from './application/creative-document-service';
 import type { ProjectScopeResolver } from './application/ports';
+import { StoryDocumentService } from './application/story-document-service';
 import { SqliteCreativeDocumentRepositoryFactory } from './infrastructure/sqlite-creative-document-repository';
 
 export {
   CreativeDocumentService,
   type WriteCreativeDocumentInput,
 } from './application/creative-document-service';
+export { StoryDocumentService } from './application/story-document-service';
 export {
   CREATIVE_DOCUMENT_TYPES,
   CreativeDocumentError,
@@ -15,6 +19,8 @@ export {
   episodeDocumentKey,
   normalizeJsonObject,
   type CreativeDocument,
+  type CreativeDocumentCommit,
+  type CreativeDocumentCommittedEvent,
   type CreativeDocumentDependency,
   type CreativeDocumentType,
   type CreativeDocumentVersion,
@@ -32,4 +38,13 @@ export function createCreativeDocumentService(options: {
     projectScopes: options.projectScopes,
     repositories: new SqliteCreativeDocumentRepositoryFactory(),
   });
+}
+
+export function createStoryDocumentService(options: {
+  readonly documents: CreativeDocumentService;
+  readonly projects: ProjectScopeResolver & {
+    openProject(projectId: string): Promise<ProjectDetails>;
+  };
+}): StoryDocumentService {
+  return new StoryDocumentService(options.documents, options.projects);
 }

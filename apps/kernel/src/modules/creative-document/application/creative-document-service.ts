@@ -9,6 +9,7 @@ import {
   normalizeJsonObject,
   type CreativeDocument,
   type CreativeDocumentAuthorType,
+  type CreativeDocumentCommit,
   type CreativeDocumentDependency,
   type CreativeDocumentType,
   type CreativeDocumentVersion,
@@ -50,11 +51,15 @@ export class CreativeDocumentService {
   ) {}
 
   public async write(input: WriteCreativeDocumentInput): Promise<CreativeDocument> {
+    return (await this.commit(input)).document;
+  }
+
+  public async commit(input: WriteCreativeDocumentInput): Promise<CreativeDocumentCommit> {
     const normalized = normalizeWriteInput(input);
     const scope = await this.options.projectScopes.resolveProjectScope(normalized.projectId);
     const repository = await this.options.repositories.open(scope);
     try {
-      const result = await repository.commit({
+      return await repository.commit({
         ...normalized,
         createdAt: this.options.clock.now(),
         documentId: this.options.idGenerator.generate(),
@@ -63,7 +68,6 @@ export class CreativeDocumentService {
         requestedDocumentId: normalized.documentId ?? null,
         versionId: this.options.idGenerator.generate(),
       });
-      return result.document;
     } finally {
       await repository.close();
     }

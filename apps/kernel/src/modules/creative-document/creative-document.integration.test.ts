@@ -4,10 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 
 import Database from 'better-sqlite3';
+import type { ProjectDetails, StoryDocumentContent } from '@narrativeos/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { migrateProjectDatabase } from '../workspace-project/infrastructure/migrations';
-import { createCreativeDocumentService, episodeDocumentKey } from '.';
+import { createCreativeDocumentService, createStoryDocumentService, episodeDocumentKey } from '.';
 
 const cleanupPaths: string[] = [];
 
@@ -180,9 +181,130 @@ describe('creative documents', () => {
   });
 });
 
+describe('formal story documents', () => {
+  it('writes and patches immutable story versions with commit events and continuity gates', async () => {
+    const fixture = await createFixture();
+    const projects = {
+      openProject: async (projectId: string): Promise<ProjectDetails> => {
+        if (projectId !== fixture.projectId) throw new Error('Project was not found.');
+        return projectDetails(projectId);
+      },
+      resolveProjectScope: fixture.resolveProjectScope,
+    };
+    const stories = createStoryDocumentService({ documents: fixture.service, projects });
+
+    await expect(stories.readContext(fixture.projectId)).resolves.toMatchObject({ story: null });
+    await expect(stories.checkContinuity(fixture.projectId)).resolves.toMatchObject({
+      checkedVersionId: null,
+      issues: [{ code: 'STORY_DOCUMENT_MISSING' }],
+      valid: false,
+    });
+
+    const firstWrite = {
+      changeSummary: '建立单集原创故事。',
+      content: storyContent(),
+      expectedCurrentVersionId: null,
+      idempotencyKey: randomUUID(),
+      modelId: 'mimo-v2.5-pro',
+      projectId: fixture.projectId,
+      providerId: 'xiaomi',
+      skillName: 'original-series-development',
+      skillVersion: '1',
+    } as const;
+    const first = await stories.write(firstWrite);
+    expect(first).toMatchObject({
+      document: {
+        documentKey: 'main',
+        documentType: 'story_design',
+        current: { content: { title: '失落的一分钟' }, versionNumber: 1 },
+      },
+      event: {
+        documentId: first.document.documentId,
+        eventType: 'creative-document.committed',
+        versionId: first.document.current.versionId,
+        versionNumber: 1,
+      },
+      replayed: false,
+    });
+    await expect(stories.write(firstWrite)).resolves.toEqual({ ...first, replayed: true });
+
+    const revised = await stories.patch({
+      changeSummary: '改强结尾选择与末尾钩子。',
+      changes: {
+        completeStory: {
+          episodeChanges: [
+            {
+              episodeNumber: 1,
+              updates: { closingHook: '林钟师听见全城的钟同时敲下失而复得的第六十秒。' },
+            },
+          ],
+        },
+        storyCore: { centralConflict: { dilemma: '放下过去，还是让全城继续付出代价。' } },
+        title: '第六十秒',
+      },
+      documentId: first.document.documentId,
+      expectedCurrentVersionId: first.document.current.versionId,
+      idempotencyKey: randomUUID(),
+      modelId: 'mimo-v2.5-pro',
+      projectId: fixture.projectId,
+      providerId: 'xiaomi',
+      skillName: 'original-series-development',
+      skillVersion: '1',
+    });
+    expect(revised.document).toMatchObject({
+      documentId: first.document.documentId,
+      current: {
+        content: {
+          completeStory: {
+            episodes: [
+              expect.objectContaining({
+                closingHook: '林钟师听见全城的钟同时敲下失而复得的第六十秒。',
+              }),
+            ],
+          },
+          logline: storyContent().logline,
+          storyCore: {
+            centralConflict: {
+              dilemma: '放下过去，还是让全城继续付出代价。',
+              opposition: storyContent().storyCore.centralConflict.opposition,
+            },
+          },
+          title: '第六十秒',
+        },
+        parentVersionId: first.document.current.versionId,
+        versionNumber: 2,
+      },
+    });
+    expect(revised.event.eventId).not.toBe(first.event.eventId);
+    await expect(stories.checkContinuity(fixture.projectId)).resolves.toMatchObject({
+      checkedVersionId: revised.document.current.versionId,
+      issues: [],
+      valid: true,
+    });
+    await expect(
+      stories.patch({
+        changeSummary: '基于过期版本修改。',
+        changes: { title: '过期修改' },
+        documentId: first.document.documentId,
+        expectedCurrentVersionId: first.document.current.versionId,
+        idempotencyKey: randomUUID(),
+        modelId: 'mimo-v2.5-pro',
+        projectId: fixture.projectId,
+        providerId: 'xiaomi',
+        skillName: 'original-series-development',
+        skillVersion: '1',
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+});
+
 async function createFixture(): Promise<{
   readonly databasePath: string;
   readonly projectId: string;
+  readonly resolveProjectScope: (projectId: string) => Promise<{
+    readonly projectId: string;
+    readonly projectRoot: string;
+  }>;
   readonly service: ReturnType<typeof createCreativeDocumentService>;
 }> {
   const projectRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-creative-documents-'));
@@ -195,16 +317,131 @@ async function createFixture(): Promise<{
     database.close();
   }
   const projectId = randomUUID();
+  const resolveProjectScope = async (requestedProjectId: string) => {
+    if (requestedProjectId !== projectId) throw new Error('Project was not found.');
+    return { projectId, projectRoot };
+  };
   return {
     databasePath,
     projectId,
+    resolveProjectScope,
     service: createCreativeDocumentService({
-      projectScopes: {
-        resolveProjectScope: async (requestedProjectId) => {
-          if (requestedProjectId !== projectId) throw new Error('Project was not found.');
-          return { projectId, projectRoot };
-        },
-      },
+      projectScopes: { resolveProjectScope },
     }),
+  };
+}
+
+function projectDetails(projectId: string): ProjectDetails {
+  return {
+    createdAt: '2026-09-03T00:00:00.000Z',
+    creationSource: 'blank',
+    deliveryClassification: {
+      aspectRatio: '9:16',
+      contentFormTermId: 'nos.delivery.form.dynamic_comic',
+      createdAt: '2026-09-03T00:00:00.000Z',
+      createdBy: 'user',
+      deliveryClassificationVersionId: randomUUID(),
+      language: 'zh-CN',
+      primaryPlatform: 'douyin',
+      privacy: 'cloud-allowed',
+      projectId,
+      provenance: 'user-confirmed',
+      quality: 'standard',
+      reason: '原创单集测试。',
+      reviewStatus: 'accepted',
+      rights: 'original',
+      structure: { kind: 'single', targetDurationSeconds: 180 },
+      version: 1,
+      vocabularyReleaseId: 'nos.core.creative:v1',
+    },
+    formatVersion: 1,
+    name: '第六十秒',
+    projectId,
+    status: 'active',
+  };
+}
+
+function storyContent(): StoryDocumentContent {
+  return {
+    completeStory: {
+      causalSpine: {
+        causalChain: [
+          { cause: '全城的钟每夜同时停顿一分钟。', effect: '林钟师发现客人们丢失了相同的记忆。' },
+          { cause: '林钟师追查停顿的机械声。', effect: '他找到父亲留下的中央钟室钥匙。' },
+          {
+            cause: '他用钥匙打开被封闭的钟室。',
+            effect: '他必须在保留父亲记忆与归还全城时间之间选择。',
+          },
+        ],
+        setupPayoffs: [
+          {
+            introducedInEpisode: 1,
+            payoff: '钥匙打开中央钟室，迫使他面对真相。',
+            payoffEpisode: 1,
+            setup: '林钟师一直随身带着父亲的旧钥匙。',
+          },
+        ],
+        storyTruth:
+          '父亲曾为保住儿子最后一段童年记忆，让中央钟每天从全城借走一分钟；这份爱逐渐变成所有人的缺口。',
+      },
+      ending: {
+        centralQuestionAnswer: '林钟师选择让时间重新属于每个人，而不是独占父亲留下的记忆。',
+        cost: '他永久失去了父亲陪他修钟的最后一分钟记忆。',
+        finalState: '全城的钟重新连续走动，林钟师开始用当下的生活继续纪念父亲。',
+        protagonistChoice: '他亲手拆下保存私人记忆的发条，把被借走的时间归还全城。',
+        relationshipOutcome: '他不再把父亲当成必须占有的过去，而是接受那段关系已经完成。',
+      },
+      episodes: [
+        {
+          closingHook: '全城的钟恢复走动，林钟师却已听不见父亲的声音。',
+          complication: '每次他靠近真相，自己对父亲的记忆就更鲜明，放手也更困难。',
+          decision: '林钟师决定拆下发条，不再让全城为他的私人记忆付出代价。',
+          episodeGoal: '林钟师要在下一次停顿前找出全城失时的原因。',
+          episodeNumber: 1,
+          openingHook: '午夜到来，全城所有钟同时停了一分钟。',
+          revelation: '林钟师发现中央钟里存着父亲留下的最后一分钟记忆。',
+          stateChange: '他从拼命保留过去，转为主动承担失去并归还全城的时间。',
+          synopsis:
+            '全城每夜同时失去一分钟，林钟师从客人的记忆缺口追到中央钟室。他发现父亲为留住一段爱而让全城代为付费，最终亲手拆下发条，归还时间并承受忘记父亲的代价。',
+          title: '失时',
+        },
+      ],
+      synopsis:
+        '林钟师发现全城每夜都会丢失同一分钟与相关记忆。他沿着钟表的异常声追到父亲封存的中央钟室，看见父亲为保住两人最后一段回忆，让整座城市持续付出时间。在留住父亲与归还全城之间，他选择拆掉发条，失去那段记忆，也让所有钟重新向前。',
+    },
+    logline: '一名修表师必须在留住亡父最后一分钟记忆与归还全城被偷走的时间之间做出选择。',
+    storyCore: {
+      centralConflict: {
+        dilemma: '留住父亲，还是归还全城的时间。',
+        opposition: '中央钟将他的爱与全城的损失绑在一起。',
+      },
+      dramaticQuestion: '林钟师能否接受失去，让时间重新属于每个人？',
+      emotionalPromise: {
+        audienceExperience: '在悬疑倒计时中经历一次关于爱与放手的选择。',
+        endingDirection: '以主动牺牲完成情感释放。',
+      },
+      premise: '在一座每天丢失一分钟的城市，修表师发现被偷走的时间藏着亡父留给他的记忆。',
+      protagonistDrive: {
+        externalGoal: '找出全城钟表停顿的原因并修复它。',
+        innerNeed: '接受爱不需要通过永久占有记忆来证明。',
+        role: '对时间异常最敏感的年轻修表师。',
+      },
+      stakes: {
+        personal: '他可能永久失去父亲的最后记忆。',
+        relational: '他与城市中每个被偷走时间的人站在对立面。',
+        wider: '整座城市的记忆和时间将继续崩解。',
+      },
+      storyEngine: {
+        escalationPattern: '每次停顿都夺走更重要的记忆，也让父亲的形象更清晰。',
+        recurringMechanism: '修复一枚异常钟表，就揭开一段被偷走的时间。',
+      },
+      thematicArgument: {
+        counterPosition: '只要记忆不消失，失去的人就仍然属于自己。',
+        position: '爱的价值在于改变当下，不在于永久占有过去。',
+        transformation: '林钟师从守住记忆转为承受遗忘，并选择继续生活。',
+      },
+    },
+    themeDirection: '爱与放手：真正的纪念不是让世界为私人记忆付费。',
+    title: '失落的一分钟',
   };
 }

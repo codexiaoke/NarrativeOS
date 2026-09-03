@@ -1,15 +1,5 @@
 {
   "name": "continuity-audit",
   "version": 1,
-  "tools": [
-    "project.get_overview",
-    "narrative.get_story_knowledge",
-    "narrative.search",
-    "narrative.get_entity",
-    "narrative.list_characters",
-    "narrative.list_storyline",
-    "plot.get_plan",
-    "script.get_episode",
-    "script.get_scene"
-  ]
+  "tools": ["series.read_context", "continuity.check"]
 }
