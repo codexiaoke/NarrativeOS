@@ -8,6 +8,7 @@ import {
   DEEPSEEK_CREDENTIAL_REF,
   createCreativeDocumentCheckStoryContinuityRequest,
   createCreativeDocumentGetSeriesContextRequest,
+  createCreativeDocumentWriteStorylineRequest,
   createNarrativeCancelAutonomousStoryCreationRequest,
   createNarrativeGetAutonomousStoryCreationRequest,
   createNarrativeGetOverviewRequest,
@@ -101,6 +102,32 @@ describe('KernelService', () => {
       ok: true,
       operation: 'creativeDocument.checkStoryContinuity',
       result: { issues: [{ code: 'STORY_DOCUMENT_MISSING' }], valid: false },
+    });
+    const storyline = await service.handle(
+      createCreativeDocumentWriteStorylineRequest(randomUUID(), {
+        changeSummary: '建立第一集故事线。',
+        content: {
+          events: [
+            storylineEvent('opening', 1, null, []),
+            storylineEvent('choice', 2, '主角做出选择。', ['opening']),
+          ],
+          summary: '主角从发现线索到做出选择。',
+        },
+        episodeNumbers: [1],
+        expectedEpisodes: [{ episodeNumber: 1, versionId: null }],
+        idempotencyKey: randomUUID(),
+        modelId: 'mimo-v2.5-pro',
+        mode: 'replace_all',
+        projectId: projectId ?? randomUUID(),
+        providerId: 'xiaomi',
+        skillName: 'episode-storyline',
+        skillVersion: '1',
+      }),
+    );
+    expect(storyline).toMatchObject({
+      error: { code: 'DEPENDENCY_ERROR' },
+      ok: false,
+      operation: 'creativeDocument.writeStoryline',
     });
 
     const listResponse = await service.handle(createProjectListRequest(randomUUID()));
@@ -411,6 +438,32 @@ describe('KernelService', () => {
     await service.close();
   });
 });
+
+function storylineEvent(
+  eventKey: string,
+  sequenceInEpisode: number,
+  episodeEndHook: string | null,
+  predecessorEventKeys: readonly string[],
+) {
+  return {
+    action: '主角采取行动。',
+    episodeEndHook,
+    episodeNumber: 1,
+    eventKey,
+    eventType: 'decision' as const,
+    knowledgeChange: { audienceLearns: [], characterUpdates: [], withheld: [] },
+    objective: '主角解决眼前问题。',
+    outcome: '局面因此发生变化。',
+    participants: [{ characterKey: 'hero', role: 'actor' as const }],
+    predecessorEventKeys: [...predecessorEventKeys],
+    sequenceInEpisode,
+    stakes: '失败会失去重要机会。',
+    stateChanges: [{ after: '主动面对问题。', before: '回避问题。', kind: 'decision' as const }],
+    title: eventKey === 'opening' ? '发现线索' : '做出选择',
+    trigger: '新的线索出现。',
+    turn: '主角理解了线索的意义。',
+  };
+}
 
 async function createService() {
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-kernel-'));
