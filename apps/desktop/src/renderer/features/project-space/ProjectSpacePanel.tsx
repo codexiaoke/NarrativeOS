@@ -922,7 +922,10 @@ export function ProjectSpacePanel({
             )}
             {viewState.data.kind === 'workflow' &&
               (viewState.data.autonomousRun?.target === 'story_core' ? (
-                <AutonomousStoryCreationStatus run={viewState.data.autonomousRun} />
+                <AutonomousStoryCreationStatus
+                  onOpenModelSettings={onOpenModelSettings}
+                  run={viewState.data.autonomousRun}
+                />
               ) : (
                 <AutonomousProjectCreationControl
                   action={
@@ -1134,15 +1137,27 @@ function AutonomousProjectCreationControl({
   );
 }
 
-function AutonomousStoryCreationStatus({ run }: { readonly run: AutonomousStoryCreationRun }) {
+function AutonomousStoryCreationStatus({
+  onOpenModelSettings,
+  run,
+}: {
+  readonly onOpenModelSettings?: (() => void) | undefined;
+  readonly run: AutonomousStoryCreationRun;
+}) {
   const active = run.status === 'queued' || run.status === 'running';
+  const timedOut =
+    run.status === 'blocked' &&
+    run.blocked !== null &&
+    isModelTimeout(run.blocked.code, run.blocked.message);
   const title =
     run.status === 'completed'
       ? '故事核心已完成'
       : run.status === 'cancelled'
         ? '本次故事创作已停止'
         : run.status === 'blocked'
-          ? 'AI 需要处理一个故事问题'
+          ? timedOut
+            ? '当前模型生成超时'
+            : 'AI 需要处理一个故事问题'
           : run.status === 'failed'
             ? '故事创作没有完成'
             : run.activeStageId === 'story_core'
@@ -1172,6 +1187,9 @@ function AutonomousStoryCreationStatus({ run }: { readonly run: AutonomousStoryC
         </strong>
       </div>
       <p>{message}</p>
+      {active && run.stageAttempt > 1 && (
+        <p role="status">当前阶段正在进行第 {run.stageAttempt} 次尝试。</p>
+      )}
       <div
         aria-label={`故事创作进度 ${String(run.progress.completed)}/${String(run.progress.total)}`}
         className={css.progressTrack}
@@ -1198,6 +1216,13 @@ function AutonomousStoryCreationStatus({ run }: { readonly run: AutonomousStoryC
           );
         })}
       </div>
+      {timedOut && onOpenModelSettings !== undefined && (
+        <div className={css.autonomousSceneActions}>
+          <button data-primary onClick={onOpenModelSettings} type="button">
+            切换模型
+          </button>
+        </div>
+      )}
     </article>
   );
 }
@@ -7421,7 +7446,7 @@ function autonomousBlockerDescription(run: AutonomousStoryCreationRun): string {
   const blocker = run.blocked;
   if (blocker === null) return 'AI 自动修复后仍有内容无法通过质量门。';
   if (isModelTimeout(blocker.code, blocker.message)) {
-    return '当前模型连续超时，没有生成可采用的内容。请切换一个支持结构化创作的模型后继续。';
+    return '当前模型等待超时，没有生成可采用的内容。系统已停止原样重试；请切换一个支持结构化创作的模型后继续。';
   }
   if (blocker.code === 'VALIDATION_REPAIR_LIMIT_REACHED') {
     return 'AI 已尝试自动修复，但故事中的关系或时间事实仍未通过检查。正式内容已经保留，可以继续让 AI 自动整理。';

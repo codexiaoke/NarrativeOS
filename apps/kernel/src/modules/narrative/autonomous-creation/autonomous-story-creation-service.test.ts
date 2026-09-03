@@ -322,6 +322,28 @@ describe('AutonomousStoryCreationService', () => {
     await fixture.service.close();
   });
 
+  it('blocks a timed-out stage without repeating the same expensive model call', async () => {
+    const scope = await createScope();
+    const fixture = createFixture(scope, 0, { stageFailureCode: 'AGENT_RUNTIME_TIMEOUT' });
+    const started = await fixture.service.start(startInput(scope.projectId));
+    const blocked = await waitForStatus(fixture.service, scope.projectId, started.runId, [
+      'blocked',
+    ]);
+
+    expect(blocked).toMatchObject({
+      activeStageId: 'creative_brief',
+      blocked: {
+        code: 'AGENT_RUNTIME_TIMEOUT',
+        message: '“创作设定”执行未完成：AGENT_RUNTIME_TIMEOUT',
+        remediationStageId: 'creative_brief',
+      },
+      stageAttempt: 1,
+      status: 'blocked',
+    });
+    expect(fixture.startCurrentStage).toHaveBeenCalledOnce();
+    await fixture.service.close();
+  });
+
   it('fences a child that finishes starting while cancellation is in flight', async () => {
     const scope = await createScope();
     let releaseStart = (): void => undefined;
@@ -387,6 +409,7 @@ function createFixture(
     readonly initiallyComplete?: boolean;
     readonly injectSemanticDriftAtValidation?: boolean;
     readonly lineageRefreshesAtValidation?: number;
+    readonly stageFailureCode?: string;
     readonly startGate?: Promise<void>;
   } = {},
 ) {
@@ -397,8 +420,9 @@ function createFixture(
     StoryWorkflowStageId,
     {
       candidateId: string;
+      errorCode: string | null;
       runId: string;
-      status: 'adopted' | 'pending';
+      status: 'adopted' | 'failed' | 'pending';
     }
   >();
   const staleStages = new Set<StoryWorkflowStageId>();
@@ -482,7 +506,12 @@ function createFixture(
     await (options.startGate ?? Promise.resolve());
     if (input.instruction.length === 0) throw new Error('instruction missing');
     const runId = randomUUID();
-    candidates.set(activeStageId, { candidateId: randomUUID(), runId, status: 'pending' });
+    candidates.set(activeStageId, {
+      candidateId: randomUUID(),
+      errorCode: options.stageFailureCode ?? null,
+      runId,
+      status: options.stageFailureCode === undefined ? 'pending' : 'failed',
+    });
     return {
       contractVersion: 1 as const,
       message: 'started',
@@ -494,18 +523,19 @@ function createFixture(
   });
   const workspace = (stageId: StoryWorkflowStageId) => {
     const candidate = candidates.get(stageId) ?? null;
+    const failed = candidate?.status === 'failed';
     return {
       activeRun:
         candidate === null
           ? null
           : {
-              errorCode: null,
+              errorCode: candidate.errorCode,
               runId: candidate.runId,
-              status: candidate.status === 'pending' ? 'reviewable' : 'reviewable',
+              status: failed ? ('failed' as const) : ('reviewable' as const),
             },
       candidateHistory: [],
       decisions: [],
-      latestCandidate: candidate,
+      latestCandidate: failed ? null : candidate,
       messages: [],
       reviewReadiness:
         candidate?.status === 'pending'

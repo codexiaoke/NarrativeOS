@@ -2301,6 +2301,38 @@ describe('ProjectSpacePanel', () => {
     expect(screen.queryByText(/STORY_GRAPH_CONFLICT|story_graph:|nos\.rel/u)).toBeNull();
   });
 
+  it('stops a timed-out story run and offers model switching without exposing internals', async () => {
+    const onOpenModelSettings = vi.fn();
+    const blockedRun: AutonomousStoryCreationRun = {
+      ...autonomousStoryRunFixture('running', 0, 'creative_brief', 'story_core'),
+      blocked: {
+        code: 'AGENT_RUNTIME_TIMEOUT',
+        message: '“创作设定”执行未完成：AGENT_RUNTIME_TIMEOUT',
+        remediationStageId: 'creative_brief',
+      },
+      stageAttempt: 1,
+      status: 'blocked',
+    };
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getAutonomousStoryCreation: async () => blockedRun,
+          getStoryWorkflow: async () => storyWorkflowFixture(0, 'creative_brief'),
+        })}
+        focusRequest={focusRequest('production', 'progress', { label: '故事创作进度' })}
+        onClose={() => {}}
+        onOpenModelSettings={onOpenModelSettings}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: '当前模型生成超时' })).toBeTruthy();
+    expect(screen.getAllByText(/系统已停止原样重试/u).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/AGENT_RUNTIME_TIMEOUT/u)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '切换模型' }));
+    expect(onOpenModelSettings).toHaveBeenCalledOnce();
+  });
+
   it('stops refreshing one-click progress after the user leaves the progress page', async () => {
     vi.useFakeTimers();
     const getStoryWorkflow = vi.fn(async () => storyWorkflowFixture(0, 'creative_brief'));

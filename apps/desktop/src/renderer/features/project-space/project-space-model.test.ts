@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type {
   AutonomousSceneCreationRun,
+  AutonomousStoryCreationRun,
   CreativeBriefAgentWorkspace,
   NarrativeOverview,
   ProjectSummary,
@@ -123,6 +124,61 @@ describe('project-space-model', () => {
       projectId: project.projectId,
       runId: null,
     });
+  });
+
+  it('does not poll the unrelated project run while story creation is active', async () => {
+    const runtime = rejectingBridge();
+    const workflow: StoryDevelopmentWorkflow = {
+      activeStageId: 'creative_brief',
+      definitionReleaseId: 'nos.workflow.story-development:v1',
+      progress: { completed: 0, stale: 0, total: 8 },
+      projectId: project.projectId,
+      stages: [],
+      status: 'active',
+      updatedAt: null,
+      version: 0,
+      workflowRunId: null,
+    };
+    const storyRun: AutonomousStoryCreationRun = {
+      activeStageId: 'creative_brief',
+      authorization: 'user_scoped_auto_adopt',
+      blocked: null,
+      childRunId: '3954d77b-e88b-4fbb-a28b-bd967cce708a',
+      completedAt: null,
+      completedStageIds: [],
+      createdAt: '2026-09-02T02:45:46.837Z',
+      failure: null,
+      policy: 'auto_adopt_with_gates',
+      progress: { completed: 0, total: 2 },
+      projectId: project.projectId,
+      resumeCount: 0,
+      runId: '74ffae30-8c43-40d5-8b0f-1a3cbba17f53',
+      stageAttempt: 1,
+      status: 'running',
+      target: 'story_core',
+      updatedAt: '2026-09-02T02:45:47.124Z',
+      version: 3,
+    };
+    const getAutonomousStoryCreation = vi.fn(async () => storyRun);
+    const getAutonomousCreation = vi.fn(async () => null);
+
+    await expect(
+      loadProjectSpaceView({
+        bridge: {
+          ...runtime.bridge,
+          narrative: {
+            ...runtime.bridge.narrative,
+            getAutonomousStoryCreation,
+            getStoryWorkflow: async () => workflow,
+          },
+          projects: { ...runtime.bridge.projects, getAutonomousCreation },
+        },
+        moduleId: 'production',
+        project,
+        tabId: 'progress',
+      }),
+    ).resolves.toEqual({ autonomousRun: storyRun, kind: 'workflow', projectRun: null, workflow });
+    expect(getAutonomousCreation).not.toHaveBeenCalled();
   });
 
   it('binds generation readiness to the first formal script scene', async () => {

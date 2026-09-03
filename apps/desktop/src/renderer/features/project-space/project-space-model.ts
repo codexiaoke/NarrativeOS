@@ -622,11 +622,14 @@ export async function loadProjectSpaceView(input: {
   }
 
   if (tabId === 'progress') {
-    const [workflow, autonomousRun, projectRun] = await Promise.all([
+    const [workflow, autonomousRun] = await Promise.all([
       bridge.narrative.getStoryWorkflow(project.projectId),
       bridge.narrative.getAutonomousStoryCreation?.(project.projectId) ?? Promise.resolve(null),
-      bridge.projects.getAutonomousCreation({ projectId: project.projectId, runId: null }),
     ]);
+    const projectRun =
+      autonomousRun === null
+        ? await bridge.projects.getAutonomousCreation({ projectId: project.projectId, runId: null })
+        : null;
     return {
       autonomousRun,
       kind: 'workflow',

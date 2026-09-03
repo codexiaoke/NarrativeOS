@@ -535,14 +535,17 @@ export class AutonomousStoryCreationService {
     signal: AbortSignal,
   ): Promise<void> {
     execution = await this.#assertActive(execution.run.projectId, execution.run.runId, signal);
-    if (execution.run.stageAttempt >= 3) {
+    const blockWithoutRetry = shouldBlockWithoutRetry(reason);
+    if (blockWithoutRetry || execution.run.stageAttempt >= 3) {
       const blockCode = terminalStageBlockCode(reason);
       await this.#withRepository(execution.run.projectId, (repository) =>
         repository.block({
           code: blockCode,
           expectedVersion: repository.getExecution(execution.run.runId).run.version,
           message: clip(
-            blockCode === 'STAGE_RETRY_LIMIT_REACHED'
+            blockWithoutRetry
+              ? `“${stageLabel(stageId)}”执行未完成：${reason}`
+              : blockCode === 'STAGE_RETRY_LIMIT_REACHED'
               ? `“${stageLabel(stageId)}”连续三次未通过门禁：${reason}`
               : `“${stageLabel(stageId)}”连续三次执行失败：${reason}`,
             500,
@@ -1062,6 +1065,10 @@ function clip(value: string, maxLength: number): string {
 function terminalStageBlockCode(reason: string): string {
   const normalized = reason.trim();
   return /^[A-Z][A-Z0-9_]{2,79}$/u.test(normalized) ? normalized : 'STAGE_RETRY_LIMIT_REACHED';
+}
+
+function shouldBlockWithoutRetry(reason: string): boolean {
+  return ['AGENT_RUNTIME_TIMEOUT', 'AI_CREDIT_EXHAUSTED'].includes(reason.trim());
 }
 
 function abortablePause(milliseconds: number, signal: AbortSignal): Promise<void> {
