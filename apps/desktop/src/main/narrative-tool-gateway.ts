@@ -144,6 +144,7 @@ interface ProjectCapability {
   screenplaySaveAttempts: number;
   seriesContextRead: boolean;
   seriesStoryExists: boolean | null;
+  seriesWorldMissing: boolean | null;
   storySaveAttempts: number;
   storylineSaveAttempts: number;
   readonly toolScopeRefreshers: Set<() => void>;
@@ -260,6 +261,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       screenplaySaveAttempts: 0,
       seriesContextRead: false,
       seriesStoryExists: null,
+      seriesWorldMissing: null,
       storySaveAttempts: 0,
       storylineSaveAttempts: 0,
       toolScopeRefreshers: new Set(),
@@ -274,6 +276,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.screenplaySaveAttempts = 0;
         capability.seriesContextRead = false;
         capability.seriesStoryExists = null;
+        capability.seriesWorldMissing = null;
         capability.storySaveAttempts = 0;
         capability.storylineSaveAttempts = 0;
         for (const refresh of capability.toolScopeRefreshers) refresh();
@@ -397,6 +400,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         if (name === 'original-series-development') {
           capability.seriesContextRead = false;
           capability.seriesStoryExists = null;
+          capability.seriesWorldMissing = null;
         }
         for (const refresh of capability.toolScopeRefreshers) refresh();
         const requiresSeriesContext = name === 'original-series-development';
@@ -474,9 +478,16 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           if (capability.activeSkill === 'original-series-development') {
             capability.seriesContextRead = true;
             capability.seriesStoryExists = context.story !== null;
+            capability.seriesWorldMissing = context.story?.current.content.world === null;
             for (const refresh of capability.toolScopeRefreshers) refresh();
           }
-          return context;
+          return capability.seriesWorldMissing === true
+            ? {
+                ...context,
+                nextRequiredTool: 'world.save',
+                status: '正式故事的 world 为空；下一步必须保存世界设定，当前任务尚未完成。',
+              }
+            : context;
         }),
     );
     server.registerTool(
@@ -1759,6 +1770,13 @@ function applyProjectToolScope(
   ) {
     if (capability.seriesStoryExists === true) {
       allowedTools.delete('story.write');
+      if (capability.seriesWorldMissing === true) {
+        for (const toolName of allowedTools) {
+          if (toolName !== 'series.read_context' && toolName !== 'world.save') {
+            allowedTools.delete(toolName);
+          }
+        }
+      }
     } else if (capability.seriesStoryExists === false) {
       allowedTools.delete('story.patch');
       allowedTools.delete('world.save');

@@ -1081,17 +1081,12 @@ describe('NarrativeToolGateway', () => {
     });
     const context = await client.callTool({ arguments: {}, name: 'series.read_context' });
     expect(context.structuredContent).toMatchObject({
+      nextRequiredTool: 'world.save',
+      status: '正式故事的 world 为空；下一步必须保存世界设定，当前任务尚未完成。',
       story: { documentId: CREATIVE_DOCUMENT_ID },
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      [
-        'continuity.check',
-        'characters.write',
-        'series.read_context',
-        'skill.activate',
-        'story.patch',
-        'world.save',
-      ].toSorted(),
+      ['series.read_context', 'skill.activate', 'world.save'].toSorted(),
     );
 
     const saved = await client.callTool({
