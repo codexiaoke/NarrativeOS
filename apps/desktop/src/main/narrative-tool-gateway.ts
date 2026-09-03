@@ -732,7 +732,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'character_visual.revise_prompt',
       {
         description:
-          '修改某个人物某一种图片任务的中文正向或反向提示词。调用前必须先读取当前提示词，promptChange 必须提交修改后可直接出图的完整新提示词，instruction 只是修改摘要，不会自动替你重写。kind 选 positive 只改正向、negative 只改反向、both 同时修改两者。默认只影响这一张图；必须明确 editScope。保存会产生新版本并保留原始模板编译稿，不得用重建整套视觉设计来覆盖用户手改内容。',
+          '修改某个人物某一种图片任务的中文正向或反向提示词。调用前必须先读取当前提示词。promptSide 选 positive 时只提交完整 positivePrompt，选 negative 时只提交完整 negativePrompt，选 both 时两者都提交；所有提示词字段都与 promptSide 同级，不要包装成对象或 JSON 字符串。提示词必须是修改后可直接出图的完整新文本，instruction 只是修改摘要，不会自动替你重写。默认只影响这一张图；必须明确 editScope。保存会产生新版本并保留原始模板编译稿，不得用重建整套视觉设计来覆盖用户手改内容。',
         inputSchema: characterVisualRevisePromptArgumentsSchema.shape,
       },
       async (arguments_) => runTool(() => mainAgentCharacterVisual.revisePrompt(arguments_)),

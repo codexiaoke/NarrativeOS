@@ -53,30 +53,48 @@ export const characterVisualRevisePromptArgumentsSchema = z
     editNote: z.string().trim().min(1).max(1_000),
     editScope: characterPromptEditScopeSchema.default('one_image'),
     instruction: z.string().trim().min(1).max(4_000),
-    promptChange: z.discriminatedUnion('kind', [
-      z
-        .object({
-          kind: z.literal('positive'),
-          positivePrompt: z.string().trim().min(1).max(20_000),
-        })
-        .strict(),
-      z
-        .object({
-          kind: z.literal('negative'),
-          negativePrompt: z.string().trim().min(1).max(20_000),
-        })
-        .strict(),
-      z
-        .object({
-          kind: z.literal('both'),
-          negativePrompt: z.string().trim().min(1).max(20_000),
-          positivePrompt: z.string().trim().min(1).max(20_000),
-        })
-        .strict(),
-    ]),
+    negativePrompt: z.string().trim().min(1).max(20_000).optional(),
+    positivePrompt: z.string().trim().min(1).max(20_000).optional(),
+    promptSide: z.enum(['positive', 'negative', 'both']),
     view: characterImageViewSchema,
   })
-  .strict();
+  .strict()
+  .superRefine((input, context) => {
+    if (
+      (input.promptSide === 'positive' || input.promptSide === 'both') &&
+      input.positivePrompt === undefined
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: '选择修改正向提示词时必须提交完整的 positivePrompt。',
+        path: ['positivePrompt'],
+      });
+    }
+    if (
+      (input.promptSide === 'negative' || input.promptSide === 'both') &&
+      input.negativePrompt === undefined
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: '选择修改反向提示词时必须提交完整的 negativePrompt。',
+        path: ['negativePrompt'],
+      });
+    }
+    if (input.promptSide === 'positive' && input.negativePrompt !== undefined) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: '只修改正向提示词时不得提交 negativePrompt。',
+        path: ['negativePrompt'],
+      });
+    }
+    if (input.promptSide === 'negative' && input.positivePrompt !== undefined) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: '只修改反向提示词时不得提交 positivePrompt。',
+        path: ['positivePrompt'],
+      });
+    }
+  });
 
 export class ProjectMainAgentCharacterVisualToolService {
   public constructor(
@@ -123,6 +141,7 @@ export class ProjectMainAgentCharacterVisualToolService {
   }
 
   public async revisePrompt(input: z.infer<typeof characterVisualRevisePromptArgumentsSchema>) {
+    const parsedInput = characterVisualRevisePromptArgumentsSchema.parse(input);
     const projectId = this.requireProject();
     const context = await this.loadContext();
     if (context.characterVisual === null || context.characterVisual === undefined) {
@@ -134,25 +153,27 @@ export class ProjectMainAgentCharacterVisualToolService {
     const response = creativeDocumentReviseCharacterVisualPromptResponseSchema.parse(
       await this.kernel.request(
         createCreativeDocumentReviseCharacterVisualPromptRequest(randomUUID(), {
-          assetKind: input.assetKind,
-          changeSummary: input.instruction,
-          characterKey: input.characterKey,
-          editNote: input.editNote,
-          editScope: input.editScope,
+          assetKind: parsedInput.assetKind,
+          changeSummary: parsedInput.instruction,
+          characterKey: parsedInput.characterKey,
+          editNote: parsedInput.editNote,
+          editScope: parsedInput.editScope,
           expectedCurrentVersionId: context.characterVisual.current.versionId,
-          idempotencyKey: stableUuid(`${projectId}:character-visual-prompt:${input.changeKey}`),
+          idempotencyKey: stableUuid(
+            `${projectId}:character-visual-prompt:${parsedInput.changeKey}`,
+          ),
           modelId: this.modelSelection.modelId,
-          ...(input.promptChange.kind === 'negative' || input.promptChange.kind === 'both'
-            ? { negativePrompt: input.promptChange.negativePrompt }
+          ...(parsedInput.promptSide === 'negative' || parsedInput.promptSide === 'both'
+            ? { negativePrompt: parsedInput.negativePrompt }
             : {}),
-          ...(input.promptChange.kind === 'positive' || input.promptChange.kind === 'both'
-            ? { positivePrompt: input.promptChange.positivePrompt }
+          ...(parsedInput.promptSide === 'positive' || parsedInput.promptSide === 'both'
+            ? { positivePrompt: parsedInput.positivePrompt }
             : {}),
           projectId,
           providerId: this.modelSelection.provider,
           skillName: 'character-visual-development',
           skillVersion: '1',
-          view: input.view,
+          view: parsedInput.view,
         }),
       ),
     );

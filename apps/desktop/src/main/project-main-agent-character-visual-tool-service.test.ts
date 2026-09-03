@@ -37,7 +37,7 @@ describe('ProjectMainAgentCharacterVisualToolService', () => {
         characterKey: 'lin',
         editNote: '只调整当前正面图。',
         instruction: '把林钟的正面图改得更克制。',
-        promptChange: {},
+        promptSide: 'positive',
         view: 'front_full_body',
       }),
     ).toThrow();
@@ -48,13 +48,25 @@ describe('ProjectMainAgentCharacterVisualToolService', () => {
         characterKey: 'lin',
         editNote: '只调整当前正面图。',
         instruction: '把林钟的正面图改得更克制。',
-        promptChange: {
-          kind: 'positive',
-          positivePrompt: '林钟正面全身设定图，站姿克制。',
-        },
+        positivePrompt: '林钟正面全身设定图，站姿克制。',
+        promptSide: 'positive',
         view: 'front_full_body',
       }).editScope,
     ).toBe('one_image');
+
+    expect(() =>
+      characterVisualRevisePromptArgumentsSchema.parse({
+        assetKind: 'turnaround',
+        changeKey: 'lin-front-negative-leak',
+        characterKey: 'lin',
+        editNote: '只调整当前正面图。',
+        instruction: '只修改正向提示词。',
+        negativePrompt: '不要增加配饰。',
+        positivePrompt: '林钟正面全身设定图，站姿克制。',
+        promptSide: 'positive',
+        view: 'front_full_body',
+      }),
+    ).toThrow();
   });
 
   it('binds the desktop-selected model and server-owned optimistic version', async () => {
