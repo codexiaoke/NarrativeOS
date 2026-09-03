@@ -3,10 +3,8 @@
   "version": 1,
   "tools": [
     "series.read_context",
-    "characters.write",
-    "project.get_overview",
-    "narrative.list_characters",
     "characters.save_design",
-    "characters.revise_design"
+    "characters.revise_design",
+    "continuity.check"
   ]
 }
