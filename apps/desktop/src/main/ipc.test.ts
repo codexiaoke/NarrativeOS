@@ -1108,6 +1108,8 @@ describe('desktop project IPC', () => {
       protocolVersion: PROTOCOL_VERSION,
       requestId: kernelRequest.requestId,
       result: {
+        characterRelationships: null,
+        characters: null,
         project: {
           name: project.name,
           projectId: project.projectId,

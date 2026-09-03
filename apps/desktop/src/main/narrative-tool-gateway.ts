@@ -35,6 +35,7 @@ import { z } from 'zod';
 import { ProjectAgentQueryService, ProjectAgentToolError } from './project-agent-query-service';
 import {
   ProjectCreativeDocumentToolService,
+  charactersWriteArgumentsSchema,
   storyPatchArgumentsSchema,
   storyWriteArgumentsSchema,
 } from './project-creative-document-tool-service';
@@ -464,6 +465,25 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         inputSchema: storyPatchArgumentsSchema.shape,
       },
       async (arguments_) => runTool(() => creativeDocuments.patchStory(arguments_)),
+    );
+    server.registerTool(
+      'characters.write',
+      {
+        description:
+          '创建或整体更新正式人物包。一次提交完整人物档案、逐集认知与行动状态以及人物关系；episodeStates 按数组顺序自动成为集号。内核会分别生成 character_design 和 character_relationships 正式版本，并绑定当前故事版本。首次故事创作必须在 story.write 成功后继续调用本工具，不能只保存故事。expectedCharacterVersionId 与 expectedRelationshipVersionId 必须使用 series.read_context 返回的当前版本；不存在时传字符串 null。',
+        inputSchema: charactersWriteArgumentsSchema.shape,
+      },
+      async (arguments_) =>
+        runTool(() => {
+          capability.characterSaveAttempts += 1;
+          if (capability.characterSaveAttempts > 2) {
+            throw new ProjectAgentToolError(
+              'CHARACTER_SAVE_RETRY_LIMIT_REACHED',
+              '本轮人物设计已尝试保存两次。请停止重试并向用户说明未完成。',
+            );
+          }
+          return creativeDocuments.writeCharacters(arguments_);
+        }),
     );
     server.registerTool(
       'continuity.check',

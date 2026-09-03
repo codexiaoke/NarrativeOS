@@ -1,4 +1,7 @@
 import {
+  characterDocumentContentSchema,
+  characterRelationshipDocumentContentSchema,
+  mainAgentCharacterDesignContentSchema,
   storyDocumentContentSchema,
   type CreativeDocumentPatchStoryRequest,
   type CreativeDocumentWriteStoryRequest,
@@ -8,6 +11,7 @@ import {
   type StoryDocumentPatch,
 } from '@narrativeos/contracts';
 
+import { characterDesignQualityError } from '../../narrative/main-agent-character/character-design-quality';
 import {
   CreativeDocumentError,
   type CreativeDocument,
@@ -116,9 +120,11 @@ export class StoryDocumentService {
   }
 
   public async checkContinuity(projectId: string): Promise<StoryContinuityReport> {
-    const [project, story] = await Promise.all([
+    const [project, story, characters, characterRelationships] = await Promise.all([
       this.projects.openProject(projectId),
       this.documents.getCurrentByKey(projectId, 'story_design', 'main'),
+      this.documents.getCurrentByKey(projectId, 'character_design', 'main'),
+      this.documents.getCurrentByKey(projectId, 'character_relationships', 'main'),
     ]);
     if (story === undefined) {
       return {
@@ -135,13 +141,75 @@ export class StoryDocumentService {
       };
     }
     const content = parseStoredStoryContent(story.current.content);
-    const issues = storyContinuityIssues(content, project.deliveryClassification.structure);
+    const issues = [
+      ...storyContinuityIssues(content, project.deliveryClassification.structure),
+      ...characterContinuityIssues(
+        characters,
+        characterRelationships,
+        project.deliveryClassification.structure,
+      ),
+    ];
     return {
       checkedVersionId: story.current.versionId,
       issues,
       valid: issues.every((issue) => issue.severity !== 'error'),
     };
   }
+}
+
+function characterContinuityIssues(
+  characters: CreativeDocument | undefined,
+  relationships: CreativeDocument | undefined,
+  structure: ProjectDetails['deliveryClassification']['structure'],
+): StoryContinuityReport['issues'] {
+  const issues: StoryContinuityReport['issues'][number][] = [];
+  if (characters === undefined) {
+    issues.push({
+      code: 'CHARACTER_DOCUMENT_MISSING',
+      message: '正式人物档案尚未创建。',
+      path: 'characters',
+      severity: 'error',
+    });
+  }
+  if (relationships === undefined) {
+    issues.push({
+      code: 'CHARACTER_RELATIONSHIP_DOCUMENT_MISSING',
+      message: '正式人物关系尚未创建。',
+      path: 'characterRelationships',
+      severity: 'error',
+    });
+  }
+  if (characters === undefined || relationships === undefined) return issues;
+  const characterContent = characterDocumentContentSchema.safeParse(characters.current.content);
+  const relationshipContent = characterRelationshipDocumentContentSchema.safeParse(
+    relationships.current.content,
+  );
+  if (!characterContent.success || !relationshipContent.success) {
+    return [
+      {
+        code: 'CHARACTER_PACKAGE_INVALID',
+        message: '已保存的人物或关系内容无法读取。',
+        path: 'characters',
+        severity: 'error',
+      },
+    ];
+  }
+  const packageContent = mainAgentCharacterDesignContentSchema.parse({
+    ...characterContent.data,
+    ...relationshipContent.data,
+  });
+  const expectedEpisodeCount = structure.kind === 'series' ? structure.targetEpisodeCount : 1;
+  const qualityError = characterDesignQualityError(packageContent, expectedEpisodeCount);
+  return qualityError === null
+    ? []
+    : [
+        {
+          code: 'CHARACTER_PACKAGE_INVALID',
+          message: qualityError,
+          path: 'characters',
+          severity: 'error',
+        },
+      ];
 }
 
 function containsStoryChange(value: unknown): boolean {

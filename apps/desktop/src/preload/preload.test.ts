@@ -2180,6 +2180,8 @@ describe('NarrativeOS preload project bridge', () => {
         throw new Error('Unexpected channel');
       }
       return successResponse('creativeDocument.getSeriesContext', {
+        characterRelationships: null,
+        characters: null,
         project: {
           name: project.name,
           projectId: project.projectId,
@@ -2190,6 +2192,8 @@ describe('NarrativeOS preload project bridge', () => {
     });
 
     await expect(bridge.creativeDocuments.getSeriesContext(project.projectId)).resolves.toEqual({
+      characterRelationships: null,
+      characters: null,
       project: {
         name: project.name,
         projectId: project.projectId,

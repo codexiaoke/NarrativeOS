@@ -4,11 +4,14 @@ import {
   createCreativeDocumentCheckStoryContinuityRequest,
   createCreativeDocumentGetSeriesContextRequest,
   createCreativeDocumentPatchStoryRequest,
+  createCreativeDocumentWriteCharactersRequest,
   createCreativeDocumentWriteStoryRequest,
   creativeDocumentCheckStoryContinuityResponseSchema,
   creativeDocumentGetSeriesContextResponseSchema,
   creativeDocumentPatchStoryRequestSchema,
   creativeDocumentPatchStoryResponseSchema,
+  creativeDocumentWriteCharactersRequestSchema,
+  creativeDocumentWriteCharactersResponseSchema,
   creativeDocumentWriteStoryRequestSchema,
   creativeDocumentWriteStoryResponseSchema,
 } from '@narrativeos/contracts';
@@ -25,6 +28,20 @@ const changeKeySchema = z
   .max(64)
   .regex(/^[a-z][a-z0-9._-]*$/u);
 const firstWriteVersionSchema = z.union([z.uuid(), z.null(), z.literal('null')]);
+const characterToolEpisodeStateSchema =
+  creativeDocumentWriteCharactersRequestSchema.shape.payload.shape.content.shape.characters.element.shape.episodeStates.element
+    .extend({ episodeNumber: z.number().int().min(1).max(1_000).optional() })
+    .strict();
+const characterToolItemSchema =
+  creativeDocumentWriteCharactersRequestSchema.shape.payload.shape.content.shape.characters.element
+    .extend({
+      episodeStates: z.array(characterToolEpisodeStateSchema).min(1).max(1_000),
+    })
+    .strict();
+const charactersWriteContentSchema =
+  creativeDocumentWriteCharactersRequestSchema.shape.payload.shape.content
+    .extend({ characters: z.array(characterToolItemSchema).min(2).max(12) })
+    .strict();
 
 export const storyWriteArgumentsSchema = creativeDocumentWriteStoryRequestSchema.shape.payload
   .omit({
@@ -51,6 +68,23 @@ export const storyPatchArgumentsSchema = creativeDocumentPatchStoryRequestSchema
   })
   .extend({ changeKey: changeKeySchema })
   .strict();
+export const charactersWriteArgumentsSchema =
+  creativeDocumentWriteCharactersRequestSchema.shape.payload
+    .omit({
+      idempotencyKey: true,
+      modelId: true,
+      projectId: true,
+      providerId: true,
+      skillName: true,
+      skillVersion: true,
+    })
+    .extend({
+      changeKey: changeKeySchema,
+      content: charactersWriteContentSchema,
+      expectedCharacterVersionId: firstWriteVersionSchema,
+      expectedRelationshipVersionId: firstWriteVersionSchema,
+    })
+    .strict();
 
 export class ProjectCreativeDocumentToolService {
   public constructor(
@@ -98,6 +132,40 @@ export class ProjectCreativeDocumentToolService {
         createCreativeDocumentPatchStoryRequest(randomUUID(), {
           ...story,
           idempotencyKey: stableUuid(`${projectId}:story.patch:${changeKey}`),
+          modelId: this.modelSelection.modelId,
+          projectId,
+          providerId: this.modelSelection.provider,
+          skillName: 'original-series-development',
+          skillVersion: '1',
+        }),
+      ),
+    );
+    return unwrap(response);
+  }
+
+  public async writeCharacters(input: z.infer<typeof charactersWriteArgumentsSchema>) {
+    const projectId = this.#requiredProjectId();
+    const { changeKey, expectedCharacterVersionId, expectedRelationshipVersionId, ...characters } =
+      input;
+    const response = creativeDocumentWriteCharactersResponseSchema.parse(
+      await this.kernel.request(
+        createCreativeDocumentWriteCharactersRequest(randomUUID(), {
+          ...characters,
+          content: {
+            ...characters.content,
+            characters: characters.content.characters.map((character) => ({
+              ...character,
+              episodeStates: character.episodeStates.map((state, index) => ({
+                ...state,
+                episodeNumber: index + 1,
+              })),
+            })),
+          },
+          expectedCharacterVersionId:
+            expectedCharacterVersionId === 'null' ? null : expectedCharacterVersionId,
+          expectedRelationshipVersionId:
+            expectedRelationshipVersionId === 'null' ? null : expectedRelationshipVersionId,
+          idempotencyKey: stableUuid(`${projectId}:characters.write:${changeKey}`),
           modelId: this.modelSelection.modelId,
           projectId,
           providerId: this.modelSelection.provider,

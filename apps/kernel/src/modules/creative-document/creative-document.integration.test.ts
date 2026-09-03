@@ -287,8 +287,11 @@ describe('formal story documents', () => {
     expect(revised.event.eventId).not.toBe(first.event.eventId);
     await expect(stories.checkContinuity(fixture.projectId)).resolves.toMatchObject({
       checkedVersionId: revised.document.current.versionId,
-      issues: [],
-      valid: true,
+      issues: [
+        { code: 'CHARACTER_DOCUMENT_MISSING' },
+        { code: 'CHARACTER_RELATIONSHIP_DOCUMENT_MISSING' },
+      ],
+      valid: false,
     });
     await expect(
       stories.patch({
@@ -362,6 +365,10 @@ describe('formal character documents', () => {
       characterRelationships: { documentType: 'character_relationships' },
       characters: { documentType: 'character_design' },
       story: { documentType: 'story_design' },
+    });
+    await expect(stories.checkContinuity(fixture.projectId)).resolves.toMatchObject({
+      issues: [],
+      valid: true,
     });
   });
 
