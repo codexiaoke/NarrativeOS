@@ -12,6 +12,7 @@ import {
   CREATIVE_DOCUMENT_CHECK_STORY_CONTINUITY_OPERATION,
   CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION,
   CREATIVE_DOCUMENT_PATCH_STORY_OPERATION,
+  CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION,
   CREATIVE_DOCUMENT_WRITE_STORY_OPERATION,
   EXECUTION_GET_WORKFLOW_CATALOG_OPERATION,
   EXECUTION_IMPORT_WORKFLOW_CANDIDATE_OPERATION,
@@ -179,6 +180,7 @@ import {
   creativeDocumentCheckStoryContinuityRequestSchema,
   creativeDocumentGetSeriesContextRequestSchema,
   creativeDocumentPatchStoryRequestSchema,
+  creativeDocumentWriteCharactersRequestSchema,
   creativeDocumentWriteStoryRequestSchema,
   executionGetWorkflowCatalogRequestSchema,
   executionImportWorkflowCandidateRequestSchema,
@@ -351,6 +353,7 @@ import { ArtifactError, createArtifactService } from './modules/artifact';
 import { WorkflowCatalogError, createWorkflowCatalogService } from './modules/execution';
 import {
   CreativeDocumentError,
+  createCharacterDocumentService,
   createCreativeDocumentService,
   createStoryDocumentService,
 } from './modules/creative-document';
@@ -428,6 +431,10 @@ export async function createKernelService(options: {
   });
   const creativeDocuments = createCreativeDocumentService({ projectScopes: workspaceProjects });
   const storyDocuments = createStoryDocumentService({
+    documents: creativeDocuments,
+    projects: workspaceProjects,
+  });
+  const characterDocuments = createCharacterDocumentService({
     documents: creativeDocuments,
     projects: workspaceProjects,
   });
@@ -724,6 +731,11 @@ export async function createKernelService(options: {
   commandBus.register(CREATIVE_DOCUMENT_PATCH_STORY_OPERATION, async (payload) => {
     return storyDocuments.patch(
       creativeDocumentPatchStoryRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION, async (payload) => {
+    return characterDocuments.write(
+      creativeDocumentWriteCharactersRequestSchema.shape.payload.parse(payload),
     );
   });
   queryBus.register(CREATIVE_DOCUMENT_CHECK_STORY_CONTINUITY_OPERATION, async (payload) => {
@@ -1643,6 +1655,7 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === PROJECT_REVOKE_DELIVERY_BRIEF_OPERATION ||
     operation === CREATIVE_DOCUMENT_WRITE_STORY_OPERATION ||
     operation === CREATIVE_DOCUMENT_PATCH_STORY_OPERATION ||
+    operation === CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION ||
     operation === NARRATIVE_INITIALIZE_OPERATION ||
     operation === NARRATIVE_COMMIT_MAIN_AGENT_CHARACTER_DESIGN_OPERATION ||
     operation === NARRATIVE_COMMIT_MAIN_AGENT_SCREENPLAY_EPISODE_OPERATION ||

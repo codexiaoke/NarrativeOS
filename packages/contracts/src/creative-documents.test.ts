@@ -5,6 +5,7 @@ import {
   createCreativeDocumentCheckStoryContinuityRequest,
   createCreativeDocumentGetSeriesContextRequest,
   createCreativeDocumentPatchStoryRequest,
+  createCreativeDocumentWriteCharactersRequest,
   creativeDocumentPatchStoryRequestSchema,
   storyDocumentPatchSchema,
 } from './creative-documents';
@@ -65,7 +66,106 @@ describe('creative document protocol', () => {
       }).success,
     ).toBe(false);
   });
+
+  it('accepts one formal character-and-relationship package as separate version targets', () => {
+    const request = createCreativeDocumentWriteCharactersRequest(uuid(9), {
+      changeSummary: '建立核心人物与关系。',
+      content: characterContent(),
+      expectedCharacterVersionId: null,
+      expectedRelationshipVersionId: null,
+      idempotencyKey: uuid(10),
+      modelId: 'mimo-v2.5-pro',
+      projectId: uuid(11),
+      providerId: 'xiaomi',
+      skillName: 'original-series-development',
+      skillVersion: '1',
+    });
+
+    expect(kernelRequestSchema.parse(request)).toMatchObject({
+      operation: 'creativeDocument.writeCharacters',
+      payload: {
+        content: { characters: [{ characterKey: 'lin' }, { characterKey: 'zhou' }] },
+      },
+      protocolVersion: PROTOCOL_VERSION,
+    });
+  });
 });
+
+function characterContent() {
+  const episodeState = {
+    action: '追查停摆真相。',
+    consequence: '被迫直面旧日选择。',
+    episodeNumber: 1,
+    knownFacts: ['全城时钟会同时停摆。'],
+    mistakenBeliefs: [],
+    relationshipPosition: '彼此戒备。',
+    resistance: '不愿相信对方。',
+    resources: ['中央钟室钥匙。'],
+    trigger: '钟声突然消失。',
+  };
+  const baseCharacter = {
+    aliases: [],
+    appearance: {
+      everydayStyle: '旧工装。',
+      hairAndMakeup: '自然短发。',
+      identityMarkers: ['铜制怀表。'],
+      stablePhysicalTraits: ['右手有旧伤。'],
+    },
+    arcDirection: '从逃避走向承担。',
+    blindSpot: '把沉默当成保护。',
+    bottomLine: '不牺牲无辜者。',
+    centralConflict: '真相与亲情不可兼得。',
+    description: '守着旧钟表铺的修表师。',
+    desire: '留住父亲的记忆。',
+    episodeStates: [episodeState],
+    externalGoal: '恢复全城时间。',
+    fear: '再次失去家人。',
+    internalNeed: '承认失去并继续生活。',
+    limitations: ['无法独自打开钟室。'],
+    personalityTraits: ['克制。'],
+    prohibitedBehaviors: ['不会伤害无辜者。'],
+    resources: ['修表技术。'],
+    secrets: ['父亲制造了停摆。'],
+    speechStyle: '句子短，常用钟表作比喻。',
+    storyFunction: '推动真相调查并完成最终选择。',
+  };
+  return {
+    characters: [
+      { ...baseCharacter, characterKey: 'lin', name: '林钟', role: 'protagonist' as const },
+      {
+        ...baseCharacter,
+        characterKey: 'zhou',
+        name: '周岚',
+        role: 'opponent' as const,
+        storyFunction: '迫使主角在记忆与公共代价之间选择。',
+      },
+    ],
+    relationships: [
+      {
+        changes: [
+          {
+            after: '共同承担真相。',
+            before: '彼此隐瞒。',
+            cause: '主角打开中央钟室。',
+            episodeNumber: 1,
+          },
+        ],
+        coreTension: '一人要公开真相，一人要保住记忆。',
+        finalState: '共同承担真相。',
+        fromCharacterKey: 'lin',
+        fromWants: '恢复时间。',
+        label: '守钟同盟',
+        relationshipKey: 'lin_zhou',
+        startState: '彼此隐瞒。',
+        toCharacterKey: 'zhou',
+        toWants: '保住记忆。',
+        type: 'opposition' as const,
+        withheldTruth: ['停摆来自父亲的装置。'],
+      },
+    ],
+    summary: '两名守钟人围绕记忆代价形成对抗。',
+  };
+}
 
 function uuid(value: number): string {
   return `00000000-0000-4000-8000-${value.toString().padStart(12, '0')}`;

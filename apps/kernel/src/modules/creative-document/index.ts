@@ -4,6 +4,7 @@ import type { ProjectDetails } from '@narrativeos/contracts';
 
 import { CreativeDocumentService } from './application/creative-document-service';
 import type { ProjectScopeResolver } from './application/ports';
+import { CharacterDocumentService } from './application/character-document-service';
 import { StoryDocumentService } from './application/story-document-service';
 import { SqliteCreativeDocumentRepositoryFactory } from './infrastructure/sqlite-creative-document-repository';
 
@@ -12,6 +13,7 @@ export {
   type WriteCreativeDocumentInput,
 } from './application/creative-document-service';
 export { StoryDocumentService } from './application/story-document-service';
+export { CharacterDocumentService } from './application/character-document-service';
 export {
   CREATIVE_DOCUMENT_TYPES,
   CreativeDocumentError,
@@ -47,4 +49,13 @@ export function createStoryDocumentService(options: {
   };
 }): StoryDocumentService {
   return new StoryDocumentService(options.documents, options.projects);
+}
+
+export function createCharacterDocumentService(options: {
+  readonly documents: CreativeDocumentService;
+  readonly projects: ProjectScopeResolver & {
+    openProject(projectId: string): Promise<ProjectDetails>;
+  };
+}): CharacterDocumentService {
+  return new CharacterDocumentService(options.documents, options.projects);
 }

@@ -4,11 +4,20 @@ import os from 'node:os';
 import path from 'node:path';
 
 import Database from 'better-sqlite3';
-import type { ProjectDetails, StoryDocumentContent } from '@narrativeos/contracts';
+import type {
+  MainAgentCharacterDesignContent,
+  ProjectDetails,
+  StoryDocumentContent,
+} from '@narrativeos/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { migrateProjectDatabase } from '../workspace-project/infrastructure/migrations';
-import { createCreativeDocumentService, createStoryDocumentService, episodeDocumentKey } from '.';
+import {
+  createCharacterDocumentService,
+  createCreativeDocumentService,
+  createStoryDocumentService,
+  episodeDocumentKey,
+} from '.';
 
 const cleanupPaths: string[] = [];
 
@@ -298,6 +307,113 @@ describe('formal story documents', () => {
   });
 });
 
+describe('formal character documents', () => {
+  it('writes character profiles and relationships as separate versions tied to the story', async () => {
+    const fixture = await createFixture();
+    const projects = {
+      openProject: async (projectId: string): Promise<ProjectDetails> => {
+        if (projectId !== fixture.projectId) throw new Error('Project was not found.');
+        return projectDetails(projectId);
+      },
+      resolveProjectScope: fixture.resolveProjectScope,
+    };
+    const stories = createStoryDocumentService({ documents: fixture.service, projects });
+    const characters = createCharacterDocumentService({ documents: fixture.service, projects });
+    const story = await stories.write({
+      changeSummary: '建立单集原创故事。',
+      content: storyContent(),
+      expectedCurrentVersionId: null,
+      idempotencyKey: randomUUID(),
+      modelId: 'mimo-v2.5-pro',
+      projectId: fixture.projectId,
+      providerId: 'xiaomi',
+      skillName: 'original-series-development',
+      skillVersion: '1',
+    });
+
+    const committed = await characters.write({
+      changeSummary: '建立核心人物与关系。',
+      content: characterContent(),
+      expectedCharacterVersionId: null,
+      expectedRelationshipVersionId: null,
+      idempotencyKey: randomUUID(),
+      modelId: 'mimo-v2.5-pro',
+      projectId: fixture.projectId,
+      providerId: 'xiaomi',
+      skillName: 'original-series-development',
+      skillVersion: '1',
+    });
+
+    expect(committed.characters.document).toMatchObject({
+      current: { content: { characters: [{ name: '林钟' }, { name: '周岚' }] } },
+      documentType: 'character_design',
+    });
+    expect(committed.relationships.document).toMatchObject({
+      current: {
+        content: { relationships: [{ relationshipKey: 'lin_zhou' }] },
+        dependencies: [
+          { targetVersionId: story.document.current.versionId },
+          { targetVersionId: committed.characters.document.current.versionId },
+        ],
+      },
+      documentType: 'character_relationships',
+    });
+    await expect(stories.readContext(fixture.projectId)).resolves.toMatchObject({
+      characterRelationships: { documentType: 'character_relationships' },
+      characters: { documentType: 'character_design' },
+      story: { documentType: 'story_design' },
+    });
+  });
+
+  it('rejects an incomplete cast before writing either character document', async () => {
+    const fixture = await createFixture();
+    const projects = {
+      openProject: async (projectId: string): Promise<ProjectDetails> => projectDetails(projectId),
+      resolveProjectScope: fixture.resolveProjectScope,
+    };
+    const stories = createStoryDocumentService({ documents: fixture.service, projects });
+    const characters = createCharacterDocumentService({ documents: fixture.service, projects });
+    await stories.write({
+      changeSummary: '建立单集原创故事。',
+      content: storyContent(),
+      expectedCurrentVersionId: null,
+      idempotencyKey: randomUUID(),
+      modelId: 'mimo-v2.5-pro',
+      projectId: fixture.projectId,
+      providerId: 'xiaomi',
+      skillName: 'original-series-development',
+      skillVersion: '1',
+    });
+
+    await expect(
+      characters.write({
+        changeSummary: '提交不完整人物。',
+        content: {
+          ...characterContent(),
+          characters: characterContent().characters.map((character) => ({
+            ...character,
+            role: 'supporting' as const,
+          })),
+        },
+        expectedCharacterVersionId: null,
+        expectedRelationshipVersionId: null,
+        idempotencyKey: randomUUID(),
+        modelId: 'mimo-v2.5-pro',
+        projectId: fixture.projectId,
+        providerId: 'xiaomi',
+        skillName: 'original-series-development',
+        skillVersion: '1',
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(
+      fixture.service.getCurrentByKey(fixture.projectId, 'character_design', 'main'),
+    ).resolves.toBeUndefined();
+    await expect(
+      fixture.service.getCurrentByKey(fixture.projectId, 'character_relationships', 'main'),
+    ).resolves.toBeUndefined();
+  });
+});
+
 async function createFixture(): Promise<{
   readonly databasePath: string;
   readonly projectId: string;
@@ -443,5 +559,81 @@ function storyContent(): StoryDocumentContent {
     },
     themeDirection: '爱与放手：真正的纪念不是让世界为私人记忆付费。',
     title: '失落的一分钟',
+  };
+}
+
+function characterContent(): MainAgentCharacterDesignContent {
+  const episodeState = {
+    action: '进入中央钟室追查真相。',
+    consequence: '被迫面对记忆的代价。',
+    episodeNumber: 1,
+    knownFacts: ['全城的钟会在午夜同时停摆。'],
+    mistakenBeliefs: [],
+    relationshipPosition: '彼此隐瞒核心动机。',
+    resistance: '不愿相信对方会承担代价。',
+    resources: ['中央钟室钥匙。'],
+    trigger: '午夜钟声突然消失。',
+  };
+  const shared = {
+    aliases: [],
+    appearance: {
+      everydayStyle: '磨旧的深色工装。',
+      hairAndMakeup: '自然短发，不刻意修饰。',
+      identityMarkers: ['随身携带铜制怀表。'],
+      stablePhysicalTraits: ['右手有一道修表留下的旧伤。'],
+    },
+    arcDirection: '从逃避失去转为主动承担。',
+    blindSpot: '把沉默误认为保护。',
+    bottomLine: '不让无辜者继续承担代价。',
+    centralConflict: '私人记忆与公共时间无法同时保全。',
+    description: '守着旧钟表铺、对时间异常格外敏感的修表师。',
+    desire: '保住与父亲有关的最后记忆。',
+    episodeStates: [episodeState],
+    externalGoal: '恢复全城正常流动的时间。',
+    fear: '彻底忘记已经离世的父亲。',
+    internalNeed: '接受爱不依赖永久占有记忆。',
+    limitations: ['无法独自停止中央钟。'],
+    personalityTraits: ['克制', '执拗'],
+    prohibitedBehaviors: ['不会主动牺牲无辜者。'],
+    resources: ['修表技术', '父亲留下的钥匙'],
+    secrets: ['早已知道停摆与父亲有关。'],
+    speechStyle: '句子短，常用钟表作比喻。',
+    storyFunction: '推动真相调查并做出最终选择。',
+  };
+  return {
+    characters: [
+      { ...shared, characterKey: 'lin', name: '林钟', role: 'protagonist' },
+      {
+        ...shared,
+        characterKey: 'zhou',
+        name: '周岚',
+        role: 'opponent',
+        storyFunction: '阻止主角拆除中央钟，迫使他正视记忆的价值。',
+      },
+    ],
+    relationships: [
+      {
+        changes: [
+          {
+            after: '共同承担公开真相的后果。',
+            before: '彼此隐瞒。',
+            cause: '林钟打开中央钟室并看见完整真相。',
+            episodeNumber: 1,
+          },
+        ],
+        coreTension: '林钟要归还时间，周岚要保住记忆。',
+        finalState: '共同承担公开真相的后果。',
+        fromCharacterKey: 'lin',
+        fromWants: '让时间重新流动。',
+        label: '守钟同盟',
+        relationshipKey: 'lin_zhou',
+        startState: '彼此隐瞒。',
+        toCharacterKey: 'zhou',
+        toWants: '保住中央钟里的记忆。',
+        type: 'opposition',
+        withheldTruth: ['中央钟保存的是林钟父亲的最后记忆。'],
+      },
+    ],
+    summary: '两个守钟人围绕私人记忆与公共时间形成核心对抗。',
   };
 }

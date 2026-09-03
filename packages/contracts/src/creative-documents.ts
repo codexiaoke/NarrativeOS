@@ -7,6 +7,11 @@ import {
   narrativeTitleSchema,
   storyCoreDocumentSchema,
 } from './narrative';
+import {
+  mainAgentCharacterDesignContentSchema,
+  mainAgentCharacterDesignItemSchema,
+  mainAgentCharacterRelationshipSchema,
+} from './main-agent-character';
 import { projectIdSchema, projectStructureSchema } from './project';
 import {
   PROTOCOL_VERSION,
@@ -20,12 +25,18 @@ export const CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION =
   'creativeDocument.getSeriesContext' as const;
 export const CREATIVE_DOCUMENT_WRITE_STORY_OPERATION = 'creativeDocument.writeStory' as const;
 export const CREATIVE_DOCUMENT_PATCH_STORY_OPERATION = 'creativeDocument.patchStory' as const;
+export const CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION =
+  'creativeDocument.writeCharacters' as const;
 export const CREATIVE_DOCUMENT_CHECK_STORY_CONTINUITY_OPERATION =
   'creativeDocument.checkStoryContinuity' as const;
 export const CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_CHANNEL =
   'narrativeos:creative-document:get-series-context' as const;
 
 export const storyDocumentSkillNameSchema = z.literal('original-series-development');
+export const characterDocumentSkillNameSchema = z.enum([
+  'original-series-development',
+  'character-refinement',
+]);
 export const storyDocumentContentSchema = z
   .object({
     completeStory: completeStoryDocumentSchema,
@@ -33,6 +44,17 @@ export const storyDocumentContentSchema = z
     storyCore: storyCoreDocumentSchema,
     themeDirection: z.string().trim().min(1).max(500),
     title: narrativeTitleSchema,
+  })
+  .strict();
+export const characterDocumentContentSchema = z
+  .object({
+    characters: z.array(mainAgentCharacterDesignItemSchema).min(2).max(12),
+    summary: mainAgentCharacterDesignContentSchema.shape.summary,
+  })
+  .strict();
+export const characterRelationshipDocumentContentSchema = z
+  .object({
+    relationships: z.array(mainAgentCharacterRelationshipSchema).min(1).max(48),
   })
   .strict();
 
@@ -115,6 +137,20 @@ export const storyCreativeDocumentSchema = z
     updatedAt: z.iso.datetime(),
   })
   .strict();
+const characterDocumentVersionSchema = storyDocumentVersionSchema.extend({
+  content: characterDocumentContentSchema,
+});
+const characterRelationshipDocumentVersionSchema = storyDocumentVersionSchema.extend({
+  content: characterRelationshipDocumentContentSchema,
+});
+export const characterCreativeDocumentSchema = storyCreativeDocumentSchema.extend({
+  current: characterDocumentVersionSchema,
+  documentType: z.literal('character_design'),
+});
+export const characterRelationshipCreativeDocumentSchema = storyCreativeDocumentSchema.extend({
+  current: characterRelationshipDocumentVersionSchema,
+  documentType: z.literal('character_relationships'),
+});
 export const creativeDocumentCommittedEventSchema = z
   .object({
     documentId: z.uuid(),
@@ -133,6 +169,33 @@ export const storyDocumentCommitResultSchema = z
     document: storyCreativeDocumentSchema,
     event: creativeDocumentCommittedEventSchema,
     replayed: z.boolean(),
+  })
+  .strict();
+const characterDocumentCommittedEventSchema = creativeDocumentCommittedEventSchema.extend({
+  documentType: z.literal('character_design'),
+});
+const characterRelationshipDocumentCommittedEventSchema =
+  creativeDocumentCommittedEventSchema.extend({
+    documentType: z.literal('character_relationships'),
+  });
+const characterDocumentCommitResultSchema = z
+  .object({
+    document: characterCreativeDocumentSchema,
+    event: characterDocumentCommittedEventSchema,
+    replayed: z.boolean(),
+  })
+  .strict();
+const characterRelationshipDocumentCommitResultSchema = z
+  .object({
+    document: characterRelationshipCreativeDocumentSchema,
+    event: characterRelationshipDocumentCommittedEventSchema,
+    replayed: z.boolean(),
+  })
+  .strict();
+export const characterPackageCommitResultSchema = z
+  .object({
+    characters: characterDocumentCommitResultSchema,
+    relationships: characterRelationshipDocumentCommitResultSchema,
   })
   .strict();
 
@@ -185,6 +248,26 @@ export const creativeDocumentPatchStoryRequestSchema = z
     ...requestBaseShape,
   })
   .strict();
+export const creativeDocumentWriteCharactersRequestSchema = z
+  .object({
+    operation: z.literal(CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION),
+    payload: z
+      .object({
+        changeSummary: z.string().trim().min(1).max(1_000),
+        content: mainAgentCharacterDesignContentSchema,
+        expectedCharacterVersionId: z.uuid().nullable(),
+        expectedRelationshipVersionId: z.uuid().nullable(),
+        idempotencyKey: idempotencyKeySchema,
+        modelId: textModelIdSchema,
+        projectId: projectIdSchema,
+        providerId: aiProviderProfileIdSchema,
+        skillName: characterDocumentSkillNameSchema,
+        skillVersion: z.string().trim().min(1).max(80),
+      })
+      .strict(),
+    ...requestBaseShape,
+  })
+  .strict();
 export const creativeDocumentCheckStoryContinuityRequestSchema = z
   .object({
     operation: z.literal(CREATIVE_DOCUMENT_CHECK_STORY_CONTINUITY_OPERATION),
@@ -195,6 +278,8 @@ export const creativeDocumentCheckStoryContinuityRequestSchema = z
 
 export const seriesCreativeDocumentContextSchema = z
   .object({
+    characterRelationships: characterRelationshipCreativeDocumentSchema.nullable(),
+    characters: characterCreativeDocumentSchema.nullable(),
     project: z
       .object({
         name: z.string().min(1).max(80),
@@ -261,6 +346,10 @@ export const creativeDocumentPatchStoryResponseSchema = responseSchema(
   CREATIVE_DOCUMENT_PATCH_STORY_OPERATION,
   storyDocumentCommitResultSchema,
 );
+export const creativeDocumentWriteCharactersResponseSchema = responseSchema(
+  CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION,
+  characterPackageCommitResultSchema,
+);
 export const creativeDocumentCheckStoryContinuityResponseSchema = responseSchema(
   CREATIVE_DOCUMENT_CHECK_STORY_CONTINUITY_OPERATION,
   storyContinuityReportSchema,
@@ -270,6 +359,15 @@ export type StoryDocumentContent = z.infer<typeof storyDocumentContentSchema>;
 export type StoryDocumentPatch = z.infer<typeof storyDocumentPatchSchema>;
 export type StoryCreativeDocument = z.infer<typeof storyCreativeDocumentSchema>;
 export type StoryDocumentCommitResult = z.infer<typeof storyDocumentCommitResultSchema>;
+export type CharacterDocumentContent = z.infer<typeof characterDocumentContentSchema>;
+export type CharacterRelationshipDocumentContent = z.infer<
+  typeof characterRelationshipDocumentContentSchema
+>;
+export type CharacterCreativeDocument = z.infer<typeof characterCreativeDocumentSchema>;
+export type CharacterRelationshipCreativeDocument = z.infer<
+  typeof characterRelationshipCreativeDocumentSchema
+>;
+export type CharacterPackageCommitResult = z.infer<typeof characterPackageCommitResultSchema>;
 export type SeriesCreativeDocumentContext = z.infer<typeof seriesCreativeDocumentContextSchema>;
 export type StoryContinuityReport = z.infer<typeof storyContinuityReportSchema>;
 export type CreativeDocumentGetSeriesContextResponse = z.infer<
@@ -283,6 +381,9 @@ export type CreativeDocumentWriteStoryRequest = z.infer<
 >;
 export type CreativeDocumentPatchStoryRequest = z.infer<
   typeof creativeDocumentPatchStoryRequestSchema
+>;
+export type CreativeDocumentWriteCharactersRequest = z.infer<
+  typeof creativeDocumentWriteCharactersRequestSchema
 >;
 export type CreativeDocumentCheckStoryContinuityRequest = z.infer<
   typeof creativeDocumentCheckStoryContinuityRequestSchema
@@ -316,6 +417,15 @@ export function createCreativeDocumentPatchStoryRequest(
 ) {
   return creativeDocumentPatchStoryRequestSchema.parse(
     createRequest(CREATIVE_DOCUMENT_PATCH_STORY_OPERATION, requestId, payload),
+  );
+}
+
+export function createCreativeDocumentWriteCharactersRequest(
+  requestId: string,
+  payload: z.infer<typeof creativeDocumentWriteCharactersRequestSchema>['payload'],
+) {
+  return creativeDocumentWriteCharactersRequestSchema.parse(
+    createRequest(CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION, requestId, payload),
   );
 }
 
