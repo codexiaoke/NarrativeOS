@@ -44,6 +44,10 @@ describe('Directing Knowledge migrations', () => {
     try {
       database.pragma('foreign_keys = OFF');
       database.exec(`
+        DROP TABLE creative_asset_versions;
+        DROP TABLE creative_assets;
+        DROP TABLE prompt_template_versions;
+        DROP TABLE prompt_templates;
         DROP TABLE workspace_ai_model_setting_commands;
         DROP TABLE workspace_ai_model_settings;
         DROP TABLE workspace_text_model_setting_commands;
@@ -59,7 +63,8 @@ describe('Directing Knowledge migrations', () => {
           WHERE migration_id IN (
             '0004_workspace_directing_knowledge_library',
             '0005_workspace_text_model_settings',
-            '0006_workspace_ai_model_profiles'
+            '0006_workspace_ai_model_profiles',
+            '0007_workspace_prompt_assets'
           );
       `);
     } finally {
