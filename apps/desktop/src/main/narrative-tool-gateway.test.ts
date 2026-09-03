@@ -900,13 +900,23 @@ describe('NarrativeToolGateway', () => {
     expect(activated.isError).not.toBe(true);
     expect(activated.structuredContent).toEqual({
       activated: 'original-series-development',
-      tools: [
-        'series.read_context',
-        'story.write',
-        'story.patch',
-        'characters.write',
-        'continuity.check',
-      ],
+      nextRequiredTool: 'series.read_context',
+      status: '必须继续读取本轮最新正式数据；当前尚未完成用户请求。',
+      tools: ['series.read_context'],
+    });
+    expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
+      ['series.read_context', 'skill.activate'].toSorted(),
+    );
+    const blockedBeforeContext = await client.callTool({
+      arguments: {},
+      name: 'continuity.check',
+    });
+    expect(blockedBeforeContext.isError).toBe(true);
+    expect(toolText(blockedBeforeContext)).toContain('disabled');
+    const context = await client.callTool({ arguments: {}, name: 'series.read_context' });
+    expect(context.structuredContent).toMatchObject({
+      project: { projectId: PROJECT_ID },
+      story: null,
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
       [
@@ -918,11 +928,6 @@ describe('NarrativeToolGateway', () => {
         'story.write',
       ].toSorted(),
     );
-    const context = await client.callTool({ arguments: {}, name: 'series.read_context' });
-    expect(context.structuredContent).toMatchObject({
-      project: { projectId: PROJECT_ID },
-      story: null,
-    });
     const story = storySaveArguments();
     const write = await client.callTool({
       arguments: {

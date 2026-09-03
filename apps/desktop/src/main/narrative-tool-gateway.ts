@@ -141,6 +141,7 @@ interface ProjectCapability {
     readonly revisionTargets: ScreenplayRevisionTargets;
   } | null;
   screenplaySaveAttempts: number;
+  seriesContextRead: boolean;
   storySaveAttempts: number;
   storylineSaveAttempts: number;
   readonly toolScopeRefreshers: Set<() => void>;
@@ -255,6 +256,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       projectId,
       screenplayContext: null,
       screenplaySaveAttempts: 0,
+      seriesContextRead: false,
       storySaveAttempts: 0,
       storylineSaveAttempts: 0,
       toolScopeRefreshers: new Set(),
@@ -267,6 +269,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.characterSaveAttempts = 0;
         capability.screenplayContext = null;
         capability.screenplaySaveAttempts = 0;
+        capability.seriesContextRead = false;
         capability.storySaveAttempts = 0;
         capability.storylineSaveAttempts = 0;
         for (const refresh of capability.toolScopeRefreshers) refresh();
@@ -387,18 +390,29 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       },
       async ({ name }) => {
         capability.activeSkill = name;
+        if (name === 'original-series-development') capability.seriesContextRead = false;
         for (const refresh of capability.toolScopeRefreshers) refresh();
+        const requiresSeriesContext = name === 'original-series-development';
+        const result = {
+          activated: name,
+          ...(requiresSeriesContext
+            ? {
+                nextRequiredTool: 'series.read_context',
+                status: '必须继续读取本轮最新正式数据；当前尚未完成用户请求。',
+              }
+            : {}),
+          tools: [
+            ...(requiresSeriesContext ? ['series.read_context'] : narrativeSkillToolNames(name)),
+          ],
+        };
         return {
           content: [
             {
               type: 'text',
-              text: JSON.stringify({ activated: name, tools: [...narrativeSkillToolNames(name)] }),
+              text: JSON.stringify(result),
             },
           ],
-          structuredContent: {
-            activated: name,
-            tools: [...narrativeSkillToolNames(name)],
-          },
+          structuredContent: result,
         };
       },
     );
@@ -447,7 +461,15 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           '读取项目结构与最新正式故事文档。编写、修改或检查故事前先调用一次；返回的版本标识是后续乐观锁写入的依据。',
         inputSchema: {},
       },
-      async () => runTool(() => creativeDocuments.readSeriesContext()),
+      async () =>
+        runTool(async () => {
+          const context = await creativeDocuments.readSeriesContext();
+          if (capability.activeSkill === 'original-series-development') {
+            capability.seriesContextRead = true;
+            for (const refresh of capability.toolScopeRefreshers) refresh();
+          }
+          return context;
+        }),
     );
     server.registerTool(
       'story.write',
@@ -1710,7 +1732,9 @@ function applyProjectToolScope(
       ? undefined
       : capability.activeSkill === null
         ? new Set<string>()
-        : narrativeSkillToolNames(capability.activeSkill);
+        : capability.activeSkill === 'original-series-development' && !capability.seriesContextRead
+          ? new Set<string>(['series.read_context'])
+          : narrativeSkillToolNames(capability.activeSkill);
   for (const [toolName, registeredTool] of registeredTools) {
     const shouldEnable = allowedTools === undefined || allowedTools.has(toolName);
     if (registeredTool.enabled === shouldEnable) continue;
