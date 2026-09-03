@@ -5,6 +5,7 @@ import {
   ARTIFACT_LIST_OPERATION,
   CREATIVE_DOCUMENT_CHECK_STORY_CONTINUITY_OPERATION,
   CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION,
+  CREATIVE_DOCUMENT_WRITE_STORY_OPERATION,
   NARRATIVE_GET_PLOT_PLAN_OPERATION,
   NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
   NARRATIVE_GET_OVERVIEW_OPERATION,
@@ -67,6 +68,9 @@ const PROJECT_ID = '9b3cb9a1-bac2-4508-950a-e17868aa5543';
 const CANON_SCOPE_ID = '9f0973b2-2c37-4d37-b5fc-b76fdc358a9f';
 const STORY_BASELINE_ID = '5e513641-4cca-4e5b-baba-865908046714';
 const STORY_DESIGN_VERSION_ID = '8dcc55f0-b6e3-47cf-9a44-c8417b92d59d';
+const CREATIVE_DOCUMENT_ID = 'bf449226-76ff-4664-a6aa-0d210c4ebc22';
+const CREATIVE_DOCUMENT_VERSION_ID = '473f825c-b0f5-47a3-bb64-14823348321b';
+const CREATIVE_DOCUMENT_EVENT_ID = '9c8cc89a-66fa-465c-8690-ad1e4a3ac9ed';
 const MAIN_BRANCH_ID = '2bfd24c9-7ef8-4865-9a25-41959c614077';
 const MAIN_REALITY_FRAME_ID = '087312ae-50cb-4a91-b9a4-cfa6f60e15a4';
 const PLOT_PLAN_VERSION_ID = 'f21950f1-c9b3-4a2e-a414-895e24463666';
@@ -846,7 +850,8 @@ describe('NarrativeToolGateway', () => {
   });
 
   it('resets each turn to skill activation and enforces the active skill whitelist', async () => {
-    const gateway = await startGateway(kernelRequest());
+    const request = kernelRequest();
+    const gateway = await startGateway(request);
     const binding = gateway.issue(PROJECT_ID);
     const client = await connect(binding);
 
@@ -883,6 +888,35 @@ describe('NarrativeToolGateway', () => {
       project: { projectId: PROJECT_ID },
       story: null,
     });
+    const story = storySaveArguments();
+    const write = await client.callTool({
+      arguments: {
+        changeKey: story.changeKey,
+        changeSummary: story.instruction,
+        content: {
+          completeStory: story.completeStory,
+          logline: story.logline,
+          storyCore: story.storyCore,
+          themeDirection: story.themeDirection,
+          title: story.title,
+        },
+        expectedCurrentVersionId: 'null',
+      },
+      name: 'story.write',
+    });
+    expect(write.isError, toolText(write)).not.toBe(true);
+    const writeRequest = request.mock.calls
+      .map(([input]) => input)
+      .find(
+        (
+          input,
+        ): input is Extract<
+          InternalKernelRequest,
+          { readonly operation: typeof CREATIVE_DOCUMENT_WRITE_STORY_OPERATION }
+        > => input.operation === CREATIVE_DOCUMENT_WRITE_STORY_OPERATION,
+      );
+    expect(writeRequest?.payload.expectedCurrentVersionId).toBeNull();
+
     const continuity = await client.callTool({ arguments: {}, name: 'continuity.check' });
     expect(continuity.structuredContent).toMatchObject({
       issues: [{ code: 'STORY_DOCUMENT_MISSING' }],
@@ -2494,6 +2528,58 @@ function kernelRequest(
             },
           ],
           valid: false,
+        },
+      };
+    }
+    if (request.operation === CREATIVE_DOCUMENT_WRITE_STORY_OPERATION) {
+      const payload = (
+        request as Extract<
+          InternalKernelRequest,
+          { readonly operation: typeof CREATIVE_DOCUMENT_WRITE_STORY_OPERATION }
+        >
+      ).payload;
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: {
+          document: {
+            createdAt: NOW,
+            current: {
+              authorType: 'agent',
+              changeSet: {},
+              changeSummary: payload.changeSummary,
+              content: payload.content,
+              createdAt: NOW,
+              dependencies: [],
+              documentId: CREATIVE_DOCUMENT_ID,
+              modelId: payload.modelId,
+              parentVersionId: null,
+              providerId: payload.providerId,
+              skillName: payload.skillName,
+              skillVersion: payload.skillVersion,
+              versionId: CREATIVE_DOCUMENT_VERSION_ID,
+              versionNumber: 1,
+            },
+            documentId: CREATIVE_DOCUMENT_ID,
+            documentKey: 'main',
+            documentType: 'story_design',
+            projectId: payload.projectId,
+            updatedAt: NOW,
+          },
+          event: {
+            documentId: CREATIVE_DOCUMENT_ID,
+            documentKey: 'main',
+            documentType: 'story_design',
+            eventId: CREATIVE_DOCUMENT_EVENT_ID,
+            eventType: 'creative-document.committed',
+            occurredAt: NOW,
+            projectId: payload.projectId,
+            versionId: CREATIVE_DOCUMENT_VERSION_ID,
+            versionNumber: 1,
+          },
+          replayed: false,
         },
       };
     }

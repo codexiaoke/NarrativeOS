@@ -24,6 +24,7 @@ const changeKeySchema = z
   .min(1)
   .max(64)
   .regex(/^[a-z][a-z0-9._-]*$/u);
+const firstWriteVersionSchema = z.union([z.uuid(), z.null(), z.literal('null')]);
 
 export const storyWriteArgumentsSchema = creativeDocumentWriteStoryRequestSchema.shape.payload
   .omit({
@@ -34,7 +35,10 @@ export const storyWriteArgumentsSchema = creativeDocumentWriteStoryRequestSchema
     skillName: true,
     skillVersion: true,
   })
-  .extend({ changeKey: changeKeySchema })
+  .extend({
+    changeKey: changeKeySchema,
+    expectedCurrentVersionId: firstWriteVersionSchema,
+  })
   .strict();
 export const storyPatchArgumentsSchema = creativeDocumentPatchStoryRequestSchema.shape.payload
   .omit({
@@ -67,11 +71,13 @@ export class ProjectCreativeDocumentToolService {
 
   public async writeStory(input: z.infer<typeof storyWriteArgumentsSchema>) {
     const projectId = this.#requiredProjectId();
-    const { changeKey, ...story } = input;
+    const { changeKey, expectedCurrentVersionId, ...story } = input;
     const response = creativeDocumentWriteStoryResponseSchema.parse(
       await this.kernel.request(
         createCreativeDocumentWriteStoryRequest(randomUUID(), {
           ...story,
+          expectedCurrentVersionId:
+            expectedCurrentVersionId === 'null' ? null : expectedCurrentVersionId,
           idempotencyKey: stableUuid(`${projectId}:story.write:${changeKey}`),
           modelId: this.modelSelection.modelId,
           projectId,
