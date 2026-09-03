@@ -67,7 +67,15 @@ export const storyPatchArgumentsSchema = creativeDocumentPatchStoryRequestSchema
     skillName: true,
     skillVersion: true,
   })
-  .extend({ changeKey: changeKeySchema })
+  .extend({
+    changeKey: changeKeySchema,
+    changes: z
+      .preprocess(
+        parseSerializedJson,
+        creativeDocumentPatchStoryRequestSchema.shape.payload.shape.changes,
+      )
+      .describe('直接提交修改对象；如果误传为合法 JSON 文本，服务端会自动归一化。'),
+  })
   .strict();
 export const worldSaveArgumentsSchema = storyPatchArgumentsSchema
   .omit({ changes: true })
@@ -238,4 +246,13 @@ function stableUuid(seed: string): string {
   bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
   const hex = bytes.toString('hex');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function parseSerializedJson(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    return value;
+  }
 }

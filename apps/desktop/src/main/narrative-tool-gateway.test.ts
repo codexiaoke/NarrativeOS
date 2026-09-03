@@ -1129,6 +1129,34 @@ describe('NarrativeToolGateway', () => {
         'world.save',
       ].toSorted(),
     );
+
+    const patched = await client.callTool({
+      arguments: {
+        changeKey: 'clean-formal-premise',
+        changeSummary: '移除故事前提中的重复世界设定',
+        changes: JSON.stringify({
+          storyCore: { premise: '林晚秋在地铁站关闭前追寻母亲留下的最后留言。' },
+        }),
+        documentId: existingStory.documentId,
+        expectedCurrentVersionId: existingStory.current.versionId,
+      },
+      name: 'story.patch',
+    });
+    expect(patched.isError, toolText(patched)).not.toBe(true);
+    const latestPatchRequest = request.mock.calls
+      .map(([input]) => input)
+      .filter(
+        (
+          input,
+        ): input is Extract<
+          InternalKernelRequest,
+          { readonly operation: typeof CREATIVE_DOCUMENT_PATCH_STORY_OPERATION }
+        > => input.operation === CREATIVE_DOCUMENT_PATCH_STORY_OPERATION,
+      )
+      .at(-1);
+    expect(latestPatchRequest?.payload.changes).toEqual({
+      storyCore: { premise: '林晚秋在地铁站关闭前追寻母亲留下的最后留言。' },
+    });
   });
 
   it('lets the Agent read a Canon Revision and apply one server-owned atomic knowledge patch', async () => {
@@ -2763,18 +2791,14 @@ function kernelRequest(
       const previous = seriesStory ?? existingStoryDocument();
       const versionNumber = previous.current.versionNumber + 1;
       const world = payload.changes.world;
-      if (
-        world?.governingRules === undefined ||
-        world.timeAndPlace === undefined ||
-        world.worldPremise === undefined
-      ) {
-        throw new Error('Expected a complete world patch.');
-      }
-      const completeWorld = {
-        governingRules: world.governingRules,
-        timeAndPlace: world.timeAndPlace,
-        worldPremise: world.worldPremise,
-      };
+      const completeWorld =
+        world === undefined
+          ? previous.current.content.world
+          : {
+              governingRules: world.governingRules!,
+              timeAndPlace: world.timeAndPlace!,
+              worldPremise: world.worldPremise!,
+            };
       return {
         ok: true,
         operation: request.operation,
@@ -2785,7 +2809,7 @@ function kernelRequest(
             ...previous,
             current: {
               ...previous.current,
-              changeSet: { world: completeWorld },
+              changeSet: {},
               changeSummary: payload.changeSummary,
               content: {
                 ...previous.current.content,
