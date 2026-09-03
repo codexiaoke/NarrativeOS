@@ -1618,6 +1618,11 @@ function toolLabel(name: string): string {
   if (name === 'subagent') return '子 Agent 工具';
   if (name === 'workflow') return '工作流工具';
   if (isNarrativeProjectTool(name)) {
+    if (name === 'story.write' || name.includes('story_write')) return '保存完整故事';
+    if (name === 'story.patch' || name.includes('story_patch')) return '修改完整故事';
+    if (name === 'characters.write' || name.includes('characters_write')) {
+      return '保存人物与关系';
+    }
     if (name === 'story.save_design' || name.includes('story_save_design')) return '保存完整故事';
     if (name === 'story.revise_design' || name.includes('story_revise_design')) {
       return '修改完整故事';

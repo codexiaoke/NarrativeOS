@@ -5,7 +5,10 @@ import type {
   AutonomousProjectCreationRun,
   AutonomousSceneCreationRun,
   AutonomousStoryCreationRun,
+  CharacterCreativeDocument,
+  CharacterRelationshipCreativeDocument,
   CreativeBriefAgentWorkspace,
+  MainAgentCharacterDesignSnapshot,
   NarrativeAdoptCreativeBriefAgentCandidateRequest,
   NarrativeAdoptScreenplayAgentCandidateRequest,
   NarrativeAdoptStoryAgentCandidateRequest,
@@ -203,6 +206,8 @@ export interface ProjectSpaceBridge {
   };
   readonly creativeDocuments?: {
     getSeriesContext(projectId: string): Promise<{
+      readonly characterRelationships: CharacterRelationshipCreativeDocument | null;
+      readonly characters: CharacterCreativeDocument | null;
       readonly story: StoryCreativeDocument | null;
     }>;
   };
@@ -350,6 +355,11 @@ export interface ProjectSpaceBridge {
 
 export type ProjectSpaceViewData =
   | { readonly kind: 'artifacts'; readonly items: readonly ArtifactRecord[] }
+  | {
+      readonly design: MainAgentCharacterDesignSnapshot;
+      readonly kind: 'characterDocuments';
+      readonly relationshipVersion: number | null;
+    }
   | {
       readonly kind: 'characters';
       readonly snapshot: WorldStateSnapshot | null;
@@ -508,6 +518,24 @@ export async function loadProjectSpaceView(input: {
       return { kind: 'overview', overview: await bridge.narrative.getOverview(project.projectId) };
     }
     if (tabId === 'characters' || tabId === 'world' || tabId === 'storyline') {
+      if (tabId === 'characters' && bridge.creativeDocuments !== undefined) {
+        const context = await bridge.creativeDocuments.getSeriesContext(project.projectId);
+        if (context.characters !== null) {
+          return {
+            design: {
+              characterBindings: [],
+              committedAt: context.characters.updatedAt,
+              content: {
+                ...context.characters.current.content,
+                relationships: context.characterRelationships?.current.content.relationships ?? [],
+              },
+              version: context.characters.current.versionNumber,
+            },
+            kind: 'characterDocuments',
+            relationshipVersion: context.characterRelationships?.current.versionNumber ?? null,
+          };
+        }
+      }
       const head = await bridge.storyKnowledge.initializeProject(project.projectId);
       return {
         kind: 'storyKnowledge',

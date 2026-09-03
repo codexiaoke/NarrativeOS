@@ -8,6 +8,8 @@ import type {
   AutonomousStoryCreationRun,
   AutonomousSceneCreationRun,
   CompleteStoryDocument,
+  CharacterCreativeDocument,
+  CharacterRelationshipCreativeDocument,
   CreativeBriefAgentWorkspace,
   NarrativeOverview,
   PlotPlanSnapshot,
@@ -216,7 +218,11 @@ describe('ProjectSpacePanel', () => {
       updatedAt: NOW,
     };
     const getOverview = vi.fn(async (): Promise<NarrativeOverview | null> => narrativeOverview);
-    const getSeriesContext = vi.fn(async () => ({ story: storyDocument }));
+    const getSeriesContext = vi.fn(async () => ({
+      characterRelationships: null,
+      characters: null,
+      story: storyDocument,
+    }));
 
     render(
       <ProjectSpacePanel
@@ -1137,6 +1143,26 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByText('欲望：为父亲的失踪找到确定答案。')).toBeTruthy();
     expect(screen.getByText('第 1 集：彼此回避 → 开始对质（父亲留下的车票出现）')).toBeTruthy();
     expect(getWorldState).not.toHaveBeenCalled();
+  });
+
+  it('shows versioned character documents without consulting the knowledge projection', async () => {
+    const getStoryKnowledgeSnapshot = vi.fn(async () => storyKnowledgeSnapshot);
+    const getSeriesContext = vi.fn(async () => versionedCharacterContext());
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({ getSeriesContext, getStoryKnowledgeSnapshot })}
+        focusRequest={focusRequest('story', 'characters', { label: '完整人物设计' })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByText('完整人物设计 · 第 2 版 · 关系第 3 版')).toBeTruthy();
+    expect(screen.getByText('父子围绕失踪真相形成深层对抗。')).toBeTruthy();
+    expect(screen.getByText('外在目标：在末班车前找到父亲。')).toBeTruthy();
+    expect(screen.getByText('第 1 集：彼此回避 → 开始对质（父亲留下的车票出现）')).toBeTruthy();
+    expect(getSeriesContext).toHaveBeenCalledWith(project.projectId);
+    expect(getStoryKnowledgeSnapshot).not.toHaveBeenCalled();
   });
 
   it('does not replay a consumed focus after switching projects and returning', async () => {
@@ -4516,6 +4542,61 @@ const characterDesignSnapshot: NonNullable<StoryKnowledgeSnapshot['characterDesi
   },
   version: 1,
 };
+
+function versionedCharacterContext(): {
+  readonly characterRelationships: CharacterRelationshipCreativeDocument;
+  readonly characters: CharacterCreativeDocument;
+  readonly story: null;
+} {
+  const commonVersion = {
+    authorType: 'agent' as const,
+    changeSet: { kind: 'replace' },
+    changeSummary: '建立核心人物与关系。',
+    createdAt: NOW,
+    dependencies: [],
+    modelId: 'mimo-v2.5-pro',
+    parentVersionId: null,
+    providerId: 'xiaomi',
+    skillName: 'original-series-development',
+    skillVersion: '1',
+  };
+  return {
+    characterRelationships: {
+      createdAt: NOW,
+      current: {
+        ...commonVersion,
+        content: { relationships: characterDesignSnapshot.content.relationships },
+        documentId: '11339917-61c7-449c-8917-5767baadf449',
+        versionId: '33fbdb83-2fa2-40b7-aef8-a0cfbb9d5ce9',
+        versionNumber: 3,
+      },
+      documentId: '11339917-61c7-449c-8917-5767baadf449',
+      documentKey: 'main',
+      documentType: 'character_relationships',
+      projectId: project.projectId,
+      updatedAt: NOW,
+    },
+    characters: {
+      createdAt: NOW,
+      current: {
+        ...commonVersion,
+        content: {
+          characters: characterDesignSnapshot.content.characters,
+          summary: characterDesignSnapshot.content.summary,
+        },
+        documentId: '94d2013e-0580-4d69-94bd-2786f8e89189',
+        versionId: '898333a9-a15c-474f-a784-92a0a984d2db',
+        versionNumber: 2,
+      },
+      documentId: '94d2013e-0580-4d69-94bd-2786f8e89189',
+      documentKey: 'main',
+      documentType: 'character_design',
+      projectId: project.projectId,
+      updatedAt: NOW,
+    },
+    story: null,
+  };
+}
 
 const scriptWorldState: WorldStateSnapshot = {
   ...worldState,

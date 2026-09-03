@@ -1393,6 +1393,17 @@ function ProjectSpaceContent({
     );
   }
 
+  if (data.kind === 'characterDocuments') {
+    return (
+      <div className={css.stack}>
+        <FormalCharacterDesignContent
+          design={data.design}
+          relationshipVersion={data.relationshipVersion}
+        />
+      </div>
+    );
+  }
+
   if (data.kind === 'storyKnowledge') {
     return (
       <StoryKnowledgeContent
@@ -2318,8 +2329,10 @@ function StoryKnowledgeContent({
 
 function FormalCharacterDesignContent({
   design,
+  relationshipVersion,
 }: {
   readonly design: MainAgentCharacterDesignSnapshot;
+  readonly relationshipVersion?: number | null;
 }) {
   const names = new Map(
     design.content.characters.map((character) => [character.characterKey, character.name]),
@@ -2334,8 +2347,19 @@ function FormalCharacterDesignContent({
   return (
     <>
       <div className={css.storyOverviewNotice}>
-        <strong>完整人物设计 · 第 {design.version} 版</strong>
-        <span>以下人物档案、逐集状态和关系变化均为正式内容，可直接在对话中让 AI 修改。</span>
+        <strong>
+          完整人物设计 · 第 {design.version} 版
+          {relationshipVersion === null
+            ? ' · 关系待补全'
+            : relationshipVersion === undefined || relationshipVersion === design.version
+              ? ''
+              : ` · 关系第 ${String(relationshipVersion)} 版`}
+        </strong>
+        <span>
+          {relationshipVersion === null
+            ? '人物档案已正式保存，人物关系尚待补全。'
+            : '以下人物档案、逐集状态和关系变化均为正式内容，可直接在对话中让 AI 修改。'}
+        </span>
       </div>
       <ContentCard eyebrow="人物设计总纲 · AI 可修改" title="人物共同支撑的戏剧引擎">
         <p>{design.content.summary}</p>
@@ -2397,6 +2421,9 @@ function FormalCharacterDesignContent({
         </ContentCard>
       ))}
       <ContentCard eyebrow="正式关系图谱 · AI 可修改" title="人物关系与逐集变化">
+        {design.content.relationships.length === 0 && (
+          <p className={css.secondaryText}>人物关系尚未正式建立。</p>
+        )}
         {design.content.relationships.map((relationship) => (
           <div className={css.characterSection} key={relationship.relationshipKey}>
             <strong>

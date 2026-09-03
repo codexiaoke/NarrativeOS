@@ -15,6 +15,7 @@ describe('projectSpaceFocusFromTool', () => {
     ['story.revise_design', { changeKey: 'story-v3' }, 'story', 'overview', '完整故事设计'],
     ['story.write', { changeKey: 'story-v1' }, 'story', 'overview', '完整故事设计'],
     ['story.patch', { changeKey: 'story-v2' }, 'story', 'overview', '完整故事设计'],
+    ['characters.write', { changeKey: 'characters-v1' }, 'story', 'characters', '完整人物设计'],
     [
       'characters.save_design',
       { changeKey: 'characters-v1' },
