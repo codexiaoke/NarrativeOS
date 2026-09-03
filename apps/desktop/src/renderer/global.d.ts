@@ -13,6 +13,7 @@ import type {
   CharacterKnowledgeSnapshot,
   CognitionMutationResult,
   CreativeClassificationSnapshot,
+  SeriesCreativeDocumentContext,
   FileGrant,
   NarrativeInitializeRequest,
   NarrativeAnalyzePlotPlanRequest,
@@ -249,6 +250,9 @@ declare global {
         getSnapshot(projectId: string): Promise<CreativeClassificationSnapshot>;
       };
       readonly dsh: DshRuntimeBridge;
+      readonly creativeDocuments: {
+        getSeriesContext(projectId: string): Promise<SeriesCreativeDocumentContext>;
+      };
       readonly directingKnowledge: {
         bind(
           input: ProjectBindDirectingKnowledgeRequest['payload'],

@@ -13,6 +13,7 @@ import {
   ARTIFACT_SELECT_FILE_CHANNEL,
   ARTIFACT_TRASH_CHANNEL,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL,
+  CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_CHANNEL,
   CORE_CINEMATIC_VOCABULARY_RELEASE_ID,
   FOUNDATION_DIRECTING_RULE_PACK_V1_RELEASE_ID,
   NARRATIVE_CREATE_STORY_ENTITY_CHANNEL,
@@ -2171,6 +2172,35 @@ describe('NarrativeOS preload project bridge', () => {
     });
     expect(JSON.stringify(bridge)).not.toContain('sourcePath');
     expect('invoke' in bridge.narrative).toBe(false);
+  });
+
+  it('exposes the current versioned story document through a narrow bridge', async () => {
+    electron.invoke.mockImplementation(async (channel: string) => {
+      if (channel !== CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_CHANNEL) {
+        throw new Error('Unexpected channel');
+      }
+      return successResponse('creativeDocument.getSeriesContext', {
+        project: {
+          name: project.name,
+          projectId: project.projectId,
+          structure: deliveryClassification.structure,
+        },
+        story: null,
+      });
+    });
+
+    await expect(bridge.creativeDocuments.getSeriesContext(project.projectId)).resolves.toEqual({
+      project: {
+        name: project.name,
+        projectId: project.projectId,
+        structure: deliveryClassification.structure,
+      },
+      story: null,
+    });
+    expect(electron.invoke).toHaveBeenCalledWith(CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_CHANNEL, {
+      projectId: project.projectId,
+    });
+    expect('invoke' in bridge.creativeDocuments).toBe(false);
   });
 
   it('rejects invalid renderer input before it reaches IPC', async () => {

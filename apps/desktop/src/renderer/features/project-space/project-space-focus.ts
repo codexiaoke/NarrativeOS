@@ -8,6 +8,8 @@ const PROJECT_TOOL_NAMES = [
   'project.get_overview',
   'story.save_design',
   'story.revise_design',
+  'story.write',
+  'story.patch',
   'characters.save_design',
   'characters.revise_design',
   'narrative.list_storyline',
@@ -99,7 +101,12 @@ export function projectSpaceFocusFromTool(
       target: { label: '项目素材' },
     };
   }
-  if (toolName === 'story.save_design' || toolName === 'story.revise_design') {
+  if (
+    toolName === 'story.save_design' ||
+    toolName === 'story.revise_design' ||
+    toolName === 'story.write' ||
+    toolName === 'story.patch'
+  ) {
     return {
       ...base,
       moduleId: 'story',

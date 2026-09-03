@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_CHANNEL,
   createCreativeDocumentCheckStoryContinuityRequest,
   createCreativeDocumentGetSeriesContextRequest,
   createCreativeDocumentPatchStoryRequest,
@@ -26,6 +27,9 @@ describe('creative document protocol', () => {
       operation: 'creativeDocument.checkStoryContinuity',
       protocolVersion: PROTOCOL_VERSION,
     });
+    expect(CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_CHANNEL).toBe(
+      'narrativeos:creative-document:get-series-context',
+    );
   });
 
   it('requires optimistic-lock identity and a domain-shaped story patch', () => {

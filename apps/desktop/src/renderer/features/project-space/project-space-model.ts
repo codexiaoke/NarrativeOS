@@ -61,6 +61,7 @@ import type {
   StoryboardPanelAgentProjectWorkspace,
   StoryboardPanelAgentWorkspace,
   StoryboardWorkspace,
+  StoryCreativeDocument,
   StoryDevelopmentWorkflow,
   StoryAgentWorkspace,
   StoryStageAgentAdoptionResult,
@@ -199,6 +200,11 @@ export interface ProjectSpaceBridge {
   readonly artifacts: {
     list(projectId: string, state?: ArtifactListState): Promise<readonly ArtifactRecord[]>;
     readImagePreview?(projectId: string, artifactId: string): Promise<ArtifactImagePreview>;
+  };
+  readonly creativeDocuments?: {
+    getSeriesContext(projectId: string): Promise<{
+      readonly story: StoryCreativeDocument | null;
+    }>;
   };
   readonly projects: {
     cancelAutonomousCreation(
@@ -357,7 +363,11 @@ export type ProjectSpaceViewData =
       readonly selectedSceneId: string | null;
       readonly workspace: SceneMediaGenerationWorkspace;
     }
-  | { readonly kind: 'overview'; readonly overview: NarrativeOverview | null }
+  | {
+      readonly kind: 'overview';
+      readonly overview: NarrativeOverview | null;
+      readonly storyDocument?: StoryCreativeDocument | null;
+    }
   | { readonly kind: 'plot'; readonly snapshot: PlotPlanSnapshot }
   | {
       readonly kind: 'scriptEpisodes';
@@ -489,6 +499,12 @@ export async function loadProjectSpaceView(input: {
 
   if (moduleId === 'story') {
     if (tabId === 'overview') {
+      if (bridge.creativeDocuments !== undefined) {
+        const context = await bridge.creativeDocuments.getSeriesContext(project.projectId);
+        if (context.story !== null) {
+          return { kind: 'overview', overview: null, storyDocument: context.story };
+        }
+      }
       return { kind: 'overview', overview: await bridge.narrative.getOverview(project.projectId) };
     }
     if (tabId === 'characters' || tabId === 'world' || tabId === 'storyline') {

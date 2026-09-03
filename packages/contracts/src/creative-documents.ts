@@ -22,6 +22,8 @@ export const CREATIVE_DOCUMENT_WRITE_STORY_OPERATION = 'creativeDocument.writeSt
 export const CREATIVE_DOCUMENT_PATCH_STORY_OPERATION = 'creativeDocument.patchStory' as const;
 export const CREATIVE_DOCUMENT_CHECK_STORY_CONTINUITY_OPERATION =
   'creativeDocument.checkStoryContinuity' as const;
+export const CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_CHANNEL =
+  'narrativeos:creative-document:get-series-context' as const;
 
 export const storyDocumentSkillNameSchema = z.literal('original-series-development');
 export const storyDocumentContentSchema = z
@@ -270,6 +272,9 @@ export type StoryCreativeDocument = z.infer<typeof storyCreativeDocumentSchema>;
 export type StoryDocumentCommitResult = z.infer<typeof storyDocumentCommitResultSchema>;
 export type SeriesCreativeDocumentContext = z.infer<typeof seriesCreativeDocumentContextSchema>;
 export type StoryContinuityReport = z.infer<typeof storyContinuityReportSchema>;
+export type CreativeDocumentGetSeriesContextResponse = z.infer<
+  typeof creativeDocumentGetSeriesContextResponseSchema
+>;
 export type CreativeDocumentGetSeriesContextRequest = z.infer<
   typeof creativeDocumentGetSeriesContextRequestSchema
 >;

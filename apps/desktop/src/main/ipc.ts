@@ -17,6 +17,8 @@ import {
   ARTIFACT_TRASH_OPERATION,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_OPERATION,
+  CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_CHANNEL,
+  CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION,
   LIBRARY_EVALUATE_DIRECTING_RULES_CHANNEL,
   LIBRARY_EVALUATE_DIRECTING_RULES_OPERATION,
   LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_CHANNEL,
@@ -44,6 +46,7 @@ import {
   createArtifactTrashRequest,
   createCreativeClassificationErrorResponse,
   createCreativeClassificationGetSnapshotRequest,
+  createCreativeDocumentGetSeriesContextRequest,
   createProjectCancelAutonomousCreationErrorResponse,
   createProjectCancelAutonomousCreationRequest,
   createProjectGetAutonomousCreationErrorResponse,
@@ -329,6 +332,7 @@ import {
   PRODUCTION_REVOKE_VISUAL_BIBLE_OPERATION,
   PRODUCTION_SAVE_VISUAL_BIBLE_CHANNEL,
   PRODUCTION_SAVE_VISUAL_BIBLE_OPERATION,
+  PROTOCOL_VERSION,
   PRODUCTION_CREATE_COVERAGE_PLAN_CHANNEL,
   PRODUCTION_CREATE_COVERAGE_PLAN_OPERATION,
   PRODUCTION_CREATE_DIRECTING_PROFILE_CHANNEL,
@@ -742,6 +746,8 @@ import {
   narrativeRetryScreenplayGenerationEntryRequestSchema,
   narrativeRetryScreenplayGenerationEntryResponseSchema,
   narrativeRejectStoryAgentCandidateResponseSchema,
+  creativeDocumentGetSeriesContextRequestSchema,
+  creativeDocumentGetSeriesContextResponseSchema,
   systemHealthResponseSchema,
   type ProjectCreateResponse,
   type ArtifactImportResponse,
@@ -751,6 +757,7 @@ import {
   type ArtifactSelectFileResponse,
   type ArtifactTrashResponse,
   type CreativeClassificationResponse,
+  type CreativeDocumentGetSeriesContextResponse,
   type ProjectListResponse,
   type ProjectOpenResponse,
   type ProtocolError,
@@ -2176,6 +2183,32 @@ export function registerDesktopIpc(
     responseSchema: narrativeGetOverviewResponseSchema,
   });
   ipcMain.handle(
+    CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_CHANNEL,
+    async (_event, payload: unknown): Promise<CreativeDocumentGetSeriesContextResponse> => {
+      const requestId = randomUUID();
+      const parsedPayload =
+        creativeDocumentGetSeriesContextRequestSchema.shape.payload.safeParse(payload);
+      if (!parsedPayload.success) {
+        return creativeDocumentSeriesContextErrorResponse(requestId, validationError(requestId));
+      }
+      try {
+        const response = await kernelClient.request(
+          createCreativeDocumentGetSeriesContextRequest(requestId, parsedPayload.data),
+        );
+        return creativeDocumentGetSeriesContextResponseSchema.parse(response);
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(
+          logger,
+          CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION,
+          protocolError,
+          requestId,
+        );
+        return creativeDocumentSeriesContextErrorResponse(requestId, protocolError);
+      }
+    },
+  );
+  ipcMain.handle(
     NARRATIVE_GET_ONTOLOGY_CHANNEL,
     async (_event, payload: unknown): Promise<NarrativeGetOntologyResponse> => {
       const requestId = randomUUID();
@@ -2986,6 +3019,7 @@ export function registerDesktopIpc(
     ipcMain.removeHandler(ARTIFACT_SELECT_FILE_CHANNEL);
     ipcMain.removeHandler(ARTIFACT_TRASH_CHANNEL);
     ipcMain.removeHandler(CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL);
+    ipcMain.removeHandler(CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_ASSERT_STORY_FACT_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_CREATE_STORY_ENTITY_CHANNEL);
     ipcMain.removeHandler(NARRATIVE_CREATE_PROPOSITION_CHANNEL);
@@ -4390,6 +4424,19 @@ function validationError(traceId: string): ProtocolError {
     retryable: false,
     traceId,
   };
+}
+
+function creativeDocumentSeriesContextErrorResponse(
+  requestId: string,
+  error: ProtocolError,
+): CreativeDocumentGetSeriesContextResponse {
+  return creativeDocumentGetSeriesContextResponseSchema.parse({
+    error,
+    ok: false,
+    operation: CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
 }
 
 function logKernelFailure(

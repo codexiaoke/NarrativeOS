@@ -15,6 +15,7 @@ import {
   ARTIFACT_SELECT_FILE_CHANNEL,
   ARTIFACT_TRASH_CHANNEL,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL,
+  CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_CHANNEL,
   LIBRARY_EVALUATE_DIRECTING_RULES_CHANNEL,
   LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_CHANNEL,
   NARRATIVE_ASSERT_STORY_FACT_CHANNEL,
@@ -120,6 +121,8 @@ import {
   aiProviderSetTextModelSettingsResponseSchema,
   creativeClassificationGetSnapshotRequestSchema,
   creativeClassificationGetSnapshotResponseSchema,
+  creativeDocumentGetSeriesContextRequestSchema,
+  creativeDocumentGetSeriesContextResponseSchema,
   narrativeAssertStoryFactRequestSchema,
   narrativeAssertStoryFactResponseSchema,
   narrativeCreatePropositionRequestSchema,
@@ -448,6 +451,7 @@ import {
   type ArtifactRecord,
   type AiProviderCatalog,
   type CreativeClassificationSnapshot,
+  type SeriesCreativeDocumentContext,
   type FileGrant,
   type NarrativeInitializeRequest,
   type NarrativeAnalyzePlotPlanRequest,
@@ -711,6 +715,9 @@ export interface NarrativeOSBridge {
   };
   readonly creativeClassification: {
     getSnapshot(projectId: string): Promise<CreativeClassificationSnapshot>;
+  };
+  readonly creativeDocuments: {
+    getSeriesContext(projectId: string): Promise<SeriesCreativeDocumentContext>;
   };
   readonly dsh: DshRuntimeBridge;
   readonly directingKnowledge: {
@@ -1339,6 +1346,20 @@ const bridge: NarrativeOSBridge = Object.freeze({
         payload,
       );
       const response = creativeClassificationGetSnapshotResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+  }),
+  creativeDocuments: Object.freeze({
+    getSeriesContext: async (projectId: string): Promise<SeriesCreativeDocumentContext> => {
+      const payload = creativeDocumentGetSeriesContextRequestSchema.shape.payload.parse({
+        projectId,
+      });
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_CHANNEL,
+        payload,
+      );
+      const response = creativeDocumentGetSeriesContextResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },

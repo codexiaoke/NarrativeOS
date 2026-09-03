@@ -1321,10 +1321,16 @@ function ProjectSpaceContent({
   readonly tabId: ProjectSpaceTabId;
 }) {
   if (data.kind === 'overview') {
-    if (data.overview === null) {
+    const design =
+      data.storyDocument === null || data.storyDocument === undefined
+        ? data.overview?.currentStoryDesign
+        : {
+            ...data.storyDocument.current.content,
+            version: data.storyDocument.current.versionNumber,
+          };
+    if (design === undefined) {
       return <EmptyState description="在对话中描述你的故事，AI 建立的正式内容会出现在这里。" />;
     }
-    const design = data.overview.currentStoryDesign;
     return (
       <div className={css.stack}>
         <MetricGrid

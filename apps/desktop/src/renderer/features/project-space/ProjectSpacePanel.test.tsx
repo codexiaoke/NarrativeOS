@@ -19,6 +19,7 @@ import type {
   ScreenplayAgentWorkspace,
   ShotWorkspace,
   StoryAgentWorkspace,
+  StoryCreativeDocument,
   StoryDevelopmentWorkflow,
   StoryPlotStageAgentWorkspace,
   StoryStageAgentWorkspace,
@@ -178,6 +179,61 @@ afterEach(() => {
 });
 
 describe('ProjectSpacePanel', () => {
+  it('renders the current versioned story document before the legacy overview', async () => {
+    const candidateContent = storyCandidateWorkspace.latestCandidate?.content;
+    const storyCore = candidateContent?.storyCore;
+    if (candidateContent === undefined || storyCore === undefined) {
+      throw new Error('Expected the story-core fixture to be complete.');
+    }
+    const storyDocument: StoryCreativeDocument = {
+      createdAt: NOW,
+      current: {
+        authorType: 'agent',
+        changeSet: { title: '午夜回响' },
+        changeSummary: '只修改正式故事标题。',
+        content: {
+          completeStory: completeStoryDocument,
+          logline: candidateContent.logline,
+          storyCore,
+          themeDirection: candidateContent.themeDirection,
+          title: '午夜回响',
+        },
+        createdAt: NOW,
+        dependencies: [],
+        documentId: '4f874d17-d861-4b63-925d-9075df50928c',
+        modelId: 'mimo-v2.5-pro',
+        parentVersionId: '9b1c149e-09c2-4ce8-8003-563d8c17e117',
+        providerId: 'xiaomi',
+        skillName: 'original-series-development',
+        skillVersion: '1',
+        versionId: 'e2066d9c-7e90-44c6-a57d-1f393235621f',
+        versionNumber: 2,
+      },
+      documentId: '4f874d17-d861-4b63-925d-9075df50928c',
+      documentKey: 'main',
+      documentType: 'story_design',
+      projectId: project.projectId,
+      updatedAt: NOW,
+    };
+    const getOverview = vi.fn(async (): Promise<NarrativeOverview | null> => narrativeOverview);
+    const getSeriesContext = vi.fn(async () => ({ story: storyDocument }));
+
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({ getOverview, getSeriesContext })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByText('午夜回响')).toBeTruthy();
+    expect(screen.getByText('v2')).toBeTruthy();
+    expect(screen.getByText('3 集完整故事')).toBeTruthy();
+    expect(screen.getByText(completeStoryDocument.causalSpine.storyTruth)).toBeTruthy();
+    expect(getSeriesContext).toHaveBeenCalledWith(project.projectId);
+    expect(getOverview).not.toHaveBeenCalled();
+  });
+
   it('shows every adopted story-core field in the formal overview', async () => {
     const candidateContent = storyCandidateWorkspace.latestCandidate?.content;
     const storyCore = candidateContent?.storyCore;
@@ -2475,6 +2531,9 @@ function projectSpaceBridge(overrides: {
   readonly getCreativeBriefAgentWorkspace?: NonNullable<
     ProjectSpaceBridge['narrative']['getCreativeBriefAgentWorkspace']
   >;
+  readonly getSeriesContext?: NonNullable<
+    ProjectSpaceBridge['creativeDocuments']
+  >['getSeriesContext'];
   readonly getAutonomousStoryCreation?: ProjectSpaceBridge['narrative']['getAutonomousStoryCreation'];
   readonly getAutonomousProjectCreation?: ProjectSpaceBridge['projects']['getAutonomousCreation'];
   readonly getAutonomousSceneCreation?: ProjectSpaceBridge['production']['getAutonomousSceneCreation'];
@@ -2550,6 +2609,9 @@ function projectSpaceBridge(overrides: {
         ? {}
         : { readImagePreview: overrides.readImagePreview }),
     },
+    ...(overrides.getSeriesContext === undefined
+      ? {}
+      : { creativeDocuments: { getSeriesContext: overrides.getSeriesContext } }),
     projects: {
       cancelAutonomousCreation: overrides.cancelAutonomousProjectCreation ?? unsupported,
       getAutonomousCreation: overrides.getAutonomousProjectCreation ?? (async () => null),

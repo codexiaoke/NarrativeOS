@@ -2,6 +2,7 @@ import {
   ARTIFACT_IMPORT_CHANNEL,
   ARTIFACT_READ_IMAGE_PREVIEW_CHANNEL,
   ARTIFACT_SELECT_FILE_CHANNEL,
+  CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_CHANNEL,
   NARRATIVE_GET_ONTOLOGY_CHANNEL,
   NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_CHANNEL,
   NARRATIVE_GET_OVERVIEW_CHANNEL,
@@ -1093,6 +1094,41 @@ describe('desktop project IPC', () => {
     expect(response).toMatchObject({ ok: true, operation: 'narrative.getOverview', result: null });
     expect(request).toHaveBeenCalledWith({
       operation: 'narrative.getOverview',
+      payload: { projectId: project.projectId },
+      protocolVersion: PROTOCOL_VERSION,
+      requestId: expect.any(String),
+    });
+  });
+
+  it('forwards the versioned creative-document story query', async () => {
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>();
+    request.mockImplementation(async (kernelRequest) => ({
+      ok: true,
+      operation: 'creativeDocument.getSeriesContext',
+      protocolVersion: PROTOCOL_VERSION,
+      requestId: kernelRequest.requestId,
+      result: {
+        project: {
+          name: project.name,
+          projectId: project.projectId,
+          structure: deliveryClassification.structure,
+        },
+        story: null,
+      },
+    }));
+    registerDesktopIpc({ request } as unknown as KernelClient, logger);
+
+    const response = await getHandler(CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_CHANNEL)(undefined, {
+      projectId: project.projectId,
+    });
+
+    expect(response).toMatchObject({
+      ok: true,
+      operation: 'creativeDocument.getSeriesContext',
+      result: { story: null },
+    });
+    expect(request).toHaveBeenCalledWith({
+      operation: 'creativeDocument.getSeriesContext',
       payload: { projectId: project.projectId },
       protocolVersion: PROTOCOL_VERSION,
       requestId: expect.any(String),
