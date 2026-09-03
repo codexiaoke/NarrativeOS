@@ -143,7 +143,10 @@ export class ProjectCreativeDocumentToolService {
     return unwrap(response);
   }
 
-  public async writeCharacters(input: z.infer<typeof charactersWriteArgumentsSchema>) {
+  public async writeCharacters(
+    input: z.infer<typeof charactersWriteArgumentsSchema>,
+    skillName: 'character-refinement' | 'original-series-development',
+  ) {
     const projectId = this.#requiredProjectId();
     const { changeKey, expectedCharacterVersionId, expectedRelationshipVersionId, ...characters } =
       input;
@@ -169,7 +172,7 @@ export class ProjectCreativeDocumentToolService {
           modelId: this.modelSelection.modelId,
           projectId,
           providerId: this.modelSelection.provider,
-          skillName: 'original-series-development',
+          skillName,
           skillVersion: '1',
         }),
       ),

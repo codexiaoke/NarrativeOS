@@ -1,5 +1,7 @@
 export const NARRATIVE_SKILL_TOOL_GROUPS = {
   'character-refinement': [
+    'series.read_context',
+    'characters.write',
     'project.get_overview',
     'narrative.list_characters',
     'characters.save_design',

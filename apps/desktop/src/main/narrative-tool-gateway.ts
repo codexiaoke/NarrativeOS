@@ -482,7 +482,12 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               '本轮人物设计已尝试保存两次。请停止重试并向用户说明未完成。',
             );
           }
-          return creativeDocuments.writeCharacters(arguments_);
+          return creativeDocuments.writeCharacters(
+            arguments_,
+            capability.activeSkill === 'character-refinement'
+              ? 'character-refinement'
+              : 'original-series-development',
+          );
         }),
     );
     server.registerTool(

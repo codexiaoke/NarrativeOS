@@ -982,11 +982,36 @@ describe('NarrativeToolGateway', () => {
       [
         'characters.revise_design',
         'characters.save_design',
+        'characters.write',
         'narrative.list_characters',
         'project.get_overview',
+        'series.read_context',
         'skill.activate',
       ].toSorted(),
     );
+    const refined = await client.callTool({
+      arguments: {
+        changeKey: 'character-v2',
+        changeSummary: instruction,
+        content: characterContent,
+        expectedCharacterVersionId: 'null',
+        expectedRelationshipVersionId: 'null',
+      },
+      name: 'characters.write',
+    });
+    expect(refined.isError, toolText(refined)).not.toBe(true);
+    const refinementRequest = request.mock.calls
+      .map(([input]) => input)
+      .filter(
+        (
+          input,
+        ): input is Extract<
+          InternalKernelRequest,
+          { readonly operation: typeof CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION }
+        > => input.operation === CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION,
+      )
+      .at(-1);
+    expect(refinementRequest?.payload.skillName).toBe('character-refinement');
 
     binding.beginTurn?.();
     expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(['skill.activate']);
