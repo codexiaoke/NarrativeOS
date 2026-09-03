@@ -1,0 +1,11 @@
+{
+  "name": "original-series-development",
+  "version": 1,
+  "tools": [
+    "series.read_context",
+    "story.write",
+    "story.patch",
+    "characters.write",
+    "continuity.check"
+  ]
+}

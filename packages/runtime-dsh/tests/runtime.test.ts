@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -7,7 +7,13 @@ import type { AiProviderProfile, TextModelSettings } from '@narrativeos/contract
 import type { RuntimeEvent } from '@narrativeos/runtime-contracts';
 import type { AgentRuntimeExecuteRequest } from '@narrativeos/contracts/internal';
 
-import { compilePiAiProviders, DshRuntimeAdapter, MAIN_AGENT_SYSTEM_PROMPT } from '../src/index.ts';
+import {
+  compilePiAiProviders,
+  DshRuntimeAdapter,
+  MAIN_AGENT_SYSTEM_PROMPT,
+  NARRATIVE_SKILL_NAMES,
+  NARRATIVE_SKILL_TOOL_GROUPS,
+} from '../src/index.ts';
 
 const PROJECT_ID = '11111111-1111-4111-8111-111111111111';
 const TEST_SETTINGS: TextModelSettings = {
@@ -114,95 +120,58 @@ const LOOPBACK_SETTINGS: TextModelSettings = {
   updatedAt: '2026-08-29T00:00:00.000Z',
 };
 
-test('routes ordinary creator language without teaching users internal tools', () => {
-  const shotRequest = '第一集第一场别切太碎，先用一个长镜头跟着他进档案室。';
-  const boardRequest = '开门、发现档案被动过、看沈叔反应，这三个时刻各留一张关键画面。';
-  const continuityRequest = '这版可以，再帮我看看人物走位、视线和船票的位置有没有跳。';
-  const generationRequest = '第一场现在能出关键画面和视频了吗？还缺什么就直接告诉我。';
-  const forbiddenUserTestLanguage =
-    /workflow|必须调用|请调用|JSON|UUID|工具|运行验证|验收|安全边界/iu;
+test('keeps the base prompt focused on dynamic skills and formal writes', () => {
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('动态 Skill');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('激活对应的 NarrativeOS 工具组');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('正式创作文档是作品真相源');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
+    '用户从点子出发要求创作故事、完整故事或故事大纲时选择 original-series-development',
+  );
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
+    '只有正式故事、人物和故事线已经存在，且用户明确要求分集剧本、场景、动作或对白时，才选择 screenplay-writing',
+  );
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须在同一回合调用领域工具');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得创建子 Agent、后台生成、候选采用或轮询任务');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('没有真实工具成功返回时，不得声称已经完成');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).not.toMatch(
+    /story\.save_design|characters\.save_design|storyline\.save_design|screenplay\.save_episode/u,
+  );
+});
 
-  expect(shotRequest).not.toMatch(forbiddenUserTestLanguage);
-  expect(boardRequest).not.toMatch(forbiddenUserTestLanguage);
-  expect(continuityRequest).not.toMatch(forbiddenUserTestLanguage);
-  expect(generationRequest).not.toMatch(forbiddenUserTestLanguage);
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('镜头数量、景别、机位、运动、时长或剪辑节奏');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('分镜草图、关键画面、动作转折画面或画板密度');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得把它错路由成镜头顺序设计');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
-    '人物装造、动作、视线、道具、光线、画面方向或声音是否跳变',
-  );
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('只检查已采用的正式分镜');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('能否出图、出视频、还缺什么');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不擅自调用外部图片或视频服务');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('由你把自然表达路由到合适能力');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得以“我先读取”');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须在同一回合真正发出匹配的项目工具调用');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('没有真实工具调用与返回时，不得声称任务已启动');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得复述任何 UUID、内部 ID 字段、工具名');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须先调用 skill 并加载 story-design');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('再调用 project.get_overview');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须调用 story.revise_design');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('只提交 updates 中的变化部分');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得把 completeStory 或数组序列化成字符串');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('调用 story.save_design 一次原子保存');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('最终回复也不得复述用户排除的元素');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('完整因果真相、明确结局和逐集故事大纲');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('同一会话内完成');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不创建子 Agent');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('停止在故事设计边界');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须先调用 skill 并加载 character-design');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('调用 narrative.list_characters 读取现有人物设计');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('调用 characters.save_design');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须调用 characters.revise_design');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('绝不能提交 summary');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('只提交变化部分');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得把房间、遗物等道具泛化成遗产');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('停止在人物设计边界');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须先调用 skill 加载 storyline-design');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('只调用一次 storyline.get_context');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得再拆成多次读取');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('故事线必须是可供剧本直接使用的单向因果脊柱');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('调用 storyline.revise_design');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
-    '用户没有明确要求修改故事线总纲或总结时绝不能提交 summary',
-  );
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('当前字段与用户新要求不冲突时必须逐字保留');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('停止在正式故事线边界');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须先调用 skill 加载 screenplay-writing');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('只调用一次 screenplay.get_context');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须调用 screenplay.revise_episode');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得再调用 script.get_episode、script.get_scene');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('只有首次创建、增删或重排场景/元素');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('至少一个 elements.kind 恰好是 dialogue');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('currentEpisode.revisionTargets');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('elementId');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('elementChanges');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得自行计数');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('elementNumber');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('expectedText');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('绝不提交 title、展示标题或 version');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不继续下一集、导演、镜头或分镜');
-  for (const removedTool of [
-    'script.start_episode_draft',
-    'script.start_remaining_drafts',
-    'script.review_episode_candidate',
-    'workflow.start_story_creation',
-    'workflow.get_story_creation_status',
-    'workflow.get_status',
-    'workflow.start_autonomous_creation',
-    'workflow.get_autonomous_creation_status',
-    'workflow.resume_autonomous_creation',
-    'workflow.cancel_autonomous_creation',
-    'workflow.start_current_stage',
-    'workflow.plan_episode_scene',
-    'workflow.confirm_current_stage',
-    'workflow.validate_story',
-    'workflow.prepare_script_handoff',
-  ]) {
-    expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain(removedTool);
+test('declares deterministic duplicate-free tool groups for every narrative skill', () => {
+  expect(NARRATIVE_SKILL_NAMES).toEqual([
+    'character-refinement',
+    'continuity-audit',
+    'episode-storyline',
+    'original-series-development',
+    'screenplay-writing',
+  ]);
+
+  for (const skillName of NARRATIVE_SKILL_NAMES) {
+    const tools = NARRATIVE_SKILL_TOOL_GROUPS[skillName];
+    expect(tools.length).toBeGreaterThan(0);
+    expect(new Set(tools).size).toBe(tools.length);
   }
-  expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('复杂分析任务可拆给子 Agent');
+});
+
+test('keeps packaged skill manifests synchronized with the runtime whitelist', async () => {
+  for (const skillName of NARRATIVE_SKILL_NAMES) {
+    const skillRoot = new URL(`../../../resources/dsh/skills/${skillName}/`, import.meta.url);
+    const manifest = JSON.parse(await readFile(new URL('tool-group.json', skillRoot), 'utf8')) as {
+      readonly name: string;
+      readonly tools: readonly string[];
+      readonly version: number;
+    };
+    const skillDocument = await readFile(new URL('SKILL.md', skillRoot), 'utf8');
+
+    expect(manifest).toEqual({
+      name: skillName,
+      tools: NARRATIVE_SKILL_TOOL_GROUPS[skillName],
+      version: 1,
+    });
+    expect(skillDocument).toContain(`name: ${skillName}`);
+    expect(skillDocument).toContain(`\`name: ${skillName}\``);
+  }
 });
 
 function modelConfigurationProvider(settings: TextModelSettings = TEST_SETTINGS) {
@@ -416,7 +385,7 @@ test('switches to a non-DeepSeek Provider and projects DSH reasoning, tool, suba
     await runtime.sendMessage(sessionId, '开始');
     await completed;
 
-    expect(projectTools.beginTurn).toHaveBeenCalledOnce();
+    expect(projectTools.beginTurn).toHaveBeenCalledTimes(3);
 
     expect(events).toEqual(
       expect.arrayContaining([
@@ -492,6 +461,61 @@ test('completes a visible chat from turn/end when the runtime omits idle status'
         expect.objectContaining({ runId: second.runId, type: 'run.completed' }),
       );
     });
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+test('keeps a visible chat active across a transient idle during dynamic skill activation', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-transient-idle-'));
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    'cordis.yml',
+    transientIdleDuringSkillActivationRuntimeSource,
+  );
+  const runtime = new DshRuntimeAdapter({
+    credentialResolver: { resolve: async () => 'sk-test-only' },
+    dataRoot: join(root, 'sessions'),
+    environment: {
+      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable,
+      PATH: process.env.PATH,
+    },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: toolBindingProvider(),
+    workspaceRoot: root,
+  });
+  try {
+    const sessionId = runtime.startSession('story-transient-idle', PROJECT_ID);
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+
+    const accepted = await runtime.sendMessage(sessionId, '创建故事');
+    await vi.waitFor(() => {
+      expect(events).toContainEqual(
+        expect.objectContaining({ runId: accepted.runId, text: '正式故事已保存。' }),
+      );
+      expect(events).toContainEqual(
+        expect.objectContaining({ runId: accepted.runId, type: 'run.completed' }),
+      );
+    });
+
+    const completionIndex = events.findIndex(
+      (event) => event.type === 'run.completed' && event.runId === accepted.runId,
+    );
+    const messageIndex = events.findIndex(
+      (event) =>
+        event.type === 'message.completed' &&
+        event.runId === accepted.runId &&
+        event.text === '正式故事已保存。',
+    );
+    expect(messageIndex).toBeGreaterThan(-1);
+    expect(completionIndex).toBeGreaterThan(messageIndex);
+    expect(events).toContainEqual(
+      expect.objectContaining({ callId: 'story-write', type: 'tool.completed' }),
+    );
   } finally {
     await runtime.close();
     await rm(root, { force: true, recursive: true });
@@ -1604,4 +1628,17 @@ const turnEndWithoutIdleRuntimeSource = structuredRuntimeSource(`
   notify('session.status', { sessionId, status: 'running' });
   notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '保存完成。' }] } } } });
   notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
+`);
+
+const transientIdleDuringSkillActivationRuntimeSource = structuredRuntimeSource(`
+  notify('session.status', { sessionId, status: 'running' });
+  notify('session.event', { sessionId, event: { type: 'assistant/chunk', data: { chunk: { type: 'reasoning-delta', text: '选择原创故事技能' } } } });
+  notify('session.status', { sessionId, status: 'idle' });
+  setTimeout(() => {
+    notify('session.status', { sessionId, status: 'running' });
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'story-write', name: 'story.write', arguments: '{}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'story-write' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'saved' }] }] } } } });
+    notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '正式故事已保存。' }] } } } });
+    notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
+  }, 20);
 `);

@@ -8,6 +8,9 @@ const PROJECT_TOOL_NAMES = [
   'project.get_overview',
   'story.save_design',
   'story.revise_design',
+  'story.write',
+  'story.patch',
+  'characters.write',
   'characters.save_design',
   'characters.revise_design',
   'narrative.list_storyline',
@@ -99,7 +102,12 @@ export function projectSpaceFocusFromTool(
       target: { label: '项目素材' },
     };
   }
-  if (toolName === 'story.save_design' || toolName === 'story.revise_design') {
+  if (
+    toolName === 'story.save_design' ||
+    toolName === 'story.revise_design' ||
+    toolName === 'story.write' ||
+    toolName === 'story.patch'
+  ) {
     return {
       ...base,
       moduleId: 'story',
@@ -107,7 +115,11 @@ export function projectSpaceFocusFromTool(
       target: { label: '完整故事设计' },
     };
   }
-  if (toolName === 'characters.save_design' || toolName === 'characters.revise_design') {
+  if (
+    toolName === 'characters.write' ||
+    toolName === 'characters.save_design' ||
+    toolName === 'characters.revise_design'
+  ) {
     return {
       ...base,
       moduleId: 'story',

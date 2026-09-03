@@ -147,6 +147,78 @@ function dropSceneTreatmentSchema(database: Database.Database): void {
 }
 
 export function dropStoryKnowledgeSchema(database: Database.Database): void {
+  const promptAssetsPresent = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'prompt_compilations'",
+    )
+    .get();
+  if (promptAssetsPresent !== undefined) {
+    database.exec(`
+      DROP TABLE prompt_compilations;
+      DROP TABLE prompt_template_bindings;
+      DROP TABLE prompt_template_versions;
+      DROP TABLE prompt_templates;
+      DROP TABLE creative_asset_versions;
+      DROP TABLE creative_assets;
+    `);
+  }
+  database
+    .prepare("DELETE FROM schema_migrations WHERE migration_id = '0065_project_prompt_assets'")
+    .run();
+  const creativeDocumentsPresent = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'creative_documents'",
+    )
+    .get();
+  if (creativeDocumentsPresent !== undefined) {
+    database.exec(`
+      DROP TABLE creative_document_outbox;
+      DROP TABLE creative_document_commits;
+      DROP TABLE creative_document_dependencies;
+      DROP TABLE creative_document_versions;
+      DROP TABLE creative_documents;
+    `);
+  }
+  database
+    .prepare("DELETE FROM schema_migrations WHERE migration_id = '0064_project_creative_documents'")
+    .run();
+  const mainAgentStorylinePresent = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_storyline_design_versions'",
+    )
+    .get();
+  if (mainAgentStorylinePresent !== undefined) {
+    database.exec(`
+      DROP TABLE narrative_main_agent_storyline_commits;
+      DROP TABLE narrative_storyline_event_members;
+      DROP TABLE narrative_storyline_design_bindings;
+      DROP TABLE narrative_storyline_design_versions;
+    `);
+  }
+  database
+    .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0063_project_main_agent_storyline'",
+    )
+    .run();
+  const mainAgentCharacterPresent = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'narrative_character_design_versions'",
+    )
+    .get();
+  if (mainAgentCharacterPresent !== undefined) {
+    database.exec(`
+      DROP TABLE narrative_main_agent_character_commits;
+      DROP TABLE narrative_character_relationship_members;
+      DROP TABLE narrative_character_design_members;
+      DROP TABLE narrative_character_design_bindings;
+      DROP TABLE narrative_character_design_versions;
+    `);
+  }
+  database
+    .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0062_project_main_agent_character'",
+    )
+    .run();
   const completeStoryColumn = database
     .prepare("SELECT 1 AS present FROM pragma_table_info('story_design_versions') WHERE name = ?")
     .get('complete_story_json');

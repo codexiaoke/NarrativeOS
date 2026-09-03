@@ -3,6 +3,10 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import {
   ARTIFACT_LIST_OPERATION,
+  CREATIVE_DOCUMENT_CHECK_STORY_CONTINUITY_OPERATION,
+  CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION,
+  CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION,
+  CREATIVE_DOCUMENT_WRITE_STORY_OPERATION,
   NARRATIVE_GET_PLOT_PLAN_OPERATION,
   NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
   NARRATIVE_GET_OVERVIEW_OPERATION,
@@ -65,6 +69,15 @@ const PROJECT_ID = '9b3cb9a1-bac2-4508-950a-e17868aa5543';
 const CANON_SCOPE_ID = '9f0973b2-2c37-4d37-b5fc-b76fdc358a9f';
 const STORY_BASELINE_ID = '5e513641-4cca-4e5b-baba-865908046714';
 const STORY_DESIGN_VERSION_ID = '8dcc55f0-b6e3-47cf-9a44-c8417b92d59d';
+const CREATIVE_DOCUMENT_ID = 'bf449226-76ff-4664-a6aa-0d210c4ebc22';
+const CREATIVE_DOCUMENT_VERSION_ID = '473f825c-b0f5-47a3-bb64-14823348321b';
+const CREATIVE_DOCUMENT_EVENT_ID = '9c8cc89a-66fa-465c-8690-ad1e4a3ac9ed';
+const CHARACTER_DOCUMENT_ID = '606e6c28-8998-4369-a3b5-bfc228155766';
+const CHARACTER_DOCUMENT_VERSION_ID = '96930a8f-84f3-40d9-af46-79a04b3101f2';
+const CHARACTER_DOCUMENT_EVENT_ID = '1e7490e7-8655-4883-90bf-b93f5abac4aa';
+const RELATIONSHIP_DOCUMENT_ID = '6df6292a-b137-44db-8931-ae726ffbe4ea';
+const RELATIONSHIP_DOCUMENT_VERSION_ID = '70463868-1210-46cf-a6be-c384fd4ef37a';
+const RELATIONSHIP_DOCUMENT_EVENT_ID = 'ec75d2a1-30b3-4b40-ad65-68c8c8e1e87a';
 const MAIN_BRANCH_ID = '2bfd24c9-7ef8-4865-9a25-41959c614077';
 const MAIN_REALITY_FRAME_ID = '087312ae-50cb-4a91-b9a4-cfa6f60e15a4';
 const PLOT_PLAN_VERSION_ID = 'f21950f1-c9b3-4a2e-a414-895e24463666';
@@ -698,6 +711,8 @@ describe('NarrativeToolGateway', () => {
       [
         'characters.save_design',
         'characters.revise_design',
+        'characters.write',
+        'continuity.check',
         'narrative.get_entity',
         'narrative.get_story_knowledge',
         'narrative.apply_story_knowledge_patch',
@@ -716,8 +731,12 @@ describe('NarrativeToolGateway', () => {
         'screenplay.get_context',
         'screenplay.revise_episode',
         'screenplay.save_episode',
+        'series.read_context',
+        'skill.activate',
+        'story.patch',
         'story.revise_design',
         'story.save_design',
+        'story.write',
         'storyline.save_design',
         'storyline.revise_design',
         'storyline.get_context',
@@ -735,7 +754,7 @@ describe('NarrativeToolGateway', () => {
         'storyboard.start_scene_shots',
       ].toSorted(),
     );
-    expect(catalog.tools).toHaveLength(37);
+    expect(catalog.tools).toHaveLength(43);
     expect(catalog.tools.map((tool) => tool.name).join('\n')).not.toMatch(
       /^(?:script\.(?:start_|review_episode_candidate)|workflow\.)/mu,
     );
@@ -748,7 +767,7 @@ describe('NarrativeToolGateway', () => {
     const storyDescription = catalog.tools.find(
       (tool) => tool.name === 'story.save_design',
     )?.description;
-    expect(storyDescription).toContain('story-design');
+    expect(storyDescription).toContain('original-series-development');
     expect(storyDescription).toContain('不启动子 Agent');
     expect(storyDescription).toContain('全剧故事设计');
     const storyRevisionDescription = catalog.tools.find(
@@ -759,7 +778,7 @@ describe('NarrativeToolGateway', () => {
     const characterDescription = catalog.tools.find(
       (tool) => tool.name === 'characters.save_design',
     )?.description;
-    expect(characterDescription).toContain('character-design');
+    expect(characterDescription).toContain('character-refinement');
     expect(characterDescription).toContain('关系图谱');
     expect(characterDescription).toContain('不创建场景对白剧本');
     const characterRevisionDescription = catalog.tools.find(
@@ -770,7 +789,7 @@ describe('NarrativeToolGateway', () => {
     const storylineDescription = catalog.tools.find(
       (tool) => tool.name === 'storyline.save_design',
     )?.description;
-    expect(storylineDescription).toContain('storyline-design');
+    expect(storylineDescription).toContain('episode-storyline');
     expect(storylineDescription).toContain('因果链');
     expect(storylineDescription).toContain('不创建分场');
     expect(
@@ -836,6 +855,166 @@ describe('NarrativeToolGateway', () => {
     expect(
       request.mock.calls.map(([input]) => requestWorldOrdinal(input)).filter(isNumber),
     ).toEqual([2_147_483_647]);
+  });
+
+  it('resets each turn to skill activation and enforces the active skill whitelist', async () => {
+    const request = kernelRequest();
+    const gateway = await startGateway(request);
+    const binding = gateway.issue(PROJECT_ID);
+    const client = await connect(binding);
+
+    binding.beginTurn?.();
+    expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(['skill.activate']);
+
+    const blockedBeforeActivation = await client.callTool({
+      arguments: {},
+      name: 'story.save_design',
+    });
+    expect(blockedBeforeActivation.isError).toBe(true);
+    expect(toolText(blockedBeforeActivation)).toContain('disabled');
+
+    const activated = await client.callTool({
+      arguments: { name: 'original-series-development' },
+      name: 'skill.activate',
+    });
+    expect(activated.isError).not.toBe(true);
+    expect(activated.structuredContent).toEqual({
+      activated: 'original-series-development',
+      tools: [
+        'series.read_context',
+        'story.write',
+        'story.patch',
+        'characters.write',
+        'continuity.check',
+      ],
+    });
+    expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
+      [
+        'continuity.check',
+        'characters.write',
+        'series.read_context',
+        'skill.activate',
+        'story.patch',
+        'story.write',
+      ].toSorted(),
+    );
+    const context = await client.callTool({ arguments: {}, name: 'series.read_context' });
+    expect(context.structuredContent).toMatchObject({
+      project: { projectId: PROJECT_ID },
+      story: null,
+    });
+    const story = storySaveArguments();
+    const write = await client.callTool({
+      arguments: {
+        changeKey: story.changeKey,
+        changeSummary: story.instruction,
+        content: {
+          completeStory: story.completeStory,
+          logline: story.logline,
+          storyCore: story.storyCore,
+          themeDirection: story.themeDirection,
+          title: story.title,
+        },
+        expectedCurrentVersionId: 'null',
+      },
+      name: 'story.write',
+    });
+    expect(write.isError, toolText(write)).not.toBe(true);
+    const writeRequest = request.mock.calls
+      .map(([input]) => input)
+      .find(
+        (
+          input,
+        ): input is Extract<
+          InternalKernelRequest,
+          { readonly operation: typeof CREATIVE_DOCUMENT_WRITE_STORY_OPERATION }
+        > => input.operation === CREATIVE_DOCUMENT_WRITE_STORY_OPERATION,
+      );
+    expect(writeRequest?.payload.expectedCurrentVersionId).toBeNull();
+
+    const characterInput = characterSaveArguments();
+    const { changeKey, instruction, ...characterContent } = characterInput;
+    const characterWrite = await client.callTool({
+      arguments: {
+        changeKey,
+        changeSummary: instruction,
+        content: characterContent,
+        expectedCharacterVersionId: 'null',
+        expectedRelationshipVersionId: 'null',
+      },
+      name: 'characters.write',
+    });
+    expect(characterWrite.isError, toolText(characterWrite)).not.toBe(true);
+    const characterWriteRequest = request.mock.calls
+      .map(([input]) => input)
+      .find(
+        (
+          input,
+        ): input is Extract<
+          InternalKernelRequest,
+          { readonly operation: typeof CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION }
+        > => input.operation === CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION,
+      );
+    expect(characterWriteRequest?.payload).toMatchObject({
+      expectedCharacterVersionId: null,
+      expectedRelationshipVersionId: null,
+      skillName: 'original-series-development',
+    });
+
+    const continuity = await client.callTool({ arguments: {}, name: 'continuity.check' });
+    expect(continuity.structuredContent).toMatchObject({
+      issues: [{ code: 'STORY_DOCUMENT_MISSING' }],
+      valid: false,
+    });
+
+    const blockedByStorySkill = await client.callTool({
+      arguments: {},
+      name: 'narrative.list_characters',
+    });
+    expect(blockedByStorySkill.isError).toBe(true);
+    expect(toolText(blockedByStorySkill)).toContain('disabled');
+
+    await client.callTool({
+      arguments: { name: 'character-refinement' },
+      name: 'skill.activate',
+    });
+    expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
+      [
+        'characters.revise_design',
+        'characters.save_design',
+        'characters.write',
+        'narrative.list_characters',
+        'project.get_overview',
+        'series.read_context',
+        'skill.activate',
+      ].toSorted(),
+    );
+    const refined = await client.callTool({
+      arguments: {
+        changeKey: 'character-v2',
+        changeSummary: instruction,
+        content: characterContent,
+        expectedCharacterVersionId: 'null',
+        expectedRelationshipVersionId: 'null',
+      },
+      name: 'characters.write',
+    });
+    expect(refined.isError, toolText(refined)).not.toBe(true);
+    const refinementRequest = request.mock.calls
+      .map(([input]) => input)
+      .filter(
+        (
+          input,
+        ): input is Extract<
+          InternalKernelRequest,
+          { readonly operation: typeof CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION }
+        > => input.operation === CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION,
+      )
+      .at(-1);
+    expect(refinementRequest?.payload.skillName).toBe('character-refinement');
+
+    binding.beginTurn?.();
+    expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(['skill.activate']);
   });
 
   it('lets the Agent read a Canon Revision and apply one server-owned atomic knowledge patch', async () => {
@@ -1251,6 +1430,10 @@ describe('NarrativeToolGateway', () => {
     });
     binding.beginTurn?.();
     const client = await connect(binding);
+    await client.callTool({
+      arguments: { name: 'character-refinement' },
+      name: 'skill.activate',
+    });
     const arguments_ = characterSaveArguments();
 
     const first = await client.callTool({ arguments: arguments_, name: 'characters.save_design' });
@@ -1275,6 +1458,10 @@ describe('NarrativeToolGateway', () => {
     );
 
     binding.beginTurn?.();
+    await client.callTool({
+      arguments: { name: 'character-refinement' },
+      name: 'skill.activate',
+    });
     const nextTurn = await client.callTool({
       arguments: { ...arguments_, changeKey: 'character-v2' },
       name: 'characters.save_design',
@@ -2374,6 +2561,186 @@ function kernelRequest(
         protocolVersion: PROTOCOL_VERSION,
         requestId: request.requestId,
         result: overview,
+      };
+    }
+    if (request.operation === CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION) {
+      const project = projectDetails(privacy);
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: {
+          characterRelationships: null,
+          characters: null,
+          project: {
+            name: project.name,
+            projectId: project.projectId,
+            structure: project.deliveryClassification.structure,
+          },
+          story: null,
+        },
+      };
+    }
+    if (request.operation === CREATIVE_DOCUMENT_CHECK_STORY_CONTINUITY_OPERATION) {
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: {
+          checkedVersionId: null,
+          issues: [
+            {
+              code: 'STORY_DOCUMENT_MISSING',
+              message: '正式故事文档尚未创建。',
+              path: 'story',
+              severity: 'error',
+            },
+          ],
+          valid: false,
+        },
+      };
+    }
+    if (request.operation === CREATIVE_DOCUMENT_WRITE_STORY_OPERATION) {
+      const payload = (
+        request as Extract<
+          InternalKernelRequest,
+          { readonly operation: typeof CREATIVE_DOCUMENT_WRITE_STORY_OPERATION }
+        >
+      ).payload;
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: {
+          document: {
+            createdAt: NOW,
+            current: {
+              authorType: 'agent',
+              changeSet: {},
+              changeSummary: payload.changeSummary,
+              content: payload.content,
+              createdAt: NOW,
+              dependencies: [],
+              documentId: CREATIVE_DOCUMENT_ID,
+              modelId: payload.modelId,
+              parentVersionId: null,
+              providerId: payload.providerId,
+              skillName: payload.skillName,
+              skillVersion: payload.skillVersion,
+              versionId: CREATIVE_DOCUMENT_VERSION_ID,
+              versionNumber: 1,
+            },
+            documentId: CREATIVE_DOCUMENT_ID,
+            documentKey: 'main',
+            documentType: 'story_design',
+            projectId: payload.projectId,
+            updatedAt: NOW,
+          },
+          event: {
+            documentId: CREATIVE_DOCUMENT_ID,
+            documentKey: 'main',
+            documentType: 'story_design',
+            eventId: CREATIVE_DOCUMENT_EVENT_ID,
+            eventType: 'creative-document.committed',
+            occurredAt: NOW,
+            projectId: payload.projectId,
+            versionId: CREATIVE_DOCUMENT_VERSION_ID,
+            versionNumber: 1,
+          },
+          replayed: false,
+        },
+      };
+    }
+    if (request.operation === CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION) {
+      const payload = (
+        request as Extract<
+          InternalKernelRequest,
+          { readonly operation: typeof CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION }
+        >
+      ).payload;
+      const metadata = {
+        authorType: 'agent' as const,
+        changeSet: {},
+        changeSummary: payload.changeSummary,
+        createdAt: NOW,
+        modelId: payload.modelId,
+        parentVersionId: null,
+        providerId: payload.providerId,
+        skillName: payload.skillName,
+        skillVersion: payload.skillVersion,
+        versionNumber: 1,
+      };
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: {
+          characters: {
+            document: {
+              createdAt: NOW,
+              current: {
+                ...metadata,
+                content: {
+                  characters: payload.content.characters,
+                  summary: payload.content.summary,
+                },
+                dependencies: [],
+                documentId: CHARACTER_DOCUMENT_ID,
+                versionId: CHARACTER_DOCUMENT_VERSION_ID,
+              },
+              documentId: CHARACTER_DOCUMENT_ID,
+              documentKey: 'main',
+              documentType: 'character_design',
+              projectId: payload.projectId,
+              updatedAt: NOW,
+            },
+            event: {
+              documentId: CHARACTER_DOCUMENT_ID,
+              documentKey: 'main',
+              documentType: 'character_design',
+              eventId: CHARACTER_DOCUMENT_EVENT_ID,
+              eventType: 'creative-document.committed',
+              occurredAt: NOW,
+              projectId: payload.projectId,
+              versionId: CHARACTER_DOCUMENT_VERSION_ID,
+              versionNumber: 1,
+            },
+            replayed: false,
+          },
+          relationships: {
+            document: {
+              createdAt: NOW,
+              current: {
+                ...metadata,
+                content: { relationships: payload.content.relationships },
+                dependencies: [],
+                documentId: RELATIONSHIP_DOCUMENT_ID,
+                versionId: RELATIONSHIP_DOCUMENT_VERSION_ID,
+              },
+              documentId: RELATIONSHIP_DOCUMENT_ID,
+              documentKey: 'main',
+              documentType: 'character_relationships',
+              projectId: payload.projectId,
+              updatedAt: NOW,
+            },
+            event: {
+              documentId: RELATIONSHIP_DOCUMENT_ID,
+              documentKey: 'main',
+              documentType: 'character_relationships',
+              eventId: RELATIONSHIP_DOCUMENT_EVENT_ID,
+              eventType: 'creative-document.committed',
+              occurredAt: NOW,
+              projectId: payload.projectId,
+              versionId: RELATIONSHIP_DOCUMENT_VERSION_ID,
+              versionNumber: 1,
+            },
+            replayed: false,
+          },
+        },
       };
     }
     if (request.operation === NARRATIVE_COMMIT_MAIN_AGENT_STORY_CORE_OPERATION) {

@@ -62,6 +62,11 @@ import { MAIN_AGENT_STORY_MIGRATION_SQL } from './main-agent-story-migration';
 import { COMPLETE_STORY_DESIGN_MIGRATION_SQL } from './complete-story-design-migration';
 import { MAIN_AGENT_CHARACTER_MIGRATION_SQL } from './main-agent-character-migration';
 import { MAIN_AGENT_STORYLINE_MIGRATION_SQL } from './main-agent-storyline-migration';
+import { CREATIVE_DOCUMENT_MIGRATION_SQL } from '../../creative-document/infrastructure/creative-document-migration';
+import {
+  PROJECT_PROMPT_ASSET_MIGRATION_SQL,
+  WORKSPACE_PROMPT_ASSET_MIGRATION_SQL,
+} from '../../prompt-asset/infrastructure/prompt-asset-migration';
 import { createCoreStoryKnowledgeOntologySeedSql } from '../../story-knowledge/domain/core-story-ontology';
 
 interface SqlMigration {
@@ -283,6 +288,10 @@ const WORKSPACE_MIGRATIONS: readonly SqlMigration[] = [
         occurred_at TEXT NOT NULL
       );
     `,
+  },
+  {
+    id: '0007_workspace_prompt_assets',
+    sql: WORKSPACE_PROMPT_ASSET_MIGRATION_SQL,
   },
 ];
 
@@ -1463,6 +1472,14 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0063_project_main_agent_storyline',
     sql: MAIN_AGENT_STORYLINE_MIGRATION_SQL,
   },
+  {
+    id: '0064_project_creative_documents',
+    sql: CREATIVE_DOCUMENT_MIGRATION_SQL,
+  },
+  {
+    id: '0065_project_prompt_assets',
+    sql: PROJECT_PROMPT_ASSET_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -1471,6 +1488,7 @@ export const WORKSPACE_DELIVERY_CLASSIFICATION_MIGRATION_ID =
 export const WORKSPACE_DIRECTING_KNOWLEDGE_MIGRATION_ID =
   '0004_workspace_directing_knowledge_library';
 export const WORKSPACE_TEXT_MODEL_SETTINGS_MIGRATION_ID = '0005_workspace_text_model_settings';
+export const WORKSPACE_PROMPT_ASSET_MIGRATION_ID = '0007_workspace_prompt_assets';
 export const PROJECT_SETTINGS_MIGRATION_ID = '0002_project_setting_snapshots';
 export const PROJECT_SETTINGS_OWNERSHIP_MIGRATION_ID = '0003_project_setting_snapshot_ownership';
 export const PROJECT_ARTIFACT_STORE_MIGRATION_ID = '0004_project_artifact_store';
@@ -1548,6 +1566,8 @@ export const PROJECT_MAIN_AGENT_STORY_MIGRATION_ID = '0060_project_main_agent_st
 export const PROJECT_COMPLETE_STORY_DESIGN_MIGRATION_ID = '0061_project_complete_story_design';
 export const PROJECT_MAIN_AGENT_CHARACTER_MIGRATION_ID = '0062_project_main_agent_character';
 export const PROJECT_MAIN_AGENT_STORYLINE_MIGRATION_ID = '0063_project_main_agent_storyline';
+export const PROJECT_CREATIVE_DOCUMENT_MIGRATION_ID = '0064_project_creative_documents';
+export const PROJECT_PROMPT_ASSET_MIGRATION_ID = '0065_project_prompt_assets';
 
 export function findFirstPendingProjectMigrationId(
   database: Database.Database,

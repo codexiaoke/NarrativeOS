@@ -5,7 +5,10 @@ import type {
   AutonomousProjectCreationRun,
   AutonomousSceneCreationRun,
   AutonomousStoryCreationRun,
+  CharacterCreativeDocument,
+  CharacterRelationshipCreativeDocument,
   CreativeBriefAgentWorkspace,
+  MainAgentCharacterDesignSnapshot,
   NarrativeAdoptCreativeBriefAgentCandidateRequest,
   NarrativeAdoptScreenplayAgentCandidateRequest,
   NarrativeAdoptStoryAgentCandidateRequest,
@@ -61,6 +64,7 @@ import type {
   StoryboardPanelAgentProjectWorkspace,
   StoryboardPanelAgentWorkspace,
   StoryboardWorkspace,
+  StoryCreativeDocument,
   StoryDevelopmentWorkflow,
   StoryAgentWorkspace,
   StoryStageAgentAdoptionResult,
@@ -199,6 +203,13 @@ export interface ProjectSpaceBridge {
   readonly artifacts: {
     list(projectId: string, state?: ArtifactListState): Promise<readonly ArtifactRecord[]>;
     readImagePreview?(projectId: string, artifactId: string): Promise<ArtifactImagePreview>;
+  };
+  readonly creativeDocuments?: {
+    getSeriesContext(projectId: string): Promise<{
+      readonly characterRelationships: CharacterRelationshipCreativeDocument | null;
+      readonly characters: CharacterCreativeDocument | null;
+      readonly story: StoryCreativeDocument | null;
+    }>;
   };
   readonly projects: {
     cancelAutonomousCreation(
@@ -345,6 +356,11 @@ export interface ProjectSpaceBridge {
 export type ProjectSpaceViewData =
   | { readonly kind: 'artifacts'; readonly items: readonly ArtifactRecord[] }
   | {
+      readonly design: MainAgentCharacterDesignSnapshot;
+      readonly kind: 'characterDocuments';
+      readonly relationshipVersion: number | null;
+    }
+  | {
       readonly kind: 'characters';
       readonly snapshot: WorldStateSnapshot | null;
       readonly visualBible: VisualBibleWorkspace | null;
@@ -357,7 +373,11 @@ export type ProjectSpaceViewData =
       readonly selectedSceneId: string | null;
       readonly workspace: SceneMediaGenerationWorkspace;
     }
-  | { readonly kind: 'overview'; readonly overview: NarrativeOverview | null }
+  | {
+      readonly kind: 'overview';
+      readonly overview: NarrativeOverview | null;
+      readonly storyDocument?: StoryCreativeDocument | null;
+    }
   | { readonly kind: 'plot'; readonly snapshot: PlotPlanSnapshot }
   | {
       readonly kind: 'scriptEpisodes';
@@ -489,9 +509,33 @@ export async function loadProjectSpaceView(input: {
 
   if (moduleId === 'story') {
     if (tabId === 'overview') {
+      if (bridge.creativeDocuments !== undefined) {
+        const context = await bridge.creativeDocuments.getSeriesContext(project.projectId);
+        if (context.story !== null) {
+          return { kind: 'overview', overview: null, storyDocument: context.story };
+        }
+      }
       return { kind: 'overview', overview: await bridge.narrative.getOverview(project.projectId) };
     }
     if (tabId === 'characters' || tabId === 'world' || tabId === 'storyline') {
+      if (tabId === 'characters' && bridge.creativeDocuments !== undefined) {
+        const context = await bridge.creativeDocuments.getSeriesContext(project.projectId);
+        if (context.characters !== null) {
+          return {
+            design: {
+              characterBindings: [],
+              committedAt: context.characters.updatedAt,
+              content: {
+                ...context.characters.current.content,
+                relationships: context.characterRelationships?.current.content.relationships ?? [],
+              },
+              version: context.characters.current.versionNumber,
+            },
+            kind: 'characterDocuments',
+            relationshipVersion: context.characterRelationships?.current.versionNumber ?? null,
+          };
+        }
+      }
       const head = await bridge.storyKnowledge.initializeProject(project.projectId);
       return {
         kind: 'storyKnowledge',

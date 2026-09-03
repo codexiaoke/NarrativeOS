@@ -9,6 +9,11 @@ import {
   ARTIFACT_RESTORE_OPERATION,
   ARTIFACT_TRASH_OPERATION,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_OPERATION,
+  CREATIVE_DOCUMENT_CHECK_STORY_CONTINUITY_OPERATION,
+  CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION,
+  CREATIVE_DOCUMENT_PATCH_STORY_OPERATION,
+  CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION,
+  CREATIVE_DOCUMENT_WRITE_STORY_OPERATION,
   EXECUTION_GET_WORKFLOW_CATALOG_OPERATION,
   EXECUTION_IMPORT_WORKFLOW_CANDIDATE_OPERATION,
   EXECUTION_MATCH_WORKFLOW_PROFILES_OPERATION,
@@ -172,6 +177,11 @@ import {
   artifactRestoreRequestSchema,
   artifactTrashRequestSchema,
   creativeClassificationGetSnapshotRequestSchema,
+  creativeDocumentCheckStoryContinuityRequestSchema,
+  creativeDocumentGetSeriesContextRequestSchema,
+  creativeDocumentPatchStoryRequestSchema,
+  creativeDocumentWriteCharactersRequestSchema,
+  creativeDocumentWriteStoryRequestSchema,
   executionGetWorkflowCatalogRequestSchema,
   executionImportWorkflowCandidateRequestSchema,
   executionMatchWorkflowProfilesRequestSchema,
@@ -342,6 +352,12 @@ import {
 import { ArtifactError, createArtifactService } from './modules/artifact';
 import { WorkflowCatalogError, createWorkflowCatalogService } from './modules/execution';
 import {
+  CreativeDocumentError,
+  createCharacterDocumentService,
+  createCreativeDocumentService,
+  createStoryDocumentService,
+} from './modules/creative-document';
+import {
   NarrativeError,
   createNarrativeCognitionService,
   createNarrativePlotService,
@@ -412,6 +428,15 @@ export async function createKernelService(options: {
   const workspaceProjects = await createWorkspaceProjectService({
     logger: options.logger,
     workspaceRoot: options.workspaceRoot,
+  });
+  const creativeDocuments = createCreativeDocumentService({ projectScopes: workspaceProjects });
+  const storyDocuments = createStoryDocumentService({
+    documents: creativeDocuments,
+    projects: workspaceProjects,
+  });
+  const characterDocuments = createCharacterDocumentService({
+    documents: creativeDocuments,
+    projects: workspaceProjects,
   });
   const storyKnowledge = new StoryKnowledgeService(workspaceProjects);
   const artifacts = await createArtifactService({
@@ -693,6 +718,29 @@ export async function createKernelService(options: {
   commandBus.register(PROJECT_CREATE_OPERATION, async (payload) => {
     const input = projectCreateRequestSchema.shape.payload.parse(payload);
     return workspaceProjects.createProject(input);
+  });
+  queryBus.register(CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION, async (payload) => {
+    const input = creativeDocumentGetSeriesContextRequestSchema.shape.payload.parse(payload);
+    return storyDocuments.readContext(input.projectId);
+  });
+  commandBus.register(CREATIVE_DOCUMENT_WRITE_STORY_OPERATION, async (payload) => {
+    return storyDocuments.write(
+      creativeDocumentWriteStoryRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(CREATIVE_DOCUMENT_PATCH_STORY_OPERATION, async (payload) => {
+    return storyDocuments.patch(
+      creativeDocumentPatchStoryRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION, async (payload) => {
+    return characterDocuments.write(
+      creativeDocumentWriteCharactersRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(CREATIVE_DOCUMENT_CHECK_STORY_CONTINUITY_OPERATION, async (payload) => {
+    const input = creativeDocumentCheckStoryContinuityRequestSchema.shape.payload.parse(payload);
+    return storyDocuments.checkContinuity(input.projectId);
   });
   queryBus.register(AI_PROVIDER_GET_TEXT_MODEL_SETTINGS_OPERATION, async (payload) => {
     aiProviderGetTextModelSettingsRequestSchema.shape.payload.parse(payload);
@@ -1569,6 +1617,7 @@ function mapProtocolError(error: unknown, traceId: string): ProtocolError {
   }
   if (
     error instanceof WorkspaceProjectError ||
+    error instanceof CreativeDocumentError ||
     error instanceof ArtifactError ||
     error instanceof NarrativeError ||
     error instanceof ProductionDirectingError ||
@@ -1604,6 +1653,9 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === PROJECT_CREATE_OPERATION ||
     operation === PROJECT_PUBLISH_DELIVERY_BRIEF_OPERATION ||
     operation === PROJECT_REVOKE_DELIVERY_BRIEF_OPERATION ||
+    operation === CREATIVE_DOCUMENT_WRITE_STORY_OPERATION ||
+    operation === CREATIVE_DOCUMENT_PATCH_STORY_OPERATION ||
+    operation === CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION ||
     operation === NARRATIVE_INITIALIZE_OPERATION ||
     operation === NARRATIVE_COMMIT_MAIN_AGENT_CHARACTER_DESIGN_OPERATION ||
     operation === NARRATIVE_COMMIT_MAIN_AGENT_SCREENPLAY_EPISODE_OPERATION ||

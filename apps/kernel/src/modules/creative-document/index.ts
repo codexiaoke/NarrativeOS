@@ -1,0 +1,61 @@
+import { randomUUID } from 'node:crypto';
+
+import type { ProjectDetails } from '@narrativeos/contracts';
+
+import { CreativeDocumentService } from './application/creative-document-service';
+import type { ProjectScopeResolver } from './application/ports';
+import { CharacterDocumentService } from './application/character-document-service';
+import { StoryDocumentService } from './application/story-document-service';
+import { SqliteCreativeDocumentRepositoryFactory } from './infrastructure/sqlite-creative-document-repository';
+
+export {
+  CreativeDocumentService,
+  type WriteCreativeDocumentInput,
+} from './application/creative-document-service';
+export { StoryDocumentService } from './application/story-document-service';
+export { CharacterDocumentService } from './application/character-document-service';
+export {
+  CREATIVE_DOCUMENT_TYPES,
+  CreativeDocumentError,
+  canonicalJson,
+  episodeDocumentKey,
+  normalizeJsonObject,
+  type CreativeDocument,
+  type CreativeDocumentCommit,
+  type CreativeDocumentCommittedEvent,
+  type CreativeDocumentDependency,
+  type CreativeDocumentType,
+  type CreativeDocumentVersion,
+  type JsonObject,
+  type JsonPrimitive,
+  type JsonValue,
+} from './domain/creative-document';
+
+export function createCreativeDocumentService(options: {
+  readonly projectScopes: ProjectScopeResolver;
+}): CreativeDocumentService {
+  return new CreativeDocumentService({
+    clock: { now: () => new Date().toISOString() },
+    idGenerator: { generate: randomUUID },
+    projectScopes: options.projectScopes,
+    repositories: new SqliteCreativeDocumentRepositoryFactory(),
+  });
+}
+
+export function createStoryDocumentService(options: {
+  readonly documents: CreativeDocumentService;
+  readonly projects: ProjectScopeResolver & {
+    openProject(projectId: string): Promise<ProjectDetails>;
+  };
+}): StoryDocumentService {
+  return new StoryDocumentService(options.documents, options.projects);
+}
+
+export function createCharacterDocumentService(options: {
+  readonly documents: CreativeDocumentService;
+  readonly projects: ProjectScopeResolver & {
+    openProject(projectId: string): Promise<ProjectDetails>;
+  };
+}): CharacterDocumentService {
+  return new CharacterDocumentService(options.documents, options.projects);
+}

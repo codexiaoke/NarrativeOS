@@ -1,0 +1,252 @@
+import { createHash } from 'node:crypto';
+
+import {
+  CreativeDocumentError,
+  assertCreativeDocumentType,
+  assertDocumentKey,
+  assertIdentifier,
+  canonicalJson,
+  normalizeJsonObject,
+  type CreativeDocument,
+  type CreativeDocumentAuthorType,
+  type CreativeDocumentCommit,
+  type CreativeDocumentDependency,
+  type CreativeDocumentType,
+  type CreativeDocumentVersion,
+  type JsonObject,
+} from '../domain/creative-document';
+import type {
+  Clock,
+  CreativeDocumentRepositoryFactory,
+  IdGenerator,
+  ProjectScopeResolver,
+} from './ports';
+
+export interface WriteCreativeDocumentInput {
+  readonly authorType: CreativeDocumentAuthorType;
+  readonly changeSet: unknown;
+  readonly changeSummary: string;
+  readonly content: unknown;
+  readonly dependencies?: readonly CreativeDocumentDependency[];
+  readonly documentId?: string;
+  readonly documentKey: string;
+  readonly documentType: CreativeDocumentType;
+  readonly expectedCurrentVersionId: string | null;
+  readonly idempotencyKey: string;
+  readonly modelId?: string;
+  readonly projectId: string;
+  readonly providerId?: string;
+  readonly skillName?: string;
+  readonly skillVersion?: string;
+}
+
+export class CreativeDocumentService {
+  public constructor(
+    private readonly options: {
+      readonly clock: Clock;
+      readonly idGenerator: IdGenerator;
+      readonly projectScopes: ProjectScopeResolver;
+      readonly repositories: CreativeDocumentRepositoryFactory;
+    },
+  ) {}
+
+  public async write(input: WriteCreativeDocumentInput): Promise<CreativeDocument> {
+    return (await this.commit(input)).document;
+  }
+
+  public async commit(input: WriteCreativeDocumentInput): Promise<CreativeDocumentCommit> {
+    const normalized = normalizeWriteInput(input);
+    const scope = await this.options.projectScopes.resolveProjectScope(normalized.projectId);
+    const repository = await this.options.repositories.open(scope);
+    try {
+      return await repository.commit({
+        ...normalized,
+        createdAt: this.options.clock.now(),
+        documentId: this.options.idGenerator.generate(),
+        eventId: this.options.idGenerator.generate(),
+        inputHash: hashWriteInput(normalized),
+        requestedDocumentId: normalized.documentId ?? null,
+        versionId: this.options.idGenerator.generate(),
+      });
+    } finally {
+      await repository.close();
+    }
+  }
+
+  public async getCurrentById(projectId: string, documentId: string): Promise<CreativeDocument> {
+    assertIdentifier(projectId, 'Project ID');
+    assertIdentifier(documentId, 'Document ID');
+    const scope = await this.options.projectScopes.resolveProjectScope(projectId);
+    const repository = await this.options.repositories.open(scope);
+    try {
+      const document = await repository.findCurrentById(documentId);
+      if (document === undefined) {
+        throw new CreativeDocumentError('NOT_FOUND', 'Creative document was not found.');
+      }
+      return document;
+    } finally {
+      await repository.close();
+    }
+  }
+
+  public async getCurrentByKey(
+    projectId: string,
+    documentType: CreativeDocumentType,
+    documentKey: string,
+  ): Promise<CreativeDocument | undefined> {
+    assertIdentifier(projectId, 'Project ID');
+    assertCreativeDocumentType(documentType);
+    assertDocumentKey(documentKey);
+    const scope = await this.options.projectScopes.resolveProjectScope(projectId);
+    const repository = await this.options.repositories.open(scope);
+    try {
+      return await repository.findCurrentByKey(documentType, documentKey);
+    } finally {
+      await repository.close();
+    }
+  }
+
+  public async getVersion(projectId: string, versionId: string): Promise<CreativeDocumentVersion> {
+    assertIdentifier(projectId, 'Project ID');
+    assertIdentifier(versionId, 'Version ID');
+    const scope = await this.options.projectScopes.resolveProjectScope(projectId);
+    const repository = await this.options.repositories.open(scope);
+    try {
+      const version = await repository.findVersion(versionId);
+      if (version === undefined) {
+        throw new CreativeDocumentError('NOT_FOUND', 'Creative document version was not found.');
+      }
+      return version;
+    } finally {
+      await repository.close();
+    }
+  }
+
+  public async listVersions(
+    projectId: string,
+    documentId: string,
+  ): Promise<readonly CreativeDocumentVersion[]> {
+    assertIdentifier(projectId, 'Project ID');
+    assertIdentifier(documentId, 'Document ID');
+    const scope = await this.options.projectScopes.resolveProjectScope(projectId);
+    const repository = await this.options.repositories.open(scope);
+    try {
+      return await repository.listVersions(documentId);
+    } finally {
+      await repository.close();
+    }
+  }
+}
+
+function normalizeWriteInput(input: WriteCreativeDocumentInput): {
+  readonly authorType: CreativeDocumentAuthorType;
+  readonly changeSet: JsonObject;
+  readonly changeSummary: string;
+  readonly content: JsonObject;
+  readonly dependencies: readonly CreativeDocumentDependency[];
+  readonly documentId?: string;
+  readonly documentKey: string;
+  readonly documentType: CreativeDocumentType;
+  readonly expectedCurrentVersionId: string | null;
+  readonly idempotencyKey: string;
+  readonly modelId: string | null;
+  readonly projectId: string;
+  readonly providerId: string | null;
+  readonly skillName: string | null;
+  readonly skillVersion: string | null;
+} {
+  assertIdentifier(input.projectId, 'Project ID');
+  assertIdentifier(input.idempotencyKey, 'Idempotency key');
+  assertCreativeDocumentType(input.documentType);
+  assertDocumentKey(input.documentKey);
+  if (input.documentId !== undefined) assertIdentifier(input.documentId, 'Document ID');
+  if (input.expectedCurrentVersionId !== null) {
+    assertIdentifier(input.expectedCurrentVersionId, 'Expected version ID');
+  }
+  const changeSummary = input.changeSummary.trim();
+  if (changeSummary.length < 1 || changeSummary.length > 1_000) {
+    throw new CreativeDocumentError(
+      'VALIDATION_ERROR',
+      'Change summary must contain from 1 to 1000 characters.',
+    );
+  }
+  const authorType = input.authorType;
+  const skillName = optionalIdentifier(input.skillName, 'Skill name');
+  const skillVersion = optionalIdentifier(input.skillVersion, 'Skill version');
+  const providerId = optionalIdentifier(input.providerId, 'Provider ID');
+  const modelId = optionalIdentifier(input.modelId, 'Model ID');
+  if (authorType === 'agent' && (skillName === null || skillVersion === null)) {
+    throw new CreativeDocumentError(
+      'VALIDATION_ERROR',
+      'Agent-authored versions require a skill name and version.',
+    );
+  }
+  const dependencies = [...(input.dependencies ?? [])].map((dependency) => {
+    assertIdentifier(dependency.targetDocumentId, 'Dependency document ID');
+    assertIdentifier(dependency.targetVersionId, 'Dependency version ID');
+    assertIdentifier(dependency.dependencyKind, 'Dependency kind');
+    return { ...dependency };
+  });
+  const dependencyKeys = new Set<string>();
+  for (const dependency of dependencies) {
+    const key = `${dependency.targetDocumentId}:${dependency.dependencyKind}`;
+    if (dependencyKeys.has(key)) {
+      throw new CreativeDocumentError(
+        'VALIDATION_ERROR',
+        'Creative document dependency is duplicated.',
+      );
+    }
+    dependencyKeys.add(key);
+  }
+  return {
+    authorType,
+    changeSet: normalizeJsonObject(input.changeSet, 'Change set'),
+    changeSummary,
+    content: normalizeJsonObject(input.content, 'Creative document content'),
+    dependencies,
+    ...(input.documentId === undefined ? {} : { documentId: input.documentId }),
+    documentKey: input.documentKey,
+    documentType: input.documentType,
+    expectedCurrentVersionId: input.expectedCurrentVersionId,
+    idempotencyKey: input.idempotencyKey,
+    modelId,
+    projectId: input.projectId,
+    providerId,
+    skillName,
+    skillVersion,
+  };
+}
+
+function optionalIdentifier(value: string | undefined, label: string): string | null {
+  if (value === undefined) return null;
+  assertIdentifier(value, label);
+  return value;
+}
+
+function hashWriteInput(input: ReturnType<typeof normalizeWriteInput>): string {
+  return createHash('sha256')
+    .update(
+      canonicalJson(
+        normalizeJsonObject(
+          {
+            authorType: input.authorType,
+            changeSet: input.changeSet,
+            changeSummary: input.changeSummary,
+            content: input.content,
+            dependencies: input.dependencies.map((dependency) => ({ ...dependency })),
+            documentId: input.documentId ?? null,
+            documentKey: input.documentKey,
+            documentType: input.documentType,
+            expectedCurrentVersionId: input.expectedCurrentVersionId,
+            modelId: input.modelId,
+            projectId: input.projectId,
+            providerId: input.providerId,
+            skillName: input.skillName,
+            skillVersion: input.skillVersion,
+          },
+          'Creative document write intent',
+        ),
+      ),
+    )
+    .digest('hex');
+}
