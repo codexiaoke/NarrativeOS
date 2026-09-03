@@ -10,11 +10,13 @@ import {
   ARTIFACT_TRASH_OPERATION,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_OPERATION,
   CREATIVE_DOCUMENT_CHECK_STORY_CONTINUITY_OPERATION,
+  CREATIVE_DOCUMENT_REVISE_CHARACTER_VISUAL_PROMPT_OPERATION,
   CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION,
   CREATIVE_DOCUMENT_PATCH_STORY_OPERATION,
   CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION,
   CREATIVE_DOCUMENT_WRITE_STORY_OPERATION,
   CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION,
+  CREATIVE_DOCUMENT_WRITE_CHARACTER_VISUALS_OPERATION,
   EXECUTION_GET_WORKFLOW_CATALOG_OPERATION,
   EXECUTION_IMPORT_WORKFLOW_CANDIDATE_OPERATION,
   EXECUTION_MATCH_WORKFLOW_PROFILES_OPERATION,
@@ -179,11 +181,13 @@ import {
   artifactTrashRequestSchema,
   creativeClassificationGetSnapshotRequestSchema,
   creativeDocumentCheckStoryContinuityRequestSchema,
+  creativeDocumentReviseCharacterVisualPromptRequestSchema,
   creativeDocumentGetSeriesContextRequestSchema,
   creativeDocumentPatchStoryRequestSchema,
   creativeDocumentWriteCharactersRequestSchema,
   creativeDocumentWriteStoryRequestSchema,
   creativeDocumentWriteStorylineRequestSchema,
+  creativeDocumentWriteCharacterVisualsRequestSchema,
   executionGetWorkflowCatalogRequestSchema,
   executionImportWorkflowCandidateRequestSchema,
   executionMatchWorkflowProfilesRequestSchema,
@@ -356,10 +360,12 @@ import { WorkflowCatalogError, createWorkflowCatalogService } from './modules/ex
 import {
   CreativeDocumentError,
   createCharacterDocumentService,
+  createCharacterVisualDocumentService,
   createCreativeDocumentService,
   createStoryDocumentService,
   createStorylineDocumentService,
 } from './modules/creative-document';
+import { PromptAssetError, PromptAssetService } from './modules/prompt-asset';
 import {
   NarrativeError,
   createNarrativeCognitionService,
@@ -440,6 +446,14 @@ export async function createKernelService(options: {
   const characterDocuments = createCharacterDocumentService({
     documents: creativeDocuments,
     projects: workspaceProjects,
+  });
+  const promptAssets = new PromptAssetService({
+    projectScopes: workspaceProjects,
+    workspaceRoot: options.workspaceRoot,
+  });
+  const characterVisualDocuments = createCharacterVisualDocumentService({
+    documents: creativeDocuments,
+    prompts: promptAssets,
   });
   const storylineDocuments = createStorylineDocumentService({
     documents: creativeDocuments,
@@ -751,6 +765,19 @@ export async function createKernelService(options: {
     );
     return { episodes };
   });
+  commandBus.register(CREATIVE_DOCUMENT_WRITE_CHARACTER_VISUALS_OPERATION, async (payload) => {
+    return characterVisualDocuments.write(
+      creativeDocumentWriteCharacterVisualsRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(
+    CREATIVE_DOCUMENT_REVISE_CHARACTER_VISUAL_PROMPT_OPERATION,
+    async (payload) => {
+      return characterVisualDocuments.revisePrompt(
+        creativeDocumentReviseCharacterVisualPromptRequestSchema.shape.payload.parse(payload),
+      );
+    },
+  );
   queryBus.register(CREATIVE_DOCUMENT_CHECK_STORY_CONTINUITY_OPERATION, async (payload) => {
     const input = creativeDocumentCheckStoryContinuityRequestSchema.shape.payload.parse(payload);
     return storyDocuments.checkContinuity(input.projectId);
@@ -1644,6 +1671,7 @@ function mapProtocolError(error: unknown, traceId: string): ProtocolError {
   if (
     error instanceof WorkspaceProjectError ||
     error instanceof CreativeDocumentError ||
+    error instanceof PromptAssetError ||
     error instanceof ArtifactError ||
     error instanceof NarrativeError ||
     error instanceof ProductionDirectingError ||
@@ -1683,6 +1711,8 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === CREATIVE_DOCUMENT_PATCH_STORY_OPERATION ||
     operation === CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION ||
     operation === CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION ||
+    operation === CREATIVE_DOCUMENT_WRITE_CHARACTER_VISUALS_OPERATION ||
+    operation === CREATIVE_DOCUMENT_REVISE_CHARACTER_VISUAL_PROMPT_OPERATION ||
     operation === NARRATIVE_INITIALIZE_OPERATION ||
     operation === NARRATIVE_COMMIT_MAIN_AGENT_CHARACTER_DESIGN_OPERATION ||
     operation === NARRATIVE_COMMIT_MAIN_AGENT_SCREENPLAY_EPISODE_OPERATION ||

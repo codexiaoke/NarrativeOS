@@ -64,6 +64,7 @@ export {
   type FileGrant,
 } from './artifact';
 export * from './classification-vocabulary';
+export * from './character-visuals';
 export * from './ai-provider';
 export * from './autonomous-production-creation';
 export * from './autonomous-project-creation';

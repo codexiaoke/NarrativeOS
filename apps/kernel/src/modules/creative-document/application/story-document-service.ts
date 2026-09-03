@@ -40,19 +40,23 @@ export class StoryDocumentService {
       readonly structure: ProjectDetails['deliveryClassification']['structure'];
     };
     readonly characterRelationships: CreativeDocument | null;
+    readonly characterVisual: CreativeDocument | null;
     readonly characters: CreativeDocument | null;
     readonly story: CreativeDocument | null;
     readonly storylines: readonly CreativeDocument[];
   }> {
     const project = await this.projects.openProject(projectId);
-    const [story, characters, characterRelationships, storylines] = await Promise.all([
-      this.documents.getCurrentByKey(projectId, 'story_design', 'main'),
-      this.documents.getCurrentByKey(projectId, 'character_design', 'main'),
-      this.documents.getCurrentByKey(projectId, 'character_relationships', 'main'),
-      this.documents.listCurrentByType(projectId, 'episode_storyline'),
-    ]);
+    const [story, characters, characterRelationships, characterVisual, storylines] =
+      await Promise.all([
+        this.documents.getCurrentByKey(projectId, 'story_design', 'main'),
+        this.documents.getCurrentByKey(projectId, 'character_design', 'main'),
+        this.documents.getCurrentByKey(projectId, 'character_relationships', 'main'),
+        this.documents.getCurrentByKey(projectId, 'character_visual', 'main'),
+        this.documents.listCurrentByType(projectId, 'episode_storyline'),
+      ]);
     return {
       characterRelationships: characterRelationships ?? null,
+      characterVisual: characterVisual ?? null,
       characters: characters ?? null,
       project: {
         name: project.name,

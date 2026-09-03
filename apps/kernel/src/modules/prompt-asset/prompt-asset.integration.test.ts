@@ -102,6 +102,33 @@ describe('prompt asset center', () => {
     await expect(
       fixture.assets.inspectCompilation(fixture.projectId, compilation.compilationId),
     ).resolves.toEqual(compilation);
+    const batch = await fixture.assets.compileMany({
+      items: [
+        {
+          modelParameters: { language: 'zh-CN' },
+          variables: { canon: { title: '第一张人物图' } },
+        },
+        {
+          modelParameters: { language: 'zh-CN' },
+          variables: { canon: { title: '第二张人物图' } },
+        },
+      ],
+      projectId: fixture.projectId,
+      targetModelId: 'canonical.zh',
+      templateVersionId: template.current.templateVersionId,
+      userId,
+    });
+    expect(batch.map((item) => item.finalPrompt)).toEqual([
+      '为《第一张人物图》写故事。项目基调：克制、温暖。',
+      '为《第二张人物图》写故事。项目基调：克制、温暖。',
+    ]);
+    await expect(
+      fixture.assets.getTemplateByKey({
+        projectId: fixture.projectId,
+        templateKey: template.templateKey,
+        userId,
+      }),
+    ).resolves.toMatchObject({ templateId: template.templateId });
     await expect(
       fixture.assets.bind({
         projectId: fixture.projectId,

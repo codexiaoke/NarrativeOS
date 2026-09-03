@@ -12,6 +12,7 @@ export {
 } from './domain/prompt-dsl';
 export {
   PromptAssetService,
+  type CompilePromptItemInput,
   type PutCreativeAssetInput,
   type PutPromptTemplateInput,
 } from './application/prompt-asset-service';

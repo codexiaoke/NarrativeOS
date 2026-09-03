@@ -200,6 +200,7 @@ export const narrativeCommitMainAgentCharacterDesignResponseSchema = z.discrimin
 ]);
 
 export type MainAgentCharacterCommitResult = z.infer<typeof mainAgentCharacterCommitResultSchema>;
+export type MainAgentCharacterDesignItem = z.infer<typeof mainAgentCharacterDesignItemSchema>;
 export type MainAgentCharacterDesignContent = z.infer<typeof mainAgentCharacterDesignContentSchema>;
 export type MainAgentCharacterDesignSnapshot = z.infer<
   typeof mainAgentCharacterDesignSnapshotSchema

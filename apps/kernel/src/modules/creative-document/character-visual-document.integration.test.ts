@@ -1,0 +1,231 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+import type { ProjectVisualProfile } from '@narrativeos/contracts';
+
+import { PromptAssetService } from '../prompt-asset';
+import { createWorkspaceProjectService } from '../workspace-project';
+import {
+  createCharacterVisualDocumentService,
+  createCreativeDocumentService,
+  createStoryDocumentService,
+} from '.';
+
+const cleanupPaths: string[] = [];
+const logger = { error: () => undefined, info: () => undefined };
+
+afterEach(async () => {
+  for (const cleanupPath of cleanupPaths.splice(0)) {
+    await rm(cleanupPath, { force: true, recursive: true });
+  }
+});
+
+describe('character visual documents', () => {
+  it('builds stable identities and editable Chinese prompt pairs from shared templates', async () => {
+    const fixture = await createFixture();
+    const written = await fixture.visuals.write({
+      assetKinds: ['turnaround', 'face_closeup'],
+      changeSummary: '建立全人物视觉设定和图片提示词。',
+      characterDirections: [
+        {
+          ageAppearance: '二十八岁左右，长期熬夜但精神紧绷',
+          characterKey: 'lin',
+          wardrobe: ['磨旧的深灰修表工装，袖口卷到手肘'],
+        },
+      ],
+      expectedCurrentVersionId: null,
+      idempotencyKey: randomUUID(),
+      modelId: 'mimo-v2.5-pro',
+      projectId: fixture.projectId,
+      projectProfile: projectVisualProfile(),
+      providerId: 'xiaomi',
+      skillName: 'character-visual-development',
+      skillVersion: '1',
+    });
+
+    expect(written).toMatchObject({ characterCount: 2, promptCount: 8, replayed: false });
+    const lin = written.document.current.content.characters.find(
+      (character) => character.characterKey === 'lin',
+    );
+    expect(lin).toMatchObject({
+      identity: { ageAppearance: '二十八岁左右，长期熬夜但精神紧绷' },
+      look: { wardrobe: ['磨旧的深灰修表工装，袖口卷到手肘'] },
+    });
+    expect(lin?.prompts.map((prompt) => prompt.view)).toEqual([
+      'front_full_body',
+      'side_full_body',
+      'back_full_body',
+      'face_closeup',
+    ]);
+    expect(lin?.prompts[0]).toMatchObject({
+      editScope: 'one_image',
+      revision: 1,
+      status: 'confirmed',
+    });
+    expect(lin?.prompts[0]?.effectivePositivePrompt).toContain('二维动漫角色设定图');
+    expect(lin?.prompts[0]?.effectivePositivePrompt).toContain('当代中国');
+    expect(lin?.prompts[0]?.effectiveNegativePrompt).toContain('视角间脸型漂移');
+
+    const revised = await fixture.visuals.revisePrompt({
+      assetKind: 'turnaround',
+      changeSummary: '把林钟正面图调整得更克制。',
+      characterKey: 'lin',
+      editNote: '只修改这张正面图，不影响人物身份。',
+      editScope: 'one_image',
+      expectedCurrentVersionId: written.document.current.versionId,
+      idempotencyKey: randomUUID(),
+      modelId: 'mimo-v2.5-pro',
+      positivePrompt: '二维动漫角色正面全身设定图，林钟站姿克制，保持既有身份和深灰工装。',
+      projectId: fixture.projectId,
+      providerId: 'xiaomi',
+      skillName: 'character-visual-development',
+      skillVersion: '1',
+      view: 'front_full_body',
+    });
+    const revisedPrompt = revised.document.current.content.characters
+      .find((character) => character.characterKey === 'lin')
+      ?.prompts.find((prompt) => prompt.view === 'front_full_body');
+    expect(revisedPrompt).toMatchObject({
+      effectivePositivePrompt: '二维动漫角色正面全身设定图，林钟站姿克制，保持既有身份和深灰工装。',
+      revision: 2,
+    });
+    expect(revisedPrompt?.basePositivePrompt).toContain('二维动漫角色设定图');
+
+    await expect(fixture.stories.readContext(fixture.projectId)).resolves.toMatchObject({
+      characterVisual: { current: { versionNumber: 2 } },
+    });
+    await fixture.projects.close();
+  });
+});
+
+async function createFixture() {
+  const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-character-visual-'));
+  cleanupPaths.push(workspaceRoot);
+  const projects = await createWorkspaceProjectService({ logger, workspaceRoot });
+  const project = await projects.createProject({
+    creationSource: 'blank',
+    deliveryClassification: {
+      aspectRatio: '9:16',
+      contentFormTermId: 'nos.delivery.form.dynamic_comic',
+      language: 'zh-CN',
+      primaryPlatform: 'douyin',
+      privacy: 'cloud-allowed',
+      quality: 'standard',
+      rights: 'original',
+      structure: { kind: 'series', targetEpisodeCount: 80, targetEpisodeDurationSeconds: 180 },
+    },
+    idempotencyKey: randomUUID(),
+    name: '午夜回响',
+  });
+  const documents = createCreativeDocumentService({ projectScopes: projects });
+  await documents.write({
+    authorType: 'agent',
+    changeSet: { kind: 'replace' },
+    changeSummary: '建立正式故事。',
+    content: { title: '午夜回响' },
+    documentKey: 'main',
+    documentType: 'story_design',
+    expectedCurrentVersionId: null,
+    idempotencyKey: randomUUID(),
+    modelId: 'mimo-v2.5-pro',
+    projectId: project.projectId,
+    providerId: 'xiaomi',
+    skillName: 'original-series-development',
+    skillVersion: '1',
+  });
+  await documents.write({
+    authorType: 'agent',
+    changeSet: { kind: 'replace' },
+    changeSummary: '建立正式人物。',
+    content: characterDocumentContent(),
+    documentKey: 'main',
+    documentType: 'character_design',
+    expectedCurrentVersionId: null,
+    idempotencyKey: randomUUID(),
+    modelId: 'mimo-v2.5-pro',
+    projectId: project.projectId,
+    providerId: 'xiaomi',
+    skillName: 'character-refinement',
+    skillVersion: '1',
+  });
+  const prompts = new PromptAssetService({ projectScopes: projects, workspaceRoot });
+  return {
+    projectId: project.projectId,
+    projects,
+    stories: createStoryDocumentService({ documents, projects }),
+    visuals: createCharacterVisualDocumentService({ documents, prompts }),
+  };
+}
+
+function characterDocumentContent() {
+  const shared = {
+    aliases: [],
+    appearance: {
+      everydayStyle: '磨旧的深色工装。',
+      hairAndMakeup: '自然短发，不刻意修饰。',
+      identityMarkers: ['随身携带铜制怀表。'],
+      stablePhysicalTraits: ['右手有一道修表留下的旧伤。'],
+    },
+    arcDirection: '从逃避失去转为主动承担。',
+    blindSpot: '把沉默误认为保护。',
+    bottomLine: '不让无辜者继续承担代价。',
+    centralConflict: '私人记忆与公共时间无法同时保全。',
+    description: '守着旧钟表铺、对时间异常格外敏感的修表师。',
+    desire: '保住与父亲有关的最后记忆。',
+    episodeStates: [
+      {
+        action: '进入中央钟室追查真相。',
+        consequence: '被迫面对记忆的代价。',
+        episodeNumber: 1,
+        knownFacts: ['全城的钟会在午夜同时停摆。'],
+        mistakenBeliefs: [],
+        relationshipPosition: '彼此隐瞒核心动机。',
+        resistance: '不愿相信对方会承担代价。',
+        resources: ['中央钟室钥匙。'],
+        trigger: '午夜钟声突然消失。',
+      },
+    ],
+    externalGoal: '恢复全城正常流动的时间。',
+    fear: '彻底忘记已经离世的父亲。',
+    internalNeed: '接受爱不依赖永久占有记忆。',
+    limitations: ['无法独自停止中央钟。'],
+    personalityTraits: ['克制', '执拗'],
+    prohibitedBehaviors: ['不会主动牺牲无辜者。'],
+    resources: ['修表技术', '父亲留下的钥匙'],
+    secrets: ['早已知道停摆与父亲有关。'],
+    speechStyle: '句子短，常用钟表作比喻。',
+    storyFunction: '推动真相调查并做出最终选择。',
+  };
+  return {
+    characters: [
+      { ...shared, characterKey: 'lin', name: '林钟', role: 'protagonist' },
+      { ...shared, characterKey: 'zhou', name: '周岚', role: 'opponent' },
+    ],
+    summary: '两位主要人物。',
+  };
+}
+
+function projectVisualProfile(): ProjectVisualProfile {
+  return {
+    motionStyle: '有限动画，关键动作强调',
+    paletteMood: '冷蓝灰夜景，局部暖黄灯光',
+    realismLevel: '风格化写实',
+    renderTechnique: '赛璐璐分层上色与电影感光影',
+    storyWorld: {
+      city: '架空沿海城市',
+      climate: '潮湿多雨',
+      country: '中国',
+      culturalNotes: ['当代中国城市生活', '地铁公共空间与老街并存'],
+      era: '当代中国',
+      locality: '即将关闭的地铁站与周边老城区',
+      mode: 'hybrid',
+      region: '东部沿海',
+      seasons: ['秋季'],
+    },
+    styleFamily: '都市悬疑二维动漫',
+    visualMedium: 'two_d_animation',
+  };
+}

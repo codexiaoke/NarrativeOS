@@ -5,6 +5,8 @@ import type { ProjectDetails } from '@narrativeos/contracts';
 import { CreativeDocumentService } from './application/creative-document-service';
 import type { ProjectScopeResolver } from './application/ports';
 import { CharacterDocumentService } from './application/character-document-service';
+import { CharacterVisualDocumentService } from './application/character-visual-document-service';
+import type { PromptAssetService } from '../prompt-asset';
 import { StoryDocumentService } from './application/story-document-service';
 import { StorylineDocumentService } from './application/storyline-document-service';
 import { SqliteCreativeDocumentRepositoryFactory } from './infrastructure/sqlite-creative-document-repository';
@@ -15,6 +17,7 @@ export {
 } from './application/creative-document-service';
 export { StoryDocumentService } from './application/story-document-service';
 export { CharacterDocumentService } from './application/character-document-service';
+export { CharacterVisualDocumentService } from './application/character-visual-document-service';
 export { StorylineDocumentService } from './application/storyline-document-service';
 export {
   CREATIVE_DOCUMENT_TYPES,
@@ -60,6 +63,13 @@ export function createCharacterDocumentService(options: {
   };
 }): CharacterDocumentService {
   return new CharacterDocumentService(options.documents, options.projects);
+}
+
+export function createCharacterVisualDocumentService(options: {
+  readonly documents: CreativeDocumentService;
+  readonly prompts: PromptAssetService;
+}): CharacterVisualDocumentService {
+  return new CharacterVisualDocumentService(options.documents, options.prompts);
 }
 
 export function createStorylineDocumentService(options: {

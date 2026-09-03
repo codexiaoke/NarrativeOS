@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { aiProviderProfileIdSchema, textModelIdSchema } from './ai-provider';
+import { characterVisualCreativeDocumentSchema } from './character-visuals';
 import {
   completeStoryDocumentSchema,
   narrativeLoglineSchema,
@@ -420,6 +421,7 @@ export const creativeDocumentCheckStoryContinuityRequestSchema = z
 
 export const seriesCreativeDocumentContextSchema = z
   .object({
+    characterVisual: characterVisualCreativeDocumentSchema.nullable().default(null),
     characterRelationships: characterRelationshipCreativeDocumentSchema.nullable(),
     characters: characterCreativeDocumentSchema.nullable(),
     project: z

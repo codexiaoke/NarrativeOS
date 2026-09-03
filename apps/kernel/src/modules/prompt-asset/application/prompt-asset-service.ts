@@ -48,6 +48,11 @@ export interface PutPromptTemplateInput {
   readonly variableSchema: PromptVariableSchema;
 }
 
+export interface CompilePromptItemInput {
+  readonly modelParameters: unknown;
+  readonly variables: unknown;
+}
+
 interface AssetRow {
   readonly assetId: string;
   readonly assetKey: string;
@@ -193,6 +198,27 @@ export class PromptAssetService {
     }
   }
 
+  public async getTemplateByKey(input: {
+    readonly projectId: string;
+    readonly templateKey: string;
+    readonly userId: string;
+  }): Promise<PromptTemplate | undefined> {
+    assertPattern(input.templateKey, KEY_PATTERN, 'Template key');
+    assertPattern(input.userId, OWNER_PATTERN, 'User ID');
+    const projectDatabase = await this.openStore('project', input.projectId);
+    const workspaceDatabase = await this.openStore('user');
+    try {
+      const row =
+        findTemplateByKey(projectDatabase, 'project', input.projectId, input.templateKey) ??
+        findTemplateByKey(workspaceDatabase, 'user', input.userId, input.templateKey) ??
+        findTemplateByKey(workspaceDatabase, 'system', 'system', input.templateKey);
+      return row === undefined ? undefined : templateFromRow(row);
+    } finally {
+      workspaceDatabase.close();
+      projectDatabase.close();
+    }
+  }
+
   public async putTemplate(input: PutPromptTemplateInput): Promise<PromptTemplate> {
     validateScope(input.scope, input.scopeOwnerId, input.projectId);
     assertPattern(input.templateKey, KEY_PATTERN, 'Template key');
@@ -326,6 +352,71 @@ export class PromptAssetService {
           compilation.createdAt,
         );
       return compilation;
+    } finally {
+      database.close();
+    }
+  }
+
+  public async compileMany(input: {
+    readonly items: readonly CompilePromptItemInput[];
+    readonly projectId: string;
+    readonly targetModelId: string;
+    readonly templateVersionId: string;
+    readonly userId: string;
+  }): Promise<readonly StoredPromptCompilation[]> {
+    if (input.items.length === 0 || input.items.length > 3_200) {
+      throw new PromptAssetError('VALIDATION_ERROR', 'Prompt compilation batch is invalid.');
+    }
+    assertPattern(input.targetModelId, OWNER_PATTERN, 'Target model ID');
+    const resources = await this.resolveCompilationResources(input);
+    const now = new Date().toISOString();
+    const compilations = input.items.map((item) => {
+      const modelParameters = normalizeJsonObject(item.modelParameters, 'Model parameters');
+      const result = compilePromptTemplate({
+        includes: resources.includes,
+        source: resources.template,
+        variables: item.variables,
+      });
+      if (result.finalPrompt.length === 0) {
+        throw new PromptAssetError('VALIDATION_ERROR', 'Compiled prompt cannot be empty.');
+      }
+      return {
+        ...result,
+        compilationId: randomUUID(),
+        createdAt: now,
+        modelParameters,
+        outputRef: null,
+        projectId: input.projectId,
+        targetModelId: input.targetModelId,
+        templateVersionId: input.templateVersionId,
+      } satisfies StoredPromptCompilation;
+    });
+    const database = await this.openStore('project', input.projectId);
+    try {
+      const insert = database.prepare(
+        `INSERT INTO prompt_compilations (
+          compilation_id, project_id, template_version_id, asset_version_ids_json,
+          variable_snapshot_json, final_prompt, target_model_id, model_parameters_json,
+          validation_json, output_ref, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+      );
+      database.transaction(() => {
+        for (const compilation of compilations) {
+          insert.run(
+            compilation.compilationId,
+            compilation.projectId,
+            compilation.templateVersionId,
+            canonicalJson([...compilation.assetVersionIds]),
+            canonicalJson(compilation.variableSnapshot),
+            compilation.finalPrompt,
+            compilation.targetModelId,
+            canonicalJson(compilation.modelParameters),
+            canonicalJson({ status: 'valid' }),
+            compilation.createdAt,
+          );
+        }
+      })();
+      return compilations;
     } finally {
       database.close();
     }
