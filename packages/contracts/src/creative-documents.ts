@@ -12,6 +12,7 @@ import {
   mainAgentCharacterDesignItemSchema,
   mainAgentCharacterRelationshipSchema,
 } from './main-agent-character';
+import { creativeSettingDocumentSchema } from './creative-brief-agent';
 import { projectIdSchema, projectStructureSchema } from './project';
 import {
   PROTOCOL_VERSION,
@@ -37,6 +38,12 @@ export const characterDocumentSkillNameSchema = z.enum([
   'original-series-development',
   'character-refinement',
 ]);
+export const storyWorldDocumentSchema = creativeSettingDocumentSchema.shape.backgroundAndWorld
+  .extend({
+    governingRules:
+      creativeSettingDocumentSchema.shape.backgroundAndWorld.shape.governingRules.min(1),
+  })
+  .strict();
 export const storyDocumentContentSchema = z
   .object({
     completeStory: completeStoryDocumentSchema,
@@ -44,8 +51,12 @@ export const storyDocumentContentSchema = z
     storyCore: storyCoreDocumentSchema,
     themeDirection: z.string().trim().min(1).max(500),
     title: narrativeTitleSchema,
+    world: storyWorldDocumentSchema.nullable().default(null),
   })
   .strict();
+export const storyDocumentWriteContentSchema = storyDocumentContentSchema.extend({
+  world: storyWorldDocumentSchema,
+});
 export const characterDocumentContentSchema = z
   .object({
     characters: z.array(mainAgentCharacterDesignItemSchema).min(2).max(12),
@@ -98,6 +109,7 @@ export const storyDocumentPatchSchema = z
     storyCore: storyCorePatchSchema.optional(),
     themeDirection: z.string().trim().min(1).max(500).optional(),
     title: narrativeTitleSchema.optional(),
+    world: storyWorldDocumentSchema.partial().strict().optional(),
   })
   .strict();
 
@@ -225,7 +237,7 @@ export const creativeDocumentWriteStoryRequestSchema = z
     payload: z
       .object({
         ...storyWriteMetadataShape,
-        content: storyDocumentContentSchema,
+        content: storyDocumentWriteContentSchema,
         expectedCurrentVersionId: z.uuid().nullable(),
         projectId: projectIdSchema,
       })
@@ -359,6 +371,7 @@ export const creativeDocumentCheckStoryContinuityResponseSchema = responseSchema
 );
 
 export type StoryDocumentContent = z.infer<typeof storyDocumentContentSchema>;
+export type StoryDocumentWriteContent = z.infer<typeof storyDocumentWriteContentSchema>;
 export type StoryDocumentPatch = z.infer<typeof storyDocumentPatchSchema>;
 export type StoryCreativeDocument = z.infer<typeof storyCreativeDocumentSchema>;
 export type StoryDocumentCommitResult = z.infer<typeof storyDocumentCommitResultSchema>;

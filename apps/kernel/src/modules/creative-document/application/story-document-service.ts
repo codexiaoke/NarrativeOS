@@ -294,6 +294,13 @@ function applyStoryPatch(current: StoryDocumentContent, changes: StoryDocumentPa
     },
     themeDirection: changes.themeDirection ?? current.themeDirection,
     title: changes.title ?? current.title,
+    world:
+      changes.world === undefined
+        ? current.world
+        : {
+            ...(current.world ?? {}),
+            ...changes.world,
+          },
   };
 }
 

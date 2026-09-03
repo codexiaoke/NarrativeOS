@@ -1429,6 +1429,10 @@ function ProjectSpaceContent({
     );
   }
 
+  if (data.kind === 'storyWorldDocument') {
+    return <FormalStoryWorldContent document={data.document} />;
+  }
+
   if (data.kind === 'storyKnowledge') {
     return (
       <StoryKnowledgeContent
@@ -1701,6 +1705,63 @@ function AdoptedStoryCoreCards({
         />
       </ContentCard>
     </>
+  );
+}
+
+function FormalStoryWorldContent({
+  document,
+}: {
+  readonly document: Extract<
+    ProjectSpaceViewData,
+    { readonly kind: 'storyWorldDocument' }
+  >['document'];
+}) {
+  const content = document.current.content;
+  const world = content.world;
+  return (
+    <div className={css.stack}>
+      <MetricGrid
+        items={[
+          { label: '故事版本', value: `v${String(document.current.versionNumber)}` },
+          { label: '内容来源', value: '正式故事设计' },
+          { label: '世界规则', value: String(world?.governingRules.length ?? 0) },
+        ]}
+      />
+      <div className={css.storyOverviewNotice}>
+        <strong>世界属于故事设计</strong>
+        <span>这里是正式故事的独立展示，不会再启动单独的“人物与世界”候选流程。</span>
+      </div>
+      {world === null ? (
+        <>
+          <ContentCard eyebrow="正式故事 · 兼容视图" title="世界前提">
+            <p>{content.storyCore.premise}</p>
+          </ContentCard>
+          <ContentCard eyebrow="尚待结构化" title="世界规则">
+            <p>
+              这个旧版本尚未保存结构化世界字段；下次修改故事时，AI
+              会把时间地点、世界前提和约束规则补入同一份正式故事。
+            </p>
+          </ContentCard>
+        </>
+      ) : (
+        <>
+          <ContentCard eyebrow="时间与地点 · AI 可修改" title="故事发生在哪里">
+            <p>{world.timeAndPlace}</p>
+          </ContentCard>
+          <ContentCard eyebrow="世界前提 · AI 可修改" title="这个世界为何不同">
+            <p>{world.worldPremise}</p>
+          </ContentCard>
+          <ContentCard eyebrow="世界规则 · AI 可修改" title="事件必须遵守的约束">
+            <StoryOverviewFields
+              items={world.governingRules.map((rule, index) => ({
+                label: `规则 ${String(index + 1)}`,
+                value: rule,
+              }))}
+            />
+          </ContentCard>
+        </>
+      )}
+    </div>
   );
 }
 

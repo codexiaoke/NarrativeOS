@@ -7,7 +7,7 @@ import Database from 'better-sqlite3';
 import type {
   MainAgentCharacterDesignContent,
   ProjectDetails,
-  StoryDocumentContent,
+  StoryDocumentWriteContent,
 } from '@narrativeos/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -250,6 +250,7 @@ describe('formal story documents', () => {
         },
         storyCore: { centralConflict: { dilemma: '放下过去，还是让全城继续付出代价。' } },
         title: '第六十秒',
+        world: { timeAndPlace: '当代架空城市，中央钟楼在午夜前成为唯一行动地点。' },
       },
       documentId: first.document.documentId,
       expectedCurrentVersionId: first.document.current.versionId,
@@ -279,6 +280,11 @@ describe('formal story documents', () => {
             },
           },
           title: '第六十秒',
+          world: {
+            governingRules: storyContent().world.governingRules,
+            timeAndPlace: '当代架空城市，中央钟楼在午夜前成为唯一行动地点。',
+            worldPremise: storyContent().world.worldPremise,
+          },
         },
         parentVersionId: first.document.current.versionId,
         versionNumber: 2,
@@ -484,7 +490,7 @@ function projectDetails(projectId: string): ProjectDetails {
   };
 }
 
-function storyContent(): StoryDocumentContent {
+function storyContent(): StoryDocumentWriteContent {
   return {
     completeStory: {
       causalSpine: {
@@ -566,6 +572,14 @@ function storyContent(): StoryDocumentContent {
     },
     themeDirection: '爱与放手：真正的纪念不是让世界为私人记忆付费。',
     title: '失落的一分钟',
+    world: {
+      governingRules: [
+        '中央钟每天午夜从全城借走一分钟。',
+        '被借走的时间会连同其中发生的记忆一起消失。',
+      ],
+      timeAndPlace: '当代架空城市，以中央钟楼和林钟师的钟表铺为核心地点。',
+      worldPremise: '城市的公共时间被一枚保存私人记忆的发条持续侵占。',
+    },
   };
 }
 

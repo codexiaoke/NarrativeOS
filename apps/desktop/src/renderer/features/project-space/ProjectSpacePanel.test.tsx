@@ -199,6 +199,11 @@ describe('ProjectSpacePanel', () => {
           storyCore,
           themeDirection: candidateContent.themeDirection,
           title: '午夜回响',
+          world: {
+            governingRules: ['末班车停运后，车站广播仍会播放失踪乘客留下的话。'],
+            timeAndPlace: '当代南方小城，一座即将封闭的老火车站。',
+            worldPremise: '暴雨夜里，错过的人只能借车站广播短暂留下线索。',
+          },
         },
         createdAt: NOW,
         dependencies: [],
@@ -237,6 +242,13 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByText('3 集完整故事')).toBeTruthy();
     expect(screen.getByText(completeStoryDocument.causalSpine.storyTruth)).toBeTruthy();
     expect(getSeriesContext).toHaveBeenCalledWith(project.projectId);
+    expect(getOverview).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '世界' }));
+    expect(await screen.findByText('世界属于故事设计')).toBeTruthy();
+    expect(screen.getByText('当代南方小城，一座即将封闭的老火车站。')).toBeTruthy();
+    expect(screen.getByText('末班车停运后，车站广播仍会播放失踪乘客留下的话。')).toBeTruthy();
+    expect(getSeriesContext).toHaveBeenCalledTimes(2);
     expect(getOverview).not.toHaveBeenCalled();
   });
 

@@ -414,6 +414,7 @@ export type ProjectSpaceViewData =
       readonly scripts: StructuredScriptCollection;
     }
   | { readonly kind: 'scripts'; readonly collection: StructuredScriptCollection }
+  | { readonly document: StoryCreativeDocument; readonly kind: 'storyWorldDocument' }
   | { readonly kind: 'storyKnowledge'; readonly snapshot: StoryKnowledgeSnapshot }
   | {
       readonly kind: 'shots';
@@ -518,8 +519,11 @@ export async function loadProjectSpaceView(input: {
       return { kind: 'overview', overview: await bridge.narrative.getOverview(project.projectId) };
     }
     if (tabId === 'characters' || tabId === 'world' || tabId === 'storyline') {
-      if (tabId === 'characters' && bridge.creativeDocuments !== undefined) {
+      if ((tabId === 'characters' || tabId === 'world') && bridge.creativeDocuments !== undefined) {
         const context = await bridge.creativeDocuments.getSeriesContext(project.projectId);
+        if (tabId === 'world' && context.story !== null) {
+          return { document: context.story, kind: 'storyWorldDocument' };
+        }
         if (context.characters !== null) {
           return {
             design: {
