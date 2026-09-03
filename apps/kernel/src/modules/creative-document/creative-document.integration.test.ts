@@ -617,6 +617,18 @@ describe('formal episode storyline documents', () => {
     await expect(storylines.read(fixture.projectId)).resolves.toMatchObject([
       { documentId: first[0]?.document.documentId },
     ]);
+    await expect(stories.checkContinuity(fixture.projectId)).resolves.toMatchObject({
+      knowledgeGraph: {
+        causalEdges: 1,
+        characterNodes: 2,
+        coveredEpisodes: 1,
+        eventNodes: 2,
+        relationshipEdges: 1,
+        status: 'ready',
+        targetEpisodes: 1,
+      },
+      valid: true,
+    });
     await expect(storylines.write(firstInput)).resolves.toMatchObject([{ replayed: true }]);
     const firstVersionId = first[0]?.document.current.versionId;
     if (firstVersionId === undefined) throw new Error('First storyline version is missing.');

@@ -36,11 +36,25 @@ const storylineToolEpisodesSchema = z
     z
       .object({
         events: z.array(storylineToolEventSchema).min(2).max(100),
+        episodeNumber: z.number().int().min(1).max(1_000),
       })
       .strict(),
   )
   .min(1)
-  .max(1_000);
+  .max(8)
+  .superRefine((episodes, context) => {
+    const seen = new Set<number>();
+    episodes.forEach((episode, index) => {
+      if (seen.has(episode.episodeNumber)) {
+        context.addIssue({
+          code: 'custom',
+          message: '同一集只能在一个故事线批次中出现一次。',
+          path: [index, 'episodeNumber'],
+        });
+      }
+      seen.add(episode.episodeNumber);
+    });
+  });
 
 export const storylineSaveDesignArgumentsSchema = z
   .object({
@@ -48,7 +62,7 @@ export const storylineSaveDesignArgumentsSchema = z
     episodes: z
       .preprocess(parseSerializedJson, storylineToolEpisodesSchema)
       .describe(
-        '优先直接提交 JSON 数组；如果模型误将数组序列化成合法 JSON 文本，服务端会自动归一化。非集尾事件省略 episodeEndHook 即可，服务端会自动补为 null；只有每集最后一个事件填写非空钩子。',
+        '直接提交本批 1–8 集的 JSON 数组，每集显式填写全剧 episodeNumber；如果模型误将数组序列化成合法 JSON 文本，服务端会自动归一化。非集尾事件省略 episodeEndHook 即可，服务端会自动补为 null；只有每集最后一个事件填写非空钩子。',
       ),
     instruction: z.string().trim().min(1).max(4_000),
     summary: z.string().trim().min(1).max(2_000),
@@ -144,22 +158,57 @@ export class ProjectMainAgentStorylineToolService {
   }
 
   public async saveDesign(input: z.infer<typeof storylineSaveDesignArgumentsSchema>) {
-    const content = mainAgentStorylineDesignContentSchema.parse({
-      events: input.episodes.flatMap((episode, episodeIndex) =>
+    const current = await this.getDesign();
+    const batchContent = mainAgentStorylineDesignContentSchema.parse({
+      events: input.episodes.flatMap((episode) =>
         episode.events.map((event, eventIndex) => ({
           ...event,
-          episodeNumber: episodeIndex + 1,
+          episodeNumber: episode.episodeNumber,
           sequenceInEpisode: eventIndex + 1,
         })),
       ),
       summary: input.summary,
     });
+    const episodeNumbers = input.episodes
+      .map((episode) => episode.episodeNumber)
+      .toSorted((left, right) => left - right);
+    const context = await this.readContext();
+    const targetEpisodeCount =
+      context.project.structure.kind === 'series'
+        ? context.project.structure.targetEpisodeCount
+        : 1;
+    const replacesAll =
+      episodeNumbers.length === targetEpisodeCount &&
+      episodeNumbers.every((episodeNumber, index) => episodeNumber === index + 1);
+    const replaysLatestBatch =
+      current !== null &&
+      isLatestStorylineBatchReplay(current.content, batchContent, episodeNumbers);
+    if (
+      current !== null &&
+      !replacesAll &&
+      !replaysLatestBatch &&
+      current.content.events.some((event) => episodeNumbers.includes(event.episodeNumber))
+    ) {
+      throw new ProjectAgentToolError(
+        'STORYLINE_EPISODE_ALREADY_EXISTS',
+        '本批包含已存在的分集；局部修改请使用事件修订。',
+      );
+    }
+    const content = mainAgentStorylineDesignContentSchema.parse({
+      events:
+        replacesAll || replaysLatestBatch
+          ? batchContent.events
+          : [...(current?.content.events ?? []), ...batchContent.events],
+      summary: current?.content.summary ?? batchContent.summary,
+    });
+    const committedContent = replaysLatestBatch ? current.content : content;
     return this.#commit(
-      content,
+      committedContent,
       input.changeKey,
       input.instruction,
-      input.episodes.map((_, index) => index + 1),
-      'replace_all',
+      episodeNumbers,
+      replacesAll ? 'replace_all' : 'append',
+      replaysLatestBatch,
     );
   }
 
@@ -201,7 +250,8 @@ export class ProjectMainAgentStorylineToolService {
     changeKey: string,
     instruction: string,
     episodeNumbers: readonly number[],
-    mode: 'replace_all' | 'revise',
+    mode: 'append' | 'replace_all' | 'revise',
+    replaysAppend = false,
   ) {
     const projectId = this.#requireProject();
     const context = await this.readContext();
@@ -223,7 +273,7 @@ export class ProjectMainAgentStorylineToolService {
           episodeNumbers: [...episodeNumbers],
           expectedEpisodes: episodeNumbers.map((episodeNumber) => ({
             episodeNumber,
-            versionId: currentByEpisode.get(episodeNumber) ?? null,
+            versionId: replaysAppend ? null : (currentByEpisode.get(episodeNumber) ?? null),
           })),
           idempotencyKey: stableUuid(`${projectId}:episode-storyline:${changeKey}`),
           modelId: this.modelSelection.modelId,
@@ -244,12 +294,19 @@ export class ProjectMainAgentStorylineToolService {
     response.result.episodes.forEach(({ document }) => {
       updatedByEpisode.set(document.current.content.episodeNumber, document);
     });
-    this.#context = { ...context, storylines: [...updatedByEpisode.values()] };
+    const updatedStorylines = [...updatedByEpisode.values()];
+    this.#context = { ...context, storylines: updatedStorylines };
     return {
       contractVersion: 2,
       message: '正式故事线、事件因果链和信息边界已经保存。',
       committedAt: response.result.episodes[0]?.document.updatedAt,
       completionLevel: 'formal_storyline',
+      coverage: {
+        completedEpisodeCount: updatedStorylines.length,
+        nextEpisodeNumber:
+          updatedStorylines.length >= episodeCount ? null : updatedStorylines.length + 1,
+        targetEpisodeCount: episodeCount,
+      },
       episodeCount,
       eventCount: content.events.length,
       skillName: 'episode-storyline',
@@ -267,6 +324,28 @@ export class ProjectMainAgentStorylineToolService {
     }
     return this.projectId;
   }
+}
+
+function isLatestStorylineBatchReplay(
+  current: MainAgentStorylineDesignContent,
+  batch: MainAgentStorylineDesignContent,
+  episodeNumbers: readonly number[],
+): boolean {
+  const currentEpisodeNumbers = [
+    ...new Set(current.events.map((event) => event.episodeNumber)),
+  ].toSorted((left, right) => left - right);
+  if (
+    episodeNumbers.length === 0 ||
+    episodeNumbers.at(-1) !== currentEpisodeNumbers.at(-1) ||
+    !episodeNumbers.every((episodeNumber) => currentEpisodeNumbers.includes(episodeNumber))
+  ) {
+    return false;
+  }
+  return episodeNumbers.every((episodeNumber) => {
+    const currentEvents = current.events.filter((event) => event.episodeNumber === episodeNumber);
+    const batchEvents = batch.events.filter((event) => event.episodeNumber === episodeNumber);
+    return JSON.stringify(currentEvents) === JSON.stringify(batchEvents);
+  });
 }
 
 export function combineStorylineDocuments(

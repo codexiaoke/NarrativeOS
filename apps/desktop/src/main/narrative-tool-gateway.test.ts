@@ -2501,6 +2501,7 @@ function characterSaveArguments() {
     episodeStates: [1, 2, 3].map((episodeNumber) => ({
       action: `第${String(episodeNumber)}集采取一次不可撤回的查证行动。`,
       consequence: `第${String(episodeNumber)}集结束后失去一种逃避空间。`,
+      episodeNumber,
       knownFacts: [`已确认第${String(episodeNumber)}层信息。`],
       mistakenBeliefs: episodeNumber === 3 ? [] : ['仍误判对方的真正动机。'],
       relationshipPosition: `关系进入第${String(episodeNumber)}阶段。`,
@@ -2777,6 +2778,15 @@ function kernelRequest(
               severity: 'error',
             },
           ],
+          knowledgeGraph: {
+            causalEdges: 0,
+            characterNodes: 0,
+            coveredEpisodes: 0,
+            eventNodes: 0,
+            relationshipEdges: 0,
+            status: 'not_ready',
+            targetEpisodes: 3,
+          },
           valid: false,
         },
       };

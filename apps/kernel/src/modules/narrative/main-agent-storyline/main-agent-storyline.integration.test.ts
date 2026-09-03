@@ -501,6 +501,19 @@ function completeStory(): CompleteStoryDocument {
         '林遥从编号异常出发进行核验，父亲用旧解释阻挡；新证据推翻解释后，林遥作出公开查证决定，双方关系和证据控制权随之改变。',
       title: `第${String(episodeNumber)}层证据`,
     })),
+    seasons: [
+      {
+        centralConflict: '林遥越接近原始记录，父亲越必须面对自己主动改写证据的责任。',
+        climax: '林遥完成公开核验，父亲失去经营权并承认自己对旧员工的伤害。',
+        endingState: '证据公开备份，照相馆交接完成，父女在明确边界内恢复对话。',
+        endEpisodeNumber: 3,
+        nextSeasonHook: null,
+        seasonGoal: '在照相馆交接前核验全部底片与账本，还原被改写的事故记录。',
+        seasonNumber: 1,
+        startEpisodeNumber: 1,
+        title: '原始记录',
+      },
+    ],
     synopsis:
       '照相馆拆除前，林遥发现最后一卷底片的编号被改写。她逐集核对底片、账本和当事人口述，父亲不断用保护家庭的理由阻挡。证据最终证明父亲主动改写记录并让旧员工承担错误指控。林遥选择公开证据，不替父亲免除责任；父亲失去经营权，父女结束隐瞒，在明确边界内重新开始对话。',
   };

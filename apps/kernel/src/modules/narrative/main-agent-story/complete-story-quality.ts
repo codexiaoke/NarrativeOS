@@ -21,6 +21,9 @@ export function completeStoryQualityError(
   if (episodes.length !== expectedEpisodeCount) {
     return `完整故事必须包含 ${String(expectedEpisodeCount)} 集，当前提交了 ${String(episodes.length)} 集。`;
   }
+  if (expectedEpisodeCount > 1 && content.completeStory.seasons === undefined) {
+    return '系列项目必须提供覆盖全部分集的分季蓝图。';
+  }
   for (const [index, episode] of episodes.entries()) {
     if (episode.episodeNumber !== index + 1) {
       return `分集编号必须从 1 连续排列；第 ${String(index + 1)} 项的集数不正确。`;

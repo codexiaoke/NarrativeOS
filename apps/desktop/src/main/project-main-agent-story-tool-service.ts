@@ -31,8 +31,9 @@ const storyToolSetupPayoffSchema =
         completeStoryDocumentSchema.shape.causalSpine.shape.setupPayoffs.element.shape.payoffEpisode.optional(),
     })
     .strict();
-const storyToolCompleteStorySchema = completeStoryDocumentSchema
-  .extend({
+const storyToolCompleteStorySchema = z
+  .object({
+    ...completeStoryDocumentSchema.shape,
     causalSpine: completeStoryDocumentSchema.shape.causalSpine
       .extend({
         setupPayoffs: z.array(storyToolSetupPayoffSchema).min(1).max(24),
@@ -103,6 +104,7 @@ const completeStoryUpdatesSchema = z
       .optional(),
     ending: completeStoryDocumentSchema.shape.ending.partial().strict().optional(),
     episodes: z.array(storyEpisodeRevisionSchema).max(1_000).default([]),
+    seasons: completeStoryDocumentSchema.shape.seasons,
     synopsis: completeStoryDocumentSchema.shape.synopsis.optional(),
   })
   .strict();
@@ -254,6 +256,7 @@ export function mergeStoryDesignContent(
         ...episode,
         ...(episodeUpdates.get(episode.episodeNumber) ?? {}),
       })),
+      ...(storyUpdates?.seasons === undefined ? {} : { seasons: storyUpdates.seasons }),
     },
     decisionProposals: [],
     logline: updates.logline ?? current.logline,

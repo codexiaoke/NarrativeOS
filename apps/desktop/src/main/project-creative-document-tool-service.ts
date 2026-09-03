@@ -29,16 +29,10 @@ const changeKeySchema = z
   .max(64)
   .regex(/^[a-z][a-z0-9._-]*$/u);
 const firstWriteVersionSchema = z.union([z.uuid(), z.null(), z.literal('null')]);
-const characterToolEpisodeStateSchema =
-  creativeDocumentWriteCharactersRequestSchema.shape.payload.shape.content.shape.characters.element.shape.episodeStates.element
-    .extend({ episodeNumber: z.number().int().min(1).max(1_000).optional() })
-    .strict();
 const characterToolItemSchema =
-  creativeDocumentWriteCharactersRequestSchema.shape.payload.shape.content.shape.characters.element
-    .extend({
-      episodeStates: z.array(characterToolEpisodeStateSchema).min(1).max(1_000),
-    })
-    .strict();
+  creativeDocumentWriteCharactersRequestSchema.shape.payload.shape.content.shape.characters.element.describe(
+    '人物档案；episodeStates 只记录状态真正变化的集，其他集沿用最近状态。',
+  );
 const charactersWriteContentSchema =
   creativeDocumentWriteCharactersRequestSchema.shape.payload.shape.content
     .extend({ characters: z.array(characterToolItemSchema).min(2).max(12) })
@@ -181,16 +175,7 @@ export class ProjectCreativeDocumentToolService {
       await this.kernel.request(
         createCreativeDocumentWriteCharactersRequest(randomUUID(), {
           ...characters,
-          content: {
-            ...characters.content,
-            characters: characters.content.characters.map((character) => ({
-              ...character,
-              episodeStates: character.episodeStates.map((state, index) => ({
-                ...state,
-                episodeNumber: index + 1,
-              })),
-            })),
-          },
+          content: characters.content,
           expectedCharacterVersionId:
             expectedCharacterVersionId === 'null' ? null : expectedCharacterVersionId,
           expectedRelationshipVersionId:

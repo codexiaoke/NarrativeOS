@@ -1,4 +1,7 @@
-import type { MainAgentStoryDesignContent } from '@narrativeos/contracts';
+import {
+  mainAgentStoryDesignContentSchema,
+  type MainAgentStoryDesignContent,
+} from '@narrativeos/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { completeStoryQualityError } from './complete-story-quality';
@@ -23,6 +26,72 @@ describe('completeStoryQualityError', () => {
         3,
       ),
     ).toContain('必须包含 3 集');
+  });
+
+  it('requires a contiguous season blueprint for a series', () => {
+    const content = storyDesign();
+    expect(
+      completeStoryQualityError(
+        {
+          ...content,
+          completeStory: { ...content.completeStory, seasons: undefined },
+        },
+        '写一部长篇系列。',
+        3,
+      ),
+    ).toContain('分季蓝图');
+    expect(
+      mainAgentStoryDesignContentSchema.safeParse({
+        ...content,
+        completeStory: {
+          ...content.completeStory,
+          seasons: [
+            {
+              ...content.completeStory.seasons![0]!,
+              endEpisodeNumber: 2,
+            },
+          ],
+        },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('支持八十集内容按两季连续覆盖', () => {
+    const content = storyDesign();
+    const episodeTemplate = content.completeStory.episodes[0]!;
+    const longStory = {
+      ...content,
+      completeStory: {
+        ...content.completeStory,
+        episodes: Array.from({ length: 80 }, (_, index) => ({
+          ...episodeTemplate,
+          episodeNumber: index + 1,
+          stateChange: `第${String(index + 1)}集产生不可逆的新状态。`,
+          title: `第${String(index + 1)}集`,
+        })),
+        seasons: [
+          {
+            ...content.completeStory.seasons![0]!,
+            endEpisodeNumber: 40,
+            nextSeasonHook: '第一季结案证据指向尚未露面的真正决策者。',
+            title: '第一季：追查',
+          },
+          {
+            ...content.completeStory.seasons![0]!,
+            endEpisodeNumber: 80,
+            nextSeasonHook: null,
+            seasonNumber: 2,
+            startEpisodeNumber: 41,
+            title: '第二季：清算',
+          },
+        ],
+      },
+    };
+
+    const parsed = mainAgentStoryDesignContentSchema.parse(longStory);
+    expect(
+      completeStoryQualityError(parsed, '把《午夜回响》做成八十集、两季的长篇故事。', 80),
+    ).toBeNull();
   });
 
   it('rejects user-excluded elements anywhere in the formal design', () => {
@@ -131,6 +200,19 @@ function storyDesign(): MainAgentStoryDesignContent {
         relationshipOutcome: '姐弟没有立刻和好，但从彻底失联转为能够直接说出钱和照护问题。',
       },
       episodes,
+      seasons: [
+        {
+          centralConflict: '姐姐越接近汇款真相，越必须承认自己对弟弟的误解。',
+          climax: '姐姐当面核对回执与旧账本，并亲自拨通了弟弟的电话。',
+          endingState: '汇款停止，姐弟开始直接协商各自的现实困难。',
+          endEpisodeNumber: 3,
+          nextSeasonHook: null,
+          seasonGoal: '查清老人汇款的真实来源，并决定是否重新联系弟弟。',
+          seasonNumber: 1,
+          startEpisodeNumber: 1,
+          title: '汇款真相',
+        },
+      ],
       synopsis:
         '女孩在父亲去世后出租他的房间，却发现老人每月把部分房租寄给失联四年的弟弟。她先把汇款理解成合谋欺骗，随后从固定日期、旧转账记录和父亲留下的普通记账本中，查出老人只是延续父亲生前的小额生活支持。调查迫使她看见姐弟决裂背后的照护分配与沟通失败。最后她没有继续让老人传话，而是亲自联系弟弟，汇款停止，三人重新明确钱和关系的边界。',
     },

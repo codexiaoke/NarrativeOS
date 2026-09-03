@@ -22,13 +22,15 @@ export function characterDesignQualityError(
     if (character.role === 'opponent' || character.role === 'pressure') {
       pressureKeys.add(character.characterKey);
     }
-    if (character.episodeStates.length !== expectedEpisodeCount) {
-      return `人物“${character.name}”必须提供 ${String(expectedEpisodeCount)} 集状态。`;
-    }
-    for (const [index, state] of character.episodeStates.entries()) {
-      if (state.episodeNumber !== index + 1) {
-        return `人物“${character.name}”的逐集状态必须从第 1 集连续排列。`;
+    let previousEpisodeNumber = 0;
+    for (const state of character.episodeStates) {
+      if (state.episodeNumber > expectedEpisodeCount) {
+        return `人物“${character.name}”的状态节点超出项目集数。`;
       }
+      if (state.episodeNumber <= previousEpisodeNumber) {
+        return `人物“${character.name}”的状态节点必须按集号严格递增。`;
+      }
+      previousEpisodeNumber = state.episodeNumber;
     }
   }
   if (protagonistKey === null) return '完整人物设计必须有一个主角。';

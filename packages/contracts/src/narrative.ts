@@ -128,6 +128,32 @@ export const completeStoryEpisodeSchema = z
   .strict()
   .describe('一集完整故事大纲；completeStory.episodes 必须提供且集数与项目设置完全一致。');
 
+export const completeStorySeasonSchema = z
+  .object({
+    centralConflict: z.string().trim().min(10).max(1_500).describe('本季持续升级的核心冲突。'),
+    climax: z.string().trim().min(10).max(1_500).describe('本季季终不可逆的高潮行动与结果。'),
+    endingState: z
+      .string()
+      .trim()
+      .min(10)
+      .max(1_500)
+      .describe('季终时人物、关系、资源和信息的明确新状态。'),
+    endEpisodeNumber: z.number().int().min(1).max(1_000).describe('本季最后一集的全剧集号。'),
+    nextSeasonHook: z
+      .string()
+      .trim()
+      .min(6)
+      .max(1_000)
+      .nullable()
+      .describe('推动下一季的具体未解问题；最后一季必须为 null。'),
+    seasonGoal: z.string().trim().min(10).max(1_200).describe('本季可验证的主角目标。'),
+    seasonNumber: z.number().int().min(1).max(99).describe('从 1 开始连续编号。'),
+    startEpisodeNumber: z.number().int().min(1).max(1_000).describe('本季第一集的全剧集号。'),
+    title: narrativeTitleSchema.describe('本季标题。'),
+  })
+  .strict()
+  .describe('长篇作品的分季蓝图，用于约束本季目标、高潮、状态转换和跨季钩子。');
+
 export const completeStoryDocumentSchema = z
   .object({
     causalSpine: z
@@ -203,6 +229,12 @@ export const completeStoryDocumentSchema = z
       .min(1)
       .max(1_000)
       .describe('必填。按 episodeNumber 从 1 连续排列，数量必须等于项目目标集数。'),
+    seasons: z
+      .array(completeStorySeasonSchema)
+      .min(1)
+      .max(99)
+      .optional()
+      .describe('系列项目必填。按全剧集号连续覆盖所有分集，不得重叠或留空档。'),
     synopsis: z
       .string()
       .trim()
@@ -211,6 +243,52 @@ export const completeStoryDocumentSchema = z
       .describe('从开端写到真相、选择、代价和明确结局的全剧梗概。'),
   })
   .strict()
+  .superRefine((story, context) => {
+    const seasons = story.seasons;
+    if (seasons === undefined) return;
+    let expectedStart = 1;
+    seasons.forEach((season, index) => {
+      if (season.seasonNumber !== index + 1) {
+        context.addIssue({
+          code: 'custom',
+          message: '季号必须从 1 开始连续排列。',
+          path: ['seasons', index, 'seasonNumber'],
+        });
+      }
+      if (season.startEpisodeNumber !== expectedStart) {
+        context.addIssue({
+          code: 'custom',
+          message: '分季集数范围必须连续，不得重叠或留空档。',
+          path: ['seasons', index, 'startEpisodeNumber'],
+        });
+      }
+      if (season.endEpisodeNumber < season.startEpisodeNumber) {
+        context.addIssue({
+          code: 'custom',
+          message: '分季结束集号不能早于开始集号。',
+          path: ['seasons', index, 'endEpisodeNumber'],
+        });
+      }
+      const lastSeason = index === seasons.length - 1;
+      if (lastSeason ? season.nextSeasonHook !== null : season.nextSeasonHook === null) {
+        context.addIssue({
+          code: 'custom',
+          message: lastSeason
+            ? '最后一季必须收束跨季钩子。'
+            : '非最后一季必须给出推动下一季的具体钩子。',
+          path: ['seasons', index, 'nextSeasonHook'],
+        });
+      }
+      expectedStart = season.endEpisodeNumber + 1;
+    });
+    if (expectedStart - 1 !== story.episodes.length) {
+      context.addIssue({
+        code: 'custom',
+        message: '分季蓝图必须覆盖完整故事的所有分集。',
+        path: ['seasons'],
+      });
+    }
+  })
   .describe('正式完整故事设计；首次提交前必须补齐所有字段并移除用户明确排除的元素。');
 
 export const storyDesignVersionSchema = z

@@ -140,6 +140,7 @@ export const storyDocumentPatchSchema = z
           )
           .max(1_000)
           .optional(),
+        seasons: completeStoryDocumentSchema.shape.seasons,
         synopsis: completeStoryDocumentSchema.shape.synopsis.optional(),
       })
       .strict()
@@ -382,7 +383,7 @@ export const creativeDocumentWriteStorylineRequestSchema = z
           .max(1_000),
         idempotencyKey: idempotencyKeySchema,
         modelId: textModelIdSchema,
-        mode: z.enum(['replace_all', 'revise']),
+        mode: z.enum(['append', 'replace_all', 'revise']),
         projectId: projectIdSchema,
         providerId: aiProviderProfileIdSchema,
         skillName: z.literal('episode-storyline'),
@@ -426,6 +427,8 @@ export const storyContinuityIssueSchema = z
       'CHARACTER_DOCUMENT_MISSING',
       'CHARACTER_RELATIONSHIP_DOCUMENT_MISSING',
       'CHARACTER_PACKAGE_INVALID',
+      'SEASON_PLAN_MISSING',
+      'STORYLINE_GRAPH_INVALID',
     ]),
     message: z.string().min(1).max(500),
     path: z.string().min(1).max(200),
@@ -436,6 +439,17 @@ export const storyContinuityReportSchema = z
   .object({
     checkedVersionId: z.uuid().nullable(),
     issues: z.array(storyContinuityIssueSchema).max(2_000),
+    knowledgeGraph: z
+      .object({
+        causalEdges: z.number().int().min(0).max(20_000),
+        characterNodes: z.number().int().min(0).max(1_000),
+        coveredEpisodes: z.number().int().min(0).max(1_000),
+        eventNodes: z.number().int().min(0).max(20_000),
+        relationshipEdges: z.number().int().min(0).max(5_000),
+        status: z.enum(['building', 'conflict', 'foundation_ready', 'not_ready', 'ready']),
+        targetEpisodes: z.number().int().min(1).max(1_000),
+      })
+      .strict(),
     valid: z.boolean(),
   })
   .strict();

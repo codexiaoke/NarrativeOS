@@ -1,7 +1,9 @@
 import {
   characterDocumentContentSchema,
   characterRelationshipDocumentContentSchema,
+  episodeStorylineDocumentContentSchema,
   mainAgentCharacterDesignContentSchema,
+  mainAgentStorylineDesignContentSchema,
   storyDocumentContentSchema,
   type CreativeDocumentPatchStoryRequest,
   type CreativeDocumentWriteStoryRequest,
@@ -12,6 +14,7 @@ import {
 } from '@narrativeos/contracts';
 
 import { characterDesignQualityError } from '../../narrative/main-agent-character/character-design-quality';
+import { storylineDesignQualityError } from '../../narrative/main-agent-storyline/storyline-design-quality';
 import {
   CreativeDocumentError,
   type CreativeDocument,
@@ -123,12 +126,14 @@ export class StoryDocumentService {
   }
 
   public async checkContinuity(projectId: string): Promise<StoryContinuityReport> {
-    const [project, story, characters, characterRelationships] = await Promise.all([
+    const [project, story, characters, characterRelationships, storylines] = await Promise.all([
       this.projects.openProject(projectId),
       this.documents.getCurrentByKey(projectId, 'story_design', 'main'),
       this.documents.getCurrentByKey(projectId, 'character_design', 'main'),
       this.documents.getCurrentByKey(projectId, 'character_relationships', 'main'),
+      this.documents.listCurrentByType(projectId, 'episode_storyline'),
     ]);
+    const targetEpisodes = targetEpisodeCount(project.deliveryClassification.structure);
     if (story === undefined) {
       return {
         checkedVersionId: null,
@@ -140,24 +145,137 @@ export class StoryDocumentService {
             severity: 'error',
           },
         ],
+        knowledgeGraph: emptyKnowledgeGraph(targetEpisodes),
         valid: false,
       };
     }
     const content = parseStoredStoryContent(story.current.content);
+    const characterIssues = characterContinuityIssues(
+      characters,
+      characterRelationships,
+      project.deliveryClassification.structure,
+    );
+    const graph = inspectKnowledgeGraph(
+      characters,
+      characterRelationships,
+      storylines,
+      targetEpisodes,
+    );
     const issues = [
       ...storyContinuityIssues(content, project.deliveryClassification.structure),
-      ...characterContinuityIssues(
-        characters,
-        characterRelationships,
-        project.deliveryClassification.structure,
-      ),
+      ...characterIssues,
+      ...graph.issues,
     ];
     return {
       checkedVersionId: story.current.versionId,
       issues,
+      knowledgeGraph: graph.summary,
       valid: issues.every((issue) => issue.severity !== 'error'),
     };
   }
+}
+
+function emptyKnowledgeGraph(targetEpisodes: number): StoryContinuityReport['knowledgeGraph'] {
+  return {
+    causalEdges: 0,
+    characterNodes: 0,
+    coveredEpisodes: 0,
+    eventNodes: 0,
+    relationshipEdges: 0,
+    status: 'not_ready',
+    targetEpisodes,
+  };
+}
+
+function inspectKnowledgeGraph(
+  characters: CreativeDocument | undefined,
+  relationships: CreativeDocument | undefined,
+  storylines: readonly CreativeDocument[],
+  targetEpisodes: number,
+): {
+  readonly issues: StoryContinuityReport['issues'];
+  readonly summary: StoryContinuityReport['knowledgeGraph'];
+} {
+  const empty = emptyKnowledgeGraph(targetEpisodes);
+  if (characters === undefined || relationships === undefined) {
+    return { issues: [], summary: empty };
+  }
+  const characterContent = characterDocumentContentSchema.safeParse(characters.current.content);
+  const relationshipContent = characterRelationshipDocumentContentSchema.safeParse(
+    relationships.current.content,
+  );
+  if (!characterContent.success || !relationshipContent.success) {
+    return { issues: [], summary: empty };
+  }
+  const foundation = {
+    ...empty,
+    characterNodes: characterContent.data.characters.length,
+    relationshipEdges: relationshipContent.data.relationships.length,
+    status: 'foundation_ready' as const,
+  };
+  if (storylines.length === 0) return { issues: [], summary: foundation };
+
+  const parsedStorylines = storylines.map((document) =>
+    episodeStorylineDocumentContentSchema.safeParse(document.current.content),
+  );
+  if (parsedStorylines.some((result) => !result.success)) {
+    return {
+      issues: [
+        {
+          code: 'STORYLINE_GRAPH_INVALID',
+          message: '已保存的故事线无法建立可验证的知识图谱。',
+          path: 'storylines',
+          severity: 'error',
+        },
+      ],
+      summary: { ...foundation, status: 'conflict' },
+    };
+  }
+  const contents = parsedStorylines.map((result) => result.data!);
+  const events = contents.flatMap((content) => content.events);
+  const coveredEpisodes = new Set(contents.map((content) => content.episodeNumber)).size;
+  const characterPackage = mainAgentCharacterDesignContentSchema.parse({
+    ...characterContent.data,
+    ...relationshipContent.data,
+  });
+  const storyline = mainAgentStorylineDesignContentSchema.safeParse({
+    events,
+    summary: contents[0]?.summary ?? '正式故事线。',
+  });
+  const graphError = storyline.success
+    ? storylineDesignQualityError(storyline.data, characterPackage, targetEpisodes, {
+        requiredEpisodeNumbers: [...new Set(contents.map((content) => content.episodeNumber))],
+      })
+    : '故事线事件结构不完整。';
+  const summary: StoryContinuityReport['knowledgeGraph'] = {
+    causalEdges: events.reduce((total, event) => total + event.predecessorEventKeys.length, 0),
+    characterNodes: characterContent.data.characters.length,
+    coveredEpisodes,
+    eventNodes: events.length,
+    relationshipEdges: relationshipContent.data.relationships.length,
+    status:
+      graphError !== null ? 'conflict' : coveredEpisodes === targetEpisodes ? 'ready' : 'building',
+    targetEpisodes,
+  };
+  return graphError === null
+    ? { issues: [], summary }
+    : {
+        issues: [
+          {
+            code: 'STORYLINE_GRAPH_INVALID',
+            message: `知识图谱连续性检查未通过：${graphError}`,
+            path: 'storylines',
+            severity: 'error',
+          },
+        ],
+        summary,
+      };
+}
+
+function targetEpisodeCount(
+  structure: ProjectDetails['deliveryClassification']['structure'],
+): number {
+  return structure.kind === 'series' ? structure.targetEpisodeCount : 1;
 }
 
 function characterContinuityIssues(
@@ -265,6 +383,9 @@ function applyStoryPatch(current: StoryDocumentContent, changes: StoryDocumentPa
         ...episode,
         ...(byEpisode.get(episode.episodeNumber) ?? {}),
       })),
+      ...(completeStoryChanges?.seasons === undefined
+        ? {}
+        : { seasons: completeStoryChanges.seasons }),
       ...(completeStoryChanges?.synopsis === undefined
         ? {}
         : { synopsis: completeStoryChanges.synopsis }),
@@ -351,6 +472,14 @@ function storyContinuityIssues(
       code: 'EPISODE_COUNT_MISMATCH',
       message: `故事包含 ${String(content.completeStory.episodes.length)} 集，但项目要求 ${String(targetEpisodeCount)} 集。`,
       path: 'completeStory.episodes',
+      severity: 'error',
+    });
+  }
+  if (structure.kind === 'series' && content.completeStory.seasons === undefined) {
+    issues.push({
+      code: 'SEASON_PLAN_MISSING',
+      message: '系列项目必须先建立分季蓝图，再展开逐集故事。',
+      path: 'completeStory.seasons',
       severity: 'error',
     });
   }

@@ -38,7 +38,11 @@ describe('mergeStorylineDesignContent', () => {
             project: {
               name: '雾灯',
               projectId: PROJECT_ID,
-              structure: { kind: 'single', targetDurationSeconds: 180 },
+              structure: {
+                kind: 'series',
+                targetEpisodeCount: 80,
+                targetEpisodeDurationSeconds: 90,
+              },
             },
             story: null,
             storylines: [],
@@ -129,18 +133,24 @@ describe('mergeStorylineDesignContent', () => {
       creativeDocuments,
     );
     const current = storyline();
-    const result = await service.saveDesign(
-      storylineSaveDesignArgumentsSchema.parse({
-        changeKey: 'create-storyline',
-        episodes: [{ events: current.events.map((event) => omitGeneratedFields(event)) }],
-        instruction: '创建正式故事线。',
-        summary: current.summary,
-      }),
-    );
+    const input = storylineSaveDesignArgumentsSchema.parse({
+      changeKey: 'create-storyline',
+      episodes: [
+        { episodeNumber: 1, events: current.events.map((event) => omitGeneratedFields(event)) },
+      ],
+      instruction: '创建正式故事线。',
+      summary: current.summary,
+    });
+    const result = await service.saveDesign(input);
 
     expect(result).toMatchObject({
       completionLevel: 'formal_storyline',
-      episodeCount: 1,
+      coverage: {
+        completedEpisodeCount: 1,
+        nextEpisodeNumber: 2,
+        targetEpisodeCount: 80,
+      },
+      episodeCount: 80,
       eventCount: 2,
       skillName: 'episode-storyline',
       versions: [{ episodeNumber: 1, version: 1 }],
@@ -153,12 +163,37 @@ describe('mergeStorylineDesignContent', () => {
     if (write?.operation !== CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION) {
       throw new Error('Expected a versioned storyline write.');
     }
-    expect(write.payload).toMatchObject({
+    const writePayload = (
+      write as Extract<
+        InternalKernelRequest,
+        { readonly operation: typeof CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION }
+      >
+    ).payload;
+    expect(writePayload).toMatchObject({
       episodeNumbers: [1],
       expectedEpisodes: [{ episodeNumber: 1, versionId: null }],
-      mode: 'replace_all',
+      mode: 'append',
       skillName: 'episode-storyline',
     });
+    const firstWriteContent = writePayload.content;
+
+    await expect(service.saveDesign(input)).resolves.toMatchObject(result);
+    const replay = request.mock.calls[2]?.[0];
+    if (replay?.operation !== CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION) {
+      throw new Error('Expected an idempotent storyline replay.');
+    }
+    const replayPayload = (
+      replay as Extract<
+        InternalKernelRequest,
+        { readonly operation: typeof CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION }
+      >
+    ).payload;
+    expect(replayPayload).toMatchObject({
+      episodeNumbers: [1],
+      expectedEpisodes: [{ episodeNumber: 1, versionId: null }],
+      mode: 'append',
+    });
+    expect(replayPayload.content).toEqual(firstWriteContent);
   });
 
   it('为 AI 省略的非集尾钩子补 null', () => {
@@ -169,6 +204,7 @@ describe('mergeStorylineDesignContent', () => {
       changeKey: 'create-storyline',
       episodes: [
         {
+          episodeNumber: 1,
           events: [omitGeneratedFields(first, true), omitGeneratedFields(second)],
         },
       ],
@@ -188,6 +224,7 @@ describe('mergeStorylineDesignContent', () => {
       changeKey: 'create-serialized-storyline',
       episodes: JSON.stringify([
         {
+          episodeNumber: 1,
           events: [omitGeneratedFields(first, true), omitGeneratedFields(second)],
         },
       ]),

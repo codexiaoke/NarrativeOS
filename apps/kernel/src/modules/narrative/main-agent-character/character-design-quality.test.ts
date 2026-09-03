@@ -8,7 +8,7 @@ describe('characterDesignQualityError', () => {
     expect(characterDesignQualityError(characterDesign(), 3)).toBeNull();
   });
 
-  it('rejects incomplete episode state and unchanged relationships', () => {
+  it('accepts sparse state changes and rejects unordered states or unchanged relationships', () => {
     const design = characterDesign();
     expect(
       characterDesignQualityError(
@@ -24,7 +24,22 @@ describe('characterDesignQualityError', () => {
         },
         3,
       ),
-    ).toContain('3 集状态');
+    ).toBeNull();
+    expect(
+      characterDesignQualityError(
+        {
+          ...design,
+          characters: [
+            {
+              ...design.characters[0]!,
+              episodeStates: design.characters[0]!.episodeStates.toReversed(),
+            },
+            design.characters[1]!,
+          ],
+        },
+        3,
+      ),
+    ).toContain('严格递增');
     expect(
       characterDesignQualityError(
         {

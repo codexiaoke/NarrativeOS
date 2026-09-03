@@ -529,7 +529,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'characters.write',
       {
         description:
-          '创建或整体更新正式人物包。一次提交完整人物档案、逐集认知与行动状态以及人物关系；episodeStates 按数组顺序自动成为集号。内核会分别生成 character_design 和 character_relationships 正式版本，并绑定当前故事版本。首次故事创作必须在 story.write 成功后继续调用本工具，不能只保存故事。expectedCharacterVersionId 与 expectedRelationshipVersionId 必须使用 series.read_context 返回的当前版本；不存在时传字符串 null。',
+          '创建或整体更新正式人物包。一次提交完整人物档案、人物状态变化节点与人物关系。长篇的 episodeStates 只记真正变化的集，使用真实 episodeNumber 严格递增；未记录的集由知识图谱沿用最近状态，不要为 80 集重复复制相同状态。内核会分别生成 character_design 和 character_relationships 正式版本，并绑定当前故事版本。首次故事创作必须在 story.write 成功后继续调用本工具，不能只保存故事。expectedCharacterVersionId 与 expectedRelationshipVersionId 必须使用 series.read_context 返回的当前版本；不存在时传字符串 null。',
         inputSchema: charactersWriteArgumentsSchema.shape,
       },
       async (arguments_) =>
@@ -553,7 +553,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'continuity.check',
       {
         description:
-          '对最新正式故事执行确定性连续性检查：项目集数、集号顺序与伏笔回收范围。只返回有正式文档证据的问题，不在聊天中猜测。',
+          '从最新正式故事、人物、关系和分集故事线派生当前知识图谱，执行确定性连续性检查：分季与集数覆盖、集号顺序、伏笔回收、人物引用、事件状态变化、信息权限与跨集因果边。返回图谱覆盖度和有正式文档证据的问题，不在聊天中猜测。',
         inputSchema: {},
       },
       async () => runTool(() => creativeDocuments.checkStoryContinuity()),
@@ -572,7 +572,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'story.save_design',
       {
         description:
-          '仅在主 Agent 已加载 original-series-development 技能并读取当前项目后调用。把故事核心、完整因果真相、明确结局和与项目体量完全一致的逐集故事大纲一次原子保存为正式版本。首次调用前必须自检：completeStory.episodes 已提供、按时间顺序排列且集数正确；提交的任何字段都不含用户明确排除的元素。工具会按数组顺序补齐集号；伏笔没有填写出现或回收集数时，分别按首集和末集补齐。同一会话内完成，不启动子 Agent、后台任务或待确认候选。changeKey 对一次用户修改必须唯一，重试同一次修改时保持不变。这里只完成全剧故事设计，不创建人物档案、场景或对白剧本。',
+          '仅在主 Agent 已加载 original-series-development 技能并读取当前项目后调用。把故事核心、完整因果真相、明确结局和与项目体量完全一致的逐集故事大纲一次原子保存为正式版本。系列项目还必须提交覆盖全部集数的连续分季蓝图；用户指定季数时必须精确遵守。首次调用前必须自检：completeStory.episodes 已提供、按时间顺序排列且集数正确；每季都有目标、核心冲突、季终高潮、结束状态和必要的跨季钩子；提交的任何字段都不含用户明确排除的元素。工具会按数组顺序补齐集号；伏笔没有填写出现或回收集数时，分别按首集和末集补齐。同一会话内完成，不启动子 Agent、后台任务或待确认候选。changeKey 对一次用户修改必须唯一，重试同一次修改时保持不变。这里只完成全剧故事设计，不创建人物档案、场景或对白剧本。',
         inputSchema: storySaveDesignArgumentsSchema.shape,
       },
       async (arguments_) =>
@@ -683,7 +683,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyline.save_design',
       {
         description:
-          '仅在当前可见主 Agent 已加载 episode-storyline 技能，并读取正式故事、人物和现有故事线后调用。把全剧按集事件、单向因果链、人物参与、状态变化和信息权限一次原子保存为按集版本化的正式故事线。episodes 必须直接提交数组，绝不能序列化成字符串；数组顺序自动成为集号，每集 events 顺序自动成为事件顺序。每集至少两个事件，只有最后一个事件填写 episodeEndHook，其他事件省略该字段，由服务端自动补 null。每集必须改变人物决定并包含主角主动行动；除全剧第一个事件外，每个事件都要引用更早的直接前因。一轮最多调用两次。这里只完成故事线，不创建分场、对白剧本、导演、镜头或分镜。',
+          '仅在当前可见主 Agent 已加载 episode-storyline 技能，并读取正式故事、人物和现有故事线后调用。长篇每批只保存接下来连续的 1–8 集，不重新生成已完成分集；短篇也可一次完整保存。episodes 必须直接提交数组，每集显式填写全剧 episodeNumber，绝不能序列化成字符串；每集 events 顺序自动成为事件顺序。服务端会把本批与已有知识图谱事件合并，再检查人物参与、状态变化、信息权限和跨批因果链。每集至少两个事件，只有最后一个事件填写 episodeEndHook，其他事件省略该字段，由服务端自动补 null。每集必须改变人物决定并包含主角主动行动；除全剧第一个事件外，每个事件都要引用更早的直接前因。一轮最多调用两次。这里只完成故事线，不创建分场、对白剧本、导演、镜头或分镜。',
         inputSchema: storylineSaveDesignArgumentsSchema.shape,
       },
       async (arguments_) =>

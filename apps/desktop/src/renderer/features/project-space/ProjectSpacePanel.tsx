@@ -1349,7 +1349,9 @@ function ProjectSpaceContent({
               value:
                 design.completeStory === null
                   ? '故事核心'
-                  : `${String(design.completeStory.episodes.length)} 集完整故事`,
+                  : design.completeStory.seasons === undefined
+                    ? `${String(design.completeStory.episodes.length)} 集完整故事`
+                    : `${String(design.completeStory.seasons.length)} 季 · ${String(design.completeStory.episodes.length)} 集完整故事`,
             },
             { label: '完成度', value: design.completeStory === null ? '故事核' : '全剧设计' },
           ]}
@@ -1593,13 +1595,41 @@ function AdoptedCompleteStoryCards({
           ]}
         />
       </ContentCard>
+      {completeStory.seasons !== undefined && (
+        <>
+          <div className={css.storyOverviewNotice}>
+            <strong>分季蓝图</strong>
+            <span>每季有独立目标和季终状态，共同推进全剧因果链。</span>
+          </div>
+          {completeStory.seasons.map((season) => (
+            <ContentCard
+              eyebrow={`第 ${String(season.seasonNumber)} 季 · 第 ${String(season.startEpisodeNumber)}–${String(season.endEpisodeNumber)} 集 · AI 可修改`}
+              key={season.seasonNumber}
+              title={season.title}
+            >
+              <StoryOverviewFields
+                items={[
+                  { label: '季度目标', value: season.seasonGoal },
+                  { label: '核心冲突', value: season.centralConflict },
+                  { label: '季终高潮', value: season.climax },
+                  { label: '季终状态', value: season.endingState },
+                  {
+                    label: season.nextSeasonHook === null ? '全剧收束' : '跨季钩子',
+                    value: season.nextSeasonHook ?? '本季完成全剧最终回收。',
+                  },
+                ]}
+              />
+            </ContentCard>
+          ))}
+        </>
+      )}
       <div className={css.storyOverviewNotice}>
         <strong>逐集故事大纲</strong>
         <span>每一集都必须产生新的决定、关系、资源或信息状态。</span>
       </div>
       {completeStory.episodes.map((episode) => (
         <ContentCard
-          eyebrow={`第 ${String(episode.episodeNumber)} 集 · AI 可修改`}
+          eyebrow={`${episodeSeasonLabel(completeStory, episode.episodeNumber)}第 ${String(episode.episodeNumber)} 集 · AI 可修改`}
           key={episode.episodeNumber}
           title={episode.title}
         >
@@ -1627,6 +1657,14 @@ function AdoptedCompleteStoryCards({
       </ContentCard>
     </>
   );
+}
+
+function episodeSeasonLabel(story: CompleteStoryDocument, episodeNumber: number): string {
+  const season = story.seasons?.find(
+    (candidate) =>
+      episodeNumber >= candidate.startEpisodeNumber && episodeNumber <= candidate.endEpisodeNumber,
+  );
+  return season === undefined ? '' : `第 ${String(season.seasonNumber)} 季 · `;
 }
 
 function AdoptedStoryCoreCards({

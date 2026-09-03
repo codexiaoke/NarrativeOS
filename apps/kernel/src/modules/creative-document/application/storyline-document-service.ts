@@ -63,7 +63,15 @@ export class StorylineDocumentService {
     });
     const content = mainAgentStorylineDesignContentSchema.parse(input.content);
     const episodeCount = targetEpisodeCount(project);
-    const qualityError = storylineDesignQualityError(content, characterPackage, episodeCount);
+    const coveredEpisodeNumbers = [
+      ...new Set(content.events.map((event) => event.episodeNumber)),
+    ].toSorted((left, right) => left - right);
+    const qualityError = storylineDesignQualityError(
+      content,
+      characterPackage,
+      episodeCount,
+      input.mode === 'replace_all' ? {} : { requiredEpisodeNumbers: coveredEpisodeNumbers },
+    );
     if (qualityError !== null) {
       throw new CreativeDocumentError('VALIDATION_ERROR', qualityError);
     }
@@ -90,7 +98,10 @@ export class StorylineDocumentService {
       episodeNumbers.map((episodeNumber) => {
         return {
           authorType: 'agent' as const,
-          changeSet: { episodeNumber, kind: input.mode === 'revise' ? 'patch' : 'replace' },
+          changeSet: {
+            episodeNumber,
+            kind: input.mode === 'revise' ? 'patch' : input.mode,
+          },
           changeSummary: input.changeSummary,
           content: episodeContent(content, episodeNumber),
           dependencies,
@@ -161,6 +172,39 @@ function validateEpisodeTargets(
       episodeNumbers.some((episodeNumber, index) => episodeNumber !== index + 1))
   ) {
     throw new CreativeDocumentError('VALIDATION_ERROR', '完整保存必须覆盖项目的每一集。');
+  }
+  if (input.mode === 'append') {
+    const currentEpisodeNumbers = current
+      .map(
+        (document) =>
+          episodeStorylineDocumentContentSchema.parse(document.current.content).episodeNumber,
+      )
+      .toSorted((left, right) => left - right);
+    if (currentEpisodeNumbers.some((episodeNumber, index) => episodeNumber !== index + 1)) {
+      throw new CreativeDocumentError('DEPENDENCY_ERROR', '当前故事线覆盖不连续，无法继续展开。');
+    }
+    const expectedStart = currentEpisodeNumbers.length + 1;
+    const isNewBatch =
+      episodeNumbers.length > 0 &&
+      episodeNumbers.every((episodeNumber, index) => episodeNumber === expectedStart + index);
+    const isLatestBatchReplay =
+      episodeNumbers.length > 0 &&
+      episodeNumbers.at(-1) === currentEpisodeNumbers.length &&
+      input.expectedEpisodes.every((episode) => episode.versionId === null) &&
+      episodeNumbers.every((episodeNumber, index) => {
+        const firstEpisodeNumber = episodeNumbers[0];
+        return (
+          firstEpisodeNumber !== undefined &&
+          episodeNumber === firstEpisodeNumber + index &&
+          currentEpisodeNumbers.includes(episodeNumber)
+        );
+      });
+    if (!isNewBatch && !isLatestBatchReplay) {
+      throw new CreativeDocumentError(
+        'VALIDATION_ERROR',
+        `新增故事线必须从第 ${String(expectedStart)} 集开始连续展开。`,
+      );
+    }
   }
   if (input.mode === 'revise') {
     const currentEpisodes = new Set(

@@ -7,6 +7,9 @@ export function storylineDesignQualityError(
   content: MainAgentStorylineDesignContent,
   characters: MainAgentCharacterDesignContent,
   expectedEpisodeCount: number,
+  options: {
+    readonly requiredEpisodeNumbers?: readonly number[];
+  } = {},
 ): string | null {
   const characterKeys = new Set(characters.characters.map((character) => character.characterKey));
   const protagonistKey = characters.characters.find(
@@ -23,7 +26,10 @@ export function storylineDesignQualityError(
     orderByKey.set(event.eventKey, index);
   }
 
-  for (let episodeNumber = 1; episodeNumber <= expectedEpisodeCount; episodeNumber += 1) {
+  const requiredEpisodeNumbers =
+    options.requiredEpisodeNumbers ??
+    Array.from({ length: expectedEpisodeCount }, (_, index) => index + 1);
+  for (const episodeNumber of requiredEpisodeNumbers) {
     const episodeEvents = ordered.filter((event) => event.episodeNumber === episodeNumber);
     if (episodeEvents.length < 2) {
       return `第 ${String(episodeNumber)} 集至少需要两个产生状态变化的正式事件。`;
