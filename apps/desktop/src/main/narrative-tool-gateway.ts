@@ -529,7 +529,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'characters.write',
       {
         description:
-          '创建或整体更新正式人物包。一次提交完整人物档案、人物状态变化节点与人物关系。长篇的 episodeStates 只记真正变化的集，使用真实 episodeNumber 严格递增；未记录的集由知识图谱沿用最近状态，不要为 80 集重复复制相同状态。内核会分别生成 character_design 和 character_relationships 正式版本，并绑定当前故事版本。首次故事创作必须在 story.write 成功后继续调用本工具，不能只保存故事。expectedCharacterVersionId 与 expectedRelationshipVersionId 必须使用 series.read_context 返回的当前版本；不存在时传字符串 null。',
+          '创建或整体更新正式人物包。一次提交完整人物档案、人物状态变化节点与人物关系。长篇的 episodeStates 只记真正变化的集，使用真实 episodeNumber 严格递增；未记录的集由知识图谱沿用最近状态，不要为长篇的每一集重复复制相同状态。内核会分别生成 character_design 和 character_relationships 正式版本，并绑定当前故事版本。首次故事创作必须在 story.write 成功后继续调用本工具，不能只保存故事。expectedCharacterVersionId 与 expectedRelationshipVersionId 必须使用 series.read_context 返回的当前版本；不存在时传字符串 null。',
         inputSchema: charactersWriteArgumentsSchema.shape,
       },
       async (arguments_) =>
