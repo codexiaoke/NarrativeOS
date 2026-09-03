@@ -11,12 +11,15 @@ export {
 export {
   CREATIVE_DOCUMENT_TYPES,
   CreativeDocumentError,
+  canonicalJson,
   episodeDocumentKey,
+  normalizeJsonObject,
   type CreativeDocument,
   type CreativeDocumentDependency,
   type CreativeDocumentType,
   type CreativeDocumentVersion,
   type JsonObject,
+  type JsonPrimitive,
   type JsonValue,
 } from './domain/creative-document';
 
