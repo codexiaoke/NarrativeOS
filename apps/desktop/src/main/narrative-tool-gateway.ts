@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -9,8 +9,6 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import {
   DEEPSEEK_API_BASE_URL,
   DEEPSEEK_CREDENTIAL_REF,
-  createNarrativeStartCurrentStoryStageAgentRunRequest,
-  narrativeStartCurrentStoryStageAgentRunResponseSchema,
   storylineProposalSchema,
   worldBuildingProposalSchema,
   type MainAgentCharacterDesignContent,
@@ -54,17 +52,13 @@ import {
   createEditableScreenplayEpisode,
   type ScreenplayRevisionTargets,
 } from './project-main-agent-screenplay-context';
-import { ProjectAutonomousCreationToolService } from './project-autonomous-creation-tool-service';
 import { ProjectDirectingToolService } from './project-directing-tool-service';
 import { ProjectProductionPreparationService } from './project-production-preparation-service';
-import { ProjectScreenplayToolService } from './project-screenplay-tool-service';
 import {
   ProjectStoryKnowledgeToolService,
   storyKnowledgeGetArgumentsSchema,
   storyKnowledgePatchArgumentsSchema,
 } from './project-story-knowledge-tool-service';
-import { ProjectStoryWorkflowToolService } from './project-story-workflow-tool-service';
-import { AGENT_GENERATION_KERNEL_TIMEOUT_MILLISECONDS } from './tool-kernel-timeouts';
 
 const LOOPBACK_HOST = '127.0.0.1';
 const MCP_PATH = '/mcp';
@@ -95,17 +89,6 @@ const scriptGetEpisodeArgumentsSchema = z.object({
   episodeNumber: z.number().int().min(1).max(1_000),
 });
 const scriptGetSceneArgumentsSchema = z.object({ sceneId: z.uuid() });
-const screenplayStartEpisodeArgumentsSchema = z.object({
-  episodeNumber: z.number().int().min(1).max(1_000),
-  instruction: z.string().trim().min(1).max(4_000),
-});
-const screenplayStartRemainingArgumentsSchema = z.object({
-  instruction: z.string().trim().min(1).max(4_000),
-});
-const screenplayReviewEpisodeArgumentsSchema = z.object({
-  decision: z.enum(['adopt', 'reject']),
-  episodeNumber: z.number().int().min(1).max(1_000),
-});
 const directingSceneArgumentsSchema = z.object({
   episodeNumber: z.number().int().min(1).max(1_000).optional(),
   sceneNumber: z.number().int().min(1).max(10_000),
@@ -129,19 +112,6 @@ const storyboardGetSceneArgumentsSchema = z.object({
 const projectListSourcesArgumentsSchema = z.object({
   limit: z.number().int().min(1).max(MAX_SOURCE_RESULTS).default(20),
   state: z.enum(['active', 'all', 'trashed']).default('active'),
-});
-const workflowStartCurrentStageArgumentsSchema = z.object({
-  instruction: z.string().trim().min(1).max(4_000),
-});
-const workflowStartAutonomousCreationArgumentsSchema = z.object({
-  instruction: z.string().trim().min(1).max(4_000),
-});
-const workflowPlanEpisodeSceneArgumentsSchema = z.object({
-  episodeNumber: z.number().int().min(1).max(1_000),
-  instruction: z.string().trim().min(1).max(4_000),
-});
-const workflowUserConfirmationArgumentsSchema = z.object({
-  reason: z.string().trim().min(1).max(500),
 });
 
 interface ProjectCapability {
@@ -379,16 +349,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       { capabilities: { tools: {} } },
     );
     const queries = new ProjectAgentQueryService(this.#kernel, capability.projectId);
-    const autonomousCreation = new ProjectAutonomousCreationToolService(
-      this.#kernel,
-      capability.projectId,
-    );
     const directing = new ProjectDirectingToolService(this.#kernel, capability.projectId);
     const productionPreparation = new ProjectProductionPreparationService(
       this.#kernel,
       capability.projectId,
     );
-    const screenplay = new ProjectScreenplayToolService(this.#kernel, capability.projectId);
     const mainAgentStory = new ProjectMainAgentStoryToolService(
       this.#kernel,
       capability.projectId,
@@ -412,7 +377,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       capability.modelSelection,
     );
     const storyKnowledge = new ProjectStoryKnowledgeToolService(this.#kernel, capability.projectId);
-    const workflow = new ProjectStoryWorkflowToolService(this.#kernel, capability.projectId);
 
     server.registerTool(
       'project.get_overview',
@@ -1043,172 +1007,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           directing.prepareSceneMediaGeneration({ episodeNumber, sceneNumber }, instruction),
         ),
     );
-    server.registerTool(
-      'script.start_episode_draft',
-      {
-        description:
-          '仅当用户明确要求写、重写或继续某一集正式分集剧本时调用。按普通集数启动受限 Screenplay Agent，生成结果只会进入右侧待确认，不会自动采用。',
-        inputSchema: screenplayStartEpisodeArgumentsSchema.shape,
-      },
-      async ({ episodeNumber, instruction }) =>
-        runTool(async () =>
-          screenplay.startEpisode(
-            episodeNumber,
-            instruction,
-            await this.#resolveStoryAgentProvider(capability),
-          ),
-        ),
-    );
-    server.registerTool(
-      'script.start_remaining_drafts',
-      {
-        description:
-          '仅当用户明确要求继续写完剩余已规划分集时调用。它启动耐久分集批次，每集仍独立进入待确认，不会自动采用。',
-        inputSchema: screenplayStartRemainingArgumentsSchema.shape,
-      },
-      async ({ instruction }) =>
-        runTool(async () =>
-          screenplay.startRemaining(instruction, await this.#resolveStoryAgentProvider(capability)),
-        ),
-    );
-    server.registerTool(
-      'script.review_episode_candidate',
-      {
-        description:
-          '仅当用户明确说要采用或放弃某一集当前待确认剧本时调用。按集数找到有效候选并交给 Kernel 复核；不能因为候选生成完成而自动采用。',
-        inputSchema: screenplayReviewEpisodeArgumentsSchema.shape,
-      },
-      async ({ decision, episodeNumber }) =>
-        runTool(() => screenplay.reviewEpisode(episodeNumber, decision)),
-    );
-    server.registerTool(
-      'workflow.get_status',
-      {
-        description:
-          '读取当前项目八步故事创作工作流的正式状态、阻塞条件和下一可执行阶段。用户需要继续创作或判断缺什么时调用。',
-        inputSchema: {},
-      },
-      async () => runTool(() => queries.getWorkflowStatus()),
-    );
-    server.registerTool(
-      'workflow.start_autonomous_creation',
-      {
-        description:
-          '仅当用户明确要求对整个项目“一键完成故事人物剧本”“自动采用”“不要逐步确认”或同等授权时调用，并且一次请求只调用一次。它会建立耐久任务，依次完成正式故事与人物关系、全部逐集正式剧本；维护人物关系、事件因果和知识状态，通过确定性质量门后自动采用，无法安全解决时才停下。当前任务不会生成导演、镜头或分镜。调用后不要再拆成故事和剧本的逐步工具循环。若用户是在修改现有某一场、某一镜或分镜板，即使说“自动完成”或“不要手工确认”，也不得调用本工具，必须改用 storyboard.autonomously_remake_scene。若最近一次任务已阻塞且用户要求继续，改用 resume_autonomous_creation。',
-        inputSchema: workflowStartAutonomousCreationArgumentsSchema.shape,
-      },
-      async ({ instruction }) =>
-        runTool(async () => {
-          if (capability.projectId === null) {
-            throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
-          }
-          return autonomousCreation.start(
-            instruction,
-            await this.#resolveStoryAgentProvider(capability),
-          );
-        }),
-    );
-    server.registerTool(
-      'workflow.get_autonomous_creation_status',
-      {
-        description:
-          '只读取最近一次“故事、人物与逐集剧本”完整一条龙任务的真实持久化进度、当前阶段、阻塞或失败原因；无需让用户提供任务 ID。不得用于只完成创作设定与故事核心的任务，那种任务必须调用 get_story_creation_status。',
-        inputSchema: {},
-      },
-      async () => runTool(() => autonomousCreation.getStatus()),
-    );
-    server.registerTool(
-      'workflow.resume_autonomous_creation',
-      {
-        description:
-          '最近的一条龙任务处于阻塞状态，并且用户明确要求继续、重试或让 AI 自动修复后继续时调用。它从持久化检查点恢复，只处理未完成部分；无需让用户提供任务 ID，也不要重新启动完整任务。',
-        inputSchema: {},
-      },
-      async () => runTool(() => autonomousCreation.resume()),
-    );
-    server.registerTool(
-      'workflow.cancel_autonomous_creation',
-      {
-        description:
-          '仅当用户明确要求停止或取消最近的“故事、人物与逐集剧本”完整一条龙任务时调用。它会停止当前子任务并保留此前已经通过质量门的正式内容；无需让用户提供任务 ID。不得用于只跑故事的任务，那种任务必须调用 cancel_story_creation。',
-        inputSchema: {},
-      },
-      async () => runTool(() => autonomousCreation.cancel()),
-    );
-    server.registerTool(
-      'workflow.start_current_stage',
-      {
-        description:
-          '当用户明确要求生成、修改或继续当前作品，并且没有授权一条龙自动完成时，启动当前故事阶段的受限创作子 Agent。它只生成右侧待确认候选，不会自动采纳或写入正式故事；不要为只读问题调用。用户要求继续、重试或自动修复已阻塞的一条龙时必须改用 workflow.resume_autonomous_creation。用户要求规划某一集的具体下一场时，必须改用 workflow.plan_episode_scene。人物与世界阶段单批最多新建 4 个、修订 4 个实体；故事线阶段单批合计最多 6 个新增或修订事件。更大范围必须按时间顺序分批，并在每批由用户采纳后再启动下一批；不要把超过单批上限的要求原样转给子 Agent。',
-        inputSchema: workflowStartCurrentStageArgumentsSchema.shape,
-      },
-      async ({ instruction }) => runTool(() => this.#startCurrentStage(capability, instruction)),
-    );
-    server.registerTool(
-      'workflow.plan_episode_scene',
-      {
-        description:
-          '用户要求继续某一集的第一场、下一场或具体场景规划时使用。只接收普通集数和自然语言要求，为该集生成一场有界候选并放入右侧待确认；不会自动采纳，也不会把其他集的完整内容塞进本轮上下文。',
-        inputSchema: workflowPlanEpisodeSceneArgumentsSchema.shape,
-      },
-      async ({ episodeNumber, instruction }) =>
-        runTool(() => this.#startCurrentStage(capability, instruction, episodeNumber)),
-    );
-    server.registerTool(
-      'workflow.confirm_current_stage',
-      {
-        description:
-          '当用户明确表示当前版本没问题、确认这一阶段并希望继续下一步时调用。它会让 Kernel 检查硬门禁，确认当前步骤并进入紧邻下一步；不能因为 Agent 已生成候选就自动调用，也不能代替用户采纳候选。',
-        inputSchema: workflowUserConfirmationArgumentsSchema.shape,
-      },
-      async ({ reason }) => runTool(() => workflow.confirmCurrentStage(reason)),
-    );
-    server.registerTool(
-      'workflow.validate_story',
-      {
-        description:
-          '当用户要求整体检查故事是否成立、有没有硬伤或是否可以进入剧本时调用。它只运行确定性的故事检查，返回必须修复的问题和建议复核项，不会自动修改故事、接受建议或推进阶段。',
-        inputSchema: workflowUserConfirmationArgumentsSchema.shape,
-      },
-      async ({ reason }) => runTool(() => workflow.validateStory(reason)),
-    );
-    server.registerTool(
-      'workflow.prepare_script_handoff',
-      {
-        description:
-          '仅当用户在故事检查通过后明确要求“交给剧本”“开始写分集剧本”时调用。它锁定已确认的故事、剧情规划和检查报告，并完成故事到剧本的正式交接；没有有效通过报告时会拒绝。',
-        inputSchema: workflowUserConfirmationArgumentsSchema.shape,
-      },
-      async ({ reason }) => runTool(() => workflow.prepareScriptHandoff(reason)),
-    );
     return server;
-  }
-
-  async #startCurrentStage(
-    capability: ProjectCapability,
-    instruction: string,
-    episodeNumber?: number,
-  ) {
-    if (capability.projectId === null) {
-      throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
-    }
-    const provider = await this.#resolveStoryAgentProvider(capability);
-    const response = narrativeStartCurrentStoryStageAgentRunResponseSchema.parse(
-      await this.#kernel.request(
-        createNarrativeStartCurrentStoryStageAgentRunRequest(randomUUID(), {
-          ...(episodeNumber === undefined ? {} : { episodeNumber }),
-          idempotencyKey: randomUUID(),
-          instruction,
-          projectId: capability.projectId,
-          provider,
-        }),
-        { timeoutMilliseconds: AGENT_GENERATION_KERNEL_TIMEOUT_MILLISECONDS },
-      ),
-    );
-    if (!response.ok) {
-      throw new ProjectAgentToolError(response.error.code, response.error.message);
-    }
-    return response.result;
   }
 
   async #resolveStoryAgentProvider(capability: ProjectCapability): Promise<StoryAgentProvider> {

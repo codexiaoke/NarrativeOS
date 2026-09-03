@@ -6,10 +6,15 @@ type RuntimeToolStartedEvent = Extract<RuntimeEvent, { readonly type: 'tool.star
 
 const PROJECT_TOOL_NAMES = [
   'project.get_overview',
-  'project.list_sources',
   'story.save_design',
+  'story.revise_design',
   'characters.save_design',
   'characters.revise_design',
+  'narrative.list_storyline',
+  'storyline.get_context',
+  'storyline.save_design',
+  'storyline.revise_design',
+  'project.list_sources',
   'narrative.list_characters',
   'narrative.get_story_knowledge',
   'narrative.apply_story_knowledge_patch',
@@ -18,32 +23,25 @@ const PROJECT_TOOL_NAMES = [
   'plot.get_plan',
   'script.get_episode',
   'screenplay.get_context',
+  'screenplay.revise_episode',
   'screenplay.save_episode',
   'script.get_scene',
-  'script.review_episode_candidate',
-  'script.start_episode_draft',
-  'script.start_remaining_drafts',
+  'storyboard.get_status',
+  'production.prepare_directing_prerequisites',
   'directing.get_scene',
   'directing.start_scene_design',
   'directing.review_scene_candidate',
   'generation.get_scene_readiness',
   'generation.prepare_scene',
   'storyboard.get_shot_candidate',
+  'storyboard.get_scene',
   'storyboard.get_panel_candidate',
   'storyboard.start_scene_shots',
+  'storyboard.autonomously_remake_scene',
   'storyboard.start_scene_board',
   'storyboard.review_scene_shot_candidate',
   'storyboard.review_scene_board_candidate',
   'storyboard.check_scene_continuity',
-  'workflow.cancel_autonomous_creation',
-  'workflow.cancel_story_creation',
-  'workflow.get_autonomous_creation_status',
-  'workflow.get_story_creation_status',
-  'workflow.resume_autonomous_creation',
-  'workflow.get_status',
-  'workflow.start_autonomous_creation',
-  'workflow.start_story_creation',
-  'workflow.start_current_stage',
 ] as const;
 
 type ProjectToolName = (typeof PROJECT_TOOL_NAMES)[number];
@@ -101,7 +99,7 @@ export function projectSpaceFocusFromTool(
       target: { label: '项目素材' },
     };
   }
-  if (toolName === 'story.save_design') {
+  if (toolName === 'story.save_design' || toolName === 'story.revise_design') {
     return {
       ...base,
       moduleId: 'story',
@@ -123,6 +121,19 @@ export function projectSpaceFocusFromTool(
       moduleId: 'story',
       tabId: 'characters',
       target: { label: '人物列表' },
+    };
+  }
+  if (
+    toolName === 'narrative.list_storyline' ||
+    toolName === 'storyline.get_context' ||
+    toolName === 'storyline.save_design' ||
+    toolName === 'storyline.revise_design'
+  ) {
+    return {
+      ...base,
+      moduleId: 'story',
+      tabId: 'storyline',
+      target: { label: '正式故事线' },
     };
   }
   if (toolName === 'narrative.get_story_knowledge') {
@@ -183,6 +194,7 @@ export function projectSpaceFocusFromTool(
   if (
     toolName === 'script.get_episode' ||
     toolName === 'screenplay.get_context' ||
+    toolName === 'screenplay.revise_episode' ||
     toolName === 'screenplay.save_episode'
   ) {
     const episodeNumber = episodeNumberInput(event.input);
@@ -207,27 +219,6 @@ export function projectSpaceFocusFromTool(
       // The gateway intentionally accepts either a Script Scene id or a Scene Contract id
       // under the same argument. The input alone cannot prove which card key is safe to use.
       target: { label: '场景' },
-    };
-  }
-  if (toolName === 'script.start_episode_draft' || toolName === 'script.review_episode_candidate') {
-    const episodeNumber = episodeNumberInput(event.input);
-    if (episodeNumber === null) return null;
-    return {
-      ...base,
-      moduleId: 'production',
-      tabId: 'pending',
-      target: {
-        key: `episode:${String(episodeNumber)}`,
-        label: `第 ${String(episodeNumber)} 集分集剧本`,
-      },
-    };
-  }
-  if (toolName === 'script.start_remaining_drafts') {
-    return {
-      ...base,
-      moduleId: 'production',
-      tabId: 'pending',
-      target: { label: '批量分集剧本' },
     };
   }
   if (
@@ -297,50 +288,6 @@ export function projectSpaceFocusFromTool(
       isPanelTool ? 'panels' : 'shots',
     );
     return { ...base, moduleId: 'production', tabId: 'pending', target };
-  }
-  if (toolName === 'workflow.get_status') {
-    return {
-      ...base,
-      moduleId: 'production',
-      tabId: 'progress',
-      target: { label: '创作进度' },
-    };
-  }
-  if (
-    toolName === 'workflow.start_autonomous_creation' ||
-    toolName === 'workflow.start_story_creation' ||
-    toolName === 'workflow.get_story_creation_status' ||
-    toolName === 'workflow.cancel_story_creation' ||
-    toolName === 'workflow.get_autonomous_creation_status' ||
-    toolName === 'workflow.resume_autonomous_creation' ||
-    toolName === 'workflow.cancel_autonomous_creation'
-  ) {
-    return {
-      ...base,
-      moduleId: 'production',
-      tabId: 'progress',
-      target: {
-        label:
-          toolName === 'workflow.cancel_story_creation'
-            ? '故事创作已停止'
-            : toolName === 'workflow.start_story_creation' ||
-                toolName === 'workflow.get_story_creation_status'
-              ? '故事创作进度'
-              : toolName === 'workflow.cancel_autonomous_creation'
-                ? '一条龙创作已停止'
-                : toolName === 'workflow.resume_autonomous_creation'
-                  ? '一条龙创作继续运行'
-                  : '一条龙创作进度',
-      },
-    };
-  }
-  if (toolName === 'workflow.start_current_stage') {
-    return {
-      ...base,
-      moduleId: 'production',
-      tabId: 'pending',
-      target: { label: '待确认的 AI 候选' },
-    };
   }
   return null;
 }

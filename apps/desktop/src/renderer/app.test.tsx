@@ -176,30 +176,6 @@ const createdProject: ProjectDetails = {
   status: 'active',
 };
 
-const runningAutonomousProject: AutonomousProjectCreationRun = {
-  activeChild: null,
-  activeStageId: 'story',
-  authorization: 'user_scoped_auto_adopt',
-  blocked: null,
-  completedAt: null,
-  completedStageIds: [],
-  createdAt: '2026-09-01T06:45:00.000Z',
-  failure: null,
-  policy: 'auto_adopt_with_gates',
-  progress: {
-    episodes: { completed: 0, total: 0 },
-    scenes: { completed: 0, total: 0 },
-    stages: { completed: 0, total: 2 },
-  },
-  projectId: projects[0]?.projectId ?? '',
-  resumeCount: 0,
-  runId: 'f07c3c61-169d-4e6d-80db-550000000097',
-  status: 'running',
-  target: 'formal_screenplays',
-  updatedAt: '2026-09-01T06:45:00.000Z',
-  version: 1,
-};
-
 function fakeBridge(stored?: RuntimeStoredConversation) {
   let listener: ((event: RuntimeEvent) => void) | undefined;
   return {
@@ -1018,9 +994,8 @@ describe('App', () => {
     });
   });
 
-  it('routes an explicit one-click project request directly to the durable project workflow', async () => {
+  it('keeps an explicit project-wide request in the visible main-agent conversation', async () => {
     const runtime = fakeBridge();
-    runtime.bridge.projects.startAutonomousCreation.mockResolvedValue(runningAutonomousProject);
     render(<App bridge={runtime.bridge} />);
     const input = await screen.findByRole('textbox', { name: '描述你想创作的内容' });
     const instruction = '请一键完成当前项目的正式故事、人物关系和全部分集剧本，不要逐步确认。';
@@ -1028,27 +1003,14 @@ describe('App', () => {
     fireEvent.change(input, { target: { value: instruction } });
     fireEvent.click(screen.getByRole('button', { name: '发送' }));
 
-    await waitFor(() =>
-      expect(runtime.bridge.projects.startAutonomousCreation).toHaveBeenCalledWith({
-        idempotencyKey: expect.any(String),
-        instruction,
-        projectId: projects[0]?.projectId,
-        provider: {
-          baseUrl: 'https://api.deepseek.com',
-          credentialRef: 'nos.credential.ai-provider.deepseek',
-          dataOutboundApproved: true,
-          modelId: 'deepseek-v4-flash',
-          providerId: 'deepseek',
-        },
-        target: 'formal_screenplays',
-      }),
-    );
-    expect(runtime.bridge.projects.getAutonomousCreation).toHaveBeenCalledWith({
-      projectId: projects[0]?.projectId,
-      runId: null,
+    await waitFor(() => {
+      expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ text: instruction }),
+      );
     });
-    expect(runtime.bridge.dsh.sendMessage).not.toHaveBeenCalled();
-    expect(await screen.findByText(/故事与剧本创作已经启动/u)).toBeTruthy();
+    expect(runtime.bridge.projects.getAutonomousCreation).not.toHaveBeenCalled();
+    expect(runtime.bridge.projects.startAutonomousCreation).not.toHaveBeenCalled();
+    expect(runtime.bridge.projects.resumeAutonomousCreation).not.toHaveBeenCalled();
   });
 
   it('keeps a localized AI storyboard revision in the conversational tool workflow', async () => {
@@ -1068,46 +1030,6 @@ describe('App', () => {
     });
     expect(runtime.bridge.projects.startAutonomousCreation).not.toHaveBeenCalled();
     expect(runtime.bridge.projects.resumeAutonomousCreation).not.toHaveBeenCalled();
-  });
-
-  it('routes creation to the newly opened project instead of the previously active conversation', async () => {
-    const runtime = fakeBridge();
-    runtime.bridge.projects.startAutonomousCreation.mockResolvedValue({
-      ...runningAutonomousProject,
-      projectId: projects[1]?.projectId ?? '',
-    });
-    render(<App bridge={runtime.bridge} />);
-
-    fireEvent.click(await screen.findByRole('button', { name: '打开项目：雨夜车站' }));
-    await waitFor(() => {
-      expect(
-        within(screen.getByRole('region', { name: '项目：雨夜车站' }))
-          .getByRole('button', {
-            name: '打开对话：新对话',
-          })
-          .getAttribute('aria-current'),
-      ).toBe('page');
-    });
-    const input = screen.getByRole('textbox', { name: '描述你想创作的内容' });
-    await waitFor(() => expect(input).not.toHaveProperty('disabled', true));
-    const instruction = '请一键完成故事、人物关系和全部分集剧本，不要逐步确认。';
-
-    fireEvent.change(input, { target: { value: instruction } });
-    fireEvent.click(screen.getByRole('button', { name: '发送' }));
-
-    await waitFor(() => {
-      expect(runtime.bridge.projects.startAutonomousCreation).toHaveBeenCalledWith(
-        expect.objectContaining({
-          instruction,
-          projectId: projects[1]?.projectId,
-          target: 'formal_screenplays',
-        }),
-      );
-    });
-    expect(runtime.bridge.projects.getAutonomousCreation).toHaveBeenCalledWith({
-      projectId: projects[1]?.projectId,
-      runId: null,
-    });
   });
 
   it('opens the model settings directly when a message needs missing credentials', async () => {
@@ -1160,48 +1082,6 @@ describe('App', () => {
     ).toBeTruthy();
   });
 
-  it('resumes a blocked one-click run instead of exposing a project conflict', async () => {
-    const runtime = fakeBridge();
-    const blocked: AutonomousProjectCreationRun = {
-      ...runningAutonomousProject,
-      activeStageId: 'story',
-      blocked: {
-        code: 'STORY_CHILD_BLOCKED',
-        episodeContractId: null,
-        message: '故事阶段需要继续处理。',
-        scriptSceneId: null,
-        stageId: 'story',
-      },
-      status: 'blocked',
-    };
-    runtime.bridge.projects.getAutonomousCreation.mockResolvedValue(blocked);
-    runtime.bridge.projects.resumeAutonomousCreation.mockResolvedValue(runningAutonomousProject);
-    render(<App bridge={runtime.bridge} />);
-    const input = await screen.findByRole('textbox', { name: '描述你想创作的内容' });
-
-    fireEvent.change(input, {
-      target: { value: '请继续完成故事、人物关系和全部分集剧本，不要逐步确认。' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: '发送' }));
-
-    await waitFor(() =>
-      expect(runtime.bridge.projects.resumeAutonomousCreation).toHaveBeenCalledWith({
-        idempotencyKey: expect.any(String),
-        projectId: projects[0]?.projectId,
-        provider: {
-          baseUrl: 'https://api.deepseek.com',
-          credentialRef: 'nos.credential.ai-provider.deepseek',
-          dataOutboundApproved: true,
-          modelId: 'deepseek-v4-flash',
-          providerId: 'deepseek',
-        },
-        runId: blocked.runId,
-      }),
-    );
-    expect(runtime.bridge.projects.startAutonomousCreation).not.toHaveBeenCalled();
-    expect(await screen.findByText(/故事与剧本创作已经启动/u)).toBeTruthy();
-  });
-
   it('localizes credential storage failures returned by the desktop bridge', async () => {
     const runtime = fakeBridge();
     runtime.bridge.aiProviders.getCatalog.mockResolvedValue(unconfiguredCatalog);
@@ -1238,48 +1118,41 @@ describe('App', () => {
     act(() => {
       runtime.emit({
         callId: 'internal-tool-call',
-        input: { episodeContractId: '1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f' },
+        input: { episodeNumber: 2 },
         runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
         sessionId,
-        toolName: 'mcp__narrativeos__workflow_get_status_a9b2d9b20c63',
+        toolName: 'mcp__narrativeos__screenplay_get_context_a9b2d9b20c63',
         type: 'tool.started',
       });
       runtime.emit({
         callId: 'internal-tool-call',
         failed: false,
-        output: '{"runId":"16062f06-5170-4507-b515-d6e93d53121b"}',
+        output: '{"episodeNumber":2}',
         runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
         sessionId,
         type: 'tool.completed',
       });
       runtime.emit({
-        callId: 'focused-scene-tool-call',
-        input: { episodeNumber: 2, instruction: '继续下一场。' },
+        callId: 'screenplay-revision-tool-call',
+        input: {
+          elementChanges: [
+            {
+              elementId: '1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f',
+              kind: 'performance',
+              updates: { note: '她把手按在汇款单上。' },
+            },
+          ],
+          episodeNumber: 2,
+        },
         runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
         sessionId,
-        toolName: 'mcp__narrativeos__workflow_plan_episode_scene_a9b2d9b20c63',
+        toolName: 'mcp__narrativeos__screenplay_revise_episode_a9b2d9b20c63',
         type: 'tool.started',
       });
       runtime.emit({
-        callId: 'focused-scene-tool-call',
+        callId: 'screenplay-revision-tool-call',
         failed: false,
-        output: '{"status":"started"}',
-        runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
-        sessionId,
-        type: 'tool.completed',
-      });
-      runtime.emit({
-        callId: 'autonomous-story-tool-call',
-        input: { instruction: '一条龙完成故事。' },
-        runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
-        sessionId,
-        toolName: 'mcp__narrativeos__workflow_start_autonomous_creation_a9b2d9b20c63',
-        type: 'tool.started',
-      });
-      runtime.emit({
-        callId: 'autonomous-story-tool-call',
-        failed: false,
-        output: '{"status":"running"}',
+        output: '{"version":4}',
         runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
         sessionId,
         type: 'tool.completed',
@@ -1291,14 +1164,13 @@ describe('App', () => {
       });
     });
 
-    const card = screen.getByText('检查创作进度').closest('[data-dsh-activity]');
+    const card = screen.getByText('读取项目内容').closest('[data-dsh-activity]');
     expect(card).toBeTruthy();
     expect(card?.textContent).not.toContain('mcp__narrativeos__');
-    expect(card?.textContent).not.toContain('episodeContractId');
+    expect(card?.textContent).not.toContain('elementId');
     expect(card?.textContent).not.toContain('1c2d3e4f');
     expect(card?.textContent).not.toContain('runId');
-    expect(screen.getByText('生成分集场景规划')).toBeTruthy();
-    expect(screen.getByText('启动一条龙创作')).toBeTruthy();
+    expect(screen.getByText('修改正式剧本')).toBeTruthy();
   });
 
   it('restores the latest durable DSH conversation on startup', async () => {

@@ -3,29 +3,15 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import {
   ARTIFACT_LIST_OPERATION,
-  NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION,
-  NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_OPERATION,
-  NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION,
-  NARRATIVE_CREATE_SCRIPT_HANDOFF_OPERATION,
-  NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_OPERATION,
   NARRATIVE_GET_PLOT_PLAN_OPERATION,
   NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
   NARRATIVE_GET_OVERVIEW_OPERATION,
   NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
   NARRATIVE_GET_STRUCTURED_SCRIPT_OPERATION,
   NARRATIVE_GET_WORLD_STATE_OPERATION,
-  NARRATIVE_RUN_STORY_VALIDATION_OPERATION,
-  NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION,
   NARRATIVE_COMMIT_MAIN_AGENT_STORY_CORE_OPERATION,
   NARRATIVE_COMMIT_MAIN_AGENT_CHARACTER_DESIGN_OPERATION,
-  NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION,
-  NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION,
-  NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_OPERATION,
   PROJECT_OPEN_OPERATION,
-  PROJECT_CANCEL_AUTONOMOUS_CREATION_OPERATION,
-  PROJECT_GET_AUTONOMOUS_CREATION_OPERATION,
-  PROJECT_RESUME_AUTONOMOUS_CREATION_OPERATION,
-  PROJECT_START_AUTONOMOUS_CREATION_OPERATION,
   PRODUCTION_EVALUATE_STORYBOARD_CONTINUITY_OPERATION,
   PRODUCTION_GET_SCENE_MEDIA_HANDOFF_OPERATION,
   PRODUCTION_GET_SHOT_WORKSPACE_OPERATION,
@@ -48,7 +34,6 @@ import {
   storyKnowledgeCommitChangeSetRequestSchema,
   storyKnowledgeGetSnapshotRequestSchema,
   type NarrativeOverview,
-  type AutonomousProjectCreationRun,
   type PlotPlanVersion,
   type ProjectDetails,
   type SceneDirectingAgentWorkspace,
@@ -57,8 +42,6 @@ import {
   type StoryboardPanelAgentWorkspace,
   type ScreenplayAgentWorkspace,
   type StoryDevelopmentWorkflow,
-  type StoryFinalizationWorkspace,
-  type StoryValidationReportVersion,
   type TextModelSettings,
   type StructuredScriptDraft,
   type StructuredScriptVersion,
@@ -85,12 +68,7 @@ const STORY_DESIGN_VERSION_ID = '8dcc55f0-b6e3-47cf-9a44-c8417b92d59d';
 const MAIN_BRANCH_ID = '2bfd24c9-7ef8-4865-9a25-41959c614077';
 const MAIN_REALITY_FRAME_ID = '087312ae-50cb-4a91-b9a4-cfa6f60e15a4';
 const PLOT_PLAN_VERSION_ID = 'f21950f1-c9b3-4a2e-a414-895e24463666';
-const VALIDATION_REPORT_ID = '66553115-5d29-4e9d-aa69-c02f0c9de4af';
-const VALIDATION_REPORT_VERSION_ID = 'a96c6949-cf93-4f07-809c-bf6df42fc7bb';
-const SCRIPT_HANDOFF_ID = 'ce29ea2e-e5ec-42e6-8bf9-66581664c98a';
 const SCRIPT_HANDOFF_VERSION_ID = '1956cb42-2cb7-47f4-85b7-14b5d91ac330';
-const CREATIVE_BRIEF_RUN_ID = '2cc37f60-971b-4e8c-883d-5923068d633a';
-const AUTONOMOUS_PROJECT_RUN_ID = '102f4e65-ff35-4f51-a2ee-47f974b52326';
 const AUTONOMOUS_SCENE_RUN_ID = '5d60e2c4-4fcf-4621-aec4-11928d518771';
 const EPISODE_CONTRACT_ID = '45540d50-dc6e-48ba-936c-08137626cc9b';
 const SECOND_EPISODE_CONTRACT_ID = 'f2de6164-2ee2-4ec8-8e2d-8aa06a4b56b3';
@@ -99,8 +77,6 @@ const SCRIPT_VERSION_ID = 'ad51f30b-5015-4e51-90a4-432177d6fca5';
 const SCREENPLAY_RUN_ID = '39533434-0663-49e4-acfa-14917b570f2f';
 const SCREENPLAY_CANDIDATE_ID = '70466a95-9056-4696-bea3-7ad3fbe59bd8';
 const SCREENPLAY_CONTEXT_ID = '609cfc60-0e45-48fa-a9e1-10034efbcdb1';
-const SCREENPLAY_BATCH_ID = 'b5c1173e-e780-45bf-af21-c5aafaf8fd9e';
-const SCREENPLAY_ENTRY_ID = '9b17de93-5006-4dbb-9373-d59501fd84ba';
 const SCRIPT_SCENE_ID = 'ebfa15ad-f3db-4889-b322-f48b5195e9a1';
 const SCENE_CONTRACT_ID = 'ad00c995-6697-4942-a4b0-7ecafdb5b8e6';
 const SCRIPT_BEAT_ID = '239941c7-d74a-493b-abf0-9fdadd4aefc8';
@@ -747,9 +723,6 @@ describe('NarrativeToolGateway', () => {
         'storyline.get_context',
         'script.get_episode',
         'script.get_scene',
-        'script.review_episode_candidate',
-        'script.start_episode_draft',
-        'script.start_remaining_drafts',
         'storyboard.get_scene',
         'storyboard.autonomously_remake_scene',
         'storyboard.check_scene_continuity',
@@ -760,17 +733,11 @@ describe('NarrativeToolGateway', () => {
         'storyboard.review_scene_board_candidate',
         'storyboard.start_scene_board',
         'storyboard.start_scene_shots',
-        'workflow.confirm_current_stage',
-        'workflow.cancel_autonomous_creation',
-        'workflow.get_autonomous_creation_status',
-        'workflow.resume_autonomous_creation',
-        'workflow.get_status',
-        'workflow.plan_episode_scene',
-        'workflow.prepare_script_handoff',
-        'workflow.start_current_stage',
-        'workflow.start_autonomous_creation',
-        'workflow.validate_story',
       ].toSorted(),
+    );
+    expect(catalog.tools).toHaveLength(37);
+    expect(catalog.tools.map((tool) => tool.name).join('\n')).not.toMatch(
+      /^(?:script\.(?:start_|review_episode_candidate)|workflow\.)/mu,
     );
     expect(JSON.stringify(catalog.tools.map((tool) => tool.inputSchema))).not.toContain(
       'projectId',
@@ -778,14 +745,6 @@ describe('NarrativeToolGateway', () => {
     expect(JSON.stringify(catalog.tools.map((tool) => tool.inputSchema))).not.toMatch(
       /storyBaselineId|plotPlanVersionId|validationReportVersionId|projectId|episodeContractId|candidateId|structuredScriptVersionId|scriptSceneId|shotId|panelId|sequenceId|releaseId/u,
     );
-    const autonomousDescription = catalog.tools.find(
-      (tool) => tool.name === 'workflow.start_autonomous_creation',
-    )?.description;
-    expect(autonomousDescription).toContain('人物关系');
-    expect(autonomousDescription).toContain('全部逐集正式剧本');
-    expect(autonomousDescription).toContain('不会生成导演、镜头或分镜');
-    expect(autonomousDescription).toContain('storyboard.autonomously_remake_scene');
-    expect(autonomousDescription).toContain('resume_autonomous_creation');
     const storyDescription = catalog.tools.find(
       (tool) => tool.name === 'story.save_design',
     )?.description;
@@ -846,10 +805,6 @@ describe('NarrativeToolGateway', () => {
       (tool) => tool.name === 'screenplay.save_episode',
     )?.inputSchema;
     expect(JSON.stringify(screenplaySaveSchema)).not.toContain('title');
-    expect(
-      catalog.tools.find((tool) => tool.name === 'workflow.start_current_stage')?.description,
-    ).toContain('已阻塞的一条龙时必须改用 workflow.resume_autonomous_creation');
-
     const result = await client.callTool({ arguments: {}, name: 'narrative.list_characters' });
     expect(result.isError, toolText(result)).not.toBe(true);
     expect(result.structuredContent).toMatchObject({
@@ -1143,7 +1098,7 @@ describe('NarrativeToolGateway', () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it('composes a bounded overview and workflow status from Kernel queries', async () => {
+  it('composes a bounded project overview from Kernel queries', async () => {
     const gateway = await startGateway(kernelRequest());
     const client = await connect(gateway.issue(PROJECT_ID));
 
@@ -1159,49 +1114,6 @@ describe('NarrativeToolGateway', () => {
       },
       narrative: { title: '逆风之海' },
       workflow: { activeStageId: 'creative_brief', progress: { completed: 0, total: 8 } },
-    });
-
-    const workflowResult = await client.callTool({
-      arguments: {},
-      name: 'workflow.get_status',
-    });
-    expect(workflowResult.structuredContent).toMatchObject({
-      workflow: { activeStageLabel: '创作设定', status: 'active' },
-    });
-  });
-
-  it('initializes an empty story and starts the current stage with the selected DSH model', async () => {
-    const request = kernelRequest('cloud-allowed', null);
-    const gateway = await startGateway(request);
-    const client = await connect(
-      gateway.issue(PROJECT_ID, {
-        modelId: 'deepseek-v4-pro',
-        provider: 'deepseek-official',
-        reasoningEffort: 'max',
-      }),
-    );
-
-    const result = await client.callTool({
-      arguments: { instruction: '把这个雨夜车站片段发展成一部悬疑短剧。' },
-      name: 'workflow.start_current_stage',
-    });
-
-    expect(result.isError).not.toBe(true);
-    expect(result.structuredContent).toMatchObject({
-      reviewState: 'pending_user_confirmation',
-      runId: CREATIVE_BRIEF_RUN_ID,
-      stageId: 'creative_brief',
-      status: 'started',
-    });
-    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
-      NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION,
-    ]);
-    const startRequest = request.mock.calls
-      .map(([input]) => input)
-      .find((input) => input.operation === NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION);
-    expect(startRequest?.payload).toMatchObject({
-      instruction: '把这个雨夜车站片段发展成一部悬疑短剧。',
-      provider: { modelId: 'deepseek-v4-pro', providerId: 'deepseek' },
     });
   });
 
@@ -1515,477 +1427,6 @@ describe('NarrativeToolGateway', () => {
     });
   });
 
-  it('starts, reads and cancels one-click project creation without exposing internal identifiers', async () => {
-    const request = kernelRequest('cloud-allowed', null);
-    const gateway = await startGateway(request);
-    const client = await connect(
-      gateway.issue(PROJECT_ID, {
-        modelId: 'deepseek-v4-pro',
-        provider: 'deepseek-official',
-        reasoningEffort: 'max',
-      }),
-    );
-
-    const started = await client.callTool({
-      arguments: { instruction: '一条龙完成这个悬疑短剧，不需要逐步确认。' },
-      name: 'workflow.start_autonomous_creation',
-    });
-    expect(started.isError).not.toBe(true);
-    expect(started.structuredContent).toMatchObject({
-      currentStage: '正式故事',
-      progress: { stages: { completed: 0, total: 2 } },
-      status: 'running',
-    });
-    expect(started.structuredContent).not.toHaveProperty('projectId');
-    expect(started.structuredContent).not.toHaveProperty('runId');
-
-    const status = await client.callTool({
-      arguments: {},
-      name: 'workflow.get_autonomous_creation_status',
-    });
-    expect(status.structuredContent).toMatchObject({ currentStage: '正式故事', status: 'running' });
-
-    const cancelled = await client.callTool({
-      arguments: {},
-      name: 'workflow.cancel_autonomous_creation',
-    });
-    expect(cancelled.structuredContent).toMatchObject({
-      message: expect.stringContaining('已经停止'),
-      status: 'cancelled',
-    });
-    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
-      PROJECT_START_AUTONOMOUS_CREATION_OPERATION,
-      PROJECT_GET_AUTONOMOUS_CREATION_OPERATION,
-      PROJECT_GET_AUTONOMOUS_CREATION_OPERATION,
-      PROJECT_CANCEL_AUTONOMOUS_CREATION_OPERATION,
-    ]);
-    const startRequest = request.mock.calls[0]?.[0];
-    expect(startRequest?.payload).toMatchObject({
-      instruction: '一条龙完成这个悬疑短剧，不需要逐步确认。',
-      projectId: PROJECT_ID,
-      provider: { modelId: 'deepseek-v4-pro', providerId: 'deepseek' },
-      target: 'formal_screenplays',
-    });
-  });
-
-  it('resumes a blocked one-click project creation from its durable checkpoint', async () => {
-    const request = vi.fn(async (input: InternalKernelRequest): Promise<InternalKernelResponse> => {
-      if (input.operation === PROJECT_OPEN_OPERATION) {
-        return {
-          ok: true,
-          operation: input.operation,
-          protocolVersion: PROTOCOL_VERSION,
-          requestId: input.requestId,
-          result: projectDetails('cloud-allowed'),
-        };
-      }
-      if (input.operation === PROJECT_GET_AUTONOMOUS_CREATION_OPERATION) {
-        return {
-          ok: true,
-          operation: input.operation,
-          protocolVersion: PROTOCOL_VERSION,
-          requestId: input.requestId,
-          result: autonomousProjectRun('blocked'),
-        };
-      }
-      if (input.operation === PROJECT_RESUME_AUTONOMOUS_CREATION_OPERATION) {
-        return {
-          ok: true,
-          operation: input.operation,
-          protocolVersion: PROTOCOL_VERSION,
-          requestId: input.requestId,
-          result: autonomousProjectRun('running'),
-        };
-      }
-      throw new Error(`Unexpected Kernel operation: ${input.operation}`);
-    });
-    const gateway = await startGateway(request);
-    const client = await connect(gateway.issue(PROJECT_ID));
-
-    const status = await client.callTool({
-      arguments: {},
-      name: 'workflow.get_autonomous_creation_status',
-    });
-    expect(status.structuredContent).toMatchObject({
-      blocker: { message: expect.stringContaining('模型配置不可用'), stage: '正式故事' },
-      status: 'blocked',
-    });
-    expect(JSON.stringify(status.structuredContent)).not.toContain(AUTONOMOUS_PROJECT_RUN_ID);
-
-    const result = await client.callTool({
-      arguments: {},
-      name: 'workflow.resume_autonomous_creation',
-    });
-
-    expect(result.isError).not.toBe(true);
-    expect(result.structuredContent).toMatchObject({ currentStage: '正式故事', status: 'running' });
-    expect(result.structuredContent).not.toHaveProperty('runId');
-    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
-      PROJECT_GET_AUTONOMOUS_CREATION_OPERATION,
-      PROJECT_GET_AUTONOMOUS_CREATION_OPERATION,
-      PROJECT_RESUME_AUTONOMOUS_CREATION_OPERATION,
-    ]);
-    expect(request.mock.calls[2]?.[0].payload).toMatchObject({
-      projectId: PROJECT_ID,
-      runId: AUTONOMOUS_PROJECT_RUN_ID,
-    });
-  });
-
-  it('passes an ordinary episode number through the focused scene-planning entry point', async () => {
-    const request = kernelRequest();
-    const gateway = await startGateway(request);
-    const client = await connect(gateway.issue(PROJECT_ID));
-
-    const result = await client.callTool({
-      arguments: { episodeNumber: 2, instruction: '继续完成第二集的下一场。' },
-      name: 'workflow.plan_episode_scene',
-    });
-
-    expect(result.isError).not.toBe(true);
-    const startRequest = request.mock.calls
-      .map(([input]) => input)
-      .find((input) => input.operation === NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION);
-    expect(startRequest?.payload).toMatchObject({
-      episodeNumber: 2,
-      instruction: '继续完成第二集的下一场。',
-    });
-    expect(startRequest?.payload).not.toHaveProperty('episodeContractId');
-  });
-
-  it('confirms the current version and enters the next step from an ordinary user decision', async () => {
-    const request = confirmStageRequest();
-    const gateway = await startGateway(request);
-    const client = await connect(gateway.issue(PROJECT_ID));
-
-    const result = await client.callTool({
-      arguments: { reason: '这些场景已经能把姐妹重逢的前因后果讲清楚了，继续检查整个故事。' },
-      name: 'workflow.confirm_current_stage',
-    });
-
-    expect(result.isError).not.toBe(true);
-    expect(result.structuredContent).toMatchObject({
-      confirmed: '场景规划',
-      next: '故事检查',
-      status: 'advanced',
-    });
-    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
-      PROJECT_OPEN_OPERATION,
-      NARRATIVE_GET_OVERVIEW_OPERATION,
-      NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
-      NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION,
-      NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION,
-    ]);
-    const completion = request.mock.calls
-      .map(([input]) => input)
-      .find((input) => input.operation === NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION);
-    expect(completion?.payload).toMatchObject({
-      reason: '这些场景已经能把姐妹重逢的前因后果讲清楚了，继续检查整个故事。',
-      stageId: 'scene_planning',
-    });
-  });
-
-  it('checks the locked story inputs and returns bounded repair advice for a natural request', async () => {
-    const request = validationRequest(blockedValidationReport);
-    const gateway = await startGateway(request);
-    const client = await connect(gateway.issue(PROJECT_ID));
-
-    const result = await client.callTool({
-      arguments: { reason: '故事差不多了，帮我看看人物动机和前后因果有没有硬伤。' },
-      name: 'workflow.validate_story',
-    });
-
-    expect(result.isError).not.toBe(true);
-    expect(result.structuredContent).toMatchObject({
-      findings: [
-        {
-          code: 'PLOT_MISSING_BEATS',
-          findingId: `${VALIDATION_REPORT_VERSION_ID}:finding:1`,
-          ownerId: PLOT_PLAN_VERSION_ID,
-          ownerKind: 'plot_plan',
-          repair: '回到场景规划，补齐顾鸣发现旧船票后的行动节拍。',
-          repairArea: '场景规划',
-          severity: '必须修复',
-        },
-      ],
-      hardIssueCount: 1,
-      status: 'blocked',
-      validationReportId: VALIDATION_REPORT_ID,
-      validationReportVersionId: VALIDATION_REPORT_VERSION_ID,
-    });
-    const validation = request.mock.calls
-      .map(([input]) => input)
-      .find((input) => input.operation === NARRATIVE_RUN_STORY_VALIDATION_OPERATION);
-    expect(validation?.payload).toMatchObject({
-      expectedPlotPlanVersionId: PLOT_PLAN_VERSION_ID,
-      expectedStoryBaselineId: STORY_BASELINE_ID,
-      reason: '故事差不多了，帮我看看人物动机和前后因果有没有硬伤。',
-    });
-  });
-
-  it('locks a passing story for screenplay after an explicit user handoff request', async () => {
-    const request = scriptHandoffRequest(false);
-    const gateway = await startGateway(request);
-    const client = await connect(gateway.issue(PROJECT_ID));
-
-    const result = await client.callTool({
-      arguments: { reason: '检查结果我接受，把现在这个版本交给剧本，接着写每一集。' },
-      name: 'workflow.prepare_script_handoff',
-    });
-
-    expect(result.isError).not.toBe(true);
-    expect(result.structuredContent).toMatchObject({
-      message: expect.stringContaining('剧本可以从这个版本继续创作'),
-      progress: { completed: 8, stale: 0, total: 8 },
-      status: 'ready',
-    });
-    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
-      PROJECT_OPEN_OPERATION,
-      NARRATIVE_GET_OVERVIEW_OPERATION,
-      NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
-      NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
-      NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_OPERATION,
-      NARRATIVE_CREATE_SCRIPT_HANDOFF_OPERATION,
-      NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION,
-    ]);
-    const handoff = request.mock.calls
-      .map(([input]) => input)
-      .find((input) => input.operation === NARRATIVE_CREATE_SCRIPT_HANDOFF_OPERATION);
-    expect(handoff?.payload).toMatchObject({
-      expectedPlotPlanVersionId: PLOT_PLAN_VERSION_ID,
-      expectedStoryBaselineId: STORY_BASELINE_ID,
-      reason: '检查结果我接受，把现在这个版本交给剧本，接着写每一集。',
-      validationReportVersionId: VALIDATION_REPORT_VERSION_ID,
-    });
-  });
-
-  it('treats a repeated handoff request as already ready without another write', async () => {
-    const request = scriptHandoffRequest(true);
-    const gateway = await startGateway(request);
-    const client = await connect(gateway.issue(PROJECT_ID));
-
-    const result = await client.callTool({
-      arguments: { reason: '继续从已经确认的版本写剧本。' },
-      name: 'workflow.prepare_script_handoff',
-    });
-
-    expect(result.isError).not.toBe(true);
-    expect(result.structuredContent).toMatchObject({ status: 'already_ready' });
-    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
-      PROJECT_OPEN_OPERATION,
-      NARRATIVE_GET_OVERVIEW_OPERATION,
-      NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
-      NARRATIVE_GET_STORY_WORKFLOW_OPERATION,
-      NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_OPERATION,
-    ]);
-  });
-
-  it('locks the selected non-DeepSeek Profile endpoint and credential into the Agent run', async () => {
-    const request = kernelRequest('cloud-allowed', null);
-    const modelSettings: TextModelSettings = {
-      profiles: [
-        {
-          authentication: {
-            credentialRef: 'nos.credential.ai-provider.openai-main',
-            kind: 'api-key',
-          },
-          baseUrl: 'https://api.openai.com/v1',
-          catalogProviderId: 'openai',
-          displayName: 'OpenAI',
-          id: 'openai-main',
-          maxImageBytes: 20 * 1_024 * 1_024,
-          models: [
-            {
-              contextWindow: 400_000,
-              description: 'OpenAI model',
-              id: 'gpt-test',
-              input: ['text'],
-              maxOutputTokens: 128_000,
-              name: 'GPT Test',
-              reasoningEfforts: ['off', 'high'],
-            },
-          ],
-          protocol: 'dsh-catalog',
-          requestTimeoutMs: 120_000,
-          source: 'dsh-catalog',
-        },
-      ],
-      revision: 2,
-      selection: {
-        modelId: 'gpt-test',
-        providerId: 'openai-main',
-        reasoningEffort: 'high',
-      },
-      updatedAt: NOW,
-    };
-    const gateway = await startGateway(request, { get: async () => modelSettings });
-    const client = await connect(
-      gateway.issue(PROJECT_ID, {
-        modelId: 'gpt-test',
-        provider: 'openai-main',
-        reasoningEffort: 'high',
-      }),
-    );
-
-    const result = await client.callTool({
-      arguments: { instruction: '生成一个待确认的故事核心候选。' },
-      name: 'workflow.start_current_stage',
-    });
-
-    expect(result.isError).not.toBe(true);
-    const startRequest = request.mock.calls
-      .map(([input]) => input)
-      .find((input) => input.operation === NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION);
-    expect(startRequest?.payload).toMatchObject({
-      provider: {
-        baseUrl: 'https://api.openai.com/v1',
-        credentialRef: 'nos.credential.ai-provider.openai-main',
-        modelId: 'gpt-test',
-        providerId: 'openai-main',
-      },
-    });
-  });
-
-  it('starts one screenplay episode from an ordinary creator request and hides Kernel IDs', async () => {
-    const request = screenplayRequest();
-    const gateway = await startGateway(request);
-    const client = await connect(
-      gateway.issue(PROJECT_ID, {
-        modelId: 'deepseek-v4-pro',
-        provider: 'deepseek-official',
-        reasoningEffort: 'max',
-      }),
-    );
-
-    const result = await client.callTool({
-      arguments: {
-        episodeNumber: 1,
-        instruction: '先把第一集写出来，动作和对白都克制一点，别急着解释幽灵船。',
-      },
-      name: 'script.start_episode_draft',
-    });
-
-    expect(result.isError).not.toBe(true);
-    expect(result.structuredContent).toEqual({
-      contractVersion: 1,
-      episode: { episodeNumber: 1, state: 'generating', title: '雾灯' },
-      message: '第 1 集“雾灯”已经开始写作，完成后会出现在右侧待确认。',
-      status: 'running',
-    });
-    expect(JSON.stringify(result.structuredContent)).not.toMatch(
-      /candidateId|episodeContractId|runId|rationale|structuredScriptVersionId/u,
-    );
-    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
-      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
-      NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION,
-    ]);
-    const startRequest = request.mock.calls
-      .map(([input]) => input)
-      .find((input) => input.operation === NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION);
-    expect(startRequest?.payload).toMatchObject({
-      episodeContractId: EPISODE_CONTRACT_ID,
-      instruction: '先把第一集写出来，动作和对白都克制一点，别急着解释幽灵船。',
-      provider: { modelId: 'deepseek-v4-pro', providerId: 'deepseek' },
-    });
-  });
-
-  it('starts the durable remaining-episode batch from a natural continuation request', async () => {
-    const request = screenplayRequest();
-    const gateway = await startGateway(request);
-    const client = await connect(gateway.issue(PROJECT_ID));
-
-    const result = await client.callTool({
-      arguments: { instruction: '把剩下已经规划好的分集继续写完，保持人物说话习惯。' },
-      name: 'script.start_remaining_drafts',
-    });
-
-    expect(result.isError).not.toBe(true);
-    expect(result.structuredContent).toMatchObject({
-      episodeCount: 1,
-      progress: { failed: 0, queued: 1, reviewable: 0, running: 0 },
-      status: 'running',
-    });
-    const batchRequest = request.mock.calls
-      .map(([input]) => input)
-      .find((input) => input.operation === NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_OPERATION);
-    expect(batchRequest?.payload).toMatchObject({
-      episodeContractIds: [],
-      instruction: '把剩下已经规划好的分集继续写完，保持人物说话习惯。',
-    });
-  });
-
-  it('adopts only the requested episode pending candidate after an explicit user decision', async () => {
-    const request = screenplayRequest('actionable');
-    const gateway = await startGateway(request);
-    const client = await connect(gateway.issue(PROJECT_ID));
-
-    const result = await client.callTool({
-      arguments: { decision: 'adopt', episodeNumber: 1 },
-      name: 'script.review_episode_candidate',
-    });
-
-    expect(result.isError).not.toBe(true);
-    expect(result.structuredContent).toEqual({
-      contractVersion: 1,
-      episode: { episodeNumber: 1, state: 'draft', title: '雾灯', version: 1 },
-      message: '第 1 集“雾灯”已经采用并成为正式剧本草稿。',
-      status: 'adopted',
-    });
-    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
-      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
-      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
-      NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_OPERATION,
-    ]);
-    const adoption = request.mock.calls
-      .map(([input]) => input)
-      .find((input) => input.operation === NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_OPERATION);
-    expect(adoption?.payload).toMatchObject({ candidateId: SCREENPLAY_CANDIDATE_ID });
-    expect(JSON.stringify(result.structuredContent)).not.toMatch(
-      /candidateId|rationale|VersionId/u,
-    );
-  });
-
-  it('rejects a stale screenplay candidate instead of writing an outdated draft', async () => {
-    const request = screenplayRequest('stale');
-    const gateway = await startGateway(request);
-    const client = await connect(gateway.issue(PROJECT_ID));
-
-    const result = await client.callTool({
-      arguments: { decision: 'adopt', episodeNumber: 1 },
-      name: 'script.review_episode_candidate',
-    });
-
-    expect(result.isError).toBe(true);
-    expect(toolText(result)).toContain('SCREENPLAY_CANDIDATE_STALE');
-    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
-      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
-      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
-    ]);
-  });
-
-  it('lets the creator discard one screenplay candidate without changing the formal draft', async () => {
-    const request = screenplayRequest('actionable');
-    const gateway = await startGateway(request);
-    const client = await connect(gateway.issue(PROJECT_ID));
-
-    const result = await client.callTool({
-      arguments: { decision: 'reject', episodeNumber: 1 },
-      name: 'script.review_episode_candidate',
-    });
-
-    expect(result.isError).not.toBe(true);
-    expect(result.structuredContent).toEqual({
-      contractVersion: 1,
-      episode: { episodeNumber: 1, state: 'reviewable', title: '雾灯' },
-      message: '已放弃第 1 集“雾灯”的这个候选版本。',
-      status: 'rejected',
-    });
-    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
-      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
-      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
-      NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION,
-    ]);
-  });
-
   it('starts scene directing from an ordinary creator request without exposing Kernel IDs', async () => {
     const request = directingRequest();
     const gateway = await startGateway(request);
@@ -2284,24 +1725,6 @@ describe('NarrativeToolGateway', () => {
     ]);
   });
 
-  it('explains a missing episode without starting a screenplay run', async () => {
-    const request = screenplayRequest();
-    const gateway = await startGateway(request);
-    const client = await connect(gateway.issue(PROJECT_ID));
-
-    const result = await client.callTool({
-      arguments: { episodeNumber: 9, instruction: '把第九集写出来。' },
-      name: 'script.start_episode_draft',
-    });
-
-    expect(result.isError).toBe(true);
-    expect(toolText(result)).toContain('EPISODE_NOT_FOUND');
-    expect(toolText(result)).toContain('当前剧情规划里没有第 9 集');
-    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
-      NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION,
-    ]);
-  });
-
   it('returns explicit empty plot, script and source states', async () => {
     const gateway = await startGateway(kernelRequest());
     const client = await connect(gateway.issue(PROJECT_ID));
@@ -2485,21 +1908,6 @@ describe('NarrativeToolGateway', () => {
     expect(localOnlyResult.isError).toBe(true);
     expect(toolText(localOnlyResult)).toContain('PROJECT_DATA_CLOUD_RESTRICTED');
     expect(request).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not start one-click creation without a project-bound capability', async () => {
-    const request = kernelRequest();
-    const gateway = await startGateway(request);
-    const client = await connect(gateway.issue(null));
-
-    const result = await client.callTool({
-      arguments: { instruction: '一条龙完成故事。' },
-      name: 'workflow.start_autonomous_creation',
-    });
-
-    expect(result.isError).toBe(true);
-    expect(toolText(result)).toContain('PROJECT_REQUIRED');
-    expect(request).not.toHaveBeenCalled();
   });
 
   it('returns an explicit empty result when the project narrative is not initialized', async () => {
@@ -3040,58 +2448,6 @@ function kernelRequest(
         result: storyWorkflow,
       };
     }
-    if (request.operation === NARRATIVE_START_CURRENT_STORY_STAGE_AGENT_RUN_OPERATION) {
-      return {
-        ok: true,
-        operation: request.operation,
-        protocolVersion: PROTOCOL_VERSION,
-        requestId: request.requestId,
-        result: {
-          contractVersion: 1,
-          message: '受限创作子 Agent 已启动。',
-          reviewState: 'pending_user_confirmation',
-          runId: CREATIVE_BRIEF_RUN_ID,
-          stageId: 'creative_brief',
-          status: 'started',
-        },
-      };
-    }
-    if (request.operation === PROJECT_START_AUTONOMOUS_CREATION_OPERATION) {
-      return {
-        ok: true,
-        operation: request.operation,
-        protocolVersion: PROTOCOL_VERSION,
-        requestId: request.requestId,
-        result: autonomousProjectRun('running'),
-      };
-    }
-    if (request.operation === PROJECT_GET_AUTONOMOUS_CREATION_OPERATION) {
-      return {
-        ok: true,
-        operation: request.operation,
-        protocolVersion: PROTOCOL_VERSION,
-        requestId: request.requestId,
-        result: autonomousProjectRun('running'),
-      };
-    }
-    if (request.operation === PROJECT_RESUME_AUTONOMOUS_CREATION_OPERATION) {
-      return {
-        ok: true,
-        operation: request.operation,
-        protocolVersion: PROTOCOL_VERSION,
-        requestId: request.requestId,
-        result: autonomousProjectRun('running'),
-      };
-    }
-    if (request.operation === PROJECT_CANCEL_AUTONOMOUS_CREATION_OPERATION) {
-      return {
-        ok: true,
-        operation: request.operation,
-        protocolVersion: PROTOCOL_VERSION,
-        requestId: request.requestId,
-        result: autonomousProjectRun('cancelled'),
-      };
-    }
     if (request.operation === ARTIFACT_LIST_OPERATION) {
       return {
         ok: true,
@@ -3169,78 +2525,6 @@ function kernelRequest(
           state: 'empty',
         },
       };
-    }
-    throw new Error(`Unexpected Kernel operation: ${request.operation}`);
-  });
-}
-
-function autonomousProjectRun(
-  status: AutonomousProjectCreationRun['status'],
-): AutonomousProjectCreationRun {
-  const terminal = status === 'cancelled' || status === 'completed' || status === 'failed';
-  return {
-    activeChild: null,
-    activeStageId: terminal ? null : 'story',
-    authorization: 'user_scoped_auto_adopt',
-    blocked:
-      status === 'blocked'
-        ? {
-            code: 'MODEL_UNAVAILABLE',
-            episodeContractId: null,
-            message: 'Internal model error for 102f4e65-ff35-4f51-a2ee-47f974b52326.',
-            scriptSceneId: null,
-            stageId: 'story',
-          }
-        : null,
-    completedAt: terminal ? NOW : null,
-    completedStageIds: [],
-    createdAt: NOW,
-    failure:
-      status === 'failed' ? { code: 'PROJECT_FAILED', message: 'Internal project error.' } : null,
-    policy: 'auto_adopt_with_gates',
-    progress: {
-      episodes: { completed: 0, total: 0 },
-      scenes: { completed: 0, total: 0 },
-      stages: { completed: 0, total: 2 },
-    },
-    projectId: PROJECT_ID,
-    resumeCount: 0,
-    runId: AUTONOMOUS_PROJECT_RUN_ID,
-    status,
-    target: 'formal_screenplays',
-    updatedAt: NOW,
-    version: status === 'cancelled' ? 2 : 1,
-  };
-}
-
-function screenplayRequest(readiness: 'actionable' | 'none' | 'stale' = 'none') {
-  return vi.fn(async (request: InternalKernelRequest): Promise<InternalKernelResponse> => {
-    if (request.operation === NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION) {
-      const payload = request.payload as { readonly episodeContractId: string | null };
-      return screenplayWorkspaceSuccess(
-        request,
-        payload.episodeContractId === null
-          ? screenplayOverviewWorkspace
-          : screenplayCandidateWorkspace(readiness),
-      );
-    }
-    if (request.operation === NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION) {
-      return screenplayWorkspaceSuccess(request, screenplayRunningWorkspace);
-    }
-    if (request.operation === NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_OPERATION) {
-      return screenplayWorkspaceSuccess(request, screenplayBatchWorkspace);
-    }
-    if (request.operation === NARRATIVE_ADOPT_SCREENPLAY_AGENT_CANDIDATE_OPERATION) {
-      return {
-        ok: true,
-        operation: request.operation,
-        protocolVersion: PROTOCOL_VERSION,
-        requestId: request.requestId,
-        result: { script: structuredScriptVersion, workspace: screenplayAdoptedWorkspace },
-      };
-    }
-    if (request.operation === NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION) {
-      return screenplayWorkspaceSuccess(request, screenplayRejectedWorkspace);
     }
     throw new Error(`Unexpected Kernel operation: ${request.operation}`);
   });
@@ -3491,160 +2775,8 @@ function screenplayWorkspaceSuccess(
   request: InternalKernelRequest,
   workspace: ScreenplayAgentWorkspace,
 ): InternalKernelResponse {
-  if (
-    request.operation !== NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION &&
-    request.operation !== NARRATIVE_START_SCREENPLAY_AGENT_RUN_OPERATION &&
-    request.operation !== NARRATIVE_START_SCREENPLAY_GENERATION_BATCH_OPERATION &&
-    request.operation !== NARRATIVE_REJECT_SCREENPLAY_AGENT_CANDIDATE_OPERATION
-  ) {
+  if (request.operation !== NARRATIVE_GET_SCREENPLAY_AGENT_WORKSPACE_OPERATION)
     throw new Error('Expected screenplay workspace operation.');
-  }
-  return {
-    ok: true,
-    operation: request.operation,
-    protocolVersion: PROTOCOL_VERSION,
-    requestId: request.requestId,
-    result: workspace,
-  };
-}
-
-function confirmStageRequest() {
-  const before = workflowAt('scene_planning', 5, 10);
-  const completed = workflowAt('scene_planning', 6, 11);
-  const activated = workflowAt('validation', 6, 12);
-  return vi.fn(async (request: InternalKernelRequest): Promise<InternalKernelResponse> => {
-    if (request.operation === PROJECT_OPEN_OPERATION)
-      return projectOpenSuccess(request, 'cloud-allowed');
-    if (request.operation === NARRATIVE_GET_OVERVIEW_OPERATION) return overviewSuccess(request);
-    if (request.operation === NARRATIVE_GET_STORY_WORKFLOW_OPERATION)
-      return workflowSuccess(request, before);
-    if (request.operation === NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION)
-      return workflowSuccess(request, completed);
-    if (request.operation === NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION)
-      return workflowSuccess(request, activated);
-    throw new Error(`Unexpected Kernel operation: ${request.operation}`);
-  });
-}
-
-function validationRequest(report: StoryValidationReportVersion) {
-  const workflow = workflowAt('validation', 6, 12);
-  let workflowReads = 0;
-  return vi.fn(async (request: InternalKernelRequest): Promise<InternalKernelResponse> => {
-    if (request.operation === PROJECT_OPEN_OPERATION)
-      return projectOpenSuccess(request, 'cloud-allowed');
-    if (request.operation === NARRATIVE_GET_OVERVIEW_OPERATION) return overviewSuccess(request);
-    if (request.operation === NARRATIVE_GET_STORY_WORKFLOW_OPERATION) {
-      workflowReads += 1;
-      return workflowSuccess(request, workflow);
-    }
-    if (request.operation === NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_OPERATION) {
-      return finalizationSuccess(request, {
-        currentHandoff: null,
-        currentReport: null,
-        handoffIsCurrent: false,
-        projectId: PROJECT_ID,
-        reportIsCurrent: false,
-      });
-    }
-    if (request.operation === NARRATIVE_RUN_STORY_VALIDATION_OPERATION) {
-      expect(workflowReads).toBe(2);
-      return {
-        ok: true,
-        operation: request.operation,
-        protocolVersion: PROTOCOL_VERSION,
-        requestId: request.requestId,
-        result: report,
-      };
-    }
-    throw new Error(`Unexpected Kernel operation: ${request.operation}`);
-  });
-}
-
-function scriptHandoffRequest(alreadyReady: boolean) {
-  const workflow = workflowAt('script_handoff', alreadyReady ? 8 : 7, 14);
-  const completed = workflowAt('script_handoff', 8, 15);
-  const workspace: StoryFinalizationWorkspace = {
-    currentHandoff: alreadyReady ? scriptHandoff : null,
-    currentReport: passingValidationReport,
-    handoffIsCurrent: alreadyReady,
-    projectId: PROJECT_ID,
-    reportIsCurrent: true,
-  };
-  return vi.fn(async (request: InternalKernelRequest): Promise<InternalKernelResponse> => {
-    if (request.operation === PROJECT_OPEN_OPERATION)
-      return projectOpenSuccess(request, 'cloud-allowed');
-    if (request.operation === NARRATIVE_GET_OVERVIEW_OPERATION) return overviewSuccess(request);
-    if (request.operation === NARRATIVE_GET_STORY_WORKFLOW_OPERATION)
-      return workflowSuccess(request, workflow);
-    if (request.operation === NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_OPERATION)
-      return finalizationSuccess(request, workspace);
-    if (request.operation === NARRATIVE_CREATE_SCRIPT_HANDOFF_OPERATION) {
-      return {
-        ok: true,
-        operation: request.operation,
-        protocolVersion: PROTOCOL_VERSION,
-        requestId: request.requestId,
-        result: scriptHandoff,
-      };
-    }
-    if (request.operation === NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION)
-      return workflowSuccess(request, completed);
-    throw new Error(`Unexpected Kernel operation: ${request.operation}`);
-  });
-}
-
-function projectOpenSuccess(
-  request: InternalKernelRequest,
-  privacy: 'cloud-allowed' | 'local-only',
-): InternalKernelResponse {
-  if (request.operation !== PROJECT_OPEN_OPERATION) throw new Error('Expected project open.');
-  return {
-    ok: true,
-    operation: request.operation,
-    protocolVersion: PROTOCOL_VERSION,
-    requestId: request.requestId,
-    result: projectDetails(privacy),
-  };
-}
-
-function overviewSuccess(request: InternalKernelRequest): InternalKernelResponse {
-  if (request.operation !== NARRATIVE_GET_OVERVIEW_OPERATION)
-    throw new Error('Expected narrative overview.');
-  return {
-    ok: true,
-    operation: request.operation,
-    protocolVersion: PROTOCOL_VERSION,
-    requestId: request.requestId,
-    result: narrativeOverview,
-  };
-}
-
-function workflowSuccess(
-  request: InternalKernelRequest,
-  workflow: StoryDevelopmentWorkflow,
-): InternalKernelResponse {
-  if (
-    request.operation !== NARRATIVE_GET_STORY_WORKFLOW_OPERATION &&
-    request.operation !== NARRATIVE_COMPLETE_STORY_WORKFLOW_STAGE_OPERATION &&
-    request.operation !== NARRATIVE_ACTIVATE_STORY_WORKFLOW_STAGE_OPERATION
-  ) {
-    throw new Error('Expected story workflow operation.');
-  }
-  return {
-    ok: true,
-    operation: request.operation,
-    protocolVersion: PROTOCOL_VERSION,
-    requestId: request.requestId,
-    result: workflow,
-  };
-}
-
-function finalizationSuccess(
-  request: InternalKernelRequest,
-  workspace: StoryFinalizationWorkspace,
-): InternalKernelResponse {
-  if (request.operation !== NARRATIVE_GET_STORY_FINALIZATION_WORKSPACE_OPERATION)
-    throw new Error('Expected finalization workspace.');
   return {
     ok: true,
     operation: request.operation,
@@ -3762,148 +2894,6 @@ const storyWorkflow: StoryDevelopmentWorkflow = {
   version: 0,
   workflowRunId: null,
 };
-
-const blockedValidationReport: StoryValidationReportVersion = {
-  contentHash: 'a'.repeat(64),
-  createdAt: NOW,
-  findings: [
-    {
-      code: 'PLOT_MISSING_BEATS',
-      message: '顾鸣发现旧船票后没有行动节拍，人物动机无法落到场面里。',
-      ownerId: PLOT_PLAN_VERSION_ID,
-      ownerKind: 'plot_plan',
-      remediation: {
-        instruction: '回到场景规划，补齐顾鸣发现旧船票后的行动节拍。',
-        stageId: 'scene_planning',
-      },
-      severity: 'hard',
-    },
-  ],
-  ontologyReleaseId: 'core:narrative:v1',
-  plotPlanVersionId: PLOT_PLAN_VERSION_ID,
-  projectId: PROJECT_ID,
-  reason: '检查人物动机和前后因果。',
-  status: 'blocked',
-  storyBaselineId: STORY_BASELINE_ID,
-  targetCanonScopeId: CANON_SCOPE_ID,
-  validationReportId: VALIDATION_REPORT_ID,
-  validationReportVersionId: VALIDATION_REPORT_VERSION_ID,
-  version: 1,
-};
-
-const passingValidationReport: StoryValidationReportVersion = {
-  ...blockedValidationReport,
-  contentHash: 'b'.repeat(64),
-  findings: [],
-  reason: '检查通过，准备进入剧本。',
-  status: 'passing',
-};
-
-const scriptHandoff: NonNullable<StoryFinalizationWorkspace['currentHandoff']> = {
-  contentHash: 'c'.repeat(64),
-  createdAt: NOW,
-  ontologyReleaseId: 'core:narrative:v1',
-  plotPlanVersionId: PLOT_PLAN_VERSION_ID,
-  projectId: PROJECT_ID,
-  reason: '把当前版本交给剧本继续创作。',
-  scriptHandoffId: SCRIPT_HANDOFF_ID,
-  scriptHandoffVersionId: SCRIPT_HANDOFF_VERSION_ID,
-  status: 'ready',
-  storyBaselineId: STORY_BASELINE_ID,
-  targetCanonScopeId: CANON_SCOPE_ID,
-  validationReportVersionId: VALIDATION_REPORT_VERSION_ID,
-  version: 1,
-};
-
-function workflowAt(
-  activeStageId: StoryDevelopmentWorkflow['activeStageId'],
-  completedCount: number,
-  version: number,
-): StoryDevelopmentWorkflow {
-  return {
-    activeStageId,
-    definitionReleaseId: STORY_DEVELOPMENT_WORKFLOW_DEFINITION_RELEASE_ID,
-    progress: { completed: completedCount, stale: 0, total: 8 },
-    projectId: PROJECT_ID,
-    stages: workflowStageIds.map((stageId, index) => ({
-      completion:
-        index < completedCount
-          ? {
-              completedAt: NOW,
-              completedBy: 'user',
-              completionId: completionId(index),
-              output: {
-                fingerprint: index.toString(16).repeat(64),
-                metrics: {
-                  beats: stageId === 'scene_planning' ? 8 : 0,
-                  characters: stageId === 'world_building' ? 3 : 0,
-                  scenes: stageId === 'scene_planning' ? 5 : 0,
-                },
-                refs: refsForStage(stageId),
-              },
-              reason: `确认${stageLabelForTest(stageId)}。`,
-              stageId,
-              workflowVersion: index + 1,
-            }
-          : null,
-      description: `${stageLabelForTest(stageId)}的创作说明。`,
-      isActive: stageId === activeStageId,
-      label: stageLabelForTest(stageId),
-      readiness:
-        index < completedCount ? 'complete' : index === completedCount ? 'ready' : 'blocked',
-      requirements: [],
-      stageId,
-      staleReason: null,
-    })),
-    status: completedCount === 8 ? 'complete' : 'active',
-    updatedAt: NOW,
-    version,
-    workflowRunId: '5527817e-5674-43c7-8c9f-fb29c4c6a861',
-  };
-}
-
-function completionId(index: number): string {
-  return `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`;
-}
-
-function refsForStage(
-  stageId: StoryDevelopmentWorkflow['activeStageId'],
-): NonNullable<StoryDevelopmentWorkflow['stages'][number]['completion']>['output']['refs'] {
-  if (stageId === 'world_building' || stageId === 'storyline') {
-    return [{ kind: 'story_baseline', refId: STORY_BASELINE_ID }];
-  }
-  if (stageId === 'plot_structure' || stageId === 'scene_planning') {
-    return [{ kind: 'plot_plan_version', refId: PLOT_PLAN_VERSION_ID }];
-  }
-  if (stageId === 'validation') {
-    return [
-      { kind: 'validation_report_version', refId: VALIDATION_REPORT_VERSION_ID },
-      { kind: 'story_baseline', refId: STORY_BASELINE_ID },
-      { kind: 'plot_plan_version', refId: PLOT_PLAN_VERSION_ID },
-    ];
-  }
-  if (stageId === 'script_handoff') {
-    return [
-      { kind: 'script_handoff_version', refId: SCRIPT_HANDOFF_VERSION_ID },
-      { kind: 'story_baseline', refId: STORY_BASELINE_ID },
-      { kind: 'plot_plan_version', refId: PLOT_PLAN_VERSION_ID },
-    ];
-  }
-  return [];
-}
-
-function stageLabelForTest(stageId: StoryDevelopmentWorkflow['activeStageId']): string {
-  return {
-    creative_brief: '创作设定',
-    plot_structure: '剧情结构',
-    scene_planning: '场景规划',
-    script_handoff: '剧本交接',
-    storyline: '故事线',
-    story_core: '故事核心',
-    validation: '故事检查',
-    world_building: '人物与世界',
-  }[stageId];
-}
 
 const worldState: WorldStateSnapshot = {
   assertions: [],
@@ -4556,36 +3546,6 @@ const screenplayOverviewWorkspace: ScreenplayAgentWorkspace = {
   reviewReadiness: { state: 'none' },
 };
 
-const screenplayRunningWorkspace: ScreenplayAgentWorkspace = {
-  ...screenplayOverviewWorkspace,
-  activeRun: screenplayRun,
-  episodeContractId: EPISODE_CONTRACT_ID,
-  episodes: screenplayEpisodes.map((episode) =>
-    episode.episodeNumber === 1 ? { ...episode, state: 'generating' } : episode,
-  ),
-};
-
-const screenplayBatchWorkspace: ScreenplayAgentWorkspace = {
-  ...screenplayOverviewWorkspace,
-  generationBatch: {
-    batchId: SCREENPLAY_BATCH_ID,
-    completedAt: null,
-    createdAt: NOW,
-    entries: [
-      {
-        attemptCount: 0,
-        candidateId: null,
-        entryId: SCREENPLAY_ENTRY_ID,
-        episodeContractId: SECOND_EPISODE_CONTRACT_ID,
-        errorCode: null,
-        runId: null,
-        status: 'queued',
-      },
-    ],
-    status: 'running',
-  },
-};
-
 function screenplayCandidateWorkspace(
   readiness: 'actionable' | 'none' | 'stale',
 ): ScreenplayAgentWorkspace {
@@ -4614,11 +3574,5 @@ const screenplayAdoptedWorkspace: ScreenplayAgentWorkspace = {
       : episode,
   ),
   latestCandidate: { ...screenplayCandidate, status: 'adopted' },
-  reviewReadiness: { state: 'closed' },
-};
-
-const screenplayRejectedWorkspace: ScreenplayAgentWorkspace = {
-  ...screenplayCandidateWorkspace('actionable'),
-  latestCandidate: { ...screenplayCandidate, status: 'rejected' },
   reviewReadiness: { state: 'closed' },
 };

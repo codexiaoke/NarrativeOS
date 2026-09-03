@@ -12,6 +12,7 @@ describe('projectSpaceFocusFromTool', () => {
   it.each([
     ['project.get_overview', undefined, 'story', 'overview', undefined],
     ['story.save_design', { changeKey: 'story-v2' }, 'story', 'overview', '完整故事设计'],
+    ['story.revise_design', { changeKey: 'story-v3' }, 'story', 'overview', '完整故事设计'],
     [
       'characters.save_design',
       { changeKey: 'characters-v1' },
@@ -28,33 +29,17 @@ describe('projectSpaceFocusFromTool', () => {
     ],
     ['project.list_sources', { state: 'active' }, 'assets', 'all-assets', '项目素材'],
     ['narrative.list_characters', undefined, 'story', 'characters', '人物列表'],
+    ['narrative.list_storyline', undefined, 'story', 'storyline', '正式故事线'],
+    ['storyline.get_context', undefined, 'story', 'storyline', '正式故事线'],
+    ['storyline.save_design', undefined, 'story', 'storyline', '正式故事线'],
+    ['storyline.revise_design', undefined, 'story', 'storyline', '正式故事线'],
     ['narrative.get_story_knowledge', undefined, 'story', 'overview', '故事知识'],
     ['plot.get_plan', undefined, 'script', 'episodes', '分集规划'],
     ['script.get_episode', { episodeNumber: 2 }, 'script', 'episodes', '第 2 集'],
     ['screenplay.get_context', { episodeNumber: 2 }, 'script', 'episodes', '第 2 集'],
+    ['screenplay.revise_episode', { episodeNumber: 2 }, 'script', 'episodes', '第 2 集'],
     ['screenplay.save_episode', { episodeNumber: 2 }, 'script', 'episodes', '第 2 集'],
     ['script.get_scene', { sceneId: ENTITY_ID }, 'script', 'scenes', '场景'],
-    [
-      'script.start_episode_draft',
-      { episodeNumber: 2, instruction: '继续写第二集。' },
-      'production',
-      'pending',
-      '第 2 集分集剧本',
-    ],
-    [
-      'script.review_episode_candidate',
-      { decision: 'adopt', episodeNumber: 2 },
-      'production',
-      'pending',
-      '第 2 集分集剧本',
-    ],
-    [
-      'script.start_remaining_drafts',
-      { instruction: '继续写完剩余分集。' },
-      'production',
-      'pending',
-      '批量分集剧本',
-    ],
     [
       'directing.get_scene',
       { episodeNumber: 1, sceneNumber: 2 },
@@ -133,51 +118,6 @@ describe('projectSpaceFocusFromTool', () => {
       'generation',
       'generation-tasks',
       '第 1 集第 2 场生成准备',
-    ],
-    ['workflow.get_status', undefined, 'production', 'progress', '创作进度'],
-    [
-      'workflow.start_story_creation',
-      { instruction: '只完成故事核心，自动采用后停止。' },
-      'production',
-      'progress',
-      '故事创作进度',
-    ],
-    ['workflow.get_story_creation_status', undefined, 'production', 'progress', '故事创作进度'],
-    ['workflow.cancel_story_creation', undefined, 'production', 'progress', '故事创作已停止'],
-    [
-      'workflow.start_autonomous_creation',
-      { instruction: '一条龙完成故事、剧本和分镜，不要逐步确认。' },
-      'production',
-      'progress',
-      '一条龙创作进度',
-    ],
-    [
-      'workflow.get_autonomous_creation_status',
-      undefined,
-      'production',
-      'progress',
-      '一条龙创作进度',
-    ],
-    [
-      'workflow.resume_autonomous_creation',
-      undefined,
-      'production',
-      'progress',
-      '一条龙创作继续运行',
-    ],
-    [
-      'workflow.cancel_autonomous_creation',
-      undefined,
-      'production',
-      'progress',
-      '一条龙创作已停止',
-    ],
-    [
-      'workflow.start_current_stage',
-      { instruction: '继续完善故事' },
-      'production',
-      'pending',
-      '待确认的 AI 候选',
     ],
   ] as const)('maps %s to %s/%s', (toolName, input, moduleId, tabId, label) => {
     const event = toolEvent(toolName, input);
@@ -264,36 +204,14 @@ describe('projectSpaceFocusFromTool', () => {
     expect(
       projectSpaceFocusFromTool(
         PROJECT_ID,
-        toolEvent('mcp__narrativeos__workflow_start_story_creation_2ebbf1d6f66a', {
-          instruction: '只完成故事核心。',
+        toolEvent('mcp__narrativeos__screenplay_revise_episode_2ebbf1d6f66a', {
+          episodeNumber: 2,
         }),
       ),
     ).toMatchObject({
-      moduleId: 'production',
-      tabId: 'progress',
-      toolName: 'workflow.start_story_creation',
-    });
-    expect(
-      projectSpaceFocusFromTool(
-        PROJECT_ID,
-        toolEvent('mcp__narrativeos__workflow_get_story_creation_status_2ebbf1d6f66a', undefined),
-      ),
-    ).toMatchObject({
-      moduleId: 'production',
-      tabId: 'progress',
-      toolName: 'workflow.get_story_creation_status',
-    });
-    expect(
-      projectSpaceFocusFromTool(
-        PROJECT_ID,
-        toolEvent('mcp__narrativeos__workflow_start_autonomous_creation_2ebbf1d6f66a', {
-          instruction: '一条龙完成故事、剧本和分镜。',
-        }),
-      ),
-    ).toMatchObject({
-      moduleId: 'production',
-      tabId: 'progress',
-      toolName: 'workflow.start_autonomous_creation',
+      moduleId: 'script',
+      tabId: 'episodes',
+      toolName: 'screenplay.revise_episode',
     });
   });
 
@@ -370,7 +288,7 @@ describe('projectSpaceFocusFromTool', () => {
     expect(
       projectSpaceFocusFromTool(
         PROJECT_ID,
-        toolEvent('script.start_episode_draft', { episodeNumber: '2' }),
+        toolEvent('script.start_episode_draft', { episodeNumber: 2 }),
       ),
     ).toBeNull();
     expect(

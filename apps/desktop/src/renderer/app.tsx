@@ -59,7 +59,6 @@ import {
   type ProjectSpaceFocusRequest,
 } from './features/project-space/project-space-focus';
 import type { ProjectSpaceBridge } from './features/project-space/project-space-model';
-import { resolveProjectSpaceStoryAgentProvider } from './features/project-space/project-space-model';
 import {
   readComposerSubmitShortcut,
   writeComposerSubmitShortcut,
@@ -696,41 +695,6 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
         await bridge.dsh.executeCommand({ line: text, sessionId });
         return { kind: 'command' as const };
       }
-      if (projectId !== null && isExplicitAutonomousProjectCreationIntent(text)) {
-        const existing = await bridge.projects.getAutonomousCreation({ projectId, runId: null });
-        if (existing?.status === 'queued' || existing?.status === 'running') {
-          return { kind: 'autonomous-project' as const, run: existing };
-        }
-        if (existing?.status === 'blocked') {
-          if (modelCatalog === null) throw new Error('模型目录尚未加载完成，请稍后重试。');
-          const settings = await bridge.aiProviders.getTextModelSettings();
-          const provider = resolveProjectSpaceStoryAgentProvider(settings, {
-            modelId: modelCatalog.selection.modelId,
-            providerId: modelCatalog.selection.provider,
-          });
-          const run = await bridge.projects.resumeAutonomousCreation({
-            idempotencyKey: crypto.randomUUID(),
-            projectId,
-            provider,
-            runId: existing.runId,
-          });
-          return { kind: 'autonomous-project' as const, run };
-        }
-        if (modelCatalog === null) throw new Error('模型目录尚未加载完成，请稍后重试。');
-        const settings = await bridge.aiProviders.getTextModelSettings();
-        const provider = resolveProjectSpaceStoryAgentProvider(settings, {
-          modelId: modelCatalog.selection.modelId,
-          providerId: modelCatalog.selection.provider,
-        });
-        const run = await bridge.projects.startAutonomousCreation({
-          idempotencyKey: crypto.randomUUID(),
-          instruction: text,
-          projectId,
-          provider,
-          target: 'formal_screenplays',
-        });
-        return { kind: 'autonomous-project' as const, run };
-      }
       return {
         accepted: await bridge.dsh.sendMessage({ sessionId, text }),
         kind: 'runtime' as const,
@@ -746,28 +710,6 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
               completedAt: Date.now(),
               status: 'complete',
               items: [contentItem('text', '命令已执行。')],
-              text: '',
-            })),
-          );
-          return;
-        }
-        if (result.kind === 'autonomous-project') {
-          if (projectId === null) throw new Error('一条龙创作需要先选择项目。');
-          setRunningSessionId(null);
-          setProjectSpaceOpen(true);
-          setProjectSpaceFocusRequest(
-            autonomousProjectFocusRequest(
-              projectId,
-              sessionId,
-              'workflow.start_autonomous_creation',
-            ),
-          );
-          setSessions((current) =>
-            updatePendingAssistant(current, sessionId, (message) => ({
-              ...message,
-              completedAt: Date.now(),
-              status: 'complete',
-              items: [contentItem('text', autonomousProjectStartMessage(result.run))],
               text: '',
             })),
           );
@@ -801,7 +743,6 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
     bridge,
     credentialConfigured,
     draft,
-    modelCatalog,
     runningSessionId,
     runtimeStatus,
     selectedProjectId,
@@ -1678,22 +1619,27 @@ function toolLabel(name: string): string {
   if (name === 'workflow') return '工作流工具';
   if (isNarrativeProjectTool(name)) {
     if (name === 'story.save_design' || name.includes('story_save_design')) return '保存完整故事';
+    if (name === 'story.revise_design' || name.includes('story_revise_design')) {
+      return '修改完整故事';
+    }
     if (name === 'characters.revise_design' || name.includes('characters_revise_design')) {
       return '修改正式人物设计';
     }
     if (name === 'characters.save_design' || name.includes('characters_save_design')) {
       return '保存完整人物设计';
     }
-    if (name.includes('workflow_start_autonomous_creation')) return '启动一条龙创作';
-    if (name.includes('workflow_start_story_creation')) return '启动故事创作';
-    if (name.includes('workflow_get_story_creation_status')) return '查看故事创作进度';
-    if (name.includes('workflow_cancel_story_creation')) return '停止故事创作';
-    if (name.includes('workflow_get_autonomous_creation_status')) return '查看一条龙进度';
-    if (name.includes('workflow_resume_autonomous_creation')) return '继续一条龙创作';
-    if (name.includes('workflow_cancel_autonomous_creation')) return '停止一条龙创作';
-    if (name.includes('workflow_get_status')) return '检查创作进度';
-    if (name.includes('workflow_plan_episode_scene')) return '生成分集场景规划';
-    if (name.includes('workflow_start_current_stage')) return '生成创作候选';
+    if (name === 'storyline.save_design' || name.includes('storyline_save_design')) {
+      return '保存正式故事线';
+    }
+    if (name === 'storyline.revise_design' || name.includes('storyline_revise_design')) {
+      return '修改正式故事线';
+    }
+    if (name === 'screenplay.save_episode' || name.includes('screenplay_save_episode')) {
+      return '保存正式剧本';
+    }
+    if (name === 'screenplay.revise_episode' || name.includes('screenplay_revise_episode')) {
+      return '修改正式剧本';
+    }
     if (/(?:get|list|read|status)/u.test(name)) return '读取项目内容';
     if (/(?:adopt|confirm|publish|update)/u.test(name)) return '更新正式作品';
     return '处理项目内容';
@@ -1718,76 +1664,10 @@ function toolDetails(
 function isNarrativeProjectTool(name: string): boolean {
   return (
     name.startsWith('mcp__narrativeos__') ||
-    /^(?:directing|narrative|plot|screenplay|shot|story|storyboard|workflow)\./u.test(name)
-  );
-}
-
-function isExplicitAutonomousProjectCreationIntent(text: string): boolean {
-  const compact = text.replaceAll(/\s/gu, '');
-  if (
-    /(?:进度|状态|做到哪|为什么|原因|能否|能不能|是否|可以吗|怎么)(?:.*)(?:一条龙|全流程|全链路)/u.test(
-      compact,
+    /^(?:characters|directing|generation|narrative|plot|production|project|screenplay|shot|story|storyboard|storyline)\./u.test(
+      name,
     )
-  ) {
-    return false;
-  }
-
-  const isLocalizedRevision =
-    /(?:第?\d+镜|第?\d+场|镜头|分镜板|关键画面|人物|角色|关系|事件|对白|结尾)/u.test(compact) &&
-    /(?:修改|调整|改版|重做|优化|继续完成)/u.test(compact);
-  const hasExplicitWholeProjectScope =
-    /(?:(?:整个|全|当前)项目|全部故事|全部(?:分集)?剧本|所有(?:分集)?剧本|从故事.*(?:人物|剧本))/u.test(
-      compact,
-    );
-  if (isLocalizedRevision && !hasExplicitWholeProjectScope) return false;
-
-  const namesCurrentCoreStages =
-    compact.includes('故事') && compact.includes('剧本') && /(?:人物|角色|关系)/u.test(compact);
-  const explicitlyAutonomous =
-    /(?:一键(?:完成|生成|创作)?|一条龙|全流程|全链路)/u.test(compact) ||
-    (/自动完成/u.test(compact) && (hasExplicitWholeProjectScope || namesCurrentCoreStages)) ||
-    (/(?:不要|无需)逐步确认/u.test(compact) &&
-      (hasExplicitWholeProjectScope || namesCurrentCoreStages));
-  if (!explicitlyAutonomous) return false;
-  return (
-    /(?:请|直接|开始|启动|完成|生成|制作|创建|不要逐步|无需逐步|自动采用)/u.test(compact) ||
-    namesCurrentCoreStages
   );
-}
-
-function autonomousProjectFocusRequest(
-  projectId: string,
-  sessionId: string,
-  toolName: 'workflow.start_autonomous_creation',
-): ProjectSpaceFocusRequest {
-  const callId = crypto.randomUUID();
-  const runId = crypto.randomUUID();
-  return {
-    callId,
-    moduleId: 'production',
-    projectId,
-    requestId: `${sessionId}:${runId}:${callId}`,
-    runId,
-    sessionId,
-    tabId: 'progress',
-    target: { label: '一条龙创作进度' },
-    toolName,
-  };
-}
-
-function autonomousProjectStartMessage(run: AutonomousProjectCreationRun): string {
-  if (run.status === 'queued' || run.status === 'running') {
-    return '故事与剧本创作已经启动：AI 会连续完成正式故事、人物关系和全部逐集剧本，通过质量门后自动采用，不需要你逐步确认。镜头和分镜将在后续阶段单独制作。';
-  }
-  if (run.status === 'completed') {
-    return run.target === 'formal_screenplays'
-      ? '这个项目的正式故事、人物关系和全部分集剧本已经完成并通过质量门。'
-      : '这个项目的正式故事、全部剧本和每一场正式分镜已经完成并通过质量门。';
-  }
-  if (run.status === 'blocked') {
-    return '一条龙创作已经保存到可恢复的检查点；右侧会说明当前需要处理的问题，已完成的正式内容不会丢失。';
-  }
-  return '这次一条龙创作没有完整启动，正式内容没有被破坏；请根据右侧提示切换模型或重试。';
 }
 
 function errorMessage(error: unknown): string {

@@ -140,7 +140,6 @@ test('routes ordinary creator language without teaching users internal tools', (
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须在同一回合真正发出匹配的项目工具调用');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('没有真实工具调用与返回时，不得声称任务已启动');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得复述任何 UUID、内部 ID 字段、工具名');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须使用专门的按集场景规划能力并传普通集数');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须先调用 skill 并加载 story-design');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('再调用 project.get_overview');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须调用 story.revise_design');
@@ -183,10 +182,26 @@ test('routes ordinary creator language without teaching users internal tools', (
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('elementNumber');
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('expectedText');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('绝不提交 title、展示标题或 version');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得调用旧 script.start_episode_draft');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不继续下一集、导演、镜头或分镜');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('workflow.start_story_creation');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('workflow.get_story_creation_status');
+  for (const removedTool of [
+    'script.start_episode_draft',
+    'script.start_remaining_drafts',
+    'script.review_episode_candidate',
+    'workflow.start_story_creation',
+    'workflow.get_story_creation_status',
+    'workflow.get_status',
+    'workflow.start_autonomous_creation',
+    'workflow.get_autonomous_creation_status',
+    'workflow.resume_autonomous_creation',
+    'workflow.cancel_autonomous_creation',
+    'workflow.start_current_stage',
+    'workflow.plan_episode_scene',
+    'workflow.confirm_current_stage',
+    'workflow.validate_story',
+    'workflow.prepare_script_handoff',
+  ]) {
+    expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain(removedTool);
+  }
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('复杂分析任务可拆给子 Agent');
 });
 
