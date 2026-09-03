@@ -572,7 +572,7 @@ describe('project-space-model', () => {
     expect(getVisualBible).not.toHaveBeenCalled();
   });
 
-  it('loads every reviewable story workspace into the user pending view', async () => {
+  it('loads only active formal-review workspaces into the user pending view', async () => {
     const base = rejectingBridge().bridge;
     const getOverview = vi.fn(async () => null);
     const getCreativeBriefAgentWorkspace = vi.fn(async () => emptyCreativeBriefWorkspace);
@@ -683,10 +683,7 @@ describe('project-space-model', () => {
       structuredScriptVersionId: null,
     });
     expect(getStoryAgentWorkspace).toHaveBeenCalledWith(project.projectId);
-    expect(getStoryStageAgentWorkspace.mock.calls.map((call) => call[1])).toEqual([
-      'world_building',
-      'storyline',
-    ]);
+    expect(getStoryStageAgentWorkspace).not.toHaveBeenCalled();
     expect(getStoryPlotStageAgentWorkspace.mock.calls.map((call) => call[1])).toEqual([
       'plot_structure',
       'scene_planning',

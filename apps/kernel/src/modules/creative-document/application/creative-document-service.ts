@@ -73,6 +73,43 @@ export class CreativeDocumentService {
     }
   }
 
+  public async commitBatch(
+    inputs: readonly WriteCreativeDocumentInput[],
+  ): Promise<readonly CreativeDocumentCommit[]> {
+    if (inputs.length === 0) {
+      throw new CreativeDocumentError(
+        'VALIDATION_ERROR',
+        'Creative document batch must not be empty.',
+      );
+    }
+    const normalized = inputs.map(normalizeWriteInput);
+    const projectId = normalized[0]?.projectId;
+    if (projectId === undefined || normalized.some((input) => input.projectId !== projectId)) {
+      throw new CreativeDocumentError(
+        'VALIDATION_ERROR',
+        'Creative document batch must belong to one project.',
+      );
+    }
+    const scope = await this.options.projectScopes.resolveProjectScope(projectId);
+    const repository = await this.options.repositories.open(scope);
+    const createdAt = this.options.clock.now();
+    try {
+      return await repository.commitBatch(
+        normalized.map((input) => ({
+          ...input,
+          createdAt,
+          documentId: this.options.idGenerator.generate(),
+          eventId: this.options.idGenerator.generate(),
+          inputHash: hashWriteInput(input),
+          requestedDocumentId: input.documentId ?? null,
+          versionId: this.options.idGenerator.generate(),
+        })),
+      );
+    } finally {
+      await repository.close();
+    }
+  }
+
   public async getCurrentById(projectId: string, documentId: string): Promise<CreativeDocument> {
     assertIdentifier(projectId, 'Project ID');
     assertIdentifier(documentId, 'Document ID');
@@ -117,6 +154,21 @@ export class CreativeDocumentService {
         throw new CreativeDocumentError('NOT_FOUND', 'Creative document version was not found.');
       }
       return version;
+    } finally {
+      await repository.close();
+    }
+  }
+
+  public async listCurrentByType(
+    projectId: string,
+    documentType: CreativeDocumentType,
+  ): Promise<readonly CreativeDocument[]> {
+    assertIdentifier(projectId, 'Project ID');
+    assertCreativeDocumentType(documentType);
+    const scope = await this.options.projectScopes.resolveProjectScope(projectId);
+    const repository = await this.options.repositories.open(scope);
+    try {
+      return await repository.listCurrentByType(documentType);
     } finally {
       await repository.close();
     }

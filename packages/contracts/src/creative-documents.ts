@@ -12,6 +12,10 @@ import {
   mainAgentCharacterDesignItemSchema,
   mainAgentCharacterRelationshipSchema,
 } from './main-agent-character';
+import {
+  mainAgentStorylineDesignContentSchema,
+  mainAgentStorylineEventSchema,
+} from './main-agent-storyline';
 import { creativeSettingDocumentSchema } from './creative-brief-agent';
 import { projectIdSchema, projectStructureSchema } from './project';
 import {
@@ -28,6 +32,8 @@ export const CREATIVE_DOCUMENT_WRITE_STORY_OPERATION = 'creativeDocument.writeSt
 export const CREATIVE_DOCUMENT_PATCH_STORY_OPERATION = 'creativeDocument.patchStory' as const;
 export const CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION =
   'creativeDocument.writeCharacters' as const;
+export const CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION =
+  'creativeDocument.writeStoryline' as const;
 export const CREATIVE_DOCUMENT_CHECK_STORY_CONTINUITY_OPERATION =
   'creativeDocument.checkStoryContinuity' as const;
 export const CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_CHANNEL =
@@ -68,6 +74,24 @@ export const characterRelationshipDocumentContentSchema = z
     relationships: z.array(mainAgentCharacterRelationshipSchema).min(1).max(48),
   })
   .strict();
+export const episodeStorylineDocumentContentSchema = z
+  .object({
+    episodeNumber: z.number().int().min(1).max(1_000),
+    events: z.array(mainAgentStorylineEventSchema).min(2).max(100),
+    summary: mainAgentStorylineDesignContentSchema.shape.summary,
+  })
+  .strict()
+  .superRefine((content, context) => {
+    content.events.forEach((event, index) => {
+      if (event.episodeNumber !== content.episodeNumber) {
+        context.addIssue({
+          code: 'custom',
+          message: '故事线事件集号必须与文档集号一致。',
+          path: ['events', index, 'episodeNumber'],
+        });
+      }
+    });
+  });
 
 const storyEpisodePatchSchema = completeStoryDocumentSchema.shape.episodes.element
   .omit({ episodeNumber: true })
@@ -163,6 +187,26 @@ export const characterRelationshipCreativeDocumentSchema = storyCreativeDocument
   current: characterRelationshipDocumentVersionSchema,
   documentType: z.literal('character_relationships'),
 });
+const episodeDocumentKeySchema = z.string().regex(/^episode:[0-9]{4}$/u);
+const episodeStorylineDocumentVersionSchema = storyDocumentVersionSchema.extend({
+  content: episodeStorylineDocumentContentSchema,
+});
+export const episodeStorylineCreativeDocumentSchema = storyCreativeDocumentSchema
+  .extend({
+    current: episodeStorylineDocumentVersionSchema,
+    documentKey: episodeDocumentKeySchema,
+    documentType: z.literal('episode_storyline'),
+  })
+  .superRefine((document, context) => {
+    const expectedKey = `episode:${document.current.content.episodeNumber.toString().padStart(4, '0')}`;
+    if (document.documentKey !== expectedKey) {
+      context.addIssue({
+        code: 'custom',
+        message: '故事线文档键与集号不一致。',
+        path: ['documentKey'],
+      });
+    }
+  });
 export const creativeDocumentCommittedEventSchema = z
   .object({
     documentId: z.uuid(),
@@ -190,6 +234,10 @@ const characterRelationshipDocumentCommittedEventSchema =
   creativeDocumentCommittedEventSchema.extend({
     documentType: z.literal('character_relationships'),
   });
+const episodeStorylineDocumentCommittedEventSchema = creativeDocumentCommittedEventSchema.extend({
+  documentKey: episodeDocumentKeySchema,
+  documentType: z.literal('episode_storyline'),
+});
 const characterDocumentCommitResultSchema = z
   .object({
     document: characterCreativeDocumentSchema,
@@ -208,6 +256,18 @@ export const characterPackageCommitResultSchema = z
   .object({
     characters: characterDocumentCommitResultSchema,
     relationships: characterRelationshipDocumentCommitResultSchema,
+  })
+  .strict();
+const episodeStorylineDocumentCommitResultSchema = z
+  .object({
+    document: episodeStorylineCreativeDocumentSchema,
+    event: episodeStorylineDocumentCommittedEventSchema,
+    replayed: z.boolean(),
+  })
+  .strict();
+export const storylinePackageCommitResultSchema = z
+  .object({
+    episodes: z.array(episodeStorylineDocumentCommitResultSchema).min(1).max(1_000),
   })
   .strict();
 
@@ -280,6 +340,37 @@ export const creativeDocumentWriteCharactersRequestSchema = z
     ...requestBaseShape,
   })
   .strict();
+export const creativeDocumentWriteStorylineRequestSchema = z
+  .object({
+    operation: z.literal(CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION),
+    payload: z
+      .object({
+        changeSummary: z.string().trim().min(1).max(1_000),
+        content: mainAgentStorylineDesignContentSchema,
+        episodeNumbers: z.array(z.number().int().min(1).max(1_000)).min(1).max(1_000),
+        expectedEpisodes: z
+          .array(
+            z
+              .object({
+                episodeNumber: z.number().int().min(1).max(1_000),
+                versionId: z.uuid().nullable(),
+              })
+              .strict(),
+          )
+          .min(1)
+          .max(1_000),
+        idempotencyKey: idempotencyKeySchema,
+        modelId: textModelIdSchema,
+        mode: z.enum(['replace_all', 'revise']),
+        projectId: projectIdSchema,
+        providerId: aiProviderProfileIdSchema,
+        skillName: z.literal('episode-storyline'),
+        skillVersion: z.string().trim().min(1).max(80),
+      })
+      .strict(),
+    ...requestBaseShape,
+  })
+  .strict();
 export const creativeDocumentCheckStoryContinuityRequestSchema = z
   .object({
     operation: z.literal(CREATIVE_DOCUMENT_CHECK_STORY_CONTINUITY_OPERATION),
@@ -300,6 +391,7 @@ export const seriesCreativeDocumentContextSchema = z
       })
       .strict(),
     story: storyCreativeDocumentSchema.nullable(),
+    storylines: z.array(episodeStorylineCreativeDocumentSchema).max(1_000).default([]),
   })
   .strict();
 export const storyContinuityIssueSchema = z
@@ -365,6 +457,10 @@ export const creativeDocumentWriteCharactersResponseSchema = responseSchema(
   CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION,
   characterPackageCommitResultSchema,
 );
+export const creativeDocumentWriteStorylineResponseSchema = responseSchema(
+  CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION,
+  storylinePackageCommitResultSchema,
+);
 export const creativeDocumentCheckStoryContinuityResponseSchema = responseSchema(
   CREATIVE_DOCUMENT_CHECK_STORY_CONTINUITY_OPERATION,
   storyContinuityReportSchema,
@@ -384,6 +480,11 @@ export type CharacterRelationshipCreativeDocument = z.infer<
   typeof characterRelationshipCreativeDocumentSchema
 >;
 export type CharacterPackageCommitResult = z.infer<typeof characterPackageCommitResultSchema>;
+export type EpisodeStorylineDocumentContent = z.infer<typeof episodeStorylineDocumentContentSchema>;
+export type EpisodeStorylineCreativeDocument = z.infer<
+  typeof episodeStorylineCreativeDocumentSchema
+>;
+export type StorylinePackageCommitResult = z.infer<typeof storylinePackageCommitResultSchema>;
 export type SeriesCreativeDocumentContext = z.infer<typeof seriesCreativeDocumentContextSchema>;
 export type StoryContinuityReport = z.infer<typeof storyContinuityReportSchema>;
 export type CreativeDocumentGetSeriesContextResponse = z.infer<
@@ -400,6 +501,9 @@ export type CreativeDocumentPatchStoryRequest = z.infer<
 >;
 export type CreativeDocumentWriteCharactersRequest = z.infer<
   typeof creativeDocumentWriteCharactersRequestSchema
+>;
+export type CreativeDocumentWriteStorylineRequest = z.infer<
+  typeof creativeDocumentWriteStorylineRequestSchema
 >;
 export type CreativeDocumentCheckStoryContinuityRequest = z.infer<
   typeof creativeDocumentCheckStoryContinuityRequestSchema
@@ -442,6 +546,15 @@ export function createCreativeDocumentWriteCharactersRequest(
 ) {
   return creativeDocumentWriteCharactersRequestSchema.parse(
     createRequest(CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION, requestId, payload),
+  );
+}
+
+export function createCreativeDocumentWriteStorylineRequest(
+  requestId: string,
+  payload: z.infer<typeof creativeDocumentWriteStorylineRequestSchema>['payload'],
+) {
+  return creativeDocumentWriteStorylineRequestSchema.parse(
+    createRequest(CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION, requestId, payload),
   );
 }
 

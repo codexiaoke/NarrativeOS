@@ -1,22 +1,23 @@
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
-  createNarrativeCommitMainAgentStorylineDesignRequest,
-  createNarrativeGetMainAgentStorylineDesignRequest,
+  createCreativeDocumentWriteStorylineRequest,
+  creativeDocumentWriteStorylineResponseSchema,
   mainAgentStorylineDesignContentSchema,
   mainAgentStorylineEventSchema,
   mainAgentStorylineKnowledgeChangeSchema,
   mainAgentStorylineStateChangeSchema,
-  narrativeCommitMainAgentStorylineDesignResponseSchema,
-  narrativeGetMainAgentStorylineDesignResponseSchema,
+  type EpisodeStorylineCreativeDocument,
   type MainAgentStorylineDesignContent,
   type MainAgentStorylineDesignSnapshot,
+  type SeriesCreativeDocumentContext,
 } from '@narrativeos/contracts';
 import type { KernelClient } from '@narrativeos/kernel-client';
 import type { RuntimeModelSelection } from '@narrativeos/runtime-contracts';
 import { z } from 'zod';
 
 import { ProjectAgentToolError } from './project-agent-query-service';
+import type { ProjectCreativeDocumentToolService } from './project-creative-document-tool-service';
 
 const storylineChangeKeySchema = z
   .string()
@@ -116,29 +117,28 @@ export const storylineReviseDesignArgumentsSchema = z
   });
 
 export class ProjectMainAgentStorylineToolService {
+  #context: SeriesCreativeDocumentContext | null = null;
+
   public constructor(
     private readonly kernel: KernelClient,
     private readonly projectId: string | null,
     private readonly modelSelection: RuntimeModelSelection,
+    private readonly creativeDocuments: ProjectCreativeDocumentToolService,
   ) {}
 
   public async getDesign(): Promise<MainAgentStorylineDesignSnapshot | null> {
-    const projectId = this.#requireProject();
-    const response = narrativeGetMainAgentStorylineDesignResponseSchema.parse(
-      await this.kernel.request(
-        createNarrativeGetMainAgentStorylineDesignRequest(randomUUID(), { projectId }),
-      ),
-    );
-    if (!response.ok) {
-      throw new ProjectAgentToolError(response.error.code, response.error.message);
-    }
-    return response.result.storylineDesign;
+    return combineStorylineDocuments((await this.readContext()).storylines);
+  }
+
+  public async readContext(): Promise<SeriesCreativeDocumentContext> {
+    this.#context ??= await this.creativeDocuments.readSeriesContext();
+    return this.#context;
   }
 
   public async listDesign() {
     const current = await this.getDesign();
     return {
-      contractVersion: 1,
+      contractVersion: 2,
       storylineDesign: current,
     };
   }
@@ -154,7 +154,13 @@ export class ProjectMainAgentStorylineToolService {
       ),
       summary: input.summary,
     });
-    return this.#commit(content, input.changeKey, input.instruction);
+    return this.#commit(
+      content,
+      input.changeKey,
+      input.instruction,
+      input.episodes.map((_, index) => index + 1),
+      'replace_all',
+    );
   }
 
   public async reviseDesign(input: z.infer<typeof storylineReviseDesignArgumentsSchema>) {
@@ -165,25 +171,66 @@ export class ProjectMainAgentStorylineToolService {
         '当前项目还没有正式故事线，请先创建完整故事线。',
       );
     }
+    const episodeNumbers = [
+      ...new Set(
+        input.events.map((revision) => {
+          const event = current.content.events.find(
+            (candidate) => candidate.eventKey === revision.eventKey,
+          );
+          if (event === undefined) {
+            throw new ProjectAgentToolError(
+              'STORYLINE_EVENT_NOT_FOUND',
+              `当前正式故事线中不存在事件 ${revision.eventKey}。`,
+            );
+          }
+          return event.episodeNumber;
+        }),
+      ),
+    ];
     return this.#commit(
       mergeStorylineDesignContent(current.content, input),
       input.changeKey,
       input.instruction,
+      episodeNumbers,
+      'revise',
     );
   }
 
-  async #commit(content: MainAgentStorylineDesignContent, changeKey: string, instruction: string) {
+  async #commit(
+    content: MainAgentStorylineDesignContent,
+    changeKey: string,
+    instruction: string,
+    episodeNumbers: readonly number[],
+    mode: 'replace_all' | 'revise',
+  ) {
     const projectId = this.#requireProject();
-    const response = narrativeCommitMainAgentStorylineDesignResponseSchema.parse(
+    const context = await this.readContext();
+    const episodeCount =
+      context.project.structure.kind === 'series'
+        ? context.project.structure.targetEpisodeCount
+        : 1;
+    const currentByEpisode = new Map(
+      context.storylines.map((document) => [
+        document.current.content.episodeNumber,
+        document.current.versionId,
+      ]),
+    );
+    const response = creativeDocumentWriteStorylineResponseSchema.parse(
       await this.kernel.request(
-        createNarrativeCommitMainAgentStorylineDesignRequest(randomUUID(), {
+        createCreativeDocumentWriteStorylineRequest(randomUUID(), {
+          changeSummary: instruction.slice(0, 1_000),
           content,
-          idempotencyKey: stableUuid(`${projectId}:storyline-design:${changeKey}`),
-          instruction,
+          episodeNumbers: [...episodeNumbers],
+          expectedEpisodes: episodeNumbers.map((episodeNumber) => ({
+            episodeNumber,
+            versionId: currentByEpisode.get(episodeNumber) ?? null,
+          })),
+          idempotencyKey: stableUuid(`${projectId}:episode-storyline:${changeKey}`),
           modelId: this.modelSelection.modelId,
+          mode,
           projectId,
           providerId: this.modelSelection.provider,
-          skillName: 'storyline-design',
+          skillName: 'episode-storyline',
           skillVersion: '1',
         }),
       ),
@@ -191,10 +238,26 @@ export class ProjectMainAgentStorylineToolService {
     if (!response.ok) {
       throw new ProjectAgentToolError(response.error.code, response.error.message);
     }
+    const updatedByEpisode = new Map(
+      context.storylines.map((document) => [document.current.content.episodeNumber, document]),
+    );
+    response.result.episodes.forEach(({ document }) => {
+      updatedByEpisode.set(document.current.content.episodeNumber, document);
+    });
+    this.#context = { ...context, storylines: [...updatedByEpisode.values()] };
     return {
-      contractVersion: 1,
+      contractVersion: 2,
       message: '正式故事线、事件因果链和信息边界已经保存。',
-      ...response.result,
+      committedAt: response.result.episodes[0]?.document.updatedAt,
+      completionLevel: 'formal_storyline',
+      episodeCount,
+      eventCount: content.events.length,
+      skillName: 'episode-storyline',
+      skillVersion: '1',
+      versions: response.result.episodes.map(({ document }) => ({
+        episodeNumber: document.current.content.episodeNumber,
+        version: document.current.versionNumber,
+      })),
     };
   }
 
@@ -204,6 +267,27 @@ export class ProjectMainAgentStorylineToolService {
     }
     return this.projectId;
   }
+}
+
+export function combineStorylineDocuments(
+  documents: readonly EpisodeStorylineCreativeDocument[],
+): MainAgentStorylineDesignSnapshot | null {
+  if (documents.length === 0) return null;
+  const ordered = documents.toSorted(
+    (left, right) => left.current.content.episodeNumber - right.current.content.episodeNumber,
+  );
+  return {
+    committedAt: ordered.reduce(
+      (latest, document) => (document.updatedAt > latest ? document.updatedAt : latest),
+      ordered[0]?.updatedAt ?? new Date(0).toISOString(),
+    ),
+    content: mainAgentStorylineDesignContentSchema.parse({
+      events: ordered.flatMap((document) => document.current.content.events),
+      summary: ordered[0]?.current.content.summary,
+    }),
+    eventBindings: [],
+    version: Math.max(...ordered.map((document) => document.current.versionNumber)),
+  };
 }
 
 export function mergeStorylineDesignContent(

@@ -1,14 +1,166 @@
-import type { MainAgentStorylineDesignContent } from '@narrativeos/contracts';
-import { describe, expect, it } from 'vitest';
+import {
+  CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION,
+  CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION,
+  PROTOCOL_VERSION,
+  type MainAgentStorylineDesignContent,
+} from '@narrativeos/contracts';
+import type {
+  InternalKernelRequest,
+  InternalKernelResponse,
+} from '@narrativeos/contracts/internal';
+import type { KernelClient } from '@narrativeos/kernel-client';
+import { describe, expect, it, vi } from 'vitest';
 
+import { ProjectCreativeDocumentToolService } from './project-creative-document-tool-service';
 import { ProjectAgentToolError } from './project-agent-query-service';
 import {
+  ProjectMainAgentStorylineToolService,
   mergeStorylineDesignContent,
   storylineReviseDesignArgumentsSchema,
   storylineSaveDesignArgumentsSchema,
 } from './project-main-agent-storyline-tool-service';
 
+const PROJECT_ID = 'b899d28e-e9e5-4cb8-b45e-458944fa12f2';
+const NOW = '2026-09-03T00:00:00.000Z';
+
 describe('mergeStorylineDesignContent', () => {
+  it('writes the formal storyline through the versioned episode document operation', async () => {
+    const request = vi.fn(async (input: InternalKernelRequest): Promise<InternalKernelResponse> => {
+      if (input.operation === CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION) {
+        return {
+          ok: true,
+          operation: input.operation,
+          protocolVersion: PROTOCOL_VERSION,
+          requestId: input.requestId,
+          result: {
+            characterRelationships: null,
+            characters: null,
+            project: {
+              name: '雾灯',
+              projectId: PROJECT_ID,
+              structure: { kind: 'single', targetDurationSeconds: 180 },
+            },
+            story: null,
+            storylines: [],
+          },
+        };
+      }
+      if (input.operation === CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION) {
+        const payload = (
+          input as Extract<
+            InternalKernelRequest,
+            { readonly operation: typeof CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION }
+          >
+        ).payload;
+        const documentId = 'cfec0f4d-116b-49f1-bcb7-b3398f24dcdd';
+        const versionId = '204cf926-d7cb-479a-a123-ff0655b66661';
+        const eventId = '635d5d31-6076-45f5-af4f-7f18cbcd7ab9';
+        const content = {
+          episodeNumber: 1,
+          events: payload.content.events,
+          summary: payload.content.summary,
+        };
+        return {
+          ok: true,
+          operation: input.operation,
+          protocolVersion: PROTOCOL_VERSION,
+          requestId: input.requestId,
+          result: {
+            episodes: [
+              {
+                document: {
+                  createdAt: NOW,
+                  current: {
+                    authorType: 'agent',
+                    changeSet: { episodeNumber: 1, kind: 'replace' },
+                    changeSummary: payload.changeSummary,
+                    content,
+                    createdAt: NOW,
+                    dependencies: [],
+                    documentId,
+                    modelId: payload.modelId,
+                    parentVersionId: null,
+                    providerId: payload.providerId,
+                    skillName: payload.skillName,
+                    skillVersion: payload.skillVersion,
+                    versionId,
+                    versionNumber: 1,
+                  },
+                  documentId,
+                  documentKey: 'episode:0001',
+                  documentType: 'episode_storyline',
+                  projectId: PROJECT_ID,
+                  updatedAt: NOW,
+                },
+                event: {
+                  documentId,
+                  documentKey: 'episode:0001',
+                  documentType: 'episode_storyline',
+                  eventId,
+                  eventType: 'creative-document.committed',
+                  occurredAt: NOW,
+                  projectId: PROJECT_ID,
+                  versionId,
+                  versionNumber: 1,
+                },
+                replayed: false,
+              },
+            ],
+          },
+        };
+      }
+      throw new Error(`Unexpected operation: ${input.operation}`);
+    });
+    const kernel = { request } as unknown as KernelClient;
+    const modelSelection = {
+      modelId: 'mimo-v2.5-pro',
+      provider: 'xiaomi',
+      reasoningEffort: 'high',
+    } as const;
+    const creativeDocuments = new ProjectCreativeDocumentToolService(
+      kernel,
+      PROJECT_ID,
+      modelSelection,
+    );
+    const service = new ProjectMainAgentStorylineToolService(
+      kernel,
+      PROJECT_ID,
+      modelSelection,
+      creativeDocuments,
+    );
+    const current = storyline();
+    const result = await service.saveDesign(
+      storylineSaveDesignArgumentsSchema.parse({
+        changeKey: 'create-storyline',
+        episodes: [{ events: current.events.map((event) => omitGeneratedFields(event)) }],
+        instruction: '创建正式故事线。',
+        summary: current.summary,
+      }),
+    );
+
+    expect(result).toMatchObject({
+      completionLevel: 'formal_storyline',
+      episodeCount: 1,
+      eventCount: 2,
+      skillName: 'episode-storyline',
+      versions: [{ episodeNumber: 1, version: 1 }],
+    });
+    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION,
+      CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION,
+    ]);
+    const write = request.mock.calls[1]?.[0];
+    if (write?.operation !== CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION) {
+      throw new Error('Expected a versioned storyline write.');
+    }
+    expect(write.payload).toMatchObject({
+      episodeNumbers: [1],
+      expectedEpisodes: [{ episodeNumber: 1, versionId: null }],
+      mode: 'replace_all',
+      skillName: 'episode-storyline',
+    });
+  });
+
   it('为 AI 省略的非集尾钩子补 null', () => {
     const [first, second] = storyline().events;
     if (first === undefined || second === undefined)

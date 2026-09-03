@@ -6,6 +6,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import type {
   MainAgentCharacterDesignContent,
+  MainAgentStorylineDesignContent,
   ProjectDetails,
   StoryDocumentWriteContent,
 } from '@narrativeos/contracts';
@@ -16,6 +17,7 @@ import {
   createCharacterDocumentService,
   createCreativeDocumentService,
   createStoryDocumentService,
+  createStorylineDocumentService,
   episodeDocumentKey,
 } from '.';
 
@@ -187,6 +189,48 @@ describe('creative documents', () => {
         skillVersion: '1',
       }),
     ).rejects.toMatchObject({ code: 'DEPENDENCY_ERROR' });
+  });
+
+  it('rolls back every document when one write in a batch fails', async () => {
+    const fixture = await createFixture();
+    await expect(
+      fixture.service.commitBatch([
+        {
+          authorType: 'user',
+          changeSet: { operation: 'replace' },
+          changeSummary: '建立项目简报。',
+          content: { audience: '都市青年' },
+          documentKey: 'main',
+          documentType: 'project_brief',
+          expectedCurrentVersionId: null,
+          idempotencyKey: 'batch-brief-1',
+          projectId: fixture.projectId,
+        },
+        {
+          authorType: 'agent',
+          changeSet: { operation: 'replace' },
+          changeSummary: '建立第一集剧本。',
+          content: { scenes: [] },
+          dependencies: [
+            {
+              dependencyKind: 'derived_from_storyline',
+              targetDocumentId: randomUUID(),
+              targetVersionId: randomUUID(),
+            },
+          ],
+          documentKey: episodeDocumentKey(1),
+          documentType: 'episode_screenplay',
+          expectedCurrentVersionId: null,
+          idempotencyKey: 'batch-screenplay-1',
+          projectId: fixture.projectId,
+          skillName: 'screenplay-writing',
+          skillVersion: '1',
+        },
+      ]),
+    ).rejects.toMatchObject({ code: 'DEPENDENCY_ERROR' });
+    await expect(
+      fixture.service.getCurrentByKey(fixture.projectId, 'project_brief', 'main'),
+    ).resolves.toBeUndefined();
   });
 });
 
@@ -427,6 +471,127 @@ describe('formal character documents', () => {
   });
 });
 
+describe('formal episode storyline documents', () => {
+  it('atomically versions every episode against the formal story and character package', async () => {
+    const fixture = await createFixture();
+    const projects = {
+      openProject: async (projectId: string): Promise<ProjectDetails> => {
+        if (projectId !== fixture.projectId) throw new Error('Project was not found.');
+        return projectDetails(projectId);
+      },
+      resolveProjectScope: fixture.resolveProjectScope,
+    };
+    const stories = createStoryDocumentService({ documents: fixture.service, projects });
+    const characters = createCharacterDocumentService({ documents: fixture.service, projects });
+    const storylines = createStorylineDocumentService({ documents: fixture.service, projects });
+    const story = await stories.write({
+      changeSummary: '建立完整故事。',
+      content: storyContent(),
+      expectedCurrentVersionId: null,
+      idempotencyKey: randomUUID(),
+      modelId: 'mimo-v2.5-pro',
+      projectId: fixture.projectId,
+      providerId: 'xiaomi',
+      skillName: 'original-series-development',
+      skillVersion: '1',
+    });
+    const cast = await characters.write({
+      changeSummary: '建立人物与关系。',
+      content: characterContent(),
+      expectedCharacterVersionId: null,
+      expectedRelationshipVersionId: null,
+      idempotencyKey: randomUUID(),
+      modelId: 'mimo-v2.5-pro',
+      projectId: fixture.projectId,
+      providerId: 'xiaomi',
+      skillName: 'original-series-development',
+      skillVersion: '1',
+    });
+    const firstInput = {
+      changeSummary: '建立第一集事件因果链。',
+      content: storylineContent(),
+      episodeNumbers: [1],
+      expectedEpisodes: [{ episodeNumber: 1, versionId: null }],
+      idempotencyKey: randomUUID(),
+      modelId: 'mimo-v2.5-pro',
+      mode: 'replace_all' as const,
+      projectId: fixture.projectId,
+      providerId: 'xiaomi',
+      skillName: 'episode-storyline' as const,
+      skillVersion: '1',
+    };
+    const first = await storylines.write(firstInput);
+
+    expect(first).toHaveLength(1);
+    expect(first[0]?.document).toMatchObject({
+      current: {
+        content: {
+          episodeNumber: 1,
+          events: [{ eventKey: 'clock_stops' }, { eventKey: 'open_clock' }],
+        },
+        versionNumber: 1,
+      },
+      documentKey: 'episode:0001',
+      documentType: 'episode_storyline',
+    });
+    expect(first[0]?.document.current.dependencies).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ targetVersionId: story.document.current.versionId }),
+        expect.objectContaining({
+          targetVersionId: cast.characters.document.current.versionId,
+        }),
+        expect.objectContaining({
+          targetVersionId: cast.relationships.document.current.versionId,
+        }),
+      ]),
+    );
+    await expect(storylines.read(fixture.projectId)).resolves.toMatchObject([
+      { documentId: first[0]?.document.documentId },
+    ]);
+    await expect(storylines.write(firstInput)).resolves.toMatchObject([{ replayed: true }]);
+    const firstVersionId = first[0]?.document.current.versionId;
+    if (firstVersionId === undefined) throw new Error('First storyline version is missing.');
+    const revisedContent = storylineContent();
+    revisedContent.events[1] = {
+      ...revisedContent.events[1]!,
+      outcome: '他看见发条中的记忆，并决定亲手终止全城的时间停摆。',
+    };
+    const revised = await storylines.write({
+      changeSummary: '明确第一集结尾的主动选择。',
+      content: revisedContent,
+      episodeNumbers: [1],
+      expectedEpisodes: [{ episodeNumber: 1, versionId: firstVersionId }],
+      idempotencyKey: randomUUID(),
+      modelId: 'mimo-v2.5-pro',
+      mode: 'revise',
+      projectId: fixture.projectId,
+      providerId: 'xiaomi',
+      skillName: 'episode-storyline',
+      skillVersion: '1',
+    });
+    expect(revised[0]?.document.current).toMatchObject({
+      changeSet: { episodeNumber: 1, kind: 'patch' },
+      parentVersionId: firstVersionId,
+      versionNumber: 2,
+    });
+    await expect(
+      storylines.write({
+        changeSummary: '基于过期版本覆盖故事线。',
+        content: storylineContent(),
+        episodeNumbers: [1],
+        expectedEpisodes: [{ episodeNumber: 1, versionId: firstVersionId }],
+        idempotencyKey: randomUUID(),
+        modelId: 'mimo-v2.5-pro',
+        mode: 'replace_all',
+        projectId: fixture.projectId,
+        providerId: 'xiaomi',
+        skillName: 'episode-storyline',
+        skillVersion: '1',
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+});
+
 async function createFixture(): Promise<{
   readonly databasePath: string;
   readonly projectId: string;
@@ -656,5 +821,53 @@ function characterContent(): MainAgentCharacterDesignContent {
       },
     ],
     summary: '两个守钟人围绕私人记忆与公共时间形成核心对抗。',
+  };
+}
+
+function storylineContent(): MainAgentStorylineDesignContent {
+  const event = {
+    episodeNumber: 1,
+    knowledgeChange: {
+      audienceLearns: ['中央钟正在夺走全城的时间。'],
+      characterUpdates: [],
+      withheld: [],
+    },
+    participants: [{ characterKey: 'lin', role: 'actor' as const }],
+    stakes: '下一次停摆会让更多人永久失去重要记忆。',
+  };
+  return {
+    events: [
+      {
+        ...event,
+        action: '林钟逐一比对停摆钟表的齿轮磨损。',
+        episodeEndHook: null,
+        eventKey: 'clock_stops',
+        eventType: 'discovery',
+        objective: '找出全城钟表同时停摆的共同原因。',
+        outcome: '他确认所有异常都指向中央钟楼。',
+        predecessorEventKeys: [],
+        sequenceInEpisode: 1,
+        stateChanges: [{ after: '确认异常源头。', before: null, kind: 'information' }],
+        title: '钟表同时停摆',
+        trigger: '午夜到来，全城钟表同时缺失一分钟。',
+        turn: '普通机械故障不可能留下完全相同的磨损。',
+      },
+      {
+        ...event,
+        action: '林钟用父亲留下的钥匙打开中央钟。',
+        episodeEndHook: '父亲的声音从停止的发条中叫出他的名字。',
+        eventKey: 'open_clock',
+        eventType: 'decision',
+        objective: '在下一次停摆前关闭夺取时间的装置。',
+        outcome: '他看见发条中封存着父亲最后一分钟的记忆。',
+        predecessorEventKeys: ['clock_stops'],
+        sequenceInEpisode: 2,
+        stateChanges: [{ after: '决定拆除发条。', before: '只想修复故障。', kind: 'decision' }],
+        title: '打开中央钟',
+        trigger: '所有异常钟表在同一刻指向中央钟楼。',
+        turn: '关闭装置也会永久删除父亲留下的记忆。',
+      },
+    ],
+    summary: '林钟追查全城失时的源头，并在中央钟里发现父亲留下的记忆。',
   };
 }

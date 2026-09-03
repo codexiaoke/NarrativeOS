@@ -914,6 +914,11 @@ describe('NarrativeToolGateway', () => {
           storyCore: story.storyCore,
           themeDirection: story.themeDirection,
           title: story.title,
+          world: {
+            governingRules: ['每张底片只能显现一次被隐瞒的事实。'],
+            timeAndPlace: '当代旧城区，一座三天后拆除的老照相馆。',
+            worldPremise: '未冲洗的底片保留了失踪者当时看见的证据。',
+          },
         },
         expectedCurrentVersionId: 'null',
       },
@@ -2579,6 +2584,7 @@ function kernelRequest(
             structure: project.deliveryClassification.structure,
           },
           story: null,
+          storylines: [],
         },
       };
     }

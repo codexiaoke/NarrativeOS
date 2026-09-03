@@ -431,6 +431,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       this.#kernel,
       capability.projectId,
       capability.modelSelection,
+      creativeDocuments,
     );
     const mainAgentScreenplay = new ProjectMainAgentScreenplayToolService(
       this.#kernel,
@@ -589,7 +590,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'narrative.list_storyline',
       {
         description:
-          '读取当前项目的正式故事线版本：按集事件、直接前因、参与人物、状态变化、信息揭示与隐瞒边界。创建或修改故事线前必须调用；没有正式故事线时返回 null。',
+          '读取当前项目按集保存的正式故事线版本：事件、直接前因、参与人物、状态变化、信息揭示与隐瞒边界。创建或修改故事线前必须调用；没有正式故事线时返回 null。',
         inputSchema: {},
       },
       async () => runTool(() => mainAgentStoryline.listDesign()),
@@ -603,25 +604,19 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       },
       async () =>
         runTool(async () => {
-          const [overview, characters, storylineDesign] = await Promise.all([
-            queries.getProjectOverview(),
-            queries.listCharacters(),
-            mainAgentStoryline.getDesign(),
-          ]);
+          const context = await mainAgentStoryline.readContext();
+          const storylineDesign = await mainAgentStoryline.getDesign();
           return {
-            characterDesign: characters.characterDesign,
-            contractVersion: 1,
-            project: overview.project,
-            story:
-              overview.narrative === null
+            characterDesign:
+              context.characters === null || context.characterRelationships === null
                 ? null
                 : {
-                    completeStory: overview.narrative.completeStory,
-                    logline: overview.narrative.logline,
-                    storyCore: overview.narrative.storyCore,
-                    themeDirection: overview.narrative.themeDirection,
-                    title: overview.narrative.title,
+                    ...context.characters.current.content,
+                    ...context.characterRelationships.current.content,
                   },
+            contractVersion: 2,
+            project: context.project,
+            story: context.story === null ? null : context.story.current.content,
             storylineDesign,
           };
         }),
@@ -630,7 +625,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyline.save_design',
       {
         description:
-          '仅在当前可见主 Agent 已加载 episode-storyline 技能，并读取正式故事、人物和现有故事线后调用。把全剧按集事件、单向因果链、人物参与、状态变化和信息权限一次原子保存为正式故事线与知识图谱。episodes 必须直接提交数组，绝不能序列化成字符串；数组顺序自动成为集号，每集 events 顺序自动成为事件顺序。每集至少两个事件，只有最后一个事件填写 episodeEndHook，其他事件省略该字段，由服务端自动补 null。每集必须改变人物决定并包含主角主动行动；除全剧第一个事件外，每个事件都要引用更早的直接前因。一轮最多调用两次。这里只完成故事线，不创建分场、对白剧本、导演、镜头或分镜。',
+          '仅在当前可见主 Agent 已加载 episode-storyline 技能，并读取正式故事、人物和现有故事线后调用。把全剧按集事件、单向因果链、人物参与、状态变化和信息权限一次原子保存为按集版本化的正式故事线。episodes 必须直接提交数组，绝不能序列化成字符串；数组顺序自动成为集号，每集 events 顺序自动成为事件顺序。每集至少两个事件，只有最后一个事件填写 episodeEndHook，其他事件省略该字段，由服务端自动补 null。每集必须改变人物决定并包含主角主动行动；除全剧第一个事件外，每个事件都要引用更早的直接前因。一轮最多调用两次。这里只完成故事线，不创建分场、对白剧本、导演、镜头或分镜。',
         inputSchema: storylineSaveDesignArgumentsSchema.shape,
       },
       async (arguments_) =>

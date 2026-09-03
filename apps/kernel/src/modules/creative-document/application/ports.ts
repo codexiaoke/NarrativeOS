@@ -49,12 +49,16 @@ export interface CommitCreativeDocumentResult {
 export interface CreativeDocumentRepository {
   close(): Promise<void>;
   commit(input: CommitCreativeDocumentRecordInput): Promise<CommitCreativeDocumentResult>;
+  commitBatch(
+    inputs: readonly CommitCreativeDocumentRecordInput[],
+  ): Promise<readonly CommitCreativeDocumentResult[]>;
   findCurrentById(documentId: string): Promise<CreativeDocument | undefined>;
   findCurrentByKey(
     documentType: CreativeDocumentType,
     documentKey: string,
   ): Promise<CreativeDocument | undefined>;
   findVersion(versionId: string): Promise<CreativeDocumentVersion | undefined>;
+  listCurrentByType(documentType: CreativeDocumentType): Promise<readonly CreativeDocument[]>;
   listVersions(documentId: string): Promise<readonly CreativeDocumentVersion[]>;
 }
 

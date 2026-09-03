@@ -113,6 +113,26 @@ class SqliteCreativeDocumentRepository implements CreativeDocumentRepository {
     }
   }
 
+  public commitBatch(
+    inputs: readonly CommitCreativeDocumentRecordInput[],
+  ): Promise<readonly CommitCreativeDocumentResult[]> {
+    if (inputs.some((input) => input.projectId !== this.projectId)) {
+      throw new CreativeDocumentError('NOT_FOUND', 'Project was not found.');
+    }
+    try {
+      return Promise.resolve(
+        this.database.transaction(() => inputs.map((input) => this.commitInTransaction(input)))(),
+      );
+    } catch (error) {
+      if (error instanceof CreativeDocumentError) throw error;
+      throw new CreativeDocumentError(
+        'INTERNAL_ERROR',
+        'Creative document batch could not be saved.',
+        { cause: error },
+      );
+    }
+  }
+
   public findCurrentById(documentId: string): Promise<CreativeDocument | undefined> {
     const row = this.database
       .prepare(`${documentSelectSql()} WHERE d.project_id = ? AND d.document_id = ?`)
@@ -139,6 +159,19 @@ class SqliteCreativeDocumentRepository implements CreativeDocumentRepository {
       return Promise.resolve(undefined);
     }
     return Promise.resolve(this.hydrateVersion(row));
+  }
+
+  public listCurrentByType(
+    documentType: CreativeDocumentType,
+  ): Promise<readonly CreativeDocument[]> {
+    const rows = this.database
+      .prepare(
+        `${documentSelectSql()}
+        WHERE d.project_id = ? AND d.document_type = ?
+        ORDER BY d.document_key`,
+      )
+      .all(this.projectId, documentType) as DocumentRow[];
+    return Promise.resolve(rows.map((row) => this.hydrateDocument(row)));
   }
 
   public listVersions(documentId: string): Promise<readonly CreativeDocumentVersion[]> {

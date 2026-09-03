@@ -1116,6 +1116,7 @@ describe('desktop project IPC', () => {
           structure: deliveryClassification.structure,
         },
         story: null,
+        storylines: [],
       },
     }));
     registerDesktopIpc({ request } as unknown as KernelClient, logger);

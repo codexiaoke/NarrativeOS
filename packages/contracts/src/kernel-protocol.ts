@@ -60,6 +60,8 @@ import {
   creativeDocumentWriteCharactersResponseSchema,
   creativeDocumentWriteStoryRequestSchema,
   creativeDocumentWriteStoryResponseSchema,
+  creativeDocumentWriteStorylineRequestSchema,
+  creativeDocumentWriteStorylineResponseSchema,
 } from './creative-documents';
 import {
   narrativeAdoptCreativeBriefAgentCandidateRequestSchema,
@@ -424,6 +426,7 @@ export const kernelRequestSchema = z.union([
   creativeDocumentWriteStoryRequestSchema,
   creativeDocumentPatchStoryRequestSchema,
   creativeDocumentWriteCharactersRequestSchema,
+  creativeDocumentWriteStorylineRequestSchema,
   creativeDocumentCheckStoryContinuityRequestSchema,
   narrativeInitializeRequestSchema,
   narrativeCommitMainAgentStoryCoreRequestSchema,
@@ -589,6 +592,7 @@ export const kernelResponseSchema = z.union([
   creativeDocumentWriteStoryResponseSchema,
   creativeDocumentPatchStoryResponseSchema,
   creativeDocumentWriteCharactersResponseSchema,
+  creativeDocumentWriteStorylineResponseSchema,
   creativeDocumentCheckStoryContinuityResponseSchema,
   narrativeInitializeResponseSchema,
   narrativeCommitMainAgentStoryCoreResponseSchema,

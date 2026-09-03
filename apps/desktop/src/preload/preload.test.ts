@@ -2200,6 +2200,7 @@ describe('NarrativeOS preload project bridge', () => {
         structure: deliveryClassification.structure,
       },
       story: null,
+      storylines: [],
     });
     expect(electron.invoke).toHaveBeenCalledWith(CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_CHANNEL, {
       projectId: project.projectId,

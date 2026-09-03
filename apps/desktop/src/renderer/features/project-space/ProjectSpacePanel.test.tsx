@@ -11,6 +11,7 @@ import type {
   CharacterCreativeDocument,
   CharacterRelationshipCreativeDocument,
   CreativeBriefAgentWorkspace,
+  EpisodeStorylineCreativeDocument,
   NarrativeOverview,
   PlotPlanSnapshot,
   ProjectSummary,
@@ -222,11 +223,85 @@ describe('ProjectSpacePanel', () => {
       projectId: project.projectId,
       updatedAt: NOW,
     };
+    const storylineDocument: EpisodeStorylineCreativeDocument = {
+      createdAt: NOW,
+      current: {
+        authorType: 'agent',
+        changeSet: { episodeNumber: 1, kind: 'replace' },
+        changeSummary: '建立第一集正式故事线。',
+        content: {
+          episodeNumber: 1,
+          events: [
+            {
+              action: '姐姐循着广播留下的方位冲进停用站台。',
+              episodeEndHook: null,
+              episodeNumber: 1,
+              eventKey: 'follow_broadcast',
+              eventType: 'discovery',
+              knowledgeChange: {
+                audienceLearns: ['广播确实来自失踪的妹妹。'],
+                characterUpdates: [],
+                withheld: [],
+              },
+              objective: '在广播中断前找到妹妹留下线索的位置。',
+              outcome: '姐姐找到了妹妹遗落的旧车票。',
+              participants: [{ characterKey: 'older_sister', role: 'actor' }],
+              predecessorEventKeys: [],
+              sequenceInEpisode: 1,
+              stakes: '暴雨正在淹没最后一段可辨认的脚印。',
+              stateChanges: [{ after: '确认妹妹来过车站。', before: null, kind: 'information' }],
+              title: '广播指路',
+              trigger: '停用广播突然叫出姐姐的名字。',
+              turn: '广播给出的并不是出口，而是早已封闭的站台。',
+            },
+            {
+              action: '姐姐撕开车票背面的封膜读取留言。',
+              episodeEndHook: '妹妹的声音从身后已经断电的广播里再次响起。',
+              episodeNumber: 1,
+              eventKey: 'read_ticket',
+              eventType: 'revelation',
+              knowledgeChange: {
+                audienceLearns: ['妹妹一直在主动引导姐姐靠近真相。'],
+                characterUpdates: [],
+                withheld: [],
+              },
+              objective: '确认妹妹失踪前真正想告诉自己的话。',
+              outcome: '姐姐决定不再等待救援，独自进入封闭区。',
+              participants: [{ characterKey: 'older_sister', role: 'actor' }],
+              predecessorEventKeys: ['follow_broadcast'],
+              sequenceInEpisode: 2,
+              stakes: '进入封闭区意味着错过最后一班撤离车。',
+              stateChanges: [{ after: '主动进入封闭区。', before: '等待救援。', kind: 'decision' }],
+              title: '车票留言',
+              trigger: '旧车票在雨水中显出一层隐藏字迹。',
+              turn: '留言说明妹妹并非被困，而是在阻止某件事发生。',
+            },
+          ],
+          summary: '姐姐沿妹妹留下的广播与车票线索进入封闭站区。',
+        },
+        createdAt: NOW,
+        dependencies: [],
+        documentId: 'cfec0f4d-116b-49f1-bcb7-b3398f24dcdd',
+        modelId: 'mimo-v2.5-pro',
+        parentVersionId: null,
+        providerId: 'xiaomi',
+        skillName: 'episode-storyline',
+        skillVersion: '1',
+        versionId: '204cf926-d7cb-479a-a123-ff0655b66661',
+        versionNumber: 1,
+      },
+      documentId: 'cfec0f4d-116b-49f1-bcb7-b3398f24dcdd',
+      documentKey: 'episode:0001',
+      documentType: 'episode_storyline',
+      projectId: project.projectId,
+      updatedAt: NOW,
+    };
     const getOverview = vi.fn(async (): Promise<NarrativeOverview | null> => narrativeOverview);
     const getSeriesContext = vi.fn(async () => ({
       characterRelationships: null,
       characters: null,
       story: storyDocument,
+      storylines: [storylineDocument],
     }));
 
     render(
@@ -250,6 +325,12 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByText('末班车停运后，车站广播仍会播放失踪乘客留下的话。')).toBeTruthy();
     expect(getSeriesContext).toHaveBeenCalledTimes(2);
     expect(getOverview).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '故事线' }));
+    expect(await screen.findByText('故事线独立成稿')).toBeTruthy();
+    expect(screen.getByText('广播指路')).toBeTruthy();
+    expect(screen.getByText('车票留言')).toBeTruthy();
+    expect(getSeriesContext).toHaveBeenCalledTimes(3);
   });
 
   it('shows every adopted story-core field in the formal overview', async () => {
@@ -1470,17 +1551,17 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByText('#0 起持续有效')).toBeTruthy();
   });
 
-  it('refreshes a manually opened Pending view when a revised candidate arrives', async () => {
-    let currentStorylineWorkspace = storylineCandidateWorkspace;
-    const getStoryStageAgentWorkspace = vi.fn(async (_projectId, stageId) =>
-      stageId === 'world_building' ? emptyWorldBuildingWorkspace : currentStorylineWorkspace,
+  it('refreshes a manually opened Pending view when a revised plot candidate arrives', async () => {
+    let currentPlotWorkspace = plotCandidateWorkspace;
+    const getStoryPlotStageAgentWorkspace = vi.fn(async (_projectId, stageId) =>
+      stageId === 'plot_structure' ? currentPlotWorkspace : emptyScenePlanningWorkspace,
     );
     const runtime = projectSpaceBridge({
       getCreativeBriefAgentWorkspace: async () => emptyCreativeBriefWorkspace,
       getOverview: async () => narrativeOverview,
       getScreenplayAgentWorkspace: async () => emptyScreenplayWorkspace,
       getStoryAgentWorkspace: async () => emptyStoryCoreWorkspace,
-      getStoryStageAgentWorkspace,
+      getStoryPlotStageAgentWorkspace,
       getWorldState: async () => storylineWorldState,
     });
     const { rerender } = render(
@@ -1490,14 +1571,14 @@ describe('ProjectSpacePanel', () => {
     selectModule('制作');
     fireEvent.click(screen.getByRole('button', { name: '待确认' }));
     expect(
-      await screen.findByText(storylineCandidateWorkspace.latestCandidate?.content.summary ?? ''),
+      await screen.findByText(plotCandidateWorkspace.latestCandidate?.content.summary ?? ''),
     ).toBeTruthy();
 
-    const revisedSummary = '已完成中文校正的第二批故事线候选。';
-    const latestCandidate = currentStorylineWorkspace.latestCandidate;
-    if (latestCandidate === null) throw new Error('Storyline candidate fixture is missing.');
-    currentStorylineWorkspace = {
-      ...currentStorylineWorkspace,
+    const revisedSummary = '已完成中文校正的第二批剧情结构候选。';
+    const latestCandidate = currentPlotWorkspace.latestCandidate;
+    if (latestCandidate === null) throw new Error('Plot candidate fixture is missing.');
+    currentPlotWorkspace = {
+      ...currentPlotWorkspace,
       latestCandidate: {
         ...latestCandidate,
         content: { ...latestCandidate.content, summary: revisedSummary },
@@ -1621,10 +1702,7 @@ describe('ProjectSpacePanel', () => {
     expect(screen.queryByText(EXISTING_EVENT_ID)).toBeNull();
   });
 
-  it('lets a user review every later story candidate without exposing model rationale', async () => {
-    const rejectStoryStageAgentCandidate = vi.fn(async (input) =>
-      input.stageId === 'world_building' ? emptyWorldBuildingWorkspace : emptyStorylineWorkspace,
-    );
+  it('lets a user review each remaining production candidate without exposing model rationale', async () => {
     const rejectStoryPlotStageAgentCandidate = vi.fn(async (input) =>
       input.stageId === 'plot_structure'
         ? emptyPlotStructureWorkspace
@@ -1638,12 +1716,9 @@ describe('ProjectSpacePanel', () => {
       getStoryAgentWorkspace: async () => emptyStoryCoreWorkspace,
       getStoryPlotStageAgentWorkspace: async (_projectId, stageId) =>
         stageId === 'plot_structure' ? plotCandidateWorkspace : sceneCandidateWorkspace,
-      getStoryStageAgentWorkspace: async (_projectId, stageId) =>
-        stageId === 'world_building' ? worldCandidateWorkspace : storylineCandidateWorkspace,
       getWorldState: async () => storylineWorldState,
       rejectScreenplayAgentCandidate,
       rejectStoryPlotStageAgentCandidate,
-      rejectStoryStageAgentCandidate,
     });
 
     render(
@@ -1658,30 +1733,9 @@ describe('ProjectSpacePanel', () => {
       />,
     );
 
-    expect(await screen.findByRole('heading', { name: '人物、地点与世界规则' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: '事件因果与人物推进' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: '扩展作品分集' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: '扩展作品分集' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: '场景、节拍与对白意图' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: '第 1 集 · 雨夜重逢' })).toBeTruthy();
-    expect(screen.getByText('新增 2 项 · 修订 0 项 · 关系与事实 1 项')).toBeTruthy();
-    expect(screen.getByText('完整人物与世界')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: '林雨 · 人物' })).toBeTruthy();
-    expect(screen.getByText('在末班车离开前找到失散的妹妹。')).toBeTruthy();
-    expect(screen.getByText('父亲的旧相机')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: '雨夜车站 · 地点' })).toBeTruthy();
-    expect(screen.getByText('站台尽头只允许一条通往旧候车室的通道。')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: '新增关系与事实（1）' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: '林雨 · 位于 · 雨夜车站' })).toBeTruthy();
-    expect(screen.getByText('#0 起')).toBeTruthy();
-    expect(screen.getByText('完整故事线')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: '雨夜错身 · 移动' })).toBeTruthy();
-    expect(screen.getByText('让姐妹第一次进入同一空间。')).toBeTruthy();
-    expect(screen.getByText('末班车进站')).toBeTruthy();
-    expect(screen.getAllByText('林舟（行动者）')).toHaveLength(2);
-    expect(screen.getAllByText('雨夜车站').length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/林舟 · 位于 · 雨夜车站/u)).toHaveLength(2);
-    expect(screen.getByRole('heading', { name: '末班车进站（校正） · 移动（修订）' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: '谁先确认身份？' })).toBeTruthy();
     expect(screen.getByText('1 场 · 1 句对白 · 1 段动作')).toBeTruthy();
     expect(screen.getByText('完整分集剧本')).toBeTruthy();
     expect(screen.getByRole('heading', { name: '第 1 场 · 外景·旧车站站台·夜' })).toBeTruthy();
@@ -1698,18 +1752,6 @@ describe('ProjectSpacePanel', () => {
     expect(screen.queryByText('不应向普通用户展示的推理过程')).toBeNull();
     expect(screen.queryByText(EXISTING_EVENT_ID)).toBeNull();
     expect(screen.queryByText(EXISTING_EVENT_VERSION_ID)).toBeNull();
-
-    fireEvent.click(reviewButton('人物、地点与世界规则', '放弃'));
-    await waitFor(() => expect(rejectStoryStageAgentCandidate).toHaveBeenCalledTimes(1));
-    expect(rejectStoryStageAgentCandidate).toHaveBeenLastCalledWith(
-      expect.objectContaining({ projectId: project.projectId, stageId: 'world_building' }),
-    );
-
-    fireEvent.click(reviewButton('事件因果与人物推进', '放弃'));
-    await waitFor(() => expect(rejectStoryStageAgentCandidate).toHaveBeenCalledTimes(2));
-    expect(rejectStoryStageAgentCandidate).toHaveBeenLastCalledWith(
-      expect.objectContaining({ projectId: project.projectId, stageId: 'storyline' }),
-    );
 
     fireEvent.click(reviewButton('扩展作品分集', '放弃'));
     await waitFor(() => expect(rejectStoryPlotStageAgentCandidate).toHaveBeenCalledTimes(1));
@@ -2051,11 +2093,12 @@ describe('ProjectSpacePanel', () => {
     expect(screen.queryByRole('heading', { name: '雨夜站台' })).toBeNull();
   });
 
-  it('refreshes Pending while a later creative run is still working', async () => {
-    vi.useFakeTimers();
-    const getStoryStageAgentWorkspace = vi.fn(async (_projectId, stageId) =>
-      stageId === 'world_building' ? runningWorldBuildingWorkspace : emptyStorylineWorkspace,
-    );
+  it('keeps deprecated world and storyline candidate workspaces out of Pending', async () => {
+    const getStoryStageAgentWorkspace = vi
+      .fn<NonNullable<ProjectSpaceBridge['narrative']['getStoryStageAgentWorkspace']>>()
+      .mockResolvedValueOnce(worldCandidateWorkspace)
+      .mockResolvedValueOnce(storylineCandidateWorkspace)
+      .mockResolvedValue(runningWorldBuildingWorkspace);
     render(
       <ProjectSpacePanel
         bridge={projectSpaceBridge({
@@ -2064,7 +2107,34 @@ describe('ProjectSpacePanel', () => {
           getStoryAgentWorkspace: async () => emptyStoryCoreWorkspace,
           getStoryStageAgentWorkspace,
         })}
-        focusRequest={focusRequest('production', 'pending', { label: '正在补全人物与世界' })}
+        focusRequest={focusRequest('production', 'pending', { label: '检查正式候选入口' })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(
+      await screen.findByText('在中间对话中让 AI 开始创作，生成的候选会集中出现在这里。'),
+    ).toBeTruthy();
+    expect(getStoryStageAgentWorkspace).not.toHaveBeenCalled();
+    expect(screen.queryByRole('heading', { name: '人物、地点与世界规则' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: '事件因果与人物推进' })).toBeNull();
+  });
+
+  it('refreshes Pending while a later creative run is still working', async () => {
+    vi.useFakeTimers();
+    const getStoryPlotStageAgentWorkspace = vi.fn(async (_projectId, stageId) =>
+      stageId === 'plot_structure' ? runningPlotStructureWorkspace : emptyScenePlanningWorkspace,
+    );
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getCreativeBriefAgentWorkspace: async () => emptyCreativeBriefWorkspace,
+          getScreenplayAgentWorkspace: async () => emptyScreenplayWorkspace,
+          getStoryAgentWorkspace: async () => emptyStoryCoreWorkspace,
+          getStoryPlotStageAgentWorkspace,
+        })}
+        focusRequest={focusRequest('production', 'pending', { label: '正在补全剧情结构' })}
         onClose={() => {}}
         project={project}
       />,
@@ -2072,12 +2142,12 @@ describe('ProjectSpacePanel', () => {
     await act(async () => Promise.resolve());
     await act(async () => Promise.resolve());
 
-    expect(screen.getByText('人物与世界子 Agent 正在创作')).toBeTruthy();
-    expect(getStoryStageAgentWorkspace).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('剧情结构子 Agent 正在创作')).toBeTruthy();
+    expect(getStoryPlotStageAgentWorkspace).toHaveBeenCalledTimes(2);
     await act(async () => vi.advanceTimersByTimeAsync(1_500));
     await act(async () => Promise.resolve());
 
-    expect(getStoryStageAgentWorkspace.mock.calls.length).toBeGreaterThanOrEqual(4);
+    expect(getStoryPlotStageAgentWorkspace.mock.calls.length).toBeGreaterThanOrEqual(4);
   });
 
   it('starts one-click story, people and screenplay creation with the selected model', async () => {
@@ -2458,10 +2528,10 @@ describe('ProjectSpacePanel', () => {
   });
 
   it('explains failed generation without exposing an internal error code', async () => {
-    const failedWorldBuildingWorkspace: StoryStageAgentWorkspace = {
-      ...runningWorldBuildingWorkspace,
+    const failedPlotWorkspace: StoryPlotStageAgentWorkspace = {
+      ...runningPlotStructureWorkspace,
       activeRun: {
-        ...runningWorldBuildingWorkspace.activeRun!,
+        ...runningPlotStructureWorkspace.activeRun!,
         completedAt: NOW,
         errorCode: 'AGENT_OUTPUT_REJECTED',
         status: 'failed',
@@ -2473,8 +2543,8 @@ describe('ProjectSpacePanel', () => {
           getCreativeBriefAgentWorkspace: async () => emptyCreativeBriefWorkspace,
           getScreenplayAgentWorkspace: async () => emptyScreenplayWorkspace,
           getStoryAgentWorkspace: async () => emptyStoryCoreWorkspace,
-          getStoryStageAgentWorkspace: async (_projectId, stageId) =>
-            stageId === 'world_building' ? failedWorldBuildingWorkspace : emptyStorylineWorkspace,
+          getStoryPlotStageAgentWorkspace: async (_projectId, stageId) =>
+            stageId === 'plot_structure' ? failedPlotWorkspace : emptyScenePlanningWorkspace,
         })}
         focusRequest={focusRequest('production', 'pending', { label: '检查生成失败提示' })}
         onClose={() => {}}
@@ -2491,10 +2561,10 @@ describe('ProjectSpacePanel', () => {
 
   it('explains exhausted model credit with a safe recovery action', async () => {
     const onOpenModelSettings = vi.fn();
-    const failedWorldBuildingWorkspace: StoryStageAgentWorkspace = {
-      ...runningWorldBuildingWorkspace,
+    const failedPlotWorkspace: StoryPlotStageAgentWorkspace = {
+      ...runningPlotStructureWorkspace,
       activeRun: {
-        ...runningWorldBuildingWorkspace.activeRun!,
+        ...runningPlotStructureWorkspace.activeRun!,
         completedAt: NOW,
         errorCode: 'AI_CREDIT_EXHAUSTED',
         status: 'failed',
@@ -2506,8 +2576,8 @@ describe('ProjectSpacePanel', () => {
           getCreativeBriefAgentWorkspace: async () => emptyCreativeBriefWorkspace,
           getScreenplayAgentWorkspace: async () => emptyScreenplayWorkspace,
           getStoryAgentWorkspace: async () => emptyStoryCoreWorkspace,
-          getStoryStageAgentWorkspace: async (_projectId, stageId) =>
-            stageId === 'world_building' ? failedWorldBuildingWorkspace : emptyStorylineWorkspace,
+          getStoryPlotStageAgentWorkspace: async (_projectId, stageId) =>
+            stageId === 'plot_structure' ? failedPlotWorkspace : emptyScenePlanningWorkspace,
         })}
         focusRequest={focusRequest('production', 'pending', { label: '检查余额不足提示' })}
         onClose={() => {}}
@@ -3155,6 +3225,26 @@ const emptyPlotStructureWorkspace: StoryPlotStageAgentWorkspace = {
 const emptyScenePlanningWorkspace: StoryPlotStageAgentWorkspace = {
   ...emptyPlotStructureWorkspace,
   stageId: 'scene_planning',
+};
+
+const runningPlotStructureWorkspace: StoryPlotStageAgentWorkspace = {
+  ...emptyPlotStructureWorkspace,
+  activeRun: {
+    agentPresetVersionId: 'plot-structure-v1',
+    attemptCount: 1,
+    basePlotPlanVersionId: null,
+    baseStoryBaselineId: STORY_BASELINE_ID,
+    completedAt: null,
+    contextSnapshotId: 'f07c3c61-169d-4e6d-80db-55a7bff30011',
+    createdAt: NOW,
+    errorCode: null,
+    modelId: 'deepseek-chat',
+    promptTemplateVersionId: 'plot-structure-prompt-v1',
+    providerId: 'deepseek',
+    runId: 'f07c3c61-169d-4e6d-80db-55a7bff30012',
+    stageId: 'plot_structure',
+    status: 'running',
+  },
 };
 
 const worldCandidateWorkspace: StoryStageAgentWorkspace = {
@@ -4591,6 +4681,7 @@ function versionedCharacterContext(): {
   readonly characterRelationships: CharacterRelationshipCreativeDocument;
   readonly characters: CharacterCreativeDocument;
   readonly story: null;
+  readonly storylines: readonly [];
 } {
   const commonVersion = {
     authorType: 'agent' as const,
@@ -4639,6 +4730,7 @@ function versionedCharacterContext(): {
       updatedAt: NOW,
     },
     story: null,
+    storylines: [],
   };
 }
 

@@ -8,6 +8,7 @@ import type {
   CharacterCreativeDocument,
   CharacterRelationshipCreativeDocument,
   CreativeBriefAgentWorkspace,
+  EpisodeStorylineCreativeDocument,
   MainAgentCharacterDesignSnapshot,
   NarrativeAdoptCreativeBriefAgentCandidateRequest,
   NarrativeAdoptScreenplayAgentCandidateRequest,
@@ -209,6 +210,7 @@ export interface ProjectSpaceBridge {
       readonly characterRelationships: CharacterRelationshipCreativeDocument | null;
       readonly characters: CharacterCreativeDocument | null;
       readonly story: StoryCreativeDocument | null;
+      readonly storylines: readonly EpisodeStorylineCreativeDocument[];
     }>;
   };
   readonly projects: {
@@ -402,9 +404,7 @@ export type ProjectSpaceViewData =
       readonly shotDesign: SceneShotAgentProjectWorkspace;
       readonly storyboardPanels: StoryboardPanelAgentProjectWorkspace;
       readonly storyCore: StoryAgentWorkspace;
-      readonly storyline: StoryStageAgentWorkspace;
       readonly worldSnapshot: WorldStateSnapshot | null;
-      readonly worldBuilding: StoryStageAgentWorkspace;
     }
   | { readonly kind: 'productionIssues'; readonly workspace: StoryboardReleaseWorkspace }
   | {
@@ -415,6 +415,10 @@ export type ProjectSpaceViewData =
     }
   | { readonly kind: 'scripts'; readonly collection: StructuredScriptCollection }
   | { readonly document: StoryCreativeDocument; readonly kind: 'storyWorldDocument' }
+  | {
+      readonly documents: readonly EpisodeStorylineCreativeDocument[];
+      readonly kind: 'storylineDocuments';
+    }
   | { readonly kind: 'storyKnowledge'; readonly snapshot: StoryKnowledgeSnapshot }
   | {
       readonly kind: 'shots';
@@ -538,6 +542,12 @@ export async function loadProjectSpaceView(input: {
             kind: 'characterDocuments',
             relationshipVersion: context.characterRelationships?.current.versionNumber ?? null,
           };
+        }
+      }
+      if (tabId === 'storyline' && bridge.creativeDocuments !== undefined) {
+        const context = await bridge.creativeDocuments.getSeriesContext(project.projectId);
+        if (context.story !== null) {
+          return { documents: context.storylines, kind: 'storylineDocuments' };
         }
       }
       const head = await bridge.storyKnowledge.initializeProject(project.projectId);
@@ -688,7 +698,6 @@ export async function loadProjectSpaceView(input: {
   if (tabId === 'pending') {
     const getCreativeBrief = bridge.narrative.getCreativeBriefAgentWorkspace;
     const getStoryCore = bridge.narrative.getStoryAgentWorkspace;
-    const getStoryStage = bridge.narrative.getStoryStageAgentWorkspace;
     const getStoryPlotStage = bridge.narrative.getStoryPlotStageAgentWorkspace;
     const listDirecting = bridge.production.listSceneDirectingAgentWorkspaces;
     const listShotDesign = bridge.production.listSceneShotAgentWorkspaces;
@@ -696,7 +705,6 @@ export async function loadProjectSpaceView(input: {
     if (
       getCreativeBrief === undefined ||
       getStoryCore === undefined ||
-      getStoryStage === undefined ||
       getStoryPlotStage === undefined ||
       listDirecting === undefined
     ) {
@@ -705,8 +713,6 @@ export async function loadProjectSpaceView(input: {
     const [
       creativeBrief,
       storyCore,
-      worldBuilding,
-      storyline,
       plotStructure,
       scenePlanning,
       screenplays,
@@ -719,8 +725,6 @@ export async function loadProjectSpaceView(input: {
     ] = await Promise.all([
       getCreativeBrief(project.projectId),
       getStoryCore(project.projectId),
-      getStoryStage(project.projectId, 'world_building'),
-      getStoryStage(project.projectId, 'storyline'),
       getStoryPlotStage(project.projectId, 'plot_structure'),
       getStoryPlotStage(project.projectId, 'scene_planning'),
       getPendingScreenplayWorkspaces(bridge, project.projectId),
@@ -745,9 +749,7 @@ export async function loadProjectSpaceView(input: {
       shotDesign,
       storyboardPanels,
       storyCore,
-      storyline,
       worldSnapshot,
-      worldBuilding,
     };
   }
   if (tabId === 'production-issues') {

@@ -14,6 +14,7 @@ import {
   CREATIVE_DOCUMENT_PATCH_STORY_OPERATION,
   CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION,
   CREATIVE_DOCUMENT_WRITE_STORY_OPERATION,
+  CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION,
   EXECUTION_GET_WORKFLOW_CATALOG_OPERATION,
   EXECUTION_IMPORT_WORKFLOW_CANDIDATE_OPERATION,
   EXECUTION_MATCH_WORKFLOW_PROFILES_OPERATION,
@@ -182,6 +183,7 @@ import {
   creativeDocumentPatchStoryRequestSchema,
   creativeDocumentWriteCharactersRequestSchema,
   creativeDocumentWriteStoryRequestSchema,
+  creativeDocumentWriteStorylineRequestSchema,
   executionGetWorkflowCatalogRequestSchema,
   executionImportWorkflowCandidateRequestSchema,
   executionMatchWorkflowProfilesRequestSchema,
@@ -356,6 +358,7 @@ import {
   createCharacterDocumentService,
   createCreativeDocumentService,
   createStoryDocumentService,
+  createStorylineDocumentService,
 } from './modules/creative-document';
 import {
   NarrativeError,
@@ -435,6 +438,10 @@ export async function createKernelService(options: {
     projects: workspaceProjects,
   });
   const characterDocuments = createCharacterDocumentService({
+    documents: creativeDocuments,
+    projects: workspaceProjects,
+  });
+  const storylineDocuments = createStorylineDocumentService({
     documents: creativeDocuments,
     projects: workspaceProjects,
   });
@@ -737,6 +744,12 @@ export async function createKernelService(options: {
     return characterDocuments.write(
       creativeDocumentWriteCharactersRequestSchema.shape.payload.parse(payload),
     );
+  });
+  commandBus.register(CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION, async (payload) => {
+    const episodes = await storylineDocuments.write(
+      creativeDocumentWriteStorylineRequestSchema.shape.payload.parse(payload),
+    );
+    return { episodes };
   });
   queryBus.register(CREATIVE_DOCUMENT_CHECK_STORY_CONTINUITY_OPERATION, async (payload) => {
     const input = creativeDocumentCheckStoryContinuityRequestSchema.shape.payload.parse(payload);
