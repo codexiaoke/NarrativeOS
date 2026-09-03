@@ -124,6 +124,12 @@ test('keeps the base prompt focused on dynamic skills and formal writes', () => 
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('动态 Skill');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('激活对应的 NarrativeOS 工具组');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('正式创作文档是作品真相源');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
+    '用户从点子出发要求创作故事、完整故事或故事大纲时选择 original-series-development',
+  );
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
+    '只有正式故事、人物和故事线已经存在，且用户明确要求分集剧本、场景、动作或对白时，才选择 screenplay-writing',
+  );
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须在同一回合调用领域工具');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得创建子 Agent、后台生成、候选采用或轮询任务');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('没有真实工具成功返回时，不得声称已经完成');

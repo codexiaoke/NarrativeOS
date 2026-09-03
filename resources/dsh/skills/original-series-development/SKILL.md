@@ -1,6 +1,6 @@
 ---
 name: original-series-development
-description: Create or revise the formal series premise, causal truth, ending, and episode-level story design. Use for original series development; stop before character dossiers, event-level storylines, and screenplays.
+description: Create or revise the formal story design for an original single short or serialized work from a raw premise or natural-language idea. Use before character dossiers, event-level storylines, and screenplays.
 ---
 
 # Original Series Development
