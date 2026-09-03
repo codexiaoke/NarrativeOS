@@ -1,4 +1,9 @@
 export const NARRATIVE_SKILL_TOOL_GROUPS = {
+  'character-visual-development': [
+    'character_visual.get_context',
+    'character_visual.save_design',
+    'character_visual.revise_prompt',
+  ],
   'character-refinement': [
     'series.read_context',
     'characters.save_design',
@@ -29,6 +34,7 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
 export type NarrativeSkillName = keyof typeof NARRATIVE_SKILL_TOOL_GROUPS;
 
 export const NARRATIVE_SKILL_NAMES = [
+  'character-visual-development',
   'character-refinement',
   'continuity-audit',
   'episode-storyline',

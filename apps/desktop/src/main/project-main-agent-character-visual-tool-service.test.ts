@@ -1,0 +1,136 @@
+import { PROTOCOL_VERSION, type SeriesCreativeDocumentContext } from '@narrativeos/contracts';
+import type { KernelClient } from '@narrativeos/kernel-client';
+import { describe, expect, it, vi } from 'vitest';
+
+import { ProjectAgentToolError } from './project-agent-query-service';
+import {
+  characterVisualRevisePromptArgumentsSchema,
+  characterVisualSaveArgumentsSchema,
+  ProjectMainAgentCharacterVisualToolService,
+} from './project-main-agent-character-visual-tool-service';
+
+const projectId = '10000000-0000-4000-8000-000000000001';
+
+describe('ProjectMainAgentCharacterVisualToolService', () => {
+  it('defaults a C-end request to the complete character reference set', () => {
+    const parsed = characterVisualSaveArgumentsSchema.parse({
+      changeKey: 'midnight-echo-visuals',
+      instruction: '给全部人物做好视觉设定和图片提示词。',
+      projectProfile: projectProfile(),
+    });
+
+    expect(parsed.assetKinds).toEqual([
+      'turnaround',
+      'face_closeup',
+      'expression_sheet',
+      'pose_sheet',
+      'costume_reference',
+    ]);
+    expect(parsed.characterDirections).toEqual([]);
+  });
+
+  it('requires a real prompt change and preserves one-image scope by default', () => {
+    expect(() =>
+      characterVisualRevisePromptArgumentsSchema.parse({
+        assetKind: 'turnaround',
+        changeKey: 'lin-front',
+        characterKey: 'lin',
+        editNote: '只调整当前正面图。',
+        instruction: '把林钟的正面图改得更克制。',
+        view: 'front_full_body',
+      }),
+    ).toThrow();
+    expect(
+      characterVisualRevisePromptArgumentsSchema.parse({
+        assetKind: 'turnaround',
+        changeKey: 'lin-front',
+        characterKey: 'lin',
+        editNote: '只调整当前正面图。',
+        instruction: '把林钟的正面图改得更克制。',
+        positivePrompt: '林钟正面全身设定图，站姿克制。',
+        view: 'front_full_body',
+      }).editScope,
+    ).toBe('one_image');
+  });
+
+  it('binds the desktop-selected model and server-owned optimistic version', async () => {
+    const request = vi.fn(
+      async (input: { readonly operation: string; readonly requestId: string }) => ({
+        error: {
+          code: 'CONFLICT' as const,
+          message: '测试停止在内核边界。',
+          retryable: false,
+          traceId: input.requestId,
+        },
+        ok: false as const,
+        operation: input.operation as 'creativeDocument.writeCharacterVisuals',
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: input.requestId,
+      }),
+    );
+    const service = new ProjectMainAgentCharacterVisualToolService(
+      { request } as unknown as KernelClient,
+      projectId,
+      { modelId: 'mimo-v2.5-pro', provider: 'xiaomi', reasoningEffort: 'xhigh' },
+      async () => context(),
+    );
+    const input = characterVisualSaveArgumentsSchema.parse({
+      changeKey: 'visuals-v1',
+      instruction: '建立人物图片提示词。',
+      projectProfile: projectProfile(),
+    });
+
+    await expect(service.saveDesign(input)).rejects.toBeInstanceOf(ProjectAgentToolError);
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: 'creativeDocument.writeCharacterVisuals',
+        payload: expect.objectContaining({
+          expectedCurrentVersionId: '20000000-0000-4000-8000-000000000001',
+          modelId: 'mimo-v2.5-pro',
+          projectId,
+          providerId: 'xiaomi',
+          skillName: 'character-visual-development',
+        }),
+      }),
+    );
+  });
+});
+
+function projectProfile() {
+  return {
+    motionStyle: '有限动画，关键动作强调',
+    paletteMood: '冷蓝灰夜景，局部暖黄灯光',
+    realismLevel: '风格化写实',
+    renderTechnique: '赛璐璐分层上色与电影感光影',
+    storyWorld: {
+      city: '架空沿海城市',
+      climate: '潮湿多雨',
+      country: '中国',
+      culturalNotes: ['当代中国城市生活'],
+      era: '当代',
+      locality: '即将关闭的地铁站',
+      mode: 'hybrid' as const,
+      region: '东部沿海',
+      seasons: ['秋季'],
+    },
+    styleFamily: '都市悬疑二维动漫',
+    visualMedium: 'two_d_animation' as const,
+  };
+}
+
+function context(): SeriesCreativeDocumentContext {
+  return {
+    characterRelationships: null,
+    characterVisual: {
+      current: { versionId: '20000000-0000-4000-8000-000000000001' },
+    },
+    characters: { current: { content: { characters: [] } } },
+    project: {
+      name: '午夜回响',
+      projectId,
+      structure: { kind: 'series', targetEpisodeCount: 80, targetEpisodeDurationSeconds: 180 },
+    },
+    story: { current: { content: { world: null } } },
+    storylines: [],
+  } as unknown as SeriesCreativeDocumentContext;
+}

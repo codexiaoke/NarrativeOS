@@ -131,6 +131,9 @@ test('keeps the base prompt focused on dynamic skills and formal writes', () => 
     '用户要求修改某个人物在某一集的行动、认知、资源或关系状态时选择 character-refinement',
   );
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
+    '用户要求设计人物形象、装造、三视图、定妆图、角色图片提示词或修改某张人物图提示词时选择 character-visual-development',
+  );
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
     '用户明确要求写或修改分集剧本、场景、对白、表演动作时，才选择 screenplay-writing',
   );
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不能仅凭“行动”一词推断为剧本');
@@ -144,6 +147,7 @@ test('keeps the base prompt focused on dynamic skills and formal writes', () => 
 
 test('declares deterministic duplicate-free tool groups for every narrative skill', () => {
   expect(NARRATIVE_SKILL_NAMES).toEqual([
+    'character-visual-development',
     'character-refinement',
     'continuity-audit',
     'episode-storyline',

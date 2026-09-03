@@ -714,6 +714,9 @@ describe('NarrativeToolGateway', () => {
     const catalog = await client.listTools();
     expect(catalog.tools.map((tool) => tool.name).toSorted()).toEqual(
       [
+        'character_visual.get_context',
+        'character_visual.revise_prompt',
+        'character_visual.save_design',
         'characters.save_design',
         'characters.revise_design',
         'characters.write',
@@ -760,7 +763,7 @@ describe('NarrativeToolGateway', () => {
         'storyboard.start_scene_shots',
       ].toSorted(),
     );
-    expect(catalog.tools).toHaveLength(44);
+    expect(catalog.tools).toHaveLength(47);
     expect(catalog.tools.map((tool) => tool.name).join('\n')).not.toMatch(
       /^(?:script\.(?:start_|review_episode_candidate)|workflow\.)/mu,
     );
@@ -1036,6 +1039,16 @@ describe('NarrativeToolGateway', () => {
 
     binding.beginTurn?.();
     expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(['skill.activate']);
+
+    binding.activateSkill?.('character-visual-development');
+    expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
+      [
+        'character_visual.get_context',
+        'character_visual.revise_prompt',
+        'character_visual.save_design',
+        'skill.activate',
+      ].toSorted(),
+    );
   });
 
   it('offers a dedicated world save for an existing story and hides structural rewrite', async () => {

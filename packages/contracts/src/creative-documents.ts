@@ -421,7 +421,7 @@ export const creativeDocumentCheckStoryContinuityRequestSchema = z
 
 export const seriesCreativeDocumentContextSchema = z
   .object({
-    characterVisual: characterVisualCreativeDocumentSchema.nullable().default(null),
+    characterVisual: characterVisualCreativeDocumentSchema.nullable().optional(),
     characterRelationships: characterRelationshipCreativeDocumentSchema.nullable(),
     characters: characterCreativeDocumentSchema.nullable(),
     project: z

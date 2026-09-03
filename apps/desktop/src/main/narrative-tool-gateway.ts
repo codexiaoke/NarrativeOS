@@ -54,6 +54,11 @@ import {
   ProjectMainAgentCharacterToolService,
 } from './project-main-agent-character-tool-service';
 import {
+  characterVisualRevisePromptArgumentsSchema,
+  characterVisualSaveArgumentsSchema,
+  ProjectMainAgentCharacterVisualToolService,
+} from './project-main-agent-character-visual-tool-service';
+import {
   ProjectMainAgentStorylineToolService,
   storylineReviseDesignArgumentsSchema,
   storylineSaveDesignArgumentsSchema,
@@ -451,6 +456,12 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       capability.modelSelection,
       async () => (await queries.listCharacters()).characterDesign,
     );
+    const mainAgentCharacterVisual = new ProjectMainAgentCharacterVisualToolService(
+      this.#kernel,
+      capability.projectId,
+      capability.modelSelection,
+      async () => creativeDocuments.readSeriesContext(),
+    );
     const mainAgentStoryline = new ProjectMainAgentStorylineToolService(
       this.#kernel,
       capability.projectId,
@@ -676,6 +687,55 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             'character-refinement',
           );
         }),
+    );
+    server.registerTool(
+      'character_visual.get_context',
+      {
+        description:
+          '读取人物视觉设计所需的正式项目体量、故事世界、全部人物外观档案，以及当前已保存的人物视觉设定和图片提示词。开始建立或修改人物图片提示词前必须先调用。',
+        inputSchema: {},
+      },
+      async () =>
+        runTool(async () => {
+          const context = await creativeDocuments.readSeriesContext();
+          return {
+            characterVisual:
+              context.characterVisual === null || context.characterVisual === undefined
+                ? null
+                : {
+                    content: context.characterVisual.current.content,
+                    version: context.characterVisual.current.versionNumber,
+                  },
+            characters:
+              context.characters?.current.content.characters.map((character) => ({
+                appearance: character.appearance,
+                characterKey: character.characterKey,
+                description: character.description,
+                name: character.name,
+                role: character.role,
+              })) ?? [],
+            project: context.project,
+            world: context.story?.current.content.world ?? null,
+          };
+        }),
+    );
+    server.registerTool(
+      'character_visual.save_design',
+      {
+        description:
+          '为当前正式人物一次建立或重建可用于后续图片生成的视觉身份、基础装造和中文正反提示词。项目视觉媒介必须明确选择二维动漫、三维动画或真人写实；地域文化来自正式故事与用户要求，不得仅凭语言或发布平台猜测。默认覆盖三视图、脸部近景、表情表、姿态表和服装参考。characterDirections 只提交需要补充的个性化字段，未提交的字段会严格沿用人物正式外观。已有人工修改的提示词不会被重编译覆盖，发生上游冲突时会标记待复核。',
+        inputSchema: characterVisualSaveArgumentsSchema.shape,
+      },
+      async (arguments_) => runTool(() => mainAgentCharacterVisual.saveDesign(arguments_)),
+    );
+    server.registerTool(
+      'character_visual.revise_prompt',
+      {
+        description:
+          '修改某个人物某一种图片任务的中文正向或反向提示词。默认只影响这一张图；必须明确 editScope。保存会产生新版本并保留原始模板编译稿，不得用重建整套视觉设计来覆盖用户手改内容。',
+        inputSchema: characterVisualRevisePromptArgumentsSchema.shape,
+      },
+      async (arguments_) => runTool(() => mainAgentCharacterVisual.revisePrompt(arguments_)),
     );
     server.registerTool(
       'narrative.list_storyline',

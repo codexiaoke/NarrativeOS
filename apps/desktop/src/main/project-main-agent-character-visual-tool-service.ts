@@ -1,0 +1,164 @@
+import { createHash, randomUUID } from 'node:crypto';
+
+import {
+  characterImageAssetKindSchema,
+  characterImageViewSchema,
+  characterPromptEditScopeSchema,
+  characterVisualDirectionSchema,
+  createCreativeDocumentReviseCharacterVisualPromptRequest,
+  createCreativeDocumentWriteCharacterVisualsRequest,
+  creativeDocumentReviseCharacterVisualPromptResponseSchema,
+  creativeDocumentWriteCharacterVisualsResponseSchema,
+  projectVisualProfileSchema,
+  type SeriesCreativeDocumentContext,
+} from '@narrativeos/contracts';
+import type { KernelClient } from '@narrativeos/kernel-client';
+import type { RuntimeModelSelection } from '@narrativeos/runtime-contracts';
+import { z } from 'zod';
+
+import { ProjectAgentToolError } from './project-agent-query-service';
+
+const changeKeySchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .regex(/^[a-z][a-z0-9._-]*$/u);
+
+export const characterVisualSaveArgumentsSchema = z
+  .object({
+    assetKinds: z
+      .array(characterImageAssetKindSchema)
+      .min(1)
+      .max(5)
+      .default([
+        'turnaround',
+        'face_closeup',
+        'expression_sheet',
+        'pose_sheet',
+        'costume_reference',
+      ]),
+    changeKey: changeKeySchema,
+    characterDirections: z.array(characterVisualDirectionSchema).max(200).default([]),
+    instruction: z.string().trim().min(1).max(4_000),
+    projectProfile: projectVisualProfileSchema,
+  })
+  .strict();
+
+export const characterVisualRevisePromptArgumentsSchema = z
+  .object({
+    assetKind: characterImageAssetKindSchema,
+    changeKey: changeKeySchema,
+    characterKey: characterVisualDirectionSchema.shape.characterKey,
+    editNote: z.string().trim().min(1).max(1_000),
+    editScope: characterPromptEditScopeSchema.default('one_image'),
+    instruction: z.string().trim().min(1).max(4_000),
+    negativePrompt: z.string().trim().min(1).max(20_000).optional(),
+    positivePrompt: z.string().trim().min(1).max(20_000).optional(),
+    view: characterImageViewSchema,
+  })
+  .strict()
+  .refine(
+    (value) => value.positivePrompt !== undefined || value.negativePrompt !== undefined,
+    '至少修改正向提示词或反向提示词。',
+  );
+
+export class ProjectMainAgentCharacterVisualToolService {
+  public constructor(
+    private readonly kernel: KernelClient,
+    private readonly projectId: string | null,
+    private readonly modelSelection: RuntimeModelSelection,
+    private readonly loadContext: () => Promise<SeriesCreativeDocumentContext>,
+  ) {}
+
+  public async saveDesign(input: z.infer<typeof characterVisualSaveArgumentsSchema>) {
+    const projectId = this.requireProject();
+    const context = await this.loadContext();
+    if (context.story === null || context.characters === null) {
+      throw new ProjectAgentToolError(
+        'CHARACTER_DESIGN_REQUIRED',
+        '请先完成正式故事和人物，再设计人物图片提示词。',
+      );
+    }
+    const response = creativeDocumentWriteCharacterVisualsResponseSchema.parse(
+      await this.kernel.request(
+        createCreativeDocumentWriteCharacterVisualsRequest(randomUUID(), {
+          assetKinds: input.assetKinds,
+          changeSummary: input.instruction,
+          characterDirections: input.characterDirections,
+          expectedCurrentVersionId: context.characterVisual?.current.versionId ?? null,
+          idempotencyKey: stableUuid(`${projectId}:character-visual:${input.changeKey}`),
+          modelId: this.modelSelection.modelId,
+          projectId,
+          projectProfile: input.projectProfile,
+          providerId: this.modelSelection.provider,
+          skillName: 'character-visual-development',
+          skillVersion: '1',
+        }),
+      ),
+    );
+    if (!response.ok) {
+      throw new ProjectAgentToolError(response.error.code, response.error.message);
+    }
+    return {
+      contractVersion: 1,
+      message: `已为 ${String(response.result.characterCount)} 位人物建立视觉身份、装造和 ${String(response.result.promptCount)} 份可编辑图片提示词。`,
+      ...response.result,
+    };
+  }
+
+  public async revisePrompt(input: z.infer<typeof characterVisualRevisePromptArgumentsSchema>) {
+    const projectId = this.requireProject();
+    const context = await this.loadContext();
+    if (context.characterVisual === null || context.characterVisual === undefined) {
+      throw new ProjectAgentToolError(
+        'CHARACTER_VISUAL_REQUIRED',
+        '当前项目还没有人物图片提示词，请先完成整套人物视觉设计。',
+      );
+    }
+    const response = creativeDocumentReviseCharacterVisualPromptResponseSchema.parse(
+      await this.kernel.request(
+        createCreativeDocumentReviseCharacterVisualPromptRequest(randomUUID(), {
+          assetKind: input.assetKind,
+          changeSummary: input.instruction,
+          characterKey: input.characterKey,
+          editNote: input.editNote,
+          editScope: input.editScope,
+          expectedCurrentVersionId: context.characterVisual.current.versionId,
+          idempotencyKey: stableUuid(`${projectId}:character-visual-prompt:${input.changeKey}`),
+          modelId: this.modelSelection.modelId,
+          ...(input.negativePrompt === undefined ? {} : { negativePrompt: input.negativePrompt }),
+          ...(input.positivePrompt === undefined ? {} : { positivePrompt: input.positivePrompt }),
+          projectId,
+          providerId: this.modelSelection.provider,
+          skillName: 'character-visual-development',
+          skillVersion: '1',
+          view: input.view,
+        }),
+      ),
+    );
+    if (!response.ok) {
+      throw new ProjectAgentToolError(response.error.code, response.error.message);
+    }
+    return {
+      contractVersion: 1,
+      message: '人物图片提示词已经按指定范围保存为新版本，原始编译稿仍然保留。',
+      ...response.result,
+    };
+  }
+
+  private requireProject(): string {
+    if (this.projectId === null) {
+      throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先在左侧选择一个项目。');
+    }
+    return this.projectId;
+  }
+}
+
+function stableUuid(seed: string): string {
+  const bytes = Buffer.from(createHash('sha256').update(seed).digest('hex').slice(0, 32), 'hex');
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}

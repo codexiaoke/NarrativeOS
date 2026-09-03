@@ -1,0 +1,9 @@
+{
+  "name": "character-visual-development",
+  "tools": [
+    "character_visual.get_context",
+    "character_visual.save_design",
+    "character_visual.revise_prompt"
+  ],
+  "version": 1
+}
