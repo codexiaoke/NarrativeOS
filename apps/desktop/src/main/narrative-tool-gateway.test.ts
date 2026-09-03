@@ -775,6 +775,26 @@ describe('NarrativeToolGateway', () => {
     )?.description;
     expect(storyRevisionDescription).toContain('只提交用户要改的');
     expect(storyRevisionDescription).toContain('不要复述未变化的整份 completeStory');
+    const formalStoryPatch = catalog.tools.find((tool) => tool.name === 'story.patch');
+    expect(formalStoryPatch?.description).toContain('正式世界设定只能写入 changes.world');
+    expect(formalStoryPatch?.description).toContain('不得把世界设定塞进 changes.storyCore.premise');
+    expect(formalStoryPatch?.description).toContain('timeAndPlace、worldPremise、governingRules');
+    expect(formalStoryPatch?.inputSchema).toMatchObject({
+      properties: {
+        changes: {
+          properties: {
+            world: {
+              description: expect.stringContaining('首次补建必须同时提交'),
+              properties: {
+                governingRules: { description: expect.any(String) },
+                timeAndPlace: { description: expect.any(String) },
+                worldPremise: { description: expect.any(String) },
+              },
+            },
+          },
+        },
+      },
+    });
     const characterDescription = catalog.tools.find(
       (tool) => tool.name === 'characters.save_design',
     )?.description;

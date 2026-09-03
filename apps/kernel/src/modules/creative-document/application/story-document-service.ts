@@ -338,6 +338,14 @@ function storyContinuityIssues(
 ): StoryContinuityReport['issues'] {
   const issues: StoryContinuityReport['issues'][number][] = [];
   const targetEpisodeCount = structure.kind === 'series' ? structure.targetEpisodeCount : 1;
+  if (content.world === null) {
+    issues.push({
+      code: 'STORY_WORLD_MISSING',
+      message: '正式故事文档缺少世界设定。',
+      path: 'world',
+      severity: 'error',
+    });
+  }
   if (content.completeStory.episodes.length !== targetEpisodeCount) {
     issues.push({
       code: 'EPISODE_COUNT_MISMATCH',

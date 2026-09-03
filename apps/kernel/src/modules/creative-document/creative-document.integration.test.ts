@@ -235,6 +235,75 @@ describe('creative documents', () => {
 });
 
 describe('formal story documents', () => {
+  it('does not accept a premise-only edit as a replacement for a missing formal world', async () => {
+    const fixture = await createFixture();
+    const projects = {
+      openProject: async (projectId: string): Promise<ProjectDetails> => {
+        if (projectId !== fixture.projectId) throw new Error('Project was not found.');
+        return projectDetails(projectId);
+      },
+      resolveProjectScope: fixture.resolveProjectScope,
+    };
+    const stories = createStoryDocumentService({ documents: fixture.service, projects });
+    const legacyStory = await fixture.service.write({
+      authorType: 'agent',
+      changeSet: { operation: 'replace' },
+      changeSummary: '迁移旧版正式故事。',
+      content: { ...storyContent(), world: null },
+      documentKey: 'main',
+      documentType: 'story_design',
+      expectedCurrentVersionId: null,
+      idempotencyKey: randomUUID(),
+      modelId: 'mimo-v2.5-pro',
+      projectId: fixture.projectId,
+      providerId: 'xiaomi',
+      skillName: 'original-series-development',
+      skillVersion: '1',
+    });
+
+    await expect(stories.checkContinuity(fixture.projectId)).resolves.toMatchObject({
+      issues: expect.arrayContaining([
+        expect.objectContaining({
+          code: 'STORY_WORLD_MISSING',
+          path: 'world',
+          severity: 'error',
+        }),
+      ]),
+      valid: false,
+    });
+    await expect(
+      stories.patch({
+        changeSummary: '把世界设定写进故事前提。',
+        changes: { storyCore: { premise: '这是一段混入故事前提的世界设定。' } },
+        documentId: legacyStory.documentId,
+        expectedCurrentVersionId: legacyStory.current.versionId,
+        idempotencyKey: randomUUID(),
+        modelId: 'mimo-v2.5-pro',
+        projectId: fixture.projectId,
+        providerId: 'xiaomi',
+        skillName: 'original-series-development',
+        skillVersion: '1',
+      }),
+    ).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: '正式故事文档缺少世界设定。',
+    });
+
+    const repaired = await stories.patch({
+      changeSummary: '补全正式世界设定。',
+      changes: { world: storyContent().world },
+      documentId: legacyStory.documentId,
+      expectedCurrentVersionId: legacyStory.current.versionId,
+      idempotencyKey: randomUUID(),
+      modelId: 'mimo-v2.5-pro',
+      projectId: fixture.projectId,
+      providerId: 'xiaomi',
+      skillName: 'original-series-development',
+      skillVersion: '1',
+    });
+    expect(repaired.document.current.content.world).toEqual(storyContent().world);
+  });
+
   it('writes and patches immutable story versions with commit events and continuity gates', async () => {
     const fixture = await createFixture();
     const projects = {

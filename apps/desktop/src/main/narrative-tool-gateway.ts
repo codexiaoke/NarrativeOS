@@ -462,7 +462,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'story.patch',
       {
         description:
-          '只修改现有正式故事的指定字段或指定集。必须提交刚读取的文档与版本标识；服务端合并未变内容、重新验证整份故事，并生成新的正式提交事件。',
+          '只修改现有正式故事的指定字段或指定集。正式世界设定只能写入 changes.world，字段为 timeAndPlace、worldPremise、governingRules；不得把世界设定塞进 changes.storyCore.premise。当前 world 为 null 时，首次补建必须一次提交这三个字段。必须提交刚读取的文档与版本标识；服务端合并未变内容、重新验证整份故事，并生成新的正式提交事件。',
         inputSchema: storyPatchArgumentsSchema.shape,
       },
       async (arguments_) => runTool(() => creativeDocuments.patchStory(arguments_)),

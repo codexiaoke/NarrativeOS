@@ -46,10 +46,20 @@ export const characterDocumentSkillNameSchema = z.enum([
 ]);
 export const storyWorldDocumentSchema = creativeSettingDocumentSchema.shape.backgroundAndWorld
   .extend({
-    governingRules:
-      creativeSettingDocumentSchema.shape.backgroundAndWorld.shape.governingRules.min(1),
+    governingRules: creativeSettingDocumentSchema.shape.backgroundAndWorld.shape.governingRules
+      .min(1)
+      .describe('实际约束故事事件的世界规则，至少一条。'),
+    timeAndPlace:
+      creativeSettingDocumentSchema.shape.backgroundAndWorld.shape.timeAndPlace.describe(
+        '故事发生的具体时间、地点与空间范围。',
+      ),
+    worldPremise:
+      creativeSettingDocumentSchema.shape.backgroundAndWorld.shape.worldPremise.describe(
+        '让这个故事世界区别于普通现实的核心设定。',
+      ),
   })
-  .strict();
+  .strict()
+  .describe('正式世界设定；它与故事核心 storyCore 平级。');
 export const storyDocumentContentSchema = z
   .object({
     completeStory: completeStoryDocumentSchema,
@@ -133,7 +143,13 @@ export const storyDocumentPatchSchema = z
     storyCore: storyCorePatchSchema.optional(),
     themeDirection: z.string().trim().min(1).max(500).optional(),
     title: narrativeTitleSchema.optional(),
-    world: storyWorldDocumentSchema.partial().strict().optional(),
+    world: storyWorldDocumentSchema
+      .partial()
+      .strict()
+      .optional()
+      .describe(
+        '正式世界设定的局部修改。当前 world 为空时，首次补建必须同时提交 timeAndPlace、worldPremise、governingRules。',
+      ),
   })
   .strict();
 
@@ -401,6 +417,7 @@ export const storyContinuityIssueSchema = z
       'EPISODE_NUMBER_GAP',
       'SETUP_PAYOFF_RANGE',
       'STORY_DOCUMENT_MISSING',
+      'STORY_WORLD_MISSING',
       'CHARACTER_DOCUMENT_MISSING',
       'CHARACTER_RELATIONSHIP_DOCUMENT_MISSING',
       'CHARACTER_PACKAGE_INVALID',
