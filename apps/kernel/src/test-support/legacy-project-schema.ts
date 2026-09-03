@@ -147,6 +147,24 @@ function dropSceneTreatmentSchema(database: Database.Database): void {
 }
 
 export function dropStoryKnowledgeSchema(database: Database.Database): void {
+  const promptAssetsPresent = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'prompt_compilations'",
+    )
+    .get();
+  if (promptAssetsPresent !== undefined) {
+    database.exec(`
+      DROP TABLE prompt_compilations;
+      DROP TABLE prompt_template_bindings;
+      DROP TABLE prompt_template_versions;
+      DROP TABLE prompt_templates;
+      DROP TABLE creative_asset_versions;
+      DROP TABLE creative_assets;
+    `);
+  }
+  database
+    .prepare("DELETE FROM schema_migrations WHERE migration_id = '0065_project_prompt_assets'")
+    .run();
   const creativeDocumentsPresent = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'creative_documents'",
