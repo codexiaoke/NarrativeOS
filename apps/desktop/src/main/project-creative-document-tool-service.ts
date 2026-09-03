@@ -192,7 +192,24 @@ export class ProjectCreativeDocumentToolService {
         }),
       ),
     );
-    return unwrap(response);
+    const result = unwrap(response);
+    return {
+      characterCount: result.characters.document.current.content.characters.length,
+      completionLevel: 'full_character_design' as const,
+      contractVersion: 2,
+      message: '完整人物设计和关系图谱已经保存到当前正式人物文档。',
+      relationshipCount: result.relationships.document.current.content.relationships.length,
+      versions: {
+        characters: {
+          version: result.characters.document.current.versionNumber,
+          versionId: result.characters.document.current.versionId,
+        },
+        relationships: {
+          version: result.relationships.document.current.versionNumber,
+          versionId: result.relationships.document.current.versionId,
+        },
+      },
+    };
   }
 
   public async checkStoryContinuity() {

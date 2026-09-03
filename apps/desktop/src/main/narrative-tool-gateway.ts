@@ -9,6 +9,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import {
   DEEPSEEK_API_BASE_URL,
   DEEPSEEK_CREDENTIAL_REF,
+  mainAgentCharacterDesignContentSchema,
   storylineProposalSchema,
   worldBuildingProposalSchema,
   type MainAgentCharacterDesignContent,
@@ -48,6 +49,8 @@ import {
 import {
   characterReviseDesignArgumentsSchema,
   characterSaveDesignArgumentsSchema,
+  mergeCharacterDesignContent,
+  normalizeCharacterDesignContent,
   ProjectMainAgentCharacterToolService,
 } from './project-main-agent-character-tool-service';
 import {
@@ -610,11 +613,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'characters.save_design',
       {
         description:
-          '仅在当前可见主 Agent 已加载 character-refinement 技能，并读取正式故事和现有人物后调用。把全部核心人物、完整人物档案、逐集认知与行动状态、人物关系及关系变化一次原子保存到 SQLite 正式版本和关系图谱。首次调用前必须检查每个人物都有 storyFunction，且所有关系端点都存在于 characters；debt 的 from 是被欠债的 creditor，to 是欠债的 debtor。每个人物的 episodeStates 按数组顺序自动补齐集号。一轮对话最多调用两次，第二次仍失败必须停止；不得启动子 Agent、后台工作流或待确认候选。这里只完成人物设计，不创建场景对白剧本、导演、镜头或分镜。',
+          '仅在当前可见主 Agent 已加载 character-refinement 技能，并读取正式故事和现有人物后调用。增删人物、增删关系或整体重做时使用本工具；它与右侧“人物”面板读写同一套正式版本文档。把全部核心人物、完整人物档案、逐集认知与行动状态、人物关系图谱及关系变化一次原子保存。首次调用前必须检查每个人物都有 storyFunction，且所有关系端点都存在于 characters；debt 的 from 是被欠债的 creditor，to 是欠债的 debtor。每个人物的 episodeStates 按数组顺序自动补齐集号。一轮对话最多调用两次，第二次仍失败必须停止；不得启动子 Agent、后台工作流或待确认候选。这里只完成人物设计，不创建场景对白剧本、导演、镜头或分镜。',
         inputSchema: characterSaveDesignArgumentsSchema.shape,
       },
       async (arguments_) =>
-        runTool(() => {
+        runTool<Record<string, unknown>>(async () => {
           capability.characterSaveAttempts += 1;
           if (capability.characterSaveAttempts > 2) {
             throw new ProjectAgentToolError(
@@ -622,18 +625,31 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               '本轮人物设计已尝试保存两次。请停止重试并向用户说明未完成。',
             );
           }
-          return mainAgentCharacter.saveDesign(arguments_);
+          const context = await creativeDocuments.readSeriesContext();
+          if (context.story === null) return mainAgentCharacter.saveDesign(arguments_);
+          const { changeKey, instruction, ...contentInput } = arguments_;
+          return creativeDocuments.writeCharacters(
+            {
+              changeKey,
+              changeSummary: instruction,
+              content: normalizeCharacterDesignContent(contentInput),
+              expectedCharacterVersionId: context.characters?.current.versionId ?? null,
+              expectedRelationshipVersionId:
+                context.characterRelationships?.current.versionId ?? null,
+            },
+            'character-refinement',
+          );
         }),
     );
     server.registerTool(
       'characters.revise_design',
       {
         description:
-          '仅用于修改已存在的完整人物设计。只提交用户要改的人物字段、某集状态或关系字段；关系 changes 只提交要新增或修改的集，服务端会按 episodeNumber 更新或插入并保留其他集。用户没有明确要求修改人物总纲时，绝不能提交 summary。服务端会与当前正式版本合并、重新校验完整人物包并原子保存新版本。不要复述没有变化的整份人物包。增删人物、增删关系或整体重做时使用 characters.save_design。本工具与完整保存共用本轮最多两次的调用上限。',
+          '仅用于修改右侧“人物”面板中已存在的正式人物设计。只提交用户要改的人物字段、某集状态或关系字段；关系 changes 只提交要新增或修改的集，服务端会按 episodeNumber 更新或插入并保留其他集。用户没有明确要求修改人物总纲时，绝不能提交 summary。服务端会与当前正式版本合并、重新校验完整人物包并原子保存新版本。不要复述没有变化的整份人物包。增删人物、增删关系或整体重做时使用 characters.save_design。本工具与完整保存共用本轮最多两次的调用上限。',
         inputSchema: characterReviseDesignArgumentsSchema.shape,
       },
       async (arguments_) =>
-        runTool(() => {
+        runTool<Record<string, unknown>>(async () => {
           capability.characterSaveAttempts += 1;
           if (capability.characterSaveAttempts > 2) {
             throw new ProjectAgentToolError(
@@ -641,7 +657,28 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               '本轮人物设计已尝试保存两次。请停止重试并向用户说明未完成。',
             );
           }
-          return mainAgentCharacter.reviseDesign(arguments_);
+          const context = await creativeDocuments.readSeriesContext();
+          if (context.story === null) return mainAgentCharacter.reviseDesign(arguments_);
+          if (context.characters === null || context.characterRelationships === null) {
+            throw new ProjectAgentToolError(
+              'CHARACTER_DESIGN_REQUIRED',
+              '当前项目还没有完整人物设计，请先创建人物。',
+            );
+          }
+          const current = mainAgentCharacterDesignContentSchema.parse({
+            ...context.characters.current.content,
+            ...context.characterRelationships.current.content,
+          });
+          return creativeDocuments.writeCharacters(
+            {
+              changeKey: arguments_.changeKey,
+              changeSummary: arguments_.instruction,
+              content: mergeCharacterDesignContent(current, arguments_),
+              expectedCharacterVersionId: context.characters.current.versionId,
+              expectedRelationshipVersionId: context.characterRelationships.current.versionId,
+            },
+            'character-refinement',
+          );
         }),
     );
     server.registerTool(

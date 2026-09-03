@@ -43,6 +43,8 @@ import {
   type ProjectDetails,
   type SceneDirectingAgentWorkspace,
   type SceneShotAgentWorkspace,
+  type CharacterCreativeDocument,
+  type CharacterRelationshipCreativeDocument,
   type ContinuityEvaluationReport,
   type StoryboardPanelAgentWorkspace,
   type ScreenplayAgentWorkspace,
@@ -1696,6 +1698,7 @@ describe('NarrativeToolGateway', () => {
       relationshipCount: 1,
     });
     expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
+      CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION,
       PROJECT_OPEN_OPERATION,
       NARRATIVE_GET_OVERVIEW_OPERATION,
       NARRATIVE_GET_WORLD_STATE_OPERATION,
@@ -1720,6 +1723,83 @@ describe('NarrativeToolGateway', () => {
       instruction: '只修改林遥的语言和第三集行动，其他人物和关系不变。',
       modelId: 'mimo-v2.5-pro',
       providerId: 'deepseek-official',
+    });
+  });
+
+  it('把桌面端人物局部修改写回右侧正式人物文档', async () => {
+    const creativeCharacters = existingCreativeCharacterDocuments();
+    const request = kernelRequest(
+      'cloud-allowed',
+      narrativeOverview,
+      { panels: [], release: [], shots: [] },
+      existingStoryDocument(),
+      creativeCharacters.characters,
+      creativeCharacters.relationships,
+    );
+    const gateway = await startGateway(request);
+    const client = await connect(
+      gateway.issue(PROJECT_ID, {
+        modelId: 'mimo-v2.5-pro',
+        provider: 'deepseek-official',
+        reasoningEffort: 'medium',
+      }),
+    );
+
+    await client.callTool({
+      arguments: { name: 'character-refinement' },
+      name: 'skill.activate',
+    });
+    await client.callTool({ arguments: {}, name: 'series.read_context' });
+    const result = await client.callTool({
+      arguments: {
+        changeKey: 'daughter-episode-3-action',
+        episodeStates: [
+          {
+            characterKey: 'daughter',
+            episodeNumber: 3,
+            updates: { action: '拿出旧图纸，与同伴逐项核对。' },
+          },
+        ],
+        instruction: '把第三集行动写得更具体，其他人物和关系不变。',
+      },
+      name: 'characters.revise_design',
+    });
+
+    expect(result.isError, toolText(result)).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      characterCount: 2,
+      completionLevel: 'full_character_design',
+      contractVersion: 2,
+      relationshipCount: 1,
+    });
+    expect(
+      request.mock.calls.some(
+        ([input]) => input.operation === NARRATIVE_COMMIT_MAIN_AGENT_CHARACTER_DESIGN_OPERATION,
+      ),
+    ).toBe(false);
+    const commit = request.mock.calls
+      .map(([input]) => input)
+      .find(
+        (
+          input,
+        ): input is Extract<
+          InternalKernelRequest,
+          { readonly operation: typeof CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION }
+        > => input.operation === CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION,
+      );
+    expect(commit?.payload).toMatchObject({
+      content: {
+        characters: [
+          {
+            characterKey: 'daughter',
+            episodeStates: [{}, {}, { action: '拿出旧图纸，与同伴逐项核对。' }],
+          },
+          expect.objectContaining({ characterKey: 'father' }),
+        ],
+      },
+      expectedCharacterVersionId: CHARACTER_DOCUMENT_VERSION_ID,
+      expectedRelationshipVersionId: RELATIONSHIP_DOCUMENT_VERSION_ID,
+      skillName: 'character-refinement',
     });
   });
 
@@ -2713,6 +2793,67 @@ function existingStoryDocument(): StoryCreativeDocument {
   };
 }
 
+function existingCreativeCharacterDocuments(): {
+  readonly characters: CharacterCreativeDocument;
+  readonly relationships: CharacterRelationshipCreativeDocument;
+} {
+  const input = characterSaveArguments();
+  const content = mainAgentCharacterDesignContentSchema.parse({
+    characters: input.characters.map((character) => ({
+      ...character,
+      episodeStates: character.episodeStates.map((state, index) => ({
+        ...state,
+        episodeNumber: index + 1,
+      })),
+    })),
+    relationships: input.relationships,
+    summary: input.summary,
+  });
+  const metadata = {
+    authorType: 'agent' as const,
+    changeSet: {},
+    changeSummary: input.instruction,
+    createdAt: NOW,
+    dependencies: [],
+    modelId: 'mimo-v2.5-pro',
+    parentVersionId: null,
+    providerId: 'deepseek-official',
+    skillName: 'character-refinement',
+    skillVersion: '1',
+    versionNumber: 1,
+  };
+  return {
+    characters: {
+      createdAt: NOW,
+      current: {
+        ...metadata,
+        content: { characters: content.characters, summary: content.summary },
+        documentId: CHARACTER_DOCUMENT_ID,
+        versionId: CHARACTER_DOCUMENT_VERSION_ID,
+      },
+      documentId: CHARACTER_DOCUMENT_ID,
+      documentKey: 'main',
+      documentType: 'character_design',
+      projectId: PROJECT_ID,
+      updatedAt: NOW,
+    },
+    relationships: {
+      createdAt: NOW,
+      current: {
+        ...metadata,
+        content: { relationships: content.relationships },
+        documentId: RELATIONSHIP_DOCUMENT_ID,
+        versionId: RELATIONSHIP_DOCUMENT_VERSION_ID,
+      },
+      documentId: RELATIONSHIP_DOCUMENT_ID,
+      documentKey: 'main',
+      documentType: 'character_relationships',
+      projectId: PROJECT_ID,
+      updatedAt: NOW,
+    },
+  };
+}
+
 function kernelRequest(
   privacy: 'cloud-allowed' | 'local-only' = 'cloud-allowed',
   overview: NarrativeOverview | null = narrativeOverview,
@@ -2722,6 +2863,8 @@ function kernelRequest(
     readonly shots: readonly string[];
   } = { panels: [], release: [], shots: [] },
   seriesStory: StoryCreativeDocument | null = null,
+  seriesCharacters: CharacterCreativeDocument | null = null,
+  seriesRelationships: CharacterRelationshipCreativeDocument | null = null,
 ) {
   return vi.fn(async (request: InternalKernelRequest): Promise<InternalKernelResponse> => {
     if (request.operation === PROJECT_OPEN_OPERATION) {
@@ -2750,8 +2893,8 @@ function kernelRequest(
         protocolVersion: PROTOCOL_VERSION,
         requestId: request.requestId,
         result: {
-          characterRelationships: null,
-          characters: null,
+          characterRelationships: seriesRelationships,
+          characters: seriesCharacters,
           project: {
             name: project.name,
             projectId: project.projectId,

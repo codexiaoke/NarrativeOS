@@ -273,7 +273,7 @@ export function mergeCharacterDesignContent(
   });
 }
 
-function normalizeCharacterDesignContent(
+export function normalizeCharacterDesignContent(
   input: Omit<z.infer<typeof characterSaveDesignArgumentsSchema>, 'changeKey' | 'instruction'>,
 ): MainAgentCharacterDesignContent {
   return mainAgentCharacterDesignContentSchema.parse({
