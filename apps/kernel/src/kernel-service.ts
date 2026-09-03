@@ -1602,6 +1602,7 @@ async function handleRequest(
     const protocolError = mapProtocolError(error, request.requestId);
     logger.error('kernel.request-failed', {
       code: protocolError.code,
+      error: describeError(error),
       operation: request.operation,
       requestId: request.requestId,
     });
@@ -1617,6 +1618,18 @@ async function handleRequest(
       requestId: request.requestId,
     });
   }
+}
+
+function describeError(error: unknown): string {
+  const messages: string[] = [];
+  const seen = new Set<unknown>();
+  let current = error;
+  while (current instanceof Error && !seen.has(current) && messages.length < 3) {
+    seen.add(current);
+    messages.push(`${current.name}: ${current.message}`);
+    current = current.cause;
+  }
+  return (messages.length > 0 ? messages.join(' <- ') : String(error)).slice(0, 2_000);
 }
 
 function mapProtocolError(error: unknown, traceId: string): ProtocolError {
