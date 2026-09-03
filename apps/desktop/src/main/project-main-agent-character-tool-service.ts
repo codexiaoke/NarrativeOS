@@ -55,8 +55,7 @@ const characterRevisionSchema = z
     characterKey: characterChangeKeySchema,
     updates: characterDesignUpdatesSchema.default({}),
   })
-  .strict()
-  .refine((value) => Object.keys(value.updates).length > 0, '人物修改不能为空。');
+  .strict();
 const characterEpisodeStateRevisionSchema = z
   .object({
     characterKey: characterChangeKeySchema,
@@ -97,7 +96,8 @@ export const characterReviseDesignArgumentsSchema = z
       .array(characterRevisionSchema)
       .max(MAX_CHARACTER_DESIGN_COUNT)
       .default([])
-      .describe('只修改人物档案字段。必须是数组；逐集状态不放在这里。'),
+      .transform((items) => items.filter((item) => Object.keys(item.updates).length > 0))
+      .describe('只修改人物档案字段。必须是数组；逐集状态不放在这里，也不要提交空 updates 占位。'),
     episodeStates: z
       .array(characterEpisodeStateRevisionSchema)
       .max(1_000)

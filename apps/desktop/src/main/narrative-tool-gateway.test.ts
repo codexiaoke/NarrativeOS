@@ -923,14 +923,16 @@ describe('NarrativeToolGateway', () => {
       tools: ['series.read_context'],
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      ['series.read_context', 'skill.activate'].toSorted(),
+      [
+        'characters.write',
+        'continuity.check',
+        'series.read_context',
+        'skill.activate',
+        'story.patch',
+        'story.write',
+        'world.save',
+      ].toSorted(),
     );
-    const blockedBeforeContext = await client.callTool({
-      arguments: {},
-      name: 'continuity.check',
-    });
-    expect(blockedBeforeContext.isError).toBe(true);
-    expect(toolText(blockedBeforeContext)).toContain('disabled');
     const context = await client.callTool({ arguments: {}, name: 'series.read_context' });
     expect(context.structuredContent).toMatchObject({
       project: { projectId: PROJECT_ID },
@@ -1021,10 +1023,7 @@ describe('NarrativeToolGateway', () => {
     expect(blockedByStorySkill.isError).toBe(true);
     expect(toolText(blockedByStorySkill)).toContain('disabled');
 
-    await client.callTool({
-      arguments: { name: 'character-refinement' },
-      name: 'skill.activate',
-    });
+    binding.activateSkill?.('character-refinement');
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
       [
         'characters.revise_design',

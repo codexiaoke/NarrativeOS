@@ -176,6 +176,7 @@ export interface ProjectToolBinding {
   readonly authorization: string;
   readonly expiresAt: number;
   readonly url: string;
+  activateSkill?(name: NarrativeSkillName): void;
   beginTurn?(): void;
   release(): void;
 }
@@ -272,6 +273,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     const binding = this.#issueCapability(capability);
     return {
       ...binding,
+      activateSkill: (name) => activateProjectSkill(capability, name),
       beginTurn: () => {
         capability.activeSkill = null;
         capability.characterSaveAttempts = 0;
@@ -399,13 +401,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         inputSchema: narrativeSkillActivationArgumentsSchema.shape,
       },
       async ({ name }) => {
-        capability.activeSkill = name;
-        if (name === 'original-series-development') {
-          capability.seriesContextRead = false;
-          capability.seriesStoryExists = null;
-          capability.seriesWorldMissing = null;
-        }
-        for (const refresh of capability.toolScopeRefreshers) refresh();
+        activateProjectSkill(capability, name);
         const requiresSeriesContext = name === 'original-series-development';
         const result = {
           activated: name,
@@ -645,7 +641,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'characters.revise_design',
       {
         description:
-          '仅用于修改右侧“人物”面板中已存在的正式人物设计。只提交用户要改的人物字段、某集状态或关系字段；关系 changes 只提交要新增或修改的集，服务端会按 episodeNumber 更新或插入并保留其他集。用户没有明确要求修改人物总纲时，绝不能提交 summary。服务端会与当前正式版本合并、重新校验完整人物包并原子保存新版本。不要复述没有变化的整份人物包。增删人物、增删关系或整体重做时使用 characters.save_design。本工具与完整保存共用本轮最多两次的调用上限。',
+          '仅用于修改右侧“人物”面板中已存在的正式人物设计。只提交用户要改的人物字段、某集状态或关系字段；修改某集状态时只提交 episodeStates，不要在 characters 里放空 updates 占位；关系 changes 只提交要新增或修改的集，服务端会按 episodeNumber 更新或插入并保留其他集。用户没有明确要求修改人物总纲时，绝不能提交 summary。服务端会与当前正式版本合并、重新校验完整人物包并原子保存新版本。不要复述没有变化的整份人物包。增删人物、增删关系或整体重做时使用 characters.save_design。本工具与完整保存共用本轮最多两次的调用上限。',
         inputSchema: characterReviseDesignArgumentsSchema.shape,
       },
       async (arguments_) =>
@@ -1805,9 +1801,7 @@ function applyProjectToolScope(
       ? undefined
       : capability.activeSkill === null
         ? new Set<string>()
-        : capability.activeSkill === 'original-series-development' && !capability.seriesContextRead
-          ? new Set<string>(['series.read_context'])
-          : new Set(narrativeSkillToolNames(capability.activeSkill));
+        : new Set(narrativeSkillToolNames(capability.activeSkill));
   if (
     allowedTools !== undefined &&
     capability.activeSkill === 'original-series-development' &&
@@ -1833,6 +1827,16 @@ function applyProjectToolScope(
     if (shouldEnable) registeredTool.enable();
     else registeredTool.disable();
   }
+}
+
+function activateProjectSkill(capability: ProjectCapability, name: NarrativeSkillName): void {
+  capability.activeSkill = name;
+  if (name === 'original-series-development') {
+    capability.seriesContextRead = false;
+    capability.seriesStoryExists = null;
+    capability.seriesWorldMissing = null;
+  }
+  for (const refresh of capability.toolScopeRefreshers) refresh();
 }
 
 async function runTool<T extends Record<string, unknown>>(operation: () => Promise<T>) {

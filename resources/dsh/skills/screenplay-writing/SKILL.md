@@ -1,6 +1,6 @@
 ---
 name: screenplay-writing
-description: Write or revise one formal episode screenplay only when locked story, character, and storyline documents already exist and the user asks for scenes, actions, or dialogue.
+description: Write or revise one formal episode screenplay only when locked story, character, and storyline documents already exist and the user explicitly asks for screenplay scenes, dialogue, or playable performance action. Do not use it for a character's episode-state action.
 ---
 
 # Screenplay Writing

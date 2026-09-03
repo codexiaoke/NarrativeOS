@@ -128,8 +128,12 @@ test('keeps the base prompt focused on dynamic skills and formal writes', () => 
     '用户从点子出发要求创作故事、完整故事或故事大纲时选择 original-series-development',
   );
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
-    '只有正式故事、人物和故事线已经存在，且用户明确要求分集剧本、场景、动作或对白时，才选择 screenplay-writing',
+    '用户要求修改某个人物在某一集的行动、认知、资源或关系状态时选择 character-refinement',
   );
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
+    '用户明确要求写或修改分集剧本、场景、对白、表演动作时，才选择 screenplay-writing',
+  );
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不能仅凭“行动”一词推断为剧本');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须在同一回合调用领域工具');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得创建子 Agent、后台生成、候选采用或轮询任务');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('没有真实工具成功返回时，不得声称已经完成');
@@ -241,8 +245,10 @@ function toolBindingProvider(
     | (() => Readonly<Record<string, unknown>> | undefined)
     | null = { title: 'off' },
 ) {
+  const activateSkill = vi.fn();
   const beginTurn = vi.fn();
   const binding = () => ({
+    activateSkill,
     authorization: 'Bearer test_capability_token_12345678901234567890',
     beginTurn,
     expiresAt: Date.now() + 60_000,
@@ -250,6 +256,7 @@ function toolBindingProvider(
     url: 'http://127.0.0.1:43199/mcp',
   });
   return {
+    activateSkill,
     beginTurn,
     issue: vi.fn(binding),
     issueAgent: vi.fn(() => ({
@@ -386,6 +393,7 @@ test('switches to a non-DeepSeek Provider and projects DSH reasoning, tool, suba
     await completed;
 
     expect(projectTools.beginTurn).toHaveBeenCalledTimes(3);
+    expect(projectTools.activateSkill).toHaveBeenCalledWith('character-refinement');
 
     expect(events).toEqual(
       expect.arrayContaining([
@@ -1603,6 +1611,8 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     }
     notify('session.status', { sessionId, status: 'running' });
     notify('session.event', { sessionId, event: { type: 'assistant/chunk', data: { chunk: { type: 'reasoning-delta', text: '内部推演' } } } });
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'skill-1', name: 'skill', arguments: '{"name":"character-refinement"}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'skill-1' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'loaded' }] }] } } } });
     notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'call-1', name: 'subagent', arguments: '{"description":"分析冲突"}' } } });
     notify('subagent.started', { parentSessionId: sessionId, childSessionId: 'child-1' });
     notify('session.event', { sessionId, event: { type: 'tool-workflow/run-start', data: { runId: 'workflow-1', name: '双版本创作' } } });

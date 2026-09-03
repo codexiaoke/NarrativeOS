@@ -113,6 +113,37 @@ describe('mergeCharacterDesignContent', () => {
     expect(merged.summary).toBe(current.summary);
   });
 
+  it('忽略模型多传的空人物占位并继续合并有效分集修改', () => {
+    const current = characterDesign();
+    const revision = characterReviseDesignArgumentsSchema.parse({
+      changeKey: 'episode-action-with-placeholder',
+      characters: [{ characterKey: 'daughter', updates: {} }],
+      episodeStates: [
+        {
+          characterKey: 'daughter',
+          episodeNumber: 3,
+          updates: { action: '带着下架记录当面道歉。' },
+        },
+      ],
+      instruction: '只修改第三集行动。',
+    });
+
+    expect(revision.characters).toEqual([]);
+    expect(
+      mergeCharacterDesignContent(current, revision).characters[0]?.episodeStates[2],
+    ).toMatchObject({ action: '带着下架记录当面道歉。' });
+  });
+
+  it('空人物占位不能单独构成一次修改', () => {
+    expect(() =>
+      characterReviseDesignArgumentsSchema.parse({
+        changeKey: 'empty-character-placeholder',
+        characters: [{ characterKey: 'daughter', updates: {} }],
+        instruction: '没有实际修改。',
+      }),
+    ).toThrow();
+  });
+
   it('拒绝修改不存在的人物、关系或分集状态', () => {
     const current = characterDesign();
     const missingCharacter = characterReviseDesignArgumentsSchema.parse({
