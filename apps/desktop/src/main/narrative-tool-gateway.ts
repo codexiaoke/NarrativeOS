@@ -515,7 +515,15 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           '为已有故事创建或修改右侧“世界”中的正式世界设定。用户只要求补充、保存或修改世界设定时必须优先调用本工具，不要调用 story.write，也不要把世界内容写进故事前提。直接提交 timeAndPlace、worldPremise、governingRules 三个字段；服务端只更新正式 world 并保留故事其余内容。',
         inputSchema: worldSaveArgumentsSchema.shape,
       },
-      async (arguments_) => runTool(() => creativeDocuments.saveWorld(arguments_)),
+      async (arguments_) =>
+        runTool(async () => {
+          const result = await creativeDocuments.saveWorld(arguments_);
+          if (capability.activeSkill === 'original-series-development') {
+            capability.seriesWorldMissing = false;
+            for (const refresh of capability.toolScopeRefreshers) refresh();
+          }
+          return result;
+        }),
     );
     server.registerTool(
       'characters.write',

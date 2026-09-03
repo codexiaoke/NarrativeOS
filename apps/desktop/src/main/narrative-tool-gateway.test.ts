@@ -1119,6 +1119,16 @@ describe('NarrativeToolGateway', () => {
         worldPremise: '旧传呼机保存着失踪者预先录下、按时解锁的告别留言。',
       },
     });
+    expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
+      [
+        'characters.write',
+        'continuity.check',
+        'series.read_context',
+        'skill.activate',
+        'story.patch',
+        'world.save',
+      ].toSorted(),
+    );
   });
 
   it('lets the Agent read a Canon Revision and apply one server-owned atomic knowledge patch', async () => {
