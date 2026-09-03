@@ -998,6 +998,35 @@
   font: var(--nos-font-ui-caption);
 }
 
+.characterPrompt {
+  margin-top: var(--nos-space-2);
+  padding: var(--nos-space-3);
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  border-radius: var(--nos-radius-md);
+  background: var(--nos-sys-color-surface-raised);
+}
+
+.characterPrompt summary {
+  color: var(--nos-sys-color-text-primary);
+  cursor: pointer;
+  font: var(--nos-font-ui-label);
+  font-weight: var(--nos-font-weight-medium);
+}
+
+.characterPrompt p {
+  display: grid;
+  gap: var(--nos-space-1);
+  margin-top: var(--nos-space-3);
+}
+
+.characterPrompt small {
+  display: block;
+  margin-top: var(--nos-space-3);
+  color: var(--nos-sys-color-text-muted);
+  font: var(--nos-font-ui-caption);
+  line-height: var(--nos-line-height-body);
+}
+
 .scriptEpisode {
   display: grid;
   gap: var(--nos-space-3);

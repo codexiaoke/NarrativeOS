@@ -30,6 +30,21 @@ describe('projectSpaceFocusFromTool', () => {
       'characters',
       '完整人物设计',
     ],
+    ['character_visual.get_context', undefined, 'story', 'characters', '人物视觉设定'],
+    [
+      'character_visual.save_design',
+      { projectProfile: { visualMedium: 'two_d_animation' } },
+      'story',
+      'characters',
+      '人物视觉设定',
+    ],
+    [
+      'character_visual.revise_prompt',
+      { characterKey: 'son', view: 'front_full_body' },
+      'story',
+      'characters',
+      '人物图片提示词',
+    ],
     ['project.list_sources', { state: 'active' }, 'assets', 'all-assets', '项目素材'],
     ['narrative.list_characters', undefined, 'story', 'characters', '人物列表'],
     ['narrative.list_storyline', undefined, 'story', 'storyline', '正式故事线'],
@@ -215,6 +230,16 @@ describe('projectSpaceFocusFromTool', () => {
       moduleId: 'script',
       tabId: 'episodes',
       toolName: 'screenplay.revise_episode',
+    });
+    expect(
+      projectSpaceFocusFromTool(
+        PROJECT_ID,
+        toolEvent('mcp__narrativeos__character_visual_save_design_2ebbf1d6f66a', undefined),
+      ),
+    ).toMatchObject({
+      moduleId: 'story',
+      tabId: 'characters',
+      toolName: 'character_visual.save_design',
     });
   });
 

@@ -13,6 +13,9 @@ const PROJECT_TOOL_NAMES = [
   'characters.write',
   'characters.save_design',
   'characters.revise_design',
+  'character_visual.get_context',
+  'character_visual.save_design',
+  'character_visual.revise_prompt',
   'narrative.list_storyline',
   'storyline.get_context',
   'storyline.save_design',
@@ -125,6 +128,20 @@ export function projectSpaceFocusFromTool(
       moduleId: 'story',
       tabId: 'characters',
       target: { label: '完整人物设计' },
+    };
+  }
+  if (
+    toolName === 'character_visual.get_context' ||
+    toolName === 'character_visual.save_design' ||
+    toolName === 'character_visual.revise_prompt'
+  ) {
+    return {
+      ...base,
+      moduleId: 'story',
+      tabId: 'characters',
+      target: {
+        label: toolName === 'character_visual.revise_prompt' ? '人物图片提示词' : '人物视觉设定',
+      },
     };
   }
   if (toolName === 'narrative.list_characters') {

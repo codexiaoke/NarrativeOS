@@ -8,8 +8,7 @@ import type {
   AutonomousStoryCreationRun,
   AutonomousSceneCreationRun,
   CompleteStoryDocument,
-  CharacterCreativeDocument,
-  CharacterRelationshipCreativeDocument,
+  CharacterVisualCreativeDocument,
   CreativeBriefAgentWorkspace,
   EpisodeStorylineCreativeDocument,
   NarrativeOverview,
@@ -19,6 +18,7 @@ import type {
   ScenePanelImageGenerationRun,
   SceneShotAgentProjectWorkspace,
   SceneMediaGenerationWorkspace,
+  SeriesCreativeDocumentContext,
   ScreenplayAgentWorkspace,
   ShotWorkspace,
   StoryAgentWorkspace,
@@ -53,6 +53,16 @@ const otherProject: ProjectSummary = {
   ...project,
   name: '雨夜车站',
   projectId: '7687ac19-87bd-49e8-b35f-07ce71aef655',
+};
+
+const seriesContextProject = {
+  name: project.name,
+  projectId: project.projectId,
+  structure: {
+    kind: 'series' as const,
+    targetEpisodeCount: 3,
+    targetEpisodeDurationSeconds: 180,
+  },
 };
 
 const CANON_SCOPE_ID = '9f0973b2-2c37-4d37-b5fc-b76fdc358a9f';
@@ -300,6 +310,7 @@ describe('ProjectSpacePanel', () => {
     const getSeriesContext = vi.fn(async () => ({
       characterRelationships: null,
       characters: null,
+      project: seriesContextProject,
       story: storyDocument,
       storylines: [storylineDocument],
     }));
@@ -1256,6 +1267,33 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByText('第 1 集：彼此回避 → 开始对质（父亲留下的车票出现）')).toBeTruthy();
     expect(getSeriesContext).toHaveBeenCalledWith(project.projectId);
     expect(getStoryKnowledgeSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('shows the project visual profile, character identity, and separately editable prompt pairs', async () => {
+    const getSeriesContext = vi.fn(async () => ({
+      ...versionedCharacterContext(),
+      characterVisual: characterVisualDocument,
+    }));
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({ getSeriesContext })}
+        focusRequest={focusRequest('story', 'characters', { label: '人物视觉设定' })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByText('项目视觉本体 · AI 可修改')).toBeTruthy();
+    expect(screen.getByText(/二维动漫 · 都市悬疑动漫 · 赛璐璐分层上色/u)).toBeTruthy();
+    expect(screen.getByText(/中国；东部沿海；雾港市；旧车站片区；当代/u)).toBeTruthy();
+    expect(screen.getByText('视觉身份与基础装造')).toBeTruthy();
+    expect(screen.getByText('三视图 · 正面全身 · 第 1 版')).toBeTruthy();
+
+    fireEvent.click(screen.getByText('三视图 · 正面全身 · 第 1 版'));
+    expect(screen.getByText('正向提示词')).toBeTruthy();
+    expect(screen.getByText('反向提示词')).toBeTruthy();
+    expect(screen.getByText(/二维动漫人物设定，林舟，正面全身/u)).toBeTruthy();
+    expect(screen.getByText(/不要改变右眉骨旧伤/u)).toBeTruthy();
   });
 
   it('does not replay a consumed focus after switching projects and returning', async () => {
@@ -4677,12 +4715,100 @@ const characterDesignSnapshot: NonNullable<StoryKnowledgeSnapshot['characterDesi
   version: 1,
 };
 
-function versionedCharacterContext(): {
-  readonly characterRelationships: CharacterRelationshipCreativeDocument;
-  readonly characters: CharacterCreativeDocument;
-  readonly story: null;
-  readonly storylines: readonly [];
-} {
+const characterVisualDocument: CharacterVisualCreativeDocument = {
+  createdAt: NOW,
+  current: {
+    authorType: 'agent',
+    changeSet: { kind: 'replace' },
+    changeSummary: '为人物建立稳定视觉身份与首批图片提示词。',
+    content: {
+      characters: [
+        {
+          characterId: 'b1723185-2d2d-4bf4-8d72-75585f6a7970',
+          characterKey: 'son',
+          identity: {
+            ageAppearance: '二十八岁左右',
+            bodyProportions: '清瘦挺拔，肩线略窄',
+            complexion: '东亚自然肤色，眼下有疲惫感',
+            facialStructure: '窄长脸，眉骨清晰，下颌克制',
+            identityMarkers: ['旧指南针', '右眉骨旧伤'],
+            immutableConstraints: ['右眉骨旧伤位置不可变化'],
+            stableHair: '黑色短发，额前略乱',
+          },
+          look: {
+            accessories: ['旧指南针'],
+            condition: '雨夜后衣料微湿',
+            hair: '短发被雨打湿后自然贴额',
+            label: '雨夜寻人装造',
+            lookId: '7dbb57db-9b4a-4491-b9b0-71e00996295c',
+            makeup: '自然妆感，保留眼下疲惫',
+            wardrobe: ['深灰旧风衣', '暗色衬衫', '旧皮靴'],
+          },
+          name: '林舟',
+          prompts: [
+            {
+              assetKind: 'turnaround',
+              baseNegativePrompt: '不要改变右眉骨旧伤，不要夸张姿势，不要文字水印。',
+              basePositivePrompt:
+                '二维动漫人物设定，林舟，正面全身，清瘦挺拔，深灰旧风衣，右眉骨旧伤。',
+              editNote: null,
+              editScope: 'one_image',
+              effectiveNegativePrompt: '不要改变右眉骨旧伤，不要夸张姿势，不要文字水印。',
+              effectivePositivePrompt:
+                '二维动漫人物设定，林舟，正面全身，清瘦挺拔，深灰旧风衣，右眉骨旧伤。',
+              negativeCompilationId: 'c820155c-55b4-4d0c-860a-3d82d2c1b74c',
+              negativeTemplateVersionId: 'd00bcdd8-a0de-4fe3-9276-a161af00a82b',
+              positiveCompilationId: '7e19f3d4-67ef-42d1-b9da-f5f5388163f6',
+              positiveTemplateVersionId: 'fb0ac6bb-b9c4-490b-bd69-fe3137b28e5d',
+              promptId: '9bdd1100-a2d6-4c1f-99da-ac75a115af26',
+              revision: 1,
+              status: 'confirmed',
+              view: 'front_full_body',
+            },
+          ],
+          sourceFingerprint: 'a'.repeat(64),
+        },
+      ],
+      projectProfile: {
+        motionStyle: '克制写实，动作幅度自然',
+        paletteMood: '冷蓝灰夜景配少量暖黄灯光',
+        realismLevel: '偏写实',
+        renderTechnique: '赛璐璐分层上色',
+        storyWorld: {
+          city: '雾港市',
+          climate: '潮湿多雨',
+          country: '中国',
+          culturalNotes: ['当代中国城市日常', '旧地铁站公共空间'],
+          era: '当代',
+          locality: '旧车站片区',
+          mode: 'fictional',
+          region: '东部沿海',
+          seasons: ['初秋'],
+        },
+        styleFamily: '都市悬疑动漫',
+        visualMedium: 'two_d_animation',
+      },
+      summary: '先建立稳定人物身份、基础装造和后续出图所需提示词。',
+    },
+    createdAt: NOW,
+    dependencies: [],
+    documentId: '5e634d0d-0e9c-4197-a936-6f7425caea2a',
+    modelId: 'mimo-v2.5-pro',
+    parentVersionId: null,
+    providerId: 'xiaomi',
+    skillName: 'character-visual-development',
+    skillVersion: '1',
+    versionId: 'be8daf90-2a49-4fc7-9fa7-62a719c8d850',
+    versionNumber: 1,
+  },
+  documentId: '5e634d0d-0e9c-4197-a936-6f7425caea2a',
+  documentKey: 'main',
+  documentType: 'character_visual',
+  projectId: project.projectId,
+  updatedAt: NOW,
+};
+
+function versionedCharacterContext(): SeriesCreativeDocumentContext {
   const commonVersion = {
     authorType: 'agent' as const,
     changeSet: { kind: 'replace' },
@@ -4729,6 +4855,7 @@ function versionedCharacterContext(): {
       projectId: project.projectId,
       updatedAt: NOW,
     },
+    project: seriesContextProject,
     story: null,
     storylines: [],
   };

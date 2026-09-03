@@ -9,6 +9,7 @@ import type {
   CreativeBriefCandidateContent,
   CreativeDecisionProposal,
   CompleteStoryDocument,
+  CharacterVisualCreativeDocument,
   MainAgentCharacterDesignSnapshot,
   PlotPlanDraft,
   PlotPlanSnapshot,
@@ -1409,6 +1410,7 @@ function ProjectSpaceContent({
         <FormalCharacterDesignContent
           design={data.design}
           relationshipVersion={data.relationshipVersion}
+          visualDocument={data.visualDocument}
         />
       </div>
     );
@@ -2530,9 +2532,11 @@ function StoryKnowledgeContent({
 function FormalCharacterDesignContent({
   design,
   relationshipVersion,
+  visualDocument,
 }: {
   readonly design: MainAgentCharacterDesignSnapshot;
   readonly relationshipVersion?: number | null;
+  readonly visualDocument?: CharacterVisualCreativeDocument | null;
 }) {
   const names = new Map(
     design.content.characters.map((character) => [character.characterKey, character.name]),
@@ -2564,6 +2568,7 @@ function FormalCharacterDesignContent({
       <ContentCard eyebrow="人物设计总纲 · AI 可修改" title="人物共同支撑的戏剧引擎">
         <p>{design.content.summary}</p>
       </ContentCard>
+      <FormalCharacterVisualOverview visualDocument={visualDocument ?? null} />
       {design.content.characters.map((character) => (
         <ContentCard
           eyebrow={`${roleLabels[character.role]} · 完整档案 · AI 可修改`}
@@ -2601,6 +2606,10 @@ function FormalCharacterDesignContent({
               )}
             </div>
           </div>
+          <FormalCharacterVisualDetails
+            characterKey={character.characterKey}
+            visualDocument={visualDocument ?? null}
+          />
           <div className={css.characterSection}>
             <strong>逐集认知、关系与行动状态</strong>
             {character.episodeStates.map((state) => (
@@ -2647,6 +2656,181 @@ function FormalCharacterDesignContent({
       </ContentCard>
     </>
   );
+}
+
+function FormalCharacterVisualOverview({
+  visualDocument,
+}: {
+  readonly visualDocument: CharacterVisualCreativeDocument | null;
+}) {
+  if (visualDocument === null) {
+    return (
+      <div className={css.storyOverviewNotice}>
+        <strong>人物图片尚未准备</strong>
+        <span>
+          在对话中告诉 AI
+          要做二维动漫、三维动画还是真人写实，并说明故事发生的国家、城市和时代，即可为全部人物建立装造、三视图和图片提示词。
+        </span>
+      </div>
+    );
+  }
+  const content = visualDocument.current.content;
+  const promptCount = content.characters.reduce(
+    (total, character) => total + character.prompts.length,
+    0,
+  );
+  const reviewRequiredPromptCount = content.characters.reduce(
+    (total, character) =>
+      total + character.prompts.filter((prompt) => prompt.status === 'review_required').length,
+    0,
+  );
+  return (
+    <>
+      <MetricGrid
+        items={[
+          { label: '视觉版本', value: `v${String(visualDocument.current.versionNumber)}` },
+          { label: '已设计人物', value: String(content.characters.length) },
+          { label: '图片提示词', value: String(promptCount) },
+          { label: '受影响待复核', value: String(reviewRequiredPromptCount) },
+        ]}
+      />
+      <ContentCard eyebrow="项目视觉本体 · AI 可修改" title="画面风格与故事地域">
+        <p>
+          {characterVisualMediumLabel(content.projectProfile.visualMedium)} ·{' '}
+          {content.projectProfile.styleFamily} · {content.projectProfile.renderTechnique}
+        </p>
+        <p>
+          写实程度：{content.projectProfile.realismLevel}；动作：
+          {content.projectProfile.motionStyle}；色彩：{content.projectProfile.paletteMood}
+        </p>
+        <p className={css.secondaryText}>
+          地域与时代：{characterVisualWorldLabel(content.projectProfile.storyWorld)}
+        </p>
+      </ContentCard>
+    </>
+  );
+}
+
+function FormalCharacterVisualDetails({
+  characterKey,
+  visualDocument,
+}: {
+  readonly characterKey: string;
+  readonly visualDocument: CharacterVisualCreativeDocument | null;
+}) {
+  const visual = visualDocument?.current.content.characters.find(
+    (character) => character.characterKey === characterKey,
+  );
+  if (visual === undefined) return null;
+  return (
+    <div className={css.characterSection}>
+      <strong>视觉身份与基础装造</strong>
+      <p>
+        年龄感：{visual.identity.ageAppearance}；体型比例：{visual.identity.bodyProportions}
+      </p>
+      <p>
+        面部：{visual.identity.facialStructure}；肤色质感：{visual.identity.complexion}
+      </p>
+      <p>固定发型：{visual.identity.stableHair}</p>
+      <p>
+        {visual.look.label}：{visual.look.wardrobe.join('；')}
+      </p>
+      <p className={css.secondaryText}>
+        发妆：{visual.look.hair}；{visual.look.makeup}；状态：{visual.look.condition}
+      </p>
+      <div className={css.inlineStats}>
+        {[...visual.identity.identityMarkers, ...visual.identity.immutableConstraints].map(
+          (marker) => (
+            <span key={marker}>{marker}</span>
+          ),
+        )}
+      </div>
+      <strong>人物图片提示词 · 可分别修改</strong>
+      {visual.prompts.map((prompt) => (
+        <details className={css.characterPrompt} key={prompt.promptId}>
+          <summary>
+            {characterImagePromptLabel(prompt.assetKind, prompt.view)} · 第{' '}
+            {String(prompt.revision)} 版{prompt.status === 'review_required' ? ' · 待复核' : ''}
+          </summary>
+          <p>
+            <strong>正向提示词</strong>
+            {prompt.effectivePositivePrompt}
+          </p>
+          <p>
+            <strong>反向提示词</strong>
+            {prompt.effectiveNegativePrompt}
+          </p>
+          {prompt.editNote !== null && (
+            <small>
+              修改范围：{characterPromptEditScopeLabel(prompt.editScope)}；{prompt.editNote}
+            </small>
+          )}
+        </details>
+      ))}
+    </div>
+  );
+}
+
+function characterVisualMediumLabel(
+  value: 'live_action' | 'three_d_animation' | 'two_d_animation',
+) {
+  return {
+    live_action: '真人写实',
+    three_d_animation: '三维动画',
+    two_d_animation: '二维动漫',
+  }[value];
+}
+
+function characterVisualWorldLabel(
+  world: CharacterVisualCreativeDocument['current']['content']['projectProfile']['storyWorld'],
+) {
+  return [
+    world.country,
+    world.region,
+    world.city,
+    world.locality,
+    world.era,
+    world.climate,
+    ...world.seasons,
+    ...world.culturalNotes,
+  ]
+    .filter((item): item is string => item !== null)
+    .join('；');
+}
+
+function characterImagePromptLabel(
+  assetKind: CharacterVisualCreativeDocument['current']['content']['characters'][number]['prompts'][number]['assetKind'],
+  view: CharacterVisualCreativeDocument['current']['content']['characters'][number]['prompts'][number]['view'],
+) {
+  const asset = {
+    costume_reference: '服装参考',
+    expression_sheet: '表情表',
+    face_closeup: '脸部近景',
+    pose_sheet: '姿态表',
+    turnaround: '三视图',
+  }[assetKind];
+  const angle = {
+    back_full_body: '背面全身',
+    costume_reference: '服装拆解',
+    expression_sheet: '六宫格表情',
+    face_closeup: '正面脸部',
+    front_full_body: '正面全身',
+    pose_sheet: '动作姿态',
+    side_full_body: '侧面全身',
+    three_quarter: '四分之三全身',
+  }[view];
+  return `${asset} · ${angle}`;
+}
+
+function characterPromptEditScopeLabel(
+  scope: CharacterVisualCreativeDocument['current']['content']['characters'][number]['prompts'][number]['editScope'],
+) {
+  return {
+    character_identity: '人物视觉身份',
+    current_look: '当前装造',
+    one_image: '仅这张图',
+    project_template: '项目模板',
+  }[scope];
 }
 
 function StoryKnowledgeMetrics({ snapshot }: { readonly snapshot: StoryKnowledgeSnapshot }) {

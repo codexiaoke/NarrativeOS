@@ -5,8 +5,7 @@ import type {
   AutonomousProjectCreationRun,
   AutonomousSceneCreationRun,
   AutonomousStoryCreationRun,
-  CharacterCreativeDocument,
-  CharacterRelationshipCreativeDocument,
+  CharacterVisualCreativeDocument,
   CreativeBriefAgentWorkspace,
   EpisodeStorylineCreativeDocument,
   MainAgentCharacterDesignSnapshot,
@@ -55,6 +54,7 @@ import type {
   SceneShotAgentWorkspace,
   SceneMediaGenerationWorkspace,
   ScenePanelImageGenerationRun,
+  SeriesCreativeDocumentContext,
   ScreenplayAgentAdoptionResult,
   ScreenplayAgentWorkspace,
   ShotWorkspace,
@@ -206,12 +206,7 @@ export interface ProjectSpaceBridge {
     readImagePreview?(projectId: string, artifactId: string): Promise<ArtifactImagePreview>;
   };
   readonly creativeDocuments?: {
-    getSeriesContext(projectId: string): Promise<{
-      readonly characterRelationships: CharacterRelationshipCreativeDocument | null;
-      readonly characters: CharacterCreativeDocument | null;
-      readonly story: StoryCreativeDocument | null;
-      readonly storylines: readonly EpisodeStorylineCreativeDocument[];
-    }>;
+    getSeriesContext(projectId: string): Promise<SeriesCreativeDocumentContext>;
   };
   readonly projects: {
     cancelAutonomousCreation(
@@ -361,6 +356,7 @@ export type ProjectSpaceViewData =
       readonly design: MainAgentCharacterDesignSnapshot;
       readonly kind: 'characterDocuments';
       readonly relationshipVersion: number | null;
+      readonly visualDocument: CharacterVisualCreativeDocument | null;
     }
   | {
       readonly kind: 'characters';
@@ -541,6 +537,7 @@ export async function loadProjectSpaceView(input: {
             },
             kind: 'characterDocuments',
             relationshipVersion: context.characterRelationships?.current.versionNumber ?? null,
+            visualDocument: context.characterVisual ?? null,
           };
         }
       }

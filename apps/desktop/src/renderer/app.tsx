@@ -1633,6 +1633,18 @@ function toolLabel(name: string): string {
     if (name === 'characters.save_design' || name.includes('characters_save_design')) {
       return '保存完整人物设计';
     }
+    if (name === 'character_visual.get_context' || name.includes('character_visual_get_context')) {
+      return '读取人物视觉设定';
+    }
+    if (name === 'character_visual.save_design' || name.includes('character_visual_save_design')) {
+      return '保存人物视觉设定';
+    }
+    if (
+      name === 'character_visual.revise_prompt' ||
+      name.includes('character_visual_revise_prompt')
+    ) {
+      return '修改人物图片提示词';
+    }
     if (name === 'storyline.save_design' || name.includes('storyline_save_design')) {
       return '保存正式故事线';
     }
@@ -1669,7 +1681,7 @@ function toolDetails(
 function isNarrativeProjectTool(name: string): boolean {
   return (
     name.startsWith('mcp__narrativeos__') ||
-    /^(?:characters|directing|generation|narrative|plot|production|project|screenplay|shot|story|storyboard|storyline)\./u.test(
+    /^(?:character_visual|characters|directing|generation|narrative|plot|production|project|screenplay|shot|story|storyboard|storyline)\./u.test(
       name,
     )
   );
