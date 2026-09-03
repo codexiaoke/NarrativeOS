@@ -14,6 +14,7 @@ import {
   creativeDocumentWriteCharactersResponseSchema,
   creativeDocumentWriteStoryRequestSchema,
   creativeDocumentWriteStoryResponseSchema,
+  storyWorldDocumentSchema,
 } from '@narrativeos/contracts';
 import type { KernelClient } from '@narrativeos/kernel-client';
 import type { RuntimeModelSelection } from '@narrativeos/runtime-contracts';
@@ -67,6 +68,14 @@ export const storyPatchArgumentsSchema = creativeDocumentPatchStoryRequestSchema
     skillVersion: true,
   })
   .extend({ changeKey: changeKeySchema })
+  .strict();
+export const worldSaveArgumentsSchema = storyPatchArgumentsSchema
+  .omit({ changes: true })
+  .extend({
+    governingRules: storyWorldDocumentSchema.shape.governingRules,
+    timeAndPlace: storyWorldDocumentSchema.shape.timeAndPlace,
+    worldPremise: storyWorldDocumentSchema.shape.worldPremise,
+  })
   .strict();
 export const charactersWriteArgumentsSchema =
   creativeDocumentWriteCharactersRequestSchema.shape.payload
@@ -141,6 +150,16 @@ export class ProjectCreativeDocumentToolService {
       ),
     );
     return unwrap(response);
+  }
+
+  public saveWorld(input: z.infer<typeof worldSaveArgumentsSchema>) {
+    const { governingRules, timeAndPlace, worldPremise, ...story } = input;
+    return this.patchStory({
+      ...story,
+      changes: {
+        world: { governingRules, timeAndPlace, worldPremise },
+      },
+    });
   }
 
   public async writeCharacters(

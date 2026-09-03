@@ -38,6 +38,7 @@ import {
   charactersWriteArgumentsSchema,
   storyPatchArgumentsSchema,
   storyWriteArgumentsSchema,
+  worldSaveArgumentsSchema,
 } from './project-creative-document-tool-service';
 import {
   ProjectMainAgentStoryToolService,
@@ -142,6 +143,7 @@ interface ProjectCapability {
   } | null;
   screenplaySaveAttempts: number;
   seriesContextRead: boolean;
+  seriesStoryExists: boolean | null;
   storySaveAttempts: number;
   storylineSaveAttempts: number;
   readonly toolScopeRefreshers: Set<() => void>;
@@ -257,6 +259,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       screenplayContext: null,
       screenplaySaveAttempts: 0,
       seriesContextRead: false,
+      seriesStoryExists: null,
       storySaveAttempts: 0,
       storylineSaveAttempts: 0,
       toolScopeRefreshers: new Set(),
@@ -270,6 +273,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.screenplayContext = null;
         capability.screenplaySaveAttempts = 0;
         capability.seriesContextRead = false;
+        capability.seriesStoryExists = null;
         capability.storySaveAttempts = 0;
         capability.storylineSaveAttempts = 0;
         for (const refresh of capability.toolScopeRefreshers) refresh();
@@ -390,7 +394,10 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       },
       async ({ name }) => {
         capability.activeSkill = name;
-        if (name === 'original-series-development') capability.seriesContextRead = false;
+        if (name === 'original-series-development') {
+          capability.seriesContextRead = false;
+          capability.seriesStoryExists = null;
+        }
         for (const refresh of capability.toolScopeRefreshers) refresh();
         const requiresSeriesContext = name === 'original-series-development';
         const result = {
@@ -466,6 +473,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           const context = await creativeDocuments.readSeriesContext();
           if (capability.activeSkill === 'original-series-development') {
             capability.seriesContextRead = true;
+            capability.seriesStoryExists = context.story !== null;
             for (const refresh of capability.toolScopeRefreshers) refresh();
           }
           return context;
@@ -475,7 +483,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'story.write',
       {
         description:
-          '首次创建正式故事，或在用户明确要求结构性重建时，提交一份完整故事文档。必须使用刚读取的当前版本，成功后返回不可变版本与正式提交事件。',
+          '仅当 series.read_context 返回 story: null 时首次创建正式故事。完整 content 必须包含与 storyCore 平级的 content.world，字段为 timeAndPlace、worldPremise、governingRules；不得使用 content.storyCore.worldDesign 或 worldSetting。已有故事的任何修改都不要调用本工具。',
         inputSchema: storyWriteArgumentsSchema.shape,
       },
       async (arguments_) => runTool(() => creativeDocuments.writeStory(arguments_)),
@@ -488,6 +496,15 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         inputSchema: storyPatchArgumentsSchema.shape,
       },
       async (arguments_) => runTool(() => creativeDocuments.patchStory(arguments_)),
+    );
+    server.registerTool(
+      'world.save',
+      {
+        description:
+          '为已有故事创建或修改右侧“世界”中的正式世界设定。用户只要求补充、保存或修改世界设定时必须优先调用本工具，不要调用 story.write，也不要把世界内容写进故事前提。直接提交 timeAndPlace、worldPremise、governingRules 三个字段；服务端只更新正式 world 并保留故事其余内容。',
+        inputSchema: worldSaveArgumentsSchema.shape,
+      },
+      async (arguments_) => runTool(() => creativeDocuments.saveWorld(arguments_)),
     );
     server.registerTool(
       'characters.write',
@@ -1734,7 +1751,19 @@ function applyProjectToolScope(
         ? new Set<string>()
         : capability.activeSkill === 'original-series-development' && !capability.seriesContextRead
           ? new Set<string>(['series.read_context'])
-          : narrativeSkillToolNames(capability.activeSkill);
+          : new Set(narrativeSkillToolNames(capability.activeSkill));
+  if (
+    allowedTools !== undefined &&
+    capability.activeSkill === 'original-series-development' &&
+    capability.seriesContextRead
+  ) {
+    if (capability.seriesStoryExists === true) {
+      allowedTools.delete('story.write');
+    } else if (capability.seriesStoryExists === false) {
+      allowedTools.delete('story.patch');
+      allowedTools.delete('world.save');
+    }
+  }
   for (const [toolName, registeredTool] of registeredTools) {
     const shouldEnable = allowedTools === undefined || allowedTools.has(toolName);
     if (registeredTool.enabled === shouldEnable) continue;

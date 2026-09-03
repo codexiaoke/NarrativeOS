@@ -5,6 +5,7 @@ import {
   ARTIFACT_LIST_OPERATION,
   CREATIVE_DOCUMENT_CHECK_STORY_CONTINUITY_OPERATION,
   CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION,
+  CREATIVE_DOCUMENT_PATCH_STORY_OPERATION,
   CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION,
   CREATIVE_DOCUMENT_WRITE_STORY_OPERATION,
   NARRATIVE_GET_PLOT_PLAN_OPERATION,
@@ -45,6 +46,7 @@ import {
   type ContinuityEvaluationReport,
   type StoryboardPanelAgentWorkspace,
   type ScreenplayAgentWorkspace,
+  type StoryCreativeDocument,
   type StoryDevelopmentWorkflow,
   type TextModelSettings,
   type StructuredScriptDraft,
@@ -71,6 +73,7 @@ const STORY_BASELINE_ID = '5e513641-4cca-4e5b-baba-865908046714';
 const STORY_DESIGN_VERSION_ID = '8dcc55f0-b6e3-47cf-9a44-c8417b92d59d';
 const CREATIVE_DOCUMENT_ID = 'bf449226-76ff-4664-a6aa-0d210c4ebc22';
 const CREATIVE_DOCUMENT_VERSION_ID = '473f825c-b0f5-47a3-bb64-14823348321b';
+const PATCHED_CREATIVE_DOCUMENT_VERSION_ID = 'f5c47a85-a9d6-4d29-a0e3-89f1e9ccaf07';
 const CREATIVE_DOCUMENT_EVENT_ID = '9c8cc89a-66fa-465c-8690-ad1e4a3ac9ed';
 const CHARACTER_DOCUMENT_ID = '606e6c28-8998-4369-a3b5-bfc228155766';
 const CHARACTER_DOCUMENT_VERSION_ID = '96930a8f-84f3-40d9-af46-79a04b3101f2';
@@ -737,6 +740,7 @@ describe('NarrativeToolGateway', () => {
         'story.revise_design',
         'story.save_design',
         'story.write',
+        'world.save',
         'storyline.save_design',
         'storyline.revise_design',
         'storyline.get_context',
@@ -754,7 +758,7 @@ describe('NarrativeToolGateway', () => {
         'storyboard.start_scene_shots',
       ].toSorted(),
     );
-    expect(catalog.tools).toHaveLength(43);
+    expect(catalog.tools).toHaveLength(44);
     expect(catalog.tools.map((tool) => tool.name).join('\n')).not.toMatch(
       /^(?:script\.(?:start_|review_episode_candidate)|workflow\.)/mu,
     );
@@ -794,6 +798,18 @@ describe('NarrativeToolGateway', () => {
           },
         },
       },
+    });
+    const formalWorldSave = catalog.tools.find((tool) => tool.name === 'world.save');
+    expect(formalWorldSave?.description).toContain('右侧“世界”');
+    expect(formalWorldSave?.description).toContain('必须优先调用本工具');
+    expect(formalWorldSave?.description).toContain('不要调用 story.write');
+    expect(formalWorldSave?.inputSchema).toMatchObject({
+      properties: {
+        governingRules: { description: expect.any(String) },
+        timeAndPlace: { description: expect.any(String) },
+        worldPremise: { description: expect.any(String) },
+      },
+      required: expect.arrayContaining(['governingRules', 'timeAndPlace', 'worldPremise']),
     });
     const characterDescription = catalog.tools.find(
       (tool) => tool.name === 'characters.save_design',
@@ -924,7 +940,6 @@ describe('NarrativeToolGateway', () => {
         'characters.write',
         'series.read_context',
         'skill.activate',
-        'story.patch',
         'story.write',
       ].toSorted(),
     );
@@ -1045,6 +1060,70 @@ describe('NarrativeToolGateway', () => {
 
     binding.beginTurn?.();
     expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(['skill.activate']);
+  });
+
+  it('offers a dedicated world save for an existing story and hides structural rewrite', async () => {
+    const existingStory = existingStoryDocument();
+    const request = kernelRequest(
+      'cloud-allowed',
+      narrativeOverview,
+      { panels: [], release: [], shots: [] },
+      existingStory,
+    );
+    const gateway = await startGateway(request);
+    const binding = gateway.issue(PROJECT_ID);
+    const client = await connect(binding);
+
+    binding.beginTurn?.();
+    await client.callTool({
+      arguments: { name: 'original-series-development' },
+      name: 'skill.activate',
+    });
+    const context = await client.callTool({ arguments: {}, name: 'series.read_context' });
+    expect(context.structuredContent).toMatchObject({
+      story: { documentId: CREATIVE_DOCUMENT_ID },
+    });
+    expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
+      [
+        'continuity.check',
+        'characters.write',
+        'series.read_context',
+        'skill.activate',
+        'story.patch',
+        'world.save',
+      ].toSorted(),
+    );
+
+    const saved = await client.callTool({
+      arguments: {
+        changeKey: 'save-formal-world',
+        changeSummary: '补全正式世界设定',
+        documentId: existingStory.documentId,
+        expectedCurrentVersionId: existingStory.current.versionId,
+        governingRules: ['传呼机每晚午夜只能播放一条十年前录制的留言。'],
+        timeAndPlace: '现代中国某城市，一座即将关闭的老地铁站。',
+        worldPremise: '旧传呼机保存着失踪者预先录下、按时解锁的告别留言。',
+      },
+      name: 'world.save',
+    });
+    expect(saved.isError, toolText(saved)).not.toBe(true);
+    const patchRequest = request.mock.calls
+      .map(([input]) => input)
+      .find(
+        (
+          input,
+        ): input is Extract<
+          InternalKernelRequest,
+          { readonly operation: typeof CREATIVE_DOCUMENT_PATCH_STORY_OPERATION }
+        > => input.operation === CREATIVE_DOCUMENT_PATCH_STORY_OPERATION,
+      );
+    expect(patchRequest?.payload.changes).toEqual({
+      world: {
+        governingRules: ['传呼机每晚午夜只能播放一条十年前录制的留言。'],
+        timeAndPlace: '现代中国某城市，一座即将关闭的老地铁站。',
+        worldPremise: '旧传呼机保存着失踪者预先录下、按时解锁的告别留言。',
+      },
+    });
   });
 
   it('lets the Agent read a Canon Revision and apply one server-owned atomic knowledge patch', async () => {
@@ -2565,6 +2644,41 @@ function storySaveArgumentsWithoutMechanicalIndexes() {
   };
 }
 
+function existingStoryDocument(): StoryCreativeDocument {
+  const story = storySaveArguments();
+  return {
+    createdAt: NOW,
+    current: {
+      authorType: 'agent',
+      changeSet: {},
+      changeSummary: story.instruction,
+      content: {
+        completeStory: story.completeStory,
+        logline: story.logline,
+        storyCore: story.storyCore,
+        themeDirection: story.themeDirection,
+        title: story.title,
+        world: null,
+      },
+      createdAt: NOW,
+      dependencies: [],
+      documentId: CREATIVE_DOCUMENT_ID,
+      modelId: 'deepseek-v4-flash',
+      parentVersionId: null,
+      providerId: 'deepseek-official',
+      skillName: 'original-series-development',
+      skillVersion: '1',
+      versionId: CREATIVE_DOCUMENT_VERSION_ID,
+      versionNumber: 3,
+    },
+    documentId: CREATIVE_DOCUMENT_ID,
+    documentKey: 'main',
+    documentType: 'story_design',
+    projectId: PROJECT_ID,
+    updatedAt: NOW,
+  };
+}
+
 function kernelRequest(
   privacy: 'cloud-allowed' | 'local-only' = 'cloud-allowed',
   overview: NarrativeOverview | null = narrativeOverview,
@@ -2573,6 +2687,7 @@ function kernelRequest(
     readonly release: readonly string[];
     readonly shots: readonly string[];
   } = { panels: [], release: [], shots: [] },
+  seriesStory: StoryCreativeDocument | null = null,
 ) {
   return vi.fn(async (request: InternalKernelRequest): Promise<InternalKernelResponse> => {
     if (request.operation === PROJECT_OPEN_OPERATION) {
@@ -2608,7 +2723,7 @@ function kernelRequest(
             projectId: project.projectId,
             structure: project.deliveryClassification.structure,
           },
-          story: null,
+          story: seriesStory,
           storylines: [],
         },
       };
@@ -2630,6 +2745,65 @@ function kernelRequest(
             },
           ],
           valid: false,
+        },
+      };
+    }
+    if (request.operation === CREATIVE_DOCUMENT_PATCH_STORY_OPERATION) {
+      const payload = (
+        request as Extract<
+          InternalKernelRequest,
+          { readonly operation: typeof CREATIVE_DOCUMENT_PATCH_STORY_OPERATION }
+        >
+      ).payload;
+      const previous = seriesStory ?? existingStoryDocument();
+      const versionNumber = previous.current.versionNumber + 1;
+      const world = payload.changes.world;
+      if (
+        world?.governingRules === undefined ||
+        world.timeAndPlace === undefined ||
+        world.worldPremise === undefined
+      ) {
+        throw new Error('Expected a complete world patch.');
+      }
+      const completeWorld = {
+        governingRules: world.governingRules,
+        timeAndPlace: world.timeAndPlace,
+        worldPremise: world.worldPremise,
+      };
+      return {
+        ok: true,
+        operation: request.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: request.requestId,
+        result: {
+          document: {
+            ...previous,
+            current: {
+              ...previous.current,
+              changeSet: { world: completeWorld },
+              changeSummary: payload.changeSummary,
+              content: {
+                ...previous.current.content,
+                world: completeWorld,
+              },
+              parentVersionId: previous.current.versionId,
+              versionId: PATCHED_CREATIVE_DOCUMENT_VERSION_ID,
+              versionNumber,
+            },
+            updatedAt: NOW,
+          },
+          event: {
+            documentId: previous.documentId,
+            documentKey: previous.documentKey,
+            documentType: previous.documentType,
+            eventId: CREATIVE_DOCUMENT_EVENT_ID,
+            eventType: 'creative-document.committed',
+            occurredAt: NOW,
+            projectId: payload.projectId,
+            versionId: PATCHED_CREATIVE_DOCUMENT_VERSION_ID,
+            versionNumber,
+          },
+          replayed: false,
         },
       };
     }

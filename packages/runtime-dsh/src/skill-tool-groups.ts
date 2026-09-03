@@ -17,6 +17,7 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
     'series.read_context',
     'story.write',
     'story.patch',
+    'world.save',
     'characters.write',
     'continuity.check',
   ],

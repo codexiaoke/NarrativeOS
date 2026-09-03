@@ -67,11 +67,16 @@ export const storyDocumentContentSchema = z
     storyCore: storyCoreDocumentSchema,
     themeDirection: z.string().trim().min(1).max(500),
     title: narrativeTitleSchema,
-    world: storyWorldDocumentSchema.nullable().default(null),
+    world: storyWorldDocumentSchema
+      .nullable()
+      .default(null)
+      .describe('与 storyCore 平级的正式世界设定；不得嵌套到 storyCore 中。'),
   })
   .strict();
 export const storyDocumentWriteContentSchema = storyDocumentContentSchema.extend({
-  world: storyWorldDocumentSchema,
+  world: storyWorldDocumentSchema.describe(
+    '首次创建故事时必填的正式世界设定；它是 content.world，不是 storyCore.worldDesign。',
+  ),
 });
 export const characterDocumentContentSchema = z
   .object({
