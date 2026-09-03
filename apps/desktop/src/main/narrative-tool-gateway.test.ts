@@ -181,12 +181,20 @@ describe('NarrativeToolGateway', () => {
         {
           elements: [
             {
-              elementNumber: 1,
-              expectedText: '林舟推开灯塔铁门，先听见雾笛，再看见桌上的湿船票。',
+              currentText: '林舟推开灯塔铁门，先听见雾笛，再看见桌上的湿船票。',
+              elementId: SCRIPT_ACTION_ID,
               kind: 'action',
             },
-            { elementNumber: 2, expectedText: '谁把船票放在这里？', kind: 'dialogue' },
-            { elementNumber: 3, expectedText: '问完后短促地吸一口气。', kind: 'performance' },
+            {
+              currentText: '谁把船票放在这里？',
+              elementId: DIALOGUE_LINE_ID,
+              kind: 'dialogue',
+            },
+            {
+              currentText: '问完后短促地吸一口气。',
+              elementId: PERFORMANCE_BEAT_ID,
+              kind: 'performance',
+            },
           ],
           storylineEventKey: 'e1a',
         },
@@ -824,9 +832,16 @@ describe('NarrativeToolGateway', () => {
       (tool) => tool.name === 'screenplay.revise_episode',
     )?.description;
     expect(screenplayRevisionDescription).toContain('只修改已经存在');
-    expect(screenplayRevisionDescription).toContain('elementNumber');
+    expect(screenplayRevisionDescription).toContain('elementId');
     expect(screenplayRevisionDescription).toContain('不要自行计数');
     expect(screenplayRevisionDescription).toContain('保留其他场景、元素、对白文字');
+    const screenplayRevisionSchema = catalog.tools.find(
+      (tool) => tool.name === 'screenplay.revise_episode',
+    )?.inputSchema;
+    expect(JSON.stringify(screenplayRevisionSchema)).toContain('elementChanges');
+    expect(JSON.stringify(screenplayRevisionSchema)).toContain('elementId');
+    expect(JSON.stringify(screenplayRevisionSchema)).not.toContain('elementNumber');
+    expect(JSON.stringify(screenplayRevisionSchema)).not.toContain('expectedText');
     const screenplaySaveSchema = catalog.tools.find(
       (tool) => tool.name === 'screenplay.save_episode',
     )?.inputSchema;

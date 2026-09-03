@@ -13,6 +13,7 @@ import type { RuntimeModelSelection } from '@narrativeos/runtime-contracts';
 import { z } from 'zod';
 
 import { ProjectAgentToolError } from './project-agent-query-service';
+import type { ScreenplayRevisionTargets } from './project-main-agent-screenplay-context';
 
 const screenplayChangeKeySchema = z
   .string()
@@ -33,8 +34,7 @@ export const screenplaySaveEpisodeArgumentsSchema = z
   })
   .strict();
 
-const screenplayElementNumberSchema = z.number().int().min(1).max(60);
-const screenplayExpectedTextSchema = z.string().trim().min(1).max(8_000);
+const screenplayElementIdSchema = z.uuid();
 const screenplayActionUpdatesSchema = z
   .object({ text: z.string().trim().min(1).max(8_000).optional() })
   .strict()
@@ -65,29 +65,27 @@ const screenplayPerformanceUpdatesSchema = z
 const screenplayElementRevisionSchema = z.discriminatedUnion('kind', [
   z
     .object({
-      elementNumber: screenplayElementNumberSchema,
-      expectedText: screenplayExpectedTextSchema,
+      elementId: screenplayElementIdSchema,
       kind: z.literal('action'),
       updates: screenplayActionUpdatesSchema,
     })
     .strict(),
   z
     .object({
-      elementNumber: screenplayElementNumberSchema,
-      expectedText: screenplayExpectedTextSchema,
+      elementId: screenplayElementIdSchema,
       kind: z.literal('dialogue'),
       updates: screenplayDialogueUpdatesSchema,
     })
     .strict(),
   z
     .object({
-      elementNumber: screenplayElementNumberSchema,
-      expectedText: screenplayExpectedTextSchema,
+      elementId: screenplayElementIdSchema,
       kind: z.literal('performance'),
       updates: screenplayPerformanceUpdatesSchema,
     })
     .strict(),
 ]);
+type ScreenplayElementRevision = z.infer<typeof screenplayElementRevisionSchema>;
 const screenplaySceneFieldUpdatesSchema = mainAgentScreenplaySceneSchema
   .omit({ elements: true, storylineEventKey: true })
   .partial()
@@ -95,48 +93,46 @@ const screenplaySceneFieldUpdatesSchema = mainAgentScreenplaySceneSchema
   .refine((value) => Object.keys(value).length > 0, '场景字段修改不能为空。');
 const screenplaySceneRevisionSchema = z
   .object({
-    elements: z.array(screenplayElementRevisionSchema).min(1).max(60).optional(),
     storylineEventKey: mainAgentScreenplaySceneSchema.shape.storylineEventKey,
-    updates: screenplaySceneFieldUpdatesSchema.optional(),
+    updates: screenplaySceneFieldUpdatesSchema,
   })
-  .strict()
-  .refine(
-    (value) => value.elements !== undefined || value.updates !== undefined,
-    '场景修改不能为空。',
-  )
-  .superRefine((value, context) => {
-    const seen = new Set<number>();
-    value.elements?.forEach((element, index) => {
-      if (seen.has(element.elementNumber)) {
-        context.addIssue({
-          code: 'custom',
-          message: '同一个场景元素只能修改一次。',
-          path: ['elements', index, 'elementNumber'],
-        });
-      }
-      seen.add(element.elementNumber);
-    });
-  });
+  .strict();
 
 export const screenplayReviseEpisodeArgumentsSchema = z
   .object({
     changeKey: screenplayChangeKeySchema,
+    elementChanges: z.array(screenplayElementRevisionSchema).min(1).max(60).optional(),
     episodeNumber: mainAgentScreenplayEpisodeDraftSchema.shape.episodeNumber,
     instruction: z.string().trim().min(1).max(4_000),
-    scenes: z.array(screenplaySceneRevisionSchema).min(1).max(100),
+    sceneChanges: z.array(screenplaySceneRevisionSchema).min(1).max(100).optional(),
   })
   .strict()
+  .refine(
+    (value) => value.elementChanges !== undefined || value.sceneChanges !== undefined,
+    '剧本修改不能为空。',
+  )
   .superRefine((value, context) => {
-    const seen = new Set<string>();
-    value.scenes.forEach((scene, index) => {
-      if (seen.has(scene.storylineEventKey)) {
+    const seenElementIds = new Set<string>();
+    value.elementChanges?.forEach((element, index) => {
+      if (seenElementIds.has(element.elementId)) {
+        context.addIssue({
+          code: 'custom',
+          message: '同一个剧本元素只能修改一次。',
+          path: ['elementChanges', index, 'elementId'],
+        });
+      }
+      seenElementIds.add(element.elementId);
+    });
+    const seenSceneKeys = new Set<string>();
+    value.sceneChanges?.forEach((scene, index) => {
+      if (seenSceneKeys.has(scene.storylineEventKey)) {
         context.addIssue({
           code: 'custom',
           message: '同一个剧本场景只能修改一次。',
-          path: ['scenes', index, 'storylineEventKey'],
+          path: ['sceneChanges', index, 'storylineEventKey'],
         });
       }
-      seen.add(scene.storylineEventKey);
+      seenSceneKeys.add(scene.storylineEventKey);
     });
   });
 
@@ -157,10 +153,11 @@ export class ProjectMainAgentScreenplayToolService {
 
   public async reviseEpisode(
     current: MainAgentScreenplayEpisodeDraft,
+    revisionTargets: ScreenplayRevisionTargets,
     input: z.infer<typeof screenplayReviseEpisodeArgumentsSchema>,
   ) {
     return this.#commit(
-      mergeScreenplayEpisodeDraft(current, input),
+      mergeScreenplayEpisodeDraft(current, revisionTargets, input),
       input.changeKey,
       input.instruction,
     );
@@ -204,6 +201,7 @@ export class ProjectMainAgentScreenplayToolService {
 
 export function mergeScreenplayEpisodeDraft(
   current: MainAgentScreenplayEpisodeDraft,
+  revisionTargets: ScreenplayRevisionTargets,
   input: z.infer<typeof screenplayReviseEpisodeArgumentsSchema>,
 ): MainAgentScreenplayEpisodeDraft {
   if (current.episodeNumber !== input.episodeNumber) {
@@ -212,8 +210,10 @@ export function mergeScreenplayEpisodeDraft(
       `当前可编辑底稿是第 ${String(current.episodeNumber)} 集，不能作为第 ${String(input.episodeNumber)} 集修改。`,
     );
   }
-  const revisions = new Map(input.scenes.map((scene) => [scene.storylineEventKey, scene]));
-  for (const eventKey of revisions.keys()) {
+  const sceneChanges = new Map(
+    input.sceneChanges?.map((scene) => [scene.storylineEventKey, scene]) ?? [],
+  );
+  for (const eventKey of sceneChanges.keys()) {
     if (!current.scenes.some((scene) => scene.storylineEventKey === eventKey)) {
       throw new ProjectAgentToolError(
         'SCREENPLAY_SCENE_NOT_FOUND',
@@ -221,46 +221,91 @@ export function mergeScreenplayEpisodeDraft(
       );
     }
   }
+  const targetById = indexRevisionTargets(current, revisionTargets);
+  const elementChanges = new Map<number, Map<number, ScreenplayElementRevision>>();
+  for (const elementChange of input.elementChanges ?? []) {
+    const target = targetById.get(elementChange.elementId);
+    if (target === undefined) {
+      throw new ProjectAgentToolError(
+        'SCREENPLAY_ELEMENT_ID_NOT_FOUND',
+        '没有找到指定的剧本元素，请依据本轮上下文中的 elementId 重试。',
+      );
+    }
+    if (target.kind !== elementChange.kind) {
+      throw new ProjectAgentToolError(
+        'SCREENPLAY_ELEMENT_KIND_MISMATCH',
+        `指定的剧本元素不是 ${elementChange.kind}。`,
+      );
+    }
+    const sceneElementChanges = elementChanges.get(target.sceneIndex) ?? new Map();
+    sceneElementChanges.set(target.elementIndex, elementChange);
+    elementChanges.set(target.sceneIndex, sceneElementChanges);
+  }
   return mainAgentScreenplayEpisodeDraftSchema.parse({
     episodeNumber: current.episodeNumber,
-    scenes: current.scenes.map((scene) => {
-      const revision = revisions.get(scene.storylineEventKey);
-      if (revision === undefined) return scene;
-      const elementRevisions = new Map(
-        revision.elements?.map((element) => [element.elementNumber, element]) ?? [],
-      );
-      for (const elementNumber of elementRevisions.keys()) {
-        if (scene.elements[elementNumber - 1] === undefined) {
-          throw new ProjectAgentToolError(
-            'SCREENPLAY_ELEMENT_NOT_FOUND',
-            `场景 ${scene.storylineEventKey} 没有第 ${String(elementNumber)} 个元素。`,
-          );
-        }
-      }
+    scenes: current.scenes.map((scene, sceneIndex) => {
+      const sceneChange = sceneChanges.get(scene.storylineEventKey);
+      const sceneElementChanges = elementChanges.get(sceneIndex);
+      if (sceneChange === undefined && sceneElementChanges === undefined) return scene;
       return {
         ...scene,
-        ...(revision.updates ?? {}),
+        ...(sceneChange?.updates ?? {}),
         elements: scene.elements.map((element, index) => {
-          const elementRevision = elementRevisions.get(index + 1);
-          if (elementRevision === undefined) return element;
-          if (element.kind !== elementRevision.kind) {
-            throw new ProjectAgentToolError(
-              'SCREENPLAY_ELEMENT_KIND_MISMATCH',
-              `场景 ${scene.storylineEventKey} 第 ${String(index + 1)} 个元素不是 ${elementRevision.kind}。`,
-            );
-          }
-          const currentText = element.kind === 'performance' ? element.note : element.text;
-          if (currentText !== elementRevision.expectedText) {
-            throw new ProjectAgentToolError(
-              'SCREENPLAY_ELEMENT_CHANGED',
-              `场景 ${scene.storylineEventKey} 第 ${String(index + 1)} 个元素已变化，请依据本轮上下文重试。`,
-            );
-          }
-          return { ...element, ...elementRevision.updates };
+          const elementChange = sceneElementChanges?.get(index);
+          return elementChange === undefined ? element : { ...element, ...elementChange.updates };
         }),
       };
     }),
   });
+}
+
+function indexRevisionTargets(
+  current: MainAgentScreenplayEpisodeDraft,
+  revisionTargets: ScreenplayRevisionTargets,
+): ReadonlyMap<
+  string,
+  { readonly elementIndex: number; readonly kind: string; readonly sceneIndex: number }
+> {
+  if (current.scenes.length !== revisionTargets.length) {
+    throw new ProjectAgentToolError(
+      'SCREENPLAY_REVISION_TARGETS_INVALID',
+      '当前剧本的精确修改索引已失效，请重新读取本轮上下文。',
+    );
+  }
+  const targetById = new Map<
+    string,
+    { readonly elementIndex: number; readonly kind: string; readonly sceneIndex: number }
+  >();
+  revisionTargets.forEach((sceneTargets, sceneIndex) => {
+    const scene = current.scenes[sceneIndex];
+    if (
+      scene === undefined ||
+      scene.storylineEventKey !== sceneTargets.storylineEventKey ||
+      scene.elements.length !== sceneTargets.elements.length
+    ) {
+      throw new ProjectAgentToolError(
+        'SCREENPLAY_REVISION_TARGETS_INVALID',
+        '当前剧本的精确修改索引已失效，请重新读取本轮上下文。',
+      );
+    }
+    sceneTargets.elements.forEach((target, elementIndex) => {
+      const element = scene.elements[elementIndex];
+      const currentText = element?.kind === 'performance' ? element.note : element?.text;
+      if (
+        element === undefined ||
+        element.kind !== target.kind ||
+        currentText !== target.currentText ||
+        targetById.has(target.elementId)
+      ) {
+        throw new ProjectAgentToolError(
+          'SCREENPLAY_REVISION_TARGETS_INVALID',
+          '当前剧本的精确修改索引已失效，请重新读取本轮上下文。',
+        );
+      }
+      targetById.set(target.elementId, { elementIndex, kind: target.kind, sceneIndex });
+    });
+  });
+  return targetById;
 }
 
 function parseSerializedJson(value: unknown): unknown {

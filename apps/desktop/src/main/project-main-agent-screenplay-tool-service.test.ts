@@ -2,6 +2,7 @@ import type { MainAgentScreenplayEpisodeDraft } from '@narrativeos/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { ProjectAgentToolError } from './project-agent-query-service';
+import type { ScreenplayRevisionTargets } from './project-main-agent-screenplay-context';
 import {
   mergeScreenplayEpisodeDraft,
   screenplayReviseEpisodeArgumentsSchema,
@@ -14,37 +15,29 @@ describe('mergeScreenplayEpisodeDraft', () => {
       changeKey: 'restrained-confrontation',
       episodeNumber: 2,
       instruction: '只把对质语气改为克制并要求事实，其他内容不变。',
-      scenes: [
+      elementChanges: [
         {
-          elements: [
-            {
-              elementNumber: 1,
-              expectedText: '林小夏把汇款单推到王爷爷面前。',
-              kind: 'action',
-              updates: { text: '林小夏把汇款单平稳地推到王爷爷面前。' },
-            },
-            {
-              elementNumber: 2,
-              expectedText: '为什么是晓阳。',
-              kind: 'dialogue',
-              updates: {
-                deliveryIntent: '保持克制，明确要求对方给出事实。',
-                emotionalIntent: '不再信任，但不让愤怒夺走判断。',
-              },
-            },
-            {
-              elementNumber: 3,
-              expectedText: '她盯着王爷爷，呼吸急促。',
-              kind: 'performance',
-              updates: { note: '她盯着王爷爷，呼吸放慢，没有移开视线。' },
-            },
-          ],
-          storylineEventKey: 'ep2-confrontation',
+          elementId: CONFRONTATION_ACTION_ID,
+          kind: 'action',
+          updates: { text: '林小夏把汇款单平稳地推到王爷爷面前。' },
+        },
+        {
+          elementId: CONFRONTATION_DIALOGUE_ID,
+          kind: 'dialogue',
+          updates: {
+            deliveryIntent: '保持克制，明确要求对方给出事实。',
+            emotionalIntent: '不再信任，但不让愤怒夺走判断。',
+          },
+        },
+        {
+          elementId: CONFRONTATION_PERFORMANCE_ID,
+          kind: 'performance',
+          updates: { note: '她盯着王爷爷，呼吸放慢，没有移开视线。' },
         },
       ],
     });
 
-    const merged = mergeScreenplayEpisodeDraft(current, input);
+    const merged = mergeScreenplayEpisodeDraft(current, revisionTargets(), input);
 
     expect(merged.scenes).toHaveLength(2);
     expect(merged.scenes[0]).toEqual(current.scenes[0]);
@@ -71,77 +64,82 @@ describe('mergeScreenplayEpisodeDraft', () => {
     expect(elementCounts(merged)).toEqual(elementCounts(current));
   });
 
-  it('用元素类型和原文守卫避免 AI 改错位置或过期底稿', () => {
+  it('用当前版本节点 ID 和元素类型守卫避免 AI 改错目标', () => {
     const wrongKind = screenplayReviseEpisodeArgumentsSchema.parse({
       changeKey: 'wrong-kind',
+      elementChanges: [
+        {
+          elementId: CONFRONTATION_DIALOGUE_ID,
+          kind: 'action',
+          updates: { text: '错误修改。' },
+        },
+      ],
       episodeNumber: 2,
       instruction: '错误的元素类型。',
-      scenes: [
-        {
-          elements: [
-            {
-              elementNumber: 2,
-              expectedText: '为什么是晓阳。',
-              kind: 'action',
-              updates: { text: '错误修改。' },
-            },
-          ],
-          storylineEventKey: 'ep2-confrontation',
-        },
-      ],
     });
-    const staleText = screenplayReviseEpisodeArgumentsSchema.parse({
-      changeKey: 'stale-text',
-      episodeNumber: 2,
-      instruction: '错误的原文。',
-      scenes: [
+    const staleId = screenplayReviseEpisodeArgumentsSchema.parse({
+      changeKey: 'stale-id',
+      elementChanges: [
         {
-          elements: [
-            {
-              elementNumber: 2,
-              expectedText: '为什么会是晓阳？',
-              kind: 'dialogue',
-              updates: { deliveryIntent: '要求事实。' },
-            },
-          ],
-          storylineEventKey: 'ep2-confrontation',
+          elementId: '99999999-9999-4999-8999-999999999999',
+          kind: 'dialogue',
+          updates: { deliveryIntent: '要求事实。' },
         },
       ],
+      episodeNumber: 2,
+      instruction: '已经过期的元素 ID。',
     });
 
-    expect(() => mergeScreenplayEpisodeDraft(screenplay(), wrongKind)).toThrowError(
-      ProjectAgentToolError,
-    );
-    expect(() => mergeScreenplayEpisodeDraft(screenplay(), staleText)).toThrowError(
-      ProjectAgentToolError,
-    );
+    expect(() =>
+      mergeScreenplayEpisodeDraft(screenplay(), revisionTargets(), wrongKind),
+    ).toThrowError(ProjectAgentToolError);
+    expect(() =>
+      mergeScreenplayEpisodeDraft(screenplay(), revisionTargets(), staleId),
+    ).toThrowError(ProjectAgentToolError);
+
+    const staleTargets = revisionTargets().map((scene) => ({
+      ...scene,
+      elements: scene.elements.map((element) =>
+        element.elementId === CONFRONTATION_DIALOGUE_ID
+          ? { ...element, currentText: '为什么会是晓阳？' }
+          : element,
+      ),
+    }));
+    const validDialogueChange = screenplayReviseEpisodeArgumentsSchema.parse({
+      changeKey: 'valid-dialogue-change',
+      elementChanges: [
+        {
+          elementId: CONFRONTATION_DIALOGUE_ID,
+          kind: 'dialogue',
+          updates: { deliveryIntent: '要求事实。' },
+        },
+      ],
+      episodeNumber: 2,
+      instruction: '修改对白表达方式。',
+    });
+    expect(() =>
+      mergeScreenplayEpisodeDraft(screenplay(), staleTargets, validDialogueChange),
+    ).toThrowError(ProjectAgentToolError);
   });
 
   it('拒绝重复修改同一场景或同一元素', () => {
     expect(() =>
       screenplayReviseEpisodeArgumentsSchema.parse({
         changeKey: 'duplicate-element',
-        episodeNumber: 2,
-        instruction: '重复修改元素。',
-        scenes: [
+        elementChanges: [
           {
-            elements: [
-              {
-                elementNumber: 1,
-                expectedText: '林小夏把汇款单推到王爷爷面前。',
-                kind: 'action',
-                updates: { text: '第一版。' },
-              },
-              {
-                elementNumber: 1,
-                expectedText: '林小夏把汇款单推到王爷爷面前。',
-                kind: 'action',
-                updates: { text: '第二版。' },
-              },
-            ],
-            storylineEventKey: 'ep2-confrontation',
+            elementId: CONFRONTATION_ACTION_ID,
+            kind: 'action',
+            updates: { text: '第一版。' },
+          },
+          {
+            elementId: CONFRONTATION_ACTION_ID,
+            kind: 'action',
+            updates: { text: '第二版。' },
           },
         ],
+        episodeNumber: 2,
+        instruction: '重复修改元素。',
       }),
     ).toThrow();
 
@@ -150,7 +148,7 @@ describe('mergeScreenplayEpisodeDraft', () => {
         changeKey: 'duplicate-scene',
         episodeNumber: 2,
         instruction: '重复修改场景。',
-        scenes: [
+        sceneChanges: [
           { storylineEventKey: 'ep2-confrontation', updates: { summary: '第一版。' } },
           { storylineEventKey: 'ep2-confrontation', updates: { summary: '第二版。' } },
         ],
@@ -158,6 +156,46 @@ describe('mergeScreenplayEpisodeDraft', () => {
     ).toThrow();
   });
 });
+
+const CONFIRM_ACTION_ID = '11111111-1111-4111-8111-111111111111';
+const CONFRONTATION_ACTION_ID = '22222222-2222-4222-8222-222222222222';
+const CONFRONTATION_DIALOGUE_ID = '33333333-3333-4333-8333-333333333333';
+const CONFRONTATION_PERFORMANCE_ID = '44444444-4444-4444-8444-444444444444';
+
+function revisionTargets(): ScreenplayRevisionTargets {
+  return [
+    {
+      elements: [
+        {
+          currentText: '林小夏在房间里核对汇款单。',
+          elementId: CONFIRM_ACTION_ID,
+          kind: 'action',
+        },
+      ],
+      storylineEventKey: 'ep2-confirm',
+    },
+    {
+      elements: [
+        {
+          currentText: '林小夏把汇款单推到王爷爷面前。',
+          elementId: CONFRONTATION_ACTION_ID,
+          kind: 'action',
+        },
+        {
+          currentText: '为什么是晓阳。',
+          elementId: CONFRONTATION_DIALOGUE_ID,
+          kind: 'dialogue',
+        },
+        {
+          currentText: '她盯着王爷爷，呼吸急促。',
+          elementId: CONFRONTATION_PERFORMANCE_ID,
+          kind: 'performance',
+        },
+      ],
+      storylineEventKey: 'ep2-confrontation',
+    },
+  ];
+}
 
 function elementCounts(screenplayDraft: MainAgentScreenplayEpisodeDraft) {
   return screenplayDraft.scenes

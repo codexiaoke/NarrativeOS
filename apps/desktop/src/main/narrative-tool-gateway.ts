@@ -50,7 +50,10 @@ import {
   ProjectMainAgentScreenplayToolService,
   screenplaySaveEpisodeArgumentsSchema,
 } from './project-main-agent-screenplay-tool-service';
-import { createEditableScreenplayEpisode } from './project-main-agent-screenplay-context';
+import {
+  createEditableScreenplayEpisode,
+  type ScreenplayRevisionTargets,
+} from './project-main-agent-screenplay-context';
 import { ProjectAutonomousCreationToolService } from './project-autonomous-creation-tool-service';
 import { ProjectDirectingToolService } from './project-directing-tool-service';
 import { ProjectProductionPreparationService } from './project-production-preparation-service';
@@ -150,6 +153,7 @@ interface ProjectCapability {
   screenplayContext: {
     readonly editableContent: MainAgentScreenplayEpisodeDraft | null;
     readonly episodeNumber: number;
+    readonly revisionTargets: ScreenplayRevisionTargets;
   } | null;
   screenplaySaveAttempts: number;
   storySaveAttempts: number;
@@ -659,7 +663,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.get_context',
       {
         description:
-          '一次读取当前可见主 Agent 写作或修改某一集完整文学剧本所需的精简上下文：项目时长、正式故事真相与结局、该集大纲、人物状态、关系、该集正式故事线事件，以及现有正式分集剧本。已有剧本通过 currentEpisode.editableContent 返回完整底稿，并通过 currentEpisode.revisionTargets 直接给出局部修改所需的 elementNumber、kind 与 expectedText；不要自行计数。剧本任务只调用这一个读取工具。',
+          '一次读取当前可见主 Agent 写作或修改某一集完整文学剧本所需的精简上下文：项目时长、正式故事真相与结局、该集大纲、人物状态、关系、该集正式故事线事件，以及现有正式分集剧本。已有剧本通过 currentEpisode.editableContent 返回完整底稿，并通过 currentEpisode.revisionTargets 为每个现有动作、对白和表演直接给出数据库中的精确 elementId、kind 与 currentText；按文字匹配后复制节点 ID 即可，不要自行计数。剧本任务只调用这一个读取工具。',
         inputSchema: scriptGetEpisodeArgumentsSchema.shape,
       },
       async ({ episodeNumber }) =>
@@ -770,6 +774,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           capability.screenplayContext = {
             editableContent: currentEpisode?.editableContent ?? null,
             episodeNumber,
+            revisionTargets: currentEpisode?.revisionTargets ?? [],
           };
           return result;
         }),
@@ -778,7 +783,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.revise_episode',
       {
         description:
-          '只修改已经存在的某一集正式剧本。必须先调用一次 screenplay.get_context，然后按 storylineEventKey 指定变化场景；elements 中 elementNumber、kind 与 expectedText 必须直接复制 currentEpisode.revisionTargets 中的对应项，不要自行计数，只在 updates 提交用户要求变化的字段。服务端会在缓存的完整底稿上确定性合并并保留其他场景、元素、对白文字、顺序和数量，再原子保存新正式版本。增删、重排场景或元素、整集重写时使用 screenplay.save_episode。与完整保存共用本轮最多两次调用上限。',
+          '只修改已经存在的某一集正式剧本。必须先调用一次 screenplay.get_context。修改动作、对白或表演时，把 currentEpisode.revisionTargets 中按 currentText 找到的 elementId 与 kind 直接复制到 elementChanges，并只在 updates 提交变化字段；不要自行计数、提交位置序号或重抄原文。修改场景字段时才使用 sceneChanges 与 storylineEventKey。服务端按当前版本的真实节点 ID 精确定位元素，保留其他场景、元素、对白文字、顺序和数量后原子保存新正式版本。增删、重排场景或元素、整集重写时使用 screenplay.save_episode。与完整保存共用本轮最多两次调用上限。',
         inputSchema: screenplayReviseEpisodeArgumentsSchema.shape,
       },
       async (arguments_) =>
@@ -809,7 +814,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               '当前集还没有正式剧本，请使用 screenplay.save_episode 创建完整剧本。',
             );
           }
-          return mainAgentScreenplay.reviseEpisode(context.editableContent, arguments_);
+          return mainAgentScreenplay.reviseEpisode(
+            context.editableContent,
+            context.revisionTargets,
+            arguments_,
+          );
         }),
     );
     server.registerTool(
