@@ -275,9 +275,16 @@ export class DshRuntimeAdapter {
     const runId = randomUUID();
     slot.active = { failed: false, pendingText: '', runId };
     try {
+      // A skill activation changes the MCP catalog during a turn. Reusing the DSH
+      // child for the next prompt can race its asynchronous tools/list refresh:
+      // the model sees the previous catalog while execution already sees the
+      // reset catalog. A fresh child reconnects after beginTurn and therefore
+      // starts every user turn with the authoritative skill-only tool scope.
+      if (slot.client !== undefined || slot.toolBinding !== undefined) {
+        await this.#disposeClient(slot);
+      }
       await this.#ensureClient(slot);
       if (slot.active?.runId !== runId) return cancelledMessageAcceptance(runId);
-      slot.toolBinding?.beginTurn?.();
       const messageId = await requiredClient(slot).prompt(slot.sessionId, text);
       return { messageId, runId };
     } catch (error) {

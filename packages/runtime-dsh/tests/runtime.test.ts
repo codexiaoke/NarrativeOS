@@ -396,7 +396,7 @@ test('switches to a non-DeepSeek Provider and projects DSH reasoning, tool, suba
     await runtime.sendMessage(sessionId, '开始');
     await completed;
 
-    expect(projectTools.beginTurn).toHaveBeenCalledTimes(3);
+    expect(projectTools.beginTurn).toHaveBeenCalledTimes(2);
     expect(projectTools.activateSkill).toHaveBeenCalledWith('character-refinement');
 
     expect(events).toEqual(
@@ -425,6 +425,59 @@ test('switches to a non-DeepSeek Provider and projects DSH reasoning, tool, suba
         reasoningEffort: 'xhigh',
       }),
     );
+  } finally {
+    await runtime.close();
+    expect(releaseToolBinding).toHaveBeenCalledTimes(2);
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+test('reconnects the visible chat tool binding before every user turn', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-turn-tool-scope-'));
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    'cordis.yml',
+    fakeRuntimeSource,
+  );
+  const releaseToolBinding = vi.fn();
+  const projectTools = toolBindingProvider(releaseToolBinding);
+  const runtime = new DshRuntimeAdapter({
+    credentialResolver: { resolve: async () => 'sk-test-only' },
+    dataRoot: join(root, 'sessions'),
+    environment: {
+      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable,
+      PATH: process.env.PATH,
+    },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: projectTools,
+    workspaceRoot: root,
+  });
+  try {
+    const sessionId = runtime.startSession('story-turn-tool-scope', PROJECT_ID);
+    let completedTurns = 0;
+    let resolveCompleted: (() => void) | undefined;
+    runtime.onEvent((event) => {
+      if (event.type !== 'run.completed') return;
+      completedTurns += 1;
+      resolveCompleted?.();
+    });
+    const sendAndWait = async (message: string) => {
+      const completed = new Promise<void>((resolve) => {
+        resolveCompleted = resolve;
+      });
+      await runtime.sendMessage(sessionId, message);
+      await completed;
+    };
+
+    await sendAndWait('第一轮');
+    await sendAndWait('第二轮');
+
+    expect(completedTurns).toBe(2);
+    expect(projectTools.issue).toHaveBeenCalledTimes(2);
+    expect(projectTools.beginTurn).toHaveBeenCalledTimes(2);
+    expect(releaseToolBinding).toHaveBeenCalledTimes(1);
   } finally {
     await runtime.close();
     expect(releaseToolBinding).toHaveBeenCalledTimes(2);

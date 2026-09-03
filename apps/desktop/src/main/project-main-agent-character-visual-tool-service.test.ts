@@ -37,6 +37,7 @@ describe('ProjectMainAgentCharacterVisualToolService', () => {
         characterKey: 'lin',
         editNote: '只调整当前正面图。',
         instruction: '把林钟的正面图改得更克制。',
+        promptChange: {},
         view: 'front_full_body',
       }),
     ).toThrow();
@@ -47,7 +48,10 @@ describe('ProjectMainAgentCharacterVisualToolService', () => {
         characterKey: 'lin',
         editNote: '只调整当前正面图。',
         instruction: '把林钟的正面图改得更克制。',
-        positivePrompt: '林钟正面全身设定图，站姿克制。',
+        promptChange: {
+          kind: 'positive',
+          positivePrompt: '林钟正面全身设定图，站姿克制。',
+        },
         view: 'front_full_body',
       }).editScope,
     ).toBe('one_image');

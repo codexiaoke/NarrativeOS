@@ -53,15 +53,30 @@ export const characterVisualRevisePromptArgumentsSchema = z
     editNote: z.string().trim().min(1).max(1_000),
     editScope: characterPromptEditScopeSchema.default('one_image'),
     instruction: z.string().trim().min(1).max(4_000),
-    negativePrompt: z.string().trim().min(1).max(20_000).optional(),
-    positivePrompt: z.string().trim().min(1).max(20_000).optional(),
+    promptChange: z.discriminatedUnion('kind', [
+      z
+        .object({
+          kind: z.literal('positive'),
+          positivePrompt: z.string().trim().min(1).max(20_000),
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('negative'),
+          negativePrompt: z.string().trim().min(1).max(20_000),
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('both'),
+          negativePrompt: z.string().trim().min(1).max(20_000),
+          positivePrompt: z.string().trim().min(1).max(20_000),
+        })
+        .strict(),
+    ]),
     view: characterImageViewSchema,
   })
-  .strict()
-  .refine(
-    (value) => value.positivePrompt !== undefined || value.negativePrompt !== undefined,
-    '至少修改正向提示词或反向提示词。',
-  );
+  .strict();
 
 export class ProjectMainAgentCharacterVisualToolService {
   public constructor(
@@ -127,8 +142,12 @@ export class ProjectMainAgentCharacterVisualToolService {
           expectedCurrentVersionId: context.characterVisual.current.versionId,
           idempotencyKey: stableUuid(`${projectId}:character-visual-prompt:${input.changeKey}`),
           modelId: this.modelSelection.modelId,
-          ...(input.negativePrompt === undefined ? {} : { negativePrompt: input.negativePrompt }),
-          ...(input.positivePrompt === undefined ? {} : { positivePrompt: input.positivePrompt }),
+          ...(input.promptChange.kind === 'negative' || input.promptChange.kind === 'both'
+            ? { negativePrompt: input.promptChange.negativePrompt }
+            : {}),
+          ...(input.promptChange.kind === 'positive' || input.promptChange.kind === 'both'
+            ? { positivePrompt: input.promptChange.positivePrompt }
+            : {}),
           projectId,
           providerId: this.modelSelection.provider,
           skillName: 'character-visual-development',

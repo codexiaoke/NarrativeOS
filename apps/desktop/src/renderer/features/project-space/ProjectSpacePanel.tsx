@@ -2740,8 +2740,8 @@ function FormalCharacterVisualDetails({
       </p>
       <div className={css.inlineStats}>
         {[...visual.identity.identityMarkers, ...visual.identity.immutableConstraints].map(
-          (marker) => (
-            <span key={marker}>{marker}</span>
+          (marker, index) => (
+            <span key={`${String(index)}:${marker}`}>{marker}</span>
           ),
         )}
       </div>
