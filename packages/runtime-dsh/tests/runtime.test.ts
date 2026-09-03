@@ -176,7 +176,8 @@ test('routes ordinary creator language without teaching users internal tools', (
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得再调用 script.get_episode、script.get_scene');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('只有首次创建、增删或重排场景/元素');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('至少一个 elements.kind 恰好是 dialogue');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('currentEpisode.editableContent');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('currentEpisode.revisionTargets');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得自行计数');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('绝不提交 title、展示标题或 version');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得调用旧 script.start_episode_draft');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不继续下一集、导演、镜头或分镜');

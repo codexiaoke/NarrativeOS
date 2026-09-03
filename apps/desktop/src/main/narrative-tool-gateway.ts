@@ -659,7 +659,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.get_context',
       {
         description:
-          '一次读取当前可见主 Agent 写作或修改某一集完整文学剧本所需的精简上下文：项目时长、正式故事真相与结局、该集大纲、人物状态、关系、该集正式故事线事件，以及现有正式分集剧本。已有剧本通过 currentEpisode.editableContent 返回可直接修改并重新保存的完整底稿；剧本任务只调用这一个读取工具。',
+          '一次读取当前可见主 Agent 写作或修改某一集完整文学剧本所需的精简上下文：项目时长、正式故事真相与结局、该集大纲、人物状态、关系、该集正式故事线事件，以及现有正式分集剧本。已有剧本通过 currentEpisode.editableContent 返回完整底稿，并通过 currentEpisode.revisionTargets 直接给出局部修改所需的 elementNumber、kind 与 expectedText；不要自行计数。剧本任务只调用这一个读取工具。',
         inputSchema: scriptGetEpisodeArgumentsSchema.shape,
       },
       async ({ episodeNumber }) =>
@@ -778,7 +778,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.revise_episode',
       {
         description:
-          '只修改已经存在的某一集正式剧本。必须先调用一次 screenplay.get_context，然后按 storylineEventKey 指定变化场景；elements 中 elementNumber 是 currentEpisode.editableContent 对应场景内从 1 开始的位置，expectedText 必须逐字复制当前动作/对白 text 或表演 note，只在 updates 提交用户要求变化的字段。服务端会在缓存的完整底稿上确定性合并并保留其他场景、元素、对白文字、顺序和数量，再原子保存新正式版本。增删、重排场景或元素、整集重写时使用 screenplay.save_episode。与完整保存共用本轮最多两次调用上限。',
+          '只修改已经存在的某一集正式剧本。必须先调用一次 screenplay.get_context，然后按 storylineEventKey 指定变化场景；elements 中 elementNumber、kind 与 expectedText 必须直接复制 currentEpisode.revisionTargets 中的对应项，不要自行计数，只在 updates 提交用户要求变化的字段。服务端会在缓存的完整底稿上确定性合并并保留其他场景、元素、对白文字、顺序和数量，再原子保存新正式版本。增删、重排场景或元素、整集重写时使用 screenplay.save_episode。与完整保存共用本轮最多两次调用上限。',
         inputSchema: screenplayReviseEpisodeArgumentsSchema.shape,
       },
       async (arguments_) =>

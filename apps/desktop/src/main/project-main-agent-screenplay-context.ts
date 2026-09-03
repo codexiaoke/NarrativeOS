@@ -20,6 +20,14 @@ interface EditableScreenplayEpisodeOptions {
 export interface EditableScreenplayEpisode {
   readonly editableContent: MainAgentScreenplayEpisodeDraft;
   readonly formalTitle: string;
+  readonly revisionTargets: readonly {
+    readonly elements: readonly {
+      readonly elementNumber: number;
+      readonly expectedText: string;
+      readonly kind: DraftElement['kind'];
+    }[];
+    readonly storylineEventKey: string;
+  }[];
   readonly version: number;
 }
 
@@ -104,6 +112,14 @@ export function createEditableScreenplayEpisode(
   return {
     editableContent,
     formalTitle: options.formalTitle,
+    revisionTargets: editableContent.scenes.map((scene) => ({
+      elements: scene.elements.map((element, index) => ({
+        elementNumber: index + 1,
+        expectedText: element.kind === 'performance' ? element.note : element.text,
+        kind: element.kind,
+      })),
+      storylineEventKey: scene.storylineEventKey,
+    })),
     version: options.script.version,
   };
 }

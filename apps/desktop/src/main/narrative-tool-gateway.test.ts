@@ -177,6 +177,20 @@ describe('NarrativeToolGateway', () => {
         ],
       },
       formalTitle: '雾灯',
+      revisionTargets: [
+        {
+          elements: [
+            {
+              elementNumber: 1,
+              expectedText: '林舟推开灯塔铁门，先听见雾笛，再看见桌上的湿船票。',
+              kind: 'action',
+            },
+            { elementNumber: 2, expectedText: '谁把船票放在这里？', kind: 'dialogue' },
+            { elementNumber: 3, expectedText: '问完后短促地吸一口气。', kind: 'performance' },
+          ],
+          storylineEventKey: 'e1a',
+        },
+      ],
       version: 1,
     });
   });
@@ -797,7 +811,7 @@ describe('NarrativeToolGateway', () => {
     ).toContain('不要再分别调用');
     expect(
       catalog.tools.find((tool) => tool.name === 'screenplay.get_context')?.description,
-    ).toContain('一次读取');
+    ).toContain('revisionTargets');
     const screenplayDescription = catalog.tools.find(
       (tool) => tool.name === 'screenplay.save_episode',
     )?.description;
@@ -811,6 +825,7 @@ describe('NarrativeToolGateway', () => {
     )?.description;
     expect(screenplayRevisionDescription).toContain('只修改已经存在');
     expect(screenplayRevisionDescription).toContain('elementNumber');
+    expect(screenplayRevisionDescription).toContain('不要自行计数');
     expect(screenplayRevisionDescription).toContain('保留其他场景、元素、对白文字');
     const screenplaySaveSchema = catalog.tools.find(
       (tool) => tool.name === 'screenplay.save_episode',
