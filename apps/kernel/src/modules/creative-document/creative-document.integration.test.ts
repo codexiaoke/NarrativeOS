@@ -404,8 +404,34 @@ describe('formal story documents', () => {
       },
     });
     expect(revised.event.eventId).not.toBe(first.event.eventId);
+    const replacementEpisode = {
+      ...storyContent().completeStory.episodes[0]!,
+      closingHook: '林钟师走出钟楼，发现整座城市第一次听见完整的午夜钟声。',
+      title: '完整午夜',
+    };
+    const replaced = await stories.patch({
+      changeSummary: '整体替换逐集故事大纲。',
+      changes: { completeStory: { episodes: [replacementEpisode] } },
+      documentId: first.document.documentId,
+      expectedCurrentVersionId: revised.document.current.versionId,
+      idempotencyKey: randomUUID(),
+      modelId: 'mimo-v2.5-pro',
+      projectId: fixture.projectId,
+      providerId: 'xiaomi',
+      skillName: 'original-series-development',
+      skillVersion: '1',
+    });
+    expect(replaced.document.current).toMatchObject({
+      content: {
+        completeStory: {
+          episodes: [{ closingHook: replacementEpisode.closingHook, title: '完整午夜' }],
+        },
+      },
+      parentVersionId: revised.document.current.versionId,
+      versionNumber: 3,
+    });
     await expect(stories.checkContinuity(fixture.projectId)).resolves.toMatchObject({
-      checkedVersionId: revised.document.current.versionId,
+      checkedVersionId: replaced.document.current.versionId,
       issues: [
         { code: 'CHARACTER_DOCUMENT_MISSING' },
         { code: 'CHARACTER_RELATIONSHIP_DOCUMENT_MISSING' },

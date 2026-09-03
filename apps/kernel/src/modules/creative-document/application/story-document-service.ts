@@ -342,6 +342,12 @@ function containsStoryChange(value: unknown): boolean {
 function applyStoryPatch(current: StoryDocumentContent, changes: StoryDocumentPatch): unknown {
   const completeStoryChanges = changes.completeStory;
   const episodeChanges = completeStoryChanges?.episodeChanges ?? [];
+  if (completeStoryChanges?.episodes !== undefined && episodeChanges.length > 0) {
+    throw new CreativeDocumentError(
+      'VALIDATION_ERROR',
+      '完整替换逐集大纲时不能同时提交局部分集修改。',
+    );
+  }
   const byEpisode = new Map<number, (typeof episodeChanges)[number]['updates']>();
   for (const change of episodeChanges) {
     if (Object.keys(change.updates).length === 0) {
@@ -379,10 +385,12 @@ function applyStoryPatch(current: StoryDocumentContent, changes: StoryDocumentPa
         ...current.completeStory.ending,
         ...(completeStoryChanges?.ending ?? {}),
       },
-      episodes: current.completeStory.episodes.map((episode) => ({
-        ...episode,
-        ...(byEpisode.get(episode.episodeNumber) ?? {}),
-      })),
+      episodes:
+        completeStoryChanges?.episodes ??
+        current.completeStory.episodes.map((episode) => ({
+          ...episode,
+          ...(byEpisode.get(episode.episodeNumber) ?? {}),
+        })),
       ...(completeStoryChanges?.seasons === undefined
         ? {}
         : { seasons: completeStoryChanges.seasons }),

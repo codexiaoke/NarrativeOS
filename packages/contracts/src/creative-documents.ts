@@ -140,10 +140,22 @@ export const storyDocumentPatchSchema = z
           )
           .max(1_000)
           .optional(),
+        episodes: completeStoryDocumentSchema.shape.episodes
+          .optional()
+          .describe('整体重做或扩展项目体量时，完整替换全部逐集故事大纲。'),
         seasons: completeStoryDocumentSchema.shape.seasons,
         synopsis: completeStoryDocumentSchema.shape.synopsis.optional(),
       })
       .strict()
+      .superRefine((value, context) => {
+        if (value.episodes !== undefined && value.episodeChanges !== undefined) {
+          context.addIssue({
+            code: 'custom',
+            message: '完整替换逐集大纲时不能同时提交局部分集修改。',
+            path: ['episodeChanges'],
+          });
+        }
+      })
       .optional(),
     logline: narrativeLoglineSchema.optional(),
     storyCore: storyCorePatchSchema.optional(),
