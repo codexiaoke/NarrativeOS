@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
+  MAX_CHARACTER_DESIGN_COUNT,
+  MAX_CHARACTER_RELATIONSHIP_COUNT,
   createNarrativeCommitMainAgentCharacterDesignRequest,
   mainAgentCharacterDesignContentSchema,
   mainAgentCharacterEpisodeStateSchema,
@@ -35,7 +37,7 @@ const characterToolDesignItemSchema = mainAgentCharacterDesignContentSchema.shap
 export const characterSaveDesignArgumentsSchema = mainAgentCharacterDesignContentSchema
   .extend({
     changeKey: characterChangeKeySchema,
-    characters: z.array(characterToolDesignItemSchema).min(2).max(12),
+    characters: z.array(characterToolDesignItemSchema).min(2).max(MAX_CHARACTER_DESIGN_COUNT),
     instruction: z.string().trim().min(1).max(4_000),
   })
   .strict();
@@ -93,7 +95,7 @@ export const characterReviseDesignArgumentsSchema = z
     changeKey: characterChangeKeySchema,
     characters: z
       .array(characterRevisionSchema)
-      .max(12)
+      .max(MAX_CHARACTER_DESIGN_COUNT)
       .default([])
       .describe('只修改人物档案字段。必须是数组；逐集状态不放在这里。'),
     episodeStates: z
@@ -104,7 +106,7 @@ export const characterReviseDesignArgumentsSchema = z
     instruction: z.string().trim().min(1).max(4_000),
     relationships: z
       .array(relationshipRevisionSchema)
-      .max(48)
+      .max(MAX_CHARACTER_RELATIONSHIP_COUNT)
       .default([])
       .describe('只修改已存在的人物关系。必须是数组。'),
     summary: z.string().trim().min(1).max(2_000).optional(),

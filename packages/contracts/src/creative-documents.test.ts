@@ -89,6 +89,39 @@ describe('creative document protocol', () => {
       protocolVersion: PROTOCOL_VERSION,
     });
   });
+
+  it('accepts a long-form ensemble larger than twelve characters', () => {
+    const seed = characterContent();
+    const supportingTemplate = seed.characters[1]!;
+    const characters = [
+      seed.characters[0]!,
+      ...Array.from({ length: 39 }, (_, index) => ({
+        ...supportingTemplate,
+        characterKey: `support_${String(index + 1)}`,
+        name: `阶段人物${String(index + 1)}`,
+      })),
+    ];
+    const relationships = characters.slice(1).map((character, index) => ({
+      ...seed.relationships[0]!,
+      relationshipKey: `lin_support_${String(index + 1)}`,
+      toCharacterKey: character.characterKey,
+    }));
+    const request = createCreativeDocumentWriteCharactersRequest(uuid(12), {
+      changeSummary: '建立适配长篇项目的分层群像。',
+      content: { characters, relationships, summary: '四十位人物按核心、常驻与单元分层。' },
+      expectedCharacterVersionId: null,
+      expectedRelationshipVersionId: null,
+      idempotencyKey: uuid(13),
+      modelId: 'mimo-v2.5-pro',
+      projectId: uuid(14),
+      providerId: 'xiaomi',
+      skillName: 'original-series-development',
+      skillVersion: '1',
+    });
+
+    expect(request.payload.content.characters).toHaveLength(40);
+    expect(request.payload.content.relationships).toHaveLength(39);
+  });
 });
 
 function characterContent() {

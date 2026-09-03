@@ -6,11 +6,41 @@ import { describe, expect, it } from 'vitest';
 
 import { ProjectAgentToolError } from './project-agent-query-service';
 import {
+  characterSaveDesignArgumentsSchema,
   characterReviseDesignArgumentsSchema,
   mergeCharacterDesignContent,
 } from './project-main-agent-character-tool-service';
 
 describe('mergeCharacterDesignContent', () => {
+  it('允许长篇项目一次保存超过十二位人物', () => {
+    const seed = characterDesign();
+    const supportingTemplate = seed.characters[1]!;
+    const characters = [
+      seed.characters[0]!,
+      ...Array.from({ length: 39 }, (_, index) => ({
+        ...supportingTemplate,
+        characterKey: `support_${String(index + 1)}`,
+        name: `阶段人物${String(index + 1)}`,
+      })),
+    ];
+    const relationships = characters.slice(1).map((character, index) => ({
+      ...seed.relationships[0]!,
+      relationshipKey: `daughter_support_${String(index + 1)}`,
+      toCharacterKey: character.characterKey,
+    }));
+
+    const parsed = characterSaveDesignArgumentsSchema.parse({
+      ...seed,
+      changeKey: 'long-form-ensemble',
+      characters,
+      instruction: '保存适配长篇项目的分层群像。',
+      relationships,
+    });
+
+    expect(parsed.characters).toHaveLength(40);
+    expect(parsed.relationships).toHaveLength(39);
+  });
+
   it('只合并 AI 提交的人物、单集状态与关系变化', () => {
     const current = characterDesign();
     const revision = characterReviseDesignArgumentsSchema.parse({

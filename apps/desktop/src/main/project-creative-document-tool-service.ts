@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
+  MAX_CHARACTER_DESIGN_COUNT,
   createCreativeDocumentCheckStoryContinuityRequest,
   createCreativeDocumentGetSeriesContextRequest,
   createCreativeDocumentPatchStoryRequest,
@@ -35,7 +36,9 @@ const characterToolItemSchema =
   );
 const charactersWriteContentSchema =
   creativeDocumentWriteCharactersRequestSchema.shape.payload.shape.content
-    .extend({ characters: z.array(characterToolItemSchema).min(2).max(12) })
+    .extend({
+      characters: z.array(characterToolItemSchema).min(2).max(MAX_CHARACTER_DESIGN_COUNT),
+    })
     .strict();
 
 export const storyWriteArgumentsSchema = creativeDocumentWriteStoryRequestSchema.shape.payload

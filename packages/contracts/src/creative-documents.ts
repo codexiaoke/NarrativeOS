@@ -8,6 +8,8 @@ import {
   storyCoreDocumentSchema,
 } from './narrative';
 import {
+  MAX_CHARACTER_DESIGN_COUNT,
+  MAX_CHARACTER_RELATIONSHIP_COUNT,
   mainAgentCharacterDesignContentSchema,
   mainAgentCharacterDesignItemSchema,
   mainAgentCharacterRelationshipSchema,
@@ -80,13 +82,16 @@ export const storyDocumentWriteContentSchema = storyDocumentContentSchema.extend
 });
 export const characterDocumentContentSchema = z
   .object({
-    characters: z.array(mainAgentCharacterDesignItemSchema).min(2).max(12),
+    characters: z.array(mainAgentCharacterDesignItemSchema).min(2).max(MAX_CHARACTER_DESIGN_COUNT),
     summary: mainAgentCharacterDesignContentSchema.shape.summary,
   })
   .strict();
 export const characterRelationshipDocumentContentSchema = z
   .object({
-    relationships: z.array(mainAgentCharacterRelationshipSchema).min(1).max(48),
+    relationships: z
+      .array(mainAgentCharacterRelationshipSchema)
+      .min(1)
+      .max(MAX_CHARACTER_RELATIONSHIP_COUNT),
   })
   .strict();
 export const episodeStorylineDocumentContentSchema = z
