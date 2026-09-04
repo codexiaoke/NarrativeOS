@@ -68,6 +68,7 @@ import { z } from 'zod';
 
 import {
   NarrativeToolGateway,
+  assertScreenplayRevisionRetryAvailable,
   assertScreenplaySaveAvailable,
   compactCharacterContext,
   type ProjectToolBinding,
@@ -151,6 +152,11 @@ describe('NarrativeToolGateway', () => {
     expect(() => assertScreenplaySaveAvailable(1, false)).not.toThrow();
     expect(() => assertScreenplaySaveAvailable(1, true)).toThrowError(/screenplay\.check_quality/u);
     expect(() => assertScreenplaySaveAvailable(5, false)).toThrowError(/首次保存和四轮返修/u);
+  });
+
+  it('stops repeated local-revision technical failures before the agent loops forever', () => {
+    expect(() => assertScreenplayRevisionRetryAvailable(2)).not.toThrow();
+    expect(() => assertScreenplayRevisionRetryAvailable(3)).toThrowError(/完整正文/u);
   });
 
   it('reconstructs an existing formal script as save-ready main-agent content', () => {
@@ -870,7 +876,8 @@ describe('NarrativeToolGateway', () => {
     )?.description;
     expect(screenplayRevisionDescription).toContain('只修改已经存在');
     expect(screenplayRevisionDescription).toContain('elementId');
-    expect(screenplayRevisionDescription).toContain('不要自行计数');
+    expect(screenplayRevisionDescription).toContain('sceneKey、kind 与 currentText');
+    expect(screenplayRevisionDescription).toContain('连续三次局部修改技术失败');
     expect(screenplayRevisionDescription).toContain('保留其他场景、元素、对白文字');
     const screenplayRevisionSchema = catalog.tools.find(
       (tool) => tool.name === 'screenplay.revise_episode',

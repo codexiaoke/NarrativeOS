@@ -152,6 +152,7 @@ interface ProjectCapability {
     readonly revisionTargets: ScreenplayRevisionTargets;
   } | null;
   screenplayQualityCheckRequired: boolean;
+  screenplayRevisionFailures: number;
   screenplaySaveAttempts: number;
   seriesContextRead: boolean;
   seriesStoryExists: boolean | null;
@@ -162,6 +163,7 @@ interface ProjectCapability {
 }
 
 const MAX_SCREENPLAY_SAVE_ATTEMPTS = 5;
+const MAX_SCREENPLAY_REVISION_FAILURES = 3;
 
 interface ProjectMcpServerSession {
   disposeToolScope(): void;
@@ -273,6 +275,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       projectId,
       screenplayContext: null,
       screenplayQualityCheckRequired: false,
+      screenplayRevisionFailures: 0,
       screenplaySaveAttempts: 0,
       seriesContextRead: false,
       seriesStoryExists: null,
@@ -290,6 +293,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.characterSaveAttempts = 0;
         capability.screenplayContext = null;
         capability.screenplayQualityCheckRequired = false;
+        capability.screenplayRevisionFailures = 0;
         capability.screenplaySaveAttempts = 0;
         capability.seriesContextRead = false;
         capability.seriesStoryExists = null;
@@ -1080,7 +1084,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.revise_episode',
       {
         description:
-          '只修改已经存在的某一集正式剧本。必须先调用一次 screenplay.get_context。修改动作、对白或表演时，把最近一次 screenplay.get_context 或 screenplay.check_quality 返回的 currentEpisode.revisionTargets 中按 currentText 找到的 elementId 与 kind 直接复制到 elementChanges，不要自行计数、猜测或复用旧版本标识，并只在 updates 提交变化字段；修改场景字段时使用稳定 sceneKey。同一轮质量检查指出的多场同类问题必须合并成一次修改提交，不要逐场各调用一次。服务端保留其他场景、元素、对白文字、顺序和数量后原子保存新正式版本。增删、重排场景或元素、整集重写时使用 screenplay.save_episode。每次成功保存后工具会返回新的 currentEpisode，但仍必须先调用 screenplay.check_quality，工具层会阻止连续保存未质检版本；与完整保存共用“首次保存加四轮返修”五次成功保存上限，技术失败不消耗次数，每次正式版本使用不同且稳定的 changeKey。',
+          '只修改已经存在的某一集正式剧本。必须先调用一次 screenplay.get_context。修改动作、对白或表演时，优先从最近一次 screenplay.check_quality 返回的 currentEpisode.revisionTargets 逐字复制 sceneKey、kind 与 currentText 作为稳定定位；elementId 可省略，不要猜测或截断 UUID。只在 updates 提交变化字段；修改场景字段时使用稳定 sceneKey。同一轮质量检查指出的多场同类问题必须合并成一次修改提交，不要逐场各调用一次。服务端保留其他场景、元素、对白文字、顺序和数量后原子保存新正式版本。增删、重排场景或元素、整集重写时使用 screenplay.save_episode。每次成功保存后工具会返回新的 currentEpisode，但仍必须先调用 screenplay.check_quality，工具层会阻止连续保存未质检版本；与完整保存共用“首次保存加四轮返修”五次成功保存上限，技术失败不消耗次数。连续三次局部修改技术失败后必须停止猜测，改用完整保存提交当前正式正文与修复，或准确报告问题；每次正式版本使用不同且稳定的 changeKey。',
         inputSchema: screenplayReviseEpisodeArgumentsSchema.shape,
       },
       async (arguments_) =>
@@ -1089,6 +1093,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             capability.screenplaySaveAttempts,
             capability.screenplayQualityCheckRequired,
           );
+          assertScreenplayRevisionRetryAvailable(capability.screenplayRevisionFailures);
           const context = capability.screenplayContext;
           if (context === null) {
             throw new ProjectAgentToolError(
@@ -1114,12 +1119,19 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               '当前剧本版本标识缺失，请重新读取本轮上下文。',
             );
           }
-          const result = await mainAgentScreenplay.reviseEpisode(
-            context.editableContent,
-            context.revisionTargets,
-            arguments_,
-            context.expectedCurrentVersionId,
-          );
+          let result: Awaited<ReturnType<typeof mainAgentScreenplay.reviseEpisode>>;
+          try {
+            result = await mainAgentScreenplay.reviseEpisode(
+              context.editableContent,
+              context.revisionTargets,
+              arguments_,
+              context.expectedCurrentVersionId,
+            );
+          } catch (error) {
+            capability.screenplayRevisionFailures += 1;
+            throw error;
+          }
+          capability.screenplayRevisionFailures = 0;
           capability.screenplaySaveAttempts += 1;
           capability.screenplayQualityCheckRequired = true;
           const currentEpisode = await refreshScreenplayCapability(
@@ -1988,6 +2000,15 @@ export function assertScreenplaySaveAvailable(
     throw new ProjectAgentToolError(
       'SCREENPLAY_QUALITY_CHECK_REQUIRED',
       '上一个正式版本保存后尚未质检。请先调用 screenplay.check_quality 获取实际保存版本、最新 elementId 和问题清单，再继续返修。',
+    );
+  }
+}
+
+export function assertScreenplayRevisionRetryAvailable(failureCount: number): void {
+  if (failureCount >= MAX_SCREENPLAY_REVISION_FAILURES) {
+    throw new ProjectAgentToolError(
+      'SCREENPLAY_REVISION_TECHNICAL_RETRY_LIMIT_REACHED',
+      '局部修改已连续三次技术失败。不要继续猜测元素 ID；请改用 screenplay.save_episode 提交当前完整正文与修复，或停止并准确说明问题。',
     );
   }
 }

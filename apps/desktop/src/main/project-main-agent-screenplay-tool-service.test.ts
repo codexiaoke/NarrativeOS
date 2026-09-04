@@ -123,6 +123,38 @@ describe('mergeScreenplayEpisodeDraft', () => {
     ).toThrowError(ProjectAgentToolError);
   });
 
+  it('可用场景和原文定位元素，并在版本 ID 过期时安全回退', () => {
+    const input = screenplayReviseEpisodeArgumentsSchema.parse({
+      changeKey: 'locator-fallback',
+      elementChanges: [
+        {
+          currentText: '为什么是晓阳。',
+          elementId: '99999999-9999-4999-8999-999999999999',
+          kind: 'dialogue',
+          sceneKey: 'ep2-confrontation',
+          updates: { deliveryIntent: '先确认事实，再追问原因。' },
+        },
+        {
+          currentText: '她盯着王爷爷，呼吸急促。',
+          kind: 'performance',
+          sceneKey: 'ep2-confrontation',
+          updates: { note: '她盯着王爷爷，先把急促的呼吸压稳。' },
+        },
+      ],
+      episodeNumber: 2,
+      instruction: '用稳定文本定位完成同一轮修改。',
+    });
+
+    const merged = mergeScreenplayEpisodeDraft(screenplay(), revisionTargets(), input);
+
+    expect(merged.scenes[1]?.elements[1]).toMatchObject({
+      deliveryIntent: '先确认事实，再追问原因。',
+    });
+    expect(merged.scenes[1]?.elements[2]).toMatchObject({
+      note: '她盯着王爷爷，先把急促的呼吸压稳。',
+    });
+  });
+
   it('拒绝重复修改同一场景或同一元素', () => {
     expect(() =>
       screenplayReviseEpisodeArgumentsSchema.parse({
