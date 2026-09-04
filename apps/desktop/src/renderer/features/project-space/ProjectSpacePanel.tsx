@@ -7355,6 +7355,7 @@ function MediaGenerationContent({
     const timer = window.setInterval(() => void refreshMediaWorkspace(), 1_500);
     return () => window.clearInterval(timer);
   }, [currentMediaWorkspace.jobs, refreshMediaWorkspace]);
+  const handoff = workspace.currentHandoff;
   if (tabId === 'prompt-templates') {
     return (
       <MediaPromptTemplateCatalog
@@ -7369,6 +7370,7 @@ function MediaGenerationContent({
     return (
       <VersionedMediaLibrary
         bridge={bridge}
+        currentHandoffVersionId={handoff?.generationHandoffVersionId ?? null}
         onWorkspaceChanged={refreshMediaWorkspace}
         projectId={projectId}
         workspace={currentMediaWorkspace}
@@ -7385,7 +7387,6 @@ function MediaGenerationContent({
       />
     );
   }
-  const handoff = workspace.currentHandoff;
   if (handoff === null) {
     return (
       <div className={css.stack}>
@@ -7393,6 +7394,7 @@ function MediaGenerationContent({
           bridge={bridge}
           onWorkspaceChanged={refreshMediaWorkspace}
           projectId={projectId}
+          sourceHandoff={null}
           workspace={currentMediaWorkspace}
         />
         <EmptyState description="在中间告诉 AI 想准备哪一场的关键画面或镜头视频，这里会显示生成前还缺什么。" />
@@ -7407,6 +7409,7 @@ function MediaGenerationContent({
         bridge={bridge}
         onWorkspaceChanged={refreshMediaWorkspace}
         projectId={projectId}
+        sourceHandoff={handoff}
         workspace={currentMediaWorkspace}
       />
       <MetricGrid
@@ -7462,11 +7465,13 @@ function MediaGenerationWorkbench({
   bridge,
   onWorkspaceChanged,
   projectId,
+  sourceHandoff,
   workspace,
 }: {
   readonly bridge: ProjectSpaceBridge;
   readonly onWorkspaceChanged: () => Promise<void>;
   readonly projectId: string;
+  readonly sourceHandoff: SceneMediaGenerationWorkspace['currentHandoff'];
   readonly workspace: MediaGenerationWorkspace;
 }) {
   const initialPreset = workspace.presets[0];
@@ -7522,6 +7527,13 @@ function MediaGenerationWorkbench({
         contextSnapshot: {
           inputSource: '桌面生成工作台',
           targetName: targetId.trim(),
+          ...(sourceHandoff === null
+            ? {}
+            : {
+                generationHandoffContentHash: sourceHandoff.contentHash,
+                generationHandoffVersionId: sourceHandoff.generationHandoffVersionId,
+                scriptSceneId: sourceHandoff.scriptSceneRef.scriptSceneId,
+              }),
         },
         effectiveNegativePrompt: negativePrompt,
         effectivePositivePrompt: positivePrompt,
@@ -8298,11 +8310,13 @@ function workflowCandidateStatusLabel(
 
 function VersionedMediaLibrary({
   bridge,
+  currentHandoffVersionId,
   onWorkspaceChanged,
   projectId,
   workspace,
 }: {
   readonly bridge: ProjectSpaceBridge;
+  readonly currentHandoffVersionId: string | null;
   readonly onWorkspaceChanged: () => Promise<void>;
   readonly projectId: string;
   readonly workspace: MediaGenerationWorkspace;
@@ -8365,6 +8379,12 @@ function VersionedMediaLibrary({
         <div className={css.mediaCatalogGrid}>
           {assets.map((asset) => {
             const binding = workspace.bindings.find((entry) => entry.assetId === asset.id);
+            const sourceHandoffVersionId = mediaAssetSourceHandoffVersionId(asset);
+            const possiblyOutdated =
+              binding?.targetType === 'storyboard_panel' &&
+              currentHandoffVersionId !== null &&
+              sourceHandoffVersionId !== null &&
+              sourceHandoffVersionId !== currentHandoffVersionId;
             return (
               <article className={css.mediaCatalogCard} key={asset.id}>
                 <GeneratedMediaPreview
@@ -8385,6 +8405,20 @@ function VersionedMediaLibrary({
                     ? '尚未绑定业务对象'
                     : `${mediaTargetTypeLabel(binding.targetType)} · ${binding.role}`}
                 </p>
+                {possiblyOutdated && (
+                  <p className={css.inlineWarning}>
+                    分镜已经更新，这份素材可能过期；可继续沿用，也可以创建变体或重新生成。
+                  </p>
+                )}
+                <details className={css.characterPrompt}>
+                  <summary>版本历史（{String(asset.versions?.length ?? 1)}）</summary>
+                  {(asset.versions ?? [asset.current]).map((version) => (
+                    <p key={version.id}>
+                      第 {String(version.version)} 版
+                      {version.id === asset.current.id ? ' · 当前使用' : ''}
+                    </p>
+                  ))}
+                </details>
               </article>
             );
           })}
@@ -8443,6 +8477,15 @@ function VersionedMediaLibrary({
       )}
     </div>
   );
+}
+
+function mediaAssetSourceHandoffVersionId(
+  asset: MediaGenerationWorkspace['assets'][number],
+): string | null {
+  const context = asset.current.generationSnapshot.context;
+  if (context === null || typeof context !== 'object' || Array.isArray(context)) return null;
+  const value = context.generationHandoffVersionId;
+  return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
 function ManagedMediaPreview({

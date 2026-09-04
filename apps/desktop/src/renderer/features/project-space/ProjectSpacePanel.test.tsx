@@ -1065,7 +1065,12 @@ describe('ProjectSpacePanel', () => {
             artifactId: videoArtifactId,
             candidateId: 'b24c8ca0-4161-4c39-b4e6-17ddd5da725f',
             createdAt: NOW,
-            generationSnapshot: { source: 'comfyui' },
+            generationSnapshot: {
+              context: {
+                generationHandoffVersionId: '224c8ca0-4161-4c39-b4e6-17ddd5da725f',
+              },
+              source: 'comfyui',
+            },
             id: 'c24c8ca0-4161-4c39-b4e6-17ddd5da725f',
             parentVersionId: null,
             version: 1,
@@ -1076,9 +1081,35 @@ describe('ProjectSpacePanel', () => {
           projectId: project.projectId,
           state: 'active',
           updatedAt: NOW,
+          versions: [
+            {
+              artifactId: videoArtifactId,
+              candidateId: 'b24c8ca0-4161-4c39-b4e6-17ddd5da725f',
+              createdAt: NOW,
+              generationSnapshot: {
+                context: {
+                  generationHandoffVersionId: '224c8ca0-4161-4c39-b4e6-17ddd5da725f',
+                },
+              },
+              id: 'c24c8ca0-4161-4c39-b4e6-17ddd5da725f',
+              parentVersionId: null,
+              version: 1,
+            },
+          ],
         },
       ],
-      bindings: [],
+      bindings: [
+        {
+          assetId: videoAssetId,
+          boundAt: NOW,
+          id: '324c8ca0-4161-4c39-b4e6-17ddd5da725f',
+          isPrimary: true,
+          projectId: project.projectId,
+          role: '分镜视频',
+          targetId: '第1集第1场分镜1',
+          targetType: 'storyboard_panel',
+        },
+      ],
       connections: [],
       jobs: [],
       presets: [],
@@ -1105,6 +1136,8 @@ describe('ProjectSpacePanel', () => {
     expect(video.tagName).toBe('VIDEO');
     expect(video.getAttribute('src')).toBe('blob:narrativeos-generated-video');
     expect(readMediaPreview).toHaveBeenCalledWith(project.projectId, videoArtifactId);
+    expect(screen.getByText(/分镜已经更新，这份素材可能过期/u)).toBeTruthy();
+    expect(screen.getByText('版本历史（1）')).toBeTruthy();
 
     view.unmount();
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:narrativeos-generated-video');

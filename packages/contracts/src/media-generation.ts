@@ -298,6 +298,7 @@ export const mediaAssetSchema = z
     projectId: projectIdSchema,
     state: mediaGenerationAssetStateSchema,
     updatedAt: z.iso.datetime(),
+    versions: z.array(mediaAssetVersionSchema).max(10_000).optional(),
   })
   .strict();
 

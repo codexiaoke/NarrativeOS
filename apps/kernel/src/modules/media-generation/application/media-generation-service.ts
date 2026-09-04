@@ -12,6 +12,7 @@ import {
   mediaGenerationWorkspaceSchema,
   mediaPromptTemplateSchema,
   type MediaAsset,
+  type MediaAssetVersion,
   type MediaGenerationAttempt,
   type MediaGenerationCandidate,
   type MediaGenerationConnection,
@@ -153,6 +154,17 @@ interface AssetRow {
   readonly versionId: string;
 }
 
+interface AssetVersionRow {
+  readonly artifactId: string;
+  readonly assetId: string;
+  readonly candidateId: string;
+  readonly createdAt: string;
+  readonly generationSnapshotJson: string;
+  readonly parentVersionId: string | null;
+  readonly version: number;
+  readonly versionId: string;
+}
+
 interface BindingRow {
   readonly assetId: string;
   readonly boundAt: string;
@@ -252,11 +264,23 @@ export class MediaGenerationService {
           .prepare(`${JOB_SELECT} WHERE project_id = ? ORDER BY created_at DESC LIMIT 1000`)
           .all(projectId) as JobRow[]
       ).map((row) => this.#jobFromRow(project, row));
-      const assets = (
-        project
-          .prepare(`${ASSET_SELECT} WHERE a.project_id = ? ORDER BY a.updated_at DESC`)
-          .all(projectId) as AssetRow[]
-      ).map(assetFromRow);
+      const assetRows = project
+        .prepare(`${ASSET_SELECT} WHERE a.project_id = ? ORDER BY a.updated_at DESC`)
+        .all(projectId) as AssetRow[];
+      const versionRows = project
+        .prepare(
+          `${ASSET_VERSION_SELECT}
+          JOIN media_assets a ON a.asset_id = v.asset_id
+          WHERE a.project_id = ? ORDER BY v.asset_id, v.version_number DESC`,
+        )
+        .all(projectId) as AssetVersionRow[];
+      const versionsByAsset = new Map<string, MediaAssetVersion[]>();
+      for (const row of versionRows) {
+        const versions = versionsByAsset.get(row.assetId) ?? [];
+        versions.push(assetVersionFromRow(row));
+        versionsByAsset.set(row.assetId, versions);
+      }
+      const assets = assetRows.map((row) => assetFromRow(row, versionsByAsset.get(row.id)));
       const bindings = (
         project
           .prepare(
@@ -1242,6 +1266,13 @@ const ASSET_SELECT = `SELECT
 FROM media_assets a
 JOIN media_asset_versions v ON v.version_id = a.current_version_id`;
 
+const ASSET_VERSION_SELECT = `SELECT
+  v.asset_id AS assetId, v.version_id AS versionId,
+  v.parent_version_id AS parentVersionId, v.version_number AS version,
+  v.candidate_id AS candidateId, v.artifact_id AS artifactId,
+  v.generation_snapshot_json AS generationSnapshotJson, v.created_at AS createdAt
+FROM media_asset_versions v`;
+
 function connectionFromRow(row: ConnectionRow): MediaGenerationConnection {
   return mediaGenerationConnectionSchema.parse({
     baseUrl: row.baseUrl,
@@ -1328,25 +1359,40 @@ function candidateFromRow(row: CandidateRow): MediaGenerationCandidate {
   return mediaGenerationCandidateSchema.parse(row);
 }
 
-function assetFromRow(row: AssetRow): MediaAsset {
+function assetFromRow(row: AssetRow, versions?: readonly MediaAssetVersion[]): MediaAsset {
+  const current = assetVersionFromRow({
+    artifactId: row.artifactId,
+    assetId: row.id,
+    candidateId: row.candidateId,
+    createdAt: row.currentCreatedAt,
+    generationSnapshotJson: row.generationSnapshotJson,
+    parentVersionId: row.parentVersionId,
+    version: row.version,
+    versionId: row.versionId,
+  });
   return mediaAssetSchema.parse({
     createdAt: row.createdAt,
-    current: {
-      artifactId: row.artifactId,
-      candidateId: row.candidateId,
-      createdAt: row.currentCreatedAt,
-      generationSnapshot: parseJson(row.generationSnapshotJson),
-      id: row.versionId,
-      parentVersionId: row.parentVersionId,
-      version: row.version,
-    },
+    current,
     id: row.id,
     mediaKind: row.mediaKind,
     name: row.name,
     projectId: row.projectId,
     state: row.state,
     updatedAt: row.updatedAt,
+    versions: versions ?? [current],
   });
+}
+
+function assetVersionFromRow(row: AssetVersionRow): MediaAssetVersion {
+  return {
+    artifactId: row.artifactId,
+    candidateId: row.candidateId,
+    createdAt: row.createdAt,
+    generationSnapshot: parseJson(row.generationSnapshotJson),
+    id: row.versionId,
+    parentVersionId: row.parentVersionId,
+    version: row.version,
+  };
 }
 
 function bindingFromRow(row: BindingRow) {

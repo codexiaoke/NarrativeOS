@@ -760,6 +760,16 @@
   font: var(--nos-font-ui-caption);
 }
 
+.inlineWarning {
+  margin: 0;
+  padding: var(--nos-space-3);
+  border: 1px solid var(--nos-sys-color-status-warning-border);
+  border-radius: var(--nos-radius-md);
+  color: var(--nos-sys-color-status-warning);
+  background: var(--nos-sys-color-status-warning-soft);
+  font: var(--nos-font-ui-caption);
+}
+
 .reviewNotice,
 .runState {
   display: flex;

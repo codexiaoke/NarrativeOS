@@ -271,6 +271,37 @@ describe('media generation platform', () => {
         targetType: 'character',
       }),
     ]);
+    const revisionJob = await fixture.media.createJob({
+      ...createInput,
+      effectivePositivePrompt: `${createInput.effectivePositivePrompt}，改为雨夜柔光`,
+      idempotencyKey: randomUUID(),
+    });
+    const revisionCandidate = await fixture.media.addCandidate({
+      artifactId: artifact.artifactId,
+      height: 1536,
+      jobId: revisionJob.id,
+      mediaKind: 'image',
+      mediaType: artifact.mediaType,
+      ordinal: 0,
+      projectId: fixture.projectId,
+      sha256: artifact.sha256,
+      width: 1024,
+    });
+    await fixture.media.adoptCandidate({
+      assetId: adopted.asset.id,
+      assetName: '林晚秋正面全身标准图',
+      candidateId: revisionCandidate.id,
+      isPrimary: true,
+      projectId: fixture.projectId,
+      role: 'front_full_body',
+      targetId: 'character:lin-wan-qiu',
+      targetType: 'character',
+    });
+    const versionedWorkspace = await fixture.media.getWorkspace(fixture.projectId);
+    expect(versionedWorkspace.assets[0]).toMatchObject({
+      current: { version: 2 },
+      versions: [{ version: 2 }, { version: 1 }],
+    });
     const notSubmitted = await fixture.media.createJob({
       ...createInput,
       idempotencyKey: randomUUID(),
