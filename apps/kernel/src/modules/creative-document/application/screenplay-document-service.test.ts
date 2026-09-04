@@ -4,6 +4,7 @@ import { episodeScreenplayDocumentContentSchema } from '@narrativeos/contracts';
 
 import {
   findPrematureRevealMatches,
+  findUngroundedStorylineParticipantNames,
   inspectScreenplayEpisodeQuality,
 } from './screenplay-document-service';
 
@@ -55,6 +56,38 @@ describe('screenplay first-reveal boundary', () => {
 });
 
 describe('formal screenplay quality gate', () => {
+  it('blocks storyline participants that the formal story has not established yet', () => {
+    expect(
+      findUngroundedStorylineParticipantNames(
+        7,
+        [
+          { episodeNumber: 6, texts: ['林晚秋从乔守诚口中确认红药包线索。'] },
+          { episodeNumber: 7, texts: ['林晚秋复原428号药包记录。'] },
+          { episodeNumber: 8, texts: ['林晚秋开始寻找陈秀云，并与周宁合作。'] },
+        ],
+        [
+          { aliases: ['晚秋'], characterKey: 'lin-wanqiu', name: '林晚秋' },
+          { aliases: [], characterKey: 'su-yu', name: '苏屿' },
+          { aliases: [], characterKey: 'ye-qing', name: '叶青' },
+          { aliases: ['陈姨'], characterKey: 'chen-xiuyun', name: '陈秀云' },
+        ],
+        ['lin-wanqiu', 'su-yu', 'ye-qing'],
+      ),
+    ).toEqual(['苏屿', '叶青']);
+
+    expect(
+      findUngroundedStorylineParticipantNames(
+        8,
+        [{ episodeNumber: 8, texts: ['林晚秋开始寻找陈秀云，并与周宁合作。'] }],
+        [
+          { aliases: ['晚秋'], characterKey: 'lin-wanqiu', name: '林晚秋' },
+          { aliases: ['陈姨'], characterKey: 'chen-xiuyun', name: '陈秀云' },
+        ],
+        ['lin-wanqiu', 'chen-xiuyun'],
+      ),
+    ).toEqual([]);
+  });
+
   it('blocks a same-date clock regression and reports repairable dramatic defects', () => {
     const content = episodeScreenplayDocumentContentSchema.parse({
       audiencePromise: '传呼机在午夜发出不属于现在的呼叫。',

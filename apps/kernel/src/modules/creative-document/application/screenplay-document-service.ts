@@ -10,7 +10,9 @@ import {
   type EpisodeScreenplayCreativeDocument,
   type EpisodeScreenplayDocumentContent,
   type EpisodeScreenplayVersionSummary,
+  type CharacterDocumentContent,
   type CompleteStoryDocument,
+  type EpisodeStorylineDocumentContent,
   type MainAgentScreenplayEpisodeDraft,
   type NarrativeCommitMainAgentScreenplayEpisodeRequest,
   type ProjectDetails,
@@ -138,6 +140,11 @@ export class ScreenplayDocumentService {
         `正式故事中没有第 ${String(draft.episodeNumber)} 集。`,
       );
     }
+    assertStorylineParticipantsGrounded(
+      storyContent.completeStory,
+      characterContent,
+      storyline.current.content,
+    );
     const knowledgeSnapshot = await this.#readKnowledgeSnapshot(input.projectId);
     const content = normalizeEpisodeContent(
       draft,
@@ -223,6 +230,10 @@ export class ScreenplayDocumentService {
       story === undefined
         ? null
         : storyDocumentContentSchema.parse(story.current.content).completeStory;
+    const characterContent =
+      characters === undefined
+        ? null
+        : characterDocumentContentSchema.parse(characters.current.content);
     if (screenplays.length < targetEpisodes) {
       const missing = Array.from({ length: targetEpisodes }, (_, index) => index + 1).filter(
         (episodeNumber) =>
@@ -282,6 +293,20 @@ export class ScreenplayDocumentService {
       inspectEpisode(screenplay.current.content, findings);
       if (completeStory !== null) {
         inspectPrematureReveals(completeStory, screenplay.current.content, findings);
+        const storyline = storylineDocuments
+          .map((document) => episodeStorylineCreativeDocumentSchema.parse(document))
+          .find(
+            (document) =>
+              document.current.content.episodeNumber === screenplay.current.content.episodeNumber,
+          );
+        if (characterContent !== null && storyline !== undefined) {
+          inspectStorylineParticipantGrounding(
+            completeStory,
+            characterContent,
+            storyline.current.content,
+            findings,
+          );
+        }
       }
     }
     const episodeReports = screenplays.map((screenplay) => {
@@ -474,6 +499,91 @@ function episodeRevealTexts(episode: CompleteStoryDocument['episodes'][number]):
     episode.closingHook,
     episode.synopsis,
   ];
+}
+
+export interface StorylineParticipantGroundingSource {
+  readonly episodeNumber: number;
+  readonly texts: readonly string[];
+}
+
+export function findUngroundedStorylineParticipantNames(
+  episodeNumber: number,
+  storySources: readonly StorylineParticipantGroundingSource[],
+  characters: readonly {
+    readonly aliases: readonly string[];
+    readonly characterKey: string;
+    readonly name: string;
+  }[],
+  participantKeys: readonly string[],
+): readonly string[] {
+  const establishedStory = normalizeRevealText(
+    storySources
+      .filter((source) => source.episodeNumber <= episodeNumber)
+      .flatMap((source) => source.texts)
+      .join('\n'),
+  );
+  const ungrounded = new Set<string>();
+  for (const characterKey of participantKeys) {
+    const character = characters.find((candidate) => candidate.characterKey === characterKey);
+    if (character === undefined) continue;
+    const names = [character.name, ...character.aliases]
+      .map(normalizeRevealText)
+      .filter((name) => name.length >= 2);
+    if (names.some((name) => establishedStory.includes(name))) continue;
+    ungrounded.add(character.name);
+  }
+  return [...ungrounded].toSorted((left, right) => left.localeCompare(right, 'zh-CN'));
+}
+
+function storylineParticipantGroundingNames(
+  story: CompleteStoryDocument,
+  characters: CharacterDocumentContent,
+  storyline: EpisodeStorylineDocumentContent,
+): readonly string[] {
+  return findUngroundedStorylineParticipantNames(
+    storyline.episodeNumber,
+    story.episodes.map((episode) => ({
+      episodeNumber: episode.episodeNumber,
+      texts: episodeRevealTexts(episode),
+    })),
+    characters.characters,
+    storyline.events.flatMap((event) =>
+      event.participants.map((participant) => participant.characterKey),
+    ),
+  );
+}
+
+function assertStorylineParticipantsGrounded(
+  story: CompleteStoryDocument,
+  characters: CharacterDocumentContent,
+  storyline: EpisodeStorylineDocumentContent,
+): void {
+  const names = storylineParticipantGroundingNames(story, characters, storyline);
+  if (names.length === 0) return;
+  throw new CreativeDocumentError(
+    'VALIDATION_ERROR',
+    `第 ${String(storyline.episodeNumber)} 集正式故事线使用了尚未在本集或此前正式故事中成立的人物：${names.join('、')}。请先修正本集故事线人物，不能在剧本中另造身份或提前出场。`,
+  );
+}
+
+function inspectStorylineParticipantGrounding(
+  story: CompleteStoryDocument,
+  characters: CharacterDocumentContent,
+  storyline: EpisodeStorylineDocumentContent,
+  findings: ScreenplayQualityReport['findings'][number][],
+): void {
+  const names = storylineParticipantGroundingNames(story, characters, storyline);
+  if (names.length === 0) return;
+  findings.push({
+    code: 'SCREENPLAY_STORYLINE_PARTICIPANT_UNGROUNDED',
+    episodeNumber: storyline.episodeNumber,
+    evidence: `正式故事线加入了人物“${names.join('、')}”，但这些人物尚未在本集或此前正式故事中成立。`,
+    message: '剧本依赖的故事线人物与正式故事不一致。',
+    recommendation:
+      '先修正本集正式故事线，使具名参与者来自本集故事或此前已经建立的人物，再重新保存并质检剧本。',
+    sceneKey: null,
+    severity: 'P0',
+  });
 }
 
 function screenplayTextParts(content: EpisodeScreenplayDocumentContent): readonly string[] {
