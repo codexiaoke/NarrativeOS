@@ -10,6 +10,7 @@ import type {
   CreativeDecisionProposal,
   CompleteStoryDocument,
   CharacterVisualCreativeDocument,
+  EpisodeScreenplayDocumentContent,
   MainAgentCharacterDesignSnapshot,
   PlotPlanDraft,
   PlotPlanSnapshot,
@@ -22,6 +23,8 @@ import type {
   SceneMediaGenerationHandoff,
   ScenePanelImageGenerationRun,
   ScreenplayAgentWorkspace,
+  ScreenplayQualityReport,
+  SeriesCreativeDocumentContext,
   ShotWorkspace,
   StoryAgentWorkspace,
   StoryCoreDocument,
@@ -1436,6 +1439,9 @@ function ProjectSpaceContent({
 
   if (data.kind === 'plot') {
     return <PlotContent focusTargetKey={focusTargetKey} snapshot={data.snapshot} tabId={tabId} />;
+  }
+  if (data.kind === 'scriptDocuments') {
+    return <ScriptDocumentWorkspace context={data.context} view={data.view} />;
   }
   if (data.kind === 'scriptEpisodes') {
     return (
@@ -3332,6 +3338,460 @@ function ScriptVersions({ collection }: { readonly collection: StructuredScriptC
         ))}
     </div>
   );
+}
+
+function ScriptDocumentWorkspace({
+  context,
+  view,
+}: {
+  readonly context: SeriesCreativeDocumentContext;
+  readonly view: 'episodes' | 'quality' | 'scenes' | 'versions';
+}) {
+  if (view === 'quality') return <ScriptQualityContent context={context} />;
+  if (view === 'scenes') return <FormalScreenplayScenes context={context} />;
+  if (view === 'versions') return <FormalScreenplayVersions context={context} />;
+  return <FormalScreenplayEpisodes context={context} />;
+}
+
+function FormalScreenplayEpisodes({
+  context,
+}: {
+  readonly context: SeriesCreativeDocumentContext;
+}) {
+  if (context.story === null) {
+    return <EmptyState description="请先完成正式故事、人物和故事线，之后再逐集创作文学剧本。" />;
+  }
+  const episodes = context.story.current.content.completeStory.episodes.toSorted(
+    (left, right) => left.episodeNumber - right.episodeNumber,
+  );
+  const screenplayByEpisode = new Map(
+    context.screenplays.map((document) => [document.current.content.episodeNumber, document]),
+  );
+  const reportByEpisode = new Map(
+    context.screenplayQuality.episodeReports.map((report) => [report.episodeNumber, report]),
+  );
+  return (
+    <div className={css.stack}>
+      <MetricGrid
+        items={[
+          {
+            label: '完成进度',
+            value: `${String(context.screenplayQuality.coverage.completedEpisodes)} / ${String(context.screenplayQuality.coverage.targetEpisodes)}`,
+          },
+          {
+            label: '质量就绪',
+            value: String(
+              context.screenplayQuality.episodeReports.filter(({ status }) => status === 'ready')
+                .length,
+            ),
+          },
+          { label: 'P0 阻断', value: String(context.screenplayQuality.findingCounts.P0) },
+        ]}
+      />
+      {episodes.slice(0, 100).map((episode) => {
+        const screenplay = screenplayByEpisode.get(episode.episodeNumber);
+        const report = reportByEpisode.get(episode.episodeNumber);
+        return (
+          <ContentCard
+            eyebrow={`第 ${String(episode.seasonNumber ?? 1)} 季 · 第 ${String(episode.episodeNumber)} 集 · ${screenplay === undefined ? '待创作' : screenplayQualityStatusLabel(report?.status ?? 'ready')}`}
+            key={episode.episodeNumber}
+            title={episode.title}
+          >
+            <p>{episode.episodeGoal}</p>
+            <div className={css.inlineStats}>
+              <span>
+                {screenplay === undefined
+                  ? '尚无正式场景'
+                  : `${String(screenplay.current.content.scenes.length)} 场`}
+              </span>
+              {screenplay !== undefined && (
+                <span>正式版本 v{screenplay.current.versionNumber}</span>
+              )}
+              {report !== undefined && (
+                <span>
+                  估算 {String(report.estimatedDurationSeconds)} 秒 / 目标{' '}
+                  {String(report.targetDurationSeconds)} 秒
+                </span>
+              )}
+            </div>
+            <p className={css.secondaryText}>开场承诺：{episode.openingHook}</p>
+            <p className={css.secondaryText}>集末变化：{episode.stateChange}</p>
+            <p className={css.secondaryText}>下一集问题：{episode.closingHook}</p>
+          </ContentCard>
+        );
+      })}
+      {episodes.length > 100 && <TruncationNotice shown={100} total={episodes.length} />}
+    </div>
+  );
+}
+
+function FormalScreenplayScenes({ context }: { readonly context: SeriesCreativeDocumentContext }) {
+  if (context.screenplays.length === 0) {
+    return (
+      <EmptyState description="正式分集剧本保存后，场景、动作、对白和表演会在这里按文学剧本顺序展开。" />
+    );
+  }
+  const characterNames = new Map(
+    context.characters?.current.content.characters.map((character) => [
+      character.characterKey,
+      character.name,
+    ]) ?? [],
+  );
+  const screenplays = context.screenplays.toSorted(
+    (left, right) => left.current.content.episodeNumber - right.current.content.episodeNumber,
+  );
+  return (
+    <div className={css.stack}>
+      <MetricGrid
+        items={[
+          { label: '正式分集', value: String(screenplays.length) },
+          {
+            label: '场景',
+            value: String(
+              screenplays.reduce(
+                (total, screenplay) => total + screenplay.current.content.scenes.length,
+                0,
+              ),
+            ),
+          },
+          {
+            label: '对白',
+            value: String(
+              screenplays.reduce(
+                (total, screenplay) =>
+                  total +
+                  screenplay.current.content.scenes
+                    .flatMap((scene) => scene.elements)
+                    .filter((element) => element.kind === 'dialogue').length,
+                0,
+              ),
+            ),
+          },
+        ]}
+      />
+      {screenplays.slice(0, 24).map((document) => {
+        const content = document.current.content;
+        return (
+          <section className={css.scriptEpisode} key={document.documentId}>
+            <header className={css.scriptEpisodeHeader}>
+              <span>
+                第 {String(content.seasonNumber)} 季 · 第 {String(content.episodeNumber)} 集
+              </span>
+              <h3>{content.title}</h3>
+              <small>
+                {content.scenes.length} 场 · 正式版本 v{document.current.versionNumber} · 目标{' '}
+                {content.targetDurationSeconds} 秒
+              </small>
+            </header>
+            <ContentCard eyebrow="本集设计" title={content.episodeObjective}>
+              <p>进入状态：{content.entryState}</p>
+              <p className={css.secondaryText}>退出状态：{content.exitState}</p>
+              <p className={css.secondaryText}>下一集问题：{content.nextQuestion}</p>
+            </ContentCard>
+            {content.scenes.map((scene, index) => (
+              <FormalScreenplayScene
+                characterNames={characterNames}
+                key={scene.sceneKey}
+                scene={scene}
+                sceneNumber={index + 1}
+              />
+            ))}
+          </section>
+        );
+      })}
+      {screenplays.length > 24 && <TruncationNotice shown={24} total={screenplays.length} />}
+    </div>
+  );
+}
+
+function FormalScreenplayScene({
+  characterNames,
+  scene,
+  sceneNumber,
+}: {
+  readonly characterNames: ReadonlyMap<string, string>;
+  readonly scene: EpisodeScreenplayDocumentContent['scenes'][number];
+  readonly sceneNumber: number;
+}) {
+  return (
+    <article className={css.scriptScene} data-project-focus-key={`scene:${scene.sceneKey}`}>
+      <header className={css.scriptSceneHeader}>
+        <span>场景 {String(sceneNumber)}</span>
+        <h4>{scene.heading}</h4>
+      </header>
+      <p className={css.scriptSceneSummary}>{scene.summary}</p>
+      <div className={css.inlineStats}>
+        <span>{screenplayInteriorExteriorLabel(scene.interiorExterior)}</span>
+        <span>{scene.location}</span>
+        <span>{scene.timeOfDay}</span>
+        <span>{scene.storylineEventKeys.length} 个故事事件</span>
+      </div>
+      <p className={css.scriptBoundary}>目标：{scene.objective}</p>
+      <p className={css.scriptBoundary}>阻碍：{scene.obstacle}</p>
+      <p className={css.scriptBoundary}>转折：{scene.turn}</p>
+      <p className={css.scriptBoundary}>入场：{scene.entryText}</p>
+      <div className={css.scriptFlow}>
+        {scene.elements.map((element, index) => {
+          if (element.kind === 'action') {
+            return (
+              <div className={css.scriptAction} key={`${scene.sceneKey}:action:${String(index)}`}>
+                <span>动作</span>
+                <p>{element.text}</p>
+              </div>
+            );
+          }
+          if (element.kind === 'dialogue') {
+            return (
+              <div
+                className={css.scriptDialogue}
+                key={`${scene.sceneKey}:dialogue:${String(index)}`}
+              >
+                <div className={css.scriptSpeaker}>
+                  <strong>
+                    {characterNames.get(element.characterKey) ?? element.characterKey}
+                  </strong>
+                  {element.presentation !== 'on_screen' && (
+                    <span>{screenplayPresentationLabel(element.presentation)}</span>
+                  )}
+                </div>
+                <p>{element.text}</p>
+                <small>
+                  情绪：{element.emotionalIntent} · 表达：{element.deliveryIntent}
+                  {element.targetDurationMilliseconds === null
+                    ? ''
+                    : ` · 约 ${formatMilliseconds(element.targetDurationMilliseconds)}`}
+                </small>
+              </div>
+            );
+          }
+          return (
+            <div
+              className={css.scriptPerformance}
+              key={`${scene.sceneKey}:performance:${String(index)}`}
+            >
+              <span>{performanceBeatLabel(element.performanceKind)}</span>
+              <p>{element.note}</p>
+              <small>
+                {element.characterKeys.map((key) => characterNames.get(key) ?? key).join('、') ||
+                  '环境表演'}{' '}
+                · {screenplayPerformanceDurationLabel(element.duration)}
+              </small>
+            </div>
+          );
+        })}
+      </div>
+      <p className={css.scriptBoundary}>结果：{scene.outcome}</p>
+      <p className={css.scriptBoundary}>离场：{scene.exitText}</p>
+      {scene.productionNotes !== '' && (
+        <p className={css.scriptProductionNote}>连续性与表演限制：{scene.productionNotes}</p>
+      )}
+    </article>
+  );
+}
+
+function ScriptQualityContent({ context }: { readonly context: SeriesCreativeDocumentContext }) {
+  const report = context.screenplayQuality;
+  const ledgerKinds: readonly ScreenplayQualityReport['ledgers'][number]['kind'][] = [
+    'time',
+    'character',
+    'prop',
+    'information',
+    'resource',
+    'authority',
+    'promise',
+  ];
+  if (report.status === 'empty') {
+    return (
+      <div className={css.stack}>
+        <EmptyState description="还没有正式剧本。质量门会在首集保存后检查结构、时长、文学剧本边界、版本依赖和七类连续性账。" />
+        <ContentCard eyebrow="正式标准" title="P0 清零，P1 处理后，才可进入制作转换">
+          <p>P0 是逻辑或版本硬矛盾；P1 是必须返修的结构与制作问题；P2 是编辑建议。</p>
+        </ContentCard>
+      </div>
+    );
+  }
+  return (
+    <div className={css.stack}>
+      <MetricGrid
+        items={[
+          { label: '当前状态', value: screenplayQualityStatusLabel(report.status) },
+          { label: 'P0 阻断', value: String(report.findingCounts.P0) },
+          { label: 'P1 必修', value: String(report.findingCounts.P1) },
+          { label: 'P2 建议', value: String(report.findingCounts.P2) },
+        ]}
+      />
+      <ContentCard eyebrow="质量门" title="不是平均分：硬矛盾会直接阻断">
+        <p>
+          已完成 {String(report.coverage.completedEpisodes)} /{' '}
+          {String(report.coverage.targetEpisodes)} 集。只有 P0 为零、P1
+          已处理或有明确保留理由，文学剧本才适合冻结并交给分镜。
+        </p>
+      </ContentCard>
+      {(['P0', 'P1', 'P2'] as const).map((severity) => {
+        const findings = report.findings.filter((finding) => finding.severity === severity);
+        if (findings.length === 0) return null;
+        return (
+          <section className={css.scriptEpisode} key={severity}>
+            <header className={css.scriptEpisodeHeader}>
+              <span>{severity}</span>
+              <h3>{screenplaySeverityLabel(severity)}</h3>
+              <small>{findings.length} 项</small>
+            </header>
+            {findings.slice(0, 60).map((finding, index) => (
+              <ContentCard
+                eyebrow={
+                  finding.episodeNumber === null
+                    ? '全剧'
+                    : `第 ${String(finding.episodeNumber)} 集${finding.sceneKey === null ? '' : ` · ${finding.sceneKey}`}`
+                }
+                key={`${finding.code}:${String(finding.episodeNumber)}:${finding.sceneKey ?? ''}:${String(index)}`}
+                title={finding.message}
+              >
+                <p>{finding.evidence}</p>
+                <p className={css.secondaryText}>建议：{finding.recommendation}</p>
+              </ContentCard>
+            ))}
+          </section>
+        );
+      })}
+      <section className={css.scriptEpisode}>
+        <header className={css.scriptEpisodeHeader}>
+          <span>连续性</span>
+          <h3>七类长篇连续性账</h3>
+          <small>从正式故事线状态变化投影，不要求用户手工维护七张表</small>
+        </header>
+        {ledgerKinds.map((kind) => {
+          const entries = report.ledgers.filter((entry) => entry.kind === kind);
+          return (
+            <ContentCard
+              eyebrow={`${String(entries.length)} 条变化`}
+              key={kind}
+              title={screenplayLedgerLabel(kind)}
+            >
+              {entries.length === 0 ? (
+                <p className={css.secondaryText}>当前正式内容尚未登记这一类变化。</p>
+              ) : (
+                entries.slice(0, 8).map((entry, index) => (
+                  <p key={`${entry.sceneKey}:${String(index)}`}>
+                    第 {String(entry.episodeNumber)} 集 ·{' '}
+                    {entry.before === null ? '' : `${entry.before} → `}
+                    {entry.after}
+                  </p>
+                ))
+              )}
+              {entries.length > 8 && <TruncationNotice shown={8} total={entries.length} />}
+            </ContentCard>
+          );
+        })}
+      </section>
+    </div>
+  );
+}
+
+function FormalScreenplayVersions({
+  context,
+}: {
+  readonly context: SeriesCreativeDocumentContext;
+}) {
+  if (context.screenplayVersions.length === 0) {
+    return (
+      <EmptyState description="当前项目还没有正式剧本版本。每次由 AI 正式保存或修改都会产生不可变新版本。" />
+    );
+  }
+  const titleByEpisode = new Map(
+    context.screenplays.map((document) => [
+      document.current.content.episodeNumber,
+      document.current.content.title,
+    ]),
+  );
+  return (
+    <div className={css.stack}>
+      <MetricGrid
+        items={[
+          { label: '分集文档', value: String(context.screenplays.length) },
+          { label: '历史版本', value: String(context.screenplayVersions.length) },
+          {
+            label: '有过修改',
+            value: String(
+              new Set(
+                context.screenplayVersions
+                  .filter((version) => version.versionNumber > 1)
+                  .map((version) => version.episodeNumber),
+              ).size,
+            ),
+          },
+        ]}
+      />
+      {context.screenplayVersions.slice(0, 200).map((version) => (
+        <ContentCard
+          eyebrow={`第 ${String(version.episodeNumber)} 集 · v${String(version.versionNumber)}`}
+          key={version.versionId}
+          title={
+            titleByEpisode.get(version.episodeNumber) ?? `第 ${String(version.episodeNumber)} 集`
+          }
+        >
+          <p>{version.changeSummary}</p>
+          <p className={css.secondaryText}>
+            {version.parentVersionId === null ? '首个正式版本' : '基于上一正式版本修改'} ·{' '}
+            {formatScreenplayDateTime(version.createdAt)}
+          </p>
+        </ContentCard>
+      ))}
+      {context.screenplayVersions.length > 200 && (
+        <TruncationNotice shown={200} total={context.screenplayVersions.length} />
+      )}
+    </div>
+  );
+}
+
+function screenplayQualityStatusLabel(
+  status: 'blocked' | 'empty' | 'needs_revision' | 'ready',
+): string {
+  return {
+    blocked: '存在 P0 阻断',
+    empty: '尚未开始',
+    needs_revision: '需要返修',
+    ready: '质量门通过',
+  }[status];
+}
+
+function screenplaySeverityLabel(severity: 'P0' | 'P1' | 'P2'): string {
+  return {
+    P0: '硬阻断问题',
+    P1: '必须返修',
+    P2: '编辑建议',
+  }[severity];
+}
+
+function screenplayLedgerLabel(kind: ScreenplayQualityReport['ledgers'][number]['kind']): string {
+  return {
+    authority: '权力与授权',
+    character: '人物状态与关系',
+    information: '信息与知情边界',
+    promise: '承诺与未决问题',
+    prop: '道具与文件',
+    resource: '资源与成本',
+    time: '时间、交通与位置',
+  }[kind];
+}
+
+function screenplayInteriorExteriorLabel(value: 'exterior' | 'interior' | 'mixed'): string {
+  return { exterior: '外景', interior: '内景', mixed: '内外景' }[value];
+}
+
+function screenplayPresentationLabel(value: 'off_screen' | 'on_screen' | 'voice_over'): string {
+  return { off_screen: '画外', on_screen: '画内', voice_over: '旁白' }[value];
+}
+
+function screenplayPerformanceDurationLabel(value: 'long' | 'medium' | 'short'): string {
+  return { long: '长节拍', medium: '中等节拍', short: '短节拍' }[value];
+}
+
+function formatScreenplayDateTime(value: string): string {
+  return new Intl.DateTimeFormat('zh-CN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(value));
 }
 
 function ScriptEpisodesContent({

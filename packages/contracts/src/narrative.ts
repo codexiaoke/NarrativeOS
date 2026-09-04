@@ -109,6 +109,13 @@ export const completeStoryEpisodeSchema = z
     decision: z.string().trim().min(6).max(1_200).describe('人物基于本集新信息作出的决定。'),
     episodeGoal: z.string().trim().min(6).max(1_000).describe('本集必须解决或推进的目标。'),
     episodeNumber: z.number().int().min(1).max(1_000).describe('从 1 开始连续编号。'),
+    seasonNumber: z
+      .number()
+      .int()
+      .min(1)
+      .max(99)
+      .optional()
+      .describe('本集所属季，从 1 开始；集数仍按全剧连续编号。'),
     openingHook: z.string().trim().min(4).max(800).describe('本集开场立刻可见的事件或疑问。'),
     revelation: z.string().trim().min(6).max(1_200).describe('本集新增并改变判断的信息。'),
     stateChange: z

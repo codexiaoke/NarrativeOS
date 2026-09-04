@@ -38,7 +38,19 @@ export const mainAgentStorylineStateChangeSchema = z
   .object({
     after: storylineTextSchema,
     before: storylineTextSchema.nullable(),
-    kind: z.enum(['decision', 'information', 'location', 'relationship', 'resource', 'risk']),
+    kind: z.enum([
+      'authority',
+      'decision',
+      'information',
+      'location',
+      'physical',
+      'promise',
+      'prop',
+      'relationship',
+      'resource',
+      'risk',
+      'time',
+    ]),
   })
   .strict();
 

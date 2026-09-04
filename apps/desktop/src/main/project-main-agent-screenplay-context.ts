@@ -1,4 +1,7 @@
+import { createHash } from 'node:crypto';
+
 import type {
+  EpisodeScreenplayCreativeDocument,
   MainAgentScreenplayEpisodeDraft,
   StructuredScriptVersion,
 } from '@narrativeos/contracts';
@@ -22,6 +25,7 @@ export interface EditableScreenplayEpisode {
   readonly editableContent: MainAgentScreenplayEpisodeDraft;
   readonly formalTitle: string;
   readonly version: number;
+  readonly versionId?: string;
 }
 
 type DraftScene = MainAgentScreenplayEpisodeDraft['scenes'][number];
@@ -31,7 +35,8 @@ export type ScreenplayRevisionTargets = readonly ScreenplaySceneRevisionTargets[
 
 export interface ScreenplaySceneRevisionTargets {
   readonly elements: readonly ScreenplayElementRevisionTarget[];
-  readonly storylineEventKey: string;
+  readonly sceneKey: string;
+  readonly storylineEventKeys: readonly string[];
 }
 
 export interface ScreenplayElementRevisionTarget {
@@ -126,7 +131,8 @@ export function createEditableScreenplayEpisode(
           elementId: item.elementId,
           kind: item.element.kind,
         })),
-        storylineEventKey,
+        sceneKey: storylineEventKey,
+        storylineEventKeys: [storylineEventKey],
       } satisfies ScreenplaySceneRevisionTargets,
     };
   });
@@ -142,6 +148,53 @@ export function createEditableScreenplayEpisode(
     formalTitle: options.formalTitle,
     version: options.script.version,
   };
+}
+
+export function createEditableCreativeScreenplayEpisode(
+  document: EpisodeScreenplayCreativeDocument,
+): EditableScreenplayEpisode {
+  const content = document.current.content;
+  const revisionTargets = content.scenes.map((scene) => ({
+    elements: scene.elements.map((element, index) => ({
+      currentText: element.kind === 'performance' ? element.note : element.text,
+      elementId: stableUuid(
+        `${document.current.versionId}:${scene.sceneKey}:element:${String(index)}`,
+      ),
+      kind: element.kind,
+    })),
+    sceneKey: scene.sceneKey,
+    storylineEventKeys: scene.storylineEventKeys,
+  }));
+  return {
+    editableContent: mainAgentScreenplayEpisodeDraftSchema.parse({
+      episodeNumber: content.episodeNumber,
+      scenes: content.scenes.map((scene) => ({
+        elements: scene.elements,
+        entryText: scene.entryText,
+        exitText: scene.exitText,
+        heading: scene.heading,
+        interiorExterior: scene.interiorExterior,
+        location: scene.location,
+        productionNotes: scene.productionNotes,
+        sceneKey: scene.sceneKey,
+        storylineEventKeys: scene.storylineEventKeys,
+        summary: scene.summary,
+        timeOfDay: scene.timeOfDay,
+      })),
+    }),
+    formalTitle: content.title,
+    revisionTargets,
+    version: document.current.versionNumber,
+    versionId: document.current.versionId,
+  };
+}
+
+function stableUuid(value: string): string {
+  const bytes = createHash('sha256').update(value).digest().subarray(0, 16);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 function requireCharacterKey(

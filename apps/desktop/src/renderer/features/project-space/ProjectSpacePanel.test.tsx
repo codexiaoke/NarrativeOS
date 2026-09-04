@@ -10,6 +10,7 @@ import type {
   CompleteStoryDocument,
   CharacterVisualCreativeDocument,
   CreativeBriefAgentWorkspace,
+  EpisodeScreenplayCreativeDocument,
   EpisodeStorylineCreativeDocument,
   NarrativeOverview,
   PlotPlanSnapshot,
@@ -311,6 +312,9 @@ describe('ProjectSpacePanel', () => {
       characterRelationships: null,
       characters: null,
       project: seriesContextProject,
+      screenplayQuality: emptyScreenplayQuality(3),
+      screenplayVersions: [],
+      screenplays: [],
       story: storyDocument,
       storylines: [storylineDocument],
     }));
@@ -489,6 +493,45 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByText('打断：沈叔不想让她继续喊出那个名字。')).toBeTruthy();
     expect(screen.queryByText('不应向普通用户展示的推理过程')).toBeNull();
     expect(screen.queryByText(FORMAL_SCRIPT_VERSION_ID)).toBeNull();
+  });
+
+  it('presents versioned literary scripts with episode, scene, quality, and version workspaces', async () => {
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getSeriesContext: async () => versionedScreenplayContext(),
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+
+    selectModule('剧本');
+    expect(await screen.findByRole('heading', { name: '分集' })).toBeTruthy();
+    for (const label of ['分集', '场景', '质量', '版本']) {
+      expect(screen.getByRole('button', { name: label })).toBeTruthy();
+    }
+    expect(screen.getByText('第 1 季 · 第 1 集 · 存在 P0 阻断')).toBeTruthy();
+    expect(screen.getByText('正式版本 v2')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '场景' }));
+    expect(await screen.findByRole('heading', { name: '场景' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '内景 · 旧车站广播室 · 深夜' })).toBeTruthy();
+    expect(screen.getByText('2 个故事事件')).toBeTruthy();
+    expect(screen.getByText('这一次，我不再替你决定。')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '质量' }));
+    expect(await screen.findByRole('heading', { name: '质量' })).toBeTruthy();
+    expect(screen.getByText('七类长篇连续性账')).toBeTruthy();
+    expect(screen.getByText('硬阻断问题')).toBeTruthy();
+    expect(screen.getByText('第 1 集剧本可能与最新故事版本不一致。')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '版本' }));
+    expect(await screen.findByRole('heading', { name: '版本' })).toBeTruthy();
+    expect(screen.getByText('第 1 集 · v2')).toBeTruthy();
+    expect(screen.getByText('加强广播室对质与不可逆选择。')).toBeTruthy();
+    expect(screen.getByText(/基于上一正式版本修改/u)).toBeTruthy();
   });
 
   it('presents formal storyboard panels, shot contracts and continuity in creator language', async () => {
@@ -4856,8 +4899,221 @@ function versionedCharacterContext(): SeriesCreativeDocumentContext {
       updatedAt: NOW,
     },
     project: seriesContextProject,
+    screenplayQuality: emptyScreenplayQuality(3),
+    screenplayVersions: [],
+    screenplays: [],
     story: null,
     storylines: [],
+  };
+}
+
+function emptyScreenplayQuality(
+  targetEpisodes: number,
+): SeriesCreativeDocumentContext['screenplayQuality'] {
+  return {
+    coverage: { completedEpisodes: 0, targetEpisodes },
+    episodeReports: [],
+    findingCounts: { P0: 0, P1: 0, P2: 0 },
+    findings: [],
+    ledgers: [],
+    status: 'empty',
+  };
+}
+
+function versionedScreenplayContext(): SeriesCreativeDocumentContext {
+  const base = versionedCharacterContext();
+  const storyCore = storyCandidateWorkspace.latestCandidate?.content.storyCore;
+  const candidate = storyCandidateWorkspace.latestCandidate?.content;
+  if (storyCore === undefined || candidate === undefined) {
+    throw new Error('Expected a complete story fixture.');
+  }
+  const story: StoryCreativeDocument = {
+    createdAt: NOW,
+    current: {
+      authorType: 'agent',
+      changeSet: { kind: 'replace' },
+      changeSummary: '建立完整故事。',
+      content: {
+        completeStory: completeStoryDocument,
+        logline: candidate.logline,
+        storyCore,
+        themeDirection: candidate.themeDirection,
+        title: '午夜回响',
+        world: {
+          governingRules: ['人物只能通过停运后的广播留下最后一段话。'],
+          timeAndPlace: '当代南方小城，一座即将封闭的老火车站。',
+          worldPremise: '旧车站的末班广播让未完成的告别重新出现。',
+        },
+      },
+      createdAt: NOW,
+      dependencies: [],
+      documentId: candidateStableId(50_001),
+      modelId: 'mimo-v2.5-pro',
+      parentVersionId: null,
+      providerId: 'xiaomi',
+      skillName: 'original-series-development',
+      skillVersion: '1',
+      versionId: candidateStableId(50_002),
+      versionNumber: 1,
+    },
+    documentId: candidateStableId(50_001),
+    documentKey: 'main',
+    documentType: 'story_design',
+    projectId: project.projectId,
+    updatedAt: NOW,
+  };
+  const screenplay: EpisodeScreenplayCreativeDocument = {
+    createdAt: NOW,
+    current: {
+      authorType: 'agent',
+      changeSet: { episodeNumber: 1, kind: 'replace' },
+      changeSummary: '加强广播室对质与不可逆选择。',
+      content: {
+        audiencePromise: '停运后的广播里突然响起妹妹失踪前的声音。',
+        entryState: '林夏仍把失踪归咎于弟弟。',
+        episodeNumber: 1,
+        episodeObjective: '林夏必须确认广播里的声音来自何处。',
+        exitState: '林夏确认弟弟一直替父亲隐瞒真相。',
+        nextQuestion: '她是否愿意听完父亲最后的留言？',
+        scenes: [
+          {
+            elements: [
+              {
+                kind: 'action',
+                text: '林夏拔掉广播电源，扬声器里的雨声却没有停。弟弟把最后一张车票推到她面前。',
+              },
+              {
+                characterKey: 'son',
+                deliveryIntent: '正视对方，不再回避',
+                emotionalIntent: '愧疚中带着决断',
+                kind: 'dialogue',
+                presentation: 'on_screen',
+                targetDurationMilliseconds: 2_800,
+                text: '这一次，我不再替你决定。',
+              },
+              {
+                audibility: 'audible',
+                characterKeys: ['son'],
+                duration: 'medium',
+                kind: 'performance',
+                note: '他松开压住车票的手，后退半步。',
+                performanceKind: 'reaction',
+              },
+            ],
+            entryText: '姐弟都以为对方仍会继续隐瞒。',
+            exitText: '弟弟交出车票，也交回选择权。',
+            heading: '内景 · 旧车站广播室 · 深夜',
+            interiorExterior: 'interior',
+            location: '旧车站广播室',
+            objective: '逼对方说出广播与失踪的关系。',
+            obstacle: '两人都害怕最后的留言坐实父亲已经放弃归来。',
+            outcome: '弟弟交出最后一张车票。',
+            productionNotes: '保持车票状态与上一场一致。',
+            sceneKey: 'broadcast_confrontation',
+            storylineEventKeys: ['follow_broadcast', 'return_choice'],
+            summary: '姐弟在广播室争夺真相的解释权。',
+            timeOfDay: '深夜',
+            turn: '弟弟主动承认自己一直保存最后一张车票。',
+          },
+        ],
+        seasonNumber: 1,
+        status: 'formal',
+        targetDurationSeconds: 90,
+        title: completeStoryDocument.episodes[0]?.title ?? '第一集',
+      },
+      createdAt: NOW,
+      dependencies: [],
+      documentId: candidateStableId(50_003),
+      modelId: 'mimo-v2.5-pro',
+      parentVersionId: candidateStableId(50_004),
+      providerId: 'xiaomi',
+      skillName: 'screenplay-writing',
+      skillVersion: '1',
+      versionId: candidateStableId(50_005),
+      versionNumber: 2,
+    },
+    documentId: candidateStableId(50_003),
+    documentKey: 'episode:0001',
+    documentType: 'episode_screenplay',
+    projectId: project.projectId,
+    updatedAt: NOW,
+  };
+  return {
+    ...base,
+    screenplayQuality: {
+      coverage: { completedEpisodes: 1, targetEpisodes: 3 },
+      episodeReports: [
+        {
+          episodeNumber: 1,
+          estimatedDurationSeconds: 82,
+          findingCounts: { P0: 1, P1: 0, P2: 0 },
+          status: 'blocked',
+          targetDurationSeconds: 90,
+        },
+      ],
+      findingCounts: { P0: 1, P1: 1, P2: 0 },
+      findings: [
+        {
+          code: 'SCREENPLAY_DEPENDENCY_STALE',
+          episodeNumber: 1,
+          evidence: '剧本依赖的故事版本已经更新。',
+          message: '第 1 集剧本可能与最新故事版本不一致。',
+          recommendation: '重新读取正式故事并审查受影响场景。',
+          sceneKey: null,
+          severity: 'P0',
+        },
+        {
+          code: 'SCREENPLAY_COVERAGE_INCOMPLETE',
+          episodeNumber: null,
+          evidence: '已经完成 1 集，项目目标为 3 集。',
+          message: '全剧文学剧本尚未完成。',
+          recommendation: '完成剩余分集。',
+          sceneKey: null,
+          severity: 'P1',
+        },
+      ],
+      ledgers: [
+        {
+          after: '弟弟交出最后一张车票。',
+          before: '弟弟隐瞒车票。',
+          episodeNumber: 1,
+          evidence: '广播室对质。',
+          kind: 'prop',
+          sceneKey: 'broadcast_confrontation',
+        },
+        {
+          after: '林夏知道父亲留下了最后留言。',
+          before: null,
+          episodeNumber: 1,
+          evidence: '广播再次响起。',
+          kind: 'information',
+          sceneKey: 'broadcast_confrontation',
+        },
+      ],
+      status: 'blocked',
+    },
+    screenplayVersions: [
+      {
+        changeSummary: '加强广播室对质与不可逆选择。',
+        createdAt: NOW,
+        documentId: screenplay.documentId,
+        episodeNumber: 1,
+        parentVersionId: candidateStableId(50_004),
+        versionId: candidateStableId(50_005),
+        versionNumber: 2,
+      },
+      {
+        changeSummary: '建立第一集文学剧本。',
+        createdAt: NOW,
+        documentId: screenplay.documentId,
+        episodeNumber: 1,
+        parentVersionId: null,
+        versionId: candidateStableId(50_004),
+        versionNumber: 1,
+      },
+    ],
+    screenplays: [screenplay],
+    story,
   };
 }
 

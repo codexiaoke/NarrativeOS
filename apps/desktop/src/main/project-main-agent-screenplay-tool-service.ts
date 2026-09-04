@@ -4,6 +4,7 @@ import {
   characterDesignKeySchema,
   createNarrativeCommitMainAgentScreenplayEpisodeRequest,
   mainAgentScreenplayEpisodeDraftSchema,
+  mainAgentScreenplaySceneBaseSchema,
   mainAgentScreenplaySceneSchema,
   narrativeCommitMainAgentScreenplayEpisodeResponseSchema,
   type MainAgentScreenplayEpisodeDraft,
@@ -86,14 +87,24 @@ const screenplayElementRevisionSchema = z.discriminatedUnion('kind', [
     .strict(),
 ]);
 type ScreenplayElementRevision = z.infer<typeof screenplayElementRevisionSchema>;
-const screenplaySceneFieldUpdatesSchema = mainAgentScreenplaySceneSchema
-  .omit({ elements: true, storylineEventKey: true })
+const screenplaySceneFieldUpdatesSchema = mainAgentScreenplaySceneBaseSchema
+  .omit({
+    elements: true,
+    sceneKey: true,
+    storylineEventKey: true,
+    storylineEventKeys: true,
+  })
   .partial()
   .strict()
   .refine((value) => Object.keys(value).length > 0, '场景字段修改不能为空。');
 const screenplaySceneRevisionSchema = z
   .object({
-    storylineEventKey: mainAgentScreenplaySceneSchema.shape.storylineEventKey,
+    sceneKey: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .regex(/^[a-z][a-z0-9._-]*$/u),
     updates: screenplaySceneFieldUpdatesSchema,
   })
   .strict();
@@ -125,14 +136,14 @@ export const screenplayReviseEpisodeArgumentsSchema = z
     });
     const seenSceneKeys = new Set<string>();
     value.sceneChanges?.forEach((scene, index) => {
-      if (seenSceneKeys.has(scene.storylineEventKey)) {
+      if (seenSceneKeys.has(scene.sceneKey)) {
         context.addIssue({
           code: 'custom',
           message: '同一个剧本场景只能修改一次。',
-          path: ['sceneChanges', index, 'storylineEventKey'],
+          path: ['sceneChanges', index, 'sceneKey'],
         });
       }
-      seenSceneKeys.add(scene.storylineEventKey);
+      seenSceneKeys.add(scene.sceneKey);
     });
   });
 
@@ -143,32 +154,43 @@ export class ProjectMainAgentScreenplayToolService {
     private readonly modelSelection: RuntimeModelSelection,
   ) {}
 
-  public async saveEpisode(input: z.infer<typeof screenplaySaveEpisodeArgumentsSchema>) {
+  public async saveEpisode(
+    input: z.infer<typeof screenplaySaveEpisodeArgumentsSchema>,
+    expectedCurrentVersionId: string | null,
+  ) {
     const content = mainAgentScreenplayEpisodeDraftSchema.parse({
       episodeNumber: input.episodeNumber,
       scenes: input.scenes,
     });
-    return this.#commit(content, input.changeKey, input.instruction);
+    return this.#commit(content, input.changeKey, input.instruction, expectedCurrentVersionId);
   }
 
   public async reviseEpisode(
     current: MainAgentScreenplayEpisodeDraft,
     revisionTargets: ScreenplayRevisionTargets,
     input: z.infer<typeof screenplayReviseEpisodeArgumentsSchema>,
+    expectedCurrentVersionId: string,
   ) {
     return this.#commit(
       mergeScreenplayEpisodeDraft(current, revisionTargets, input),
       input.changeKey,
       input.instruction,
+      expectedCurrentVersionId,
     );
   }
 
-  async #commit(content: MainAgentScreenplayEpisodeDraft, changeKey: string, instruction: string) {
+  async #commit(
+    content: MainAgentScreenplayEpisodeDraft,
+    changeKey: string,
+    instruction: string,
+    expectedCurrentVersionId: string | null,
+  ) {
     const projectId = this.#requireProject();
     const response = narrativeCommitMainAgentScreenplayEpisodeResponseSchema.parse(
       await this.kernel.request(
         createNarrativeCommitMainAgentScreenplayEpisodeRequest(randomUUID(), {
           content,
+          expectedCurrentVersionId,
           idempotencyKey: stableUuid(
             `${projectId}:screenplay-writing:${String(content.episodeNumber)}:${changeKey}`,
           ),
@@ -210,14 +232,12 @@ export function mergeScreenplayEpisodeDraft(
       `当前可编辑底稿是第 ${String(current.episodeNumber)} 集，不能作为第 ${String(input.episodeNumber)} 集修改。`,
     );
   }
-  const sceneChanges = new Map(
-    input.sceneChanges?.map((scene) => [scene.storylineEventKey, scene]) ?? [],
-  );
-  for (const eventKey of sceneChanges.keys()) {
-    if (!current.scenes.some((scene) => scene.storylineEventKey === eventKey)) {
+  const sceneChanges = new Map(input.sceneChanges?.map((scene) => [scene.sceneKey, scene]) ?? []);
+  for (const sceneKey of sceneChanges.keys()) {
+    if (!current.scenes.some((scene) => screenplaySceneKey(scene) === sceneKey)) {
       throw new ProjectAgentToolError(
         'SCREENPLAY_SCENE_NOT_FOUND',
-        `当前正式剧本中不存在故事线场景 ${eventKey}。`,
+        `当前正式剧本中不存在场景 ${sceneKey}。`,
       );
     }
   }
@@ -244,7 +264,7 @@ export function mergeScreenplayEpisodeDraft(
   return mainAgentScreenplayEpisodeDraftSchema.parse({
     episodeNumber: current.episodeNumber,
     scenes: current.scenes.map((scene, sceneIndex) => {
-      const sceneChange = sceneChanges.get(scene.storylineEventKey);
+      const sceneChange = sceneChanges.get(screenplaySceneKey(scene));
       const sceneElementChanges = elementChanges.get(sceneIndex);
       if (sceneChange === undefined && sceneElementChanges === undefined) return scene;
       return {
@@ -280,7 +300,7 @@ function indexRevisionTargets(
     const scene = current.scenes[sceneIndex];
     if (
       scene === undefined ||
-      scene.storylineEventKey !== sceneTargets.storylineEventKey ||
+      screenplaySceneKey(scene) !== sceneTargets.sceneKey ||
       scene.elements.length !== sceneTargets.elements.length
     ) {
       throw new ProjectAgentToolError(
@@ -306,6 +326,14 @@ function indexRevisionTargets(
     });
   });
   return targetById;
+}
+
+function screenplaySceneKey(scene: MainAgentScreenplayEpisodeDraft['scenes'][number]): string {
+  const sceneKey = scene.sceneKey ?? scene.storylineEventKey ?? scene.storylineEventKeys?.[0];
+  if (sceneKey === undefined) {
+    throw new ProjectAgentToolError('SCREENPLAY_SCENE_KEY_REQUIRED', '剧本场景缺少稳定标识。');
+  }
+  return sceneKey;
 }
 
 function parseSerializedJson(value: unknown): unknown {

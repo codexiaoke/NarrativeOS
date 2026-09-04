@@ -19,8 +19,16 @@ import {
   mainAgentStorylineDesignContentSchema,
   mainAgentStorylineEventSchema,
 } from './main-agent-storyline';
+import { mainAgentScreenplayElementSchema } from './main-agent-screenplay';
 import { creativeSettingDocumentSchema } from './creative-brief-agent';
-import { projectIdSchema, projectStructureSchema } from './project';
+import {
+  projectAspectRatioSchema,
+  projectIdSchema,
+  projectLanguageSchema,
+  projectQualitySchema,
+  projectStructureSchema,
+} from './project';
+import { deliveryContentFormTermIdSchema } from './classification-vocabulary';
 import {
   PROTOCOL_VERSION,
   idempotencyKeySchema,
@@ -113,6 +121,113 @@ export const episodeStorylineDocumentContentSchema = z
       }
     });
   });
+
+export const episodeScreenplaySceneContentSchema = z
+  .object({
+    elements: z.array(mainAgentScreenplayElementSchema).min(1).max(120),
+    entryText: z.string().trim().max(4_000),
+    exitText: z.string().trim().max(4_000),
+    heading: z.string().trim().min(1).max(200),
+    interiorExterior: z.enum(['exterior', 'interior', 'mixed']),
+    location: z.string().trim().min(1).max(160),
+    objective: z.string().trim().min(1).max(500),
+    obstacle: z.string().trim().min(1).max(500),
+    outcome: z.string().trim().min(1).max(500),
+    productionNotes: z.string().trim().max(4_000),
+    sceneKey: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .regex(/^[a-z][a-z0-9._-]*$/u),
+    storylineEventKeys: z.array(z.string().trim().min(1).max(64)).min(1).max(12),
+    summary: z.string().trim().min(1).max(2_000),
+    timeOfDay: z.string().trim().min(1).max(80),
+    turn: z.string().trim().min(1).max(500),
+  })
+  .strict();
+export const episodeScreenplayDocumentContentSchema = z
+  .object({
+    audiencePromise: z.string().trim().min(1).max(800),
+    entryState: z.string().trim().min(1).max(1_200),
+    episodeNumber: z.number().int().min(1).max(1_000),
+    episodeObjective: z.string().trim().min(1).max(1_000),
+    exitState: z.string().trim().min(1).max(1_200),
+    nextQuestion: z.string().trim().min(1).max(800),
+    scenes: z.array(episodeScreenplaySceneContentSchema).min(1).max(200),
+    seasonNumber: z.number().int().min(1).max(99),
+    status: z.enum(['formal', 'frozen']).default('formal'),
+    targetDurationSeconds: z.number().int().min(15).max(3_600),
+    title: z.string().trim().min(1).max(120),
+  })
+  .strict();
+
+export const screenplayQualityFindingSchema = z
+  .object({
+    code: z.string().trim().min(1).max(80),
+    episodeNumber: z.number().int().min(1).max(1_000).nullable(),
+    evidence: z.string().trim().min(1).max(1_000),
+    message: z.string().trim().min(1).max(500),
+    recommendation: z.string().trim().min(1).max(1_000),
+    sceneKey: z.string().trim().min(1).max(64).nullable(),
+    severity: z.enum(['P0', 'P1', 'P2']),
+  })
+  .strict();
+export const screenplayContinuityLedgerKindSchema = z.enum([
+  'authority',
+  'character',
+  'information',
+  'promise',
+  'prop',
+  'resource',
+  'time',
+]);
+export const screenplayContinuityLedgerEntrySchema = z
+  .object({
+    after: z.string().trim().min(1).max(1_000),
+    before: z.string().trim().min(1).max(1_000).nullable(),
+    episodeNumber: z.number().int().min(1).max(1_000),
+    evidence: z.string().trim().min(1).max(1_000),
+    kind: screenplayContinuityLedgerKindSchema,
+    sceneKey: z.string().trim().min(1).max(64),
+  })
+  .strict();
+export const screenplayQualityEpisodeSchema = z
+  .object({
+    estimatedDurationSeconds: z.number().int().min(0).max(100_000),
+    episodeNumber: z.number().int().min(1).max(1_000),
+    findingCounts: z
+      .object({
+        P0: z.number().int().min(0),
+        P1: z.number().int().min(0),
+        P2: z.number().int().min(0),
+      })
+      .strict(),
+    status: z.enum(['blocked', 'needs_revision', 'ready']),
+    targetDurationSeconds: z.number().int().min(15).max(3_600),
+  })
+  .strict();
+export const screenplayQualityReportSchema = z
+  .object({
+    coverage: z
+      .object({
+        completedEpisodes: z.number().int().min(0).max(1_000),
+        targetEpisodes: z.number().int().min(1).max(1_000),
+      })
+      .strict(),
+    episodeReports: z.array(screenplayQualityEpisodeSchema).max(1_000),
+    findingCounts: z
+      .object({
+        P0: z.number().int().min(0),
+        P1: z.number().int().min(0),
+        P2: z.number().int().min(0),
+      })
+      .strict(),
+    findings: z.array(screenplayQualityFindingSchema).max(10_000),
+    ledgers: z.array(screenplayContinuityLedgerEntrySchema).max(20_000),
+    status: z.enum(['blocked', 'empty', 'needs_revision', 'ready']),
+  })
+  .strict();
 
 const storyEpisodePatchSchema = completeStoryDocumentSchema.shape.episodes.element
   .omit({ episodeNumber: true })
@@ -231,6 +346,9 @@ const episodeDocumentKeySchema = z.string().regex(/^episode:[0-9]{4}$/u);
 const episodeStorylineDocumentVersionSchema = storyDocumentVersionSchema.extend({
   content: episodeStorylineDocumentContentSchema,
 });
+const episodeScreenplayDocumentVersionSchema = storyDocumentVersionSchema.extend({
+  content: episodeScreenplayDocumentContentSchema,
+});
 export const episodeStorylineCreativeDocumentSchema = storyCreativeDocumentSchema
   .extend({
     current: episodeStorylineDocumentVersionSchema,
@@ -247,6 +365,33 @@ export const episodeStorylineCreativeDocumentSchema = storyCreativeDocumentSchem
       });
     }
   });
+export const episodeScreenplayCreativeDocumentSchema = storyCreativeDocumentSchema
+  .extend({
+    current: episodeScreenplayDocumentVersionSchema,
+    documentKey: episodeDocumentKeySchema,
+    documentType: z.literal('episode_screenplay'),
+  })
+  .superRefine((document, context) => {
+    const expectedKey = `episode:${document.current.content.episodeNumber.toString().padStart(4, '0')}`;
+    if (document.documentKey !== expectedKey) {
+      context.addIssue({
+        code: 'custom',
+        message: '剧本文档键与集号不一致。',
+        path: ['documentKey'],
+      });
+    }
+  });
+export const episodeScreenplayVersionSummarySchema = z
+  .object({
+    changeSummary: z.string().min(1).max(1_000),
+    createdAt: z.iso.datetime(),
+    documentId: z.uuid(),
+    episodeNumber: z.number().int().min(1).max(1_000),
+    parentVersionId: z.uuid().nullable(),
+    versionId: z.uuid(),
+    versionNumber: z.number().int().min(1),
+  })
+  .strict();
 export const creativeDocumentCommittedEventSchema = z
   .object({
     documentId: z.uuid(),
@@ -426,13 +571,20 @@ export const seriesCreativeDocumentContextSchema = z
     characters: characterCreativeDocumentSchema.nullable(),
     project: z
       .object({
+        aspectRatio: projectAspectRatioSchema,
+        contentFormTermId: deliveryContentFormTermIdSchema,
+        language: projectLanguageSchema,
         name: z.string().min(1).max(80),
         projectId: projectIdSchema,
+        quality: projectQualitySchema,
         structure: projectStructureSchema,
       })
       .strict(),
     story: storyCreativeDocumentSchema.nullable(),
     storylines: z.array(episodeStorylineCreativeDocumentSchema).max(1_000).default([]),
+    screenplayQuality: screenplayQualityReportSchema,
+    screenplayVersions: z.array(episodeScreenplayVersionSummarySchema).max(10_000).default([]),
+    screenplays: z.array(episodeScreenplayCreativeDocumentSchema).max(1_000).default([]),
   })
   .strict();
 export const storyContinuityIssueSchema = z
@@ -539,6 +691,14 @@ export type EpisodeStorylineDocumentContent = z.infer<typeof episodeStorylineDoc
 export type EpisodeStorylineCreativeDocument = z.infer<
   typeof episodeStorylineCreativeDocumentSchema
 >;
+export type EpisodeScreenplayDocumentContent = z.infer<
+  typeof episodeScreenplayDocumentContentSchema
+>;
+export type EpisodeScreenplayCreativeDocument = z.infer<
+  typeof episodeScreenplayCreativeDocumentSchema
+>;
+export type ScreenplayQualityReport = z.infer<typeof screenplayQualityReportSchema>;
+export type EpisodeScreenplayVersionSummary = z.infer<typeof episodeScreenplayVersionSummarySchema>;
 export type StorylinePackageCommitResult = z.infer<typeof storylinePackageCommitResultSchema>;
 export type SeriesCreativeDocumentContext = z.infer<typeof seriesCreativeDocumentContextSchema>;
 export type StoryContinuityReport = z.infer<typeof storyContinuityReportSchema>;

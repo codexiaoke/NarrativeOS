@@ -2183,11 +2183,26 @@ describe('NarrativeOS preload project bridge', () => {
         characterRelationships: null,
         characters: null,
         project: {
+          aspectRatio: deliveryClassification.aspectRatio,
+          contentFormTermId: deliveryClassification.contentFormTermId,
+          language: deliveryClassification.language,
           name: project.name,
           projectId: project.projectId,
+          quality: deliveryClassification.quality,
           structure: deliveryClassification.structure,
         },
+        screenplayQuality: {
+          coverage: { completedEpisodes: 0, targetEpisodes: 24 },
+          episodeReports: [],
+          findingCounts: { P0: 0, P1: 0, P2: 0 },
+          findings: [],
+          ledgers: [],
+          status: 'empty',
+        },
+        screenplayVersions: [],
+        screenplays: [],
         story: null,
+        storylines: [],
       });
     });
 
@@ -2195,10 +2210,24 @@ describe('NarrativeOS preload project bridge', () => {
       characterRelationships: null,
       characters: null,
       project: {
+        aspectRatio: deliveryClassification.aspectRatio,
+        contentFormTermId: deliveryClassification.contentFormTermId,
+        language: deliveryClassification.language,
         name: project.name,
         projectId: project.projectId,
+        quality: deliveryClassification.quality,
         structure: deliveryClassification.structure,
       },
+      screenplayQuality: {
+        coverage: { completedEpisodes: 0, targetEpisodes: 24 },
+        episodeReports: [],
+        findingCounts: { P0: 0, P1: 0, P2: 0 },
+        findings: [],
+        ledgers: [],
+        status: 'empty',
+      },
+      screenplayVersions: [],
+      screenplays: [],
       story: null,
       storylines: [],
     });

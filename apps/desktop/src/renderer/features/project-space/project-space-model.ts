@@ -100,6 +100,7 @@ export type ProjectSpaceTabId =
   | 'production-issues'
   | 'progress'
   | 'scenes'
+  | 'script-quality'
   | 'script-versions'
   | 'shots'
   | 'storyline'
@@ -139,13 +140,14 @@ export const PROJECT_SPACE_MODULES: readonly ProjectSpaceModuleDefinition[] = [
     ],
   },
   {
-    description: '分集、场景与版本',
+    description: '分集、场景、质量与版本',
     glyph: '剧',
     id: 'script',
     label: '剧本',
     tabs: [
       { id: 'episodes', label: '分集' },
       { id: 'scenes', label: '场景' },
+      { id: 'script-quality', label: '质量' },
       { id: 'script-versions', label: '版本' },
     ],
   },
@@ -389,6 +391,11 @@ export type ProjectSpaceViewData =
       readonly workspace: ScreenplayAgentWorkspace;
     }
   | {
+      readonly context: SeriesCreativeDocumentContext;
+      readonly kind: 'scriptDocuments';
+      readonly view: 'episodes' | 'quality' | 'scenes' | 'versions';
+    }
+  | {
       readonly creativeBrief: CreativeBriefAgentWorkspace;
       readonly directing: SceneDirectingAgentProjectWorkspace;
       readonly kind: 'pending';
@@ -562,6 +569,21 @@ export async function loadProjectSpaceView(input: {
   }
 
   if (moduleId === 'script') {
+    if (bridge.creativeDocuments !== undefined) {
+      const context = await bridge.creativeDocuments.getSeriesContext(project.projectId);
+      return {
+        context,
+        kind: 'scriptDocuments',
+        view:
+          tabId === 'scenes'
+            ? 'scenes'
+            : tabId === 'script-quality'
+              ? 'quality'
+              : tabId === 'script-versions'
+                ? 'versions'
+                : 'episodes',
+      };
+    }
     if (tabId === 'script-versions') {
       return { kind: 'scripts', collection: await getScripts(bridge, project.projectId) };
     }

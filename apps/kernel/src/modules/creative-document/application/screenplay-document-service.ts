@@ -1,0 +1,631 @@
+import {
+  characterDocumentContentSchema,
+  characterRelationshipDocumentContentSchema,
+  episodeScreenplayCreativeDocumentSchema,
+  episodeScreenplayDocumentContentSchema,
+  episodeStorylineCreativeDocumentSchema,
+  mainAgentScreenplayCommitResultSchema,
+  mainAgentScreenplayEpisodeDraftSchema,
+  storyDocumentContentSchema,
+  type EpisodeScreenplayCreativeDocument,
+  type EpisodeScreenplayDocumentContent,
+  type EpisodeScreenplayVersionSummary,
+  type CompleteStoryDocument,
+  type MainAgentScreenplayEpisodeDraft,
+  type NarrativeCommitMainAgentScreenplayEpisodeRequest,
+  type ProjectDetails,
+  type ScreenplayQualityReport,
+} from '@narrativeos/contracts';
+
+import {
+  CreativeDocumentError,
+  episodeDocumentKey,
+  type CreativeDocument,
+  type CreativeDocumentCommit,
+} from '../domain/creative-document';
+import type { CreativeDocumentService } from './creative-document-service';
+
+interface ProjectReader {
+  openProject(projectId: string): Promise<ProjectDetails>;
+}
+
+type StorylineDocument = ReturnType<typeof episodeStorylineCreativeDocumentSchema.parse>;
+
+export class ScreenplayDocumentService {
+  public constructor(
+    private readonly documents: CreativeDocumentService,
+    private readonly projects: ProjectReader,
+  ) {}
+
+  public async read(projectId: string): Promise<readonly EpisodeScreenplayCreativeDocument[]> {
+    await this.projects.openProject(projectId);
+    const documents = await this.documents.listCurrentByType(projectId, 'episode_screenplay');
+    return documents
+      .map((document) => episodeScreenplayCreativeDocumentSchema.parse(document))
+      .toSorted(
+        (left, right) => left.current.content.episodeNumber - right.current.content.episodeNumber,
+      );
+  }
+
+  public async readVersions(
+    projectId: string,
+  ): Promise<readonly EpisodeScreenplayVersionSummary[]> {
+    const current = await this.read(projectId);
+    const histories = await Promise.all(
+      current.map(async (document) => {
+        const versions = await this.documents.listVersions(projectId, document.documentId);
+        return versions.map((version) => {
+          const content = episodeScreenplayDocumentContentSchema.parse(version.content);
+          return {
+            changeSummary: version.changeSummary,
+            createdAt: version.createdAt,
+            documentId: document.documentId,
+            episodeNumber: content.episodeNumber,
+            parentVersionId: version.parentVersionId,
+            versionId: version.versionId,
+            versionNumber: version.versionNumber,
+          };
+        });
+      }),
+    );
+    return histories
+      .flat()
+      .toSorted(
+        (left, right) =>
+          left.episodeNumber - right.episodeNumber || right.versionNumber - left.versionNumber,
+      );
+  }
+
+  public async commit(input: NarrativeCommitMainAgentScreenplayEpisodeRequest['payload']): Promise<{
+    readonly commit: CreativeDocumentCommit;
+    readonly result: ReturnType<typeof mainAgentScreenplayCommitResultSchema.parse>;
+  }> {
+    const draft = mainAgentScreenplayEpisodeDraftSchema.parse(input.content);
+    const [project, story, characters, relationships, storylineDocuments, current] =
+      await Promise.all([
+        this.projects.openProject(input.projectId),
+        this.documents.getCurrentByKey(input.projectId, 'story_design', 'main'),
+        this.documents.getCurrentByKey(input.projectId, 'character_design', 'main'),
+        this.documents.getCurrentByKey(input.projectId, 'character_relationships', 'main'),
+        this.documents.listCurrentByType(input.projectId, 'episode_storyline'),
+        this.documents.getCurrentByKey(
+          input.projectId,
+          'episode_screenplay',
+          episodeDocumentKey(draft.episodeNumber),
+        ),
+      ]);
+    if (story === undefined || characters === undefined || relationships === undefined) {
+      throw new CreativeDocumentError(
+        'DEPENDENCY_ERROR',
+        '请先完成正式故事、人物档案和人物关系，再创作分集剧本。',
+      );
+    }
+    const expectedCurrentVersionId = input.expectedCurrentVersionId ?? null;
+    assertExpectedVersion(current, expectedCurrentVersionId);
+    const storyContent = storyDocumentContentSchema.parse(story.current.content);
+    const characterContent = characterDocumentContentSchema.parse(characters.current.content);
+    characterRelationshipDocumentContentSchema.parse(relationships.current.content);
+    const storyline = storylineDocuments
+      .map((document) => episodeStorylineCreativeDocumentSchema.parse(document))
+      .find((document) => document.current.content.episodeNumber === draft.episodeNumber);
+    if (storyline === undefined) {
+      throw new CreativeDocumentError(
+        'DEPENDENCY_ERROR',
+        `请先完成第 ${String(draft.episodeNumber)} 集正式故事线，再创作剧本。`,
+      );
+    }
+    const storyEpisode = storyContent.completeStory.episodes.find(
+      (episode) => episode.episodeNumber === draft.episodeNumber,
+    );
+    if (storyEpisode === undefined) {
+      throw new CreativeDocumentError(
+        'VALIDATION_ERROR',
+        `正式故事中没有第 ${String(draft.episodeNumber)} 集。`,
+      );
+    }
+    const content = normalizeEpisodeContent(
+      draft,
+      storyEpisode,
+      storyline,
+      project,
+      new Set(characterContent.characters.map((character) => character.characterKey)),
+    );
+    const commit = await this.documents.commit({
+      authorType: 'agent',
+      changeSet: {
+        episodeNumber: draft.episodeNumber,
+        kind: current === undefined ? 'create' : 'replace',
+        sceneKeys: content.scenes.map((scene) => scene.sceneKey),
+      },
+      changeSummary: input.instruction.slice(0, 1_000),
+      content,
+      dependencies: [
+        dependency('derived_from_story', story),
+        dependency('uses_characters', characters),
+        dependency('uses_character_relationships', relationships),
+        dependency('realizes_storyline', storyline),
+      ],
+      documentKey: episodeDocumentKey(draft.episodeNumber),
+      documentType: 'episode_screenplay',
+      expectedCurrentVersionId,
+      idempotencyKey: input.idempotencyKey,
+      modelId: input.modelId,
+      projectId: input.projectId,
+      providerId: input.providerId,
+      skillName: input.skillName,
+      skillVersion: input.skillVersion,
+    });
+    const counts = countElements(content);
+    return {
+      commit,
+      result: mainAgentScreenplayCommitResultSchema.parse({
+        actionBlockCount: counts.actions,
+        committedAt: commit.document.updatedAt,
+        completionLevel: 'formal_episode_script',
+        dialogueLineCount: counts.dialogues,
+        episodeNumber: content.episodeNumber,
+        performanceBeatCount: counts.performances,
+        sceneCount: content.scenes.length,
+        skillName: input.skillName,
+        skillVersion: input.skillVersion,
+        version: commit.document.current.versionNumber,
+      }),
+    };
+  }
+
+  public async checkQuality(projectId: string): Promise<ScreenplayQualityReport> {
+    const [project, story, characters, relationships, storylineDocuments, screenplays] =
+      await Promise.all([
+        this.projects.openProject(projectId),
+        this.documents.getCurrentByKey(projectId, 'story_design', 'main'),
+        this.documents.getCurrentByKey(projectId, 'character_design', 'main'),
+        this.documents.getCurrentByKey(projectId, 'character_relationships', 'main'),
+        this.documents.listCurrentByType(projectId, 'episode_storyline'),
+        this.read(projectId),
+      ]);
+    const targetEpisodes =
+      project.deliveryClassification.structure.kind === 'series'
+        ? project.deliveryClassification.structure.targetEpisodeCount
+        : 1;
+    if (screenplays.length === 0) {
+      return {
+        coverage: { completedEpisodes: 0, targetEpisodes },
+        episodeReports: [],
+        findingCounts: { P0: 0, P1: 0, P2: 0 },
+        findings: [],
+        ledgers: [],
+        status: 'empty',
+      };
+    }
+    const findings: ScreenplayQualityReport['findings'][number][] = [];
+    if (screenplays.length < targetEpisodes) {
+      const missing = Array.from({ length: targetEpisodes }, (_, index) => index + 1).filter(
+        (episodeNumber) =>
+          !screenplays.some(
+            (screenplay) => screenplay.current.content.episodeNumber === episodeNumber,
+          ),
+      );
+      findings.push({
+        code: 'SCREENPLAY_COVERAGE_INCOMPLETE',
+        episodeNumber: null,
+        evidence: `已经完成 ${String(screenplays.length)} 集，项目目标为 ${String(targetEpisodes)} 集。`,
+        message: '全剧文学剧本尚未完成。',
+        recommendation: `继续按样集验证和每批 5 至 10 集的方式创作；当前缺少第 ${compactNumbers(missing)} 集。`,
+        sceneKey: null,
+        severity: 'P1',
+      });
+    }
+    const currentDependencies = new Map(
+      [story, characters, relationships, ...storylineDocuments]
+        .filter((document): document is CreativeDocument => document !== undefined)
+        .map((document) => [document.documentId, document.current.versionId]),
+    );
+    for (const screenplay of screenplays) {
+      const episodeNumber = screenplay.current.content.episodeNumber;
+      for (const dependencyItem of screenplay.current.dependencies) {
+        const currentVersionId = currentDependencies.get(dependencyItem.targetDocumentId);
+        if (currentVersionId !== undefined && currentVersionId !== dependencyItem.targetVersionId) {
+          findings.push({
+            code: 'SCREENPLAY_DEPENDENCY_STALE',
+            episodeNumber,
+            evidence: '剧本依赖的故事、人物或故事线版本已经被更新。',
+            message: `第 ${String(episodeNumber)} 集剧本可能与最新正式内容不一致。`,
+            recommendation: '重新读取当前正式上下文，审查受影响场景后再保存新版本。',
+            sceneKey: null,
+            severity: 'P0',
+          });
+        }
+      }
+      inspectEpisode(screenplay.current.content, findings);
+    }
+    const episodeReports = screenplays.map((screenplay) => {
+      const content = screenplay.current.content;
+      const own = findings.filter((finding) => finding.episodeNumber === content.episodeNumber);
+      const findingCounts = countFindings(own);
+      return {
+        estimatedDurationSeconds: estimateDuration(content),
+        episodeNumber: content.episodeNumber,
+        findingCounts,
+        status:
+          findingCounts.P0 > 0
+            ? ('blocked' as const)
+            : findingCounts.P1 > 0
+              ? ('needs_revision' as const)
+              : ('ready' as const),
+        targetDurationSeconds: content.targetDurationSeconds,
+      };
+    });
+    const findingCounts = countFindings(findings);
+    return {
+      coverage: { completedEpisodes: screenplays.length, targetEpisodes },
+      episodeReports,
+      findingCounts,
+      findings,
+      ledgers: buildLedgers(storylineDocuments, screenplays),
+      status: findingCounts.P0 > 0 ? 'blocked' : findingCounts.P1 > 0 ? 'needs_revision' : 'ready',
+    };
+  }
+}
+
+function normalizeEpisodeContent(
+  draft: MainAgentScreenplayEpisodeDraft,
+  storyEpisode: CompleteStoryDocument['episodes'][number],
+  storyline: StorylineDocument,
+  project: ProjectDetails,
+  characterKeys: ReadonlySet<string>,
+): EpisodeScreenplayDocumentContent {
+  const events = storyline.current.content.events.toSorted(
+    (left, right) => left.sequenceInEpisode - right.sequenceInEpisode,
+  );
+  const eventOrder = new Map(events.map((event, index) => [event.eventKey, index]));
+  const seenSceneKeys = new Set<string>();
+  let latestEventOrder = 0;
+  const coveredEvents = new Set<string>();
+  let hasDialogue = false;
+  const scenes = draft.scenes.map((scene, sceneIndex) => {
+    const eventKeys =
+      scene.storylineEventKeys ??
+      (scene.storylineEventKey === undefined ? [] : [scene.storylineEventKey]);
+    const sceneKey = scene.sceneKey ?? eventKeys[0];
+    if (sceneKey === undefined || seenSceneKeys.has(sceneKey)) {
+      throw new CreativeDocumentError(
+        'VALIDATION_ERROR',
+        `第 ${String(sceneIndex + 1)} 场缺少唯一且稳定的 sceneKey。`,
+      );
+    }
+    seenSceneKeys.add(sceneKey);
+    const mappedEvents = eventKeys.map((eventKey) => {
+      const event = events.find((candidate) => candidate.eventKey === eventKey);
+      if (event === undefined) {
+        throw new CreativeDocumentError(
+          'VALIDATION_ERROR',
+          `场景 ${sceneKey} 引用了不存在的正式故事线事件 ${eventKey}。`,
+        );
+      }
+      coveredEvents.add(eventKey);
+      return event;
+    });
+    const eventOrders = eventKeys.map((eventKey) => eventOrder.get(eventKey)!);
+    if (
+      eventOrders.some((order, index) => index > 0 && order < eventOrders[index - 1]!) ||
+      eventOrders[0]! < latestEventOrder
+    ) {
+      throw new CreativeDocumentError('VALIDATION_ERROR', '剧本场景必须保持正式故事线的因果顺序。');
+    }
+    latestEventOrder = eventOrders.at(-1)!;
+    if (!scene.elements.some((element) => element.kind === 'action')) {
+      throw new CreativeDocumentError(
+        'VALIDATION_ERROR',
+        `场景“${scene.heading}”必须包含观众能够看到的动作。`,
+      );
+    }
+    const participants = new Set(
+      mappedEvents.flatMap((event) =>
+        event.participants.map((participant) => participant.characterKey),
+      ),
+    );
+    for (const element of scene.elements) {
+      const speakers =
+        element.kind === 'dialogue'
+          ? [element.characterKey]
+          : element.kind === 'performance'
+            ? element.characterKeys
+            : [];
+      if (element.kind === 'dialogue') hasDialogue = true;
+      for (const characterKey of speakers) {
+        if (!characterKeys.has(characterKey)) {
+          throw new CreativeDocumentError(
+            'VALIDATION_ERROR',
+            `剧本引用了正式人物档案中不存在的人物 ${characterKey}。`,
+          );
+        }
+        if (!participants.has(characterKey)) {
+          throw new CreativeDocumentError(
+            'VALIDATION_ERROR',
+            `人物 ${characterKey} 不在场景 ${sceneKey} 所关联事件的参与名单中。`,
+          );
+        }
+      }
+    }
+    const heading = parseHeading(scene.heading);
+    return {
+      elements: scene.elements,
+      entryText: scene.entryText || mappedEvents[0]!.trigger,
+      exitText: scene.exitText || mappedEvents.at(-1)!.outcome,
+      heading: scene.heading,
+      interiorExterior: scene.interiorExterior ?? heading.interiorExterior,
+      location: scene.location ?? heading.location,
+      objective: mappedEvents.map((event) => event.objective).join('；'),
+      obstacle: mappedEvents.map((event) => event.stakes).join('；'),
+      outcome: mappedEvents.map((event) => event.outcome).join('；'),
+      productionNotes: scene.productionNotes,
+      sceneKey,
+      storylineEventKeys: eventKeys,
+      summary: scene.summary,
+      timeOfDay: scene.timeOfDay ?? heading.timeOfDay,
+      turn: mappedEvents.map((event) => event.turn).join('；'),
+    };
+  });
+  const missingEvents = events
+    .filter((event) => !coveredEvents.has(event.eventKey))
+    .map((event) => event.eventKey);
+  if (missingEvents.length > 0) {
+    throw new CreativeDocumentError(
+      'VALIDATION_ERROR',
+      `剧本尚未实现正式故事线事件：${missingEvents.join('、')}。`,
+    );
+  }
+  if (!hasDialogue) {
+    throw new CreativeDocumentError('VALIDATION_ERROR', '完整分集剧本至少需要一句可表演对白。');
+  }
+  const previousEpisode = storyEpisode.episodeNumber - 1;
+  const structure = project.deliveryClassification.structure;
+  return episodeScreenplayDocumentContentSchema.parse({
+    audiencePromise: storyEpisode.openingHook,
+    entryState:
+      previousEpisode === 0
+        ? `全剧开场：${storyEpisode.openingHook}`
+        : `承接第 ${String(previousEpisode)} 集结尾，并进入：${storyEpisode.openingHook}`,
+    episodeNumber: storyEpisode.episodeNumber,
+    episodeObjective: storyEpisode.episodeGoal,
+    exitState: storyEpisode.stateChange,
+    nextQuestion: storyEpisode.closingHook,
+    scenes,
+    seasonNumber: storyEpisode.seasonNumber ?? 1,
+    status: 'formal',
+    targetDurationSeconds:
+      structure.kind === 'series'
+        ? structure.targetEpisodeDurationSeconds
+        : structure.targetDurationSeconds,
+    title: storyEpisode.title,
+  });
+}
+
+function dependency(kind: string, document: CreativeDocument) {
+  return {
+    dependencyKind: kind,
+    targetDocumentId: document.documentId,
+    targetVersionId: document.current.versionId,
+  };
+}
+
+function assertExpectedVersion(
+  current: CreativeDocument | undefined,
+  expectedCurrentVersionId: string | null,
+): void {
+  if (
+    current === undefined
+      ? expectedCurrentVersionId !== null
+      : current.current.versionId !== expectedCurrentVersionId
+  ) {
+    throw new CreativeDocumentError('CONFLICT', '该集剧本已在读取后发生变化，请重新读取。');
+  }
+}
+
+function parseHeading(heading: string): {
+  readonly interiorExterior: 'exterior' | 'interior' | 'mixed';
+  readonly location: string;
+  readonly timeOfDay: string;
+} {
+  const compact = heading.trim();
+  const hasInterior = /(?:^|[·\s])内(?:景)?(?:[·\s]|$)/u.test(compact);
+  const hasExterior = /(?:^|[·\s])外(?:景)?(?:[·\s]|$)/u.test(compact);
+  const time = compact.match(
+    /(?:清晨|早晨|上午|中午|午后|下午|傍晚|黄昏|夜|深夜|凌晨|白天|日)/u,
+  )?.[0];
+  const parts = compact
+    .split(/[·｜|]/u)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const location = parts.find(
+    (part) =>
+      !/^(?:内景?|外景?|日|夜|白天|清晨|早晨|上午|中午|午后|下午|傍晚|黄昏|深夜|凌晨)$/u.test(part),
+  );
+  return {
+    interiorExterior:
+      hasInterior && hasExterior
+        ? 'mixed'
+        : hasExterior
+          ? 'exterior'
+          : hasInterior
+            ? 'interior'
+            : 'mixed',
+    location: location ?? '地点未明确',
+    timeOfDay: time ?? '时间未明确',
+  };
+}
+
+function countElements(content: EpisodeScreenplayDocumentContent) {
+  return content.scenes
+    .flatMap((scene) => scene.elements)
+    .reduce(
+      (counts, element) => ({
+        actions: counts.actions + (element.kind === 'action' ? 1 : 0),
+        dialogues: counts.dialogues + (element.kind === 'dialogue' ? 1 : 0),
+        performances: counts.performances + (element.kind === 'performance' ? 1 : 0),
+      }),
+      { actions: 0, dialogues: 0, performances: 0 },
+    );
+}
+
+function inspectEpisode(
+  content: EpisodeScreenplayDocumentContent,
+  findings: ScreenplayQualityReport['findings'][number][],
+): void {
+  const estimated = estimateDuration(content);
+  const ratio = estimated / content.targetDurationSeconds;
+  if (ratio < 0.55 || ratio > 1.6) {
+    findings.push({
+      code: 'SCREENPLAY_DURATION_RISK',
+      episodeNumber: content.episodeNumber,
+      evidence: `按动作、对白和停顿估算约 ${String(estimated)} 秒，目标 ${String(content.targetDurationSeconds)} 秒。`,
+      message: '本集篇幅与目标时长差距较大。',
+      recommendation:
+        ratio < 1
+          ? '补足有效行动、对抗与反应，不要用说明台词灌水。'
+          : '压缩重复动作和对白，保留关键转折与情绪节拍。',
+      sceneKey: null,
+      severity: 'P1',
+    });
+  }
+  for (const scene of content.scenes) {
+    if (scene.location === '地点未明确' || scene.timeOfDay === '时间未明确') {
+      findings.push({
+        code: 'SCENE_HEADING_INCOMPLETE',
+        episodeNumber: content.episodeNumber,
+        evidence: `场景标题为“${scene.heading}”。`,
+        message: '场景标题没有完整说明内外景、地点或时段。',
+        recommendation: '补齐内/外景、具体地点和日夜时段，使剧本可读、可演、可制作。',
+        sceneKey: scene.sceneKey,
+        severity: 'P1',
+      });
+    }
+    if (/(?:镜头|运镜|焦距|特写|中景|远景|提示词|prompt)/iu.test(scene.productionNotes)) {
+      findings.push({
+        code: 'LITERARY_SCRIPT_CONTAINS_SHOT_DIRECTIONS',
+        episodeNumber: content.episodeNumber,
+        evidence: `场景“${scene.heading}”的制作提示混入了镜头或生成指令。`,
+        message: '文学剧本与分镜/生成提示词边界不清。',
+        recommendation: '只保留剧情连续性和表演限制；镜头、分镜与生成参数放到下游版本。',
+        sceneKey: scene.sceneKey,
+        severity: 'P1',
+      });
+    }
+    if (!scene.elements.some((element) => element.kind === 'performance')) {
+      findings.push({
+        code: 'SCENE_PERFORMANCE_LAYER_THIN',
+        episodeNumber: content.episodeNumber,
+        evidence: `场景“${scene.heading}”只有动作与对白，没有反应、停顿或非语言表演。`,
+        message: '场景的表演层可能偏薄。',
+        recommendation: '仅在真正影响节奏、潜台词或控制权时补充反应和停顿。',
+        sceneKey: scene.sceneKey,
+        severity: 'P2',
+      });
+    }
+  }
+}
+
+function estimateDuration(content: EpisodeScreenplayDocumentContent): number {
+  let milliseconds = 0;
+  for (const element of content.scenes.flatMap((scene) => scene.elements)) {
+    if (element.kind === 'dialogue') {
+      milliseconds +=
+        element.targetDurationMilliseconds ?? Math.max(800, element.text.length * 250);
+    } else if (element.kind === 'action') {
+      milliseconds += Math.max(1_500, element.text.length * 120);
+    } else {
+      milliseconds +=
+        element.duration === 'long' ? 4_000 : element.duration === 'medium' ? 2_000 : 800;
+    }
+  }
+  return Math.round(milliseconds / 1_000);
+}
+
+function countFindings(findings: readonly ScreenplayQualityReport['findings'][number][]) {
+  return findings.reduce(
+    (counts, finding) => ({ ...counts, [finding.severity]: counts[finding.severity] + 1 }),
+    { P0: 0, P1: 0, P2: 0 },
+  );
+}
+
+function buildLedgers(
+  storylineDocuments: readonly CreativeDocument[],
+  screenplays: readonly EpisodeScreenplayCreativeDocument[],
+): ScreenplayQualityReport['ledgers'] {
+  const sceneByEvent = new Map<string, string>();
+  for (const screenplay of screenplays) {
+    for (const scene of screenplay.current.content.scenes) {
+      for (const eventKey of scene.storylineEventKeys) {
+        if (!sceneByEvent.has(eventKey)) sceneByEvent.set(eventKey, scene.sceneKey);
+      }
+    }
+  }
+  const ledgers: ScreenplayQualityReport['ledgers'][number][] = [];
+  for (const raw of storylineDocuments) {
+    const storyline = episodeStorylineCreativeDocumentSchema.parse(raw);
+    for (const event of storyline.current.content.events) {
+      const sceneKey = sceneByEvent.get(event.eventKey) ?? event.eventKey;
+      for (const change of event.stateChanges) {
+        ledgers.push({
+          after: change.after,
+          before: change.before,
+          episodeNumber: event.episodeNumber,
+          evidence: `${event.title}：${event.action}`,
+          kind: ledgerKind(change.kind),
+          sceneKey,
+        });
+      }
+      for (const update of event.knowledgeChange.characterUpdates) {
+        for (const learned of update.learns) {
+          ledgers.push({
+            after: `${update.characterKey} 获知：${learned}`,
+            before: null,
+            episodeNumber: event.episodeNumber,
+            evidence: `${event.title}：${event.outcome}`,
+            kind: 'information',
+            sceneKey,
+          });
+        }
+      }
+      for (const fact of event.knowledgeChange.audienceLearns) {
+        ledgers.push({
+          after: `观众获知：${fact}`,
+          before: null,
+          episodeNumber: event.episodeNumber,
+          evidence: `${event.title}：${event.outcome}`,
+          kind: 'information',
+          sceneKey,
+        });
+      }
+    }
+  }
+  return ledgers;
+}
+
+function ledgerKind(
+  kind:
+    | 'authority'
+    | 'decision'
+    | 'information'
+    | 'location'
+    | 'physical'
+    | 'promise'
+    | 'prop'
+    | 'relationship'
+    | 'resource'
+    | 'risk'
+    | 'time',
+): ScreenplayQualityReport['ledgers'][number]['kind'] {
+  if (kind === 'information') return 'information';
+  if (kind === 'resource') return 'resource';
+  if (kind === 'authority') return 'authority';
+  if (kind === 'prop') return 'prop';
+  if (kind === 'location' || kind === 'time') return 'time';
+  if (kind === 'promise' || kind === 'risk') return 'promise';
+  return 'character';
+}
+
+function compactNumbers(numbers: readonly number[]): string {
+  if (numbers.length <= 12) return numbers.join('、');
+  return `${numbers.slice(0, 10).join('、')} 等 ${String(numbers.length)} 集`;
+}

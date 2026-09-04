@@ -58,17 +58,44 @@ export const mainAgentScreenplayElementSchema = z.discriminatedUnion('kind', [
     .strict(),
 ]);
 
-export const mainAgentScreenplaySceneSchema = z
+export const mainAgentScreenplaySceneBaseSchema = z
   .object({
     elements: z.array(mainAgentScreenplayElementSchema).min(1).max(60),
     entryText: z.string().trim().max(4_000).default(''),
     exitText: z.string().trim().max(4_000).default(''),
     heading: screenplayText(200),
+    interiorExterior: z.enum(['exterior', 'interior', 'mixed']).optional(),
+    location: screenplayText(160).optional(),
     productionNotes: z.string().trim().max(4_000).default(''),
-    storylineEventKey: storylineEventKeySchema,
+    sceneKey: storylineEventKeySchema.optional(),
+    storylineEventKey: storylineEventKeySchema.optional(),
+    storylineEventKeys: z.array(storylineEventKeySchema).min(1).max(12).optional(),
     summary: screenplayText(2_000),
+    timeOfDay: screenplayText(80).optional(),
   })
   .strict();
+
+export const mainAgentScreenplaySceneSchema = mainAgentScreenplaySceneBaseSchema.superRefine(
+  (scene, context) => {
+    const eventKeys =
+      scene.storylineEventKeys ??
+      (scene.storylineEventKey === undefined ? [] : [scene.storylineEventKey]);
+    if (eventKeys.length === 0) {
+      context.addIssue({
+        code: 'custom',
+        message: '场景必须关联至少一个正式故事线事件。',
+        path: ['storylineEventKeys'],
+      });
+    }
+    if (new Set(eventKeys).size !== eventKeys.length) {
+      context.addIssue({
+        code: 'custom',
+        message: '同一场景不能重复关联同一个故事线事件。',
+        path: ['storylineEventKeys'],
+      });
+    }
+  },
+);
 
 export const mainAgentScreenplayEpisodeContentSchema = z
   .object({
@@ -103,6 +130,7 @@ export const narrativeCommitMainAgentScreenplayEpisodeRequestSchema = z
     payload: z
       .object({
         content: mainAgentScreenplayEpisodeDraftSchema,
+        expectedCurrentVersionId: z.uuid().nullable().optional(),
         idempotencyKey: idempotencyKeySchema,
         instruction: z.string().trim().min(1).max(4_000),
         modelId: textModelIdSchema,
