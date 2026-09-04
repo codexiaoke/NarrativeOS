@@ -726,11 +726,7 @@ export async function loadProjectSpaceView(input: {
   }
 
   if (moduleId === 'generation') {
-    const scripts = await bridge.narrative.getStructuredScript({
-      narrativeRealizationId: null,
-      projectId: project.projectId,
-      structuredScriptVersionId: null,
-    });
+    const scripts = await getOptionalScripts(bridge, project.projectId);
     const scenes = storyboardSceneOptions(scripts);
     const selectedSceneId =
       scenes.find((scene) => scene.scriptSceneId === storyboardSceneId)?.scriptSceneId ??
@@ -896,6 +892,20 @@ function getScripts(
     projectId,
     structuredScriptVersionId: null,
   });
+}
+
+async function getOptionalScripts(
+  bridge: ProjectSpaceBridge,
+  projectId: string,
+): Promise<StructuredScriptCollection> {
+  try {
+    return await getScripts(bridge, projectId);
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('NOT_FOUND:')) {
+      return { items: [], projectId, state: 'empty' };
+    }
+    throw error;
+  }
 }
 
 function getCurrentWorldState(

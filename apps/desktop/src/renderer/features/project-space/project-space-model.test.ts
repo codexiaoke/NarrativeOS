@@ -216,6 +216,35 @@ describe('project-space-model', () => {
     });
   });
 
+  it('opens the standalone generation workspace before a legacy Narrative script exists', async () => {
+    const runtime = rejectingBridge();
+    const getStructuredScript = vi.fn(async (): Promise<never> => {
+      throw new Error('NOT_FOUND: Narrative was not initialized.');
+    });
+
+    await expect(
+      loadProjectSpaceView({
+        bridge: {
+          ...runtime.bridge,
+          narrative: { ...runtime.bridge.narrative, getStructuredScript },
+          production: {
+            ...runtime.bridge.production,
+            getAutonomousSceneCreation: async () => null,
+          },
+        },
+        moduleId: 'generation',
+        project,
+        tabId: 'generation-workbench',
+      }),
+    ).rejects.toThrow('getSceneMediaGenerationHandoff');
+
+    expect(runtime.queries.getSceneMediaGenerationHandoff).toHaveBeenCalledWith({
+      projectId: project.projectId,
+      scriptSceneId: null,
+    });
+    expect(runtime.queries.getMediaGenerationWorkspace).toHaveBeenCalledWith(project.projectId);
+  });
+
   it.each<{
     readonly query: 'getShotWorkspace' | 'getStoryboardReleaseWorkspace' | 'getStoryboardWorkspace';
     readonly tabId: 'board' | 'continuity' | 'shots';
