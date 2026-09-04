@@ -1192,7 +1192,20 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             );
           }
           const context = await creativeDocuments.readSeriesContext();
-          const knowledge = await storyKnowledge.getSnapshot({ worldOrdinal: episodeNumber });
+          const allEvents = context.storylines
+            .flatMap((document) => document.current.content.events)
+            .toSorted(
+              (left, right) =>
+                left.episodeNumber - right.episodeNumber ||
+                left.sequenceInEpisode - right.sequenceInEpisode,
+            );
+          const episodeWorldOrdinal = Math.max(
+            0,
+            allEvents.filter((event) => event.episodeNumber <= episodeNumber).length - 1,
+          );
+          const knowledge = await storyKnowledge.getSnapshot({
+            worldOrdinal: episodeWorldOrdinal,
+          });
           const current = context.screenplays.find(
             (document) => document.current.content.episodeNumber === episodeNumber,
           );
