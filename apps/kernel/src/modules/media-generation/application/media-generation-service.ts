@@ -475,7 +475,7 @@ export class MediaGenerationService {
   }
 
   public async savePreset(input: SaveMediaGenerationPresetInput): Promise<MediaGenerationPreset> {
-    const parameters = normalizeJsonObject(input.defaultParameters, '默认参数');
+    const parameters = normalizeGenerationParameters(input.defaultParameters, '默认参数');
     if (input.supportedTargetTypes.length === 0) validation('生成预设至少支持一种对象。');
     const targetTypes = [...new Set(input.supportedTargetTypes)];
     const project = await this.#openProject(input.projectId);
@@ -553,7 +553,7 @@ export class MediaGenerationService {
 
   public async createJob(input: CreateMediaGenerationJobInput): Promise<MediaGenerationJob> {
     const context = normalizeJsonObject(input.contextSnapshot, '生成上下文');
-    const parameters = normalizeJsonObject(input.parametersSnapshot, '生成参数');
+    const parameters = normalizeGenerationParameters(input.parametersSnapshot, '生成参数');
     const positive = requiredText(input.effectivePositivePrompt, 100_000, '正向提示词');
     const negative = optionalText(input.effectiveNegativePrompt, 100_000, '负向提示词');
     const project = await this.#openProject(input.projectId);
@@ -1429,6 +1429,21 @@ function optionalText(value: string, maximum: number, label: string): string {
 
 function nullableText(value: string | null, maximum: number, label: string): string | null {
   return value === null ? null : requiredText(value, maximum, label);
+}
+
+function normalizeGenerationParameters(value: unknown, label: string): JsonObject {
+  const parameters = normalizeJsonObject(value, label);
+  const candidateCount = parameters.candidateCount;
+  if (
+    candidateCount !== undefined &&
+    (typeof candidateCount !== 'number' ||
+      !Number.isInteger(candidateCount) ||
+      candidateCount < 1 ||
+      candidateCount > 8)
+  ) {
+    validation(`${label}中的候选数量必须是 1 至 8 的整数。`);
+  }
+  return parameters;
 }
 
 function parseJson<T = JsonObject>(value: string): T {

@@ -7490,7 +7490,9 @@ function MediaGenerationWorkbench({
   const [negativePrompt, setNegativePrompt] = useState(
     initialTemplate?.current.negativeTemplate ?? '',
   );
-  const [candidateCount, setCandidateCount] = useState(4);
+  const [candidateCount, setCandidateCount] = useState(
+    normalizeMediaCandidateCount(initialPreset?.current.defaultParameters.candidateCount),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const selectedPreset =
@@ -7507,8 +7509,9 @@ function MediaGenerationWorkbench({
       setPositivePrompt(template.current.positiveTemplate);
       setNegativePrompt(template.current.negativeTemplate);
     }
-    const count = preset?.current.defaultParameters.candidateCount;
-    if (typeof count === 'number') setCandidateCount(Math.max(1, Math.min(8, Math.trunc(count))));
+    setCandidateCount(
+      normalizeMediaCandidateCount(preset?.current.defaultParameters.candidateCount),
+    );
   };
   const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
@@ -7855,7 +7858,9 @@ function MediaPromptTemplateCatalog({
       .savePreset({
         changeSummary: '在桌面端创建生成预设。',
         connectionId: connection.id,
-        defaultParameters: { candidateCount: presetCandidateCount },
+        defaultParameters: {
+          candidateCount: normalizeMediaCandidateCount(presetCandidateCount),
+        },
         expectedCurrentVersionId: null,
         mediaKind: profile.capability.targetMedia.includes('video') ? 'video' : 'image',
         name: presetName.trim() || '项目常用生成预设',
@@ -8117,7 +8122,9 @@ function MediaPromptTemplateCatalog({
                 <input
                   max={8}
                   min={1}
-                  onChange={(event) => setPresetCandidateCount(Number(event.target.value))}
+                  onChange={(event) =>
+                    setPresetCandidateCount(normalizeMediaCandidateCount(event.target.value))
+                  }
                   type="number"
                   value={presetCandidateCount}
                 />
@@ -8749,6 +8756,12 @@ function mediaPromptScopeLabel(
 
 function mediaKindLabel(kind: MediaGenerationWorkspace['assets'][number]['mediaKind']) {
   return { audio: '音频', image: '图片', video: '视频' }[kind];
+}
+
+function normalizeMediaCandidateCount(value: unknown, fallback = 4): number {
+  const parsed = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  if (typeof parsed !== 'number' || !Number.isFinite(parsed)) return fallback;
+  return Math.max(1, Math.min(8, Math.trunc(parsed)));
 }
 
 function mediaTargetTypeLabel(type: MediaGenerationWorkspace['jobs'][number]['targetType']) {

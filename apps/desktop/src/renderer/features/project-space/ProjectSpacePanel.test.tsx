@@ -944,7 +944,7 @@ describe('ProjectSpacePanel', () => {
             changeSummary: '绑定本机图片工作流',
             connectionId: null,
             createdAt: NOW,
-            defaultParameters: { candidateCount: 4 },
+            defaultParameters: { candidateCount: 1 },
             parentVersionId: null,
             promptTemplateVersionId: promptVersionId,
             supportedTargetTypes: ['character'],
@@ -1027,14 +1027,14 @@ describe('ProjectSpacePanel', () => {
     fireEvent.change(screen.getByLabelText('正向提示词（可随意修改）'), {
       target: { value: '林晚秋，现代中国，真人写实，正面全身，自然站姿，雨夜柔光' },
     });
-    fireEvent.click(screen.getByRole('button', { name: '生成 4 个候选' }));
+    fireEvent.click(screen.getByRole('button', { name: '生成 1 个候选' }));
 
     await waitFor(() => expect(createMediaGenerationJob).toHaveBeenCalledOnce());
     expect(createMediaGenerationJob).toHaveBeenCalledWith(
       expect.objectContaining({
         effectiveNegativePrompt: '人物变形，服装变化，文字水印',
         effectivePositivePrompt: '林晚秋，现代中国，真人写实，正面全身，自然站姿，雨夜柔光',
-        parametersSnapshot: expect.objectContaining({ candidateCount: 4 }),
+        parametersSnapshot: expect.objectContaining({ candidateCount: 1 }),
         presetVersionId,
         projectId: project.projectId,
         role: '正面全身标准图',

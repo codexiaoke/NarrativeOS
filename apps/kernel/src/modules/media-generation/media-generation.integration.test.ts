@@ -144,6 +144,23 @@ describe('media generation platform', () => {
       scope: 'character',
       variableSchema: { required: ['character.identity'] },
     });
+    await expect(
+      fixture.media.savePreset({
+        changeSummary: '尝试保存无效候选数量。',
+        connectionId: connection.id,
+        defaultParameters: { candidateCount: 0 },
+        expectedCurrentVersionId: null,
+        mediaKind: 'image',
+        name: '无效的人物图预设',
+        projectId: fixture.projectId,
+        promptTemplateVersionId: template.current.versionId,
+        supportedTargetTypes: ['character'],
+        workflowProfileVersionId: randomUUID(),
+      }),
+    ).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: '默认参数中的候选数量必须是 1 至 8 的整数。',
+    });
     const preset = await fixture.media.savePreset({
       changeSummary: '绑定用户 ComfyUI 工作流。',
       connectionId: connection.id,
