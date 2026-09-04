@@ -1013,7 +1013,7 @@ describe('ProjectSpacePanel', () => {
     expect(await screen.findByRole('heading', { name: '午夜回响人物标准图' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '工作台' }));
 
-    expect((await screen.findByLabelText('生成预设') as HTMLSelectElement).value).toBe(
+    expect(((await screen.findByLabelText('生成预设')) as HTMLSelectElement).value).toBe(
       presetVersionId,
     );
     expect(getMediaGenerationWorkspace).toHaveBeenCalledTimes(3);
