@@ -255,6 +255,7 @@ test('requires the media generation skill to use real durable jobs and explicit 
   expect(skillDocument).toContain('可读、可修改并能直接用于当前图片或视频的完整中文文本');
   expect(skillDocument).toContain('成功创建只代表已经真实提交，不代表已经生成完成');
   expect(skillDocument).toContain('不得因为任务完成而自动采用');
+  expect(skillDocument).toContain('不得擅自说成中英文模板');
 });
 
 test('forbids character visual writes during read-only inspection', async () => {
