@@ -214,6 +214,16 @@ test('requires the continuity skill to use screenplay findings without inventing
   expect(skillDocument).toContain('只要存在任何 P0/P1 或审计错误，就必须明确说“未通过”');
 });
 
+test('requires the episode storyline skill to inspect full events and actually save revisions', async () => {
+  const skillRoot = new URL('../../../resources/dsh/skills/episode-storyline/', import.meta.url);
+  const skillDocument = await readFile(new URL('SKILL.md', skillRoot), 'utf8');
+
+  expect(skillDocument).toContain('revisionTargets.events[].current');
+  expect(skillDocument).toContain('“签名被撕去”不等于“露出陌生签名”');
+  expect(skillDocument).toContain('只读取、只分析、只口头声称“已符合”都不算完成');
+  expect(skillDocument).toContain('成功返回新的正式版本');
+});
+
 function modelConfigurationProvider(settings: TextModelSettings = TEST_SETTINGS) {
   return { get: vi.fn(async () => settings) };
 }

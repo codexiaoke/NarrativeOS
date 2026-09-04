@@ -792,7 +792,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyline.get_context',
       {
         description:
-          '一次读取创建或修改正式故事线所需的上下文。局部修改必须把用户点名的集号放入 focusEpisodeNumbers；返回的 revisionTargets 会把该集真实 eventKey 单独置顶，storylineDesign 只保留目标集与相邻集，避免在长篇中错读或猜键。首次创建或继续下一批时省略集号。故事线任务只调用这一个读取工具。',
+          '一次读取创建或修改正式故事线所需的上下文。局部修改必须把用户点名的集号放入 focusEpisodeNumbers；返回的 revisionTargets 会把该集真实 eventKey 和每个事件的 current 完整字段单独置顶，必须逐项检查参与者、行动、结果、信息变化、状态变化与集尾钩子，不能只看标题或摘要。storylineDesign 只保留目标集与相邻集，避免在长篇中错读或猜键。首次创建或继续下一批时省略集号。故事线任务只调用这一个读取工具。',
         inputSchema: storylineGetContextArgumentsSchema.shape,
       },
       async (arguments_) =>
@@ -804,6 +804,10 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             arguments_.focusEpisodeNumbers,
           );
           return {
+            nextRequiredAction:
+              arguments_.focusEpisodeNumbers === undefined
+                ? '根据正式覆盖范围创建或追加故事线，并实际保存正式版本。'
+                : '这是局部修订任务。逐字段核对 revisionTargets.events[].current，并调用 storyline.revise_design 成功保存；只读取、分析或口头判断不算完成。',
             characterDesign:
               context.characters === null || context.characterRelationships === null
                 ? null
@@ -843,7 +847,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyline.revise_design',
       {
         description:
-          '仅修改已存在正式故事线中的事件字段。eventKey 必须从 storyline.get_context 返回的 revisionTargets 原样复制，不能根据标题或集号自拟；只提交用户要求变化的 updates，不能提交 episodeNumber 或 sequenceInEpisode。当前字段与新要求不冲突时必须逐字保留。stateChanges 只提交要修改的 kind；knowledgeChange 只提交变化的子字段。用户没有明确要求修改故事线总纲时绝不能提交 summary。服务端合并整份版本后重新校验并原子保存。修订失败时按错误给出的真实 eventKey 纠正一次，不得改用 storyline.save_design。本工具与完整保存共用本轮最多两次调用上限。',
+          '仅修改已存在正式故事线中的事件字段。eventKey 必须从 storyline.get_context 返回的 revisionTargets 原样复制，不能根据标题或集号自拟；current 是该事件的真实完整现状，必须逐字段对照用户要求，不能用标题相似代替正文核对，也不能把“签名被撕去”等同于“露出陌生签名”。只提交用户要求变化的 updates，不能提交 episodeNumber 或 sequenceInEpisode。当前字段与新要求不冲突时必须逐字保留。stateChanges 只提交要修改的 kind；knowledgeChange 只提交变化的子字段。用户没有明确要求修改故事线总纲时绝不能提交 summary。服务端合并整份版本后重新校验并原子保存。用户要求修改或保存且 current 存在任一不符时，本轮必须成功调用本工具；只读取和口头判断不算完成。修订失败时按错误给出的真实 eventKey 纠正一次，不得改用 storyline.save_design。本工具与完整保存共用本轮最多两次调用上限。',
         inputSchema: storylineReviseDesignArgumentsSchema.shape,
       },
       async (arguments_) =>

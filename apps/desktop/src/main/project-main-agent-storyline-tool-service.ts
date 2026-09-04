@@ -449,6 +449,7 @@ export function createStorylineContextView(
       events: current.content.events
         .filter((event) => event.episodeNumber === episodeNumber)
         .map((event) => ({
+          current: event,
           eventKey: event.eventKey,
           sequenceInEpisode: event.sequenceInEpisode,
           title: event.title,

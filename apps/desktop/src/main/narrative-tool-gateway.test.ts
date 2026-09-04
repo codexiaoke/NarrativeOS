@@ -866,10 +866,16 @@ describe('NarrativeToolGateway', () => {
       catalog.tools.find((tool) => tool.name === 'storyline.get_context')?.description,
     ).toContain('revisionTargets');
     expect(
+      catalog.tools.find((tool) => tool.name === 'storyline.get_context')?.description,
+    ).toContain('current 完整字段');
+    expect(
       JSON.stringify(
         catalog.tools.find((tool) => tool.name === 'storyline.get_context')?.inputSchema,
       ),
     ).toContain('focusEpisodeNumbers');
+    expect(
+      catalog.tools.find((tool) => tool.name === 'storyline.revise_design')?.description,
+    ).toContain('只读取和口头判断不算完成');
     expect(
       catalog.tools.find((tool) => tool.name === 'screenplay.get_context')?.description,
     ).toContain('revisionTargets');

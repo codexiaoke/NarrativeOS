@@ -433,8 +433,18 @@ describe('mergeStorylineDesignContent', () => {
       {
         episodeNumber: 2,
         events: [
-          { eventKey: 'ep002-discovery', sequenceInEpisode: 1, title: '第1个事件' },
-          { eventKey: 'ep002-choice', sequenceInEpisode: 2, title: '第2个事件' },
+          {
+            current: secondEpisode.events[0],
+            eventKey: 'ep002-discovery',
+            sequenceInEpisode: 1,
+            title: '第1个事件',
+          },
+          {
+            current: secondEpisode.events[1],
+            eventKey: 'ep002-choice',
+            sequenceInEpisode: 2,
+            title: '第2个事件',
+          },
         ],
       },
     ]);
