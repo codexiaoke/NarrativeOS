@@ -59,6 +59,7 @@ import {
   ProjectMainAgentCharacterToolService,
 } from './project-main-agent-character-tool-service';
 import {
+  characterVisualRestoreVersionArgumentsSchema,
   characterVisualRevisePromptArgumentsSchema,
   characterVisualSaveArgumentsSchema,
   ProjectMainAgentCharacterVisualToolService,
@@ -806,6 +807,15 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         inputSchema: characterVisualRevisePromptArgumentsSchema.shape,
       },
       async (arguments_) => runTool(() => mainAgentCharacterVisual.revisePrompt(arguments_)),
+    );
+    server.registerTool(
+      'character_visual.restore_version',
+      {
+        description:
+          '仅当用户明确要求恢复人物视觉历史版本时调用。把指定旧版本的完整内容原样恢复为新的当前版本，保留旧版本和之后版本的历史；sourceVersionNumber 使用用户可见的普通版本号。',
+        inputSchema: characterVisualRestoreVersionArgumentsSchema.shape,
+      },
+      async (arguments_) => runTool(() => mainAgentCharacterVisual.restoreVersion(arguments_)),
     );
     server.registerTool(
       'narrative.list_storyline',

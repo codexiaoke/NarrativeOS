@@ -1,6 +1,7 @@
 export const NARRATIVE_SKILL_TOOL_GROUPS = {
   'character-visual-development': [
     'character_visual.get_context',
+    'character_visual.restore_version',
     'character_visual.save_design',
     'character_visual.revise_prompt',
   ],
@@ -40,6 +41,7 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
 export const NARRATIVE_WRITE_TOOL_NAMES = [
+  'character_visual.restore_version',
   'character_visual.save_design',
   'character_visual.revise_prompt',
   'characters.save_design',

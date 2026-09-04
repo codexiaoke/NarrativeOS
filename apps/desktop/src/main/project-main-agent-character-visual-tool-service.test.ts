@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ProjectAgentToolError } from './project-agent-query-service';
 import {
+  characterVisualRestoreVersionArgumentsSchema,
   characterVisualRevisePromptArgumentsSchema,
   characterVisualSaveArgumentsSchema,
   ProjectMainAgentCharacterVisualToolService,
@@ -106,6 +107,46 @@ describe('ProjectMainAgentCharacterVisualToolService', () => {
           projectId,
           providerId: 'xiaomi',
           skillName: 'character-visual-development',
+        }),
+      }),
+    );
+  });
+
+  it('restores a user-visible character visual version without exposing internal ids', async () => {
+    const request = vi.fn(
+      async (input: { readonly operation: string; readonly requestId: string }) => ({
+        error: {
+          code: 'CONFLICT' as const,
+          message: '测试停止在内核边界。',
+          retryable: false,
+          traceId: input.requestId,
+        },
+        ok: false as const,
+        operation: input.operation as 'creativeDocument.restoreCharacterVisualVersion',
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: input.requestId,
+      }),
+    );
+    const service = new ProjectMainAgentCharacterVisualToolService(
+      { request } as unknown as KernelClient,
+      projectId,
+      { modelId: 'mimo-v2.5-pro', provider: 'xiaomi', reasoningEffort: 'xhigh' },
+      async () => context(),
+    );
+    const input = characterVisualRestoreVersionArgumentsSchema.parse({
+      changeKey: 'restore-visual-v2',
+      instruction: '恢复误操作前的第2版人物视觉内容。',
+      sourceVersionNumber: 2,
+    });
+
+    await expect(service.restoreVersion(input)).rejects.toBeInstanceOf(ProjectAgentToolError);
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: 'creativeDocument.restoreCharacterVisualVersion',
+        payload: expect.objectContaining({
+          expectedCurrentVersionId: '20000000-0000-4000-8000-000000000001',
+          projectId,
+          sourceVersionNumber: 2,
         }),
       }),
     );

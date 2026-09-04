@@ -94,8 +94,29 @@ describe('character visual documents', () => {
     });
     expect(revisedPrompt?.basePositivePrompt).toContain('二维动漫角色设定图');
 
+    const restored = await fixture.visuals.restoreVersion({
+      changeSummary: '恢复误修改前的人物视觉版本。',
+      expectedCurrentVersionId: revised.document.current.versionId,
+      idempotencyKey: randomUUID(),
+      modelId: 'mimo-v2.5-pro',
+      projectId: fixture.projectId,
+      providerId: 'xiaomi',
+      skillName: 'character-visual-development',
+      skillVersion: '1',
+      sourceVersionNumber: 1,
+    });
+    expect(restored.document.current).toMatchObject({
+      changeSet: {
+        kind: 'restore-version',
+        sourceVersionId: written.document.current.versionId,
+      },
+      content: written.document.current.content,
+      parentVersionId: revised.document.current.versionId,
+      versionNumber: 3,
+    });
+
     await expect(fixture.stories.readContext(fixture.projectId)).resolves.toMatchObject({
-      characterVisual: { current: { versionNumber: 2 } },
+      characterVisual: { current: { versionNumber: 3 } },
     });
     await fixture.projects.close();
   });

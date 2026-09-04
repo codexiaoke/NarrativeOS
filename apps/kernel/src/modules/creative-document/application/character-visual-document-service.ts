@@ -8,6 +8,7 @@ import {
   type CharacterVisualDirection,
   type CharacterVisualDocumentContent,
   type CharacterVisualMedium,
+  type CreativeDocumentRestoreCharacterVisualVersionRequest,
   type CreativeDocumentReviseCharacterVisualPromptRequest,
   type CreativeDocumentWriteCharacterVisualsRequest,
   type MainAgentCharacterDesignItem,
@@ -305,6 +306,50 @@ export class CharacterVisualDocumentService {
       content,
       dependencies: typed.current.dependencies,
       documentId: typed.documentId,
+      documentKey: 'main',
+      documentType: 'character_visual',
+      expectedCurrentVersionId: input.expectedCurrentVersionId,
+      idempotencyKey: input.idempotencyKey,
+      modelId: input.modelId,
+      projectId: input.projectId,
+      providerId: input.providerId,
+      skillName: input.skillName,
+      skillVersion: input.skillVersion,
+    });
+    return commitResult(
+      characterVisualCreativeDocumentSchema.parse(result.document),
+      result.replayed,
+    );
+  }
+
+  public async restoreVersion(
+    input: CreativeDocumentRestoreCharacterVisualVersionRequest['payload'],
+  ) {
+    const current = await this.documents.getCurrentByKey(
+      input.projectId,
+      'character_visual',
+      'main',
+    );
+    if (current === undefined) {
+      throw new CreativeDocumentError('DEPENDENCY_ERROR', '当前项目还没有可恢复的人物视觉版本。');
+    }
+    assertExpectedVersion(current, input.expectedCurrentVersionId);
+    const versions = await this.documents.listVersions(input.projectId, current.documentId);
+    const source = versions.find((version) => version.versionNumber === input.sourceVersionNumber);
+    if (source === undefined) {
+      throw new CreativeDocumentError('NOT_FOUND', '没有找到要恢复的人物视觉历史版本。');
+    }
+    if (source.versionId === current.current.versionId) {
+      throw new CreativeDocumentError('VALIDATION_ERROR', '当前已经是指定的人物视觉版本。');
+    }
+    const content = characterVisualDocumentContentSchema.parse(source.content);
+    const result = await this.documents.commit({
+      authorType: 'agent',
+      changeSet: { kind: 'restore-version', sourceVersionId: source.versionId },
+      changeSummary: input.changeSummary,
+      content,
+      dependencies: source.dependencies,
+      documentId: current.documentId,
       documentKey: 'main',
       documentType: 'character_visual',
       expectedCurrentVersionId: input.expectedCurrentVersionId,

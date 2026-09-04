@@ -61,7 +61,7 @@ const MAX_VISIBLE_CHAT_WRITE_CORRECTION_PROMPTS = 3;
 const PROVIDER_API_KEY_ENV = 'NARRATIVEOS_DSH_PROVIDER_API_KEY';
 
 const MAIN_AGENT_READ_ONLY_AND_MEDIA_ROUTING_PROMPT =
-  '用户询问 ComfyUI 连接、生成服务、工作流、预设、提示词模板、生成准备、任务、候选或素材状态，以及要求真实生成图片或视频、取消、重试或采用候选时，都选择 media-generation；询问“有没有准备好”不是要求重建人物视觉设计。用户只要求查看、检查、审查、分析、讨论、说明或询问状态时，只能调用读取和检查工具；除非用户同时明确要求创建、修改、保存、生成、取消、重试或采用，否则绝不得调用任何写入工具。“先不要生成”不是写入授权。';
+  '用户询问 ComfyUI 连接、生成服务、工作流、预设、提示词模板、生成准备、任务、候选或素材状态，以及要求真实生成图片或视频、取消、重试或采用候选时，都选择 media-generation；询问“有没有准备好”不是要求重建人物视觉设计。用户明确要求恢复人物视觉历史版本时选择 character-visual-development。用户只要求查看、检查、审查、分析、讨论、说明或询问状态时，只能调用读取和检查工具；除非用户同时明确要求创建、修改、保存、生成、取消、重试、采用、恢复或回退，否则绝不得调用任何写入工具。“先不要生成”不是写入授权。';
 
 export const MAIN_AGENT_SYSTEM_PROMPT =
   MAIN_AGENT_READ_ONLY_AND_MEDIA_ROUTING_PROMPT +
@@ -1549,7 +1549,7 @@ function isNarrativeWriteToolName(actual: string): boolean {
 
 export function requestsFormalWrite(text: string): boolean {
   const withoutNegatedActions = text.replaceAll(
-    /(?:先)?(?:不要|不用|无需|别)(?:再|直接|现在|先)?(?:实际)?(?:修改|修正|调整|重写|改写|保存|写入|生成|创建|新建|取消|重试|采用|采纳)/gu,
+    /(?:先)?(?:不要|不用|无需|别)(?:再|直接|现在|先)?(?:实际)?(?:修改|修正|调整|重写|改写|保存|写入|生成|创建|新建|取消|重试|采用|采纳|恢复|回退)/gu,
     '',
   );
   const hasInspectionIntent =
@@ -1557,7 +1557,7 @@ export function requestsFormalWrite(text: string): boolean {
       text,
     );
   const hasNonGenerationWrite =
-    /(?:创作|写出|写一|新建|创建|新增|补充|扩写|重写|改写|修改|修正|调整|优化|完善|重构|返修|保存|写入|删除|移除|取消|重试|采用|采纳)/u.test(
+    /(?:创作|写出|写一|新建|创建|新增|补充|扩写|重写|改写|修改|修正|调整|优化|完善|重构|返修|保存|写入|删除|移除|取消|重试|采用|采纳|恢复|回退)/u.test(
       withoutNegatedActions,
     );
   const requestsActualGeneration =

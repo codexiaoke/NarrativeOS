@@ -5,9 +5,11 @@ import {
   characterImageViewSchema,
   characterPromptEditScopeSchema,
   characterVisualDirectionSchema,
+  createCreativeDocumentRestoreCharacterVisualVersionRequest,
   createCreativeDocumentReviseCharacterVisualPromptRequest,
   createCreativeDocumentWriteCharacterVisualsRequest,
   creativeDocumentReviseCharacterVisualPromptResponseSchema,
+  creativeDocumentRestoreCharacterVisualVersionResponseSchema,
   creativeDocumentWriteCharacterVisualsResponseSchema,
   projectVisualProfileSchema,
   type SeriesCreativeDocumentContext,
@@ -96,6 +98,14 @@ export const characterVisualRevisePromptArgumentsSchema = z
     }
   });
 
+export const characterVisualRestoreVersionArgumentsSchema = z
+  .object({
+    changeKey: changeKeySchema,
+    instruction: z.string().trim().min(1).max(4_000),
+    sourceVersionNumber: z.number().int().min(1),
+  })
+  .strict();
+
 export class ProjectMainAgentCharacterVisualToolService {
   public constructor(
     private readonly kernel: KernelClient,
@@ -183,6 +193,40 @@ export class ProjectMainAgentCharacterVisualToolService {
     return {
       contractVersion: 1,
       message: '人物图片提示词已经按指定范围保存为新版本，原始编译稿仍然保留。',
+      ...response.result,
+    };
+  }
+
+  public async restoreVersion(input: z.infer<typeof characterVisualRestoreVersionArgumentsSchema>) {
+    const projectId = this.requireProject();
+    const context = await this.loadContext();
+    if (context.characterVisual === null || context.characterVisual === undefined) {
+      throw new ProjectAgentToolError(
+        'CHARACTER_VISUAL_REQUIRED',
+        '当前项目还没有可恢复的人物视觉版本。',
+      );
+    }
+    const response = creativeDocumentRestoreCharacterVisualVersionResponseSchema.parse(
+      await this.kernel.request(
+        createCreativeDocumentRestoreCharacterVisualVersionRequest(randomUUID(), {
+          changeSummary: input.instruction,
+          expectedCurrentVersionId: context.characterVisual.current.versionId,
+          idempotencyKey: stableUuid(`${projectId}:character-visual-restore:${input.changeKey}`),
+          modelId: this.modelSelection.modelId,
+          projectId,
+          providerId: this.modelSelection.provider,
+          skillName: 'character-visual-development',
+          skillVersion: '1',
+          sourceVersionNumber: input.sourceVersionNumber,
+        }),
+      ),
+    );
+    if (!response.ok) {
+      throw new ProjectAgentToolError(response.error.code, response.error.message);
+    }
+    return {
+      contractVersion: 1,
+      message: `已将第 ${String(input.sourceVersionNumber)} 版人物视觉内容恢复为新的当前版本，之后的历史版本仍然保留。`,
       ...response.result,
     };
   }

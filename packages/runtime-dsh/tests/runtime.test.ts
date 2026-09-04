@@ -141,6 +141,9 @@ test('keeps the base prompt focused on dynamic skills and formal writes', () => 
     '询问 ComfyUI 连接、生成服务、工作流、预设、提示词模板、生成准备',
   );
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('“先不要生成”不是写入授权');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
+    '明确要求恢复人物视觉历史版本时选择 character-visual-development',
+  );
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('要求补时长、补场、扩写、重写、返修');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('即使用户把剧本口语化称为“剧情”');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('结合“已写内容、时长、场次、对白、表演”等对象判断');
@@ -269,6 +272,7 @@ test('forbids character visual writes during read-only inspection', async () => 
     '询问 ComfyUI、工作流、提示词模板或生成准备是否就绪时不使用本 Skill',
   );
   expect(skillDocument).toContain('均不构成写入授权');
+  expect(skillDocument).toContain('恢复会复制旧版完整内容形成一个新的当前版本');
 });
 
 function modelConfigurationProvider(settings: TextModelSettings = TEST_SETTINGS) {

@@ -11,6 +11,7 @@ import {
   ARTIFACT_TRASH_OPERATION,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_OPERATION,
   CREATIVE_DOCUMENT_CHECK_STORY_CONTINUITY_OPERATION,
+  CREATIVE_DOCUMENT_RESTORE_CHARACTER_VISUAL_VERSION_OPERATION,
   CREATIVE_DOCUMENT_REVISE_CHARACTER_VISUAL_PROMPT_OPERATION,
   CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION,
   CREATIVE_DOCUMENT_PATCH_STORY_OPERATION,
@@ -195,6 +196,7 @@ import {
   creativeDocumentCheckStoryContinuityRequestSchema,
   creativeDocumentReviseCharacterVisualPromptRequestSchema,
   creativeDocumentGetSeriesContextRequestSchema,
+  creativeDocumentRestoreCharacterVisualVersionRequestSchema,
   creativeDocumentPatchStoryRequestSchema,
   creativeDocumentWriteCharactersRequestSchema,
   creativeDocumentWriteStoryRequestSchema,
@@ -818,6 +820,14 @@ export async function createKernelService(options: {
       creativeDocumentWriteCharacterVisualsRequestSchema.shape.payload.parse(payload),
     );
   });
+  commandBus.register(
+    CREATIVE_DOCUMENT_RESTORE_CHARACTER_VISUAL_VERSION_OPERATION,
+    async (payload) => {
+      return characterVisualDocuments.restoreVersion(
+        creativeDocumentRestoreCharacterVisualVersionRequestSchema.shape.payload.parse(payload),
+      );
+    },
+  );
   commandBus.register(
     CREATIVE_DOCUMENT_REVISE_CHARACTER_VISUAL_PROMPT_OPERATION,
     async (payload) => {
@@ -1858,6 +1868,7 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION ||
     operation === CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION ||
     operation === CREATIVE_DOCUMENT_WRITE_CHARACTER_VISUALS_OPERATION ||
+    operation === CREATIVE_DOCUMENT_RESTORE_CHARACTER_VISUAL_VERSION_OPERATION ||
     operation === CREATIVE_DOCUMENT_REVISE_CHARACTER_VISUAL_PROMPT_OPERATION ||
     operation === NARRATIVE_INITIALIZE_OPERATION ||
     operation === NARRATIVE_COMMIT_MAIN_AGENT_CHARACTER_DESIGN_OPERATION ||

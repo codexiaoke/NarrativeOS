@@ -799,6 +799,7 @@ describe('NarrativeToolGateway', () => {
     expect(catalog.tools.map((tool) => tool.name).toSorted()).toEqual(
       [
         'character_visual.get_context',
+        'character_visual.restore_version',
         'character_visual.revise_prompt',
         'character_visual.save_design',
         'characters.save_design',
@@ -853,7 +854,7 @@ describe('NarrativeToolGateway', () => {
         'storyboard.start_scene_shots',
       ].toSorted(),
     );
-    expect(catalog.tools).toHaveLength(53);
+    expect(catalog.tools).toHaveLength(54);
     expect(catalog.tools.map((tool) => tool.name).join('\n')).not.toMatch(
       /^(?:script\.(?:start_|review_episode_candidate)|workflow\.)/mu,
     );
@@ -1341,6 +1342,7 @@ describe('NarrativeToolGateway', () => {
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
       [
         'character_visual.get_context',
+        'character_visual.restore_version',
         'character_visual.revise_prompt',
         'character_visual.save_design',
         'skill.activate',

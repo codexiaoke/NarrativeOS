@@ -15,6 +15,8 @@ export const CREATIVE_DOCUMENT_WRITE_CHARACTER_VISUALS_OPERATION =
   'creativeDocument.writeCharacterVisuals' as const;
 export const CREATIVE_DOCUMENT_REVISE_CHARACTER_VISUAL_PROMPT_OPERATION =
   'creativeDocument.reviseCharacterVisualPrompt' as const;
+export const CREATIVE_DOCUMENT_RESTORE_CHARACTER_VISUAL_VERSION_OPERATION =
+  'creativeDocument.restoreCharacterVisualVersion' as const;
 
 export const characterVisualSkillNameSchema = z.literal('character-visual-development');
 export const characterVisualMediumSchema = z.enum([
@@ -247,6 +249,21 @@ export const creativeDocumentReviseCharacterVisualPromptRequestSchema = z
   })
   .strict();
 
+export const creativeDocumentRestoreCharacterVisualVersionRequestSchema = z
+  .object({
+    operation: z.literal(CREATIVE_DOCUMENT_RESTORE_CHARACTER_VISUAL_VERSION_OPERATION),
+    payload: z
+      .object({
+        ...writeMetadataShape,
+        expectedCurrentVersionId: z.uuid(),
+        sourceVersionNumber: z.number().int().min(1),
+      })
+      .strict(),
+    protocolVersion: protocolVersionSchema,
+    requestId: requestIdSchema,
+  })
+  .strict();
+
 const characterVisualCommitResultSchema = z
   .object({
     characterCount: z.number().int().min(1).max(200),
@@ -285,6 +302,9 @@ export const creativeDocumentWriteCharacterVisualsResponseSchema = responseSchem
 export const creativeDocumentReviseCharacterVisualPromptResponseSchema = responseSchema(
   CREATIVE_DOCUMENT_REVISE_CHARACTER_VISUAL_PROMPT_OPERATION,
 );
+export const creativeDocumentRestoreCharacterVisualVersionResponseSchema = responseSchema(
+  CREATIVE_DOCUMENT_RESTORE_CHARACTER_VISUAL_VERSION_OPERATION,
+);
 
 export type ProjectVisualProfile = z.infer<typeof projectVisualProfileSchema>;
 export type CharacterVisualMedium = z.infer<typeof characterVisualMediumSchema>;
@@ -296,6 +316,9 @@ export type CreativeDocumentWriteCharacterVisualsRequest = z.infer<
 >;
 export type CreativeDocumentReviseCharacterVisualPromptRequest = z.infer<
   typeof creativeDocumentReviseCharacterVisualPromptRequestSchema
+>;
+export type CreativeDocumentRestoreCharacterVisualVersionRequest = z.infer<
+  typeof creativeDocumentRestoreCharacterVisualVersionRequestSchema
 >;
 
 export function createCreativeDocumentWriteCharacterVisualsRequest(
@@ -316,6 +339,18 @@ export function createCreativeDocumentReviseCharacterVisualPromptRequest(
 ) {
   return creativeDocumentReviseCharacterVisualPromptRequestSchema.parse({
     operation: CREATIVE_DOCUMENT_REVISE_CHARACTER_VISUAL_PROMPT_OPERATION,
+    payload,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createCreativeDocumentRestoreCharacterVisualVersionRequest(
+  requestId: string,
+  payload: CreativeDocumentRestoreCharacterVisualVersionRequest['payload'],
+) {
+  return creativeDocumentRestoreCharacterVisualVersionRequestSchema.parse({
+    operation: CREATIVE_DOCUMENT_RESTORE_CHARACTER_VISUAL_VERSION_OPERATION,
     payload,
     protocolVersion: PROTOCOL_VERSION,
     requestId,
