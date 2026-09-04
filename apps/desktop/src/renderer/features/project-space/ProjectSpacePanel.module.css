@@ -1219,6 +1219,56 @@
   line-height: var(--nos-line-height-body);
 }
 
+.mediaCatalogGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: var(--nos-space-3);
+}
+
+.mediaCatalogCard {
+  min-width: 0;
+  padding: var(--nos-space-4);
+  border: 1px solid var(--nos-sys-color-border-subtle);
+  border-radius: var(--nos-radius-lg);
+  background: var(--nos-sys-color-surface-panel);
+}
+
+.mediaCatalogCard header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nos-space-2);
+}
+
+.mediaCatalogCard header span {
+  color: var(--nos-sys-color-accent-text);
+  font: var(--nos-font-ui-caption);
+  font-weight: var(--nos-font-weight-medium);
+}
+
+.mediaCatalogCard h3 {
+  margin: var(--nos-space-2) 0 0;
+  color: var(--nos-sys-color-text-primary);
+  font: var(--nos-font-ui-title-sm);
+}
+
+.mediaCatalogCard > p,
+.mediaCatalogCard > small,
+.mediaCatalogCard header small {
+  color: var(--nos-sys-color-text-muted);
+  font: var(--nos-font-ui-caption);
+  line-height: var(--nos-line-height-body);
+}
+
+.mediaCatalogCard > p {
+  margin-top: var(--nos-space-2);
+}
+
+.mediaCatalogCard > small {
+  display: block;
+  margin-top: var(--nos-space-3);
+}
+
 .characterMediaGrid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));

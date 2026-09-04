@@ -261,6 +261,24 @@ import {
   productionPrepareSceneMediaHandoffResponseSchema,
 } from './media-generation-handoff';
 import {
+  mediaGenerationAdoptCandidateRequestSchema,
+  mediaGenerationAdoptCandidateResponseSchema,
+  mediaGenerationCancelJobRequestSchema,
+  mediaGenerationCancelJobResponseSchema,
+  mediaGenerationCreateJobRequestSchema,
+  mediaGenerationCreateJobResponseSchema,
+  mediaGenerationGetWorkspaceRequestSchema,
+  mediaGenerationGetWorkspaceResponseSchema,
+  mediaGenerationMarkConnectionCheckedRequestSchema,
+  mediaGenerationMarkConnectionCheckedResponseSchema,
+  mediaGenerationSaveConnectionRequestSchema,
+  mediaGenerationSaveConnectionResponseSchema,
+  mediaGenerationSavePresetRequestSchema,
+  mediaGenerationSavePresetResponseSchema,
+  mediaGenerationSavePromptTemplateRequestSchema,
+  mediaGenerationSavePromptTemplateResponseSchema,
+} from './media-generation';
+import {
   productionCancelScenePanelImageGenerationRequestSchema,
   productionCancelScenePanelImageGenerationResponseSchema,
   productionGetScenePanelImageGenerationRequestSchema,
@@ -580,6 +598,14 @@ export const kernelRequestSchema = z.union([
   executionRevokeWorkflowProfileRequestSchema,
   executionGetWorkflowCatalogRequestSchema,
   executionMatchWorkflowProfilesRequestSchema,
+  mediaGenerationGetWorkspaceRequestSchema,
+  mediaGenerationSaveConnectionRequestSchema,
+  mediaGenerationMarkConnectionCheckedRequestSchema,
+  mediaGenerationSavePromptTemplateRequestSchema,
+  mediaGenerationSavePresetRequestSchema,
+  mediaGenerationCreateJobRequestSchema,
+  mediaGenerationCancelJobRequestSchema,
+  mediaGenerationAdoptCandidateRequestSchema,
 ]);
 
 export const kernelResponseSchema = z.union([
@@ -748,6 +774,14 @@ export const kernelResponseSchema = z.union([
   executionRevokeWorkflowProfileResponseSchema,
   executionGetWorkflowCatalogResponseSchema,
   executionMatchWorkflowProfilesResponseSchema,
+  mediaGenerationGetWorkspaceResponseSchema,
+  mediaGenerationSaveConnectionResponseSchema,
+  mediaGenerationMarkConnectionCheckedResponseSchema,
+  mediaGenerationSavePromptTemplateResponseSchema,
+  mediaGenerationSavePresetResponseSchema,
+  mediaGenerationCreateJobResponseSchema,
+  mediaGenerationCancelJobResponseSchema,
+  mediaGenerationAdoptCandidateResponseSchema,
 ]);
 
 export type KernelRequest = z.infer<typeof kernelRequestSchema>;

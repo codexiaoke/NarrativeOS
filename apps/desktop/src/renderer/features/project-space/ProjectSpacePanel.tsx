@@ -12,6 +12,7 @@ import type {
   CharacterVisualCreativeDocument,
   EpisodeScreenplayDocumentContent,
   MainAgentCharacterDesignSnapshot,
+  MediaGenerationWorkspace,
   PlotPlanDraft,
   PlotPlanSnapshot,
   ProjectSummary,
@@ -1543,6 +1544,7 @@ function ProjectSpaceContent({
         bridge={bridge}
         error={sceneImageGenerationError}
         imageRun={data.imageRun}
+        mediaWorkspace={data.mediaWorkspace}
         outdatedImageRun={data.outdatedImageRun}
         onCancel={onCancelSceneImageGeneration}
         onOpenModelSettings={onOpenModelSettings}
@@ -7241,7 +7243,7 @@ function ScreenplayGenerationContent({
   tabId,
   workspace,
 }: {
-  readonly tabId: ProjectSpaceTabId;
+  readonly tabId: 'generation-history' | 'generation-results' | 'pending';
   readonly workspace: ScreenplayAgentWorkspace;
 }) {
   const batch = workspace.generationBatch;
@@ -7307,6 +7309,7 @@ function MediaGenerationContent({
   bridge,
   error,
   imageRun,
+  mediaWorkspace,
   outdatedImageRun,
   onCancel,
   onOpenModelSettings,
@@ -7321,6 +7324,7 @@ function MediaGenerationContent({
   readonly bridge: ProjectSpaceBridge;
   readonly error: string | null;
   readonly imageRun: ScenePanelImageGenerationRun | null;
+  readonly mediaWorkspace: MediaGenerationWorkspace;
   readonly outdatedImageRun: ScenePanelImageGenerationRun | null;
   readonly onCancel: (runId: string) => Promise<void>;
   readonly onOpenModelSettings?: (() => void) | undefined;
@@ -7331,28 +7335,18 @@ function MediaGenerationContent({
   readonly tabId: ProjectSpaceTabId;
   readonly workspace: SceneMediaGenerationWorkspace;
 }) {
-  const handoff = workspace.currentHandoff;
-  if (tabId === 'generation-history') {
-    if (workspace.history.length === 0) {
-      return <EmptyState description="这场戏还没有生成准备历史。" />;
-    }
+  if (tabId === 'prompt-templates') {
+    return <MediaPromptTemplateCatalog workspace={mediaWorkspace} />;
+  }
+  if (tabId === 'media-library') {
     return (
-      <div className={css.stack}>
-        {workspace.history.map((entry) => (
-          <ContentCard
-            eyebrow={`第 ${String(entry.version)} 版 · ${mediaReadinessLabel(entry.readiness)}`}
-            key={entry.generationHandoffVersionId}
-            title={entry.reason}
-          >
-            <p>
-              {entry.units.filter((unit) => unit.kind === 'panel_image').length} 张关键画面 ·{' '}
-              {entry.units.filter((unit) => unit.kind === 'shot_video').length} 段镜头视频
-            </p>
-          </ContentCard>
-        ))}
-      </div>
+      <VersionedMediaLibrary bridge={bridge} projectId={projectId} workspace={mediaWorkspace} />
     );
   }
+  if (tabId === 'generation-tasks') {
+    return <UnifiedGenerationTaskList workspace={mediaWorkspace} />;
+  }
+  const handoff = workspace.currentHandoff;
   if (handoff === null) {
     return (
       <div className={css.stack}>
@@ -7362,56 +7356,40 @@ function MediaGenerationContent({
     );
   }
   const imageUnits = handoff.units.filter((unit) => unit.kind === 'panel_image');
-  if (tabId === 'generation-tasks') {
-    return (
-      <div className={css.stack}>
-        <MetricGrid
-          items={[
-            { label: '准备状态', value: mediaReadinessLabel(workspace.state) },
-            { label: '关键画面', value: String(imageUnits.length) },
-            {
-              label: '已生成',
-              value: `${String(imageRun?.progress.completed ?? 0)}/${String(imageUnits.length)}`,
-            },
-          ]}
-        />
-        <SceneImageGenerationControl
-          action={action}
-          error={error}
-          handoff={handoff}
-          onCancel={onCancel}
-          onOpenModelSettings={onOpenModelSettings}
-          onRetry={onRetry}
-          onStart={onStart}
-          outdatedImageRun={outdatedImageRun}
-          run={imageRun}
-          scriptSceneId={selectedSceneId}
-          workspaceState={workspace.state}
-        />
-        <WorkspaceState state={workspace.state} />
-        <ContentCard eyebrow={`第 ${String(handoff.version)} 版`} title={handoff.reason}>
-          <p>
-            {handoff.readiness === 'ready'
-              ? '正式分镜、节奏与连续性已锁定，可以选择外部图片或视频服务继续生成。'
-              : '先解决下面的问题；系统不会把不完整或过期的分镜交给外部服务。'}
-          </p>
-        </ContentCard>
-        <IssueList issues={workspace.issues} />
-      </div>
-    );
-  }
   return (
     <div className={css.stack}>
       <MetricGrid
         items={[
+          { label: '准备状态', value: mediaReadinessLabel(workspace.state) },
           { label: '关键画面', value: String(imageUnits.length) },
           {
-            label: '生成进度',
+            label: '已生成',
             value: `${String(imageRun?.progress.completed ?? 0)}/${String(imageUnits.length)}`,
           },
-          { label: '输出尺寸', value: generationOutputSize(handoff) },
         ]}
       />
+      <SceneImageGenerationControl
+        action={action}
+        error={error}
+        handoff={handoff}
+        onCancel={onCancel}
+        onOpenModelSettings={onOpenModelSettings}
+        onRetry={onRetry}
+        onStart={onStart}
+        outdatedImageRun={outdatedImageRun}
+        run={imageRun}
+        scriptSceneId={selectedSceneId}
+        workspaceState={workspace.state}
+      />
+      <WorkspaceState state={workspace.state} />
+      <ContentCard eyebrow={`第 ${String(handoff.version)} 版`} title={handoff.reason}>
+        <p>
+          {handoff.readiness === 'ready'
+            ? '正式分镜、节奏与连续性已锁定，可以选择外部图片或视频服务继续生成。'
+            : '先解决下面的问题；系统不会把不完整或过期的分镜交给外部服务。'}
+        </p>
+      </ContentCard>
+      <IssueList issues={workspace.issues} />
       {handoff.units.length === 0 ? (
         <EmptyState description="当前还没有可交付的生成规格，请先处理“准备”中的问题。" />
       ) : (
@@ -7425,6 +7403,267 @@ function MediaGenerationContent({
       )}
     </div>
   );
+}
+
+const MEDIA_CATALOG_PAGE_SIZE = 8;
+
+function MediaPromptTemplateCatalog({
+  workspace,
+}: {
+  readonly workspace: MediaGenerationWorkspace;
+}) {
+  const [page, setPage] = useState(0);
+  const pageCount = Math.max(
+    1,
+    Math.ceil(workspace.promptTemplates.length / MEDIA_CATALOG_PAGE_SIZE),
+  );
+  const visiblePage = Math.min(page, pageCount - 1);
+  const templates = workspace.promptTemplates.slice(
+    visiblePage * MEDIA_CATALOG_PAGE_SIZE,
+    (visiblePage + 1) * MEDIA_CATALOG_PAGE_SIZE,
+  );
+  return (
+    <div className={css.stack}>
+      <MetricGrid
+        items={[
+          { label: '提示词模板', value: String(workspace.promptTemplates.length) },
+          { label: '生成预设', value: String(workspace.presets.length) },
+          {
+            label: 'ComfyUI 连接',
+            value: String(
+              workspace.connections.filter((connection) => connection.status === 'available')
+                .length,
+            ),
+          },
+        ]}
+      />
+      <ContentCard eyebrow="模板关系" title="提示词、工作流与预设分开管理">
+        <p>
+          提示词决定生成什么，ComfyUI
+          工作流决定如何生成，生成预设把两者和尺寸、候选数量等参数组合起来。
+        </p>
+      </ContentCard>
+      {templates.length === 0 ? (
+        <EmptyState description="当前项目还没有图片或视频提示词模板。" />
+      ) : (
+        <div className={css.mediaCatalogGrid}>
+          {templates.map((template) => (
+            <article className={css.mediaCatalogCard} key={template.id}>
+              <header>
+                <span>{mediaPromptScopeLabel(template.scope)}</span>
+                <small>{template.sourceType === 'builtin' ? '系统内置' : '我的模板'}</small>
+              </header>
+              <h3>{template.name}</h3>
+              <p>
+                第 {String(template.current.version)} 版 · {mediaKindLabel(template.mediaKind)}
+              </p>
+              <details className={css.characterPrompt}>
+                <summary>查看正向提示词</summary>
+                <p>{template.current.positiveTemplate}</p>
+              </details>
+              <details className={css.characterPrompt}>
+                <summary>查看负向提示词</summary>
+                <p>{template.current.negativeTemplate || '当前未设置负向提示词。'}</p>
+              </details>
+              <small>{template.current.changeSummary}</small>
+            </article>
+          ))}
+        </div>
+      )}
+      <PreviewPagination
+        ariaLabel="提示词模板分页"
+        onPageChange={setPage}
+        page={visiblePage}
+        pageCount={pageCount}
+      />
+    </div>
+  );
+}
+
+function VersionedMediaLibrary({
+  bridge,
+  projectId,
+  workspace,
+}: {
+  readonly bridge: ProjectSpaceBridge;
+  readonly projectId: string;
+  readonly workspace: MediaGenerationWorkspace;
+}) {
+  const [page, setPage] = useState(0);
+  const pageCount = Math.max(1, Math.ceil(workspace.assets.length / MEDIA_CATALOG_PAGE_SIZE));
+  const visiblePage = Math.min(page, pageCount - 1);
+  const assets = workspace.assets.slice(
+    visiblePage * MEDIA_CATALOG_PAGE_SIZE,
+    (visiblePage + 1) * MEDIA_CATALOG_PAGE_SIZE,
+  );
+  const pendingCandidates = workspace.jobs.flatMap((job) =>
+    job.candidates.filter((candidate) => candidate.status === 'pending'),
+  );
+  return (
+    <div className={css.stack}>
+      <MetricGrid
+        items={[
+          { label: '正式素材', value: String(workspace.assets.length) },
+          { label: '待选择候选', value: String(pendingCandidates.length) },
+          { label: '业务绑定', value: String(workspace.bindings.length) },
+        ]}
+      />
+      {assets.length === 0 ? (
+        <EmptyState description="生成结果采用后会成为有版本、可回退的正式素材。" />
+      ) : (
+        <div className={css.mediaCatalogGrid}>
+          {assets.map((asset) => {
+            const binding = workspace.bindings.find((entry) => entry.assetId === asset.id);
+            return (
+              <article className={css.mediaCatalogCard} key={asset.id}>
+                <ManagedMediaPreview
+                  artifactId={asset.current.artifactId}
+                  bridge={bridge}
+                  expectedSha256={null}
+                  label={asset.name}
+                  projectId={projectId}
+                />
+                <header>
+                  <span>{mediaKindLabel(asset.mediaKind)}</span>
+                  <small>第 {String(asset.current.version)} 版</small>
+                </header>
+                <h3>{asset.name}</h3>
+                <p>
+                  {binding === undefined
+                    ? '尚未绑定业务对象'
+                    : `${mediaTargetTypeLabel(binding.targetType)} · ${binding.role}`}
+                </p>
+              </article>
+            );
+          })}
+        </div>
+      )}
+      <PreviewPagination
+        ariaLabel="正式素材分页"
+        onPageChange={setPage}
+        page={visiblePage}
+        pageCount={pageCount}
+      />
+      {pendingCandidates.length > 0 && (
+        <ContentCard eyebrow="候选区" title={`${String(pendingCandidates.length)} 个结果等待采用`}>
+          <p>候选结果不会自动覆盖人物、场景或分镜；采用后才会进入正式素材版本。</p>
+        </ContentCard>
+      )}
+    </div>
+  );
+}
+
+function ManagedMediaPreview({
+  artifactId,
+  bridge,
+  expectedSha256,
+  label,
+  projectId,
+}: {
+  readonly artifactId: string;
+  readonly bridge: ProjectSpaceBridge;
+  readonly expectedSha256: string | null;
+  readonly label: string;
+  readonly projectId: string;
+}) {
+  const preview = useVerifiedArtifactPreview({
+    artifactId,
+    bridge,
+    expectedSha256,
+    projectId,
+  });
+  return (
+    <div className={css.mediaResultPreview} data-preview-state={preview.status}>
+      {preview.url === null ? <span>正在准备预览…</span> : <img alt={label} src={preview.url} />}
+    </div>
+  );
+}
+
+function UnifiedGenerationTaskList({
+  workspace,
+}: {
+  readonly workspace: MediaGenerationWorkspace;
+}) {
+  const activeCount = workspace.jobs.filter(
+    (job) => !['canceled', 'completed', 'failed'].includes(job.status),
+  ).length;
+  return (
+    <div className={css.stack}>
+      <MetricGrid
+        items={[
+          { label: '全部任务', value: String(workspace.jobs.length) },
+          { label: '正在处理', value: String(activeCount) },
+          {
+            label: '已完成',
+            value: String(workspace.jobs.filter((job) => job.status === 'completed').length),
+          },
+        ]}
+      />
+      {workspace.jobs.length === 0 ? (
+        <EmptyState description="从工作台发起的图片和视频生成会在这里持续显示，离开页面不会丢失。" />
+      ) : (
+        workspace.jobs.map((job) => {
+          const latestAttempt = job.attempts.at(-1);
+          return (
+            <ContentCard
+              eyebrow={`${mediaTargetTypeLabel(job.targetType)} · ${mediaGenerationJobStatusLabel(job.status)}`}
+              key={job.id}
+              title={job.role}
+            >
+              <p>{job.effectivePositivePrompt}</p>
+              <p>
+                {latestAttempt === undefined
+                  ? '等待提交到 ComfyUI'
+                  : `第 ${String(latestAttempt.attemptNumber)} 次执行 · ${String(Math.round(latestAttempt.progress * 100))}%`}
+              </p>
+              {latestAttempt?.errorMessage !== null &&
+                latestAttempt?.errorMessage !== undefined && <p>{latestAttempt.errorMessage}</p>}
+            </ContentCard>
+          );
+        })
+      )}
+    </div>
+  );
+}
+
+function mediaPromptScopeLabel(
+  scope: MediaGenerationWorkspace['promptTemplates'][number]['scope'],
+) {
+  return {
+    character: '人物',
+    prop: '道具',
+    scene: '场景',
+    storyboard: '分镜',
+  }[scope];
+}
+
+function mediaKindLabel(kind: MediaGenerationWorkspace['assets'][number]['mediaKind']) {
+  return { audio: '音频', image: '图片', video: '视频' }[kind];
+}
+
+function mediaTargetTypeLabel(type: MediaGenerationWorkspace['jobs'][number]['targetType']) {
+  return {
+    character: '人物',
+    prop: '道具',
+    scene: '场景',
+    storyboard_panel: '分镜',
+  }[type];
+}
+
+function mediaGenerationJobStatusLabel(status: MediaGenerationWorkspace['jobs'][number]['status']) {
+  return {
+    canceled: '已取消',
+    canceling: '正在取消',
+    collecting: '正在归档',
+    completed: '已完成',
+    failed: '生成失败',
+    preparing: '准备中',
+    queued: '排队中',
+    reconnect_required: '等待重新连接',
+    running: '生成中',
+    submitted: '已提交',
+    unknown: '状态待确认',
+  }[status];
 }
 
 function SceneImageGenerationControl({
@@ -7769,15 +8008,6 @@ function mediaReadinessLabel(state: SceneMediaGenerationWorkspace['state']): str
   if (state === 'stale') return '需要更新';
   if (state === 'blocked') return '还缺内容';
   return '尚未准备';
-}
-
-function generationOutputSize(
-  handoff: NonNullable<SceneMediaGenerationWorkspace['currentHandoff']>,
-): string {
-  const requirement = handoff.units[0]?.capabilityRequirement;
-  return requirement === undefined
-    ? '—'
-    : `${String(requirement.widthPixels)} × ${String(requirement.heightPixels)}`;
 }
 
 function generationFramesToSeconds(

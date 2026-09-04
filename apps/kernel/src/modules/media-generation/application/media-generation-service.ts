@@ -168,7 +168,7 @@ export interface SaveMediaGenerationConnectionInput {
   readonly credentialRef: string | null;
   readonly deploymentMode: MediaGenerationDeploymentMode;
   readonly expectedUpdatedAt: string | null;
-  readonly id?: string;
+  readonly id?: string | undefined;
   readonly isDefault: boolean;
   readonly name: string;
 }
@@ -176,7 +176,7 @@ export interface SaveMediaGenerationConnectionInput {
 export interface SaveMediaPromptTemplateInput {
   readonly changeSummary: string;
   readonly expectedCurrentVersionId: string | null;
-  readonly id?: string;
+  readonly id?: string | undefined;
   readonly locale: MediaPromptTemplate['locale'];
   readonly mediaKind: MediaGenerationMediaKind;
   readonly name: string;
@@ -193,7 +193,7 @@ export interface SaveMediaGenerationPresetInput {
   readonly connectionId: string | null;
   readonly defaultParameters: unknown;
   readonly expectedCurrentVersionId: string | null;
-  readonly id?: string;
+  readonly id?: string | undefined;
   readonly mediaKind: MediaGenerationMediaKind;
   readonly name: string;
   readonly projectId: string;

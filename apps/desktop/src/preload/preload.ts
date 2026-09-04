@@ -18,6 +18,12 @@ import {
   CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_CHANNEL,
   LIBRARY_EVALUATE_DIRECTING_RULES_CHANNEL,
   LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_CHANNEL,
+  MEDIA_GENERATION_ADOPT_CANDIDATE_CHANNEL,
+  MEDIA_GENERATION_CANCEL_JOB_CHANNEL,
+  MEDIA_GENERATION_CREATE_JOB_CHANNEL,
+  MEDIA_GENERATION_GET_WORKSPACE_CHANNEL,
+  MEDIA_GENERATION_SAVE_PRESET_CHANNEL,
+  MEDIA_GENERATION_SAVE_PROMPT_TEMPLATE_CHANNEL,
   NARRATIVE_ASSERT_STORY_FACT_CHANNEL,
   NARRATIVE_CREATE_PROPOSITION_CHANNEL,
   NARRATIVE_CREATE_STORY_ENTITY_CHANNEL,
@@ -123,6 +129,18 @@ import {
   creativeClassificationGetSnapshotResponseSchema,
   creativeDocumentGetSeriesContextRequestSchema,
   creativeDocumentGetSeriesContextResponseSchema,
+  mediaGenerationAdoptCandidateRequestSchema,
+  mediaGenerationAdoptCandidateResponseSchema,
+  mediaGenerationCancelJobRequestSchema,
+  mediaGenerationCancelJobResponseSchema,
+  mediaGenerationCreateJobRequestSchema,
+  mediaGenerationCreateJobResponseSchema,
+  mediaGenerationGetWorkspaceRequestSchema,
+  mediaGenerationGetWorkspaceResponseSchema,
+  mediaGenerationSavePresetRequestSchema,
+  mediaGenerationSavePresetResponseSchema,
+  mediaGenerationSavePromptTemplateRequestSchema,
+  mediaGenerationSavePromptTemplateResponseSchema,
   narrativeAssertStoryFactRequestSchema,
   narrativeAssertStoryFactResponseSchema,
   narrativeCreatePropositionRequestSchema,
@@ -646,6 +664,12 @@ import {
   type NarrativeRetryScreenplayGenerationEntryRequest,
   type ScreenplayAgentAdoptionResult,
   type ScreenplayAgentWorkspace,
+  type MediaGenerationAdoptCandidateRequest,
+  type MediaGenerationCancelJobRequest,
+  type MediaGenerationCreateJobRequest,
+  type MediaGenerationSavePresetRequest,
+  type MediaGenerationSavePromptTemplateRequest,
+  type MediaGenerationWorkspace,
   type AiProviderConnectionTestResult,
   type AiProviderCredentialStatus,
   type AiProviderDiscoverModelsRequest,
@@ -712,6 +736,24 @@ export interface NarrativeOSBridge {
     restore(projectId: string, artifactId: string, idempotencyKey: string): Promise<ArtifactRecord>;
     selectFile(): Promise<FileGrant | undefined>;
     trash(projectId: string, artifactId: string, idempotencyKey: string): Promise<ArtifactRecord>;
+  };
+  readonly mediaGeneration: {
+    adoptCandidate(
+      input: MediaGenerationAdoptCandidateRequest['payload'],
+    ): Promise<MediaGenerationWorkspace['assets'][number]>;
+    cancelJob(
+      input: MediaGenerationCancelJobRequest['payload'],
+    ): Promise<MediaGenerationWorkspace['jobs'][number]>;
+    createJob(
+      input: MediaGenerationCreateJobRequest['payload'],
+    ): Promise<MediaGenerationWorkspace['jobs'][number]>;
+    getWorkspace(projectId: string): Promise<MediaGenerationWorkspace>;
+    savePreset(
+      input: MediaGenerationSavePresetRequest['payload'],
+    ): Promise<MediaGenerationWorkspace['presets'][number]>;
+    savePromptTemplate(
+      input: MediaGenerationSavePromptTemplateRequest['payload'],
+    ): Promise<MediaGenerationWorkspace['promptTemplates'][number]>;
   };
   readonly creativeClassification: {
     getSnapshot(projectId: string): Promise<CreativeClassificationSnapshot>;
@@ -1332,6 +1374,68 @@ const bridge: NarrativeOSBridge = Object.freeze({
       });
       const rawResponse: unknown = await ipcRenderer.invoke(ARTIFACT_TRASH_CHANNEL, payload);
       const response = artifactTrashResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+  }),
+  mediaGeneration: Object.freeze({
+    adoptCandidate: async (input: MediaGenerationAdoptCandidateRequest['payload']) => {
+      const payload = mediaGenerationAdoptCandidateRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        MEDIA_GENERATION_ADOPT_CANDIDATE_CHANNEL,
+        payload,
+      );
+      const response = mediaGenerationAdoptCandidateResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result.asset;
+    },
+    cancelJob: async (input: MediaGenerationCancelJobRequest['payload']) => {
+      const payload = mediaGenerationCancelJobRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        MEDIA_GENERATION_CANCEL_JOB_CHANNEL,
+        payload,
+      );
+      const response = mediaGenerationCancelJobResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    createJob: async (input: MediaGenerationCreateJobRequest['payload']) => {
+      const payload = mediaGenerationCreateJobRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        MEDIA_GENERATION_CREATE_JOB_CHANNEL,
+        payload,
+      );
+      const response = mediaGenerationCreateJobResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getWorkspace: async (projectId: string) => {
+      const payload = mediaGenerationGetWorkspaceRequestSchema.shape.payload.parse({ projectId });
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        MEDIA_GENERATION_GET_WORKSPACE_CHANNEL,
+        payload,
+      );
+      const response = mediaGenerationGetWorkspaceResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    savePreset: async (input: MediaGenerationSavePresetRequest['payload']) => {
+      const payload = mediaGenerationSavePresetRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        MEDIA_GENERATION_SAVE_PRESET_CHANNEL,
+        payload,
+      );
+      const response = mediaGenerationSavePresetResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    savePromptTemplate: async (input: MediaGenerationSavePromptTemplateRequest['payload']) => {
+      const payload = mediaGenerationSavePromptTemplateRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        MEDIA_GENERATION_SAVE_PROMPT_TEMPLATE_CHANNEL,
+        payload,
+      );
+      const response = mediaGenerationSavePromptTemplateResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },

@@ -12,6 +12,7 @@ import type {
   CreativeBriefAgentWorkspace,
   EpisodeScreenplayCreativeDocument,
   EpisodeStorylineCreativeDocument,
+  MediaGenerationWorkspace,
   NarrativeOverview,
   PlotPlanSnapshot,
   ProjectSummary,
@@ -830,7 +831,7 @@ describe('ProjectSpacePanel', () => {
     await screen.findByRole('heading', { name: '总览' });
 
     selectModule('生成');
-    expect(await screen.findByRole('heading', { name: '生成' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: '工作台' })).toBeTruthy();
     expect(getSceneMediaGenerationHandoff).toHaveBeenCalledWith({
       projectId: project.projectId,
       scriptSceneId: SCRIPT_SCENE_ID,
@@ -840,13 +841,70 @@ describe('ProjectSpacePanel', () => {
       screen.getByText('正式分镜、节奏与连续性已锁定，可以选择外部图片或视频服务继续生成。'),
     ).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: '结果' }));
-    expect(await screen.findByRole('heading', { name: '结果' })).toBeTruthy();
     expect(screen.getByText('父亲的手册第一次进入画面')).toBeTruthy();
     expect(screen.getByText('顾鸣把潮湿的手册推到灯下。')).toBeTruthy();
     expect(screen.getByText(/1920 × 1080 · 允许云端生成/u)).toBeTruthy();
     expect(screen.getByText('参考约束：人物形象、场景环境')).toBeTruthy();
     expect(screen.queryByText(MEDIA_GENERATION_HANDOFF_VERSION_ID)).toBeNull();
+  });
+
+  it('在四页签生成模块中展示可视化提示词模板', async () => {
+    const getMediaGenerationWorkspace = vi.fn(
+      async (projectId: string): Promise<MediaGenerationWorkspace> => ({
+        assets: [],
+        bindings: [],
+        connections: [],
+        jobs: [],
+        presets: [],
+        projectId,
+        promptTemplates: [
+          {
+            createdAt: NOW,
+            current: {
+              changeSummary: '系统初始版本',
+              createdAt: NOW,
+              negativeTemplate: '避免多余肢体、错位和文字水印',
+              parentVersionId: null,
+              positiveTemplate: '同一人物，正面、侧面、背面三视图，保持造型一致',
+              projectTypeConstraints: {},
+              variableSchema: {},
+              version: 1,
+              versionId: '424c8ca0-4161-4c39-b4e6-17ddd5da725f',
+            },
+            id: '03b79017-74d5-44fb-9133-a4dfb7f75133',
+            locale: 'zh-CN',
+            mediaKind: 'image',
+            name: '人物标准三视图',
+            projectId,
+            scope: 'character',
+            sourceType: 'builtin',
+            updatedAt: NOW,
+          },
+        ],
+      }),
+    );
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getMediaGenerationWorkspace,
+          getSceneMediaGenerationHandoff: async () => formalMediaGenerationWorkspace,
+          getStructuredScript: async () => formalScriptCollection,
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+
+    selectModule('生成');
+    expect(await screen.findByRole('button', { name: '工作台' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '素材库' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '生成任务' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '提示词模板' }));
+
+    expect(await screen.findByRole('heading', { name: '人物标准三视图' })).toBeTruthy();
+    expect(screen.getByText('系统内置')).toBeTruthy();
+    expect(getMediaGenerationWorkspace).toHaveBeenCalledWith(project.projectId);
   });
 
   it('starts the whole scene image run once and refreshes its durable progress', async () => {
@@ -919,7 +977,7 @@ describe('ProjectSpacePanel', () => {
     await act(async () => Promise.resolve());
     await act(async () => Promise.resolve());
     expect(screen.getByRole('heading', { name: '需要处理后继续' })).toBeTruthy();
-    expect(screen.getByText(/还没有可用的图片模型或凭证/u)).toBeTruthy();
+    expect(screen.getAllByText(/还没有可用的图片模型或凭证/u)).toHaveLength(2);
     expect(screen.queryByText(/PROVIDER_NOT_CONFIGURED/u)).toBeNull();
     const callsAfterLoad = getScenePanelImageGeneration.mock.calls.length;
     await act(async () => vi.advanceTimersByTimeAsync(4_500));
@@ -1085,7 +1143,6 @@ describe('ProjectSpacePanel', () => {
     await screen.findByRole('heading', { name: '总览' });
 
     selectModule('生成');
-    fireEvent.click(await screen.findByRole('button', { name: '结果' }));
     expect(await screen.findByText('第 1/2 页')).toBeTruthy();
     expect(screen.getAllByRole('heading', { name: '父亲的手册第一次进入画面' })).toHaveLength(4);
 
@@ -2792,6 +2849,7 @@ function projectSpaceBridge(overrides: {
   readonly getAutonomousStoryCreation?: ProjectSpaceBridge['narrative']['getAutonomousStoryCreation'];
   readonly getAutonomousProjectCreation?: ProjectSpaceBridge['projects']['getAutonomousCreation'];
   readonly getAutonomousSceneCreation?: ProjectSpaceBridge['production']['getAutonomousSceneCreation'];
+  readonly getMediaGenerationWorkspace?: ProjectSpaceBridge['mediaGeneration']['getWorkspace'];
   readonly getOverview?: ProjectSpaceBridge['narrative']['getOverview'];
   readonly getPlotPlan?: ProjectSpaceBridge['narrative']['getPlotPlan'];
   readonly getScreenplayAgentWorkspace?: ProjectSpaceBridge['narrative']['getScreenplayAgentWorkspace'];
@@ -2867,6 +2925,19 @@ function projectSpaceBridge(overrides: {
     ...(overrides.getSeriesContext === undefined
       ? {}
       : { creativeDocuments: { getSeriesContext: overrides.getSeriesContext } }),
+    mediaGeneration: {
+      getWorkspace:
+        overrides.getMediaGenerationWorkspace ??
+        (async (projectId): Promise<MediaGenerationWorkspace> => ({
+          assets: [],
+          bindings: [],
+          connections: [],
+          jobs: [],
+          presets: [],
+          projectId,
+          promptTemplates: [],
+        })),
+    },
     projects: {
       cancelAutonomousCreation: overrides.cancelAutonomousProjectCreation ?? unsupported,
       getAutonomousCreation: overrides.getAutonomousProjectCreation ?? (async () => null),

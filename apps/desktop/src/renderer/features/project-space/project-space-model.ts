@@ -9,6 +9,7 @@ import type {
   CreativeBriefAgentWorkspace,
   EpisodeStorylineCreativeDocument,
   MainAgentCharacterDesignSnapshot,
+  MediaGenerationWorkspace,
   NarrativeAdoptCreativeBriefAgentCandidateRequest,
   NarrativeAdoptScreenplayAgentCandidateRequest,
   NarrativeAdoptStoryAgentCandidateRequest,
@@ -91,14 +92,15 @@ export type ProjectSpaceTabId =
   | 'continuity'
   | 'documents'
   | 'episodes'
-  | 'generation-history'
-  | 'generation-results'
   | 'generation-tasks'
+  | 'generation-workbench'
   | 'images'
+  | 'media-library'
   | 'overview'
   | 'pending'
   | 'production-issues'
   | 'progress'
+  | 'prompt-templates'
   | 'scenes'
   | 'script-quality'
   | 'script-versions'
@@ -168,9 +170,10 @@ export const PROJECT_SPACE_MODULES: readonly ProjectSpaceModuleDefinition[] = [
     id: 'generation',
     label: '生成',
     tabs: [
-      { id: 'generation-tasks', label: '生成' },
-      { id: 'generation-results', label: '结果' },
-      { id: 'generation-history', label: '历史' },
+      { id: 'generation-workbench', label: '工作台' },
+      { id: 'media-library', label: '素材库' },
+      { id: 'prompt-templates', label: '提示词模板' },
+      { id: 'generation-tasks', label: '生成任务' },
     ],
   },
   {
@@ -209,6 +212,9 @@ export interface ProjectSpaceBridge {
   };
   readonly creativeDocuments?: {
     getSeriesContext(projectId: string): Promise<SeriesCreativeDocumentContext>;
+  };
+  readonly mediaGeneration: {
+    getWorkspace(projectId: string): Promise<MediaGenerationWorkspace>;
   };
   readonly projects: {
     cancelAutonomousCreation(
@@ -368,6 +374,7 @@ export type ProjectSpaceViewData =
   | {
       readonly kind: 'generation';
       readonly imageRun: ScenePanelImageGenerationRun | null;
+      readonly mediaWorkspace: MediaGenerationWorkspace;
       readonly outdatedImageRun: ScenePanelImageGenerationRun | null;
       readonly scenes: readonly ProjectSpaceStoryboardSceneOption[];
       readonly selectedSceneId: string | null;
@@ -667,12 +674,13 @@ export async function loadProjectSpaceView(input: {
       scenes.find((scene) => scene.scriptSceneId === storyboardSceneId)?.scriptSceneId ??
       scenes[0]?.scriptSceneId ??
       null;
-    const [workspace, latestImageRun] = await Promise.all([
+    const [workspace, latestImageRun, mediaWorkspace] = await Promise.all([
       bridge.production.getSceneMediaGenerationHandoff({
         projectId: project.projectId,
         scriptSceneId: selectedSceneId,
       }),
       getScenePanelImageGeneration(bridge, project.projectId, selectedSceneId),
+      bridge.mediaGeneration.getWorkspace(project.projectId),
     ]);
     const imageRunMatchesCurrentHandoff =
       latestImageRun !== null &&
@@ -683,6 +691,7 @@ export async function loadProjectSpaceView(input: {
     return {
       imageRun: imageRunMatchesCurrentHandoff ? latestImageRun : null,
       kind: 'generation',
+      mediaWorkspace,
       outdatedImageRun:
         latestImageRun !== null && !imageRunMatchesCurrentHandoff ? latestImageRun : null,
       scenes,

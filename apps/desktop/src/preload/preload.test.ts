@@ -16,6 +16,7 @@ import {
   CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_CHANNEL,
   CORE_CINEMATIC_VOCABULARY_RELEASE_ID,
   FOUNDATION_DIRECTING_RULE_PACK_V1_RELEASE_ID,
+  MEDIA_GENERATION_GET_WORKSPACE_CHANNEL,
   NARRATIVE_CREATE_STORY_ENTITY_CHANNEL,
   NARRATIVE_GET_ONTOLOGY_CHANNEL,
   NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_CHANNEL,
@@ -1305,6 +1306,27 @@ describe('NarrativeOS preload project bridge', () => {
     expect(typeof bridge.production.publishVisualBible).toBe('function');
     expect(typeof bridge.production.revokeVisualBible).toBe('function');
     expect('invoke' in bridge.production).toBe(false);
+  });
+
+  it('exposes the media generation workspace through a named, validated channel', async () => {
+    const workspace = {
+      assets: [],
+      bindings: [],
+      connections: [],
+      jobs: [],
+      presets: [],
+      projectId: project.projectId,
+      promptTemplates: [],
+    };
+    electron.invoke.mockResolvedValue(successResponse('mediaGeneration.getWorkspace', workspace));
+
+    await expect(bridge.mediaGeneration.getWorkspace(project.projectId)).resolves.toEqual(
+      workspace,
+    );
+    expect(electron.invoke).toHaveBeenCalledWith(MEDIA_GENERATION_GET_WORKSPACE_CHANNEL, {
+      projectId: project.projectId,
+    });
+    expect('invoke' in bridge.mediaGeneration).toBe(false);
   });
 
   it('exposes only named directing-plan capabilities', async () => {

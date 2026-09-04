@@ -167,6 +167,14 @@ import {
   PRODUCTION_RETRY_SCENE_PANEL_IMAGE_GENERATION_OPERATION,
   PRODUCTION_CANCEL_SCENE_PANEL_IMAGE_GENERATION_OPERATION,
   LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_OPERATION,
+  MEDIA_GENERATION_ADOPT_CANDIDATE_OPERATION,
+  MEDIA_GENERATION_CANCEL_JOB_OPERATION,
+  MEDIA_GENERATION_CREATE_JOB_OPERATION,
+  MEDIA_GENERATION_GET_WORKSPACE_OPERATION,
+  MEDIA_GENERATION_MARK_CONNECTION_CHECKED_OPERATION,
+  MEDIA_GENERATION_SAVE_CONNECTION_OPERATION,
+  MEDIA_GENERATION_SAVE_PRESET_OPERATION,
+  MEDIA_GENERATION_SAVE_PROMPT_TEMPLATE_OPERATION,
   PROJECT_BIND_DIRECTING_KNOWLEDGE_OPERATION,
   PROJECT_ROLLBACK_DIRECTING_KNOWLEDGE_OPERATION,
   PROJECT_GET_DIRECTING_KNOWLEDGE_BINDING_OPERATION,
@@ -332,6 +340,14 @@ import {
   projectRollbackDirectingKnowledgeRequestSchema,
   projectGetDirectingKnowledgeBindingRequestSchema,
   libraryEvaluateDirectingRulesRequestSchema,
+  mediaGenerationAdoptCandidateRequestSchema,
+  mediaGenerationCancelJobRequestSchema,
+  mediaGenerationCreateJobRequestSchema,
+  mediaGenerationGetWorkspaceRequestSchema,
+  mediaGenerationMarkConnectionCheckedRequestSchema,
+  mediaGenerationSaveConnectionRequestSchema,
+  mediaGenerationSavePresetRequestSchema,
+  mediaGenerationSavePromptTemplateRequestSchema,
   systemHealthResultSchema,
   type ProtocolError,
 } from '@narrativeos/contracts';
@@ -367,6 +383,7 @@ import {
   createStorylineDocumentService,
 } from './modules/creative-document';
 import { PromptAssetError, PromptAssetService } from './modules/prompt-asset';
+import { MediaGenerationError, MediaGenerationService } from './modules/media-generation';
 import {
   NarrativeError,
   createNarrativeCognitionService,
@@ -449,6 +466,10 @@ export async function createKernelService(options: {
     projects: workspaceProjects,
   });
   const promptAssets = new PromptAssetService({
+    projectScopes: workspaceProjects,
+    workspaceRoot: options.workspaceRoot,
+  });
+  const mediaGeneration = new MediaGenerationService({
     projectScopes: workspaceProjects,
     workspaceRoot: options.workspaceRoot,
   });
@@ -863,6 +884,44 @@ export async function createKernelService(options: {
   commandBus.register(ARTIFACT_RESTORE_OPERATION, async (payload) => {
     const input = artifactRestoreRequestSchema.shape.payload.parse(payload);
     return artifacts.restoreArtifact(input);
+  });
+  queryBus.register(MEDIA_GENERATION_GET_WORKSPACE_OPERATION, async (payload) => {
+    const input = mediaGenerationGetWorkspaceRequestSchema.shape.payload.parse(payload);
+    return mediaGeneration.getWorkspace(input.projectId);
+  });
+  commandBus.register(MEDIA_GENERATION_SAVE_CONNECTION_OPERATION, async (payload) => {
+    return mediaGeneration.saveConnection(
+      mediaGenerationSaveConnectionRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(MEDIA_GENERATION_MARK_CONNECTION_CHECKED_OPERATION, async (payload) => {
+    return mediaGeneration.markConnectionChecked(
+      mediaGenerationMarkConnectionCheckedRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(MEDIA_GENERATION_SAVE_PROMPT_TEMPLATE_OPERATION, async (payload) => {
+    return mediaGeneration.savePromptTemplate(
+      mediaGenerationSavePromptTemplateRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(MEDIA_GENERATION_SAVE_PRESET_OPERATION, async (payload) => {
+    return mediaGeneration.savePreset(
+      mediaGenerationSavePresetRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(MEDIA_GENERATION_CREATE_JOB_OPERATION, async (payload) => {
+    return mediaGeneration.createJob(
+      mediaGenerationCreateJobRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(MEDIA_GENERATION_CANCEL_JOB_OPERATION, async (payload) => {
+    const input = mediaGenerationCancelJobRequestSchema.shape.payload.parse(payload);
+    return mediaGeneration.requestCancel(input.projectId, input.jobId);
+  });
+  commandBus.register(MEDIA_GENERATION_ADOPT_CANDIDATE_OPERATION, async (payload) => {
+    return mediaGeneration.adoptCandidate(
+      mediaGenerationAdoptCandidateRequestSchema.shape.payload.parse(payload),
+    );
   });
   commandBus.register(NARRATIVE_INITIALIZE_OPERATION, async (payload) => {
     const input = narrativeInitializeRequestSchema.shape.payload.parse(payload);
@@ -1688,6 +1747,7 @@ function mapProtocolError(error: unknown, traceId: string): ProtocolError {
     error instanceof WorkspaceProjectError ||
     error instanceof CreativeDocumentError ||
     error instanceof PromptAssetError ||
+    error instanceof MediaGenerationError ||
     error instanceof ArtifactError ||
     error instanceof NarrativeError ||
     error instanceof ProductionDirectingError ||
@@ -1720,6 +1780,13 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === ARTIFACT_IMPORT_OPERATION ||
     operation === ARTIFACT_RESTORE_OPERATION ||
     operation === ARTIFACT_TRASH_OPERATION ||
+    operation === MEDIA_GENERATION_SAVE_CONNECTION_OPERATION ||
+    operation === MEDIA_GENERATION_MARK_CONNECTION_CHECKED_OPERATION ||
+    operation === MEDIA_GENERATION_SAVE_PROMPT_TEMPLATE_OPERATION ||
+    operation === MEDIA_GENERATION_SAVE_PRESET_OPERATION ||
+    operation === MEDIA_GENERATION_CREATE_JOB_OPERATION ||
+    operation === MEDIA_GENERATION_CANCEL_JOB_OPERATION ||
+    operation === MEDIA_GENERATION_ADOPT_CANDIDATE_OPERATION ||
     operation === PROJECT_CREATE_OPERATION ||
     operation === PROJECT_PUBLISH_DELIVERY_BRIEF_OPERATION ||
     operation === PROJECT_REVOKE_DELIVERY_BRIEF_OPERATION ||

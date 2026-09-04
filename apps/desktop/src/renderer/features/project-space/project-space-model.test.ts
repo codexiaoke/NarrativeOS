@@ -699,6 +699,7 @@ describe('project-space-model', () => {
 
 type QueryName =
   | 'getKnowledgeSnapshot'
+  | 'getMediaGenerationWorkspace'
   | 'getAutonomousSceneCreation'
   | 'getAutonomousProjectCreation'
   | 'getAutonomousStoryCreation'
@@ -721,6 +722,7 @@ function rejectingBridge(): {
     getAutonomousProjectCreation: rejectingQuery('getAutonomousProjectCreation'),
     getAutonomousStoryCreation: rejectingQuery('getAutonomousStoryCreation'),
     getKnowledgeSnapshot: rejectingQuery('getKnowledgeSnapshot'),
+    getMediaGenerationWorkspace: rejectingQuery('getMediaGenerationWorkspace'),
     getSceneMediaGenerationHandoff: rejectingQuery('getSceneMediaGenerationHandoff'),
     getOverview: rejectingQuery('getOverview'),
     getPlotPlan: rejectingQuery('getPlotPlan'),
@@ -738,6 +740,7 @@ function rejectingBridge(): {
     bridge: {
       aiProviders: { getTextModelSettings: unsupported },
       artifacts: { list: queries.list },
+      mediaGeneration: { getWorkspace: queries.getMediaGenerationWorkspace },
       projects: {
         cancelAutonomousCreation: unsupported,
         getAutonomousCreation: queries.getAutonomousProjectCreation,

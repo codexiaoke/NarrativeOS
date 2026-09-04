@@ -212,6 +212,17 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
       artifacts: {
         list: vi.fn(async () => []),
       },
+      mediaGeneration: {
+        getWorkspace: vi.fn(async (projectId: string) => ({
+          assets: [],
+          bindings: [],
+          connections: [],
+          jobs: [],
+          presets: [],
+          projectId,
+          promptTemplates: [],
+        })),
+      },
       dsh: {
         cancel: vi.fn(async () => {}),
         executeCommand: vi.fn(async () => {}),

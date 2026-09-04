@@ -205,6 +205,12 @@ import type {
   ProjectBindDirectingKnowledgeRequest,
   ProjectGetDirectingKnowledgeBindingRequest,
   ProjectRollbackDirectingKnowledgeRequest,
+  MediaGenerationAdoptCandidateRequest,
+  MediaGenerationCancelJobRequest,
+  MediaGenerationCreateJobRequest,
+  MediaGenerationSavePresetRequest,
+  MediaGenerationSavePromptTemplateRequest,
+  MediaGenerationWorkspace,
 } from '@narrativeos/contracts';
 import type { DshRuntimeBridge } from '@narrativeos/runtime-contracts';
 
@@ -245,6 +251,24 @@ declare global {
           artifactId: string,
           idempotencyKey: string,
         ): Promise<ArtifactRecord>;
+      };
+      readonly mediaGeneration: {
+        adoptCandidate(
+          input: MediaGenerationAdoptCandidateRequest['payload'],
+        ): Promise<MediaGenerationWorkspace['assets'][number]>;
+        cancelJob(
+          input: MediaGenerationCancelJobRequest['payload'],
+        ): Promise<MediaGenerationWorkspace['jobs'][number]>;
+        createJob(
+          input: MediaGenerationCreateJobRequest['payload'],
+        ): Promise<MediaGenerationWorkspace['jobs'][number]>;
+        getWorkspace(projectId: string): Promise<MediaGenerationWorkspace>;
+        savePreset(
+          input: MediaGenerationSavePresetRequest['payload'],
+        ): Promise<MediaGenerationWorkspace['presets'][number]>;
+        savePromptTemplate(
+          input: MediaGenerationSavePromptTemplateRequest['payload'],
+        ): Promise<MediaGenerationWorkspace['promptTemplates'][number]>;
       };
       readonly creativeClassification: {
         getSnapshot(projectId: string): Promise<CreativeClassificationSnapshot>;

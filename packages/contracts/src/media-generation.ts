@@ -2,6 +2,39 @@ import { z } from 'zod';
 
 import { artifactIdSchema, artifactMediaTypeSchema, artifactSha256Schema } from './artifact';
 import { projectIdSchema } from './project';
+import {
+  PROTOCOL_VERSION,
+  idempotencyKeySchema,
+  protocolErrorSchema,
+  protocolVersionSchema,
+  requestIdSchema,
+} from './protocol';
+
+export const MEDIA_GENERATION_GET_WORKSPACE_OPERATION = 'mediaGeneration.getWorkspace' as const;
+export const MEDIA_GENERATION_SAVE_CONNECTION_OPERATION = 'mediaGeneration.saveConnection' as const;
+export const MEDIA_GENERATION_MARK_CONNECTION_CHECKED_OPERATION =
+  'mediaGeneration.markConnectionChecked' as const;
+export const MEDIA_GENERATION_SAVE_PROMPT_TEMPLATE_OPERATION =
+  'mediaGeneration.savePromptTemplate' as const;
+export const MEDIA_GENERATION_SAVE_PRESET_OPERATION = 'mediaGeneration.savePreset' as const;
+export const MEDIA_GENERATION_CREATE_JOB_OPERATION = 'mediaGeneration.createJob' as const;
+export const MEDIA_GENERATION_CANCEL_JOB_OPERATION = 'mediaGeneration.cancelJob' as const;
+export const MEDIA_GENERATION_ADOPT_CANDIDATE_OPERATION = 'mediaGeneration.adoptCandidate' as const;
+
+export const MEDIA_GENERATION_GET_WORKSPACE_CHANNEL =
+  'narrativeos:media-generation:get-workspace' as const;
+export const MEDIA_GENERATION_SAVE_CONNECTION_CHANNEL =
+  'narrativeos:media-generation:save-connection' as const;
+export const MEDIA_GENERATION_SAVE_PROMPT_TEMPLATE_CHANNEL =
+  'narrativeos:media-generation:save-prompt-template' as const;
+export const MEDIA_GENERATION_SAVE_PRESET_CHANNEL =
+  'narrativeos:media-generation:save-preset' as const;
+export const MEDIA_GENERATION_CREATE_JOB_CHANNEL =
+  'narrativeos:media-generation:create-job' as const;
+export const MEDIA_GENERATION_CANCEL_JOB_CHANNEL =
+  'narrativeos:media-generation:cancel-job' as const;
+export const MEDIA_GENERATION_ADOPT_CANDIDATE_CHANNEL =
+  'narrativeos:media-generation:adopt-candidate' as const;
 
 const stableIdSchema = z.uuid();
 const boundedText = (maximum: number) => z.string().trim().min(1).max(maximum);
@@ -224,6 +257,322 @@ export const mediaGenerationWorkspaceSchema = z
     promptTemplates: z.array(mediaPromptTemplateSchema).max(1_000),
   })
   .strict();
+
+const requestBaseShape = {
+  protocolVersion: protocolVersionSchema,
+  requestId: requestIdSchema,
+};
+
+function requestSchema<O extends string, P extends z.ZodType>(operation: O, payload: P) {
+  return z
+    .object({
+      ...requestBaseShape,
+      operation: z.literal(operation),
+      payload,
+    })
+    .strict();
+}
+
+function responseSchema<O extends string, R extends z.ZodType>(operation: O, result: R) {
+  return z.discriminatedUnion('ok', [
+    z
+      .object({
+        ...requestBaseShape,
+        ok: z.literal(true),
+        operation: z.literal(operation),
+        result,
+      })
+      .strict(),
+    z
+      .object({
+        ...requestBaseShape,
+        error: protocolErrorSchema,
+        ok: z.literal(false),
+        operation: z.literal(operation),
+      })
+      .strict(),
+  ]);
+}
+
+const getWorkspacePayloadSchema = z.object({ projectId: projectIdSchema }).strict();
+const saveConnectionPayloadSchema = z
+  .object({
+    baseUrl: z.url(),
+    credentialRef: boundedText(240).nullable(),
+    deploymentMode: mediaGenerationDeploymentModeSchema,
+    expectedUpdatedAt: z.iso.datetime().nullable(),
+    id: stableIdSchema.optional(),
+    isDefault: z.boolean(),
+    name: boundedText(120),
+  })
+  .strict();
+const markConnectionCheckedPayloadSchema = z
+  .object({
+    capabilitySnapshot: jsonObjectSchema,
+    connectionId: stableIdSchema,
+    status: mediaGenerationConnectionStatusSchema.extract(['available', 'unavailable']),
+  })
+  .strict();
+const savePromptTemplatePayloadSchema = z
+  .object({
+    changeSummary: boundedText(1_000),
+    expectedCurrentVersionId: stableIdSchema.nullable(),
+    id: stableIdSchema.optional(),
+    locale: z.enum(['zh-CN', 'zh-TW']),
+    mediaKind: mediaGenerationMediaKindSchema,
+    name: boundedText(120),
+    negativeTemplate: z.string().trim().max(100_000),
+    positiveTemplate: boundedText(100_000),
+    projectId: projectIdSchema,
+    projectTypeConstraints: jsonObjectSchema,
+    scope: mediaGenerationPromptScopeSchema,
+    variableSchema: jsonObjectSchema,
+  })
+  .strict();
+const savePresetPayloadSchema = z
+  .object({
+    changeSummary: boundedText(1_000),
+    connectionId: stableIdSchema.nullable(),
+    defaultParameters: jsonObjectSchema,
+    expectedCurrentVersionId: stableIdSchema.nullable(),
+    id: stableIdSchema.optional(),
+    mediaKind: mediaGenerationMediaKindSchema,
+    name: boundedText(120),
+    projectId: projectIdSchema,
+    promptTemplateVersionId: stableIdSchema,
+    supportedTargetTypes: z.array(mediaGenerationTargetTypeSchema).min(1).max(4),
+    workflowProfileVersionId: stableIdSchema.nullable(),
+  })
+  .strict();
+const createJobPayloadSchema = z
+  .object({
+    contextSnapshot: jsonObjectSchema,
+    effectiveNegativePrompt: z.string().trim().max(100_000),
+    effectivePositivePrompt: boundedText(100_000),
+    idempotencyKey: idempotencyKeySchema,
+    parametersSnapshot: jsonObjectSchema,
+    presetVersionId: stableIdSchema,
+    projectId: projectIdSchema,
+    role: boundedText(120),
+    targetId: boundedText(240),
+    targetType: mediaGenerationTargetTypeSchema,
+  })
+  .strict();
+const cancelJobPayloadSchema = z
+  .object({ jobId: stableIdSchema, projectId: projectIdSchema })
+  .strict();
+const adoptCandidatePayloadSchema = z
+  .object({
+    assetId: stableIdSchema.nullable(),
+    assetName: boundedText(255),
+    candidateId: stableIdSchema,
+    isPrimary: z.boolean(),
+    projectId: projectIdSchema,
+    role: boundedText(120),
+    targetId: boundedText(240),
+    targetType: mediaGenerationTargetTypeSchema,
+  })
+  .strict();
+
+export const mediaGenerationGetWorkspaceRequestSchema = requestSchema(
+  MEDIA_GENERATION_GET_WORKSPACE_OPERATION,
+  getWorkspacePayloadSchema,
+);
+export const mediaGenerationGetWorkspaceResponseSchema = responseSchema(
+  MEDIA_GENERATION_GET_WORKSPACE_OPERATION,
+  mediaGenerationWorkspaceSchema,
+);
+export const mediaGenerationSaveConnectionRequestSchema = requestSchema(
+  MEDIA_GENERATION_SAVE_CONNECTION_OPERATION,
+  saveConnectionPayloadSchema,
+);
+export const mediaGenerationSaveConnectionResponseSchema = responseSchema(
+  MEDIA_GENERATION_SAVE_CONNECTION_OPERATION,
+  mediaGenerationConnectionSchema,
+);
+export const mediaGenerationMarkConnectionCheckedRequestSchema = requestSchema(
+  MEDIA_GENERATION_MARK_CONNECTION_CHECKED_OPERATION,
+  markConnectionCheckedPayloadSchema,
+);
+export const mediaGenerationMarkConnectionCheckedResponseSchema = responseSchema(
+  MEDIA_GENERATION_MARK_CONNECTION_CHECKED_OPERATION,
+  mediaGenerationConnectionSchema,
+);
+export const mediaGenerationSavePromptTemplateRequestSchema = requestSchema(
+  MEDIA_GENERATION_SAVE_PROMPT_TEMPLATE_OPERATION,
+  savePromptTemplatePayloadSchema,
+);
+export const mediaGenerationSavePromptTemplateResponseSchema = responseSchema(
+  MEDIA_GENERATION_SAVE_PROMPT_TEMPLATE_OPERATION,
+  mediaPromptTemplateSchema,
+);
+export const mediaGenerationSavePresetRequestSchema = requestSchema(
+  MEDIA_GENERATION_SAVE_PRESET_OPERATION,
+  savePresetPayloadSchema,
+);
+export const mediaGenerationSavePresetResponseSchema = responseSchema(
+  MEDIA_GENERATION_SAVE_PRESET_OPERATION,
+  mediaGenerationPresetSchema,
+);
+export const mediaGenerationCreateJobRequestSchema = requestSchema(
+  MEDIA_GENERATION_CREATE_JOB_OPERATION,
+  createJobPayloadSchema,
+);
+export const mediaGenerationCreateJobResponseSchema = responseSchema(
+  MEDIA_GENERATION_CREATE_JOB_OPERATION,
+  mediaGenerationJobSchema,
+);
+export const mediaGenerationCancelJobRequestSchema = requestSchema(
+  MEDIA_GENERATION_CANCEL_JOB_OPERATION,
+  cancelJobPayloadSchema,
+);
+export const mediaGenerationCancelJobResponseSchema = responseSchema(
+  MEDIA_GENERATION_CANCEL_JOB_OPERATION,
+  mediaGenerationJobSchema,
+);
+export const mediaGenerationAdoptCandidateRequestSchema = requestSchema(
+  MEDIA_GENERATION_ADOPT_CANDIDATE_OPERATION,
+  adoptCandidatePayloadSchema,
+);
+export const mediaGenerationAdoptCandidateResponseSchema = responseSchema(
+  MEDIA_GENERATION_ADOPT_CANDIDATE_OPERATION,
+  z.object({ asset: mediaAssetSchema, bindingId: stableIdSchema }).strict(),
+);
+
+export type MediaGenerationGetWorkspaceRequest = z.infer<
+  typeof mediaGenerationGetWorkspaceRequestSchema
+>;
+export type MediaGenerationGetWorkspaceResponse = z.infer<
+  typeof mediaGenerationGetWorkspaceResponseSchema
+>;
+export type MediaGenerationSaveConnectionRequest = z.infer<
+  typeof mediaGenerationSaveConnectionRequestSchema
+>;
+export type MediaGenerationSaveConnectionResponse = z.infer<
+  typeof mediaGenerationSaveConnectionResponseSchema
+>;
+export type MediaGenerationSavePromptTemplateRequest = z.infer<
+  typeof mediaGenerationSavePromptTemplateRequestSchema
+>;
+export type MediaGenerationSavePromptTemplateResponse = z.infer<
+  typeof mediaGenerationSavePromptTemplateResponseSchema
+>;
+export type MediaGenerationSavePresetRequest = z.infer<
+  typeof mediaGenerationSavePresetRequestSchema
+>;
+export type MediaGenerationSavePresetResponse = z.infer<
+  typeof mediaGenerationSavePresetResponseSchema
+>;
+export type MediaGenerationCreateJobRequest = z.infer<typeof mediaGenerationCreateJobRequestSchema>;
+export type MediaGenerationCreateJobResponse = z.infer<
+  typeof mediaGenerationCreateJobResponseSchema
+>;
+export type MediaGenerationCancelJobRequest = z.infer<typeof mediaGenerationCancelJobRequestSchema>;
+export type MediaGenerationCancelJobResponse = z.infer<
+  typeof mediaGenerationCancelJobResponseSchema
+>;
+export type MediaGenerationAdoptCandidateRequest = z.infer<
+  typeof mediaGenerationAdoptCandidateRequestSchema
+>;
+export type MediaGenerationAdoptCandidateResponse = z.infer<
+  typeof mediaGenerationAdoptCandidateResponseSchema
+>;
+
+export function createMediaGenerationGetWorkspaceRequest(
+  requestId: string,
+  projectId: string,
+): MediaGenerationGetWorkspaceRequest {
+  return mediaGenerationGetWorkspaceRequestSchema.parse({
+    operation: MEDIA_GENERATION_GET_WORKSPACE_OPERATION,
+    payload: { projectId },
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createMediaGenerationSaveConnectionRequest(
+  requestId: string,
+  payload: MediaGenerationSaveConnectionRequest['payload'],
+): MediaGenerationSaveConnectionRequest {
+  return mediaGenerationSaveConnectionRequestSchema.parse({
+    operation: MEDIA_GENERATION_SAVE_CONNECTION_OPERATION,
+    payload,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createMediaGenerationMarkConnectionCheckedRequest(
+  requestId: string,
+  payload: z.infer<typeof markConnectionCheckedPayloadSchema>,
+) {
+  return mediaGenerationMarkConnectionCheckedRequestSchema.parse({
+    operation: MEDIA_GENERATION_MARK_CONNECTION_CHECKED_OPERATION,
+    payload,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createMediaGenerationSavePromptTemplateRequest(
+  requestId: string,
+  payload: MediaGenerationSavePromptTemplateRequest['payload'],
+): MediaGenerationSavePromptTemplateRequest {
+  return mediaGenerationSavePromptTemplateRequestSchema.parse({
+    operation: MEDIA_GENERATION_SAVE_PROMPT_TEMPLATE_OPERATION,
+    payload,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createMediaGenerationSavePresetRequest(
+  requestId: string,
+  payload: MediaGenerationSavePresetRequest['payload'],
+): MediaGenerationSavePresetRequest {
+  return mediaGenerationSavePresetRequestSchema.parse({
+    operation: MEDIA_GENERATION_SAVE_PRESET_OPERATION,
+    payload,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createMediaGenerationCreateJobRequest(
+  requestId: string,
+  payload: MediaGenerationCreateJobRequest['payload'],
+): MediaGenerationCreateJobRequest {
+  return mediaGenerationCreateJobRequestSchema.parse({
+    operation: MEDIA_GENERATION_CREATE_JOB_OPERATION,
+    payload,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createMediaGenerationCancelJobRequest(
+  requestId: string,
+  payload: MediaGenerationCancelJobRequest['payload'],
+): MediaGenerationCancelJobRequest {
+  return mediaGenerationCancelJobRequestSchema.parse({
+    operation: MEDIA_GENERATION_CANCEL_JOB_OPERATION,
+    payload,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createMediaGenerationAdoptCandidateRequest(
+  requestId: string,
+  payload: MediaGenerationAdoptCandidateRequest['payload'],
+): MediaGenerationAdoptCandidateRequest {
+  return mediaGenerationAdoptCandidateRequestSchema.parse({
+    operation: MEDIA_GENERATION_ADOPT_CANDIDATE_OPERATION,
+    payload,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
 
 export type MediaAsset = z.infer<typeof mediaAssetSchema>;
 export type MediaAssetBinding = z.infer<typeof mediaAssetBindingSchema>;

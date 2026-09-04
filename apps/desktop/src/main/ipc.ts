@@ -818,6 +818,7 @@ import { KernelClientError, type KernelClient } from '@narrativeos/kernel-client
 
 import type { AiProviderService } from './ai-provider-service';
 import { registerAiProviderIpc } from './ai-provider-ipc';
+import { registerMediaGenerationIpc } from './media-generation-ipc';
 
 export function registerDesktopIpc(
   kernelClient: KernelClient,
@@ -829,6 +830,7 @@ export function registerDesktopIpc(
     aiProviderService === undefined
       ? undefined
       : registerAiProviderIpc(aiProviderService, kernelClient, logger);
+  const disposeMediaGenerationIpc = registerMediaGenerationIpc(kernelClient, logger);
 
   ipcMain.handle(SYSTEM_GET_HEALTH_CHANNEL, async (): Promise<SystemHealthResponse> => {
     const requestId = randomUUID();
@@ -3011,6 +3013,7 @@ export function registerDesktopIpc(
 
   return () => {
     disposeAiProviderIpc?.();
+    disposeMediaGenerationIpc();
     fileGrants.clear();
     ipcMain.removeHandler(ARTIFACT_IMPORT_CHANNEL);
     ipcMain.removeHandler(ARTIFACT_LIST_CHANNEL);
