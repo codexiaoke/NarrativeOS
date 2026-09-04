@@ -128,15 +128,14 @@ test('keeps the base prompt focused on dynamic skills and formal writes', () => 
     '用户从点子出发要求创作故事、完整故事或故事大纲时选择 original-series-development',
   );
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
-    '用户要求修改某个人物在某一集的行动、认知、资源或关系状态时选择 character-refinement',
+    '只有用户要修改人物档案中的单集行动、认知、资源或关系状态',
   );
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
     '用户要求设计人物形象、装造、三视图、定妆图、角色图片提示词或修改某张人物图提示词时选择 character-visual-development',
   );
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
-    '用户明确要求写或修改分集剧本、场景、对白、表演动作时，才选择 screenplay-writing',
-  );
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不能仅凭“行动”一词推断为剧本');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('要求补时长、补场、扩写、重写、返修');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('即使用户把剧本口语化称为“剧情”');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('结合“已写内容、时长、场次、对白、表演”等对象判断');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须在同一回合调用领域工具');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得创建子 Agent、后台生成、候选采用或轮询任务');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('没有真实工具成功返回时，不得声称已经完成');

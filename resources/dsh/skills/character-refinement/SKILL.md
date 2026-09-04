@@ -1,6 +1,6 @@
 ---
 name: character-refinement
-description: Create or revise the formal character bible, episode states, and relationship graph without changing the locked story. Use when the user changes a particular character's action, knowledge, resources, or relationship state within an episode, even if they do not mention the character panel.
+description: 创建或修改正式人物档案、人物单集状态与关系图谱，不改变锁定故事。仅在用户要调整人物档案中的行动、认知、资源或关系状态时使用；不要用于补时长、补场、扩写或返修已保存的分集剧本正文。
 ---
 
 # Character Refinement
