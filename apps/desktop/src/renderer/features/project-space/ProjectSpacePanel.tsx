@@ -3364,6 +3364,7 @@ function FormalScreenplayEpisodes({
   const episodes = context.story.current.content.completeStory.episodes.toSorted(
     (left, right) => left.episodeNumber - right.episodeNumber,
   );
+  const seasons = context.story.current.content.completeStory.seasons;
   const screenplayByEpisode = new Map(
     context.screenplays.map((document) => [document.current.content.episodeNumber, document]),
   );
@@ -3393,7 +3394,7 @@ function FormalScreenplayEpisodes({
         const report = reportByEpisode.get(episode.episodeNumber);
         return (
           <ContentCard
-            eyebrow={`第 ${String(episode.seasonNumber ?? 1)} 季 · 第 ${String(episode.episodeNumber)} 集 · ${screenplay === undefined ? '待创作' : screenplayQualityStatusLabel(report?.status ?? 'ready')}`}
+            eyebrow={`第 ${String(episode.seasonNumber ?? screenplaySeasonNumber(seasons, episode.episodeNumber))} 季 · 第 ${String(episode.episodeNumber)} 集 · ${screenplay === undefined ? '待创作' : screenplayQualityStatusLabel(report?.status ?? 'ready')}`}
             key={episode.episodeNumber}
             title={episode.title}
           >
@@ -3753,6 +3754,20 @@ function screenplayQualityStatusLabel(
     needs_revision: '需要返修',
     ready: '质量门通过',
   }[status];
+}
+
+function screenplaySeasonNumber(
+  seasons: NonNullable<
+    SeriesCreativeDocumentContext['story']
+  >['current']['content']['completeStory']['seasons'],
+  episodeNumber: number,
+): number {
+  return (
+    seasons?.find(
+      (season) =>
+        episodeNumber >= season.startEpisodeNumber && episodeNumber <= season.endEpisodeNumber,
+    )?.seasonNumber ?? 1
+  );
 }
 
 function screenplaySeverityLabel(severity: 'P0' | 'P1' | 'P2'): string {

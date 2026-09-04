@@ -7,6 +7,7 @@ import {
   createCreativeDocumentPatchStoryRequest,
   createCreativeDocumentWriteCharactersRequest,
   creativeDocumentPatchStoryRequestSchema,
+  characterDocumentContentSchema,
   storyDocumentPatchSchema,
 } from './creative-documents';
 import { kernelRequestSchema } from './kernel-protocol';
@@ -121,6 +122,19 @@ describe('creative document protocol', () => {
 
     expect(request.payload.content.characters).toHaveLength(40);
     expect(request.payload.content.relationships).toHaveLength(39);
+  });
+
+  it('supports a long-form ensemble instead of imposing the old 12-character ceiling', () => {
+    const base = characterContent().characters[0]!;
+    const characters = Array.from({ length: 47 }, (_, index) => ({
+      ...base,
+      characterKey: `cast-${String(index + 1)}`,
+      name: `人物${String(index + 1)}`,
+    }));
+
+    expect(
+      characterDocumentContentSchema.safeParse({ characters, summary: '长篇群像人物包。' }).success,
+    ).toBe(true);
   });
 });
 
