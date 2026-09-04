@@ -57,8 +57,12 @@ const otherProject: ProjectSummary = {
 };
 
 const seriesContextProject = {
+  aspectRatio: '9:16' as const,
+  contentFormTermId: 'nos.delivery.form.dynamic_comic' as const,
+  language: 'zh-CN' as const,
   name: project.name,
   projectId: project.projectId,
+  quality: 'premium' as const,
   structure: {
     kind: 'series' as const,
     targetEpisodeCount: 3,
