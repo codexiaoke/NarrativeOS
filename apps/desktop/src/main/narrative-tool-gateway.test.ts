@@ -48,6 +48,7 @@ import {
   type ContinuityEvaluationReport,
   type StoryboardPanelAgentWorkspace,
   type ScreenplayAgentWorkspace,
+  type ScreenplayQualityReport,
   type StoryCreativeDocument,
   type StoryDevelopmentWorkflow,
   type TextModelSettings,
@@ -118,6 +119,14 @@ const NOW = '2026-08-29T06:00:00.000Z';
 const KNOWLEDGE_ROOT_REVISION_ID = '547aa50c-6bd7-4ce4-bfa5-d08e867e6ad0';
 const KNOWLEDGE_SECOND_REVISION_ID = '454b7598-e54f-4958-81c8-1f88a65171d0';
 const KNOWLEDGE_FATHER_ID = '89158d43-4cc4-4c1f-bca6-7fb465607574';
+const EMPTY_SCREENPLAY_QUALITY: ScreenplayQualityReport = {
+  coverage: { completedEpisodes: 0, targetEpisodes: 1 },
+  episodeReports: [],
+  findingCounts: { P0: 0, P1: 0, P2: 0 },
+  findings: [],
+  ledgers: [],
+  status: 'empty',
+};
 const KNOWLEDGE_FATHER_REVISION_ID = '8a4b1933-5d07-45dc-93c6-3d23ec1563ae';
 const KNOWLEDGE_SON_ID = '7aa0b37a-55bc-4b5e-a0aa-b43ce3a53c94';
 const KNOWLEDGE_SON_REVISION_ID = '65f2e820-e674-4207-80b0-37d225d4311a';
@@ -949,6 +958,57 @@ describe('NarrativeToolGateway', () => {
     expect(JSON.stringify(context)).not.toContain('secrets');
     expect(JSON.stringify(context)).not.toContain('withheldTruth');
     expect(context.characters.every((character) => character.episodeState !== null)).toBe(true);
+  });
+
+  it('includes deterministic screenplay findings in continuity audit results', async () => {
+    const screenplayQuality: ScreenplayQualityReport = {
+      coverage: { completedEpisodes: 7, targetEpisodes: 80 },
+      episodeReports: [],
+      findingCounts: { P0: 1, P1: 0, P2: 0 },
+      findings: [
+        {
+          code: 'SCREENPLAY_STORYLINE_PARTICIPANT_UNGROUNDED',
+          episodeNumber: 7,
+          evidence: '正式故事线加入了人物“叶青、叶诚”，但人物尚未在本集故事中成立。',
+          message: '剧本依赖的故事线人物与正式故事不一致。',
+          recommendation: '先修正第7集正式故事线人物。',
+          sceneKey: null,
+          severity: 'P0',
+        },
+      ],
+      ledgers: [],
+      status: 'blocked',
+    };
+    const request = kernelRequest(
+      'cloud-allowed',
+      narrativeOverview,
+      { panels: [], release: [], shots: [] },
+      null,
+      null,
+      null,
+      screenplayQuality,
+    );
+    const gateway = await startGateway(request);
+    const client = await connect(gateway.issue(PROJECT_ID));
+
+    await client.callTool({ arguments: { name: 'continuity-audit' }, name: 'skill.activate' });
+    await client.callTool({ arguments: {}, name: 'series.read_context' });
+    const result = await client.callTool({ arguments: {}, name: 'continuity.check' });
+
+    expect(result.structuredContent).toMatchObject({
+      issues: expect.arrayContaining([
+        expect.objectContaining({
+          code: 'SCREENPLAY_STORYLINE_PARTICIPANT_UNGROUNDED',
+          path: 'episode_screenplay:0007',
+          severity: 'error',
+        }),
+      ]),
+      screenplayQuality: {
+        findingCounts: { P0: 1, P1: 0, P2: 0 },
+        status: 'blocked',
+      },
+      valid: false,
+    });
   });
 
   it('resets each turn to skill activation and enforces the active skill whitelist', async () => {
@@ -2905,6 +2965,7 @@ function kernelRequest(
   seriesStory: StoryCreativeDocument | null = null,
   seriesCharacters: CharacterCreativeDocument | null = null,
   seriesRelationships: CharacterRelationshipCreativeDocument | null = null,
+  screenplayQuality: ScreenplayQualityReport = EMPTY_SCREENPLAY_QUALITY,
 ) {
   return vi.fn(async (request: InternalKernelRequest): Promise<InternalKernelResponse> => {
     if (request.operation === PROJECT_OPEN_OPERATION) {
@@ -2944,14 +3005,7 @@ function kernelRequest(
             quality: project.deliveryClassification.quality,
             structure: project.deliveryClassification.structure,
           },
-          screenplayQuality: {
-            coverage: { completedEpisodes: 0, targetEpisodes: 1 },
-            episodeReports: [],
-            findingCounts: { P0: 0, P1: 0, P2: 0 },
-            findings: [],
-            ledgers: [],
-            status: 'empty',
-          },
+          screenplayQuality,
           screenplayVersions: [],
           screenplays: [],
           story: seriesStory,

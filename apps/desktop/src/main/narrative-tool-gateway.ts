@@ -574,10 +574,39 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'continuity.check',
       {
         description:
-          '从最新正式故事、人物、关系和分集故事线派生当前知识图谱，执行确定性连续性检查：分季与集数覆盖、集号顺序、伏笔回收、人物引用、事件状态变化、信息权限与跨集因果边。返回图谱覆盖度和有正式文档证据的问题，不在聊天中猜测。',
+          '从最新正式故事、人物、关系、分集故事线和已保存剧本派生确定性检查：分季与集数覆盖、集号顺序、伏笔回收、人物引用、事件状态变化、信息权限、跨集因果边，以及剧本质量门发现的时长、表演、钩子、提前揭示和上游人物不一致。返回正式文档证据；没有证据时不得在聊天中补造人物或剧情。',
         inputSchema: {},
       },
-      async () => runTool(() => creativeDocuments.checkStoryContinuity()),
+      async () =>
+        runTool(async () => {
+          const [continuity, context] = await Promise.all([
+            creativeDocuments.checkStoryContinuity(),
+            creativeDocuments.readSeriesContext(),
+          ]);
+          const screenplayIssues = context.screenplayQuality.findings.map((finding) => ({
+            code: finding.code,
+            message: `${finding.message} ${finding.evidence} ${finding.recommendation}`,
+            path:
+              finding.episodeNumber === null
+                ? 'episode_screenplay'
+                : `episode_screenplay:${String(finding.episodeNumber).padStart(4, '0')}${finding.sceneKey === null ? '' : `.scene:${finding.sceneKey}`}`,
+            severity: finding.severity === 'P2' ? ('warning' as const) : ('error' as const),
+          }));
+          return {
+            ...continuity,
+            issues: [...continuity.issues, ...screenplayIssues],
+            screenplayQuality: {
+              findingCounts: context.screenplayQuality.findingCounts,
+              findings: context.screenplayQuality.findings,
+              status: context.screenplayQuality.status,
+            },
+            valid:
+              continuity.valid &&
+              !context.screenplayQuality.findings.some(
+                (finding) => finding.severity === 'P0' || finding.severity === 'P1',
+              ),
+          };
+        }),
     );
 
     server.registerTool(
