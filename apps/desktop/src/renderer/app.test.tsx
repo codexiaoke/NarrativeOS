@@ -213,6 +213,15 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
         list: vi.fn(async () => []),
       },
       mediaGeneration: {
+        adoptCandidate: vi.fn(async () => {
+          throw new Error('Unexpected media candidate adoption');
+        }),
+        cancelJob: vi.fn(async () => {
+          throw new Error('Unexpected media generation cancellation');
+        }),
+        createJob: vi.fn(async () => {
+          throw new Error('Unexpected media generation creation');
+        }),
         getWorkspace: vi.fn(async (projectId: string) => ({
           assets: [],
           bindings: [],
@@ -222,6 +231,12 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
           projectId,
           promptTemplates: [],
         })),
+        savePreset: vi.fn(async () => {
+          throw new Error('Unexpected media generation preset save');
+        }),
+        savePromptTemplate: vi.fn(async () => {
+          throw new Error('Unexpected media prompt template save');
+        }),
         saveConnection: vi.fn(async () => {
           throw new Error('Unexpected media generation connection save');
         }),

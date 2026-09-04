@@ -740,7 +740,14 @@ function rejectingBridge(): {
     bridge: {
       aiProviders: { getTextModelSettings: unsupported },
       artifacts: { list: queries.list },
-      mediaGeneration: { getWorkspace: queries.getMediaGenerationWorkspace },
+      mediaGeneration: {
+        adoptCandidate: unsupported,
+        cancelJob: unsupported,
+        createJob: unsupported,
+        getWorkspace: queries.getMediaGenerationWorkspace,
+        savePreset: unsupported,
+        savePromptTemplate: unsupported,
+      },
       projects: {
         cancelAutonomousCreation: unsupported,
         getAutonomousCreation: queries.getAutonomousProjectCreation,

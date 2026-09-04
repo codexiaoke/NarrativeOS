@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import type {
   ArtifactRecord,
@@ -7337,27 +7337,64 @@ function MediaGenerationContent({
   readonly tabId: ProjectSpaceTabId;
   readonly workspace: SceneMediaGenerationWorkspace;
 }) {
+  const [localMediaWorkspace, setLocalMediaWorkspace] = useState({
+    base: mediaWorkspace,
+    current: mediaWorkspace,
+  });
+  const currentMediaWorkspace =
+    localMediaWorkspace.base === mediaWorkspace ? localMediaWorkspace.current : mediaWorkspace;
+  const refreshMediaWorkspace = useCallback(async (): Promise<void> => {
+    const current = await bridge.mediaGeneration.getWorkspace(projectId);
+    setLocalMediaWorkspace({ base: mediaWorkspace, current });
+  }, [bridge.mediaGeneration, mediaWorkspace, projectId]);
+  useEffect(() => {
+    const hasActiveJobs = currentMediaWorkspace.jobs.some(
+      (job) => !['canceled', 'completed', 'failed'].includes(job.status),
+    );
+    if (!hasActiveJobs) return;
+    const timer = window.setInterval(() => void refreshMediaWorkspace(), 1_500);
+    return () => window.clearInterval(timer);
+  }, [currentMediaWorkspace.jobs, refreshMediaWorkspace]);
   if (tabId === 'prompt-templates') {
     return (
       <MediaPromptTemplateCatalog
         bridge={bridge}
+        onWorkspaceChanged={refreshMediaWorkspace}
         projectId={projectId}
-        workspace={mediaWorkspace}
+        workspace={currentMediaWorkspace}
       />
     );
   }
   if (tabId === 'media-library') {
     return (
-      <VersionedMediaLibrary bridge={bridge} projectId={projectId} workspace={mediaWorkspace} />
+      <VersionedMediaLibrary
+        bridge={bridge}
+        onWorkspaceChanged={refreshMediaWorkspace}
+        projectId={projectId}
+        workspace={currentMediaWorkspace}
+      />
     );
   }
   if (tabId === 'generation-tasks') {
-    return <UnifiedGenerationTaskList workspace={mediaWorkspace} />;
+    return (
+      <UnifiedGenerationTaskList
+        bridge={bridge}
+        onWorkspaceChanged={refreshMediaWorkspace}
+        projectId={projectId}
+        workspace={currentMediaWorkspace}
+      />
+    );
   }
   const handoff = workspace.currentHandoff;
   if (handoff === null) {
     return (
       <div className={css.stack}>
+        <MediaGenerationWorkbench
+          bridge={bridge}
+          onWorkspaceChanged={refreshMediaWorkspace}
+          projectId={projectId}
+          workspace={currentMediaWorkspace}
+        />
         <EmptyState description="在中间告诉 AI 想准备哪一场的关键画面或镜头视频，这里会显示生成前还缺什么。" />
         <IssueList issues={workspace.issues} />
       </div>
@@ -7366,6 +7403,12 @@ function MediaGenerationContent({
   const imageUnits = handoff.units.filter((unit) => unit.kind === 'panel_image');
   return (
     <div className={css.stack}>
+      <MediaGenerationWorkbench
+        bridge={bridge}
+        onWorkspaceChanged={refreshMediaWorkspace}
+        projectId={projectId}
+        workspace={currentMediaWorkspace}
+      />
       <MetricGrid
         items={[
           { label: '准备状态', value: mediaReadinessLabel(workspace.state) },
@@ -7415,12 +7458,208 @@ function MediaGenerationContent({
 
 const MEDIA_CATALOG_PAGE_SIZE = 8;
 
-function MediaPromptTemplateCatalog({
+function MediaGenerationWorkbench({
   bridge,
+  onWorkspaceChanged,
   projectId,
   workspace,
 }: {
   readonly bridge: ProjectSpaceBridge;
+  readonly onWorkspaceChanged: () => Promise<void>;
+  readonly projectId: string;
+  readonly workspace: MediaGenerationWorkspace;
+}) {
+  const initialPreset = workspace.presets[0];
+  const initialTemplate = workspace.promptTemplates.find(
+    (template) => template.current.versionId === initialPreset?.current.promptTemplateVersionId,
+  );
+  const [presetVersionId, setPresetVersionId] = useState(initialPreset?.current.versionId ?? '');
+  const [targetType, setTargetType] = useState<'character' | 'prop' | 'scene' | 'storyboard_panel'>(
+    'character',
+  );
+  const [targetId, setTargetId] = useState('');
+  const [role, setRole] = useState('正面全身标准图');
+  const [positivePrompt, setPositivePrompt] = useState(
+    initialTemplate?.current.positiveTemplate ?? '',
+  );
+  const [negativePrompt, setNegativePrompt] = useState(
+    initialTemplate?.current.negativeTemplate ?? '',
+  );
+  const [candidateCount, setCandidateCount] = useState(4);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const selectedPreset =
+    workspace.presets.find((preset) => preset.current.versionId === presetVersionId) ??
+    workspace.presets[0];
+  const latestJob = workspace.jobs[0];
+  const choosePreset = (versionId: string): void => {
+    setPresetVersionId(versionId);
+    const preset = workspace.presets.find((item) => item.current.versionId === versionId);
+    const template = workspace.promptTemplates.find(
+      (item) => item.current.versionId === preset?.current.promptTemplateVersionId,
+    );
+    if (template !== undefined) {
+      setPositivePrompt(template.current.positiveTemplate);
+      setNegativePrompt(template.current.negativeTemplate);
+    }
+    const count = preset?.current.defaultParameters.candidateCount;
+    if (typeof count === 'number') setCandidateCount(Math.max(1, Math.min(8, Math.trunc(count))));
+  };
+  const submit = (event: FormEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    if (selectedPreset === undefined) {
+      setError('请先在“提示词模板 → 生成预设”中创建一个生成预设。');
+      return;
+    }
+    if (targetId.trim() === '' || positivePrompt.trim() === '') {
+      setError('请填写生成对象和正向提示词。');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    void bridge.mediaGeneration
+      .createJob({
+        contextSnapshot: {
+          inputSource: '桌面生成工作台',
+          targetName: targetId.trim(),
+        },
+        effectiveNegativePrompt: negativePrompt,
+        effectivePositivePrompt: positivePrompt,
+        idempotencyKey: crypto.randomUUID(),
+        parametersSnapshot: {
+          ...selectedPreset.current.defaultParameters,
+          candidateCount,
+        },
+        presetVersionId: selectedPreset.current.versionId,
+        projectId,
+        role: role.trim() || '标准素材',
+        targetId: targetId.trim(),
+        targetType,
+      })
+      .then(onWorkspaceChanged)
+      .catch((reason: unknown) => setError(errorMessage(reason)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className={css.stack}>
+      <ContentCard eyebrow="图片 / 视频生成" title="生成工作台">
+        {workspace.presets.length === 0 ? (
+          <p>先导入并发布一个 ComfyUI 工作流，再把它和提示词模板组合成生成预设。</p>
+        ) : (
+          <form className={css.generationWorkbenchForm} onSubmit={submit}>
+            <label>
+              <span>生成预设</span>
+              <select
+                onChange={(event) => choosePreset(event.target.value)}
+                value={selectedPreset?.current.versionId ?? ''}
+              >
+                {workspace.presets.map((preset) => (
+                  <option key={preset.current.versionId} value={preset.current.versionId}>
+                    {preset.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>对象类型</span>
+              <select
+                onChange={(event) => setTargetType(event.target.value as typeof targetType)}
+                value={targetType}
+              >
+                <option value="character">人物</option>
+                <option value="scene">场景</option>
+                <option value="prop">道具</option>
+                <option value="storyboard_panel">分镜画面</option>
+              </select>
+            </label>
+            <label>
+              <span>生成对象</span>
+              <input
+                onChange={(event) => setTargetId(event.target.value)}
+                placeholder="例如：林晚秋"
+                value={targetId}
+              />
+            </label>
+            <label>
+              <span>素材用途</span>
+              <input onChange={(event) => setRole(event.target.value)} value={role} />
+            </label>
+            <label className={css.generationPromptField}>
+              <span>正向提示词（可随意修改）</span>
+              <textarea
+                onChange={(event) => setPositivePrompt(event.target.value)}
+                rows={5}
+                value={positivePrompt}
+              />
+            </label>
+            <label className={css.generationPromptField}>
+              <span>负向提示词（可随意修改）</span>
+              <textarea
+                onChange={(event) => setNegativePrompt(event.target.value)}
+                rows={4}
+                value={negativePrompt}
+              />
+            </label>
+            <label>
+              <span>候选数量</span>
+              <input
+                max={8}
+                min={1}
+                onChange={(event) => setCandidateCount(Number(event.target.value))}
+                type="number"
+                value={candidateCount}
+              />
+            </label>
+            {error !== null && <p className={css.inlineError}>{error}</p>}
+            <button className={css.catalogAction} disabled={busy} type="submit">
+              {busy ? '正在创建任务…' : `生成 ${String(candidateCount)} 个候选`}
+            </button>
+          </form>
+        )}
+      </ContentCard>
+      {latestJob !== undefined && (
+        <ContentCard
+          eyebrow={`${mediaTargetTypeLabel(latestJob.targetType)} · ${mediaGenerationJobStatusLabel(latestJob.status)}`}
+          title={`${latestJob.targetId} · ${latestJob.role}`}
+        >
+          <p>{latestJob.effectivePositivePrompt}</p>
+          {latestJob.attempts.at(-1) !== undefined && (
+            <p>当前进度 {String(Math.round((latestJob.attempts.at(-1)?.progress ?? 0) * 100))}%</p>
+          )}
+          {latestJob.candidates.length > 0 && (
+            <div className={css.mediaCatalogGrid}>
+              {latestJob.candidates.slice(0, 4).map((candidate) => (
+                <article className={css.mediaCatalogCard} key={candidate.id}>
+                  {candidate.mediaKind === 'image' ? (
+                    <ManagedMediaPreview
+                      artifactId={candidate.artifactId}
+                      bridge={bridge}
+                      expectedSha256={candidate.sha256}
+                      label={`${latestJob.targetId}候选图`}
+                      projectId={projectId}
+                    />
+                  ) : (
+                    <div className={css.mediaResultPreview}>视频候选已完成</div>
+                  )}
+                  <p>候选 {String(candidate.ordinal + 1)}</p>
+                </article>
+              ))}
+            </div>
+          )}
+        </ContentCard>
+      )}
+    </div>
+  );
+}
+
+function MediaPromptTemplateCatalog({
+  bridge,
+  onWorkspaceChanged,
+  projectId,
+  workspace,
+}: {
+  readonly bridge: ProjectSpaceBridge;
+  readonly onWorkspaceChanged: () => Promise<void>;
   readonly projectId: string;
   readonly workspace: MediaGenerationWorkspace;
 }) {
@@ -7430,9 +7669,17 @@ function MediaPromptTemplateCatalog({
   const [workflowAnalysis, setWorkflowAnalysis] = useState<ComfyUiWorkflowAnalysis | null>(null);
   const [workflowMediaKind, setWorkflowMediaKind] = useState<'image' | 'video'>('image');
   const [workflowBusy, setWorkflowBusy] = useState<
-    'import' | 'publish' | 'save' | 'validate' | null
+    'import' | 'preset' | 'publish' | 'save' | 'validate' | null
   >(null);
   const [workflowError, setWorkflowError] = useState<string | null>(null);
+  const [presetName, setPresetName] = useState('项目常用生成预设');
+  const [presetCandidateCount, setPresetCandidateCount] = useState(4);
+  const [presetPromptVersionId, setPresetPromptVersionId] = useState('');
+  const [presetWorkflowVersionId, setPresetWorkflowVersionId] = useState('');
+  const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
+  const [templateName, setTemplateName] = useState('');
+  const [templatePositive, setTemplatePositive] = useState('');
+  const [templateNegative, setTemplateNegative] = useState('');
   const execution = bridge.execution;
   const refreshWorkflows = useCallback(async (): Promise<void> => {
     if (execution === undefined) return;
@@ -7574,6 +7821,87 @@ function MediaPromptTemplateCatalog({
       .catch((reason: unknown) => setWorkflowError(errorMessage(reason)))
       .finally(() => setWorkflowBusy(null));
   };
+  const savePreset = (): void => {
+    if (workflowBusy !== null || workflowCatalog === null) return;
+    const promptTemplate =
+      workspace.promptTemplates.find(
+        (template) => template.current.versionId === presetPromptVersionId,
+      ) ?? workspace.promptTemplates[0];
+    const profile =
+      workflowCatalog.profiles.find(
+        (item) => item.profileVersionId === presetWorkflowVersionId && item.status === 'published',
+      ) ?? workflowCatalog.profiles.find((item) => item.status === 'published');
+    const connection =
+      workspace.connections.find((item) => item.isDefault && item.status === 'available') ??
+      workspace.connections.find((item) => item.status === 'available');
+    if (promptTemplate === undefined || profile === undefined || connection === undefined) {
+      setWorkflowError('创建预设前，需要可用连接、提示词模板和已发布工作流。');
+      return;
+    }
+    const targetType =
+      promptTemplate.scope === 'storyboard' ? 'storyboard_panel' : promptTemplate.scope;
+    setWorkflowError(null);
+    setWorkflowBusy('preset');
+    void bridge.mediaGeneration
+      .savePreset({
+        changeSummary: '在桌面端创建生成预设。',
+        connectionId: connection.id,
+        defaultParameters: { candidateCount: presetCandidateCount },
+        expectedCurrentVersionId: null,
+        mediaKind: profile.capability.targetMedia.includes('video') ? 'video' : 'image',
+        name: presetName.trim() || '项目常用生成预设',
+        projectId,
+        promptTemplateVersionId: promptTemplate.current.versionId,
+        supportedTargetTypes: [targetType],
+        workflowProfileVersionId: profile.profileVersionId,
+      })
+      .then(onWorkspaceChanged)
+      .catch((reason: unknown) => setWorkflowError(errorMessage(reason)))
+      .finally(() => setWorkflowBusy(null));
+  };
+  const beginTemplateEdit = (
+    template: MediaGenerationWorkspace['promptTemplates'][number],
+  ): void => {
+    setEditingTemplateId(template.id);
+    setTemplateName(
+      template.sourceType === 'builtin' ? `${template.name}（项目版）` : template.name,
+    );
+    setTemplatePositive(template.current.positiveTemplate);
+    setTemplateNegative(template.current.negativeTemplate);
+    setWorkflowError(null);
+  };
+  const saveTemplate = (): void => {
+    if (workflowBusy !== null || editingTemplateId === null) return;
+    const template = workspace.promptTemplates.find((item) => item.id === editingTemplateId);
+    if (template === undefined || templateName.trim() === '' || templatePositive.trim() === '') {
+      setWorkflowError('模板名称和正向提示词不能为空。');
+      return;
+    }
+    const isBuiltIn = template.sourceType === 'builtin';
+    setWorkflowBusy('save');
+    setWorkflowError(null);
+    void bridge.mediaGeneration
+      .savePromptTemplate({
+        changeSummary: isBuiltIn ? '复制系统模板并按当前项目调整。' : '用户在桌面端修改提示词。',
+        expectedCurrentVersionId: isBuiltIn ? null : template.current.versionId,
+        ...(isBuiltIn ? {} : { id: template.id }),
+        locale: template.locale,
+        mediaKind: template.mediaKind,
+        name: templateName.trim(),
+        negativeTemplate: templateNegative,
+        positiveTemplate: templatePositive,
+        projectId,
+        projectTypeConstraints: template.current.projectTypeConstraints,
+        scope: template.scope,
+        variableSchema: template.current.variableSchema,
+      })
+      .then(async () => {
+        setEditingTemplateId(null);
+        await onWorkspaceChanged();
+      })
+      .catch((reason: unknown) => setWorkflowError(errorMessage(reason)))
+      .finally(() => setWorkflowBusy(null));
+  };
   return (
     <div className={css.stack}>
       <MetricGrid
@@ -7614,28 +7942,75 @@ function MediaPromptTemplateCatalog({
       {catalogView === 'prompts' && templates.length === 0 ? (
         <EmptyState description="当前项目还没有图片或视频提示词模板。" />
       ) : catalogView === 'prompts' ? (
-        <div className={css.mediaCatalogGrid}>
-          {templates.map((template) => (
-            <article className={css.mediaCatalogCard} key={template.id}>
-              <header>
-                <span>{mediaPromptScopeLabel(template.scope)}</span>
-                <small>{template.sourceType === 'builtin' ? '系统内置' : '我的模板'}</small>
-              </header>
-              <h3>{template.name}</h3>
-              <p>
-                第 {String(template.current.version)} 版 · {mediaKindLabel(template.mediaKind)}
-              </p>
-              <details className={css.characterPrompt}>
-                <summary>查看正向提示词</summary>
-                <p>{template.current.positiveTemplate}</p>
-              </details>
-              <details className={css.characterPrompt}>
-                <summary>查看负向提示词</summary>
-                <p>{template.current.negativeTemplate || '当前未设置负向提示词。'}</p>
-              </details>
-              <small>{template.current.changeSummary}</small>
-            </article>
-          ))}
+        <div className={css.stack}>
+          {editingTemplateId !== null && (
+            <ContentCard eyebrow="版本化编辑" title="修改提示词模板">
+              <div className={css.generationWorkbenchForm}>
+                <label>
+                  <span>模板名称</span>
+                  <input
+                    onChange={(event) => setTemplateName(event.target.value)}
+                    value={templateName}
+                  />
+                </label>
+                <label className={css.generationPromptField}>
+                  <span>正向提示词</span>
+                  <textarea
+                    onChange={(event) => setTemplatePositive(event.target.value)}
+                    rows={6}
+                    value={templatePositive}
+                  />
+                </label>
+                <label className={css.generationPromptField}>
+                  <span>负向提示词</span>
+                  <textarea
+                    onChange={(event) => setTemplateNegative(event.target.value)}
+                    rows={4}
+                    value={templateNegative}
+                  />
+                </label>
+                {workflowError !== null && <p className={css.inlineError}>{workflowError}</p>}
+                <div className={css.catalogToolbar}>
+                  <button onClick={() => setEditingTemplateId(null)} type="button">
+                    取消
+                  </button>
+                  <button disabled={workflowBusy !== null} onClick={saveTemplate} type="button">
+                    {workflowBusy === 'save' ? '正在保存…' : '保存为新版本'}
+                  </button>
+                </div>
+              </div>
+            </ContentCard>
+          )}
+          <div className={css.mediaCatalogGrid}>
+            {templates.map((template) => (
+              <article className={css.mediaCatalogCard} key={template.id}>
+                <header>
+                  <span>{mediaPromptScopeLabel(template.scope)}</span>
+                  <small>{template.sourceType === 'builtin' ? '系统内置' : '我的模板'}</small>
+                </header>
+                <h3>{template.name}</h3>
+                <p>
+                  第 {String(template.current.version)} 版 · {mediaKindLabel(template.mediaKind)}
+                </p>
+                <details className={css.characterPrompt}>
+                  <summary>查看正向提示词</summary>
+                  <p>{template.current.positiveTemplate}</p>
+                </details>
+                <details className={css.characterPrompt}>
+                  <summary>查看负向提示词</summary>
+                  <p>{template.current.negativeTemplate || '当前未设置负向提示词。'}</p>
+                </details>
+                <small>{template.current.changeSummary}</small>
+                <button
+                  className={css.catalogAction}
+                  onClick={() => beginTemplateEdit(template)}
+                  type="button"
+                >
+                  {template.sourceType === 'builtin' ? '复制并修改' : '修改模板'}
+                </button>
+              </article>
+            ))}
+          </div>
         </div>
       ) : null}
       {catalogView === 'prompts' && (
@@ -7685,23 +8060,88 @@ function MediaPromptTemplateCatalog({
           )}
         </div>
       )}
-      {catalogView === 'presets' &&
-        (workspace.presets.length === 0 ? (
-          <EmptyState description="工作流完成真实试跑并发布后，可以与提示词模板和常用参数组成生成预设。" />
-        ) : (
-          <div className={css.mediaCatalogGrid}>
-            {workspace.presets.map((preset) => (
-              <article className={css.mediaCatalogCard} key={preset.id}>
-                <header>
-                  <span>{mediaKindLabel(preset.mediaKind)}</span>
-                  <small>第 {String(preset.current.version)} 版</small>
-                </header>
-                <h3>{preset.name}</h3>
-                <p>{preset.current.changeSummary}</p>
-              </article>
-            ))}
-          </div>
-        ))}
+      {catalogView === 'presets' && (
+        <div className={css.stack}>
+          <ContentCard eyebrow="快速组合" title="新建生成预设">
+            <div className={css.generationWorkbenchForm}>
+              <label>
+                <span>预设名称</span>
+                <input onChange={(event) => setPresetName(event.target.value)} value={presetName} />
+              </label>
+              <label>
+                <span>提示词模板</span>
+                <select
+                  onChange={(event) => setPresetPromptVersionId(event.target.value)}
+                  value={
+                    presetPromptVersionId || workspace.promptTemplates[0]?.current.versionId || ''
+                  }
+                >
+                  {workspace.promptTemplates.map((template) => (
+                    <option key={template.current.versionId} value={template.current.versionId}>
+                      {template.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>已发布工作流</span>
+                <select
+                  onChange={(event) => setPresetWorkflowVersionId(event.target.value)}
+                  value={
+                    presetWorkflowVersionId ||
+                    workflowCatalog?.profiles.find((profile) => profile.status === 'published')
+                      ?.profileVersionId ||
+                    ''
+                  }
+                >
+                  {workflowCatalog?.profiles
+                    .filter((profile) => profile.status === 'published')
+                    .map((profile) => (
+                      <option key={profile.profileVersionId} value={profile.profileVersionId}>
+                        {profile.manifest.displayName}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
+                <span>默认候选数量</span>
+                <input
+                  max={8}
+                  min={1}
+                  onChange={(event) => setPresetCandidateCount(Number(event.target.value))}
+                  type="number"
+                  value={presetCandidateCount}
+                />
+              </label>
+              {workflowError !== null && <p className={css.inlineError}>{workflowError}</p>}
+              <button
+                className={css.catalogAction}
+                disabled={workflowBusy !== null}
+                onClick={savePreset}
+                type="button"
+              >
+                {workflowBusy === 'preset' ? '正在保存…' : '保存生成预设'}
+              </button>
+            </div>
+          </ContentCard>
+          {workspace.presets.length === 0 ? (
+            <EmptyState description="工作流完成真实试跑并发布后，可以与提示词模板和常用参数组成生成预设。" />
+          ) : (
+            <div className={css.mediaCatalogGrid}>
+              {workspace.presets.map((preset) => (
+                <article className={css.mediaCatalogCard} key={preset.id}>
+                  <header>
+                    <span>{mediaKindLabel(preset.mediaKind)}</span>
+                    <small>第 {String(preset.current.version)} 版</small>
+                  </header>
+                  <h3>{preset.name}</h3>
+                  <p>{preset.current.changeSummary}</p>
+                </article>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -7861,14 +8301,19 @@ function workflowCandidateStatusLabel(
 
 function VersionedMediaLibrary({
   bridge,
+  onWorkspaceChanged,
   projectId,
   workspace,
 }: {
   readonly bridge: ProjectSpaceBridge;
+  readonly onWorkspaceChanged: () => Promise<void>;
   readonly projectId: string;
   readonly workspace: MediaGenerationWorkspace;
 }) {
   const [page, setPage] = useState(0);
+  const [candidatePage, setCandidatePage] = useState(0);
+  const [adoptingCandidateId, setAdoptingCandidateId] = useState<string | null>(null);
+  const [adoptError, setAdoptError] = useState<string | null>(null);
   const pageCount = Math.max(1, Math.ceil(workspace.assets.length / MEDIA_CATALOG_PAGE_SIZE));
   const visiblePage = Math.min(page, pageCount - 1);
   const assets = workspace.assets.slice(
@@ -7876,8 +8321,38 @@ function VersionedMediaLibrary({
     (visiblePage + 1) * MEDIA_CATALOG_PAGE_SIZE,
   );
   const pendingCandidates = workspace.jobs.flatMap((job) =>
-    job.candidates.filter((candidate) => candidate.status === 'pending'),
+    job.candidates
+      .filter((candidate) => candidate.status === 'pending')
+      .map((candidate) => ({ candidate, job })),
   );
+  const candidatePageCount = Math.max(
+    1,
+    Math.ceil(pendingCandidates.length / MEDIA_CATALOG_PAGE_SIZE),
+  );
+  const visibleCandidatePage = Math.min(candidatePage, candidatePageCount - 1);
+  const visibleCandidates = pendingCandidates.slice(
+    visibleCandidatePage * MEDIA_CATALOG_PAGE_SIZE,
+    (visibleCandidatePage + 1) * MEDIA_CATALOG_PAGE_SIZE,
+  );
+  const adoptCandidate = (entry: (typeof pendingCandidates)[number]): void => {
+    if (adoptingCandidateId !== null) return;
+    setAdoptingCandidateId(entry.candidate.id);
+    setAdoptError(null);
+    void bridge.mediaGeneration
+      .adoptCandidate({
+        assetId: null,
+        assetName: `${entry.job.targetId}-${entry.job.role}`,
+        candidateId: entry.candidate.id,
+        isPrimary: true,
+        projectId,
+        role: entry.job.role,
+        targetId: entry.job.targetId,
+        targetType: entry.job.targetType,
+      })
+      .then(onWorkspaceChanged)
+      .catch((reason: unknown) => setAdoptError(errorMessage(reason)))
+      .finally(() => setAdoptingCandidateId(null));
+  };
   return (
     <div className={css.stack}>
       <MetricGrid
@@ -7924,9 +8399,52 @@ function VersionedMediaLibrary({
         pageCount={pageCount}
       />
       {pendingCandidates.length > 0 && (
-        <ContentCard eyebrow="候选区" title={`${String(pendingCandidates.length)} 个结果等待采用`}>
-          <p>候选结果不会自动覆盖人物、场景或分镜；采用后才会进入正式素材版本。</p>
-        </ContentCard>
+        <>
+          <ContentCard
+            eyebrow="候选区"
+            title={`${String(pendingCandidates.length)} 个结果等待采用`}
+          >
+            <p>候选结果不会自动覆盖人物、场景或分镜；采用后才会进入正式素材版本。</p>
+            {adoptError !== null && <p className={css.inlineError}>{adoptError}</p>}
+          </ContentCard>
+          <div className={css.mediaCatalogGrid}>
+            {visibleCandidates.map((entry) => (
+              <article className={css.mediaCatalogCard} key={entry.candidate.id}>
+                {entry.candidate.mediaKind === 'image' ? (
+                  <ManagedMediaPreview
+                    artifactId={entry.candidate.artifactId}
+                    bridge={bridge}
+                    expectedSha256={entry.candidate.sha256}
+                    label={`${entry.job.targetId}候选图`}
+                    projectId={projectId}
+                  />
+                ) : (
+                  <div className={css.mediaResultPreview}>视频候选已归档，可在任务详情查看。</div>
+                )}
+                <header>
+                  <span>{mediaTargetTypeLabel(entry.job.targetType)}</span>
+                  <small>候选 {String(entry.candidate.ordinal + 1)}</small>
+                </header>
+                <h3>{entry.job.targetId}</h3>
+                <p>{entry.job.role}</p>
+                <button
+                  className={css.catalogAction}
+                  disabled={adoptingCandidateId !== null}
+                  onClick={() => adoptCandidate(entry)}
+                  type="button"
+                >
+                  {adoptingCandidateId === entry.candidate.id ? '正在采用…' : '采用为正式素材'}
+                </button>
+              </article>
+            ))}
+          </div>
+          <PreviewPagination
+            ariaLabel="生成候选分页"
+            onPageChange={setCandidatePage}
+            page={visibleCandidatePage}
+            pageCount={candidatePageCount}
+          />
+        </>
       )}
     </div>
   );
@@ -7959,13 +8477,38 @@ function ManagedMediaPreview({
 }
 
 function UnifiedGenerationTaskList({
+  bridge,
+  onWorkspaceChanged,
+  projectId,
   workspace,
 }: {
+  readonly bridge: ProjectSpaceBridge;
+  readonly onWorkspaceChanged: () => Promise<void>;
+  readonly projectId: string;
   readonly workspace: MediaGenerationWorkspace;
 }) {
+  const [page, setPage] = useState(0);
+  const [cancelingJobId, setCancelingJobId] = useState<string | null>(null);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const pageCount = Math.max(1, Math.ceil(workspace.jobs.length / MEDIA_CATALOG_PAGE_SIZE));
+  const visiblePage = Math.min(page, pageCount - 1);
+  const jobs = workspace.jobs.slice(
+    visiblePage * MEDIA_CATALOG_PAGE_SIZE,
+    (visiblePage + 1) * MEDIA_CATALOG_PAGE_SIZE,
+  );
   const activeCount = workspace.jobs.filter(
     (job) => !['canceled', 'completed', 'failed'].includes(job.status),
   ).length;
+  const cancelJob = (jobId: string): void => {
+    if (cancelingJobId !== null) return;
+    setCancelingJobId(jobId);
+    setCancelError(null);
+    void bridge.mediaGeneration
+      .cancelJob({ jobId, projectId })
+      .then(onWorkspaceChanged)
+      .catch((reason: unknown) => setCancelError(errorMessage(reason)))
+      .finally(() => setCancelingJobId(null));
+  };
   return (
     <div className={css.stack}>
       <MetricGrid
@@ -7981,7 +8524,7 @@ function UnifiedGenerationTaskList({
       {workspace.jobs.length === 0 ? (
         <EmptyState description="从工作台发起的图片和视频生成会在这里持续显示，离开页面不会丢失。" />
       ) : (
-        workspace.jobs.map((job) => {
+        jobs.map((job) => {
           const latestAttempt = job.attempts.at(-1);
           return (
             <ContentCard
@@ -7997,10 +8540,27 @@ function UnifiedGenerationTaskList({
               </p>
               {latestAttempt?.errorMessage !== null &&
                 latestAttempt?.errorMessage !== undefined && <p>{latestAttempt.errorMessage}</p>}
+              {!['canceled', 'completed', 'failed'].includes(job.status) && (
+                <button
+                  className={css.catalogAction}
+                  disabled={cancelingJobId !== null}
+                  onClick={() => cancelJob(job.id)}
+                  type="button"
+                >
+                  {cancelingJobId === job.id ? '正在取消…' : '取消任务'}
+                </button>
+              )}
             </ContentCard>
           );
         })
       )}
+      {cancelError !== null && <p className={css.inlineError}>{cancelError}</p>}
+      <PreviewPagination
+        ariaLabel="生成任务分页"
+        onPageChange={setPage}
+        page={visiblePage}
+        pageCount={pageCount}
+      />
     </div>
   );
 }

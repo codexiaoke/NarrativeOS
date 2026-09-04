@@ -1225,6 +1225,52 @@
   gap: var(--nos-space-3);
 }
 
+.generationWorkbenchForm {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--nos-space-3);
+  margin-top: var(--nos-space-3);
+}
+
+.generationWorkbenchForm label {
+  display: grid;
+  min-width: 0;
+  gap: var(--nos-space-1);
+  color: var(--nos-sys-color-text-muted);
+  font: var(--nos-font-ui-caption);
+}
+
+.generationWorkbenchForm input,
+.generationWorkbenchForm select,
+.generationWorkbenchForm textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--nos-control-height-sm);
+  padding: var(--nos-space-2) var(--nos-space-3);
+  border: 1px solid var(--nos-sys-color-border-default);
+  border-radius: var(--nos-radius-md);
+  color: var(--nos-sys-color-text-primary);
+  background: var(--nos-sys-color-surface-raised);
+  font: var(--nos-font-ui-body);
+}
+
+.generationWorkbenchForm textarea {
+  resize: vertical;
+  line-height: var(--nos-line-height-body);
+}
+
+.generationPromptField,
+.generationWorkbenchForm > .inlineError,
+.generationWorkbenchForm > button {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 768px) {
+  .generationWorkbenchForm {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .catalogTabs,
 .catalogToolbar,
 .mappingList {

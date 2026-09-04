@@ -10,6 +10,11 @@ import type {
   CreativeBriefAgentWorkspace,
   EpisodeStorylineCreativeDocument,
   MainAgentCharacterDesignSnapshot,
+  MediaGenerationAdoptCandidateRequest,
+  MediaGenerationCancelJobRequest,
+  MediaGenerationCreateJobRequest,
+  MediaGenerationSavePresetRequest,
+  MediaGenerationSavePromptTemplateRequest,
   MediaGenerationWorkspace,
   ExecutionAnalyzeComfyUiWorkflowRequest,
   ExecutionImportWorkflowCandidateRequest,
@@ -232,7 +237,22 @@ export interface ProjectSpaceBridge {
     getSeriesContext(projectId: string): Promise<SeriesCreativeDocumentContext>;
   };
   readonly mediaGeneration: {
+    adoptCandidate(
+      input: MediaGenerationAdoptCandidateRequest['payload'],
+    ): Promise<MediaGenerationWorkspace['assets'][number]>;
+    cancelJob(
+      input: MediaGenerationCancelJobRequest['payload'],
+    ): Promise<MediaGenerationWorkspace['jobs'][number]>;
+    createJob(
+      input: MediaGenerationCreateJobRequest['payload'],
+    ): Promise<MediaGenerationWorkspace['jobs'][number]>;
     getWorkspace(projectId: string): Promise<MediaGenerationWorkspace>;
+    savePreset(
+      input: MediaGenerationSavePresetRequest['payload'],
+    ): Promise<MediaGenerationWorkspace['presets'][number]>;
+    savePromptTemplate(
+      input: MediaGenerationSavePromptTemplateRequest['payload'],
+    ): Promise<MediaGenerationWorkspace['promptTemplates'][number]>;
   };
   readonly execution?: {
     analyzeComfyUiWorkflow(

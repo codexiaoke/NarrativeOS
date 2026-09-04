@@ -849,6 +849,11 @@ describe('ProjectSpacePanel', () => {
   });
 
   it('在四页签生成模块中展示可视化提示词模板', async () => {
+    const saveMediaPromptTemplate = vi.fn<
+      ProjectSpaceBridge['mediaGeneration']['savePromptTemplate']
+    >(async () => {
+      throw new Error('测试结束后不继续刷新');
+    });
     const getMediaGenerationWorkspace = vi.fn(
       async (projectId: string): Promise<MediaGenerationWorkspace> => ({
         assets: [],
@@ -889,6 +894,7 @@ describe('ProjectSpacePanel', () => {
           getMediaGenerationWorkspace,
           getSceneMediaGenerationHandoff: async () => formalMediaGenerationWorkspace,
           getStructuredScript: async () => formalScriptCollection,
+          saveMediaPromptTemplate,
         })}
         onClose={() => {}}
         project={project}
@@ -905,6 +911,137 @@ describe('ProjectSpacePanel', () => {
     expect(await screen.findByRole('heading', { name: '人物标准三视图' })).toBeTruthy();
     expect(screen.getByText('系统内置')).toBeTruthy();
     expect(getMediaGenerationWorkspace).toHaveBeenCalledWith(project.projectId);
+    fireEvent.click(screen.getByRole('button', { name: '复制并修改' }));
+    fireEvent.change(screen.getByLabelText('正向提示词'), {
+      target: { value: '林晚秋，现代中国，真人写实，标准三视图，自然站姿' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存为新版本' }));
+    await waitFor(() => expect(saveMediaPromptTemplate).toHaveBeenCalledOnce());
+    expect(saveMediaPromptTemplate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        expectedCurrentVersionId: null,
+        name: '人物标准三视图（项目版）',
+        positiveTemplate: '林晚秋，现代中国，真人写实，标准三视图，自然站姿',
+        projectId: project.projectId,
+      }),
+    );
+    expect(saveMediaPromptTemplate.mock.calls[0]?.[0]).not.toHaveProperty('id');
+  });
+
+  it('allows a consumer to edit Chinese prompts and start a durable ComfyUI job', async () => {
+    const promptVersionId = '424c8ca0-4161-4c39-b4e6-17ddd5da725f';
+    const presetVersionId = '524c8ca0-4161-4c39-b4e6-17ddd5da725f';
+    const workflowVersionId = '624c8ca0-4161-4c39-b4e6-17ddd5da725f';
+    const mediaWorkspace: MediaGenerationWorkspace = {
+      assets: [],
+      bindings: [],
+      connections: [],
+      jobs: [],
+      presets: [
+        {
+          createdAt: NOW,
+          current: {
+            changeSummary: '绑定本机图片工作流',
+            connectionId: null,
+            createdAt: NOW,
+            defaultParameters: { candidateCount: 4 },
+            parentVersionId: null,
+            promptTemplateVersionId: promptVersionId,
+            supportedTargetTypes: ['character'],
+            version: 1,
+            versionId: presetVersionId,
+            workflowProfileVersionId: workflowVersionId,
+          },
+          id: '724c8ca0-4161-4c39-b4e6-17ddd5da725f',
+          mediaKind: 'image',
+          name: '人物正面全身图',
+          projectId: project.projectId,
+          updatedAt: NOW,
+        },
+      ],
+      projectId: project.projectId,
+      promptTemplates: [
+        {
+          createdAt: NOW,
+          current: {
+            changeSummary: '项目模板',
+            createdAt: NOW,
+            negativeTemplate: '人物变形，服装变化，文字水印',
+            parentVersionId: null,
+            positiveTemplate: '现代中国城市，真人写实，人物正面全身，自然站姿',
+            projectTypeConstraints: {},
+            variableSchema: {},
+            version: 1,
+            versionId: promptVersionId,
+          },
+          id: '824c8ca0-4161-4c39-b4e6-17ddd5da725f',
+          locale: 'zh-CN',
+          mediaKind: 'image',
+          name: '人物正面全身图',
+          projectId: project.projectId,
+          scope: 'character',
+          sourceType: 'user',
+          updatedAt: NOW,
+        },
+      ],
+    };
+    const createMediaGenerationJob = vi.fn<ProjectSpaceBridge['mediaGeneration']['createJob']>(
+      async (input) => ({
+        attempts: [],
+        candidates: [],
+        connectorType: 'comfyui',
+        contextSnapshot: input.contextSnapshot,
+        createdAt: NOW,
+        effectiveNegativePrompt: input.effectiveNegativePrompt,
+        effectivePositivePrompt: input.effectivePositivePrompt,
+        finishedAt: null,
+        id: '924c8ca0-4161-4c39-b4e6-17ddd5da725f',
+        parametersSnapshot: input.parametersSnapshot,
+        presetVersionId: input.presetVersionId,
+        projectId: input.projectId,
+        role: input.role,
+        status: 'preparing',
+        targetId: input.targetId,
+        targetType: input.targetType,
+        updatedAt: NOW,
+        workflowProfileVersionId: workflowVersionId,
+      }),
+    );
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          createMediaGenerationJob,
+          getMediaGenerationWorkspace: async () => mediaWorkspace,
+          getSceneMediaGenerationHandoff: async () => formalMediaGenerationWorkspace,
+          getStructuredScript: async () => formalScriptCollection,
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+    selectModule('生成');
+
+    expect(await screen.findByRole('heading', { name: '生成工作台' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('生成对象'), { target: { value: '林晚秋' } });
+    fireEvent.change(screen.getByLabelText('正向提示词（可随意修改）'), {
+      target: { value: '林晚秋，现代中国，真人写实，正面全身，自然站姿，雨夜柔光' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '生成 4 个候选' }));
+
+    await waitFor(() => expect(createMediaGenerationJob).toHaveBeenCalledOnce());
+    expect(createMediaGenerationJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        effectiveNegativePrompt: '人物变形，服装变化，文字水印',
+        effectivePositivePrompt: '林晚秋，现代中国，真人写实，正面全身，自然站姿，雨夜柔光',
+        parametersSnapshot: expect.objectContaining({ candidateCount: 4 }),
+        presetVersionId,
+        projectId: project.projectId,
+        role: '正面全身标准图',
+        targetId: '林晚秋',
+        targetType: 'character',
+      }),
+    );
   });
 
   it('starts the whole scene image run once and refreshes its durable progress', async () => {
@@ -2831,6 +2968,7 @@ function projectSpaceBridge(overrides: {
   readonly cancelAutonomousProjectCreation?: ProjectSpaceBridge['projects']['cancelAutonomousCreation'];
   readonly cancelScenePanelImageGeneration?: ProjectSpaceBridge['production']['cancelScenePanelImageGeneration'];
   readonly cancelAutonomousSceneCreation?: ProjectSpaceBridge['production']['cancelAutonomousSceneCreation'];
+  readonly createMediaGenerationJob?: ProjectSpaceBridge['mediaGeneration']['createJob'];
   readonly adoptSceneDirectingAgentCandidate?: NonNullable<
     ProjectSpaceBridge['production']['adoptSceneDirectingAgentCandidate']
   >;
@@ -2903,6 +3041,7 @@ function projectSpaceBridge(overrides: {
     ProjectSpaceBridge['production']['rejectStoryboardPanelAgentCandidate']
   >;
   readonly retryScenePanelImageGeneration?: ProjectSpaceBridge['production']['retryScenePanelImageGeneration'];
+  readonly saveMediaPromptTemplate?: ProjectSpaceBridge['mediaGeneration']['savePromptTemplate'];
   readonly resumeAutonomousProjectCreation?: ProjectSpaceBridge['projects']['resumeAutonomousCreation'];
   readonly startAutonomousProjectCreation?: ProjectSpaceBridge['projects']['startAutonomousCreation'];
   readonly startAutonomousSceneCreation?: ProjectSpaceBridge['production']['startAutonomousSceneCreation'];
@@ -2926,6 +3065,9 @@ function projectSpaceBridge(overrides: {
       ? {}
       : { creativeDocuments: { getSeriesContext: overrides.getSeriesContext } }),
     mediaGeneration: {
+      adoptCandidate: unsupported,
+      cancelJob: unsupported,
+      createJob: overrides.createMediaGenerationJob ?? unsupported,
       getWorkspace:
         overrides.getMediaGenerationWorkspace ??
         (async (projectId): Promise<MediaGenerationWorkspace> => ({
@@ -2937,6 +3079,8 @@ function projectSpaceBridge(overrides: {
           projectId,
           promptTemplates: [],
         })),
+      savePreset: unsupported,
+      savePromptTemplate: overrides.saveMediaPromptTemplate ?? unsupported,
     },
     projects: {
       cancelAutonomousCreation: overrides.cancelAutonomousProjectCreation ?? unsupported,
