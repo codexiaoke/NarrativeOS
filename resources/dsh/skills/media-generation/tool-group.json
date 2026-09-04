@@ -1,0 +1,11 @@
+{
+  "name": "media-generation",
+  "version": 1,
+  "tools": [
+    "media_generation.get_workspace",
+    "media_generation.create_job",
+    "media_generation.cancel_job",
+    "media_generation.retry_job",
+    "media_generation.adopt_candidate"
+  ]
+}

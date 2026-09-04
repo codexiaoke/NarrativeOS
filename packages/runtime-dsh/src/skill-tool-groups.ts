@@ -16,6 +16,13 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
     'storyline.save_design',
     'storyline.revise_design',
   ],
+  'media-generation': [
+    'media_generation.get_workspace',
+    'media_generation.create_job',
+    'media_generation.cancel_job',
+    'media_generation.retry_job',
+    'media_generation.adopt_candidate',
+  ],
   'original-series-development': [
     'series.read_context',
     'story.write',
@@ -39,6 +46,7 @@ export const NARRATIVE_SKILL_NAMES = [
   'character-refinement',
   'continuity-audit',
   'episode-storyline',
+  'media-generation',
   'original-series-development',
   'screenplay-writing',
 ] as const satisfies readonly NarrativeSkillName[];

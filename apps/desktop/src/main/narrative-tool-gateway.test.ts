@@ -816,6 +816,11 @@ describe('NarrativeToolGateway', () => {
         'directing.start_scene_design',
         'generation.get_scene_readiness',
         'generation.prepare_scene',
+        'media_generation.adopt_candidate',
+        'media_generation.cancel_job',
+        'media_generation.create_job',
+        'media_generation.get_workspace',
+        'media_generation.retry_job',
         'plot.get_plan',
         'production.prepare_directing_prerequisites',
         'project.get_overview',
@@ -848,16 +853,28 @@ describe('NarrativeToolGateway', () => {
         'storyboard.start_scene_shots',
       ].toSorted(),
     );
-    expect(catalog.tools).toHaveLength(48);
+    expect(catalog.tools).toHaveLength(53);
     expect(catalog.tools.map((tool) => tool.name).join('\n')).not.toMatch(
       /^(?:script\.(?:start_|review_episode_candidate)|workflow\.)/mu,
     );
     expect(JSON.stringify(catalog.tools.map((tool) => tool.inputSchema))).not.toContain(
       'projectId',
     );
-    expect(JSON.stringify(catalog.tools.map((tool) => tool.inputSchema))).not.toMatch(
+    expect(
+      JSON.stringify(
+        catalog.tools
+          .filter((tool) => !tool.name.startsWith('media_generation.'))
+          .map((tool) => tool.inputSchema),
+      ),
+    ).not.toMatch(
       /storyBaselineId|plotPlanVersionId|validationReportVersionId|projectId|episodeContractId|candidateId|structuredScriptVersionId|scriptSceneId|shotId|panelId|sequenceId|releaseId/u,
     );
+    expect(
+      catalog.tools.find((tool) => tool.name === 'media_generation.create_job')?.description,
+    ).toContain('真实提交到 ComfyUI');
+    expect(
+      catalog.tools.find((tool) => tool.name === 'media_generation.adopt_candidate')?.description,
+    ).toContain('不得仅因任务完成就自行采用');
     const storyDescription = catalog.tools.find(
       (tool) => tool.name === 'story.save_design',
     )?.description;
@@ -1326,6 +1343,18 @@ describe('NarrativeToolGateway', () => {
         'character_visual.get_context',
         'character_visual.revise_prompt',
         'character_visual.save_design',
+        'skill.activate',
+      ].toSorted(),
+    );
+
+    binding.activateSkill?.('media-generation');
+    expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
+      [
+        'media_generation.adopt_candidate',
+        'media_generation.cancel_job',
+        'media_generation.create_job',
+        'media_generation.get_workspace',
+        'media_generation.retry_job',
         'skill.activate',
       ].toSorted(),
     );

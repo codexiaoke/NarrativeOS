@@ -79,6 +79,14 @@ import {
   type ScreenplayRevisionTargets,
 } from './project-main-agent-screenplay-context';
 import { ProjectDirectingToolService } from './project-directing-tool-service';
+import type { MediaGenerationJobExecutor } from './media-generation-executor';
+import {
+  mediaGenerationAdoptCandidateArgumentsSchema,
+  mediaGenerationCreateJobArgumentsSchema,
+  mediaGenerationGetWorkspaceArgumentsSchema,
+  mediaGenerationJobActionArgumentsSchema,
+  ProjectMediaGenerationToolService,
+} from './project-media-generation-tool-service';
 import { ProjectProductionPreparationService } from './project-production-preparation-service';
 import {
   ProjectStoryKnowledgeToolService,
@@ -218,6 +226,10 @@ export interface ProjectModelConfigurationProvider {
   get(): Promise<TextModelSettings>;
 }
 
+export interface NarrativeToolGatewayDependencies {
+  readonly mediaGenerationExecutor?: MediaGenerationJobExecutor;
+}
+
 /**
  * Routes project-scoped DSH Query Tools to the Production Kernel.
  * The server is loopback-only and a capability fixes project scope before model arguments exist.
@@ -226,6 +238,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
   readonly #capabilities = new Map<string, ToolCapability>();
   readonly #kernel: KernelClient;
   readonly #logger: Logger;
+  readonly #mediaGenerationExecutor: MediaGenerationJobExecutor | undefined;
   readonly #modelConfigurationProvider: ProjectModelConfigurationProvider | undefined;
   #server: Server | undefined;
   #url: string | undefined;
@@ -234,9 +247,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     kernel: KernelClient,
     logger: Logger,
     modelConfigurationProvider?: ProjectModelConfigurationProvider,
+    dependencies: NarrativeToolGatewayDependencies = {},
   ) {
     this.#kernel = kernel;
     this.#logger = logger;
+    this.#mediaGenerationExecutor = dependencies.mediaGenerationExecutor;
     this.#modelConfigurationProvider = modelConfigurationProvider;
   }
 
@@ -458,6 +473,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     captureProjectToolRegistrations(server, registeredTools);
     const queries = new ProjectAgentQueryService(this.#kernel, capability.projectId);
     const directing = new ProjectDirectingToolService(this.#kernel, capability.projectId);
+    const mediaGeneration = new ProjectMediaGenerationToolService(
+      this.#kernel,
+      capability.projectId,
+      this.#mediaGenerationExecutor,
+    );
     const productionPreparation = new ProjectProductionPreparationService(
       this.#kernel,
       capability.projectId,
@@ -1533,6 +1553,51 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         runTool(() =>
           directing.prepareSceneMediaGeneration({ episodeNumber, sceneNumber }, instruction),
         ),
+    );
+    server.registerTool(
+      'media_generation.get_workspace',
+      {
+        description:
+          '读取当前项目的 ComfyUI 连接、已发布预设、可编辑中文正反提示词、最近生成任务、候选与正式素材。开始生成前必须先调用；追踪某个任务时传 jobId，只返回该任务以避免重复读取大量历史。',
+        inputSchema: mediaGenerationGetWorkspaceArgumentsSchema.shape,
+      },
+      async (input) => runTool(() => mediaGeneration.getWorkspace(input)),
+    );
+    server.registerTool(
+      'media_generation.create_job',
+      {
+        description:
+          '仅当用户明确要求实际生成图片或视频时调用。必须使用工作区中已发布且适配当前对象的 presetVersionId，并提交用户可理解、可修改的完整中文正向和反向提示词；成功后会由桌面执行器真实提交到 ComfyUI，不是只保存数据。requestKey 在同一用户意图内保持稳定，重试已有失败任务应改用 media_generation.retry_job。',
+        inputSchema: mediaGenerationCreateJobArgumentsSchema.shape,
+      },
+      async (input) => runTool(() => mediaGeneration.createJob(input)),
+    );
+    server.registerTool(
+      'media_generation.cancel_job',
+      {
+        description:
+          '仅当用户明确要求停止某个生成任务时调用；它会同时保存取消状态并请求 ComfyUI 停止当前外部任务。',
+        inputSchema: mediaGenerationJobActionArgumentsSchema.shape,
+      },
+      async (input) => runTool(() => mediaGeneration.cancelJob(input)),
+    );
+    server.registerTool(
+      'media_generation.retry_job',
+      {
+        description:
+          '重试失败、连接待恢复或状态未知的同一个生成任务。它会在原任务下建立新的真实尝试并保留历史，不要通过重复创建任务来冒充重试。',
+        inputSchema: mediaGenerationJobActionArgumentsSchema.shape,
+      },
+      async (input) => runTool(() => mediaGeneration.retryJob(input)),
+    );
+    server.registerTool(
+      'media_generation.adopt_candidate',
+      {
+        description:
+          '仅当用户明确选择某个真实候选，或在发起生成时已明确授权自动采用时调用。把候选登记为版本化正式素材并绑定回人物、场景、道具或分镜；不得仅因任务完成就自行采用。',
+        inputSchema: mediaGenerationAdoptCandidateArgumentsSchema.shape,
+      },
+      async (input) => runTool(() => mediaGeneration.adoptCandidate(input)),
     );
     assertSkillToolsRegistered(registeredTools);
     const refreshToolScope = () => applyProjectToolScope(capability, registeredTools);

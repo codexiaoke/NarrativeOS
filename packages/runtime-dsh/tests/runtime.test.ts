@@ -133,6 +133,9 @@ test('keeps the base prompt focused on dynamic skills and formal writes', () => 
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
     '用户要求设计人物形象、装造、三视图、定妆图、角色图片提示词或修改某张人物图提示词时选择 character-visual-development',
   );
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
+    '用户要求把已有提示词真实生成图片或视频、查看进度、取消、重试或采用候选时选择 media-generation',
+  );
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('要求补时长、补场、扩写、重写、返修');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('即使用户把剧本口语化称为“剧情”');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('结合“已写内容、时长、场次、对白、表演”等对象判断');
@@ -150,6 +153,7 @@ test('declares deterministic duplicate-free tool groups for every narrative skil
     'character-refinement',
     'continuity-audit',
     'episode-storyline',
+    'media-generation',
     'original-series-development',
     'screenplay-writing',
   ]);
@@ -222,6 +226,16 @@ test('requires the episode storyline skill to inspect full events and actually s
   expect(skillDocument).toContain('“签名被撕去”不等于“露出陌生签名”');
   expect(skillDocument).toContain('只读取、只分析、只口头声称“已符合”都不算完成');
   expect(skillDocument).toContain('成功返回新的正式版本');
+});
+
+test('requires the media generation skill to use real durable jobs and explicit adoption', async () => {
+  const skillRoot = new URL('../../../resources/dsh/skills/media-generation/', import.meta.url);
+  const skillDocument = await readFile(new URL('SKILL.md', skillRoot), 'utf8');
+
+  expect(skillDocument).toContain('不绕过正式领域工具直接请求 ComfyUI 或写数据库');
+  expect(skillDocument).toContain('可读、可修改并能直接用于当前图片或视频的完整中文文本');
+  expect(skillDocument).toContain('成功创建只代表已经真实提交，不代表已经生成完成');
+  expect(skillDocument).toContain('不得因为任务完成而自动采用');
 });
 
 function modelConfigurationProvider(settings: TextModelSettings = TEST_SETTINGS) {

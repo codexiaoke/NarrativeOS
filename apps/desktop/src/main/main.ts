@@ -209,6 +209,7 @@ if (!hasSingleInstanceLock) {
         kernelRuntime.client,
         logger,
         modelConfigurationProvider,
+        { mediaGenerationExecutor },
       );
       await narrativeToolGateway.start();
       dshRuntime = new DshRuntimeAdapter({
