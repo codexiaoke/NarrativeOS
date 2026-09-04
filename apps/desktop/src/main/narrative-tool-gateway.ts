@@ -1579,7 +1579,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'media_generation.get_workspace',
       {
         description:
-          '读取当前项目的 ComfyUI 连接、已发布预设、可编辑英文执行提示词、工作流提示词能力、最近生成任务、候选与正式素材。开始生成前必须先调用；追踪某个任务时传 jobId，只返回该任务以避免重复读取大量历史。',
+          '读取当前项目的 ComfyUI 连接、已发布预设、可编辑英文执行提示词、工作流提示词能力、最近生成任务、候选与正式素材。开始生成前必须先调用；追踪某个任务时传 jobId，只返回该任务以避免重复读取大量历史。需要在本回合等待真实结果时同时传 waitSeconds，最多等待 45 秒后返回最新持久化状态。',
         inputSchema: mediaGenerationGetWorkspaceArgumentsSchema.shape,
       },
       async (input) => runTool(() => mediaGeneration.getWorkspace(input)),

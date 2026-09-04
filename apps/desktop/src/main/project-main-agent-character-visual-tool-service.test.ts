@@ -112,6 +112,32 @@ describe('ProjectMainAgentCharacterVisualToolService', () => {
     );
   });
 
+  it('rejects names, story relationships and object provenance in a rewritten image prompt', async () => {
+    const request = vi.fn();
+    const service = new ProjectMainAgentCharacterVisualToolService(
+      { request } as unknown as KernelClient,
+      projectId,
+      { modelId: 'mimo-v2.5-pro', provider: 'xiaomi', reasoningEffort: 'xhigh' },
+      async () => context(),
+    );
+    const input = characterVisualRevisePromptArgumentsSchema.parse({
+      assetKind: 'turnaround',
+      changeKey: 'lin-front-remove-story-metadata',
+      characterKey: 'lin',
+      editNote: '重写正面全身图英文提示词。',
+      instruction: '删除姓名、人物关系和物件来历，只保留可见特征。',
+      positivePrompt:
+        '2D anime character design sheet. Character: Lin Wanqiu, oval face similar to her mother, old watch repaired by her mother, full body front view.',
+      promptSide: 'positive',
+      view: 'front_full_body',
+    });
+
+    await expect(service.revisePrompt(input)).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+    });
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it('restores a user-visible character visual version without exposing internal ids', async () => {
     const request = vi.fn(
       async (input: { readonly operation: string; readonly requestId: string }) => ({

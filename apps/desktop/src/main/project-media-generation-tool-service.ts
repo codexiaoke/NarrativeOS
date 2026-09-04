@@ -24,7 +24,10 @@ const jsonObjectSchema = z.record(z.string(), z.json());
 const stableIdSchema = z.uuid();
 
 export const mediaGenerationGetWorkspaceArgumentsSchema = z
-  .object({ jobId: stableIdSchema.optional() })
+  .object({
+    jobId: stableIdSchema.optional(),
+    waitSeconds: z.number().int().min(0).max(45).default(0),
+  })
   .strict();
 
 export const mediaGenerationCreateJobArgumentsSchema = z
@@ -66,7 +69,7 @@ export class ProjectMediaGenerationToolService {
 
   public async getWorkspace(input: z.infer<typeof mediaGenerationGetWorkspaceArgumentsSchema>) {
     const [workspace, catalog] = await Promise.all([
-      this.loadWorkspace(),
+      this.loadWorkspaceForQuery(input.jobId, input.waitSeconds),
       this.loadWorkflowCatalog(),
     ]);
     const jobs =
@@ -228,6 +231,19 @@ export class ProjectMediaGenerationToolService {
     return response.result;
   }
 
+  private async loadWorkspaceForQuery(jobId: string | undefined, waitSeconds: number) {
+    let workspace = await this.loadWorkspace();
+    if (jobId === undefined || waitSeconds === 0) return workspace;
+    const deadline = Date.now() + waitSeconds * 1_000;
+    while (Date.now() < deadline) {
+      const job = workspace.jobs.find((candidate) => candidate.id === jobId);
+      if (job === undefined || isTerminalJobStatus(job.status)) return workspace;
+      await wait(Math.min(1_000, Math.max(0, deadline - Date.now())));
+      workspace = await this.loadWorkspace();
+    }
+    return workspace;
+  }
+
   private async loadWorkflowCatalog() {
     const projectId = this.requireProject();
     const response = executionGetWorkflowCatalogResponseSchema.parse(
@@ -276,6 +292,14 @@ function assertEnglishExecutionPrompt(value: string, label: string): void {
       `${label}必须使用英文；只有需要画面准确呈现的中文文字可以放在英文引号内。`,
     );
   }
+}
+
+function isTerminalJobStatus(status: string): boolean {
+  return ['completed', 'failed', 'canceled', 'reconnect_required', 'unknown'].includes(status);
+}
+
+async function wait(milliseconds: number): Promise<void> {
+  await new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 }
 
 function stableUuid(seed: string): string {

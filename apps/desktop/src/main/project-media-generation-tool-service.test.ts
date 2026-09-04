@@ -27,6 +27,38 @@ const BINDING_ID = '10000000-0000-4000-8000-000000000008';
 const NOW = '2026-09-04T03:00:00.000Z';
 
 describe('ProjectMediaGenerationToolService', () => {
+  it('waits once for a requested active job to reach a durable terminal state', async () => {
+    vi.useFakeTimers();
+    try {
+      let workspaceReadCount = 0;
+      const request = vi.fn(async (message: { readonly operation: string }) => {
+        if (message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION) {
+          workspaceReadCount += 1;
+          return success(
+            MEDIA_GENERATION_GET_WORKSPACE_OPERATION,
+            workspace(generationJob(workspaceReadCount === 1 ? 'running' : 'completed', true)),
+          );
+        }
+        if (message.operation === EXECUTION_GET_WORKFLOW_CATALOG_OPERATION) {
+          return success(EXECUTION_GET_WORKFLOW_CATALOG_OPERATION, workflowCatalog());
+        }
+        throw new Error(`unexpected operation ${message.operation}`);
+      });
+      const service = createService(request, generationExecutor());
+
+      const resultPromise = service.getWorkspace({ jobId: JOB_ID, waitSeconds: 1 });
+      await vi.advanceTimersByTimeAsync(1_000);
+      const result = await resultPromise;
+
+      expect(workspaceReadCount).toBe(2);
+      expect(result.jobs).toHaveLength(1);
+      expect(result.jobs[0]?.status).toBe('completed');
+      expect(result.jobs[0]?.candidates).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('creates a durable job through the Kernel and starts the desktop executor', async () => {
     const job = generationJob('preparing');
     const request = vi.fn(async (message: { readonly operation: string }) => {

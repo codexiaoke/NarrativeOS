@@ -152,6 +152,9 @@ export class ProjectMainAgentCharacterVisualToolService {
 
   public async revisePrompt(input: z.infer<typeof characterVisualRevisePromptArgumentsSchema>) {
     const parsedInput = characterVisualRevisePromptArgumentsSchema.parse(input);
+    if (parsedInput.positivePrompt !== undefined) {
+      assertVisualPromptHasNoNarrativeMetadata(parsedInput.positivePrompt);
+    }
     const projectId = this.requireProject();
     const context = await this.loadContext();
     if (context.characterVisual === null || context.characterVisual === undefined) {
@@ -245,4 +248,14 @@ function stableUuid(seed: string): string {
   bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
   const hex = bytes.toString('hex');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function assertVisualPromptHasNoNarrativeMetadata(prompt: string): void {
+  const narrativeMetadataPattern =
+    /\b(?:character|name)\s*:|\b(?:similar to (?:his|her|their)|repaired by|given by|left by|inherited from|suitable as|intended for|designed for)\b/iu;
+  if (!narrativeMetadataPattern.test(prompt)) return;
+  throw new ProjectAgentToolError(
+    'VALIDATION_ERROR',
+    '正向提示词仍包含人物姓名标签、人物关系、物件来历或用途说明。请删除这些不可见元数据，只保留能直接画出来的英文外观、装造、视角、构图、光线和背景。',
+  );
 }

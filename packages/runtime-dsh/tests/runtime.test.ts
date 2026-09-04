@@ -168,7 +168,14 @@ test('distinguishes read-only generation questions from explicit write requests'
     ),
   ).toBe(false);
   expect(requestsFormalWrite('请检查准备情况，不要修改、保存或生成任何内容。')).toBe(false);
+  expect(
+    requestsFormalWrite(
+      '刚才那张图应该已经生成好了，请重新读取最新任务状态，把这次生成的候选展示出来并告诉我结果，不要采用。',
+    ),
+  ).toBe(false);
+  expect(requestsFormalWrite('图片生成完成了吗？给我看看生成的候选。')).toBe(false);
   expect(requestsFormalWrite('请生成4张林晚秋正面全身图')).toBe(true);
+  expect(requestsFormalWrite('最终用 ComfyUI 生成好给我看一下效果')).toBe(true);
   expect(requestsFormalWrite('先不要生成图片，帮我修改林晚秋的正向提示词')).toBe(true);
   expect(requestsFormalWrite('取消当前生成任务')).toBe(true);
   expect(requestsFormalWrite('请检查第1集，有问题就修改')).toBe(true);
@@ -264,7 +271,10 @@ test('requires the media generation skill to use real durable jobs and explicit 
   expect(skillDocument).toContain('可查看、可修改、可直接执行的英文文本');
   expect(skillDocument).toContain('成功创建只代表已经真实提交，不代表已经生成完成');
   expect(skillDocument).toContain('不得因为任务完成而自动采用');
-  expect(skillDocument).toContain('Z-Image-Turbo 等不使用反向提示词的工作流必须传空字符串');
+  expect(skillDocument).toContain(
+    'Z-Image-Turbo 等不使用反向提示词的工作流必须在 `media_generation.create_job` 中传空字符串',
+  );
+  expect(skillDocument).toContain('`waitSeconds: 45`');
 });
 
 test('forbids character visual writes during read-only inspection', async () => {

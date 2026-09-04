@@ -1561,7 +1561,7 @@ export function requestsFormalWrite(text: string): boolean {
       withoutNegatedActions,
     );
   const requestsActualGeneration =
-    /(?:出图|出视频|生成(?!准备|情况|进度|状态|服务|工作流|预设|模板|结果|能力))/u.test(
+    /(?:出图|出视频|生成(?!准备|情况|进度|状态|服务|工作流|预设|模板|结果|能力|完成|成功|好了|过|的|出来))/u.test(
       withoutNegatedActions,
     );
   if (hasInspectionIntent && !hasNonGenerationWrite && !requestsActualGeneration) return false;
