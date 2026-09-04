@@ -64,6 +64,41 @@ describe('ComfyUiConnector', () => {
       new ComfyUiConnectorError('AUTHENTICATION_REJECTED'),
     );
   });
+
+  it('collects installed node and model names for workflow dependency checks', async () => {
+    const fetchImpl = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith('/system_stats')) {
+        return json({ system: { comfyui_version: '0.33.1' } });
+      }
+      if (url.endsWith('/object_info')) {
+        return json({
+          SaveImage: { input: { required: {} } },
+          UNETLoader: {
+            input: {
+              required: {
+                unet_name: [['z_image_turbo_int8_convrot.safetensors']],
+                weight_dtype: [['default', 'fp8_e4m3fn']],
+              },
+            },
+          },
+        });
+      }
+      return json({ jobs: [], status: 'ok' });
+    });
+    const snapshot = await new ComfyUiConnector(
+      fetchImpl as unknown as typeof fetch,
+      () => '2026-09-04T10:00:00.000Z',
+    ).inspectWorkflowRuntime(connectionRecord());
+
+    expect(snapshot).toEqual({
+      availableModels: ['z_image_turbo_int8_convrot.safetensors'],
+      availableNodeTypes: ['SaveImage', 'UNETLoader'],
+      checkedAt: '2026-09-04T10:00:00.000Z',
+      dryRunPassed: false,
+      runtimeVersion: '0.33.1',
+    });
+  });
 });
 
 function connectionRecord(): MediaGenerationConnection {

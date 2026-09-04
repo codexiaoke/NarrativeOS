@@ -10,6 +10,7 @@ import type {
   CreativeDecisionProposal,
   CompleteStoryDocument,
   CharacterVisualCreativeDocument,
+  ComfyUiWorkflowAnalysis,
   EpisodeScreenplayDocumentContent,
   MainAgentCharacterDesignSnapshot,
   MediaGenerationWorkspace,
@@ -42,6 +43,7 @@ import type {
   StructuredScriptVersion,
   VisualBibleWorkspace,
   WorldStateSnapshot,
+  WorkflowCatalog,
 } from '@narrativeos/contracts';
 
 import {
@@ -7336,7 +7338,13 @@ function MediaGenerationContent({
   readonly workspace: SceneMediaGenerationWorkspace;
 }) {
   if (tabId === 'prompt-templates') {
-    return <MediaPromptTemplateCatalog workspace={mediaWorkspace} />;
+    return (
+      <MediaPromptTemplateCatalog
+        bridge={bridge}
+        projectId={projectId}
+        workspace={mediaWorkspace}
+      />
+    );
   }
   if (tabId === 'media-library') {
     return (
@@ -7408,11 +7416,41 @@ function MediaGenerationContent({
 const MEDIA_CATALOG_PAGE_SIZE = 8;
 
 function MediaPromptTemplateCatalog({
+  bridge,
+  projectId,
   workspace,
 }: {
+  readonly bridge: ProjectSpaceBridge;
+  readonly projectId: string;
   readonly workspace: MediaGenerationWorkspace;
 }) {
+  const [catalogView, setCatalogView] = useState<'presets' | 'prompts' | 'workflows'>('prompts');
   const [page, setPage] = useState(0);
+  const [workflowCatalog, setWorkflowCatalog] = useState<WorkflowCatalog | null>(null);
+  const [workflowAnalysis, setWorkflowAnalysis] = useState<ComfyUiWorkflowAnalysis | null>(null);
+  const [workflowMediaKind, setWorkflowMediaKind] = useState<'image' | 'video'>('image');
+  const [workflowBusy, setWorkflowBusy] = useState<'import' | 'save' | 'validate' | null>(null);
+  const [workflowError, setWorkflowError] = useState<string | null>(null);
+  const execution = bridge.execution;
+  const refreshWorkflows = useCallback(async (): Promise<void> => {
+    if (execution === undefined) return;
+    setWorkflowCatalog(await execution.getWorkflowCatalog(projectId));
+  }, [execution, projectId]);
+  useEffect(() => {
+    if (execution === undefined) return;
+    let active = true;
+    void execution
+      .getWorkflowCatalog(projectId)
+      .then((catalog) => {
+        if (active) setWorkflowCatalog(catalog);
+      })
+      .catch((reason: unknown) => {
+        if (active) setWorkflowError(errorMessage(reason));
+      });
+    return () => {
+      active = false;
+    };
+  }, [execution, projectId]);
   const pageCount = Math.max(
     1,
     Math.ceil(workspace.promptTemplates.length / MEDIA_CATALOG_PAGE_SIZE),
@@ -7422,6 +7460,84 @@ function MediaPromptTemplateCatalog({
     visiblePage * MEDIA_CATALOG_PAGE_SIZE,
     (visiblePage + 1) * MEDIA_CATALOG_PAGE_SIZE,
   );
+  const importWorkflow = (): void => {
+    const importArtifact = bridge.artifacts.import;
+    const selectFile = bridge.artifacts.selectFile;
+    if (
+      workflowBusy !== null ||
+      execution === undefined ||
+      selectFile === undefined ||
+      importArtifact === undefined
+    ) {
+      return;
+    }
+    setWorkflowError(null);
+    setWorkflowAnalysis(null);
+    setWorkflowBusy('import');
+    void selectFile()
+      .then(async (grant) => {
+        if (grant === undefined) return null;
+        if (!grant.displayName.toLowerCase().endsWith('.json')) {
+          throw new Error('请选择从 ComfyUI 导出的 JSON 工作流文件。');
+        }
+        const artifact = await importArtifact(projectId, grant.grantId, crypto.randomUUID());
+        return execution.analyzeComfyUiWorkflow({
+          displayName: grant.displayName.replace(/\.json$/iu, ''),
+          mediaKind: workflowMediaKind,
+          projectId,
+          workflowArtifact: {
+            artifactId: artifact.artifactId,
+            expectedSha256: artifact.sha256,
+          },
+        });
+      })
+      .then((analysis) => {
+        if (analysis !== null) setWorkflowAnalysis(analysis);
+      })
+      .catch((reason: unknown) => setWorkflowError(errorMessage(reason)))
+      .finally(() => setWorkflowBusy(null));
+  };
+  const saveWorkflow = (): void => {
+    if (
+      workflowBusy !== null ||
+      execution === undefined ||
+      workflowAnalysis?.suggestedManifest === null ||
+      workflowAnalysis?.suggestedManifest === undefined
+    ) {
+      return;
+    }
+    setWorkflowError(null);
+    setWorkflowBusy('save');
+    void execution
+      .importWorkflowCandidate({
+        idempotencyKey: crypto.randomUUID(),
+        manifest: workflowAnalysis.suggestedManifest,
+        projectId,
+        reason: '用户从生成模块导入 ComfyUI API 工作流。',
+      })
+      .then(async () => {
+        setWorkflowAnalysis(null);
+        await refreshWorkflows();
+      })
+      .catch((reason: unknown) => setWorkflowError(errorMessage(reason)))
+      .finally(() => setWorkflowBusy(null));
+  };
+  const validateWorkflow = (candidateId: string): void => {
+    if (workflowBusy !== null || execution === undefined) return;
+    const connection =
+      workspace.connections.find((item) => item.isDefault) ?? workspace.connections[0];
+    if (connection === undefined) {
+      setWorkflowError('请先到“设置 → 生成服务”保存并测试一个 ComfyUI 连接。');
+      return;
+    }
+    setWorkflowError(null);
+    setWorkflowBusy('validate');
+    void execution
+      .validateComfyUiWorkflow({ candidateId, connectionId: connection.id, projectId })
+      .then(refreshWorkflows)
+      .catch((reason: unknown) => setWorkflowError(errorMessage(reason)))
+      .finally(() => setWorkflowBusy(null));
+  };
   return (
     <div className={css.stack}>
       <MetricGrid
@@ -7443,9 +7559,25 @@ function MediaPromptTemplateCatalog({
           工作流决定如何生成，生成预设把两者和尺寸、候选数量等参数组合起来。
         </p>
       </ContentCard>
-      {templates.length === 0 ? (
+      <nav aria-label="生成配置类型" className={css.catalogTabs}>
+        {[
+          ['prompts', '提示词模板'],
+          ['workflows', '工作流模板'],
+          ['presets', '生成预设'],
+        ].map(([value, label]) => (
+          <button
+            aria-current={catalogView === value ? 'page' : undefined}
+            key={value}
+            onClick={() => setCatalogView(value as typeof catalogView)}
+            type="button"
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+      {catalogView === 'prompts' && templates.length === 0 ? (
         <EmptyState description="当前项目还没有图片或视频提示词模板。" />
-      ) : (
+      ) : catalogView === 'prompts' ? (
         <div className={css.mediaCatalogGrid}>
           {templates.map((template) => (
             <article className={css.mediaCatalogCard} key={template.id}>
@@ -7469,15 +7601,204 @@ function MediaPromptTemplateCatalog({
             </article>
           ))}
         </div>
+      ) : null}
+      {catalogView === 'prompts' && (
+        <PreviewPagination
+          ariaLabel="提示词模板分页"
+          onPageChange={setPage}
+          page={visiblePage}
+          pageCount={pageCount}
+        />
       )}
-      <PreviewPagination
-        ariaLabel="提示词模板分页"
-        onPageChange={setPage}
-        page={visiblePage}
-        pageCount={pageCount}
-      />
+      {catalogView === 'workflows' && (
+        <div className={css.stack}>
+          <div className={css.catalogToolbar}>
+            <label>
+              <span>工作流输出</span>
+              <select
+                onChange={(event) =>
+                  setWorkflowMediaKind(event.target.value === 'video' ? 'video' : 'image')
+                }
+                value={workflowMediaKind}
+              >
+                <option value="image">图片</option>
+                <option value="video">视频</option>
+              </select>
+            </label>
+            <button disabled={workflowBusy !== null} onClick={importWorkflow} type="button">
+              {workflowBusy === 'import' ? '正在读取…' : '导入 ComfyUI 工作流'}
+            </button>
+          </div>
+          {workflowError !== null && <p className={css.inlineError}>{workflowError}</p>}
+          {workflowAnalysis !== null && (
+            <WorkflowImportPreview analysis={workflowAnalysis} onSave={saveWorkflow} />
+          )}
+          {execution === undefined ? (
+            <EmptyState description="当前桌面版本还没有启用工作流管理能力。" />
+          ) : workflowCatalog === null ? (
+            <LoadingState />
+          ) : workflowCatalog.candidates.length === 0 && workflowCatalog.profiles.length === 0 ? (
+            <EmptyState description="可以导入自己在 ComfyUI 中导出的 workflow_api.json；普通界面工作流会被识别并提示重新导出。" />
+          ) : (
+            <WorkflowCatalogCards
+              busy={workflowBusy !== null}
+              catalog={workflowCatalog}
+              onValidate={validateWorkflow}
+            />
+          )}
+        </div>
+      )}
+      {catalogView === 'presets' &&
+        (workspace.presets.length === 0 ? (
+          <EmptyState description="工作流完成真实试跑并发布后，可以与提示词模板和常用参数组成生成预设。" />
+        ) : (
+          <div className={css.mediaCatalogGrid}>
+            {workspace.presets.map((preset) => (
+              <article className={css.mediaCatalogCard} key={preset.id}>
+                <header>
+                  <span>{mediaKindLabel(preset.mediaKind)}</span>
+                  <small>第 {String(preset.current.version)} 版</small>
+                </header>
+                <h3>{preset.name}</h3>
+                <p>{preset.current.changeSummary}</p>
+              </article>
+            ))}
+          </div>
+        ))}
     </div>
   );
+}
+
+function WorkflowImportPreview({
+  analysis,
+  onSave,
+}: {
+  readonly analysis: ComfyUiWorkflowAnalysis;
+  readonly onSave: () => void;
+}) {
+  return (
+    <ContentCard
+      eyebrow={analysis.format === 'api' ? 'API 工作流' : '需要重新导出'}
+      title={analysis.executable ? '已识别业务输入与输出' : '当前文件还不能执行'}
+    >
+      {analysis.findings.map((finding) => (
+        <p key={`${finding.code}:${finding.message}`}>{finding.message}</p>
+      ))}
+      {analysis.suggestedManifest !== null && (
+        <>
+          <div className={css.mappingList}>
+            {analysis.suggestedManifest.inputSlots.map((slot) => (
+              <span key={slot.slotId}>
+                {workflowSlotLabel(slot.slotId)} · 节点 {slot.nodeId} / {slot.inputName}
+              </span>
+            ))}
+            {analysis.suggestedManifest.outputSlots.map((slot) => (
+              <span key={slot.slotId}>
+                {workflowSlotLabel(slot.slotId)} · 输出节点 {slot.nodeId}
+              </span>
+            ))}
+          </div>
+          <p>
+            依赖 {String(analysis.nodeTypes.length)} 类节点
+            {analysis.modelFiles.length === 0
+              ? '，未识别到模型文件名。'
+              : `，识别到 ${String(analysis.modelFiles.length)} 个模型文件。`}
+          </p>
+          <button className={css.catalogAction} onClick={onSave} type="button">
+            确认映射并保存草稿
+          </button>
+        </>
+      )}
+    </ContentCard>
+  );
+}
+
+function WorkflowCatalogCards({
+  busy,
+  catalog,
+  onValidate,
+}: {
+  readonly busy: boolean;
+  readonly catalog: WorkflowCatalog;
+  readonly onValidate: (candidateId: string) => void;
+}) {
+  return (
+    <div className={css.mediaCatalogGrid}>
+      {catalog.candidates.map((candidate) => {
+        const validation = catalog.validationReports.find(
+          (report) => report.candidateId === candidate.candidateId,
+        );
+        return (
+          <article className={css.mediaCatalogCard} key={candidate.candidateId}>
+            <header>
+              <span>{candidate.manifest.displayName}</span>
+              <small>
+                {workflowCandidateStatusLabel(candidate.status, validation?.runtime.status)}
+              </small>
+            </header>
+            <h3>{String(candidate.graphSummary.nodeCount)} 个节点</h3>
+            <p>
+              {candidate.manifest.inputSlots
+                .map((slot) => workflowSlotLabel(slot.slotId))
+                .join('、')}
+            </p>
+            {validation !== undefined && validation.findings.length > 0 && (
+              <details className={css.characterPrompt}>
+                <summary>查看检查结果</summary>
+                {validation.findings.map((finding) => (
+                  <p key={`${finding.code}:${finding.message}`}>{finding.message}</p>
+                ))}
+              </details>
+            )}
+            <button
+              className={css.catalogAction}
+              disabled={busy}
+              onClick={() => onValidate(candidate.candidateId)}
+              type="button"
+            >
+              检查节点与模型
+            </button>
+          </article>
+        );
+      })}
+      {catalog.profiles.map((profile) => (
+        <article className={css.mediaCatalogCard} key={profile.profileVersionId}>
+          <header>
+            <span>已发布</span>
+            <small>第 {String(profile.version)} 版</small>
+          </header>
+          <h3>{profile.manifest.displayName}</h3>
+          <p>已完成依赖确认和真实试跑，可用于生成预设。</p>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+function workflowSlotLabel(slotId: string): string {
+  return (
+    {
+      character_reference: '人物参考图',
+      duration_frames: '视频帧数',
+      height: '画面高度',
+      negative_prompt: '负向提示词',
+      positive_prompt: '正向提示词',
+      primary_image: '主要图片',
+      primary_video: '主要视频',
+      seed: '随机种子',
+      width: '画面宽度',
+    }[slotId] ?? slotId
+  );
+}
+
+function workflowCandidateStatusLabel(
+  status: WorkflowCatalog['candidates'][number]['status'],
+  runtimeStatus?: WorkflowCatalog['validationReports'][number]['runtime']['status'],
+): string {
+  if (runtimeStatus === 'compatible') return '依赖可用 · 待真实试跑';
+  if (runtimeStatus === 'incompatible') return '缺少依赖';
+  if (status === 'blocked') return '需要处理';
+  return status === 'validated' ? '已验证' : '草稿';
 }
 
 function VersionedMediaLibrary({

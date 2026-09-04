@@ -822,6 +822,7 @@ import {
   registerMediaGenerationIpc,
   type MediaGenerationIpcDependencies,
 } from './media-generation-ipc';
+import { registerWorkflowCatalogIpc } from './workflow-catalog-ipc';
 
 export function registerDesktopIpc(
   kernelClient: KernelClient,
@@ -835,6 +836,11 @@ export function registerDesktopIpc(
       ? undefined
       : registerAiProviderIpc(aiProviderService, kernelClient, logger);
   const disposeMediaGenerationIpc = registerMediaGenerationIpc(
+    kernelClient,
+    logger,
+    mediaGenerationDependencies,
+  );
+  const disposeWorkflowCatalogIpc = registerWorkflowCatalogIpc(
     kernelClient,
     logger,
     mediaGenerationDependencies,
@@ -3022,6 +3028,7 @@ export function registerDesktopIpc(
   return () => {
     disposeAiProviderIpc?.();
     disposeMediaGenerationIpc();
+    disposeWorkflowCatalogIpc();
     fileGrants.clear();
     ipcMain.removeHandler(ARTIFACT_IMPORT_CHANNEL);
     ipcMain.removeHandler(ARTIFACT_LIST_CHANNEL);

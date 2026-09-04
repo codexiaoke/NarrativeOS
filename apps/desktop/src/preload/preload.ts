@@ -16,6 +16,10 @@ import {
   ARTIFACT_TRASH_CHANNEL,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL,
   CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_CHANNEL,
+  EXECUTION_ANALYZE_COMFY_UI_WORKFLOW_CHANNEL,
+  EXECUTION_GET_WORKFLOW_CATALOG_CHANNEL,
+  EXECUTION_IMPORT_WORKFLOW_CANDIDATE_CHANNEL,
+  EXECUTION_VALIDATE_COMFY_UI_WORKFLOW_CHANNEL,
   LIBRARY_EVALUATE_DIRECTING_RULES_CHANNEL,
   LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_CHANNEL,
   MEDIA_GENERATION_ADOPT_CANDIDATE_CHANNEL,
@@ -131,6 +135,14 @@ import {
   creativeClassificationGetSnapshotResponseSchema,
   creativeDocumentGetSeriesContextRequestSchema,
   creativeDocumentGetSeriesContextResponseSchema,
+  executionAnalyzeComfyUiWorkflowRequestSchema,
+  executionAnalyzeComfyUiWorkflowResponseSchema,
+  executionGetWorkflowCatalogRequestSchema,
+  executionGetWorkflowCatalogResponseSchema,
+  executionImportWorkflowCandidateRequestSchema,
+  executionImportWorkflowCandidateResponseSchema,
+  executionValidateComfyUiWorkflowIpcPayloadSchema,
+  executionValidateWorkflowCandidateResponseSchema,
   mediaGenerationAdoptCandidateRequestSchema,
   mediaGenerationAdoptCandidateResponseSchema,
   mediaGenerationCancelJobRequestSchema,
@@ -670,6 +682,13 @@ import {
   type NarrativeRetryScreenplayGenerationEntryRequest,
   type ScreenplayAgentAdoptionResult,
   type ScreenplayAgentWorkspace,
+  type ExecutionAnalyzeComfyUiWorkflowRequest,
+  type ExecutionImportWorkflowCandidateRequest,
+  type ExecutionValidateComfyUiWorkflowIpcPayload,
+  type ComfyUiWorkflowAnalysis,
+  type WorkflowCatalog,
+  type WorkflowImportCandidate,
+  type WorkflowValidationReport,
   type MediaGenerationAdoptCandidateRequest,
   type MediaGenerationCancelJobRequest,
   type MediaGenerationCreateJobRequest,
@@ -744,6 +763,18 @@ export interface NarrativeOSBridge {
     restore(projectId: string, artifactId: string, idempotencyKey: string): Promise<ArtifactRecord>;
     selectFile(): Promise<FileGrant | undefined>;
     trash(projectId: string, artifactId: string, idempotencyKey: string): Promise<ArtifactRecord>;
+  };
+  readonly execution: {
+    analyzeComfyUiWorkflow(
+      input: ExecutionAnalyzeComfyUiWorkflowRequest['payload'],
+    ): Promise<ComfyUiWorkflowAnalysis>;
+    getWorkflowCatalog(projectId: string): Promise<WorkflowCatalog>;
+    importWorkflowCandidate(
+      input: ExecutionImportWorkflowCandidateRequest['payload'],
+    ): Promise<WorkflowImportCandidate>;
+    validateComfyUiWorkflow(
+      input: ExecutionValidateComfyUiWorkflowIpcPayload,
+    ): Promise<WorkflowValidationReport>;
   };
   readonly mediaGeneration: {
     adoptCandidate(
@@ -1388,6 +1419,51 @@ const bridge: NarrativeOSBridge = Object.freeze({
       });
       const rawResponse: unknown = await ipcRenderer.invoke(ARTIFACT_TRASH_CHANNEL, payload);
       const response = artifactTrashResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+  }),
+  execution: Object.freeze({
+    analyzeComfyUiWorkflow: async (input: ExecutionAnalyzeComfyUiWorkflowRequest['payload']) => {
+      const payload = executionAnalyzeComfyUiWorkflowRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        EXECUTION_ANALYZE_COMFY_UI_WORKFLOW_CHANNEL,
+        payload,
+      );
+      const response = executionAnalyzeComfyUiWorkflowResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    getWorkflowCatalog: async (projectId: string) => {
+      const payload = executionGetWorkflowCatalogRequestSchema.shape.payload.parse({
+        limit: 200,
+        projectId,
+      });
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        EXECUTION_GET_WORKFLOW_CATALOG_CHANNEL,
+        payload,
+      );
+      const response = executionGetWorkflowCatalogResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    importWorkflowCandidate: async (input: ExecutionImportWorkflowCandidateRequest['payload']) => {
+      const payload = executionImportWorkflowCandidateRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        EXECUTION_IMPORT_WORKFLOW_CANDIDATE_CHANNEL,
+        payload,
+      );
+      const response = executionImportWorkflowCandidateResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    validateComfyUiWorkflow: async (input: ExecutionValidateComfyUiWorkflowIpcPayload) => {
+      const payload = executionValidateComfyUiWorkflowIpcPayloadSchema.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        EXECUTION_VALIDATE_COMFY_UI_WORKFLOW_CHANNEL,
+        payload,
+      );
+      const response = executionValidateWorkflowCandidateResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },

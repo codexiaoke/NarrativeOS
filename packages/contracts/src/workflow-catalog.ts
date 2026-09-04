@@ -18,6 +18,8 @@ import {
 
 export const EXECUTION_IMPORT_WORKFLOW_CANDIDATE_OPERATION =
   'execution.importWorkflowCandidate' as const;
+export const EXECUTION_ANALYZE_COMFY_UI_WORKFLOW_OPERATION =
+  'execution.analyzeComfyUiWorkflow' as const;
 export const EXECUTION_VALIDATE_WORKFLOW_CANDIDATE_OPERATION =
   'execution.validateWorkflowCandidate' as const;
 export const EXECUTION_REVIEW_WORKFLOW_DEPENDENCY_OPERATION =
@@ -29,6 +31,15 @@ export const EXECUTION_REVOKE_WORKFLOW_PROFILE_OPERATION =
 export const EXECUTION_GET_WORKFLOW_CATALOG_OPERATION = 'execution.getWorkflowCatalog' as const;
 export const EXECUTION_MATCH_WORKFLOW_PROFILES_OPERATION =
   'execution.matchWorkflowProfiles' as const;
+
+export const EXECUTION_ANALYZE_COMFY_UI_WORKFLOW_CHANNEL =
+  'narrativeos:execution:analyze-comfyui-workflow' as const;
+export const EXECUTION_IMPORT_WORKFLOW_CANDIDATE_CHANNEL =
+  'narrativeos:execution:import-workflow-candidate' as const;
+export const EXECUTION_VALIDATE_COMFY_UI_WORKFLOW_CHANNEL =
+  'narrativeos:execution:validate-comfyui-workflow' as const;
+export const EXECUTION_GET_WORKFLOW_CATALOG_CHANNEL =
+  'narrativeos:execution:get-workflow-catalog' as const;
 
 const stableId = z.uuid();
 const boundedText = (maximum: number) => z.string().trim().min(1).max(maximum);
@@ -79,6 +90,7 @@ export const workflowReproducibilitySchema = z.enum([
   'non_reproducible',
   'seed_replayable',
 ]);
+export const comfyUiWorkflowMediaKindSchema = z.enum(['image', 'video']);
 
 export const workflowArtifactRefSchema = z
   .object({
@@ -250,6 +262,35 @@ export const workflowRuntimeValidationSchema = z
   })
   .strict();
 
+export const workflowRuntimeSnapshotInputSchema = z
+  .object({
+    availableModels: uniqueStrings(boundedText(500), 10_000),
+    availableNodeTypes: uniqueStrings(boundedText(200), 10_000),
+    checkedAt: z.iso.datetime(),
+    dryRunPassed: z.boolean(),
+    runtimeVersion: boundedText(120),
+  })
+  .strict();
+
+export const comfyUiWorkflowAnalysisFindingSchema = z
+  .object({
+    code: z.enum(['API_GRAPH_INVALID', 'MAPPING_INCOMPLETE', 'OUTPUT_MISSING', 'UI_FORMAT']),
+    message: boundedText(1_000),
+    severity: z.enum(['blocking', 'warning']),
+  })
+  .strict();
+
+export const comfyUiWorkflowAnalysisSchema = z
+  .object({
+    executable: z.boolean(),
+    findings: z.array(comfyUiWorkflowAnalysisFindingSchema).max(100),
+    format: z.enum(['api', 'ui', 'unknown']),
+    modelFiles: uniqueStrings(boundedText(500), 2_000),
+    nodeTypes: uniqueStrings(boundedText(200), 2_000),
+    suggestedManifest: workflowManifestSchema.nullable(),
+  })
+  .strict();
+
 export const workflowValidationReportSchema = z
   .object({
     candidateId: stableId,
@@ -386,14 +427,31 @@ export const executionImportWorkflowCandidateRequestSchema = requestSchema(
     reason: boundedText(500),
   },
 );
+export const executionAnalyzeComfyUiWorkflowRequestSchema = requestSchema(
+  EXECUTION_ANALYZE_COMFY_UI_WORKFLOW_OPERATION,
+  {
+    displayName: boundedText(120),
+    mediaKind: comfyUiWorkflowMediaKindSchema,
+    projectId: projectIdSchema,
+    workflowArtifact: workflowArtifactRefSchema,
+  },
+);
 export const executionValidateWorkflowCandidateRequestSchema = requestSchema(
   EXECUTION_VALIDATE_WORKFLOW_CANDIDATE_OPERATION,
   {
     candidateId: stableId,
     idempotencyKey: idempotencyKeySchema,
     projectId: projectIdSchema,
+    runtimeSnapshot: workflowRuntimeSnapshotInputSchema.optional(),
   },
 );
+export const executionValidateComfyUiWorkflowIpcPayloadSchema = z
+  .object({
+    candidateId: stableId,
+    connectionId: stableId,
+    projectId: projectIdSchema,
+  })
+  .strict();
 export const executionReviewWorkflowDependencyRequestSchema = requestSchema(
   EXECUTION_REVIEW_WORKFLOW_DEPENDENCY_OPERATION,
   {
@@ -440,6 +498,10 @@ export const executionImportWorkflowCandidateResponseSchema = responseSchema(
   EXECUTION_IMPORT_WORKFLOW_CANDIDATE_OPERATION,
   workflowImportCandidateSchema,
 );
+export const executionAnalyzeComfyUiWorkflowResponseSchema = responseSchema(
+  EXECUTION_ANALYZE_COMFY_UI_WORKFLOW_OPERATION,
+  comfyUiWorkflowAnalysisSchema,
+);
 export const executionValidateWorkflowCandidateResponseSchema = responseSchema(
   EXECUTION_VALIDATE_WORKFLOW_CANDIDATE_OPERATION,
   workflowValidationReportSchema,
@@ -466,6 +528,9 @@ export const executionMatchWorkflowProfilesResponseSchema = responseSchema(
 );
 
 export type WorkflowManifest = z.infer<typeof workflowManifestSchema>;
+export type ComfyUiWorkflowAnalysis = z.infer<typeof comfyUiWorkflowAnalysisSchema>;
+export type ComfyUiWorkflowMediaKind = z.infer<typeof comfyUiWorkflowMediaKindSchema>;
+export type WorkflowRuntimeSnapshotInput = z.infer<typeof workflowRuntimeSnapshotInputSchema>;
 export type WorkflowImportCandidate = z.infer<typeof workflowImportCandidateSchema>;
 export type WorkflowValidationFinding = z.infer<typeof workflowValidationFindingSchema>;
 export type WorkflowValidationReport = z.infer<typeof workflowValidationReportSchema>;
@@ -478,6 +543,12 @@ export type WorkflowMatchReasonCode = z.infer<typeof workflowMatchReasonCodeSche
 export type WorkflowSelectionPlan = z.infer<typeof workflowSelectionPlanSchema>;
 export type ExecutionImportWorkflowCandidateRequest = z.infer<
   typeof executionImportWorkflowCandidateRequestSchema
+>;
+export type ExecutionAnalyzeComfyUiWorkflowRequest = z.infer<
+  typeof executionAnalyzeComfyUiWorkflowRequestSchema
+>;
+export type ExecutionValidateComfyUiWorkflowIpcPayload = z.infer<
+  typeof executionValidateComfyUiWorkflowIpcPayloadSchema
 >;
 export type ExecutionValidateWorkflowCandidateRequest = z.infer<
   typeof executionValidateWorkflowCandidateRequestSchema
@@ -499,6 +570,7 @@ export type ExecutionMatchWorkflowProfilesRequest = z.infer<
 >;
 
 export type WorkflowCatalogResponse =
+  | z.infer<typeof executionAnalyzeComfyUiWorkflowResponseSchema>
   | z.infer<typeof executionImportWorkflowCandidateResponseSchema>
   | z.infer<typeof executionValidateWorkflowCandidateResponseSchema>
   | z.infer<typeof executionReviewWorkflowDependencyResponseSchema>
@@ -524,6 +596,18 @@ export function createExecutionImportWorkflowCandidateRequest(
   return createRequest(
     executionImportWorkflowCandidateRequestSchema,
     EXECUTION_IMPORT_WORKFLOW_CANDIDATE_OPERATION,
+    requestId,
+    payload,
+  );
+}
+
+export function createExecutionAnalyzeComfyUiWorkflowRequest(
+  requestId: string,
+  payload: ExecutionAnalyzeComfyUiWorkflowRequest['payload'],
+): ExecutionAnalyzeComfyUiWorkflowRequest {
+  return createRequest(
+    executionAnalyzeComfyUiWorkflowRequestSchema,
+    EXECUTION_ANALYZE_COMFY_UI_WORKFLOW_OPERATION,
     requestId,
     payload,
   );
@@ -607,6 +691,7 @@ export function createWorkflowCatalogErrorResponse(
   error: ProtocolError,
 ): WorkflowCatalogResponse {
   const schema = {
+    [EXECUTION_ANALYZE_COMFY_UI_WORKFLOW_OPERATION]: executionAnalyzeComfyUiWorkflowResponseSchema,
     [EXECUTION_IMPORT_WORKFLOW_CANDIDATE_OPERATION]: executionImportWorkflowCandidateResponseSchema,
     [EXECUTION_VALIDATE_WORKFLOW_CANDIDATE_OPERATION]:
       executionValidateWorkflowCandidateResponseSchema,

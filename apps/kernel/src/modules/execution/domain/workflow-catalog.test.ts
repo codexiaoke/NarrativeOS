@@ -4,12 +4,69 @@ import type { WorkflowManifest } from '@narrativeos/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
+  analyzeComfyUiWorkflow,
   matchWorkflowProfiles,
   parseWorkflowGraphs,
   validateWorkflowManifest,
 } from './workflow-catalog';
 
 describe('Workflow Catalog domain', () => {
+  it('识别 API 工作流并自动生成中文业务输入映射', () => {
+    const graph = {
+      1: { class_type: 'CLIPTextEncode', inputs: { text: '正向词' } },
+      2: { class_type: 'CLIPTextEncode', inputs: { text: '负向词' } },
+      3: {
+        class_type: 'KSampler',
+        inputs: { negative: ['2', 0], positive: ['1', 0], seed: 12 },
+      },
+      4: { class_type: 'SaveImage', inputs: { images: ['3', 0] } },
+      5: { class_type: 'UNETLoader', inputs: { unet_name: 'z_image_turbo.safetensors' } },
+    };
+    const analysis = analyzeComfyUiWorkflow({
+      artifactId: randomUUID(),
+      artifactSha256: 'a'.repeat(64),
+      displayName: '人物标准照',
+      generateId: randomUUID,
+      mediaKind: 'image',
+      text: JSON.stringify(graph),
+    });
+
+    expect(analysis).toMatchObject({
+      executable: true,
+      format: 'api',
+      modelFiles: ['z_image_turbo.safetensors'],
+      suggestedManifest: {
+        capability: { targetMedia: ['still_image'] },
+        displayName: '人物标准照',
+        outputSlots: [{ nodeId: '4', slotId: 'primary_image' }],
+      },
+    });
+    expect(analysis.suggestedManifest?.inputSlots).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ nodeId: '1', slotId: 'positive_prompt' }),
+        expect.objectContaining({ nodeId: '2', slotId: 'negative_prompt' }),
+        expect.objectContaining({ nodeId: '3', slotId: 'seed' }),
+      ]),
+    );
+  });
+
+  it('拒绝把普通界面工作流伪装成可执行 API 工作流', () => {
+    const analysis = analyzeComfyUiWorkflow({
+      artifactId: randomUUID(),
+      artifactSha256: 'a'.repeat(64),
+      displayName: '界面工作流',
+      generateId: randomUUID,
+      mediaKind: 'video',
+      text: JSON.stringify({ last_node_id: 2, links: [], nodes: [{ id: 1, type: 'LoadImage' }] }),
+    });
+    expect(analysis).toMatchObject({
+      executable: false,
+      findings: [{ code: 'UI_FORMAT', severity: 'blocking' }],
+      format: 'ui',
+      suggestedManifest: null,
+    });
+  });
+
   it('rejects invalid roots and graphs deeper than the registration limit', () => {
     expect(() => parseWorkflowGraphs({ apiText: '[]', authorText: '{}' })).toThrow(
       /root must be an object/u,

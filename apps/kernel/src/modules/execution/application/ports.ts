@@ -2,6 +2,7 @@ import type {
   WorkflowImportCandidate,
   WorkflowManifest,
   WorkflowRuntimeValidation,
+  WorkflowRuntimeSnapshotInput,
   WorkflowValidationFinding,
 } from '@narrativeos/contracts';
 
@@ -34,6 +35,7 @@ export interface WorkflowRuntimeInspector {
     readonly candidate: WorkflowImportCandidate;
     readonly manifest: WorkflowManifest;
     readonly nodeTypes: readonly string[];
+    readonly runtimeSnapshot?: WorkflowRuntimeSnapshotInput | undefined;
   }): Promise<{
     readonly findings: readonly WorkflowValidationFinding[];
     readonly runtime: WorkflowRuntimeValidation;

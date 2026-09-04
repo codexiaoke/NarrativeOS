@@ -2,6 +2,8 @@ import {
   workflowCatalogSchema,
   workflowDependencyReviewSchema,
   workflowImportCandidateSchema,
+  type ComfyUiWorkflowAnalysis,
+  type ExecutionAnalyzeComfyUiWorkflowRequest,
   type ExecutionGetWorkflowCatalogRequest,
   type ExecutionImportWorkflowCandidateRequest,
   type ExecutionMatchWorkflowProfilesRequest,
@@ -22,6 +24,7 @@ import {
   buildWorkflowImportCandidate,
   buildWorkflowProfile,
   buildWorkflowValidationReport,
+  analyzeComfyUiWorkflow,
   matchWorkflowProfiles,
   parseWorkflowGraphs,
   revokeWorkflowProfile,
@@ -55,6 +58,26 @@ export class WorkflowCatalogService {
       readonly runtimeInspector: WorkflowRuntimeInspector;
     },
   ) {}
+
+  public async analyzeComfyUiWorkflow(
+    input: ExecutionAnalyzeComfyUiWorkflowRequest['payload'],
+  ): Promise<ComfyUiWorkflowAnalysis> {
+    const resolved = await this.options.artifacts.readVerifiedJsonArtifact(
+      input.projectId,
+      input.workflowArtifact.artifactId,
+    );
+    if (resolved.artifact.sha256 !== input.workflowArtifact.expectedSha256) {
+      throw new WorkflowCatalogError('CONFLICT', 'Workflow Artifact hash does not match.');
+    }
+    return analyzeComfyUiWorkflow({
+      artifactId: resolved.artifact.artifactId,
+      artifactSha256: resolved.artifact.sha256,
+      displayName: input.displayName,
+      generateId: () => this.#id(),
+      mediaKind: input.mediaKind,
+      text: resolved.text,
+    });
+  }
 
   public importCandidate(
     input: ExecutionImportWorkflowCandidateRequest['payload'],
@@ -113,6 +136,7 @@ export class WorkflowCatalogService {
           candidate,
           manifest: candidate.manifest,
           nodeTypes: resolved.graphs.nodeTypes,
+          runtimeSnapshot: input.runtimeSnapshot,
         });
         const result = buildWorkflowValidationReport({
           candidate,

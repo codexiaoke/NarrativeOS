@@ -17,6 +17,7 @@ import {
   CREATIVE_DOCUMENT_WRITE_STORY_OPERATION,
   CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION,
   CREATIVE_DOCUMENT_WRITE_CHARACTER_VISUALS_OPERATION,
+  EXECUTION_ANALYZE_COMFY_UI_WORKFLOW_OPERATION,
   EXECUTION_GET_WORKFLOW_CATALOG_OPERATION,
   EXECUTION_IMPORT_WORKFLOW_CANDIDATE_OPERATION,
   EXECUTION_MATCH_WORKFLOW_PROFILES_OPERATION,
@@ -196,6 +197,7 @@ import {
   creativeDocumentWriteStoryRequestSchema,
   creativeDocumentWriteStorylineRequestSchema,
   creativeDocumentWriteCharacterVisualsRequestSchema,
+  executionAnalyzeComfyUiWorkflowRequestSchema,
   executionGetWorkflowCatalogRequestSchema,
   executionImportWorkflowCandidateRequestSchema,
   executionMatchWorkflowProfilesRequestSchema,
@@ -1554,6 +1556,11 @@ export async function createKernelService(options: {
   commandBus.register(PRODUCTION_CANCEL_SCENE_PANEL_IMAGE_GENERATION_OPERATION, async (payload) => {
     return scenePanelImages.cancel(
       productionCancelScenePanelImageGenerationRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  queryBus.register(EXECUTION_ANALYZE_COMFY_UI_WORKFLOW_OPERATION, async (payload) => {
+    return workflowCatalog.analyzeComfyUiWorkflow(
+      executionAnalyzeComfyUiWorkflowRequestSchema.shape.payload.parse(payload),
     );
   });
   commandBus.register(EXECUTION_IMPORT_WORKFLOW_CANDIDATE_OPERATION, async (payload) => {

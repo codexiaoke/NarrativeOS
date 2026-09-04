@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {
+  createExecutionAnalyzeComfyUiWorkflowRequest,
   createExecutionGetWorkflowCatalogRequest,
   createExecutionImportWorkflowCandidateRequest,
   createExecutionValidateWorkflowCandidateRequest,
@@ -232,6 +233,26 @@ describe('Execution Workflow Catalog', () => {
     );
     const author = await importThroughKernel(kernel, created.result.projectId, authorPath);
     const api = await importThroughKernel(kernel, created.result.projectId, apiPath);
+    const analyzed = await kernel.handle(
+      createExecutionAnalyzeComfyUiWorkflowRequest(randomUUID(), {
+        displayName: '本机图片工作流',
+        mediaKind: 'image',
+        projectId: created.result.projectId,
+        workflowArtifact: { artifactId: api.artifactId, expectedSha256: api.sha256 },
+      }),
+    );
+    expect(analyzed).toMatchObject({
+      ok: true,
+      operation: 'execution.analyzeComfyUiWorkflow',
+      result: {
+        executable: true,
+        format: 'api',
+        suggestedManifest: {
+          inputSlots: [{ slotId: 'positive_prompt' }],
+          outputSlots: [{ slotId: 'primary_image' }],
+        },
+      },
+    });
     const manifest = createManifest(author, api);
     const imported = await kernel.handle(
       createExecutionImportWorkflowCandidateRequest(randomUUID(), {
@@ -260,6 +281,28 @@ describe('Execution Workflow Catalog', () => {
       ok: true,
       operation: 'execution.validateWorkflowCandidate',
       result: { runtime: { status: 'unavailable' }, status: 'blocked' },
+    });
+    const compatible = await kernel.handle(
+      createExecutionValidateWorkflowCandidateRequest(randomUUID(), {
+        candidateId: imported.result.candidateId,
+        idempotencyKey: randomUUID(),
+        projectId: created.result.projectId,
+        runtimeSnapshot: {
+          availableModels: [],
+          availableNodeTypes: ['CLIPTextEncode', 'SaveImage'],
+          checkedAt: new Date().toISOString(),
+          dryRunPassed: false,
+          runtimeVersion: '0.33.1',
+        },
+      }),
+    );
+    expect(compatible).toMatchObject({
+      ok: true,
+      result: {
+        findings: [],
+        runtime: { dryRunPassed: false, status: 'compatible' },
+        status: 'blocked',
+      },
     });
     const catalog = await kernel.handle(
       createExecutionGetWorkflowCatalogRequest(randomUUID(), {

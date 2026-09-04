@@ -213,6 +213,13 @@ import type {
   MediaGenerationSavePromptTemplateRequest,
   MediaGenerationWorkspace,
   MediaGenerationTestConnectionIpcPayload,
+  ComfyUiWorkflowAnalysis,
+  ExecutionAnalyzeComfyUiWorkflowRequest,
+  ExecutionImportWorkflowCandidateRequest,
+  ExecutionValidateComfyUiWorkflowIpcPayload,
+  WorkflowCatalog,
+  WorkflowImportCandidate,
+  WorkflowValidationReport,
 } from '@narrativeos/contracts';
 import type { DshRuntimeBridge } from '@narrativeos/runtime-contracts';
 
@@ -253,6 +260,18 @@ declare global {
           artifactId: string,
           idempotencyKey: string,
         ): Promise<ArtifactRecord>;
+      };
+      readonly execution: {
+        analyzeComfyUiWorkflow(
+          input: ExecutionAnalyzeComfyUiWorkflowRequest['payload'],
+        ): Promise<ComfyUiWorkflowAnalysis>;
+        getWorkflowCatalog(projectId: string): Promise<WorkflowCatalog>;
+        importWorkflowCandidate(
+          input: ExecutionImportWorkflowCandidateRequest['payload'],
+        ): Promise<WorkflowImportCandidate>;
+        validateComfyUiWorkflow(
+          input: ExecutionValidateComfyUiWorkflowIpcPayload,
+        ): Promise<WorkflowValidationReport>;
       };
       readonly mediaGeneration: {
         adoptCandidate(

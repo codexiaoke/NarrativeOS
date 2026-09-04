@@ -27,11 +27,16 @@ it.skipIf(upstreamUrl === undefined || proxyUrl === undefined)(
       updatedAt: now,
     };
 
-    await expect(new ComfyUiConnector().inspectConnection(connection)).resolves.toMatchObject({
+    const connector = new ComfyUiConnector();
+    await expect(connector.inspectConnection(connection)).resolves.toMatchObject({
       comfyUi: { reachable: true },
       proxy: { apiVersion: 'v2', reachable: true },
       sdk: { name: '@comfyorg/sdk' },
     });
+    const runtime = await connector.inspectWorkflowRuntime(connection);
+    expect(runtime.availableNodeTypes).toContain('SaveImage');
+    expect(runtime.availableModels.length).toBeGreaterThan(0);
+    expect(runtime.runtimeVersion).not.toBe('unknown');
   },
   15_000,
 );

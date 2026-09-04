@@ -24,6 +24,13 @@ interface JsonObject {
 }
 
 export type ComfyUiCapabilitySnapshot = Record<string, JsonValue>;
+export interface ComfyUiWorkflowRuntimeSnapshot {
+  readonly availableModels: string[];
+  readonly availableNodeTypes: string[];
+  readonly checkedAt: string;
+  readonly dryRunPassed: boolean;
+  readonly runtimeVersion: string;
+}
 
 export class ComfyUiConnector {
   public constructor(
@@ -74,6 +81,26 @@ export class ComfyUiConnector {
         status: readStatus(health),
       },
       sdk: { name: '@comfyorg/sdk', version: '0.1.8' },
+    };
+  }
+
+  public async inspectWorkflowRuntime(
+    connection: MediaGenerationConnection,
+    apiToken?: string,
+  ): Promise<ComfyUiWorkflowRuntimeSnapshot> {
+    const headers = apiToken === undefined ? undefined : { Authorization: `Bearer ${apiToken}` };
+    await this.#requestJson(`${connection.proxyUrl}/api/v2/health`, undefined);
+    await this.#requestJson(`${connection.proxyUrl}/api/v2/jobs?limit=1`, headers);
+    const [systemStats, objectInfo] = await Promise.all([
+      this.#requestJson(`${connection.baseUrl}/system_stats`, undefined),
+      this.#requestJson(`${connection.baseUrl}/object_info`, undefined),
+    ]);
+    return {
+      availableModels: readAvailableModels(objectInfo),
+      availableNodeTypes: Object.keys(objectInfo).sort(),
+      checkedAt: this.now(),
+      dryRunPassed: false,
+      runtimeVersion: readComfyUiVersion(systemStats) ?? 'unknown',
     };
   }
 
@@ -135,4 +162,29 @@ function readComfyUiVersion(value: Record<string, unknown> | null): string | nul
 function readDeviceCount(value: Record<string, unknown> | null): number | null {
   if (value === null) return null;
   return Array.isArray(value.devices) ? value.devices.length : null;
+}
+
+function readAvailableModels(objectInfo: Record<string, unknown>): string[] {
+  const values = new Set<string>();
+  for (const node of Object.values(objectInfo)) {
+    if (!isRecord(node) || !isRecord(node.input)) continue;
+    for (const group of ['required', 'optional']) {
+      const inputs = node.input[group];
+      if (!isRecord(inputs)) continue;
+      for (const [inputName, definition] of Object.entries(inputs)) {
+        if (
+          !/(?:ckpt|clip|diffusion|lora|model|unet|vae).*name|^(?:model|unet|vae)$/iu.test(
+            inputName,
+          )
+        ) {
+          continue;
+        }
+        if (!Array.isArray(definition) || !Array.isArray(definition[0])) continue;
+        for (const candidate of definition[0]) {
+          if (typeof candidate === 'string' && candidate.trim() !== '') values.add(candidate);
+        }
+      }
+    }
+  }
+  return [...values].sort();
 }

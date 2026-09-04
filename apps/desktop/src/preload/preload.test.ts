@@ -14,6 +14,8 @@ import {
   ARTIFACT_TRASH_CHANNEL,
   CREATIVE_CLASSIFICATION_GET_SNAPSHOT_CHANNEL,
   CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_CHANNEL,
+  EXECUTION_ANALYZE_COMFY_UI_WORKFLOW_CHANNEL,
+  EXECUTION_GET_WORKFLOW_CATALOG_CHANNEL,
   CORE_CINEMATIC_VOCABULARY_RELEASE_ID,
   FOUNDATION_DIRECTING_RULE_PACK_V1_RELEASE_ID,
   MEDIA_GENERATION_GET_WORKSPACE_CHANNEL,
@@ -1393,6 +1395,57 @@ describe('NarrativeOS preload project bridge', () => {
         MEDIA_GENERATION_TEST_CONNECTION_CHANNEL,
         { connectionId: connection.id, projectId: project.projectId },
       ],
+    ]);
+  });
+
+  it('exposes named workflow analysis and catalog capabilities', async () => {
+    const analysis = {
+      executable: false,
+      findings: [
+        {
+          code: 'UI_FORMAT' as const,
+          message: '这是普通界面工作流。',
+          severity: 'blocking' as const,
+        },
+      ],
+      format: 'ui' as const,
+      modelFiles: [],
+      nodeTypes: [],
+      suggestedManifest: null,
+    };
+    const catalog = {
+      candidates: [],
+      dependencyReviews: [],
+      isTruncated: false,
+      profiles: [],
+      projectId: project.projectId,
+      validationReports: [],
+    };
+    electron.invoke.mockImplementation(async (channel: string) => {
+      if (channel === EXECUTION_ANALYZE_COMFY_UI_WORKFLOW_CHANNEL) {
+        return successResponse('execution.analyzeComfyUiWorkflow', analysis);
+      }
+      if (channel === EXECUTION_GET_WORKFLOW_CATALOG_CHANNEL) {
+        return successResponse('execution.getWorkflowCatalog', catalog);
+      }
+      throw new Error('Unexpected channel');
+    });
+
+    await expect(
+      bridge.execution.analyzeComfyUiWorkflow({
+        displayName: '我的工作流',
+        mediaKind: 'image',
+        projectId: project.projectId,
+        workflowArtifact: {
+          artifactId: artifact.artifactId,
+          expectedSha256: artifact.sha256,
+        },
+      }),
+    ).resolves.toEqual(analysis);
+    await expect(bridge.execution.getWorkflowCatalog(project.projectId)).resolves.toEqual(catalog);
+    expect(electron.invoke.mock.calls[1]).toEqual([
+      EXECUTION_GET_WORKFLOW_CATALOG_CHANNEL,
+      { limit: 200, projectId: project.projectId },
     ]);
   });
 

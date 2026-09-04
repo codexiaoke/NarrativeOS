@@ -2,6 +2,7 @@ import type {
   ArtifactListState,
   ArtifactImagePreview,
   ArtifactRecord,
+  ComfyUiWorkflowAnalysis,
   AutonomousProjectCreationRun,
   AutonomousSceneCreationRun,
   AutonomousStoryCreationRun,
@@ -10,6 +11,10 @@ import type {
   EpisodeStorylineCreativeDocument,
   MainAgentCharacterDesignSnapshot,
   MediaGenerationWorkspace,
+  ExecutionAnalyzeComfyUiWorkflowRequest,
+  ExecutionImportWorkflowCandidateRequest,
+  ExecutionValidateComfyUiWorkflowIpcPayload,
+  FileGrant,
   NarrativeAdoptCreativeBriefAgentCandidateRequest,
   NarrativeAdoptScreenplayAgentCandidateRequest,
   NarrativeAdoptStoryAgentCandidateRequest,
@@ -78,6 +83,9 @@ import type {
   StructuredScriptCollection,
   TextModelSettings,
   VisualBibleWorkspace,
+  WorkflowCatalog,
+  WorkflowImportCandidate,
+  WorkflowValidationReport,
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
 
@@ -207,14 +215,32 @@ export interface ProjectSpaceBridge {
     getTextModelSettings(): Promise<TextModelSettings>;
   };
   readonly artifacts: {
+    import?(
+      projectId: string,
+      fileGrantId: string,
+      idempotencyKey: string,
+    ): Promise<ArtifactRecord>;
     list(projectId: string, state?: ArtifactListState): Promise<readonly ArtifactRecord[]>;
     readImagePreview?(projectId: string, artifactId: string): Promise<ArtifactImagePreview>;
+    selectFile?(): Promise<FileGrant | undefined>;
   };
   readonly creativeDocuments?: {
     getSeriesContext(projectId: string): Promise<SeriesCreativeDocumentContext>;
   };
   readonly mediaGeneration: {
     getWorkspace(projectId: string): Promise<MediaGenerationWorkspace>;
+  };
+  readonly execution?: {
+    analyzeComfyUiWorkflow(
+      input: ExecutionAnalyzeComfyUiWorkflowRequest['payload'],
+    ): Promise<ComfyUiWorkflowAnalysis>;
+    getWorkflowCatalog(projectId: string): Promise<WorkflowCatalog>;
+    importWorkflowCandidate(
+      input: ExecutionImportWorkflowCandidateRequest['payload'],
+    ): Promise<WorkflowImportCandidate>;
+    validateComfyUiWorkflow(
+      input: ExecutionValidateComfyUiWorkflowIpcPayload,
+    ): Promise<WorkflowValidationReport>;
   };
   readonly projects: {
     cancelAutonomousCreation(

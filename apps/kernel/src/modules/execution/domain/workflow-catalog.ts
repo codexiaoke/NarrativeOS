@@ -1,11 +1,14 @@
 import { createHash } from 'node:crypto';
 
 import {
+  comfyUiWorkflowAnalysisSchema,
   workflowImportCandidateSchema,
   workflowProfileVersionSchema,
   workflowSelectionPlanSchema,
   workflowValidationReportSchema,
   type ExecutionImportWorkflowCandidateRequest,
+  type ComfyUiWorkflowAnalysis,
+  type ComfyUiWorkflowMediaKind,
   type ShotCapabilityRequirement,
   type WorkflowDependencyReview,
   type WorkflowImportCandidate,
@@ -28,6 +31,178 @@ export interface ParsedWorkflowGraphs {
   readonly authorGraph: Readonly<Record<string, unknown>>;
   readonly maximumDepth: number;
   readonly nodeTypes: readonly string[];
+}
+
+export function analyzeComfyUiWorkflow(input: {
+  readonly artifactId: string;
+  readonly artifactSha256: string;
+  readonly displayName: string;
+  readonly generateId: () => string;
+  readonly mediaKind: ComfyUiWorkflowMediaKind;
+  readonly text: string;
+}): ComfyUiWorkflowAnalysis {
+  let root: Readonly<Record<string, unknown>>;
+  try {
+    root = parseObject(input.text, 'ComfyUI Workflow');
+  } catch {
+    return comfyUiWorkflowAnalysisSchema.parse({
+      executable: false,
+      findings: [
+        {
+          code: 'API_GRAPH_INVALID',
+          message: '这个文件不是有效的 ComfyUI 工作流 JSON。',
+          severity: 'blocking',
+        },
+      ],
+      format: 'unknown',
+      modelFiles: [],
+      nodeTypes: [],
+      suggestedManifest: null,
+    });
+  }
+  if (Array.isArray(root.nodes) || 'last_node_id' in root || 'links' in root) {
+    return comfyUiWorkflowAnalysisSchema.parse({
+      executable: false,
+      findings: [
+        {
+          code: 'UI_FORMAT',
+          message: '这是普通界面工作流，请在 ComfyUI 中选择“导出（API 格式）”后重新导入。',
+          severity: 'blocking',
+        },
+      ],
+      format: 'ui',
+      modelFiles: [],
+      nodeTypes: [],
+      suggestedManifest: null,
+    });
+  }
+
+  let graphs: ParsedWorkflowGraphs;
+  try {
+    graphs = parseWorkflowGraphs({ apiText: input.text, authorText: input.text });
+  } catch {
+    return comfyUiWorkflowAnalysisSchema.parse({
+      executable: false,
+      findings: [
+        {
+          code: 'API_GRAPH_INVALID',
+          message: '没有识别出可执行的 ComfyUI API 节点图。',
+          severity: 'blocking',
+        },
+      ],
+      format: 'unknown',
+      modelFiles: [],
+      nodeTypes: [],
+      suggestedManifest: null,
+    });
+  }
+
+  const inputSlots = inferInputSlots(graphs.apiGraph);
+  const outputSlots = inferOutputSlots(graphs.apiGraph, input.mediaKind);
+  const models = inferModelRequirements(graphs.apiGraph);
+  const findings: Array<{
+    readonly code: 'MAPPING_INCOMPLETE' | 'OUTPUT_MISSING';
+    readonly message: string;
+    readonly severity: 'blocking' | 'warning';
+  }> = [];
+  if (!inputSlots.some((slot) => slot.slotId === 'positive_prompt')) {
+    findings.push({
+      code: 'MAPPING_INCOMPLETE',
+      message: '尚未自动识别正向提示词输入，导入后需要手动指定。',
+      severity: 'warning',
+    });
+  }
+  if (outputSlots.length === 0) {
+    findings.push({
+      code: 'OUTPUT_MISSING',
+      message: '没有找到可归档的图片或视频输出节点。',
+      severity: 'blocking',
+    });
+  }
+  if (outputSlots.length === 0 || inputSlots.length === 0) {
+    return comfyUiWorkflowAnalysisSchema.parse({
+      executable: false,
+      findings,
+      format: 'api',
+      modelFiles: models.map((model) => model.fileName),
+      nodeTypes: graphs.nodeTypes,
+      suggestedManifest: null,
+    });
+  }
+
+  const dependencies = [
+    {
+      dependencyId: input.generateId(),
+      kind: 'core_node' as const,
+      license: '由当前 ComfyUI 环境提供',
+      nodeTypes: graphs.nodeTypes,
+      packageName: 'ComfyUI 运行时节点',
+      registryId: null,
+      sha256: input.artifactSha256,
+      version: '当前运行时',
+    },
+    ...models.map((model) => ({
+      dependencyId: input.generateId(),
+      kind: 'model' as const,
+      license: '由用户确认模型使用许可',
+      nodeTypes: [model.nodeType],
+      packageName: model.fileName,
+      registryId: null,
+      sha256: sha256(model.fileName),
+      version: '工作流声明版本',
+    })),
+  ];
+  const artifact = { artifactId: input.artifactId, expectedSha256: input.artifactSha256 };
+  return comfyUiWorkflowAnalysisSchema.parse({
+    executable: !findings.some((finding) => finding.severity === 'blocking'),
+    findings,
+    format: 'api',
+    modelFiles: models.map((model) => model.fileName),
+    nodeTypes: graphs.nodeTypes,
+    suggestedManifest: {
+      apiWorkflowArtifact: artifact,
+      authorWorkflowArtifact: artifact,
+      capability: {
+        cancellation: 'reliable',
+        controlCapabilities: [],
+        maximumHeightPixels: 16_384,
+        maximumReferenceCount: inputSlots.filter((slot) => slot.valueType === 'artifact').length,
+        maximumWidthPixels: 16_384,
+        privacyModes: ['local_only', 'cloud_allowed'],
+        scopes: [
+          'continuity_group',
+          'script_scene',
+          'sequence_segment',
+          'shot_selection',
+          'single_panel',
+          'single_shot',
+        ],
+        targetMedia: [input.mediaKind === 'image' ? 'still_image' : 'video'],
+      },
+      compatibility: {
+        adapterContractVersion: 1,
+        maximumRuntimeVersion: null,
+        minimumRuntimeVersion: '0.0.0',
+        runtimeKind: 'comfyui',
+      },
+      dependencies,
+      displayName: input.displayName,
+      inputSlots,
+      knownLimitations: findings.map((finding) => finding.message),
+      outputSlots,
+      permissions: {
+        customEndpoint: false,
+        externalApi: false,
+        networkAccess: false,
+        projectFileRead: inputSlots.some((slot) => slot.valueType === 'artifact'),
+        projectFileWrite: true,
+      },
+      reproducibility: inputSlots.some((slot) => slot.slotId === 'seed')
+        ? 'seed_replayable'
+        : 'configuration_replayable',
+      schemaVersion: 1,
+    },
+  });
 }
 
 export function parseWorkflowGraphs(input: {
@@ -73,6 +248,7 @@ export function validateWorkflowManifest(
   const findings: WorkflowValidationFinding[] = [];
   const declaredNodeTypes = new Map<string, string>();
   for (const dependency of manifest.dependencies) {
+    if (dependency.kind === 'model') continue;
     for (const nodeType of dependency.nodeTypes) {
       const existing = declaredNodeTypes.get(nodeType);
       if (existing !== undefined && existing !== dependency.dependencyId) {
@@ -308,6 +484,147 @@ export function matchWorkflowProfiles(input: {
 
 export function workflowIntentFingerprint(operation: string, payload: unknown): string {
   return sha256({ operation, payload });
+}
+
+function inferInputSlots(graph: Readonly<Record<string, unknown>>): WorkflowManifest['inputSlots'] {
+  const slots: WorkflowManifest['inputSlots'][number][] = [];
+  const add = (slot: WorkflowManifest['inputSlots'][number]): void => {
+    if (!slots.some((existing) => existing.slotId === slot.slotId)) slots.push(slot);
+  };
+  const samplers = workflowNodes(graph).filter(({ node }) =>
+    /sampler/iu.test(String(node.class_type)),
+  );
+  for (const sampler of samplers) {
+    for (const [inputName, slotId] of [
+      ['positive', 'positive_prompt'],
+      ['negative', 'negative_prompt'],
+    ] as const) {
+      const sourceId = linkedNodeId(sampler.node.inputs[inputName]);
+      const source = sourceId === null ? null : graph[sourceId];
+      if (
+        sourceId !== null &&
+        isRecord(source) &&
+        isRecord(source.inputs) &&
+        'text' in source.inputs
+      ) {
+        add({ inputName: 'text', nodeId: sourceId, required: true, slotId, valueType: 'text' });
+      }
+    }
+  }
+  const textNodes = workflowNodes(graph).filter(
+    ({ node }) => /text.*encode|cliptext/iu.test(String(node.class_type)) && 'text' in node.inputs,
+  );
+  if (!slots.some((slot) => slot.slotId === 'positive_prompt') && textNodes[0] !== undefined) {
+    add({
+      inputName: 'text',
+      nodeId: textNodes[0].nodeId,
+      required: true,
+      slotId: 'positive_prompt',
+      valueType: 'text',
+    });
+  }
+  if (!slots.some((slot) => slot.slotId === 'negative_prompt') && textNodes[1] !== undefined) {
+    add({
+      inputName: 'text',
+      nodeId: textNodes[1].nodeId,
+      required: false,
+      slotId: 'negative_prompt',
+      valueType: 'text',
+    });
+  }
+  for (const { node, nodeId } of workflowNodes(graph)) {
+    for (const [inputName, value] of Object.entries(node.inputs)) {
+      if (linkedNodeId(value) !== null) continue;
+      if (/^(seed|noise_seed)$/u.test(inputName)) {
+        add({ inputName, nodeId, required: false, slotId: 'seed', valueType: 'integer' });
+      } else if (inputName === 'width') {
+        add({ inputName, nodeId, required: false, slotId: 'width', valueType: 'integer' });
+      } else if (inputName === 'height') {
+        add({ inputName, nodeId, required: false, slotId: 'height', valueType: 'integer' });
+      } else if (/^(length|num_frames)$/u.test(inputName)) {
+        add({
+          inputName,
+          nodeId,
+          required: false,
+          slotId: 'duration_frames',
+          valueType: 'integer',
+        });
+      } else if (inputName === 'image' && typeof value === 'string') {
+        add({
+          inputName,
+          nodeId,
+          required: true,
+          slotId: 'character_reference',
+          valueType: 'artifact',
+        });
+      }
+    }
+  }
+  return slots;
+}
+
+function inferOutputSlots(
+  graph: Readonly<Record<string, unknown>>,
+  mediaKind: ComfyUiWorkflowMediaKind,
+): WorkflowManifest['outputSlots'] {
+  const output = workflowNodes(graph).find(({ node }) => {
+    const nodeType = String(node.class_type);
+    return mediaKind === 'video'
+      ? /video|animated|vhs.*combine/iu.test(nodeType)
+      : /saveimage|previewimage|image.*save/iu.test(nodeType);
+  });
+  if (output === undefined) return [];
+  return [
+    {
+      candidateEligible: true,
+      mediaType: mediaKind === 'video' ? 'video/mp4' : 'image/png',
+      nodeId: output.nodeId,
+      outputIndex: 0,
+      quantityMaximum: 100,
+      slotId: mediaKind === 'video' ? 'primary_video' : 'primary_image',
+    },
+  ];
+}
+
+function inferModelRequirements(
+  graph: Readonly<Record<string, unknown>>,
+): readonly { readonly fileName: string; readonly nodeType: string }[] {
+  const models = new Map<string, { readonly fileName: string; readonly nodeType: string }>();
+  for (const { node } of workflowNodes(graph)) {
+    for (const [inputName, value] of Object.entries(node.inputs)) {
+      if (
+        typeof value === 'string' &&
+        /(?:ckpt|clip|diffusion|lora|model|unet|vae).*name|^(?:model|unet|vae)$/iu.test(
+          inputName,
+        ) &&
+        value.trim() !== ''
+      ) {
+        models.set(value, { fileName: value, nodeType: String(node.class_type) });
+      }
+    }
+  }
+  return [...models.values()].sort((left, right) => left.fileName.localeCompare(right.fileName));
+}
+
+function workflowNodes(graph: Readonly<Record<string, unknown>>): readonly {
+  readonly node: Readonly<Record<string, unknown>> & {
+    readonly class_type: string;
+    readonly inputs: Readonly<Record<string, unknown>>;
+  };
+  readonly nodeId: string;
+}[] {
+  return Object.entries(graph).flatMap(([nodeId, value]) => {
+    if (!isRecord(value) || typeof value.class_type !== 'string' || !isRecord(value.inputs)) {
+      return [];
+    }
+    return [{ node: { ...value, class_type: value.class_type, inputs: value.inputs }, nodeId }];
+  });
+}
+
+function linkedNodeId(value: unknown): string | null {
+  return Array.isArray(value) && typeof value[0] === 'string' && Number.isInteger(value[1])
+    ? value[0]
+    : null;
 }
 
 function parseObject(text: string, label: string): Readonly<Record<string, unknown>> {

@@ -416,6 +416,8 @@ import {
   productionSaveVisualBibleResponseSchema,
 } from './visual-bible';
 import {
+  executionAnalyzeComfyUiWorkflowRequestSchema,
+  executionAnalyzeComfyUiWorkflowResponseSchema,
   executionGetWorkflowCatalogRequestSchema,
   executionGetWorkflowCatalogResponseSchema,
   executionImportWorkflowCandidateRequestSchema,
@@ -591,6 +593,7 @@ export const kernelRequestSchema = z.union([
   productionGetScenePanelImageGenerationRequestSchema,
   productionRetryScenePanelImageGenerationRequestSchema,
   productionCancelScenePanelImageGenerationRequestSchema,
+  executionAnalyzeComfyUiWorkflowRequestSchema,
   executionImportWorkflowCandidateRequestSchema,
   executionValidateWorkflowCandidateRequestSchema,
   executionReviewWorkflowDependencyRequestSchema,
@@ -767,6 +770,7 @@ export const kernelResponseSchema = z.union([
   productionGetScenePanelImageGenerationResponseSchema,
   productionRetryScenePanelImageGenerationResponseSchema,
   productionCancelScenePanelImageGenerationResponseSchema,
+  executionAnalyzeComfyUiWorkflowResponseSchema,
   executionImportWorkflowCandidateResponseSchema,
   executionValidateWorkflowCandidateResponseSchema,
   executionReviewWorkflowDependencyResponseSchema,
