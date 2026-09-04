@@ -144,16 +144,26 @@ interface SessionSlot {
 
 interface VisibleChatExecution {
   readonly runId: string;
-  readonly toolCalls: Map<string, string>;
+  readonly storylineEvents: Map<string, Readonly<Record<string, unknown>>>;
+  readonly toolCalls: Map<string, TrackedVisibleToolCall>;
+  readonly userText: string;
   correctionInFlight: boolean;
   correctionPromptCount: number;
   deferredText: string;
+  excludedCharacterKeys: readonly string[];
+  excludedCharacterNames: readonly string[];
   failed: boolean;
+  formalWriteConstraintsSatisfied: boolean;
   pendingText: string;
   requestedFormalWrite: boolean;
   screenplayQualityAccepted: boolean;
   skillName: NarrativeSkillName | undefined;
   successfulWrite: boolean;
+}
+
+interface TrackedVisibleToolCall {
+  readonly input: Readonly<Record<string, unknown>> | undefined;
+  readonly name: string;
 }
 
 interface AgentExecutionSlot {
@@ -307,14 +317,19 @@ export class DshRuntimeAdapter {
       correctionInFlight: false,
       correctionPromptCount: 0,
       deferredText: '',
+      excludedCharacterKeys: [],
+      excludedCharacterNames: [],
       failed: false,
+      formalWriteConstraintsSatisfied: true,
       pendingText: '',
       requestedFormalWrite: requestsFormalWrite(text),
       runId,
       screenplayQualityAccepted: false,
       skillName: undefined,
+      storylineEvents: new Map(),
       successfulWrite: false,
       toolCalls: new Map(),
+      userText: text,
     };
     try {
       // A skill activation changes the MCP catalog during a turn. Reusing the DSH
@@ -914,7 +929,7 @@ export class DshRuntimeAdapter {
     if (event.type === 'tool/call') {
       if (typeof data.callId !== 'string' || typeof data.name !== 'string') return;
       const input = toolArguments(data.arguments);
-      active.toolCalls.set(data.callId, data.name);
+      active.toolCalls.set(data.callId, { input, name: data.name });
       if (data.name === 'skill') {
         const skillName = input?.name;
         if (typeof skillName === 'string' && isNarrativeSkillName(skillName)) {
@@ -940,11 +955,18 @@ export class DshRuntimeAdapter {
     if (event.type === 'tool/result') {
       const result = toolResult(data);
       if (result === undefined) return;
-      const toolName = active.toolCalls.get(result.callId);
+      const toolCall = active.toolCalls.get(result.callId);
       active.toolCalls.delete(result.callId);
-      if (!result.failed && toolName !== undefined) {
+      if (!result.failed && toolCall !== undefined) {
+        const toolName = toolCall.name;
+        if (toolNameMatches(toolName, 'storyline.get_context')) {
+          captureStorylineRevisionContext(active, result.output);
+        }
         if (isNarrativeWriteToolName(toolName)) {
           active.successfulWrite = true;
+          if (toolNameMatches(toolName, 'storyline.revise_design')) {
+            applyStorylineRevision(active, toolCall.input);
+          }
           if (active.skillName === 'screenplay-writing') {
             active.screenplayQualityAccepted = false;
           }
@@ -1080,7 +1102,9 @@ export class DshRuntimeAdapter {
     active.correctionPromptCount += 1;
     active.correctionInFlight = true;
     const prompt =
-      active.skillName === 'screenplay-writing' && active.successfulWrite
+      !active.formalWriteConstraintsSatisfied
+        ? `刚才的保存没有完整落实用户要求：正式事件的参与者、行动、结果或人物新知里仍残留用户明确排除的${active.excludedCharacterNames.join('、')}。立即把这些残留从本集全部相关字段中清除并再次保存，然后基于新版本核对；不能只修改标题或结尾。`
+        : active.skillName === 'screenplay-writing' && active.successfulWrite
         ? '刚才保存后的正式剧本尚未通过最终质量验收，不能结束。立即检查实际保存版本，完整修复全部问题并再次验收；只有当前集真正通过后再回答。'
         : '刚才没有把用户要求的修改真正写入正式版本，不能结束。立即按已加载的创作技能完成实际保存，并基于保存后的版本核对结果；不要复述计划，也不要再次口头声称已经保存。';
     void slot.client.prompt(slot.sessionId, prompt).catch((error: unknown) => {
@@ -1537,7 +1561,7 @@ function requestsFormalWrite(text: string): boolean {
 
 function visibleChatCompletionSatisfied(active: VisibleChatExecution): boolean {
   if (!active.requestedFormalWrite) return true;
-  if (!active.successfulWrite) return false;
+  if (!active.successfulWrite || !active.formalWriteConstraintsSatisfied) return false;
   return active.skillName !== 'screenplay-writing' || active.screenplayQualityAccepted;
 }
 
@@ -1547,6 +1571,102 @@ function screenplayQualityAccepted(output: string): boolean {
   } catch {
     return /"episodeAccepted"\s*:\s*true/u.test(output);
   }
+}
+
+function captureStorylineRevisionContext(active: VisibleChatExecution, output: string): void {
+  const context = parseToolOutputRecord(output);
+  if (context === undefined) return;
+  const characterDesign = asRecord(context.characterDesign);
+  const characters = Array.isArray(characterDesign?.characters) ? characterDesign.characters : [];
+  const excludedCharacters = characters.flatMap((value) => {
+    const character = asRecord(value);
+    const characterKey = character?.characterKey;
+    const name = character?.name;
+    if (
+      typeof characterKey !== 'string' ||
+      typeof name !== 'string' ||
+      !userExplicitlyExcludesCharacter(active.userText, name)
+    ) {
+      return [];
+    }
+    return [{ characterKey, name }];
+  });
+  active.excludedCharacterKeys = excludedCharacters.map((character) => character.characterKey);
+  active.excludedCharacterNames = excludedCharacters.map((character) => character.name);
+  active.storylineEvents.clear();
+  const revisionTargets = Array.isArray(context.revisionTargets) ? context.revisionTargets : [];
+  for (const targetValue of revisionTargets) {
+    const target = asRecord(targetValue);
+    const events = Array.isArray(target?.events) ? target.events : [];
+    for (const eventValue of events) {
+      const event = asRecord(eventValue);
+      const current = asRecord(event?.current);
+      const eventKey = event?.eventKey;
+      if (typeof eventKey === 'string' && current !== undefined) {
+        active.storylineEvents.set(eventKey, current);
+      }
+    }
+  }
+  active.formalWriteConstraintsSatisfied = storylineExclusionsSatisfied(active);
+}
+
+function applyStorylineRevision(
+  active: VisibleChatExecution,
+  input: Readonly<Record<string, unknown>> | undefined,
+): void {
+  const revisions = Array.isArray(input?.events) ? input.events : [];
+  for (const revisionValue of revisions) {
+    const revision = asRecord(revisionValue);
+    const eventKey = revision?.eventKey;
+    const updates = asRecord(revision?.updates);
+    if (typeof eventKey !== 'string' || updates === undefined) continue;
+    const current = active.storylineEvents.get(eventKey);
+    if (current !== undefined) {
+      active.storylineEvents.set(eventKey, mergeRecords(current, updates));
+    }
+  }
+  active.formalWriteConstraintsSatisfied = storylineExclusionsSatisfied(active);
+}
+
+function storylineExclusionsSatisfied(active: VisibleChatExecution): boolean {
+  if (active.excludedCharacterKeys.length === 0) return true;
+  const forbidden = [...active.excludedCharacterKeys, ...active.excludedCharacterNames];
+  return [...active.storylineEvents.values()].every((event) => {
+    const serialized = JSON.stringify(event);
+    return forbidden.every((value) => !serialized.includes(value));
+  });
+}
+
+function userExplicitlyExcludesCharacter(text: string, name: string): boolean {
+  const escaped = name.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  return new RegExp(
+    `(?:不要|不能|不应|别让)[\\s\\S]{0,80}${escaped}[\\s\\S]{0,80}(?:出场|出现|参与|写入|保留)|(?:删除|移除|去掉)[\\s\\S]{0,80}${escaped}`,
+    'u',
+  ).test(text);
+}
+
+function parseToolOutputRecord(output: string): Readonly<Record<string, unknown>> | undefined {
+  try {
+    return asRecord(JSON.parse(output));
+  } catch {
+    return undefined;
+  }
+}
+
+function mergeRecords(
+  base: Readonly<Record<string, unknown>>,
+  updates: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+  const merged: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(updates)) {
+    const currentValue = asRecord(merged[key]);
+    const updateValue = asRecord(value);
+    merged[key] =
+      currentValue !== undefined && updateValue !== undefined
+        ? mergeRecords(currentValue, updateValue)
+        : value;
+  }
+  return merged;
 }
 
 function requiredClient(slot: SessionSlot): DshJsonRpcClient {
