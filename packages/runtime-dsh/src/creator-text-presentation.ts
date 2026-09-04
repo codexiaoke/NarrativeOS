@@ -1,14 +1,41 @@
 const UUID_PATTERN =
   /\b[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/iu;
 const INTERNAL_CREATOR_LINE_PATTERN =
-  /(?:\b[A-Za-z][A-Za-z0-9]*(?:Id|Ids)\b|\b(?:BeatContract|ChangeSet|JSON|SceneContract|SceneTreatment|UUID|coverage\.status|decisionProposals|nextScope|openQuestions|plan_episode_scene|sceneCount|submit_story_plot_stage_proposal|targetEpisode|workflow[._]cancel_autonomous_creation|workflow[._]cancel_story_creation|workflow[._]get_autonomous_creation_status|workflow[._]get_story_creation_status|workflow_get_status|workflow_plan_episode_scene|workflow[._]resume_autonomous_creation|workflow[._]start_autonomous_creation|workflow[._]start_story_creation|workflow_start_current_stage)\b|mcp__narrativeos__|function\s*调用|工具(?:名称|参数|协议|接口|调用))/iu;
+  /(?:\b[A-Za-z][A-Za-z0-9]*(?:Id|Ids)\b|\b[a-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)+\b|\b(?:BeatContract|ChangeSet|JSON|SceneContract|SceneTreatment|UUID|characterKey|content|coverage\.status|decisionProposals|dramaticQuestion|emotionalPromise|episodeStates|expected[A-Za-z]+VersionId|nextRequiredAction|nextRequiredTool|nextScope|openQuestions|plan_episode_scene|sceneCount|storyTruth|submit_story_plot_stage_proposal|targetEpisode|thematicArgument|themeDirection|transformation|workflow[._]cancel_autonomous_creation|workflow[._]cancel_story_creation|workflow[._]get_autonomous_creation_status|workflow[._]get_story_creation_status|workflow_get_status|workflow_plan_episode_scene|workflow[._]resume_autonomous_creation|workflow[._]start_autonomous_creation|workflow[._]start_story_creation|workflow_start_current_stage)\b|mcp__narrativeos__|function\s*调用|工具(?:名称|参数|协议|接口|调用|定义|列表)|参数格式|字段(?:名|结构)?|哈希后缀|MCP\s*前缀|让我正确构建|系统不认识|上下文读取完毕|当前作品立场[^。！？!?]*用户要改为|\b(?:function list|hash suffix|schema|tool definition|tool name)\b)/iu;
+
+function presentCreatorLine(line: string): string | undefined {
+  if (line === '') return '';
+  if (line.includes('|') && INTERNAL_CREATOR_LINE_PATTERN.test(line)) return undefined;
+  const sentences = line.match(/[^。！？!?]+[。！？!?]?/gu) ?? [line];
+  const visible = sentences
+    .filter(
+      (sentence) => !UUID_PATTERN.test(sentence) && !INTERNAL_CREATOR_LINE_PATTERN.test(sentence),
+    )
+    .join('')
+    .trimEnd();
+  return visible === '' ? undefined : visible;
+}
+
+function internalTableLineIndexes(lines: readonly string[]): ReadonlySet<number> {
+  const indexes = new Set<number>();
+  for (const [index, line] of lines.entries()) {
+    if (!line.includes('|') || !INTERNAL_CREATOR_LINE_PATTERN.test(line)) continue;
+    let start = index;
+    let end = index;
+    while (start > 0 && lines[start - 1]?.includes('|')) start -= 1;
+    while (end + 1 < lines.length && lines[end + 1]?.includes('|')) end += 1;
+    for (let tableIndex = start; tableIndex <= end; tableIndex += 1) indexes.add(tableIndex);
+  }
+  return indexes;
+}
 
 /** Removes Kernel and tool-protocol details from text shown to ordinary creators. */
 export function presentCreatorText(input: string): string {
   const lines = input.replaceAll('\r\n', '\n').split('\n');
-  const visible = lines.filter(
-    (line) => !UUID_PATTERN.test(line) && !INTERNAL_CREATOR_LINE_PATTERN.test(line),
-  );
+  const hiddenTableLines = internalTableLineIndexes(lines);
+  const visible = lines
+    .map((line, index) => (hiddenTableLines.has(index) ? undefined : presentCreatorLine(line)))
+    .filter((line): line is string => line !== undefined);
   return visible
     .join('\n')
     .replace(/\n[\t ]+\n/gu, '\n\n')

@@ -1193,6 +1193,14 @@ describe('NarrativeToolGateway', () => {
     const gateway = await startGateway(request);
     const binding = gateway.issue(PROJECT_ID);
     const client = await connect(binding);
+    const originalSeriesTools = [
+      'series.read_context',
+      'story.write',
+      'story.patch',
+      'world.save',
+      'characters.write',
+      'continuity.check',
+    ];
 
     binding.beginTurn?.();
     expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(['skill.activate']);
@@ -1211,21 +1219,19 @@ describe('NarrativeToolGateway', () => {
     expect(activated.isError).not.toBe(true);
     expect(activated.structuredContent).toEqual({
       activated: 'original-series-development',
-      nextRequiredTool: 'series.read_context',
-      status: '必须继续读取本轮最新正式数据；当前尚未完成用户请求。',
-      tools: ['series.read_context'],
+      nextRequiredAction: 'read_context',
+      status: '必须读取本轮最新正式数据；每个新用户回合都需要重新读取一次。',
+      tools: originalSeriesTools,
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      [
-        'characters.write',
-        'continuity.check',
-        'series.read_context',
-        'skill.activate',
-        'story.patch',
-        'story.write',
-        'world.save',
-      ].toSorted(),
+      [...originalSeriesTools, 'skill.activate'].toSorted(),
     );
+    const outOfOrderContinuity = await client.callTool({
+      arguments: {},
+      name: 'continuity.check',
+    });
+    expect(outOfOrderContinuity.isError).toBe(true);
+    expect(toolText(outOfOrderContinuity)).toContain('ORIGINAL_SERIES_STAGE_MISMATCH');
     const context = await client.callTool({ arguments: {}, name: 'series.read_context' });
     expect(Object.keys(context.structuredContent ?? {})[0]).toBe('revisionTargets');
     expect(context.structuredContent).toMatchObject({
@@ -1237,16 +1243,32 @@ describe('NarrativeToolGateway', () => {
         characters: null,
         story: null,
       },
+      nextRequiredAction: 'create_story',
+      status: '当前没有正式故事；下一步必须保存完整故事，不得跳到人物或剧本。',
       story: null,
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      [
-        'continuity.check',
-        'characters.write',
-        'series.read_context',
-        'skill.activate',
-        'story.write',
-      ].toSorted(),
+      [...originalSeriesTools, 'skill.activate'].toSorted(),
+    );
+    const repeatedActivation = await client.callTool({
+      arguments: { name: 'original-series-development' },
+      name: 'skill.activate',
+    });
+    expect(repeatedActivation.structuredContent).toMatchObject({
+      nextRequiredAction: 'create_story',
+      tools: originalSeriesTools,
+    });
+    const attemptedMidTurnSwitch = await client.callTool({
+      arguments: { name: 'continuity-audit' },
+      name: 'skill.activate',
+    });
+    expect(attemptedMidTurnSwitch.structuredContent).toMatchObject({
+      activated: 'original-series-development',
+      nextRequiredAction: 'create_story',
+      tools: originalSeriesTools,
+    });
+    expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
+      [...originalSeriesTools, 'skill.activate'].toSorted(),
     );
     const story = storySaveArguments();
     const write = await client.callTool({
@@ -1270,6 +1292,10 @@ describe('NarrativeToolGateway', () => {
       name: 'story.write',
     });
     expect(write.isError, toolText(write)).not.toBe(true);
+    expect(write.structuredContent).toMatchObject({ nextRequiredAction: 'save_cast' });
+    expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
+      [...originalSeriesTools, 'skill.activate'].toSorted(),
+    );
     const writeRequest = request.mock.calls
       .map(([input]) => input)
       .find(
@@ -1295,6 +1321,12 @@ describe('NarrativeToolGateway', () => {
       name: 'characters.write',
     });
     expect(characterWrite.isError, toolText(characterWrite)).not.toBe(true);
+    expect(characterWrite.structuredContent).toMatchObject({
+      nextRequiredAction: 'audit_continuity',
+    });
+    expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
+      [...originalSeriesTools, 'skill.activate'].toSorted(),
+    );
     const characterWriteRequest = request.mock.calls
       .map(([input]) => input)
       .find(
@@ -1316,6 +1348,9 @@ describe('NarrativeToolGateway', () => {
       issues: [{ code: 'STORY_DOCUMENT_MISSING' }],
       valid: false,
     });
+    expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
+      [...originalSeriesTools, 'skill.activate'].toSorted(),
+    );
 
     const blockedByStorySkill = await client.callTool({
       arguments: {},
@@ -1324,6 +1359,7 @@ describe('NarrativeToolGateway', () => {
     expect(blockedByStorySkill.isError).toBe(true);
     expect(toolText(blockedByStorySkill)).toContain('disabled');
 
+    binding.beginTurn?.();
     binding.activateSkill?.('character-refinement');
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
       [
@@ -1349,6 +1385,7 @@ describe('NarrativeToolGateway', () => {
       ].toSorted(),
     );
 
+    binding.beginTurn?.();
     binding.activateSkill?.('media-generation');
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
       [
@@ -1392,21 +1429,33 @@ describe('NarrativeToolGateway', () => {
 
     binding.activateSkill?.('character-visual-development');
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      ['character_visual.get_context', 'skill.activate'].toSorted(),
+      ['media_generation.get_workspace', 'skill.activate'].toSorted(),
     );
   });
 
   it('offers a dedicated world save for an existing story and hides structural rewrite', async () => {
     const existingStory = existingStoryDocument();
+    const existingCharacters = existingCreativeCharacterDocuments();
     const request = kernelRequest(
       'cloud-allowed',
       narrativeOverview,
       { panels: [], release: [], shots: [] },
       existingStory,
+      existingCharacters.characters,
+      existingCharacters.relationships,
     );
     const gateway = await startGateway(request);
     const binding = gateway.issue(PROJECT_ID);
     const client = await connect(binding);
+    const originalSeriesTools = [
+      'series.read_context',
+      'story.write',
+      'story.patch',
+      'world.save',
+      'characters.write',
+      'continuity.check',
+      'skill.activate',
+    ];
 
     binding.beginTurn?.();
     await client.callTool({
@@ -1415,12 +1464,12 @@ describe('NarrativeToolGateway', () => {
     });
     const context = await client.callTool({ arguments: {}, name: 'series.read_context' });
     expect(context.structuredContent).toMatchObject({
-      nextRequiredTool: 'world.save',
-      status: '正式故事的 world 为空；下一步必须保存世界设定，当前任务尚未完成。',
+      nextRequiredAction: 'save_world',
+      status: '正式故事的世界设定为空；下一步必须先保存世界设定。',
       story: { documentId: CREATIVE_DOCUMENT_ID },
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      ['series.read_context', 'skill.activate', 'world.save'].toSorted(),
+      originalSeriesTools.toSorted(),
     );
 
     const saved = await client.callTool({
@@ -1436,6 +1485,9 @@ describe('NarrativeToolGateway', () => {
       name: 'world.save',
     });
     expect(saved.isError, toolText(saved)).not.toBe(true);
+    expect(saved.structuredContent).toMatchObject({
+      nextRequiredAction: 'audit_continuity',
+    });
     const patchRequest = request.mock.calls
       .map(([input]) => input)
       .find(
@@ -1454,14 +1506,11 @@ describe('NarrativeToolGateway', () => {
       },
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      [
-        'characters.write',
-        'continuity.check',
-        'series.read_context',
-        'skill.activate',
-        'story.patch',
-        'world.save',
-      ].toSorted(),
+      originalSeriesTools.toSorted(),
+    );
+    await client.callTool({ arguments: {}, name: 'continuity.check' });
+    expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
+      originalSeriesTools.toSorted(),
     );
 
     const patched = await client.callTool({
@@ -1491,6 +1540,95 @@ describe('NarrativeToolGateway', () => {
     expect(latestPatchRequest?.payload.changes).toEqual({
       storyCore: { premise: '林晚秋在地铁站关闭前追寻母亲留下的最后留言。' },
     });
+  });
+
+  it('keeps a continued incomplete story turn on the missing-cast stage', async () => {
+    const baseStory = existingStoryDocument();
+    const existingStory: StoryCreativeDocument = {
+      ...baseStory,
+      current: {
+        ...baseStory.current,
+        content: {
+          ...baseStory.current.content,
+          world: {
+            governingRules: ['潮间石路只在每日退潮窗口出现。'],
+            timeAndPlace: '2003年夏末，福建南部沿海小镇与湾内小岛。',
+            worldPremise: '新桥通车前夕，旧渡口和小学同时退出两人的生活。',
+          },
+        },
+      },
+    };
+    const request = kernelRequest(
+      'cloud-allowed',
+      narrativeOverview,
+      { panels: [], release: [], shots: [] },
+      existingStory,
+    );
+    const gateway = await startGateway(request);
+    const binding = gateway.issue(PROJECT_ID);
+    const client = await connect(binding);
+    const originalSeriesTools = [
+      'series.read_context',
+      'story.write',
+      'story.patch',
+      'world.save',
+      'characters.write',
+      'continuity.check',
+      'skill.activate',
+    ];
+
+    binding.beginTurn?.();
+    await client.callTool({
+      arguments: { name: 'original-series-development' },
+      name: 'skill.activate',
+    });
+    const context = await client.callTool({ arguments: {}, name: 'series.read_context' });
+    expect(context.structuredContent).toMatchObject({
+      nextRequiredAction: 'save_cast',
+      status: expect.stringContaining('不要重新激活技能或重复读取'),
+    });
+    expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
+      originalSeriesTools.toSorted(),
+    );
+
+    const repeatedActivation = await client.callTool({
+      arguments: { name: 'original-series-development' },
+      name: 'skill.activate',
+    });
+    expect(repeatedActivation.structuredContent).toMatchObject({
+      nextRequiredAction: 'save_cast',
+      tools: originalSeriesTools.filter((tool) => tool !== 'skill.activate'),
+    });
+    expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
+      originalSeriesTools.toSorted(),
+    );
+
+    const duplicateRead = await client.callTool({
+      arguments: {},
+      name: 'series.read_context',
+    });
+    expect(duplicateRead.isError).toBe(true);
+    expect(toolText(duplicateRead)).toContain('ORIGINAL_SERIES_STAGE_MISMATCH');
+
+    const characterInput = characterSaveArguments();
+    const { changeKey, instruction, ...content } = characterInput;
+    const savedCharacters = await client.callTool({
+      arguments: {
+        changeKey,
+        changeSummary: instruction,
+        content,
+        expectedCharacterVersionId: 'null',
+        expectedRelationshipVersionId: 'null',
+      },
+      name: 'characters.write',
+    });
+    expect(savedCharacters.isError, toolText(savedCharacters)).not.toBe(true);
+    expect(savedCharacters.structuredContent).toMatchObject({
+      nextRequiredAction: 'audit_continuity',
+    });
+    expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
+      originalSeriesTools.toSorted(),
+    );
   });
 
   it('lets the Agent read a Canon Revision and apply one server-owned atomic knowledge patch', async () => {

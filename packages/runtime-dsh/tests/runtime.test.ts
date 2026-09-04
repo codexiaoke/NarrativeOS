@@ -14,6 +14,7 @@ import {
   NARRATIVE_SKILL_NAMES,
   NARRATIVE_SKILL_TOOL_GROUPS,
   requestsFormalWrite,
+  requestsFormalWriteForTurn,
 } from '../src/index.ts';
 
 const PROJECT_ID = '11111111-1111-4111-8111-111111111111';
@@ -126,8 +127,9 @@ test('keeps the base prompt focused on dynamic skills and formal writes', () => 
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('激活对应的 NarrativeOS 工具组');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('正式创作文档是作品真相源');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
-    '用户从点子出发要求创作故事、完整故事或故事大纲时选择 original-series-development',
+    '用户从点子出发要求创作、修改或重构正式故事、完整故事、故事大纲、主题表达或作品立场时选择 original-series-development',
   );
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('检查只是该技能内的验收步骤');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
     '只有用户要修改人物档案中的单集行动、认知、资源或关系状态',
   );
@@ -148,6 +150,10 @@ test('keeps the base prompt focused on dynamic skills and formal writes', () => 
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('即使用户把剧本口语化称为“剧情”');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('结合“已写内容、时长、场次、对白、表演”等对象判断');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须在同一回合调用领域工具');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('即使用户只说“继续”也必须重新加载和激活技能');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('nextRequiredAction');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('每个用户回合只加载并激活一个');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('禁止手写、拼接或猜测');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得创建子 Agent、后台生成、候选采用或轮询任务');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('没有真实工具成功返回时，不得声称已经完成');
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toMatch(
@@ -162,6 +168,7 @@ test('distinguishes read-only generation questions from explicit write requests'
     ),
   ).toBe(false);
   expect(requestsFormalWrite('这个工作流能不能用？')).toBe(false);
+  expect(requestsFormalWrite('帮我看看现在的作品立场，先不要改成新的，也不要保存。')).toBe(false);
   expect(
     requestsFormalWrite(
       '帮我确认一下《午夜回响》现在的 ComfyUI、人物标准图工作流和提示词模板是不是都能用，先别生成，也不要修改或保存任何内容。',
@@ -179,6 +186,19 @@ test('distinguishes read-only generation questions from explicit write requests'
   expect(requestsFormalWrite('先不要生成图片，帮我修改林晚秋的正向提示词')).toBe(true);
   expect(requestsFormalWrite('取消当前生成任务')).toBe(true);
   expect(requestsFormalWrite('请检查第1集，有问题就修改')).toBe(true);
+  expect(
+    requestsFormalWrite(
+      '我觉得这个说法太像总结了。把作品立场改成“路会回来，人不用一起回头”，其他内容都别动；改完帮我看看人物和故事有没有打架。',
+    ),
+  ).toBe(true);
+});
+
+test('only inherits write permission for an explicit continuation of an unfinished write', () => {
+  expect(requestsFormalWriteForTurn('继续', false)).toBe(false);
+  expect(requestsFormalWriteForTurn('继续', true)).toBe(true);
+  expect(requestsFormalWriteForTurn('好滴，继续做吧', true)).toBe(true);
+  expect(requestsFormalWriteForTurn('你在干什么？', true)).toBe(false);
+  expect(requestsFormalWriteForTurn('现在是什么状态？', true)).toBe(false);
 });
 
 test('declares deterministic duplicate-free tool groups for every narrative skill', () => {
@@ -250,6 +270,21 @@ test('requires the continuity skill to use screenplay findings without inventing
   expect(skillDocument).toContain('没有证据时不得自行补写人物');
   expect(skillDocument).toContain('不能因为知识图谱基础检查显示通过');
   expect(skillDocument).toContain('只要存在任何 P0/P1 或审计错误，就必须明确说“未通过”');
+});
+
+test('requires original series development to follow deterministic stages without loops', async () => {
+  const skillRoot = new URL(
+    '../../../resources/dsh/skills/original-series-development/',
+    import.meta.url,
+  );
+  const skillDocument = await readFile(new URL('SKILL.md', skillRoot), 'utf8');
+
+  expect(skillDocument).toContain('Every new user message starts a new tool turn');
+  expect(skillDocument).toContain('`nextRequiredAction`');
+  expect(skillDocument).toContain('load and activate only this Skill once');
+  expect(skillDocument).toContain('Never type, construct, shorten, or guess');
+  expect(skillDocument).toContain('at most one state node for the same episode');
+  expect(skillDocument).toContain('retry the same live write tool exactly once');
 });
 
 test('requires the episode storyline skill to inspect full events and actually save revisions', async () => {
@@ -690,6 +725,13 @@ test('keeps a visible chat active across a transient idle during dynamic skill a
     expect(events).toContainEqual(
       expect.objectContaining({ callId: 'story-write', type: 'tool.completed' }),
     );
+    expect(events).not.toContainEqual(
+      expect.objectContaining({
+        runId: accepted.runId,
+        text: '我正在整理修改范围。',
+        type: 'message.completed',
+      }),
+    );
   } finally {
     await runtime.close();
     await rm(root, { force: true, recursive: true });
@@ -741,6 +783,50 @@ test('blocks a false saved reply and automatically continues until a formal revi
         type: 'tool.completed',
       }),
     );
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+test('stops repeated failed writes and lets a short continuation inherit write access', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-write-continuation-'));
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    'cordis.yml',
+    failedCharacterWriteTwiceRuntimeSource,
+  );
+  const projectTools = toolBindingProvider();
+  const runtime = new DshRuntimeAdapter({
+    credentialResolver: { resolve: async () => 'sk-test-only' },
+    dataRoot: join(root, 'sessions'),
+    environment: {
+      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable,
+      PATH: process.env.PATH,
+    },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: projectTools,
+    workspaceRoot: root,
+  });
+  try {
+    const sessionId = runtime.startSession('story-write-continuation', PROJECT_ID);
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+
+    const first = await runtime.sendMessage(sessionId, '请保存人物与关系。');
+    await vi.waitFor(() => {
+      expect(events).toContainEqual(
+        expect.objectContaining({ runId: first.runId, type: 'run.failed' }),
+      );
+    });
+    expect(
+      events.filter((event) => event.type === 'tool.completed' && event.runId === first.runId),
+    ).toHaveLength(3);
+
+    await runtime.sendMessage(sessionId, '继续');
+    expect(projectTools.beginTurn).toHaveBeenLastCalledWith({ allowWrites: true });
   } finally {
     await runtime.close();
     await rm(root, { force: true, recursive: true });
@@ -1960,6 +2046,7 @@ const turnEndWithoutIdleRuntimeSource = structuredRuntimeSource(`
 const transientIdleDuringSkillActivationRuntimeSource = structuredRuntimeSource(`
   notify('session.status', { sessionId, status: 'running' });
   notify('session.event', { sessionId, event: { type: 'assistant/chunk', data: { chunk: { type: 'reasoning-delta', text: '选择原创故事技能' } } } });
+  notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '我正在整理修改范围。' }] } } } });
   notify('session.status', { sessionId, status: 'idle' });
   setTimeout(() => {
     notify('session.status', { sessionId, status: 'running' });
@@ -1980,6 +2067,17 @@ const missingVisibleWriteThenCorrectionRuntimeSource = structuredRuntimeSource(`
     notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'storyline-revise', name: 'mcp__narrativeos__storyline_revise_design_fixture', arguments: '{}' } } });
     notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'storyline-revise' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"version":4}' }] }] } } } });
     notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '第7集已真正保存。' }] } } } });
+  }
+  notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
+`);
+
+const failedCharacterWriteTwiceRuntimeSource = structuredRuntimeSource(`
+  notify('session.status', { sessionId, status: 'running' });
+  notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'skill-original', name: 'skill', arguments: '{"name":"original-series-development"}' } } });
+  notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'skill-original' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'loaded' }] }] } } } });
+  for (const callId of ['characters-write-1', 'characters-write-2']) {
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId, name: 'mcp__narrativeos__characters_write_fixture', arguments: '{}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId }, content: [{ type: 'tool-result', isError: true, content: [{ type: 'text', text: 'episode states must be strictly increasing' }] }] } } } });
   }
   notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
 `);

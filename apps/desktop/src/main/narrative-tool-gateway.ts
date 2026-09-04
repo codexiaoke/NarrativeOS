@@ -174,6 +174,8 @@ interface ProjectCapability {
   screenplayQualityCheckRequired: boolean;
   screenplayRevisionFailures: number;
   screenplaySaveAttempts: number;
+  seriesCastMissing: boolean | null;
+  seriesContinuityCheckRequired: boolean;
   seriesContextRead: boolean;
   seriesStoryExists: boolean | null;
   seriesWorldMissing: boolean | null;
@@ -306,6 +308,8 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       screenplayQualityCheckRequired: false,
       screenplayRevisionFailures: 0,
       screenplaySaveAttempts: 0,
+      seriesCastMissing: null,
+      seriesContinuityCheckRequired: false,
       seriesContextRead: false,
       seriesStoryExists: null,
       seriesWorldMissing: null,
@@ -326,6 +330,8 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.screenplayQualityCheckRequired = false;
         capability.screenplayRevisionFailures = 0;
         capability.screenplaySaveAttempts = 0;
+        capability.seriesCastMissing = null;
+        capability.seriesContinuityCheckRequired = false;
         capability.seriesContextRead = false;
         capability.seriesStoryExists = null;
         capability.seriesWorldMissing = null;
@@ -445,29 +451,23 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'skill.activate',
       {
         description:
-          '在当前回合加载完动态 Skill 后立即调用，仅开放该 Skill 声明的 NarrativeOS 工具组。切换 Skill 会原子替换工具白名单。',
+          '在当前回合加载完动态 Skill 后立即调用，仅开放该 Skill 声明的 NarrativeOS 工具组。每个用户回合只接受首次激活；后续阶段继续使用同一 Skill 返回的当前可调用工具，不得切换或重复激活。',
         inputSchema: narrativeSkillActivationArgumentsSchema.shape,
       },
       async ({ name }) => {
-        activateProjectSkill(capability, name);
-        const requiresSeriesContext = name === 'original-series-development';
+        const activatedSkill = activateProjectSkill(capability, name);
         const activatedTools = [
-          ...(requiresSeriesContext ? ['series.read_context'] : narrativeSkillToolNames(name)),
-        ].filter(
-          (toolName) =>
-            capability.allowWrites ||
-            !NARRATIVE_WRITE_TOOL_NAMES.includes(
-              toolName as (typeof NARRATIVE_WRITE_TOOL_NAMES)[number],
-            ),
-        );
+          ...(scopedProjectToolNames(capability) ?? narrativeSkillToolNames(activatedSkill)),
+        ];
+        const nextRequiredAction = originalSeriesNextRequiredAction(capability);
         const result = {
-          activated: name,
-          ...(requiresSeriesContext
-            ? {
-                nextRequiredTool: 'series.read_context',
-                status: '必须继续读取本轮最新正式数据；当前尚未完成用户请求。',
-              }
-            : {}),
+          activated: activatedSkill,
+          ...(nextRequiredAction === undefined
+            ? {}
+            : {
+                nextRequiredAction,
+                status: originalSeriesNextRequiredStatus(nextRequiredAction),
+              }),
           tools: activatedTools,
         };
         return {
@@ -539,14 +539,17 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       },
       async () =>
         runTool(async () => {
+          assertOriginalSeriesStage(capability, ['read_context']);
           const context = await creativeDocuments.readSeriesContext();
           if (capability.activeSkill === 'original-series-development') {
             capability.seriesContextRead = true;
+            capability.seriesCastMissing =
+              context.characters === null || context.characterRelationships === null;
             capability.seriesStoryExists = context.story !== null;
             capability.seriesWorldMissing = context.story?.current.content.world === null;
             for (const refresh of capability.toolScopeRefreshers) refresh();
           }
-          return createSeriesContextForAgent(context, capability.seriesWorldMissing === true);
+          return createSeriesContextForAgent(context);
         }),
     );
     server.registerTool(
@@ -556,7 +559,27 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           '仅当 series.read_context 返回 story: null 时首次创建正式故事。完整 content 必须包含与 storyCore 平级的 content.world，字段为 timeAndPlace、worldPremise、governingRules；不得使用 content.storyCore.worldDesign 或 worldSetting。已有故事的任何修改都不要调用本工具。',
         inputSchema: storyWriteArgumentsSchema.shape,
       },
-      async (arguments_) => runTool(() => creativeDocuments.writeStory(arguments_)),
+      async (arguments_) =>
+        runTool(async () => {
+          assertOriginalSeriesStage(capability, ['create_story']);
+          const result = await creativeDocuments.writeStory(arguments_);
+          if (capability.activeSkill === 'original-series-development') {
+            capability.seriesStoryExists = true;
+            capability.seriesWorldMissing = false;
+            capability.seriesContinuityCheckRequired = true;
+            for (const refresh of capability.toolScopeRefreshers) refresh();
+          }
+          const nextRequiredAction = originalSeriesNextRequiredAction(capability);
+          return {
+            ...result,
+            ...(nextRequiredAction === undefined
+              ? {}
+              : {
+                  nextRequiredAction,
+                  status: originalSeriesNextRequiredStatus(nextRequiredAction),
+                }),
+          };
+        }),
     );
     server.registerTool(
       'story.patch',
@@ -565,7 +588,25 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           '修改现有正式故事。普通修改只提交指定字段或 changes.completeStory.episodeChanges；当用户要求改变总集数、重新分季或整体重做逐集蓝图时，必须用 changes.completeStory.episodes 提交完整的新逐集大纲，并同时提交连续覆盖全部集数的 seasons，不能与 episodeChanges 混用。正式世界设定只能写入 changes.world，字段为 timeAndPlace、worldPremise、governingRules；不得把世界设定塞进 changes.storyCore.premise。当前 world 为 null 时，首次补建必须一次提交这三个字段。必须提交刚读取的文档与版本标识；服务端合并未变内容、重新验证整份故事，并生成新的正式提交事件。',
         inputSchema: storyPatchArgumentsSchema.shape,
       },
-      async (arguments_) => runTool(() => creativeDocuments.patchStory(arguments_)),
+      async (arguments_) =>
+        runTool(async () => {
+          assertOriginalSeriesStage(capability, [undefined]);
+          const result = await creativeDocuments.patchStory(arguments_);
+          if (capability.activeSkill === 'original-series-development') {
+            capability.seriesContinuityCheckRequired = true;
+            for (const refresh of capability.toolScopeRefreshers) refresh();
+          }
+          const nextRequiredAction = originalSeriesNextRequiredAction(capability);
+          return {
+            ...result,
+            ...(nextRequiredAction === undefined
+              ? {}
+              : {
+                  nextRequiredAction,
+                  status: originalSeriesNextRequiredStatus(nextRequiredAction),
+                }),
+          };
+        }),
     );
     server.registerTool(
       'world.save',
@@ -576,12 +617,23 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       },
       async (arguments_) =>
         runTool(async () => {
+          assertOriginalSeriesStage(capability, ['save_world', undefined]);
           const result = await creativeDocuments.saveWorld(arguments_);
           if (capability.activeSkill === 'original-series-development') {
             capability.seriesWorldMissing = false;
+            capability.seriesContinuityCheckRequired = true;
             for (const refresh of capability.toolScopeRefreshers) refresh();
           }
-          return result;
+          const nextRequiredAction = originalSeriesNextRequiredAction(capability);
+          return {
+            ...result,
+            ...(nextRequiredAction === undefined
+              ? {}
+              : {
+                  nextRequiredAction,
+                  status: originalSeriesNextRequiredStatus(nextRequiredAction),
+                }),
+          };
         }),
     );
     server.registerTool(
@@ -592,7 +644,8 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         inputSchema: charactersWriteArgumentsSchema.shape,
       },
       async (arguments_) =>
-        runTool(() => {
+        runTool(async () => {
+          assertOriginalSeriesStage(capability, ['save_cast', undefined]);
           capability.characterSaveAttempts += 1;
           if (capability.characterSaveAttempts > 2) {
             throw new ProjectAgentToolError(
@@ -600,12 +653,26 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               '本轮人物设计已尝试保存两次。请停止重试并向用户说明未完成。',
             );
           }
-          return creativeDocuments.writeCharacters(
+          const result = await creativeDocuments.writeCharacters(
             arguments_,
             capability.activeSkill === 'character-refinement'
               ? 'character-refinement'
               : 'original-series-development',
           );
+          if (capability.activeSkill === 'original-series-development') {
+            capability.seriesCastMissing = false;
+            capability.seriesContinuityCheckRequired = true;
+            for (const refresh of capability.toolScopeRefreshers) refresh();
+          }
+          return {
+            ...result,
+            ...(capability.activeSkill === 'original-series-development'
+              ? {
+                  nextRequiredAction: 'audit_continuity' as const,
+                  status: '人物与关系已保存；下一步必须执行连续性检查，当前任务尚未完成。',
+                }
+              : {}),
+          };
         }),
     );
     server.registerTool(
@@ -617,10 +684,15 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       },
       async () =>
         runTool(async () => {
+          assertOriginalSeriesStage(capability, ['audit_continuity', undefined]);
           const [continuity, context] = await Promise.all([
             creativeDocuments.checkStoryContinuity(),
             creativeDocuments.readSeriesContext(),
           ]);
+          if (capability.activeSkill === 'original-series-development') {
+            capability.seriesContinuityCheckRequired = false;
+            for (const refresh of capability.toolScopeRefreshers) refresh();
+          }
           const screenplayIssues = context.screenplayQuality.findings.map((finding) => ({
             code: finding.code,
             message: `${finding.message} ${finding.evidence} ${finding.recommendation}`,
@@ -2435,10 +2507,7 @@ function knowledgeRelationshipRelevance(
     .length;
 }
 
-export function createSeriesContextForAgent(
-  context: SeriesCreativeDocumentContext,
-  worldSaveRequired: boolean,
-) {
+export function createSeriesContextForAgent(context: SeriesCreativeDocumentContext) {
   const revisionTarget = (
     document:
       | SeriesCreativeDocumentContext['story']
@@ -2467,12 +2536,7 @@ export function createSeriesContextForAgent(
       screenplays: context.screenplays.length,
       storylines: context.storylines.length,
     },
-    ...(worldSaveRequired
-      ? {
-          nextRequiredTool: 'world.save' as const,
-          status: '正式故事的 world 为空；下一步必须保存世界设定，当前任务尚未完成。',
-        }
-      : {}),
+    ...seriesContextNextRequirement(context),
     contractVersion: 2,
     project: context.project,
     story: context.story,
@@ -2484,6 +2548,80 @@ export function createSeriesContextForAgent(
     screenplayVersions: context.screenplayVersions,
     screenplayQuality: context.screenplayQuality,
   };
+}
+
+type OriginalSeriesNextRequiredAction =
+  'audit_continuity' | 'create_story' | 'read_context' | 'save_cast' | 'save_world';
+
+function seriesContextNextRequirement(context: SeriesCreativeDocumentContext) {
+  const nextRequiredAction: OriginalSeriesNextRequiredAction | undefined =
+    context.story === null
+      ? 'create_story'
+      : context.story.current.content.world === null
+        ? 'save_world'
+        : context.characters === null || context.characterRelationships === null
+          ? 'save_cast'
+          : undefined;
+  return nextRequiredAction === undefined
+    ? {}
+    : {
+        nextRequiredAction,
+        status: originalSeriesNextRequiredStatus(nextRequiredAction),
+      };
+}
+
+function originalSeriesNextRequiredAction(
+  capability: ProjectCapability,
+): OriginalSeriesNextRequiredAction | undefined {
+  if (capability.activeSkill !== 'original-series-development') return undefined;
+  if (!capability.seriesContextRead) return 'read_context';
+  if (capability.seriesStoryExists === false) return 'create_story';
+  if (capability.seriesWorldMissing === true) return 'save_world';
+  if (capability.seriesCastMissing === true) return 'save_cast';
+  if (capability.seriesContinuityCheckRequired) return 'audit_continuity';
+  return undefined;
+}
+
+function originalSeriesNextRequiredStatus(action: OriginalSeriesNextRequiredAction): string {
+  switch (action) {
+    case 'read_context':
+      return '必须读取本轮最新正式数据；每个新用户回合都需要重新读取一次。';
+    case 'create_story':
+      return '当前没有正式故事；下一步必须保存完整故事，不得跳到人物或剧本。';
+    case 'save_world':
+      return '正式故事的世界设定为空；下一步必须先保存世界设定。';
+    case 'save_cast':
+      return '正式人物或关系文档缺失；下一步必须保存完整人物包与关系图，不要重新激活技能或重复读取。';
+    case 'audit_continuity':
+      return '正式修改已经保存；下一步必须检查最新正式版本的连续性，不要切换或重复激活技能。';
+  }
+}
+
+function scopedProjectToolNames(capability: ProjectCapability): Set<string> | undefined {
+  if (capability.activeSkill === undefined) return undefined;
+  if (capability.activeSkill === null) return new Set<string>();
+  const allowedTools = new Set<string>(narrativeSkillToolNames(capability.activeSkill));
+  if (!capability.allowWrites) {
+    for (const toolName of NARRATIVE_WRITE_TOOL_NAMES) allowedTools.delete(toolName);
+  }
+  return allowedTools;
+}
+
+function assertOriginalSeriesStage(
+  capability: ProjectCapability,
+  allowedStages: readonly (OriginalSeriesNextRequiredAction | undefined)[],
+): void {
+  if (capability.activeSkill !== 'original-series-development') return;
+  const requiredStage = originalSeriesNextRequiredAction(capability);
+  if (allowedStages.includes(requiredStage)) return;
+  const status =
+    requiredStage === undefined
+      ? '当前操作不属于本轮原创故事任务。'
+      : originalSeriesNextRequiredStatus(requiredStage);
+  throw new ProjectAgentToolError(
+    'ORIGINAL_SERIES_STAGE_MISMATCH',
+    `${status} 请使用当前工具列表中与 nextRequiredAction 语义对应的工具，不要猜测调用名。`,
+  );
 }
 
 export function compactCharacterContext(
@@ -2556,34 +2694,7 @@ function applyProjectToolScope(
   capability: ProjectCapability,
   registeredTools: ReadonlyMap<string, RegisteredTool>,
 ): void {
-  const allowedTools =
-    capability.activeSkill === undefined
-      ? undefined
-      : capability.activeSkill === null
-        ? new Set<string>()
-        : new Set(narrativeSkillToolNames(capability.activeSkill));
-  if (
-    allowedTools !== undefined &&
-    capability.activeSkill === 'original-series-development' &&
-    capability.seriesContextRead
-  ) {
-    if (capability.seriesStoryExists === true) {
-      allowedTools.delete('story.write');
-      if (capability.seriesWorldMissing === true) {
-        for (const toolName of allowedTools) {
-          if (toolName !== 'series.read_context' && toolName !== 'world.save') {
-            allowedTools.delete(toolName);
-          }
-        }
-      }
-    } else if (capability.seriesStoryExists === false) {
-      allowedTools.delete('story.patch');
-      allowedTools.delete('world.save');
-    }
-  }
-  if (allowedTools !== undefined && !capability.allowWrites) {
-    for (const toolName of NARRATIVE_WRITE_TOOL_NAMES) allowedTools.delete(toolName);
-  }
+  const allowedTools = scopedProjectToolNames(capability);
   for (const [toolName, registeredTool] of registeredTools) {
     const shouldEnable = allowedTools === undefined || allowedTools.has(toolName);
     if (registeredTool.enabled === shouldEnable) continue;
@@ -2592,14 +2703,24 @@ function applyProjectToolScope(
   }
 }
 
-function activateProjectSkill(capability: ProjectCapability, name: NarrativeSkillName): void {
+function activateProjectSkill(
+  capability: ProjectCapability,
+  name: NarrativeSkillName,
+): NarrativeSkillName {
+  if (capability.activeSkill !== undefined && capability.activeSkill !== null) {
+    for (const refresh of capability.toolScopeRefreshers) refresh();
+    return capability.activeSkill;
+  }
   capability.activeSkill = name;
   if (name === 'original-series-development') {
+    capability.seriesCastMissing = null;
+    capability.seriesContinuityCheckRequired = false;
     capability.seriesContextRead = false;
     capability.seriesStoryExists = null;
     capability.seriesWorldMissing = null;
   }
   for (const refresh of capability.toolScopeRefreshers) refresh();
+  return name;
 }
 
 async function runTool<T extends Record<string, unknown>>(operation: () => Promise<T>) {

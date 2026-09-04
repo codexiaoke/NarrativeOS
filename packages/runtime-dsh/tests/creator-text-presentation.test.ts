@@ -25,4 +25,31 @@ describe('presentCreatorText', () => {
       '林夏听清提醒后，立刻和周屿赶往旧灯塔。',
     );
   });
+
+  it('keeps the creator-facing result while removing a trailing schema aside', () => {
+    expect(
+      presentCreatorText(
+        '故事、人物与关系一致，可以进入下一步。现在我知道参数格式了——需要 content 包裹，且使用 characterKey 字段。让我正确构建：',
+      ),
+    ).toBe('故事、人物与关系一致，可以进入下一步。');
+  });
+
+  it('removes prose that exposes formal story schema keys', () => {
+    expect(
+      presentCreatorText(
+        '剧情、人物和结局保持不变。故事真理（storyTruth）保留原文，这是内部精确字段。',
+      ),
+    ).toBe('剧情、人物和结局保持不变。');
+  });
+
+  it('removes internal schema tables without hiding a valid creative result', () => {
+    expect(
+      presentCreatorText(`作品立场已更新：
+| 字段 | 原文 | 修改后 |
+| --- | --- | --- |
+| thematicArgument.position | 旧立场 | 新立场 |
+
+当前作品立场已更新为“有些告别不是失败”，其余内容保持不变。`),
+    ).toBe('作品立场已更新：\n\n当前作品立场已更新为“有些告别不是失败”，其余内容保持不变。');
+  });
 });
