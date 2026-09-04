@@ -147,6 +147,20 @@ export interface ProjectSpaceStoryboardSceneOption {
   readonly scriptSceneId: string;
 }
 
+export interface ProjectSpaceMediaTargetRoleOption {
+  readonly label: string;
+  readonly negativePrompt: string | null;
+  readonly positivePrompt: string | null;
+  readonly value: string;
+}
+
+export interface ProjectSpaceMediaTargetOption {
+  readonly id: string;
+  readonly label: string;
+  readonly roles: readonly ProjectSpaceMediaTargetRoleOption[];
+  readonly targetType: MediaGenerationWorkspace['jobs'][number]['targetType'];
+}
+
 export const PROJECT_SPACE_MODULES: readonly ProjectSpaceModuleDefinition[] = [
   {
     description: '故事事实与结构',
@@ -425,6 +439,7 @@ export type ProjectSpaceViewData =
   | {
       readonly design: MainAgentCharacterDesignSnapshot;
       readonly kind: 'characterDocuments';
+      readonly mediaWorkspace: MediaGenerationWorkspace;
       readonly relationshipVersion: number | null;
       readonly visualDocument: CharacterVisualCreativeDocument | null;
     }
@@ -440,6 +455,7 @@ export type ProjectSpaceViewData =
       readonly outdatedImageRun: ScenePanelImageGenerationRun | null;
       readonly scenes: readonly ProjectSpaceStoryboardSceneOption[];
       readonly selectedSceneId: string | null;
+      readonly targets: readonly ProjectSpaceMediaTargetOption[];
       readonly workspace: SceneMediaGenerationWorkspace;
     }
   | {
@@ -612,6 +628,7 @@ export async function loadProjectSpaceView(input: {
               version: context.characters.current.versionNumber,
             },
             kind: 'characterDocuments',
+            mediaWorkspace: await bridge.mediaGeneration.getWorkspace(project.projectId),
             relationshipVersion: context.characterRelationships?.current.versionNumber ?? null,
             visualDocument: context.characterVisual ?? null,
           };
@@ -732,13 +749,14 @@ export async function loadProjectSpaceView(input: {
       scenes.find((scene) => scene.scriptSceneId === storyboardSceneId)?.scriptSceneId ??
       scenes[0]?.scriptSceneId ??
       null;
-    const [workspace, latestImageRun, mediaWorkspace] = await Promise.all([
+    const [workspace, latestImageRun, mediaWorkspace, seriesContext] = await Promise.all([
       bridge.production.getSceneMediaGenerationHandoff({
         projectId: project.projectId,
         scriptSceneId: selectedSceneId,
       }),
       getScenePanelImageGeneration(bridge, project.projectId, selectedSceneId),
       bridge.mediaGeneration.getWorkspace(project.projectId),
+      bridge.creativeDocuments?.getSeriesContext(project.projectId) ?? Promise.resolve(null),
     ]);
     const imageRunMatchesCurrentHandoff =
       latestImageRun !== null &&
@@ -754,6 +772,7 @@ export async function loadProjectSpaceView(input: {
         latestImageRun !== null && !imageRunMatchesCurrentHandoff ? latestImageRun : null,
       scenes,
       selectedSceneId,
+      targets: mediaGenerationTargetOptions(seriesContext, scenes, workspace),
       workspace,
     };
   }
@@ -985,4 +1004,110 @@ function storyboardSceneOptions(
     (scene, index) =>
       scenes.findIndex((candidate) => candidate.scriptSceneId === scene.scriptSceneId) === index,
   );
+}
+
+function mediaGenerationTargetOptions(
+  context: SeriesCreativeDocumentContext | null,
+  scenes: readonly ProjectSpaceStoryboardSceneOption[],
+  workspace: SceneMediaGenerationWorkspace,
+): readonly ProjectSpaceMediaTargetOption[] {
+  const visuals = new Map(
+    (context?.characterVisual?.current.content.characters ?? []).map((character) => [
+      character.characterKey,
+      character,
+    ]),
+  );
+  const characters = (context?.characters?.current.content.characters ?? []).map((character) => {
+    const visual = visuals.get(character.characterKey);
+    const visualRoles = (visual?.prompts ?? []).map((prompt) => ({
+      label: characterImagePromptLabel(prompt.assetKind, prompt.view),
+      negativePrompt: prompt.effectiveNegativePrompt,
+      positivePrompt: prompt.effectivePositivePrompt,
+      value: characterImagePromptGenerationRole(prompt.view),
+    }));
+    return {
+      id: character.characterKey,
+      label: character.name,
+      roles:
+        visualRoles.length > 0
+          ? visualRoles
+          : [
+              {
+                label: '人物标准图',
+                negativePrompt: null,
+                positivePrompt: null,
+                value: '人物标准图',
+              },
+            ],
+      targetType: 'character' as const,
+    };
+  });
+  const sceneTargets = scenes.map((scene) => ({
+    id: scene.scriptSceneId,
+    label: `${scene.label} · ${scene.heading}`,
+    roles: [
+      {
+        label: '场景设定图',
+        negativePrompt: null,
+        positivePrompt: null,
+        value: '场景设定图',
+      },
+    ],
+    targetType: 'scene' as const,
+  }));
+  const panelTargets = (workspace.currentHandoff?.units ?? [])
+    .filter((unit) => unit.kind === 'panel_image')
+    .map((unit, index) => ({
+      id: unit.panelVersionIds[0]!,
+      label: unit.intent.caption || unit.intent.purpose || `分镜画面 ${String(index + 1)}`,
+      roles: [
+        {
+          label: '分镜关键帧',
+          negativePrompt: null,
+          positivePrompt: null,
+          value: '分镜关键帧',
+        },
+      ],
+      targetType: 'storyboard_panel' as const,
+    }));
+  return [...characters, ...sceneTargets, ...panelTargets];
+}
+
+export function characterImagePromptLabel(
+  assetKind: CharacterVisualCreativeDocument['current']['content']['characters'][number]['prompts'][number]['assetKind'],
+  view: CharacterVisualCreativeDocument['current']['content']['characters'][number]['prompts'][number]['view'],
+): string {
+  const asset = {
+    costume_reference: '服装参考',
+    expression_sheet: '表情表',
+    face_closeup: '脸部近景',
+    pose_sheet: '姿态表',
+    turnaround: '三视图',
+  }[assetKind];
+  const angle = {
+    back_full_body: '背面全身',
+    costume_reference: '服装拆解',
+    expression_sheet: '六宫格表情',
+    face_closeup: '正面脸部',
+    front_full_body: '正面全身',
+    pose_sheet: '动作姿态',
+    side_full_body: '侧面全身',
+    three_quarter: '四分之三全身',
+  }[view];
+  return `${asset} · ${angle}`;
+}
+
+export function characterImagePromptGenerationRole(
+  view: CharacterVisualCreativeDocument['current']['content']['characters'][number]['prompts'][number]['view'],
+): string {
+  return {
+    back_full_body: '背面全身标准图',
+    costume_reference: '服装拆解参考图',
+    expression_sheet: '六宫格表情表',
+    face_closeup: '正面脸部近景',
+    front_full_body: '正面全身标准图',
+    pose_sheet: '动作姿态表',
+    side_full_body: '侧面全身标准图',
+    three_quarter: '四分之三全身标准图',
+  }[view];
 }

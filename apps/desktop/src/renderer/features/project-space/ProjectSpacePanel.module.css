@@ -1250,6 +1250,12 @@
   font: var(--nos-font-ui-caption);
 }
 
+.generationWorkbenchForm label > small {
+  color: var(--nos-sys-color-text-muted);
+  font: var(--nos-font-ui-micro);
+  line-height: var(--nos-line-height-body);
+}
+
 .generationWorkbenchForm input,
 .generationWorkbenchForm select,
 .generationWorkbenchForm textarea {
@@ -1427,6 +1433,34 @@
 .characterMediaSlot[data-status='review_required'] {
   border-color: var(--nos-sys-color-status-warning-border);
   background: var(--nos-sys-color-status-warning-soft);
+}
+
+.characterMediaSlot[data-has-media='true'] {
+  justify-content: flex-start;
+  padding: 0 0 var(--nos-space-3);
+  border-style: solid;
+  background: var(--nos-sys-color-surface-raised);
+}
+
+.characterMediaSlot[data-has-media='true'] .mediaResultPreview {
+  width: 100%;
+  min-height: 132px;
+  margin-bottom: var(--nos-space-2);
+  border: 0;
+  border-bottom: 1px solid var(--nos-sys-color-border-subtle);
+  border-radius: var(--nos-radius-md) var(--nos-radius-md) 0 0;
+}
+
+.characterMediaSlot[data-has-media='true'] .mediaResultPreview img,
+.characterMediaSlot[data-has-media='true'] .mediaResultPreview video {
+  height: 168px;
+  object-fit: cover;
+}
+
+.characterMediaSlot[data-has-media='true'] > span,
+.characterMediaSlot[data-has-media='true'] > strong,
+.characterMediaSlot[data-has-media='true'] > small {
+  padding: 0 var(--nos-space-3);
 }
 
 .characterMediaSlot > span,

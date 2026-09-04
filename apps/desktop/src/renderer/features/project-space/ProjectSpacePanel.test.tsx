@@ -1104,6 +1104,10 @@ describe('ProjectSpacePanel', () => {
           createMediaGenerationJob,
           getMediaGenerationWorkspace: async () => mediaWorkspace,
           getSceneMediaGenerationHandoff: async () => formalMediaGenerationWorkspace,
+          getSeriesContext: async () => ({
+            ...versionedCharacterContext(),
+            characterVisual: characterVisualDocument,
+          }),
           getStructuredScript: async () => formalScriptCollection,
         })}
         onClose={() => {}}
@@ -1114,22 +1118,30 @@ describe('ProjectSpacePanel', () => {
     selectModule('生成');
 
     expect(await screen.findByRole('heading', { name: '生成工作台' })).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('生成对象'), { target: { value: '林晚秋' } });
+    const target = screen.getByLabelText('生成对象') as HTMLSelectElement;
+    expect(target.tagName).toBe('SELECT');
+    expect(target.value).toBe('son');
+    expect(within(target).getByRole('option', { name: '林舟' })).toBeTruthy();
+    expect((screen.getByLabelText('素材用途') as HTMLSelectElement).value).toBe('正面全身标准图');
+    expect((screen.getByLabelText('正向提示词（可随意修改）') as HTMLTextAreaElement).value).toBe(
+      '二维动漫人物设定，林舟，正面全身，清瘦挺拔，深灰旧风衣，右眉骨旧伤。',
+    );
     fireEvent.change(screen.getByLabelText('正向提示词（可随意修改）'), {
-      target: { value: '林晚秋，现代中国，真人写实，正面全身，自然站姿，雨夜柔光' },
+      target: { value: '林舟，现代中国，二维动漫，正面全身，自然站姿，雨夜柔光' },
     });
     fireEvent.click(screen.getByRole('button', { name: '生成 1 个候选' }));
 
     await waitFor(() => expect(createMediaGenerationJob).toHaveBeenCalledOnce());
     expect(createMediaGenerationJob).toHaveBeenCalledWith(
       expect.objectContaining({
-        effectiveNegativePrompt: '人物变形，服装变化，文字水印',
-        effectivePositivePrompt: '林晚秋，现代中国，真人写实，正面全身，自然站姿，雨夜柔光',
+        contextSnapshot: expect.objectContaining({ targetName: '林舟' }),
+        effectiveNegativePrompt: '不要改变右眉骨旧伤，不要夸张姿势，不要文字水印。',
+        effectivePositivePrompt: '林舟，现代中国，二维动漫，正面全身，自然站姿，雨夜柔光',
         parametersSnapshot: expect.objectContaining({ candidateCount: 1 }),
         presetVersionId,
         projectId: project.projectId,
         role: '正面全身标准图',
-        targetId: '林晚秋',
+        targetId: 'son',
         targetType: 'character',
       }),
     );
@@ -1825,6 +1837,84 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByText('反向提示词')).toBeTruthy();
     expect(screen.getByText(/二维动漫人物设定，林舟，正面全身/u)).toBeTruthy();
     expect(screen.getByText(/不要改变右眉骨旧伤/u)).toBeTruthy();
+  });
+
+  it('shows the adopted character image in its matching visual slot', async () => {
+    const createObjectURL = vi.fn(() => 'blob:narrativeos-character-visual');
+    const revokeObjectURL = vi.fn();
+    class TestUrl extends URL {}
+    Object.assign(TestUrl, { createObjectURL, revokeObjectURL });
+    vi.stubGlobal('URL', TestUrl);
+    const artifactId = 'aa8c8ca0-4161-4c39-b4e6-17ddd5da725f';
+    const assetId = 'ab8c8ca0-4161-4c39-b4e6-17ddd5da725f';
+    const readImagePreview = vi.fn(async () => ({
+      bytes: new Uint8Array([137, 80, 78, 71]),
+      mediaType: 'image/png' as const,
+      sha256: 'a'.repeat(64),
+    }));
+    const mediaWorkspace: MediaGenerationWorkspace = {
+      assets: [
+        {
+          createdAt: NOW,
+          current: {
+            artifactId,
+            candidateId: 'ac8c8ca0-4161-4c39-b4e6-17ddd5da725f',
+            createdAt: NOW,
+            generationSnapshot: {},
+            id: 'ad8c8ca0-4161-4c39-b4e6-17ddd5da725f',
+            parentVersionId: 'ae8c8ca0-4161-4c39-b4e6-17ddd5da725f',
+            version: 2,
+          },
+          id: assetId,
+          mediaKind: 'image',
+          name: '林舟-正面全身标准图',
+          projectId: project.projectId,
+          state: 'active',
+          updatedAt: NOW,
+        },
+      ],
+      bindings: [
+        {
+          assetId,
+          boundAt: NOW,
+          id: 'af8c8ca0-4161-4c39-b4e6-17ddd5da725f',
+          isPrimary: true,
+          projectId: project.projectId,
+          role: '正面全身标准图',
+          targetId: '林舟',
+          targetType: 'character',
+        },
+      ],
+      connections: [],
+      jobs: [],
+      presets: [],
+      projectId: project.projectId,
+      promptTemplates: [],
+    };
+    const view = render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getMediaGenerationWorkspace: async () => mediaWorkspace,
+          getSeriesContext: async () => ({
+            ...versionedCharacterContext(),
+            characterVisual: characterVisualDocument,
+          }),
+          readImagePreview,
+        })}
+        focusRequest={focusRequest('story', 'characters', { label: '人物视觉设定' })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    const image = await screen.findByRole('img', { name: '林舟 · 三视图 · 正面全身' });
+    expect(image.getAttribute('src')).toBe('blob:narrativeos-character-visual');
+    expect(screen.getByText('正式素材 · 第 2 版')).toBeTruthy();
+    expect(screen.getByText('林舟-正面全身标准图 · 已绑定当前人物')).toBeTruthy();
+    expect(readImagePreview).toHaveBeenCalledWith(project.projectId, artifactId);
+
+    view.unmount();
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:narrativeos-character-visual');
   });
 
   it('does not replay a consumed focus after switching projects and returning', async () => {

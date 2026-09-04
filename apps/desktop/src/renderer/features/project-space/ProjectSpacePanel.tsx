@@ -47,12 +47,15 @@ import type {
 } from '@narrativeos/contracts';
 
 import {
+  characterImagePromptGenerationRole,
+  characterImagePromptLabel,
   getDefaultProjectSpaceTab,
   getProjectSpaceModule,
   loadProjectSpaceView,
   PROJECT_SPACE_MODULES,
   resolveProjectSpaceStoryAgentProvider,
   type ProjectSpaceBridge,
+  type ProjectSpaceMediaTargetOption,
   type ProjectSpaceModuleId,
   type ProjectSpaceTabId,
   type ProjectSpaceViewData,
@@ -1453,8 +1456,11 @@ function ProjectSpaceContent({
     return (
       <div className={css.stack}>
         <FormalCharacterDesignContent
+          bridge={bridge}
           design={data.design}
           focusTargetKey={focusTargetKey}
+          mediaWorkspace={data.mediaWorkspace}
+          projectId={projectId}
           relationshipVersion={data.relationshipVersion}
           visualDocument={data.visualDocument}
         />
@@ -1560,6 +1566,7 @@ function ProjectSpaceContent({
         projectId={projectId}
         selectedSceneId={data.selectedSceneId}
         tabId={tabId}
+        targets={data.targets}
         workspace={data.workspace}
       />
     );
@@ -2607,13 +2614,19 @@ function StoryKnowledgeContent({
 }
 
 function FormalCharacterDesignContent({
+  bridge,
   design,
   focusTargetKey,
+  mediaWorkspace,
+  projectId,
   relationshipVersion,
   visualDocument,
 }: {
+  readonly bridge?: ProjectSpaceBridge | undefined;
   readonly design: MainAgentCharacterDesignSnapshot;
   readonly focusTargetKey?: string | undefined;
+  readonly mediaWorkspace?: MediaGenerationWorkspace | undefined;
+  readonly projectId?: string | undefined;
   readonly relationshipVersion?: number | null;
   readonly visualDocument?: CharacterVisualCreativeDocument | null;
 }) {
@@ -2717,7 +2730,11 @@ function FormalCharacterDesignContent({
                   </div>
                 </div>
                 <FormalCharacterVisualDetails
+                  bridge={bridge}
                   characterKey={character.characterKey}
+                  characterName={character.name}
+                  mediaWorkspace={mediaWorkspace}
+                  projectId={projectId}
                   visualDocument={visualDocument ?? null}
                 />
                 <div className={css.characterSection}>
@@ -2827,10 +2844,18 @@ function FormalCharacterVisualOverview({
 }
 
 function FormalCharacterVisualDetails({
+  bridge,
   characterKey,
+  characterName,
+  mediaWorkspace,
+  projectId,
   visualDocument,
 }: {
+  readonly bridge?: ProjectSpaceBridge | undefined;
   readonly characterKey: string;
+  readonly characterName: string;
+  readonly mediaWorkspace?: MediaGenerationWorkspace | undefined;
+  readonly projectId?: string | undefined;
   readonly visualDocument: CharacterVisualCreativeDocument | null;
 }) {
   const visual = visualDocument?.current.content.characters.find(
@@ -2861,13 +2886,48 @@ function FormalCharacterVisualDetails({
         )}
       </div>
       <div aria-label="人物图片素材位" className={css.characterMediaGrid}>
-        {visual.prompts.map((prompt) => (
-          <div className={css.characterMediaSlot} data-status={prompt.status} key={prompt.promptId}>
-            <span>{characterImagePromptLabel(prompt.assetKind, prompt.view)}</span>
-            <strong>{prompt.status === 'review_required' ? '提示词待复核' : '提示词已就绪'}</strong>
-            <small>图片生成接入后将在这里持续保留各版结果</small>
-          </div>
-        ))}
+        {visual.prompts.map((prompt) => {
+          const promptLabel = characterImagePromptLabel(prompt.assetKind, prompt.view);
+          const expectedRole = characterImagePromptGenerationRole(prompt.view);
+          const binding = mediaWorkspace?.bindings.find(
+            (entry) =>
+              entry.isPrimary &&
+              entry.targetType === 'character' &&
+              (entry.targetId === characterKey || entry.targetId === characterName) &&
+              (entry.role === expectedRole || entry.role === promptLabel),
+          );
+          const asset = mediaWorkspace?.assets.find((entry) => entry.id === binding?.assetId);
+          return (
+            <div
+              className={css.characterMediaSlot}
+              data-has-media={asset === undefined ? undefined : 'true'}
+              data-status={prompt.status}
+              key={prompt.promptId}
+            >
+              {asset !== undefined && bridge !== undefined && projectId !== undefined && (
+                <GeneratedMediaPreview
+                  artifactId={asset.current.artifactId}
+                  bridge={bridge}
+                  expectedSha256={null}
+                  label={`${characterName} · ${promptLabel}`}
+                  mediaKind={asset.mediaKind}
+                  projectId={projectId}
+                />
+              )}
+              <span>{promptLabel}</span>
+              <strong>
+                {asset === undefined
+                  ? prompt.status === 'review_required'
+                    ? '提示词待复核'
+                    : '提示词已就绪'
+                  : `正式素材 · 第 ${String(asset.current.version)} 版`}
+              </strong>
+              <small>
+                {asset === undefined ? '尚未采用生成结果' : `${asset.name} · 已绑定当前人物`}
+              </small>
+            </div>
+          );
+        })}
       </div>
       <strong>人物图片提示词 · 可分别修改</strong>
       {visual.prompts.map((prompt) => (
@@ -2920,30 +2980,6 @@ function characterVisualWorldLabel(
   ]
     .filter((item): item is string => item !== null)
     .join('；');
-}
-
-function characterImagePromptLabel(
-  assetKind: CharacterVisualCreativeDocument['current']['content']['characters'][number]['prompts'][number]['assetKind'],
-  view: CharacterVisualCreativeDocument['current']['content']['characters'][number]['prompts'][number]['view'],
-) {
-  const asset = {
-    costume_reference: '服装参考',
-    expression_sheet: '表情表',
-    face_closeup: '脸部近景',
-    pose_sheet: '姿态表',
-    turnaround: '三视图',
-  }[assetKind];
-  const angle = {
-    back_full_body: '背面全身',
-    costume_reference: '服装拆解',
-    expression_sheet: '六宫格表情',
-    face_closeup: '正面脸部',
-    front_full_body: '正面全身',
-    pose_sheet: '动作姿态',
-    side_full_body: '侧面全身',
-    three_quarter: '四分之三全身',
-  }[view];
-  return `${asset} · ${angle}`;
 }
 
 function characterPromptEditScopeLabel(
@@ -7325,6 +7361,7 @@ function MediaGenerationContent({
   projectId,
   selectedSceneId,
   tabId,
+  targets,
   workspace,
 }: {
   readonly action: SceneImageGenerationAction['kind'] | null;
@@ -7340,6 +7377,7 @@ function MediaGenerationContent({
   readonly projectId: string;
   readonly selectedSceneId: string | null;
   readonly tabId: ProjectSpaceTabId;
+  readonly targets: readonly ProjectSpaceMediaTargetOption[];
   readonly workspace: SceneMediaGenerationWorkspace;
 }) {
   const [localMediaWorkspace, setLocalMediaWorkspace] = useState({
@@ -7400,6 +7438,7 @@ function MediaGenerationContent({
           onWorkspaceChanged={refreshMediaWorkspace}
           projectId={projectId}
           sourceHandoff={null}
+          targets={targets}
           workspace={currentMediaWorkspace}
         />
         <EmptyState description="在中间告诉 AI 想准备哪一场的关键画面或镜头视频，这里会显示生成前还缺什么。" />
@@ -7415,6 +7454,7 @@ function MediaGenerationContent({
         onWorkspaceChanged={refreshMediaWorkspace}
         projectId={projectId}
         sourceHandoff={handoff}
+        targets={targets}
         workspace={currentMediaWorkspace}
       />
       <MetricGrid
@@ -7471,29 +7511,33 @@ function MediaGenerationWorkbench({
   onWorkspaceChanged,
   projectId,
   sourceHandoff,
+  targets,
   workspace,
 }: {
   readonly bridge: ProjectSpaceBridge;
   readonly onWorkspaceChanged: () => Promise<void>;
   readonly projectId: string;
   readonly sourceHandoff: SceneMediaGenerationWorkspace['currentHandoff'];
+  readonly targets: readonly ProjectSpaceMediaTargetOption[];
   readonly workspace: MediaGenerationWorkspace;
 }) {
   const initialPreset = workspace.presets[0];
   const initialTemplate = workspace.promptTemplates.find(
     (template) => template.current.versionId === initialPreset?.current.promptTemplateVersionId,
   );
+  const initialTargetType = initialPreset?.current.supportedTargetTypes[0] ?? 'character';
+  const initialTarget = targets.find((target) => target.targetType === initialTargetType);
+  const initialRole = initialTarget?.roles[0];
   const [presetVersionId, setPresetVersionId] = useState(initialPreset?.current.versionId ?? '');
-  const [targetType, setTargetType] = useState<'character' | 'prop' | 'scene' | 'storyboard_panel'>(
-    'character',
-  );
-  const [targetId, setTargetId] = useState('');
-  const [role, setRole] = useState('正面全身标准图');
+  const [targetType, setTargetType] =
+    useState<MediaGenerationWorkspace['jobs'][number]['targetType']>(initialTargetType);
+  const [targetId, setTargetId] = useState(initialTarget?.id ?? '');
+  const [role, setRole] = useState(initialRole?.value ?? '');
   const [positivePrompt, setPositivePrompt] = useState(
-    initialTemplate?.current.positiveTemplate ?? '',
+    initialRole?.positivePrompt ?? initialTemplate?.current.positiveTemplate ?? '',
   );
   const [negativePrompt, setNegativePrompt] = useState(
-    initialTemplate?.current.negativeTemplate ?? '',
+    initialRole?.negativePrompt ?? initialTemplate?.current.negativeTemplate ?? '',
   );
   const [candidateCount, setCandidateCount] = useState(
     normalizeMediaCandidateCount(initialPreset?.current.defaultParameters.candidateCount),
@@ -7503,20 +7547,62 @@ function MediaGenerationWorkbench({
   const selectedPreset =
     workspace.presets.find((preset) => preset.current.versionId === presetVersionId) ??
     workspace.presets[0];
+  const selectedTemplate = workspace.promptTemplates.find(
+    (template) => template.current.versionId === selectedPreset?.current.promptTemplateVersionId,
+  );
+  const targetOptions = targets.filter((target) => target.targetType === targetType);
+  const selectedTarget = targetOptions.find((target) => target.id === targetId) ?? targetOptions[0];
+  const selectedRole =
+    selectedTarget?.roles.find((option) => option.value === role) ?? selectedTarget?.roles[0];
   const latestJob = workspace.jobs[0];
+  const applyTargetDefaults = (
+    target: ProjectSpaceMediaTargetOption | undefined,
+    template: MediaGenerationWorkspace['promptTemplates'][number] | undefined,
+  ): void => {
+    const nextRole = target?.roles[0];
+    setTargetId(target?.id ?? '');
+    setRole(nextRole?.value ?? '');
+    setPositivePrompt(nextRole?.positivePrompt ?? template?.current.positiveTemplate ?? '');
+    setNegativePrompt(nextRole?.negativePrompt ?? template?.current.negativeTemplate ?? '');
+  };
   const choosePreset = (versionId: string): void => {
     setPresetVersionId(versionId);
     const preset = workspace.presets.find((item) => item.current.versionId === versionId);
     const template = workspace.promptTemplates.find(
       (item) => item.current.versionId === preset?.current.promptTemplateVersionId,
     );
-    if (template !== undefined) {
-      setPositivePrompt(template.current.positiveTemplate);
-      setNegativePrompt(template.current.negativeTemplate);
-    }
+    const nextTargetType = preset?.current.supportedTargetTypes.includes(targetType)
+      ? targetType
+      : (preset?.current.supportedTargetTypes[0] ?? 'character');
+    setTargetType(nextTargetType);
+    applyTargetDefaults(
+      targets.find((target) => target.targetType === nextTargetType),
+      template,
+    );
     setCandidateCount(
       normalizeMediaCandidateCount(preset?.current.defaultParameters.candidateCount),
     );
+  };
+  const chooseTargetType = (
+    nextTargetType: MediaGenerationWorkspace['jobs'][number]['targetType'],
+  ): void => {
+    setTargetType(nextTargetType);
+    applyTargetDefaults(
+      targets.find((target) => target.targetType === nextTargetType),
+      selectedTemplate,
+    );
+  };
+  const chooseTarget = (nextTargetId: string): void => {
+    applyTargetDefaults(
+      targetOptions.find((target) => target.id === nextTargetId),
+      selectedTemplate,
+    );
+  };
+  const chooseRole = (nextRoleValue: string): void => {
+    const nextRole = selectedTarget?.roles.find((option) => option.value === nextRoleValue);
+    setRole(nextRole?.value ?? '');
+    setPositivePrompt(nextRole?.positivePrompt ?? selectedTemplate?.current.positiveTemplate ?? '');
+    setNegativePrompt(nextRole?.negativePrompt ?? selectedTemplate?.current.negativeTemplate ?? '');
   };
   const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
@@ -7524,8 +7610,12 @@ function MediaGenerationWorkbench({
       setError('请先在“提示词模板 → 生成预设”中创建一个生成预设。');
       return;
     }
-    if (targetId.trim() === '' || positivePrompt.trim() === '') {
-      setError('请填写生成对象和正向提示词。');
+    if (selectedTarget === undefined || selectedRole === undefined) {
+      setError('当前类型还没有可生成的正式对象或素材用途。');
+      return;
+    }
+    if (positivePrompt.trim() === '') {
+      setError('请填写正向提示词。');
       return;
     }
     setBusy(true);
@@ -7534,7 +7624,7 @@ function MediaGenerationWorkbench({
       .createJob({
         contextSnapshot: {
           inputSource: '桌面生成工作台',
-          targetName: targetId.trim(),
+          targetName: selectedTarget.label,
           ...(sourceHandoff === null
             ? {}
             : {
@@ -7552,8 +7642,8 @@ function MediaGenerationWorkbench({
         },
         presetVersionId: selectedPreset.current.versionId,
         projectId,
-        role: role.trim() || '标准素材',
-        targetId: targetId.trim(),
+        role: selectedRole.value,
+        targetId: selectedTarget.id,
         targetType,
       })
       .then(onWorkspaceChanged)
@@ -7583,26 +7673,48 @@ function MediaGenerationWorkbench({
             <label>
               <span>对象类型</span>
               <select
-                onChange={(event) => setTargetType(event.target.value as typeof targetType)}
+                onChange={(event) => chooseTargetType(event.target.value as typeof targetType)}
                 value={targetType}
               >
-                <option value="character">人物</option>
-                <option value="scene">场景</option>
-                <option value="prop">道具</option>
-                <option value="storyboard_panel">分镜画面</option>
+                {selectedPreset?.current.supportedTargetTypes.map((type) => (
+                  <option key={type} value={type}>
+                    {mediaTargetTypeLabel(type)}
+                  </option>
+                ))}
               </select>
             </label>
             <label>
               <span>生成对象</span>
-              <input
-                onChange={(event) => setTargetId(event.target.value)}
-                placeholder="例如：林晚秋"
-                value={targetId}
-              />
+              <select
+                aria-label="生成对象"
+                disabled={targetOptions.length === 0}
+                onChange={(event) => chooseTarget(event.target.value)}
+                value={selectedTarget?.id ?? ''}
+              >
+                {targetOptions.length === 0 && (
+                  <option value="">{mediaTargetEmptyLabel(targetType)}</option>
+                )}
+                {targetOptions.map((target) => (
+                  <option key={`${target.targetType}:${target.id}`} value={target.id}>
+                    {target.label}
+                  </option>
+                ))}
+              </select>
+              <small>选项来自当前项目已经正式保存的内容。</small>
             </label>
             <label>
               <span>素材用途</span>
-              <input onChange={(event) => setRole(event.target.value)} value={role} />
+              <select
+                disabled={selectedTarget === undefined || selectedTarget.roles.length === 0}
+                onChange={(event) => chooseRole(event.target.value)}
+                value={selectedRole?.value ?? ''}
+              >
+                {selectedTarget?.roles.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
             </label>
             <label className={css.generationPromptField}>
               <span>正向提示词（可随意修改）</span>
@@ -7631,7 +7743,11 @@ function MediaGenerationWorkbench({
               />
             </label>
             {error !== null && <p className={css.inlineError}>{error}</p>}
-            <button className={css.catalogAction} disabled={busy} type="submit">
+            <button
+              className={css.catalogAction}
+              disabled={busy || selectedTarget === undefined || selectedRole === undefined}
+              type="submit"
+            >
               {busy ? '正在创建任务…' : `生成 ${String(candidateCount)} 个候选`}
             </button>
           </form>
@@ -7640,7 +7756,7 @@ function MediaGenerationWorkbench({
       {latestJob !== undefined && (
         <ContentCard
           eyebrow={`${mediaTargetTypeLabel(latestJob.targetType)} · ${mediaGenerationJobStatusLabel(latestJob.status)}`}
-          title={`${latestJob.targetId} · ${latestJob.role}`}
+          title={`${mediaGenerationJobTargetName(latestJob)} · ${latestJob.role}`}
         >
           <p>{latestJob.effectivePositivePrompt}</p>
           {latestJob.attempts.at(-1) !== undefined && (
@@ -7654,7 +7770,7 @@ function MediaGenerationWorkbench({
                     artifactId={candidate.artifactId}
                     bridge={bridge}
                     expectedSha256={candidate.sha256}
-                    label={`${latestJob.targetId}候选结果`}
+                    label={`${mediaGenerationJobTargetName(latestJob)}候选结果`}
                     mediaKind={candidate.mediaKind}
                     projectId={projectId}
                   />
@@ -8364,7 +8480,7 @@ function VersionedMediaLibrary({
     void bridge.mediaGeneration
       .adoptCandidate({
         assetId: null,
-        assetName: `${entry.job.targetId}-${entry.job.role}`,
+        assetName: `${mediaGenerationJobTargetName(entry.job)}-${entry.job.role}`,
         candidateId: entry.candidate.id,
         isPrimary: true,
         projectId,
@@ -8458,7 +8574,7 @@ function VersionedMediaLibrary({
                   artifactId={entry.candidate.artifactId}
                   bridge={bridge}
                   expectedSha256={entry.candidate.sha256}
-                  label={`${entry.job.targetId}候选结果`}
+                  label={`${mediaGenerationJobTargetName(entry.job)}候选结果`}
                   mediaKind={entry.candidate.mediaKind}
                   projectId={projectId}
                 />
@@ -8466,7 +8582,7 @@ function VersionedMediaLibrary({
                   <span>{mediaTargetTypeLabel(entry.job.targetType)}</span>
                   <small>候选 {String(entry.candidate.ordinal + 1)}</small>
                 </header>
-                <h3>{entry.job.targetId}</h3>
+                <h3>{mediaGenerationJobTargetName(entry.job)}</h3>
                 <p>{entry.job.role}</p>
                 <button
                   className={css.catalogAction}
@@ -8782,6 +8898,20 @@ function mediaTargetTypeLabel(type: MediaGenerationWorkspace['jobs'][number]['ta
     scene: '场景',
     storyboard_panel: '分镜',
   }[type];
+}
+
+function mediaTargetEmptyLabel(type: MediaGenerationWorkspace['jobs'][number]['targetType']) {
+  return {
+    character: '当前项目还没有正式人物',
+    prop: '当前项目还没有正式道具',
+    scene: '当前项目还没有正式场景',
+    storyboard_panel: '当前项目还没有正式分镜画面',
+  }[type];
+}
+
+function mediaGenerationJobTargetName(job: MediaGenerationWorkspace['jobs'][number]): string {
+  const targetName = job.contextSnapshot.targetName;
+  return typeof targetName === 'string' && targetName.trim() !== '' ? targetName : job.targetId;
 }
 
 function mediaGenerationJobStatusLabel(status: MediaGenerationWorkspace['jobs'][number]['status']) {
