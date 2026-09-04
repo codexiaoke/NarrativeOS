@@ -4,9 +4,11 @@ import {
   PROTOCOL_VERSION,
   artifactImportIpcPayloadSchema,
   artifactReadImagePreviewResponseSchema,
+  artifactReadMediaPreviewResponseSchema,
   artifactRecordSchema,
   createArtifactListRequest,
   createArtifactReadImagePreviewRequest,
+  createArtifactReadMediaPreviewRequest,
 } from './index';
 import { createInternalArtifactImportRequest } from './internal';
 
@@ -93,6 +95,42 @@ describe('Artifact contracts', () => {
           bytes: [],
           mediaType: 'text/plain',
           sha256: 'a'.repeat(64),
+        },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('keeps playable media preview requests pathless and validates their binary responses', () => {
+    expect(
+      createArtifactReadMediaPreviewRequest(requestId, { artifactId: grantId, projectId }),
+    ).toEqual({
+      operation: 'artifact.readMediaPreview',
+      payload: { artifactId: grantId, projectId },
+      protocolVersion: PROTOCOL_VERSION,
+      requestId,
+    });
+    const response = artifactReadMediaPreviewResponseSchema.parse({
+      ok: true,
+      operation: 'artifact.readMediaPreview',
+      protocolVersion: PROTOCOL_VERSION,
+      requestId,
+      result: {
+        bytes: new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]),
+        mediaType: 'video/mp4',
+        sha256: 'b'.repeat(64),
+      },
+    });
+    expect(response.ok).toBe(true);
+    expect(
+      artifactReadMediaPreviewResponseSchema.safeParse({
+        ok: true,
+        operation: 'artifact.readMediaPreview',
+        protocolVersion: PROTOCOL_VERSION,
+        requestId,
+        result: {
+          bytes: new Uint8Array([1]),
+          mediaType: 'image/png',
+          sha256: 'b'.repeat(64),
         },
       }).success,
     ).toBe(false);

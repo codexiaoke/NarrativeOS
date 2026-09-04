@@ -17,6 +17,7 @@ import Database from 'better-sqlite3';
 import {
   createArtifactListRequest,
   createArtifactReadImagePreviewRequest,
+  createArtifactReadMediaPreviewRequest,
   createArtifactRestoreRequest,
   createArtifactTrashRequest,
   createProjectCreateRequest,
@@ -265,6 +266,65 @@ describe('Artifact platform persistence', () => {
     await expect(artifacts.readImagePreview(projectId, generated.artifactId)).rejects.toMatchObject(
       {
         code: 'DEPENDENCY_ERROR',
+      },
+    );
+    await service.close();
+  });
+
+  it('returns only verified active video bytes for renderer playback', async () => {
+    const { projectId, service, workspaceRoot } = await createProjectService();
+    const projectRoot = await realpath(
+      path.join(workspaceRoot, 'projects', `${projectId}.nosproj`),
+    );
+    const artifacts = await createArtifactService({
+      logger,
+      projectScopes: {
+        listProjectScopesForMaintenance: () => Promise.resolve([{ projectId, projectRoot }]),
+        resolveProjectScope: () => Promise.resolve({ projectId, projectRoot }),
+      },
+    });
+    const bytes = Buffer.from([0, 0, 0, 24, 102, 116, 121, 112, 105, 115, 111, 109]);
+    const generated = await artifacts.persistGeneratedArtifact({
+      bytes,
+      displayName: '第1场-动态预览.mp4',
+      idempotencyKey: randomUUID(),
+      mediaType: 'video/mp4',
+      projectId,
+      provenance: {
+        modelId: 'wan-video',
+        promptHash: createHash('sha256').update('video preview prompt').digest('hex'),
+        providerId: 'comfyui',
+        source: 'media_generation',
+        sourceRef: randomUUID(),
+      },
+    });
+
+    await expect(artifacts.readMediaPreview(projectId, generated.artifactId)).resolves.toEqual({
+      bytes,
+      mediaType: 'video/mp4',
+      sha256: generated.sha256,
+    });
+    const response = await service.handle(
+      createArtifactReadMediaPreviewRequest(randomUUID(), {
+        artifactId: generated.artifactId,
+        projectId,
+      }),
+    );
+    expect(response).toMatchObject({
+      ok: true,
+      operation: 'artifact.readMediaPreview',
+      result: { mediaType: 'video/mp4', sha256: generated.sha256 },
+    });
+    expect(JSON.stringify(response)).not.toContain(projectRoot);
+
+    await artifacts.trashArtifact({
+      artifactId: generated.artifactId,
+      idempotencyKey: randomUUID(),
+      projectId,
+    });
+    await expect(artifacts.readMediaPreview(projectId, generated.artifactId)).rejects.toMatchObject(
+      {
+        code: 'CONFLICT',
       },
     );
     await service.close();
@@ -738,7 +798,8 @@ describe('Artifact platform persistence', () => {
           '0005_project_format_neutral_narrative',
           '0006_project_creative_classification',
           '0007_project_delivery_classification',
-          '0055_project_generated_artifacts'
+          '0055_project_generated_artifacts',
+          '0067_project_media_artifact_capacity'
         );
       `);
     } finally {

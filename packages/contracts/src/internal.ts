@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import {
   ARTIFACT_IMPORT_OPERATION,
+  MAX_ARTIFACT_BYTE_SIZE,
   artifactDisplayNameSchema,
   artifactImportIpcPayloadSchema,
   artifactImportResponseSchema,
@@ -21,7 +22,7 @@ import { PROTOCOL_VERSION, protocolVersionSchema, requestIdSchema } from './prot
 
 export const trustedFileGrantSchema = z
   .object({
-    byteSize: z.number().int().min(1).max(67_108_864),
+    byteSize: z.number().int().min(1).max(MAX_ARTIFACT_BYTE_SIZE),
     displayName: artifactDisplayNameSchema,
     expiresAt: z.iso.datetime(),
     grantId: z.uuid(),

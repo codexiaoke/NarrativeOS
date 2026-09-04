@@ -10,6 +10,7 @@ import {
   type ArtifactMediaType,
   type ArtifactRecord,
   type ArtifactState,
+  type GeneratedArtifactMediaType,
 } from '../domain/artifact';
 import type {
   ArtifactRepository,
@@ -52,7 +53,7 @@ interface GeneratedOperationRow {
   readonly artifactId: string | null;
   readonly displayName: string;
   readonly expectedByteSize: number;
-  readonly expectedMediaType: 'image/jpeg' | 'image/png' | 'image/webp';
+  readonly expectedMediaType: GeneratedArtifactMediaType;
   readonly expectedSha256: string;
   readonly failureCode: string | null;
   readonly idempotencyKey: string;

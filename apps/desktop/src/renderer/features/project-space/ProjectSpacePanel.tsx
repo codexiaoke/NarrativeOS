@@ -7630,17 +7630,14 @@ function MediaGenerationWorkbench({
             <div className={css.mediaCatalogGrid}>
               {latestJob.candidates.slice(0, 4).map((candidate) => (
                 <article className={css.mediaCatalogCard} key={candidate.id}>
-                  {candidate.mediaKind === 'image' ? (
-                    <ManagedMediaPreview
-                      artifactId={candidate.artifactId}
-                      bridge={bridge}
-                      expectedSha256={candidate.sha256}
-                      label={`${latestJob.targetId}候选图`}
-                      projectId={projectId}
-                    />
-                  ) : (
-                    <div className={css.mediaResultPreview}>视频候选已完成</div>
-                  )}
+                  <GeneratedMediaPreview
+                    artifactId={candidate.artifactId}
+                    bridge={bridge}
+                    expectedSha256={candidate.sha256}
+                    label={`${latestJob.targetId}候选结果`}
+                    mediaKind={candidate.mediaKind}
+                    projectId={projectId}
+                  />
                   <p>候选 {String(candidate.ordinal + 1)}</p>
                 </article>
               ))}
@@ -8370,11 +8367,12 @@ function VersionedMediaLibrary({
             const binding = workspace.bindings.find((entry) => entry.assetId === asset.id);
             return (
               <article className={css.mediaCatalogCard} key={asset.id}>
-                <ManagedMediaPreview
+                <GeneratedMediaPreview
                   artifactId={asset.current.artifactId}
                   bridge={bridge}
                   expectedSha256={null}
                   label={asset.name}
+                  mediaKind={asset.mediaKind}
                   projectId={projectId}
                 />
                 <header>
@@ -8410,17 +8408,14 @@ function VersionedMediaLibrary({
           <div className={css.mediaCatalogGrid}>
             {visibleCandidates.map((entry) => (
               <article className={css.mediaCatalogCard} key={entry.candidate.id}>
-                {entry.candidate.mediaKind === 'image' ? (
-                  <ManagedMediaPreview
-                    artifactId={entry.candidate.artifactId}
-                    bridge={bridge}
-                    expectedSha256={entry.candidate.sha256}
-                    label={`${entry.job.targetId}候选图`}
-                    projectId={projectId}
-                  />
-                ) : (
-                  <div className={css.mediaResultPreview}>视频候选已归档，可在任务详情查看。</div>
-                )}
+                <GeneratedMediaPreview
+                  artifactId={entry.candidate.artifactId}
+                  bridge={bridge}
+                  expectedSha256={entry.candidate.sha256}
+                  label={`${entry.job.targetId}候选结果`}
+                  mediaKind={entry.candidate.mediaKind}
+                  projectId={projectId}
+                />
                 <header>
                   <span>{mediaTargetTypeLabel(entry.job.targetType)}</span>
                   <small>候选 {String(entry.candidate.ordinal + 1)}</small>
@@ -8474,6 +8469,118 @@ function ManagedMediaPreview({
       {preview.url === null ? <span>正在准备预览…</span> : <img alt={label} src={preview.url} />}
     </div>
   );
+}
+
+function GeneratedMediaPreview({
+  artifactId,
+  bridge,
+  expectedSha256,
+  label,
+  mediaKind,
+  projectId,
+}: {
+  readonly artifactId: string;
+  readonly bridge: ProjectSpaceBridge;
+  readonly expectedSha256: string | null;
+  readonly label: string;
+  readonly mediaKind: MediaGenerationWorkspace['jobs'][number]['candidates'][number]['mediaKind'];
+  readonly projectId: string;
+}) {
+  if (mediaKind === 'image') {
+    return (
+      <ManagedMediaPreview
+        artifactId={artifactId}
+        bridge={bridge}
+        expectedSha256={expectedSha256}
+        label={label}
+        projectId={projectId}
+      />
+    );
+  }
+  return (
+    <ManagedPlayablePreview
+      artifactId={artifactId}
+      bridge={bridge}
+      expectedSha256={expectedSha256}
+      label={label}
+      mediaKind={mediaKind}
+      projectId={projectId}
+    />
+  );
+}
+
+function ManagedPlayablePreview({
+  artifactId,
+  bridge,
+  expectedSha256,
+  label,
+  mediaKind,
+  projectId,
+}: {
+  readonly artifactId: string;
+  readonly bridge: ProjectSpaceBridge;
+  readonly expectedSha256: string | null;
+  readonly label: string;
+  readonly mediaKind: 'audio' | 'video';
+  readonly projectId: string;
+}) {
+  const preview = useVerifiedMediaPreview({ artifactId, bridge, expectedSha256, projectId });
+  return (
+    <div className={css.mediaResultPreview} data-preview-state={preview.status}>
+      {preview.url === null ? (
+        <span>
+          {preview.status === 'error'
+            ? '媒体已安全归档，但文件过大或暂时无法预览。'
+            : '正在准备媒体预览…'}
+        </span>
+      ) : mediaKind === 'video' ? (
+        <video aria-label={label} controls playsInline preload="metadata" src={preview.url} />
+      ) : (
+        <audio aria-label={label} controls preload="metadata" src={preview.url} />
+      )}
+    </div>
+  );
+}
+
+function useVerifiedMediaPreview(input: {
+  readonly artifactId: string;
+  readonly bridge: ProjectSpaceBridge;
+  readonly expectedSha256: string | null;
+  readonly projectId: string;
+}): { readonly status: 'error' | 'idle' | 'loading' | 'ready'; readonly url: string | null } {
+  const [loaded, setLoaded] = useState<VerifiedArtifactPreviewState | null>(null);
+  const readMediaPreview = input.bridge.artifacts.readMediaPreview;
+  const key = `${input.projectId}:${input.artifactId}:${input.expectedSha256 ?? 'any'}:media`;
+
+  useEffect(() => {
+    if (readMediaPreview === undefined) return;
+    let disposed = false;
+    let objectUrl: string | null = null;
+    void readMediaPreview(input.projectId, input.artifactId)
+      .then((result) => {
+        if (input.expectedSha256 !== null && result.sha256 !== input.expectedSha256) {
+          throw new Error('Media preview digest does not match the generated candidate.');
+        }
+        const bytes = Uint8Array.from(result.bytes);
+        objectUrl = URL.createObjectURL(new Blob([bytes.buffer], { type: result.mediaType }));
+        if (disposed) {
+          URL.revokeObjectURL(objectUrl);
+          return;
+        }
+        setLoaded({ key, status: 'ready', url: objectUrl });
+      })
+      .catch(() => {
+        if (!disposed) setLoaded({ key, status: 'error', url: null });
+      });
+    return () => {
+      disposed = true;
+      if (objectUrl !== null) URL.revokeObjectURL(objectUrl);
+    };
+  }, [input.artifactId, input.expectedSha256, input.projectId, key, readMediaPreview]);
+
+  if (readMediaPreview === undefined) return { status: 'idle', url: null };
+  if (loaded?.key !== key) return { status: 'loading', url: null };
+  return { status: loaded.status, url: loaded.url };
 }
 
 function UnifiedGenerationTaskList({

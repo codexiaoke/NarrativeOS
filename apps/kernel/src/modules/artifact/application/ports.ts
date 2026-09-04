@@ -4,6 +4,7 @@ import type {
   ArtifactListState,
   ArtifactMediaType,
   ArtifactRecord,
+  GeneratedArtifactMediaType,
   TrustedFileGrant,
 } from '../domain/artifact';
 
@@ -86,7 +87,7 @@ export interface ReserveGeneratedArtifactInput {
   readonly createdAt: string;
   readonly displayName: string;
   readonly expectedByteSize: number;
-  readonly expectedMediaType: 'image/jpeg' | 'image/png' | 'image/webp';
+  readonly expectedMediaType: GeneratedArtifactMediaType;
   readonly expectedSha256: string;
   readonly idempotencyKey: string;
   readonly intentFingerprint: string;

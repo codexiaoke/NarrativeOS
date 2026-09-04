@@ -1899,6 +1899,17 @@
   object-fit: cover;
 }
 
+.mediaResultPreview video {
+  display: block;
+  width: 100%;
+  max-height: 360px;
+  background: #000;
+}
+
+.mediaResultPreview audio {
+  width: min(100% - var(--nos-space-4), 420px);
+}
+
 .root[data-expanded] .mediaResultPreview {
   min-height: 360px;
 }
@@ -1906,6 +1917,10 @@
 .root[data-expanded] .mediaResultPreview img {
   max-height: 68vh;
   object-fit: contain;
+}
+
+.root[data-expanded] .mediaResultPreview video {
+  max-height: 68vh;
 }
 
 .root[data-expanded] .panelPreview {

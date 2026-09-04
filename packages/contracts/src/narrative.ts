@@ -40,7 +40,7 @@ export const narrativeLoglineSchema = z.string().trim().min(1).max(500);
 export const narrativeArtifactRefSchema = z
   .object({
     artifactId: artifactIdSchema,
-    byteSize: z.number().int().min(1).max(67_108_864),
+    byteSize: z.number().int().min(1).max(2_147_483_648),
     displayName: z.string().min(1).max(255),
     mediaType: artifactMediaTypeSchema,
     sha256: artifactSha256Schema,

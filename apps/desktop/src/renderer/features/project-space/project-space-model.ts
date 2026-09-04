@@ -1,6 +1,7 @@
 import type {
   ArtifactListState,
   ArtifactImagePreview,
+  ArtifactMediaPreview,
   ArtifactRecord,
   ComfyUiWorkflowAnalysis,
   AutonomousProjectCreationRun,
@@ -231,6 +232,7 @@ export interface ProjectSpaceBridge {
     ): Promise<ArtifactRecord>;
     list(projectId: string, state?: ArtifactListState): Promise<readonly ArtifactRecord[]>;
     readImagePreview?(projectId: string, artifactId: string): Promise<ArtifactImagePreview>;
+    readMediaPreview?(projectId: string, artifactId: string): Promise<ArtifactMediaPreview>;
     selectFile?(): Promise<FileGrant | undefined>;
   };
   readonly creativeDocuments?: {

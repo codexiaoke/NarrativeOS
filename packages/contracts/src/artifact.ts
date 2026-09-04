@@ -14,6 +14,7 @@ export const ARTIFACT_SELECT_FILE_OPERATION = 'artifact.selectFile' as const;
 export const ARTIFACT_IMPORT_OPERATION = 'artifact.import' as const;
 export const ARTIFACT_LIST_OPERATION = 'artifact.list' as const;
 export const ARTIFACT_READ_IMAGE_PREVIEW_OPERATION = 'artifact.readImagePreview' as const;
+export const ARTIFACT_READ_MEDIA_PREVIEW_OPERATION = 'artifact.readMediaPreview' as const;
 export const ARTIFACT_TRASH_OPERATION = 'artifact.trash' as const;
 export const ARTIFACT_RESTORE_OPERATION = 'artifact.restore' as const;
 
@@ -22,8 +23,13 @@ export const ARTIFACT_IMPORT_CHANNEL = 'narrativeos:artifact:import' as const;
 export const ARTIFACT_LIST_CHANNEL = 'narrativeos:artifact:list' as const;
 export const ARTIFACT_READ_IMAGE_PREVIEW_CHANNEL =
   'narrativeos:artifact:read-image-preview' as const;
+export const ARTIFACT_READ_MEDIA_PREVIEW_CHANNEL =
+  'narrativeos:artifact:read-media-preview' as const;
 export const ARTIFACT_TRASH_CHANNEL = 'narrativeos:artifact:trash' as const;
 export const ARTIFACT_RESTORE_CHANNEL = 'narrativeos:artifact:restore' as const;
+
+export const MAX_ARTIFACT_BYTE_SIZE = 2_147_483_648;
+export const MAX_MEDIA_PREVIEW_BYTE_SIZE = 134_217_728;
 
 export const artifactIdSchema = z.uuid();
 export const fileGrantIdSchema = z.uuid();
@@ -56,10 +62,16 @@ export const artifactImagePreviewMediaTypeSchema = artifactMediaTypeSchema.extra
   'image/png',
   'image/webp',
 ]);
+export const artifactMediaPreviewMediaTypeSchema = artifactMediaTypeSchema.extract([
+  'audio/mpeg',
+  'audio/wav',
+  'video/mp4',
+  'video/quicktime',
+]);
 
 export const fileGrantSchema = z
   .object({
-    byteSize: z.number().int().min(1).max(67_108_864),
+    byteSize: z.number().int().min(1).max(MAX_ARTIFACT_BYTE_SIZE),
     displayName: artifactDisplayNameSchema,
     expiresAt: z.iso.datetime(),
     grantId: fileGrantIdSchema,
@@ -69,7 +81,7 @@ export const fileGrantSchema = z
 export const artifactRecordSchema = z
   .object({
     artifactId: artifactIdSchema,
-    byteSize: z.number().int().min(1).max(67_108_864),
+    byteSize: z.number().int().min(1).max(MAX_ARTIFACT_BYTE_SIZE),
     displayName: artifactDisplayNameSchema,
     importedAt: z.iso.datetime(),
     mediaType: artifactMediaTypeSchema,
@@ -220,6 +232,53 @@ export const artifactReadImagePreviewResponseSchema = z.discriminatedUnion('ok',
     .strict(),
 ]);
 
+export const artifactReadMediaPreviewRequestSchema = z
+  .object({
+    operation: z.literal(ARTIFACT_READ_MEDIA_PREVIEW_OPERATION),
+    payload: z
+      .object({
+        artifactId: artifactIdSchema,
+        projectId: projectIdSchema,
+      })
+      .strict(),
+    protocolVersion: protocolVersionSchema,
+    requestId: requestIdSchema,
+  })
+  .strict();
+
+export const artifactReadMediaPreviewResultSchema = z
+  .object({
+    bytes: z.custom<Uint8Array>(
+      (value) =>
+        value instanceof Uint8Array &&
+        value.byteLength >= 1 &&
+        value.byteLength <= MAX_MEDIA_PREVIEW_BYTE_SIZE,
+      'Media preview bytes must be a non-empty Uint8Array no larger than 128 MiB.',
+    ),
+    mediaType: artifactMediaPreviewMediaTypeSchema,
+    sha256: artifactSha256Schema,
+  })
+  .strict();
+
+export const artifactReadMediaPreviewResponseSchema = z.discriminatedUnion('ok', [
+  z
+    .object({
+      ...responseBaseShape,
+      ok: z.literal(true),
+      operation: z.literal(ARTIFACT_READ_MEDIA_PREVIEW_OPERATION),
+      result: artifactReadMediaPreviewResultSchema,
+    })
+    .strict(),
+  z
+    .object({
+      ...responseBaseShape,
+      error: protocolErrorSchema,
+      ok: z.literal(false),
+      operation: z.literal(ARTIFACT_READ_MEDIA_PREVIEW_OPERATION),
+    })
+    .strict(),
+]);
+
 function createArtifactMutationRequestSchema(operation: 'artifact.restore' | 'artifact.trash') {
   return z
     .object({
@@ -281,6 +340,11 @@ export type ArtifactReadImagePreviewResponse = z.infer<
   typeof artifactReadImagePreviewResponseSchema
 >;
 export type ArtifactImagePreview = z.infer<typeof artifactReadImagePreviewResultSchema>;
+export type ArtifactMediaPreview = z.infer<typeof artifactReadMediaPreviewResultSchema>;
+export type ArtifactReadMediaPreviewRequest = z.infer<typeof artifactReadMediaPreviewRequestSchema>;
+export type ArtifactReadMediaPreviewResponse = z.infer<
+  typeof artifactReadMediaPreviewResponseSchema
+>;
 export type ArtifactRestoreRequest = z.infer<typeof artifactRestoreRequestSchema>;
 export type ArtifactRestoreResponse = z.infer<typeof artifactRestoreResponseSchema>;
 export type ArtifactSelectFileResponse = z.infer<typeof artifactSelectFileResponseSchema>;
@@ -326,6 +390,18 @@ export function createArtifactReadImagePreviewRequest(
   });
 }
 
+export function createArtifactReadMediaPreviewRequest(
+  requestId: string,
+  payload: ArtifactReadMediaPreviewRequest['payload'],
+): ArtifactReadMediaPreviewRequest {
+  return artifactReadMediaPreviewRequestSchema.parse({
+    operation: ARTIFACT_READ_MEDIA_PREVIEW_OPERATION,
+    payload,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
 export function createArtifactRestoreRequest(
   requestId: string,
   payload: ArtifactRestoreRequest['payload'],
@@ -343,6 +419,7 @@ function createArtifactErrorResponse(
     | typeof ARTIFACT_IMPORT_OPERATION
     | typeof ARTIFACT_LIST_OPERATION
     | typeof ARTIFACT_READ_IMAGE_PREVIEW_OPERATION
+    | typeof ARTIFACT_READ_MEDIA_PREVIEW_OPERATION
     | typeof ARTIFACT_RESTORE_OPERATION
     | typeof ARTIFACT_SELECT_FILE_OPERATION
     | typeof ARTIFACT_TRASH_OPERATION,
@@ -404,6 +481,15 @@ export function createArtifactReadImagePreviewErrorResponse(
 ): ArtifactReadImagePreviewResponse {
   return artifactReadImagePreviewResponseSchema.parse(
     createArtifactErrorResponse(ARTIFACT_READ_IMAGE_PREVIEW_OPERATION, requestId, error),
+  );
+}
+
+export function createArtifactReadMediaPreviewErrorResponse(
+  requestId: string,
+  error: ProtocolError,
+): ArtifactReadMediaPreviewResponse {
+  return artifactReadMediaPreviewResponseSchema.parse(
+    createArtifactErrorResponse(ARTIFACT_READ_MEDIA_PREVIEW_OPERATION, requestId, error),
   );
 }
 

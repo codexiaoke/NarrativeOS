@@ -10,6 +10,8 @@ import {
   ARTIFACT_LIST_OPERATION,
   ARTIFACT_READ_IMAGE_PREVIEW_CHANNEL,
   ARTIFACT_READ_IMAGE_PREVIEW_OPERATION,
+  ARTIFACT_READ_MEDIA_PREVIEW_CHANNEL,
+  ARTIFACT_READ_MEDIA_PREVIEW_OPERATION,
   ARTIFACT_RESTORE_CHANNEL,
   ARTIFACT_RESTORE_OPERATION,
   ARTIFACT_SELECT_FILE_CHANNEL,
@@ -29,6 +31,8 @@ import {
   artifactListResponseSchema,
   artifactReadImagePreviewRequestSchema,
   artifactReadImagePreviewResponseSchema,
+  artifactReadMediaPreviewRequestSchema,
+  artifactReadMediaPreviewResponseSchema,
   artifactRestoreRequestSchema,
   artifactRestoreResponseSchema,
   artifactTrashRequestSchema,
@@ -38,6 +42,8 @@ import {
   createArtifactListRequest,
   createArtifactReadImagePreviewErrorResponse,
   createArtifactReadImagePreviewRequest,
+  createArtifactReadMediaPreviewErrorResponse,
+  createArtifactReadMediaPreviewRequest,
   createArtifactRestoreErrorResponse,
   createArtifactRestoreRequest,
   createArtifactSelectFileErrorResponse,
@@ -753,6 +759,7 @@ import {
   type ArtifactImportResponse,
   type ArtifactListResponse,
   type ArtifactReadImagePreviewResponse,
+  type ArtifactReadMediaPreviewResponse,
   type ArtifactRestoreResponse,
   type ArtifactSelectFileResponse,
   type ArtifactTrashResponse,
@@ -2036,7 +2043,7 @@ export function registerDesktopIpc(
           sourceStat.isSymbolicLink() ||
           !sourceStat.isFile() ||
           sourceStat.size < 1 ||
-          sourceStat.size > 67_108_864
+          sourceStat.size > 2_147_483_648
         ) {
           return createArtifactSelectFileErrorResponse(requestId, {
             code: 'VALIDATION_ERROR',
@@ -2157,6 +2164,27 @@ export function registerDesktopIpc(
         const protocolError = mapProtocolError(error, requestId);
         logKernelFailure(logger, ARTIFACT_READ_IMAGE_PREVIEW_OPERATION, protocolError, requestId);
         return createArtifactReadImagePreviewErrorResponse(requestId, protocolError);
+      }
+    },
+  );
+  ipcMain.handle(
+    ARTIFACT_READ_MEDIA_PREVIEW_CHANNEL,
+    async (_event, payload: unknown): Promise<ArtifactReadMediaPreviewResponse> => {
+      const requestId = randomUUID();
+      const parsedPayload = artifactReadMediaPreviewRequestSchema.shape.payload.safeParse(payload);
+      if (!parsedPayload.success) {
+        return createArtifactReadMediaPreviewErrorResponse(requestId, validationError(requestId));
+      }
+      try {
+        const response = await kernelClient.request(
+          createArtifactReadMediaPreviewRequest(requestId, parsedPayload.data),
+          { timeoutMilliseconds: 120_000 },
+        );
+        return artifactReadMediaPreviewResponseSchema.parse(response);
+      } catch (error) {
+        const protocolError = mapProtocolError(error, requestId);
+        logKernelFailure(logger, ARTIFACT_READ_MEDIA_PREVIEW_OPERATION, protocolError, requestId);
+        return createArtifactReadMediaPreviewErrorResponse(requestId, protocolError);
       }
     },
   );
@@ -3033,6 +3061,7 @@ export function registerDesktopIpc(
     ipcMain.removeHandler(ARTIFACT_IMPORT_CHANNEL);
     ipcMain.removeHandler(ARTIFACT_LIST_CHANNEL);
     ipcMain.removeHandler(ARTIFACT_READ_IMAGE_PREVIEW_CHANNEL);
+    ipcMain.removeHandler(ARTIFACT_READ_MEDIA_PREVIEW_CHANNEL);
     ipcMain.removeHandler(ARTIFACT_RESTORE_CHANNEL);
     ipcMain.removeHandler(ARTIFACT_SELECT_FILE_CHANNEL);
     ipcMain.removeHandler(ARTIFACT_TRASH_CHANNEL);

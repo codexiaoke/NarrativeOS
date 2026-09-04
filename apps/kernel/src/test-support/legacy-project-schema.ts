@@ -147,6 +147,11 @@ function dropSceneTreatmentSchema(database: Database.Database): void {
 }
 
 export function dropStoryKnowledgeSchema(database: Database.Database): void {
+  database
+    .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0067_project_media_artifact_capacity'",
+    )
+    .run();
   const mediaGenerationPresent = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'media_generation_jobs'",

@@ -11,6 +11,7 @@ import {
   ARTIFACT_IMPORT_CHANNEL,
   ARTIFACT_LIST_CHANNEL,
   ARTIFACT_READ_IMAGE_PREVIEW_CHANNEL,
+  ARTIFACT_READ_MEDIA_PREVIEW_CHANNEL,
   ARTIFACT_RESTORE_CHANNEL,
   ARTIFACT_SELECT_FILE_CHANNEL,
   ARTIFACT_TRASH_CHANNEL,
@@ -114,6 +115,8 @@ import {
   artifactListResponseSchema,
   artifactReadImagePreviewRequestSchema,
   artifactReadImagePreviewResponseSchema,
+  artifactReadMediaPreviewRequestSchema,
+  artifactReadMediaPreviewResponseSchema,
   artifactRestoreRequestSchema,
   artifactRestoreResponseSchema,
   artifactSelectFileResponseSchema,
@@ -490,6 +493,7 @@ import {
   systemHealthResponseSchema,
   type ArtifactListState,
   type ArtifactImagePreview,
+  type ArtifactMediaPreview,
   type ArtifactRecord,
   type AiProviderCatalog,
   type CreativeClassificationSnapshot,
@@ -770,6 +774,7 @@ export interface NarrativeOSBridge {
     import(projectId: string, fileGrantId: string, idempotencyKey: string): Promise<ArtifactRecord>;
     list(projectId: string, state?: ArtifactListState): Promise<readonly ArtifactRecord[]>;
     readImagePreview(projectId: string, artifactId: string): Promise<ArtifactImagePreview>;
+    readMediaPreview(projectId: string, artifactId: string): Promise<ArtifactMediaPreview>;
     restore(projectId: string, artifactId: string, idempotencyKey: string): Promise<ArtifactRecord>;
     selectFile(): Promise<FileGrant | undefined>;
     trash(projectId: string, artifactId: string, idempotencyKey: string): Promise<ArtifactRecord>;
@@ -1399,6 +1404,22 @@ const bridge: NarrativeOSBridge = Object.freeze({
         payload,
       );
       const response = artifactReadImagePreviewResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    readMediaPreview: async (
+      projectId: string,
+      artifactId: string,
+    ): Promise<ArtifactMediaPreview> => {
+      const payload = artifactReadMediaPreviewRequestSchema.shape.payload.parse({
+        artifactId,
+        projectId,
+      });
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        ARTIFACT_READ_MEDIA_PREVIEW_CHANNEL,
+        payload,
+      );
+      const response = artifactReadMediaPreviewResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },

@@ -73,6 +73,7 @@ import {
   WORKSPACE_MEDIA_GENERATION_CONNECTION_PROXY_MIGRATION_SQL,
 } from '../../media-generation/infrastructure/media-generation-migration';
 import { createCoreStoryKnowledgeOntologySeedSql } from '../../story-knowledge/domain/core-story-ontology';
+import { MEDIA_ARTIFACT_CAPACITY_MIGRATION_SQL } from './media-artifact-capacity-migration';
 
 interface SqlMigration {
   readonly disableForeignKeys?: boolean;
@@ -410,7 +411,7 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
         project_id TEXT NOT NULL REFERENCES project_metadata(project_id),
         store_id TEXT NOT NULL,
         sha256 TEXT NOT NULL CHECK (length(sha256) = 64),
-        byte_size INTEGER NOT NULL CHECK (byte_size BETWEEN 1 AND 67108864),
+        byte_size INTEGER NOT NULL CHECK (byte_size BETWEEN 1 AND 2147483648),
         media_type TEXT NOT NULL CHECK (media_type IN (
           'application/pdf', 'audio/mpeg', 'audio/wav', 'image/gif', 'image/jpeg',
           'image/png', 'image/webp', 'text/markdown', 'text/plain', 'video/mp4',
@@ -441,7 +442,7 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
         intent_fingerprint TEXT NOT NULL,
         grant_id TEXT NOT NULL,
         display_name TEXT NOT NULL CHECK (length(display_name) BETWEEN 1 AND 255),
-        expected_byte_size INTEGER NOT NULL CHECK (expected_byte_size BETWEEN 1 AND 67108864),
+        expected_byte_size INTEGER NOT NULL CHECK (expected_byte_size BETWEEN 1 AND 2147483648),
         expected_modified_at_ms INTEGER NOT NULL CHECK (expected_modified_at_ms >= 0),
         staging_file_name TEXT NOT NULL UNIQUE,
         state TEXT NOT NULL CHECK (state IN ('pending', 'processing', 'succeeded', 'failed')),
@@ -1497,6 +1498,11 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0066_project_media_generation',
     sql: PROJECT_MEDIA_GENERATION_MIGRATION_SQL,
   },
+  {
+    disableForeignKeys: true,
+    id: '0067_project_media_artifact_capacity',
+    sql: MEDIA_ARTIFACT_CAPACITY_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -1589,6 +1595,7 @@ export const WORKSPACE_MEDIA_GENERATION_MIGRATION_ID = '0008_workspace_media_gen
 export const WORKSPACE_MEDIA_GENERATION_CONNECTION_PROXY_MIGRATION_ID =
   '0009_workspace_media_generation_connection_proxy';
 export const PROJECT_MEDIA_GENERATION_MIGRATION_ID = '0066_project_media_generation';
+export const PROJECT_MEDIA_ARTIFACT_CAPACITY_MIGRATION_ID = '0067_project_media_artifact_capacity';
 
 export function findFirstPendingProjectMigrationId(
   database: Database.Database,

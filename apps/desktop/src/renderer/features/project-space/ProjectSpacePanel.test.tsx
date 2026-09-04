@@ -1044,6 +1044,72 @@ describe('ProjectSpacePanel', () => {
     );
   });
 
+  it('plays and releases a verified generated video from the media library', async () => {
+    const createObjectURL = vi.fn(() => 'blob:narrativeos-generated-video');
+    const revokeObjectURL = vi.fn();
+    class TestUrl extends URL {}
+    Object.assign(TestUrl, { createObjectURL, revokeObjectURL });
+    vi.stubGlobal('URL', TestUrl);
+    const readMediaPreview = vi.fn(async () => ({
+      bytes: new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]),
+      mediaType: 'video/mp4' as const,
+      sha256: 'd'.repeat(64),
+    }));
+    const videoAssetId = '924c8ca0-4161-4c39-b4e6-17ddd5da725f';
+    const videoArtifactId = 'a24c8ca0-4161-4c39-b4e6-17ddd5da725f';
+    const mediaWorkspace: MediaGenerationWorkspace = {
+      assets: [
+        {
+          createdAt: NOW,
+          current: {
+            artifactId: videoArtifactId,
+            candidateId: 'b24c8ca0-4161-4c39-b4e6-17ddd5da725f',
+            createdAt: NOW,
+            generationSnapshot: { source: 'comfyui' },
+            id: 'c24c8ca0-4161-4c39-b4e6-17ddd5da725f',
+            parentVersionId: null,
+            version: 1,
+          },
+          id: videoAssetId,
+          mediaKind: 'video',
+          name: '林晚秋雨夜回望',
+          projectId: project.projectId,
+          state: 'active',
+          updatedAt: NOW,
+        },
+      ],
+      bindings: [],
+      connections: [],
+      jobs: [],
+      presets: [],
+      projectId: project.projectId,
+      promptTemplates: [],
+    };
+    const view = render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getMediaGenerationWorkspace: async () => mediaWorkspace,
+          getSceneMediaGenerationHandoff: async () => formalMediaGenerationWorkspace,
+          getStructuredScript: async () => formalScriptCollection,
+          readMediaPreview,
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+    selectModule('生成');
+    fireEvent.click(await screen.findByRole('button', { name: '素材库' }));
+
+    const video = await screen.findByLabelText('林晚秋雨夜回望');
+    expect(video.tagName).toBe('VIDEO');
+    expect(video.getAttribute('src')).toBe('blob:narrativeos-generated-video');
+    expect(readMediaPreview).toHaveBeenCalledWith(project.projectId, videoArtifactId);
+
+    view.unmount();
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:narrativeos-generated-video');
+  });
+
   it('starts the whole scene image run once and refreshes its durable progress', async () => {
     const running = scenePanelImageGenerationRunFixture('running');
     const getScenePanelImageGeneration = vi
@@ -3022,6 +3088,7 @@ function projectSpaceBridge(overrides: {
     ProjectSpaceBridge['production']['listStoryboardPanelAgentWorkspaces']
   >;
   readonly readImagePreview?: ProjectSpaceBridge['artifacts']['readImagePreview'];
+  readonly readMediaPreview?: ProjectSpaceBridge['artifacts']['readMediaPreview'];
   readonly rejectScreenplayAgentCandidate?: NonNullable<
     ProjectSpaceBridge['narrative']['rejectScreenplayAgentCandidate']
   >;
@@ -3060,6 +3127,9 @@ function projectSpaceBridge(overrides: {
       ...(overrides.readImagePreview === undefined
         ? {}
         : { readImagePreview: overrides.readImagePreview }),
+      ...(overrides.readMediaPreview === undefined
+        ? {}
+        : { readMediaPreview: overrides.readMediaPreview }),
     },
     ...(overrides.getSeriesContext === undefined
       ? {}

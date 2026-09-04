@@ -1,4 +1,4 @@
-export const MAX_ARTIFACT_BYTE_SIZE = 67_108_864;
+export const MAX_ARTIFACT_BYTE_SIZE = 2_147_483_648;
 
 export type ArtifactMediaType =
   | 'application/pdf'
@@ -12,6 +12,17 @@ export type ArtifactMediaType =
   | 'text/plain'
   | 'video/mp4'
   | 'video/quicktime';
+export type GeneratedArtifactMediaType = Extract<
+  ArtifactMediaType,
+  | 'audio/mpeg'
+  | 'audio/wav'
+  | 'image/gif'
+  | 'image/jpeg'
+  | 'image/png'
+  | 'image/webp'
+  | 'video/mp4'
+  | 'video/quicktime'
+>;
 export type ArtifactState = 'active' | 'trashed';
 export type ArtifactListState = ArtifactState | 'all';
 
@@ -69,7 +80,7 @@ export interface GeneratedArtifactProvenance {
 export interface GeneratedArtifactIntent {
   readonly displayName: string;
   readonly expectedByteSize: number;
-  readonly expectedMediaType: Extract<ArtifactMediaType, 'image/jpeg' | 'image/png' | 'image/webp'>;
+  readonly expectedMediaType: GeneratedArtifactMediaType;
   readonly expectedSha256: string;
   readonly provenance: GeneratedArtifactProvenance;
 }
@@ -141,7 +152,18 @@ export function normalizeGeneratedArtifactIntent(
   ) {
     throw new ArtifactError('VALIDATION_ERROR', 'Generated Artifact size is not supported.');
   }
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(intent.expectedMediaType)) {
+  if (
+    ![
+      'audio/mpeg',
+      'audio/wav',
+      'image/gif',
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'video/mp4',
+      'video/quicktime',
+    ].includes(intent.expectedMediaType)
+  ) {
     throw new ArtifactError('VALIDATION_ERROR', 'Generated Artifact media type is not supported.');
   }
   const expectedSha256 = intent.expectedSha256.toLowerCase();

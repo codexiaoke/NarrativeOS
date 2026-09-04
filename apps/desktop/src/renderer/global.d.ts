@@ -8,6 +8,7 @@ import type {
   TextModelSettings,
   ArtifactListState,
   ArtifactImagePreview,
+  ArtifactMediaPreview,
   ArtifactRecord,
   AudienceDisclosureSnapshot,
   CharacterKnowledgeSnapshot,
@@ -253,6 +254,7 @@ declare global {
         ): Promise<ArtifactRecord>;
         list(projectId: string, state?: ArtifactListState): Promise<readonly ArtifactRecord[]>;
         readImagePreview(projectId: string, artifactId: string): Promise<ArtifactImagePreview>;
+        readMediaPreview(projectId: string, artifactId: string): Promise<ArtifactMediaPreview>;
         restore(
           projectId: string,
           artifactId: string,

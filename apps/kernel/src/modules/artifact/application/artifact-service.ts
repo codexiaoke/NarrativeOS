@@ -11,6 +11,7 @@ import {
   type ArtifactListState,
   type ArtifactMediaType,
   type GeneratedArtifactProvenance,
+  type GeneratedArtifactMediaType,
   type PublicArtifactRecord,
   type TrustedFileGrant,
 } from '../domain/artifact';
@@ -42,12 +43,13 @@ export interface PersistGeneratedArtifactInput {
   readonly bytes: Uint8Array;
   readonly displayName: string;
   readonly idempotencyKey: string;
-  readonly mediaType: Extract<ArtifactMediaType, 'image/jpeg' | 'image/png' | 'image/webp'>;
+  readonly mediaType: GeneratedArtifactMediaType;
   readonly projectId: string;
   readonly provenance: GeneratedArtifactProvenance;
 }
 
 const MAXIMUM_IMAGE_PREVIEW_BYTE_SIZE = 33_554_432;
+const MAXIMUM_MEDIA_PREVIEW_BYTE_SIZE = 134_217_728;
 
 export class ArtifactService {
   readonly #clock: Clock;
@@ -194,6 +196,50 @@ export class ArtifactService {
           scope.projectRoot,
           artifact,
           MAXIMUM_IMAGE_PREVIEW_BYTE_SIZE,
+        ),
+        mediaType,
+        sha256: artifact.sha256,
+      };
+    } finally {
+      await repository.close();
+    }
+  }
+
+  public async readMediaPreview(
+    projectId: string,
+    artifactId: string,
+  ): Promise<{
+    readonly bytes: Uint8Array;
+    readonly mediaType: Extract<
+      ArtifactMediaType,
+      'audio/mpeg' | 'audio/wav' | 'video/mp4' | 'video/quicktime'
+    >;
+    readonly sha256: string;
+  }> {
+    const { repository, scope } = await this.#openProject(projectId);
+    try {
+      const artifact = await repository.findArtifact(artifactId);
+      if (artifact === undefined) {
+        throw new ArtifactError('NOT_FOUND', 'Artifact was not found.');
+      }
+      if (artifact.state !== 'active') {
+        throw new ArtifactError('CONFLICT', 'Artifact is not active.');
+      }
+      if (
+        !['audio/mpeg', 'audio/wav', 'video/mp4', 'video/quicktime'].includes(artifact.mediaType) ||
+        artifact.byteSize > MAXIMUM_MEDIA_PREVIEW_BYTE_SIZE
+      ) {
+        throw new ArtifactError('VALIDATION_ERROR', 'Artifact is not an eligible media preview.');
+      }
+      const mediaType = artifact.mediaType as Extract<
+        ArtifactMediaType,
+        'audio/mpeg' | 'audio/wav' | 'video/mp4' | 'video/quicktime'
+      >;
+      return {
+        bytes: await this.#objectStore.readVerifiedBytes(
+          scope.projectRoot,
+          artifact,
+          MAXIMUM_MEDIA_PREVIEW_BYTE_SIZE,
         ),
         mediaType,
         sha256: artifact.sha256,
