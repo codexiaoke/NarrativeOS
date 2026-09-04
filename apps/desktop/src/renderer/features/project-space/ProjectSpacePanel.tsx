@@ -431,6 +431,11 @@ export function ProjectSpacePanel({
         projectSpaceViewKey(project.projectId, moduleId, nextTabId, storyboardSceneId),
       );
     }
+    if (moduleId === 'generation') {
+      cache.current.delete(
+        projectSpaceViewKey(project.projectId, moduleId, nextTabId, storyboardSceneId),
+      );
+    }
     setTabId(nextTabId);
     setActiveFocus(null);
     setInteractionMode((current) => (current === 'pinned' ? current : 'manual'));

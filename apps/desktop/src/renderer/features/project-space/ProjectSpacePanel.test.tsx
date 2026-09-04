@@ -928,6 +928,97 @@ describe('ProjectSpacePanel', () => {
     expect(saveMediaPromptTemplate.mock.calls[0]?.[0]).not.toHaveProperty('id');
   });
 
+  it('切换生成页签时重新读取跨页签保存的预设', async () => {
+    const promptVersionId = '424c8ca0-4161-4c39-b4e6-17ddd5da725f';
+    const presetVersionId = '524c8ca0-4161-4c39-b4e6-17ddd5da725f';
+    const workflowVersionId = '624c8ca0-4161-4c39-b4e6-17ddd5da725f';
+    const emptyWorkspace: MediaGenerationWorkspace = {
+      assets: [],
+      bindings: [],
+      connections: [],
+      jobs: [],
+      presets: [],
+      projectId: project.projectId,
+      promptTemplates: [],
+    };
+    const refreshedWorkspace: MediaGenerationWorkspace = {
+      ...emptyWorkspace,
+      presets: [
+        {
+          createdAt: NOW,
+          current: {
+            changeSummary: '桌面端保存',
+            connectionId: null,
+            createdAt: NOW,
+            defaultParameters: { candidateCount: 1 },
+            parentVersionId: null,
+            promptTemplateVersionId: promptVersionId,
+            supportedTargetTypes: ['character'],
+            version: 1,
+            versionId: presetVersionId,
+            workflowProfileVersionId: workflowVersionId,
+          },
+          id: '724c8ca0-4161-4c39-b4e6-17ddd5da725f',
+          mediaKind: 'image',
+          name: '午夜回响人物标准图',
+          projectId: project.projectId,
+          updatedAt: NOW,
+        },
+      ],
+      promptTemplates: [
+        {
+          createdAt: NOW,
+          current: {
+            changeSummary: '桌面端保存',
+            createdAt: NOW,
+            negativeTemplate: '不要文字和水印',
+            parentVersionId: null,
+            positiveTemplate: '林晚秋，正面全身，自然站姿',
+            projectTypeConstraints: {},
+            variableSchema: {},
+            version: 1,
+            versionId: promptVersionId,
+          },
+          id: '824c8ca0-4161-4c39-b4e6-17ddd5da725f',
+          locale: 'zh-CN',
+          mediaKind: 'image',
+          name: '午夜回响人物标准图',
+          projectId: project.projectId,
+          scope: 'character',
+          sourceType: 'user',
+          updatedAt: NOW,
+        },
+      ],
+    };
+    const getMediaGenerationWorkspace = vi
+      .fn<ProjectSpaceBridge['mediaGeneration']['getWorkspace']>()
+      .mockResolvedValueOnce(emptyWorkspace)
+      .mockResolvedValue(refreshedWorkspace);
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getMediaGenerationWorkspace,
+          getSceneMediaGenerationHandoff: async () => formalMediaGenerationWorkspace,
+          getStructuredScript: async () => formalScriptCollection,
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+
+    selectModule('生成');
+    expect(await screen.findByText(/先导入并发布一个 ComfyUI 工作流/u)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '提示词模板' }));
+    expect(await screen.findByRole('heading', { name: '午夜回响人物标准图' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+
+    expect((await screen.findByLabelText('生成预设') as HTMLSelectElement).value).toBe(
+      presetVersionId,
+    );
+    expect(getMediaGenerationWorkspace).toHaveBeenCalledTimes(3);
+  });
+
   it('allows a consumer to edit Chinese prompts and start a durable ComfyUI job', async () => {
     const promptVersionId = '424c8ca0-4161-4c39-b4e6-17ddd5da725f';
     const presetVersionId = '524c8ca0-4161-4c39-b4e6-17ddd5da725f';
