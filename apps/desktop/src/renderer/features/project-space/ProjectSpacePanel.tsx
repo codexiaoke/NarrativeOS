@@ -7547,6 +7547,7 @@ function MediaGenerationWorkbench({
   const selectedPreset =
     workspace.presets.find((preset) => preset.current.versionId === presetVersionId) ??
     workspace.presets[0];
+  const hasMultipleTargetTypes = (selectedPreset?.current.supportedTargetTypes.length ?? 0) > 1;
   const selectedTemplate = workspace.promptTemplates.find(
     (template) => template.current.versionId === selectedPreset?.current.promptTemplateVersionId,
   );
@@ -7656,8 +7657,11 @@ function MediaGenerationWorkbench({
         {workspace.presets.length === 0 ? (
           <p>先导入并发布一个 ComfyUI 工作流，再把它和提示词模板组合成生成预设。</p>
         ) : (
-          <form className={css.generationWorkbenchForm} onSubmit={submit}>
-            <label>
+          <form
+            className={`${css.generationWorkbenchForm} ${css.generationWorkbenchLayout}`}
+            onSubmit={submit}
+          >
+            <label className={css.generationPresetField}>
               <span>生成预设</span>
               <select
                 onChange={(event) => choosePreset(event.target.value)}
@@ -7670,39 +7674,53 @@ function MediaGenerationWorkbench({
                 ))}
               </select>
             </label>
-            <label>
-              <span>对象类型</span>
-              <select
-                onChange={(event) => chooseTargetType(event.target.value as typeof targetType)}
-                value={targetType}
-              >
-                {selectedPreset?.current.supportedTargetTypes.map((type) => (
-                  <option key={type} value={type}>
-                    {mediaTargetTypeLabel(type)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span>生成对象</span>
-              <select
-                aria-label="生成对象"
-                disabled={targetOptions.length === 0}
-                onChange={(event) => chooseTarget(event.target.value)}
-                value={selectedTarget?.id ?? ''}
-              >
-                {targetOptions.length === 0 && (
-                  <option value="">{mediaTargetEmptyLabel(targetType)}</option>
-                )}
-                {targetOptions.map((target) => (
-                  <option key={`${target.targetType}:${target.id}`} value={target.id}>
-                    {target.label}
-                  </option>
-                ))}
-              </select>
-              <small>选项来自当前项目已经正式保存的内容。</small>
-            </label>
-            <label>
+            <div
+              className={css.generationObjectFields}
+              data-single-type={hasMultipleTargetTypes ? undefined : 'true'}
+            >
+              {hasMultipleTargetTypes && (
+                <label>
+                  <span>对象类型</span>
+                  <select
+                    onChange={(event) => chooseTargetType(event.target.value as typeof targetType)}
+                    value={targetType}
+                  >
+                    {selectedPreset?.current.supportedTargetTypes.map((type) => (
+                      <option key={type} value={type}>
+                        {mediaTargetTypeLabel(type)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label>
+                <span className={css.generationFieldLabel}>
+                  <span>生成对象</span>
+                  {!hasMultipleTargetTypes && <small>{mediaTargetTypeLabel(targetType)}</small>}
+                </span>
+                <select
+                  aria-label="生成对象"
+                  disabled={targetOptions.length === 0}
+                  onChange={(event) => chooseTarget(event.target.value)}
+                  value={selectedTarget?.id ?? ''}
+                >
+                  {targetOptions.length === 0 && (
+                    <option value="">{mediaTargetEmptyLabel(targetType)}</option>
+                  )}
+                  {targetOptions.map((target) => (
+                    <option key={`${target.targetType}:${target.id}`} value={target.id}>
+                      {target.label}
+                    </option>
+                  ))}
+                </select>
+                <small>
+                  {targetOptions.length > 0
+                    ? `来自当前项目的 ${String(targetOptions.length)} 个正式${mediaTargetTypeLabel(targetType)}`
+                    : '当前项目还没有可选的正式内容'}
+                </small>
+              </label>
+            </div>
+            <label className={css.generationRoleField}>
               <span>素材用途</span>
               <select
                 disabled={selectedTarget === undefined || selectedTarget.roles.length === 0}
@@ -7732,24 +7750,26 @@ function MediaGenerationWorkbench({
                 value={negativePrompt}
               />
             </label>
-            <label>
-              <span>候选数量</span>
-              <input
-                max={8}
-                min={1}
-                onChange={(event) => setCandidateCount(Number(event.target.value))}
-                type="number"
-                value={candidateCount}
-              />
-            </label>
             {error !== null && <p className={css.inlineError}>{error}</p>}
-            <button
-              className={css.catalogAction}
-              disabled={busy || selectedTarget === undefined || selectedRole === undefined}
-              type="submit"
-            >
-              {busy ? '正在创建任务…' : `生成 ${String(candidateCount)} 个候选`}
-            </button>
+            <div className={css.generationActionRow}>
+              <label>
+                <span>候选数量</span>
+                <input
+                  max={8}
+                  min={1}
+                  onChange={(event) => setCandidateCount(Number(event.target.value))}
+                  type="number"
+                  value={candidateCount}
+                />
+              </label>
+              <button
+                className={css.catalogAction}
+                disabled={busy || selectedTarget === undefined || selectedRole === undefined}
+                type="submit"
+              >
+                {busy ? '正在创建任务…' : `生成 ${String(candidateCount)} 个候选`}
+              </button>
+            </div>
           </form>
         )}
       </ContentCard>

@@ -1287,6 +1287,67 @@
   }
 }
 
+.generationWorkbenchLayout {
+  container-type: inline-size;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--nos-space-4);
+}
+
+.generationPresetField,
+.generationObjectFields,
+.generationRoleField,
+.generationActionRow {
+  grid-column: 1 / -1;
+}
+
+.generationObjectFields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--nos-space-3);
+}
+
+.generationActionRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: end;
+  gap: var(--nos-space-3);
+}
+
+.generationActionRow .catalogAction {
+  width: 100%;
+  margin-top: 0;
+}
+
+@container (min-width: 480px) {
+  .generationObjectFields {
+    grid-template-columns: minmax(128px, 0.36fr) minmax(0, 0.64fr);
+  }
+
+  .generationObjectFields[data-single-type='true'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .generationActionRow {
+    grid-template-columns: minmax(112px, 0.3fr) minmax(0, 0.7fr);
+  }
+}
+
+.generationFieldLabel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nos-space-2);
+}
+
+.generationFieldLabel small {
+  padding: 2px var(--nos-space-2);
+  border-radius: var(--nos-radius-full);
+  color: var(--nos-sys-color-accent-text);
+  background: var(--nos-sys-color-surface-ai-soft);
+  font: var(--nos-font-ui-micro);
+}
+
 .catalogTabs,
 .catalogToolbar,
 .mappingList {
