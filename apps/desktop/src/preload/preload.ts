@@ -27,6 +27,7 @@ import {
   LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_CHANNEL,
   MEDIA_GENERATION_ADOPT_CANDIDATE_CHANNEL,
   MEDIA_GENERATION_CANCEL_JOB_CHANNEL,
+  MEDIA_GENERATION_RETRY_JOB_CHANNEL,
   MEDIA_GENERATION_CREATE_JOB_CHANNEL,
   MEDIA_GENERATION_GET_WORKSPACE_CHANNEL,
   MEDIA_GENERATION_SAVE_PRESET_CHANNEL,
@@ -156,6 +157,8 @@ import {
   mediaGenerationAdoptCandidateResponseSchema,
   mediaGenerationCancelJobRequestSchema,
   mediaGenerationCancelJobResponseSchema,
+  mediaGenerationRetryJobRequestSchema,
+  mediaGenerationRetryJobResponseSchema,
   mediaGenerationCreateJobRequestSchema,
   mediaGenerationCreateJobResponseSchema,
   mediaGenerationGetWorkspaceRequestSchema,
@@ -705,6 +708,7 @@ import {
   type WorkflowValidationReport,
   type MediaGenerationAdoptCandidateRequest,
   type MediaGenerationCancelJobRequest,
+  type MediaGenerationRetryJobRequest,
   type MediaGenerationCreateJobRequest,
   type MediaGenerationSavePresetRequest,
   type MediaGenerationSaveConnectionIpcPayload,
@@ -803,6 +807,9 @@ export interface NarrativeOSBridge {
     ): Promise<MediaGenerationWorkspace['assets'][number]>;
     cancelJob(
       input: MediaGenerationCancelJobRequest['payload'],
+    ): Promise<MediaGenerationWorkspace['jobs'][number]>;
+    retryJob(
+      input: MediaGenerationRetryJobRequest['payload'],
     ): Promise<MediaGenerationWorkspace['jobs'][number]>;
     createJob(
       input: MediaGenerationCreateJobRequest['payload'],
@@ -1545,6 +1552,16 @@ const bridge: NarrativeOSBridge = Object.freeze({
         payload,
       );
       const response = mediaGenerationCancelJobResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    retryJob: async (input: MediaGenerationRetryJobRequest['payload']) => {
+      const payload = mediaGenerationRetryJobRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        MEDIA_GENERATION_RETRY_JOB_CHANNEL,
+        payload,
+      );
+      const response = mediaGenerationRetryJobResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },

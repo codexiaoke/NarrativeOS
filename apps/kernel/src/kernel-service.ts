@@ -171,6 +171,7 @@ import {
   LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_OPERATION,
   MEDIA_GENERATION_ADOPT_CANDIDATE_OPERATION,
   MEDIA_GENERATION_CANCEL_JOB_OPERATION,
+  MEDIA_GENERATION_RETRY_JOB_OPERATION,
   MEDIA_GENERATION_CREATE_JOB_OPERATION,
   MEDIA_GENERATION_GET_WORKSPACE_OPERATION,
   MEDIA_GENERATION_MARK_CONNECTION_CHECKED_OPERATION,
@@ -346,6 +347,7 @@ import {
   libraryEvaluateDirectingRulesRequestSchema,
   mediaGenerationAdoptCandidateRequestSchema,
   mediaGenerationCancelJobRequestSchema,
+  mediaGenerationRetryJobRequestSchema,
   mediaGenerationCreateJobRequestSchema,
   mediaGenerationGetWorkspaceRequestSchema,
   mediaGenerationMarkConnectionCheckedRequestSchema,
@@ -966,6 +968,10 @@ export async function createKernelService(options: {
   commandBus.register(MEDIA_GENERATION_CANCEL_JOB_OPERATION, async (payload) => {
     const input = mediaGenerationCancelJobRequestSchema.shape.payload.parse(payload);
     return mediaGeneration.requestCancel(input.projectId, input.jobId);
+  });
+  commandBus.register(MEDIA_GENERATION_RETRY_JOB_OPERATION, async (payload) => {
+    const input = mediaGenerationRetryJobRequestSchema.shape.payload.parse(payload);
+    return mediaGeneration.requestRetry(input.projectId, input.jobId);
   });
   commandBus.register(MEDIA_GENERATION_ADOPT_CANDIDATE_OPERATION, async (payload) => {
     return mediaGeneration.adoptCandidate(
@@ -1842,6 +1848,7 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === MEDIA_GENERATION_SAVE_PRESET_OPERATION ||
     operation === MEDIA_GENERATION_CREATE_JOB_OPERATION ||
     operation === MEDIA_GENERATION_CANCEL_JOB_OPERATION ||
+    operation === MEDIA_GENERATION_RETRY_JOB_OPERATION ||
     operation === MEDIA_GENERATION_ADOPT_CANDIDATE_OPERATION ||
     operation === PROJECT_CREATE_OPERATION ||
     operation === PROJECT_PUBLISH_DELIVERY_BRIEF_OPERATION ||

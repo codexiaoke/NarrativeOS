@@ -7,6 +7,8 @@ import {
   MEDIA_GENERATION_ADOPT_CANDIDATE_OPERATION,
   MEDIA_GENERATION_CANCEL_JOB_CHANNEL,
   MEDIA_GENERATION_CANCEL_JOB_OPERATION,
+  MEDIA_GENERATION_RETRY_JOB_CHANNEL,
+  MEDIA_GENERATION_RETRY_JOB_OPERATION,
   MEDIA_GENERATION_CREATE_JOB_CHANNEL,
   MEDIA_GENERATION_CREATE_JOB_OPERATION,
   MEDIA_GENERATION_GET_WORKSPACE_CHANNEL,
@@ -22,6 +24,7 @@ import {
   PROTOCOL_VERSION,
   createMediaGenerationAdoptCandidateRequest,
   createMediaGenerationCancelJobRequest,
+  createMediaGenerationRetryJobRequest,
   createMediaGenerationCreateJobRequest,
   createMediaGenerationGetWorkspaceRequest,
   createMediaGenerationMarkConnectionCheckedRequest,
@@ -32,6 +35,8 @@ import {
   mediaGenerationAdoptCandidateResponseSchema,
   mediaGenerationCancelJobRequestSchema,
   mediaGenerationCancelJobResponseSchema,
+  mediaGenerationRetryJobRequestSchema,
+  mediaGenerationRetryJobResponseSchema,
   mediaGenerationCreateJobRequestSchema,
   mediaGenerationCreateJobResponseSchema,
   mediaGenerationGetWorkspaceRequestSchema,
@@ -308,6 +313,30 @@ export function registerMediaGenerationIpc(
     }
   });
 
+  ipcMain.handle(MEDIA_GENERATION_RETRY_JOB_CHANNEL, async (_event, payload: unknown) => {
+    const requestId = randomUUID();
+    const parsed = mediaGenerationRetryJobRequestSchema.shape.payload.safeParse(payload);
+    if (!parsed.success) {
+      return mediaGenerationRetryJobResponseSchema.parse(
+        failure(MEDIA_GENERATION_RETRY_JOB_OPERATION, requestId, validationError(requestId)),
+      );
+    }
+    try {
+      const response = mediaGenerationRetryJobResponseSchema.parse(
+        await kernelClient.request(createMediaGenerationRetryJobRequest(requestId, parsed.data)),
+      );
+      if (response.ok)
+        dependencies?.jobExecutor?.execute(response.result.id, response.result.projectId);
+      return response;
+    } catch (error) {
+      const protocolError = mapProtocolError(error, requestId);
+      logFailure(logger, MEDIA_GENERATION_RETRY_JOB_OPERATION, protocolError, requestId);
+      return mediaGenerationRetryJobResponseSchema.parse(
+        failure(MEDIA_GENERATION_RETRY_JOB_OPERATION, requestId, protocolError),
+      );
+    }
+  });
+
   ipcMain.handle(MEDIA_GENERATION_ADOPT_CANDIDATE_CHANNEL, async (_event, payload: unknown) => {
     const requestId = randomUUID();
     const parsed = mediaGenerationAdoptCandidateRequestSchema.shape.payload.safeParse(payload);
@@ -339,6 +368,7 @@ export function registerMediaGenerationIpc(
     ipcMain.removeHandler(MEDIA_GENERATION_SAVE_PRESET_CHANNEL);
     ipcMain.removeHandler(MEDIA_GENERATION_CREATE_JOB_CHANNEL);
     ipcMain.removeHandler(MEDIA_GENERATION_CANCEL_JOB_CHANNEL);
+    ipcMain.removeHandler(MEDIA_GENERATION_RETRY_JOB_CHANNEL);
     ipcMain.removeHandler(MEDIA_GENERATION_ADOPT_CANDIDATE_CHANNEL);
   };
 }

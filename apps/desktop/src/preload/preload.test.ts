@@ -20,6 +20,7 @@ import {
   CORE_CINEMATIC_VOCABULARY_RELEASE_ID,
   FOUNDATION_DIRECTING_RULE_PACK_V1_RELEASE_ID,
   MEDIA_GENERATION_GET_WORKSPACE_CHANNEL,
+  MEDIA_GENERATION_RETRY_JOB_CHANNEL,
   MEDIA_GENERATION_SAVE_CONNECTION_CHANNEL,
   MEDIA_GENERATION_TEST_CONNECTION_CHANNEL,
   NARRATIVE_CREATE_STORY_ENTITY_CHANNEL,
@@ -1332,6 +1333,38 @@ describe('NarrativeOS preload project bridge', () => {
       projectId: project.projectId,
     });
     expect('invoke' in bridge.mediaGeneration).toBe(false);
+  });
+
+  it('retries a failed media generation task through a named channel', async () => {
+    const job = {
+      attempts: [],
+      candidates: [],
+      connectorType: 'comfyui' as const,
+      contextSnapshot: {},
+      createdAt: '2026-09-04T10:00:00.000Z',
+      effectiveNegativePrompt: '',
+      effectivePositivePrompt: '林晚秋雨夜回望',
+      finishedAt: '2026-09-04T10:01:00.000Z',
+      id: '91000000-0000-4000-8000-000000000002',
+      parametersSnapshot: {},
+      presetVersionId: '91000000-0000-4000-8000-000000000003',
+      projectId: project.projectId,
+      role: '人物动态镜头',
+      status: 'failed' as const,
+      targetId: '林晚秋',
+      targetType: 'character' as const,
+      updatedAt: '2026-09-04T10:01:00.000Z',
+      workflowProfileVersionId: '91000000-0000-4000-8000-000000000004',
+    };
+    electron.invoke.mockResolvedValue(successResponse('mediaGeneration.retryJob', job));
+
+    await expect(
+      bridge.mediaGeneration.retryJob({ jobId: job.id, projectId: project.projectId }),
+    ).resolves.toEqual(job);
+    expect(electron.invoke).toHaveBeenCalledWith(MEDIA_GENERATION_RETRY_JOB_CHANNEL, {
+      jobId: job.id,
+      projectId: project.projectId,
+    });
   });
 
   it('exposes named ComfyUI connection save and test capabilities', async () => {

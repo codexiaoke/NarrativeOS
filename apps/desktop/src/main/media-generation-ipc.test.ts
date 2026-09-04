@@ -3,6 +3,7 @@ import {
   MEDIA_GENERATION_CANCEL_JOB_CHANNEL,
   MEDIA_GENERATION_CREATE_JOB_CHANNEL,
   MEDIA_GENERATION_GET_WORKSPACE_CHANNEL,
+  MEDIA_GENERATION_RETRY_JOB_CHANNEL,
   MEDIA_GENERATION_SAVE_CONNECTION_CHANNEL,
   MEDIA_GENERATION_SAVE_PRESET_CHANNEL,
   MEDIA_GENERATION_SAVE_PROMPT_TEMPLATE_CHANNEL,
@@ -42,6 +43,7 @@ describe('media generation IPC', () => {
         MEDIA_GENERATION_CANCEL_JOB_CHANNEL,
         MEDIA_GENERATION_CREATE_JOB_CHANNEL,
         MEDIA_GENERATION_GET_WORKSPACE_CHANNEL,
+        MEDIA_GENERATION_RETRY_JOB_CHANNEL,
         MEDIA_GENERATION_SAVE_CONNECTION_CHANNEL,
         MEDIA_GENERATION_SAVE_PRESET_CHANNEL,
         MEDIA_GENERATION_SAVE_PROMPT_TEMPLATE_CHANNEL,
@@ -147,7 +149,12 @@ describe('media generation IPC', () => {
       protocolVersion: PROTOCOL_VERSION,
       requestId: message.requestId,
       result:
-        message.operation === 'mediaGeneration.createJob' ? job : { ...job, status: 'canceling' },
+        message.operation === 'mediaGeneration.createJob'
+          ? job
+          : {
+              ...job,
+              status: message.operation === 'mediaGeneration.retryJob' ? 'failed' : 'canceling',
+            },
     }));
     const jobExecutor = { cancel: vi.fn(async () => undefined), execute: vi.fn() };
     registerMediaGenerationIpc({ close: vi.fn(), request } as unknown as KernelClient, logger(), {
@@ -173,10 +180,17 @@ describe('media generation IPC', () => {
       jobId: job.id,
       projectId: job.projectId,
     });
+    const retryResponse = await getHandler(MEDIA_GENERATION_RETRY_JOB_CHANNEL)(undefined, {
+      jobId: job.id,
+      projectId: job.projectId,
+    });
 
     expect(createResponse).toMatchObject({ ok: true });
     expect(cancelResponse).toMatchObject({ ok: true });
-    expect(jobExecutor.execute).toHaveBeenCalledWith(job.id, job.projectId);
+    expect(retryResponse).toMatchObject({ ok: true });
+    expect(jobExecutor.execute).toHaveBeenCalledTimes(2);
+    expect(jobExecutor.execute).toHaveBeenNthCalledWith(1, job.id, job.projectId);
+    expect(jobExecutor.execute).toHaveBeenNthCalledWith(2, job.id, job.projectId);
     expect(jobExecutor.cancel).toHaveBeenCalledWith(job.id);
   });
 });

@@ -906,10 +906,31 @@ export class MediaGenerationService {
         if (isTerminal(job.status)) return this.#jobFromRow(project, job);
         const now = this.#now();
         const status = job.status === 'preparing' ? 'canceled' : 'canceling';
-        this.#setJobStatus(project, projectId, jobId, status, now, status === 'canceled' ? now : null);
+        this.#setJobStatus(
+          project,
+          projectId,
+          jobId,
+          status,
+          now,
+          status === 'canceled' ? now : null,
+        );
         this.#event(project, projectId, jobId, 'CancellationRequested', now, {});
         return this.#requireJob(project, jobId);
       })();
+    } finally {
+      project.close();
+    }
+  }
+
+  public async requestRetry(projectId: string, jobId: string): Promise<MediaGenerationJob> {
+    const project = await this.#openProject(projectId);
+    try {
+      const job = this.#findJob(project, jobId);
+      if (job?.projectId !== projectId) notFound('生成任务不存在。');
+      if (!['failed', 'reconnect_required', 'unknown'].includes(job.status)) {
+        conflict('当前生成任务不能重试。');
+      }
+      return this.#jobFromRow(project, job);
     } finally {
       project.close();
     }

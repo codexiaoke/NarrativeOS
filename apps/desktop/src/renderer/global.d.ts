@@ -208,6 +208,7 @@ import type {
   ProjectRollbackDirectingKnowledgeRequest,
   MediaGenerationAdoptCandidateRequest,
   MediaGenerationCancelJobRequest,
+  MediaGenerationRetryJobRequest,
   MediaGenerationCreateJobRequest,
   MediaGenerationSaveConnectionIpcPayload,
   MediaGenerationSavePresetRequest,
@@ -291,6 +292,9 @@ declare global {
         ): Promise<MediaGenerationWorkspace['assets'][number]>;
         cancelJob(
           input: MediaGenerationCancelJobRequest['payload'],
+        ): Promise<MediaGenerationWorkspace['jobs'][number]>;
+        retryJob(
+          input: MediaGenerationRetryJobRequest['payload'],
         ): Promise<MediaGenerationWorkspace['jobs'][number]>;
         createJob(
           input: MediaGenerationCreateJobRequest['payload'],

@@ -745,6 +745,7 @@ function rejectingBridge(): {
         cancelJob: unsupported,
         createJob: unsupported,
         getWorkspace: queries.getMediaGenerationWorkspace,
+        retryJob: unsupported,
         savePreset: unsupported,
         savePromptTemplate: unsupported,
       },

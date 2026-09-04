@@ -1110,6 +1110,76 @@ describe('ProjectSpacePanel', () => {
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:narrativeos-generated-video');
   });
 
+  it('lets a consumer retry a failed ComfyUI task without recreating it', async () => {
+    const failedJobId = 'd24c8ca0-4161-4c39-b4e6-17ddd5da725f';
+    const failedJob: MediaGenerationWorkspace['jobs'][number] = {
+      attempts: [
+        {
+          attemptNumber: 1,
+          errorCode: 'WORKFLOW_DEPENDENCY_MISSING',
+          errorMessage: '工作流缺少所需模型，请补齐后重试。',
+          externalJobId: null,
+          externalMetadata: {},
+          finishedAt: NOW,
+          id: 'e24c8ca0-4161-4c39-b4e6-17ddd5da725f',
+          jobId: failedJobId,
+          progress: 0,
+          startedAt: NOW,
+          status: 'failed',
+        },
+      ],
+      candidates: [],
+      connectorType: 'comfyui',
+      contextSnapshot: {},
+      createdAt: NOW,
+      effectiveNegativePrompt: '人物变形，文字水印',
+      effectivePositivePrompt: '林晚秋，现代中国，真人写实，雨夜回望',
+      finishedAt: NOW,
+      id: failedJobId,
+      parametersSnapshot: {},
+      presetVersionId: 'f24c8ca0-4161-4c39-b4e6-17ddd5da725f',
+      projectId: project.projectId,
+      role: '雨夜回望镜头',
+      status: 'failed',
+      targetId: '林晚秋',
+      targetType: 'character',
+      updatedAt: NOW,
+      workflowProfileVersionId: '124c8ca0-4161-4c39-b4e6-17ddd5da725f',
+    };
+    const workspace: MediaGenerationWorkspace = {
+      assets: [],
+      bindings: [],
+      connections: [],
+      jobs: [failedJob],
+      presets: [],
+      projectId: project.projectId,
+      promptTemplates: [],
+    };
+    const retryMediaGenerationJob = vi.fn(async () => failedJob);
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({
+          getMediaGenerationWorkspace: async () => workspace,
+          getSceneMediaGenerationHandoff: async () => formalMediaGenerationWorkspace,
+          getStructuredScript: async () => formalScriptCollection,
+          retryMediaGenerationJob,
+        })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+    await screen.findByRole('heading', { name: '总览' });
+    selectModule('生成');
+    fireEvent.click(await screen.findByRole('button', { name: '生成任务' }));
+    fireEvent.click(await screen.findByRole('button', { name: '修复后重试' }));
+
+    await waitFor(() => expect(retryMediaGenerationJob).toHaveBeenCalledOnce());
+    expect(retryMediaGenerationJob).toHaveBeenCalledWith({
+      jobId: failedJobId,
+      projectId: project.projectId,
+    });
+  });
+
   it('starts the whole scene image run once and refreshes its durable progress', async () => {
     const running = scenePanelImageGenerationRunFixture('running');
     const getScenePanelImageGeneration = vi
@@ -3089,6 +3159,7 @@ function projectSpaceBridge(overrides: {
   >;
   readonly readImagePreview?: ProjectSpaceBridge['artifacts']['readImagePreview'];
   readonly readMediaPreview?: ProjectSpaceBridge['artifacts']['readMediaPreview'];
+  readonly retryMediaGenerationJob?: ProjectSpaceBridge['mediaGeneration']['retryJob'];
   readonly rejectScreenplayAgentCandidate?: NonNullable<
     ProjectSpaceBridge['narrative']['rejectScreenplayAgentCandidate']
   >;
@@ -3149,6 +3220,7 @@ function projectSpaceBridge(overrides: {
           projectId,
           promptTemplates: [],
         })),
+      retryJob: overrides.retryMediaGenerationJob ?? unsupported,
       savePreset: unsupported,
       savePromptTemplate: overrides.saveMediaPromptTemplate ?? unsupported,
     },

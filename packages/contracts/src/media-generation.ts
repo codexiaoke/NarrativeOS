@@ -20,6 +20,7 @@ export const MEDIA_GENERATION_SAVE_PROMPT_TEMPLATE_OPERATION =
 export const MEDIA_GENERATION_SAVE_PRESET_OPERATION = 'mediaGeneration.savePreset' as const;
 export const MEDIA_GENERATION_CREATE_JOB_OPERATION = 'mediaGeneration.createJob' as const;
 export const MEDIA_GENERATION_CANCEL_JOB_OPERATION = 'mediaGeneration.cancelJob' as const;
+export const MEDIA_GENERATION_RETRY_JOB_OPERATION = 'mediaGeneration.retryJob' as const;
 export const MEDIA_GENERATION_ADOPT_CANDIDATE_OPERATION = 'mediaGeneration.adoptCandidate' as const;
 
 export const MEDIA_GENERATION_GET_WORKSPACE_CHANNEL =
@@ -36,6 +37,7 @@ export const MEDIA_GENERATION_CREATE_JOB_CHANNEL =
   'narrativeos:media-generation:create-job' as const;
 export const MEDIA_GENERATION_CANCEL_JOB_CHANNEL =
   'narrativeos:media-generation:cancel-job' as const;
+export const MEDIA_GENERATION_RETRY_JOB_CHANNEL = 'narrativeos:media-generation:retry-job' as const;
 export const MEDIA_GENERATION_ADOPT_CANDIDATE_CHANNEL =
   'narrativeos:media-generation:adopt-candidate' as const;
 
@@ -458,6 +460,7 @@ const createJobPayloadSchema = z
 const cancelJobPayloadSchema = z
   .object({ jobId: stableIdSchema, projectId: projectIdSchema })
   .strict();
+const retryJobPayloadSchema = cancelJobPayloadSchema;
 const adoptCandidatePayloadSchema = z
   .object({
     assetId: stableIdSchema.nullable(),
@@ -531,6 +534,14 @@ export const mediaGenerationCancelJobResponseSchema = responseSchema(
   MEDIA_GENERATION_CANCEL_JOB_OPERATION,
   mediaGenerationJobSchema,
 );
+export const mediaGenerationRetryJobRequestSchema = requestSchema(
+  MEDIA_GENERATION_RETRY_JOB_OPERATION,
+  retryJobPayloadSchema,
+);
+export const mediaGenerationRetryJobResponseSchema = responseSchema(
+  MEDIA_GENERATION_RETRY_JOB_OPERATION,
+  mediaGenerationJobSchema,
+);
 export const mediaGenerationAdoptCandidateRequestSchema = requestSchema(
   MEDIA_GENERATION_ADOPT_CANDIDATE_OPERATION,
   adoptCandidatePayloadSchema,
@@ -578,6 +589,8 @@ export type MediaGenerationCancelJobRequest = z.infer<typeof mediaGenerationCanc
 export type MediaGenerationCancelJobResponse = z.infer<
   typeof mediaGenerationCancelJobResponseSchema
 >;
+export type MediaGenerationRetryJobRequest = z.infer<typeof mediaGenerationRetryJobRequestSchema>;
+export type MediaGenerationRetryJobResponse = z.infer<typeof mediaGenerationRetryJobResponseSchema>;
 export type MediaGenerationAdoptCandidateRequest = z.infer<
   typeof mediaGenerationAdoptCandidateRequestSchema
 >;
@@ -663,6 +676,18 @@ export function createMediaGenerationCancelJobRequest(
 ): MediaGenerationCancelJobRequest {
   return mediaGenerationCancelJobRequestSchema.parse({
     operation: MEDIA_GENERATION_CANCEL_JOB_OPERATION,
+    payload,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export function createMediaGenerationRetryJobRequest(
+  requestId: string,
+  payload: MediaGenerationRetryJobRequest['payload'],
+): MediaGenerationRetryJobRequest {
+  return mediaGenerationRetryJobRequestSchema.parse({
+    operation: MEDIA_GENERATION_RETRY_JOB_OPERATION,
     payload,
     protocolVersion: PROTOCOL_VERSION,
     requestId,

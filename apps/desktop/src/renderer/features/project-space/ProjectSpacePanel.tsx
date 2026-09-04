@@ -8596,25 +8596,36 @@ function UnifiedGenerationTaskList({
 }) {
   const [page, setPage] = useState(0);
   const [cancelingJobId, setCancelingJobId] = useState<string | null>(null);
-  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [retryingJobId, setRetryingJobId] = useState<string | null>(null);
+  const [taskError, setTaskError] = useState<string | null>(null);
   const pageCount = Math.max(1, Math.ceil(workspace.jobs.length / MEDIA_CATALOG_PAGE_SIZE));
   const visiblePage = Math.min(page, pageCount - 1);
   const jobs = workspace.jobs.slice(
     visiblePage * MEDIA_CATALOG_PAGE_SIZE,
     (visiblePage + 1) * MEDIA_CATALOG_PAGE_SIZE,
   );
-  const activeCount = workspace.jobs.filter(
-    (job) => !['canceled', 'completed', 'failed'].includes(job.status),
-  ).length;
+  const activeStatuses = ['canceling', 'collecting', 'preparing', 'queued', 'running', 'submitted'];
+  const retryableStatuses = ['failed', 'reconnect_required', 'unknown'];
+  const activeCount = workspace.jobs.filter((job) => activeStatuses.includes(job.status)).length;
   const cancelJob = (jobId: string): void => {
     if (cancelingJobId !== null) return;
     setCancelingJobId(jobId);
-    setCancelError(null);
+    setTaskError(null);
     void bridge.mediaGeneration
       .cancelJob({ jobId, projectId })
       .then(onWorkspaceChanged)
-      .catch((reason: unknown) => setCancelError(errorMessage(reason)))
+      .catch((reason: unknown) => setTaskError(errorMessage(reason)))
       .finally(() => setCancelingJobId(null));
+  };
+  const retryJob = (jobId: string): void => {
+    if (retryingJobId !== null) return;
+    setRetryingJobId(jobId);
+    setTaskError(null);
+    void bridge.mediaGeneration
+      .retryJob({ jobId, projectId })
+      .then(onWorkspaceChanged)
+      .catch((reason: unknown) => setTaskError(errorMessage(reason)))
+      .finally(() => setRetryingJobId(null));
   };
   return (
     <div className={css.stack}>
@@ -8647,7 +8658,7 @@ function UnifiedGenerationTaskList({
               </p>
               {latestAttempt?.errorMessage !== null &&
                 latestAttempt?.errorMessage !== undefined && <p>{latestAttempt.errorMessage}</p>}
-              {!['canceled', 'completed', 'failed'].includes(job.status) && (
+              {activeStatuses.includes(job.status) && (
                 <button
                   className={css.catalogAction}
                   disabled={cancelingJobId !== null}
@@ -8657,11 +8668,21 @@ function UnifiedGenerationTaskList({
                   {cancelingJobId === job.id ? '正在取消…' : '取消任务'}
                 </button>
               )}
+              {retryableStatuses.includes(job.status) && (
+                <button
+                  className={css.catalogAction}
+                  disabled={retryingJobId !== null}
+                  onClick={() => retryJob(job.id)}
+                  type="button"
+                >
+                  {retryingJobId === job.id ? '正在重新提交…' : '修复后重试'}
+                </button>
+              )}
             </ContentCard>
           );
         })
       )}
-      {cancelError !== null && <p className={css.inlineError}>{cancelError}</p>}
+      {taskError !== null && <p className={css.inlineError}>{taskError}</p>}
       <PreviewPagination
         ariaLabel="生成任务分页"
         onPageChange={setPage}

@@ -288,6 +288,34 @@ describe('media generation platform', () => {
     await expect(
       fixture.media.startAttempt({ jobId: notSubmitted.id, projectId: fixture.projectId }),
     ).rejects.toMatchObject({ code: 'CONFLICT' });
+    const failedJob = await fixture.media.createJob({
+      ...createInput,
+      idempotencyKey: randomUUID(),
+      role: 'back_full_body',
+    });
+    const failedAttempt = await fixture.media.startAttempt({
+      jobId: failedJob.id,
+      projectId: fixture.projectId,
+    });
+    await fixture.media.updateAttempt({
+      attemptId: failedAttempt.id,
+      errorCode: 'WORKFLOW_DEPENDENCY_MISSING',
+      errorMessage: '工作流缺少模型文件。',
+      progress: 0,
+      projectId: fixture.projectId,
+      status: 'failed',
+    });
+    await expect(
+      fixture.media.requestRetry(fixture.projectId, failedJob.id),
+    ).resolves.toMatchObject({ id: failedJob.id, status: 'failed' });
+    const retriedAttempt = await fixture.media.startAttempt({
+      jobId: failedJob.id,
+      projectId: fixture.projectId,
+    });
+    expect(retriedAttempt.attemptNumber).toBe(2);
+    await expect(fixture.media.requestRetry(fixture.projectId, job.id)).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
     await fixture.projects.close();
   });
 });

@@ -13,6 +13,7 @@ import type {
   MainAgentCharacterDesignSnapshot,
   MediaGenerationAdoptCandidateRequest,
   MediaGenerationCancelJobRequest,
+  MediaGenerationRetryJobRequest,
   MediaGenerationCreateJobRequest,
   MediaGenerationSavePresetRequest,
   MediaGenerationSavePromptTemplateRequest,
@@ -244,6 +245,9 @@ export interface ProjectSpaceBridge {
     ): Promise<MediaGenerationWorkspace['assets'][number]>;
     cancelJob(
       input: MediaGenerationCancelJobRequest['payload'],
+    ): Promise<MediaGenerationWorkspace['jobs'][number]>;
+    retryJob(
+      input: MediaGenerationRetryJobRequest['payload'],
     ): Promise<MediaGenerationWorkspace['jobs'][number]>;
     createJob(
       input: MediaGenerationCreateJobRequest['payload'],

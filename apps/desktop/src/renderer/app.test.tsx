@@ -231,6 +231,9 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
           projectId,
           promptTemplates: [],
         })),
+        retryJob: vi.fn(async () => {
+          throw new Error('Unexpected media generation retry');
+        }),
         savePreset: vi.fn(async () => {
           throw new Error('Unexpected media generation preset save');
         }),

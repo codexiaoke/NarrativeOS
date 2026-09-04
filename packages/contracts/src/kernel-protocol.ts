@@ -267,6 +267,8 @@ import {
   mediaGenerationAdoptCandidateResponseSchema,
   mediaGenerationCancelJobRequestSchema,
   mediaGenerationCancelJobResponseSchema,
+  mediaGenerationRetryJobRequestSchema,
+  mediaGenerationRetryJobResponseSchema,
   mediaGenerationCreateJobRequestSchema,
   mediaGenerationCreateJobResponseSchema,
   mediaGenerationGetWorkspaceRequestSchema,
@@ -611,6 +613,7 @@ export const kernelRequestSchema = z.union([
   mediaGenerationSavePresetRequestSchema,
   mediaGenerationCreateJobRequestSchema,
   mediaGenerationCancelJobRequestSchema,
+  mediaGenerationRetryJobRequestSchema,
   mediaGenerationAdoptCandidateRequestSchema,
 ]);
 
@@ -789,6 +792,7 @@ export const kernelResponseSchema = z.union([
   mediaGenerationSavePresetResponseSchema,
   mediaGenerationCreateJobResponseSchema,
   mediaGenerationCancelJobResponseSchema,
+  mediaGenerationRetryJobResponseSchema,
   mediaGenerationAdoptCandidateResponseSchema,
 ]);
 
