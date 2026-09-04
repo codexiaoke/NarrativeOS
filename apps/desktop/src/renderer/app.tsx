@@ -232,6 +232,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const [projectSpaceFocusRequest, setProjectSpaceFocusRequest] =
     useState<ProjectSpaceFocusRequest | null>(null);
   const [projectSpaceOpen, setProjectSpaceOpen] = useState(true);
+  const [projectSpaceExpanded, setProjectSpaceExpanded] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('general');
   const [submitShortcut, setSubmitShortcut] = useState(() =>
     readComposerSubmitShortcut(window.localStorage),
@@ -844,6 +845,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
         detailsAvailable={selectedProject !== undefined}
         detailsOwnerId="project-space"
         detailsOpen={projectSpaceOpen && selectedProject !== undefined}
+        detailsExpanded={projectSpaceExpanded}
         sessionBlank={selectedSession?.blank ?? true}
         sessionId={selectedSession?.id}
         conversation={conversation}
@@ -860,7 +862,12 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
                       providerId: modelCatalog.selection.provider,
                     },
                   })}
-              onClose={() => setProjectSpaceOpen(false)}
+              expanded={projectSpaceExpanded}
+              onClose={() => {
+                setProjectSpaceExpanded(false);
+                setProjectSpaceOpen(false);
+              }}
+              onExpandedChange={setProjectSpaceExpanded}
               onOpenModelSettings={() => {
                 setSettingsSection('models');
                 setSettingsOpen(true);

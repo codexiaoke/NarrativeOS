@@ -60,12 +60,14 @@ import css from './ProjectSpacePanel.module.css';
 export interface ProjectSpacePanelProps {
   readonly bridge: ProjectSpaceBridge;
   readonly contentRevision?: number;
+  readonly expanded?: boolean;
   readonly focusRequest?: ProjectSpaceFocusRequest | null;
   readonly modelSelection?: {
     readonly modelId: string;
     readonly providerId: string;
   };
   readonly onClose: () => void;
+  readonly onExpandedChange?: (expanded: boolean) => void;
   readonly onOpenModelSettings?: () => void;
   readonly project: ProjectSummary;
   readonly topInset?: number;
@@ -129,9 +131,11 @@ type ViewState =
 export function ProjectSpacePanel({
   bridge,
   contentRevision = 0,
+  expanded: controlledExpanded,
   focusRequest = null,
   modelSelection,
   onClose,
+  onExpandedChange,
   onOpenModelSettings,
   project,
   topInset = 0,
@@ -139,7 +143,7 @@ export function ProjectSpacePanel({
   const [moduleId, setModuleId] = useState<ProjectSpaceModuleId>('story');
   const [tabId, setTabId] = useState<ProjectSpaceTabId>('overview');
   const [interactionMode, setInteractionMode] = useState<InteractionMode>('follow');
-  const [expanded, setExpanded] = useState(false);
+  const [localExpanded, setLocalExpanded] = useState(false);
   const [moduleMenuOpen, setModuleMenuOpen] = useState(false);
   const [storyboardSceneId, setStoryboardSceneId] = useState<string | null>(null);
   const [activeFocus, setActiveFocus] = useState<ProjectSpaceFocusRequest | null>(null);
@@ -185,6 +189,14 @@ export function ProjectSpacePanel({
       ? (storyboardSceneId ?? 'auto')
       : 'project'
   }`;
+  const expanded = controlledExpanded ?? localExpanded;
+  const setExpanded = useCallback(
+    (nextExpanded: boolean): void => {
+      if (controlledExpanded === undefined) setLocalExpanded(nextExpanded);
+      onExpandedChange?.(nextExpanded);
+    },
+    [controlledExpanded, onExpandedChange],
+  );
 
   useEffect(() => {
     activeViewKey.current = viewKey;
@@ -227,7 +239,7 @@ export function ProjectSpacePanel({
     setActiveFocus(null);
     setPendingFocus(null);
     setReloadRevision((current) => current + 1);
-  }, [project.projectId]);
+  }, [project.projectId, setExpanded]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -236,7 +248,7 @@ export function ProjectSpacePanel({
     };
     window.addEventListener('keydown', closeExpandedView);
     return () => window.removeEventListener('keydown', closeExpandedView);
-  }, [expanded]);
+  }, [expanded, setExpanded]);
 
   useEffect(() => {
     if (
@@ -792,7 +804,7 @@ export function ProjectSpacePanel({
           <IconButton
             active={expanded}
             label={expanded ? '退出专注模式' : '打开专注模式'}
-            onClick={() => setExpanded((current) => !current)}
+            onClick={() => setExpanded(!expanded)}
           >
             <ExpandIcon />
           </IconButton>

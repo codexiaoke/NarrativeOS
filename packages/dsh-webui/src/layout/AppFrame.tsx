@@ -57,6 +57,7 @@ export interface AppFrameProps {
   useStore: SelectorHook<AppFrameLayoutState>;
   useSessions: SelectorHook<AppFrameSessionState>;
   actions: AppFrameLayoutActions;
+  detailsExpanded?: boolean | undefined;
   renderSlot<K extends keyof AppFrameSlotProps>(key: K, props: AppFrameSlotProps[K]): ReactNode;
 }
 
@@ -138,7 +139,13 @@ function DragHandle(props: {
 }
 
 /** The three-column frame (see module doc). */
-export function AppFrame({ useStore, useSessions, actions, renderSlot }: AppFrameProps) {
+export function AppFrame({
+  useStore,
+  useSessions,
+  actions,
+  detailsExpanded = false,
+  renderSlot,
+}: AppFrameProps) {
   const panels = useStore((s) => s);
   const detailsSession = useSessions((s) => {
     const current = s.current;
@@ -192,11 +199,20 @@ export function AppFrame({ useStore, useSessions, actions, renderSlot }: AppFram
     : panels.sidebar === 0
       ? SIDEBAR_DEFAULT
       : panels.sidebar;
-  const cols = computeColumns(
+  const standardCols = computeColumns(
     viewport,
     sidebarPreference,
     detailsSession === undefined ? 0 : panels.details,
   );
+  const expandedSidebar = computeColumns(viewport, sidebarPreference, 0).sidebar;
+  const cols =
+    detailsExpanded && detailsSession !== undefined
+      ? {
+          sidebar: expandedSidebar,
+          center: 0,
+          details: Math.max(0, viewport - expandedSidebar),
+        }
+      : standardCols;
   const colsRef = useRef(cols);
   colsRef.current = cols;
 
@@ -239,6 +255,7 @@ export function AppFrame({ useStore, useSessions, actions, renderSlot }: AppFram
       style={{ gridTemplateColumns: `${cols.sidebar}px minmax(0, 1fr) ${cols.details}px` }}
       data-sidebar-collapsed={sidebarCollapsed || undefined}
       data-details-collapsed={cols.details === 0 || undefined}
+      data-details-expanded={detailsExpanded || undefined}
       data-dragging={dragging || undefined}
     >
       <div className={css.sidebarCol}>
@@ -274,7 +291,7 @@ export function AppFrame({ useStore, useSessions, actions, renderSlot }: AppFram
           onEnd={onDragEnd}
         />
       )}
-      {cols.details > 0 && (
+      {cols.details > 0 && !detailsExpanded && (
         <DragHandle
           side="details"
           left={viewport - cols.details}

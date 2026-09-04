@@ -22,6 +22,7 @@ export interface DshAppFrameProps {
   detailsAvailable?: boolean | undefined;
   detailsOwnerId?: string | undefined;
   detailsOpen?: boolean | undefined;
+  detailsExpanded?: boolean | undefined;
   renderSidebar(props: AppFrameSidebarProps & { toggleSidebar(): void }): ReactNode;
   conversation: ReactNode;
   details?: ReactNode;
@@ -92,6 +93,7 @@ export function DshAppFrame(props: DshAppFrameProps) {
   return (
     <AppFrame
       actions={actions}
+      detailsExpanded={props.detailsExpanded}
       renderSlot={(key, ownerProps) => {
         if (key === 'sidebar') {
           return props.renderSidebar({

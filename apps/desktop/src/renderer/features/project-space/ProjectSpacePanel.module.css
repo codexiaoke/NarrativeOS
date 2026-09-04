@@ -7,15 +7,6 @@
   background: var(--nos-sys-color-background-shell);
 }
 
-.root[data-expanded] {
-  position: fixed;
-  z-index: var(--nos-z-overlay);
-  inset: 0 0 0 auto;
-  width: min(980px, calc(100vw - 248px));
-  border-left: 1px solid var(--nos-sys-color-border-strong);
-  box-shadow: var(--nos-shadow-overlay);
-}
-
 .header {
   display: flex;
   min-height: 68px;
@@ -2057,10 +2048,6 @@
 }
 
 @media (max-width: 780px) {
-  .root[data-expanded] {
-    width: 100vw;
-  }
-
   .root[data-expanded] .collectionExplorer {
     grid-template-columns: minmax(0, 1fr);
   }
