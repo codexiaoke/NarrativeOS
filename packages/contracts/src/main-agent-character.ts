@@ -119,8 +119,8 @@ export const mainAgentCharacterRelationshipSchema = z
 
 export const mainAgentCharacterDesignContentSchema = z
   .object({
-    characters: z.array(mainAgentCharacterDesignItemSchema).min(2).max(12),
-    relationships: z.array(mainAgentCharacterRelationshipSchema).min(1).max(48),
+    characters: z.array(mainAgentCharacterDesignItemSchema).min(2).max(240),
+    relationships: z.array(mainAgentCharacterRelationshipSchema).min(1).max(1_000),
     summary: z.string().trim().min(1).max(2_000),
   })
   .strict();
@@ -143,10 +143,10 @@ export const mainAgentCharacterDesignSnapshotSchema = z
 
 export const mainAgentCharacterCommitResultSchema = z
   .object({
-    characterCount: z.number().int().min(2).max(12),
+    characterCount: z.number().int().min(2).max(240),
     committedAt: z.iso.datetime(),
     completionLevel: z.literal('full_character_design'),
-    relationshipCount: z.number().int().min(1).max(48),
+    relationshipCount: z.number().int().min(1).max(1_000),
     skillName: mainAgentCharacterSkillNameSchema,
     skillVersion: z.string().trim().min(1).max(80),
     version: z.number().int().min(1),

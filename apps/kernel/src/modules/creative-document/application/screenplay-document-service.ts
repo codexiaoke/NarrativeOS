@@ -126,6 +126,7 @@ export class ScreenplayDocumentService {
     const content = normalizeEpisodeContent(
       draft,
       storyEpisode,
+      storyContent.completeStory.seasons,
       storyline,
       project,
       new Set(characterContent.characters.map((character) => character.characterKey)),
@@ -270,6 +271,7 @@ export class ScreenplayDocumentService {
 function normalizeEpisodeContent(
   draft: MainAgentScreenplayEpisodeDraft,
   storyEpisode: CompleteStoryDocument['episodes'][number],
+  seasons: CompleteStoryDocument['seasons'],
   storyline: StorylineDocument,
   project: ProjectDetails,
   characterKeys: ReadonlySet<string>,
@@ -391,7 +393,8 @@ function normalizeEpisodeContent(
     exitState: storyEpisode.stateChange,
     nextQuestion: storyEpisode.closingHook,
     scenes,
-    seasonNumber: storyEpisode.seasonNumber ?? 1,
+    seasonNumber:
+      storyEpisode.seasonNumber ?? resolveSeasonNumber(seasons, storyEpisode.episodeNumber),
     status: 'formal',
     targetDurationSeconds:
       structure.kind === 'series'
@@ -399,6 +402,18 @@ function normalizeEpisodeContent(
         : structure.targetDurationSeconds,
     title: storyEpisode.title,
   });
+}
+
+function resolveSeasonNumber(
+  seasons: CompleteStoryDocument['seasons'],
+  episodeNumber: number,
+): number {
+  return (
+    seasons?.find(
+      (season) =>
+        episodeNumber >= season.startEpisodeNumber && episodeNumber <= season.endEpisodeNumber,
+    )?.seasonNumber ?? 1
+  );
 }
 
 function dependency(kind: string, document: CreativeDocument) {

@@ -40,7 +40,7 @@ const characterToolItemSchema =
     .strict();
 const charactersWriteContentSchema =
   creativeDocumentWriteCharactersRequestSchema.shape.payload.shape.content
-    .extend({ characters: z.array(characterToolItemSchema).min(2).max(12) })
+    .extend({ characters: z.array(characterToolItemSchema).min(2).max(240) })
     .strict();
 
 export const storyWriteArgumentsSchema = creativeDocumentWriteStoryRequestSchema.shape.payload

@@ -31,8 +31,9 @@ const storyToolSetupPayoffSchema =
         completeStoryDocumentSchema.shape.causalSpine.shape.setupPayoffs.element.shape.payoffEpisode.optional(),
     })
     .strict();
-const storyToolCompleteStorySchema = completeStoryDocumentSchema
-  .extend({
+const storyToolCompleteStorySchema = z
+  .object({
+    ...completeStoryDocumentSchema.shape,
     causalSpine: completeStoryDocumentSchema.shape.causalSpine
       .extend({
         setupPayoffs: z.array(storyToolSetupPayoffSchema).min(1).max(24),

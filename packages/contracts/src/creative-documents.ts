@@ -73,13 +73,13 @@ export const storyDocumentWriteContentSchema = storyDocumentContentSchema.extend
 });
 export const characterDocumentContentSchema = z
   .object({
-    characters: z.array(mainAgentCharacterDesignItemSchema).min(2).max(12),
+    characters: z.array(mainAgentCharacterDesignItemSchema).min(2).max(240),
     summary: mainAgentCharacterDesignContentSchema.shape.summary,
   })
   .strict();
 export const characterRelationshipDocumentContentSchema = z
   .object({
-    relationships: z.array(mainAgentCharacterRelationshipSchema).min(1).max(48),
+    relationships: z.array(mainAgentCharacterRelationshipSchema).min(1).max(1_000),
   })
   .strict();
 export const episodeStorylineDocumentContentSchema = z
@@ -240,6 +240,7 @@ export const storyDocumentPatchSchema = z
           )
           .max(1_000)
           .optional(),
+        seasons: completeStoryDocumentSchema.shape.seasons,
         synopsis: completeStoryDocumentSchema.shape.synopsis.optional(),
       })
       .strict()

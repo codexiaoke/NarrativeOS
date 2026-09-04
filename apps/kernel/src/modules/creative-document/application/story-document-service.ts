@@ -273,6 +273,9 @@ function applyStoryPatch(current: StoryDocumentContent, changes: StoryDocumentPa
         ...episode,
         ...(byEpisode.get(episode.episodeNumber) ?? {}),
       })),
+      ...(completeStoryChanges?.seasons === undefined
+        ? {}
+        : { seasons: completeStoryChanges.seasons }),
       ...(completeStoryChanges?.synopsis === undefined
         ? {}
         : { synopsis: completeStoryChanges.synopsis }),

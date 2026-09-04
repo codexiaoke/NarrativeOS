@@ -836,6 +836,19 @@ function storyContent(): StoryDocumentWriteContent {
           title: '失时',
         },
       ],
+      seasons: [
+        {
+          centralConflict: '林钟必须在保留私人记忆与归还公共时间之间持续作出选择。',
+          climax: '第一集结尾，林钟亲手拆下保存父亲记忆的发条。',
+          endEpisodeNumber: 1,
+          endingState: '全城时间恢复连续流动，林钟接受父亲的记忆无法继续被占有。',
+          nextSeasonHook: null,
+          seasonGoal: '查明全城失时的真相，并让公共时间重新属于每个人。',
+          seasonNumber: 1,
+          startEpisodeNumber: 1,
+          title: '归还时间',
+        },
+      ],
       synopsis:
         '林钟师发现全城每夜都会丢失同一分钟与相关记忆。他沿着钟表的异常声追到父亲封存的中央钟室，看见父亲为保住两人最后一段回忆，让整座城市持续付出时间。在留住父亲与归还全城之间，他选择拆掉发条，失去那段记忆，也让所有钟重新向前。',
     },
