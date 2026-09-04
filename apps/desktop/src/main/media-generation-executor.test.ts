@@ -1,0 +1,401 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import { PROTOCOL_VERSION, type WorkflowManifest } from '@narrativeos/contracts';
+import type { Logger } from '@narrativeos/diagnostics';
+import type { KernelClient } from '@narrativeos/kernel-client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { ComfyApiProxyManager } from './comfy-api-proxy-manager';
+import type { ComfyUiConnector } from './comfyui-connector';
+import type { CredentialBroker } from './credential-broker';
+import { ComfyUiMediaGenerationExecutor } from './media-generation-executor';
+
+const ids = Array.from(
+  { length: 20 },
+  (_, index) => `91000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+);
+const id = (index: number): string => ids[index] ?? ids[0] ?? '';
+const projectId = id(0);
+const jobId = id(1);
+const attemptId = id(2);
+const sha256 = 'a'.repeat(64);
+const temporaryRoots: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(
+    temporaryRoots.splice(0).map((root) => rm(root, { force: true, recursive: true })),
+  );
+});
+
+describe('ComfyUiMediaGenerationExecutor', () => {
+  it('submits a published workflow, maps prompts and imports eligible outputs', async () => {
+    const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), 'nos-media-executor-'));
+    temporaryRoots.push(temporaryRoot);
+    const requests: Array<{ operation: string; payload: Record<string, unknown> }> = [];
+    let submittedGraph: Record<string, unknown> | undefined;
+    const kernelClient = createKernelClient(requests);
+    const connector = {
+      createClient: vi.fn(() => ({
+        submit: vi.fn(async (graph: Record<string, unknown>) => {
+          submittedGraph = graph;
+          return {
+            cancel: vi.fn(async () => undefined),
+            id: 'comfy-job-1',
+            outputs: [
+              {
+                contentType: 'image/png',
+                name: 'ComfyUI_00001_.png',
+                nodeId: '4',
+                toFile: async (destination: string) => {
+                  await writeFile(destination, Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]));
+                  return destination;
+                },
+              },
+            ],
+            result: vi.fn(async () => ({ status: 'success' })),
+          };
+        }),
+        workflows: { fromJson: (graph: Record<string, unknown>) => graph },
+      })),
+    };
+    const executor = createExecutor({ connector, kernelClient, temporaryRoot });
+
+    executor.execute(jobId, projectId);
+
+    await vi.waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.operation === 'internal.mediaGeneration.updateAttempt' &&
+            request.payload.status === 'completed',
+        ),
+      ).toBe(true);
+    });
+    expect(submittedGraph).toMatchObject({
+      '1': { inputs: { text: '雨夜车站里的林晚秋，电影感写实摄影' } },
+      '2': { inputs: { text: '低清晰度，人物变形' } },
+      '3': { inputs: { batch_size: 3 } },
+    });
+    expect(requests.map((request) => request.operation)).toEqual(
+      expect.arrayContaining(['artifact.import', 'internal.mediaGeneration.addCandidate']),
+    );
+    expect(connector.createClient).toHaveBeenCalledWith('http://127.0.0.1:8189', undefined);
+    await expect(readFile(path.join(temporaryRoot, jobId, attemptId))).rejects.toThrow();
+  });
+
+  it('records a Chinese actionable failure when the workflow is not published', async () => {
+    const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), 'nos-media-executor-'));
+    temporaryRoots.push(temporaryRoot);
+    const requests: Array<{ operation: string; payload: Record<string, unknown> }> = [];
+    const kernelClient = createKernelClient(requests, false);
+    const executor = createExecutor({
+      connector: { createClient: vi.fn() },
+      kernelClient,
+      temporaryRoot,
+    });
+
+    executor.execute(jobId, projectId);
+
+    await vi.waitFor(() => {
+      expect(
+        requests.find(
+          (request) =>
+            request.operation === 'internal.mediaGeneration.updateAttempt' &&
+            request.payload.status === 'failed',
+        )?.payload,
+      ).toMatchObject({
+        errorCode: 'WORKFLOW_NOT_PUBLISHED',
+        errorMessage: '所选工作流尚未完成真实试跑并发布。',
+      });
+    });
+  });
+});
+
+function createExecutor(input: {
+  readonly connector: object;
+  readonly kernelClient: KernelClient;
+  readonly temporaryRoot: string;
+}) {
+  return new ComfyUiMediaGenerationExecutor({
+    connector: input.connector as ComfyUiConnector,
+    credentialBroker: {
+      delete: vi.fn(),
+      getStatus: vi.fn(),
+      resolve: vi.fn(),
+      save: vi.fn(),
+    } as unknown as CredentialBroker,
+    kernelClient: input.kernelClient,
+    logger: logger(),
+    proxyManager: {
+      ensureLocalProxy: vi.fn(async () => undefined),
+    } as unknown as ComfyApiProxyManager,
+    temporaryRoot: input.temporaryRoot,
+  });
+}
+
+function createKernelClient(
+  requests: Array<{ operation: string; payload: Record<string, unknown> }>,
+  published = true,
+): KernelClient {
+  const request = vi.fn(
+    async (message: { operation: string; payload: Record<string, unknown>; requestId: string }) => {
+      requests.push({ operation: message.operation, payload: message.payload });
+      return responseFor(message, published);
+    },
+  );
+  return { close: vi.fn(), request } as unknown as KernelClient;
+}
+
+function responseFor(
+  message: { operation: string; payload: Record<string, unknown>; requestId: string },
+  published: boolean,
+): unknown {
+  const success = (result: unknown) => ({
+    ok: true as const,
+    operation: message.operation,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId: message.requestId,
+    result,
+  });
+  if (message.operation === 'internal.mediaGeneration.startAttempt') {
+    return success(attempt('submitted'));
+  }
+  if (message.operation === 'mediaGeneration.getWorkspace') return success(workspace());
+  if (message.operation === 'execution.getWorkflowCatalog') {
+    return success({
+      candidates: [],
+      dependencyReviews: [],
+      isTruncated: false,
+      profiles: published ? [profile()] : [],
+      projectId,
+      validationReports: [],
+    });
+  }
+  if (message.operation === 'internal.artifact.readWorkflow') {
+    return success({ artifactId: id(8), json: workflowGraph(), sha256 });
+  }
+  if (message.operation === 'internal.mediaGeneration.updateAttempt') {
+    return success(attempt(message.payload.status as string));
+  }
+  if (message.operation === 'artifact.import') {
+    return success({
+      artifactId: id(9),
+      byteSize: 8,
+      displayName: '01-ComfyUI_00001_.png',
+      importedAt: '2026-09-04T10:00:00.000Z',
+      mediaType: 'image/png',
+      sha256,
+      state: 'active',
+      storeId: `project:${projectId}`,
+      trashedAt: null,
+    });
+  }
+  if (message.operation === 'internal.mediaGeneration.addCandidate') {
+    return success({
+      artifactId: id(9),
+      createdAt: '2026-09-04T10:00:00.000Z',
+      height: null,
+      id: id(10),
+      jobId,
+      mediaKind: 'image',
+      mediaType: 'image/png',
+      ordinal: 0,
+      sha256,
+      status: 'pending',
+      width: null,
+    });
+  }
+  throw new Error(`Unexpected operation: ${message.operation}`);
+}
+
+function workspace() {
+  return {
+    assets: [],
+    bindings: [],
+    connections: [
+      {
+        baseUrl: 'http://192.168.1.100:8288',
+        capabilitySnapshot: {},
+        connectorType: 'comfyui',
+        createdAt: '2026-09-04T10:00:00.000Z',
+        credentialConfigured: false,
+        deploymentMode: 'local',
+        id: id(3),
+        isDefault: true,
+        lastCheckedAt: '2026-09-04T10:00:00.000Z',
+        name: '局域网 ComfyUI',
+        proxyUrl: 'http://127.0.0.1:8189',
+        status: 'available',
+        updatedAt: '2026-09-04T10:00:00.000Z',
+      },
+    ],
+    jobs: [job()],
+    presets: [
+      {
+        createdAt: '2026-09-04T10:00:00.000Z',
+        current: {
+          changeSummary: '测试预设',
+          connectionId: id(3),
+          createdAt: '2026-09-04T10:00:00.000Z',
+          defaultParameters: {},
+          parentVersionId: null,
+          promptTemplateVersionId: id(5),
+          supportedTargetTypes: ['character'],
+          version: 1,
+          versionId: id(6),
+          workflowProfileVersionId: id(7),
+        },
+        id: id(4),
+        mediaKind: 'image',
+        name: '人物定妆图',
+        projectId,
+        updatedAt: '2026-09-04T10:00:00.000Z',
+      },
+    ],
+    projectId,
+    promptTemplates: [],
+  };
+}
+
+function job() {
+  return {
+    attempts: [],
+    candidates: [],
+    connectorType: 'comfyui',
+    contextSnapshot: { characterId: 'lin-wanqiu' },
+    createdAt: '2026-09-04T10:00:00.000Z',
+    effectiveNegativePrompt: '低清晰度，人物变形',
+    effectivePositivePrompt: '雨夜车站里的林晚秋，电影感写实摄影',
+    finishedAt: null,
+    id: jobId,
+    parametersSnapshot: { candidateCount: 3 },
+    presetVersionId: id(6),
+    projectId,
+    role: '正面全身图',
+    status: 'queued',
+    targetId: 'lin-wanqiu',
+    targetType: 'character',
+    updatedAt: '2026-09-04T10:00:00.000Z',
+    workflowProfileVersionId: id(7),
+  };
+}
+
+function attempt(status: string) {
+  return {
+    attemptNumber: 1,
+    errorCode: status === 'failed' ? 'WORKFLOW_NOT_PUBLISHED' : null,
+    errorMessage: status === 'failed' ? '所选工作流尚未完成真实试跑并发布。' : null,
+    externalJobId: status === 'submitted' ? null : 'comfy-job-1',
+    externalMetadata: {},
+    finishedAt: ['canceled', 'completed', 'failed'].includes(status)
+      ? '2026-09-04T10:01:00.000Z'
+      : null,
+    id: attemptId,
+    jobId,
+    progress: status === 'completed' ? 1 : 0,
+    startedAt: '2026-09-04T10:00:00.000Z',
+    status,
+  };
+}
+
+function profile() {
+  return {
+    capability: manifest().capability,
+    candidateId: id(11),
+    contentHash: sha256,
+    createdAt: '2026-09-04T10:00:00.000Z',
+    createdBy: 'user',
+    dependencyReviewIds: [],
+    manifest: manifest(),
+    profileId: id(12),
+    profileVersionId: id(7),
+    projectId,
+    publishedAt: '2026-09-04T10:00:00.000Z',
+    revocation: null,
+    status: 'published',
+    validationReportId: id(13),
+    version: 1,
+  };
+}
+
+function manifest(): WorkflowManifest {
+  return {
+    apiWorkflowArtifact: { artifactId: id(8), expectedSha256: sha256 },
+    authorWorkflowArtifact: { artifactId: id(14), expectedSha256: 'b'.repeat(64) },
+    capability: {
+      cancellation: 'reliable',
+      controlCapabilities: ['character_reference'],
+      maximumHeightPixels: 2048,
+      maximumReferenceCount: 4,
+      maximumWidthPixels: 2048,
+      privacyModes: ['local_only'],
+      scopes: ['single_shot'],
+      targetMedia: ['still_image'],
+    },
+    compatibility: {
+      adapterContractVersion: 1,
+      maximumRuntimeVersion: null,
+      minimumRuntimeVersion: '0.3.0',
+      runtimeKind: 'comfyui',
+    },
+    dependencies: [],
+    displayName: '人物定妆图工作流',
+    inputSlots: [
+      {
+        inputName: 'text',
+        nodeId: '1',
+        required: true,
+        slotId: 'positive_prompt',
+        valueType: 'text',
+      },
+      {
+        inputName: 'text',
+        nodeId: '2',
+        required: false,
+        slotId: 'negative_prompt',
+        valueType: 'text',
+      },
+    ],
+    knownLimitations: [],
+    outputSlots: [
+      {
+        candidateEligible: true,
+        mediaType: 'image/png',
+        nodeId: '4',
+        outputIndex: 0,
+        quantityMaximum: 8,
+        slotId: 'primary_image',
+      },
+    ],
+    permissions: {
+      customEndpoint: false,
+      externalApi: false,
+      networkAccess: false,
+      projectFileRead: false,
+      projectFileWrite: false,
+    },
+    reproducibility: 'seed_replayable',
+    schemaVersion: 1,
+  };
+}
+
+function workflowGraph(): Record<string, unknown> {
+  return {
+    '1': { class_type: 'CLIPTextEncode', inputs: { text: '旧正向提示词' } },
+    '2': { class_type: 'CLIPTextEncode', inputs: { text: '旧反向提示词' } },
+    '3': { class_type: 'EmptyLatentImage', inputs: { batch_size: 1 } },
+    '4': { class_type: 'SaveImage', inputs: { images: ['3', 0] } },
+  };
+}
+
+function logger(): Logger {
+  return {
+    debug: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    withContext: vi.fn(),
+  } as unknown as Logger;
+}

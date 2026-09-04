@@ -350,11 +350,20 @@ import {
   mediaGenerationSaveConnectionRequestSchema,
   mediaGenerationSavePresetRequestSchema,
   mediaGenerationSavePromptTemplateRequestSchema,
+  kernelRequestSchema,
   systemHealthResultSchema,
   type ProtocolError,
 } from '@narrativeos/contracts';
 import {
+  INTERNAL_ARTIFACT_READ_WORKFLOW_OPERATION,
+  INTERNAL_MEDIA_GENERATION_ADD_CANDIDATE_OPERATION,
+  INTERNAL_MEDIA_GENERATION_START_ATTEMPT_OPERATION,
+  INTERNAL_MEDIA_GENERATION_UPDATE_ATTEMPT_OPERATION,
+  internalArtifactReadWorkflowRequestSchema,
   internalArtifactImportRequestSchema,
+  internalMediaGenerationAddCandidateRequestSchema,
+  internalMediaGenerationStartAttemptRequestSchema,
+  internalMediaGenerationUpdateAttemptRequestSchema,
   internalKernelRequestSchema,
   internalKernelResponseSchema,
   type InternalKernelRequest,
@@ -871,6 +880,15 @@ export async function createKernelService(options: {
     const input = internalArtifactImportRequestSchema.shape.payload.parse(payload);
     return artifacts.importArtifact(input);
   });
+  queryBus.register(INTERNAL_ARTIFACT_READ_WORKFLOW_OPERATION, async (payload) => {
+    const input = internalArtifactReadWorkflowRequestSchema.shape.payload.parse(payload);
+    const resolved = await artifacts.readVerifiedJsonArtifact(input.projectId, input.artifactId);
+    return {
+      artifactId: resolved.artifact.artifactId,
+      json: JSON.parse(resolved.text) as Readonly<Record<string, unknown>>,
+      sha256: resolved.artifact.sha256,
+    };
+  });
   queryBus.register(ARTIFACT_LIST_OPERATION, async (payload) => {
     const input = artifactListRequestSchema.shape.payload.parse(payload);
     return { items: await artifacts.listArtifacts(input.projectId, input.state, input.limit) };
@@ -914,6 +932,29 @@ export async function createKernelService(options: {
   commandBus.register(MEDIA_GENERATION_CREATE_JOB_OPERATION, async (payload) => {
     return mediaGeneration.createJob(
       mediaGenerationCreateJobRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(INTERNAL_MEDIA_GENERATION_START_ATTEMPT_OPERATION, async (payload) => {
+    return mediaGeneration.startAttempt(
+      internalMediaGenerationStartAttemptRequestSchema.shape.payload.parse(payload),
+    );
+  });
+  commandBus.register(INTERNAL_MEDIA_GENERATION_UPDATE_ATTEMPT_OPERATION, async (payload) => {
+    const input = internalMediaGenerationUpdateAttemptRequestSchema.shape.payload.parse(payload);
+    return mediaGeneration.updateAttempt({
+      attemptId: input.attemptId,
+      ...(input.errorCode === undefined ? {} : { errorCode: input.errorCode }),
+      ...(input.errorMessage === undefined ? {} : { errorMessage: input.errorMessage }),
+      ...(input.externalJobId === undefined ? {} : { externalJobId: input.externalJobId }),
+      ...(input.externalMetadata === undefined ? {} : { externalMetadata: input.externalMetadata }),
+      progress: input.progress,
+      projectId: input.projectId,
+      status: input.status,
+    });
+  });
+  commandBus.register(INTERNAL_MEDIA_GENERATION_ADD_CANDIDATE_OPERATION, async (payload) => {
+    return mediaGeneration.addCandidate(
+      internalMediaGenerationAddCandidateRequestSchema.shape.payload.parse(payload),
     );
   });
   commandBus.register(MEDIA_GENERATION_CANCEL_JOB_OPERATION, async (payload) => {
@@ -1715,9 +1756,8 @@ async function handleRequest(
       operation: request.operation,
       requestId: request.requestId,
     });
-    if (request.operation !== ARTIFACT_IMPORT_OPERATION) {
-      return createKernelErrorResponse(request, protocolError);
-    }
+    const publicRequest = kernelRequestSchema.safeParse(request);
+    if (publicRequest.success) return createKernelErrorResponse(publicRequest.data, protocolError);
 
     return internalKernelResponseSchema.parse({
       error: protocolError,
@@ -1785,6 +1825,9 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
   return (
     operation === AI_PROVIDER_SET_TEXT_MODEL_SETTINGS_OPERATION ||
     operation === ARTIFACT_IMPORT_OPERATION ||
+    operation === INTERNAL_MEDIA_GENERATION_START_ATTEMPT_OPERATION ||
+    operation === INTERNAL_MEDIA_GENERATION_UPDATE_ATTEMPT_OPERATION ||
+    operation === INTERNAL_MEDIA_GENERATION_ADD_CANDIDATE_OPERATION ||
     operation === ARTIFACT_RESTORE_OPERATION ||
     operation === ARTIFACT_TRASH_OPERATION ||
     operation === MEDIA_GENERATION_SAVE_CONNECTION_OPERATION ||

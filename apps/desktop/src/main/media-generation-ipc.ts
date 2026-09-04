@@ -53,10 +53,12 @@ import { KernelClientError, type KernelClient } from '@narrativeos/kernel-client
 import { ComfyApiProxyManagerError, type ComfyApiProxyManager } from './comfy-api-proxy-manager';
 import { ComfyUiConnectorError, type ComfyUiConnector } from './comfyui-connector';
 import { CredentialBrokerError, type CredentialBroker } from './credential-broker';
+import type { MediaGenerationJobExecutor } from './media-generation-executor';
 
 export interface MediaGenerationIpcDependencies {
   readonly connector: ComfyUiConnector;
   readonly credentialBroker: CredentialBroker;
+  readonly jobExecutor?: MediaGenerationJobExecutor;
   readonly proxyManager: ComfyApiProxyManager;
 }
 
@@ -268,9 +270,12 @@ export function registerMediaGenerationIpc(
       );
     }
     try {
-      return mediaGenerationCreateJobResponseSchema.parse(
+      const response = mediaGenerationCreateJobResponseSchema.parse(
         await kernelClient.request(createMediaGenerationCreateJobRequest(requestId, parsed.data)),
       );
+      if (response.ok)
+        dependencies?.jobExecutor?.execute(response.result.id, response.result.projectId);
+      return response;
     } catch (error) {
       const protocolError = mapProtocolError(error, requestId);
       logFailure(logger, MEDIA_GENERATION_CREATE_JOB_OPERATION, protocolError, requestId);
@@ -289,9 +294,11 @@ export function registerMediaGenerationIpc(
       );
     }
     try {
-      return mediaGenerationCancelJobResponseSchema.parse(
+      const response = mediaGenerationCancelJobResponseSchema.parse(
         await kernelClient.request(createMediaGenerationCancelJobRequest(requestId, parsed.data)),
       );
+      if (response.ok) await dependencies?.jobExecutor?.cancel(response.result.id);
+      return response;
     } catch (error) {
       const protocolError = mapProtocolError(error, requestId);
       logFailure(logger, MEDIA_GENERATION_CANCEL_JOB_OPERATION, protocolError, requestId);

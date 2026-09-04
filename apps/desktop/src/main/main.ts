@@ -143,6 +143,7 @@ import { startKernel, type KernelRuntime } from './kernel-runtime';
 import { ImageGenerationRuntimeService } from './image-generation-runtime-service';
 import { installSecurityPolicies } from './security';
 import { NarrativeToolGateway } from './narrative-tool-gateway';
+import { ComfyUiMediaGenerationExecutor } from './media-generation-executor';
 
 const logger = createConsoleLogger('desktop-main');
 let disposeIpc: (() => void) | undefined;
@@ -189,9 +190,19 @@ if (!hasSingleInstanceLock) {
           return response.result;
         },
       };
-      disposeIpc = registerDesktopIpc(kernelRuntime.client, logger, aiProviderService, {
-        connector: new ComfyUiConnector(),
+      const comfyUiConnector = new ComfyUiConnector();
+      const mediaGenerationExecutor = new ComfyUiMediaGenerationExecutor({
+        connector: comfyUiConnector,
         credentialBroker,
+        kernelClient: kernelRuntime.client,
+        logger,
+        proxyManager: comfyApiProxyManager,
+        temporaryRoot: path.join(app.getPath('userData'), 'media-generation-tmp'),
+      });
+      disposeIpc = registerDesktopIpc(kernelRuntime.client, logger, aiProviderService, {
+        connector: comfyUiConnector,
+        credentialBroker,
+        jobExecutor: mediaGenerationExecutor,
         proxyManager: comfyApiProxyManager,
       });
       narrativeToolGateway = new NarrativeToolGateway(

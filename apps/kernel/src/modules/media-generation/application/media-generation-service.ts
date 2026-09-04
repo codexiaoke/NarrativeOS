@@ -905,7 +905,8 @@ export class MediaGenerationService {
         if (job?.projectId !== projectId) notFound('生成任务不存在。');
         if (isTerminal(job.status)) return this.#jobFromRow(project, job);
         const now = this.#now();
-        this.#setJobStatus(project, projectId, jobId, 'canceling', now, null);
+        const status = job.status === 'preparing' ? 'canceled' : 'canceling';
+        this.#setJobStatus(project, projectId, jobId, status, now, status === 'canceled' ? now : null);
         this.#event(project, projectId, jobId, 'CancellationRequested', now, {});
         return this.#requireJob(project, jobId);
       })();

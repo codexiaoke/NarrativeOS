@@ -119,6 +119,66 @@ describe('media generation IPC', () => {
     );
     expect(JSON.stringify(response)).not.toContain('secret-token');
   });
+
+  it('starts and cancels the real background executor only after Kernel acceptance', async () => {
+    const job = {
+      attempts: [],
+      candidates: [],
+      connectorType: 'comfyui',
+      contextSnapshot: {},
+      createdAt: '2026-09-04T10:00:00.000Z',
+      effectiveNegativePrompt: '',
+      effectivePositivePrompt: '林晚秋正面全身定妆照',
+      finishedAt: null,
+      id: '91000000-0000-4000-8000-000000000002',
+      parametersSnapshot: {},
+      presetVersionId: '91000000-0000-4000-8000-000000000003',
+      projectId: '9b3cb9a1-bac2-4508-950a-e17868aa5543',
+      role: '正面全身图',
+      status: 'queued',
+      targetId: 'lin-wanqiu',
+      targetType: 'character',
+      updatedAt: '2026-09-04T10:00:00.000Z',
+      workflowProfileVersionId: '91000000-0000-4000-8000-000000000004',
+    };
+    const request = vi.fn(async (message: { operation: string; requestId: string }) => ({
+      ok: true as const,
+      operation: message.operation,
+      protocolVersion: PROTOCOL_VERSION,
+      requestId: message.requestId,
+      result:
+        message.operation === 'mediaGeneration.createJob' ? job : { ...job, status: 'canceling' },
+    }));
+    const jobExecutor = { cancel: vi.fn(async () => undefined), execute: vi.fn() };
+    registerMediaGenerationIpc({ close: vi.fn(), request } as unknown as KernelClient, logger(), {
+      connector: { inspectConnection: vi.fn() },
+      credentialBroker: {},
+      jobExecutor,
+      proxyManager: {},
+    } as unknown as MediaGenerationIpcDependencies);
+
+    const createResponse = await getHandler(MEDIA_GENERATION_CREATE_JOB_CHANNEL)(undefined, {
+      contextSnapshot: {},
+      effectiveNegativePrompt: '',
+      effectivePositivePrompt: '林晚秋正面全身定妆照',
+      idempotencyKey: '91000000-0000-4000-8000-000000000005',
+      parametersSnapshot: {},
+      presetVersionId: job.presetVersionId,
+      projectId: job.projectId,
+      role: job.role,
+      targetId: job.targetId,
+      targetType: job.targetType,
+    });
+    const cancelResponse = await getHandler(MEDIA_GENERATION_CANCEL_JOB_CHANNEL)(undefined, {
+      jobId: job.id,
+      projectId: job.projectId,
+    });
+
+    expect(createResponse).toMatchObject({ ok: true });
+    expect(cancelResponse).toMatchObject({ ok: true });
+    expect(jobExecutor.execute).toHaveBeenCalledWith(job.id, job.projectId);
+    expect(jobExecutor.cancel).toHaveBeenCalledWith(job.id);
+  });
 });
 
 function connectionRecord(

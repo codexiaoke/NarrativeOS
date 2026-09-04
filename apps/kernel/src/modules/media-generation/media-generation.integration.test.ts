@@ -271,6 +271,23 @@ describe('media generation platform', () => {
         targetType: 'character',
       }),
     ]);
+    const notSubmitted = await fixture.media.createJob({
+      ...createInput,
+      idempotencyKey: randomUUID(),
+      role: 'side_full_body',
+    });
+    const canceledBeforeSubmission = await fixture.media.requestCancel(
+      fixture.projectId,
+      notSubmitted.id,
+    );
+    expect(canceledBeforeSubmission).toMatchObject({
+      attempts: [],
+      finishedAt: expect.any(String),
+      status: 'canceled',
+    });
+    await expect(
+      fixture.media.startAttempt({ jobId: notSubmitted.id, projectId: fixture.projectId }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
     await fixture.projects.close();
   });
 });
