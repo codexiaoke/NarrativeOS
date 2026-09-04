@@ -805,10 +805,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           assertStorylineContextAvailable(capability.storylineContextRead);
           const context = await mainAgentStoryline.readContext();
           const storylineDesign = await mainAgentStoryline.getDesign();
-          const view = createStorylineContextView(
-            storylineDesign,
-            arguments_.focusEpisodeNumbers,
-          );
+          const view = createStorylineContextView(storylineDesign, arguments_.focusEpisodeNumbers);
           capability.storylineContextRead = true;
           const characterDesign =
             context.characters === null || context.characterRelationships === null
@@ -2071,8 +2068,7 @@ export function compactStoryForStoryline(
       seasons: story.completeStory.seasons?.filter((season) =>
         [...visibleEpisodeNumbers].some(
           (episodeNumber) =>
-            episodeNumber >= season.startEpisodeNumber &&
-            episodeNumber <= season.endEpisodeNumber,
+            episodeNumber >= season.startEpisodeNumber && episodeNumber <= season.endEpisodeNumber,
         ),
       ),
     },
@@ -2143,9 +2139,7 @@ function compactEpisodeHistory<T extends { readonly episodeNumber: number }>(
   firstVisibleEpisode: number,
   lastVisibleEpisode: number,
 ): T[] {
-  const ordered = entries.toSorted(
-    (left, right) => left.episodeNumber - right.episodeNumber,
-  );
+  const ordered = entries.toSorted((left, right) => left.episodeNumber - right.episodeNumber);
   const baseline = ordered.filter((entry) => entry.episodeNumber < firstVisibleEpisode).at(-1);
   const visible = ordered.filter(
     (entry) =>

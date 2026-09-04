@@ -60,9 +60,7 @@ describe('storyCoreInstructionQualityErrorCode', () => {
   it('rejects an unresolved rent authority chain when the user explicitly locks it', () => {
     expect(
       storyCoreInstructionQualityErrorCode(
-        storyCoreCandidate(
-          '小禾当场解约，老周交还钥匙，永久切断她得知弟弟下落的唯一通道。',
-        ),
+        storyCoreCandidate('小禾当场解约，老周交还钥匙，永久切断她得知弟弟下落的唯一通道。'),
         strictLogicInstruction(),
       ),
     ).toBe('STORY_CORE_AUTHORITY_CONSTRAINT_FAILED');

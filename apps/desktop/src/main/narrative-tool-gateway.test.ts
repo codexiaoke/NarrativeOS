@@ -176,11 +176,7 @@ describe('NarrativeToolGateway', () => {
     });
     const storyContent = storySaveArguments();
 
-    const compactCharacters = compactCharacterDesignForStoryline(
-      characterDesign,
-      [1],
-      [],
-    );
+    const compactCharacters = compactCharacterDesignForStoryline(characterDesign, [1], []);
     const fullStory = mainAgentStoryDesignContentSchema.parse({
       completeStory: storyContent.completeStory,
       decisionProposals: storyContent.decisionProposals,
@@ -206,14 +202,12 @@ describe('NarrativeToolGateway', () => {
     expect(compactCharacters.characters.map((character) => character.characterKey)).toEqual([
       'daughter',
     ]);
-    expect(compactCharacters.characters[0]?.episodeStates.map((state) => state.episodeNumber)).toEqual([
-      1,
-      2,
-    ]);
+    expect(
+      compactCharacters.characters[0]?.episodeStates.map((state) => state.episodeNumber),
+    ).toEqual([1, 2]);
     expect(compactCharacters.relationships).toEqual([]);
     expect(compactStory.completeStory.episodes.map((episode) => episode.episodeNumber)).toEqual([
-      1,
-      2,
+      1, 2,
     ]);
   });
 

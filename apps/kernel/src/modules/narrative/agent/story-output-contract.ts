@@ -236,9 +236,7 @@ function explicitStoryLogicErrorCode(
   const requiresRightsChain =
     /(?:房屋所有权|产权|房屋归谁)/u.test(normalizedInstruction) &&
     /(?:租约|租赁合同)/u.test(normalizedInstruction) &&
-    /(?:应付对象|支付对象|分付权限|有无权限|是否有权|无权分付)/u.test(
-      normalizedInstruction,
-    );
+    /(?:应付对象|支付对象|分付权限|有无权限|是否有权|无权分付)/u.test(normalizedInstruction);
   const resolvesOwnership =
     /(?:小禾|小树|弟弟|姐弟|兄妹).{0,12}(?:是|为|拥有|继承|共有|共同持有).{0,12}(?:房屋|房子|产权).{0,8}(?:所有人|产权人|共有人)?/u.test(
       candidateText,
@@ -254,14 +252,15 @@ function explicitStoryLogicErrorCode(
       candidateText,
     );
   const resolvesTransferAuthority =
-    /老周.{0,40}(?:有权|无权|没有权|未经授权|擅自|构成违约|违反租约)/u.test(
-      candidateText,
-    ) ||
+    /老周.{0,40}(?:有权|无权|没有权|未经授权|擅自|构成违约|违反租约)/u.test(candidateText) ||
     /(?:分付|转给|寄给).{0,24}(?:有权|无权|没有授权|未经授权|构成违约|违反租约)/u.test(
       candidateText,
     );
 
-  if (requiresRightsChain && !(resolvesOwnership && resolvesLeasePayee && resolvesTransferAuthority)) {
+  if (
+    requiresRightsChain &&
+    !(resolvesOwnership && resolvesLeasePayee && resolvesTransferAuthority)
+  ) {
     return 'STORY_CORE_AUTHORITY_CONSTRAINT_FAILED';
   }
 
@@ -287,10 +286,7 @@ function explicitStoryLogicErrorCode(
   const claimsPermanentContactLoss =
     /(?:永远|永久|最后|唯一)[^，。；！？—]{0,24}(?:联系|和解|机会|通道|可能|知道[^，。；！？—]{0,8}下落)/u.test(
       candidateText,
-    ) ||
-    /(?:联系|和解|机会|通道)[^，。；！？—]{0,24}(?:永远|永久|最后|唯一)/u.test(
-      candidateText,
-    );
+    ) || /(?:联系|和解|机会|通道)[^，。；！？—]{0,24}(?:永远|永久|最后|唯一)/u.test(candidateText);
 
   if (forbidsTemporaryContactAsPermanent && claimsPermanentContactLoss) {
     return 'STORY_CORE_PERMANENCE_CONSTRAINT_FAILED';

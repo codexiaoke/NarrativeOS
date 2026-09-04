@@ -881,11 +881,7 @@ export class DshRuntimeAdapter {
         active.pendingText = '';
       }
       this.#emit({ sessionId: slot.sessionId, status, type: 'session.status' });
-      if (
-        status === 'idle' &&
-        slot.active !== undefined &&
-        !slot.active.correctionInFlight
-      ) {
+      if (status === 'idle' && slot.active !== undefined && !slot.active.correctionInFlight) {
         this.#scheduleVisibleChatIdleCompletion(slot);
       }
       return;
@@ -1111,10 +1107,10 @@ export class DshRuntimeAdapter {
       active.inventedDateFacts.length > 0
         ? `刚才的修订凭空加入了正式上下文和用户要求中都不存在的精确日期${active.inventedDateFacts.join('、')}，不能把猜测写成事实。立即改用相邻事件或正式设定已经存在的日期，并再次保存核对。`
         : !active.formalWriteConstraintsSatisfied
-        ? `刚才的保存没有完整落实用户要求：正式事件的参与者、行动、结果或人物新知里仍残留用户明确排除的${active.excludedCharacterNames.join('、')}。立即把这些残留从本集全部相关字段中清除并再次保存，然后基于新版本核对；不能只修改标题或结尾。`
-        : active.skillName === 'screenplay-writing' && active.successfulWrite
-        ? '刚才保存后的正式剧本尚未通过最终质量验收，不能结束。立即检查实际保存版本，完整修复全部问题并再次验收；只有当前集真正通过后再回答。'
-        : '刚才没有把用户要求的修改真正写入正式版本，不能结束。立即按已加载的创作技能完成实际保存，并基于保存后的版本核对结果；不要复述计划，也不要再次口头声称已经保存。';
+          ? `刚才的保存没有完整落实用户要求：正式事件的参与者、行动、结果或人物新知里仍残留用户明确排除的${active.excludedCharacterNames.join('、')}。立即把这些残留从本集全部相关字段中清除并再次保存，然后基于新版本核对；不能只修改标题或结尾。`
+          : active.skillName === 'screenplay-writing' && active.successfulWrite
+            ? '刚才保存后的正式剧本尚未通过最终质量验收，不能结束。立即检查实际保存版本，完整修复全部问题并再次验收；只有当前集真正通过后再回答。'
+            : '刚才没有把用户要求的修改真正写入正式版本，不能结束。立即按已加载的创作技能完成实际保存，并基于保存后的版本核对结果；不要复述计划，也不要再次口头声称已经保存。';
     void slot.client.prompt(slot.sessionId, prompt).catch((error: unknown) => {
       if (slot.active?.runId !== active.runId) return;
       active.failed = true;

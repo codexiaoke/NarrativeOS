@@ -668,7 +668,11 @@ test('blocks a false saved reply and automatically continues until a formal revi
       expect.objectContaining({ text: '第7集已真正保存。', type: 'message.completed' }),
     );
     expect(events).toContainEqual(
-      expect.objectContaining({ callId: 'storyline-revise', failed: false, type: 'tool.completed' }),
+      expect.objectContaining({
+        callId: 'storyline-revise',
+        failed: false,
+        type: 'tool.completed',
+      }),
     );
   } finally {
     await runtime.close();
@@ -715,7 +719,10 @@ test('continues a storyline revision until excluded characters and invented date
       expect.objectContaining({ text: '只改了钩子，也声称全改完。', type: 'message.completed' }),
     );
     expect(events).toContainEqual(
-      expect.objectContaining({ text: '第7集的排除人物已全部清理并保存。', type: 'message.completed' }),
+      expect.objectContaining({
+        text: '第7集的排除人物已全部清理并保存。',
+        type: 'message.completed',
+      }),
     );
     expect(events).toContainEqual(
       expect.objectContaining({ callId: 'storyline-full-revise', type: 'tool.completed' }),

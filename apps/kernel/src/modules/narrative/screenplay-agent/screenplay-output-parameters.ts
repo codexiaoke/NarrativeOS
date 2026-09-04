@@ -42,9 +42,7 @@ function simplifyScreenplayTransportSchema(
     }
   }
   const tailFields = ['status', 'summary', 'title'] as const;
-  const tailProperties = Object.fromEntries(
-    tailFields.map((name) => [name, properties[name]]),
-  );
+  const tailProperties = Object.fromEntries(tailFields.map((name) => [name, properties[name]]));
   scenes.items = {
     anyOf: [
       scene,

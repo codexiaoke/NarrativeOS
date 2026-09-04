@@ -229,7 +229,10 @@ describe('normalizeScreenplayProposalStructure', () => {
             beats: [
               {
                 beatContractId,
-                elements: [dialogue('dialogue_1', '你听我说。'), dialogue('dialogue_2', '我不听！')],
+                elements: [
+                  dialogue('dialogue_1', '你听我说。'),
+                  dialogue('dialogue_2', '我不听！'),
+                ],
                 realizationSummary: '争执升级。',
               },
             ],

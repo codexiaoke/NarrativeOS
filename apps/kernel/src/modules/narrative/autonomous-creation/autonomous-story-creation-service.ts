@@ -546,8 +546,8 @@ export class AutonomousStoryCreationService {
             blockWithoutRetry
               ? `“${stageLabel(stageId)}”执行未完成：${reason}`
               : blockCode === 'STAGE_RETRY_LIMIT_REACHED'
-              ? `“${stageLabel(stageId)}”连续三次未通过门禁：${reason}`
-              : `“${stageLabel(stageId)}”连续三次执行失败：${reason}`,
+                ? `“${stageLabel(stageId)}”连续三次未通过门禁：${reason}`
+                : `“${stageLabel(stageId)}”连续三次执行失败：${reason}`,
             500,
           ),
           occurredAt: this.#now(),
@@ -1016,7 +1016,10 @@ function stageRepairDirective(stageId: StoryWorkflowStageId, repairReason: strin
   if (stageId === 'story_core' && repairReason.includes('STORY_CORE_DEADLINE_CONSTRAINT_FAILED')) {
     return '上一版只有两天倒计时，没有兑现可验证外部后果。请明确写出两天到期时具体哪项债务、合同、收入或居住状态发生违约、逾期、解除或损失，并让终局动作实际触发它。';
   }
-  if (stageId === 'story_core' && repairReason.includes('STORY_CORE_PERMANENCE_CONSTRAINT_FAILED')) {
+  if (
+    stageId === 'story_core' &&
+    repairReason.includes('STORY_CORE_PERMANENCE_CONSTRAINT_FAILED')
+  ) {
     return '上一版仍把联系方式变化冒充永久结局。删除所有用“永远、永久、最后、唯一”修饰联系、和解、机会、通道或弟弟下落的表述；弟弟拒绝联系只能是当下关系结果。终局只把租约解除、交还钥匙、失去稳定租客和期限届满后的债务违约作为不可逆外部损失。';
   }
   if (stageId === 'story_core' && repairReason.includes('STORY_CORE_RESOURCE_CONSTRAINT_FAILED')) {

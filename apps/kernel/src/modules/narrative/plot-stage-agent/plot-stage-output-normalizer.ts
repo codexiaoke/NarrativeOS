@@ -157,16 +157,8 @@ function normalizePlotStructureProposal(
     const item = objectValue(input) ?? {};
     return {
       ...item,
-      actualPayoffSceneContractId: nullableLocalId(
-        item.actualPayoffSceneContractId,
-        'scene',
-        id,
-      ),
-      dramaticObligationId: id(
-        'obligation',
-        item.dramaticObligationId,
-        `obligation-${index + 1}`,
-      ),
+      actualPayoffSceneContractId: nullableLocalId(item.actualPayoffSceneContractId, 'scene', id),
+      dramaticObligationId: id('obligation', item.dramaticObligationId, `obligation-${index + 1}`),
       plotThreadId: id('plot_thread', item.plotThreadId, 'plot-thread-1'),
       setupSceneContractId: id('scene', item.setupSceneContractId, 'scene-1'),
     };
@@ -221,10 +213,7 @@ function normalizePlotStructureProposal(
       presentCharacterIds,
       requiredStoryEventIds: existingIdList(item.requiredStoryEventIds),
       sceneContractId: id('scene', item.sceneContractId, `scene-${index + 1}`),
-      stateDeltaRequirements: normalizeStateDeltaRequirements(
-        item.stateDeltaRequirements,
-        id,
-      ),
+      stateDeltaRequirements: normalizeStateDeltaRequirements(item.stateDeltaRequirements, id),
     };
   });
   const beats = arrayValue(plan.beatContracts).map((input, index) => {
@@ -236,10 +225,7 @@ function normalizePlotStructureProposal(
       previousBeatContractId: nullableLocalId(item.previousBeatContractId, 'beat', id),
       referencedStoryEventIds: existingIdList(item.referencedStoryEventIds),
       sceneContractId: id('scene', item.sceneContractId, 'scene-1'),
-      stateDeltaRequirements: normalizeStateDeltaRequirements(
-        item.stateDeltaRequirements,
-        id,
-      ),
+      stateDeltaRequirements: normalizeStateDeltaRequirements(item.stateDeltaRequirements, id),
     };
   });
   const episodes = arrayValue(plan.episodeContracts).map((input, index) => {
@@ -291,17 +277,9 @@ function normalizePlotStructureProposal(
               toState: 'fulfilled',
             },
           ],
-    mustResolveObligationIds: localIdList(
-      climaxInput.mustResolveObligationIds,
-      'obligation',
-      id,
-    ),
+    mustResolveObligationIds: localIdList(climaxInput.mustResolveObligationIds, 'obligation', id),
     predecessorStoryEventIds: existingIdList(climaxInput.predecessorStoryEventIds),
-    primaryPlotThreadId: id(
-      'plot_thread',
-      climaxInput.primaryPlotThreadId,
-      'plot-thread-1',
-    ),
+    primaryPlotThreadId: id('plot_thread', climaxInput.primaryPlotThreadId, 'plot-thread-1'),
     protagonistCharacterId:
       existingId(climaxInput.protagonistCharacterId) ??
       existingIdList(plotThreads[0]?.participantCharacterIds)[0] ??
@@ -464,9 +442,8 @@ function normalizeStateDeltaRequirements(
     if (item?.kind === 'obligation_transition_required') {
       const terminalStates = ['fulfilled', 'intentionally_abandoned', 'invalidated'] as const;
       if (
-        terminalStates.includes(
-          item.fromState as (typeof terminalStates)[number],
-        ) && item.fromState !== item.toState
+        terminalStates.includes(item.fromState as (typeof terminalStates)[number]) &&
+        item.fromState !== item.toState
       ) {
         return [];
       }
@@ -502,16 +479,14 @@ function normalizeBeatSequences(
   >();
   beats.forEach((beat, sourceIndex) => {
     const sceneContractId = String(beat.sceneContractId ?? '');
-    byScene.set(sceneContractId, [
-      ...(byScene.get(sceneContractId) ?? []),
-      { beat, sourceIndex },
-    ]);
+    byScene.set(sceneContractId, [...(byScene.get(sceneContractId) ?? []), { beat, sourceIndex }]);
   });
   const normalized = new Map<number, Readonly<Record<string, unknown>>>();
   for (const sequence of byScene.values()) {
     sequence.sort((left, right) => {
       const leftOrder = typeof left.beat.order === 'number' ? left.beat.order : left.sourceIndex;
-      const rightOrder = typeof right.beat.order === 'number' ? right.beat.order : right.sourceIndex;
+      const rightOrder =
+        typeof right.beat.order === 'number' ? right.beat.order : right.sourceIndex;
       return leftOrder - rightOrder || left.sourceIndex - right.sourceIndex;
     });
     sequence.forEach(({ beat, sourceIndex }, index) => {
@@ -546,7 +521,8 @@ function normalizePlotStructureTreatment(
               element.sceneTreatmentElementId,
               `treatment-${treatmentIndex + 1}-element-${elementIndex + 1}`,
             ),
-            speakerCharacterId: existingId(element.speakerCharacterId) ?? element.speakerCharacterId,
+            speakerCharacterId:
+              existingId(element.speakerCharacterId) ?? element.speakerCharacterId,
           }
         : {
             ...element,
@@ -574,19 +550,11 @@ function normalizePlotStructureTreatment(
   };
 }
 
-function localIdList(
-  value: unknown,
-  namespace: string,
-  id: PlotLocalIdMapper,
-): readonly string[] {
+function localIdList(value: unknown, namespace: string, id: PlotLocalIdMapper): readonly string[] {
   return arrayValue(value).map((item, index) => id(namespace, item, `${namespace}-${index + 1}`));
 }
 
-function nullableLocalId(
-  value: unknown,
-  namespace: string,
-  id: PlotLocalIdMapper,
-): string | null {
+function nullableLocalId(value: unknown, namespace: string, id: PlotLocalIdMapper): string | null {
   return value === null || value === undefined ? null : id(namespace, value, `${namespace}-1`);
 }
 

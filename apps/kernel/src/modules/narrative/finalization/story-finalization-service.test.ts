@@ -85,10 +85,7 @@ describe('missingSceneEventParticipantFindings', () => {
       ],
       events: [
         {
-          participants: [
-            { storyEntityId: sonId },
-            { storyEntityId: restorerId },
-          ],
+          participants: [{ storyEntityId: sonId }, { storyEntityId: restorerId }],
           storyEventId: eventId,
           title: '真相揭示',
         },

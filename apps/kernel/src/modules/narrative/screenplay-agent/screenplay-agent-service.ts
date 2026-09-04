@@ -281,7 +281,7 @@ export class ScreenplayAgentService {
           : currentPlot?.plotPlanVersionId !== candidate.basePlotPlanVersionId
             ? 'base_plot_changed'
             : (currentScript?.structuredScriptVersionId ?? null) !==
-              candidate.baseStructuredScriptVersionId
+                candidate.baseStructuredScriptVersionId
               ? 'base_script_changed'
               : null;
     if (
@@ -865,10 +865,7 @@ function hash(value: string): string {
 }
 
 function deterministicUuid(namespace: string, value: string): string {
-  const valueHash = createHash('sha256')
-    .update(`${namespace}:${value}`)
-    .digest('hex')
-    .slice(0, 32);
+  const valueHash = createHash('sha256').update(`${namespace}:${value}`).digest('hex').slice(0, 32);
   return `${valueHash.slice(0, 8)}-${valueHash.slice(8, 12)}-5${valueHash.slice(13, 16)}-8${valueHash.slice(17, 20)}-${valueHash.slice(20)}`;
 }
 
