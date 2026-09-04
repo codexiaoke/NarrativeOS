@@ -139,6 +139,7 @@ export function ProjectSpacePanel({
   const [moduleId, setModuleId] = useState<ProjectSpaceModuleId>('story');
   const [tabId, setTabId] = useState<ProjectSpaceTabId>('overview');
   const [interactionMode, setInteractionMode] = useState<InteractionMode>('follow');
+  const [expanded, setExpanded] = useState(false);
   const [moduleMenuOpen, setModuleMenuOpen] = useState(false);
   const [storyboardSceneId, setStoryboardSceneId] = useState<string | null>(null);
   const [activeFocus, setActiveFocus] = useState<ProjectSpaceFocusRequest | null>(null);
@@ -218,6 +219,7 @@ export function ProjectSpacePanel({
     setAutonomousSceneError(null);
     setSceneImageGenerationAction(null);
     setSceneImageGenerationError(null);
+    setExpanded(false);
     setModuleId('story');
     setTabId('overview');
     setInteractionMode('follow');
@@ -226,6 +228,15 @@ export function ProjectSpacePanel({
     setPendingFocus(null);
     setReloadRevision((current) => current + 1);
   }, [project.projectId]);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const closeExpandedView = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setExpanded(false);
+    };
+    window.addEventListener('keydown', closeExpandedView);
+    return () => window.removeEventListener('keydown', closeExpandedView);
+  }, [expanded]);
 
   useEffect(() => {
     if (
@@ -747,7 +758,11 @@ export function ProjectSpacePanel({
   };
 
   return (
-    <aside aria-label={`项目空间：${project.name}`} className={css.root}>
+    <aside
+      aria-label={`项目空间：${project.name}`}
+      className={css.root}
+      data-expanded={expanded || undefined}
+    >
       <header className={css.header} style={{ paddingTop: topInset + 12 }}>
         <div className={css.projectIdentity}>
           <span className={css.projectKicker}>当前项目</span>
@@ -773,6 +788,13 @@ export function ProjectSpacePanel({
           </IconButton>
           <IconButton label="刷新当前内容" onClick={refresh}>
             <RefreshIcon />
+          </IconButton>
+          <IconButton
+            active={expanded}
+            label={expanded ? '退出专注模式' : '打开专注模式'}
+            onClick={() => setExpanded((current) => !current)}
+          >
+            <ExpandIcon />
           </IconButton>
           <IconButton label="关闭项目空间" onClick={onClose}>
             <CloseIcon />
@@ -1412,6 +1434,7 @@ function ProjectSpaceContent({
       <div className={css.stack}>
         <FormalCharacterDesignContent
           design={data.design}
+          focusTargetKey={focusTargetKey}
           relationshipVersion={data.relationshipVersion}
           visualDocument={data.visualDocument}
         />
@@ -1441,7 +1464,13 @@ function ProjectSpaceContent({
     return <PlotContent focusTargetKey={focusTargetKey} snapshot={data.snapshot} tabId={tabId} />;
   }
   if (data.kind === 'scriptDocuments') {
-    return <ScriptDocumentWorkspace context={data.context} view={data.view} />;
+    return (
+      <ScriptDocumentWorkspace
+        context={data.context}
+        focusTargetKey={focusTargetKey}
+        view={data.view}
+      />
+    );
   }
   if (data.kind === 'scriptEpisodes') {
     return (
@@ -1578,6 +1607,23 @@ function AdoptedCompleteStoryCards({
 }: {
   readonly completeStory: CompleteStoryDocument;
 }) {
+  const episodeItems = completeStory.episodes.map((episode) => {
+    const season = completeStory.seasons?.find(
+      (candidate) =>
+        episode.episodeNumber >= candidate.startEpisodeNumber &&
+        episode.episodeNumber <= candidate.endEpisodeNumber,
+    );
+    return {
+      groupKey: season === undefined ? undefined : `season:${String(season.seasonNumber)}`,
+      groupLabel: season === undefined ? undefined : `第 ${String(season.seasonNumber)} 季`,
+      key: `episode:${String(episode.episodeNumber)}`,
+      label: episode.title,
+      meta: `${season === undefined ? '' : `第 ${String(season.seasonNumber)} 季 · `}第 ${String(episode.episodeNumber)} 集`,
+      searchText: [episode.openingHook, episode.revelation, episode.closingHook].join('\n'),
+      summary: episode.episodeGoal,
+      value: episode,
+    } satisfies CollectionExplorerItem<(typeof completeStory.episodes)[number]>;
+  });
   return (
     <>
       <ContentCard eyebrow="完整故事 · AI 可修改" title="从开端到结局">
@@ -1635,26 +1681,30 @@ function AdoptedCompleteStoryCards({
         <strong>逐集故事大纲</strong>
         <span>每一集都必须产生新的决定、关系、资源或信息状态。</span>
       </div>
-      {completeStory.episodes.map((episode) => (
-        <ContentCard
-          eyebrow={`${episodeSeasonLabel(completeStory, episode.episodeNumber)}第 ${String(episode.episodeNumber)} 集 · AI 可修改`}
-          key={episode.episodeNumber}
-          title={episode.title}
-        >
-          <p>{episode.synopsis}</p>
-          <StoryOverviewFields
-            items={[
-              { label: '开场钩子', value: episode.openingHook },
-              { label: '本集目标', value: episode.episodeGoal },
-              { label: '现实阻力', value: episode.complication },
-              { label: '新揭示', value: episode.revelation },
-              { label: '人物决定', value: episode.decision },
-              { label: '状态变化', value: episode.stateChange },
-              { label: '结尾钩子', value: episode.closingHook },
-            ]}
-          />
-        </ContentCard>
-      ))}
+      <CollectionExplorer
+        emptyDescription="当前筛选条件下没有分集故事。"
+        items={episodeItems}
+        renderDetail={({ value: episode }) => (
+          <ContentCard
+            eyebrow={`${episodeSeasonLabel(completeStory, episode.episodeNumber)}第 ${String(episode.episodeNumber)} 集 · AI 可修改`}
+            title={episode.title}
+          >
+            <p>{episode.synopsis}</p>
+            <StoryOverviewFields
+              items={[
+                { label: '开场钩子', value: episode.openingHook },
+                { label: '本集目标', value: episode.episodeGoal },
+                { label: '现实阻力', value: episode.complication },
+                { label: '新揭示', value: episode.revelation },
+                { label: '人物决定', value: episode.decision },
+                { label: '状态变化', value: episode.stateChange },
+                { label: '结尾钩子', value: episode.closingHook },
+              ]}
+            />
+          </ContentCard>
+        )}
+        searchLabel="搜索集数、标题或剧情"
+      />
       <ContentCard eyebrow="伏笔与回收 · AI 可修改" title="重要信息何时出现、何时兑现">
         <StoryOverviewFields
           items={completeStory.causalSpine.setupPayoffs.map((item, index) => ({
@@ -2537,10 +2587,12 @@ function StoryKnowledgeContent({
 
 function FormalCharacterDesignContent({
   design,
+  focusTargetKey,
   relationshipVersion,
   visualDocument,
 }: {
   readonly design: MainAgentCharacterDesignSnapshot;
+  readonly focusTargetKey?: string | undefined;
   readonly relationshipVersion?: number | null;
   readonly visualDocument?: CharacterVisualCreativeDocument | null;
 }) {
@@ -2554,6 +2606,26 @@ function FormalCharacterDesignContent({
     protagonist: '主角',
     supporting: '重要配角',
   } as const;
+  const characterItems = design.content.characters.map((character) => ({
+    focusKey: `character:${character.characterKey}`,
+    groupKey: character.role,
+    groupLabel: roleLabels[character.role],
+    key: `character:${character.characterKey}`,
+    label: character.name,
+    meta: roleLabels[character.role],
+    searchText: [
+      character.description,
+      character.storyFunction,
+      character.externalGoal,
+      character.internalNeed,
+      ...character.personalityTraits,
+    ].join('\n'),
+    summary: character.storyFunction,
+    value: character,
+  }));
+  const initialCharacterKey = characterItems.find(
+    (item) => item.key === focusTargetKey || item.value.characterKey === focusTargetKey,
+  )?.key;
   return (
     <>
       <div className={css.storyOverviewNotice}>
@@ -2575,91 +2647,107 @@ function FormalCharacterDesignContent({
         <p>{design.content.summary}</p>
       </ContentCard>
       <FormalCharacterVisualOverview visualDocument={visualDocument ?? null} />
-      {design.content.characters.map((character) => (
-        <ContentCard
-          eyebrow={`${roleLabels[character.role]} · 完整档案 · AI 可修改`}
-          key={character.characterKey}
-          title={character.name}
-        >
-          <p>{character.description}</p>
-          <div className={css.characterSection}>
-            <strong>目标、需要与人物弧</strong>
-            <p>故事功能：{character.storyFunction}</p>
-            <p>外在目标：{character.externalGoal}</p>
-            <p>内在需要：{character.internalNeed}</p>
-            <p>中心冲突：{character.centralConflict}</p>
-            <p>人物弧：{character.arcDirection}</p>
-          </div>
-          <div className={css.characterSection}>
-            <strong>人物内核</strong>
-            <p>欲望：{character.desire}</p>
-            <p>恐惧：{character.fear}</p>
-            <p>盲点：{character.blindSpot}</p>
-            <p>底线：{character.bottomLine}</p>
-            <p>资源：{character.resources.join('；')}</p>
-            <p>限制：{character.limitations.join('；')}</p>
-            <p>不可失真：{character.prohibitedBehaviors.join('；')}</p>
-          </div>
-          <div className={css.characterSection}>
-            <strong>语言与稳定辨识</strong>
-            <p>{character.speechStyle}</p>
-            <p>日常状态：{character.appearance.everydayStyle}</p>
-            <div className={css.inlineStats}>
-              {[...character.personalityTraits, ...character.appearance.identityMarkers].map(
-                (marker) => (
-                  <span key={marker}>{marker}</span>
-                ),
-              )}
-            </div>
-          </div>
-          <FormalCharacterVisualDetails
-            characterKey={character.characterKey}
-            visualDocument={visualDocument ?? null}
-          />
-          <div className={css.characterSection}>
-            <strong>逐集认知、关系与行动状态</strong>
-            {character.episodeStates.map((state) => (
-              <div className={css.characterState} key={state.episodeNumber}>
-                <strong>第 {state.episodeNumber} 集</strong>
-                <span>{state.relationshipPosition}</span>
-                <p>触发：{state.trigger}</p>
-                <p>抵抗：{state.resistance}</p>
-                <p>行动：{state.action}</p>
-                <p>后果：{state.consequence}</p>
-                <small>已知：{state.knownFacts.join('；')}</small>
-                {state.mistakenBeliefs.length > 0 && (
-                  <small>误判：{state.mistakenBeliefs.join('；')}</small>
+      <CollectionExplorer
+        emptyDescription="当前筛选条件下没有人物。"
+        initialSelectedKey={initialCharacterKey}
+        items={characterItems}
+        key={initialCharacterKey ?? 'characters'}
+        renderDetail={({ value: character }) => {
+          const relationships = design.content.relationships.filter(
+            (relationship) =>
+              relationship.fromCharacterKey === character.characterKey ||
+              relationship.toCharacterKey === character.characterKey,
+          );
+          return (
+            <>
+              <ContentCard
+                eyebrow={`${roleLabels[character.role]} · 完整档案 · AI 可修改`}
+                title={character.name}
+              >
+                <p>{character.description}</p>
+                <div className={css.characterSection}>
+                  <strong>目标、需要与人物弧</strong>
+                  <p>故事功能：{character.storyFunction}</p>
+                  <p>外在目标：{character.externalGoal}</p>
+                  <p>内在需要：{character.internalNeed}</p>
+                  <p>中心冲突：{character.centralConflict}</p>
+                  <p>人物弧：{character.arcDirection}</p>
+                </div>
+                <div className={css.characterSection}>
+                  <strong>人物内核</strong>
+                  <p>欲望：{character.desire}</p>
+                  <p>恐惧：{character.fear}</p>
+                  <p>盲点：{character.blindSpot}</p>
+                  <p>底线：{character.bottomLine}</p>
+                  <p>资源：{character.resources.join('；')}</p>
+                  <p>限制：{character.limitations.join('；')}</p>
+                  <p>不可失真：{character.prohibitedBehaviors.join('；')}</p>
+                </div>
+                <div className={css.characterSection}>
+                  <strong>语言与稳定辨识</strong>
+                  <p>{character.speechStyle}</p>
+                  <p>日常状态：{character.appearance.everydayStyle}</p>
+                  <div className={css.inlineStats}>
+                    {[...character.personalityTraits, ...character.appearance.identityMarkers].map(
+                      (marker) => (
+                        <span key={marker}>{marker}</span>
+                      ),
+                    )}
+                  </div>
+                </div>
+                <FormalCharacterVisualDetails
+                  characterKey={character.characterKey}
+                  visualDocument={visualDocument ?? null}
+                />
+                <div className={css.characterSection}>
+                  <strong>逐集认知、关系与行动状态</strong>
+                  {character.episodeStates.map((state) => (
+                    <div className={css.characterState} key={state.episodeNumber}>
+                      <strong>第 {state.episodeNumber} 集</strong>
+                      <span>{state.relationshipPosition}</span>
+                      <p>触发：{state.trigger}</p>
+                      <p>抵抗：{state.resistance}</p>
+                      <p>行动：{state.action}</p>
+                      <p>后果：{state.consequence}</p>
+                      <small>已知：{state.knownFacts.join('；')}</small>
+                      {state.mistakenBeliefs.length > 0 && (
+                        <small>误判：{state.mistakenBeliefs.join('；')}</small>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </ContentCard>
+              <ContentCard eyebrow="相关关系 · AI 可修改" title={`${character.name}的人物关系`}>
+                {relationships.length === 0 && (
+                  <p className={css.secondaryText}>这个人物尚未建立正式关系。</p>
                 )}
-              </div>
-            ))}
-          </div>
-        </ContentCard>
-      ))}
-      <ContentCard eyebrow="正式关系图谱 · AI 可修改" title="人物关系与逐集变化">
-        {design.content.relationships.length === 0 && (
-          <p className={css.secondaryText}>人物关系尚未正式建立。</p>
-        )}
-        {design.content.relationships.map((relationship) => (
-          <div className={css.characterSection} key={relationship.relationshipKey}>
-            <strong>
-              {names.get(relationship.fromCharacterKey) ?? relationship.fromCharacterKey} ↔{' '}
-              {names.get(relationship.toCharacterKey) ?? relationship.toCharacterKey}：
-              {relationship.label}
-            </strong>
-            <p>起点：{relationship.startState}</p>
-            <p>核心张力：{relationship.coreTension}</p>
-            <p>
-              双方诉求：{relationship.fromWants} / {relationship.toWants}
-            </p>
-            <p>终点：{relationship.finalState}</p>
-            {relationship.changes.map((change) => (
-              <p className={css.secondaryText} key={change.episodeNumber}>
-                第 {change.episodeNumber} 集：{change.before} → {change.after}（{change.cause}）
-              </p>
-            ))}
-          </div>
-        ))}
-      </ContentCard>
+                {relationships.map((relationship) => (
+                  <div className={css.characterSection} key={relationship.relationshipKey}>
+                    <strong>
+                      {names.get(relationship.fromCharacterKey) ?? relationship.fromCharacterKey} ↔{' '}
+                      {names.get(relationship.toCharacterKey) ?? relationship.toCharacterKey}：
+                      {relationship.label}
+                    </strong>
+                    <p>起点：{relationship.startState}</p>
+                    <p>核心张力：{relationship.coreTension}</p>
+                    <p>
+                      双方诉求：{relationship.fromWants} / {relationship.toWants}
+                    </p>
+                    <p>终点：{relationship.finalState}</p>
+                    {relationship.changes.map((change) => (
+                      <p className={css.secondaryText} key={change.episodeNumber}>
+                        第 {change.episodeNumber} 集：{change.before} → {change.after}（
+                        {change.cause}）
+                      </p>
+                    ))}
+                  </div>
+                ))}
+              </ContentCard>
+            </>
+          );
+        }}
+        searchLabel="搜索人物、目标或特征"
+      />
     </>
   );
 }
@@ -2750,6 +2838,15 @@ function FormalCharacterVisualDetails({
             <span key={`${String(index)}:${marker}`}>{marker}</span>
           ),
         )}
+      </div>
+      <div aria-label="人物图片素材位" className={css.characterMediaGrid}>
+        {visual.prompts.map((prompt) => (
+          <div className={css.characterMediaSlot} data-status={prompt.status} key={prompt.promptId}>
+            <span>{characterImagePromptLabel(prompt.assetKind, prompt.view)}</span>
+            <strong>{prompt.status === 'review_required' ? '提示词待复核' : '提示词已就绪'}</strong>
+            <small>图片生成接入后将在这里持续保留各版结果</small>
+          </div>
+        ))}
       </div>
       <strong>人物图片提示词 · 可分别修改</strong>
       {visual.prompts.map((prompt) => (
@@ -3342,21 +3439,27 @@ function ScriptVersions({ collection }: { readonly collection: StructuredScriptC
 
 function ScriptDocumentWorkspace({
   context,
+  focusTargetKey,
   view,
 }: {
   readonly context: SeriesCreativeDocumentContext;
+  readonly focusTargetKey?: string | undefined;
   readonly view: 'episodes' | 'quality' | 'scenes' | 'versions';
 }) {
   if (view === 'quality') return <ScriptQualityContent context={context} />;
-  if (view === 'scenes') return <FormalScreenplayScenes context={context} />;
+  if (view === 'scenes') {
+    return <FormalScreenplayScenes context={context} focusTargetKey={focusTargetKey} />;
+  }
   if (view === 'versions') return <FormalScreenplayVersions context={context} />;
-  return <FormalScreenplayEpisodes context={context} />;
+  return <FormalScreenplayEpisodes context={context} focusTargetKey={focusTargetKey} />;
 }
 
 function FormalScreenplayEpisodes({
   context,
+  focusTargetKey,
 }: {
   readonly context: SeriesCreativeDocumentContext;
+  readonly focusTargetKey?: string | undefined;
 }) {
   if (context.story === null) {
     return <EmptyState description="请先完成正式故事、人物和故事线，之后再逐集创作文学剧本。" />;
@@ -3371,6 +3474,27 @@ function FormalScreenplayEpisodes({
   const reportByEpisode = new Map(
     context.screenplayQuality.episodeReports.map((report) => [report.episodeNumber, report]),
   );
+  const episodeItems = episodes.map((episode) => {
+    const screenplay = screenplayByEpisode.get(episode.episodeNumber);
+    const report = reportByEpisode.get(episode.episodeNumber);
+    const seasonNumber =
+      episode.seasonNumber ?? screenplaySeasonNumber(seasons, episode.episodeNumber);
+    return {
+      focusKey: `episode:${String(episode.episodeNumber)}`,
+      groupKey: `season:${String(seasonNumber)}`,
+      groupLabel: `第 ${String(seasonNumber)} 季`,
+      key: `episode:${String(episode.episodeNumber)}`,
+      label: episode.title,
+      meta: `第 ${String(seasonNumber)} 季 · 第 ${String(episode.episodeNumber)} 集 · ${screenplay === undefined ? '待创作' : screenplayQualityStatusLabel(report?.status ?? 'ready')}`,
+      searchText: [episode.openingHook, episode.stateChange, episode.closingHook].join('\n'),
+      summary: episode.episodeGoal,
+      value: { episode, report, screenplay, seasonNumber },
+    };
+  });
+  const initialEpisodeKey = episodeItems.find(
+    (item) =>
+      item.key === focusTargetKey || String(item.value.episode.episodeNumber) === focusTargetKey,
+  )?.key;
   return (
     <div className={css.stack}>
       <MetricGrid
@@ -3389,13 +3513,14 @@ function FormalScreenplayEpisodes({
           { label: 'P0 阻断', value: String(context.screenplayQuality.findingCounts.P0) },
         ]}
       />
-      {episodes.slice(0, 100).map((episode) => {
-        const screenplay = screenplayByEpisode.get(episode.episodeNumber);
-        const report = reportByEpisode.get(episode.episodeNumber);
-        return (
+      <CollectionExplorer
+        emptyDescription="当前筛选条件下没有分集剧本。"
+        initialSelectedKey={initialEpisodeKey}
+        items={episodeItems}
+        key={initialEpisodeKey ?? 'screenplay-episodes'}
+        renderDetail={({ value: { episode, report, screenplay, seasonNumber } }) => (
           <ContentCard
-            eyebrow={`第 ${String(episode.seasonNumber ?? screenplaySeasonNumber(seasons, episode.episodeNumber))} 季 · 第 ${String(episode.episodeNumber)} 集 · ${screenplay === undefined ? '待创作' : screenplayQualityStatusLabel(report?.status ?? 'ready')}`}
-            key={episode.episodeNumber}
+            eyebrow={`本集详情 · 第 ${String(seasonNumber)} 季 · 第 ${String(episode.episodeNumber)} 集`}
             title={episode.title}
           >
             <p>{episode.episodeGoal}</p>
@@ -3419,14 +3544,20 @@ function FormalScreenplayEpisodes({
             <p className={css.secondaryText}>集末变化：{episode.stateChange}</p>
             <p className={css.secondaryText}>下一集问题：{episode.closingHook}</p>
           </ContentCard>
-        );
-      })}
-      {episodes.length > 100 && <TruncationNotice shown={100} total={episodes.length} />}
+        )}
+        searchLabel="搜索集数、标题或剧情"
+      />
     </div>
   );
 }
 
-function FormalScreenplayScenes({ context }: { readonly context: SeriesCreativeDocumentContext }) {
+function FormalScreenplayScenes({
+  context,
+  focusTargetKey,
+}: {
+  readonly context: SeriesCreativeDocumentContext;
+  readonly focusTargetKey?: string | undefined;
+}) {
   if (context.screenplays.length === 0) {
     return (
       <EmptyState description="正式分集剧本保存后，场景、动作、对白和表演会在这里按文学剧本顺序展开。" />
@@ -3441,6 +3572,25 @@ function FormalScreenplayScenes({ context }: { readonly context: SeriesCreativeD
   const screenplays = context.screenplays.toSorted(
     (left, right) => left.current.content.episodeNumber - right.current.content.episodeNumber,
   );
+  const sceneItems = screenplays.flatMap((document) => {
+    const screenplay = document.current.content;
+    return screenplay.scenes.map((scene, index) => ({
+      focusKey: `scene:${scene.sceneKey}`,
+      groupKey: `episode:${String(screenplay.episodeNumber)}`,
+      groupLabel: `第 ${String(screenplay.episodeNumber)} 集`,
+      key: `scene:${scene.sceneKey}`,
+      label: scene.heading,
+      meta: `第 ${String(screenplay.episodeNumber)} 集 · 场景 ${String(index + 1)}`,
+      searchText: [scene.location, scene.objective, scene.obstacle, scene.turn, scene.outcome].join(
+        '\n',
+      ),
+      summary: scene.summary,
+      value: { document, scene, sceneNumber: index + 1, screenplay },
+    }));
+  });
+  const initialSceneKey = sceneItems.find(
+    (item) => item.key === focusTargetKey || item.value.scene.sceneKey === focusTargetKey,
+  )?.key;
   return (
     <div className={css.stack}>
       <MetricGrid
@@ -3470,37 +3620,37 @@ function FormalScreenplayScenes({ context }: { readonly context: SeriesCreativeD
           },
         ]}
       />
-      {screenplays.slice(0, 24).map((document) => {
-        const content = document.current.content;
-        return (
-          <section className={css.scriptEpisode} key={document.documentId}>
+      <CollectionExplorer
+        emptyDescription="当前筛选条件下没有剧本场景。"
+        initialSelectedKey={initialSceneKey}
+        items={sceneItems}
+        key={initialSceneKey ?? 'screenplay-scenes'}
+        renderDetail={({ value: { document, scene, sceneNumber, screenplay } }) => (
+          <section className={css.scriptEpisode}>
             <header className={css.scriptEpisodeHeader}>
               <span>
-                第 {String(content.seasonNumber)} 季 · 第 {String(content.episodeNumber)} 集
+                第 {String(screenplay.seasonNumber)} 季 · 第 {String(screenplay.episodeNumber)} 集
               </span>
-              <h3>{content.title}</h3>
+              <h3>{screenplay.title}</h3>
               <small>
-                {content.scenes.length} 场 · 正式版本 v{document.current.versionNumber} · 目标{' '}
-                {content.targetDurationSeconds} 秒
+                场景 {String(sceneNumber)} / {String(screenplay.scenes.length)} · 正式版本 v
+                {document.current.versionNumber} · 目标 {screenplay.targetDurationSeconds} 秒
               </small>
             </header>
-            <ContentCard eyebrow="本集设计" title={content.episodeObjective}>
-              <p>进入状态：{content.entryState}</p>
-              <p className={css.secondaryText}>退出状态：{content.exitState}</p>
-              <p className={css.secondaryText}>下一集问题：{content.nextQuestion}</p>
+            <ContentCard eyebrow="本集设计" title={screenplay.episodeObjective}>
+              <p>进入状态：{screenplay.entryState}</p>
+              <p className={css.secondaryText}>退出状态：{screenplay.exitState}</p>
+              <p className={css.secondaryText}>下一集问题：{screenplay.nextQuestion}</p>
             </ContentCard>
-            {content.scenes.map((scene, index) => (
-              <FormalScreenplayScene
-                characterNames={characterNames}
-                key={scene.sceneKey}
-                scene={scene}
-                sceneNumber={index + 1}
-              />
-            ))}
+            <FormalScreenplayScene
+              characterNames={characterNames}
+              scene={scene}
+              sceneNumber={sceneNumber}
+            />
           </section>
-        );
-      })}
-      {screenplays.length > 24 && <TruncationNotice shown={24} total={screenplays.length} />}
+        )}
+        searchLabel="搜索场景、地点或剧情动作"
+      />
     </div>
   );
 }
@@ -7894,6 +8044,155 @@ function MetricGrid({
   );
 }
 
+type CollectionExplorerItem<T> = {
+  readonly focusKey?: string | undefined;
+  readonly groupKey?: string | undefined;
+  readonly groupLabel?: string | undefined;
+  readonly key: string;
+  readonly label: string;
+  readonly meta: string;
+  readonly searchText?: string | undefined;
+  readonly summary: string;
+  readonly value: T;
+};
+
+function CollectionExplorer<T>({
+  emptyDescription,
+  initialSelectedKey,
+  items,
+  renderDetail,
+  searchLabel,
+}: {
+  readonly emptyDescription: string;
+  readonly initialSelectedKey?: string | undefined;
+  readonly items: readonly CollectionExplorerItem<T>[];
+  readonly renderDetail: (item: CollectionExplorerItem<T>) => ReactNode;
+  readonly searchLabel: string;
+}) {
+  const [query, setQuery] = useState('');
+  const [groupKey, setGroupKey] = useState('all');
+  const [selectedKey, setSelectedKey] = useState(initialSelectedKey ?? items[0]?.key ?? '');
+  const normalizedQuery = query.trim().toLocaleLowerCase('zh-CN');
+  const groups = [
+    ...new Map(
+      items
+        .filter((item) => item.groupKey !== undefined)
+        .map((item) => [item.groupKey as string, item.groupLabel ?? item.groupKey ?? '']),
+    ),
+  ];
+  const filteredItems = items.filter((item) => {
+    if (groupKey !== 'all' && item.groupKey !== groupKey) return false;
+    if (normalizedQuery === '') return true;
+    return [item.label, item.meta, item.summary, item.searchText]
+      .filter((value): value is string => value !== undefined)
+      .join('\n')
+      .toLocaleLowerCase('zh-CN')
+      .includes(normalizedQuery);
+  });
+  const selectedIndex = Math.max(
+    0,
+    filteredItems.findIndex((item) => item.key === selectedKey),
+  );
+  const selectedItem = filteredItems[selectedIndex];
+
+  const selectRelativeItem = (offset: number): void => {
+    if (selectedItem === undefined) return;
+    const nextIndex = Math.min(Math.max(selectedIndex + offset, 0), filteredItems.length - 1);
+    const next = filteredItems[nextIndex];
+    if (next !== undefined) setSelectedKey(next.key);
+  };
+
+  return (
+    <div className={css.collectionExplorer}>
+      <section aria-label="内容目录" className={css.collectionNavigator}>
+        <div className={css.collectionTools}>
+          <label className={css.collectionSearch}>
+            <span className={css.visuallyHidden}>{searchLabel}</span>
+            <input
+              aria-label={searchLabel}
+              onChange={(event) => setQuery(event.currentTarget.value)}
+              placeholder={searchLabel}
+              type="search"
+              value={query}
+            />
+          </label>
+          {groups.length > 1 && (
+            <select
+              aria-label="筛选分组"
+              className={css.collectionFilter}
+              onChange={(event) => setGroupKey(event.currentTarget.value)}
+              value={groupKey}
+            >
+              <option value="all">全部</option>
+              {groups.map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+        <span className={css.collectionCount}>
+          {filteredItems.length === items.length
+            ? `共 ${String(items.length)} 项`
+            : `找到 ${String(filteredItems.length)} 项，共 ${String(items.length)} 项`}
+        </span>
+        <div aria-label="可选内容" className={css.collectionList} role="listbox">
+          {filteredItems.map((item) => (
+            <button
+              aria-label={`查看${item.meta}：${item.label}`}
+              aria-selected={item.key === selectedItem?.key}
+              className={css.collectionItem}
+              data-project-focus-key={item.focusKey}
+              key={item.key}
+              onClick={() => setSelectedKey(item.key)}
+              role="option"
+              type="button"
+            >
+              <span>{item.meta}</span>
+              <strong>{item.label}</strong>
+              <small>{item.summary}</small>
+            </button>
+          ))}
+          {filteredItems.length === 0 && (
+            <p className={css.collectionEmpty}>没有找到匹配内容，换个关键词试试。</p>
+          )}
+        </div>
+      </section>
+      <section aria-label="当前内容详情" className={css.collectionDetail}>
+        {selectedItem === undefined ? (
+          <EmptyState description={emptyDescription} />
+        ) : (
+          <>
+            <div className={css.collectionDetailToolbar}>
+              <span>
+                第 {String(selectedIndex + 1)} 项 / 共 {String(filteredItems.length)} 项
+              </span>
+              <div>
+                <button
+                  disabled={selectedIndex === 0}
+                  onClick={() => selectRelativeItem(-1)}
+                  type="button"
+                >
+                  上一项
+                </button>
+                <button
+                  disabled={selectedIndex === filteredItems.length - 1}
+                  onClick={() => selectRelativeItem(1)}
+                  type="button"
+                >
+                  下一项
+                </button>
+              </div>
+            </div>
+            {renderDetail(selectedItem)}
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
 function ContentCard({
   children,
   eyebrow,
@@ -8011,6 +8310,15 @@ function RefreshIcon() {
     <svg aria-hidden="true" viewBox="0 0 20 20">
       <path d="M15.5 7A6 6 0 1 0 16 12" />
       <path d="M15.5 3v4h-4" />
+    </svg>
+  );
+}
+
+function ExpandIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20">
+      <path d="M7.5 3.5h-4v4M12.5 3.5h4v4M7.5 16.5h-4v-4M12.5 16.5h4v-4" />
+      <path d="m3.5 7.5 4-4m9 4-4-4m-9 9 4 4m9-4-4 4" />
     </svg>
   );
 }

@@ -415,11 +415,41 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByText('核心问题已经得到回答')).toBeTruthy();
     expect(screen.getByText(completeStoryDocument.ending.centralQuestionAnswer)).toBeTruthy();
     for (const episode of completeStoryDocument.episodes) {
-      expect(screen.getByText(episode.title)).toBeTruthy();
-      expect(screen.getByText(episode.stateChange)).toBeTruthy();
+      expect(screen.getAllByText(episode.title).length).toBeGreaterThan(0);
     }
+    expect(screen.getByText(completeStoryDocument.episodes[0]?.stateChange ?? '')).toBeTruthy();
+    expect(screen.queryByText(completeStoryDocument.episodes[1]?.stateChange ?? '')).toBeNull();
+
+    const secondEpisode = completeStoryDocument.episodes[1];
+    if (secondEpisode === undefined) throw new Error('Expected a second episode fixture.');
+    fireEvent.click(
+      screen.getByRole('option', {
+        name: `查看第 ${String(secondEpisode.episodeNumber)} 集：${secondEpisode.title}`,
+      }),
+    );
+    expect(screen.getByText(secondEpisode.stateChange)).toBeTruthy();
     expect(screen.getByText('逐集故事大纲')).toBeTruthy();
     expect(screen.getByText(/伏笔与回收/u)).toBeTruthy();
+  });
+
+  it('opens and closes the large project workspace without losing the current content', async () => {
+    render(
+      <ProjectSpacePanel
+        bridge={projectSpaceBridge({ getOverview: async () => narrativeOverview })}
+        onClose={() => {}}
+        project={project}
+      />,
+    );
+
+    expect(await screen.findByText('年轻守灯人追查一艘不应存在的船。')).toBeTruthy();
+    const panel = screen.getByRole('complementary', { name: `项目空间：${project.name}` });
+    fireEvent.click(screen.getByRole('button', { name: '打开专注模式' }));
+    expect(panel.getAttribute('data-expanded')).toBe('true');
+    expect(screen.getByRole('button', { name: '退出专注模式' })).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(panel.hasAttribute('data-expanded')).toBe(false);
+    expect(screen.getByText('年轻守灯人追查一艘不应存在的船。')).toBeTruthy();
   });
 
   it('keeps a cached destination visible when an older refresh resolves late', async () => {
