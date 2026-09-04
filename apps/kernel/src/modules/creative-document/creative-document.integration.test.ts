@@ -6,6 +6,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import type {
   MainAgentCharacterDesignContent,
+  MainAgentScreenplayEpisodeDraft,
   MainAgentStorylineDesignContent,
   ProjectDetails,
   StoryDocumentWriteContent,
@@ -16,6 +17,7 @@ import { migrateProjectDatabase } from '../workspace-project/infrastructure/migr
 import {
   createCharacterDocumentService,
   createCreativeDocumentService,
+  createScreenplayDocumentService,
   createStoryDocumentService,
   createStorylineDocumentService,
   episodeDocumentKey,
@@ -592,6 +594,140 @@ describe('formal episode storyline documents', () => {
   });
 });
 
+describe('formal episode screenplay documents', () => {
+  it('versions literary scripts, supports many-to-many event mapping, and exposes quality ledgers', async () => {
+    const fixture = await createFixture();
+    const projects = {
+      openProject: async (projectId: string): Promise<ProjectDetails> => projectDetails(projectId),
+      resolveProjectScope: fixture.resolveProjectScope,
+    };
+    const stories = createStoryDocumentService({ documents: fixture.service, projects });
+    const characters = createCharacterDocumentService({ documents: fixture.service, projects });
+    const storylines = createStorylineDocumentService({ documents: fixture.service, projects });
+    const screenplays = createScreenplayDocumentService({
+      documents: fixture.service,
+      projects,
+    });
+    const story = await stories.write({
+      changeSummary: '建立完整故事。',
+      content: storyContent(),
+      expectedCurrentVersionId: null,
+      idempotencyKey: randomUUID(),
+      modelId: 'mimo-v2.5-pro',
+      projectId: fixture.projectId,
+      providerId: 'xiaomi',
+      skillName: 'original-series-development',
+      skillVersion: '1',
+    });
+    await characters.write({
+      changeSummary: '建立人物与关系。',
+      content: characterContent(),
+      expectedCharacterVersionId: null,
+      expectedRelationshipVersionId: null,
+      idempotencyKey: randomUUID(),
+      modelId: 'mimo-v2.5-pro',
+      projectId: fixture.projectId,
+      providerId: 'xiaomi',
+      skillName: 'original-series-development',
+      skillVersion: '1',
+    });
+    await storylines.write({
+      changeSummary: '建立第一集事件因果链。',
+      content: storylineContent(),
+      episodeNumbers: [1],
+      expectedEpisodes: [{ episodeNumber: 1, versionId: null }],
+      idempotencyKey: randomUUID(),
+      modelId: 'mimo-v2.5-pro',
+      mode: 'replace_all',
+      projectId: fixture.projectId,
+      providerId: 'xiaomi',
+      skillName: 'episode-storyline',
+      skillVersion: '1',
+    });
+
+    const draft = screenplayDraft();
+    const first = await screenplays.commit({
+      content: draft,
+      expectedCurrentVersionId: null,
+      idempotencyKey: randomUUID(),
+      instruction: '完成第一集文学剧本。',
+      modelId: 'mimo-v2.5-pro',
+      projectId: fixture.projectId,
+      providerId: 'xiaomi',
+      skillName: 'screenplay-writing',
+      skillVersion: '1',
+    });
+    expect(first.result).toMatchObject({ episodeNumber: 1, sceneCount: 1, version: 1 });
+    expect(first.commit.document.current).toMatchObject({
+      content: {
+        audiencePromise: storyContent().completeStory.episodes[0]?.openingHook,
+        episodeNumber: 1,
+        scenes: [
+          {
+            interiorExterior: 'interior',
+            location: '中央钟楼',
+            sceneKey: 'clock_reveal',
+            storylineEventKeys: ['clock_stops', 'open_clock'],
+            timeOfDay: '深夜',
+          },
+        ],
+        seasonNumber: 1,
+        status: 'formal',
+      },
+      dependencies: expect.arrayContaining([
+        expect.objectContaining({ dependencyKind: 'derived_from_story' }),
+        expect.objectContaining({ dependencyKind: 'realizes_storyline' }),
+      ]),
+      versionNumber: 1,
+    });
+    await expect(screenplays.checkQuality(fixture.projectId)).resolves.toMatchObject({
+      coverage: { completedEpisodes: 1, targetEpisodes: 1 },
+      findingCounts: { P0: 0 },
+      ledgers: expect.arrayContaining([
+        expect.objectContaining({ kind: 'information', sceneKey: 'clock_reveal' }),
+        expect.objectContaining({ kind: 'character', sceneKey: 'clock_reveal' }),
+      ]),
+    });
+
+    await stories.patch({
+      changeSummary: '明确剧名。',
+      changes: { title: '归还第六十秒' },
+      documentId: story.document.documentId,
+      expectedCurrentVersionId: story.document.current.versionId,
+      idempotencyKey: randomUUID(),
+      modelId: 'mimo-v2.5-pro',
+      projectId: fixture.projectId,
+      providerId: 'xiaomi',
+      skillName: 'original-series-development',
+      skillVersion: '1',
+    });
+    await expect(screenplays.checkQuality(fixture.projectId)).resolves.toMatchObject({
+      findingCounts: { P0: 1 },
+      findings: expect.arrayContaining([
+        expect.objectContaining({ code: 'SCREENPLAY_DEPENDENCY_STALE', severity: 'P0' }),
+      ]),
+      status: 'blocked',
+    });
+
+    const second = await screenplays.commit({
+      content: draft,
+      expectedCurrentVersionId: first.commit.document.current.versionId,
+      idempotencyKey: randomUUID(),
+      instruction: '同步最新故事版本，保留已确认场景。',
+      modelId: 'mimo-v2.5-pro',
+      projectId: fixture.projectId,
+      providerId: 'xiaomi',
+      skillName: 'screenplay-writing',
+      skillVersion: '1',
+    });
+    expect(second.result.version).toBe(2);
+    await expect(screenplays.readVersions(fixture.projectId)).resolves.toMatchObject([
+      { episodeNumber: 1, versionNumber: 2 },
+      { episodeNumber: 1, versionNumber: 1 },
+    ]);
+  });
+});
+
 async function createFixture(): Promise<{
   readonly databasePath: string;
   readonly projectId: string;
@@ -869,5 +1005,48 @@ function storylineContent(): MainAgentStorylineDesignContent {
       },
     ],
     summary: '林钟追查全城失时的源头，并在中央钟里发现父亲留下的记忆。',
+  };
+}
+
+function screenplayDraft(): MainAgentScreenplayEpisodeDraft {
+  return {
+    episodeNumber: 1,
+    scenes: [
+      {
+        elements: [
+          {
+            kind: 'action',
+            text: '林钟推开中央钟室的铁门。停摆的齿轮忽然倒转，父亲留下的铜钥匙在他掌心发烫。',
+          },
+          {
+            characterKey: 'lin',
+            deliveryIntent: '压住颤抖，把决定说清楚',
+            emotionalIntent: '不舍，却不再逃避',
+            kind: 'dialogue',
+            presentation: 'on_screen',
+            targetDurationMilliseconds: 3_000,
+            text: '这一分钟该还给他们，不该只留给我。',
+          },
+          {
+            audibility: 'audible',
+            characterKeys: ['lin'],
+            duration: 'medium',
+            kind: 'performance',
+            note: '他慢慢吐出一口气，把钥匙插进发条锁孔。',
+            performanceKind: 'breath',
+          },
+        ],
+        entryText: '全城停在缺失的一分钟里。',
+        exitText: '林钟决定拆除保存父亲记忆的发条。',
+        heading: '内景 · 中央钟楼 · 深夜',
+        interiorExterior: 'interior',
+        location: '中央钟楼',
+        productionNotes: '保持时间异常与人物选择的连续性。',
+        sceneKey: 'clock_reveal',
+        storylineEventKeys: ['clock_stops', 'open_clock'],
+        summary: '林钟追到失时源头，并在私人记忆与公共时间之间作出选择。',
+        timeOfDay: '深夜',
+      },
+    ],
   };
 }

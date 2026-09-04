@@ -528,7 +528,7 @@ function validateEpisodeContent(
     );
   }
   const events = episodeEvents(head.storyline, content.episodeNumber);
-  const receivedKeys = content.scenes.map((scene) => scene.storylineEventKey);
+  const receivedKeys = content.scenes.map(legacyStorylineEventKey);
   const expectedKeys = events.map((event) => event.eventKey);
   if (
     receivedKeys.length !== expectedKeys.length ||
@@ -566,7 +566,7 @@ function validateEpisodeContent(
         if (!participants.has(characterKey)) {
           throw new NarrativeError(
             'VALIDATION_ERROR',
-            `人物 ${characterKey} 不在场景 ${scene.storylineEventKey} 的正式参与名单中。`,
+            `人物 ${characterKey} 不在场景 ${legacyStorylineEventKey(scene)} 的正式参与名单中。`,
           );
         }
       }
@@ -575,6 +575,16 @@ function validateEpisodeContent(
   if (!hasDialogue) {
     throw new NarrativeError('VALIDATION_ERROR', '完整分集剧本至少需要一句可表演对白。');
   }
+}
+
+function legacyStorylineEventKey(
+  scene: MainAgentScreenplayEpisodeContent['scenes'][number],
+): string {
+  const eventKey = scene.storylineEventKey ?? scene.storylineEventKeys?.[0];
+  if (eventKey === undefined) {
+    throw new NarrativeError('VALIDATION_ERROR', '剧本场景缺少正式故事线事件引用。');
+  }
+  return eventKey;
 }
 
 function buildBridgePlot(projectId: string, head: ScreenplayHead): PlotPlanDraft {
@@ -755,16 +765,17 @@ function compileScript(
   const dialogueLines: StructuredScriptDraft['dialogueLines'] = [];
   const performanceBeats: StructuredScriptDraft['performanceBeats'] = [];
   content.scenes.forEach((scene, sceneOrder) => {
-    const sceneContractId = bridgeId(input.projectId, head, `scene:${scene.storylineEventKey}`);
-    const beatContractId = bridgeId(input.projectId, head, `beat:${scene.storylineEventKey}`);
+    const eventKey = legacyStorylineEventKey(scene);
+    const sceneContractId = bridgeId(input.projectId, head, `scene:${eventKey}`);
+    const beatContractId = bridgeId(input.projectId, head, `beat:${eventKey}`);
     if (!plot.sceneContracts.some((contract) => contract.sceneContractId === sceneContractId)) {
       throw new NarrativeError('CONFLICT', '正式故事线与当前剧情规划已不一致，请重试。');
     }
     const scriptSceneId = stableUuid(
-      `${input.projectId}:screenplay:${String(content.episodeNumber)}:${scene.storylineEventKey}:scene`,
+      `${input.projectId}:screenplay:${String(content.episodeNumber)}:${eventKey}:scene`,
     );
     const scriptBeatId = stableUuid(
-      `${input.projectId}:screenplay:${String(content.episodeNumber)}:${scene.storylineEventKey}:beat`,
+      `${input.projectId}:screenplay:${String(content.episodeNumber)}:${eventKey}:beat`,
     );
     scenes.push({
       entryText: scene.entryText,
@@ -785,7 +796,7 @@ function compileScript(
     });
     scene.elements.forEach((element, elementOrder) => {
       const elementId = stableUuid(
-        `${input.idempotencyKey}:${scene.storylineEventKey}:element:${String(elementOrder)}`,
+        `${input.idempotencyKey}:${eventKey}:element:${String(elementOrder)}`,
       );
       if (element.kind === 'action') {
         actionBlocks.push({

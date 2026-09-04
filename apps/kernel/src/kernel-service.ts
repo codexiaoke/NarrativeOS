@@ -357,6 +357,7 @@ import {
   CreativeDocumentError,
   createCharacterDocumentService,
   createCreativeDocumentService,
+  createScreenplayDocumentService,
   createStoryDocumentService,
   createStorylineDocumentService,
 } from './modules/creative-document';
@@ -442,6 +443,10 @@ export async function createKernelService(options: {
     projects: workspaceProjects,
   });
   const storylineDocuments = createStorylineDocumentService({
+    documents: creativeDocuments,
+    projects: workspaceProjects,
+  });
+  const screenplayDocuments = createScreenplayDocumentService({
     documents: creativeDocuments,
     projects: workspaceProjects,
   });
@@ -581,7 +586,7 @@ export async function createKernelService(options: {
     logger: options.logger,
     projectScopes: workspaceProjects,
   });
-  const mainAgentScreenplays = createMainAgentScreenplayService({
+  const legacyMainAgentScreenplays = createMainAgentScreenplayService({
     logger: options.logger,
     plots: narrativePlot,
     projectScopes: workspaceProjects,
@@ -728,7 +733,13 @@ export async function createKernelService(options: {
   });
   queryBus.register(CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION, async (payload) => {
     const input = creativeDocumentGetSeriesContextRequestSchema.shape.payload.parse(payload);
-    return storyDocuments.readContext(input.projectId);
+    const [context, screenplays, screenplayVersions, screenplayQuality] = await Promise.all([
+      storyDocuments.readContext(input.projectId),
+      screenplayDocuments.read(input.projectId),
+      screenplayDocuments.readVersions(input.projectId),
+      screenplayDocuments.checkQuality(input.projectId),
+    ]);
+    return { ...context, screenplayQuality, screenplayVersions, screenplays };
   });
   commandBus.register(CREATIVE_DOCUMENT_WRITE_STORY_OPERATION, async (payload) => {
     return storyDocuments.write(
@@ -845,9 +856,13 @@ export async function createKernelService(options: {
     );
   });
   commandBus.register(NARRATIVE_COMMIT_MAIN_AGENT_SCREENPLAY_EPISODE_OPERATION, async (payload) => {
-    return mainAgentScreenplays.commit(
-      narrativeCommitMainAgentScreenplayEpisodeRequestSchema.shape.payload.parse(payload),
-    );
+    const input =
+      narrativeCommitMainAgentScreenplayEpisodeRequestSchema.shape.payload.parse(payload);
+    const creativeContext = await storyDocuments.readContext(input.projectId);
+    if (creativeContext.story === null) {
+      return legacyMainAgentScreenplays.commit(input);
+    }
+    return (await screenplayDocuments.commit(input)).result;
   });
   queryBus.register(NARRATIVE_GET_MAIN_AGENT_STORYLINE_DESIGN_OPERATION, async (payload) => {
     const input = narrativeGetMainAgentStorylineDesignRequestSchema.shape.payload.parse(payload);

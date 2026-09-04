@@ -24,6 +24,7 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
     'screenplay.get_context',
     'screenplay.save_episode',
     'screenplay.revise_episode',
+    'screenplay.check_quality',
   ],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 

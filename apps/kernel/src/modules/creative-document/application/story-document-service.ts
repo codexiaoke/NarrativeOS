@@ -32,8 +32,12 @@ export class StoryDocumentService {
 
   public async readContext(projectId: string): Promise<{
     readonly project: {
+      readonly aspectRatio: ProjectDetails['deliveryClassification']['aspectRatio'];
+      readonly contentFormTermId: ProjectDetails['deliveryClassification']['contentFormTermId'];
+      readonly language: ProjectDetails['deliveryClassification']['language'];
       readonly name: string;
       readonly projectId: string;
+      readonly quality: ProjectDetails['deliveryClassification']['quality'];
       readonly structure: ProjectDetails['deliveryClassification']['structure'];
     };
     readonly characterRelationships: CreativeDocument | null;
@@ -52,8 +56,12 @@ export class StoryDocumentService {
       characterRelationships: characterRelationships ?? null,
       characters: characters ?? null,
       project: {
+        aspectRatio: project.deliveryClassification.aspectRatio,
+        contentFormTermId: project.deliveryClassification.contentFormTermId,
+        language: project.deliveryClassification.language,
         name: project.name,
         projectId: project.projectId,
+        quality: project.deliveryClassification.quality,
         structure: project.deliveryClassification.structure,
       },
       story: story ?? null,

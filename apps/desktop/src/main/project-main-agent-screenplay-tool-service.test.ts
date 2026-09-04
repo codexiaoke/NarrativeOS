@@ -149,8 +149,8 @@ describe('mergeScreenplayEpisodeDraft', () => {
         episodeNumber: 2,
         instruction: '重复修改场景。',
         sceneChanges: [
-          { storylineEventKey: 'ep2-confrontation', updates: { summary: '第一版。' } },
-          { storylineEventKey: 'ep2-confrontation', updates: { summary: '第二版。' } },
+          { sceneKey: 'ep2-confrontation', updates: { summary: '第一版。' } },
+          { sceneKey: 'ep2-confrontation', updates: { summary: '第二版。' } },
         ],
       }),
     ).toThrow();
@@ -172,7 +172,8 @@ function revisionTargets(): ScreenplayRevisionTargets {
           kind: 'action',
         },
       ],
-      storylineEventKey: 'ep2-confirm',
+      sceneKey: 'ep2-confirm',
+      storylineEventKeys: ['ep2-confirm'],
     },
     {
       elements: [
@@ -192,7 +193,8 @@ function revisionTargets(): ScreenplayRevisionTargets {
           kind: 'performance',
         },
       ],
-      storylineEventKey: 'ep2-confrontation',
+      sceneKey: 'ep2-confrontation',
+      storylineEventKeys: ['ep2-confrontation'],
     },
   ];
 }

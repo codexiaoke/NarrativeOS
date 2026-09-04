@@ -185,7 +185,8 @@ describe('NarrativeToolGateway', () => {
               kind: 'performance',
             },
           ],
-          storylineEventKey: 'e1a',
+          sceneKey: 'e1a',
+          storylineEventKeys: ['e1a'],
         },
       ],
       version: 1,
@@ -728,6 +729,7 @@ describe('NarrativeToolGateway', () => {
         'production.prepare_directing_prerequisites',
         'project.get_overview',
         'project.list_sources',
+        'screenplay.check_quality',
         'screenplay.get_context',
         'screenplay.revise_episode',
         'screenplay.save_episode',
@@ -754,7 +756,7 @@ describe('NarrativeToolGateway', () => {
         'storyboard.start_scene_shots',
       ].toSorted(),
     );
-    expect(catalog.tools).toHaveLength(43);
+    expect(catalog.tools).toHaveLength(44);
     expect(catalog.tools.map((tool) => tool.name).join('\n')).not.toMatch(
       /^(?:script\.(?:start_|review_episode_candidate)|workflow\.)/mu,
     );
@@ -802,8 +804,9 @@ describe('NarrativeToolGateway', () => {
       (tool) => tool.name === 'screenplay.save_episode',
     )?.description;
     expect(screenplayDescription).toContain('screenplay-writing');
-    expect(screenplayDescription).toContain("kind='dialogue'");
-    expect(screenplayDescription).toContain('标题由正式故事自动继承');
+    expect(screenplayDescription).toContain('自然可表演对白');
+    expect(screenplayDescription).toContain('标题、目标、进入/退出状态和转折由正式上游内容锁定');
+    expect(screenplayDescription).toContain('不得混入景别、运镜、分镜或生成提示词');
     expect(screenplayDescription).toContain('不创建后台任务');
     expect(screenplayDescription).toContain('不创建下一集');
     const screenplayRevisionDescription = catalog.tools.find(
@@ -2579,10 +2582,24 @@ function kernelRequest(
           characterRelationships: null,
           characters: null,
           project: {
+            aspectRatio: project.deliveryClassification.aspectRatio,
+            contentFormTermId: project.deliveryClassification.contentFormTermId,
+            language: project.deliveryClassification.language,
             name: project.name,
             projectId: project.projectId,
+            quality: project.deliveryClassification.quality,
             structure: project.deliveryClassification.structure,
           },
+          screenplayQuality: {
+            coverage: { completedEpisodes: 0, targetEpisodes: 1 },
+            episodeReports: [],
+            findingCounts: { P0: 0, P1: 0, P2: 0 },
+            findings: [],
+            ledgers: [],
+            status: 'empty',
+          },
+          screenplayVersions: [],
+          screenplays: [],
           story: null,
           storylines: [],
         },

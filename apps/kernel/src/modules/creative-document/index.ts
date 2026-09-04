@@ -7,6 +7,7 @@ import type { ProjectScopeResolver } from './application/ports';
 import { CharacterDocumentService } from './application/character-document-service';
 import { StoryDocumentService } from './application/story-document-service';
 import { StorylineDocumentService } from './application/storyline-document-service';
+import { ScreenplayDocumentService } from './application/screenplay-document-service';
 import { SqliteCreativeDocumentRepositoryFactory } from './infrastructure/sqlite-creative-document-repository';
 
 export {
@@ -16,6 +17,7 @@ export {
 export { StoryDocumentService } from './application/story-document-service';
 export { CharacterDocumentService } from './application/character-document-service';
 export { StorylineDocumentService } from './application/storyline-document-service';
+export { ScreenplayDocumentService } from './application/screenplay-document-service';
 export {
   CREATIVE_DOCUMENT_TYPES,
   CreativeDocumentError,
@@ -69,4 +71,13 @@ export function createStorylineDocumentService(options: {
   };
 }): StorylineDocumentService {
   return new StorylineDocumentService(options.documents, options.projects);
+}
+
+export function createScreenplayDocumentService(options: {
+  readonly documents: CreativeDocumentService;
+  readonly projects: ProjectScopeResolver & {
+    openProject(projectId: string): Promise<ProjectDetails>;
+  };
+}): ScreenplayDocumentService {
+  return new ScreenplayDocumentService(options.documents, options.projects);
 }
