@@ -8521,7 +8521,15 @@ function ManagedMediaPreview({
   });
   return (
     <div className={css.mediaResultPreview} data-preview-state={preview.status}>
-      {preview.url === null ? <span>正在准备预览…</span> : <img alt={label} src={preview.url} />}
+      {preview.url === null ? (
+        <span>
+          {preview.status === 'error'
+            ? '图片已安全归档，但暂时无法预览。'
+            : '正在准备图片预览…'}
+        </span>
+      ) : (
+        <img alt={label} src={preview.url} />
+      )}
     </div>
   );
 }
