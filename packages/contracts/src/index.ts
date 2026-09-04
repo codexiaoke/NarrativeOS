@@ -77,6 +77,7 @@ export * from './directing-knowledge';
 export * from './directing-plans';
 export * from './directing-agent';
 export * from './media-generation-handoff';
+export * from './media-generation';
 export * from './main-agent-story';
 export * from './main-agent-character';
 export * from './main-agent-storyline';

@@ -147,6 +147,29 @@ function dropSceneTreatmentSchema(database: Database.Database): void {
 }
 
 export function dropStoryKnowledgeSchema(database: Database.Database): void {
+  const mediaGenerationPresent = database
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'media_generation_jobs'",
+    )
+    .get();
+  if (mediaGenerationPresent !== undefined) {
+    database.exec(`
+      DROP TABLE media_generation_events;
+      DROP TABLE media_asset_bindings;
+      DROP TABLE media_asset_versions;
+      DROP TABLE media_assets;
+      DROP TABLE media_generation_candidates;
+      DROP TABLE media_generation_attempts;
+      DROP TABLE media_generation_jobs;
+      DROP TABLE media_generation_preset_versions;
+      DROP TABLE media_generation_presets;
+      DROP TABLE media_prompt_template_versions;
+      DROP TABLE media_prompt_templates;
+    `);
+  }
+  database
+    .prepare("DELETE FROM schema_migrations WHERE migration_id = '0066_project_media_generation'")
+    .run();
   const promptAssetsPresent = database
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'prompt_compilations'",

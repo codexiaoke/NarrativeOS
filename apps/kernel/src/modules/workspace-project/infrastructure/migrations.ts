@@ -67,6 +67,10 @@ import {
   PROJECT_PROMPT_ASSET_MIGRATION_SQL,
   WORKSPACE_PROMPT_ASSET_MIGRATION_SQL,
 } from '../../prompt-asset/infrastructure/prompt-asset-migration';
+import {
+  PROJECT_MEDIA_GENERATION_MIGRATION_SQL,
+  WORKSPACE_MEDIA_GENERATION_MIGRATION_SQL,
+} from '../../media-generation/infrastructure/media-generation-migration';
 import { createCoreStoryKnowledgeOntologySeedSql } from '../../story-knowledge/domain/core-story-ontology';
 
 interface SqlMigration {
@@ -292,6 +296,10 @@ const WORKSPACE_MIGRATIONS: readonly SqlMigration[] = [
   {
     id: '0007_workspace_prompt_assets',
     sql: WORKSPACE_PROMPT_ASSET_MIGRATION_SQL,
+  },
+  {
+    id: '0008_workspace_media_generation',
+    sql: WORKSPACE_MEDIA_GENERATION_MIGRATION_SQL,
   },
 ];
 
@@ -1480,6 +1488,10 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0065_project_prompt_assets',
     sql: PROJECT_PROMPT_ASSET_MIGRATION_SQL,
   },
+  {
+    id: '0066_project_media_generation',
+    sql: PROJECT_MEDIA_GENERATION_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -1568,6 +1580,8 @@ export const PROJECT_MAIN_AGENT_CHARACTER_MIGRATION_ID = '0062_project_main_agen
 export const PROJECT_MAIN_AGENT_STORYLINE_MIGRATION_ID = '0063_project_main_agent_storyline';
 export const PROJECT_CREATIVE_DOCUMENT_MIGRATION_ID = '0064_project_creative_documents';
 export const PROJECT_PROMPT_ASSET_MIGRATION_ID = '0065_project_prompt_assets';
+export const WORKSPACE_MEDIA_GENERATION_MIGRATION_ID = '0008_workspace_media_generation';
+export const PROJECT_MEDIA_GENERATION_MIGRATION_ID = '0066_project_media_generation';
 
 export function findFirstPendingProjectMigrationId(
   database: Database.Database,

@@ -1,0 +1,292 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { createArtifactService } from '../artifact';
+import { createWorkspaceProjectService } from '../workspace-project';
+import type { DeliveryClassificationSelection } from '../workspace-project/domain/project';
+import { MediaGenerationService } from './application/media-generation-service';
+
+const cleanupPaths: string[] = [];
+const logger = {
+  error: () => undefined,
+  info: () => undefined,
+  warn: () => undefined,
+};
+const deliveryClassification: DeliveryClassificationSelection = {
+  aspectRatio: '9:16',
+  contentFormTermId: 'nos.delivery.form.short_drama',
+  language: 'zh-CN',
+  primaryPlatform: 'douyin',
+  privacy: 'local-only',
+  quality: 'premium',
+  rights: 'original',
+  structure: { kind: 'series', targetEpisodeCount: 80, targetEpisodeDurationSeconds: 180 },
+};
+
+afterEach(async () => {
+  for (const cleanupPath of cleanupPaths.splice(0)) {
+    await rm(cleanupPath, { force: true, recursive: true });
+  }
+});
+
+describe('media generation platform', () => {
+  it('seeds Chinese templates and versions user templates without overwriting built-ins', async () => {
+    const fixture = await createFixture();
+    const connection = fixture.media.saveConnection({
+      baseUrl: 'http://127.0.0.1:8189/',
+      credentialRef: null,
+      deploymentMode: 'local',
+      expectedUpdatedAt: null,
+      isDefault: true,
+      name: '本机 ComfyUI',
+    });
+    expect(connection).toMatchObject({
+      baseUrl: 'http://127.0.0.1:8189',
+      connectorType: 'comfyui',
+      credentialConfigured: false,
+      isDefault: true,
+      status: 'unverified',
+    });
+    const checked = fixture.media.markConnectionChecked({
+      capabilitySnapshot: { devices: ['cuda:0'], runtimeVersion: '0.3.60' },
+      connectionId: connection.id,
+      status: 'available',
+    });
+    expect(checked).toMatchObject({
+      capabilitySnapshot: { devices: ['cuda:0'], runtimeVersion: '0.3.60' },
+      status: 'available',
+    });
+
+    const initial = await fixture.media.getWorkspace(fixture.projectId);
+    expect(initial.promptTemplates.map((template) => template.name)).toEqual([
+      '人物标准三视图',
+      '场景设定图',
+      '分镜关键帧',
+    ]);
+    expect(initial.promptTemplates.every((template) => template.locale === 'zh-CN')).toBe(true);
+    await expect(
+      fixture.media.savePromptTemplate({
+        changeSummary: '不允许直接修改。',
+        expectedCurrentVersionId: initial.promptTemplates[0]!.current.versionId,
+        id: initial.promptTemplates[0]!.id,
+        locale: 'zh-CN',
+        mediaKind: 'image',
+        name: initial.promptTemplates[0]!.name,
+        negativeTemplate: '错误',
+        positiveTemplate: '错误',
+        projectId: fixture.projectId,
+        projectTypeConstraints: {},
+        scope: 'character',
+        variableSchema: {},
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+
+    const custom = await fixture.media.savePromptTemplate({
+      changeSummary: '复制系统模板并调整风格。',
+      expectedCurrentVersionId: null,
+      locale: 'zh-CN',
+      mediaKind: 'image',
+      name: '午夜回响人物三视图',
+      negativeTemplate: '身份漂移，服装错误，文字，水印',
+      positiveTemplate: '现代中国城市，真人写实，保持人物身份，生成标准三视图',
+      projectId: fixture.projectId,
+      projectTypeConstraints: { visualMedium: 'live_action' },
+      scope: 'character',
+      variableSchema: { required: ['character.identity', 'character.look'] },
+    });
+    const revised = await fixture.media.savePromptTemplate({
+      changeSummary: '补充自然站姿要求。',
+      expectedCurrentVersionId: custom.current.versionId,
+      id: custom.id,
+      locale: custom.locale,
+      mediaKind: custom.mediaKind,
+      name: custom.name,
+      negativeTemplate: custom.current.negativeTemplate,
+      positiveTemplate: `${custom.current.positiveTemplate}，自然站姿`,
+      projectId: fixture.projectId,
+      projectTypeConstraints: custom.current.projectTypeConstraints,
+      scope: custom.scope,
+      variableSchema: custom.current.variableSchema,
+    });
+    expect(revised.current).toMatchObject({
+      parentVersionId: custom.current.versionId,
+      version: 2,
+    });
+    await fixture.projects.close();
+  });
+
+  it('persists jobs and attempts, then adopts a candidate as a versioned bound asset', async () => {
+    const fixture = await createFixture();
+    const connection = fixture.media.saveConnection({
+      baseUrl: 'https://comfy.example.test/api',
+      credentialRef: `media-generation:${randomUUID()}`,
+      deploymentMode: 'remote_self_hosted',
+      expectedUpdatedAt: null,
+      isDefault: true,
+      name: '云电脑 ComfyUI',
+    });
+    const template = await fixture.media.savePromptTemplate({
+      changeSummary: '建立项目人物图片模板。',
+      expectedCurrentVersionId: null,
+      locale: 'zh-CN',
+      mediaKind: 'image',
+      name: '项目人物正面全身图',
+      negativeTemplate: '身份漂移，额外肢体，文字，水印',
+      positiveTemplate: '林晚秋，现代中国城市，真人写实，正面全身，自然站姿',
+      projectId: fixture.projectId,
+      projectTypeConstraints: { visualMedium: 'live_action' },
+      scope: 'character',
+      variableSchema: { required: ['character.identity'] },
+    });
+    const preset = await fixture.media.savePreset({
+      changeSummary: '绑定用户 ComfyUI 工作流。',
+      connectionId: connection.id,
+      defaultParameters: { candidateCount: 4, height: 1536, width: 1024 },
+      expectedCurrentVersionId: null,
+      mediaKind: 'image',
+      name: '真人写实人物正面图',
+      projectId: fixture.projectId,
+      promptTemplateVersionId: template.current.versionId,
+      supportedTargetTypes: ['character'],
+      workflowProfileVersionId: randomUUID(),
+    });
+    const idempotencyKey = randomUUID();
+    const createInput = {
+      contextSnapshot: {
+        character: { identity: '林晚秋，25岁，低马尾' },
+        project: { country: '中国', era: '现代', visualMedium: '真人写实' },
+      },
+      effectiveNegativePrompt: template.current.negativeTemplate,
+      effectivePositivePrompt: template.current.positiveTemplate,
+      idempotencyKey,
+      parametersSnapshot: preset.current.defaultParameters,
+      presetVersionId: preset.current.versionId,
+      projectId: fixture.projectId,
+      role: 'front_full_body',
+      targetId: 'character:lin-wan-qiu',
+      targetType: 'character' as const,
+    };
+    const job = await fixture.media.createJob(createInput);
+    await expect(fixture.media.createJob(createInput)).resolves.toEqual(job);
+    const attempt = await fixture.media.startAttempt({
+      jobId: job.id,
+      projectId: fixture.projectId,
+    });
+    await fixture.media.updateAttempt({
+      attemptId: attempt.id,
+      externalJobId: 'comfy-job-1',
+      externalMetadata: { queue: 1 },
+      progress: 0.5,
+      projectId: fixture.projectId,
+      status: 'running',
+    });
+
+    const bytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    );
+    const artifact = await fixture.artifacts.persistGeneratedArtifact({
+      bytes,
+      displayName: '林晚秋-正面全身-候选1.png',
+      idempotencyKey: randomUUID(),
+      mediaType: 'image/png',
+      projectId: fixture.projectId,
+      provenance: {
+        modelId: 'comfy-workflow',
+        promptHash: createHash('sha256').update(createInput.effectivePositivePrompt).digest('hex'),
+        providerId: 'comfyui',
+        source: 'media_generation',
+        sourceRef: job.id,
+      },
+    });
+    const candidate = await fixture.media.addCandidate({
+      artifactId: artifact.artifactId,
+      height: 1536,
+      jobId: job.id,
+      mediaKind: 'image',
+      mediaType: artifact.mediaType,
+      ordinal: 0,
+      projectId: fixture.projectId,
+      sha256: artifact.sha256,
+      width: 1024,
+    });
+    await fixture.media.updateAttempt({
+      attemptId: attempt.id,
+      externalJobId: 'comfy-job-1',
+      externalMetadata: { outputCount: 1 },
+      progress: 0.9,
+      projectId: fixture.projectId,
+      status: 'collecting',
+    });
+    await fixture.media.updateAttempt({
+      attemptId: attempt.id,
+      externalJobId: 'comfy-job-1',
+      externalMetadata: { outputCount: 1 },
+      progress: 1,
+      projectId: fixture.projectId,
+      status: 'completed',
+    });
+    const adopted = await fixture.media.adoptCandidate({
+      assetId: null,
+      assetName: '林晚秋正面全身标准图',
+      candidateId: candidate.id,
+      isPrimary: true,
+      projectId: fixture.projectId,
+      role: 'front_full_body',
+      targetId: 'character:lin-wan-qiu',
+      targetType: 'character',
+    });
+    const workspace = await fixture.media.getWorkspace(fixture.projectId);
+    expect(workspace.jobs[0]).toMatchObject({
+      attempts: [{ externalJobId: 'comfy-job-1', progress: 1, status: 'completed' }],
+      candidates: [{ id: candidate.id, status: 'adopted' }],
+      status: 'completed',
+    });
+    expect(workspace.assets).toEqual([adopted.asset]);
+    expect(workspace.assets[0]).toMatchObject({
+      current: {
+        artifactId: artifact.artifactId,
+        candidateId: candidate.id,
+        generationSnapshot: {
+          effectivePositivePrompt: createInput.effectivePositivePrompt,
+          jobId: job.id,
+        },
+        version: 1,
+      },
+      mediaKind: 'image',
+      name: '林晚秋正面全身标准图',
+    });
+    expect(workspace.bindings).toEqual([
+      expect.objectContaining({
+        assetId: adopted.asset.id,
+        isPrimary: true,
+        role: 'front_full_body',
+        targetId: 'character:lin-wan-qiu',
+        targetType: 'character',
+      }),
+    ]);
+    await fixture.projects.close();
+  });
+});
+
+async function createFixture() {
+  const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-media-generation-'));
+  cleanupPaths.push(workspaceRoot);
+  const projects = await createWorkspaceProjectService({ logger, workspaceRoot });
+  const project = await projects.createProject({
+    creationSource: 'blank',
+    deliveryClassification,
+    idempotencyKey: randomUUID(),
+    name: '午夜回响',
+  });
+  return {
+    artifacts: await createArtifactService({ logger, projectScopes: projects }),
+    media: new MediaGenerationService({ projectScopes: projects, workspaceRoot }),
+    projectId: project.projectId,
+    projects,
+  };
+}
