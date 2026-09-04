@@ -39,6 +39,25 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
   ],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
+export const NARRATIVE_WRITE_TOOL_NAMES = [
+  'character_visual.save_design',
+  'character_visual.revise_prompt',
+  'characters.save_design',
+  'characters.revise_design',
+  'characters.write',
+  'media_generation.adopt_candidate',
+  'media_generation.cancel_job',
+  'media_generation.create_job',
+  'media_generation.retry_job',
+  'screenplay.revise_episode',
+  'screenplay.save_episode',
+  'story.patch',
+  'story.write',
+  'storyline.revise_design',
+  'storyline.save_design',
+  'world.save',
+] as const;
+
 export type NarrativeSkillName = keyof typeof NARRATIVE_SKILL_TOOL_GROUPS;
 
 export const NARRATIVE_SKILL_NAMES = [

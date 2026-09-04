@@ -13,6 +13,7 @@ import {
   MAIN_AGENT_SYSTEM_PROMPT,
   NARRATIVE_SKILL_NAMES,
   NARRATIVE_SKILL_TOOL_GROUPS,
+  requestsFormalWrite,
 } from '../src/index.ts';
 
 const PROJECT_ID = '11111111-1111-4111-8111-111111111111';
@@ -136,6 +137,10 @@ test('keeps the base prompt focused on dynamic skills and formal writes', () => 
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
     '用户要求把已有提示词真实生成图片或视频、查看进度、取消、重试或采用候选时选择 media-generation',
   );
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
+    '询问 ComfyUI 连接、生成服务、工作流、预设、提示词模板、生成准备',
+  );
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('“先不要生成”不是写入授权');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('要求补时长、补场、扩写、重写、返修');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('即使用户把剧本口语化称为“剧情”');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('结合“已写内容、时长、场次、对白、表演”等对象判断');
@@ -145,6 +150,19 @@ test('keeps the base prompt focused on dynamic skills and formal writes', () => 
   expect(MAIN_AGENT_SYSTEM_PROMPT).not.toMatch(
     /story\.save_design|characters\.save_design|storyline\.save_design|screenplay\.save_episode/u,
   );
+});
+
+test('distinguishes read-only generation questions from explicit write requests', () => {
+  expect(
+    requestsFormalWrite(
+      '请帮我看看《午夜回响》现在的人物图片生成准备得怎么样了，ComfyUI能不能用，人物标准图工作流和提示词模板有没有准备好？先不要生成新图片。',
+    ),
+  ).toBe(false);
+  expect(requestsFormalWrite('这个工作流能不能用？')).toBe(false);
+  expect(requestsFormalWrite('请生成4张林晚秋正面全身图')).toBe(true);
+  expect(requestsFormalWrite('先不要生成图片，帮我修改林晚秋的正向提示词')).toBe(true);
+  expect(requestsFormalWrite('取消当前生成任务')).toBe(true);
+  expect(requestsFormalWrite('请检查第1集，有问题就修改')).toBe(true);
 });
 
 test('declares deterministic duplicate-free tool groups for every narrative skill', () => {
@@ -233,9 +251,23 @@ test('requires the media generation skill to use real durable jobs and explicit 
   const skillDocument = await readFile(new URL('SKILL.md', skillRoot), 'utf8');
 
   expect(skillDocument).toContain('不绕过正式领域工具直接请求 ComfyUI 或写数据库');
+  expect(skillDocument).toContain('“看看、检查、有没有、能不能、怎么样、先不要生成”都是只读意图');
   expect(skillDocument).toContain('可读、可修改并能直接用于当前图片或视频的完整中文文本');
   expect(skillDocument).toContain('成功创建只代表已经真实提交，不代表已经生成完成');
   expect(skillDocument).toContain('不得因为任务完成而自动采用');
+});
+
+test('forbids character visual writes during read-only inspection', async () => {
+  const skillRoot = new URL(
+    '../../../resources/dsh/skills/character-visual-development/',
+    import.meta.url,
+  );
+  const skillDocument = await readFile(new URL('SKILL.md', skillRoot), 'utf8');
+
+  expect(skillDocument).toContain(
+    '询问 ComfyUI、工作流、提示词模板或生成准备是否就绪时不使用本 Skill',
+  );
+  expect(skillDocument).toContain('均不构成写入授权');
 });
 
 function modelConfigurationProvider(settings: TextModelSettings = TEST_SETTINGS) {

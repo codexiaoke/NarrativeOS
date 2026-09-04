@@ -1358,6 +1358,33 @@ describe('NarrativeToolGateway', () => {
         'skill.activate',
       ].toSorted(),
     );
+
+    binding.beginTurn?.({ allowWrites: false });
+    binding.activateSkill?.('media-generation');
+    expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
+      ['media_generation.get_workspace', 'skill.activate'].toSorted(),
+    );
+    const blockedReadOnlyGeneration = await client.callTool({
+      arguments: {
+        candidateCount: 1,
+        mediaType: 'image',
+        negativePrompt: '不要文字',
+        objectKind: 'character',
+        positivePrompt: '人物正面全身图',
+        presetVersionId: '11111111-1111-4111-8111-111111111111',
+        purpose: '正面全身标准图',
+        requestKey: 'read-only-turn-must-not-write',
+        targetName: '林晚秋',
+      },
+      name: 'media_generation.create_job',
+    });
+    expect(blockedReadOnlyGeneration.isError).toBe(true);
+    expect(toolText(blockedReadOnlyGeneration)).toContain('disabled');
+
+    binding.activateSkill?.('character-visual-development');
+    expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
+      ['character_visual.get_context', 'skill.activate'].toSorted(),
+    );
   });
 
   it('offers a dedicated world save for an existing story and hides structural rewrite', async () => {

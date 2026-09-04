@@ -30,6 +30,7 @@ import type { KernelClient } from '@narrativeos/kernel-client';
 import type { RuntimeModelSelection } from '@narrativeos/runtime-contracts';
 import {
   NARRATIVE_SKILL_NAMES,
+  NARRATIVE_WRITE_TOOL_NAMES,
   narrativeSkillToolNames,
   type NarrativeSkillName,
 } from '@narrativeos/runtime-dsh';
@@ -157,6 +158,7 @@ const narrativeSkillActivationArgumentsSchema = z.object({
 
 interface ProjectCapability {
   activeSkill: NarrativeSkillName | null | undefined;
+  allowWrites: boolean;
   characterSaveAttempts: number;
   readonly expiresAt: number;
   readonly kind: 'project';
@@ -207,7 +209,7 @@ export interface ProjectToolBinding {
   readonly expiresAt: number;
   readonly url: string;
   activateSkill?(name: NarrativeSkillName): void;
-  beginTurn?(): void;
+  beginTurn?(access?: { readonly allowWrites: boolean }): void;
   release(): void;
 }
 
@@ -293,6 +295,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
   ): ProjectToolBinding {
     const capability: ProjectCapability = {
       activeSkill: undefined,
+      allowWrites: true,
       characterSaveAttempts: 0,
       expiresAt: Date.now() + CAPABILITY_LIFETIME_MILLISECONDS,
       kind: 'project',
@@ -314,8 +317,9 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     return {
       ...binding,
       activateSkill: (name) => activateProjectSkill(capability, name),
-      beginTurn: () => {
+      beginTurn: (access) => {
         capability.activeSkill = null;
+        capability.allowWrites = access?.allowWrites ?? true;
         capability.characterSaveAttempts = 0;
         capability.screenplayContext = null;
         capability.screenplayQualityCheckRequired = false;
@@ -2559,6 +2563,9 @@ function applyProjectToolScope(
       allowedTools.delete('story.patch');
       allowedTools.delete('world.save');
     }
+  }
+  if (allowedTools !== undefined && !capability.allowWrites) {
+    for (const toolName of NARRATIVE_WRITE_TOOL_NAMES) allowedTools.delete(toolName);
   }
   for (const [toolName, registeredTool] of registeredTools) {
     const shouldEnable = allowedTools === undefined || allowedTools.has(toolName);
