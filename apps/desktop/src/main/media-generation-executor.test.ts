@@ -2,7 +2,14 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { PROTOCOL_VERSION, type WorkflowManifest } from '@narrativeos/contracts';
+import {
+  PROTOCOL_VERSION,
+  type MediaGenerationAttempt,
+  type MediaGenerationJob,
+  type MediaGenerationJobStatus,
+  type MediaGenerationWorkspace,
+  type WorkflowManifest,
+} from '@narrativeos/contracts';
 import type { Logger } from '@narrativeos/diagnostics';
 import type { KernelClient } from '@narrativeos/kernel-client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -111,6 +118,102 @@ describe('ComfyUiMediaGenerationExecutor', () => {
       });
     });
   });
+
+  it('rehydrates a running ComfyUI job after restart and collects its outputs', async () => {
+    const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), 'nos-media-executor-'));
+    temporaryRoots.push(temporaryRoot);
+    const requests: Array<{ operation: string; payload: Record<string, unknown> }> = [];
+    const persistedJob: MediaGenerationJob = {
+      ...job(),
+      attempts: [{ ...attempt('running'), externalJobId: 'comfy-job-1', progress: 0.4 }],
+      status: 'running',
+    };
+    const kernelClient = createKernelClient(requests, true, workspace(persistedJob));
+    const resumedJob = {
+      cancel: vi.fn(async () => undefined),
+      id: 'comfy-job-1',
+      outputs: [
+        {
+          contentType: 'image/png',
+          name: 'ComfyUI_recovered.png',
+          nodeId: '4',
+          toFile: async (destination: string) => {
+            await writeFile(destination, Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]));
+            return destination;
+          },
+        },
+      ],
+      result: vi.fn(async () => resumedJob),
+      status: 'running',
+    };
+    const get = vi.fn(async () => resumedJob);
+    const connector = {
+      createClient: vi.fn(() => ({ jobs: { get }, workflows: { fromJson: vi.fn() } })),
+    };
+    const executor = createExecutor({ connector, kernelClient, temporaryRoot });
+
+    await executor.recover();
+
+    await vi.waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.operation === 'internal.mediaGeneration.updateAttempt' &&
+            request.payload.status === 'completed',
+        ),
+      ).toBe(true);
+    });
+    expect(get).toHaveBeenCalledWith('comfy-job-1');
+    expect(
+      requests.some((request) => request.operation === 'internal.mediaGeneration.startAttempt'),
+    ).toBe(false);
+    expect(requests.map((request) => request.operation)).toContain(
+      'internal.mediaGeneration.addCandidate',
+    );
+  });
+
+  it('keeps a disconnected recovered job for later reconciliation instead of failing it', async () => {
+    const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), 'nos-media-executor-'));
+    temporaryRoots.push(temporaryRoot);
+    const requests: Array<{ operation: string; payload: Record<string, unknown> }> = [];
+    const persistedJob: MediaGenerationJob = {
+      ...job(),
+      attempts: [{ ...attempt('running'), externalJobId: 'comfy-job-1', progress: 0.4 }],
+      status: 'running',
+    };
+    const kernelClient = createKernelClient(requests, true, workspace(persistedJob));
+    const executor = createExecutor({
+      connector: {
+        createClient: vi.fn(() => ({
+          jobs: { get: vi.fn(async () => Promise.reject(new Error('network unavailable'))) },
+          workflows: { fromJson: vi.fn() },
+        })),
+      },
+      kernelClient,
+      temporaryRoot,
+    });
+
+    await executor.recover();
+
+    await vi.waitFor(() => {
+      expect(
+        requests.find(
+          (request) =>
+            request.operation === 'internal.mediaGeneration.updateAttempt' &&
+            request.payload.status === 'reconnect_required',
+        )?.payload,
+      ).toMatchObject({
+        errorMessage: '暂时无法连接 ComfyUI，任务已保留；恢复连接后可以继续对账。',
+      });
+    });
+    expect(
+      requests.some(
+        (request) =>
+          request.operation === 'internal.mediaGeneration.updateAttempt' &&
+          request.payload.status === 'failed',
+      ),
+    ).toBe(false);
+  });
 });
 
 function createExecutor(input: {
@@ -138,11 +241,12 @@ function createExecutor(input: {
 function createKernelClient(
   requests: Array<{ operation: string; payload: Record<string, unknown> }>,
   published = true,
+  workspaceOverride?: ReturnType<typeof workspace>,
 ): KernelClient {
   const request = vi.fn(
     async (message: { operation: string; payload: Record<string, unknown>; requestId: string }) => {
       requests.push({ operation: message.operation, payload: message.payload });
-      return responseFor(message, published);
+      return responseFor(message, published, workspaceOverride);
     },
   );
   return { close: vi.fn(), request } as unknown as KernelClient;
@@ -151,6 +255,7 @@ function createKernelClient(
 function responseFor(
   message: { operation: string; payload: Record<string, unknown>; requestId: string },
   published: boolean,
+  workspaceOverride?: ReturnType<typeof workspace>,
 ): unknown {
   const success = (result: unknown) => ({
     ok: true as const,
@@ -162,7 +267,22 @@ function responseFor(
   if (message.operation === 'internal.mediaGeneration.startAttempt') {
     return success(attempt('submitted'));
   }
-  if (message.operation === 'mediaGeneration.getWorkspace') return success(workspace());
+  if (message.operation === 'project.list') {
+    return success({
+      items: [
+        {
+          createdAt: '2026-09-04T10:00:00.000Z',
+          formatVersion: 1,
+          name: '午夜回响',
+          projectId,
+          status: 'active',
+        },
+      ],
+    });
+  }
+  if (message.operation === 'mediaGeneration.getWorkspace') {
+    return success(workspaceOverride ?? workspace());
+  }
   if (message.operation === 'execution.getWorkflowCatalog') {
     return success({
       candidates: [],
@@ -177,7 +297,7 @@ function responseFor(
     return success({ artifactId: id(8), json: workflowGraph(), sha256 });
   }
   if (message.operation === 'internal.mediaGeneration.updateAttempt') {
-    return success(attempt(message.payload.status as string));
+    return success(attempt(message.payload.status as MediaGenerationJobStatus));
   }
   if (message.operation === 'artifact.import') {
     return success({
@@ -210,7 +330,7 @@ function responseFor(
   throw new Error(`Unexpected operation: ${message.operation}`);
 }
 
-function workspace() {
+function workspace(jobValue: MediaGenerationJob = job()): MediaGenerationWorkspace {
   return {
     assets: [],
     bindings: [],
@@ -231,7 +351,7 @@ function workspace() {
         updatedAt: '2026-09-04T10:00:00.000Z',
       },
     ],
-    jobs: [job()],
+    jobs: [jobValue],
     presets: [
       {
         createdAt: '2026-09-04T10:00:00.000Z',
@@ -259,7 +379,7 @@ function workspace() {
   };
 }
 
-function job() {
+function job(): MediaGenerationJob {
   return {
     attempts: [],
     candidates: [],
@@ -282,7 +402,7 @@ function job() {
   };
 }
 
-function attempt(status: string) {
+function attempt(status: MediaGenerationJobStatus): MediaGenerationAttempt {
   return {
     attemptNumber: 1,
     errorCode: status === 'failed' ? 'WORKFLOW_NOT_PUBLISHED' : null,

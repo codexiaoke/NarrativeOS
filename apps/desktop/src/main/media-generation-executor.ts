@@ -2,13 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 
+import type { Job } from '@comfyorg/sdk';
 import {
   artifactImportResponseSchema,
   createExecutionGetWorkflowCatalogRequest,
   createMediaGenerationGetWorkspaceRequest,
+  createProjectListRequest,
   executionGetWorkflowCatalogResponseSchema,
   mediaGenerationGetWorkspaceResponseSchema,
+  projectListResponseSchema,
   type MediaGenerationJob,
+  type MediaGenerationJobStatus,
   type MediaGenerationPreset,
   type WorkflowManifest,
 } from '@narrativeos/contracts';
@@ -30,25 +34,24 @@ import type { ComfyUiConnector } from './comfyui-connector';
 import type { CredentialBroker } from './credential-broker';
 import type { ComfyApiProxyManager } from './comfy-api-proxy-manager';
 
-interface CancelableExternalJob {
-  cancel(): Promise<unknown>;
-  readonly id: string;
-}
+type ExternalJob = Pick<Job, 'cancel' | 'id' | 'outputs' | 'result' | 'status'>;
 
 interface ActiveExecution {
   readonly attemptId: string;
-  readonly externalJob: CancelableExternalJob;
+  readonly externalJob: ExternalJob;
   readonly projectId: string;
 }
 
 export interface MediaGenerationJobExecutor {
   cancel(jobId: string): Promise<void>;
   execute(jobId: string, projectId: string): void;
+  recover(): Promise<void>;
 }
 
 export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecutor {
   readonly #active = new Map<string, ActiveExecution>();
   readonly #canceled = new Set<string>();
+  readonly #starting = new Set<string>();
 
   public constructor(
     private readonly options: {
@@ -62,13 +65,42 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
   ) {}
 
   public execute(jobId: string, projectId: string): void {
-    void this.#execute(jobId, projectId).catch((error: unknown) => {
-      this.options.logger.error('desktop.media-generation-execution-failed', {
-        errorKind: error instanceof Error ? error.name : 'UnknownError',
-        jobId,
-        projectId,
-      });
-    });
+    if (this.#starting.has(jobId) || this.#active.has(jobId)) return;
+    this.#starting.add(jobId);
+    void this.#execute(jobId, projectId)
+      .catch((error: unknown) => {
+        this.options.logger.error('desktop.media-generation-execution-failed', {
+          errorKind: error instanceof Error ? error.name : 'UnknownError',
+          jobId,
+          projectId,
+        });
+      })
+      .finally(() => this.#starting.delete(jobId));
+  }
+
+  public async recover(): Promise<void> {
+    const projects = projectListResponseSchema.parse(
+      await this.options.kernelClient.request(createProjectListRequest(randomUUID(), 100)),
+    );
+    if (!projects.ok) throw new Error(projects.error.code);
+    for (const project of projects.result.items) {
+      const workspace = mediaGenerationGetWorkspaceResponseSchema.parse(
+        await this.options.kernelClient.request(
+          createMediaGenerationGetWorkspaceRequest(randomUUID(), project.projectId),
+        ),
+      );
+      if (!workspace.ok) {
+        this.options.logger.warn('desktop.media-generation-recovery-project-skipped', {
+          projectId: project.projectId,
+        });
+        continue;
+      }
+      for (const job of workspace.result.jobs.filter(
+        (candidate) => !isTerminal(candidate.status),
+      )) {
+        this.#scheduleRecovery(job);
+      }
+    }
   }
 
   public async cancel(jobId: string): Promise<void> {
@@ -115,67 +147,7 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
         return;
       }
       await this.#updateAttempt(active, 'running', 0.05);
-      await externalJob.result();
-      if (this.#canceled.has(jobId)) return;
-      await this.#updateAttempt(active, 'collecting', 0.9);
-      const eligibleNodeIds = new Set(
-        prepared.manifest.outputSlots
-          .filter((slot) => slot.candidateEligible)
-          .map((slot) => slot.nodeId),
-      );
-      const outputs = externalJob.outputs.filter((output) => eligibleNodeIds.has(output.nodeId));
-      if (outputs.length === 0) throw new Error('NO_ELIGIBLE_OUTPUT');
-      const executionRoot = path.join(this.options.temporaryRoot, jobId, attemptId);
-      await mkdir(executionRoot, { mode: 0o700, recursive: true });
-      try {
-        for (const [ordinal, output] of outputs.entries()) {
-          const mediaType = supportedMediaType(output.contentType);
-          const destination = path.join(
-            executionRoot,
-            outputFileName(ordinal, output.name, mediaType),
-          );
-          await output.toFile(destination, { timeoutMs: null });
-          const metadata = await lstat(destination);
-          const grantId = randomUUID();
-          const imported = artifactImportResponseSchema.parse(
-            await this.options.kernelClient.request(
-              createInternalArtifactImportRequest(randomUUID(), {
-                fileGrantId: grantId,
-                grant: {
-                  byteSize: metadata.size,
-                  displayName: path.basename(destination),
-                  expiresAt: new Date(Date.now() + 60_000).toISOString(),
-                  grantId,
-                  modifiedAtMilliseconds: Math.trunc(metadata.mtimeMs),
-                  sourcePath: destination,
-                },
-                idempotencyKey: randomUUID(),
-                projectId,
-              }),
-            ),
-          );
-          if (!imported.ok) throw new Error(imported.error.code);
-          const candidate = internalMediaGenerationAddCandidateResponseSchema.parse(
-            await this.options.kernelClient.request(
-              createInternalMediaGenerationAddCandidateRequest(randomUUID(), {
-                artifactId: imported.result.artifactId,
-                height: null,
-                jobId,
-                mediaKind: mediaType === 'video/mp4' ? 'video' : 'image',
-                mediaType,
-                ordinal,
-                projectId,
-                sha256: imported.result.sha256,
-                width: null,
-              }),
-            ),
-          );
-          if (!candidate.ok) throw new Error(candidate.error.code);
-        }
-      } finally {
-        await rm(executionRoot, { force: true, recursive: true });
-      }
-      await this.#updateAttempt(active, 'completed', 1);
+      await this.#finishExecution(jobId, active, prepared.manifest);
     } catch (error) {
       if (attemptId !== undefined && !this.#canceled.has(jobId)) {
         const response = internalMediaGenerationUpdateAttemptResponseSchema.safeParse(
@@ -202,6 +174,203 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
       this.#active.delete(jobId);
       this.#canceled.delete(jobId);
     }
+  }
+
+  #scheduleRecovery(job: MediaGenerationJob): void {
+    if (this.#starting.has(job.id) || this.#active.has(job.id)) return;
+    this.#starting.add(job.id);
+    void this.#recoverJob(job)
+      .catch((error: unknown) => {
+        this.options.logger.warn('desktop.media-generation-recovery-deferred', {
+          errorKind: error instanceof Error ? error.name : 'UnknownError',
+          jobId: job.id,
+          projectId: job.projectId,
+        });
+      })
+      .finally(() => this.#starting.delete(job.id));
+  }
+
+  async #recoverJob(job: MediaGenerationJob): Promise<void> {
+    const latestAttempt = job.attempts.at(-1);
+    if (latestAttempt === undefined) {
+      await this.#execute(job.id, job.projectId);
+      return;
+    }
+    let phase: 'collect' | 'connect' | 'external' = 'connect';
+    try {
+      const prepared = await this.#prepare(job.id, job.projectId);
+      await this.options.proxyManager.ensureLocalProxy(prepared.connection);
+      const token = prepared.connection.credentialConfigured
+        ? await this.options.credentialBroker.resolve(credentialRefFor(prepared.connection.id))
+        : undefined;
+      const client = this.options.connector.createClient(prepared.connection.proxyUrl, token);
+      const externalJob =
+        latestAttempt.externalJobId === null
+          ? await client.submit(
+              client.workflows.fromJson(prepareGraph(prepared.graph, prepared.manifest, job)),
+              { idempotencyKey: job.id },
+            )
+          : await client.jobs.get(latestAttempt.externalJobId);
+      const active = {
+        attemptId: latestAttempt.id,
+        externalJob,
+        projectId: job.projectId,
+      };
+      this.#active.set(job.id, active);
+      phase = 'external';
+      if (job.status === 'canceling') {
+        await this.#cancelActive(active);
+        return;
+      }
+      if (externalJob.status === 'canceled') {
+        await this.#updateAttemptById(
+          latestAttempt.id,
+          job.projectId,
+          'canceled',
+          latestAttempt.progress,
+          externalJob.id,
+        );
+        return;
+      }
+      if (['expired', 'failed'].includes(externalJob.status)) {
+        await this.#updateAttemptFailure(
+          latestAttempt.id,
+          job.projectId,
+          'COMFYUI_JOB_FAILED',
+          'ComfyUI 中的生成任务已经失败，请检查工作流、模型和节点后重试。',
+          externalJob.id,
+        );
+        return;
+      }
+      if (job.status !== 'collecting') {
+        if (job.status === 'submitted' && externalJob.status === 'queued') {
+          await this.#updateAttemptById(
+            latestAttempt.id,
+            job.projectId,
+            'queued',
+            latestAttempt.progress,
+            externalJob.id,
+          );
+        }
+        await this.#updateAttemptById(
+          latestAttempt.id,
+          job.projectId,
+          'running',
+          Math.max(0.05, latestAttempt.progress),
+          externalJob.id,
+        );
+      }
+      phase = 'collect';
+      await this.#finishExecution(
+        job.id,
+        active,
+        prepared.manifest,
+        job.status === 'collecting',
+        new Set(job.candidates.map((candidate) => candidate.ordinal)),
+      );
+    } catch (error) {
+      const reconnectStatus = ['reconnect_required', 'running', 'submitted', 'unknown'].includes(
+        job.status,
+      )
+        ? 'reconnect_required'
+        : 'unknown';
+      if (phase === 'connect') {
+        await this.#updateAttemptStateSafely(
+          latestAttempt.id,
+          job.projectId,
+          reconnectStatus,
+          latestAttempt.progress,
+          executionErrorCode(error),
+          '暂时无法连接 ComfyUI，任务已保留；恢复连接后可以继续对账。',
+          latestAttempt.externalJobId,
+        );
+      } else {
+        await this.#updateAttemptStateSafely(
+          latestAttempt.id,
+          job.projectId,
+          'failed',
+          latestAttempt.progress,
+          executionErrorCode(error),
+          executionErrorMessage(error),
+          latestAttempt.externalJobId,
+        );
+      }
+      throw error;
+    } finally {
+      this.#active.delete(job.id);
+      this.#canceled.delete(job.id);
+    }
+  }
+
+  async #finishExecution(
+    jobId: string,
+    active: ActiveExecution,
+    manifest: WorkflowManifest,
+    alreadyCollecting = false,
+    existingOrdinals: ReadonlySet<number> = new Set(),
+  ): Promise<void> {
+    await active.externalJob.result();
+    if (this.#canceled.has(jobId)) return;
+    if (!alreadyCollecting) await this.#updateAttempt(active, 'collecting', 0.9);
+    const eligibleNodeIds = new Set(
+      manifest.outputSlots.filter((slot) => slot.candidateEligible).map((slot) => slot.nodeId),
+    );
+    const outputs = active.externalJob.outputs.filter((output) =>
+      eligibleNodeIds.has(output.nodeId),
+    );
+    if (outputs.length === 0) throw new Error('NO_ELIGIBLE_OUTPUT');
+    const executionRoot = path.join(this.options.temporaryRoot, jobId, active.attemptId);
+    await mkdir(executionRoot, { mode: 0o700, recursive: true });
+    try {
+      for (const [ordinal, output] of outputs.entries()) {
+        if (existingOrdinals.has(ordinal)) continue;
+        const mediaType = supportedMediaType(output.contentType);
+        const destination = path.join(
+          executionRoot,
+          outputFileName(ordinal, output.name, mediaType),
+        );
+        await output.toFile(destination, { timeoutMs: null });
+        const metadata = await lstat(destination);
+        const grantId = randomUUID();
+        const imported = artifactImportResponseSchema.parse(
+          await this.options.kernelClient.request(
+            createInternalArtifactImportRequest(randomUUID(), {
+              fileGrantId: grantId,
+              grant: {
+                byteSize: metadata.size,
+                displayName: path.basename(destination),
+                expiresAt: new Date(Date.now() + 60_000).toISOString(),
+                grantId,
+                modifiedAtMilliseconds: Math.trunc(metadata.mtimeMs),
+                sourcePath: destination,
+              },
+              idempotencyKey: randomUUID(),
+              projectId: active.projectId,
+            }),
+          ),
+        );
+        if (!imported.ok) throw new Error(imported.error.code);
+        const candidate = internalMediaGenerationAddCandidateResponseSchema.parse(
+          await this.options.kernelClient.request(
+            createInternalMediaGenerationAddCandidateRequest(randomUUID(), {
+              artifactId: imported.result.artifactId,
+              height: null,
+              jobId,
+              mediaKind: mediaType === 'video/mp4' ? 'video' : 'image',
+              mediaType,
+              ordinal,
+              projectId: active.projectId,
+              sha256: imported.result.sha256,
+              width: null,
+            }),
+          ),
+        );
+        if (!candidate.ok) throw new Error(candidate.error.code);
+      }
+    } finally {
+      await rm(executionRoot, { force: true, recursive: true });
+    }
+    await this.#updateAttempt(active, 'completed', 1);
   }
 
   async #prepare(jobId: string, projectId: string) {
@@ -276,14 +445,18 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
   async #updateAttemptById(
     attemptId: string,
     projectId: string,
-    status: 'canceled' | 'canceling' | 'collecting' | 'completed' | 'running',
+    status: MediaGenerationJobStatus,
     progress: number,
     externalJobId?: string,
+    errorCode?: string,
+    errorMessage?: string,
   ): Promise<void> {
     const response = internalMediaGenerationUpdateAttemptResponseSchema.parse(
       await this.options.kernelClient.request(
         createInternalMediaGenerationUpdateAttemptRequest(randomUUID(), {
           attemptId,
+          ...(errorCode === undefined ? {} : { errorCode }),
+          ...(errorMessage === undefined ? {} : { errorMessage }),
           ...(externalJobId === undefined ? {} : { externalJobId }),
           externalMetadata: { provider: 'comfyui' },
           progress,
@@ -293,6 +466,55 @@ export class ComfyUiMediaGenerationExecutor implements MediaGenerationJobExecuto
       ),
     );
     if (!response.ok) throw new Error(response.error.code);
+  }
+
+  async #updateAttemptFailure(
+    attemptId: string,
+    projectId: string,
+    errorCode: string,
+    errorMessage: string,
+    externalJobId?: string,
+  ): Promise<void> {
+    await this.#updateAttemptById(
+      attemptId,
+      projectId,
+      'failed',
+      0,
+      externalJobId,
+      errorCode,
+      errorMessage,
+    );
+  }
+
+  async #updateAttemptStateSafely(
+    attemptId: string,
+    projectId: string,
+    status: MediaGenerationJobStatus,
+    progress: number,
+    errorCode: string,
+    errorMessage: string,
+    externalJobId: string | null,
+  ): Promise<void> {
+    const response = internalMediaGenerationUpdateAttemptResponseSchema.safeParse(
+      await this.options.kernelClient.request(
+        createInternalMediaGenerationUpdateAttemptRequest(randomUUID(), {
+          attemptId,
+          errorCode,
+          errorMessage,
+          ...(externalJobId === null ? {} : { externalJobId }),
+          externalMetadata: { provider: 'comfyui', recoveredAfterRestart: true },
+          progress,
+          projectId,
+          status,
+        }),
+      ),
+    );
+    if (!response.success || !response.data.ok) {
+      this.options.logger.warn('desktop.media-generation-recovery-state-not-saved', {
+        projectId,
+        status,
+      });
+    }
   }
 
   async #cancelBeforeSubmission(attemptId: string, projectId: string): Promise<void> {
@@ -321,6 +543,17 @@ function applyWorkflowInputs(
     if (value !== undefined) node.inputs[slot.inputName] = value;
     else if (slot.required) throw new Error('REQUIRED_INPUT_MISSING');
   }
+}
+
+function prepareGraph(
+  source: Record<string, unknown>,
+  manifest: WorkflowManifest,
+  job: MediaGenerationJob,
+): Record<string, unknown> {
+  const graph = structuredClone(source);
+  applyWorkflowInputs(graph, manifest, job);
+  applyCandidateCount(graph, job.parametersSnapshot);
+  return graph;
 }
 
 function valueForSlot(slotId: string, job: MediaGenerationJob): unknown {
@@ -369,6 +602,10 @@ function outputFileName(ordinal: number, originalName: string, mediaType: string
 
 function credentialRefFor(connectionId: string): string {
   return `nos.credential.ai-provider.media-generation.${connectionId}`;
+}
+
+function isTerminal(status: MediaGenerationJobStatus): boolean {
+  return ['canceled', 'completed', 'failed'].includes(status);
 }
 
 function executionErrorCode(error: unknown): string {

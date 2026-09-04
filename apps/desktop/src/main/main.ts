@@ -199,6 +199,11 @@ if (!hasSingleInstanceLock) {
         proxyManager: comfyApiProxyManager,
         temporaryRoot: path.join(app.getPath('userData'), 'media-generation-tmp'),
       });
+      await mediaGenerationExecutor.recover().catch((error: unknown) => {
+        logger.warn('desktop.media-generation-recovery-start-failed', {
+          errorKind: error instanceof Error ? error.name : 'UnknownError',
+        });
+      });
       disposeIpc = registerDesktopIpc(kernelRuntime.client, logger, aiProviderService, {
         connector: comfyUiConnector,
         credentialBroker,

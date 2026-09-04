@@ -160,6 +160,7 @@ function generationExecutor(): MediaGenerationJobExecutor {
   return {
     cancel: vi.fn(async () => undefined),
     execute: vi.fn(),
+    recover: vi.fn(async () => undefined),
   };
 }
 
