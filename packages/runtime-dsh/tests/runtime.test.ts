@@ -204,6 +204,16 @@ test('requires the screenplay skill to audit Canon continuity and repair the sav
   expect(skillDocument).toContain('不要等工具逐项报错后才补这些必填项');
 });
 
+test('requires the continuity skill to use screenplay findings without inventing evidence', async () => {
+  const skillRoot = new URL('../../../resources/dsh/skills/continuity-audit/', import.meta.url);
+  const skillDocument = await readFile(new URL('SKILL.md', skillRoot), 'utf8');
+
+  expect(skillDocument).toContain('已保存剧本质量门');
+  expect(skillDocument).toContain('没有证据时不得自行补写人物');
+  expect(skillDocument).toContain('不能因为知识图谱基础检查显示通过');
+  expect(skillDocument).toContain('只要存在任何 P0/P1 或审计错误，就必须明确说“未通过”');
+});
+
 function modelConfigurationProvider(settings: TextModelSettings = TEST_SETTINGS) {
   return { get: vi.fn(async () => settings) };
 }
