@@ -27,4 +27,14 @@ describe('screenplay first-reveal boundary', () => {
       ),
     ).toEqual([]);
   });
+
+  it('does not treat sentence glue around a shared generic noun as a reveal marker', () => {
+    expect(
+      findPrematureRevealMatches(
+        ['第1集传呼机首次响起。'],
+        [{ episodeNumber: 80, texts: ['她关闭传呼机，继续生活。'] }],
+        ['她停顿片刻，然后传呼机再次震动。'],
+      ),
+    ).toEqual([]);
+  });
 });

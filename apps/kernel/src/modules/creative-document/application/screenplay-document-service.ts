@@ -445,7 +445,7 @@ function extractRevealMarkers(text: string): readonly string[] {
         .slice(Math.max(0, index - 8), index)
         .match(/[\p{Script=Han}]+$/u)?.[0];
       for (
-        let prefixLength = 1;
+        let prefixLength = 2;
         prefixLength <= Math.min(4, prefixChunk?.length ?? 0);
         prefixLength += 1
       ) {
@@ -459,7 +459,7 @@ function extractRevealMarkers(text: string): readonly string[] {
   for (const match of normalized.matchAll(/(?:[A-Z]{1,4}[-_.]\d{1,4}|\d{4,})/gu)) {
     markers.add(match[0]);
   }
-  return [...markers].filter((marker) => marker.length >= 3);
+  return [...markers].filter((marker) => marker.length >= 4);
 }
 
 function normalizeRevealText(text: string): string {
