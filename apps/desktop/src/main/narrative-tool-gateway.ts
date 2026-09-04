@@ -161,7 +161,7 @@ interface ProjectCapability {
   readonly toolScopeRefreshers: Set<() => void>;
 }
 
-const MAX_SCREENPLAY_SAVE_ATTEMPTS = 3;
+const MAX_SCREENPLAY_SAVE_ATTEMPTS = 5;
 
 interface ProjectMcpServerSession {
   disposeToolScope(): void;
@@ -1044,7 +1044,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                 'authority',
                 'promise',
               ],
-              repairLoop: '首次保存后检查；有本集问题则返修并重检，最多两轮返修。',
+              repairLoop: '首次保存后检查；每轮合并处理全部相关问题并重检，最多四轮返修。',
             },
             story: {
               ending: context.story.current.content.completeStory.ending,
@@ -1080,7 +1080,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.revise_episode',
       {
         description:
-          '只修改已经存在的某一集正式剧本。必须先调用一次 screenplay.get_context。修改动作、对白或表演时，把最近一次 screenplay.get_context 或 screenplay.check_quality 返回的 currentEpisode.revisionTargets 中按 currentText 找到的 elementId 与 kind 直接复制到 elementChanges，不要自行计数、猜测或复用旧版本标识，并只在 updates 提交变化字段；修改场景字段时使用稳定 sceneKey。服务端保留其他场景、元素、对白文字、顺序和数量后原子保存新正式版本。增删、重排场景或元素、整集重写时使用 screenplay.save_episode。每次成功保存后工具会返回新的 currentEpisode，但仍必须先调用 screenplay.check_quality，工具层会阻止连续保存未质检版本；与完整保存共用“首次保存加两轮返修”三次成功保存上限，技术失败不消耗次数，每次正式版本使用不同且稳定的 changeKey。',
+          '只修改已经存在的某一集正式剧本。必须先调用一次 screenplay.get_context。修改动作、对白或表演时，把最近一次 screenplay.get_context 或 screenplay.check_quality 返回的 currentEpisode.revisionTargets 中按 currentText 找到的 elementId 与 kind 直接复制到 elementChanges，不要自行计数、猜测或复用旧版本标识，并只在 updates 提交变化字段；修改场景字段时使用稳定 sceneKey。同一轮质量检查指出的多场同类问题必须合并成一次修改提交，不要逐场各调用一次。服务端保留其他场景、元素、对白文字、顺序和数量后原子保存新正式版本。增删、重排场景或元素、整集重写时使用 screenplay.save_episode。每次成功保存后工具会返回新的 currentEpisode，但仍必须先调用 screenplay.check_quality，工具层会阻止连续保存未质检版本；与完整保存共用“首次保存加四轮返修”五次成功保存上限，技术失败不消耗次数，每次正式版本使用不同且稳定的 changeKey。',
         inputSchema: screenplayReviseEpisodeArgumentsSchema.shape,
       },
       async (arguments_) =>
@@ -1142,7 +1142,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.save_episode',
       {
         description:
-          '仅在当前可见主 Agent 已加载 screenplay-writing 技能并调用一次 screenplay.get_context 后使用。用于首次创建、增删或重排场景/元素、整体重写；普通局部修改使用 screenplay.revise_episode。按正式故事线因果顺序提交某一集完整可读、可表演的文学剧本。场数由目标时长和戏剧功能决定，不设固定四场或六场上限。每场提供唯一 sceneKey 和 storylineEventKeys，并具备进入状态、目标、阻力、行动与反作用、转折、可观察结果和退出状态；支持一个事件跨多场或一场承载多个连续事件。每场包含可见动作、自然可表演对白、结构化内外景、地点和时段，并使用正式 characterKey 标记对白和表演人物。标题、目标、进入/退出状态和转折由正式上游内容锁定的部分必须保留；逐场 summary、entryText、exitText 必须与本场实际元素一致，不能提前复制事件最终结果。只允许使用 informationBoundary 和 Canon Revision 中当前集可用的信息，严禁提前写入后续集首次揭示的事实、证据、道具或关系变化。文学剧本不得混入景别、运镜、分镜或生成提示词。保存后立即形成版本化正式创作文档并返回 currentEpisode，随后必须先调用 screenplay.check_quality 审查实际保存版本，工具层会阻止连续保存未质检版本；不创建后台任务、子 Agent、待确认候选，也不创建下一集或其他集。每轮最多首次保存加两轮返修的三次成功保存，技术失败不消耗次数，每次版本使用不同且稳定的 changeKey。',
+          '仅在当前可见主 Agent 已加载 screenplay-writing 技能并调用一次 screenplay.get_context 后使用。用于首次创建、增删或重排场景/元素、整体重写；普通局部修改使用 screenplay.revise_episode。按正式故事线因果顺序提交某一集完整可读、可表演的文学剧本。场数由目标时长和戏剧功能决定，不设固定四场或六场上限。每场提供唯一 sceneKey 和 storylineEventKeys，并具备进入状态、目标、阻力、行动与反作用、转折、可观察结果和退出状态；支持一个事件跨多场或一场承载多个连续事件。每场包含可见动作、自然可表演对白、结构化内外景、地点和时段，并使用正式 characterKey 标记对白和表演人物。标题、目标、进入/退出状态和转折由正式上游内容锁定的部分必须保留；逐场 summary、entryText、exitText 必须与本场实际元素一致，不能提前复制事件最终结果。只允许使用 informationBoundary 和 Canon Revision 中当前集可用的信息，严禁提前写入后续集首次揭示的事实、证据、道具或关系变化。文学剧本不得混入景别、运镜、分镜或生成提示词。保存后立即形成版本化正式创作文档并返回 currentEpisode，随后必须先调用 screenplay.check_quality 审查实际保存版本，工具层会阻止连续保存未质检版本；不创建后台任务、子 Agent、待确认候选，也不创建下一集或其他集。每轮最多首次保存加四轮返修的五次成功保存，技术失败不消耗次数，每次版本使用不同且稳定的 changeKey。',
         inputSchema: screenplaySaveEpisodeArgumentsSchema.shape,
       },
       async (arguments_) =>
@@ -1981,7 +1981,7 @@ export function assertScreenplaySaveAvailable(
   if (successfulSaveCount >= MAX_SCREENPLAY_SAVE_ATTEMPTS) {
     throw new ProjectAgentToolError(
       'SCREENPLAY_SAVE_RETRY_LIMIT_REACHED',
-      '本轮已完成首次保存和两轮返修。请停止重试并向用户说明仍未通过的问题。',
+      '本轮已完成首次保存和四轮返修。请停止重试并向用户说明仍未通过的问题。',
     );
   }
   if (qualityCheckRequired) {

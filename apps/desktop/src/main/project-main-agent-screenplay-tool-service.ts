@@ -191,8 +191,11 @@ export class ProjectMainAgentScreenplayToolService {
         createNarrativeCommitMainAgentScreenplayEpisodeRequest(randomUUID(), {
           content,
           expectedCurrentVersionId,
-          idempotencyKey: stableUuid(
-            `${projectId}:screenplay-writing:${String(content.episodeNumber)}:${changeKey}`,
+          idempotencyKey: screenplayCommitIdempotencyKey(
+            projectId,
+            content.episodeNumber,
+            expectedCurrentVersionId,
+            changeKey,
           ),
           instruction,
           modelId: this.modelSelection.modelId,
@@ -219,6 +222,17 @@ export class ProjectMainAgentScreenplayToolService {
     }
     return this.projectId;
   }
+}
+
+export function screenplayCommitIdempotencyKey(
+  projectId: string,
+  episodeNumber: number,
+  expectedCurrentVersionId: string | null,
+  changeKey: string,
+): string {
+  return stableUuid(
+    `${projectId}:screenplay-writing:${String(episodeNumber)}:${expectedCurrentVersionId ?? 'initial'}:${changeKey}`,
+  );
 }
 
 export function mergeScreenplayEpisodeDraft(

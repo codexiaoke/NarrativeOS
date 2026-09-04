@@ -150,7 +150,7 @@ describe('NarrativeToolGateway', () => {
   it('requires quality review between successful screenplay saves without charging failures', () => {
     expect(() => assertScreenplaySaveAvailable(1, false)).not.toThrow();
     expect(() => assertScreenplaySaveAvailable(1, true)).toThrowError(/screenplay\.check_quality/u);
-    expect(() => assertScreenplaySaveAvailable(3, false)).toThrowError(/首次保存和两轮返修/u);
+    expect(() => assertScreenplaySaveAvailable(5, false)).toThrowError(/首次保存和四轮返修/u);
   });
 
   it('reconstructs an existing formal script as save-ready main-agent content', () => {

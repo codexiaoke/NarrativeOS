@@ -5,6 +5,7 @@ import { ProjectAgentToolError } from './project-agent-query-service';
 import type { ScreenplayRevisionTargets } from './project-main-agent-screenplay-context';
 import {
   mergeScreenplayEpisodeDraft,
+  screenplayCommitIdempotencyKey,
   screenplayReviseEpisodeArgumentsSchema,
 } from './project-main-agent-screenplay-tool-service';
 
@@ -154,6 +155,19 @@ describe('mergeScreenplayEpisodeDraft', () => {
         ],
       }),
     ).toThrow();
+  });
+});
+
+describe('screenplay commit idempotency', () => {
+  it('keeps retries stable while allowing the same change key on a later formal version', () => {
+    const first = screenplayCommitIdempotencyKey('project-1', 1, 'version-8', 'episode-1-repair');
+
+    expect(screenplayCommitIdempotencyKey('project-1', 1, 'version-8', 'episode-1-repair')).toBe(
+      first,
+    );
+    expect(
+      screenplayCommitIdempotencyKey('project-1', 1, 'version-9', 'episode-1-repair'),
+    ).not.toBe(first);
   });
 });
 
