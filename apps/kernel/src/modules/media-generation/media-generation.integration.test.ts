@@ -305,7 +305,7 @@ describe('media generation platform', () => {
       width: 1024,
     });
     await fixture.media.adoptCandidate({
-      assetId: adopted.asset.id,
+      assetId: null,
       assetName: '林晚秋正面全身标准图',
       candidateId: revisionCandidate.id,
       isPrimary: true,
@@ -319,6 +319,8 @@ describe('media generation platform', () => {
       current: { version: 2 },
       versions: [{ version: 2 }, { version: 1 }],
     });
+    expect(versionedWorkspace.assets).toHaveLength(1);
+    expect(versionedWorkspace.bindings).toHaveLength(1);
     const notSubmitted = await fixture.media.createJob({
       ...createInput,
       idempotencyKey: randomUUID(),

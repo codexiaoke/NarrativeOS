@@ -149,6 +149,11 @@ function dropSceneTreatmentSchema(database: Database.Database): void {
 export function dropStoryKnowledgeSchema(database: Database.Database): void {
   database
     .prepare(
+      "DELETE FROM schema_migrations WHERE migration_id = '0068_project_media_asset_slot_repair'",
+    )
+    .run();
+  database
+    .prepare(
       "DELETE FROM schema_migrations WHERE migration_id = '0067_project_media_artifact_capacity'",
     )
     .run();

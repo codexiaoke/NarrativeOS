@@ -814,8 +814,20 @@ export class MediaGenerationService {
         const job = this.#findJob(project, candidate.jobId);
         if (job?.projectId !== input.projectId) notFound('生成任务不存在。');
         if (candidate.status !== 'pending') conflict('这个候选结果已经处理。');
+        const targetId = requiredText(input.targetId, 240, '目标 ID');
+        const role = requiredText(input.role, 120, '素材用途');
         const existing =
-          input.assetId === null ? undefined : this.#findAsset(project, input.assetId);
+          input.assetId === null
+            ? input.isPrimary
+              ? this.#findPrimaryAssetForBinding(
+                  project,
+                  input.projectId,
+                  input.targetType,
+                  targetId,
+                  role,
+                )
+              : undefined
+            : this.#findAsset(project, input.assetId);
         if (existing !== undefined && existing.projectId !== input.projectId) {
           notFound('正式素材不存在。');
         }
@@ -898,8 +910,8 @@ export class MediaGenerationService {
             input.projectId,
             assetId,
             input.targetType,
-            requiredText(input.targetId, 240, '目标 ID'),
-            requiredText(input.role, 120, '素材用途'),
+            targetId,
+            role,
             input.isPrimary ? 1 : 0,
             now,
           );
@@ -1045,6 +1057,23 @@ export class MediaGenerationService {
 
   #findAsset(database: Database.Database, id: string): AssetRow | undefined {
     return database.prepare(`${ASSET_SELECT} WHERE a.asset_id = ?`).get(id) as AssetRow | undefined;
+  }
+
+  #findPrimaryAssetForBinding(
+    database: Database.Database,
+    projectId: string,
+    targetType: MediaGenerationTargetType,
+    targetId: string,
+    role: string,
+  ): AssetRow | undefined {
+    return database
+      .prepare(
+        `${ASSET_SELECT}
+        JOIN media_asset_bindings b ON b.asset_id = a.asset_id
+        WHERE b.project_id = ? AND b.target_type = ? AND b.target_id = ?
+          AND b.role = ? AND b.is_primary = 1`,
+      )
+      .get(projectId, targetType, targetId, role) as AssetRow | undefined;
   }
 
   #requireAsset(database: Database.Database, id: string): AssetRow {

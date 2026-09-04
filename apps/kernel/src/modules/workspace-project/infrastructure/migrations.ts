@@ -74,6 +74,7 @@ import {
 } from '../../media-generation/infrastructure/media-generation-migration';
 import { createCoreStoryKnowledgeOntologySeedSql } from '../../story-knowledge/domain/core-story-ontology';
 import { MEDIA_ARTIFACT_CAPACITY_MIGRATION_SQL } from './media-artifact-capacity-migration';
+import { MEDIA_ASSET_SLOT_REPAIR_MIGRATION_SQL } from './media-asset-slot-repair-migration';
 
 interface SqlMigration {
   readonly disableForeignKeys?: boolean;
@@ -1503,6 +1504,11 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0067_project_media_artifact_capacity',
     sql: MEDIA_ARTIFACT_CAPACITY_MIGRATION_SQL,
   },
+  {
+    disableForeignKeys: true,
+    id: '0068_project_media_asset_slot_repair',
+    sql: MEDIA_ASSET_SLOT_REPAIR_MIGRATION_SQL,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
@@ -1596,6 +1602,7 @@ export const WORKSPACE_MEDIA_GENERATION_CONNECTION_PROXY_MIGRATION_ID =
   '0009_workspace_media_generation_connection_proxy';
 export const PROJECT_MEDIA_GENERATION_MIGRATION_ID = '0066_project_media_generation';
 export const PROJECT_MEDIA_ARTIFACT_CAPACITY_MIGRATION_ID = '0067_project_media_artifact_capacity';
+export const PROJECT_MEDIA_ASSET_SLOT_REPAIR_MIGRATION_ID = '0068_project_media_asset_slot_repair';
 
 export function findFirstPendingProjectMigrationId(
   database: Database.Database,

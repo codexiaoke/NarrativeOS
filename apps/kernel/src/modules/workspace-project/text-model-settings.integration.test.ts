@@ -167,6 +167,7 @@ describe('Workspace text model settings', () => {
     const database = new Database(databasePath);
     try {
       database.exec(`
+        DROP TABLE media_generation_connections;
         DROP TABLE creative_asset_versions;
         DROP TABLE creative_assets;
         DROP TABLE prompt_template_versions;
@@ -179,7 +180,9 @@ describe('Workspace text model settings', () => {
           WHERE migration_id IN (
             '0005_workspace_text_model_settings',
             '0006_workspace_ai_model_profiles',
-            '0007_workspace_prompt_assets'
+            '0007_workspace_prompt_assets',
+            '0008_workspace_media_generation',
+            '0009_workspace_media_generation_connection_proxy'
           );
       `);
     } finally {

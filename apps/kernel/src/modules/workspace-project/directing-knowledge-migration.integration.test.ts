@@ -44,6 +44,7 @@ describe('Directing Knowledge migrations', () => {
     try {
       database.pragma('foreign_keys = OFF');
       database.exec(`
+        DROP TABLE media_generation_connections;
         DROP TABLE creative_asset_versions;
         DROP TABLE creative_assets;
         DROP TABLE prompt_template_versions;
@@ -64,7 +65,9 @@ describe('Directing Knowledge migrations', () => {
             '0004_workspace_directing_knowledge_library',
             '0005_workspace_text_model_settings',
             '0006_workspace_ai_model_profiles',
-            '0007_workspace_prompt_assets'
+            '0007_workspace_prompt_assets',
+            '0008_workspace_media_generation',
+            '0009_workspace_media_generation_connection_proxy'
           );
       `);
     } finally {
