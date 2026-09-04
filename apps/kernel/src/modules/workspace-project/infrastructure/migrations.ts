@@ -70,6 +70,7 @@ import {
 import {
   PROJECT_MEDIA_GENERATION_MIGRATION_SQL,
   WORKSPACE_MEDIA_GENERATION_MIGRATION_SQL,
+  WORKSPACE_MEDIA_GENERATION_CONNECTION_PROXY_MIGRATION_SQL,
 } from '../../media-generation/infrastructure/media-generation-migration';
 import { createCoreStoryKnowledgeOntologySeedSql } from '../../story-knowledge/domain/core-story-ontology';
 
@@ -300,6 +301,10 @@ const WORKSPACE_MIGRATIONS: readonly SqlMigration[] = [
   {
     id: '0008_workspace_media_generation',
     sql: WORKSPACE_MEDIA_GENERATION_MIGRATION_SQL,
+  },
+  {
+    id: '0009_workspace_media_generation_connection_proxy',
+    sql: WORKSPACE_MEDIA_GENERATION_CONNECTION_PROXY_MIGRATION_SQL,
   },
 ];
 
@@ -1581,6 +1586,8 @@ export const PROJECT_MAIN_AGENT_STORYLINE_MIGRATION_ID = '0063_project_main_agen
 export const PROJECT_CREATIVE_DOCUMENT_MIGRATION_ID = '0064_project_creative_documents';
 export const PROJECT_PROMPT_ASSET_MIGRATION_ID = '0065_project_prompt_assets';
 export const WORKSPACE_MEDIA_GENERATION_MIGRATION_ID = '0008_workspace_media_generation';
+export const WORKSPACE_MEDIA_GENERATION_CONNECTION_PROXY_MIGRATION_ID =
+  '0009_workspace_media_generation_connection_proxy';
 export const PROJECT_MEDIA_GENERATION_MIGRATION_ID = '0066_project_media_generation';
 
 export function findFirstPendingProjectMigrationId(

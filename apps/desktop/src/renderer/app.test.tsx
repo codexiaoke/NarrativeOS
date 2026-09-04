@@ -222,6 +222,12 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
           projectId,
           promptTemplates: [],
         })),
+        saveConnection: vi.fn(async () => {
+          throw new Error('Unexpected media generation connection save');
+        }),
+        testConnection: vi.fn(async () => {
+          throw new Error('Unexpected media generation connection test');
+        }),
       },
       dsh: {
         cancel: vi.fn(async () => {}),

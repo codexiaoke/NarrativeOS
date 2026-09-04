@@ -17,6 +17,8 @@ import {
   CORE_CINEMATIC_VOCABULARY_RELEASE_ID,
   FOUNDATION_DIRECTING_RULE_PACK_V1_RELEASE_ID,
   MEDIA_GENERATION_GET_WORKSPACE_CHANNEL,
+  MEDIA_GENERATION_SAVE_CONNECTION_CHANNEL,
+  MEDIA_GENERATION_TEST_CONNECTION_CHANNEL,
   NARRATIVE_CREATE_STORY_ENTITY_CHANNEL,
   NARRATIVE_GET_ONTOLOGY_CHANNEL,
   NARRATIVE_GET_AUTONOMOUS_STORY_CREATION_CHANNEL,
@@ -1327,6 +1329,71 @@ describe('NarrativeOS preload project bridge', () => {
       projectId: project.projectId,
     });
     expect('invoke' in bridge.mediaGeneration).toBe(false);
+  });
+
+  it('exposes named ComfyUI connection save and test capabilities', async () => {
+    const connection = {
+      baseUrl: 'http://192.168.1.100:8288',
+      capabilitySnapshot: {},
+      connectorType: 'comfyui' as const,
+      createdAt: '2026-09-04T10:00:00.000Z',
+      credentialConfigured: false,
+      deploymentMode: 'local' as const,
+      id: '9f7b914c-afc4-4fdc-8c6c-33c813a75ada',
+      isDefault: true,
+      lastCheckedAt: null,
+      name: '局域网 ComfyUI',
+      proxyUrl: 'http://127.0.0.1:8189',
+      status: 'unverified' as const,
+      updatedAt: '2026-09-04T10:00:00.000Z',
+    };
+    electron.invoke.mockImplementation(async (channel: string) => {
+      if (channel === MEDIA_GENERATION_SAVE_CONNECTION_CHANNEL) {
+        return successResponse('mediaGeneration.saveConnection', connection);
+      }
+      if (channel === MEDIA_GENERATION_TEST_CONNECTION_CHANNEL) {
+        return successResponse('mediaGeneration.testConnection', {
+          ...connection,
+          lastCheckedAt: '2026-09-04T10:01:00.000Z',
+          status: 'available',
+        });
+      }
+      throw new Error('Unexpected channel');
+    });
+
+    await expect(
+      bridge.mediaGeneration.saveConnection({
+        baseUrl: 'http://192.168.1.100:8288/',
+        deploymentMode: 'local',
+        expectedUpdatedAt: null,
+        isDefault: true,
+        name: '局域网 ComfyUI',
+        proxyUrl: 'http://127.0.0.1:8189/',
+      }),
+    ).resolves.toEqual(connection);
+    await expect(
+      bridge.mediaGeneration.testConnection({
+        connectionId: connection.id,
+        projectId: project.projectId,
+      }),
+    ).resolves.toMatchObject({ status: 'available' });
+    expect(electron.invoke.mock.calls).toEqual([
+      [
+        MEDIA_GENERATION_SAVE_CONNECTION_CHANNEL,
+        {
+          baseUrl: 'http://192.168.1.100:8288',
+          deploymentMode: 'local',
+          expectedUpdatedAt: null,
+          isDefault: true,
+          name: '局域网 ComfyUI',
+          proxyUrl: 'http://127.0.0.1:8189',
+        },
+      ],
+      [
+        MEDIA_GENERATION_TEST_CONNECTION_CHANNEL,
+        { connectionId: connection.id, projectId: project.projectId },
+      ],
+    ]);
   });
 
   it('exposes only named directing-plan capabilities', async () => {

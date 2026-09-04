@@ -24,6 +24,8 @@ import {
   MEDIA_GENERATION_GET_WORKSPACE_CHANNEL,
   MEDIA_GENERATION_SAVE_PRESET_CHANNEL,
   MEDIA_GENERATION_SAVE_PROMPT_TEMPLATE_CHANNEL,
+  MEDIA_GENERATION_SAVE_CONNECTION_CHANNEL,
+  MEDIA_GENERATION_TEST_CONNECTION_CHANNEL,
   NARRATIVE_ASSERT_STORY_FACT_CHANNEL,
   NARRATIVE_CREATE_PROPOSITION_CHANNEL,
   NARRATIVE_CREATE_STORY_ENTITY_CHANNEL,
@@ -139,8 +141,12 @@ import {
   mediaGenerationGetWorkspaceResponseSchema,
   mediaGenerationSavePresetRequestSchema,
   mediaGenerationSavePresetResponseSchema,
+  mediaGenerationSaveConnectionIpcPayloadSchema,
+  mediaGenerationSaveConnectionResponseSchema,
   mediaGenerationSavePromptTemplateRequestSchema,
   mediaGenerationSavePromptTemplateResponseSchema,
+  mediaGenerationTestConnectionIpcPayloadSchema,
+  mediaGenerationTestConnectionResponseSchema,
   narrativeAssertStoryFactRequestSchema,
   narrativeAssertStoryFactResponseSchema,
   narrativeCreatePropositionRequestSchema,
@@ -668,8 +674,10 @@ import {
   type MediaGenerationCancelJobRequest,
   type MediaGenerationCreateJobRequest,
   type MediaGenerationSavePresetRequest,
+  type MediaGenerationSaveConnectionIpcPayload,
   type MediaGenerationSavePromptTemplateRequest,
   type MediaGenerationWorkspace,
+  type MediaGenerationTestConnectionIpcPayload,
   type AiProviderConnectionTestResult,
   type AiProviderCredentialStatus,
   type AiProviderDiscoverModelsRequest,
@@ -748,12 +756,18 @@ export interface NarrativeOSBridge {
       input: MediaGenerationCreateJobRequest['payload'],
     ): Promise<MediaGenerationWorkspace['jobs'][number]>;
     getWorkspace(projectId: string): Promise<MediaGenerationWorkspace>;
+    saveConnection(
+      input: MediaGenerationSaveConnectionIpcPayload,
+    ): Promise<MediaGenerationWorkspace['connections'][number]>;
     savePreset(
       input: MediaGenerationSavePresetRequest['payload'],
     ): Promise<MediaGenerationWorkspace['presets'][number]>;
     savePromptTemplate(
       input: MediaGenerationSavePromptTemplateRequest['payload'],
     ): Promise<MediaGenerationWorkspace['promptTemplates'][number]>;
+    testConnection(
+      input: MediaGenerationTestConnectionIpcPayload,
+    ): Promise<MediaGenerationWorkspace['connections'][number]>;
   };
   readonly creativeClassification: {
     getSnapshot(projectId: string): Promise<CreativeClassificationSnapshot>;
@@ -1419,6 +1433,16 @@ const bridge: NarrativeOSBridge = Object.freeze({
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },
+    saveConnection: async (input: MediaGenerationSaveConnectionIpcPayload) => {
+      const payload = mediaGenerationSaveConnectionIpcPayloadSchema.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        MEDIA_GENERATION_SAVE_CONNECTION_CHANNEL,
+        payload,
+      );
+      const response = mediaGenerationSaveConnectionResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
     savePreset: async (input: MediaGenerationSavePresetRequest['payload']) => {
       const payload = mediaGenerationSavePresetRequestSchema.shape.payload.parse(input);
       const rawResponse: unknown = await ipcRenderer.invoke(
@@ -1436,6 +1460,16 @@ const bridge: NarrativeOSBridge = Object.freeze({
         payload,
       );
       const response = mediaGenerationSavePromptTemplateResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    testConnection: async (input: MediaGenerationTestConnectionIpcPayload) => {
+      const payload = mediaGenerationTestConnectionIpcPayloadSchema.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        MEDIA_GENERATION_TEST_CONNECTION_CHANNEL,
+        payload,
+      );
+      const response = mediaGenerationTestConnectionResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },

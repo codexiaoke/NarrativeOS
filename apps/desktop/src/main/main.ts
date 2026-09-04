@@ -134,6 +134,8 @@ import { randomUUID } from 'node:crypto';
 
 import { registerDesktopIpc } from './ipc';
 import { AiProviderService, loadAiProviderPresets } from './ai-provider-service';
+import { ComfyApiProxyManager } from './comfy-api-proxy-manager';
+import { ComfyUiConnector } from './comfyui-connector';
 import { FileCredentialBroker } from './credential-broker';
 import { createElectronSecretEncryption } from './electron-secret-encryption';
 import { registerDshIpc } from './dsh-ipc';
@@ -149,6 +151,7 @@ let kernelRuntime: KernelRuntime | undefined;
 let dshRuntime: DshRuntimeAdapter | undefined;
 let narrativeToolGateway: NarrativeToolGateway | undefined;
 let imageGenerationRuntime: ImageGenerationRuntimeService | undefined;
+let comfyApiProxyManager: ComfyApiProxyManager | undefined;
 
 app.setPath('userData', resolveUserDataRoot());
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
@@ -169,6 +172,10 @@ if (!hasSingleInstanceLock) {
         credentialBroker,
         await loadAiProviderPresets(path.join(dshResourceRoot, 'model-catalog.json')),
       );
+      comfyApiProxyManager = new ComfyApiProxyManager(
+        path.join(app.getPath('userData'), 'comfy-api-proxy'),
+        logger,
+      );
       kernelRuntime = startKernel(logger, resolveWorkspaceRoot());
       const modelConfigurationProvider = {
         get: async () => {
@@ -182,7 +189,11 @@ if (!hasSingleInstanceLock) {
           return response.result;
         },
       };
-      disposeIpc = registerDesktopIpc(kernelRuntime.client, logger, aiProviderService);
+      disposeIpc = registerDesktopIpc(kernelRuntime.client, logger, aiProviderService, {
+        connector: new ComfyUiConnector(),
+        credentialBroker,
+        proxyManager: comfyApiProxyManager,
+      });
       narrativeToolGateway = new NarrativeToolGateway(
         kernelRuntime.client,
         logger,
@@ -2356,6 +2367,8 @@ function shutdown(): void {
   narrativeToolGateway = undefined;
   disposeIpc?.();
   disposeIpc = undefined;
+  comfyApiProxyManager?.dispose();
+  comfyApiProxyManager = undefined;
   kernelRuntime?.stop();
   kernelRuntime = undefined;
 }

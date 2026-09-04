@@ -24,6 +24,11 @@ export const WORKSPACE_MEDIA_GENERATION_MIGRATION_SQL = `
     ON media_generation_connections(lower(name));
 `;
 
+export const WORKSPACE_MEDIA_GENERATION_CONNECTION_PROXY_MIGRATION_SQL = `
+  ALTER TABLE media_generation_connections ADD COLUMN proxy_url TEXT;
+  UPDATE media_generation_connections SET proxy_url = base_url WHERE proxy_url IS NULL;
+`;
+
 export const PROJECT_MEDIA_GENERATION_MIGRATION_SQL = `
   CREATE TABLE media_prompt_templates (
     template_id TEXT PRIMARY KEY NOT NULL,

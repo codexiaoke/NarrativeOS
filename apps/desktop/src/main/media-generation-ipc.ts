@@ -15,11 +15,17 @@ import {
   MEDIA_GENERATION_SAVE_PRESET_OPERATION,
   MEDIA_GENERATION_SAVE_PROMPT_TEMPLATE_CHANNEL,
   MEDIA_GENERATION_SAVE_PROMPT_TEMPLATE_OPERATION,
+  MEDIA_GENERATION_SAVE_CONNECTION_CHANNEL,
+  MEDIA_GENERATION_SAVE_CONNECTION_OPERATION,
+  MEDIA_GENERATION_TEST_CONNECTION_CHANNEL,
+  MEDIA_GENERATION_TEST_CONNECTION_OPERATION,
   PROTOCOL_VERSION,
   createMediaGenerationAdoptCandidateRequest,
   createMediaGenerationCancelJobRequest,
   createMediaGenerationCreateJobRequest,
   createMediaGenerationGetWorkspaceRequest,
+  createMediaGenerationMarkConnectionCheckedRequest,
+  createMediaGenerationSaveConnectionRequest,
   createMediaGenerationSavePresetRequest,
   createMediaGenerationSavePromptTemplateRequest,
   mediaGenerationAdoptCandidateRequestSchema,
@@ -30,16 +36,35 @@ import {
   mediaGenerationCreateJobResponseSchema,
   mediaGenerationGetWorkspaceRequestSchema,
   mediaGenerationGetWorkspaceResponseSchema,
+  mediaGenerationSaveConnectionIpcPayloadSchema,
+  mediaGenerationSaveConnectionResponseSchema,
   mediaGenerationSavePresetRequestSchema,
   mediaGenerationSavePresetResponseSchema,
   mediaGenerationSavePromptTemplateRequestSchema,
   mediaGenerationSavePromptTemplateResponseSchema,
+  mediaGenerationTestConnectionIpcPayloadSchema,
+  mediaGenerationTestConnectionResponseSchema,
+  type MediaGenerationConnection,
   type ProtocolError,
 } from '@narrativeos/contracts';
 import type { Logger } from '@narrativeos/diagnostics';
 import { KernelClientError, type KernelClient } from '@narrativeos/kernel-client';
 
-export function registerMediaGenerationIpc(kernelClient: KernelClient, logger: Logger): () => void {
+import { ComfyApiProxyManagerError, type ComfyApiProxyManager } from './comfy-api-proxy-manager';
+import { ComfyUiConnectorError, type ComfyUiConnector } from './comfyui-connector';
+import { CredentialBrokerError, type CredentialBroker } from './credential-broker';
+
+export interface MediaGenerationIpcDependencies {
+  readonly connector: ComfyUiConnector;
+  readonly credentialBroker: CredentialBroker;
+  readonly proxyManager: ComfyApiProxyManager;
+}
+
+export function registerMediaGenerationIpc(
+  kernelClient: KernelClient,
+  logger: Logger,
+  dependencies?: MediaGenerationIpcDependencies,
+): () => void {
   ipcMain.handle(MEDIA_GENERATION_GET_WORKSPACE_CHANNEL, async (_event, payload: unknown) => {
     const requestId = randomUUID();
     const parsed = mediaGenerationGetWorkspaceRequestSchema.shape.payload.safeParse(payload);
@@ -59,6 +84,120 @@ export function registerMediaGenerationIpc(kernelClient: KernelClient, logger: L
       logFailure(logger, MEDIA_GENERATION_GET_WORKSPACE_OPERATION, protocolError, requestId);
       return mediaGenerationGetWorkspaceResponseSchema.parse(
         failure(MEDIA_GENERATION_GET_WORKSPACE_OPERATION, requestId, protocolError),
+      );
+    }
+  });
+
+  ipcMain.handle(MEDIA_GENERATION_SAVE_CONNECTION_CHANNEL, async (_event, payload: unknown) => {
+    const requestId = randomUUID();
+    const parsed = mediaGenerationSaveConnectionIpcPayloadSchema.safeParse(payload);
+    if (!parsed.success) {
+      return mediaGenerationSaveConnectionResponseSchema.parse(
+        failure(MEDIA_GENERATION_SAVE_CONNECTION_OPERATION, requestId, validationError(requestId)),
+      );
+    }
+    if (dependencies === undefined) {
+      return mediaGenerationSaveConnectionResponseSchema.parse(
+        failure(MEDIA_GENERATION_SAVE_CONNECTION_OPERATION, requestId, unavailableError(requestId)),
+      );
+    }
+    const connectionId = parsed.data.id ?? randomUUID();
+    const credentialRef = credentialRefFor(connectionId);
+    let savedCredential = false;
+    try {
+      if (parsed.data.apiToken !== undefined) {
+        await dependencies.credentialBroker.save(credentialRef, parsed.data.apiToken);
+        savedCredential = true;
+      }
+      const credentialStatus = await dependencies.credentialBroker.getStatus(credentialRef);
+      const connection = {
+        baseUrl: parsed.data.baseUrl,
+        deploymentMode: parsed.data.deploymentMode,
+        expectedUpdatedAt: parsed.data.expectedUpdatedAt,
+        id: connectionId,
+        isDefault: parsed.data.isDefault,
+        name: parsed.data.name,
+        proxyUrl: parsed.data.proxyUrl,
+      };
+      return mediaGenerationSaveConnectionResponseSchema.parse(
+        await kernelClient.request(
+          createMediaGenerationSaveConnectionRequest(requestId, {
+            ...connection,
+            credentialRef: credentialStatus.configured ? credentialRef : null,
+          }),
+        ),
+      );
+    } catch (error) {
+      if (savedCredential && parsed.data.id === undefined) {
+        await dependencies.credentialBroker.delete(credentialRef).catch(() => {});
+      }
+      const protocolError = mapMediaGenerationError(error, requestId);
+      logFailure(logger, MEDIA_GENERATION_SAVE_CONNECTION_OPERATION, protocolError, requestId);
+      return mediaGenerationSaveConnectionResponseSchema.parse(
+        failure(MEDIA_GENERATION_SAVE_CONNECTION_OPERATION, requestId, protocolError),
+      );
+    }
+  });
+
+  ipcMain.handle(MEDIA_GENERATION_TEST_CONNECTION_CHANNEL, async (_event, payload: unknown) => {
+    const requestId = randomUUID();
+    const parsed = mediaGenerationTestConnectionIpcPayloadSchema.safeParse(payload);
+    if (!parsed.success) {
+      return mediaGenerationTestConnectionResponseSchema.parse(
+        failure(MEDIA_GENERATION_TEST_CONNECTION_OPERATION, requestId, validationError(requestId)),
+      );
+    }
+    if (dependencies === undefined) {
+      return mediaGenerationTestConnectionResponseSchema.parse(
+        failure(MEDIA_GENERATION_TEST_CONNECTION_OPERATION, requestId, unavailableError(requestId)),
+      );
+    }
+    let connection: MediaGenerationConnection | undefined;
+    try {
+      connection = await getConnection(
+        kernelClient,
+        parsed.data.projectId,
+        parsed.data.connectionId,
+      );
+      await dependencies.proxyManager.ensureLocalProxy(connection);
+      const apiToken = connection.credentialConfigured
+        ? await dependencies.credentialBroker.resolve(credentialRefFor(connection.id))
+        : undefined;
+      const capabilitySnapshot = await dependencies.connector.inspectConnection(
+        connection,
+        apiToken,
+      );
+      const checked = await kernelClient.request(
+        createMediaGenerationMarkConnectionCheckedRequest(randomUUID(), {
+          capabilitySnapshot,
+          connectionId: connection.id,
+          status: 'available',
+        }),
+      );
+      if (!checked.ok) throw new Error(checked.error.code);
+      return mediaGenerationTestConnectionResponseSchema.parse({
+        ok: true,
+        operation: MEDIA_GENERATION_TEST_CONNECTION_OPERATION,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId,
+        result: checked.result,
+      });
+    } catch (error) {
+      if (connection !== undefined) {
+        await kernelClient
+          .request(
+            createMediaGenerationMarkConnectionCheckedRequest(randomUUID(), {
+              capabilitySnapshot: { checkedAt: new Date().toISOString() },
+              connectionId: connection.id,
+              status: 'unavailable',
+            }),
+          )
+          .catch(() => {});
+      }
+      const protocolError = mapMediaGenerationError(error, requestId);
+      logFailure(logger, MEDIA_GENERATION_TEST_CONNECTION_OPERATION, protocolError, requestId);
+      return mediaGenerationTestConnectionResponseSchema.parse(
+        failure(MEDIA_GENERATION_TEST_CONNECTION_OPERATION, requestId, protocolError),
       );
     }
   });
@@ -187,12 +326,33 @@ export function registerMediaGenerationIpc(kernelClient: KernelClient, logger: L
 
   return () => {
     ipcMain.removeHandler(MEDIA_GENERATION_GET_WORKSPACE_CHANNEL);
+    ipcMain.removeHandler(MEDIA_GENERATION_SAVE_CONNECTION_CHANNEL);
+    ipcMain.removeHandler(MEDIA_GENERATION_TEST_CONNECTION_CHANNEL);
     ipcMain.removeHandler(MEDIA_GENERATION_SAVE_PROMPT_TEMPLATE_CHANNEL);
     ipcMain.removeHandler(MEDIA_GENERATION_SAVE_PRESET_CHANNEL);
     ipcMain.removeHandler(MEDIA_GENERATION_CREATE_JOB_CHANNEL);
     ipcMain.removeHandler(MEDIA_GENERATION_CANCEL_JOB_CHANNEL);
     ipcMain.removeHandler(MEDIA_GENERATION_ADOPT_CANDIDATE_CHANNEL);
   };
+}
+
+async function getConnection(
+  kernelClient: KernelClient,
+  projectId: string,
+  connectionId: string,
+): Promise<MediaGenerationConnection> {
+  const response = await kernelClient.request(
+    createMediaGenerationGetWorkspaceRequest(randomUUID(), projectId),
+  );
+  const parsed = mediaGenerationGetWorkspaceResponseSchema.parse(response);
+  if (!parsed.ok) throw new Error(parsed.error.code);
+  const connection = parsed.result.connections.find((candidate) => candidate.id === connectionId);
+  if (connection === undefined) throw new Error('NOT_FOUND');
+  return connection;
+}
+
+function credentialRefFor(connectionId: string): string {
+  return `nos.credential.ai-provider.media-generation.${connectionId}`;
 }
 
 function failure(operation: string, requestId: string, error: ProtocolError) {
@@ -212,6 +372,58 @@ function validationError(traceId: string): ProtocolError {
     retryable: false,
     traceId,
   };
+}
+
+function unavailableError(traceId: string): ProtocolError {
+  return {
+    code: 'DEPENDENCY_ERROR',
+    message: '生成服务连接器尚未就绪。',
+    retryable: true,
+    traceId,
+  };
+}
+
+function mapMediaGenerationError(error: unknown, traceId: string): ProtocolError {
+  if (error instanceof ComfyUiConnectorError) {
+    if (error.code === 'AUTHENTICATION_REJECTED') {
+      return {
+        code: 'DEPENDENCY_ERROR',
+        details: { reason: 'authentication_rejected' },
+        message: '令牌未通过 ComfyUI 代理验证，请检查后重试。',
+        retryable: false,
+        traceId,
+      };
+    }
+    return {
+      code: 'DEPENDENCY_ERROR',
+      details: { reason: 'comfyui_unreachable' },
+      message: '无法连接 ComfyUI 或其代理，请确认服务已启动、地址正确。',
+      retryable: true,
+      traceId,
+    };
+  }
+  if (error instanceof CredentialBrokerError) {
+    return {
+      code: 'DEPENDENCY_ERROR',
+      details: { reason: 'credential_unavailable' },
+      message: '无法从系统安全存储读取生成服务令牌。',
+      retryable: false,
+      traceId,
+    };
+  }
+  if (error instanceof ComfyApiProxyManagerError) {
+    const notInstalled = error.code === 'PROXY_NOT_INSTALLED';
+    return {
+      code: 'DEPENDENCY_ERROR',
+      details: { reason: notInstalled ? 'proxy_not_installed' : 'proxy_start_failed' },
+      message: notInstalled
+        ? '本机尚未安装 ComfyUI 官方代理，请先安装 comfy-api-proxy。'
+        : '本机 ComfyUI 代理启动失败，请检查地址和端口是否可用。',
+      retryable: true,
+      traceId,
+    };
+  }
+  return mapProtocolError(error, traceId);
 }
 
 function mapProtocolError(error: unknown, traceId: string): ProtocolError {

@@ -18,6 +18,10 @@ import {
   type AiProviderDiscoveredModels,
   type AiProviderProfile,
   type AiReasoningEffort,
+  type MediaGenerationConnection,
+  type MediaGenerationSaveConnectionIpcPayload,
+  type MediaGenerationTestConnectionIpcPayload,
+  type MediaGenerationWorkspace,
   type SystemHealthResult,
   type TextModelConfiguration,
   type TextModelSettings,
@@ -27,7 +31,8 @@ import type { RuntimeCommandDescriptor, RuntimeStatus } from '@narrativeos/runti
 import type { ComposerSubmitShortcut } from './preferences';
 import css from './NarrativeSettingsCenter.module.css';
 
-export type SettingsSectionId = 'about' | 'agent-tools' | 'general' | 'models';
+export type SettingsSectionId =
+  'about' | 'agent-tools' | 'general' | 'generation-services' | 'models';
 
 export interface SettingsBridge {
   readonly aiProviders: {
@@ -51,6 +56,15 @@ export interface SettingsBridge {
     }): Promise<readonly RuntimeCommandDescriptor[]>;
     status(): Promise<RuntimeStatus>;
   };
+  readonly mediaGeneration: {
+    getWorkspace(projectId: string): Promise<MediaGenerationWorkspace>;
+    saveConnection(
+      input: MediaGenerationSaveConnectionIpcPayload,
+    ): Promise<MediaGenerationConnection>;
+    testConnection(
+      input: MediaGenerationTestConnectionIpcPayload,
+    ): Promise<MediaGenerationConnection>;
+  };
   readonly system: {
     getHealth(): Promise<SystemHealthResult>;
   };
@@ -64,6 +78,7 @@ interface NarrativeSettingsCenterProps {
   onCredentialConfiguredChange(configured: boolean): void;
   onSubmitShortcutChange(shortcut: ComposerSubmitShortcut): void;
   readonly open: boolean;
+  readonly projectId: string | null;
   readonly sessionId: string | null;
   readonly submitShortcut: ComposerSubmitShortcut;
 }
@@ -93,6 +108,7 @@ export function NarrativeSettingsCenter({
   onCredentialConfiguredChange,
   onSubmitShortcutChange,
   open,
+  projectId,
   sessionId,
   submitShortcut,
 }: NarrativeSettingsCenterProps) {
@@ -102,6 +118,7 @@ export function NarrativeSettingsCenter({
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus | null>(null);
   const [kernelHealth, setKernelHealth] = useState<SystemHealthResult | null>(null);
   const [commands, setCommands] = useState<readonly RuntimeCommandDescriptor[]>([]);
+  const [mediaWorkspace, setMediaWorkspace] = useState<MediaGenerationWorkspace | null>(null);
   const [commandsError, setCommandsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -125,30 +142,36 @@ export function NarrativeSettingsCenter({
     setCommandsError(null);
     const commandsRequest =
       sessionId === null ? Promise.resolve([]) : bridge.dsh.listCommands({ sessionId });
+    const mediaRequest =
+      projectId === null ? Promise.resolve(null) : bridge.mediaGeneration.getWorkspace(projectId);
     void Promise.allSettled([
       bridge.aiProviders.getCatalog(),
       bridge.aiProviders.getTextModelSettings(),
       bridge.dsh.status(),
       bridge.system.getHealth(),
       commandsRequest,
-    ]).then(([catalogResult, modelResult, runtimeResult, healthResult, commandsResult]) => {
-      if (sequence !== loadSequence.current) return;
-      if (catalogResult.status === 'fulfilled') applyCatalog(catalogResult.value);
-      if (modelResult.status === 'fulfilled') setTextModelSettings(modelResult.value);
-      if (runtimeResult.status === 'fulfilled') setRuntimeStatus(runtimeResult.value);
-      if (healthResult.status === 'fulfilled') setKernelHealth(healthResult.value);
-      if (commandsResult.status === 'fulfilled') setCommands(commandsResult.value);
-      else {
-        setCommands([]);
-        setCommandsError(commandErrorMessage(commandsResult.reason));
-      }
-      const coreFailure = [catalogResult, modelResult, runtimeResult, healthResult].find(
-        (result) => result.status === 'rejected',
-      );
-      setLoadError(coreFailure?.status === 'rejected' ? errorMessage(coreFailure.reason) : null);
-      setLoading(false);
-    });
-  }, [applyCatalog, bridge, open, sessionId]);
+      mediaRequest,
+    ]).then(
+      ([catalogResult, modelResult, runtimeResult, healthResult, commandsResult, mediaResult]) => {
+        if (sequence !== loadSequence.current) return;
+        if (catalogResult.status === 'fulfilled') applyCatalog(catalogResult.value);
+        if (modelResult.status === 'fulfilled') setTextModelSettings(modelResult.value);
+        if (runtimeResult.status === 'fulfilled') setRuntimeStatus(runtimeResult.value);
+        if (healthResult.status === 'fulfilled') setKernelHealth(healthResult.value);
+        if (commandsResult.status === 'fulfilled') setCommands(commandsResult.value);
+        else {
+          setCommands([]);
+          setCommandsError(commandErrorMessage(commandsResult.reason));
+        }
+        if (mediaResult.status === 'fulfilled') setMediaWorkspace(mediaResult.value);
+        const coreFailure = [catalogResult, modelResult, runtimeResult, healthResult].find(
+          (result) => result.status === 'rejected',
+        );
+        setLoadError(coreFailure?.status === 'rejected' ? errorMessage(coreFailure.reason) : null);
+        setLoading(false);
+      },
+    );
+  }, [applyCatalog, bridge, open, projectId, sessionId]);
 
   useEffect(() => {
     const timeoutId = open ? window.setTimeout(loadSettings, 0) : undefined;
@@ -186,6 +209,21 @@ export function NarrativeSettingsCenter({
       icon: <IconDataOutline16 size={16} />,
       id: 'models',
       label: '模型',
+    },
+    {
+      content: (
+        <GenerationServiceSettings
+          bridge={bridge.mediaGeneration}
+          loading={loading}
+          onRetry={loadSettings}
+          onWorkspaceChange={setMediaWorkspace}
+          projectId={projectId}
+          workspace={mediaWorkspace}
+        />
+      ),
+      icon: <IconDataOutline16 size={16} />,
+      id: 'generation-services',
+      label: '生成服务',
     },
     {
       content: (
@@ -269,6 +307,239 @@ function GeneralSettings({
       </SettingsGroup>
     </SettingsPage>
   );
+}
+
+interface GenerationServiceSettingsBridge {
+  getWorkspace(projectId: string): Promise<MediaGenerationWorkspace>;
+  saveConnection(
+    input: MediaGenerationSaveConnectionIpcPayload,
+  ): Promise<MediaGenerationConnection>;
+  testConnection(
+    input: MediaGenerationTestConnectionIpcPayload,
+  ): Promise<MediaGenerationConnection>;
+}
+
+function GenerationServiceSettings({
+  bridge,
+  loading,
+  onRetry,
+  onWorkspaceChange,
+  projectId,
+  workspace,
+}: {
+  readonly bridge: GenerationServiceSettingsBridge;
+  readonly loading: boolean;
+  readonly onRetry: () => void;
+  readonly onWorkspaceChange: (workspace: MediaGenerationWorkspace) => void;
+  readonly projectId: string | null;
+  readonly workspace: MediaGenerationWorkspace | null;
+}) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [name, setName] = useState('本机 ComfyUI');
+  const [deploymentMode, setDeploymentMode] =
+    useState<MediaGenerationConnection['deploymentMode']>('local');
+  const [baseUrl, setBaseUrl] = useState('http://127.0.0.1:8188');
+  const [proxyUrl, setProxyUrl] = useState('http://127.0.0.1:8189');
+  const [apiToken, setApiToken] = useState('');
+  const [isDefault, setIsDefault] = useState(true);
+  const [busy, setBusy] = useState<'save' | 'test' | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  if (projectId === null) {
+    return (
+      <SettingsPage eyebrow="GENERATION" title="生成服务">
+        <SettingsGroup title="ComfyUI">
+          <p className={css.emptyState}>请先选择一个项目，再配置项目可用的生成服务。</p>
+        </SettingsGroup>
+      </SettingsPage>
+    );
+  }
+  if (loading && workspace === null) return <LoadingState />;
+  if (workspace === null) {
+    return <ErrorState message="生成服务配置暂不可用。" onRetry={onRetry} />;
+  }
+
+  const selected = workspace.connections.find((connection) => connection.id === selectedId);
+  const clearFeedback = (): void => {
+    setNotice(null);
+    setError(null);
+  };
+  const selectConnection = (connection: MediaGenerationConnection): void => {
+    setSelectedId(connection.id);
+    setName(connection.name);
+    setDeploymentMode(connection.deploymentMode);
+    setBaseUrl(connection.baseUrl);
+    setProxyUrl(connection.proxyUrl);
+    setApiToken('');
+    setIsDefault(connection.isDefault);
+    clearFeedback();
+  };
+  const startNew = (): void => {
+    setSelectedId(null);
+    setName('本机 ComfyUI');
+    setDeploymentMode('local');
+    setBaseUrl('http://127.0.0.1:8188');
+    setProxyUrl('http://127.0.0.1:8189');
+    setApiToken('');
+    setIsDefault(workspace.connections.length === 0);
+    clearFeedback();
+  };
+  const refresh = async (): Promise<void> => {
+    onWorkspaceChange(await bridge.getWorkspace(projectId));
+  };
+  const save = (): void => {
+    if (busy !== null || name.trim() === '' || baseUrl.trim() === '' || proxyUrl.trim() === '') {
+      return;
+    }
+    clearFeedback();
+    setBusy('save');
+    void bridge
+      .saveConnection({
+        ...(apiToken.trim() === '' ? {} : { apiToken: apiToken.trim() }),
+        baseUrl: baseUrl.trim(),
+        deploymentMode,
+        expectedUpdatedAt: selected?.updatedAt ?? null,
+        ...(selectedId === null ? {} : { id: selectedId }),
+        isDefault,
+        name: name.trim(),
+        proxyUrl: proxyUrl.trim(),
+      })
+      .then(async (connection) => {
+        setSelectedId(connection.id);
+        setApiToken('');
+        await refresh();
+        setNotice('生成服务已保存，可以继续测试连接。');
+      })
+      .catch((reason: unknown) => setError(errorMessage(reason)))
+      .finally(() => setBusy(null));
+  };
+  const test = (): void => {
+    if (busy !== null || selectedId === null) return;
+    clearFeedback();
+    setBusy('test');
+    void bridge
+      .testConnection({ connectionId: selectedId, projectId })
+      .then(async (connection) => {
+        await refresh();
+        setNotice(
+          `连接正常 · ${connection.lastCheckedAt === null ? '刚刚' : formatTime(connection.lastCheckedAt)}`,
+        );
+      })
+      .catch((reason: unknown) => setError(errorMessage(reason)))
+      .finally(() => setBusy(null));
+  };
+
+  return (
+    <SettingsPage eyebrow="GENERATION" title="生成服务">
+      <SettingsGroup
+        detail="第一阶段使用官方 @comfyorg/sdk 和 Comfy API v2 代理"
+        title="ComfyUI 连接"
+      >
+        <div className={css.profileGrid}>
+          {workspace.connections.map((connection) => (
+            <button
+              className={`${css.profileCard} ${connection.id === selectedId ? css.profileCardSelected : ''}`}
+              key={connection.id}
+              onClick={() => selectConnection(connection)}
+              type="button"
+            >
+              <span>
+                <strong>{connection.name}</strong>
+                <small>
+                  {connection.deploymentMode === 'local' ? '本机或局域网' : '云电脑或远程'}
+                </small>
+              </span>
+              <span
+                aria-label={connectionStatusLabel(connection.status)}
+                className={`${css.profileDot} ${connection.status === 'available' ? css.profileDotReady : ''}`}
+              />
+            </button>
+          ))}
+        </div>
+        <Button onClick={startNew} variant="outline">
+          新增连接
+        </Button>
+      </SettingsGroup>
+
+      <SettingsGroup
+        detail={
+          deploymentMode === 'local'
+            ? '桌面端会在回环地址自动监管官方代理，ComfyUI 本体可以位于本机或局域网。'
+            : '云电脑上建议将官方代理与 ComfyUI 一起部署，并使用 HTTPS 和令牌。'
+        }
+        title={selected === undefined ? '新连接' : `编辑 ${selected.name}`}
+      >
+        <div className={css.twoColumns}>
+          <TextField label="服务名称" onChange={setName} value={name} />
+          <label className={css.field}>
+            <span>部署方式</span>
+            <select
+              className={css.select}
+              onChange={(event) => {
+                const value = event.target.value;
+                setDeploymentMode(value === 'local' ? 'local' : 'remote_self_hosted');
+              }}
+              value={deploymentMode}
+            >
+              <option value="local">本机或局域网 ComfyUI</option>
+              <option value="remote_self_hosted">云电脑自建 ComfyUI</option>
+            </select>
+          </label>
+          <TextField label="ComfyUI 地址" onChange={setBaseUrl} value={baseUrl} />
+          <TextField label="官方代理地址" onChange={setProxyUrl} value={proxyUrl} />
+          <label className={css.field}>
+            <span>访问令牌（未开启可留空）</span>
+            <input
+              autoComplete="off"
+              className={css.nativeInput}
+              onChange={(event) => setApiToken(event.target.value)}
+              placeholder={
+                selected?.credentialConfigured === true ? '已安全保存；留空则不修改' : '无令牌'
+              }
+              type="password"
+              value={apiToken}
+            />
+          </label>
+          <label className={css.checkField}>
+            <input
+              checked={isDefault}
+              onChange={(event) => setIsDefault(event.target.checked)}
+              type="checkbox"
+            />
+            设为默认生成服务
+          </label>
+        </div>
+        {selected !== undefined && (
+          <div className={css.statusRow}>
+            <StatusChip positive={selected.status === 'available'}>
+              {connectionStatusLabel(selected.status)}
+            </StatusChip>
+            <span className={css.mutedValue}>
+              {selected.lastCheckedAt === null
+                ? '尚未测试'
+                : `上次检查 ${formatTime(selected.lastCheckedAt)}`}
+            </span>
+          </div>
+        )}
+        <div className={css.actionsRow}>
+          <Button disabled={busy !== null} onClick={save} variant="primary">
+            {busy === 'save' ? '正在保存…' : '保存连接'}
+          </Button>
+          <Button disabled={busy !== null || selectedId === null} onClick={test} variant="outline">
+            {busy === 'test' ? '正在测试…' : '测试连接'}
+          </Button>
+        </div>
+        <Feedback error={error} notice={notice} />
+      </SettingsGroup>
+    </SettingsPage>
+  );
+}
+
+function connectionStatusLabel(status: MediaGenerationConnection['status']): string {
+  if (status === 'available') return '可用';
+  if (status === 'unavailable') return '暂不可用';
+  return '待测试';
 }
 
 interface ModelSettingsBridge {
@@ -1428,7 +1699,13 @@ function reasoningEffortValue(value: string): AiReasoningEffort {
 }
 
 function isSettingsSectionId(value: string): value is SettingsSectionId {
-  return value === 'general' || value === 'models' || value === 'agent-tools' || value === 'about';
+  return (
+    value === 'general' ||
+    value === 'models' ||
+    value === 'generation-services' ||
+    value === 'agent-tools' ||
+    value === 'about'
+  );
 }
 
 function formatTime(value: string): string {

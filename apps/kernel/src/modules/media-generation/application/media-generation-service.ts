@@ -30,7 +30,7 @@ import { canonicalJson, normalizeJsonObject, type JsonObject } from '../../creat
 import type { ProjectScopeResolver } from '../../creative-document/application/ports';
 import { MediaGenerationError } from '../domain/media-generation-error';
 
-const WORKSPACE_MIGRATION_ID = '0008_workspace_media_generation';
+const WORKSPACE_MIGRATION_ID = '0009_workspace_media_generation_connection_proxy';
 const PROJECT_MIGRATION_ID = '0066_project_media_generation';
 
 interface ConnectionRow {
@@ -44,6 +44,7 @@ interface ConnectionRow {
   readonly isDefault: 0 | 1;
   readonly lastCheckedAt: string | null;
   readonly name: string;
+  readonly proxyUrl: string;
   readonly status: MediaGenerationConnection['status'];
   readonly updatedAt: string;
 }
@@ -171,6 +172,7 @@ export interface SaveMediaGenerationConnectionInput {
   readonly id?: string | undefined;
   readonly isDefault: boolean;
   readonly name: string;
+  readonly proxyUrl: string;
 }
 
 export interface SaveMediaPromptTemplateInput {
@@ -292,6 +294,7 @@ export class MediaGenerationService {
           conflict('生成服务连接已经变化，请刷新后重试。');
         }
         const baseUrl = normalizeBaseUrl(input.baseUrl);
+        const proxyUrl = normalizeBaseUrl(input.proxyUrl);
         const name = requiredText(input.name, 120, '连接名称');
         const credentialRef = nullableText(input.credentialRef, 240, '凭据引用');
         const now = this.#now();
@@ -302,16 +305,17 @@ export class MediaGenerationService {
           database
             .prepare(
               `INSERT INTO media_generation_connections (
-                connection_id, connector_type, name, deployment_mode, base_url,
+                connection_id, connector_type, name, deployment_mode, base_url, proxy_url,
                 credential_ref, capability_snapshot_json, status, is_default,
                 last_checked_at, created_at, updated_at
-              ) VALUES (?, 'comfyui', ?, ?, ?, ?, '{}', 'unverified', ?, NULL, ?, ?)`,
+              ) VALUES (?, 'comfyui', ?, ?, ?, ?, ?, '{}', 'unverified', ?, NULL, ?, ?)`,
             )
             .run(
               id,
               name,
               input.deploymentMode,
               baseUrl,
+              proxyUrl,
               credentialRef,
               input.isDefault ? 1 : 0,
               now,
@@ -321,7 +325,7 @@ export class MediaGenerationService {
           database
             .prepare(
               `UPDATE media_generation_connections
-              SET name = ?, deployment_mode = ?, base_url = ?, credential_ref = ?,
+              SET name = ?, deployment_mode = ?, base_url = ?, proxy_url = ?, credential_ref = ?,
                 status = 'unverified', capability_snapshot_json = '{}',
                 is_default = ?, last_checked_at = NULL, updated_at = ?
               WHERE connection_id = ?`,
@@ -330,6 +334,7 @@ export class MediaGenerationService {
               name,
               input.deploymentMode,
               baseUrl,
+              proxyUrl,
               credentialRef,
               input.isDefault ? 1 : 0,
               now,
@@ -1150,7 +1155,7 @@ const BUILT_IN_TEMPLATES = [
 
 const CONNECTION_SELECT = `SELECT
   connection_id AS id, connector_type AS connectorType, name,
-  deployment_mode AS deploymentMode, base_url AS baseUrl,
+  deployment_mode AS deploymentMode, base_url AS baseUrl, proxy_url AS proxyUrl,
   credential_ref AS credentialRef, capability_snapshot_json AS capabilitySnapshotJson,
   status, is_default AS isDefault, last_checked_at AS lastCheckedAt,
   created_at AS createdAt, updated_at AS updatedAt
@@ -1227,6 +1232,7 @@ function connectionFromRow(row: ConnectionRow): MediaGenerationConnection {
     isDefault: row.isDefault === 1,
     lastCheckedAt: row.lastCheckedAt,
     name: row.name,
+    proxyUrl: row.proxyUrl,
     status: row.status,
     updatedAt: row.updatedAt,
   });

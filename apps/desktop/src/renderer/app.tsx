@@ -22,6 +22,9 @@ import type {
   AiProviderDiscoverModelsRequest,
   AiProviderDiscoveredModels,
   AutonomousProjectCreationRun,
+  MediaGenerationConnection,
+  MediaGenerationSaveConnectionIpcPayload,
+  MediaGenerationTestConnectionIpcPayload,
   ProjectCreateRequest,
   ProjectCancelAutonomousCreationRequest,
   ProjectDetails,
@@ -85,6 +88,14 @@ interface AppBridge extends ProjectSpaceBridge {
     testConnection(profileId: string): Promise<AiProviderConnectionTestResult>;
   };
   readonly dsh: DshRuntimeBridge;
+  readonly mediaGeneration: ProjectSpaceBridge['mediaGeneration'] & {
+    saveConnection(
+      input: MediaGenerationSaveConnectionIpcPayload,
+    ): Promise<MediaGenerationConnection>;
+    testConnection(
+      input: MediaGenerationTestConnectionIpcPayload,
+    ): Promise<MediaGenerationConnection>;
+  };
   readonly projects: {
     cancelAutonomousCreation(
       input: ProjectCancelAutonomousCreationRequest['payload'],
@@ -976,6 +987,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           writeComposerSubmitShortcut(window.localStorage, shortcut);
         }}
         open={settingsOpen}
+        projectId={selectedProject?.projectId ?? null}
         sessionId={selectedSession?.id ?? null}
         submitShortcut={submitShortcut}
       />

@@ -43,6 +43,7 @@ describe('media generation platform', () => {
       expectedUpdatedAt: null,
       isDefault: true,
       name: '本机 ComfyUI',
+      proxyUrl: 'http://127.0.0.1:8189/',
     });
     expect(connection).toMatchObject({
       baseUrl: 'http://127.0.0.1:8189',
@@ -128,6 +129,7 @@ describe('media generation platform', () => {
       expectedUpdatedAt: null,
       isDefault: true,
       name: '云电脑 ComfyUI',
+      proxyUrl: 'https://comfy.example.test/api',
     });
     const template = await fixture.media.savePromptTemplate({
       changeSummary: '建立项目人物图片模板。',

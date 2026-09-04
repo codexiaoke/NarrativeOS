@@ -3,15 +3,21 @@ import {
   MEDIA_GENERATION_CANCEL_JOB_CHANNEL,
   MEDIA_GENERATION_CREATE_JOB_CHANNEL,
   MEDIA_GENERATION_GET_WORKSPACE_CHANNEL,
+  MEDIA_GENERATION_SAVE_CONNECTION_CHANNEL,
   MEDIA_GENERATION_SAVE_PRESET_CHANNEL,
   MEDIA_GENERATION_SAVE_PROMPT_TEMPLATE_CHANNEL,
+  MEDIA_GENERATION_TEST_CONNECTION_CHANNEL,
   PROTOCOL_VERSION,
+  type MediaGenerationConnection,
 } from '@narrativeos/contracts';
 import type { Logger } from '@narrativeos/diagnostics';
 import type { KernelClient } from '@narrativeos/kernel-client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { registerMediaGenerationIpc } from './media-generation-ipc';
+import {
+  registerMediaGenerationIpc,
+  type MediaGenerationIpcDependencies,
+} from './media-generation-ipc';
 
 type IpcHandler = (event: unknown, payload: unknown) => Promise<unknown>;
 
@@ -36,8 +42,10 @@ describe('media generation IPC', () => {
         MEDIA_GENERATION_CANCEL_JOB_CHANNEL,
         MEDIA_GENERATION_CREATE_JOB_CHANNEL,
         MEDIA_GENERATION_GET_WORKSPACE_CHANNEL,
+        MEDIA_GENERATION_SAVE_CONNECTION_CHANNEL,
         MEDIA_GENERATION_SAVE_PRESET_CHANNEL,
         MEDIA_GENERATION_SAVE_PROMPT_TEMPLATE_CHANNEL,
+        MEDIA_GENERATION_TEST_CONNECTION_CHANNEL,
       ].sort(),
     );
 
@@ -62,7 +70,77 @@ describe('media generation IPC', () => {
     );
     expect(invalid).toMatchObject({ error: { code: 'VALIDATION_ERROR' }, ok: false });
   });
+
+  it('stores a ComfyUI token through the credential broker and never returns it', async () => {
+    const connection = connectionRecord({ credentialConfigured: true });
+    const request = vi.fn(async (message: { operation: string; requestId: string }) => ({
+      ok: true as const,
+      operation: message.operation,
+      protocolVersion: PROTOCOL_VERSION,
+      requestId: message.requestId,
+      result: connection,
+    }));
+    const credentials = {
+      delete: vi.fn(async () => undefined),
+      getStatus: vi.fn(async () => ({ configured: true, secureStorageAvailable: true })),
+      resolve: vi.fn(async () => 'secret-token'),
+      save: vi.fn(async () => undefined),
+    };
+    registerMediaGenerationIpc({ close: vi.fn(), request } as unknown as KernelClient, logger(), {
+      connector: { inspectConnection: vi.fn() },
+      credentialBroker: credentials,
+      proxyManager: { ensureLocalProxy: vi.fn() },
+    } as unknown as MediaGenerationIpcDependencies);
+
+    const response = await getHandler(MEDIA_GENERATION_SAVE_CONNECTION_CHANNEL)(undefined, {
+      apiToken: 'secret-token',
+      baseUrl: 'http://192.168.1.100:8288/',
+      deploymentMode: 'local',
+      expectedUpdatedAt: null,
+      id: connection.id,
+      isDefault: true,
+      name: '局域网 ComfyUI',
+      proxyUrl: 'http://127.0.0.1:8189/',
+    });
+
+    expect(credentials.save).toHaveBeenCalledWith(
+      `nos.credential.ai-provider.media-generation.${connection.id}`,
+      'secret-token',
+    );
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: 'mediaGeneration.saveConnection',
+        payload: expect.objectContaining({
+          baseUrl: 'http://192.168.1.100:8288',
+          credentialRef: `nos.credential.ai-provider.media-generation.${connection.id}`,
+          proxyUrl: 'http://127.0.0.1:8189',
+        }),
+      }),
+    );
+    expect(JSON.stringify(response)).not.toContain('secret-token');
+  });
 });
+
+function connectionRecord(
+  overrides: Partial<MediaGenerationConnection> = {},
+): MediaGenerationConnection {
+  return {
+    baseUrl: 'http://192.168.1.100:8288',
+    capabilitySnapshot: {},
+    connectorType: 'comfyui',
+    createdAt: '2026-09-04T10:00:00.000Z',
+    credentialConfigured: false,
+    deploymentMode: 'local',
+    id: '9f7b914c-afc4-4fdc-8c6c-33c813a75ada',
+    isDefault: true,
+    lastCheckedAt: null,
+    name: '局域网 ComfyUI',
+    proxyUrl: 'http://127.0.0.1:8189',
+    status: 'unverified',
+    updatedAt: '2026-09-04T10:00:00.000Z',
+    ...overrides,
+  };
+}
 
 function getHandler(channel: string): IpcHandler {
   const handler = electron.handlers.get(channel);

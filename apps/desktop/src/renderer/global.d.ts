@@ -208,9 +208,11 @@ import type {
   MediaGenerationAdoptCandidateRequest,
   MediaGenerationCancelJobRequest,
   MediaGenerationCreateJobRequest,
+  MediaGenerationSaveConnectionIpcPayload,
   MediaGenerationSavePresetRequest,
   MediaGenerationSavePromptTemplateRequest,
   MediaGenerationWorkspace,
+  MediaGenerationTestConnectionIpcPayload,
 } from '@narrativeos/contracts';
 import type { DshRuntimeBridge } from '@narrativeos/runtime-contracts';
 
@@ -263,12 +265,18 @@ declare global {
           input: MediaGenerationCreateJobRequest['payload'],
         ): Promise<MediaGenerationWorkspace['jobs'][number]>;
         getWorkspace(projectId: string): Promise<MediaGenerationWorkspace>;
+        saveConnection(
+          input: MediaGenerationSaveConnectionIpcPayload,
+        ): Promise<MediaGenerationWorkspace['connections'][number]>;
         savePreset(
           input: MediaGenerationSavePresetRequest['payload'],
         ): Promise<MediaGenerationWorkspace['presets'][number]>;
         savePromptTemplate(
           input: MediaGenerationSavePromptTemplateRequest['payload'],
         ): Promise<MediaGenerationWorkspace['promptTemplates'][number]>;
+        testConnection(
+          input: MediaGenerationTestConnectionIpcPayload,
+        ): Promise<MediaGenerationWorkspace['connections'][number]>;
       };
       readonly creativeClassification: {
         getSnapshot(projectId: string): Promise<CreativeClassificationSnapshot>;

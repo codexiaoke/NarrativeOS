@@ -14,6 +14,7 @@ export const MEDIA_GENERATION_GET_WORKSPACE_OPERATION = 'mediaGeneration.getWork
 export const MEDIA_GENERATION_SAVE_CONNECTION_OPERATION = 'mediaGeneration.saveConnection' as const;
 export const MEDIA_GENERATION_MARK_CONNECTION_CHECKED_OPERATION =
   'mediaGeneration.markConnectionChecked' as const;
+export const MEDIA_GENERATION_TEST_CONNECTION_OPERATION = 'mediaGeneration.testConnection' as const;
 export const MEDIA_GENERATION_SAVE_PROMPT_TEMPLATE_OPERATION =
   'mediaGeneration.savePromptTemplate' as const;
 export const MEDIA_GENERATION_SAVE_PRESET_OPERATION = 'mediaGeneration.savePreset' as const;
@@ -25,6 +26,8 @@ export const MEDIA_GENERATION_GET_WORKSPACE_CHANNEL =
   'narrativeos:media-generation:get-workspace' as const;
 export const MEDIA_GENERATION_SAVE_CONNECTION_CHANNEL =
   'narrativeos:media-generation:save-connection' as const;
+export const MEDIA_GENERATION_TEST_CONNECTION_CHANNEL =
+  'narrativeos:media-generation:test-connection' as const;
 export const MEDIA_GENERATION_SAVE_PROMPT_TEMPLATE_CHANNEL =
   'narrativeos:media-generation:save-prompt-template' as const;
 export const MEDIA_GENERATION_SAVE_PRESET_CHANNEL =
@@ -38,6 +41,91 @@ export const MEDIA_GENERATION_ADOPT_CANDIDATE_CHANNEL =
 
 const stableIdSchema = z.uuid();
 const boundedText = (maximum: number) => z.string().trim().min(1).max(maximum);
+
+function isPrivateNetworkHost(hostname: string): boolean {
+  if (['127.0.0.1', '::1', 'localhost'].includes(hostname)) return true;
+  const octets = hostname.split('.').map(Number);
+  if (octets.length !== 4 || octets.some((octet) => !Number.isInteger(octet))) return false;
+  const [first, second] = octets;
+  return (
+    first === 10 ||
+    (first === 172 && second !== undefined && second >= 16 && second <= 31) ||
+    (first === 192 && second === 168)
+  );
+}
+
+function parseHttpEndpoint(value: string): {
+  readonly hasCredentials: boolean;
+  readonly hasFragment: boolean;
+  readonly hostname: string;
+  readonly protocol: 'http:' | 'https:' | null;
+} {
+  const match = /^(https?):\/\/([^/?#]+)/iu.exec(value);
+  if (match === null) {
+    return {
+      hasCredentials: false,
+      hasFragment: value.includes('#'),
+      hostname: '',
+      protocol: null,
+    };
+  }
+  const authority = match[2] ?? '';
+  const hostAndPort = authority.split('@').at(-1) ?? '';
+  const hostname = hostAndPort.startsWith('[')
+    ? (hostAndPort.slice(1).split(']')[0] ?? '')
+    : (hostAndPort.split(':')[0] ?? '');
+  return {
+    hasCredentials: authority.includes('@'),
+    hasFragment: value.includes('#'),
+    hostname: hostname.toLowerCase(),
+    protocol: match[1]?.toLowerCase() === 'http' ? 'http:' : 'https:',
+  };
+}
+
+export const comfyUiUpstreamEndpointSchema = z
+  .url()
+  .max(2_048)
+  .transform((value, context) => {
+    const endpoint = parseHttpEndpoint(value);
+    const localNetwork = isPrivateNetworkHost(endpoint.hostname);
+    if (endpoint.hasCredentials || endpoint.hasFragment) {
+      context.addIssue({ code: 'custom', message: '连接地址不能包含凭据或片段。' });
+      return z.NEVER;
+    }
+    if (endpoint.protocol !== 'https:' && !(endpoint.protocol === 'http:' && localNetwork)) {
+      context.addIssue({
+        code: 'custom',
+        message: '远程生成服务必须使用 HTTPS，只有本机或局域网地址可使用 HTTP。',
+      });
+      return z.NEVER;
+    }
+    return value.replace(/\/$/u, '');
+  });
+export const comfyUiProxyEndpointSchema = z
+  .url()
+  .max(2_048)
+  .transform((value, context) => {
+    const endpoint = parseHttpEndpoint(value);
+    const loopback = ['127.0.0.1', '::1', 'localhost'].includes(endpoint.hostname);
+    if (endpoint.hasCredentials || endpoint.hasFragment) {
+      context.addIssue({ code: 'custom', message: '代理地址不能包含凭据或片段。' });
+      return z.NEVER;
+    }
+    if (endpoint.protocol !== 'https:' && !(endpoint.protocol === 'http:' && loopback)) {
+      context.addIssue({
+        code: 'custom',
+        message: '远程代理必须使用 HTTPS，只有本机回环代理可使用 HTTP。',
+      });
+      return z.NEVER;
+    }
+    return value.replace(/\/$/u, '');
+  });
+export const mediaGenerationApiTokenSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(2_000)
+  .regex(/^[\x21-\x7e]+$/u, '访问令牌只能包含可打印的 ASCII 字符。');
 const jsonObjectSchema = z.record(z.string(), z.json());
 
 export const mediaGenerationConnectorTypeSchema = z.literal('comfyui');
@@ -82,7 +170,7 @@ export const mediaGenerationPromptScopeSchema = z.enum([
 
 export const mediaGenerationConnectionSchema = z
   .object({
-    baseUrl: z.url(),
+    baseUrl: comfyUiUpstreamEndpointSchema,
     capabilitySnapshot: jsonObjectSchema,
     connectorType: mediaGenerationConnectorTypeSchema,
     createdAt: z.iso.datetime(),
@@ -92,6 +180,7 @@ export const mediaGenerationConnectionSchema = z
     isDefault: z.boolean(),
     lastCheckedAt: z.iso.datetime().nullable(),
     name: boundedText(120),
+    proxyUrl: comfyUiProxyEndpointSchema,
     status: mediaGenerationConnectionStatusSchema,
     updatedAt: z.iso.datetime(),
   })
@@ -297,14 +386,22 @@ function responseSchema<O extends string, R extends z.ZodType>(operation: O, res
 const getWorkspacePayloadSchema = z.object({ projectId: projectIdSchema }).strict();
 const saveConnectionPayloadSchema = z
   .object({
-    baseUrl: z.url(),
+    baseUrl: comfyUiUpstreamEndpointSchema,
     credentialRef: boundedText(240).nullable(),
     deploymentMode: mediaGenerationDeploymentModeSchema,
     expectedUpdatedAt: z.iso.datetime().nullable(),
     id: stableIdSchema.optional(),
     isDefault: z.boolean(),
     name: boundedText(120),
+    proxyUrl: comfyUiProxyEndpointSchema,
   })
+  .strict();
+export const mediaGenerationSaveConnectionIpcPayloadSchema = saveConnectionPayloadSchema
+  .omit({ credentialRef: true })
+  .extend({ apiToken: mediaGenerationApiTokenSchema.optional() })
+  .strict();
+export const mediaGenerationTestConnectionIpcPayloadSchema = z
+  .object({ connectionId: stableIdSchema, projectId: projectIdSchema })
   .strict();
 const markConnectionCheckedPayloadSchema = z
   .object({
@@ -390,6 +487,10 @@ export const mediaGenerationSaveConnectionResponseSchema = responseSchema(
   MEDIA_GENERATION_SAVE_CONNECTION_OPERATION,
   mediaGenerationConnectionSchema,
 );
+export const mediaGenerationTestConnectionResponseSchema = responseSchema(
+  MEDIA_GENERATION_TEST_CONNECTION_OPERATION,
+  mediaGenerationConnectionSchema,
+);
 export const mediaGenerationMarkConnectionCheckedRequestSchema = requestSchema(
   MEDIA_GENERATION_MARK_CONNECTION_CHECKED_OPERATION,
   markConnectionCheckedPayloadSchema,
@@ -450,6 +551,12 @@ export type MediaGenerationSaveConnectionRequest = z.infer<
 >;
 export type MediaGenerationSaveConnectionResponse = z.infer<
   typeof mediaGenerationSaveConnectionResponseSchema
+>;
+export type MediaGenerationSaveConnectionIpcPayload = z.infer<
+  typeof mediaGenerationSaveConnectionIpcPayloadSchema
+>;
+export type MediaGenerationTestConnectionIpcPayload = z.infer<
+  typeof mediaGenerationTestConnectionIpcPayloadSchema
 >;
 export type MediaGenerationSavePromptTemplateRequest = z.infer<
   typeof mediaGenerationSavePromptTemplateRequestSchema
