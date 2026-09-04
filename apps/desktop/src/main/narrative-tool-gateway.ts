@@ -15,6 +15,7 @@ import {
   type MainAgentCharacterDesignContent,
   type MainAgentScreenplayEpisodeDraft,
   type MainAgentStorylineDesignContent,
+  type SeriesCreativeDocumentContext,
   type StoryCreativeDocument,
   type StoryKnowledgeSnapshot,
   type StoryAgentProvider,
@@ -90,6 +91,10 @@ const MCP_PATH = '/mcp';
 const CAPABILITY_LIFETIME_MILLISECONDS = 24 * 60 * 60 * 1_000;
 const MAX_SEARCH_RESULTS = 50;
 const MAX_SOURCE_RESULTS = 50;
+const MAX_SCREENPLAY_KNOWLEDGE_FACTS = 500;
+const MAX_SCREENPLAY_KNOWLEDGE_EVENTS = 300;
+const MAX_SCREENPLAY_KNOWLEDGE_NODES = 300;
+const MAX_SCREENPLAY_KNOWLEDGE_RELATIONSHIPS = 300;
 const agentOutputAjv = new Ajv2020({ allErrors: true, strict: false, validateFormats: false });
 
 const searchKindSchema = z.enum([
@@ -497,7 +502,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'series.read_context',
       {
         description:
-          '读取项目结构与最新正式故事文档。编写、修改或检查故事前先调用一次；返回的版本标识是后续乐观锁写入的依据。',
+          '读取项目结构与最新正式故事文档。编写、修改或检查故事前先调用一次；结果最前面的 revisionTargets 是后续写入必须使用的精确版本定位，contentCounts 用于确认长篇内容覆盖，完整正式文档随后返回。',
         inputSchema: {},
       },
       async () =>
@@ -509,13 +514,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             capability.seriesWorldMissing = context.story?.current.content.world === null;
             for (const refresh of capability.toolScopeRefreshers) refresh();
           }
-          return capability.seriesWorldMissing === true
-            ? {
-                ...context,
-                nextRequiredTool: 'world.save',
-                status: '正式故事的 world 为空；下一步必须保存世界设定，当前任务尚未完成。',
-              }
-            : context;
+          return createSeriesContextForAgent(context, capability.seriesWorldMissing === true);
         }),
     );
     server.registerTool(
@@ -1311,12 +1310,15 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           const repairRequired = episodeFindings.length > 0 || episodeReport?.status !== 'ready';
           capability.screenplayQualityCheckRequired = false;
           return {
+            // Keep exact edit targets before diagnostics and canon. DSH's generic
+            // tool-result pruner retains the JSON head and tail, so this ordering
+            // prevents a long findings list from removing the next write target.
+            repairTargets: editable.revisionTargets,
+            currentEpisode: editable,
             episodeNumber,
             episodeAccepted: !repairRequired,
             repairRequired,
             episodeFindings,
-            repairTargets: editable.revisionTargets,
-            currentEpisode: editable,
             remainingRepairAttempts: Math.max(
               0,
               MAX_SCREENPLAY_SAVE_ATTEMPTS - capability.screenplaySaveAttempts,
@@ -2208,19 +2210,75 @@ export function compactStoryKnowledgeForScreenplay(snapshot: StoryKnowledgeSnaps
     if (fact.value.kind === 'node_ref') return displayNode(fact.value.nodeId) ?? '未命名正式实体';
     return fact.value.value;
   };
-  const activeFacts = snapshot.facts
-    .filter((fact) => fact.reviewStatus === 'accepted')
-    .slice(0, 500)
-    .map((fact) => ({
-      assertionKind: fact.assertionKind,
-      predicate: fact.predicateKey,
-      subject: displayNode(fact.subjectNodeId) ?? '未命名正式实体',
-      value: factValue(fact),
-      worldRange: {
-        endOrdinal: fact.effectiveEndOrdinal,
-        startOrdinal: fact.worldRange.startOrdinal,
-      },
-    }));
+  const selectedEvents = snapshot.events
+    .toSorted(
+      (left, right) =>
+        right.worldRange.startOrdinal - left.worldRange.startOrdinal ||
+        right.eventId.localeCompare(left.eventId),
+    )
+    .slice(0, MAX_SCREENPLAY_KNOWLEDGE_EVENTS)
+    .toSorted(
+      (left, right) =>
+        left.worldRange.startOrdinal - right.worldRange.startOrdinal ||
+        left.eventId.localeCompare(right.eventId),
+    );
+  const relevantNodeIds = new Set(
+    selectedEvents.flatMap((event) => [
+      ...(event.locationNodeId === null ? [] : [event.locationNodeId]),
+      ...event.participants.map((participant) => participant.nodeId),
+    ]),
+  );
+  const acceptedFacts = snapshot.facts.filter((fact) => fact.reviewStatus === 'accepted');
+  const selectedFacts = acceptedFacts
+    .toSorted((left, right) => {
+      const rightRelevance = knowledgeFactRelevance(right, relevantNodeIds);
+      const leftRelevance = knowledgeFactRelevance(left, relevantNodeIds);
+      return (
+        rightRelevance - leftRelevance ||
+        right.worldRange.startOrdinal - left.worldRange.startOrdinal ||
+        left.factId.localeCompare(right.factId)
+      );
+    })
+    .slice(0, MAX_SCREENPLAY_KNOWLEDGE_FACTS);
+  for (const fact of selectedFacts) {
+    relevantNodeIds.add(fact.subjectNodeId);
+    if (fact.value.kind === 'node_ref') relevantNodeIds.add(fact.value.nodeId);
+  }
+  const selectedRelationships = snapshot.relationships
+    .toSorted((left, right) => {
+      const rightRelevance = knowledgeRelationshipRelevance(right, relevantNodeIds);
+      const leftRelevance = knowledgeRelationshipRelevance(left, relevantNodeIds);
+      return (
+        rightRelevance - leftRelevance || left.relationshipId.localeCompare(right.relationshipId)
+      );
+    })
+    .slice(0, MAX_SCREENPLAY_KNOWLEDGE_RELATIONSHIPS);
+  for (const relationship of selectedRelationships) {
+    for (const participant of relationship.participants) relevantNodeIds.add(participant.nodeId);
+  }
+  const selectedNodes = snapshot.nodes
+    .toSorted((left, right) => {
+      const relevance =
+        Number(relevantNodeIds.has(right.nodeId)) - Number(relevantNodeIds.has(left.nodeId));
+      return relevance || left.nodeId.localeCompare(right.nodeId);
+    })
+    .slice(0, MAX_SCREENPLAY_KNOWLEDGE_NODES);
+  const omitted = {
+    events: Math.max(0, snapshot.events.length - selectedEvents.length),
+    facts: Math.max(0, acceptedFacts.length - selectedFacts.length),
+    nodes: Math.max(0, snapshot.nodes.length - selectedNodes.length),
+    relationships: Math.max(0, snapshot.relationships.length - selectedRelationships.length),
+  };
+  const activeFacts = selectedFacts.map((fact) => ({
+    assertionKind: fact.assertionKind,
+    predicate: fact.predicateKey,
+    subject: displayNode(fact.subjectNodeId) ?? '未命名正式实体',
+    value: factValue(fact),
+    worldRange: {
+      endOrdinal: fact.effectiveEndOrdinal,
+      startOrdinal: fact.worldRange.startOrdinal,
+    },
+  }));
   return {
     activeFacts,
     counts: {
@@ -2229,7 +2287,7 @@ export function compactStoryKnowledgeForScreenplay(snapshot: StoryKnowledgeSnaps
       nodes: snapshot.nodes.length,
       relationships: snapshot.relationships.length,
     },
-    events: snapshot.events.slice(0, 300).map((event) => ({
+    events: selectedEvents.map((event) => ({
       eventType: event.eventTypeKey,
       location: displayNode(event.locationNodeId),
       participants: event.participants.map((participant) => ({
@@ -2240,12 +2298,12 @@ export function compactStoryKnowledgeForScreenplay(snapshot: StoryKnowledgeSnaps
       title: event.title,
       worldRange: event.worldRange,
     })),
-    nodes: snapshot.nodes.slice(0, 300).map((node) => ({
+    nodes: selectedNodes.map((node) => ({
       description: node.description,
       name: node.displayName,
       type: node.nodeTypeKey,
     })),
-    relationships: snapshot.relationships.slice(0, 300).map((relationship) => ({
+    relationships: selectedRelationships.map((relationship) => ({
       description: relationship.description,
       name: relationship.displayName,
       participants: relationship.participants.map((participant) => ({
@@ -2259,12 +2317,86 @@ export function compactStoryKnowledgeForScreenplay(snapshot: StoryKnowledgeSnaps
       sequence: snapshot.revision.sequence,
       status: snapshot.revision.status,
     },
-    truncated:
-      snapshot.facts.length > 500 ||
-      snapshot.events.length > 300 ||
-      snapshot.nodes.length > 300 ||
-      snapshot.relationships.length > 300,
+    selection: {
+      omitted,
+      policy: 'current-world-recency-and-entity-relevance',
+    },
+    truncated: Object.values(omitted).some((count) => count > 0),
     worldOrdinal: snapshot.worldOrdinal,
+  };
+}
+
+function knowledgeFactRelevance(
+  fact: StoryKnowledgeSnapshot['facts'][number],
+  relevantNodeIds: ReadonlySet<string>,
+): number {
+  const subjectScore = relevantNodeIds.has(fact.subjectNodeId) ? 4 : 0;
+  const valueScore =
+    fact.value.kind === 'node_ref' && relevantNodeIds.has(fact.value.nodeId) ? 2 : 0;
+  const authorityScore = ['adaptation_decision', 'author_decision', 'rule_derived'].includes(
+    fact.assertionKind,
+  )
+    ? 1
+    : 0;
+  return subjectScore + valueScore + authorityScore;
+}
+
+function knowledgeRelationshipRelevance(
+  relationship: StoryKnowledgeSnapshot['relationships'][number],
+  relevantNodeIds: ReadonlySet<string>,
+): number {
+  return relationship.participants.filter((participant) => relevantNodeIds.has(participant.nodeId))
+    .length;
+}
+
+export function createSeriesContextForAgent(
+  context: SeriesCreativeDocumentContext,
+  worldSaveRequired: boolean,
+) {
+  const revisionTarget = (
+    document:
+      | SeriesCreativeDocumentContext['story']
+      | SeriesCreativeDocumentContext['characters']
+      | SeriesCreativeDocumentContext['characterRelationships']
+      | NonNullable<SeriesCreativeDocumentContext['characterVisual']>
+      | null
+      | undefined,
+  ) =>
+    document === null || document === undefined
+      ? null
+      : { documentId: document.documentId, versionId: document.current.versionId };
+  return {
+    // This envelope must remain first. It is deliberately small enough to survive
+    // DSH's head/middle/tail pruning even when an 80+ episode document follows.
+    revisionTargets: {
+      characterRelationships: revisionTarget(context.characterRelationships),
+      characterVisual: revisionTarget(context.characterVisual),
+      characters: revisionTarget(context.characters),
+      story: revisionTarget(context.story),
+    },
+    contentCounts: {
+      characters: context.characters?.current.content.characters.length ?? 0,
+      episodes: context.story?.current.content.completeStory.episodes.length ?? 0,
+      relationships: context.characterRelationships?.current.content.relationships.length ?? 0,
+      screenplays: context.screenplays.length,
+      storylines: context.storylines.length,
+    },
+    ...(worldSaveRequired
+      ? {
+          nextRequiredTool: 'world.save' as const,
+          status: '正式故事的 world 为空；下一步必须保存世界设定，当前任务尚未完成。',
+        }
+      : {}),
+    contractVersion: 2,
+    project: context.project,
+    story: context.story,
+    characters: context.characters,
+    characterRelationships: context.characterRelationships,
+    characterVisual: context.characterVisual ?? null,
+    storylines: context.storylines,
+    screenplays: context.screenplays,
+    screenplayVersions: context.screenplayVersions,
+    screenplayQuality: context.screenplayQuality,
   };
 }
 

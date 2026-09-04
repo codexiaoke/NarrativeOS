@@ -25,6 +25,21 @@
   disabled: true
 
 - insert:
+    - id: token-meter
+      name: '@deepseek-ai/dsh-token-meter'
+
+    - id: compaction-tool-result-pruner
+      name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+      config:
+        thresholdChars: 8192
+
+    - id: compaction-basic
+      name: '@deepseek-ai/dsh-compaction-basic'
+      config:
+        thresholdRatio: 0.05
+        retainTokens: 8000
+        maxTokens: 4000
+
     - id: narrativeos-output-tool
       name: '@deepseek-ai/dsh-mcp-client'
       config:

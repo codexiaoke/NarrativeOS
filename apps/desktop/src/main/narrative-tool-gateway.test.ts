@@ -49,6 +49,7 @@ import {
   type StoryboardPanelAgentWorkspace,
   type ScreenplayAgentWorkspace,
   type ScreenplayQualityReport,
+  type StoryKnowledgeSnapshot,
   type StoryCreativeDocument,
   type StoryDevelopmentWorkflow,
   type TextModelSettings,
@@ -76,6 +77,7 @@ import {
   assertStorylineContextAvailable,
   compactCharacterDesignForStoryline,
   compactCharacterContext,
+  compactStoryKnowledgeForScreenplay,
   compactStoryForStoryline,
   type ProjectToolBinding,
 } from './narrative-tool-gateway';
@@ -1025,6 +1027,98 @@ describe('NarrativeToolGateway', () => {
     expect(context.characters.every((character) => character.episodeState !== null)).toBe(true);
   });
 
+  it('selects recent and entity-relevant canon instead of the first stored records', () => {
+    const uuid = (value: number) =>
+      `00000000-0000-4000-8000-${value.toString(16).padStart(12, '0')}`;
+    const nodes: StoryKnowledgeSnapshot['nodes'] = Array.from({ length: 301 }, (_, index) => ({
+      createdRevisionId: uuid(10_000),
+      description: `人物${String(index + 1)}的正式说明`,
+      displayName: `人物${String(index + 1)}`,
+      nodeId: uuid(index + 1),
+      nodeRevisionId: uuid(index + 1_000),
+      nodeTypeKey: 'nos.node.character',
+      version: 1,
+    }));
+    const events: StoryKnowledgeSnapshot['events'] = nodes.map((node, index) => ({
+      causalPredecessorIds: index === 0 ? [] : [uuid(index + 20_000)],
+      createdRevisionId: uuid(10_000),
+      discourseRange: null,
+      eventId: uuid(index + 20_001),
+      eventRevisionId: uuid(index + 30_001),
+      eventTypeKey: 'nos.event.story',
+      evidence: [],
+      evidenceIds: [],
+      locationNodeId: null,
+      participants: [{ nodeId: node.nodeId, ordinal: 0, roleKey: 'nos.role.event.actor' }],
+      summary: `事件${String(index + 1)}发生`,
+      title: `事件${String(index + 1)}`,
+      version: 1,
+      worldRange: { endOrdinal: index + 2, startOrdinal: index + 1 },
+    }));
+    const facts: StoryKnowledgeSnapshot['facts'] = [
+      {
+        assertedRevisionId: uuid(10_000),
+        assertionKind: 'source_explicit',
+        confidence: 1,
+        discourseRange: null,
+        effectiveEndOrdinal: null,
+        evidence: [],
+        evidenceIds: [],
+        factId: uuid(40_001),
+        predicateKey: 'nos.fact.must_keep',
+        reviewStatus: 'accepted',
+        subjectNodeId: nodes[300]!.nodeId,
+        value: { kind: 'string', value: '当前事件相关事实' },
+        worldRange: { endOrdinal: null, startOrdinal: 1 },
+      },
+      ...Array.from({ length: 500 }, (_, index) => ({
+        assertedRevisionId: uuid(10_000),
+        assertionKind: 'source_explicit' as const,
+        confidence: 1,
+        discourseRange: null,
+        effectiveEndOrdinal: null,
+        evidence: [],
+        evidenceIds: [],
+        factId: uuid(index + 40_002),
+        predicateKey: `nos.fact.unrelated_${String(index + 1)}`,
+        reviewStatus: 'accepted' as const,
+        subjectNodeId: nodes[0]!.nodeId,
+        value: { kind: 'string' as const, value: `旧事实${String(index + 1)}` },
+        worldRange: { endOrdinal: null, startOrdinal: index + 2 },
+      })),
+    ];
+    const snapshot: StoryKnowledgeSnapshot = {
+      events,
+      facts,
+      nodes,
+      relationships: [],
+      revision: {
+        branchId: uuid(50_001),
+        createdAt: NOW,
+        ontologyPackageId: CORE_STORY_KNOWLEDGE_ONTOLOGY_PACKAGE_ID,
+        parentRevisionId: null,
+        projectId: PROJECT_ID,
+        revisionId: uuid(50_002),
+        sequence: 1,
+        status: 'published',
+      },
+      worldOrdinal: 301,
+    };
+
+    const context = compactStoryKnowledgeForScreenplay(snapshot);
+
+    expect(context.events).toHaveLength(300);
+    expect(context.events[0]?.title).toBe('事件2');
+    expect(context.events.at(-1)?.title).toBe('事件301');
+    expect(context.activeFacts).toHaveLength(500);
+    expect(context.activeFacts.some((fact) => fact.predicate === 'nos.fact.must_keep')).toBe(true);
+    expect(context.selection).toEqual({
+      omitted: { events: 1, facts: 1, nodes: 1, relationships: 0 },
+      policy: 'current-world-recency-and-entity-relevance',
+    });
+    expect(context.truncated).toBe(true);
+  });
+
   it('includes deterministic screenplay findings in continuity audit results', async () => {
     const screenplayQuality: ScreenplayQualityReport = {
       coverage: { completedEpisodes: 7, targetEpisodes: 80 },
@@ -1115,8 +1209,16 @@ describe('NarrativeToolGateway', () => {
       ].toSorted(),
     );
     const context = await client.callTool({ arguments: {}, name: 'series.read_context' });
+    expect(Object.keys(context.structuredContent ?? {})[0]).toBe('revisionTargets');
     expect(context.structuredContent).toMatchObject({
+      contentCounts: { characters: 0, episodes: 0, relationships: 0 },
       project: { projectId: PROJECT_ID },
+      revisionTargets: {
+        characterRelationships: null,
+        characterVisual: null,
+        characters: null,
+        story: null,
+      },
       story: null,
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
