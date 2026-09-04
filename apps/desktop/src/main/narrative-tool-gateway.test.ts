@@ -62,7 +62,11 @@ import type { KernelClient } from '@narrativeos/kernel-client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
-import { NarrativeToolGateway, type ProjectToolBinding } from './narrative-tool-gateway';
+import {
+  NarrativeToolGateway,
+  compactCharacterContext,
+  type ProjectToolBinding,
+} from './narrative-tool-gateway';
 import { createEditableScreenplayEpisode } from './project-main-agent-screenplay-context';
 
 const PROJECT_ID = '9b3cb9a1-bac2-4508-950a-e17868aa5543';
@@ -800,11 +804,15 @@ describe('NarrativeToolGateway', () => {
     expect(
       catalog.tools.find((tool) => tool.name === 'screenplay.get_context')?.description,
     ).toContain('revisionTargets');
+    expect(
+      catalog.tools.find((tool) => tool.name === 'screenplay.get_context')?.description,
+    ).toContain('严禁把后续集的首次揭示');
     const screenplayDescription = catalog.tools.find(
       (tool) => tool.name === 'screenplay.save_episode',
     )?.description;
     expect(screenplayDescription).toContain('screenplay-writing');
     expect(screenplayDescription).toContain('自然可表演对白');
+    expect(screenplayDescription).toContain('严禁提前写入后续集首次揭示');
     expect(screenplayDescription).toContain('标题、目标、进入/退出状态和转折由正式上游内容锁定');
     expect(screenplayDescription).toContain('不得混入景别、运镜、分镜或生成提示词');
     expect(screenplayDescription).toContain('不创建后台任务');
@@ -858,6 +866,27 @@ describe('NarrativeToolGateway', () => {
     expect(
       request.mock.calls.map(([input]) => requestWorldOrdinal(input)).filter(isNumber),
     ).toEqual([2_147_483_647]);
+  });
+
+  it('keeps future character secrets out of the episode screenplay context', () => {
+    const source = characterSaveArguments();
+    const design = mainAgentCharacterDesignContentSchema.parse({
+      characters: source.characters.map((character) => ({
+        ...character,
+        episodeStates: character.episodeStates.map((state, index) => ({
+          ...state,
+          episodeNumber: index + 1,
+        })),
+      })),
+      relationships: source.relationships,
+      summary: source.summary,
+    });
+
+    const context = compactCharacterContext(design, 1);
+
+    expect(JSON.stringify(context)).not.toContain('secrets');
+    expect(JSON.stringify(context)).not.toContain('withheldTruth');
+    expect(context.characters.every((character) => character.episodeState !== null)).toBe(true);
   });
 
   it('resets each turn to skill activation and enforces the active skill whitelist', async () => {
