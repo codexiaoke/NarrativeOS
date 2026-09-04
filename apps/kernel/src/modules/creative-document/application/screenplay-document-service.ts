@@ -282,6 +282,11 @@ const REVEAL_ENTITY_SUFFIXES = [
   '工号贴',
   '水位线',
   '传呼机',
+  '分机号',
+  '中继线',
+  '线路图',
+  '分机',
+  '工位',
   '申请',
   '回执',
   '车票',
@@ -307,6 +312,8 @@ const REVEAL_ENTITY_SUFFIXES = [
   '发卡',
 ] as const;
 
+const REVEAL_RELATION_SUFFIXES = ['分机号', '分机', '工位'] as const;
+
 interface FutureRevealSource {
   readonly episodeNumber: number;
   readonly texts: readonly string[];
@@ -327,7 +334,9 @@ export function findPrematureRevealMatches(
   const matches = new Map<string, PrematureRevealMatch>();
   for (const source of futureSources) {
     for (const marker of source.texts.flatMap(extractRevealMarkers)) {
-      if (allowed.includes(marker) || !screenplay.includes(marker)) continue;
+      if (containsRevealMarker(allowed, marker) || !containsRevealMarker(screenplay, marker)) {
+        continue;
+      }
       const current = matches.get(marker);
       if (current === undefined || source.episodeNumber < current.episodeNumber) {
         matches.set(marker, { episodeNumber: source.episodeNumber, marker });
@@ -408,6 +417,7 @@ function prematureRevealMatches(
 
 function episodeRevealTexts(episode: CompleteStoryDocument['episodes'][number]): readonly string[] {
   return [
+    episode.title,
     episode.openingHook,
     episode.episodeGoal,
     episode.complication,
@@ -459,7 +469,35 @@ function extractRevealMarkers(text: string): readonly string[] {
   for (const match of normalized.matchAll(/(?:[A-Z]{1,4}[-_.]\d{1,4}|\d{4,})/gu)) {
     markers.add(match[0]);
   }
+  const anchors = [...normalized.matchAll(/(?:[A-Z]{1,4}[-_.]?\d{1,4}|\d{4,})/gu)].map(
+    (match) => match[0],
+  );
+  for (const anchor of anchors) {
+    const anchorIndex = normalized.indexOf(anchor);
+    for (const suffix of REVEAL_RELATION_SUFFIXES) {
+      const suffixIndex = normalized.indexOf(suffix);
+      if (suffixIndex < 0 || Math.abs(suffixIndex - anchorIndex) > 24) continue;
+      markers.add(`${anchor}…${suffix}`);
+    }
+  }
   return [...markers].filter((marker) => marker.length >= 4);
+}
+
+function containsRevealMarker(text: string, marker: string): boolean {
+  const relationSeparator = marker.indexOf('…');
+  if (relationSeparator < 0) return text.includes(marker);
+  const anchor = marker.slice(0, relationSeparator);
+  const suffix = marker.slice(relationSeparator + 1);
+  const anchorIndex = text.indexOf(anchor);
+  if (anchorIndex < 0) return false;
+  let fromIndex = 0;
+  while (fromIndex < text.length) {
+    const suffixIndex = text.indexOf(suffix, fromIndex);
+    if (suffixIndex < 0) return false;
+    if (Math.abs(suffixIndex - anchorIndex) <= 48) return true;
+    fromIndex = suffixIndex + suffix.length;
+  }
+  return false;
 }
 
 function normalizeRevealText(text: string): string {

@@ -37,4 +37,17 @@ describe('screenplay first-reveal boundary', () => {
       ),
     ).toEqual([]);
   });
+
+  it('detects a future numbered entity even when the screenplay separates its anchor and noun', () => {
+    expect(
+      findPrematureRevealMatches(
+        ['第1集传呼机首次响起，屏幕显示0714。'],
+        [{ episodeNumber: 2, texts: ['0714分机', '查清0714对应的号码和部门。'] }],
+        [
+          '她在号码列表里找到0714，分机号对应失物招领处旧工位。',
+          '她记下回拨需要的中继线号码。',
+        ],
+      ),
+    ).toContainEqual({ episodeNumber: 2, marker: '0714…分机' });
+  });
 });
