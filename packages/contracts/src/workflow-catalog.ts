@@ -38,6 +38,10 @@ export const EXECUTION_IMPORT_WORKFLOW_CANDIDATE_CHANNEL =
   'narrativeos:execution:import-workflow-candidate' as const;
 export const EXECUTION_VALIDATE_COMFY_UI_WORKFLOW_CHANNEL =
   'narrativeos:execution:validate-comfyui-workflow' as const;
+export const EXECUTION_REVIEW_WORKFLOW_DEPENDENCY_CHANNEL =
+  'narrativeos:execution:review-workflow-dependency' as const;
+export const EXECUTION_PUBLISH_WORKFLOW_PROFILE_CHANNEL =
+  'narrativeos:execution:publish-workflow-profile' as const;
 export const EXECUTION_GET_WORKFLOW_CATALOG_CHANNEL =
   'narrativeos:execution:get-workflow-catalog' as const;
 
@@ -267,6 +271,7 @@ export const workflowRuntimeSnapshotInputSchema = z
     availableModels: uniqueStrings(boundedText(500), 10_000),
     availableNodeTypes: uniqueStrings(boundedText(200), 10_000),
     checkedAt: z.iso.datetime(),
+    dryRunError: boundedText(1_000).nullable().optional(),
     dryRunPassed: z.boolean(),
     runtimeVersion: boundedText(120),
   })

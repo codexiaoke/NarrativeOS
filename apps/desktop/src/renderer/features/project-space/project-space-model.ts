@@ -13,6 +13,8 @@ import type {
   MediaGenerationWorkspace,
   ExecutionAnalyzeComfyUiWorkflowRequest,
   ExecutionImportWorkflowCandidateRequest,
+  ExecutionPublishWorkflowProfileRequest,
+  ExecutionReviewWorkflowDependencyRequest,
   ExecutionValidateComfyUiWorkflowIpcPayload,
   FileGrant,
   NarrativeAdoptCreativeBriefAgentCandidateRequest,
@@ -85,6 +87,8 @@ import type {
   VisualBibleWorkspace,
   WorkflowCatalog,
   WorkflowImportCandidate,
+  WorkflowDependencyReview,
+  WorkflowProfileVersion,
   WorkflowValidationReport,
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
@@ -238,6 +242,12 @@ export interface ProjectSpaceBridge {
     importWorkflowCandidate(
       input: ExecutionImportWorkflowCandidateRequest['payload'],
     ): Promise<WorkflowImportCandidate>;
+    publishWorkflowProfile(
+      input: ExecutionPublishWorkflowProfileRequest['payload'],
+    ): Promise<WorkflowProfileVersion>;
+    reviewWorkflowDependency(
+      input: ExecutionReviewWorkflowDependencyRequest['payload'],
+    ): Promise<WorkflowDependencyReview>;
     validateComfyUiWorkflow(
       input: ExecutionValidateComfyUiWorkflowIpcPayload,
     ): Promise<WorkflowValidationReport>;

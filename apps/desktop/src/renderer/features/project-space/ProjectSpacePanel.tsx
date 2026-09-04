@@ -7429,7 +7429,9 @@ function MediaPromptTemplateCatalog({
   const [workflowCatalog, setWorkflowCatalog] = useState<WorkflowCatalog | null>(null);
   const [workflowAnalysis, setWorkflowAnalysis] = useState<ComfyUiWorkflowAnalysis | null>(null);
   const [workflowMediaKind, setWorkflowMediaKind] = useState<'image' | 'video'>('image');
-  const [workflowBusy, setWorkflowBusy] = useState<'import' | 'save' | 'validate' | null>(null);
+  const [workflowBusy, setWorkflowBusy] = useState<
+    'import' | 'publish' | 'save' | 'validate' | null
+  >(null);
   const [workflowError, setWorkflowError] = useState<string | null>(null);
   const execution = bridge.execution;
   const refreshWorkflows = useCallback(async (): Promise<void> => {
@@ -7538,6 +7540,40 @@ function MediaPromptTemplateCatalog({
       .catch((reason: unknown) => setWorkflowError(errorMessage(reason)))
       .finally(() => setWorkflowBusy(null));
   };
+  const publishWorkflow = (candidateId: string): void => {
+    if (workflowBusy !== null || execution === undefined || workflowCatalog === null) return;
+    const candidate = workflowCatalog.candidates.find((item) => item.candidateId === candidateId);
+    const validation = workflowCatalog.validationReports.find(
+      (item) => item.candidateId === candidateId,
+    );
+    if (candidate === undefined || validation?.status !== 'passed') {
+      setWorkflowError('请先完成依赖检查和真实试跑。');
+      return;
+    }
+    setWorkflowError(null);
+    setWorkflowBusy('publish');
+    void (async () => {
+      for (const dependency of candidate.manifest.dependencies) {
+        await execution.reviewWorkflowDependency({
+          candidateId,
+          decision: 'approved',
+          dependencyId: dependency.dependencyId,
+          idempotencyKey: crypto.randomUUID(),
+          projectId,
+          reason: '用户已在桌面端查看依赖名称与许可说明，并确认用于当前项目。',
+        });
+      }
+      await execution.publishWorkflowProfile({
+        candidateId,
+        idempotencyKey: crypto.randomUUID(),
+        profileId: null,
+        projectId,
+      });
+      await refreshWorkflows();
+    })()
+      .catch((reason: unknown) => setWorkflowError(errorMessage(reason)))
+      .finally(() => setWorkflowBusy(null));
+  };
   return (
     <div className={css.stack}>
       <MetricGrid
@@ -7643,6 +7679,7 @@ function MediaPromptTemplateCatalog({
             <WorkflowCatalogCards
               busy={workflowBusy !== null}
               catalog={workflowCatalog}
+              onPublish={publishWorkflow}
               onValidate={validateWorkflow}
             />
           )}
@@ -7716,10 +7753,12 @@ function WorkflowImportPreview({
 function WorkflowCatalogCards({
   busy,
   catalog,
+  onPublish,
   onValidate,
 }: {
   readonly busy: boolean;
   readonly catalog: WorkflowCatalog;
+  readonly onPublish: (candidateId: string) => void;
   readonly onValidate: (candidateId: string) => void;
 }) {
   return (
@@ -7742,6 +7781,14 @@ function WorkflowCatalogCards({
                 .map((slot) => workflowSlotLabel(slot.slotId))
                 .join('、')}
             </p>
+            <details className={css.characterPrompt}>
+              <summary>查看节点与模型依赖</summary>
+              {candidate.manifest.dependencies.map((dependency) => (
+                <p key={dependency.dependencyId}>
+                  {dependency.packageName} · {dependency.license}
+                </p>
+              ))}
+            </details>
             {validation !== undefined && validation.findings.length > 0 && (
               <details className={css.characterPrompt}>
                 <summary>查看检查结果</summary>
@@ -7756,8 +7803,18 @@ function WorkflowCatalogCards({
               onClick={() => onValidate(candidate.candidateId)}
               type="button"
             >
-              检查节点与模型
+              检查依赖并真实试跑
             </button>
+            {validation?.status === 'passed' && (
+              <button
+                className={css.catalogAction}
+                disabled={busy}
+                onClick={() => onPublish(candidate.candidateId)}
+                type="button"
+              >
+                确认依赖许可并发布
+              </button>
+            )}
           </article>
         );
       })}
@@ -7795,10 +7852,11 @@ function workflowCandidateStatusLabel(
   status: WorkflowCatalog['candidates'][number]['status'],
   runtimeStatus?: WorkflowCatalog['validationReports'][number]['runtime']['status'],
 ): string {
-  if (runtimeStatus === 'compatible') return '依赖可用 · 待真实试跑';
+  if (status === 'validated') return '真实试跑通过 · 待发布';
+  if (runtimeStatus === 'compatible') return '依赖可用 · 试跑未通过';
   if (runtimeStatus === 'incompatible') return '缺少依赖';
   if (status === 'blocked') return '需要处理';
-  return status === 'validated' ? '已验证' : '草稿';
+  return '草稿';
 }
 
 function VersionedMediaLibrary({

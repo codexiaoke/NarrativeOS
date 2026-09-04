@@ -216,9 +216,13 @@ import type {
   ComfyUiWorkflowAnalysis,
   ExecutionAnalyzeComfyUiWorkflowRequest,
   ExecutionImportWorkflowCandidateRequest,
+  ExecutionPublishWorkflowProfileRequest,
+  ExecutionReviewWorkflowDependencyRequest,
   ExecutionValidateComfyUiWorkflowIpcPayload,
   WorkflowCatalog,
   WorkflowImportCandidate,
+  WorkflowDependencyReview,
+  WorkflowProfileVersion,
   WorkflowValidationReport,
 } from '@narrativeos/contracts';
 import type { DshRuntimeBridge } from '@narrativeos/runtime-contracts';
@@ -269,6 +273,12 @@ declare global {
         importWorkflowCandidate(
           input: ExecutionImportWorkflowCandidateRequest['payload'],
         ): Promise<WorkflowImportCandidate>;
+        publishWorkflowProfile(
+          input: ExecutionPublishWorkflowProfileRequest['payload'],
+        ): Promise<WorkflowProfileVersion>;
+        reviewWorkflowDependency(
+          input: ExecutionReviewWorkflowDependencyRequest['payload'],
+        ): Promise<WorkflowDependencyReview>;
         validateComfyUiWorkflow(
           input: ExecutionValidateComfyUiWorkflowIpcPayload,
         ): Promise<WorkflowValidationReport>;

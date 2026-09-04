@@ -13,7 +13,7 @@ export class UnavailableWorkflowRuntimeInspector implements WorkflowRuntimeInspe
     if (input.runtimeSnapshot !== undefined) {
       const availableNodeTypes = new Set(input.runtimeSnapshot.availableNodeTypes);
       const availableModels = new Set(input.runtimeSnapshot.availableModels);
-      const findings = [
+      const dependencyFindings = [
         ...input.nodeTypes
           .filter((nodeType) => !availableNodeTypes.has(nodeType))
           .map((nodeType) => ({
@@ -36,15 +36,28 @@ export class UnavailableWorkflowRuntimeInspector implements WorkflowRuntimeInspe
             severity: 'blocking' as const,
           })),
       ];
+      const dryRunFindings =
+        dependencyFindings.length === 0 && !input.runtimeSnapshot.dryRunPassed
+          ? [
+              {
+                code: 'DRY_RUN_FAILED' as const,
+                dependencyId: null,
+                message:
+                  input.runtimeSnapshot.dryRunError ?? '工作流尚未在当前 ComfyUI 上完成真实试跑。',
+                nodeId: null,
+                severity: 'blocking' as const,
+              },
+            ]
+          : [];
       return Promise.resolve({
-        findings,
+        findings: [...dependencyFindings, ...dryRunFindings],
         runtime: workflowRuntimeValidationSchema.parse({
           adapterContractVersion: 1,
           dryRunPassed: input.runtimeSnapshot.dryRunPassed,
           runtimeKind: 'comfyui',
           runtimeSnapshotId: this.options.idGenerator.generate(),
           runtimeVersion: input.runtimeSnapshot.runtimeVersion,
-          status: findings.length === 0 ? 'compatible' : 'incompatible',
+          status: dependencyFindings.length === 0 ? 'compatible' : 'incompatible',
           validatedAt: input.runtimeSnapshot.checkedAt,
         }),
       });

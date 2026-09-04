@@ -9,12 +9,18 @@ import {
   EXECUTION_GET_WORKFLOW_CATALOG_OPERATION,
   EXECUTION_IMPORT_WORKFLOW_CANDIDATE_CHANNEL,
   EXECUTION_IMPORT_WORKFLOW_CANDIDATE_OPERATION,
+  EXECUTION_PUBLISH_WORKFLOW_PROFILE_CHANNEL,
+  EXECUTION_PUBLISH_WORKFLOW_PROFILE_OPERATION,
+  EXECUTION_REVIEW_WORKFLOW_DEPENDENCY_CHANNEL,
+  EXECUTION_REVIEW_WORKFLOW_DEPENDENCY_OPERATION,
   EXECUTION_VALIDATE_COMFY_UI_WORKFLOW_CHANNEL,
   EXECUTION_VALIDATE_WORKFLOW_CANDIDATE_OPERATION,
   PROTOCOL_VERSION,
   createExecutionAnalyzeComfyUiWorkflowRequest,
   createExecutionGetWorkflowCatalogRequest,
   createExecutionImportWorkflowCandidateRequest,
+  createExecutionPublishWorkflowProfileRequest,
+  createExecutionReviewWorkflowDependencyRequest,
   createExecutionValidateWorkflowCandidateRequest,
   createMediaGenerationGetWorkspaceRequest,
   executionAnalyzeComfyUiWorkflowRequestSchema,
@@ -23,12 +29,22 @@ import {
   executionGetWorkflowCatalogResponseSchema,
   executionImportWorkflowCandidateRequestSchema,
   executionImportWorkflowCandidateResponseSchema,
+  executionPublishWorkflowProfileRequestSchema,
+  executionPublishWorkflowProfileResponseSchema,
+  executionReviewWorkflowDependencyRequestSchema,
+  executionReviewWorkflowDependencyResponseSchema,
   executionValidateComfyUiWorkflowIpcPayloadSchema,
   executionValidateWorkflowCandidateResponseSchema,
   mediaGenerationGetWorkspaceResponseSchema,
   type MediaGenerationConnection,
   type ProtocolError,
+  type WorkflowImportCandidate,
+  type WorkflowManifest,
 } from '@narrativeos/contracts';
+import {
+  createInternalArtifactReadWorkflowRequest,
+  internalArtifactReadWorkflowResponseSchema,
+} from '@narrativeos/contracts/internal';
 import type { Logger } from '@narrativeos/diagnostics';
 import { KernelClientError, type KernelClient } from '@narrativeos/kernel-client';
 
@@ -157,13 +173,30 @@ export function registerWorkflowCatalogIpc(
         connection,
         token,
       );
+      const candidate = await getWorkflowCandidate(
+        kernelClient,
+        parsed.data.projectId,
+        parsed.data.candidateId,
+      );
+      const trialSnapshot = {
+        ...runtimeSnapshot,
+        ...(await runTrialIfReady({
+          apiToken: token,
+          candidate,
+          connection,
+          dependencies,
+          kernelClient,
+          projectId: parsed.data.projectId,
+          runtimeSnapshot,
+        })),
+      };
       return executionValidateWorkflowCandidateResponseSchema.parse(
         await kernelClient.request(
           createExecutionValidateWorkflowCandidateRequest(requestId, {
             candidateId: parsed.data.candidateId,
             idempotencyKey: randomUUID(),
             projectId: parsed.data.projectId,
-            runtimeSnapshot,
+            runtimeSnapshot: trialSnapshot,
           }),
         ),
       );
@@ -179,12 +212,204 @@ export function registerWorkflowCatalogIpc(
     }
   });
 
+  ipcMain.handle(EXECUTION_REVIEW_WORKFLOW_DEPENDENCY_CHANNEL, async (_event, payload: unknown) => {
+    const requestId = randomUUID();
+    const parsed = executionReviewWorkflowDependencyRequestSchema.shape.payload.safeParse(payload);
+    if (!parsed.success) {
+      return executionReviewWorkflowDependencyResponseSchema.parse(
+        failure(
+          EXECUTION_REVIEW_WORKFLOW_DEPENDENCY_OPERATION,
+          requestId,
+          validationError(requestId),
+        ),
+      );
+    }
+    try {
+      return executionReviewWorkflowDependencyResponseSchema.parse(
+        await kernelClient.request(
+          createExecutionReviewWorkflowDependencyRequest(requestId, parsed.data),
+        ),
+      );
+    } catch (error) {
+      return executionReviewWorkflowDependencyResponseSchema.parse(
+        failure(
+          EXECUTION_REVIEW_WORKFLOW_DEPENDENCY_OPERATION,
+          requestId,
+          mapProtocolError(error, requestId),
+        ),
+      );
+    }
+  });
+
+  ipcMain.handle(EXECUTION_PUBLISH_WORKFLOW_PROFILE_CHANNEL, async (_event, payload: unknown) => {
+    const requestId = randomUUID();
+    const parsed = executionPublishWorkflowProfileRequestSchema.shape.payload.safeParse(payload);
+    if (!parsed.success) {
+      return executionPublishWorkflowProfileResponseSchema.parse(
+        failure(
+          EXECUTION_PUBLISH_WORKFLOW_PROFILE_OPERATION,
+          requestId,
+          validationError(requestId),
+        ),
+      );
+    }
+    try {
+      return executionPublishWorkflowProfileResponseSchema.parse(
+        await kernelClient.request(
+          createExecutionPublishWorkflowProfileRequest(requestId, parsed.data),
+        ),
+      );
+    } catch (error) {
+      return executionPublishWorkflowProfileResponseSchema.parse(
+        failure(
+          EXECUTION_PUBLISH_WORKFLOW_PROFILE_OPERATION,
+          requestId,
+          mapProtocolError(error, requestId),
+        ),
+      );
+    }
+  });
+
   return () => {
     ipcMain.removeHandler(EXECUTION_ANALYZE_COMFY_UI_WORKFLOW_CHANNEL);
     ipcMain.removeHandler(EXECUTION_IMPORT_WORKFLOW_CANDIDATE_CHANNEL);
     ipcMain.removeHandler(EXECUTION_GET_WORKFLOW_CATALOG_CHANNEL);
     ipcMain.removeHandler(EXECUTION_VALIDATE_COMFY_UI_WORKFLOW_CHANNEL);
+    ipcMain.removeHandler(EXECUTION_REVIEW_WORKFLOW_DEPENDENCY_CHANNEL);
+    ipcMain.removeHandler(EXECUTION_PUBLISH_WORKFLOW_PROFILE_CHANNEL);
   };
+}
+
+async function getWorkflowCandidate(
+  kernelClient: KernelClient,
+  projectId: string,
+  candidateId: string,
+): Promise<WorkflowImportCandidate> {
+  const response = executionGetWorkflowCatalogResponseSchema.parse(
+    await kernelClient.request(
+      createExecutionGetWorkflowCatalogRequest(randomUUID(), { limit: 200, projectId }),
+    ),
+  );
+  if (!response.ok) throw new Error(response.error.code);
+  const candidate = response.result.candidates.find((item) => item.candidateId === candidateId);
+  if (candidate === undefined) throw new Error('NOT_FOUND');
+  return candidate;
+}
+
+async function runTrialIfReady(input: {
+  readonly apiToken: string | undefined;
+  readonly candidate: WorkflowImportCandidate;
+  readonly connection: MediaGenerationConnection;
+  readonly dependencies: MediaGenerationIpcDependencies;
+  readonly kernelClient: KernelClient;
+  readonly projectId: string;
+  readonly runtimeSnapshot: {
+    readonly availableModels: readonly string[];
+    readonly availableNodeTypes: readonly string[];
+  };
+}): Promise<{ readonly dryRunError: string | null; readonly dryRunPassed: boolean }> {
+  if (!trialDependenciesAvailable(input.candidate, input.runtimeSnapshot)) {
+    return { dryRunError: null, dryRunPassed: false };
+  }
+  let externalJob:
+    | {
+        cancel(): Promise<unknown>;
+        outputs: readonly { nodeId: string }[];
+        result(signal?: AbortSignal): Promise<unknown>;
+      }
+    | undefined;
+  const abortController = new AbortController();
+  const timer = setTimeout(() => abortController.abort(), 300_000);
+  try {
+    const artifact = internalArtifactReadWorkflowResponseSchema.parse(
+      await input.kernelClient.request(
+        createInternalArtifactReadWorkflowRequest(randomUUID(), {
+          artifactId: input.candidate.manifest.apiWorkflowArtifact.artifactId,
+          projectId: input.projectId,
+        }),
+      ),
+    );
+    if (!artifact.ok) throw new Error(artifact.error.code);
+    if (artifact.result.sha256 !== input.candidate.manifest.apiWorkflowArtifact.expectedSha256) {
+      throw new Error('WORKFLOW_HASH_MISMATCH');
+    }
+    const graph = structuredClone(artifact.result.json);
+    applyTrialInputs(graph, input.candidate.manifest);
+    const client = input.dependencies.connector.createClient(
+      input.connection.proxyUrl,
+      input.apiToken,
+    );
+    externalJob = await client.submit(client.workflows.fromJson(graph), {
+      idempotencyKey: randomUUID(),
+    });
+    await externalJob.result(abortController.signal);
+    const eligibleNodes = new Set(
+      input.candidate.manifest.outputSlots
+        .filter((slot) => slot.candidateEligible)
+        .map((slot) => slot.nodeId),
+    );
+    if (!externalJob.outputs.some((output) => eligibleNodes.has(output.nodeId))) {
+      throw new Error('NO_ELIGIBLE_OUTPUT');
+    }
+    return { dryRunError: null, dryRunPassed: true };
+  } catch (error) {
+    await externalJob?.cancel().catch(() => undefined);
+    return { dryRunError: trialFailureMessage(error), dryRunPassed: false };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function trialDependenciesAvailable(
+  candidate: WorkflowImportCandidate,
+  runtime: {
+    readonly availableModels: readonly string[];
+    readonly availableNodeTypes: readonly string[];
+  },
+): boolean {
+  const nodeTypes = new Set(runtime.availableNodeTypes);
+  const models = new Set(runtime.availableModels);
+  return (
+    !candidate.staticFindings.some((finding) => finding.severity === 'blocking') &&
+    candidate.graphSummary.nodeTypes.every((nodeType) => nodeTypes.has(nodeType)) &&
+    candidate.manifest.dependencies.every(
+      (dependency) => dependency.kind !== 'model' || models.has(dependency.packageName),
+    )
+  );
+}
+
+function applyTrialInputs(graph: Record<string, unknown>, manifest: WorkflowManifest): void {
+  for (const slot of manifest.inputSlots) {
+    const node = graph[slot.nodeId];
+    if (!isRecord(node) || !isRecord(node.inputs)) continue;
+    const value = trialValue(slot.slotId);
+    if (value !== undefined) node.inputs[slot.inputName] = value;
+  }
+}
+
+function trialValue(slotId: string): number | string | undefined {
+  return {
+    duration_frames: 9,
+    height: 512,
+    negative_prompt: '低清晰度，画面变形，多余物体，文字，水印',
+    positive_prompt: '白色桌面上的红色杯子，主体清晰，光线自然',
+    seed: 1,
+    width: 512,
+  }[slotId];
+}
+
+function trialFailureMessage(error: unknown): string {
+  if (error instanceof Error && error.message === 'NO_ELIGIBLE_OUTPUT') {
+    return '真实试跑已经结束，但没有返回可采用的图片或视频。';
+  }
+  if (error instanceof Error && error.name === 'AbortError') {
+    return '真实试跑超过五分钟，已停止等待；请检查 ComfyUI 队列。';
+  }
+  return 'ComfyUI 未能完成真实试跑，请在 ComfyUI 中检查缺失模型、节点输入和执行报错。';
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 async function getConnection(

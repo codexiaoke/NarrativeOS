@@ -2,6 +2,8 @@ import {
   EXECUTION_ANALYZE_COMFY_UI_WORKFLOW_CHANNEL,
   EXECUTION_GET_WORKFLOW_CATALOG_CHANNEL,
   EXECUTION_IMPORT_WORKFLOW_CANDIDATE_CHANNEL,
+  EXECUTION_PUBLISH_WORKFLOW_PROFILE_CHANNEL,
+  EXECUTION_REVIEW_WORKFLOW_DEPENDENCY_CHANNEL,
   EXECUTION_VALIDATE_COMFY_UI_WORKFLOW_CHANNEL,
   PROTOCOL_VERSION,
 } from '@narrativeos/contracts';
@@ -32,6 +34,8 @@ describe('workflow catalog IPC', () => {
         EXECUTION_ANALYZE_COMFY_UI_WORKFLOW_CHANNEL,
         EXECUTION_GET_WORKFLOW_CATALOG_CHANNEL,
         EXECUTION_IMPORT_WORKFLOW_CANDIDATE_CHANNEL,
+        EXECUTION_PUBLISH_WORKFLOW_PROFILE_CHANNEL,
+        EXECUTION_REVIEW_WORKFLOW_DEPENDENCY_CHANNEL,
         EXECUTION_VALIDATE_COMFY_UI_WORKFLOW_CHANNEL,
       ].sort(),
     );
@@ -39,7 +43,7 @@ describe('workflow catalog IPC', () => {
     expect(electron.handlers.size).toBe(0);
   });
 
-  it('reads runtime capabilities from the selected connection before validating a draft', async () => {
+  it('runs the imported API workflow before marking a draft as validated', async () => {
     const request = vi.fn(async (message: { operation: string; requestId: string }) => {
       if (message.operation === 'mediaGeneration.getWorkspace') {
         return success(message, {
@@ -52,6 +56,23 @@ describe('workflow catalog IPC', () => {
           promptTemplates: [],
         });
       }
+      if (message.operation === 'execution.getWorkflowCatalog') {
+        return success(message, {
+          candidates: [candidate],
+          dependencyReviews: [],
+          isTruncated: false,
+          profiles: [],
+          projectId,
+          validationReports: [],
+        });
+      }
+      if (message.operation === 'internal.artifact.readWorkflow') {
+        return success(message, {
+          artifactId: workflowArtifactId,
+          json: workflowGraph,
+          sha256: workflowHash,
+        });
+      }
       if (message.operation === 'execution.validateWorkflowCandidate') {
         return success(message, {
           candidateId,
@@ -60,7 +81,7 @@ describe('workflow catalog IPC', () => {
           projectId,
           runtime: {
             adapterContractVersion: 1,
-            dryRunPassed: false,
+            dryRunPassed: true,
             runtimeKind: 'comfyui',
             runtimeSnapshotId: '96c07d61-4a50-4ff1-9e20-fc43324586fb',
             runtimeVersion: '0.33.1',
@@ -68,7 +89,7 @@ describe('workflow catalog IPC', () => {
             validatedAt: now,
           },
           staticValidationPassed: true,
-          status: 'blocked',
+          status: 'passed',
           validationReportId: '43a68ba4-dcb8-4677-b0e5-f68ec2cefe51',
           validatorVersion: 'nos.workflow-registration:v1',
         });
@@ -77,8 +98,19 @@ describe('workflow catalog IPC', () => {
     });
     const inspectWorkflowRuntime = vi.fn(async () => runtimeSnapshot);
     const ensureLocalProxy = vi.fn(async () => undefined);
+    const submit = vi.fn(async () => ({
+      cancel: vi.fn(async () => undefined),
+      outputs: [{ nodeId: '2' }],
+      result: vi.fn(async () => undefined),
+    }));
     registerWorkflowCatalogIpc(kernelClient(request), logger(), {
-      connector: { inspectWorkflowRuntime },
+      connector: {
+        createClient: vi.fn(() => ({
+          submit,
+          workflows: { fromJson: (graph: Record<string, unknown>) => graph },
+        })),
+        inspectWorkflowRuntime,
+      },
       credentialBroker: {
         delete: vi.fn(),
         getStatus: vi.fn(),
@@ -94,14 +126,32 @@ describe('workflow catalog IPC', () => {
       projectId,
     });
 
-    expect(response).toMatchObject({ ok: true, result: { runtime: { status: 'compatible' } } });
+    expect(response).toMatchObject({
+      ok: true,
+      result: { runtime: { dryRunPassed: true, status: 'compatible' }, status: 'passed' },
+    });
     expect(ensureLocalProxy).toHaveBeenCalledWith(connection);
     expect(inspectWorkflowRuntime).toHaveBeenCalledWith(connection, undefined);
     expect(request).toHaveBeenLastCalledWith(
       expect.objectContaining({
         operation: 'execution.validateWorkflowCandidate',
-        payload: expect.objectContaining({ candidateId, projectId, runtimeSnapshot }),
+        payload: expect.objectContaining({
+          candidateId,
+          projectId,
+          runtimeSnapshot: expect.objectContaining({
+            dryRunError: null,
+            dryRunPassed: true,
+          }),
+        }),
       }),
+    );
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        '1': expect.objectContaining({
+          inputs: expect.objectContaining({ text: '白色桌面上的红色杯子，主体清晰，光线自然' }),
+        }),
+      }),
+      expect.objectContaining({ idempotencyKey: expect.any(String) }),
     );
   });
 });
@@ -125,11 +175,96 @@ const connection = {
   updatedAt: now,
 };
 const runtimeSnapshot = {
-  availableModels: ['z_image_turbo_int8_convrot.safetensors'],
-  availableNodeTypes: ['SaveImage', 'UNETLoader'],
+  availableModels: [],
+  availableNodeTypes: ['CLIPTextEncode', 'SaveImage'],
   checkedAt: now,
+  dryRunError: null,
   dryRunPassed: false,
   runtimeVersion: '0.33.1',
+};
+const workflowArtifactId = 'a91d08f8-3dc7-4d91-9fd6-7c68be2ffb67';
+const workflowHash = 'a'.repeat(64);
+const workflowGraph = {
+  '1': { class_type: 'CLIPTextEncode', inputs: { text: '旧提示词' } },
+  '2': { class_type: 'SaveImage', inputs: { images: ['1', 0] } },
+};
+const candidate = {
+  candidateId,
+  createdAt: now,
+  createdBy: 'user' as const,
+  graphSummary: {
+    apiGraphSha256: workflowHash,
+    authorGraphSha256: workflowHash,
+    maximumDepth: 2,
+    nodeCount: 2,
+    nodeTypes: ['CLIPTextEncode', 'SaveImage'],
+  },
+  manifest: {
+    apiWorkflowArtifact: { artifactId: workflowArtifactId, expectedSha256: workflowHash },
+    authorWorkflowArtifact: { artifactId: workflowArtifactId, expectedSha256: workflowHash },
+    capability: {
+      cancellation: 'reliable' as const,
+      controlCapabilities: [],
+      maximumHeightPixels: 2048,
+      maximumReferenceCount: 0,
+      maximumWidthPixels: 2048,
+      privacyModes: ['local_only' as const],
+      scopes: ['single_shot' as const],
+      targetMedia: ['still_image' as const],
+    },
+    compatibility: {
+      adapterContractVersion: 1 as const,
+      maximumRuntimeVersion: null,
+      minimumRuntimeVersion: '0.3.0',
+      runtimeKind: 'comfyui' as const,
+    },
+    dependencies: [
+      {
+        dependencyId: '086df966-ab78-4e8f-97cb-04edc0a4a67d',
+        kind: 'core_node' as const,
+        license: '由当前 ComfyUI 环境提供',
+        nodeTypes: ['CLIPTextEncode', 'SaveImage'],
+        packageName: 'ComfyUI 运行时节点',
+        registryId: null,
+        sha256: workflowHash,
+        version: '当前运行时',
+      },
+    ],
+    displayName: '图片试跑工作流',
+    inputSlots: [
+      {
+        inputName: 'text',
+        nodeId: '1',
+        required: true,
+        slotId: 'positive_prompt' as const,
+        valueType: 'text' as const,
+      },
+    ],
+    knownLimitations: [],
+    outputSlots: [
+      {
+        candidateEligible: true,
+        mediaType: 'image/png' as const,
+        nodeId: '2',
+        outputIndex: 0,
+        quantityMaximum: 1,
+        slotId: 'primary_image' as const,
+      },
+    ],
+    permissions: {
+      customEndpoint: false,
+      externalApi: false,
+      networkAccess: false,
+      projectFileRead: false,
+      projectFileWrite: true,
+    },
+    reproducibility: 'configuration_replayable' as const,
+    schemaVersion: 1 as const,
+  },
+  projectId,
+  reason: '测试真实试跑。',
+  staticFindings: [],
+  status: 'imported' as const,
 };
 
 function getHandler(channel: string): IpcHandler {

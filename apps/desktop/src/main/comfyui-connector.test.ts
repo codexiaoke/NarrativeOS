@@ -95,6 +95,7 @@ describe('ComfyUiConnector', () => {
       availableModels: ['z_image_turbo_int8_convrot.safetensors'],
       availableNodeTypes: ['SaveImage', 'UNETLoader'],
       checkedAt: '2026-09-04T10:00:00.000Z',
+      dryRunError: null,
       dryRunPassed: false,
       runtimeVersion: '0.33.1',
     });

@@ -28,6 +28,7 @@ export interface ComfyUiWorkflowRuntimeSnapshot {
   readonly availableModels: string[];
   readonly availableNodeTypes: string[];
   readonly checkedAt: string;
+  readonly dryRunError: string | null;
   readonly dryRunPassed: boolean;
   readonly runtimeVersion: string;
 }
@@ -99,6 +100,7 @@ export class ComfyUiConnector {
       availableModels: readAvailableModels(objectInfo),
       availableNodeTypes: Object.keys(objectInfo).sort(),
       checkedAt: this.now(),
+      dryRunError: null,
       dryRunPassed: false,
       runtimeVersion: readComfyUiVersion(systemStats) ?? 'unknown',
     };

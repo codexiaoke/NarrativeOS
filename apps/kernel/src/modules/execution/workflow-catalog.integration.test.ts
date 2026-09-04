@@ -299,7 +299,12 @@ describe('Execution Workflow Catalog', () => {
     expect(compatible).toMatchObject({
       ok: true,
       result: {
-        findings: [],
+        findings: [
+          expect.objectContaining({
+            code: 'DRY_RUN_FAILED',
+            message: '工作流尚未在当前 ComfyUI 上完成真实试跑。',
+          }),
+        ],
         runtime: { dryRunPassed: false, status: 'compatible' },
         status: 'blocked',
       },

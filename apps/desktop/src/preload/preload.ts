@@ -19,6 +19,8 @@ import {
   EXECUTION_ANALYZE_COMFY_UI_WORKFLOW_CHANNEL,
   EXECUTION_GET_WORKFLOW_CATALOG_CHANNEL,
   EXECUTION_IMPORT_WORKFLOW_CANDIDATE_CHANNEL,
+  EXECUTION_PUBLISH_WORKFLOW_PROFILE_CHANNEL,
+  EXECUTION_REVIEW_WORKFLOW_DEPENDENCY_CHANNEL,
   EXECUTION_VALIDATE_COMFY_UI_WORKFLOW_CHANNEL,
   LIBRARY_EVALUATE_DIRECTING_RULES_CHANNEL,
   LIBRARY_GET_DIRECTING_KNOWLEDGE_CATALOG_CHANNEL,
@@ -141,6 +143,10 @@ import {
   executionGetWorkflowCatalogResponseSchema,
   executionImportWorkflowCandidateRequestSchema,
   executionImportWorkflowCandidateResponseSchema,
+  executionPublishWorkflowProfileRequestSchema,
+  executionPublishWorkflowProfileResponseSchema,
+  executionReviewWorkflowDependencyRequestSchema,
+  executionReviewWorkflowDependencyResponseSchema,
   executionValidateComfyUiWorkflowIpcPayloadSchema,
   executionValidateWorkflowCandidateResponseSchema,
   mediaGenerationAdoptCandidateRequestSchema,
@@ -684,10 +690,14 @@ import {
   type ScreenplayAgentWorkspace,
   type ExecutionAnalyzeComfyUiWorkflowRequest,
   type ExecutionImportWorkflowCandidateRequest,
+  type ExecutionPublishWorkflowProfileRequest,
+  type ExecutionReviewWorkflowDependencyRequest,
   type ExecutionValidateComfyUiWorkflowIpcPayload,
   type ComfyUiWorkflowAnalysis,
   type WorkflowCatalog,
   type WorkflowImportCandidate,
+  type WorkflowProfileVersion,
+  type WorkflowDependencyReview,
   type WorkflowValidationReport,
   type MediaGenerationAdoptCandidateRequest,
   type MediaGenerationCancelJobRequest,
@@ -772,6 +782,12 @@ export interface NarrativeOSBridge {
     importWorkflowCandidate(
       input: ExecutionImportWorkflowCandidateRequest['payload'],
     ): Promise<WorkflowImportCandidate>;
+    publishWorkflowProfile(
+      input: ExecutionPublishWorkflowProfileRequest['payload'],
+    ): Promise<WorkflowProfileVersion>;
+    reviewWorkflowDependency(
+      input: ExecutionReviewWorkflowDependencyRequest['payload'],
+    ): Promise<WorkflowDependencyReview>;
     validateComfyUiWorkflow(
       input: ExecutionValidateComfyUiWorkflowIpcPayload,
     ): Promise<WorkflowValidationReport>;
@@ -1454,6 +1470,28 @@ const bridge: NarrativeOSBridge = Object.freeze({
         payload,
       );
       const response = executionImportWorkflowCandidateResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    publishWorkflowProfile: async (input: ExecutionPublishWorkflowProfileRequest['payload']) => {
+      const payload = executionPublishWorkflowProfileRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        EXECUTION_PUBLISH_WORKFLOW_PROFILE_CHANNEL,
+        payload,
+      );
+      const response = executionPublishWorkflowProfileResponseSchema.parse(rawResponse);
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    reviewWorkflowDependency: async (
+      input: ExecutionReviewWorkflowDependencyRequest['payload'],
+    ) => {
+      const payload = executionReviewWorkflowDependencyRequestSchema.shape.payload.parse(input);
+      const rawResponse: unknown = await ipcRenderer.invoke(
+        EXECUTION_REVIEW_WORKFLOW_DEPENDENCY_CHANNEL,
+        payload,
+      );
+      const response = executionReviewWorkflowDependencyResponseSchema.parse(rawResponse);
       if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
       return response.result;
     },
