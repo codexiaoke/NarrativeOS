@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ProjectCreativeDocumentToolService } from './project-creative-document-tool-service';
 import { ProjectAgentToolError } from './project-agent-query-service';
 import {
+  createStorylineContextView,
   ProjectMainAgentStorylineToolService,
   mergeStorylineDesignContent,
   storylineReviseDesignArgumentsSchema,
@@ -403,6 +404,63 @@ describe('mergeStorylineDesignContent', () => {
         instruction: '重复修改。',
       }),
     ).toThrow();
+  });
+
+  it('为局部修订聚焦目标集并置顶真实事件键', () => {
+    const firstEpisode = storyline();
+    const secondEpisode = {
+      ...firstEpisode,
+      events: firstEpisode.events.map((event) => ({
+        ...event,
+        episodeNumber: 2,
+        eventKey: event.eventKey === 'e1a' ? 'ep002-discovery' : 'ep002-choice',
+        predecessorEventKeys: event.eventKey === 'e1a' ? ['e1b'] : ['ep002-discovery'],
+      })),
+    };
+    const snapshot = {
+      committedAt: NOW,
+      content: {
+        events: [...firstEpisode.events, ...secondEpisode.events],
+        summary: firstEpisode.summary,
+      },
+      eventBindings: [],
+      version: 2,
+    };
+
+    const view = createStorylineContextView(snapshot, [2]);
+
+    expect(view.revisionTargets).toEqual([
+      {
+        episodeNumber: 2,
+        events: [
+          { eventKey: 'ep002-discovery', sequenceInEpisode: 1, title: '第1个事件' },
+          { eventKey: 'ep002-choice', sequenceInEpisode: 2, title: '第2个事件' },
+        ],
+      },
+    ]);
+    expect(view.storylineDesign?.content.events).toHaveLength(4);
+    expect(view.storylineCoverage).toEqual({
+      completedEpisodeCount: 2,
+      lastCompletedEpisodeNumber: 2,
+    });
+  });
+
+  it('事件键写错时返回该集可原样复制的真实键', () => {
+    const current = storyline();
+    current.events.forEach((event, index) => {
+      event.eventKey = index === 0 ? 'ep007-discovery' : 'ep007-choice';
+      event.episodeNumber = 7;
+      event.predecessorEventKeys = index === 0 ? [] : ['ep007-discovery'];
+    });
+    const input = storylineReviseDesignArgumentsSchema.parse({
+      changeKey: 'wrong-key',
+      events: [{ eventKey: 'ep07-search-428', updates: { stakes: '修正风险。' } }],
+      instruction: '测试错误提示。',
+    });
+
+    expect(() => mergeStorylineDesignContent(current, input)).toThrowError(
+      /第7集可修订的真实 eventKey 只有：ep007-discovery、ep007-choice/u,
+    );
   });
 });
 

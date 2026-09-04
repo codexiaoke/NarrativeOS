@@ -25,6 +25,19 @@ const storylineChangeKeySchema = z
   .min(1)
   .max(64)
   .regex(/^[a-z][a-z0-9._-]*$/u);
+
+export const storylineGetContextArgumentsSchema = z
+  .object({
+    focusEpisodeNumbers: z
+      .array(z.number().int().min(1).max(1_000))
+      .min(1)
+      .max(8)
+      .optional()
+      .describe(
+        '局部修改时填写用户点名的 1–8 个集号；服务端只返回这些集及相邻集的故事线，并单独列出可原样复制的真实 eventKey。首次创建或续写下一批时省略。',
+      ),
+  })
+  .strict();
 const storylineToolEventSchema = mainAgentStorylineEventSchema
   .omit({ episodeNumber: true, sequenceInEpisode: true })
   .extend({
@@ -102,7 +115,9 @@ const storylineEventUpdatesSchema = mainAgentStorylineEventSchema
   });
 const storylineEventRevisionSchema = z
   .object({
-    eventKey: mainAgentStorylineEventSchema.shape.eventKey,
+    eventKey: mainAgentStorylineEventSchema.shape.eventKey.describe(
+      '必须从 storyline.get_context 返回的 revisionTargets 原样复制；不得根据标题、集号或用户描述自拟。',
+    ),
     updates: storylineEventUpdatesSchema,
   })
   .strict()
@@ -227,10 +242,7 @@ export class ProjectMainAgentStorylineToolService {
             (candidate) => candidate.eventKey === revision.eventKey,
           );
           if (event === undefined) {
-            throw new ProjectAgentToolError(
-              'STORYLINE_EVENT_NOT_FOUND',
-              `当前正式故事线中不存在事件 ${revision.eventKey}。`,
-            );
+            throw storylineEventNotFoundError(current.content, revision.eventKey);
           }
           return event.episodeNumber;
         }),
@@ -376,10 +388,7 @@ export function mergeStorylineDesignContent(
   const revisions = new Map(input.events.map((event) => [event.eventKey, event.updates]));
   for (const eventKey of revisions.keys()) {
     if (!current.events.some((event) => event.eventKey === eventKey)) {
-      throw new ProjectAgentToolError(
-        'STORYLINE_EVENT_NOT_FOUND',
-        `当前正式故事线中不存在事件 ${eventKey}。`,
-      );
+      throw storylineEventNotFoundError(current, eventKey);
     }
   }
   return mainAgentStorylineDesignContentSchema.parse({
@@ -401,6 +410,85 @@ export function mergeStorylineDesignContent(
     }),
     summary: input.summary ?? current.summary,
   });
+}
+
+export function createStorylineContextView(
+  current: MainAgentStorylineDesignSnapshot | null,
+  focusEpisodeNumbers: readonly number[] | undefined,
+) {
+  if (current === null) {
+    return {
+      revisionTargets: [],
+      storylineDesign: null,
+      storylineCoverage: { completedEpisodeCount: 0, lastCompletedEpisodeNumber: null },
+    };
+  }
+  const completedEpisodeNumbers = [
+    ...new Set(current.content.events.map((event) => event.episodeNumber)),
+  ].toSorted((left, right) => left - right);
+  if (focusEpisodeNumbers === undefined) {
+    return {
+      revisionTargets: [],
+      storylineDesign: current,
+      storylineCoverage: {
+        completedEpisodeCount: completedEpisodeNumbers.length,
+        lastCompletedEpisodeNumber: completedEpisodeNumbers.at(-1) ?? null,
+      },
+    };
+  }
+  const requested = [...new Set(focusEpisodeNumbers)].toSorted((left, right) => left - right);
+  const visibleEpisodes = new Set(
+    requested.flatMap((episodeNumber) => [episodeNumber - 1, episodeNumber, episodeNumber + 1]),
+  );
+  const focusedEvents = current.content.events.filter((event) =>
+    visibleEpisodes.has(event.episodeNumber),
+  );
+  return {
+    revisionTargets: requested.map((episodeNumber) => ({
+      episodeNumber,
+      events: current.content.events
+        .filter((event) => event.episodeNumber === episodeNumber)
+        .map((event) => ({
+          eventKey: event.eventKey,
+          sequenceInEpisode: event.sequenceInEpisode,
+          title: event.title,
+        })),
+    })),
+    storylineDesign: {
+      ...current,
+      content: { ...current.content, events: focusedEvents },
+    },
+    storylineCoverage: {
+      completedEpisodeCount: completedEpisodeNumbers.length,
+      lastCompletedEpisodeNumber: completedEpisodeNumbers.at(-1) ?? null,
+    },
+  };
+}
+
+function storylineEventNotFoundError(
+  current: MainAgentStorylineDesignContent,
+  missingEventKey: string,
+) {
+  const inferredEpisodeNumber = inferEpisodeNumberFromEventKey(missingEventKey);
+  const candidates =
+    inferredEpisodeNumber === null
+      ? []
+      : current.events.filter((event) => event.episodeNumber === inferredEpisodeNumber);
+  const correction =
+    inferredEpisodeNumber === null || candidates.length === 0
+      ? '请从 storyline.get_context 返回的 revisionTargets 原样复制 eventKey，不能自拟。'
+      : `第${String(inferredEpisodeNumber)}集可修订的真实 eventKey 只有：${candidates.map((event) => event.eventKey).join('、')}。请原样复制，不能自拟。`;
+  return new ProjectAgentToolError(
+    'STORYLINE_EVENT_NOT_FOUND',
+    `当前正式故事线中不存在事件 ${missingEventKey}。${correction}`,
+  );
+}
+
+function inferEpisodeNumberFromEventKey(eventKey: string): number | null {
+  const match = /(?:^|[^a-z0-9])ep0*(\d{1,4})(?:[^0-9]|$)/iu.exec(eventKey);
+  if (match?.[1] === undefined) return null;
+  const episodeNumber = Number(match[1]);
+  return Number.isInteger(episodeNumber) && episodeNumber > 0 ? episodeNumber : null;
 }
 
 function mergeStateChanges(

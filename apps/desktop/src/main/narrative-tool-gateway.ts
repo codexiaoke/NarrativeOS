@@ -60,7 +60,9 @@ import {
   ProjectMainAgentCharacterVisualToolService,
 } from './project-main-agent-character-visual-tool-service';
 import {
+  createStorylineContextView,
   ProjectMainAgentStorylineToolService,
+  storylineGetContextArgumentsSchema,
   storylineReviseDesignArgumentsSchema,
   storylineSaveDesignArgumentsSchema,
 } from './project-main-agent-storyline-tool-service';
@@ -790,13 +792,17 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyline.get_context',
       {
         description:
-          '一次读取创建或修改正式故事线所需的精简上下文：项目体量、完整正式故事、完整人物设计与当前正式故事线。故事线任务只调用这一个读取工具，不要再分别调用项目概览、人物列表或故事线列表。',
-        inputSchema: {},
+          '一次读取创建或修改正式故事线所需的上下文。局部修改必须把用户点名的集号放入 focusEpisodeNumbers；返回的 revisionTargets 会把该集真实 eventKey 单独置顶，storylineDesign 只保留目标集与相邻集，避免在长篇中错读或猜键。首次创建或继续下一批时省略集号。故事线任务只调用这一个读取工具。',
+        inputSchema: storylineGetContextArgumentsSchema.shape,
       },
-      async () =>
+      async (arguments_) =>
         runTool(async () => {
           const context = await mainAgentStoryline.readContext();
           const storylineDesign = await mainAgentStoryline.getDesign();
+          const view = createStorylineContextView(
+            storylineDesign,
+            arguments_.focusEpisodeNumbers,
+          );
           return {
             characterDesign:
               context.characters === null || context.characterRelationships === null
@@ -807,8 +813,10 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                   },
             contractVersion: 2,
             project: context.project,
+            revisionTargets: view.revisionTargets,
             story: context.story === null ? null : context.story.current.content,
-            storylineDesign,
+            storylineCoverage: view.storylineCoverage,
+            storylineDesign: view.storylineDesign,
           };
         }),
     );
@@ -816,7 +824,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyline.save_design',
       {
         description:
-          '仅在当前可见主 Agent 已加载 episode-storyline 技能，并读取正式故事、人物和现有故事线后调用。长篇每批只保存接下来连续的 1–8 集，不重新生成已完成分集；短篇也可一次完整保存。episodes 必须直接提交数组，每集显式填写全剧 episodeNumber，绝不能序列化成字符串；每集 events 顺序自动成为事件顺序。服务端会把本批与已有知识图谱事件合并，再检查人物参与、状态变化、信息权限和跨批因果链。每集至少两个事件，只有最后一个事件填写 episodeEndHook，其他事件省略该字段，由服务端自动补 null。每集必须改变人物决定并包含主角主动行动；除全剧第一个事件外，每个事件都要引用更早的直接前因。一轮最多调用两次。这里只完成故事线，不创建分场、对白剧本、导演、镜头或分镜。',
+          '仅在当前可见主 Agent 已加载 episode-storyline 技能后，用于首次创建、继续追加下一批，或用户明确要求整体重建；已存在分集的局部修改必须使用 storyline.revise_design，绝不能改用本工具规避修订失败。长篇每批只保存接下来连续的 1–8 集，不重新生成已完成分集。episodes 直接提交数组，每集显式填写全剧 episodeNumber；事件不要提交 episodeNumber 或 sequenceInEpisode，数组顺序会自动生成顺序。服务端会合并知识图谱并检查人物参与、状态变化、信息权限和跨批因果链。每集至少两个事件，只有最后一个事件填写 episodeEndHook。每集必须改变人物决定并包含主角主动行动；除全剧第一个事件外，每个事件都要引用更早的直接前因。一轮最多调用两次。这里只完成故事线。',
         inputSchema: storylineSaveDesignArgumentsSchema.shape,
       },
       async (arguments_) =>
@@ -835,7 +843,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyline.revise_design',
       {
         description:
-          '仅修改已存在正式故事线中的事件字段。先读取正式故事线，只提交用户要求变化的 eventKey 与 updates；当前字段与新要求不冲突时必须逐字保留，不能为了统一语气而概括、润色或改写。stateChanges 只提交要修改的 kind，服务端按 kind 更新或插入并保留其他状态变化；knowledgeChange 只提交变化的子字段。用户没有明确要求修改故事线总纲时绝不能提交 summary。服务端合并整份版本后重新校验并原子保存。增加、删除、跨集移动、重排事件或整体重做时使用 storyline.save_design。本工具与完整保存共用本轮最多两次调用上限。',
+          '仅修改已存在正式故事线中的事件字段。eventKey 必须从 storyline.get_context 返回的 revisionTargets 原样复制，不能根据标题或集号自拟；只提交用户要求变化的 updates，不能提交 episodeNumber 或 sequenceInEpisode。当前字段与新要求不冲突时必须逐字保留。stateChanges 只提交要修改的 kind；knowledgeChange 只提交变化的子字段。用户没有明确要求修改故事线总纲时绝不能提交 summary。服务端合并整份版本后重新校验并原子保存。修订失败时按错误给出的真实 eventKey 纠正一次，不得改用 storyline.save_design。本工具与完整保存共用本轮最多两次调用上限。',
         inputSchema: storylineReviseDesignArgumentsSchema.shape,
       },
       async (arguments_) =>

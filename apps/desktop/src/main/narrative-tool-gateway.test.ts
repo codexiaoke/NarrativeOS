@@ -861,10 +861,15 @@ describe('NarrativeToolGateway', () => {
     )?.description;
     expect(storylineDescription).toContain('episode-storyline');
     expect(storylineDescription).toContain('因果链');
-    expect(storylineDescription).toContain('不创建分场');
+    expect(storylineDescription).toContain('sequenceInEpisode');
     expect(
       catalog.tools.find((tool) => tool.name === 'storyline.get_context')?.description,
-    ).toContain('不要再分别调用');
+    ).toContain('revisionTargets');
+    expect(
+      JSON.stringify(
+        catalog.tools.find((tool) => tool.name === 'storyline.get_context')?.inputSchema,
+      ),
+    ).toContain('focusEpisodeNumbers');
     expect(
       catalog.tools.find((tool) => tool.name === 'screenplay.get_context')?.description,
     ).toContain('revisionTargets');
