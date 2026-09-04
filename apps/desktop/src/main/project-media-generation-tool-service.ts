@@ -1,15 +1,18 @@
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
+  createExecutionGetWorkflowCatalogRequest,
   createMediaGenerationAdoptCandidateRequest,
   createMediaGenerationCancelJobRequest,
   createMediaGenerationCreateJobRequest,
   createMediaGenerationGetWorkspaceRequest,
+  executionGetWorkflowCatalogResponseSchema,
   mediaGenerationAdoptCandidateResponseSchema,
   mediaGenerationCancelJobResponseSchema,
   mediaGenerationCreateJobResponseSchema,
   mediaGenerationGetWorkspaceResponseSchema,
   mediaGenerationTargetTypeSchema,
+  type WorkflowCatalog,
 } from '@narrativeos/contracts';
 import type { KernelClient } from '@narrativeos/kernel-client';
 import { z } from 'zod';
@@ -62,7 +65,10 @@ export class ProjectMediaGenerationToolService {
   ) {}
 
   public async getWorkspace(input: z.infer<typeof mediaGenerationGetWorkspaceArgumentsSchema>) {
-    const workspace = await this.loadWorkspace();
+    const [workspace, catalog] = await Promise.all([
+      this.loadWorkspace(),
+      this.loadWorkflowCatalog(),
+    ]);
     const jobs =
       input.jobId === undefined
         ? workspace.jobs.slice(0, 20)
@@ -77,7 +83,13 @@ export class ProjectMediaGenerationToolService {
       contractVersion: 1,
       jobs,
       jobsMayBeTruncated: input.jobId === undefined && workspace.jobs.length > jobs.length,
-      presets: workspace.presets,
+      presets: workspace.presets.map((preset) => ({
+        ...preset,
+        promptCapabilities: promptCapabilitiesForPreset(
+          catalog,
+          preset.current.workflowProfileVersionId,
+        ),
+      })),
       promptTemplates: workspace.promptTemplates,
     };
   }
@@ -87,6 +99,37 @@ export class ProjectMediaGenerationToolService {
     if (this.executor === undefined) {
       throw new ProjectAgentToolError('SERVICE_UNAVAILABLE', '桌面生成执行器尚未就绪。');
     }
+    const [workspace, catalog] = await Promise.all([
+      this.loadWorkspace(),
+      this.loadWorkflowCatalog(),
+    ]);
+    const preset = workspace.presets.find(
+      (candidate) => candidate.current.versionId === input.presetVersionId,
+    );
+    if (preset === undefined) {
+      throw new ProjectAgentToolError('NOT_FOUND', '生成预设不存在。');
+    }
+    const capabilities = promptCapabilitiesForPreset(
+      catalog,
+      preset.current.workflowProfileVersionId,
+    );
+    if (!capabilities.availableInputSlots.includes('positive_prompt')) {
+      throw new ProjectAgentToolError(
+        'CONFLICT',
+        '当前工作流没有正向提示词输入，不能执行文本生成。',
+      );
+    }
+    if (
+      input.negativePrompt.length > 0 &&
+      !capabilities.availableInputSlots.includes('negative_prompt')
+    ) {
+      throw new ProjectAgentToolError(
+        'CONFLICT',
+        '当前工作流不支持负面提示词，请清空负面提示词后再提交。',
+      );
+    }
+    assertEnglishExecutionPrompt(input.positivePrompt, '正向提示词');
+    assertEnglishExecutionPrompt(input.negativePrompt, '负面提示词');
     const response = mediaGenerationCreateJobResponseSchema.parse(
       await this.kernel.request(
         createMediaGenerationCreateJobRequest(randomUUID(), {
@@ -185,11 +228,53 @@ export class ProjectMediaGenerationToolService {
     return response.result;
   }
 
+  private async loadWorkflowCatalog() {
+    const projectId = this.requireProject();
+    const response = executionGetWorkflowCatalogResponseSchema.parse(
+      await this.kernel.request(
+        createExecutionGetWorkflowCatalogRequest(randomUUID(), { limit: 200, projectId }),
+      ),
+    );
+    if (!response.ok) throw new ProjectAgentToolError(response.error.code, response.error.message);
+    return response.result;
+  }
+
   private requireProject(): string {
     if (this.projectId === null) {
       throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先打开一个项目再使用生成能力。');
     }
     return this.projectId;
+  }
+}
+
+function promptCapabilitiesForPreset(
+  catalog: WorkflowCatalog,
+  workflowProfileVersionId: string | null,
+) {
+  const profile = catalog.profiles.find(
+    (candidate) =>
+      candidate.profileVersionId === workflowProfileVersionId && candidate.status === 'published',
+  );
+  const availableInputSlots = profile?.manifest.inputSlots.map((slot) => slot.slotId) ?? [];
+  return {
+    availableInputSlots,
+    knownLimitations: profile?.manifest.knownLimitations ?? [],
+    modelDependencies:
+      profile?.manifest.dependencies
+        .filter((dependency) => dependency.kind === 'model')
+        .map((dependency) => dependency.packageName) ?? [],
+    workflowName: profile?.manifest.displayName ?? null,
+  };
+}
+
+function assertEnglishExecutionPrompt(value: string, label: string): void {
+  if (value.length === 0) return;
+  const withoutQuotedText = value.replace(/(["'])(?:\\.|(?!\1).)*\1/gu, '');
+  if (/\p{Script=Han}/u.test(withoutQuotedText)) {
+    throw new ProjectAgentToolError(
+      'VALIDATION_ERROR',
+      `${label}必须使用英文；只有需要画面准确呈现的中文文字可以放在英文引号内。`,
+    );
   }
 }
 

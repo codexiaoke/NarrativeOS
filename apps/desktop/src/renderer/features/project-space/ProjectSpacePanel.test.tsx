@@ -36,6 +36,7 @@ import type {
   StructuredScriptVersion,
   TextModelSettings,
   VisualBibleWorkspace,
+  WorkflowCatalog,
   WorldStateSnapshot,
 } from '@narrativeos/contracts';
 
@@ -868,7 +869,7 @@ describe('ProjectSpacePanel', () => {
             current: {
               changeSummary: '系统初始版本',
               createdAt: NOW,
-              negativeTemplate: '避免多余肢体、错位和文字水印',
+              negativeTemplate: 'extra limbs, misaligned views, text, watermark',
               parentVersionId: null,
               positiveTemplate: '同一人物，正面、侧面、背面三视图，保持造型一致',
               projectTypeConstraints: {},
@@ -912,16 +913,21 @@ describe('ProjectSpacePanel', () => {
     expect(screen.getByText('系统内置')).toBeTruthy();
     expect(getMediaGenerationWorkspace).toHaveBeenCalledWith(project.projectId);
     fireEvent.click(screen.getByRole('button', { name: '复制并修改' }));
-    fireEvent.change(screen.getByLabelText('正向提示词'), {
-      target: { value: '林晚秋，现代中国，真人写实，标准三视图，自然站姿' },
+    fireEvent.change(screen.getByLabelText('英文正向提示词'), {
+      target: {
+        value:
+          'Live-action character turnaround reference, contemporary China, strict orthographic views, natural standing pose.',
+      },
     });
     fireEvent.click(screen.getByRole('button', { name: '保存为新版本' }));
     await waitFor(() => expect(saveMediaPromptTemplate).toHaveBeenCalledOnce());
     expect(saveMediaPromptTemplate).toHaveBeenCalledWith(
       expect.objectContaining({
         expectedCurrentVersionId: null,
+        locale: 'zh-CN',
         name: '人物标准三视图（项目版）',
-        positiveTemplate: '林晚秋，现代中国，真人写实，标准三视图，自然站姿',
+        positiveTemplate:
+          'Live-action character turnaround reference, contemporary China, strict orthographic views, natural standing pose.',
         projectId: project.projectId,
       }),
     );
@@ -1019,7 +1025,7 @@ describe('ProjectSpacePanel', () => {
     expect(getMediaGenerationWorkspace).toHaveBeenCalledTimes(3);
   });
 
-  it('allows a consumer to edit Chinese prompts and start a durable ComfyUI job', async () => {
+  it('uses English prompts and hides unsupported negative prompts for a durable ComfyUI job', async () => {
     const promptVersionId = '424c8ca0-4161-4c39-b4e6-17ddd5da725f';
     const presetVersionId = '524c8ca0-4161-4c39-b4e6-17ddd5da725f';
     const workflowVersionId = '624c8ca0-4161-4c39-b4e6-17ddd5da725f';
@@ -1102,6 +1108,7 @@ describe('ProjectSpacePanel', () => {
       <ProjectSpacePanel
         bridge={projectSpaceBridge({
           createMediaGenerationJob,
+          getWorkflowCatalog: async () => workflowCatalogFixture(workflowVersionId),
           getMediaGenerationWorkspace: async () => mediaWorkspace,
           getSceneMediaGenerationHandoff: async () => formalMediaGenerationWorkspace,
           getSeriesContext: async () => ({
@@ -1123,11 +1130,18 @@ describe('ProjectSpacePanel', () => {
     expect(target.value).toBe('son');
     expect(within(target).getByRole('option', { name: '林舟' })).toBeTruthy();
     expect((screen.getByLabelText('素材用途') as HTMLSelectElement).value).toBe('正面全身标准图');
-    expect((screen.getByLabelText('正向提示词（可随意修改）') as HTMLTextAreaElement).value).toBe(
-      '二维动漫人物设定，林舟，正面全身，清瘦挺拔，深灰旧风衣，右眉骨旧伤。',
-    );
-    fireEvent.change(screen.getByLabelText('正向提示词（可随意修改）'), {
-      target: { value: '林舟，现代中国，二维动漫，正面全身，自然站姿，雨夜柔光' },
+    expect(
+      (screen.getByLabelText('英文正向提示词（可随意修改）') as HTMLTextAreaElement).value,
+    ).toBe('二维动漫人物设定，林舟，正面全身，清瘦挺拔，深灰旧风衣，右眉骨旧伤。');
+    expect(await screen.findByText(/仅支持正向提示词/u)).toBeTruthy();
+    expect(
+      (screen.getByLabelText('负向提示词（当前工作流不支持）') as HTMLTextAreaElement).disabled,
+    ).toBe(true);
+    fireEvent.change(screen.getByLabelText('英文正向提示词（可随意修改）'), {
+      target: {
+        value:
+          'Production-ready 2D animation character reference, strict front full-body view, lean build, worn dark-gray coat, old scar over the right brow, soft rainy-night light.',
+      },
     });
     fireEvent.click(screen.getByRole('button', { name: '生成 1 个候选' }));
 
@@ -1135,8 +1149,9 @@ describe('ProjectSpacePanel', () => {
     expect(createMediaGenerationJob).toHaveBeenCalledWith(
       expect.objectContaining({
         contextSnapshot: expect.objectContaining({ targetName: '林舟' }),
-        effectiveNegativePrompt: '不要改变右眉骨旧伤，不要夸张姿势，不要文字水印。',
-        effectivePositivePrompt: '林舟，现代中国，二维动漫，正面全身，自然站姿，雨夜柔光',
+        effectiveNegativePrompt: '',
+        effectivePositivePrompt:
+          'Production-ready 2D animation character reference, strict front full-body view, lean build, worn dark-gray coat, old scar over the right brow, soft rainy-night light.',
         parametersSnapshot: expect.objectContaining({ candidateCount: 1 }),
         presetVersionId,
         projectId: project.projectId,
@@ -3314,6 +3329,103 @@ function candidateStableId(value: number): string {
   return `f07c3c61-169d-4e6d-80db-${value.toString().padStart(12, '0')}`;
 }
 
+function workflowCatalogFixture(profileVersionId: string): WorkflowCatalog {
+  const capability = {
+    cancellation: 'reliable' as const,
+    controlCapabilities: [],
+    maximumHeightPixels: 2048,
+    maximumReferenceCount: 0,
+    maximumWidthPixels: 2048,
+    privacyModes: ['local_only' as const],
+    scopes: ['single_shot' as const],
+    targetMedia: ['still_image' as const],
+  };
+  return {
+    candidates: [],
+    dependencyReviews: [],
+    isTruncated: false,
+    profiles: [
+      {
+        capability,
+        candidateId: '624c8ca0-4161-4c39-b4e6-17ddd5da7260',
+        contentHash: 'a'.repeat(64),
+        createdAt: NOW,
+        createdBy: 'user',
+        dependencyReviewIds: [],
+        manifest: {
+          apiWorkflowArtifact: {
+            artifactId: '624c8ca0-4161-4c39-b4e6-17ddd5da7261',
+            expectedSha256: 'b'.repeat(64),
+          },
+          authorWorkflowArtifact: {
+            artifactId: '624c8ca0-4161-4c39-b4e6-17ddd5da7262',
+            expectedSha256: 'c'.repeat(64),
+          },
+          capability,
+          compatibility: {
+            adapterContractVersion: 1,
+            maximumRuntimeVersion: null,
+            minimumRuntimeVersion: '0.3.0',
+            runtimeKind: 'comfyui',
+          },
+          dependencies: [
+            {
+              dependencyId: '624c8ca0-4161-4c39-b4e6-17ddd5da7263',
+              kind: 'model',
+              license: 'Apache-2.0',
+              nodeTypes: ['UNETLoader'],
+              packageName: 'z_image_turbo_int8_convrot.safetensors',
+              registryId: null,
+              sha256: 'd'.repeat(64),
+              version: '1',
+            },
+          ],
+          displayName: 'Z-Image Turbo character workflow',
+          inputSlots: [
+            {
+              inputName: 'text',
+              nodeId: '1',
+              required: true,
+              slotId: 'positive_prompt',
+              valueType: 'text',
+            },
+          ],
+          knownLimitations: ['Negative prompts are not supported.'],
+          outputSlots: [
+            {
+              candidateEligible: true,
+              mediaType: 'image/png',
+              nodeId: '2',
+              outputIndex: 0,
+              quantityMaximum: 8,
+              slotId: 'primary_image',
+            },
+          ],
+          permissions: {
+            customEndpoint: false,
+            externalApi: false,
+            networkAccess: false,
+            projectFileRead: false,
+            projectFileWrite: false,
+          },
+          reproducibility: 'seed_replayable',
+          schemaVersion: 1,
+        },
+        profileId: '624c8ca0-4161-4c39-b4e6-17ddd5da7264',
+        profileVersionId,
+        projectId: project.projectId,
+        publishedAt: NOW,
+        revocation: null,
+        status: 'published',
+        validationReportId: '624c8ca0-4161-4c39-b4e6-17ddd5da7265',
+        version: 1,
+      },
+    ],
+    projectId: project.projectId,
+    validationReports: [],
+  };
+}
+
 function projectSpaceBridge(overrides: {
   readonly cancelAutonomousProjectCreation?: ProjectSpaceBridge['projects']['cancelAutonomousCreation'];
   readonly cancelScenePanelImageGeneration?: ProjectSpaceBridge['production']['cancelScenePanelImageGeneration'];
@@ -3338,6 +3450,7 @@ function projectSpaceBridge(overrides: {
   readonly getAutonomousProjectCreation?: ProjectSpaceBridge['projects']['getAutonomousCreation'];
   readonly getAutonomousSceneCreation?: ProjectSpaceBridge['production']['getAutonomousSceneCreation'];
   readonly getMediaGenerationWorkspace?: ProjectSpaceBridge['mediaGeneration']['getWorkspace'];
+  readonly getWorkflowCatalog?: NonNullable<ProjectSpaceBridge['execution']>['getWorkflowCatalog'];
   readonly getOverview?: ProjectSpaceBridge['narrative']['getOverview'];
   readonly getPlotPlan?: ProjectSpaceBridge['narrative']['getPlotPlan'];
   readonly getScreenplayAgentWorkspace?: ProjectSpaceBridge['narrative']['getScreenplayAgentWorkspace'];
@@ -3438,6 +3551,18 @@ function projectSpaceBridge(overrides: {
       savePreset: unsupported,
       savePromptTemplate: overrides.saveMediaPromptTemplate ?? unsupported,
     },
+    ...(overrides.getWorkflowCatalog === undefined
+      ? {}
+      : {
+          execution: {
+            analyzeComfyUiWorkflow: unsupported,
+            getWorkflowCatalog: overrides.getWorkflowCatalog,
+            importWorkflowCandidate: unsupported,
+            publishWorkflowProfile: unsupported,
+            reviewWorkflowDependency: unsupported,
+            validateComfyUiWorkflow: unsupported,
+          },
+        }),
     projects: {
       cancelAutonomousCreation: overrides.cancelAutonomousProjectCreation ?? unsupported,
       getAutonomousCreation: overrides.getAutonomousProjectCreation ?? (async () => null),

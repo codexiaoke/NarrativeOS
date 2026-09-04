@@ -420,6 +420,12 @@ export class MediaGenerationService {
         const name = requiredText(input.name, 120, '模板名称');
         const positive = requiredText(input.positiveTemplate, 100_000, '正向提示词');
         const negative = optionalText(input.negativeTemplate, 100_000, '负向提示词');
+        if (containsUnquotedHan(positive)) {
+          validation(
+            '正向提示词模板必须使用英文；只有画面中需要准确呈现的中文文字可以放在英文引号内。',
+          );
+        }
+        if (containsUnquotedHan(negative)) validation('负向提示词模板必须使用英文。');
         const changeSummary = requiredText(input.changeSummary, 1_000, '修改说明');
         if (existing === undefined) {
           project
@@ -556,6 +562,10 @@ export class MediaGenerationService {
     const parameters = normalizeGenerationParameters(input.parametersSnapshot, '生成参数');
     const positive = requiredText(input.effectivePositivePrompt, 100_000, '正向提示词');
     const negative = optionalText(input.effectiveNegativePrompt, 100_000, '负向提示词');
+    if (containsUnquotedHan(positive)) {
+      validation('正向提示词必须使用英文；只有画面中需要准确呈现的中文文字可以放在英文引号内。');
+    }
+    if (containsUnquotedHan(negative)) validation('负向提示词必须使用英文。');
     const project = await this.#openProject(input.projectId);
     try {
       const preset = project
@@ -1114,10 +1124,20 @@ export class MediaGenerationService {
           version_id, template_id, parent_version_id, version_number,
           positive_template, negative_template, variable_schema_json,
           project_type_constraints_json, change_summary, created_at
-        ) VALUES (?, ?, NULL, 1, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(version_id) DO NOTHING`,
       );
       for (const template of BUILT_IN_TEMPLATES) {
+        const existing = database
+          .prepare(
+            `SELECT t.current_version_id AS currentVersionId,
+              v.version_number AS versionNumber
+            FROM media_prompt_templates t
+            JOIN media_prompt_template_versions v ON v.version_id = t.current_version_id
+            WHERE t.template_id = ?`,
+          )
+          .get(template.id) as
+          { readonly currentVersionId: string; readonly versionNumber: number } | undefined;
         insertTemplate.run(
           template.id,
           projectId,
@@ -1127,9 +1147,12 @@ export class MediaGenerationService {
           now,
           now,
         );
+        if (existing?.currentVersionId === template.versionId) continue;
         insertVersion.run(
           template.versionId,
           template.id,
+          existing?.currentVersionId ?? null,
+          (existing?.versionNumber ?? 0) + 1,
           template.positive,
           template.negative,
           canonicalJson({ required: template.required }),
@@ -1137,6 +1160,15 @@ export class MediaGenerationService {
           template.changeSummary,
           now,
         );
+        if (existing !== undefined) {
+          database
+            .prepare(
+              `UPDATE media_prompt_templates
+              SET current_version_id = ?, updated_at = ?
+              WHERE template_id = ?`,
+            )
+            .run(template.versionId, now, template.id);
+        }
       }
     })();
   }
@@ -1178,13 +1210,13 @@ export class MediaGenerationService {
 
 const BUILT_IN_TEMPLATES = [
   {
-    changeSummary: '建立系统内置人物三视图模板。',
+    changeSummary: '升级为英文人物设计执行模板。',
     id: '10000000-0000-4000-8000-000000000001',
     name: '人物标准三视图',
     negative:
-      '不同人物，身份特征漂移，服装变化，年龄变化，比例不一致，裁切，遮挡，多余肢体，文字，水印',
+      'different facial identity, altered age, altered hairstyle, altered garment construction, misplaced accessories, inconsistent proportions, perspective distortion, cropped head, cropped feet, occlusion, extra limbs, malformed hands, text, watermark, logo, complex background',
     positive:
-      '根据项目视觉类型、国家、时代与地点，保持人物身份特征和当前装造，生成同一人物的正面、侧面、背面全身标准视图；自然站姿，比例一致，中性背景，便于后续镜头生成。',
+      'Production character turnaround reference using the project-approved visual medium, cultural setting, period, fixed identity, and locked costume design. Strict front, left-side, and back orthographic full-body views; identical proportions and garment construction; neutral standing pose; plain studio background; soft even lighting.',
     required: [
       'project.visualMedium',
       'project.country',
@@ -1194,15 +1226,16 @@ const BUILT_IN_TEMPLATES = [
     ],
     scope: 'character',
     targetTypes: ['character'],
-    versionId: '10000000-0000-4000-8000-000000000011',
+    versionId: '10000000-0000-4000-8000-000000000021',
   },
   {
-    changeSummary: '建立系统内置场景设定图模板。',
+    changeSummary: '升级为英文场景设计执行模板。',
     id: '10000000-0000-4000-8000-000000000002',
     name: '场景设定图',
-    negative: '空间结构混乱，时代错误，地点错误，天气冲突，道具缺失，人物抢占主体，文字，水印',
+    negative:
+      'incoherent architecture, incorrect period, incorrect location, conflicting weather, missing structural landmarks, missing story props, dominant foreground character, text, watermark, logo',
     positive:
-      '根据项目视觉类型、国家、时代、地点与剧情状态，生成可用于连续镜头的场景设定图；明确空间结构、入口、主要方位、时间、天气、光线和关键道具。',
+      'Production environment design reference using the project-approved visual medium, country, period, location, and current story state. Clearly establish the floor plan, entrances, exits, orientation landmarks, time of day, weather, practical lighting, materials, and locked story props.',
     required: [
       'project.visualMedium',
       'project.country',
@@ -1212,19 +1245,20 @@ const BUILT_IN_TEMPLATES = [
     ],
     scope: 'scene',
     targetTypes: ['scene'],
-    versionId: '10000000-0000-4000-8000-000000000012',
+    versionId: '10000000-0000-4000-8000-000000000022',
   },
   {
-    changeSummary: '建立系统内置分镜关键帧模板。',
+    changeSummary: '升级为英文分镜关键帧执行模板。',
     id: '10000000-0000-4000-8000-000000000003',
     name: '分镜关键帧',
-    negative: '人物错位，装造漂移，轴线错误，动作阶段错误，场景不一致，镜头意图改变，文字，水印',
+    negative:
+      'different character identity, altered costume, incorrect screen direction, broken eyelines, wrong action phase, inconsistent environment, changed framing intent, text, watermark, logo',
     positive:
-      '根据正式剧本场次、镜头设计、人物与场景连续性，生成当前分镜关键帧；保持人物身份、装造、空间方向、动作阶段、景别、机位和光线准确。',
+      'Storyboard keyframe using the approved screenplay scene, shot design, character references, costumes, environment reference, and continuity state. Preserve screen direction, eyelines, action phase, framing, camera position, lighting, and all locked story props.',
     required: ['project.visualMedium', 'scene.continuity', 'shot.composition', 'characters'],
     scope: 'storyboard',
     targetTypes: ['storyboard_panel'],
-    versionId: '10000000-0000-4000-8000-000000000013',
+    versionId: '10000000-0000-4000-8000-000000000023',
   },
 ] as const;
 
@@ -1454,6 +1488,11 @@ function optionalText(value: string, maximum: number, label: string): string {
   const result = value.trim();
   if (result.length > maximum) validation(`${label}无效。`);
   return result;
+}
+
+function containsUnquotedHan(value: string): boolean {
+  const withoutQuotedText = value.replace(/(["'])(?:\\.|(?!\1).)*\1/gu, '');
+  return /\p{Script=Han}/u.test(withoutQuotedText);
 }
 
 function nullableText(value: string | null, maximum: number, label: string): string | null {

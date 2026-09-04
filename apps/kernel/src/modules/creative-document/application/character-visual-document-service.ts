@@ -24,12 +24,11 @@ import {
 import type { CreativeDocumentService } from './creative-document-service';
 
 const SYSTEM_USER_ID = 'default';
-const CANONICAL_TARGET_MODEL = 'canonical.zh';
+const CANONICAL_TARGET_MODEL = 'canonical.en';
+const HAN_SCRIPT_PATTERN = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/u;
 
 const VARIABLE_SCHEMA = {
   variables: [
-    { path: 'profile.name', required: true, type: 'string' },
-    { path: 'profile.description', required: true, type: 'string' },
     { path: 'profile.identity', required: true, type: 'string' },
     { path: 'look.wardrobe', required: true, type: 'array' },
     { path: 'look.hair', required: true, type: 'string' },
@@ -50,20 +49,20 @@ const VARIABLE_SCHEMA = {
 
 const POSITIVE_TEMPLATE_BODIES = {
   two_d_animation:
-    '二维动漫角色设定图。人物：{{profile.name}}。人物简介：{{profile.description}}。固定身份：{{profile.identity}}。项目风格：{{generation.styleFamily}}，{{generation.renderTechnique}}，{{generation.realismLevel}}，{{generation.motionStyle}}，{{generation.paletteMood}}。世界背景：{{generation.worldContext}}。当前装造：{% for item in look.wardrobe %}{{item}}；{% endfor %}发型：{{look.hair}}；妆容：{{look.makeup}}；{% for item in look.accessories %}配饰：{{item}}；{% endfor %}状态：{{look.condition}}。画面任务：{{generation.assetInstruction}}。纯角色设计用途，背景简洁，造型结构清楚，比例稳定，身份特征在不同视角中完全一致。',
+    'Production-ready 2D animation character design reference. Fixed visual identity: {{profile.identity}}. Wardrobe: {% for item in look.wardrobe %}{{item}}; {% endfor %}Hair: {{look.hair}}. Makeup: {{look.makeup}}.{% if look.accessories %} Accessories: {% for item in look.accessories %}{{item}}; {% endfor %}{% endif %} Current condition: {{look.condition}}. Art direction: {{generation.styleFamily}}; {{generation.renderTechnique}}; {{generation.realismLevel}}; {{generation.motionStyle}}; {{generation.paletteMood}}. Cultural and period context: {{generation.worldContext}}. Composition: {{generation.assetInstruction}}. Clean controlled line art, grounded anatomy, precise garment construction, stable facial proportions, restrained detail, and a plain neutral studio background.',
   three_d_animation:
-    '三维动画角色设定渲染。人物：{{profile.name}}。人物简介：{{profile.description}}。固定身份：{{profile.identity}}。项目风格：{{generation.styleFamily}}，{{generation.renderTechnique}}，{{generation.realismLevel}}，{{generation.motionStyle}}，{{generation.paletteMood}}。世界背景：{{generation.worldContext}}。当前装造：{% for item in look.wardrobe %}{{item}}；{% endfor %}发型：{{look.hair}}；妆容：{{look.makeup}}；{% for item in look.accessories %}配饰：{{item}}；{% endfor %}状态：{{look.condition}}。画面任务：{{generation.assetInstruction}}。纯角色设计用途，材质与结构可供后续建模参考，背景简洁，比例稳定，身份特征在不同视角中完全一致。',
+    'Production-ready 3D animation character design render. Fixed visual identity: {{profile.identity}}. Wardrobe: {% for item in look.wardrobe %}{{item}}; {% endfor %}Hair and grooming: {{look.hair}}. Makeup: {{look.makeup}}.{% if look.accessories %} Accessories: {% for item in look.accessories %}{{item}}; {% endfor %}{% endif %} Current condition: {{look.condition}}. Art direction: {{generation.styleFamily}}; {{generation.renderTechnique}}; {{generation.realismLevel}}; {{generation.motionStyle}}; {{generation.paletteMood}}. Cultural and period context: {{generation.worldContext}}. Composition: {{generation.assetInstruction}}. Production-feasible geometry, clearly separated garment layers, physically coherent materials, clean topology-friendly forms, stable facial proportions, and a plain neutral studio background.',
   live_action:
-    '真人写实角色定妆参考图。人物：{{profile.name}}。人物简介：{{profile.description}}。固定身份：{{profile.identity}}。项目风格：{{generation.styleFamily}}，{{generation.renderTechnique}}，{{generation.realismLevel}}，{{generation.motionStyle}}，{{generation.paletteMood}}。世界背景：{{generation.worldContext}}。当前装造：{% for item in look.wardrobe %}{{item}}；{% endfor %}发型：{{look.hair}}；妆容：{{look.makeup}}；{% for item in look.accessories %}配饰：{{item}}；{% endfor %}状态：{{look.condition}}。画面任务：{{generation.assetInstruction}}。纯角色定妆用途，人物自然可信，服装与地域时代相符，背景简洁，身份特征在不同视角中完全一致。',
+    'Live-action casting and costume reference photograph. Fixed visual identity: {{profile.identity}}. Wardrobe: {% for item in look.wardrobe %}{{item}}; {% endfor %}Hair and grooming: {{look.hair}}. Makeup: {{look.makeup}}.{% if look.accessories %} Accessories: {% for item in look.accessories %}{{item}}; {% endfor %}{% endif %} Current condition: {{look.condition}}. Visual direction: {{generation.styleFamily}}; {{generation.renderTechnique}}; {{generation.realismLevel}}; {{generation.motionStyle}}; {{generation.paletteMood}}. Cultural and period context: {{generation.worldContext}}. Composition: {{generation.assetInstruction}}. Believable casting, natural skin texture, anatomically natural proportions, precise repeatable costume construction, neutral color management, and a plain studio background.',
 } as const;
 
 const NEGATIVE_TEMPLATE_BODIES = {
   two_d_animation:
-    '避免三维塑料感、真人摄影感、写实皮肤毛孔、视角间脸型漂移、发色变化、服装结构变化、左右饰品错位、多余肢体、缺失肢体、手指错误、文字、水印、复杂背景。{% for item in generation.negativeConstraints %}不要出现：{{item}}。{% endfor %}',
+    'photorealistic skin, live-action photography, glossy 3D plastic rendering, inconsistent facial identity, altered facial proportions, altered hairstyle, altered garment construction, misplaced asymmetric accessories, extra limbs, missing limbs, malformed hands, cropped head, cropped feet, text, watermark, logo, complex background{% for item in generation.negativeConstraints %}, {{item}}{% endfor %}',
   three_d_animation:
-    '避免二维平涂、真人摄影噪点、低模穿插、材质拉伸、视角间脸型漂移、发色变化、服装结构变化、左右饰品错位、多余肢体、缺失肢体、手指错误、文字、水印、复杂背景。{% for item in generation.negativeConstraints %}不要出现：{{item}}。{% endfor %}',
+    'flat 2D illustration, live-action photography, low-poly geometry, mesh intersections, stretched materials, inconsistent facial identity, altered hairstyle, altered garment construction, misplaced asymmetric accessories, extra limbs, missing limbs, malformed hands, cropped head, cropped feet, text, watermark, logo, complex background{% for item in generation.negativeConstraints %}, {{item}}{% endfor %}',
   live_action:
-    '避免动漫脸、三维塑料皮肤、过度磨皮、夸张妆容、时代或地域错置、视角间身份漂移、发色变化、服装结构变化、左右饰品错位、多余肢体、缺失肢体、手指错误、文字、水印、复杂背景。{% for item in generation.negativeConstraints %}不要出现：{{item}}。{% endfor %}',
+    'anime face, illustration, CGI, plastic skin, waxy skin, excessive beauty retouching, exaggerated makeup, incorrect period styling, incorrect regional styling, inconsistent facial identity, altered hairstyle, altered garment construction, misplaced asymmetric accessories, extra limbs, missing limbs, malformed hands, cropped head, cropped feet, text, watermark, logo, complex background{% for item in generation.negativeConstraints %}, {{item}}{% endfor %}',
 } as const;
 
 const ASSET_VIEWS = {
@@ -106,6 +105,17 @@ export class CharacterVisualDocumentService {
     assertExpectedVersion(current, input.expectedCurrentVersionId);
     const characterContent = parseCharacterDocument(characters);
     const directions = directionMap(input.characterDirections, characterContent.characters);
+    assertPromptReadyDirections(input.projectProfile, characterContent.characters, directions);
+    if (
+      current !== undefined &&
+      parseCharacterVisualDocument(current).current.content.projectProfile.visualMedium !==
+        input.projectProfile.visualMedium
+    ) {
+      throw new CreativeDocumentError(
+        'CONFLICT',
+        '项目人物视觉媒介已锁定，请先在项目配置中正式修改二维、三维或真人类型。',
+      );
+    }
     const templates = await this.ensureTemplates(
       input.projectId,
       input.projectProfile.visualMedium,
@@ -122,7 +132,7 @@ export class CharacterVisualDocumentService {
           character,
           identity,
           look,
-          variables: promptVariables(input.projectProfile, character, identity, look, view),
+          variables: promptVariables(input.projectProfile, identity, look, view),
           view,
         })),
       );
@@ -130,7 +140,7 @@ export class CharacterVisualDocumentService {
     const compilationInput = pending.map((item) => ({
       modelParameters: {
         assetKind: item.assetKind,
-        language: 'zh-CN',
+        language: 'en-US',
         purpose: 'character-image',
         view: item.view,
       },
@@ -162,6 +172,8 @@ export class CharacterVisualDocumentService {
       if (positive === undefined || negative === undefined) {
         throw new CreativeDocumentError('INTERNAL_ERROR', '人物图片提示词编译结果不完整。');
       }
+      assertEnglishPrompt(positive.finalPrompt, '正向');
+      assertEnglishPrompt(negative.finalPrompt, '反向');
       const oldPrompt = oldContent?.characters
         .find((candidate) => candidate.characterKey === item.character.characterKey)
         ?.prompts.find(
@@ -266,6 +278,8 @@ export class CharacterVisualDocumentService {
       );
     }
     assertExpectedVersion(current, input.expectedCurrentVersionId);
+    if (input.positivePrompt !== undefined) assertEnglishPrompt(input.positivePrompt, '正向');
+    if (input.negativePrompt !== undefined) assertEnglishPrompt(input.negativePrompt, '反向');
     const typed = parseCharacterVisualDocument(current);
     let found = false;
     const content = characterVisualDocumentContentSchema.parse({
@@ -375,8 +389,8 @@ export class CharacterVisualDocumentService {
       three_d_animation: '3d-animation',
       two_d_animation: '2d-animation',
     }[medium];
-    const positiveKey = `character-image.${suffix}.positive`;
-    const negativeKey = `character-image.${suffix}.negative`;
+    const positiveKey = `character-image.${suffix}.positive.en-v2`;
+    const negativeKey = `character-image.${suffix}.negative.en-v2`;
     const [positive, negative] = await Promise.all([
       this.ensureTemplate(projectId, positiveKey, POSITIVE_TEMPLATE_BODIES[medium]),
       this.ensureTemplate(projectId, negativeKey, NEGATIVE_TEMPLATE_BODIES[medium]),
@@ -409,7 +423,7 @@ export class CharacterVisualDocumentService {
     if (existing !== undefined) return existing;
     return this.prompts.putTemplate({
       body,
-      changeSummary: '内置人物图片提示词模板。',
+      changeSummary: '内置英文人物图片提示词模板。',
       expectedCurrentVersionId: null,
       maxOutputCharacters: 20_000,
       scope: 'system',
@@ -460,17 +474,19 @@ function buildIdentity(
   character: MainAgentCharacterDesignItem,
   direction: CharacterVisualDirection | undefined,
 ) {
-  const stableTraits = character.appearance.stablePhysicalTraits;
   return {
-    ageAppearance: direction?.ageAppearance ?? '保持人物既有年龄感，不擅自改变年龄阶段',
-    bodyProportions: direction?.bodyProportions ?? stableTraits.join('；'),
-    complexion: direction?.complexion ?? '保持人物既有肤色与皮肤质感',
-    facialStructure: direction?.facialStructure ?? '保持人物既有面部骨相与五官比例',
-    identityMarkers: character.appearance.identityMarkers,
+    ageAppearance: direction?.ageAppearance ?? 'preserve the approved age appearance',
+    bodyProportions: direction?.bodyProportions ?? 'preserve the approved body proportions',
+    complexion: direction?.complexion ?? 'preserve the approved complexion and skin treatment',
+    facialStructure:
+      direction?.facialStructure ?? 'preserve the approved facial structure and feature spacing',
+    identityMarkers: direction?.identityMarkers ?? [],
     immutableConstraints: direction?.immutableConstraints ?? [
-      '不同图片中保持为同一人物',
-      ...stableTraits,
-      ...character.appearance.identityMarkers,
+      'different facial identity',
+      'different age appearance',
+      'different body proportions',
+      'different hairstyle',
+      'missing or altered identity markers',
     ],
     stableHair: direction?.stableHair ?? character.appearance.hairAndMakeup,
   };
@@ -483,18 +499,17 @@ function buildLook(
 ) {
   return {
     accessories: direction?.accessories ?? [],
-    condition: direction?.condition ?? '基础状态，整洁，符合人物日常生活阶段',
+    condition: direction?.condition ?? 'clean, neutral baseline condition',
     hair: direction?.stableHair ?? character.appearance.hairAndMakeup,
     label: '基础日常装造',
     lookId: stableUuid(`${projectId}:character:${character.characterKey}:look:base`),
-    makeup: direction?.makeup ?? character.appearance.hairAndMakeup,
+    makeup: direction?.makeup ?? 'natural restrained makeup appropriate to the character',
     wardrobe: direction?.wardrobe ?? [character.appearance.everydayStyle],
   };
 }
 
 function promptVariables(
   profile: CreativeDocumentWriteCharacterVisualsRequest['payload']['projectProfile'],
-  character: MainAgentCharacterDesignItem,
   identity: ReturnType<typeof buildIdentity>,
   look: ReturnType<typeof buildLook>,
   view: AssetView,
@@ -504,8 +519,8 @@ function promptVariables(
       assetInstruction: assetInstruction(view),
       motionStyle: profile.motionStyle,
       negativeConstraints: [
-        ...identity.immutableConstraints.map((item) => `违背身份约束：${item}`),
-        '与项目视觉媒介、地域文化或时代背景不一致',
+        ...identity.immutableConstraints,
+        'visual medium, culture, or period inconsistent with the approved project design',
       ],
       paletteMood: profile.paletteMood,
       realismLevel: profile.realismLevel,
@@ -522,30 +537,38 @@ function promptVariables(
       wardrobe: look.wardrobe,
     },
     profile: {
-      description: character.description,
       identity: [
-        `年龄感：${identity.ageAppearance}`,
-        `体型比例：${identity.bodyProportions}`,
-        `面部结构：${identity.facialStructure}`,
-        `肤色质感：${identity.complexion}`,
-        `固定发型：${identity.stableHair}`,
-        `身份标记：${identity.identityMarkers.join('、')}`,
-      ].join('；'),
-      name: character.name,
+        `age appearance: ${identity.ageAppearance}`,
+        `body proportions: ${identity.bodyProportions}`,
+        `facial structure: ${identity.facialStructure}`,
+        `complexion: ${identity.complexion}`,
+        `fixed hairstyle: ${identity.stableHair}`,
+        ...(identity.identityMarkers.length === 0
+          ? []
+          : [`identity markers: ${identity.identityMarkers.join(', ')}`]),
+      ].join('; '),
     },
   };
 }
 
 function assetInstruction(view: AssetView): string {
   return {
-    back_full_body: '全身背面正交视图，自然站姿，完整展示后背发型、服装结构与鞋履',
-    costume_reference: '服装拆解参考，展示主要服装层次、材质、配饰与鞋履细节',
-    expression_sheet: '表情表，正脸展示平静、喜悦、愤怒、悲伤、恐惧与怀疑六种表情',
-    face_closeup: '正面面部近景，表情自然，清楚展示骨相、五官、发际线与身份标记',
-    front_full_body: '全身正面正交视图，自然站姿，从头到脚完整入画',
-    pose_sheet: '动作姿态表，展示站立、行走、警觉与情绪爆发四种全身姿态',
-    side_full_body: '全身标准左侧面正交视图，自然站姿，完整展示轮廓与服装结构',
-    three_quarter: '全身四分之三视图，自然站姿，兼顾面部识别与服装体积',
+    back_full_body:
+      'strict back orthographic full-body view, neutral standing pose, complete hairstyle, rear garment construction, and footwear visible',
+    costume_reference:
+      'costume breakdown sheet showing garment layers, construction, materials, accessories, closures, and footwear details',
+    expression_sheet:
+      'six-panel front-facing expression sheet: neutral, joy, anger, sadness, fear, and suspicion; identical head angle and facial identity in every panel',
+    face_closeup:
+      'strict front facial close-up with a neutral expression, clearly showing bone structure, feature spacing, hairline, skin treatment, and identity markers',
+    front_full_body:
+      'strict front orthographic full-body view, centered neutral standing pose, arms relaxed at the sides, head and both feet fully visible, no perspective distortion',
+    pose_sheet:
+      'four-panel full-body pose sheet: neutral standing, walking, alert stance, and emotional outburst; identical facial identity and costume in every panel',
+    side_full_body:
+      'strict left-side orthographic full-body view, neutral standing pose, complete silhouette, garment construction, and footwear visible',
+    three_quarter:
+      'full-body three-quarter view in a neutral standing pose, preserving facial recognition and garment volume',
   }[view];
 }
 
@@ -553,9 +576,9 @@ function visualMediumLabel(
   value: CreativeDocumentWriteCharacterVisualsRequest['payload']['projectProfile']['visualMedium'],
 ) {
   return {
-    live_action: '真人写实',
-    three_d_animation: '三维动画',
-    two_d_animation: '二维动漫',
+    live_action: 'live action',
+    three_d_animation: '3D animation',
+    two_d_animation: '2D animation',
   }[value];
 }
 
@@ -564,10 +587,10 @@ function worldContext(
 ) {
   return [
     world.mode === 'real'
-      ? '现实世界'
+      ? 'real-world setting'
       : world.mode === 'hybrid'
-        ? '现实与虚构混合世界'
-        : '虚构世界',
+        ? 'hybrid real and fictional setting'
+        : 'fictional setting',
     world.country,
     world.region,
     world.city,
@@ -578,7 +601,50 @@ function worldContext(
     ...world.culturalNotes,
   ]
     .filter((item): item is string => item !== null && item !== '')
-    .join('；');
+    .join('; ');
+}
+
+function assertPromptReadyDirections(
+  profile: CreativeDocumentWriteCharacterVisualsRequest['payload']['projectProfile'],
+  characters: readonly MainAgentCharacterDesignItem[],
+  directions: ReadonlyMap<string, CharacterVisualDirection>,
+): void {
+  assertEnglishValue(profile, '项目视觉配置');
+  for (const character of characters) {
+    const direction = directions.get(character.characterKey);
+    const complete =
+      direction?.ageAppearance !== undefined &&
+      direction.bodyProportions !== undefined &&
+      direction.complexion !== undefined &&
+      direction.facialStructure !== undefined &&
+      direction.identityMarkers !== undefined &&
+      direction.stableHair !== undefined &&
+      direction.wardrobe !== undefined &&
+      direction.wardrobe.length > 0 &&
+      direction.makeup !== undefined;
+    if (!complete) {
+      throw new CreativeDocumentError(
+        'VALIDATION_ERROR',
+        `人物“${character.name}”缺少完整的英文视觉身份与装造，不能生成高质量人物提示词。`,
+      );
+    }
+    assertEnglishValue(direction, `人物“${character.name}”的视觉设计`);
+  }
+}
+
+function assertEnglishPrompt(prompt: string, side: '反向' | '正向'): void {
+  if (HAN_SCRIPT_PATTERN.test(prompt)) {
+    throw new CreativeDocumentError(
+      'VALIDATION_ERROR',
+      `人物图片${side}提示词必须是完整英文，不能混入中文说明。`,
+    );
+  }
+}
+
+function assertEnglishValue(value: unknown, label: string): void {
+  if (HAN_SCRIPT_PATTERN.test(JSON.stringify(value))) {
+    throw new CreativeDocumentError('VALIDATION_ERROR', `${label}中用于出图的字段必须使用英文。`);
+  }
 }
 
 function assertExpectedVersion(

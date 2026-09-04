@@ -87,6 +87,7 @@ export const characterVisualDirectionSchema = z
     complexion: boundedText(300).optional(),
     condition: boundedText(500).optional(),
     facialStructure: boundedText(500).optional(),
+    identityMarkers: boundedTextList(20, 500).optional(),
     immutableConstraints: boundedTextList(20, 500).optional(),
     makeup: boundedText(500).optional(),
     stableHair: boundedText(500).optional(),

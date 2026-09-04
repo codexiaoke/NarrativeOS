@@ -7544,6 +7544,22 @@ function MediaGenerationWorkbench({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [workflowCatalog, setWorkflowCatalog] = useState<WorkflowCatalog | null>(null);
+  useEffect(() => {
+    if (bridge.execution === undefined) return;
+    let active = true;
+    void bridge.execution
+      .getWorkflowCatalog(projectId)
+      .then((catalog) => {
+        if (active) setWorkflowCatalog(catalog);
+      })
+      .catch((reason: unknown) => {
+        if (active) setError(errorMessage(reason));
+      });
+    return () => {
+      active = false;
+    };
+  }, [bridge.execution, projectId]);
   const selectedPreset =
     workspace.presets.find((preset) => preset.current.versionId === presetVersionId) ??
     workspace.presets[0];
@@ -7551,6 +7567,17 @@ function MediaGenerationWorkbench({
   const selectedTemplate = workspace.promptTemplates.find(
     (template) => template.current.versionId === selectedPreset?.current.promptTemplateVersionId,
   );
+  const selectedWorkflow = workflowCatalog?.profiles.find(
+    (profile) =>
+      profile.profileVersionId === selectedPreset?.current.workflowProfileVersionId &&
+      profile.status === 'published',
+  );
+  const workflowInputSlots = selectedWorkflow?.manifest.inputSlots.map((slot) => slot.slotId) ?? [];
+  const supportsNegativePrompt = workflowInputSlots.includes('negative_prompt');
+  const workflowModelNames =
+    selectedWorkflow?.manifest.dependencies
+      .filter((dependency) => dependency.kind === 'model')
+      .map((dependency) => dependency.packageName) ?? [];
   const targetOptions = targets.filter((target) => target.targetType === targetType);
   const selectedTarget = targetOptions.find((target) => target.id === targetId) ?? targetOptions[0];
   const selectedRole =
@@ -7619,6 +7646,22 @@ function MediaGenerationWorkbench({
       setError('请填写正向提示词。');
       return;
     }
+    if (workflowCatalog === null || selectedWorkflow === undefined) {
+      setError('正在读取工作流能力，请稍后再试。');
+      return;
+    }
+    if (!workflowInputSlots.includes('positive_prompt')) {
+      setError('当前工作流没有正向提示词输入，不能执行文本生成。');
+      return;
+    }
+    if (containsUnquotedHan(positivePrompt)) {
+      setError('正向提示词必须使用英文；只有画面中需要准确呈现的中文文字可以放在英文引号内。');
+      return;
+    }
+    if (supportsNegativePrompt && containsUnquotedHan(negativePrompt)) {
+      setError('负向提示词必须使用英文。');
+      return;
+    }
     setBusy(true);
     setError(null);
     void bridge.mediaGeneration
@@ -7634,7 +7677,7 @@ function MediaGenerationWorkbench({
                 scriptSceneId: sourceHandoff.scriptSceneRef.scriptSceneId,
               }),
         },
-        effectiveNegativePrompt: negativePrompt,
+        effectiveNegativePrompt: supportsNegativePrompt ? negativePrompt : '',
         effectivePositivePrompt: positivePrompt,
         idempotencyKey: crypto.randomUUID(),
         parametersSnapshot: {
@@ -7734,8 +7777,15 @@ function MediaGenerationWorkbench({
                 ))}
               </select>
             </label>
+            {selectedWorkflow !== undefined && (
+              <p className={css.generationPromptField}>
+                当前工作流：{selectedWorkflow.manifest.displayName}
+                {workflowModelNames.length > 0 ? ` · ${workflowModelNames.join('、')}` : ''} ·
+                {supportsNegativePrompt ? ' 支持正向与负向提示词' : ' 仅支持正向提示词'}
+              </p>
+            )}
             <label className={css.generationPromptField}>
-              <span>正向提示词（可随意修改）</span>
+              <span>英文正向提示词（可随意修改）</span>
               <textarea
                 onChange={(event) => setPositivePrompt(event.target.value)}
                 rows={5}
@@ -7743,11 +7793,17 @@ function MediaGenerationWorkbench({
               />
             </label>
             <label className={css.generationPromptField}>
-              <span>负向提示词（可随意修改）</span>
+              <span>
+                {supportsNegativePrompt
+                  ? '英文负向提示词（可随意修改）'
+                  : '负向提示词（当前工作流不支持）'}
+              </span>
               <textarea
+                disabled={!supportsNegativePrompt}
                 onChange={(event) => setNegativePrompt(event.target.value)}
+                placeholder={supportsNegativePrompt ? undefined : '此工作流不会接收负向提示词'}
                 rows={4}
-                value={negativePrompt}
+                value={supportsNegativePrompt ? negativePrompt : ''}
               />
             </label>
             {error !== null && <p className={css.inlineError}>{error}</p>}
@@ -8032,6 +8088,16 @@ function MediaPromptTemplateCatalog({
       setWorkflowError('模板名称和正向提示词不能为空。');
       return;
     }
+    if (containsUnquotedHan(templatePositive)) {
+      setWorkflowError(
+        '正向提示词模板必须使用英文；只有画面中需要准确呈现的中文文字可以放在英文引号内。',
+      );
+      return;
+    }
+    if (containsUnquotedHan(templateNegative)) {
+      setWorkflowError('负向提示词模板必须使用英文。');
+      return;
+    }
     const isBuiltIn = template.sourceType === 'builtin';
     setWorkflowBusy('save');
     setWorkflowError(null);
@@ -8109,7 +8175,7 @@ function MediaPromptTemplateCatalog({
                   />
                 </label>
                 <label className={css.generationPromptField}>
-                  <span>正向提示词</span>
+                  <span>英文正向提示词</span>
                   <textarea
                     onChange={(event) => setTemplatePositive(event.target.value)}
                     rows={6}
@@ -8117,7 +8183,7 @@ function MediaPromptTemplateCatalog({
                   />
                 </label>
                 <label className={css.generationPromptField}>
-                  <span>负向提示词</span>
+                  <span>英文负向提示词</span>
                   <textarea
                     onChange={(event) => setTemplateNegative(event.target.value)}
                     rows={4}
@@ -10464,6 +10530,11 @@ function mediaTypeLabel(mediaType: string): string {
   if (mediaType.startsWith('video/')) return '视频';
   if (mediaType === 'application/pdf') return 'PDF';
   return '文档';
+}
+
+function containsUnquotedHan(value: string): boolean {
+  const withoutQuotedText = value.replace(/(["'])(?:\\.|(?!\1).)*\1/gu, '');
+  return /\p{Script=Han}/u.test(withoutQuotedText);
 }
 
 function formatBytes(bytes: number): string {

@@ -1,4 +1,5 @@
 import {
+  EXECUTION_GET_WORKFLOW_CATALOG_OPERATION,
   MEDIA_GENERATION_ADOPT_CANDIDATE_OPERATION,
   MEDIA_GENERATION_CANCEL_JOB_OPERATION,
   MEDIA_GENERATION_CREATE_JOB_OPERATION,
@@ -6,6 +7,8 @@ import {
   PROTOCOL_VERSION,
   type MediaGenerationJob,
   type MediaGenerationWorkspace,
+  type WorkflowCatalog,
+  type WorkflowManifest,
 } from '@narrativeos/contracts';
 import type { KernelClient } from '@narrativeos/kernel-client';
 import { describe, expect, it, vi } from 'vitest';
@@ -27,6 +30,12 @@ describe('ProjectMediaGenerationToolService', () => {
   it('creates a durable job through the Kernel and starts the desktop executor', async () => {
     const job = generationJob('preparing');
     const request = vi.fn(async (message: { readonly operation: string }) => {
+      if (message.operation === MEDIA_GENERATION_GET_WORKSPACE_OPERATION) {
+        return success(MEDIA_GENERATION_GET_WORKSPACE_OPERATION, workspace(job));
+      }
+      if (message.operation === EXECUTION_GET_WORKFLOW_CATALOG_OPERATION) {
+        return success(EXECUTION_GET_WORKFLOW_CATALOG_OPERATION, workflowCatalog());
+      }
       if (message.operation === MEDIA_GENERATION_CREATE_JOB_OPERATION) {
         return success(MEDIA_GENERATION_CREATE_JOB_OPERATION, job);
       }
@@ -37,9 +46,10 @@ describe('ProjectMediaGenerationToolService', () => {
 
     const result = await service.createJob({
       context: { characterName: '林晚秋' },
-      negativePrompt: '避免多余手指、文字和水印',
+      negativePrompt: '',
       parameters: { candidateCount: 2 },
-      positivePrompt: '现代中国城市，林晚秋正面全身定妆照，二维动漫风格',
+      positivePrompt:
+        'Production-ready 2D animation character reference, strict front full-body view, natural stance, contemporary Chinese urban setting.',
       presetVersionId: PRESET_VERSION_ID,
       requestKey: 'lin-wanqiu-front-v1',
       role: '人物正面全身图',
@@ -52,7 +62,7 @@ describe('ProjectMediaGenerationToolService', () => {
       expect.objectContaining({
         operation: MEDIA_GENERATION_CREATE_JOB_OPERATION,
         payload: expect.objectContaining({
-          effectivePositivePrompt: expect.stringContaining('林晚秋'),
+          effectivePositivePrompt: expect.stringContaining('2D animation character reference'),
           projectId: PROJECT_ID,
         }),
       }),
@@ -212,9 +222,130 @@ function workspace(job: MediaGenerationJob): MediaGenerationWorkspace {
     bindings: [],
     connections: [],
     jobs: [job],
-    presets: [],
+    presets: [
+      {
+        createdAt: NOW,
+        current: {
+          changeSummary: 'Test preset',
+          connectionId: null,
+          createdAt: NOW,
+          defaultParameters: { candidateCount: 2 },
+          parentVersionId: null,
+          promptTemplateVersionId: '10000000-0000-4000-8000-000000000011',
+          supportedTargetTypes: ['character'],
+          version: 1,
+          versionId: PRESET_VERSION_ID,
+          workflowProfileVersionId: WORKFLOW_VERSION_ID,
+        },
+        id: '10000000-0000-4000-8000-000000000012',
+        mediaKind: 'image',
+        name: '2D character reference',
+        projectId: PROJECT_ID,
+        updatedAt: NOW,
+      },
+    ],
     projectId: PROJECT_ID,
     promptTemplates: [],
+  };
+}
+
+function workflowCatalog(): WorkflowCatalog {
+  return {
+    candidates: [],
+    dependencyReviews: [],
+    isTruncated: false,
+    profiles: [
+      {
+        capability: workflowManifest().capability,
+        candidateId: '10000000-0000-4000-8000-000000000013',
+        contentHash: 'a'.repeat(64),
+        createdAt: NOW,
+        createdBy: 'user',
+        dependencyReviewIds: [],
+        manifest: workflowManifest(),
+        profileId: '10000000-0000-4000-8000-000000000014',
+        profileVersionId: WORKFLOW_VERSION_ID,
+        projectId: PROJECT_ID,
+        publishedAt: NOW,
+        revocation: null,
+        status: 'published',
+        validationReportId: '10000000-0000-4000-8000-000000000015',
+        version: 1,
+      },
+    ],
+    projectId: PROJECT_ID,
+    validationReports: [],
+  };
+}
+
+function workflowManifest(): WorkflowManifest {
+  return {
+    apiWorkflowArtifact: {
+      artifactId: '10000000-0000-4000-8000-000000000016',
+      expectedSha256: 'b'.repeat(64),
+    },
+    authorWorkflowArtifact: {
+      artifactId: '10000000-0000-4000-8000-000000000017',
+      expectedSha256: 'c'.repeat(64),
+    },
+    capability: {
+      cancellation: 'reliable',
+      controlCapabilities: [],
+      maximumHeightPixels: 2048,
+      maximumReferenceCount: 0,
+      maximumWidthPixels: 2048,
+      privacyModes: ['local_only'],
+      scopes: ['single_shot'],
+      targetMedia: ['still_image'],
+    },
+    compatibility: {
+      adapterContractVersion: 1,
+      maximumRuntimeVersion: null,
+      minimumRuntimeVersion: '0.3.0',
+      runtimeKind: 'comfyui',
+    },
+    dependencies: [
+      {
+        dependencyId: '10000000-0000-4000-8000-000000000018',
+        kind: 'model',
+        license: 'Apache-2.0',
+        nodeTypes: ['UNETLoader'],
+        packageName: 'z_image_turbo_int8_convrot.safetensors',
+        registryId: null,
+        sha256: 'd'.repeat(64),
+        version: '1',
+      },
+    ],
+    displayName: 'Z-Image Turbo character workflow',
+    inputSlots: [
+      {
+        inputName: 'text',
+        nodeId: '1',
+        required: true,
+        slotId: 'positive_prompt',
+        valueType: 'text',
+      },
+    ],
+    knownLimitations: ['Negative prompts are not supported.'],
+    outputSlots: [
+      {
+        candidateEligible: true,
+        mediaType: 'image/png',
+        nodeId: '2',
+        outputIndex: 0,
+        quantityMaximum: 8,
+        slotId: 'primary_image',
+      },
+    ],
+    permissions: {
+      customEndpoint: false,
+      externalApi: false,
+      networkAccess: false,
+      projectFileRead: false,
+      projectFileWrite: false,
+    },
+    reproducibility: 'seed_replayable',
+    schemaVersion: 1,
   };
 }
 

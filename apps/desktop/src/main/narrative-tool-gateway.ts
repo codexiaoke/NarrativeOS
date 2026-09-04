@@ -801,7 +801,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'character_visual.save_design',
       {
         description:
-          '为当前正式人物一次建立或重建可用于后续图片生成的视觉身份、基础装造和中文正反提示词。项目视觉媒介必须明确选择二维动漫、三维动画或真人写实；地域文化来自正式故事与用户要求，不得仅凭语言或发布平台猜测。默认覆盖三视图、脸部近景、表情表、姿态表和服装参考。characterDirections 只提交需要补充的个性化字段，未提交的字段会严格沿用人物正式外观。已有人工修改的提示词不会被重编译覆盖，发生上游冲突时会标记待复核。',
+          '为当前全部正式人物建立或重建可直接出图的英文视觉提示词。视觉媒介必须继承项目已锁定的二维动漫、三维动画或真人写实类型；已有视觉文档时不得改换媒介。projectProfile 与 characterDirections 中所有出图字段必须用英文，characterDirections 必须覆盖每位人物的年龄感、体型、肤色、面部、发型、身份标记、服装和妆容。只保留可视化事实，删除名字、剧情摘要、系统说明、重复与抽象愿望。默认覆盖三视图、脸部近景、表情表、姿态表和服装参考。已有人工修改不会被静默覆盖。',
         inputSchema: characterVisualSaveArgumentsSchema.shape,
       },
       async (arguments_) => runTool(() => mainAgentCharacterVisual.saveDesign(arguments_)),
@@ -810,7 +810,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'character_visual.revise_prompt',
       {
         description:
-          '修改某个人物某一种图片任务的中文正向或反向提示词。调用前必须先读取当前提示词。promptSide 选 positive 时只提交完整 positivePrompt，选 negative 时只提交完整 negativePrompt，选 both 时两者都提交；所有提示词字段都与 promptSide 同级，不要包装成对象或 JSON 字符串。提示词必须是修改后可直接出图的完整新文本，instruction 只是修改摘要，不会自动替你重写。默认只影响这一张图；必须明确 editScope。保存会产生新版本并保留原始模板编译稿，不得用重建整套视觉设计来覆盖用户手改内容。',
+          '修改某个人物某一种图片任务的英文正向或反向提示词。调用前必须先读取当前提示词。被修改的字段必须是重新组织后可直接出图的完整英文，不得混入中文说明、剧情摘要、系统指令、重复词、“8K”或“masterpiece”等元标签。instruction 只是修改摘要，不会自动重写。默认只影响这一张图；必须明确 editScope。',
         inputSchema: characterVisualRevisePromptArgumentsSchema.shape,
       },
       async (arguments_) => runTool(() => mainAgentCharacterVisual.revisePrompt(arguments_)),
@@ -1579,7 +1579,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'media_generation.get_workspace',
       {
         description:
-          '读取当前项目的 ComfyUI 连接、已发布预设、可编辑中文正反提示词、最近生成任务、候选与正式素材。开始生成前必须先调用；追踪某个任务时传 jobId，只返回该任务以避免重复读取大量历史。',
+          '读取当前项目的 ComfyUI 连接、已发布预设、可编辑英文执行提示词、工作流提示词能力、最近生成任务、候选与正式素材。开始生成前必须先调用；追踪某个任务时传 jobId，只返回该任务以避免重复读取大量历史。',
         inputSchema: mediaGenerationGetWorkspaceArgumentsSchema.shape,
       },
       async (input) => runTool(() => mediaGeneration.getWorkspace(input)),
@@ -1588,7 +1588,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'media_generation.create_job',
       {
         description:
-          '仅当用户明确要求实际生成图片或视频时调用。必须使用工作区中已发布且适配当前对象的 presetVersionId，并提交用户可理解、可修改的完整中文正向和反向提示词；成功后会由桌面执行器真实提交到 ComfyUI，不是只保存数据。requestKey 在同一用户意图内保持稳定，重试已有失败任务应改用 media_generation.retry_job。',
+          '仅当用户明确要求实际生成图片或视频时调用。必须使用工作区中已发布且适配当前对象的 presetVersionId，并提交经过该工作流能力检查、可直接执行的完整英文提示词。工作流不支持 negative_prompt 时 negativePrompt 必须为空。成功后会由桌面执行器真实提交到 ComfyUI，不是只保存数据。requestKey 在同一用户意图内保持稳定，重试已有失败任务应改用 media_generation.retry_job。',
         inputSchema: mediaGenerationCreateJobArgumentsSchema.shape,
       },
       async (input) => runTool(() => mediaGeneration.createJob(input)),

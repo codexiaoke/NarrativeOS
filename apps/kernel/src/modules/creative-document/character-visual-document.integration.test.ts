@@ -24,18 +24,12 @@ afterEach(async () => {
 });
 
 describe('character visual documents', () => {
-  it('builds stable identities and editable Chinese prompt pairs from shared templates', async () => {
+  it('builds medium-locked identities and editable English prompt pairs', async () => {
     const fixture = await createFixture();
     const written = await fixture.visuals.write({
       assetKinds: ['turnaround', 'face_closeup'],
       changeSummary: '建立全人物视觉设定和图片提示词。',
-      characterDirections: [
-        {
-          ageAppearance: '二十八岁左右，长期熬夜但精神紧绷',
-          characterKey: 'lin',
-          wardrobe: ['磨旧的深灰修表工装，袖口卷到手肘'],
-        },
-      ],
+      characterDirections: [characterVisualDirection('lin'), characterVisualDirection('zhou')],
       expectedCurrentVersionId: null,
       idempotencyKey: randomUUID(),
       modelId: 'mimo-v2.5-pro',
@@ -51,8 +45,10 @@ describe('character visual documents', () => {
       (character) => character.characterKey === 'lin',
     );
     expect(lin).toMatchObject({
-      identity: { ageAppearance: '二十八岁左右，长期熬夜但精神紧绷' },
-      look: { wardrobe: ['磨旧的深灰修表工装，袖口卷到手肘'] },
+      identity: { ageAppearance: 'late twenties, alert despite visible sleep deprivation' },
+      look: {
+        wardrobe: ['worn dark-gray watchmaker work jacket with elbow-length rolled sleeves'],
+      },
     });
     expect(lin?.prompts.map((prompt) => prompt.view)).toEqual([
       'front_full_body',
@@ -65,9 +61,12 @@ describe('character visual documents', () => {
       revision: 1,
       status: 'confirmed',
     });
-    expect(lin?.prompts[0]?.effectivePositivePrompt).toContain('二维动漫角色设定图');
-    expect(lin?.prompts[0]?.effectivePositivePrompt).toContain('当代中国');
-    expect(lin?.prompts[0]?.effectiveNegativePrompt).toContain('视角间脸型漂移');
+    expect(lin?.prompts[0]?.effectivePositivePrompt).toContain(
+      'Production-ready 2D animation character design reference',
+    );
+    expect(lin?.prompts[0]?.effectivePositivePrompt).toContain('contemporary China');
+    expect(lin?.prompts[0]?.effectivePositivePrompt).not.toMatch(/\p{Script=Han}/u);
+    expect(lin?.prompts[0]?.effectiveNegativePrompt).toContain('inconsistent facial identity');
 
     const revised = await fixture.visuals.revisePrompt({
       assetKind: 'turnaround',
@@ -78,7 +77,8 @@ describe('character visual documents', () => {
       expectedCurrentVersionId: written.document.current.versionId,
       idempotencyKey: randomUUID(),
       modelId: 'mimo-v2.5-pro',
-      positivePrompt: '二维动漫角色正面全身设定图，林钟站姿克制，保持既有身份和深灰工装。',
+      positivePrompt:
+        'Production-ready 2D animation character reference, strict front orthographic full-body view, restrained neutral stance, fixed approved facial identity, worn dark-gray watchmaker work jacket, plain neutral studio background.',
       projectId: fixture.projectId,
       providerId: 'xiaomi',
       skillName: 'character-visual-development',
@@ -89,10 +89,13 @@ describe('character visual documents', () => {
       .find((character) => character.characterKey === 'lin')
       ?.prompts.find((prompt) => prompt.view === 'front_full_body');
     expect(revisedPrompt).toMatchObject({
-      effectivePositivePrompt: '二维动漫角色正面全身设定图，林钟站姿克制，保持既有身份和深灰工装。',
+      effectivePositivePrompt:
+        'Production-ready 2D animation character reference, strict front orthographic full-body view, restrained neutral stance, fixed approved facial identity, worn dark-gray watchmaker work jacket, plain neutral studio background.',
       revision: 2,
     });
-    expect(revisedPrompt?.basePositivePrompt).toContain('二维动漫角色设定图');
+    expect(revisedPrompt?.basePositivePrompt).toContain(
+      'Production-ready 2D animation character design reference',
+    );
 
     const restored = await fixture.visuals.restoreVersion({
       changeSummary: '恢复误修改前的人物视觉版本。',
@@ -181,6 +184,29 @@ async function createFixture() {
   };
 }
 
+function characterVisualDirection(characterKey: 'lin' | 'zhou') {
+  return {
+    accessories: ['one aged brass pocket watch carried at the left waist'],
+    ageAppearance: 'late twenties, alert despite visible sleep deprivation',
+    bodyProportions: 'lean medium-height build with realistic adult proportions',
+    characterKey,
+    complexion: 'light warm complexion with subtle under-eye fatigue',
+    condition: 'clean but visibly worn work clothes after a long night shift',
+    facialStructure:
+      'narrow oval face, straight brows, deep-set almond eyes, straight nose, defined jawline',
+    identityMarkers: ['thin diagonal repair scar across the back of the right hand'],
+    immutableConstraints: [
+      'different facial identity',
+      'different age appearance',
+      'missing right-hand repair scar',
+      'pocket watch moved away from the left waist',
+    ],
+    makeup: 'minimal matte makeup with natural lips and visible under-eye fatigue',
+    stableHair: 'short natural black hair with a slightly uneven practical cut',
+    wardrobe: ['worn dark-gray watchmaker work jacket with elbow-length rolled sleeves'],
+  };
+}
+
 function characterDocumentContent() {
   const shared = {
     aliases: [],
@@ -231,22 +257,25 @@ function characterDocumentContent() {
 
 function projectVisualProfile(): ProjectVisualProfile {
   return {
-    motionStyle: '有限动画，关键动作强调',
-    paletteMood: '冷蓝灰夜景，局部暖黄灯光',
-    realismLevel: '风格化写实',
-    renderTechnique: '赛璐璐分层上色与电影感光影',
+    motionStyle: 'limited animation with emphasized key poses',
+    paletteMood: 'cool blue-gray night palette with restrained warm amber accents',
+    realismLevel: 'grounded stylized realism',
+    renderTechnique: 'layered cel shading with restrained cinematic lighting',
     storyWorld: {
-      city: '架空沿海城市',
-      climate: '潮湿多雨',
-      country: '中国',
-      culturalNotes: ['当代中国城市生活', '地铁公共空间与老街并存'],
-      era: '当代中国',
-      locality: '即将关闭的地铁站与周边老城区',
+      city: 'fictional coastal city',
+      climate: 'humid and rainy',
+      country: 'China',
+      culturalNotes: [
+        'contemporary Chinese urban life',
+        'subway public spaces beside an aging historic district',
+      ],
+      era: 'contemporary China',
+      locality: 'a soon-to-close subway station and its surrounding old neighborhood',
       mode: 'hybrid',
-      region: '东部沿海',
-      seasons: ['秋季'],
+      region: 'eastern coast',
+      seasons: ['autumn'],
     },
-    styleFamily: '都市悬疑二维动漫',
+    styleFamily: 'grounded urban mystery 2D animation',
     visualMedium: 'two_d_animation',
   };
 }

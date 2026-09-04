@@ -34,7 +34,7 @@ afterEach(async () => {
 });
 
 describe('media generation platform', () => {
-  it('seeds Chinese templates and versions user templates without overwriting built-ins', async () => {
+  it('seeds English execution templates and versions user templates without overwriting built-ins', async () => {
     const fixture = await createFixture();
     const connection = fixture.media.saveConnection({
       baseUrl: 'http://127.0.0.1:8189/',
@@ -92,8 +92,9 @@ describe('media generation platform', () => {
       locale: 'zh-CN',
       mediaKind: 'image',
       name: '午夜回响人物三视图',
-      negativeTemplate: '身份漂移，服装错误，文字，水印',
-      positiveTemplate: '现代中国城市，真人写实，保持人物身份，生成标准三视图',
+      negativeTemplate: 'inconsistent identity, incorrect wardrobe, text, watermark',
+      positiveTemplate:
+        'contemporary Chinese city, live-action character reference, consistent facial identity, standard turnaround views',
       projectId: fixture.projectId,
       projectTypeConstraints: { visualMedium: 'live_action' },
       scope: 'character',
@@ -107,7 +108,7 @@ describe('media generation platform', () => {
       mediaKind: custom.mediaKind,
       name: custom.name,
       negativeTemplate: custom.current.negativeTemplate,
-      positiveTemplate: `${custom.current.positiveTemplate}，自然站姿`,
+      positiveTemplate: `${custom.current.positiveTemplate}, natural standing pose`,
       projectId: fixture.projectId,
       projectTypeConstraints: custom.current.projectTypeConstraints,
       scope: custom.scope,
@@ -137,8 +138,9 @@ describe('media generation platform', () => {
       locale: 'zh-CN',
       mediaKind: 'image',
       name: '项目人物正面全身图',
-      negativeTemplate: '身份漂移，额外肢体，文字，水印',
-      positiveTemplate: '林晚秋，现代中国城市，真人写实，正面全身，自然站姿',
+      negativeTemplate: 'inconsistent identity, extra limbs, text, watermark',
+      positiveTemplate:
+        'contemporary Chinese woman, live-action casting reference, strict front full-body view, natural standing pose',
       projectId: fixture.projectId,
       projectTypeConstraints: { visualMedium: 'live_action' },
       scope: 'character',
@@ -290,7 +292,7 @@ describe('media generation platform', () => {
     ]);
     const revisionJob = await fixture.media.createJob({
       ...createInput,
-      effectivePositivePrompt: `${createInput.effectivePositivePrompt}，改为雨夜柔光`,
+      effectivePositivePrompt: `${createInput.effectivePositivePrompt}, use soft rainy-night lighting`,
       idempotencyKey: randomUUID(),
     });
     const revisionCandidate = await fixture.media.addCandidate({
