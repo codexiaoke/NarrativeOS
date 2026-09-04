@@ -1362,7 +1362,14 @@ describe('NarrativeToolGateway', () => {
     );
 
     binding.beginTurn?.({ allowWrites: false });
-    binding.activateSkill?.('media-generation');
+    const readOnlyActivation = await client.callTool({
+      arguments: { name: 'media-generation' },
+      name: 'skill.activate',
+    });
+    expect(JSON.parse(toolText(readOnlyActivation))).toMatchObject({
+      activated: 'media-generation',
+      tools: ['media_generation.get_workspace'],
+    });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
       ['media_generation.get_workspace', 'skill.activate'].toSorted(),
     );

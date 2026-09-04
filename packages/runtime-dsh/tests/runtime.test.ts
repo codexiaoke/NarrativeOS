@@ -162,6 +162,12 @@ test('distinguishes read-only generation questions from explicit write requests'
     ),
   ).toBe(false);
   expect(requestsFormalWrite('这个工作流能不能用？')).toBe(false);
+  expect(
+    requestsFormalWrite(
+      '帮我确认一下《午夜回响》现在的 ComfyUI、人物标准图工作流和提示词模板是不是都能用，先别生成，也不要修改或保存任何内容。',
+    ),
+  ).toBe(false);
+  expect(requestsFormalWrite('请检查准备情况，不要修改、保存或生成任何内容。')).toBe(false);
   expect(requestsFormalWrite('请生成4张林晚秋正面全身图')).toBe(true);
   expect(requestsFormalWrite('先不要生成图片，帮我修改林晚秋的正向提示词')).toBe(true);
   expect(requestsFormalWrite('取消当前生成任务')).toBe(true);

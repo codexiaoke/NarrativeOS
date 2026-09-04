@@ -451,6 +451,15 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       async ({ name }) => {
         activateProjectSkill(capability, name);
         const requiresSeriesContext = name === 'original-series-development';
+        const activatedTools = [
+          ...(requiresSeriesContext ? ['series.read_context'] : narrativeSkillToolNames(name)),
+        ].filter(
+          (toolName) =>
+            capability.allowWrites ||
+            !NARRATIVE_WRITE_TOOL_NAMES.includes(
+              toolName as (typeof NARRATIVE_WRITE_TOOL_NAMES)[number],
+            ),
+        );
         const result = {
           activated: name,
           ...(requiresSeriesContext
@@ -459,9 +468,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                 status: '必须继续读取本轮最新正式数据；当前尚未完成用户请求。',
               }
             : {}),
-          tools: [
-            ...(requiresSeriesContext ? ['series.read_context'] : narrativeSkillToolNames(name)),
-          ],
+          tools: activatedTools,
         };
         return {
           content: [
