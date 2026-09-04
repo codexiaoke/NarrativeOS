@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { findPrematureRevealMatches } from './screenplay-document-service';
+import { episodeScreenplayDocumentContentSchema } from '@narrativeos/contracts';
+
+import {
+  findPrematureRevealMatches,
+  inspectScreenplayEpisodeQuality,
+} from './screenplay-document-service';
 
 describe('screenplay first-reveal boundary', () => {
   it('detects a future prop even when it remains only in production notes', () => {
@@ -43,11 +48,104 @@ describe('screenplay first-reveal boundary', () => {
       findPrematureRevealMatches(
         ['第1集传呼机首次响起，屏幕显示0714。'],
         [{ episodeNumber: 2, texts: ['0714分机', '查清0714对应的号码和部门。'] }],
-        [
-          '她在号码列表里找到0714，分机号对应失物招领处旧工位。',
-          '她记下回拨需要的中继线号码。',
-        ],
+        ['她在号码列表里找到0714，分机号对应失物招领处旧工位。', '她记下回拨需要的中继线号码。'],
       ),
     ).toContainEqual({ episodeNumber: 2, marker: '0714…分机' });
+  });
+});
+
+describe('formal screenplay quality gate', () => {
+  it('blocks a same-date clock regression and reports repairable dramatic defects', () => {
+    const content = episodeScreenplayDocumentContentSchema.parse({
+      audiencePromise: '传呼机在午夜发出不属于现在的呼叫。',
+      entryState: '林晚秋尚未确认呼叫来源。',
+      episodeNumber: 1,
+      episodeObjective: '确认午夜呼叫是否来自旧车站系统。',
+      exitState: '她决定保留传呼机继续核验。',
+      knowledgeRevisionId: '547aa50c-6bd7-4ce4-bfa5-d08e867e6ad0',
+      nextQuestion: '屏幕熄灭前留下0714。',
+      scenes: [
+        {
+          elements: [
+            { kind: 'action', text: '7月14日23:58，林晚秋把传呼机放到桌上，反复查看屏幕。' },
+            { kind: 'action', text: '林晚秋把传呼机放到桌上，反复查看屏幕。' },
+            {
+              characterKey: 'lin_wanqiu',
+              deliveryIntent: '压低声音确认',
+              emotionalIntent: '警惕',
+              kind: 'dialogue',
+              presentation: 'on_screen',
+              targetDurationMilliseconds: 1_500,
+              text: '谁在呼我？',
+            },
+            {
+              audibility: 'inaudible',
+              characterKeys: ['lin_wanqiu'],
+              duration: 'short',
+              kind: 'performance',
+              note: '她屏住呼吸。',
+              performanceKind: 'reaction',
+            },
+          ],
+          entryText: '7月14日23:58，传呼机突然震动。',
+          exitText: '她确认旧系统已经恢复完整通信。',
+          heading: '内景 · 值班室 · 深夜',
+          interiorExterior: 'interior',
+          location: '值班室',
+          objective: '确认呼叫来源。',
+          obstacle: '屏幕没有文字。',
+          outcome: '她确认旧系统已经恢复完整通信。',
+          productionNotes: '保持传呼机状态连续。',
+          sceneKey: 'pager_rings',
+          storylineEventKeys: ['pager_rings'],
+          summary: '林晚秋尝试确认呼叫来源。',
+          timeOfDay: '深夜',
+          turn: '屏幕仍然没有文字。',
+        },
+        {
+          elements: [
+            { kind: 'action', text: '7月14日00:00，传呼机屏幕彻底熄灭，没有留下任何号码。' },
+            {
+              audibility: 'inaudible',
+              characterKeys: ['lin_wanqiu'],
+              duration: 'medium',
+              kind: 'performance',
+              note: '她握住传呼机，没有追出去。',
+              performanceKind: 'silence',
+            },
+          ],
+          entryText: '7月14日00:00，倒计时归零。',
+          exitText: '屏幕熄灭，她没有获得新号码。',
+          heading: '内景 · 值班室 · 凌晨',
+          interiorExterior: 'interior',
+          location: '值班室',
+          objective: '记住最后信息。',
+          obstacle: '屏幕突然熄灭。',
+          outcome: '她没有获得新号码。',
+          productionNotes: '保持时间和道具连续。',
+          sceneKey: 'pager_blackout',
+          storylineEventKeys: ['pager_blackout'],
+          summary: '传呼机在没有留下号码时熄灭。',
+          timeOfDay: '凌晨',
+          turn: '呼叫中断。',
+        },
+      ],
+      seasonNumber: 1,
+      status: 'formal',
+      targetDurationSeconds: 180,
+      title: '午夜呼叫',
+    });
+
+    const findings = inspectScreenplayEpisodeQuality(content);
+    expect(findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: 'SCREENPLAY_TIME_REGRESSION', severity: 'P0' }),
+        expect.objectContaining({ code: 'SCREENPLAY_DURATION_RISK', severity: 'P1' }),
+        expect.objectContaining({ code: 'SCREENPLAY_AUDIBLE_DRAMA_THIN', severity: 'P1' }),
+        expect.objectContaining({ code: 'SCREENPLAY_END_HOOK_NOT_STAGED', severity: 'P1' }),
+        expect.objectContaining({ code: 'SCENE_EXIT_NOT_STAGED', severity: 'P1' }),
+        expect.objectContaining({ code: 'SCREENPLAY_REPEATED_ACTION', severity: 'P2' }),
+      ]),
+    );
   });
 });

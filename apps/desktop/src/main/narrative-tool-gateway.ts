@@ -14,6 +14,7 @@ import {
   worldBuildingProposalSchema,
   type MainAgentCharacterDesignContent,
   type MainAgentScreenplayEpisodeDraft,
+  type StoryKnowledgeSnapshot,
   type StoryAgentProvider,
   type TextModelSettings,
 } from '@narrativeos/contracts';
@@ -158,6 +159,8 @@ interface ProjectCapability {
   storylineSaveAttempts: number;
   readonly toolScopeRefreshers: Set<() => void>;
 }
+
+const MAX_SCREENPLAY_SAVE_ATTEMPTS = 3;
 
 interface ProjectMcpServerSession {
   disposeToolScope(): void;
@@ -781,7 +784,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         inputSchema: storylineSaveDesignArgumentsSchema.shape,
       },
       async (arguments_) =>
-        runTool(() => {
+        runTool(async () => {
           capability.storylineSaveAttempts += 1;
           if (capability.storylineSaveAttempts > 2) {
             throw new ProjectAgentToolError(
@@ -800,7 +803,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         inputSchema: storylineReviseDesignArgumentsSchema.shape,
       },
       async (arguments_) =>
-        runTool(() => {
+        runTool(async () => {
           capability.storylineSaveAttempts += 1;
           if (capability.storylineSaveAttempts > 2) {
             throw new ProjectAgentToolError(
@@ -952,6 +955,13 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                 left.episodeNumber - right.episodeNumber ||
                 left.sequenceInEpisode - right.sequenceInEpisode,
             );
+          const episodeWorldOrdinal = Math.max(
+            0,
+            allEvents.filter((event) => event.episodeNumber <= episodeNumber).length - 1,
+          );
+          const knowledge = await storyKnowledge.getSnapshot({
+            worldOrdinal: episodeWorldOrdinal,
+          });
           const result = {
             // DSH may prune very large tool results from the tail. Keep the complete
             // save-ready draft first so a focused revision never loses its edit target.
@@ -978,6 +988,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               sceneEventMapping: 'many_to_many',
             },
             episode,
+            canon: compactStoryKnowledgeForScreenplay(knowledge.snapshot),
             informationBoundary: {
               allowedSources: [
                 'episode',
@@ -985,6 +996,9 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                 'storyline.previousEpisodeEnd',
                 'characterDesign.characters[].episodeState',
                 'characterDesign.relationships[].episodeChange',
+                'canon.activeFacts',
+                'canon.events',
+                'canon.relationships',
                 'currentEpisode',
               ],
               continuityReferenceOnly: ['story.storyTruth', 'story.ending'],
@@ -1001,6 +1015,33 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                 context.screenplayQuality.episodeReports.find(
                   (report) => report.episodeNumber === episodeNumber,
                 )?.status ?? 'not_started',
+            },
+            qualityProtocol: {
+              acceptance:
+                '保存后必须检查实际正式版本；当前集 P0/P1 清零，并处理重复、表演层、钩子等可修复 P2 后，才可宣布完成。',
+              durationRatio: { maximum: 1.15, minimum: 0.85 },
+              episodeQuestions: [
+                '谁要什么，失败的即时后果是什么？',
+                '前 8 秒是否出现可见异常、冲突、欲望或选择？',
+                '本集实际完成了什么状态变化？',
+                '新证据为什么在今天、此刻出现？',
+                '谁知道、谁不知道、谁误解？',
+                '决定由谁授权、谁执行、谁留记录？',
+                '道具从哪里来，集末到哪里去？',
+                '多人场面的主声、次声和夺权点是什么？',
+                '是否只是复述大纲、重复动作或作者讲道理？',
+                '下一集继承什么动作、伤势、情绪、债与承诺？',
+              ],
+              ledgers: [
+                'time_transport',
+                'character_state',
+                'prop_document',
+                'information_permission',
+                'resource',
+                'authority',
+                'promise',
+              ],
+              repairLoop: '首次保存后检查；有本集问题则返修并重检，最多两轮返修。',
             },
             story: {
               ending: context.story.current.content.completeStory.ending,
@@ -1036,16 +1077,16 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.revise_episode',
       {
         description:
-          '只修改已经存在的某一集正式剧本。必须先调用一次 screenplay.get_context。修改动作、对白或表演时，把 currentEpisode.revisionTargets 中按 currentText 找到的 elementId 与 kind 直接复制到 elementChanges，不要自行计数或猜测标识，并只在 updates 提交变化字段；修改场景字段时使用稳定 sceneKey。服务端保留其他场景、元素、对白文字、顺序和数量后原子保存新正式版本。增删、重排场景或元素、整集重写时使用 screenplay.save_episode。与完整保存共用本轮最多两次调用上限。',
+          '只修改已经存在的某一集正式剧本。必须先调用一次 screenplay.get_context。修改动作、对白或表演时，把 currentEpisode.revisionTargets 中按 currentText 找到的 elementId 与 kind 直接复制到 elementChanges，不要自行计数或猜测标识，并只在 updates 提交变化字段；修改场景字段时使用稳定 sceneKey。服务端保留其他场景、元素、对白文字、顺序和数量后原子保存新正式版本。增删、重排场景或元素、整集重写时使用 screenplay.save_episode。保存后必须调用 screenplay.check_quality；与完整保存共用“首次保存加两轮返修”三次调用上限，每次正式版本使用不同且稳定的 changeKey。',
         inputSchema: screenplayReviseEpisodeArgumentsSchema.shape,
       },
       async (arguments_) =>
-        runTool(() => {
+        runTool(async () => {
           capability.screenplaySaveAttempts += 1;
-          if (capability.screenplaySaveAttempts > 2) {
+          if (capability.screenplaySaveAttempts > MAX_SCREENPLAY_SAVE_ATTEMPTS) {
             throw new ProjectAgentToolError(
               'SCREENPLAY_SAVE_RETRY_LIMIT_REACHED',
-              '本轮分集剧本已尝试保存两次。请停止重试并向用户说明未完成。',
+              '本轮已完成首次保存和两轮返修。请停止重试并向用户说明仍未通过的问题。',
             );
           }
           const context = capability.screenplayContext;
@@ -1073,28 +1114,37 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               '当前剧本版本标识缺失，请重新读取本轮上下文。',
             );
           }
-          return mainAgentScreenplay.reviseEpisode(
+          const result = await mainAgentScreenplay.reviseEpisode(
             context.editableContent,
             context.revisionTargets,
             arguments_,
             context.expectedCurrentVersionId,
           );
+          await refreshScreenplayCapability(
+            capability,
+            creativeDocuments,
+            arguments_.episodeNumber,
+          );
+          return {
+            ...result,
+            nextRequiredAction: '调用 screenplay.check_quality 审查刚保存的正式版本。',
+          };
         }),
     );
     server.registerTool(
       'screenplay.save_episode',
       {
         description:
-          '仅在当前可见主 Agent 已加载 screenplay-writing 技能并调用一次 screenplay.get_context 后使用。用于首次创建、增删或重排场景/元素、整体重写；普通局部修改使用 screenplay.revise_episode。按正式故事线因果顺序提交某一集完整可读、可表演的文学剧本。每场提供唯一 sceneKey 和 storylineEventKeys；支持一个事件跨多场或一场承载多个连续事件。每场包含可见动作、结构化内外景、地点和时段，并使用正式 characterKey 标记对白和表演人物。标题、目标、进入/退出状态和转折由正式上游内容锁定。只允许使用 informationBoundary 中当前集可用的信息，严禁提前写入后续集首次揭示的事实、证据、道具或关系变化。文学剧本不得混入景别、运镜、分镜或生成提示词。整集必须至少有一句自然可表演对白。保存后立即形成版本化正式创作文档，不创建后台任务、子 Agent、待确认候选，也不创建下一集或其他集。一轮最多调用两次；只保存用户要求的这一集。',
+          '仅在当前可见主 Agent 已加载 screenplay-writing 技能并调用一次 screenplay.get_context 后使用。用于首次创建、增删或重排场景/元素、整体重写；普通局部修改使用 screenplay.revise_episode。按正式故事线因果顺序提交某一集完整可读、可表演的文学剧本。场数由目标时长和戏剧功能决定，不设固定四场或六场上限。每场提供唯一 sceneKey 和 storylineEventKeys，并具备进入状态、目标、阻力、行动与反作用、转折、可观察结果和退出状态；支持一个事件跨多场或一场承载多个连续事件。每场包含可见动作、自然可表演对白、结构化内外景、地点和时段，并使用正式 characterKey 标记对白和表演人物。标题、目标、进入/退出状态和转折由正式上游内容锁定的部分必须保留；逐场 summary、entryText、exitText 必须与本场实际元素一致，不能提前复制事件最终结果。只允许使用 informationBoundary 和 Canon Revision 中当前集可用的信息，严禁提前写入后续集首次揭示的事实、证据、道具或关系变化。文学剧本不得混入景别、运镜、分镜或生成提示词。保存后立即形成版本化正式创作文档，随后必须调用 screenplay.check_quality 审查实际保存版本并返修；不创建后台任务、子 Agent、待确认候选，也不创建下一集或其他集。每轮最多首次保存加两轮返修，每次版本使用不同且稳定的 changeKey。',
         inputSchema: screenplaySaveEpisodeArgumentsSchema.shape,
       },
       async (arguments_) =>
-        runTool(() => {
+        runTool(async () => {
           capability.screenplaySaveAttempts += 1;
-          if (capability.screenplaySaveAttempts > 2) {
+          if (capability.screenplaySaveAttempts > MAX_SCREENPLAY_SAVE_ATTEMPTS) {
             throw new ProjectAgentToolError(
               'SCREENPLAY_SAVE_RETRY_LIMIT_REACHED',
-              '本轮分集剧本已尝试保存两次。请停止重试并向用户说明未完成。',
+              '本轮已完成首次保存和两轮返修。请停止重试并向用户说明仍未通过的问题。',
             );
           }
           const context = capability.screenplayContext;
@@ -1110,20 +1160,78 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               `本轮读取的是第 ${String(context.episodeNumber)} 集，不能保存第 ${String(arguments_.episodeNumber)} 集。`,
             );
           }
-          return mainAgentScreenplay.saveEpisode(arguments_, context.expectedCurrentVersionId);
+          const result = await mainAgentScreenplay.saveEpisode(
+            arguments_,
+            context.expectedCurrentVersionId,
+          );
+          await refreshScreenplayCapability(
+            capability,
+            creativeDocuments,
+            arguments_.episodeNumber,
+          );
+          return {
+            ...result,
+            nextRequiredAction: '调用 screenplay.check_quality 审查刚保存的正式版本。',
+          };
         }),
     );
     server.registerTool(
       'screenplay.check_quality',
       {
         description:
-          '读取最新正式剧本的质量门结果：全剧覆盖、P0/P1/P2 问题、分集时长风险、上游版本失效和七类连续性账。保存剧本后调用一次；P0 必须修复，P1/P2 要向用户说明。',
+          '审查刚刚保存的正式剧本版本，而不是保存前草稿。返回当前集完整可编辑正文、Canon Revision、七类连续性账、P0/P1/P2、是否必须返修和剩余返修次数。当前集 P0/P1 必须修复，可修复 P2 也应处理；修复后再次调用。全剧未写完是全局覆盖问题，不阻止单集验收。只有 episodeAccepted=true 才能向用户声称本集完成。',
         inputSchema: {},
       },
       async () =>
         runTool(async () => {
+          const episodeNumber = capability.screenplayContext?.episodeNumber;
+          if (episodeNumber === undefined) {
+            throw new ProjectAgentToolError(
+              'SCREENPLAY_CONTEXT_REQUIRED',
+              '请先读取本集上下文并保存正式剧本，再执行质量检查。',
+            );
+          }
           const context = await creativeDocuments.readSeriesContext();
-          return context.screenplayQuality;
+          const knowledge = await storyKnowledge.getSnapshot({ worldOrdinal: episodeNumber });
+          const current = context.screenplays.find(
+            (document) => document.current.content.episodeNumber === episodeNumber,
+          );
+          if (current === undefined) {
+            throw new ProjectAgentToolError(
+              'SCREENPLAY_EPISODE_REQUIRED',
+              `第 ${String(episodeNumber)} 集还没有正式剧本，无法检查。`,
+            );
+          }
+          const editable = createEditableCreativeScreenplayEpisode(current);
+          capability.screenplayContext = {
+            editableContent: editable.editableContent,
+            episodeNumber,
+            expectedCurrentVersionId: editable.versionId ?? null,
+            revisionTargets: editable.revisionTargets,
+          };
+          const episodeFindings = context.screenplayQuality.findings.filter(
+            (finding) => finding.episodeNumber === episodeNumber,
+          );
+          const episodeReport = context.screenplayQuality.episodeReports.find(
+            (report) => report.episodeNumber === episodeNumber,
+          );
+          const repairRequired = episodeFindings.length > 0 || episodeReport?.status !== 'ready';
+          return {
+            ...context.screenplayQuality,
+            canon: compactStoryKnowledgeForScreenplay(knowledge.snapshot),
+            currentEpisode: editable,
+            episodeAccepted: !repairRequired,
+            episodeFindings,
+            episodeNumber,
+            globalFindings: context.screenplayQuality.findings.filter(
+              (finding) => finding.episodeNumber === null,
+            ),
+            remainingRepairAttempts: Math.max(
+              0,
+              MAX_SCREENPLAY_SAVE_ATTEMPTS - capability.screenplaySaveAttempts,
+            ),
+            repairRequired,
+          };
         }),
     );
     server.registerTool(
@@ -1839,6 +1947,98 @@ function distanceToDialogueIndex(value: unknown, target: number): number {
       .filter((entry): entry is number => typeof entry === 'number' && Number.isInteger(entry))
       .map((entry) => Math.abs(entry - target)),
   );
+}
+
+async function refreshScreenplayCapability(
+  capability: ProjectCapability,
+  creativeDocuments: ProjectCreativeDocumentToolService,
+  episodeNumber: number,
+): Promise<void> {
+  const series = await creativeDocuments.readSeriesContext();
+  const current = series.screenplays.find(
+    (document) => document.current.content.episodeNumber === episodeNumber,
+  );
+  if (current === undefined) {
+    throw new ProjectAgentToolError(
+      'SCREENPLAY_SAVE_NOT_VISIBLE',
+      `第 ${String(episodeNumber)} 集保存成功后未能读取正式版本。`,
+    );
+  }
+  const editable = createEditableCreativeScreenplayEpisode(current);
+  capability.screenplayContext = {
+    editableContent: editable.editableContent,
+    episodeNumber,
+    expectedCurrentVersionId: editable.versionId ?? null,
+    revisionTargets: editable.revisionTargets,
+  };
+}
+
+export function compactStoryKnowledgeForScreenplay(snapshot: StoryKnowledgeSnapshot) {
+  const nodeName = new Map(snapshot.nodes.map((node) => [node.nodeId, node.displayName]));
+  const displayNode = (nodeId: string | null): string | null =>
+    nodeId === null ? null : (nodeName.get(nodeId) ?? '未命名正式实体');
+  const factValue = (fact: StoryKnowledgeSnapshot['facts'][number]): string | number | boolean => {
+    if (fact.value.kind === 'node_ref') return displayNode(fact.value.nodeId) ?? '未命名正式实体';
+    return fact.value.value;
+  };
+  const activeFacts = snapshot.facts
+    .filter((fact) => fact.reviewStatus === 'accepted')
+    .slice(0, 500)
+    .map((fact) => ({
+      assertionKind: fact.assertionKind,
+      predicate: fact.predicateKey,
+      subject: displayNode(fact.subjectNodeId) ?? '未命名正式实体',
+      value: factValue(fact),
+      worldRange: {
+        endOrdinal: fact.effectiveEndOrdinal,
+        startOrdinal: fact.worldRange.startOrdinal,
+      },
+    }));
+  return {
+    activeFacts,
+    counts: {
+      acceptedFacts: snapshot.facts.filter((fact) => fact.reviewStatus === 'accepted').length,
+      events: snapshot.events.length,
+      nodes: snapshot.nodes.length,
+      relationships: snapshot.relationships.length,
+    },
+    events: snapshot.events.slice(0, 300).map((event) => ({
+      eventType: event.eventTypeKey,
+      location: displayNode(event.locationNodeId),
+      participants: event.participants.map((participant) => ({
+        name: displayNode(participant.nodeId) ?? '未命名正式实体',
+        role: participant.roleKey,
+      })),
+      summary: event.summary,
+      title: event.title,
+      worldRange: event.worldRange,
+    })),
+    nodes: snapshot.nodes.slice(0, 300).map((node) => ({
+      description: node.description,
+      name: node.displayName,
+      type: node.nodeTypeKey,
+    })),
+    relationships: snapshot.relationships.slice(0, 300).map((relationship) => ({
+      description: relationship.description,
+      name: relationship.displayName,
+      participants: relationship.participants.map((participant) => ({
+        name: displayNode(participant.nodeId) ?? '未命名正式实体',
+        role: participant.roleKey,
+      })),
+      type: relationship.relationshipTypeKey,
+    })),
+    revision: {
+      revisionId: snapshot.revision.revisionId,
+      sequence: snapshot.revision.sequence,
+      status: snapshot.revision.status,
+    },
+    truncated:
+      snapshot.facts.length > 500 ||
+      snapshot.events.length > 300 ||
+      snapshot.nodes.length > 300 ||
+      snapshot.relationships.length > 300,
+    worldOrdinal: snapshot.worldOrdinal,
+  };
 }
 
 export function compactCharacterContext(

@@ -15,6 +15,8 @@ import {
   type NarrativeCommitMainAgentScreenplayEpisodeRequest,
   type ProjectDetails,
   type ScreenplayQualityReport,
+  type StoryKnowledgeProjectHead,
+  type StoryKnowledgeSnapshot,
 } from '@narrativeos/contracts';
 
 import {
@@ -29,12 +31,25 @@ interface ProjectReader {
   openProject(projectId: string): Promise<ProjectDetails>;
 }
 
+interface StoryKnowledgeReader {
+  getSnapshot(input: {
+    readonly branchId: string;
+    readonly projectId: string;
+    readonly revisionId?: string | undefined;
+    readonly worldOrdinal: number;
+  }): Promise<StoryKnowledgeSnapshot>;
+  initializeProject(projectId: string): Promise<StoryKnowledgeProjectHead>;
+}
+
+const LATEST_WORLD_ORDINAL = 2_147_483_647;
+
 type StorylineDocument = ReturnType<typeof episodeStorylineCreativeDocumentSchema.parse>;
 
 export class ScreenplayDocumentService {
   public constructor(
     private readonly documents: CreativeDocumentService,
     private readonly projects: ProjectReader,
+    private readonly knowledge?: StoryKnowledgeReader,
   ) {}
 
   public async read(projectId: string): Promise<readonly EpisodeScreenplayCreativeDocument[]> {
@@ -123,6 +138,7 @@ export class ScreenplayDocumentService {
         `正式故事中没有第 ${String(draft.episodeNumber)} 集。`,
       );
     }
+    const knowledgeSnapshot = await this.#readKnowledgeSnapshot(input.projectId);
     const content = normalizeEpisodeContent(
       draft,
       storyEpisode,
@@ -130,8 +146,10 @@ export class ScreenplayDocumentService {
       storyline,
       project,
       new Set(characterContent.characters.map((character) => character.characterKey)),
+      knowledgeSnapshot?.revision.revisionId ?? null,
     );
     assertNoPrematureReveals(storyContent.completeStory, content);
+    assertNoHardScreenplayDefects(content);
     const commit = await this.documents.commit({
       authorType: 'agent',
       changeSet: {
@@ -176,7 +194,7 @@ export class ScreenplayDocumentService {
   }
 
   public async checkQuality(projectId: string): Promise<ScreenplayQualityReport> {
-    const [project, story, characters, relationships, storylineDocuments, screenplays] =
+    const [project, story, characters, relationships, storylineDocuments, screenplays, knowledge] =
       await Promise.all([
         this.projects.openProject(projectId),
         this.documents.getCurrentByKey(projectId, 'story_design', 'main'),
@@ -184,6 +202,7 @@ export class ScreenplayDocumentService {
         this.documents.getCurrentByKey(projectId, 'character_relationships', 'main'),
         this.documents.listCurrentByType(projectId, 'episode_storyline'),
         this.read(projectId),
+        this.#readKnowledgeSnapshot(projectId),
       ]);
     const targetEpisodes =
       project.deliveryClassification.structure.kind === 'series'
@@ -228,6 +247,24 @@ export class ScreenplayDocumentService {
     );
     for (const screenplay of screenplays) {
       const episodeNumber = screenplay.current.content.episodeNumber;
+      if (
+        knowledge !== null &&
+        screenplay.current.content.knowledgeRevisionId !== knowledge.revision.revisionId
+      ) {
+        findings.push({
+          code: 'SCREENPLAY_KNOWLEDGE_REVISION_STALE',
+          episodeNumber,
+          evidence:
+            screenplay.current.content.knowledgeRevisionId === null ||
+            screenplay.current.content.knowledgeRevisionId === undefined
+              ? '该剧本没有绑定创作时使用的 Canon Revision。'
+              : '该剧本绑定的 Canon Revision 已不是当前正式版本。',
+          message: `第 ${String(episodeNumber)} 集没有经过当前知识图谱版本核对。`,
+          recommendation: '重新读取当前 Canon Revision，核对七类连续性账并保存新的正式剧本版本。',
+          sceneKey: null,
+          severity: 'P0',
+        });
+      }
       for (const dependencyItem of screenplay.current.dependencies) {
         const currentVersionId = currentDependencies.get(dependencyItem.targetDocumentId);
         if (currentVersionId !== undefined && currentVersionId !== dependencyItem.targetVersionId) {
@@ -273,6 +310,16 @@ export class ScreenplayDocumentService {
       ledgers: buildLedgers(storylineDocuments, screenplays),
       status: findingCounts.P0 > 0 ? 'blocked' : findingCounts.P1 > 0 ? 'needs_revision' : 'ready',
     };
+  }
+
+  async #readKnowledgeSnapshot(projectId: string): Promise<StoryKnowledgeSnapshot | null> {
+    if (this.knowledge === undefined) return null;
+    const head = await this.knowledge.initializeProject(projectId);
+    return this.knowledge.getSnapshot({
+      branchId: head.branchId,
+      projectId,
+      worldOrdinal: LATEST_WORLD_ORDINAL,
+    });
   }
 }
 
@@ -511,11 +558,19 @@ function normalizeEpisodeContent(
   storyline: StorylineDocument,
   project: ProjectDetails,
   characterKeys: ReadonlySet<string>,
+  knowledgeRevisionId: string | null,
 ): EpisodeScreenplayDocumentContent {
   const events = storyline.current.content.events.toSorted(
     (left, right) => left.sequenceInEpisode - right.sequenceInEpisode,
   );
   const eventOrder = new Map(events.map((event, index) => [event.eventKey, index]));
+  const lastSceneIndexByEvent = new Map<string, number>();
+  draft.scenes.forEach((scene, sceneIndex) => {
+    const eventKeys =
+      scene.storylineEventKeys ??
+      (scene.storylineEventKey === undefined ? [] : [scene.storylineEventKey]);
+    for (const eventKey of eventKeys) lastSceneIndexByEvent.set(eventKey, sceneIndex);
+  });
   const seenSceneKeys = new Set<string>();
   let latestEventOrder = 0;
   const coveredEvents = new Set<string>();
@@ -586,22 +641,29 @@ function normalizeEpisodeContent(
       }
     }
     const heading = parseHeading(scene.heading);
+    const firstElementText = screenplayElementText(scene.elements[0]!);
+    const lastElementText = screenplayElementText(scene.elements.at(-1)!);
+    const concludesMappedEvents = eventKeys.every(
+      (eventKey) => lastSceneIndexByEvent.get(eventKey) === sceneIndex,
+    );
     return {
       elements: scene.elements,
-      entryText: scene.entryText || mappedEvents[0]!.trigger,
-      exitText: scene.exitText || mappedEvents.at(-1)!.outcome,
+      entryText: scene.entryText || firstElementText,
+      exitText: scene.exitText || lastElementText,
       heading: scene.heading,
       interiorExterior: scene.interiorExterior ?? heading.interiorExterior,
       location: scene.location ?? heading.location,
       objective: mappedEvents.map((event) => event.objective).join('；'),
       obstacle: mappedEvents.map((event) => event.stakes).join('；'),
-      outcome: mappedEvents.map((event) => event.outcome).join('；'),
+      outcome: scene.exitText || lastElementText,
       productionNotes: scene.productionNotes,
       sceneKey,
       storylineEventKeys: eventKeys,
       summary: scene.summary,
       timeOfDay: scene.timeOfDay ?? heading.timeOfDay,
-      turn: mappedEvents.map((event) => event.turn).join('；'),
+      turn: concludesMappedEvents
+        ? mappedEvents.map((event) => event.turn).join('；')
+        : scene.summary,
     };
   });
   const missingEvents = events
@@ -627,6 +689,7 @@ function normalizeEpisodeContent(
     episodeNumber: storyEpisode.episodeNumber,
     episodeObjective: storyEpisode.episodeGoal,
     exitState: storyEpisode.stateChange,
+    knowledgeRevisionId,
     nextQuestion: storyEpisode.closingHook,
     scenes,
     seasonNumber:
@@ -719,13 +782,19 @@ function countElements(content: EpisodeScreenplayDocumentContent) {
     );
 }
 
+function screenplayElementText(
+  element: EpisodeScreenplayDocumentContent['scenes'][number]['elements'][number],
+): string {
+  return element.kind === 'performance' ? element.note : element.text;
+}
+
 function inspectEpisode(
   content: EpisodeScreenplayDocumentContent,
   findings: ScreenplayQualityReport['findings'][number][],
 ): void {
   const estimated = estimateDuration(content);
   const ratio = estimated / content.targetDurationSeconds;
-  if (ratio < 0.55 || ratio > 1.6) {
+  if (ratio < 0.85 || ratio > 1.15) {
     findings.push({
       code: 'SCREENPLAY_DURATION_RISK',
       episodeNumber: content.episodeNumber,
@@ -739,7 +808,39 @@ function inspectEpisode(
       severity: 'P1',
     });
   }
+  inspectTimeline(content, findings);
+  inspectEpisodeEnding(content, findings);
+  const counts = countElements(content);
+  if (content.targetDurationSeconds >= 120 && counts.dialogues < 2) {
+    findings.push({
+      code: 'SCREENPLAY_AUDIBLE_DRAMA_THIN',
+      episodeNumber: content.episodeNumber,
+      evidence: `目标 ${String(content.targetDurationSeconds)} 秒，整集只有 ${String(counts.dialogues)} 条结构化对白或旁白。`,
+      message: '可听见的人物表达与互动层过薄，当前更像动作梗概。',
+      recommendation:
+        '只在人物争夺、试探、隐瞒、决定或关系变化处补充自然可表演的对白，不要用说明台词灌水。',
+      sceneKey: null,
+      severity: 'P1',
+    });
+  }
   for (const scene of content.scenes) {
+    inspectRepeatedActions(content.episodeNumber, scene, findings);
+    const visibleSceneText = scene.elements.map(screenplayElementText).join('\n');
+    if (
+      scene.exitText.length >= 8 &&
+      visibleSceneText.length >= 8 &&
+      textBigramSimilarity(scene.exitText, visibleSceneText) < 0.04
+    ) {
+      findings.push({
+        code: 'SCENE_EXIT_NOT_STAGED',
+        episodeNumber: content.episodeNumber,
+        evidence: `场景“${scene.heading}”的退出状态“${scene.exitText.slice(0, 120)}”没有在本场动作、对白或表演中出现。`,
+        message: '场景元数据提前宣告了正文没有发生的结果。',
+        recommendation: '让结果在本场通过可见行动发生，或把退出状态改为本场实际达到的状态。',
+        sceneKey: scene.sceneKey,
+        severity: 'P1',
+      });
+    }
     if (scene.location === '地点未明确' || scene.timeOfDay === '时间未明确') {
       findings.push({
         code: 'SCENE_HEADING_INCOMPLETE',
@@ -762,6 +863,22 @@ function inspectEpisode(
         severity: 'P1',
       });
     }
+    const authorIntrusion = scene.elements.find((element) =>
+      /(?:这是(?:关键)?反转|本集|下一集|第[一二三四五六七八九十百千\d]+集|观众此时|作者|编剧|阶段[一二三四五六七八九十\d]+)/u.test(
+        screenplayElementText(element),
+      ),
+    );
+    if (authorIntrusion !== undefined) {
+      findings.push({
+        code: 'SCREENPLAY_AUTHOR_INTRUSION',
+        episodeNumber: content.episodeNumber,
+        evidence: `场景“${scene.heading}”出现“${screenplayElementText(authorIntrusion).slice(0, 120)}”。`,
+        message: '文学剧本出现作者编号、制作阶段或替观众下结论的表达。',
+        recommendation: '改成角色能够表演、观众能够看见或听见的动作与对白。',
+        sceneKey: scene.sceneKey,
+        severity: 'P1',
+      });
+    }
     if (!scene.elements.some((element) => element.kind === 'performance')) {
       findings.push({
         code: 'SCENE_PERFORMANCE_LAYER_THIN',
@@ -774,6 +891,144 @@ function inspectEpisode(
       });
     }
   }
+}
+
+export function inspectScreenplayEpisodeQuality(
+  content: EpisodeScreenplayDocumentContent,
+): ScreenplayQualityReport['findings'] {
+  const findings: ScreenplayQualityReport['findings'][number][] = [];
+  inspectEpisode(content, findings);
+  return findings;
+}
+
+function assertNoHardScreenplayDefects(content: EpisodeScreenplayDocumentContent): void {
+  const findings: ScreenplayQualityReport['findings'][number][] = [];
+  inspectEpisode(content, findings);
+  const hard = findings.find((finding) => finding.severity === 'P0');
+  if (hard === undefined) return;
+  throw new CreativeDocumentError(
+    'VALIDATION_ERROR',
+    `${hard.message} ${hard.evidence} ${hard.recommendation}`,
+  );
+}
+
+function inspectTimeline(
+  content: EpisodeScreenplayDocumentContent,
+  findings: ScreenplayQualityReport['findings'][number][],
+): void {
+  let previous: {
+    readonly date: string;
+    readonly minutes: number;
+    readonly sceneKey: string;
+  } | null = null;
+  for (const scene of content.scenes) {
+    const text = [
+      scene.heading,
+      scene.timeOfDay,
+      scene.entryText,
+      scene.exitText,
+      ...scene.elements.map(screenplayElementText),
+    ].join('\n');
+    const dateMatches = [...text.matchAll(/(\d{1,2})月(\d{1,2})日/gu)];
+    const timeMatches = [...text.matchAll(/(?:^|[^\d])(\d{1,2})[：:](\d{2})(?!\d)/gu)];
+    const date = dateMatches.at(-1);
+    const time = timeMatches.at(-1);
+    if (date === undefined || time === undefined) continue;
+    const hours = Number(time[1]);
+    const minutes = Number(time[2]);
+    if (hours > 23 || minutes > 59) continue;
+    const current = {
+      date: `${date[1]}-${date[2]}`,
+      minutes: hours * 60 + minutes,
+      sceneKey: scene.sceneKey,
+    };
+    if (previous !== null && previous.date === current.date && current.minutes < previous.minutes) {
+      findings.push({
+        code: 'SCREENPLAY_TIME_REGRESSION',
+        episodeNumber: content.episodeNumber,
+        evidence: `同为 ${current.date.replace('-', '月')}日，场景 ${previous.sceneKey} 的时间晚于场景 ${current.sceneKey}，但剧本仍按当前顺序推进。`,
+        message: '同一天内的明确钟点发生倒退，时间线无法成立。',
+        recommendation: '修正日期或钟点；若跨午夜，必须明确写出次日日期和跨夜依据。',
+        sceneKey: current.sceneKey,
+        severity: 'P0',
+      });
+    }
+    previous = current;
+  }
+}
+
+function inspectEpisodeEnding(
+  content: EpisodeScreenplayDocumentContent,
+  findings: ScreenplayQualityReport['findings'][number][],
+): void {
+  const lastScene = content.scenes.at(-1);
+  if (lastScene === undefined) return;
+  const endingText = normalizeRevealText(
+    [lastScene.exitText, lastScene.summary, ...lastScene.elements.map(screenplayElementText)].join(
+      '\n',
+    ),
+  );
+  const missingMarkers = extractRevealMarkers(content.nextQuestion).filter(
+    (marker) => !containsRevealMarker(endingText, marker),
+  );
+  if (missingMarkers.length === 0) return;
+  findings.push({
+    code: 'SCREENPLAY_END_HOOK_NOT_STAGED',
+    episodeNumber: content.episodeNumber,
+    evidence: `正式结尾钩子包含“${missingMarkers.slice(0, 3).join('、')}”，但最后一场的动作、对白和退出状态没有呈现。`,
+    message: '结尾钩子与实际最后一场不一致。',
+    recommendation: '让钩子通过最后一个动作、声音、决定或画面真实发生，不能只存在于上游摘要。',
+    sceneKey: lastScene.sceneKey,
+    severity: 'P1',
+  });
+}
+
+function inspectRepeatedActions(
+  episodeNumber: number,
+  scene: EpisodeScreenplayDocumentContent['scenes'][number],
+  findings: ScreenplayQualityReport['findings'][number][],
+): void {
+  const actions = scene.elements.filter(
+    (element): element is Extract<typeof element, { readonly kind: 'action' }> =>
+      element.kind === 'action',
+  );
+  for (let leftIndex = 0; leftIndex < actions.length; leftIndex += 1) {
+    for (let rightIndex = leftIndex + 1; rightIndex < actions.length; rightIndex += 1) {
+      const left = actions[leftIndex]!.text;
+      const right = actions[rightIndex]!.text;
+      if (Math.min(left.length, right.length) < 10 || textBigramSimilarity(left, right) < 0.55) {
+        continue;
+      }
+      findings.push({
+        code: 'SCREENPLAY_REPEATED_ACTION',
+        episodeNumber,
+        evidence: `同一场内动作近似重复：“${left.slice(0, 80)}”／“${right.slice(0, 80)}”。`,
+        message: '重复动作没有产生新的阻力、信息或状态变化。',
+        recommendation: '合并重复动作，或让后一次行动产生明确反作用和新的结果。',
+        sceneKey: scene.sceneKey,
+        severity: 'P2',
+      });
+      return;
+    }
+  }
+}
+
+function textBigramSimilarity(left: string, right: string): number {
+  const grams = (value: string): Set<string> => {
+    const normalized = normalizeRevealText(value);
+    const result = new Set<string>();
+    for (let index = 0; index < normalized.length - 1; index += 1) {
+      result.add(normalized.slice(index, index + 2));
+    }
+    return result;
+  };
+  const leftGrams = grams(left);
+  const rightGrams = grams(right);
+  const union = new Set([...leftGrams, ...rightGrams]);
+  if (union.size === 0) return 0;
+  let intersection = 0;
+  for (const gram of leftGrams) if (rightGrams.has(gram)) intersection += 1;
+  return intersection / union.size;
 }
 
 function estimateDuration(content: EpisodeScreenplayDocumentContent): number {
@@ -803,11 +1058,16 @@ function buildLedgers(
   storylineDocuments: readonly CreativeDocument[],
   screenplays: readonly EpisodeScreenplayCreativeDocument[],
 ): ScreenplayQualityReport['ledgers'] {
-  const sceneByEvent = new Map<string, string>();
+  const sceneByEvent = new Map<string, { readonly evidence: string; readonly sceneKey: string }>();
   for (const screenplay of screenplays) {
     for (const scene of screenplay.current.content.scenes) {
       for (const eventKey of scene.storylineEventKeys) {
-        if (!sceneByEvent.has(eventKey)) sceneByEvent.set(eventKey, scene.sceneKey);
+        if (!sceneByEvent.has(eventKey)) {
+          sceneByEvent.set(eventKey, {
+            evidence: scene.elements.map(screenplayElementText).join(' ').slice(0, 900),
+            sceneKey: scene.sceneKey,
+          });
+        }
       }
     }
   }
@@ -815,13 +1075,15 @@ function buildLedgers(
   for (const raw of storylineDocuments) {
     const storyline = episodeStorylineCreativeDocumentSchema.parse(raw);
     for (const event of storyline.current.content.events) {
-      const sceneKey = sceneByEvent.get(event.eventKey) ?? event.eventKey;
+      const realized = sceneByEvent.get(event.eventKey);
+      if (realized === undefined) continue;
+      const sceneKey = realized.sceneKey;
       for (const change of event.stateChanges) {
         ledgers.push({
           after: change.after,
           before: change.before,
           episodeNumber: event.episodeNumber,
-          evidence: `${event.title}：${event.action}`,
+          evidence: `${event.title}｜实际剧本：${realized.evidence}`,
           kind: ledgerKind(change.kind),
           sceneKey,
         });
@@ -832,7 +1094,7 @@ function buildLedgers(
             after: `${update.characterKey} 获知：${learned}`,
             before: null,
             episodeNumber: event.episodeNumber,
-            evidence: `${event.title}：${event.outcome}`,
+            evidence: `${event.title}｜实际剧本：${realized.evidence}`,
             kind: 'information',
             sceneKey,
           });
@@ -843,7 +1105,7 @@ function buildLedgers(
           after: `观众获知：${fact}`,
           before: null,
           episodeNumber: event.episodeNumber,
-          evidence: `${event.title}：${event.outcome}`,
+          evidence: `${event.title}｜实际剧本：${realized.evidence}`,
           kind: 'information',
           sceneKey,
         });

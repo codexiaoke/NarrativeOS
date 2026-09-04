@@ -153,6 +153,7 @@ export const episodeScreenplayDocumentContentSchema = z
     episodeNumber: z.number().int().min(1).max(1_000),
     episodeObjective: z.string().trim().min(1).max(1_000),
     exitState: z.string().trim().min(1).max(1_200),
+    knowledgeRevisionId: z.uuid().nullable().optional(),
     nextQuestion: z.string().trim().min(1).max(800),
     scenes: z.array(episodeScreenplaySceneContentSchema).min(1).max(200),
     seasonNumber: z.number().int().min(1).max(99),

@@ -460,11 +460,12 @@ export async function createKernelService(options: {
     documents: creativeDocuments,
     projects: workspaceProjects,
   });
+  const storyKnowledge = new StoryKnowledgeService(workspaceProjects);
   const screenplayDocuments = createScreenplayDocumentService({
     documents: creativeDocuments,
+    knowledge: storyKnowledge,
     projects: workspaceProjects,
   });
-  const storyKnowledge = new StoryKnowledgeService(workspaceProjects);
   const artifacts = await createArtifactService({
     logger: options.logger,
     projectScopes: workspaceProjects,

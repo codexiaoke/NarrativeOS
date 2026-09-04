@@ -182,6 +182,19 @@ test('keeps packaged skill manifests synchronized with the runtime whitelist', a
   }
 });
 
+test('requires the screenplay skill to audit Canon continuity and repair the saved version', async () => {
+  const skillRoot = new URL('../../../resources/dsh/skills/screenplay-writing/', import.meta.url);
+  const skillDocument = await readFile(new URL('SKILL.md', skillRoot), 'utf8');
+
+  expect(skillDocument).toContain('知识图谱快照、Canon Revision、七类连续性约束');
+  expect(skillDocument).toContain('前 0—8 秒');
+  expect(skillDocument).toContain('单集十问');
+  expect(skillDocument).toContain('保存后的正式版本');
+  expect(skillDocument).toContain('P0 或可修复 P1');
+  expect(skillDocument).toContain('episodeAccepted=true');
+  expect(skillDocument).toContain('首次保存 + 两轮返修');
+});
+
 function modelConfigurationProvider(settings: TextModelSettings = TEST_SETTINGS) {
   return { get: vi.fn(async () => settings) };
 }

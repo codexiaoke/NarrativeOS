@@ -7,6 +7,7 @@ import type { ProjectScopeResolver } from './application/ports';
 import { CharacterDocumentService } from './application/character-document-service';
 import { CharacterVisualDocumentService } from './application/character-visual-document-service';
 import type { PromptAssetService } from '../prompt-asset';
+import type { StoryKnowledgeService } from '../story-knowledge';
 import { StoryDocumentService } from './application/story-document-service';
 import { StorylineDocumentService } from './application/storyline-document-service';
 import { ScreenplayDocumentService } from './application/screenplay-document-service';
@@ -85,9 +86,10 @@ export function createStorylineDocumentService(options: {
 
 export function createScreenplayDocumentService(options: {
   readonly documents: CreativeDocumentService;
+  readonly knowledge?: StoryKnowledgeService;
   readonly projects: ProjectScopeResolver & {
     openProject(projectId: string): Promise<ProjectDetails>;
   };
 }): ScreenplayDocumentService {
-  return new ScreenplayDocumentService(options.documents, options.projects);
+  return new ScreenplayDocumentService(options.documents, options.projects, options.knowledge);
 }
