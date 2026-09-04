@@ -131,6 +131,7 @@ export class ScreenplayDocumentService {
       project,
       new Set(characterContent.characters.map((character) => character.characterKey)),
     );
+    assertNoPrematureReveals(storyContent.completeStory, content);
     const commit = await this.documents.commit({
       authorType: 'agent',
       changeSet: {
@@ -199,6 +200,10 @@ export class ScreenplayDocumentService {
       };
     }
     const findings: ScreenplayQualityReport['findings'][number][] = [];
+    const completeStory =
+      story === undefined
+        ? null
+        : storyDocumentContentSchema.parse(story.current.content).completeStory;
     if (screenplays.length < targetEpisodes) {
       const missing = Array.from({ length: targetEpisodes }, (_, index) => index + 1).filter(
         (episodeNumber) =>
@@ -238,6 +243,9 @@ export class ScreenplayDocumentService {
         }
       }
       inspectEpisode(screenplay.current.content, findings);
+      if (completeStory !== null) {
+        inspectPrematureReveals(completeStory, screenplay.current.content, findings);
+      }
     }
     const episodeReports = screenplays.map((screenplay) => {
       const content = screenplay.current.content;
@@ -266,6 +274,196 @@ export class ScreenplayDocumentService {
       status: findingCounts.P0 > 0 ? 'blocked' : findingCounts.P1 > 0 ? 'needs_revision' : 'ready',
     };
   }
+}
+
+const REVEAL_ENTITY_SUFFIXES = [
+  '申请表',
+  '校验卡',
+  '工号贴',
+  '水位线',
+  '传呼机',
+  '申请',
+  '回执',
+  '车票',
+  '药包',
+  '雨伞',
+  '磁带',
+  '留言',
+  '号码',
+  '索引',
+  '记录',
+  '日志',
+  '名单',
+  '证词',
+  '广播',
+  '硬盘',
+  '档案',
+  '戒指',
+  '饭盒',
+  '扇区',
+  '照片',
+  '钥匙',
+  '手表',
+  '发卡',
+] as const;
+
+interface FutureRevealSource {
+  readonly episodeNumber: number;
+  readonly texts: readonly string[];
+}
+
+export interface PrematureRevealMatch {
+  readonly episodeNumber: number;
+  readonly marker: string;
+}
+
+export function findPrematureRevealMatches(
+  allowedTexts: readonly string[],
+  futureSources: readonly FutureRevealSource[],
+  screenplayTexts: readonly string[],
+): readonly PrematureRevealMatch[] {
+  const allowed = normalizeRevealText(allowedTexts.join('\n'));
+  const screenplay = normalizeRevealText(screenplayTexts.join('\n'));
+  const matches = new Map<string, PrematureRevealMatch>();
+  for (const source of futureSources) {
+    for (const marker of source.texts.flatMap(extractRevealMarkers)) {
+      if (allowed.includes(marker) || !screenplay.includes(marker)) continue;
+      const current = matches.get(marker);
+      if (current === undefined || source.episodeNumber < current.episodeNumber) {
+        matches.set(marker, { episodeNumber: source.episodeNumber, marker });
+      }
+    }
+  }
+  return [...matches.values()]
+    .filter(
+      (candidate) =>
+        ![...matches.keys()].some(
+          (marker) => marker !== candidate.marker && marker.includes(candidate.marker),
+        ),
+    )
+    .toSorted(
+      (left, right) =>
+        left.episodeNumber - right.episodeNumber || right.marker.length - left.marker.length,
+    );
+}
+
+function assertNoPrematureReveals(
+  story: CompleteStoryDocument,
+  content: EpisodeScreenplayDocumentContent,
+): void {
+  const matches = prematureRevealMatches(story, content);
+  if (matches.length === 0) return;
+  const evidence = matches
+    .slice(0, 6)
+    .map((match) => `“${match.marker}”（第 ${String(match.episodeNumber)} 集首次揭示）`)
+    .join('、');
+  throw new CreativeDocumentError(
+    'VALIDATION_ERROR',
+    `第 ${String(content.episodeNumber)} 集提前使用了后续信息：${evidence}。请从动作、对白、表演、场景说明和制作提示中全部移除。`,
+  );
+}
+
+function inspectPrematureReveals(
+  story: CompleteStoryDocument,
+  content: EpisodeScreenplayDocumentContent,
+  findings: ScreenplayQualityReport['findings'][number][],
+): void {
+  for (const match of prematureRevealMatches(story, content).slice(0, 12)) {
+    findings.push({
+      code: 'SCREENPLAY_PREMATURE_REVEAL',
+      episodeNumber: content.episodeNumber,
+      evidence: `剧本出现“${match.marker}”，正式故事在第 ${String(match.episodeNumber)} 集才首次揭示。`,
+      message: '本集提前使用了后续信息、证据或道具。',
+      recommendation: '从动作、对白、表演、场景说明和制作提示中全部移除，只保留本集已成立的信息。',
+      sceneKey: null,
+      severity: 'P0',
+    });
+  }
+}
+
+function prematureRevealMatches(
+  story: CompleteStoryDocument,
+  content: EpisodeScreenplayDocumentContent,
+): readonly PrematureRevealMatch[] {
+  const allowedEpisodes = story.episodes.filter(
+    (episode) => episode.episodeNumber <= content.episodeNumber,
+  );
+  const futureEpisodes = story.episodes.filter(
+    (episode) => episode.episodeNumber > content.episodeNumber,
+  );
+  return findPrematureRevealMatches(
+    allowedEpisodes.flatMap(episodeRevealTexts),
+    [
+      ...futureEpisodes.map((episode) => ({
+        episodeNumber: episode.episodeNumber,
+        texts: episodeRevealTexts(episode),
+      })),
+      ...story.causalSpine.setupPayoffs
+        .filter((item) => item.introducedInEpisode > content.episodeNumber)
+        .map((item) => ({ episodeNumber: item.introducedInEpisode, texts: [item.setup] })),
+    ],
+    screenplayTextParts(content),
+  );
+}
+
+function episodeRevealTexts(episode: CompleteStoryDocument['episodes'][number]): readonly string[] {
+  return [
+    episode.openingHook,
+    episode.episodeGoal,
+    episode.complication,
+    episode.revelation,
+    episode.decision,
+    episode.stateChange,
+    episode.closingHook,
+    episode.synopsis,
+  ];
+}
+
+function screenplayTextParts(content: EpisodeScreenplayDocumentContent): readonly string[] {
+  return content.scenes.flatMap((scene) => [
+    scene.heading,
+    scene.location,
+    scene.summary,
+    scene.entryText,
+    scene.exitText,
+    scene.productionNotes,
+    ...scene.elements.map((element) =>
+      element.kind === 'performance' ? element.note : element.text,
+    ),
+  ]);
+}
+
+function extractRevealMarkers(text: string): readonly string[] {
+  const normalized = normalizeRevealText(text);
+  const markers = new Set<string>();
+  for (const suffix of REVEAL_ENTITY_SUFFIXES) {
+    let fromIndex = 0;
+    while (fromIndex < normalized.length) {
+      const index = normalized.indexOf(suffix, fromIndex);
+      if (index < 0) break;
+      const prefixChunk = normalized
+        .slice(Math.max(0, index - 8), index)
+        .match(/[\p{Script=Han}]+$/u)?.[0];
+      for (
+        let prefixLength = 1;
+        prefixLength <= Math.min(4, prefixChunk?.length ?? 0);
+        prefixLength += 1
+      ) {
+        const prefix = prefixChunk!.slice(-prefixLength);
+        if (/^[的了在有将把被与和从到向为是就又才]$/u.test(prefix[0]!)) continue;
+        markers.add(`${prefix}${suffix}`);
+      }
+      fromIndex = index + suffix.length;
+    }
+  }
+  for (const match of normalized.matchAll(/(?:[A-Z]{1,4}[-_.]\d{1,4}|\d{4,})/gu)) {
+    markers.add(match[0]);
+  }
+  return [...markers].filter((marker) => marker.length >= 3);
+}
+
+function normalizeRevealText(text: string): string {
+  return text.normalize('NFKC').replace(/[\s\p{Punctuation}\p{Symbol}]+/gu, '');
 }
 
 function normalizeEpisodeContent(
