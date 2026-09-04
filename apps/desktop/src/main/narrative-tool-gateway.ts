@@ -14,6 +14,8 @@ import {
   worldBuildingProposalSchema,
   type MainAgentCharacterDesignContent,
   type MainAgentScreenplayEpisodeDraft,
+  type MainAgentStorylineDesignContent,
+  type StoryCreativeDocument,
   type StoryKnowledgeSnapshot,
   type StoryAgentProvider,
   type TextModelSettings,
@@ -160,6 +162,7 @@ interface ProjectCapability {
   seriesStoryExists: boolean | null;
   seriesWorldMissing: boolean | null;
   storySaveAttempts: number;
+  storylineContextRead: boolean;
   storylineSaveAttempts: number;
   readonly toolScopeRefreshers: Set<() => void>;
 }
@@ -283,6 +286,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       seriesStoryExists: null,
       seriesWorldMissing: null,
       storySaveAttempts: 0,
+      storylineContextRead: false,
       storylineSaveAttempts: 0,
       toolScopeRefreshers: new Set(),
     };
@@ -301,6 +305,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.seriesStoryExists = null;
         capability.seriesWorldMissing = null;
         capability.storySaveAttempts = 0;
+        capability.storylineContextRead = false;
         capability.storylineSaveAttempts = 0;
         for (const refresh of capability.toolScopeRefreshers) refresh();
       },
@@ -797,28 +802,42 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       },
       async (arguments_) =>
         runTool(async () => {
+          assertStorylineContextAvailable(capability.storylineContextRead);
           const context = await mainAgentStoryline.readContext();
           const storylineDesign = await mainAgentStoryline.getDesign();
           const view = createStorylineContextView(
             storylineDesign,
             arguments_.focusEpisodeNumbers,
           );
+          capability.storylineContextRead = true;
+          const characterDesign =
+            context.characters === null || context.characterRelationships === null
+              ? null
+              : compactCharacterDesignForStoryline(
+                  {
+                    ...context.characters.current.content,
+                    ...context.characterRelationships.current.content,
+                  },
+                  arguments_.focusEpisodeNumbers,
+                  view.storylineDesign?.content.events ?? [],
+                );
+          const story =
+            context.story === null
+              ? null
+              : compactStoryForStoryline(
+                  context.story.current.content,
+                  arguments_.focusEpisodeNumbers,
+                );
           return {
+            revisionTargets: view.revisionTargets,
             nextRequiredAction:
               arguments_.focusEpisodeNumbers === undefined
                 ? '根据正式覆盖范围创建或追加故事线，并实际保存正式版本。'
                 : '这是局部修订任务。逐字段核对 revisionTargets.events[].current，并调用 storyline.revise_design 成功保存；只读取、分析或口头判断不算完成。',
-            characterDesign:
-              context.characters === null || context.characterRelationships === null
-                ? null
-                : {
-                    ...context.characters.current.content,
-                    ...context.characterRelationships.current.content,
-                  },
+            characterDesign,
             contractVersion: 2,
             project: context.project,
-            revisionTargets: view.revisionTargets,
-            story: context.story === null ? null : context.story.current.content,
+            story,
             storylineCoverage: view.storylineCoverage,
             storylineDesign: view.storylineDesign,
           };
@@ -2026,6 +2045,113 @@ function distanceToDialogueIndex(value: unknown, target: number): number {
       .filter((entry): entry is number => typeof entry === 'number' && Number.isInteger(entry))
       .map((entry) => Math.abs(entry - target)),
   );
+}
+
+export function assertStorylineContextAvailable(contextRead: boolean): void {
+  if (!contextRead) return;
+  throw new ProjectAgentToolError(
+    'STORYLINE_CONTEXT_ALREADY_LOADED',
+    '本轮已经读取过故事线上下文。目标事件已在返回结果最前面，不得重复读取；请直接按 revisionTargets 修订并保存。',
+  );
+}
+
+export function compactStoryForStoryline(
+  story: StoryCreativeDocument['current']['content'],
+  focusEpisodeNumbers: readonly number[] | undefined,
+) {
+  if (focusEpisodeNumbers === undefined) return story;
+  const visibleEpisodeNumbers = adjacentEpisodeNumbers(focusEpisodeNumbers);
+  return {
+    ...story,
+    completeStory: {
+      ...story.completeStory,
+      episodes: story.completeStory.episodes.filter((episode) =>
+        visibleEpisodeNumbers.has(episode.episodeNumber),
+      ),
+      seasons: story.completeStory.seasons?.filter((season) =>
+        [...visibleEpisodeNumbers].some(
+          (episodeNumber) =>
+            episodeNumber >= season.startEpisodeNumber &&
+            episodeNumber <= season.endEpisodeNumber,
+        ),
+      ),
+    },
+  };
+}
+
+export function compactCharacterDesignForStoryline(
+  design: MainAgentCharacterDesignContent,
+  focusEpisodeNumbers: readonly number[] | undefined,
+  visibleEvents: MainAgentStorylineDesignContent['events'],
+) {
+  if (focusEpisodeNumbers === undefined) return design;
+  const visibleEpisodeNumbers = adjacentEpisodeNumbers(focusEpisodeNumbers);
+  const firstVisibleEpisode = Math.min(...visibleEpisodeNumbers);
+  const lastVisibleEpisode = Math.max(...visibleEpisodeNumbers);
+  const relevantCharacterKeys = new Set(
+    visibleEvents.flatMap((event) => [
+      ...event.participants.map((participant) => participant.characterKey),
+      ...event.knowledgeChange.characterUpdates.map((update) => update.characterKey),
+      ...event.knowledgeChange.withheld.flatMap((item) => item.fromCharacterKeys),
+    ]),
+  );
+  for (const character of design.characters) {
+    if (character.role === 'protagonist') relevantCharacterKeys.add(character.characterKey);
+  }
+
+  const characters = design.characters
+    .filter((character) => relevantCharacterKeys.has(character.characterKey))
+    .map((character) => ({
+      ...character,
+      episodeStates: compactEpisodeHistory(
+        character.episodeStates,
+        firstVisibleEpisode,
+        lastVisibleEpisode,
+      ),
+    }));
+  const includedKeys = new Set(characters.map((character) => character.characterKey));
+  return {
+    ...design,
+    characters,
+    relationships: design.relationships
+      .filter(
+        (relationship) =>
+          includedKeys.has(relationship.fromCharacterKey) &&
+          includedKeys.has(relationship.toCharacterKey),
+      )
+      .map((relationship) => ({
+        ...relationship,
+        changes: compactEpisodeHistory(
+          relationship.changes,
+          firstVisibleEpisode,
+          lastVisibleEpisode,
+        ),
+      })),
+  };
+}
+
+function adjacentEpisodeNumbers(focusEpisodeNumbers: readonly number[]): Set<number> {
+  return new Set(
+    focusEpisodeNumbers.flatMap((episodeNumber) =>
+      [episodeNumber - 1, episodeNumber, episodeNumber + 1].filter((value) => value > 0),
+    ),
+  );
+}
+
+function compactEpisodeHistory<T extends { readonly episodeNumber: number }>(
+  entries: readonly T[],
+  firstVisibleEpisode: number,
+  lastVisibleEpisode: number,
+): T[] {
+  const ordered = entries.toSorted(
+    (left, right) => left.episodeNumber - right.episodeNumber,
+  );
+  const baseline = ordered.filter((entry) => entry.episodeNumber < firstVisibleEpisode).at(-1);
+  const visible = ordered.filter(
+    (entry) =>
+      entry.episodeNumber >= firstVisibleEpisode && entry.episodeNumber <= lastVisibleEpisode,
+  );
+  return baseline === undefined ? visible : [baseline, ...visible];
 }
 
 export function assertScreenplaySaveAvailable(

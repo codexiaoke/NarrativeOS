@@ -56,6 +56,8 @@ import {
   type StructuredScriptVersion,
   type WorldStateSnapshot,
   mainAgentCharacterDesignContentSchema,
+  mainAgentStoryDesignContentSchema,
+  storyDocumentContentSchema,
 } from '@narrativeos/contracts';
 import type {
   AgentRuntimeExecuteRequest,
@@ -71,7 +73,10 @@ import {
   NarrativeToolGateway,
   assertScreenplayRevisionRetryAvailable,
   assertScreenplaySaveAvailable,
+  assertStorylineContextAvailable,
+  compactCharacterDesignForStoryline,
   compactCharacterContext,
+  compactStoryForStoryline,
   type ProjectToolBinding,
 } from './narrative-tool-gateway';
 import { createEditableScreenplayEpisode } from './project-main-agent-screenplay-context';
@@ -157,6 +162,61 @@ afterEach(async () => {
 });
 
 describe('NarrativeToolGateway', () => {
+  it('blocks repeated storyline context reads in the same turn', () => {
+    expect(() => assertStorylineContextAvailable(false)).not.toThrow();
+    expect(() => assertStorylineContextAvailable(true)).toThrowError(/不得重复读取/u);
+  });
+
+  it('compacts focused storyline context without hiding the target episode', () => {
+    const characterContent = characterSaveArguments();
+    const characterDesign = mainAgentCharacterDesignContentSchema.parse({
+      characters: characterContent.characters,
+      relationships: characterContent.relationships,
+      summary: characterContent.summary,
+    });
+    const storyContent = storySaveArguments();
+
+    const compactCharacters = compactCharacterDesignForStoryline(
+      characterDesign,
+      [1],
+      [],
+    );
+    const fullStory = mainAgentStoryDesignContentSchema.parse({
+      completeStory: storyContent.completeStory,
+      decisionProposals: storyContent.decisionProposals,
+      logline: storyContent.logline,
+      openQuestions: storyContent.openQuestions,
+      rationale: storyContent.rationale,
+      storyCore: storyContent.storyCore,
+      themeDirection: storyContent.themeDirection,
+      title: storyContent.title,
+    });
+    const compactStory = compactStoryForStoryline(
+      storyDocumentContentSchema.parse({
+        completeStory: fullStory.completeStory,
+        logline: fullStory.logline,
+        storyCore: fullStory.storyCore,
+        themeDirection: fullStory.themeDirection,
+        title: fullStory.title,
+        world: null,
+      }),
+      [1],
+    );
+
+    expect(compactCharacters.characters.map((character) => character.characterKey)).toEqual([
+      'daughter',
+    ]);
+    expect(compactCharacters.characters[0]?.episodeStates.map((state) => state.episodeNumber)).toEqual([
+      1,
+      2,
+    ]);
+    expect(compactCharacters.relationships).toEqual([]);
+    expect(compactStory.completeStory.episodes.map((episode) => episode.episodeNumber)).toEqual([
+      1,
+      2,
+    ]);
+  });
+
   it('requires quality review between successful screenplay saves without charging failures', () => {
     expect(() => assertScreenplaySaveAvailable(1, false)).not.toThrow();
     expect(() => assertScreenplaySaveAvailable(1, true)).toThrowError(/screenplay\.check_quality/u);
