@@ -1202,7 +1202,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.check_quality',
       {
         description:
-          '审查刚刚保存的正式剧本版本，而不是保存前草稿。返回当前集完整可编辑正文、Canon Revision、七类连续性账、P0/P1/P2、是否必须返修和剩余返修次数。当前集 P0/P1 必须修复，可修复 P2 也应处理；修复后再次调用。全剧未写完是全局覆盖问题，不阻止单集验收。只有 episodeAccepted=true 才能向用户声称本集完成。',
+          '审查刚刚保存的正式剧本版本，而不是保存前草稿。优先返回 repairTargets、当前集问题和完整可编辑正文，再返回 Canon Revision、七类连续性账与全局质量。当前集 P0/P1，以及重复、表演层、对白功能、钩子一致性类 P2 都必须修复并重检；episodeReport.status=ready 或界面显示“质量就绪”都不代表通过。全剧未写完是全局覆盖问题，不阻止单集验收。只有 episodeAccepted=true 才能向用户声称本集完成。',
         inputSchema: {},
       },
       async () =>
@@ -1254,20 +1254,21 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           const repairRequired = episodeFindings.length > 0 || episodeReport?.status !== 'ready';
           capability.screenplayQualityCheckRequired = false;
           return {
-            ...context.screenplayQuality,
-            canon: compactStoryKnowledgeForScreenplay(knowledge.snapshot),
-            currentEpisode: editable,
-            episodeAccepted: !repairRequired,
-            episodeFindings,
             episodeNumber,
-            globalFindings: context.screenplayQuality.findings.filter(
-              (finding) => finding.episodeNumber === null,
-            ),
+            episodeAccepted: !repairRequired,
+            repairRequired,
+            episodeFindings,
+            repairTargets: editable.revisionTargets,
+            currentEpisode: editable,
             remainingRepairAttempts: Math.max(
               0,
               MAX_SCREENPLAY_SAVE_ATTEMPTS - capability.screenplaySaveAttempts,
             ),
-            repairRequired,
+            globalFindings: context.screenplayQuality.findings.filter(
+              (finding) => finding.episodeNumber === null,
+            ),
+            canon: compactStoryKnowledgeForScreenplay(knowledge.snapshot),
+            ...context.screenplayQuality,
           };
         }),
     );

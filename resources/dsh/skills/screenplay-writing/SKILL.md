@@ -40,9 +40,9 @@ description: 仅在正式故事、人物、人物关系和本集故事线已经�
 
 ## 四、保存、复审与自动返修
 
-14. 局部修改现有动作、对白、表演或场景字段时使用 `screenplay.revise_episode`，只提交需要变化的目标；优先从最近一次 `screenplay.check_quality` 返回的 `currentEpisode.revisionTargets` 逐字复制 `sceneKey`、`kind` 与 `currentText` 定位元素，`elementId` 可以省略，绝不能猜测、截断或复用旧版本 ID。连续三次局部修改技术失败时停止重试，改用 `screenplay.save_episode` 提交当前完整正文与修复。增删、重排场景或元素以及整体重写也使用 `screenplay.save_episode`。每个正式版本使用不同且稳定的 `changeKey`（返修可增加 `repair-1`、`repair-2` 后缀），不要改写未授权的其他集。
+14. 局部修改现有动作、对白、表演或场景字段时使用 `screenplay.revise_episode`，只提交需要变化的目标；优先从最近一次 `screenplay.check_quality` 返回的根级 `repairTargets`（或 `currentEpisode.revisionTargets`）逐字复制 `sceneKey`、`kind` 与 `currentText` 定位元素，`elementId` 可以省略，绝不能猜测、截断或复用旧版本 ID。连续三次局部修改技术失败时停止重试，改用 `screenplay.save_episode` 提交当前完整正文与修复。增删、重排场景或元素以及整体重写也使用 `screenplay.save_episode`。每个正式版本使用不同且稳定的 `changeKey`（返修可增加 `repair-1`、`repair-2` 后缀），不要改写未授权的其他集。
 15. 每次保存成功后必须先调用 `screenplay.check_quality`，不得连续保存两个未经质检的版本。它返回刚刚保存的正式版本、最新可编辑目标、知识图谱版本、单集问题以及是否必须返修。审查对象是保存后的正式版本，不是保存前草稿。
-16. 当前集存在任何 P0 或可修复 P1 时必须在本回合返修并再次检查；P2 若涉及重复、表演层、对白功能或钩子一致性，也应在不改变锁定事实的范围内修复。同一轮发现的多场同类问题必须合并为一次修改提交，不要逐场消耗返修轮次。全剧尚未写完这一类全局覆盖问题不阻止当前单集通过。
+16. 当前集存在任何 P0 或可修复 P1 时必须在本回合返修并再次检查；P2 若涉及重复、表演层、对白功能或钩子一致性，本回合也必须在不改变锁定事实的范围内修复并重检，不得因 `episodeReport.status=ready` 或右侧显示“质量就绪”而跳过。同一轮发现的多场同类问题必须合并为一次修改提交，不要逐场消耗返修轮次。全剧尚未写完这一类全局覆盖问题不阻止当前单集通过。只有 `episodeAccepted=true` 才算本集完成。
 17. 最多允许“首次保存 + 四轮返修”五次成功保存；参数、版本、幂等冲突或元素 ID 等技术失败不消耗返修次数。次数耗尽仍有 P0/P1 时不得声称完成，应准确说明剩余场景和问题。只有当前集 `episodeAccepted=true` 且没有待修复问题时，才可以向用户说本集完成。
 
 ## 五、结果表达

@@ -166,6 +166,9 @@ export function createEditableCreativeScreenplayEpisode(
     storylineEventKeys: scene.storylineEventKeys,
   }));
   return {
+    // Keep exact-match handles ahead of the full draft. The desktop runtime may
+    // prune very large tool results, but local repair must still remain possible.
+    revisionTargets,
     editableContent: mainAgentScreenplayEpisodeDraftSchema.parse({
       episodeNumber: content.episodeNumber,
       scenes: content.scenes.map((scene) => ({
@@ -183,7 +186,6 @@ export function createEditableCreativeScreenplayEpisode(
       })),
     }),
     formalTitle: content.title,
-    revisionTargets,
     version: document.current.versionNumber,
     versionId: document.current.versionId,
   };

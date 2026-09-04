@@ -213,6 +213,7 @@ describe('NarrativeToolGateway', () => {
       ],
       version: 1,
     });
+    expect(Object.keys(result)[0]).toBe('revisionTargets');
   });
 
   it('compiles the complete draft 2020-12 plot structure output contract', async () => {
@@ -879,6 +880,12 @@ describe('NarrativeToolGateway', () => {
     expect(screenplayRevisionDescription).toContain('sceneKey、kind 与 currentText');
     expect(screenplayRevisionDescription).toContain('连续三次局部修改技术失败');
     expect(screenplayRevisionDescription).toContain('保留其他场景、元素、对白文字');
+    const screenplayQualityDescription = catalog.tools.find(
+      (tool) => tool.name === 'screenplay.check_quality',
+    )?.description;
+    expect(screenplayQualityDescription).toContain('repairTargets');
+    expect(screenplayQualityDescription).toContain('P2 都必须修复并重检');
+    expect(screenplayQualityDescription).toContain('episodeAccepted=true');
     const screenplayRevisionSchema = catalog.tools.find(
       (tool) => tool.name === 'screenplay.revise_episode',
     )?.inputSchema;
