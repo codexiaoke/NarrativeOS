@@ -896,7 +896,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.get_context',
       {
         description:
-          '一次读取当前可见主 Agent 写作或修改某一集完整文学剧本所需的精简上下文：项目时长、正式故事真相与结局、该集大纲、人物状态、关系、该集正式故事线事件，以及现有正式分集剧本。已有剧本通过 currentEpisode.editableContent 返回完整底稿，并通过 currentEpisode.revisionTargets 为每个现有动作、对白和表演直接给出数据库中的精确 elementId、kind 与 currentText；按文字匹配后复制节点 ID 即可，不要自行计数。剧本任务只调用这一个读取工具。',
+          '一次读取当前可见主 Agent 写作或修改某一集完整文学剧本所需的精简上下文：项目时长、只供防矛盾使用的全剧真相与结局、该集大纲、该集人物状态、关系、该集正式故事线事件，以及现有正式分集剧本。正文只能使用 informationBoundary.allowedSources 中当前集已经成立的信息，严禁把后续集的首次揭示、证据、道具或关系变化提前写入。已有剧本通过 currentEpisode.editableContent 返回完整底稿，并通过 currentEpisode.revisionTargets 为每个现有动作、对白和表演直接给出数据库中的精确 elementId、kind 与 currentText；按文字匹配后复制节点 ID 即可，不要自行计数。剧本任务只调用这一个读取工具。',
         inputSchema: scriptGetEpisodeArgumentsSchema.shape,
       },
       async ({ episodeNumber }) =>
@@ -968,6 +968,8 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                 '整集 elements 至少有一个 kind 明确为 dialogue 的可表演对白；旁白说明、动作或 performance 不计为对白。',
                 '提交前实际统计 dialogue 元素；若为 0，先补写自然、符合人物信息权限的对白再保存。',
                 'sceneKey 在本集内保持唯一稳定；storylineEventKeys 使用正式事件键数组。',
+                '全剧真相与结局只用于避免矛盾，不能成为当前集正文素材；不得提前使用后续集才首次出现的事实、证据、道具、地点、能力或关系变化。',
+                '逐项检查动作、对白、表演和制作提示中的信息来源；只能写当前集大纲、当前集故事线事件、上一集结尾、当前人物集状态或现有本集剧本已经明确的信息。',
                 '文学剧本只写可见动作、对白、表演和声音，不写景别、运镜、分镜或生成提示词。',
                 '只写当前集，不创建下一集、导演、镜头或分镜。',
               ],
@@ -976,6 +978,19 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               sceneEventMapping: 'many_to_many',
             },
             episode,
+            informationBoundary: {
+              allowedSources: [
+                'episode',
+                'storyline.events',
+                'storyline.previousEpisodeEnd',
+                'characterDesign.characters[].episodeState',
+                'characterDesign.relationships[].episodeChange',
+                'currentEpisode',
+              ],
+              continuityReferenceOnly: ['story.storyTruth', 'story.ending'],
+              policy:
+                '只写本集已经成立或本集事件正在揭示的信息。全剧真相、结局和人物长期设定只能用于避免矛盾，不能把后续集的首次揭示、证据、道具或关系变化提前写进正文。',
+            },
             characterDesign: compactCharacterContext(characterDesign, episodeNumber),
             project: context.project,
             quality: {
@@ -1070,7 +1085,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.save_episode',
       {
         description:
-          '仅在当前可见主 Agent 已加载 screenplay-writing 技能并调用一次 screenplay.get_context 后使用。用于首次创建、增删或重排场景/元素、整体重写；普通局部修改使用 screenplay.revise_episode。按正式故事线因果顺序提交某一集完整可读、可表演的文学剧本。每场提供唯一 sceneKey 和 storylineEventKeys；支持一个事件跨多场或一场承载多个连续事件。每场包含可见动作、结构化内外景、地点和时段，并使用正式 characterKey 标记对白和表演人物。标题、目标、进入/退出状态和转折由正式上游内容锁定。文学剧本不得混入景别、运镜、分镜或生成提示词。整集必须至少有一句自然可表演对白。保存后立即形成版本化正式创作文档，不创建后台任务、子 Agent、待确认候选，也不创建下一集或其他集。一轮最多调用两次；只保存用户要求的这一集。',
+          '仅在当前可见主 Agent 已加载 screenplay-writing 技能并调用一次 screenplay.get_context 后使用。用于首次创建、增删或重排场景/元素、整体重写；普通局部修改使用 screenplay.revise_episode。按正式故事线因果顺序提交某一集完整可读、可表演的文学剧本。每场提供唯一 sceneKey 和 storylineEventKeys；支持一个事件跨多场或一场承载多个连续事件。每场包含可见动作、结构化内外景、地点和时段，并使用正式 characterKey 标记对白和表演人物。标题、目标、进入/退出状态和转折由正式上游内容锁定。只允许使用 informationBoundary 中当前集可用的信息，严禁提前写入后续集首次揭示的事实、证据、道具或关系变化。文学剧本不得混入景别、运镜、分镜或生成提示词。整集必须至少有一句自然可表演对白。保存后立即形成版本化正式创作文档，不创建后台任务、子 Agent、待确认候选，也不创建下一集或其他集。一轮最多调用两次；只保存用户要求的这一集。',
         inputSchema: screenplaySaveEpisodeArgumentsSchema.shape,
       },
       async (arguments_) =>
@@ -1826,7 +1841,10 @@ function distanceToDialogueIndex(value: unknown, target: number): number {
   );
 }
 
-function compactCharacterContext(design: MainAgentCharacterDesignContent, episodeNumber: number) {
+export function compactCharacterContext(
+  design: MainAgentCharacterDesignContent,
+  episodeNumber: number,
+) {
   return {
     characters: design.characters.map((character) => ({
       bottomLine: character.bottomLine,
@@ -1838,7 +1856,6 @@ function compactCharacterContext(design: MainAgentCharacterDesignContent, episod
       name: character.name,
       prohibitedBehaviors: character.prohibitedBehaviors,
       role: character.role,
-      secrets: character.secrets,
       speechStyle: character.speechStyle,
       storyFunction: character.storyFunction,
     })),
@@ -1851,7 +1868,6 @@ function compactCharacterContext(design: MainAgentCharacterDesignContent, episod
       relationshipKey: relationship.relationshipKey,
       toCharacterKey: relationship.toCharacterKey,
       type: relationship.type,
-      withheldTruth: relationship.withheldTruth,
     })),
   };
 }
