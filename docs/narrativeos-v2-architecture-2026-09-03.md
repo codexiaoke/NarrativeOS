@@ -253,6 +253,8 @@ Kernel 拥有全部正式写入、验证、版本和事件语义。MCP Gateway �
 
 在相同基础上接入人物视觉、导演、镜头、分镜与生成 Prompt，最终对接图片/视频模型。
 
+媒体生成、素材库、提示词模板、ComfyUI 工作流和外部连接器的详细设计见 [《NarrativeOS 媒体生成与 ComfyUI 接入架构》](media-generation-comfyui-architecture-2026-09-04.md)。
+
 ## 8. 第一阶段验收门禁
 
 - 主 Agent 系统提示词不再包含故事、人物、故事线、剧本的巨型路由正文；
