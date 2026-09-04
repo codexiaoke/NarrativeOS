@@ -629,6 +629,100 @@ test('keeps a visible chat active across a transient idle during dynamic skill a
   }
 });
 
+test('blocks a false saved reply and automatically continues until a formal revision succeeds', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-write-gate-'));
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    'cordis.yml',
+    missingVisibleWriteThenCorrectionRuntimeSource,
+  );
+  const runtime = new DshRuntimeAdapter({
+    credentialResolver: { resolve: async () => 'sk-test-only' },
+    dataRoot: join(root, 'sessions'),
+    environment: {
+      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable,
+      PATH: process.env.PATH,
+    },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: toolBindingProvider(),
+    workspaceRoot: root,
+  });
+  try {
+    const sessionId = runtime.startSession('story-write-gate', PROJECT_ID);
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+
+    const accepted = await runtime.sendMessage(sessionId, '请修正第7集故事线并保存。');
+    await vi.waitFor(() => {
+      expect(events).toContainEqual(
+        expect.objectContaining({ runId: accepted.runId, type: 'run.completed' }),
+      );
+    });
+
+    expect(events).not.toContainEqual(
+      expect.objectContaining({ text: '已经保存，但其实没有写入。', type: 'message.completed' }),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({ text: '第7集已真正保存。', type: 'message.completed' }),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({ callId: 'storyline-revise', failed: false, type: 'tool.completed' }),
+    );
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+test('keeps screenplay completion blocked until the saved episode passes its quality gate', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-screenplay-gate-'));
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    'cordis.yml',
+    screenplayQualityCorrectionRuntimeSource,
+  );
+  const runtime = new DshRuntimeAdapter({
+    credentialResolver: { resolve: async () => 'sk-test-only' },
+    dataRoot: join(root, 'sessions'),
+    environment: {
+      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable,
+      PATH: process.env.PATH,
+    },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: toolBindingProvider(),
+    workspaceRoot: root,
+  });
+  try {
+    const sessionId = runtime.startSession('story-screenplay-gate', PROJECT_ID);
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+
+    const accepted = await runtime.sendMessage(sessionId, '请重写第7集剧本，保存并严格质检。');
+    await vi.waitFor(() => {
+      expect(events).toContainEqual(
+        expect.objectContaining({ runId: accepted.runId, type: 'run.completed' }),
+      );
+    });
+
+    expect(events).not.toContainEqual(
+      expect.objectContaining({ text: '剧本已经通过。', type: 'message.completed' }),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({ text: '第7集剧本已保存并通过质检。', type: 'message.completed' }),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({ callId: 'quality-pass', failed: false, type: 'tool.completed' }),
+    );
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
 test('falls back to closing the DSH client when chat cancellation is unsupported', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-cancel-fallback-'));
   const { executable, resources } = await installFakeDshRuntime(
@@ -1750,4 +1844,38 @@ const transientIdleDuringSkillActivationRuntimeSource = structuredRuntimeSource(
     notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '正式故事已保存。' }] } } } });
     notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
   }, 20);
+`);
+
+const missingVisibleWriteThenCorrectionRuntimeSource = structuredRuntimeSource(`
+  notify('session.status', { sessionId, status: 'running' });
+  if (promptCount === 1) {
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'skill-storyline', name: 'skill', arguments: '{"name":"episode-storyline"}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'skill-storyline' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'loaded' }] }] } } } });
+    notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '已经保存，但其实没有写入。' }] } } } });
+  } else {
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'storyline-revise', name: 'mcp__narrativeos__storyline_revise_design_fixture', arguments: '{}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'storyline-revise' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"version":4}' }] }] } } } });
+    notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '第7集已真正保存。' }] } } } });
+  }
+  notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
+`);
+
+const screenplayQualityCorrectionRuntimeSource = structuredRuntimeSource(`
+  notify('session.status', { sessionId, status: 'running' });
+  if (promptCount === 1) {
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'skill-screenplay', name: 'skill', arguments: '{"name":"screenplay-writing"}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'skill-screenplay' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'loaded' }] }] } } } });
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'screenplay-save', name: 'mcp__narrativeos__screenplay_save_episode_fixture', arguments: '{}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'screenplay-save' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"version":2}' }] }] } } } });
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'quality-fail', name: 'mcp__narrativeos__screenplay_check_quality_fixture', arguments: '{}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'quality-fail' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"episodeAccepted":false}' }] }] } } } });
+    notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '剧本已经通过。' }] } } } });
+  } else {
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'screenplay-revise', name: 'mcp__narrativeos__screenplay_revise_episode_fixture', arguments: '{}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'screenplay-revise' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"version":3}' }] }] } } } });
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'quality-pass', name: 'mcp__narrativeos__screenplay_check_quality_fixture', arguments: '{}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'quality-pass' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"episodeAccepted":true}' }] }] } } } });
+    notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '第7集剧本已保存并通过质检。' }] } } } });
+  }
+  notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
 `);
