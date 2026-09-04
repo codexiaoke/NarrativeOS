@@ -68,6 +68,7 @@ import { z } from 'zod';
 
 import {
   NarrativeToolGateway,
+  assertScreenplaySaveAvailable,
   compactCharacterContext,
   type ProjectToolBinding,
 } from './narrative-tool-gateway';
@@ -146,6 +147,12 @@ afterEach(async () => {
 });
 
 describe('NarrativeToolGateway', () => {
+  it('requires quality review between successful screenplay saves without charging failures', () => {
+    expect(() => assertScreenplaySaveAvailable(1, false)).not.toThrow();
+    expect(() => assertScreenplaySaveAvailable(1, true)).toThrowError(/screenplay\.check_quality/u);
+    expect(() => assertScreenplaySaveAvailable(3, false)).toThrowError(/首次保存和两轮返修/u);
+  });
+
   it('reconstructs an existing formal script as save-ready main-agent content', () => {
     const result = createEditableScreenplayEpisode({
       characterBindings: [

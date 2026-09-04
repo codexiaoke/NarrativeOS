@@ -193,6 +193,9 @@ test('requires the screenplay skill to audit Canon continuity and repair the sav
   expect(skillDocument).toContain('P0 或可修复 P1');
   expect(skillDocument).toContain('episodeAccepted=true');
   expect(skillDocument).toContain('首次保存 + 两轮返修');
+  expect(skillDocument).toContain('不得猜测或复用旧版本 ID');
+  expect(skillDocument).toContain('不得连续保存两个未经质检的版本');
+  expect(skillDocument).toContain('技术失败不消耗返修次数');
 });
 
 function modelConfigurationProvider(settings: TextModelSettings = TEST_SETTINGS) {

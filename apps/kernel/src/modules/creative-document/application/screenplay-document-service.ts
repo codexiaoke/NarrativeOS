@@ -829,7 +829,7 @@ function inspectEpisode(
     if (
       scene.exitText.length >= 8 &&
       visibleSceneText.length >= 8 &&
-      textBigramSimilarity(scene.exitText, visibleSceneText) < 0.04
+      textBigramCoverage(scene.exitText, visibleSceneText) < 0.2
     ) {
       findings.push({
         code: 'SCENE_EXIT_NOT_STAGED',
@@ -1014,21 +1014,31 @@ function inspectRepeatedActions(
 }
 
 function textBigramSimilarity(left: string, right: string): number {
-  const grams = (value: string): Set<string> => {
-    const normalized = normalizeRevealText(value);
-    const result = new Set<string>();
-    for (let index = 0; index < normalized.length - 1; index += 1) {
-      result.add(normalized.slice(index, index + 2));
-    }
-    return result;
-  };
-  const leftGrams = grams(left);
-  const rightGrams = grams(right);
+  const leftGrams = textBigrams(left);
+  const rightGrams = textBigrams(right);
   const union = new Set([...leftGrams, ...rightGrams]);
   if (union.size === 0) return 0;
   let intersection = 0;
   for (const gram of leftGrams) if (rightGrams.has(gram)) intersection += 1;
   return intersection / union.size;
+}
+
+function textBigramCoverage(expected: string, actual: string): number {
+  const expectedGrams = textBigrams(expected);
+  const actualGrams = textBigrams(actual);
+  if (expectedGrams.size === 0) return 0;
+  let intersection = 0;
+  for (const gram of expectedGrams) if (actualGrams.has(gram)) intersection += 1;
+  return intersection / expectedGrams.size;
+}
+
+function textBigrams(value: string): ReadonlySet<string> {
+  const normalized = normalizeRevealText(value);
+  const result = new Set<string>();
+  for (let index = 0; index < normalized.length - 1; index += 1) {
+    result.add(normalized.slice(index, index + 2));
+  }
+  return result;
 }
 
 function estimateDuration(content: EpisodeScreenplayDocumentContent): number {

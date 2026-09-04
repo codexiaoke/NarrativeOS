@@ -147,5 +147,23 @@ describe('formal screenplay quality gate', () => {
         expect.objectContaining({ code: 'SCREENPLAY_REPEATED_ACTION', severity: 'P2' }),
       ]),
     );
+
+    const stagedExit = episodeScreenplayDocumentContentSchema.parse({
+      ...content,
+      scenes: content.scenes.map((scene, index) =>
+        index === 0
+          ? {
+              ...scene,
+              exitText: '林晚秋把传呼机放到桌上，仍未确认呼叫来源。',
+              outcome: '林晚秋仍未确认呼叫来源。',
+            }
+          : scene,
+      ),
+    });
+    expect(
+      inspectScreenplayEpisodeQuality(stagedExit).filter(
+        (finding) => finding.code === 'SCENE_EXIT_NOT_STAGED' && finding.sceneKey === 'pager_rings',
+      ),
+    ).toHaveLength(0);
   });
 });
