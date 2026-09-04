@@ -676,7 +676,7 @@ test('blocks a false saved reply and automatically continues until a formal revi
   }
 });
 
-test('continues a storyline revision until explicitly excluded characters are removed from every field', async () => {
+test('continues a storyline revision until excluded characters and invented dates are repaired', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-storyline-constraint-gate-'));
   const { executable, resources } = await installFakeDshRuntime(
     root,
@@ -1925,13 +1925,17 @@ const incompleteStorylineRevisionRuntimeSource = structuredRuntimeSource(`
         { eventKey: 'ep007-discovery', current: { eventKey: 'ep007-discovery', action: '叶青协助核对药包', outcome: '叶青完成查证', participants: [{ characterKey: 'ye-qing', role: 'source' }], knowledgeChange: { characterUpdates: [{ characterKey: 'ye-qing', learns: ['药包日期'] }] } } },
         { eventKey: 'ep007-choice', current: { eventKey: 'ep007-choice', action: '叶诚见证选择', outcome: '叶诚离开', participants: [{ characterKey: 'ye-cheng', role: 'witness' }], knowledgeChange: { characterUpdates: [{ characterKey: 'ye-cheng', learns: ['陌生签名'] }] }, episodeEndHook: '签名被撕去' } },
       ] }],
+      storylineDesign: { events: [{ episodeNumber: 8, action: '医院记录显示领取日期为2014年9月30日' }] },
     }) }] }] } } } });
-    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'storyline-partial-revise', name: 'mcp__narrativeos__storyline_revise_design_fixture', arguments: JSON.stringify({ events: [{ eventKey: 'ep007-choice', updates: { episodeEndHook: '露出陌生领取签名' } }] }) } } });
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'storyline-partial-revise', name: 'mcp__narrativeos__storyline_revise_design_fixture', arguments: JSON.stringify({ events: [
+      { eventKey: 'ep007-discovery', updates: { action: '林晚秋查到领取日期为1999.04.12' } },
+      { eventKey: 'ep007-choice', updates: { episodeEndHook: '露出陌生领取签名' } },
+    ] }) } } });
     notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'storyline-partial-revise' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"version":4}' }] }] } } } });
     notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '只改了钩子，也声称全改完。' }] } } } });
   } else {
     notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'storyline-full-revise', name: 'mcp__narrativeos__storyline_revise_design_fixture', arguments: JSON.stringify({ events: [
-      { eventKey: 'ep007-discovery', updates: { action: '林晚秋核对药包', outcome: '林晚秋完成查证', participants: [{ characterKey: 'lin-wanqiu', role: 'actor' }], knowledgeChange: { characterUpdates: [{ characterKey: 'lin-wanqiu', learns: ['药包日期'] }] } } },
+      { eventKey: 'ep007-discovery', updates: { action: '林晚秋核对药包，确认领取日期为2014年9月30日', outcome: '林晚秋完成查证', participants: [{ characterKey: 'lin-wanqiu', role: 'actor' }], knowledgeChange: { characterUpdates: [{ characterKey: 'lin-wanqiu', learns: ['药包日期'] }] } } },
       { eventKey: 'ep007-choice', updates: { action: '林晚秋保存扫描件', outcome: '扫描件成为下一集线索', participants: [{ characterKey: 'lin-wanqiu', role: 'actor' }], knowledgeChange: { characterUpdates: [{ characterKey: 'lin-wanqiu', learns: ['陌生签名'] }] } } },
     ] }) } } });
     notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'storyline-full-revise' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"version":5}' }] }] } } } });

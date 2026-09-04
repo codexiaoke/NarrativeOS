@@ -144,6 +144,7 @@ interface SessionSlot {
 
 interface VisibleChatExecution {
   readonly runId: string;
+  readonly allowedDateFacts: Set<string>;
   readonly storylineEvents: Map<string, Readonly<Record<string, unknown>>>;
   readonly toolCalls: Map<string, TrackedVisibleToolCall>;
   readonly userText: string;
@@ -154,10 +155,12 @@ interface VisibleChatExecution {
   excludedCharacterNames: readonly string[];
   failed: boolean;
   formalWriteConstraintsSatisfied: boolean;
+  inventedDateFacts: readonly string[];
   pendingText: string;
   requestedFormalWrite: boolean;
   screenplayQualityAccepted: boolean;
   skillName: NarrativeSkillName | undefined;
+  storylineContextCaptured: boolean;
   successfulWrite: boolean;
 }
 
@@ -314,6 +317,7 @@ export class DshRuntimeAdapter {
     if (slot.active !== undefined) throw new Error('当前回答仍在生成，请稍后再发送。');
     const runId = randomUUID();
     slot.active = {
+      allowedDateFacts: new Set(extractDateFacts(text)),
       correctionInFlight: false,
       correctionPromptCount: 0,
       deferredText: '',
@@ -321,11 +325,13 @@ export class DshRuntimeAdapter {
       excludedCharacterNames: [],
       failed: false,
       formalWriteConstraintsSatisfied: true,
+      inventedDateFacts: [],
       pendingText: '',
       requestedFormalWrite: requestsFormalWrite(text),
       runId,
       screenplayQualityAccepted: false,
       skillName: undefined,
+      storylineContextCaptured: false,
       storylineEvents: new Map(),
       successfulWrite: false,
       toolCalls: new Map(),
@@ -1102,7 +1108,9 @@ export class DshRuntimeAdapter {
     active.correctionPromptCount += 1;
     active.correctionInFlight = true;
     const prompt =
-      !active.formalWriteConstraintsSatisfied
+      active.inventedDateFacts.length > 0
+        ? `刚才的修订凭空加入了正式上下文和用户要求中都不存在的精确日期${active.inventedDateFacts.join('、')}，不能把猜测写成事实。立即改用相邻事件或正式设定已经存在的日期，并再次保存核对。`
+        : !active.formalWriteConstraintsSatisfied
         ? `刚才的保存没有完整落实用户要求：正式事件的参与者、行动、结果或人物新知里仍残留用户明确排除的${active.excludedCharacterNames.join('、')}。立即把这些残留从本集全部相关字段中清除并再次保存，然后基于新版本核对；不能只修改标题或结尾。`
         : active.skillName === 'screenplay-writing' && active.successfulWrite
         ? '刚才保存后的正式剧本尚未通过最终质量验收，不能结束。立即检查实际保存版本，完整修复全部问题并再次验收；只有当前集真正通过后再回答。'
@@ -1574,8 +1582,11 @@ function screenplayQualityAccepted(output: string): boolean {
 }
 
 function captureStorylineRevisionContext(active: VisibleChatExecution, output: string): void {
+  if (active.storylineContextCaptured) return;
   const context = parseToolOutputRecord(output);
   if (context === undefined) return;
+  active.storylineContextCaptured = true;
+  for (const date of extractDateFacts(output)) active.allowedDateFacts.add(date);
   const characterDesign = asRecord(context.characterDesign);
   const characters = Array.isArray(characterDesign?.characters) ? characterDesign.characters : [];
   const excludedCharacters = characters.flatMap((value) => {
@@ -1607,7 +1618,7 @@ function captureStorylineRevisionContext(active: VisibleChatExecution, output: s
       }
     }
   }
-  active.formalWriteConstraintsSatisfied = storylineExclusionsSatisfied(active);
+  refreshStorylineWriteConstraints(active);
 }
 
 function applyStorylineRevision(
@@ -1615,6 +1626,9 @@ function applyStorylineRevision(
   input: Readonly<Record<string, unknown>> | undefined,
 ): void {
   const revisions = Array.isArray(input?.events) ? input.events : [];
+  active.inventedDateFacts = extractDateFacts(JSON.stringify(revisions)).filter(
+    (date) => !active.allowedDateFacts.has(date),
+  );
   for (const revisionValue of revisions) {
     const revision = asRecord(revisionValue);
     const eventKey = revision?.eventKey;
@@ -1625,7 +1639,12 @@ function applyStorylineRevision(
       active.storylineEvents.set(eventKey, mergeRecords(current, updates));
     }
   }
-  active.formalWriteConstraintsSatisfied = storylineExclusionsSatisfied(active);
+  refreshStorylineWriteConstraints(active);
+}
+
+function refreshStorylineWriteConstraints(active: VisibleChatExecution): void {
+  active.formalWriteConstraintsSatisfied =
+    active.inventedDateFacts.length === 0 && storylineExclusionsSatisfied(active);
 }
 
 function storylineExclusionsSatisfied(active: VisibleChatExecution): boolean {
@@ -1667,6 +1686,19 @@ function mergeRecords(
         : value;
   }
   return merged;
+}
+
+function extractDateFacts(text: string): readonly string[] {
+  const dates = new Set<string>();
+  for (const match of text.matchAll(/(?<!\d)(\d{4})[年./-](\d{1,2})[月./-](\d{1,2})日?(?!\d)/gu)) {
+    const year = match[1];
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    if (year !== undefined && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      dates.add(`${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`);
+    }
+  }
+  return [...dates];
 }
 
 function requiredClient(slot: SessionSlot): DshJsonRpcClient {
