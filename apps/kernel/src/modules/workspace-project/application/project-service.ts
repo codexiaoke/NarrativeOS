@@ -147,6 +147,7 @@ export class WorkspaceProjectService {
       } catch (error) {
         await this.#recordFailure(project, error);
         this.#logger.error('workspace-project.recovery-failed', {
+          error: describeError(error),
           projectId: project.projectId,
         });
       }
@@ -159,8 +160,9 @@ export class WorkspaceProjectService {
     for (const project of projects) {
       try {
         await this.#packageStore.preparePackage(project);
-      } catch {
+      } catch (error) {
         this.#logger.error('workspace-project.prepare-failed', {
+          error: describeError(error),
           projectId: project.projectId,
         });
       }
@@ -242,4 +244,8 @@ export class WorkspaceProjectService {
       projectId: project.projectId,
     });
   }
+}
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 }

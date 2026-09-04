@@ -411,7 +411,7 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
         project_id TEXT NOT NULL REFERENCES project_metadata(project_id),
         store_id TEXT NOT NULL,
         sha256 TEXT NOT NULL CHECK (length(sha256) = 64),
-        byte_size INTEGER NOT NULL CHECK (byte_size BETWEEN 1 AND 2147483648),
+        byte_size INTEGER NOT NULL CHECK (byte_size BETWEEN 1 AND 67108864),
         media_type TEXT NOT NULL CHECK (media_type IN (
           'application/pdf', 'audio/mpeg', 'audio/wav', 'image/gif', 'image/jpeg',
           'image/png', 'image/webp', 'text/markdown', 'text/plain', 'video/mp4',
@@ -442,7 +442,7 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
         intent_fingerprint TEXT NOT NULL,
         grant_id TEXT NOT NULL,
         display_name TEXT NOT NULL CHECK (length(display_name) BETWEEN 1 AND 255),
-        expected_byte_size INTEGER NOT NULL CHECK (expected_byte_size BETWEEN 1 AND 2147483648),
+        expected_byte_size INTEGER NOT NULL CHECK (expected_byte_size BETWEEN 1 AND 67108864),
         expected_modified_at_ms INTEGER NOT NULL CHECK (expected_modified_at_ms >= 0),
         staging_file_name TEXT NOT NULL UNIQUE,
         state TEXT NOT NULL CHECK (state IN ('pending', 'processing', 'succeeded', 'failed')),

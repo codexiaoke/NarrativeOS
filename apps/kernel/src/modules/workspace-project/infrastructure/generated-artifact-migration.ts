@@ -14,10 +14,9 @@ export const GENERATED_ARTIFACT_MIGRATION_SQL = `
       AND prompt_hash NOT GLOB '*[^0-9a-f]*'
     ),
     display_name TEXT NOT NULL CHECK (length(display_name) BETWEEN 1 AND 255),
-    expected_byte_size INTEGER NOT NULL CHECK (expected_byte_size BETWEEN 1 AND 2147483648),
+    expected_byte_size INTEGER NOT NULL CHECK (expected_byte_size BETWEEN 1 AND 67108864),
     expected_media_type TEXT NOT NULL CHECK (expected_media_type IN (
-      'audio/mpeg', 'audio/wav', 'image/gif', 'image/jpeg', 'image/png',
-      'image/webp', 'video/mp4', 'video/quicktime'
+      'image/jpeg', 'image/png', 'image/webp'
     )),
     expected_sha256 TEXT NOT NULL CHECK (
       length(expected_sha256) = 64

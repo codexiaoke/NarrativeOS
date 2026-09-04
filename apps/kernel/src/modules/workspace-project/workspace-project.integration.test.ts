@@ -64,6 +64,48 @@ afterEach(async () => {
 });
 
 describe('Workspace/Project persistence', () => {
+  it('keeps released artifact migration checksums immutable', async () => {
+    const workspaceRoot = await createTemporaryWorkspace();
+    const service = await createWorkspaceProjectService({ logger, workspaceRoot });
+    const created = await service.createProject(projectInput('迁移兼容性'));
+    await service.close();
+
+    const database = new Database(
+      path.join(workspaceRoot, 'projects', `${created.projectId}.nosproj`, 'project.sqlite'),
+      { readonly: true },
+    );
+    try {
+      const rows = database
+        .prepare(
+          `SELECT migration_id AS migrationId, checksum
+          FROM schema_migrations
+          WHERE migration_id IN ('0004_project_artifact_store', '0055_project_generated_artifacts')
+          ORDER BY migration_id`,
+        )
+        .all();
+
+      expect(rows).toEqual([
+        {
+          checksum: 'a9be23b3fe7265268325dc230ec04b0ac3c09c27700b2dc3eb425647e2939c00',
+          migrationId: '0004_project_artifact_store',
+        },
+        {
+          checksum: '3a3487e443d5061a0b617f78d73a8aa9836389292e132bed0f018e72807c0be1',
+          migrationId: '0055_project_generated_artifacts',
+        },
+      ]);
+      expect(
+        database
+          .prepare(
+            "SELECT 1 AS present FROM schema_migrations WHERE migration_id = '0067_project_media_artifact_capacity'",
+          )
+          .get(),
+      ).toEqual({ present: 1 });
+    } finally {
+      database.close();
+    }
+  });
+
   it('creates a complete package and preserves it across service restarts', async () => {
     const workspaceRoot = await createTemporaryWorkspace();
     const idempotencyKey = randomUUID();
