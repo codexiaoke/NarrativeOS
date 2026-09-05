@@ -1093,10 +1093,13 @@ describe('formal episode screenplay documents', () => {
           scenes: [
             ...draft.scenes,
             { ...draft.scenes[0]!, sceneKey: 'reflection', storylineEventKeys: ['clock_stops'] },
+            { ...draft.scenes[0]!, sceneKey: 'flashback', storylineEventKeys: ['clock_stops'] },
           ],
         },
       }),
-    ).rejects.toThrow(/第 2 场“reflection”.*前一场“clock_reveal”.*clock_stops → open_clock/u);
+    ).rejects.toThrow(
+      /发现 2 处.*第 2 场“reflection”.*前序场“clock_reveal”.*第 3 场“flashback”.*clock_stops → open_clock/su,
+    );
     const first = await screenplays.commit(firstInput);
     await expect(screenplays.commit(firstInput)).resolves.toMatchObject({
       commit: { replayed: true },
