@@ -24,7 +24,8 @@ import {
   type RuntimeTaskRecord,
   type RuntimeCreatedProject,
 } from '@narrativeos/runtime-contracts';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
 import { McpServer, type RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -294,6 +295,7 @@ export interface ProjectModelConfigurationProvider {
 
 export interface NarrativeToolGatewayDependencies {
   readonly mediaGenerationExecutor?: MediaGenerationJobExecutor;
+  readonly draftRoot?: string;
 }
 
 /**
@@ -308,6 +310,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
   readonly #logger: Logger;
   readonly #mediaGenerationExecutor: MediaGenerationJobExecutor | undefined;
   readonly #modelConfigurationProvider: ProjectModelConfigurationProvider | undefined;
+  readonly #draftRoot: string | undefined;
   #server: Server | undefined;
   #url: string | undefined;
 
@@ -320,6 +323,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     this.#kernel = kernel;
     this.#logger = logger;
     this.#mediaGenerationExecutor = dependencies.mediaGenerationExecutor;
+    this.#draftRoot = dependencies.draftRoot;
     this.#modelConfigurationProvider = modelConfigurationProvider;
   }
 
@@ -367,7 +371,9 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
   ): ProjectToolBinding {
     const draftSessionId = ownerSessionId ?? randomUUID();
     const draftOwner = `${draftSessionId}:${projectId ?? 'unbound'}`;
-    const drafts = this.#draftStores.get(draftOwner) ?? new DocumentDraftStore();
+    const drafts =
+      this.#draftStores.get(draftOwner) ??
+      new DocumentDraftStore(this.#draftFile(draftSessionId, projectId));
     this.#draftStores.set(draftOwner, drafts);
     const capability: ProjectCapability = {
       task: undefined,
@@ -487,6 +493,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
 
   public async close(): Promise<void> {
     this.#capabilities.clear();
+    await Promise.all([...this.#draftStores.values()].map((store) => store.flush()));
     this.#draftStores.clear();
     const server = this.#server;
     this.#server = undefined;
@@ -499,6 +506,18 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       });
     });
     this.#logger.info('narrative-tool-gateway.stopped');
+  }
+
+  #draftFile(sessionId: string, projectId: string | null): string | undefined {
+    return this.#draftRoot
+      ? join(
+          this.#draftRoot,
+          createHash('sha256')
+            .update(`${sessionId}\0${projectId ?? 'unbound'}`)
+            .digest('hex'),
+          'drafts.json',
+        )
+      : undefined;
   }
 
   async #handleRequest(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -674,6 +693,9 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           if (!response.ok)
             throw new ProjectAgentToolError(response.error.code, response.error.message);
           capability.projectId = response.result.projectId;
+          await capability.drafts.relocate(
+            this.#draftFile(capability.draftSessionId, capability.projectId),
+          );
           this.#draftStores.set(
             `${capability.draftSessionId}:${capability.projectId}`,
             capability.drafts,
@@ -1914,292 +1936,299 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         tool.name,
         { description: tool.description, inputSchema: tool.schema },
         async (raw) =>
-          runTool(async () => {
-            const input = tool.schema.parse(raw) as Record<string, unknown>;
-            const store = capability.drafts;
-            if (tool.action === 'read') {
-              if (input.draftId === undefined)
-                return {
-                  drafts: [...store.drafts.values()]
-                    .filter((draft) => draft.domain === tool.domain)
-                    .map(draftReceipt),
-                };
-              const draft = store.get(input.draftId, tool.domain);
-              return { ...draftReceipt(draft), ...draftPositions(draft), content: draft.content };
-            }
-            if (!capability.allowWrites)
-              throw new ProjectAgentToolError('WRITE_NOT_AUTHORIZED', '本轮仅允许读取。');
-            if (tool.action === 'begin') {
-              if (tool.domain === 'story' || tool.domain === 'cast') {
-                assertOriginalSeriesStage(
-                  capability,
-                  tool.domain === 'story'
-                    ? ['create_story', 'save_world', undefined]
-                    : ['save_cast', undefined],
-                );
-              }
-              if (tool.domain === 'storyline' && !capability.storylineContextRead)
-                throw new ProjectAgentToolError('CONTEXT_REQUIRED', '请先读取本轮故事线上下文。');
-              if (tool.domain === 'screenplay') {
-                const context = capability.screenplayContext;
-                if (!context || context.episodeNumber !== input.episodeNumber)
-                  throw new ProjectAgentToolError(
-                    'CONTEXT_REQUIRED',
-                    '请先读取目标集的剧本上下文。',
-                  );
-                const draft = store.begin(
-                  tool.domain,
-                  context.editableContent ?? { episodeNumber: input.episodeNumber, scenes: [] },
-                  { expectedCurrentVersionId: context.expectedCurrentVersionId },
-                  input,
-                );
-                return { ...draftReceipt(draft), ...draftPositions(draft) };
-              }
-              const context = await creativeDocuments.readSeriesContext();
-              if (tool.domain === 'story')
-                return draftReceipt(
-                  store.begin(
-                    tool.domain,
-                    context.story?.current.content ?? {},
-                    {
-                      documentId: context.story?.documentId ?? null,
-                      versionId: context.story?.current.versionId ?? null,
-                    },
-                    input,
-                  ),
-                );
-              if (tool.domain === 'cast')
-                return draftReceipt(
-                  store.begin(
-                    tool.domain,
-                    {
-                      ...(context.characters?.current.content ?? {}),
-                      relationships:
-                        context.characterRelationships?.current.content.relationships ?? [],
-                    },
-                    {
-                      characterVersionId: context.characters?.current.versionId ?? null,
-                      relationshipVersionId:
-                        context.characterRelationships?.current.versionId ?? null,
-                    },
-                    input,
-                  ),
-                );
-              const episodeNumbers = input.episodeNumbers as number[];
-              if (new Set(episodeNumbers).size !== episodeNumbers.length)
-                throw new ProjectAgentToolError('VALIDATION_ERROR', '集号不能重复。');
-              const selected = context.storylines.filter((document) =>
-                episodeNumbers.includes(document.current.content.episodeNumber),
-              );
-              if (selected.length !== 0 && selected.length !== episodeNumbers.length)
-                throw new ProjectAgentToolError(
-                  'VALIDATION_ERROR',
-                  '修改已有集和追加新集请分别建立草稿。',
-                );
-              const content = {
-                summary: context.storylines[0]?.current.content.summary,
-                events: selected.flatMap((document) => document.current.content.events),
-              };
-              return draftReceipt(
-                store.begin(
-                  tool.domain,
-                  content,
-                  {
-                    episodeNumbers,
-                    expectedEpisodes: episodeNumbers.map((episodeNumber) => ({
-                      episodeNumber,
-                      versionId:
-                        selected.find(
-                          (document) => document.current.content.episodeNumber === episodeNumber,
-                        )?.current.versionId ?? null,
-                    })),
-                  },
-                  input,
-                ),
-              );
-            }
-            if (tool.action === 'edit') return editDocumentDraft(store, tool, input);
-            const draft = store.get(input.draftId, tool.domain);
-            if (tool.action === 'discard') {
-              if (draft.busy)
-                throw new ProjectAgentToolError('DRAFT_BUSY', '草稿正在提交，不能丢弃。');
-              store.drafts.delete(draft.id);
-              return { discarded: true, formalSaved: false };
-            }
-            if (draft.result) return { ...draft.result, ...draftReceipt(draft) };
-            if (draft.busy)
-              throw new ProjectAgentToolError('DRAFT_BUSY', '草稿正在提交，请等待结果。');
-            draft.busy = true;
-            try {
-              const content = validateDocumentDraft(draft);
-              let result: Record<string, unknown>;
-              const metadata = {
-                changeKey: draft.changeKey,
-                changeSummary: draft.instruction.slice(0, 1000),
-              };
-              if (tool.domain === 'story') {
-                const base = draft.base as { documentId: string | null; versionId: string | null };
-                assertOriginalSeriesStage(
-                  capability,
-                  base.documentId ? ['save_world', undefined] : ['create_story'],
-                );
-                const storyContent = storyDocumentContentSchema.parse(content);
-                if (base.documentId) {
-                  const changes = {
-                    ...storyContent,
-                    ...(storyContent.world === null ? { world: undefined } : {}),
+          runTool(() =>
+            capability.drafts.transaction(async () => {
+              const input = tool.schema.parse(raw) as Record<string, unknown>;
+              const store = capability.drafts;
+              if (tool.action === 'read') {
+                if (input.draftId === undefined)
+                  return {
+                    drafts: [...store.drafts.values()]
+                      .filter((draft) => draft.domain === tool.domain)
+                      .map(draftReceipt),
                   };
-                  result = await creativeDocuments.patchStory(
-                    storyPatchArgumentsSchema.parse({
-                      ...metadata,
-                      documentId: base.documentId,
-                      expectedCurrentVersionId: base.versionId,
-                      changes,
-                    }),
-                  );
-                } else {
-                  result = await creativeDocuments.writeStory(
-                    storyWriteArgumentsSchema.parse({
-                      ...metadata,
-                      expectedCurrentVersionId: null,
-                      content: storyContent,
-                    }),
+                const draft = store.get(input.draftId, tool.domain);
+                return { ...draftReceipt(draft), ...draftPositions(draft), content: draft.content };
+              }
+              if (!capability.allowWrites)
+                throw new ProjectAgentToolError('WRITE_NOT_AUTHORIZED', '本轮仅允许读取。');
+              if (tool.action === 'begin') {
+                if (tool.domain === 'story' || tool.domain === 'cast') {
+                  assertOriginalSeriesStage(
+                    capability,
+                    tool.domain === 'story'
+                      ? ['create_story', 'save_world', undefined]
+                      : ['save_cast', undefined],
                   );
                 }
-                capability.seriesStoryExists = true;
-                capability.seriesWorldMissing = storyContent.world === null;
-                capability.seriesContinuityCheckRequired = true;
-              } else if (tool.domain === 'cast') {
-                assertOriginalSeriesStage(capability, ['save_cast', undefined]);
-                const base = draft.base as {
-                  characterVersionId: string | null;
-                  relationshipVersionId: string | null;
-                };
-                result = await creativeDocuments.writeCharacters(
-                  charactersWriteArgumentsSchema.parse({
-                    ...metadata,
-                    content,
-                    expectedCharacterVersionId: base.characterVersionId,
-                    expectedRelationshipVersionId: base.relationshipVersionId,
-                  }),
-                  'original-series-development',
+                if (tool.domain === 'storyline' && !capability.storylineContextRead)
+                  throw new ProjectAgentToolError('CONTEXT_REQUIRED', '请先读取本轮故事线上下文。');
+                if (tool.domain === 'screenplay') {
+                  const context = capability.screenplayContext;
+                  if (!context || context.episodeNumber !== input.episodeNumber)
+                    throw new ProjectAgentToolError(
+                      'CONTEXT_REQUIRED',
+                      '请先读取目标集的剧本上下文。',
+                    );
+                  const draft = store.begin(
+                    tool.domain,
+                    context.editableContent ?? { episodeNumber: input.episodeNumber, scenes: [] },
+                    { expectedCurrentVersionId: context.expectedCurrentVersionId },
+                    input,
+                  );
+                  return { ...draftReceipt(draft), ...draftPositions(draft) };
+                }
+                const context = await creativeDocuments.readSeriesContext();
+                if (tool.domain === 'story')
+                  return draftReceipt(
+                    store.begin(
+                      tool.domain,
+                      context.story?.current.content ?? {},
+                      {
+                        documentId: context.story?.documentId ?? null,
+                        versionId: context.story?.current.versionId ?? null,
+                      },
+                      input,
+                    ),
+                  );
+                if (tool.domain === 'cast')
+                  return draftReceipt(
+                    store.begin(
+                      tool.domain,
+                      {
+                        ...(context.characters?.current.content ?? {}),
+                        relationships:
+                          context.characterRelationships?.current.content.relationships ?? [],
+                      },
+                      {
+                        characterVersionId: context.characters?.current.versionId ?? null,
+                        relationshipVersionId:
+                          context.characterRelationships?.current.versionId ?? null,
+                      },
+                      input,
+                    ),
+                  );
+                const episodeNumbers = input.episodeNumbers as number[];
+                if (new Set(episodeNumbers).size !== episodeNumbers.length)
+                  throw new ProjectAgentToolError('VALIDATION_ERROR', '集号不能重复。');
+                const selected = context.storylines.filter((document) =>
+                  episodeNumbers.includes(document.current.content.episodeNumber),
                 );
-                capability.seriesCastMissing = false;
-                capability.seriesContinuityCheckRequired = true;
-              } else if (tool.domain === 'storyline') {
-                const base = draft.base as {
-                  expectedEpisodes: { episodeNumber: number; versionId: string | null }[];
-                  episodeNumbers: number[];
-                };
-                const current = await creativeDocuments.readSeriesContext();
-                const edited = mainAgentStorylineDesignContentSchema.parse(content);
-                if (
-                  edited.events.some((event) => !base.episodeNumbers.includes(event.episodeNumber))
-                )
+                if (selected.length !== 0 && selected.length !== episodeNumbers.length)
                   throw new ProjectAgentToolError(
                     'VALIDATION_ERROR',
-                    '草稿事件必须属于开始时指定的目标集。',
+                    '修改已有集和追加新集请分别建立草稿。',
                   );
-                const events = [
-                  ...current.storylines
-                    .filter(
-                      (document) =>
-                        !base.episodeNumbers.includes(document.current.content.episodeNumber),
-                    )
-                    .flatMap((document) => document.current.content.events),
-                  ...edited.events,
-                ].toSorted(
-                  (left, right) =>
-                    left.episodeNumber - right.episodeNumber ||
-                    left.sequenceInEpisode - right.sequenceInEpisode,
-                );
-                const response = creativeDocumentWriteStorylineResponseSchema.parse(
-                  await this.#kernel.request(
-                    createCreativeDocumentWriteStorylineRequest(randomUUID(), {
-                      changeSummary: metadata.changeSummary,
-                      content: { events, summary: edited.summary },
-                      episodeNumbers: base.episodeNumbers,
-                      expectedEpisodes: base.expectedEpisodes,
-                      idempotencyKey: draft.id,
-                      modelId: capability.modelSelection.modelId,
-                      mode: base.expectedEpisodes.some((episode) => episode.versionId !== null)
-                        ? 'revise'
-                        : 'append',
-                      projectId: capability.projectId!,
-                      providerId: capability.modelSelection.provider,
-                      skillName: 'episode-storyline',
-                      skillVersion: '2',
-                    }),
+                const content = {
+                  summary: context.storylines[0]?.current.content.summary,
+                  events: selected.flatMap((document) => document.current.content.events),
+                };
+                return draftReceipt(
+                  store.begin(
+                    tool.domain,
+                    content,
+                    {
+                      episodeNumbers,
+                      expectedEpisodes: episodeNumbers.map((episodeNumber) => ({
+                        episodeNumber,
+                        versionId:
+                          selected.find(
+                            (document) => document.current.content.episodeNumber === episodeNumber,
+                          )?.current.versionId ?? null,
+                      })),
+                    },
+                    input,
                   ),
                 );
-                if (!response.ok)
-                  throw new ProjectAgentToolError(response.error.code, response.error.message);
-                result = {
-                  completionLevel: 'formal_storyline',
-                  affectedEpisodeNumbers: response.result.affectedEpisodeNumbers,
-                  savedEvents: edited.events,
-                  versions: response.result.episodes.map(({ document }) => ({
-                    episodeNumber: document.current.content.episodeNumber,
-                    versionId: document.current.versionId,
-                  })),
-                  nextRequiredAction: '核对刚保存的故事线。',
-                };
-              } else {
-                assertScreenplaySaveAvailable(
-                  capability.screenplaySaveAttempts,
-                  capability.screenplayQualityCheckRequired,
-                );
-                const base = draft.base as { expectedCurrentVersionId: string | null };
-                const screenplay = mainAgentScreenplayEpisodeDraftSchema.parse(content);
-                if (screenplay.episodeNumber !== capability.screenplayContext?.episodeNumber)
-                  throw new ProjectAgentToolError(
-                    'SCREENPLAY_EPISODE_MISMATCH',
-                    '请先读取该草稿对应集的本轮上下文。',
-                  );
-                result = await mainAgentScreenplay.saveEpisode(
-                  { ...screenplay, changeKey: draft.changeKey, instruction: draft.instruction },
-                  base.expectedCurrentVersionId,
-                );
-                capability.screenplaySaveAttempts++;
-                capability.screenplayQualityCheckRequired = true;
-                // The formal write already succeeded. A follow-up read must not turn it into
-                // a failed save or force the model to submit the same content again.
-                let currentEpisode:
-                  Awaited<ReturnType<typeof refreshScreenplayCapability>> | undefined;
-                let refreshWarning: string | undefined;
-                try {
-                  currentEpisode = await refreshScreenplayCapability(
-                    capability,
-                    creativeDocuments,
-                    screenplay.episodeNumber,
-                  );
-                } catch {
-                  refreshWarning =
-                    '正式版本已保存，但刷新正文失败；请调用 screenplay.check_quality 重新读取并审查。';
-                }
-                result = {
-                  ...result,
-                  ...(currentEpisode ? { currentEpisode } : {}),
-                  ...(refreshWarning ? { refreshWarning } : {}),
-                  nextRequiredAction: '调用 screenplay.check_quality 审查刚保存的正式版本。',
-                };
               }
-              for (const refresh of capability.toolScopeRefreshers) refresh();
-              const nextRequiredAction = originalSeriesNextRequiredAction(capability);
-              draft.result = {
-                ...result,
-                ...(nextRequiredAction
-                  ? {
-                      nextRequiredAction,
-                      status: originalSeriesNextRequiredStatus(nextRequiredAction),
-                    }
-                  : {}),
-              };
-              return { ...draft.result, ...draftReceipt(draft) };
-            } finally {
-              draft.busy = false;
-            }
-          }),
+              if (tool.action === 'edit') return editDocumentDraft(store, tool, input);
+              const draft = store.get(input.draftId, tool.domain);
+              if (tool.action === 'discard') {
+                if (draft.busy)
+                  throw new ProjectAgentToolError('DRAFT_BUSY', '草稿正在提交，不能丢弃。');
+                store.drafts.delete(draft.id);
+                return { discarded: true, formalSaved: false };
+              }
+              if (draft.result) return { ...draft.result, ...draftReceipt(draft) };
+              if (draft.busy)
+                throw new ProjectAgentToolError('DRAFT_BUSY', '草稿正在提交，请等待结果。');
+              draft.busy = true;
+              try {
+                const content = validateDocumentDraft(draft);
+                let result: Record<string, unknown>;
+                const metadata = {
+                  changeKey: draft.changeKey,
+                  changeSummary: draft.instruction.slice(0, 1000),
+                };
+                if (tool.domain === 'story') {
+                  const base = draft.base as {
+                    documentId: string | null;
+                    versionId: string | null;
+                  };
+                  assertOriginalSeriesStage(
+                    capability,
+                    base.documentId ? ['save_world', undefined] : ['create_story'],
+                  );
+                  const storyContent = storyDocumentContentSchema.parse(content);
+                  if (base.documentId) {
+                    const changes = {
+                      ...storyContent,
+                      ...(storyContent.world === null ? { world: undefined } : {}),
+                    };
+                    result = await creativeDocuments.patchStory(
+                      storyPatchArgumentsSchema.parse({
+                        ...metadata,
+                        documentId: base.documentId,
+                        expectedCurrentVersionId: base.versionId,
+                        changes,
+                      }),
+                    );
+                  } else {
+                    result = await creativeDocuments.writeStory(
+                      storyWriteArgumentsSchema.parse({
+                        ...metadata,
+                        expectedCurrentVersionId: null,
+                        content: storyContent,
+                      }),
+                    );
+                  }
+                  capability.seriesStoryExists = true;
+                  capability.seriesWorldMissing = storyContent.world === null;
+                  capability.seriesContinuityCheckRequired = true;
+                } else if (tool.domain === 'cast') {
+                  assertOriginalSeriesStage(capability, ['save_cast', undefined]);
+                  const base = draft.base as {
+                    characterVersionId: string | null;
+                    relationshipVersionId: string | null;
+                  };
+                  result = await creativeDocuments.writeCharacters(
+                    charactersWriteArgumentsSchema.parse({
+                      ...metadata,
+                      content,
+                      expectedCharacterVersionId: base.characterVersionId,
+                      expectedRelationshipVersionId: base.relationshipVersionId,
+                    }),
+                    'original-series-development',
+                  );
+                  capability.seriesCastMissing = false;
+                  capability.seriesContinuityCheckRequired = true;
+                } else if (tool.domain === 'storyline') {
+                  const base = draft.base as {
+                    expectedEpisodes: { episodeNumber: number; versionId: string | null }[];
+                    episodeNumbers: number[];
+                  };
+                  const current = await creativeDocuments.readSeriesContext();
+                  const edited = mainAgentStorylineDesignContentSchema.parse(content);
+                  if (
+                    edited.events.some(
+                      (event) => !base.episodeNumbers.includes(event.episodeNumber),
+                    )
+                  )
+                    throw new ProjectAgentToolError(
+                      'VALIDATION_ERROR',
+                      '草稿事件必须属于开始时指定的目标集。',
+                    );
+                  const events = [
+                    ...current.storylines
+                      .filter(
+                        (document) =>
+                          !base.episodeNumbers.includes(document.current.content.episodeNumber),
+                      )
+                      .flatMap((document) => document.current.content.events),
+                    ...edited.events,
+                  ].toSorted(
+                    (left, right) =>
+                      left.episodeNumber - right.episodeNumber ||
+                      left.sequenceInEpisode - right.sequenceInEpisode,
+                  );
+                  const response = creativeDocumentWriteStorylineResponseSchema.parse(
+                    await this.#kernel.request(
+                      createCreativeDocumentWriteStorylineRequest(randomUUID(), {
+                        changeSummary: metadata.changeSummary,
+                        content: { events, summary: edited.summary },
+                        episodeNumbers: base.episodeNumbers,
+                        expectedEpisodes: base.expectedEpisodes,
+                        idempotencyKey: draft.id,
+                        modelId: capability.modelSelection.modelId,
+                        mode: base.expectedEpisodes.some((episode) => episode.versionId !== null)
+                          ? 'revise'
+                          : 'append',
+                        projectId: capability.projectId!,
+                        providerId: capability.modelSelection.provider,
+                        skillName: 'episode-storyline',
+                        skillVersion: '2',
+                      }),
+                    ),
+                  );
+                  if (!response.ok)
+                    throw new ProjectAgentToolError(response.error.code, response.error.message);
+                  result = {
+                    completionLevel: 'formal_storyline',
+                    affectedEpisodeNumbers: response.result.affectedEpisodeNumbers,
+                    savedEvents: edited.events,
+                    versions: response.result.episodes.map(({ document }) => ({
+                      episodeNumber: document.current.content.episodeNumber,
+                      versionId: document.current.versionId,
+                    })),
+                    nextRequiredAction: '核对刚保存的故事线。',
+                  };
+                } else {
+                  assertScreenplaySaveAvailable(
+                    capability.screenplaySaveAttempts,
+                    capability.screenplayQualityCheckRequired,
+                  );
+                  const base = draft.base as { expectedCurrentVersionId: string | null };
+                  const screenplay = mainAgentScreenplayEpisodeDraftSchema.parse(content);
+                  if (screenplay.episodeNumber !== capability.screenplayContext?.episodeNumber)
+                    throw new ProjectAgentToolError(
+                      'SCREENPLAY_EPISODE_MISMATCH',
+                      '请先读取该草稿对应集的本轮上下文。',
+                    );
+                  result = await mainAgentScreenplay.saveEpisode(
+                    { ...screenplay, changeKey: draft.changeKey, instruction: draft.instruction },
+                    base.expectedCurrentVersionId,
+                  );
+                  capability.screenplaySaveAttempts++;
+                  capability.screenplayQualityCheckRequired = true;
+                  // The formal write already succeeded. A follow-up read must not turn it into
+                  // a failed save or force the model to submit the same content again.
+                  let currentEpisode:
+                    Awaited<ReturnType<typeof refreshScreenplayCapability>> | undefined;
+                  let refreshWarning: string | undefined;
+                  try {
+                    currentEpisode = await refreshScreenplayCapability(
+                      capability,
+                      creativeDocuments,
+                      screenplay.episodeNumber,
+                    );
+                  } catch {
+                    refreshWarning =
+                      '正式版本已保存，但刷新正文失败；请调用 screenplay.check_quality 重新读取并审查。';
+                  }
+                  result = {
+                    ...result,
+                    ...(currentEpisode ? { currentEpisode } : {}),
+                    ...(refreshWarning ? { refreshWarning } : {}),
+                    nextRequiredAction: '调用 screenplay.check_quality 审查刚保存的正式版本。',
+                  };
+                }
+                for (const refresh of capability.toolScopeRefreshers) refresh();
+                const nextRequiredAction = originalSeriesNextRequiredAction(capability);
+                draft.result = {
+                  ...result,
+                  ...(nextRequiredAction
+                    ? {
+                        nextRequiredAction,
+                        status: originalSeriesNextRequiredStatus(nextRequiredAction),
+                      }
+                    : {}),
+                };
+                return { ...draft.result, ...draftReceipt(draft) };
+              } finally {
+                draft.busy = false;
+              }
+            }),
+          ),
       );
     }
     assertSkillToolsRegistered(registeredTools);

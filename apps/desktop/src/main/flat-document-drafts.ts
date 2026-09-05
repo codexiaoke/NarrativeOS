@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { z } from 'zod';
 import {
   storyDocumentContentSchema,
@@ -272,9 +274,100 @@ export interface DocumentDraft {
 /** Session-owned working copies; formal data is only changed by commit. */
 export class DocumentDraftStore {
   readonly drafts = new Map<string, DocumentDraft>();
+  #file: string | undefined;
+  #loaded = false;
+  #pending: Promise<void> = Promise.resolve();
+  constructor(file?: string) {
+    this.#file = file;
+  }
+
+  /** Serialize a session's commands and acknowledge only after its snapshot is durable. */
+  transaction<T>(operation: () => T | Promise<T>): Promise<T> {
+    const pending = this.#pending.then(async () => {
+      await this.#load();
+      const previous = structuredClone([...this.drafts]);
+      try {
+        const result = await operation();
+        await this.#persist();
+        return result;
+      } catch (error) {
+        this.drafts.clear();
+        for (const [key, draft] of previous) this.drafts.set(key, draft);
+        throw error;
+      }
+    });
+    this.#pending = pending.then(
+      () => undefined,
+      () => undefined,
+    );
+    return pending;
+  }
+  async relocate(file: string | undefined) {
+    if (!file || file === this.#file) return;
+    await this.transaction(() => {
+      this.#file = file;
+    });
+  }
+  flush() {
+    return this.#pending;
+  }
+  async #load() {
+    if (this.#loaded || !this.#file) return;
+    try {
+      const envelope = z
+        .object({
+          version: z.literal(1),
+          drafts: z
+            .array(
+              z
+                .object({
+                  id: z.uuid(),
+                  domain: z.enum(['story', 'cast', 'storyline', 'screenplay']),
+                  content: z.record(z.string(), z.unknown()),
+                  base: z.unknown(),
+                  changeKey: z.string(),
+                  instruction: z.string(),
+                  request: z.record(z.string(), z.unknown()),
+                  revision: z.number().int().nonnegative(),
+                  touchedAt: z.number(),
+                  busy: z.boolean(),
+                  result: z.record(z.string(), z.unknown()).optional(),
+                })
+                .strict(),
+            )
+            .max(12),
+        })
+        .strict()
+        .parse(JSON.parse(await readFile(this.#file, 'utf8')));
+      for (const draft of envelope.drafts)
+        this.drafts.set(draft.id, { ...draft, busy: false } as DocumentDraft);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
+        throw new ProjectAgentToolError(
+          'DRAFT_STORAGE_UNREADABLE',
+          '无法读取已保存的工作草稿，原文件已保留。请检查磁盘状态后重试。',
+        );
+    }
+    this.#loaded = true;
+  }
+  async #persist() {
+    if (!this.#file) return;
+    await mkdir(dirname(this.#file), { recursive: true, mode: 0o700 });
+    const temporary = `${this.#file}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(
+        temporary,
+        JSON.stringify({ version: 1, drafts: [...this.drafts.values()] }),
+        { flag: 'wx', mode: 0o600 },
+      );
+      await rename(temporary, this.#file);
+    } finally {
+      await unlink(temporary).catch((error) => {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      });
+    }
+  }
   begin(domain: DraftDomain, content: Data, base: unknown, input: Data) {
-    for (const [id, draft] of this.drafts)
-      if (!draft.busy && Date.now() - draft.touchedAt > 2 * 60 * 60 * 1000) this.drafts.delete(id);
     const previous = [...this.drafts.values()].find(
       (draft) => draft.domain === domain && draft.changeKey === input.changeKey,
     );
@@ -315,10 +408,10 @@ export class DocumentDraftStore {
   }
   get(id: unknown, domain: DraftDomain, editing = false): DocumentDraft {
     const draft = this.drafts.get(String(id));
-    if (!draft || draft.domain !== domain || Date.now() - draft.touchedAt > 2 * 60 * 60 * 1000)
+    if (!draft || draft.domain !== domain)
       throw new ProjectAgentToolError(
         'DRAFT_NOT_FOUND',
-        '本会话中找不到该草稿，可能已过期或应用已重启；请读取正式版本后重新开始。',
+        '本会话中找不到该草稿；请先列出当前草稿，或读取正式版本后开始新草稿。',
       );
     if (editing && (draft.busy || draft.result))
       throw new ProjectAgentToolError(
@@ -371,7 +464,7 @@ export const FLAT_DOCUMENT_TOOLS: DraftTool[] = Object.entries(sections).flatMap
       lifecycle(
         'read',
         { draftId: draftId.optional() },
-        '查看本会话该领域草稿。省略 draftId 列出草稿；返回内容仅作参考，不能把整份对象传回工具。草稿两小时未操作会过期，应用重启会清除未提交草稿。',
+        '查看本会话该领域草稿。省略 draftId 列出草稿；工作草稿会保存到本机并可在重启后继续，返回内容仅作参考，不能把整份对象传回工具。提交时仍核对原正式版本，版本冲突不可覆盖。',
       ),
       lifecycle('discard', { draftId }, '丢弃一个工作草稿，不修改正式版本。'),
       ...domainSections.flatMap((part): DraftTool[] => {

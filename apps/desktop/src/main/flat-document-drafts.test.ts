@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { z } from 'zod';
 import { NARRATIVE_DRAFT_TOOL_GROUPS } from '@narrativeos/runtime-dsh';
 import {
@@ -132,7 +135,7 @@ describe('flat document drafts', () => {
     expect(() => store.get(draft.id, 'cast')).toThrow(/找不到/u);
     expect(() => new DocumentDraftStore().get(draft.id, 'story')).toThrow(/找不到/u);
     draft.touchedAt = Date.now() - 3 * 60 * 60 * 1000;
-    expect(() => store.get(draft.id, 'story')).toThrow(/过期/u);
+    expect(store.get(draft.id, 'story').content.title).toBe('渡口');
   });
 
   it('does not allow editing a committing or committed snapshot', () => {
@@ -144,5 +147,95 @@ describe('flat document drafts', () => {
     expect(() => edit('set_scene', { sceneKey: 'pier', summary: '保存后覆盖' })).toThrow(
       /已经提交/u,
     );
+  });
+});
+
+describe('persistent document drafts', () => {
+  it('preserves fields and the original version across restart, including failed edits', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'nos-durable-draft-'));
+    try {
+      const file = join(root, 'drafts.json');
+      const store = new DocumentDraftStore(file);
+      const draft = await store.transaction(() =>
+        store.begin(
+          'story',
+          { title: '旧名' },
+          { versionId: 'original-version' },
+          { changeKey: 'revise', instruction: '修改名字' },
+        ),
+      );
+      const tool = FLAT_DOCUMENT_TOOLS.find((item) => item.name === 'story.set_fields')!;
+      await store.transaction(() =>
+        editDocumentDraft(store, tool, { draftId: draft.id, title: '新名' }),
+      );
+      await expect(
+        store.transaction(() => {
+          store.get(draft.id, 'story').content.title = '不能残留的半次修改';
+          throw new Error('rejected');
+        }),
+      ).rejects.toThrow('rejected');
+      const restored = new DocumentDraftStore(file);
+      expect(await restored.transaction(() => restored.get(draft.id, 'story'))).toMatchObject({
+        content: { title: '新名' },
+        base: { versionId: 'original-version' },
+        revision: 1,
+      });
+      await restored.transaction(() => {
+        restored.get(draft.id, 'story').result = { versionId: 'saved-version' };
+      });
+      const committed = new DocumentDraftStore(file);
+      expect(
+        await committed.transaction(() =>
+          committed.begin('story', {}, {}, { changeKey: 'revise', instruction: '修改名字' }),
+        ),
+      ).toMatchObject({ id: draft.id, result: { versionId: 'saved-version' } });
+      await expect(
+        committed.transaction(() => committed.get(draft.id, 'story', true)),
+      ).rejects.toThrow(/已经提交/u);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('serializes simultaneous field changes without losing either edit', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'nos-draft-order-'));
+    try {
+      const store = new DocumentDraftStore(join(root, 'drafts.json'));
+      const draft = await store.transaction(() =>
+        store.begin('story', {}, {}, { changeKey: 'write', instruction: '写作' }),
+      );
+      const tool = FLAT_DOCUMENT_TOOLS.find((item) => item.name === 'story.set_fields')!;
+      await Promise.all([
+        store.transaction(() =>
+          editDocumentDraft(store, tool, { draftId: draft.id, title: '标题' }),
+        ),
+        store.transaction(() =>
+          editDocumentDraft(store, tool, { draftId: draft.id, logline: '一句话故事' }),
+        ),
+      ]);
+      const restored = new DocumentDraftStore(join(root, 'drafts.json'));
+      expect(await restored.transaction(() => restored.get(draft.id, 'story'))).toMatchObject({
+        content: { title: '标题', logline: '一句话故事' },
+        revision: 2,
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('preserves an unreadable file instead of silently replacing work', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'nos-draft-corrupt-'));
+    try {
+      const file = join(root, 'drafts.json');
+      await writeFile(file, '{broken');
+      const store = new DocumentDraftStore(file);
+      await expect(
+        store.transaction(() =>
+          store.begin('story', {}, {}, { changeKey: 'new', instruction: '新任务' }),
+        ),
+      ).rejects.toThrow(/原文件已保留/u);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

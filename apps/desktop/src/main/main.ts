@@ -227,7 +227,7 @@ if (!hasSingleInstanceLock) {
         kernelRuntime.client,
         logger,
         modelConfigurationProvider,
-        { mediaGenerationExecutor },
+        { mediaGenerationExecutor, draftRoot: path.join(app.getPath('userData'), 'agent-drafts') },
       );
       await narrativeToolGateway.start();
       dshRuntime = new DshRuntimeAdapter({
