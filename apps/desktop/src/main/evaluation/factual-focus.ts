@@ -146,7 +146,7 @@ export function checkFactualFocusFinding(
 
 /** Experimental isolation of one rule; neither labels nor other readers' output enter the prompt. */
 export async function evaluateFactualFocus(
-  runtime: DshRuntimeAdapter,
+  runtime: Pick<DshRuntimeAdapter, 'handleAgentRuntimeRequest'>,
   settings: TextModelSettings,
   source: SeriesCreativeDocumentContext,
 ) {

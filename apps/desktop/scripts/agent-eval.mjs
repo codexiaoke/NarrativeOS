@@ -39,6 +39,9 @@ const reasoningEffort =
   (model.reasoningEfforts.includes(configuration.selection.reasoningEffort)
     ? configuration.selection.reasoningEffort
     : model.reasoningEfforts.at(-1));
+const factReasoningEffort = process.env.NARRATIVEOS_EVAL_FACT_REASONING;
+if (factReasoningEffort && !model.reasoningEfforts.includes(factReasoningEffort))
+  throw new Error('The evaluation model does not support the requested fact reasoning effort.');
 const root = await mkdtemp(path.join(tmpdir(), 'narrativeos-agent-eval-'));
 const resourceRoot = path.join(root, 'resources/dsh');
 await cp(path.join(projectRoot, 'resources/dsh'), resourceRoot, {
@@ -59,6 +62,7 @@ await writeFile(
       process.env.NARRATIVEOS_EVAL_CASES ?? 'inspect,advice,settings-update,character-add'
     ).split(','),
     label: process.env.NARRATIVEOS_EVAL_LABEL ?? 'working-tree',
+    factReasoningEffort,
     fixture: process.env.NARRATIVEOS_EVAL_FIXTURE ?? 'clock',
     repetitions: Number(process.env.NARRATIVEOS_EVAL_REPETITIONS ?? '1'),
     reviewReport: process.env.NARRATIVEOS_EVAL_REVIEW_REPORT,

@@ -85,7 +85,7 @@ export function createEditorialControls(source: SeriesCreativeDocumentContext) {
 }
 
 export async function evaluateEditorialControls(
-  runtime: DshRuntimeAdapter,
+  runtime: Pick<DshRuntimeAdapter, 'handleAgentRuntimeRequest'>,
   settings: TextModelSettings,
   source: SeriesCreativeDocumentContext,
 ) {

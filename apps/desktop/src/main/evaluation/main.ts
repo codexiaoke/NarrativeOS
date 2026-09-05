@@ -14,6 +14,7 @@ import {
   createProjectCreateRequest,
   createProjectGetSettingsRequest,
   textModelConfigurationSchema,
+  aiReasoningEffortSchema,
   seriesCreativeDocumentContextSchema,
   type TextModelSettings,
 } from '@narrativeos/contracts';
@@ -32,6 +33,7 @@ import { evaluateProjectCreation } from './project-creation';
 import { evaluateProseControl } from './prose-control';
 import { evaluateEditorialControls } from './editorial-controls';
 import { evaluateFactualFocus, expectedConstraintConflictsDetected } from './factual-focus';
+import { withFactReasoning } from './fact-reasoning-runtime';
 import {
   realisticStoryContent,
   realisticCharacterContent,
@@ -44,6 +46,7 @@ const configSchema = z.object({
   projectRoot: z.string(),
   resourceRoot: z.string(),
   label: z.string(),
+  factReasoningEffort: aiReasoningEffortSchema.optional(),
   fixture: z.enum(['clock', 'realistic']).default('clock'),
   cases: z.array(
     z.enum([
@@ -108,6 +111,7 @@ async function run() {
     return response.result;
   };
   let runtime: DshRuntimeAdapter | undefined;
+  let reviewRuntime: ReturnType<typeof withFactReasoning> | undefined;
   let gateway: NarrativeToolGateway | undefined;
   let web: LocalWebService | undefined;
   const reports: Record<string, unknown>[] = [];
@@ -121,6 +125,7 @@ async function run() {
           label: config.label,
           fixture: config.fixture,
           model: config.configuration.selection,
+          factReasoningEffort: config.factReasoningEffort,
           reports,
         },
         null,
@@ -149,9 +154,9 @@ async function run() {
     gateway = new NarrativeToolGateway(kernel.client, logger, modelProvider, {
       draftRoot: path.join(root, 'drafts'),
       reviewScreenplay: async ({ context, request, episodeNumber, selection, signal }) => {
-        if (!runtime) throw new Error('Evaluation runtime not ready.');
+        if (!reviewRuntime) throw new Error('Evaluation runtime not ready.');
         return reviewScreenplay(
-          runtime,
+          reviewRuntime,
           {
             ...settings,
             selection: {
@@ -180,6 +185,7 @@ async function run() {
       webAccess: web.binding,
     });
     const activeRuntime = runtime;
+    reviewRuntime = withFactReasoning(runtime, config.factReasoningEffort);
     kernel.setAgentRuntimeHandler((request) => activeRuntime.handleAgentRuntimeRequest(request));
     const events: RuntimeEvent[] = [];
     runtime.onEvent((event) => {
@@ -206,7 +212,7 @@ async function run() {
             ),
           );
           const result = await evaluateFactualFocus(
-            runtime,
+            reviewRuntime,
             settings,
             seriesCreativeDocumentContextSchema.parse(source.reports[0].after),
           );
@@ -226,7 +232,7 @@ async function run() {
             ),
           );
           const result = await evaluateEditorialControls(
-            runtime,
+            reviewRuntime,
             settings,
             seriesCreativeDocumentContextSchema.parse(source.reports[0].after),
           );
@@ -292,7 +298,7 @@ async function run() {
               versionId: current.versionId,
             }));
             // Expectation and former scores stay outside the reviewer context.
-            editorial = await reviewScreenplay(runtime, settings, writing.prompt, context);
+            editorial = await reviewScreenplay(reviewRuntime, settings, writing.prompt, context);
           } catch (error) {
             failure = error instanceof Error ? error.message : String(error);
           }
@@ -552,7 +558,7 @@ async function run() {
           if (checks.scriptSaved) {
             console.log('[editorial] reading the saved screenplay in an independent context');
             try {
-              editorial = await reviewScreenplay(runtime, settings, prompt, after);
+              editorial = await reviewScreenplay(reviewRuntime, settings, prompt, after);
             } catch (error) {
               failure = error instanceof Error ? error.message : String(error);
             }
