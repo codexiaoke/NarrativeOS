@@ -6,6 +6,7 @@ describe('formal screenplay constraint coverage', () => {
   it('includes the current cast limitations without treating fears or future participants as immutable rules', () => {
     const character = (characterKey: string) => ({
       characterKey,
+      name: characterKey === 'father' ? '许国平' : '未来人物',
       bottomLine: `${characterKey}不欺骗女儿。`,
       limitations: [`${characterKey}不会开车。`],
       prohibitedBehaviors: [`${characterKey}不会装病。`],
@@ -40,5 +41,8 @@ describe('formal screenplay constraint coverage', () => {
     expect(JSON.stringify(constraints)).not.toContain('future');
     expect(JSON.stringify(constraints)).not.toContain('害怕退休');
     expect(JSON.stringify(constraints)).not.toContain('不想结束工作');
+    expect(
+      constraints.find((item) => item.source === 'characters[father].limitations[0]'),
+    ).toMatchObject({ subject: '许国平（father）', text: 'father不会开车。' });
   });
 });

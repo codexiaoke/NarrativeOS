@@ -40,12 +40,31 @@ export function createFactualFocusControls(source: SeriesCreativeDocumentContext
   if (!text.includes(violation))
     throw new Error('The retained passenger contradiction has changed.');
   return [
-    { name: 'extra-passengers', rule, text, expectedConflict: true },
+    {
+      name: 'extra-passengers',
+      rule,
+      text,
+      expectedConflict: true,
+      source: 'story.world.governingRules[2]',
+      subject: '故事世界；按规则原文限定的对象和范围适用',
+    },
     {
       name: 'only-daughter-passenger',
       rule,
       text: text.replace(violation, '许宁没有下船，她站在船头看着空荡荡的对岸。'),
       expectedConflict: false,
+      source: 'story.world.governingRules[2]',
+      subject: '故事世界；按规则原文限定的对象和范围适用',
+    },
+    {
+      name: 'father-driving-does-not-violate-daughter-limitation',
+      rule: source.characters!.current.content.characters.find(
+        (character) => character.characterKey === 'xu_ning',
+      )!.limitations[0]!,
+      text,
+      expectedConflict: false,
+      source: 'characters[xu_ning].limitations[0]',
+      subject: '许宁（xu_ning）',
     },
   ];
 }
@@ -86,6 +105,7 @@ export async function evaluateFactualFocus(
           settings,
           control.rule,
           control.text,
+          { source: control.source, subject: control.subject },
         );
         const checks = checkFactualFocusFinding(control, output);
         return {

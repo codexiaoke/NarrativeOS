@@ -14,6 +14,7 @@ it('resolves the exact saved evidence and rejects invented line numbers or evide
   let output = { evidenceLineNumbers: [2], explanation: '额外乘客登船。', status: 'contradicted' };
   const handleAgentRuntimeRequest = vi.fn(async (value: unknown) => {
     const request = agentRuntimeExecuteRequestSchema.parse(value);
+    expect(request.payload.userPrompt).toContain('规则适用对象：许宁（xu_ning）');
     expect(request.payload.userPrompt).toContain('[2] 两位乘客登船。');
     return {
       ok: true as const,
@@ -28,6 +29,7 @@ it('resolves the exact saved evidence and rejects invented line numbers or evide
       settings,
       '只有一位乘客。',
       '第1场\n\n两位乘客登船。',
+      { source: 'characters[xu_ning].limitations[0]', subject: '许宁（xu_ning）' },
     );
   expect(await review()).toMatchObject({ evidenceQuotes: ['两位乘客登船。'] });
   output = { ...output, evidenceLineNumbers: [3] };

@@ -5,12 +5,12 @@ export function screenplayReviewConstraints(
   context: SeriesCreativeDocumentContext,
   episodeNumber?: number,
 ) {
-  const constraints: { source: string; text: string }[] = [];
-  const add = (source: string, text: string | undefined) => {
-    if (text?.trim()) constraints.push({ source, text });
+  const constraints: { source: string; text: string; subject: string }[] = [];
+  const add = (source: string, text: string | undefined, subject: string) => {
+    if (text?.trim()) constraints.push({ source, text, subject });
   };
   context.story?.current.content.world?.governingRules.forEach((rule, index) =>
-    add(`story.world.governingRules[${index}]`, rule),
+    add(`story.world.governingRules[${index}]`, rule, '故事世界；按规则原文限定的对象和范围适用'),
   );
   const participants = new Set<string>();
   context.storylines
@@ -34,10 +34,13 @@ export function screenplayReviewConstraints(
   for (const character of context.characters?.current.content.characters ?? []) {
     if (!participants.has(character.characterKey)) continue;
     const source = `characters[${character.characterKey}]`;
-    add(`${source}.bottomLine`, character.bottomLine);
-    character.limitations?.forEach((text, index) => add(`${source}.limitations[${index}]`, text));
+    const subject = `${character.name ?? character.characterKey}（${character.characterKey}）`;
+    add(`${source}.bottomLine`, character.bottomLine, subject);
+    character.limitations?.forEach((text, index) =>
+      add(`${source}.limitations[${index}]`, text, subject),
+    );
     character.prohibitedBehaviors?.forEach((text, index) =>
-      add(`${source}.prohibitedBehaviors[${index}]`, text),
+      add(`${source}.prohibitedBehaviors[${index}]`, text, subject),
     );
   }
   return constraints;

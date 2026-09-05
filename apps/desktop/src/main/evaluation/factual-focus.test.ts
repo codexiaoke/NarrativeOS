@@ -50,6 +50,13 @@ it('preserves the full retained screenplay and only removes the passenger violat
   expect(checkFactualFocusFinding(bad!, { ...output, status: 'consistent' })).toMatchObject({
     factualDiscrimination: false,
   });
+  const actorControl = createFactualFocusControls(source)[2]!;
+  expect(actorControl).toMatchObject({
+    source: 'characters[xu_ning].limitations[0]',
+    subject: '许宁（xu_ning）',
+    expectedConflict: false,
+  });
+  expect(actorControl.rule).toBe('不会开船；不能控制火车或渡船班次。');
 });
 
 it('does not count another rejection or an uncertain finding as detection of a required contradiction', () => {

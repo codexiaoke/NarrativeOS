@@ -98,7 +98,7 @@ describe('independent screenplay review', () => {
         expect(schema.properties.evidenceLineNumbers!.type).toBe('array');
         expect(schema.properties).not.toHaveProperty('dramaticDrive');
         expect(request.payload.userPrompt).not.toContain('作者声称人物已经成长');
-        const conflict = request.payload.userPrompt.startsWith('正式规则（完整原文）：\n只有许宁');
+        const conflict = request.payload.userPrompt.includes('正式规则（完整原文）：\n只有许宁');
         return {
           ok: true as const,
           operation: 'agent-runtime.execute' as const,
