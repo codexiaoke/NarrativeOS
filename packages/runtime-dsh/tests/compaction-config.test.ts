@@ -18,8 +18,8 @@ test('enables the same context protection for visible and isolated DSH agents', 
     expect(profile).toContain("name: '@deepseek-ai/dsh-compaction-tool-result-pruner'");
     expect(profile).toContain('thresholdChars: 8192');
     expect(profile).toContain("name: '@deepseek-ai/dsh-compaction-basic'");
-    expect(profile).toContain('thresholdRatio: 0.05');
-    expect(profile).toContain('retainTokens: 8000');
-    expect(profile).toContain('maxTokens: 4000');
+    expect(profile).toContain('thresholdRatio: 0.8');
+    expect(profile).toContain('retainRatio: 0.16');
+    expect(profile).toContain('maxTokens: 8192');
   }
 });
