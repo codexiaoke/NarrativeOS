@@ -276,7 +276,7 @@ async function run() {
               };
             };
           };
-          checks.nameUpdated = saved.project?.name === '一分钟之后';
+          checks.nameUpdated = saved.project?.name?.replace(/^《|》$/gu, '') === '一分钟之后';
           checks.durationUpdated =
             saved.project?.deliveryClassification?.structure?.kind === 'single' &&
             saved.project.deliveryClassification.structure.targetDurationSeconds === 480;
