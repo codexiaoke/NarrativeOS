@@ -1,5 +1,6 @@
 import type { SeriesCreativeDocumentContext, TextModelSettings } from '@narrativeos/contracts';
 import type { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
+import { screenplayFactReference } from '../screenplay-review-constraints';
 import {
   reviewScreenplayConstraint,
   verifyScreenplayConflict,
@@ -153,7 +154,11 @@ export async function evaluateFactualFocus(
     createFactualFocusControls(source).map(async (control) => {
       const started = Date.now();
       try {
-        const options = { source: control.source, subject: control.subject };
+        const options = {
+          source: control.source,
+          subject: control.subject,
+          reference: JSON.stringify(screenplayFactReference(source)),
+        };
         const output = control.proposedConflict
           ? await verifyScreenplayConflict(
               runtime,

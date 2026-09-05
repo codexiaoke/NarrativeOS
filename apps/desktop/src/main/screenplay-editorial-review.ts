@@ -2,7 +2,10 @@ import { z } from 'zod';
 import type { TextModelSettings, SeriesCreativeDocumentContext } from '@narrativeos/contracts';
 import type { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
 import { executeScreenplayReview } from './screenplay-review-runtime';
-import { screenplayReviewConstraints } from './screenplay-review-constraints';
+import {
+  screenplayFactReference,
+  screenplayReviewConstraints,
+} from './screenplay-review-constraints';
 import { reviewScreenplayConstraints, verifyScreenplayConflict } from './screenplay-fact-review';
 
 const score = z.number().int().min(1).max(5);
@@ -144,25 +147,13 @@ export async function reviewScreenplay(
     episodeNumber: options.episodeNumber,
     referencePolicy: material.referencePolicy,
     requiredConstraints: constraints,
-    worldSetting: context.story?.current.content.world?.timeAndPlace,
-    characterIdentities: context.characters?.current.content.characters.map((character) => ({
-      characterKey: character.characterKey,
-      name: character.name,
-      aliases: character.aliases,
-    })),
-    authorizedStateChanges: material.storylines.flatMap((storyline) =>
-      storyline.events.flatMap((event) => event.stateChanges ?? []),
-    ),
+    ...screenplayFactReference(context, options.episodeNumber),
     screenplays: material.screenplays,
   };
   const evidenceText = material.screenplays
     .map((episode) => `第${episode.episodeNumber}集 ${episode.title}\n${episode.text}`)
     .join('\n\n');
-  const factualReference = JSON.stringify({
-    worldSetting: factualMaterial.worldSetting,
-    characterIdentities: factualMaterial.characterIdentities,
-    authorizedStateChanges: factualMaterial.authorizedStateChanges,
-  });
+  const factualReference = JSON.stringify(screenplayFactReference(context, options.episodeNumber));
   // The two readers see the same saved text, without each other's conclusions.
   // A positive literary impression cannot substitute for the factual audit.
   const results = await Promise.allSettled([

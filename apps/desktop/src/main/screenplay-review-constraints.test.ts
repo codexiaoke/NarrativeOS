@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { SeriesCreativeDocumentContext } from '@narrativeos/contracts';
-import { screenplayReviewConstraints } from './screenplay-review-constraints';
+import {
+  screenplayFactReference,
+  screenplayReviewConstraints,
+} from './screenplay-review-constraints';
 
 describe('formal screenplay constraint coverage', () => {
   it('keeps explicit limits while leaving personal principles and growth to literary review', () => {
@@ -47,5 +50,12 @@ describe('formal screenplay constraint coverage', () => {
     expect(
       constraints.find((item) => item.source === 'characters[father].limitations[0]'),
     ).toMatchObject({ subject: '许国平（father）', text: 'father不会开车。' });
+    const reference = screenplayFactReference(context, 1);
+    expect(reference.governingRules).toEqual(['18:20后永久停航。']);
+    expect(reference.characterIdentities?.[0]).toMatchObject({
+      characterKey: 'father',
+      name: '许国平',
+    });
+    expect(reference).not.toHaveProperty('storylines');
   });
 });

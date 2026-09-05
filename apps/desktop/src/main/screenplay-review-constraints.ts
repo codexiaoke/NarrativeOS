@@ -1,5 +1,27 @@
 import type { SeriesCreativeDocumentContext } from '@narrativeos/contracts';
 
+/** Related formal facts define the rule's terms; planned scenes are not evidence. */
+export function screenplayFactReference(
+  context: SeriesCreativeDocumentContext,
+  episodeNumber?: number,
+) {
+  return {
+    storyTimeAndPlace: context.story?.current.content.world?.timeAndPlace,
+    governingRules: context.story?.current.content.world?.governingRules,
+    characterIdentities: context.characters?.current.content.characters.map((character) => ({
+      characterKey: character.characterKey,
+      name: character.name,
+      aliases: character.aliases,
+    })),
+    authorizedStateChanges: context.storylines
+      .filter(
+        (item) =>
+          episodeNumber === undefined || item.current.content.episodeNumber === episodeNumber,
+      )
+      .flatMap((item) => item.current.content.events.flatMap((event) => event.stateChanges ?? [])),
+  };
+}
+
 /** Copy explicit constraints, without asking a model to select or paraphrase them. */
 export function screenplayReviewConstraints(
   context: SeriesCreativeDocumentContext,
