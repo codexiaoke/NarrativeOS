@@ -771,11 +771,24 @@ describe('formal episode storyline documents', () => {
       mode: 'revise' as const,
     };
     await expect(storylines.write(revision)).resolves.toMatchObject([
-      { document: { documentKey: 'episode:0002', current: { versionNumber: 2 } } },
+      {
+        document: {
+          documentKey: 'episode:0002',
+          current: { versionNumber: 2, changeSet: { affectedEpisodeNumbers: [3, 4, 5] } },
+        },
+      },
     ]);
     const current = await storylines.read(fixture.projectId);
     expect(current).toHaveLength(5);
     for (const index of [0, 2, 3, 4]) expect(current[index]).toEqual(first[index]!.document);
+    await expect(storylines.write(revision)).resolves.toMatchObject([
+      {
+        replayed: true,
+        document: {
+          current: { versionNumber: 2, changeSet: { affectedEpisodeNumbers: [3, 4, 5] } },
+        },
+      },
+    ]);
     await expect(
       storylines.write({ ...revision, idempotencyKey: randomUUID() }),
     ).rejects.toMatchObject({ code: 'CONFLICT' });

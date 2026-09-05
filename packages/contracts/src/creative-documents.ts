@@ -480,6 +480,7 @@ const episodeStorylineDocumentCommitResultSchema = z
   .strict();
 export const storylinePackageCommitResultSchema = z
   .object({
+    affectedEpisodeNumbers: z.array(z.number().int().min(1).max(1_000)).default([]),
     episodes: z.array(episodeStorylineDocumentCommitResultSchema).min(1).max(1_000),
   })
   .strict();

@@ -826,7 +826,10 @@ export async function createKernelService(options: {
     const episodes = await storylineDocuments.write(
       creativeDocumentWriteStorylineRequestSchema.shape.payload.parse(payload),
     );
-    return { episodes };
+    return {
+      episodes,
+      affectedEpisodeNumbers: episodes[0]?.document.current.changeSet.affectedEpisodeNumbers ?? [],
+    };
   });
   commandBus.register(CREATIVE_DOCUMENT_WRITE_CHARACTER_VISUALS_OPERATION, async (payload) => {
     return characterVisualDocuments.write(

@@ -17,7 +17,10 @@ import {
   type CreativeDocument,
   type CreativeDocumentCommit,
 } from '../domain/creative-document';
-import type { CreativeDocumentService } from './creative-document-service';
+import type {
+  CreativeDocumentService,
+  WriteCreativeDocumentInput,
+} from './creative-document-service';
 
 interface ProjectReader {
   openProject(projectId: string): Promise<ProjectDetails>;
@@ -37,6 +40,20 @@ export class StorylineDocumentService {
   public async write(
     input: CreativeDocumentWriteStorylineRequest['payload'],
   ): Promise<readonly CreativeDocumentCommit[]> {
+    return this.documents.executeCommand(
+      {
+        projectId: input.projectId,
+        operation: 'storyline.write',
+        idempotencyKey: input.idempotencyKey,
+        intent: JSON.parse(JSON.stringify(input)) as unknown,
+      },
+      () => this.prepare(input),
+    );
+  }
+
+  private async prepare(
+    input: CreativeDocumentWriteStorylineRequest['payload'],
+  ): Promise<readonly WriteCreativeDocumentInput[]> {
     const [project, story, characters, relationships, current] = await Promise.all([
       this.projects.openProject(input.projectId),
       this.documents.getCurrentByKey(input.projectId, 'story_design', 'main'),
@@ -77,6 +94,7 @@ export class StorylineDocumentService {
     }
     const episodeNumbers = validateEpisodeTargets(input, current, episodeCount);
     const expectedVersions = validateExpectedVersions(input.expectedEpisodes, episodeNumbers);
+    const affectedEpisodeNumbers = findAffectedEpisodes(current, content, episodeNumbers);
     const dependencies = [
       {
         dependencyKind: 'derived_from_story',
@@ -94,30 +112,80 @@ export class StorylineDocumentService {
         targetVersionId: relationships.current.versionId,
       },
     ] as const;
-    return this.documents.commitBatch(
-      episodeNumbers.map((episodeNumber) => {
-        return {
-          authorType: 'agent' as const,
-          changeSet: {
-            episodeNumber,
-            kind: input.mode === 'revise' ? 'patch' : input.mode,
-          },
-          changeSummary: input.changeSummary,
-          content: episodeContent(content, episodeNumber),
-          dependencies,
-          documentKey: episodeDocumentKey(episodeNumber),
-          documentType: 'episode_storyline' as const,
-          expectedCurrentVersionId: expectedVersions.get(episodeNumber) ?? null,
-          idempotencyKey: `${input.idempotencyKey}:${episodeDocumentKey(episodeNumber)}`,
-          modelId: input.modelId,
-          projectId: input.projectId,
-          providerId: input.providerId,
-          skillName: input.skillName,
-          skillVersion: input.skillVersion,
-        };
-      }),
-    );
+    return episodeNumbers.map((episodeNumber) => {
+      return {
+        authorType: 'agent' as const,
+        changeSet: {
+          affectedEpisodeNumbers,
+          episodeNumber,
+          kind: input.mode === 'revise' ? 'patch' : input.mode,
+        },
+        changeSummary: input.changeSummary,
+        content: episodeContent(content, episodeNumber),
+        dependencies,
+        documentKey: episodeDocumentKey(episodeNumber),
+        documentType: 'episode_storyline' as const,
+        expectedCurrentVersionId: expectedVersions.get(episodeNumber) ?? null,
+        idempotencyKey: `${input.idempotencyKey}:${episodeDocumentKey(episodeNumber)}`,
+        modelId: input.modelId,
+        projectId: input.projectId,
+        providerId: input.providerId,
+        skillName: input.skillName,
+        skillVersion: input.skillVersion,
+      };
+    });
   }
+}
+
+/** Report existing downstream episodes for review without rewriting their versions. */
+function findAffectedEpisodes(
+  current: readonly CreativeDocument[],
+  replacement: MainAgentStorylineDesignContent,
+  episodeNumbers: readonly number[],
+): number[] {
+  const targets = new Set(episodeNumbers);
+  const previous = current.flatMap(
+    (document) => episodeStorylineDocumentContentSchema.parse(document.current.content).events,
+  );
+  const replacementEvents = replacement.events.filter((event) => targets.has(event.episodeNumber));
+  const previousByKey = new Map(previous.map((event) => [event.eventKey, event]));
+  const nextByKey = new Map(replacementEvents.map((event) => [event.eventKey, event]));
+  const affectedKeys = new Set<string>();
+  for (const event of [
+    ...previous.filter((item) => targets.has(item.episodeNumber)),
+    ...replacementEvents,
+  ]) {
+    if (
+      JSON.stringify(previousByKey.get(event.eventKey)) !==
+      JSON.stringify(nextByKey.get(event.eventKey))
+    ) {
+      affectedKeys.add(event.eventKey);
+    }
+  }
+  const dependents = new Map<string, string[]>();
+  for (const event of [...previous, ...replacementEvents]) {
+    for (const predecessor of event.predecessorEventKeys) {
+      const keys = dependents.get(predecessor) ?? [];
+      keys.push(event.eventKey);
+      dependents.set(predecessor, keys);
+    }
+  }
+  const queue = [...affectedKeys];
+  for (let index = 0; index < queue.length; index += 1) {
+    for (const key of dependents.get(queue[index]!) ?? []) {
+      if (!affectedKeys.has(key)) {
+        affectedKeys.add(key);
+        queue.push(key);
+      }
+    }
+  }
+  return [
+    ...new Set(
+      previous
+        .filter((event) => !targets.has(event.episodeNumber) && affectedKeys.has(event.eventKey))
+        .map((event) => event.episodeNumber),
+    ),
+  ].toSorted((left, right) => left - right);
 }
 
 function targetEpisodeCount(project: ProjectDetails): number {

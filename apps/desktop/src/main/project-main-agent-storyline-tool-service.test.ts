@@ -85,6 +85,7 @@ describe('mergeStorylineDesignContent', () => {
           protocolVersion: PROTOCOL_VERSION,
           requestId: input.requestId,
           result: {
+            affectedEpisodeNumbers: [],
             episodes: [
               {
                 document: {

@@ -311,6 +311,7 @@ export class ProjectMainAgentStorylineToolService {
     return {
       contractVersion: 2,
       message: '正式故事线、事件因果链和信息边界已经保存。',
+      affectedEpisodeNumbers: response.result.affectedEpisodeNumbers,
       committedAt: response.result.episodes[0]?.document.updatedAt,
       completionLevel: 'formal_storyline',
       coverage: {
