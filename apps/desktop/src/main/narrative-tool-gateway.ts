@@ -1599,7 +1599,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             },
             qualityProtocol: {
               acceptance:
-                '保存后必须检查实际正式版本；当前集 P0/P1 清零，并处理重复、表演层、钩子等可修复 P2 后，才可宣布完成。',
+                '保存后必须检查实际正式版本；当前集 P0/P1 清零，P2 线索结合正文核实，确认存在实质问题才返修。独立审稿接受且 episodeAccepted=true 后才能宣布完成。',
               durationRatio: { maximum: 1.15, minimum: 0.85 },
               episodeQuestions: [
                 '谁要什么，失败的即时后果是什么？',
