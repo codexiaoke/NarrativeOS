@@ -1,3 +1,4 @@
+import { ProjectCreativeBriefCard } from '../projects/ProjectCreativeBriefCard';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { comfyUiWorkflowInputIssue } from '@narrativeos/contracts';
@@ -892,6 +893,16 @@ export function ProjectSpacePanel({
             {interactionModeLabel(interactionMode)}
           </span>
         </div>
+
+        {moduleId === 'story' && tabId === 'overview' && (
+          <ProjectCreativeBriefCard
+            key={project.projectId}
+            bridge={bridge.projects}
+            projectId={project.projectId}
+            onSaved={refresh}
+            contentRevision={contentRevision}
+          />
+        )}
 
         {pendingFocus !== null && (
           <div className={css.focusNotice} data-state="pending" role="status">

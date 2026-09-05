@@ -350,6 +350,10 @@ function fakeBridge(stored?: RuntimeStoredConversation) {
         }),
       },
       projects: {
+        open: vi.fn(async () => createdProject),
+        setCreativeBrief: vi.fn(async () => {
+          throw new Error('Unexpected brief update');
+        }),
         cancelAutonomousCreation: vi.fn(async () => {
           throw new Error('Unexpected autonomous project command');
         }),
@@ -593,6 +597,7 @@ describe('App', () => {
     fireEvent.change(screen.getByLabelText('目标集数'), { target: { value: '3' } });
     fireEvent.change(screen.getByLabelText('单集时长（秒）'), { target: { value: '75' } });
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }));
     expect((screen.getByLabelText('隐私策略') as HTMLSelectElement).value).toBe('cloud-allowed');
     fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
 
@@ -642,6 +647,7 @@ describe('App', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '新建项目' }));
     fireEvent.change(screen.getByLabelText('项目名称'), { target: { value: '重试项目' } });
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }));
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
     fireEvent.click(screen.getByRole('button', { name: '创建项目' }));

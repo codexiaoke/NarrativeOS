@@ -171,7 +171,10 @@ describe('project-space-model', () => {
             getAutonomousStoryCreation,
             getStoryWorkflow: async () => workflow,
           },
-          projects: { ...runtime.bridge.projects, getAutonomousCreation },
+          projects: {
+            ...runtime.bridge.projects,
+            getAutonomousCreation,
+          },
         },
         moduleId: 'production',
         project,
@@ -779,6 +782,12 @@ function rejectingBridge(): {
         savePromptTemplate: unsupported,
       },
       projects: {
+        open: async () => {
+          throw new Error('No project details in this fixture');
+        },
+        setCreativeBrief: async () => {
+          throw new Error('Unexpected brief update');
+        },
         cancelAutonomousCreation: unsupported,
         getAutonomousCreation: queries.getAutonomousProjectCreation,
         resumeAutonomousCreation: unsupported,

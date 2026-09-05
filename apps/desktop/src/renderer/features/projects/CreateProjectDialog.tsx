@@ -1,4 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { normalizeProjectCreativeBrief, projectCreativeBriefSchema } from '@narrativeos/contracts';
+import {
+  ProjectCreativeBriefFields,
+  ProjectCreativeBriefSummary,
+} from './ProjectCreativeBriefFields';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import type { DeliveryClassificationSelection, ProjectCreateRequest } from '@narrativeos/contracts';
 
@@ -21,7 +26,7 @@ interface CreateProjectDialogProps {
   readonly onCreate: (draft: ProjectCreationDraft) => void;
 }
 
-const steps = ['项目目标', '内容规格', '生产与隐私'] as const;
+const steps = ['项目目标', '内容规格', '创作简报', '生产与隐私'] as const;
 
 const defaultDeliveryClassification: DeliveryClassificationSelection = {
   aspectRatio: '9:16',
@@ -45,7 +50,12 @@ export function CreateProjectDialog({
   onCreate,
 }: CreateProjectDialogProps) {
   const [step, setStep] = useState(0);
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (body.current !== null) body.current.scrollTop = 0;
+  }, [step]);
   const [name, setName] = useState('');
+  const [creativeBrief, setCreativeBrief] = useState(() => projectCreativeBriefSchema.parse({}));
   const [deliveryClassification, setDeliveryClassification] =
     useState<DeliveryClassificationSelection>(defaultDeliveryClassification);
 
@@ -63,7 +73,13 @@ export function CreateProjectDialog({
       setStep((current) => current + 1);
       return;
     }
-    onCreate({ creationSource: 'blank', deliveryClassification, name: name.trim() });
+    const normalizedBrief = normalizeProjectCreativeBrief(creativeBrief);
+    onCreate({
+      ...(normalizedBrief === undefined ? {} : { creativeBrief: normalizedBrief }),
+      creationSource: 'blank',
+      deliveryClassification,
+      name: name.trim(),
+    });
   }
 
   return (
@@ -94,7 +110,7 @@ export function CreateProjectDialog({
         </ol>
 
         <form onSubmit={submit}>
-          <div className="create-project-dialog__body">
+          <div className="create-project-dialog__body" ref={body}>
             {step === 0 && (
               <fieldset className="create-project-fieldset">
                 <legend>告诉 NarrativeOS 要创建什么</legend>
@@ -168,7 +184,10 @@ export function CreateProjectDialog({
                         onClick={() =>
                           setDeliveryClassification((current) => ({
                             ...current,
-                            structure: { kind: 'single', targetDurationSeconds: 180 },
+                            structure:
+                              current.structure.kind === 'single'
+                                ? current.structure
+                                : { kind: 'single', targetDurationSeconds: 180 },
                           }))
                         }
                         type="button"
@@ -180,11 +199,14 @@ export function CreateProjectDialog({
                         onClick={() =>
                           setDeliveryClassification((current) => ({
                             ...current,
-                            structure: {
-                              kind: 'series',
-                              targetEpisodeCount: 24,
-                              targetEpisodeDurationSeconds: 90,
-                            },
+                            structure:
+                              current.structure.kind === 'series'
+                                ? current.structure
+                                : {
+                                    kind: 'series',
+                                    targetEpisodeCount: 24,
+                                    targetEpisodeDurationSeconds: 90,
+                                  },
                           }))
                         }
                         type="button"
@@ -248,6 +270,19 @@ export function CreateProjectDialog({
             )}
 
             {step === 2 && (
+              <div>
+                <p className="project-brief-hint">
+                  以下全部选填，可直接下一步。保存后，AI
+                  会参考这些要求创作；你也可以在项目空间随时编辑。
+                </p>
+                <ProjectCreativeBriefFields
+                  value={creativeBrief}
+                  onChange={setCreativeBrief}
+                  disabled={creating}
+                />
+              </div>
+            )}
+            {step === 3 && (
               <fieldset className="create-project-fieldset">
                 <legend>确认生产与数据策略</legend>
                 <p>当前默认模型运行在云端；选择“仅限本地”后，云端生成会被阻止。</p>
@@ -287,6 +322,7 @@ export function CreateProjectDialog({
                         : `单篇 · ${deliveryClassification.structure.targetDurationSeconds} 秒`}
                     </span>
                     <span>{privacyLabels[deliveryClassification.privacy]}</span>
+                    <ProjectCreativeBriefSummary value={creativeBrief} />
                   </div>
                 </div>
               </fieldset>

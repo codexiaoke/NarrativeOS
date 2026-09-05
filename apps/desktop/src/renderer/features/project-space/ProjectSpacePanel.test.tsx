@@ -3603,6 +3603,29 @@ function projectSpaceBridge(overrides: {
           },
         }),
     projects: {
+      open: async (projectId) => ({
+        ...project,
+        projectId,
+        creationSource: 'blank',
+        deliveryClassification: {
+          ...seriesContextProject,
+          projectId,
+          primaryPlatform: 'douyin',
+          privacy: 'cloud-allowed',
+          rights: 'original',
+          createdAt: NOW,
+          createdBy: 'user',
+          deliveryClassificationVersionId: project.projectId,
+          provenance: 'user-confirmed',
+          reason: 'test',
+          reviewStatus: 'accepted',
+          version: 1,
+          vocabularyReleaseId: 'nos.core.creative:v1',
+        },
+      }),
+      setCreativeBrief: async () => {
+        throw new Error('Unexpected brief update');
+      },
       cancelAutonomousCreation: overrides.cancelAutonomousProjectCreation ?? unsupported,
       getAutonomousCreation: overrides.getAutonomousProjectCreation ?? (async () => null),
       resumeAutonomousCreation: overrides.resumeAutonomousProjectCreation ?? unsupported,

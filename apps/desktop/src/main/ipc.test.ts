@@ -1,4 +1,8 @@
 import {
+  PROJECT_SET_CREATIVE_BRIEF_CHANNEL,
+  projectCreativeBriefSchema,
+} from '@narrativeos/contracts';
+import {
   ARTIFACT_IMPORT_CHANNEL,
   ARTIFACT_READ_IMAGE_PREVIEW_CHANNEL,
   ARTIFACT_SELECT_FILE_CHANNEL,
@@ -904,6 +908,41 @@ describe('desktop project IPC', () => {
       operation: 'narrative.saveStructuredScriptVersion',
     });
     expect(request).not.toHaveBeenCalled();
+    dispose();
+    expect(electron.handlers.size).toBe(0);
+  });
+
+  it('validates and forwards creative brief saves through the project command channel', async () => {
+    const payload = {
+      projectId: randomUUID(),
+      idempotencyKey: randomUUID(),
+      expectedRevision: 0,
+      content: projectCreativeBriefSchema.parse({ synopsis: '一封来自未来的信' }),
+    };
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>(
+      async (input) => ({
+        operation: 'project.setCreativeBrief',
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: input.requestId,
+        ok: true,
+        result: { content: payload.content, revision: 1, updatedAt: '2026-09-05T00:00:00.000Z' },
+      }),
+    );
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+    const handler = getHandler(PROJECT_SET_CREATIVE_BRIEF_CHANNEL);
+    expect(await handler(undefined, { ...payload, unexpected: true })).toMatchObject({
+      ok: false,
+      error: { code: 'VALIDATION_ERROR' },
+    });
+    expect(request).not.toHaveBeenCalled();
+    expect(await handler(undefined, payload)).toMatchObject({
+      ok: true,
+      operation: 'project.setCreativeBrief',
+      result: { revision: 1, content: payload.content },
+    });
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: 'project.setCreativeBrief', payload }),
+    );
     dispose();
     expect(electron.handlers.size).toBe(0);
   });

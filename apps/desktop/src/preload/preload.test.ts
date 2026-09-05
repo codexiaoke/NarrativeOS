@@ -1,4 +1,8 @@
 import {
+  PROJECT_SET_CREATIVE_BRIEF_CHANNEL,
+  projectCreativeBriefSchema,
+} from '@narrativeos/contracts';
+import {
   AI_PROVIDER_DELETE_CREDENTIAL_CHANNEL,
   AI_PROVIDER_DISCOVER_MODELS_CHANNEL,
   AI_PROVIDER_GET_CATALOG_CHANNEL,
@@ -524,6 +528,32 @@ describe('NarrativeOS preload project bridge', () => {
       handler,
     );
   });
+  it('saves the project creative brief and propagates version conflicts', async () => {
+    const payload = {
+      projectId: project.projectId,
+      idempotencyKey: 'ac27ffaf-fdc5-4098-94a3-fb2a28f6c679',
+      expectedRevision: 0,
+      content: projectCreativeBriefSchema.parse({ genre: '悬疑', exclusions: '不使用失忆反转' }),
+    };
+    const result = { content: payload.content, revision: 1, updatedAt: '2026-09-05T00:00:00.000Z' };
+    electron.invoke.mockResolvedValueOnce(successResponse('project.setCreativeBrief', result));
+    await expect(bridge.projects.setCreativeBrief(payload)).resolves.toEqual(result);
+    expect(electron.invoke).toHaveBeenCalledWith(PROJECT_SET_CREATIVE_BRIEF_CHANNEL, payload);
+    electron.invoke.mockResolvedValueOnce({
+      operation: 'project.setCreativeBrief',
+      protocolVersion: PROTOCOL_VERSION,
+      requestId: 'ac27ffaf-fdc5-4098-94a3-fb2a28f6c679',
+      ok: false,
+      error: {
+        code: 'CONFLICT',
+        message: '创作简报已修改',
+        retryable: false,
+        traceId: 'ac27ffaf-fdc5-4098-94a3-fb2a28f6c679',
+      },
+    });
+    await expect(bridge.projects.setCreativeBrief(payload)).rejects.toThrow('CONFLICT');
+  });
+
   it('exposes only typed autonomous scene production controls', async () => {
     const scriptSceneId = '892c18d4-6055-48c9-8b9c-30b8dad10852';
     const runId = '7e759418-c208-4910-9544-46dbedda1498';

@@ -1,3 +1,10 @@
+import {
+  PROJECT_SET_CREATIVE_BRIEF_CHANNEL,
+  projectSetCreativeBriefRequestSchema,
+  projectSetCreativeBriefResponseSchema,
+  type ProjectCreativeBriefVersion,
+  type ProjectSetCreativeBriefRequest,
+} from '@narrativeos/contracts';
 import { contextBridge, ipcRenderer } from 'electron';
 
 import {
@@ -1041,6 +1048,9 @@ export interface NarrativeOSBridge {
     ): Promise<DeliveryBriefReleaseCollection>;
     list(): Promise<readonly ProjectSummary[]>;
     open(projectId: string): Promise<ProjectDetails>;
+    setCreativeBrief(
+      input: ProjectSetCreativeBriefRequest['payload'],
+    ): Promise<ProjectCreativeBriefVersion>;
     publishDeliveryBrief(
       input: ProjectPublishDeliveryBriefRequest['payload'],
     ): Promise<DeliveryBriefRelease>;
@@ -2525,6 +2535,16 @@ const bridge: NarrativeOSBridge = Object.freeze({
       }
 
       return response.result.items;
+    },
+    setCreativeBrief: async (
+      input: ProjectSetCreativeBriefRequest['payload'],
+    ): Promise<ProjectCreativeBriefVersion> => {
+      const payload = projectSetCreativeBriefRequestSchema.shape.payload.parse(input);
+      const response = projectSetCreativeBriefResponseSchema.parse(
+        await ipcRenderer.invoke(PROJECT_SET_CREATIVE_BRIEF_CHANNEL, payload),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
     },
     open: async (projectId: string): Promise<ProjectDetails> => {
       const payload = projectOpenRequestSchema.shape.payload.parse({ projectId });

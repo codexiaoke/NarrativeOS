@@ -1,3 +1,10 @@
+import {
+  PROJECT_SET_CREATIVE_BRIEF_CHANNEL,
+  PROJECT_SET_CREATIVE_BRIEF_OPERATION,
+  projectSetCreativeBriefRequestSchema,
+  projectSetCreativeBriefResponseSchema,
+  createProjectSetCreativeBriefRequest,
+} from '@narrativeos/contracts';
 import { dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { lstat } from 'node:fs/promises';
@@ -1976,6 +1983,34 @@ export function registerDesktopIpc(
     },
   );
 
+  ipcMain.handle(PROJECT_SET_CREATIVE_BRIEF_CHANNEL, async (_event, payload: unknown) => {
+    const requestId = randomUUID();
+    try {
+      const parsed = projectSetCreativeBriefRequestSchema.shape.payload.safeParse(payload);
+      if (!parsed.success)
+        return projectSetCreativeBriefResponseSchema.parse({
+          requestId,
+          protocolVersion: PROTOCOL_VERSION,
+          operation: PROJECT_SET_CREATIVE_BRIEF_OPERATION,
+          ok: false,
+          error: validationError(requestId),
+        });
+      return projectSetCreativeBriefResponseSchema.parse(
+        await kernelClient.request(createProjectSetCreativeBriefRequest(requestId, parsed.data)),
+      );
+    } catch (error) {
+      const protocolError = mapProtocolError(error, requestId);
+      logKernelFailure(logger, PROJECT_SET_CREATIVE_BRIEF_OPERATION, protocolError, requestId);
+      return projectSetCreativeBriefResponseSchema.parse({
+        requestId,
+        protocolVersion: PROTOCOL_VERSION,
+        operation: PROJECT_SET_CREATIVE_BRIEF_OPERATION,
+        ok: false,
+        error: protocolError,
+      });
+    }
+  });
+
   ipcMain.handle(
     PROJECT_OPEN_CHANNEL,
     async (_event, payload: unknown): Promise<ProjectOpenResponse> => {
@@ -3147,6 +3182,7 @@ export function registerDesktopIpc(
     ipcMain.removeHandler(PROJECT_GET_DELIVERY_BRIEFS_CHANNEL);
     ipcMain.removeHandler(PROJECT_LIST_CHANNEL);
     ipcMain.removeHandler(PROJECT_OPEN_CHANNEL);
+    ipcMain.removeHandler(PROJECT_SET_CREATIVE_BRIEF_CHANNEL);
     ipcMain.removeHandler(PROJECT_PUBLISH_DELIVERY_BRIEF_CHANNEL);
     ipcMain.removeHandler(PROJECT_REVOKE_DELIVERY_BRIEF_CHANNEL);
     ipcMain.removeHandler(LIBRARY_EVALUATE_DIRECTING_RULES_CHANNEL);

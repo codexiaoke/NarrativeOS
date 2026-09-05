@@ -1,4 +1,9 @@
 import type {
+  ProjectCreativeBriefVersion,
+  ProjectSetCreativeBriefRequest,
+  ProjectDetails,
+} from '@narrativeos/contracts';
+import type {
   CreativeDocumentNotification,
   ArtifactListState,
   ArtifactImagePreview,
@@ -295,6 +300,10 @@ export interface ProjectSpaceBridge {
     ): Promise<WorkflowValidationReport>;
   };
   readonly projects: {
+    open(projectId: string): Promise<ProjectDetails>;
+    setCreativeBrief(
+      input: ProjectSetCreativeBriefRequest['payload'],
+    ): Promise<ProjectCreativeBriefVersion>;
     cancelAutonomousCreation(
       input: ProjectCancelAutonomousCreationRequest['payload'],
     ): Promise<AutonomousProjectCreationRun>;

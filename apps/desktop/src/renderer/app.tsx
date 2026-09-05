@@ -96,7 +96,7 @@ interface AppBridge extends ProjectSpaceBridge {
       input: MediaGenerationTestConnectionIpcPayload,
     ): Promise<MediaGenerationConnection>;
   };
-  readonly projects: {
+  readonly projects: ProjectSpaceBridge['projects'] & {
     cancelAutonomousCreation(
       input: ProjectCancelAutonomousCreationRequest['payload'],
     ): Promise<AutonomousProjectCreationRun>;

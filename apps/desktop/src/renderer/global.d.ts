@@ -1,4 +1,8 @@
 import type {
+  ProjectCreativeBriefVersion,
+  ProjectSetCreativeBriefRequest,
+} from '@narrativeos/contracts';
+import type {
   AiProviderCatalog,
   AiProviderConnectionTestResult,
   AiProviderCredentialStatus,
@@ -529,6 +533,9 @@ declare global {
         ): Promise<DeliveryBriefReleaseCollection>;
         list(): Promise<readonly ProjectSummary[]>;
         open(projectId: string): Promise<ProjectDetails>;
+        setCreativeBrief(
+          input: ProjectSetCreativeBriefRequest['payload'],
+        ): Promise<ProjectCreativeBriefVersion>;
         publishDeliveryBrief(
           input: ProjectPublishDeliveryBriefRequest['payload'],
         ): Promise<DeliveryBriefRelease>;
