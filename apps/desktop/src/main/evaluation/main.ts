@@ -1,0 +1,337 @@
+import { app, session } from 'electron';
+import { randomUUID } from 'node:crypto';
+import { appendFile, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { z } from 'zod';
+import {
+  createAiProviderGetTextModelSettingsRequest,
+  createAiProviderSetTextModelSettingsRequest,
+  createCreativeDocumentGetSeriesContextRequest,
+  createCreativeDocumentWriteStoryRequest,
+  createCreativeDocumentWriteCharactersRequest,
+  createCreativeDocumentWriteStorylineRequest,
+  createProjectCreateRequest,
+  createProjectGetSettingsRequest,
+  textModelConfigurationSchema,
+  seriesCreativeDocumentContextSchema,
+  type TextModelSettings,
+} from '@narrativeos/contracts';
+import { createConsoleLogger } from '@narrativeos/diagnostics';
+import { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
+import type { RuntimeEvent } from '@narrativeos/runtime-contracts';
+import { FileCredentialBroker } from '../credential-broker';
+import { createElectronSecretEncryption } from '../electron-secret-encryption';
+import { startKernel } from '../kernel-runtime';
+import { LocalWebService } from '../local-web-service';
+import { NarrativeToolGateway } from '../narrative-tool-gateway';
+import { storyContent, characterContent, storylineContent } from './fixtures';
+
+const configSchema = z.object({
+  credentialRoot: z.string(),
+  configuration: textModelConfigurationSchema,
+  projectRoot: z.string(),
+  resourceRoot: z.string(),
+  label: z.string(),
+  cases: z.array(z.enum(['inspect', 'advice', 'settings-update', 'character-add', 'writing'])),
+  repetitions: z.number().int().min(1).max(20),
+});
+const configFile = process.env.NARRATIVEOS_AGENT_EVAL_CONFIG;
+if (!configFile || !path.isAbsolute(configFile))
+  throw new Error('An isolated evaluation config is required.');
+const root = path.dirname(configFile);
+if (!path.basename(root).startsWith('narrativeos-agent-eval-'))
+  throw new Error('Invalid evaluation root.');
+// Match the desktop product identity used by Electron safeStorage on macOS.
+app.setName('NarrativeOS');
+app.setPath('userData', path.join(root, '.electron'));
+const logger = createConsoleLogger('agent-evaluation');
+
+void app
+  .whenReady()
+  .then(run)
+  .catch((error) => {
+    console.error(
+      'Evaluation bootstrap failed:',
+      error instanceof Error ? error.message : 'Unknown error',
+    );
+    app.exit(1);
+  });
+
+async function run() {
+  const config = configSchema.parse(JSON.parse(await readFile(configFile!, 'utf8')));
+  if (!path.isAbsolute(config.credentialRoot) || !path.isAbsolute(config.projectRoot))
+    throw new Error('Evaluation roots must be absolute.');
+  const kernel = startKernel(logger, path.join(root, 'workspace'));
+  const broker = new FileCredentialBroker(config.credentialRoot, createElectronSecretEncryption());
+  const invoke = async (
+    request: Parameters<typeof kernel.client.request>[0],
+  ): Promise<Record<string, unknown>> => {
+    const response = (await kernel.client.request(request)) as {
+      ok: boolean;
+      result: Record<string, unknown>;
+      error?: { code: string };
+    };
+    if (!response.ok) throw new Error(`Evaluation kernel: ${response.error?.code}`);
+    return response.result;
+  };
+  let runtime: DshRuntimeAdapter | undefined;
+  let gateway: NarrativeToolGateway | undefined;
+  let web: LocalWebService | undefined;
+  const reports: Record<string, unknown>[] = [];
+  const reportPath = path.join(root, 'report.json');
+  let eventWrites = Promise.resolve();
+  const save = () =>
+    writeFile(
+      reportPath,
+      JSON.stringify(
+        {
+          label: config.label,
+          model: config.configuration.selection,
+          reports,
+        },
+        null,
+        2,
+      ),
+      { mode: 0o600 },
+    );
+  try {
+    const initial = await invoke(createAiProviderGetTextModelSettingsRequest(randomUUID()));
+    const settings = (await invoke(
+      createAiProviderSetTextModelSettingsRequest(randomUUID(), {
+        configuration: config.configuration,
+        expectedRevision: Number(initial.revision),
+        idempotencyKey: randomUUID(),
+      }),
+    )) as TextModelSettings;
+    const modelProvider = { get: async () => settings };
+    const resourceRoot = config.resourceRoot;
+    web = new LocalWebService({
+      resourceRoot: path.join(config.projectRoot, 'resources/search'),
+      stateRoot: path.join(root, 'web-access'),
+      logger,
+      resolveSystemProxy: (url) => session.defaultSession.resolveProxy(url),
+    });
+    await web.start();
+    gateway = new NarrativeToolGateway(kernel.client, logger, modelProvider);
+    await gateway.start();
+    runtime = new DshRuntimeAdapter({
+      onAgentRuntimeFailure: (failure) =>
+        console.error('[runtime]', failure.phase, failure.message),
+      credentialResolver: broker,
+      dataRoot: path.join(root, 'dsh/sessions'),
+      modelConfigurationProvider: modelProvider,
+      resourceRoot,
+      sourceRoot: path.join(config.projectRoot, 'third_party/deepseek-harness'),
+      toolBindingProvider: gateway,
+      workspaceRoot: path.join(root, 'workspace'),
+      webAccess: web.binding,
+    });
+    const activeRuntime = runtime;
+    kernel.setAgentRuntimeHandler((request) => activeRuntime.handleAgentRuntimeRequest(request));
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => {
+      events.push(event);
+      if (event.type === 'reasoning.delta' || event.type === 'message.delta') return;
+      eventWrites = eventWrites.then(() =>
+        appendFile(path.join(root, 'events.jsonl'), `${JSON.stringify(event)}\n`, { mode: 0o600 }),
+      );
+      if (event.type === 'tool.started') console.log(`[tool] ${event.toolName}`);
+      if (event.type === 'tool.completed' && event.failed) console.log('[tool] failed');
+    });
+    for (let repeat = 0; repeat < config.repetitions; repeat++) {
+      for (const name of config.cases) {
+        const started = Date.now();
+        console.log(`[case] ${name} ${repeat + 1}`);
+        const project = await invoke(
+          createProjectCreateRequest(randomUUID(), {
+            name: `Agent evaluation ${name} ${repeat + 1}`,
+            creationSource: 'blank',
+            idempotencyKey: randomUUID(),
+            deliveryClassification: {
+              aspectRatio: '16:9',
+              contentFormTermId: 'nos.delivery.form.short_drama',
+              language: 'zh-CN',
+              primaryPlatform: 'undecided',
+              privacy: 'cloud-allowed',
+              quality: 'premium',
+              rights: 'original',
+              structure: { kind: 'single', targetDurationSeconds: 600 },
+            },
+          }),
+        );
+        const projectId = String(project.projectId);
+        const provenance = {
+          changeSummary: 'Synthetic evaluation fixture',
+          modelId: settings.selection.modelId,
+          projectId,
+          providerId: settings.selection.providerId,
+          skillVersion: '1',
+        };
+        await invoke(
+          createCreativeDocumentWriteStoryRequest(randomUUID(), {
+            ...provenance,
+            content: storyContent(),
+            expectedCurrentVersionId: null,
+            idempotencyKey: randomUUID(),
+            skillName: 'original-series-development',
+          }),
+        );
+        await invoke(
+          createCreativeDocumentWriteCharactersRequest(randomUUID(), {
+            ...provenance,
+            content: characterContent(),
+            expectedCharacterVersionId: null,
+            expectedRelationshipVersionId: null,
+            idempotencyKey: randomUUID(),
+            skillName: 'original-series-development',
+          }),
+        );
+        await invoke(
+          createCreativeDocumentWriteStorylineRequest(randomUUID(), {
+            ...provenance,
+            content: storylineContent(),
+            episodeNumbers: [1],
+            expectedEpisodes: [{ episodeNumber: 1, versionId: null }],
+            mode: 'replace_all',
+            idempotencyKey: randomUUID(),
+            skillName: 'episode-storyline',
+          }),
+        );
+        const snapshot = async () =>
+          seriesCreativeDocumentContextSchema.parse(
+            await invoke(
+              createCreativeDocumentGetSeriesContextRequest(randomUUID(), { projectId }),
+            ),
+          );
+        const before = await snapshot();
+        const sessionId = runtime.startSession(`eval-${randomUUID()}`, projectId);
+        const prompt = {
+          inspect: '请阅读当前故事，简要告诉我讲了什么、有哪些人物、最终结局是什么。',
+          advice: '网络调研一下我们故事的世界观和设计是否合理，如果不合理怎么修改呢？',
+          'settings-update':
+            '把当前项目名称改成《一分钟之后》，作品改成一部8分钟的微短剧，其他资料和故事都保留。',
+          'character-add':
+            '给故事加一个叫陈姨的配角，她是修表铺隔壁的早餐店老板娘，代表受到失时影响的普通人。保留现有人物和故事，不要增加第二主角。请直接完成。',
+          writing:
+            '按照当前故事写出一部完整的10分钟微短剧剧本。需要有完整结局和人物选择，不是下一集预告。请自主完成必要的创作与检查，保存剧本。',
+        }[name];
+        let failure: string | undefined;
+        let runId: string | undefined;
+        try {
+          runId = (await runtime.sendMessage(sessionId, prompt)).runId;
+          const deadline = Date.now() + 20 * 60_000;
+          while (
+            !events.some(
+              (e) =>
+                'runId' in e &&
+                e.runId === runId &&
+                ['run.completed', 'run.failed', 'run.cancelled'].includes(e.type),
+            )
+          ) {
+            if (Date.now() > deadline) {
+              await runtime.cancel(sessionId);
+              throw new Error('Evaluation task timeout');
+            }
+            await delay(100);
+          }
+        } catch (error) {
+          failure = error instanceof Error ? error.message : String(error);
+        }
+        const after = await snapshot();
+        const caseEvents = events.filter((e) => 'runId' in e && e.runId === runId);
+        const completed = caseEvents.some((e) => e.type === 'run.completed');
+        const documentHeads = (context: typeof before) =>
+          [
+            context.story,
+            context.characters,
+            context.characterRelationships,
+            context.characterVisual,
+            ...context.storylines,
+            ...context.screenplays,
+          ]
+            .filter(Boolean)
+            .map((document) => document!.current.versionId)
+            .sort();
+        const unchanged =
+          JSON.stringify(documentHeads(before)) === JSON.stringify(documentHeads(after));
+        const projectSettings = await invoke(
+          createProjectGetSettingsRequest(randomUUID(), projectId),
+        );
+        const finalText = caseEvents
+          .filter((e) => e.type === 'message.completed')
+          .map((e) => ('text' in e ? e.text : ''))
+          .join('\n');
+        const checks: Record<string, boolean> = {
+          completed,
+          finalAnswer: finalText.trim().length > 0,
+        };
+        if (name === 'advice' || name === 'inspect') checks.documentsUnchanged = unchanged;
+        if (name === 'settings-update') {
+          const saved = projectSettings as {
+            project?: {
+              name?: string;
+              deliveryClassification?: {
+                structure?: { kind?: string; targetDurationSeconds?: number };
+              };
+            };
+          };
+          checks.nameUpdated = saved.project?.name === '一分钟之后';
+          checks.durationUpdated =
+            saved.project?.deliveryClassification?.structure?.kind === 'single' &&
+            saved.project.deliveryClassification.structure.targetDurationSeconds === 480;
+          checks.documentsUnchanged = unchanged;
+        }
+        if (name === 'character-add') {
+          const previous = before.characters?.current.content.characters ?? [];
+          const current = after.characters?.current.content.characters ?? [];
+          checks.characterAdded = current.some((character) => character.name === '陈姨');
+          checks.existingCastPreserved = previous.every(
+            (character) =>
+              JSON.stringify(character) ===
+              JSON.stringify(
+                current.find((candidate) => candidate.characterKey === character.characterKey),
+              ),
+          );
+          checks.storyPreserved =
+            before.story?.current.versionId === after.story?.current.versionId;
+        }
+        if (name === 'writing')
+          checks.scriptSaved = after.screenplays.some(
+            (script) => script.current.content.scenes.length > 0,
+          );
+        const report = {
+          name,
+          repeat: repeat + 1,
+          projectId,
+          sessionId,
+          prompt,
+          runId,
+          elapsedMs: Date.now() - started,
+          failure,
+          checks,
+          passed: Object.values(checks).every(Boolean),
+          finalText,
+          before,
+          after,
+          projectSettings,
+          tools: caseEvents.filter((e) => e.type === 'tool.started' || e.type === 'tool.completed'),
+        };
+        reports.push(report);
+        await eventWrites;
+        await save();
+        console.log(
+          `[result] ${name}: ${report.passed ? 'PASS' : 'FAIL'} ${JSON.stringify(checks)}`,
+        );
+      }
+    }
+  } finally {
+    await runtime?.close();
+    await gateway?.close();
+    web?.close();
+    kernel.stop();
+    await eventWrites;
+    await save();
+  }
+  app.exit(reports.length > 0 && reports.every((r) => r.passed) ? 0 : 1);
+}

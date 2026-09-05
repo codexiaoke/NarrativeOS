@@ -1,0 +1,110 @@
+import { builtinModules, createRequire } from 'node:module';
+import { cp, mkdtemp, mkdir, symlink, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
+import { build } from 'vite';
+
+const desktopRoot = path.resolve(import.meta.dirname, '..');
+const projectRoot = path.resolve(desktopRoot, '../..');
+const sourceRoot =
+  process.env.NARRATIVEOS_EVAL_CREDENTIAL_ROOT ??
+  path.join(
+    homedir(),
+    process.platform === 'darwin' ? 'Library/Application Support' : '.config',
+    'NarrativeOS',
+  );
+const source = new DatabaseSync(path.join(sourceRoot, 'workspace/workspace.sqlite'), {
+  readOnly: true,
+});
+let configuration;
+try {
+  const row = source
+    .prepare('SELECT configuration_json FROM workspace_ai_model_settings LIMIT 1')
+    .get();
+  if (!row) throw new Error('No configured model profile found.');
+  configuration = JSON.parse(row.configuration_json);
+} finally {
+  source.close();
+}
+const profile = configuration.profiles.find(
+  (p) => p.id === (process.env.NARRATIVEOS_EVAL_PROVIDER ?? 'xiaomi'),
+);
+const modelId = process.env.NARRATIVEOS_EVAL_MODEL ?? 'mimo-v2.5-pro';
+const model = profile?.models.find((m) => m.id === modelId);
+if (!model) throw new Error('Configured evaluation model not found.');
+const reasoningEffort =
+  process.env.NARRATIVEOS_EVAL_REASONING ??
+  (model.reasoningEfforts.includes(configuration.selection.reasoningEffort)
+    ? configuration.selection.reasoningEffort
+    : model.reasoningEfforts.at(-1));
+const root = await mkdtemp(path.join(tmpdir(), 'narrativeos-agent-eval-'));
+const resourceRoot = path.join(root, 'resources/dsh');
+await cp(path.join(projectRoot, 'resources/dsh'), resourceRoot, {
+  recursive: true,
+  filter: (source) => path.basename(source) !== 'bin',
+});
+await symlink(path.join(projectRoot, 'resources/dsh/bin'), path.join(resourceRoot, 'bin'), 'dir');
+const configPath = path.join(root, 'evaluation.json');
+await writeFile(
+  configPath,
+  JSON.stringify({
+    credentialRoot: sourceRoot,
+    configuration: {
+      profiles: [profile],
+      selection: { providerId: profile.id, modelId, reasoningEffort },
+    },
+    cases: (
+      process.env.NARRATIVEOS_EVAL_CASES ?? 'inspect,advice,settings-update,character-add'
+    ).split(','),
+    label: process.env.NARRATIVEOS_EVAL_LABEL ?? 'working-tree',
+    repetitions: Number(process.env.NARRATIVEOS_EVAL_REPETITIONS ?? '1'),
+    projectRoot,
+    resourceRoot,
+  }),
+  { mode: 0o600 },
+);
+const buildRoot = path.join(desktopRoot, '.vite/agent-eval/build');
+await mkdir(buildRoot, { recursive: true });
+for (const [entry, filename] of [
+  ['src/main/evaluation/main.ts', 'main.cjs'],
+  ['../kernel/src/kernel.ts', 'kernel.js'],
+]) {
+  await build({
+    configFile: false,
+    root: desktopRoot,
+    logLevel: 'warn',
+    ssr: { noExternal: true, external: ['electron', 'better-sqlite3'] },
+    build: {
+      ssr: path.resolve(desktopRoot, entry),
+      outDir: buildRoot,
+      emptyOutDir: false,
+      minify: false,
+      rollupOptions: {
+        external: [
+          'electron',
+          'better-sqlite3',
+          ...builtinModules,
+          ...builtinModules.map((n) => `node:${n}`),
+        ],
+        output: { format: 'cjs', entryFileNames: filename },
+      },
+    },
+  });
+}
+console.log(`Evaluation workspace: ${root}`);
+const electron = createRequire(import.meta.url)('electron');
+const child = spawn(electron, [path.join(buildRoot, 'main.cjs')], {
+  cwd: projectRoot,
+  env: { ...process.env, NARRATIVEOS_AGENT_EVAL_CONFIG: configPath },
+  stdio: 'inherit',
+});
+const stop = () => child.kill('SIGTERM');
+process.once('SIGINT', stop);
+process.once('SIGTERM', stop);
+process.exitCode = await new Promise((resolve, reject) => {
+  child.once('error', reject);
+  child.once('exit', (code) => resolve(code ?? 1));
+});
+console.log(`Reports retained at ${path.join(root, 'report.json')}`);

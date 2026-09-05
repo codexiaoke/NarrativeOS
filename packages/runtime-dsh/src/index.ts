@@ -395,6 +395,7 @@ export class DshRuntimeAdapter {
       return { messageId, runId };
     } catch (error) {
       if (slot.active?.runId !== runId) return cancelledMessageAcceptance(runId);
+      this.#reportAgentRuntimeFailure(runId, 'visible-chat-start', error);
       const message = presentRuntimeError(error);
       slot.active = undefined;
       this.#emit({ message, runId, sessionId: slot.sessionId, type: 'run.failed' });
