@@ -1005,11 +1005,12 @@ function inspectEpisode(
       findings.push({
         code: 'SCENE_EXIT_NOT_STAGED',
         episodeNumber: content.episodeNumber,
-        evidence: `场景“${scene.heading}”的退出状态“${scene.exitText.slice(0, 120)}”没有在本场动作、对白或表演中出现。`,
-        message: '场景元数据提前宣告了正文没有发生的结果。',
-        recommendation: '让结果在本场通过可见行动发生，或把退出状态改为本场实际达到的状态。',
+        evidence: `场景“${scene.heading}”的退出状态“${scene.exitText.slice(0, 120)}”与正文的字面重合较低；相同含义可能使用不同措辞。`,
+        message: '需结合完整正文核对退出状态，字面相似度不能确认事件缺失。',
+        recommendation:
+          '审读实际行动是否达到退出状态；只有确认缺失时才补写或修正元数据，无需复述同一句话。',
         sceneKey: scene.sceneKey,
-        severity: 'P1',
+        severity: 'P2',
       });
     }
     if (scene.location === '地点未明确' || scene.timeOfDay === '时间未明确') {
@@ -1137,11 +1138,12 @@ function inspectEpisodeEnding(
   findings.push({
     code: 'SCREENPLAY_END_HOOK_NOT_STAGED',
     episodeNumber: content.episodeNumber,
-    evidence: `正式结尾钩子包含“${missingMarkers.slice(0, 3).join('、')}”，但最后一场的动作、对白和退出状态没有呈现。`,
-    message: '结尾钩子与实际最后一场不一致。',
-    recommendation: '让钩子通过最后一个动作、声音、决定或画面真实发生，不能只存在于上游摘要。',
+    evidence: `正式结尾钩子中的“${missingMarkers.slice(0, 3).join('、')}”没有被末场字面匹配命中。`,
+    message: '需审读结尾是否兑现，关键词未命中不等于情节缺失。',
+    recommendation:
+      '核对末场实际行动、声音与决定是否兑现结尾；确认缺失后再修正，不要求照抄上游措辞。',
     sceneKey: lastScene.sceneKey,
-    severity: 'P1',
+    severity: 'P2',
   });
 }
 
@@ -1165,8 +1167,9 @@ function inspectRepeatedActions(
         code: 'SCREENPLAY_REPEATED_ACTION',
         episodeNumber,
         evidence: `同一场内动作近似重复：“${left.slice(0, 80)}”／“${right.slice(0, 80)}”。`,
-        message: '重复动作没有产生新的阻力、信息或状态变化。',
-        recommendation: '合并重复动作，或让后一次行动产生明确反作用和新的结果。',
+        message: '动作文字近似，需结合前后语境判断是否重复。',
+        recommendation:
+          '审读后一次行动是否产生新的反作用或含义；仅在确认无推进时合并，保留有戏剧作用的重复。',
         sceneKey: scene.sceneKey,
         severity: 'P2',
       });

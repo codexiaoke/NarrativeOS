@@ -205,8 +205,8 @@ describe('formal screenplay quality gate', () => {
         expect.objectContaining({ code: 'SCREENPLAY_TIME_REGRESSION', severity: 'P0' }),
         expect.objectContaining({ code: 'SCREENPLAY_DURATION_RISK', severity: 'P1' }),
         expect.objectContaining({ code: 'SCREENPLAY_AUDIBLE_DRAMA_THIN', severity: 'P1' }),
-        expect.objectContaining({ code: 'SCREENPLAY_END_HOOK_NOT_STAGED', severity: 'P1' }),
-        expect.objectContaining({ code: 'SCENE_EXIT_NOT_STAGED', severity: 'P1' }),
+        expect.objectContaining({ code: 'SCREENPLAY_END_HOOK_NOT_STAGED', severity: 'P2' }),
+        expect.objectContaining({ code: 'SCENE_EXIT_NOT_STAGED', severity: 'P2' }),
         expect.objectContaining({ code: 'SCREENPLAY_REPEATED_ACTION', severity: 'P2' }),
       ]),
     );
@@ -244,5 +244,24 @@ describe('formal screenplay quality gate', () => {
         (finding) => finding.code === 'SCENE_EXIT_NOT_STAGED' && finding.sceneKey === 'pager_rings',
       ),
     ).toHaveLength(0);
+
+    const equivalentExit = episodeScreenplayDocumentContentSchema.parse({
+      ...content,
+      scenes: [
+        {
+          ...content.scenes[0],
+          exitText: '父女乘舟归来，航次结束。',
+          elements: [
+            { kind: 'action', text: '船慢慢靠近原码头。许国平开始减速。' },
+            { kind: 'action', text: '船靠稳，许国平关掉发动机。江面突然安静下来。' },
+          ],
+        },
+      ],
+    });
+    const advisory = inspectScreenplayEpisodeQuality(equivalentExit).find(
+      (finding) => finding.code === 'SCENE_EXIT_NOT_STAGED',
+    );
+    expect(advisory).toMatchObject({ severity: 'P2' });
+    expect(advisory!.message).toContain('不能确认事件缺失');
   });
 });

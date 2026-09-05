@@ -1774,7 +1774,9 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           const episodeReport = context.screenplayQuality.episodeReports.find(
             (report) => report.episodeNumber === episodeNumber,
           );
-          const repairRequired = episodeFindings.length > 0 || episodeReport?.status !== 'ready';
+          const repairRequired =
+            episodeFindings.some((finding) => finding.severity !== 'P2') ||
+            episodeReport?.status !== 'ready';
           capability.screenplayQualityCheckRequired = false;
           let editorial: ScreenplayEditorialReview | undefined;
           if (!repairRequired && this.#reviewScreenplay) {
