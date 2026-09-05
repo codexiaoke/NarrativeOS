@@ -186,11 +186,11 @@ describe('flat document drafts', () => {
 
   it.each([
     [80, 'below_target', 20],
-    [85, 'in_range', 15],
+    [85, 'in_range', 0],
     [115, 'in_range', 0],
     [120, 'above_target', 0],
   ] as const)(
-    'reports the full duration gap at %i seconds without changing content',
+    'requests more duration only outside the accepted range at %i seconds without changing content',
     (seconds, status, remaining) => {
       const content = {
         episodeNumber: 1,
@@ -224,6 +224,10 @@ describe('flat document drafts', () => {
       });
       expect(draft.content).toEqual(content);
       if (status === 'above_target') expect(receipt.nextRequiredAction).toContain('合并重复');
+      if (status === 'in_range') {
+        expect(receipt.nextRequiredAction).toContain('现在调用 screenplay.commit_draft');
+        expect(receipt.nextRequiredAction).toContain('无需为凑整时长');
+      }
       draft.result = { saved: true };
       expect(draftReceipt(draft)).not.toHaveProperty('nextRequiredAction');
     },

@@ -742,7 +742,9 @@ export function draftReceipt(draft: DocumentDraft) {
       ? `当前全篇估时 ${duration} 秒，目标 ${target} 秒，还差约 ${target! - duration!} 秒。先确保完整情节和结局已经写出，再统筹各场的完整缺口，用 screenplay.write_scene 扩写有行动、阻力和反作用的整场戏；不要逐句试探或灌水。完成后调用 screenplay.commit_draft。`
       : durationStatus === 'above_target'
         ? `当前估时 ${duration} 秒，目标 ${target} 秒，超出约 ${duration! - target!} 秒。合并重复行动与说明对白，保留关键因果，再调用 screenplay.commit_draft。`
-        : `继续填写缺少的条目，最后调用 ${draft.domain}.commit_draft。草稿不是正式版本。`;
+        : durationStatus === 'in_range'
+          ? `当前估时 ${duration} 秒，已在目标 ${target} 秒的合理范围内。完整情节和结局已写出后，现在调用 screenplay.commit_draft 保存，再调用 screenplay.check_quality 审读实际正文。无需为凑整时长追加同义对白。`
+          : `继续填写缺少的条目，最后调用 ${draft.domain}.commit_draft。草稿不是正式版本。`;
   return {
     draftId: draft.id,
     changeKey: draft.changeKey,
@@ -760,7 +762,9 @@ export function draftReceipt(draft: DocumentDraft) {
           remainingDurationSeconds:
             duration === undefined || target === undefined
               ? undefined
-              : Math.max(0, target - duration),
+              : durationStatus === 'below_target'
+                ? target - duration
+                : 0,
         }
       : {}),
     ...(draft.result
