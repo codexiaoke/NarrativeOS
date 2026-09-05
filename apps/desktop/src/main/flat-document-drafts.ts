@@ -8,6 +8,7 @@ import {
   mainAgentStorylineDesignContentSchema,
   mainAgentScreenplayEpisodeDraftSchema,
   mainAgentScreenplayElementSchema,
+  MAX_SCREENPLAY_SCENE_ELEMENTS,
   estimateScreenplayDuration,
 } from '@narrativeos/contracts';
 import { parseSceneText } from './screenplay-scene-text';
@@ -259,6 +260,14 @@ function target(data: Data, selectors: Selector[], input: Data, create: boolean)
   return current;
 }
 
+function checkSceneElementCount(sceneKey: unknown, count: number) {
+  if (count > MAX_SCREENPLAY_SCENE_ELEMENTS)
+    throw new ProjectAgentToolError(
+      'DRAFT_SCENE_TOO_LARGE',
+      `场景 ${String(sceneKey)} 本次写入将达到 ${count} 段，超过每场 ${MAX_SCREENPLAY_SCENE_ELEMENTS} 段上限。请精简已有段落，或按情节变化拆成多个场景；本次编辑未写入，原草稿保留。`,
+    );
+}
+
 export interface DocumentDraft {
   id: string;
   domain: DraftDomain;
@@ -502,7 +511,7 @@ export const FLAT_DOCUMENT_TOOLS: DraftTool[] = Object.entries(sections).flatMap
                     .min(1)
                     .max(24000)
                     .describe(
-                      '完整可表演正文，段落之间空一行。对白段写「对白 正式人物名（表演提示）：台词」，动作直接写，停顿与反应写「表演：具体反应」。只能让正式人物说话。对白、动作和表演交替推进；一场最多60段，不要用场景概述代替剧本。',
+                      `完整可表演正文，段落之间空一行。对白段写「对白 正式人物名（表演提示）：台词」，动作直接写，停顿与反应写「表演：具体反应」。只能让正式人物说话。对白、动作和表演交替推进；一场最多${MAX_SCREENPLAY_SCENE_ELEMENTS}段，不要用场景概述代替剧本。`,
                     ),
                 })
                 .strict(),
@@ -512,9 +521,11 @@ export const FLAT_DOCUMENT_TOOLS: DraftTool[] = Object.entries(sections).flatMap
                 };
                 const { body, ...fields } = input;
                 delete fields.draftId;
+                const elements = parseSceneText(String(body), base.characters ?? []);
+                checkSceneElementCount(input.sceneKey, elements.length);
                 const parsed = scene.parse({
                   ...fields,
-                  elements: parseSceneText(String(body), base.characters ?? []),
+                  elements,
                 });
                 const scenes = content.scenes as Data[];
                 const index = scenes.findIndex((item) => item.sceneKey === input.sceneKey);
@@ -555,7 +566,11 @@ export const FLAT_DOCUMENT_TOOLS: DraftTool[] = Object.entries(sections).flatMap
           domain,
           action: 'edit',
           schema: z.object(shape).strict(),
-          description: `在草稿中填写${part.label}。只传声明的顶层字段及基本类型列表；省略字段保留原值，允许的空列表明确清空。尚未保存正式版本，完成所有条目后调用 ${domain}.commit_draft。`,
+          description:
+            `在草稿中填写${part.label}。只传声明的顶层字段及基本类型列表；省略字段保留原值，允许的空列表明确清空。尚未保存正式版本，完成所有条目后调用 ${domain}.commit_draft。` +
+            (part.fixed
+              ? `每场最多 ${MAX_SCREENPLAY_SCENE_ELEMENTS} 段；达到上限后只能修改已有段落或拆场。`
+              : ''),
           edit: (content, input) => {
             let located = input;
             if (part.fixed) {
@@ -584,6 +599,8 @@ export const FLAT_DOCUMENT_TOOLS: DraftTool[] = Object.entries(sections).flatMap
                 );
               }
               const existing = elements[Number(located.position) - 1];
+              if (Number(located.position) === elements.length + 1)
+                checkSceneElementCount(input.sceneKey, elements.length + 1);
               if (existing && existing.kind !== kind)
                 throw new ProjectAgentToolError(
                   'DRAFT_ELEMENT_KIND_MISMATCH',

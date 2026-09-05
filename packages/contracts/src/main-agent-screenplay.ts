@@ -58,9 +58,15 @@ export const mainAgentScreenplayElementSchema = z.discriminatedUnion('kind', [
     .strict(),
 ]);
 
+export const MAX_SCREENPLAY_SCENE_ELEMENTS = 120;
+export const mainAgentScreenplaySceneElementsSchema = z
+  .array(mainAgentScreenplayElementSchema)
+  .min(1)
+  .max(MAX_SCREENPLAY_SCENE_ELEMENTS);
+
 export const mainAgentScreenplaySceneBaseSchema = z
   .object({
-    elements: z.array(mainAgentScreenplayElementSchema).min(1).max(60),
+    elements: mainAgentScreenplaySceneElementsSchema,
     entryText: z.string().trim().max(4_000).default(''),
     exitText: z.string().trim().max(4_000).default(''),
     heading: screenplayText(200),

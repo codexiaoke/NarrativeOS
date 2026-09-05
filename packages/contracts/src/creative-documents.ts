@@ -21,7 +21,7 @@ import {
   mainAgentStorylineDesignContentSchema,
   mainAgentStorylineEventSchema,
 } from './main-agent-storyline';
-import { mainAgentScreenplayElementSchema } from './main-agent-screenplay';
+import { mainAgentScreenplaySceneElementsSchema } from './main-agent-screenplay';
 import { creativeSettingDocumentSchema } from './creative-brief-agent';
 import {
   projectAspectRatioSchema,
@@ -126,7 +126,7 @@ export const episodeStorylineDocumentContentSchema = z
 
 export const episodeScreenplaySceneContentSchema = z
   .object({
-    elements: z.array(mainAgentScreenplayElementSchema).min(1).max(120),
+    elements: mainAgentScreenplaySceneElementsSchema,
     entryText: z.string().trim().max(4_000),
     exitText: z.string().trim().max(4_000),
     heading: z.string().trim().min(1).max(200),

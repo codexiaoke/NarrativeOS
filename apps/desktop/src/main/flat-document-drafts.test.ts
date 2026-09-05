@@ -5,6 +5,10 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { NARRATIVE_DRAFT_TOOL_GROUPS } from '@narrativeos/runtime-dsh';
 import {
+  MAX_SCREENPLAY_SCENE_ELEMENTS,
+  episodeScreenplaySceneContentSchema,
+} from '@narrativeos/contracts';
+import {
   DocumentDraftStore,
   FLAT_DOCUMENT_TOOLS,
   draftPositions,
@@ -47,6 +51,77 @@ function screenplay() {
 }
 
 describe('flat document drafts', () => {
+  it.each([61, MAX_SCREENPLAY_SCENE_ELEMENTS])(
+    'keeps %i scene elements valid across whole-scene editing and both save contracts',
+    (count) => {
+      const { store, draft } = screenplay();
+      const tool = FLAT_DOCUMENT_TOOLS.find((item) => item.name === 'screenplay.write_scene')!;
+      const input = tool.schema.parse({
+        draftId: draft.id,
+        sceneKey: 'pier',
+        heading: '外景 渡口 黄昏',
+        interiorExterior: 'exterior',
+        location: '渡口',
+        timeOfDay: '黄昏',
+        summary: '他整理好工具，准备收工。',
+        entryText: '他打开工具箱。',
+        exitText: '他提起工具箱。',
+        storylineEventKeys: ['departure'],
+        body: Array.from({ length: count }, (_, index) => `他收起第 ${index + 1} 件工具。`).join(
+          '\n\n',
+        ),
+      });
+      editDocumentDraft(store, tool, input);
+      expect(() => validateDocumentDraft(draft)).not.toThrow();
+      const elements = (draft.content.scenes as { elements: unknown[] }[])[0]!.elements;
+      expect(elements).toHaveLength(count);
+      expect(episodeScreenplaySceneContentSchema.shape.elements.safeParse(elements).success).toBe(
+        true,
+      );
+      const before = structuredClone(draft.content);
+      const revision = draft.revision;
+      expect(() =>
+        editDocumentDraft(store, tool, {
+          ...input,
+          body: Array.from(
+            { length: MAX_SCREENPLAY_SCENE_ELEMENTS + 1 },
+            () => '他收起工具。',
+          ).join('\n\n'),
+        }),
+      ).toThrow(/场景 pier.*121.*120.*原草稿保留/u);
+      expect(draft.content).toEqual(before);
+      expect(draft.revision).toBe(revision);
+    },
+  );
+
+  it('rejects an overflowing append before changing the draft and still allows edits at the limit', () => {
+    const { draft, edit } = screenplay();
+    for (let position = 3; position <= MAX_SCREENPLAY_SCENE_ELEMENTS; position++)
+      edit('set_action', { sceneKey: 'pier', position, text: `他收起第 ${position} 件工具。` });
+    expect(() => validateDocumentDraft(draft)).not.toThrow();
+    const before = structuredClone(draft.content);
+    const revision = draft.revision;
+    for (const [name, fields] of [
+      ['set_action', { text: '他放下工具箱。' }],
+      ['set_dialogue', { text: '走吧。', characterKey: 'father' }],
+      ['set_performance', { note: '他停顿片刻。' }],
+    ] as const)
+      expect(() =>
+        edit(name, { sceneKey: 'pier', position: MAX_SCREENPLAY_SCENE_ELEMENTS + 1, ...fields }),
+      ).toThrow(/场景 pier.*121.*120/u);
+    expect(draft.content).toEqual(before);
+    expect(draft.revision).toBe(revision);
+    edit('set_action', {
+      sceneKey: 'pier',
+      position: MAX_SCREENPLAY_SCENE_ELEMENTS,
+      text: '他合上工具箱。',
+    });
+    expect(() => validateDocumentDraft(draft)).not.toThrow();
+    expect((draft.content.scenes as { elements: unknown[] }[])[0]!.elements).toHaveLength(
+      MAX_SCREENPLAY_SCENE_ELEMENTS,
+    );
+  });
+
   it('writes a whole playable scene in order and rejects unknown speakers without losing the previous draft', () => {
     const store = new DocumentDraftStore();
     const draft = store.begin(
