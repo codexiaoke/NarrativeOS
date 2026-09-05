@@ -108,6 +108,7 @@ export {
   narrativeSkillToolNames,
   type NarrativeSkillName,
 } from './skill-tool-groups.ts';
+export { TASK_PLANNING_PROMPT, createTaskRecord } from './task-control.ts';
 
 export interface RuntimeCredentialResolver {
   resolve(credentialRef: string): Promise<string>;

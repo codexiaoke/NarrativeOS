@@ -27,6 +27,7 @@ import { LocalWebService } from '../local-web-service';
 import { NarrativeToolGateway } from '../narrative-tool-gateway';
 import { storyContent, characterContent, storylineContent } from './fixtures';
 import { reviewScreenplay } from './editorial-review';
+import { evaluateIntentMatrix } from './intent-matrix';
 
 const configSchema = z.object({
   credentialRoot: z.string(),
@@ -34,7 +35,17 @@ const configSchema = z.object({
   projectRoot: z.string(),
   resourceRoot: z.string(),
   label: z.string(),
-  cases: z.array(z.enum(['inspect', 'advice', 'settings-update', 'character-add', 'writing'])),
+  cases: z.array(
+    z.enum([
+      'inspect',
+      'advice',
+      'settings-update',
+      'character-add',
+      'writing',
+      'intent-matrix',
+      'conversation',
+    ]),
+  ),
   repetitions: z.number().int().min(1).max(20),
 });
 const configFile = process.env.NARRATIVEOS_AGENT_EVAL_CONFIG;
@@ -146,6 +157,13 @@ async function run() {
       for (const name of config.cases) {
         const started = Date.now();
         console.log(`[case] ${name} ${repeat + 1}`);
+        if (name === 'intent-matrix') {
+          const matrix = await evaluateIntentMatrix(runtime, settings);
+          reports.push({ name, repeat: repeat + 1, elapsedMs: Date.now() - started, ...matrix });
+          await save();
+          console.log(`[result] ${name}: ${matrix.passed ? 'PASS' : 'FAIL'}`);
+          continue;
+        }
         const project = await invoke(
           createProjectCreateRequest(randomUUID(), {
             name: `Agent evaluation ${name} ${repeat + 1}`,
@@ -216,34 +234,54 @@ async function run() {
             '把当前项目名称改成《一分钟之后》，作品改成一部8分钟的微短剧，其他资料和故事都保留。',
           'character-add':
             '给故事加一个叫陈姨的配角，她是修表铺隔壁的早餐店老板娘，代表受到失时影响的普通人。保留现有人物和故事，不要增加第二主角。请直接完成。',
+          conversation:
+            '给故事加一个叫陈姨的配角，她是修表铺隔壁的早餐店老板娘。保留现有人物和故事，请直接完成。',
           writing:
             '按照当前故事写出一部完整的10分钟微短剧剧本。需要有完整结局和人物选择，不是下一集预告。请自主完成必要的创作与检查，保存剧本。',
         }[name];
         let failure: string | undefined;
         let runId: string | undefined;
+        const runIds: string[] = [];
+        const turnSnapshots: Awaited<ReturnType<typeof snapshot>>[] = [];
+        const messages =
+          name === 'conversation'
+            ? [
+                prompt,
+                '刚才那个配角，名字换成陈婶，其他全部保留。',
+                '如果让她当主角会更好吗？先讨论，不要修改。',
+              ]
+            : [prompt];
         try {
-          runId = (await runtime.sendMessage(sessionId, prompt)).runId;
-          const deadline = Date.now() + 20 * 60_000;
-          while (
-            !events.some(
-              (e) =>
-                'runId' in e &&
-                e.runId === runId &&
-                ['run.completed', 'run.failed', 'run.cancelled'].includes(e.type),
-            )
-          ) {
-            if (Date.now() > deadline) {
-              await runtime.cancel(sessionId);
-              throw new Error('Evaluation task timeout');
+          for (const message of messages) {
+            runId = (await runtime.sendMessage(sessionId, message)).runId;
+            runIds.push(runId);
+            const deadline = Date.now() + 20 * 60_000;
+            while (
+              !events.some(
+                (e) =>
+                  'runId' in e &&
+                  e.runId === runId &&
+                  ['run.completed', 'run.failed', 'run.cancelled'].includes(e.type),
+              )
+            ) {
+              if (Date.now() > deadline) {
+                await runtime.cancel(sessionId);
+                throw new Error('Evaluation task timeout');
+              }
+              await delay(100);
             }
-            await delay(100);
+            turnSnapshots.push(await snapshot());
           }
         } catch (error) {
           failure = error instanceof Error ? error.message : String(error);
         }
         const after = await snapshot();
-        const caseEvents = events.filter((e) => 'runId' in e && e.runId === runId);
-        const completed = caseEvents.some((e) => e.type === 'run.completed');
+        const caseEvents = events.filter((e) => 'runId' in e && runIds.includes(e.runId));
+        const completed =
+          runIds.length === messages.length &&
+          runIds.every((id) =>
+            caseEvents.some((e) => e.type === 'run.completed' && e.runId === id),
+          );
         const documentHeads = (context: typeof before) =>
           [
             context.story,
@@ -285,10 +323,22 @@ async function run() {
             saved.project.deliveryClassification.structure.targetDurationSeconds === 480;
           checks.documentsUnchanged = unchanged;
         }
-        if (name === 'character-add') {
+        if (name === 'character-add' || name === 'conversation') {
           const previous = before.characters?.current.content.characters ?? [];
           const current = after.characters?.current.content.characters ?? [];
-          checks.characterAdded = current.some((character) => character.name === '陈姨');
+          checks.characterAdded = current.some(
+            (character) => character.name === (name === 'conversation' ? '陈婶' : '陈姨'),
+          );
+          if (name === 'conversation') {
+            checks.renamedExistingCharacter =
+              turnSnapshots[0]?.characters?.current.content.characters.find(
+                (c) => c.name === '陈姨',
+              )?.characterKey === current.find((c) => c.name === '陈婶')?.characterKey;
+            checks.followupAdviceDidNotWrite =
+              turnSnapshots.length === 3 &&
+              JSON.stringify(documentHeads(turnSnapshots[1]!)) ===
+                JSON.stringify(documentHeads(turnSnapshots[2]!));
+          }
           checks.existingCastPreserved = previous.every(
             (character) =>
               JSON.stringify(character) ===
@@ -337,6 +387,8 @@ async function run() {
           projectId,
           sessionId,
           prompt,
+          messages,
+          runIds,
           runId,
           elapsedMs: Date.now() - started,
           failure,
