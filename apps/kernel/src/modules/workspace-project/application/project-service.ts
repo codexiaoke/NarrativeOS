@@ -1,3 +1,8 @@
+import type {
+  ProjectCreativeBrief,
+  ProjectCreativeBriefVersion,
+  ProjectSetCreativeBriefRequest,
+} from '@narrativeos/contracts';
 import {
   normalizeProjectCreationIntent,
   projectCreationIntentFingerprint,
@@ -26,6 +31,7 @@ import type {
 } from './ports';
 
 export interface CreateProjectInput {
+  readonly creativeBrief?: ProjectCreativeBrief | undefined;
   readonly creationSource: ProjectCreationSource;
   readonly deliveryClassification: DeliveryClassificationSelection;
   readonly idempotencyKey: string;
@@ -94,6 +100,15 @@ export class WorkspaceProjectService {
         { cause: error },
       );
     }
+  }
+
+  public async setCreativeBrief(
+    input: ProjectSetCreativeBriefRequest['payload'],
+  ): Promise<ProjectCreativeBriefVersion> {
+    const project = await this.#repository.findActiveById(input.projectId);
+    if (project === undefined)
+      throw new WorkspaceProjectError('NOT_FOUND', 'Project was not found.');
+    return this.#packageStore.setCreativeBrief(project, input, this.#clock.now());
   }
 
   public getTextModelSettings(): Promise<TextModelSettings> {
@@ -180,6 +195,7 @@ export class WorkspaceProjectService {
     const projectId = this.#idGenerator.generate();
     let project = await this.#repository.reserveProject({
       createdAt: now,
+      creativeBrief: intent.creativeBrief,
       creationSource: intent.creationSource,
       deliveryClassification: intent.deliveryClassification,
       deliveryClassificationVersionId: this.#idGenerator.generate(),

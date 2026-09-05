@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {
+  projectCreativeBriefSchema,
+  createProjectSetCreativeBriefRequest,
   DEEPSEEK_API_BASE_URL,
   DEEPSEEK_CREDENTIAL_REF,
   createCreativeDocumentCheckStoryContinuityRequest,
@@ -60,6 +62,70 @@ afterEach(async () => {
 });
 
 describe('KernelService', () => {
+  it('routes creative brief updates and exposes the latest revision to writing context', async () => {
+    const service = await createService();
+    try {
+      const initialBrief = projectCreativeBriefSchema.parse({
+        synopsis: '一座每夜忘记过去的城市',
+        exclusions: '不使用失忆作为万能解释',
+      });
+      const created = await service.handle(
+        createProjectCreateRequest(randomUUID(), {
+          creationSource: 'blank',
+          creativeBrief: initialBrief,
+          deliveryClassification,
+          name: '简报协议',
+          idempotencyKey: randomUUID(),
+        }),
+      );
+      if (!created?.ok || created.operation !== 'project.create')
+        throw new Error('Project creation failed');
+      const payload = {
+        projectId: created.result.projectId,
+        content: { ...initialBrief, tone: '克制、悬疑' },
+        expectedRevision: 1,
+        idempotencyKey: randomUUID(),
+      };
+      const saved = await service.handle(
+        createProjectSetCreativeBriefRequest(randomUUID(), payload),
+      );
+      expect(saved).toMatchObject({
+        ok: true,
+        operation: 'project.setCreativeBrief',
+        result: { content: payload.content, revision: 2 },
+      });
+      expect(
+        await service.handle(createProjectSetCreativeBriefRequest(randomUUID(), payload)),
+      ).toMatchObject({ ok: true, result: { revision: 2 } });
+      expect(
+        await service.handle(
+          createProjectSetCreativeBriefRequest(randomUUID(), {
+            ...payload,
+            idempotencyKey: randomUUID(),
+          }),
+        ),
+      ).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
+      expect(
+        await service.handle(createProjectOpenRequest(randomUUID(), payload.projectId)),
+      ).toMatchObject({
+        ok: true,
+        result: { creativeBrief: { revision: 2, content: payload.content } },
+      });
+      expect(
+        await service.handle(
+          createCreativeDocumentGetSeriesContextRequest(randomUUID(), {
+            projectId: payload.projectId,
+          }),
+        ),
+      ).toMatchObject({
+        ok: true,
+        result: { project: { creativeBrief: { revision: 2, content: payload.content } } },
+      });
+    } finally {
+      await service.close();
+    }
+  });
+
   it('routes health and project commands through the typed protocol', async () => {
     const service = await createService();
     const health = await service.handle(createSystemHealthRequest(randomUUID()));

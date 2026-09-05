@@ -1,3 +1,4 @@
+import { projectCreativeBriefVersionSchema } from './project-creative-brief';
 import { z } from 'zod';
 import { characterRevisionIntentSchema } from './character-revision';
 
@@ -605,6 +606,7 @@ export const seriesCreativeDocumentContextSchema = z
     characters: characterCreativeDocumentSchema.nullable(),
     project: z
       .object({
+        creativeBrief: projectCreativeBriefVersionSchema.optional(),
         aspectRatio: projectAspectRatioSchema,
         contentFormTermId: deliveryContentFormTermIdSchema,
         language: projectLanguageSchema,

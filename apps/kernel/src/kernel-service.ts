@@ -1,3 +1,7 @@
+import {
+  PROJECT_SET_CREATIVE_BRIEF_OPERATION,
+  projectSetCreativeBriefRequestSchema,
+} from '@narrativeos/contracts';
 import { CommandBus, QueryBus } from '@narrativeos/command-bus';
 import {
   PROTOCOL_VERSION,
@@ -862,6 +866,11 @@ export async function createKernelService(options: {
     const input = projectListRequestSchema.shape.payload.parse(payload);
     return { items: await workspaceProjects.listProjects(input.limit) };
   });
+  commandBus.register(PROJECT_SET_CREATIVE_BRIEF_OPERATION, async (payload) =>
+    workspaceProjects.setCreativeBrief(
+      projectSetCreativeBriefRequestSchema.shape.payload.parse(payload),
+    ),
+  );
   queryBus.register(PROJECT_OPEN_OPERATION, async (payload) => {
     const input = projectOpenRequestSchema.shape.payload.parse(payload);
     return workspaceProjects.openProject(input.projectId);
@@ -1866,6 +1875,7 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === MEDIA_GENERATION_RETRY_JOB_OPERATION ||
     operation === MEDIA_GENERATION_ADOPT_CANDIDATE_OPERATION ||
     operation === PROJECT_CREATE_OPERATION ||
+    operation === PROJECT_SET_CREATIVE_BRIEF_OPERATION ||
     operation === PROJECT_PUBLISH_DELIVERY_BRIEF_OPERATION ||
     operation === PROJECT_REVOKE_DELIVERY_BRIEF_OPERATION ||
     operation === CREATIVE_DOCUMENT_WRITE_STORY_OPERATION ||

@@ -1,3 +1,12 @@
+import type {
+  ProjectSetCreativeBriefRequest,
+  ProjectCreativeBriefVersion,
+} from '@narrativeos/contracts';
+import {
+  initializeProjectCreativeBrief,
+  readProjectCreativeBrief,
+  saveProjectCreativeBrief,
+} from './project-creative-brief-store';
 import { constants as fileConstants } from 'node:fs';
 import { access, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -126,6 +135,24 @@ export class FilesystemProjectPackageStore implements ProjectPackageStore {
     return validatePackageAtPath(packagePath, project, this.#workspaceRoot);
   }
 
+  public async setCreativeBrief(
+    project: ProjectRecord,
+    input: ProjectSetCreativeBriefRequest['payload'],
+    updatedAt: string,
+  ): Promise<ProjectCreativeBriefVersion> {
+    await this.readPackage(project);
+    const databasePath = path.join(this.#resolveProjectPath(project), 'project.sqlite');
+    await assertSafeRegularFile(this.#workspaceRoot, databasePath);
+    const database = new Database(databasePath, { fileMustExist: true });
+    try {
+      database.pragma('foreign_keys = ON');
+      database.pragma('busy_timeout = 5000');
+      return saveProjectCreativeBrief(database, input, updatedAt);
+    } finally {
+      database.close();
+    }
+  }
+
   public async resolvePackageRoot(project: ProjectRecord): Promise<string> {
     const packagePath = this.#resolveProjectPath(project);
     await assertSafeDirectory(this.#workspaceRoot, packagePath);
@@ -205,11 +232,18 @@ async function initializeProjectDatabase(
     }
 
     ensureInitialDeliveryClassification(database, project);
+    initializeProjectCreativeBrief(
+      database,
+      project.projectId,
+      project.creativeBrief,
+      project.createdAt,
+    );
     const snapshot = readProjectSnapshot(database, project.projectId);
 
     if (
       options.requireCreationDeliveryMatch &&
       projectCreationIntentFingerprint({
+        creativeBrief: snapshot.creativeBrief?.content,
         creationSource: snapshot.creationSource,
         deliveryClassification: snapshot.deliveryClassification,
         name: project.name,
@@ -536,6 +570,7 @@ function readProjectSnapshot(
   }
 
   return {
+    creativeBrief: readProjectCreativeBrief(database, projectId),
     creationSource: intent.creationSource,
     deliveryClassification: {
       ...intent.deliveryClassification,

@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  projectCreativeBriefSchema,
+  projectCreativeBriefVersionSchema,
+} from './project-creative-brief';
 
 import {
   CORE_CREATIVE_VOCABULARY_RELEASE_ID,
@@ -95,6 +99,7 @@ export const projectSummarySchema = z
 
 export const projectDetailsSchema = projectSummarySchema
   .extend({
+    creativeBrief: projectCreativeBriefVersionSchema.optional(),
     creationSource: projectCreationSourceSchema,
     deliveryClassification: deliveryClassificationVersionSchema,
   })
@@ -110,6 +115,7 @@ export const projectCreateRequestSchema = z
     operation: z.literal(PROJECT_CREATE_OPERATION),
     payload: z
       .object({
+        creativeBrief: projectCreativeBriefSchema.optional(),
         creationSource: projectCreationSourceSchema,
         deliveryClassification: deliveryClassificationSelectionSchema,
         idempotencyKey: idempotencyKeySchema,
@@ -294,6 +300,54 @@ export function createProjectOpenErrorResponse(
     error,
     ok: false,
     operation: PROJECT_OPEN_OPERATION,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId,
+  });
+}
+
+export const PROJECT_SET_CREATIVE_BRIEF_OPERATION = 'project.setCreativeBrief' as const;
+export const PROJECT_SET_CREATIVE_BRIEF_CHANNEL = 'narrativeos:project:set-creative-brief' as const;
+export const projectSetCreativeBriefRequestSchema = z
+  .object({
+    operation: z.literal(PROJECT_SET_CREATIVE_BRIEF_OPERATION),
+    payload: z
+      .object({
+        projectId: projectIdSchema,
+        content: projectCreativeBriefSchema,
+        expectedRevision: z.number().int().min(0),
+        idempotencyKey: idempotencyKeySchema,
+      })
+      .strict(),
+    ...responseBaseShape,
+  })
+  .strict();
+export const projectSetCreativeBriefResponseSchema = z.discriminatedUnion('ok', [
+  z
+    .object({
+      ...responseBaseShape,
+      ok: z.literal(true),
+      operation: z.literal(PROJECT_SET_CREATIVE_BRIEF_OPERATION),
+      result: projectCreativeBriefVersionSchema,
+    })
+    .strict(),
+  z
+    .object({
+      ...responseBaseShape,
+      ok: z.literal(false),
+      operation: z.literal(PROJECT_SET_CREATIVE_BRIEF_OPERATION),
+      error: protocolErrorSchema,
+    })
+    .strict(),
+]);
+export type ProjectSetCreativeBriefRequest = z.infer<typeof projectSetCreativeBriefRequestSchema>;
+export type ProjectSetCreativeBriefResponse = z.infer<typeof projectSetCreativeBriefResponseSchema>;
+export function createProjectSetCreativeBriefRequest(
+  requestId: string,
+  payload: ProjectSetCreativeBriefRequest['payload'],
+): ProjectSetCreativeBriefRequest {
+  return projectSetCreativeBriefRequestSchema.parse({
+    operation: PROJECT_SET_CREATIVE_BRIEF_OPERATION,
+    payload,
     protocolVersion: PROTOCOL_VERSION,
     requestId,
   });

@@ -1,3 +1,5 @@
+import { createCreativeDocumentService, createStoryDocumentService } from '../creative-document';
+import { projectCreativeBriefSchema } from '@narrativeos/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   mkdir,
@@ -64,6 +66,116 @@ afterEach(async () => {
 });
 
 describe('Workspace/Project persistence', () => {
+  it('persists creative direction, protects revisions, and replays saves after restart', async () => {
+    const workspaceRoot = await createTemporaryWorkspace();
+    let service = await createWorkspaceProjectService({ logger, workspaceRoot });
+    const creativeBrief = projectCreativeBriefSchema.parse({
+      synopsis: '  雾城的最后一封信  ',
+      genre: '悬疑',
+      exclusions: '不使用失忆反转',
+      sourceKind: 'outline',
+      presentation: '2d',
+    });
+    const input = { ...projectInput('创作简报'), creativeBrief };
+    const created = await service.createProject(input);
+    expect(created.creativeBrief).toMatchObject({ content: creativeBrief, revision: 1 });
+    await expect(service.createProject(input)).resolves.toEqual(created);
+    await expect(
+      service.createProject({ ...input, creativeBrief: { ...creativeBrief, genre: '喜剧' } }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    const save = {
+      projectId: created.projectId,
+      content: { ...creativeBrief, targetAudience: '成年悬疑读者' },
+      expectedRevision: 1,
+      idempotencyKey: randomUUID(),
+    };
+    const contextReader = createStoryDocumentService({
+      projects: service,
+      documents: createCreativeDocumentService({ projectScopes: service }),
+    });
+    expect((await contextReader.readContext(created.projectId)).project.creativeBrief).toEqual(
+      created.creativeBrief,
+    );
+    const edited = await service.setCreativeBrief(save);
+    expect((await contextReader.readContext(created.projectId)).project.creativeBrief).toEqual(
+      edited,
+    );
+    expect(edited.revision).toBe(2);
+    await expect(
+      service.setCreativeBrief({ ...save, idempotencyKey: randomUUID() }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(
+      service.setCreativeBrief({ ...save, content: creativeBrief }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    await service.close();
+    service = await createWorkspaceProjectService({ logger, workspaceRoot });
+    await expect(service.openProject(created.projectId)).resolves.toMatchObject({
+      creativeBrief: edited,
+    });
+    await expect(service.setCreativeBrief(save)).resolves.toEqual(edited);
+    await expect(service.createProject(input)).resolves.toMatchObject({ creativeBrief: edited });
+    // A receipt failure must roll back the new version as well.
+    const database = new Database(
+      path.join(workspaceRoot, 'projects', `${created.projectId}.nosproj`, 'project.sqlite'),
+    );
+    database.exec(
+      "CREATE TRIGGER reject_brief_receipt BEFORE INSERT ON project_creative_brief_commands BEGIN SELECT RAISE(ABORT, 'test failure'); END;",
+    );
+    await expect(
+      service.setCreativeBrief({ ...save, expectedRevision: 2, idempotencyKey: randomUUID() }),
+    ).rejects.toThrow('test failure');
+    expect(
+      database.prepare('SELECT count(*) AS count FROM project_creative_brief_versions').get(),
+    ).toEqual({ count: 2 });
+    database.close();
+    await service.close();
+  });
+
+  it('upgrades existing projects without inventing a brief and allows adding or clearing it', async () => {
+    const workspaceRoot = await createTemporaryWorkspace();
+    let service = await createWorkspaceProjectService({ logger, workspaceRoot });
+    const input = projectInput('简报升级');
+    const created = await service.createProject(input);
+    await service.close();
+    const projectDb = new Database(
+      path.join(workspaceRoot, 'projects', `${created.projectId}.nosproj`, 'project.sqlite'),
+    );
+    projectDb.exec(
+      "DROP TABLE project_creative_brief_commands; DROP TABLE project_creative_brief_versions; DELETE FROM schema_migrations WHERE migration_id = '0070_project_creative_brief';",
+    );
+    projectDb.close();
+    const workspaceDb = new Database(path.join(workspaceRoot, 'workspace.sqlite'));
+    workspaceDb.exec(
+      "ALTER TABLE project_creation_intents DROP COLUMN creative_brief_json; DELETE FROM schema_migrations WHERE migration_id = '0010_workspace_project_creative_brief';",
+    );
+    workspaceDb.close();
+    service = await createWorkspaceProjectService({ logger, workspaceRoot });
+    expect((await service.openProject(created.projectId)).creativeBrief).toBeUndefined();
+    await expect(
+      service.createProject({ ...input, creativeBrief: projectCreativeBriefSchema.parse({}) }),
+    ).resolves.toEqual(created);
+    const added = await service.setCreativeBrief({
+      projectId: created.projectId,
+      content: projectCreativeBriefSchema.parse({ creativeGoal: '温暖的家庭故事' }),
+      expectedRevision: 0,
+      idempotencyKey: randomUUID(),
+    });
+    expect(added.revision).toBe(1);
+    const cleared = await service.setCreativeBrief({
+      projectId: created.projectId,
+      content: projectCreativeBriefSchema.parse({}),
+      expectedRevision: 1,
+      idempotencyKey: randomUUID(),
+    });
+    expect(cleared.revision).toBe(2);
+    await service.close();
+    service = await createWorkspaceProjectService({ logger, workspaceRoot });
+    await expect(service.openProject(created.projectId)).resolves.toMatchObject({
+      creativeBrief: cleared,
+    });
+    await service.close();
+  });
+
   it('keeps released artifact migration checksums immutable', async () => {
     const workspaceRoot = await createTemporaryWorkspace();
     const service = await createWorkspaceProjectService({ logger, workspaceRoot });
@@ -345,7 +457,8 @@ describe('Workspace/Project persistence', () => {
         DROP TABLE project_creation_intents;
         DELETE FROM schema_migrations WHERE migration_id IN (
           '0002_workspace_project_creation_intents',
-          '0003_workspace_delivery_classification_intents'
+          '0003_workspace_delivery_classification_intents',
+          '0010_workspace_project_creative_brief'
         );
       `);
     } finally {

@@ -1,4 +1,9 @@
 import type {
+  ProjectCreativeBrief,
+  ProjectCreativeBriefVersion,
+  ProjectSetCreativeBriefRequest,
+} from '@narrativeos/contracts';
+import type {
   DeliveryClassificationSelection,
   ProjectCreationSource,
   ProjectPackageSnapshot,
@@ -15,6 +20,11 @@ export interface IdGenerator {
 }
 
 export interface ProjectPackageStore {
+  setCreativeBrief(
+    project: ProjectRecord,
+    input: ProjectSetCreativeBriefRequest['payload'],
+    updatedAt: string,
+  ): Promise<ProjectCreativeBriefVersion>;
   ensurePackage(project: ProjectRecord): Promise<void>;
   preparePackage(project: ProjectRecord): Promise<void>;
   readPackage(project: ProjectRecord): Promise<ProjectPackageSnapshot>;
@@ -27,6 +37,7 @@ export interface ProjectScope {
 }
 
 export interface ReserveProjectInput {
+  readonly creativeBrief?: ProjectCreativeBrief | undefined;
   readonly createdAt: string;
   readonly creationSource: ProjectCreationSource;
   readonly deliveryClassification: DeliveryClassificationSelection;

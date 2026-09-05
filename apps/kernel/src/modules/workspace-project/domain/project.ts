@@ -1,3 +1,9 @@
+import {
+  normalizeProjectCreativeBrief,
+  type ProjectCreativeBrief,
+  type ProjectCreativeBriefVersion,
+} from '@narrativeos/contracts';
+
 export const PROJECT_FORMAT_VERSION = 1 as const;
 export const CORE_DELIVERY_VOCABULARY_RELEASE_ID = 'nos.core.creative:v1' as const;
 
@@ -61,11 +67,13 @@ export interface DeliveryClassificationVersion extends DeliveryClassificationSel
 }
 
 export interface ProjectPackageSnapshot {
+  readonly creativeBrief?: ProjectCreativeBriefVersion | undefined;
   readonly creationSource: ProjectCreationSource;
   readonly deliveryClassification: DeliveryClassificationVersion;
 }
 
 export interface ProjectRecord {
+  readonly creativeBrief?: ProjectCreativeBrief | undefined;
   readonly createdAt: string;
   readonly creationSource: ProjectCreationSource;
   readonly deliveryClassification: DeliveryClassificationSelection;
@@ -93,6 +101,7 @@ export interface ProjectSummary {
 export interface ProjectDetails extends ProjectSummary, ProjectPackageSnapshot {}
 
 export interface ProjectCreationIntent {
+  readonly creativeBrief?: ProjectCreativeBrief | undefined;
   readonly creationSource: ProjectCreationSource;
   readonly deliveryClassification: DeliveryClassificationSelection;
   readonly name: string;
@@ -167,6 +176,7 @@ export function normalizeProjectCreationIntent(
   }
 
   return {
+    creativeBrief: normalizeProjectCreativeBrief(input.creativeBrief),
     creationSource: input.creationSource,
     deliveryClassification: normalizeDeliveryClassification(input.deliveryClassification),
     name: normalizeProjectName(input.name),
@@ -188,6 +198,7 @@ export function projectCreationIntentFingerprint(intent: ProjectCreationIntent):
         };
 
   return JSON.stringify({
+    creativeBrief: normalizeProjectCreativeBrief(intent.creativeBrief),
     aspectRatio: intent.deliveryClassification.aspectRatio,
     contentFormTermId: intent.deliveryClassification.contentFormTermId,
     creationSource: intent.creationSource,

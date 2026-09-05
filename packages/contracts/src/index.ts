@@ -205,3 +205,14 @@ export * from './workflow-catalog';
 
 export * from './character-revision';
 export * from './comfyui-workflow-inputs';
+
+export * from './project-creative-brief';
+export {
+  PROJECT_SET_CREATIVE_BRIEF_OPERATION,
+  PROJECT_SET_CREATIVE_BRIEF_CHANNEL,
+  projectSetCreativeBriefRequestSchema,
+  projectSetCreativeBriefResponseSchema,
+  createProjectSetCreativeBriefRequest,
+  type ProjectSetCreativeBriefRequest,
+  type ProjectSetCreativeBriefResponse,
+} from './project';

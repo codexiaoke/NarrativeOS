@@ -255,7 +255,9 @@ import {
   projectListRequestSchema,
   projectListResponseSchema,
   projectOpenRequestSchema,
+  projectSetCreativeBriefRequestSchema,
   projectOpenResponseSchema,
+  projectSetCreativeBriefResponseSchema,
 } from './project';
 import { type ProtocolError, protocolErrorSchema } from './protocol';
 import {
@@ -447,6 +449,7 @@ export const kernelRequestSchema = z.union([
   projectCreateRequestSchema,
   projectListRequestSchema,
   projectOpenRequestSchema,
+  projectSetCreativeBriefRequestSchema,
   projectPublishDeliveryBriefRequestSchema,
   projectGetDeliveryBriefsRequestSchema,
   projectRevokeDeliveryBriefRequestSchema,
@@ -627,6 +630,7 @@ export const kernelResponseSchema = z.union([
   projectCreateResponseSchema,
   projectListResponseSchema,
   projectOpenResponseSchema,
+  projectSetCreativeBriefResponseSchema,
   projectPublishDeliveryBriefResponseSchema,
   projectGetDeliveryBriefsResponseSchema,
   projectRevokeDeliveryBriefResponseSchema,

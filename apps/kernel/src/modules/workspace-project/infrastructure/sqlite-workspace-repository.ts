@@ -45,6 +45,7 @@ interface ProjectTable {
 }
 
 interface ProjectCreationIntentTable {
+  creative_brief_json: string | null;
   readonly aspect_ratio: string;
   readonly content_form_term_id: string;
   readonly creation_source: string;
@@ -126,6 +127,7 @@ interface WorkspaceDatabase {
 }
 
 interface ProjectRecordRow {
+  readonly creativeBriefJson: string | null;
   readonly aspectRatio: string;
   readonly contentFormTermId: string;
   readonly createdAt: string;
@@ -153,6 +155,7 @@ interface ProjectRecordRow {
 }
 
 const PROJECT_RECORD_SELECTION = [
+  'project_creation_intents.creative_brief_json as creativeBriefJson',
   'projects.created_at as createdAt',
   'projects.failure_code as failureCode',
   'projects.format_version as formatVersion',
@@ -449,6 +452,8 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
           .values({
             aspect_ratio: input.deliveryClassification.aspectRatio,
             content_form_term_id: input.deliveryClassification.contentFormTermId,
+            creative_brief_json:
+              input.creativeBrief === undefined ? null : JSON.stringify(input.creativeBrief),
             creation_source: input.creationSource,
             delivery_classification_version_id: input.deliveryClassificationVersionId,
             intent_fingerprint: input.intentFingerprint,
@@ -706,12 +711,14 @@ function mapProject(row: ProjectRecordRow): ProjectRecord {
       rights: row.rights as ProjectRecord['deliveryClassification']['rights'],
       structure,
     },
+    creativeBrief: row.creativeBriefJson === null ? undefined : JSON.parse(row.creativeBriefJson),
     creationSource: row.creationSource as ProjectRecord['creationSource'],
     name: row.name,
   });
 
   return {
     createdAt: row.createdAt,
+    creativeBrief: intent.creativeBrief,
     creationSource: intent.creationSource,
     deliveryClassification: intent.deliveryClassification,
     deliveryClassificationVersionId: row.deliveryClassificationVersionId,

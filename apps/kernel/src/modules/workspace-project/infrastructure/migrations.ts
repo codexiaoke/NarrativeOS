@@ -1,3 +1,4 @@
+import { PROJECT_CREATIVE_BRIEF_MIGRATION_SQL } from './project-creative-brief-store';
 import { createHash } from 'node:crypto';
 
 import type Database from 'better-sqlite3';
@@ -307,6 +308,10 @@ const WORKSPACE_MIGRATIONS: readonly SqlMigration[] = [
   {
     id: '0009_workspace_media_generation_connection_proxy',
     sql: WORKSPACE_MEDIA_GENERATION_CONNECTION_PROXY_MIGRATION_SQL,
+  },
+  {
+    id: '0010_workspace_project_creative_brief',
+    sql: 'ALTER TABLE project_creation_intents ADD COLUMN creative_brief_json TEXT CHECK (creative_brief_json IS NULL OR json_valid(creative_brief_json));',
   },
 ];
 
@@ -1521,6 +1526,7 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
       PRIMARY KEY (project_id, operation, idempotency_key)
     ) STRICT;`,
   },
+  { id: '0070_project_creative_brief', sql: PROJECT_CREATIVE_BRIEF_MIGRATION_SQL },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';
