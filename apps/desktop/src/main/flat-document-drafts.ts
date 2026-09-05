@@ -461,7 +461,10 @@ export const FLAT_DOCUMENT_TOOLS: DraftTool[] = Object.entries(sections).flatMap
             ? { episodeNumbers: z.array(episodeNumber).min(1).max(8) }
             : {}),
         },
-        '开始本次工作草稿，自动复制目标正式内容和版本标识，保留未修改字段。尚未保存正式版本。调用领域上下文工具后使用；只填写字段工具，最后必须 commit_draft。',
+        '开始本次工作草稿，自动复制目标正式内容和版本标识，保留未修改字段。尚未保存正式版本。调用领域上下文工具后使用；只填写字段工具，最后必须 commit_draft。' +
+          (domain === 'screenplay'
+            ? '同一轮同一集已有未提交草稿时继续原稿，即使 changeKey 不同也不丢失已写内容；确实从正式底稿重新开始时先 discard_draft。'
+            : ''),
       ),
       lifecycle(
         'read',

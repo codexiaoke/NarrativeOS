@@ -232,6 +232,7 @@ interface ProjectCapability {
   screenplayQualityCheckRequired: boolean;
   screenplayRevisionFailures: number;
   screenplaySaveAttempts: number;
+  screenplayDrafts: Map<number, string>;
   seriesCastMissing: boolean | null;
   seriesContinuityCheckRequired: boolean;
   seriesContextRead: boolean;
@@ -421,6 +422,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       screenplayQualityCheckRequired: false,
       screenplayRevisionFailures: 0,
       screenplaySaveAttempts: 0,
+      screenplayDrafts: new Map(),
       seriesCastMissing: null,
       seriesContinuityCheckRequired: false,
       seriesContextRead: false,
@@ -461,6 +463,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.screenplayQualityCheckRequired = false;
         capability.screenplayRevisionFailures = 0;
         capability.screenplaySaveAttempts = 0;
+        capability.screenplayDrafts.clear();
         capability.seriesCastMissing = null;
         capability.seriesContinuityCheckRequired = false;
         capability.seriesContextRead = false;
@@ -2049,6 +2052,18 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                       'CONTEXT_REQUIRED',
                       '请先读取目标集的剧本上下文。',
                     );
+                  const pendingId = capability.screenplayDrafts.get(context.episodeNumber);
+                  const pending = pendingId ? store.drafts.get(pendingId) : undefined;
+                  if (pending && !pending.result) {
+                    store.get(pending.id, tool.domain);
+                    return {
+                      ...draftReceipt(pending),
+                      ...draftPositions(pending),
+                      resumedExistingDraft: true,
+                      message:
+                        '继续本轮尚未提交的草稿，已写内容完整保留。确实需要从正式底稿重新开始时，先明确丢弃这份草稿。',
+                    };
+                  }
                   const source = await creativeDocuments.readSeriesContext();
                   const structure = source.project.structure;
                   const draft = store.begin(
@@ -2067,6 +2082,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                     },
                     input,
                   );
+                  capability.screenplayDrafts.set(context.episodeNumber, draft.id);
                   return { ...draftReceipt(draft), ...draftPositions(draft) };
                 }
                 const context = await creativeDocuments.readSeriesContext();

@@ -466,6 +466,13 @@ describe('NarrativeToolGateway', () => {
         arguments: { draftId },
       });
       expect(incomplete.isError).toBe(true);
+      const resumed = await call('screenplay.begin_draft', {
+        changeKey: 'repair-after-failure',
+        instruction: '修正刚才未保存的剧本',
+        episodeNumber: 1,
+      });
+      expect(resumed).toMatchObject({ draftId, resumedExistingDraft: true });
+      expect(resumed.elementPositions[0].currentText).toContain('父亲退到门后');
       await call('screenplay.set_dialogue', {
         draftId,
         sceneKey: 'darkroom',
@@ -521,6 +528,14 @@ describe('NarrativeToolGateway', () => {
         presentation: 'voice_over',
         targetDurationMilliseconds: 3000,
       });
+      await call('screenplay.discard_draft', { draftId: nextDraft.draftId });
+      const fresh = await call('screenplay.begin_draft', {
+        changeKey: 'fresh-after-discard',
+        instruction: '从正式版本重新修改',
+        episodeNumber: 1,
+      });
+      expect(fresh.draftId).not.toBe(nextDraft.draftId);
+      expect(fresh.elementPositions[1].currentText).toBe('底片留下。我自己查。');
       const other = gateway.issue(projectId, undefined, undefined, 'other-session');
       client = await connect(other);
       expect(
