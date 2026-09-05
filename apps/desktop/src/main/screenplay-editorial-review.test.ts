@@ -72,4 +72,26 @@ describe('independent screenplay review', () => {
     ).rejects.toThrow();
     expect(handleAgentRuntimeRequest).not.toHaveBeenCalled();
   });
+  it('cancels the same isolated review that is currently running', async () => {
+    const abort = new AbortController();
+    const pending = Promise.withResolvers<never>();
+    let startedRunId: string | undefined;
+    const handleAgentRuntimeRequest = vi.fn(async (input: unknown) => {
+      const request = input as { operation: string; payload: { runId: string } };
+      if (request.operation === 'agent-runtime.execute') {
+        startedRunId = request.payload.runId;
+        return pending.promise;
+      }
+      expect(request.payload.runId).toBe(startedRunId);
+      pending.reject(new Error('Review cancelled'));
+      return { ok: true };
+    });
+    const review = reviewScreenplay({ handleAgentRuntimeRequest }, settings, '审读', context, {
+      signal: abort.signal,
+    });
+    expect(startedRunId).toBeTruthy();
+    abort.abort();
+    await expect(review).rejects.toThrow('Review cancelled');
+    expect(handleAgentRuntimeRequest).toHaveBeenCalledTimes(2);
+  });
 });

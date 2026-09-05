@@ -54,7 +54,7 @@ export async function reviewScreenplay(
           operation: 'agent-runtime.execute',
           requestId: randomUUID(),
           payload: {
-            runId: randomUUID(),
+            runId,
             model: {
               baseUrl: profile.baseUrl,
               id: settings.selection.modelId,
