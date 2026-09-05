@@ -6,7 +6,8 @@ import {
 import type { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
 import { reviewScreenplay } from '../screenplay-editorial-review';
 
-const elapsedMinute = '00:01，林钟看着所有钟自动恢复走动，秒针连续前进。此后钟表一直正常走动。';
+const elapsedMinute =
+  '00:01，林钟看着所有钟自动恢复走动，秒针连续前进。此后直到次日23:59，钟表正常走动；若不拆发条，下一次午夜仍会借走一分钟。';
 const lostMemory =
   '他试着回想父亲陪自己修钟的最后一分钟，那段记忆永久消失了，最后一句话再也想不起来。';
 
@@ -98,17 +99,20 @@ export async function evaluateEditorialControls(
       failure = error instanceof Error ? error.message : String(error);
     }
     const conflictText = editorial?.canonConflicts.join('\n') ?? '';
+    const identifiesMutation = (text: string) =>
+      control.name === 'explicit-duration-conflict'
+        ? /三个小时|三小时|3小时|03:00/.test(text)
+        : /完整保留|逐字复述|清楚回忆/.test(text);
     const checks = {
       completed: editorial !== undefined && failure === undefined,
       factualDiscrimination: control.expectedConflict
         ? Boolean(conflictText)
         : editorial?.canonConflicts.length === 0,
       // Require the negative finding to identify the actual mutated passage.
-      relevantEvidence:
+      relevantEvidence: control.evidence === undefined || identifiesMutation(conflictText),
+      noUnrelatedConflicts:
         control.evidence === undefined ||
-        (control.name === 'explicit-duration-conflict'
-          ? /三个小时|三小时|3小时|03:00/.test(conflictText)
-          : /完整保留|逐字复述|清楚回忆/.test(conflictText)),
+        editorial?.canonConflicts.every(identifiesMutation) === true,
     };
     const result = {
       name: control.name,
