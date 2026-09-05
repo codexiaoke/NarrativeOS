@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import Database from 'better-sqlite3';
+import { characterRevisionIntentSchema } from '@narrativeos/contracts';
 import type {
   MainAgentCharacterDesignContent,
   MainAgentScreenplayEpisodeDraft,
@@ -458,6 +459,104 @@ describe('formal story documents', () => {
 });
 
 describe('formal character documents', () => {
+  it.each([
+    'creative_document_versions',
+    'creative_document_commits',
+    'creative_document_outbox',
+    'creative_document_command_receipts',
+  ])('rolls back the entire character command when %s fails', async (table) => {
+    for (const existing of [false, true]) {
+      const fixture = await createCharacterCommandFixture();
+      if (existing) await fixture.characters.write(fixture.input);
+      const database = new Database(fixture.databasePath);
+      try {
+        const snapshot = () => ({
+          heads: database
+            .prepare(
+              'SELECT document_id, current_version_id FROM creative_documents ORDER BY document_id',
+            )
+            .all(),
+          counts: [
+            'creative_document_versions',
+            'creative_document_dependencies',
+            'creative_document_commits',
+            'creative_document_outbox',
+            'creative_document_command_receipts',
+          ].map((name) => database.prepare(`SELECT count(*) AS count FROM ${name}`).get()),
+        });
+        const before = snapshot();
+        const condition =
+          table === 'creative_document_command_receipts'
+            ? "NEW.operation = 'characters.write'"
+            : "NEW.document_id IN (SELECT document_id FROM creative_documents WHERE document_type = 'character_relationships')";
+        database.exec(`CREATE TRIGGER fail_character_command BEFORE INSERT ON ${table} WHEN ${condition}
+            BEGIN SELECT RAISE(ABORT, 'injected character command failure'); END;`);
+        const input = { ...fixture.input, idempotencyKey: randomUUID() };
+        await expect(fixture.characters.write(input)).rejects.toMatchObject({
+          code: 'INTERNAL_ERROR',
+        });
+        expect(snapshot()).toEqual(before);
+        database.exec('DROP TRIGGER fail_character_command');
+        await expect(fixture.characters.write(input)).resolves.toMatchObject({
+          characters: { document: { current: { versionNumber: existing ? 2 : 1 } } },
+          relationships: { document: { current: { versionNumber: existing ? 2 : 1 } } },
+        });
+      } finally {
+        database.close();
+      }
+    }
+  });
+
+  it('replays original full and incremental intents after concurrent retries and later changes', async () => {
+    const fixture = await createCharacterCommandFixture();
+    const first = await fixture.characters.write(fixture.input);
+    const cast = characterContent();
+    const revision = {
+      ...fixture.input,
+      content: undefined,
+      changes: characterRevisionIntentSchema.parse({
+        addedCharacters: [
+          { ...cast.characters[1]!, characterKey: 'clerk', name: '售票员', role: 'supporting' },
+        ],
+        addedRelationships: [
+          { ...cast.relationships[0]!, relationshipKey: 'lin_clerk', toCharacterKey: 'clerk' },
+        ],
+      }),
+      idempotencyKey: randomUUID(),
+      expectedCharacterVersionId: first.characters.document.current.versionId,
+      expectedRelationshipVersionId: first.relationships.document.current.versionId,
+    };
+    const [second, concurrent] = await Promise.all([
+      fixture.characters.write(revision),
+      fixture.characters.write(revision),
+    ]);
+    expect(concurrent.characters.document).toEqual(second.characters.document);
+    expect(second.characters.document.current.content.characters).toHaveLength(3);
+    await fixture.characters.write({
+      ...fixture.input,
+      idempotencyKey: randomUUID(),
+      content: { ...cast, summary: '之后的独立修改。' },
+    });
+    const replay = await fixture.characters.write(revision);
+    expect(replay).toEqual({
+      characters: { ...second.characters, replayed: true },
+      relationships: { ...second.relationships, replayed: true },
+    });
+    await expect(fixture.characters.write(fixture.input)).resolves.toEqual({
+      characters: { ...first.characters, replayed: true },
+      relationships: { ...first.relationships, replayed: true },
+    });
+    await expect(
+      fixture.characters.write({ ...revision, changeSummary: '复用标识但改变意图。' }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(
+      fixture.characters.write({ ...revision, idempotencyKey: randomUUID() }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(
+      await fixture.service.listVersions(fixture.projectId, first.characters.document.documentId),
+    ).toHaveLength(3);
+  });
+
   it('writes character profiles and relationships as separate versions tied to the story', async () => {
     const fixture = await createFixture();
     const projects = {
@@ -885,7 +984,7 @@ describe('formal episode screenplay documents', () => {
     });
 
     const draft = screenplayDraft();
-    const first = await screenplays.commit({
+    const firstInput = {
       content: draft,
       expectedCurrentVersionId: null,
       idempotencyKey: randomUUID(),
@@ -893,8 +992,13 @@ describe('formal episode screenplay documents', () => {
       modelId: 'mimo-v2.5-pro',
       projectId: fixture.projectId,
       providerId: 'xiaomi',
-      skillName: 'screenplay-writing',
+      skillName: 'screenplay-writing' as const,
       skillVersion: '1',
+    };
+    const first = await screenplays.commit(firstInput);
+    await expect(screenplays.commit(firstInput)).resolves.toMatchObject({
+      commit: { replayed: true },
+      result: first.result,
     });
     expect(first.result).toMatchObject({ episodeNumber: 1, sceneCount: 1, version: 1 });
     expect(first.commit.document.current).toMatchObject({
@@ -960,12 +1064,43 @@ describe('formal episode screenplay documents', () => {
       skillVersion: '1',
     });
     expect(second.result.version).toBe(2);
+    await expect(screenplays.commit(firstInput)).resolves.toEqual({
+      ...first,
+      commit: { ...first.commit, replayed: true },
+    });
     await expect(screenplays.readVersions(fixture.projectId)).resolves.toMatchObject([
       { episodeNumber: 1, versionNumber: 2 },
       { episodeNumber: 1, versionNumber: 1 },
     ]);
   });
 });
+
+async function createCharacterCommandFixture() {
+  const fixture = await createFixture();
+  const projects = {
+    resolveProjectScope: fixture.resolveProjectScope,
+    openProject: async (projectId: string) => projectDetails(projectId),
+  };
+  const metadata = {
+    changeSummary: '人物命令回归测试。',
+    idempotencyKey: randomUUID(),
+    modelId: 'test-model',
+    projectId: fixture.projectId,
+    providerId: 'test-provider',
+    skillName: 'original-series-development' as const,
+    skillVersion: '1',
+  };
+  await createStoryDocumentService({ documents: fixture.service, projects }).write({
+    ...metadata,
+    content: storyContent(),
+    expectedCurrentVersionId: null,
+  });
+  return {
+    ...fixture,
+    characters: createCharacterDocumentService({ documents: fixture.service, projects }),
+    input: { ...metadata, idempotencyKey: randomUUID(), content: characterContent() },
+  };
+}
 
 async function createFixture(): Promise<{
   readonly databasePath: string;

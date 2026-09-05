@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { characterRevisionIntentSchema } from './character-revision';
 
 import { aiProviderProfileIdSchema, textModelIdSchema } from './ai-provider';
 import { characterVisualCreativeDocumentSchema } from './character-visuals';
@@ -512,9 +513,10 @@ export const creativeDocumentWriteCharactersRequestSchema = z
     payload: z
       .object({
         changeSummary: z.string().trim().min(1).max(1_000),
-        content: mainAgentCharacterDesignContentSchema,
-        expectedCharacterVersionId: z.uuid().nullable(),
-        expectedRelationshipVersionId: z.uuid().nullable(),
+        content: mainAgentCharacterDesignContentSchema.optional(),
+        changes: characterRevisionIntentSchema.optional(),
+        expectedCharacterVersionId: z.uuid().nullable().optional(),
+        expectedRelationshipVersionId: z.uuid().nullable().optional(),
         idempotencyKey: idempotencyKeySchema,
         modelId: textModelIdSchema,
         projectId: projectIdSchema,
@@ -525,7 +527,11 @@ export const creativeDocumentWriteCharactersRequestSchema = z
       .strict(),
     ...requestBaseShape,
   })
-  .strict();
+  .strict()
+  .refine(
+    ({ payload }) => (payload.content === undefined) !== (payload.changes === undefined),
+    'Provide either full character content or a revision.',
+  );
 export const creativeDocumentWriteStorylineRequestSchema = z
   .object({
     operation: z.literal(CREATIVE_DOCUMENT_WRITE_STORYLINE_OPERATION),

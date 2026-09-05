@@ -54,9 +54,7 @@ import {
 import {
   characterReviseDesignArgumentsSchema,
   characterSaveDesignArgumentsSchema,
-  mergeCharacterDesignContent,
   normalizeCharacterDesignContent,
-  ProjectMainAgentCharacterToolService,
 } from './project-main-agent-character-tool-service';
 import {
   characterVisualRestoreVersionArgumentsSchema,
@@ -512,12 +510,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       capability.projectId,
       capability.modelSelection,
     );
-    const mainAgentCharacter = new ProjectMainAgentCharacterToolService(
-      this.#kernel,
-      capability.projectId,
-      capability.modelSelection,
-      async () => (await queries.listCharacters()).characterDesign,
-    );
     const mainAgentCharacterVisual = new ProjectMainAgentCharacterVisualToolService(
       this.#kernel,
       capability.projectId,
@@ -789,17 +781,12 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               '本轮人物设计已尝试保存两次。请停止重试并向用户说明未完成。',
             );
           }
-          const context = await creativeDocuments.readSeriesContext();
-          if (context.story === null) return mainAgentCharacter.saveDesign(arguments_);
           const { changeKey, instruction, ...contentInput } = arguments_;
           return creativeDocuments.writeCharacters(
             {
               changeKey,
               changeSummary: instruction,
               content: normalizeCharacterDesignContent(contentInput),
-              expectedCharacterVersionId: context.characters?.current.versionId ?? null,
-              expectedRelationshipVersionId:
-                context.characterRelationships?.current.versionId ?? null,
             },
             'character-refinement',
           );
@@ -821,26 +808,9 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               '本轮人物设计已尝试保存两次。请停止重试并向用户说明未完成。',
             );
           }
-          const context = await creativeDocuments.readSeriesContext();
-          if (context.story === null) return mainAgentCharacter.reviseDesign(arguments_);
-          if (context.characters === null || context.characterRelationships === null) {
-            throw new ProjectAgentToolError(
-              'CHARACTER_DESIGN_REQUIRED',
-              '当前项目还没有完整人物设计，请先创建人物。',
-            );
-          }
-          const current = mainAgentCharacterDesignContentSchema.parse({
-            ...context.characters.current.content,
-            ...context.characterRelationships.current.content,
-          });
+          const { changeKey, instruction, ...changes } = arguments_;
           return creativeDocuments.writeCharacters(
-            {
-              changeKey: arguments_.changeKey,
-              changeSummary: arguments_.instruction,
-              content: mergeCharacterDesignContent(current, arguments_),
-              expectedCharacterVersionId: context.characters.current.versionId,
-              expectedRelationshipVersionId: context.characterRelationships.current.versionId,
-            },
+            { changeKey, changeSummary: instruction, changes },
             'character-refinement',
           );
         }),

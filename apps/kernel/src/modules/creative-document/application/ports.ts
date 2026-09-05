@@ -18,6 +18,10 @@ export interface ProjectScopeResolver {
 }
 
 export interface CommitCreativeDocumentRecordInput {
+  readonly batchDependencies: readonly {
+    readonly inputIndex: number;
+    readonly dependencyKind: string;
+  }[];
   readonly authorType: CreativeDocumentAuthorType;
   readonly changeSet: JsonObject;
   readonly changeSummary: string;
@@ -51,7 +55,11 @@ export interface CreativeDocumentRepository {
   commit(input: CommitCreativeDocumentRecordInput): Promise<CommitCreativeDocumentResult>;
   commitBatch(
     inputs: readonly CommitCreativeDocumentRecordInput[],
+    command?: CreativeDocumentCommandReceiptKey,
   ): Promise<readonly CommitCreativeDocumentResult[]>;
+  findCommand(
+    command: CreativeDocumentCommandReceiptKey,
+  ): Promise<readonly CommitCreativeDocumentResult[] | undefined>;
   findCurrentById(documentId: string): Promise<CreativeDocument | undefined>;
   findCurrentByKey(
     documentType: CreativeDocumentType,
@@ -60,6 +68,13 @@ export interface CreativeDocumentRepository {
   findVersion(versionId: string): Promise<CreativeDocumentVersion | undefined>;
   listCurrentByType(documentType: CreativeDocumentType): Promise<readonly CreativeDocument[]>;
   listVersions(documentId: string): Promise<readonly CreativeDocumentVersion[]>;
+}
+
+export interface CreativeDocumentCommandReceiptKey {
+  readonly projectId: string;
+  readonly operation: string;
+  readonly idempotencyKey: string;
+  readonly intentHash: string;
 }
 
 export interface CreativeDocumentRepositoryFactory {

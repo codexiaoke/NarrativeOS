@@ -1509,6 +1509,18 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     id: '0068_project_media_asset_slot_repair',
     sql: MEDIA_ASSET_SLOT_REPAIR_MIGRATION_SQL,
   },
+  {
+    id: '0069_project_creative_document_commands',
+    sql: `CREATE TABLE creative_document_command_receipts (
+      project_id TEXT NOT NULL,
+      operation TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL,
+      intent_hash TEXT NOT NULL,
+      result_json TEXT NOT NULL CHECK (json_valid(result_json)),
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (project_id, operation, idempotency_key)
+    ) STRICT;`,
+  },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';

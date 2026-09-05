@@ -120,8 +120,8 @@ describe('creative document protocol', () => {
       skillVersion: '1',
     });
 
-    expect(request.payload.content.characters).toHaveLength(40);
-    expect(request.payload.content.relationships).toHaveLength(39);
+    expect(request.payload.content!.characters).toHaveLength(40);
+    expect(request.payload.content!.relationships).toHaveLength(39);
   });
 
   it('supports a long-form ensemble instead of imposing the old 12-character ceiling', () => {

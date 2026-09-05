@@ -18,6 +18,7 @@ import type {
   CommitCreativeDocumentResult,
   CreativeDocumentRepository,
   CreativeDocumentRepositoryFactory,
+  CreativeDocumentCommandReceiptKey,
   ProjectScope,
 } from '../application/ports';
 
@@ -115,13 +116,59 @@ class SqliteCreativeDocumentRepository implements CreativeDocumentRepository {
 
   public commitBatch(
     inputs: readonly CommitCreativeDocumentRecordInput[],
+    command?: CreativeDocumentCommandReceiptKey,
   ): Promise<readonly CommitCreativeDocumentResult[]> {
     if (inputs.some((input) => input.projectId !== this.projectId)) {
       throw new CreativeDocumentError('NOT_FOUND', 'Project was not found.');
     }
     try {
       return Promise.resolve(
-        this.database.transaction(() => inputs.map((input) => this.commitInTransaction(input)))(),
+        this.database
+          .transaction(() => {
+            const replay = command === undefined ? undefined : this.readCommand(command);
+            if (replay !== undefined) return replay;
+            const results: CommitCreativeDocumentResult[] = [];
+            for (const input of inputs) {
+              const dependencies = input.batchDependencies.map((dependency) => {
+                const target = results[dependency.inputIndex]?.document;
+                if (target === undefined) {
+                  throw new CreativeDocumentError(
+                    'VALIDATION_ERROR',
+                    'Batch dependency must reference an earlier document.',
+                  );
+                }
+                return {
+                  dependencyKind: dependency.dependencyKind,
+                  targetDocumentId: target.documentId,
+                  targetVersionId: target.current.versionId,
+                };
+              });
+              results.push(
+                this.commitInTransaction({
+                  ...input,
+                  dependencies: [...input.dependencies, ...dependencies],
+                }),
+              );
+            }
+            if (command !== undefined) {
+              this.database
+                .prepare(
+                  `INSERT INTO creative_document_command_receipts
+              (project_id, operation, idempotency_key, intent_hash, result_json, created_at)
+              VALUES (?, ?, ?, ?, ?, ?)`,
+                )
+                .run(
+                  command.projectId,
+                  command.operation,
+                  command.idempotencyKey,
+                  command.intentHash,
+                  JSON.stringify(results),
+                  inputs[0]!.createdAt,
+                );
+            }
+            return results;
+          })
+          .immediate(),
       );
     } catch (error) {
       if (error instanceof CreativeDocumentError) throw error;
@@ -131,6 +178,37 @@ class SqliteCreativeDocumentRepository implements CreativeDocumentRepository {
         { cause: error },
       );
     }
+  }
+
+  public findCommand(
+    command: CreativeDocumentCommandReceiptKey,
+  ): Promise<readonly CommitCreativeDocumentResult[] | undefined> {
+    return Promise.resolve(this.readCommand(command));
+  }
+
+  private readCommand(
+    command: CreativeDocumentCommandReceiptKey,
+  ): readonly CommitCreativeDocumentResult[] | undefined {
+    if (command.projectId !== this.projectId)
+      throw new CreativeDocumentError('NOT_FOUND', 'Project was not found.');
+    const row = this.database
+      .prepare(
+        `SELECT intent_hash AS intentHash, result_json AS resultJson
+      FROM creative_document_command_receipts WHERE project_id = ? AND operation = ? AND idempotency_key = ?`,
+      )
+      .get(command.projectId, command.operation, command.idempotencyKey) as
+      { intentHash: string; resultJson: string } | undefined;
+    if (row === undefined) return undefined;
+    if (row.intentHash !== command.intentHash) {
+      throw new CreativeDocumentError(
+        'CONFLICT',
+        '同一操作标识已用于另一项修改，请为新的修改使用新的操作标识。',
+      );
+    }
+    return (JSON.parse(row.resultJson) as CommitCreativeDocumentResult[]).map((result) => ({
+      ...result,
+      replayed: true,
+    }));
   }
 
   public findCurrentById(documentId: string): Promise<CreativeDocument | undefined> {

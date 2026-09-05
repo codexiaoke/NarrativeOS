@@ -3,6 +3,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import {
   ARTIFACT_LIST_OPERATION,
+  mergeCharacterDesignRevision,
   CREATIVE_DOCUMENT_CHECK_STORY_CONTINUITY_OPERATION,
   CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION,
   CREATIVE_DOCUMENT_PATCH_STORY_OPERATION,
@@ -2087,54 +2088,13 @@ describe('NarrativeToolGateway', () => {
     expect(nextTurn.isError).not.toBe(true);
     expect(
       request.mock.calls.filter(
-        ([input]) => input.operation === NARRATIVE_COMMIT_MAIN_AGENT_CHARACTER_DESIGN_OPERATION,
+        ([input]) => input.operation === CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION,
       ),
     ).toHaveLength(3);
   });
 
-  it('merges a small AI character revision before committing a complete new version', async () => {
-    const baseRequest = kernelRequest('cloud-allowed');
-    const existing = characterSaveArguments();
-    const content = mainAgentCharacterDesignContentSchema.parse({
-      characters: existing.characters.map((character) => ({
-        ...character,
-        episodeStates: character.episodeStates.map((state, index) => ({
-          ...state,
-          episodeNumber: index + 1,
-        })),
-      })),
-      relationships: existing.relationships,
-      summary: existing.summary,
-    });
-    const request = vi.fn(async (input: InternalKernelRequest): Promise<InternalKernelResponse> => {
-      if (input.operation === NARRATIVE_GET_WORLD_STATE_OPERATION) {
-        return {
-          ok: true,
-          operation: input.operation,
-          protocolVersion: PROTOCOL_VERSION,
-          requestId: input.requestId,
-          result: {
-            ...worldState,
-            characterDesign: {
-              characterBindings: [
-                {
-                  characterKey: 'daughter',
-                  storyEntityId: '735a49c2-fd8a-4648-b73d-5ce119086d95',
-                },
-                {
-                  characterKey: 'father',
-                  storyEntityId: 'a40b9085-dcaf-4bb0-af29-aa16a93be1a8',
-                },
-              ],
-              committedAt: NOW,
-              content,
-              version: 1,
-            },
-          },
-        };
-      }
-      return baseRequest(input);
-    });
+  it('forwards raw character revisions to the formal Kernel command without reading or merging in Main', async () => {
+    const request = kernelRequest('cloud-allowed');
     const gateway = await startGateway(request);
     const client = await connect(
       gateway.issue(PROJECT_ID, {
@@ -2172,32 +2132,27 @@ describe('NarrativeToolGateway', () => {
       relationshipCount: 1,
     });
     expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
-      CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION,
-      PROJECT_OPEN_OPERATION,
-      NARRATIVE_GET_OVERVIEW_OPERATION,
-      NARRATIVE_GET_WORLD_STATE_OPERATION,
-      NARRATIVE_COMMIT_MAIN_AGENT_CHARACTER_DESIGN_OPERATION,
+      CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION,
     ]);
-    const commit = request.mock.calls
-      .map(([input]) => input)
-      .find((input) => input.operation === NARRATIVE_COMMIT_MAIN_AGENT_CHARACTER_DESIGN_OPERATION);
-    expect(commit?.payload).toMatchObject({
-      content: {
+    const commit = request.mock.calls[0]![0];
+    expect(commit.payload).toMatchObject({
+      changes: {
         characters: [
+          { characterKey: 'daughter', updates: { speechStyle: '只问事实，不替别人下结论。' } },
+        ],
+        episodeStates: [
           {
             characterKey: 'daughter',
-            episodeStates: [{}, {}, { action: '先沉默，再只说“是我”。', episodeNumber: 3 }],
-            speechStyle: '只问事实，不替别人下结论。',
+            episodeNumber: 3,
+            updates: { action: '先沉默，再只说“是我”。' },
           },
-          expect.objectContaining({ characterKey: 'father' }),
         ],
-        relationships: content.relationships,
-        summary: content.summary,
       },
-      instruction: '只修改林遥的语言和第三集行动，其他人物和关系不变。',
+      changeSummary: '只修改林遥的语言和第三集行动，其他人物和关系不变。',
       modelId: 'mimo-v2.5-pro',
       providerId: 'deepseek-official',
     });
+    expect(commit.payload).not.toHaveProperty('content');
   });
 
   it('把桌面端人物局部修改写回右侧正式人物文档', async () => {
@@ -2262,19 +2217,18 @@ describe('NarrativeToolGateway', () => {
         > => input.operation === CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION,
       );
     expect(commit?.payload).toMatchObject({
-      content: {
-        characters: [
+      changes: {
+        episodeStates: [
           {
             characterKey: 'daughter',
-            episodeStates: [{}, {}, { action: '拿出旧图纸，与同伴逐项核对。' }],
+            episodeNumber: 3,
+            updates: { action: '拿出旧图纸，与同伴逐项核对。' },
           },
-          expect.objectContaining({ characterKey: 'father' }),
         ],
       },
-      expectedCharacterVersionId: CHARACTER_DOCUMENT_VERSION_ID,
-      expectedRelationshipVersionId: RELATIONSHIP_DOCUMENT_VERSION_ID,
       skillName: 'character-refinement',
     });
+    expect(commit?.payload).not.toHaveProperty('content');
   });
 
   it('通过人物增量工具合并新增人物和关系且保留旧正式内容', async () => {
@@ -2316,15 +2270,23 @@ describe('NarrativeToolGateway', () => {
       .map(([input]) => input)
       .find((input) => input.operation === CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION);
     expect(commit?.payload).toMatchObject({
-      content: {
-        characters: [...current.characters.current.content.characters, added],
-        relationships: [...current.relationships.current.content.relationships, edge],
-        summary: current.characters.current.content.summary,
-      },
-      expectedCharacterVersionId: CHARACTER_DOCUMENT_VERSION_ID,
-      expectedRelationshipVersionId: RELATIONSHIP_DOCUMENT_VERSION_ID,
+      changes: { addedCharacters: [added], addedRelationships: [edge] },
       skillName: 'character-refinement',
     });
+    expect(commit?.payload).not.toHaveProperty('content');
+    await client.callTool({
+      name: 'characters.revise_design',
+      arguments: {
+        changeKey: 'append-clerk',
+        instruction: '加一位售票阿姨。',
+        addedCharacters: [added],
+        addedRelationships: [edge],
+      },
+    });
+    const writes = request.mock.calls
+      .map(([input]) => input)
+      .filter((input) => input.operation === CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION);
+    expect(writes[1]?.payload).toEqual(writes[0]?.payload);
   });
 
   it('infers mechanical story indexes before the formal commit', async () => {
@@ -3580,6 +3542,16 @@ function kernelRequest(
           { readonly operation: typeof CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION }
         >
       ).payload;
+      const defaults = existingCreativeCharacterDocuments();
+      const content =
+        payload.content ??
+        mergeCharacterDesignRevision(
+          {
+            ...defaults.characters.current.content,
+            ...defaults.relationships.current.content,
+          },
+          payload.changes!,
+        );
       const metadata = {
         authorType: 'agent' as const,
         changeSet: {},
@@ -3604,8 +3576,8 @@ function kernelRequest(
               current: {
                 ...metadata,
                 content: {
-                  characters: payload.content.characters,
-                  summary: payload.content.summary,
+                  characters: content.characters,
+                  summary: content.summary,
                 },
                 dependencies: [],
                 documentId: CHARACTER_DOCUMENT_ID,
@@ -3635,7 +3607,7 @@ function kernelRequest(
               createdAt: NOW,
               current: {
                 ...metadata,
-                content: { relationships: payload.content.relationships },
+                content: { relationships: content.relationships },
                 dependencies: [],
                 documentId: RELATIONSHIP_DOCUMENT_ID,
                 versionId: RELATIONSHIP_DOCUMENT_VERSION_ID,

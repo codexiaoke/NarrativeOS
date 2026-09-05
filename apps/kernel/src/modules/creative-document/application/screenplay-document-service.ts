@@ -27,7 +27,10 @@ import {
   type CreativeDocument,
   type CreativeDocumentCommit,
 } from '../domain/creative-document';
-import type { CreativeDocumentService } from './creative-document-service';
+import type {
+  CreativeDocumentService,
+  WriteCreativeDocumentInput,
+} from './creative-document-service';
 
 interface ProjectReader {
   openProject(projectId: string): Promise<ProjectDetails>;
@@ -97,6 +100,40 @@ export class ScreenplayDocumentService {
     readonly commit: CreativeDocumentCommit;
     readonly result: ReturnType<typeof mainAgentScreenplayCommitResultSchema.parse>;
   }> {
+    const commits = await this.documents.executeCommand(
+      {
+        projectId: input.projectId,
+        operation: 'screenplay.write',
+        idempotencyKey: input.idempotencyKey,
+        intent: JSON.parse(JSON.stringify(input)) as unknown,
+      },
+      async () => [await this.prepare(input)],
+    );
+    const commit = commits[0];
+    if (commit === undefined)
+      throw new CreativeDocumentError('INTERNAL_ERROR', 'Screenplay receipt is empty.');
+    const content = episodeScreenplayDocumentContentSchema.parse(commit.document.current.content);
+    const counts = countElements(content);
+    return {
+      commit,
+      result: mainAgentScreenplayCommitResultSchema.parse({
+        actionBlockCount: counts.actions,
+        committedAt: commit.document.updatedAt,
+        completionLevel: 'formal_episode_script',
+        dialogueLineCount: counts.dialogues,
+        episodeNumber: content.episodeNumber,
+        performanceBeatCount: counts.performances,
+        sceneCount: content.scenes.length,
+        skillName: input.skillName,
+        skillVersion: input.skillVersion,
+        version: commit.document.current.versionNumber,
+      }),
+    };
+  }
+
+  private async prepare(
+    input: NarrativeCommitMainAgentScreenplayEpisodeRequest['payload'],
+  ): Promise<WriteCreativeDocumentInput> {
     const draft = mainAgentScreenplayEpisodeDraftSchema.parse(input.content);
     const [project, story, characters, relationships, storylineDocuments, current] =
       await Promise.all([
@@ -157,7 +194,7 @@ export class ScreenplayDocumentService {
     );
     assertNoPrematureReveals(storyContent.completeStory, content);
     assertNoHardScreenplayDefects(content);
-    const commit = await this.documents.commit({
+    return {
       authorType: 'agent',
       changeSet: {
         episodeNumber: draft.episodeNumber,
@@ -181,22 +218,6 @@ export class ScreenplayDocumentService {
       providerId: input.providerId,
       skillName: input.skillName,
       skillVersion: input.skillVersion,
-    });
-    const counts = countElements(content);
-    return {
-      commit,
-      result: mainAgentScreenplayCommitResultSchema.parse({
-        actionBlockCount: counts.actions,
-        committedAt: commit.document.updatedAt,
-        completionLevel: 'formal_episode_script',
-        dialogueLineCount: counts.dialogues,
-        episodeNumber: content.episodeNumber,
-        performanceBeatCount: counts.performances,
-        sceneCount: content.scenes.length,
-        skillName: input.skillName,
-        skillVersion: input.skillVersion,
-        version: commit.document.current.versionNumber,
-      }),
     };
   }
 

@@ -1,5 +1,7 @@
 import {
   characterDocumentContentSchema,
+  CharacterDesignRevisionError,
+  mergeCharacterDesignRevision,
   characterRelationshipDocumentContentSchema,
   mainAgentCharacterDesignContentSchema,
   storyDocumentContentSchema,
@@ -14,7 +16,10 @@ import {
   type CreativeDocument,
   type CreativeDocumentCommit,
 } from '../domain/creative-document';
-import type { CreativeDocumentService } from './creative-document-service';
+import type {
+  CreativeDocumentService,
+  WriteCreativeDocumentInput,
+} from './creative-document-service';
 
 interface ProjectReader {
   openProject(projectId: string): Promise<ProjectDetails>;
@@ -30,6 +35,28 @@ export class CharacterDocumentService {
     readonly characters: CreativeDocumentCommit;
     readonly relationships: CreativeDocumentCommit;
   }> {
+    const commits = await this.documents.executeCommand(
+      {
+        projectId: input.projectId,
+        operation: 'characters.write',
+        idempotencyKey: input.idempotencyKey,
+        intent: JSON.parse(JSON.stringify(input)) as unknown,
+      },
+      () => this.prepare(input),
+    );
+    const [characters, relationships] = commits;
+    if (characters === undefined || relationships === undefined) {
+      throw new CreativeDocumentError(
+        'INTERNAL_ERROR',
+        'Character command returned an incomplete receipt.',
+      );
+    }
+    return { characters, relationships };
+  }
+
+  private async prepare(
+    input: CreativeDocumentWriteCharactersRequest['payload'],
+  ): Promise<readonly WriteCreativeDocumentInput[]> {
     const [project, story, currentCharacters, currentRelationships] = await Promise.all([
       this.projects.openProject(input.projectId),
       this.documents.getCurrentByKey(input.projectId, 'story_design', 'main'),
@@ -40,62 +67,81 @@ export class CharacterDocumentService {
       throw new CreativeDocumentError('DEPENDENCY_ERROR', '请先建立正式故事，再创建人物与关系。');
     }
     storyDocumentContentSchema.parse(story.current.content);
-    assertExpectedVersion(currentCharacters, input.expectedCharacterVersionId, '人物档案');
-    assertExpectedVersion(currentRelationships, input.expectedRelationshipVersionId, '人物关系');
-    const content = validateCharacterContent(
-      input.content,
-      project.deliveryClassification.structure,
-    );
+    const expectedCharacters =
+      input.expectedCharacterVersionId === undefined
+        ? (currentCharacters?.current.versionId ?? null)
+        : input.expectedCharacterVersionId;
+    const expectedRelationships =
+      input.expectedRelationshipVersionId === undefined
+        ? (currentRelationships?.current.versionId ?? null)
+        : input.expectedRelationshipVersionId;
+    assertExpectedVersion(currentCharacters, expectedCharacters, '人物档案');
+    assertExpectedVersion(currentRelationships, expectedRelationships, '人物关系');
+    let value: unknown = input.content;
+    if (input.changes !== undefined) {
+      if (currentCharacters === undefined || currentRelationships === undefined) {
+        throw new CreativeDocumentError(
+          'DEPENDENCY_ERROR',
+          '当前项目还没有完整人物设计，请先创建人物。',
+        );
+      }
+      try {
+        value = mergeCharacterDesignRevision(
+          mainAgentCharacterDesignContentSchema.parse({
+            ...currentCharacters.current.content,
+            ...currentRelationships.current.content,
+          }),
+          input.changes,
+        );
+      } catch (error) {
+        if (error instanceof CharacterDesignRevisionError) {
+          throw new CreativeDocumentError('VALIDATION_ERROR', error.message);
+        }
+        throw error;
+      }
+    }
+    const content = validateCharacterContent(value, project.deliveryClassification.structure);
     const storyDependency = {
       dependencyKind: 'derived_from_story',
       targetDocumentId: story.documentId,
       targetVersionId: story.current.versionId,
     } as const;
-    const characters = await this.documents.commit({
-      authorType: 'agent',
-      changeSet: { kind: 'replace' },
+    const common = {
+      authorType: 'agent' as const,
+      changeSet:
+        input.changes === undefined ? { kind: 'replace' } : { kind: 'patch', ...input.changes },
       changeSummary: input.changeSummary,
-      content: characterDocumentContentSchema.parse({
-        characters: content.characters,
-        summary: content.summary,
-      }),
-      dependencies: [storyDependency],
       documentKey: 'main',
-      documentType: 'character_design',
-      expectedCurrentVersionId: input.expectedCharacterVersionId,
-      idempotencyKey: `${input.idempotencyKey}:characters`,
       modelId: input.modelId,
       projectId: input.projectId,
       providerId: input.providerId,
       skillName: input.skillName,
       skillVersion: input.skillVersion,
-    });
-    const relationships = await this.documents.commit({
-      authorType: 'agent',
-      changeSet: { kind: 'replace' },
-      changeSummary: input.changeSummary,
-      content: characterRelationshipDocumentContentSchema.parse({
-        relationships: content.relationships,
-      }),
-      dependencies: [
-        storyDependency,
-        {
-          dependencyKind: 'uses_characters',
-          targetDocumentId: characters.document.documentId,
-          targetVersionId: characters.document.current.versionId,
-        },
-      ],
-      documentKey: 'main',
-      documentType: 'character_relationships',
-      expectedCurrentVersionId: input.expectedRelationshipVersionId,
-      idempotencyKey: `${input.idempotencyKey}:relationships`,
-      modelId: input.modelId,
-      projectId: input.projectId,
-      providerId: input.providerId,
-      skillName: input.skillName,
-      skillVersion: input.skillVersion,
-    });
-    return { characters, relationships };
+    };
+    return [
+      {
+        ...common,
+        content: characterDocumentContentSchema.parse({
+          characters: content.characters,
+          summary: content.summary,
+        }),
+        dependencies: [storyDependency],
+        documentType: 'character_design',
+        expectedCurrentVersionId: expectedCharacters,
+        idempotencyKey: `${input.idempotencyKey}:characters`,
+      },
+      {
+        ...common,
+        content: characterRelationshipDocumentContentSchema.parse({
+          relationships: content.relationships,
+        }),
+        dependencies: [storyDependency],
+        batchDependencies: [{ inputIndex: 0, dependencyKind: 'uses_characters' }],
+        documentType: 'character_relationships',
+        expectedCurrentVersionId: expectedRelationships,
+        idempotencyKey: `${input.idempotencyKey}:relationships`,
+      },
+    ];
   }
 }
 

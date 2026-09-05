@@ -2,6 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import {
   MAX_CHARACTER_DESIGN_COUNT,
+  mainAgentCharacterDesignContentSchema,
+  type CreativeDocumentWriteCharactersRequest,
   createCreativeDocumentCheckStoryContinuityRequest,
   createCreativeDocumentGetSeriesContextRequest,
   createCreativeDocumentPatchStoryRequest,
@@ -31,15 +33,14 @@ const changeKeySchema = z
   .regex(/^[a-z][a-z0-9._-]*$/u);
 const firstWriteVersionSchema = z.union([z.uuid(), z.null(), z.literal('null')]);
 const characterToolItemSchema =
-  creativeDocumentWriteCharactersRequestSchema.shape.payload.shape.content.shape.characters.element.describe(
+  mainAgentCharacterDesignContentSchema.shape.characters.element.describe(
     '人物档案；episodeStates 只记录状态真正变化的集，其他集沿用最近状态。',
   );
-const charactersWriteContentSchema =
-  creativeDocumentWriteCharactersRequestSchema.shape.payload.shape.content
-    .extend({
-      characters: z.array(characterToolItemSchema).min(2).max(MAX_CHARACTER_DESIGN_COUNT),
-    })
-    .strict();
+const charactersWriteContentSchema = mainAgentCharacterDesignContentSchema
+  .extend({
+    characters: z.array(characterToolItemSchema).min(2).max(MAX_CHARACTER_DESIGN_COUNT),
+  })
+  .strict();
 
 export const storyWriteArgumentsSchema = creativeDocumentWriteStoryRequestSchema.shape.payload
   .omit({
@@ -85,6 +86,7 @@ export const worldSaveArgumentsSchema = storyPatchArgumentsSchema
 export const charactersWriteArgumentsSchema =
   creativeDocumentWriteCharactersRequestSchema.shape.payload
     .omit({
+      changes: true,
       idempotencyKey: true,
       modelId: true,
       projectId: true,
@@ -168,7 +170,14 @@ export class ProjectCreativeDocumentToolService {
   }
 
   public async writeCharacters(
-    input: z.infer<typeof charactersWriteArgumentsSchema>,
+    input: Pick<
+      CreativeDocumentWriteCharactersRequest['payload'],
+      'content' | 'changes' | 'changeSummary'
+    > & {
+      readonly changeKey: string;
+      readonly expectedCharacterVersionId?: string | null;
+      readonly expectedRelationshipVersionId?: string | null;
+    },
     skillName: 'character-refinement' | 'original-series-development',
   ) {
     const projectId = this.#requiredProjectId();
@@ -178,7 +187,6 @@ export class ProjectCreativeDocumentToolService {
       await this.kernel.request(
         createCreativeDocumentWriteCharactersRequest(randomUUID(), {
           ...characters,
-          content: characters.content,
           expectedCharacterVersionId:
             expectedCharacterVersionId === 'null' ? null : expectedCharacterVersionId,
           expectedRelationshipVersionId:

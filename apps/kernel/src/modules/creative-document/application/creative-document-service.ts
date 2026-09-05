@@ -18,11 +18,16 @@ import {
 import type {
   Clock,
   CreativeDocumentRepositoryFactory,
+  CreativeDocumentCommandReceiptKey,
   IdGenerator,
   ProjectScopeResolver,
 } from './ports';
 
 export interface WriteCreativeDocumentInput {
+  readonly batchDependencies?: readonly {
+    readonly inputIndex: number;
+    readonly dependencyKind: string;
+  }[];
   readonly authorType: CreativeDocumentAuthorType;
   readonly changeSet: unknown;
   readonly changeSummary: string;
@@ -54,6 +59,37 @@ export class CreativeDocumentService {
     return (await this.commit(input)).document;
   }
 
+  public async executeCommand(
+    command: {
+      readonly projectId: string;
+      readonly operation: string;
+      readonly idempotencyKey: string;
+      readonly intent: unknown;
+    },
+    prepare: () => Promise<readonly WriteCreativeDocumentInput[]>,
+  ): Promise<readonly CreativeDocumentCommit[]> {
+    assertIdentifier(command.projectId, 'Project ID');
+    assertIdentifier(command.operation, 'Operation');
+    assertIdentifier(command.idempotencyKey, 'Idempotency key');
+    const key: CreativeDocumentCommandReceiptKey = {
+      projectId: command.projectId,
+      operation: command.operation,
+      idempotencyKey: command.idempotencyKey,
+      intentHash: createHash('sha256')
+        .update(canonicalJson(normalizeJsonObject(command.intent, 'Command intent')))
+        .digest('hex'),
+    };
+    const scope = await this.options.projectScopes.resolveProjectScope(command.projectId);
+    const repository = await this.options.repositories.open(scope);
+    try {
+      const replay = await repository.findCommand(key);
+      if (replay !== undefined) return replay;
+    } finally {
+      await repository.close();
+    }
+    return this.commitBatch(await prepare(), key);
+  }
+
   public async commit(input: WriteCreativeDocumentInput): Promise<CreativeDocumentCommit> {
     const normalized = normalizeWriteInput(input);
     const scope = await this.options.projectScopes.resolveProjectScope(normalized.projectId);
@@ -75,6 +111,7 @@ export class CreativeDocumentService {
 
   public async commitBatch(
     inputs: readonly WriteCreativeDocumentInput[],
+    command?: CreativeDocumentCommandReceiptKey,
   ): Promise<readonly CreativeDocumentCommit[]> {
     if (inputs.length === 0) {
       throw new CreativeDocumentError(
@@ -88,6 +125,12 @@ export class CreativeDocumentService {
       throw new CreativeDocumentError(
         'VALIDATION_ERROR',
         'Creative document batch must belong to one project.',
+      );
+    }
+    if (command !== undefined && command.projectId !== projectId) {
+      throw new CreativeDocumentError(
+        'VALIDATION_ERROR',
+        'Command and documents must belong to one project.',
       );
     }
     const scope = await this.options.projectScopes.resolveProjectScope(projectId);
@@ -104,6 +147,7 @@ export class CreativeDocumentService {
           requestedDocumentId: input.documentId ?? null,
           versionId: this.options.idGenerator.generate(),
         })),
+        command,
       );
     } finally {
       await repository.close();
@@ -191,6 +235,10 @@ export class CreativeDocumentService {
 }
 
 function normalizeWriteInput(input: WriteCreativeDocumentInput): {
+  readonly batchDependencies: readonly {
+    readonly inputIndex: number;
+    readonly dependencyKind: string;
+  }[];
   readonly authorType: CreativeDocumentAuthorType;
   readonly changeSet: JsonObject;
   readonly changeSummary: string;
@@ -251,6 +299,7 @@ function normalizeWriteInput(input: WriteCreativeDocumentInput): {
     dependencyKeys.add(key);
   }
   return {
+    batchDependencies: [...(input.batchDependencies ?? [])],
     authorType,
     changeSet: normalizeJsonObject(input.changeSet, 'Change set'),
     changeSummary,
@@ -282,6 +331,7 @@ function hashWriteInput(input: ReturnType<typeof normalizeWriteInput>): string {
         normalizeJsonObject(
           {
             authorType: input.authorType,
+            batchDependencies: input.batchDependencies.map((dependency) => ({ ...dependency })),
             changeSet: input.changeSet,
             changeSummary: input.changeSummary,
             content: input.content,

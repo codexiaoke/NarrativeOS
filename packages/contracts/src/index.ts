@@ -202,3 +202,5 @@ export * from './storyboard-release';
 export * from './visual-classification';
 export * from './visual-bible';
 export * from './workflow-catalog';
+
+export * from './character-revision';
