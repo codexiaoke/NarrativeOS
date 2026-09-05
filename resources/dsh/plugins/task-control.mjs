@@ -1,4 +1,39 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
+
+/** Stop repeated identical failures, not legitimate edits or successful work. */
+export function createFailureTracker() {
+  let previous;
+  let repeats = 0;
+  return (exec, result) => {
+    if (!result.isError) {
+      previous = undefined;
+      repeats = 0;
+      return false;
+    }
+    const normalize = (value) => {
+      if (Array.isArray(value)) return value.map(normalize);
+      if (!value || typeof value !== 'object') return value;
+      return Object.fromEntries(
+        Object.entries(value)
+          .filter(([key]) => !['changeKey', 'instruction'].includes(key))
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([key, value]) => [key, normalize(value)]),
+      );
+    };
+    const key = createHash('sha256')
+      .update(
+        JSON.stringify([
+          exec.name,
+          normalize(exec.arguments),
+          result.error instanceof Error ? result.error.message : (result.error ?? result.content),
+        ]),
+      )
+      .digest('hex');
+    repeats = key === previous ? repeats + 1 : 1;
+    previous = key;
+    return repeats >= 3;
+  };
+}
 
 export const name = 'narrativeos-task-control';
 export const inject = ['tools'];
@@ -56,6 +91,7 @@ export function apply(ctx) {
   if (!Array.isArray(config.completionTools) || typeof config.objective !== 'string')
     throw new Error('Invalid NarrativeOS task completion contract.');
   const trackers = new WeakMap();
+  const failures = new WeakMap();
   const tracker = (agent) => {
     let value = trackers.get(agent);
     if (!value) {
@@ -65,7 +101,15 @@ export function apply(ctx) {
     return value;
   };
   ctx.on('tools/result', (exec, result) => {
-    if (exec.agent) tracker(exec.agent).observe(exec.name, result);
+    if (!exec.agent) return;
+    tracker(exec.agent).observe(exec.name, result);
+    let failed = failures.get(exec.agent);
+    if (!failed) {
+      failed = createFailureTracker();
+      failures.set(exec.agent, failed);
+    }
+    if (failed(exec, result))
+      exec.agent.cancel({ kind: 'hook', reason: 'narrativeos-repeated-identical-tool-failure' });
   });
   // This hook is awaited before the turn closes. Steering carries plugin
   // provenance and continues the same user turn, including after compaction.

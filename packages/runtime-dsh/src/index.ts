@@ -1309,6 +1309,17 @@ export class DshRuntimeAdapter {
     if (event.type === 'turn/end') {
       const reason = asRecord(data.reason);
       clearVisibleChatIdleTimer(slot);
+      if (reason?.kind === 'aborted') {
+        slot.active = undefined;
+        active.failed = true;
+        const cause = asRecord(reason.reason);
+        const message =
+          cause?.reason === 'narrativeos-repeated-identical-tool-failure'
+            ? '连续使用相同参数重试仍然失败，已停止本次操作。此前的正式版本和工作草稿保留，可以修正后继续。'
+            : '本次任务已中断，此前的正式版本和工作草稿保留。';
+        this.#emit({ message, runId: active.runId, sessionId: slot.sessionId, type: 'run.failed' });
+        return;
+      }
       if (reason?.kind === 'error') {
         if (active.failedWriteToolName !== undefined) {
           slot.pendingFormalWriteContinuation = true;
@@ -1667,7 +1678,11 @@ export function compilePiAiProviders(
         contextWindow: model.contextWindow,
         id: model.id,
         input: [...model.input],
-        maxTokens: model.maxOutputTokens,
+        // This deployment value becomes the request limit, not just a catalog
+        // capability. A 128K model limit otherwise permits minutes of repeated
+        // reasoning in one step. The task can continue across as many useful
+        // steps as needed; scene authoring fits comfortably within this limit.
+        maxTokens: Math.min(model.maxOutputTokens, 32_768),
         name: model.name,
         reasoningEfforts: compileReasoningEfforts(model.reasoningEfforts),
       },

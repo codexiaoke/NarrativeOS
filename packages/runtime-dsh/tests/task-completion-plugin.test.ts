@@ -1,13 +1,33 @@
 import { expect, test } from 'vitest';
 
 const pluginUrl = new URL('../../../resources/dsh/plugins/task-control.mjs', import.meta.url);
-const { createCompletionTracker } = await import(pluginUrl.href);
+const { createCompletionTracker, createFailureTracker } = await import(pluginUrl.href);
 const config = {
   objective: '写完单部剧本，保留结局',
   completionTools: ['save_script'],
   qualityTool: 'check',
   maxRecoveries: 3,
 };
+
+test('identical failed arguments stop after two retries, while actual corrections and success reset the streak', () => {
+  const failed = createFailureTracker();
+  const result = {
+    isError: true,
+    content: [{ type: 'text', text: 'authorizationQuote must be empty' }],
+  };
+  const exec = {
+    name: 'submit_task_intent',
+    arguments: { mode: 'answer', authorizationQuote: '问题' },
+  };
+  expect(failed(exec, result)).toBe(false);
+  expect(failed(exec, result)).toBe(false);
+  expect(failed(exec, result)).toBe(true);
+  expect(
+    failed({ ...exec, arguments: { ...exec.arguments, authorizationQuote: '' } }, result),
+  ).toBe(false);
+  expect(failed(exec, { isError: false })).toBe(false);
+  expect(failed(exec, result)).toBe(false);
+});
 
 test('read-only tasks never receive a save reminder', () => {
   const tracker = createCompletionTracker({ ...config, completionTools: [] });
