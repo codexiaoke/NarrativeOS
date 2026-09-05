@@ -124,6 +124,7 @@ export interface RuntimeProjectToolBinding {
   activateSkill?(name: NarrativeSkillName): void;
   beginTurn?(access?: RuntimeTurnAccess): void;
   setTask?(task: RuntimeTaskRecord): void;
+  cancel?(): Promise<void>;
   release(): void;
 }
 
@@ -466,12 +467,22 @@ export class DshRuntimeAdapter {
         );
     }
     const client = slot.client;
-    const cancellation = this.#cancelClient(slot, client);
+    // Revoke new tool calls immediately, drain saves that already started, then
+    // acknowledge cancellation. A committed atomic save is not rolled back.
+    const binding = slot.toolBinding;
+    const drain = binding?.cancel?.();
+    if (!drain) {
+      binding?.release();
+      slot.toolBinding = undefined;
+    }
+    const cancellation = Promise.all([this.#cancelClient(slot, client), drain]).then(
+      () => undefined,
+    );
     slot.cancelling = cancellation;
-    this.#emit({ runId: active.runId, sessionId: slot.sessionId, type: 'run.cancelled' });
     try {
       await cancellation;
     } finally {
+      this.#emit({ runId: active.runId, sessionId: slot.sessionId, type: 'run.cancelled' });
       if (slot.cancelling === cancellation) slot.cancelling = undefined;
     }
   }

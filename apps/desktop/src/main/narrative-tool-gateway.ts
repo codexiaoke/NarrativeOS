@@ -196,6 +196,8 @@ const narrativeSkillActivationArgumentsSchema = z.object({
 });
 
 interface ProjectCapability {
+  revoked: boolean;
+  readonly inFlight: Set<Promise<unknown>>;
   task: RuntimeTaskRecord | undefined;
   readonly drafts: DocumentDraftStore;
   readonly draftSessionId: string;
@@ -261,6 +263,7 @@ export interface ProjectToolBinding {
   readonly url: string;
   activateSkill?(name: NarrativeSkillName): void;
   setTask?(task: RuntimeTaskRecord): void;
+  cancel?(): Promise<void>;
   beginTurn?(access?: {
     readonly allowWrites: boolean;
     readonly allowProjectCreation?: boolean;
@@ -376,6 +379,8 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       new DocumentDraftStore(this.#draftFile(draftSessionId, projectId));
     this.#draftStores.set(draftOwner, drafts);
     const capability: ProjectCapability = {
+      revoked: false,
+      inFlight: new Set(),
       task: undefined,
       drafts,
       draftSessionId,
@@ -485,7 +490,14 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       release: () => {
         if (released) return;
         released = true;
+        if (capability.kind === 'project') capability.revoked = true;
         this.#capabilities.delete(token);
+      },
+      cancel: async () => {
+        if (capability.kind !== 'project') return;
+        capability.revoked = true;
+        this.#capabilities.delete(token);
+        await Promise.allSettled([...capability.inFlight]);
       },
       url: this.#url,
     };
@@ -1938,6 +1950,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         async (raw) =>
           runTool(() =>
             capability.drafts.transaction(async () => {
+              assertCapabilityActive(capability);
               const input = tool.schema.parse(raw) as Record<string, unknown>;
               const store = capability.drafts;
               if (tool.action === 'read') {
@@ -3228,7 +3241,12 @@ function captureProjectToolRegistrations(
     }
     const handler = arguments_[2];
     if (typeof handler === 'function')
-      arguments_[2] = (...handlerArguments: unknown[]) => {
+      arguments_[2] = async (...handlerArguments: unknown[]) => {
+        if (capability.revoked)
+          return runTool(async () => {
+            assertCapabilityActive(capability);
+            return {};
+          });
         if (capability.task && !taskAllowsTool(capability.task, name))
           return runTool(async () => {
             throw new ProjectAgentToolError(
@@ -3236,7 +3254,22 @@ function captureProjectToolRegistrations(
               '当前用户任务没有委托修改这类内容。加载技能不会扩大任务范围；请完成当前目标。',
             );
           });
-        return Reflect.apply(handler, undefined, handlerArguments);
+        const operation = Promise.resolve()
+          .then(() => {
+            assertCapabilityActive(capability);
+            return Reflect.apply(handler, undefined, handlerArguments);
+          })
+          .catch((error: unknown) =>
+            runTool(async () => {
+              throw error;
+            }),
+          );
+        capability.inFlight.add(operation);
+        try {
+          return await operation;
+        } finally {
+          capability.inFlight.delete(operation);
+        }
       };
     const registeredTool = Reflect.apply(
       originalRegisterTool,
@@ -3246,6 +3279,11 @@ function captureProjectToolRegistrations(
     registeredTools.set(name, registeredTool);
     return registeredTool;
   }) as typeof server.registerTool;
+}
+
+function assertCapabilityActive(capability: ProjectCapability): void {
+  if (capability.revoked)
+    throw new ProjectAgentToolError('TASK_CANCELLED', '当前任务已停止，不再接受新的项目操作。');
 }
 
 function taskAllowsTool(task: RuntimeTaskRecord, name: string): boolean {

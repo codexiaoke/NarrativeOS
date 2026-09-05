@@ -3127,6 +3127,57 @@ describe('NarrativeToolGateway', () => {
     });
   });
 
+  it('revokes new calls immediately but drains an already started formal write before cancellation settles', async () => {
+    const request = kernelRequest(
+      'cloud-allowed',
+      narrativeOverview,
+      { panels: [], release: [], shots: [] },
+      existingStoryDocument(),
+    );
+    const original = request.getMockImplementation()!;
+    let unblock!: () => void;
+    let entered!: () => void;
+    const enteredWrite = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const blockedWrite = new Promise<void>((resolve) => {
+      unblock = resolve;
+    });
+    request.mockImplementation(async (input) => {
+      if (input.operation === CREATIVE_DOCUMENT_PATCH_STORY_OPERATION) {
+        entered();
+        await blockedWrite;
+      }
+      return original(input);
+    });
+    const gateway = await startGateway(request);
+    const binding = gateway.issue(PROJECT_ID);
+    const client = await connect(binding);
+    const begun = await client.callTool({
+      name: 'story.begin_draft',
+      arguments: { changeKey: 'cancel-save', instruction: '修改故事前提' },
+    });
+    const draftId = JSON.parse(toolText(begun)).draftId;
+    await client.callTool({
+      name: 'story.set_fields',
+      arguments: { draftId, storyCorePremise: '林晚秋在末班车离开前寻找母亲的留言。' },
+    });
+    const saving = client.callTool({ name: 'story.commit_draft', arguments: { draftId } });
+    await enteredWrite;
+    let drained = false;
+    const cancel = binding.cancel!().then(() => {
+      drained = true;
+    });
+    await Promise.resolve();
+    expect(drained).toBe(false);
+    const denied = await fetch(binding.url, { headers: { Authorization: binding.authorization } });
+    expect(denied.status).toBe(401);
+    unblock();
+    expect((await saving).isError).not.toBe(true);
+    await cancel;
+    expect(drained).toBe(true);
+  });
+
   it('returns the stable Kernel error without querying later narrative operations', async () => {
     const request = missingProjectRequest();
     const gateway = await startGateway(request);
