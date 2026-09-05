@@ -61,6 +61,42 @@ const transportTestPlanner: RuntimeTaskPlanner = {
 };
 
 const PROJECT_ID = '11111111-1111-4111-8111-111111111111';
+
+test('keeps web access connected when the main prompt contains a task contract', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nos-task-web-'));
+  const { executable, resources } = await installFakeDshRuntime(
+    root,
+    'cordis.yml',
+    structuredRuntimeSource(`
+    require('node:fs').writeFileSync('web-bound.json', JSON.stringify({ bound: Boolean(process.env.NARRATIVEOS_WEB_URL && process.env.NARRATIVEOS_WEB_AUTHORIZATION), task: Boolean(process.env.NARRATIVEOS_TASK_CONTROL_JSON) }));
+    notify('session.status', { sessionId, status: 'idle' });
+  `),
+  );
+  const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
+    credentialResolver: { resolve: async () => 'test-only' },
+    dataRoot: join(root, 'sessions'),
+    environment: { PATH: process.env.PATH, NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: root,
+    workspaceRoot: root,
+    toolBindingProvider: toolBindingProvider(),
+    webAccess: { url: 'http://127.0.0.1:43198', authorization: 'Bearer test-only-web' },
+  });
+  try {
+    await runtime.sendMessage(runtime.startSession('web-task', PROJECT_ID), '调研世界观是否合理');
+    await vi.waitFor(async () =>
+      expect(JSON.parse(await readFile(join(root, 'web-bound.json'), 'utf8'))).toEqual({
+        bound: true,
+        task: true,
+      }),
+    );
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
 const TEST_SETTINGS: TextModelSettings = {
   profiles: [
     {

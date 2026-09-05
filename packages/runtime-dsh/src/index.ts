@@ -1615,7 +1615,7 @@ function runtimeEnvironment(
         : {}),
       maxRecoveries: overrides.outputTool ? 4 : 3,
     });
-  if (options.webAccess !== undefined && overrides.systemPrompt === undefined) {
+  if (options.webAccess !== undefined && overrides.configName !== 'agent-runtime.yml') {
     environment.NARRATIVEOS_WEB_URL = options.webAccess.url;
     environment.NARRATIVEOS_WEB_AUTHORIZATION = options.webAccess.authorization;
   }
