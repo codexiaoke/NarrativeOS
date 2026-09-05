@@ -203,7 +203,7 @@ const LOOPBACK_SETTINGS: TextModelSettings = {
 
 test('keeps task intent, tool availability and creative methods separate', () => {
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('咨询、调研、审查只交付分析');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('工具能力由宿主在任务开始时独立提供');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('工具能力由宿主独立提供');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('可组合多个相关技能');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('正式创作文档是作品真相源');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('单部和系列末集必须完成中心冲突');
