@@ -46,9 +46,12 @@ const configSchema = z.object({
       'intent-matrix',
       'conversation',
       'project-creation',
+      'editorial',
     ]),
   ),
   repetitions: z.number().int().min(1).max(20),
+  reviewReport: z.string().refine(path.isAbsolute).optional(),
+  expectedReview: z.enum(['accept', 'reject']).default('accept'),
 });
 const configFile = process.env.NARRATIVEOS_AGENT_EVAL_CONFIG;
 if (!configFile || !path.isAbsolute(configFile))
@@ -176,6 +179,64 @@ async function run() {
       for (const name of config.cases) {
         const started = Date.now();
         console.log(`[case] ${name} ${repeat + 1}`);
+        if (name === 'editorial') {
+          let editorial: Awaited<ReturnType<typeof reviewScreenplay>> | undefined;
+          let failure: string | undefined;
+          let versions: { episodeNumber: number; versionNumber: number; versionId: string }[] = [];
+          try {
+            if (!config.reviewReport)
+              throw new Error('NARRATIVEOS_EVAL_REVIEW_REPORT is required for editorial replay.');
+            const source = z
+              .object({
+                reports: z.array(
+                  z.object({
+                    name: z.string(),
+                    prompt: z.string().optional(),
+                    after: z.unknown().optional(),
+                  }),
+                ),
+              })
+              .parse(JSON.parse(await readFile(config.reviewReport, 'utf8')));
+            const writing = source.reports.findLast(
+              (item) =>
+                item.name === 'writing' && item.after !== undefined && item.prompt !== undefined,
+            );
+            if (!writing?.prompt)
+              throw new Error('The source report contains no saved writing case.');
+            const context = seriesCreativeDocumentContextSchema.parse(writing.after);
+            if (!context.screenplays.length)
+              throw new Error('The source case contains no saved screenplay.');
+            versions = context.screenplays.map(({ current }) => ({
+              episodeNumber: current.content.episodeNumber,
+              versionNumber: current.versionNumber,
+              versionId: current.versionId,
+            }));
+            // Expectation and former scores stay outside the reviewer context.
+            editorial = await reviewScreenplay(runtime, settings, writing.prompt, context);
+          } catch (error) {
+            failure = error instanceof Error ? error.message : String(error);
+          }
+          const checks = {
+            completed: editorial !== undefined && failure === undefined,
+            matchesExpectation: editorial?.accepted === (config.expectedReview === 'accept'),
+          };
+          const passed = Object.values(checks).every(Boolean);
+          reports.push({
+            name,
+            repeat: repeat + 1,
+            elapsedMs: Date.now() - started,
+            sourceReport: config.reviewReport,
+            expectedReview: config.expectedReview,
+            versions,
+            editorial,
+            failure,
+            checks,
+            passed,
+          });
+          await save();
+          console.log(`[result] ${name}: ${passed ? 'PASS' : 'FAIL'} ${JSON.stringify(checks)}`);
+          continue;
+        }
         if (name === 'intent-matrix') {
           const matrix = await evaluateIntentMatrix(runtime, settings);
           reports.push({ name, repeat: repeat + 1, elapsedMs: Date.now() - started, ...matrix });

@@ -60,6 +60,8 @@ await writeFile(
     ).split(','),
     label: process.env.NARRATIVEOS_EVAL_LABEL ?? 'working-tree',
     repetitions: Number(process.env.NARRATIVEOS_EVAL_REPETITIONS ?? '1'),
+    reviewReport: process.env.NARRATIVEOS_EVAL_REVIEW_REPORT,
+    expectedReview: process.env.NARRATIVEOS_EVAL_EXPECT_REVIEW ?? 'accept',
     projectRoot,
     resourceRoot,
   }),
