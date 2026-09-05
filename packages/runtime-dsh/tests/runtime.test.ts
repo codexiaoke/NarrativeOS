@@ -1,4 +1,5 @@
 import { requestsProjectSettingsUpdate } from '../src/index';
+import type { RuntimeTaskPlanner } from '../src/task-control';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,6 +23,42 @@ import {
   requestsFormalWrite,
   requestsFormalWriteForTurn,
 } from '../src/index.ts';
+
+// Transport fixtures supply intent explicitly; semantic interpretation is exercised
+// by the real-model evaluation and task-control tests, never a production regex.
+const transportTestPlanner: RuntimeTaskPlanner = {
+  async plan({ text, previous }) {
+    const continuesPrevious =
+      text === '继续' && previous !== undefined && previous.intent.mode !== 'answer';
+    if (continuesPrevious) return { ...previous.intent, continuesPrevious: true };
+    const mode = requestsProjectCreation(text)
+      ? 'create_project'
+      : requestsProjectSettingsUpdate(text) || requestsFormalWrite(text)
+        ? 'edit'
+        : 'answer';
+    const deliverable =
+      mode === 'answer'
+        ? 'answer'
+        : mode === 'create_project' || requestsProjectSettingsUpdate(text)
+          ? 'project'
+          : /故事线/u.test(text) || text.startsWith('请修正第7集，不要让叶青')
+            ? 'storyline'
+            : /剧本/u.test(text)
+              ? 'screenplay'
+              : /人物|配角|npc/u.test(text)
+                ? 'characters'
+                : 'story';
+    return {
+      objective: text,
+      mode,
+      deliverable,
+      writeDomains: deliverable === 'answer' ? [] : [deliverable],
+      authorizationQuote: mode === 'answer' ? '' : text,
+      continuesPrevious: false,
+      constraints: [],
+    };
+  },
+};
 
 const PROJECT_ID = '11111111-1111-4111-8111-111111111111';
 const TEST_SETTINGS: TextModelSettings = {
@@ -484,6 +521,7 @@ test('reports a source-only DSH checkout as needing a local build', async () => 
     await writeFile(join(source, 'package.json'), '{}\n');
 
     const runtime = new DshRuntimeAdapter({
+      taskPlanner: transportTestPlanner,
       credentialResolver: { resolve: async () => 'sk-test-only' },
       dataRoot: sessions,
       environment: { PATH: process.env.PATH },
@@ -503,6 +541,7 @@ test('reports a source-only DSH checkout as needing a local build', async () => 
 test('creates stable sessions and rejects invalid external session ids', () => {
   const root = join(tmpdir(), 'narrativeos-dsh-session-contract');
   const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
     credentialResolver: { resolve: async () => 'sk-test-only' },
     dataRoot: join(root, 'sessions'),
     modelConfigurationProvider: modelConfigurationProvider(),
@@ -525,6 +564,7 @@ test('reports a redacted phase diagnostic when a structured Agent cannot start',
   const root = join(tmpdir(), 'narrativeos-dsh-agent-diagnostic');
   const onAgentRuntimeFailure = vi.fn();
   const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
     credentialResolver: { resolve: async () => 'sk-test-only' },
     dataRoot: join(root, 'sessions'),
     modelConfigurationProvider: {
@@ -584,6 +624,7 @@ test.each([
     },
   );
   const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
     credentialResolver: { resolve: async () => 'test-key' },
     dataRoot: join(root, 'sessions'),
     environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
@@ -643,6 +684,7 @@ test('switches to a non-DeepSeek Provider and projects DSH reasoning, tool, suba
   const releaseToolBinding = vi.fn();
   const projectTools = toolBindingProvider(releaseToolBinding);
   const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
     credentialResolver: { resolve: async () => 'sk-test-only' },
     dataRoot: join(root, 'sessions'),
     environment: {
@@ -726,6 +768,7 @@ test('reconnects the visible chat tool binding before every user turn', async ()
   const releaseToolBinding = vi.fn();
   const projectTools = toolBindingProvider(releaseToolBinding);
   const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
     credentialResolver: { resolve: async () => 'sk-test-only' },
     dataRoot: join(root, 'sessions'),
     environment: {
@@ -777,6 +820,7 @@ test('completes a visible chat from turn/end when the runtime omits idle status'
     turnEndWithoutIdleRuntimeSource,
   );
   const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
     credentialResolver: { resolve: async () => 'sk-test-only' },
     dataRoot: join(root, 'sessions'),
     environment: {
@@ -824,6 +868,7 @@ test('keeps a visible chat active across a transient idle during dynamic skill a
     transientIdleDuringSkillActivationRuntimeSource,
   );
   const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
     credentialResolver: { resolve: async () => 'sk-test-only' },
     dataRoot: join(root, 'sessions'),
     environment: {
@@ -886,6 +931,7 @@ test('blocks a false saved reply and automatically continues until a formal revi
     missingVisibleWriteThenCorrectionRuntimeSource,
   );
   const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
     credentialResolver: { resolve: async () => 'sk-test-only' },
     dataRoot: join(root, 'sessions'),
     environment: {
@@ -946,6 +992,7 @@ test('recovers from unknown historical tool names without spending the content r
   `);
   const { executable, resources } = await installFakeDshRuntime(root, 'cordis.yml', source);
   const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
     credentialResolver: { resolve: async () => 'sk-test-only' },
     dataRoot: join(root, 'sessions'),
     environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
@@ -987,6 +1034,7 @@ test('does not turn a non-retryable flat character failure into a correction pro
   `);
   const { executable, resources } = await installFakeDshRuntime(root, 'cordis.yml', source);
   const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
     credentialResolver: { resolve: async () => 'sk-test-only' },
     dataRoot: join(root, 'sessions'),
     environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
@@ -1032,6 +1080,7 @@ test('stops repeated failed writes and lets a short continuation inherit write a
   );
   const projectTools = toolBindingProvider();
   const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
     credentialResolver: { resolve: async () => 'sk-test-only' },
     dataRoot: join(root, 'sessions'),
     environment: {
@@ -1080,6 +1129,7 @@ test.each(['legacy', 'draft'])(
         : incompleteStorylineRevisionRuntimeSource,
     );
     const runtime = new DshRuntimeAdapter({
+      taskPlanner: transportTestPlanner,
       credentialResolver: { resolve: async () => 'sk-test-only' },
       dataRoot: join(root, 'sessions'),
       environment: {
@@ -1134,6 +1184,7 @@ test('keeps screenplay completion blocked until the saved episode passes its qua
     screenplayQualityCorrectionRuntimeSource,
   );
   const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
     credentialResolver: { resolve: async () => 'sk-test-only' },
     dataRoot: join(root, 'sessions'),
     environment: {
@@ -1194,6 +1245,7 @@ test.each(['unsupported', 'unresponsive'] as const)(
     const releaseToolBinding = vi.fn();
     const projectTools = toolBindingProvider(releaseToolBinding);
     const runtime = new DshRuntimeAdapter({
+      taskPlanner: transportTestPlanner,
       credentialResolver: { resolve: async () => 'sk-test-only' },
       dataRoot: join(root, 'sessions'),
       environment: {
@@ -1251,6 +1303,7 @@ test('does not prompt or fail when chat is cancelled during runtime initializati
     releaseSettings = resolve;
   });
   const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
     credentialResolver: { resolve: async () => 'sk-test-only' },
     dataRoot: join(root, 'sessions'),
     environment: {
@@ -1305,6 +1358,7 @@ test('restores a session model selection across cold starts and falls back when 
     return {
       projectTools,
       runtime: new DshRuntimeAdapter({
+        taskPlanner: transportTestPlanner,
         credentialResolver: { resolve: async () => 'sk-test-only' },
         dataRoot,
         environment: {
@@ -1392,6 +1446,7 @@ test('executes a Kernel structured Agent run with a non-DeepSeek Provider', asyn
   const projectTools = toolBindingProvider(() => {}, { title: 'openai candidate' });
   const credentialResolver = { resolve: vi.fn(async () => 'sk-agent-test-only') };
   const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
     credentialResolver,
     dataRoot: join(root, 'sessions'),
     environment: {
@@ -1462,6 +1517,7 @@ test('rejects a structured Agent model snapshot whose Profile ID does not match'
   const projectTools = toolBindingProvider(() => {}, { title: 'must not run' });
   const credentialResolver = { resolve: vi.fn(async () => 'sk-agent-test-only') };
   const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
     credentialResolver,
     dataRoot: join(root, 'sessions'),
     environment: {
@@ -1524,6 +1580,7 @@ test('resolves the persisted legacy loopback Provider ID to the current loopback
   const projectTools = toolBindingProvider(() => {}, { title: 'loopback candidate' });
   const credentialResolver = { resolve: vi.fn(async () => 'must-not-be-read') };
   const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
     credentialResolver,
     dataRoot: join(root, 'sessions'),
     environment: {
@@ -2029,6 +2086,7 @@ async function createStructuredAgentFixture(
   const { executable, resources } = await installFakeDshRuntime(root, 'agent-runtime.yml', source);
   const projectTools = toolBindingProvider(() => {}, agentOutput);
   const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
     ...timing,
     credentialResolver: { resolve: async () => 'sk-agent-test-only' },
     dataRoot: join(root, 'sessions'),

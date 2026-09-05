@@ -1,4 +1,11 @@
 import { z } from 'zod';
+export {
+  runtimeTaskIntentSchema,
+  runtimeTaskRecordSchema,
+  runtimeTaskIntentJsonSchema,
+  runtimeToolDomain,
+} from './task';
+export type { RuntimeTaskDomain, RuntimeTaskIntent, RuntimeTaskRecord } from './task';
 
 export type RuntimeAvailability = 'ready' | 'needs-build' | 'unavailable';
 

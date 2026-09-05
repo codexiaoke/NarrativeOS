@@ -175,6 +175,46 @@ afterEach(async () => {
 });
 
 describe('NarrativeToolGateway', () => {
+  it('keeps task write domains host-owned when skills are loaded', async () => {
+    const request = kernelRequest();
+    const gateway = await startGateway(request);
+    const binding = gateway.issue(PROJECT_ID, undefined, undefined, 'scope-test');
+    binding.beginTurn?.({ allowWrites: true });
+    binding.setTask?.({
+      version: 1,
+      runId: randomUUID(),
+      sessionId: 'scope-test',
+      projectId: PROJECT_ID,
+      userMessage: '加一个配角',
+      authorizationSource: '加一个配角',
+      intent: {
+        objective: '增加一位配角',
+        mode: 'edit',
+        deliverable: 'characters',
+        writeDomains: ['characters'],
+        authorizationQuote: '加一个配角',
+        continuesPrevious: false,
+        constraints: [],
+      },
+      status: 'running',
+      updatedAt: NOW,
+      detail: '',
+    });
+    const client = await connect(binding);
+    await client.callTool({
+      name: 'skill.activate',
+      arguments: { name: 'original-series-development' },
+    });
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+    expect(names).toContain('cast.begin_draft');
+    expect(names).not.toContain('story.commit_draft');
+    expect(names).not.toContain('character_visual.save_design');
+    expect((await client.callTool({ name: 'story.begin_draft', arguments: {} })).isError).toBe(
+      true,
+    );
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it('persists every creative domain through flat MCP calls against the real kernel, resumes drafts, and rejects stale commits', async () => {
     const workspaceRoot = await mkdtemp(join(tmpdir(), 'nos-flat-creative-'));
     const kernel = await createKernelService({ workspaceRoot, logger });

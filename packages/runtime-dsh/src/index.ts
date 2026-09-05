@@ -8,6 +8,7 @@ import {
   AGENT_RUNTIME_EXECUTE_OPERATION,
   agentRuntimeCancelResponseSchema,
   agentRuntimeExecuteResponseSchema,
+  agentRuntimeExecuteRequestSchema,
   agentRuntimeRequestSchema,
   type AgentRuntimeExecuteRequest,
   type AgentRuntimeExecuteResponse,
@@ -31,7 +32,20 @@ import type {
   RuntimeStoredConversation,
   RuntimeStoredSessionCatalog,
   RuntimeStatus,
+  RuntimeTaskRecord,
 } from '@narrativeos/runtime-contracts';
+import {
+  runtimeTaskIntentJsonSchema,
+  runtimeTaskIntentSchema,
+  runtimeToolDomain,
+} from '@narrativeos/runtime-contracts';
+import {
+  createTaskRecord,
+  RuntimeTaskStore,
+  TASK_PLANNING_PROMPT,
+  type RuntimeTaskPlanner,
+  type TaskPlanningInput,
+} from './task-control.ts';
 
 import {
   asRecord,
@@ -44,6 +58,7 @@ import { isAiCreditExhaustedRuntimeError, presentRuntimeError } from './presenta
 import { DshSessionCatalogReader } from './session-catalog.ts';
 import { DshSessionModelSelectionStore } from './session-model-selection-store.ts';
 import { NARRATIVE_TOOL_DISCOVERY_PROMPT } from './tool-names.ts';
+import { narrativeCallableToolName } from './tool-names.ts';
 export { narrativeCallableToolName } from './tool-names.ts';
 import {
   isNarrativeSkillName,
@@ -104,6 +119,7 @@ export interface RuntimeProjectToolBinding {
   readonly url: string;
   activateSkill?(name: NarrativeSkillName): void;
   beginTurn?(access?: RuntimeTurnAccess): void;
+  setTask?(task: RuntimeTaskRecord): void;
   release(): void;
 }
 
@@ -134,6 +150,7 @@ export interface RuntimeProjectToolBindingProvider {
 }
 
 export interface DshRuntimeOptions {
+  readonly taskPlanner?: RuntimeTaskPlanner;
   readonly webAccess?: { readonly url: string; readonly authorization: string };
   readonly agentOutputGraceMilliseconds?: number;
   readonly agentRunTimeoutMilliseconds?: number;
@@ -186,8 +203,10 @@ interface VisibleChatExecution {
   inventedDateFacts: readonly string[];
   pendingText: string;
   requestedFormalWrite: boolean;
-  readonly requestedProjectCreation: boolean;
-  readonly requestedProjectUpdate: boolean;
+  requestedProjectCreation: boolean;
+  requestedProjectUpdate: boolean;
+  task: RuntimeTaskRecord | undefined;
+  planningRunId: string | undefined;
   screenplayQualityAccepted: boolean;
   skillName: NarrativeSkillName | undefined;
   storylineContextCaptured: boolean;
@@ -237,6 +256,8 @@ export class DshRuntimeAdapter {
   readonly #modelSelections: DshSessionModelSelectionStore;
   readonly #options: DshRuntimeOptions;
   readonly #sessions = new Map<string, SessionSlot>();
+  readonly #taskStore: RuntimeTaskStore;
+  readonly #tasksByRun = new Map<string, RuntimeTaskRecord>();
 
   public constructor(options: DshRuntimeOptions) {
     if (!isAbsolute(options.dataRoot) || !isAbsolute(options.resourceRoot)) {
@@ -259,6 +280,7 @@ export class DshRuntimeAdapter {
     this.#options = options;
     this.#catalog = new DshSessionCatalogReader(options.dataRoot);
     this.#modelSelections = new DshSessionModelSelectionStore(options.dataRoot);
+    this.#taskStore = new RuntimeTaskStore(options.dataRoot);
   }
 
   /** Lists durable DSH sessions without starting a model process. */
@@ -347,12 +369,6 @@ export class DshRuntimeAdapter {
     if (text.length === 0) throw new Error('消息内容不能为空。');
     if (slot.active !== undefined) throw new Error('当前回答仍在生成，请稍后再发送。');
     const runId = randomUUID();
-    const requestedProjectCreation = requestsProjectCreation(text);
-    const requestedProjectUpdate = requestsProjectSettingsUpdate(text);
-    const requestedFormalWrite =
-      requestedProjectCreation ||
-      requestedProjectUpdate ||
-      requestsFormalWriteForTurn(text, slot.pendingFormalWriteContinuation);
     slot.pendingFormalWriteContinuation = false;
     slot.active = {
       allowedDateFacts: new Set(extractDateFacts(text)),
@@ -368,9 +384,11 @@ export class DshRuntimeAdapter {
       formalWriteConstraintsSatisfied: true,
       inventedDateFacts: [],
       pendingText: '',
-      requestedFormalWrite,
-      requestedProjectCreation,
-      requestedProjectUpdate,
+      requestedFormalWrite: false,
+      requestedProjectCreation: false,
+      requestedProjectUpdate: false,
+      task: undefined,
+      planningRunId: undefined,
       runId,
       screenplayQualityAccepted: false,
       skillName: undefined,
@@ -381,6 +399,27 @@ export class DshRuntimeAdapter {
       userText: text,
     };
     try {
+      const active = slot.active;
+      const previous = await this.#taskStore.load(sessionId);
+      if (slot.active !== active) return cancelledMessageAcceptance(runId);
+      const input: TaskPlanningInput = {
+        text,
+        projectId: slot.projectId,
+        ...(previous?.projectId === slot.projectId ? { previous } : {}),
+      };
+      const intent = this.#options.taskPlanner
+        ? await this.#options.taskPlanner.plan(input)
+        : await this.#planTask(slot, active, input);
+      if (slot.active !== active) return cancelledMessageAcceptance(runId);
+      const task = createTaskRecord(input, intent, sessionId, runId);
+      active.task = task;
+      active.requestedFormalWrite = task.intent.mode !== 'answer';
+      active.requestedProjectCreation = task.intent.mode === 'create_project';
+      active.requestedProjectUpdate =
+        task.intent.mode === 'edit' && task.intent.writeDomains.includes('project');
+      this.#tasksByRun.set(runId, task);
+      await this.#taskStore.save(task);
+      if (slot.active !== active) return cancelledMessageAcceptance(runId);
       // A skill activation changes the MCP catalog during a turn. Reusing the DSH
       // child for the next prompt can race its asynchronous tools/list refresh:
       // the model sees the previous catalog while execution already sees the
@@ -413,6 +452,14 @@ export class DshRuntimeAdapter {
     if (active === undefined) return;
     clearVisibleChatIdleTimer(slot);
     slot.active = undefined;
+    if (active.planningRunId !== undefined) {
+      const planning = this.#agentExecutions.get(active.planningRunId);
+      if (planning)
+        settleAgentExecution(
+          planning,
+          agentRuntimeError(planning.requestId, 'AGENT_RUNTIME_CANCELLED'),
+        );
+    }
     const client = slot.client;
     const cancellation = this.#cancelClient(slot, client);
     slot.cancelling = cancellation;
@@ -523,6 +570,58 @@ export class DshRuntimeAdapter {
       ...slots.map((slot) => this.#disposeClient(slot)),
       ...agentSlots.map((slot) => this.#disposeAgentExecution(slot)),
     ]);
+    for (const task of this.#tasksByRun.values())
+      await this.#taskStore.save({
+        ...task,
+        status: 'cancelled',
+        updatedAt: new Date().toISOString(),
+        detail: 'Runtime closed.',
+      });
+    this.#tasksByRun.clear();
+    await this.#taskStore.flush();
+  }
+
+  async #planTask(slot: SessionSlot, active: VisibleChatExecution, input: TaskPlanningInput) {
+    const configured = await this.#resolveSessionRuntimeModel(slot);
+    if (slot.active !== active) throw new Error('Task planning cancelled.');
+    const runId = randomUUID();
+    active.planningRunId = runId;
+    try {
+      const response = await this.#executeAgentRun(
+        agentRuntimeExecuteRequestSchema.parse({
+          operation: AGENT_RUNTIME_EXECUTE_OPERATION,
+          requestId: randomUUID(),
+          payload: {
+            runId,
+            model: {
+              baseUrl: configured.profile.baseUrl,
+              id: configured.model.id,
+              providerId: configured.profile.id,
+              authentication:
+                configured.profile.authentication.kind === 'api-key'
+                  ? {
+                      kind: 'credential_ref',
+                      credentialRef: configured.profile.authentication.credentialRef,
+                    }
+                  : { kind: 'none' },
+            },
+            systemPrompt: TASK_PLANNING_PROMPT,
+            userPrompt: JSON.stringify(input),
+            outputTool: {
+              name: 'submit_task_intent',
+              description: '解释当前真实用户任务及其授权范围，不执行任务。',
+              label: '理解当前任务',
+              parameters: runtimeTaskIntentJsonSchema,
+            },
+          },
+        }),
+      );
+      if (!response.ok || response.result.stopReason !== 'completed')
+        throw new Error('无法确定当前任务，请重新发送本次要求。');
+      return runtimeTaskIntentSchema.parse(response.result.output);
+    } finally {
+      active.planningRunId = undefined;
+    }
   }
 
   async #executeAgentRun(
@@ -835,11 +934,17 @@ export class DshRuntimeAdapter {
         ...(slot.active?.requestedProjectCreation ? { allowProjectCreation: true } : {}),
         ...(slot.active?.requestedProjectUpdate ? { allowProjectUpdate: true } : {}),
       });
+      if (slot.active?.task) toolBinding.setTask?.(slot.active.task);
       const launch = await this.#resolveLaunchSpec(
         configured.profile,
         configured.selection,
         apiKey,
         toolBinding,
+        {
+          systemPrompt: slot.active?.task
+            ? `${MAIN_AGENT_SYSTEM_PROMPT}\n\n<current_task>\n以下是宿主从真实用户消息解释的当前任务。原始消息是目标依据，禁止用历史自动提醒替代它。只完成此目标；发现范围外问题先提出建议。\n${JSON.stringify(slot.active.task)}\n</current_task>`
+            : MAIN_AGENT_SYSTEM_PROMPT,
+        },
       );
       if (launch === undefined) throw new Error('DSH Runtime 尚未构建或不可用。');
       const client = new DshJsonRpcClient(launch, (notification) => {
@@ -1064,7 +1169,8 @@ export class DshRuntimeAdapter {
         }
         if (writeToolName !== undefined) {
           active.unavailableToolName = undefined;
-          active.successfulWrite = true;
+          if (!active.task || runtimeToolDomain(writeToolName) === active.task.intent.deliverable)
+            active.successfulWrite = true;
           if (active.failedWriteToolName === writeToolName) {
             active.failedWriteAttemptCount = 0;
             active.failedWriteToolName = undefined;
@@ -1447,6 +1553,34 @@ export class DshRuntimeAdapter {
   }
 
   #emit(event: RuntimeEvent): void {
+    if ('runId' in event) {
+      const task = this.#tasksByRun.get(event.runId);
+      if (task && event.type === 'project.created') {
+        const updated = { ...task, projectId: event.project.projectId };
+        this.#tasksByRun.set(event.runId, updated);
+      }
+      if (
+        task &&
+        (event.type === 'run.completed' ||
+          event.type === 'run.failed' ||
+          event.type === 'run.cancelled')
+      ) {
+        this.#tasksByRun.delete(event.runId);
+        void this.#taskStore
+          .save({
+            ...task,
+            status:
+              event.type === 'run.completed'
+                ? 'completed'
+                : event.type === 'run.cancelled'
+                  ? 'cancelled'
+                  : 'incomplete',
+            updatedAt: new Date().toISOString(),
+            detail: event.type === 'run.failed' ? event.message : '',
+          })
+          .catch((error) => this.#reportAgentRuntimeFailure(event.runId, 'task-state', error));
+      }
+    }
     for (const listener of this.#listeners) listener(event);
   }
 }
@@ -1459,7 +1593,7 @@ function structuredAgentTimeoutMilliseconds(outputToolName: string): number {
 }
 
 function structuredAgentSystemPrompt(systemPrompt: string, outputToolName: string): string {
-  return `${systemPrompt.trim()}\n\n<structured_output_contract>\n你正在执行隔离的结构化生成任务。唯一有效的完成方式是调用 ${outputToolName}，并让工具成功接收一份完整候选。不要在工具调用前输出计划、分析、解释或裸 JSON；文本回答不算完成。请直接在内部完成必要思考，尽快调用工具，并让内容精炼但字段完整，以适应输出预算。若工具返回校验错误，依据反馈修正后重新提交完整快照；工具成功前不得结束回合。\n</structured_output_contract>`;
+  return `${systemPrompt.trim()}\n\n<structured_output_contract>\n你正在执行隔离的结构化生成任务。唯一有效的完成方式是调用 ${narrativeCallableToolName(outputToolName)}，并让工具成功接收一份完整候选。不要在工具调用前输出计划、分析、解释或裸 JSON；文本回答不算完成。请直接在内部完成必要思考，尽快调用工具，并让内容精炼但字段完整，以适应输出预算。若工具返回校验错误，依据反馈修正后重新提交完整快照；工具成功前不得结束回合。\n</structured_output_contract>`;
 }
 
 function runtimeEnvironment(

@@ -1,0 +1,93 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, test } from 'vitest';
+import { runtimeTaskIntentSchema, type RuntimeTaskIntent } from '@narrativeos/runtime-contracts';
+import { createTaskRecord, RuntimeTaskStore } from '../src/task-control';
+
+const projectId = '11111111-1111-4111-8111-111111111111';
+const edit: RuntimeTaskIntent = {
+  objective: '增加陈姨并保留现有人物',
+  mode: 'edit',
+  deliverable: 'characters',
+  writeDomains: ['characters'],
+  authorizationQuote: '加一个叫陈姨的配角',
+  continuesPrevious: false,
+  constraints: ['保留现有人物'],
+};
+const request = { text: '给故事加一个叫陈姨的配角，保留现有人物。', projectId };
+const record = () => createTaskRecord(request, edit, 'task-test', randomUUID());
+
+test('an answer cannot acquire write access and every write requires user evidence', () => {
+  expect(runtimeTaskIntentSchema.safeParse({ ...edit, mode: 'answer' }).success).toBe(false);
+  expect(() =>
+    createTaskRecord(
+      { text: '世界观是否合理，怎么修改呢？', projectId },
+      edit,
+      'task-test',
+      randomUUID(),
+    ),
+  ).toThrow('authorization');
+  expect(record().authorizationSource).toBe(request.text);
+});
+
+test('continuations use the previous real request only in the same project', () => {
+  const previous = record();
+  const intent = { ...edit, continuesPrevious: true };
+  expect(
+    createTaskRecord({ text: '继续', projectId, previous }, intent, 'task-test', randomUUID())
+      .authorizationSource,
+  ).toBe(request.text);
+  expect(() =>
+    createTaskRecord(
+      { text: '继续', projectId: randomUUID(), previous },
+      intent,
+      'task-test',
+      randomUUID(),
+    ),
+  ).toThrow('authorization');
+  expect(() =>
+    createTaskRecord({ text: '继续', projectId, previous }, edit, 'task-test', randomUUID()),
+  ).toThrow('authorization');
+});
+
+test('a new advice task does not inherit the previous write scope', () => {
+  const task = createTaskRecord(
+    { text: '先讨论一下要怎么改', projectId, previous: record() },
+    {
+      ...edit,
+      objective: '讨论修改建议',
+      mode: 'answer',
+      deliverable: 'answer',
+      writeDomains: [],
+      authorizationQuote: '',
+    },
+    'task-test',
+    randomUUID(),
+  );
+  expect(task.intent.writeDomains).toEqual([]);
+  expect(task.authorizationSource).toBe('先讨论一下要怎么改');
+});
+
+test('task state survives restart and an old completion cannot replace a newer request', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nos-task-store-'));
+  try {
+    const sessions = join(root, 'sessions');
+    const store = new RuntimeTaskStore(sessions);
+    const old = record();
+    const latest = record();
+    await store.save(old);
+    await store.save(latest);
+    await store.save({ ...old, status: 'completed' });
+    expect(await new RuntimeTaskStore(sessions).load('task-test')).toEqual(latest);
+    await store.save({ ...latest, status: 'incomplete', detail: '网络中断，保留草稿' });
+    expect(await new RuntimeTaskStore(sessions).load('task-test')).toMatchObject({
+      status: 'incomplete',
+      userMessage: request.text,
+    });
+    await expect(store.load('../escape')).rejects.toThrow();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

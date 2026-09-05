@@ -18,7 +18,12 @@ import {
   projectCreateResponseSchema,
   projectSummarySchema,
 } from '@narrativeos/contracts';
-import type { RuntimeCreatedProject } from '@narrativeos/runtime-contracts';
+import {
+  runtimeTaskRecordSchema,
+  runtimeToolDomain,
+  type RuntimeTaskRecord,
+  type RuntimeCreatedProject,
+} from '@narrativeos/runtime-contracts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
@@ -190,6 +195,7 @@ const narrativeSkillActivationArgumentsSchema = z.object({
 });
 
 interface ProjectCapability {
+  task: RuntimeTaskRecord | undefined;
   readonly drafts: DocumentDraftStore;
   readonly draftSessionId: string;
   activeSkill: NarrativeSkillName | null | undefined;
@@ -253,6 +259,7 @@ export interface ProjectToolBinding {
   readonly expiresAt: number;
   readonly url: string;
   activateSkill?(name: NarrativeSkillName): void;
+  setTask?(task: RuntimeTaskRecord): void;
   beginTurn?(access?: {
     readonly allowWrites: boolean;
     readonly allowProjectCreation?: boolean;
@@ -363,6 +370,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     const drafts = this.#draftStores.get(draftOwner) ?? new DocumentDraftStore();
     this.#draftStores.set(draftOwner, drafts);
     const capability: ProjectCapability = {
+      task: undefined,
       drafts,
       draftSessionId,
       activeSkill: undefined,
@@ -397,7 +405,22 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     return {
       ...binding,
       activateSkill: (name) => activateProjectSkill(capability, name),
+      setTask: (task) => {
+        const validated = runtimeTaskRecordSchema.parse(task);
+        if (
+          validated.projectId !== capability.projectId ||
+          validated.sessionId !== capability.draftSessionId
+        )
+          throw new Error('Task scope does not belong to this project session.');
+        capability.task = validated;
+        capability.allowWrites = validated.intent.mode !== 'answer';
+        capability.allowProjectCreation = validated.intent.mode === 'create_project';
+        capability.allowProjectUpdate =
+          validated.intent.mode === 'edit' && validated.intent.writeDomains.includes('project');
+        for (const refresh of capability.toolScopeRefreshers) refresh();
+      },
       beginTurn: (access) => {
+        capability.task = undefined;
         capability.activeSkill = null;
         capability.allowWrites = access?.allowWrites ?? true;
         capability.allowProjectCreation = access?.allowProjectCreation ?? false;
@@ -618,7 +641,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         }));
       },
     );
-    captureProjectToolRegistrations(server, registeredTools);
+    captureProjectToolRegistrations(server, registeredTools, capability);
     server.registerTool(
       'project.create',
       {
@@ -3093,6 +3116,11 @@ function scopedProjectToolNames(capability: ProjectCapability): Set<string> | un
     for (const toolName of [...NARRATIVE_WRITE_TOOL_NAMES, ...NARRATIVE_DRAFT_MUTATION_TOOL_NAMES])
       allowedTools.delete(toolName);
   }
+  if (capability.task) {
+    for (const toolName of [...allowedTools]) {
+      if (!taskAllowsTool(capability.task, toolName)) allowedTools.delete(toolName);
+    }
+  }
   if (capability.allowProjectCreation) allowedTools.add('project.create');
   return allowedTools;
 }
@@ -3153,6 +3181,7 @@ function isLoopbackProvider(baseUrl: string): boolean {
 function captureProjectToolRegistrations(
   server: McpServer,
   registeredTools: Map<string, RegisteredTool>,
+  capability: ProjectCapability,
 ): void {
   const originalRegisterTool = server.registerTool.bind(server);
   server.registerTool = ((...arguments_: unknown[]) => {
@@ -3160,6 +3189,18 @@ function captureProjectToolRegistrations(
     if (typeof name !== 'string') {
       throw new Error('NarrativeOS project tool name must be a string.');
     }
+    const handler = arguments_[2];
+    if (typeof handler === 'function')
+      arguments_[2] = (...handlerArguments: unknown[]) => {
+        if (capability.task && !taskAllowsTool(capability.task, name))
+          return runTool(async () => {
+            throw new ProjectAgentToolError(
+              'TASK_SCOPE_MISMATCH',
+              '当前用户任务没有委托修改这类内容。加载技能不会扩大任务范围；请完成当前目标。',
+            );
+          });
+        return Reflect.apply(handler, undefined, handlerArguments);
+      };
     const registeredTool = Reflect.apply(
       originalRegisterTool,
       server,
@@ -3168,6 +3209,16 @@ function captureProjectToolRegistrations(
     registeredTools.set(name, registeredTool);
     return registeredTool;
   }) as typeof server.registerTool;
+}
+
+function taskAllowsTool(task: RuntimeTaskRecord, name: string): boolean {
+  const writes = new Set<string>([
+    ...NARRATIVE_WRITE_TOOL_NAMES,
+    ...NARRATIVE_DRAFT_MUTATION_TOOL_NAMES,
+  ]);
+  if (!writes.has(name)) return true;
+  const domain = runtimeToolDomain(name);
+  return domain !== undefined && task.intent.writeDomains.includes(domain);
 }
 
 function assertSkillToolsRegistered(registeredTools: ReadonlyMap<string, RegisteredTool>): void {
