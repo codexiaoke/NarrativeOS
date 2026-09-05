@@ -1045,17 +1045,8 @@ function inspectEpisode(
         severity: 'P1',
       });
     }
-    if (!scene.elements.some((element) => element.kind === 'performance')) {
-      findings.push({
-        code: 'SCENE_PERFORMANCE_LAYER_THIN',
-        episodeNumber: content.episodeNumber,
-        evidence: `场景“${scene.heading}”只有动作与对白，没有反应、停顿或非语言表演。`,
-        message: '场景的表演层可能偏薄。',
-        recommendation: '仅在真正影响节奏、潜台词或控制权时补充反应和停顿。',
-        sceneKey: scene.sceneKey,
-        severity: 'P2',
-      });
-    }
+    // Reactions and pauses may already be staged in ordinary action prose.
+    // Their dramatic usefulness is reviewed from the text, not a required tag.
   }
 }
 

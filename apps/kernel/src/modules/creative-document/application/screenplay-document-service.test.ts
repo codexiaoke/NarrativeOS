@@ -180,6 +180,22 @@ describe('formal screenplay quality gate', () => {
         expect.objectContaining({ code: 'SCREENPLAY_REPEATED_ACTION', severity: 'P2' }),
       ]),
     );
+    const prosePerformance = episodeScreenplayDocumentContentSchema.parse({
+      ...content,
+      scenes: content.scenes.map((scene) => ({
+        ...scene,
+        elements: scene.elements.map((element) =>
+          element.kind === 'performance' ? { kind: 'action', text: element.note } : element,
+        ),
+      })),
+    });
+    const proseFindings = inspectScreenplayEpisodeQuality(prosePerformance);
+    expect(proseFindings.some((finding) => finding.code === 'SCENE_PERFORMANCE_LAYER_THIN')).toBe(
+      false,
+    );
+    expect(proseFindings.some((finding) => finding.code === 'SCREENPLAY_TIME_REGRESSION')).toBe(
+      true,
+    );
 
     const stagedExit = episodeScreenplayDocumentContentSchema.parse({
       ...content,
