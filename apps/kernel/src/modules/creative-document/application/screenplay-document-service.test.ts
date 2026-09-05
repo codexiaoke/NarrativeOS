@@ -88,6 +88,36 @@ describe('formal screenplay quality gate', () => {
     ).toEqual([]);
   });
 
+  it('grounds an unnamed role through its formal episode state but does not import future cast', () => {
+    expect(
+      findUngroundedStorylineParticipantNames(
+        1,
+        [{ episodeNumber: 1, texts: ['许宁陪父亲完成最后一次往返。'] }],
+        [
+          {
+            aliases: [],
+            characterKey: 'daughter',
+            name: '许宁',
+            episodeStates: [{ episodeNumber: 1 }],
+          },
+          {
+            aliases: [],
+            characterKey: 'father',
+            name: '许国平',
+            episodeStates: [{ episodeNumber: 1 }],
+          },
+          {
+            aliases: [],
+            characterKey: 'stranger',
+            name: '刘先生',
+            episodeStates: [{ episodeNumber: 2 }],
+          },
+        ],
+        ['daughter', 'father', 'stranger'],
+      ),
+    ).toEqual(['刘先生']);
+  });
+
   it('blocks a same-date clock regression and reports repairable dramatic defects', () => {
     const content = episodeScreenplayDocumentContentSchema.parse({
       audiencePromise: '传呼机在午夜发出不属于现在的呼叫。',

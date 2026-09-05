@@ -535,6 +535,7 @@ export function findUngroundedStorylineParticipantNames(
     readonly aliases: readonly string[];
     readonly characterKey: string;
     readonly name: string;
+    readonly episodeStates?: readonly { readonly episodeNumber: number }[];
   }[],
   participantKeys: readonly string[],
 ): readonly string[] {
@@ -548,6 +549,10 @@ export function findUngroundedStorylineParticipantNames(
   for (const characterKey of participantKeys) {
     const character = characters.find((candidate) => candidate.characterKey === characterKey);
     if (character === undefined) continue;
+    // The formal cast already binds a person to their episode state. Prose may
+    // use a relationship or role (e.g. "父亲") instead of repeating their name.
+    // A future-only cast state cannot establish an earlier appearance.
+    if (character.episodeStates?.some((state) => state.episodeNumber <= episodeNumber)) continue;
     const names = [character.name, ...character.aliases]
       .map(normalizeRevealText)
       .filter((name) => name.length >= 2);
