@@ -1481,194 +1481,17 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.get_context',
       {
         description:
-          '一次读取当前可见主 Agent 写作或修改某一集完整文学剧本所需的精简上下文：项目时长、只供防矛盾使用的全剧真相与结局、该集大纲、该集人物状态、关系、该集正式故事线事件，以及现有正式分集剧本。正文只能使用 informationBoundary.allowedSources 中当前集已经成立的信息，严禁把后续集的首次揭示、证据、道具或关系变化提前写入。已有剧本通过 currentEpisode.editableContent 返回完整底稿，并通过 currentEpisode.revisionTargets 为每个现有动作、对白和表演直接给出数据库中的精确 elementId、kind 与 currentText；修改前使用 screenplay.begin_draft，它会自动复制底稿并返回准确场景键和元素位置，不要猜测位置或组装元素对象。剧本任务只调用这一个读取工具。',
+          '一次读取当前可见主 Agent 写作或修改某一集完整文学剧本所需的精简上下文：项目时长、只供防矛盾使用的全剧真相与结局、该集大纲、该集人物状态、关系、该集正式故事线事件，以及现有正式分集剧本。正文只能使用 informationBoundary.allowedSources 中当前集已经成立的信息，严禁把后续集的首次揭示、证据、道具或关系变化提前写入。已有剧本通过 currentEpisode.editableContent 返回完整底稿，并通过 currentEpisode.revisionTargets 为每个现有动作、对白和表演直接给出数据库中的精确 elementId、kind 与 currentText；修改前使用 screenplay.begin_draft，它会自动复制底稿并返回准确场景键和元素位置，不要猜测位置或组装元素对象。可随时按需重读。screenplay.begin_draft 在尚未读取目标集时会自动返回同一份 writingContext，读完后再写场景；无需为了创建草稿重复调用本工具。',
         inputSchema: scriptGetEpisodeArgumentsSchema.shape,
       },
       async ({ episodeNumber }) =>
         runTool(async () => {
-          if (capability.screenplayContext !== null) {
-            throw new ProjectAgentToolError(
-              'SCREENPLAY_CONTEXT_ALREADY_LOADED',
-              `本轮已经读取第 ${String(capability.screenplayContext.episodeNumber)} 集剧本上下文；不得重复读取。`,
-            );
-          }
-          const context = await creativeDocuments.readSeriesContext();
-          if (
-            context.story === null ||
-            context.characters === null ||
-            context.characterRelationships === null
-          ) {
-            throw new ProjectAgentToolError(
-              'SCREENPLAY_PREREQUISITES_REQUIRED',
-              '请先完成正式故事、人物档案和人物关系。',
-            );
-          }
-          const storyline = context.storylines.find(
-            (document) => document.current.content.episodeNumber === episodeNumber,
-          );
-          if (storyline === undefined) {
-            throw new ProjectAgentToolError('STORYLINE_DESIGN_REQUIRED', '请先完成正式故事线。');
-          }
-          const storylineEvents = storyline.current.content.events.toSorted(
-            (left, right) => left.sequenceInEpisode - right.sequenceInEpisode,
-          );
-          const episode = context.story.current.content.completeStory.episodes.find(
-            (candidate) => candidate.episodeNumber === episodeNumber,
-          );
-          if (episode === undefined) {
-            throw new ProjectAgentToolError(
-              'EPISODE_NOT_FOUND',
-              `正式故事中没有第 ${String(episodeNumber)} 集。`,
-            );
-          }
-          const existing = context.screenplays.find(
-            (document) => document.current.content.episodeNumber === episodeNumber,
-          );
-          const currentEpisode =
-            existing === undefined ? null : createEditableCreativeScreenplayEpisode(existing);
-          const characterDesign = mainAgentCharacterDesignContentSchema.parse({
-            ...context.characters.current.content,
-            ...context.characterRelationships.current.content,
-          });
-          const allEvents = context.storylines
-            .flatMap((document) => document.current.content.events)
-            .toSorted(
-              (left, right) =>
-                left.episodeNumber - right.episodeNumber ||
-                left.sequenceInEpisode - right.sequenceInEpisode,
-            );
-          const episodeWorldOrdinal = Math.max(
-            0,
-            allEvents.filter((event) => event.episodeNumber <= episodeNumber).length - 1,
-          );
-          const knowledge = await storyKnowledge.getSnapshot({
-            worldOrdinal: episodeWorldOrdinal,
-          });
-          const result = {
-            // Keep governing facts ahead of long existing scripts, so pruning
-            // cannot silently remove the constraints needed for a revision.
-            continuityReference: {
-              world: context.story.current.content.world,
-              storyTruth: context.story.current.content.completeStory.causalSpine.storyTruth,
-              ending:
-                context.project.structure.kind === 'single' ||
-                episodeNumber === context.project.structure.targetEpisodeCount
-                  ? context.story.current.content.completeStory.ending
-                  : null,
-              policy:
-                '保留正式规则的适用对象、频率、持续时间、条件与代价，不能用临时新能力、新关系或新规则解决冲突。对白中的谎言可被后文揭穿；事实是否改变以实际动作和结果为准。普通生活细节与场内行动可自由创作。',
-            },
-            currentEpisode,
-            contractVersion: 1,
-            episodeGate: {
-              dialogueCandidateEventKeys: storylineEvents
-                .filter((event) => event.participants.length >= 2)
-                .map((event) => event.eventKey),
-              hardRequirements: [
-                '每个正式故事线事件都必须被至少一个场景实现，场景顺序必须保持因果顺序。',
-                '一个事件可以跨多个场景，一个场景也可以承载多个连续事件；不要机械一一对应。',
-                '每场 elements 至少有一个 kind 为 action 的可见动作。',
-                '整集 elements 至少有一个 kind 明确为 dialogue 的可表演对白；旁白说明、动作或 performance 不计为对白。',
-                '提交前实际统计 dialogue 元素；若为 0，先补写自然、符合人物信息权限的对白再保存。',
-                'sceneKey 在本集内保持唯一稳定；storylineEventKeys 使用正式事件键数组。',
-                context.project.structure.kind === 'single' ||
-                episodeNumber === context.project.structure.targetEpisodeCount
-                  ? '本集是单部作品或系列终集，必须在正文中实现正式结局、最终选择及代价，不能留待下一集。'
-                  : '不得提前使用后续集才首次揭示的事实、证据、道具、地点、能力或关系变化；本集仍须完成当前事件和具体后果。',
-                '逐项检查动作、对白、表演和制作提示中的信息来源；只能写当前集大纲、当前集故事线事件、上一集结尾、当前人物集状态或现有本集剧本已经明确的信息。',
-                '文学剧本只写可见动作、对白、表演和声音，不写景别、运镜、分镜或生成提示词。',
-                '只写当前集，不创建下一集、导演、镜头或分镜。',
-              ],
-              minimumDialogueElements: 1,
-              requiredEventKeys: storylineEvents.map((event) => event.eventKey),
-              sceneEventMapping: 'many_to_many',
-            },
-            episode,
-            canon: compactStoryKnowledgeForScreenplay(knowledge.snapshot),
-            informationBoundary: {
-              allowedSources: [
-                'episode',
-                'storyline.events',
-                'storyline.previousEpisodeEnd',
-                'characterDesign.characters[].episodeState',
-                'characterDesign.relationships[].episodeChange',
-                'canon.activeFacts',
-                'canon.events',
-                'canon.relationships',
-                'story.world',
-                'currentEpisode',
-              ],
-              continuityReferenceOnly: ['story.storyTruth', 'story.ending'],
-              policy:
-                '正式世界规则与本集已成立的事实可以用于创作。只揭示本集已经成立或本集事件正在揭示的信息，不提前泄露后续集；单部作品和系列终集应实际兑现正式结局。长期设定用于保持人物一致，不能自行增加或改写核心事实。',
-            },
-            characterDesign: compactCharacterContext(characterDesign, episodeNumber),
-            project: context.project,
-            quality: {
-              findings: context.screenplayQuality.findings.filter(
-                (finding) => finding.episodeNumber === episodeNumber,
-              ),
-              status:
-                context.screenplayQuality.episodeReports.find(
-                  (report) => report.episodeNumber === episodeNumber,
-                )?.status ?? 'not_started',
-            },
-            qualityProtocol: {
-              acceptance:
-                '保存后必须检查实际正式版本；当前集 P0/P1 清零，P2 线索结合正文核实，确认存在实质问题才返修。独立审稿接受且 episodeAccepted=true 后才能宣布完成。',
-              durationRatio: { maximum: 1.15, minimum: 0.85 },
-              episodeQuestions: [
-                '谁要什么，失败的即时后果是什么？',
-                '开场是否尽快建立符合本作品形态的可见异常、冲突、欲望或选择？',
-                '本集实际完成了什么状态变化？',
-                '新证据为什么在今天、此刻出现？',
-                '谁知道、谁不知道、谁误解？',
-                '决定由谁授权、谁执行、谁留记录？',
-                '道具从哪里来，集末到哪里去？',
-                '多人场面的主声、次声和夺权点是什么？',
-                '是否只是复述大纲、重复动作或作者讲道理？',
-                '系列中间集留下什么具体后果，或单部/终集是否通过实际选择和代价完成结局？',
-              ],
-              ledgers: [
-                'time_transport',
-                'character_state',
-                'prop_document',
-                'information_permission',
-                'resource',
-                'authority',
-                'promise',
-              ],
-              repairLoop:
-                '首次保存后检查；按正文证据合并返修并重检，直到结构和独立审稿达到交付条件。',
-            },
-            story: {
-              ending: context.story.current.content.completeStory.ending,
-              logline: context.story.current.content.logline,
-              storyTruth: context.story.current.content.completeStory.causalSpine.storyTruth,
-              themeDirection: context.story.current.content.themeDirection,
-              title: context.story.current.content.title,
-              world: context.story.current.content.world,
-            },
-            storyline: {
-              events: storylineEvents,
-              previousEpisodeEnd:
-                allEvents
-                  .filter((event) => event.episodeNumber < episodeNumber)
-                  .sort(
-                    (left, right) =>
-                      right.episodeNumber - left.episodeNumber ||
-                      right.sequenceInEpisode - left.sequenceInEpisode,
-                  )[0] ?? null,
-              summary: storyline.current.content.summary,
-            },
-          };
-          capability.screenplayContext = {
-            editableContent: currentEpisode?.editableContent ?? null,
+          return loadScreenplayContext(
+            capability,
+            creativeDocuments,
+            storyKnowledge,
             episodeNumber,
-            expectedCurrentVersionId: currentEpisode?.versionId ?? null,
-            revisionTargets: currentEpisode?.revisionTargets ?? [],
-          };
-          return result;
+          );
         }),
     );
     server.registerTool(
@@ -2186,17 +2009,22 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                 if (tool.domain === 'storyline' && !capability.storylineContextRead)
                   throw new ProjectAgentToolError('CONTEXT_REQUIRED', '请先读取本轮故事线上下文。');
                 if (tool.domain === 'screenplay') {
-                  const context = capability.screenplayContext;
-                  if (!context || context.episodeNumber !== input.episodeNumber)
-                    throw new ProjectAgentToolError(
-                      'CONTEXT_REQUIRED',
-                      '请先读取目标集的剧本上下文。',
-                    );
+                  const writingContext =
+                    capability.screenplayContext?.episodeNumber === input.episodeNumber
+                      ? undefined
+                      : await loadScreenplayContext(
+                          capability,
+                          creativeDocuments,
+                          storyKnowledge,
+                          input.episodeNumber as number,
+                        );
+                  const context = capability.screenplayContext!;
                   const pendingId = capability.screenplayDrafts.get(context.episodeNumber);
                   const pending = pendingId ? store.drafts.get(pendingId) : undefined;
                   if (pending && !pending.result) {
                     store.get(pending.id, tool.domain);
                     return {
+                      ...(writingContext ? { writingContext } : {}),
                       ...draftReceipt(pending),
                       ...draftPositions(pending),
                       resumedExistingDraft: true,
@@ -2229,7 +2057,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                     input,
                   );
                   capability.screenplayDrafts.set(context.episodeNumber, draft.id);
-                  return { ...draftReceipt(draft), ...draftPositions(draft) };
+                  return {
+                    ...(writingContext ? { writingContext } : {}),
+                    ...draftReceipt(draft),
+                    ...draftPositions(draft),
+                  };
                 }
                 const context = await creativeDocuments.readSeriesContext();
                 if (tool.domain === 'story')
@@ -3134,6 +2966,193 @@ export function assertScreenplayRevisionRetryAvailable(failureCount: number): vo
       '局部修改已连续三次技术失败。请从 screenplay.read_draft 核对原文，使用 screenplay.write_scene 修正整场，再通过 screenplay.commit_draft 提交；无法修复时准确说明问题。',
     );
   }
+}
+
+async function loadScreenplayContext(
+  capability: ProjectCapability,
+  creativeDocuments: ProjectCreativeDocumentToolService,
+  storyKnowledge: ProjectStoryKnowledgeToolService,
+  episodeNumber: number,
+) {
+  // Switching episodes must not orphan a saved version awaiting its review.
+  if (capability.screenplayContext?.episodeNumber !== episodeNumber)
+    assertScreenplaySaveAvailable(capability.screenplayQualityCheckRequired);
+  const context = await creativeDocuments.readSeriesContext();
+  if (
+    context.story === null ||
+    context.characters === null ||
+    context.characterRelationships === null
+  ) {
+    throw new ProjectAgentToolError(
+      'SCREENPLAY_PREREQUISITES_REQUIRED',
+      '请先完成正式故事、人物档案和人物关系。',
+    );
+  }
+  const storyline = context.storylines.find(
+    (document) => document.current.content.episodeNumber === episodeNumber,
+  );
+  if (storyline === undefined) {
+    throw new ProjectAgentToolError('STORYLINE_DESIGN_REQUIRED', '请先完成正式故事线。');
+  }
+  const storylineEvents = storyline.current.content.events.toSorted(
+    (left, right) => left.sequenceInEpisode - right.sequenceInEpisode,
+  );
+  const episode = context.story.current.content.completeStory.episodes.find(
+    (candidate) => candidate.episodeNumber === episodeNumber,
+  );
+  if (episode === undefined) {
+    throw new ProjectAgentToolError(
+      'EPISODE_NOT_FOUND',
+      `正式故事中没有第 ${String(episodeNumber)} 集。`,
+    );
+  }
+  const existing = context.screenplays.find(
+    (document) => document.current.content.episodeNumber === episodeNumber,
+  );
+  const currentEpisode =
+    existing === undefined ? null : createEditableCreativeScreenplayEpisode(existing);
+  const characterDesign = mainAgentCharacterDesignContentSchema.parse({
+    ...context.characters.current.content,
+    ...context.characterRelationships.current.content,
+  });
+  const allEvents = context.storylines
+    .flatMap((document) => document.current.content.events)
+    .toSorted(
+      (left, right) =>
+        left.episodeNumber - right.episodeNumber ||
+        left.sequenceInEpisode - right.sequenceInEpisode,
+    );
+  const episodeWorldOrdinal = Math.max(
+    0,
+    allEvents.filter((event) => event.episodeNumber <= episodeNumber).length - 1,
+  );
+  const knowledge = await storyKnowledge.getSnapshot({
+    worldOrdinal: episodeWorldOrdinal,
+  });
+  const result = {
+    // Keep governing facts ahead of long existing scripts, so pruning
+    // cannot silently remove the constraints needed for a revision.
+    continuityReference: {
+      world: context.story.current.content.world,
+      storyTruth: context.story.current.content.completeStory.causalSpine.storyTruth,
+      ending:
+        context.project.structure.kind === 'single' ||
+        episodeNumber === context.project.structure.targetEpisodeCount
+          ? context.story.current.content.completeStory.ending
+          : null,
+      policy:
+        '保留正式规则的适用对象、频率、持续时间、条件与代价，不能用临时新能力、新关系或新规则解决冲突。对白中的谎言可被后文揭穿；事实是否改变以实际动作和结果为准。普通生活细节与场内行动可自由创作。',
+    },
+    currentEpisode,
+    contractVersion: 1,
+    episodeGate: {
+      dialogueCandidateEventKeys: storylineEvents
+        .filter((event) => event.participants.length >= 2)
+        .map((event) => event.eventKey),
+      hardRequirements: [
+        '每个正式故事线事件都必须被至少一个场景实现，场景顺序必须保持因果顺序。',
+        '一个事件可以跨多个场景，一个场景也可以承载多个连续事件；不要机械一一对应。',
+        '每场 elements 至少有一个 kind 为 action 的可见动作。',
+        '整集 elements 至少有一个 kind 明确为 dialogue 的可表演对白；旁白说明、动作或 performance 不计为对白。',
+        '提交前实际统计 dialogue 元素；若为 0，先补写自然、符合人物信息权限的对白再保存。',
+        'sceneKey 在本集内保持唯一稳定；storylineEventKeys 使用正式事件键数组。',
+        context.project.structure.kind === 'single' ||
+        episodeNumber === context.project.structure.targetEpisodeCount
+          ? '本集是单部作品或系列终集，必须在正文中实现正式结局、最终选择及代价，不能留待下一集。'
+          : '不得提前使用后续集才首次揭示的事实、证据、道具、地点、能力或关系变化；本集仍须完成当前事件和具体后果。',
+        '逐项检查动作、对白、表演和制作提示中的信息来源；只能写当前集大纲、当前集故事线事件、上一集结尾、当前人物集状态或现有本集剧本已经明确的信息。',
+        '文学剧本只写可见动作、对白、表演和声音，不写景别、运镜、分镜或生成提示词。',
+        '本份草稿只承载当前集；完成后若用户委托多集或全剧，继续处理委托范围内的后续集。导演、镜头或分镜属于另行委托。',
+      ],
+      minimumDialogueElements: 1,
+      requiredEventKeys: storylineEvents.map((event) => event.eventKey),
+      sceneEventMapping: 'many_to_many',
+    },
+    episode,
+    canon: compactStoryKnowledgeForScreenplay(knowledge.snapshot),
+    informationBoundary: {
+      allowedSources: [
+        'episode',
+        'storyline.events',
+        'storyline.previousEpisodeEnd',
+        'characterDesign.characters[].episodeState',
+        'characterDesign.relationships[].episodeChange',
+        'canon.activeFacts',
+        'canon.events',
+        'canon.relationships',
+        'story.world',
+        'currentEpisode',
+      ],
+      continuityReferenceOnly: ['story.storyTruth', 'story.ending'],
+      policy:
+        '正式世界规则与本集已成立的事实可以用于创作。只揭示本集已经成立或本集事件正在揭示的信息，不提前泄露后续集；单部作品和系列终集应实际兑现正式结局。长期设定用于保持人物一致，不能自行增加或改写核心事实。',
+    },
+    characterDesign: compactCharacterContext(characterDesign, episodeNumber),
+    project: context.project,
+    quality: {
+      findings: context.screenplayQuality.findings.filter(
+        (finding) => finding.episodeNumber === episodeNumber,
+      ),
+      status:
+        context.screenplayQuality.episodeReports.find(
+          (report) => report.episodeNumber === episodeNumber,
+        )?.status ?? 'not_started',
+    },
+    qualityProtocol: {
+      acceptance:
+        '保存后必须检查实际正式版本；当前集 P0/P1 清零，P2 线索结合正文核实，确认存在实质问题才返修。独立审稿接受且 episodeAccepted=true 后才能宣布完成。',
+      durationRatio: { maximum: 1.15, minimum: 0.85 },
+      episodeQuestions: [
+        '谁要什么，失败的即时后果是什么？',
+        '开场是否尽快建立符合本作品形态的可见异常、冲突、欲望或选择？',
+        '本集实际完成了什么状态变化？',
+        '新证据为什么在今天、此刻出现？',
+        '谁知道、谁不知道、谁误解？',
+        '决定由谁授权、谁执行、谁留记录？',
+        '道具从哪里来，集末到哪里去？',
+        '多人场面的主声、次声和夺权点是什么？',
+        '是否只是复述大纲、重复动作或作者讲道理？',
+        '系列中间集留下什么具体后果，或单部/终集是否通过实际选择和代价完成结局？',
+      ],
+      ledgers: [
+        'time_transport',
+        'character_state',
+        'prop_document',
+        'information_permission',
+        'resource',
+        'authority',
+        'promise',
+      ],
+      repairLoop: '首次保存后检查；按正文证据合并返修并重检，直到结构和独立审稿达到交付条件。',
+    },
+    story: {
+      ending: context.story.current.content.completeStory.ending,
+      logline: context.story.current.content.logline,
+      storyTruth: context.story.current.content.completeStory.causalSpine.storyTruth,
+      themeDirection: context.story.current.content.themeDirection,
+      title: context.story.current.content.title,
+      world: context.story.current.content.world,
+    },
+    storyline: {
+      events: storylineEvents,
+      previousEpisodeEnd:
+        allEvents
+          .filter((event) => event.episodeNumber < episodeNumber)
+          .sort(
+            (left, right) =>
+              right.episodeNumber - left.episodeNumber ||
+              right.sequenceInEpisode - left.sequenceInEpisode,
+          )[0] ?? null,
+      summary: storyline.current.content.summary,
+    },
+  };
+  capability.screenplayContext = {
+    editableContent: currentEpisode?.editableContent ?? null,
+    episodeNumber,
+    expectedCurrentVersionId: currentEpisode?.versionId ?? null,
+    revisionTargets: currentEpisode?.revisionTargets ?? [],
+  };
+  return result;
 }
 
 async function refreshScreenplayCapability(

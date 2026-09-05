@@ -499,7 +499,12 @@ describe('NarrativeToolGateway', () => {
       expect(await call('storyline.commit_draft', { draftId: line.draftId })).toEqual(savedLine);
       rebound.beginTurn?.({ allowWrites: true });
       await call('skill.activate', { name: 'screenplay-writing' });
-      const writingContext = await call('screenplay.get_context', { episodeNumber: 1 });
+      const script = await call('screenplay.begin_draft', {
+        changeKey: 'script-first',
+        instruction: '创建第一集文学剧本',
+        episodeNumber: 1,
+      });
+      const writingContext = script.writingContext;
       expect(Object.keys(writingContext)[0]).toBe('continuityReference');
       expect(writingContext.continuityReference.world).toEqual(story.world);
       expect(writingContext.continuityReference.ending).toBeNull();
@@ -507,11 +512,8 @@ describe('NarrativeToolGateway', () => {
       expect(writingContext.episodeGate.hardRequirements).toContain(
         '不得提前使用后续集才首次揭示的事实、证据、道具、地点、能力或关系变化；本集仍须完成当前事件和具体后果。',
       );
-      const script = await call('screenplay.begin_draft', {
-        changeKey: 'script-first',
-        instruction: '创建第一集文学剧本',
-        episodeNumber: 1,
-      });
+      expect(await call('screenplay.get_context', { episodeNumber: 1 })).toEqual(writingContext);
+      expect(await call('screenplay.get_context', { episodeNumber: 1 })).toEqual(writingContext);
       const draftId = script.draftId;
       await call('screenplay.set_scene', {
         draftId,
@@ -534,12 +536,14 @@ describe('NarrativeToolGateway', () => {
         arguments: { draftId },
       });
       expect(incomplete.isError).toBe(true);
+      await call('screenplay.get_context', { episodeNumber: 1 });
       const resumed = await call('screenplay.begin_draft', {
         changeKey: 'repair-after-failure',
         instruction: '修正刚才未保存的剧本',
         episodeNumber: 1,
       });
       expect(resumed).toMatchObject({ draftId, resumedExistingDraft: true });
+      expect(resumed).not.toHaveProperty('writingContext');
       expect(resumed.elementPositions[0].currentText).toContain('父亲退到门后');
       await call('screenplay.set_dialogue', {
         draftId,
@@ -557,6 +561,12 @@ describe('NarrativeToolGateway', () => {
       expect(savedScript.currentEpisode).not.toHaveProperty('editableContent');
       expect(JSON.stringify(savedScript)).not.toContain('你不说，我就自己查。');
       expect(await call('screenplay.commit_draft', { draftId })).toEqual(savedScript);
+      const uncheckedSwitch = await client.callTool({
+        name: 'screenplay.begin_draft',
+        arguments: { episodeNumber: 2, changeKey: 'episode-2', instruction: '继续下一集' },
+      });
+      expect(uncheckedSwitch.isError).toBe(true);
+      expect(JSON.parse(toolText(uncheckedSwitch)).code).toBe('SCREENPLAY_QUALITY_CHECK_REQUIRED');
       await call('screenplay.check_quality', { episodeNumber: 1 });
       const revision = await call('screenplay.begin_draft', {
         changeKey: 'script-revise',
@@ -3342,6 +3352,23 @@ describe('NarrativeToolGateway', () => {
     expect((await saving).isError).not.toBe(true);
     await cancel;
     expect(drained).toBe(true);
+  });
+
+  it('loads screenplay prerequisites automatically without hiding missing formal documents', async () => {
+    const { client, context, binding } = await prepareQualityTransport(async () => {
+      throw new Error('Draft initialization must not start a review');
+    });
+    binding.beginTurn?.({ allowWrites: true });
+    await client.callTool({ name: 'skill.activate', arguments: { name: 'screenplay-writing' } });
+    context.story = null;
+    const missing = await client.callTool({
+      name: 'screenplay.begin_draft',
+      arguments: { episodeNumber: 1, changeKey: 'missing-story', instruction: '写剧本' },
+    });
+    expect(missing.isError).toBe(true);
+    expect(JSON.parse(toolText(missing)).code).toBe('SCREENPLAY_PREREQUISITES_REQUIRED');
+    const drafts = await client.callTool({ name: 'screenplay.read_draft', arguments: {} });
+    expect(JSON.parse(toolText(drafts)).drafts).toEqual([]);
   });
 
   it('shares an in-flight review and invalidates its cache when formal references change', async () => {

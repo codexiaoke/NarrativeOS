@@ -470,7 +470,10 @@ export const FLAT_DOCUMENT_TOOLS: DraftTool[] = Object.entries(sections).flatMap
             ? { episodeNumbers: z.array(episodeNumber).min(1).max(8) }
             : {}),
         },
-        '开始本次工作草稿，自动复制目标正式内容和版本标识，保留未修改字段。尚未保存正式版本。调用领域上下文工具后使用；只填写字段工具，最后必须 commit_draft。' +
+        '开始本次工作草稿，自动复制目标正式内容和版本标识，保留未修改字段。尚未保存正式版本。只填写字段工具，最后必须 commit_draft。' +
+          (domain === 'screenplay'
+            ? '尚未读取目标集时，自动加载并返回 writingContext（正式故事、人物、事件与可用信息）；先阅读这份上下文再写正文，无需预先调用 get_context。'
+            : '调用领域上下文工具后使用。') +
           (domain === 'screenplay'
             ? '同一轮同一集已有未提交草稿时继续原稿，即使 changeKey 不同也不丢失已写内容；确实从正式底稿重新开始时先 discard_draft。'
             : ''),
