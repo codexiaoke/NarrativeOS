@@ -545,88 +545,86 @@ test('reports a redacted phase diagnostic when a structured Agent cannot start',
   });
 });
 
-test.each([false, true])(
-  'accepts a project metadata write without a story skill (update: %s)',
-  async (editing) => {
-    const root = await mkdtemp(join(tmpdir(), 'nos-runtime-project-create-'));
-    const source = structuredRuntimeSource(`
+test.each([
+  { editing: false, text: '帮我创建一个项目' },
+  { editing: true, text: '把项目改名为雾城来信' },
+  { editing: true, text: '我们做微短剧的，不需要集，10分钟就可以了，就做一集' },
+])('accepts a project metadata write without a story skill: $text', async ({ editing, text }) => {
+  const root = await mkdtemp(join(tmpdir(), 'nos-runtime-project-create-'));
+  const source = structuredRuntimeSource(`
     notify('session.status', { sessionId, status: 'running' });
     notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'create', name: 'mcp__narrativeos__project_${editing ? 'update_settings' : 'create'}_fixture', arguments: '{}' } } });
     notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'create' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '项目已创建' }] }] } } } });
     notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '已创建雾城来信项目。' }] } } } });
     notify('session.status', { sessionId, status: 'idle' });
   `);
-    const { executable, resources } = await installFakeDshRuntime(root, 'cordis.yml', source);
-    const base = toolBindingProvider();
-    const issue = vi.fn(
-      (
-        projectId: string | null,
-        selection?: RuntimeModelSelection,
-        creation?: {
-          idempotencyKey: string;
-          onProjectCreated: (project: RuntimeCreatedProject) => void;
-          onProjectUpdated?: (project: RuntimeCreatedProject) => void;
-        },
-      ) => {
-        void projectId;
-        void selection;
-        void creation;
-        return base.issue();
+  const { executable, resources } = await installFakeDshRuntime(root, 'cordis.yml', source);
+  const base = toolBindingProvider();
+  const issue = vi.fn(
+    (
+      projectId: string | null,
+      selection?: RuntimeModelSelection,
+      creation?: {
+        idempotencyKey: string;
+        onProjectCreated: (project: RuntimeCreatedProject) => void;
+        onProjectUpdated?: (project: RuntimeCreatedProject) => void;
       },
-    );
-    const runtime = new DshRuntimeAdapter({
-      credentialResolver: { resolve: async () => 'test-key' },
-      dataRoot: join(root, 'sessions'),
-      environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
-      modelConfigurationProvider: modelConfigurationProvider(),
-      resourceRoot: resources,
-      sourceRoot: join(root, 'source'),
-      toolBindingProvider: { ...base, issue },
-      workspaceRoot: root,
+    ) => {
+      void projectId;
+      void selection;
+      void creation;
+      return base.issue();
+    },
+  );
+  const runtime = new DshRuntimeAdapter({
+    credentialResolver: { resolve: async () => 'test-key' },
+    dataRoot: join(root, 'sessions'),
+    environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: { ...base, issue },
+    workspaceRoot: root,
+  });
+  try {
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+    const sessionId = runtime.startSession('story-project-create', editing ? PROJECT_ID : null);
+    const first = await runtime.sendMessage(sessionId, text);
+    const creation = issue.mock.calls[0]?.[2];
+    expect(creation?.idempotencyKey).toBe(first.runId);
+    (editing ? creation?.onProjectUpdated : creation?.onProjectCreated)?.({
+      createdAt: '2026-09-05T00:00:00.000Z',
+      formatVersion: 1,
+      name: '雾城来信',
+      projectId: PROJECT_ID,
+      status: 'active',
     });
-    try {
-      const events: RuntimeEvent[] = [];
-      runtime.onEvent((event) => events.push(event));
-      const sessionId = runtime.startSession('story-project-create', editing ? PROJECT_ID : null);
-      const first = await runtime.sendMessage(
-        sessionId,
-        editing ? '把项目改名为雾城来信' : '帮我创建一个项目',
-      );
-      const creation = issue.mock.calls[0]?.[2];
-      expect(creation?.idempotencyKey).toBe(first.runId);
-      (editing ? creation?.onProjectUpdated : creation?.onProjectCreated)?.({
-        createdAt: '2026-09-05T00:00:00.000Z',
-        formatVersion: 1,
-        name: '雾城来信',
-        projectId: PROJECT_ID,
-        status: 'active',
-      });
-      expect(base.beginTurn).toHaveBeenLastCalledWith({
-        allowWrites: true,
-        ...(editing ? { allowProjectUpdate: true } : { allowProjectCreation: true }),
-      });
-      await vi.waitFor(() =>
-        expect(events).toContainEqual(
-          expect.objectContaining({ type: 'run.completed', runId: first.runId }),
-        ),
-      );
-      expect(events.filter((event) => event.type === 'tool.started')).toHaveLength(1);
+    expect(base.beginTurn).toHaveBeenLastCalledWith({
+      allowWrites: true,
+      ...(editing ? { allowProjectUpdate: true } : { allowProjectCreation: true }),
+    });
+    await vi.waitFor(() =>
       expect(events).toContainEqual(
-        expect.objectContaining({
-          type: editing ? 'project.updated' : 'project.created',
-          sessionId,
-          project: expect.objectContaining({ projectId: PROJECT_ID }),
-        }),
-      );
-      await runtime.sendMessage(sessionId, '查看项目');
-      expect(issue.mock.calls[1]?.[0]).toBe(PROJECT_ID);
-      expect(base.beginTurn).toHaveBeenLastCalledWith({ allowWrites: false });
-    } finally {
-      await runtime.close();
-      await rm(root, { force: true, recursive: true });
-    }
-  },
-);
+        expect.objectContaining({ type: 'run.completed', runId: first.runId }),
+      ),
+    );
+    expect(events.filter((event) => event.type === 'tool.started')).toHaveLength(1);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: editing ? 'project.updated' : 'project.created',
+        sessionId,
+        project: expect.objectContaining({ projectId: PROJECT_ID }),
+      }),
+    );
+    await runtime.sendMessage(sessionId, '查看项目');
+    expect(issue.mock.calls[1]?.[0]).toBe(PROJECT_ID);
+    expect(base.beginTurn).toHaveBeenLastCalledWith({ allowWrites: false });
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
 
 test('switches to a non-DeepSeek Provider and projects DSH reasoning, tool, subagent, and workflow events', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-events-'));
@@ -2287,6 +2285,17 @@ const screenplayQualityCorrectionRuntimeSource = structuredRuntimeSource(`
 
 test.each([
   ['把项目改名为雾城', true],
+  ['我们做微短剧的，不需要集，10分钟就可以了，就做一集', true],
+  ['只做一集，十分钟就够了', true],
+  ['不要多集，就做一部十分钟的短剧', true],
+  ['每集90秒', true],
+  ['总时长：十分钟', true],
+  ['不要改名，每集时长改成120秒', true],
+  ['目前是每集90秒', false],
+  ['只做一集可以吗？', false],
+  ['例如只做一集', false],
+  ['不用修改项目，只是看看目前是不是10分钟', false],
+
   ['暂不修改项目名称', false],
   ['给主角改名', false],
   ['把平台换成哔哩哔哩', true],

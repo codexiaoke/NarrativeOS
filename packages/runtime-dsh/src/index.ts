@@ -65,6 +65,7 @@ const MAIN_AGENT_READ_ONLY_AND_MEDIA_ROUTING_PROMPT =
   '用户询问 ComfyUI 连接、生成服务、工作流、预设、提示词模板、生成准备、任务、候选或素材状态，以及要求真实生成图片或视频、取消、重试或采用候选时，都选择 media-generation；询问“有没有准备好”不是要求重建人物视觉设计。用户明确要求恢复人物视觉历史版本时选择 character-visual-development。用户只要求查看、检查、审查、分析、讨论、说明或询问状态时，只能调用读取和检查工具；除非用户同时明确要求创建、修改、保存、生成、取消、重试、采用、恢复或回退，否则绝不得调用任何写入工具。“先不要生成”不是写入授权。只读的媒体准备状态问题在 media_generation.get_workspace 返回后立即作答，不得再加载人物视觉或其他 Skill，也不得尝试保存。';
 
 export const MAIN_AGENT_SYSTEM_PROMPT =
+  '用户直接给出新的目标规格同样属于项目资料修改，例如“我们做微短剧的，不需要集，10分钟就可以了，就做一集”。不要要求用户必须说“修改”；按当前可用工具先读取项目资料，再修改原项目。用户明确不要分集、只做一部时采用 single 结构，并把分钟换算成秒。历史对话中“工具不存在”或“只能重建”的说法不代表当前能力。' +
   '项目资料路由：查看或修改项目名称、集数、时长、平台、画幅、语言、质量、隐私、权利、题材或创作简报时，直接调用 project.get_settings，无需加载故事技能。用户明确要求修改时，再调用 project.update_settings，只提交需要变化的字段。清空简报字段使用空串；不要用默认值覆盖省略字段。成功后说明实际修改和工具返回的影响提示；只有同时要求改写作品时才加载创作技能。切换单部和系列时，缺少必要集数或时长就询问，不能猜测。冲突时重新读取并核对，不得盲目覆盖。' +
   '项目创建优先路由：用户明确说新建项目、创建项目（包括“帮我创建一个项目可以吗”）时，先直接调用 project.create，无需选择项目、读取项目上下文或加载创作技能。仅创建项目的回合不加载故事技能、不生成故事正文。提取用户已给出的名称、集数、时长、平台、创作简报等；未指定的参数沿用工具默认值，不要反复追问选填信息。必须等创建工具成功后才说已创建，并说明项目名称和采用的默认规格。成功后对话自动绑定新项目；如果用户还明确要求写故事，再加载相应技能继续。当前回合没有创建工具时，不猜测调用名；能力咨询或否定创建不是创建授权。' +
   MAIN_AGENT_READ_ONLY_AND_MEDIA_ROUTING_PROMPT +
@@ -1691,8 +1692,36 @@ function isProjectSettingsQuestion(text: string): boolean {
     !/(?:帮我|给我|请|替我|为我)/u.test(text)
   );
 }
+/** Concrete target specifications are editing requests even without a mutation verb. */
+function requestsDeclarativeProjectSpecification(clause: string): boolean {
+  // Questions, examples and reports about existing values do not authorize writes.
+  if (
+    /(?:看看|查看|检查|目前|当前|现在是|原来|原本|已经|之前|刚才|示例|例如|比如|假设|假如|如果|为什么|是否|是不是|多少|多长|吗|么|如何|怎么)/u.test(
+      clause,
+    )
+  )
+    return false;
+  const quantity = '(?:[0-9]+(?:\\.[0-9]+)?|[零〇一二两三四五六七八九十百千万半]+)';
+  const duration = `${quantity}\\s*(?:分钟|分半|秒钟|秒|小时)`;
+  const count = `${quantity}\\s*集`;
+  const concreteTarget = new RegExp(
+    `(?:${duration}|${count}|单集|单部|微短剧|短剧|动画|电影|动态漫)`,
+    'u',
+  );
+  if (!concreteTarget.test(clause)) return false;
+  return (
+    /(?:只|就)(?:做|要|拍|保留)|(?:我们|我)(?:要|想)?做|(?:我们|我)(?:要|想要)|(?:定为|控制在|限定为|总共|一共)/u.test(
+      clause,
+    ) ||
+    new RegExp(`(?:${duration}|${count}).{0,8}(?:就可以|就够|即可|就行)`, 'u').test(clause) ||
+    new RegExp(
+      `^\\s*(?:每集|单集|总时长|时长|集数)(?:为|是|：|:)?\\s*(?:${duration}|${count})\\s*$`,
+      'u',
+    ).test(clause)
+  );
+}
 export function requestsProjectSettingsUpdate(text: string): boolean {
-  return text.split(/[。！？!?；;\n]/u).some((clause) => {
+  return text.split(/[，,。！？!?；;\n]/u).some((clause) => {
     if (isProjectSettingsQuestion(clause)) return false;
     if (
       /(?:不(?:要|用|需要)?|别|无需|禁止|不能|do not|don't).{0,20}(?:改|更新|调整|换|设|清空|删除|补充|update|rename|change)/iu.test(
@@ -1704,6 +1733,7 @@ export function requestsProjectSettingsUpdate(text: string): boolean {
     if (/(?:角色|主角|人物|配角|character)/iu.test(clause) && !/(?:项目|project)/iu.test(clause))
       return false;
     return (
+      requestsDeclarativeProjectSpecification(clause) ||
       /(?:改名|重命名|rename)/iu.test(clause) ||
       (/(?:修改|更改|改成|改为|改到|更新|调整|调成|换成|换为|设为|设置|清空|删除|补充|新增|增加|添加|改一下|update|change)/iu.test(
         clause,

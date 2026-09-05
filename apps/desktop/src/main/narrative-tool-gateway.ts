@@ -611,7 +611,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'project.update_settings',
       {
         description:
-          '按用户明确要求修改当前项目的基础信息；先调用 project.get_settings。只填写用户要改变的字段；简报字符串传空串可清空，省略字段会保留。规格中的 structure 允许只传集数或时长；切换单部/系列须补齐对应字段。不改写已有故事或剧本。',
+          '按用户明确要求修改当前项目的基础信息；先调用 project.get_settings。只填写用户要改变的字段；简报字符串传空串可清空，省略字段会保留。规格中的 structure 允许只传集数或时长；单部10分钟使用 structure:{kind:"single",targetDurationSeconds:600}，不要传targetEpisodeCount或targetEpisodeDurationSeconds；切换系列时提供集数与每集时长。不改写已有故事或剧本。',
         inputSchema: projectSettingsPatchSchema,
       },
       async (patch) =>

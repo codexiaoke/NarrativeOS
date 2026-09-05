@@ -104,7 +104,7 @@ test('rejects incomplete structure switches and concurrent brief edits without p
     service.updateSettings(
       command(current, {
         name: '不能部分保存',
-        deliveryClassification: { structure: { kind: 'single' } },
+        deliveryClassification: { structure: { targetDurationSeconds: 600 } },
       }),
     ),
   ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });

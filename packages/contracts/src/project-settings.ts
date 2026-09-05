@@ -35,13 +35,36 @@ export const projectDeliveryPatchSchema = deliveryClassificationSelectionSchema
   .partial()
   .extend({
     structure: z
-      .object({
-        kind: z.enum(['single', 'series']).optional(),
-        targetDurationSeconds: z.number().int().min(15).max(14400).optional(),
-        targetEpisodeCount: z.number().int().min(1).max(1000).optional(),
-        targetEpisodeDurationSeconds: z.number().int().min(15).max(3600).optional(),
-      })
-      .strict()
+      .union([
+        z
+          .object({
+            kind: z.literal('single'),
+            targetDurationSeconds: z
+              .number()
+              .int()
+              .min(15)
+              .max(14400)
+              .describe('单部总时长，单位秒。例如10分钟填写600；single不使用每集时长或集数。'),
+          })
+          .strict(),
+        z
+          .object({
+            kind: z.literal('series'),
+            targetEpisodeCount: z.number().int().min(1).max(1000),
+            targetEpisodeDurationSeconds: z.number().int().min(15).max(3600),
+          })
+          .strict(),
+        z.object({ targetDurationSeconds: z.number().int().min(15).max(14400) }).strict(),
+        z
+          .object({
+            targetEpisodeCount: z.number().int().min(1).max(1000).optional(),
+            targetEpisodeDurationSeconds: z.number().int().min(15).max(3600).optional(),
+          })
+          .strict(),
+      ])
+      .describe(
+        '切换单部：{kind:"single",targetDurationSeconds:600}；切换系列：{kind:"series",targetEpisodeCount:6,targetEpisodeDurationSeconds:120}。仅调整现有结构的集数或时长时，省略kind，仅传对应字段。',
+      )
       .optional(),
   })
   .strict();

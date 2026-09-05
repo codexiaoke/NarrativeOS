@@ -82,11 +82,14 @@ export function saveProjectSettings(
       let nextDelivery = current.deliveryClassification;
       if (patch.deliveryClassification) {
         const delta = patch.deliveryClassification;
+        const requestedKind =
+          delta.structure !== undefined && 'kind' in delta.structure
+            ? delta.structure.kind
+            : undefined;
         const structure =
           delta.structure === undefined
             ? selection.structure
-            : delta.structure.kind !== undefined &&
-                delta.structure.kind !== selection.structure.kind
+            : requestedKind !== undefined && requestedKind !== selection.structure.kind
               ? delta.structure
               : { ...selection.structure, ...delta.structure };
         const parsed = deliveryClassificationSelectionSchema.safeParse({

@@ -191,6 +191,26 @@ test('project settings tools require intent and a fresh read, patch only supplie
   ).toEqual(updated.structuredContent);
   const stored = await kernel.handle(createProjectGetSettingsRequest(randomUUID(), projectId));
   expect(stored).toMatchObject({ ok: true, result: { revision: 1, project: { name: '新名' } } });
+  await client.callTool({ name: 'project.get_settings', arguments: {} });
+  const invalid = await client.callTool({
+    name: 'project.update_settings',
+    arguments: {
+      deliveryClassification: { structure: { kind: 'single', targetEpisodeDurationSeconds: 600 } },
+    },
+  });
+  expect(invalid.isError).toBe(true);
+  const single = await client.callTool({
+    name: 'project.update_settings',
+    arguments: {
+      deliveryClassification: { structure: { kind: 'single', targetDurationSeconds: 600 } },
+    },
+  });
+  expect(single.isError).not.toBe(true);
+  expect(single.structuredContent).toMatchObject({
+    project: {
+      deliveryClassification: { structure: { kind: 'single', targetDurationSeconds: 600 } },
+    },
+  });
   binding.beginTurn?.({ allowWrites: false });
   expect((await client.listTools()).tools.map((tool) => tool.name)).not.toContain(
     'project.update_settings',
