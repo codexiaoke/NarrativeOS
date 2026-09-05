@@ -48,7 +48,8 @@ const context = {
 } as unknown as SeriesCreativeDocumentContext;
 const good = {
   canonChecks: ['规则与正文对应证据', '人物与道具对应证据', '结局选择与代价对应证据'],
-  canonConflicts: [],
+  additionalCanonStatus: 'consistent',
+  additionalCanonEvidence: [],
   uncertainties: [],
   dramaticDrive: 4,
   characterVoice: 4,
@@ -62,6 +63,73 @@ const good = {
 };
 
 describe('independent screenplay review', () => {
+  it('requires evidence for every formal rule and cannot accept an omitted conflict in a positive summary', async () => {
+    const material = structuredClone(context);
+    material.story!.current.content.world = {
+      timeAndPlace: '当代渡口',
+      worldPremise: '渡船最后一天营业',
+      governingRules: ['18:00出发，18:20返回。', '票价一元。', '只有许宁一位乘客。'],
+    };
+    const handleAgentRuntimeRequest = vi.fn(async (input: unknown) => {
+      const request = agentRuntimeExecuteRequestSchema.parse(input);
+      const schema = request.payload.outputTool.parameters as {
+        required: string[];
+        properties: Record<string, { type: string }>;
+      };
+      expect(schema.required).toContain('constraint_3_status');
+      expect(schema.required).toContain('constraint_3_evidence');
+      expect(schema.properties.constraint_3_status!.type).toBe('string');
+      expect(schema.properties.constraint_3_evidence!.type).toBe('string');
+      expect(JSON.parse(request.payload.userPrompt).requiredConstraints[2]).toMatchObject({
+        source: 'story.world.governingRules[2]',
+        text: '只有许宁一位乘客。',
+      });
+      return {
+        ok: true as const,
+        operation: 'agent-runtime.execute' as const,
+        requestId: request.requestId,
+        result: {
+          output: {
+            ...good,
+            constraint_1_status: 'consistent',
+            constraint_1_evidence: '第1场18:00出发。',
+            constraint_2_status: 'consistent',
+            constraint_2_evidence: '第1场递出一元硬币。',
+            constraint_3_status: 'contradicted',
+            constraint_3_evidence: '第3场「几个乘客下船」，与唯一乘客的限制冲突。',
+          },
+          stopReason: 'completed' as const,
+        },
+      };
+    });
+    const result = await reviewScreenplay(
+      { handleAgentRuntimeRequest },
+      settings,
+      '写完整剧本',
+      material,
+      { episodeNumber: 1 },
+    );
+    expect(result.accepted).toBe(false);
+    expect(result.averageScore).toBe(4);
+    expect(result.canonConflicts).toHaveLength(1);
+    expect(result.canonConflicts[0]).toContain('几个乘客下船');
+    expect(result.constraintResults).toHaveLength(3);
+
+    handleAgentRuntimeRequest.mockImplementationOnce(async (input: unknown) => {
+      const request = agentRuntimeExecuteRequestSchema.parse(input);
+      return {
+        ok: true as const,
+        operation: 'agent-runtime.execute' as const,
+        requestId: request.requestId,
+        result: { output: { ...good }, stopReason: 'completed' as const },
+      } as Awaited<ReturnType<typeof handleAgentRuntimeRequest>>;
+    });
+    await expect(
+      reviewScreenplay({ handleAgentRuntimeRequest }, settings, '写完整剧本', material, {
+        episodeNumber: 1,
+      }),
+    ).rejects.toThrow('constraint_3_status');
+  });
   it('reviews only the requested saved episode and refuses high scores with unresolved critical problems', async () => {
     const handleAgentRuntimeRequest = vi.fn(async (input: unknown) => {
       const request = agentRuntimeExecuteRequestSchema.parse(input);
@@ -109,7 +177,8 @@ describe('independent screenplay review', () => {
         result: {
           output: {
             ...good,
-            canonConflicts: ['正式规则只允许短时生效，第2场却持续至次日且无设定依据。'],
+            additionalCanonStatus: 'contradicted',
+            additionalCanonEvidence: ['正式规则只允许短时生效，第2场却持续至次日且无设定依据。'],
           },
           stopReason: 'completed' as const,
         },
