@@ -834,8 +834,6 @@ describe('NarrativeToolGateway', () => {
         'series.read_context',
         'skill.activate',
         'story.patch',
-        'story.revise_design',
-        'story.save_design',
         'story.write',
         'world.save',
         'storyline.save_design',
@@ -855,7 +853,7 @@ describe('NarrativeToolGateway', () => {
         'storyboard.start_scene_shots',
       ].toSorted(),
     );
-    expect(catalog.tools).toHaveLength(54);
+    expect(catalog.tools).toHaveLength(52);
     expect(catalog.tools.map((tool) => tool.name).join('\n')).not.toMatch(
       /^(?:script\.(?:start_|review_episode_candidate)|workflow\.)/mu,
     );
@@ -877,17 +875,11 @@ describe('NarrativeToolGateway', () => {
     expect(
       catalog.tools.find((tool) => tool.name === 'media_generation.adopt_candidate')?.description,
     ).toContain('不得仅因任务完成就自行采用');
-    const storyDescription = catalog.tools.find(
-      (tool) => tool.name === 'story.save_design',
-    )?.description;
-    expect(storyDescription).toContain('original-series-development');
-    expect(storyDescription).toContain('不启动子 Agent');
-    expect(storyDescription).toContain('全剧故事设计');
-    const storyRevisionDescription = catalog.tools.find(
-      (tool) => tool.name === 'story.revise_design',
-    )?.description;
-    expect(storyRevisionDescription).toContain('只提交用户要改的');
-    expect(storyRevisionDescription).toContain('不要复述未变化的整份 completeStory');
+    expect(
+      catalog.tools.some((tool) =>
+        ['story.save_design', 'story.revise_design'].includes(tool.name),
+      ),
+    ).toBe(false);
     const formalStoryPatch = catalog.tools.find((tool) => tool.name === 'story.patch');
     expect(formalStoryPatch?.description).toContain('正式世界设定只能写入 changes.world');
     expect(formalStoryPatch?.description).toContain('不得把世界设定塞进 changes.storyCore.premise');
@@ -1213,7 +1205,7 @@ describe('NarrativeToolGateway', () => {
       name: 'story.save_design',
     });
     expect(blockedBeforeActivation.isError).toBe(true);
-    expect(toolText(blockedBeforeActivation)).toContain('disabled');
+    expect(toolText(blockedBeforeActivation)).toContain('not found');
 
     const activated = await client.callTool({
       arguments: { name: 'original-series-development' },
@@ -1915,129 +1907,17 @@ describe('NarrativeToolGateway', () => {
     });
   });
 
-  it('saves the formal story directly through the selected visible main-agent model', async () => {
-    const request = kernelRequest('cloud-allowed', null);
-    const gateway = await startGateway(request);
-    const client = await connect(
-      gateway.issue(PROJECT_ID, {
-        modelId: 'mimo-v2.5-pro',
-        provider: 'deepseek-official',
-        reasoningEffort: 'high',
-      }),
-    );
-
-    const result = await client.callTool({
-      arguments: storySaveArguments(),
-      name: 'story.save_design',
-    });
-
-    expect(result.isError).not.toBe(true);
-    expect(result.structuredContent).toMatchObject({
-      completionLevel: 'full_story_design',
-      episodeCount: 3,
-      message: '完整故事设计已经保存。',
-      skillName: 'story-design',
-      title: '最后一张底片',
-      version: 2,
-    });
-    expect(result.structuredContent).not.toHaveProperty('runId');
-    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
-      NARRATIVE_COMMIT_MAIN_AGENT_STORY_CORE_OPERATION,
-    ]);
-    expect(request.mock.calls[0]?.[0].payload).toMatchObject({
-      instruction: '写一个父女在旧照相馆里追查失踪母亲真相的三集悬疑故事。',
-      modelId: 'mimo-v2.5-pro',
-      projectId: PROJECT_ID,
-      providerId: 'deepseek-official',
-      skillName: 'story-design',
-    });
-  });
-
-  it('revises one episode story field without retransmitting or changing the rest', async () => {
-    const original = storySaveArguments();
-    const overview: NarrativeOverview = {
-      ...narrativeOverview,
-      currentStoryDesign: {
-        ...narrativeOverview.currentStoryDesign,
-        completeStory: original.completeStory,
-        logline: original.logline,
-        storyCore: original.storyCore,
-        themeDirection: original.themeDirection,
-        title: original.title,
-      },
-    };
-    const request = kernelRequest('cloud-allowed', overview);
-    const gateway = await startGateway(request);
-    const client = await connect(
-      gateway.issue(PROJECT_ID, {
-        modelId: 'mimo-v2.5-pro',
-        provider: 'deepseek-official',
-        reasoningEffort: 'high',
-      }),
-    );
-
-    const result = await client.callTool({
-      arguments: {
-        changeKey: 'episode-2-hook-address-fix',
-        instruction: '只修改第二集开场钩子，其他故事内容不变。',
-        updates: {
-          completeStory: {
-            episodes: [
-              {
-                episodeNumber: 2,
-                updates: {
-                  openingHook: '林遥把信封地址与手机记下的城市名对照，确认收件人。',
-                },
-              },
-            ],
-          },
-        },
-      },
-      name: 'story.revise_design',
-    });
-
-    expect(result.isError, toolText(result)).not.toBe(true);
-    expect(request.mock.calls.map(([input]) => input.operation)).toEqual([
-      PROJECT_OPEN_OPERATION,
-      NARRATIVE_GET_OVERVIEW_OPERATION,
-      NARRATIVE_COMMIT_MAIN_AGENT_STORY_CORE_OPERATION,
-    ]);
-    const commit = request.mock.calls
-      .map(([input]) => input)
-      .find(
-        (
-          input,
-        ): input is Extract<
-          InternalKernelRequest,
-          { readonly operation: typeof NARRATIVE_COMMIT_MAIN_AGENT_STORY_CORE_OPERATION }
-        > => input.operation === NARRATIVE_COMMIT_MAIN_AGENT_STORY_CORE_OPERATION,
-      );
-    if (commit === undefined) throw new Error('Expected a revised story commit.');
-    expect(commit.payload.content.completeStory.episodes).toEqual([
-      original.completeStory.episodes[0],
-      {
-        ...original.completeStory.episodes[1],
-        openingHook: '林遥把信封地址与手机记下的城市名对照，确认收件人。',
-      },
-      original.completeStory.episodes[2],
-    ]);
-    expect(commit.payload.content).toMatchObject({
-      completeStory: {
-        causalSpine: original.completeStory.causalSpine,
-        ending: original.completeStory.ending,
-        synopsis: original.completeStory.synopsis,
-      },
-      logline: original.logline,
-      storyCore: original.storyCore,
-      themeDirection: original.themeDirection,
-      title: original.title,
-    });
-    expect(commit.payload).toMatchObject({
-      instruction: '只修改第二集开场钩子，其他故事内容不变。',
-      modelId: 'mimo-v2.5-pro',
-      providerId: 'deepseek-official',
-    });
-  });
+  it.each(['story.save_design', 'story.revise_design'])(
+    'rejects removed legacy story tool %s without writing the old store',
+    async (name) => {
+      const request = kernelRequest();
+      const gateway = await startGateway(request);
+      const client = await connect(gateway.issue(PROJECT_ID));
+      const result = await client.callTool({ name, arguments: storySaveArguments() });
+      expect(result.isError).toBe(true);
+      expect(request).not.toHaveBeenCalled();
+    },
+  );
 
   it('limits character saves to one correction per visible user turn', async () => {
     const request = kernelRequest('cloud-allowed', null);
@@ -2287,39 +2167,6 @@ describe('NarrativeToolGateway', () => {
       .map(([input]) => input)
       .filter((input) => input.operation === CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION);
     expect(writes[1]?.payload).toEqual(writes[0]?.payload);
-  });
-
-  it('infers mechanical story indexes before the formal commit', async () => {
-    const request = kernelRequest('cloud-allowed', null);
-    const gateway = await startGateway(request);
-    const client = await connect(gateway.issue(PROJECT_ID));
-
-    const result = await client.callTool({
-      arguments: storySaveArgumentsWithoutMechanicalIndexes(),
-      name: 'story.save_design',
-    });
-
-    expect(result.isError).not.toBe(true);
-    const commit = request.mock.calls
-      .map(([input]) => input)
-      .find(
-        (
-          input,
-        ): input is Extract<
-          InternalKernelRequest,
-          { readonly operation: typeof NARRATIVE_COMMIT_MAIN_AGENT_STORY_CORE_OPERATION }
-        > => input.operation === NARRATIVE_COMMIT_MAIN_AGENT_STORY_CORE_OPERATION,
-      );
-    if (commit === undefined) {
-      throw new Error('Expected a main-agent story commit.');
-    }
-    expect(
-      commit.payload.content.completeStory.episodes.map((episode) => episode.episodeNumber),
-    ).toEqual([1, 2, 3]);
-    expect(commit.payload.content.completeStory.causalSpine.setupPayoffs[0]).toMatchObject({
-      introducedInEpisode: 1,
-      payoffEpisode: 3,
-    });
   });
 
   it('starts scene directing from an ordinary creator request without exposing Kernel IDs', async () => {
@@ -3213,34 +3060,6 @@ function storySaveArguments() {
     },
     themeDirection: '真相与家庭责任。',
     title: '最后一张底片',
-  };
-}
-
-function storySaveArgumentsWithoutMechanicalIndexes() {
-  const arguments_ = storySaveArguments();
-  return {
-    ...arguments_,
-    completeStory: {
-      ...arguments_.completeStory,
-      causalSpine: {
-        ...arguments_.completeStory.causalSpine,
-        setupPayoffs: arguments_.completeStory.causalSpine.setupPayoffs.map((item) => ({
-          payoff: item.payoff,
-          setup: item.setup,
-        })),
-      },
-      episodes: arguments_.completeStory.episodes.map((episode) => ({
-        closingHook: episode.closingHook,
-        complication: episode.complication,
-        decision: episode.decision,
-        episodeGoal: episode.episodeGoal,
-        openingHook: episode.openingHook,
-        revelation: episode.revelation,
-        stateChange: episode.stateChange,
-        synopsis: episode.synopsis,
-        title: episode.title,
-      })),
-    },
   };
 }
 

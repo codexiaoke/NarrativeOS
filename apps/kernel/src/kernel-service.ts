@@ -410,7 +410,6 @@ import {
   createScriptReleaseService,
   createNarrativeService,
   createMainAgentCharacterService,
-  createMainAgentScreenplayService,
   createMainAgentStorylineService,
   createMainAgentStoryService,
   createTemporalNarrativeGraphService,
@@ -651,12 +650,6 @@ export async function createKernelService(options: {
   const structuredScript = createStructuredScriptService({
     logger: options.logger,
     projectScopes: workspaceProjects,
-  });
-  const legacyMainAgentScreenplays = createMainAgentScreenplayService({
-    logger: options.logger,
-    plots: narrativePlot,
-    projectScopes: workspaceProjects,
-    scripts: structuredScript,
   });
   const screenplayAgents = createScreenplayAgentService({
     finalization: storyFinalization,
@@ -1026,10 +1019,6 @@ export async function createKernelService(options: {
   commandBus.register(NARRATIVE_COMMIT_MAIN_AGENT_SCREENPLAY_EPISODE_OPERATION, async (payload) => {
     const input =
       narrativeCommitMainAgentScreenplayEpisodeRequestSchema.shape.payload.parse(payload);
-    const creativeContext = await storyDocuments.readContext(input.projectId);
-    if (creativeContext.story === null) {
-      return legacyMainAgentScreenplays.commit(input);
-    }
     return (await screenplayDocuments.commit(input)).result;
   });
   queryBus.register(NARRATIVE_GET_MAIN_AGENT_STORYLINE_DESIGN_OPERATION, async (payload) => {

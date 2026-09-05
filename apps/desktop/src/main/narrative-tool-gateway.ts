@@ -47,11 +47,6 @@ import {
   worldSaveArgumentsSchema,
 } from './project-creative-document-tool-service';
 import {
-  ProjectMainAgentStoryToolService,
-  storyReviseDesignArgumentsSchema,
-  storySaveDesignArgumentsSchema,
-} from './project-main-agent-story-tool-service';
-import {
   characterReviseDesignArgumentsSchema,
   characterSaveDesignArgumentsSchema,
   normalizeCharacterDesignContent,
@@ -177,7 +172,6 @@ interface ProjectCapability {
   seriesContextRead: boolean;
   seriesStoryExists: boolean | null;
   seriesWorldMissing: boolean | null;
-  storySaveAttempts: number;
   storylineContextRead: boolean;
   storylineSaveAttempts: number;
   readonly toolScopeRefreshers: Set<() => void>;
@@ -311,7 +305,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       seriesContextRead: false,
       seriesStoryExists: null,
       seriesWorldMissing: null,
-      storySaveAttempts: 0,
       storylineContextRead: false,
       storylineSaveAttempts: 0,
       toolScopeRefreshers: new Set(),
@@ -333,7 +326,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.seriesContextRead = false;
         capability.seriesStoryExists = null;
         capability.seriesWorldMissing = null;
-        capability.storySaveAttempts = 0;
         capability.storylineContextRead = false;
         capability.storylineSaveAttempts = 0;
         for (const refresh of capability.toolScopeRefreshers) refresh();
@@ -498,12 +490,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     const productionPreparation = new ProjectProductionPreparationService(
       this.#kernel,
       capability.projectId,
-    );
-    const mainAgentStory = new ProjectMainAgentStoryToolService(
-      this.#kernel,
-      capability.projectId,
-      capability.modelSelection,
-      async () => queries.getCurrentStoryDesign(),
     );
     const creativeDocuments = new ProjectCreativeDocumentToolService(
       this.#kernel,
@@ -726,44 +712,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         inputSchema: {},
       },
       async () => runTool(() => queries.getProjectOverview()),
-    );
-    server.registerTool(
-      'story.save_design',
-      {
-        description:
-          '仅在主 Agent 已加载 original-series-development 技能并读取当前项目后调用。把故事核心、完整因果真相、明确结局和与项目体量完全一致的逐集故事大纲一次原子保存为正式版本。系列项目还必须提交覆盖全部集数的连续分季蓝图；用户指定季数时必须精确遵守。首次调用前必须自检：completeStory.episodes 已提供、按时间顺序排列且集数正确；每季都有目标、核心冲突、季终高潮、结束状态和必要的跨季钩子；提交的任何字段都不含用户明确排除的元素。工具会按数组顺序补齐集号；伏笔没有填写出现或回收集数时，分别按首集和末集补齐。同一会话内完成，不启动子 Agent、后台任务或待确认候选。changeKey 对一次用户修改必须唯一，重试同一次修改时保持不变。这里只完成全剧故事设计，不创建人物档案、场景或对白剧本。',
-        inputSchema: storySaveDesignArgumentsSchema.shape,
-      },
-      async (arguments_) =>
-        runTool(() => {
-          capability.storySaveAttempts += 1;
-          if (capability.storySaveAttempts > 2) {
-            throw new ProjectAgentToolError(
-              'STORY_SAVE_RETRY_LIMIT_REACHED',
-              '本轮故事设计已尝试保存两次。请停止重试并向用户说明未完成。',
-            );
-          }
-          return mainAgentStory.saveDesign(arguments_);
-        }),
-    );
-    server.registerTool(
-      'story.revise_design',
-      {
-        description:
-          '仅用于修改已存在的完整故事设计。只提交用户要改的故事核心、因果真相、结局或某一集字段；服务端会读取当前正式版本、确定性合并并重新校验整份故事。不要复述未变化的整份 completeStory，也不要把对象序列化成字符串。整体新建或重做时使用 story.save_design。本工具与完整保存共用本轮最多两次调用上限。',
-        inputSchema: storyReviseDesignArgumentsSchema.shape,
-      },
-      async (arguments_) =>
-        runTool(() => {
-          capability.storySaveAttempts += 1;
-          if (capability.storySaveAttempts > 2) {
-            throw new ProjectAgentToolError(
-              'STORY_SAVE_RETRY_LIMIT_REACHED',
-              '本轮故事设计已尝试保存两次。请停止重试并向用户说明未完成。',
-            );
-          }
-          return mainAgentStory.reviseDesign(arguments_);
-        }),
     );
     server.registerTool(
       'characters.save_design',

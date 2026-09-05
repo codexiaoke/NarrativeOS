@@ -44,7 +44,7 @@ afterEach(async () => {
 });
 
 describe('main-agent storyline commit', () => {
-  it('versions a formal causal line and projects only its current events to Story Knowledge', async () => {
+  it('keeps legacy storyline projections readable but rejects screenplay writes without formal documents', async () => {
     const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), 'narrativeos-main-storyline-'));
     cleanupPaths.push(workspaceRoot);
     const service = await createKernelService({ logger, workspaceRoot });
@@ -180,25 +180,12 @@ describe('main-agent storyline commit', () => {
       skillVersion: '1',
     });
     const screenplayCommit = await service.handle(screenplayRequest);
-    expect(screenplayCommit).toMatchObject({
-      ok: true,
-      operation: 'narrative.commitMainAgentScreenplayEpisode',
-      result: {
-        completionLevel: 'formal_episode_script',
-        dialogueLineCount: 3,
-        episodeNumber: 1,
-        sceneCount: 3,
-        version: 1,
-      },
-    });
+    expect(screenplayCommit).toMatchObject({ ok: false, error: { code: 'DEPENDENCY_ERROR' } });
     const screenplayReplay = await service.handle({
       ...screenplayRequest,
       requestId: randomUUID(),
     });
-    expect(screenplayReplay).toMatchObject({
-      ok: true,
-      result: { episodeNumber: 1, version: 1 },
-    });
+    expect(screenplayReplay).toMatchObject({ ok: false, error: { code: 'DEPENDENCY_ERROR' } });
 
     const database = new Database(databasePath, { readonly: true });
     const knowledgeHead = database
@@ -222,11 +209,11 @@ describe('main-agent storyline commit', () => {
         .get(),
     ).toEqual({
       commits: 2,
-      episodeBindings: 1,
-      episodeContracts: 3,
+      episodeBindings: 0,
+      episodeContracts: 0,
       knowledgeEvents: 9,
       legacyEvents: 0,
-      scriptVersions: 1,
+      scriptVersions: 0,
       storylineVersions: 2,
     });
     expect(
@@ -236,7 +223,7 @@ describe('main-agent storyline commit', () => {
         )
         .pluck()
         .get(),
-    ).toBe('第 1 集《第1层证据》');
+    ).toBeUndefined();
     database.close();
 
     const knowledge = await service.handle(
@@ -298,45 +285,7 @@ describe('main-agent storyline commit', () => {
         skillVersion: '1',
       }),
     );
-    expect(episodeTwoCommit).toMatchObject({
-      ok: true,
-      result: { episodeNumber: 2, version: 1 },
-    });
-
-    const carriedDatabase = new Database(databasePath, { readonly: true });
-    const currentPlotPlanVersionId = carriedDatabase
-      .prepare('SELECT current_plot_plan_version_id FROM narrative_plot_plans')
-      .pluck()
-      .get() as string;
-    expect(
-      carriedDatabase
-        .prepare(
-          `SELECT episode.episode_number AS episodeNumber,
-            version.version,
-            version.plot_plan_version_id AS plotPlanVersionId
-          FROM narrative_episode_contracts episode
-          JOIN narrative_screenplay_episode_bindings binding
-            ON binding.project_id = ?
-            AND binding.episode_contract_id = episode.episode_contract_id
-          JOIN narrative_structured_scripts script
-            ON script.narrative_realization_id = binding.narrative_realization_id
-          JOIN narrative_structured_script_versions version
-            ON version.structured_script_version_id = script.current_structured_script_version_id
-          WHERE episode.plot_plan_version_id = ?
-          ORDER BY episode.episode_number`,
-        )
-        .all(projectId, currentPlotPlanVersionId),
-    ).toEqual([
-      { episodeNumber: 1, plotPlanVersionId: currentPlotPlanVersionId, version: 2 },
-      { episodeNumber: 2, plotPlanVersionId: currentPlotPlanVersionId, version: 1 },
-    ]);
-    expect(
-      carriedDatabase
-        .prepare('SELECT count(*) FROM narrative_structured_script_versions')
-        .pluck()
-        .get(),
-    ).toBe(3);
-    carriedDatabase.close();
+    expect(episodeTwoCommit).toMatchObject({ ok: false, error: { code: 'DEPENDENCY_ERROR' } });
 
     const currentStory = completeStory();
     const revisedCompleteStory: CompleteStoryDocument = {
@@ -376,46 +325,7 @@ describe('main-agent storyline commit', () => {
         skillVersion: '1',
       }),
     );
-    expect(resyncedEpisodeTwo).toMatchObject({
-      ok: true,
-      result: { episodeNumber: 2, version: 1 },
-    });
-
-    const storyRevisionDatabase = new Database(databasePath, { readonly: true });
-    const revisedPlotPlanVersionId = storyRevisionDatabase
-      .prepare('SELECT current_plot_plan_version_id FROM narrative_plot_plans')
-      .pluck()
-      .get() as string;
-    expect(revisedPlotPlanVersionId).not.toBe(currentPlotPlanVersionId);
-    expect(
-      storyRevisionDatabase
-        .prepare(
-          `SELECT episode.episode_number AS episodeNumber,
-            version.version,
-            version.plot_plan_version_id AS plotPlanVersionId
-          FROM narrative_episode_contracts episode
-          JOIN narrative_screenplay_episode_bindings binding
-            ON binding.project_id = ?
-            AND binding.episode_contract_id = episode.episode_contract_id
-          JOIN narrative_structured_scripts script
-            ON script.narrative_realization_id = binding.narrative_realization_id
-          JOIN narrative_structured_script_versions version
-            ON version.structured_script_version_id = script.current_structured_script_version_id
-          WHERE episode.plot_plan_version_id = ?
-          ORDER BY episode.episode_number`,
-        )
-        .all(projectId, revisedPlotPlanVersionId),
-    ).toEqual([
-      { episodeNumber: 1, plotPlanVersionId: revisedPlotPlanVersionId, version: 3 },
-      { episodeNumber: 2, plotPlanVersionId: revisedPlotPlanVersionId, version: 1 },
-    ]);
-    expect(
-      storyRevisionDatabase
-        .prepare('SELECT count(*) FROM narrative_structured_script_versions')
-        .pluck()
-        .get(),
-    ).toBe(5);
-    storyRevisionDatabase.close();
+    expect(resyncedEpisodeTwo).toMatchObject({ ok: false, error: { code: 'DEPENDENCY_ERROR' } });
     await service.close();
   });
 });
