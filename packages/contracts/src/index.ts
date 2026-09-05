@@ -204,3 +204,4 @@ export * from './visual-bible';
 export * from './workflow-catalog';
 
 export * from './character-revision';
+export * from './comfyui-workflow-inputs';

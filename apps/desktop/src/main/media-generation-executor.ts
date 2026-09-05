@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { Job } from '@comfyorg/sdk';
 import {
   artifactImportResponseSchema,
+  comfyUiWorkflowInputValue,
   createExecutionGetWorkflowCatalogRequest,
   createMediaGenerationGetWorkspaceRequest,
   createProjectListRequest,
@@ -539,7 +540,7 @@ function applyWorkflowInputs(
     if (!isRecord(node) || !isRecord(node.inputs)) {
       throw new Error('WORKFLOW_INPUT_MISSING');
     }
-    const value = valueForSlot(slot.slotId, job);
+    const value = comfyUiWorkflowInputValue(slot.slotId, job);
     if (value !== undefined) node.inputs[slot.inputName] = value;
     else if (slot.required) throw new Error('REQUIRED_INPUT_MISSING');
   }
@@ -554,18 +555,6 @@ function prepareGraph(
   applyWorkflowInputs(graph, manifest, job);
   applyCandidateCount(graph, job.parametersSnapshot);
   return graph;
-}
-
-function valueForSlot(slotId: string, job: MediaGenerationJob): unknown {
-  if (slotId === 'positive_prompt') return job.effectivePositivePrompt;
-  if (slotId === 'negative_prompt') return job.effectiveNegativePrompt;
-  const parameterName = {
-    duration_frames: 'durationFrames',
-    height: 'height',
-    seed: 'seed',
-    width: 'width',
-  }[slotId];
-  return parameterName === undefined ? undefined : job.parametersSnapshot[parameterName];
 }
 
 function applyCandidateCount(graph: Record<string, unknown>, parameters: Record<string, unknown>) {

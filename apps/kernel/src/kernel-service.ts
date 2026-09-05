@@ -498,10 +498,6 @@ export async function createKernelService(options: {
     projectScopes: workspaceProjects,
     workspaceRoot: options.workspaceRoot,
   });
-  const mediaGeneration = new MediaGenerationService({
-    projectScopes: workspaceProjects,
-    workspaceRoot: options.workspaceRoot,
-  });
   const characterVisualDocuments = createCharacterVisualDocumentService({
     documents: creativeDocuments,
     prompts: promptAssets,
@@ -524,6 +520,11 @@ export async function createKernelService(options: {
     artifacts,
     logger: options.logger,
     projectScopes: workspaceProjects,
+  });
+  const mediaGeneration = new MediaGenerationService({
+    projectScopes: workspaceProjects,
+    readWorkflowProfile: (projectId, versionId) => workflowCatalog.getProfile(projectId, versionId),
+    workspaceRoot: options.workspaceRoot,
   });
   const directingKnowledgeLibrary = createDirectingKnowledgeLibraryService({
     logger: options.logger,

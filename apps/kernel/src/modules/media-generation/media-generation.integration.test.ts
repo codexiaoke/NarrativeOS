@@ -3,7 +3,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { WorkflowManifest, WorkflowProfileVersion } from '@narrativeos/contracts';
 
 import { createArtifactService } from '../artifact';
 import { createWorkspaceProjectService } from '../workspace-project';
@@ -191,8 +192,60 @@ describe('media generation platform', () => {
       targetId: 'character:lin-wan-qiu',
       targetType: 'character' as const,
     };
+    for (const slotId of ['character_reference', 'start_frame', 'audio', 'depth'] as const) {
+      fixture.readWorkflowProfile.mockResolvedValueOnce({
+        status: 'published',
+        manifest: {
+          inputSlots: [
+            { slotId, required: true, inputName: 'image', nodeId: '2', valueType: 'artifact' },
+          ],
+        },
+      });
+      await expect(fixture.media.createJob(createInput)).rejects.toMatchObject({
+        code: 'DEPENDENCY_ERROR',
+        message: expect.stringContaining('尚不支持'),
+      });
+      expect((await fixture.media.getWorkspace(fixture.projectId)).jobs).toEqual([]);
+    }
+    fixture.readWorkflowProfile.mockResolvedValueOnce({
+      status: 'published',
+      manifest: {
+        inputSlots: [
+          { slotId: 'seed', required: true, inputName: 'seed', nodeId: '3', valueType: 'integer' },
+        ],
+      },
+    });
+    await expect(fixture.media.createJob(createInput)).rejects.toMatchObject({
+      code: 'DEPENDENCY_ERROR',
+      message: expect.stringContaining('随机种子'),
+    });
+    fixture.readWorkflowProfile.mockResolvedValueOnce({
+      status: 'revoked',
+      manifest: { inputSlots: [] },
+    });
+    await expect(fixture.media.createJob(createInput)).rejects.toMatchObject({
+      code: 'DEPENDENCY_ERROR',
+    });
+    expect((await fixture.media.getWorkspace(fixture.projectId)).jobs).toEqual([]);
+    // Optional reference slots keep their workflow defaults and remain executable.
+    fixture.readWorkflowProfile.mockResolvedValueOnce({
+      status: 'published',
+      manifest: {
+        inputSlots: [
+          {
+            slotId: 'character_reference',
+            required: false,
+            inputName: 'image',
+            nodeId: '2',
+            valueType: 'artifact',
+          },
+        ],
+      },
+    });
     const job = await fixture.media.createJob(createInput);
+    const profileReadCount = fixture.readWorkflowProfile.mock.calls.length;
     await expect(fixture.media.createJob(createInput)).resolves.toEqual(job);
+    expect(fixture.readWorkflowProfile).toHaveBeenCalledTimes(profileReadCount);
     const attempt = await fixture.media.startAttempt({
       jobId: job.id,
       projectId: fixture.projectId,
@@ -357,6 +410,25 @@ describe('media generation platform', () => {
       projectId: fixture.projectId,
       status: 'failed',
     });
+    fixture.readWorkflowProfile.mockResolvedValueOnce({
+      status: 'revoked',
+      manifest: { inputSlots: [] },
+    });
+    await expect(fixture.media.requestRetry(fixture.projectId, failedJob.id)).rejects.toMatchObject(
+      { code: 'DEPENDENCY_ERROR' },
+    );
+    fixture.readWorkflowProfile.mockResolvedValueOnce({
+      status: 'revoked',
+      manifest: { inputSlots: [] },
+    });
+    await expect(
+      fixture.media.startAttempt({ jobId: failedJob.id, projectId: fixture.projectId }),
+    ).rejects.toMatchObject({ code: 'DEPENDENCY_ERROR' });
+    expect(
+      (await fixture.media.getWorkspace(fixture.projectId)).jobs.find(
+        (item) => item.id === failedJob.id,
+      )?.attempts,
+    ).toHaveLength(1);
     await expect(
       fixture.media.requestRetry(fixture.projectId, failedJob.id),
     ).resolves.toMatchObject({ id: failedJob.id, status: 'failed' });
@@ -382,9 +454,33 @@ async function createFixture() {
     idempotencyKey: randomUUID(),
     name: '午夜回响',
   });
+  const readWorkflowProfile = vi.fn(
+    async (): Promise<{
+      manifest: Pick<WorkflowManifest, 'inputSlots'>;
+      status: WorkflowProfileVersion['status'];
+    }> => ({
+      status: 'published',
+      manifest: {
+        inputSlots: [
+          {
+            slotId: 'positive_prompt',
+            inputName: 'text',
+            nodeId: '1',
+            required: true,
+            valueType: 'text',
+          },
+        ],
+      },
+    }),
+  );
   return {
+    readWorkflowProfile,
     artifacts: await createArtifactService({ logger, projectScopes: projects }),
-    media: new MediaGenerationService({ projectScopes: projects, workspaceRoot }),
+    media: new MediaGenerationService({
+      projectScopes: projects,
+      workspaceRoot,
+      readWorkflowProfile,
+    }),
     projectId: project.projectId,
     projects,
   };

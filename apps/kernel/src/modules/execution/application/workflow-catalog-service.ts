@@ -280,6 +280,18 @@ export class WorkflowCatalogService {
     }
   }
 
+  public async getProfile(
+    projectId: string,
+    profileVersionId: string,
+  ): Promise<WorkflowProfileVersion> {
+    const repository = await this.#open(projectId);
+    try {
+      return repository.getProfile(profileVersionId);
+    } finally {
+      await repository.close();
+    }
+  }
+
   public async matchProfiles(
     input: ExecutionMatchWorkflowProfilesRequest['payload'],
   ): Promise<WorkflowSelectionPlan> {

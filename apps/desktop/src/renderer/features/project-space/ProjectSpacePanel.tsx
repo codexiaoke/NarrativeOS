@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
+import { comfyUiWorkflowInputIssue } from '@narrativeos/contracts';
+
 import type {
   ArtifactRecord,
   AutonomousProjectCreationRun,
@@ -7646,6 +7648,11 @@ function MediaGenerationWorkbench({
     }
     if (workflowCatalog === null || selectedWorkflow === undefined) {
       setError('正在读取工作流能力，请稍后再试。');
+      return;
+    }
+    const compatibilityIssue = comfyUiWorkflowInputIssue(selectedWorkflow.manifest);
+    if (compatibilityIssue !== null) {
+      setError(compatibilityIssue);
       return;
     }
     if (!workflowInputSlots.includes('positive_prompt')) {

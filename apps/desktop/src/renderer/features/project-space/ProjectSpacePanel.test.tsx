@@ -1025,142 +1025,175 @@ describe('ProjectSpacePanel', () => {
     expect(getMediaGenerationWorkspace).toHaveBeenCalledTimes(3);
   });
 
-  it('uses English prompts and hides unsupported negative prompts for a durable ComfyUI job', async () => {
-    const promptVersionId = '424c8ca0-4161-4c39-b4e6-17ddd5da725f';
-    const presetVersionId = '524c8ca0-4161-4c39-b4e6-17ddd5da725f';
-    const workflowVersionId = '624c8ca0-4161-4c39-b4e6-17ddd5da725f';
-    const mediaWorkspace: MediaGenerationWorkspace = {
-      assets: [],
-      bindings: [],
-      connections: [],
-      jobs: [],
-      presets: [
-        {
-          createdAt: NOW,
-          current: {
-            changeSummary: '绑定本机图片工作流',
-            connectionId: null,
+  it.each([false, true])(
+    'validates a ComfyUI job before submission (requires reference: %s)',
+    async (requiresReference) => {
+      const promptVersionId = '424c8ca0-4161-4c39-b4e6-17ddd5da725f';
+      const presetVersionId = '524c8ca0-4161-4c39-b4e6-17ddd5da725f';
+      const workflowVersionId = '624c8ca0-4161-4c39-b4e6-17ddd5da725f';
+      const mediaWorkspace: MediaGenerationWorkspace = {
+        assets: [],
+        bindings: [],
+        connections: [],
+        jobs: [],
+        presets: [
+          {
             createdAt: NOW,
-            defaultParameters: { candidateCount: 1 },
-            parentVersionId: null,
-            promptTemplateVersionId: promptVersionId,
-            supportedTargetTypes: ['character'],
-            version: 1,
-            versionId: presetVersionId,
-            workflowProfileVersionId: workflowVersionId,
+            current: {
+              changeSummary: '绑定本机图片工作流',
+              connectionId: null,
+              createdAt: NOW,
+              defaultParameters: { candidateCount: 1 },
+              parentVersionId: null,
+              promptTemplateVersionId: promptVersionId,
+              supportedTargetTypes: ['character'],
+              version: 1,
+              versionId: presetVersionId,
+              workflowProfileVersionId: workflowVersionId,
+            },
+            id: '724c8ca0-4161-4c39-b4e6-17ddd5da725f',
+            mediaKind: 'image',
+            name: '人物正面全身图',
+            projectId: project.projectId,
+            updatedAt: NOW,
           },
-          id: '724c8ca0-4161-4c39-b4e6-17ddd5da725f',
-          mediaKind: 'image',
-          name: '人物正面全身图',
-          projectId: project.projectId,
-          updatedAt: NOW,
-        },
-      ],
-      projectId: project.projectId,
-      promptTemplates: [
-        {
-          createdAt: NOW,
-          current: {
-            changeSummary: '项目模板',
-            createdAt: NOW,
-            negativeTemplate: '人物变形，服装变化，文字水印',
-            parentVersionId: null,
-            positiveTemplate: '现代中国城市，真人写实，人物正面全身，自然站姿',
-            projectTypeConstraints: {},
-            variableSchema: {},
-            version: 1,
-            versionId: promptVersionId,
-          },
-          id: '824c8ca0-4161-4c39-b4e6-17ddd5da725f',
-          locale: 'zh-CN',
-          mediaKind: 'image',
-          name: '人物正面全身图',
-          projectId: project.projectId,
-          scope: 'character',
-          sourceType: 'user',
-          updatedAt: NOW,
-        },
-      ],
-    };
-    const createMediaGenerationJob = vi.fn<ProjectSpaceBridge['mediaGeneration']['createJob']>(
-      async (input) => ({
-        attempts: [],
-        candidates: [],
-        connectorType: 'comfyui',
-        contextSnapshot: input.contextSnapshot,
-        createdAt: NOW,
-        effectiveNegativePrompt: input.effectiveNegativePrompt,
-        effectivePositivePrompt: input.effectivePositivePrompt,
-        finishedAt: null,
-        id: '924c8ca0-4161-4c39-b4e6-17ddd5da725f',
-        parametersSnapshot: input.parametersSnapshot,
-        presetVersionId: input.presetVersionId,
-        projectId: input.projectId,
-        role: input.role,
-        status: 'preparing',
-        targetId: input.targetId,
-        targetType: input.targetType,
-        updatedAt: NOW,
-        workflowProfileVersionId: workflowVersionId,
-      }),
-    );
-    render(
-      <ProjectSpacePanel
-        bridge={projectSpaceBridge({
-          createMediaGenerationJob,
-          getWorkflowCatalog: async () => workflowCatalogFixture(workflowVersionId),
-          getMediaGenerationWorkspace: async () => mediaWorkspace,
-          getSceneMediaGenerationHandoff: async () => formalMediaGenerationWorkspace,
-          getSeriesContext: async () => ({
-            ...versionedCharacterContext(),
-            characterVisual: characterVisualDocument,
-          }),
-          getStructuredScript: async () => formalScriptCollection,
-        })}
-        onClose={() => {}}
-        project={project}
-      />,
-    );
-    await screen.findByRole('heading', { name: '总览' });
-    selectModule('生成');
-
-    expect(await screen.findByRole('heading', { name: '生成工作台' })).toBeTruthy();
-    const target = screen.getByLabelText('生成对象') as HTMLSelectElement;
-    expect(target.tagName).toBe('SELECT');
-    expect(target.value).toBe('son');
-    expect(within(target).getByRole('option', { name: '林舟' })).toBeTruthy();
-    expect((screen.getByLabelText('素材用途') as HTMLSelectElement).value).toBe('正面全身标准图');
-    expect(
-      (screen.getByLabelText('英文正向提示词（可随意修改）') as HTMLTextAreaElement).value,
-    ).toBe('二维动漫人物设定，林舟，正面全身，清瘦挺拔，深灰旧风衣，右眉骨旧伤。');
-    expect(await screen.findByText(/仅支持正向提示词/u)).toBeTruthy();
-    expect(
-      (screen.getByLabelText('负向提示词（当前工作流不支持）') as HTMLTextAreaElement).disabled,
-    ).toBe(true);
-    fireEvent.change(screen.getByLabelText('英文正向提示词（可随意修改）'), {
-      target: {
-        value:
-          'Production-ready 2D animation character reference, strict front full-body view, lean build, worn dark-gray coat, old scar over the right brow, soft rainy-night light.',
-      },
-    });
-    fireEvent.click(screen.getByRole('button', { name: '生成 1 个候选' }));
-
-    await waitFor(() => expect(createMediaGenerationJob).toHaveBeenCalledOnce());
-    expect(createMediaGenerationJob).toHaveBeenCalledWith(
-      expect.objectContaining({
-        contextSnapshot: expect.objectContaining({ targetName: '林舟' }),
-        effectiveNegativePrompt: '',
-        effectivePositivePrompt:
-          'Production-ready 2D animation character reference, strict front full-body view, lean build, worn dark-gray coat, old scar over the right brow, soft rainy-night light.',
-        parametersSnapshot: expect.objectContaining({ candidateCount: 1 }),
-        presetVersionId,
+        ],
         projectId: project.projectId,
-        role: '正面全身标准图',
-        targetId: 'son',
-        targetType: 'character',
-      }),
-    );
-  });
+        promptTemplates: [
+          {
+            createdAt: NOW,
+            current: {
+              changeSummary: '项目模板',
+              createdAt: NOW,
+              negativeTemplate: '人物变形，服装变化，文字水印',
+              parentVersionId: null,
+              positiveTemplate: '现代中国城市，真人写实，人物正面全身，自然站姿',
+              projectTypeConstraints: {},
+              variableSchema: {},
+              version: 1,
+              versionId: promptVersionId,
+            },
+            id: '824c8ca0-4161-4c39-b4e6-17ddd5da725f',
+            locale: 'zh-CN',
+            mediaKind: 'image',
+            name: '人物正面全身图',
+            projectId: project.projectId,
+            scope: 'character',
+            sourceType: 'user',
+            updatedAt: NOW,
+          },
+        ],
+      };
+      const createMediaGenerationJob = vi.fn<ProjectSpaceBridge['mediaGeneration']['createJob']>(
+        async (input) => ({
+          attempts: [],
+          candidates: [],
+          connectorType: 'comfyui',
+          contextSnapshot: input.contextSnapshot,
+          createdAt: NOW,
+          effectiveNegativePrompt: input.effectiveNegativePrompt,
+          effectivePositivePrompt: input.effectivePositivePrompt,
+          finishedAt: null,
+          id: '924c8ca0-4161-4c39-b4e6-17ddd5da725f',
+          parametersSnapshot: input.parametersSnapshot,
+          presetVersionId: input.presetVersionId,
+          projectId: input.projectId,
+          role: input.role,
+          status: 'preparing',
+          targetId: input.targetId,
+          targetType: input.targetType,
+          updatedAt: NOW,
+          workflowProfileVersionId: workflowVersionId,
+        }),
+      );
+      render(
+        <ProjectSpacePanel
+          bridge={projectSpaceBridge({
+            createMediaGenerationJob,
+            getWorkflowCatalog: async () => {
+              const catalog = workflowCatalogFixture(workflowVersionId);
+              return {
+                ...catalog,
+                profiles: catalog.profiles.map((profile) => ({
+                  ...profile,
+                  manifest: {
+                    ...profile.manifest,
+                    inputSlots: [
+                      ...profile.manifest.inputSlots,
+                      ...(requiresReference
+                        ? [
+                            {
+                              slotId: 'character_reference' as const,
+                              required: true,
+                              inputName: 'image',
+                              nodeId: '3',
+                              valueType: 'artifact' as const,
+                            },
+                          ]
+                        : []),
+                    ],
+                  },
+                })),
+              };
+            },
+            getMediaGenerationWorkspace: async () => mediaWorkspace,
+            getSceneMediaGenerationHandoff: async () => formalMediaGenerationWorkspace,
+            getSeriesContext: async () => ({
+              ...versionedCharacterContext(),
+              characterVisual: characterVisualDocument,
+            }),
+            getStructuredScript: async () => formalScriptCollection,
+          })}
+          onClose={() => {}}
+          project={project}
+        />,
+      );
+      await screen.findByRole('heading', { name: '总览' });
+      selectModule('生成');
+
+      expect(await screen.findByRole('heading', { name: '生成工作台' })).toBeTruthy();
+      const target = screen.getByLabelText('生成对象') as HTMLSelectElement;
+      expect(target.tagName).toBe('SELECT');
+      expect(target.value).toBe('son');
+      expect(within(target).getByRole('option', { name: '林舟' })).toBeTruthy();
+      expect((screen.getByLabelText('素材用途') as HTMLSelectElement).value).toBe('正面全身标准图');
+      expect(
+        (screen.getByLabelText('英文正向提示词（可随意修改）') as HTMLTextAreaElement).value,
+      ).toBe('二维动漫人物设定，林舟，正面全身，清瘦挺拔，深灰旧风衣，右眉骨旧伤。');
+      expect(await screen.findByText(/仅支持正向提示词/u)).toBeTruthy();
+      expect(
+        (screen.getByLabelText('负向提示词（当前工作流不支持）') as HTMLTextAreaElement).disabled,
+      ).toBe(true);
+      fireEvent.change(screen.getByLabelText('英文正向提示词（可随意修改）'), {
+        target: {
+          value:
+            'Production-ready 2D animation character reference, strict front full-body view, lean build, worn dark-gray coat, old scar over the right brow, soft rainy-night light.',
+        },
+      });
+      fireEvent.click(screen.getByRole('button', { name: '生成 1 个候选' }));
+
+      if (requiresReference) {
+        expect(await screen.findByText(/尚不支持此工作流必需的输入：人物参考图/u)).toBeTruthy();
+        expect(createMediaGenerationJob).not.toHaveBeenCalled();
+        return;
+      }
+      await waitFor(() => expect(createMediaGenerationJob).toHaveBeenCalledOnce());
+      expect(createMediaGenerationJob).toHaveBeenCalledWith(
+        expect.objectContaining({
+          contextSnapshot: expect.objectContaining({ targetName: '林舟' }),
+          effectiveNegativePrompt: '',
+          effectivePositivePrompt:
+            'Production-ready 2D animation character reference, strict front full-body view, lean build, worn dark-gray coat, old scar over the right brow, soft rainy-night light.',
+          parametersSnapshot: expect.objectContaining({ candidateCount: 1 }),
+          presetVersionId,
+          projectId: project.projectId,
+          role: '正面全身标准图',
+          targetId: 'son',
+          targetType: 'character',
+        }),
+      );
+    },
+  );
 
   it('plays and releases a verified generated video from the media library', async () => {
     const createObjectURL = vi.fn(() => 'blob:narrativeos-generated-video');

@@ -2,6 +2,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 import {
+  comfyUiWorkflowInputIssue,
+  type ComfyUiWorkflowValues,
+  type WorkflowManifest,
+  type WorkflowProfileVersion,
   mediaAssetBindingSchema,
   mediaAssetSchema,
   mediaGenerationAttemptSchema,
@@ -235,6 +239,13 @@ export class MediaGenerationService {
       readonly now?: () => string;
       readonly projectScopes: ProjectScopeResolver;
       readonly workspaceRoot: string;
+      readonly readWorkflowProfile: (
+        projectId: string,
+        profileVersionId: string,
+      ) => Promise<{
+        readonly manifest: Pick<WorkflowManifest, 'inputSlots'>;
+        readonly status: WorkflowProfileVersion['status'];
+      }>;
     },
   ) {}
 
@@ -605,6 +616,21 @@ export class MediaGenerationService {
         targetType: input.targetType,
       };
       const fingerprint = createHash('sha256').update(canonicalJson(intent)).digest('hex');
+      const existingJob = project
+        .prepare(
+          'SELECT job_id AS id, intent_fingerprint AS fingerprint FROM media_generation_jobs WHERE idempotency_key = ?',
+        )
+        .get(input.idempotencyKey) as
+        { readonly id: string; readonly fingerprint: string } | undefined;
+      if (existingJob !== undefined) {
+        if (existingJob.fingerprint !== fingerprint) conflict('生成任务幂等键已被其他请求使用。');
+        return this.#requireJob(project, existingJob.id);
+      }
+      await this.#assertExecutableWorkflow(input.projectId, preset.workflowVersionId, {
+        effectivePositivePrompt: positive,
+        effectiveNegativePrompt: negative,
+        parametersSnapshot: parameters,
+      });
       return project.transaction(() => {
         const replay = project
           .prepare(
@@ -659,6 +685,12 @@ export class MediaGenerationService {
   }): Promise<MediaGenerationAttempt> {
     const project = await this.#openProject(input.projectId);
     try {
+      const existingJob = this.#requireJob(project, input.jobId);
+      await this.#assertExecutableWorkflow(
+        input.projectId,
+        existingJob.workflowProfileVersionId,
+        existingJob,
+      );
       return project.transaction(() => {
         const job = this.#findJob(project, input.jobId);
         if (job === undefined || job.projectId !== input.projectId) notFound('生成任务不存在。');
@@ -976,10 +1008,27 @@ export class MediaGenerationService {
       if (!['failed', 'reconnect_required', 'unknown'].includes(job.status)) {
         conflict('当前生成任务不能重试。');
       }
-      return this.#jobFromRow(project, job);
+      const result = this.#jobFromRow(project, job);
+      await this.#assertExecutableWorkflow(projectId, result.workflowProfileVersionId, result);
+      return result;
     } finally {
       project.close();
     }
+  }
+
+  async #assertExecutableWorkflow(
+    projectId: string,
+    profileVersionId: string,
+    input: ComfyUiWorkflowValues,
+  ): Promise<void> {
+    const profile = await this.options.readWorkflowProfile(projectId, profileVersionId);
+    if (profile.status !== 'published')
+      throw new MediaGenerationError(
+        'DEPENDENCY_ERROR',
+        '工作流已撤销，请选择仍在发布状态的工作流。',
+      );
+    const issue = comfyUiWorkflowInputIssue(profile.manifest, input);
+    if (issue !== null) throw new MediaGenerationError('DEPENDENCY_ERROR', issue);
   }
 
   #findTemplate(database: Database.Database, id: string): PromptTemplateRow | undefined {
