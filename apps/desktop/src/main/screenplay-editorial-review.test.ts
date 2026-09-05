@@ -17,6 +17,9 @@ const context = {
   project: { structure: { kind: 'single', targetDurationSeconds: 600 } },
   story: { current: { content: { ending: '放手' } } },
   characters: { current: { content: { characters: [{ characterKey: 'lin', name: '林钟' }] } } },
+  storylines: [1, 2].map((episodeNumber) => ({
+    current: { content: { episodeNumber, events: [{ trigger: `第${episodeNumber}集正式触发` }] } },
+  })),
   screenplays: [1, 2].map((episodeNumber) => ({
     current: {
       content: {
@@ -44,6 +47,8 @@ const context = {
   })),
 } as unknown as SeriesCreativeDocumentContext;
 const good = {
+  canonChecks: ['规则与正文对应证据', '人物与道具对应证据', '结局选择与代价对应证据'],
+  canonConflicts: [],
   dramaticDrive: 4,
   characterVoice: 4,
   causality: 4,
@@ -62,6 +67,9 @@ describe('independent screenplay review', () => {
       const material = JSON.parse(request.payload.userPrompt);
       expect(material.screenplays).toHaveLength(1);
       expect(material.screenplays[0].episodeNumber).toBe(1);
+      expect(material.storylines).toEqual([
+        { episodeNumber: 1, events: [{ trigger: '第1集正式触发' }] },
+      ]);
       expect(material.screenplays[0].text).toContain('第1场 内景 钟表铺 夜');
       expect(material.screenplays[0].text).toContain('已经保存的正文：林钟放下钥匙。');
       expect(material.screenplays[0].text).toContain('对白 林钟（画外音）：钟还在走。');
@@ -89,6 +97,26 @@ describe('independent screenplay review', () => {
         episodeNumber: 1,
       }),
     ).toMatchObject({ accepted: false, averageScore: 4 });
+  });
+  it('does not let high literary scores compensate for a changed governing rule', async () => {
+    const handleAgentRuntimeRequest = vi.fn(async (input: unknown) => {
+      const request = agentRuntimeExecuteRequestSchema.parse(input);
+      return {
+        ok: true as const,
+        operation: 'agent-runtime.execute' as const,
+        requestId: request.requestId,
+        result: {
+          output: {
+            ...good,
+            canonConflicts: ['正式规则只允许短时生效，第2场却持续至次日且无设定依据。'],
+          },
+          stopReason: 'completed' as const,
+        },
+      };
+    });
+    expect(
+      await reviewScreenplay({ handleAgentRuntimeRequest }, settings, '写完整剧本', context),
+    ).toMatchObject({ accepted: false, averageScore: 4, criticalProblems: [] });
   });
   it('does not start a review after cancellation', async () => {
     const abort = new AbortController();
