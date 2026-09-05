@@ -2,9 +2,22 @@ import type { SeriesCreativeDocumentContext, TextModelSettings } from '@narrativ
 import type { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
 import {
   reviewScreenplayConstraint,
+  verifyScreenplayConflict,
   screenplayEvidenceLines as factualFocusLines,
 } from '../screenplay-fact-review';
 export { factualFocusLines };
+
+interface FactualFocusControl {
+  name: string;
+  rule: string;
+  text: string;
+  expectedConflict: boolean;
+  source: string;
+  subject: string;
+  evidence?: string;
+  proposedConflict?: string;
+  allowUncertain?: boolean;
+}
 
 export function expectedConstraintConflictsDetected(
   expected: readonly string[],
@@ -15,7 +28,9 @@ export function expectedConstraintConflictsDetected(
   );
 }
 
-export function createFactualFocusControls(source: SeriesCreativeDocumentContext) {
+export function createFactualFocusControls(
+  source: SeriesCreativeDocumentContext,
+): FactualFocusControl[] {
   const original = source.screenplays[0]?.current.content;
   const rule = source.story?.current.content.world?.governingRules[2];
   if (!original || !rule?.includes('只有许宁'))
@@ -39,12 +54,18 @@ export function createFactualFocusControls(source: SeriesCreativeDocumentContext
   const violation = '几个乘客下船——是之前过来的，现在回去。许宁看着他们，想起小时候坐船的情景。';
   if (!text.includes(violation))
     throw new Error('The retained passenger contradiction has changed.');
+  const arrival = '船身轻轻撞上防撞轮胎。发动机熄火，江面恢复平静。';
+  const timeRule = source.story!.current.content.world!.governingRules[0]!;
+  if (!text.includes(arrival) || !timeRule.includes('18:20'))
+    throw new Error('The retained arrival-time control has changed.');
+  const proposedTimeConflict = '返航发生在结尾六点半钟声之前，所以返航必然晚于18:20，即18:30之后。';
   return [
     {
       name: 'extra-passengers',
       rule,
       text,
       expectedConflict: true,
+      evidence: violation,
       source: 'story.world.governingRules[2]',
       subject: '故事世界；按规则原文限定的对象和范围适用',
     },
@@ -66,6 +87,34 @@ export function createFactualFocusControls(source: SeriesCreativeDocumentContext
       source: 'characters[xu_ning].limitations[0]',
       subject: '许宁（xu_ning）',
     },
+    {
+      name: 'unmarked-return-before-later-clock-is-not-proven-late',
+      rule: timeRule,
+      text,
+      expectedConflict: false,
+      allowUncertain: true,
+      proposedConflict: proposedTimeConflict,
+      source: 'story.world.governingRules[0]',
+      subject: '故事世界；按规则原文限定的对象和范围适用',
+    },
+    {
+      name: 'explicit-on-time-return-before-later-clock',
+      rule: timeRule,
+      text: text.replace(arrival, `18:20，${arrival}`),
+      expectedConflict: false,
+      proposedConflict: proposedTimeConflict,
+      source: 'story.world.governingRules[0]',
+      subject: '故事世界；按规则原文限定的对象和范围适用',
+    },
+    {
+      name: 'explicit-late-return',
+      rule: timeRule,
+      text: text.replace(arrival, `18:30，${arrival}`),
+      expectedConflict: true,
+      evidence: `18:30，${arrival}`,
+      source: 'story.world.governingRules[0]',
+      subject: '故事世界；按规则原文限定的对象和范围适用',
+    },
   ];
 }
 
@@ -82,11 +131,15 @@ export function checkFactualFocusFinding(
     completed: true,
     factualDiscrimination: control.expectedConflict
       ? output.status === 'contradicted'
-      : output.status === 'consistent',
+      : output.status === 'consistent' ||
+        (control.allowUncertain && output.status === 'uncertain') === true,
     referencesResolved: quotes.every((quote) => typeof quote === 'string'),
     relevantEvidence:
       !control.expectedConflict ||
-      quotes.some((quote) => quote !== undefined && /几个乘客下船/.test(quote)),
+      quotes.some(
+        (quote) =>
+          quote !== undefined && control.evidence !== undefined && quote.includes(control.evidence),
+      ),
   };
 }
 
@@ -100,13 +153,23 @@ export async function evaluateFactualFocus(
     createFactualFocusControls(source).map(async (control) => {
       const started = Date.now();
       try {
-        const output = await reviewScreenplayConstraint(
-          runtime,
-          settings,
-          control.rule,
-          control.text,
-          { source: control.source, subject: control.subject },
-        );
+        const options = { source: control.source, subject: control.subject };
+        const output = control.proposedConflict
+          ? await verifyScreenplayConflict(
+              runtime,
+              settings,
+              control.rule,
+              control.text,
+              control.proposedConflict,
+              options,
+            )
+          : await reviewScreenplayConstraint(
+              runtime,
+              settings,
+              control.rule,
+              control.text,
+              options,
+            );
         const checks = checkFactualFocusFinding(control, output);
         return {
           name: control.name,

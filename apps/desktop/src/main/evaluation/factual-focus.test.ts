@@ -57,6 +57,26 @@ it('preserves the full retained screenplay and only removes the passenger violat
     expectedConflict: false,
   });
   expect(actorControl.rule).toBe('不会开船；不能控制火车或渡船班次。');
+  const [, , , unmarked, onTime, late] = createFactualFocusControls(source);
+  expect(unmarked!.text).toBe(bad!.text);
+  expect(onTime!.text.replace('18:20，船身', '船身')).toBe(bad!.text);
+  expect(late!.text.replace('18:30，船身', '船身')).toBe(bad!.text);
+  const lateOutput = {
+    ...output,
+    evidenceLineNumbers: [
+      factualFocusLines(late!.text).findIndex((line) => line.startsWith('18:30，船身')) + 1,
+    ],
+  };
+  expect(checkFactualFocusFinding(late!, lateOutput)).toMatchObject({
+    relevantEvidence: true,
+    factualDiscrimination: true,
+  });
+  expect(checkFactualFocusFinding(onTime!, lateOutput)).toMatchObject({
+    factualDiscrimination: false,
+  });
+  expect(checkFactualFocusFinding(unmarked!, { ...lateOutput, status: 'uncertain' })).toMatchObject(
+    { factualDiscrimination: true },
+  );
 });
 
 it('does not count another rejection or an uncertain finding as detection of a required contradiction', () => {

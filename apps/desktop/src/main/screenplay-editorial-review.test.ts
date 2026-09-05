@@ -91,7 +91,11 @@ describe('independent screenplay review', () => {
         required: string[];
         properties: Record<string, { type: string }>;
       };
-      if (request.payload.outputTool.name === 'submit_focused_fact_check') {
+      if (
+        ['submit_focused_fact_check', 'submit_fact_conflict_verification'].includes(
+          request.payload.outputTool.name,
+        )
+      ) {
         expect(schema.required).toContain('status');
         expect(schema.required).toContain('evidenceLineNumbers');
         expect(schema.properties.status!.type).toBe('string');
@@ -138,11 +142,11 @@ describe('independent screenplay review', () => {
     expect(result.canonConflicts).toHaveLength(1);
     expect(result.canonConflicts[0]).toContain('几个乘客下船');
     expect(result.constraintResults).toHaveLength(3);
-    expect(handleAgentRuntimeRequest).toHaveBeenCalledTimes(5);
+    expect(handleAgentRuntimeRequest).toHaveBeenCalledTimes(6);
     const calls = handleAgentRuntimeRequest.mock.calls.map(([value]) =>
       agentRuntimeExecuteRequestSchema.parse(value),
     );
-    expect(new Set(calls.map((call) => call.payload.runId)).size).toBe(5);
+    expect(new Set(calls.map((call) => call.payload.runId)).size).toBe(6);
 
     omitEvidence = true;
     await expect(
@@ -195,26 +199,37 @@ describe('independent screenplay review', () => {
       }),
     ).toMatchObject({ accepted: false, averageScore: 4 });
   });
-  it('does not let high literary scores compensate for a changed governing rule', async () => {
-    const handleAgentRuntimeRequest = vi.fn(async (input: unknown) => {
-      const request = agentRuntimeExecuteRequestSchema.parse(input);
-      return {
-        ok: true as const,
-        operation: 'agent-runtime.execute' as const,
-        requestId: request.requestId,
-        result: {
-          output: outputFor(request, {
-            additionalCanonStatus: 'contradicted',
-            additionalCanonEvidence: ['正式规则只允许短时生效，第2场却持续至次日且无设定依据。'],
-          }),
-          stopReason: 'completed' as const,
-        },
-      };
-    });
-    expect(
-      await reviewScreenplay({ handleAgentRuntimeRequest }, settings, '写完整剧本', context),
-    ).toMatchObject({ accepted: false, averageScore: 4, criticalProblems: [] });
-  });
+  it.each(['contradicted', 'consistent', 'uncertain'])(
+    'checks an additional factual veto independently: %s',
+    async (verifiedStatus) => {
+      const handleAgentRuntimeRequest = vi.fn(async (input: unknown) => {
+        const request = agentRuntimeExecuteRequestSchema.parse(input);
+        return {
+          ok: true as const,
+          operation: 'agent-runtime.execute' as const,
+          requestId: request.requestId,
+          result: {
+            output: outputFor(request, {
+              additionalCanonStatus: 'contradicted',
+              additionalCanonEvidence: ['正式规则只允许短时生效，第2场却持续至次日且无设定依据。'],
+              status: verifiedStatus,
+              explanation: '核验正文中的持续时间。',
+              evidenceLineNumbers: [3],
+            }),
+            stopReason: 'completed' as const,
+          },
+        };
+      });
+      expect(
+        await reviewScreenplay({ handleAgentRuntimeRequest }, settings, '写完整剧本', context),
+      ).toMatchObject({
+        accepted: verifiedStatus !== 'contradicted',
+        averageScore: 4,
+        criticalProblems: [],
+        conflictVerifications: [{ status: verifiedStatus }],
+      });
+    },
+  );
   it('preserves uncertain interpretations without treating them as confirmed contradictions', async () => {
     const handleAgentRuntimeRequest = vi.fn(async (input: unknown) => {
       const request = agentRuntimeExecuteRequestSchema.parse(input);

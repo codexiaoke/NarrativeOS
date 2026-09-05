@@ -3,7 +3,7 @@ import type { TextModelSettings, SeriesCreativeDocumentContext } from '@narrativ
 import type { DshRuntimeAdapter } from '@narrativeos/runtime-dsh';
 import { executeScreenplayReview } from './screenplay-review-runtime';
 import { screenplayReviewConstraints } from './screenplay-review-constraints';
-import { reviewScreenplayConstraints } from './screenplay-fact-review';
+import { reviewScreenplayConstraints, verifyScreenplayConflict } from './screenplay-fact-review';
 
 const score = z.number().int().min(1).max(5);
 const reviewSchema = z
@@ -153,6 +153,14 @@ export async function reviewScreenplay(
     ),
     screenplays: material.screenplays,
   };
+  const evidenceText = material.screenplays
+    .map((episode) => `第${episode.episodeNumber}集 ${episode.title}\n${episode.text}`)
+    .join('\n\n');
+  const factualReference = JSON.stringify({
+    worldSetting: factualMaterial.worldSetting,
+    characterIdentities: factualMaterial.characterIdentities,
+    authorizedStateChanges: factualMaterial.authorizedStateChanges,
+  });
   // The two readers see the same saved text, without each other's conclusions.
   // A positive literary impression cannot substitute for the factual audit.
   const results = await Promise.allSettled([
@@ -188,22 +196,10 @@ export async function reviewScreenplay(
       },
       options.signal,
     ),
-    reviewScreenplayConstraints(
-      runtime,
-      settings,
-      constraints,
-      material.screenplays
-        .map((episode) => `第${episode.episodeNumber}集 ${episode.title}\n${episode.text}`)
-        .join('\n\n'),
-      {
-        ...(options.signal ? { signal: options.signal } : {}),
-        reference: JSON.stringify({
-          worldSetting: factualMaterial.worldSetting,
-          characterIdentities: factualMaterial.characterIdentities,
-          authorizedStateChanges: factualMaterial.authorizedStateChanges,
-        }),
-      },
-    ),
+    reviewScreenplayConstraints(runtime, settings, constraints, evidenceText, {
+      ...(options.signal ? { signal: options.signal } : {}),
+      reference: factualReference,
+    }),
   ]);
   for (const result of results) if (result.status === 'rejected') throw result.reason;
   const factResult = results[0]!;
@@ -222,10 +218,30 @@ export async function reviewScreenplay(
     canonConflicts: [],
     uncertainties: output.uncertainties,
   });
+  const conflictVerifications = [];
   if (output.additionalCanonStatus === 'contradicted') {
     if (!output.additionalCanonEvidence.length)
       throw new Error('A confirmed canon conflict requires evidence.');
-    review.canonConflicts.push(...output.additionalCanonEvidence);
+    for (const proposedConflict of output.additionalCanonEvidence) {
+      const verified = await verifyScreenplayConflict(
+        runtime,
+        settings,
+        JSON.stringify(constraints),
+        evidenceText,
+        proposedConflict,
+        {
+          ...(options.signal ? { signal: options.signal } : {}),
+          source: '跨场事实连续性；正式限制按各自适用对象核对',
+          reference: factualReference,
+        },
+      );
+      conflictVerifications.push({ proposedConflict, ...verified });
+      if (verified.status === 'contradicted')
+        review.canonConflicts.push(
+          `${verified.explanation}\n正文证据：${verified.evidenceQuotes.join('；')}`,
+        );
+      if (verified.status === 'uncertain') review.uncertainties.push(verified.explanation);
+    }
   }
   if (output.additionalCanonStatus === 'uncertain')
     review.uncertainties.push(...output.additionalCanonEvidence);
@@ -248,7 +264,12 @@ export async function reviewScreenplay(
   ];
   return {
     ...review,
-    constraintResults: constraintResults.map(({ source, status }) => ({ source, status })),
+    constraintResults: constraintResults.map((finding) => ({
+      source: finding.source,
+      status: finding.status,
+      ...('initialFinding' in finding ? { initialFinding: finding.initialFinding } : {}),
+    })),
+    conflictVerifications,
     averageScore: scores.reduce((sum, value) => sum + value, 0) / scores.length,
     accepted:
       Math.min(...scores) >= 3 &&

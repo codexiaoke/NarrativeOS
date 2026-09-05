@@ -73,3 +73,65 @@ it('bounds concurrent rule readers and cancels active readers without starting p
   expect(pending.size).toBe(2);
   expect(handleAgentRuntimeRequest).toHaveBeenCalledTimes(4);
 });
+
+it('uses a fresh verifier before a factual veto and retains the incorrect initial finding for audit', async () => {
+  const calls: ReturnType<typeof agentRuntimeExecuteRequestSchema.parse>[] = [];
+  const handleAgentRuntimeRequest = vi.fn(async (value: unknown) => {
+    const request = agentRuntimeExecuteRequestSchema.parse(value);
+    calls.push(request);
+    const verifying = request.payload.outputTool.name === 'submit_fact_conflict_verification';
+    return {
+      ok: true as const,
+      operation: 'agent-runtime.execute' as const,
+      requestId: request.requestId,
+      result: {
+        output: {
+          status: verifying ? 'consistent' : 'contradicted',
+          evidenceLineNumbers: [1, 2],
+          explanation: verifying ? '返航在后面的钟声之前，不构成迟到。' : '18:30钟声证明返航迟到。',
+        },
+        stopReason: 'completed' as const,
+      },
+    };
+  });
+  const result = await reviewScreenplayConstraint(
+    { handleAgentRuntimeRequest },
+    settings,
+    '18:20返回码头。',
+    '18:20，渡船靠岸。\n18:30，父女离开码头。',
+  );
+  expect(result).toMatchObject({
+    status: 'consistent',
+    evidenceQuotes: ['18:20，渡船靠岸。', '18:30，父女离开码头。'],
+    initialFinding: { status: 'contradicted', explanation: '18:30钟声证明返航迟到。' },
+  });
+  expect(calls).toHaveLength(2);
+  expect(calls[0]!.payload.runId).not.toBe(calls[1]!.payload.runId);
+  expect(calls[1]!.payload.userPrompt).toContain('待核验的退稿意见（不是事实证据）');
+  expect(calls[1]!.payload.userPrompt).toContain('[1] 18:20，渡船靠岸。');
+});
+
+it('does not turn a failed conflict verification into a positive result', async () => {
+  const handleAgentRuntimeRequest = vi.fn(async (value: unknown) => {
+    const request = agentRuntimeExecuteRequestSchema.parse(value);
+    if (request.payload.outputTool.name === 'submit_fact_conflict_verification')
+      throw new Error('Verifier unavailable');
+    return {
+      ok: true as const,
+      operation: 'agent-runtime.execute' as const,
+      requestId: request.requestId,
+      result: {
+        output: { status: 'contradicted', evidenceLineNumbers: [1], explanation: '多出乘客。' },
+        stopReason: 'completed' as const,
+      },
+    };
+  });
+  await expect(
+    reviewScreenplayConstraint(
+      { handleAgentRuntimeRequest },
+      settings,
+      '只有一位乘客。',
+      '两位乘客登船。',
+    ),
+  ).rejects.toThrow('Verifier unavailable');
+});
