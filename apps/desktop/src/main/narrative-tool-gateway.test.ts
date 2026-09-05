@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -70,6 +70,7 @@ import {
   mainAgentCharacterDesignContentSchema,
   mainAgentStoryDesignContentSchema,
   storyDocumentContentSchema,
+  seriesCreativeDocumentContextSchema,
 } from '@narrativeos/contracts';
 import type {
   AgentRuntimeExecuteRequest,
@@ -91,7 +92,9 @@ import {
   compactStoryKnowledgeForScreenplay,
   compactStoryForStoryline,
   type ProjectToolBinding,
+  type NarrativeToolGatewayDependencies,
 } from './narrative-tool-gateway';
+import type { ScreenplayEditorialReview } from './screenplay-editorial-review';
 import { createEditableScreenplayEpisode } from './project-main-agent-screenplay-context';
 
 const PROJECT_ID = '9b3cb9a1-bac2-4508-950a-e17868aa5543';
@@ -3341,6 +3344,84 @@ describe('NarrativeToolGateway', () => {
     expect(drained).toBe(true);
   });
 
+  it('shares an in-flight review and invalidates its cache when formal references change', async () => {
+    let finish!: (result: ScreenplayEditorialReview) => void;
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const pending = new Promise<ScreenplayEditorialReview>((resolve) => {
+      finish = resolve;
+    });
+    const review = vi.fn(async () => {
+      entered();
+      return pending;
+    });
+    const { client, context, knowledge } = await prepareQualityTransport(review);
+    const readsBefore = knowledge.mock.calls.length;
+    const first = client.callTool({ name: 'screenplay.check_quality', arguments: {} });
+    await started;
+    const second = client.callTool({ name: 'screenplay.check_quality', arguments: {} });
+    await vi.waitFor(() =>
+      expect(knowledge.mock.calls.length).toBeGreaterThanOrEqual(readsBefore + 2),
+    );
+    expect(review).toHaveBeenCalledTimes(1);
+    finish({ accepted: true } as ScreenplayEditorialReview);
+    const results = await Promise.all([first, second]);
+    for (const result of results) expect(result.isError, toolText(result)).not.toBe(true);
+    expect(review).toHaveBeenCalledTimes(1);
+    context.story!.current.versionId = randomUUID();
+    expect(
+      (await client.callTool({ name: 'screenplay.check_quality', arguments: {} })).isError,
+    ).not.toBe(true);
+    expect(review).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['cancel', 'timeout'])(
+    'propagates MCP %s to the isolated review and permits a fresh check',
+    async (mode) => {
+      let entered!: () => void;
+      let stopped!: () => void;
+      const started = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      const aborted = new Promise<void>((resolve) => {
+        stopped = resolve;
+      });
+      const review = vi
+        .fn<NonNullable<NarrativeToolGatewayDependencies['reviewScreenplay']>>()
+        .mockImplementationOnce(
+          async ({ signal }) =>
+            new Promise((_, reject) => {
+              signal.addEventListener(
+                'abort',
+                () => {
+                  stopped();
+                  reject(new Error('Review cancelled'));
+                },
+                { once: true },
+              );
+              entered();
+            }),
+        )
+        .mockResolvedValue({ accepted: true } as ScreenplayEditorialReview);
+      const { client } = await prepareQualityTransport(review);
+      const abort = new AbortController();
+      const call = client.callTool({ name: 'screenplay.check_quality', arguments: {} }, undefined, {
+        signal: abort.signal,
+        timeout: mode === 'timeout' ? 100 : 1000,
+      });
+      const failed = expect(call).rejects.toThrow();
+      await started;
+      if (mode === 'cancel') abort.abort();
+      await failed;
+      await aborted;
+      const fresh = await client.callTool({ name: 'screenplay.check_quality', arguments: {} });
+      expect(fresh.isError, toolText(fresh)).not.toBe(true);
+      expect(review).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it('checks the current privacy policy before reading a previously created draft', async () => {
     const request = kernelRequest(
       'cloud-allowed',
@@ -3392,15 +3473,58 @@ describe('NarrativeToolGateway', () => {
 async function startGateway(
   request: ReturnType<typeof kernelRequest>,
   modelConfigurationProvider?: { get(): Promise<TextModelSettings> },
+  dependencies?: NarrativeToolGatewayDependencies,
 ): Promise<NarrativeToolGateway> {
   const gateway = new NarrativeToolGateway(
     { request } as unknown as KernelClient,
     logger,
     modelConfigurationProvider,
+    dependencies,
   );
   await gateway.start();
   openGateways.push(gateway);
   return gateway;
+}
+
+async function prepareQualityTransport(
+  reviewScreenplay: NonNullable<NarrativeToolGatewayDependencies['reviewScreenplay']>,
+) {
+  const raw = JSON.parse(
+    await readFile(
+      join(process.cwd(), 'docs/evaluations/2026-09-06/samples/ferry-first-draft.json'),
+      'utf8',
+    ),
+  );
+  const context = seriesCreativeDocumentContextSchema.parse(raw.reports[0].after);
+  const request = kernelRequest();
+  const knowledge = storyKnowledgeRequest();
+  const original = request.getMockImplementation()!;
+  request.mockImplementation(async (input) => {
+    if (
+      input.operation === STORY_KNOWLEDGE_INITIALIZE_OPERATION ||
+      input.operation === STORY_KNOWLEDGE_GET_SNAPSHOT_OPERATION
+    )
+      return knowledge(input);
+    if (input.operation === CREATIVE_DOCUMENT_GET_SERIES_CONTEXT_OPERATION) {
+      return {
+        ok: true,
+        operation: input.operation,
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: input.requestId,
+        result: context,
+      };
+    }
+    return original(input);
+  });
+  const gateway = await startGateway(request, undefined, { reviewScreenplay });
+  const client = await connect(gateway.issue(PROJECT_ID));
+  await client.callTool({ name: 'skill.activate', arguments: { name: 'screenplay-writing' } });
+  const loaded = await client.callTool({
+    name: 'screenplay.get_context',
+    arguments: { episodeNumber: 1 },
+  });
+  expect(loaded.isError, toolText(loaded)).not.toBe(true);
+  return { client, context, knowledge };
 }
 
 async function connect(binding: ProjectToolBinding): Promise<Client> {

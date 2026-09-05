@@ -205,6 +205,8 @@ const narrativeSkillActivationArgumentsSchema = z.object({
 interface ProjectCapability {
   readonly abort: AbortController;
   readonly editorialReviews: Map<string, ScreenplayEditorialReview>;
+  readonly pendingEditorialReviews: Map<string, Promise<ScreenplayEditorialReview>>;
+  readonly requestControllers: Map<string | number, AbortController>;
   revoked: boolean;
   readonly inFlight: Set<Promise<unknown>>;
   task: RuntimeTaskRecord | undefined;
@@ -399,6 +401,8 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     const capability: ProjectCapability = {
       abort: new AbortController(),
       editorialReviews: new Map(),
+      pendingEditorialReviews: new Map(),
+      requestControllers: new Map(),
       revoked: false,
       inFlight: new Set(),
       task: undefined,
@@ -574,9 +578,54 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       return;
     }
 
+    // This gateway uses a stateless transport per HTTP request. MCP cancellation
+    // arrives in another POST, so route its request id within the capability.
+    let body: unknown;
+    if (request.method === 'POST') {
+      const chunks: Buffer[] = [];
+      let bytes = 0;
+      try {
+        for await (const chunk of request) {
+          const buffer = Buffer.from(chunk);
+          bytes += buffer.length;
+          if (bytes > 4 * 1024 * 1024) {
+            response.writeHead(413).end();
+            return;
+          }
+          chunks.push(buffer);
+        }
+        body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      } catch {
+        response.writeHead(400).end();
+        return;
+      }
+    }
+    const message =
+      typeof body === 'object' && body !== null
+        ? (body as {
+            method?: string;
+            id?: string | number;
+            params?: { requestId?: string | number };
+          })
+        : undefined;
+    if (capability.kind === 'project' && message?.method === 'notifications/cancelled') {
+      const requestId = message.params?.requestId;
+      if (requestId !== undefined) capability.requestControllers.get(requestId)?.abort();
+      response.writeHead(202).end();
+      return;
+    }
+    const requestAbort = new AbortController();
+    const requestId = message?.method === 'tools/call' ? message.id : undefined;
+    if (capability.kind === 'project' && requestId !== undefined) {
+      if (capability.requestControllers.has(requestId)) {
+        response.writeHead(409).end();
+        return;
+      }
+      capability.requestControllers.set(requestId, requestAbort);
+    }
     const mcpSession =
       capability.kind === 'project'
-        ? this.#createProjectMcpServer(capability)
+        ? this.#createProjectMcpServer(capability, requestAbort.signal)
         : {
             disposeToolScope: () => undefined,
             server: this.#createAgentOutputMcpServer(capability),
@@ -584,12 +633,15 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     const mcp = mcpSession.server;
     const transport = new StreamableHTTPServerTransport({});
     response.on('close', () => {
+      if (!response.writableEnded) requestAbort.abort();
+      if (capability.kind === 'project' && requestId !== undefined)
+        capability.requestControllers.delete(requestId);
       mcpSession.disposeToolScope();
       void transport.close();
       void mcp.close();
     });
     await mcp.connect(transport as Transport);
-    await transport.handleRequest(request, response);
+    await transport.handleRequest(request, response, body);
   }
 
   #authenticate(authorization: string | undefined): ToolCapability | undefined {
@@ -604,7 +656,10 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     return capability;
   }
 
-  #createProjectMcpServer(capability: ProjectCapability): ProjectMcpServerSession {
+  #createProjectMcpServer(
+    capability: ProjectCapability,
+    requestSignal: AbortSignal,
+  ): ProjectMcpServerSession {
     const server = new McpServer(
       { name: 'narrativeos-kernel-tools', version: '2.0.0' },
       { capabilities: { tools: { listChanged: true } } },
@@ -1709,8 +1764,10 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           '审查刚刚保存的正式剧本版本，而不是保存前草稿。返回当前集的时长、问题证据、独立审读和 repairTargets 场景索引。需要返修时 begin_draft 会复制这份正式正文并返回准确原文；read_draft 可按需读取全文，质检不重复回传整篇剧本。当前集 P0/P1 必须修复并重检；P2 字面线索交由独立审稿核实，确认实质问题才返修。episodeReport.status=ready 或界面显示“质量就绪”只代表结构就绪，仍需独立审稿接受。全剧未写完是全局覆盖问题，不阻止单集验收。只有 episodeAccepted=true 才能向用户声称本集完成。',
         inputSchema: {},
       },
-      async () =>
+      async (_input, extra) =>
         runTool(async () => {
+          const signal = AbortSignal.any([capability.abort.signal, requestSignal, extra.signal]);
+          signal.throwIfAborted();
           const episodeNumber = capability.screenplayContext?.episodeNumber;
           if (episodeNumber === undefined) {
             throw new ProjectAgentToolError(
@@ -1762,20 +1819,41 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           if (!repairRequired && this.#reviewScreenplay) {
             // Review the actual saved version in a fresh model context. Re-reading
             // the same version reuses its review; every edit requires a new one.
-            const reviewKey = current.current.versionId;
+            const reviewKey = JSON.stringify([
+              current.current.versionId,
+              context.story?.current.versionId,
+              context.characters?.current.versionId,
+              context.characterRelationships?.current.versionId,
+              context.storylines.map((document) => document.current.versionId),
+              capability.modelSelection,
+              capability.task?.userMessage,
+            ]);
             editorial = capability.editorialReviews.get(reviewKey);
             if (!editorial) {
-              editorial = await this.#reviewScreenplay({
-                context,
-                request:
-                  capability.task?.userMessage ?? '审读当前正式剧本，保持上游设定与作品形态。',
-                episodeNumber,
-                selection: capability.modelSelection,
-                signal: capability.abort.signal,
-              });
-              capability.editorialReviews.set(reviewKey, editorial);
+              let pending = capability.pendingEditorialReviews.get(reviewKey);
+              if (!pending) {
+                pending = this.#reviewScreenplay({
+                  context,
+                  request:
+                    capability.task?.userMessage ?? '审读当前正式剧本，保持上游设定与作品形态。',
+                  episodeNumber,
+                  selection: capability.modelSelection,
+                  signal,
+                })
+                  .then((review) => {
+                    signal.throwIfAborted();
+                    capability.editorialReviews.set(reviewKey, review);
+                    return review;
+                  })
+                  .finally(() => {
+                    capability.pendingEditorialReviews.delete(reviewKey);
+                  });
+                capability.pendingEditorialReviews.set(reviewKey, pending);
+              }
+              editorial = await pending;
             }
           }
+          signal.throwIfAborted();
           capability.screenplayQualityCheckRequired = false;
           return {
             ...(editorial ? { editorial } : {}),
