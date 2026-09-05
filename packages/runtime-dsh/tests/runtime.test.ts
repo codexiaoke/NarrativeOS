@@ -357,7 +357,8 @@ test('requires the screenplay skill to audit Canon continuity and repair the sav
   expect(skillDocument).toContain('技术失败不消耗返修次数');
   expect(skillDocument).toContain('先计算完整缺口');
   expect(skillDocument).toContain('不要每轮只试探性增加少量文字');
-  expect(skillDocument).toContain('人物必须已经在本集或此前正式故事中成立');
+  expect(skillDocument).toContain('已在本集或此前的正式故事、人物集状态中成立');
+  expect(skillDocument).toContain('只有后续集状态的人物不能提前引入');
   expect(skillDocument).toContain('每场都有唯一且稳定的 `sceneKey`');
   expect(skillDocument).toContain('逐字复制本集正式事件键并按因果顺序排列');
   expect(skillDocument).toContain('不要等工具逐项报错后才补这些必填项');
