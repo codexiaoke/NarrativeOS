@@ -301,7 +301,13 @@ export function realisticStorylineContent(): MainAgentStorylineDesignContent {
       predecessorEventKeys: index === 0 ? [] : [events[index - 1]!.eventKey],
       stakes: '原定车票、晚间休息与父亲最后一次工作的尊严无法毫无代价地兼得。',
       knowledgeChange: { audienceLearns: [event.after], characterUpdates: [], withheld: [] },
-      stateChanges: [{ kind: 'relationship', before: event.before, after: event.after }],
+      stateChanges: [
+        {
+          kind: index === 1 ? 'decision' : 'relationship',
+          before: event.before,
+          after: event.after,
+        },
+      ],
       episodeEndHook:
         index === events.length - 1 ? '工作结束，父女为下一次相见留下一个具体约定。' : null,
     })),
