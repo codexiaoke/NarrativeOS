@@ -775,9 +775,10 @@ export class DshRuntimeAdapter {
         toolBinding,
       );
       if (launch === undefined) throw new Error('DSH Runtime 尚未构建或不可用。');
-      const client = new DshJsonRpcClient(launch, (notification) =>
-        this.#handleNotification(slot, notification),
-      );
+      const client = new DshJsonRpcClient(launch, (notification) => {
+        // A disposed child may still emit buffered notifications while it shuts down.
+        if (slot.client === client) this.#handleNotification(slot, notification);
+      });
       slot.client = client;
       await client.initialize({
         cwd: this.#options.workspaceRoot,

@@ -28,6 +28,7 @@ interface JsonRpcFrame {
 }
 
 const STDERR_TAIL_LINES = 120;
+const CANCEL_TIMEOUT_MILLISECONDS = 2_000;
 
 /** Owns one newline-delimited DSH SDK JSON-RPC child process. */
 export class DshJsonRpcClient {
@@ -71,7 +72,7 @@ export class DshJsonRpcClient {
   }
 
   public async cancel(sessionId: string): Promise<void> {
-    await this.#request('session/cancel', { sessionId });
+    await this.#request('session/cancel', { sessionId }, CANCEL_TIMEOUT_MILLISECONDS);
   }
 
   public async executeCommand(sessionId: string, line: string): Promise<void> {
