@@ -234,7 +234,6 @@ interface ProjectCapability {
   } | null;
   screenplayQualityCheckRequired: boolean;
   screenplayRevisionFailures: number;
-  screenplaySaveAttempts: number;
   screenplayDrafts: Map<number, string>;
   seriesCastMissing: boolean | null;
   seriesContinuityCheckRequired: boolean;
@@ -246,7 +245,6 @@ interface ProjectCapability {
   readonly toolScopeRefreshers: Set<() => void>;
 }
 
-const MAX_SCREENPLAY_SAVE_ATTEMPTS = 5;
 const MAX_SCREENPLAY_REVISION_FAILURES = 3;
 
 interface ProjectMcpServerSession {
@@ -425,7 +423,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       screenplayContext: null,
       screenplayQualityCheckRequired: false,
       screenplayRevisionFailures: 0,
-      screenplaySaveAttempts: 0,
       screenplayDrafts: new Map(),
       seriesCastMissing: null,
       seriesContinuityCheckRequired: false,
@@ -470,7 +467,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.screenplayContext = null;
         capability.screenplayQualityCheckRequired = false;
         capability.screenplayRevisionFailures = 0;
-        capability.screenplaySaveAttempts = 0;
         capability.screenplayDrafts.clear();
         capability.seriesCastMissing = null;
         capability.seriesContinuityCheckRequired = false;
@@ -1571,7 +1567,8 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                 'authority',
                 'promise',
               ],
-              repairLoop: '首次保存后检查；每轮合并处理全部相关问题并重检，最多四轮返修。',
+              repairLoop:
+                '首次保存后检查；按正文证据合并返修并重检，直到结构和独立审稿达到交付条件。',
             },
             story: {
               ending: context.story.current.content.completeStory.ending,
@@ -1607,15 +1604,12 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.revise_episode',
       {
         description:
-          '只修改已经存在的某一集正式剧本。必须先调用一次 screenplay.get_context。修改动作、对白或表演时，优先从最近一次 screenplay.check_quality 返回的 currentEpisode.revisionTargets 逐字复制 sceneKey、kind 与 currentText 作为稳定定位；elementId 可省略，不要猜测或截断 UUID。只在 updates 提交变化字段；修改场景字段时使用稳定 sceneKey。同一轮质量检查指出的多场同类问题必须合并成一次修改提交，不要逐场各调用一次。服务端保留其他场景、元素、对白文字、顺序和数量后原子保存新正式版本。增删、重排场景或元素、整集重写时使用 screenplay.save_episode。每次成功保存后工具会返回新的 currentEpisode，但仍必须先调用 screenplay.check_quality，工具层会阻止连续保存未质检版本；与完整保存共用“首次保存加四轮返修”五次成功保存上限，技术失败不消耗次数。连续三次局部修改技术失败后必须停止猜测，改用完整保存提交当前正式正文与修复，或准确报告问题；每次正式版本使用不同且稳定的 changeKey。',
+          '只修改已经存在的某一集正式剧本。必须先调用一次 screenplay.get_context。修改动作、对白或表演时，优先从最近一次 screenplay.check_quality 返回的 currentEpisode.revisionTargets 逐字复制 sceneKey、kind 与 currentText 作为稳定定位；elementId 可省略，不要猜测或截断 UUID。只在 updates 提交变化字段；修改场景字段时使用稳定 sceneKey。同一轮质量检查指出的多场同类问题必须合并成一次修改提交，不要逐场各调用一次。服务端保留其他场景、元素、对白文字、顺序和数量后原子保存新正式版本。增删、重排场景或元素、整集重写时使用 screenplay.save_episode。每次成功保存后工具会返回新的 currentEpisode，但仍必须先调用 screenplay.check_quality，工具层会阻止连续保存未质检版本；已检查版本的有效返修可以继续。连续三次局部修改技术失败后必须停止猜测，改用完整保存提交当前正式正文与修复，或准确报告问题；每次正式版本使用不同且稳定的 changeKey。',
         inputSchema: screenplayReviseEpisodeArgumentsSchema.shape,
       },
       async (arguments_) =>
         runTool(async () => {
-          assertScreenplaySaveAvailable(
-            capability.screenplaySaveAttempts,
-            capability.screenplayQualityCheckRequired,
-          );
+          assertScreenplaySaveAvailable(capability.screenplayQualityCheckRequired);
           assertScreenplayRevisionRetryAvailable(capability.screenplayRevisionFailures);
           const context = capability.screenplayContext;
           if (context === null) {
@@ -1655,7 +1649,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             throw error;
           }
           capability.screenplayRevisionFailures = 0;
-          capability.screenplaySaveAttempts += 1;
           capability.screenplayQualityCheckRequired = true;
           const currentEpisode = await refreshScreenplayCapability(
             capability,
@@ -1666,10 +1659,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             ...result,
             currentEpisode,
             nextRequiredAction: '调用 screenplay.check_quality 审查刚保存的正式版本。',
-            remainingRepairAttempts: Math.max(
-              0,
-              MAX_SCREENPLAY_SAVE_ATTEMPTS - capability.screenplaySaveAttempts,
-            ),
           };
         }),
     );
@@ -1677,15 +1666,12 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.save_episode',
       {
         description:
-          '仅在当前可见主 Agent 已加载 screenplay-writing 技能并调用一次 screenplay.get_context 后使用。用于首次创建、增删或重排场景/元素、整体重写；普通局部修改使用 screenplay.revise_episode。按正式故事线因果顺序提交某一集完整可读、可表演的文学剧本。场数由目标时长和戏剧功能决定，不设固定四场或六场上限。每场提供唯一 sceneKey 和 storylineEventKeys，并具备进入状态、目标、阻力、行动与反作用、转折、可观察结果和退出状态；支持一个事件跨多场或一场承载多个连续事件。每场包含可见动作、自然可表演对白、结构化内外景、地点和时段，并使用正式 characterKey 标记对白和表演人物。标题、目标、进入/退出状态和转折由正式上游内容锁定的部分必须保留；逐场 summary、entryText、exitText 必须与本场实际元素一致，不能提前复制事件最终结果。只允许使用 informationBoundary 和 Canon Revision 中当前集可用的信息，严禁提前写入后续集首次揭示的事实、证据、道具或关系变化。文学剧本不得混入景别、运镜、分镜或生成提示词。保存后立即形成版本化正式创作文档并返回 currentEpisode，随后必须先调用 screenplay.check_quality 审查实际保存版本，工具层会阻止连续保存未质检版本；不创建后台任务、子 Agent、待确认候选，也不创建下一集或其他集。每轮最多首次保存加四轮返修的五次成功保存，技术失败不消耗次数，每次版本使用不同且稳定的 changeKey。',
+          '仅在当前可见主 Agent 已加载 screenplay-writing 技能并调用一次 screenplay.get_context 后使用。用于首次创建、增删或重排场景/元素、整体重写；普通局部修改使用 screenplay.revise_episode。按正式故事线因果顺序提交某一集完整可读、可表演的文学剧本。场数由目标时长和戏剧功能决定，不设固定四场或六场上限。每场提供唯一 sceneKey 和 storylineEventKeys，并具备进入状态、目标、阻力、行动与反作用、转折、可观察结果和退出状态；支持一个事件跨多场或一场承载多个连续事件。每场包含可见动作、自然可表演对白、结构化内外景、地点和时段，并使用正式 characterKey 标记对白和表演人物。标题、目标、进入/退出状态和转折由正式上游内容锁定的部分必须保留；逐场 summary、entryText、exitText 必须与本场实际元素一致，不能提前复制事件最终结果。只允许使用 informationBoundary 和 Canon Revision 中当前集可用的信息，严禁提前写入后续集首次揭示的事实、证据、道具或关系变化。文学剧本不得混入景别、运镜、分镜或生成提示词。保存后立即形成版本化正式创作文档并返回 currentEpisode，随后必须先调用 screenplay.check_quality 审查实际保存版本，工具层会阻止连续保存未质检版本；不创建后台任务、子 Agent、待确认候选，也不创建下一集或其他集。有效返修可以继续，每次版本使用不同且稳定的 changeKey。',
         inputSchema: screenplaySaveEpisodeArgumentsSchema.shape,
       },
       async (arguments_) =>
         runTool(async () => {
-          assertScreenplaySaveAvailable(
-            capability.screenplaySaveAttempts,
-            capability.screenplayQualityCheckRequired,
-          );
+          assertScreenplaySaveAvailable(capability.screenplayQualityCheckRequired);
           const context = capability.screenplayContext;
           if (context === null) {
             throw new ProjectAgentToolError(
@@ -1703,7 +1689,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             arguments_,
             context.expectedCurrentVersionId,
           );
-          capability.screenplaySaveAttempts += 1;
           capability.screenplayQualityCheckRequired = true;
           const currentEpisode = await refreshScreenplayCapability(
             capability,
@@ -1714,10 +1699,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             ...result,
             currentEpisode,
             nextRequiredAction: '调用 screenplay.check_quality 审查刚保存的正式版本。',
-            remainingRepairAttempts: Math.max(
-              0,
-              MAX_SCREENPLAY_SAVE_ATTEMPTS - capability.screenplaySaveAttempts,
-            ),
           };
         }),
     );
@@ -1725,7 +1706,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.check_quality',
       {
         description:
-          '审查刚刚保存的正式剧本版本，而不是保存前草稿。返回当前集的时长、问题证据、独立审读和 repairTargets 场景索引。需要返修时 begin_draft 会复制这份正式正文并返回准确原文；read_draft 可按需读取全文，质检不重复回传整篇剧本。当前集 P0/P1，以及重复、表演层、对白功能、钩子一致性类 P2 都必须修复并重检；episodeReport.status=ready 或界面显示“质量就绪”都不代表通过。全剧未写完是全局覆盖问题，不阻止单集验收。只有 episodeAccepted=true 才能向用户声称本集完成。',
+          '审查刚刚保存的正式剧本版本，而不是保存前草稿。返回当前集的时长、问题证据、独立审读和 repairTargets 场景索引。需要返修时 begin_draft 会复制这份正式正文并返回准确原文；read_draft 可按需读取全文，质检不重复回传整篇剧本。当前集 P0/P1 必须修复并重检；P2 字面线索交由独立审稿核实，确认实质问题才返修。episodeReport.status=ready 或界面显示“质量就绪”只代表结构就绪，仍需独立审稿接受。全剧未写完是全局覆盖问题，不阻止单集验收。只有 episodeAccepted=true 才能向用户声称本集完成。',
         inputSchema: {},
       },
       async () =>
@@ -1777,7 +1758,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           const repairRequired =
             episodeFindings.some((finding) => finding.severity !== 'P2') ||
             episodeReport?.status !== 'ready';
-          capability.screenplayQualityCheckRequired = false;
           let editorial: ScreenplayEditorialReview | undefined;
           if (!repairRequired && this.#reviewScreenplay) {
             // Review the actual saved version in a fresh model context. Re-reading
@@ -1796,6 +1776,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               capability.editorialReviews.set(reviewKey, editorial);
             }
           }
+          capability.screenplayQualityCheckRequired = false;
           return {
             ...(editorial ? { editorial } : {}),
             episodeNumber,
@@ -1812,10 +1793,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               repairRequired || editorial?.accepted === false
                 ? '根据问题证据返修；begin_draft 复制当前正式版本并返回准确原文，read_draft 可读取草稿全文。'
                 : '核对用户要求，交付已保存的剧本。',
-            remainingRepairAttempts: Math.max(
-              0,
-              MAX_SCREENPLAY_SAVE_ATTEMPTS - capability.screenplaySaveAttempts,
-            ),
             globalFindings: context.screenplayQuality.findings.filter(
               (finding) => finding.episodeNumber === null,
             ),
@@ -2353,10 +2330,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                     nextRequiredAction: '核对刚保存的故事线。',
                   };
                 } else {
-                  assertScreenplaySaveAvailable(
-                    capability.screenplaySaveAttempts,
-                    capability.screenplayQualityCheckRequired,
-                  );
+                  assertScreenplaySaveAvailable(capability.screenplayQualityCheckRequired);
                   const base = draft.base as { expectedCurrentVersionId: string | null };
                   const screenplay = mainAgentScreenplayEpisodeDraftSchema.parse(content);
                   if (screenplay.episodeNumber !== capability.screenplayContext?.episodeNumber)
@@ -2368,7 +2342,6 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                     { ...screenplay, changeKey: draft.changeKey, instruction: draft.instruction },
                     base.expectedCurrentVersionId,
                   );
-                  capability.screenplaySaveAttempts++;
                   capability.screenplayQualityCheckRequired = true;
                   // The formal write already succeeded. A follow-up read must not turn it into
                   // a failed save or force the model to submit the same content again.
@@ -3048,16 +3021,7 @@ function compactEpisodeHistory<T extends { readonly episodeNumber: number }>(
   return baseline === undefined ? visible : [baseline, ...visible];
 }
 
-export function assertScreenplaySaveAvailable(
-  successfulSaveCount: number,
-  qualityCheckRequired: boolean,
-): void {
-  if (successfulSaveCount >= MAX_SCREENPLAY_SAVE_ATTEMPTS) {
-    throw new ProjectAgentToolError(
-      'SCREENPLAY_SAVE_RETRY_LIMIT_REACHED',
-      '本轮已完成首次保存和四轮返修。请停止重试并向用户说明仍未通过的问题。',
-    );
-  }
+export function assertScreenplaySaveAvailable(qualityCheckRequired: boolean): void {
   if (qualityCheckRequired) {
     throw new ProjectAgentToolError(
       'SCREENPLAY_QUALITY_CHECK_REQUIRED',
@@ -3070,7 +3034,7 @@ export function assertScreenplayRevisionRetryAvailable(failureCount: number): vo
   if (failureCount >= MAX_SCREENPLAY_REVISION_FAILURES) {
     throw new ProjectAgentToolError(
       'SCREENPLAY_REVISION_TECHNICAL_RETRY_LIMIT_REACHED',
-      '局部修改已连续三次技术失败。不要继续猜测元素 ID；请改用 screenplay.save_episode 提交当前完整正文与修复，或停止并准确说明问题。',
+      '局部修改已连续三次技术失败。请从 screenplay.read_draft 核对原文，使用 screenplay.write_scene 修正整场，再通过 screenplay.commit_draft 提交；无法修复时准确说明问题。',
     );
   }
 }

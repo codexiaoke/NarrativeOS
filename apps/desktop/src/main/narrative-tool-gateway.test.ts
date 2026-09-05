@@ -584,6 +584,28 @@ describe('NarrativeToolGateway', () => {
       expect(checked.ledgers.length).toBeGreaterThan(0);
       for (const ledger of checked.ledgers) expect(ledger).not.toHaveProperty('evidence');
       expect(checked.nextRequiredAction).toContain('begin_draft');
+      // A successful revision is progress, not a failed retry. Continue beyond
+      // the former five-save cap while requiring a check between versions.
+      for (let version = 3; version <= 6; version++) {
+        const continued = await call('screenplay.begin_draft', {
+          changeKey: `revision-${version}`,
+          instruction: '继续调整对白，保存后检查。',
+          episodeNumber: 1,
+        });
+        await call('screenplay.set_dialogue', {
+          draftId: continued.draftId,
+          sceneKey: 'darkroom',
+          position: 2,
+          text:
+            version === 6
+              ? '底片留下。我自己查。'
+              : `这卷底片由我保管。第${version}次查看也不会交给你。`,
+        });
+        expect(await call('screenplay.commit_draft', { draftId: continued.draftId })).toMatchObject(
+          { formalSaved: true, currentEpisode: { version } },
+        );
+        await call('screenplay.check_quality', { episodeNumber: 1 });
+      }
       const nextDraft = await call('screenplay.begin_draft', {
         changeKey: 'script-after-review',
         instruction: '根据审查结果继续修改',
@@ -666,14 +688,15 @@ describe('NarrativeToolGateway', () => {
   });
 
   it('requires quality review between successful screenplay saves without charging failures', () => {
-    expect(() => assertScreenplaySaveAvailable(1, false)).not.toThrow();
-    expect(() => assertScreenplaySaveAvailable(1, true)).toThrowError(/screenplay\.check_quality/u);
-    expect(() => assertScreenplaySaveAvailable(5, false)).toThrowError(/首次保存和四轮返修/u);
+    expect(() => assertScreenplaySaveAvailable(false)).not.toThrow();
+    expect(() => assertScreenplaySaveAvailable(true)).toThrowError(/screenplay\.check_quality/u);
   });
 
   it('stops repeated local-revision technical failures before the agent loops forever', () => {
     expect(() => assertScreenplayRevisionRetryAvailable(2)).not.toThrow();
-    expect(() => assertScreenplayRevisionRetryAvailable(3)).toThrowError(/完整正文/u);
+    expect(() => assertScreenplayRevisionRetryAvailable(3)).toThrowError(
+      /screenplay\.write_scene/u,
+    );
   });
 
   it('reconstructs an existing formal script as save-ready main-agent content', () => {

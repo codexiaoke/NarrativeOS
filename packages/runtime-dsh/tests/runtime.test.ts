@@ -350,11 +350,12 @@ test('requires the screenplay skill to audit Canon continuity and repair the sav
   expect(skillDocument).toContain('保存后的正式版本');
   expect(skillDocument).toContain('P0 或可修复 P1');
   expect(skillDocument).toContain('episodeAccepted=true');
-  expect(skillDocument).toContain('首次保存 + 四轮返修');
+  expect(skillDocument).toContain('有效返修可以继续，不按成功保存次数中止');
   expect(skillDocument).toContain('程序复制正式底稿');
   expect(skillDocument).toContain('失败时修正同一草稿后重试');
   expect(skillDocument).toContain('不得连续保存两个未经质检的版本');
-  expect(skillDocument).toContain('技术失败不消耗返修次数');
+  expect(skillDocument).toContain('连续相同技术错误必须停止盲试');
+  expect(skillDocument).toContain('P2 是待审线索');
   expect(skillDocument).toContain('先计算完整缺口');
   expect(skillDocument).toContain('不要每轮只试探性增加少量文字');
   expect(skillDocument).toContain('已在本集或此前的正式故事、人物集状态中成立');
