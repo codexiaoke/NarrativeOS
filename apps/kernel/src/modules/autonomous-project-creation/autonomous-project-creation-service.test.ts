@@ -181,7 +181,7 @@ describe('AutonomousProjectCreationService', () => {
     const originalBlock = prototype.block;
     const originalClose = prototype.close;
     const originalGet = prototype.getExecution;
-    let blockedRepository: SqliteAutonomousProjectCreationRepository | undefined;
+    const blockedRepositories = new WeakSet<SqliteAutonomousProjectCreationRepository>();
     let releaseTail!: () => void;
     let tailStarted!: () => void;
     let resumeRead!: () => void;
@@ -199,13 +199,13 @@ describe('AutonomousProjectCreationService', () => {
       this: SqliteAutonomousProjectCreationRepository,
       input,
     ) {
-      blockedRepository = this;
+      blockedRepositories.add(this);
       return originalBlock.call(this, input);
     });
     const closeSpy = vi.spyOn(prototype, 'close').mockImplementation(async function (
       this: SqliteAutonomousProjectCreationRepository,
     ) {
-      if (this === blockedRepository) {
+      if (blockedRepositories.has(this)) {
         tailStarted();
         await tailGate;
       }
