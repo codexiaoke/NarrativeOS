@@ -6,6 +6,7 @@ import {
   createFactualFocusControls,
   checkFactualFocusFinding,
   expectedConstraintConflictsDetected,
+  factualFocusLines,
 } from './factual-focus';
 
 it('preserves the full retained screenplay and only removes the passenger violation in its paired control', async () => {
@@ -29,16 +30,22 @@ it('preserves the full retained screenplay and only removes the passenger violat
   );
   const output = {
     status: 'contradicted' as const,
-    evidenceQuotes: ['几个乘客下船——是之前过来的，现在回去。'],
+    evidenceLineNumbers: [
+      factualFocusLines(bad!.text).findIndex((line) => line.includes('几个乘客下船')) + 1,
+    ],
     explanation: '引入了额外乘客。',
   };
   expect(Object.values(checkFactualFocusFinding(bad!, output)).every(Boolean)).toBe(true);
   expect(
-    checkFactualFocusFinding(bad!, { ...output, evidenceQuotes: ['几个乘客下船并买了船票。'] }),
-  ).toMatchObject({ quotesGrounded: false });
+    checkFactualFocusFinding(bad!, { ...output, evidenceLineNumbers: [100000] }),
+  ).toMatchObject({ referencesResolved: false, relevantEvidence: false });
+  expect(checkFactualFocusFinding(bad!, { ...output, evidenceLineNumbers: [1] })).toMatchObject({
+    referencesResolved: true,
+    relevantEvidence: false,
+  });
   expect(checkFactualFocusFinding(corrected!, output)).toMatchObject({
     factualDiscrimination: false,
-    quotesGrounded: false,
+    referencesResolved: true,
   });
   expect(checkFactualFocusFinding(bad!, { ...output, status: 'consistent' })).toMatchObject({
     factualDiscrimination: false,
