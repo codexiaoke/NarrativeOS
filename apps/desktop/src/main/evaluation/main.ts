@@ -26,6 +26,7 @@ import { startKernel } from '../kernel-runtime';
 import { LocalWebService } from '../local-web-service';
 import { NarrativeToolGateway } from '../narrative-tool-gateway';
 import { storyContent, characterContent, storylineContent } from './fixtures';
+import { reviewScreenplay } from './editorial-review';
 
 const configSchema = z.object({
   credentialRoot: z.string(),
@@ -113,7 +114,9 @@ async function run() {
       resolveSystemProxy: (url) => session.defaultSession.resolveProxy(url),
     });
     await web.start();
-    gateway = new NarrativeToolGateway(kernel.client, logger, modelProvider);
+    gateway = new NarrativeToolGateway(kernel.client, logger, modelProvider, {
+      draftRoot: path.join(root, 'drafts'),
+    });
     await gateway.start();
     runtime = new DshRuntimeAdapter({
       onAgentRuntimeFailure: (failure) =>
@@ -296,10 +299,38 @@ async function run() {
           checks.storyPreserved =
             before.story?.current.versionId === after.story?.current.versionId;
         }
-        if (name === 'writing')
+        let editorial: Awaited<ReturnType<typeof reviewScreenplay>> | undefined;
+        if (name === 'writing') {
           checks.scriptSaved = after.screenplays.some(
             (script) => script.current.content.scenes.length > 0,
           );
+          const quality = after.screenplayQuality.episodeReports.find(
+            (item) => item.episodeNumber === 1,
+          );
+          checks.durationInRange =
+            quality !== undefined &&
+            quality.estimatedDurationSeconds >= 510 &&
+            quality.estimatedDurationSeconds <= 690;
+          checks.continuityPassed = quality?.status === 'ready';
+          const qualityResult = caseEvents.findLast(
+            (event) =>
+              event.type === 'tool.completed' &&
+              !event.failed &&
+              event.output?.includes('"episodeAccepted"'),
+          );
+          checks.savedQualityAccepted =
+            qualityResult?.type === 'tool.completed' &&
+            JSON.parse(qualityResult.output ?? '{}').episodeAccepted === true;
+          if (checks.scriptSaved) {
+            console.log('[editorial] reading the saved screenplay in an independent context');
+            try {
+              editorial = await reviewScreenplay(runtime, settings, prompt, after);
+            } catch (error) {
+              failure = error instanceof Error ? error.message : String(error);
+            }
+          }
+          checks.editorialAccepted = editorial?.accepted === true;
+        }
         const report = {
           name,
           repeat: repeat + 1,
@@ -312,6 +343,7 @@ async function run() {
           checks,
           passed: Object.values(checks).every(Boolean),
           finalText,
+          editorial,
           before,
           after,
           projectSettings,

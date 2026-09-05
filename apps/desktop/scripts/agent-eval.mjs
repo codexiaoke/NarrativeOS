@@ -1,5 +1,5 @@
 import { builtinModules, createRequire } from 'node:module';
-import { cp, mkdtemp, mkdir, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, symlink, writeFile, readFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -108,3 +108,17 @@ process.exitCode = await new Promise((resolve, reject) => {
   child.once('exit', (code) => resolve(code ?? 1));
 });
 console.log(`Reports retained at ${path.join(root, 'report.json')}`);
+try {
+  const config = JSON.parse(await readFile(configPath, 'utf8'));
+  const report = JSON.parse(await readFile(path.join(root, 'report.json'), 'utf8'));
+  if (
+    report.reports.length !== config.cases.length * config.repetitions ||
+    !report.reports.every((item) => item.passed)
+  ) {
+    process.exitCode = 1;
+    console.error('Evaluation incomplete or failed; inspect the retained report.');
+  }
+} catch {
+  process.exitCode = 1;
+  console.error('Evaluation did not produce a complete report.');
+}
