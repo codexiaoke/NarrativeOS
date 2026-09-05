@@ -1,6 +1,5 @@
 import type { WebAccessBridge } from '@narrativeos/contracts';
 import type { RuntimeWebResult } from '@narrativeos/runtime-contracts';
-import { WebBlock } from '@narrativeos/dsh-webui/primitives';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { AssistantMarkdown } from '@narrativeos/dsh-webui/conversation/AssistantMarkdown';
@@ -1157,8 +1156,6 @@ function AssistantMessage({ message }: { readonly message: ConversationMessage }
           );
         }
         if (item.kind === 'tool') {
-          if (item.web && item.status === 'complete')
-            return <WebBlock key={item.id} {...item.web} />;
           return (
             <DshActivityCard
               details={toolDetails(item)}
@@ -1937,7 +1934,8 @@ function toolDetails(
     const skillName = item.input?.name;
     return typeof skillName === 'string' ? [{ label: '技能', value: skillName }] : [];
   }
-  if (isNarrativeProjectTool(item.name)) return [];
+  if (isNarrativeProjectTool(item.name) || item.name === 'web_search' || item.name === 'web_fetch')
+    return [];
   return [
     { label: 'Input', value: formatValue(item.input) },
     { label: 'Output', value: item.output ?? '' },
