@@ -49,6 +49,7 @@ const context = {
 const good = {
   canonChecks: ['规则与正文对应证据', '人物与道具对应证据', '结局选择与代价对应证据'],
   canonConflicts: [],
+  uncertainties: [],
   dramaticDrive: 4,
   characterVoice: 4,
   causality: 4,
@@ -117,6 +118,26 @@ describe('independent screenplay review', () => {
     expect(
       await reviewScreenplay({ handleAgentRuntimeRequest }, settings, '写完整剧本', context),
     ).toMatchObject({ accepted: false, averageScore: 4, criticalProblems: [] });
+  });
+  it('preserves uncertain interpretations without treating them as confirmed contradictions', async () => {
+    const handleAgentRuntimeRequest = vi.fn(async (input: unknown) => {
+      const request = agentRuntimeExecuteRequestSchema.parse(input);
+      return {
+        ok: true as const,
+        operation: 'agent-runtime.execute' as const,
+        requestId: request.requestId,
+        result: {
+          output: { ...good, uncertainties: ['场间是否省略时间尚不明确，设定没有限定。'] },
+          stopReason: 'completed' as const,
+        },
+      };
+    });
+    expect(
+      await reviewScreenplay({ handleAgentRuntimeRequest }, settings, '写完整剧本', context),
+    ).toMatchObject({
+      accepted: true,
+      uncertainties: ['场间是否省略时间尚不明确，设定没有限定。'],
+    });
   });
   it('does not start a review after cancellation', async () => {
     const abort = new AbortController();

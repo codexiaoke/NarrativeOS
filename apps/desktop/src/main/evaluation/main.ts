@@ -30,6 +30,7 @@ import { reviewScreenplay } from '../screenplay-editorial-review';
 import { evaluateIntentMatrix } from './intent-matrix';
 import { evaluateProjectCreation } from './project-creation';
 import { evaluateProseControl } from './prose-control';
+import { evaluateEditorialControls } from './editorial-controls';
 
 const configSchema = z.object({
   credentialRoot: z.string(),
@@ -49,6 +50,7 @@ const configSchema = z.object({
       'project-creation',
       'editorial',
       'prose-control',
+      'editorial-controls',
     ]),
   ),
   repetitions: z.number().int().min(1).max(20),
@@ -181,6 +183,25 @@ async function run() {
       for (const name of config.cases) {
         const started = Date.now();
         console.log(`[case] ${name} ${repeat + 1}`);
+        if (name === 'editorial-controls') {
+          const source = JSON.parse(
+            await readFile(
+              path.join(
+                config.projectRoot,
+                'docs/evaluations/2026-09-06/samples/clock-previously-accepted.json',
+              ),
+              'utf8',
+            ),
+          );
+          const result = await evaluateEditorialControls(
+            runtime,
+            settings,
+            seriesCreativeDocumentContextSchema.parse(source.reports[0].after),
+          );
+          reports.push({ name, repeat: repeat + 1, elapsedMs: Date.now() - started, ...result });
+          await save();
+          continue;
+        }
         if (name === 'prose-control') {
           let result: Awaited<ReturnType<typeof evaluateProseControl>> | undefined;
           let failure: string | undefined;
