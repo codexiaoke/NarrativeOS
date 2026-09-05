@@ -1451,7 +1451,7 @@ describe('NarrativeToolGateway', () => {
       (tool) => tool.name === 'screenplay.check_quality',
     )?.description;
     expect(screenplayQualityDescription).toContain('repairTargets');
-    expect(screenplayQualityDescription).toContain('P2 都必须修复并重检');
+    expect(screenplayQualityDescription).toContain('P2 字面线索交由独立审稿核实');
     expect(screenplayQualityDescription).toContain('episodeAccepted=true');
     const screenplayRevisionSchema = catalog.tools.find(
       (tool) => tool.name === 'screenplay.revise_episode',
