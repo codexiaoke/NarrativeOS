@@ -165,43 +165,14 @@ const LOOPBACK_SETTINGS: TextModelSettings = {
   updatedAt: '2026-08-29T00:00:00.000Z',
 };
 
-test('keeps the base prompt focused on dynamic skills and formal writes', () => {
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('动态 Skill');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('激活对应的 NarrativeOS 工具组');
+test('keeps task intent, tool availability and creative methods separate', () => {
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('咨询、调研、审查只交付分析');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('工具能力由宿主在任务开始时独立提供');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('可组合多个相关技能');
   expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('正式创作文档是作品真相源');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
-    '用户从点子出发要求创作、修改或重构正式故事、完整故事、故事大纲、主题表达或作品立场时选择 original-series-development',
-  );
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('检查只是该技能内的验收步骤');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
-    '只有用户要修改人物档案中的单集行动、认知、资源或关系状态',
-  );
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
-    '用户要求设计人物形象、装造、三视图、定妆图、角色图片提示词或修改某张人物图提示词时选择 character-visual-development',
-  );
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
-    '用户要求把已有提示词真实生成图片或视频、查看进度、取消、重试或采用候选时选择 media-generation',
-  );
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
-    '询问 ComfyUI 连接、生成服务、工作流、预设、提示词模板、生成准备',
-  );
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('“先不要生成”不是写入授权');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain(
-    '明确要求恢复人物视觉历史版本时选择 character-visual-development',
-  );
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('要求补时长、补场、扩写、重写、返修');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('即使用户把剧本口语化称为“剧情”');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('结合“已写内容、时长、场次、对白、表演”等对象判断');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('必须在同一回合调用领域工具');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('即使用户只说“继续”也必须重新加载和激活技能');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('nextRequiredAction');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('每个用户回合只加载并激活一个');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('禁止手写、拼接或猜测');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('不得创建子 Agent、后台生成、候选采用或轮询任务');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('没有真实工具成功返回时，不得声称已经完成');
-  expect(MAIN_AGENT_SYSTEM_PROMPT).not.toMatch(
-    /story\.save_design|characters\.save_design|storyline\.save_design|screenplay\.save_episode/u,
-  );
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('单部和系列末集必须完成中心冲突');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).toContain('确定性检查通过只代表结构和连续性通过');
+  expect(MAIN_AGENT_SYSTEM_PROMPT).not.toContain('每个用户回合只加载并激活一个');
 });
 
 test('distinguishes read-only generation questions from explicit write requests', () => {
@@ -329,7 +300,7 @@ test('keeps packaged skill manifests synchronized with the runtime whitelist', a
         : 1,
     });
     expect(skillDocument).toContain(`name: ${skillName}`);
-    expect(skillDocument).toContain(`\`name: ${skillName}\``);
+    expect(skillDocument).toContain('技能只提供创作方法');
   }
 });
 
@@ -338,7 +309,7 @@ test('requires the screenplay skill to audit Canon continuity and repair the sav
   const skillDocument = await readFile(new URL('SKILL.md', skillRoot), 'utf8');
 
   expect(skillDocument).toContain('知识图谱快照、Canon Revision、七类连续性约束');
-  expect(skillDocument).toContain('前 0—8 秒');
+  expect(skillDocument).toContain('单部作品或系列终集完成中心冲突');
   expect(skillDocument).toContain('单集十问');
   expect(skillDocument).toContain('保存后的正式版本');
   expect(skillDocument).toContain('P0 或可修复 P1');
@@ -366,17 +337,17 @@ test('requires the continuity skill to use screenplay findings without inventing
   expect(skillDocument).toContain('只要存在任何 P0/P1 或审计错误，就必须明确说“未通过”');
 });
 
-test('requires original series development to follow deterministic stages without loops', async () => {
+test('allows story development to continue toward the requested screenplay', async () => {
   const skillRoot = new URL(
     '../../../resources/dsh/skills/original-series-development/',
     import.meta.url,
   );
   const skillDocument = await readFile(new URL('SKILL.md', skillRoot), 'utf8');
 
-  expect(skillDocument).toContain('Every new user message starts a new tool turn');
-  expect(skillDocument).toContain('`nextRequiredAction`');
-  expect(skillDocument).toContain('load and activate only this Skill once');
-  expect(skillDocument).toContain('Never type, construct, shorten, or guess');
+  expect(skillDocument).toContain('工具定义已由宿主加载');
+  expect(skillDocument).toContain('Re-read after an upstream change');
+  expect(skillDocument).toContain('continue with episode-storyline and screenplay-writing');
+  expect(skillDocument).toContain('不能从旧对话拼写工具名');
   expect(skillDocument).toContain('同一人物同一集只保留一个状态节点');
   expect(skillDocument).toContain('重试 commit_draft 一次');
 });
@@ -721,7 +692,7 @@ test('switches to a non-DeepSeek Provider and projects DSH reasoning, tool, suba
     await completed;
 
     expect(projectTools.beginTurn).toHaveBeenCalledTimes(2);
-    expect(projectTools.activateSkill).toHaveBeenCalledWith('character-refinement');
+    expect(projectTools.activateSkill).not.toHaveBeenCalled();
 
     expect(events).toEqual(
       expect.arrayContaining([

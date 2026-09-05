@@ -201,10 +201,22 @@ describe('NarrativeToolGateway', () => {
       detail: '',
     });
     const client = await connect(binding);
+    const initialCatalog = await client.listTools();
+    expect(
+      initialCatalog.tools.some(
+        (tool) =>
+          tool.name === 'characters.add_character' &&
+          tool.description &&
+          tool.inputSchema.properties?.name,
+      ),
+    ).toBe(true);
     await client.callTool({
       name: 'skill.activate',
       arguments: { name: 'original-series-development' },
     });
+    expect(await client.listTools()).toEqual(initialCatalog);
+    await client.callTool({ name: 'skill.activate', arguments: { name: 'screenplay-writing' } });
+    expect(await client.listTools()).toEqual(initialCatalog);
     const names = (await client.listTools()).tools.map((tool) => tool.name);
     expect(names).toContain('cast.begin_draft');
     expect(names).not.toContain('story.commit_draft');

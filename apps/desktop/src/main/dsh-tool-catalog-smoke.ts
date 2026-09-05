@@ -29,8 +29,8 @@ export async function smokeShippedDshToolCatalog(gateway: NarrativeToolGateway, 
         const step = requests++ % 4;
         let call: { name: string; arguments: Record<string, unknown> } | undefined;
         if (step === 0) {
-          // Each new user turn must start fresh, even though conversation history retains old tools.
-          assert(!names.includes(narrativeCallableToolName('characters.update_character')));
+          // All task tools and their schemas must be available before any skill activation.
+          assert(names.includes(narrativeCallableToolName('characters.update_character')));
           assert(names.includes(narrativeCallableToolName('tool.describe')));
           call = {
             name: narrativeCallableToolName('skill.activate'),
@@ -145,6 +145,19 @@ export async function smokeShippedDshToolCatalog(gateway: NarrativeToolGateway, 
     updatedAt: '2026-09-05T00:00:00.000Z',
   };
   const runtime = new DshRuntimeAdapter({
+    taskPlanner: {
+      async plan({ text }) {
+        return {
+          objective: text,
+          mode: 'edit',
+          deliverable: 'characters',
+          writeDomains: ['characters'],
+          authorizationQuote: text,
+          continuesPrevious: false,
+          constraints: [],
+        };
+      },
+    },
     credentialResolver: { resolve: async () => 'local-test-only' },
     dataRoot: join(root, 'data'),
     workspaceRoot: root,

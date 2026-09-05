@@ -554,7 +554,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'skill.activate',
       {
         description:
-          '在当前回合加载完动态 Skill 后立即调用，仅开放该 Skill 声明的 NarrativeOS 工具组。每个用户回合只接受首次激活；后续阶段继续使用同一 Skill 返回的当前可调用工具，不得切换或重复激活。',
+          '兼容入口：返回当前任务已加载的准确工具目录。技能是创作方法，此调用不改变任务工具或写入范围；正常任务可直接调用已有工具，无需激活。',
         inputSchema: narrativeSkillActivationArgumentsSchema.shape,
       },
       async ({ name }) => {
@@ -620,7 +620,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             available: false,
             activeSkill: capability.activeSkill ?? null,
             message:
-              '该工具不在当前目录中。新回合先加载并激活技能；已激活时只使用当前开放工具，不切换技能或猜测别名。',
+              '该工具不在当前任务目录中。请使用返回目录中的完整定义，不沿用旧名、猜测别名或扩大当前任务。',
             activationCallableName: narrativeCallableToolName('skill.activate'),
             callableTools: [...registeredTools]
               .filter(([, tool]) => tool.enabled)
@@ -1131,7 +1131,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       },
       async (arguments_) =>
         runTool(async () => {
-          assertStorylineContextAvailable(capability.storylineContextRead);
+          if (!capability.task) assertStorylineContextAvailable(capability.storylineContextRead);
           const context = await mainAgentStoryline.readContext();
           const storylineDesign = await mainAgentStoryline.getDesign();
           const view = createStorylineContextView(storylineDesign, arguments_.focusEpisodeNumbers);
@@ -3083,6 +3083,7 @@ function seriesContextNextRequirement(context: SeriesCreativeDocumentContext) {
 function originalSeriesNextRequiredAction(
   capability: ProjectCapability,
 ): OriginalSeriesNextRequiredAction | undefined {
+  if (capability.task) return undefined;
   if (capability.activeSkill !== 'original-series-development') return undefined;
   if (!capability.seriesContextRead) return 'read_context';
   if (capability.seriesStoryExists === false) return 'create_story';
@@ -3108,6 +3109,12 @@ function originalSeriesNextRequiredStatus(action: OriginalSeriesNextRequiredActi
 }
 
 function scopedProjectToolNames(capability: ProjectCapability): Set<string> | undefined {
+  if (capability.task) {
+    // The complete schema set is fixed before the MCP client connects. Loading a
+    // writing method cannot hide, rename, or grant tools during a model turn.
+    const modern = NARRATIVE_SKILL_NAMES.flatMap((name) => [...narrativeSkillToolNames(name)]);
+    return new Set(modern.filter((name) => taskAllowsTool(capability.task!, name)));
+  }
   if (capability.activeSkill === undefined) return undefined;
   if (capability.activeSkill === null)
     return new Set<string>(capability.allowProjectCreation ? ['project.create'] : []);
@@ -3129,6 +3136,7 @@ function assertOriginalSeriesStage(
   capability: ProjectCapability,
   allowedStages: readonly (OriginalSeriesNextRequiredAction | undefined)[],
 ): void {
+  if (capability.task) return;
   if (capability.activeSkill !== 'original-series-development') return;
   const requiredStage = originalSeriesNextRequiredAction(capability);
   if (allowedStages.includes(requiredStage)) return;
@@ -3255,6 +3263,7 @@ function activateProjectSkill(
   capability: ProjectCapability,
   name: NarrativeSkillName,
 ): NarrativeSkillName {
+  if (capability.task) return name;
   if (capability.activeSkill !== undefined && capability.activeSkill !== null) {
     for (const refresh of capability.toolScopeRefreshers) refresh();
     return capability.activeSkill;
