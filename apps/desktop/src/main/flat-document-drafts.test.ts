@@ -177,6 +177,23 @@ describe('flat document drafts', () => {
     });
   });
 
+  it('locates existing dialogue by exact text and gives usable positions after a kind mismatch', () => {
+    const { draft, edit } = screenplay();
+    edit('set_dialogue', { sceneKey: 'pier', currentText: '我还没走。', text: '我等你说完。' });
+    expect(validateDocumentDraft(draft)).toMatchObject({
+      scenes: [{ elements: [{ kind: 'action' }, { kind: 'dialogue', text: '我等你说完。' }] }],
+    });
+    expect(() =>
+      edit('set_dialogue', { sceneKey: 'pier', position: 1, text: '错误的位置' }),
+    ).toThrow(/准确位置与原文.*我等你说完/u);
+    expect(() =>
+      edit('set_dialogue', { sceneKey: 'pier', currentText: '不存在的台词', text: '错误覆盖' }),
+    ).toThrow(/原文没有对应唯一/u);
+    expect(() => edit('set_dialogue', { sceneKey: 'pier', text: '没有定位' })).toThrow(
+      /currentText/u,
+    );
+  });
+
   it('keeps incomplete work editable after validation fails and isolates drafts by owner and domain', () => {
     const store = new DocumentDraftStore();
     const input = { changeKey: 'story-one', instruction: '创建故事' };

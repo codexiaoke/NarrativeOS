@@ -535,6 +535,17 @@ export const FLAT_DOCUMENT_TOOLS: DraftTool[] = Object.entries(sections).flatMap
                   : key;
         }
         const shape: Shape = { ...fields.shape, ...selectors, draftId };
+        if (part.fixed) {
+          shape.position = position.optional();
+          shape.currentText = z
+            .string()
+            .min(1)
+            .max(8000)
+            .optional()
+            .describe(
+              '修改已有元素时优先逐字复制原文，程序定位；不需要数序号。相同原文出现多次时同时提供 position 消歧。新增元素使用 position。',
+            );
+        }
         for (const field of Object.keys(part.fixed ?? {})) delete shape[field];
         const edit: DraftTool = {
           name: `${domain}.${part.name}`,
@@ -543,7 +554,40 @@ export const FLAT_DOCUMENT_TOOLS: DraftTool[] = Object.entries(sections).flatMap
           schema: z.object(shape).strict(),
           description: `在草稿中填写${part.label}。只传声明的顶层字段及基本类型列表；省略字段保留原值，允许的空列表明确清空。尚未保存正式版本，完成所有条目后调用 ${domain}.commit_draft。`,
           edit: (content, input) => {
-            const record = target(content, part.selectors, input, true);
+            let located = input;
+            if (part.fixed) {
+              const current = target(content, [screenplayScene], input, false);
+              const elements = arrayAt(current, ['elements']);
+              const kind = part.fixed.kind;
+              const candidates = elements
+                .map((element, index) => ({ element, position: index + 1 }))
+                .filter(({ element }) => element.kind === kind);
+              if (typeof input.currentText === 'string') {
+                const matching = candidates.filter(
+                  ({ element, position }) =>
+                    (element.text ?? element.note) === input.currentText &&
+                    (input.position === undefined || position === input.position),
+                );
+                if (matching.length !== 1)
+                  throw new ProjectAgentToolError(
+                    'DRAFT_TARGET_NOT_FOUND',
+                    `原文没有对应唯一的 ${kind} 元素，请从以下位置核对原文：${JSON.stringify(candidates.map(({ element, position }) => ({ position, currentText: element.text ?? element.note })))}`,
+                  );
+                located = { ...input, position: matching[0]!.position };
+              } else if (input.position === undefined) {
+                throw new ProjectAgentToolError(
+                  'DRAFT_TARGET_REQUIRED',
+                  '修改请提供 currentText 原文；新增请提供 position。',
+                );
+              }
+              const existing = elements[Number(located.position) - 1];
+              if (existing && existing.kind !== kind)
+                throw new ProjectAgentToolError(
+                  'DRAFT_ELEMENT_KIND_MISMATCH',
+                  `不能用另一种元素工具覆盖当前位置。position=${located.position} 实际是 ${existing.kind}；本场 ${kind} 的准确位置与原文：${JSON.stringify(candidates.map(({ element, position }) => ({ position, currentText: element.text ?? element.note })))}`,
+                );
+            }
+            const record = target(content, part.selectors, located, true);
             initializeCollections(record, part.schema);
             if (part.fixed && record.kind !== undefined && record.kind !== part.fixed.kind)
               throw new ProjectAgentToolError(
