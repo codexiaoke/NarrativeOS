@@ -479,6 +479,8 @@ describe('NarrativeToolGateway', () => {
       });
       const savedScript = await call('screenplay.commit_draft', { draftId });
       expect(savedScript.formalSaved).toBe(true);
+      expect(savedScript.currentEpisode).not.toHaveProperty('editableContent');
+      expect(JSON.stringify(savedScript)).not.toContain('你不说，我就自己查。');
       expect(await call('screenplay.commit_draft', { draftId })).toEqual(savedScript);
       await call('screenplay.check_quality', { episodeNumber: 1 });
       const revision = await call('screenplay.begin_draft', {
@@ -501,7 +503,20 @@ describe('NarrativeToolGateway', () => {
       });
       expect(document.scenes[0].elements[0].text).toContain('父亲退到门后');
       const checked = await call('screenplay.check_quality', { episodeNumber: 1 });
-      expect(checked.currentEpisode.editableContent.scenes[0].elements[1]).toMatchObject({
+      expect(checked.currentEpisode).toMatchObject({
+        version: 2,
+        scenes: [{ sceneKey: 'darkroom', position: 1, elementCount: 2 }],
+      });
+      expect(checked.currentEpisode).not.toHaveProperty('editableContent');
+      expect(checked.repairTargets[0]).not.toHaveProperty('elements');
+      expect(checked.nextRequiredAction).toContain('begin_draft');
+      const nextDraft = await call('screenplay.begin_draft', {
+        changeKey: 'script-after-review',
+        instruction: '根据审查结果继续修改',
+        episodeNumber: 1,
+      });
+      const full = await call('screenplay.read_draft', { draftId: nextDraft.draftId });
+      expect(full.content.scenes[0].elements[1]).toMatchObject({
         text: '底片留下。我自己查。',
         presentation: 'voice_over',
         targetDurationMilliseconds: 3000,

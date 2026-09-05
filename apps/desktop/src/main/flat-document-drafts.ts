@@ -689,6 +689,32 @@ export function editDocumentDraft(store: DocumentDraftStore, tool: DraftTool, in
   return draftReceipt(draft);
 }
 export function draftReceipt(draft: DocumentDraft) {
+  const duration =
+    draft.domain === 'screenplay'
+      ? estimateScreenplayDuration({
+          scenes: ((draft.content.scenes ?? []) as Data[]).map((scene) => ({
+            elements: ((scene.elements ?? []) as Data[]).flatMap((element) => {
+              const parsed = mainAgentScreenplayElementSchema.safeParse(element);
+              return parsed.success ? [parsed.data] : [];
+            }),
+          })),
+        })
+      : undefined;
+  const target = (draft.base as { targetDurationSeconds?: number }).targetDurationSeconds;
+  const durationStatus =
+    duration === undefined || target === undefined
+      ? undefined
+      : duration * 100 < target * 85
+        ? 'below_target'
+        : duration * 100 > target * 115
+          ? 'above_target'
+          : 'in_range';
+  const nextAction =
+    durationStatus === 'below_target'
+      ? `当前估时 ${duration} 秒，目标 ${target} 秒，还差约 ${target! - duration!} 秒。先规划完整缺口，用 screenplay.write_scene 扩写有行动、阻力和反作用的整场戏；不要逐句试探或灌水。完成后调用 screenplay.commit_draft。`
+      : durationStatus === 'above_target'
+        ? `当前估时 ${duration} 秒，目标 ${target} 秒，超出约 ${duration! - target!} 秒。合并重复行动与说明对白，保留关键因果，再调用 screenplay.commit_draft。`
+        : `继续填写缺少的条目，最后调用 ${draft.domain}.commit_draft。草稿不是正式版本。`;
   return {
     draftId: draft.id,
     changeKey: draft.changeKey,
@@ -698,22 +724,19 @@ export function draftReceipt(draft: DocumentDraft) {
     formalSaved: Boolean(draft.result),
     ...(draft.domain === 'screenplay'
       ? {
-          estimatedDurationSeconds: estimateScreenplayDuration({
-            scenes: ((draft.content.scenes ?? []) as Data[]).map((scene) => ({
-              elements: ((scene.elements ?? []) as Data[]).flatMap((element) => {
-                const parsed = mainAgentScreenplayElementSchema.safeParse(element);
-                return parsed.success ? [parsed.data] : [];
-              }),
-            })),
-          }),
-          targetDurationSeconds: (draft.base as { targetDurationSeconds?: number })
-            .targetDurationSeconds,
+          estimatedDurationSeconds: duration,
+          targetDurationSeconds: target,
+          durationStatus,
+          remainingDurationSeconds:
+            duration === undefined || target === undefined
+              ? undefined
+              : Math.max(0, target - duration),
         }
       : {}),
     ...(draft.result
       ? {}
       : {
-          nextRequiredAction: `继续填写缺少的条目，最后调用 ${draft.domain}.commit_draft。草稿不是正式版本。`,
+          nextRequiredAction: nextAction,
         }),
   };
 }

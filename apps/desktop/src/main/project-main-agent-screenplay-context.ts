@@ -191,6 +191,23 @@ export function createEditableCreativeScreenplayEpisode(
   };
 }
 
+/** Save/check receipts identify the version; full text is read when editing. */
+export function summarizeEditableScreenplayEpisode(episode: EditableScreenplayEpisode) {
+  return {
+    episodeNumber: episode.editableContent.episodeNumber,
+    formalTitle: episode.formalTitle,
+    version: episode.version,
+    versionId: episode.versionId,
+    scenes: episode.editableContent.scenes.map((scene, index) => ({
+      sceneKey: scene.sceneKey,
+      position: index + 1,
+      heading: scene.heading,
+      storylineEventKeys: scene.storylineEventKeys,
+      elementCount: scene.elements.length,
+    })),
+  };
+}
+
 function stableUuid(value: string): string {
   const bytes = createHash('sha256').update(value).digest().subarray(0, 16);
   bytes[6] = (bytes[6]! & 0x0f) | 0x40;

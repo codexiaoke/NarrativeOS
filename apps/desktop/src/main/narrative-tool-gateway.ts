@@ -120,6 +120,7 @@ import {
 } from './project-main-agent-screenplay-tool-service';
 import {
   createEditableCreativeScreenplayEpisode,
+  summarizeEditableScreenplayEpisode,
   type ScreenplayRevisionTargets,
 } from './project-main-agent-screenplay-context';
 import { ProjectDirectingToolService } from './project-directing-tool-service';
@@ -1659,7 +1660,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'screenplay.check_quality',
       {
         description:
-          '审查刚刚保存的正式剧本版本，而不是保存前草稿。优先返回 repairTargets、当前集问题和完整可编辑正文，再返回 Canon Revision、七类连续性账与全局质量。当前集 P0/P1，以及重复、表演层、对白功能、钩子一致性类 P2 都必须修复并重检；episodeReport.status=ready 或界面显示“质量就绪”都不代表通过。全剧未写完是全局覆盖问题，不阻止单集验收。只有 episodeAccepted=true 才能向用户声称本集完成。',
+          '审查刚刚保存的正式剧本版本，而不是保存前草稿。返回当前集的时长、问题证据、独立审读和 repairTargets 场景索引。需要返修时 begin_draft 会复制这份正式正文并返回准确原文；read_draft 可按需读取全文，质检不重复回传整篇剧本。当前集 P0/P1，以及重复、表演层、对白功能、钩子一致性类 P2 都必须修复并重检；episodeReport.status=ready 或界面显示“质量就绪”都不代表通过。全剧未写完是全局覆盖问题，不阻止单集验收。只有 episodeAccepted=true 才能向用户声称本集完成。',
         inputSchema: {},
       },
       async () =>
@@ -1730,18 +1731,20 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
           }
           return {
             ...(editorial ? { editorial } : {}),
-            // Keep exact edit targets before diagnostics and canon. DSH's generic
-            // tool-result pruner retains the JSON head and tail, so this ordering
-            // prevents a long findings list from removing the next write target.
-            repairTargets: editable.revisionTargets,
-            currentEpisode: editable,
             episodeNumber,
             episodeAccepted:
               !repairRequired &&
               (this.#reviewScreenplay === undefined || editorial?.accepted === true),
             repairRequired: repairRequired || editorial?.accepted === false,
             structuralAccepted: !repairRequired,
+            episodeReport,
             episodeFindings,
+            currentEpisode: summarizeEditableScreenplayEpisode(editable),
+            repairTargets: summarizeEditableScreenplayEpisode(editable).scenes,
+            nextRequiredAction:
+              repairRequired || editorial?.accepted === false
+                ? '根据问题证据返修；begin_draft 复制当前正式版本并返回准确原文，read_draft 可读取草稿全文。'
+                : '核对用户要求，交付已保存的剧本。',
             remainingRepairAttempts: Math.max(
               0,
               MAX_SCREENPLAY_SAVE_ATTEMPTS - capability.screenplaySaveAttempts,
@@ -1750,7 +1753,11 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
               (finding) => finding.episodeNumber === null,
             ),
             canon: compactStoryKnowledgeForScreenplay(knowledge.snapshot),
-            ...context.screenplayQuality,
+            coverage: context.screenplayQuality.coverage,
+            status: context.screenplayQuality.status,
+            ledgers: context.screenplayQuality.ledgers.filter(
+              (ledger) => ledger.episodeNumber === episodeNumber,
+            ),
           };
         }),
     );
@@ -2291,7 +2298,9 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                   }
                   result = {
                     ...result,
-                    ...(currentEpisode ? { currentEpisode } : {}),
+                    ...(currentEpisode
+                      ? { currentEpisode: summarizeEditableScreenplayEpisode(currentEpisode) }
+                      : {}),
                     ...(refreshWarning ? { refreshWarning } : {}),
                     nextRequiredAction: '调用 screenplay.check_quality 审查刚保存的正式版本。',
                   };

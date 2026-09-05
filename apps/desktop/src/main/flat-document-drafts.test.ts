@@ -8,6 +8,7 @@ import {
   DocumentDraftStore,
   FLAT_DOCUMENT_TOOLS,
   draftPositions,
+  draftReceipt,
   editDocumentDraft,
   validateDocumentDraft,
 } from './flat-document-drafts';
@@ -77,6 +78,9 @@ describe('flat document drafts', () => {
     const receipt = editDocumentDraft(store, tool, input);
     expect(receipt.estimatedDurationSeconds).toBeGreaterThan(5);
     expect(receipt.targetDurationSeconds).toBe(600);
+    expect(receipt.durationStatus).toBe('below_target');
+    expect(receipt.remainingDurationSeconds).toBe(600 - receipt.estimatedDurationSeconds!);
+    expect(receipt.nextRequiredAction).toContain('screenplay.write_scene');
     expect(validateDocumentDraft(draft)).toMatchObject({
       scenes: [
         {
@@ -104,6 +108,51 @@ describe('flat document drafts', () => {
       elements: (before.scenes as { elements: unknown[] }[])[0]!.elements,
     });
   });
+
+  it.each([
+    [80, 'below_target', 20],
+    [85, 'in_range', 15],
+    [115, 'in_range', 0],
+    [120, 'above_target', 0],
+  ] as const)(
+    'reports the full duration gap at %i seconds without changing content',
+    (seconds, status, remaining) => {
+      const content = {
+        episodeNumber: 1,
+        scenes: [
+          {
+            elements: [
+              {
+                kind: 'dialogue',
+                characterKey: 'father',
+                text: '等最后一班船离开。',
+                emotionalIntent: '不舍',
+                deliveryIntent: '挽留',
+                targetDurationMilliseconds: seconds * 1000,
+              },
+            ],
+          },
+        ],
+      };
+      const draft = new DocumentDraftStore().begin(
+        'screenplay',
+        content,
+        { targetDurationSeconds: 100 },
+        { changeKey: 'duration', instruction: '检查完整缺口' },
+      );
+      const receipt = draftReceipt(draft);
+      expect(receipt).toMatchObject({
+        estimatedDurationSeconds: seconds,
+        targetDurationSeconds: 100,
+        durationStatus: status,
+        remainingDurationSeconds: remaining,
+      });
+      expect(draft.content).toEqual(content);
+      if (status === 'above_target') expect(receipt.nextRequiredAction).toContain('合并重复');
+      draft.result = { saved: true };
+      expect(draftReceipt(draft)).not.toHaveProperty('nextRequiredAction');
+    },
+  );
 
   it('exposes only explicit scalar fields and primitive lists across all four domains', () => {
     expect(FLAT_DOCUMENT_TOOLS.map((tool) => tool.name).toSorted()).toEqual(
