@@ -29,6 +29,7 @@ import { storyContent, characterContent, storylineContent } from './fixtures';
 import { reviewScreenplay } from '../screenplay-editorial-review';
 import { evaluateIntentMatrix } from './intent-matrix';
 import { evaluateProjectCreation } from './project-creation';
+import { evaluateProseControl } from './prose-control';
 
 const configSchema = z.object({
   credentialRoot: z.string(),
@@ -47,6 +48,7 @@ const configSchema = z.object({
       'conversation',
       'project-creation',
       'editorial',
+      'prose-control',
     ]),
   ),
   repetitions: z.number().int().min(1).max(20),
@@ -179,6 +181,31 @@ async function run() {
       for (const name of config.cases) {
         const started = Date.now();
         console.log(`[case] ${name} ${repeat + 1}`);
+        if (name === 'prose-control') {
+          let result: Awaited<ReturnType<typeof evaluateProseControl>> | undefined;
+          let failure: string | undefined;
+          try {
+            result = await evaluateProseControl(runtime, settings);
+          } catch (error) {
+            failure = error instanceof Error ? error.message : 'Prose control failed.';
+          }
+          const checks = { completed: result !== undefined };
+          reports.push({
+            name,
+            repeat: repeat + 1,
+            elapsedMs: Date.now() - started,
+            ...result,
+            ...(failure ? { failure } : {}),
+            checks,
+            // This only measures delivery of the control text. A separate read
+            // assesses quality; completion is not a literary acceptance score.
+            qualityAssessed: false,
+            passed: checks.completed,
+          });
+          await save();
+          console.log(`[result] ${name}: ${checks.completed ? 'TEXT RETURNED' : 'FAIL'}`);
+          continue;
+        }
         if (name === 'editorial') {
           let editorial: Awaited<ReturnType<typeof reviewScreenplay>> | undefined;
           let failure: string | undefined;
