@@ -1,0 +1,1380 @@
+{
+  "schemaVersion": 1,
+  "createdAt": "2026-09-05",
+  "status": "research-seed-not-imported",
+  "note": "本次原创草案；researchSourceIds仅表示调研启发，不表示复制上游模板或获得模型效果保证。fragment为组合片段；planning/review仅供文本Agent；video/image需能力适配和真实媒体输入。",
+  "entries": [
+    {
+      "key": "style.documentary",
+      "title": "观察式纪实",
+      "category": "style",
+      "kind": "fragment",
+      "language": "zh-CN",
+      "useCase": "人物访谈、生活短剧",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["replicate-video"],
+      "source": {
+        "body": "自然天光与现场灯具共同照明，保留皮肤、墙面和织物的细微纹理；低饱和中性色，构图让环境关系清晰可辨，运动具有日常重量感。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": []
+        }
+      },
+      "exampleVariables": {},
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    },
+    {
+      "key": "style.noir",
+      "title": "黑白悬疑",
+      "category": "style",
+      "kind": "fragment",
+      "language": "zh-CN",
+      "useCase": "悬疑、审讯、秘密揭示",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["film-noir"],
+      "source": {
+        "body": "黑白影像，亮部集中在脸部和关键线索，大片暗部保留结构层次；门框与窗影分割画面，人物停顿比快速动作更突出。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": []
+        }
+      },
+      "exampleVariables": {},
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    },
+    {
+      "key": "style.neon-rain",
+      "title": "都市雨夜",
+      "category": "style",
+      "kind": "fragment",
+      "language": "zh-CN",
+      "useCase": "都市情绪、雨夜重逢",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["avd-style"],
+      "source": {
+        "body": "蓝灰夜色中只有少量暖色店灯，湿地反射沿街道延伸；前景雨滴与中景人物分层，背景招牌化为色块，潮湿衣料保留厚重感。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": []
+        }
+      },
+      "exampleVariables": {},
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    },
+    {
+      "key": "style.wuxia",
+      "title": "写意武侠",
+      "category": "style",
+      "kind": "fragment",
+      "language": "zh-CN",
+      "useCase": "武侠、东方动作",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["film-wuxia"],
+      "source": {
+        "body": "疏密相间的竹木与石阶形成纵深，衣摆和竹叶随同一阵风摆动；灰绿底色配少量暗红，动作先蓄势再释放，身形轮廓清楚。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": []
+        }
+      },
+      "exampleVariables": {},
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    },
+    {
+      "key": "style.ink",
+      "title": "水墨动画",
+      "category": "style",
+      "kind": "fragment",
+      "language": "zh-CN",
+      "useCase": "水墨故事、东方诗意",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["seedance-style"],
+      "source": {
+        "body": "宣纸纤维可见，墨色以干湿浓淡形成体积，远景留白；人物轮廓简练，移动以墨迹延展和少量平面层次位移呈现。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": []
+        }
+      },
+      "exampleVariables": {},
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    },
+    {
+      "key": "style.cel",
+      "title": "赛璐璐动画",
+      "category": "style",
+      "kind": "fragment",
+      "language": "zh-CN",
+      "useCase": "二维漫剧、热血故事",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["seedance-style"],
+      "source": {
+        "body": "清晰描线、有限色阶与平涂阴影，角色轮廓在背景前容易辨认；动作关键姿势明确，停顿与短促动作交替，背景采用手绘色块层次。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": []
+        }
+      },
+      "exampleVariables": {},
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    },
+    {
+      "key": "style.clay",
+      "title": "黏土定格",
+      "category": "style",
+      "kind": "fragment",
+      "language": "zh-CN",
+      "useCase": "童话、轻喜剧",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["seedance-style"],
+      "source": {
+        "body": "人物与道具呈手塑黏土质感，表面留有轻微压痕；柔和棚光照出小型布景尺度，圆润轮廓与短促逐格位移共同形成节奏。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": []
+        }
+      },
+      "exampleVariables": {},
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    },
+    {
+      "key": "style.paper",
+      "title": "剪纸层叠",
+      "category": "style",
+      "kind": "fragment",
+      "language": "zh-CN",
+      "useCase": "民俗、寓言、节庆",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["seedance-style"],
+      "source": {
+        "body": "有纤维和切边的彩纸层层叠放，以纸片间投影表达深度；人物以关节式平面运动表演，配色控制在赭红、米白与青绿。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": []
+        }
+      },
+      "exampleVariables": {},
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    },
+    {
+      "key": "style.retro-film",
+      "title": "复古胶片",
+      "category": "style",
+      "kind": "fragment",
+      "language": "zh-CN",
+      "useCase": "年代故事、回忆段落",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["avd-style"],
+      "source": {
+        "body": "偏暖的高光、柔和的亮部过渡与可见细颗粒，暗部微微抬起；米黄、褐色和暗绿构成主色，人物动作自然，时代道具由场景设定提供。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": []
+        }
+      },
+      "exampleVariables": {},
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    },
+    {
+      "key": "style.cyberpunk",
+      "title": "工业霓虹",
+      "category": "style",
+      "kind": "fragment",
+      "language": "zh-CN",
+      "useCase": "未来城市、地下空间",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["film-cyberpunk"],
+      "source": {
+        "body": "狭窄空间布满有功能连接的线缆、通风设备与磨损金属，冷青环境光被少量品红实用灯打断；水汽只在光束经过的位置可见。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": []
+        }
+      },
+      "exampleVariables": {},
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    },
+    {
+      "key": "style.product",
+      "title": "极简产品",
+      "category": "style",
+      "kind": "fragment",
+      "language": "zh-CN",
+      "useCase": "产品展示、道具主视觉",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["replicate-video"],
+      "source": {
+        "body": "干净的单色背景，宽面柔光塑造物体体积，窄条高光说明边缘与材质；色彩克制，所有视觉重心集中在产品的形状和使用接触点。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": []
+        }
+      },
+      "exampleVariables": {},
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    },
+    {
+      "key": "style.fantasy",
+      "title": "温柔幻想",
+      "category": "style",
+      "kind": "fragment",
+      "language": "zh-CN",
+      "useCase": "治愈、童话、幻想",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["avd-style"],
+      "source": {
+        "body": "柔和漫射光照亮半透明叶片和微小发光生物，苔绿、奶油白与淡金组成配色；幻想物件具有明确尺寸和接触关系，环境运动缓慢。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": []
+        }
+      },
+      "exampleVariables": {},
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    },
+    {
+      "key": "character.identity",
+      "title": "人物标准照",
+      "category": "character",
+      "kind": "image-template",
+      "language": "zh-CN",
+      "useCase": "建立人物基准",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["film-character"],
+      "source": {
+        "body": "人物外观：{{canon.character}}。当前造型：{{look.costume}}。平视胸像，头部正对画面，双眼与五官无遮挡，柔和中性光和素色背景，表情放松，展示可供后续镜头核对的身份细节。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": [
+            {
+              "path": "canon.character",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "look.costume",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      "exampleVariables": {
+        "canon": {
+          "character": "林岚，32岁女性，黑色齐肩短发，左眉尾有一道浅疤，身形修长"
+        },
+        "look": {
+          "costume": "深蓝棉质风衣、米白衬衫、棕色平底鞋"
+        }
+      },
+      "requiredMediaInputs": [],
+      "mediaInputNote": "从既有人物/场景/道具续作时，按工作流能力补充真实参考图片；本例未提供媒体。"
+    },
+    {
+      "key": "character.turnaround",
+      "title": "人物三视图",
+      "category": "character",
+      "kind": "image-template",
+      "language": "zh-CN",
+      "useCase": "服装与体型核对",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["film-character"],
+      "source": {
+        "body": "为同一人物绘制正面、右侧面、背面三个全身视图，横向排列、等高对齐。外观：{{canon.character}}；服装：{{look.costume}}。三个视图的身高比例、发型长度、衣服接缝和鞋型保持一致，脚底位于同一水平线。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": [
+            {
+              "path": "canon.character",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "look.costume",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      "exampleVariables": {
+        "canon": {
+          "character": "林岚，32岁女性，黑色齐肩短发，左眉尾有一道浅疤，身形修长"
+        },
+        "look": {
+          "costume": "深蓝棉质风衣、米白衬衫、棕色平底鞋"
+        }
+      },
+      "requiredMediaInputs": [],
+      "mediaInputNote": "从既有人物/场景/道具续作时，按工作流能力补充真实参考图片；本例未提供媒体。"
+    },
+    {
+      "key": "character.expression",
+      "title": "人物表情变化",
+      "category": "character",
+      "kind": "image-template",
+      "language": "zh-CN",
+      "useCase": "表演设定",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["avd-character"],
+      "source": {
+        "body": "同一人物的四格胸像表情参考：{{canon.character}}；服装：{{look.costume}}。分别表现放松、疑惑、压住愤怒、如释重负；变化通过眉眼、下颌和嘴角幅度表达，机位、头部尺度与光照一致。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": [
+            {
+              "path": "canon.character",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "look.costume",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      "exampleVariables": {
+        "canon": {
+          "character": "林岚，32岁女性，黑色齐肩短发，左眉尾有一道浅疤，身形修长"
+        },
+        "look": {
+          "costume": "深蓝棉质风衣、米白衬衫、棕色平底鞋"
+        }
+      },
+      "requiredMediaInputs": [],
+      "mediaInputNote": "从既有人物/场景/道具续作时，按工作流能力补充真实参考图片；本例未提供媒体。"
+    },
+    {
+      "key": "character.costume",
+      "title": "人物服装变体",
+      "category": "character",
+      "kind": "image-template",
+      "language": "zh-CN",
+      "useCase": "同人不同服装",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["film-character"],
+      "source": {
+        "body": "人物保持这些身份特征：{{canon.character}}。本图仅展示这一套指定服装：{{look.costume}}。正面全身站姿，袖口、领口、腰部与鞋履清晰，姿势简洁，布料纹理和层叠顺序容易辨认。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": [
+            {
+              "path": "canon.character",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "look.costume",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      "exampleVariables": {
+        "canon": {
+          "character": "林岚，32岁女性，黑色齐肩短发，左眉尾有一道浅疤，身形修长"
+        },
+        "look": {
+          "costume": "深蓝棉质风衣、米白衬衫、棕色平底鞋"
+        }
+      },
+      "requiredMediaInputs": [],
+      "mediaInputNote": "从既有人物/场景/道具续作时，按工作流能力补充真实参考图片；本例未提供媒体。"
+    },
+    {
+      "key": "character.pair",
+      "title": "双人比例参考",
+      "category": "character",
+      "kind": "image-template",
+      "language": "zh-CN",
+      "useCase": "双人同框准备",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["drama-assets"],
+      "source": {
+        "body": "左侧人物：{{canon.character}}；右侧人物：{{canon.otherCharacter}}。两人在同一水平地面并排站立，比例关系：{{profile.heightRelation}}。相同景深和中性光照，两张脸与各自标志性衣着清晰区分。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": [
+            {
+              "path": "canon.character",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "canon.otherCharacter",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "profile.heightRelation",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      "exampleVariables": {
+        "canon": {
+          "character": "林岚，32岁女性，黑色齐肩短发，左眉尾有一道浅疤，身形修长",
+          "otherCharacter": "周衡，35岁男性，黑色短发，圆框眼镜，肩背宽阔，灰色外套"
+        },
+        "profile": {
+          "heightRelation": "右侧人物比左侧高半个头"
+        }
+      },
+      "requiredMediaInputs": [],
+      "mediaInputNote": "从既有人物/场景/道具续作时，按工作流能力补充真实参考图片；本例未提供媒体。"
+    },
+    {
+      "key": "scene.establish",
+      "title": "场景空镜全景",
+      "category": "scene",
+      "kind": "image-template",
+      "language": "zh-CN",
+      "useCase": "创建场景基准",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["film-scene"],
+      "source": {
+        "body": "场景：{{canon.scene}}。布局：{{canon.layout}}。时间与天气：{{state.environment}}。从入口方向观察的平视全景，前中后景层次清楚，主要通道和固定地标可见，空间为空置状态。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": [
+            {
+              "path": "canon.scene",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "canon.layout",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "state.environment",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      "exampleVariables": {
+        "canon": {
+          "scene": "深夜的小型旧书店，木地板与整面高书架",
+          "layout": "以入口所在墙为南：门在南墙中央，柜台在东侧，窗在西墙，北墙整面书架，中央通道通向北墙"
+        },
+        "state": {
+          "environment": "夜晚小雨，柜台台灯开启，西窗有冷色街灯透入"
+        }
+      },
+      "requiredMediaInputs": [],
+      "mediaInputNote": "从既有人物/场景/道具续作时，按工作流能力补充真实参考图片；本例未提供媒体。"
+    },
+    {
+      "key": "scene.reverse",
+      "title": "场景反打视角",
+      "category": "scene",
+      "kind": "image-template",
+      "language": "zh-CN",
+      "useCase": "对话反打与空间一致性",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["film-scene"],
+      "source": {
+        "body": "场景空间定义：{{canon.scene}}；世界坐标布局：{{canon.layout}}。从{{shot.viewpoint}}看向空间另一侧，保持同一房间的尺寸、门窗连接与物件位置。镜头改变后重新投影左右关系，光源仍位于世界坐标中的原位置。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": [
+            {
+              "path": "canon.scene",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "canon.layout",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "shot.viewpoint",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      "exampleVariables": {
+        "canon": {
+          "scene": "深夜的小型旧书店，木地板与整面高书架",
+          "layout": "以入口所在墙为南：门在南墙中央，柜台在东侧，窗在西墙，北墙整面书架，中央通道通向北墙"
+        },
+        "shot": {
+          "viewpoint": "北墙附近面向南侧入口"
+        }
+      },
+      "requiredMediaInputs": [],
+      "mediaInputNote": "从既有人物/场景/道具续作时，按工作流能力补充真实参考图片；本例未提供媒体。"
+    },
+    {
+      "key": "scene.floorplan",
+      "title": "场景俯视布局",
+      "category": "scene",
+      "kind": "image-template",
+      "language": "zh-CN",
+      "useCase": "调度前空间规划",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["avd-scene"],
+      "source": {
+        "body": "以俯视参考图表达{{canon.scene}}，空间关系：{{canon.layout}}。清楚显示墙体、入口、窗户、通道和主要家具占地，线条简洁、比例一致，编号留给后期标注。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": [
+            {
+              "path": "canon.scene",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "canon.layout",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      "exampleVariables": {
+        "canon": {
+          "scene": "深夜的小型旧书店，木地板与整面高书架",
+          "layout": "以入口所在墙为南：门在南墙中央，柜台在东侧，窗在西墙，北墙整面书架，中央通道通向北墙"
+        }
+      },
+      "requiredMediaInputs": [],
+      "mediaInputNote": "从既有人物/场景/道具续作时，按工作流能力补充真实参考图片；本例未提供媒体。"
+    },
+    {
+      "key": "scene.variant",
+      "title": "场景昼夜天气变体",
+      "category": "scene",
+      "kind": "image-template",
+      "language": "zh-CN",
+      "useCase": "同地点跨时间复用",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["film-scene"],
+      "source": {
+        "body": "固定建筑和布局：{{canon.scene}}；{{canon.layout}}。本次环境状态：{{state.environment}}。光照变化来自该时段和天气，建筑结构、门窗位置、固定物件及观察点保持原设定。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": [
+            {
+              "path": "canon.scene",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "canon.layout",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "state.environment",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      "exampleVariables": {
+        "canon": {
+          "scene": "深夜的小型旧书店，木地板与整面高书架",
+          "layout": "以入口所在墙为南：门在南墙中央，柜台在东侧，窗在西墙，北墙整面书架，中央通道通向北墙"
+        },
+        "state": {
+          "environment": "夜晚小雨，柜台台灯开启，西窗有冷色街灯透入"
+        }
+      },
+      "requiredMediaInputs": [],
+      "mediaInputNote": "从既有人物/场景/道具续作时，按工作流能力补充真实参考图片；本例未提供媒体。"
+    },
+    {
+      "key": "scene.depth",
+      "title": "场景纵深与通道",
+      "category": "scene",
+      "kind": "image-template",
+      "language": "zh-CN",
+      "useCase": "走位、追逐前资产准备",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["avd-scene"],
+      "source": {
+        "body": "场景：{{canon.scene}}。布局：{{canon.layout}}。用前景框景、中景行动区和远景地标呈现空间深度；行动通道连续可见，前景物件只遮挡边缘，保留人物通过的位置。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": [
+            {
+              "path": "canon.scene",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "canon.layout",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      "exampleVariables": {
+        "canon": {
+          "scene": "深夜的小型旧书店，木地板与整面高书架",
+          "layout": "以入口所在墙为南：门在南墙中央，柜台在东侧，窗在西墙，北墙整面书架，中央通道通向北墙"
+        }
+      },
+      "requiredMediaInputs": [],
+      "mediaInputNote": "从既有人物/场景/道具续作时，按工作流能力补充真实参考图片；本例未提供媒体。"
+    },
+    {
+      "key": "prop.reference",
+      "title": "道具多面参考",
+      "category": "prop",
+      "kind": "image-template",
+      "language": "zh-CN",
+      "useCase": "道具标准资产",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["film-prop"],
+      "source": {
+        "body": "道具：{{canon.prop}}。当前状态：{{state.prop}}。在中性背景上展示正面、背面和侧面，三个角度属于同一件物品；接口、开口、纹理和磨损位置彼此对应，比例统一。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": [
+            {
+              "path": "canon.prop",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "state.prop",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      "exampleVariables": {
+        "canon": {
+          "prop": "一把黄铜钥匙，椭圆匙柄，左侧边缘有深色氧化痕"
+        },
+        "state": {
+          "prop": "匙柄朝上，钥匙齿向下，表面干燥"
+        }
+      },
+      "requiredMediaInputs": [],
+      "mediaInputNote": "从既有人物/场景/道具续作时，按工作流能力补充真实参考图片；本例未提供媒体。"
+    },
+    {
+      "key": "prop.contact",
+      "title": "道具握持关系",
+      "category": "prop",
+      "kind": "image-template",
+      "language": "zh-CN",
+      "useCase": "交互关键帧",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["film-prop"],
+      "source": {
+        "body": "人物{{canon.character}}用{{shot.hand}}持有{{canon.prop}}。道具状态：{{state.prop}}。近景展示手指接触、握持位置和大小比例，物件重量通过手腕角度、接触阴影与有限形变表达。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": [
+            {
+              "path": "canon.character",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "shot.hand",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "canon.prop",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "state.prop",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      "exampleVariables": {
+        "canon": {
+          "character": "林岚，32岁女性，黑色齐肩短发，左眉尾有一道浅疤，身形修长",
+          "prop": "一把黄铜钥匙，椭圆匙柄，左侧边缘有深色氧化痕"
+        },
+        "shot": {
+          "hand": "右手"
+        },
+        "state": {
+          "prop": "匙柄朝上，钥匙齿向下，表面干燥"
+        }
+      },
+      "requiredMediaInputs": [],
+      "mediaInputNote": "从既有人物/场景/道具续作时，按工作流能力补充真实参考图片；本例未提供媒体。"
+    },
+    {
+      "key": "prop.state",
+      "title": "道具状态对照",
+      "category": "prop",
+      "kind": "image-template",
+      "language": "zh-CN",
+      "useCase": "开关、破损、证据变化",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["film-prop"],
+      "source": {
+        "body": "同一道具{{canon.prop}}的前后状态并排展示：左图{{state.start}}，右图{{state.end}}。两图使用同一机位、比例与光照，变化仅落在指定部件，便于核对结构连续性。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": [
+            {
+              "path": "canon.prop",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "state.start",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "state.end",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      "exampleVariables": {
+        "canon": {
+          "prop": "一把黄铜钥匙，椭圆匙柄，左侧边缘有深色氧化痕"
+        },
+        "state": {
+          "start": "表面干燥，匙柄完整",
+          "end": "表面带少量雨水，匙柄仍完整"
+        }
+      },
+      "requiredMediaInputs": [],
+      "mediaInputNote": "从既有人物/场景/道具续作时，按工作流能力补充真实参考图片；本例未提供媒体。"
+    },
+    {
+      "key": "shot.breakdown",
+      "title": "剧本拆分镜",
+      "category": "storyboard",
+      "kind": "planning-template",
+      "language": "zh-CN",
+      "useCase": "剧本到镜头表",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["drama-storyboard"],
+      "source": {
+        "body": "将这段已定剧本拆成分镜：{{user.script}}。全段时长目标{{generation.duration}}秒。逐镜输出镜号、叙事作用、可见人物与道具、景别、机位、一个主要动作、建议时长、起止状态及衔接依据。保留原情节，复杂动作拆开，时长总和与目标相符。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": [
+            {
+              "path": "user.script",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "generation.duration",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      "exampleVariables": {
+        "user": {
+          "script": "林岚走进旧书店，在柜台前停下，将黄铜钥匙放在桌面，抬头看向周衡。周衡认出钥匙，沉默。"
+        },
+        "generation": {
+          "duration": "18"
+        }
+      },
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    },
+    {
+      "key": "shot.keyframe",
+      "title": "分镜静态关键帧",
+      "category": "storyboard",
+      "kind": "image-template",
+      "language": "zh-CN",
+      "useCase": "单镜生图输入",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["drama-image"],
+      "source": {
+        "body": "单幅关键帧。人物：{{canon.character}}；造型：{{look.costume}}；场景：{{canon.scene}}。画面定格在{{shot.instant}}，景别{{shot.scale}}，机位{{shot.viewpoint}}。光照与材质方向：{{look.style}}。此图只表现这一可读瞬间。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": [
+            {
+              "path": "canon.character",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "look.costume",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "canon.scene",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "shot.instant",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "shot.scale",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "shot.viewpoint",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "look.style",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      "exampleVariables": {
+        "canon": {
+          "character": "林岚，32岁女性，黑色齐肩短发，左眉尾有一道浅疤，身形修长",
+          "scene": "深夜的小型旧书店，木地板与整面高书架"
+        },
+        "look": {
+          "costume": "深蓝棉质风衣、米白衬衫、棕色平底鞋",
+          "style": "低饱和蓝灰夜色，柜台暖灯照亮脸侧，保留织物纹理"
+        },
+        "shot": {
+          "instant": "林岚的右手握着钥匙悬停在柜台上方",
+          "scale": "腰部以上中景",
+          "viewpoint": "北墙附近面向南侧入口"
+        }
+      },
+      "requiredMediaInputs": [],
+      "mediaInputNote": "从既有人物/场景/道具续作时，按工作流能力补充真实参考图片；本例未提供媒体。"
+    },
+    {
+      "key": "shot.dialogue",
+      "title": "双人对话镜头规划",
+      "category": "storyboard",
+      "kind": "planning-template",
+      "language": "zh-CN",
+      "useCase": "对话短剧",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["seaart-storyboard"],
+      "source": {
+        "body": "为{{user.script}}设计双人对话镜头。人物A：{{canon.character}}；人物B：{{canon.otherCharacter}}；空间：{{canon.layout}}。先定义连线与相机所在侧，再列双人建立、A说话、B反应等必要镜头；逐镜写清视线目标、画面方向与情绪变化理由。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": [
+            {
+              "path": "user.script",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "canon.character",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "canon.otherCharacter",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "canon.layout",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      "exampleVariables": {
+        "user": {
+          "script": "林岚走进旧书店，在柜台前停下，将黄铜钥匙放在桌面，抬头看向周衡。周衡认出钥匙，沉默。"
+        },
+        "canon": {
+          "character": "林岚，32岁女性，黑色齐肩短发，左眉尾有一道浅疤，身形修长",
+          "otherCharacter": "周衡，35岁男性，黑色短发，圆框眼镜，肩背宽阔，灰色外套",
+          "layout": "以入口所在墙为南：门在南墙中央，柜台在东侧，窗在西墙，北墙整面书架，中央通道通向北墙"
+        }
+      },
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    },
+    {
+      "key": "shot.previs",
+      "title": "六格预演分镜",
+      "category": "storyboard",
+      "kind": "image-template",
+      "language": "zh-CN",
+      "useCase": "检视节奏与构图",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["previs-storyboard"],
+      "source": {
+        "body": "为以下六个已确定画面生成一张二行三列的粗线稿预演板：{{shot.panels}}。每格独立表达一个瞬间，统一人物轮廓和场景结构；景别变化与画面说明对应，格间留清楚边界，镜号由后期添加。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": [
+            {
+              "path": "shot.panels",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      "exampleVariables": {
+        "shot": {
+          "panels": "1 空书店入口；2 林岚门边站定；3 手中钥匙特写；4 柜台前中景；5 钥匙落桌特写；6 林岚松开手后的脸部近景"
+        }
+      },
+      "requiredMediaInputs": [],
+      "mediaInputNote": "从既有人物/场景/道具续作时，按工作流能力补充真实参考图片；本例未提供媒体。"
+    },
+    {
+      "key": "camera.locked",
+      "title": "固定机位",
+      "category": "camera",
+      "kind": "fragment",
+      "language": "zh-CN",
+      "useCase": "对话、细微表演",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["replicate-video"],
+      "source": {
+        "body": "机位固定，地平线与构图稳定，画面变化来自人物表演和环境运动。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": []
+        }
+      },
+      "exampleVariables": {},
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    },
+    {
+      "key": "camera.push",
+      "title": "缓慢推进",
+      "category": "camera",
+      "kind": "fragment",
+      "language": "zh-CN",
+      "useCase": "靠近情绪或线索",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["replicate-video"],
+      "source": {
+        "body": "镜头沿当前视轴缓慢接近主体，主体保持画面中心附近，前景与背景产生自然的透视关系变化。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": []
+        }
+      },
+      "exampleVariables": {},
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    },
+    {
+      "key": "camera.track",
+      "title": "侧向跟拍",
+      "category": "camera",
+      "kind": "fragment",
+      "language": "zh-CN",
+      "useCase": "行走、空间穿越",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["seedance-camera"],
+      "source": {
+        "body": "镜头与主体同向平行移动，保持相近距离和主体在画面内的位置，背景连续向相反方向掠过。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": []
+        }
+      },
+      "exampleVariables": {},
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    },
+    {
+      "key": "camera.rack",
+      "title": "焦点转移",
+      "category": "camera",
+      "kind": "fragment",
+      "language": "zh-CN",
+      "useCase": "线索到人物反应",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["replicate-video"],
+      "source": {
+        "body": "机位与构图固定，焦点由前景线索平缓转向背景人物的双眼，注意力随清晰区域移动。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": []
+        }
+      },
+      "exampleVariables": {},
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    },
+    {
+      "key": "performance.suppressed",
+      "title": "克制愤怒",
+      "category": "performance",
+      "kind": "fragment",
+      "language": "zh-CN",
+      "useCase": "压抑冲突",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["drama-video"],
+      "source": {
+        "body": "人物先短暂屏住呼吸，下颌绷紧，手指收拢又停住；目光始终落在对方身上，动作幅度小，停顿后才继续回应。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": []
+        }
+      },
+      "exampleVariables": {},
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    },
+    {
+      "key": "performance.relief",
+      "title": "如释重负",
+      "category": "performance",
+      "kind": "fragment",
+      "language": "zh-CN",
+      "useCase": "情绪落点",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["drama-video"],
+      "source": {
+        "body": "人物先确认眼前结果，肩膀慢慢放松，呼出一口气，嘴角略微抬起，视线停留片刻后自然垂下。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": []
+        }
+      },
+      "exampleVariables": {},
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    },
+    {
+      "key": "motion.i2v",
+      "title": "图生视频单镜",
+      "category": "motion",
+      "kind": "video-template",
+      "language": "zh-CN",
+      "useCase": "已提供真实首帧",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["drama-video"],
+      "source": {
+        "body": "输入首帧中的{{shot.subjectLabel}}从{{state.start}}开始，{{shot.action}}，最后停在{{state.end}}。{{directing.camera}}。环境变化：{{shot.environmentMotion}}。保持首帧中人物身份、服装和场景结构，连续呈现这一次动作。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": [
+            {
+              "path": "shot.subjectLabel",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "state.start",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "shot.action",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "state.end",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "directing.camera",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "shot.environmentMotion",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      "exampleVariables": {
+        "shot": {
+          "subjectLabel": "穿深蓝风衣的女性",
+          "action": "缓缓放低右手，把钥匙放到柜台上并松开手指",
+          "environmentMotion": "西窗上的雨水缓慢滑落"
+        },
+        "state": {
+          "start": "右手持钥匙停在胸前",
+          "end": "右手将钥匙平放在柜台上"
+        },
+        "directing": {
+          "camera": "机位固定，保持中景"
+        }
+      },
+      "requiredMediaInputs": ["first-frame-image"],
+      "mediaInputNote": "必须挂载可读取的真实首帧，文字描述不能替代图片输入。"
+    },
+    {
+      "key": "motion.t2v",
+      "title": "文生视频单镜",
+      "category": "motion",
+      "kind": "video-template",
+      "language": "zh-CN",
+      "useCase": "无首帧的独立镜头草案",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["replicate-video"],
+      "source": {
+        "body": "{{canon.character}}，身穿{{look.costume}}，位于{{canon.scene}}。时间和天气：{{state.environment}}。人物{{shot.action}}，结束时{{state.end}}。{{directing.camera}}。画面风格：{{look.style}}。一个连续镜头。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": [
+            {
+              "path": "canon.character",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "look.costume",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "canon.scene",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "state.environment",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "shot.action",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "state.end",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "directing.camera",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "look.style",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      "exampleVariables": {
+        "canon": {
+          "character": "林岚，32岁女性，黑色齐肩短发，左眉尾有一道浅疤，身形修长",
+          "scene": "深夜的小型旧书店，木地板与整面高书架"
+        },
+        "look": {
+          "costume": "深蓝棉质风衣、米白衬衫、棕色平底鞋",
+          "style": "低饱和蓝灰夜色，柜台暖灯照亮脸侧，保留织物纹理"
+        },
+        "state": {
+          "environment": "夜晚小雨，柜台台灯开启，西窗有冷色街灯透入",
+          "end": "右手将钥匙平放在柜台上"
+        },
+        "shot": {
+          "action": "缓缓放低右手，把钥匙放到柜台上并松开手指"
+        },
+        "directing": {
+          "camera": "机位固定，保持中景"
+        }
+      },
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    },
+    {
+      "key": "audio.cue-sheet",
+      "title": "逐镜声音设计",
+      "category": "audio",
+      "kind": "planning-template",
+      "language": "zh-CN",
+      "useCase": "声音计划与剪辑交付",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["replicate-video"],
+      "source": {
+        "body": "根据镜头说明{{user.script}}，列出对白、环境声、动作音效和配乐四类声音。每项写明声源、触发动作、相对强弱和进入退出位置。对白只沿用提供文本；缺少文本则标记待补。结果供配音和剪辑使用，原生音频生成能力需另行确认。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": [
+            {
+              "path": "user.script",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      "exampleVariables": {
+        "user": {
+          "script": "林岚走进旧书店，在柜台前停下，将黄铜钥匙放在桌面，抬头看向周衡。周衡认出钥匙，沉默。"
+        }
+      },
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    },
+    {
+      "key": "quality.continuity",
+      "title": "跨镜连续性检查",
+      "category": "quality",
+      "kind": "review-template",
+      "language": "zh-CN",
+      "useCase": "生成前后连续性审查",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["drama-storyboard"],
+      "source": {
+        "body": "对照固定设定{{canon.locks}}检查镜头列表{{shot.sequence}}。逐项核查身份、衣着、道具持有与状态、世界坐标位置、画面运动方向、视线、时间和光源。输出镜号、冲突证据、影响与最小修改建议；没有图片或视频时，只报告文本一致性。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": [
+            {
+              "path": "canon.locks",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "shot.sequence",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      "exampleVariables": {
+        "canon": {
+          "locks": "林岚穿深蓝棉风衣；黄铜钥匙由她右手持有；柜台在房间东侧"
+        },
+        "shot": {
+          "sequence": "镜头1林岚右手持钥匙；镜头2右手将钥匙放在柜台；镜头3她空手抬头"
+        }
+      },
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    },
+    {
+      "key": "quality.prompt",
+      "title": "提示词可执行性检查",
+      "category": "quality",
+      "kind": "review-template",
+      "language": "zh-CN",
+      "useCase": "生成前检查",
+      "status": "draft-unvalidated-media",
+      "origin": "original-for-narrativeos",
+      "researchSourceIds": ["replicate-video"],
+      "source": {
+        "body": "检查提示词{{user.prompt}}，目标能力说明{{generation.capabilities}}。找出缺失输入、参考图职责不明、动作过载、相互冲突的镜头指令、超出能力的音频或参数。给出修订正文和未解决项。能力未知时明确标记，保留用户已定人物和剧情。",
+        "maxOutputCharacters": 12000,
+        "variableSchema": {
+          "variables": [
+            {
+              "path": "user.prompt",
+              "type": "string",
+              "required": true
+            },
+            {
+              "path": "generation.capabilities",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      "exampleVariables": {
+        "user": {
+          "prompt": "林岚在旧书店放下钥匙，同时要求固定机位和环绕镜头。"
+        },
+        "generation": {
+          "capabilities": "仅知使用 ComfyUI；具体工作流、模型、时长、参考输入和音频能力尚未确认"
+        }
+      },
+      "requiredMediaInputs": [],
+      "mediaInputNote": "本条未指定媒体输入；目标模式的能力仍需由实际工作流校验。"
+    }
+  ]
+}
