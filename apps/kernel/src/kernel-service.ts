@@ -1837,7 +1837,7 @@ function mapProtocolError(error: unknown, traceId: string): ProtocolError {
   if (error instanceof StoryKnowledgeError) {
     return {
       code: error.code,
-      message: error.message,
+      message: error.message.slice(0, 4000) || 'Story knowledge request failed.',
       retryable: false,
       traceId,
     };
@@ -1859,7 +1859,7 @@ function mapProtocolError(error: unknown, traceId: string): ProtocolError {
   ) {
     return {
       code: error.code,
-      message: error.message,
+      message: error.message.slice(0, 4000) || 'Project operation failed.',
       retryable: error.retryable,
       traceId,
     };

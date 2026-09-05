@@ -23,7 +23,9 @@ export const protocolErrorSchema = z
     details: z
       .record(z.string().min(1).max(80), z.union([z.boolean(), z.number(), z.string().max(200)]))
       .optional(),
-    message: z.string().min(1).max(200),
+    // Actionable creative validation can include scene keys and repair steps.
+    // Keep it bounded without turning an ordinary failure into a transport timeout.
+    message: z.string().min(1).max(4000),
     retryable: z.boolean(),
     traceId: requestIdSchema,
   })
