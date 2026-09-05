@@ -62,6 +62,16 @@ const good = {
   recommendedEdits: [],
 };
 
+function outputFor(
+  request: ReturnType<typeof agentRuntimeExecuteRequestSchema.parse>,
+  changes: Record<string, unknown> = {},
+) {
+  const properties = request.payload.outputTool.parameters.properties as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.entries({ ...good, ...changes }).filter(([key]) => key in properties),
+  );
+}
+
 describe('independent screenplay review', () => {
   it('requires evidence for every formal rule and cannot accept an omitted conflict in a positive summary', async () => {
     const material = structuredClone(context);
@@ -76,10 +86,16 @@ describe('independent screenplay review', () => {
         required: string[];
         properties: Record<string, { type: string }>;
       };
-      expect(schema.required).toContain('constraint_3_status');
-      expect(schema.required).toContain('constraint_3_evidence');
-      expect(schema.properties.constraint_3_status!.type).toBe('string');
-      expect(schema.properties.constraint_3_evidence!.type).toBe('string');
+      if (request.payload.outputTool.name === 'submit_screenplay_fact_review') {
+        expect(schema.required).toContain('constraint_3_status');
+        expect(schema.required).toContain('constraint_3_evidence');
+        expect(schema.properties.constraint_3_status!.type).toBe('string');
+        expect(schema.properties.constraint_3_evidence!.type).toBe('string');
+        expect(schema.properties).not.toHaveProperty('dramaticDrive');
+      } else {
+        expect(schema.properties).toHaveProperty('dramaticDrive');
+        expect(schema.properties).not.toHaveProperty('constraint_3_status');
+      }
       expect(JSON.parse(request.payload.userPrompt).requiredConstraints[2]).toMatchObject({
         source: 'story.world.governingRules[2]',
         text: '只有许宁一位乘客。',
@@ -89,15 +105,14 @@ describe('independent screenplay review', () => {
         operation: 'agent-runtime.execute' as const,
         requestId: request.requestId,
         result: {
-          output: {
-            ...good,
+          output: outputFor(request, {
             constraint_1_status: 'consistent',
             constraint_1_evidence: '第1场18:00出发。',
             constraint_2_status: 'consistent',
             constraint_2_evidence: '第1场递出一元硬币。',
             constraint_3_status: 'contradicted',
             constraint_3_evidence: '第3场「几个乘客下船」，与唯一乘客的限制冲突。',
-          },
+          }),
           stopReason: 'completed' as const,
         },
       };
@@ -114,6 +129,11 @@ describe('independent screenplay review', () => {
     expect(result.canonConflicts).toHaveLength(1);
     expect(result.canonConflicts[0]).toContain('几个乘客下船');
     expect(result.constraintResults).toHaveLength(3);
+    expect(handleAgentRuntimeRequest).toHaveBeenCalledTimes(2);
+    const calls = handleAgentRuntimeRequest.mock.calls.map(([value]) =>
+      agentRuntimeExecuteRequestSchema.parse(value),
+    );
+    expect(calls[0]!.payload.runId).not.toBe(calls[1]!.payload.runId);
 
     handleAgentRuntimeRequest.mockImplementationOnce(async (input: unknown) => {
       const request = agentRuntimeExecuteRequestSchema.parse(input);
@@ -121,7 +141,7 @@ describe('independent screenplay review', () => {
         ok: true as const,
         operation: 'agent-runtime.execute' as const,
         requestId: request.requestId,
-        result: { output: { ...good }, stopReason: 'completed' as const },
+        result: { output: outputFor(request), stopReason: 'completed' as const },
       } as Awaited<ReturnType<typeof handleAgentRuntimeRequest>>;
     });
     await expect(
@@ -156,7 +176,7 @@ describe('independent screenplay review', () => {
         operation: 'agent-runtime.execute' as const,
         requestId: request.requestId,
         result: {
-          output: { ...good, criticalProblems: ['人物选择没有在正文中发生'] },
+          output: outputFor(request, { criticalProblems: ['人物选择没有在正文中发生'] }),
           stopReason: 'completed' as const,
         },
       };
@@ -175,11 +195,10 @@ describe('independent screenplay review', () => {
         operation: 'agent-runtime.execute' as const,
         requestId: request.requestId,
         result: {
-          output: {
-            ...good,
+          output: outputFor(request, {
             additionalCanonStatus: 'contradicted',
             additionalCanonEvidence: ['正式规则只允许短时生效，第2场却持续至次日且无设定依据。'],
-          },
+          }),
           stopReason: 'completed' as const,
         },
       };
@@ -196,7 +215,9 @@ describe('independent screenplay review', () => {
         operation: 'agent-runtime.execute' as const,
         requestId: request.requestId,
         result: {
-          output: { ...good, uncertainties: ['场间是否省略时间尚不明确，设定没有限定。'] },
+          output: outputFor(request, {
+            uncertainties: ['场间是否省略时间尚不明确，设定没有限定。'],
+          }),
           stopReason: 'completed' as const,
         },
       };
@@ -219,20 +240,22 @@ describe('independent screenplay review', () => {
     ).rejects.toThrow();
     expect(handleAgentRuntimeRequest).not.toHaveBeenCalled();
   });
-  it('cancels the same isolated review that is currently running', async () => {
+  it('cancels both isolated readers using their own run ids', async () => {
     const abort = new AbortController();
     let rejectReview!: (error: Error) => void;
     const pending = new Promise<never>((_resolve, reject) => {
       rejectReview = reject;
     });
-    let startedRunId: string | undefined;
+    const startedRunIds = new Set<string>();
+    const cancelledRunIds = new Set<string>();
     const handleAgentRuntimeRequest = vi.fn(async (input: unknown) => {
       const request = input as { operation: string; payload: { runId: string } };
       if (request.operation === 'agent-runtime.execute') {
-        startedRunId = request.payload.runId;
+        startedRunIds.add(request.payload.runId);
         return pending;
       }
-      expect(request.payload.runId).toBe(startedRunId);
+      expect(startedRunIds.has(request.payload.runId)).toBe(true);
+      cancelledRunIds.add(request.payload.runId);
       rejectReview(new Error('Review cancelled'));
       return {
         ok: true as const,
@@ -244,9 +267,10 @@ describe('independent screenplay review', () => {
     const review = reviewScreenplay({ handleAgentRuntimeRequest }, settings, '审读', context, {
       signal: abort.signal,
     });
-    expect(startedRunId).toBeTruthy();
+    expect(startedRunIds.size).toBe(2);
     abort.abort();
     await expect(review).rejects.toThrow('Review cancelled');
-    expect(handleAgentRuntimeRequest).toHaveBeenCalledTimes(2);
+    expect(handleAgentRuntimeRequest).toHaveBeenCalledTimes(4);
+    expect(cancelledRunIds).toEqual(startedRunIds);
   });
 });
