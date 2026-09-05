@@ -4,7 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 
 import Database from 'better-sqlite3';
-import { characterRevisionIntentSchema } from '@narrativeos/contracts';
+import {
+  characterRevisionIntentSchema,
+  characterDocumentContentSchema,
+} from '@narrativeos/contracts';
 import type {
   MainAgentCharacterDesignContent,
   MainAgentScreenplayEpisodeDraft,
@@ -508,6 +511,76 @@ describe('formal character documents', () => {
         database.close();
       }
     }
+  });
+
+  it('preserves appearance fields and atomically validates character and relationship removals', async () => {
+    const fixture = await createCharacterCommandFixture();
+    const first = await fixture.characters.write(fixture.input);
+    const cast = characterContent();
+    const change = (changes: unknown) =>
+      fixture.characters.write({
+        ...fixture.input,
+        content: undefined,
+        changes: characterRevisionIntentSchema.parse(changes),
+        idempotencyKey: randomUUID(),
+      });
+    const hair = await change({
+      characters: [
+        {
+          characterKey: cast.characters[1]!.characterKey,
+          updates: { appearance: { hairAndMakeup: '扎起头发' } },
+        },
+      ],
+    });
+    expect(
+      characterDocumentContentSchema.parse(hair.characters.document.current.content).characters[1]!
+        .appearance,
+    ).toEqual({
+      ...cast.characters[1]!.appearance,
+      hairAndMakeup: '扎起头发',
+    });
+    expect(hair.relationships.document.current.content).toEqual(
+      first.relationships.document.current.content,
+    );
+    const added = {
+      ...cast.characters[1]!,
+      characterKey: 'clerk',
+      name: '售票员',
+      role: 'supporting',
+    };
+    const edge = {
+      ...cast.relationships[0]!,
+      relationshipKey: 'lin_clerk',
+      toCharacterKey: 'clerk',
+    };
+    const expanded = await change({ addedCharacters: [added], addedRelationships: [edge] });
+    await expect(change({ removedRelationshipKeys: ['lin_clerk'] })).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+    });
+    const afterRejected = await fixture.service.getCurrentByKey(
+      fixture.projectId,
+      'character_relationships',
+      'main',
+    );
+    expect(afterRejected?.current.versionId).toBe(
+      expanded.relationships.document.current.versionId,
+    );
+    const removed = await change({ removedCharacterKeys: ['clerk'] });
+    expect(removed.characters.document.current.content).toEqual(
+      hair.characters.document.current.content,
+    );
+    expect(removed.relationships.document.current.content).toEqual(
+      hair.relationships.document.current.content,
+    );
+    await expect(
+      change({ removedCharacterKeys: [cast.characters[0]!.characterKey] }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    const current = await fixture.service.getCurrentByKey(
+      fixture.projectId,
+      'character_design',
+      'main',
+    );
+    expect(current?.current.versionId).toBe(removed.characters.document.current.versionId);
   });
 
   it('replays original full and incremental intents after concurrent retries and later changes', async () => {

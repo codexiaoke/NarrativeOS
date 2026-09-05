@@ -282,7 +282,7 @@ test('keeps packaged skill manifests synchronized with the runtime whitelist', a
     expect(manifest).toEqual({
       name: skillName,
       tools: NARRATIVE_SKILL_TOOL_GROUPS[skillName],
-      version: 1,
+      version: skillName === 'character-refinement' ? 2 : 1,
     });
     expect(skillDocument).toContain(`name: ${skillName}`);
     expect(skillDocument).toContain(`\`name: ${skillName}\``);
@@ -914,6 +914,54 @@ test('blocks a false saved reply and automatically continues until a formal revi
         type: 'tool.completed',
       }),
     );
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+test('does not turn a non-retryable flat character failure into a correction prompt', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-nonretryable-'));
+  const source = structuredRuntimeSource(`
+    notify('session.status', { sessionId, status: 'running' });
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'skill-character', name: 'skill', arguments: '{"name":"character-refinement"}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'skill-character' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'loaded' }] }] } } } });
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'add-character', name: 'mcp__narrativeos__characters_add_character_fixture', arguments: '{}' } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'add-character' }, content: [{ type: 'tool-result', isError: true, content: [{ type: 'text', text: 'Error: {"code":"CHARACTER_SAVE_RETRY_LIMIT_REACHED","message":"同一操作已连续失败两次","retryable":false}' }] }] } } } });
+    notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
+  `);
+  const { executable, resources } = await installFakeDshRuntime(root, 'cordis.yml', source);
+  const runtime = new DshRuntimeAdapter({
+    credentialResolver: { resolve: async () => 'sk-test-only' },
+    dataRoot: join(root, 'sessions'),
+    environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: toolBindingProvider(),
+    workspaceRoot: root,
+  });
+  try {
+    const sessionId = runtime.startSession('nonretryable', PROJECT_ID);
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+    const accepted = await runtime.sendMessage(sessionId, '请添加一位功能性配角');
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          runId: accepted.runId,
+          type: 'run.failed',
+          message: '同一操作已连续失败两次 已停止本次操作，此前成功保存的内容保留。',
+        }),
+      ),
+    );
+    expect(
+      events.filter(
+        (event) =>
+          event.type === 'tool.started' && event.toolName.includes('characters_add_character'),
+      ),
+    ).toHaveLength(1);
+    expect(events).not.toContainEqual(expect.objectContaining({ type: 'run.completed' }));
   } finally {
     await runtime.close();
     await rm(root, { force: true, recursive: true });

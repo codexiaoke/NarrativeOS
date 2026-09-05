@@ -13,6 +13,15 @@ const PROJECT_TOOL_NAMES = [
   'characters.write',
   'characters.save_design',
   'characters.revise_design',
+  'characters.add_character',
+  'characters.update_character',
+  'characters.update_episode_state',
+  'characters.add_relationship',
+  'characters.update_relationship',
+  'characters.set_relationship_change',
+  'characters.update_summary',
+  'characters.remove_character',
+  'characters.remove_relationship',
   'character_visual.get_context',
   'character_visual.save_design',
   'character_visual.revise_prompt',
@@ -121,7 +130,7 @@ export function projectSpaceFocusFromTool(
   if (
     toolName === 'characters.write' ||
     toolName === 'characters.save_design' ||
-    toolName === 'characters.revise_design'
+    toolName.startsWith('characters.')
   ) {
     return {
       ...base,

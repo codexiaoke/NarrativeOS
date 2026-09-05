@@ -1067,6 +1067,16 @@ export class DshRuntimeAdapter {
         sessionId: slot.sessionId,
         type: 'tool.completed',
       });
+      const failure = nonRetryableWriteFailure(result.output);
+      if (result.failed && writeToolName !== undefined && failure !== undefined) {
+        this.#stopRepeatedWriteFailure(
+          slot,
+          active,
+          `${failure} 已停止本次操作，此前成功保存的内容保留。`,
+        );
+        slot.pendingFormalWriteContinuation = false;
+        return;
+      }
       if (active.failedWriteAttemptCount >= 2) this.#stopRepeatedWriteFailure(slot, active);
       return;
     }
@@ -1154,7 +1164,11 @@ export class DshRuntimeAdapter {
     slot.idleTimer.unref();
   }
 
-  #stopRepeatedWriteFailure(slot: SessionSlot, active: VisibleChatExecution): void {
+  #stopRepeatedWriteFailure(
+    slot: SessionSlot,
+    active: VisibleChatExecution,
+    failureMessage?: string,
+  ): void {
     if (slot.active?.runId !== active.runId) return;
     clearVisibleChatIdleTimer(slot);
     active.failed = true;
@@ -1169,6 +1183,7 @@ export class DshRuntimeAdapter {
     });
     this.#emit({
       message:
+        failureMessage ??
         '本轮同一项正式保存已根据校验错误修正重试一次，但仍未通过。已停止继续重试，以避免空转；可以在下一条消息中继续修正。',
       runId: active.runId,
       sessionId: slot.sessionId,
@@ -1984,6 +1999,16 @@ function toolArguments(value: unknown): Readonly<Record<string, unknown>> | unde
     }
   }
   return asRecord(value);
+}
+
+function nonRetryableWriteFailure(output: string): string | undefined {
+  try {
+    const failure = asRecord(JSON.parse(output.replace(/^Error:\s*/u, '').trim()));
+    if (failure?.retryable === false && typeof failure.message === 'string') return failure.message;
+  } catch {
+    /* Plain schema-validation errors remain correctable. */
+  }
+  return undefined;
 }
 
 function toolResult(

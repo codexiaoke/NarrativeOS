@@ -26,6 +26,10 @@ const characterChangeKeySchema = z
 
 const characterDesignUpdatesSchema = mainAgentCharacterDesignContentSchema.shape.characters.element
   .omit({ characterKey: true, episodeStates: true })
+  .extend({
+    appearance:
+      mainAgentCharacterDesignContentSchema.shape.characters.element.shape.appearance.partial(),
+  })
   .partial()
   .strict();
 const characterEpisodeStateUpdatesSchema = mainAgentCharacterEpisodeStateSchema
@@ -73,6 +77,14 @@ const relationshipRevisionSchema = z
 
 export const characterRevisionIntentSchema = z
   .object({
+    removedCharacterKeys: z
+      .array(characterChangeKeySchema)
+      .max(MAX_CHARACTER_DESIGN_COUNT)
+      .default([]),
+    removedRelationshipKeys: z
+      .array(characterChangeKeySchema)
+      .max(MAX_CHARACTER_RELATIONSHIP_COUNT)
+      .default([]),
     addedCharacters: z
       .array(mainAgentCharacterDesignContentSchema.shape.characters.element)
       .max(MAX_CHARACTER_DESIGN_COUNT)
@@ -108,6 +120,8 @@ export const characterRevisionIntentSchema = z
   .strict()
   .refine(
     (value) =>
+      value.removedCharacterKeys.length > 0 ||
+      value.removedRelationshipKeys.length > 0 ||
       value.addedCharacters.length > 0 ||
       value.addedRelationships.length > 0 ||
       value.characters.length > 0 ||
@@ -152,6 +166,37 @@ export function mergeCharacterDesignRevision(
   current: MainAgentCharacterDesignContent,
   input: CharacterRevisionIntent,
 ): MainAgentCharacterDesignContent {
+  for (const key of input.removedCharacterKeys) {
+    if (!current.characters.some((item) => item.characterKey === key))
+      throw new CharacterDesignRevisionError(
+        'CHARACTER_NOT_FOUND',
+        `当前人物设计中不存在人物 ${key}。`,
+      );
+    if (
+      input.characters.some((item) => item.characterKey === key) ||
+      input.episodeStates.some((item) => item.characterKey === key) ||
+      input.addedCharacters.some((item) => item.characterKey === key)
+    )
+      throw new CharacterDesignRevisionError(
+        'CONFLICTING_CHARACTER_CHANGE',
+        `不能同时删除和修改人物 ${key}。`,
+      );
+  }
+  for (const key of input.removedRelationshipKeys) {
+    if (!current.relationships.some((item) => item.relationshipKey === key))
+      throw new CharacterDesignRevisionError(
+        'RELATIONSHIP_NOT_FOUND',
+        `当前关系图谱中不存在关系 ${key}。`,
+      );
+    if (
+      input.relationships.some((item) => item.relationshipKey === key) ||
+      input.addedRelationships.some((item) => item.relationshipKey === key)
+    )
+      throw new CharacterDesignRevisionError(
+        'CONFLICTING_RELATIONSHIP_CHANGE',
+        `不能同时删除和修改关系 ${key}。`,
+      );
+  }
   for (const character of input.addedCharacters) {
     if (
       current.characters.some(
@@ -204,51 +249,69 @@ export function mergeCharacterDesignRevision(
     }
   }
 
-  return mainAgentCharacterDesignContentSchema.parse({
+  const merged = mainAgentCharacterDesignContentSchema.safeParse({
     characters: [
-      ...current.characters.map((character) => {
-        const revision = characterRevisions.get(character.characterKey);
-        const states = episodeStateRevisions.get(character.characterKey) ?? new Map();
-        if (revision === undefined && states.size === 0) return character;
-        for (const episodeNumber of states.keys()) {
-          if (!character.episodeStates.some((state) => state.episodeNumber === episodeNumber)) {
-            throw new CharacterDesignRevisionError(
-              'CHARACTER_EPISODE_NOT_FOUND',
-              `人物 ${character.characterKey} 没有第 ${String(episodeNumber)} 集状态。`,
-            );
+      ...current.characters
+        .filter((character) => !input.removedCharacterKeys.includes(character.characterKey))
+        .map((character) => {
+          const revision = characterRevisions.get(character.characterKey);
+          const states = episodeStateRevisions.get(character.characterKey) ?? new Map();
+          if (revision === undefined && states.size === 0) return character;
+          for (const episodeNumber of states.keys()) {
+            if (!character.episodeStates.some((state) => state.episodeNumber === episodeNumber)) {
+              throw new CharacterDesignRevisionError(
+                'CHARACTER_EPISODE_NOT_FOUND',
+                `人物 ${character.characterKey} 没有第 ${String(episodeNumber)} 集状态。`,
+              );
+            }
           }
-        }
-        return {
-          ...character,
-          ...(revision?.updates ?? {}),
-          episodeStates: character.episodeStates.map((state) => ({
-            ...state,
-            ...(states.get(state.episodeNumber)?.updates ?? {}),
-          })),
-        };
-      }),
+          return {
+            ...character,
+            ...(revision?.updates ?? {}),
+            appearance: { ...character.appearance, ...revision?.updates.appearance },
+            episodeStates: character.episodeStates.map((state) => ({
+              ...state,
+              ...(states.get(state.episodeNumber)?.updates ?? {}),
+            })),
+          };
+        }),
       ...input.addedCharacters,
     ],
     relationships: [
-      ...current.relationships.map((relationship) => {
-        const revision = relationshipRevisions.get(relationship.relationshipKey);
-        if (revision === undefined) return relationship;
-        const changeRevisions = new Map(
-          (revision.changes ?? []).map((change) => [change.episodeNumber, change]),
-        );
-        return {
-          ...relationship,
-          ...revision.updates,
-          changes: [
-            ...relationship.changes.filter((change) => !changeRevisions.has(change.episodeNumber)),
-            ...changeRevisions.values(),
-          ].sort((left, right) => left.episodeNumber - right.episodeNumber),
-        };
-      }),
+      ...current.relationships
+        .filter(
+          (relationship) =>
+            !input.removedRelationshipKeys.includes(relationship.relationshipKey) &&
+            !input.removedCharacterKeys.includes(relationship.fromCharacterKey) &&
+            !input.removedCharacterKeys.includes(relationship.toCharacterKey),
+        )
+        .map((relationship) => {
+          const revision = relationshipRevisions.get(relationship.relationshipKey);
+          if (revision === undefined) return relationship;
+          const changeRevisions = new Map(
+            (revision.changes ?? []).map((change) => [change.episodeNumber, change]),
+          );
+          return {
+            ...relationship,
+            ...revision.updates,
+            changes: [
+              ...relationship.changes.filter(
+                (change) => !changeRevisions.has(change.episodeNumber),
+              ),
+              ...changeRevisions.values(),
+            ].sort((left, right) => left.episodeNumber - right.episodeNumber),
+          };
+        }),
       ...input.addedRelationships,
     ],
     summary: input.summary ?? current.summary,
   });
+  if (!merged.success)
+    throw new CharacterDesignRevisionError(
+      'INVALID_CHARACTER_DESIGN',
+      merged.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('；'),
+    );
+  return merged.data;
 }
 
 function addDuplicateKeyIssues(

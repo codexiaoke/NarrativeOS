@@ -56,6 +56,7 @@ import { type ErrorObject, type ValidateFunction } from 'ajv';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { z } from 'zod';
 
+import { FLAT_CHARACTER_TOOLS } from './flat-character-tools';
 import { ProjectAgentQueryService, ProjectAgentToolError } from './project-agent-query-service';
 import {
   ProjectCreativeDocumentToolService,
@@ -179,7 +180,7 @@ interface ProjectCapability {
   readonly creationKey: string;
   readonly onProjectCreated: ((project: RuntimeCreatedProject) => void) | undefined;
   notifiedProjectId: string | undefined;
-  characterSaveAttempts: number;
+  readonly characterSaveFailures: Map<string, number>;
   readonly expiresAt: number;
   readonly kind: 'project';
   readonly modelSelection: RuntimeModelSelection;
@@ -343,7 +344,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       onProjectCreated: creation?.onProjectCreated,
       notifiedProjectId: undefined,
       allowWrites: true,
-      characterSaveAttempts: 0,
+      characterSaveFailures: new Map(),
       expiresAt: Date.now() + CAPABILITY_LIFETIME_MILLISECONDS,
       kind: 'project',
       modelSelection: selection,
@@ -372,7 +373,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.allowProjectUpdate = access?.allowProjectUpdate ?? false;
         capability.settingsContext = undefined;
         capability.settingsCommands.clear();
-        capability.characterSaveAttempts = 0;
+        capability.characterSaveFailures.clear();
         capability.screenplayContext = null;
         capability.screenplayQualityCheckRequired = false;
         capability.screenplayRevisionFailures = 0;
@@ -805,24 +806,19 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'characters.write',
       {
         description:
-          '仅用于 original-series-development 中首次创建人物，或用户明确要求整体替换完整人物包。一次提交完整人物档案、人物状态变化节点与人物关系；已有设计的局部人物修改必须使用 characters.revise_design，不得整包重写。长篇的 episodeStates 只记真正变化的集，使用真实 episodeNumber 严格递增；未记录的集由知识图谱沿用最近状态，不要为长篇的每一集重复复制相同状态。内核会分别生成 character_design 和 character_relationships 正式版本，并绑定当前故事版本。首次故事创作必须在 story.write 成功后继续调用本工具，不能只保存故事。expectedCharacterVersionId 与 expectedRelationshipVersionId 必须使用 series.read_context 返回的当前版本；不存在时传字符串 null。',
+          '仅用于 original-series-development 中首次创建人物，或用户明确要求整体替换完整人物包。一次提交完整人物档案、人物状态变化节点与人物关系；已有设计的局部人物修改应激活 character-refinement，使用 characters.update_character 等顶层字段工具；新增人物用 characters.add_character，不得整包重写。长篇的 episodeStates 只记真正变化的集，使用真实 episodeNumber 严格递增；未记录的集由知识图谱沿用最近状态，不要为长篇的每一集重复复制相同状态。内核会分别生成 character_design 和 character_relationships 正式版本，并绑定当前故事版本。首次故事创作必须在 story.write 成功后继续调用本工具，不能只保存故事。expectedCharacterVersionId 与 expectedRelationshipVersionId 必须使用 series.read_context 返回的当前版本；不存在时传字符串 null。',
         inputSchema: charactersWriteArgumentsSchema.shape,
       },
       async (arguments_) =>
         runTool(async () => {
           assertOriginalSeriesStage(capability, ['save_cast', undefined]);
-          capability.characterSaveAttempts += 1;
-          if (capability.characterSaveAttempts > 2) {
-            throw new ProjectAgentToolError(
-              'CHARACTER_SAVE_RETRY_LIMIT_REACHED',
-              '本轮人物设计已尝试保存两次。请停止重试并向用户说明未完成。',
-            );
-          }
-          const result = await creativeDocuments.writeCharacters(
-            arguments_,
-            capability.activeSkill === 'character-refinement'
-              ? 'character-refinement'
-              : 'original-series-development',
+          const result = await withCharacterSaveBudget(capability, 'characters.write', () =>
+            creativeDocuments.writeCharacters(
+              arguments_,
+              capability.activeSkill === 'character-refinement'
+                ? 'character-refinement'
+                : 'original-series-development',
+            ),
           );
           if (capability.activeSkill === 'original-series-development') {
             capability.seriesCastMissing = false;
@@ -893,30 +889,41 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       },
       async () => runTool(() => queries.getProjectOverview()),
     );
+    for (const tool of FLAT_CHARACTER_TOOLS) {
+      server.registerTool(
+        tool.name,
+        { description: tool.description, inputSchema: tool.schema },
+        async (arguments_: Record<string, unknown>) =>
+          runTool(async () => {
+            const command = tool.assemble(arguments_);
+            const target = String(
+              arguments_.characterKey ?? arguments_.relationshipKey ?? 'summary',
+            );
+            return withCharacterSaveBudget(capability, `${tool.name}:${target}`, () =>
+              creativeDocuments.writeCharacters(command, 'character-refinement'),
+            );
+          }),
+      );
+    }
     server.registerTool(
       'characters.save_design',
       {
         description:
-          '仅在当前可见主 Agent 已加载 character-refinement 技能，并读取正式故事和现有人物后调用。首次创建、删除人物或关系、整体重做时使用本工具；新增人物或关系必须用 characters.revise_design 的 addedCharacters 和 addedRelationships，不要重写旧人物。它与右侧“人物”面板读写同一套正式版本文档。把完整人物档案、逐集认知与行动状态和关系图谱一次原子保存。首次调用前检查每个人物都有 storyFunction，所有关系端点存在；debt 的 from 是被欠债的 creditor，to 是欠债的 debtor。episodeStates 保留显式集号，缺失时按数组位置补齐。一轮最多两次保存，第二次失败必须停止；不启动子 Agent、后台工作流或待确认候选。这里只完成人物设计，不创建场景对白剧本、导演、镜头或分镜。',
+          '旧版兼容接口，不向 character-refinement 技能开放；该技能应使用顶层字段人物工具。完整替换时使用本接口；新增人物或关系必须用 characters.revise_design 的 addedCharacters 和 addedRelationships，不要重写旧人物。它与右侧“人物”面板读写同一套正式版本文档。把完整人物档案、逐集认知与行动状态和关系图谱一次原子保存。首次调用前检查每个人物都有 storyFunction，所有关系端点存在；debt 的 from 是被欠债的 creditor，to 是欠债的 debtor。episodeStates 保留显式集号，缺失时按数组位置补齐。成功保存不限制次数；同一操作连续失败两次必须停止；不启动子 Agent、后台工作流或待确认候选。这里只完成人物设计，不创建场景对白剧本、导演、镜头或分镜。',
         inputSchema: characterSaveDesignArgumentsSchema.shape,
       },
       async (arguments_) =>
         runTool<Record<string, unknown>>(async () => {
-          capability.characterSaveAttempts += 1;
-          if (capability.characterSaveAttempts > 2) {
-            throw new ProjectAgentToolError(
-              'CHARACTER_SAVE_RETRY_LIMIT_REACHED',
-              '本轮人物设计已尝试保存两次。请停止重试并向用户说明未完成。',
-            );
-          }
           const { changeKey, instruction, ...contentInput } = arguments_;
-          return creativeDocuments.writeCharacters(
-            {
-              changeKey,
-              changeSummary: instruction,
-              content: normalizeCharacterDesignContent(contentInput),
-            },
-            'character-refinement',
+          return withCharacterSaveBudget(capability, 'characters.save_design', () =>
+            creativeDocuments.writeCharacters(
+              {
+                changeKey,
+                changeSummary: instruction,
+                content: normalizeCharacterDesignContent(contentInput),
+              },
+              'character-refinement',
+            ),
           );
         }),
     );
@@ -924,22 +931,17 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'characters.revise_design',
       {
         description:
-          '增量修改或扩展右侧“人物”面板的正式设计。新增人物只传 addedCharacters（新人物完整档案），新增关系只传 addedRelationships；保留现有人物，无需复制旧人物包。功能性人物 role 用 supporting，师傅可用 mentor；所有必填文本应简短、具体且非空，不要为 NPC 编造主角式支线。局部修改只提交人物字段、某集状态或关系字段；修改某集状态只提交 episodeStates，不要放空 updates。关系 changes 按 episodeNumber 更新或插入并保留其他集。没有明确要求修改人物总纲时不得提交 summary。服务端合并当前正式版本、重新校验完整人物包并原子保存。删除或整体重做用 characters.save_design。本工具与完整保存共用本轮最多两次调用上限。',
+          '旧版兼容接口，不向 character-refinement 技能开放；该技能应使用顶层字段人物工具。增量修改或扩展右侧“人物”面板的正式设计。新增人物只传 addedCharacters（新人物完整档案），新增关系只传 addedRelationships；保留现有人物，无需复制旧人物包。功能性人物 role 用 supporting，师傅可用 mentor；所有必填文本应简短、具体且非空，不要为 NPC 编造主角式支线。局部修改只提交人物字段、某集状态或关系字段；修改某集状态只提交 episodeStates，不要放空 updates。关系 changes 按 episodeNumber 更新或插入并保留其他集。没有明确要求修改人物总纲时不得提交 summary。服务端合并当前正式版本、重新校验完整人物包并原子保存。删除或整体重做用 characters.save_design。成功保存不限制次数；同一操作连续失败两次必须停止。',
         inputSchema: characterReviseDesignArgumentsSchema.shape,
       },
       async (arguments_) =>
         runTool<Record<string, unknown>>(async () => {
-          capability.characterSaveAttempts += 1;
-          if (capability.characterSaveAttempts > 2) {
-            throw new ProjectAgentToolError(
-              'CHARACTER_SAVE_RETRY_LIMIT_REACHED',
-              '本轮人物设计已尝试保存两次。请停止重试并向用户说明未完成。',
-            );
-          }
           const { changeKey, instruction, ...changes } = arguments_;
-          return creativeDocuments.writeCharacters(
-            { changeKey, changeSummary: instruction, changes },
-            'character-refinement',
+          return withCharacterSaveBudget(capability, 'characters.revise_design', () =>
+            creativeDocuments.writeCharacters(
+              { changeKey, changeSummary: instruction, changes },
+              'character-refinement',
+            ),
           );
         }),
     );
@@ -1080,7 +1082,7 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
       'storyline.revise_design',
       {
         description:
-          '仅修改已存在正式故事线中的事件字段。eventKey 必须从 storyline.get_context 返回的 revisionTargets 原样复制，不能根据标题或集号自拟；current 是该事件的真实完整现状，必须逐字段对照用户要求，不能用标题相似代替正文核对，也不能把“签名被撕去”等同于“露出陌生签名”。只提交用户要求变化的 updates，不能提交 episodeNumber 或 sequenceInEpisode。当前字段与新要求不冲突时必须逐字保留。stateChanges 只提交要修改的 kind；knowledgeChange 只提交变化的子字段。用户没有明确要求修改故事线总纲时绝不能提交 summary。服务端合并整份版本后重新校验并原子保存。用户要求修改或保存且 current 存在任一不符时，本轮必须成功调用本工具；只读取和口头判断不算完成。修订失败时按错误给出的真实 eventKey 纠正一次，不得改用 storyline.save_design。本工具与完整保存共用本轮最多两次调用上限。',
+          '仅修改已存在正式故事线中的事件字段。eventKey 必须从 storyline.get_context 返回的 revisionTargets 原样复制，不能根据标题或集号自拟；current 是该事件的真实完整现状，必须逐字段对照用户要求，不能用标题相似代替正文核对，也不能把“签名被撕去”等同于“露出陌生签名”。只提交用户要求变化的 updates，不能提交 episodeNumber 或 sequenceInEpisode。当前字段与新要求不冲突时必须逐字保留。stateChanges 只提交要修改的 kind；knowledgeChange 只提交变化的子字段。用户没有明确要求修改故事线总纲时绝不能提交 summary。服务端合并整份版本后重新校验并原子保存。用户要求修改或保存且 current 存在任一不符时，本轮必须成功调用本工具；只读取和口头判断不算完成。修订失败时按错误给出的真实 eventKey 纠正一次，不得改用 storyline.save_design。成功保存不限制次数；同一操作连续失败两次必须停止。',
         inputSchema: storylineReviseDesignArgumentsSchema.shape,
       },
       async (arguments_) =>
@@ -2837,6 +2839,29 @@ function activateProjectSkill(
   return name;
 }
 
+async function withCharacterSaveBudget<T>(
+  capability: ProjectCapability,
+  target: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  if ((capability.characterSaveFailures.get(target) ?? 0) >= 2)
+    throw new ProjectAgentToolError(
+      'CHARACTER_SAVE_RETRY_LIMIT_REACHED',
+      '同一人物操作已连续失败两次，请停止该操作并说明原因。成功保存和其他人物操作不占用此额度。',
+    );
+  try {
+    const result = await operation();
+    capability.characterSaveFailures.delete(target);
+    return result;
+  } catch (error) {
+    capability.characterSaveFailures.set(
+      target,
+      (capability.characterSaveFailures.get(target) ?? 0) + 1,
+    );
+    throw error;
+  }
+}
+
 async function runTool<T extends Record<string, unknown>>(operation: () => Promise<T>) {
   try {
     const result = await operation();
@@ -2858,8 +2883,19 @@ function toToolFailure(error: unknown): {
   readonly message: string;
   readonly retryable: boolean;
 } {
+  if (error instanceof z.ZodError) {
+    return {
+      code: 'INVALID_TOOL_ARGUMENTS',
+      message: error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('；'),
+      retryable: true,
+    };
+  }
   if (error instanceof ProjectAgentToolError) {
-    return { code: error.code, message: error.message, retryable: false };
+    return {
+      code: error.code,
+      message: error.message,
+      retryable: error.code === 'VALIDATION_ERROR' || error.code === 'VALIDATION_FAILED',
+    };
   }
   return {
     code: 'TOOL_GATEWAY_FAILED',

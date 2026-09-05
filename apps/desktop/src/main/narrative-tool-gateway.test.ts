@@ -1,3 +1,4 @@
+import { FLAT_CHARACTER_TOOLS } from './flat-character-tools';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -803,6 +804,7 @@ describe('NarrativeToolGateway', () => {
         'character_visual.restore_version',
         'character_visual.revise_prompt',
         'character_visual.save_design',
+        ...FLAT_CHARACTER_TOOLS.map((tool) => tool.name),
         'characters.save_design',
         'characters.revise_design',
         'characters.write',
@@ -854,7 +856,7 @@ describe('NarrativeToolGateway', () => {
         'storyboard.start_scene_shots',
       ].toSorted(),
     );
-    expect(catalog.tools).toHaveLength(53);
+    expect(catalog.tools).toHaveLength(62);
     expect(catalog.tools.map((tool) => tool.name).join('\n')).not.toMatch(
       /^(?:script\.(?:start_|review_episode_candidate)|workflow\.)/mu,
     );
@@ -1362,8 +1364,7 @@ describe('NarrativeToolGateway', () => {
     binding.activateSkill?.('character-refinement');
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
       [
-        'characters.revise_design',
-        'characters.save_design',
+        ...FLAT_CHARACTER_TOOLS.map((tool) => tool.name),
         'continuity.check',
         'series.read_context',
         'skill.activate',
@@ -1929,58 +1930,94 @@ describe('NarrativeToolGateway', () => {
     },
   );
 
-  it('limits character saves to one correction per visible user turn', async () => {
-    const request = kernelRequest('cloud-allowed', null);
+  it('allows consecutive successful flat writes and exposes no nested character arguments', async () => {
+    const request = kernelRequest('cloud-allowed');
     const gateway = await startGateway(request);
-    const binding = gateway.issue(PROJECT_ID, {
-      modelId: 'mimo-v2.5-pro',
-      provider: 'deepseek-official',
-      reasoningEffort: 'high',
-    });
+    const binding = gateway.issue(PROJECT_ID);
     binding.beginTurn?.();
     const client = await connect(binding);
-    await client.callTool({
-      arguments: { name: 'character-refinement' },
-      name: 'skill.activate',
-    });
-    const arguments_ = characterSaveArguments();
-
-    const first = await client.callTool({ arguments: arguments_, name: 'characters.save_design' });
-    const correction = await client.callTool({
-      arguments: arguments_,
-      name: 'characters.save_design',
-    });
-    const forbiddenThird = await client.callTool({
-      arguments: arguments_,
-      name: 'characters.save_design',
-    });
-
-    expect(first.isError).not.toBe(true);
-    expect(correction.isError).not.toBe(true);
-    expect(forbiddenThird.isError).toBe(true);
-    expect(forbiddenThird.content).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          text: expect.stringContaining('CHARACTER_SAVE_RETRY_LIMIT_REACHED'),
-        }),
-      ]),
-    );
-
-    binding.beginTurn?.();
-    await client.callTool({
-      arguments: { name: 'character-refinement' },
-      name: 'skill.activate',
-    });
-    const nextTurn = await client.callTool({
-      arguments: { ...arguments_, changeKey: 'character-v2' },
-      name: 'characters.save_design',
-    });
-    expect(nextTurn.isError).not.toBe(true);
+    await client.callTool({ name: 'skill.activate', arguments: { name: 'character-refinement' } });
+    const tools = (await client.listTools()).tools;
+    expect(tools.some((tool) => tool.name === 'characters.revise_design')).toBe(false);
+    expect(tools.some((tool) => tool.name === 'characters.save_design')).toBe(false);
+    const inspect = (schema: unknown): void => {
+      if (schema === null || typeof schema !== 'object') return;
+      const node = schema as Record<string, unknown>;
+      expect(node.type).not.toBe('object');
+      for (const child of Object.values(node)) {
+        if (Array.isArray(child)) child.forEach(inspect);
+        else if (typeof child === 'object') inspect(child);
+      }
+    };
+    for (const tool of tools.filter((tool) => tool.name.startsWith('characters.'))) {
+      expect(tool.inputSchema.additionalProperties).toBe(false);
+      Object.values(tool.inputSchema.properties ?? {}).forEach(inspect);
+    }
+    for (let i = 0; i < 4; i++) {
+      const result = await client.callTool({
+        name: 'characters.update_character',
+        arguments: {
+          changeKey: `speech-${i}`,
+          instruction: '调整说话风格',
+          characterKey: 'daughter',
+          speechStyle: `第${i}次调整的说话方式。`,
+        },
+      });
+      expect(result.isError, toolText(result)).not.toBe(true);
+    }
     expect(
       request.mock.calls.filter(
         ([input]) => input.operation === CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION,
       ),
-    ).toHaveLength(3);
+    ).toHaveLength(4);
+    const invalid = await client.callTool({
+      name: 'characters.update_character',
+      arguments: {
+        changeKey: 'bad',
+        instruction: '修改外貌',
+        characterKey: 'daughter',
+        appearance: { hairAndMakeup: '短发' },
+      },
+    });
+    expect(invalid.isError).toBe(true);
+    expect(
+      request.mock.calls.filter(
+        ([input]) => input.operation === CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION,
+      ),
+    ).toHaveLength(4);
+  });
+
+  it('counts only consecutive failures on the same character operation and resets next turn', async () => {
+    const request = kernelRequest('cloud-allowed');
+    request
+      .mockRejectedValueOnce(new Error('temporary failure'))
+      .mockRejectedValueOnce(new Error('temporary failure'));
+    const gateway = await startGateway(request);
+    const binding = gateway.issue(PROJECT_ID);
+    binding.beginTurn?.();
+    const client = await connect(binding);
+    await client.callTool({ name: 'skill.activate', arguments: { name: 'character-refinement' } });
+    const edit = (characterKey: string, changeKey: string) =>
+      client.callTool({
+        name: 'characters.update_character',
+        arguments: {
+          characterKey,
+          changeKey,
+          instruction: '修改说话方式',
+          speechStyle: '说话简短直接',
+        },
+      });
+    expect((await edit('daughter', 'one')).isError).toBe(true);
+    expect((await edit('daughter', 'one')).isError).toBe(true);
+    const blocked = await edit('daughter', 'changed-key');
+    expect(toolText(blocked)).toContain('CHARACTER_SAVE_RETRY_LIMIT_REACHED');
+    expect(toolText(blocked)).toContain('"retryable":false');
+    expect(request).toHaveBeenCalledTimes(2);
+    expect((await edit('father', 'other-character')).isError).not.toBe(true);
+    binding.beginTurn?.();
+    await client.callTool({ name: 'skill.activate', arguments: { name: 'character-refinement' } });
+    expect((await edit('daughter', 'next-turn')).isError).not.toBe(true);
+    expect(request).toHaveBeenCalledTimes(4);
   });
 
   it('forwards raw character revisions to the formal Kernel command without reading or merging in Main', async () => {
@@ -2072,16 +2109,12 @@ describe('NarrativeToolGateway', () => {
     const result = await client.callTool({
       arguments: {
         changeKey: 'daughter-episode-3-action',
-        episodeStates: [
-          {
-            characterKey: 'daughter',
-            episodeNumber: 3,
-            updates: { action: '拿出旧图纸，与同伴逐项核对。' },
-          },
-        ],
+        characterKey: 'daughter',
+        episodeNumber: 3,
+        action: '拿出旧图纸，与同伴逐项核对。',
         instruction: '把第三集行动写得更具体，其他人物和关系不变。',
       },
-      name: 'characters.revise_design',
+      name: 'characters.update_episode_state',
     });
 
     expect(result.isError, toolText(result)).not.toBe(true);
@@ -2147,12 +2180,11 @@ describe('NarrativeToolGateway', () => {
       toCharacterKey: 'clerk',
     };
     const result = await client.callTool({
-      name: 'characters.revise_design',
+      name: 'characters.add_character',
       arguments: {
         changeKey: 'append-clerk',
         instruction: '加一位售票阿姨。',
-        addedCharacters: [added],
-        addedRelationships: [edge],
+        ...flatCharacterArguments(added, edge),
       },
     });
     expect(result.isError, toolText(result)).not.toBe(true);
@@ -2160,17 +2192,19 @@ describe('NarrativeToolGateway', () => {
       .map(([input]) => input)
       .find((input) => input.operation === CREATIVE_DOCUMENT_WRITE_CHARACTERS_OPERATION);
     expect(commit?.payload).toMatchObject({
-      changes: { addedCharacters: [added], addedRelationships: [edge] },
+      changes: {
+        addedCharacters: [{ ...added, episodeStates: added.episodeStates.slice(0, 1) }],
+        addedRelationships: [{ ...edge, changes: edge.changes.slice(0, 1) }],
+      },
       skillName: 'character-refinement',
     });
     expect(commit?.payload).not.toHaveProperty('content');
     await client.callTool({
-      name: 'characters.revise_design',
+      name: 'characters.add_character',
       arguments: {
         changeKey: 'append-clerk',
         instruction: '加一位售票阿姨。',
-        addedCharacters: [added],
-        addedRelationships: [edge],
+        ...flatCharacterArguments(added, edge),
       },
     });
     const writes = request.mock.calls
@@ -2902,6 +2936,31 @@ function storyKnowledgeRevision(
     revisionId,
     sequence,
     status: 'draft' as const,
+  };
+}
+
+function flatCharacterArguments(
+  character: Record<string, unknown> & {
+    appearance: Record<string, unknown>;
+    episodeStates: Record<string, unknown>[];
+  },
+  relationship: Record<string, unknown> & { changes: Record<string, unknown>[] },
+) {
+  const { appearance, episodeStates, ...profile } = character;
+  const { changes, ...edge } = relationship;
+  const prefix = (name: string, fields: Record<string, unknown>) =>
+    Object.fromEntries(
+      Object.entries(fields).map(([key, value]) => [
+        key.startsWith(name) ? key : `${name}${key[0]!.toUpperCase()}${key.slice(1)}`,
+        value,
+      ]),
+    );
+  return {
+    ...profile,
+    ...appearance,
+    ...prefix('episode', episodeStates[0]!),
+    ...prefix('relationship', edge),
+    ...prefix('change', changes[0]!),
   };
 }
 

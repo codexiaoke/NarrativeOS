@@ -4,6 +4,7 @@ import {
 } from '@narrativeos/contracts';
 import { describe, expect, it } from 'vitest';
 
+import { FLAT_CHARACTER_TOOLS } from './flat-character-tools';
 import { ProjectAgentToolError } from './project-agent-query-service';
 import {
   characterSaveDesignArgumentsSchema,
@@ -11,6 +12,108 @@ import {
   mergeCharacterDesignContent,
   normalizeCharacterDesignContent,
 } from './project-main-agent-character-tool-service';
+
+describe('flat character edits', () => {
+  const command = (name: string, fields: Record<string, unknown>) => {
+    const tool = FLAT_CHARACTER_TOOLS.find((item) => item.name === `characters.${name}`)!;
+    return tool.assemble({ changeKey: 'test-edit', instruction: '测试局部编辑', ...fields })
+      .changes;
+  };
+
+  it('changes one appearance field without erasing the remaining profile or appearance', () => {
+    const current = characterDesign();
+    const characterKey = current.characters[1]!.characterKey;
+    const next = mergeCharacterDesignContent(current, {
+      changeKey: 'hair',
+      instruction: '修改发型',
+      ...command('update_character', { characterKey, hairAndMakeup: '扎起头发' }),
+    });
+    expect(next.characters[1]).toEqual({
+      ...current.characters[1],
+      appearance: { ...current.characters[1]!.appearance, hairAndMakeup: '扎起头发' },
+    });
+    expect(next.characters[0]).toEqual(current.characters[0]);
+    expect(next.relationships).toEqual(current.relationships);
+  });
+
+  it('rejects nested updates, object lists, empty edits and encoded object payloads', () => {
+    const characterKey = characterDesign().characters[1]!.characterKey;
+    for (const fields of [
+      { characterKey },
+      { characterKey, appearance: { hairAndMakeup: '短发' } },
+      { characterKey, updates: '{"hairAndMakeup":"短发"}' },
+      { characterKey, identityMarkers: [{ text: '旧表' }] },
+      { characterKey, 'appearance.hairAndMakeup': '短发' },
+    ])
+      expect(() => command('update_character', fields)).toThrow();
+  });
+
+  it('removes an added character and its links while preserving the original design', () => {
+    const current = characterDesign();
+    const added = {
+      ...current.characters[1]!,
+      characterKey: 'clerk',
+      name: '售票阿姨',
+      role: 'supporting' as const,
+    };
+    const edge = {
+      ...current.relationships[0]!,
+      relationshipKey: 'daughter-clerk',
+      toCharacterKey: 'clerk',
+    };
+    const expanded = mergeCharacterDesignContent(
+      current,
+      characterReviseDesignArgumentsSchema.parse({
+        changeKey: 'add',
+        instruction: '新增',
+        addedCharacters: [added],
+        addedRelationships: [edge],
+      }),
+    );
+    const restored = mergeCharacterDesignContent(expanded, {
+      changeKey: 'remove',
+      instruction: '删除',
+      ...command('remove_character', { characterKey: 'clerk' }),
+    });
+    expect(restored).toEqual(current);
+    expect(() =>
+      mergeCharacterDesignContent(current, {
+        changeKey: 'missing',
+        instruction: '删除',
+        ...command('remove_character', { characterKey: 'missing' }),
+      }),
+    ).toThrow('不存在');
+    expect(() =>
+      mergeCharacterDesignContent(
+        expanded,
+        characterReviseDesignArgumentsSchema.parse({
+          changeKey: 'conflict',
+          instruction: '冲突',
+          removedCharacterKeys: ['clerk'],
+          characters: [{ characterKey: 'clerk', updates: { name: '改名' } }],
+        }),
+      ),
+    ).toThrow('同时删除和修改');
+  });
+
+  it('edits a relationship change and preserves other episodes', () => {
+    const current = characterDesign();
+    const edge = current.relationships[0]!;
+    const original = edge.changes[0]!;
+    const next = mergeCharacterDesignContent(current, {
+      changeKey: 'relationship',
+      instruction: '修改关系变化',
+      ...command('set_relationship_change', {
+        relationshipKey: edge.relationshipKey,
+        ...original,
+        after: '双方重新建立信任',
+      }),
+    });
+    expect(next.relationships[0]!.changes[0]).toEqual({ ...original, after: '双方重新建立信任' });
+    expect(next.relationships[0]!.changes.slice(1)).toEqual(edge.changes.slice(1));
+    expect(next.characters).toEqual(current.characters);
+  });
+});
 
 describe('mergeCharacterDesignContent', () => {
   it('只提交新增人物和关系，原档案、关系与总纲保持不变', () => {

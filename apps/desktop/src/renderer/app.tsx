@@ -1840,6 +1840,16 @@ function toolLabel(name: string): string {
   if (name === 'skill') return '加载创作技能';
   if (name === 'subagent') return '子 Agent 工具';
   if (name === 'workflow') return '工作流工具';
+  if (name.startsWith('characters.') || name.includes('characters_')) {
+    if (name.includes('add_character')) return '新增人物与关系';
+    if (name.includes('remove_')) return '删除人物或关系';
+    if (
+      name.includes('update_') ||
+      name.includes('set_relationship_change') ||
+      name.includes('add_relationship')
+    )
+      return '修改正式人物设计';
+  }
   if (isNarrativeProjectTool(name)) {
     if (name === 'story.write' || name.includes('story_write')) return '保存完整故事';
     if (name === 'story.patch' || name.includes('story_patch')) return '修改完整故事';

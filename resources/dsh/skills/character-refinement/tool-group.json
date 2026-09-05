@@ -1,10 +1,17 @@
 {
   "name": "character-refinement",
-  "version": 1,
+  "version": 2,
   "tools": [
     "series.read_context",
-    "characters.save_design",
-    "characters.revise_design",
+    "characters.add_character",
+    "characters.update_character",
+    "characters.update_episode_state",
+    "characters.add_relationship",
+    "characters.update_relationship",
+    "characters.set_relationship_change",
+    "characters.update_summary",
+    "characters.remove_character",
+    "characters.remove_relationship",
     "continuity.check"
   ]
 }
