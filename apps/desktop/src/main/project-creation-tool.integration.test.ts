@@ -1,3 +1,4 @@
+import { createProjectGetSettingsRequest } from '@narrativeos/contracts';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -140,4 +141,62 @@ test('keeps creation inaccessible without explicit turn authorization and reject
     ).isError,
   ).toBe(true);
   expect(request).not.toHaveBeenCalled();
+});
+
+test('project settings tools require intent and a fresh read, patch only supplied fields, and retry safely', async () => {
+  const { client, binding, kernel } = await fixture();
+  const created = await client.callTool({
+    name: 'project.create',
+    arguments: { name: '旧名', creativeBrief: { genre: '悬疑', tone: '冷峻' } },
+  });
+  expect(created.isError).not.toBe(true);
+  const projectId = (created.structuredContent as { project: { projectId: string } }).project
+    .projectId;
+  expect((await client.listTools()).tools.map((tool) => tool.name)).not.toContain(
+    'project.update_settings',
+  );
+  binding.beginTurn?.({ allowWrites: true, allowProjectUpdate: true });
+  const missing = await client.callTool({
+    name: 'project.update_settings',
+    arguments: { name: '新名' },
+  });
+  expect(missing.isError).toBe(true);
+  expect((await client.callTool({ name: 'project.get_settings', arguments: {} })).isError).not.toBe(
+    true,
+  );
+  const bad = await client.callTool({
+    name: 'project.update_settings',
+    arguments: { name: '新名', projectId: randomUUID() },
+  });
+  expect(bad.isError).toBe(true);
+  const args = {
+    name: '新名',
+    creativeBrief: { genre: '家庭悬疑' },
+    deliveryClassification: { structure: { targetEpisodeCount: 6 } },
+  };
+  const updated = await client.callTool({ name: 'project.update_settings', arguments: args });
+  expect(updated.isError).not.toBe(true);
+  expect(updated.structuredContent).toMatchObject({
+    project: {
+      name: '新名',
+      creativeBrief: { content: { genre: '家庭悬疑', tone: '冷峻' } },
+      deliveryClassification: {
+        structure: { targetEpisodeCount: 6, targetEpisodeDurationSeconds: 90 },
+      },
+    },
+    revision: 1,
+  });
+  expect(
+    (await client.callTool({ name: 'project.update_settings', arguments: args })).structuredContent,
+  ).toEqual(updated.structuredContent);
+  const stored = await kernel.handle(createProjectGetSettingsRequest(randomUUID(), projectId));
+  expect(stored).toMatchObject({ ok: true, result: { revision: 1, project: { name: '新名' } } });
+  binding.beginTurn?.({ allowWrites: false });
+  expect((await client.listTools()).tools.map((tool) => tool.name)).not.toContain(
+    'project.update_settings',
+  );
+  expect(
+    (await client.callTool({ name: 'project.update_settings', arguments: { name: '不允许' } }))
+      .isError,
+  ).toBe(true);
 });

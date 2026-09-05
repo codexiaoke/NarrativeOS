@@ -221,3 +221,5 @@ export {
   DEFAULT_PROJECT_DELIVERY_CLASSIFICATION,
   agentProjectCreateArgumentsSchema,
 } from './project';
+
+export * from './project-settings';

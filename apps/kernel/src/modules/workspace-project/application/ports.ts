@@ -1,4 +1,9 @@
 import type {
+  ProjectSettings,
+  ProjectUpdateSettingsRequest,
+  ProjectUpdateSettingsResult,
+} from '@narrativeos/contracts';
+import type {
   ProjectCreativeBrief,
   ProjectCreativeBriefVersion,
   ProjectSetCreativeBriefRequest,
@@ -20,6 +25,12 @@ export interface IdGenerator {
 }
 
 export interface ProjectPackageStore {
+  getSettings(project: ProjectRecord): Promise<ProjectSettings>;
+  updateSettings(
+    project: ProjectRecord,
+    input: ProjectUpdateSettingsRequest['payload'],
+    now: string,
+  ): Promise<ProjectUpdateSettingsResult>;
   setCreativeBrief(
     project: ProjectRecord,
     input: ProjectSetCreativeBriefRequest['payload'],

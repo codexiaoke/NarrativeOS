@@ -1,4 +1,8 @@
 import {
+  PROJECT_GET_SETTINGS_CHANNEL,
+  PROJECT_UPDATE_SETTINGS_CHANNEL,
+} from '@narrativeos/contracts';
+import {
   PROJECT_SET_CREATIVE_BRIEF_CHANNEL,
   projectCreativeBriefSchema,
 } from '@narrativeos/contracts';
@@ -909,6 +913,84 @@ describe('desktop project IPC', () => {
     });
     expect(request).not.toHaveBeenCalled();
     dispose();
+    expect(electron.handlers.size).toBe(0);
+  });
+
+  it('validates and forwards project settings reads and updates', async () => {
+    const project = {
+      createdAt: '2026-09-05T00:00:00.000Z',
+      formatVersion: 1 as const,
+      status: 'active' as const,
+      name: '测试项目',
+      projectId: randomUUID(),
+      creationSource: 'blank' as const,
+      deliveryClassification: {
+        ...deliveryClassification,
+        createdAt: '2026-09-05T00:00:00.000Z',
+        createdBy: 'user' as const,
+        deliveryClassificationVersionId: randomUUID(),
+        projectId: randomUUID(),
+        provenance: 'user-confirmed' as const,
+        reason: '用户创建',
+        reviewStatus: 'accepted' as const,
+        version: 1,
+        vocabularyReleaseId: 'nos.core.creative:v1' as const,
+      },
+    };
+    const payload = {
+      projectId: project.projectId,
+      expectedRevision: 0,
+      expectedCreativeBriefRevision: 0,
+      expectedDeliveryClassificationVersionId:
+        project.deliveryClassification.deliveryClassificationVersionId,
+      idempotencyKey: randomUUID(),
+      patch: { name: '新项目名称' },
+    };
+    const result = {
+      project: { ...project, name: '新项目名称' },
+      revision: 1,
+      notice: '已有内容保留',
+    };
+    const request = vi.fn<(request: InternalKernelRequest) => Promise<InternalKernelResponse>>(
+      async (input) =>
+        input.operation === 'project.getSettings'
+          ? {
+              operation: input.operation,
+              protocolVersion: PROTOCOL_VERSION,
+              requestId: input.requestId,
+              ok: true,
+              result: { project, revision: 0 },
+            }
+          : {
+              operation: 'project.updateSettings',
+              protocolVersion: PROTOCOL_VERSION,
+              requestId: input.requestId,
+              ok: true,
+              result,
+            },
+    );
+    const dispose = registerDesktopIpc({ request } as unknown as KernelClient, logger);
+    try {
+      expect(
+        await getHandler(PROJECT_GET_SETTINGS_CHANNEL)(undefined, { projectId: project.projectId }),
+      ).toMatchObject({ ok: true, result: { project, revision: 0 } });
+      expect(
+        await getHandler(PROJECT_UPDATE_SETTINGS_CHANNEL)(undefined, {
+          ...payload,
+          path: '/tmp/forbidden',
+        }),
+      ).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
+      expect(request).toHaveBeenCalledOnce();
+      expect(await getHandler(PROJECT_UPDATE_SETTINGS_CHANNEL)(undefined, payload)).toMatchObject({
+        ok: true,
+        result,
+      });
+      expect(request).toHaveBeenLastCalledWith(
+        expect.objectContaining({ operation: 'project.updateSettings', payload }),
+      );
+    } finally {
+      dispose();
+    }
     expect(electron.handlers.size).toBe(0);
   });
 

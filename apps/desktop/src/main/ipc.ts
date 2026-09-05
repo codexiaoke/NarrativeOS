@@ -1,4 +1,16 @@
 import {
+  PROJECT_GET_SETTINGS_CHANNEL,
+  PROJECT_GET_SETTINGS_OPERATION,
+  PROJECT_UPDATE_SETTINGS_CHANNEL,
+  PROJECT_UPDATE_SETTINGS_OPERATION,
+  projectGetSettingsRequestSchema,
+  projectGetSettingsResponseSchema,
+  projectUpdateSettingsRequestSchema,
+  projectUpdateSettingsResponseSchema,
+  createProjectGetSettingsRequest,
+  createProjectUpdateSettingsRequest,
+} from '@narrativeos/contracts';
+import {
   PROJECT_SET_CREATIVE_BRIEF_CHANNEL,
   PROJECT_SET_CREATIVE_BRIEF_OPERATION,
   projectSetCreativeBriefRequestSchema,
@@ -1983,6 +1995,64 @@ export function registerDesktopIpc(
     },
   );
 
+  ipcMain.handle(PROJECT_GET_SETTINGS_CHANNEL, async (_event, payload: unknown) => {
+    const requestId = randomUUID();
+    try {
+      const parsed = projectGetSettingsRequestSchema.shape.payload.safeParse(payload);
+      if (!parsed.success)
+        return projectGetSettingsResponseSchema.parse({
+          requestId,
+          protocolVersion: PROTOCOL_VERSION,
+          operation: PROJECT_GET_SETTINGS_OPERATION,
+          ok: false,
+          error: validationError(requestId),
+        });
+      return projectGetSettingsResponseSchema.parse(
+        await kernelClient.request(
+          createProjectGetSettingsRequest(requestId, parsed.data.projectId),
+        ),
+      );
+    } catch (error) {
+      const protocolError = mapProtocolError(error, requestId);
+      logKernelFailure(logger, PROJECT_GET_SETTINGS_OPERATION, protocolError, requestId);
+      return projectGetSettingsResponseSchema.parse({
+        requestId,
+        protocolVersion: PROTOCOL_VERSION,
+        operation: PROJECT_GET_SETTINGS_OPERATION,
+        ok: false,
+        error: protocolError,
+      });
+    }
+  });
+
+  ipcMain.handle(PROJECT_UPDATE_SETTINGS_CHANNEL, async (_event, payload: unknown) => {
+    const requestId = randomUUID();
+    try {
+      const parsed = projectUpdateSettingsRequestSchema.shape.payload.safeParse(payload);
+      if (!parsed.success)
+        return projectUpdateSettingsResponseSchema.parse({
+          requestId,
+          protocolVersion: PROTOCOL_VERSION,
+          operation: PROJECT_UPDATE_SETTINGS_OPERATION,
+          ok: false,
+          error: validationError(requestId),
+        });
+      return projectUpdateSettingsResponseSchema.parse(
+        await kernelClient.request(createProjectUpdateSettingsRequest(requestId, parsed.data)),
+      );
+    } catch (error) {
+      const protocolError = mapProtocolError(error, requestId);
+      logKernelFailure(logger, PROJECT_UPDATE_SETTINGS_OPERATION, protocolError, requestId);
+      return projectUpdateSettingsResponseSchema.parse({
+        requestId,
+        protocolVersion: PROTOCOL_VERSION,
+        operation: PROJECT_UPDATE_SETTINGS_OPERATION,
+        ok: false,
+        error: protocolError,
+      });
+    }
+  });
+
   ipcMain.handle(PROJECT_SET_CREATIVE_BRIEF_CHANNEL, async (_event, payload: unknown) => {
     const requestId = randomUUID();
     try {
@@ -3182,6 +3252,8 @@ export function registerDesktopIpc(
     ipcMain.removeHandler(PROJECT_GET_DELIVERY_BRIEFS_CHANNEL);
     ipcMain.removeHandler(PROJECT_LIST_CHANNEL);
     ipcMain.removeHandler(PROJECT_OPEN_CHANNEL);
+    ipcMain.removeHandler(PROJECT_GET_SETTINGS_CHANNEL);
+    ipcMain.removeHandler(PROJECT_UPDATE_SETTINGS_CHANNEL);
     ipcMain.removeHandler(PROJECT_SET_CREATIVE_BRIEF_CHANNEL);
     ipcMain.removeHandler(PROJECT_PUBLISH_DELIVERY_BRIEF_CHANNEL);
     ipcMain.removeHandler(PROJECT_REVOKE_DELIVERY_BRIEF_CHANNEL);

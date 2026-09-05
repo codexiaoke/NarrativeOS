@@ -1,4 +1,9 @@
 import type {
+  ProjectSettings,
+  ProjectUpdateSettingsRequest,
+  ProjectUpdateSettingsResult,
+} from '@narrativeos/contracts';
+import type {
   ProjectCreativeBriefVersion,
   ProjectSetCreativeBriefRequest,
   ProjectDetails,
@@ -301,6 +306,10 @@ export interface ProjectSpaceBridge {
   };
   readonly projects: {
     open(projectId: string): Promise<ProjectDetails>;
+    getSettings?(projectId: string): Promise<ProjectSettings>;
+    updateSettings?(
+      input: ProjectUpdateSettingsRequest['payload'],
+    ): Promise<ProjectUpdateSettingsResult>;
     setCreativeBrief(
       input: ProjectSetCreativeBriefRequest['payload'],
     ): Promise<ProjectCreativeBriefVersion>;

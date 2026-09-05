@@ -1,4 +1,9 @@
 import type {
+  ProjectSettings,
+  ProjectUpdateSettingsRequest,
+  ProjectUpdateSettingsResult,
+} from '@narrativeos/contracts';
+import type {
   ProjectCreativeBriefVersion,
   ProjectSetCreativeBriefRequest,
 } from '@narrativeos/contracts';
@@ -533,6 +538,10 @@ declare global {
         ): Promise<DeliveryBriefReleaseCollection>;
         list(): Promise<readonly ProjectSummary[]>;
         open(projectId: string): Promise<ProjectDetails>;
+        getSettings(projectId: string): Promise<ProjectSettings>;
+        updateSettings(
+          input: ProjectUpdateSettingsRequest['payload'],
+        ): Promise<ProjectUpdateSettingsResult>;
         setCreativeBrief(
           input: ProjectSetCreativeBriefRequest['payload'],
         ): Promise<ProjectCreativeBriefVersion>;

@@ -1,3 +1,10 @@
+import { readProjectSettingsHead, saveProjectSettings } from './project-settings-store';
+import {
+  projectDetailsSchema,
+  type ProjectSettings,
+  type ProjectUpdateSettingsRequest,
+  type ProjectUpdateSettingsResult,
+} from '@narrativeos/contracts';
 import type {
   ProjectSetCreativeBriefRequest,
   ProjectCreativeBriefVersion,
@@ -133,6 +140,47 @@ export class FilesystemProjectPackageStore implements ProjectPackageStore {
     const packagePath = this.#resolveProjectPath(project);
     await assertSafeDirectory(this.#workspaceRoot, packagePath);
     return validatePackageAtPath(packagePath, project, this.#workspaceRoot);
+  }
+
+  public async getSettings(project: ProjectRecord): Promise<ProjectSettings> {
+    await this.readPackage(project);
+    const db = new Database(path.join(this.#resolveProjectPath(project), 'project.sqlite'), {
+      readonly: true,
+      fileMustExist: true,
+    });
+    try {
+      return db.transaction(() => ({
+        project: projectDetailsSchema.parse({
+          ...projectSummary(project),
+          ...readProjectSnapshot(db, project.projectId),
+        }),
+        revision: readProjectSettingsHead(db, project.projectId)?.revision ?? 0,
+      }))();
+    } finally {
+      db.close();
+    }
+  }
+  public async updateSettings(
+    project: ProjectRecord,
+    input: ProjectUpdateSettingsRequest['payload'],
+    now: string,
+  ): Promise<ProjectUpdateSettingsResult> {
+    await this.readPackage(project);
+    const db = new Database(path.join(this.#resolveProjectPath(project), 'project.sqlite'), {
+      fileMustExist: true,
+    });
+    try {
+      db.pragma('foreign_keys = ON');
+      db.pragma('busy_timeout = 5000');
+      return saveProjectSettings(db, input, now, () =>
+        projectDetailsSchema.parse({
+          ...projectSummary(project),
+          ...readProjectSnapshot(db, project.projectId),
+        }),
+      );
+    } finally {
+      db.close();
+    }
   }
 
   public async setCreativeBrief(
@@ -479,7 +527,7 @@ async function validatePackageAtPath(
       throw new Error('Project database requires a Visual Classification migration.');
     }
 
-    return readProjectSnapshot(database, project.projectId);
+    return database.transaction(() => readProjectSnapshot(database, project.projectId))();
   } finally {
     database.close();
   }
@@ -569,7 +617,10 @@ function readProjectSnapshot(
     throw new Error('Delivery Classification Vocabulary Release is invalid.');
   }
 
+  const settingsHead = readProjectSettingsHead(database, projectId);
   return {
+    // Registry and project_metadata retain immutable creation metadata; edits live in versioned settings.
+    ...(settingsHead === undefined ? {} : { name: settingsHead.project.name }),
     creativeBrief: readProjectCreativeBrief(database, projectId),
     creationSource: intent.creationSource,
     deliveryClassification: {
@@ -642,4 +693,9 @@ function configureDatabase(database: Database.Database): void {
 
 function isAlreadyExistsError(error: unknown): error is NodeJS.ErrnoException {
   return error instanceof Error && 'code' in error && error.code === 'EEXIST';
+}
+
+function projectSummary(project: ProjectRecord) {
+  const { projectId, name, createdAt, formatVersion } = project;
+  return { projectId, name, createdAt, formatVersion, status: 'active' as const };
 }

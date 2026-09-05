@@ -1,4 +1,10 @@
 import {
+  PROJECT_GET_SETTINGS_OPERATION,
+  PROJECT_UPDATE_SETTINGS_OPERATION,
+  projectGetSettingsRequestSchema,
+  projectUpdateSettingsRequestSchema,
+} from '@narrativeos/contracts';
+import {
   PROJECT_SET_CREATIVE_BRIEF_OPERATION,
   projectSetCreativeBriefRequestSchema,
 } from '@narrativeos/contracts';
@@ -866,6 +872,16 @@ export async function createKernelService(options: {
     const input = projectListRequestSchema.shape.payload.parse(payload);
     return { items: await workspaceProjects.listProjects(input.limit) };
   });
+  queryBus.register(PROJECT_GET_SETTINGS_OPERATION, async (payload) =>
+    workspaceProjects.getSettings(
+      projectGetSettingsRequestSchema.shape.payload.parse(payload).projectId,
+    ),
+  );
+  commandBus.register(PROJECT_UPDATE_SETTINGS_OPERATION, async (payload) =>
+    workspaceProjects.updateSettings(
+      projectUpdateSettingsRequestSchema.shape.payload.parse(payload),
+    ),
+  );
   commandBus.register(PROJECT_SET_CREATIVE_BRIEF_OPERATION, async (payload) =>
     workspaceProjects.setCreativeBrief(
       projectSetCreativeBriefRequestSchema.shape.payload.parse(payload),
@@ -1876,6 +1892,7 @@ function isCommandOperation(operation: InternalKernelRequest['operation']): bool
     operation === MEDIA_GENERATION_ADOPT_CANDIDATE_OPERATION ||
     operation === PROJECT_CREATE_OPERATION ||
     operation === PROJECT_SET_CREATIVE_BRIEF_OPERATION ||
+    operation === PROJECT_UPDATE_SETTINGS_OPERATION ||
     operation === PROJECT_PUBLISH_DELIVERY_BRIEF_OPERATION ||
     operation === PROJECT_REVOKE_DELIVERY_BRIEF_OPERATION ||
     operation === CREATIVE_DOCUMENT_WRITE_STORY_OPERATION ||

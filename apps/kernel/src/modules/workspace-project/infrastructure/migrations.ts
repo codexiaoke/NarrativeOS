@@ -1,3 +1,4 @@
+import { PROJECT_SETTINGS_MIGRATION_SQL } from './project-settings-store';
 import { PROJECT_CREATIVE_BRIEF_MIGRATION_SQL } from './project-creative-brief-store';
 import { createHash } from 'node:crypto';
 
@@ -1527,6 +1528,7 @@ const PROJECT_MIGRATIONS: readonly SqlMigration[] = [
     ) STRICT;`,
   },
   { id: '0070_project_creative_brief', sql: PROJECT_CREATIVE_BRIEF_MIGRATION_SQL },
+  { id: '0071_project_settings', sql: PROJECT_SETTINGS_MIGRATION_SQL },
 ];
 
 export const WORKSPACE_CREATION_INTENTS_MIGRATION_ID = '0002_workspace_project_creation_intents';

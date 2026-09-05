@@ -1,4 +1,9 @@
 import type {
+  ProjectSettings,
+  ProjectUpdateSettingsRequest,
+  ProjectUpdateSettingsResult,
+} from '@narrativeos/contracts';
+import type {
   ProjectCreativeBrief,
   ProjectCreativeBriefVersion,
   ProjectSetCreativeBriefRequest,
@@ -79,7 +84,15 @@ export class WorkspaceProjectService {
 
   public async listProjects(limit: number): Promise<readonly ProjectSummary[]> {
     const projects = await this.#repository.listActive(limit);
-    return projects.map(toProjectSummary);
+    return Promise.all(
+      projects.map(async (project) => {
+        const snapshot = await this.#packageStore.readPackage(project);
+        return {
+          ...toProjectSummary(project),
+          ...(snapshot.name === undefined ? {} : { name: snapshot.name }),
+        };
+      }),
+    );
   }
 
   public async openProject(projectId: string): Promise<ProjectDetails> {
@@ -102,6 +115,18 @@ export class WorkspaceProjectService {
     }
   }
 
+  public async getSettings(projectId: string): Promise<ProjectSettings> {
+    const project = await this.#repository.findActiveById(projectId);
+    if (!project) throw new WorkspaceProjectError('NOT_FOUND', 'Project was not found.');
+    return this.#packageStore.getSettings(project);
+  }
+  public async updateSettings(
+    input: ProjectUpdateSettingsRequest['payload'],
+  ): Promise<ProjectUpdateSettingsResult> {
+    const project = await this.#repository.findActiveById(input.projectId);
+    if (!project) throw new WorkspaceProjectError('NOT_FOUND', 'Project was not found.');
+    return this.#packageStore.updateSettings(project, input, this.#clock.now());
+  }
   public async setCreativeBrief(
     input: ProjectSetCreativeBriefRequest['payload'],
   ): Promise<ProjectCreativeBriefVersion> {

@@ -250,6 +250,12 @@ import {
   projectRevokeDeliveryBriefResponseSchema,
 } from './release';
 import {
+  projectGetSettingsRequestSchema,
+  projectUpdateSettingsRequestSchema,
+  projectGetSettingsResponseSchema,
+  projectUpdateSettingsResponseSchema,
+} from './project-settings';
+import {
   projectCreateRequestSchema,
   projectCreateResponseSchema,
   projectListRequestSchema,
@@ -450,6 +456,8 @@ export const kernelRequestSchema = z.union([
   projectListRequestSchema,
   projectOpenRequestSchema,
   projectSetCreativeBriefRequestSchema,
+  projectGetSettingsRequestSchema,
+  projectUpdateSettingsRequestSchema,
   projectPublishDeliveryBriefRequestSchema,
   projectGetDeliveryBriefsRequestSchema,
   projectRevokeDeliveryBriefRequestSchema,
@@ -631,6 +639,8 @@ export const kernelResponseSchema = z.union([
   projectListResponseSchema,
   projectOpenResponseSchema,
   projectSetCreativeBriefResponseSchema,
+  projectGetSettingsResponseSchema,
+  projectUpdateSettingsResponseSchema,
   projectPublishDeliveryBriefResponseSchema,
   projectGetDeliveryBriefsResponseSchema,
   projectRevokeDeliveryBriefResponseSchema,

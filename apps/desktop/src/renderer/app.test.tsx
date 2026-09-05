@@ -616,6 +616,18 @@ describe('App', () => {
     expect(screen.getByText('已创建雾城新项目。')).toBeTruthy();
     expect(readSessionProjectBinding(window.localStorage, sessionId)).toBe(project.projectId);
     expect(runtime.bridge.projects.create).not.toHaveBeenCalled();
+    act(() =>
+      runtime.emit({
+        type: 'project.updated',
+        sessionId,
+        runId,
+        project: { ...project, name: '雾城更新名称' },
+      }),
+    );
+    expect(await screen.findByRole('button', { name: '打开项目：雾城更新名称' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '打开项目：雾城新项目' })).toBeNull();
+    expect(readSessionProjectBinding(window.localStorage, sessionId)).toBe(project.projectId);
+
     fireEvent.change(screen.getByRole('textbox', { name: '描述你想创作的内容' }), {
       target: { value: '继续看看项目要求' },
     });

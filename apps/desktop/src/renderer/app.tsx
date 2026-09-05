@@ -458,6 +458,27 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
             );
           }
         }
+        if (event.type === 'project.updated') {
+          projectLoadSequence.current += 1;
+          setProjectList((current) =>
+            current.status !== 'ready'
+              ? current
+              : {
+                  ...current,
+                  items: current.items.map((project) =>
+                    project.projectId === event.project.projectId ? event.project : project,
+                  ),
+                },
+          );
+          setDocumentRevisions((current) => ({
+            ...current,
+            projects: {
+              ...current.projects,
+              [event.project.projectId]: (current.projects[event.project.projectId] ?? 0) + 1,
+            },
+          }));
+          return;
+        }
         if (event.type === 'project.created') {
           writeSessionProjectBinding(window.localStorage, event.sessionId, event.project.projectId);
           projectLoadSequence.current += 1;
@@ -940,6 +961,19 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
         details={
           selectedProject === undefined ? null : (
             <ProjectSpacePanel
+              onProjectUpdated={(project) => {
+                projectLoadSequence.current += 1;
+                setProjectList((current) =>
+                  current.status === 'ready'
+                    ? {
+                        ...current,
+                        items: current.items.map((item) =>
+                          item.projectId === project.projectId ? project : item,
+                        ),
+                      }
+                    : current,
+                );
+              }}
               bridge={bridge}
               contentRevision={
                 documentRevisions.epoch +
@@ -1728,6 +1762,10 @@ function activitySummary(
 }
 
 function toolLabel(name: string): string {
+  if (name === 'project.get_settings' || name.includes('project_get_settings'))
+    return '读取项目资料';
+  if (name === 'project.update_settings' || name.includes('project_update_settings'))
+    return '修改项目资料';
   if (name === 'project.create' || name.includes('project_create')) return '创建项目';
   if (name === 'skill') return '加载创作技能';
   if (name === 'subagent') return '子 Agent 工具';

@@ -833,6 +833,7 @@ describe('NarrativeToolGateway', () => {
         'screenplay.save_episode',
         'series.read_context',
         'skill.activate',
+        'project.get_settings',
         'story.patch',
         'story.write',
         'world.save',
@@ -853,7 +854,7 @@ describe('NarrativeToolGateway', () => {
         'storyboard.start_scene_shots',
       ].toSorted(),
     );
-    expect(catalog.tools).toHaveLength(52);
+    expect(catalog.tools).toHaveLength(53);
     expect(catalog.tools.map((tool) => tool.name).join('\n')).not.toMatch(
       /^(?:script\.(?:start_|review_episode_candidate)|workflow\.)/mu,
     );
@@ -1198,7 +1199,10 @@ describe('NarrativeToolGateway', () => {
     ];
 
     binding.beginTurn?.();
-    expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(['skill.activate']);
+    expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual([
+      'skill.activate',
+      'project.get_settings',
+    ]);
 
     const blockedBeforeActivation = await client.callTool({
       arguments: {},
@@ -1219,7 +1223,7 @@ describe('NarrativeToolGateway', () => {
       tools: originalSeriesTools,
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      [...originalSeriesTools, 'skill.activate'].toSorted(),
+      [...originalSeriesTools, 'skill.activate', 'project.get_settings'].toSorted(),
     );
     const outOfOrderContinuity = await client.callTool({
       arguments: {},
@@ -1243,7 +1247,7 @@ describe('NarrativeToolGateway', () => {
       story: null,
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      [...originalSeriesTools, 'skill.activate'].toSorted(),
+      [...originalSeriesTools, 'skill.activate', 'project.get_settings'].toSorted(),
     );
     const repeatedActivation = await client.callTool({
       arguments: { name: 'original-series-development' },
@@ -1263,7 +1267,7 @@ describe('NarrativeToolGateway', () => {
       tools: originalSeriesTools,
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      [...originalSeriesTools, 'skill.activate'].toSorted(),
+      [...originalSeriesTools, 'skill.activate', 'project.get_settings'].toSorted(),
     );
     const story = storySaveArguments();
     const write = await client.callTool({
@@ -1289,7 +1293,7 @@ describe('NarrativeToolGateway', () => {
     expect(write.isError, toolText(write)).not.toBe(true);
     expect(write.structuredContent).toMatchObject({ nextRequiredAction: 'save_cast' });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      [...originalSeriesTools, 'skill.activate'].toSorted(),
+      [...originalSeriesTools, 'skill.activate', 'project.get_settings'].toSorted(),
     );
     const writeRequest = request.mock.calls
       .map(([input]) => input)
@@ -1320,7 +1324,7 @@ describe('NarrativeToolGateway', () => {
       nextRequiredAction: 'audit_continuity',
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      [...originalSeriesTools, 'skill.activate'].toSorted(),
+      [...originalSeriesTools, 'skill.activate', 'project.get_settings'].toSorted(),
     );
     const characterWriteRequest = request.mock.calls
       .map(([input]) => input)
@@ -1344,7 +1348,7 @@ describe('NarrativeToolGateway', () => {
       valid: false,
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      [...originalSeriesTools, 'skill.activate'].toSorted(),
+      [...originalSeriesTools, 'skill.activate', 'project.get_settings'].toSorted(),
     );
 
     const blockedByStorySkill = await client.callTool({
@@ -1363,11 +1367,15 @@ describe('NarrativeToolGateway', () => {
         'continuity.check',
         'series.read_context',
         'skill.activate',
+        'project.get_settings',
       ].toSorted(),
     );
 
     binding.beginTurn?.();
-    expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(['skill.activate']);
+    expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual([
+      'skill.activate',
+      'project.get_settings',
+    ]);
 
     binding.activateSkill?.('character-visual-development');
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
@@ -1377,6 +1385,7 @@ describe('NarrativeToolGateway', () => {
         'character_visual.revise_prompt',
         'character_visual.save_design',
         'skill.activate',
+        'project.get_settings',
       ].toSorted(),
     );
 
@@ -1390,6 +1399,7 @@ describe('NarrativeToolGateway', () => {
         'media_generation.get_workspace',
         'media_generation.retry_job',
         'skill.activate',
+        'project.get_settings',
       ].toSorted(),
     );
 
@@ -1405,7 +1415,7 @@ describe('NarrativeToolGateway', () => {
       tools: ['media_generation.get_workspace'],
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      ['media_generation.get_workspace', 'skill.activate'].toSorted(),
+      ['media_generation.get_workspace', 'skill.activate', 'project.get_settings'].toSorted(),
     );
     const blockedReadOnlyGeneration = await client.callTool({
       arguments: {
@@ -1426,7 +1436,7 @@ describe('NarrativeToolGateway', () => {
 
     binding.activateSkill?.('character-visual-development');
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      ['media_generation.get_workspace', 'skill.activate'].toSorted(),
+      ['media_generation.get_workspace', 'skill.activate', 'project.get_settings'].toSorted(),
     );
   });
 
@@ -1466,7 +1476,7 @@ describe('NarrativeToolGateway', () => {
       story: { documentId: CREATIVE_DOCUMENT_ID },
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      originalSeriesTools.toSorted(),
+      [...originalSeriesTools, 'project.get_settings'].toSorted(),
     );
 
     const saved = await client.callTool({
@@ -1503,11 +1513,11 @@ describe('NarrativeToolGateway', () => {
       },
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      originalSeriesTools.toSorted(),
+      [...originalSeriesTools, 'project.get_settings'].toSorted(),
     );
     await client.callTool({ arguments: {}, name: 'continuity.check' });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      originalSeriesTools.toSorted(),
+      [...originalSeriesTools, 'project.get_settings'].toSorted(),
     );
 
     const patched = await client.callTool({
@@ -1585,7 +1595,7 @@ describe('NarrativeToolGateway', () => {
       status: expect.stringContaining('不要重新激活技能或重复读取'),
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      originalSeriesTools.toSorted(),
+      [...originalSeriesTools, 'project.get_settings'].toSorted(),
     );
 
     const repeatedActivation = await client.callTool({
@@ -1597,7 +1607,7 @@ describe('NarrativeToolGateway', () => {
       tools: originalSeriesTools.filter((tool) => tool !== 'skill.activate'),
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      originalSeriesTools.toSorted(),
+      [...originalSeriesTools, 'project.get_settings'].toSorted(),
     );
 
     const duplicateRead = await client.callTool({
@@ -1624,7 +1634,7 @@ describe('NarrativeToolGateway', () => {
       nextRequiredAction: 'audit_continuity',
     });
     expect((await client.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(
-      originalSeriesTools.toSorted(),
+      [...originalSeriesTools, 'project.get_settings'].toSorted(),
     );
   });
 

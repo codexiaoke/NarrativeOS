@@ -1,4 +1,13 @@
 import {
+  projectSettingsPatchSchema,
+  projectGetSettingsResponseSchema,
+  projectUpdateSettingsResponseSchema,
+  createProjectGetSettingsRequest,
+  createProjectUpdateSettingsRequest,
+  type ProjectSettings,
+  type ProjectUpdateSettingsRequest,
+} from '@narrativeos/contracts';
+import {
   deliveryClassificationSelectionSchema,
   agentProjectCreateArgumentsSchema,
   DEFAULT_PROJECT_DELIVERY_CLASSIFICATION,
@@ -163,6 +172,10 @@ interface ProjectCapability {
   activeSkill: NarrativeSkillName | null | undefined;
   allowWrites: boolean;
   allowProjectCreation: boolean;
+  allowProjectUpdate: boolean;
+  settingsContext: ProjectSettings | undefined;
+  readonly settingsCommands: Map<string, ProjectUpdateSettingsRequest['payload']>;
+  readonly onProjectUpdated: ((project: RuntimeCreatedProject) => void) | undefined;
   readonly creationKey: string;
   readonly onProjectCreated: ((project: RuntimeCreatedProject) => void) | undefined;
   notifiedProjectId: string | undefined;
@@ -220,6 +233,7 @@ export interface ProjectToolBinding {
   beginTurn?(access?: {
     readonly allowWrites: boolean;
     readonly allowProjectCreation?: boolean;
+    readonly allowProjectUpdate?: boolean;
   }): void;
   release(): void;
 }
@@ -235,6 +249,7 @@ export interface ProjectToolBindingProvider {
     creation?: {
       readonly idempotencyKey: string;
       readonly onProjectCreated: (project: RuntimeCreatedProject) => void;
+      readonly onProjectUpdated?: (project: RuntimeCreatedProject) => void;
     },
   ): ProjectToolBinding;
   issueAgent(
@@ -314,11 +329,16 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
     creation?: {
       readonly idempotencyKey: string;
       readonly onProjectCreated: (project: RuntimeCreatedProject) => void;
+      readonly onProjectUpdated?: (project: RuntimeCreatedProject) => void;
     },
   ): ProjectToolBinding {
     const capability: ProjectCapability = {
       activeSkill: undefined,
       allowProjectCreation: false,
+      allowProjectUpdate: false,
+      settingsContext: undefined,
+      settingsCommands: new Map(),
+      onProjectUpdated: creation?.onProjectUpdated,
       creationKey: creation?.idempotencyKey ?? randomUUID(),
       onProjectCreated: creation?.onProjectCreated,
       notifiedProjectId: undefined,
@@ -349,6 +369,9 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
         capability.activeSkill = null;
         capability.allowWrites = access?.allowWrites ?? true;
         capability.allowProjectCreation = access?.allowProjectCreation ?? false;
+        capability.allowProjectUpdate = access?.allowProjectUpdate ?? false;
+        capability.settingsContext = undefined;
+        capability.settingsCommands.clear();
         capability.characterSaveAttempts = 0;
         capability.screenplayContext = null;
         capability.screenplayQualityCheckRequired = false;
@@ -560,6 +583,81 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
             nextAction:
               '项目已创建并绑定当前对话。告知项目名称和实际规格；只有用户还要求创作正文时才加载相应创作技能并继续。',
           };
+        }),
+    );
+    server.registerTool(
+      'project.get_settings',
+      {
+        description:
+          '读取当前项目的名称、规格和创作简报。修改基础信息前必须先读取；不需要加载创作技能。',
+        inputSchema: z.object({}).strict(),
+      },
+      async () =>
+        runTool(async () => {
+          if (capability.projectId === null)
+            throw new ProjectAgentToolError('PROJECT_REQUIRED', '请先选择要查看或修改的项目。');
+          const response = projectGetSettingsResponseSchema.parse(
+            await this.#kernel.request(
+              createProjectGetSettingsRequest(randomUUID(), capability.projectId),
+            ),
+          );
+          if (!response.ok)
+            throw new ProjectAgentToolError(response.error.code, response.error.message);
+          capability.settingsContext = response.result;
+          return response.result;
+        }),
+    );
+    server.registerTool(
+      'project.update_settings',
+      {
+        description:
+          '按用户明确要求修改当前项目的基础信息；先调用 project.get_settings。只填写用户要改变的字段；简报字符串传空串可清空，省略字段会保留。规格中的 structure 允许只传集数或时长；切换单部/系列须补齐对应字段。不改写已有故事或剧本。',
+        inputSchema: projectSettingsPatchSchema,
+      },
+      async (patch) =>
+        runTool(async () => {
+          if (!capability.allowProjectUpdate)
+            throw new ProjectAgentToolError(
+              'PROJECT_UPDATE_NOT_AUTHORIZED',
+              '本轮没有修改项目资料的明确要求。',
+            );
+          const current = capability.settingsContext;
+          if (current === undefined || current.project.projectId !== capability.projectId)
+            throw new ProjectAgentToolError('CONTEXT_REQUIRED', '请先读取当前项目资料。');
+          const parsed = projectSettingsPatchSchema.parse(patch);
+          const fingerprint = JSON.stringify({
+            patch: parsed,
+            revision: current.revision,
+            briefRevision: current.project.creativeBrief?.revision ?? 0,
+            deliveryVersionId:
+              current.project.deliveryClassification.deliveryClassificationVersionId,
+          });
+          let input = capability.settingsCommands.get(fingerprint);
+          if (input === undefined) {
+            input = {
+              projectId: current.project.projectId,
+              expectedRevision: current.revision,
+              expectedCreativeBriefRevision: current.project.creativeBrief?.revision ?? 0,
+              expectedDeliveryClassificationVersionId:
+                current.project.deliveryClassification.deliveryClassificationVersionId,
+              idempotencyKey: randomUUID(),
+              patch: parsed,
+            };
+            capability.settingsCommands.set(fingerprint, input);
+          }
+          const response = projectUpdateSettingsResponseSchema.parse(
+            await this.#kernel.request(createProjectUpdateSettingsRequest(randomUUID(), input)),
+          );
+          if (!response.ok) {
+            if (response.error.code === 'CONFLICT') {
+              capability.settingsCommands.delete(fingerprint);
+              capability.settingsContext = undefined;
+            }
+            throw new ProjectAgentToolError(response.error.code, response.error.message);
+          }
+          const { createdAt, formatVersion, name, projectId, status } = response.result.project;
+          capability.onProjectUpdated?.({ createdAt, formatVersion, name, projectId, status });
+          return response.result;
         }),
     );
     const queries = new ProjectAgentQueryService(this.#kernel, capability.projectId);
@@ -2706,9 +2804,13 @@ function applyProjectToolScope(
   const allowedTools = scopedProjectToolNames(capability);
   for (const [toolName, registeredTool] of registeredTools) {
     const shouldEnable =
-      toolName === 'project.create'
-        ? capability.allowProjectCreation
-        : allowedTools === undefined || allowedTools.has(toolName);
+      toolName === 'project.get_settings'
+        ? true
+        : toolName === 'project.update_settings'
+          ? capability.allowProjectUpdate
+          : toolName === 'project.create'
+            ? capability.allowProjectCreation
+            : allowedTools === undefined || allowedTools.has(toolName);
     if (registeredTool.enabled === shouldEnable) continue;
     if (shouldEnable) registeredTool.enable();
     else registeredTool.disable();

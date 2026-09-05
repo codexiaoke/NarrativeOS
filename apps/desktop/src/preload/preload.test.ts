@@ -1,4 +1,8 @@
 import {
+  PROJECT_GET_SETTINGS_CHANNEL,
+  PROJECT_UPDATE_SETTINGS_CHANNEL,
+} from '@narrativeos/contracts';
+import {
   PROJECT_SET_CREATIVE_BRIEF_CHANNEL,
   projectCreativeBriefSchema,
 } from '@narrativeos/contracts';
@@ -528,6 +532,33 @@ describe('NarrativeOS preload project bridge', () => {
       handler,
     );
   });
+  it('exposes validated project settings reads and updates', async () => {
+    const project = projectDetails;
+    electron.invoke.mockResolvedValueOnce(
+      successResponse('project.getSettings', { project, revision: 0 }),
+    );
+    await expect(bridge.projects.getSettings(project.projectId)).resolves.toEqual({
+      project,
+      revision: 0,
+    });
+    expect(electron.invoke).toHaveBeenLastCalledWith(PROJECT_GET_SETTINGS_CHANNEL, {
+      projectId: project.projectId,
+    });
+    const payload = {
+      projectId: project.projectId,
+      expectedRevision: 0,
+      expectedCreativeBriefRevision: 0,
+      expectedDeliveryClassificationVersionId:
+        project.deliveryClassification.deliveryClassificationVersionId,
+      idempotencyKey: 'ac27ffaf-fdc5-4098-94a3-fb2a28f6c679',
+      patch: { name: '新名称' },
+    };
+    const result = { project: { ...project, name: '新名称' }, revision: 1, notice: '已有内容保留' };
+    electron.invoke.mockResolvedValueOnce(successResponse('project.updateSettings', result));
+    await expect(bridge.projects.updateSettings(payload)).resolves.toEqual(result);
+    expect(electron.invoke).toHaveBeenLastCalledWith(PROJECT_UPDATE_SETTINGS_CHANNEL, payload);
+  });
+
   it('saves the project creative brief and propagates version conflicts', async () => {
     const payload = {
       projectId: project.projectId,

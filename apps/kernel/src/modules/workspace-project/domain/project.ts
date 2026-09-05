@@ -67,6 +67,7 @@ export interface DeliveryClassificationVersion extends DeliveryClassificationSel
 }
 
 export interface ProjectPackageSnapshot {
+  readonly name?: string;
   readonly creativeBrief?: ProjectCreativeBriefVersion | undefined;
   readonly creationSource: ProjectCreationSource;
   readonly deliveryClassification: DeliveryClassificationVersion;
@@ -98,7 +99,7 @@ export interface ProjectSummary {
   readonly status: 'active';
 }
 
-export interface ProjectDetails extends ProjectSummary, ProjectPackageSnapshot {}
+export interface ProjectDetails extends ProjectSummary, Omit<ProjectPackageSnapshot, 'name'> {}
 
 export interface ProjectCreationIntent {
   readonly creativeBrief?: ProjectCreativeBrief | undefined;

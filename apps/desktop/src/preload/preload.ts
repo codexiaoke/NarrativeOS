@@ -1,4 +1,15 @@
 import {
+  PROJECT_GET_SETTINGS_CHANNEL,
+  PROJECT_UPDATE_SETTINGS_CHANNEL,
+  projectGetSettingsRequestSchema,
+  projectGetSettingsResponseSchema,
+  projectUpdateSettingsRequestSchema,
+  projectUpdateSettingsResponseSchema,
+  type ProjectSettings,
+  type ProjectUpdateSettingsRequest,
+  type ProjectUpdateSettingsResult,
+} from '@narrativeos/contracts';
+import {
   PROJECT_SET_CREATIVE_BRIEF_CHANNEL,
   projectSetCreativeBriefRequestSchema,
   projectSetCreativeBriefResponseSchema,
@@ -1048,6 +1059,10 @@ export interface NarrativeOSBridge {
     ): Promise<DeliveryBriefReleaseCollection>;
     list(): Promise<readonly ProjectSummary[]>;
     open(projectId: string): Promise<ProjectDetails>;
+    getSettings(projectId: string): Promise<ProjectSettings>;
+    updateSettings(
+      input: ProjectUpdateSettingsRequest['payload'],
+    ): Promise<ProjectUpdateSettingsResult>;
     setCreativeBrief(
       input: ProjectSetCreativeBriefRequest['payload'],
     ): Promise<ProjectCreativeBriefVersion>;
@@ -2535,6 +2550,28 @@ const bridge: NarrativeOSBridge = Object.freeze({
       }
 
       return response.result.items;
+    },
+    getSettings: async (projectId: string): Promise<ProjectSettings> => {
+      const response = projectGetSettingsResponseSchema.parse(
+        await ipcRenderer.invoke(
+          PROJECT_GET_SETTINGS_CHANNEL,
+          projectGetSettingsRequestSchema.shape.payload.parse({ projectId }),
+        ),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
+    },
+    updateSettings: async (
+      input: ProjectUpdateSettingsRequest['payload'],
+    ): Promise<ProjectUpdateSettingsResult> => {
+      const response = projectUpdateSettingsResponseSchema.parse(
+        await ipcRenderer.invoke(
+          PROJECT_UPDATE_SETTINGS_CHANNEL,
+          projectUpdateSettingsRequestSchema.shape.payload.parse(input),
+        ),
+      );
+      if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`);
+      return response.result;
     },
     setCreativeBrief: async (
       input: ProjectSetCreativeBriefRequest['payload'],

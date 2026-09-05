@@ -241,7 +241,7 @@ export type RuntimeCreatedProject = z.infer<typeof runtimeCreatedProjectSchema>;
 
 export type RuntimeEvent =
   | {
-      readonly type: 'project.created';
+      readonly type: 'project.created' | 'project.updated';
       readonly sessionId: string;
       readonly runId: string;
       readonly project: RuntimeCreatedProject;
@@ -473,7 +473,7 @@ const runtimeClosedEventSchema = z
 export const runtimeEventSchema = z.discriminatedUnion('type', [
   z
     .object({
-      type: z.literal('project.created'),
+      type: z.enum(['project.created', 'project.updated']),
       sessionId: runtimeSessionIdSchema,
       runId: z.uuid(),
       project: runtimeCreatedProjectSchema,

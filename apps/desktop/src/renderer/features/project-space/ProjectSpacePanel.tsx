@@ -1,3 +1,4 @@
+import { ProjectSettingsCard } from '../projects/ProjectSettingsCard';
 import { ProjectCreativeBriefCard } from '../projects/ProjectCreativeBriefCard';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
@@ -77,6 +78,7 @@ export interface ProjectSpacePanelProps {
   };
   readonly onClose: () => void;
   readonly onExpandedChange?: (expanded: boolean) => void;
+  readonly onProjectUpdated?: ((project: ProjectSummary) => void) | undefined;
   readonly onOpenModelSettings?: () => void;
   readonly project: ProjectSummary;
   readonly topInset?: number;
@@ -145,6 +147,7 @@ export function ProjectSpacePanel({
   modelSelection,
   onClose,
   onExpandedChange,
+  onProjectUpdated,
   onOpenModelSettings,
   project,
   topInset = 0,
@@ -894,6 +897,24 @@ export function ProjectSpacePanel({
           </span>
         </div>
 
+        {moduleId === 'story' &&
+          tabId === 'overview' &&
+          bridge.projects.getSettings &&
+          bridge.projects.updateSettings && (
+            <ProjectSettingsCard
+              key={`${project.projectId}:settings`}
+              bridge={{
+                getSettings: bridge.projects.getSettings,
+                updateSettings: bridge.projects.updateSettings,
+              }}
+              projectId={project.projectId}
+              contentRevision={contentRevision + reloadRevision}
+              onSaved={(updatedProject) => {
+                refresh();
+                onProjectUpdated?.(updatedProject);
+              }}
+            />
+          )}
         {moduleId === 'story' && tabId === 'overview' && (
           <ProjectCreativeBriefCard
             key={project.projectId}

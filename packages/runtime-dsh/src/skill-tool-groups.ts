@@ -42,6 +42,7 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
 
 export const NARRATIVE_WRITE_TOOL_NAMES = [
   'project.create',
+  'project.update_settings',
   'character_visual.restore_version',
   'character_visual.save_design',
   'character_visual.revise_prompt',
