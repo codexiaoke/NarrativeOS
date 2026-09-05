@@ -1573,7 +1573,6 @@ export class DshRuntimeAdapter {
 }
 
 function structuredAgentTimeoutMilliseconds(outputToolName: string): number {
-  if (outputToolName === 'submit_editorial_review') return 180_000;
   if (outputToolName === 'submit_task_intent') return 120_000;
   return outputToolName === 'submit_creative_setting_candidate' ||
     outputToolName === 'submit_story_core_candidate'

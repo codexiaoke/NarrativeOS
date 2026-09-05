@@ -145,8 +145,10 @@ export async function reviewScreenplay(
         }),
       ),
     );
-    if (!response.ok || response.result.stopReason !== 'completed')
-      throw new Error('Independent editorial review did not finish.');
+    if (!response.ok)
+      throw new Error(`Independent editorial review failed: ${response.error.code}`);
+    if (response.result.stopReason !== 'completed')
+      throw new Error(`Independent editorial review stopped: ${response.result.stopReason}`);
     const review = reviewSchema.parse(response.result.output);
     const scores = [
       review.dramaticDrive,
