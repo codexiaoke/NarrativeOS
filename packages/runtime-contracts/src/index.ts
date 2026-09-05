@@ -1,6 +1,7 @@
 import { z } from 'zod';
 export {
   runtimeTaskIntentSchema,
+  runtimeTaskPlanningSchema,
   runtimeTaskRecordSchema,
   runtimeTaskIntentJsonSchema,
   runtimeToolDomain,
