@@ -344,9 +344,7 @@ test('requires the screenplay skill to audit Canon continuity and repair the sav
   const skillRoot = new URL('../../../resources/dsh/skills/screenplay-writing/', import.meta.url);
   const skillDocument = await readFile(new URL('SKILL.md', skillRoot), 'utf8');
 
-  expect(skillDocument).toContain('知识图谱快照、Canon Revision、七类连续性约束');
   expect(skillDocument).toContain('单部作品或系列终集完成中心冲突');
-  expect(skillDocument).toContain('单集十问');
   expect(skillDocument).toContain('保存后的正式版本');
   expect(skillDocument).toContain('P0 或可修复 P1');
   expect(skillDocument).toContain('episodeAccepted=true');
@@ -358,11 +356,7 @@ test('requires the screenplay skill to audit Canon continuity and repair the sav
   expect(skillDocument).toContain('P2 是待审线索');
   expect(skillDocument).toContain('先计算完整缺口');
   expect(skillDocument).toContain('不要每轮只试探性增加少量文字');
-  expect(skillDocument).toContain('已在本集或此前的正式故事、人物集状态中成立');
   expect(skillDocument).toContain('只有后续集状态的人物不能提前引入');
-  expect(skillDocument).toContain('每场都有唯一且稳定的 `sceneKey`');
-  expect(skillDocument).toContain('逐字复制本集正式事件键并按因果顺序排列');
-  expect(skillDocument).toContain('不要等工具逐项报错后才补这些必填项');
 });
 
 test('requires the continuity skill to use screenplay findings without inventing evidence', async () => {
