@@ -16,9 +16,31 @@ const settings = {
 const context = {
   project: { structure: { kind: 'single', targetDurationSeconds: 600 } },
   story: { current: { content: { ending: '放手' } } },
-  characters: { current: { content: { characters: [] } } },
+  characters: { current: { content: { characters: [{ characterKey: 'lin', name: '林钟' }] } } },
   screenplays: [1, 2].map((episodeNumber) => ({
-    current: { content: { episodeNumber, scenes: [{ text: '已经保存的正文' }] } },
+    current: {
+      content: {
+        episodeNumber,
+        title: '失时',
+        scenes: [
+          {
+            heading: '内景 钟表铺 夜',
+            summary: '作者声称人物已经成长',
+            exitText: '元数据宣布结局',
+            elements: [
+              { kind: 'action', text: '已经保存的正文：林钟放下钥匙。' },
+              {
+                kind: 'dialogue',
+                characterKey: 'lin',
+                presentation: 'off_screen',
+                text: '钟还在走。',
+              },
+              { kind: 'performance', note: '林钟停顿，松开手。' },
+            ],
+          },
+        ],
+      },
+    },
   })),
 } as unknown as SeriesCreativeDocumentContext;
 const good = {
@@ -40,7 +62,14 @@ describe('independent screenplay review', () => {
       const material = JSON.parse(request.payload.userPrompt);
       expect(material.screenplays).toHaveLength(1);
       expect(material.screenplays[0].episodeNumber).toBe(1);
+      expect(material.screenplays[0].text).toContain('第1场 内景 钟表铺 夜');
+      expect(material.screenplays[0].text).toContain('已经保存的正文：林钟放下钥匙。');
+      expect(material.screenplays[0].text).toContain('对白 林钟（画外音）：钟还在走。');
+      expect(material.screenplays[0].text).toContain('表演：林钟停顿，松开手。');
+      expect(request.payload.userPrompt).not.toContain('作者声称人物已经成长');
+      expect(request.payload.userPrompt).not.toContain('元数据宣布结局');
       expect(material).not.toHaveProperty('authorCompletionClaim');
+      expect(request.payload.model.reasoningEffort).toBe('high');
       expect(request.payload.model.authentication).toEqual({
         kind: 'credential_ref',
         credentialRef: 'test-ref',

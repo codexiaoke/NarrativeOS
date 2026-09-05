@@ -690,15 +690,7 @@ export class DshRuntimeAdapter {
       );
       slot.toolBinding = binding;
       if (slot.settled) return await slot.completion;
-      const selection: RuntimeModelSelection = {
-        modelId: configured.model.id,
-        provider: configured.profile.id,
-        reasoningEffort: configured.model.reasoningEfforts.includes(
-          STRUCTURED_AGENT_REASONING_EFFORT,
-        )
-          ? STRUCTURED_AGENT_REASONING_EFFORT
-          : (configured.model.reasoningEfforts[0] ?? 'off'),
-      };
+      const selection = configured.selection;
       phase = 'launch-spec';
       const launch = await this.#resolveLaunchSpec(configured.profile, selection, apiKey, binding, {
         configName: 'agent-runtime.yml',
@@ -1770,12 +1762,19 @@ function resolveAgentRuntimeModel(
     throw new Error('Structured Agent model cannot be resolved to one Provider Profile.');
   }
   const { model, profile } = matches[0];
+  if (
+    requested.reasoningEffort !== undefined &&
+    !model.reasoningEfforts.includes(requested.reasoningEffort)
+  )
+    throw new Error('Structured Agent reasoning effort is not supported by the selected model.');
   const selection: RuntimeModelSelection = {
     modelId: model.id,
     provider: profile.id,
-    reasoningEffort: model.reasoningEfforts.includes('off')
-      ? 'off'
-      : (model.reasoningEfforts[0] ?? 'off'),
+    reasoningEffort:
+      requested.reasoningEffort ??
+      (model.reasoningEfforts.includes(STRUCTURED_AGENT_REASONING_EFFORT)
+        ? STRUCTURED_AGENT_REASONING_EFFORT
+        : (model.reasoningEfforts[0] ?? 'off')),
   };
   return { model, profile, selection, settings };
 }

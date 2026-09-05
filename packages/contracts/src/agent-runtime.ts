@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { aiProviderProfileIdSchema } from './ai-provider';
+import { aiProviderProfileIdSchema, aiReasoningEffortSchema } from './ai-provider';
 import { requestIdSchema } from './protocol';
 
 export const AGENT_RUNTIME_EXECUTE_OPERATION = 'agent-runtime.execute' as const;
@@ -12,6 +12,7 @@ const agentModelSchema = z
     baseUrl: z.url().max(500),
     id: z.string().min(1).max(120),
     providerId: aiProviderProfileIdSchema,
+    reasoningEffort: aiReasoningEffortSchema.optional(),
   })
   .strict();
 const credentialReferenceSchema = z.discriminatedUnion('kind', [

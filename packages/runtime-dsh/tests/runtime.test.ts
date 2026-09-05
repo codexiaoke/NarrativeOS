@@ -1540,6 +1540,45 @@ test('restores a session model selection across cold starts and falls back when 
   }
 });
 
+test.each([undefined, 'off', 'high'] as const)(
+  'passes explicit structured reasoning %s to the actual child runtime',
+  async (effort) => {
+    const source = structuredRuntimeSource(`
+    if (process.env.DSH_REASONING_EFFORT !== ${JSON.stringify(effort ?? 'off')}) throw new Error('Wrong reasoning effort');
+    notify('session.status', { sessionId, status: 'running' });
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'output-1', name: 'mcp__narrativeos__submit_candidate', arguments: JSON.stringify({ title: 'fixture output' }) } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'output-1' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'accepted' }] }] } } } });
+    notify('session.status', { sessionId, status: 'idle' });
+  `);
+    const fixture = await createStructuredAgentFixture(source);
+    try {
+      const request = structuredAgentRequest(
+        '50000000-0000-4000-8000-000000000080',
+        '50000000-0000-4000-8000-000000000081',
+      );
+      request.payload.model.reasoningEffort = effort;
+      expect(await fixture.runtime.handleAgentRuntimeRequest(request)).toMatchObject({ ok: true });
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+test('rejects unsupported explicit structured reasoning before launching a child', async () => {
+  const fixture = await createStructuredAgentFixture(reorderedOutputRuntimeSource);
+  try {
+    const request = structuredAgentRequest(
+      '50000000-0000-4000-8000-000000000082',
+      '50000000-0000-4000-8000-000000000083',
+    );
+    request.payload.model.reasoningEffort = 'xhigh';
+    expect(await fixture.runtime.handleAgentRuntimeRequest(request)).toMatchObject({ ok: false });
+    expect(fixture.projectTools.issueAgent).not.toHaveBeenCalled();
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('executes a Kernel structured Agent run with a non-DeepSeek Provider', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-agent-runtime-'));
   const { executable, resources } = await installFakeDshRuntime(
