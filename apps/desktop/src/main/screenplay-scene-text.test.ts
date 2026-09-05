@@ -24,4 +24,10 @@ describe('readable scene text', () => {
     expect(() => parseSceneText('对白 林钟 等等。', characters)).toThrow(/对白格式/u);
     expect(() => parseSceneText('{"elements":[]}', characters)).toThrow(/不能传入 JSON/u);
   });
+  it('recognizes conventional dialogue by exact formal name, including performance cues', () => {
+    expect(parseSceneText('林钟（压低声音）：别碰它。\n\n林钟：等等。', characters)).toMatchObject([
+      { kind: 'dialogue', characterKey: 'lin', deliveryIntent: '压低声音', text: '别碰它。' },
+      { kind: 'dialogue', characterKey: 'lin', text: '等等。' },
+    ]);
+  });
 });

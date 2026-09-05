@@ -26,12 +26,19 @@ export function parseSceneText(body: string, characters: readonly Character[]) {
     .split(/\n\s*\n/u)
     .map((block, index) => {
       const paragraph = block.trim();
-      // Explicit Chinese screenplay labels avoid guessing whether prose before a
-      // colon is a character or an action. The body remains readable by a writer.
-      const dialogue =
+      const labelledDialogue =
         /^对白[：:\s]+([^（(：:\n]+)(?:[（(]([^）)]*)[）)])?[：:]\s*([\s\S]+)$/u.exec(paragraph);
+      const conventionalDialogue =
+        /^([^（(：:\n]+)(?:[（(]([^）)]*)[）)])?[：:]\s*([\s\S]+)$/u.exec(paragraph);
+      // A formal character's exact name is an unambiguous screenplay speaker.
+      // Other colon-containing prose remains action rather than inventing IDs.
+      const dialogue =
+        labelledDialogue ??
+        (conventionalDialogue && bindings.has(conventionalDialogue[1]!.trim())
+          ? conventionalDialogue
+          : null);
       const performance = /^表演[：:]\s*([\s\S]+)$/u.exec(paragraph);
-    if (paragraph.startsWith('[') || paragraph.startsWith('{'))
+      if (paragraph.startsWith('[') || paragraph.startsWith('{'))
         throw new ProjectAgentToolError(
           'SCENE_TEXT_FORMAT',
           `第 ${index + 1} 段需要剧本文本，不能传入 JSON。`,

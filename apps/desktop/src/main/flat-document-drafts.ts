@@ -499,7 +499,7 @@ export const FLAT_DOCUMENT_TOOLS: DraftTool[] = Object.entries(sections).flatMap
                     .min(1)
                     .max(24000)
                     .describe(
-                      '完整可表演正文，段落之间空一行。对白、动作和表演交替推进；一场最多60段。不要用场景概述代替剧本。',
+                      '完整可表演正文，段落之间空一行。对白段写「对白 正式人物名（表演提示）：台词」，动作直接写，停顿与反应写「表演：具体反应」。只能让正式人物说话。对白、动作和表演交替推进；一场最多60段，不要用场景概述代替剧本。',
                     ),
                 })
                 .strict(),
@@ -725,6 +725,7 @@ export function draftPositions(draft: DocumentDraft) {
       sceneKey: scene.sceneKey,
       position: index + 1,
       heading: scene.heading,
+      storylineEventKeys: scene.storylineEventKeys,
     })),
     elementPositions: scenes.flatMap((scene) =>
       ((scene.elements ?? []) as Data[]).map((element, index) => ({
