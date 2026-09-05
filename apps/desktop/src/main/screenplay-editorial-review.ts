@@ -87,6 +87,8 @@ export async function reviewScreenplay(
     referencePolicy: {
       initialState:
         '人物档案的欲望、恐惧、秘密、初始信念和起始关系是故事开始时的状态，不是禁止成长的永久规则。',
+      characterPrinciples:
+        '行为底线与自我认同交给文学编辑检查动机和转变是否成立，不当作物理定律。无铺垫地违背核心人格可能是实质问题；有充分事件依据的让步、自愿承担代价和正式弧线变化不自动构成违规。明确禁止行为仍按正式限制核对。',
       authorizedChanges:
         '正式故事结局、人物弧线、每集状态变化和故事线事件明确规定的转变，是本集应该实现的事实。按发生顺序检查；不能要求结尾恢复起始状态，也不能把正式结局本身列为矛盾。',
       stableConstraints:

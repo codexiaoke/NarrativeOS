@@ -16,7 +16,13 @@ const settings = {
 const context = {
   project: { structure: { kind: 'single', targetDurationSeconds: 600 } },
   story: { current: { content: { ending: '放手' } } },
-  characters: { current: { content: { characters: [{ characterKey: 'lin', name: '林钟' }] } } },
+  characters: {
+    current: {
+      content: {
+        characters: [{ characterKey: 'lin', name: '林钟', bottomLine: '不让无辜者继续承担代价。' }],
+      },
+    },
+  },
   storylines: [1, 2].map((episodeNumber) => ({
     current: { content: { episodeNumber, events: [{ trigger: `第${episodeNumber}集正式触发` }] } },
   })),
@@ -167,6 +173,8 @@ describe('independent screenplay review', () => {
         expect(material.characterIdentities).toEqual([{ characterKey: 'lin', name: '林钟' }]);
         expect(request.payload.userPrompt).not.toContain('第1集正式触发');
       } else {
+        expect(material.characters.characters[0].bottomLine).toBe('不让无辜者继续承担代价。');
+        expect(material.referencePolicy.characterPrinciples).toContain('检查动机和转变是否成立');
         expect(material.storylines).toEqual([
           { episodeNumber: 1, events: [{ trigger: '第1集正式触发' }] },
         ]);

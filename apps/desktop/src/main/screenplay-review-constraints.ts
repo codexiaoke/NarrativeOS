@@ -35,7 +35,9 @@ export function screenplayReviewConstraints(
     if (!participants.has(character.characterKey)) continue;
     const source = `characters[${character.characterKey}]`;
     const subject = `${character.name ?? character.characterKey}（${character.characterKey}）`;
-    add(`${source}.bottomLine`, character.bottomLine, subject);
+    // A personal principle is a dramatic motivation, not a physical invariant.
+    // The literary reader receives the full profile and checks whether a change
+    // is earned; explicit prohibited behaviors remain factual constraints.
     character.limitations?.forEach((text, index) =>
       add(`${source}.limitations[${index}]`, text, subject),
     );
