@@ -175,6 +175,39 @@ afterEach(async () => {
 });
 
 describe('NarrativeToolGateway', () => {
+  it('returns semantic task errors to the planner for repair before accepting its output', async () => {
+    const { runtimeTaskIntentJsonSchema } = await import('@narrativeos/runtime-contracts');
+    const gateway = await startGateway(kernelRequest());
+    const binding = gateway.issueAgent({
+      name: 'submit_task_intent',
+      label: '解释任务',
+      description: '解释用户任务',
+      parameters: runtimeTaskIntentJsonSchema,
+    });
+    const client = await connect(binding);
+    const input = {
+      objective: '创建项目',
+      mode: 'create_project',
+      deliverable: 'project',
+      writeDomains: [],
+      authorizationQuote: '新建一个项目',
+      continuesPrevious: false,
+      constraints: [],
+    };
+    expect((await client.callTool({ name: 'submit_task_intent', arguments: input })).isError).toBe(
+      true,
+    );
+    expect(binding.readAgentOutput()).toBeUndefined();
+    expect(
+      (
+        await client.callTool({
+          name: 'submit_task_intent',
+          arguments: { ...input, writeDomains: ['project'] },
+        })
+      ).isError,
+    ).not.toBe(true);
+    expect(binding.readAgentOutput()).toMatchObject({ writeDomains: ['project'] });
+  });
   it('keeps task write domains host-owned when skills are loaded', async () => {
     const request = kernelRequest();
     const gateway = await startGateway(request);

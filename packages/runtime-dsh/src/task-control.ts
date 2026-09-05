@@ -49,7 +49,7 @@ export function createTaskRecord(
     intent.mode === 'answer'
       ? input.text
       : sources.find((source) => source.includes(intent.authorizationQuote));
-  if (authorizationSource === undefined || (intent.continuesPrevious && previous === undefined)) {
+  if (authorizationSource === undefined) {
     throw new Error('Task intent references authorization absent from the actual user request.');
   }
   return runtimeTaskRecordSchema.parse({

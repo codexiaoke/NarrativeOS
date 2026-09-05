@@ -70,6 +70,29 @@ test('a new advice task does not inherit the previous write scope', () => {
   expect(task.authorizationSource).toBe('先讨论一下要怎么改');
 });
 
+test('references to earlier discussion do not require a previous task when the current request is sufficient', () => {
+  expect(
+    createTaskRecord(
+      { text: '先给优化建议，不需要保存。', projectId },
+      {
+        objective: '给优化建议',
+        mode: 'answer',
+        deliverable: 'answer',
+        writeDomains: [],
+        authorizationQuote: '',
+        continuesPrevious: true,
+        constraints: [],
+      },
+      'task-test',
+      randomUUID(),
+    ).intent.mode,
+  ).toBe('answer');
+  expect(
+    createTaskRecord(request, { ...edit, continuesPrevious: true }, 'task-test', randomUUID())
+      .authorizationSource,
+  ).toBe(request.text);
+});
+
 test('task state survives restart and an old completion cannot replace a newer request', async () => {
   const root = await mkdtemp(join(tmpdir(), 'nos-task-store-'));
   try {
