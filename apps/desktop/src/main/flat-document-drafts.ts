@@ -703,7 +703,14 @@ export function draftReceipt(draft: DocumentDraft) {
           })),
         })
       : undefined;
-  const target = (draft.base as { targetDurationSeconds?: number }).targetDurationSeconds;
+  const base = draft.base as { targetDurationSeconds?: number; requiredEventKeys?: string[] };
+  const target = base.targetDurationSeconds;
+  const representedEvents = new Set(
+    ((draft.content.scenes ?? []) as Data[])
+      .filter((scene) => Array.isArray(scene.elements) && scene.elements.length > 0)
+      .flatMap((scene) => (scene.storylineEventKeys ?? []) as string[]),
+  );
+  const remainingEventKeys = base.requiredEventKeys?.filter((key) => !representedEvents.has(key));
   const durationStatus =
     duration === undefined || target === undefined
       ? undefined
@@ -712,9 +719,10 @@ export function draftReceipt(draft: DocumentDraft) {
         : duration * 100 > target * 115
           ? 'above_target'
           : 'in_range';
-  const nextAction =
-    durationStatus === 'below_target'
-      ? `当前估时 ${duration} 秒，目标 ${target} 秒，还差约 ${target! - duration!} 秒。先规划完整缺口，用 screenplay.write_scene 扩写有行动、阻力和反作用的整场戏；不要逐句试探或灌水。完成后调用 screenplay.commit_draft。`
+  const nextAction = remainingEventKeys?.length
+    ? `尚有 ${remainingEventKeys.length} 个正式事件未写：${remainingEventKeys.join('、')}。继续用 screenplay.write_scene 完成后续场景，按全片目标分配篇幅；当前时长缺口属于整篇未完成草稿，不要把缺口全部填进刚写的场景。完成全部事件后再统筹时长并提交。`
+    : durationStatus === 'below_target'
+      ? `当前全篇估时 ${duration} 秒，目标 ${target} 秒，还差约 ${target! - duration!} 秒。先确保完整情节和结局已经写出，再统筹各场的完整缺口，用 screenplay.write_scene 扩写有行动、阻力和反作用的整场戏；不要逐句试探或灌水。完成后调用 screenplay.commit_draft。`
       : durationStatus === 'above_target'
         ? `当前估时 ${duration} 秒，目标 ${target} 秒，超出约 ${duration! - target!} 秒。合并重复行动与说明对白，保留关键因果，再调用 screenplay.commit_draft。`
         : `继续填写缺少的条目，最后调用 ${draft.domain}.commit_draft。草稿不是正式版本。`;
@@ -728,8 +736,10 @@ export function draftReceipt(draft: DocumentDraft) {
     ...(draft.domain === 'screenplay'
       ? {
           estimatedDurationSeconds: duration,
+          durationEstimateScope: 'entire_draft',
           targetDurationSeconds: target,
           durationStatus,
+          ...(remainingEventKeys ? { remainingEventKeys } : {}),
           remainingDurationSeconds:
             duration === undefined || target === undefined
               ? undefined

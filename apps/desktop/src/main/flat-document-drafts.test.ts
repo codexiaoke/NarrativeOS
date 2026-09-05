@@ -154,6 +154,29 @@ describe('flat document drafts', () => {
     },
   );
 
+  it('finishes missing events before asking the writer to fill the whole duration gap', () => {
+    const draft = new DocumentDraftStore().begin(
+      'screenplay',
+      { episodeNumber: 1, scenes: [] },
+      { targetDurationSeconds: 600, requiredEventKeys: ['discovery', 'choice', 'consequence'] },
+      { changeKey: 'complete-arc', instruction: '写出完整作品' },
+    );
+    const scene = (eventKey: string) => ({
+      storylineEventKeys: [eventKey],
+      elements: [{ kind: 'action', text: '他把钥匙留在桌上，转身关门。' }],
+    });
+    draft.content.scenes = [scene('discovery')];
+    const partial = draftReceipt(draft);
+    expect(partial.remainingEventKeys).toEqual(['choice', 'consequence']);
+    expect(partial.nextRequiredAction).toContain('继续用 screenplay.write_scene 完成后续场景');
+    expect(partial.nextRequiredAction).not.toContain('扩写');
+    draft.content.scenes = [scene('discovery'), scene('choice'), scene('consequence')];
+    const complete = draftReceipt(draft);
+    expect(complete.remainingEventKeys).toEqual([]);
+    expect(complete.nextRequiredAction).toContain('统筹各场');
+    expect(complete.durationEstimateScope).toBe('entire_draft');
+  });
+
   it('exposes only explicit scalar fields and primitive lists across all four domains', () => {
     expect(FLAT_DOCUMENT_TOOLS.map((tool) => tool.name).toSorted()).toEqual(
       Object.values(NARRATIVE_DRAFT_TOOL_GROUPS).flat().toSorted(),

@@ -2094,6 +2094,12 @@ export class NarrativeToolGateway implements ProjectToolBindingProvider {
                         structure.kind === 'single'
                           ? structure.targetDurationSeconds
                           : structure.targetEpisodeDurationSeconds,
+                      requiredEventKeys:
+                        source.storylines
+                          .find(
+                            (item) => item.current.content.episodeNumber === input.episodeNumber,
+                          )
+                          ?.current.content.events.map((event) => event.eventKey) ?? [],
                     },
                     input,
                   );
