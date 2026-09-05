@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { AssistantMarkdown } from '@narrativeos/dsh-webui/conversation/AssistantMarkdown';
 import { DshActivityCard } from '@narrativeos/dsh-webui/conversation/DshActivityCard';
@@ -47,6 +47,7 @@ import type {
   RuntimeStatus,
 } from '@narrativeos/runtime-contracts';
 
+import { MessageQueue, type QueuedMessage } from './message-queue';
 import {
   NarrativeSettingsCenter,
   type SettingsSectionId,
@@ -238,7 +239,10 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const [modelCatalog, setModelCatalog] = useState<RuntimeModelCatalog | null>(null);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [runningSessions, setRunningSessions] = useState<Readonly<Record<string, boolean>>>({});
-  const hasRunningSession = Object.values(runningSessions).some(Boolean);
+  const [messageQueue] = useState(() => new MessageQueue());
+  const queue = useSyncExternalStore(messageQueue.subscribe, messageQueue.getSnapshot);
+  const hasRunningSession =
+    queue.activeSessionId !== null || Object.values(runningSessions).some(Boolean);
   const [credentialConfigured, setCredentialConfigured] = useState<boolean | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [projectSpaceFocusRequest, setProjectSpaceFocusRequest] =
@@ -300,7 +304,8 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   const selectedSession =
     sessions.find((session) => session.id === selectedSessionId) ?? sessions[0];
   const selectedSessionRunning =
-    selectedSession !== undefined && runningSessions[selectedSession.id] === true;
+    selectedSession !== undefined &&
+    (queue.activeSessionId === selectedSession.id || runningSessions[selectedSession.id] === true);
   const projects = projectList.status === 'ready' ? projectList.items : [];
   const selectedProject = projects.find((project) => project.projectId === selectedProjectId);
 
@@ -449,6 +454,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
   useEffect(
     () =>
       bridge.dsh.onEvent((event) => {
+        if (messageQueue.isStaleEvent(event)) return;
         if ('runId' in event) {
           const runKey = projectSpaceRunKey(event);
           if (!projectIdByRun.current.has(runKey)) {
@@ -543,9 +549,15 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
           completedProjectFocusByRun.current.clear();
           projectIdByRun.current.clear();
         }
-        handleRuntimeEvent(event, setSessions, setRunningSessions, setRuntimeError);
+        const intermediateIdle =
+          event.type === 'session.status' &&
+          event.status !== 'running' &&
+          messageQueue.getSnapshot().activeSessionId === event.sessionId;
+        if (!intermediateIdle)
+          handleRuntimeEvent(event, setSessions, setRunningSessions, setRuntimeError);
+        messageQueue.observe(event);
       }),
-    [bridge],
+    [bridge, messageQueue],
   );
 
   const createAndSelectSession = useCallback(
@@ -616,7 +628,9 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
         await bridge.dsh.startSession({ projectId: summary.projectId, sessionId });
         if (sequence !== sessionLoadSequence.current) return;
         setSessions((current) =>
-          current.map((session) => (session.id === restored.id ? restored : session)),
+          current.map((session) =>
+            session.id === restored.id && !session.hydrated ? restored : session,
+          ),
         );
         setSelectedSessionId(sessionId);
         setSelectedProjectId(summary.projectId);
@@ -741,14 +755,92 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
     [bridge, selectedSession],
   );
 
+  const dispatchMessage = useCallback(
+    async ({ sessionId, text }: QueuedMessage) => {
+      const userMessage: ConversationMessage = {
+        id: crypto.randomUUID(),
+        role: 'user',
+        text,
+      };
+      const assistantMessage: ConversationMessage = {
+        id: crypto.randomUUID(),
+        items: [],
+        role: 'assistant',
+        status: 'running',
+        startedAt: Date.now(),
+        text: '',
+      };
+      setRuntimeError(null);
+      setRunningSessions((current) => ({ ...current, [sessionId]: true }));
+      setSessions((current) =>
+        updateSession(current, sessionId, (session) => ({
+          ...session,
+          blank: false,
+          messages: [...session.messages, userMessage, assistantMessage],
+          title: session.messages.length === 0 ? titleFrom(text) : session.title,
+          updatedAt: Date.now(),
+        })),
+      );
+
+      const projectId = projectIdForSession(sessionsRef.current, sessionId);
+      const action = bridge.dsh.startSession({ projectId, sessionId }).then(async () => {
+        if (text.startsWith('/')) {
+          await bridge.dsh.executeCommand({ line: text, sessionId });
+          return { kind: 'command' as const };
+        }
+        return {
+          accepted: await bridge.dsh.sendMessage({ sessionId, text }),
+          kind: 'runtime' as const,
+        };
+      });
+      return action
+        .then((result) => {
+          if (result.kind === 'command') {
+            setRunningSessions((current) => ({ ...current, [sessionId]: false }));
+            setSessions((current) =>
+              updatePendingAssistant(current, sessionId, (message) => ({
+                ...message,
+                completedAt: Date.now(),
+                status: 'complete',
+                items: [contentItem('text', '命令已执行。')],
+                text: '',
+              })),
+            );
+            return;
+          }
+          projectIdByRun.current.set(
+            projectSpaceRunKey({ runId: result.accepted.runId, sessionId }),
+            projectId,
+          );
+          setSessions((current) =>
+            updatePendingAssistant(current, sessionId, (message) => ({
+              ...message,
+              runId: result.accepted.runId,
+            })),
+          );
+          return result.accepted;
+        })
+        .catch((error: unknown) => {
+          const message = errorMessage(error);
+          setRuntimeError(message);
+          setRunningSessions((current) => ({ ...current, [sessionId]: false }));
+          setSessions((current) =>
+            updatePendingAssistant(current, sessionId, (assistant) => ({
+              ...assistant,
+              status: 'error',
+              items: [contentItem('text', message)],
+              text: '',
+            })),
+          );
+          throw error;
+        });
+    },
+    [bridge],
+  );
+
   const submit = useCallback(() => {
     const text = draft.trim();
-    if (
-      text === '' ||
-      selectedSession === undefined ||
-      !selectedSession.hydrated ||
-      hasRunningSession
-    ) {
+    if (text === '' || selectedSession === undefined || !selectedSession.hydrated) {
       return;
     }
     if (selectedSession.projectId !== selectedProjectId) {
@@ -765,88 +857,14 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
       return;
     }
 
-    const sessionId = selectedSession.id;
-    const userMessage: ConversationMessage = {
-      id: crypto.randomUUID(),
-      role: 'user',
-      text,
-    };
-    const assistantMessage: ConversationMessage = {
-      id: crypto.randomUUID(),
-      items: [],
-      role: 'assistant',
-      status: 'running',
-      startedAt: Date.now(),
-      text: '',
-    };
+    const message = { id: crypto.randomUUID(), sessionId: selectedSession.id, text };
     setDraft('');
-    setRuntimeError(null);
-    setRunningSessions((current) => ({ ...current, [sessionId]: true }));
-    setSessions((current) =>
-      updateSession(current, sessionId, (session) => ({
-        ...session,
-        blank: false,
-        messages: [...session.messages, userMessage, assistantMessage],
-        title: session.messages.length === 0 ? titleFrom(text) : session.title,
-        updatedAt: Date.now(),
-      })),
-    );
-
-    const projectId = selectedSession.projectId;
-    const action = bridge.dsh.startSession({ projectId, sessionId }).then(async () => {
-      if (text.startsWith('/')) {
-        await bridge.dsh.executeCommand({ line: text, sessionId });
-        return { kind: 'command' as const };
-      }
-      return {
-        accepted: await bridge.dsh.sendMessage({ sessionId, text }),
-        kind: 'runtime' as const,
-      };
-    });
-    void action
-      .then((result) => {
-        if (result.kind === 'command') {
-          setRunningSessions((current) => ({ ...current, [sessionId]: false }));
-          setSessions((current) =>
-            updatePendingAssistant(current, sessionId, (message) => ({
-              ...message,
-              completedAt: Date.now(),
-              status: 'complete',
-              items: [contentItem('text', '命令已执行。')],
-              text: '',
-            })),
-          );
-          return;
-        }
-        projectIdByRun.current.set(
-          projectSpaceRunKey({ runId: result.accepted.runId, sessionId }),
-          projectId,
-        );
-        setSessions((current) =>
-          updatePendingAssistant(current, sessionId, (message) => ({
-            ...message,
-            runId: result.accepted.runId,
-          })),
-        );
-      })
-      .catch((error: unknown) => {
-        const message = errorMessage(error);
-        setRuntimeError(message);
-        setRunningSessions((current) => ({ ...current, [sessionId]: false }));
-        setSessions((current) =>
-          updatePendingAssistant(current, sessionId, (assistant) => ({
-            ...assistant,
-            status: 'error',
-            items: [contentItem('text', message)],
-            text: '',
-          })),
-        );
-      });
+    messageQueue.enqueue(message, () => dispatchMessage(message));
   }, [
-    bridge,
+    dispatchMessage,
+    messageQueue,
     credentialConfigured,
     draft,
-    hasRunningSession,
     runtimeStatus,
     selectedProjectId,
     selectedSession,
@@ -854,10 +872,11 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
 
   const stop = useCallback(() => {
     if (!selectedSessionRunning || selectedSession === undefined) return;
+    messageQueue.pause();
     void bridge.dsh.cancel({ sessionId: selectedSession.id }).catch((error: unknown) => {
       setRuntimeError(errorMessage(error));
     });
-  }, [bridge, selectedSession, selectedSessionRunning]);
+  }, [bridge, messageQueue, selectedSession, selectedSessionRunning]);
 
   const selectedSessionLoading = selectedSession?.hydrated === false;
 
@@ -894,13 +913,16 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
             ariaLabel="描述你想创作的内容"
             disabled={
               runtimeStatus?.availability !== 'ready' ||
-              hasRunningSession ||
               selectedSessionLoading ||
               selectedSession?.projectId !== selectedProjectId
             }
             footer={
               <ComposerFooter
                 error={runtimeError}
+                queue={queue}
+                messageQueue={messageQueue}
+                sessionId={selectedSession?.id ?? null}
+                canResume={runtimeStatus?.availability === 'ready'}
                 waitingForOtherSession={hasRunningSession && !selectedSessionRunning}
               />
             }
@@ -920,6 +942,7 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
               )
             }
             running={selectedSessionRunning}
+            queueing={hasRunningSession || queue.pending.length > 0}
             sessionId={selectedSession?.id ?? null}
             submitShortcut={submitShortcut}
             value={draft}
@@ -930,6 +953,8 @@ export function App({ bridge = window.narrativeOS }: AppProps) {
     ),
     [
       draft,
+      queue,
+      messageQueue,
       modelCatalog,
       runtimeError,
       runtimeStatus,
@@ -1195,17 +1220,62 @@ function AssistantMessage({ message }: { readonly message: ConversationMessage }
 function ComposerFooter({
   error,
   waitingForOtherSession,
+  queue,
+  messageQueue,
+  sessionId,
+  canResume,
 }: {
   readonly error: string | null;
   readonly waitingForOtherSession: boolean;
+  readonly queue: ReturnType<MessageQueue['getSnapshot']>;
+  readonly messageQueue: MessageQueue;
+  readonly sessionId: string | null;
+  readonly canResume: boolean;
 }) {
-  if (error === null)
-    return waitingForOtherSession ? (
-      <div className="composer-footer">
-        另一个对话正在运行。请等待完成，或切换到该对话停止回答。
-      </div>
-    ) : null;
-  return <div className="composer-footer composer-footer-error">{error}</div>;
+  const pending = queue.pending.filter((message) => message.sessionId === sessionId);
+  return (
+    <>
+      {queue.pending.length > 0 && (
+        <section aria-label="待发送消息" className="composer-footer composer-queue">
+          <div className="composer-queue-heading" aria-live="polite">
+            <span>
+              {queue.paused ? '队列已暂停' : '按顺序等待发送'} · {queue.pending.length} 条
+            </span>
+            {queue.paused && (
+              <button type="button" disabled={!canResume} onClick={() => messageQueue.resume()}>
+                继续队列
+              </button>
+            )}
+          </div>
+          {pending.length > 0 && (
+            <ol>
+              {pending.map((message) => (
+                <li key={message.id}>
+                  <span>{message.text}</span>
+                  <button
+                    type="button"
+                    aria-label={`移除待发消息：${message.text}`}
+                    onClick={() => messageQueue.remove(message.id)}
+                  >
+                    移除
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+          {queue.pending.length > pending.length && (
+            <div>其他对话还有 {queue.pending.length - pending.length} 条待发消息</div>
+          )}
+        </section>
+      )}
+      {waitingForOtherSession && (
+        <div className="composer-footer">
+          另一个对话正在运行。你可以继续输入，发送的消息会排队处理。
+        </div>
+      )}
+      {error !== null && <div className="composer-footer composer-footer-error">{error}</div>}
+    </>
+  );
 }
 
 function NarrativeMark({ compact = false }: { readonly compact?: boolean }) {

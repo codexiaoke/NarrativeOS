@@ -1,6 +1,12 @@
 import react from '@vitejs/plugin-react';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
+
+const webuiRoot = new URL('../../packages/dsh-webui/', import.meta.url);
+const webuiPackage = JSON.parse(readFileSync(new URL('package.json', webuiRoot), 'utf8')) as {
+  exports: Record<string, string>;
+};
 
 export default defineConfig({
   optimizeDeps: {
@@ -16,8 +22,12 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     // node_modules URLs carry immutable browser caching even when prebundling is excluded.
-    // Serve evolving workspace contracts as source so newly added exports refresh correctly.
+    // Serve workspace contracts and UI as source so edits refresh without stale browser caches.
     alias: [
+      ...Object.entries(webuiPackage.exports).map(([subpath, source]) => ({
+        find: new RegExp(`^@narrativeos/dsh-webui${subpath.slice(1)}$`),
+        replacement: fileURLToPath(new URL(source, webuiRoot)),
+      })),
       {
         find: /^@narrativeos\/contracts$/,
         replacement: fileURLToPath(

@@ -538,3 +538,42 @@ textarea {
   padding-top: var(--nos-space-3);
   border-top: 1px solid var(--nos-sys-color-border-subtle);
 }
+
+.composer-queue {
+  padding: 8px 12px;
+  border: 1px solid var(--nos-sys-color-border-default);
+  border-radius: 12px;
+  text-align: left;
+}
+
+.composer-queue-heading,
+.composer-queue li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.composer-queue ol {
+  max-height: 112px;
+  overflow-y: auto;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.composer-queue li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-queue button {
+  flex-shrink: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 4px;
+}

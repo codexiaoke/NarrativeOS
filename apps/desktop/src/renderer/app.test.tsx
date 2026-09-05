@@ -1504,6 +1504,85 @@ describe('App', () => {
     ).toBeNull();
   });
 
+  it('keeps typing available and sends queued messages in order only after the full run completes', async () => {
+    const runtime = fakeBridge();
+    runtime.bridge.dsh.sendMessage.mockImplementation(async () => ({
+      messageId: crypto.randomUUID(),
+      runId: `run-${runtime.bridge.dsh.sendMessage.mock.calls.length}`,
+    }));
+    render(<App bridge={runtime.bridge} />);
+    const input = screen.getByRole('textbox', { name: '描述你想创作的内容' });
+    await waitFor(() => expect(input).not.toHaveProperty('disabled', true));
+    fireEvent.change(input, { target: { value: '第一条' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledOnce());
+    const sessionId = runtime.bridge.dsh.sendMessage.mock.calls[0]![0].sessionId;
+    expect(input).not.toHaveProperty('disabled', true);
+    for (const text of ['第二条', '删除这条', '第三条']) {
+      fireEvent.change(input, { target: { value: text } });
+      expect(screen.getByRole('button', { name: '停止回答' })).toBeTruthy();
+      fireEvent.keyDown(input, { key: 'Enter' });
+    }
+    expect(input).toHaveProperty('value', '');
+    fireEvent.click(screen.getByRole('button', { name: '移除待发消息：删除这条' }));
+    expect(
+      within(screen.getByRole('region', { name: '待发送消息' })).getAllByRole('listitem'),
+    ).toHaveLength(2);
+    act(() => runtime.emit({ type: 'session.status', sessionId, status: 'idle' }));
+    expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: '停止回答' })).toBeTruthy();
+    act(() => runtime.emit({ type: 'run.completed', sessionId, runId: 'run-1' }));
+    await waitFor(() => expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledTimes(2));
+    expect(runtime.bridge.dsh.sendMessage.mock.calls[1]![0]).toEqual({ sessionId, text: '第二条' });
+    act(() => {
+      runtime.emit({ type: 'run.completed', sessionId, runId: 'run-1' });
+      runtime.emit({ type: 'message.delta', sessionId, runId: 'run-2', text: '第二条正常回复' });
+    });
+    expect(screen.getByText('第二条正常回复')).toBeTruthy();
+    fireEvent.change(input, { target: { value: '尚未发送的草稿' } });
+    fireEvent.click(screen.getByRole('button', { name: '停止回答' }));
+    act(() => runtime.emit({ type: 'run.cancelled', sessionId, runId: 'run-2' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '继续队列' })).toBeTruthy());
+    expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledTimes(2);
+    expect(input).toHaveProperty('value', '尚未发送的草稿');
+    fireEvent.click(screen.getByRole('button', { name: '继续队列' }));
+    await waitFor(() => expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledTimes(3));
+    expect(runtime.bridge.dsh.sendMessage.mock.calls[2]![0]).toEqual({ sessionId, text: '第三条' });
+  });
+
+  it('keeps queued messages bound to their original conversation after switching', async () => {
+    const runtime = fakeBridge();
+    render(<App bridge={runtime.bridge} />);
+    const input = screen.getByRole('textbox', { name: '描述你想创作的内容' });
+    await waitFor(() => expect(input).not.toHaveProperty('disabled', true));
+    fireEvent.change(input, { target: { value: '对话A第一条' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledOnce());
+    const sessionA = runtime.bridge.dsh.sendMessage.mock.calls[0]![0].sessionId;
+    fireEvent.click(screen.getByRole('button', { name: '新建对话' }));
+    await waitFor(() =>
+      expect(runtime.bridge.dsh.startSession.mock.calls.at(-1)?.[0]?.sessionId).not.toBe(sessionA),
+    );
+    const sessionB = runtime.bridge.dsh.startSession.mock.calls.at(-1)![0]!.sessionId!;
+    fireEvent.change(input, { target: { value: '对话B待发消息' } });
+    fireEvent.click(screen.getByRole('button', { name: '加入队列' }));
+    fireEvent.click(screen.getByRole('button', { name: '打开对话：对话A第一条' }));
+    await waitFor(() => expect(screen.getByText('其他对话还有 1 条待发消息')).toBeTruthy());
+    act(() =>
+      runtime.emit({
+        type: 'run.completed',
+        sessionId: sessionA,
+        runId: '870dc547-1cd8-42ae-87d2-08a6ed3c4257',
+      }),
+    );
+    await waitFor(() => expect(runtime.bridge.dsh.sendMessage).toHaveBeenCalledTimes(2));
+    expect(runtime.bridge.dsh.sendMessage.mock.calls[1]![0]).toEqual({
+      sessionId: sessionB,
+      text: '对话B待发消息',
+    });
+    expect(screen.getByRole('button', { name: '打开对话：对话A第一条' })).toBeTruthy();
+  });
+
   it.each(['idle', 'failed', 'cancelled'] as const)(
     'keeps session A running when session B becomes %s',
     async (status) => {
@@ -1569,7 +1648,7 @@ describe('App', () => {
       expect(runtime.bridge.dsh.startSession.mock.calls.at(-1)?.[0]?.sessionId).not.toBe(sessionA),
     );
     const sessionB = runtime.bridge.dsh.startSession.mock.calls.at(-1)![0]!.sessionId!;
-    expect(input).toHaveProperty('disabled', true);
+    expect(input).not.toHaveProperty('disabled', true);
     expect(screen.getByText(/另一个对话正在运行/u)).toBeTruthy();
     // A restored draft must not hide the stop action when the selected session starts running.
     fireEvent.change(input, { target: { value: '待发送的草稿' } });

@@ -35,6 +35,7 @@ export interface DshInputBarProps {
   value: string;
   placeholder: string;
   running: boolean;
+  queueing?: boolean;
   disabled?: boolean;
   variant?: 'composer' | 'hero';
   ariaLabel?: string;
@@ -96,6 +97,7 @@ export function DshInputBar({
   value,
   placeholder,
   running,
+  queueing = false,
   disabled = false,
   variant = 'composer',
   ariaLabel = '发送消息',
@@ -290,7 +292,7 @@ export function DshInputBar({
   };
 
   const primaryStops = running && (empty || disabled);
-  const primaryLabel = primaryStops ? '停止回答' : running ? '加入队列' : '发送';
+  const primaryLabel = primaryStops ? '停止回答' : running || queueing ? '加入队列' : '发送';
   const builtInAddMenuGroups: readonly DshComposerAddMenuGroup[] = [
     {
       id: 'add',
@@ -478,6 +480,19 @@ export function DshInputBar({
           </div>
           <div className={css.trailing}>
             {rightItems}
+            {running && !primaryStops && onStop !== undefined && (
+              <Tooltip label="停止回答" side="top" delayMs={500}>
+                <button
+                  aria-label="停止回答"
+                  className={css.add}
+                  onClick={onStop}
+                  onMouseDown={keepFocus}
+                  type="button"
+                >
+                  <IconStopFill16 />
+                </button>
+              </Tooltip>
+            )}
             <Tooltip label={primaryLabel} side="top" delayMs={500}>
               <button
                 aria-label={primaryLabel}
