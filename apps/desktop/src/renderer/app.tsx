@@ -1832,6 +1832,24 @@ function activitySummary(
 }
 
 function toolLabel(name: string): string {
+  if (
+    /(?:story|cast|storyline|screenplay)[._](?:begin|read|discard|commit)_draft|(?:story|cast|storyline|screenplay)[._](?:set|remove|move)_/u.test(
+      name,
+    )
+  ) {
+    if (name.includes('commit_draft'))
+      return name.includes('screenplay')
+        ? '保存正式剧本'
+        : name.includes('storyline')
+          ? '保存正式故事线'
+          : name.includes('cast')
+            ? '保存人物与关系'
+            : '保存完整故事';
+    if (name.includes('begin_draft')) return '准备创作草稿';
+    if (name.includes('read_draft')) return '查看创作草稿';
+    if (name.includes('discard_draft')) return '丢弃创作草稿';
+    return '填写创作草稿';
+  }
   if (name === 'skill.activate' || name.includes('skill_activate')) return '准备创作工具';
   if (name === 'tool.describe' || name.includes('tool_describe')) return '查看操作参数';
   if (name === 'project.get_settings' || name.includes('project_get_settings'))

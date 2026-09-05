@@ -282,7 +282,14 @@ test('keeps packaged skill manifests synchronized with the runtime whitelist', a
     expect(manifest).toEqual({
       name: skillName,
       tools: NARRATIVE_SKILL_TOOL_GROUPS[skillName],
-      version: skillName === 'character-refinement' ? 2 : 1,
+      version: [
+        'character-refinement',
+        'original-series-development',
+        'episode-storyline',
+        'screenplay-writing',
+      ].includes(skillName)
+        ? 2
+        : 1,
     });
     expect(skillDocument).toContain(`name: ${skillName}`);
     expect(skillDocument).toContain(`\`name: ${skillName}\``);
@@ -300,8 +307,8 @@ test('requires the screenplay skill to audit Canon continuity and repair the sav
   expect(skillDocument).toContain('P0 或可修复 P1');
   expect(skillDocument).toContain('episodeAccepted=true');
   expect(skillDocument).toContain('首次保存 + 四轮返修');
-  expect(skillDocument).toContain('绝不能猜测、截断或复用旧版本 ID');
-  expect(skillDocument).toContain('连续三次局部修改技术失败');
+  expect(skillDocument).toContain('程序复制正式底稿');
+  expect(skillDocument).toContain('失败时修正同一草稿后重试');
   expect(skillDocument).toContain('不得连续保存两个未经质检的版本');
   expect(skillDocument).toContain('技术失败不消耗返修次数');
   expect(skillDocument).toContain('先计算完整缺口');
@@ -333,8 +340,8 @@ test('requires original series development to follow deterministic stages withou
   expect(skillDocument).toContain('`nextRequiredAction`');
   expect(skillDocument).toContain('load and activate only this Skill once');
   expect(skillDocument).toContain('Never type, construct, shorten, or guess');
-  expect(skillDocument).toContain('at most one state node for the same episode');
-  expect(skillDocument).toContain('retry the same live write tool exactly once');
+  expect(skillDocument).toContain('同一人物同一集只保留一个状态节点');
+  expect(skillDocument).toContain('重试 commit_draft 一次');
 });
 
 test('requires the episode storyline skill to inspect full events and actually save revisions', async () => {
@@ -699,6 +706,8 @@ test('switches to a non-DeepSeek Provider and projects DSH reasoning, tool, suba
         provider: 'openai-main',
         reasoningEffort: 'xhigh',
       }),
+      undefined,
+      'story-events',
     );
   } finally {
     await runtime.close();
@@ -1059,58 +1068,63 @@ test('stops repeated failed writes and lets a short continuation inherit write a
   }
 });
 
-test('continues a storyline revision until excluded characters and invented dates are repaired', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-storyline-constraint-gate-'));
-  const { executable, resources } = await installFakeDshRuntime(
-    root,
-    'cordis.yml',
-    incompleteStorylineRevisionRuntimeSource,
-  );
-  const runtime = new DshRuntimeAdapter({
-    credentialResolver: { resolve: async () => 'sk-test-only' },
-    dataRoot: join(root, 'sessions'),
-    environment: {
-      NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable,
-      PATH: process.env.PATH,
-    },
-    modelConfigurationProvider: modelConfigurationProvider(),
-    resourceRoot: resources,
-    sourceRoot: join(root, 'source'),
-    toolBindingProvider: toolBindingProvider(),
-    workspaceRoot: root,
-  });
-  try {
-    const sessionId = runtime.startSession('story-constraint-gate', PROJECT_ID);
-    const events: RuntimeEvent[] = [];
-    runtime.onEvent((event) => events.push(event));
-
-    const accepted = await runtime.sendMessage(
-      sessionId,
-      '请修正第7集，不要让叶青、叶诚出场，修好后保存。',
+test.each(['legacy', 'draft'])(
+  'continues a %s storyline revision until excluded characters and invented dates are repaired',
+  async (mode) => {
+    const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-storyline-constraint-gate-'));
+    const { executable, resources } = await installFakeDshRuntime(
+      root,
+      'cordis.yml',
+      mode === 'draft'
+        ? flatStorylineRevisionRuntimeSource
+        : incompleteStorylineRevisionRuntimeSource,
     );
-    await vi.waitFor(() => {
-      expect(events).toContainEqual(
-        expect.objectContaining({ runId: accepted.runId, type: 'run.completed' }),
-      );
+    const runtime = new DshRuntimeAdapter({
+      credentialResolver: { resolve: async () => 'sk-test-only' },
+      dataRoot: join(root, 'sessions'),
+      environment: {
+        NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable,
+        PATH: process.env.PATH,
+      },
+      modelConfigurationProvider: modelConfigurationProvider(),
+      resourceRoot: resources,
+      sourceRoot: join(root, 'source'),
+      toolBindingProvider: toolBindingProvider(),
+      workspaceRoot: root,
     });
+    try {
+      const sessionId = runtime.startSession('story-constraint-gate', PROJECT_ID);
+      const events: RuntimeEvent[] = [];
+      runtime.onEvent((event) => events.push(event));
 
-    expect(events).not.toContainEqual(
-      expect.objectContaining({ text: '只改了钩子，也声称全改完。', type: 'message.completed' }),
-    );
-    expect(events).toContainEqual(
-      expect.objectContaining({
-        text: '第7集的排除人物已全部清理并保存。',
-        type: 'message.completed',
-      }),
-    );
-    expect(events).toContainEqual(
-      expect.objectContaining({ callId: 'storyline-full-revise', type: 'tool.completed' }),
-    );
-  } finally {
-    await runtime.close();
-    await rm(root, { force: true, recursive: true });
-  }
-});
+      const accepted = await runtime.sendMessage(
+        sessionId,
+        '请修正第7集，不要让叶青、叶诚出场，修好后保存。',
+      );
+      await vi.waitFor(() => {
+        expect(events).toContainEqual(
+          expect.objectContaining({ runId: accepted.runId, type: 'run.completed' }),
+        );
+      });
+
+      expect(events).not.toContainEqual(
+        expect.objectContaining({ text: '只改了钩子，也声称全改完。', type: 'message.completed' }),
+      );
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          text: '第7集的排除人物已全部清理并保存。',
+          type: 'message.completed',
+        }),
+      );
+      expect(events).toContainEqual(
+        expect.objectContaining({ callId: 'storyline-full-revise', type: 'tool.completed' }),
+      );
+    } finally {
+      await runtime.close();
+      await rm(root, { force: true, recursive: true });
+    }
+  },
+);
 
 test('keeps screenplay completion blocked until the saved episode passes its quality gate', async () => {
   const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-screenplay-gate-'));
@@ -1340,11 +1354,16 @@ test('restores a session model selection across cold starts and falls back when 
     expect(events).toContainEqual(
       expect.objectContaining({ text: 'openai/gpt-test:xhigh:scoped', type: 'message.delta' }),
     );
-    expect(second.projectTools.issue).toHaveBeenCalledWith(PROJECT_ID, {
-      modelId: 'gpt-test',
-      provider: 'openai-main',
-      reasoningEffort: 'xhigh',
-    });
+    expect(second.projectTools.issue).toHaveBeenCalledWith(
+      PROJECT_ID,
+      {
+        modelId: 'gpt-test',
+        provider: 'openai-main',
+        reasoningEffort: 'xhigh',
+      },
+      undefined,
+      sessionId,
+    );
     await second.runtime.close();
 
     fallback.runtime.startSession(sessionId, PROJECT_ID);
@@ -2354,6 +2373,28 @@ const incompleteStorylineRevisionRuntimeSource = structuredRuntimeSource(`
     notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'storyline-full-revise' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: '{"version":5}' }] }] } } } });
     notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '第7集的排除人物已全部清理并保存。' }] } } } });
   }
+  notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
+`);
+
+const flatStorylineRevisionRuntimeSource = structuredRuntimeSource(`
+  notify('session.status', { sessionId, status: 'running' });
+  function tool(callId, name, input, output) {
+    notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId, name, arguments: JSON.stringify(input) } } });
+    notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: JSON.stringify(output) }] }] } } } });
+  }
+  if (promptCount === 1) {
+    tool('skill-storyline', 'skill.activate', { name: 'episode-storyline' }, { skillName: 'episode-storyline' });
+    tool('storyline-context', 'storyline.get_context', { focusEpisodeNumbers: [7] }, {
+      characterDesign: { characters: [{ characterKey: 'ye-qing', name: '叶青' }, { characterKey: 'ye-cheng', name: '叶诚' }] },
+      revisionTargets: [{ episodeNumber: 7, events: [{ eventKey: 'removed-event', current: { eventKey: 'removed-event', action: '叶青见证查证', episodeNumber: 7 } }] }],
+      storylineDesign: { events: [{ episodeNumber: 8, action: '记录日期为2014年9月30日' }] },
+    });
+    tool('storyline-partial-revise', 'storyline.commit_draft', { draftId: 'test-draft' }, { affectedEpisodeNumbers: [7], savedEvents: [{ eventKey: 'removed-event', episodeNumber: 7, action: '叶青查到1999.04.12' }] });
+  } else {
+    // The old event is deleted, not patched. Constraint tracking must replace the episode.
+    tool('storyline-full-revise', 'storyline.commit_draft', { draftId: 'fixed-draft' }, { affectedEpisodeNumbers: [7], savedEvents: [{ eventKey: 'replacement-event', episodeNumber: 7, action: '林晚秋核对2014年9月30日的记录' }] });
+  }
+  notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: promptCount === 1 ? '只改了钩子，也声称全改完。' : '第7集的排除人物已全部清理并保存。' }] } } } });
   notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });
 `);
 

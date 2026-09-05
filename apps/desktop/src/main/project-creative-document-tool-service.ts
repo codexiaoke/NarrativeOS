@@ -133,7 +133,7 @@ export class ProjectCreativeDocumentToolService {
           projectId,
           providerId: this.modelSelection.provider,
           skillName: 'original-series-development',
-          skillVersion: '1',
+          skillVersion: '2',
         }),
       ),
     );
@@ -152,7 +152,7 @@ export class ProjectCreativeDocumentToolService {
           projectId,
           providerId: this.modelSelection.provider,
           skillName: 'original-series-development',
-          skillVersion: '1',
+          skillVersion: '2',
         }),
       ),
     );
@@ -196,7 +196,7 @@ export class ProjectCreativeDocumentToolService {
           projectId,
           providerId: this.modelSelection.provider,
           skillName,
-          skillVersion: '1',
+          skillVersion: '2',
         }),
       ),
     );

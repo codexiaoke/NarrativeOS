@@ -59,7 +59,9 @@ const PROJECT_TOOL_NAMES = [
   'storyboard.check_scene_continuity',
 ] as const;
 
-type ProjectToolName = (typeof PROJECT_TOOL_NAMES)[number];
+type ProjectToolName =
+  | (typeof PROJECT_TOOL_NAMES)[number]
+  | `${'story' | 'cast' | 'storyline' | 'screenplay'}.${string}`;
 
 export interface ProjectSpaceFocusTarget {
   readonly key?: string | undefined;
@@ -115,6 +117,7 @@ export function projectSpaceFocusFromTool(
     };
   }
   if (
+    toolName.startsWith('story.') ||
     toolName === 'story.save_design' ||
     toolName === 'story.revise_design' ||
     toolName === 'story.write' ||
@@ -128,6 +131,7 @@ export function projectSpaceFocusFromTool(
     };
   }
   if (
+    toolName.startsWith('cast.') ||
     toolName === 'characters.write' ||
     toolName === 'characters.save_design' ||
     toolName.startsWith('characters.')
@@ -162,6 +166,7 @@ export function projectSpaceFocusFromTool(
     };
   }
   if (
+    toolName.startsWith('storyline.') ||
     toolName === 'narrative.list_storyline' ||
     toolName === 'storyline.get_context' ||
     toolName === 'storyline.save_design' ||
@@ -230,13 +235,18 @@ export function projectSpaceFocusFromTool(
     };
   }
   if (
+    toolName.startsWith('screenplay.') ||
     toolName === 'script.get_episode' ||
     toolName === 'screenplay.get_context' ||
     toolName === 'screenplay.revise_episode' ||
     toolName === 'screenplay.save_episode'
   ) {
     const episodeNumber = episodeNumberInput(event.input);
-    if (episodeNumber === null) return null;
+    if (episodeNumber === null)
+      return !PROJECT_TOOL_NAMES.includes(toolName as (typeof PROJECT_TOOL_NAMES)[number]) &&
+        toolName.startsWith('screenplay.')
+        ? { ...base, moduleId: 'script', tabId: 'episodes' }
+        : null;
     return {
       ...base,
       moduleId: 'script',
@@ -348,6 +358,11 @@ function productionSceneTarget(
 }
 
 function canonicalProjectToolName(toolName: string): ProjectToolName | null {
+  const draft =
+    /^(?:mcp__narrativeos__)?(story|cast|storyline|screenplay)[._]((?:begin|read|discard|commit)_draft|(?:set|remove|move)_[a-z_]+?)(?:_[a-f0-9]{12})?$/u.exec(
+      toolName,
+    );
+  if (draft) return `${draft[1]}.${draft[2]}` as ProjectToolName;
   for (const candidate of PROJECT_TOOL_NAMES) {
     if (toolName === candidate) return candidate;
     const mcpPrefix = `mcp__narrativeos__${candidate.replace('.', '_')}_`;

@@ -1,3 +1,42 @@
+function draftTools(
+  domain: string,
+  sections: readonly string[],
+  singletons: readonly string[] = [],
+) {
+  return [
+    `${domain}.begin_draft`,
+    `${domain}.read_draft`,
+    `${domain}.discard_draft`,
+    ...singletons.map((name) => `${domain}.${name}`),
+    ...sections.flatMap((name) => [`${domain}.set_${name}`, `${domain}.remove_${name}`]),
+    `${domain}.commit_draft`,
+  ];
+}
+export const NARRATIVE_DRAFT_TOOL_GROUPS = {
+  story: draftTools('story', ['episode', 'season', 'cause', 'payoff'], ['set_fields']),
+  cast: draftTools('cast', ['character', 'state', 'relationship', 'change'], ['set_fields']),
+  storyline: draftTools(
+    'storyline',
+    ['event', 'participant', 'state_change', 'knowledge', 'withheld'],
+    ['set_fields'],
+  ),
+  screenplay: draftTools(
+    'screenplay',
+    ['scene'],
+    [
+      'set_action',
+      'set_dialogue',
+      'set_performance',
+      'remove_element',
+      'move_scene',
+      'move_element',
+    ],
+  ),
+};
+export const NARRATIVE_DRAFT_MUTATION_TOOL_NAMES = Object.values(NARRATIVE_DRAFT_TOOL_GROUPS)
+  .flat()
+  .filter((name) => !name.endsWith('.read_draft'));
+
 export const NARRATIVE_SKILL_TOOL_GROUPS = {
   'character-visual-development': [
     'character_visual.get_context',
@@ -19,11 +58,7 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
     'continuity.check',
   ],
   'continuity-audit': ['series.read_context', 'continuity.check'],
-  'episode-storyline': [
-    'storyline.get_context',
-    'storyline.save_design',
-    'storyline.revise_design',
-  ],
+  'episode-storyline': ['storyline.get_context', ...NARRATIVE_DRAFT_TOOL_GROUPS.storyline],
   'media-generation': [
     'media_generation.get_workspace',
     'media_generation.create_job',
@@ -33,21 +68,23 @@ export const NARRATIVE_SKILL_TOOL_GROUPS = {
   ],
   'original-series-development': [
     'series.read_context',
-    'story.write',
-    'story.patch',
+    ...NARRATIVE_DRAFT_TOOL_GROUPS.story,
     'world.save',
-    'characters.write',
+    ...NARRATIVE_DRAFT_TOOL_GROUPS.cast,
     'continuity.check',
   ],
   'screenplay-writing': [
     'screenplay.get_context',
-    'screenplay.save_episode',
-    'screenplay.revise_episode',
+    ...NARRATIVE_DRAFT_TOOL_GROUPS.screenplay,
     'screenplay.check_quality',
   ],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
 export const NARRATIVE_WRITE_TOOL_NAMES = [
+  'story.commit_draft',
+  'cast.commit_draft',
+  'storyline.commit_draft',
+  'screenplay.commit_draft',
   'project.create',
   'project.update_settings',
   'character_visual.restore_version',

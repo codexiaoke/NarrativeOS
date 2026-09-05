@@ -62,20 +62,25 @@ test('creates without an existing project, persists the brief, and scopes subseq
   );
   const args = {
     name: '雾城来信',
-    creativeBrief: { genre: '家庭悬疑', exclusions: '不要失忆反转' },
-    deliveryClassification: {
-      structure: { kind: 'series', targetEpisodeCount: 6, targetEpisodeDurationSeconds: 120 },
-    },
+    genre: '家庭悬疑',
+    exclusions: '不要失忆反转',
+    structureKind: 'series',
+    targetEpisodeCount: 6,
+    targetEpisodeDurationSeconds: 120,
   };
   const created = await client.callTool({ name: 'project.create', arguments: args });
   expect(created.isError).not.toBe(true);
   expect(created.structuredContent).toMatchObject({
     project: {
       name: args.name,
-      creativeBrief: { content: args.creativeBrief },
+      creativeBrief: { content: { genre: args.genre, exclusions: args.exclusions } },
       deliveryClassification: {
         ...DEFAULT_PROJECT_DELIVERY_CLASSIFICATION,
-        ...args.deliveryClassification,
+        structure: {
+          kind: args.structureKind,
+          targetEpisodeCount: 6,
+          targetEpisodeDurationSeconds: 120,
+        },
       },
     },
   });
@@ -97,7 +102,10 @@ test('creates without an existing project, persists the brief, and scopes subseq
   const context = await client.callTool({ name: 'series.read_context', arguments: {} });
   expect(context.isError).not.toBe(true);
   expect(context.structuredContent).toMatchObject({
-    project: { projectId, creativeBrief: { content: args.creativeBrief } },
+    project: {
+      projectId,
+      creativeBrief: { content: { genre: args.genre, exclusions: args.exclusions } },
+    },
     story: null,
   });
   expect(
@@ -147,7 +155,7 @@ test('project settings tools require intent and a fresh read, patch only supplie
   const { client, binding, kernel } = await fixture();
   const created = await client.callTool({
     name: 'project.create',
-    arguments: { name: '旧名', creativeBrief: { genre: '悬疑', tone: '冷峻' } },
+    arguments: { name: '旧名', genre: '悬疑', tone: '冷峻' },
   });
   expect(created.isError).not.toBe(true);
   const projectId = (created.structuredContent as { project: { projectId: string } }).project
@@ -171,8 +179,8 @@ test('project settings tools require intent and a fresh read, patch only supplie
   expect(bad.isError).toBe(true);
   const args = {
     name: '新名',
-    creativeBrief: { genre: '家庭悬疑' },
-    deliveryClassification: { structure: { targetEpisodeCount: 6 } },
+    genre: '家庭悬疑',
+    targetEpisodeCount: 6,
   };
   const updated = await client.callTool({ name: 'project.update_settings', arguments: args });
   expect(updated.isError).not.toBe(true);
@@ -195,15 +203,14 @@ test('project settings tools require intent and a fresh read, patch only supplie
   const invalid = await client.callTool({
     name: 'project.update_settings',
     arguments: {
-      deliveryClassification: { structure: { kind: 'single', targetEpisodeDurationSeconds: 600 } },
+      structureKind: 'single',
+      targetEpisodeDurationSeconds: 600,
     },
   });
   expect(invalid.isError).toBe(true);
   const single = await client.callTool({
     name: 'project.update_settings',
-    arguments: {
-      deliveryClassification: { structure: { kind: 'single', targetDurationSeconds: 600 } },
-    },
+    arguments: { structureKind: 'single', targetDurationSeconds: 600 },
   });
   expect(single.isError).not.toBe(true);
   expect(single.structuredContent).toMatchObject({

@@ -1,0 +1,560 @@
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import {
+  storyDocumentContentSchema,
+  mainAgentCharacterDesignContentSchema,
+  mainAgentStorylineDesignContentSchema,
+  mainAgentScreenplayEpisodeDraftSchema,
+  mainAgentScreenplayElementSchema,
+} from '@narrativeos/contracts';
+import { ProjectAgentToolError } from './project-agent-query-service';
+
+type Data = Record<string, unknown>;
+export type DraftDomain = 'story' | 'cast' | 'storyline' | 'screenplay';
+type Shape = Record<string, z.ZodType>;
+const key = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .regex(/^[a-z][a-z0-9._-]*$/u);
+const position = z
+  .number()
+  .int()
+  .min(1)
+  .max(1000)
+  .describe('从 1 开始的位置；新增只能追加到当前长度加一，修改使用已有位置。');
+const draftId = z.uuid().describe('begin_draft 返回的草稿标识。');
+const episodeNumber = z.number().int().min(1).max(1000);
+const roots = {
+  story: storyDocumentContentSchema,
+  cast: mainAgentCharacterDesignContentSchema,
+  storyline: mainAgentStorylineDesignContentSchema,
+  screenplay: mainAgentScreenplayEpisodeDraftSchema,
+};
+
+interface Selector {
+  path: string[];
+  field: string;
+  key?: string;
+}
+interface Section {
+  name: string;
+  label: string;
+  schema: z.ZodObject;
+  selectors: Selector[];
+  fixed?: Data;
+}
+const section = (
+  name: string,
+  label: string,
+  schema: z.ZodObject,
+  selectors: Selector[],
+  fixed?: Data,
+): Section => ({ name, label, schema, selectors, ...(fixed ? { fixed } : {}) });
+const select = (path: string, field: string, key?: string): Selector => ({
+  path: path.split('.'),
+  field,
+  ...(key ? { key } : {}),
+});
+const story = roots.story.shape;
+const cast = roots.cast.shape;
+const event = roots.storyline.shape.events.element;
+const scene = roots.screenplay.shape.scenes.element;
+const castCharacter = select('characters', 'characterKey', 'characterKey');
+const castRelationship = select('relationships', 'relationshipKey', 'relationshipKey');
+const storylineEvent = select('events', 'eventKey', 'eventKey');
+const screenplayScene = select('scenes', 'sceneKey', 'sceneKey');
+const sections: Record<DraftDomain, Section[]> = {
+  story: [
+    section('set_fields', '故事核心、世界、梗概与结局', roots.story, []),
+    section('set_episode', '逐集故事大纲', story.completeStory.shape.episodes.element, [
+      select('completeStory.episodes', 'episodeNumber', 'episodeNumber'),
+    ]),
+    section('set_season', '分季蓝图', story.completeStory.shape.seasons.unwrap().element, [
+      select('completeStory.seasons', 'seasonNumber', 'seasonNumber'),
+    ]),
+    section(
+      'set_cause',
+      '一条因果链',
+      story.completeStory.shape.causalSpine.shape.causalChain.element,
+      [select('completeStory.causalSpine.causalChain', 'position')],
+    ),
+    section(
+      'set_payoff',
+      '一条伏笔与回收',
+      story.completeStory.shape.causalSpine.shape.setupPayoffs.element,
+      [select('completeStory.causalSpine.setupPayoffs', 'position')],
+    ),
+  ],
+  cast: [
+    section('set_fields', '人物设计总纲', roots.cast, []),
+    section('set_character', '人物档案与稳定外貌', cast.characters.element, [castCharacter]),
+    section('set_state', '人物单集状态', cast.characters.element.shape.episodeStates.element, [
+      castCharacter,
+      select('episodeStates', 'episodeNumber', 'episodeNumber'),
+    ]),
+    section('set_relationship', '人物关系', cast.relationships.element, [castRelationship]),
+    section('set_change', '关系的单集变化', cast.relationships.element.shape.changes.element, [
+      castRelationship,
+      select('changes', 'episodeNumber', 'episodeNumber'),
+    ]),
+  ],
+  storyline: [
+    section('set_fields', '故事线总纲', roots.storyline, []),
+    section('set_event', '事件行动、因果和观众新知', event, [storylineEvent]),
+    section('set_participant', '事件参与人物与作用', event.shape.participants.element, [
+      storylineEvent,
+      select('participants', 'characterKey', 'characterKey'),
+    ]),
+    section('set_state_change', '事件的一种状态变化', event.shape.stateChanges.element, [
+      storylineEvent,
+      select('stateChanges', 'kind', 'kind'),
+    ]),
+    section(
+      'set_knowledge',
+      '一位人物在事件中学到或放弃的信息',
+      event.shape.knowledgeChange.shape.characterUpdates.element,
+      [storylineEvent, select('knowledgeChange.characterUpdates', 'characterKey', 'characterKey')],
+    ),
+    section(
+      'set_withheld',
+      '一条尚未向指定人物披露的信息',
+      event.shape.knowledgeChange.shape.withheld.element,
+      [storylineEvent, select('knowledgeChange.withheld', 'position')],
+    ),
+  ],
+  screenplay: [
+    section('set_scene', '场景标题、地点、状态和事件关联', scene, [screenplayScene]),
+    ...mainAgentScreenplayElementSchema.options.map((schema) =>
+      section(
+        `set_${schema.shape.kind.value}`,
+        schema.shape.kind.value === 'action'
+          ? '一个可见动作段'
+          : schema.shape.kind.value === 'dialogue'
+            ? '一句可表演对白'
+            : '一个表演节拍',
+        schema,
+        [screenplayScene, select('elements', 'position')],
+        { kind: schema.shape.kind.value },
+      ),
+    ),
+  ],
+};
+
+function unwrap(schema: z.ZodType): z.ZodType {
+  if (
+    schema instanceof z.ZodOptional ||
+    schema instanceof z.ZodDefault ||
+    schema instanceof z.ZodNullable
+  )
+    return unwrap(schema.unwrap() as z.ZodType);
+  return schema;
+}
+function optionalPatchField(schema: z.ZodType): z.ZodType {
+  if (schema instanceof z.ZodOptional || schema instanceof z.ZodDefault)
+    return optionalPatchField(schema.unwrap() as z.ZodType);
+  if (schema instanceof z.ZodNullable)
+    return optionalPatchField(schema.unwrap() as z.ZodType)
+      .nullable()
+      .optional();
+  return schema.optional();
+}
+
+/** Arrays of records get their own domain operation. Only scalar leaves and primitive lists survive. */
+function flatFields(
+  schema: z.ZodObject,
+  path: string[] = [],
+): { shape: Shape; paths: Record<string, string[]> } {
+  const shape: Shape = {};
+  const paths: Record<string, string[]> = {};
+  for (const [name, field] of Object.entries(schema.shape) as [string, z.ZodType][]) {
+    const child = unwrap(field);
+    const childPath = [...path, name];
+    if (child instanceof z.ZodObject) {
+      const nested = flatFields(child, childPath);
+      Object.assign(shape, nested.shape);
+      Object.assign(paths, nested.paths);
+    } else if (
+      !(child instanceof z.ZodArray) ||
+      (!(unwrap(child.element as z.ZodType) instanceof z.ZodObject) &&
+        !(unwrap(child.element as z.ZodType) instanceof z.ZodDiscriminatedUnion))
+    ) {
+      const flatName = childPath
+        .map((part, index) => (index === 0 ? part : part[0]!.toUpperCase() + part.slice(1)))
+        .join('');
+      if (shape[flatName]) throw new Error(`Duplicate flat field: ${flatName}`);
+      shape[flatName] = optionalPatchField(field).describe(
+        field.description ?? childPath.join(' / '),
+      );
+      paths[flatName] = childPath;
+    }
+  }
+  return { shape, paths };
+}
+
+function setAt(data: Data, path: string[], value: unknown) {
+  let parent = data;
+  for (const part of path.slice(0, -1)) {
+    if (!parent[part] || typeof parent[part] !== 'object' || Array.isArray(parent[part]))
+      parent[part] = {};
+    parent = parent[part] as Data;
+  }
+  parent[path.at(-1)!] = value;
+}
+function initializeCollections(data: Data, schema: z.ZodObject) {
+  for (const [name, field] of Object.entries(schema.shape) as [string, z.ZodType][]) {
+    if (
+      field instanceof z.ZodOptional ||
+      field instanceof z.ZodNullable ||
+      field instanceof z.ZodDefault
+    )
+      continue;
+    const child = unwrap(field);
+    if (
+      child instanceof z.ZodArray &&
+      (unwrap(child.element as z.ZodType) instanceof z.ZodObject ||
+        unwrap(child.element as z.ZodType) instanceof z.ZodDiscriminatedUnion)
+    )
+      data[name] ??= [];
+    if (child instanceof z.ZodObject) {
+      data[name] ??= {};
+      initializeCollections(data[name] as Data, child);
+    }
+  }
+}
+function arrayAt(data: Data, path: string[]): Data[] {
+  let parent = data;
+  for (const part of path.slice(0, -1)) {
+    if (!parent[part] || typeof parent[part] !== 'object') parent[part] = {};
+    parent = parent[part] as Data;
+  }
+  const last = path.at(-1)!;
+  if (parent[last] === undefined) parent[last] = [];
+  if (!Array.isArray(parent[last])) throw new Error('Invalid draft collection');
+  return parent[last] as Data[];
+}
+function target(data: Data, selectors: Selector[], input: Data, create: boolean): Data {
+  let current = data;
+  selectors.forEach((selector, index) => {
+    const array = arrayAt(current, selector.path);
+    const last = index === selectors.length - 1;
+    let offset = selector.key
+      ? array.findIndex((item) => item[selector.key!] === input[selector.field])
+      : Number(input[selector.field]) - 1;
+    if (offset < 0 && selector.key && create && last) offset = array.length;
+    if (offset < 0 || offset > array.length || (offset === array.length && (!create || !last)))
+      throw new ProjectAgentToolError(
+        'DRAFT_TARGET_NOT_FOUND',
+        `找不到 ${selector.field}=${String(input[selector.field])}，请先填写上级条目或核对位置。`,
+      );
+    if (offset === array.length)
+      array.push(selector.key ? { [selector.key]: input[selector.field] } : {});
+    current = array[offset]!;
+  });
+  return current;
+}
+
+export interface DocumentDraft {
+  id: string;
+  domain: DraftDomain;
+  content: Data;
+  base: unknown;
+  changeKey: string;
+  instruction: string;
+  request: Data;
+  revision: number;
+  touchedAt: number;
+  busy: boolean;
+  result?: Data;
+}
+
+/** Session-owned working copies; formal data is only changed by commit. */
+export class DocumentDraftStore {
+  readonly drafts = new Map<string, DocumentDraft>();
+  begin(domain: DraftDomain, content: Data, base: unknown, input: Data) {
+    for (const [id, draft] of this.drafts)
+      if (!draft.busy && Date.now() - draft.touchedAt > 2 * 60 * 60 * 1000) this.drafts.delete(id);
+    const previous = [...this.drafts.values()].find(
+      (draft) => draft.domain === domain && draft.changeKey === input.changeKey,
+    );
+    if (previous) {
+      if (JSON.stringify(previous.request) !== JSON.stringify(input))
+        throw new ProjectAgentToolError(
+          'DRAFT_CHANGE_KEY_CONFLICT',
+          '同一 changeKey 已用于另一项修改，请给新操作使用新键。',
+        );
+      return previous;
+    }
+    if (this.drafts.size >= 12) {
+      const completed = [...this.drafts.values()]
+        .filter((draft) => draft.result && !draft.busy)
+        .sort((a, b) => a.touchedAt - b.touchedAt)[0];
+      if (completed) this.drafts.delete(completed.id);
+    }
+    if (this.drafts.size >= 12)
+      throw new ProjectAgentToolError(
+        'DRAFT_LIMIT',
+        '本会话草稿已达到上限，请先完成或丢弃旧草稿。',
+      );
+    const draft: DocumentDraft = {
+      id: randomUUID(),
+      domain,
+      content: structuredClone(content),
+      base: structuredClone(base),
+      request: structuredClone(input),
+      changeKey: String(input.changeKey),
+      instruction: String(input.instruction),
+      revision: 0,
+      touchedAt: Date.now(),
+      busy: false,
+    };
+    initializeCollections(draft.content, roots[domain]);
+    this.drafts.set(draft.id, draft);
+    return draft;
+  }
+  get(id: unknown, domain: DraftDomain, editing = false): DocumentDraft {
+    const draft = this.drafts.get(String(id));
+    if (!draft || draft.domain !== domain || Date.now() - draft.touchedAt > 2 * 60 * 60 * 1000)
+      throw new ProjectAgentToolError(
+        'DRAFT_NOT_FOUND',
+        '本会话中找不到该草稿，可能已过期或应用已重启；请读取正式版本后重新开始。',
+      );
+    if (editing && (draft.busy || draft.result))
+      throw new ProjectAgentToolError(
+        'DRAFT_CLOSED',
+        '该草稿正在提交或已经提交；修改正式版本请开始新的草稿。',
+      );
+    draft.touchedAt = Date.now();
+    return draft;
+  }
+}
+
+export interface DraftTool {
+  name: string;
+  description: string;
+  schema: z.ZodObject;
+  domain: DraftDomain;
+  action: 'begin' | 'read' | 'discard' | 'edit' | 'commit';
+  edit?: (content: Data, input: Data) => void;
+}
+const commonBegin = {
+  changeKey: key.describe('本次修改的稳定英文短键；失败重试沿用，同一键不会重复创建草稿。'),
+  instruction: z.string().trim().min(1).max(4000).describe('用户授权的本次创作目标。'),
+};
+export const FLAT_DOCUMENT_TOOLS: DraftTool[] = Object.entries(sections).flatMap(
+  ([domainValue, domainSections]) => {
+    const domain = domainValue as DraftDomain;
+    const lifecycle = (
+      action: 'begin' | 'read' | 'discard' | 'commit',
+      shape: Shape,
+      description: string,
+    ): DraftTool => ({
+      name: `${domain}.${action}_draft`,
+      domain,
+      action,
+      schema: z.object(shape).strict(),
+      description,
+    });
+    return [
+      lifecycle(
+        'begin',
+        {
+          ...commonBegin,
+          ...(domain === 'screenplay' ? { episodeNumber } : {}),
+          ...(domain === 'storyline'
+            ? { episodeNumbers: z.array(episodeNumber).min(1).max(8) }
+            : {}),
+        },
+        '开始本次工作草稿，自动复制目标正式内容和版本标识，保留未修改字段。尚未保存正式版本。调用领域上下文工具后使用；只填写字段工具，最后必须 commit_draft。',
+      ),
+      lifecycle(
+        'read',
+        { draftId: draftId.optional() },
+        '查看本会话该领域草稿。省略 draftId 列出草稿；返回内容仅作参考，不能把整份对象传回工具。草稿两小时未操作会过期，应用重启会清除未提交草稿。',
+      ),
+      lifecycle('discard', { draftId }, '丢弃一个工作草稿，不修改正式版本。'),
+      ...domainSections.flatMap((part): DraftTool[] => {
+        const fields = flatFields(part.schema);
+        const selectors: Shape = {};
+        for (const selector of part.selectors) {
+          selectors[selector.field] =
+            selector.field === 'position'
+              ? position
+              : selector.field.endsWith('Number')
+                ? episodeNumber
+                : selector.field === 'kind'
+                  ? event.shape.stateChanges.element.shape.kind
+                  : key;
+        }
+        const shape: Shape = { ...fields.shape, ...selectors, draftId };
+        for (const field of Object.keys(part.fixed ?? {})) delete shape[field];
+        const edit: DraftTool = {
+          name: `${domain}.${part.name}`,
+          domain,
+          action: 'edit',
+          schema: z.object(shape).strict(),
+          description: `在草稿中填写${part.label}。只传声明的顶层字段及基本类型列表；省略字段保留原值，允许的空列表明确清空。尚未保存正式版本，完成所有条目后调用 ${domain}.commit_draft。`,
+          edit: (content, input) => {
+            const record = target(content, part.selectors, input, true);
+            initializeCollections(record, part.schema);
+            if (part.fixed && record.kind !== undefined && record.kind !== part.fixed.kind)
+              throw new ProjectAgentToolError(
+                'DRAFT_ELEMENT_KIND_MISMATCH',
+                '不能用另一种元素工具覆盖当前元素，请使用对应的动作、对白或表演工具。',
+              );
+            Object.assign(record, part.fixed);
+            for (const [field, path] of Object.entries(fields.paths))
+              if (input[field] !== undefined) setAt(record, path, input[field]);
+          },
+        };
+        if (part.selectors.length === 0 || part.fixed) return [edit];
+        return [
+          edit,
+          {
+            name: `${domain}.${part.name.replace('set_', 'remove_')}`,
+            domain,
+            action: 'edit',
+            schema: z.object({ draftId, ...selectors }).strict(),
+            description: `从草稿删除指定${part.label}。仅用于用户授权的删除或重构，正式内容在最终提交前保持不变。`,
+            edit: (content, input) => {
+              const parent = target(content, part.selectors.slice(0, -1), input, false);
+              const last = part.selectors.at(-1)!;
+              const array = arrayAt(parent, last.path);
+              const index = last.key
+                ? array.findIndex((item) => item[last.key!] === input[last.field])
+                : Number(input[last.field]) - 1;
+              if (index < 0 || index >= array.length)
+                throw new ProjectAgentToolError('DRAFT_TARGET_NOT_FOUND', '要删除的条目不存在。');
+              array.splice(index, 1);
+            },
+          },
+        ];
+      }),
+      ...(domain === 'screenplay'
+        ? [
+            {
+              name: 'screenplay.remove_element',
+              domain,
+              action: 'edit' as const,
+              schema: z.object({ draftId, sceneKey: key, position }).strict(),
+              description: '删除草稿场景中的一个元素，后续元素位置前移；正式版本在最终提交前不变。',
+              edit: (content: Data, input: Data) => {
+                const current = target(content, [screenplayScene], input, false);
+                const elements = arrayAt(current, ['elements']);
+                const index = Number(input.position) - 1;
+                if (index >= elements.length)
+                  throw new ProjectAgentToolError('DRAFT_TARGET_NOT_FOUND', '元素位置不存在。');
+                elements.splice(index, 1);
+              },
+            },
+          ]
+        : []),
+      ...(domain === 'screenplay'
+        ? ['scene', 'element'].map((kind): DraftTool => ({
+            name: `screenplay.move_${kind}`,
+            domain,
+            action: 'edit',
+            schema: z
+              .object({
+                draftId,
+                sceneKey: key,
+                ...(kind === 'element' ? { position } : {}),
+                toPosition: position,
+              })
+              .strict(),
+            description: `把草稿中的${kind === 'scene' ? '场景' : '元素'}移动到指定位置，保留其内容；位置以最近的 read_draft 返回为准。`,
+            edit: (content, input) => {
+              const items =
+                kind === 'scene'
+                  ? arrayAt(content, ['scenes'])
+                  : arrayAt(target(content, [screenplayScene], input, false), ['elements']);
+              const from =
+                kind === 'scene'
+                  ? items.findIndex((item) => item.sceneKey === input.sceneKey)
+                  : Number(input.position) - 1;
+              const to = Number(input.toPosition) - 1;
+              if (from < 0 || from >= items.length || to < 0 || to >= items.length)
+                throw new ProjectAgentToolError('DRAFT_TARGET_NOT_FOUND', '移动位置不存在。');
+              items.splice(to, 0, items.splice(from, 1)[0]!);
+            },
+          }))
+        : []),
+      lifecycle(
+        'commit',
+        { draftId },
+        '校验并原子保存这份工作草稿为正式版本。只传 draftId，由程序组装全部对象和版本参数。失败时修正草稿字段后重试；成功后同一草稿重复提交只返回原结果，不生成重复版本。',
+      ),
+    ];
+  },
+);
+
+export function editDocumentDraft(store: DocumentDraftStore, tool: DraftTool, input: Data) {
+  const draft = store.get(input.draftId, tool.domain, true);
+  const next = structuredClone(draft.content);
+  tool.edit!(next, input);
+  draft.content = next;
+  draft.revision++;
+  return draftReceipt(draft);
+}
+export function draftReceipt(draft: DocumentDraft) {
+  return {
+    draftId: draft.id,
+    changeKey: draft.changeKey,
+    instruction: draft.instruction,
+    draftRevision: draft.revision,
+    status: draft.result ? 'committed' : 'draft',
+    formalSaved: Boolean(draft.result),
+    ...(draft.result
+      ? {}
+      : {
+          nextRequiredAction: `继续填写缺少的条目，最后调用 ${draft.domain}.commit_draft。草稿不是正式版本。`,
+        }),
+  };
+}
+export function draftPositions(draft: DocumentDraft) {
+  if (draft.domain !== 'screenplay') return {};
+  const scenes = (draft.content.scenes ?? []) as Data[];
+  return {
+    scenePositions: scenes.map((scene, index) => ({
+      sceneKey: scene.sceneKey,
+      position: index + 1,
+      heading: scene.heading,
+    })),
+    elementPositions: scenes.flatMap((scene) =>
+      ((scene.elements ?? []) as Data[]).map((element, index) => ({
+        sceneKey: scene.sceneKey,
+        position: index + 1,
+        kind: element.kind,
+        currentText: element.text ?? element.note,
+      })),
+    ),
+  };
+}
+export function validateDocumentDraft(draft: DocumentDraft) {
+  const next = structuredClone(draft.content);
+  if (draft.domain === 'story') {
+    const complete = next.completeStory as Data | undefined;
+    for (const [field, key] of [
+      ['episodes', 'episodeNumber'],
+      ['seasons', 'seasonNumber'],
+    ] as const) {
+      if (Array.isArray(complete?.[field]))
+        (complete[field] as Data[]).sort((a, b) => Number(a[key]) - Number(b[key]));
+    }
+  }
+  if (draft.domain === 'cast') {
+    for (const character of (next.characters ?? []) as Data[])
+      if (Array.isArray(character.episodeStates))
+        character.episodeStates.sort((a, b) => a.episodeNumber - b.episodeNumber);
+    for (const relationship of (next.relationships ?? []) as Data[])
+      if (Array.isArray(relationship.changes))
+        relationship.changes.sort((a, b) => a.episodeNumber - b.episodeNumber);
+  }
+  if (draft.domain === 'storyline' && Array.isArray(next.events))
+    next.events.sort(
+      (a, b) => a.episodeNumber - b.episodeNumber || a.sequenceInEpisode - b.sequenceInEpisode,
+    );
+  // Preserve canonical validation, including all mandatory fields and enum values.
+  return roots[draft.domain].parse(next);
+}

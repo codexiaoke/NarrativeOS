@@ -1,3 +1,10 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { createKernelService } from '../../../kernel/src/kernel-service';
+import { FLAT_DOCUMENT_TOOLS } from './flat-document-drafts';
+import { NARRATIVE_SKILL_TOOL_GROUPS } from '@narrativeos/runtime-dsh';
 import { smokeShippedDshToolCatalog } from './dsh-tool-catalog-smoke';
 import { narrativeCallableToolName, NARRATIVE_SKILL_NAMES } from '@narrativeos/runtime-dsh';
 import { FLAT_CHARACTER_TOOLS } from './flat-character-tools';
@@ -168,6 +175,263 @@ afterEach(async () => {
 });
 
 describe('NarrativeToolGateway', () => {
+  it('persists every creative domain through flat MCP calls against the real kernel, resumes drafts, and rejects stale commits', async () => {
+    const workspaceRoot = await mkdtemp(join(tmpdir(), 'nos-flat-creative-'));
+    const kernel = await createKernelService({ workspaceRoot, logger });
+    const gateway = new NarrativeToolGateway(
+      {
+        request: (input: InternalKernelRequest) => kernel.handle(input),
+      } as unknown as KernelClient,
+      logger,
+    );
+    const clients: Client[] = [];
+    try {
+      await gateway.start();
+      let projectId = '';
+      const creation = {
+        idempotencyKey: randomUUID(),
+        onProjectCreated: (project: { projectId: string }) => {
+          projectId = project.projectId;
+        },
+      };
+      const initial = gateway.issue(null, undefined, creation, 'flat-session');
+      initial.beginTurn?.({ allowWrites: true, allowProjectCreation: true });
+      const connect = async (binding: ProjectToolBinding) => {
+        const client = new Client({ name: 'flat-real-kernel', version: '1' });
+        await client.connect(
+          new StreamableHTTPClientTransport(new URL(binding.url), {
+            requestInit: { headers: { Authorization: binding.authorization } },
+          }) as Transport,
+        );
+        clients.push(client);
+        return client;
+      };
+      let client = await connect(initial);
+      const call = async (name: string, args: Record<string, unknown> = {}) => {
+        const result = await client.callTool({ name, arguments: args });
+        expect(result.isError, `${name}: ${toolText(result)}`).not.toBe(true);
+        return JSON.parse(toolText(result));
+      };
+      await call('project.create', {
+        name: '字段接口集成测试',
+        structureKind: 'series',
+        targetEpisodeCount: 3,
+        targetEpisodeDurationSeconds: 120,
+      });
+      await call('skill.activate', { name: 'original-series-development' });
+      await call('series.read_context');
+      const story = {
+        ...existingStoryDocument().current.content,
+        world: {
+          timeAndPlace: '当代中国城市的旧照相馆。',
+          worldPremise: '底片保留了失踪者的最后线索。',
+          governingRules: ['所有证据必须通过现实中的查证确认。'],
+        },
+      };
+      story.completeStory = {
+        ...story.completeStory,
+        seasons: [
+          {
+            seasonNumber: 1,
+            startEpisodeNumber: 1,
+            endEpisodeNumber: 3,
+            title: '底片真相',
+            centralConflict: '父女需要共同面对证据和家庭责任。',
+            seasonGoal: '在拆迁前查明底片的真相。',
+            climax: '女儿公开证据，父亲承认责任。',
+            endingState: '父女建立不再隐瞒的关系。',
+            nextSeasonHook: null,
+          },
+        ],
+      };
+      await saveFlatFixture(client, {
+        name: 'story.write',
+        arguments: {
+          changeKey: 'story-initial',
+          changeSummary: '保存测试故事',
+          content: JSON.parse(
+            JSON.stringify(story).replaceAll('女儿', '林遥').replaceAll('父亲', '林正'),
+          ),
+        },
+      });
+      const cast = characterSaveArguments();
+      await saveFlatFixture(client, {
+        name: 'characters.write',
+        arguments: {
+          changeKey: 'cast-initial',
+          changeSummary: '保存初始人物及关系',
+          content: {
+            characters: cast.characters,
+            relationships: cast.relationships,
+            summary: cast.summary,
+          },
+        },
+      });
+      await call('continuity.check');
+      const pending = await call('story.begin_draft', {
+        changeKey: 'resume-story',
+        instruction: '仅更新主题',
+      });
+      await call('story.set_fields', {
+        draftId: pending.draftId,
+        themeDirection: '共同面对家庭责任。',
+      });
+      const rebound = gateway.issue(projectId, undefined, undefined, 'flat-session');
+      rebound.beginTurn?.({ allowWrites: true });
+      client = await connect(rebound);
+      await call('skill.activate', { name: 'original-series-development' });
+      await call('series.read_context');
+      expect(
+        (await call('story.read_draft', { draftId: pending.draftId })).content.themeDirection,
+      ).toBe('共同面对家庭责任。');
+      const stale = await call('story.begin_draft', {
+        changeKey: 'stale-story',
+        instruction: '另一份修改',
+      });
+      await call('story.set_fields', {
+        draftId: stale.draftId,
+        themeDirection: '不得覆盖新的版本。',
+      });
+      const savedStory = await call('story.commit_draft', { draftId: pending.draftId });
+      expect(await call('story.commit_draft', { draftId: pending.draftId })).toEqual(savedStory);
+      await call('continuity.check');
+      const conflict = await client.callTool({
+        name: 'story.commit_draft',
+        arguments: { draftId: stale.draftId },
+      });
+      expect(conflict.isError).toBe(true);
+      expect(JSON.parse(toolText(conflict)).code).toBe('CONFLICT');
+      rebound.beginTurn?.({ allowWrites: true });
+      await call('skill.activate', { name: 'episode-storyline' });
+      await call('storyline.get_context');
+      const line = await call('storyline.begin_draft', {
+        changeKey: 'line-first',
+        instruction: '创建第一集事件',
+        episodeNumbers: [1],
+      });
+      await call('storyline.set_fields', {
+        draftId: line.draftId,
+        summary: '女儿发现旧底片，决定留下查明真相。',
+      });
+      const eventKeys = ['find-film', 'keep-film'];
+      for (const [index, eventKey] of eventKeys.entries()) {
+        await call('storyline.set_event', {
+          draftId: line.draftId,
+          eventKey,
+          episodeNumber: 1,
+          sequenceInEpisode: index + 1,
+          title: index ? '决定查证' : '发现底片',
+          eventType: index ? 'decision' : 'discovery',
+          action: '女儿从暗房中取出底片，放在灯下查看。',
+          objective: '确认母亲留下的线索。',
+          outcome: '女儿保留底片，决定继续查证。',
+          trigger: '照相馆即将拆除，旧底片被重新找到。',
+          turn: '父亲拒绝回答底片的问题。',
+          stakes: '拆迁将毁掉唯一的证据。',
+          predecessorEventKeys: index ? [eventKeys[0]] : [],
+          episodeEndHook: index ? '底片上还有一道划痕。' : null,
+          knowledgeChangeAudienceLearns: ['女儿找到了旧底片。'],
+        });
+        await call('storyline.set_participant', {
+          draftId: line.draftId,
+          eventKey,
+          characterKey: 'daughter',
+          role: 'actor',
+        });
+        await call('storyline.set_state_change', {
+          draftId: line.draftId,
+          eventKey,
+          kind: index ? 'decision' : 'information',
+          before: null,
+          after: '女儿决定继续查证底片。',
+        });
+      }
+      const savedLine = await call('storyline.commit_draft', { draftId: line.draftId });
+      expect(savedLine.formalSaved).toBe(true);
+      expect(await call('storyline.commit_draft', { draftId: line.draftId })).toEqual(savedLine);
+      rebound.beginTurn?.({ allowWrites: true });
+      await call('skill.activate', { name: 'screenplay-writing' });
+      await call('screenplay.get_context', { episodeNumber: 1 });
+      const script = await call('screenplay.begin_draft', {
+        changeKey: 'script-first',
+        instruction: '创建第一集文学剧本',
+        episodeNumber: 1,
+      });
+      const draftId = script.draftId;
+      await call('screenplay.set_scene', {
+        draftId,
+        sceneKey: 'darkroom',
+        heading: '内景 · 暗房 · 日',
+        summary: '女儿找到旧底片，决定继续查证。',
+        interiorExterior: 'interior',
+        location: '暗房',
+        timeOfDay: '日',
+        storylineEventKeys: eventKeys,
+      });
+      await call('screenplay.set_action', {
+        draftId,
+        sceneKey: 'darkroom',
+        position: 1,
+        text: '女儿推开暗房的门，从柜子中取出一卷底片，举到灯下。她用手指划过边缘，父亲退到门后。',
+      });
+      const incomplete = await client.callTool({
+        name: 'screenplay.commit_draft',
+        arguments: { draftId },
+      });
+      expect(incomplete.isError).toBe(true);
+      await call('screenplay.set_dialogue', {
+        draftId,
+        sceneKey: 'darkroom',
+        position: 2,
+        characterKey: 'daughter',
+        text: '你不说，我就自己查。',
+        emotionalIntent: '克制愤怒',
+        deliveryIntent: '明确决定',
+        presentation: 'voice_over',
+        targetDurationMilliseconds: 3000,
+      });
+      const savedScript = await call('screenplay.commit_draft', { draftId });
+      expect(savedScript.formalSaved).toBe(true);
+      expect(await call('screenplay.commit_draft', { draftId })).toEqual(savedScript);
+      await call('screenplay.check_quality', { episodeNumber: 1 });
+      const revision = await call('screenplay.begin_draft', {
+        changeKey: 'script-revise',
+        instruction: '仅改一句对白',
+        episodeNumber: 1,
+      });
+      await call('screenplay.set_dialogue', {
+        draftId: revision.draftId,
+        sceneKey: 'darkroom',
+        position: 2,
+        text: '底片留下。我自己查。',
+      });
+      await call('screenplay.commit_draft', { draftId: revision.draftId });
+      const document = (await call('screenplay.read_draft', { draftId: revision.draftId })).content;
+      expect(document.scenes[0].elements[1]).toMatchObject({
+        presentation: 'voice_over',
+        targetDurationMilliseconds: 3000,
+        text: '底片留下。我自己查。',
+      });
+      expect(document.scenes[0].elements[0].text).toContain('父亲退到门后');
+      const checked = await call('screenplay.check_quality', { episodeNumber: 1 });
+      expect(checked.currentEpisode.editableContent.scenes[0].elements[1]).toMatchObject({
+        text: '底片留下。我自己查。',
+        presentation: 'voice_over',
+        targetDurationMilliseconds: 3000,
+      });
+      const other = gateway.issue(projectId, undefined, undefined, 'other-session');
+      client = await connect(other);
+      expect(
+        (await client.callTool({ name: 'screenplay.read_draft', arguments: { draftId } })).isError,
+      ).toBe(true);
+    } finally {
+      await Promise.all(clients.map((client) => client.close()));
+      await gateway.close();
+      await kernel.close();
+      await rm(workspaceRoot, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   it('blocks repeated storyline context reads in the same turn', () => {
     expect(() => assertStorylineContextAvailable(false)).not.toThrow();
     expect(() => assertStorylineContextAvailable(true)).toThrowError(/不得重复读取/u);
@@ -807,6 +1071,7 @@ describe('NarrativeToolGateway', () => {
         'character_visual.revise_prompt',
         'character_visual.save_design',
         ...FLAT_CHARACTER_TOOLS.map((tool) => tool.name),
+        ...FLAT_DOCUMENT_TOOLS.map((tool) => tool.name),
         'characters.save_design',
         'characters.revise_design',
         'characters.write',
@@ -859,7 +1124,7 @@ describe('NarrativeToolGateway', () => {
         'storyboard.start_scene_shots',
       ].toSorted(),
     );
-    expect(catalog.tools).toHaveLength(63);
+    expect(catalog.tools).toHaveLength(63 + FLAT_DOCUMENT_TOOLS.length);
     expect(catalog.tools.map((tool) => tool.name).join('\n')).not.toMatch(
       /^(?:script\.(?:start_|review_episode_candidate)|workflow\.)/mu,
     );
@@ -1194,14 +1459,7 @@ describe('NarrativeToolGateway', () => {
     const gateway = await startGateway(request);
     const binding = gateway.issue(PROJECT_ID);
     const client = await connect(binding);
-    const originalSeriesTools = [
-      'series.read_context',
-      'story.write',
-      'story.patch',
-      'world.save',
-      'characters.write',
-      'continuity.check',
-    ];
+    const originalSeriesTools = [...NARRATIVE_SKILL_TOOL_GROUPS['original-series-development']];
 
     binding.beginTurn?.();
     expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual([
@@ -1291,7 +1549,7 @@ describe('NarrativeToolGateway', () => {
       ].toSorted(),
     );
     const story = storySaveArguments();
-    const write = await client.callTool({
+    const write = await saveFlatFixture(client, {
       arguments: {
         changeKey: story.changeKey,
         changeSummary: story.instruction,
@@ -1335,7 +1593,7 @@ describe('NarrativeToolGateway', () => {
 
     const characterInput = characterSaveArguments();
     const { changeKey, instruction, ...characterContent } = characterInput;
-    const characterWrite = await client.callTool({
+    const characterWrite = await saveFlatFixture(client, {
       arguments: {
         changeKey,
         changeSummary: instruction,
@@ -1504,12 +1762,7 @@ describe('NarrativeToolGateway', () => {
     const binding = gateway.issue(PROJECT_ID);
     const client = await connect(binding);
     const originalSeriesTools = [
-      'series.read_context',
-      'story.write',
-      'story.patch',
-      'world.save',
-      'characters.write',
-      'continuity.check',
+      ...NARRATIVE_SKILL_TOOL_GROUPS['original-series-development'],
       'skill.activate',
       'tool.describe',
     ];
@@ -1570,18 +1823,17 @@ describe('NarrativeToolGateway', () => {
       [...originalSeriesTools, 'project.get_settings'].toSorted(),
     );
 
-    const patched = await client.callTool({
-      arguments: {
-        changeKey: 'clean-formal-premise',
-        changeSummary: '移除故事前提中的重复世界设定',
-        changes: JSON.stringify({
-          storyCore: { premise: '林晚秋在地铁站关闭前追寻母亲留下的最后留言。' },
-        }),
-        documentId: existingStory.documentId,
-        expectedCurrentVersionId: existingStory.current.versionId,
-      },
-      name: 'story.patch',
+    const begun = await client.callTool({
+      name: 'story.begin_draft',
+      arguments: { changeKey: 'clean-formal-premise', instruction: '移除故事前提中的重复世界设定' },
     });
+    const draftId = JSON.parse(toolText(begun)).draftId;
+    const edited = await client.callTool({
+      name: 'story.set_fields',
+      arguments: { draftId, storyCorePremise: '林晚秋在地铁站关闭前追寻母亲留下的最后留言。' },
+    });
+    expect(edited.isError, toolText(edited)).not.toBe(true);
+    const patched = await client.callTool({ name: 'story.commit_draft', arguments: { draftId } });
     expect(patched.isError, toolText(patched)).not.toBe(true);
     const latestPatchRequest = request.mock.calls
       .map(([input]) => input)
@@ -1594,7 +1846,7 @@ describe('NarrativeToolGateway', () => {
         > => input.operation === CREATIVE_DOCUMENT_PATCH_STORY_OPERATION,
       )
       .at(-1);
-    expect(latestPatchRequest?.payload.changes).toEqual({
+    expect(latestPatchRequest?.payload.changes).toMatchObject({
       storyCore: { premise: '林晚秋在地铁站关闭前追寻母亲留下的最后留言。' },
     });
   });
@@ -1625,12 +1877,7 @@ describe('NarrativeToolGateway', () => {
     const binding = gateway.issue(PROJECT_ID);
     const client = await connect(binding);
     const originalSeriesTools = [
-      'series.read_context',
-      'story.write',
-      'story.patch',
-      'world.save',
-      'characters.write',
-      'continuity.check',
+      ...NARRATIVE_SKILL_TOOL_GROUPS['original-series-development'],
       'skill.activate',
       'tool.describe',
     ];
@@ -1672,7 +1919,7 @@ describe('NarrativeToolGateway', () => {
 
     const characterInput = characterSaveArguments();
     const { changeKey, instruction, ...content } = characterInput;
-    const savedCharacters = await client.callTool({
+    const savedCharacters = await saveFlatFixture(client, {
       arguments: {
         changeKey,
         changeSummary: instruction,
@@ -3079,6 +3326,67 @@ function flatCharacterArguments(
     ...prefix('relationship', edge),
     ...prefix('change', changes[0]!),
   };
+}
+
+function fixtureFields(value: Record<string, unknown>, prefix = ''): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, item]) => {
+      const name = prefix ? prefix + key[0]!.toUpperCase() + key.slice(1) : key;
+      if (Array.isArray(item) && item.some((value) => value !== null && typeof value === 'object'))
+        return [];
+      if (item !== null && typeof item === 'object' && !Array.isArray(item))
+        return Object.entries(fixtureFields(item as Record<string, unknown>, name));
+      return [[name, item]];
+    }),
+  );
+}
+async function saveFlatFixture(
+  client: Client,
+  request: { name: string; arguments: Record<string, unknown> },
+) {
+  const domain = request.name === 'story.write' ? 'story' : 'cast';
+  const begin = await client.callTool({
+    name: `${domain}.begin_draft`,
+    arguments: {
+      changeKey: request.arguments.changeKey,
+      instruction: request.arguments.changeSummary,
+    },
+  });
+  expect(begin.isError, toolText(begin)).not.toBe(true);
+  const draftId = JSON.parse(toolText(begin)).draftId;
+  const put = async (name: string, fields: Record<string, unknown>) => {
+    const result = await client.callTool({
+      name: `${domain}.${name}`,
+      arguments: { draftId, ...fields },
+    });
+    expect(result.isError, toolText(result)).not.toBe(true);
+  };
+  if (domain === 'story') {
+    const content = storyDocumentContentSchema.parse(request.arguments.content);
+    await put('set_fields', fixtureFields(content));
+    for (const episode of content.completeStory.episodes) await put('set_episode', episode);
+    for (const season of content.completeStory.seasons ?? []) await put('set_season', season);
+    for (const [index, cause] of content.completeStory.causalSpine.causalChain.entries())
+      await put('set_cause', { position: index + 1, ...cause });
+    for (const [index, payoff] of content.completeStory.causalSpine.setupPayoffs.entries())
+      await put('set_payoff', { position: index + 1, ...payoff });
+  } else {
+    const content = mainAgentCharacterDesignContentSchema.parse(request.arguments.content);
+    await put('set_fields', { summary: content.summary });
+    for (const character of content.characters) {
+      await put('set_character', fixtureFields(character));
+      for (const state of character.episodeStates)
+        await put('set_state', { characterKey: character.characterKey, ...state });
+    }
+    for (const relationship of content.relationships) {
+      await put('set_relationship', fixtureFields(relationship));
+      for (const change of relationship.changes)
+        await put('set_change', { relationshipKey: relationship.relationshipKey, ...change });
+    }
+  }
+  const result = await client.callTool({ name: `${domain}.commit_draft`, arguments: { draftId } });
+  expect(result.isError, toolText(result)).not.toBe(true);
+  return result;
 }
 
 function characterSaveArguments() {

@@ -1,10 +1,20 @@
 {
   "name": "screenplay-writing",
-  "version": 1,
+  "version": 2,
   "tools": [
     "screenplay.get_context",
-    "screenplay.save_episode",
-    "screenplay.revise_episode",
+    "screenplay.begin_draft",
+    "screenplay.read_draft",
+    "screenplay.discard_draft",
+    "screenplay.set_action",
+    "screenplay.set_dialogue",
+    "screenplay.set_performance",
+    "screenplay.remove_element",
+    "screenplay.move_scene",
+    "screenplay.move_element",
+    "screenplay.set_scene",
+    "screenplay.remove_scene",
+    "screenplay.commit_draft",
     "screenplay.check_quality"
   ]
 }

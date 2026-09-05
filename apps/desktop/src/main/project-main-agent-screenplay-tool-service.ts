@@ -221,7 +221,7 @@ export class ProjectMainAgentScreenplayToolService {
           projectId,
           providerId: this.modelSelection.provider,
           skillName: 'screenplay-writing',
-          skillVersion: '1',
+          skillVersion: '2',
         }),
       ),
     );
