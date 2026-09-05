@@ -467,18 +467,9 @@ export class DshRuntimeAdapter {
           agentRuntimeError(planning.requestId, 'AGENT_RUNTIME_CANCELLED'),
         );
     }
-    const client = slot.client;
     // Revoke new tool calls immediately, drain saves that already started, then
     // acknowledge cancellation. A committed atomic save is not rolled back.
-    const binding = slot.toolBinding;
-    const drain = binding?.cancel?.();
-    if (!drain) {
-      binding?.release();
-      slot.toolBinding = undefined;
-    }
-    const cancellation = Promise.all([this.#cancelClient(slot, client), drain]).then(
-      () => undefined,
-    );
+    const cancellation = this.#cancelClientAndDrain(slot);
     slot.cancelling = cancellation;
     try {
       await cancellation;
@@ -992,6 +983,17 @@ export class DshRuntimeAdapter {
     }
   }
 
+  #cancelClientAndDrain(slot: SessionSlot): Promise<void> {
+    const client = slot.client;
+    const binding = slot.toolBinding;
+    const drain = binding?.cancel?.();
+    if (!drain) {
+      binding?.release();
+      slot.toolBinding = undefined;
+    }
+    return Promise.all([this.#cancelClient(slot, client), drain]).then(() => undefined);
+  }
+
   #handleNotification(slot: SessionSlot, notification: DshNotification): void {
     if (notification.method === 'runtime.closed') {
       slot.client = undefined;
@@ -1166,6 +1168,11 @@ export class DshRuntimeAdapter {
         active.failedWriteFingerprint = fingerprint;
       }
       if (!result.failed && toolCall !== undefined) {
+        // Draft edits change the input state of a later commit even when its
+        // arguments still contain the same draftId. Only consecutive failures
+        // without intervening successful work count as an identical retry loop.
+        active.failedWriteAttemptCount = 0;
+        active.failedWriteFingerprint = undefined;
         const toolName = toolCall.name;
         if (toolNameMatches(toolName, 'storyline.get_context')) {
           captureStorylineRevisionContext(active, result.output);
@@ -1248,7 +1255,7 @@ export class DshRuntimeAdapter {
         slot.pendingFormalWriteContinuation = false;
         return;
       }
-      if (active.failedWriteAttemptCount >= 2) this.#stopRepeatedWriteFailure(slot, active);
+      if (active.failedWriteAttemptCount >= 3) this.#stopRepeatedWriteFailure(slot, active);
       return;
     }
     if (event.type === 'tool-workflow/run-start') {
@@ -1310,25 +1317,21 @@ export class DshRuntimeAdapter {
       const reason = asRecord(data.reason);
       clearVisibleChatIdleTimer(slot);
       if (reason?.kind === 'aborted') {
-        slot.active = undefined;
-        active.failed = true;
         const cause = asRecord(reason.reason);
         const message =
           cause?.reason === 'narrativeos-repeated-identical-tool-failure'
             ? '连续使用相同参数重试仍然失败，已停止本次操作。此前的正式版本和工作草稿保留，可以修正后继续。'
             : '本次任务已中断，此前的正式版本和工作草稿保留。';
-        this.#emit({ message, runId: active.runId, sessionId: slot.sessionId, type: 'run.failed' });
+        this.#stopRepeatedWriteFailure(slot, active, message);
         return;
       }
       if (reason?.kind === 'error') {
         if (active.failedWriteToolName !== undefined) {
           slot.pendingFormalWriteContinuation = true;
         }
-        slot.active = undefined;
-        active.failed = true;
         const error = asRecord(reason.error);
         const message = presentRuntimeError(error?.message);
-        this.#emit({ message, runId: active.runId, sessionId: slot.sessionId, type: 'run.failed' });
+        this.#stopRepeatedWriteFailure(slot, active, message);
         return;
       }
       this.#completeOrCorrectVisibleChat(slot, active);
@@ -1356,26 +1359,26 @@ export class DshRuntimeAdapter {
     active.failed = true;
     slot.pendingFormalWriteContinuation = true;
     slot.active = undefined;
-    // Schema validation can reject before the gateway handler's retry counter.
-    // Stop the child at the second failure, not after another long model turn.
-    const cancellation = this.#cancelClient(slot, slot.client);
+    const cancellation = this.#cancelClientAndDrain(slot);
     slot.cancelling = cancellation;
-    void cancellation.finally(() => {
-      if (slot.cancelling === cancellation) slot.cancelling = undefined;
-    });
-    this.#emit({
-      message:
-        failureMessage ??
-        '本轮同一项正式保存已根据校验错误修正重试一次，但仍未通过。已停止继续重试，以避免空转；可以在下一条消息中继续修正。',
-      runId: active.runId,
-      sessionId: slot.sessionId,
-      type: 'run.failed',
-    });
+    void cancellation
+      .catch((error: unknown) => this.#reportAgentRuntimeFailure(active.runId, 'cancel', error))
+      .finally(() => {
+        this.#emit({
+          message:
+            failureMessage ??
+            '连续使用相同参数重试仍然失败，已停止本次操作。此前的正式版本和工作草稿保留，可以修正后继续。',
+          runId: active.runId,
+          sessionId: slot.sessionId,
+          type: 'run.failed',
+        });
+        if (slot.cancelling === cancellation) slot.cancelling = undefined;
+      });
   }
 
   #completeOrCorrectVisibleChat(slot: SessionSlot, active: VisibleChatExecution): void {
     if (slot.active?.runId !== active.runId) return;
-    if (active.failedWriteToolName !== undefined && active.failedWriteAttemptCount >= 2) {
+    if (active.failedWriteToolName !== undefined && active.failedWriteAttemptCount >= 3) {
       this.#stopRepeatedWriteFailure(slot, active);
       return;
     }

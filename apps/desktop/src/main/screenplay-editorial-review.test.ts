@@ -74,17 +74,25 @@ describe('independent screenplay review', () => {
   });
   it('cancels the same isolated review that is currently running', async () => {
     const abort = new AbortController();
-    const pending = Promise.withResolvers<never>();
+    let rejectReview!: (error: Error) => void;
+    const pending = new Promise<never>((_resolve, reject) => {
+      rejectReview = reject;
+    });
     let startedRunId: string | undefined;
     const handleAgentRuntimeRequest = vi.fn(async (input: unknown) => {
       const request = input as { operation: string; payload: { runId: string } };
       if (request.operation === 'agent-runtime.execute') {
         startedRunId = request.payload.runId;
-        return pending.promise;
+        return pending;
       }
       expect(request.payload.runId).toBe(startedRunId);
-      pending.reject(new Error('Review cancelled'));
-      return { ok: true };
+      rejectReview(new Error('Review cancelled'));
+      return {
+        ok: true as const,
+        operation: 'agent-runtime.cancel' as const,
+        requestId: 'test-cancel',
+        result: { cancelled: true },
+      };
     });
     const review = reviewScreenplay({ handleAgentRuntimeRequest }, settings, '审读', context, {
       signal: abort.signal,

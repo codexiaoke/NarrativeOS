@@ -1114,10 +1114,107 @@ test('stops repeated failed writes and lets a short continuation inherit write a
     });
     expect(
       events.filter((event) => event.type === 'tool.completed' && event.runId === first.runId),
-    ).toHaveLength(3);
+    ).toHaveLength(4);
 
     await runtime.sendMessage(sessionId, '继续');
     expect(projectTools.beginTurn).toHaveBeenLastCalledWith({ allowWrites: true });
+  } finally {
+    await runtime.close();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+test.each(['repeated-save', 'plugin-abort'] as const)(
+  'drains pending tools before reporting %s or starting a new turn',
+  async (cause) => {
+    const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-failed-drain-'));
+    const source =
+      cause === 'repeated-save'
+        ? failedCharacterWriteTwiceRuntimeSource
+        : structuredRuntimeSource(`
+          notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'aborted', reason: { kind: 'hook', reason: 'narrativeos-repeated-identical-tool-failure' } } } } });
+        `);
+    const { executable, resources } = await installFakeDshRuntime(root, 'cordis.yml', source);
+    let finishDrain!: () => void;
+    const drain = new Promise<void>((resolve) => {
+      finishDrain = resolve;
+    });
+    const cancel = vi.fn(() => drain);
+    const base = toolBindingProvider();
+    const issue = vi.fn(() => ({ ...base.issue(), cancel }));
+    const runtime = new DshRuntimeAdapter({
+      taskPlanner: transportTestPlanner,
+      credentialResolver: { resolve: async () => 'test-key' },
+      dataRoot: join(root, 'sessions'),
+      environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
+      modelConfigurationProvider: modelConfigurationProvider(),
+      resourceRoot: resources,
+      sourceRoot: join(root, 'source'),
+      toolBindingProvider: { ...base, issue },
+      workspaceRoot: root,
+    });
+    try {
+      const sessionId = runtime.startSession('failed-drain', PROJECT_ID);
+      const events: RuntimeEvent[] = [];
+      runtime.onEvent((event) => events.push(event));
+      const first = await runtime.sendMessage(sessionId, '请添加一位配角');
+      await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce());
+      expect(events).not.toContainEqual(expect.objectContaining({ type: 'run.failed' }));
+      const next = runtime.sendMessage(sessionId, '继续');
+      expect(issue).toHaveBeenCalledOnce();
+      finishDrain();
+      await next;
+      expect(events).toContainEqual(
+        expect.objectContaining({ runId: first.runId, type: 'run.failed' }),
+      );
+      expect(issue).toHaveBeenCalledTimes(2);
+    } finally {
+      finishDrain();
+      await runtime.close();
+      await rm(root, { force: true, recursive: true });
+    }
+  },
+);
+
+test('lets a changed draft retry a commit with the same draftId and error', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'narrativeos-dsh-draft-retry-'));
+  const source = failedCharacterWriteTwiceRuntimeSource
+    .replace(
+      "notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId, name:",
+      `notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'draft-' + callId, name: 'mcp__narrativeos__characters_set_character_fixture', arguments: '{}' } } });
+     notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'draft-' + callId }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'draft changed' }] }] } } } });
+     notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId, name:`,
+    )
+    .replace(
+      '// No turn/end: the host stops three consecutive identical failed saves.',
+      `notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'saved', name: 'mcp__narrativeos__characters_write_fixture', arguments: '{}' } } });
+     notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'saved' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'saved' }] }] } } } });
+     notify('session.event', { sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '已保存' }] } } } });
+     notify('session.event', { sessionId, event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } });`,
+    );
+  const { executable, resources } = await installFakeDshRuntime(root, 'cordis.yml', source);
+  const runtime = new DshRuntimeAdapter({
+    taskPlanner: transportTestPlanner,
+    credentialResolver: { resolve: async () => 'test-key' },
+    dataRoot: join(root, 'sessions'),
+    environment: { NARRATIVEOS_DSH_RUNTIME_EXECUTABLE: executable, PATH: process.env.PATH },
+    modelConfigurationProvider: modelConfigurationProvider(),
+    resourceRoot: resources,
+    sourceRoot: join(root, 'source'),
+    toolBindingProvider: toolBindingProvider(),
+    workspaceRoot: root,
+  });
+  try {
+    const sessionId = runtime.startSession('draft-retry', PROJECT_ID);
+    const events: RuntimeEvent[] = [];
+    runtime.onEvent((event) => events.push(event));
+    const accepted = await runtime.sendMessage(sessionId, '请添加一位配角');
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({ type: 'run.completed', runId: accepted.runId }),
+      ),
+    );
+    expect(events).not.toContainEqual(expect.objectContaining({ type: 'run.failed' }));
   } finally {
     await runtime.close();
     await rm(root, { force: true, recursive: true });
@@ -2400,11 +2497,11 @@ const failedCharacterWriteTwiceRuntimeSource = structuredRuntimeSource(`
   notify('session.status', { sessionId, status: 'running' });
   notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId: 'skill-original', name: 'skill', arguments: '{"name":"original-series-development"}' } } });
   notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId: 'skill-original' }, content: [{ type: 'tool-result', isError: false, content: [{ type: 'text', text: 'loaded' }] }] } } } });
-  for (const callId of ['characters-write-1', 'characters-write-2']) {
+  for (const callId of ['characters-write-1', 'characters-write-2', 'characters-write-3']) {
     notify('session.event', { sessionId, event: { type: 'tool/call', data: { callId, name: 'mcp__narrativeos__characters_write_fixture', arguments: '{}' } } });
     notify('session.event', { sessionId, event: { type: 'tool/result', data: { message: { source: { kind: 'tool', callId }, content: [{ type: 'tool-result', isError: true, content: [{ type: 'text', text: 'episode states must be strictly increasing' }] }] } } } });
   }
-  // No turn/end: the host must cancel immediately after the second rejected save.
+  // No turn/end: the host stops three consecutive identical failed saves.
 `);
 
 const incompleteStorylineRevisionRuntimeSource = structuredRuntimeSource(`
