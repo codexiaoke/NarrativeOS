@@ -81,6 +81,40 @@ export const runtimeTaskIntentSchema = z
 
 export const runtimeTaskIntentJsonSchema = z.toJSONSchema(runtimeTaskIntentSchema);
 
+const { authorizationQuote: hostQuote, ...planningFields } = runtimeTaskIntentSchema.shape;
+void hostQuote;
+/** Wire contract shared by the planner and MCP semantic validator. */
+export const runtimeTaskPlanningSchema = z
+  .object({
+    ...planningFields,
+    authorizationSource: z
+      .enum(['current_message', 'previous_task'])
+      .describe(
+        '选择真实原话的来源。当前消息已委托行动或只是咨询时选 current_message；只有继续上一项委托时选 previous_task。原话由程序保存。',
+      ),
+  })
+  .strict()
+  .superRefine((plan, context) => {
+    if (
+      plan.authorizationSource === 'previous_task' &&
+      (!plan.continuesPrevious || plan.mode === 'answer')
+    )
+      context.addIssue({
+        code: 'custom',
+        path: ['authorizationSource'],
+        message: 'previous_task 只能用于接续上一写入任务，咨询必须选 current_message。',
+      });
+    const { authorizationSource: source, ...intent } = plan;
+    void source;
+    const checked = runtimeTaskIntentSchema.safeParse({
+      ...intent,
+      authorizationQuote: plan.mode === 'answer' ? '' : '由宿主保留原话',
+    });
+    if (!checked.success)
+      for (const issue of checked.error.issues)
+        context.addIssue({ code: 'custom', path: issue.path, message: issue.message });
+  });
+
 export const runtimeTaskRecordSchema = z
   .object({
     version: z.literal(1),

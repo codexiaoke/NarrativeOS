@@ -176,13 +176,15 @@ afterEach(async () => {
 
 describe('NarrativeToolGateway', () => {
   it('returns semantic task errors to the planner for repair before accepting its output', async () => {
-    const { runtimeTaskIntentJsonSchema } = await import('@narrativeos/runtime-contracts');
+    const { taskPlanningParameters } = await import('@narrativeos/runtime-dsh');
     const gateway = await startGateway(kernelRequest());
     const binding = gateway.issueAgent({
       name: 'submit_task_intent',
       label: '解释任务',
       description: '解释用户任务',
-      parameters: z.record(z.string(), z.json()).parse(runtimeTaskIntentJsonSchema),
+      parameters: z
+        .record(z.string(), z.json())
+        .parse(taskPlanningParameters({ text: '新建一个项目', projectId: null })),
     });
     const client = await connect(binding);
     const input = {
@@ -190,7 +192,7 @@ describe('NarrativeToolGateway', () => {
       mode: 'create_project',
       deliverable: 'project',
       writeDomains: [],
-      authorizationQuote: '新建一个项目',
+      authorizationSource: 'current_message',
       continuesPrevious: false,
       constraints: [],
     };

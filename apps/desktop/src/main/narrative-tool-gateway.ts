@@ -22,7 +22,7 @@ import {
 } from '@narrativeos/contracts';
 import {
   runtimeTaskRecordSchema,
-  runtimeTaskIntentSchema,
+  runtimeTaskPlanningSchema,
   runtimeToolDomain,
   type RuntimeTaskRecord,
   type RuntimeCreatedProject,
@@ -2504,7 +2504,7 @@ function agentOutputValidationFailure(issues: readonly AgentOutputValidationIssu
 }
 
 function semanticAgentOutputSchema(name: string): z.ZodType | undefined {
-  if (name === 'submit_task_intent') return runtimeTaskIntentSchema;
+  if (name === 'submit_task_intent') return runtimeTaskPlanningSchema;
   if (name === 'submit_world_building_proposal') return worldBuildingProposalSchema;
   if (name === 'submit_storyline_proposal') return storylineProposalSchema;
   if (name === 'submit_scene_directing_candidate') return sceneDirectingSemanticOutputSchema;

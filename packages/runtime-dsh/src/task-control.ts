@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   runtimeSessionInputSchema,
   runtimeTaskIntentSchema,
+  runtimeTaskPlanningSchema,
   runtimeTaskRecordSchema,
   type RuntimeTaskIntent,
   type RuntimeTaskRecord,
@@ -36,40 +37,15 @@ objective 用一句话精确描述当前要完成的事情；constraints 记录�
 
 /** The model selects provenance; only the host copies the original user text. */
 function taskPlanningSchema(input: TaskPlanningInput) {
-  const { authorizationQuote: _quote, ...fields } = runtimeTaskIntentSchema.shape;
-  void _quote;
   const hasPrevious =
     input.previous?.projectId === input.projectId && input.previous.intent.mode !== 'answer';
-  return z
-    .object({
-      ...fields,
-      authorizationSource: z
-        .enum(hasPrevious ? ['current_message', 'previous_task'] : ['current_message'])
-        .describe(
-          '只选择真实原话的来源；当前消息已委托行动或只是咨询时选 current_message，只有继续上一项委托时选 previous_task。',
-        ),
-    })
-    .strict()
-    .superRefine((plan, context) => {
-      if (
-        plan.authorizationSource === 'previous_task' &&
-        (!plan.continuesPrevious || plan.mode === 'answer')
-      )
-        context.addIssue({
-          code: 'custom',
-          path: ['authorizationSource'],
-          message: 'previous_task 只能用于接续上一写入任务，咨询必须选 current_message。',
-        });
-      const { authorizationSource: _source, ...intent } = plan;
-      void _source;
-      const checked = runtimeTaskIntentSchema.safeParse({
-        ...intent,
-        authorizationQuote: plan.mode === 'answer' ? '' : '由宿主保留原话',
-      });
-      if (!checked.success)
-        for (const issue of checked.error.issues)
-          context.addIssue({ code: 'custom', path: issue.path, message: issue.message });
-    });
+  return runtimeTaskPlanningSchema.safeExtend({
+    authorizationSource: z
+      .enum(hasPrevious ? ['current_message', 'previous_task'] : ['current_message'])
+      .describe(
+        '只选择真实原话的来源；当前消息已委托行动或只是咨询时选 current_message，只有继续上一项委托时选 previous_task。',
+      ),
+  });
 }
 
 export function taskPlanningParameters(input: TaskPlanningInput) {
