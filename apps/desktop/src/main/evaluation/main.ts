@@ -28,6 +28,7 @@ import { NarrativeToolGateway } from '../narrative-tool-gateway';
 import { storyContent, characterContent, storylineContent } from './fixtures';
 import { reviewScreenplay } from '../screenplay-editorial-review';
 import { evaluateIntentMatrix } from './intent-matrix';
+import { evaluateProjectCreation } from './project-creation';
 
 const configSchema = z.object({
   credentialRoot: z.string(),
@@ -44,6 +45,7 @@ const configSchema = z.object({
       'writing',
       'intent-matrix',
       'conversation',
+      'project-creation',
     ]),
   ),
   repetitions: z.number().int().min(1).max(20),
@@ -179,6 +181,17 @@ async function run() {
           reports.push({ name, repeat: repeat + 1, elapsedMs: Date.now() - started, ...matrix });
           await save();
           console.log(`[result] ${name}: ${matrix.passed ? 'PASS' : 'FAIL'}`);
+          continue;
+        }
+        if (name === 'project-creation') {
+          const creation = await evaluateProjectCreation(runtime, events, (projectId) =>
+            invoke(createProjectGetSettingsRequest(randomUUID(), projectId)),
+          );
+          reports.push({ name, repeat: repeat + 1, elapsedMs: Date.now() - started, ...creation });
+          await save();
+          console.log(
+            `[result] ${name}: ${creation.passed ? 'PASS' : 'FAIL'} ${JSON.stringify(creation.checks)}`,
+          );
           continue;
         }
         const project = await invoke(
@@ -410,7 +423,7 @@ async function run() {
           elapsedMs: Date.now() - started,
           failure,
           checks,
-          passed: Object.values(checks).every(Boolean),
+          passed: failure === undefined && Object.values(checks).every(Boolean),
           finalText,
           editorial,
           before,
