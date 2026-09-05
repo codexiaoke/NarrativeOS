@@ -107,6 +107,14 @@ export class AutonomousProjectCreationService {
   public async resume(
     input: ProjectResumeAutonomousCreationRequest['payload'],
   ): Promise<AutonomousProjectCreationRun> {
+    const previous = await this.#withRepository(input.projectId, (repository) =>
+      repository.getExecution(input.runId),
+    );
+    if (previous.run.status === 'blocked') {
+      // The blocked row is visible before the old drive loop finishes closing
+      // its repository. Keep it blocked until that loop relinquishes ownership.
+      await this.#tasks.get(input.runId);
+    }
     let execution = await this.#withRepository(input.projectId, (repository) =>
       repository.resume({
         idempotencyKey: input.idempotencyKey,
@@ -235,7 +243,7 @@ export class AutonomousProjectCreationService {
       const execution = await this.#withRepository(projectId, (repository) =>
         repository.getExecution(runId),
       );
-      if (TERMINAL_STATUSES.has(execution.run.status) || execution.run.status === 'blocked') return;
+      if (execution.run.status !== 'running') return;
       if (execution.cancelRequested) {
         await this.#cancelChild(execution).catch(() => undefined);
         await this.#withRepository(projectId, (repository) =>

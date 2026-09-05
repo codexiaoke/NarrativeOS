@@ -13,7 +13,7 @@ import type {
   StructuredScriptVersion,
   StoryboardWorkspace,
 } from '@narrativeos/contracts';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { StructuredScriptService } from '../narrative/application/structured-script-service';
 import type { AutonomousStoryCreationService } from '../narrative/autonomous-creation/autonomous-story-creation-service';
@@ -26,6 +26,7 @@ import {
   AutonomousProjectCreationService,
   buildAutonomousProjectStoryInstruction,
 } from './autonomous-project-creation-service';
+import { SqliteAutonomousProjectCreationRepository } from './sqlite-autonomous-project-creation-repository';
 
 const cleanupPaths: string[] = [];
 const logger = { error: () => undefined, info: () => undefined, warn: () => undefined };
@@ -169,6 +170,92 @@ describe('AutonomousProjectCreationService', () => {
 
     await service.close();
     await fixture.projects.close();
+  }, 15_000);
+
+  it('keeps a blocked run unchanged until its old drive loop has released the repository', async () => {
+    const fixture = await createFixture();
+    const fakes = createPipelineFakes(fixture.projectId);
+    fakes.storyMode.value = 'blocked';
+    const service = createService(fixture, fakes);
+    const prototype = SqliteAutonomousProjectCreationRepository.prototype;
+    const originalBlock = prototype.block;
+    const originalClose = prototype.close;
+    const originalGet = prototype.getExecution;
+    let blockedRepository: SqliteAutonomousProjectCreationRepository | undefined;
+    let releaseTail!: () => void;
+    let tailStarted!: () => void;
+    let resumeRead!: () => void;
+    const tailGate = new Promise<void>((resolve) => {
+      releaseTail = resolve;
+    });
+    const tailEntered = new Promise<void>((resolve) => {
+      tailStarted = resolve;
+    });
+    const resumeInspected = new Promise<void>((resolve) => {
+      resumeRead = resolve;
+    });
+    let watchingResume = false;
+    const blockSpy = vi.spyOn(prototype, 'block').mockImplementation(function (
+      this: SqliteAutonomousProjectCreationRepository,
+      input,
+    ) {
+      blockedRepository = this;
+      return originalBlock.call(this, input);
+    });
+    const closeSpy = vi.spyOn(prototype, 'close').mockImplementation(async function (
+      this: SqliteAutonomousProjectCreationRepository,
+    ) {
+      if (this === blockedRepository) {
+        tailStarted();
+        await tailGate;
+      }
+      await originalClose.call(this);
+    });
+    const getSpy = vi.spyOn(prototype, 'getExecution').mockImplementation(function (
+      this: SqliteAutonomousProjectCreationRepository,
+      runId,
+    ) {
+      const result = originalGet.call(this, runId);
+      if (watchingResume) {
+        watchingResume = false;
+        resumeRead();
+      }
+      return result;
+    });
+    try {
+      const started = await service.start({
+        idempotencyKey: randomUUID(),
+        instruction: '完成故事和剧本。',
+        projectId: fixture.projectId,
+        provider,
+        target: 'formal_screenplays',
+      });
+      await tailEntered;
+      fakes.storyMode.value = 'completed';
+      watchingResume = true;
+      const resuming = service.resume({
+        idempotencyKey: randomUUID(),
+        projectId: fixture.projectId,
+        runId: started.runId,
+      });
+      await resumeInspected;
+      expect(
+        (await service.get({ projectId: fixture.projectId, runId: started.runId })).status,
+      ).toBe('blocked');
+      expect(fakes.calls.storyStarts).toBe(1);
+      releaseTail();
+      await resuming;
+      const completed = await waitForStatus(service, fixture.projectId, started.runId, 'completed');
+      expect(completed.resumeCount).toBe(1);
+      expect(fakes.calls.storyStarts).toBe(2);
+    } finally {
+      releaseTail();
+      await service.close();
+      blockSpy.mockRestore();
+      closeSpy.mockRestore();
+      getSpy.mockRestore();
+      await fixture.projects.close();
+    }
   }, 15_000);
 
   it('returns to story planning when screenplay adoption exposes a missing scene participant', async () => {
