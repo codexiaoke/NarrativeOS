@@ -147,6 +147,10 @@ function dropSceneTreatmentSchema(database: Database.Database): void {
 }
 
 export function dropStoryKnowledgeSchema(database: Database.Database): void {
+  database.exec(`
+    DROP TABLE IF EXISTS creative_document_command_receipts;
+    DELETE FROM schema_migrations WHERE migration_id = '0069_project_creative_document_commands';
+  `);
   database
     .prepare(
       "DELETE FROM schema_migrations WHERE migration_id = '0068_project_media_asset_slot_repair'",
