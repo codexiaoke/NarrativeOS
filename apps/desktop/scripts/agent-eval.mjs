@@ -59,6 +59,7 @@ await writeFile(
       process.env.NARRATIVEOS_EVAL_CASES ?? 'inspect,advice,settings-update,character-add'
     ).split(','),
     label: process.env.NARRATIVEOS_EVAL_LABEL ?? 'working-tree',
+    fixture: process.env.NARRATIVEOS_EVAL_FIXTURE ?? 'clock',
     repetitions: Number(process.env.NARRATIVEOS_EVAL_REPETITIONS ?? '1'),
     reviewReport: process.env.NARRATIVEOS_EVAL_REVIEW_REPORT,
     expectedReview: process.env.NARRATIVEOS_EVAL_EXPECT_REVIEW ?? 'accept',

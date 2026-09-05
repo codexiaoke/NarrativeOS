@@ -31,6 +31,11 @@ import { evaluateIntentMatrix } from './intent-matrix';
 import { evaluateProjectCreation } from './project-creation';
 import { evaluateProseControl } from './prose-control';
 import { evaluateEditorialControls } from './editorial-controls';
+import {
+  realisticStoryContent,
+  realisticCharacterContent,
+  realisticStorylineContent,
+} from './realistic-fixture';
 
 const configSchema = z.object({
   credentialRoot: z.string(),
@@ -38,6 +43,7 @@ const configSchema = z.object({
   projectRoot: z.string(),
   resourceRoot: z.string(),
   label: z.string(),
+  fixture: z.enum(['clock', 'realistic']).default('clock'),
   cases: z.array(
     z.enum([
       'inspect',
@@ -81,6 +87,8 @@ void app
 
 async function run() {
   const config = configSchema.parse(JSON.parse(await readFile(configFile!, 'utf8')));
+  if (config.fixture === 'realistic' && config.cases.some((name) => name !== 'writing'))
+    throw new Error('The realistic fixture currently supports the writing case only.');
   if (!path.isAbsolute(config.credentialRoot) || !path.isAbsolute(config.projectRoot))
     throw new Error('Evaluation roots must be absolute.');
   const kernel = startKernel(logger, path.join(root, 'workspace'));
@@ -108,6 +116,7 @@ async function run() {
       JSON.stringify(
         {
           label: config.label,
+          fixture: config.fixture,
           model: config.configuration.selection,
           reports,
         },
@@ -331,7 +340,7 @@ async function run() {
         await invoke(
           createCreativeDocumentWriteStoryRequest(randomUUID(), {
             ...provenance,
-            content: storyContent(),
+            content: config.fixture === 'realistic' ? realisticStoryContent() : storyContent(),
             expectedCurrentVersionId: null,
             idempotencyKey: randomUUID(),
             skillName: 'original-series-development',
@@ -340,7 +349,8 @@ async function run() {
         await invoke(
           createCreativeDocumentWriteCharactersRequest(randomUUID(), {
             ...provenance,
-            content: characterContent(),
+            content:
+              config.fixture === 'realistic' ? realisticCharacterContent() : characterContent(),
             expectedCharacterVersionId: null,
             expectedRelationshipVersionId: null,
             idempotencyKey: randomUUID(),
@@ -350,7 +360,8 @@ async function run() {
         await invoke(
           createCreativeDocumentWriteStorylineRequest(randomUUID(), {
             ...provenance,
-            content: storylineContent(),
+            content:
+              config.fixture === 'realistic' ? realisticStorylineContent() : storylineContent(),
             episodeNumbers: [1],
             expectedEpisodes: [{ episodeNumber: 1, versionId: null }],
             mode: 'replace_all',
